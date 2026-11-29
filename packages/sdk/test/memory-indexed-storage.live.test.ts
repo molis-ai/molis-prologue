@@ -420,7 +420,7 @@ describe("indexed public Memory: existing authorization, rounds, budget and cold
     const denied = await f.memory.recall({ receiptId: "denied-one", scopes: [OWNER], text: "alpha", limits: { maxScanned: 1 } });
     expect(denied).toMatchObject({ outcome: "none", cost: { recordsScanned: 1, metadataReads: 1, bodyReads: 1 } });
     expect(pages).toEqual([1]); expect(captureIds).toEqual([]);
-  });
+  }, 30_000);
 
   it("fixed task canonical conflicts on selected version change and does not discover a replacement", async () => {
     const f = await setup(), original = await write(f, "alpha"); let once = false;

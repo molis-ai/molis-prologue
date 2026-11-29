@@ -1,7 +1,6 @@
 [index.d.ts]
 AcceptanceCheck
 AcceptanceOutcome
-AcceptanceRule
 afterWriteCheckReceiptKey
 AgentCollaboration
 AgentContextOptions
@@ -16,13 +15,11 @@ AgentModelNetworkPort
 AgentRunGrants
 AgentStartInput
 ALL_KNOBS
-Anchor
 APP_MODE_SURFACE_TOOLS
 APP_MODE_SYSTEM_TOOLS
 AppDataCollection
 AppIdentity
 applyRewind
-AppRefResolver
 ApprovalAnswer
 ApprovalPosture
 Artifact
@@ -80,10 +77,8 @@ BoardEvent
 BoardLimits
 BoardProposal
 BoardScope
-BoundAcceptance
 BoundPlugin
 BranchSummarizer
-BreakerLimits
 BudgetLedger
 buildExport
 buildReminders
@@ -91,11 +86,8 @@ BUILT_IN_ADAPTERS
 BUILT_IN_ARTIFACT_TYPES
 BUILT_IN_IMAGE_ADAPTERS
 BUILT_IN_SPEECH_ADAPTERS
-BUILT_IN_STRATEGIES
 BUILT_IN_TRANSCRIPT_ADAPTERS
 BUILT_IN_WEB_SEARCH_ADAPTERS
-BUILTIN_HARNESS
-BuiltInStrategy
 CacheSafeForkInput
 CacheSafeForkPlan
 CandidateBox
@@ -112,11 +104,6 @@ CardItem
 CardKind
 CardRead
 CardSink
-CatalogDraft
-CatalogLimits
-CatalogListing
-CatalogReader
-CatalogSource
 ChangeEvidence
 Character
 CharacterInput
@@ -131,11 +118,6 @@ CheckRequest
 CheckSchedule
 Chunk
 chunkText
-CircuitBreaker
-Claim
-ClaimInput
-ClaimLeasePort
-ClaimRegistry
 classifyTerminal
 ClockReading
 CodeCallReceipt
@@ -147,7 +129,6 @@ CodeToolRunner
 CodeValue
 CODING_EXECUTORS
 CollaborationHost
-CollaborationStrategy
 Collection
 CollectionExport
 CollectionInput
@@ -199,7 +180,6 @@ createAuditProjection
 createBackgroundRegistry
 createBudgetLedger
 createCharacterRegistry
-createCircuitBreaker
 createCollectionRegistry
 createConservativeCounter
 createDeliveryBox
@@ -208,7 +188,6 @@ createFunctionEngine
 createFunctionRegistry
 createGitSkillFetcher
 createGoalRegistry
-createHarnessRegistry
 createHeartbeatRegistry
 createHookBus
 createIgnoreRules
@@ -254,20 +233,16 @@ DataSourceMutationPreview
 DataSourceRegistry
 decidePromptCache
 decideRetry
-Decision
 decodeJsonOutput
 DEFAULT_BACKGROUND_LIMITS
 DEFAULT_BOARD_LIMITS
-DEFAULT_BREAKER_LIMITS
 DEFAULT_CODE_LIMITS
 DEFAULT_CONTEXT_WINDOW_TOKENS
 DEFAULT_DELIVERY_LIMITS
 DEFAULT_DIAGNOSTIC_COMMANDS
-DEFAULT_EXPORT_LIMITS
 DEFAULT_EXTERNAL_LIMITS
 DEFAULT_EXTRACT_LIMITS
 DEFAULT_INGEST_LIMITS
-DEFAULT_INPUT_REMINDERS
 DEFAULT_INSPECT_LIMITS
 DEFAULT_INSTALL_LIMITS
 DEFAULT_INTAKE_LIMITS
@@ -406,10 +381,6 @@ HandoffReceipt
 HARD_BOUNDARIES
 HARD_SECRET_PATTERNS
 HARD_SENSITIVE
-Harness
-HarnessChoice
-HarnessKind
-HarnessRegistry
 Health
 Heartbeat
 HeartbeatDeps
@@ -468,11 +439,6 @@ IngestReceipt
 ingestWebPage
 Injection
 InjectionReceipt
-inLogicalOrder
-InputHandling
-InputHandlingItem
-InputImpact
-InputKind
 InputOriginal
 InputPointer
 InputQuestion
@@ -482,9 +448,6 @@ InputQueueView
 InputReceipt
 InputReceiptState
 InputRef
-InputRemindersConfig
-InputTarget
-InputTreatment
 InspectLimits
 InstallDeps
 InstalledIndex
@@ -503,10 +466,6 @@ IntakeItem
 IntakeLimits
 InterruptedRun
 intersectPermissions
-Intervention
-InterventionReceipt
-InterventionState
-InterventionStore
 intoWaves
 isAfterWriteCheckOperationKey
 isCommandAllowed
@@ -523,7 +482,6 @@ JsonSchema
 KNOWN_MODE_NAMES
 Lease
 leavePlan
-LeavePlanTicket
 LedgerSlice
 liftToolCalls
 LineageEdge
@@ -545,7 +503,6 @@ MAX_COMPACTION_SUMMARY_BYTES
 MAX_ENTRY_KEY_CHARS
 MAX_FIND
 MAX_INSTRUCTION_CHARS
-MAX_INTERVENTION_CHARS
 MAX_NOTIFY_REASON_CHARS
 MAX_OBJECTIVE_CHARS
 MAX_READ_LINES
@@ -701,8 +658,6 @@ MemoryStandaloneBinding
 MemoryStore
 MemoryStoredRow
 MemoryTaxonomy
-merge
-MergeReceipt
 MicroCompactionLimits
 microCompactObservations
 migrateCollection
@@ -742,7 +697,6 @@ NestedResolution
 NestedRule
 NetworkAllowance
 NetworkChannel
-neutralizeFakeMarkers
 NO_RECORDED_TOOL_RESULT
 NodeAttempt
 NodeDispatcher
@@ -771,7 +725,6 @@ OpenWorkItem
 OpenWorkKind
 OpenWorkReport
 OpenWorkSources
-OutstandingClaim
 OwnerScope
 packContext
 PackDeps
@@ -804,7 +757,6 @@ pickParser
 PlanLimits
 PlanningProfile
 planRewind
-PluginCatalog
 PluginInstaller
 PluginManifest
 PluginPermissions
@@ -839,6 +791,7 @@ PromptCacheMode
 PromptCacheState
 ProtocolAdapter
 ProtocolCapabilities
+ProviderReason
 PurgePreview
 QuarantinedRow
 QueryBlock
@@ -897,14 +850,6 @@ RedactionNote
 redactMcpError
 redactSurfaceError
 redactText
-Reentrancy
-RefineBudget
-RefineDeps
-RefineEngine
-RefineRequest
-RefineRound
-RefineSession
-RefineState
 RegistryRow
 RegistryRowState
 RegistryScanCost
@@ -921,7 +866,8 @@ ReminderLimits
 ReminderSources
 renderContextCompactionResult
 repairArguments
-RepairProposal
+RepeatKind
+RepeatNoticeLimits
 ReplayOutcome
 RESEARCH_EXECUTORS
 ResolvedConfig
@@ -948,8 +894,6 @@ ResourceStore
 RetryDecision
 RetryPolicy
 RetrySignal
-Reviewer
-ReviewVerdict
 RewindPlan
 RewindReceipt
 RewindReview
@@ -1118,7 +1062,6 @@ SubagentTracker
 SubagentUserMessage
 SubagentWorkspaceBinding
 SubagentWorkspaceGrant
-SubResult
 SurfaceKind
 SurfaceRefusal
 surfaceRefusalOf
@@ -1137,6 +1080,7 @@ TAVILY
 TerminalClass
 TerminalOutcome
 TerminalRunState
+ThinkingBudget
 TodoEvent
 TodoItem
 TodoList
@@ -1161,8 +1105,6 @@ TranscriptOutcome
 TranscriptReceipt
 TranscriptRequest
 TranscriptSegment
-Trip
-TripReason
 trustFor
 TypeSafeInput
 TypeSafeSurface
@@ -1240,11 +1182,9 @@ WriteInput
 [experimental.d.ts]
 acceptAction
 addCounts
-assertAnchorUsable
 assertFixtureUsable
 assertIndexFrozen
 assertMayElicit
-assertNotSelfAccepted
 assertSinkTyped
 assertSnapshotLive
 BUILT_IN_CHARACTERS
@@ -1253,24 +1193,18 @@ checkReplay
 commandHook
 compact
 conversationToMessages
-createClaimRegistry
 createDataSourceRegistry
 createEventLog
-createInterventionStore
 createMcpAuthStore
-createPluginCatalog
 createPluginInstaller
 createProviderCounter
-createRefineEngine
 createUiControl
 DATA_SOURCE_DEFAULT_RULES
 DEFAULT_CALLBACK_TIMEOUT_MS
-DEFAULT_CATALOG_LIMITS
 DEFAULT_DANGER_PATTERNS
 DEFAULT_GUARDRAIL_TIMEOUT_MS
 DEFAULT_HOOK_TIMEOUT_MS
 DEFAULT_MCP_HTTP_TIMEOUT_MS
-DEFAULT_REFINE_BUDGET
 DEFAULT_RESOURCE_READ_LIMITS
 DEFAULT_SCHEDULE_LIMITS
 DEFAULT_SKILL_DIRS
@@ -1282,7 +1216,6 @@ exportCollection
 exportMemories
 filterHistory
 goalInputsFrom
-holderOf
 httpHandshake
 httpHook
 HUNK_CONTEXT
@@ -1306,7 +1239,6 @@ planTasks
 prepareMcpCall
 prepareMutation
 promptHook
-proposeRepair
 readCard
 readQueryBlock
 REDACTED_PATH
@@ -1318,8 +1250,6 @@ SESSION_SEARCH_MAX_SESSIONS
 shouldCompact
 startAuthorization
 stdioHandshake
-verifyAcceptance
-weave
 wrapHistoricalData
 
 [node.d.ts]
@@ -1503,42 +1433,6 @@ export interface RunSpend {
     readonly toolCalls: number;
 }
 
-agent/core/circuit-breaker.d.ts :: BreakerLimits
-export interface BreakerLimits {
-    readonly maxConsecutiveErrors: number;
-    readonly maxRepeatedCalls: number;
-    readonly maxRepeatedText: number;
-}
-
-agent/core/circuit-breaker.d.ts :: CircuitBreaker
-export interface CircuitBreaker {
-    noteToolCall(input: {
-        readonly name: string;
-        readonly args: string;
-        readonly ok: boolean;
-    }): void;
-    noteText(text: string): void;
-    noteError(): void;
-    noteNewInstruction(): void;
-    tripped(): Trip | undefined;
-}
-
-agent/core/circuit-breaker.d.ts :: createCircuitBreaker
-export declare function createCircuitBreaker(limits?: BreakerLimits): CircuitBreaker;
-
-agent/core/circuit-breaker.d.ts :: DEFAULT_BREAKER_LIMITS
-DEFAULT_BREAKER_LIMITS: BreakerLimits
-
-agent/core/circuit-breaker.d.ts :: Trip
-export interface Trip {
-    readonly reason: TripReason;
-    readonly count: number;
-    readonly why: string;
-}
-
-agent/core/circuit-breaker.d.ts :: TripReason
-export type TripReason = "repeated-errors" | "repeated-calls" | "repeated-text";
-
 agent/core/compaction-history.d.ts :: AgentOpeningMessage
 export type AgentOpeningMessage = {
     readonly role: "system" | "user" | "assistant";
@@ -1577,6 +1471,7 @@ export interface AgentControl {
     takeSteer(): string | undefined;
     takeSteerInput(): TakenSteer | undefined;
     noteReplyKept(callId: string | undefined): void;
+    hasRead(steerId: string): boolean;
     readonly queuedSteers: number;
     shouldInterrupt(): boolean;
     clearInterrupt(): void;
@@ -1599,7 +1494,6 @@ export declare function createAgentControl(frozen: FrozenStart, hooks?: {
     readonly newSteerId?: () => string;
     readonly onSteerWithdrawn?: (id: string) => Promise<void>;
     readonly onSteerRead?: (ids: readonly string[], callId: string) => void;
-    readonly onReplyKept?: (callId: string | undefined) => void;
     readonly onModelSwitch?: (target: ModelTarget) => Promise<void>;
     readonly onSleep?: (ms: number) => Promise<{
         readonly nowMs: number;
@@ -1693,6 +1587,7 @@ export interface HandoffCharacters {
     freeze(input: {
         readonly ref: ExactRef<"character">;
         readonly ceilingTools: readonly string[];
+        readonly knownTools?: readonly string[];
         readonly ceilingSandbox: "read-only" | "workspace-write" | "danger-full-access";
         readonly checks?: BindingChecks;
     }): FrozenCharacter;
@@ -1729,27 +1624,11 @@ export declare function prepareHandoff(input: {
     readonly to: ExactRef<"character">;
     readonly characters: HandoffCharacters;
     readonly ceilingTools: readonly string[];
+    readonly knownTools?: readonly string[];
     readonly ceilingSandbox: "read-only" | "workspace-write" | "danger-full-access";
     readonly filter?: HistoryFilter;
     readonly checks?: BindingChecks;
 }): HandoffReceipt;
-
-agent/core/input-handling.d.ts :: AppRefResolver
-export interface AppRefResolver {
-    resolve(ref: string, at: {
-        readonly session: string;
-        readonly run: string;
-    }): Promise<boolean>;
-}
-
-agent/core/input-handling.d.ts :: DEFAULT_INPUT_REMINDERS
-DEFAULT_INPUT_REMINDERS: InputRemindersConfig
-
-agent/core/input-handling.d.ts :: InputRemindersConfig
-export interface InputRemindersConfig {
-    readonly max: number;
-    readonly holdFinish: boolean;
-}
 
 agent/core/loop-contract.d.ts :: AgentLoop
 export type AgentLoop = (input: AgentLoopInput) => Promise<void>;
@@ -1766,7 +1645,6 @@ export interface AgentLoopInput {
         readonly start: StartRunInput;
         readonly frozen: FrozenStart;
         readonly toolSpecs: () => readonly ToolSpec[];
-        readonly requestTools?: () => readonly ToolSpec[];
         readonly listedToolNames?: () => readonly string[];
         readonly defaultIncludeUsage?: boolean;
         readonly prompt: () => {
@@ -1788,7 +1666,7 @@ export interface AgentLoopInput {
         readonly control: AgentControl;
         readonly guardrails: readonly Guardrail[];
         readonly guardrailOnError: GuardrailErrorPolicy;
-        readonly breakerLimits?: BreakerLimits;
+        readonly repeatNotice?: RepeatNoticeLimits;
         readonly compactor?: ContextCompactor;
         readonly tokenCounter?: TokenCounter;
         readonly checkMemory?: (messages: readonly MemoryMessageProjection[]) => Promise<void>;
@@ -1807,10 +1685,6 @@ export interface AgentLoopInput {
             readonly blocked: boolean;
             readonly why: string | undefined;
         }>;
-        readonly inputHandling?: {
-            reminder(): string | undefined;
-            holdFinish(): string | undefined;
-        };
         readonly objective?: {
             check(): Promise<{
                 readonly mayFinish: boolean;
@@ -1854,9 +1728,6 @@ export interface ModelRequestObservationContext {
     readonly toolsHash: string;
     readonly promptIncludesCache?: boolean;
 }
-
-agent/core/loop.d.ts :: runAgentLoop
-export declare function runAgentLoop(input: AgentLoopInput): Promise<void>;
 
 agent/core/memory-expansion.d.ts :: AgentMemoryControl
 export interface AgentMemoryControl {
@@ -1917,17 +1788,8 @@ KNOWN_MODE_NAMES: readonly [
 
 agent/core/modes.d.ts :: leavePlan
 export declare function leavePlan(input: {
-    readonly ticket: LeavePlanTicket;
-    readonly currentPlanFingerprint: string;
-    readonly currentPolicyFingerprint: string;
-    readonly limits?: ModeLimits;
+    readonly limits?: ModeLimits | undefined;
 }): AgentMode;
-
-agent/core/modes.d.ts :: LeavePlanTicket
-export interface LeavePlanTicket {
-    readonly planFingerprint: string;
-    readonly policyFingerprint: string;
-}
 
 agent/core/modes.d.ts :: ModeCapabilities
 export interface ModeCapabilities {
@@ -1955,6 +1817,16 @@ export declare function resolveModeLimits(input: {
 
 agent/core/repair.d.ts :: liftToolCalls
 export declare function liftToolCalls(text: string, knownTools: readonly string[], newId: () => string): readonly ToolCall[];
+
+agent/core/repeat-notice.d.ts :: RepeatKind
+export type RepeatKind = "repeated-errors" | "repeated-calls" | "repeated-text";
+
+agent/core/repeat-notice.d.ts :: RepeatNoticeLimits
+export interface RepeatNoticeLimits {
+    readonly consecutiveErrors: number;
+    readonly repeatedCalls: number;
+    readonly repeatedText: number;
+}
 
 agent/core/start-input.d.ts :: AgentStartInput
 export interface AgentStartInput {
@@ -2159,6 +2031,12 @@ export interface SubagentWorkspaceGrant {
 agent/core/system-tools-context.d.ts :: AfterWriteCheckAbout
 export type AfterWriteCheckAbout = NonNullable<ToolCall["afterWriteCheck"]>;
 
+agent/core/system-tools-context.d.ts :: InnerCallScope
+export interface InnerCallScope {
+    readonly signal?: AbortSignal;
+    readonly waitForInput?: <T>(work: Promise<T>) => Promise<T>;
+}
+
 agent/core/system-tools-context.d.ts :: SessionControlSurface
 export interface SessionControlSurface {
     listSessions(): Promise<readonly string[]>;
@@ -2199,7 +2077,7 @@ export interface SystemToolInput {
     readonly rootRef?: ExactRef<"authorized-root"> | undefined;
     readonly mutator?: WorkspaceMutator | undefined;
     readonly pendings: PendingLedger;
-    readonly inputWaitTtlMs?: number;
+    readonly inputWaitTtlMs?: number | undefined;
     readonly askUserQuestionTypes?: readonly PendingQuestionType[];
     readonly askUserReferenceKinds?: readonly Readonly<{
         kind: string;
@@ -2316,7 +2194,7 @@ export interface SystemToolInput {
         readonly mode: SkillInvocationMode;
         readonly source?: SkillInvocationSource;
         readonly selectionReason?: string;
-    }) => Promise<SkillReceipt>;
+    } & InnerCallScope) => Promise<SkillReceipt>;
     readonly findSkills?: (input: {
         readonly query?: string;
         readonly limit?: number;
@@ -2335,7 +2213,7 @@ export interface SystemToolInput {
     }>;
     readonly runScript?: (input: {
         readonly script: CodeScript;
-    }) => Promise<CodeRun>;
+    } & InnerCallScope) => Promise<CodeRun>;
     readonly orchestration?: SessionControlSurface;
     readonly board?: TaskBoardSurface;
     readonly fetchPage?: (url: string) => Promise<{
@@ -2415,12 +2293,11 @@ export interface SystemToolInput {
     readonly sleep?: (ms: number) => Promise<{
         readonly untilMs: number;
     }>;
-    readonly acknowledgeInputs?: (items: unknown, at: {
-        readonly toolCallId?: string;
-        readonly binding?: RunBinding;
-    }) => Promise<string>;
     readonly collaboration?: () => RunBinding | undefined;
-    readonly inputRefs?: (ids: readonly string[]) => readonly InputPointer[];
+    readonly inputsRead?: {
+        readonly session: string;
+        readonly has: (steerId: string) => boolean;
+    };
     readonly afterWrite?: Readonly<{
         resolve(path: string, signal: AbortSignal, about: AfterWriteCheckAbout): Promise<string>;
         answerWithinMs: number;
@@ -2855,6 +2732,7 @@ export interface CharacterRegistry {
     freeze(input: {
         readonly ref: ExactRef<"character">;
         readonly ceilingTools: readonly string[];
+        readonly knownTools?: readonly string[];
         readonly ceilingSandbox: NonNullable<PostureInput["sandbox"]>;
         readonly checks?: BindingChecks;
     }): FrozenCharacter;
@@ -2912,13 +2790,9 @@ export interface ModuleConfig {
         guardrailOnError?: "trip" | "allow";
         diagnosticCommands?: readonly string[];
         maxWallClockMs?: number;
-        breaker?: Partial<BreakerLimits>;
+        repeatNotice?: Partial<RepeatNoticeLimits>;
         sleep?: Readonly<{
             maxMs?: number;
-        }>;
-        inputReminders?: Readonly<{
-            max?: number;
-            holdFinish?: boolean;
         }>;
     }>;
     readonly context?: Readonly<{
@@ -2994,11 +2868,10 @@ export interface ResolvedConfig {
         guardrailOnError: "trip" | "allow";
         diagnosticCommands: readonly string[];
         maxWallClockMs: number;
-        breaker: BreakerLimits;
+        repeatNotice: RepeatNoticeLimits;
         sleep: Readonly<{
             maxMs: number;
         }>;
-        inputReminders: InputRemindersConfig;
     }>;
     readonly context: Readonly<{
         instructionNames: readonly string[];
@@ -3013,7 +2886,7 @@ export interface ResolvedConfig {
             maxLines: number;
             maxBytes: number;
         }>;
-        inputWaitTtlMs: number;
+        inputWaitTtlMs: number | undefined;
         askUserQuestionTypes: readonly PendingQuestionType[] | undefined;
         askUserReferenceKinds: readonly AskUserReferenceKind[] | undefined;
         deferToolSchemasBeyond: number | undefined;
@@ -3080,7 +2953,6 @@ APP_MODE_SYSTEM_TOOLS: readonly [
     "update-todo",
     "find-tools",
     "context-remaining",
-    "acknowledge-inputs",
     "board-wait",
     "dispatch-subagent",
     "await-subagents",
@@ -3123,7 +2995,6 @@ export interface CreateRuntimeInput {
     readonly memoryPromotion?: MemoryPromotionPolicy;
     readonly memoryAuthority?: MemoryAuthority;
     readonly memorySources?: MemorySourcePort;
-    readonly appRefs?: AppRefResolver;
     readonly collaborationHost?: CollaborationHost;
     readonly conditionCheckers?: ConditionCheckers;
     readonly storageGuard?: StorageGuard;
@@ -3280,7 +3151,6 @@ export interface Runtime {
     readonly webSearch: WebSearchSurface;
     readonly speech: SpeechSurface;
     readonly surfaces: UiControl;
-    readonly harnesses: HarnessRegistry<typeof runAgentLoop>;
     restorePendings(): Promise<readonly Pending[]>;
     listOpenWork(): Promise<OpenWorkReport>;
     readonly resourceLeases: ResourceLifecycle;
@@ -3642,6 +3512,7 @@ context/core/compaction.d.ts :: isContextOverflow
 export declare function isContextOverflow(error: {
     readonly code?: string;
     readonly message?: string;
+    readonly providerReason?: string;
 }): boolean;
 
 context/core/compaction.d.ts :: MAX_COMPACTION_SUMMARY_BYTES
@@ -3797,13 +3668,18 @@ export declare function createIgnoreRules(input?: {
 context/core/ignore.d.ts :: HARD_SENSITIVE
 HARD_SENSITIVE: readonly [
     ".env",
-    ".env.local",
     ".npmrc",
+    ".netrc",
+    ".git-credentials",
+    ".pypirc",
+    ".pgpass",
     "id_rsa",
     "id_ed25519",
+    "id_ecdsa",
+    "id_dsa",
     ".pem",
     ".p12",
-    "credentials",
+    ".pfx",
     ".aws",
     ".ssh"
 ]
@@ -3977,7 +3853,6 @@ export interface ContextItem {
     readonly scopePath?: string;
     readonly zone?: "static" | "dynamic";
     readonly screening: InboundScreening;
-    readonly personApproved: boolean;
 }
 
 context/core/provenance.d.ts :: ContextItemInput
@@ -3989,7 +3864,6 @@ export interface ContextItemInput {
     readonly required?: boolean;
     readonly scopePath?: string;
     readonly zone?: "static" | "dynamic";
-    readonly personApproved?: boolean;
 }
 
 context/core/provenance.d.ts :: contextMemoryReference
@@ -4013,9 +3887,6 @@ export type ContextTrust = "instruction" | "data";
 
 context/core/provenance.d.ts :: MAX_UNTRUSTED_CHARS
 MAX_UNTRUSTED_CHARS = 20000
-
-context/core/provenance.d.ts :: neutralizeFakeMarkers
-export declare function neutralizeFakeMarkers(text: string): string;
 
 context/core/provenance.d.ts :: trustFor
 export declare function trustFor(source: ContextSource): ContextTrust;
@@ -4048,7 +3919,7 @@ export interface ReminderBlock {
 }
 
 context/core/reminder.d.ts :: ReminderKind
-export type ReminderKind = "diagnostic" | "skill" | "background" | "interrupted" | "unacknowledged-input";
+export type ReminderKind = "diagnostic" | "skill" | "background" | "interrupted";
 
 context/core/reminder.d.ts :: ReminderLimits
 export interface ReminderLimits {
@@ -4541,6 +4412,7 @@ export interface StoredEnvelope {
     readonly state: EnvelopeState;
     readonly lateReplies: readonly string[];
     readonly history?: readonly EnvelopeReceipt[];
+    readonly contentDigest?: string;
 }
 
 delivery/core/notify.d.ts :: assertSinkTyped
@@ -4586,7 +4458,7 @@ delivery/core/notify.d.ts :: NotifySink
 export type NotifySink = (notification: Notification) => void | Promise<void>;
 
 delivery/core/notify.d.ts :: TerminalOutcome
-export type TerminalOutcome = "completed" | "failed" | "cancelled" | "tripped" | "guardrail";
+export type TerminalOutcome = "completed" | "failed" | "cancelled" | "guardrail";
 
 effect-policy/core/chain.d.ts :: DispatchAuthority
 export interface DispatchAuthority {
@@ -4640,6 +4512,7 @@ export interface EffectChain {
     remembered(): readonly PolicyRule[];
     forget(match: RuleMatcher): number;
     releaseRun(run: ExactRef<"run">): number;
+    endRun(run: ExactRef<"run">): Promise<void>;
     whenSettled(ref: ExactRef<"effect">, now: ClockReading, signal?: AbortSignal): Promise<Effect>;
     hydrate(now: ClockReading): Promise<void>;
     readonly pendingRecoveryIssue: Error | undefined;
@@ -4744,7 +4617,7 @@ export interface Pending {
     readonly effectRef: ExactRef<"effect"> | undefined;
     readonly origin: EffectOrigin | undefined;
     readonly about?: PendingAbout;
-    readonly expiresAtMs: number;
+    readonly expiresAtMs?: number;
     readonly preparedAtMs: number;
 }
 
@@ -4780,7 +4653,7 @@ export interface PendingRequest {
     readonly why: string;
     readonly options?: readonly PendingOption[];
     readonly questions?: readonly PendingQuestion[];
-    readonly ttlMs: number;
+    readonly ttlMs?: number;
     readonly effectRef?: ExactRef<"effect">;
     readonly origin?: EffectOrigin;
     readonly about?: PendingAbout;
@@ -4979,12 +4852,6 @@ export type QuestionnaireValue = string | number | readonly PendingReference[] |
 effect-policy/core/questionnaire.d.ts :: validateQuestionnaireAnswer
 export declare function validateQuestionnaireAnswer(questions: readonly PendingQuestion[], answers: QuestionnaireAnswer["answers"]): readonly QuestionnaireProblem[];
 
-effect-policy/core/rules.d.ts :: assertScope
-export declare function assertScope(kind: SurfaceKind, raw: string): string;
-
-effect-policy/core/rules.d.ts :: DESKTOP_NO_APP_SCOPE
-DESKTOP_NO_APP_SCOPE = "desktop:no-app"
-
 effect-policy/core/rules.d.ts :: DESTRUCTIVE_DATA_SOURCE_LABEL
 DESTRUCTIVE_DATA_SOURCE_LABEL = "data-source:destructive:"
 
@@ -5034,6 +4901,8 @@ export interface PolicyRule {
     readonly kinds?: readonly EffectKind[];
     readonly match?: RuleMatcher;
     readonly why?: string;
+    readonly escalation?: boolean;
+    readonly grants?: SandboxGrants;
 }
 
 effect-policy/core/rules.d.ts :: PolicySubject
@@ -5133,6 +5002,12 @@ export interface PolicySnapshotStore {
     save(snapshot: PolicySnapshot): Promise<void>;
     load(id: string): Promise<PolicySnapshot | undefined>;
 }
+
+effect-policy/core/surface-scope.d.ts :: assertScope
+export declare function assertScope(kind: SurfaceKind, raw: string): string;
+
+effect-policy/core/surface-scope.d.ts :: DESKTOP_NO_APP_SCOPE
+DESKTOP_NO_APP_SCOPE = "desktop:no-app"
 
 function/core/contract.d.ts :: createFunctionRegistry
 export declare function createFunctionRegistry(): FunctionRegistry;
@@ -5678,6 +5553,7 @@ export interface ModelNetworkInspect {
     readonly dispatched: boolean;
     readonly retryable: boolean;
     readonly retryAfterMs: number | undefined;
+    readonly unanswered?: true;
 }
 
 host/core/contract.d.ts :: ModelNetworkInspectStatus
@@ -6134,6 +6010,7 @@ export interface NodeNetworkOptions {
         readonly noProxy?: readonly string[];
     }>;
     readonly extraCaFile?: string;
+    readonly env?: Readonly<Record<string, string | undefined>>;
 }
 
 host/plugin/node-storage-verification.d.ts :: NodeStorageVerificationOptions
@@ -6197,11 +6074,13 @@ export interface ClockReading {
 }
 
 kernel/core/error-codes.d.ts :: PrologueErrorCode
-export type PrologueErrorCode = "RUNTIME_OPTIONS_INVALID" | "RUNTIME_NOT_READY" | "RUNTIME_IDEMPOTENCY_CONFLICT" | "RUNTIME_MODULE_UNAVAILABLE" | "RUNTIME_HARD_BOUNDARY_LOCKED" | "HOST_TRANSPORT_UNAVAILABLE" | "HOST_RESPONSE_INVALID" | "HOST_PROTOCOL_MISMATCH" | "HOST_CAPABILITY_MISSING" | "CREDENTIAL_WRITE_FAILED" | "CREDENTIAL_USE_TOKEN_SPENT" | "CREDENTIAL_USE_TOKEN_EXPIRED" | "MODEL_PROTOCOL_UNSUPPORTED" | "MODEL_PARAM_UNSUPPORTED" | "MODEL_REQUEST_TOO_LARGE" | "MODEL_REQUEST_INVALID" | "MODEL_RESPONSE_INVALID" | "MODEL_TOOL_NOT_DECLARED" | "MODEL_PURPOSE_AMBIGUOUS" | "MODEL_NOT_FOUND" | "MODEL_REFUSED" | "MODEL_OUTPUT_TRUNCATED" | "MODEL_STRUCTURED_INVALID" | "MODEL_STRUCTURED_UNSUPPORTED" | "MODEL_HTTP_ERROR" | "MODEL_NETWORK_FAILED" | "NETWORK_TARGET_DENIED" | "NETWORK_CHANNEL_DENIED" | "NETWORK_CREDENTIAL_ORIGIN_MISMATCH" | "STORAGE_KEY_INVALID" | "STORAGE_CONFLICT" | "STORAGE_ENCRYPTION_UNAVAILABLE" | "STORAGE_QUOTA_EXCEEDED" | "STORAGE_RECONCILE_REQUIRED" | "LEASE_HELD" | "LEASE_LOST" | "LEASE_WAIT_TIMEOUT" | "STORAGE_UNAVAILABLE" | "REGISTRY_VERSION_RETIRED" | "REGISTRY_SHAPE_AHEAD" | "STORAGE_NOT_FOUND" | "RUN_NOT_RUNNING" | "AGENT_BUDGET_EXCEEDED" | "GUARDRAIL_FAILED" | "AGENT_CONTROL_INVALID" | "AGENT_STEER_NOT_FOUND" | "AGENT_STEER_ALREADY_APPLIED" | "AGENT_INPUT_NOT_READ" | "AGENT_INPUT_REF_REJECTED" | "AGENT_TOOL_NOT_ALLOWED" | "AGENT_START_WIDENS_ACCESS" | "AGENT_START_INVALID" | "AGENT_LEAVE_PLAN_STALE" | "AGENT_MODE_UNAVAILABLE" | "AGENT_MODE_UNKNOWN" | "SESSION_NOT_ACTIVE" | "SESSION_METADATA_INVALID" | "SESSION_ENTRY_INVALID" | "SESSION_INPUT_INVALID" | "SESSION_INPUT_NOT_QUEUED" | "SESSION_INPUT_QUEUE_FULL" | "QUEUE_KIND_RESERVED" | "SESSION_OBJECTIVE_INVALID" | "SESSION_OBJECTIVE_STALLED" | "SESSION_REWIND_TARGET_INVALID" | "SESSION_SEARCH_QUERY_INVALID" | "SESSION_PURGE_PREVIEW_STALE" | "SESSION_LEDGER_COMMIT_FAILED" | "SESSION_HISTORY_UNAVAILABLE" | "SESSION_RUN_PARKED" | "SESSION_RECOVERY_BUSY" | "SESSION_RUN_ACTIVE" | "RUN_INTERRUPTED" | "RUN_NOT_REPLAYABLE" | "RESOURCE_DECLARATION_INVALID" | "EFFECT_RECONCILE_REQUIRED" | "EFFECT_ALREADY_DISPATCHED" | "EFFECT_NOT_AUTHORIZED" | "EFFECT_ORIGIN_INVALID" | "PENDING_EXPIRED" | "PENDING_ALREADY_SETTLED" | "PENDING_KIND_MISMATCH" | "POLICY_SNAPSHOT_NOT_FOUND" | "POLICY_DENIED" | "POLICY_RULE_INVALID" | "POSTURE_COMBINATION_INVALID" | "RESOURCE_PARSER_UNAVAILABLE" | "RESOURCE_PARSE_FAILED" | "RESOURCE_LIMIT_EXCEEDED" | "RESOURCE_NOT_PUBLISHED" | "RESOURCE_INTAKE_DENIED" | "RESOURCE_BATCH_FAILED" | "RESOURCE_HOST_BACKED" | "RESOURCE_LINEAGE_MISMATCH" | "RESOURCE_LINEAGE_BROKEN" | "RESOURCE_EXPIRED" | "FUNCTION_CONTRACT_NOT_FOUND" | "FUNCTION_CONTRACT_NOT_ATTACHED" | "FUNCTION_CONTRACT_CONFLICT" | "FUNCTION_INPUT_INVALID" | "FUNCTION_OUTPUT_INVALID" | "FUNCTION_IDEMPOTENCY_CONFLICT" | "FUNCTION_RUN_FAILED" | "FUNCTION_RUN_NOT_REPLAYABLE" | "OBSERVABILITY_CURSOR_INVALID" | "APPDATA_COLLECTION_NOT_FOUND" | "APPDATA_COLLECTION_CONFLICT" | "APPDATA_HEADER_UNSAFE" | "APPDATA_ROW_UNREADABLE" | "APPDATA_SHAPE_UNKNOWN" | "APPDATA_IMPORT_UNSUPPORTED" | "APPDATA_SHAPE_STALE" | "APPDATA_PAGE_STALE" | "APPDATA_MIGRATION_INVALID" | "SESSION_FORK_INVALID" | "SESSION_EXPORT_INVALID" | "CONTEXT_COMPACTION_INVALID" | "MODEL_PROMPT_CACHE_UNAVAILABLE" | "MODEL_BUDGET_EXCEEDED" | "FIXTURE_NOT_USABLE" | "HOOK_REGISTRATION_CONFLICT" | "HOOK_TIMED_OUT" | "HOOK_DEFERRED" | "SKILL_NOT_FOUND" | "SKILL_VERSION_REQUIRED" | "SKILL_BODY_MISSING" | "SKILL_MANIFEST_INVALID" | "SKILL_RESOURCE_PATH_INVALID" | "SKILL_RESOURCE_NOT_FOUND" | "SKILL_PARAMETERS_INVALID" | "SKILL_FINGERPRINT_CHANGED" | "SKILL_CREDENTIAL_MISSING" | "SKILL_PERMISSION_ESCALATION" | "SKILL_DISCOVERY_INVALID" | "SKILL_SOURCE_NOT_PINNED" | "SKILL_ALREADY_INSTALLED" | "SKILL_SCAN_REJECTED" | "SKILL_PACKAGE_TOO_LARGE" | "SKILL_FETCH_FAILED" | "RECIPE_INVALID" | "RECIPE_TOOL_NOT_ALLOWED" | "RECIPE_NO_EXPANSION" | "HOOK_TRANSPORT_FAILED" | "HOOK_VERDICT_UNREADABLE" | "HOOK_DESTINATION_UNKNOWN" | "MCP_CALL_FAILED" | "MCP_NOT_CONNECTED" | "MCP_PROTOCOL_UNSUPPORTED" | "MCP_SHAPE_DRIFTED" | "MCP_NOT_REATTACHED" | "MCP_CAPABILITY_UNSUPPORTED" | "MCP_RESOURCE_TOO_LARGE" | "MCP_PROMPT_ARGUMENTS_INVALID" | "MCP_ELICIT_INVALID" | "MCP_ELICIT_UNSUPPORTED" | "MCP_AUTH_REDIRECT_DENIED" | "MCP_AUTH_STATE_MISMATCH" | "MCP_AUTH_FAILED" | "CODE_MODE_INVALID" | "CODE_MODE_TOOL_NOT_ALLOWED" | "CODE_MODE_RESULT_TOO_LARGE" | "SUBAGENT_NOT_FOUND" | "SUBAGENT_NOT_RUNNING" | "SUBAGENT_STILL_RUNNING" | "SUBAGENT_LIMIT_EXCEEDED" | "SUBAGENT_ESCALATION" | "SUBAGENT_ROOT_OCCUPIED" | "GOAL_NOT_FOUND" | "GOAL_INVALID" | "PLAN_INVALID" | "PLAN_NOT_CONFIRMED" | "CLAIM_NOT_REENTRANT" | "INTERVENTION_ANCHOR_INVALID" | "INTERVENTION_NOT_FOUND" | "INTERVENTION_ALREADY_APPLIED" | "COLLABORATION_NO_RESULTS" | "COLLABORATION_STRATEGY_FAILED" | "HANDOFF_TARGET_UNAVAILABLE" | "HANDOFF_FILTER_INVALID" | "CARD_KIND_UNKNOWN" | "CARD_NOT_FOUND" | "NOTIFY_SINK_UNTYPED" | "GOAL_NOT_EXECUTABLE" | "TASKBOARD_NOT_FOUND" | "TASKBOARD_PROPOSAL_INVALID" | "TASKBOARD_STALE_GENERATION" | "TASKBOARD_CONTINUATION_CONFLICT" | "TASKBOARD_NOT_BOUND" | "TASKBOARD_DISPATCH_REFUSED" | "TASKBOARD_CONFLICT" | "TASKBOARD_TERMINAL" | "TASKBOARD_NOT_ASSIGNED" | "DELIVERY_NOT_FOUND" | "DELIVERY_SCOPE_REQUIRED" | "DELIVERY_SCOPE_REFUSED" | "DELIVERY_RECIPIENT_INVALID" | "DELIVERY_CONFLICT" | "DELIVERY_LIMIT_EXCEEDED" | "DELIVERY_BODY_UNSAFE" | "CHARACTER_NOT_FOUND" | "CHARACTER_ESCALATION" | "CHARACTER_BINDING_UNAVAILABLE" | "MEMORY_NOT_FOUND" | "MEMORY_SCOPE_CHANGED" | "MEMORY_META_INVALID" | "MEMORY_EXPORT_TOO_LARGE" | "MEMORY_PACKAGE_UNREADABLE" | "MEMORY_SCOPE_DENIED" | "MEMORY_NOT_ACCEPTED" | "MEMORY_CANDIDATE_EXPIRED" | "MEMORY_PROMOTION_HELD" | "MEMORY_REVISION_PRUNED" | "ARTIFACT_TYPE_UNKNOWN" | "ARTIFACT_NOT_FOUND" | "ARTIFACT_PREVIEW_STALE" | "ARTIFACT_NOT_REVERTIBLE" | "SOURCE_NOT_FOUND" | "SOURCE_INGEST_DENIED" | "SOURCE_INDEX_NOT_READY" | "SOURCE_REVISION_REVOKED" | "SOURCE_CURSOR_STALE" | "SOURCE_LIMIT_EXCEEDED" | "SOURCE_EXTRACT_FAILED" | "SOURCE_EXTRACT_EMPTY" | "SOURCE_SEARCH_UNSUPPORTED" | "SOURCE_SEARCH_INVALID" | "SOURCE_SEARCH_FAILED" | "DATA_SOURCE_NOT_FOUND" | "DATA_SOURCE_CAPABILITY_MISSING" | "DATA_SOURCE_INSPECT_FAILED" | "DATA_SOURCE_SCHEMA_DRIFTED" | "DATA_SOURCE_STATEMENT_INVALID" | "DATA_SOURCE_CURSOR_INVALID" | "DATA_SOURCE_MUTATE_FAILED" | "UI_TARGET_UNAVAILABLE" | "UI_OBSERVATION_STALE" | "UI_OBSERVATION_DENIED" | "UI_ACTION_INVALID" | "UI_SCOPE_INVALID" | "UI_ACTION_DENIED" | "UI_SURFACE_REFUSED" | "PLUGIN_MANIFEST_INVALID" | "PLUGIN_INSTALL_FAILED" | "PLUGIN_CATALOG_INVALID" | "SCENARIO_PACK_INVALID" | "REFINE_UNAVAILABLE" | "REFINE_SELF_ACCEPTED" | "CANCELLED" | "ROOT_PATH_DENIED" | "ROOT_PATH_PROTECTED" | "ROOT_COPY_INVALID" | "ROOT_NOT_FOUND" | "WORKSPACE_IS_DIRECTORY" | "WORKSPACE_TOO_LARGE" | "WORKSPACE_NOT_TRUSTED" | "WORKSPACE_NOT_OBSERVED" | "WORKSPACE_NOT_TEXT" | "WORKSPACE_PATH_HIDDEN" | "WORKSPACE_WATCH_UNAVAILABLE" | "WORKSPACE_READ_FAILED" | "WORKSPACE_SECRET_DETECTED" | "CHECKPOINT_STALE" | "CHECKPOINT_NOT_FOUND" | "COMMAND_FAILED" | "COMMAND_DENIED" | "PATCH_APPLY_FAILED" | "PATCH_BASE_CHANGED" | "TOOL_UNKNOWN" | "CONTEXT_PROJECT_UNTRUSTED" | "CONTEXT_RULE_CONFLICT" | "CONTEXT_BUDGET_EXCEEDED" | "CONTEXT_IGNORE_INVALID" | "CONTEXT_INBOUND_HELD" | "CONTEXT_SOURCE_MISSING" | "TOOL_OBSERVATION_LATE" | "TOOL_PARALLEL_LIMIT" | "BACKGROUND_LIMIT" | "WAIT_CYCLE" | "WAIT_ALREADY_ARMED" | "WAIT_CONDITION_INVALID" | "WAIT_CHECKER_UNKNOWN" | "TOOL_ARGUMENTS_INVALID" | "TOOL_TIMEOUT" | "TOOL_UNAVAILABLE" | "TOOL_REGISTRATION_INVALID" | "TOOL_FAILED";
+export type PrologueErrorCode = "RUNTIME_OPTIONS_INVALID" | "RUNTIME_NOT_READY" | "RUNTIME_IDEMPOTENCY_CONFLICT" | "RUNTIME_MODULE_UNAVAILABLE" | "RUNTIME_HARD_BOUNDARY_LOCKED" | "HOST_TRANSPORT_UNAVAILABLE" | "HOST_RESPONSE_INVALID" | "HOST_PROTOCOL_MISMATCH" | "HOST_CAPABILITY_MISSING" | "CREDENTIAL_WRITE_FAILED" | "CREDENTIAL_USE_TOKEN_SPENT" | "CREDENTIAL_USE_TOKEN_EXPIRED" | "MODEL_PROTOCOL_UNSUPPORTED" | "MODEL_PARAM_UNSUPPORTED" | "MODEL_REQUEST_TOO_LARGE" | "MODEL_REQUEST_INVALID" | "MODEL_RESPONSE_INVALID" | "MODEL_TOOL_NOT_DECLARED" | "MODEL_PURPOSE_AMBIGUOUS" | "MODEL_NOT_FOUND" | "MODEL_REFUSED" | "MODEL_OUTPUT_TRUNCATED" | "MODEL_STRUCTURED_INVALID" | "MODEL_STRUCTURED_UNSUPPORTED" | "MODEL_HTTP_ERROR" | "MODEL_NETWORK_FAILED" | "NETWORK_TARGET_DENIED" | "NETWORK_CHANNEL_DENIED" | "NETWORK_CREDENTIAL_ORIGIN_MISMATCH" | "STORAGE_KEY_INVALID" | "STORAGE_CONFLICT" | "STORAGE_ENCRYPTION_UNAVAILABLE" | "STORAGE_QUOTA_EXCEEDED" | "STORAGE_RECONCILE_REQUIRED" | "LEASE_HELD" | "LEASE_LOST" | "LEASE_WAIT_TIMEOUT" | "STORAGE_UNAVAILABLE" | "REGISTRY_VERSION_RETIRED" | "REGISTRY_SHAPE_AHEAD" | "STORAGE_NOT_FOUND" | "RUN_NOT_RUNNING" | "AGENT_BUDGET_EXCEEDED" | "GUARDRAIL_FAILED" | "AGENT_CONTROL_INVALID" | "AGENT_STEER_NOT_FOUND" | "AGENT_STEER_ALREADY_APPLIED" | "AGENT_INPUT_NOT_READ" | "AGENT_TOOL_NOT_ALLOWED" | "AGENT_START_WIDENS_ACCESS" | "AGENT_START_INVALID" | "AGENT_MODE_UNAVAILABLE" | "AGENT_MODE_UNKNOWN" | "SESSION_NOT_ACTIVE" | "SESSION_METADATA_INVALID" | "SESSION_ENTRY_INVALID" | "SESSION_INPUT_INVALID" | "SESSION_INPUT_NOT_QUEUED" | "SESSION_INPUT_QUEUE_FULL" | "QUEUE_KIND_RESERVED" | "SESSION_OBJECTIVE_INVALID" | "SESSION_OBJECTIVE_STALLED" | "SESSION_REWIND_TARGET_INVALID" | "SESSION_SEARCH_QUERY_INVALID" | "SESSION_PURGE_PREVIEW_STALE" | "SESSION_LEDGER_COMMIT_FAILED" | "SESSION_HISTORY_UNAVAILABLE" | "SESSION_RUN_PARKED" | "SESSION_RECOVERY_BUSY" | "SESSION_RUN_ACTIVE" | "RUN_INTERRUPTED" | "RUN_NOT_REPLAYABLE" | "RESOURCE_DECLARATION_INVALID" | "EFFECT_RECONCILE_REQUIRED" | "EFFECT_ALREADY_DISPATCHED" | "EFFECT_NOT_AUTHORIZED" | "EFFECT_ORIGIN_INVALID" | "PENDING_EXPIRED" | "PENDING_ALREADY_SETTLED" | "PENDING_KIND_MISMATCH" | "POLICY_SNAPSHOT_NOT_FOUND" | "POLICY_DENIED" | "POLICY_RULE_INVALID" | "POSTURE_COMBINATION_INVALID" | "RESOURCE_PARSER_UNAVAILABLE" | "RESOURCE_PARSE_FAILED" | "RESOURCE_LIMIT_EXCEEDED" | "RESOURCE_NOT_PUBLISHED" | "RESOURCE_INTAKE_DENIED" | "RESOURCE_BATCH_FAILED" | "RESOURCE_HOST_BACKED" | "RESOURCE_LINEAGE_MISMATCH" | "RESOURCE_LINEAGE_BROKEN" | "RESOURCE_EXPIRED" | "FUNCTION_CONTRACT_NOT_FOUND" | "FUNCTION_CONTRACT_NOT_ATTACHED" | "FUNCTION_CONTRACT_CONFLICT" | "FUNCTION_INPUT_INVALID" | "FUNCTION_OUTPUT_INVALID" | "FUNCTION_IDEMPOTENCY_CONFLICT" | "FUNCTION_RUN_FAILED" | "FUNCTION_RUN_NOT_REPLAYABLE" | "OBSERVABILITY_CURSOR_INVALID" | "APPDATA_COLLECTION_NOT_FOUND" | "APPDATA_COLLECTION_CONFLICT" | "APPDATA_HEADER_UNSAFE" | "APPDATA_ROW_UNREADABLE" | "APPDATA_SHAPE_UNKNOWN" | "APPDATA_IMPORT_UNSUPPORTED" | "APPDATA_SHAPE_STALE" | "APPDATA_PAGE_STALE" | "APPDATA_MIGRATION_INVALID" | "SESSION_FORK_INVALID" | "SESSION_EXPORT_INVALID" | "CONTEXT_COMPACTION_INVALID" | "MODEL_PROMPT_CACHE_UNAVAILABLE" | "MODEL_BUDGET_EXCEEDED" | "FIXTURE_NOT_USABLE" | "HOOK_REGISTRATION_CONFLICT" | "HOOK_TIMED_OUT" | "HOOK_DEFERRED" | "SKILL_NOT_FOUND" | "SKILL_VERSION_REQUIRED" | "SKILL_BODY_MISSING" | "SKILL_MANIFEST_INVALID" | "SKILL_RESOURCE_PATH_INVALID" | "SKILL_RESOURCE_NOT_FOUND" | "SKILL_PARAMETERS_INVALID" | "SKILL_FINGERPRINT_CHANGED" | "SKILL_CREDENTIAL_MISSING" | "SKILL_PERMISSION_ESCALATION" | "SKILL_DISCOVERY_INVALID" | "SKILL_SOURCE_NOT_PINNED" | "SKILL_ALREADY_INSTALLED" | "SKILL_SCAN_REJECTED" | "SKILL_PACKAGE_TOO_LARGE" | "SKILL_FETCH_FAILED" | "RECIPE_INVALID" | "RECIPE_TOOL_NOT_ALLOWED" | "RECIPE_NO_EXPANSION" | "HOOK_TRANSPORT_FAILED" | "HOOK_VERDICT_UNREADABLE" | "HOOK_DESTINATION_UNKNOWN" | "MCP_CALL_FAILED" | "MCP_NOT_CONNECTED" | "MCP_PROTOCOL_UNSUPPORTED" | "MCP_SHAPE_DRIFTED" | "MCP_NOT_REATTACHED" | "MCP_CAPABILITY_UNSUPPORTED" | "MCP_RESOURCE_TOO_LARGE" | "MCP_PROMPT_ARGUMENTS_INVALID" | "MCP_ELICIT_INVALID" | "MCP_ELICIT_UNSUPPORTED" | "MCP_AUTH_REDIRECT_DENIED" | "MCP_AUTH_STATE_MISMATCH" | "MCP_AUTH_FAILED" | "CODE_MODE_INVALID" | "CODE_MODE_TOOL_NOT_ALLOWED" | "CODE_MODE_RESULT_TOO_LARGE" | "SUBAGENT_NOT_FOUND" | "SUBAGENT_NOT_RUNNING" | "SUBAGENT_STILL_RUNNING" | "SUBAGENT_LIMIT_EXCEEDED" | "SUBAGENT_ESCALATION" | "SUBAGENT_ROOT_OCCUPIED" | "GOAL_NOT_FOUND" | "GOAL_INVALID" | "PLAN_INVALID" | "PLAN_NOT_CONFIRMED" | "HANDOFF_TARGET_UNAVAILABLE" | "HANDOFF_FILTER_INVALID" | "CARD_KIND_UNKNOWN" | "CARD_NOT_FOUND" | "NOTIFY_SINK_UNTYPED" | "GOAL_NOT_EXECUTABLE" | "TASKBOARD_NOT_FOUND" | "TASKBOARD_PROPOSAL_INVALID" | "TASKBOARD_STALE_GENERATION" | "TASKBOARD_CONTINUATION_CONFLICT" | "TASKBOARD_NOT_BOUND" | "TASKBOARD_DISPATCH_REFUSED" | "TASKBOARD_CONFLICT" | "TASKBOARD_TERMINAL" | "TASKBOARD_NOT_ASSIGNED" | "DELIVERY_NOT_FOUND" | "DELIVERY_SCOPE_REQUIRED" | "DELIVERY_SCOPE_REFUSED" | "DELIVERY_RECIPIENT_INVALID" | "DELIVERY_CONFLICT" | "DELIVERY_LIMIT_EXCEEDED" | "CHARACTER_NOT_FOUND" | "CHARACTER_ESCALATION" | "CHARACTER_BINDING_UNAVAILABLE" | "MEMORY_NOT_FOUND" | "MEMORY_SCOPE_CHANGED" | "MEMORY_META_INVALID" | "MEMORY_EXPORT_TOO_LARGE" | "MEMORY_PACKAGE_UNREADABLE" | "MEMORY_SCOPE_DENIED" | "MEMORY_NOT_ACCEPTED" | "MEMORY_CANDIDATE_EXPIRED" | "MEMORY_PROMOTION_HELD" | "MEMORY_REVISION_PRUNED" | "ARTIFACT_TYPE_UNKNOWN" | "ARTIFACT_NOT_FOUND" | "ARTIFACT_PREVIEW_STALE" | "ARTIFACT_NOT_REVERTIBLE" | "SOURCE_NOT_FOUND" | "SOURCE_INGEST_DENIED" | "SOURCE_INDEX_NOT_READY" | "SOURCE_REVISION_REVOKED" | "SOURCE_CURSOR_STALE" | "SOURCE_LIMIT_EXCEEDED" | "SOURCE_EXTRACT_FAILED" | "SOURCE_EXTRACT_EMPTY" | "SOURCE_SEARCH_UNSUPPORTED" | "SOURCE_SEARCH_INVALID" | "SOURCE_SEARCH_FAILED" | "DATA_SOURCE_NOT_FOUND" | "DATA_SOURCE_CAPABILITY_MISSING" | "DATA_SOURCE_INSPECT_FAILED" | "DATA_SOURCE_SCHEMA_DRIFTED" | "DATA_SOURCE_STATEMENT_INVALID" | "DATA_SOURCE_CURSOR_INVALID" | "DATA_SOURCE_MUTATE_FAILED" | "UI_TARGET_UNAVAILABLE" | "UI_OBSERVATION_STALE" | "UI_OBSERVATION_DENIED" | "UI_ACTION_INVALID" | "UI_SCOPE_INVALID" | "UI_ACTION_DENIED" | "UI_SURFACE_REFUSED" | "PLUGIN_MANIFEST_INVALID" | "PLUGIN_INSTALL_FAILED" | "SCENARIO_PACK_INVALID" | "CANCELLED" | "ROOT_PATH_DENIED" | "ROOT_PATH_PROTECTED" | "ROOT_COPY_INVALID" | "ROOT_NOT_FOUND" | "WORKSPACE_IS_DIRECTORY" | "WORKSPACE_TOO_LARGE" | "WORKSPACE_NOT_TRUSTED" | "WORKSPACE_NOT_OBSERVED" | "WORKSPACE_NOT_TEXT" | "WORKSPACE_PATH_HIDDEN" | "WORKSPACE_WATCH_UNAVAILABLE" | "WORKSPACE_READ_FAILED" | "WORKSPACE_SECRET_DETECTED" | "CHECKPOINT_STALE" | "CHECKPOINT_NOT_FOUND" | "COMMAND_FAILED" | "COMMAND_DENIED" | "PATCH_APPLY_FAILED" | "PATCH_BASE_CHANGED" | "TOOL_UNKNOWN" | "CONTEXT_PROJECT_UNTRUSTED" | "CONTEXT_BUDGET_EXCEEDED" | "CONTEXT_IGNORE_INVALID" | "CONTEXT_SOURCE_MISSING" | "TOOL_OBSERVATION_LATE" | "TOOL_PARALLEL_LIMIT" | "BACKGROUND_LIMIT" | "WAIT_CYCLE" | "WAIT_ALREADY_ARMED" | "WAIT_CONDITION_INVALID" | "WAIT_CHECKER_UNKNOWN" | "TOOL_ARGUMENTS_INVALID" | "TOOL_TIMEOUT" | "TOOL_UNAVAILABLE" | "TOOL_REGISTRATION_INVALID" | "TOOL_FAILED";
 
 kernel/core/error.d.ts :: createPrologueError
 export declare function createPrologueError(code: PrologueErrorCode, safeMessage: string, detail?: {
     readonly status?: number;
+    readonly providerReason?: ProviderReason;
+    readonly retryable?: boolean;
 }): PrologueError;
 
 kernel/core/error.d.ts :: isPrologueError
@@ -6213,7 +6092,12 @@ export interface PrologueError extends Error {
     readonly code: PrologueErrorCode;
     readonly safeMessage: string;
     readonly status?: number;
+    readonly providerReason?: ProviderReason;
+    readonly retryable?: true;
 }
+
+kernel/core/error.d.ts :: ProviderReason
+export type ProviderReason = "context-overflow" | "quota-exceeded" | "model-not-found" | "param-unsupported" | "auth-invalid";
 
 kernel/core/glob.d.ts :: assertGlobIsUsable
 export declare function assertGlobIsUsable(glob: string): void;
@@ -6471,7 +6355,7 @@ mcp/core/elicit.d.ts :: elicitResponse
 export declare function elicitResponse(id: number, reply: ElicitReply): Readonly<Record<string, unknown>>;
 
 mcp/core/elicit.d.ts :: elicitToPending
-export declare function elicitToPending(request: ElicitRequest, ttlMs: number): {
+export declare function elicitToPending(request: ElicitRequest, ttlMs?: number): {
     readonly kind: "questionnaire";
     readonly why: string;
     readonly questions: readonly {
@@ -6482,7 +6366,7 @@ export declare function elicitToPending(request: ElicitRequest, ttlMs: number): 
             readonly label: string;
         }[];
     }[];
-    readonly ttlMs: number;
+    readonly ttlMs?: number;
 };
 
 mcp/core/elicit.d.ts :: isElicitRequest
@@ -7151,9 +7035,6 @@ export interface MemoryContentLimits {
 memory/core/export.d.ts :: assertPackageUsable
 export declare function assertPackageUsable(pack: MemoryPackage): void;
 
-memory/core/export.d.ts :: DEFAULT_EXPORT_LIMITS
-DEFAULT_EXPORT_LIMITS: ExportLimits
-
 memory/core/export.d.ts :: ExportedMemory
 export interface ExportedMemory {
     readonly scope: MemoryScope;
@@ -7214,6 +7095,7 @@ memory/core/export.d.ts :: MemoryImportReceipt
 export interface MemoryImportReceipt {
     readonly written: number;
     readonly skipped: number;
+    readonly unreadable: readonly number[];
     readonly cancelled: boolean;
     readonly stoppedAt: number;
 }
@@ -8353,7 +8235,7 @@ export interface ModelParams {
     readonly toolChoice?: "auto" | "required" | "none";
     readonly parallelToolCalls?: boolean;
     readonly structured?: StructuredRequest;
-    readonly thinking?: "adaptive" | "disabled";
+    readonly thinking?: "adaptive" | "disabled" | ThinkingBudget;
     readonly reasoningEffort?: ReasoningEffort;
     readonly includeUsage?: boolean;
 }
@@ -8415,6 +8297,12 @@ export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
 
 model/core/adapter.d.ts :: SelectAdapter
 export type SelectAdapter = (protocol: ModelProtocol) => ProtocolAdapter;
+
+model/core/adapter.d.ts :: ThinkingBudget
+export interface ThinkingBudget {
+    readonly type: "enabled";
+    readonly budgetTokens: number;
+}
 
 model/core/adapter.d.ts :: WireAttachment
 export interface WireAttachment {
@@ -8654,6 +8542,7 @@ export interface RetryPolicy {
     readonly maxAttempts: number;
     readonly baseDelayMs: number;
     readonly maxDelayMs: number;
+    readonly maxUnansweredAttempts?: number;
 }
 
 model/core/retry.d.ts :: RetrySignal
@@ -8661,6 +8550,7 @@ export interface RetrySignal {
     readonly dispatched: boolean;
     readonly retryable: boolean;
     readonly retryAfterMs: number | undefined;
+    readonly unanswered?: boolean;
 }
 
 model/core/speech-surface.d.ts :: SpeakInput
@@ -8895,22 +8785,6 @@ export interface StructuredRequest {
 model/core/structured.d.ts :: validateAgainst
 export declare function validateAgainst(value: unknown, schema: JsonSchema, at?: string): readonly SchemaViolation[];
 
-model/core/types.d.ts :: InputHandlingItem
-export interface InputHandlingItem {
-    readonly steerId: string;
-    readonly treatment: InputTreatment;
-    readonly kind?: InputKind;
-    readonly targets: readonly InputTarget[];
-    readonly impacts: readonly InputImpact[];
-    readonly note?: string;
-}
-
-model/core/types.d.ts :: InputImpact
-export type InputImpact = "objective" | "scope" | "priority" | "approach" | "acceptance" | "outputs" | "constraint";
-
-model/core/types.d.ts :: InputKind
-export type InputKind = "supplement" | "correction" | "constraint" | "request" | "question";
-
 model/core/types.d.ts :: InputOriginal
 export interface InputOriginal {
     readonly text: string;
@@ -8922,19 +8796,6 @@ export type InputPointer = Readonly<{
     session: string;
     input: string;
 }>;
-
-model/core/types.d.ts :: InputTarget
-export type InputTarget = Readonly<{
-    kind: "input" | "app-ref" | "todo" | "pending";
-    id: string;
-}> | Readonly<{
-    kind: "board-node";
-    board: string;
-    id: string;
-}>;
-
-model/core/types.d.ts :: InputTreatment
-export type InputTreatment = "apply-now" | "later-step" | "new-task" | "needs-clarification" | "not-adopted" | "answered" | "noted" | "merged";
 
 model/core/types.d.ts :: ModelAuthScheme
 export type ModelAuthScheme = "bearer" | "x-api-key" | "x-goog-api-key";
@@ -8976,11 +8837,6 @@ export type ModelEvent = Readonly<{
 }> | Readonly<{
     type: "steer-withdrawn";
     steerId: string;
-}> | Readonly<{
-    type: "inputs-acknowledged";
-    callId?: string;
-    toolCallId?: string;
-    items: readonly InputHandlingItem[];
 }> | Readonly<{
     type: "reasoning-delta";
     text: string;
@@ -9130,10 +8986,10 @@ export type ModelEvent = Readonly<{
         readonly form: "entry" | "excerpt" | "summary";
     }[];
 }> | Readonly<{
-    type: "circuit-tripped";
-    reason: "repeated-errors" | "repeated-calls" | "repeated-text";
+    type: "repeat-noticed";
+    kind: "repeated-errors" | "repeated-calls" | "repeated-text";
     count: number;
-    why: string;
+    tool?: string;
 }> | Readonly<{
     type: "usage";
     receipt: import("./usage.js").UsageReceipt;
@@ -9181,7 +9037,7 @@ export type ModelEvent = Readonly<{
     untilMs?: number;
 }> | Readonly<{
     type: "model-response-repair";
-    reason: "tool-not-declared" | "output-truncated" | "stop-held" | "input-unacknowledged";
+    reason: "tool-not-declared" | "output-truncated" | "stop-held";
 }> | Readonly<{
     type: "tools-found";
     names: readonly string[];
@@ -9491,7 +9347,7 @@ export interface AuditExporter {
 }
 
 observability/core/audit.d.ts :: AuditKind
-export type AuditKind = "run-started" | "model-dispatched" | "prompt" | "text" | "tool-activity" | "run-completed" | "run-failed" | "run-cancelled" | "ledger-write-failed" | "notify-failed" | "pending-store-failed" | "subagent-writeback-failed" | "collaboration-attempt-failed" | "continuation-failed" | "memory-promotion-failed" | "run-park-failed" | "run-park-delivery-failed" | "exporter-failed" | "unknown";
+export type AuditKind = "run-started" | "model-dispatched" | "prompt" | "text" | "tool-activity" | "run-completed" | "run-failed" | "run-cancelled" | "ledger-write-failed" | "notify-failed" | "pending-store-failed" | "subagent-writeback-failed" | "collaboration-attempt-failed" | "continuation-failed" | "memory-promotion-failed" | "run-park-failed" | "run-park-delivery-failed" | "exporter-failed" | "tool-names-ignored" | "unknown";
 
 observability/core/audit.d.ts :: AuditSink
 export interface AuditSink {
@@ -9775,48 +9631,6 @@ export interface LineExporterInput {
     readonly maxLineChars?: number;
 }
 
-orchestration/core/acceptance.d.ts :: AcceptanceRule
-export type AcceptanceRule = Readonly<{
-    kind: "changed-files";
-    minimum?: number;
-    paths?: readonly string[];
-}> | Readonly<{
-    kind: "checks-passed";
-    executable: string;
-    argv?: readonly string[];
-}>;
-
-orchestration/core/acceptance.d.ts :: BoundAcceptance
-export interface BoundAcceptance {
-    readonly check: AcceptanceCheck;
-    readonly rule?: AcceptanceRule;
-}
-
-orchestration/core/acceptance.d.ts :: proposeRepair
-export declare function proposeRepair(input: {
-    readonly goalRef: ExactRef<"goal">;
-    readonly goal: GoalInput;
-    readonly outcome: AcceptanceOutcome;
-    readonly tasksTaken: number;
-}): RepairProposal | undefined;
-
-orchestration/core/acceptance.d.ts :: RepairProposal
-export interface RepairProposal {
-    readonly goalRef: ExactRef<"goal">;
-    readonly forChecks: readonly string[];
-    readonly tasks: readonly {
-        readonly id: string;
-        readonly title: string;
-    }[];
-}
-
-orchestration/core/acceptance.d.ts :: verifyAcceptance
-export declare function verifyAcceptance(input: {
-    readonly goalRef: ExactRef<"goal">;
-    readonly bound: readonly BoundAcceptance[];
-    readonly evidence: CompletionEvidence;
-}): AcceptanceOutcome;
-
 orchestration/core/background.d.ts :: BackgroundEvent
 export type BackgroundEvent = {
     readonly type: "started";
@@ -9986,154 +9800,6 @@ export interface CacheSafeForkPlan {
 
 orchestration/core/cache-safe-fork.d.ts :: prepareCacheSafeFork
 export declare function prepareCacheSafeFork(input: CacheSafeForkInput): CacheSafeForkPlan;
-
-orchestration/core/claim.d.ts :: Claim
-export interface Claim {
-    readonly taskId: string;
-    readonly leaseId: string;
-    readonly holder: string;
-    readonly expiresAtMs: number;
-    readonly reentrancy: Reentrancy;
-}
-
-orchestration/core/claim.d.ts :: ClaimInput
-export interface ClaimInput {
-    readonly taskId: string;
-    readonly ttlMs: number;
-    readonly reentrancy?: Reentrancy;
-}
-
-orchestration/core/claim.d.ts :: ClaimLeasePort
-export interface ClaimLeasePort {
-    acquireLease(input: {
-        readonly resource: string;
-        readonly ttlMs: number;
-    }): Promise<{
-        readonly id: string;
-        readonly holder: string;
-        readonly expiresAtMs: number;
-    }>;
-    renewLease(input: {
-        readonly leaseId: string;
-        readonly ttlMs: number;
-    }): Promise<{
-        readonly id: string;
-        readonly holder: string;
-        readonly expiresAtMs: number;
-    }>;
-    releaseLease(leaseId: string): Promise<void>;
-    listLeases(): Promise<readonly {
-        readonly id: string;
-        readonly resource: string;
-        readonly holder: string;
-        readonly expiresAtMs: number;
-        readonly expired: boolean;
-    }[]>;
-}
-
-orchestration/core/claim.d.ts :: ClaimRegistry
-export interface ClaimRegistry {
-    claim(input: ClaimInput): Promise<Claim>;
-    renew(claim: Claim, ttlMs: number): Promise<Claim>;
-    release(claim: Claim): Promise<void>;
-    reclaim(input: ClaimInput): Promise<Claim>;
-    outstanding(): Promise<readonly OutstandingClaim[]>;
-}
-
-orchestration/core/claim.d.ts :: createClaimRegistry
-export declare function createClaimRegistry(port: ClaimLeasePort): ClaimRegistry;
-
-orchestration/core/claim.d.ts :: holderOf
-export declare function holderOf(claim: Claim): {
-    readonly holder: string;
-    readonly leaseId: string;
-};
-
-orchestration/core/claim.d.ts :: OutstandingClaim
-export interface OutstandingClaim {
-    readonly taskId: string;
-    readonly holder: string;
-    readonly expiresAtMs: number;
-    readonly expired: boolean;
-    readonly reclaimable: boolean;
-}
-
-orchestration/core/claim.d.ts :: Reentrancy
-export type Reentrancy = "idempotent" | "checkpointed" | "unknown";
-
-orchestration/core/collaborate.d.ts :: BUILT_IN_STRATEGIES
-BUILT_IN_STRATEGIES: Readonly<{
-    "serial-supervisor": (results: readonly SubResult[]) => {
-        kind: "retry";
-        why: string;
-        key?: never;
-    } | {
-        kind: "adopt";
-        key: string;
-        why: string;
-    };
-    "parallel-merge": (results: readonly SubResult[]) => {
-        kind: "retry";
-        why: string;
-        key?: never;
-    } | {
-        kind: "adopt";
-        key: string;
-        why: string;
-    };
-    "review-repair": (results: readonly SubResult[]) => {
-        kind: "retry";
-        why: string;
-        key?: never;
-    } | {
-        kind: "adopt";
-        key: string;
-        why: string;
-    };
-}>
-
-orchestration/core/collaborate.d.ts :: BuiltInStrategy
-export type BuiltInStrategy = keyof typeof BUILT_IN_STRATEGIES;
-
-orchestration/core/collaborate.d.ts :: CollaborationStrategy
-export type CollaborationStrategy = (results: readonly SubResult[]) => Decision;
-
-orchestration/core/collaborate.d.ts :: Decision
-export type Decision = {
-    readonly kind: "adopt";
-    readonly key: string;
-    readonly why: string;
-} | {
-    readonly kind: "retry";
-    readonly why: string;
-} | {
-    readonly kind: "reject";
-    readonly why: string;
-};
-
-orchestration/core/collaborate.d.ts :: inLogicalOrder
-export declare function inLogicalOrder(results: readonly SubResult[]): readonly SubResult[];
-
-orchestration/core/collaborate.d.ts :: merge
-export declare function merge(input: {
-    readonly results: readonly SubResult[];
-    readonly strategy: CollaborationStrategy | undefined;
-}): MergeReceipt | undefined;
-
-orchestration/core/collaborate.d.ts :: MergeReceipt
-export interface MergeReceipt {
-    readonly decision: Decision;
-    readonly considered: readonly string[];
-}
-
-orchestration/core/collaborate.d.ts :: SubResult
-export interface SubResult {
-    readonly key: string;
-    readonly summary: string;
-    readonly refs: readonly ExactRef<"resource">[];
-    readonly terminal: boolean;
-    readonly verdict?: Readonly<Record<string, string | number | boolean>>;
-}
 
 orchestration/core/collaboration-host.d.ts :: CollaborationHost
 export interface CollaborationHost {
@@ -10378,47 +10044,6 @@ export interface StoredGoal {
     readonly children: number;
 }
 
-orchestration/core/harness.d.ts :: BUILTIN_HARNESS
-BUILTIN_HARNESS = "builtin"
-
-orchestration/core/harness.d.ts :: createHarnessRegistry
-export declare function createHarnessRegistry<L>(): HarnessRegistry<L>;
-
-orchestration/core/harness.d.ts :: Harness
-export interface Harness<L = unknown> {
-    readonly name: string;
-    readonly kind: HarnessKind;
-    available(): boolean;
-    resetSession(sessionRef: ExactRef<"session">): Promise<void>;
-    readonly loop: L;
-}
-
-orchestration/core/harness.d.ts :: HarnessChoice
-export interface HarnessChoice<L = unknown> {
-    readonly name: string;
-    readonly kind: HarnessKind;
-    readonly loop: L;
-}
-
-orchestration/core/harness.d.ts :: HarnessKind
-export type HarnessKind = "builtin" | "external" | "cloud-sandbox";
-
-orchestration/core/harness.d.ts :: HarnessRegistry
-export interface HarnessRegistry<L = unknown> {
-    register(harness: Harness<L>): void;
-    list(): readonly {
-        readonly name: string;
-        readonly kind: HarnessKind;
-        readonly available: boolean;
-    }[];
-    currentFor(sessionRef: ExactRef<"session">): string;
-    select(input: {
-        readonly sessionRef: ExactRef<"session">;
-        readonly name: string;
-    }): Promise<void>;
-    freeze(sessionRef: ExactRef<"session">, builtin: L): HarnessChoice<L>;
-}
-
 orchestration/core/heartbeat.d.ts :: createHeartbeatRegistry
 export declare function createHeartbeatRegistry(deps: HeartbeatDeps): HeartbeatRegistry;
 
@@ -10553,6 +10178,11 @@ export interface QueueDeps {
     readonly detached: () => boolean;
     readonly runner: (task: QueuedTask) => Promise<void>;
     readonly arm: (delayMs: number, fire: () => void) => () => void;
+    readonly retry?: {
+        readonly firstDelayMs: number;
+        readonly factor: number;
+        readonly maxDelayMs: number;
+    };
     readonly store?: TaskRowStore;
 }
 
@@ -10639,87 +10269,6 @@ export interface TaskRowStore {
     }): Promise<readonly {
         readonly value: StoredTask;
     }[]>;
-}
-
-orchestration/core/refine.d.ts :: assertNotSelfAccepted
-export declare function assertNotSelfAccepted(input: {
-    readonly reviewerSubject: string;
-    readonly approverSubject: string;
-}): void;
-
-orchestration/core/refine.d.ts :: createRefineEngine
-export declare function createRefineEngine(deps: RefineDeps): RefineEngine;
-
-orchestration/core/refine.d.ts :: DEFAULT_REFINE_BUDGET
-DEFAULT_REFINE_BUDGET: RefineBudget
-
-orchestration/core/refine.d.ts :: RefineBudget
-export interface RefineBudget {
-    readonly maxRounds: number;
-    readonly maxSpend: number;
-    readonly maxMillis: number;
-}
-
-orchestration/core/refine.d.ts :: RefineDeps
-export interface RefineDeps {
-    readonly newId: () => string;
-    readonly now: () => Promise<number>;
-    readonly hostTools: () => readonly string[];
-    readonly policyTools: () => readonly string[];
-    readonly reviewer?: Reviewer;
-    readonly unsettled?: () => number;
-}
-
-orchestration/core/refine.d.ts :: RefineEngine
-export interface RefineEngine {
-    readonly reviews: number;
-    open(request: RefineRequest, cancelled?: () => boolean): Promise<RefineSession>;
-    get(ref: ExactRef<"refine">): RefineSession | undefined;
-}
-
-orchestration/core/refine.d.ts :: RefineRequest
-export interface RefineRequest {
-    readonly artifactRef: ExactRef<"artifact">;
-    readonly parent: EffectivePermissions;
-    readonly wants: readonly string[];
-    readonly budget?: RefineBudget;
-}
-
-orchestration/core/refine.d.ts :: RefineRound
-export interface RefineRound {
-    readonly round: number;
-    readonly verdict: ReviewVerdict;
-    readonly spent: number;
-}
-
-orchestration/core/refine.d.ts :: RefineSession
-export interface RefineSession {
-    readonly ref: ExactRef<"refine">;
-    readonly artifactRef: ExactRef<"artifact">;
-    readonly state: RefineState;
-    readonly permissions: EffectivePermissions;
-    readonly rounds: readonly RefineRound[];
-    readonly spent: number;
-    readonly why: string | undefined;
-}
-
-orchestration/core/refine.d.ts :: RefineState
-export type RefineState = "off" | "reviewing" | "passed" | "handed-to-human" | "cancelled";
-
-orchestration/core/refine.d.ts :: Reviewer
-export type Reviewer = (input: {
-    readonly artifactRef: ExactRef<"artifact">;
-    readonly permissions: EffectivePermissions;
-    readonly round: number;
-}) => Promise<{
-    readonly verdict: ReviewVerdict;
-    readonly spent: number;
-}>;
-
-orchestration/core/refine.d.ts :: ReviewVerdict
-export interface ReviewVerdict {
-    readonly passed: boolean;
-    readonly findings: readonly string[];
 }
 
 orchestration/core/schedule.d.ts :: DEFAULT_SCHEDULE_LIMITS
@@ -11786,52 +11335,6 @@ export interface WaitSources {
 orchestration/core/waits.d.ts :: WaitState
 export type WaitState = "waiting" | "satisfied" | "failed" | "expired" | "cancelled" | "needs-reconciliation";
 
-plugin/core/catalog.d.ts :: CatalogDraft
-export interface CatalogDraft {
-    readonly name: string;
-    readonly at: SkillSource;
-    readonly claims: PluginPermissions;
-}
-
-plugin/core/catalog.d.ts :: CatalogLimits
-export interface CatalogLimits {
-    readonly maxDrafts: number;
-}
-
-plugin/core/catalog.d.ts :: CatalogListing
-export interface CatalogListing {
-    readonly sourceId: string;
-    readonly drafts: readonly CatalogDraft[];
-    readonly dropped: number;
-}
-
-plugin/core/catalog.d.ts :: CatalogReader
-export type CatalogReader = (source: CatalogSource) => Promise<readonly CatalogDraft[]>;
-
-plugin/core/catalog.d.ts :: CatalogSource
-export interface CatalogSource {
-    readonly id: string;
-    readonly at: SkillSource;
-}
-
-plugin/core/catalog.d.ts :: createPluginCatalog
-export declare function createPluginCatalog(read: CatalogReader): PluginCatalog;
-
-plugin/core/catalog.d.ts :: DEFAULT_CATALOG_LIMITS
-DEFAULT_CATALOG_LIMITS: CatalogLimits
-
-plugin/core/catalog.d.ts :: PluginCatalog
-export interface PluginCatalog {
-    register(source: CatalogSource): void;
-    sources(): readonly CatalogSource[];
-    refresh(input: {
-        readonly sourceId: string;
-        readonly limits?: CatalogLimits;
-        readonly cancelled?: () => boolean;
-    }): Promise<CatalogListing>;
-    lastListing(sourceId: string): CatalogListing | undefined;
-}
-
 plugin/core/install.d.ts :: createPluginInstaller
 export declare function createPluginInstaller(deps: InstallDeps): PluginInstaller;
 
@@ -11839,7 +11342,7 @@ plugin/core/install.d.ts :: DomainRegistrar
 export interface DomainRegistrar {
     readonly domain: string;
     admit(bound: BoundPlugin): Promise<void>;
-    revoke(pluginId: string): Promise<void>;
+    withdraw(pluginId: string): Promise<void>;
 }
 
 plugin/core/install.d.ts :: FetchedPlugin
@@ -13038,12 +12541,6 @@ export interface SettledInput {
     readonly acceptedAtMs?: number;
 }
 
-session/core/input-receipts.d.ts :: InputHandling
-export interface InputHandling extends Omit<InputHandlingItem, "steerId"> {
-    readonly callId?: string;
-    readonly toolCallId?: string;
-}
-
 session/core/input-receipts.d.ts :: InputQuestionReceipt
 export interface InputQuestionReceipt {
     readonly pending: string;
@@ -13070,8 +12567,6 @@ export interface InputReceipt {
     readonly carried?: {
         readonly from?: string;
     };
-    readonly handling?: InputHandling;
-    readonly handlingRevisions?: number;
     readonly questions?: readonly InputQuestionReceipt[];
 }
 
@@ -13086,56 +12581,6 @@ export interface InputRef {
     readonly session: string;
     readonly input: string;
 }
-
-session/core/intervene.d.ts :: Anchor
-export interface Anchor {
-    readonly runId: string;
-    readonly after: number;
-}
-
-session/core/intervene.d.ts :: assertAnchorUsable
-export declare function assertAnchorUsable(input: {
-    readonly anchor: Anchor;
-    readonly ledger: readonly ModelEvent[] | undefined;
-    readonly terminal: boolean;
-}): void;
-
-session/core/intervene.d.ts :: createInterventionStore
-export declare function createInterventionStore(newId: () => string): InterventionStore;
-
-session/core/intervene.d.ts :: Intervention
-export interface Intervention {
-    readonly anchor: Anchor;
-    readonly text: string;
-    readonly idempotencyKey: string;
-}
-
-session/core/intervene.d.ts :: InterventionReceipt
-export interface InterventionReceipt {
-    readonly ref: ExactRef<"intervention">;
-    readonly anchor: Anchor;
-    readonly idempotencyKey: string;
-    readonly state: InterventionState;
-}
-
-session/core/intervene.d.ts :: InterventionState
-export type InterventionState = "submitted" | "applied" | "cancelled";
-
-session/core/intervene.d.ts :: InterventionStore
-export interface InterventionStore {
-    submit(input: Intervention): InterventionReceipt;
-    cancel(ref: ExactRef<"intervention">): InterventionReceipt;
-    apply(ref: ExactRef<"intervention">): InterventionReceipt;
-    get(ref: ExactRef<"intervention">): InterventionReceipt | undefined;
-    textOf(ref: ExactRef<"intervention">): string;
-    pending(runId: string): readonly InterventionReceipt[];
-}
-
-session/core/intervene.d.ts :: MAX_INTERVENTION_CHARS
-MAX_INTERVENTION_CHARS = 4000
-
-session/core/intervene.d.ts :: weave
-export declare function weave(ledger: readonly ModelEvent[], at: number, text: string, atMs: number): readonly ModelEvent[];
 
 session/core/metadata.d.ts :: MAX_TAG_CHARS
 MAX_TAG_CHARS = 64
@@ -13388,8 +12833,7 @@ TERMINAL_RUN_STATES: readonly [
     "completed",
     "failed",
     "cancelled",
-    "tripped",
-    "circuit-tripped"
+    "tripped"
 ]
 
 session/core/run.d.ts :: TerminalRunState
@@ -14291,6 +13735,7 @@ export interface MemoryHostScript {
         dispatched?: boolean;
         retryable?: boolean;
         retryAfterMs?: number;
+        unanswered?: boolean;
     }>;
     readonly hang?: boolean;
 }
@@ -14716,8 +14161,7 @@ SYSTEM_TOOL_NAMES: readonly [
     "list-mcp-resources",
     "read-mcp-resource",
     "context-remaining",
-    "sleep",
-    "acknowledge-inputs"
+    "sleep"
 ]
 
 tool/core/system.d.ts :: SystemToolAvailability

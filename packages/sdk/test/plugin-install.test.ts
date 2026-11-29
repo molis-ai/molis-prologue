@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { createToolCatalog, type BoundPlugin, type DomainRegistrar, type FetchedPlugin, type PluginInstaller, type PluginManifest, type PluginSource, type PrologueError, type ScanVerdict, type SkillSource, type ToolCatalog } from "../src/index.js";
+import { createRuntime, createToolCatalog, type BoundPlugin, type PolicyRule, type DomainRegistrar, type FetchedPlugin, type PluginInstaller, type PluginManifest, type PluginSource, type PrologueError, type ScanVerdict, type SkillSource, type ToolCatalog } from "../src/index.js";
 import { createPluginInstaller } from "../src/experimental.js";
+import { createMemoryHost } from "../src/testing/api/index.js";
 
 const COMMIT = "a".repeat(40);
 
@@ -18,10 +19,10 @@ const SOURCE: PluginSource = { from: PINNED, digest: "sha-1" };
 /** 一域登记的账：收下过什么、撤过几次。 */
 interface Ledger {
   admitted: BoundPlugin[];
-  revoked: string[];
+  withdrawn: string[];
 }
 
-function registrar(over: Partial<{ domain: string; ledger: Ledger; admitThrows: unknown; revokeThrows: unknown }> = {}): DomainRegistrar {
+function registrar(over: Partial<{ domain: string; ledger: Ledger; admitThrows: unknown; withdrawThrows: unknown }> = {}): DomainRegistrar {
   const ledger = over.ledger;
   return {
     domain: over.domain ?? "skill",
@@ -31,16 +32,16 @@ function registrar(over: Partial<{ domain: string; ledger: Ledger; admitThrows: 
       }
       ledger?.admitted.push(bound);
     },
-    revoke: async (id) => {
-      ledger?.revoked.push(`${over.domain ?? "skill"}:${id}`);
-      if (over.revokeThrows !== undefined) {
-        throw over.revokeThrows;
+    withdraw: async (id) => {
+      ledger?.withdrawn.push(`${over.domain ?? "skill"}:${id}`);
+      if (over.withdrawThrows !== undefined) {
+        throw over.withdrawThrows;
       }
     },
   };
 }
 
-const ledger = (): Ledger => ({ admitted: [], revoked: [] });
+const ledger = (): Ledger => ({ admitted: [], withdrawn: [] });
 
 interface Bench {
   installer: PluginInstaller;
@@ -203,8 +204,8 @@ describe("启用：失败不得半启用", () => {
     expect(error.code).toBe("PLUGIN_INSTALL_FAILED");
     expect(error.safeMessage).toContain("rolled back");
     // **每一域都撤过**——包括那个其实还没收下的。
-    expect(skill.revoked).toEqual(["skill:acme.notes"]);
-    expect(tool.revoked).toEqual(["tool:acme.notes"]);
+    expect(skill.withdrawn).toEqual(["skill:acme.notes"]);
+    expect(tool.withdrawn).toEqual(["tool:acme.notes"]);
     expect(kit.installer.get("acme.notes")?.state).toBe("installed");
     expect(kit.installer.get("acme.notes")?.bound).toBeUndefined();
   });
@@ -221,21 +222,21 @@ describe("启用：失败不得半启用", () => {
     await kit.installer.install({ source: SOURCE });
     await failure(() => kit.installer.enable({ id: "acme.notes", executors: ["acme.engine"] }));
     // 一个 `admit` 可能在抛出之前已经写了一半，所以每一域都撤一遍。
-    expect(tool.revoked).toEqual(["tool:acme.notes"]);
+    expect(tool.withdrawn).toEqual(["tool:acme.notes"]);
   });
 
   it("**一域撤不掉不挡住别的域**", async () => {
     const tool = ledger();
     const kit = bench({
       registrars: [
-        registrar({ domain: "skill", admitThrows: new Error("nope"), revokeThrows: new Error("stuck") }),
+        registrar({ domain: "skill", admitThrows: new Error("nope"), withdrawThrows: new Error("stuck") }),
         registrar({ domain: "tool", ledger: tool }),
       ],
     });
     await kit.installer.install({ source: SOURCE });
     await failure(() => kit.installer.enable({ id: "acme.notes", executors: ["acme.engine"] }));
     // 撤到一半停下来的话，剩下那几域会永远留着这一包的贡献。
-    expect(tool.revoked).toEqual(["tool:acme.notes"]);
+    expect(tool.withdrawn).toEqual(["tool:acme.notes"]);
   });
 
   it("**停用着的包启用失败,还是停用着**——不悄悄提一档", async () => {
@@ -249,7 +250,7 @@ describe("启用：失败不得半启用", () => {
               throw new Error("the catalog was locked");
             }
           },
-          revoke: async () => undefined,
+          withdraw: async () => undefined,
         },
       ],
     });
@@ -307,7 +308,7 @@ describe("停用与卸载：贡献必须消失", () => {
     const off = await kit.installer.disable("acme.notes");
     expect(off.state).toBe("disabled");
     expect(off.bound).toBeUndefined();
-    expect(skill.revoked).toEqual(["skill:acme.notes"]);
+    expect(skill.withdrawn).toEqual(["skill:acme.notes"]);
     expect(kit.installer.get("acme.notes")?.state).toBe("disabled");
   });
 
@@ -318,9 +319,34 @@ describe("停用与卸载：贡献必须消失", () => {
     await kit.installer.enable({ id: "acme.notes", executors: ["acme.engine"] });
     const gone = await kit.installer.uninstall("acme.notes");
     expect(gone.state).toBe("uninstalled");
-    expect(skill.revoked).toEqual(["skill:acme.notes"]);
+    expect(skill.withdrawn).toEqual(["skill:acme.notes"]);
     expect(kit.installer.get("acme.notes")).toBeUndefined();
     expect(kit.installer.list()).toEqual([]);
+  });
+
+  it("**停用、卸载、同一个 id 重装只动运行时注册，不碰人给过的授权**", async () => {
+    const skill = ledger();
+    const kit = bench({ registrars: [registrar({ ledger: skill })] });
+    // 人在 App 里给过的长期授权：权限层不是一域，安装器够不着它。
+    const runtime = await createRuntime({ app: { appId: "prologue.harness", appVersion: "0.1.0" }, host: createMemoryHost() });
+    const grant: PolicyRule = { source: "user", effect: "approved", match: { what: "tool", name: "notes.search" } };
+    runtime.effects.remember(grant);
+    try {
+      await kit.installer.install({ source: SOURCE });
+      await kit.installer.enable({ id: "acme.notes", executors: ["acme.engine"] });
+      await kit.installer.disable("acme.notes");
+      await kit.installer.uninstall("acme.notes");
+      expect(skill.withdrawn).toEqual(["skill:acme.notes", "skill:acme.notes"]);
+      expect(runtime.effects.remembered()).toEqual([grant]);
+      // 同一个 id 装回来：注册重新进各域，授权一直都在。
+      await kit.installer.install({ source: SOURCE });
+      const back = await kit.installer.enable({ id: "acme.notes", executors: ["acme.engine"] });
+      expect(back.state).toBe("enabled");
+      expect(skill.admitted).toHaveLength(2);
+      expect(runtime.effects.remembered()).toEqual([grant]);
+    } finally {
+      await runtime.shutdown();
+    }
   });
 
   it("**停用之后可以再启用**", async () => {
@@ -421,7 +447,7 @@ describe("贡献真的出现在各模块（不是只叫了一次登记口）", (
         }
         mine.set(bound.manifest.id, bound.tools);
       },
-      revoke: async (id) => {
+      withdraw: async (id) => {
         for (const name of mine.get(id) ?? []) {
           // 停用不是摘掉：标成不可调，闭集里还看得见。
           catalog.setDisabled(name, true);

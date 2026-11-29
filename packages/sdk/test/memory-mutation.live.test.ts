@@ -203,11 +203,11 @@ describe("记忆条件修改与最后操作恢复", () => {
       return result;
     };
     expect(await importMemories({ store: first.runtime.memory, pack, operationId: "job", signal: controller.signal }))
-      .toEqual({ written: 1, skipped: 0, cancelled: true, stoppedAt: 1 });
+      .toEqual({ written: 1, skipped: 0, unreadable: [], cancelled: true, stoppedAt: 1 });
     const reopened = await ready(first.root);
     await reopened.runtime.memory.hydrate([OWNER]);
     expect(await importMemories({ store: reopened.runtime.memory, pack, operationId: "job" }))
-      .toEqual({ written: 1, skipped: 1, cancelled: false, stoppedAt: 2 });
+      .toEqual({ written: 1, skipped: 1, unreadable: [], cancelled: false, stoppedAt: 2 });
     expect((await importMemories({ store: reopened.runtime.memory, pack, operationId: "job" })).written).toBe(0);
     const changed = { ...pack, entries: [{ ...pack.entries[0]!, text: "replacement" }, pack.entries[1]!] };
     await expect(importMemories({ store: reopened.runtime.memory, pack: changed, operationId: "job" })).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });

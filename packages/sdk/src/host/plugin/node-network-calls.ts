@@ -35,6 +35,8 @@ export interface CallRecord {
   dispatched: boolean;
   retryable: boolean;
   retryAfterMs: number | undefined;
+  /** 见 `ModelNetworkInspect.unanswered`。 */
+  unanswered: boolean;
   /** `execute` 已经进来过（许可已取走）。之后的取消只打断它，收尾归 `execute`。 */
   executing: boolean;
 }
@@ -45,6 +47,7 @@ export interface SettledCall {
   readonly dispatched: boolean;
   readonly retryable: boolean;
   readonly retryAfterMs: number | undefined;
+  readonly unanswered: boolean;
   readonly channel: string;
   readonly imageDownload: boolean;
   /** 改图下载只许回到这个来源（回环时）——见 `NodeNetwork.prepare`。 */
@@ -135,6 +138,7 @@ export class NodeNetworkCalls {
       dispatched: record.dispatched,
       retryable: record.retryable,
       retryAfterMs: record.retryAfterMs,
+      unanswered: record.unanswered,
       channel: record.channel,
       imageDownload: record.imageDownload,
       origin: record.credentialOrigin,
@@ -185,6 +189,7 @@ export class NodeNetworkCalls {
       dispatched: record.dispatched,
       retryable: record.retryable,
       retryAfterMs: record.retryAfterMs,
+      ...(record.unanswered ? { unanswered: true as const } : {}),
     };
   }
 }

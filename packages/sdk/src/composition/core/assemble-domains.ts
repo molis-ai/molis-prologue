@@ -22,7 +22,7 @@ import {
 import { createSourceRegistry } from "../../source/core/index.js";
 import { freezeSessionPackBinding } from "../../scenario-pack/core/index.js";
 import type { AuditEntry } from "../../observability/core/index.js";
-import { mintRef, createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import { mintRef, createPrologueError, isPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import { assertCapability, createRegistryStore, slotImpl } from "../../runtime/core/index.js";
 import { modelDefaultsFor, resolveModuleConfig, type ModuleConfig, type ResolvedConfig } from "./config.js";
 import {
@@ -349,9 +349,7 @@ export function assembleDomains(
        * `noUncheckedIndexedAccess` 下要么多一个 `| undefined`、要么
        * 靠一次断言把它盖掉——两样都让「少一种 tsc 会说话」变成假的。
        *
-       * **`tripped` 是护栏绊停，不是熔断。** 熔断发的是
-       * `circuit-tripped`：这一跑到终态，会话留着，人给新指示之后另起 Run。
-       * 通知里熔断是 `tripped`，绊停是 `guardrail`，不能混。
+       * Run 的 `tripped` 是护栏绊停，通知里报 `guardrail`。
        */
       const outcome = ((state: TerminalRunState): TerminalOutcome => {
         switch (state) {
@@ -363,8 +361,6 @@ export function assembleDomains(
             return "cancelled";
           case "tripped":
             return "guardrail";
-          case "circuit-tripped":
-            return "tripped";
         }
       })(settled.state);
       const last = settled.events[settled.events.length - 1];
@@ -383,18 +379,16 @@ export function assembleDomains(
       live.add(run);
       let detach: (() => void) | undefined;
       let terminal = false;
-      /*
-       * **这一轮到终态，绑在它上面的「这一轮都准」跟着扔掉。** 每次终态（完成、失败、取消、熔断）
-       * 都从这里过一遍——接在循环的正常出口上会漏掉取消那条路。那几条本来就只认这一轮的提案，
-       * 这一下管的是「说扔就真扔了」，以及之后再也绑不上。
-       */
+      // 每次终态（含取消那条路）收「只这一轮」：绑在它上的批准、它留下的等待与已批未派的；长期批准不动。
+      const endThisRun = (): void => { effects.releaseRun(run.ref); void effects.endRun(run.ref).catch((failure: unknown) => ledgerFailures.push({ seq: ledgerFailures.length + 1, kind: "pending-store-failed",
+          detail: `run ${run.ref.id} ended but its open waits could not be closed`, ...(isPrologueError(failure) ? { code: failure.code } : {}) })); };
       detach = run.subscribe(event => {
-        if (isTerminalEventType(event.type)) { terminal = true; live.delete(run); runSeals.delete(run.ref.id); effects.releaseRun(run.ref); detach?.(); }
+        if (isTerminalEventType(event.type)) { terminal = true; live.delete(run); runSeals.delete(run.ref.id); endThisRun(); detach?.(); }
       });
       if (terminal) detach();
       if (isTerminalRunState(run.state)) {
         runSeals.delete(run.ref.id);
-        effects.releaseRun(run.ref);
+        endThisRun();
         return;
       }
       trackLive(liveRuns, run, origin, freed);

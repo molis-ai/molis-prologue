@@ -27,7 +27,6 @@ import type {
   StoredSubagent,
   GoalRegistry,
   TaskBoardStore,
-  HarnessRegistry,
   LocalQueue,
   BackgroundRegistry,
   WaitRegistry,
@@ -79,7 +78,7 @@ import type {
 } from "../../model/core/index.js";
 import type { ResourceStore, DocumentParser, BoundAttachments } from "../../resource/core/index.js";
 import type { Workspace, WorkspaceMutator, SecretScanner } from "../../workspace/core/index.js";
-import type { Guardrail, runAgentLoop } from "../../agent/core/index.js";
+import type { Guardrail } from "../../agent/core/index.js";
 import type {
   DynamicTool,
   ToolCatalog,
@@ -275,7 +274,6 @@ export interface RuntimeScope {
   readonly goals: GoalRegistry;
   readonly boards: TaskBoardStore;
   readonly heartbeats: HeartbeatRegistry;
-  readonly harnesses: HarnessRegistry<typeof runAgentLoop>;
   readonly queue: LocalQueue;
   readonly modelResponses: ReturnType<typeof createModelResponses>;
 

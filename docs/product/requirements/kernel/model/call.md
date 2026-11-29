@@ -19,7 +19,7 @@
 1. **准备出网。** 核参数（温度、最大长度、工具选择、是否并行工具）、体积、网络策略。不支持就失败，不删字段、不静默降级。
 2. **结构化三种。** 不要；必须对方原生按 schema；或本地校验 JSON。必须原生时不能改成「在提示里求求它」。本地校验失败不是类型化成功。
 3. **图文。** 经资源引用。本地大文件由 Host 吸入，禁止界面 arrayBuffer 当唯一路径。
-4. **发出。** 连接/空闲/总时长上限。显式重试上限；未发出或对方明确可安全重试才能重试。遵守 Retry-After。抖动可测。
+4. **发出。** 连接 / 空闲两张表（没有整条流的总时长表）。显式重试上限；只有确定未发出、对方明确可安全重试，或连接断时一个回答字节都没收到才能重试。「没回答就断」分两种：收头后首字节前断线**默认自动重试**；响应头前断线仍要 App 打开 `retryUnansweredModelCalls`。两种共用一个小上限 `defaults.retry.maxUnansweredAttempts`（默认一共 2 次，且不超过 `maxAttempts`），用完就停，失败是带 `retryable: true` 的 `MODEL_NETWORK_FAILED`，App 可给人一个手动重试。**双重计费风险**：对方可能已经收下这次请求并计费，每多发一次都可能多收一次钱——这是默认上限取小的原因。收到过任何正文字节的一律不重发。遵守 Retry-After。抖动可测。
 5. **流式中。** 可取消。中断不拼成成功。
 6. **字节上限。** 序列化后超限，发出前失败。这和 Context token 估计是两件事。
 
@@ -44,9 +44,10 @@
 
 一个**总超时**会在两头都判错：跑得久但一直在吐字的流被误杀，而等人的时候表还在走、模型明明没在被等。
 
-1. **连上**（发出到拿到响应头）用 `connectTimeoutMs`。
+1. **连上**（发出到拿到最终响应头，含重定向各跳）用 `connectTimeoutMs`，**拿到头就撤**——它不能变成整条流的总时长。
 2. **帧与帧之间**用 `idleTimeoutMs`，**每收到一块就重置**。停了才算挂了，收得慢不算。
-3. 两个都不给就回落到总时长——兜底，不是主判据。
+3. 两个都不给就用 `timeoutMs` 作各自的缺省值；没有整条流的总时长表。
+4. **收到响应头、一个字节都没到就断**（对端重置 / 提前收尾）的那一次，Host 默认报可重试并标 `unanswered`，交给重试策略按 `maxUnansweredAttempts`（默认一共 2 次）退避重发；用完仍报可重试，留给人手动重试。对方可能已收下计费（双重计费风险）。收到过字节的一律不许重发。
 
 ## 中途换模型
 
@@ -58,7 +59,7 @@
 
 ## 怎样才算这块可用（补充）
 
-原有那几条之外：**流卡住时按空闲表收口而不必等总时长**；**慢但一直在说话的流不被掐**；推理与未知帧在 Agent 循环那条路上也转发得出来，且**都不进正文**。
+原有那几条之外：**流卡住时按空闲表收口**（没有总时长表可等）；**慢但一直在说话的流不被掐**；推理与未知帧在 Agent 循环那条路上也转发得出来，且**都不进正文**。
 
 
 ## 显式思考参数
@@ -73,6 +74,11 @@
 2. **adapter 自己声明支不支持。** 没声明就是不支持，设置后发出前失败、出网为零；闭集外的值同样发出前失败，错误说得出是哪个旋钮。
 3. **SDK 不按模型名猜哪一档合法。** 对方不认的档位（OpenAI 本家没有 `max`）由对方拒，这边照实报，不删字段、不换一档再发。
 4. **默认档是配置，不是笼子。** `config.model.reasoningEffort` 是 Runtime 默认，场景包的 `config.model.reasoningEffort` 作一层（App 压得住包），每次调用显式给的盖过两者。默认档走的是同一条预检：配了一档而装的 adapter 不支持，第一次调用就失败，不静默丢掉。
-5. **思考预算不做。** `budget_tokens` 在现行 Anthropic 模型上已被拒，MiniMax 与 OpenAI 兼容线都没有对应字段——今天没有一条内置线发得出去。要接的那家出现时，作为新旋钮进闭集。
+5. **思考预算是 `thinking` 的一档。** `{ type: "enabled", budgetTokens }` 进 `thinking` 闭集（Claude 3.7 / 4 与多数 Anthropic 兼容网关只认这一形）；`anthropic-compatible` 发 `budget_tokens` 并与 `max_tokens` 自动协调（预算不低于协议下限 1024；给了 `maxOutputTokens` 就不越过它——预算不够小就压到上限 - 1，只有上限本身不超过 1024 时 `max_tokens` 提到 1025；没给上限就是预算 + 默认上限），开了思考剥掉对方不认的 `temperature`。
+6. **OpenAI 推理族的协议参数。** `o1` / `o3` / `o4` / `gpt-5*` 的输出上限发成 `max_completion_tokens`；推理族开了力度剥掉 `temperature`。推理增量另读网关的 `delta.reasoning_details`。
+
+## 对方拒绝的原因
+
+Host 对 400 / 413 / 422 读至多 4 KiB，在本机归进闭集 `providerReason`（`context-overflow` / `quota-exceeded` / `model-not-found` / `param-unsupported` / `auth-invalid`），随后 `cancel()` 正文；错误只带状态码和标签，原文不进消息、事件或日志。流里的错误帧同一套归类。`context-overflow` 就是 Agent 循环「压一次再续」的触发判据。
 
 证据：`model-reasoning-effort.test.ts` 15 条（两条线的翻译、闭集、不支持零出网、Runtime / 场景包 / 显式三层谁盖谁）；`model-reasoning-effort.live.test.ts` 2 条（真实 Node Host、本机 HTTP，字段原样到达）。MiniMax 侧接受 `output_config.effort` 未在本机验（无 Key）。合同见 [推理力度切片](../../../../slices/model-reasoning-effort.md)。

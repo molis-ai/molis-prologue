@@ -9,8 +9,8 @@ function defaultEntryNames() {
 }
 
 // Read the declarations consumers receive, following only types reachable from public exports.
-// Complements packages/sdk/test/public-surface.test.ts (which guards export names/kinds and Runtime tiers)
-// by checking full emitted .d.ts type shapes across every subpath in packages/sdk/package.json#exports.
+// The single public API authority: full emitted .d.ts type shapes across every subpath in
+// packages/sdk/package.json#exports, compared against public-api.snapshot.txt.
 export function publicApi(root = resolve('packages/sdk/dist'), entryNames = defaultEntryNames()) {
   const program = ts.createProgram(entryNames.map(name => resolve(root, name)), { moduleResolution: ts.ModuleResolutionKind.NodeNext, module: ts.ModuleKind.NodeNext, skipLibCheck: true });
   const checker = program.getTypeChecker();

@@ -38,6 +38,36 @@ function startedKind(
 }
 
 /**
+ * `edit` 的替换：**原样**插入替换串，只改一处，除非点了 `replaceAll`。
+ *
+ * 用 `slice` / `split().join()` 拼，不用 `String.prototype.replace`——那会把替换串里的 `$&`、`$1`、`$$`、`$'`
+ * 展开成别的东西，静默改坏文件。命中多处又没点 `replaceAll` 就报出每一处的行号，让模型补上下文。
+ */
+function replaceLiterally(current: string, find: string, replacement: string, replaceAll: boolean): string {
+  const starts: number[] = [];
+  for (let at = current.indexOf(find); at >= 0; at = current.indexOf(find, at + find.length)) starts.push(at);
+  if (starts.length < 1) {
+    throw createPrologueError("TOOL_ARGUMENTS_INVALID", "That exact text is not in the file.");
+  }
+  if (replaceAll) return current.split(find).join(replacement);
+  if (starts.length > 1) {
+    const lines: number[] = [];
+    let line = 1;
+    let scanned = 0;
+    for (const offset of starts) {
+      for (; scanned < offset; scanned += 1) if (current.charCodeAt(scanned) === 10) line += 1;
+      lines.push(line);
+    }
+    throw createPrologueError(
+      "TOOL_ARGUMENTS_INVALID",
+      `That exact text appears ${String(starts.length)} times, at lines ${lines.join(", ")}; ` +
+        "include more surrounding text so it matches once, or set replaceAll to change every occurrence.",
+    );
+  }
+  return current.slice(0, starts[0]) + replacement + current.slice(starts[0]! + find.length);
+}
+
+/**
  * 这一族的执行体。
  *
  * 两样状态只属于这一族，所以活在这里而不在共享上下文里：起过的命令各是哪一种，以及
@@ -168,18 +198,11 @@ export function workspaceTools(tool: ToolContext) {
       const { args } = call;
       const path = text(args.path, "path");
       const find = text(args.find, "find");
+      const replacement = typeof args.replace === "string" ? args.replace : text(args.replace, "replace");
       // The whole file is read to make the change, not to show it: a file over 64 KB can still be edited.
       const current = (await ownReader().read({ path, forEdit: true })).text;
-      if (!current.includes(find)) {
-        throw createPrologueError("TOOL_ARGUMENTS_INVALID", "That exact text is not in the file.");
-      }
-      const plan = await mutatorOf().preparePatch({
-        path,
-        nextText: current.replace(
-          find,
-          typeof args.replace === "string" ? args.replace : text(args.replace, "replace"),
-        ),
-      });
+      const nextText = replaceLiterally(current, find, replacement, args.replaceAll === true);
+      const plan = await mutatorOf().preparePatch({ path, nextText });
       return applyFilePatch("edit", plan, call);
     },
     async runCommand({ args, callId, gate, abort }: ToolCall): Promise<string> {

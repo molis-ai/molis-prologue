@@ -66,13 +66,13 @@ describe("权限模式", () => {
       floors,
     );
     expect(auto("mutate-external", command("curl", "https://x")).reason).toBe("floor-deny");
-    expect(auto("mutate-local", path("secrets/key.pem")).reason).toBe("floor-deny");
+    expect(auto("mutate-local", path("secrets/key.txt")).reason).toBe("floor-deny");
     // 地板没管到的照样自动允许。
     expect(auto("mutate-external", command("echo")).outcome).toBe("allow");
 
     // 「越界才问」也一样压不过地板。
     const lenient = under({ mode: "ask-on-escalation" }, floors);
-    expect(lenient("mutate-local", path("secrets/key.pem")).reason).toBe("floor-deny");
+    expect(lenient("mutate-local", path("secrets/key.txt")).reason).toBe("floor-deny");
   });
 
   it("说得出**是谁的**规则定的", () => {

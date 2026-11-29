@@ -3,7 +3,7 @@ import type { ModelEvent } from "../../model/core/index.js";
 import type { ScopedStorage, ScopedStorageReader } from "../../runtime/core/index.js";
 import type { StorageRecord, StorageCommitInput } from "../../host/core/index.js";
 import { deserializeEvents, serializeEvents } from "./export.js";
-import { isTerminalRunState, type TerminalRunState } from "./run.js";
+import { isTerminalRunState, storedRunState, type TerminalRunState } from "./run.js";
 import { RUN_KIND, SESSION_KIND, readPersisted, runRecordId, type ParkedStep, type PersistedRun } from "./records.js";
 
 const PAGE = 100;
@@ -40,7 +40,7 @@ export function readPersistedRun(metadata: unknown): PersistedRun | undefined {
   return {
     sessionId: held.sessionId,
     runId: held.runId,
-    state: held.state,
+    state: storedRunState(held.state),
     ...(typeof held.startedAtMs === "number" ? { startedAtMs: held.startedAtMs } : {}),
     ...(parkedOf(held.parked) === undefined ? {} : { parked: parkedOf(held.parked)! }),
   };

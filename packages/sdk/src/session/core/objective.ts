@@ -9,10 +9,6 @@ import { createPrologueError } from "../../kernel/core/index.js";
  *
  * 和 `orchestration/goal` 不是一回事：那一册管产品意义上的 Goal 树和
  * 验收，这一册只管**这一条会话的循环什么时候允许停**。
- *
- * 和 `agent/circuit-breaker` 的分工：熔断管「出错太多要停」，这一册管
- * 「没做完不许停」。**两者同时成立时熔断优先**——一个原地打转的循环
- * 不会因为目标还没达成就该继续转。
  */
 
 /** 关闭条件。**只能引用真实回执**，不能引用模型的自述。 */

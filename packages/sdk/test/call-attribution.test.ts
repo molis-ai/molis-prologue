@@ -266,7 +266,7 @@ describe("调用归属：待批记着是哪次调用、哪次模型调用、哪�
     await runtime.shutdown();
   }, 20_000);
 
-  it("BL162-15 **三项不进指纹**：同一个 pure 工具、同样的参数在两次模型回复里各发一次，第二次拿到的是第一次那笔效果和那条等待，归属仍是第一次的", async () => {
+  it("BL162-15 **三项不进指纹**：同一个 pure 工具、同样的参数在两条会话的两次模型回复里各发一次，指纹相同；但别的会话不借这一笔的批准，各自一笔、各自问，归属各是各的", async () => {
     // 这条路是 BL162-14 那条（App 自己的执行器，门在经纪人那一层，指纹由工具名、版本、参数定）。第一次停在等批准上：
     // 回放缓存只在有了回执以后才存，所以第二次一定走到链上按指纹找的那一步——测的是指纹，不是回放。
     // 一跑在等人时不会再去调模型，所以第二次回复来自同一个 Runtime 上另一条会话的另一跑（脚本的回复按次序发给来要的那一跑）。
@@ -335,9 +335,11 @@ describe("调用归属：待批记着是哪次调用、哪次模型调用、哪�
     expect(aCalls).toHaveLength(1);
     expect(bCalls).toHaveLength(1);
     expect(bCalls[0]).not.toBe(aCalls[0]);
-    // 同一笔效果、同一条等待：人只答一次。
-    expect(b.awaiting.effectRef).toStrictEqual(a.awaiting.effectRef);
-    expect(b.awaiting.pendingRef).toStrictEqual(a.awaiting.pendingRef);
+    // 指纹相同（三项不进指纹），可另一条会话不接着用这一笔：各自一笔、各自一条等待。
+    expect(runtime.effects.get(b.awaiting.effectRef)?.proposal.inputFingerprint)
+      .toBe(runtime.effects.get(a.awaiting.effectRef)?.proposal.inputFingerprint);
+    expect(b.awaiting.effectRef).not.toStrictEqual(a.awaiting.effectRef);
+    expect(b.awaiting.pendingRef).not.toStrictEqual(a.awaiting.pendingRef);
     const pending = await runtime.effects.pendings.read(a.awaiting.pendingRef);
     const effect = runtime.effects.get(a.awaiting.effectRef);
     // 归属留第一个提案人的：第一跑、它那次模型调用、它那个调用。
@@ -349,11 +351,18 @@ describe("调用归属：待批记着是哪次调用、哪次模型调用、哪�
     });
     expect(effect?.proposal.origin).toStrictEqual(pending?.origin);
 
-    await runtime.effects.pendings.answer(
-      a.awaiting.pendingRef,
-      { kind: "effect-approval", answer: "deny" },
-      await runtime.readClock(),
-    );
+    expect((await runtime.effects.pendings.read(b.awaiting.pendingRef))?.origin).toMatchObject({
+      session: b.session.ref.id,
+      run: b.run.ref.id,
+      modelCall: bCalls[0],
+    });
+    for (const one of [a, b]) {
+      await runtime.effects.pendings.answer(
+        one.awaiting.pendingRef,
+        { kind: "effect-approval", answer: "deny" },
+        await runtime.readClock(),
+      );
+    }
     await Promise.all([ended(a.seen), ended(b.seen)]);
     expect(ran).toEqual([]);
     await runtime.shutdown();

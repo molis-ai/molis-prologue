@@ -7,7 +7,7 @@
 
 [AGENTS.md §3.7](../../../../AGENTS.md) 把可插拔分成四层。层次说清楚了，但**具体有哪几个口子**散在二十来个文件里——想接一个新东西的人得先读完那二十来个文件才知道有没有现成的口。
 
-散着还有第二个问题：新加一个口子的人不会记得回来登记，于是这张表会慢慢和现实脱节。所以 `extension-seams.test.ts` 逐行核它——**代码里每一个标了「App 提供 / 插件缝」的口，都得在这张表上**，反过来表上每一个落点都得真的打得开。
+散着还有第二个问题：新加一个口子的人不会记得回来登记，于是这张表会慢慢和现实脱节。所以**新加或改动口子的那一刀要同步改这张表**（随代码同步重写文档，[AGENTS.md §3.5.1](../../../../AGENTS.md)）；不再用扫注释和表格字数的测试核它（`D-59`）。
 
 ## 三层口子
 
@@ -56,13 +56,10 @@
 | `DataSourceDriver` | `packages/sdk/src/data-source/core/registry.ts` | 一套数据库驱动（`read` / `explain` / `mutate` 都可选） | 登记不上；缺哪一样就那一样明确失败 |
 | `UiSurface` | `packages/sdk/src/ui-control/core/control.ts` | 一台能被观察和操作的浏览器或桌面（挂在 `runtime.surfaces.attach`；要报 `identity` 和 `scope` **两样**——前者精确不外流，后者粗粒度进回执） | 一台都没挂就没有目标可观察；`surface-list` 照实回空，不是一次失败 |
 | `redactScreenshot` | `packages/sdk/src/ui-control/core/control.ts` | 截图脱敏器 | 截图**明确不可用**（默认脱敏），不是悄悄给原图 |
-| `Reviewer` | `packages/sdk/src/orchestration/core/refine.ts` | 隔离评审者 | 这一档就是没打开，`open` 当场失败 |
-| `Harness` | `packages/sdk/src/orchestration/core/harness.ts` | 另一种本机执行循环 | 用内置那份；选一台不在的**失败，不悄悄回落** |
 | `QueueDeps.runner` | `packages/sdk/src/orchestration/core/queue.ts` | 后台任务到点跑什么 | 到点明确失败 |
-| `CatalogReader` | `packages/sdk/src/plugin/core/catalog.ts` | 去列一遍目录源 | 列不出来 |
 | `InstallDeps.fetch` | `packages/sdk/src/plugin/core/install.ts` | 去取一包（**只把字节拿回来，不许执行包里任何东西**） | 取不回来就装不上，而且**零执行 payload** |
 | `InstallDeps.scan` | `packages/sdk/src/plugin/core/install.ts` | 内容扫描（**可选**） | 不扫；摘要那一关照样过 |
-| `DomainRegistrar` | `packages/sdk/src/plugin/core/install.ts` | 各域真正的登记表 | 那一域收不到贡献 |
+| `DomainRegistrar` | `packages/sdk/src/plugin/core/install.ts` | 各域真正的运行时登记表（`admit` / `withdraw`；不是权限层，停用卸载不撤授权） | 那一域收不到贡献 |
 | `PackTool.executor` | `packages/sdk/src/scenario-pack/core/pack.ts` | 场景包贡献的工具的执行器 | 那一样**留在目录里但报不可用** |
 | `ModelAdapter` | `packages/sdk/src/model/core/adapter.ts` | 一份协议 adapter（也是 `model-protocol` 那一槽收的东西） | 那个协议不可用 |
 | `ImageAdapter` | `packages/sdk/src/model/core/image.ts` | 一份**出图**协议（和上面那份平级，两张表各自独立：消息形状、解析、计费单位都不同） | 那个协议不可用；SDK 自带的那条 OpenAI 兼容线仍在 |

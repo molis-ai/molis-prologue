@@ -85,6 +85,6 @@
 
 **只扫这一笔新加的行**（基础里没有、目标里有的）。扫整份目标会让一份本来就带着占位密钥的文件改不了任何一行；一行原封不动留着的旧密钥不是这一笔的事，把它改成另一把才是。
 
-**内置名单只认高精度形状**：PEM 私钥块头、AWS 访问键、GitHub / Slack 令牌、OpenAI 风格 `sk-`、Google `AIza`、Stripe `sk_live` 一类。不内置 `password = …` 的泛匹配——误拦一次，模型下一次就学会绕。名单**配不掉、关不掉**，和路径那一侧的硬敏感名单同一条立场；App 只能通过 `config.workspace.secretPatterns` **往上加**，加的模式在建 Runtime 那一刻就按检索那一册的判据核过（不合法或会灾难性回溯的让 `createRuntime` 失败）。
+**内置名单只认高精度形状**：PEM 私钥块头、AWS 访问键、GitHub / Slack 令牌、带厂商前缀的 OpenAI / Anthropic 钥匙（`sk-proj-` / `sk-ant-` / `sk-svcacct-` / `sk-admin-` 与旧版 OpenAI 形状）、Google `AIza`、Stripe 生产钥匙 `sk_live` / `rk_live`。泛 `sk-…` 与 Stripe 测试钥匙 `sk_test` / `rk_test` 不拦（2026-11-29，`W-06` / `D-31` ②）。不内置 `password = …` 的泛匹配——误拦一次，模型下一次就学会绕。名单**配不掉、关不掉**，和路径那一侧的硬敏感名单同一条立场；App 只能通过 `config.workspace.secretPatterns` **往上加**，加的模式在建 Runtime 那一刻就按检索那一册的判据核过（不合法或会灾难性回溯的让 `createRuntime` 失败）。
 
 App 自己造的 mutator 和模型那条路走的是同一处，没有「不设防」的口子。

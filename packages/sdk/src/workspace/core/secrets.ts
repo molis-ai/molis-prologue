@@ -22,10 +22,16 @@ export const HARD_SECRET_PATTERNS: readonly SecretPattern[] = Object.freeze([
   { kind: "aws-access-key-id", pattern: /\bAKIA[0-9A-Z]{16}\b/ },
   { kind: "github-token", pattern: /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})\b/ },
   { kind: "slack-token", pattern: /\bxox[abprs]-[A-Za-z0-9-]{10,}\b/ },
-  // OpenAI / Anthropic 一类 `sk-…`；Stripe 的 `sk_live_` 是下划线，另一条管。
-  { kind: "openai-style-key", pattern: /\bsk-[A-Za-z0-9_-]{20,}\b/ },
+  // OpenAI / Anthropic 的真钥匙都带厂商前缀（`sk-proj-` / `sk-ant-` / `sk-svcacct-` / `sk-admin-`），
+  // 旧版 OpenAI 钥匙中段带 `T3BlbkFJ`。**不认泛 `sk-…`**：`sk-1`、`sk-live-…` 一类标签、
+  // 测试夹具和文档示例都长这样，误拦一次，模型下一次就学会绕。
+  {
+    kind: "openai-style-key",
+    pattern: /\bsk-(?:(?:proj|ant|svcacct|admin)-[A-Za-z0-9_-]{20,}|[A-Za-z0-9]{20}T3BlbkFJ[A-Za-z0-9]{20})\b/,
+  },
   { kind: "google-api-key", pattern: /\bAIza[0-9A-Za-z_-]{35}\b/ },
-  { kind: "stripe-key", pattern: /\b[sr]k_(?:live|test)_[0-9A-Za-z]{20,}\b/ },
+  // 只认生产钥匙 `sk_live_` / `rk_live_`；`sk_test_` / `rk_test_` 是 Stripe 公开发给开发的测试钥匙。
+  { kind: "stripe-key", pattern: /\b[sr]k_live_[0-9A-Za-z]{20,}\b/ },
 ]);
 
 /** 扫中的那一处。**只有种类和行号**，没有内容——错误里不能把密钥再抄一遍。 */

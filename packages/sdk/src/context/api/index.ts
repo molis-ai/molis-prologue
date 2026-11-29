@@ -55,7 +55,6 @@ export {
 export {
   isContextOverflow,
   shouldCompact,
-  neutralizeFakeMarkers,
   microCompactObservations,
   DEFAULT_MICRO_COMPACTION,
   type MicroCompactionLimits,

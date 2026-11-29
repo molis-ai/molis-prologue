@@ -9,7 +9,7 @@ const say = (text: string) => ({ frames: [
   `data: {"type":"content_block_delta","delta":{"type":"text_delta","text":${JSON.stringify(text)}}}\n`,
   'data: {"type":"message_stop"}\n',
 ] });
-const finished = async (run: Run) => vi.waitFor(() => expect(["completed", "failed", "cancelled", "tripped", "circuit-tripped"]).toContain(run.state));
+const finished = async (run: Run) => vi.waitFor(() => expect(["completed", "failed", "cancelled", "tripped"]).toContain(run.state));
 
 async function pausedChild(ephemeral = false, atInitialClaim?: (runtime: Runtime) => Promise<void>) {
   const inner = createMemoryHost({ network: { model: true }, script: { turns: [

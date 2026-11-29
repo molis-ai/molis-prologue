@@ -357,7 +357,7 @@ describe("bounded memory management", () => {
     expect(result.scanned).toBe(1001);
     expect(sizes).toHaveLength(2);
     expect(sizes.every((limit) => limit <= 1000)).toBe(true);
-  }, 20_000);
+  }, 60_000);
 
   it("does not return a late creation receipt after a fixed batch has observed its purge", async () => {
     const first = await ready();

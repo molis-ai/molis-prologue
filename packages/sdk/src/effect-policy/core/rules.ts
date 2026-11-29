@@ -1,7 +1,9 @@
 import { createPrologueError } from "../../kernel/core/index.js";
 import { describeSandboxGrants, type SandboxGrants } from "../../host/core/index.js";
+import { hitsHardSensitive } from "../../context/core/index.js";
 import type { Posture } from "./posture.js";
 import { basename, globMatches, isDestructiveCommand, pathSegments as normalizePathSegments } from "./match-helpers.js";
+import { normalizeRuleScope } from "./surface-scope.js";
 
 /**
  * 规则来源分层。**地板只能加严**：组织和项目下发的拒绝，
@@ -15,8 +17,9 @@ const FLOOR_ORDER: readonly RuleSource[] = ["org", "project"];
 /**
  * `approved` 是**人批过的那一条**，不是一条普通的允许。
  *
- * 它排在 `ask` **前面**：人说过「以后别再问我这个」，而一条普通的
- * `allow` 永远盖不过站着的 `ask`——那样「下次不再问」根本不成立。
+ * 它排在所有「再问一次」**前面**（未知种类、逃出沙箱、沙箱内点名多要、
+ * `ask`）：人说过「以后别再问我这个」，任何一档询问压过它的话，「下次
+ * 不再问」根本不成立。
  *
  * 它仍然盖不过任何一档拒绝。人能免掉的只是被问，不是被拦。
  */
@@ -122,6 +125,20 @@ export interface PolicyRule {
   /** 挑哪些目标。省略表示所有目标。 */
   readonly match?: RuleMatcher;
   readonly why?: string;
+  /**
+   * 只对 `approved` 有意义：这条批准是对**逃出沙箱**的那一笔做的。
+   *
+   * 沙箱外跑和沙箱里跑是两种能力。没带这一项的批准只免掉沙箱里那一问，
+   * 逃出沙箱的照样再问；带了的也盖得住档位外的点名（出沙箱比点名更宽）。
+   */
+  readonly escalation?: boolean;
+  /**
+   * 只对 `approved` 有意义：这条批准当时一并批了哪些沙箱内点名（路径、出网）。
+   *
+   * 之后点名多要的那一笔，只有档位外的那部分**全在这里面**（同一路径或其下、
+   * 读被读或写盖住、出网被出网盖住）才免问；否则照样再问。
+   */
+  readonly grants?: SandboxGrants;
 }
 
 export interface PolicyTarget {
@@ -130,17 +147,16 @@ export interface PolicyTarget {
   /**
    * 这一笔要**逃出沙箱**：在沙箱里被拒过，或者明确要升到无沙箱跑。
    *
-   * 这种一律再问。**上次批准过同类命令不算**——人当时批的是「在沙箱里
-   * 跑这个」，不是「在沙箱外跑这个」，那是两件不同的事。
+   * 再问一次，除非有一条**对逃出沙箱批过**的同一主体批准（`approved` 且带
+   * `escalation`）。沙箱里批过的不算——那是另一种能力。
    */
   readonly escalation?: boolean;
   /**
    * 这一笔在沙箱**之内**点名再要的路径或网络。和 `escalation` 是两件事：
    * 一个是「多给我这几样」，一个是「别管我了」。
    *
-   * 点名要的**不在冻住档位里**就再问一次——理由同上：人上次批的是
-   * 「沙箱里已有的那些」。已经在档位里的（全开档下的路径、已开网时的
-   * 网络）不算多要，照原路走。
+   * 点名要的**不在冻住档位里**、又没有盖得住这些点名的同一主体批准时再问一次。已经在
+   * 档位里的（全开档下的路径、已开网时的网络）不算多要，照原路走。
    */
   readonly grants?: SandboxGrants;
 }
@@ -205,7 +221,6 @@ const ALWAYS_DENIED: readonly RuleMatcher[] = Object.freeze([
   { what: "command", executable: "rm", argvPrefix: ["-rf", "/"] },
   { what: "command", executable: "rm", argvPrefix: ["-fr", "/"] },
   { what: "command", executable: "mkfs" },
-  { what: "command", executable: "dd" },
   { what: "command", executable: "shutdown" },
   { what: "path", under: ["etc", "shadow"] },
   { what: "path", anySegment: ".ssh" },
@@ -223,117 +238,6 @@ const ALWAYS_DENIED: readonly RuleMatcher[] = Object.freeze([
   { what: "other", labelPrefix: DESTRUCTIVE_DATA_SOURCE_LABEL },
 ]);
 
-/** 还没打开任何网站的浏览器页面报的 scope。 */
-const BLANK_BROWSER_SCOPE = "about:blank";
-
-/**
- * 还没有目标应用的桌面界面报的 scope。
- *
- * 桌面界面**一次只对一个应用**——scope 就是那个应用的身份。目标还没选
- * 的时候它得报点什么，才看得了「现在没有目标」、再从这里切进某个应用。
- *
- * **不借浏览器的 `about:blank`**：那是一个 URL，摆在「在这台桌面上……」
- * 的回执里让人读不懂；而且一条只写了 `scope: "about:blank"` 的规则会同时
- * 认下两种界面，写规则的人未必是这个意思。带冒号是刻意的：bundle id 只
- * 有字母、数字、连字符和点，AUMID 总带 `!`，撞不上它。没有哪条按应用写
- * 的规则会匹配它，所以从这里出发的每一步照常过门——而「切进某个应用」
- * 那一步本来就按要切过去的那个应用判，不按它判。
- */
-export const DESKTOP_NO_APP_SCOPE = "desktop:no-app";
-
-/** scope 最多这么长。进回执和规则的东西不该是一整页。 */
-const MAX_SCOPE_CHARS = 200;
-
-/**
- * 核一遍 scope**确实是粗粒度的那一个**。
- *
- * **住在策略这一册**，因为它校的是 `{ what: "surface", scope }` 那一项
- * 的形状——而校同一个形状的地方不止一处：界面驱动报上来时要校，插件
- * 清单声明「会碰哪几台界面」时也要校。各写一份的话两处迟早分岔，而分
- * 岔的那一刻是「声明过的界面永远匹配不上真正的规则」。
- *
- * 这不能只写在注释里：一条完整 URL 塞进来，规则会变成一次性的
- * （`?page=2` 就不匹配了），而那截查询串会跟着策略主体进副作用账和
- * 安装摘要——那两处正是令牌最不该出现的地方。
- */
-export function assertScope(kind: SurfaceKind, raw: string): string {
-  if (raw.length === 0 || raw.length > MAX_SCOPE_CHARS) {
-    throw createPrologueError(
-      "UI_SCOPE_INVALID",
-      `This surface reported a scope of ${String(raw.length)} characters; it must be between 1 and ${String(MAX_SCOPE_CHARS)}.`,
-    );
-  }
-  if (kind === "browser") {
-    /*
-     * 空白页没有 origin（`new URL("about:blank").origin` 是 `"null"`），
-     * 可浏览器刚开出来就是它。给它一个固定的 scope，才看得了这一页、
-     * 再从这里打开网址；没有哪条按网站写的规则会匹配它，所以从空白页
-     * 出发的每一步照常要问。
-     */
-    if (raw === BLANK_BROWSER_SCOPE) return raw;
-    /*
-     * **必须正好等于自己的 origin。**
-     *
-     * 比「以 origin 开头」严一档，而那一档正是要紧的：
-     * `https://bank.example/pay?token=…` 是以 origin 开头的。
-     */
-    let origin: string;
-    try {
-      origin = new URL(raw).origin;
-    } catch {
-      throw createPrologueError("UI_SCOPE_INVALID", "This browser surface reported a scope that is not a URL.");
-    }
-    if (origin !== raw) {
-      throw createPrologueError(
-        "UI_SCOPE_INVALID",
-        "A browser scope must be exactly an origin — scheme, host and port, with no path, query or fragment.",
-      );
-    }
-    return raw;
-  }
-  /*
-   * 桌面：**不收路径形状**。
-   *
-   * 按二进制文件在哪儿认应用是可伪造的——把一份可执行文件放到那个
-   * 位置上，规则就认了它。要的是 bundle id / AUMID / 签名主体。
-   */
-  if (raw === DESKTOP_NO_APP_SCOPE) return raw;
-  if (raw.startsWith("/") || raw.startsWith("~") || raw.includes("\\") || /^[A-Za-z]:/.test(raw)) {
-    throw createPrologueError(
-      "UI_SCOPE_INVALID",
-      "A desktop scope must be a stable application identity (bundle id, AUMID, or signed publisher and product), not a filesystem path.",
-    );
-  }
-  /*
-   * **比「不是路径」再严一档，但不收成一条白名单正则。**
-   *
-   * 白名单收得住 bundle id（字母、数字、连字符、点），可签名主体加产品
-   * 名里有空格、逗号、等号——Codex 的 Windows 一支正是按它认应用的，一
-   * 条只认 bundle id 的正则会把那一整类驱动关在门外。所以只挡三样真的
-   * 会出事的：
-   *
-   * - **首尾空白、控制字符。** 规则按精确值比：驱动报一个
-   *   `com.apple.keychainaccess `，写给 `com.apple.keychainaccess` 的
-   *   拒绝就悄悄认不上了。控制字符还会跟着 scope 进摘要和回执，把一行拆
-   *   成两行。
-   * - **URL。** 一个带 `://` 的「应用身份」多半是驱动把某个网址报了上来
-   *   ——查询串里的令牌会跟着策略主体进副作用账。
-   */
-  if (raw.trim() !== raw || /\p{Cc}/u.test(raw)) {
-    throw createPrologueError(
-      "UI_SCOPE_INVALID",
-      "A desktop scope must not carry leading or trailing whitespace or control characters; rules match it exactly.",
-    );
-  }
-  if (raw.includes("://")) {
-    throw createPrologueError(
-      "UI_SCOPE_INVALID",
-      "A desktop scope must be an application identity, not a URL.",
-    );
-  }
-  return raw;
-}
-
 /**
  * 这一笔是不是撞在**任何姿态都拒**的那张表上。
  *
@@ -345,7 +249,18 @@ export function assertScope(kind: SurfaceKind, raw: string): string {
  */
 export function alwaysDenies(subject: PolicySubject): boolean {
   if (subject.what === "command" && isDestructiveCommand(subject)) return true;
+  if (subject.what === "path" && hitsHardSensitive(subject.segments.join("/"))) return true;
   return ALWAYS_DENIED.some((matcher) => subjectMatches(matcher, subject));
+}
+
+/**
+ * 点名要的路径里有没有真凭据那一类（`.env`、私钥、`.ssh`、`.aws`……）。
+ *
+ * 和工作区藏起来的是**同一份**判据（`context` 的硬敏感名单）：一条批过的 `/`
+ * 点名盖不住 `~/.ssh`，点名本身就拒。
+ */
+function grantsTouchHardSensitive(grants: SandboxGrants | undefined): boolean {
+  return (grants?.paths ?? []).some((one) => hitsHardSensitive(normalizePathSegments(one.path).join("/")));
 }
 
 export function pathSegments(path: string): readonly string[] {
@@ -379,7 +294,7 @@ function assertValidToolNamePrefixes(rules: readonly PolicyRule[]): void {
  * 一个匹配器认不认这个目标。**类别对不上就是不认**——挑路径的规则
  * 不会因为命令行里出现同样的字而匹配上一条命令。
  */
-function subjectMatches(matcher: RuleMatcher, subject: PolicySubject): boolean {
+export function subjectMatches(matcher: RuleMatcher, subject: PolicySubject): boolean {
   // 每一支都同时核 matcher 和 subject 的类别：**对不上就落到最后的
   // `false`**，一条挑路径的规则不会因为命令行里有同样的字而匹配上。
   if (matcher.what === "path" && subject.what === "path") {
@@ -452,7 +367,7 @@ function matches(rule: PolicyRule, target: PolicyTarget): boolean {
  *
  * 路径：只有全开档才没有路径边界；网络：档位已开网就不算多要。
  */
-function grantsBeyondPosture(grants: SandboxGrants | undefined, posture: Posture): string | undefined {
+function grantsBeyondPosture(grants: SandboxGrants | undefined, posture: Posture): SandboxGrants | undefined {
   if (grants === undefined) {
     return undefined;
   }
@@ -462,16 +377,53 @@ function grantsBeyondPosture(grants: SandboxGrants | undefined, posture: Posture
       : {}),
     ...(grants.network === true && !posture.network ? { network: true } : {}),
   };
-  const text = describeSandboxGrants(beyond);
-  return text === "" ? undefined : text;
+  return describeSandboxGrants(beyond) === "" ? undefined : beyond;
+}
+
+/** `held` 是否把 `wanted` 全部盖住：同一路径或其下、写盖读、出网盖出网。 */
+function grantsCover(held: SandboxGrants | undefined, wanted: SandboxGrants): boolean {
+  if (wanted.network === true && held?.network !== true) {
+    return false;
+  }
+  return (wanted.paths ?? []).every((one) => {
+    const segments = normalizePathSegments(one.path);
+    return (held?.paths ?? []).some((have) => {
+      const root = normalizePathSegments(have.path);
+      return (
+        (have.access === "write" || one.access === "read") &&
+        root.length <= segments.length &&
+        root.every((segment, index) => segment === segments[index])
+      );
+    });
+  });
 }
 
 /**
- * 求值顺序写死：**硬拒绝 → 地板拒绝 → 拒绝 → 未知种类 → 逃出沙箱
- * → 沙箱内点名多要 → 人批过的 → 询问 → 允许 → 仍默认拒绝**。
+ * 这条批准盖不盖得住这一笔要的**沙箱能力**。
+ *
+ * 沙箱里批过的不等于沙箱外批过：逃出沙箱只认带 `escalation` 的批准；档位外的
+ * 点名只认带 `escalation`（更宽）或点名全被盖住的批准。什么都没多要的一笔，
+ * 任何匹配上的批准都算。
+ */
+function approvalCovers(rule: PolicyRule, target: PolicyTarget, extra: SandboxGrants | undefined): boolean {
+  if (target.escalation === true) {
+    return rule.escalation === true;
+  }
+  return extra === undefined || rule.escalation === true || grantsCover(rule.grants, extra);
+}
+
+/**
+ * 求值顺序写死：**硬拒绝 → 地板拒绝 → 拒绝 → 人批过的（地板要问的除外，
+ * 且只盖它批过的沙箱能力）→ 未知种类 → 逃出沙箱 → 沙箱内点名多要 → 询问
+ * → 允许（含 App 注册的通配允许）→ 没人提到**。
+ *
+ * 前三档是地板与显式拒绝，「人批过的」是已有授权。App 注册的允许（包括
+ * 不挑目标的通配允许）排在**询问之后**：任何一条询问规则都压得住它。总规范
+ * 里「同域默认放行」那一档（`via: "scope_default"`）和去掉 `default-deny` 留给
+ * 之后的种类收口切片。
  *
  * 这个顺序本身是硬边界。任何来源的 `allow` 都盖不过硬拒绝——包括
- * 钩子（钩子返回允许只是一个 `runtime` 来源的 allow，落在最后一档）。
+ * 钩子（钩子返回允许只是一个 `runtime` 来源的 allow，落在允许那一档）。
  */
 export function evaluate(
   rules: readonly PolicyRule[],
@@ -481,7 +433,7 @@ export function evaluate(
   assertValidToolNamePrefixes(rules);
 
   // 一、硬拒绝。危险全开也盖不过。
-  if (alwaysDenies(target.subject)) {
+  if (alwaysDenies(target.subject) || grantsTouchHardSensitive(target.grants)) {
     return { outcome: "deny", reason: "hard-deny", why: "This action is denied in every posture." };
   }
   const hard = rules.find((rule) => rule.effect === "hard-deny" && matches(rule, target));
@@ -503,7 +455,38 @@ export function evaluate(
     return { outcome: "deny", reason: "rule-deny", why: deny.why, source: deny.source };
   }
 
-  // 四、未知种类：必须问或拒，不能当只读放行。
+  /*
+   * 四、人批过的（已有授权）。
+   *
+   * 排在**每一种再问前面**——未知种类、逃出沙箱、沙箱内点名多要、询问
+   * 规则。人说过「以后别再问我这个」，任何一档询问压过它，「记住允许」
+   * 就永远命中不了。排在所有拒绝后面，因为人能免掉的只是被问，**不是
+   * 被拦**——公司不让的，人自己点一百次也还是不让。
+   *
+   * 但它只免掉**它批过的那种能力**：沙箱里批过的 `git commit` 不等于批过
+   * 在沙箱外跑、或外加几条路径 / 出网——那几笔要盖得住的批准（见
+   * `approvalCovers`），否则落到下面那几问。
+   */
+  const extra = grantsBeyondPosture(target.grants, posture);
+  /*
+   * **地板只能加严**：组织或项目要问的，人自己记过的批准免不掉——那一问不是他设的。
+   */
+  const floorAsks = rules.some(
+    (rule) => rule.effect === "ask" && FLOOR_ORDER.includes(rule.source) && matches(rule, target),
+  );
+  const approved = floorAsks
+    ? undefined
+    : rules.find((rule) => rule.effect === "approved" && matches(rule, target) && approvalCovers(rule, target, extra));
+  if (approved !== undefined) {
+    return {
+      outcome: "allow",
+      reason: "standing-approval",
+      why: approved.why,
+      source: approved.source,
+    };
+  }
+
+  // 五、未知种类：没人批过时必须问或拒，不能当只读放行。
   if (target.kind === "unknown") {
     return posture.approval === "never"
       ? { outcome: "deny", reason: "posture-never-denies" }
@@ -511,11 +494,11 @@ export function evaluate(
   }
 
   /*
-   * 五、逃出沙箱的一律再问。
+   * 六、逃出沙箱的，没有盖得住的批准就再问。
    *
-   * 排在「人批过的」和允许**前面**：人上次批的是「在沙箱里跑这个」，
-   * 不是「在沙箱外跑」。用那次批准放行这一次，等于替人做了他没做过
-   * 的决定。排在所有拒绝后面——拒绝的照样拒。
+   * 排在普通允许**前面**：一条按命令写的允许、或沙箱里批过的批准，说的都是
+   * 「在沙箱里跑这个」；要在沙箱外跑，得是人对逃出沙箱的那一笔批过（上一档）
+   * 或这一次点头。
    */
   if (target.escalation === true) {
     return posture.approval === "never"
@@ -528,38 +511,19 @@ export function evaluate(
   }
 
   /*
-   * 五之二、沙箱内点名多要的，也再问一次。
+   * 六之二、沙箱内点名多要的，也一样：没有盖得住这些点名的批准就再问。
    *
-   * 和逃出沙箱同一条理：人上次批的是「沙箱里已有的那些」，不是
-   * 「外加这几条路径 / 这次出网」。只问**档位里没有的**那部分——
-   * 全开档下的路径、已开网时的网络本来就有，不算多要。
+   * 只问**档位里没有的**那部分——全开档下的路径、已开网时的网络本来
+   * 就有，不算多要。
    */
-  const extra = grantsBeyondPosture(target.grants, posture);
   if (extra !== undefined) {
     return posture.approval === "never"
       ? { outcome: "deny", reason: "posture-never-denies" }
       : {
           outcome: "ask",
           reason: "sandbox-grant",
-          why: `This command asks for more inside the sandbox (${extra}), so it needs a fresh answer.`,
+          why: `This command asks for more inside the sandbox (${describeSandboxGrants(extra)}), so it needs a fresh answer.`,
         };
-  }
-
-  /*
-   * 六、人批过的。
-   *
-   * 排在询问前面，因为「以后别再问我这个」就是这个意思。排在所有拒绝
-   * 后面，因为人能免掉的只是被问，**不是被拦**——公司不让的，人自己
-   * 点一百次也还是不让。
-   */
-  const approved = rules.find((rule) => rule.effect === "approved" && matches(rule, target));
-  if (approved !== undefined) {
-    return {
-      outcome: "allow",
-      reason: "standing-approval",
-      why: approved.why,
-      source: approved.source,
-    };
   }
 
   // 七、询问。
@@ -571,13 +535,13 @@ export function evaluate(
       : { outcome: "ask", reason: "rule-ask", why: ask.why, source: ask.source };
   }
 
-  // 八、允许。
+  // 八、允许（含 App 注册的通配允许）。
   const allow = rules.find((rule) => rule.effect === "allow" && matches(rule, target));
   if (allow !== undefined) {
     return { outcome: "allow", reason: "rule-allow", why: allow.why, source: allow.source };
   }
 
-  // 九、仍默认拒绝。
+  // 九、没有任何规则提到它。
   return { outcome: "deny", reason: "default-deny" };
 }
 
@@ -634,29 +598,14 @@ export function dryRun(
 /**
  * 一次执行冻住当时生效的权限来源。已冻住的 Run 不换新规则集——
  * 中途改规则不影响正在跑的那一次。
+ *
+ * 不挑目标、也不挑种类的通配 `allow` / `approved` 照收：那是 App 打开
+ * 「同域默认放行」的写法。它仍然排在硬拒绝表、地板拒绝和任何显式拒绝
+ * 之后，盖不过它们；出了这台 Runtime 的路径、网络和凭据边界由 Host 最终强制。
  */
 export function freezeRules(rules: readonly PolicyRule[]): readonly PolicyRule[] {
   assertValidToolNamePrefixes(rules);
-  for (const rule of rules) {
-    if (
-      (rule.effect === "allow" || rule.effect === "approved") &&
-      FLOOR_ORDER.includes(rule.source) === false &&
-      rule.match === undefined &&
-      rule.kinds === undefined
-    ) {
-      /*
-       * 一条既不挑目标、也不挑种类的 allow 等于把默认拒绝关掉。不许。
-       *
-       * 只挑了种类的（例如「本地改动不问」）是**收窄过的**，那是权限
-       * 模式该有的形状；它仍然过硬拒绝、地板拒绝和 App 的拒绝。
-       */
-      throw createPrologueError(
-        "POLICY_RULE_INVALID",
-        "A rule may not allow every target; default-deny cannot be turned off by a wildcard allow.",
-      );
-    }
-  }
-  return Object.freeze([...rules]);
+  return Object.freeze(rules.map(normalizeRuleScope));
 }
 
 /**
@@ -731,10 +680,14 @@ export function expandPermissionMode(mode: PermissionMode): readonly PolicyRule[
 export type RuleScope = "session" | "user" | "project";
 
 /**
- * 从这一笔的目标推一条**最窄**的规则。
+ * 从这一笔的目标推一条记住用的规则。
  *
- * 最窄是刻意的：人点的是「这一次可以」，把它放宽成「这一类都可以」
- * 得是人自己再说一次。默认放宽等于替人授权了他没看过的东西。
+ * 工具按**名字**记，不锁这次的完整 JSON 参数：多传一个可选参数不该让同一句
+ * 「以后别再问」失效。命令按**整条 argv 作前缀**记：命令行里一个开关就能把
+ * 「试跑」变成「真删」（`git clean -n` / `-fdx`、`git reset --soft` / `--hard`），
+ * 只有末尾多加的参数照样认得上；要放宽得人自己给 `match`。仍不替人放宽到别的
+ * 主体：批了 `a.ts` 不等于批了 `b.ts`。类别由写回那一侧带上（见
+ * `RememberedRules.applyRemember`）。
  */
 export function narrowestMatch(subject: PolicySubject): RuleMatcher {
   if (subject.what === "path") {
@@ -747,7 +700,7 @@ export function narrowestMatch(subject: PolicySubject): RuleMatcher {
     return { what: "network", origin: subject.origin };
   }
   if (subject.what === "tool") {
-    return { what: "tool", name: subject.name, inputGlob: subject.input };
+    return { what: "tool", name: subject.name };
   }
   if (subject.what === "surface") {
     /*

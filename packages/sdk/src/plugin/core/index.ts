@@ -24,13 +24,3 @@ export {
   type PluginSource,
   type ScanVerdict,
 } from "./install.js";
-export {
-  createPluginCatalog,
-  DEFAULT_CATALOG_LIMITS,
-  type CatalogDraft,
-  type CatalogLimits,
-  type CatalogListing,
-  type CatalogReader,
-  type CatalogSource,
-  type PluginCatalog,
-} from "./catalog.js";

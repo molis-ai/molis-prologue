@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createRuntime, isContextOverflow, createConservativeCounter, type AgentControl, type AgentControlState, type ContextCompactor, type ModelEvent, type Run } from "../src/index.js";
+import { createPrologueError, createRuntime, isContextOverflow, createConservativeCounter, type AgentControl, type AgentControlState, type ContextCompactor, type ModelEvent, type Run } from "../src/index.js";
 import { shouldCompact } from "../src/experimental.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 
@@ -24,6 +24,7 @@ function overflowFrom(
   host: ReturnType<typeof createMemoryHost>,
   fromExecute: number,
   only = false,
+  labelled = false,
 ): ReturnType<typeof createMemoryHost> {
   let executes = 0;
   const overflowed = new Set<string>();
@@ -35,6 +36,13 @@ function overflowFrom(
       executes += 1;
       if (executes >= fromExecute && (!only || executes === fromExecute)) {
         overflowed.add(input.handle.id);
+        if (labelled) {
+          // 真实 Host 的形状：消息里只有状态码，原因是 Host 本机归好的闭集标签。
+          throw createPrologueError("MODEL_HTTP_ERROR", "The model provider rejected the request (400).", {
+            status: 400,
+            providerReason: "context-overflow",
+          });
+        }
         const error = new Error("This model's maximum context length is 8192 tokens") as Error & {
           code: string;
         };
@@ -88,6 +96,8 @@ async function run(options: {
   /** 从第几次 execute 起报溢出（含种子轮）。`only` 时只炸这一次。 */
   readonly overflowFrom?: number;
   readonly overflowOnly?: boolean;
+  /** 溢出报成 Host 归好的 `providerReason` 标签，消息里不带任何对方原话。 */
+  readonly overflowLabelled?: boolean;
   readonly script?: unknown;
   readonly messages?: readonly { readonly role: "user"; readonly text: string }[];
   /** 项目自己那份 `AGENTS.md`。给了就一并信任——用来核压缩压不到配方。 */
@@ -115,7 +125,7 @@ async function run(options: {
     options.probe,
   );
   if (options.overflowFrom !== undefined) {
-    host = overflowFrom(host, options.overflowFrom, options.overflowOnly === true);
+    host = overflowFrom(host, options.overflowFrom, options.overflowOnly === true, options.overflowLabelled === true);
   }
   const runtime = await createRuntime({
     app: APP,
@@ -377,6 +387,25 @@ describe("溢出后压一次再试同一轮", () => {
     expect(seen.at(-1)?.type).toBe("completed");
   }, 20_000);
 
+  it("Host 只给 `providerReason: context-overflow` 标签、消息里没有对方原话时，照样压一次再续", async () => {
+    let asked = 0;
+    const seen = await run({
+      turns: [says("recovered")],
+      seed: SEED,
+      overflowFrom: SEED + 1,
+      overflowOnly: true,
+      overflowLabelled: true,
+      compactor: async () => {
+        asked += 1;
+        return "the earlier part, summarised";
+      },
+      aboveTokens: 10_000_000,
+    });
+    expect(asked).toBe(1);
+    expect(seen.some((one) => one.type === "compacted")).toBe(true);
+    expect(seen.at(-1)?.type).toBe("completed");
+  }, 20_000);
+
   it("**同一个触发点上压完还溢出就不再压**", async () => {
     // 不用另设开关：压一次之后前缀就是「系统那条 + 摘要 + 最近几条」，
     // 正好是「没有旧段可压」的形状，循环自己就停了。
@@ -593,7 +622,8 @@ describe("溢出判据", () => {
   it("只认明确说了窗口装不下的那几种", () => {
     // 把一切失败都当溢出，一次网络抖动会让历史被压掉一半，而压掉的
     // 那一半在模型看见的那份里再也回不来。
-    expect(isContextOverflow({ code: "MODEL_CONTEXT_OVERFLOW" })).toBe(true);
+    expect(isContextOverflow({ code: "MODEL_HTTP_ERROR", providerReason: "context-overflow" })).toBe(true);
+    expect(isContextOverflow({ code: "MODEL_HTTP_ERROR", providerReason: "param-unsupported" })).toBe(false);
     expect(isContextOverflow({ message: "This model's maximum context length is 8192 tokens" })).toBe(
       true,
     );

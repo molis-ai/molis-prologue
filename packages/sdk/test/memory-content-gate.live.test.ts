@@ -9,7 +9,7 @@ import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 
 const APP = { appId: "memory.content-gate", appVersion: "0.1.0" };
 const OWNER = { scope: "project" as const, owner: "project" };
-const SECRET = "sk-" + "s".repeat(24); // Synthetic pattern, never a credential.
+const SECRET = "sk-proj-" + "s".repeat(24); // Synthetic pattern, never a credential.
 const KEY = { domain: "tools", key: "package-manager" };
 const roots: string[] = [], runtimes: Runtime[] = [];
 const clean = () => ({ ...OWNER, text: "Use pnpm", origin: "person", tags: ["tooling"] });
