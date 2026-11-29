@@ -434,8 +434,8 @@ describe("身份与键", () => {
     try {
       const codes = await Promise.all([
         caughtAsync(() => session.queueInput({ text: "  " })),
-        caughtAsync(() => session.queueInput({ text: "x", key: "has space" })),
-        caughtAsync(() => session.queueInput({ text: "x", about: "a/b" })),
+        caughtAsync(() => session.queueInput({ text: "x", key: "" })),
+        caughtAsync(() => session.queueInput({ text: "x", about: 42 as never })),
         caughtAsync(() => session.queueInput({ text: "x", source: "robot" as never })),
       ]);
       expect(codes.map((one) => one?.code)).toEqual(Array(4).fill("SESSION_INPUT_INVALID"));

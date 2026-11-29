@@ -59,7 +59,11 @@ it("validates nullable alternatives, length/number bounds and enum together with
   expect(validateAgainst({ title: "😀", values: [0, 1], extra: null }, schema)).toEqual([]);
   expect(validateAgainst({ title: "", values: [2], extra: 0.5 }, schema).map(v => v.path)).toEqual(["$.title", "$.values[0]", "$.extra"]);
   expect(validateAgainst(1, { type: "string", enum: [1] })).not.toEqual([]);
-  for (const malformed of [{ type: "string", minLength: -1 }, { type: "number", minimum: "0" }, { anyOf: [] }, { type: "mystery" }]) {
-    expect(() => assertSchemaSupported(malformed as JsonSchema)).toThrow(expect.objectContaining({ code: "MODEL_STRUCTURED_UNSUPPORTED" }));
+  // Keywords and values this build cannot check are passed through, not refused; only a non-object schema is.
+  for (const unusual of [{ type: "string", minLength: -1 }, { type: "number", minimum: "0" }, { anyOf: [] }, { type: "mystery" }, { pattern: "^a" }]) {
+    expect(() => assertSchemaSupported(unusual as JsonSchema)).not.toThrow();
+  }
+  for (const malformed of [null, [], "string"]) {
+    expect(() => assertSchemaSupported(malformed as unknown as JsonSchema)).toThrow(expect.objectContaining({ code: "MODEL_STRUCTURED_UNSUPPORTED" }));
   }
 });

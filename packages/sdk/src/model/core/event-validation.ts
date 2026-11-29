@@ -34,26 +34,16 @@ const handling = fields({
   impacts: list(oneOf("objective", "scope", "priority", "approach", "acceptance", "outputs", "constraint")),
 }, { kind: oneOf("supplement", "correction", "constraint", "request", "question"), note: text });
 
-/** Validate the payload vocabulary at external ledger admission, before trusting a projection.
- * The exhaustive key map makes new event variants require an explicit admission rule.
- */
-const strictFields = (required: Readonly<Record<string, Check>>, optional: Readonly<Record<string, Check>> = {}): Check => value =>
-  fields(required, optional)(value) && object(value) && Object.keys(value).every(key => Object.hasOwn(required, key) || Object.hasOwn(optional, key));
 const recallOutcome = oneOf("ready", "none", "skip", "unavailable", "failed", "timeout", "cancelled");
-const recallAlgorithm: Check = value => typeof value === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/.test(value);
-const recallError: Check = value => typeof value === "string" && /^[A-Z][A-Z0-9_]{0,127}$/.test(value);
-const recallAttempt = strictFields({ algorithm: recallAlgorithm, outcome: recallOutcome }, { fallbackFrom: recallAlgorithm, errorCode: recallError });
-const recallAttempts: Check = value => Array.isArray(value) && value.length <= 5 && value.every(recallAttempt);
+const recallAttempts = list(fields({ algorithm: text, outcome: recallOutcome }, { fallbackFrom: text, errorCode: text }));
 const physicalCount: Check = value => value === "unknown" || natural(value);
-const recallUsage = strictFields({}, { inputTokens: natural, outputTokens: natural, cachedInputTokens: natural });
-const recallCost = strictFields({ recallerCalls: natural, directoryEntries: physicalCount, directoryEnumerations: physicalCount,
+const recallUsage = fields({}, { inputTokens: natural, outputTokens: natural, cachedInputTokens: natural });
+const recallCost = fields({ recallerCalls: natural, directoryEntries: physicalCount, directoryEnumerations: physicalCount,
   directoryTraversal: oneOf("full", "bounded", "unknown"), metadataReads: physicalCount, bodyReads: physicalCount,
   recordsScanned: physicalCount, candidatesExposed: natural, complete: boolean }, { recallerUsage: recallUsage, elapsedMs: value => number(value) && (value as number) >= 0 });
 const payloads = {
   "model-reported": fields({ model: text }),
-  "history-projected": (value: unknown) => fields({ sourceRun: ref("run"), omitted: v => Number.isSafeInteger(v) && (v as number) >= 0, reason: oneOf("unattributed-opening") })(value)
-    && object(value) && Object.keys(value).every(key => ["type", "sourceRun", "omitted", "reason"].includes(key))
-    && object(value.sourceRun) && Object.keys(value.sourceRun).every(key => ["kind", "id", "revision"].includes(key)),
+  "history-projected": fields({ sourceRun: ref("run"), omitted: v => Number.isSafeInteger(v) && (v as number) >= 0, reason: oneOf("unattributed-opening") }),
   prompt: fields({ role: oneOf("system", "user"), text, atMs: number }, {
     steerId: text, source: oneOf("person", "app", "peer"), about: text, key: text, acceptedAtMs: number,
     carried: fields({}, { from: text }),
@@ -89,7 +79,7 @@ const payloads = {
   "todo-changed": fields({ items: list(fields({ id: text, text, state: oneOf("pending", "in-progress", "done", "abandoned") }, { nodeRef: text })) }),
   "memory-recalled": fields({ method: oneOf("pinned", "recall"), segmentation: oneOf("given", "cjk-bigram"),
     injected: list(fields({ id: text, version: natural })), omitted: list(fields({ id: text, version: natural })), unavailable: strings }, {
-    retrieval: strictFields({ receiptId: text, outcome: recallOutcome }, { errorCode: text, queryFrom: oneOf("app", "messages"), attempts: recallAttempts, cost: recallCost }) }),
+    retrieval: fields({ receiptId: text, outcome: recallOutcome }, { errorCode: text, queryFrom: oneOf("app", "messages"), attempts: recallAttempts, cost: recallCost }) }),
   "memory-context": fields({ callId: text, status: oneOf("prepared", "not-dispatched", "dispatched-or-unknown", "response-observed"),
     tokens: natural, budgetTokens: natural, basis: oneOf("conservative-estimate", "provider-reported"),
     references: list(fields({ receiptId: text, id: text, version: natural })),

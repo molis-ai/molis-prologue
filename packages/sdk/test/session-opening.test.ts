@@ -114,15 +114,15 @@ it("freezes this invocation's reader and keeps the custom loop's packed history 
 });
 
 
-it("the omission event round-trips through public export and rejects body fields and invalid counts", () => {
+it("the omission event round-trips through public export, ignores extension keys and rejects invalid counts", () => {
   const notice = { type: "history-projected", sourceRun: runRef, omitted: 1, reason: "unattributed-opening" } as const;
   const exported = (event: unknown) => buildExport({ sessionId: "source", runs: [{ runId: "continuation", events: [event as ModelEvent, { type: "completed" }] }] });
   expect(readExport(exported(notice)).runs[0]!.events[0]).toEqual(notice);
   for (const invalid of [
     ...[-1, 0.5, Number.MAX_SAFE_INTEGER + 1, Infinity, NaN].map(omitted => ({ ...notice, omitted })),
-    { ...notice, reason: "memory-forgotten" }, { ...notice, text: "PRIVATE BODY" },
-    { ...notice, sourceRun: { ...runRef, text: "PRIVATE BODY" } },
+    { ...notice, reason: "memory-forgotten" },
   ]) expect(() => readExport(exported(invalid))).toThrowError(expect.objectContaining({ code: "SESSION_EXPORT_INVALID" }));
+  expect(readExport(exported({ ...notice, extension: "x", sourceRun: { ...runRef, extension: "y" } })).runs[0]!.events[0]).toMatchObject(notice);
 });
 
 

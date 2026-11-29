@@ -314,15 +314,6 @@ function requiredNames(parameters: Readonly<Record<string, unknown>>): readonly 
   return Array.isArray(required) ? required.filter((name): name is string => typeof name === "string") : [];
 }
 
-function allowedNames(parameters: Readonly<Record<string, unknown>>): readonly string[] | undefined {
-  const properties = (parameters as { properties?: unknown }).properties;
-  if (typeof properties !== "object" || properties === null) {
-    return undefined;
-  }
-  const closed = (parameters as { additionalProperties?: unknown }).additionalProperties === false;
-  return closed ? Object.keys(properties) : undefined;
-}
-
 export function createToolInvoker(input: {
   /**
    * **冻住的那一份**，不是活的登记表。
@@ -429,16 +420,7 @@ export function createToolInvoker(input: {
         `The "${registration.name}" tool needs an idempotencyKey of 1–48 letters, digits, dots, dashes or underscores, starting with a letter or digit.`,
       );
     }
-    const allowed = allowedNames(registration.parameters);
-    if (allowed !== undefined) {
-      const extra = Object.keys(args).filter((name) => !allowed.includes(name));
-      if (extra.length > 0) {
-        throw createPrologueError(
-          "TOOL_ARGUMENTS_INVALID",
-          `The "${registration.name}" tool does not accept: ${extra.join(", ")}.`,
-        );
-      }
-    }
+    // Keys the schema does not declare are ignored, not refused: executors read only the fields they know.
     checkDeclaredPropertyTypes(registration.name, registration.parameters, args, { checkEnum: false });
   };
 

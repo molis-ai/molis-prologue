@@ -245,7 +245,6 @@ export interface RuntimeScope {
       readonly connection: string;
       readonly tool: string;
       readonly args: Readonly<Record<string, unknown>>;
-      readonly version: string;
       readonly abort?: ToolAbort;
       readonly signal?: AbortSignal;
   }) => Promise<string>;

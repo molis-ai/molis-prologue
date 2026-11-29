@@ -218,7 +218,7 @@ export async function readInputBook(store: ScopedStorage, sessionId: string): Pr
   } finally {
     bytes.fill(0);
   }
-  const records = isPlainRecord(parsed) && parsed.formatVersion === 2 ? parsed.inputRecords : undefined;
+  const records = isPlainRecord(parsed) ? parsed.inputRecords : undefined;
   if (!Array.isArray(records) || !records.every(isRecord)) {
     throw createPrologueError(
       "STORAGE_RECONCILE_REQUIRED",

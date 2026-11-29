@@ -166,7 +166,7 @@ describe("工具调用：核对不过则零调用", () => {
     expect(ran).toBe(0);
   });
 
-  it("缺必填参数、多给参数：都零调用", async () => {
+  it("缺必填参数零调用；多给的参数忽略，照常调用", async () => {
     const { runtime, now } = await ready();
     const invoker = runtime.createToolInvoker();
     let ran = 0;
@@ -179,17 +179,14 @@ describe("工具调用：核对不过则零调用", () => {
         invoker.invoke({ request: { name: "read", args: {} }, run, recheck: () => true, now }),
       )).code,
     ).toBe("TOOL_ARGUMENTS_INVALID");
-    expect(
-      (await asyncFailure(() =>
-        invoker.invoke({
-          request: { name: "read", args: { path: "a.ts", extra: 1 } },
-          run,
-          recheck: () => true,
-          now,
-        }),
-      )).code,
-    ).toBe("TOOL_ARGUMENTS_INVALID");
     expect(ran).toBe(0);
+    await invoker.invoke({
+      request: { name: "read", args: { path: "a.ts", extra: 1 } },
+      run,
+      recheck: () => true,
+      now,
+    });
+    expect(ran).toBe(1);
   });
 
   it("安全只读不必过门；会改外界的一律过门", async () => {

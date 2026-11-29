@@ -1,7 +1,7 @@
 # 公开入口导出的名字与种类（packages/sdk/test/public-surface.test.ts 生成）。
 # 变了要有意更新：pnpm exec vitest run packages/sdk/test/public-surface.test.ts -u
 
-== .  (src/index.ts, 1242 个) ==
+== .  (src/index.ts, 1241 个) ==
 type AcceptanceCheck
 type AcceptanceOutcome
 type AcceptanceRule
@@ -1064,7 +1064,6 @@ value assertRecipeShape
 value assertReportIsBounded
 value assertSchemaSupported
 value assertScope
-value assertShapeUnchanged
 value assertSpeechRequest
 value assertStructuredSupported
 value assertSupports

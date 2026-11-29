@@ -23,18 +23,14 @@ export function inputFingerprint(text: string, source: SteerSource, about: strin
 /** Default for new original admission only; persisted accepted inputs are not truncated on reconfiguration. */
 export const DEFAULT_INPUT_ORIGINAL_CHARS = 100_000;
 
-/** Read own data properties without invoking caller getters or toJSON. */
+/** Copy an input's own fields; unknown extension keys ride along and are ignored by readers. */
 function inputDataFields<T extends object>(value: T, code: PrologueErrorCode): T;
 function inputDataFields(value: unknown, code: PrologueErrorCode): Record<string, unknown>;
 function inputDataFields(value: unknown, code: PrologueErrorCode): Record<string, unknown> {
-  if (value === null || typeof value !== "object" || ![Object.prototype, null].includes(Object.getPrototypeOf(value))) {
-    throw createPrologueError(code, "An input must contain plain data.");
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    throw createPrologueError(code, "An input must be an object.");
   }
-  const fields = Object.getOwnPropertyDescriptors(value);
-  if (Reflect.ownKeys(value).length !== Object.keys(fields).length || Object.values(fields).some(field => !("value" in field))) {
-    throw createPrologueError(code, "An input must contain plain data.");
-  }
-  return Object.fromEntries(Object.entries(fields).map(([key, field]) => [key, field.value]));
+  return { ...(value as Record<string, unknown>) };
 }
 
 /** One validation owner for public admission, persisted payloads and external event imports. */
@@ -43,8 +39,7 @@ export function snapshotInputOriginal(value: unknown, source: unknown, code: Pro
   if (value === undefined) return undefined;
   const fields = inputDataFields(value, code);
   if (source !== "app" || fields.source !== "person" || typeof fields.text !== "string" ||
-    fields.text.trim().length === 0 || fields.text.length > maxChars ||
-    Object.keys(fields).some(key => key !== "text" && key !== "source")) {
+    fields.text.trim().length === 0 || fields.text.length > maxChars) {
     throw createPrologueError(code, "An original needs bounded person text attached to an app input.");
   }
   return Object.freeze({ text: fields.text, source: "person" });
@@ -64,8 +59,8 @@ export function snapshotInput<T extends { readonly text: string; readonly source
   const source = input.source ?? "person";
   if (!["person", "app", "peer"].includes(source)) throw createPrologueError(code, "An input comes from a person, an app or a peer.");
   for (const value of [input.key, input.about]) {
-    if (value !== undefined && (typeof value !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$/.test(value))) {
-      throw createPrologueError(code, "An input key or about must be one addressable segment.");
+    if (value !== undefined && (typeof value !== "string" || value.length === 0)) {
+      throw createPrologueError(code, "An input key or about must be a non-empty string.");
     }
   }
   const original = snapshotInputOriginal(input.original, source, code, maxOriginalChars);

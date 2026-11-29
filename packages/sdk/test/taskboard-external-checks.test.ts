@@ -398,7 +398,7 @@ describe("检查器说出参数形状：board-wait 照它写类型，登记时�
     }
   });
 
-  it("没列出检查器的 App：params 和原来一样不带类型；列出的 schema 核不了就开不起 Runtime", async () => {
+  it("没列出检查器的 App：params 和原来一样不带类型；列出的 schema 不是对象就开不起 Runtime", async () => {
     const { host, bodies } = countedHost((nth) => [says("nothing to wait for")][nth]);
     const listed = shaped([]);
     const runtime = await open(host, { describe: listed.describe, check: listed.check });
@@ -411,7 +411,7 @@ describe("检查器说出参数形状：board-wait 照它写类型，登记时�
     const odd = shaped([]);
     await expect(open(countedHost(() => undefined).host, { ...odd, describe: (id, version) => {
       const one = odd.describe(id, version);
-      return one && { ...one, params: { type: "string", pattern: "^/" } };
+      return one && { ...one, params: [] as unknown as Readonly<Record<string, unknown>> };
     } })).rejects.toMatchObject({ code: "MODEL_STRUCTURED_UNSUPPORTED" });
   });
 });

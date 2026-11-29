@@ -268,8 +268,6 @@ export interface SystemToolInput {
     readonly connection: string;
     readonly tool: string;
     readonly args: Readonly<Record<string, unknown>>;
-    /** 目录里的版本，对 MCP 就是当前形状指纹。外发前要拿它和同一条活会话复验。 */
-    readonly version: string;
     readonly abort?: ToolAbort;
   }) => Promise<string>;
   /** The session this run works in, where one does: what it holds on a task board is "its own". */
@@ -545,7 +543,7 @@ export interface SystemToolInput {
 export interface ToolContext {
   readonly input: SystemToolInput;
   readonly ownReader: () => WorkspaceReader;
-  readonly mutatorOf: () => WorkspaceMutator;
+  readonly mutatorOf: (args?: Readonly<Record<string, unknown>>) => WorkspaceMutator;
   readonly readerFor: (args: Record<string, unknown>) => WorkspaceReader;
   readonly text: (value: unknown, field: string) => string;
   readonly exactCharacter: (value: string) => ExactRef<"character">;
@@ -571,7 +569,14 @@ export function createToolContext(input: SystemToolInput): ToolContext {
     if (rootReader === undefined) throw noRoot();
     return rootReader;
   };
-  const mutatorOf = (): WorkspaceMutator => {
+  /**
+   * 改动只落在这一跑自己的工作区。点名了 `workspace` 的改动不悄悄改落到自己的根上——
+   * 多给的参数一般忽略，但这一个改的是落点，忽略它就写错了地方。
+   */
+  const mutatorOf = (args?: Readonly<Record<string, unknown>>): WorkspaceMutator => {
+    if (args?.workspace !== undefined) {
+      throw createPrologueError("TOOL_ARGUMENTS_INVALID", "Changes go only to this run's own workspace; leave out \"workspace\".");
+    }
     if (input.mutator === undefined) throw noRoot();
     return input.mutator;
   };

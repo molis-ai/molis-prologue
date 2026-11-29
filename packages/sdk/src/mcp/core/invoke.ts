@@ -4,25 +4,22 @@ import {
   stableStringify,
   type ExactRef,
 } from "../../kernel/core/index.js";
-import type { McpSnapshot, McpToolSpec } from "./connection.js";
-import { mcpToolInputSchema } from "./input-schema.js";
+import type { McpSnapshot } from "./connection.js";
 
 /**
  * 一次 MCP 调用的提案。
  *
  * 它**不自己执行**：调用方拿着它去走 Tool 目录和副作用链。这个模块
- * 的职责只有「快照内、形状没漂移、名字在允许集里」这三件事。
+ * 的职责只有「在快照内、名字在允许集里」这两件事。
  * MCP 不另开后门。
  */
 export interface McpCallProposal {
   readonly connectionRef: ExactRef<"mcp-connection">;
   readonly toolName: string;
   readonly arguments: Readonly<Record<string, unknown>>;
-  /** 准备这次调用时，对方声明的形状指纹。 */
-  readonly shapeFingerprint: string;
 }
 
-/** 参数形状的指纹。**对方偷偷改了参数形状，这个值就变。** */
+/** 参数形状的指纹。**对方改了参数形状，这个值就变。** */
 export function fingerprintShape(shape: unknown): string {
   return fingerprintText(stableStringify(shape));
 }
@@ -56,31 +53,7 @@ export function prepareMcpCall(input: {
     connectionRef: input.snapshot.connectionRef,
     toolName: input.toolName,
     arguments: input.arguments,
-    shapeFingerprint: spec.shapeFingerprint,
   };
-}
-
-/**
- * 派出之前复验形状。
- *
- * **漂移就失败，不将就。** 对方把一个必填参数改成了别的意思，而我们
- * 按旧形状把值填进去——那不是「兼容」，是拿旧理解去操作新接口。
- */
-export function assertShapeUnchanged(proposal: McpCallProposal, live: readonly McpToolSpec[]): void {
-  const spec = live.find((tool) => tool.name === proposal.toolName);
-  if (spec === undefined) {
-    throw createPrologueError(
-      "MCP_SHAPE_DRIFTED",
-      `"${proposal.toolName}" is no longer offered by that MCP server; the call was not made.`,
-    );
-  }
-  if (spec.shapeFingerprint !== proposal.shapeFingerprint) {
-    throw createPrologueError(
-      "MCP_SHAPE_DRIFTED",
-      `"${proposal.toolName}" changed its parameter shape after this call was prepared; ` +
-        "the call was not made.",
-    );
-  }
 }
 
 /**
@@ -134,12 +107,11 @@ export function toolRegistrationsFrom(
 }[] {
   return snapshot.tools.map((tool) => ({
     name: `${MCP_TOOL_PREFIX}${snapshot.connectionRef.id}/${tool.name}`,
-    // 版本就是形状指纹。**对方改了形状，版本就变**——于是按精确版本
-    // 取的调用方会立刻看出来，而不是拿旧理解去操作新接口。
-    version: tool.shapeFingerprint,
+    // 目录登记还要一个版本键；调用时不再拿它复验形状——对方的参数原样透传，由对方判。
+    version: fingerprintShape(tool.inputShape),
     description: tool.description,
-    // Keep every value constraint; transport/default annotations stay in the raw snapshot and fingerprint.
-    parameters: mcpToolInputSchema(tool.inputShape),
+    // 对方声明的 schema 原样进目录（含 `default` 与注解）：模型照它填，宽容透传。
+    parameters: tool.inputShape,
     effectKind: "mutate-external" as const,
     timeoutMs: limits.timeoutMs,
     // 对方幂等不幂等我们不知道，所以声明「没有保证」。

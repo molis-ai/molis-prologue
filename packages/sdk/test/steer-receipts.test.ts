@@ -193,7 +193,7 @@ describe("补充有身份", () => {
     }
   });
 
-  it("键与指向要是一个寻址片段，来源只认人、应用、同伴；不合法零变化", async () => {
+  it("键与指向要是非空字符串，来源只认人、应用、同伴；不合法零变化", async () => {
     const host = createMemoryHost({ script: { turns: [says("first"), says("second")] } });
     const { runtime, start } = await boot(host);
     try {
@@ -201,8 +201,8 @@ describe("补充有身份", () => {
       const errors: (PrologueError | undefined)[] = [];
       one.run.subscribe((event) => {
         if (event.type === "text-delta" && event.text === "first") {
-          errors.push(caught(() => one.control.steer({ text: "x", key: "has space" })));
-          errors.push(caught(() => one.control.steer({ text: "x", about: "a/b" })));
+          errors.push(caught(() => one.control.steer({ text: "x", key: "" })));
+          errors.push(caught(() => one.control.steer({ text: "x", about: 42 as never })));
           errors.push(caught(() => one.control.steer({ text: "x", source: "robot" as never })));
         }
       });
