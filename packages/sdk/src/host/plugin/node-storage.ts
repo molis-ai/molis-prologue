@@ -1,6 +1,6 @@
 import { createCipheriv, randomBytes } from "node:crypto";
 import { closeSync, existsSync, fsyncSync, linkSync, openSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { createPrologueError } from "../../kernel/core/index.js";
 import { assertStorageSegment, type HostStorage, type StorageCommitInput, type StorageListPage, type StorageObservationReader, type StorageRecord } from "../core/storage-contract.js";
 import { DAMAGED, decodeEnvelope, NodeRecords, storageFailure, type RecordsTransaction, type StoredEnvelope } from "./node-records.js";
@@ -13,7 +13,7 @@ const KEY_BYTES = 32;
 export interface NodeStorageOptions {
   /** Recovery handles open only a store that already exists; they never mint a key or a fresh store. */
   readonly existingOnly?: boolean;
-  /** Recovery inspection: nothing on disk changes — no new file, WAL, journal-mode switch, import or key. */
+  /** Recovery inspection: nothing in the store changes — no new file, WAL, journal-mode switch or key. */
   readonly readOnly?: boolean;
   /** Authenticated-body reuse across list pages. Either zero disables reuse. */
   readonly observationCache?: NodeObservationCacheOptions;
@@ -220,8 +220,17 @@ function mintKey(path: string, replace: boolean): Buffer {
         return theirs;
       }
     }
+    // The new name must survive power loss before anything is sealed with this key.
+    syncDirectory(dirname(path));
     return minted;
   } finally {
     rmSync(temp, { force: true });
   }
+}
+
+/** fsync a directory so a link or rename in it is durable. Windows cannot open a directory for this; NTFS journals it. */
+function syncDirectory(dir: string): void {
+  if (process.platform === "win32") return;
+  const handle = openSync(dir, "r");
+  try { fsyncSync(handle); } finally { closeSync(handle); }
 }

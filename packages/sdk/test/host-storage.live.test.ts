@@ -275,6 +275,9 @@ describe("稳定错误码只说清一件事", () => {
     expect(storageFailure(sqlite(13), "commit").code).toBe("STORAGE_QUOTA_EXCEEDED");
     expect(storageFailure(sqlite(13 | (1 << 8)), "write").code).toBe("STORAGE_QUOTA_EXCEEDED");
     expect(storageFailure(Object.assign(new Error("full"), { code: "ENOSPC" }), "write").code).toBe("STORAGE_QUOTA_EXCEEDED");
+    // SQLITE_IOERR_WRITE is also EIO / a failing disk, and Node cannot see the errno: not reported as quota.
+    expect(storageFailure(sqlite(778), "write").code).toBe("STORAGE_UNAVAILABLE");
+    expect(storageFailure(sqlite(778), "commit").code).toBe("STORAGE_RECONCILE_REQUIRED");
   });
 
   it("开事务失败：确定没写，报 STORAGE_UNAVAILABLE；提交失败：不知道写没写成，报 STORAGE_RECONCILE_REQUIRED", async () => {

@@ -1,5 +1,6 @@
 import { DatabaseSync, type StatementSync } from "node:sqlite";
-import { existsSync, mkdirSync, statSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createPrologueError, isPrologueError, type PrologueError } from "../../kernel/core/index.js";
@@ -53,8 +54,6 @@ export const SQLITE_BUSY_TIMEOUT_MS = 5_000;
 /** `-wal` 在检查点之后截到的上限：旧页面镜像不在盘上长留（L5 磁盘卫生，不是业务限额）。 */
 const JOURNAL_SIZE_LIMIT = 16 * 1024 * 1024;
 const SQLITE_BUSY = 5, SQLITE_LOCKED = 6, SQLITE_CORRUPT = 11, SQLITE_FULL = 13, SQLITE_NOTADB = 26;
-/** Out of space or over quota while writing: SQLite reports an EDQUOT write as `SQLITE_IOERR_WRITE`. */
-const SQLITE_IOERR_WRITE = 778;
 
 export type StoragePhase = "open" | "read" | "write" | "commit";
 export function isBusy(error: unknown): boolean {
@@ -71,8 +70,10 @@ export function storageFailure(error: unknown, phase: StoragePhase): PrologueErr
   const code = (error as { code?: unknown } | undefined)?.code;
   const sqlite = (error as { errcode?: unknown } | undefined)?.errcode;
   const primary = typeof sqlite === "number" ? sqlite & 0xff : undefined;
-  if (code === "ENOSPC" || code === "EDQUOT" || code === "EFBIG" || primary === SQLITE_FULL || sqlite === SQLITE_IOERR_WRITE)
-    return createPrologueError("STORAGE_QUOTA_EXCEEDED", "The local store ran out of space or quota; nothing was committed.");
+  // `SQLITE_IOERR_WRITE` is also EIO, a failing disk or NFS, and node:sqlite does not expose the OS errno, so it is not
+  // reported as quota here: it is an ordinary failure before COMMIT and an unknown outcome at COMMIT.
+  if (code === "ENOSPC" || code === "EDQUOT" || code === "EFBIG" || primary === SQLITE_FULL)
+    return createPrologueError("STORAGE_QUOTA_EXCEEDED", "The local store ran out of space; nothing was committed.");
   if (isBusy(error))
     return createPrologueError("STORAGE_UNAVAILABLE", "Another process held the local store for too long; nothing was committed. Try again.");
   if (phase === "commit")
@@ -128,26 +129,37 @@ function fileState(path: string): string {
  * writer that opens later cannot checkpoint under a long-lived handle. If the files changed during the copy, copy once
  * more; a second change is `STORAGE_UNAVAILABLE`.
  */
-function openReadOnly(root: string): DatabaseSync {
+function openReadOnly(root: string): { db: DatabaseSync; scratch?: string } {
   const path = join(root, "records.sqlite");
-  if (existsSync(`${path}-wal`)) return new DatabaseSync(readOnlyUri(path), { readOnly: true, allowExtension: false, timeout: SQLITE_BUSY_TIMEOUT_MS });
+  if (existsSync(`${path}-wal`)) return { db: new DatabaseSync(readOnlyUri(path), { readOnly: true, allowExtension: false, timeout: SQLITE_BUSY_TIMEOUT_MS }) };
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const before = fileState(path);
-    const memory = new DatabaseSync(":memory:", { allowExtension: false });
+    // A private copy on disk, not in memory: a large store must not exhaust the process. Its directory is 0700, the
+    // file 0600, and both are removed when the view closes.
+    const scratch = mkdtempSync(join(tmpdir(), "prologue-recovery-"));
+    let copy: DatabaseSync | undefined;
     try {
-      memory.exec(RECORDS_TABLE);
+      chmodSync(scratch, 0o700);
+      copy = new DatabaseSync(join(scratch, "records.sqlite"), { allowExtension: false });
+      chmodSync(join(scratch, "records.sqlite"), 0o600);
+      copy.exec(`PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF; ${RECORDS_TABLE}`);
       if (existsSync(path)) {
-        memory.prepare("ATTACH DATABASE ? AS disk").run(readOnlyUri(path));
-        memory.exec("INSERT INTO records SELECT kind,id,envelope FROM disk.records; DETACH DATABASE disk");
+        copy.prepare("ATTACH DATABASE ? AS disk").run(readOnlyUri(path));
+        copy.exec("INSERT INTO records SELECT kind,id,envelope FROM disk.records; DETACH DATABASE disk");
       }
-      if (fileState(path) === before) return memory;
-      memory.close();
+      if (fileState(path) === before) return { db: copy, scratch };
     } catch (error) {
-      memory.close();
+      discardScratch(copy, scratch);
       throw error;
     }
+    discardScratch(copy, scratch);
   }
   throw createPrologueError("STORAGE_UNAVAILABLE", "The local store changed while it was being read; try again.");
+}
+
+function discardScratch(copy: DatabaseSync | undefined, scratch: string): void {
+  try { if (copy?.isOpen === true) copy.close(); } catch { /* Removing the directory below is what matters. */ }
+  rmSync(scratch, { recursive: true, force: true });
 }
 
 /** Retry a step SQLite refused with an immediate busy/locked (no busy-handler wait), until the lock wait elapses. */
@@ -186,23 +198,28 @@ export class NodeRecords {
   private readonly db: DatabaseSync;
   private readonly statements: ReturnType<typeof prepareStatements>;
   private readonly readOnly: boolean;
+  /** The private copy behind a recovery view, removed on close. */
+  private readonly scratch: string | undefined;
 
   constructor(readonly root: string, options: { readonly readOnly?: boolean } = {}) {
-    let db: DatabaseSync | undefined;
+    let opened: { db: DatabaseSync; scratch?: string } | undefined;
     try {
-      db = options.readOnly === true ? openReadOnly(root) : openWritable(root);
-      this.statements = prepareStatements(db);
+      opened = options.readOnly === true ? openReadOnly(root) : { db: openWritable(root) };
+      this.statements = prepareStatements(opened.db);
     } catch (error) {
-      try { db?.close(); } catch { /* Nothing was handed out. */ }
+      if (opened?.scratch !== undefined) discardScratch(opened.db, opened.scratch);
+      else try { opened?.db.close(); } catch { /* Nothing was handed out. */ }
       throw isPrologueError(error) ? error : storageFailure(error, "open");
     }
-    this.db = db;
+    this.db = opened.db;
+    this.scratch = opened.scratch;
     this.readOnly = options.readOnly === true;
   }
 
   get isOpen(): boolean { return this.db.isOpen; }
 
   close(): void {
+    if (this.scratch !== undefined) { discardScratch(this.db, this.scratch); return; }
     try { if (this.db.isOpen) this.db.close(); }
     catch (error) { throw storageFailure(error, "write"); }
   }

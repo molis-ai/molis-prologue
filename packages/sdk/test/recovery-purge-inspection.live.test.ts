@@ -123,8 +123,8 @@ describe("cold canonical Session selection and independent metadata coverage", (
       && request.identity.scope === OWNER.scope && request.identity.owner === OWNER.owner });
     const entry = await f.bound.memory.write({ ...OWNER, text: "Selected", origin: "person", meta: { sessionRef: f.session.ref } }); original = { ref: entry.ref, expectedVersion: 1 };
     await f.stop(); const fixed = { ref: entry.ref, identity: OWNER, expectedVersion: 1, operationId: "child-original", selection: f.selected };
-    const first = await writer(f.options); await first.purgeMemory(fixed); await first.close(); const before = bytes(f.root);
-    const second = await writer(f.options); await second.purgeMemory(fixed); expect(bytes(f.root)).toEqual(before);
+    const first = await writer(f.options); expect(await first.purgeMemory(fixed)).toEqual({ status: "purged" }); await first.close(); const before = bytes(f.root);
+    const second = await writer(f.options); expect(await second.purgeMemory(fixed)).toEqual({ status: "already-absent" }); expect(bytes(f.root)).toEqual(before);
     for (const changed of [{ ...fixed, expectedVersion: 2 }, { ...fixed, operationId: "new-child" }, { ...fixed, selection: { ...f.selected, operationId: "new-parent" } }])
       await expect(second.purgeMemory(changed)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
     const other = await writer({ ...f.options, memory: { ...f.options.memory, authority: { ...f.options.memory.authority, authorizePurgeInspection: async () => true } } });

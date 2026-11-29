@@ -33,6 +33,7 @@ export interface NodeRecoveryMaintenance {
   close(): Promise<void>;
 }
 const denied = () => createPrologueError("MEMORY_SCOPE_DENIED", "That recovery maintenance operation is not authorized.");
+const STORE_WRITES = new Set<PropertyKey>(["commit", "commitBatch", "commitGuarded", "remove", "purge", "discard"]);
 function snapshot<T extends { readonly signal?: AbortSignal }>(input: T): T {
   const { signal, ...data } = input;
   return { ...structuredClone(data), ...(signal === undefined ? {} : { signal }) } as T;
@@ -97,7 +98,14 @@ export async function openNodeRecoveryMaintenance(input: NodeRecoveryMaintenance
     return closing;
   };
   try {
-  store = new ScopedStorage(node, { app, ...nodeHostIdentity(app.appId) });
+  // Counts the writes that reach the store: a purge that wrote nothing found its deletion already complete.
+  let writes = 0;
+  const counted = new Proxy(node, { get(target, prop) {
+    const value: unknown = Reflect.get(target, prop, target);
+    if (typeof value !== "function") return value;
+    return STORE_WRITES.has(prop) ? (...args: unknown[]) => { writes += 1; return Reflect.apply(value, target, args); } : value.bind(target);
+  } });
+  store = new ScopedStorage(counted, { app, ...nodeHostIdentity(app.appId) });
   const owners = assembleMemoryOwners({ appId: app.appId, store, inspectExisting: true,
     memory: { newId: () => { throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", "Maintenance cannot create memory identities."); }, now }, candidates: { now } });
   const perform = <T>(signal: AbortSignal | undefined, work: (access: MemoryAccess, signal: AbortSignal) => Promise<T>): Promise<T> => {
@@ -142,6 +150,7 @@ export async function openNodeRecoveryMaintenance(input: NodeRecoveryMaintenance
           if (state === "absent") throw createPrologueError("STORAGE_NOT_FOUND", "No original exists at that identity.");
           if (state === "cleared") return Object.freeze({ status: "already-absent" as const });
         }
+        const before = writes;
         const options = { expectedVersion: fixed.expectedVersion, operationId: fixed.operationId, identity: fixed.identity, signal,
           ...(fixed.selection === undefined ? {} : { selection: fixed.selection }) };
         if (fixed.ref.kind === "memory") await owners.memoryOwner.bind(access).purge(fixed.ref, options);
@@ -149,7 +158,8 @@ export async function openNodeRecoveryMaintenance(input: NodeRecoveryMaintenance
         if ((await inspector.inspect(exact)).state !== "cleared") throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "The maintenance deletion has no canonical completion.");
         if (fixed.selection !== undefined) authority.assertPurgeInspectionCurrent?.(structuredClone({ appId: app.appId, context, purpose: "session-purge",
           selection: fixed.selection, ref: fixed.ref, identity: fixed.identity, expectedVersion: fixed.expectedVersion, operationId: fixed.operationId }));
-        return Object.freeze({ status: "purged" as const });
+        // The owner's own answer: a selected deletion that had already completed wrote nothing.
+        return Object.freeze({ status: writes === before ? "already-absent" as const : "purged" as const });
       }); },
     async purgeSession(request) { const fixed = snapshot(request), ref = validateExactRef(fixed.ref, "session"), decision = decisions.get(ref.id);
       if (ref.revision !== 1 || decision === undefined) throw denied();

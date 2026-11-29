@@ -333,6 +333,10 @@ describe("登记表落盘", () => {
       const page = await host.storage.list({ kind: `${APP.appId}~memories` });
       expect(page.records.map(record => record.id)).toEqual(["session.s1.target.v1"]);
       expect(page.damaged).toEqual(["session.s2.broken.v1"]);
+      // The App-scoped view passes the same report through, without the App prefix on the kind.
+      const scoped = new ScopedStorage(host.storage, runtime.identity).observations("memories")!;
+      expect((await scoped.capture(["session.s1.target.v1", "session.s2.broken.v1"])).damaged).toEqual(["session.s2.broken.v1"]);
+      expect((await scoped.page({ limit: 10 })).observation.damaged).toEqual(["session.s2.broken.v1"]);
       // The exact read stays loud; a write expecting version 0 replaces the bad row.
       await expect(host.storage.get({ kind: `${APP.appId}~memories`, id: "session.s2.broken.v1" })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
       await expect(host.storage.commit({ kind: `${APP.appId}~memories`, id: "session.s2.broken.v1", expectedVersion: 0, metadata: {} })).resolves.toMatchObject({ version: 1 });

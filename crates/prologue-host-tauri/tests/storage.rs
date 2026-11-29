@@ -529,17 +529,8 @@ fn an_old_json_tree_is_ignored_and_left_byte_identical() {
 fn minting_waits_on_the_user_wide_lock_and_never_overwrites_another_roots_key() {
     use std::sync::mpsc;
     let key_id = format!("mint-race-{}", uuid::Uuid::new_v4());
-    let lock_dir = std::env::var_os("XDG_RUNTIME_DIR")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir)
-        .join("prologue");
-    fs::create_dir_all(&lock_dir).unwrap();
-    let lock = fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(lock_dir.join(format!("keychain-{key_id}.lock")))
-        .unwrap();
+    let base = temp_dir("mint-lock-base");
+    let lock = hold_key_lock(&base, &key_id);
     // "The other process" (another store root) is in the middle of minting.
     lock.lock().unwrap();
     let other_root = temp_dir("mint-other");
@@ -547,8 +538,9 @@ fn minting_waits_on_the_user_wide_lock_and_never_overwrites_another_roots_key() 
     let (done_tx, done_rx) = mpsc::channel();
     let mine_root = root.clone();
     let mine_key = key_id.clone();
+    let mine_base = base.clone();
     let writer = std::thread::spawn(move || {
-        let store = Storage::with_key_id(mine_root, mine_key);
+        let store = Storage::with_key_id(mine_root, mine_key).with_key_lock_base(mine_base);
         let result = store.commit(
             "notes",
             "mine",
@@ -595,4 +587,89 @@ fn minting_waits_on_the_user_wide_lock_and_never_overwrites_another_roots_key() 
     fresh_mine.forget_key();
     fs::remove_dir_all(root).unwrap();
     fs::remove_dir_all(other_root).unwrap();
+    fs::remove_dir_all(base).unwrap();
+}
+
+/// The per-user key lock directory, as the Host computes it under `base`.
+fn key_lock_dir(base: &std::path::Path) -> std::path::PathBuf {
+    #[cfg(unix)]
+    {
+        // SAFETY: geteuid has no preconditions.
+        base.join(format!("prologue-{}", unsafe { libc::geteuid() }))
+    }
+    #[cfg(not(unix))]
+    {
+        base.join("prologue")
+    }
+}
+
+/// Take the key-mint lock another process would hold, at the same path the Host uses.
+fn hold_key_lock(base: &std::path::Path, key_id: &str) -> fs::File {
+    let dir = key_lock_dir(base);
+    fs::create_dir_all(&dir).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join(format!("keychain-{key_id}.lock")))
+        .unwrap();
+    lock.lock().unwrap();
+    lock
+}
+
+/// A lock held longer than the lock wait fails the mint with an actionable error instead of hanging.
+#[test]
+fn a_key_lock_held_past_the_lock_wait_fails_instead_of_hanging() {
+    let key_id = format!("mint-held-{}", uuid::Uuid::new_v4());
+    let base = temp_dir("mint-held-base");
+    let root = temp_dir("mint-held");
+    let _held = hold_key_lock(&base, &key_id);
+    let started = std::time::Instant::now();
+    let error = Storage::with_key_id(root.clone(), key_id)
+        .with_key_lock_base(base.clone())
+        .commit("notes", "a", 0, serde_json::json!({}), Some(b"x".to_vec()))
+        .unwrap_err();
+    assert_eq!(error.code(), "STORAGE_ENCRYPTION_UNAVAILABLE");
+    assert!(error.to_string().contains("retry") || error.to_string().contains("Retry"));
+    assert!(started.elapsed() < std::time::Duration::from_secs(30));
+    assert!(test_storage(&root).get("notes", "a").unwrap().is_none());
+    drop(_held);
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(base).unwrap();
+}
+
+/// On Unix the lock directory must be this user's own and private: a pre-made directory anyone else could write
+/// into (or that is not 0700) is refused with an actionable error that names no absolute path.
+#[cfg(unix)]
+#[test]
+fn a_shared_or_loose_key_lock_directory_is_refused() {
+    use std::os::unix::fs::PermissionsExt;
+    let base = temp_dir("mint-loose-base");
+    let dir = key_lock_dir(&base);
+    fs::create_dir_all(&dir).unwrap();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+    let root = temp_dir("mint-loose");
+    let error = Storage::with_key_id(root.clone(), format!("mint-loose-{}", uuid::Uuid::new_v4()))
+        .with_key_lock_base(base.clone())
+        .commit("notes", "a", 0, serde_json::json!({}), Some(b"x".to_vec()))
+        .unwrap_err();
+    assert_eq!(error.code(), "STORAGE_ENCRYPTION_UNAVAILABLE");
+    assert!(!error.to_string().contains(base.to_string_lossy().as_ref()));
+    // A symlink in its place is refused too.
+    fs::remove_dir_all(&dir).unwrap();
+    let elsewhere = temp_dir("mint-loose-target");
+    std::os::unix::fs::symlink(&elsewhere, &dir).unwrap();
+    let error = Storage::with_key_id(root.clone(), format!("mint-link-{}", uuid::Uuid::new_v4()))
+        .with_key_lock_base(base.clone())
+        .commit("notes", "b", 0, serde_json::json!({}), Some(b"x".to_vec()))
+        .unwrap_err();
+    assert_eq!(error.code(), "STORAGE_ENCRYPTION_UNAVAILABLE");
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(base).unwrap();
+    fs::remove_dir_all(elsewhere).unwrap();
 }

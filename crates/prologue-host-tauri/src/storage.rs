@@ -141,17 +141,47 @@ fn is_busy(error: &rusqlite::Error) -> bool {
     )
 }
 
+thread_local! {
+    /// The connection whose statement is running on this thread, so a failure can read its OS errno.
+    static ACTIVE: std::cell::Cell<*mut rusqlite::ffi::sqlite3> = const { std::cell::Cell::new(std::ptr::null_mut()) };
+}
+
+/// Mark `conn` as the connection whose failures are being mapped on this thread, for the guard's lifetime.
+struct ActiveConnection(*mut rusqlite::ffi::sqlite3);
+impl ActiveConnection {
+    fn enter(conn: &Connection) -> Self {
+        // SAFETY: only the raw handle is read; it is used solely for `sqlite3_system_errno` while `conn` is borrowed.
+        let handle = unsafe { conn.handle() };
+        Self(ACTIVE.replace(handle))
+    }
+}
+impl Drop for ActiveConnection {
+    fn drop(&mut self) {
+        ACTIVE.set(self.0);
+    }
+}
+
+/// The OS errno behind the last failed SQLite call on the active connection, if there is one.
+fn system_errno() -> Option<i32> {
+    let handle = ACTIVE.get();
+    if handle.is_null() {
+        return None;
+    }
+    // SAFETY: the handle belongs to a connection borrowed for the duration of `ActiveConnection`.
+    Some(unsafe { rusqlite::ffi::sqlite3_system_errno(handle) })
+}
+
 /// `STORAGE_CONFLICT` 只留给版本核对；锁等太久是「这次没写成、可以再试」；磁盘满就是磁盘满；
 /// 只有提交那一步失败才是真不知道写没写成。
 fn sqlite_failure(error: rusqlite::Error, phase: Phase) -> HostError {
-    // An EDQUOT/ENOSPC write that SQLite reports as `SQLITE_IOERR_WRITE` is out of space or quota too.
+    // `SQLITE_IOERR_WRITE` covers EIO and failing disks as well as EDQUOT/ENOSPC: only the OS errno says which.
     let write_failed = matches!(
         &error,
         rusqlite::Error::SqliteFailure(inner, _) if inner.extended_code == rusqlite::ffi::SQLITE_IOERR_WRITE
     );
     match error.sqlite_error_code() {
         Some(ErrorCode::DiskFull) => quota(),
-        _ if write_failed => quota(),
+        _ if write_failed && out_of_space(system_errno()) => quota(),
         Some(ErrorCode::DatabaseBusy) | Some(ErrorCode::DatabaseLocked) => HostError::new(
             "STORAGE_UNAVAILABLE",
             "Another process held the local store for too long; nothing was committed. Try again.",
@@ -288,6 +318,8 @@ pub struct Storage {
     root: PathBuf,
     /// 钥匙串条目名。生产里永远是 `KEY_ID`；测试用自己的一次性名字。
     key_id: String,
+    /// Where the per-user key-mint lock directory lives (the user's temp directory).
+    lock_base: PathBuf,
     /// 第一次用到时打开，之后一直开着。
     connection: RefCell<Option<Connection>>,
     /// 第一次加解密时从钥匙串取一次，之后只在本进程私有内存里。
@@ -306,9 +338,17 @@ impl Storage {
         Self {
             root,
             key_id: key_id.into(),
+            lock_base: std::env::temp_dir(),
             connection: RefCell::new(None),
             cipher: RefCell::new(None),
         }
+    }
+
+    /// Put the key-mint lock directory under `base` instead of the temp directory. **Tests only.**
+    #[doc(hidden)]
+    pub fn with_key_lock_base(mut self, base: PathBuf) -> Self {
+        self.lock_base = base;
+        self
     }
 
     /// 删掉本实例用的钥匙串条目。测试收尾用，别在生产里叫。
@@ -338,7 +378,7 @@ impl Storage {
                 Err(keyring::Error::NoEntry) => {
                     // Two processes must not both mint and overwrite each other's key: hold an OS lock
                     // (released if the process dies) and look again before minting.
-                    let _minting = KeyMintLock::acquire(&self.key_id)?;
+                    let _minting = KeyMintLock::acquire(&self.lock_base, &self.key_id)?;
                     match entry.get_password() {
                         Ok(text) => BASE64.decode(text).map_err(|_| unavailable())?,
                         Err(keyring::Error::NoEntry) => {
@@ -372,13 +412,16 @@ impl Storage {
         if held.is_none() {
             *held = Some(self.open()?);
         }
-        work(held.as_ref().ok_or_else(reconcile)?)
+        let conn = held.as_ref().ok_or_else(reconcile)?;
+        let _active = ActiveConnection::enter(conn);
+        work(conn)
     }
 
     fn open(&self) -> Result<Connection, HostError> {
         fs::create_dir_all(&self.root).map_err(io_error)?;
         let unopenable = |error: rusqlite::Error| sqlite_failure(error, Phase::Open);
         let conn = Connection::open(self.root.join("records.sqlite")).map_err(unopenable)?;
+        let _active = ActiveConnection::enter(&conn);
         conn.busy_timeout(BUSY_TIMEOUT).map_err(unopenable)?;
         // Switching a fresh file to WAL and creating the table can meet another opener doing the same; SQLite
         // reports that lock-order clash at once instead of waiting, so wait it out here (bounded by the lock wait).
@@ -717,24 +760,19 @@ fn begin(conn: &Connection) -> Result<Transaction<'_>, HostError> {
 }
 
 /// An exclusive OS lock held while a new keychain key is minted. The keychain entry is one per user and key id,
-/// shared by every store root, so the lock is too: `<per-user runtime or temp dir>/prologue/keychain-<key id>.lock`. The OS releases it when
-/// the process exits, so a crash never leaves a lock behind. A lock that cannot be taken fails the mint.
+/// shared by every store root, so the lock is too: `<temp dir>/prologue-<uid>/keychain-<key id>.lock` on Unix and
+/// `%TEMP%\prologue\keychain-<key id>.lock` (already per user) on Windows. The OS releases it when the process exits,
+/// so a crash never leaves a lock behind. On Unix the directory must be the user's own and private (0700); a lock
+/// another process holds longer than the lock wait fails the mint instead of waiting forever.
 struct KeyMintLock(#[allow(dead_code)] fs::File);
 
+fn key_lock_error(message: &'static str) -> HostError {
+    HostError::new("STORAGE_ENCRYPTION_UNAVAILABLE", message)
+}
+
 impl KeyMintLock {
-    fn acquire(key_id: &str) -> Result<Self, HostError> {
-        let unavailable = || {
-            HostError::new(
-                "STORAGE_ENCRYPTION_UNAVAILABLE",
-                "The Host could not serialize creating its storage key, so nothing was written in the clear.",
-            )
-        };
-        // A per-user runtime directory when there is one (XDG), otherwise the user's temp directory.
-        let dir = std::env::var_os("XDG_RUNTIME_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(std::env::temp_dir)
-            .join("prologue");
-        fs::create_dir_all(&dir).map_err(|_| unavailable())?;
+    fn acquire(base: &std::path::Path, key_id: &str) -> Result<Self, HostError> {
+        let dir = Self::private_dir(base)?;
         let name: String = key_id
             .chars()
             .map(|ch| {
@@ -745,13 +783,75 @@ impl KeyMintLock {
                 }
             })
             .collect();
-        let file = fs::OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
+        let mut options = fs::OpenOptions::new();
+        options.create(true).truncate(false).write(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+        }
+        let file = options
             .open(dir.join(format!("keychain-{name}.lock")))
-            .map_err(|_| unavailable())?;
-        file.lock().map_err(|_| unavailable())?;
-        Ok(Self(file))
+            .map_err(|_| {
+                key_lock_error(
+                    "The Host could not open its per-user key lock, so nothing was written in the clear.",
+                )
+            })?;
+        let deadline = std::time::Instant::now() + BUSY_TIMEOUT;
+        loop {
+            match file.try_lock() {
+                Ok(()) => return Ok(Self(file)),
+                Err(fs::TryLockError::WouldBlock) if std::time::Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(fs::TryLockError::WouldBlock) => {
+                    return Err(key_lock_error(
+                        "The per-user key lock is held by another process; nothing was written. Retry.",
+                    ));
+                }
+                Err(fs::TryLockError::Error(_)) => {
+                    return Err(key_lock_error(
+                        "The Host could not take its per-user key lock, so nothing was written in the clear.",
+                    ));
+                }
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    fn private_dir(base: &std::path::Path) -> Result<PathBuf, HostError> {
+        use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+        // SAFETY: geteuid has no preconditions.
+        let uid = unsafe { libc::geteuid() };
+        let dir = base.join(format!("prologue-{uid}"));
+        match fs::DirBuilder::new().mode(0o700).create(&dir) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(_) => {
+                return Err(key_lock_error(
+                    "The Host could not create its per-user key lock directory, so nothing was written in the clear.",
+                ));
+            }
+        }
+        let held = fs::symlink_metadata(&dir).map_err(|_| {
+            key_lock_error("The Host could not inspect its per-user key lock directory.")
+        })?;
+        if !held.file_type().is_dir() || held.uid() != uid || held.mode() & 0o777 != 0o700 {
+            return Err(key_lock_error(
+                "The per-user key lock directory (prologue-<uid> in the temp directory) is not a private directory owned by this user; remove it and retry.",
+            ));
+        }
+        Ok(dir)
+    }
+
+    #[cfg(not(unix))]
+    fn private_dir(base: &std::path::Path) -> Result<PathBuf, HostError> {
+        let dir = base.join("prologue");
+        fs::create_dir_all(&dir).map_err(|_| {
+            key_lock_error(
+                "The Host could not create its per-user key lock directory, so nothing was written in the clear.",
+            )
+        })?;
+        Ok(dir)
     }
 }

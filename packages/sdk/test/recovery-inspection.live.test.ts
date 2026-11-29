@@ -1,4 +1,5 @@
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createRequire, syncBuiltinESMExports } from "node:module";
 import { DatabaseSync } from "node:sqlite";
 import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -50,6 +51,22 @@ describe("offline recovery inspection through public Node entry points", () => {
     const reader = await open(f.options);
     expect(await reader.inspectSession({ ref: session.ref })).toEqual({ state: "present", preview, sessionState });
     await reader.close(); expect(bytes(f.root)).toEqual(before);
+  });
+
+  it("copies into a private on-disk scratch store (not process memory) that is removed when the handle closes", async () => {
+    const f = await ready(); await f.runtime.memory.write({ ...OWNER, text: "Original", origin: "person" });
+    await f.stop(); await f.host.closeStorage();
+    const fs = createRequire(import.meta.url)("node:fs") as { mkdtempSync: (prefix: string) => string };
+    const real = fs.mkdtempSync, made: string[] = [];
+    fs.mkdtempSync = (prefix: string) => { const dir = real(prefix); if (prefix.includes("prologue-recovery-")) made.push(dir); return dir; };
+    syncBuiltinESMExports();
+    let source: NodeRecoveryInspection;
+    try { source = await open(f.options); } finally { fs.mkdtempSync = real; syncBuiltinESMExports(); }
+    expect(made).toHaveLength(1);
+    expect(statSync(made[0]!).mode & 0o777).toBe(0o700);
+    expect(statSync(join(made[0]!, "records.sqlite")).mode & 0o777).toBe(0o600);
+    await source.close();
+    expect(existsSync(made[0]!)).toBe(false);
   });
 
   it("opens read-only: no WAL or shared-memory file appears and nothing on disk changes", async () => {

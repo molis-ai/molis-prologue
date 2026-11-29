@@ -66,6 +66,7 @@ class ScopedStorageView {
         return oldIndex !== undefined && oldIndex >= 0 ? previous!.view.records[oldIndex] : this.strip(record);
       });
       const view: StorageObservation = { ids: source.ids, records, cost: source.cost,
+        ...(source.damaged === undefined ? {} : { damaged: source.damaged }),
         readSecure: id => source.readSecure(this.own(id, "id")),
         ...(source.readSecureMany === undefined ? {} : {
           readSecureMany: (ids: readonly string[]) => source.readSecureMany!(ids.map(id => this.own(id, "id"))),
