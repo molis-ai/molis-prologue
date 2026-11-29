@@ -4,7 +4,7 @@
  * 只有类型。`startAgentRun` 的各段（见 `start-agent-run.ts`）靠它交接，不靠闭包捕获。
  */
 
-import type { AgentControl, AgentOpeningMessage, AgentStartInput, FrozenStart, InputHandlingLedger, TodoList } from "../../agent/core/index.js";
+import type { AgentControl, AgentOpeningMessage, AgentStartInput, FrozenStart, TodoList } from "../../agent/core/index.js";
 import type { FrozenCharacter } from "../../character/core/index.js";
 import type {
   ContextCompactor,
@@ -29,7 +29,6 @@ import type { EvidenceLedger } from "../../observability/core/index.js";
 import type { QueuedInput, Run, Session, SessionOpeningReader, SessionOpeningOmission } from "../../session/core/index.js";
 import type { SkillRegistry } from "../../skill/core/index.js";
 import type {
-  AcknowledgementTargets,
   DeferredSplit,
   DynamicTool,
   ToolInvoker,
@@ -131,12 +130,8 @@ export interface AgentLaunch {
   readonly splitSpecs: () => {
     readonly all: ToolSpecs;
     readonly split: DeferredSplit;
-    /** 这一轮 `acknowledge-inputs` 收哪几种有条件的目标。说明和校验认同一份（见 `requestTools`）。 */
-    readonly targets: AcknowledgementTargets;
   };
   readonly toolSpecs: () => ToolSpecs;
-  /** 组请求时取的那一份：和 `toolSpecs` 同一份名单，顺手把同一次算出的目标冻进 `runCells.acknowledgementTargets`。 */
-  readonly requestTools: () => ToolSpecs;
   /** 这一轮只列了名字的延后工具：请求不带它们的形状，模型照名字调用照收。 */
   readonly listedToolNames: () => readonly string[];
 
@@ -163,8 +158,6 @@ export interface AgentLaunch {
 
   // ── 协作者
   readonly control: AgentControl;
-  /** 这一跑的输入处理说明账（模型自称怎么处理读到的输入，以及有界提醒）。 */
-  readonly inputHandling: InputHandlingLedger;
   readonly evidence: EvidenceLedger;
   readonly judgeAgainstObjective: () => Promise<{
     readonly mayFinish: boolean;
@@ -214,8 +207,7 @@ export interface AgentLaunch {
  *  · `requestRunCancel` / `flushRunProgress` / `emitToRun`：Run 一开跑才有的出口；
  *  · `remindedChecks`：已经报过的检查数，只报新的；
  *  · `foundTools`：`find-tools` 交出过形状的延后工具，之后的请求声明它们；
- *  · `collaboration`：开了尝试之后的绑定位置（见 `agent-run-collaboration.ts`），没绑的跑一直是 `undefined`；
- *  · `acknowledgementTargets`：这一轮请求带出去的 `acknowledge-inputs` 目标种类。
+ *  · `collaboration`：开了尝试之后的绑定位置（见 `agent-run-collaboration.ts`），没绑的跑一直是 `undefined`。
  */
 export interface RunCells {
   readonly assertCurrent?: () => void;
@@ -231,10 +223,6 @@ export interface RunCells {
    * `tools-found` 接上，所以重启、回放之后还是同一份。
    */
   foundTools: Set<string>;
-  /** 开了尝试之后才有：这一跑绑定的位置和那次尝试。板工具、`acknowledge-inputs` 都从这里取，不从模型参数读。 */
+  /** 开了尝试之后才有：这一跑绑定的位置和那次尝试。板工具从这里取，不从模型参数读。 */
   collaboration: CollaborationCell | undefined;
-  /**
-   * 这一轮请求带出去的 `acknowledge-inputs` 目标种类：组请求时冻住（`requestTools`），校验认它。还没组过请求时没有。
-   */
-  acknowledgementTargets: AcknowledgementTargets | undefined;
 }

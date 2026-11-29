@@ -9,7 +9,7 @@ import { createPrologueError } from "../../kernel/core/index.js";
  * The system tools an App-tools run (`workspace: "app"`) may name: none of them reads or writes a workspace.
  * A bound top-level run may also wait on an App's read-only external checker through the existing continuation.
  */
-export const APP_MODE_SYSTEM_TOOLS = ["ask-user", "update-todo", "find-tools", "context-remaining", "acknowledge-inputs", "board-wait",
+export const APP_MODE_SYSTEM_TOOLS = ["ask-user", "update-todo", "find-tools", "context-remaining", "board-wait",
   // Handing bounded sub-tasks to children reaches no directory of its own: the child is another App-tools round, and the
   // tools it may use are still only this Session's pack tools and this same list. That is what makes an App-tools Agent
   // (an assistant with business tools) able to work in the background without ever gaining a file or command tool.

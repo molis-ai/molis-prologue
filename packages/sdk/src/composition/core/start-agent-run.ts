@@ -25,7 +25,7 @@ import { historyFromTurns } from "../../context/core/index.js";
 import type { ModelMessage } from "../../model/core/index.js";
 import { type ExactRef, createPrologueError, isPrologueError, mintRef, stableStringify } from "../../kernel/core/index.js";
 import { runIdempotent, slotImpl } from "../../runtime/core/index.js";
-import { freezeStart, offersAcknowledgement } from "../../agent/core/index.js";
+import { freezeStart } from "../../agent/core/index.js";
 import { assembleAgentContext, packToRecipeAndOpening, withRunOpening } from "../../agent/core/index.js";
 import { assertRequiredTextMaterialsPacked, readFrozenTextMaterials } from "../../agent/core/index.js";
 import { freezePolicy } from "../../effect-policy/core/index.js";
@@ -269,7 +269,6 @@ type AgentStartScope = Pick<
     | "recoveringSessions"
     | "parkedRuns"
     | "boards"
-    | "harnesses"
     | "surfaces"
     | "delivery"
     | "clockMs"
@@ -332,7 +331,6 @@ async function startAgentRunHere(
     remindedChecks: 0,
     foundTools: new Set(),
     collaboration: undefined,
-    acknowledgementTargets: undefined,
   };
   const admitted = Object.assign(pending, admitAgentStart(scope, pending, childContinuation !== undefined));
   const recipe = Object.assign(admitted, freezeAgentRecipe(scope, admitted));
@@ -570,8 +568,8 @@ async function startAgentRunHere(
    */
   const splitPack = (one: typeof assembledContext.pack) => packToRecipeAndOpening(one, memoryContext.canonical);
   const opened = splitPack(assembledContext.pack);
-  const acknowledging = offersAcknowledgement(tools.toolSpecs());
-  const opening = withRunOpening(assembledContext.pack, opened.opening, carried, acknowledging);
+  tools.toolSpecs(); // 开跑前算一遍工具面：参数分支点了没登记的参数（SCENARIO_PACK_INVALID）是配错，在 Run 起来前失败、零模型调用。
+  const opening = withRunOpening(assembledContext.pack, opened.opening, carried);
 
   /*
    * 循环每一轮现取的那份配方。

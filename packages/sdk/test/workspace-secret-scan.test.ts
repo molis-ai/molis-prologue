@@ -137,6 +137,31 @@ describe("写前扫密钥：提案之前就停", () => {
     expect(plan.path).toBe("notes.md");
     await runtime.shutdown();
   });
+
+  it("Stripe 测试钥匙、泛 `sk-` 标签和夹具不拦；生产钥匙与厂商前缀钥匙照拦", async () => {
+    const { runtime, rootRef } = await ready();
+    const mutator = runtime.createMutator({ rootRef, mode: "build" });
+    const allowed = [
+      `STRIPE_KEY=sk_test_${"a1".repeat(12)}`,
+      `STRIPE_RESTRICTED=rk_test_${"b2".repeat(12)}`,
+      `const fixture = "sk-live-must-not-leak-0123456789";`,
+      `label: sk-${"s".repeat(24)}`,
+    ].join("\n");
+    const plan = await mutator.preparePatch({ path: "fixtures.ts", nextText: `${allowed}\n` });
+    expect(plan.path).toBe("fixtures.ts");
+    for (const [kind, line] of [
+      ["stripe-key", `sk_live_${"a1".repeat(12)}`],
+      ["stripe-key", `rk_live_${"b2".repeat(12)}`],
+      ["openai-style-key", `sk-ant-api03-${"x".repeat(24)}`],
+      ["openai-style-key", OPENAI],
+    ] as const) {
+      const error = await failure(() => mutator.preparePatch({ path: "real.ts", nextText: `${line}\n` }));
+      expect(error.code).toBe("WORKSPACE_SECRET_DETECTED");
+      expect(error.message).toContain(kind);
+      expect(error.message).not.toContain(line);
+    }
+    await runtime.shutdown();
+  });
 });
 
 describe("写前扫密钥：App 只能加模式，加不掉内置的", () => {

@@ -134,7 +134,7 @@ export interface AgentCollaboration {
 
 
 /**
- * 一跑**实际**绑着的位置：板、节点，和开跑那一刻节点的代次。板工具、`acknowledge-inputs` 的执行体都从
+ * 一跑**实际**绑着的位置：板、节点，和开跑那一刻节点的代次。板工具的执行体都从
  * 这一处取；代次是这一跑的，节点后来换手它也不变（所以才会被 `TASKBOARD_STALE_GENERATION` 拦下）。
  */
 export interface RunBinding extends BoardScope {

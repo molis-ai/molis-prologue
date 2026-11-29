@@ -105,7 +105,7 @@ export function typedAskUserParameters(types: readonly PendingQuestionType[], ki
     type: "object",
     properties: {
       why: { type: "string", description: "What is being asked and why." },
-      about: { type: "string", description: "Optional: the id of an input you have read that this question is about. An input you have not read is an error and nothing is asked." },
+      about: { type: "string", description: "Optional: the id of an input you have read that this question is about. Input ids come from the app (the runtime does not show them to you); leave it out if you were given none. An input you have not read is an error and nothing is asked." },
       questions: {
         type: "array",
         description: "Optional bounded questionnaire. Omit to ask free text.",

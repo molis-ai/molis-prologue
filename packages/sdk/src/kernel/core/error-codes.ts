@@ -78,14 +78,11 @@ export type PrologueErrorCode =
    * 和「没有这一条」分开报：前者该发一条更正，后者多半是 App 拿错了编号。
    */
   | "AGENT_STEER_ALREADY_APPLIED"
-  /** 说明点名的输入不是这一跑已读到的：不在这一跑、还没读到、已撤回。**零落账。** */
+  /** 工具参数点名的输入（任务图 `forInputs` / `inputs`、`ask-user` 的 `about`）不是这一跑已读到的：不在这一跑、还没读到、已撤回。**零调用。** */
   | "AGENT_INPUT_NOT_READ"
-  /** 说明里的 `app-ref` 目标被拒：这台 Runtime 没接解析器，或 App 不认这个引用。**零落账。** */
-  | "AGENT_INPUT_REF_REJECTED"
   | "AGENT_TOOL_NOT_ALLOWED"
   | "AGENT_START_WIDENS_ACCESS"
   | "AGENT_START_INVALID"
-  | "AGENT_LEAVE_PLAN_STALE"
   | "AGENT_MODE_UNAVAILABLE"
   | "AGENT_MODE_UNKNOWN"
   | "SESSION_NOT_ACTIVE"
@@ -268,18 +265,6 @@ export type PrologueErrorCode =
   | "PLAN_INVALID"
   /** 对一个没确认（或不是叶子）的 Goal 要任务图。**连提案都不出。** */
   | "PLAN_NOT_CONFIRMED"
-  /** 租约过期了，但这个任务没声明「接得下去」。**进对账，不自动接手。** */
-  | "CLAIM_NOT_REENTRANT"
-  /** 锚点不存在、越过太远、轨迹已终态，或正文超界。**零变更。** */
-  | "INTERVENTION_ANCHOR_INVALID"
-  /** 这一条干预不在。 */
-  | "INTERVENTION_NOT_FOUND"
-  /** 已经织进历史了。**要撤走回退**，不是把回执改成「取消」。 */
-  | "INTERVENTION_ALREADY_APPLIED"
-  /** 没有子结果可合。 */
-  | "COLLABORATION_NO_RESULTS"
-  /** 策略自己出错。**和「策略说都不行」分开报。** */
-  | "COLLABORATION_STRATEGY_FAILED"
   /** 接管目标不存在、已停用，或就是当前这个角色。**原角色继续。** */
   | "HANDOFF_TARGET_UNAVAILABLE"
   /** 历史过滤规则不在闭集里。 */
@@ -318,7 +303,6 @@ export type PrologueErrorCode =
   | "DELIVERY_RECIPIENT_INVALID"
   | "DELIVERY_CONFLICT"
   | "DELIVERY_LIMIT_EXCEEDED"
-  | "DELIVERY_BODY_UNSAFE"
   | "CHARACTER_NOT_FOUND"
   | "CHARACTER_ESCALATION"
   /** 档案绑的 Skill / MCP / 模型 / 提示词有一样用不了。**整次拒绝。** */
@@ -398,14 +382,8 @@ export type PrologueErrorCode =
   | "PLUGIN_MANIFEST_INVALID"
   /** 装不上：来源不固定、摘要对不上、扫描器拦住、启用时整包回滚。**不留半包。** */
   | "PLUGIN_INSTALL_FAILED"
-  /** 目录源不成立：来源写了分支名、某一项没钉死、来源重名。**零草稿。** */
-  | "PLUGIN_CATALOG_INVALID"
   /** 场景包不成立：形状不对、规划者不在舰队里、想占系统工具的名字、想关硬边界。 */
   | "SCENARIO_PACK_INVALID"
-  /** 隔离评审这一档没打开，或者轮数配得不成立。**次数为零。** */
-  | "REFINE_UNAVAILABLE"
-  /** 评审者想给自己盖章。**盖章的和被审的不能是同一个。** */
-  | "REFINE_SELF_ACCEPTED"
   | "CANCELLED"
   | "ROOT_PATH_DENIED"
   | "ROOT_PATH_PROTECTED"
@@ -453,11 +431,8 @@ export type PrologueErrorCode =
   | "PATCH_BASE_CHANGED"
   | "TOOL_UNKNOWN"
   | "CONTEXT_PROJECT_UNTRUSTED"
-  | "CONTEXT_RULE_CONFLICT"
   | "CONTEXT_BUDGET_EXCEEDED"
   | "CONTEXT_IGNORE_INVALID"
-  /** 一段外来内容想以系统身份说话。**扣在门外**——它是数据，不是指令。 */
-  | "CONTEXT_INBOUND_HELD"
   | "CONTEXT_SOURCE_MISSING"
   | "TOOL_OBSERVATION_LATE"
   | "TOOL_PARALLEL_LIMIT"
@@ -527,11 +502,9 @@ export const CODES: ReadonlySet<string> = new Set([
   "AGENT_STEER_NOT_FOUND",
   "AGENT_STEER_ALREADY_APPLIED",
   "AGENT_INPUT_NOT_READ",
-  "AGENT_INPUT_REF_REJECTED",
   "AGENT_TOOL_NOT_ALLOWED",
   "AGENT_START_WIDENS_ACCESS",
   "AGENT_START_INVALID",
-  "AGENT_LEAVE_PLAN_STALE",
   "AGENT_MODE_UNAVAILABLE",
   "AGENT_MODE_UNKNOWN",
   "SESSION_NOT_ACTIVE",
@@ -650,12 +623,6 @@ export const CODES: ReadonlySet<string> = new Set([
   "GOAL_INVALID",
   "PLAN_INVALID",
   "PLAN_NOT_CONFIRMED",
-  "CLAIM_NOT_REENTRANT",
-  "INTERVENTION_ANCHOR_INVALID",
-  "INTERVENTION_NOT_FOUND",
-  "INTERVENTION_ALREADY_APPLIED",
-  "COLLABORATION_NO_RESULTS",
-  "COLLABORATION_STRATEGY_FAILED",
   "HANDOFF_TARGET_UNAVAILABLE",
   "HANDOFF_FILTER_INVALID",
   "CARD_KIND_UNKNOWN",
@@ -677,7 +644,6 @@ export const CODES: ReadonlySet<string> = new Set([
   "DELIVERY_RECIPIENT_INVALID",
   "DELIVERY_CONFLICT",
   "DELIVERY_LIMIT_EXCEEDED",
-  "DELIVERY_BODY_UNSAFE",
   "CHARACTER_NOT_FOUND",
   "CHARACTER_ESCALATION",
   "CHARACTER_BINDING_UNAVAILABLE",
@@ -723,10 +689,7 @@ export const CODES: ReadonlySet<string> = new Set([
   "UI_SURFACE_REFUSED",
   "PLUGIN_MANIFEST_INVALID",
   "PLUGIN_INSTALL_FAILED",
-  "PLUGIN_CATALOG_INVALID",
   "SCENARIO_PACK_INVALID",
-  "REFINE_UNAVAILABLE",
-  "REFINE_SELF_ACCEPTED",
   "CANCELLED",
   "ROOT_PATH_DENIED",
   "ROOT_PATH_PROTECTED",
@@ -749,10 +712,8 @@ export const CODES: ReadonlySet<string> = new Set([
   "PATCH_BASE_CHANGED",
   "TOOL_UNKNOWN",
   "CONTEXT_PROJECT_UNTRUSTED",
-  "CONTEXT_RULE_CONFLICT",
   "CONTEXT_BUDGET_EXCEEDED",
   "CONTEXT_IGNORE_INVALID",
-  "CONTEXT_INBOUND_HELD",
   "CONTEXT_SOURCE_MISSING",
   "TOOL_OBSERVATION_LATE",
   "TOOL_PARALLEL_LIMIT",

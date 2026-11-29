@@ -5,6 +5,7 @@ import {
   type ExactRef,
 } from "../../kernel/core/index.js";
 import type { Effect, Held } from './chain.js';
+import type { PolicyDecision } from "./rules.js";
 import {
   answerHeldPending,
   cancelHeldPending,
@@ -203,6 +204,42 @@ export class PendingEffects {
       }
     }
     return expired;
+  };
+  /** 复用时此刻规则说拒：未派出的那一笔改成拒，开着的审批一并关。 */
+  denyCached = async (id: string, entry: Held, decision: PolicyDecision): Promise<Held> => {
+    const { held, book, persist, view, wake } = this.port;
+    const open = entry.pendingRef === undefined ? undefined : book.peek(entry.pendingRef.id);
+    const pending = open?.state === "open" && entry.pendingRef !== undefined
+      ? { id: entry.pendingRef.id, held: cancelHeldPending(open) } : undefined;
+    const next: Held = { ...entry, state: "denied", decision };
+    await persist({ effects: [{ id, entry: next }], pendings: pending === undefined ? [] : [pending] });
+    if (pending !== undefined) {
+      book.install(pending.id, pending.held);
+      book.notifyCommitted(pending.id);
+    }
+    held.set(id, next);
+    wake(id, view(id, next));
+    return next;
+  };
+  /** 一跑结束：关掉它还开着的等待（有无等待者都关），取消它已批未派的。已派出、结果未知的不动。 */
+  endRun = async (run: ExactRef<"run">): Promise<void> => {
+    const { held, book, persist, view, wake } = this.port;
+    for (const id of book.ids()) {
+      const entry = book.peek(id);
+      if (entry?.state === "open" && entry.origin?.run === run.id) await this.cancelPendingOne(mintRef("pending", id));
+    }
+    const ended: { id: string; entry: Held }[] = [];
+    for (const [id, entry] of held) {
+      if (entry.state === "authorized" && entry.dispatches === 0 && entry.proposal.origin?.run === run.id) {
+        ended.push({ id, entry: { ...entry, state: "cancelled" } });
+      }
+    }
+    if (ended.length === 0) return;
+    await persist({ effects: ended });
+    for (const one of ended) {
+      held.set(one.id, one.entry);
+      wake(one.id, view(one.id, one.entry));
+    }
   };
   cancelEffectOne = async (ref: ExactRef<"effect">): Promise<Effect> => {
     const { held, book, persist, load, view, wake } = this.port;

@@ -60,7 +60,7 @@ try {
   assert.deepEqual(await runtime.inspectIdempotent(childCommand), { state: 'completed', value: undefined });
   runtime.collections.register({ id: 'notes', shapeVersion: 1, sensitivity: 'header-only' });
   const notes = runtime.collections.open('notes');
-  await assert.rejects(notes.create({ id: 'bad', header: { profile: [{ apiKey: 'synthetic' }] } }), { code: 'APPDATA_HEADER_UNSAFE' });
+  await assert.rejects(notes.create({ id: 'bad', header: { profile: [{ bytes: new Uint8Array([1]) }] } }), { code: 'APPDATA_HEADER_UNSAFE' });
   assert.deepEqual((await notes.list()).rows, []);
   const bad = buildExport({ sessionId: 'external', runs: [{ runId: 'bad', events: [{ type: 'tool-call', call: null }, { type: 'cancelled' }] }] });
   const before = await runtime.sessions.list();

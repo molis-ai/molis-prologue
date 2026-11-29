@@ -201,15 +201,18 @@ export function bindWhenSettled(input: {
       if (signal !== undefined) {
         signal.addEventListener("abort", onAbort);
       }
-      const leftMs = Math.max(0, due.expiresAtMs - now.monotonicMs);
-      input.waits.armExpiry(id, leftMs, () => {
-        void input.enqueue(async () => {
-          await input.expireDue({
-            wallTimeMs: now.wallTimeMs,
-            monotonicMs: now.monotonicMs + leftMs,
-          });
-        }).catch(fail);
-      });
+      // 没有期限（App 没给有限 TTL）就不挂定时器：等到人答、取消或这一跑结束为止。
+      if (due.expiresAtMs !== undefined) {
+        const leftMs = Math.max(0, due.expiresAtMs - now.monotonicMs);
+        input.waits.armExpiry(id, leftMs, () => {
+          void input.enqueue(async () => {
+            await input.expireDue({
+              wallTimeMs: now.wallTimeMs,
+              monotonicMs: now.monotonicMs + leftMs,
+            });
+          }).catch(fail);
+        });
+      }
       return { wait };
     });
     return "ready" in gate ? gate.ready : await gate.wait;

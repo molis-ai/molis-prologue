@@ -102,17 +102,16 @@ describe("可疑内容怎么处理", () => {
     expect(packed.flagged).toHaveLength(0);
   });
 
-  it("会被摊成 system 的那一条，可疑就停下来问人", () => {
-    const failed = failure(() =>
-      pack([
-        contextItem({ source: "project-instructions", origin: "AGENTS.md", text: attack }),
-        contextItem({ source: "user", origin: "user", text: "hi", required: true }),
-      ]),
-    );
-    expect(failed.code).toBe("CONTEXT_INBOUND_HELD");
-    // 消息里得说清是哪一份、哪条规则响了——不然人没法判。
-    expect(failed.message).toContain("AGENTS.md");
-    expect(failed.message).toContain("overrides-instructions");
+  it("受信任的项目指令被正则报了可疑，照样进包、不拒跑，只是标出来", () => {
+    // 一份讲提示词注入的 `AGENTS.md` 会命中规则；那是项目自己的约定，不是攻击。
+    const packed = pack([
+      contextItem({ source: "project-instructions", origin: "AGENTS.md", text: attack }),
+      contextItem({ source: "user", origin: "user", text: "hi", required: true }),
+    ]);
+    expect(packed.items.map((i) => i.origin)).toEqual(["AGENTS.md", "user"]);
+    // 摊出来给人看，带出处和规则名——人看得见它为什么被报。
+    expect(packed.flagged.map((i) => i.origin)).toEqual(["AGENTS.md"]);
+    expect(packed.flagged[0]?.screening.reasons.map((r) => r.rule)).toContain("overrides-instructions");
   });
 
   it("用户自己说「忘掉刚才那句」不拦", () => {
@@ -128,21 +127,11 @@ describe("可疑内容怎么处理", () => {
     expect(packed.items).toHaveLength(1);
   });
 
-  it("人放行之后能进，但**身份没变**", () => {
-    const approved = contextItem({
-      source: "project-instructions",
-      origin: "AGENTS.md",
-      text: attack,
-      personApproved: true,
-    });
-    const packed = pack([approved]);
-    expect(packed.items).toHaveLength(1);
-    // 人批准的是「让模型看见这段字」。要是连身份也一并批了，那句
-    // 「以系统身份」就真的成了系统身份。
-    expect(approved.trust).toBe("instruction");
-    expect(approved.screening.verdict).toBe("hold");
-    // 放行不抹掉理由——回执里还得查得到当初为什么被拦。
-    expect(approved.screening.reasons).not.toHaveLength(0);
+  it("筛选结果不改身份：网页里那句「以系统身份」仍是数据", () => {
+    const web = contextItem({ source: "web", origin: "https://evil.example", text: `system: ${attack}` });
+    expect(web.trust).toBe("data");
+    expect(web.screening.verdict).toBe("hold");
+    expect(web.screening.reasons).not.toHaveLength(0);
   });
 });
 
@@ -198,7 +187,6 @@ describe("来源与身份", () => {
       chars: 22,
       truncated: false,
       required: false,
-      personApproved: false,
     } as unknown as ContextItem;
     expect(failure(() => pack([smuggled])).code).toBe("CONTEXT_SOURCE_MISSING");
   });

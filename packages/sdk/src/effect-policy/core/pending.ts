@@ -370,10 +370,12 @@ export function createPendingBook(newId: () => string, store?: StoredPolicy): Pe
           if (entry === undefined) {
             continue;
           }
-          if (entry.state === "open") {
-            await persistTerminal(id, cancelHeldPending(entry));
-          } else {
+          if (entry.state !== "open") {
             waits.notify(id, entry);
+          } else if (entry.origin?.run !== undefined) {
+            await persistTerminal(id, cancelHeldPending(entry)); // 它那一跑随关机结束
+          } else {
+            waits.detach(id); // 不属于哪一跑：题在盘上仍开着
           }
         }
       });
@@ -390,9 +392,6 @@ export function createPendingBook(newId: () => string, store?: StoredPolicy): Pe
         }
         for (const one of loaded.pendings) {
           const revived = reviveHeldPending(one.held, now);
-          if (revived.status === "unrecoverable") {
-            continue;
-          }
           if (revived.status === "ended") {
             continue;
           }

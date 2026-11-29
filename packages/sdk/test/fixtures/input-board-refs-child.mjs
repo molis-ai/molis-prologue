@@ -18,21 +18,16 @@ const tool = (id, name, input) => [
   `data: ${JSON.stringify({ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id, function: { name, arguments: JSON.stringify(input) } }] } }] })}\n`,
   "data: [DONE]\n",
 ];
-const idsIn = (body) => [...body.matchAll(/has the id ([A-Za-z0-9._~-]+?)\. Use it/g)].map((one) => one[1]);
-const bodies = new Map();
+// 模型认得的输入编号由 App 交给它（请求体里没有编号）：账上收下补充时记下。
+const accepted = [];
 let calls = 0;
-host.prepareModelNetwork = async (input) => {
-  const id = `child-${(calls += 1)}`;
-  bodies.set(id, new TextDecoder().decode(input.body));
-  return { id };
-};
+host.prepareModelNetwork = async () => ({ id: `child-${(calls += 1)}` });
 host.cancelModelNetwork = async () => {};
 host.executeModelNetwork = async (exec) => {
   const n = Number(exec.handle.id.slice("child-".length)) - 1;
   if (n === 0) { for (const frame of says("first")) exec.onFrame(frame); return "completed"; }
   if (n === 1) {
-    const [steerId] = idsIn(bodies.get(exec.handle.id) ?? "");
-    for (const frame of tool("ask-1", "ask-user", { why: "Which route should the new test cover?", about: steerId })) exec.onFrame(frame);
+    for (const frame of tool("ask-1", "ask-user", { why: "Which route should the new test cover?", about: accepted[0] })) exec.onFrame(frame);
     return "completed";
   }
   return new Promise(() => {});
@@ -55,6 +50,7 @@ const { run, control } = await runtime.startAgentRun({
 });
 let steerId;
 run.subscribe((event) => {
+  if (event.type === "prompt" && event.steerId !== undefined) accepted.push(event.steerId);
   if (event.type === "text-delta" && event.text === "first") void control.steer({ text: "Also cover the signup route." }).then((receipt) => { steerId = receipt.steerId; });
   if (event.type === "awaiting-input") {
     // 问题已开、事件已发；给后台落盘一个窗口，然后报告，由父进程强杀。

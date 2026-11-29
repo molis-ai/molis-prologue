@@ -162,7 +162,7 @@ function createParserEmit(scope: LoopScope, turnState: TurnState): (event: Model
   const startEarly = (call: ToolCall): void => {
     const registration = input.work.invoker.registrationOf?.(call.name);
     if (registration?.effectKind !== "safe-read") return;
-    // 登记明说不提前的不提前：它依赖「这段回复已被留下」（例如处理说明要核读到），流还没结束时这一条还没成立。
+    // 登记明说不提前的不提前：它依赖「这段回复已被留下」（例如要核读到），流还没结束时这一条还没成立。
     if (registration.startsEarly === false) return;
     if (turnState.pending.some((one) => one.id !== call.id && !earlyStarts.has(one.id))) return;
     if (!isToolCallable(input.recipe, call.name)) return;
@@ -282,7 +282,7 @@ function prepareTargetRequest(
   const { input, state } = scope;
   const adapter = input.wire.selectAdapter(target.protocol);
   const prompt = input.recipe.prompt();
-  const tools = input.recipe.requestTools?.() ?? input.recipe.toolSpecs();
+  const tools = input.recipe.toolSpecs();
   const listedTools = input.recipe.listedToolNames?.() ?? [];
   const toolsFingerprint = fingerprintText(stableStringify([tools, listedTools]));
   const staticSystem = prompt.messages

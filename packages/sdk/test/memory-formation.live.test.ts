@@ -93,7 +93,7 @@ describe("有信号形成只沿持久候选写主人", () => {
     const invalid = bad === "unknown-slot" ? { ...draft(), slotId: "other-owner" }
       : bad === "fake-speaker" ? { ...draft(slots[1]!.id), speaker: "person" }
       : bad === "bad-quote" ? { ...draft(slots[1]!.id), evidence: [{ source: SOURCE, quote: "I prefer yarn" }] }
-      : bad === "secret" ? draft(slots[1]!.id, "sk-" + "s".repeat(24)) : draft(slots[1]!.id);
+      : bad === "secret" ? draft(slots[1]!.id, "sk-proj-" + "s".repeat(24)) : draft(slots[1]!.id);
     const setup = await ready({ limits: bad === "too-many" ? { maxDrafts: 1 } : {}, extractor: { async extract() { return { drafts: [draft(), invalid], usage: { outputTokens: 42 } }; } } });
     expect(await setup.runtime.memoryCandidates.form(command())).toMatchObject({ outcome: "failed", code: "MEMORY_NOT_ACCEPTED", extraction: { calls: 1, usage: { outputTokens: 42 } } });
     expect(setup.counts().commits).toBe(0); expect(await setup.runtime.memoryCandidates.list(PROJECT)).toHaveLength(0);

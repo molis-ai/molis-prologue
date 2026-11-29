@@ -132,13 +132,6 @@ export {
   type WaitSettlement,
 } from "./taskboard.js";
 export {
-  proposeRepair,
-  verifyAcceptance,
-  type AcceptanceRule,
-  type BoundAcceptance,
-  type RepairProposal,
-} from "./acceptance.js";
-export {
   DEFAULT_SCHEDULE_LIMITS,
   driveBoard,
   readyNodes,
@@ -156,26 +149,6 @@ export {
   type GoalTreeProposal,
   type PlanLimits,
 } from "./planner.js";
-export {
-  createClaimRegistry,
-  holderOf,
-  type Claim,
-  type ClaimInput,
-  type ClaimLeasePort,
-  type ClaimRegistry,
-  type OutstandingClaim,
-  type Reentrancy,
-} from "./claim.js";
-export {
-  BUILT_IN_STRATEGIES,
-  inLogicalOrder,
-  merge,
-  type BuiltInStrategy,
-  type CollaborationStrategy,
-  type Decision,
-  type MergeReceipt,
-  type SubResult,
-} from "./collaborate.js";
 export {
   createHeartbeatRegistry,
   type Heartbeat,
@@ -199,28 +172,6 @@ export {
   type StoredTask,
   type TaskRowStore,
 } from "./queue.js";
-export {
-  BUILTIN_HARNESS,
-  createHarnessRegistry,
-  type Harness,
-  type HarnessChoice,
-  type HarnessKind,
-  type HarnessRegistry,
-} from "./harness.js";
-export {
-  assertNotSelfAccepted,
-  createRefineEngine,
-  DEFAULT_REFINE_BUDGET,
-  type RefineBudget,
-  type RefineDeps,
-  type RefineEngine,
-  type RefineRequest,
-  type RefineRound,
-  type RefineSession,
-  type RefineState,
-  type ReviewVerdict,
-  type Reviewer,
-} from "./refine.js";
 export {
   MAX_DISPATCH_REFUSAL_CODE_CHARS,
   MAX_DISPATCH_REFUSAL_NOTE_CHARS,
@@ -246,4 +197,3 @@ export * from "./subagent-writeback.js";
 export * from "./subagent-authority.js";
 export * from "./envelope-scope.js";
 export * from "./run-parking.js";
-export * from "./checker-params.js";

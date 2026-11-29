@@ -172,7 +172,8 @@ export function assertMayElicit(
  * 用的是 `questionnaire` 那一形态——**同一个实体、同一套终态**。这是
  * 这一册最要紧的一句：不新建第二套审批。
  */
-export function elicitToPending(request: ElicitRequest, ttlMs: number): {
+/** `ttlMs` 不给（或不是有限数）就永不过期，和别的等待一致。 */
+export function elicitToPending(request: ElicitRequest, ttlMs?: number): {
   readonly kind: "questionnaire";
   readonly why: string;
   readonly questions: readonly {
@@ -180,7 +181,7 @@ export function elicitToPending(request: ElicitRequest, ttlMs: number): {
     readonly prompt: string;
     readonly options: readonly { readonly index: number; readonly label: string }[];
   }[];
-  readonly ttlMs: number;
+  readonly ttlMs?: number;
 } {
   return {
     kind: "questionnaire",
@@ -194,7 +195,7 @@ export function elicitToPending(request: ElicitRequest, ttlMs: number): {
         ),
       })),
     ),
-    ttlMs,
+    ...(ttlMs === undefined || !Number.isFinite(ttlMs) ? {} : { ttlMs }),
   };
 }
 

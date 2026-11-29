@@ -92,6 +92,11 @@ export interface CharacterRegistry {
     readonly ref: ExactRef<"character">;
     /** Runtime / 父亲 / Host / 策略这一侧的天花板。 */
     readonly ceilingTools: readonly string[];
+    /**
+     * 这台 Runtime 上存在的工具名（系统闭集、目录、动态工具）。档案点的名字**根本不存在**的先滤掉、不算扩权——
+     * 已退役或改名的工具留在旧档案里不该让整份档案用不了。存在却超出天花板的仍按扩权拒。不给就不滤。
+     */
+    readonly knownTools?: readonly string[];
     /** 天花板沙箱档。**必填**——不给就没有可比的上限，那等于不设限。 */
     readonly ceilingSandbox: NonNullable<PostureInput["sandbox"]>;
     /**
@@ -230,7 +235,7 @@ export function createCharacterRegistry(
         );
       }
       const ceiling = new Set(input.ceilingTools);
-      const wanted = entry.input.tools;
+      const wanted = entry.input.tools?.filter((name) => input.knownTools?.includes(name) ?? true);
 
       // 档案要的比天花板宽，就是**扩权尝试**。不是「尽力给一部分」——
       // 一个说「我要跑命令」的档案，在拿不到跑命令的情况下继续跑，

@@ -9,19 +9,7 @@ export {
   type GuardrailStage,
   type GuardrailVerdict,
 } from "./guardrail.js";
-export {
-  createInputHandling,
-  DEFAULT_INPUT_REMINDERS,
-  MAX_HANDLING_ITEMS,
-  MAX_HANDLING_NOTE_CHARS,
-  MAX_HANDLING_TARGETS,
-  offersAcknowledgement,
-  type AppRefResolver,
-  type InputHandlingLedger,
-  type InputRemindersConfig,
-} from "./input-handling.js";
 export type { AgentOpeningMessage } from "./compaction-history.js";
-export { inputIdText } from "./compaction-history.js";
 export { runAgentLoop } from "./loop.js";
 export { awaitingEventsTo } from "./loop-state.js";
 export { liftToolCalls } from "./repair.js";
@@ -58,7 +46,6 @@ export {
   type AgentMode,
   type KnownModeName,
   type ModeCapabilities,
-  type LeavePlanTicket,
   type ModeLimits,
 } from "./modes.js";
 export {
