@@ -131,7 +131,7 @@ App 可在现矩阵 `read.unclassifiedModes` 显式允许缺分类正式条目�
 
 Runtime 的 `contextTokenCounter` 为实现注入；每个 Run 固定同一计数器，`config.memory.budgets.budgetTokens`、有效分类上限与 `agent.memory.budgetTokens` 取较小值。`toContextItems` 返回所选条目的共同策略 token 上限，正文字符裁剪不冒充最终计数。SDK 在可替换 context-pack 处理完非记忆材料后附上 canonical 引用与包装，逐次 prepared handle 绑定实际消息投影，并在 Host 派发前重核当前版本、整批授权与生命周期。摘要/摘录继承来源，完整包装计入上限。
 
-`memory-context` 事件区分 prepared、not-dispatched、dispatched-or-unknown 与 response-observed，包含引用、计数基础及消息位置，不含正文；它不证明模型在推理中采用记忆。第三方 loop/Harness 与自动携带记忆的组合目前明确不可用，不影响关闭记忆的原组合；App 摘要器内部自行出网不属于父 Run 网络门的证明范围。详见 [S3-B 短合同](../../../../docs/slices/memory-strategy.md#s3-bcontext-的记忆关联与实际包装计数)。
+`memory-context` 事件区分 prepared、not-dispatched、dispatched-or-unknown 与 response-observed，包含引用、计数基础及消息位置，不含正文；它不证明模型在推理中采用记忆。经 `agent-loop` 槽替换的第三方循环与自动携带记忆的组合目前明确不可用，不影响关闭记忆的原组合；App 摘要器内部自行出网不属于父 Run 网络门的证明范围。详见 [S3-B 短合同](../../../../docs/slices/memory-strategy.md#s3-bcontext-的记忆关联与实际包装计数)。
 
 ## 在线无正文删除预览
 

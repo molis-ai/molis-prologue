@@ -41,7 +41,6 @@ export async function driveAgentRun(
     | "fireObserved"
     | "childStartBarrier"
     | "subagentRegistry"
-    | "harnesses"
     | "background"
     | "toldTasks"
     | "delivery"
@@ -194,8 +193,8 @@ export async function driveAgentRun(
       void mutator?.abortForeground();
     });
     try {
-      const execution = selectAgentExecution(scope, session, frozen.memory.recall);
-      const work = execution.loop({
+      const loop = selectAgentLoop(scope, frozen.memory.recall);
+      const work = loop({
         wire: {
           host: network.port,
           selectAdapter,
@@ -522,26 +521,18 @@ export function watchAgentRun(
 }
 
 /**
- * 这一轮交给谁跑。**选择在这里冻住**，之后这一轮就认它。
- *
- * 两层：装配时那一槽换的是**这台 Runtime 的默认循环**；这里
- * 换的是**这个 Session 选的执行后端**。后者更靠外，所以它赢。
- * 选了一台开跑时已经不在的：**当场失败**，不悄悄回落到内置那
- * 一份——回落之后这一轮看起来正常跑完了，而人以为它是外部那台
- * 跑的。
+ * 这一轮交给哪份循环跑：装配时 `agent-loop` 槽换的那一份，没换就是内置那份。
+ * 开 Run 这一刻取一次，之后这一轮就认它。
  */
-function selectAgentExecution(
-  scope: Pick<RuntimeScope, "harnesses" | "assembly" | "input">,
-  session: AgentLaunch["session"], memoryEnabled: boolean,
-) {
-  const execution = scope.harnesses.freeze(
-    session.ref,
-    slotImpl<typeof runAgentLoop>(scope.assembly, scope.input.slots, "agent-loop") ?? runAgentLoop,
-  );
-  if (memoryEnabled && execution.loop !== runAgentLoop) {
+function selectAgentLoop(
+  scope: Pick<RuntimeScope, "assembly" | "input">,
+  memoryEnabled: boolean,
+): typeof runAgentLoop {
+  const loop = slotImpl<typeof runAgentLoop>(scope.assembly, scope.input.slots, "agent-loop") ?? runAgentLoop;
+  if (memoryEnabled && loop !== runAgentLoop) {
     throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Memory use requires the built-in loop with a verifiable final message projection.");
   }
-  return execution;
+  return loop;
 }
 
 /** Publish this Run's context references; omission facts must be durable before model dispatch. */
