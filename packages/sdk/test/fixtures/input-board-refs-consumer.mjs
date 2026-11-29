@@ -8,12 +8,14 @@ import { createNodeHost } from "@prologue/sdk/node";
 
 const frame = text => `data: ${JSON.stringify({ choices: [{ delta: { content: text } }], usage: { prompt_tokens: 7, completion_tokens: 3 } })}\n\n`;
 const tool = (id, name, args) => `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, id, function: { name, arguments: JSON.stringify(args) } }] } }] })}\n\n`;
-const idsIn = body => [...body.matchAll(/has the id ([A-Za-z0-9._~-]+?)\. Use it/g)].map(one => one[1]);
 
 // Request 0 streams a word and holds until released; the others answer from `script`.
+// The model gets input ids from the App (request bodies carry none): `ids` is what the App handed over.
 let script;
+const ids = [];
 let held;
 let count = 0;
+const bodies = [];
 const server = createServer(async (request, response) => {
   let body = "";
   for await (const chunk of request) body += chunk;
@@ -24,7 +26,8 @@ const server = createServer(async (request, response) => {
     response.write(frame("first"));
     return;
   }
-  response.end(`${script({ n, ids: idsIn(body) })}data: [DONE]\n\n`);
+  bodies.push(body);
+  response.end(`${script({ n })}data: [DONE]\n\n`);
 });
 await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
 const storageRoot = join(process.cwd(), "board-refs-store");
@@ -49,13 +52,11 @@ try {
     { id: "a", title: "a", dependsOn: [], onFailure: "block-for-human" },
   ] });
   let pendingId;
-  script = ({ n, ids }) =>
+  script = ({ n }) =>
     n === 1 ? tool("revise", "board-revise", { board: board.ref.id, version: runtime.boards.get(board.ref).version, node: "b", change: "add", title: "cover signup", dependsOn: ["a"], onFailure: "block-for-human", forInputs: [ids[0]] })
     : n === 2 ? tool("todo", "update-todo", { items: [{ id: "t1", text: "write the signup test" }] })
     : n === 3 ? tool("ask", "ask-user", { why: "Which signup route?", about: ids[0] })
-    : n === 4 ? tool("ack", "acknowledge-inputs", { items: [{ input: ids[0], treatment: "later-step", targets: [
-        { kind: "board-node", board: board.ref.id, id: "b" }, { kind: "todo", id: "t1" }, { kind: "pending", id: pendingId }] }] })
-    : n === 5 ? tool("bad", "board-revise", { board: board.ref.id, version: runtime.boards.get(board.ref).version, node: "c", change: "add", title: "c", dependsOn: [], onFailure: "block-for-human", forInputs: ["steer-nope"] })
+    : n === 4 ? tool("bad", "board-revise", { board: board.ref.id, version: runtime.boards.get(board.ref).version, node: "c", change: "add", title: "c", dependsOn: [], onFailure: "block-for-human", forInputs: ["steer-nope"] })
     : frame("finished");
   const started = await runtime.startAgentRun({
     session, rootRef: root, collaboration: { board: board.ref.id, node: "root" },
@@ -77,11 +78,14 @@ try {
   }));
   await streaming;
   const steer = await started.control.steer({ text: "CONSUMER-TEXT also cover the signup route" });
+  ids.push(steer.steerId);
   held.end("data: [DONE]\n\n");
   assert.equal((await done).type, "completed");
 
   const result = id => events.find(event => event.type === "tool-result" && event.callId === id);
-  for (const id of ["revise", "todo", "ask", "ack"]) assert.equal(result(id).outcome, "returned", id);
+  for (const id of ["revise", "todo", "ask"]) assert.equal(result(id).outcome, "returned", id);
+  assert.ok(bodies.some(body => body.includes("CONSUMER-TEXT also cover the signup route")));
+  assert.ok(!bodies.join("\n").includes("[input id]") && !bodies.join("\n").includes("acknowledge-inputs"));
   assert.equal(result("bad").errorCode, "AGENT_INPUT_NOT_READ");
   assert.match(result("todo").text, /t1: write the signup test/);
   assert.equal(JSON.parse(result("ask").text).answered, pendingId);
@@ -93,8 +97,6 @@ try {
   assert.deepEqual(events.filter(event => event.type === "pending-settled").map(event => event.about), [stamp]);
   const receipts = projectInputReceipts(events);
   assert.equal(receipts.length, 1);
-  assert.deepEqual(receipts[0].handling.targets, [
-    { kind: "board-node", board: board.ref.id, id: "b" }, { kind: "todo", id: "t1" }, { kind: "pending", id: pendingId }]);
   assert.deepEqual(receipts[0].questions, [{ pending: pendingId, state: "settled" }]);
 
   // Reopen on the same disk: board, question and ledger all read back.
@@ -106,7 +108,7 @@ try {
   assert.deepEqual(runtime.boards.get(board.ref).nodes.find(one => one.id === "b").origins, [stamp]);
   assert.deepEqual((await runtime.effects.pendings.read({ kind: "pending", id: pendingId, revision: 1 })).about, stamp);
   assert.deepEqual(projectInputReceipts(await reopened.replay(runRef)), receipts);
-  process.stdout.write("S4 passed: installed package, Node Host, HTTP, forInputs to origins, todo ids, ask-user about, settle event, new target kinds and disk reopen\n");
+  process.stdout.write("S4 passed: installed package, Node Host, HTTP, forInputs to origins, todo ids, ask-user about, settle event and disk reopen\n");
 } finally {
   await runtime?.shutdown();
   held?.destroy();

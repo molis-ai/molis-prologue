@@ -13,7 +13,7 @@ import type {
   StartRunInput,
   UsageLedger,
 } from "../../model/core/index.js";
-import { replaceRetiredEvent, withParamDefaults } from "../../model/core/index.js";
+import { currentEvents, withParamDefaults } from "../../model/core/index.js";
 import type { BoundAttachments } from "../../resource/core/index.js";
 import { assertAssembled, type AssembledModules, type ScopedStorage } from "../../runtime/core/index.js";
 import { metadataFrom, SessionAnnotations } from "./annotations.js";
@@ -979,7 +979,7 @@ export async function importSession(deps: SessionDeps, value: unknown): Promise<
   }
   const session = await createSession(deps, {}, id);
   for (const run of held.runs) {
-    await session.adoptRun(mintRef("run", run.runId), run.events.map(replaceRetiredEvent) as ModelEvent[]);
+    await session.adoptRun(mintRef("run", run.runId), currentEvents(run.events) as ModelEvent[]);
   }
   if (held.entries !== undefined) {
     await session.adoptEntries(held.entries);

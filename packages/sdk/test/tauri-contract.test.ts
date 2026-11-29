@@ -17,6 +17,8 @@ const RUST = fileURLToPath(new URL("../../../crates/prologue-host-tauri/src/lib.
 const JS_FILES = [
   fileURLToPath(new URL("../src/host/plugin/tauri.ts", import.meta.url)),
   fileURLToPath(new URL("../src/host/plugin/tauri-storage.ts", import.meta.url)),
+  fileURLToPath(new URL("../src/host/plugin/tauri-model-network.ts", import.meta.url)),
+  fileURLToPath(new URL("../src/host/plugin/tauri-ipc.ts", import.meta.url)),
 ];
 
 /** Tauri 把 JS 的 camelCase 键转成 Rust 的 snake_case 参数名。 */

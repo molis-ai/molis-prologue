@@ -479,7 +479,7 @@ export function freezeStart(input: {
    * 跑法没有墙钟就永远停不下来。
    */
   readonly defaultWallClockMs?: number;
-  /** 已装配的工具名单，用来核对开始输入点的名字。 */
+  /** 已装配的工具名单。开始输入点的名字与它求交，不在里面的滤掉。 */
   readonly availableToolNames: readonly string[];
   /** 这一次能挑的 Skill、MCP 连接、护栏、资料源、资产的天花板。 */
   readonly available?: {
@@ -556,18 +556,13 @@ export function freezeStart(input: {
   });
   const network = intersectNetwork(start.network, input.networkCeiling);
 
-  let toolNames: readonly string[] | undefined;
-  if (start.toolNames !== undefined) {
-    const unknown = start.toolNames.filter((name) => !input.availableToolNames.includes(name));
-    if (unknown.length > 0) {
-      // 点了不存在的工具就是配错了。静默忽略会让人以为它在名单里。
-      throw createPrologueError(
-        "AGENT_START_INVALID",
-        `Start input listed tools this Runtime does not have: ${unknown.sort().join(", ")}.`,
-      );
-    }
-    toolNames = Object.freeze([...start.toolNames]);
-  }
+  /*
+   * 点了这台 Runtime 没有（或没装配）的工具名：**求交滤掉，照常开跑**。旧名单里留着已退役的工具名、
+   * 换包前存下的配置都会走到这里——为一个不存在的名字拒跑整轮不值。装配根另记一条开发期诊断（`tool-names-ignored`）。
+   */
+  const toolNames: readonly string[] | undefined = start.toolNames === undefined
+    ? undefined
+    : Object.freeze(start.toolNames.filter((name) => input.availableToolNames.includes(name)));
 
   const workingDirectory = start.workingDirectory ?? ".";
   if (workingDirectory.startsWith("/") || workingDirectory.split("/").includes("..")) {

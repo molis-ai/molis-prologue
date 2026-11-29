@@ -1,10 +1,5 @@
 export type {
-  InputHandlingItem,
-  InputImpact,
-  InputKind,
   InputPointer,
-  InputTarget,
-  InputTreatment,
   ModelEvent,
   ModelMessage,
   ModelProtocol,
@@ -40,6 +35,7 @@ export type {
   ProtocolCapabilities,
   ReasoningEffort,
   SelectAdapter,
+  ThinkingBudget,
   WireRequest,
 } from "../core/index.js";
 // 协议缝的公开面：消费者可以自带 adapter，也可以只是核一下旋钮支不支持。

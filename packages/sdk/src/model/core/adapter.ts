@@ -39,7 +39,7 @@ export type ModelKnob =
   /** 原生结构化输出。**没声明就是不支持**，`native` 那一档发出前失败。 */
   | "structuredOutput"
   /**
-   * 显式思考档。闭集只有 `adaptive` / `disabled`。
+   * 显式思考档。闭集是 `adaptive` / `disabled` / `{ type: "enabled", budgetTokens }`。
    * **没声明就是不支持**，设置后发出前失败，不按模型名或地址自动开。
    */
   | "thinking"
@@ -78,6 +78,12 @@ export const ALL_KNOBS: readonly ModelKnob[] = [
 export const REASONING_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
 
+/** 给定预算的思考档。`budgetTokens` 是正整数；夹到对方下限由协议 adapter 做。 */
+export interface ThinkingBudget {
+  readonly type: "enabled";
+  readonly budgetTokens: number;
+}
+
 /** 调用方拧的旋钮。**没给就是没拧**，不是「用默认值再替你发一个」。 */
 export interface ModelParams {
   readonly temperature?: number;
@@ -92,8 +98,12 @@ export interface ModelParams {
   /**
    * 显式思考档。**没给就不发这个字段**——省略不是默认开，也不是默认关
    * 之后再替你写一个 `disabled`。
+   *
+   * `{ type: "enabled", budgetTokens }` 是给定思考预算的那一档（Claude 3.7 / 4 与多数
+   * Anthropic 兼容网关只认这一形）。协议 adapter 负责把它和输出上限协调到对方收得下：
+   * 预算低于对方下限就夹到下限，输出上限不大于预算就往上让出回答的余量。
    */
-  readonly thinking?: "adaptive" | "disabled";
+  readonly thinking?: "adaptive" | "disabled" | ThinkingBudget;
   /**
    * 推理力度。**没给就不发这个字段**——省略不是默认某一档。
    *
@@ -325,7 +335,12 @@ const KNOB_KEYS: Readonly<Record<ModelKnob, keyof ModelParams>> = {
   includeUsage: "includeUsage",
 };
 
-const THINKING_VALUES: ReadonlySet<string> = new Set(["adaptive", "disabled"]);
+function isThinkingValue(value: unknown): boolean {
+  if (value === "adaptive" || value === "disabled") return true;
+  if (typeof value !== "object" || value === null) return false;
+  const { type, budgetTokens } = value as { type?: unknown; budgetTokens?: unknown };
+  return type === "enabled" && Number.isSafeInteger(budgetTokens) && (budgetTokens as number) > 0;
+}
 const REASONING_EFFORT_VALUES: ReadonlySet<string> = new Set(REASONING_EFFORTS);
 
 /**
@@ -359,10 +374,10 @@ export function assertParamsSupported(adapter: ProtocolAdapter, params: ModelPar
         "The request was not sent; nothing was dropped to make it fit.",
     );
   }
-  if (params.thinking !== undefined && !THINKING_VALUES.has(params.thinking)) {
+  if (params.thinking !== undefined && !isThinkingValue(params.thinking)) {
     throw createPrologueError(
       "MODEL_PARAM_UNSUPPORTED",
-      "thinking must be adaptive or disabled. The request was not sent.",
+      'thinking must be adaptive, disabled, or { type: "enabled", budgetTokens } with a positive integer. The request was not sent.',
     );
   }
   if (

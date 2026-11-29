@@ -7,8 +7,7 @@
 import { createPrologueError } from "../../kernel/core/index.js";
 import type { ContextMemoryReference } from "../../context/core/index.js";
 import type { ModelTarget } from "../../model/core/index.js";
-import { inputIdRecord, openingToHistory, steerRecord, type AgentHistoryRecord } from "./compaction-history.js";
-import { offersAcknowledgement } from "./input-handling.js";
+import { openingToHistory, steerRecord, type AgentHistoryRecord } from "./compaction-history.js";
 import type { AgentLoopInput } from "./loop-contract.js";
 import type { RepeatWatch } from "./repeat-notice.js";
 
@@ -77,10 +76,8 @@ export function createModelBoundary(parts: {
       await input.guards.control.waitForSteers();
       if (input.guards.control.shouldStop() || input.run.isCancelled()) return false;
       if (input.guards.control.shouldHaltAtBoundary()) continue;
-      const acknowledging = offersAcknowledgement(input.recipe.toolSpecs());
       for (let steer = input.guards.control.takeSteerInput(); steer !== undefined; ) {
         history.push(steerRecord(steer.text, steer.source));
-        if (acknowledging) history.push(inputIdRecord(steer.steerId));
         // 人给了新指示：重复提醒从头数。
         repeats.noteNewInstruction();
         steer = input.guards.control.takeSteerInput();

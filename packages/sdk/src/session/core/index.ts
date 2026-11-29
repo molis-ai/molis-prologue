@@ -23,7 +23,7 @@ export {
   type ConversationUserMessage,
   type SessionConversation,
 } from "./conversation.js";
-export { projectInputReceipts, type InputHandling, type InputQuestionReceipt, type InputReceipt, type InputReceiptState } from "./input-receipts.js";
+export { projectInputReceipts, type InputQuestionReceipt, type InputReceipt, type InputReceiptState } from "./input-receipts.js";
 export type { InputRef } from "./input-ref.js";
 export {
   DEFAULT_INPUT_QUEUE_LIMITS,
@@ -113,17 +113,6 @@ export {
   type ObjectiveVerdict,
   type SessionObjective,
 } from "./objective.js";
-export {
-  assertAnchorUsable,
-  createInterventionStore,
-  MAX_INTERVENTION_CHARS,
-  weave,
-  type Anchor,
-  type Intervention,
-  type InterventionReceipt,
-  type InterventionState,
-  type InterventionStore,
-} from "./intervene.js";
 
 export { interruptedRuns, closeInterruptedRun, type InterruptedRun, type RunRecoveryOperation, type RunRecoveryView, type SessionRecoveryReport } from "./recovery.js";
 export {

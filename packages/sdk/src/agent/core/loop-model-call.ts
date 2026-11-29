@@ -6,6 +6,7 @@
  */
 
 import {
+  armBoundedTimeout,
   createPrologueError,
   errorFromUnknown,
   fingerprintText,
@@ -39,6 +40,7 @@ import {
 import { repeatNoticeText } from "./repeat-notice.js";
 import { sentHistoryOf, type LoopScope, type TurnState, type TurnStep } from "./loop-state.js";
 import type { ModelRequestObservationContext } from "./loop-contract.js";
+import type { AgentControl } from "./control.js";
 
 import { refreshMemoryHistory } from "./loop-boundary.js";
 
@@ -162,7 +164,7 @@ function createParserEmit(scope: LoopScope, turnState: TurnState): (event: Model
   const startEarly = (call: ToolCall): void => {
     const registration = input.work.invoker.registrationOf?.(call.name);
     if (registration?.effectKind !== "safe-read") return;
-    // 登记明说不提前的不提前：它依赖「这段回复已被留下」（例如处理说明要核读到），流还没结束时这一条还没成立。
+    // 登记明说不提前的不提前：它依赖「这段回复已被留下」（例如要核读到），流还没结束时这一条还没成立。
     if (registration.startsEarly === false) return;
     if (turnState.pending.some((one) => one.id !== call.id && !earlyStarts.has(one.id))) return;
     if (!isToolCallable(input.recipe, call.name)) return;
@@ -282,7 +284,7 @@ function prepareTargetRequest(
   const { input, state } = scope;
   const adapter = input.wire.selectAdapter(target.protocol);
   const prompt = input.recipe.prompt();
-  const tools = input.recipe.requestTools?.() ?? input.recipe.toolSpecs();
+  const tools = input.recipe.toolSpecs();
   const listedTools = input.recipe.listedToolNames?.() ?? [];
   const toolsFingerprint = fingerprintText(stableStringify([tools, listedTools]));
   const staticSystem = prompt.messages
@@ -536,7 +538,7 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
                 remainingMs: callTimeoutMs - ((await input.run.now()).monotonicMs - callStartedMs),
               });
         if (waitMs !== undefined && signal !== undefined) {
-          await waitAnnounced(input.run, { model: target.model, attempt, waitMs, signal, error }, runCancelled);
+          await waitAnnounced(input.run, { model: target.model, attempt, waitMs, signal, error }, runCancelled, input.guards.control);
           if (stopIfHalted(turnState.pending, false)) {
             return "end";
           }
@@ -640,6 +642,7 @@ async function waitAnnounced(
   run: LoopScope["input"]["run"],
   wait: { readonly model: string; readonly attempt: number; readonly waitMs: number; readonly signal: RetrySignal; readonly error: unknown },
   isCancelled: () => boolean,
+  control: Pick<AgentControl, "subscribe">,
 ): Promise<void> {
   const failure = errorFromUnknown(wait.error);
   run.emit({
@@ -652,31 +655,37 @@ async function waitAnnounced(
     why: failure.safeMessage,
     ...(failure.status === undefined ? {} : { status: failure.status }),
   });
-  await sleepUnlessCancelled(wait.waitMs, isCancelled);
+  await sleepUnlessCancelled(wait.waitMs, isCancelled, run.signal, control);
 }
-
-/** 退避中每隔这么久回头看一眼有没有被取消。 */
-const CANCEL_POLL_MS = 20;
 
 /**
  * 退避地等。**取消了就立刻醒**——对方给的 `Retry-After` 可能是五分钟，
  * 人按了停止还要再等五分钟才看到「已取消」，那和没取消没区别。
+ *
+ * **不轮询**：Run 的取消信号一到、或控制面一有变更（停止）就醒，醒了再问一次 `isCancelled`。
+ * **不读钟**，按定时器自己数——Runtime 那口钟在测试里是虚拟的，不会自己往前走。
  */
-async function sleepUnlessCancelled(waitMs: number, isCancelled: () => boolean): Promise<void> {
-  /*
-   * **不读钟，按定时器自己数。**
-   *
-   * 读钟会把这段等待绑在 Runtime 那口钟上，而那口钟在测试里是虚拟的、
-   * 不会自己往前走——真等下去就是死循环。定时器本身就是计时器。
-   */
-  let left = waitMs;
-  while (left > 0 && !isCancelled()) {
-    const slice = Math.min(CANCEL_POLL_MS, left);
-    await new Promise<void>((resolve) => {
-      setTimeout(resolve, slice).unref?.();
+function sleepUnlessCancelled(
+  waitMs: number,
+  isCancelled: () => boolean,
+  signal: AbortSignal | undefined,
+  control: Pick<AgentControl, "subscribe">,
+): Promise<void> {
+  if (waitMs <= 0 || isCancelled() || signal?.aborted === true) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    let unsubscribe: (() => void) | undefined;
+    const finish = (): void => {
+      disarm();
+      signal?.removeEventListener("abort", finish);
+      unsubscribe?.();
+      resolve();
+    };
+    const disarm = armBoundedTimeout(waitMs, finish);
+    signal?.addEventListener("abort", finish, { once: true });
+    unsubscribe = control.subscribe(() => {
+      if (isCancelled()) finish();
     });
-    left -= slice;
-  }
+  });
 }
 
 /**
@@ -712,6 +721,7 @@ async function readRetrySignal(
     dispatched: inspected.dispatched,
     retryable: inspected.retryable,
     retryAfterMs: inspected.retryAfterMs,
+    ...(inspected.unanswered === true ? { unanswered: true } : {}),
   };
 }
 

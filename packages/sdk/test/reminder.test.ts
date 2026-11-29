@@ -14,14 +14,13 @@ const two: readonly Reminder[] = [
 ];
 
 describe("来源是闭集", () => {
-  it("**五种,一个不多**（第五种 `unacknowledged-input` 是输入回执第三刀加的，只附在一批工具的最后一条观察上）", () => {
+  it("**四种,一个不多**", () => {
     // 开成任意字符串的口子，下一步就是有人拿它往模型眼前塞话。
     expect([...REMINDER_KINDS].sort()).toEqual([
       "background",
       "diagnostic",
       "interrupted",
       "skill",
-      "unacknowledged-input",
     ]);
   });
 

@@ -2,13 +2,11 @@ import { DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY, DEFAULT_MEMORY_MODEL_ORIGIN, DE
 import { DEFAULT_INPUT_ORIGINAL_CHARS, DEFAULT_IMAGE_LIMITS, type ImageLimits } from "../../model/core/index.js";
 import {
   boundedTurns,
-  DEFAULT_INPUT_REMINDERS,
   DEFAULT_REPEAT_NOTICE_LIMITS,
   type RepeatNoticeLimits,
-  type InputRemindersConfig,
   DEFAULT_DIAGNOSTIC_COMMANDS,
 } from "../../agent/core/index.js";
-import { DEFAULT_MICRO_COMPACTION, DEFAULT_REMINDER_LIMITS, MAX_INSTRUCTION_CHARS, type MicroCompactionLimits } from "../../context/core/index.js";
+import { DEFAULT_MICRO_COMPACTION, MAX_INSTRUCTION_CHARS, type MicroCompactionLimits } from "../../context/core/index.js";
 import { DEFAULT_DELIVERY_LIMITS, type DeliveryLimits } from "../../delivery/core/index.js";
 import {
   DEFAULT_BACKGROUND_LIMITS,
@@ -65,11 +63,6 @@ export interface ModuleConfig {
     repeatNotice?: Partial<RepeatNoticeLimits>;
     /** 一次自节奏休眠最长多久（毫秒）。默认 10 分钟。 */
     sleep?: Readonly<{ maxMs?: number }>;
-    /**
-     * 读到了却没说明的输入怎么提醒（[第三刀](../../../../../docs/slices/input-handling.md)）。
-     * `max`：每条最多提醒几次（0 = 不提醒也不挡）；`holdFinish`：模型要收工时先挡一次，受同一上限约束。
-     */
-    inputReminders?: Readonly<{ max?: number; holdFinish?: boolean }>;
   }>;
   readonly context?: Readonly<{
     /**
@@ -94,8 +87,8 @@ export interface ModuleConfig {
     /** 超过这个数就把闭集外的工具**只报名字**，形状等模型来取。 */
     deferToolSchemasBeyond?: number;
     /**
-     * 普通提问能等多久。开跑冻结。默认 10 分钟。
-     * 模型参数不能改这个数。
+     * 普通提问能等多久。开跑冻结。**默认不设**：一直等到人答、取消或这一跑结束。
+     * 只有显式配的有限值才计时。模型参数不能改这个数。
      */
     inputWaitTtlMs?: number;
     /**
@@ -208,8 +201,6 @@ export interface ResolvedConfig {
     repeatNotice: RepeatNoticeLimits;
     /** 一次自节奏休眠最长多久。睡着也算这一跑的墙钟。 */
     sleep: Readonly<{ maxMs: number }>;
-    /** 读到了却没说明的输入怎么提醒。默认值归 Agent 模块。 */
-    inputReminders: InputRemindersConfig;
   }>;
   readonly context: Readonly<{
     instructionNames: readonly string[];
@@ -229,8 +220,8 @@ export interface ResolvedConfig {
   readonly tool: Readonly<{
     maxTimeoutMs: number;
     observation: Readonly<{ maxLines: number; maxBytes: number }>;
-    /** 普通提问的存活时间。开跑冻结。 */
-    inputWaitTtlMs: number;
+    /** 普通提问的存活时间。开跑冻结。`undefined` = 不设倒计时。 */
+    inputWaitTtlMs: number | undefined;
     /** `ask-user` 能问的题型。`undefined` = App 没声明，用原来的参数。 */
     askUserQuestionTypes: readonly PendingQuestionType[] | undefined;
     /** 对象引用题能要的种类。`undefined` = App 没列，`refKinds` 是任意字符串。 */
@@ -311,7 +302,6 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
     maxWallClockMs: 15 * 60 * 1000,
     repeatNotice: DEFAULT_REPEAT_NOTICE_LIMITS,
     sleep: Object.freeze({ maxMs: 10 * 60 * 1000 }),
-    inputReminders: DEFAULT_INPUT_REMINDERS,
   }),
   context: Object.freeze({
     instructionNames: Object.freeze(["AGENTS.md", "CLAUDE.md", ".prologue/instructions.md"]),
@@ -336,7 +326,7 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
     observation: Object.freeze({ maxLines: 200, maxBytes: 32 * 1024 }),
     // 默认不延后。见上面那段。
     deferToolSchemasBeyond: undefined,
-    inputWaitTtlMs: 10 * 60 * 1000,
+    inputWaitTtlMs: undefined,
     askUserQuestionTypes: undefined,
     askUserReferenceKinds: undefined,
   }),
@@ -414,7 +404,6 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
         maxTurns: boundedTurns(layer.agent?.maxTurns, resolved.agent.maxTurns),
         repeatNotice: Object.freeze({ ...resolved.agent.repeatNotice, ...strip(layer.agent?.repeatNotice) }),
         sleep: Object.freeze({ ...resolved.agent.sleep, ...strip(layer.agent?.sleep) }),
-        inputReminders: inputReminders(resolved.agent.inputReminders, layer.agent?.inputReminders),
       }),
       context: Object.freeze({
         ...resolved.context,
@@ -425,7 +414,7 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
         ...resolved.tool,
         maxTimeoutMs: toolTimeout(layer.tool?.maxTimeoutMs) ?? resolved.tool.maxTimeoutMs,
         ...strip({ deferToolSchemasBeyond: layer.tool?.deferToolSchemasBeyond }),
-        inputWaitTtlMs: finiteTtl(layer.tool?.inputWaitTtlMs) ?? resolved.tool.inputWaitTtlMs,
+        inputWaitTtlMs: waitTtl(layer.tool?.inputWaitTtlMs, resolved.tool.inputWaitTtlMs),
         askUserQuestionTypes: questionTypes(layer.tool?.askUserQuestionTypes) ?? resolved.tool.askUserQuestionTypes,
         askUserReferenceKinds: referenceKinds(layer.tool?.askUserReferenceKinds) ?? resolved.tool.askUserReferenceKinds,
         observation: Object.freeze({
@@ -511,27 +500,12 @@ function referenceKinds(value: readonly AskUserReferenceKind[] | undefined): rea
     : freezeReferenceKinds(value, (detail) => createPrologueError("RUNTIME_OPTIONS_INVALID", `tool.askUserReferenceKinds ${detail}`));
 }
 
-/** `max` 是 0 到提醒条数上限的整数；`holdFinish` 是布尔。不合法就当场失败，不悄悄夹到范围里。 */
-function inputReminders(base: InputRemindersConfig, layer: { readonly max?: number; readonly holdFinish?: boolean } | undefined): InputRemindersConfig {
-  if (layer === undefined) {
-    return base;
+/** 有限值计时（负数夹到 0）；不是有限数（`Infinity`、`NaN`）是「这一层明说不设倒计时」，盖得住下层的有限值；不给就沿用下层。 */
+function waitTtl(value: number | undefined, below: number | undefined): number | undefined {
+  if (value === undefined) {
+    return below;
   }
-  const max = layer.max ?? base.max;
-  const holdFinish = layer.holdFinish ?? base.holdFinish;
-  if (!Number.isInteger(max) || max < 0 || max > DEFAULT_REMINDER_LIMITS.maxCount || typeof holdFinish !== "boolean") {
-    throw createPrologueError(
-      "RUNTIME_OPTIONS_INVALID",
-      `agent.inputReminders.max is a whole number from 0 to ${String(DEFAULT_REMINDER_LIMITS.maxCount)} and holdFinish is a boolean.`,
-    );
-  }
-  return Object.freeze({ max, holdFinish });
-}
-
-function finiteTtl(value: number | undefined): number | undefined {
-  if (value === undefined || !Number.isFinite(value)) {
-    return undefined;
-  }
-  return Math.max(0, value);
+  return Number.isFinite(value) ? Math.max(0, value) : undefined;
 }
 
 function strip<T extends object>(layer: T | undefined): Partial<T> {

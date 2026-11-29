@@ -25,15 +25,6 @@ const subagent = { ref: ref("subagent"), session: ref("session"), run: ref("run"
 const about = { about: pointer };
 const error: Check = v => isPrologueError(v) && object(v) && text(v.safeMessage) &&
   (v.status === undefined || (natural(v.status) && (v.status as number) >= 400 && (v.status as number) <= 599));
-const inputTarget: Check = v => object(v) && text(v.id) &&
-  (v.kind === "board-node" ? text(v.board) : oneOf("input", "app-ref", "todo", "pending")(v.kind));
-const handling = fields({
-  steerId: text,
-  treatment: oneOf("apply-now", "later-step", "new-task", "needs-clarification", "not-adopted", "answered", "noted", "merged"),
-  targets: list(inputTarget),
-  impacts: list(oneOf("objective", "scope", "priority", "approach", "acceptance", "outputs", "constraint")),
-}, { kind: oneOf("supplement", "correction", "constraint", "request", "question"), note: text });
-
 /** Validate the payload vocabulary at external ledger admission, before trusting a projection.
  * The exhaustive key map makes new event variants require an explicit admission rule.
  */
@@ -64,7 +55,6 @@ const payloads = {
   "steer-applied": fields({ steerId: text }),
   "steer-read": fields({ steerIds: strings, callId: text }),
   "steer-withdrawn": fields({ steerId: text }),
-  "inputs-acknowledged": fields({ items: list(handling) }, { callId: text, toolCallId: text }),
   "tool-call": fields({ call: fields({ id: text, name: text, input: object }) }),
   "tool-result": fields({ callId: text, name: text, text }, {
     outcome: oneOf("returned", "failed"), errorCode: text, resourceRef: ref("resource"),
@@ -102,7 +92,7 @@ const payloads = {
   "subagent-started": fields({ ...subagent, key: text }, { character: text, workspace: text }),
   "subagent-ended": fields({ ...subagent, state: oneOf("completed", "failed", "cancelled") }, { workspace: text }),
   "agent-control": fields({ state: oneOf("running", "pausing", "paused", "sleeping") }, { untilMs: number }),
-  "model-response-repair": fields({ reason: oneOf("tool-not-declared", "output-truncated", "stop-held", "input-unacknowledged") }),
+  "model-response-repair": fields({ reason: oneOf("tool-not-declared", "output-truncated", "stop-held") }),
   "tools-found": fields({ names: strings }),
   "run-recovered": fields({ atMs: number, transcript: oneOf("durable-prefix"),
     operations: list(fields({ effect_id: text, kind: text, summary: text, outcome: oneOf("completed", "failed", "not-dispatched", "unknown") })),
@@ -119,13 +109,21 @@ const payloads = {
 } satisfies Record<ModelEvent["type"], Check>;
 
 /**
- * 退役事件换成现役的：`D-32` 删掉的熔断终态 `circuit-tripped` 读成 `failed`（`RUN_INTERRUPTED`），
- * 旧账和旧导出包照常回放、续跑、导出；别的原样交回。只在读旧账、读导出包时用。
+ * 旧 SDK 写过、这一版已经没有的事件，读旧账和旧导出包时换成现役的那一份；别的原样交回：
+ * - 退役的输入说明账（`inputs-acknowledged` 与它引起的收工挡 `model-response-repair: input-unacknowledged`）
+ *   从来不带权威、也没有投影，直接丢掉；
+ * - `D-32` 删掉的熔断终态 `circuit-tripped` 读成 `failed`（`RUN_INTERRUPTED`），账照常以终态结尾。
+ * 只在读旧账（`deserializeEvents`）、核与导入旧导出包时用。
  */
-export function replaceRetiredEvent(value: unknown): unknown {
-  return object(value) && value.type === "circuit-tripped"
-    ? { type: "failed", error: createPrologueError("RUN_INTERRUPTED", "This run was stopped by a repeat limit that has since been retired; its recorded steps are kept.") }
-    : value;
+export function currentEvents(events: readonly unknown[]): unknown[] {
+  return events.flatMap((value) => {
+    if (!object(value)) return [value];
+    if (value.type === "inputs-acknowledged" || (value.type === "model-response-repair" && value.reason === "input-unacknowledged")) return [];
+    if (value.type === "circuit-tripped") {
+      return [{ type: "failed", error: createPrologueError("RUN_INTERRUPTED", "This run was stopped by a repeat limit that has since been retired; its recorded steps are kept.") }];
+    }
+    return [value];
+  });
 }
 
 export function isModelEvent(value: unknown): value is ModelEvent {

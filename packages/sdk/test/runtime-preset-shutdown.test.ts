@@ -282,7 +282,11 @@ describe("创建与关闭", () => {
     const session = await runtime.sessions.create();
     const now = await runtime.readClock();
     const effects = runtime.effects;
-    const pending = await effects.pendings.open({ kind: "text", why: "Need confirmation", ttlMs: 60_000 }, now);
+    // 属于一跑的等待：那一跑随关机结束，它跟着关（这一步就是要落盘的那一下）。
+    const pending = await effects.pendings.open(
+      { kind: "text", why: "Need confirmation", origin: { session: session.ref.id, run: "run-1" } },
+      now,
+    );
     const waiting = effects.pendings.whenSettled(pending.ref, now);
     await vi.waitFor(() => {
       expect(effects.pendings.hasLiveWaiter(pending.ref)).toBe(true);
@@ -304,5 +308,30 @@ describe("创建与关闭", () => {
     expect((await waiting).pending.state).toBe("cancelled");
     expect(effects.pendings.get(pending.ref)?.state).toBe("cancelled");
     expect(await runtime.shutdown()).toEqual({ cancelled: 0, reconcileRequired: 0 });
+  });
+
+  it("关机不关不属于任何一跑的等待：题在盘上仍开着，重启后照样答得了", async () => {
+    const host = createMemoryHost();
+    const first = await createRuntime({ app: APP, host, preset: "local-agent" });
+    const now = await first.readClock();
+    const effects = first.effects;
+    const pending = await effects.pendings.open({ kind: "text", why: "Name the release" }, now);
+    void effects.pendings.whenSettled(pending.ref, now);
+    await vi.waitFor(() => {
+      expect(effects.pendings.hasLiveWaiter(pending.ref)).toBe(true);
+    });
+    await first.shutdown();
+    expect(effects.pendings.get(pending.ref)?.state).toBe("open");
+    expect(effects.pendings.hasLiveWaiter(pending.ref)).toBe(false);
+
+    const second = await createRuntime({ app: APP, host, preset: "local-agent" });
+    try {
+      const back = await second.restorePendings();
+      expect(back.map((one) => one.ref.id)).toContain(pending.ref.id);
+      const answered = await second.effects.pendings.answer(pending.ref, { kind: "text", text: "1.0" }, await second.readClock());
+      expect(answered.value).toBe("1.0");
+    } finally {
+      await second.shutdown();
+    }
   });
 });
