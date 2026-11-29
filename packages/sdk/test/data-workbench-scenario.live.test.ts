@@ -226,13 +226,11 @@ function dataPack(executors: Record<string, ToolRunner>, extraTools: string[] = 
     executor: name,
     registration: {
       name,
-      version: "1",
       description: `${name} on the data workbench`,
       parameters: { type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false },
       effectKind,
       gate: "broker" as const,
       timeoutMs: 5000,
-      idempotency: "none" as const,
     },
   });
   const names = ["query-result", ...extraTools];
@@ -240,9 +238,7 @@ function dataPack(executors: Record<string, ToolRunner>, extraTools: string[] = 
     executors,
     pack: {
       id: "data-workbench",
-      version: "1.0.0",
-      source: { kind: "app-embedded" },
-      needs: { hostCapabilities: [], executors: names },
+      needs: { hostCapabilities: [] },
       permissions: { tools: names, network: [], paths: [] },
       memory: { scope: "session", write: "deny" },
       roster: [{ role: "analyst", skills: [], writes: false }],

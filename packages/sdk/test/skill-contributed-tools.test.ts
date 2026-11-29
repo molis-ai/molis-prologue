@@ -68,16 +68,15 @@ const invokeGitDelivery = openaiTool("sk1", "invoke-skill", {
 function gitTool(
   name: (typeof GIT_TOOLS)[number],
   effectKind: ToolRegistration["effectKind"],
-): ScenarioPack["tools"][number] {
+): NonNullable<ScenarioPack["tools"]>[number] {
   return {
     registration: {
       name,
-      version: "1",
       description: `${name} contributed by the session pack`,
       parameters: { type: "object", properties: {}, required: [], additionalProperties: false },
       effectKind,
       timeoutMs: 1_000,
-      idempotency: effectKind === "safe-read" ? "pure" : "none",
+      ...(effectKind === "safe-read" ? { idempotent: true } : {}),
     },
     executor: GIT_EXECUTOR,
   };
@@ -86,11 +85,9 @@ function gitTool(
 function gitDeliveryPack(): ScenarioPack {
   return {
     id: "probe.git-delivery",
-    version: "1.0.0",
-    source: { kind: "app-embedded" },
     permissions: { tools: [...GIT_TOOLS], network: [], paths: [] },
     memory: { scope: "session", write: "deny" },
-    needs: { hostCapabilities: [], executors: [GIT_EXECUTOR] },
+    needs: { hostCapabilities: [] },
     roster: [{ role: "planner", skills: [], writes: false }],
     planning: { plannedBy: "planner", planFirst: true },
     config: {},
@@ -106,11 +103,9 @@ function gitDeliveryPack(): ScenarioPack {
 function oneToolPack(tool: string, executor: string): ScenarioPack {
   return {
     id: `probe.${tool}`,
-    version: "1.0.0",
-    source: { kind: "app-embedded" },
     permissions: { tools: [tool], network: [], paths: [] },
     memory: { scope: "session", write: "deny" },
-    needs: { hostCapabilities: [], executors: [executor] },
+    needs: { hostCapabilities: [] },
     roster: [{ role: "planner", skills: [], writes: false }],
     planning: { plannedBy: "planner", planFirst: true },
     config: {},
@@ -118,12 +113,10 @@ function oneToolPack(tool: string, executor: string): ScenarioPack {
       {
         registration: {
           name: tool,
-          version: "1",
           description: "other-session probe",
           parameters: { type: "object", properties: {}, required: [], additionalProperties: false },
           effectKind: "mutate-local",
           timeoutMs: 1_000,
-          idempotency: "none",
         },
         executor,
       },
@@ -594,12 +587,11 @@ describe("Skill 调用使用当前 Run 的有效工具目录", () => {
       });
       runtime.tools.register({
         name: "ghost.tool",
-        version: "1",
         description: "disabled after register",
         parameters: { type: "object", properties: {}, required: [], additionalProperties: false },
         effectKind: "safe-read",
         timeoutMs: 1_000,
-        idempotency: "pure",
+        idempotent: true,
       });
       runtime.tools.setDisabled("ghost.tool", true);
       const session = await bindGitSession(runtime, ran);
@@ -672,12 +664,11 @@ describe("Skill 调用使用当前 Run 的有效工具目录", () => {
     try {
       runtime.tools.register({
         name: "app.inspect",
-        version: "1",
         description: "app contributed",
         parameters: { type: "object", properties: {}, required: [], additionalProperties: false },
         effectKind: "safe-read",
         timeoutMs: 1_000,
-        idempotency: "pure",
+        idempotent: true,
       });
       runtime.skills.register({
         id: "inspect",

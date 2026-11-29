@@ -9,7 +9,7 @@ export {
   type PluginPermissions,
   type PolicyContribution,
   type SkillContribution,
-  type ToolContribution,
+  type ContributedTool,
   type ValidatedManifest,
 } from "./manifest.js";
 export {
@@ -22,7 +22,6 @@ export {
   type InstalledPlugin,
   type PluginInstaller,
   type PluginSource,
-  type ScanVerdict,
 } from "./install.js";
 export {
   createPluginCatalog,

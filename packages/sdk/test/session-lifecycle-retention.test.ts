@@ -149,11 +149,9 @@ describe("Session 生命周期表：闲置即放", () => {
     });
     const makePack = (id: string): ScenarioPack => ({
       id,
-      version: "1.0.0",
-      source: { kind: "app-embedded" },
       permissions: { tools: [`tool-${id}`], network: [], paths: [] },
       memory: { scope: "session", write: "deny" },
-      needs: { hostCapabilities: [], executors: ["exec"] },
+      needs: { hostCapabilities: [] },
       roster: [{ role: "planner", skills: [], writes: false }],
       planning: { plannedBy: "planner", planFirst: true },
       config: {},
@@ -161,12 +159,11 @@ describe("Session 生命周期表：闲置即放", () => {
         {
           registration: {
             name: `tool-${id}`,
-            version: "1",
             description: "temp tool",
             parameters: { type: "object", properties: {}, additionalProperties: false },
             effectKind: "safe-read",
             timeoutMs: 1_000,
-            idempotency: "pure",
+            idempotent: true,
           },
           executor: "exec",
         },
@@ -200,12 +197,11 @@ describe("Session 生命周期表：闲置即放", () => {
         const dyn: DynamicTool = {
           registration: {
             name: "ephemeral-dyn",
-            version: "1",
             description: "dyn",
             parameters: { type: "object", properties: {}, additionalProperties: false },
             effectKind: "safe-read",
             timeoutMs: 1_000,
-            idempotency: "pure",
+            idempotent: true,
           },
           run: async () => ({ text: String(bigPayload.byteLength) }),
         };

@@ -168,14 +168,14 @@ export function admitAgentStart(
   const installed = freezeSessionPackBinding(sessionPacks.get(session.ref.id));
   const dynamicTools = mergeDynamicTools(sessionDynamicTools.get(session.ref.id), startInput.tools, tools.limits);
   if (dynamicTools.length > 0) overlayFrozenToolCatalog(tools.freeze(), dynamicTools.map((one) => one.registration));
-  if (noWorkspace && ((installed?.pack.tools.length ?? 0) > 0 || dynamicTools.length > 0)) {
+  if (noWorkspace && ((installed?.pack.tools?.length ?? 0) > 0 || dynamicTools.length > 0)) {
     throw createPrologueError("AGENT_START_INVALID", "A workspace-free Agent cannot use a Session pack or dynamic tools.");
   }
   const appModeAllowed: readonly string[] = surfaces.list().some((one) => one.open && (one.owner === undefined || one.owner.id === session.ref.id))
     ? [...APP_MODE_SYSTEM_TOOLS, ...APP_MODE_SURFACE_TOOLS] : APP_MODE_SYSTEM_TOOLS;
   if (appMode) {
     const own = new Set([
-      ...(installed?.pack.tools.map((one) => one.registration.name) ?? []),
+      ...(installed?.pack.tools?.map((one) => one.registration.name) ?? []),
       ...dynamicTools.map((one) => one.registration.name),
     ]);
     const allowed = appModeAllowed;

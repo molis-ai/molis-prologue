@@ -3,16 +3,13 @@ import type { EffectKind } from "../../effect-policy/core/index.js";
 import { forbidsSystemShadow } from "./args-schema.js";
 import { SYSTEM_TOOL_NAMES } from "./system.js";
 
-/** 幂等边界。**未声明就是非幂等**，非幂等的结果未知时不自动重做。 */
-export type ToolIdempotency = "pure" | "caller-key" | "none";
-
 /**
  * 一条工具登记。**目录不含 execute**——目录回答「有哪些、什么形状」，
  * 不回答「怎么跑」。列出即执行是这一块明确不学的。
  */
 export interface ToolRegistration {
+  /** 稳定身份。**没有版本号**：同名再登记就是同一样工具，持久授权按它认。 */
   readonly name: string;
-  readonly version: string;
   readonly description: string;
   /** JSON Schema 形状。调用前按它核参数。 */
   readonly parameters: Readonly<Record<string, unknown>>;
@@ -35,7 +32,14 @@ export interface ToolRegistration {
   readonly gate?: "broker" | "owner";
   /** 声明的超时。**只能比 Runtime 硬上限更短**，不能更长。 */
   readonly timeoutMs: number;
-  readonly idempotency: ToolIdempotency;
+  /**
+   * `true` = 同参数就是同一笔：结果回放按参数认，回放是白拿的。
+   *
+   * 不给或 `false` = **非幂等**：每一笔按调用方给的 `idempotencyKey` 认，没给就按这次工具调用的编号
+   * （模型调用编号 + 工具调用编号）认——同一次调用重来回原回执，别的调用参数一样也照跑。
+   * 结果未知时不自动重做。
+   */
+  readonly idempotent?: boolean;
   /**
    * 这次调用**锁住什么**。同一把锁的两个调用不能排在同一波。
    *
@@ -76,15 +80,15 @@ export const DEFAULT_TOOL_LIMITS: ToolCatalogLimits = {
 };
 
 /**
- * 一条登记现在**能不能调**。
+ * 一条登记现在**能不能调**。两态，没有第三档。
  *
  * - `active`：能。
  * - `disabled`：登记还在，但被明确关了。**和「没登记」不是一回事**
  *   ——一个该去打开，一个该去登记。
- * - `tombstoned`：永久退役。**墓碑撤不掉**：撤得掉的话，一个曾经被
- *   撤下的定义可以悄悄复活，而模型那边的历史里还留着它的调用。
+ *
+ * 注销（`unregister`）就是真的拿掉：名字随即空出来，可以重新登记（热重载、重装）。
  */
-type ToolState = "active" | "disabled" | "tombstoned";
+type ToolState = "active" | "disabled";
 
 /** 一条登记加上它现在的状态。**停用的仍在清单里**，只是标着不可调。 */
 interface ToolListing {
@@ -99,10 +103,10 @@ interface ToolListing {
  * 用的是旧形状、后一个用的是新形状，而模型看到的 schema 只有一份。
  */
 export interface FrozenToolCatalog {
-  /** 冻住那一刻能调的那些。停用和墓碑不在里面。 */
+  /** 冻住那一刻能调的那些。停用的不在里面。 */
   list(): readonly ToolRegistration[];
-  /** 按名字加精确版本取。版本对不上、或者当时不可调，就是没有。 */
-  get(name: string, version?: string): ToolRegistration | undefined;
+  /** 按名字取。当时不可调就是没有。 */
+  get(name: string): ToolRegistration | undefined;
   /**
    * 冻住那一刻**登记着但不可调**的，为什么不可调。没登记过就是
    * `undefined`。
@@ -125,6 +129,7 @@ export interface ToolCatalog {
   register(entry: ToolRegistration): ToolRegistration;
   /** 只许改已有的那条，且名字不变。 */
   update(entry: ToolRegistration): ToolRegistration;
+  /** 拿掉这条登记。**名字随即空出来**，之后可以再登记（热重载、重装都靠它）。 */
   unregister(name: string): void;
   /** 只读查询。**返回的东西里没有可执行实现。** 停用的不在里面。 */
   list(): readonly ToolRegistration[];
@@ -138,18 +143,11 @@ export interface ToolCatalog {
    */
   setDisabled(name: string, disabled: boolean): void;
   /**
-   * 立墓碑：这条定义永久退役。**撤不掉。**
-   *
-   * 和停用分开：停用是「现在别用」，墓碑是「这条形状作废了」。撤得掉
-   * 墓碑的话，一个已经退役的定义可以悄悄复活。
-   */
-  tombstone(name: string): void;
-  /**
    * 冻一份快照给这一次 Run。**开跑之后登记表怎么改都不影响这一次。**
    */
   freeze(): FrozenToolCatalog;
-  /** 按名字加精确版本取。版本对不上就是没有。 */
-  get(name: string, version?: string): ToolRegistration | undefined;
+  /** 按名字取。停用的取不出来。 */
+  get(name: string): ToolRegistration | undefined;
   readonly limits: ToolCatalogLimits;
 }
 
@@ -162,14 +160,9 @@ function shapeOf(entry: ToolRegistration): string {
   });
 }
 
-function validateToolEntry(
-  entry: ToolRegistration,
-  limits: ToolCatalogLimits,
-  tombstoned: ReadonlySet<string>,
-  published: Map<string, string>,
-): ToolRegistration {
-  if (entry.name.length < 1 || entry.version.length < 1) {
-    throw createPrologueError("TOOL_REGISTRATION_INVALID", "A tool needs a name and a version.");
+function validateToolEntry(entry: ToolRegistration, limits: ToolCatalogLimits): ToolRegistration {
+  if (entry.name.length < 1) {
+    throw createPrologueError("TOOL_REGISTRATION_INVALID", "A tool needs a name.");
   }
   if (forbidsSystemShadow(entry.name, entry.effectKind)) {
     throw createPrologueError(
@@ -186,23 +179,6 @@ function validateToolEntry(
       `A tool timeout may not exceed the Runtime limit of ${limits.maxTimeoutMs}ms.`,
     );
   }
-  if (tombstoned.has(entry.name)) {
-    throw createPrologueError(
-      "TOOL_REGISTRATION_INVALID",
-      `"${entry.name}" was tombstoned; that definition is retired and cannot come back.`,
-    );
-  }
-  const key = `${entry.name}@${entry.version}`;
-  const shape = shapeOf(entry);
-  const before = published.get(key);
-  if (before !== undefined && before !== shape) {
-    throw createPrologueError(
-      "TOOL_REGISTRATION_INVALID",
-      `Version "${entry.version}" of "${entry.name}" was already published with a different shape; ` +
-        "a version number is a shape fingerprint, not a serial number.",
-    );
-  }
-  published.set(key, shape);
   return Object.freeze({ ...entry, parameters: Object.freeze({ ...entry.parameters }) });
 }
 
@@ -213,8 +189,8 @@ export function validateDynamicToolRegistrations(
   const seen = new Set<string>();
   const validated: ToolRegistration[] = [];
   for (const entry of entries) {
-    if (entry.name.length < 1 || entry.version.length < 1) {
-      throw createPrologueError("TOOL_REGISTRATION_INVALID", "A tool needs a name and a version.");
+    if (entry.name.length < 1) {
+      throw createPrologueError("TOOL_REGISTRATION_INVALID", "A tool needs a name.");
     }
     if (seen.has(entry.name)) {
       throw createPrologueError(
@@ -245,7 +221,7 @@ export function validateDynamicToolRegistrations(
 
 /**
  * Overlay Session- or Run-scoped dynamic tools onto a frozen base catalog without mutating the process-global
- * `ToolCatalog`. Rejects collisions with registered or retired entries in `base` and enforces all catalog invariants.
+ * `ToolCatalog`. Rejects collisions with registered or disabled entries in `base` and enforces all catalog invariants.
  */
 export function overlayFrozenToolCatalog(
   base: FrozenToolCatalog,
@@ -266,17 +242,13 @@ export function overlayFrozenToolCatalog(
   const all = [...base.list(), ...validated].sort((a, b) => a.name.localeCompare(b.name));
   const extraFingerprint = [...validated]
     .sort((a, b) => a.name.localeCompare(b.name))
-    .map((one) => `${one.name}@${one.version}:${shapeOf(one)}`)
+    .map((one) => `${one.name}:${shapeOf(one)}`)
     .join("|");
   return Object.freeze({
     limits: base.limits,
     fingerprint: base.fingerprint.length === 0 ? extraFingerprint : `${base.fingerprint}|${extraFingerprint}`,
     list: () => [...all],
-    get: (name: string, version?: string) => {
-      const held = overlay.get(name);
-      if (held !== undefined) return version === undefined || held.version === version ? held : undefined;
-      return base.get(name, version);
-    },
+    get: (name: string) => overlay.get(name) ?? base.get(name),
     unavailable: (name: string) => (overlay.has(name) ? undefined : base.unavailable(name)),
   });
 }
@@ -284,11 +256,8 @@ export function overlayFrozenToolCatalog(
 export function createToolCatalog(limits: ToolCatalogLimits = DEFAULT_TOOL_LIMITS): ToolCatalog {
   const held = new Map<string, ToolRegistration>();
   const disabled = new Set<string>();
-  const tombstoned = new Set<string>();
-  const published = new Map<string, string>();
 
-  const stateOf = (name: string): ToolState =>
-    tombstoned.has(name) ? "tombstoned" : disabled.has(name) ? "disabled" : "active";
+  const stateOf = (name: string): ToolState => (disabled.has(name) ? "disabled" : "active");
 
   const callable = (): readonly ToolRegistration[] =>
     [...held.entries()]
@@ -296,8 +265,7 @@ export function createToolCatalog(limits: ToolCatalogLimits = DEFAULT_TOOL_LIMIT
       .map(([, entry]) => entry)
       .sort((a, b) => a.name.localeCompare(b.name));
 
-  const check = (entry: ToolRegistration): ToolRegistration =>
-    validateToolEntry(entry, limits, tombstoned, published);
+  const check = (entry: ToolRegistration): ToolRegistration => validateToolEntry(entry, limits);
 
   return {
     limits,
@@ -326,10 +294,6 @@ export function createToolCatalog(limits: ToolCatalogLimits = DEFAULT_TOOL_LIMIT
     unregister(name: string): void {
       held.delete(name);
       disabled.delete(name);
-      /*
-       * **墓碑不跟着撤。** 撤了的话，先立墓碑再摘掉登记，就能拿同一个
-       * 名字重新发布一条新形状——而那正是墓碑要挡住的事。
-       */
     },
 
     list(): readonly ToolRegistration[] {
@@ -346,25 +310,11 @@ export function createToolCatalog(limits: ToolCatalogLimits = DEFAULT_TOOL_LIMIT
       if (!held.has(name)) {
         throw createPrologueError("TOOL_UNKNOWN", `There is no tool named "${name}".`);
       }
-      if (tombstoned.has(name)) {
-        // 墓碑之后没有「再打开」这回事。
-        throw createPrologueError(
-          "TOOL_REGISTRATION_INVALID",
-          `"${name}" was tombstoned; it cannot be enabled or disabled.`,
-        );
-      }
       if (next) {
         disabled.add(name);
       } else {
         disabled.delete(name);
       }
-    },
-
-    tombstone(name: string): void {
-      if (!held.has(name)) {
-        throw createPrologueError("TOOL_UNKNOWN", `There is no tool named "${name}".`);
-      }
-      tombstoned.add(name);
     },
 
     freeze(): FrozenToolCatalog {
@@ -386,39 +336,23 @@ export function createToolCatalog(limits: ToolCatalogLimits = DEFAULT_TOOL_LIMIT
         if (snapshot.has(name)) {
           continue;
         }
-        dark.set(
-          name,
-          stateOf(name) === "tombstoned"
-            ? "it was retired and cannot come back"
-            : "it is registered but currently disabled",
-        );
+        dark.set(name, "it is registered but currently disabled");
       }
       const fingerprint = [...snapshot.values()]
-        .map((one) => `${one.name}@${one.version}`)
+        .map((one) => `${one.name}:${shapeOf(one)}`)
         .join("|");
       return Object.freeze({
         limits,
         fingerprint,
         list: () => [...snapshot.values()],
-        get: (name: string, version?: string) => {
-          const entry = snapshot.get(name);
-          if (entry === undefined) {
-            return undefined;
-          }
-          return version === undefined || entry.version === version ? entry : undefined;
-        },
+        get: (name: string) => snapshot.get(name),
         unavailable: (name: string) => dark.get(name),
       });
     },
 
-    get(name: string, version?: string): ToolRegistration | undefined {
-      const entry = held.get(name);
-      if (entry === undefined || stateOf(name) !== "active") {
-        // 停用的和立了墓碑的**取不出来**：取得出来就等于还能调。
-        return undefined;
-      }
-      // 版本对不上就是没有——不给「差不多那个」。
-      return version === undefined || entry.version === version ? entry : undefined;
+    get(name: string): ToolRegistration | undefined {
+      // 停用的**取不出来**：取得出来就等于还能调。
+      return stateOf(name) === "active" ? held.get(name) : undefined;
     },
   };
 }

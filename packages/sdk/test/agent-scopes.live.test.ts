@@ -82,7 +82,7 @@ it("workspace:none rejects tools, roots, workspace context, subagents and contri
       { agent: { idempotencyKey: "directory", toolNames: [], workingDirectory: "." } }]) {
       await expect(f.runtime.startAgentRun({ ...base, ...change } as never)).rejects.toMatchObject({ code: "AGENT_START_INVALID" });
     }
-    const packed = await f.runtime.sessions.create({ pack: OFFICIAL_CODING_PACK, executors: Object.fromEntries(OFFICIAL_CODING_PACK.needs.executors.map(name => [name, async () => "unused"])) });
+    const packed = await f.runtime.sessions.create({ pack: OFFICIAL_CODING_PACK, executors: Object.fromEntries((OFFICIAL_CODING_PACK.tools ?? []).map(tool => [tool.executor, async () => "unused"])) });
     await expect(f.runtime.startAgentRun({ ...base, session: packed })).rejects.toMatchObject({ code: "AGENT_START_INVALID" });
     await expect(f.runtime.startAgentRun({ session, start: f.start("default"), agent: { idempotencyKey: "default" } } as never)).rejects.toMatchObject({ code: "ROOT_NOT_FOUND" });
     expect(f.workspaceCalls).toEqual([]); expect(f.requests).toEqual([]);
@@ -144,10 +144,10 @@ for (const blocker of ["policy", "hook", "sandbox", "escape"] as const) it(`Buil
 it("two simultaneous granted Sessions retain separate pack executors and effect receipts", async () => {
   const f = await fixture((_body, response, turn) => turn === 0 ? call(response, "builder_checks", {}) : say(response));
   try {
-    const pack: ScenarioPack = { id: "builder", version: "1.0.0", source: { kind: "app-embedded" }, permissions: { tools: ["builder.checks"], network: [], paths: [] },
-      memory: { scope: "session", write: "deny" }, needs: { hostCapabilities: [], executors: ["checks"] }, roster: [{ role: "builder", skills: [], writes: true }],
+    const pack: ScenarioPack = { id: "builder", permissions: { tools: ["builder.checks"], network: [], paths: [] },
+      memory: { scope: "session", write: "deny" }, needs: { hostCapabilities: [] }, roster: [{ role: "builder", skills: [], writes: true }],
       planning: { plannedBy: "builder", planFirst: false }, config: {},
-      tools: [{ executor: "checks", registration: { name: "builder.checks", version: "1", description: "Run builder checks", parameters: { type: "object", properties: {}, additionalProperties: false }, effectKind: "mutate-local", timeoutMs: 1000, idempotency: "pure" } }] };
+      tools: [{ executor: "checks", registration: { name: "builder.checks", description: "Run builder checks", parameters: { type: "object", properties: {}, additionalProperties: false }, effectKind: "mutate-local", timeoutMs: 1000, idempotent: true } }] };
     const calls: string[] = [];
     const sessions = await Promise.all(["a", "b"].map(name => f.runtime.sessions.create({ pack, executors: { checks: async () => { calls.push(name); return `checked ${name}`; } } })));
     const roots = await Promise.all([f.root("a"), f.root("b")]);

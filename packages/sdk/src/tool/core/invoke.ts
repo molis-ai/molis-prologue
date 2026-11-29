@@ -76,7 +76,7 @@ export interface ToolObservation {
 
 export interface ToolCallRequest {
   /**
-   * Correlation only; never permission or an idempotency key.
+   * Correlation, and the default replay key for a non-idempotent tool (with `modelCallId`); never permission.
    *
    * 它会被盖到这一笔副作用的归属上（`EffectOrigin.toolCall`），所以只能是模型回复里的 tool call id，
    * 不能从工具参数里读。
@@ -93,12 +93,11 @@ export interface ToolCallRequest {
    */
   readonly modelCallId?: string;
   readonly name: string;
-  readonly version?: string;
   readonly args: Readonly<Record<string, unknown>>;
   /**
-   * 幂等钥匙。**只有声明 `caller-key` 的工具认它。**
+   * 幂等钥匙。**非幂等工具（`idempotent` 不为 `true`）认它**；不给就按这次工具调用的编号认。
    *
-   * 同一把钥匙同一输入再来一次，回的是**原回执**——不重跑，也不报
+   * 同一把钥匙再来一次，回的是**原回执**——不重跑，也不报
    * 「已经派出过了」。那句报错是给「同一笔被重试」用的，不是给
    * 「调用方明说这是同一次」用的。
    */
@@ -386,7 +385,7 @@ export function createToolInvoker(input: {
         `The "${request.name}" tool exists but is unavailable: ${system.unavailableBecause}.`,
       );
     }
-    const catalogEntry = input.catalog.get(request.name, request.version);
+    const catalogEntry = input.catalog.get(request.name);
     const systemReg = system?.available ? system.registration : undefined;
     const useCatalog =
       catalogEntry !== undefined &&
@@ -401,9 +400,6 @@ export function createToolInvoker(input: {
         );
       }
       throw createPrologueError("TOOL_UNKNOWN", `There is no tool named "${request.name}".`);
-    }
-    if (request.version !== undefined && registration.version !== request.version) {
-      throw createPrologueError("TOOL_UNKNOWN", `No "${request.name}" tool at version ${request.version}.`);
     }
     return { registration, isSystem: !useCatalog };
   };
@@ -597,17 +593,18 @@ export function createToolInvoker(input: {
     }
 
     /*
-     * 幂等回放**按声明的档位**分：
+     * 幂等回放**按声明**分：
      *
-     * - `pure`：同参数同结果，回放是白拿的。
-     * - `caller-key`：调用方明说「这是同一次」，按那把钥匙回放。
-     * - `none`：**每次都是新的一笔**，不回放。
+     * - `idempotent: true`：同参数同结果，回放是白拿的。
+     * - 其余：按钥匙回放——调用方给的 `idempotencyKey`，没给就是这次工具调用的编号。
+     *   同一次调用重来回原回执；别的调用参数一样也是新的一笔。
      *
-     * 三档混成一个的话，`none` 的工具连第二次都调不了：两次参数一样
-     * 就算出同一个指纹，于是第二次撞派出栅栏——而那正是 `none` 不该
-     * 有的行为。
+     * 只按参数认的话，非幂等的工具连第二次都调不了：两次参数一样
+     * 就算出同一个指纹，于是第二次撞派出栅栏。
      */
-    const replayKey = replayKeyFor(registration, request);
+    // 默认钥匙按这一跑划界：调用编号只在一次模型回复里唯一，跨跑会重。
+    const runId = input.origin?.()?.run;
+    const replayKey = replayKeyFor(registration, request, runId);
     if (replayKey !== undefined) {
       const held = replayed.get(replayKey);
       if (held !== undefined) {
@@ -633,29 +630,25 @@ export function createToolInvoker(input: {
         /*
          * 指纹要和回放键**说同一件事**。
          *
-         * - `pure`：参数就是身份，不加东西。
-         * - `caller-key`：加上那把钥匙；**没给钥匙就是每次都新**（加一次性号）。
-         * - `none`：每次都新，加一次性号。
+         * - `idempotent: true`：参数就是身份，不加东西。
+         * - 其余：加上那把钥匙（调用方给的，或这次调用的编号）；**两样都没有就是每次都新**（加一次性号）。
          *
-         * 两层说不一样的话，`caller-key` 换了钥匙的第二次会撞上派出栅栏
+         * 两层说不一样的话，换了钥匙的第二次会撞上派出栅栏
          * ——回放说「这是另一笔」，栅栏说「这是同一笔」。
          *
          * **归属不进来。** 同一笔动作换个角色提仍是同一笔，而这里答的
          * 是「这是不是同一笔」。
          */
         inputFingerprint:
-          `${registration.name}@${registration.version}:${JSON.stringify(Object.entries(args).sort())}` +
+          `${registration.name}:${JSON.stringify(Object.entries(args).sort())}` +
           discriminator,
       };
     };
 
     /** 指纹里那一截「这是不是同一笔」。见下面 `inputFingerprint`。 */
+    const callKey = idempotencyKeyOf(request, runId);
     const discriminator =
-      registration.idempotency === "pure"
-        ? ""
-        : registration.idempotency === "caller-key" && request.idempotencyKey !== undefined
-          ? `:key:${request.idempotencyKey}`
-          : `:${input.newNonce()}`;
+      registration.idempotent === true ? "" : callKey !== undefined ? `:key:${callKey}` : `:${input.newNonce()}`;
     /*
      * 有主人、而且这一次真的走主人：**主人自己送进链**，本块不另起
      * 一笔。两层各准备一笔的话，人批的就不是执行的那笔——一层看到的
@@ -1026,23 +1019,30 @@ function neverDispatched(request: ToolCallRequest): ToolObservation {
 }
 
 /**
+ * 非幂等调用的钥匙：调用方给的 `idempotencyKey`，没给就是**这次工具调用的编号**——这一跑 + 模型调用编号 +
+ * 工具调用编号。工具调用编号只在一次模型回复里唯一（服务商没给 id 时是适配器补的次序号，同一跑里会重），
+ * 所以少了模型调用编号就不拿它当钥匙：没有钥匙就每次都是新的一笔，宁可多跑一次也不把另一笔当成这一笔。
+ */
+function idempotencyKeyOf(request: ToolCallRequest, run: string | undefined): string | undefined {
+  if (request.idempotencyKey !== undefined) return request.idempotencyKey;
+  if (!request.callId || !request.modelCallId) return undefined;
+  return `call:${run ?? ""}:${request.modelCallId}:${request.callId}`;
+}
+
+/**
  * 这次调用的回放键。`undefined` = **不回放**。
  *
- * `pure` 按参数：同参数同结果，回放是白拿的。
- * `caller-key` 按调用方给的钥匙：他明说了「这是同一次」。
- * `none` 不回放：每次都是新的一笔。
+ * `idempotent: true` 按参数：同参数同结果，回放是白拿的。
+ * 其余按钥匙：同一次调用（或调用方明说的同一次）重来回原回执；没有钥匙就不回放。
  */
 function replayKeyFor(
   registration: ToolRegistration,
   request: ToolCallRequest,
+  run: string | undefined,
 ): string | undefined {
-  const stamp = `${registration.name}@${registration.version}`;
-  if (registration.idempotency === "pure") {
-    return `${stamp}:${JSON.stringify(Object.entries(request.args).sort())}`;
+  if (registration.idempotent === true) {
+    return `${registration.name}:${JSON.stringify(Object.entries(request.args).sort())}`;
   }
-  if (registration.idempotency === "caller-key") {
-    // 声明了要钥匙却没给，就没有回放这回事——**不拿参数替他编一把**。
-    return request.idempotencyKey === undefined ? undefined : `${stamp}:key:${request.idempotencyKey}`;
-  }
-  return undefined;
+  const key = idempotencyKeyOf(request, run);
+  return key === undefined ? undefined : `${registration.name}:key:${key}`;
 }

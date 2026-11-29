@@ -1,5 +1,4 @@
-import { createPrologueError } from "../../kernel/core/index.js";
-import { assertPinnedSource, type SkillSource } from "../../skill/core/index.js";
+import { createPrologueError, type PackageSource } from "../../kernel/core/index.js";
 import {
   bindManifest,
   validateManifest,
@@ -15,10 +14,13 @@ import {
  *
  * 两条贯穿全篇：
  *
- * **安装过程零执行 payload。** 取来的是字节，校验的是摘要，映射出来的
+ * **安装过程零执行 payload。** 取来的是字节，映射出来的
  * 是一份数据草稿——从头到尾没有一个地方叫得动包里的代码。净室笔记里
  * 「不学安装时跑脚本『初始化』」说的就是它：那一步跑起来的时候，人还
  * 没看过这包要什么权限。
+ *
+ * **没有签名、发布者信任分级、强制摘要或扫描硬拒门**——那些属于将来的插件市场服务。
+ * 外部插件要直接用本机文件或网络，由消费 App 在安装时问一次、记成长期授权。
  *
  * **失败不得半启用。** 各域登记要么全成，要么一个都不留：登记了一半的
  * Skill 在目录上看得见，调用时才发现它半个身子在外面。
@@ -33,33 +35,23 @@ export type InstallState =
   | "uninstalled";
 
 export interface PluginSource {
+  /** 从哪儿取。插件、场景包、技能共用 `PackageSource`；Git 可以是分支、标签或提交。 */
+  readonly from: PackageSource;
   /**
-   * 从哪儿取。**和 Skill 那一册用同一个类型、同一条钉死规则。**
-   *
-   * 「来源要钉死」是同一件事：本机目录，或者一次**完整 40 位提交**。
-   * 两处各写一份判断的话，哪天放松了其中一处，另一处会安静地继续严着
-   * ——而没有人说得出哪一处才是真的规矩。
+   * 可选的内容摘要。**App 给了才核**：取回来的摘要对不上就不装——那是 App 自己要求的完整性。
+   * 不给就不核。
    */
-  readonly from: SkillSource;
-  /** 期望的内容摘要。**对不上就整包不装。** */
-  readonly digest: string;
+  readonly digest?: string;
 }
 
-/** 取回来的一包。**摘要 + 一份还没校验过的清单。** */
+/** 取回来的一包：一份还没校验过的清单，取包那一层算得出摘要时一起带上。 */
 export interface FetchedPlugin {
-  readonly digest: string;
+  readonly digest?: string;
   readonly manifest: PluginManifest;
-}
-
-/** 扫描器的结论。**App 提供**，SDK 不做杀软。 */
-export interface ScanVerdict {
-  readonly safe: boolean;
-  readonly why: string;
 }
 
 export interface InstalledPlugin {
   readonly id: string;
-  readonly version: string;
   readonly source: PluginSource;
   readonly state: InstallState;
   /** 这一次真的挂上的东西。**停用和卸载之后是空的。** */
@@ -97,13 +89,6 @@ export interface InstallDeps {
    * 它只负责把字节拿回来并读出清单；**不许执行包里任何东西**。
    */
   readonly fetch: (source: PluginSource) => Promise<FetchedPlugin>;
-  /**
-   * 内容扫描。**可选**——App 提供，SDK 不做杀软。
-   *
-   * 签名管来源完整，扫描管内容启发，**不能互相替代**：摘要对得上只
-   * 说明拿到的是发布者发的那一份，不说明那一份是安全的。
-   */
-  readonly scan?: (fetched: FetchedPlugin) => Promise<ScanVerdict>;
   /** 各域登记。启用时按顺序叫，任何一域失败就整包回滚。 */
   readonly registrars: readonly DomainRegistrar[];
 }
@@ -116,9 +101,10 @@ export interface InstallRequest {
 
 export interface PluginInstaller {
   /**
-   * 装。**取 → 校验摘要 → 可选扫描 → 校验清单**，全程零执行。
+   * 装。**取 → （App 给了摘要才核）→ 校验清单**，全程零执行。
    *
    * 装完是 `installed`，**还没启用**——贡献这时一个都还没进各域。
+   * 同一个 `id` 再装一次就是这包回来了：换上新清单，原来启用着的按上次那几个执行器重新挂上。
    */
   install(request: InstallRequest): Promise<InstalledPlugin>;
   /**
@@ -151,12 +137,13 @@ export function createPluginInstaller(deps: InstallDeps): PluginInstaller {
     readonly validated: ValidatedManifest;
     state: InstallState;
     bound: BoundPlugin | undefined;
+    /** 上一次启用时交进来的执行器名。同一个 `id` 重装时按它们重新挂上。 */
+    executors: readonly string[];
   }
   const held = new Map<string, Held>();
 
   const view = (id: string, one: Held): InstalledPlugin => ({
     id,
-    version: one.validated.manifest.version,
     source: one.source,
     state: one.state,
     bound: one.bound,
@@ -185,70 +172,46 @@ export function createPluginInstaller(deps: InstallDeps): PluginInstaller {
 
   return {
     async install(request): Promise<InstalledPlugin> {
-      try {
-        /*
-         * **分支名不算固定来源。**
-         *
-         * 今天装的和明天装的可以是两份完全不同的代码，而摘要和权限
-         * 并集都是照今天那一份算的。判断**借的是 Skill 那一册那条**，
-         * 不在这里另写一遍。
-         */
-        assertPinnedSource(request.source.from);
-      } catch (error) {
-        // 码换成这一册的，理由原样带过来——两样都要，缺一个就不好查。
-        throw createPrologueError(
-          "PLUGIN_INSTALL_FAILED",
-          `That plugin source is not pinned: ${(error as { safeMessage?: string } | undefined)?.safeMessage ?? ""}`,
-        );
-      }
       if (request.cancelled?.() === true) {
         // 开始之前就放弃：**一个字节都没取**，也没有半包要卸。
         throw createPrologueError("CANCELLED", "That install was cancelled before anything was fetched.");
       }
 
       const fetched = await deps.fetch(request.source);
-      if (fetched.digest !== request.source.digest) {
-        /*
-         * **摘要对不上整包不装。**
-         *
-         * 这一步只说明「拿到的是发布者发的那一份」——它不说明那一份
-         * 是安全的，那是扫描那一步的事，两者不能互相替代。
-         */
+      if (request.source.digest !== undefined && fetched.digest !== request.source.digest) {
+        // App 自己要求了这份摘要，对不上就不装。
         throw createPrologueError(
           "PLUGIN_INSTALL_FAILED",
-          "That package's digest does not match the source; nothing was installed.",
+          "That package's digest does not match the one the App asked for; nothing was installed.",
         );
       }
       if (request.cancelled?.() === true) {
         throw createPrologueError("CANCELLED", "That install was cancelled; nothing was registered.");
       }
-      if (deps.scan !== undefined) {
-        const verdict = await deps.scan(fetched);
-        if (!verdict.safe) {
-          // **危险默认拦住。** 扫描器说不安全就是不装。
-          throw createPrologueError(
-            "PLUGIN_INSTALL_FAILED",
-            `That package was refused by the content scanner: ${verdict.why}`,
-          );
-        }
-      }
 
       const validated = validateManifest(fetched.manifest);
       const id = validated.manifest.id;
-      if (held.get(id)?.state === "enabled") {
-        throw createPrologueError(
-          "PLUGIN_INSTALL_FAILED",
-          `"${id}" is enabled; disable it before installing over it.`,
-        );
-      }
+      const previous = held.get(id);
+      /*
+       * **同一个 `id` 重装：平滑接上。** 原来启用着的，先把旧贡献从各域撤下，
+       * 换上新清单后按上次那几个执行器重新挂上。长期授权不归这里管，也就不动。
+       */
+      const wasEnabled = previous?.state === "enabled";
+      if (wasEnabled) await this.disable(id);
       /*
        * 装完是 `installed`，**贡献一个都还没进各域**。
        *
        * 分册那句「安装过程不执行包内代码」的另一半就是它：装 ≠ 启用。
        */
-      const entry: Held = { source: request.source, validated, state: "installed", bound: undefined };
+      const entry: Held = {
+        source: request.source,
+        validated,
+        state: "installed",
+        bound: undefined,
+        executors: previous?.executors ?? [],
+      };
       held.set(id, entry);
-      return view(id, entry);
+      return wasEnabled ? this.enable({ id, executors: entry.executors }) : view(id, entry);
     },
 
     async enable({ id, executors }): Promise<InstalledPlugin> {
@@ -286,6 +249,7 @@ export function createPluginInstaller(deps: InstallDeps): PluginInstaller {
       }
       entry.state = "enabled";
       entry.bound = bound;
+      entry.executors = Object.freeze([...executors]);
       return view(id, entry);
     },
 

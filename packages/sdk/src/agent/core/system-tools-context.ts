@@ -268,8 +268,6 @@ export interface SystemToolInput {
     readonly connection: string;
     readonly tool: string;
     readonly args: Readonly<Record<string, unknown>>;
-    /** 目录里的版本，对 MCP 就是当前形状指纹。外发前要拿它和同一条活会话复验。 */
-    readonly version: string;
     readonly abort?: ToolAbort;
   }) => Promise<string>;
   /** The session this run works in, where one does: what it holds on a task board is "its own". */

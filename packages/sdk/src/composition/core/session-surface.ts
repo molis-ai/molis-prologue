@@ -21,6 +21,8 @@ import {
   importSession,
   openSession,
   purgeSession,
+  readSessionPackId,
+  recordSessionPack,
   planRewind,
   searchSessions,
   type LedgerSlice,
@@ -49,6 +51,7 @@ import type { Runtime } from "./runtime.js";
 import {
   bindSessionPack,
   type PackParameterBranches,
+  type PackResolver,
   type PackRoster,
   type SessionPackBinding,
 } from "../../scenario-pack/core/index.js";
@@ -87,19 +90,44 @@ interface SessionSurfaceDeps {
   readonly sessionPacks: Map<string, SessionPackBinding>;
   readonly sessionDynamicTools: Map<string, readonly DynamicTool[]>;
   readonly toolLimits: ToolCatalogLimits;
+  /** App 在装配时给的：重开记着包身份的会话时，按 `packId` 还原那一包和执行器。不给就不还原。 */
+  readonly packResolver?: PackResolver;
+}
+
+type PackBindOptions = Pick<Parameters<typeof bindSessionPack>[0], "executors" | "parameterBranches">;
+
+function bindPackOn(deps: SessionSurfaceDeps, pack: ScenarioPack, options: PackBindOptions): SessionPackBinding {
+  return bindSessionPack({
+    packs: deps.packs,
+    characters: deps.characters,
+    skillRefOf: deps.skillRefOf,
+    providedExecutorNames: deps.providedExecutorNames,
+    pack,
+    executors: options.executors,
+    parameterBranches: options.parameterBranches,
+  });
+}
+
+/**
+ * 重启后第一次打开一条记着包身份的会话：按 `packId` 问 App 要回那一包和执行器，再绑上。
+ *
+ * **还原不了不拖垮打开**：App 没给 `packResolver`、这一次回 `undefined`、或者绑不上（例如 Host 少了
+ * 这一包要的能力），会话照常打开，只是不带包；之后仍可 `open(ref, { pack })` 显式装。
+ */
+async function restoreSessionPack(deps: SessionSurfaceDeps, ref: ExactRef<"session">): Promise<void> {
+  if (deps.packResolver === undefined) return;
+  const packId = await readSessionPackId(deps.sessionDeps().store, ref);
+  if (packId === undefined) return;
+  try {
+    const resolved = await deps.packResolver(packId);
+    if (resolved !== undefined) deps.sessionPacks.set(ref.id, bindPackOn(deps, resolved.pack, resolved));
+  } catch {
+    // 还原失败只是这一次不带包，不是打不开。
+  }
 }
 
 export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
-  const bindPack = (pack: ScenarioPack, options: Pick<Parameters<typeof bindSessionPack>[0], "executors" | "parameterBranches">): SessionPackBinding =>
-    bindSessionPack({
-      packs: deps.packs,
-      characters: deps.characters,
-      skillRefOf: deps.skillRefOf,
-      providedExecutorNames: deps.providedExecutorNames,
-      pack,
-      executors: options.executors,
-      parameterBranches: options.parameterBranches,
-    });
+  const bindPack = (pack: ScenarioPack, options: PackBindOptions): SessionPackBinding => bindPackOn(deps, pack, options);
   return {
     inspectRecovery: deps.recovery.inspect,
     recoverRun: deps.recovery.close,
@@ -260,7 +288,8 @@ export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
       if (options.ephemeral !== true) assertCapability(deps.report, "storage", "A persisted session");
       const dynamic = options.tools === undefined ? undefined : freezeDynamicTools(options.tools, deps.toolLimits);
       const binding = options.pack === undefined ? undefined : bindPack(options.pack, options);
-      const session = await createSession(deps.sessionDeps(), options);
+      // 落盘的只有包身份，随第一份记录一起写：重启后按它由 App 的 `packResolver` 还原。
+      const session = await createSession(deps.sessionDeps(), { ...options, ...(options.pack === undefined ? {} : { packId: options.pack.id }) });
       if (options.ephemeral !== true) deps.knownSessions.add(session.ref.id);
       if (binding !== undefined) deps.sessionPacks.set(session.ref.id, binding);
       if (dynamic !== undefined) {
@@ -285,7 +314,10 @@ export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
       if (session === undefined) return undefined;
       deps.knownSessions.add(session.ref.id);
       const dynamic = options?.tools === undefined ? undefined : freezeDynamicTools(options.tools, deps.toolLimits);
-      if (options?.pack !== undefined) deps.sessionPacks.set(session.ref.id, bindPack(options.pack, options));
+      if (options?.pack !== undefined) {
+        deps.sessionPacks.set(session.ref.id, bindPack(options.pack, options));
+        await recordSessionPack(deps.sessionDeps().store, session.ref.id, options.pack.id);
+      } else if (!deps.sessionPacks.has(session.ref.id)) await restoreSessionPack(deps, session.ref);
       if (dynamic !== undefined) {
         if (dynamic.length > 0) deps.sessionDynamicTools.set(session.ref.id, dynamic);
         else deps.sessionDynamicTools.delete(session.ref.id);

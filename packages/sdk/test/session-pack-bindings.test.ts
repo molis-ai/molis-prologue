@@ -77,11 +77,9 @@ function oneToolPack(input: {
 }): ScenarioPack {
   return {
     id: input.id,
-    version: "1.0.0",
-    source: { kind: "app-embedded" },
     permissions: { tools: [input.tool], network: [], paths: [] },
     memory: { scope: "session", write: "deny" },
-    needs: { hostCapabilities: [], executors: [input.executor] },
+    needs: { hostCapabilities: [] },
     roster: [{ role: "planner", skills: [], writes: false }],
     planning: { plannedBy: "planner", planFirst: true },
     config: {},
@@ -89,12 +87,11 @@ function oneToolPack(input: {
       {
         registration: {
           name: input.tool,
-          version: "1",
           description: "session-owned executor probe",
           parameters: { type: "object", properties: {}, required: [], additionalProperties: false },
           effectKind: input.effectKind ?? "safe-read",
           timeoutMs: 1_000,
-          idempotency: "pure",
+          idempotent: true,
         },
         executor: input.executor,
       },
@@ -526,7 +523,7 @@ describe("显式重新绑定只影响下一次 Run", () => {
 });
 
 describe("失败不破坏已装绑定，也不泄漏会话", () => {
-  it("**缺执行器 → 这一条失败，另一条的回调和目录还在**", async () => {
+  it("**缺执行器 → 照常建出会话，只是那一样在这一条上不可用；另一条的回调和目录还在**", async () => {
     const ran: string[] = [];
     const pack = oneToolPack({ id: "acme.need", tool: "acme.need-tool", executor: "acme.worker" });
     const runtime = await agentRuntime({
@@ -545,10 +542,9 @@ describe("失败不破坏已装绑定，也不泄漏会话", () => {
         },
       });
       const listedBefore = (await runtime.sessions.list()).sessions.length;
-      const error = await failureAsync(() => runtime.sessions.create({ pack }));
-      expect(error.code).toBe("RUNTIME_MODULE_UNAVAILABLE");
-      expect(error.safeMessage).toContain("acme.worker");
-      expect((await runtime.sessions.list()).sessions).toHaveLength(listedBefore);
+      const sessionB = await runtime.sessions.create({ pack });
+      expect(runtime.sessions.rosterOf(sessionB.ref)).toBeDefined();
+      expect((await runtime.sessions.list()).sessions).toHaveLength(listedBefore + 1);
       expect(runtime.tools.list().map((one) => one.name)).toContain("acme.need-tool");
       await runOnce(runtime, sessionA, "go");
       expect(ran).toEqual(["A"]);
@@ -557,7 +553,7 @@ describe("失败不破坏已装绑定，也不泄漏会话", () => {
     }
   });
 
-  it("**冲突 pack 拒掉，已启用的工具还在**", async () => {
+  it("**同一身份换了声明 → 热重载用最新这份，已启用的工具和原会话的回调都还在**", async () => {
     const ran: string[] = [];
     const runtime = await agentRuntime({
       host: codingHost({ turns: [openaiTool("c1", WIRE["coding.git-status"]), say("ok")] }),
@@ -567,17 +563,14 @@ describe("失败不破坏已装绑定，也不泄漏会话", () => {
         pack: OFFICIAL_CODING_PACK,
         executors: codingExecutors("A", ran),
       });
-      const error = await failureAsync(() =>
-        runtime.sessions.create({
-          pack: {
-            ...OFFICIAL_CODING_PACK,
-            roster: [{ role: "planner", skills: ["other"], writes: false }],
-          },
-          executors: codingExecutors("B", ran),
-        }),
-      );
-      expect(error.code).toBe("SCENARIO_PACK_INVALID");
-      expect((await runtime.sessions.list()).sessions).toHaveLength(1);
+      await runtime.sessions.create({
+        pack: {
+          ...OFFICIAL_CODING_PACK,
+          roster: [{ role: "planner", skills: ["other"], writes: false }],
+        },
+        executors: codingExecutors("B", ran),
+      });
+      expect((await runtime.sessions.list()).sessions).toHaveLength(2);
       expect(runtime.tools.list()).toHaveLength(5);
       await runOnce(runtime, sessionA, "go");
       expect(ran).toEqual(["A:coding.git-status"]);
@@ -650,7 +643,10 @@ describe("失败不破坏已装绑定，也不泄漏会话", () => {
           },
         },
       });
-      const error = await failureAsync(() => runtime.sessions.open(session.ref, { pack }));
+      // 换一个这台 Host 撑不起来的包：绑不上就失败，原来那份绑定不动。
+      const unsupported: ScenarioPack = { ...oneToolPack({ id: "acme.needs-more", tool: "acme.needs-more-tool", executor: "acme.worker" }),
+        needs: { hostCapabilities: ["no-such-capability"] } };
+      const error = await failureAsync(() => runtime.sessions.open(session.ref, { pack: unsupported }));
       expect(error.code).toBe("RUNTIME_MODULE_UNAVAILABLE");
       await runOnce(runtime, session, "go");
       expect(ran).toEqual(["original"]);
@@ -938,6 +934,80 @@ describe("Node Host 真实存储：关掉再 open 原会话并重挂回调", () 
         expect(after.turns[1]?.user[0]?.text).toBe("again");
       } finally {
         await second.shutdown();
+      }
+    } finally {
+      rmSync(store, { recursive: true, force: true });
+      rmSync(project, { recursive: true, force: true });
+    }
+  }, 30_000);
+  it("**重启后不再交包：会话只落盘 packId，`open(ref)` 时按 `packResolver` 还原包和执行器**", async () => {
+    const store = mkdtempSync(join(tmpdir(), "prologue-pack-resolve-"));
+    const project = mkdtempSync(join(tmpdir(), "prologue-pack-resolve-proj-"));
+    writeFileSync(join(project, "a.ts"), "export const a = 1;\n");
+    const ran: string[] = [];
+    const asked: string[] = [];
+    try {
+      const first = await createRuntime({
+        app: APP,
+        host: createNodeHost({ storageRoot: store }),
+        preset: "local-agent",
+        network: { model: true },
+      });
+      const session = await first.sessions.create({ pack: OFFICIAL_CODING_PACK, executors: codingExecutors("first", ran) });
+      const ref = session.ref;
+      await first.shutdown();
+
+      const second = await createRuntime({
+        app: APP,
+        host: withScriptedModel(createNodeHost({ storageRoot: store }), [
+          openaiTool("c1", WIRE["coding.git-status"]),
+          say("restored-done"),
+        ]),
+        preset: "local-agent",
+        network: { model: true },
+        rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
+        packResolver: (packId) => {
+          asked.push(packId);
+          return packId === OFFICIAL_CODING_PACK.id
+            ? { pack: OFFICIAL_CODING_PACK, executors: codingExecutors("restored", ran) }
+            : undefined;
+        },
+      });
+      try {
+        const opened = await second.sessions.open(ref);
+        expect(asked).toEqual([OFFICIAL_CODING_PACK.id]);
+        expect(second.sessions.rosterOf(ref)?.byRole.has("planner")).toBe(true);
+        const cred = await second.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+        const grant = await second.workspace.authorize({ path: project });
+        const started = await second.startAgentRun({
+          session: opened!,
+          rootRef: grant.ref,
+          start: {
+            protocol: "openai-compatible",
+            endpoint: "https://api.example.com/v1/chat/completions",
+            model: "m",
+            credentialRef: cred.ref,
+            messages: [{ role: "user", text: "status please" }],
+          },
+          agent: { idempotencyKey: `resolve-${Math.random()}`, mode: "build" },
+        });
+        const events = await waitTerminal(started.run);
+        expect(events.some((one) => one.type === "tool-result" && one.text.includes("restored ran coding.git-status"))).toBe(true);
+        expect(ran).toEqual(["restored:coding.git-status"]);
+        // 这个进程里已经绑上了：再 open 不会再问一次。
+        await second.sessions.open(ref);
+        expect(asked).toHaveLength(1);
+      } finally {
+        await second.shutdown();
+      }
+
+      // App 没给 `packResolver`：照常打开，只是不带包。
+      const third = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: store }), preset: "local-agent", network: { model: true } });
+      try {
+        expect(await third.sessions.open(ref)).toBeDefined();
+        expect(third.sessions.rosterOf(ref)).toBeUndefined();
+      } finally {
+        await third.shutdown();
       }
     } finally {
       rmSync(store, { recursive: true, force: true });

@@ -10,12 +10,11 @@ import { createMemoryHost } from "../src/testing/api/index.js";
 
 const ENTRY: ToolRegistration = {
   name: "custom",
-  version: "1",
   description: "a custom tool",
   parameters: { type: "object", properties: {}, additionalProperties: false },
   effectKind: "safe-read",
   timeoutMs: 1000,
-  idempotency: "pure",
+  idempotent: true,
 };
 
 function failure(run: () => unknown): PrologueError {
@@ -40,14 +39,13 @@ describe("运行中冻结", () => {
     const frozen = catalog.freeze();
     expect(frozen.get("custom")?.description).toBe("a custom tool");
 
-    // 之后改形状（升了版本号，合法）。
-    catalog.update({ ...ENTRY, version: "2", description: "changed" });
-    catalog.register({ ...ENTRY, name: "added", version: "1" });
+    // 之后改形状（同名热重载，合法）。
+    catalog.update({ ...ENTRY, description: "changed" });
+    catalog.register({ ...ENTRY, name: "added" });
     catalog.setDisabled("custom", true);
 
     // **那一份快照一点没动。**
     expect(frozen.get("custom")?.description).toBe("a custom tool");
-    expect(frozen.get("custom")?.version).toBe("1");
     expect(frozen.list().map((one) => one.name)).toEqual(["custom"]);
     // 新登记的不在里面——它是冻住之后才加的。
     expect(frozen.get("added")).toBeUndefined();
@@ -57,7 +55,7 @@ describe("运行中冻结", () => {
     const catalog = createToolCatalog();
     catalog.register(ENTRY);
     const before = catalog.freeze();
-    catalog.register({ ...ENTRY, name: "added", version: "1" });
+    catalog.register({ ...ENTRY, name: "added" });
     const after = catalog.freeze();
     expect(before.list()).toHaveLength(1);
     expect(after.list()).toHaveLength(2);
@@ -65,11 +63,11 @@ describe("运行中冻结", () => {
     expect(after.fingerprint).not.toBe(before.fingerprint);
   });
 
-  it("快照的指纹认得出名字和版本，不是只数个数", () => {
+  it("快照的指纹认得出名字和形状，不是只数个数", () => {
     const one = createToolCatalog();
     one.register(ENTRY);
     const two = createToolCatalog();
-    two.register({ ...ENTRY, version: "9" });
+    two.register({ ...ENTRY, description: "another shape" });
     expect(one.freeze().fingerprint).not.toBe(two.freeze().fingerprint);
   });
 
@@ -83,7 +81,7 @@ describe("运行中冻结", () => {
   });
 });
 
-describe("停用与墓碑", () => {
+describe("停用", () => {
   it("停用之后调不到，但清单里还看得见", () => {
     const catalog = createToolCatalog();
     catalog.register(ENTRY);
@@ -107,51 +105,29 @@ describe("停用与墓碑", () => {
     expect(failure(() => catalog.setDisabled("never-registered", true)).code).toBe("TOOL_UNKNOWN");
   });
 
-  it("停用能撤，墓碑撤不掉", () => {
+  it("停用能撤", () => {
     const catalog = createToolCatalog();
     catalog.register(ENTRY);
     catalog.setDisabled("custom", true);
     catalog.setDisabled("custom", false);
     expect(catalog.get("custom")).toBeDefined();
-
-    catalog.tombstone("custom");
-    expect(catalog.get("custom")).toBeUndefined();
-    expect(catalog.listWithState()[0]?.state).toBe("tombstoned");
-    // 撤得掉的话，一个已经退役的定义可以悄悄复活。
-    expect(failure(() => catalog.setDisabled("custom", false)).code).toBe(
-      "TOOL_REGISTRATION_INVALID",
-    );
-  });
-
-  it("立了墓碑之后，这个名字不许重新发布", () => {
-    const catalog = createToolCatalog();
-    catalog.register(ENTRY);
-    catalog.tombstone("custom");
-    expect(failure(() => catalog.register({ ...ENTRY, version: "2" })).code).toBe(
-      "TOOL_REGISTRATION_INVALID",
-    );
-  });
-
-  it("先立墓碑再摘登记，也绕不过去", () => {
-    const catalog = createToolCatalog();
-    catalog.register(ENTRY);
-    catalog.tombstone("custom");
-    catalog.unregister("custom");
-    // 墓碑不跟着撤——不然这就是一条重新发布的暗门。
-    expect(failure(() => catalog.register({ ...ENTRY, version: "3" })).code).toBe(
-      "TOOL_REGISTRATION_INVALID",
-    );
   });
 });
 
 /**
- * **版本号是形状指纹，不是流水号。**
- *
- * 同一个版本号指向两套形状之后，模型历史里那条「我调过 custom@1」
- * 就指不回任何确定的形状——回放和审计都成了猜。
+ * **没有版本号，没有墓碑。** 同名就是同一样工具：改形状直接 update，注销之后名字空出来，
+ * 热重载、重装都能再登记。持久授权按稳定的工具名认，不因为换了形状作废。
  */
-describe("版本号不能复用成另一条定义", () => {
-  it("改了形状还用同一个版本号要失败", () => {
+describe("注销释放名字，同名热重载", () => {
+  it("注销之后同一个名字可以重新登记，形状不同也行", () => {
+    const catalog = createToolCatalog();
+    catalog.register(ENTRY);
+    catalog.unregister("custom");
+    expect(catalog.get("custom")).toBeUndefined();
+    expect(catalog.register({ ...ENTRY, description: "different" }).description).toBe("different");
+  });
+
+  it("同名改形状直接 update，不用升什么号", () => {
     const catalog = createToolCatalog();
     catalog.register(ENTRY);
     for (const changed of [
@@ -160,34 +136,17 @@ describe("版本号不能复用成另一条定义", () => {
       { effectKind: "mutate-local" as const },
       { parameters: { type: "object", properties: { x: { type: "string" } } } },
     ]) {
-      const error = failure(() => catalog.update({ ...ENTRY, ...changed }));
-      expect(error.code).toBe("TOOL_REGISTRATION_INVALID");
-      expect(error.safeMessage).toContain("shape fingerprint");
+      expect(catalog.update({ ...ENTRY, ...changed })).toMatchObject(changed);
     }
   });
 
-  it("形状没变，同一个版本号可以再提交一次", () => {
+  it("注销之后停用标记也跟着清掉，重新登记出来就是能调的", () => {
     const catalog = createToolCatalog();
     catalog.register(ENTRY);
-    // 幂等的重复提交不该被当成冲突。
-    expect(catalog.update({ ...ENTRY }).version).toBe("1");
-  });
-
-  it("升了版本号就行", () => {
-    const catalog = createToolCatalog();
-    catalog.register(ENTRY);
-    expect(catalog.update({ ...ENTRY, version: "2", description: "different" }).version).toBe("2");
-  });
-
-  it("摘掉登记也不许把旧版本号改成另一套形状", () => {
-    const catalog = createToolCatalog();
-    catalog.register(ENTRY);
+    catalog.setDisabled("custom", true);
     catalog.unregister("custom");
-    // 摘掉再登记是合法的，但**那个版本号已经被那套形状占了**。
-    expect(failure(() => catalog.register({ ...ENTRY, description: "different" })).code).toBe(
-      "TOOL_REGISTRATION_INVALID",
-    );
-    expect(catalog.register({ ...ENTRY }).version).toBe("1");
+    catalog.register(ENTRY);
+    expect(catalog.get("custom")).toBeDefined();
   });
 });
 
@@ -280,16 +239,16 @@ describe("Run 用的是冻住那一份", () => {
     catalog.register({ ...ENTRY, name: "off" });
     catalog.register({ ...ENTRY, name: "gone" });
     catalog.setDisabled("off", true);
-    catalog.tombstone("gone");
+    catalog.unregister("gone");
     const frozen = catalog.freeze();
 
     // 能调的：没有「为什么不可调」这回事。
     expect(frozen.unavailable(ENTRY.name)).toBeUndefined();
     // 没登记过的：也不是「不可用」，是根本没有。
     expect(frozen.unavailable("never-registered")).toBeUndefined();
-    // 停用的和退役的**分得开**——一个该去打开，一个回不来了。
+    // 停用的是「不可用」；注销了的就是没有了。
     expect(frozen.unavailable("off")).toContain("disabled");
-    expect(frozen.unavailable("gone")).toContain("retired");
+    expect(frozen.unavailable("gone")).toBeUndefined();
   });
 
   it("**冻住之后再停用，不影响已经冻好的那一份**", () => {
@@ -313,5 +272,37 @@ describe("Run 用的是冻住那一份", () => {
     runtime.tools.register({ ...ENTRY, name: "later" });
     // 指纹变了 = 那一刻的目录真的不同了。**证得出「当时用的是哪一套」。**
     expect(runtime.tools.freeze().fingerprint).not.toBe(before);
+  });
+});
+
+describe("持久授权按稳定的工具名认", () => {
+  it("**热重载、加一个可选参数之后，按名字的放行照样生效**", async () => {
+    const runtime = await createRuntime({
+      app: { appId: "prologue.harness", appVersion: "0.1.0" },
+      host: createMemoryHost(),
+      preset: "local-agent",
+      network: { model: true },
+      posture: { sandbox: "workspace-write" },
+      rules: [{ source: "user", effect: "allow", match: { what: "tool", name: "app-write" } }],
+    });
+    const call = async () =>
+      runtime.createToolInvoker().invoke({
+        request: { name: "app-write", args: {} },
+        run: async () => "ran",
+        recheck: () => true,
+        now: await runtime.readClock(),
+      });
+    const { idempotent: _replayable, ...writeEntry } = ENTRY;
+    const WRITE: ToolRegistration = { ...writeEntry, name: "app-write", effectKind: "mutate-local" };
+    runtime.tools.register(WRITE);
+    expect((await call()).text).toContain("ran");
+    // 同名换形状：多了一个可选参数。没有版本号，也就没有什么让那条放行作废。
+    runtime.tools.update({ ...WRITE, parameters: { type: "object", properties: { note: { type: "string" } } } });
+    expect((await call()).text).toContain("ran");
+    // 注销再登记（重装）也一样。
+    runtime.tools.unregister("app-write");
+    runtime.tools.register(WRITE);
+    expect((await call()).text).toContain("ran");
+    await runtime.shutdown();
   });
 });

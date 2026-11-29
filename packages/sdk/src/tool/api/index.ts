@@ -18,7 +18,6 @@ export type {
   ToolCallRequest,
   ToolCatalog,
   ToolCatalogLimits,
-  ToolIdempotency,
   ToolInvoker,
   ToolObservation,
   ToolRegistration,

@@ -3,15 +3,11 @@ import {
   CODING_EXECUTORS,
   createRuntime,
   OFFICIAL_CODING_PACK,
-  type PrologueError,
   type ScenarioPack,
   type ToolRunner,
 } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
-/*
- * 直接调那一步。**不经 `sessions.create`**——包那一侧先校验了一次
- * 规划者，走那条路永远到不了这一步自己的检查。
- */
+// 直接调落成档案那一步，不经 `sessions.create`。
 import { registerPackRoster } from "../src/scenario-pack/core/session-bindings.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
@@ -23,14 +19,6 @@ const EXECUTORS: Readonly<Record<string, ToolRunner>> = {
   [CODING_EXECUTORS.notebook]: nothing,
   [CODING_EXECUTORS.formatter]: nothing,
 };
-
-const failureAsync = (go: () => Promise<unknown>): Promise<PrologueError> =>
-  go().then(
-    () => {
-      throw new Error("expected a failure");
-    },
-    (error: unknown) => error as PrologueError,
-  );
 
 async function ready() {
   return createRuntime({
@@ -108,7 +96,7 @@ describe("场景包的舰队落成档案", () => {
       ...OFFICIAL_CODING_PACK,
       id: "acme.other-pack",
       tools: [],
-      needs: { hostCapabilities: [], executors: [] },
+      needs: { hostCapabilities: [] },
       permissions: { tools: [], network: [], paths: [] },
       roster: [{ role: "planner", skills: [], writes: true }],
       planning: { plannedBy: "planner", planFirst: true },
@@ -124,20 +112,30 @@ describe("场景包的舰队落成档案", () => {
     await runtime.shutdown();
   });
 
-  it("**规划者一定是舰队里的一个**", async () => {
+  it("**规划者对不上舰队里任何一槽：照常绑上，只是没有指定规划者**", async () => {
     const runtime = await ready();
     const wrong: ScenarioPack = {
       ...OFFICIAL_CODING_PACK,
       id: "acme.bad-plan",
       tools: [],
-      needs: { hostCapabilities: [], executors: [] },
-      permissions: { tools: [], network: [], paths: [] },
+      needs: { hostCapabilities: [] },
       roster: [{ role: "worker", skills: [], writes: false }],
       planning: { plannedBy: "nobody", planFirst: true },
     };
-    expect((await failureAsync(() => runtime.sessions.create({ pack: wrong }))).code).toBe(
-      "SCENARIO_PACK_INVALID",
-    );
+    const session = await runtime.sessions.create({ pack: wrong });
+    const roster = runtime.sessions.rosterOf(session.ref);
+    expect(roster?.plannedBy).toBeUndefined();
+    expect([...(roster?.byRole.keys() ?? [])]).toEqual(["worker"]);
+    await runtime.shutdown();
+  });
+
+  it("**不带舰队的包也绑得上：舰队是空的，默认先计划**", async () => {
+    const runtime = await ready();
+    const session = await runtime.sessions.create({ pack: { id: "acme.no-roster" } });
+    const roster = runtime.sessions.rosterOf(session.ref);
+    expect(roster?.byRole.size).toBe(0);
+    expect(roster?.plannedBy).toBeUndefined();
+    expect(roster?.planFirst).toBe(true);
     await runtime.shutdown();
   });
 
@@ -200,31 +198,6 @@ describe("场景包的舰队落成档案", () => {
  * 而那等于让一个不在舰队里的名字冒充成档案引用往下走。
  */
 describe("舰队落成那一步自己也站得住", () => {
-  it("**规划者不在舰队里：当场失败，不留半份档案**", async () => {
-    const runtime = await ready();
-    const wrong: ScenarioPack = {
-      ...OFFICIAL_CODING_PACK,
-      id: "acme.direct-bad",
-      roster: [{ role: "worker", skills: [], writes: false }],
-      planning: { plannedBy: "nobody", planFirst: true },
-    };
-    const failed = (() => {
-      try {
-        registerPackRoster({
-          pack: wrong,
-          characters: runtime.characters,
-          skillRefOf: () => undefined,
-        });
-        return undefined;
-      } catch (error) {
-        return error as PrologueError;
-      }
-    })();
-    expect(failed?.code).toBe("SCENARIO_PACK_INVALID");
-    expect(failed?.message).toContain("nobody");
-    await runtime.shutdown();
-  });
-
   it("**同一个包绑第二条会话：档案更新，不是当场失败**", async () => {
     /*
      * `create` 撞到同名会抛。跳过也不行——跳过会让改过 roster 的新版本
@@ -235,7 +208,7 @@ describe("舰队落成那一步自己也站得住", () => {
       ...OFFICIAL_CODING_PACK,
       id: "acme.rebind",
       tools: [],
-      needs: { hostCapabilities: [], executors: [] },
+      needs: { hostCapabilities: [] },
       permissions: { tools: [], network: [], paths: [] },
       roster: [{ role: "worker", skills: [], writes: false }],
       planning: { plannedBy: "worker", planFirst: true },
@@ -284,7 +257,7 @@ describe("包说的「先不先计划」生效", () => {
     ...OFFICIAL_CODING_PACK,
     id,
     tools: [],
-    needs: { hostCapabilities: [], executors: [] },
+    needs: { hostCapabilities: [] },
     permissions: { tools: [], network: [], paths: [] },
     roster: [{ role: "worker", skills: [], writes: true }],
     planning: { plannedBy: "worker", planFirst },

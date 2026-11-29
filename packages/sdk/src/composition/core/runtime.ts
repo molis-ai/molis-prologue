@@ -67,7 +67,7 @@ import type { StdioServerSpec } from "../../mcp/plugin/stdio.js";
 import type { HttpServerSpec } from "../../mcp/plugin/http.js";
 import type { HookBus } from "../../hooks/core/index.js";
 import type { ScenarioPack } from "../../scenario-pack/core/index.js";
-import type { PackParameterBranches, PackRoster } from "../../scenario-pack/core/index.js";
+import type { PackParameterBranches, PackResolver, PackRoster } from "../../scenario-pack/core/index.js";
 import type {
   UsageBudget,
   UsageEntry,
@@ -937,16 +937,13 @@ export interface Runtime {
      * 之上），贡献的工具进**同一本目录**、走同一道门，`skills` 进这
      * 一次的可见名单，`rules` 只能加严。
      *
-     * **缺什么在这一刻就失败**：包形状不合法、Host 少了它要的能力、
-     * 声明的执行器一个都没提供——都在这里抛，不等跑起来才炸。
+     * **缺 Host 能力在这一刻就失败**：Host 少了它要的能力就在这里抛，不等跑起来才炸。
      *
-     * **不落盘。** 包声明的每个工具都指着一个执行器名字，而执行器是
-     * 活对象、存不进记录里（`PackRegistry` 自己写着「重启之后要再提供
-     * 一次」）。存了包却存不了执行器，重启后就是一条装着包、工具却
-     * 全部不可调的会话——比不存更让人糊涂。所以重启后要再装一次。
+     * **只落盘包身份（`packId`）。** 声明和执行器是活对象，重启后第一次 `open(ref)` 时由 App 装配时给的
+     * `packResolver` 按 `packId` 还原；没给就是重启后不带包，要再装一次。
      *
-     * 这一条会话必须**自己**提供声明的执行器；另一条会话给了同名的
-     * 不算。缺了就在这一刻整体失败，不留下半截绑定。
+     * 执行器只认这一条会话**自己**给的；另一条会话给了同名的不算。缺了哪一样，
+     * 只是那一样工具调用时报 `TOOL_UNAVAILABLE`，整包照常绑上。
      */
     create(options?: {
       readonly ephemeral?: boolean;
@@ -954,7 +951,7 @@ export interface Runtime {
       /**
        * 包声明的那些执行器，按名字给实现。
        *
-       * 只属于这一条会话。缺了当前这条所需的，create 整体失败。
+       * 只属于这一条会话。缺了哪一样，只是那一样工具不可用。
        */
       readonly executors?: Readonly<Record<string, ToolRunner>>;
       /**
@@ -973,9 +970,9 @@ export interface Runtime {
      * 按精确引用打开。异应用和已清除的都返回 `undefined`。
      *
      * 第二个参数可把原来的包和新的回调交回这条会话：身份和历史不变，
-     * 不新建、不迁移。没给 options 时保持当前进程已装的绑定；明确给了
-     * `pack` 才在依赖都站住之后原子替换对下一次 Run 的绑定。没找到人
-     * 不登记包或执行器。
+     * 不新建、不迁移。没给 `pack` 时保持当前进程已装的绑定；这个进程里还没绑过、
+     * 会话又记着包身份，就按 `packResolver` 还原。明确给了 `pack` 才在依赖都站住之后
+     * 原子替换对下一次 Run 的绑定，并记下新的包身份。没找到人不登记包或执行器。
      */
     open(
       ref: ExactRef<"session">,
@@ -1287,6 +1284,11 @@ export interface CreateRuntimeInput {
   readonly onQueuedWork?: (task: QueuedTask) => Promise<void>;
   /** 可选的向量召回后端。**不装就退关键词，而且回执如实说没向量化。** */
   readonly vectorRecall?: VectorBackend;
+  /**
+   * 重启后还原会话的场景包。会话只落盘包身份（`packId`），重开（`sessions.open(ref)` 不带 `pack`）时
+   * 按它问这里要回那一包和这条会话的执行器。不给、或回 `undefined`，会话照常打开，只是不带包。
+   */
+  readonly packResolver?: PackResolver;
   /** One counter for actual context wrappers, compaction and per-request memory limits. */
   readonly contextTokenCounter?: TokenCounter;
   /** Versioned App policy and durable undo journal; no assistant-reply automation. */

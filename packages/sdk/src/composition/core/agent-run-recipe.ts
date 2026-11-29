@@ -140,7 +140,7 @@ function buildBranchResolver(
   installed: AgentLaunch["installed"],
   dynamicTools: AgentLaunch["dynamicTools"],
 ): ((name: string) => ReturnType<PackParameterBranches>) | undefined {
-  const own = new Set(installed?.pack.tools.map((one) => one.registration.name) ?? []);
+  const own = new Set(installed?.pack.tools?.map((one) => one.registration.name) ?? []);
   const dynamicBranches = new Map(
     dynamicTools.filter((one) => one.parameterBranches !== undefined).map((one) => [one.registration.name, one.parameterBranches!]),
   );
@@ -276,7 +276,7 @@ export function freezeAgentRecipe(
   }
   if (appMode) {
     const own = new Set([
-      ...(installed?.pack.tools.map((one) => one.registration.name) ?? []),
+      ...(installed?.pack.tools?.map((one) => one.registration.name) ?? []),
       ...dynamicTools.map((one) => one.registration.name),
     ]);
     if ((profile?.input.skills?.length ?? 0) > 0 || (profile?.input.mcp?.length ?? 0) > 0 ||

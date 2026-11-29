@@ -1,7 +1,7 @@
 # 公开入口导出的名字与种类（packages/sdk/test/public-surface.test.ts 生成）。
 # 变了要有意更新：pnpm exec vitest run packages/sdk/test/public-surface.test.ts -u
 
-== .  (src/index.ts, 1242 个) ==
+== .  (src/index.ts, 1243 个) ==
 type AcceptanceCheck
 type AcceptanceOutcome
 type AcceptanceRule
@@ -139,6 +139,7 @@ type ContinuationClaim
 type ContinuationStartAnswer
 type ContinuationStartRequest
 type ContinuationState
+type ContributedTool
 type ConversationFact
 type ConversationHistoryMessage
 type ConversationHistorySource
@@ -556,10 +557,12 @@ type PackMemory
 type PackNeeds
 type PackParameterBranches
 type PackRegistry
+type PackResolution
+type PackResolver
 type PackRoster
-type PackSource
 type PackState
 type PackTool
+type PackageSource
 type ParseLimits
 type ParsedDocument
 type PatchPlan
@@ -715,7 +718,6 @@ type SandboxGrants
 type SandboxPathGrant
 type SandboxPosture
 type ScanFinding
-type ScanVerdict
 type ScenarioPack
 type ScheduleLimits
 type ScheduleRun
@@ -867,7 +869,6 @@ type ToolAbort
 type ToolCall
 type ToolCallRequest
 type ToolCatalog
-type ToolContribution
 type ToolInvoker
 type ToolObservation
 type ToolRegistration

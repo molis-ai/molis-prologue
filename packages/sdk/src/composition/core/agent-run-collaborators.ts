@@ -421,7 +421,7 @@ function childPackSharing(
       if (dynamic.length > 0) sessionDynamicTools.set(childSessionId, dynamic);
     },
     tools: () => [
-      ...(held()?.pack.tools.map((tool) => tool.registration.name) ?? []),
+      ...(held()?.pack.tools?.map((tool) => tool.registration.name) ?? []),
       ...heldDynamic().map((tool) => tool.registration.name),
     ],
     toolEffects: () => {

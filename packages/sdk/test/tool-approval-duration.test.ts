@@ -19,23 +19,19 @@ const EXPLICIT_TTL_MS = 50;
 
 const BROKER: ToolRegistration = {
   name: "brokered",
-  version: "1",
   description: "broker-gated mutating tool",
   parameters: { type: "object", properties: {}, additionalProperties: true },
   effectKind: "mutate-local",
   timeoutMs: EXEC_MS,
-  idempotency: "none",
   gate: "broker",
 };
 
 const OWN: ToolRegistration = {
   name: "own",
-  version: "1",
   description: "owner-gated mutating tool",
   parameters: { type: "object", properties: {}, additionalProperties: true },
   effectKind: "mutate-local",
   timeoutMs: EXEC_MS,
-  idempotency: "none",
   gate: "owner",
 };
 

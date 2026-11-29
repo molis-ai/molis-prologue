@@ -125,26 +125,20 @@ export function toolRegistrationsFrom(
   limits: { readonly timeoutMs: number },
 ): readonly {
   readonly name: string;
-  readonly version: string;
   readonly description: string;
   readonly parameters: Readonly<Record<string, unknown>>;
   readonly effectKind: "mutate-external";
   readonly timeoutMs: number;
-  readonly idempotency: "none";
 }[] {
   return snapshot.tools.map((tool) => ({
     name: `${MCP_TOOL_PREFIX}${snapshot.connectionRef.id}/${tool.name}`,
-    // 版本就是形状指纹。**对方改了形状，版本就变**——于是按精确版本
-    // 取的调用方会立刻看出来，而不是拿旧理解去操作新接口。
-    version: tool.shapeFingerprint,
     description: tool.description,
     // Keep every value constraint; transport/default annotations stay in the raw snapshot and fingerprint.
     parameters: mcpToolInputSchema(tool.inputShape),
     effectKind: "mutate-external" as const,
-    timeoutMs: limits.timeoutMs,
-    // 对方幂等不幂等我们不知道，所以声明「没有保证」。
+    // 对方幂等不幂等我们不知道，所以不声明 `idempotent`。
     // **未知不能当成幂等**——当成幂等就会在结果未知时自动重放，
     // 而那一次可能已经在对方那边生效了。
-    idempotency: "none" as const,
+    timeoutMs: limits.timeoutMs,
   }));
 }

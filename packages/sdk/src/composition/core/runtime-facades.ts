@@ -181,6 +181,7 @@ export function runtimeSessions(scope: Pick<
     sessionPacks,
     sessionDynamicTools,
     toolLimits: tools.limits,
+    ...(input.packResolver === undefined ? {} : { packResolver: input.packResolver }),
   });
 }
 

@@ -130,7 +130,7 @@ export function wireToolRunner(
    */
   const runSignal: { current: AbortSignal | undefined } = { current: undefined };
   const dynamicChecker = dynamicTools.find((one) => one.afterWriteCheck === true);
-  const declaredChecker = installed?.pack.tools.find((one) => one.afterWriteCheck === true);
+  const declaredChecker = installed?.pack.tools?.find((one) => one.afterWriteCheck === true);
   const checkerReg = dynamicChecker?.registration ?? (declaredChecker !== undefined && !noWorkspace &&
     (!appMode && (runTool !== undefined || runtimeToolRunner !== undefined) || installed?.executors.has(declaredChecker.executor) === true)
     ? declaredChecker.registration : undefined);
@@ -553,7 +553,7 @@ export function wireToolRunner(
     if (!appMode && runtimeToolRunner !== undefined) return runtimeToolRunner(callInput);
     const dynamic = dynamicByName.get(callInput.registration.name);
     if (dynamic !== undefined) return dynamic.run(callInput);
-    const contributed = installed?.pack.tools.find(
+    const contributed = installed?.pack.tools?.find(
       (one) => one.registration.name === callInput.registration.name,
     );
     if (installed === undefined || contributed === undefined) {

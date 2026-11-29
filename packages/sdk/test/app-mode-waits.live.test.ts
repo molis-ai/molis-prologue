@@ -9,12 +9,11 @@ import { createNodeHost } from "../src/node.js";
 type Request = { tools?: Array<{ function: { name: string } }>; messages: unknown[] };
 const waitArgs = { on: [{ kind: "external", checker: "connection@1", params: { id: "account-1" } }], reason: "本人接入后继续原任务" };
 const pack: ScenarioPack = {
-  id: "connection-business", version: "1.0.0", source: { kind: "app-embedded" },
-  needs: { hostCapabilities: [], executors: ["lookup"] }, permissions: { tools: ["lookup"], network: [], paths: [] },
+  id: "connection-business", needs: { hostCapabilities: [] }, permissions: { tools: ["lookup"], network: [], paths: [] },
   memory: { scope: "session", write: "deny" }, roster: [{ role: "assistant", skills: [], writes: false }],
   planning: { plannedBy: "assistant", planFirst: false }, config: {},
-  tools: [{ executor: "lookup", registration: { name: "lookup", version: "1", description: "Read the connected account",
-    parameters: { type: "object", properties: {}, additionalProperties: false }, effectKind: "safe-read", gate: "broker", timeoutMs: 5000, idempotency: "none" } }],
+  tools: [{ executor: "lookup", registration: { name: "lookup", description: "Read the connected account",
+    parameters: { type: "object", properties: {}, additionalProperties: false }, effectKind: "safe-read", gate: "broker", timeoutMs: 5000 } }],
 };
 function respond(response: ServerResponse, turn: number, args: object) {
   const delta = turn === 0 || turn === 2

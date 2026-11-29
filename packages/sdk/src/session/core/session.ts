@@ -922,7 +922,7 @@ function terminalStateOf(events: readonly ModelEvent[]): TerminalRunState {
 
 export async function createSession(
   deps: SessionDeps,
-  options: { readonly ephemeral?: boolean } = {},
+  options: { readonly ephemeral?: boolean; readonly packId?: string } = {},
   id = deps.newId(),
 ): Promise<Session> {
   deps.assertMutable?.();
@@ -943,7 +943,7 @@ export async function createSession(
     kind: SESSION_KIND,
     id,
     expectedVersion: 0,
-    metadata: encodeMetadata({ state: "active" } satisfies Persisted),
+    metadata: encodeMetadata({ state: "active", ...(options.packId === undefined ? {} : { pack: { id: options.packId } }) } satisfies Persisted),
     secureBody: secureBodyFor(id),
   });
   return makeSession(deps, {

@@ -33,7 +33,7 @@ async function setup() {
   return { home, runtime, root, invoke };
 }
 
-it("MSA-01 MSA-02 MSA-03: HTTP annotations preserve raw shape, strict rejection, exact dispatch and refresh drift", async () => {
+it("MSA-01 MSA-02 MSA-03: HTTP annotations preserve raw shape, strict rejection, exact dispatch and refresh validates against the live shape", async () => {
   const { home, runtime, invoke } = await setup();
   let schema = shape();
   const calls: Record<string, unknown>[] = [];
@@ -70,14 +70,15 @@ it("MSA-01 MSA-02 MSA-03: HTTP annotations preserve raw shape, strict rejection,
     schema = shape("repository-owner");
     await runtime.refreshMcp({ ref: connection.ref });
     expect(runtime.mcp.snapshotOf(connection.ref).tools[0]!.shapeFingerprint).not.toBe(before);
-    await expect(invoke(old, valid)).rejects.toMatchObject({ code: "MCP_SHAPE_DRIFTED" });
-    expect(calls).toEqual([valid]);
+    // 形状变了不再整条硬拒：按活会话里这一刻的形状核参数，对得上就照常调。
+    expect(JSON.stringify(await invoke(old, valid))).toContain("read");
+    expect(calls).toEqual([valid, valid]);
     runtime.adoptMcpTools(connection.ref);
     await invoke(runtime.createToolInvoker(), valid);
-    expect(calls).toEqual([valid, valid]);
+    expect(calls).toEqual([valid, valid, valid]);
     runtime.mcp.setEnabled(connection.ref, false);
     await expect(invoke(runtime.createToolInvoker(), valid)).rejects.toBeDefined();
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(3);
   } finally { await runtime.shutdown(); server.closeAllConnections(); server.close(); rmSync(home, { recursive: true, force: true }); }
 }, 30_000);
 

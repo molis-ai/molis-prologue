@@ -425,7 +425,6 @@ writeFileSync('late.txt', '1');
     const mutator = runtime.createMutator({ rootRef: grant.ref, mode: "build" });
     runtime.tools.register({
       name: "slow-run",
-      version: "1",
       description: "run a long command",
       parameters: {
         type: "object",
@@ -435,7 +434,6 @@ writeFileSync('late.txt', '1');
       },
       effectKind: "mutate-external",
       timeoutMs: 200,
-      idempotency: "none",
       gate: "owner",
     });
     const invoker = runtime.createToolInvoker();

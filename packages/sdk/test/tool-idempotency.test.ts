@@ -4,15 +4,13 @@ import { createMemoryHost } from "../src/testing/api/index.js";
 
 const BASE: ToolRegistration = {
   name: "t",
-  version: "1",
   description: "does a thing",
   parameters: { type: "object", properties: {}, additionalProperties: true },
   effectKind: "mutate-local",
   timeoutMs: 1000,
-  idempotency: "none",
 };
 
-async function ready(idempotency: ToolRegistration["idempotency"]) {
+async function ready(idempotent?: boolean) {
   const runtime = await createRuntime({
     app: { appId: "prologue.harness", appVersion: "0.1.0" },
     host: createMemoryHost(),
@@ -21,13 +19,18 @@ async function ready(idempotency: ToolRegistration["idempotency"]) {
     posture: { sandbox: "workspace-write" },
     rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
   });
-  runtime.tools.register({ ...BASE, idempotency });
+  runtime.tools.register({ ...BASE, ...(idempotent === undefined ? {} : { idempotent }) });
   const invoker = runtime.createToolInvoker();
   const ran: string[] = [];
   const now = await runtime.readClock();
-  const call = (args: Record<string, unknown> = {}, idempotencyKey?: string) =>
+  const call = (args: Record<string, unknown> = {}, idempotencyKey?: string, callId?: string) =>
     invoker.invoke({
-      request: { name: "t", args, ...(idempotencyKey === undefined ? {} : { idempotencyKey }) },
+      request: {
+        name: "t",
+        args,
+        ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
+        ...(callId === undefined ? {} : { callId, modelCallId: "m-1" }),
+      },
       run: async () => {
         ran.push("ran");
         return `result ${ran.length}`;
@@ -39,12 +42,12 @@ async function ready(idempotency: ToolRegistration["idempotency"]) {
 }
 
 /**
- * 幂等**按声明的档位**分。三档混成一个的话，`none` 的工具连第二次
- * 都调不了：两次参数一样就算出同一个指纹，第二次撞派出栅栏。
+ * 幂等只有一个开关：`idempotent: true` 按参数回放；其余按钥匙（调用方给的，或这次调用的编号）回放。
+ * 只按参数认的话，非幂等的工具连第二次都调不了：两次参数一样就算出同一个指纹，第二次撞派出栅栏。
  */
 describe("幂等回放", () => {
-  it("`pure`：同参数再来只回原回执，不重跑", async () => {
-    const { call, ran } = await ready("pure");
+  it("`idempotent: true`：同参数再来只回原回执，不重跑", async () => {
+    const { call, ran } = await ready(true);
     const first = await call({ x: 1 });
     const again = await call({ x: 1 });
     expect(again.text).toBe(first.text);
@@ -52,41 +55,45 @@ describe("幂等回放", () => {
     expect(ran).toHaveLength(1);
   });
 
-  it("`pure`：换了参数就是另一笔", async () => {
-    const { call, ran } = await ready("pure");
+  it("`idempotent: true`：换了参数就是另一笔", async () => {
+    const { call, ran } = await ready(true);
     await call({ x: 1 });
     await call({ x: 2 });
     expect(ran).toHaveLength(2);
   });
 
-  it("`caller-key`：同一把钥匙回原回执", async () => {
-    const { call, ran } = await ready("caller-key");
+  it("非幂等：同一把钥匙回原回执", async () => {
+    const { call, ran } = await ready();
     const first = await call({ x: 1 }, "k1");
     const again = await call({ x: 1 }, "k1");
     expect(again.text).toBe(first.text);
     expect(ran).toHaveLength(1);
   });
 
-  it("`caller-key`：换钥匙就是另一笔，哪怕参数一样", async () => {
-    const { call, ran } = await ready("caller-key");
+  it("非幂等：换钥匙就是另一笔，哪怕参数一样", async () => {
+    const { call, ran } = await ready(false);
     await call({ x: 1 }, "k1");
     await call({ x: 1 }, "k2");
     expect(ran).toHaveLength(2);
   });
 
-  it("`caller-key`：没给钥匙就没有回放——**不拿参数替他编一把**", async () => {
-    const { call, ran } = await ready("caller-key");
-    await call({ x: 1 });
-    await call({ x: 1 });
+  it("非幂等：没给钥匙就按这次工具调用的编号认——同一次调用重来回原回执", async () => {
+    const { call, ran } = await ready();
+    const first = await call({ x: 1 }, undefined, "call-1");
+    const again = await call({ x: 1 }, undefined, "call-1");
+    expect(again.text).toBe(first.text);
+    expect(ran).toHaveLength(1);
+    // 另一次调用参数一样也照跑。
+    await call({ x: 1 }, undefined, "call-2");
     expect(ran).toHaveLength(2);
   });
 
-  it("`none`：每次都是新的一笔，参数一样也照跑", async () => {
-    const { call, ran } = await ready("none");
+  it("非幂等：钥匙和调用编号都没有，每次都是新的一笔", async () => {
+    const { call, ran } = await ready();
     await call({ x: 1 });
     await call({ x: 1 });
     await call({ x: 1 });
-    // **三次都跑了。** 混成一档的话第二次就撞派出栅栏了。
+    // **三次都跑了。** 只按参数认的话第二次就撞派出栅栏了。
     expect(ran).toHaveLength(3);
   });
 
@@ -99,7 +106,7 @@ describe("幂等回放", () => {
       posture: { sandbox: "workspace-write" },
       rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
     });
-    runtime.tools.register({ ...BASE, idempotency: "pure" });
+    runtime.tools.register({ ...BASE, idempotent: true });
     const invoker = runtime.createToolInvoker();
     const now = await runtime.readClock();
     let ran = 0;

@@ -291,12 +291,11 @@ describe("调用归属：待批记着是哪次调用、哪次模型调用、哪�
     });
     const pure: ToolRegistration = {
       name: "t",
-      version: "1",
       description: "does a thing",
       parameters: { type: "object", properties: {}, additionalProperties: true },
       effectKind: "mutate-local",
       timeoutMs: 1000,
-      idempotency: "pure",
+      idempotent: true,
     };
     runtime.tools.register(pure);
     const cred = await runtime.credentials.write({

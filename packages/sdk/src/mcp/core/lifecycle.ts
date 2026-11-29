@@ -1,6 +1,5 @@
-import { createPrologueError, mintRef, redactPublicText } from "../../kernel/core/index.js";
+import { createPrologueError, redactPublicText } from "../../kernel/core/index.js";
 import type { McpToolSpec } from "./connection.js";
-import { assertShapeUnchanged } from "./invoke.js";
 import { validateAgainst, type JsonSchema } from "../../model/core/index.js";
 import { mcpToolInputSchema } from "./input-schema.js";
 import {
@@ -159,7 +158,6 @@ export interface McpLifecycle {
     readonly connection: string;
     readonly tool: string;
     readonly args: Readonly<Record<string, unknown>>;
-    readonly shapeFingerprint: string;
     readonly signal?: AbortSignal;
     readonly abort?: McpAbort;
   }): Promise<string>;
@@ -379,17 +377,15 @@ export function createMcpLifecycle(currentTools: (connectionId: string) => reado
 
     async callTool(input): Promise<string> {
       const session = this.sessionOf(input.connection);
-      const tools = currentTools(input.connection);
-      assertShapeUnchanged(
-        {
-          connectionRef: mintRef("mcp-connection", input.connection),
-          toolName: input.tool,
-          arguments: input.args,
-          shapeFingerprint: input.shapeFingerprint,
-        },
-        tools,
-      );
-      const schema = mcpToolInputSchema(tools.find(tool => tool.name === input.tool)!.inputShape) as JsonSchema;
+      // 按这一刻活会话里的形状核参数（不按登记时的指纹）：对不上新形状就零外发，对得上照常调。
+      const spec = currentTools(input.connection).find((tool) => tool.name === input.tool);
+      if (spec === undefined) {
+        throw createPrologueError(
+          "MCP_SHAPE_DRIFTED",
+          `"${input.tool}" is no longer offered by that MCP server; the call was not made.`,
+        );
+      }
+      const schema = mcpToolInputSchema(spec.inputShape) as JsonSchema;
       const violations = validateAgainst(input.args, schema);
       if (violations.length) {
         throw createPrologueError("TOOL_ARGUMENTS_INVALID", `The MCP tool input does not match its schema at ${violations[0]!.path}.`);

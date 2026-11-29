@@ -21,9 +21,9 @@ import type { ToolRunner } from "../../tool/core/index.js";
 export interface PackRoster {
   /** 角色名 → 这一包为它登记的那份档案。 */
   readonly byRole: ReadonlyMap<string, ExactRef<"character">>;
-  /** 谁来规划。**一定是上面那张表里的一个**，不是另一个名字。 */
-  readonly plannedBy: ExactRef<"character">;
-  /** 默认是否先计划。 */
+  /** 谁来规划。**是上面那张表里的一个**；包没指定、或指定的角色不在舰队里，就没有。 */
+  readonly plannedBy: ExactRef<"character"> | undefined;
+  /** 默认是否先计划。包没说就是先计划。 */
   readonly planFirst: boolean;
   /**
    * 这一刻**还认不出来的技能名**，按角色分。绑上了就是空的。
@@ -50,6 +50,24 @@ export interface PackRoster {
 export type PackParameterBranches = (
   tool: string,
 ) => Readonly<Record<string, readonly Readonly<Record<string, unknown>>[]>> | undefined;
+
+/**
+ * 重开一条**记着包身份**的会话时，App 按 `packId` 交回那一包和这条会话的执行器。
+ *
+ * 会话只落盘包身份（`packId`）；声明和执行器是 App 手里的活对象，重启后由它还原。回 `undefined`
+ * 就是这一包这次不还原：会话照常打开，只是不带包。
+ */
+export type PackResolver = (packId: string) =>
+  | PackResolution
+  | undefined
+  | Promise<PackResolution | undefined>;
+
+/** `PackResolver` 交回的那一份。和 `sessions.open(ref, { pack, executors, parameterBranches })` 同一组东西。 */
+export interface PackResolution {
+  readonly pack: ScenarioPack;
+  readonly executors?: Readonly<Record<string, ToolRunner>>;
+  readonly parameterBranches?: PackParameterBranches;
+}
 
 /** 一条会话当前对下一次 Run 生效的包与执行器。 */
 export interface SessionPackBinding {
@@ -88,7 +106,7 @@ export function registerPackRoster(input: {
   const byRole = new Map<string, ExactRef<"character">>();
   const missingSkills = new Map<string, readonly string[]>();
   const known = new Set(input.characters.list().map((one) => one.ref.id));
-  for (const slot of input.pack.roster) {
+  for (const slot of input.pack.roster ?? []) {
     const skills: ExactRef<"skill">[] = [];
     const missing: string[] = [];
     for (const name of slot.skills) {
@@ -122,19 +140,9 @@ export function registerPackRoster(input: {
     input.characters.publish(made.ref);
     byRole.set(slot.role, made.ref);
   }
-  const plannedBy = byRole.get(input.pack.planning.plannedBy);
-  if (plannedBy === undefined) {
-    /*
-     * 包那一侧校验过一次了。这里**再核一次**，因为这一步之后才有档案：
-     * 少了它，一个规划者名字对不上的包会一路启用到「要开始规划的那一刻」
-     * 才失败。
-     */
-    throw createPrologueError(
-      "SCENARIO_PACK_INVALID",
-      `This pack plans with "${input.pack.planning.plannedBy}", which did not become one of its roles.`,
-    );
-  }
-  return { byRole, plannedBy, planFirst: input.pack.planning.planFirst, missingSkills };
+  const plannerRole = input.pack.planning?.plannedBy;
+  const plannedBy = plannerRole === undefined ? undefined : byRole.get(plannerRole);
+  return { byRole, plannedBy, planFirst: input.pack.planning?.planFirst ?? true, missingSkills };
 }
 
 interface SessionPackBindInput {
@@ -156,43 +164,14 @@ function freezeSessionExecutors(
   return new Map(Object.entries(executors ?? {}));
 }
 
-function requiredExecutorNames(pack: ScenarioPack): readonly string[] {
-  const names = new Set<string>(pack.needs.executors);
-  for (const tool of pack.tools) {
-    // 可选缝不算依赖：缺了只是那一样标不可用。
-    if (tool.optional === true) continue;
-    names.add(tool.executor);
-  }
-  return [...names];
-}
-
 /**
- * 缺的是**这一条**会话的执行器。另一条给了同名的不算。
+ * 让共享目录收下这一包，再把它绑到这一条会话上。
  *
- * 失败发生在登记之前，所以不会留下半截绑定。
- */
-function assertSessionExecutorsComplete(
-  pack: ScenarioPack,
-  executors: ReadonlyMap<string, ToolRunner>,
-): void {
-  const missing = requiredExecutorNames(pack).filter((name) => !executors.has(name));
-  if (missing.length === 0) {
-    return;
-  }
-  throw createPrologueError(
-    "RUNTIME_MODULE_UNAVAILABLE",
-    `This session did not provide ${missing.map((name) => `"${name}"`).join(", ")}, which the pack requires; nothing was bound.`,
-  );
-}
-
-/**
- * 先核这一条会话的执行器，再让共享目录收下兼容包。
- *
- * 成功才把新名字留在并集里；失败把刚加上的名字撤掉，已有登记不动。
+ * **执行器缺哪样，只是那一样不可用**：这条会话没给的执行器，开跑后调那一样报 `TOOL_UNAVAILABLE`，
+ * 整包照常绑上。成功才把新名字留在并集里；失败把刚加上的名字撤掉，已有登记不动。
  */
 export function bindSessionPack(input: SessionPackBindInput): SessionPackBinding {
   const executors = freezeSessionExecutors(input.executors);
-  assertSessionExecutorsComplete(input.pack, executors);
   const added: string[] = [];
   for (const name of executors.keys()) {
     if (!input.providedExecutorNames.has(name)) {

@@ -330,7 +330,6 @@ export function outwardTools(tool: ToolContext) {
           connection: rest.slice(0, at),
           tool: rest.slice(at + 1),
           args,
-          version: registration.version,
           ...(abort === undefined ? {} : { abort }),
         });
       }

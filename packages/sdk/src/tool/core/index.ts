@@ -7,7 +7,6 @@ export {
   type FrozenToolCatalog,
   type ToolCatalog,
   type ToolCatalogLimits,
-  type ToolIdempotency,
   type ToolRegistration,
 } from "./catalog.js";
 export {

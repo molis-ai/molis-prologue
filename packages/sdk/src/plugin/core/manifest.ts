@@ -1,5 +1,5 @@
-import { createPrologueError, isPackageId, isSemanticVersion } from "../../kernel/core/index.js";
-import { SYSTEM_TOOL_NAMES } from "../../tool/core/index.js";
+import { createPrologueError, isPackageIdentity } from "../../kernel/core/index.js";
+import type { ToolRegistration } from "../../tool/core/index.js";
 import { assertScope, type SurfaceKind } from "../../effect-policy/core/index.js";
 
 /**
@@ -20,7 +20,7 @@ import { assertScope, type SurfaceKind } from "../../effect-policy/core/index.js
 /** 一个 Skill 贡献。**只是声明**，真正登记归 `skill/`。 */
 export interface SkillContribution {
   readonly name: string;
-  /** 它要用哪几样工具。**必须落在这包声明的权限里。** */
+  /** 它要用哪几样工具。同作用域已启用的工具默认就能用，不必在权限里再抄一遍。 */
   readonly tools?: readonly string[];
 }
 
@@ -31,18 +31,16 @@ export interface HookContribution {
 }
 
 /**
- * 一个工具贡献。
+ * 一个贡献的工具。插件和场景包**同一个形状**。
  *
- * **执行器要一起声明。** 只写一个「工具引用」的话，引用指向的执行器
- * 没人提供，贡献就落不了地——而清单上它看起来是装好了的。包自己仍然
- * 不执行：它声明，执行器由插件缝在挂载时提供。
+ * **登记项本体就是 `ToolRegistration`**——不另开一套迷你形状，也就不可能给自己的工具开旁路：
+ * 它和别的工具进的是同一本目录，过的是同一道门。包自己仍然不执行：执行器由插件缝在挂载时按名字提供，
+ * 缺了只是这一样报不可用。
  */
-export interface ToolContribution {
-  readonly name: string;
+export interface ContributedTool {
+  readonly registration: ToolRegistration;
   /** 执行器来自哪个插件缝。**挂载时按这个名字要一份实现。** */
   readonly executor: string;
-  /** 它要出网到哪几个 origin。**必须落在这包声明的权限里。** */
-  readonly network?: readonly string[];
 }
 
 /** 一个 MCP 服务器引用。 */
@@ -52,25 +50,22 @@ export interface McpContribution {
   readonly origin: string;
 }
 
-/** 这包装上之后会拿到什么。**安装时就要说得出来。** */
+/**
+ * 这包装上之后会拿到什么，**安装那一刻摆到人面前的那一份**。
+ *
+ * 每一栏都可省。包自己贡献的工具、MCP 的出网目标会自动并进安装摘要（`permissionUnion`），
+ * 同作用域已启用的工具、系统工具也不必在这里再抄一遍——同作用域默认放行，真正的门在策略和 Host。
+ */
 export interface PluginPermissions {
   /** 会用到的工具名。 */
-  readonly tools: readonly string[];
+  readonly tools?: readonly string[];
   /** 会出网到哪几个 origin。**精确到 origin**，不是一截前缀。 */
-  readonly network: readonly string[];
+  readonly network?: readonly string[];
   /** 会碰哪几段路径。**按段**，和策略那一侧同一个粒度。 */
-  readonly paths: readonly (readonly string[])[];
+  readonly paths?: readonly (readonly string[])[];
   /**
    * 会看、会点哪几台界面。**按 origin / 应用身份**，和策略那一侧
    * `{ what: "surface", scope }` 同一个值。
-   *
-   * **可选，不给就是这包一台界面都不碰。** 上面三样是必填的，这一样
-   * 不是——它是后加的，而把它改成必填会让每一份已有清单在校验那一刻
-   * 变成不合法，那不是「这些包权限变大了」，只是名单多了一栏。缺省是
-   * 最窄的那一档，所以不给也不会放宽任何东西。
-   *
-   * 有它的理由和 `network` 一样：这一份是**安装那一刻摆到人面前的东
-   * 西**。一个会驱动密码管理器窗口的包，不该只在装完之后才看得出来。
    */
   readonly surfaces?: readonly { readonly surface: SurfaceKind; readonly scope: string }[];
 }
@@ -87,87 +82,37 @@ export interface PolicyContribution {
 }
 
 export interface PluginManifest {
+  /** 唯一身份（推荐 UUID）。**没有版本号**：升级就是另一个 `id` 的新插件，同一个 `id` 重装就是它回来了。 */
   readonly id: string;
-  readonly version: string;
+  /** 展示用的名字。可以和别的插件重名。 */
+  readonly name?: string;
+  /** 展示标签：App 随应用自带的官方清单。**零行为差异。** */
+  readonly official?: boolean;
   readonly skills?: readonly SkillContribution[];
   readonly hooks?: readonly HookContribution[];
-  readonly tools?: readonly ToolContribution[];
+  readonly tools?: readonly ContributedTool[];
   readonly mcp?: readonly McpContribution[];
   readonly rules?: readonly PolicyContribution[];
-  readonly permissions: PluginPermissions;
+  readonly permissions?: PluginPermissions;
 }
 
-/** 一次校验的结果。**不合法就没有「部分可用」这回事。** */
+/** 一次校验的结果。 */
 export interface ValidatedManifest {
   readonly manifest: PluginManifest;
   /** 这包挂载时要问插件缝要哪几份执行器。 */
   readonly executors: readonly string[];
 }
 
-function assertNames(what: string, names: readonly string[]): void {
-  const seen = new Set<string>();
-  for (const name of names) {
-    if (name.length === 0) {
-      throw createPrologueError("PLUGIN_MANIFEST_INVALID", `A ${what} in this manifest has no name.`);
-    }
-    if (seen.has(name)) {
-      throw createPrologueError(
-        "PLUGIN_MANIFEST_INVALID",
-        `This manifest declares the ${what} "${name}" twice.`,
-      );
-    }
-    seen.add(name);
-  }
-}
-
 /**
  * 校验一份清单。
  *
- * 三关：**形状**、**声明和贡献对不对得上**、**有没有想关硬边界**。
- * 任何一关没过就整份失败——「大部分能用」的插件比装不上更难查。
+ * **只拦守笼子的那几样**：没有身份、想贡献放行规则、界面范围写成了带查询串的东西
+ * （那会把令牌摆进安装摘要）。别的形状偏差不在运行期拒装：重名工具撞的是同一本目录，
+ * 执行器没人提供就是那一样不可用。
  */
 export function validateManifest(input: PluginManifest): ValidatedManifest {
-  if (!isPackageId(input.id)) {
-    throw createPrologueError("PLUGIN_MANIFEST_INVALID", "That plugin id is not a valid identifier.");
-  }
-  if (!isSemanticVersion(input.version)) {
-    throw createPrologueError("PLUGIN_MANIFEST_INVALID", "That plugin version is not a valid version.");
-  }
-
-  const skills = input.skills ?? [];
-  const hooks = input.hooks ?? [];
-  const tools = input.tools ?? [];
-  const mcp = input.mcp ?? [];
-  assertNames("skill", skills.map((one) => one.name));
-  assertNames("hook", hooks.map((one) => one.name));
-  assertNames("tool", tools.map((one) => one.name));
-  assertNames("MCP server", mcp.map((one) => one.name));
-
-  for (const one of tools) {
-    if (one.executor.length === 0) {
-      /*
-       * **执行器要一起声明。**
-       *
-       * 只写一个工具名的话，它在清单上看起来装好了，而调用它的那一刻
-       * 才发现没人提供实现——那时人已经在一轮 Run 中间了。
-       */
-      throw createPrologueError(
-        "PLUGIN_MANIFEST_INVALID",
-        `The tool "${one.name}" does not say which executor provides it; a tool reference alone cannot be installed.`,
-      );
-    }
-    if ((SYSTEM_TOOL_NAMES as readonly string[]).includes(one.name)) {
-      /*
-       * **系统工具闭集里那几个名字占不走。**
-       *
-       * 占走之后，模型看到的还是那个名字，而背后换成了插件的实现——
-       * 那不是「扩展」，那是顶替。
-       */
-      throw createPrologueError(
-        "PLUGIN_MANIFEST_INVALID",
-        `"${one.name}" is a system tool; a plugin can add tools but cannot take that name.`,
-      );
-    }
+  if (!isPackageIdentity(input.id)) {
+    throw createPrologueError("PLUGIN_MANIFEST_INVALID", "A plugin needs a non-empty id.");
   }
 
   for (const rule of input.rules ?? []) {
@@ -188,50 +133,10 @@ export function validateManifest(input: PluginManifest): ValidatedManifest {
   /*
    * 声明的界面**照策略那一侧同一条规则核形状**。
    *
-   * 不核的话有两个后果，都不小：一条带查询串的「origin」会把令牌摆进
-   * **安装摘要**——那一份是要给人看的；而且它永远匹配不上真正的规则，
-   * 于是这条声明在装完之后什么也不说明。
+   * 不核的话，一条带查询串的「origin」会把令牌摆进**安装摘要**——那一份是要给人看的。
    */
-  for (const one of input.permissions.surfaces ?? []) {
+  for (const one of input.permissions?.surfaces ?? []) {
     assertScope(one.surface, one.scope);
-  }
-
-  // **声明和贡献要对得上。** 多要不给，少声明也不行。
-  const declaredTools = new Set(input.permissions.tools);
-  const declaredNetwork = new Set(input.permissions.network);
-  for (const skill of skills) {
-    for (const tool of skill.tools ?? []) {
-      if (!declaredTools.has(tool)) {
-        throw createPrologueError(
-          "PLUGIN_MANIFEST_INVALID",
-          `The skill "${skill.name}" uses the tool "${tool}", which this manifest does not declare; the declared permissions and the contributions must match.`,
-        );
-      }
-    }
-  }
-  for (const tool of tools) {
-    if (!declaredTools.has(tool.name)) {
-      throw createPrologueError(
-        "PLUGIN_MANIFEST_INVALID",
-        `The tool "${tool.name}" is contributed but not declared in this manifest's permissions.`,
-      );
-    }
-    for (const origin of tool.network ?? []) {
-      if (!declaredNetwork.has(origin)) {
-        throw createPrologueError(
-          "PLUGIN_MANIFEST_INVALID",
-          `The tool "${tool.name}" reaches ${origin}, which this manifest does not declare.`,
-        );
-      }
-    }
-  }
-  for (const one of mcp) {
-    if (!declaredNetwork.has(one.origin)) {
-      throw createPrologueError(
-        "PLUGIN_MANIFEST_INVALID",
-        `The MCP server "${one.name}" reaches ${one.origin}, which this manifest does not declare.`,
-      );
-    }
   }
 
   return {
@@ -240,7 +145,7 @@ export function validateManifest(input: PluginManifest): ValidatedManifest {
      * 一个执行器可能被这包里好几个工具共用，所以**去重**——挂载时
      * 问两遍同一个名字，第二遍拿到的可能是另一份实现。
      */
-    executors: Object.freeze([...new Set(tools.map((one) => one.executor))]),
+    executors: Object.freeze([...new Set((input.tools ?? []).map((one) => one.executor))]),
   };
 }
 
@@ -252,24 +157,32 @@ export function validateManifest(input: PluginManifest): ValidatedManifest {
  */
 export function permissionUnion(
   manifests: readonly PluginManifest[],
-): PluginPermissions {
+): Required<PluginPermissions> {
   const tools = new Set<string>();
   const network = new Set<string>();
   const paths = new Set<string>();
   const surfaces = new Set<string>();
   for (const one of manifests) {
-    for (const tool of one.permissions.tools) {
+    /*
+     * 自己贡献的工具和 MCP 的出网目标**自动并进来**：作者不必再抄一遍，
+     * 摘要也不会因为漏抄而少说一样。
+     */
+    for (const tool of [
+      ...(one.permissions?.tools ?? []),
+      ...(one.tools ?? []).map((each) => each.registration.name),
+      ...(one.skills ?? []).flatMap((each) => each.tools ?? []),
+    ]) {
       tools.add(tool);
     }
-    for (const origin of one.permissions.network) {
+    for (const origin of [...(one.permissions?.network ?? []), ...(one.mcp ?? []).map((each) => each.origin)]) {
       network.add(origin);
     }
-    for (const segments of one.permissions.paths) {
+    for (const segments of one.permissions?.paths ?? []) {
       // 路径**按段**存，所以并集要按段比——拼成字符串再比会让
       // `["src"]` 和 `["src", ""]` 看起来是两条。
       paths.add(JSON.stringify(segments));
     }
-    for (const one0 of one.permissions.surfaces ?? []) {
+    for (const one0 of one.permissions?.surfaces ?? []) {
       // 同理：两项一起才是一台界面，只按 scope 去重会把浏览器上的
       // `com.acme.Notes` 和桌面上的那个合成一条。
       surfaces.add(JSON.stringify([one0.surface, one0.scope]));
@@ -337,7 +250,7 @@ export function bindManifest(
   const tools: string[] = [];
   const unavailable: string[] = [];
   for (const one of validated.manifest.tools ?? []) {
-    (provided.has(one.executor) ? tools : unavailable).push(one.name);
+    (provided.has(one.executor) ? tools : unavailable).push(one.registration.name);
   }
   return {
     manifest: validated.manifest,

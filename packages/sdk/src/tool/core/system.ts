@@ -1794,13 +1794,12 @@ export function resolveSystemTools(input: {
     const checkers = blueprint.name === "board-wait" && input.checkerParams !== undefined && input.checkerParams.length > 0 ? input.checkerParams : undefined;
     const registration: ToolRegistration = Object.freeze({
       name: blueprint.name,
-      version: "1",
       description: typed ? TYPED_ASK_USER_DESCRIPTION : blueprint.description,
       parameters: Object.freeze(typed ? typedAskUserParameters(input.askUserQuestionTypes ?? ["choice"], input.askUserReferenceKinds)
         : checkers !== undefined ? boardWaitParameters(blueprint.parameters, checkers) : blueprint.parameters),
       effectKind: blueprint.effectKind,
       timeoutMs: 30_000,
-      idempotency: blueprint.effectKind === "safe-read" ? "pure" : "none",
+      ...(blueprint.effectKind === "safe-read" ? { idempotent: true } : {}),
       // 锁键跟着蓝图走。不给的那些谁也不锁——纯读随便并行。
       ...(blueprint.lockOn === undefined ? {} : { lockOn: Object.freeze([...blueprint.lockOn]) }),
       // 有主人的那几样由主人送进链。见 `ToolRegistration.gate`。
