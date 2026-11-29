@@ -30,7 +30,7 @@ async function ready(options: { dir?: string; extractor?: MemoryExtractor | "non
   const dir = options.dir ?? mkdtempSync(join(tmpdir(), "prologue-formation-"));
   if (!directories.includes(dir)) directories.push(dir);
   const host = createNodeHost({ storageRoot: dir });
-  const fixture = memoryFixture(APP.appId, [PROJECT, PERSON], ["propose", "accept", "read", "manage-read", "delete"]);
+  const fixture = memoryFixture(APP.appId, [PROJECT, PERSON], ["write", "approve", "read"]);
   let current = true, resolves = 0, checks = 0, calls = 0, commits = 0;
   const sources: MemorySourcePort = {
     async resolve(request) { resolves += 1; return current && request.refs.every((ref) => ref.eventId === SOURCE.eventId && ref.version === SOURCE.version) ? [original] : []; },

@@ -42,6 +42,7 @@ owner coverage 页（`verifyPurgeCoverage`）已删除。实际 purge 带同一 
 
 - **可换执行逻辑：** `vectorRecall` 只覆盖已授权候选的向量排序；`memoryAuthority.authorize(requests)` 由 App 对整批身份投影查询同一份当前许可快照，不能绕过分类、状态、期限和唯一写口。旧 assistant 回复提取及 `memoryPromotion` 自动装配已移除，显式请求失败；持久候选由获准的 App 决定。
 - **首期策略槽：** Runtime 级 `memory-recaller` 已接通异步查询，按需经授权分页/指定引用 reader 读取，返回本次签发的 canonical ref/version；`memory-extractor` 接收可信来源与固定目标槽位，一次产出有界草稿并由 SDK 沿候选唯一写口保存。槽不拥有写库/批准/权限/预算；场景包只声明配置和策略标识，不持久化活对象。
+- **策略动作只有三种：** 矩阵 `actions` / `deniedActions` 与 App authority 收到的 `request.action` 只有 `read`（任务读与管理读）、`write`（新建、编辑、提议候选、删除）、`approve`（人接受或策略晋升）。删除从不被矩阵拦住，只由 App authority 决定；人/策略批准的区分看 `target.approvedBy.by`，策略晋升仍要求 `write.approval: "person-or-policy"`。`off` 预设只留管理读（删除照旧可用）。
 - **App 配置：** `config.memory` 的分类字典、读写分离矩阵、配方及保留语义，SDK 默认 manual，具体场景词典归 App。有界 recall 执行 maxScanned/maxCandidates/maxItems/maxChars/timeoutMs，Runtime 最终消息路径执行 budgetTokens；形成的资源上限归 `config.memory.formation`。未装配的提炼器或晋升策略不会让装配失败，只在调用时明确 `unavailable`；任何配了的预算都按值执行，不再因「未声明执行」拒配。
 - **不可配（硬边界）：** Host 授权、唯一写口、模型不自批、数据的信任等级、删除与到期即时不可用、来源校验、秘密检查及硬预算。场景包/角色/使用方只能收紧。
 - **用户在 App 调：** 使用范围、分类读/形成开关、接受/编辑/改类/停用/遗忘、来源和撤销。SDK 只收已授权决定并返回真实结果。
@@ -119,7 +120,7 @@ App 在 `config.memory.limits` 设置 maxPageItems、maxScanRecords、maxBatchIt
 
 ## 未分类条目的读取
 
-App 可在现矩阵 `read.unclassifiedModes` 显式允许缺分类正式条目的 explicit/task 读取，缺省关闭、resident 不包含。该许可不补 scene/lifecycle，也不改变已分类条目的 visible 规则；查询分类筛选仍严格不匹配缺字段。原 kind/范围/namespace/来源许可、真实期限/Session、appliesWhen、状态和最终当前授权保持，无法确定的分类/retention 限制保守拒绝。使用同一有界召回、Context 预算与网络前复核链，详见[未分类只读短合同](../../../../docs/slices/memory-strategy.md#s1-未分类正式记忆的显式只读许可)。
+`read.unclassifiedModes` 已删除：缺分类的正式条目按同一配方的 explicit/task 读取模式可读（resident 仍需已分类），不再要求单独开关。读取不补 scene/lifecycle，也不改变已分类条目的 visible 规则；查询分类筛选仍严格不匹配缺字段。原 kind/范围/namespace/来源许可、真实期限/Session、appliesWhen、状态和最终当前授权保持，无法确定的分类/retention 限制保守拒绝。使用同一有界召回、Context 预算与网络前复核链，详见[未分类只读短合同](../../../../docs/slices/memory-strategy.md#s1-未分类正式记忆的显式只读许可)。
 
 ## 写前内容门
 

@@ -2,8 +2,8 @@ import { DEFAULT_MEMORY_FORMATION_LIMITS, type MemoryFormationLimits } from "./f
 import { DEFAULT_MEMORY_CONTENT_LIMITS, memoryDataFields, snapshotMemoryContent, type MemoryContentLimits } from "./content.js";
 import { createPrologueError, isPrologueError, stableStringify, type ExactRef } from "../../kernel/core/index.js";
 import { MEMORY_META_LIMITS, freezeMemoryValue, freezeOwnedMemoryValue, type MemoryApproval, type MemoryBusinessKey, type MemoryMeta, type MemoryObjectRef, type MemoryScope } from "./memory-record.js";
-import type { CompiledMemoryPolicy, MemoryClassification, MemoryPolicyAction, MemoryReadMode, MemoryReadPlan, ResolvedMemoryPolicy, ResolvedMemoryReadPolicy } from "./policy.js";
-import { DEFAULT_MEMORY_POLICY_LIMITS } from "./policy.js";
+import type { CompiledMemoryPolicy, MemoryClassification, MemoryOperation, MemoryPolicyAction, MemoryReadMode, MemoryReadPlan, ResolvedMemoryPolicy, ResolvedMemoryReadPolicy } from "./policy.js";
+import { DEFAULT_MEMORY_POLICY_LIMITS, policyActionOf } from "./policy.js";
 import type { MemoryRecallFilter } from "./memory-recall.js";
 import type { MemoryPurgeInspection, MemoryPurgeInspectionAuthorizationRequest, MemorySessionPurgeSelection } from "./purge-selection.js";
 import type { MemoryManagementFilter } from "./management.js";
@@ -90,7 +90,8 @@ export interface MemoryAccessTarget {
 }
 
 export interface MemoryAccessRequest {
-  readonly action: MemoryPolicyAction;
+  /** Internal operation; the App authority receives only its policy action. */
+  readonly action: MemoryOperation;
   readonly target: MemoryAccessTarget;
   readonly before?: MemoryAccessTarget;
   readonly readMode?: MemoryReadMode;
@@ -98,7 +99,8 @@ export interface MemoryAccessRequest {
   /** Original Session deletion decision; valid only on delete requests. */
   readonly purgeSelection?: MemorySessionPurgeSelection;
 }
-export interface MemoryAuthorizationRequest extends MemoryAccessRequest {
+export interface MemoryAuthorizationRequest extends Omit<MemoryAccessRequest, "action"> {
+  readonly action: MemoryPolicyAction;
   readonly appId: string;
   readonly context: MemoryCallerContext;
 }
@@ -285,10 +287,11 @@ function checkMemoryPolicy(compiled: CompiledMemoryPolicy | undefined, context: 
     && (target.sessionRef === undefined || stableStringify(target.sessionRef) === stableStringify(request.target.sessionRef));
   if (policy === undefined) {
     if (!management && !reclassify && !candidateAdoption) denied();
-    if (compiled !== undefined && !compiled.managementActions({ ...context, ...(target.kind === undefined ? {} : { kind: target.kind }), ...(target.classification === undefined ? {} : { classification: target.classification }) }).includes(management ? request.action : "manage-read")) denied();
+    if (compiled !== undefined && request.action !== "delete" && !compiled.managementActions({ ...context, ...(target.kind === undefined ? {} : { kind: target.kind }), ...(target.classification === undefined ? {} : { classification: target.classification }) }).includes("read")) denied();
     return undefined;
   }
-  if (!policy.actions.includes(request.action) && !(reclassify && policy.actions.includes("manage-read"))) denied();
+  // Deletion is never blocked by the matrix; the App authority alone decides it.
+  if (request.action !== "delete" && !policy.actions.includes(policyActionOf(request.action)) && !(reclassify && policy.actions.includes("read"))) denied();
   if (request.action === "read" && !policy.read.modes.includes(request.readMode ?? "task")) denied();
   if (["save", "propose", "accept", "promote"].includes(request.action) && !before) {
     if (target.key !== undefined && !policy.write.keyDomains.includes(target.key.domain)) denied();
@@ -434,8 +437,8 @@ async function checkReadEach(each: ReadEach, requests: readonly MemoryReadAccess
   const open = fixed.flatMap((_, at) => proven(at) ? [at] : []);
   const firstLife = await lifecycleAllowed(each, open.map((at) => fixed[at]!), open.map((at) => local[at]!.policy));
   const asked = open.filter((_, index) => firstLife[index]);
-  const authorized = asked.map((at) => owned ? Object.freeze({ appId: each.appId, context: each.ownedContext(), ...fixed[at]! })
-    : freezeMemoryValue({ appId: each.appId, context: each.context, ...fixed[at]! }));
+  const authorized = asked.map((at) => owned ? Object.freeze({ appId: each.appId, context: each.ownedContext(), ...fixed[at]!, action: policyActionOf(fixed[at]!.action) })
+    : freezeMemoryValue({ appId: each.appId, context: each.context, ...fixed[at]!, action: policyActionOf(fixed[at]!.action) }));
   const raw: unknown = asked.length === 0 ? [] : await each.authorizeEach(authorityInput(authorized, owned, each.frozenReadInput));
   // One snapshot of the answer: holes, getters and proxies are read once, then validated.
   const answers: readonly unknown[] = Array.isArray(raw) ? Array.from(raw as readonly unknown[]) : [];
@@ -535,8 +538,8 @@ export function createMemoryAccess(input: {
     // both actual expiry checks still happen together below before dispatch.
     await checkLifecycles(fixed, policies, committed || candidateExpiry !== undefined, undefined, retiring, deactivating, renewing);
     const authorized = ownedReads === undefined
-      ? freezeMemoryValue(fixed.map((request) => ({ appId: input.appId, context: context!, ...request })))
-      : Object.freeze(fixed.map((request) => Object.freeze({ appId: input.appId, context: ownedContext(), ...request })));
+      ? freezeMemoryValue(fixed.map((request) => ({ appId: input.appId, context: context!, ...request, action: policyActionOf(request.action) })))
+      : Object.freeze(fixed.map((request) => Object.freeze({ appId: input.appId, context: ownedContext(), ...request, action: policyActionOf(request.action) })));
     // Only explicitly opted-in owned reads share this frozen snapshot; all other inputs remain independent copies.
     if (fixed.length > 0 && await authorize!(authorityInput(authorized, ownedReads !== undefined, frozenReadInput)) !== true) denied();
     await checkLifecycles(fixed, policies, committed, candidateExpiry, retiring, deactivating, renewing);

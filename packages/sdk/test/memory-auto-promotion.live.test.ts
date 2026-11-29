@@ -62,7 +62,7 @@ describe("移除自动晋升（真实 Node Host 和磁盘，脚本化模型协�
   it("正常 Agent 完成不形成或改写记忆，重启后仍只有人工保存的原件", async () => {
     const storageRoot = temp("no-auto-promo-store-");
     const scopes: { scope: MemoryScope; owner: string }[] = [{ scope: "app", owner: APP.appId }];
-    const fixture = memoryFixture(APP.appId, scopes, ["save", "manage-read"]);
+    const fixture = memoryFixture(APP.appId, scopes, ["write", "read"]);
     const { host, probe } = scriptedNodeHost(storageRoot, [says("This project runs tests with vitest, never jest.")]);
     const commit = vi.spyOn(host.storage, "commit");
     const commitBatch = vi.spyOn(host.storage, "commitBatch");
@@ -104,7 +104,7 @@ describe("移除自动晋升（真实 Node Host 和磁盘，脚本化模型协�
     runtimes.pop();
     expect(commit.mock.calls.filter(([input]) => isMemoryKind(input.kind))).toEqual([]);
     expect(commitBatch.mock.calls.flatMap(([inputs]) => inputs).filter((input) => isMemoryKind(input.kind))).toEqual([]);
-    expect(fixture.authorizations.filter((request) => request.action !== "manage-read")).toEqual([]);
+    expect(fixture.authorizations.filter((request) => request.action !== "read")).toEqual([]);
 
     const again = await createRuntime({
       app: APP, host: createNodeHost({ storageRoot }), preset: "local-agent",

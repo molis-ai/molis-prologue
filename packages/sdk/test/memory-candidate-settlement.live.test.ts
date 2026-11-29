@@ -17,13 +17,13 @@ afterEach(async () => {
 async function ready(dir = mkdtempSync(join(tmpdir(), "prologue-candidate-settlement-"))) {
   if (!dirs.includes(dir)) dirs.push(dir);
   const host = createNodeHost({ storageRoot: join(dir, "store") });
-  const fixture = memoryFixture(APP.appId, [OWNER], ["save", "propose", "accept", "read", "manage-read", "delete"]);
+  const fixture = memoryFixture(APP.appId, [OWNER], ["write", "approve", "read"]);
   const policy = { ...fixture.config.memory, taxonomy: { ...fixture.config.memory.taxonomy,
     kinds: { values: [{ id: "convention", label: "Convention" }, { id: "preference", label: "Preference" }], default: "convention" } } };
   const runtime = await createRuntime({ app: APP, host, config: { memory: policy }, memoryAuthority: {
     ...fixture.memoryAuthority, authorize: async (requests) => requests.filter((request) => request.target.namespace === "private").every((request) =>
       request.appId === APP.appId && request.target.scope === OWNER.scope && request.target.owner === OWNER.owner
-        && request.context.consumer === "test-person" && ["save", "propose", "manage-read", "delete", "accept"].includes(request.action))
+        && request.context.consumer === "test-person" && ["write", "read", "approve"].includes(request.action))
       && fixture.memoryAuthority.authorize(requests.filter((request) => request.target.namespace !== "private")),
   } });
   runtimes.push(runtime);

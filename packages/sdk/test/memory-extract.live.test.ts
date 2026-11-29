@@ -23,7 +23,7 @@ describe("Agent 完成不自动提炼记忆", () => {
     { name: "工具往返后完成", turns: [READS, says("看完了，她用 pnpm。")] },
   ])("$name：正常完成，但最终回复不形成候选或记忆", async ({ turns }) => {
     const scopes: { scope: MemoryScope; owner: string }[] = [{ scope: "app", owner: APP.appId }];
-    const fixture = memoryFixture(APP.appId, scopes, ["manage-read"]);
+    const fixture = memoryFixture(APP.appId, scopes, ["read"]);
     const probe: MemoryHostPrepareProbe = {};
     const host = createMemoryHost({ script: { turns }, files: { "a.ts": "一\n" } }, probe);
     const commit = vi.spyOn(host.storage, "commit");
@@ -58,7 +58,7 @@ describe("Agent 完成不自动提炼记忆", () => {
         expect(await runtime.memory.list(scope)).toEqual([]);
         expect(await runtime.memoryCandidates.list(scope)).toEqual([]);
       }
-      expect(fixture.authorizations.filter((request) => request.action !== "manage-read")).toEqual([]);
+      expect(fixture.authorizations.filter((request) => request.action !== "read")).toEqual([]);
       expect(commit.mock.calls.filter(([input]) => [`${APP.appId}~memories`, `${APP.appId}~memory-candidates`].includes(input.kind))).toEqual([]);
       expect(commitBatch.mock.calls.flatMap(([inputs]) => inputs).filter((input) => [`${APP.appId}~memories`, `${APP.appId}~memory-candidates`].includes(input.kind))).toEqual([]);
       expect(runtime.ledgerFailures).toEqual([]);

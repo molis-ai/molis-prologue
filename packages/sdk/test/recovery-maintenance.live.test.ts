@@ -27,7 +27,7 @@ function bytes(root: string) {
 }
 async function ready() {
   const root = directory(), host = createNodeHost({ storageRoot: root });
-  const fixture = memoryFixture(APP.appId, [OWNER], ["save", "propose", "accept", "read", "manage-read", "delete"]);
+  const fixture = memoryFixture(APP.appId, [OWNER], ["write", "approve", "read"]);
   const authority: MemoryAuthority = { ...fixture.memoryAuthority,
     authorizeAdoption: async request => request.appId === APP.appId
       && request.scopes.every(one => one.scope === OWNER.scope && one.owner === OWNER.owner),
@@ -205,7 +205,7 @@ describe("Node recovery maintenance uses only the selected original owners", () 
     const f = await ready(), formal = await f.runtime.memory.write({ ...OWNER, text: "Original", origin: "person" }); await f.stop();
     const gate = barrier(), abort = new AbortController(); let held = false, authorized = true;
     const authority: MemoryAuthority = { ...f.options.memory.authority, authorize: async requests => {
-      if (held && requests.some(one => one.action === "delete")) { gate.enter(); await gate.held; } return true;
+      if (held && requests.some(one => one.action === "write")) { gate.enter(); await gate.held; } return true;
     } };
     const writer = await open({ ...f.options, memory: { ...f.options.memory, authority }, assertCurrent: () => {
       if (!authorized) throw createPrologueError("MEMORY_SCOPE_DENIED", "App maintenance was revoked.");

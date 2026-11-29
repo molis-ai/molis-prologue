@@ -17,7 +17,7 @@ afterEach(() => {
 });
 
 const ready = (): Promise<Runtime> => {
-  const f = memoryFixture(APP.appId, [{ scope: "project", owner: "project-a" }, { scope: "project", owner: "project-b" }, { scope: "user", owner: "alice" }], ["save", "read", "manage-read", "delete"]);
+  const f = memoryFixture(APP.appId, [{ scope: "project", owner: "project-a" }, { scope: "project", owner: "project-b" }, { scope: "user", owner: "alice" }], ["write", "read"]);
   return createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }), preset: "local-agent", config: f.config, memoryAuthority: f.memoryAuthority });
 };
 

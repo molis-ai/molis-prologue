@@ -20,7 +20,7 @@ afterEach(async () => {
 });
 async function ready(limits: Partial<MemoryPolicyLimits> = {}, root = mkdtempSync(join(tmpdir(), "memory-content-"))) {
   if (!roots.includes(root)) roots.push(root);
-  const fixture = memoryFixture(APP.appId, [OWNER], ["save", "propose", "accept", "read", "manage-read", "delete"]);
+  const fixture = memoryFixture(APP.appId, [OWNER], ["write", "approve", "read"]);
   const runtime = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }),
     memoryAuthority: fixture.memoryAuthority, config: { memory: { ...fixture.config.memory, limits,
       keyDomains: [KEY.domain], matrix: { default: { ...fixture.config.memory.matrix.default,

@@ -61,7 +61,7 @@ async function fixture(options: { budget?: number; maxItems?: number; maxChars?:
     if (options.holdPrepare && firstPrepare) { firstPrepare = false; inPrepare.release(); await continuePrepare.wait; }
     return handle;
   };
-  const configured = memoryFixture(APP.appId, [OWNER], ["read", "save", "manage-read", "delete"]);
+  const configured = memoryFixture(APP.appId, [OWNER], ["read", "write"]);
   const runtime = await createRuntime({ app: APP, host, preset: "local-agent", network: { model: true, loopback: true },
     config: { memory: { ...configured.config.memory,
       ...(options.omittedRace ? { taxonomy: { ...configured.config.memory.taxonomy,

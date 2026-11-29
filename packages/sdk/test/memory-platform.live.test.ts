@@ -14,7 +14,7 @@ let clockOffset = 0;
 const configured = () => {
   const f = memoryFixture(APP.appId, [
     { scope: "user", owner: "alice" }, ...["p", "q", "p1", "p2"].map(owner => ({ scope: "project" as const, owner })),
-  ], ["save", "propose", "accept", "read", "manage-read", "delete"]);
+  ], ["write", "approve", "read"]);
   return { memoryAuthority: f.memoryAuthority, config: { memory: { ...f.config.memory, taxonomy: {
     ...f.config.memory.taxonomy, kinds: { values: ["convention", "preference", "fact"].map(id => ({ id, label: id })), default: "convention" },
   } } } };

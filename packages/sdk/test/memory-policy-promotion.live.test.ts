@@ -18,7 +18,7 @@ async function ready(input: { dir?: string; decide?: MemoryPromotionPolicy["deci
   const dir = input.dir ?? mkdtempSync(join(tmpdir(), "prologue-policy-promotion-"));
   if (!dirs.includes(dir)) dirs.push(dir);
   const state = { grant: true, source: true, time: 1000, decide: 0, writes: 0, promoted: [] as MemoryPromoted[] };
-  const fixture = memoryFixture(APP.appId, [OWNER], ["save", "propose", "accept", "promote", "read", "manage-read", "delete"]);
+  const fixture = memoryFixture(APP.appId, [OWNER], ["write", "approve", "read"]);
   const policy = { ...fixture.config.memory, preset: "assisted" as const, matrix: { default: { ...fixture.config.memory.matrix!.default,
     write: { approval: "person-or-policy" as const } } } };
   const promotion: MemoryPromotionPolicy = { ...POLICY,

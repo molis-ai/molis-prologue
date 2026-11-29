@@ -39,21 +39,20 @@ const expectInvalid = (run: () => unknown, message?: RegExp) => {
 };
 
 describe("memory classification is App-defined data", () => {
-  it("requires an independent unclassified read grant without inventing classification or retention", () => {
+  it("reads a missing classification under the same explicit/task modes without inventing classification or retention", () => {
     const request = { consumer: "editor", currentScene: "build", kind: "fact" };
-    const policy = compile(config({ matrix: { default: { read: { modes: ["task", "explicit"], unclassifiedModes: ["task"], visible: { scenes: ["desk"] } } } } }));
-    expect(policy.resolveUnclassifiedRead(request)).toMatchObject({ read: { modes: ["task"] } });
+    const policy = compile(config({ matrix: { default: { read: { modes: ["task", "explicit"], visible: { scenes: ["desk"] } } } } }));
+    expect(policy.resolveUnclassifiedRead(request)).toMatchObject({ read: { modes: ["task", "explicit"] } });
     expect(policy.resolveUnclassifiedRead(request)).not.toHaveProperty("retention");
     expect(policy.resolveUnclassifiedRead(request)).not.toHaveProperty("classification");
     expect(policy.resolve(context()).read.modes).toEqual([]);
-    expect(compile().resolveUnclassifiedRead(request)).toBeUndefined();
+    expect(compile().resolveUnclassifiedRead(request)).toMatchObject({ read: { modes: ["explicit"] } });
     expect(policy.resolveUnclassifiedRead({ ...request, kind: "retired" })).toBeUndefined();
     expect(policy.resolveUnclassifiedRead({ ...request, kind: "missing" })).toBeUndefined();
-    expectInvalid(() => compile(config({ matrix: { default: { read: { unclassifiedModes: ["resident"] as never } } } })));
   });
 
   it("does not ignore unknown lifecycle or extra constraints for unclassified reads", () => {
-    const grant = { read: { modes: ["explicit"] as const, unclassifiedModes: ["explicit"] as const } };
+    const grant = { read: { modes: ["explicit"] as const } };
     for (const selector of [{ lifecycles: ["temporary"] }, { extra: { region: ["west"] } }]) {
       const policy = compile(config({ matrix: { default: grant, rows: [{ id: "constrained", selector, deniedActions: ["read"] }] } }));
       expect(policy.resolveUnclassifiedRead({ consumer: "editor", currentScene: "build", kind: "fact" })).toBeUndefined();
@@ -66,7 +65,7 @@ describe("memory classification is App-defined data", () => {
 
   it("plans explicit unclassified reads independently but never bypasses a classification query filter", () => {
     const policy = compile(config({ taxonomy: { ...taxonomy(), lifecycles: { values: [{ id: "old", label: "Old", enabled: false, retention: "persistent" }] } },
-      matrix: { default: { read: { modes: ["explicit"], unclassifiedModes: ["explicit"] }, budgets: { maxScanned: 7 } } } }));
+      matrix: { default: { read: { modes: ["explicit"] }, budgets: { maxScanned: 7 } } } }));
     const query = { consumer: "editor", currentScene: "build", mode: "explicit" as const };
     expect(policy.readPlan({ ...query, filter: {} })).toMatchObject({ available: true, budgets: { maxScanned: 7 } });
     expect(policy.readPlan({ ...query, filter: { scenes: ["build"] } }).available).toBe(false);
@@ -74,7 +73,7 @@ describe("memory classification is App-defined data", () => {
   });
 
   it("keeps unclassified reads closed under off, explicit deny, and unknown retention requirements", () => {
-    const grant = { read: { modes: ["explicit"] as const, unclassifiedModes: ["explicit"] as const } };
+    const grant = { read: { modes: ["explicit"] as const } };
     const request = { consumer: "editor", currentScene: "build", kind: "fact" };
     expect(compile(config({ preset: "off", matrix: { default: grant } })).resolveUnclassifiedRead(request)).toBeUndefined();
     expect(compile(config({ matrix: { default: grant, rows: [{ id: "deny", selector: { kinds: ["fact"] }, deniedActions: ["read"] }] } })).resolveUnclassifiedRead(request)).toBeUndefined();
@@ -160,8 +159,9 @@ describe("memory classification is App-defined data", () => {
     expect(() => policy.validateClassification({}, "existing")).toThrow(/missing/);
     expect(() => policy.validateClassification({ kind: "retired", classification: context().classification })).toThrow(/disabled/);
     expect(policy.validateClassification({ kind: "retired", classification: context().classification }, "existing").kind).toBe("retired");
-    expect(policy.managementActions({ consumer: "manager", currentScene: "coding" })).toEqual(["manage-read", "delete"]);
-    expect(policy.managementActions({ consumer: "manager", currentScene: "coding" }, [{ deniedActions: ["delete"] }])).toEqual(["manage-read"]);
+    // Management can always read; deletion is never a matrix action (the App authority decides it).
+    expect(policy.managementActions({ consumer: "manager", currentScene: "coding" })).toEqual(["read"]);
+    expect(policy.managementActions({ consumer: "manager", currentScene: "coding" }, [{ deniedActions: ["read"] }])).toEqual([]);
     expect(policy.managementActions({ consumer: "manager", currentScene: "coding" }, [{ actions: [] }])).toEqual([]);
   });
 
@@ -173,7 +173,7 @@ describe("memory classification is App-defined data", () => {
     (original.taxonomy.scenes.values[0] as { id: string }).id = "changed";
     (original.matrix as { default: { actions: [] } }).default = { actions: [] };
     expect(policy.resolve(context()).appId).toBe("test.app");
-    expect(policy.resolve(context()).actions).toContain("save");
+    expect(policy.resolve(context()).actions).toContain("write");
     expect(Object.isFrozen(policy.taxonomy.scenes.values[0])).toBe(true);
     expect(Object.isFrozen(policy.resolve(context()).read.modes)).toBe(true);
     const second = compileMemoryPolicy(config({ taxonomy: { ...taxonomy(), kinds: { values: [{ id: "fact", label: "An unrelated App meaning" }] } } }), { appId: "other.app" });
@@ -193,18 +193,19 @@ describe("memory classification is App-defined data", () => {
     const normalized = policy.validateClassification({ kind: "fact", classification: { scenes: ["build"], lifecycle: "durable", extra: { toString: ["value"] } } });
     expect(normalized.classification.extra).toEqual({ constructor: "declared", toString: ["value"] });
     expect(policy.resolve({ ...context(), ...normalized }).matchedRows).toEqual(["all", "dimension"]);
-    expect(policy.resolve({ ...context(), ...normalized }, [{ read: { visible: { extra: { constructor: ["declared"] } } } }]).actions).toContain("read");
+    expect(policy.resolve({ ...context(), ...normalized }, [{ read: { visible: { extra: { constructor: ["declared"] } } } }]).read.modes).toEqual(["explicit"]);
     expect(policy.resolve(context()).matchedRows).toEqual(["all"]);
-    expect(policy.resolve({ ...context(), classification: { scenes: ["build"], lifecycle: "durable", extra: { constructor: "declared" } } }).actions).not.toContain("read");
+    // An invisible class closes task read modes; "read" still covers management reads.
+    expect(policy.resolve({ ...context(), classification: { scenes: ["build"], lifecycle: "durable", extra: { constructor: "declared" } } }).read.modes).toEqual([]);
   });
 
   it("stops task use and formation for disabled classifications/current scenes while retaining management", () => {
     const blocked = (definitions: MemoryTaxonomy, value: MemoryPolicyContext) => {
       const policy = compile(config({ preset: "assisted", taxonomy: definitions }));
-      expect(policy.resolve(value).actions).toEqual(["manage-read", "delete"]);
+      expect(policy.resolve(value).actions).toEqual(["read"]);
       expect(policy.resolve(value).formation).toEqual([]);
       expect(policy.resolve(value).read.modes).toEqual([]);
-      expect(policy.managementActions({ consumer: "manager", currentScene: "coding" })).toEqual(["manage-read", "delete"]);
+      expect(policy.managementActions({ consumer: "manager", currentScene: "coding" })).toEqual(["read"]);
     };
     blocked(taxonomy(), context({ kind: "retired" }));
     blocked({ ...taxonomy(), scenes: { values: taxonomy().scenes.values.map((value) => ({ ...value, enabled: value.id !== "build" })) } }, context());
@@ -218,10 +219,10 @@ describe("memory classification is App-defined data", () => {
 
 describe("presets are independent action recipes", () => {
   it.each([
-    ["off", ["manage-read", "delete"], []],
-    ["manual", ["save", "accept", "read", "manage-read", "delete"], ["explicit"]],
-    ["reviewed", ["save", "propose", "accept", "read", "manage-read", "delete"], ["explicit", "task"]],
-    ["assisted", ["save", "propose", "accept", "promote", "read", "manage-read", "delete"], ["explicit", "task"]],
+    ["off", ["read"], []],
+    ["manual", ["read", "write", "approve"], ["explicit"]],
+    ["reviewed", ["read", "write", "approve"], ["explicit", "task"]],
+    ["assisted", ["read", "write", "approve"], ["explicit", "task"]],
   ] as const)("%s has its declared actions and no implicit resident set", (preset, actions, modes) => {
     const result = compile(config({ preset })).resolve(context());
     expect(result.actions).toEqual(actions);
@@ -231,10 +232,10 @@ describe("presets are independent action recipes", () => {
 
   it("defaults to manual only after matrix authorization; absent/default and empty sets are distinct", () => {
     expect(DEFAULT_MEMORY_POLICY_CONFIG.preset).toBe("manual");
-    expect(compile().resolve(context()).actions).toContain("accept");
+    expect(compile().resolve(context()).actions).toContain("approve");
     expect(compile().resolve(context()).formation).toEqual([]);
     const closed = compile(config({ matrix: { rows: [{ id: "desk-only", selector: { scenes: ["desk"] } }] } })).resolve(context());
-    expect(closed.actions).toEqual(["manage-read", "delete"]);
+    expect(closed.actions).toEqual(["read"]);
     expect(closed.usedDefault).toBe(false);
     expect(closed.matchedRows).toEqual([]);
     expect(compile(config({ matrix: { default: { actions: [] } } })).resolve(context()).actions).toEqual([]);
@@ -255,19 +256,20 @@ describe("presets are independent action recipes", () => {
 
   it("optional extractor and promotion executors are never required at assembly; they are unavailable only when called", () => {
     expect(compileMemoryPolicy(config({ preset: "reviewed" }), { appId: "test.app" }).resolve(context()).formation).toEqual(["explicit", "run-end"]);
-    expect(compileMemoryPolicy(config({ preset: "assisted" }), { appId: "test.app" }).resolve(context()).actions).toContain("promote");
+    expect(compileMemoryPolicy(config({ preset: "assisted" }), { appId: "test.app" }).resolve(context()).write.approval).toBe("person-or-policy");
     const readOnly = compileMemoryPolicy(config({ preset: "reviewed", matrix: { default: { formation: [] } } }), { appId: "test.app" });
     expect(readOnly.resolve(context()).read.modes).toEqual(["explicit", "task"]);
     const personOnly = compileMemoryPolicy(config({ preset: "assisted", matrix: { default: { formation: [], write: { approval: "person" } } } }), { appId: "test.app" });
-    expect(personOnly.resolve(context()).actions).not.toContain("promote");
-    const off = compile(config({ preset: "off", matrix: { default: { actions: ["save", "promote", "manage-read", "delete"], formation: ["run-end"] } } }));
-    expect(off.resolve(context()).actions).toEqual(["manage-read", "delete"]);
+    // A person-only approval still lists "approve"; a policy promotion is refused at the request.
+    expect(personOnly.resolve(context()).write.approval).toBe("person");
+    const off = compile(config({ preset: "off", matrix: { default: { actions: ["write", "approve", "read"], formation: ["run-end"] } } }));
+    expect(off.resolve(context()).actions).toEqual(["read"]);
   });
 
   it("can independently allow explicit writes and no reads, or task reads and no formation", () => {
     const writer = compile(config({ matrix: { default: { read: { modes: [] } } } })).resolve(context());
-    expect(writer.actions).toContain("save");
-    expect(writer.actions).not.toContain("read");
+    expect(writer.actions).toContain("write");
+    expect(writer.read.modes).toEqual([]);
     const reader = compile(config({ preset: "reviewed", matrix: { default: { formation: [], actions: ["read"], read: { modes: ["task"] } } } })).resolve(context());
     expect(reader.actions).toEqual(["read"]);
     expect(reader.formation).toEqual([]);
@@ -285,10 +287,10 @@ describe("only wired policy capabilities are accepted", () => {
   });
 
   it("supports manual and explicitly formation-disabled reviewed without pretending an extractor is installed", () => {
-    expect(compileMemoryPolicy(config(), currentReader).resolve(context()).actions).toContain("save");
+    expect(compileMemoryPolicy(config(), currentReader).resolve(context()).actions).toContain("write");
     const policy = compileMemoryPolicy(config({ preset: "reviewed", matrix: { default: { formation: [] } } }), currentReader);
     expect(policy.resolve(context())).toMatchObject({ formation: [], read: { modes: ["explicit", "task"] } });
-    expect(policy.resolve(context()).actions).toEqual(["save", "propose", "accept", "read", "manage-read", "delete"]);
+    expect(policy.resolve(context()).actions).toEqual(["read", "write", "approve"]);
   });
 
   it.each(["budgetTokens", "maxCandidates", "maxScanned", "timeoutMs"] as const)("accepts %s at every declaration boundary, including explicit zero", key => {
@@ -325,7 +327,7 @@ describe("matrix resolution and conflict detection", () => {
   it("lets exact rows replace unlocked defaults, then intersects exact matches and upper restrictions", () => {
     const rows: MemoryPolicyRow[] = [
       { id: "consumer", selector: { consumers: ["editor"] }, budgets: { budgetTokens: 900 }, read: { visible: { scenes: ["build", "shared"] } } },
-      { id: "kind", selector: { kinds: ["fact"] }, budgets: { budgetTokens: 600 }, read: { visible: { scenes: ["shared"] } }, deniedActions: ["save"], write: { approval: "person" } },
+      { id: "kind", selector: { kinds: ["fact"] }, budgets: { budgetTokens: 600 }, read: { visible: { scenes: ["shared"] } }, deniedActions: ["write"], write: { approval: "person" } },
     ];
     const matrix = { default: { budgets: { budgetTokens: 100 }, read: { visible: { scenes: ["desk"] } } }, rows };
     const input = context({ classification: { scenes: ["shared"], lifecycle: "durable" } });
@@ -352,15 +354,15 @@ describe("matrix resolution and conflict detection", () => {
     const result = policy.resolve(multi);
     expect(result.matchedRows).toEqual(["build"]);
     expect(result.actions).toContain("read");
-    expect(result.actions).not.toContain("save");
-    expect(result.actions).not.toContain("accept");
+    expect(result.actions).not.toContain("write");
+    expect(result.actions).not.toContain("approve");
     expect(result.budgets.budgetTokens).toBe(100);
     const shared = context({ classification: { scenes: ["shared"], lifecycle: "durable" } });
-    expect(policy.resolve(shared).actions).not.toContain("read");
+    expect(policy.resolve(shared).read.modes).toEqual([]);
     const granted = compile(config({ matrix: { rows: [{ id: "share", selector: { consumers: ["editor"], scenes: ["build"] }, read: { visible: { scenes: ["shared"] } }, write: { classes: { scenes: ["build", "desk"] } } }] } }));
     expect(granted.resolve(shared).actions).toContain("read");
-    expect(granted.resolve(multi).actions).toContain("save");
-    expect(granted.resolve({ ...shared, consumer: "external" }).actions).not.toContain("read");
+    expect(granted.resolve(multi).actions).toContain("write");
+    expect(granted.resolve({ ...shared, consumer: "external" }).read.modes).toEqual([]);
   });
 
   it("detects overlap through multi-valued dimensions even when selector sets are disjoint", () => {
@@ -424,7 +426,7 @@ describe("matrix resolution and conflict detection", () => {
 
 describe("explicit keyword fallback is a narrowing recipe", () => {
   const fallback = { algorithm: "keyword" as const, on: ["unavailable", "failed"] as const };
-  const recipe = { read: { algorithm: "lexical", fallback, unclassifiedModes: ["explicit"] as const } };
+  const recipe = { read: { algorithm: "lexical", fallback } };
   it("inherits defaults, intersects reasons, and lets false veto classified and unclassified reads", () => {
     const rows: MemoryPolicyRow[] = [
       { id: "one", selector: { consumers: ["editor"] }, read: { fallback: { algorithm: "keyword", on: ["failed"] } } },

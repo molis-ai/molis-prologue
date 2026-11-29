@@ -12,7 +12,7 @@ const roots: string[] = [], runtimes: Runtime[] = [];
 afterEach(async () => { for (const runtime of runtimes.splice(0)) await runtime.shutdown(); for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 async function ready(authority: Partial<MemoryAuthority> = {}, root?: string) {
   root ??= mkdtempSync(join(tmpdir(), "prologue-session-purge-selection-")); if (!roots.includes(root)) roots.push(root);
-  const fixture = memoryFixture(APP.appId, [PROJECT, CHARACTER], ["save", "propose", "accept", "read", "manage-read", "delete"]);
+  const fixture = memoryFixture(APP.appId, [PROJECT, CHARACTER], ["write", "approve", "read"]);
   const host = createNodeHost({ storageRoot: root });
   const runtime = await createRuntime({ app: APP, host, config: fixture.config, memoryAuthority: {
     ...fixture.memoryAuthority, authorizePurgeInspection: async request => request.appId === APP.appId && request.context.purpose === "management",
@@ -71,7 +71,7 @@ describe("exact Session purge selection", () => {
 
   it("finds unknown Character-bound originals after Session purge and preserves source-only long-term data", async () => {
     let maintenance = false;
-    const f = await ready({ authorize: async requests => requests.every(request => !maintenance || request.action !== "delete"
+    const f = await ready({ authorize: async requests => requests.every(request => !maintenance || request.action !== "write"
       || request.purgeSelection?.operationId === "parent-original") });
     const { session, selected } = await selection(f.runtime), bound = f.runtime.bindMemory({ ...context, sessionRef: session.ref });
     const formal = await bound.memory.write({ ...value("Private bound formal"), meta: { sessionRef: session.ref } });
@@ -190,7 +190,7 @@ describe("exact Session purge selection", () => {
     let armed = false, allowed = true, entered!: () => void, release!: () => void;
     const gate = new Promise<void>(resolve => { entered = resolve; }), held = new Promise<void>(resolve => { release = resolve; });
     const abort = new AbortController();
-    const f = await ready({ authorize: async requests => { if (armed && requests.some(request => request.action === "delete")) { armed = false; entered(); await held; } return true; },
+    const f = await ready({ authorize: async requests => { if (armed && requests.some(request => request.action === "write")) { armed = false; entered(); await held; } return true; },
       assertPurgeInspectionCurrent: () => { if (!allowed) denied(); } });
     const { session, selected } = await selection(f.runtime), bound = f.runtime.bindMemory({ ...context, sessionRef: session.ref });
     const entry = await bound.memory.write({ ...value("Retain original"), meta: { sessionRef: session.ref } });

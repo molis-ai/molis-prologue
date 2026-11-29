@@ -20,7 +20,7 @@ afterEach(async () => {
 async function ready() {
   const root = mkdtempSync(join(tmpdir(), "prologue-list-scopes-"));
   roots.push(root);
-  const fixture = memoryFixture(APP.appId, [USER, PROJECT, OTHER], ["save", "read"]);
+  const fixture = memoryFixture(APP.appId, [USER, PROJECT, OTHER], ["write", "read"]);
   const runtime = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }), config: fixture.config, memoryAuthority: fixture.memoryAuthority });
   runtimes.push(runtime);
   return runtime;

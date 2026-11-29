@@ -4,7 +4,7 @@ import { assertPackageUsable, createMemoryStore, DEFAULT_EXPORT_LIMITS, MEMORY_E
 import { exportMemories, importMemories } from "../src/experimental.js";
 
 let seq = 0;
-const store = (): MemoryStore => createMemoryStore({ newId: () => `m-${(seq += 1)}`, binding: memoryFixture("prologue.export", ["alice", "bob", "u-7731"].map((owner) => ({ scope: "user" as const, owner })), ["save", "read", "manage-read", "delete"]).binding });
+const store = (): MemoryStore => createMemoryStore({ newId: () => `m-${(seq += 1)}`, binding: memoryFixture("prologue.export", ["alice", "bob", "u-7731"].map((owner) => ({ scope: "user" as const, owner })), ["write", "read"]).binding });
 
 const MINE = { scope: "user" as const, owner: "alice" };
 
@@ -45,7 +45,7 @@ function legacySecret(text: string): MemoryStore {
     async purge() { throw new Error("Read-only legacy fixture"); },
   };
   return createMemoryStore({ newId: () => "unused", store: persisted,
-    binding: memoryFixture("prologue.export", [MINE], ["manage-read"]).binding });
+    binding: memoryFixture("prologue.export", [MINE], ["read"]).binding });
 }
 
 describe("导出：脱敏", () => {
@@ -323,7 +323,7 @@ describe("导入可取消", () => {
 
 describe("MEM-11: Export v2 结构化字段、状态、通用对象关联与有界导入", () => {
   it("导出再导入保留 key、分类、通用对象关联与 paused/disabled 状态，并脱敏任务描述、证据与状态原因", async () => {
-    const fixture = memoryFixture("prologue.export", [MINE], ["save", "read", "manage-read", "delete"]);
+    const fixture = memoryFixture("prologue.export", [MINE], ["write", "read"]);
     const policy = {
       ...fixture.config.memory,
       keyDomains: ["preferences"],
@@ -414,7 +414,7 @@ describe("MEM-11: Export v2 结构化字段、状态、通用对象关联与有�
   });
 
   it("导入遇到本机已有的 v1 active 键值记忆或同正文无键记忆时只跳过，绝不篡改为 paused/disabled", async () => {
-    const fixture = memoryFixture("prologue.export", [MINE], ["save", "read", "manage-read", "delete"]);
+    const fixture = memoryFixture("prologue.export", [MINE], ["write", "read"]);
     const policy = {
       ...fixture.config.memory,
       keyDomains: ["preferences"],
@@ -506,7 +506,7 @@ describe("MEM-11: Export v2 结构化字段、状态、通用对象关联与有�
   });
 
   it("导入中途在创建后、变更状态前取消：重试可补齐有键条目与长 operationId（once1.*）无键条目的状态", async () => {
-    const fixture = memoryFixture("prologue.export", [MINE], ["save", "read", "manage-read", "delete"]);
+    const fixture = memoryFixture("prologue.export", [MINE], ["write", "read"]);
     const policy = {
       ...fixture.config.memory,
       keyDomains: ["preferences"],
@@ -610,7 +610,7 @@ describe("MEM-11: Export v2 结构化字段、状态、通用对象关联与有�
   });
 
   it("复用同一 operationId 但篡改 state / tags / meta / text 时（无论 v1 还是 v2、有键还是无键）一律拒绝 MEMORY_NOT_ACCEPTED", async () => {
-    const fixture = memoryFixture("prologue.export", [MINE], ["save", "read", "manage-read", "delete"]);
+    const fixture = memoryFixture("prologue.export", [MINE], ["write", "read"]);
     const policy = {
       ...fixture.config.memory,
       taxonomy: {
@@ -689,7 +689,7 @@ describe("MEM-11: Export v2 结构化字段、状态、通用对象关联与有�
   });
 
   it("导入中断或部分完成后用户已编辑（v1 -> v2）或恢复（v2 -> v3），重试同一 operationId 绝不覆盖用户变更", async () => {
-    const fixture = memoryFixture("prologue.export", [MINE], ["save", "read", "manage-read", "delete"]);
+    const fixture = memoryFixture("prologue.export", [MINE], ["write", "read"]);
     const policy = {
       ...fixture.config.memory,
       keyDomains: ["preferences"],
@@ -784,7 +784,7 @@ describe("MEM-11: Export v2 结构化字段、状态、通用对象关联与有�
   });
 
   it("目标作用域内已墓碑化（remove）或已彻底清除（purge）的键值记忆在导入时作为冲突跳过，不抛未捕获 STORAGE_CONFLICT", async () => {
-    const fixture = memoryFixture("prologue.export", [MINE], ["save", "read", "manage-read", "delete"]);
+    const fixture = memoryFixture("prologue.export", [MINE], ["write", "read"]);
     const policy = {
       ...fixture.config.memory,
       keyDomains: ["preferences"],

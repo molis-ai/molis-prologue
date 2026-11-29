@@ -20,7 +20,7 @@ async function ready(options: { dir?: string; now?: number; authorize?: (request
   const host = createNodeHost({ storageRoot: join(dir, "store") });
   const readClock = host.readClock.bind(host), time = { now: options.now ?? 1000 };
   host.readClock = async () => ({ ...await readClock(), wallTimeMs: time.now });
-  const fixture = memoryFixture(APP.appId, [OWNER], ["save", "propose", "accept", "read", "manage-read", "delete"]);
+  const fixture = memoryFixture(APP.appId, [OWNER], ["write", "approve", "read"]);
   const runtime = await createRuntime({ app: APP, host, config: fixture.config, memoryAuthority: {
     ...fixture.memoryAuthority,
     authorize: async (requests) => await options.authorize?.(requests) !== false && fixture.memoryAuthority.authorize(requests),
@@ -49,7 +49,7 @@ async function scenario(mode: "accept" | "settleInto", setup: Awaited<ReturnType
 const promotionSource = { eventId: "person-expiry", version: "1", speaker: { kind: "person" as const, id: "alice" },
   derivation: "original" as const, occurredAtMs: 500, text: "I prefer this policy candidate." };
 async function promotionCore(setup: Awaited<ReturnType<typeof ready>>, onAuthorize?: (requests: readonly MemoryAuthorizationRequest[]) => Promise<void>) {
-  const fixture = memoryFixture(APP.appId, [OWNER], ["save", "propose", "accept", "promote", "read", "manage-read", "delete"]);
+  const fixture = memoryFixture(APP.appId, [OWNER], ["write", "approve", "read"]);
   const policy = { ...fixture.config.memory, matrix: { default: {
     ...fixture.config.memory.matrix!.default, write: { approval: "person-or-policy" as const },
   } } };
@@ -102,7 +102,7 @@ describe("候选自身期限与正式提交对账", () => {
   it.each(["accept", "settleInto"] as const)("%s 等待候选许可期间到期，零候选占用和正式写", async (mode) => {
     let expire: (() => void) | undefined;
     const setup = await ready({ authorize: async (requests) => {
-      if (requests.some((one) => one.action === "accept" && one.target.ref.kind === "memory-candidate")) expire?.();
+      if (requests.some((one) => one.action === "approve" && one.target.ref.kind === "memory-candidate")) expire?.();
     } });
     const { candidate, target, decide } = await scenario(mode, setup);
     expire = () => { setup.time.now = 2000; };
@@ -124,7 +124,7 @@ describe("候选自身期限与正式提交对账", () => {
     // Once the reservation exists, the first formal authorization is preparation;
     // its following Host metadata read is the Registry's pre-commit preparation.
     const reopened = await ready({ dir: setup.dir, authorize: async (requests) => {
-      if (reserved && requests.some((one) => one.action === "accept" && one.target.ref.kind === "memory")) formalChecks += 1;
+      if (reserved && requests.some((one) => one.action === "approve" && one.target.ref.kind === "memory")) formalChecks += 1;
     } });
     await reopened.runtime.memory.hydrate([OWNER]); await reopened.runtime.memoryCandidates.hydrate([OWNER]);
     const realGet = reopened.host.storage.get.bind(reopened.host.storage), realCommit = reopened.host.storage.commit.bind(reopened.host.storage);
@@ -153,7 +153,7 @@ describe("候选自身期限与正式提交对账", () => {
   it.each(["accept", "settleInto"] as const)("%s 候选占用的 Registry 准备期间到期，不能留下占用", async (mode) => {
     let armed = false, authorized = false;
     const setup = await ready({ authorize: async (requests) => {
-      if (armed && requests.some((one) => one.action === "accept" && one.target.ref.kind === "memory-candidate")) authorized = true;
+      if (armed && requests.some((one) => one.action === "approve" && one.target.ref.kind === "memory-candidate")) authorized = true;
     } });
     const { candidate, decide } = await scenario(mode, setup);
     const get = setup.host.storage.get.bind(setup.host.storage), commit = setup.host.storage.commit.bind(setup.host.storage); let writes = 0;
@@ -211,7 +211,7 @@ describe("候选自身期限与正式提交对账", () => {
 
   it.each(["accept", "settleInto"] as const)("%s 到期后的已提交对账仍服从当前 grant，撤权时不补写关联", async (mode) => {
     let allowed = true;
-    const setup = await ready({ authorize: async (requests) => allowed || requests.every((one) => one.action !== "accept") });
+    const setup = await ready({ authorize: async (requests) => allowed || requests.every((one) => one.action !== "approve") });
     const { candidate, decide } = await scenario(mode, setup, true);
     const commit = setup.host.storage.commit.bind(setup.host.storage); let fail = true, writes = 0;
     setup.host.storage.commit = async (request) => {
@@ -271,8 +271,8 @@ describe("候选自身期限与正式提交对账", () => {
   it.each(["expired", "authority", "preparation"] as const)("promote 核心接缝：%s 到期不能通过替换 meta 新写正式条目", async (phase) => {
     const setup = await ready(); let armed = false, reserved = false, formalAuthorized = false, formalWrites = 0;
     const core = await promotionCore(setup, async (requests) => {
-      if (armed && requests.some((one) => one.action === "promote" && one.target.ref.kind === "memory-candidate") && phase === "authority") setup.time.now = 2000;
-      if (reserved && requests.some((one) => one.action === "promote" && one.target.ref.kind === "memory")) formalAuthorized = true;
+      if (armed && requests.some((one) => one.action === "approve" && one.target.ref.kind === "memory-candidate") && phase === "authority") setup.time.now = 2000;
+      if (reserved && requests.some((one) => one.action === "approve" && one.target.ref.kind === "memory")) formalAuthorized = true;
     });
     const candidate = await core.candidates.propose({ ...OWNER, text: "Policy candidate", origin: "conversation", sources: [{ eventId: promotionSource.eventId, version: "1" }], meta: { expiresAtMs: 2000, basis: "explicit" } }, { expectedVersion: 0, operationId: "propose-287" });
     const { expiresAtMs: _expiry, ...meta } = candidate.meta;

@@ -19,7 +19,7 @@ const runtimes = new Set<Runtime>();
 afterEach(async () => { vi.restoreAllMocks(); syncBuiltinESMExports(); for (const runtime of runtimes) await runtime.shutdown(); runtimes.clear(); });
 async function setup(memoryObservationCache?: { readonly maxEntries: number; readonly maxBytes: number }) {
   const root = mkdtempSync(join(tmpdir(), "prologue-indexed-memory-synthetic-"));
-  const fixture = memoryFixture(APP.appId, [OWNER, FOREIGN], ["save", "read", "manage-read", "delete", "propose", "accept"]);
+  const fixture = memoryFixture(APP.appId, [OWNER, FOREIGN], ["write", "read", "approve"]);
   const control = { grant: async (_requests: readonly MemoryAuthorizationRequest[]) => true,
     current: (_requests: readonly MemoryAuthorizationRequest[]): void => {},
     purge: async () => true };
@@ -185,7 +185,7 @@ describe("indexed public Memory: existing authorization, rounds, budget and cold
       const winner = await memory.list(OWNER);
       expect(winner[0]).toBe(canonical); expect(newest).toBeDefined(); expect(newest).not.toBe(proof);
     };
-    const memory = createMemoryStore({ newId: () => "unused", binding: memoryFixture(APP.appId, [OWNER, FOREIGN], ["read", "manage-read"]).binding,
+    const memory = createMemoryStore({ newId: () => "unused", binding: memoryFixture(APP.appId, [OWNER, FOREIGN], ["read"]).binding,
       store: { ...rows, observations: scope => {
         const reader = rows.observations!(scope);
         const wrap = (source: RegistryObservation<StoredMemory>): RegistryObservation<StoredMemory> => ({ ...source,

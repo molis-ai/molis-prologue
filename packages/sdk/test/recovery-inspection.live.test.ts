@@ -28,7 +28,7 @@ function bytes(root: string) {
 }
 async function ready() {
   const root = directory(), host = createNodeHost({ storageRoot: root });
-  const fixture = memoryFixture(APP.appId, [OWNER, OTHER], ["save", "propose", "accept", "read", "manage-read", "delete"]);
+  const fixture = memoryFixture(APP.appId, [OWNER, OTHER], ["write", "approve", "read"]);
   const authority: MemoryAuthority = { ...fixture.memoryAuthority, authorizeAdoption: async request => request.appId === APP.appId
     && request.scopes.every(one => [OWNER, OTHER].some(allowed => one.scope === allowed.scope && one.owner === allowed.owner)) };
   const runtime = await createRuntime({ app: APP, host, config: fixture.config, memoryAuthority: authority });
@@ -350,9 +350,9 @@ describe("offline recovery inspection through public Node entry points", () => {
     const f = await ready(), entry = await f.runtime.memory.write({ ...OWNER, text: "Original", origin: "person" }); await f.stop();
     let sawDelete = false, revoked = false;
     const authority: MemoryAuthority = { ...f.options.memory.authority,
-      authorize: async requests => { if (requests.some(request => request.action === "delete")) { sawDelete = true; return mode !== "denied"; } return true; },
+      authorize: async requests => { if (requests.some(request => request.action === "write")) { sawDelete = true; return mode !== "denied"; } return true; },
       authorizeManagement: async () => { if (sawDelete) revoked = true; return { allowed: true }; },
-      assertCurrent: requests => { if (revoked && requests.some(request => request.action === "delete"))
+      assertCurrent: requests => { if (revoked && requests.some(request => request.action === "write"))
         throw createPrologueError("MEMORY_SCOPE_DENIED", "The original grant was revoked."); },
     };
     const before = bytes(f.root), source = await open({ ...f.options, memory: { ...f.options.memory, authority } });

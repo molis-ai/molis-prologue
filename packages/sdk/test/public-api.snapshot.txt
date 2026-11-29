@@ -6854,7 +6854,7 @@ export interface StdioServerSpec {
 
 memory/core/access.d.ts :: MemoryAccessRequest
 export interface MemoryAccessRequest {
-    readonly action: MemoryPolicyAction;
+    readonly action: MemoryOperation;
     readonly target: MemoryAccessTarget;
     readonly before?: MemoryAccessTarget;
     readonly readMode?: MemoryReadMode;
@@ -6910,7 +6910,8 @@ export interface MemoryAuthority {
 }
 
 memory/core/access.d.ts :: MemoryAuthorizationRequest
-export interface MemoryAuthorizationRequest extends MemoryAccessRequest {
+export interface MemoryAuthorizationRequest extends Omit<MemoryAccessRequest, "action"> {
+    readonly action: MemoryPolicyAction;
     readonly appId: string;
     readonly context: MemoryCallerContext;
 }
@@ -8018,8 +8019,11 @@ export interface MemoryClassification {
 memory/core/policy.d.ts :: MemoryFormationTrigger
 export type MemoryFormationTrigger = "explicit" | "run-end" | "session-end" | "app-scheduled";
 
+memory/core/policy.d.ts :: MemoryOperation
+export type MemoryOperation = "save" | "propose" | "accept" | "promote" | "read" | "manage-read" | "delete";
+
 memory/core/policy.d.ts :: MemoryPolicyAction
-export type MemoryPolicyAction = "save" | "propose" | "accept" | "promote" | "read" | "manage-read" | "delete";
+export type MemoryPolicyAction = "read" | "write" | "approve";
 
 memory/core/policy.d.ts :: MemoryPolicyBudgets
 export interface MemoryPolicyBudgets {
@@ -8066,7 +8070,6 @@ export interface MemoryPolicyRecipe {
     readonly formation?: readonly MemoryFormationTrigger[];
     readonly read?: Readonly<{
         modes?: readonly MemoryReadMode[];
-        unclassifiedModes?: readonly Exclude<MemoryReadMode, "resident">[];
         algorithm?: string;
         fallback?: MemoryReadFallback;
         visible?: MemoryClassFilter;

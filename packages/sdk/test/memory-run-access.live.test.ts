@@ -43,7 +43,7 @@ async function fixture(stage: "allowed" | "pack" | "later" | "version" | "grant"
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
   if (address === null || typeof address === "string") throw new Error("missing local endpoint");
-  const configured = memoryFixture(APP.appId, [{ scope: "app", owner: APP.appId }], ["save", "read", "manage-read"]);
+  const configured = memoryFixture(APP.appId, [{ scope: "app", owner: APP.appId }], ["write", "read"]);
   const host = createNodeHost({ storageRoot: join(home, "store") });
   const prepare = host.prepareModelNetwork.bind(host);
   host.prepareModelNetwork = async (request) => {

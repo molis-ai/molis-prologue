@@ -23,7 +23,7 @@ afterEach(async () => {
 
 async function ready(dir = mkdtempSync(join(tmpdir(), "prologue-candidate-address-"))) {
   if (!dirs.includes(dir)) dirs.push(dir);
-  const fixture = memoryFixture(APP.appId, [LONG, SHORT], ["save", "propose", "accept", "promote", "read", "manage-read", "delete"]);
+  const fixture = memoryFixture(APP.appId, [LONG, SHORT], ["write", "approve", "read"]);
   const host = createNodeHost({ storageRoot: join(dir, "sdk") });
   const state = { writes: 0 };
   const commit = host.storage.commit.bind(host.storage);

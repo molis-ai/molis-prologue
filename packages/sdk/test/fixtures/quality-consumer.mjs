@@ -43,7 +43,7 @@ const memoryPolicy = {
     kinds: { values: [{ id: 'note', label: 'Note' }], default: 'note' },
     lifecycles: { values: [{ id: 'durable', label: 'Durable', retention: 'persistent' }], default: 'durable' },
   },
-  matrix: { default: { actions: ['save', 'propose', 'accept', 'read', 'manage-read', 'delete'], formation: [], write: { keyDomains: ['preference'], modes: ['append', 'reject', 'replace'] } } },
+  matrix: { default: { actions: ['read', 'write', 'approve'], formation: [], write: { keyDomains: ['preference'], modes: ['append', 'reject', 'replace'] } } },
   budgets: { maxItems: 1, maxChars: 8 },
 };
 const open = () => createRuntime({ app: { appId: 'quality.consumer', appVersion: '1.0.0' },
@@ -656,7 +656,7 @@ async function checkInstalledPolicyPromotion() {
   const openPromotion = () => createRuntime({ app: { appId: 'quality.consumer', appVersion: '1.0.0' },
     host: createNodeHost({ storageRoot: join(process.cwd(), 'promotion-store') }), memoryAuthority: promotionAuthority,
     config: { memory: { ...memoryPolicy, preset: 'assisted', matrix: { default: { ...memoryPolicy.matrix.default,
-      actions: [...memoryPolicy.matrix.default.actions, 'promote'], write: { approval: 'person-or-policy' } } } } },
+      actions: memoryPolicy.matrix.default.actions, write: { approval: 'person-or-policy' } } } } },
     memorySources: { resolve: async () => current ? [original] : [], check: async () => current },
     memoryPromotion: { policy: 'installed-preference', version: 1,
       decide: request => { calls += 1; if (callbackFailure === 'decide') privateFailure(); assert.deepEqual(request.sources, [original]); return 'promote'; },

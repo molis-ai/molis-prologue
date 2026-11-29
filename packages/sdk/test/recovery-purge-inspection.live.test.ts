@@ -20,7 +20,7 @@ function bytes(root: string) {
 async function ready(overrides: Partial<MemoryAuthority> = {}) {
   const root = mkdtempSync(join(tmpdir(), "prologue-cold-purge-")); roots.push(root);
   const host = createNodeHost({ storageRoot: root });
-  const fixture = memoryFixture(APP.appId, [OWNER, OTHER], ["save", "propose", "accept", "read", "manage-read", "delete"]);
+  const fixture = memoryFixture(APP.appId, [OWNER, OTHER], ["write", "approve", "read"]);
   const authority: MemoryAuthority = { ...fixture.memoryAuthority, authorizeAdoption: async () => true,
     authorizePurgeInspection: async () => true, assertPurgeInspectionCurrent: () => {}, ...overrides };
   const runtime = await createRuntime({ app: APP, host, config: fixture.config, memoryAuthority: authority }); runtimes.add(runtime);
@@ -49,7 +49,7 @@ async function allPreview(handle: NodeRecoveryInspection, selection: MemorySessi
 describe("cold canonical Session selection and independent metadata coverage", () => {
   it.each(["active", "archived", "purged"] as const)("reads %s exact canonical bindings without writes or source-link expansion", async state => {
     let cold = false;
-    const f = await ready({ authorize: async requests => requests.every(request => !cold || request.action !== "delete" || request.purgeSelection?.operationId === "original-parent") });
+    const f = await ready({ authorize: async requests => requests.every(request => !cold || request.action !== "write" || request.purgeSelection?.operationId === "original-parent") });
     const formal = await f.bound.memory.write({ ...OTHER, text: "Private selected", origin: "person", meta: { sessionRef: f.session.ref } });
     const candidate = await f.bound.candidates.propose({ ...OWNER, text: "Private candidate", origin: "person", meta: { sessionRef: f.session.ref } }, { expectedVersion: 0, operationId: "candidate" });
     const survivor = await f.runtime.memory.write({ ...OTHER, text: "Retain evidence", origin: "person", meta: { evidence: [{ kind: "session", ref: f.session.ref.id }] } });

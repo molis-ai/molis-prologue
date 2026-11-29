@@ -18,7 +18,7 @@ const deferred = () => { let resolve!: () => void; const promise = new Promise<v
 async function ready(input: { dir?: string; draft?: MemoryExtractionDraft; hold?: boolean; resolve?: () => Promise<void>;
   decide?: () => Promise<void>; extract?: () => Promise<void> } = {}) {
   const dir = input.dir ?? mkdtempSync(join(tmpdir(), "prologue-formation-intent-")); if (!directories.includes(dir)) directories.push(dir);
-  const fixture = memoryFixture(APP.appId, [OWNER], ["save", "propose", "accept", "promote", "read", "manage-read", "delete"]);
+  const fixture = memoryFixture(APP.appId, [OWNER], ["write", "approve", "read"]);
   const state = { grant: true, source: true, formFact: true, read: true, writes: 0, decisions: 0, calls: 0 };
   const promotion: MemoryPromotionPolicy = { ...POLICY, decide: async () => { state.decisions += 1; await input.decide?.(); return input.hold ? "hold" : "promote"; } };
   const policy = fixture.config.memory;
@@ -27,8 +27,8 @@ async function ready(input: { dir?: string; draft?: MemoryExtractionDraft; hold?
     taxonomy: { ...policy.taxonomy, kinds: { ...policy.taxonomy.kinds, values: [...policy.taxonomy.kinds.values, { id: "decision", label: "Decision" }, { id: "fact", label: "Fact" }] } },
     matrix: { default: { ...policy.matrix.default!, formation: ["run-end"], write: { approval: "person-or-policy", keyDomains: ["toolchain"], modes: ["append", "reject", "replace"] } } } } },
     memoryAuthority: { ...fixture.memoryAuthority, authorize: async (requests) => state.grant && requests.every((request) =>
-      (state.read || !["read", "manage-read"].includes(request.action))
-      && (state.formFact || request.action !== "propose" || (request.target.kind !== "fact" && request.before?.kind !== "fact")))
+      (state.read || !["read"].includes(request.action))
+      && (state.formFact || request.action !== "write" || (request.target.kind !== "fact" && request.before?.kind !== "fact")))
       && fixture.memoryAuthority.authorize(requests) }, memoryPromotion: promotion,
     memorySources: { resolve: async () => { await input.resolve?.(); return state.source ? [SOURCE] : []; }, check: async () => state.source },
     slots: { "memory-extractor": { implementation: "fixture", version: "1", impl: { async extract() { state.calls += 1; await input.extract?.(); return { drafts: [input.draft ?? draft()], usage: { outputTokens: 8 } }; } } } },
@@ -105,7 +105,7 @@ describe("形成候选的持久决定意图", () => {
     a.state.read = false;
     expect(await a.form({ ...SLOT, replacement: { ref: original.ref, expectedVersion: original.version } }))
       .toMatchObject({ outcome: "completed", items: [{ outcome: "created" }] });
-    const requests = a.authorizations.filter((request) => request.action === "propose");
+    const requests = a.authorizations.filter((request) => request.action === "write" && request.target.ref.kind === "memory-candidate");
     expect(requests.length).toBeGreaterThan(0);
     expect(requests.every((request) => request.before?.kind === "fact"
       && request.before.key?.key === key.key && request.target.key?.key === key.key)).toBe(true);

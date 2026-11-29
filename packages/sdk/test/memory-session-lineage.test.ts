@@ -10,7 +10,7 @@ const parent = mintRef("session", "parent"), child = mintRef("session", "child")
 
 /** XC-P21: a same-lineage subagent reads its parent Session's memory; it never writes it and other Sessions stay closed. */
 describe("Session memory across one subagent lineage", () => {
-  const fixture = memoryFixture(APP, [OWNER], ["save", "read", "manage-read"]);
+  const fixture = memoryFixture(APP, [OWNER], ["write", "read"]);
   const policy = compileMemoryPolicy(fixture.binding.policy, { appId: APP });
   const owner = createMemoryStoreOwner({ newId: () => "remembered", now: async () => 1000 });
   const access = (sessionRef: typeof parent, purpose: "management" | "task", sessionLineage?: readonly string[]) => createMemoryAccess({

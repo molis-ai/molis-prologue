@@ -89,7 +89,7 @@ describe("模型永不自批：只有人或 App 策略能把 candidate 变成 ac
 
   it("提炼器只产出 candidate；candidate → active 只经人 accept 或 App 策略 promote 的原子提交", async () => {
     const owner = { scope: "app" as const, owner: APP.appId };
-    const fixture = memoryFixture(APP.appId, [owner], ["propose", "accept", "promote", "read", "manage-read"]);
+    const fixture = memoryFixture(APP.appId, [owner], ["write", "approve", "read"]);
     const gate = latch("promote");
     const source = { eventId: "turn.1", version: "1", speaker: { kind: "model" as const, id: "m" }, derivation: "derived" as const,
       occurredAtMs: 1, text: "The user said: always run pnpm test before a release." };
@@ -122,7 +122,7 @@ describe("模型永不自批：只有人或 App 策略能把 candidate 变成 ac
   });
 
   it("已授权召回仍将正文作为外来数据：送到模型的伪系统标记被中和", async () => {
-    const fixture = memoryFixture(APP.appId, [{ scope: "app", owner: APP.appId }], ["save", "read", "manage-read"]);
+    const fixture = memoryFixture(APP.appId, [{ scope: "app", owner: APP.appId }], ["write", "read"]);
     const probe: MemoryHostPrepareProbe = {};
     const runtime = await createRuntime({
       app: APP,

@@ -82,7 +82,7 @@ export async function openNodeRecoveryMaintenance(input: NodeRecoveryMaintenance
     const offline = async () => { guard();
       if (await authority.authorizeAdoption?.(structuredClone({ appId: app.appId, context, scopes })) !== true) throw denied(); guard(); };
     const scoped: MemoryAuthority = { ...authority,
-      async authorize(requests) { guard(); for (const request of requests) { own(request.target); if (!["manage-read", "delete"].includes(request.action)) throw denied(); }
+      async authorize(requests) { guard(); for (const request of requests) { own(request.target); if (request.context.purpose !== "management" || request.action === "approve") throw denied(); }
         await offline(); for (const request of requests) {
           if ((await authority.authorizeManagement?.(structuredClone({ appId: app.appId, context, scope: request.target.scope, owner: request.target.owner, filter: {} })))?.allowed !== true) throw denied(); guard();
         }

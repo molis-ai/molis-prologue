@@ -13,12 +13,12 @@ const policy = { version: 1, preset: 'manual', taxonomy: { version: 1,
   scenes: { values: [{ id: 'coding', label: 'Coding' }], default: ['coding'] },
   kinds: { values: [{ id: 'convention', label: 'Convention' }], default: 'convention' },
   lifecycles: { values: [{ id: 'long-term', label: 'Long term', retention: 'persistent' }], default: 'long-term' } },
-  matrix: { default: { actions: ['save', 'propose', 'accept', 'read', 'manage-read', 'delete'], formation: [], read: { modes: ['explicit', 'task'] } } } };
+  matrix: { default: { actions: ['read', 'write', 'approve'], formation: [], read: { modes: ['explicit', 'task'] } } } };
 const storageRoot = mkdtempSync(join(tmpdir(), 'prologue-cold-consumer-'));
 const handles = []; let runtime, cold = false, selected, plan = [];
 const authority = {
   defaultContext: context,
-  authorize: async requests => requests.every(request => !cold || request.action !== 'delete' || request.purgeSelection?.operationId === 'parent'),
+  authorize: async requests => requests.every(request => !cold || request.action !== 'write' || request.purgeSelection?.operationId === 'parent'),
   authorizeManagement: async () => ({ allowed: true }), authorizeAdoption: async () => true,
   authorizePurgeInspection: async request => request.purpose !== 'session-purge' || plan.some(item => item.ref.id === request.ref.id
     && item.expectedVersion === request.expectedVersion && item.identity.scope === request.identity.scope && item.identity.owner === request.identity.owner
