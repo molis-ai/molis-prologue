@@ -359,8 +359,8 @@ describe("写后检查：执行器只解析，SDK 核过再经命令审查去跑
   it("Run 在写入落盘的那一刻停下（检查还没开始）：执行器零调用，零进程，观察写 stopped，写入照样在盘上", async () => {
     const started = await startWrite({ holdsWrite: true });
     await vi.waitFor(() => expect(started.writing()).toBe(true));
+    // cancel() 在第一个 await 之前就同步响了取消监听：拿到 promise 时这一跑已经停了，不用再等。
     const cancelling = started.run.cancel();
-    await new Promise((resolve) => setTimeout(resolve, 10));
     started.releaseWrite();
     await cancelling;
     const end = await started.ended;
@@ -458,6 +458,9 @@ describe("写后检查：执行器只解析，SDK 核过再经命令审查去跑
       const started = await startWrite({ runsForMs: 31_000 });
       let end: ModelEvent | undefined;
       void started.ended.then((event) => { end = event; });
+      // 先等检查命令真的到了 Host，再拨假钟：慢机器上写入和问执行器那几步还没走完时，
+      // 拨过去的 40 秒会先耗尽，命令那 31 秒的计时器根本还没挂上——那测的就不是「检查比时限长」了。
+      await vi.waitFor(() => expect(started.processes).toHaveLength(1), { timeout: 10_000, interval: 5 });
       for (let step = 0; step < 40 && end === undefined; step += 1) await vi.advanceTimersByTimeAsync(1_000);
       expect(end?.type).toBe("completed");
       expect(started.processes).toHaveLength(1);
