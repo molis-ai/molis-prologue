@@ -38,7 +38,7 @@ Model 预检可使用 Host 的纯回环主机判断窄口，但不能因此获�
 
 - **槽（可换执行逻辑）：** `host`——原生能力：存储、网络、命令、时钟、沙箱。
   - **可用性：** `host` ✅ 已建（`createRuntime({ host })`）。其余已建 Runtime 槽的完整状态表见 [AGENTS.md §3.7.1](../../../../AGENTS.md)。Node Host 同时提供 `beforeNetworkDispatch` 与 `beforeCommandDispatch` 两个消费方派发前复核窄口（只收紧，不绕过沙箱档位与硬拒绝）。
-- **可配（`config.<模块>`）：** `network` 放行、超时三档（连接 / 空闲 / 总时长）。吸入上限归 `config.resource.intake`，不在这一层；企业网络（代理 / 额外 CA）是 **Host 的选项**（`createNodeHost({ network })`），不是 Runtime 的 `config`——它描述这台机器。 租约排队的跨进程复核间隔也是 Host 的选项（`createNodeHost({ leaseWaitPollMs })`，默认 50ms）；补丁等不等、等多久归 `config.workspace.leaseWaitMs`。
+- **可配（`config.<模块>`）：** `network` 放行、超时两张表（连接 / 空闲；`timeoutMs` 是二者缺省值，不是整条流的总时长）。吸入上限归 `config.resource.intake`，不在这一层；企业网络（代理 / 额外 CA）是 **Host 的选项**（`createNodeHost({ network })`），不是 Runtime 的 `config`——它描述这台机器；没显式给 `proxy` / `extraCaFile` 时 Node Host 在建 Host 那一刻读一次环境（`HTTPS_PROXY` / 小写 `http_proxy` / `ALL_PROXY` / `NO_PROXY`、`NODE_EXTRA_CA_CERTS` / `SSL_CERT_FILE`，来源可用 `network.env` 换掉或给 `{}` 关掉）。 租约排队的跨进程复核间隔也是 Host 的选项（`createNodeHost({ leaseWaitPollMs })`，默认 50ms）；补丁等不等、等多久归 `config.workspace.leaseWaitMs`。
 - **不可配（硬边界）：** 密钥不进 JavaScript、授权根由 Host 强制解析、派出权威只能 Host 回答；命令的点名扩权（`CommandRequest.grants`，`core/sandbox-grants.ts`）由 Host 执行前再核一遍，报 `sandbox: absent` 的 Host 照跑但**不假装放开了什么**。
   - **Node Host 的边界要读准。** 它是同一进程内的开发 / headless Host：密钥只留在 Host 自己的闭包里，SDK 的域代码拿不到明文；但同进程代码、调试器和内存转储能拿到它，它不是钥匙串级隔离。`secrets: present` 的意思是「这把 Host 能收引用、能注入」，不是「它满足原生 Host 的密钥隔离」。生产桌面路径用 Tauri Host；Node Host 的真实磁盘 / 进程证据可以证明存储和命令语义，**不能**拿来证明「密钥不进 JavaScript」。
 
@@ -58,7 +58,8 @@ Model 预检可使用 Host 的纯回环主机判断窄口，但不能因此获�
 |---|---|
 | `node.ts` | 装配、握手与能力表、沙箱档（每次读 / 写 / 命令之前再核一遍）、方法委托 |
 | `node-credentials.ts` | 钥匙表与发号器：只写、替换（CAS）、销毁、查状态，没有读回明文的口 |
-| `node-network.ts` | 出网：放行声明、一次性许可、逐跳核验重定向、流式正文的计时与交付 |
+| `node-network.ts` | 出网：放行声明、一次性许可、逐跳核验重定向、流式正文的交付 |
+| `node-network-response.ts` | 收响应：连接表 / 空闲表的有界定时，拒绝正文读至多 4 KiB 归进闭集 `providerReason` |
 | `node-network-calls.ts` | 出网调用簿：在途调用握着请求体；到头即放，只留 `inspect` 与改图下载回看要的小记录（最多 1024 条，被忘掉的按已派出、不可重发答） |
 | `node-dispatch.ts` | 派出栅栏：同一指纹只放行一次，落盘 |
 | `node-checkpoints.ts` | 检查点索引（落盘）、目录身份、列出与回退预览 |
@@ -104,6 +105,15 @@ MCP 取消先停止 Host 执行再读取其派发事实。Host 明确从未派�
 既有 network 准备口可选 POST/DELETE，只有 mcp 通道可 DELETE；现有 model/web 的通道、目标、重定向和凭据约束继续生效。可选 onResponse 只提供有限的 status/contentType/mcpSessionId，先于正文，非成功状态同样可见；不暴露任意头。无认证 web/mcp 仍签发一次性派出许可；model 仍要凭据。Native/Node 必须同义，取消与真实派出状态只由 Host 回答，UTF-8 跨块不损坏。四层、精确口形状和本次实施边界见 [HTTP 合同](../../../../docs/slices/mcp-http-standard.md)，未装配仍零外发。
 
 For optional network response metadata, supplying `onResponse` opts into status handling: a fully consumed non-2xx response may complete and the consumer handles its status. Omitting the callback preserves the existing MODEL_HTTP_ERROR behavior. Unrequested metadata is not parsed; MCP session ids are read and exposed only for the MCP channel. Native model requests cannot use authScheme=none. Rejected handle reuse preserves the original terminal inspect status.
+
+## 出网线路、计时与拒绝归类（Node Host）
+
+- **线路。** 显式 `network.proxy` / `network.extraCaFile` 各自盖过环境；没给时用建 Host 时读到的环境代理（https 目标 `https_proxy` / `HTTPS_PROXY`，http 目标**只认小写** `http_proxy`——大写 `HTTP_PROXY` 可被 httpoxy 注入，不认；`all_proxy` 兜底；`NO_PROXY` 逗号分隔、`*.corp` 当 `.corp`、IPv6 去方括号比）。环境代理（`system`）另有两条不接：回环目标（名字或地址闸解析出的地址是回环），和带认证头的明文请求（钥匙不交给环境变量指定的代理明文转手）；App 显式配的代理不受这两条限制。交给代理的是地址闸**钉住的地址**（CONNECT `ip:port`、明文绝对 URL 指向该地址），SNI、证书核对与 `Host` 头仍按目标名——代理不再自己解析目标名。**CA**：Node 自己已信任启动时的 `NODE_EXTRA_CA_CERTS`（以及 `--use-system-ca`），不为它换信任表；只有显式 `extraCaFile`、环境 `SSL_CERT_FILE`、或与进程启动时不同的 `network.env.NODE_EXTRA_CA_CERTS` 才建一张显式 `ca` 表，底子是 Node 默认信任库（`getCACertificates("default")`），只加不换。环境里不认的代理形态或读不到的 CA 文件按没配处理，握手清单照实报（显式 `configured` / 环境 `system` / `none`，`bundled+extra` / `bundled`）。**代理只是一条线路**：地址闸、DNS 逐址核验（含元数据 `169.254.169.254` 与私网硬拒）、逐跳重定向复核与跨源剥认证头都对目标本身做，走不走代理一样。
+- **已知限制（不改）**：只能经代理出网、本机 DNS 解析不出外部名字的企业网络里，请求会因地址闸「解析不出来」被拒——SSRF 的 DNS 逐址核验不为代理放过。
+- **计时。** `connectTimeoutMs` 管发出到拿到最终响应头（含重定向各跳），**拿到头就撤**；之后只有 `idleTimeoutMs`（块与块之间的静默）。没有整条流的总时长表；`timeoutMs` 是两者的缺省值。连接表到点报 `MODEL_NETWORK_FAILED`，按已派出、不可重发算。
+- **首包前断流。** 模型通道收到响应头、一个字节都没到就被重置或提前收尾（且不是取消或空闲表掐的）：**默认** `retryable: true` 并标 `unanswered: true`，错误是带 `retryable: true` 的 `MODEL_NETWORK_FAILED`。响应头前断线仍要 `createNodeHost({ retryUnansweredModelCalls: true })` 才同样处理。两种都归重试策略里「没回答」那一档的小上限（`defaults.retry.maxUnansweredAttempts`，默认一共 2 次）；用完就停，失败照样带 `retryable` 让 App 给手动重试。对方可能已收下计费，每次补发都有双重计费风险。收到过字节的一律 `retryable: false`，不拼两段回答。
+- **拒绝归类。** 不传 `onResponse` 的非 2xx 一律 `cancel()` 正文；400 / 413 / 422 先读至多 4 KiB，在本机归进闭集 `providerReason`（`context-overflow` / `quota-exceeded` / `model-not-found` / `param-unsupported` / `auth-invalid`，归不上就没有），错误只带状态码和这个标签，对方原文不进 `safeMessage`、事件或日志。流里的错误帧由协议解析器用同一个归类（`classifyProviderRejection`）。Agent 循环凭 `providerReason: "context-overflow"` 触发溢出压缩。
+- **Tauri 尚未对称**：环境代理 / CA、连接表撤销、首包前断流可重试与拒绝归类在 Rust 侧（`crates/prologue-host-tauri`）另起一刀。
 
 
 Tauri 的网络完成必须等待正文通道的终止标记，不能把原生 invoke 返回当作所有回调已送达；现有公开 Port 不变。精确边界与验收见 [流完成合同](../../../../docs/slices/tauri-stream-completion.md)。

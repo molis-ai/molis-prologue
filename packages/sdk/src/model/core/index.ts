@@ -34,6 +34,7 @@ export {
   type ModelParamDefaults,
   type ModelParams,
   type ReasoningEffort,
+  type ThinkingBudget,
   type ProtocolAdapter,
   type ProtocolCapabilities,
   type SelectAdapter,

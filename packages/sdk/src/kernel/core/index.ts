@@ -15,8 +15,10 @@ export {
   createPrologueError,
   errorFromUnknown,
   isPrologueError,
+  isProviderReason,
   type PrologueError,
   type PrologueErrorCode,
+  type ProviderReason,
 } from "./error.js";
 export {
   assertClockAdvanced,

@@ -9,7 +9,7 @@
 ## 当前问题与证据
 
 - [network.md](../product/requirements/modules/host/network.md) 标应有：「代理只经 Host 配置，证书不进 JavaScript。不支持的代理、自定义证书或地址族，能力表写不可用，不静默降级。」
-- Node Host 今天用全局 `fetch` 直连，没有任何配置口；`undici` 不在依赖里，`fetch` 的 `dispatcher` 因此接不上。企业代理下的 App 一次也发不出去，而且错误说不清是网络还是策略。
+- 立项时 Node Host 用全局 `fetch` 直连，没有任何配置口；`undici` 不在依赖里，`fetch` 的 `dispatcher` 因此接不上。企业代理下的 App 一次也发不出去，而且错误说不清是网络还是策略。（现状：Node Host 的出网全部走 `node:http(s)` 这一条传输，全局 `fetch` 那条路已撤。）
 - 桌面 Host 走 `reqwest`（`rustls-tls`，webpki 内置根）：默认跟系统 / 环境变量里的代理，不认操作系统信任库里加装的 CA。它没有「不支持」这句话——握手清单上没有这一项。
 
 ## 调用链与写主人
@@ -18,8 +18,9 @@
 App → createNodeHost({ network: { proxy: { url, noProxy }, extraCaFile } })
     → Host 建的时候读 CA 文件（字节只在 Host 闭包里）、解析代理地址
     → 每一次出网：策略 / 地址闸 / 解析核对一个字不变
-      → 没配：全局 fetch（原路）
-      → 配了：Host 自己的传输——http 目标发绝对 URL 给代理，https 目标先 CONNECT 再在隧道里做 TLS（带额外 CA）；不在 noProxy 里的才走代理
+      → 一条 Host 自己的传输（`node:http(s)`，钉住地址闸解析出的地址；全局 fetch 那条路已撤）：
+        直连，或经代理——http 目标发指向钉住地址的绝对 URL，https 目标对钉住地址 CONNECT 再在隧道里按目标名做 TLS（带额外 CA）；
+        不在 noProxy 里的才走代理；没显式配时跟环境变量（见 BLIND-17，`docs/slices/slimming-batch-113.md`）
     → 包成 Response 交回同一条流式 / 超时 / 重定向 / 取消处理
 握手 → manifest.enterpriseNetwork = { proxy: "none" | "configured" | "system", trust: "bundled" | "bundled+extra" | "system" }
 ```
