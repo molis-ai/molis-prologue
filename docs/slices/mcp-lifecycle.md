@@ -12,9 +12,9 @@ Main 通过已构建 SDK 的公开 Runtime 和 Node Host 复现：`mcp.disconnec
 
 根因：连接状态/快照归 mcp registry，实际 session 留在 composition 的私有 Map；失效没有传给 Map/传输。system tool runner 不传 ToolAbort；Run 的 runAbort 未接 MCP；HTTP 口也未接已有 Host cancelModelNetwork。修复在 Prologue；消费 App 不保存私有 session 或模拟停止。
 
-2026-09-12 的调用链复查进一步确定：`ToolRegistration.version` 对 MCP 就是已准备的 shapeFingerprint，system-tools 可以随 connection/tool/args 传给实际 MCP 入口，在当前 session.tools 外发前调用既有形状复验。不能只用工具名查询新会话后直接发送。Tool deadline 已等待 abort listeners 的异步收尾，但会丢掉此期间工作 Promise 的 `EFFECT_RECONCILE_REQUIRED`，统一改成 TOOL_TIMEOUT；只需保留已明确产生的未知错误并带安全超时原因，EffectChain 已会将该码持久化为 reconcile-required，不改该链的全局语义。
+2026-09-12 的调用链复查曾确定外发前按 shapeFingerprint 复验形状；2026-11-29 Batch 113-7 `HP-11` 已删除这道复验（`MCP_SHAPE_DRIFTED`），参数原样透传、由对方判，system-tools 只随 connection/tool/args 外发。Tool deadline 已等待 abort listeners 的异步收尾，但会丢掉此期间工作 Promise 的 `EFFECT_RECONCILE_REQUIRED`，统一改成 TOOL_TIMEOUT；只需保留已明确产生的未知错误并带安全超时原因，EffectChain 已会将该码持久化为 reconcile-required，不改该链的全局语义。
 
-Main 后续独立超时验收直接在首次登记时使用真实 snapshot.shapeFingerprint 与 60ms timeout，不先 adopt 再伪造一个 version。旧 preflight 的自定义 version 只用于证明当时 deadline 抹掉未知状态，不作为修复后形状校验的输入。
+Main 后续独立超时验收在首次登记时使用 60ms timeout（`McpToolSpec` 已不带 shapeFingerprint，登记版本不再参与外发）。旧 preflight 的自定义 version 只用于证明当时 deadline 抹掉未知状态。
 
 ## 行为合同
 

@@ -579,7 +579,7 @@ export function startRun(input: RunStartInput): Run {
       else wired.parser.fail(mapNetworkError(error));
     } finally {
       handleId = undefined;
-      if (terminalEvent?.type === "completed" && input.start.params?.structured?.schema) {
+      if (terminalEvent?.type === "completed" && input.start.params?.structured?.schema && input.start.params.structured.mode !== "none") {
         try { checkLocalStructure(structuredText, input.start.params.structured.schema); }
         catch (error) { terminalEvent = { type: "failed", error: errorFromUnknown(error) }; }
       }

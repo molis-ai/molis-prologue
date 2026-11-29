@@ -172,10 +172,13 @@ it("the model cannot supply child facts through dispatch arguments", async () =>
   const f = await fixture("forged");
   try {
     expect((await settled((await f.start(FACTS)).run)).type).toBe("completed");
-    expect(f.requests).toHaveLength(2);
+    // The forged `memory` key is ignored like any undeclared argument: the child still recalls under the parent's facts.
+    expect(f.requests).toHaveLength(3);
     expect(memories(f.requests[0]!)).toEqual(["amber matching convention"]);
-    expect(JSON.stringify(f.requests[1])).toContain("TOOL_ARGUMENTS_INVALID");
-    expect(f.authorizations.filter((one) => one.action === "read").every((one) => one.context.sessionRef?.id === f.session.ref.id)).toBe(true);
+    expect(memories(f.requests[1]!)).toEqual(["amber matching convention"]);
+    const childReads = f.authorizations.filter((one) => one.action === "read" && one.context.sessionRef?.id !== f.session.ref.id);
+    expect(childReads.length).toBeGreaterThan(0);
+    for (const one of childReads) expect(one.context.facts).toEqual(FACTS);
   } finally { await f.close(); }
 }, 20_000);
 
