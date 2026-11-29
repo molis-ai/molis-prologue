@@ -163,6 +163,30 @@ describe("幂等回放", () => {
     expect(ran).toHaveLength(3);
   });
 
+  it("`idempotent: true`：派出之前被拒不记成回执——同参数再来回到副作用链上，不回放一条缓存的失败", async () => {
+    const runtime = await createRuntime({
+      app: { appId: "prologue.harness", appVersion: "0.1.0" },
+      host: createMemoryHost(),
+      preset: "local-agent",
+      network: { model: true },
+      posture: { sandbox: "workspace-write" },
+      rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
+    });
+    runtime.tools.register({ ...BASE, idempotent: true });
+    const invoker = runtime.createToolInvoker();
+    const now = await runtime.readClock();
+    const call = () =>
+      invoker.invoke({
+        request: { name: "t", args: { x: 1 } },
+        run: async () => "ran",
+        recheck: () => false,
+        now,
+      });
+    await expect(call()).rejects.toThrow();
+    // 缓存的失败会以一条观察 resolve；现在是链照实说这一笔的状态（同一笔已失败），由链决定能不能再来。
+    await expect(call()).rejects.toMatchObject({ code: expect.stringMatching(/^EFFECT_|POLICY_/) });
+  });
+
   it("失败也是终态，也回原回执——不重跑", async () => {
     const runtime = await createRuntime({
       app: { appId: "prologue.harness", appVersion: "0.1.0" },

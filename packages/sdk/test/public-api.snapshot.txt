@@ -343,7 +343,6 @@ FetchedPackage
 FetchedPlugin
 fillSkillBody
 findDeferredTools
-fingerprintShape
 fitMemoryItems
 Fixture
 ForkInput
@@ -6324,7 +6323,6 @@ mcp/core/connection.d.ts :: McpToolSpec
 export interface McpToolSpec {
     readonly name: string;
     readonly description: string;
-    readonly shapeFingerprint: string;
     readonly inputShape: Readonly<Record<string, unknown>>;
 }
 
@@ -6398,9 +6396,6 @@ export declare function isElicitRequest(frame: unknown): frame is JsonRpcRequest
 
 mcp/core/elicit.d.ts :: readElicitRequest
 export declare function readElicitRequest(params: unknown): ElicitRequest;
-
-mcp/core/invoke.d.ts :: fingerprintShape
-export declare function fingerprintShape(shape: unknown): string;
 
 mcp/core/invoke.d.ts :: McpCallProposal
 export interface McpCallProposal {

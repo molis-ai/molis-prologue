@@ -847,12 +847,10 @@ export function createToolInvoker(input: {
       }
     } catch (error) {
       /*
-       * 失败也是终态，也要记。
-       *
-       * 不记的话，同一把钥匙再来一次会真的再跑一遍——而调用方明说
-       * 的是「这是同一次」，不是「再来一次」。
+       * 叫到执行器之后的失败也是终态，也要记：不记的话，同一把钥匙再来一次会真的再跑一遍——而调用方
+       * 明说的是「这是同一次」。派出之前的失败（被拒、复核不过、取消）不记，同一笔再来照常重新过门。
        */
-      if (replayKey !== undefined && (registration.idempotent === true || runOnce.reached())) {
+      if (replayKey !== undefined && runOnce.reached()) {
         replayed.set(replayKey, failedObservation(request, error));
       }
       // **成功或失败之后钩子必响。** 只在成功那条路上响，等于让
@@ -1019,12 +1017,12 @@ function neverDispatched(request: ToolCallRequest): ToolObservation {
 function idempotencyKeyOf(request: ToolCallRequest, run: string | undefined): string | undefined {
   if (request.idempotencyKey !== undefined) return request.idempotencyKey;
   if (!request.callId || !request.modelCallId || run === undefined) return undefined;
-  return `call:${run ?? ""}:${request.modelCallId}:${request.callId}`;
+  return `call:${run}:${request.modelCallId}:${request.callId}`;
 }
 
 /**
  * 这次调用的回放键（`undefined` = 不回放）：`idempotent: true` 按参数；其余按钥匙，同一次调用重来回原回执。
- * 非幂等的调用只把叫到执行器之后的终态记成回执（`trackedRunner`），被拒、被取消、还在等人的不回放。
+ * 失败只在叫到执行器之后才记成回执（`trackedRunner`）：被拒、被取消、还在等人的不回放，幂等的也一样——重跑它是白拿的。
  */
 function replayKeyFor(
   registration: ToolRegistration,

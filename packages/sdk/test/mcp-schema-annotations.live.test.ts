@@ -66,10 +66,10 @@ it("MSA-01 MSA-02 MSA-03: HTTP annotations preserve raw shape, strict rejection,
     expect(calls).toEqual([]);
     expect(JSON.stringify(await invoke(old, valid))).toContain("read");
     expect(calls).toEqual([valid]);
-    const before = runtime.mcp.snapshotOf(connection.ref).tools[0]!.shapeFingerprint;
+    const before = JSON.stringify(runtime.mcp.snapshotOf(connection.ref).tools[0]!.inputShape);
     schema = shape("repository-owner");
     await runtime.refreshMcp({ ref: connection.ref });
-    expect(runtime.mcp.snapshotOf(connection.ref).tools[0]!.shapeFingerprint).not.toBe(before);
+    expect(JSON.stringify(runtime.mcp.snapshotOf(connection.ref).tools[0]!.inputShape)).not.toBe(before);
     // 形状变了不再整条硬拒：按活会话里这一刻的形状核参数，对得上就照常调。
     expect(JSON.stringify(await invoke(old, valid))).toContain("read");
     expect(calls).toEqual([valid, valid]);

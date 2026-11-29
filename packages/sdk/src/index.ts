@@ -607,7 +607,6 @@ export type {
 } from "./skill/api/index.js";
 export {
   createMcpRegistry,
-  fingerprintShape,
   redactMcpError,
 } from "./mcp/api/index.js";
 export type {

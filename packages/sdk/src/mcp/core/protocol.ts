@@ -1,7 +1,6 @@
 import { createPrologueError } from "../../kernel/core/index.js";
 import { assertSchemaSupported, type JsonSchema } from "../../model/core/index.js";
 import { mcpToolInputSchema } from "./input-schema.js";
-import { fingerprintShape } from "./invoke.js";
 import type { McpToolSpec } from "./connection.js";
 
 /**
@@ -396,7 +395,6 @@ export function readToolList(result: Readonly<Record<string, unknown>>): {
     out.push({
       name: shape.name,
       description: typeof shape.description === "string" ? shape.description : "",
-      shapeFingerprint: fingerprintShape(inputShape),
       inputShape,
     });
   }

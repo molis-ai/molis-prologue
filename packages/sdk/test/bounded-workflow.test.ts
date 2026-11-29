@@ -3,7 +3,7 @@ import { DEFAULT_MODULE_CONFIG } from "../src/index.js";
 /** 上限现在由装配根发下来，测试自己给一份。 */
 const LIMIT = DEFAULT_MODULE_CONFIG.orchestration.maxReportSummaryChars;
 import { describe, expect, it } from "vitest";
-import { assertIntentUnchanged, assertNoImplicitInheritance, assertReportIsBounded, createHookBus, createMcpRegistry, createSkillRegistry, createSubagentTracker, discoverSkills, elicitToPending, readElicitRequest, fingerprintShape, intersectPermissions, prepareSkillIntent, redactMcpError, type EffectivePermissions, type McpHandshake, type PrologueError, type SkillIntent, type SubagentRequest } from "../src/index.js";
+import { assertIntentUnchanged, assertNoImplicitInheritance, assertReportIsBounded, createHookBus, createMcpRegistry, createSkillRegistry, createSubagentTracker, discoverSkills, elicitToPending, readElicitRequest, intersectPermissions, prepareSkillIntent, redactMcpError, type EffectivePermissions, type McpHandshake, type PrologueError, type SkillIntent, type SubagentRequest } from "../src/index.js";
 import { assertIndexFrozen, prepareMcpCall } from "../src/experimental.js";
 
 function sync(run: () => unknown): PrologueError {
@@ -402,7 +402,6 @@ describe("MCP 连接", () => {
       {
         name: "search",
         description: "d",
-        shapeFingerprint: fingerprintShape({ q: "string" }),
         inputShape: { type: "object", properties: { q: { type: "string" } } },
       },
     ],
@@ -475,7 +474,6 @@ describe("MCP 连接", () => {
 });
 
 describe("MCP 调用", () => {
-  const shape = fingerprintShape({ q: "string" });
   const snapshot = {
     connectionRef: { kind: "mcp-connection" as const, id: "official", revision: 1 },
     protocolMajor: 1,
@@ -483,7 +481,6 @@ describe("MCP 调用", () => {
       {
         name: "search",
         description: "d",
-        shapeFingerprint: shape,
         inputShape: { type: "object", properties: { q: { type: "string" } } },
       },
     ],

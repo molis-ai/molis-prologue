@@ -295,6 +295,26 @@ describe("启用：失败不得半启用", () => {
     expect(admitted).toEqual(["Notes", "Notes"]);
   });
 
+  it("**新清单启用不起来、原来那一版也挂不回去 → 照实说原来那一版现在停用着**", async () => {
+    let failing = false;
+    const kit = bench({
+      registrars: [{
+        domain: "skill",
+        admit: async () => {
+          if (failing) throw new Error("the skill index is locked");
+        },
+        withdraw: async () => undefined,
+      }],
+    });
+    await kit.installer.install({ source: SOURCE });
+    await kit.installer.enable({ id: PLUGIN_ID, executors: ["acme.engine"] });
+    failing = true;
+    const error = await failure(() => kit.installer.install({ source: SOURCE }));
+    expect(error.code).toBe("PLUGIN_INSTALL_FAILED");
+    expect(error.safeMessage).toContain("previous version could not be re-enabled");
+    expect(kit.installer.get(PLUGIN_ID)?.state).toBe("disabled");
+  });
+
   it("**方法解构出来单独用也成**：重装时内部互相叫不靠 `this`", async () => {
     const kit = bench({ registrars: [registrar()] });
     const { install, enable } = kit.installer;

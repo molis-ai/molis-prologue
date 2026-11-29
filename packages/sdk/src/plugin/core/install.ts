@@ -224,8 +224,15 @@ export function createPluginInstaller(deps: InstallDeps): PluginInstaller {
       } catch (error) {
         // 新清单启用不起来：放回原来那一包，按原来那几个执行器重新挂上，再报这一次失败。
         held.set(id, previous);
-        await installer.enable({ id, executors: previous.executors }).catch(() => undefined);
-        throw error;
+        const restored = await installer.enable({ id, executors: previous.executors }).then(() => true, () => false);
+        if (restored) throw error;
+        // 原来那一版也挂不回去：照实说它现在是停用着的，别让 App 以为旧版本还在跑。
+        throw createPrologueError(
+          "PLUGIN_INSTALL_FAILED",
+          `Reinstalling "${id}" failed, and the previous version could not be re-enabled; it is now disabled: ${
+            (error as { message?: string } | undefined)?.message ?? ""
+          }`,
+        );
       }
     },
 

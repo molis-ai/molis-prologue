@@ -1,9 +1,4 @@
-import {
-  createPrologueError,
-  fingerprintText,
-  stableStringify,
-  type ExactRef,
-} from "../../kernel/core/index.js";
+import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import type { McpSnapshot } from "./connection.js";
 import { mcpToolInputSchema } from "./input-schema.js";
 
@@ -18,11 +13,6 @@ export interface McpCallProposal {
   readonly connectionRef: ExactRef<"mcp-connection">;
   readonly toolName: string;
   readonly arguments: Readonly<Record<string, unknown>>;
-}
-
-/** 参数形状的指纹。**对方偷偷改了参数形状，这个值就变。** */
-export function fingerprintShape(shape: unknown): string {
-  return fingerprintText(stableStringify(shape));
 }
 
 /**

@@ -31,12 +31,10 @@ export interface McpConnection {
   readonly protocolMajor: number;
 }
 
-/** 对方声明的一件工具。参数形状做成快照，**对方偷偷改了就失败**。 */
+/** 对方声明的一件工具。参数形状做成快照；派出时按活会话里那一刻的形状核参数。 */
 export interface McpToolSpec {
   readonly name: string;
   readonly description: string;
-  /** 参数形状的指纹。漂移判据就是它。 */
-  readonly shapeFingerprint: string;
   /**
    * 对方声明的参数形状本身。
    *

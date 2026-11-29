@@ -28,7 +28,7 @@
 **已开工。** 现役文件按真实职责落在下面的落点里。
 
 - `core/connection.ts` — 配置、握手、快照。**协议大版本对不上就失败**，禁止静默升级；三个控制面分开报；断线和停用都让快照跟着作废——**一份过期快照看起来和活的一样，那正是「假装还连着」**；`in-process` 的起点是「没重挂」而不是「断开」，两者修法不同、报错也不同。
-- `core/invoke.ts` — 准备提案 + 派出前复验形状。**它不自己执行**：调用方拿着提案去走 Tool 目录和副作用链，MCP 不另开后门。形状漂移就失败不将就；错误脱敏且整行去掉堆栈；`elicitation` 翻成待处理实体交给同一本账，**不自己弹问题**。
+- `core/invoke.ts` — 准备提案（在快照里、在本 Run 选用集里）。**它不自己执行**：调用方拿着提案去走 Tool 目录和副作用链，MCP 不另开后门。参数在派出那一刻按**活会话里当前的形状**核（对不上是 `TOOL_ARGUMENTS_INVALID`、零外发；对方已不再提供这件工具是 `TOOL_UNAVAILABLE`），不按登记时记下的指纹整条硬拒；错误脱敏且整行去掉堆栈；`elicitation` 翻成待处理实体交给同一本账，**不自己弹问题**。
 
 ## `plugin/oauth-node.ts` 的现状（2026-10-01，Q7 裁决：不动、写明）
 
@@ -38,9 +38,9 @@ OAuth 授权在 Node 上的落地——开授权、等回调、把令牌经 Host
 
 ## 连接与请求生命周期 Contract
 
-工具发现快照保留服务器的原始参数 schema，并以它判断漂移。Tool 校验副本只去掉 schema 节点上的 `default` 与一级基本类型参数上有效、大小写不重复的 `x-mcp-header` 注解，不补参数值、不改约束、不改变协商协议或实现新头映射。未知约束、嵌套或畸形 header 注解仍拒绝；同名数据属性不移除。模型结构输出校验器不因此放宽。范围和验收见 [mcp-schema-annotations.md](../../../../docs/slices/mcp-schema-annotations.md)。
+工具发现快照保留服务器的原始参数 schema。Tool 校验副本只去掉 schema 节点上的 `default` 与一级基本类型参数上有效、大小写不重复的 `x-mcp-header` 注解，不补参数值、不改约束、不改变协商协议或实现新头映射。未知约束、嵌套或畸形 header 注解仍拒绝；同名数据属性不移除。模型结构输出校验器不因此放宽。范围和验收见 [mcp-schema-annotations.md](../../../../docs/slices/mcp-schema-annotations.md)。
 
-MCP 实际调用在核对当前形状指纹后，用同一校验副本检查输入的类型、enum、required、界限与嵌套约束，失败为 `TOOL_ARGUMENTS_INVALID` 且不发出业务请求。错误只报字段路径，不回显参数值。
+MCP 实际调用用活会话里当前那份形状的校验副本检查输入的类型、enum、required、界限与嵌套约束，失败为 `TOOL_ARGUMENTS_INVALID` 且不发出业务请求；对方已不再提供这件工具是 `TOOL_UNAVAILABLE`。错误只报字段路径，不回显参数值。
 
 连接撤销由同一个 MCP 主人同时影响公开状态与实际会话。`disconnect`、停用、删除立即拒绝新外发；`disconnectMcp` 的 await 还等待关闭完成。重连先关闭旧会话，在途握手取消或 Runtime shutdown 后不能重新变成 connected。
 

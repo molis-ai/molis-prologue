@@ -321,13 +321,12 @@ describe("接线：MCP 工具并进同一本目录", () => {
     });
   }
 
-  const handshake = (fingerprint: string) => async () => ({
+  const handshake = () => async () => ({
     protocolMajor: 1,
     tools: [
       {
         name: "search-docs",
         description: "Search the docs",
-        shapeFingerprint: fingerprint,
         inputShape: { type: "object", properties: { q: { type: "string" } }, required: ["q"] },
       },
     ],
@@ -343,7 +342,7 @@ describe("接线：MCP 工具并进同一本目录", () => {
       label: "Official docs",
       protocolMajor: 1,
     });
-    await runtime.mcp.connect(connection.ref, handshake("shape-a"));
+    await runtime.mcp.connect(connection.ref, handshake());
 
     const adopted = runtime.adoptMcpTools(connection.ref);
     expect(adopted).toEqual(["mcp:official/search-docs"]);
@@ -360,15 +359,14 @@ describe("接线：MCP 工具并进同一本目录", () => {
   it("对方改了形状，再并一次目录里就是新形状——同一个名字原地更新", async () => {
     const runtime = await bare();
     const connection = runtime.mcp.add({ id: "official", transport: "http", label: "l", protocolMajor: 1 });
-    await runtime.mcp.connect(connection.ref, handshake("shape-a"));
+    await runtime.mcp.connect(connection.ref, handshake());
     runtime.adoptMcpTools(connection.ref);
     expect(runtime.tools.get("mcp:official/search-docs")?.description).toBe("Search the docs");
 
     // 重新握手，对方换了参数形状。
     await runtime.mcp.connect(connection.ref, async () => ({
       protocolMajor: 1,
-      tools: [{ name: "search-docs", description: "Search the docs", shapeFingerprint: "shape-b",
-        inputShape: { type: "object", properties: { query: { type: "string" } }, required: ["query"] } }],
+      tools: [{ name: "search-docs", description: "Search the docs", inputShape: { type: "object", properties: { query: { type: "string" } }, required: ["query"] } }],
       resources: [],
       prompts: [],
     }));
@@ -380,7 +378,7 @@ describe("接线：MCP 工具并进同一本目录", () => {
   it("断开的连接并不进目录", async () => {
     const runtime = await bare();
     const connection = runtime.mcp.add({ id: "official", transport: "http", label: "l", protocolMajor: 1 });
-    await runtime.mcp.connect(connection.ref, handshake("shape-a"));
+    await runtime.mcp.connect(connection.ref, handshake());
     runtime.mcp.disconnect(connection.ref);
     // 并进一批调不通的工具，比不并更坏。
     const error = await failure(async () => runtime.adoptMcpTools(connection.ref));
