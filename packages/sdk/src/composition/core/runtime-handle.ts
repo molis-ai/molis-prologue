@@ -289,12 +289,9 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
       return speech;
     },
     heartbeats: runtimeHeartbeats(scope),
-    get posture() {
-      return posture;
-    },
-    get approval() {
-      return approval;
-    },
+    // 两根轴开跑前就冻住了，不会再变：直接给值。
+    posture,
+    approval,
     get tools() {
       return tools;
     },

@@ -1,7 +1,8 @@
 import type { AssembledModules } from "../../runtime/core/index.js";
 import { SKILL_TOOL_BLUEPRINTS, SKILL_TOOL_NAMES } from "./system-skills.js";
 import type { ToolRegistration } from "./catalog.js";
-import { pathSegments, type PendingQuestionType } from "../../effect-policy/core/index.js";
+import type { PendingQuestionType } from "../../effect-policy/core/index.js";
+import { commandSubject, namedByOwner, ONE_SHOT_READS, pathSubject } from "./system-effects.js";
 import { TYPED_ASK_USER_DESCRIPTION, typedAskUserParameters } from "./system-ask-user.js";
 
 /**
@@ -176,24 +177,7 @@ interface Blueprint {
   readonly lockOn?: readonly string[];
   /** 这一笔真正动的是什么。见 `ToolRegistration.subjectOf`。不给 = 经纪人按工具名送。 */
   readonly subjectOf?: ToolRegistration["subjectOf"];
-  /** 不给 = 只读的是 `pure`，其余 `none`。只读却不是同参同果的（提问、派活、等）写明 `none`。 */
-  readonly idempotency?: ToolRegistration["idempotency"];
-  /** 见 `ToolRegistration.startsEarly`。 */
-  readonly startsEarly?: false;
 }
-
-/** 写哪条路径：从参数里的相对路径认出来。 */
-const pathSubject: NonNullable<ToolRegistration["subjectOf"]> = (args) =>
-  typeof args.path === "string" ? { what: "path", segments: pathSegments(args.path) } : undefined;
-
-/** 跑哪条命令：可执行文件加 argv，和工作区送进链的同一个形状。 */
-const commandSubject: NonNullable<ToolRegistration["subjectOf"]> = (args) =>
-  typeof args.executable === "string"
-    ? { what: "command", executable: args.executable, argv: Array.isArray(args.argv) ? args.argv.filter((one): one is string => typeof one === "string") : [] }
-    : undefined;
-
-/** 主体只有主人到动手那一刻才认得出（哪台界面、哪个交互进程）：地板按工具名判，这一笔仍由主人送进链。 */
-const namedByOwner: NonNullable<ToolRegistration["subjectOf"]> = () => undefined;
 
 /**
  * 任务图的那几样工具：每一样都按编号读或写步骤。这一轮的名单里一样都没有，模型就无从知道哪一步叫什么。
@@ -376,7 +360,6 @@ const BLUEPRINTS: readonly Blueprint[] = [
       additionalProperties: false,
     },
     effectKind: "read",
-    idempotency: "none",
     needs: undefined,
   },
   {
@@ -412,7 +395,6 @@ const BLUEPRINTS: readonly Blueprint[] = [
       additionalProperties: false,
     },
     effectKind: "read",
-    idempotency: "none",
     needs: undefined,
   },
   {
@@ -480,7 +462,6 @@ const BLUEPRINTS: readonly Blueprint[] = [
     },
     // 派子 Agent 会让子 Agent 去动外界。**它不是安全只读。**
     effectKind: "read",
-    idempotency: "none",
     needs: "agent",
   },
   {
@@ -533,7 +514,6 @@ const BLUEPRINTS: readonly Blueprint[] = [
     },
     // 让一个在跑的子 Agent 改方向，会改变它接下来动外界的方式。
     effectKind: "read",
-    idempotency: "none",
     needs: "agent",
   },
   {
@@ -558,7 +538,6 @@ const BLUEPRINTS: readonly Blueprint[] = [
       additionalProperties: false,
     },
     effectKind: "read",
-    idempotency: "none",
     needs: "agent",
   },
   {
@@ -587,7 +566,6 @@ const BLUEPRINTS: readonly Blueprint[] = [
      * 工具的脚本会以一次只读的身份被批准。
      */
     effectKind: "read",
-    idempotency: "none",
     needs: "agent",
   },
   {
@@ -614,7 +592,6 @@ const BLUEPRINTS: readonly Blueprint[] = [
      * 一档：走同一道门，不因为「只是换个角色」就免检。
      */
     effectKind: "read",
-    idempotency: "none",
     needs: "agent",
   },
   {
@@ -630,7 +607,6 @@ const BLUEPRINTS: readonly Blueprint[] = [
     description: "Create a sibling session. It starts with no inherited approvals, credentials or roots.",
     parameters: { type: "object", properties: {}, additionalProperties: false },
     effectKind: "read",
-    idempotency: "none",
     needs: "agent",
   },
   {
@@ -649,7 +625,6 @@ const BLUEPRINTS: readonly Blueprint[] = [
       additionalProperties: false,
     },
     effectKind: "read",
-    idempotency: "none",
     needs: "agent",
   },
   {
@@ -778,7 +753,6 @@ const BLUEPRINTS: readonly Blueprint[] = [
     description: "Ask to leave plan mode. Leaving plan is not approval for any specific write.",
     parameters: { type: "object", properties: {}, additionalProperties: false },
     effectKind: "read",
-    idempotency: "none",
     needs: "agent",
   },
   {
@@ -850,7 +824,6 @@ const BLUEPRINTS: readonly Blueprint[] = [
      * 这块板生效，而这块板正是别的角色照着干活的依据。
      */
     effectKind: "read",
-    idempotency: "none",
     needs: "agent",
   },
   {
@@ -945,7 +918,6 @@ const BLUEPRINTS: readonly Blueprint[] = [
       additionalProperties: false,
     },
     effectKind: "read",
-    idempotency: "none",
     needs: "agent",
   },
   {
@@ -986,7 +958,6 @@ const BLUEPRINTS: readonly Blueprint[] = [
       additionalProperties: false,
     },
     effectKind: "read",
-    idempotency: "none",
     needs: "agent",
   },
   {
@@ -1033,7 +1004,6 @@ const BLUEPRINTS: readonly Blueprint[] = [
       additionalProperties: false,
     },
     effectKind: "read",
-    idempotency: "none",
     needs: "agent",
   },
   {
@@ -1143,7 +1113,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
      * 出这台机器。标成 `local_write` 的话，一条「本机随便改」的规则会
      * 在工具这一层先放它过去。
      */
-    effectKind: "local_write",
+    effectKind: "external_send",
     /*
      * **主人自己送进链。**
      *
@@ -1239,7 +1209,6 @@ const BLUEPRINTS: readonly Blueprint[] = [
      * 放过去——读本机文件和把话说给第三方，不是一档事。
      */
     effectKind: "read",
-    idempotency: "none",
     needs: undefined,
   },
   {
@@ -1293,7 +1262,6 @@ const BLUEPRINTS: readonly Blueprint[] = [
       additionalProperties: false,
     },
     effectKind: "read",
-    idempotency: "none",
     needs: undefined,
   },
   {
@@ -1413,7 +1381,6 @@ const BLUEPRINTS: readonly Blueprint[] = [
      * 真实的外部变化，不是纯读。
      */
     effectKind: "read",
-    idempotency: "none",
     needs: "workspace",
   },
   {
@@ -1519,19 +1486,6 @@ const BLUEPRINTS: readonly Blueprint[] = [
 ];
 
 /**
- * 这一跑的工具不由内置执行器去做时，闭集里那几样**不交给主人**：去掉 `subjectOf`，门留在经纪人这一层按工具名过。
- *
- * 换执行器换的是「怎么执行」，不是「要不要过门」——副作用去哪儿只有那个执行器知道，本块不能指望它把门递给主人。
- */
-export function gatedByBroker(tools: readonly SystemToolAvailability[]): readonly SystemToolAvailability[] {
-  return Object.freeze(tools.map((one) => {
-    if (one.registration.subjectOf === undefined) return one;
-    const { subjectOf: _owned, ...registration } = one.registration;
-    return Object.freeze({ ...one, registration: Object.freeze(registration) });
-  }));
-}
-
-/**
  * 闭集永远全员在场，只是各自标可用与否。
  *
  * 装配缺什么、Host 缺什么，都体现成 `available: false` + 一句原因，
@@ -1593,10 +1547,9 @@ export function resolveSystemTools(input: {
         : checkers !== undefined ? boardWaitParameters(blueprint.parameters, checkers) : blueprint.parameters),
       effectKind: blueprint.effectKind,
       timeoutMs: 30_000,
-      idempotency: blueprint.idempotency ?? (blueprint.effectKind === "read" ? "pure" : "none"),
+      idempotency: blueprint.effectKind === "read" && !ONE_SHOT_READS.has(blueprint.name) ? "pure" : "none",
       // 锁键跟着蓝图走。不给的那些谁也不锁——纯读随便并行。
       ...(blueprint.lockOn === undefined ? {} : { lockOn: Object.freeze([...blueprint.lockOn]) }),
-      ...(blueprint.startsEarly === undefined ? {} : { startsEarly: blueprint.startsEarly }),
       // 有主人的那几样由主人送进链。见 `ToolRegistration.subjectOf`。
       ...(blueprint.subjectOf === undefined ? {} : { subjectOf: blueprint.subjectOf }),
     });

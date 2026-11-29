@@ -505,57 +505,39 @@ export function redactSurfaceError(raw: unknown): string {
     .slice(0, 300);
 }
 
-/** 哪几种动作归哪一档。**闭集**——归不了类的不该被当成安全的。 */
+/**
+ * 哪几种动作归哪一档。**闭集**——归不了类的不该被当成安全的。
+ *
+ * 在一家网站、一个应用上**动手**（点、打字、跳页、按键、拖动、菜单、切应用）归 `external_send`：一次点击可能就是
+ * 提交表单、发出消息，改的是那一家的世界，不是这台机器。策略主体是那一家（浏览器的 origin、桌面的应用身份），所以
+ * 人对这一家点一次「允许」并要求记住，之后在同一家上的动作不再问（见 `narrowestMatch`）；换一家照样问。
+ * 只看不碰的（悬停、滚动、等）归 `read`；落到本机磁盘的下载归 `local_write`；上传与驱动说收不回的另算（见
+ * `control-operations.ts`）。
+ */
 export function kindOf(action: UiAction): EffectKind {
   switch (action.what) {
     case "pointer":
     case "key":
     case "text":
     case "navigate":
-      // 点、打字、跳页都在改这台机器上的状态，而且人看得见。
-      return "local_write";
-    case "scroll":
-      /*
-       * 滚动看起来只是「往下看」，**但它改得了值**：指针底下是一个滑块、一个数字框、一个
-       * 下拉菜单时，滚一下就是改一下；无限滚动的页面滚到底会去拉下一页。归只读或「只是人
-       * 看得见」的话，一条「让它随便看」的规则就把这些也放过去了。
-       */
-      return "local_write";
     case "drag":
-      // 拖动是在搬东西：挪文件、重排、选中一段再拖走。和点击同一档。
-      return "local_write";
     case "menu":
-      // 菜单项什么都可能是：存储、删除、退出。和点击同一档；收不回的那几项由驱动说。
-      return "local_write";
     case "app":
-      /*
-       * 切应用会**启动**一个应用（它开起来就在跑它自己的代码、恢复它自己的窗口），也会把
-       * 人眼前的那个应用换掉。这是在改这台机器的状态，不是「人看得见」那一档。
-       */
-      return "local_write";
+      return "external_send";
     case "hover":
-      /*
-       * 移指针什么都不提交——提交要靠点或按键，那几样各自过门。归只读：同一作用域里默认
-       * 放行，显式规则（例如「别碰这一家」）照样拦得住它。
-       */
+    case "scroll":
+    case "wait":
+      // 只看不碰：同一作用域里默认放行，显式规则（例如「别碰这一家」）照样拦得住它们。
       return "read";
     case "download":
-      // 落到本机磁盘上。和上面几样同一档。
+      // 落到本机磁盘上。
       return "local_write";
     case "upload":
       /*
-       * **`external_send`，不是 `local_write`。**
-       *
-       * 上传是把本机的字节送出这台机器——归本机那一档的话，一条
-       * 「本机随便改」的规则会顺手把外传也放过去，而写规则的人从没
-       * 打算允许这件事。
+       * **往外送，而且送的是本机的一个文件。** 种类和点击同是 `external_send`，但记住的批准对它按动作记
+       * （`narrowestMatch`）：批过「在这一家操作」不等于批过「把本机文件传给这一家」。
        */
       return "external_send";
-    case "wait":
-      /*
-       * 等一会儿什么都不改。归只读：同一作用域里默认放行，显式规则照样拦得住它。
-       */
-      return "read";
   }
 }
 

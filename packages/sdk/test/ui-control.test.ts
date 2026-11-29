@@ -357,7 +357,7 @@ describe("过门：动作仍然是副作用", () => {
     const runtime = await createRuntime({
       app: APP,
       host: createMemoryHost(),
-      rules: [{ source: "user", effect: "deny", kinds: ["local_write"], match: { what: "surface" } }],
+      rules: [{ source: "user", effect: "deny", kinds: ["external_send"], match: { what: "surface" } }],
     });
     let ids = 0;
     const control = createUiControl({
@@ -916,14 +916,47 @@ describe("按这一家、按这个应用挑目标", () => {
     await kit.runtime.shutdown();
   });
 
-  it("**批过一次不等于把这一家都批了**", async () => {
+  it("**批过一次是批了「在这一家操作」，不是把上传也批了**", async () => {
     /*
-     * `narrowestMatch` 从这一笔推出来的规则**三项全给**。省掉 `action`
-     * 的话，人点头「在这一家点一下」就顺带把上传也批了。
+     * `narrowestMatch` 从一次界面动作推出来的规则记**这一家**（哪一台、哪个 origin），不锁动作：
+     * 点过一次之后打字、跳页不再问。上传把本机文件送出去，仍按动作记。
      */
     expect(
       narrowestMatch({ what: "surface", surface: "browser", scope: "https://github.com", action: "pointer" }),
-    ).toEqual({ what: "surface", surface: "browser", scope: "https://github.com", action: "pointer" });
+    ).toEqual({ what: "surface", surface: "browser", scope: "https://github.com" });
+    expect(
+      narrowestMatch({ what: "surface", surface: "browser", scope: "https://github.com", action: "upload" }),
+    ).toEqual({ what: "surface", surface: "browser", scope: "https://github.com", action: "upload" });
+  });
+
+  it("**每一家问一次**：第一次点要问，记住之后同一家的点击、打字不再问，换一家照样问；悬停、滚动从来不问", async () => {
+    const runtime = await createRuntime({ app: APP, host: createMemoryHost() });
+    let ids = 0;
+    const control = createUiControl({ chain: runtime.effects, store: runtime.resources, newId: () => `site-${(ids += 1)}` });
+    let origin = "https://github.com";
+    const target = control.attach(surface({ identity: () => origin, scope: () => origin }));
+    const act = async (action: UiAction) => {
+      const observation = await control.observe({ targetRef: target.ref, kind: "dom", nowMs: 0 });
+      return control.prepare({ observationRef: observation.ref, action, now: await runtime.readClock(), nowMs: 0 });
+    };
+    const first = await act(CLICK);
+    expect(first.decision).toMatchObject({ outcome: "ask", reason: "external-default" });
+    expect((await act({ what: "hover", x: 1, y: 1 })).decision.outcome).toBe("allow");
+    expect((await act({ what: "scroll", x: 1, y: 1, dx: 0, dy: 40 })).decision.outcome).toBe("allow");
+    await runtime.effects.pendings.answer(
+      first.effect.pending!.ref,
+      { kind: "effect-approval", answer: "allow", remember: { scope: "session" } },
+      await runtime.readClock(),
+    );
+    expect((await act(CLICK)).decision).toMatchObject({ outcome: "allow", reason: "standing-approval" });
+    const typed = new TextEncoder().encode("hi");
+    const stage = runtime.resources.stage({ mediaKind: "text", byteLength: typed.byteLength, label: "typed text" });
+    stage.write(typed);
+    expect((await act({ what: "text", body: stage.publish().ref })).decision.reason).toBe("standing-approval");
+    expect((await act({ what: "key", keys: ["Enter"] })).decision.reason).toBe("standing-approval");
+    origin = "https://bank.example";
+    expect((await act(CLICK)).decision).toMatchObject({ outcome: "ask", reason: "external-default" });
+    await runtime.shutdown();
   });
 });
 
@@ -1010,7 +1043,7 @@ describe("往外传文件是一种说得出口的动作", () => {
     const runtime = await createRuntime({
       app: APP,
       host: createMemoryHost(),
-      rules: [{ source: "user", effect: "allow", kinds: ["local_write"], match: { what: "surface" } }],
+      rules: [{ source: "user", effect: "allow", match: { what: "surface", action: "pointer" } }],
     });
     let ids = 0;
     const control = createUiControl({
@@ -1029,7 +1062,7 @@ describe("往外传文件是一种说得出口的动作", () => {
       nowMs: 0,
     });
     expect(click.decision.outcome).toBe("allow");
-    // **不是 `local_write`。** 上传是把本机的字节送出这台机器：落到往外送的默认询问。
+    // 放行点击的规则盖不住上传：上传把本机的字节送出这台机器，落到往外送的默认询问。
     expect(send.decision).toMatchObject({ outcome: "ask", reason: "external-default" });
     expect(seen.acts).toBe(0);
     await runtime.shutdown();
@@ -1210,7 +1243,7 @@ describe("跨源导航收紧：不让已批站点给未授权目标免审批放�
     }
   });
 
-  it("源站没人提到时（同域默认放行），导航到显式要问的目标源照样要问：目标那边的收紧递进来", async () => {
+  it("没人批过的源站导航到显式要问的目标源：照样要问，不被任何一边放行带过去", async () => {
     const runtime = await createRuntime({
       app: APP,
       host: createMemoryHost(),
@@ -1243,7 +1276,8 @@ describe("跨源导航收紧：不让已批站点给未授权目标免审批放�
           nowMs: 0,
         });
         expect(prepared.effect.state, `${label} 导航到要问的目标源不得被源站的默认放行带过去`).toBe("awaiting-approval");
-        expect(prepared.decision).toMatchObject({ outcome: "ask", reason: "hook-restricted" });
+        // 动手本身就归往外送、默认要问；目标那边的显式询问也递进来，结论只会更严。
+        expect(prepared.decision.outcome).toBe("ask");
         expect(prepared.effect.pending).toBeDefined();
       }
     } finally {

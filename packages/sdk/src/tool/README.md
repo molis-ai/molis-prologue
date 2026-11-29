@@ -25,7 +25,7 @@
 
 ### 种类与过门（2026-11-29，五档）
 
-- 登记的 `effectKind` 是五档之一：`read | local_write | exec | external_send | destructive`（旧名字登记时按 `effectKindOf` 读成新档）。闭集按真实副作用定级：读文件 / 搜索 / 抓网页 / 联网搜 / 转写 / 停命令 / 等待 / 看界面、提问（`ask-user`）、编排壳（`dispatch-subagent` / `run-script` / `invoke-skill` / `hand-off` / `steer-subagent`）、建会话 / 分叉、任务图那几样、离开计划都是 `read`；写文件、改文件、发消息给别的会话、归档、注入、界面动作是 `local_write`；跑命令、`bounded-script`、`start-command`、`command-input` 是 `exec`；`generate-image`、`speak` 仍是 `external_send`；MCP 工具一律 `external_send`。
+- 登记的 `effectKind` 是五档之一：`read | local_write | exec | external_send | destructive`（旧名字登记时按 `effectKindOf` 读成新档）。闭集按真实副作用定级：读文件 / 搜索 / 抓网页 / 联网搜 / 转写 / 停命令 / 等待 / 看界面、提问（`ask-user`）、编排壳（`dispatch-subagent` / `run-script` / `invoke-skill` / `hand-off` / `steer-subagent`）、建会话 / 分叉、任务图那几样、离开计划都是 `read`；写文件、改文件、发消息给别的会话、归档、注入是 `local_write`；`surface-act` 登记为 `external_send`（真正的种类由界面那一侧按动作定：动手是 `external_send`、只看不碰是 `read`、下载是 `local_write`、收不回的是 `destructive`）；跑命令、`bounded-script`、`start-command`、`command-input` 是 `exec`；`generate-image`、`speak` 仍是 `external_send`；MCP 工具一律 `external_send`。
 - `read` 那一档不造 Effect：显式拒绝与 App 的数据作用域钩子照样拦得住，开跑前复核这一跑还在不在（`recheckInput`，没给就不复核），提问停表等回答、派活在超时之外收结果。编排壳零外层弹窗，壳里每一步真正动手的叶子各自从调用器进来、各过一次门。只有同参同果的只读（`read` 且 `idempotency: "pure"`）才在流里提前开跑、才算「再调一次就拿得回」。
 - `ToolRegistration.subjectOf?(args)` 取代旧的 `gate: "broker" | "owner"`、`ToolRunner.ownedTools` 与 `asksUser`：带它的登记由副作用的主人（工作区、界面）把这一笔送进链，调用器只递加严、归属和等人的办法；钩子看到的地板是 `subjectOf(args)` 认出来的那条路径 / 那条命令的结论。闭集里的 `write` / `edit` / `run-command` / `start-command` / `command-input` / `surface-act` 带它，但**只有这一跑的工具真由内置执行器去做时**装配根才保留它；App 自带执行器或公开的 `createToolInvoker()` 那一侧调用器拿到的是去掉 `subjectOf` 的登记（`gatedByBroker`），门留在调用器这一层按工具名过——换执行器换的是怎么执行，不是要不要过门。
 

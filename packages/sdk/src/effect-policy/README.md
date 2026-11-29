@@ -57,7 +57,7 @@
 
 ### Trusted per-Run grants
 
-The Runtime may bind trusted App tool/root grants privately to one Session/Run/authorized-root. They use this same effect ledger and evaluator, never caller-provided origin as authority. Cached effects and dispatch require the original live capability; expiry and restart do not recreate grants. Denies, escalation, hooks and Host restrictions remain stronger. The same scope can also carry a per-Run approval tier override (`approvalTier: "ask-all"`, which is what a retired `ask` agent mode reads back as). The bounded public API supports whole authorized roots only (`paths: ["."]`), not lexical child-directory isolation.
+The Runtime may bind trusted App tool/root grants privately to one Session/Run/authorized-root. They use this same effect ledger and evaluator, never caller-provided origin as authority. Cached effects and dispatch require the original live capability; expiry and restart do not recreate grants. Denies, escalation, hooks and Host restrictions remain stronger. A retired `ask` agent mode reads back as `build` plus a run-scoped `ask` rule for local writes and commands on this same scope (an `ask-all` tier for that one Run). The bounded public API supports whole authorized roots only (`paths: ["."]`), not lexical child-directory isolation.
 
 ### 只活一轮的常驻批准（2026-10-09）
 
@@ -67,7 +67,7 @@ The Runtime may bind trusted App tool/root grants privately to one Session/Run/a
 
 它**按来源认**，和上面那条「从不拿调用方给的来源当授权」看起来相反，理由是方向：上面那份是**加出来的**授权（这一轮多给了哪些工具、哪个根），拿来源当凭据就能被伪造来源的人借走；这一份只会比一条不绑的 `remember(rule)` **窄**——就算有谁伪造了来源，拿到的也不会多于不绑的那条本来就给所有人的东西。没有来源的提案一律不认。工具那条路上的来源是引擎在过门那一刻记的。
 
-默认那条写回规则（回答审批时 `remember` 不给 `match`，由 `narrowestMatch` 推）：工具按名字记、不锁完整 JSON 参数；命令仍按整条 argv 作前缀（一个开关就能把试跑变成真删）；路径、出网、界面照旧。人给的 `match` 必须盖得住这一次批的那一笔，盖不住就记最窄的那条。组织 / 项目下发的询问，人记过的批准免不掉。它也带上**那一笔的类别**：同一个应用里批过一次能撤回的点击，不等于批过一次收不回的「发送」——两笔目标一样，差的正是类别。
+默认那条写回规则（回答审批时 `remember` 不给 `match`，由 `narrowestMatch` 推）：工具按名字记、不锁完整 JSON 参数；命令仍按整条 argv 作前缀（一个开关就能把试跑变成真删）；路径、出网照旧；界面记**这一家**（哪一台、哪个 origin / 应用身份），不锁动作——点过一次之后打字、跳页不再问，上传仍按动作记。人给的 `match` 必须盖得住这一次批的那一笔，盖不住就记最窄的那条。组织 / 项目下发的询问，人记过的批准免不掉。它也带上**那一笔的类别**：同一个应用里批过一次能撤回的点击，不等于批过一次收不回的「发送」——两笔目标一样，差的正是类别。
 
 界面 scope 的形状核（`assertScope`）对浏览器做归一化：首尾空白、大小写、默认端口、末尾那一个 `/`、主机名末尾的点收下并返回规范 origin；带凭据（哪怕是空的 `https://:@a.com`）、路径、查询串或片段的仍拒。规则那一侧的浏览器 scope 在 `freezeRules` 时用同一个函数归一化，插件清单校验后存的也是归一化的值。桌面 scope 仍按原样精确核——`ui-control` 的切应用那一处不取返回值，替它去空白会让写给规范身份的拒绝认不上。
 

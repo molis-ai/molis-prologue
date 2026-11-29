@@ -186,7 +186,7 @@ export async function prepareSurface(state: SurfaceState, deps: UiControlDeps, {
    * 钥匙串」就再也说不出来了。能不能用在拿字节之前和动手之前问，那两处才碰屏幕。
    */
   /*
-   * **做了收不回吗——在进链之前问。** 说收不回的那一笔归 `external_send`：一条「这个应用
+   * **做了收不回吗——在进链之前问。** 说收不回的那一笔归 `destructive`：一条「这个应用
    * 里本机改动都不用问」的批准，写的人想的是「可以帮我改改草稿」，不是「可以替我发出去」。
    */
   assertCurrent(seen.target, seen.epoch);
@@ -195,7 +195,7 @@ export async function prepareSurface(state: SurfaceState, deps: UiControlDeps, {
   const label = labelOf(action);
   const scope = action.what === "app" ? action.app : seen.scope;
   const fingerprint = `ui:${seen.observation.ref.id}:${label}${action.what === "text" ? `:${action.body.id}` : ""}`;
-  const kind = assessed.irreversible ? "external_send" : kindOf(action);
+  const kind = assessed.irreversible ? "destructive" : kindOf(action);
   const summary = assessed.irreversible
     ? `On this ${seen.target.surface.kind}: ${label}. IRREVERSIBLE${assessed.why === undefined ? "" : ` (${assessed.why})`}: this cannot be undone.`
     : `On this ${seen.target.surface.kind}: ${label}.`;

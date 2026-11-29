@@ -30,7 +30,7 @@ export function bindAgentEffects(input: {
   readonly root: ExactRef<"authorized-root">;
   readonly runId: () => string | undefined;
   readonly scopes: WeakMap<object, EffectScopeAuthority>;
-  /** 这一跑盖成 `ask-all`（旧的 `ask` 模式）。 */
+  /** 这一跑盖成 `ask-all`（旧的 `ask` 模式）：本机写和命令在这一跑里一律问。 */
   readonly approvalTier?: "ask-all";
 }): { readonly effects: EffectChain; readonly revoke: () => void } {
   let active = true;
@@ -38,14 +38,12 @@ export function bindAgentEffects(input: {
   const rules: readonly PolicyRule[] = Object.freeze([
     ...input.grants.toolNames.map((name): PolicyRule => Object.freeze({ source: "runtime", effect: "allow", standing: true, match: Object.freeze({ what: "tool", name }) })),
     ...input.grants.paths.map((path): PolicyRule => Object.freeze({ source: "runtime", effect: "allow", standing: true, kinds: Object.freeze(["local_write"] as const), match: Object.freeze({ what: "path", under: Object.freeze([...pathSegments(path)]) }) })),
+    ...(input.approvalTier === undefined ? [] : [Object.freeze<PolicyRule>({ source: "runtime", effect: "ask", kinds: Object.freeze(["local_write", "exec"] as const), why: "This run asks before every change." })]),
   ]);
   const authority = (): EffectScopeAuthority => {
     const run = input.runId();
     if (!active || run === undefined) throw createPrologueError("EFFECT_NOT_AUTHORIZED", "This Run's trusted grants are no longer active.");
-    scope ??= Object.freeze({
-      id: JSON.stringify({ session: input.session, run, root: input.root }), rules, active: () => active,
-      ...(input.approvalTier === undefined ? {} : { approvalTier: input.approvalTier }),
-    });
+    scope ??= Object.freeze({ id: JSON.stringify({ session: input.session, run, root: input.root }), rules, active: () => active });
     return scope;
   };
   const sealed = (proposal: EffectProposal): EffectProposal => {
@@ -76,4 +74,14 @@ export function bindAgentEffects(input: {
     },
   });
   return { effects, revoke: () => { active = false; } };
+}
+
+/** 这一跑有 App 授的权、或模式读回来要盖成 `ask-all`（旧的 `ask`）时，才包一层只属于这一跑的作用域。 */
+export function bindRunScope(input: Omit<Parameters<typeof bindAgentEffects>[0], "grants" | "approvalTier"> & {
+  readonly grants: AgentRunGrants | undefined;
+  readonly approvalTier: "ask-all" | undefined;
+}): ReturnType<typeof bindAgentEffects> | undefined {
+  const { grants, approvalTier, ...rest } = input;
+  if (grants === undefined && approvalTier === undefined) return undefined;
+  return bindAgentEffects({ ...rest, grants: grants ?? { toolNames: [], paths: [] }, ...(approvalTier === undefined ? {} : { approvalTier }) });
 }

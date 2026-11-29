@@ -159,12 +159,12 @@ describe("桌面上的有类型动作", () => {
   });
 
   it.each([
-    [{ what: "scroll", x: 1, y: 1, dx: 0, dy: 40 }, "local_write"],
-    [{ what: "drag", x: 1, y: 1, toX: 9, toY: 9 }, "local_write"],
-    [{ what: "menu", path: ["Edit", "Paste"] }, "local_write"],
-    [{ what: "app", app: NOTES }, "local_write"],
+    [{ what: "scroll", x: 1, y: 1, dx: 0, dy: 40 }, "read"],
+    [{ what: "drag", x: 1, y: 1, toX: 9, toY: 9 }, "external_send"],
+    [{ what: "menu", path: ["Edit", "Paste"] }, "external_send"],
+    [{ what: "app", app: NOTES }, "external_send"],
     [{ what: "hover", x: 1, y: 1 }, "read"],
-  ] as const)("**%o 归 %s**——能改状态的都至少是改本机", async (action, kind) => {
+  ] as const)("**%o 归 %s**——在应用里动手是往外送，只看不碰是只读", async (action, kind) => {
     const runtime = await ready();
     const target = runtime.surfaces.attach(createMemorySurface({ kind: "desktop", scope: TEXTEDIT }));
     const nowMs = (await runtime.readClock()).wallTimeMs;
@@ -585,20 +585,20 @@ describe("做了收不回的动作", () => {
   const SEND = (action: UiAction): string | undefined =>
     action.what === "pointer" && action.x === 900 ? "button named 发送" : action.what === "key" && action.keys.join("+") === "cmd+return" ? "sends the message" : undefined;
 
-  it("**驱动说收不回 → 归改外部，摘要里写着收不回**", async () => {
+  it("**驱动说收不回 → 归破坏（`destructive`），摘要里写着收不回**", async () => {
     const runtime = await ready();
     const desk = createMemorySurface({ kind: "desktop", scope: "com.apple.mail", irreversible: SEND });
     const target = runtime.surfaces.attach(desk);
     const nowMs = (await runtime.readClock()).wallTimeMs;
     const seen = await runtime.surfaces.observe({ targetRef: target.ref, kind: "window-metadata", nowMs });
     const send = await runtime.surfaces.prepare({ observationRef: seen.ref, action: { what: "pointer", x: 900, y: 10, button: "left", clicks: 1 }, now: NOW, nowMs });
-    expect(send.effect.proposal.kind).toBe("external_send");
+    expect(send.effect.proposal.kind).toBe("destructive");
     expect(send.effect.proposal.summary).toContain("IRREVERSIBLE");
     expect(send.effect.proposal.summary).toContain("发送");
     const shortcut = await runtime.surfaces.prepare({ observationRef: seen.ref, action: { what: "key", keys: ["cmd", "return"] }, now: NOW, nowMs });
-    expect(shortcut.effect.proposal.kind).toBe("external_send");
+    expect(shortcut.effect.proposal.kind).toBe("destructive");
     const draft = await runtime.surfaces.prepare({ observationRef: seen.ref, action: { what: "pointer", x: 10, y: 10, button: "left", clicks: 1 }, now: NOW, nowMs });
-    expect(draft.effect.proposal.kind).toBe("local_write");
+    expect(draft.effect.proposal.kind).toBe("external_send");
     expect(draft.effect.proposal.summary).not.toContain("IRREVERSIBLE");
     await runtime.shutdown();
   });
@@ -609,7 +609,7 @@ describe("做了收不回的动作", () => {
       {
         source: "user",
         effect: "allow", standing: true,
-        kinds: ["local_write"],
+        kinds: ["external_send"],
         match: { what: "surface", surface: "desktop", scope: "com.apple.mail" },
       },
     ]);
@@ -636,7 +636,7 @@ describe("做了收不回的动作", () => {
       { kind: "effect-approval", answer: "allow", remember: { scope: "user" } },
       await runtime.readClock(),
     );
-    expect(runtime.effects.remembered()[0]?.kinds).toEqual(["local_write"]);
+    expect(runtime.effects.remembered()[0]?.kinds).toEqual(["external_send"]);
     // 同一个应用里另一处能撤回的点击：不问。
     const other = await runtime.surfaces.prepare({ observationRef: seen.ref, action: { what: "pointer", x: 20, y: 20, button: "left", clicks: 1 }, now: NOW, nowMs });
     expect(other.decision.reason).toBe("standing-approval");
@@ -659,7 +659,7 @@ describe("做了收不回的动作", () => {
       const nowMs = (await runtime.readClock()).wallTimeMs;
       const seen = await runtime.surfaces.observe({ targetRef: target.ref, kind: "window-metadata", nowMs });
       const proposal = await runtime.surfaces.prepare({ observationRef: seen.ref, action: { what: "pointer", x: 1, y: 1, button: "left", clicks: 1 }, now: NOW, nowMs });
-      expect(proposal.effect.proposal.kind).toBe("external_send");
+      expect(proposal.effect.proposal.kind).toBe("destructive");
       expect(proposal.effect.proposal.summary).toContain("IRREVERSIBLE");
     }
     await runtime.shutdown();
@@ -680,8 +680,23 @@ describe("做了收不回的动作", () => {
   });
 });
 
+describe("拒绝这一个应用的地板压得过记住的批准", () => {
+  it("**组织不让碰钥匙串：人批过「在钥匙串里操作」也不行**", async () => {
+    const runtime = await ready([
+      { source: "org", effect: "deny", match: { what: "surface", surface: "desktop", scope: KEYCHAIN } },
+      { source: "user", effect: "allow", standing: true, match: { what: "surface", surface: "desktop", scope: KEYCHAIN } },
+    ]);
+    const target = runtime.surfaces.attach(createMemorySurface({ kind: "desktop", scope: KEYCHAIN }));
+    const nowMs = (await runtime.readClock()).wallTimeMs;
+    const seen = await runtime.surfaces.observe({ targetRef: target.ref, kind: "window-metadata", nowMs }).catch((error: unknown) => error);
+    // 看也过规则：地板拒绝时连看都不给，更别说点。
+    expect((seen as { code?: string }).code).toBe("UI_OBSERVATION_DENIED");
+    await runtime.shutdown();
+  });
+});
+
 describe("只活一轮的批准", () => {
-  const click = (run: string | undefined, session = "s1", fp = `fp-${Math.random()}`, kind: EffectProposal["kind"] = "local_write"): EffectProposal => ({
+  const click = (run: string | undefined, session = "s1", fp = `fp-${Math.random()}`, kind: EffectProposal["kind"] = "external_send"): EffectProposal => ({
     kind,
     subject: { what: "surface", surface: "desktop", scope: TEXTEDIT, action: "pointer" },
     summary: "click in TextEdit",
@@ -691,7 +706,7 @@ describe("只活一轮的批准", () => {
   const IN_TEXTEDIT: PolicyRule = {
     source: "user",
     effect: "allow", standing: true,
-    kinds: ["local_write"],
+    kinds: ["external_send"],
     match: { what: "surface", surface: "desktop", scope: TEXTEDIT },
   };
   const run = (id: string) => ({ kind: "run" as const, id, revision: 1 });
@@ -711,7 +726,7 @@ describe("只活一轮的批准", () => {
     const runtime = await ready([ASK_ACTIONS]);
     const now = await runtime.readClock();
     runtime.effects.remember(IN_TEXTEDIT, { run: run("r1") });
-    expect((await runtime.effects.prepare(click("r1", "s1", "fp-send", "external_send"), now)).decision.outcome).toBe("ask");
+    expect((await runtime.effects.prepare(click("r1", "s1", "fp-send", "destructive"), now)).decision.outcome).toBe("ask");
     await runtime.shutdown();
   });
 
@@ -932,7 +947,7 @@ describe("模型这条路", () => {
     const IN_THIS_APP: PolicyRule = {
       source: "user",
       effect: "allow", standing: true,
-      kinds: ["local_write"],
+      kinds: ["external_send"],
       match: { what: "surface", surface: "desktop", scope: TEXTEDIT },
       why: "Allowed in TextEdit until this round ends.",
     };
@@ -957,7 +972,7 @@ describe("模型这条路", () => {
     // 那一轮结束了：**装配根真的收回了**——按那一轮的来源再来一笔照样问；再绑是安全的空操作。
     const after = await kit.runtime.effects.prepare(
       {
-        kind: "local_write",
+        kind: "external_send",
         subject: { what: "surface", surface: "desktop", scope: TEXTEDIT, action: "pointer" },
         summary: "late click",
         inputFingerprint: "late-click",

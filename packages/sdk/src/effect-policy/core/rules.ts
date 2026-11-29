@@ -710,11 +710,13 @@ export function narrowestMatch(subject: PolicySubject): RuleMatcher {
   }
   if (subject.what === "surface") {
     /*
-     * 三项全给。**「以后这一家都不用问我」不是这一步能推出来的**——
-     * 人点头的是「在这一家上做这一件事」，把 `action` 省掉就等于顺手
-     * 把上传也批了。要放宽得他自己再说一次。
+     * 记的是**这一家**（哪一台、哪个 origin / 应用身份），不锁这一次的动作：人批的是「AI 可以在这一家上操作」，
+     * 点过一次之后打字、跳页不该再问（和 Molis Work 的 `operate:surface` 同一个意思）。类别由写回那一侧带上，
+     * 所以批过的操作盖不住收不回的那一下（`destructive`）。**上传例外**：它把本机的一个文件送出去，仍按动作记。
      */
-    return { what: "surface", surface: subject.surface, scope: subject.scope, action: subject.action };
+    return subject.action === "upload"
+      ? { what: "surface", surface: subject.surface, scope: subject.scope, action: subject.action }
+      : { what: "surface", surface: subject.surface, scope: subject.scope };
   }
   return { what: "other", labelPrefix: subject.label };
 }
