@@ -55,8 +55,7 @@ async function fixture(loop?: AgentLoop) {
         contextTokenCounter: { basis: "conservative-estimate", count: text => ({ tokens: text.length, basis: "conservative-estimate" }) },
         ...(loop === undefined ? {} : { slots: { "agent-loop": { version: "1", impl: loop } } }) });
       runtime = instance;
-      const reader = instance.characters.create({ id: "reader", version: 1, name: "Reader", role: "Use the provided context", tools: [], memoryPolicy: { recall: true, write: false } });
-      instance.characters.publish(reader.ref);
+      const reader = instance.characters.create({ id: "reader", name: "Reader", role: "Use the provided context", tools: [], memoryPolicy: { recall: true, write: false } });
       const credential = await instance.credentials.write({ label: "synthetic-loopback", secret: { plaintext: new TextEncoder().encode("synthetic") } });
       return { runtime: instance, reader, credential };
     };

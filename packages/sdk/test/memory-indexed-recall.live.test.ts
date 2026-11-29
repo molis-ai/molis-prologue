@@ -255,8 +255,7 @@ it("carries combined indexed cost and fallback attempts through the real Context
   mkdirSync(join(f.root, "project"));
   const root = await f.runtime.workspace.authorize({ path: join(f.root, "project"), posture: "read-only" });
   const credentialRef = (await f.runtime.credentials.write({ label: "synthetic", secret: { plaintext: new TextEncoder().encode("synthetic") } })).ref;
-  const character = f.runtime.characters.create({ id: "reader", version: 1, name: "Reader", role: "Recall saved conventions", tools: [], memoryPolicy: { recall: true, write: false } });
-  f.runtime.characters.publish(character.ref);
+  const character = f.runtime.characters.create({ id: "reader", name: "Reader", role: "Recall saved conventions", tools: [], memoryPolicy: { recall: true, write: false } });
   const session = await f.runtime.sessions.create(), budget = 350;
   const result = await settled((await f.runtime.startAgentRun({ session, rootRef: root.ref,
     start: { protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/chat`, credentialRef, model: "local-script",

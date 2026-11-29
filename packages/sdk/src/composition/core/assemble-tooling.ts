@@ -330,7 +330,7 @@ export function assembleToolDeps(
   ): ToolInvoker =>
     createToolInvoker({
       ...(origin === undefined ? {} : { origin }),
-      // A subagent's character is named as id@version; one that does not exist fails before the dispatch is reviewed.
+      // A subagent's character is named by its id; one that does not exist fails before the dispatch is reviewed.
       precheck: (name, args) => {
         if (name !== "dispatch-subagent" || typeof args.character !== "string") return;
         const ref = parseCharacterRef(args.character);
@@ -338,8 +338,7 @@ export function assembleToolDeps(
         try {
           characters.resolve(ref);
         } catch {
-          const id = args.character.slice(0, args.character.lastIndexOf("@"));
-          const known = characters.list().map((one) => one.ref.id).filter((each) => each.startsWith(`${id}@`));
+          const known = characters.list().map((one) => one.ref.id);
           throw createPrologueError(
             "CHARACTER_NOT_FOUND",
             `There is no character "${args.character}"${known.length ? `; use one of: ${known.join(", ")}` : ""}. Nothing was dispatched.`,

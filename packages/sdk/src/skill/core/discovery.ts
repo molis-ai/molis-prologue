@@ -1,11 +1,10 @@
-import { createPrologueError, fingerprintText, type ExactRef } from "../../kernel/core/index.js";
+import type { ExactRef } from "../../kernel/core/index.js";
 import type { IgnoreRules } from "../../context/core/index.js";
 
 /**
  * 从约定目录发现出来的候选。
  *
- * **发现不等于登记。** 这里出来的东西还没有版本、没有权限，
- * 真正登记仍走定义册。
+ * **发现不等于登记。** 这里出来的东西还没有权限，真正登记仍走定义册。
  */
 export interface SkillCandidate {
   /** 相对授权根的路径。 */
@@ -17,8 +16,6 @@ export interface SkillCandidate {
 
 export interface DiscoveryIndex {
   readonly candidates: readonly SkillCandidate[];
-  /** **本 Run 冻住。** 冻住之后不换——中途换目录会让模型看到的可选项漂移。 */
-  readonly fingerprint: string;
 }
 
 /** 读一个目录。**只读**——`payload` 一次也不跑。 */
@@ -26,14 +23,6 @@ export type DirectoryReader = (path: string) => Promise<readonly { readonly path
 
 /** 约定目录。App 可以配，但默认就是这几个。 */
 export const DEFAULT_SKILL_DIRS: readonly string[] = [".prologue/skills", "skills"];
-
-
-
-function fingerprintOf(candidates: readonly SkillCandidate[]): string {
-  return fingerprintText(
-    candidates.map((candidate) => `${candidate.path}:${candidate.name}`).join("|"),
-  );
-}
 
 /**
  * 扫一遍约定目录。
@@ -84,7 +73,7 @@ export async function discoverSkills(input: {
   }
 
   candidates.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-  return { candidates, fingerprint: fingerprintOf(candidates) };
+  return { candidates };
 }
 
 function nameFrom(path: string): string {
@@ -105,21 +94,6 @@ function summaryFrom(text: string, maxSummaryChars: number): string {
     }
   }
   return "";
-}
-
-/**
- * 冻住的目录不换。
- *
- * 本 Run 拿到一份指纹之后，再扫出来的目录若不一致，**用旧的**——
- * 中途换目录会让模型看到的可选项漂移，而它以为还是同一批。
- */
-export function assertIndexFrozen(frozen: DiscoveryIndex, fresh: DiscoveryIndex): void {
-  if (frozen.fingerprint !== fresh.fingerprint) {
-    throw createPrologueError(
-      "SKILL_DISCOVERY_INVALID",
-      "The skill directory changed during this run; the frozen index is still in force.",
-    );
-  }
 }
 
 /**

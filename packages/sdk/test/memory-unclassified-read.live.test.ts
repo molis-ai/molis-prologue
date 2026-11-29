@@ -177,8 +177,7 @@ it.each([false, true])("actual HTTP Run carries authorized old memory; final rev
     mkdirSync(join(a.root, "project")); writeFileSync(join(a.root, "project", "readme.txt"), "project");
     const root = await a.runtime.workspace.authorize({ path: join(a.root, "project"), posture: "read-only" });
     const credentialRef = (await a.runtime.credentials.write({ label: "local", secret: { plaintext: new TextEncoder().encode("synthetic") } })).ref;
-    const character = a.runtime.characters.create({ id: "reader", version: 1, name: "Reader", role: "read", tools: ["read"], memoryPolicy: { recall: true, write: false } });
-    a.runtime.characters.publish(character.ref);
+    const character = a.runtime.characters.create({ id: "reader", name: "Reader", role: "read", tools: ["read"], memoryPolicy: { recall: true, write: false } });
     const session = await a.runtime.sessions.create();
     const { run } = await a.runtime.startAgentRun({ session, rootRef: root.ref,
       start: { protocol: "openai-compatible", endpoint: "http://127.0.0.1:" + address.port + "/chat", credentialRef, model: "script", messages: [{ role: "user", text: "recall amber-pine" }] },

@@ -551,8 +551,7 @@ describe("名单和角色里留着已退役的工具名（换包前存下的）"
     try {
       const listed = await start("go", undefined, undefined, { toolNames: ["read", "acknowledge-inputs"] });
       expect((await listed.ended).type).toBe("completed");
-      const persona = runtime.characters.create({ id: "old-saved", version: 1, name: "Old", role: "saved before the swap", tools: ["read", "acknowledge-inputs"] });
-      runtime.characters.publish(persona.ref);
+      const persona = runtime.characters.create({ id: "old-saved", name: "Old", role: "saved before the swap", tools: ["read", "acknowledge-inputs"] });
       const bound = await start("go", undefined, undefined, { characterRef: persona.ref });
       expect((await bound.ended).type).toBe("completed");
       expect(bodies).toHaveLength(2);
@@ -583,14 +582,12 @@ describe("名单和角色里留着已退役的工具名（换包前存下的）"
     }
   });
 
-  it("存在却超出这一跑天花板的名字仍按扩权拒（只滤根本不存在的）", () => {
+  it("根本不存在的名字滤掉；存在却超出这一跑天花板的同样只是不给，绝不扩权", () => {
     const characters = createCharacterRegistry();
-    const narrow = characters.create({ id: "narrow", version: 1, name: "Narrow", role: "r", tools: ["read", "acknowledge-inputs"] });
-    const wide = characters.create({ id: "wide", version: 1, name: "Wide", role: "r", tools: ["read", "acknowledge-inputs", "run-command"] });
-    characters.publish(narrow.ref);
-    characters.publish(wide.ref);
-    const at = { ceilingTools: ["read"], knownTools: ["read", "run-command"], ceilingSandbox: "read-only" as const };
+    const narrow = characters.create({ id: "narrow", name: "Narrow", role: "r", tools: ["read", "acknowledge-inputs"] });
+    const wide = characters.create({ id: "wide", name: "Wide", role: "r", tools: ["read", "acknowledge-inputs", "run-command"] });
+    const at = { ceilingTools: ["read"], ceilingSandbox: "read-only" as const };
     expect(characters.freeze({ ref: narrow.ref, ...at }).tools).toEqual(["read"]);
-    expect(() => characters.freeze({ ref: wide.ref, ...at })).toThrow(expect.objectContaining({ code: "CHARACTER_ESCALATION" }));
+    expect(characters.freeze({ ref: wide.ref, ...at }).tools).toEqual(["read"]);
   });
 });
