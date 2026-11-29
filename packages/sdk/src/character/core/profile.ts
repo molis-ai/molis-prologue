@@ -93,6 +93,11 @@ export interface CharacterRegistry {
     readonly ref: ExactRef<"character">;
     /** Runtime / 父亲 / Host / 策略这一侧的天花板。 */
     readonly ceilingTools: readonly string[];
+    /**
+     * 这台 Runtime 上存在的工具名（系统闭集、目录、动态工具）。档案点的名字**根本不存在**的滤掉——
+     * 已退役或改名的工具留在旧档案里不该让整份档案用不了。存在却超出天花板的同样只是不给。不给就不滤。
+     */
+    readonly knownTools?: readonly string[];
     /** 天花板沙箱档。**必填**——不给就没有可比的上限，那等于不设限。 */
     readonly ceilingSandbox: NonNullable<PostureInput["sandbox"]>;
     /** 绑定可用性。回 `false` 的那几份不冻进来。 */
@@ -240,7 +245,9 @@ export function createCharacterRegistry(
         role: profile.role,
         persona: profile.persona,
         // 没声明工具就是「用这一次本来有的」；声明了就只留上限里有的。
-        tools: profile.tools === undefined ? [...input.ceilingTools] : profile.tools.filter((name) => ceiling.has(name)),
+        tools: profile.tools === undefined
+          ? [...input.ceilingTools]
+          : profile.tools.filter((name) => ceiling.has(name) && (input.knownTools?.includes(name) ?? true)),
         posture,
         skills: usableOnes(profile.skills, checks.skill),
         mcp: usableOnes(profile.mcp, checks.mcp),

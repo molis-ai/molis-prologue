@@ -6,6 +6,7 @@
  */
 
 import {
+  armBoundedTimeout,
   createPrologueError,
   errorFromUnknown,
   fingerprintText,
@@ -33,24 +34,27 @@ import { isToolCallable } from "./start-input.js";
 import {
   assertWindowFits,
   historyToRequest,
+  runtimePromptRecord,
   type AgentHistoryRecord,
 } from "./compaction-history.js";
+import { repeatNoticeText } from "./repeat-notice.js";
 import { sentHistoryOf, type LoopScope, type TurnState, type TurnStep } from "./loop-state.js";
 import type { ModelRequestObservationContext } from "./loop-contract.js";
+import type { AgentControl } from "./control.js";
 
 import { refreshMemoryHistory } from "./loop-boundary.js";
 
 const MAX_OVERFLOW_COMPACTIONS = 2;
 
 /**
- * **发出前的检查**：附件走同一道门、熔断、超预算先压一次、窗口放不放得下、两本账的上限。
+ * **发出前的检查**：附件走同一道门、重复提醒、超预算先压一次、窗口放不放得下、两本账的上限。
  *
  * 上限已到就一轮也不发——出网次数为零。返回绑好的附件；返回 `undefined` 表示这一轮已经收了尾
  * （终态写回了控制面、事件发了），调用方直接结束整次运行。
  */
 export async function prepareModelCall(scope: LoopScope, turnState: TurnState): Promise<BoundAttachments | undefined> {
   const {
-    input, state, budget, breaker, windowTokens, history, done, concludeHalt, stopIfHalted,
+    input, state, budget, repeats, windowTokens, history, done, concludeHalt, stopIfHalted,
     prefix, visibleTokens, applyModelBoundary, compactOnce,
   } = scope;
   // 准备阶段也在保护里。循环里抛出来没人接的话，Run 会停在半路——
@@ -67,22 +71,20 @@ export async function prepareModelCall(scope: LoopScope, turnState: TurnState): 
       input.recipe.start.attachments ?? [],
       (await input.run.now()).wallTimeMs,
     );
+    /*
+     * 重复到阈值：**只提醒，不停。** 下一次请求带一句中立的事实（运行时身份，只这一次，不进历史），
+     * 再发一条非终态事件让 App 能温和地提醒人；停不停由模型和人决定。
+     */
+    const notice = repeats.take();
+    if (notice !== undefined) {
+      state.repeatNote = runtimePromptRecord(repeatNoticeText(notice), "runtime:repeat-notice");
+      input.run.emit({ type: "repeat-noticed", kind: notice.kind, count: notice.count, ...(notice.tool === undefined ? {} : { tool: notice.tool }) });
+    }
     // 预算先问。**上限已到就一轮也不发。** 循环里每一轮都要问——
     // 第一轮还在预算里不代表第十轮还在。
     //
     // 两本账各问一次：Runtime 那本管「这台机器一共花了多少」，
     // 这一跑这本管「这一跑花了多少」。少问一本，另一本就形同虚设。
-    /*
-     * 熔断在**发出之前**判。停在这里，出网次数为零——判在发完之后
-     * 等于「先烧一次再说」。
-     */
-    const hit = breaker.tripped();
-    if (hit !== undefined) {
-      // **既不是完成也不是失败。** 会话留着，人给新指示之后接着跑。
-      input.guards.control.settle("stopped");
-      input.run.emit({ type: "circuit-tripped", reason: hit.reason, count: hit.count, why: hit.why });
-      return;
-    }
     /*
      * **超预算就先压一次再发。**
      *
@@ -162,7 +164,7 @@ function createParserEmit(scope: LoopScope, turnState: TurnState): (event: Model
   const startEarly = (call: ToolCall): void => {
     const registration = input.work.invoker.registrationOf?.(call.name);
     if (registration?.effectKind !== "safe-read") return;
-    // 登记明说不提前的不提前：它依赖「这段回复已被留下」（例如处理说明要核读到），流还没结束时这一条还没成立。
+    // 登记明说不提前的不提前：它依赖「这段回复已被留下」（例如要核读到），流还没结束时这一条还没成立。
     if (registration.startsEarly === false) return;
     if (turnState.pending.some((one) => one.id !== call.id && !earlyStarts.has(one.id))) return;
     if (!isToolCallable(input.recipe, call.name)) return;
@@ -282,7 +284,7 @@ function prepareTargetRequest(
   const { input, state } = scope;
   const adapter = input.wire.selectAdapter(target.protocol);
   const prompt = input.recipe.prompt();
-  const tools = input.recipe.requestTools?.() ?? input.recipe.toolSpecs();
+  const tools = input.recipe.toolSpecs();
   const listedTools = input.recipe.listedToolNames?.() ?? [];
   const toolsFingerprint = fingerprintText(stableStringify([tools, listedTools]));
   const staticSystem = prompt.messages
@@ -296,8 +298,13 @@ function prepareTargetRequest(
           .map((message) => [message.zone ?? "static", message.text]);
   const prefixHash = fingerprintText(stableStringify(prefixBasis));
   const cutKey = microCompactionCutKey(scope.history, history);
+  // 待发的重复提醒只拼进这一次的请求，不进历史，也不动前缀指纹。
+  const note = state.repeatNote;
   const projected = historyToRequest(
-    prompt.messages.map((message) => ({ kind: "text" as const, ...message })), history, target, images,
+    prompt.messages.map((message) => ({ kind: "text" as const, ...message })),
+    note === undefined ? history : [...history, note],
+    target,
+    images,
   );
   /*
    * 前缀指纹只含真正会改写缓存前缀的维：目标身份、静态系统前缀、工具面、压缩代次与微压缩切点。
@@ -401,8 +408,7 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
     return "end";
   }
   /*
-   * 主目标排头，备选跟在后面。**没配备选就只有一个目标**，这条链
-   * 一次也不会往下走——「默认关」就是这么落的。
+   * 主目标排头，备选跟在后面。**没配备选就只有一个目标**，这条链一次也不会往下走——「默认关」就是这么落的。
    */
   const targets: readonly ModelTarget[] = [
     state.currentTarget,
@@ -500,6 +506,7 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
         }
         turnState.usedTarget = target;
         turnState.callId = handle.id;
+        state.repeatNote = undefined; // 带着重复提醒的那次请求发成了：提醒只给这一次。
         break targets;
       } catch (error) {
         const signal = await readRetrySignal(input.wire.host, handle, frameBytes);
@@ -531,7 +538,7 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
                 remainingMs: callTimeoutMs - ((await input.run.now()).monotonicMs - callStartedMs),
               });
         if (waitMs !== undefined && signal !== undefined) {
-          await waitAnnounced(input.run, { model: target.model, attempt, waitMs, signal, error }, runCancelled);
+          await waitAnnounced(input.run, { model: target.model, attempt, waitMs, signal, error }, runCancelled, input.guards.control);
           if (stopIfHalted(turnState.pending, false)) {
             return "end";
           }
@@ -635,6 +642,7 @@ async function waitAnnounced(
   run: LoopScope["input"]["run"],
   wait: { readonly model: string; readonly attempt: number; readonly waitMs: number; readonly signal: RetrySignal; readonly error: unknown },
   isCancelled: () => boolean,
+  control: Pick<AgentControl, "subscribe">,
 ): Promise<void> {
   const failure = errorFromUnknown(wait.error);
   run.emit({
@@ -647,31 +655,37 @@ async function waitAnnounced(
     why: failure.safeMessage,
     ...(failure.status === undefined ? {} : { status: failure.status }),
   });
-  await sleepUnlessCancelled(wait.waitMs, isCancelled);
+  await sleepUnlessCancelled(wait.waitMs, isCancelled, run.signal, control);
 }
-
-/** 退避中每隔这么久回头看一眼有没有被取消。 */
-const CANCEL_POLL_MS = 20;
 
 /**
  * 退避地等。**取消了就立刻醒**——对方给的 `Retry-After` 可能是五分钟，
  * 人按了停止还要再等五分钟才看到「已取消」，那和没取消没区别。
+ *
+ * **不轮询**：Run 的取消信号一到、或控制面一有变更（停止）就醒，醒了再问一次 `isCancelled`。
+ * **不读钟**，按定时器自己数——Runtime 那口钟在测试里是虚拟的，不会自己往前走。
  */
-async function sleepUnlessCancelled(waitMs: number, isCancelled: () => boolean): Promise<void> {
-  /*
-   * **不读钟，按定时器自己数。**
-   *
-   * 读钟会把这段等待绑在 Runtime 那口钟上，而那口钟在测试里是虚拟的、
-   * 不会自己往前走——真等下去就是死循环。定时器本身就是计时器。
-   */
-  let left = waitMs;
-  while (left > 0 && !isCancelled()) {
-    const slice = Math.min(CANCEL_POLL_MS, left);
-    await new Promise<void>((resolve) => {
-      setTimeout(resolve, slice).unref?.();
+function sleepUnlessCancelled(
+  waitMs: number,
+  isCancelled: () => boolean,
+  signal: AbortSignal | undefined,
+  control: Pick<AgentControl, "subscribe">,
+): Promise<void> {
+  if (waitMs <= 0 || isCancelled() || signal?.aborted === true) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    let unsubscribe: (() => void) | undefined;
+    const finish = (): void => {
+      disarm();
+      signal?.removeEventListener("abort", finish);
+      unsubscribe?.();
+      resolve();
+    };
+    const disarm = armBoundedTimeout(waitMs, finish);
+    signal?.addEventListener("abort", finish, { once: true });
+    unsubscribe = control.subscribe(() => {
+      if (isCancelled()) finish();
     });
-    left -= slice;
-  }
+  });
 }
 
 /**
@@ -707,6 +721,7 @@ async function readRetrySignal(
     dispatched: inspected.dispatched,
     retryable: inspected.retryable,
     retryAfterMs: inspected.retryAfterMs,
+    ...(inspected.unanswered === true ? { unanswered: true } : {}),
   };
 }
 

@@ -8,8 +8,10 @@ import {
   type PrologueHost,
   type Run,
   type SteerReceipt,
+  type ExactRef,
+  createCharacterRegistry,
 } from "../src/index.js";
-import { createInputHandling, createTodoList } from "../src/agent/core/index.js";
+import { createTodoList } from "../src/agent/core/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
@@ -17,7 +19,7 @@ import { createMemoryHost } from "../src/testing/api/index.js";
  * 输入回执第四刀：任务图、待办与问题引用输入（[合同](../../../docs/slices/input-board-refs.md)）的公开入口证据，内存 Host。
  * 真实 Node Host 的落盘重开、强杀与干净包在 `input-board-refs-node.live.test.ts` 与 `fixtures/input-board-refs-consumer.mjs`。
  *
- * 模型是**脚本函数**：每次请求给它第几次、请求体里出现过的输入编号，它回哪些帧。
+ * 模型是**脚本函数**：每次请求给它第几次、这一跑收下过的输入编号，它回哪些帧。
  */
 
 const APP = { appId: "prologue.input-board-refs", appVersion: "0.1.0" };
@@ -42,20 +44,24 @@ const calls = (...uses: readonly ToolUse[]): readonly string[] => [
   "data: [DONE]\n",
 ];
 const use = (id: string, name: string, args: unknown): ToolUse => ({ id, name, args });
-const ack = (id: string, items: unknown): ToolUse => use(id, "acknowledge-inputs", { items });
 
 interface Call {
   readonly n: number;
   readonly body: string;
   readonly ids: readonly string[];
 }
-const idsIn = (body: string): string[] => [...body.matchAll(/has the id ([A-Za-z0-9._~-]+?)\. Use it/g)].map((one) => one[1]!);
+/**
+ * 这一跑收下的输入编号，按收下的顺序（从账上带 `steerId` 的 `prompt` 取）。请求体里没有编号：模型认得的编号
+ * 由 App 自己交给它（例如在 App 的界面或指令里）。脚本从这里拿，`start` 往里记。
+ */
+let acceptedIds: string[] = [];
 
 function scripted(script: (call: Call) => readonly string[]) {
   const inner = createMemoryHost({ network: { model: true } });
   const bodyOf = new Map<string, string>();
   let next = 0;
   let n = 0;
+  acceptedIds = [];
   const host: PrologueHost = {
     ...inner,
     async prepareModelNetwork(input) {
@@ -65,7 +71,7 @@ function scripted(script: (call: Call) => readonly string[]) {
     },
     async executeModelNetwork(exec) {
       const body = bodyOf.get(exec.handle.id) ?? "";
-      for (const frame of script({ n: n++, body, ids: idsIn(body) })) exec.onFrame(frame);
+      for (const frame of script({ n: n++, body, ids: [...acceptedIds] })) exec.onFrame(frame);
       return "completed";
     },
   };
@@ -89,13 +95,17 @@ async function boot(host: PrologueHost, tool: { readonly inputWaitTtlMs?: number
     network: { model: true },
     posture: { sandbox: "workspace-write" },
     rules: [ALLOW_TOOLS],
-    config: { agent: { breaker: { maxConsecutiveErrors: 99, maxRepeatedCalls: 99, maxRepeatedText: 99 } }, tool },
+    config: { tool },
   });
   const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
   const grant = await runtime.workspace.authorize({ path: "/project" });
   const session = await runtime.sessions.create();
   let starts = 0;
-  const start = async (text: string, onEvent?: (event: ModelEvent, run: Run) => void, collaboration?: { board: string; node: string }) => {
+  const start = async (
+    text: string, onEvent?: (event: ModelEvent, run: Run) => void, collaboration?: { board: string; node: string },
+    agent: { readonly toolNames?: readonly string[]; readonly characterRef?: ExactRef<"character"> } = {},
+    grants?: { readonly toolNames: readonly string[]; readonly paths: readonly string[] },
+  ) => {
     const seen: ModelEvent[] = [];
     starts += 1;
     const started = await runtime.startAgentRun({
@@ -108,8 +118,12 @@ async function boot(host: PrologueHost, tool: { readonly inputWaitTtlMs?: number
         credentialRef: cred.ref,
         messages: [{ role: "user", text }],
       },
-      agent: { idempotencyKey: `board-refs-${String(starts)}`, mode: "build" },
+      agent: { idempotencyKey: `board-refs-${String(starts)}`, mode: "build", ...agent },
       ...(collaboration === undefined ? {} : { collaboration }),
+      ...(grants === undefined ? {} : { grants }),
+    });
+    started.run.subscribe((event) => {
+      if (event.type === "prompt" && event.steerId !== undefined && !acceptedIds.includes(event.steerId)) acceptedIds.push(event.steerId);
     });
     if (onEvent !== undefined) started.run.subscribe((event) => onEvent(event, started.run));
     return { seen, ended: waitTerminal(started.run, seen), ...started };
@@ -124,7 +138,6 @@ const outcomeOf = (events: readonly ModelEvent[], id: string): string => {
   return event === undefined ? "missing" : `${event.outcome}:${event.errorCode ?? ""}`;
 };
 const textOf = (events: readonly ModelEvent[], id: string): string => (results(events).get(id) as { text?: string } | undefined)?.text ?? "";
-const acknowledged = (events: readonly ModelEvent[]) => events.filter((event) => event.type === "inputs-acknowledged");
 
 /** 第一段回复说完时各收下一条补充，返回回执。 */
 function steerAfterFirst(
@@ -151,6 +164,29 @@ async function boardFor(runtime: Awaited<ReturnType<typeof boot>>["runtime"], se
 }
 
 const node = (id: string) => ({ id, title: id, dependsOn: [] as string[], onFailure: "block-for-human" as const });
+
+describe("补充照原样入模，不跟编号说明", () => {
+  it("请求体里有人的原话；没有 [input id] 编号说明，工具名单里也没有 acknowledge-inputs；读到照常记账", async () => {
+    const bodies: string[] = [];
+    const host = scripted(({ n, body }) => {
+      bodies.push(body);
+      return n === 0 ? says("first") : says("done");
+    });
+    const { runtime, start } = await boot(host);
+    try {
+      const one = await start("go");
+      const asked = steerAfterFirst(one, ["also cover the signup route"]);
+      expect((await one.ended).type).toBe("completed");
+      const { steerId } = (await Promise.all(asked))[0]!;
+      expect(bodies[1]).toContain("also cover the signup route");
+      expect(bodies.join("\n")).not.toContain("[input id]");
+      expect(bodies.join("\n")).not.toContain("acknowledge-inputs");
+      expect(projectInputReceipts(one.seen)).toMatchObject([{ steerId, state: "read" }]);
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+});
 
 describe("板工具：forInputs 与 inputs 经引擎盖章写进图", () => {
   it("revise(add) 的 forInputs 成为新节点的 origins，会话取这一跑自己的；report 的 inputs 进那条报告；节点 origins 不因报告而变", async () => {
@@ -267,106 +303,6 @@ describe("板工具：forInputs 与 inputs 经引擎盖章写进图", () => {
       expect(after.nodes.map((one_) => one_.id)).toEqual(["root", "a"]);
       expect(after.nodes.some((one_) => one_.origins !== undefined)).toBe(false);
       expect(after.nodes.find((one_) => one_.id === "a")?.reports).toHaveLength(0);
-    } finally {
-      await runtime.shutdown();
-    }
-  });
-});
-
-describe("acknowledge-inputs 的新目标：节点、待办、问题", () => {
-  it("todo 与 board-node 目标：存在就落账（带 board 原样），不存在 / 缺 board / 别的种类带 board：拒绝且零落账；重排待办后同一个编号仍指得到", async () => {
-    let boardId = "";
-    const host = scripted(({ n, ids }) => {
-      if (n === 0) return says("first");
-      const a = ids[0]!;
-      if (n === 1) {
-        return calls(
-          use("todo-1", "update-todo", { items: [{ id: "t1", text: "write the test" }, { id: "t2", text: "fix it" }] }),
-          use("todo-done", "update-todo", { id: "t1", state: "done" }),
-          // 重排：t1 沿用编号（保持 done），文字可以变；t3 由引擎铸号。
-          use("todo-2", "update-todo", { items: [{ id: "t2", text: "fix it properly" }, { id: "t1", text: "write the test (renamed)" }, { text: "ship" }] }),
-        );
-      }
-      if (n === 2) {
-        return calls(
-          ack("ok-todo", [{ input: a, treatment: "later-step", targets: [{ kind: "todo", id: "t1" }] }]),
-          ack("ok-node", [{ input: a, treatment: "later-step", targets: [{ kind: "board-node", board: boardId, id: "a" }] }]),
-          ack("no-todo", [{ input: a, treatment: "later-step", targets: [{ kind: "todo", id: "t9" }] }]),
-          ack("no-node", [{ input: a, treatment: "later-step", targets: [{ kind: "board-node", board: boardId, id: "ghost" }] }]),
-          ack("no-board", [{ input: a, treatment: "later-step", targets: [{ kind: "board-node", board: "board-nope", id: "a" }] }]),
-          ack("node-without-board", [{ input: a, treatment: "later-step", targets: [{ kind: "board-node", id: "a" }] }]),
-          ack("board-on-todo", [{ input: a, treatment: "later-step", targets: [{ kind: "todo", id: "t1", board: boardId }] }]),
-          ack("dup-node", [{ input: a, treatment: "later-step", targets: [{ kind: "board-node", board: boardId, id: "a" }, { kind: "board-node", board: boardId, id: "a" }] }]),
-        );
-      }
-      return says("done");
-    });
-    const { runtime, start } = await boot(host);
-    try {
-      const held = await runtime.boards.admit({ nodes: [node("a")] });
-      boardId = held.ref.id;
-      const one = await start("go");
-      const asked = steerAfterFirst(one, ["leave it for step a"]);
-      expect((await one.ended).type).toBe("completed");
-      const { steerId } = (await Promise.all(asked))[0]!;
-      expect(["ok-todo", "ok-node"].map((id) => outcomeOf(one.seen, id))).toEqual(["returned:", "returned:"]);
-      expect(["no-todo", "no-node", "no-board"].map((id) => outcomeOf(one.seen, id))).toEqual(Array(3).fill("failed:AGENT_INPUT_REF_REJECTED"));
-      expect(["node-without-board", "board-on-todo", "dup-node"].map((id) => outcomeOf(one.seen, id))).toEqual(Array(3).fill("failed:TOOL_ARGUMENTS_INVALID"));
-      // 账上只有两笔说明，目标原样。
-      expect(acknowledged(one.seen).map((event) => (event as { items: unknown }).items)).toEqual([
-        [expect.objectContaining({ steerId, targets: [{ kind: "todo", id: "t1" }] })],
-        [expect.objectContaining({ steerId, targets: [{ kind: "board-node", board: boardId, id: "a" }] })],
-      ]);
-      // 待办：换批后编号沿用、状态保留、结果里回了编号。
-      const lists = one.seen.flatMap((event) => (event.type === "todo-changed" ? [event.items] : []));
-      const last = lists.at(-1)!;
-      expect(last.map((item) => [item.id, item.state])).toEqual([["t2", "pending"], ["t1", "done"], [expect.stringMatching(/^todo-/), "pending"]]);
-      expect(textOf(one.seen, "todo-2")).toContain("t1: write the test (renamed)");
-      expect(projectInputReceipts(one.seen)[0]?.handling?.targets).toEqual([{ kind: "board-node", board: boardId, id: "a" }]);
-    } finally {
-      await runtime.shutdown();
-    }
-  });
-
-  it("board-node 目标不认别的会话的问题，pending 目标：问过的问题可以指，别的会话的和不存在的拒绝", async () => {
-    const state: { pending?: string; foreign?: string } = {};
-    const host = scripted(({ n, ids }) => {
-      if (n === 0) return says("first");
-      if (n === 1) return calls(use("ask", "ask-user", { why: "which route?", about: ids[0] }));
-      if (n === 2) {
-        const a = ids[0]!;
-        return calls(
-          ack("ok-pending", [{ input: a, treatment: "needs-clarification", targets: [{ kind: "pending", id: state.pending }] }]),
-          ack("no-pending", [{ input: a, treatment: "needs-clarification", targets: [{ kind: "pending", id: "pending-nope" }] }]),
-          ack("foreign-pending", [{ input: a, treatment: "needs-clarification", targets: [{ kind: "pending", id: state.foreign }] }]),
-          ack("by-note", [{ input: a, treatment: "needs-clarification", note: "I will ask later" }]),
-          ack("clarify-nothing", [{ input: a, treatment: "needs-clarification" }]),
-        );
-      }
-      return says("done");
-    });
-    const { runtime, start } = await boot(host);
-    try {
-      // 别的会话里的一个问题。
-      const other = await runtime.sessions.create();
-      const foreign = await runtime.effects.pendings.open({ kind: "text", why: "someone else's", ttlMs: 60_000, origin: { session: other.ref.id } }, await runtime.readClock());
-      state.foreign = foreign.ref.id;
-      const one = await start("go", (event, run) => {
-        void run;
-        if (event.type === "awaiting-input") {
-          state.pending = event.pendingRef.id;
-          void runtime.readClock().then((now) => runtime.effects.pendings.answer(event.pendingRef, { kind: "text", text: "the signup route" }, now));
-        }
-      });
-      const asked = steerAfterFirst(one, ["also the signup route"]);
-      expect((await one.ended).type).toBe("completed");
-      await Promise.all(asked);
-      expect(outcomeOf(one.seen, "ok-pending")).toBe("returned:");
-      expect(["no-pending", "foreign-pending"].map((id) => outcomeOf(one.seen, id))).toEqual(Array(2).fill("failed:AGENT_INPUT_REF_REJECTED"));
-      expect(outcomeOf(one.seen, "by-note")).toBe("returned:");
-      expect(outcomeOf(one.seen, "clarify-nothing")).toBe("failed:TOOL_ARGUMENTS_INVALID");
-      // 模型能拿到问题编号：结果里带着；答上了的题，键叫 answered（BL-176），pending 目标照样指得到它。
-      expect(JSON.parse(textOf(one.seen, "ask"))).toEqual({ kind: "text", value: "the signup route", answered: state.pending });
     } finally {
       await runtime.shutdown();
     }
@@ -585,61 +521,6 @@ describe("不在一跑里的执行器（公开的 createSystemToolRunner）没�
   });
 });
 
-describe("board-node 目标与绑定的板（绑定由调用方在 at.binding 里给，每次调用现取）", () => {
-  const ledger = () => {
-    const emitted: ModelEvent[] = [];
-    const nodes = new Set(["b1:a", "b2:a"]);
-    const one = createInputHandling({
-      emit: (event) => emitted.push(event),
-      limits: { max: 2, holdFinish: false },
-      session: "s-1",
-      nodeExists: async (board, node) => nodes.has(`${board}:${node}`),
-    });
-    one.noteApplied("steer-1");
-    one.noteRead(["steer-1"], "call-1");
-    return { one, emitted };
-  };
-  const target = (board: string) => [{ input: "steer-1", treatment: "later-step", targets: [{ kind: "board-node", board, id: "a" }] }];
-  // 这一轮两种有条件的目标都提了（列了任务图工具、注入了解析器）：这里核的是绑定与读口。
-  const offered = { targets: { appRef: true, boardNode: true, todo: true } };
-
-  it("没绑定：只核存在；绑定了：只能指绑定的那块板，别的板上的节点即使存在也拒绝，零落账", async () => {
-    const free = ledger();
-    await expect(free.one.acknowledge(target("b2"), offered)).resolves.toContain("Recorded");
-    expect(free.emitted).toHaveLength(1);
-
-    const bound = ledger();
-    const at = { ...offered, binding: { board: "b1" } };
-    await expect(bound.one.acknowledge(target("b2"), at)).rejects.toMatchObject({ code: "AGENT_INPUT_REF_REJECTED" });
-    expect(bound.emitted).toEqual([]);
-    await expect(bound.one.acknowledge(target("b1"), at)).resolves.toContain("Recorded");
-    expect(bound.emitted).toHaveLength(1);
-  });
-
-  it("读口抛错按「没有」算，错误文字里没有读口的异常正文；没有注入读口的账一律拒", async () => {
-    const throwing = createInputHandling({
-      emit: () => undefined, limits: { max: 2, holdFinish: false }, session: "s-1",
-      nodeExists: async () => { throw new Error("SECRET-INTERNAL-DETAIL"); },
-    });
-    throwing.noteApplied("steer-1");
-    throwing.noteRead(["steer-1"], "call-1");
-    let caught: { code: string; message: string } | undefined;
-    try {
-      await throwing.acknowledge(target("b1"), offered);
-    } catch (error) {
-      caught = error as { code: string; message: string };
-    }
-    expect(caught).toMatchObject({ code: "AGENT_INPUT_REF_REJECTED" });
-    expect(caught?.message).not.toContain("SECRET-INTERNAL-DETAIL");
-    const bare = createInputHandling({ emit: () => undefined, limits: { max: 2, holdFinish: false } });
-    bare.noteApplied("steer-1");
-    bare.noteRead(["steer-1"], "call-1");
-    await expect(bare.acknowledge(target("b1"), offered)).rejects.toMatchObject({ code: "AGENT_INPUT_REF_REJECTED" });
-    await expect(bare.acknowledge([{ input: "steer-1", treatment: "later-step", targets: [{ kind: "todo", id: "t" }] }], offered)).rejects.toMatchObject({ code: "AGENT_INPUT_REF_REJECTED" });
-    expect(() => bare.inputRefs(["steer-1"])).toThrowError(expect.objectContaining({ code: "AGENT_INPUT_NOT_READ" }));
-  });
-});
-
 describe("App 自己开的问题可以带 about，只核形状", () => {
   it("形状对：Pending 上有 about，多余的键丢掉；形状不对：PENDING_KIND_MISMATCH，没有开出问题", async () => {
     const runtime = await createRuntime({ app: APP, host: createMemoryHost({ network: { model: true } }), preset: "local-agent", network: { model: true } });
@@ -659,31 +540,54 @@ describe("App 自己开的问题可以带 about，只核形状", () => {
   });
 });
 
-describe("绑定了任务图节点的一跑（P2c 的真实绑定）", () => {
-  it("board-node 目标只能指绑定的那块板：别的板上的节点即使存在也拒绝、零落账；绑定的板上的照常；没绑定的一跑不受限", async () => {
-    const state: { mine?: string; other?: string } = {};
-    const host = scripted(({ n, ids }) =>
-      n === 0 ? says("first")
-        : n === 1 ? calls(
-          ack("on-mine", [{ input: ids[0], treatment: "later-step", targets: [{ kind: "board-node", board: state.mine, id: "root" }] }]),
-          ack("on-other", [{ input: ids[0], treatment: "later-step", targets: [{ kind: "board-node", board: state.other, id: "elsewhere" }] }]),
-        )
-        : says("done"));
-    const { runtime, session, start } = await boot(host);
+describe("名单和角色里留着已退役的工具名（换包前存下的）", () => {
+  it("开始输入点了 acknowledge-inputs、角色档案也列着它：都照常开跑，名字滤掉、其余照用，记一条开发期诊断", async () => {
+    const bodies: string[] = [];
+    const host = scripted(({ body }) => {
+      bodies.push(body);
+      return says("done");
+    });
+    const { runtime, start } = await boot(host);
     try {
-      const mine = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [{ ...node("root"), assignee: session.ref }] });
-      const other = await runtime.boards.admit({ nodes: [node("elsewhere")] });
-      state.mine = mine.ref.id;
-      state.other = other.ref.id;
-      const one = await start("go", undefined, { board: mine.ref.id, node: "root" });
-      const asked = steerAfterFirst(one, ["leave it for the root step"]);
-      expect((await one.ended).type).toBe("completed");
-      await Promise.all(asked);
-      expect(outcomeOf(one.seen, "on-mine")).toBe("returned:");
-      expect(outcomeOf(one.seen, "on-other")).toBe("failed:AGENT_INPUT_REF_REJECTED");
-      expect(acknowledged(one.seen)).toHaveLength(1);
+      const listed = await start("go", undefined, undefined, { toolNames: ["read", "acknowledge-inputs"] });
+      expect((await listed.ended).type).toBe("completed");
+      const persona = runtime.characters.create({ id: "old-saved", name: "Old", role: "saved before the swap", tools: ["read", "acknowledge-inputs"] });
+      const bound = await start("go", undefined, undefined, { characterRef: persona.ref });
+      expect((await bound.ended).type).toBe("completed");
+      expect(bodies).toHaveLength(2);
+      for (const body of bodies) {
+        expect(body).toContain('"read"');
+        expect(body).not.toContain("acknowledge-inputs");
+      }
+      const ignored = runtime.ledgerFailures.filter((one) => one.kind === "tool-names-ignored");
+      expect(ignored).toHaveLength(2);
+      expect(ignored.every((one) => one.detail?.includes("acknowledge-inputs"))).toBe(true);
     } finally {
       await runtime.shutdown();
     }
+  });
+
+  it("运行授权名单里的 acknowledge-inputs 滤掉照常开跑、记进同一条诊断；存在却超出这一跑名单的授权仍拒", async () => {
+    const { runtime, start } = await boot(scripted(() => says("done")));
+    try {
+      const granted = await start("go", undefined, undefined, { toolNames: ["read"] }, { toolNames: ["read", "acknowledge-inputs"], paths: ["."] });
+      expect((await granted.ended).type).toBe("completed");
+      const ignored = runtime.ledgerFailures.filter((one) => one.kind === "tool-names-ignored");
+      expect(ignored).toHaveLength(1);
+      expect(ignored[0]?.detail).toContain("acknowledge-inputs");
+      await expect(start("go", undefined, undefined, { toolNames: ["read"] }, { toolNames: ["write"], paths: ["."] }))
+        .rejects.toMatchObject({ code: "AGENT_START_INVALID" });
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it("根本不存在的名字滤掉；存在却超出这一跑天花板的同样只是不给，绝不扩权", () => {
+    const characters = createCharacterRegistry();
+    const narrow = characters.create({ id: "narrow", name: "Narrow", role: "r", tools: ["read", "acknowledge-inputs"] });
+    const wide = characters.create({ id: "wide", name: "Wide", role: "r", tools: ["read", "acknowledge-inputs", "run-command"] });
+    const at = { ceilingTools: ["read"], knownTools: ["read", "run-command"], ceilingSandbox: "read-only" as const };
+    expect(characters.freeze({ ref: narrow.ref, ...at }).tools).toEqual(["read"]);
+    expect(characters.freeze({ ref: wide.ref, ...at }).tools).toEqual(["read"]);
   });
 });

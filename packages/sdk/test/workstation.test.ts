@@ -366,13 +366,15 @@ describe("投递", () => {
     expect(sync(() => delivery.recordLate(envelope.ref, "x")).message).toContain("still open");
   });
 
-  it("信里不许带密钥或裸路径", async () => {
+  it("信里的路径和普通词照原样送；只有高置信真密钥被脱敏", async () => {
     const delivery = box();
-    for (const body of ["use token_abcdefgh1234 to fetch", "read /Users/someone/notes.txt"]) {
-      const error = sync(() => delivery.send({ to, from, kind: "notice", body, idempotencyKey: newId() }, 0));
-      expect(error.code).toBe("DELIVERY_BODY_UNSAFE");
-      expect(error.message).toContain("nothing was queued");
+    for (const body of ["改 <repo>/src/foo.ts 里的 api_endpoint", "token_budget 和 key_binding 都调过了", "read /Users/someone/notes.txt"]) {
+      expect(delivery.send({ to, from, kind: "notice", body, idempotencyKey: newId() }, 0).body).toBe(body);
     }
+    const secret = `sk-proj-${"A1b2".repeat(6)}`;
+    const sent = delivery.send({ to, from, kind: "notice", body: `用 ${secret} 去取`, idempotencyKey: newId() }, 0);
+    expect(sent.body).toBe("用 [redacted] 去取");
+    expect(JSON.stringify(delivery.get(sent.ref))).not.toContain(secret);
   });
 
   it("同键同内容只一条，内容不同冲突", async () => {
@@ -613,18 +615,10 @@ describe("Artifact", () => {
     );
   });
 
-  it("索引不许夹带密钥或长正文", async () => {
+  it("索引按 App 给的收：键名含 key / token 的正常元数据和较长的值都不被误拒", async () => {
     const artifacts = registry();
-    expect(
-      (await asyncFail(() => artifacts.create({ type: "note", title: "x", index: { apiToken: "sk-live" } }))).code,
-    ).toBe("ARTIFACT_TYPE_UNKNOWN");
-    expect(
-      (
-        await asyncFail(() =>
-          artifacts.create({ type: "note", title: "x", index: { body: "y".repeat(300) } }),
-        )
-      ).message,
-    ).toContain("body resource");
+    const index = { primaryKey: "id", sortKey: "createdAt", keywords: "login,retry", hotkey: "cmd+k", keyPoints: "y".repeat(300), tokenCount: 1200 };
+    expect((await artifacts.create({ type: "note", title: "x", index })).index).toEqual(index);
   });
 
   it("收获默认停在候选，Agent 自己不能标成已发布", async () => {

@@ -3,7 +3,7 @@ import { createAuditProjection, createDeliveryBox, createHookBus, createIgnoreRu
 import { createDataSourceRegistry, exportMemories, isPublicErrorClean, prepareMutation } from "../src/experimental.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { createEffectChain } from "../src/effect-policy/core/index.js";
-import { assertClockAdvanced, errorFromUnknown, mintRef } from "../src/kernel/core/index.js";
+import { assertClockAdvanced, errorFromUnknown, hasRawPath, hasSecretLike, mintRef, redactPublicText } from "../src/kernel/core/index.js";
 import { ScopedStorage } from "../src/runtime/core/index.js";
 import { assertResolvedAddressesArePublic, checkNetworkTarget } from "../src/host/core/network-guard.js";
 import { normalizeRelativePath } from "../src/host/core/workspace-path.js";
@@ -135,23 +135,36 @@ describe("Phase A security & data-integrity regressions", () => {
     const s1 = mintRef("session", "s1");
     const s2 = mintRef("session", "s2");
     const box = createDeliveryBox({ newId: () => "e1", canReceive: () => true });
-    expect(() =>
-      box.send({ from: s1, to: s2, kind: "notice", body: "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9", idempotencyKey: "k1" }, 1),
-    ).toThrow(/secrets/);
-    expect(() =>
-      box.send({
-        from: s1,
-        to: s2,
-        kind: "notice",
-        body: "ok",
-        attachments: [{ kind: "doc", id: "1", title: "see /Users/alice/secret.txt" }],
-        idempotencyKey: "k2",
-      }, 1),
-    ).toThrow(/secrets or absolute paths/);
+    const bearer = box.send({ from: s1, to: s2, kind: "notice", body: "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9", idempotencyKey: "k1" }, 1);
+    expect(bearer.body).toBe("Authorization: [redacted]");
+    // A path is the message between agents, not a leak: it goes as written.
+    const withPath = box.send({
+      from: s1,
+      to: s2,
+      kind: "notice",
+      body: "ok",
+      attachments: [{ kind: "doc", id: "1", title: "see /Users/alice/notes.txt" }],
+      idempotencyKey: "k2",
+    }, 1);
+    expect(withPath.attachments[0]?.title).toBe("see /Users/alice/notes.txt");
     const env = box.send({ from: s1, to: s2, kind: "notice", body: "clean", idempotencyKey: "k3" }, 1);
-    expect(() => box.markDelivered(env.ref, 2, { note: "token sk-proj-AbCdEf1234567890" })).toThrow(/secrets or absolute paths/);
+    box.markDelivered(env.ref, 2, { note: "token sk-proj-AbCdEf1234567890" });
     box.cancel(env.ref, undefined, 3);
-    expect(() => box.recordLate(env.ref, "path /Users/alice/x")).toThrow(/secrets or absolute paths/);
+    box.recordLate(env.ref, "late sk-ant-api03-1234567890 at /Users/alice/x");
+    const settled = box.get(env.ref);
+    expect(JSON.stringify(settled)).not.toContain("sk-proj-");
+    expect(JSON.stringify(settled)).not.toContain("sk-ant-");
+    expect(settled.lateReplies).toEqual(["late [redacted] at /Users/alice/x"]);
+  });
+
+  it("kernel redaction keeps ordinary developer text and still scrubs real secrets and real local paths", () => {
+    const ordinary = "api_endpoint token_count key_binding secret_santa_list GET /api/v1/users src/app/main.ts CI/CD/release";
+    expect(redactPublicText(ordinary)).toBe(ordinary);
+    expect(hasSecretLike(ordinary)).toBe(false);
+    expect(hasRawPath(ordinary)).toBe(false);
+    const dirty = "sk-proj-AbCdEf1234567890 ghp_abcdefghijklmnop1234 AKIAABCDEFGHIJKLMNOP -----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY----- /Users/alice/.env C:\\Users\\alice\\x file:///home/bob/a";
+    const clean = redactPublicText(dirty);
+    for (const leak of ["sk-proj-", "ghp_", "AKIA", "PRIVATE KEY", "/Users/alice", "C:\\Users", "/home/bob"]) expect(clean).not.toContain(leak);
   });
 
   it("HookBus isolates input, fails closed on malformed verdicts, enforces depth-8 reentrancy, and allows parallel fires", async () => {

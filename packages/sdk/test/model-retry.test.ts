@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   createRuntime,
   createSeededRandom,
@@ -279,6 +279,71 @@ describe("限流与重试：Agent 循环这条路", () => {
     expect(probe.prepareCount).toBe(3);
   });
 
+  it("没回答就断了（unanswered）：默认一共两次就停，失败留给人手动重试", async () => {
+    const { seen, probe } = await agentRun(
+      {
+        script: {
+          frames: ANSWER,
+          fail: { code: "MODEL_NETWORK_FAILED", message: "dropped" },
+          failTimes: 99,
+          failSignal: { dispatched: true, retryable: true, unanswered: true },
+        },
+      },
+      { maxAttempts: 5 },
+    );
+    expect(seen.at(-1)?.type).toBe("failed");
+    expect(probe.prepareCount).toBe(2);
+  });
+
+  it("没回答就断了：补发一次成功就接着跑；上限可配（maxUnansweredAttempts）", async () => {
+    const recovered = await agentRun(
+      {
+        script: {
+          frames: ANSWER,
+          fail: { code: "MODEL_NETWORK_FAILED", message: "dropped" },
+          failTimes: 1,
+          failSignal: { dispatched: true, retryable: true, unanswered: true },
+        },
+      },
+      { maxAttempts: 5 },
+    );
+    expect(recovered.seen.at(-1)?.type).toBe("completed");
+    expect(recovered.probe.prepareCount).toBe(2);
+    const wider = await agentRun(
+      {
+        script: {
+          frames: ANSWER,
+          fail: { code: "MODEL_NETWORK_FAILED", message: "dropped" },
+          failTimes: 99,
+          failSignal: { dispatched: true, retryable: true, unanswered: true },
+        },
+      },
+      { maxAttempts: 5, maxUnansweredAttempts: 4 },
+    );
+    expect(wider.seen.at(-1)?.type).toBe("failed");
+    expect(wider.probe.prepareCount).toBe(4);
+  });
+
+  it("小上限不越过 maxAttempts；收到过字节的照样一次都不补发", async () => {
+    expect(decide({ attempt: 1, signal: { ...SAFE, unanswered: true }, policy: { ...POLICY, maxAttempts: 1 } }).kind).toBe("stop");
+    expect(decide({ attempt: 1, signal: { ...SAFE, unanswered: true } }).kind).toBe("retry");
+    expect(decide({ attempt: 2, signal: { ...SAFE, unanswered: true } })).toEqual({ kind: "stop", why: "Gave up after 2 attempts." });
+    const { seen, probe } = await agentRun(
+      {
+        script: {
+          frames: ANSWER,
+          fail: { code: "MODEL_NETWORK_FAILED", message: "the stream died" },
+          failTimes: 1,
+          failAfterFrames: 1,
+          failSignal: { dispatched: true, retryable: true, unanswered: true },
+        },
+      },
+      { maxAttempts: 5 },
+    );
+    expect(seen.at(-1)?.type).toBe("failed");
+    expect(probe.prepareCount).toBe(1);
+  });
+
   it("流到一半断了就不补发，不把两次的正文拼成一个回答", async () => {
     const { seen, probe } = await agentRun({
       script: {
@@ -312,6 +377,34 @@ describe("限流与重试：Agent 循环这条路", () => {
     expect(seen.at(-1)?.type).toBe("cancelled");
     // 等完不等于要发。
     expect(probe.prepareCount).toBe(1);
+  });
+
+  it("退避不轮询：一张按对方时长定的表，取消一到立刻醒（不等满 Retry-After）", async () => {
+    const timers = vi.spyOn(globalThis, "setTimeout");
+    try {
+      const started = Date.now();
+      const { seen, probe } = await agentRun(
+        {
+          script: {
+            frames: ANSWER,
+            fail: { code: "MODEL_HTTP_ERROR", message: "429" },
+            failTimes: 1,
+            failSignal: { dispatched: true, retryable: true, retryAfterMs: 31_337 },
+          },
+        },
+        { maxAttempts: 5 },
+        { cancelAfterMs: 50 },
+      );
+      expect(seen.some((one) => one.type === "retry-waiting")).toBe(true);
+      expect(seen.at(-1)?.type).toBe("cancelled");
+      expect(probe.prepareCount).toBe(1);
+      // 三十多秒的退避被取消当场打断。
+      expect(Date.now() - started).toBeLessThan(5_000);
+      // 等待是一张按对方时长（31.337 秒）定的表，不是一串 20ms 的回头看。
+      expect(timers.mock.calls.some((call) => call[1] === 31_337)).toBe(true);
+    } finally {
+      timers.mockRestore();
+    }
   });
 
   it("等不起就不等：截止时间比退避还短时直接失败", async () => {

@@ -107,4 +107,62 @@ describe("连接与空闲分开计时", () => {
       server.close();
     }
   }, 30_000);
+
+  it("连接表拿到响应头就撤：connectTimeoutMs 150、20ms 回头、之后流 400ms，不被掐断", async () => {
+    const server = createServer((_request, response) => {
+      setTimeout(() => {
+        response.writeHead(200, { "content-type": "text/event-stream" });
+        response.flushHeaders();
+        let sent = 0;
+        const timer = setInterval(() => {
+          sent += 1;
+          response.write(`data: {"choices":[{"delta":{"content":"${sent}"}}]}\n\n`);
+          if (sent >= 8) {
+            clearInterval(timer);
+            response.write("data: [DONE]\n\n");
+            response.end();
+          }
+        }, 50);
+      }, 20);
+    });
+    const port = await new Promise<number>((resolve) => {
+      server.listen(0, "127.0.0.1", () => resolve((server.address() as { port: number }).port));
+    });
+    try {
+      const { host, handle, frames } = await call(port, { timeoutMs: 60_000, connectTimeoutMs: 150, idleTimeoutMs: 200 });
+      const started = Date.now();
+      await expect(host.executeModelNetwork({ handle, onFrame: (f) => frames.push(f) })).resolves.toBe("completed");
+      // 真的跑过了连接表的时长——这一条流不是在 150ms 之内恰好收完的。
+      expect(Date.now() - started).toBeGreaterThan(300);
+      expect(frames.join("")).toContain('"8"');
+      expect(frames.join("")).toContain("[DONE]");
+    } finally {
+      server.close();
+    }
+  }, 30_000);
+
+  it("响应头一直不来：仍按 connectTimeoutMs 收口，报模型网络失败且不许重发", async () => {
+    const server = createServer(() => {
+      // 收下请求，一个字也不回。
+    });
+    const port = await new Promise<number>((resolve) => {
+      server.listen(0, "127.0.0.1", () => resolve((server.address() as { port: number }).port));
+    });
+    try {
+      const { host, handle } = await call(port, { timeoutMs: 60_000, connectTimeoutMs: 150 });
+      const started = Date.now();
+      let error: PrologueError | undefined;
+      try {
+        await host.executeModelNetwork({ handle, onFrame: () => undefined });
+      } catch (caught) {
+        error = caught as PrologueError;
+      }
+      expect(Date.now() - started).toBeLessThan(5_000);
+      expect(error?.code).toBe("MODEL_NETWORK_FAILED");
+      expect(await host.inspectModelNetwork(handle)).toMatchObject({ status: "failed", dispatched: true, retryable: false });
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
+  }, 30_000);
 });

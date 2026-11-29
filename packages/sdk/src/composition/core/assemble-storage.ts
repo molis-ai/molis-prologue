@@ -56,7 +56,8 @@ import {
   type PolicySnapshotStore,
 } from "../../effect-policy/core/index.js";
 import { decodeMetadata, encodeMetadata } from "../../host/core/index.js";
-import { checkerParamsOf } from "../../orchestration/core/index.js";
+import type { ConditionCheckers } from "../../orchestration/core/index.js";
+import type { CheckerParams } from "../../tool/core/index.js";
 
 /**
  * 原 Review 是否仍能经 Resource 公开分块读口完整读出。
@@ -519,4 +520,14 @@ export function assembleCatalogs(
     fetchPageHere,
     bindAttachmentsHere,
   };
+}
+
+/** App 列出的检查器各收什么参数（没列或没给 schema 的不在里面），原样交给 `board-wait` 写类型。 */
+function checkerParamsOf(checkers: ConditionCheckers | undefined): readonly CheckerParams[] {
+  const shapes: CheckerParams[] = [];
+  for (const { id, version } of checkers?.list?.() ?? []) {
+    const params = checkers?.describe(id, version)?.params;
+    if (params !== undefined) shapes.push(Object.freeze({ id, version, params }));
+  }
+  return Object.freeze(shapes);
 }

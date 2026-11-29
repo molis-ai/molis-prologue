@@ -33,8 +33,7 @@ function terminalOf(seen: readonly ModelEvent[]): ModelEvent | undefined {
       one.type === "completed" ||
       one.type === "failed" ||
       one.type === "cancelled" ||
-      one.type === "tripped" ||
-      one.type === "circuit-tripped",
+      one.type === "tripped",
   );
 }
 
@@ -71,6 +70,8 @@ async function boot(
     readonly inputWaitTtlMs?: number;
     readonly host?: ReturnType<typeof createMemoryHost>;
     readonly probe?: MemoryHostPrepareProbe;
+    readonly mode?: "build" | "plan";
+    readonly toolNames?: readonly string[];
   },
 ) {
   const probe = extra?.probe ?? {};
@@ -126,8 +127,8 @@ async function boot(
     },
     agent: {
       idempotencyKey: `ask-${Math.random()}`,
-      mode: "build",
-      toolNames: ["ask-user"],
+      mode: extra?.mode ?? "build",
+      toolNames: [...(extra?.toolNames ?? ["ask-user"])],
       ...(characterRef === undefined ? {} : { characterRef }),
     },
   });
@@ -147,6 +148,48 @@ async function boot(
   });
   return { runtime, host, probe, seen, awaiting, session, started, run: () => capturedRun };
 }
+
+describe("一跑结束，它留下的等待跟着关", () => {
+  it("没人在等的离开计划确认与代码替它开的审批：跑完就关，晚到的「允许」什么都不授权、零派出", async () => {
+    const { runtime, seen, awaiting, run } = await boot(
+      { turns: [openaiTool("c0", "leave-plan", {}), openaiTool("c1", "ask-user", { why: "Go on?" }), openaiSays("done")] },
+      { mode: "plan", toolNames: ["leave-plan", "ask-user"] },
+    );
+    const event = await awaiting;
+    const runId = run()!.ref.id;
+    const leave = (await runtime.restorePendings()).find((one) => one.kind === "confirmation" && one.origin?.run === runId);
+    expect(leave?.state).toBe("open");
+    expect(runtime.effects.pendings.hasLiveWaiter(leave!.ref)).toBe(false);
+    // 代码在这一跑里替它开的一笔审批（像脚本或配方步骤留下的那样），没有活的等待者。
+    const inner = await runtime.effects.prepare(
+      {
+        kind: "mutate-local",
+        subject: { what: "tool", name: "inner-step", input: "{}" },
+        summary: "inner step",
+        inputFingerprint: "inner-step",
+        origin: { session: event.origin!.session!, run: runId },
+      },
+      await runtime.readClock(),
+      "ask",
+    );
+    expect(inner.state).toBe("awaiting-approval");
+
+    await runtime.effects.pendings.answer(event.pendingRef, { kind: "text", text: "yes" }, await runtime.readClock());
+    await waitUntil(() => terminalOf(seen) !== undefined);
+    await waitUntil(() => runtime.effects.pendings.get(inner.pending!.ref)?.state === "cancelled");
+    expect(runtime.effects.pendings.get(leave!.ref)?.state).toBe("cancelled");
+    expect(runtime.effects.get(inner.ref)?.state).toBe("cancelled");
+
+    const at = await runtime.readClock();
+    const late = await failure(() => runtime.effects.pendings.answer(inner.pending!.ref, { kind: "effect-approval", answer: "allow" }, at));
+    expect(late.code).toBe("PENDING_ALREADY_SETTLED");
+    let writes = 0;
+    const refused = await failure(() => runtime.effects.dispatch(inner.ref, { recheck: () => true, run: async () => void (writes += 1) }));
+    expect(refused.code).toBe("EFFECT_NOT_AUTHORIZED");
+    expect(writes).toBe(0);
+    await runtime.shutdown();
+  });
+});
 
 describe("AskUser：同一 Run 真停真续", () => {
   it("收到输入事件后模型调用数不变，答后同一 Run 的下一请求包含实际答案", async () => {

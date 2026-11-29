@@ -65,6 +65,7 @@ export interface HandoffCharacters {
   freeze(input: {
     readonly ref: ExactRef<"character">;
     readonly ceilingTools: readonly string[];
+    readonly knownTools?: readonly string[];
     readonly ceilingSandbox: "read-only" | "workspace-write" | "danger-full-access";
     readonly checks?: BindingChecks;
   }): FrozenCharacter;
@@ -103,6 +104,8 @@ export function prepareHandoff(input: {
   readonly characters: HandoffCharacters;
   /** 这一次 Run 的天花板。**接管不扩权**——新角色同样只能收紧。 */
   readonly ceilingTools: readonly string[];
+  /** 这台 Runtime 上存在的工具名：新角色档案里点的、根本不存在的名字滤掉，不算扩权。 */
+  readonly knownTools?: readonly string[];
   readonly ceilingSandbox: "read-only" | "workspace-write" | "danger-full-access";
   readonly filter?: HistoryFilter;
   readonly checks?: BindingChecks;
@@ -133,6 +136,7 @@ export function prepareHandoff(input: {
   const frozen = input.characters.freeze({
     ref: input.to,
     ceilingTools: input.ceilingTools,
+    ...(input.knownTools === undefined ? {} : { knownTools: input.knownTools }),
     ceilingSandbox: input.ceilingSandbox,
     ...(input.checks === undefined ? {} : { checks: input.checks }),
   });

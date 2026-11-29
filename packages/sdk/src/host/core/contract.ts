@@ -232,19 +232,17 @@ export interface ModelNetworkPrepareInput {
   readonly method?: ModelNetworkMethod;
   readonly body: Uint8Array;
   /**
-   * 整次调用的上限。**兜底用**，不是主判据——见下面两个。
+   * 下面两张表的缺省值。**不是整条流的总时长**——一条一直在吐字的长流不该被它掐掉。
    */
   readonly timeoutMs: number;
   /**
-   * 「连上」的上限：发出去到拿到响应头。不给就用 `timeoutMs`。
+   * 「连上」的上限：发出去到拿到最终响应头（含重定向各跳），**拿到头就撤**。不给就用 `timeoutMs`。
    */
   readonly connectTimeoutMs?: number;
   /**
    * 「帧与帧之间」的上限。不给就用 `timeoutMs`。
    *
-   * 为什么要和总时长分开：一次跑得久的流不等于挂了，而一个总超时会在
-   * 流还在正常吐字的时候把它掐掉。反过来，**等人的时候表也不该走**
-   * ——那段时间模型根本没在被等，用总时长算就会误判成模型挂了。
+   * 不设总时长表：总超时会掐掉还在吐字的长流，拿到头后只看静默（Tauri 仍按整次请求计时，待对齐）。
    */
   readonly idleTimeoutMs?: number;
   readonly authScheme: ModelAuthScheme;
@@ -283,6 +281,8 @@ export interface ModelNetworkInspect {
    * `undefined` 表示没给。
    */
   readonly retryAfterMs: number | undefined;
+  /** 断时一个回答字节都没收到（对方可能已计费）：重试按 `RetryPolicy.maxUnansweredAttempts` 小上限算。 */
+  readonly unanswered?: true;
 }
 
 export type ModelNetworkExecuteOutcome = "completed" | "cancelled";

@@ -10,24 +10,63 @@ import { defaultExecutor, hasMemoryScene, memoryPolicyOf } from "../../character
 import { DEFAULT_CONTEXT_WINDOW_TOKENS } from "../../context/core/index.js";
 import { MCP_TOOL_PREFIX } from "../../mcp/core/index.js";
 import { createPrologueError, fingerprintText } from "../../kernel/core/index.js";
+import type { AuditEntry } from "../../observability/core/index.js";
 import { DENY_ALL } from "../../host/core/index.js";
-import { freezeStart, isToolAllowed } from "../../agent/core/index.js";
+import { freezeStart, isToolAllowed, type AgentRunGrants } from "../../agent/core/index.js";
 import { freezeSubagentWorkspaces, subagentWorkspaceFact } from "../../agent/core/index.js";
 import { applyToolReadiness } from "./system-tool-readiness.js";
 import {
   type SystemToolAvailability,
   type ToolRegistration,
-  type AcknowledgementTargets,
-  acknowledgeInputsParameters,
-  acknowledgementTargets,
   askUserParametersForKinds,
   deferredRoster,
   splitDeferredTools,
   SYSTEM_TOOL_NAMES,
   BOUND_ONLY_TOOL_NAMES,
   type DeferredSplit,
+  type DynamicTool,
+  type ToolCatalog,
 } from "../../tool/core/index.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
+
+/** 运行授权名单里这台 Runtime 根本没有的工具名求交滤掉（诊断随 `tool-names-ignored` 一并记）；存在却超天花板的仍在开跑时拒。 */
+export function admitGrantTools(grants: AgentRunGrants | undefined, tools: Pick<ToolCatalog, "list">, dynamicTools: readonly DynamicTool[]): AgentRunGrants | undefined {
+  if (grants === undefined) return undefined;
+  const known = knownToolNames(tools, dynamicTools);
+  return Object.freeze({ ...grants, toolNames: Object.freeze(grants.toolNames.filter((name) => known.includes(name))) });
+}
+
+/**
+ * 开始输入点了这一跑没有的工具名、档案或运行授权点了这台 Runtime 上根本不存在的（授权名单在准入时已滤掉）：都滤掉照常开跑（换包前存下的名单、已退役的工具），
+ * 记一条开发期诊断（`tool-names-ignored`）让 App 知道该清名单了，不改业务结果。回档案里存在的那几个：后面的核对只看它们。
+ */
+function screenToolNames(ledger: AuditEntry[], available: readonly string[], known: readonly string[],
+  startNames: readonly string[] | undefined, profileNames: readonly string[] | undefined, grantNames: readonly string[] | undefined): readonly string[] {
+  const ignored = [...new Set([...(startNames ?? []).filter((name) => !available.includes(name)),
+    ...[...(profileNames ?? []), ...(grantNames ?? [])].filter((name) => !known.includes(name))])].sort();
+  if (ignored.length > 0) {
+    ledger.push({ seq: ledger.length + 1, kind: "tool-names-ignored", detail: `Tools this Runtime does not have were left out: ${ignored.join(", ")}.` });
+  }
+  return (profileNames ?? []).filter((name) => known.includes(name));
+}
+
+/** 这台 Runtime 上存在的工具名：系统闭集、目录里的登记、这一跑的动态工具。不在这里的名字是「根本没有」，不是「没给」。 */
+export function knownToolNames(tools: Pick<ToolCatalog, "list">, dynamicTools: readonly DynamicTool[]): readonly string[] {
+  return [...SYSTEM_TOOL_NAMES, ...tools.list().map((one) => one.name), ...dynamicTools.map((one) => one.registration.name)];
+}
+
+/**
+ * 这一跑够得着的全部工具名：系统闭集里可用的 + 目录里这条会话看得见的（插件 / 包 / MCP）+ 动态工具。
+ * 开始名单、技能目录、授权核对都认这一份；只认系统工具的话，要插件或 MCP 工具的技能整个隐身。
+ */
+function reachableToolNames(systemTools: readonly SystemToolAvailability[], tools: Pick<ToolCatalog, "list">,
+  visibleHere: (name: string) => boolean, dynamicTools: readonly DynamicTool[]): string[] {
+  return [
+    ...systemTools.filter((tool) => tool.available).map((tool) => tool.name),
+    ...tools.list().map((entry) => entry.name).filter(visibleHere),
+    ...dynamicTools.map((entry) => entry.registration.name),
+  ];
+}
 import type { PackParameterBranches } from "../../scenario-pack/core/index.js";
 
 /**
@@ -195,12 +234,12 @@ export function freezeAgentRecipe(
     RuntimeScope,
     | "input" | "assembled" | "posture" | "guardrails" | "compactorImpl" | "workspace" | "tools"
     | "systemTools" | "images" | "webSearch" | "speech" | "packs" | "skills" | "mcp" | "characters"
-    | "artifacts" | "sources" | "configWith" | "bindRunMemory"
+    | "artifacts" | "sources" | "configWith" | "bindRunMemory" | "ledgerFailures"
   >,
   launch: Pick<
     AgentLaunch,
     | "rootRef" | "session" | "agent" | "runCompactor" | "input_context" | "subagentOptions" | "collaboration"
-    | "noWorkspace" | "appMode" | "rootless" | "grants" | "installed" | "dynamicTools" | "appModeAllowed"
+    | "noWorkspace" | "appMode" | "rootless" | "grants" | "installed" | "dynamicTools" | "appModeAllowed" | "startInput"
   >,
 ): Pick<
   AgentLaunch,
@@ -248,9 +287,7 @@ export function freezeAgentRecipe(
   };
 
   // 一、冻住这一轮的配方：模式、工具名单、出网、工作目录，全求交。
-  const available = systemTools
-    .filter((tool) => tool.available)
-    .map((tool) => tool.name);
+  const available = reachableToolNames(systemTools, tools, visibleHere, dynamicTools);
   /*
    * 档案那一层的默认要在冻之前拿到——**回落链是「这一次 → 档案 →
    * Runtime」，每层只能更窄**，所以冻的时候三层都得在手上。
@@ -262,6 +299,8 @@ export function freezeAgentRecipe(
     agent.characterRef === undefined
       ? undefined
       : characters.resolve(agent.characterRef);
+  const profileTools = screenToolNames(scope.ledgerFailures, available, knownToolNames(tools, dynamicTools), agent.toolNames,
+    profile?.input.tools, launch.startInput.grants?.toolNames);
   /*
    * 本 Run 的 Skill 定义。**开跑这一刻冻一份**，目录摘要、精确
    * 版本、正文 / 参数 / 配方 / 工具需求和来源检查都认它；后面登记
@@ -270,7 +309,7 @@ export function freezeAgentRecipe(
    * 必须在第一次 catalog 之前同步取完——中间若夹了 await，目录
    * 和定义就可能来自两份不同的表。
    */
-  if (noWorkspace && ((profile?.input.tools?.length ?? 0) > 0 ||
+  if (noWorkspace && (profileTools.length > 0 ||
       (profile?.input.skills?.length ?? 0) > 0 || (profile?.input.mcp?.length ?? 0) > 0)) {
     throw createPrologueError("AGENT_START_INVALID", "A workspace-free Character cannot bind tools, skills, or MCP.");
   }
@@ -280,7 +319,7 @@ export function freezeAgentRecipe(
       ...dynamicTools.map((one) => one.registration.name),
     ]);
     if ((profile?.input.skills?.length ?? 0) > 0 || (profile?.input.mcp?.length ?? 0) > 0 ||
-        (profile?.input.tools ?? []).some((name) => !own.has(name) && !appModeAllowed.includes(name))) {
+        profileTools.some((name) => !own.has(name) && !appModeAllowed.includes(name))) {
       throw createPrologueError("AGENT_START_INVALID", "An App-tools Character may bind only this Session's pack or dynamic tools and the root-free system tools, and no skills or MCP.");
     }
   }
@@ -312,11 +351,7 @@ export function freezeAgentRecipe(
     ...(installed === undefined || installed.roster.planFirst ? {} : { defaultMode: "build" as const }),
     defaultWallClockMs: config.agent.maxWallClockMs,
     networkCeiling: input.network ?? DENY_ALL,
-    availableToolNames: [
-      ...available,
-      ...tools.list().map((entry) => entry.name).filter(visibleHere),
-      ...dynamicTools.map((entry) => entry.registration.name),
-    ],
+    availableToolNames: available,
     available: {
       skillNames: skillSnapshot
         .catalog({ capabilities: available })
@@ -342,9 +377,7 @@ export function freezeAgentRecipe(
     ...(collaboration === undefined ? {} : { collaboration }),
   });
 
-  const dynamicNames = dynamicTools.map((entry) => entry.registration.name);
-  if (grants !== undefined && grants.toolNames.some((name) => !isToolAllowed(startSnapshot, name) ||
-      ![...available, ...tools.list().filter((entry) => visibleHere(entry.name)).map((entry) => entry.name), ...dynamicNames].includes(name))) {
+  if (grants !== undefined && grants.toolNames.some((name) => !isToolAllowed(startSnapshot, name) || !available.includes(name))) {
     throw createPrologueError("AGENT_START_INVALID", "Run grants may name only tools available to this Run.");
   }
   const { resolved, runMemory } = freezeAgentMemory(scope, launch, withDynamicFingerprint(startSnapshot, dynamicTools), config);
@@ -361,7 +394,6 @@ export function freezeAgentRecipe(
 export function bindAgentTools(
   scope: Pick<
     RuntimeScope,
-    | "input"
     | "posture"
     | "resources"
     | "effectScopes"
@@ -398,11 +430,10 @@ export function bindAgentTools(
   | "ceilingTools"
   | "splitSpecs"
   | "toolSpecs"
-  | "requestTools"
   | "listedToolNames"
 > {
   const {
-    input, posture, resources, effectScopes, effects, tools, systemTools, speaks, mcp, subagentLineage,
+    posture, resources, effectScopes, effects, tools, systemTools, speaks, mcp, subagentLineage,
     characters, makeMutator,
   } = scope;
   const { rootRef, session, agent, grants, config, visibleHere, skillSnapshot, frozen, installed, dynamicTools } = launch;
@@ -474,6 +505,7 @@ export function bindAgentTools(
       : characters.freeze({
           ref: agent.characterRef,
           ceilingTools,
+          knownTools: knownToolNames(tools, dynamicTools),
           ceilingSandbox: posture.sandbox,
           /*
            * **绑定可用性。** 每一条都问那本表自己：缺了、停用了的不冻进
@@ -532,7 +564,6 @@ export function bindAgentTools(
   const splitSpecs = (): {
     readonly all: ReturnType<typeof visibleToolSpecs>;
     readonly split: DeferredSplit;
-    readonly targets: AcknowledgementTargets;
   } => {
     /*
      * **算一次，两个人用。**
@@ -549,23 +580,10 @@ export function bindAgentTools(
       character: grantedTools.length < 1 ? runCells.character : { tools: [...runCells.character.tools, ...grantedTools] },
       ...(branchesFor === undefined ? {} : { branchesFor }),
     });
-    /*
-     * `acknowledge-inputs` 的 schema 按本轮静态能力冻结：注入了 `appRefs` 解析器才有 app-ref，名单里有任务图工具才有
-     * board-node，todo 恒定静态保留（不再随运行中 `todo.items.length` 翻转改写 `tools[]`，防止破坏 KV-Cache；
-     * 指向不存在的 todo 项时仍由执行期 `checkOwnTargets` 以 `AGENT_INPUT_REF_REJECTED` 拒绝）。
-     */
-    const targets = acknowledgementTargets({
-      toolNames: visible.map((one) => one.name),
-      appRefs: input.appRefs !== undefined,
-      todos: true,
-    });
-    const all = targets.appRef && targets.boardNode && targets.todo ? visible : visible.map((one) =>
-      one.name === "acknowledge-inputs" ? { ...one, parameters: acknowledgeInputsParameters(targets) } : one);
     return {
-      all,
-      targets,
+      all: visible,
       split: withSearch(splitDeferredTools({
-        specs: all,
+        specs: visible,
         // 闭集永远带 schema。**硬边界，不看配置怎么说。**
         alwaysPresent: SYSTEM_TOOL_NAMES,
         ...(config.tool.deferToolSchemasBeyond === undefined
@@ -581,19 +599,16 @@ export function bindAgentTools(
    * （`runCells.foundTools`），重启、回放、接着这段历史的下一跑都是同一份；每一轮仍在这一轮可见的里面取，
    * 授权收回、换了角色之后就不再带。
    */
-  const declaredSplit = (): { readonly split: DeferredSplit; readonly targets: AcknowledgementTargets } => {
-    const { all, split, targets } = splitSpecs();
+  const declaredSplit = (): DeferredSplit => {
+    const { all, split } = splitSpecs();
     const found = all.filter((one) => runCells.foundTools.has(one.name) && split.deferred.some((note) => note.name === one.name));
-    return {
-      targets,
-      split: found.length === 0 ? split : {
-        present: [...split.present, ...found],
-        deferred: split.deferred.filter((note) => !runCells.foundTools.has(note.name)),
-      },
+    return found.length === 0 ? split : {
+      present: [...split.present, ...found],
+      deferred: split.deferred.filter((note) => !runCells.foundTools.has(note.name)),
     };
   };
   /** 这一轮只列了名字、没带形状的工具。模型照名字直接调，Model 那道门照收（参数仍按真 schema 核）。 */
-  const listedToolNames = (): readonly string[] => declaredSplit().split.deferred.map((note) => note.name);
+  const listedToolNames = (): readonly string[] => declaredSplit().deferred.map((note) => note.name);
   const shownSpecs = (split: DeferredSplit): ReturnType<typeof visibleToolSpecs> => {
     if (split.deferred.length === 0) {
       /*
@@ -619,17 +634,8 @@ export function bindAgentTools(
         : one,
     );
   };
-  const toolSpecs = (): ReturnType<typeof visibleToolSpecs> => shownSpecs(declaredSplit().split);
-  /**
-   * 组这一次请求时调的那一份（循环的 `recipe.requestTools`）：和 `toolSpecs` 同一份名单，顺手把同一次算出的
-   * `acknowledge-inputs` 目标冻成这一轮的（`runCells.acknowledgementTargets`）。这一轮的说明和校验因此认同一份请求。
-   */
-  const requestTools = (): ReturnType<typeof visibleToolSpecs> => {
-    const { split, targets } = declaredSplit();
-    runCells.acknowledgementTargets = targets;
-    return shownSpecs(split);
-  };
+  const toolSpecs = (): ReturnType<typeof visibleToolSpecs> => shownSpecs(declaredSplit());
 
-  return { lineageDepth, scoped, runEffects, mutator, visibleCatalog, ceilingTools, splitSpecs, toolSpecs, requestTools, listedToolNames };
+  return { lineageDepth, scoped, runEffects, mutator, visibleCatalog, ceilingTools, splitSpecs, toolSpecs, listedToolNames };
 }
 

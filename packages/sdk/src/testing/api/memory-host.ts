@@ -68,7 +68,7 @@ export interface MemoryHostScript {
   readonly failSignal?: Readonly<{
     dispatched?: boolean;
     retryable?: boolean;
-    retryAfterMs?: number;
+    retryAfterMs?: number; unanswered?: boolean;
   }>;
   readonly hang?: boolean;
 }
@@ -533,7 +533,7 @@ export function createMemoryHost(
         const signal = script.failSignal;
         record.dispatched = signal?.dispatched !== false;
         record.retryable = signal?.retryable === true;
-        record.retryAfterMs = signal?.retryAfterMs;
+        record.retryAfterMs = signal?.retryAfterMs; record.unanswered = signal?.unanswered === true;
         throw createPrologueError(script.fail.code, script.fail.message, script.fail.status === undefined ? undefined : { status: script.fail.status });
       }
       record.dispatched = true;
@@ -575,7 +575,7 @@ export function createMemoryHost(
         // 不认得这次调用，就说不出它出去过没有。按不许重发算。
         dispatched: record?.dispatched ?? true,
         retryable: record?.retryable ?? false,
-        retryAfterMs: record?.retryAfterMs,
+        retryAfterMs: record?.retryAfterMs, ...(record?.unanswered === true ? { unanswered: true as const } : {}),
       };
     },
 

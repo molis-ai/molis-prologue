@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createRuntime, type PrologueError } from "../src/index.js";
 import { createPendingLedger } from "../src/effect-policy/core/index.js";
-import { createHeldPending, reviveHeldPending } from "../src/effect-policy/core/pending-state.js";
+import { createHeldPending, expireHeldIfDue, reviveHeldPending } from "../src/effect-policy/core/pending-state.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
@@ -264,13 +264,30 @@ describe("等人：跨进程期限", () => {
     expect(recovered.held.deadlineWallMs).toBe(opened.deadlineWallMs);
   });
 
-  it("没有有效墙钟期限的旧记录不得当作可批准", () => {
+  it("墙钟期限早已过去的记录读回来就是过期，不复活成可批准", () => {
     const opened = createHeldPending(
       { kind: "effect-approval", why: "write?", ttlMs: 1_000, effectRef: EFFECT },
       NOW,
     );
     const recovered = reviveHeldPending({ ...opened, deadlineWallMs: 0 }, NOW);
-    expect(recovered.status).toBe("unrecoverable");
+    expect(recovered.status).toBe("expired");
+  });
+
+  it("没给期限就永不过期：不论隔多久，读回来、到点扫一遍都仍开着", () => {
+    const opened = createHeldPending({ kind: "effect-approval", why: "write?", effectRef: EFFECT }, NOW);
+    expect(opened.expiresAtMs).toBeUndefined();
+    expect(opened.deadlineWallMs).toBeUndefined();
+    const later = { wallTimeMs: NOW.wallTimeMs + 365 * 24 * 3600_000, monotonicMs: NOW.monotonicMs + 365 * 24 * 3600_000 };
+    expect(expireHeldIfDue(opened, later).state).toBe("open");
+    const recovered = reviveHeldPending(opened, later);
+    expect(recovered.status).toBe("open");
+    expect(recovered.held.expiresAtMs).toBeUndefined();
+  });
+
+  it("不是有限数的期限当作没给：`Infinity` 永不过期，不再被读成零秒", () => {
+    const opened = createHeldPending({ kind: "text", why: "name it", ttlMs: Number.POSITIVE_INFINITY }, NOW);
+    expect(opened.expiresAtMs).toBeUndefined();
+    expect(expireHeldIfDue(opened, NOW).state).toBe("open");
   });
 });
 

@@ -136,10 +136,32 @@ export interface QueueDeps {
    * 把它写成能落盘的样子就等于承诺了重启后自己会跑，那是假的。
    */
   readonly runner: (task: QueuedTask) => Promise<void>;
-  /** 排一次定时，回一个取消函数。 */
+  /** 排一次定时，回一个取消函数。延时可能超过 24.85 天：实现要分段挂接（`armBoundedTimeout`），不能立刻触发。 */
   readonly arm: (delayMs: number, fire: () => void) => () => void;
+  /**
+   * 明确失败之后多久再试：第 n 次失败后等 `firstDelayMs × factor^(n-1)`，最多 `maxDelayMs`。
+   * 不给用模块默认（1s → 4s → 16s …，封顶 15 分钟）。
+   */
+  readonly retry?: { readonly firstDelayMs: number; readonly factor: number; readonly maxDelayMs: number };
   /** 落在哪。**不给就是不落盘**，重启后队列是空的。 */
   readonly store?: TaskRowStore;
+}
+
+/** 明确失败后的指数退避默认：1s → 4s → 16s → …，封顶 15 分钟。 */
+const DEFAULT_QUEUE_RETRY: NonNullable<QueueDeps["retry"]> = Object.freeze({ firstDelayMs: 1_000, factor: 4, maxDelayMs: 900_000 });
+
+/**
+ * 第 n 次明确失败之后等多久：`firstDelayMs × factor^(n-1)`，最多 `maxDelayMs`。
+ *
+ * 不成数的（非有限、≤ 0）回到默认：一个 NaN 落进 `dueAtMs`，这条任务就永远不到点。
+ */
+function retryBackoff(given: QueueDeps["retry"]): (failures: number) => number {
+  const positive = (value: number | undefined, fallback: number): number =>
+    value !== undefined && Number.isFinite(value) && value > 0 ? value : fallback;
+  const first = positive(given?.firstDelayMs, DEFAULT_QUEUE_RETRY.firstDelayMs);
+  const factor = positive(given?.factor, DEFAULT_QUEUE_RETRY.factor);
+  const max = positive(given?.maxDelayMs, DEFAULT_QUEUE_RETRY.maxDelayMs);
+  return (failures) => Math.min(max, first * factor ** Math.max(0, failures - 1));
 }
 
 export interface LocalQueue {
@@ -192,6 +214,7 @@ export function createLocalQueue(deps: QueueDeps): LocalQueue {
    */
   const ROW_VERSION = 1;
   let disarm: (() => void) | undefined;
+  const retryDelayMs = retryBackoff(deps.retry);
 
   const view = (one: Held): QueuedTask => ({
     ref: one.ref,
@@ -304,22 +327,19 @@ export function createLocalQueue(deps: QueueDeps): LocalQueue {
     },
 
     async tick(nowMs): Promise<QueueReceipt> {
-      let runs = 0;
-      let done = 0;
-      for (const one of held.values()) {
-        if (one.state !== "queued" || one.dueAtMs > nowMs) {
-          continue;
-        }
+      // **每条到点的各走各的道**：等外部条件的活不堵队头。这一轮到点的全部开出去，再立刻按剩下排着的重挂定时器。
+      const due = [...held.values()].filter((one) => one.state === "queued" && one.dueAtMs <= nowMs);
+      // 标成 running 在第一个 await 之前、同步做完：同一时刻再来一轮 tick 也不会把它再开一次。
+      const outcomes = due.map(async (one): Promise<boolean> => {
         one.state = "running";
         one.attempts += 1;
         one.runs += 1;
-        runs += 1;
         await save(one);
         try {
           await deps.runner(view(one));
           one.state = "done";
           one.lastFailure = undefined;
-          done += 1;
+          return true;
         } catch (error) {
           const code = (error as { code?: unknown } | undefined)?.code;
           one.lastFailure = (error as { message?: string } | undefined)?.message ?? "";
@@ -331,23 +351,24 @@ export function createLocalQueue(deps: QueueDeps): LocalQueue {
              * 而在那之前它得一直看得见——所以不是 `failed`。
              */
             one.state = "reconcile-required";
-          } else if (one.attempts < one.maxAttempts) {
-            /*
-             * 明确失败才重试，而且**有限次**。
-             *
-             * 下一次到点从这一刻起算：立刻再来一次的话，一个连不上的
-             * 后端会在一秒里被打满重试次数，然后这条任务就没了。
-             */
-            one.state = "queued";
-            one.dueAtMs = nowMs;
-          } else {
-            one.state = "failed";
+            return false;
           }
+          if (one.attempts < one.maxAttempts) {
+            // 明确失败才重试，**有限次、指数退避**（立刻再来会在一秒里打满次数）；读不到钟就按这一轮的钟算，不卡在 running。
+            const failedAt = Math.max(nowMs, await deps.now().catch(() => nowMs));
+            one.state = "queued";
+            one.dueAtMs = failedAt + retryDelayMs(one.attempts);
+            rearm(failedAt); // 立刻按它重挂，不等同一轮里慢的那几条。
+            return false;
+          }
+          one.state = "failed";
+          return false;
+        } finally {
+          await save(one);
         }
-        await save(one);
-      }
+      });
       rearm(nowMs);
-      return { runs, done };
+      return { runs: due.length, done: (await Promise.all(outcomes)).filter(Boolean).length };
     },
 
     detachTimers(): void {

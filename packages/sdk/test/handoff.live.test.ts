@@ -33,6 +33,8 @@ function watched(host: ReturnType<typeof createMemoryHost>, into: string[]) {
 async function run(options: {
   readonly args: unknown;
   readonly reviewerTools?: readonly string[];
+  /** 这一跑的工具名单（天花板）。不给就是这台 Runtime 上全部可用的。 */
+  readonly runToolNames?: readonly string[];
 }): Promise<{ readonly seen: ModelEvent[]; readonly sent: string[] }> {
   const sent: string[] = [];
   const runtime: Runtime = await createRuntime({
@@ -83,6 +85,7 @@ async function run(options: {
       idempotencyKey: `hf-${Math.random()}`.replace(".", "-"),
       mode: "build",
       characterRef: general.ref,
+      ...(options.runToolNames === undefined ? {} : { toolNames: options.runToolNames }),
     },
   });
   await new Promise<void>((resolve) => {
@@ -199,16 +202,17 @@ describe("接不了的时候原角色继续", () => {
   it("**接管不扩权：天花板之外的工具不给，接管照样成立**", async () => {
     /*
      * 换个人接着跑不该顺手把权限放宽——那样「接管」会变成一条绕过
-     * 天花板的路。比的是**这一次 Run 的天花板**：新角色要的工具和
-     * 它求交，天花板上没有的那件就是没有。
+     * 天花板的路。比的是**这一次 Run 的天花板**：这一跑的名单收窄到读、写、
+     * 接管，新角色要跑命令——那件存在、却不在天花板上，就是不给，接管照样成立。
      */
     const { seen, sent } = await run({
       args: { character: "reviewer" },
-      reviewerTools: ["deploy-to-prod"],
+      reviewerTools: ["run-command"],
+      runToolNames: ["read", "write", "hand-off"],
     });
     expect(results(seen)).toContain("handed off to reviewer");
     // 新角色那一轮拿不到天花板之外的工具。
-    expect(sent[1]).not.toContain('"deploy-to-prod"');
+    expect(sent[1]).not.toContain('"run-command"');
   }, 40_000);
 
   it("**闭集之外的过滤规则 → 拒绝,而且不换角色**", async () => {

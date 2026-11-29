@@ -813,36 +813,3 @@ describe("COLLAB-11 模型寄信：位置从这一跑的绑定派生，不是模
     }
   });
 });
-
-describe("COLLAB-04 acknowledge-inputs 的执行体和板工具从同一处取绑定", () => {
-  it("系统执行器把 collaboration() 的结果作为 binding 交给 acknowledgeInputs；没绑就没有这一栏", async () => {
-    const { runtime } = await harness([]);
-    try {
-      const registration = runtime.systemTools.find((one) => one.name === "acknowledge-inputs")?.registration;
-      expect(registration).toBeDefined();
-      const seen: Array<{ toolCallId?: string; binding?: RunBinding }> = [];
-      let bound: RunBinding | undefined = { board: "b-1", node: "root", generation: 3 };
-      const runner = createSystemToolRunner({
-        workspace: runtime.workspace,
-        pendings: runtime.effects.pendings,
-        ignore: createIgnoreRules(),
-        now: () => runtime.readClock(),
-        collaboration: () => bound,
-        acknowledgeInputs: async (_items, at) => {
-          seen.push(at);
-          return "ok";
-        },
-      });
-      const abort = { requested: () => false, subscribe: () => () => undefined };
-      await runner({ registration: registration!, args: { items: [] }, abort, callId: "call-1" });
-      bound = undefined;
-      await runner({ registration: registration!, args: { items: [] }, abort, callId: "call-2" });
-      expect(seen).toEqual([
-        { toolCallId: "call-1", binding: { board: "b-1", node: "root", generation: 3 } },
-        { toolCallId: "call-2" },
-      ]);
-    } finally {
-      await runtime.shutdown();
-    }
-  });
-});
