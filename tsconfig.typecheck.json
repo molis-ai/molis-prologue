@@ -13,6 +13,7 @@
   },
   "include": [
     "vitest.config.ts",
-    "packages/**/*.ts"
+    "packages/**/*.ts",
+    "evals/**/*.ts"
   ]
 }

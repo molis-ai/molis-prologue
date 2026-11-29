@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { createRuntime, type PrologueError, type Runtime } from "../src/index.js";
+import { createRuntime, type PrologueError, type Runtime } from "../../packages/sdk/src/index.js";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createMemoryHost } from "../src/testing/api/index.js";
+import { createMemoryHost } from "../../packages/sdk/src/testing/api/index.js";
 import { chromeAvailable, launchChromeSurface, servePages, type ChromeSurface } from "./fixtures/chrome-surface.js";
-import { fixtureSurfaceTarget } from "./fixtures/surface-target.js";
+import { fixtureSurfaceTarget } from "../../packages/sdk/test/fixtures/surface-target.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 
