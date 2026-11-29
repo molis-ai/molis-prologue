@@ -11,8 +11,8 @@ import {
   type UiReadiness,
   type ExactRef,
   type ObservationKind,
-} from "../src/index.js";
-import { createMemoryHost } from "../src/testing/api/index.js";
+} from "../../packages/sdk/src/index.js";
+import { createMemoryHost } from "../../packages/sdk/src/testing/api/index.js";
 import {
   appProbe,
   createMacDesktopSurface,
@@ -21,7 +21,7 @@ import {
   textEditProbe,
   type MacDesktopSurface,
 } from "./fixtures/macos-desktop-surface.js";
-import { fixtureSurfaceTarget } from "./fixtures/surface-target.js";
+import { fixtureSurfaceTarget } from "../../packages/sdk/test/fixtures/surface-target.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 const TEXTEDIT = "com.apple.TextEdit";

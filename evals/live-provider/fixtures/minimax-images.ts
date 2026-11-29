@@ -1,5 +1,5 @@
-import { createPrologueError } from "../../src/kernel/core/index.js";
-import type { ImageAdapter, ImageOutcome } from "../../src/index.js";
+import { createPrologueError } from "../../../packages/sdk/src/kernel/core/index.js";
+import type { ImageAdapter, ImageOutcome } from "../../../packages/sdk/src/index.js";
 
 /**
  * MiniMax 的出图线。**住在 test 里，不在 `src/`。**

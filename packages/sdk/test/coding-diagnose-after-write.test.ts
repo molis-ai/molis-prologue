@@ -483,6 +483,9 @@ describe("写后检查：执行器只解析，SDK 核过再经命令审查去跑
       });
       let end: ModelEvent | undefined;
       void started.ended.then((event) => { end = event; });
+      // 先等执行器真的被问到，再拨假钟：慢机器上写入之前那几步还没走完时，拨过去的 30 秒
+      // 会让时限先到、执行器根本没被叫——那测的就不是「过了时限还不答」了。
+      await vi.waitFor(() => expect(signal).toBeDefined(), { timeout: 10_000, interval: 5 });
       for (let step = 0; step < 40 && end === undefined; step += 1) await vi.advanceTimersByTimeAsync(1_000);
       expect(end?.type).toBe("completed");
       expect(signal?.aborted).toBe(true);

@@ -1,13 +1,13 @@
-import { createNodeHost } from "../src/node.js";
+import { createNodeHost } from "../../packages/sdk/src/node.js";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createRuntime, type ModelEvent, type Run, type Runtime } from "../src/index.js";
+import { createRuntime, type ModelEvent, type Run, type Runtime } from "../../packages/sdk/src/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
-const ENV_PATH = fileURLToPath(new URL("../../../.env.local", import.meta.url));
+const ENV_PATH = fileURLToPath(new URL("../../.env.local", import.meta.url));
 
 function loadKey(): string | undefined {
   const fromEnv = process.env.MINIMAX_API_KEY?.trim();

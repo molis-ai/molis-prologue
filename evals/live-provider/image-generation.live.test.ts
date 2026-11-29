@@ -1,12 +1,12 @@
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { createRuntime, type PrologueError } from "../src/index.js";
-import { testNodeHost } from "./support/node-host.js";
+import { createRuntime, type PrologueError } from "../../packages/sdk/src/index.js";
+import { testNodeHost } from "../../packages/sdk/test/support/node-host.js";
 import { MINIMAX_IMAGES, MINIMAX_IMAGES_ENDPOINT } from "./fixtures/minimax-images.js";
 
 const APP = { appId: "prologue.image.live", appVersion: "0.1.0" };
-const ENV_PATH = fileURLToPath(new URL("../../../.env.local", import.meta.url));
+const ENV_PATH = fileURLToPath(new URL("../../.env.local", import.meta.url));
 
 /** 真实证据用的 Key：环境变量优先，否则读仓库根未跟踪的 `.env.local`。 */
 function loadKey(): string | undefined {

@@ -18,8 +18,14 @@
   "scripts": {
     "build": "pnpm --filter @prologue/sdk build",
     "quality": "node scripts/quality.mjs",
+    "quality:ts": "node scripts/quality.mjs ts",
+    "quality:consumer": "node scripts/quality.mjs consumer",
+    "quality:docs": "node scripts/quality.mjs docs",
+    "quality:rust": "node scripts/quality.mjs rust",
+    "quality:host-cage": "node scripts/quality.mjs host-cage",
     "quality:api:update": "node scripts/public-api.mjs --update",
     "quality:ratchet": "node scripts/quality-ratchet.mjs",
-    "quality:consumer": "node scripts/clean-consumer.mjs"
+    "test:live-provider": "vitest run --config evals/vitest.config.ts evals/live-provider",
+    "test:os-smoke": "vitest run --config evals/vitest.config.ts evals/os-smoke"
   }
 }

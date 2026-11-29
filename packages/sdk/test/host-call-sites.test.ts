@@ -157,3 +157,38 @@ describe("副作用单链：谁可以调用 Host 上会改外界的方法", () =
     expect(stale).toEqual([]);
   }, 30_000);
 });
+
+/*
+ * 窄口守卫（§3.6「跨模块只走 Port」）：这几处只拿自己那一段窄口，类型位置上不许出现整个
+ * `PrologueHost`；出网与工作区读两段窄口里不许长出存储、凭据或写方法。
+ */
+describe("域模块只拿得到自己那一段窄口", () => {
+  const parse = (rel: string) =>
+    ts.createSourceFile(rel, readFileSync(join(SRC, rel), "utf8"), ts.ScriptTarget.Latest, true);
+
+  it("Agent 循环、Run、工作区根不把值标成整个 PrologueHost", () => {
+    const offenders: string[] = [];
+    for (const rel of ["agent/core/loop-contract.ts", "agent/core/loop-model-call.ts", "session/core/run.ts", "workspace/core/root.ts"]) {
+      const visit = (node: import("typescript").Node): void => {
+        if (ts.isTypeReferenceNode(node) && node.typeName.getText() === "PrologueHost") offenders.push(rel);
+        ts.forEachChild(node, visit);
+      };
+      visit(parse(rel));
+    }
+    expect(offenders, "只要那一段窄口，不拿整个 Host").toEqual([]);
+  });
+
+  it("ModelNetworkPort / WorkspaceReadPort 不含存储、凭据或写方法", () => {
+    const members = new Map<string, string[]>();
+    ts.forEachChild(parse("host/core/contract.ts"), (node) => {
+      if (ts.isInterfaceDeclaration(node) && ["ModelNetworkPort", "WorkspaceReadPort"].includes(node.name.text)) {
+        expect(node.heritageClauses, `${node.name.text} 不经 extends 继承别的口`).toBeUndefined();
+        members.set(node.name.text, node.members.map((member) => member.name?.getText() ?? ""));
+      }
+    });
+    expect([...members.keys()].sort()).toEqual(["ModelNetworkPort", "WorkspaceReadPort"]);
+    const banned = /^(storage|write|delete|replace|apply|run|rewind|change|openDispatch)|credential/i;
+    const offenders = [...members].flatMap(([port, names]) => names.filter((name) => banned.test(name)).map((name) => `${port}.${name}`));
+    expect(offenders).toEqual([]);
+  });
+});
