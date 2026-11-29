@@ -55,6 +55,8 @@ export interface StorageListCost {
 export interface StorageObservation {
   readonly ids: readonly string[];
   readonly records: readonly (StorageRecord | undefined)[];
+  /** Issued ids whose stored envelope could not be read; their records are `undefined`. The rest of the batch is unaffected. */
+  readonly damaged?: readonly string[];
   readonly cost: { readonly metadataReads: number };
   readSecure(id: string): Uint8Array;
   /** Synchronous bounded issued identities only, in requested order (including duplicates).

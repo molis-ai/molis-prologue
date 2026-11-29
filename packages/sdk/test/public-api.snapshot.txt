@@ -5922,6 +5922,7 @@ host/core/storage-contract.d.ts :: StorageObservation
 export interface StorageObservation {
     readonly ids: readonly string[];
     readonly records: readonly (StorageRecord | undefined)[];
+    readonly damaged?: readonly string[];
     readonly cost: {
         readonly metadataReads: number;
     };
@@ -11933,6 +11934,7 @@ export interface RegistryScanPage<T> {
     readonly exhausted: boolean;
     readonly scanned: number;
     readonly cost: RegistryScanCost;
+    readonly damaged?: readonly string[];
 }
 
 runtime/core/registry-store.d.ts :: RegistryScope

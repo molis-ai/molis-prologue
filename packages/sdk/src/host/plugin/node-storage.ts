@@ -178,8 +178,17 @@ export class NodeStorage implements HostStorage {
       const held = existsSync(path) ? readFileSync(path) : undefined;
       if (held?.byteLength === KEY_BYTES) return this.key = held;
       held?.fill(0);
-      if (this.readOnly || (held !== undefined && this.records.hasSealedBodies())) throw new Error("no usable key");
-      return this.key = mintKey(path, held !== undefined);
+      if (this.readOnly) throw new Error("no usable key");
+      if (held === undefined) return this.key = mintKey(path, false);
+      // Replacing a wrong-size key is decided under the store's write lock: look again, and only replace a key that
+      // never sealed anything — two processes cannot both replace it, nor replace one another's freshly sealed key.
+      return this.key = this.records.exclusive(() => {
+        const again = readFileSync(path);
+        if (again.byteLength === KEY_BYTES) return again;
+        again.fill(0);
+        if (this.records.hasSealedBodies()) throw new Error("no usable key");
+        return mintKey(path, true);
+      });
     } catch (error) {
       const failure = storageFailure(error, "write");
       if (failure.code === "STORAGE_QUOTA_EXCEEDED") throw failure;

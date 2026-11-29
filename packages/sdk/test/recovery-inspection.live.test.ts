@@ -64,6 +64,17 @@ describe("offline recovery inspection through public Node entry points", () => {
     expect(readdirSync(f.root).sort()).toEqual(names); expect(bytes(f.root)).toEqual(before);
   });
 
+  it("reads a copy taken at open: a writer that opens later and checkpoints cannot change or damage what it sees", async () => {
+    const f = await ready(), entry = await f.runtime.memory.write({ ...OWNER, text: "Original", origin: "person" });
+    await f.stop(); await f.host.closeStorage();
+    const source = await open(f.options);
+    const writer = createNodeHost({ storageRoot: f.root });
+    for (let i = 0; i < 50; i += 1) await writer.storage.commit({ kind: INDEX, id: `later-${i}`, expectedVersion: 0, metadata: { i } });
+    await writer.closeStorage();
+    expect((await source.storage.list({ kind: INDEX })).records).toEqual([]);
+    expect(await source.inspectMemory({ ref: entry.ref, identity: OWNER })).toMatchObject({ state: "present" });
+  });
+
   it("reads a never-imported legacy layout without creating a database, importing or renaming anything", async () => {
     const f = await ready(); await f.stop(); await f.host.closeStorage();
     const legacy = directory();

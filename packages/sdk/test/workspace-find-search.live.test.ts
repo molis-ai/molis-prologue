@@ -164,7 +164,7 @@ describe("内容正则检索", () => {
     writeFileSync(join(at, "zz", "styles.ts"), `${"/* padding */\n".repeat(6000)}.coding-tool-state[data-tone=failed] { color: red; }\n`);
     const big = await read.search({ query: "coding-tool-state", path: "zz" });
     expect(big.matches.map((one) => one.path)).toEqual(["zz/styles.ts"]);
-  });
+  }, 60_000); // Fixture writes 1,500 real files; on a busy disk that alone can take longer than the 5 s default.
 
   it("不给 `regex` 就是字面量——元字符不当正则", async () => {
     const read = await reader();

@@ -42,14 +42,17 @@ fn storage_worker() {
         serde_json::json!({"body":"x".repeat(4_000_000)}),
         None,
     );
+    // Publish the result atomically: the parent waits for the file to exist, so it must never see it half written.
+    let staged = root.join(format!("result-{id}.tmp"));
     fs::write(
-        root.join(format!("result-{id}")),
+        &staged,
         match result {
             Ok(_) => "committed",
             Err(ref error) => error.code(),
         },
     )
     .unwrap();
+    fs::rename(staged, root.join(format!("result-{id}"))).unwrap();
 }
 
 #[test]
@@ -94,7 +97,8 @@ fn only_one_process_can_commit_the_same_storage_version() {
     assert!(
         results
             .iter()
-            .all(|one| one == "committed" || one == "STORAGE_CONFLICT")
+            .all(|one| one == "committed" || one == "STORAGE_CONFLICT"),
+        "{results:?}"
     );
     assert_eq!(
         Storage::new(root.0.join("store"))

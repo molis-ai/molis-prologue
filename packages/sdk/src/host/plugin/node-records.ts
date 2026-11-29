@@ -1,5 +1,5 @@
 import { DatabaseSync, type StatementSync } from "node:sqlite";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createPrologueError, isPrologueError, type PrologueError } from "../../kernel/core/index.js";
@@ -52,7 +52,9 @@ export const RECORDS_TABLE = "CREATE TABLE IF NOT EXISTS records(kind TEXT NOT N
 export const SQLITE_BUSY_TIMEOUT_MS = 5_000;
 /** `-wal` 在检查点之后截到的上限：旧页面镜像不在盘上长留（L5 磁盘卫生，不是业务限额）。 */
 const JOURNAL_SIZE_LIMIT = 16 * 1024 * 1024;
-const SQLITE_BUSY = 5, SQLITE_LOCKED = 6, SQLITE_FULL = 13;
+const SQLITE_BUSY = 5, SQLITE_LOCKED = 6, SQLITE_CORRUPT = 11, SQLITE_FULL = 13, SQLITE_NOTADB = 26;
+/** Out of space or over quota while writing: SQLite reports an EDQUOT write as `SQLITE_IOERR_WRITE`. */
+const SQLITE_IOERR_WRITE = 778;
 
 export type StoragePhase = "open" | "read" | "write" | "commit";
 export function isBusy(error: unknown): boolean {
@@ -68,13 +70,15 @@ export function isBusy(error: unknown): boolean {
 export function storageFailure(error: unknown, phase: StoragePhase): PrologueError {
   const code = (error as { code?: unknown } | undefined)?.code;
   const sqlite = (error as { errcode?: unknown } | undefined)?.errcode;
-  if (code === "ENOSPC" || code === "EDQUOT" || code === "EFBIG" || (typeof sqlite === "number" && (sqlite & 0xff) === SQLITE_FULL))
-    return createPrologueError("STORAGE_QUOTA_EXCEEDED", "The local store ran out of space; nothing was committed.");
+  const primary = typeof sqlite === "number" ? sqlite & 0xff : undefined;
+  if (code === "ENOSPC" || code === "EDQUOT" || code === "EFBIG" || primary === SQLITE_FULL || sqlite === SQLITE_IOERR_WRITE)
+    return createPrologueError("STORAGE_QUOTA_EXCEEDED", "The local store ran out of space or quota; nothing was committed.");
   if (isBusy(error))
     return createPrologueError("STORAGE_UNAVAILABLE", "Another process held the local store for too long; nothing was committed. Try again.");
   if (phase === "commit")
     return createPrologueError("STORAGE_RECONCILE_REQUIRED", "A local commit did not report a usable result; it was not retried. Read the record back before continuing.");
-  if (phase === "open")
+  // Only a file SQLite itself calls damaged is "damaged": a permission or path problem must not invite moving a healthy store aside.
+  if (phase === "open" && (primary === SQLITE_CORRUPT || primary === SQLITE_NOTADB))
     return createPrologueError("STORAGE_RECONCILE_REQUIRED", "The local store could not be opened: records.sqlite is damaged or is not a Prologue store. Move it aside or restore a backup.");
   return createPrologueError("STORAGE_UNAVAILABLE", "The local store could not complete this operation; nothing was committed.");
 }
@@ -90,7 +94,9 @@ function openWritable(root: string): DatabaseSync {
   mkdirSync(root, { recursive: true, mode: 0o700 });
   const db = new DatabaseSync(join(root, "records.sqlite"), { allowExtension: false, timeout: SQLITE_BUSY_TIMEOUT_MS });
   try {
-    db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA secure_delete=ON; PRAGMA journal_size_limit=${JOURNAL_SIZE_LIMIT}; ${RECORDS_TABLE}`);
+    // Switching a fresh file to WAL and creating the table can meet another opener doing the same; SQLite reports that
+    // lock-order clash at once instead of waiting, so wait it out here (bounded by the lock wait).
+    untilUnlocked(() => db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA secure_delete=ON; PRAGMA journal_size_limit=${JOURNAL_SIZE_LIMIT}; ${RECORDS_TABLE}`));
     importLegacyRecords(db, root);
     return db;
   } catch (error) {
@@ -111,25 +117,63 @@ function readOnlyUri(path: string): string {
   return uri.href;
 }
 
+/** What could change under a copy: the main file and its `-wal`. */
+function fileState(path: string): string {
+  const one = (file: string) => { const held = statSync(file, { throwIfNoEntry: false }); return held === undefined ? "-" : `${held.size}:${held.mtimeMs}`; };
+  return `${one(path)}|${one(`${path}-wal`)}`;
+}
+
+/**
+ * Read-only, nothing on disk changes. With a live writer (`-wal` present) read through WAL like any reader. With none,
+ * copy the store into a private in-memory database once, at open, reading the main file as immutable — so no
+ * `-wal`/`-shm` appears, and a writer that opens later cannot checkpoint under a long-lived handle. If the files
+ * changed during the copy, copy once more; a second change is `STORAGE_UNAVAILABLE`. A legacy layout never imported
+ * is copied in from its JSON.
+ */
 function openReadOnly(root: string): DatabaseSync {
   const path = join(root, "records.sqlite");
-  if (existsSync(path)) {
-    const db = new DatabaseSync(readOnlyUri(path), { readOnly: true, allowExtension: false, timeout: SQLITE_BUSY_TIMEOUT_MS });
+  // A writer is live (its `-wal` exists): read through WAL like any reader, so its later commits stay visible and
+  // its checkpoints are safe. Nothing new is created: those files are already there.
+  if (existsSync(`${path}-wal`)) {
+    const live = new DatabaseSync(readOnlyUri(path), { readOnly: true, allowExtension: false, timeout: SQLITE_BUSY_TIMEOUT_MS });
     try {
-      if (!legacyPending(db, root)) return db;
-    } catch (error) { db.close(); throw error; }
-    db.close();
+      if (!existsSync(join(root, "records")) || legacyRetired(root) || importMarked(live)) return live;
+    } catch (error) { live.close(); throw error; }
+    live.close();
   }
-  const memory = new DatabaseSync(":memory:", { allowExtension: false });
-  try {
-    memory.exec(RECORDS_TABLE);
-    if (existsSync(path)) {
-      memory.prepare("ATTACH DATABASE ? AS disk").run(readOnlyUri(path));
-      memory.exec("INSERT INTO records SELECT kind,id,envelope FROM disk.records; DETACH DATABASE disk");
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const before = fileState(path);
+    const memory = new DatabaseSync(":memory:", { allowExtension: false });
+    try {
+      memory.exec(RECORDS_TABLE);
+      let imported = false;
+      if (existsSync(path)) {
+        memory.prepare("ATTACH DATABASE ? AS disk").run(readOnlyUri(path));
+        memory.exec("INSERT INTO records SELECT kind,id,envelope FROM disk.records");
+        imported = importMarked(memory, "disk.prologue_meta");
+        memory.exec("DETACH DATABASE disk");
+      }
+      if (!imported && !legacyRetired(root)) copyLegacyRecords(memory, root);
+      if (fileState(path) === before) return memory;
+      memory.close();
+    } catch (error) {
+      memory.close();
+      throw error;
     }
-    copyLegacyRecords(memory, root);
-    return memory;
-  } catch (error) { memory.close(); throw error; }
+  }
+  throw createPrologueError("STORAGE_UNAVAILABLE", "The local store changed while it was being read; try again.");
+}
+
+/** Retry a step SQLite refused with an immediate busy/locked (no busy-handler wait), until the lock wait elapses. */
+function untilUnlocked<T>(step: () => T): T {
+  const deadline = Date.now() + SQLITE_BUSY_TIMEOUT_MS;
+  for (;;) {
+    try { return step(); }
+    catch (error) {
+      if (!isBusy(error) || Date.now() >= deadline) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+    }
+  }
 }
 
 function prepareStatements(db: DatabaseSync) {
@@ -219,9 +263,12 @@ export class NodeRecords {
     try { return this.statements.sealed.get() !== undefined; } catch (error) { throw storageFailure(error, "read"); }
   }
 
-  /** 让 `-wal` 里被清除记录的旧页面镜像尽早离盘。尽力而为：有读者占着时下次再截。 */
+  /**
+   * 让 `-wal` 里被清除记录的旧页面镜像尽早落回主文件、不在盘上长留。PASSIVE：不等任何锁，不卡住事件循环；
+   * 有读者占着时这次做多少算多少，`journal_size_limit` 在下一次完整检查点时把 `-wal` 截短。
+   */
   checkpoint(): void {
-    try { this.db.exec("PRAGMA wal_checkpoint(TRUNCATE)"); } catch { /* A busy checkpoint changes nothing committed. */ }
+    try { this.db.exec("PRAGMA wal_checkpoint(PASSIVE)"); } catch { /* A busy checkpoint changes nothing committed. */ }
   }
 
   /**
@@ -258,6 +305,15 @@ export class NodeRecords {
     return result;
   }
 
+  /** Hold the store's write lock around `work` without writing anything (the key replacement decision). */
+  exclusive<T>(work: () => T): T {
+    this.open();
+    if (this.readOnly) throw createPrologueError("STORAGE_UNAVAILABLE", "This recovery view of the Node store is read-only.");
+    this.begin();
+    try { return work(); }
+    finally { this.rollback(); }
+  }
+
   /** One more full lock wait before giving up: a writer that briefly overran is not worth an error. */
   private begin(): void {
     for (let attempt = 0; ; attempt += 1) {
@@ -281,17 +337,18 @@ export class NodeRecords {
  */
 const META_TABLE = "CREATE TABLE IF NOT EXISTS prologue_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL)";
 const LEGACY_IMPORT = "legacy-json-records";
+/** Written into the legacy folder once its import committed: even if the database is later moved aside, that folder is never imported again. */
+const LEGACY_SENTINEL = ".prologue-imported";
 /** 另一个进程正在导入时最多再等几轮锁（每轮一个锁等待）。L5 物理等待，不是业务限额。 */
 const IMPORT_LOCK_ROUNDS = 12;
 
-function importMarked(db: DatabaseSync): boolean {
-  try { return db.prepare("SELECT 1 AS done FROM prologue_meta WHERE key=?").get(LEGACY_IMPORT) !== undefined; }
+function importMarked(db: DatabaseSync, table = "prologue_meta"): boolean {
+  try { return db.prepare(`SELECT 1 AS done FROM ${table} WHERE key=?`).get(LEGACY_IMPORT) !== undefined; }
   catch { return false; } // No marker table yet: nothing was imported.
 }
 
-/** A legacy folder whose contents never reached this database. */
-function legacyPending(db: DatabaseSync, root: string): boolean {
-  return existsSync(join(root, "records")) && !importMarked(db);
+function legacyRetired(root: string): boolean {
+  return existsSync(join(root, "records", LEGACY_SENTINEL));
 }
 
 /** Stream every importable legacy envelope into `insert`; return the `.json` files that could not be read as one. */
@@ -301,16 +358,19 @@ function streamLegacy(legacy: string, insert: (kind: string, id: string, bytes: 
     try { assertStorageSegment(kind, "kind"); } catch { skipped.push(`${kind}/`); continue; }
     for (const name of entries(join(legacy, kind), false)) {
       if (!name.endsWith(".json")) continue;
-      let bytes: Buffer;
+      let row: { id: string; bytes: Buffer };
       try {
         const id = assertStorageSegment(name.slice(0, -".json".length), "id");
-        bytes = readFileSync(join(legacy, kind, name));
+        const bytes = readFileSync(join(legacy, kind, name));
         if (tryDecodeEnvelope(bytes) === DAMAGED) throw new Error("not an envelope");
-        insert(kind, id, bytes);
+        row = { id, bytes };
       } catch {
         // 单条坏文件留在备份目录里，不拖垮整库。
         skipped.push(`${kind}/${name}`);
+        continue;
       }
+      // A failed insert (disk full, I/O) is not a bad file: it fails the whole import, nothing is marked done.
+      insert(kind, row.id, row.bytes);
     }
   }
   return skipped;
@@ -321,7 +381,7 @@ function importLegacyRecords(db: DatabaseSync, root: string): void {
   const legacy = join(root, "records");
   if (!existsSync(legacy)) return;
   let skipped: readonly string[] = [];
-  for (let round = 0; !importMarked(db); round += 1) {
+  for (let round = 0; !legacyRetired(root) && !importMarked(db); round += 1) {
     try { db.exec("BEGIN IMMEDIATE"); }
     catch (error) {
       if (isBusy(error) && round < IMPORT_LOCK_ROUNDS) continue;
@@ -363,6 +423,7 @@ function copyLegacyRecords(db: DatabaseSync, root: string): void {
  */
 function retireLegacyFolder(legacy: string, skipped: readonly string[]): void {
   try {
+    if (!existsSync(join(legacy, LEGACY_SENTINEL))) writeFileSync(join(legacy, LEGACY_SENTINEL), "imported into records.sqlite\n");
     if (skipped.length > 0) writeFileSync(join(legacy, "import-skipped.json"), JSON.stringify(skipped, null, 2));
     renameSync(legacy, existsSync(`${legacy}.migrated`) ? `${legacy}.migrated-${Date.now()}` : `${legacy}.migrated`);
   } catch {

@@ -532,3 +532,53 @@ fn a_damaged_row_is_skipped_by_listing_and_can_be_replaced_or_purged() {
     );
     fs::remove_dir_all(dir).unwrap();
 }
+
+/// A store the process may not read is not "damaged": no advice to move a healthy store aside.
+#[cfg(unix)]
+#[test]
+fn an_unreadable_store_is_unavailable_not_damaged() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = temp_dir("unreadable");
+    let store = test_storage(&dir);
+    store
+        .commit("notes", "a", 0, serde_json::json!({}), None)
+        .unwrap();
+    drop(store);
+    let path = dir.join("records.sqlite");
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+    let error = test_storage(&dir).get("notes", "a").unwrap_err();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    // SAFETY: geteuid has no preconditions.
+    if unsafe { libc::geteuid() } != 0 {
+        assert_eq!(error.code(), "STORAGE_UNAVAILABLE");
+        assert!(!error.to_string().contains("damaged"));
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// Once an import committed, the legacy folder carries a sentinel: moving the database aside never re-imports it.
+#[test]
+fn a_moved_aside_database_never_re_imports_the_legacy_folder() {
+    let dir = temp_dir("sentinel");
+    let legacy = dir.join("records").join("notes");
+    fs::create_dir_all(&legacy).unwrap();
+    fs::write(
+        legacy.join("gone.json"),
+        r#"{"version":1,"updatedAtMs":1,"metadata":{},"tombstoned":false}"#,
+    )
+    .unwrap();
+    // Keep the folder in place (as if the rename had failed) by recreating it after the first open.
+    let store = test_storage(&dir);
+    assert!(store.get("notes", "gone").unwrap().is_some());
+    store.remove("notes", "gone", 1).unwrap();
+    store.purge("notes", "gone").unwrap();
+    drop(store);
+    fs::rename(dir.join("records.migrated"), dir.join("records")).unwrap();
+    assert!(dir.join("records").join(".prologue-imported").exists());
+    fs::rename(dir.join("records.sqlite"), dir.join("records.sqlite.moved")).unwrap();
+    let _ = fs::remove_file(dir.join("records.sqlite-wal"));
+    let _ = fs::remove_file(dir.join("records.sqlite-shm"));
+    let reopened = test_storage(&dir);
+    assert!(reopened.get("notes", "gone").unwrap().is_none());
+    fs::remove_dir_all(dir).unwrap();
+}

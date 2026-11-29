@@ -1,7 +1,7 @@
 import { createDecipheriv } from "node:crypto";
 import { createPrologueError } from "../../kernel/core/index.js";
 import { assertStorageSegment, type StorageObservation, type StorageObservationReader, type StorageRecord } from "../core/storage-contract.js";
-import { DAMAGED, decodeEnvelope, tryDecodeEnvelope, type NodeRecords, type StoredEnvelope } from "./node-records.js";
+import { DAMAGED, tryDecodeEnvelope, type NodeRecords, type StoredEnvelope } from "./node-records.js";
 
 export interface NodeObservationCacheOptions {
   readonly maxEntries: number;
@@ -113,14 +113,17 @@ export function createObservationReader(kind: string, source: ObservationSource)
     const positions = new Map<string, number>(), oldPositions = new Map<string, number>();
     ids.forEach((id, index) => { if (!positions.has(id)) positions.set(id, index); });
     previous?.ids.forEach((id, index) => { if (!oldPositions.has(id)) oldPositions.set(id, index); });
-    const envelopes = new Map<string, StoredEnvelope>();
+    // One unreadable row is observed as absent and named in `damaged`; it never fails the rest of the batch.
+    const envelopes = new Map<string, StoredEnvelope>(), damaged: string[] = [];
     for (const [id, index] of positions) {
       const raw = bytes[index];
       const held = cache.find(kind, id, raw, source.currentKey());
-      if (raw !== undefined) envelopes.set(id, reusable && held !== undefined ? held.envelope : decodeEnvelope(raw));
+      if (raw === undefined) continue;
+      const envelope = reusable && held !== undefined ? held.envelope : tryDecodeEnvelope(raw);
+      if (envelope === DAMAGED) damaged.push(id); else envelopes.set(id, envelope);
     }
     const projected = bytes.map((raw, i) => {
-      if (raw === undefined) return undefined;
+      if (raw === undefined || !envelopes.has(ids[i]!)) return undefined;
       const oldIndex = oldPositions.get(ids[i]!);
       if (oldIndex !== undefined && oldBytes?.[oldIndex]?.equals(raw)) return previous!.records[oldIndex];
       const record = toStorageRecord(kind, ids[i]!, envelopes.get(ids[i]!)!);
@@ -138,6 +141,7 @@ export function createObservationReader(kind: string, source: ObservationSource)
         throw createPrologueError("STORAGE_KEY_INVALID", "A body batch must stay within the bounded issued identities.");
     };
     const result: StorageObservation = Object.freeze({ ids, records: Object.freeze(projected),
+      ...(damaged.length === 0 ? {} : { damaged: Object.freeze(damaged) }),
       cost: Object.freeze({ metadataReads: ids.length }),
       readSecure: (id: string) => { assertReadable(); return decrypt(id); },
       readSecureMany: (requested: readonly string[]) => {
@@ -189,16 +193,11 @@ export function createObservationReader(kind: string, source: ObservationSource)
     assertReadable();
     const limit = Math.min(Math.max(input.limit, 1), BATCH_BOUND);
     const found = records.page(kind, limit, cursorAfter(input.cursor, prefix), prefix), last = found.ids.at(-1);
-    // One unreadable row must not hide its whole kind: list it as absent, name it, keep paging.
-    const damaged: string[] = [];
-    const bytes = found.bytes.map((raw, index) => {
-      if (tryDecodeEnvelope(raw) !== DAMAGED) return raw;
-      damaged.push(found.ids[index]!);
-      return undefined;
-    });
-    return { observation: observation(Object.freeze(found.ids), bytes, undefined, undefined, input.retainAuthentication),
+    // One unreadable row must not hide its whole kind: observed as absent, named, paging goes on.
+    const observed = observation(Object.freeze(found.ids), found.bytes, undefined, undefined, input.retainAuthentication);
+    return { observation: observed,
       ...(found.more && last !== undefined ? { cursor: `~${last}` } : {}),
-      ...(damaged.length === 0 ? {} : { damaged: Object.freeze(damaged) }),
+      ...(observed.damaged === undefined ? {} : { damaged: observed.damaged }),
       cost: { scanned: found.ids.length, directoryEntries: 0, directoryEnumerations: 0, directoryTraversal: "bounded" as const, metadataReads: found.ids.length } };
   };
   return {

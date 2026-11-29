@@ -1,7 +1,9 @@
 import { createNodeHost } from "../src/node.js";
-import { storageFailure } from "../src/host/plugin/node-records.js";
+import { NodeRecords, storageFailure } from "../src/host/plugin/node-records.js";
+import { NodeStorage } from "../src/host/plugin/node-storage.js";
+import { DatabaseSync as Sqlite, StatementSync, type SQLInputValue } from "node:sqlite";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire, syncBuiltinESMExports } from "node:module";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
@@ -471,4 +473,97 @@ describe("另一个进程正在导入时，晚开的那个等它而不是启动�
     expect((await host.storage.list({ kind: "notes" })).records.map((one) => [one.id, one.version])).toEqual([["a", 1], ["b", 2]]);
     expect(await holder).toBe(0);
   }, 30_000);
+});
+
+describe("导入与换钥匙的两个真失误", () => {
+  it("导入中途写不下去：整次导入失败、什么都不算导过；腾出空间后重开一条不少", async () => {
+    writeLegacy(root, "notes", Object.fromEntries(Array.from({ length: 4 }, (_, i) => [`r${i}`, legacyEnvelope(i + 1)])));
+    const run = StatementSync.prototype.run;
+    let inserts = 0;
+    const failing = function (this: StatementSync, ...args: SQLInputValue[]) {
+      if (this.sourceSQL.startsWith("INSERT OR IGNORE") && ++inserts === 2)
+        throw Object.assign(new Error("database or disk is full"), { code: "ERR_SQLITE_ERROR", errcode: 13 });
+      return Reflect.apply(run, this, args) as ReturnType<StatementSync["run"]>;
+    };
+    StatementSync.prototype.run = failing as StatementSync["run"];
+    try {
+      expect((await asyncFailure(async () => createNodeHost({ storageRoot: root }))).code).toBe("STORAGE_QUOTA_EXCEEDED");
+    } finally { StatementSync.prototype.run = run; }
+    expect(existsSync(join(root, "records", "notes", "r1.json"))).toBe(true);
+    const host = createNodeHost({ storageRoot: root });
+    expect((await host.storage.list({ kind: "notes" })).records.map((one) => one.id)).toEqual(["r0", "r1", "r2", "r3"]);
+  });
+
+  it("两个进程同时换一把尺寸不对的钥匙：决定在写锁里做，谁封的正文都解得开", async () => {
+    writeFileSync(join(root, "storage.key"), "short");
+    const sealedBySomeoneElse: string[] = [];
+    const check = NodeRecords.prototype.hasSealedBodies;
+    NodeRecords.prototype.hasSealedBodies = function (this: NodeRecords) {
+      // Another process gets its turn exactly here. It can only act if this decision is NOT under the write lock.
+      const probe = new Sqlite(join(root, "records.sqlite"), { timeout: 0 });
+      let unlocked = true;
+      try { probe.exec("BEGIN IMMEDIATE"); probe.exec("ROLLBACK"); } catch { unlocked = false; } finally { probe.close(); }
+      if (unlocked && sealedBySomeoneElse.length === 0) {
+        NodeRecords.prototype.hasSealedBodies = check;
+        const other = new NodeStorage(root);
+        void other.commit({ kind: "notes", id: "theirs", expectedVersion: 0, metadata: {}, secureBody: new TextEncoder().encode("their body") });
+        sealedBySomeoneElse.push("theirs");
+        other.close();
+      }
+      return check.call(this);
+    };
+    try {
+      const mine = createNodeHost({ storageRoot: root });
+      await mine.storage.commit({ kind: "notes", id: "mine", expectedVersion: 0, metadata: {}, secureBody: new TextEncoder().encode("my body") });
+      await mine.closeStorage();
+    } finally { NodeRecords.prototype.hasSealedBodies = check; }
+    const reader = createNodeHost({ storageRoot: root });
+    expect(new TextDecoder().decode(await reader.storage.readSecure({ kind: "notes", id: "mine" }))).toBe("my body");
+    for (const id of sealedBySomeoneElse) expect(new TextDecoder().decode(await reader.storage.readSecure({ kind: "notes", id }))).toBe("their body");
+  });
+});
+
+describe("开库失败与导入哨兵", () => {
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("读不了库文件（权限）不是「库坏了」：报 STORAGE_UNAVAILABLE，不叫人挪走好库", async () => {
+    const host = createNodeHost({ storageRoot: root });
+    await host.storage.commit({ kind: "notes", id: "a", expectedVersion: 0, metadata: {} });
+    await host.closeStorage();
+    chmodSync(join(root, "records.sqlite"), 0o000);
+    try {
+      const error = await asyncFailure(async () => createNodeHost({ storageRoot: root }));
+      expect(error.code).toBe("STORAGE_UNAVAILABLE");
+      expect(error.safeMessage).not.toContain("damaged");
+    } finally { chmodSync(join(root, "records.sqlite"), 0o600); }
+  });
+
+  it("库被挪走之后，留在原处的旧目录也不会再被导一遍，删掉的记录回不来", async () => {
+    writeLegacy(root, "notes", { gone: legacyEnvelope(1) });
+    const fs = createRequire(import.meta.url)("node:fs") as { renameSync: (from: string, to: string) => void };
+    const rename = fs.renameSync;
+    fs.renameSync = () => { throw Object.assign(new Error("busy"), { code: "EBUSY" }); };
+    syncBuiltinESMExports();
+    let host: ReturnType<typeof createNodeHost>;
+    try { host = createNodeHost({ storageRoot: root }); } finally { fs.renameSync = rename; syncBuiltinESMExports(); }
+    expect(existsSync(join(root, "records", ".prologue-imported"))).toBe(true);
+    await host.storage.remove({ kind: "notes", id: "gone", expectedVersion: 1 });
+    await host.storage.purge({ kind: "notes", id: "gone" });
+    await host.closeStorage();
+    // Someone moves the database aside; the old folder is still there with its sentinel.
+    renameSync(join(root, "records.sqlite"), join(root, "records.sqlite.moved"));
+    rmSync(join(root, "records.sqlite-wal"), { force: true }); rmSync(join(root, "records.sqlite-shm"), { force: true });
+    const reopened = createNodeHost({ storageRoot: root });
+    expect(await reopened.storage.get({ kind: "notes", id: "gone" })).toBeUndefined();
+  });
+
+  it("坏行在精确批量观察里也只让那一条缺席并点名，不拖垮整批", async () => {
+    const host = createNodeHost({ storageRoot: root });
+    for (const id of ["a", "b"]) await host.storage.commit({ kind: "notes", id, expectedVersion: 0, metadata: { id } });
+    const db = new DatabaseSync(join(root, "records.sqlite"));
+    try { db.prepare("UPDATE records SET envelope=? WHERE kind='notes' AND id='b'").run(Buffer.from("{torn")); } finally { db.close(); }
+    const observed = await host.storage.observations!("notes")!.capture(["a", "b"]);
+    expect(observed.records[0]?.id).toBe("a");
+    expect(observed.records[1]).toBeUndefined();
+    expect(observed.damaged).toEqual(["b"]);
+    expect((await observed.refresh(["a", "b"])).damaged).toEqual(["b"]);
+  });
 });

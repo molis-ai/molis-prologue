@@ -144,20 +144,30 @@ fn is_busy(error: &rusqlite::Error) -> bool {
 /// `STORAGE_CONFLICT` 只留给版本核对；锁等太久是「这次没写成、可以再试」；磁盘满就是磁盘满；
 /// 只有提交那一步失败才是真不知道写没写成。
 fn sqlite_failure(error: rusqlite::Error, phase: Phase) -> HostError {
+    // An EDQUOT/ENOSPC write that SQLite reports as `SQLITE_IOERR_WRITE` is out of space or quota too.
+    let write_failed = matches!(
+        &error,
+        rusqlite::Error::SqliteFailure(inner, _) if inner.extended_code == rusqlite::ffi::SQLITE_IOERR_WRITE
+    );
     match error.sqlite_error_code() {
         Some(ErrorCode::DiskFull) => quota(),
+        _ if write_failed => quota(),
         Some(ErrorCode::DatabaseBusy) | Some(ErrorCode::DatabaseLocked) => HostError::new(
             "STORAGE_UNAVAILABLE",
             "Another process held the local store for too long; nothing was committed. Try again.",
         ),
-        _ => match phase {
-            Phase::Commit => reconcile(),
-            Phase::Open => HostError::new(
+        // Only a file SQLite itself calls damaged is "damaged": a permission or path problem must not invite
+        // moving a healthy store aside.
+        Some(ErrorCode::NotADatabase) | Some(ErrorCode::DatabaseCorrupt)
+            if phase == Phase::Open =>
+        {
+            HostError::new(
                 "STORAGE_RECONCILE_REQUIRED",
                 "The local store could not be opened: records.sqlite is damaged or is not a Prologue store. Move it aside or restore a backup.",
-            ),
-            Phase::Before => unavailable(),
-        },
+            )
+        }
+        _ if phase == Phase::Commit => reconcile(),
+        _ => unavailable(),
     }
 }
 
@@ -181,14 +191,28 @@ fn unavailable() -> HostError {
 
 /// 磁盘满：POSIX ENOSPC/EDQUOT/EFBIG 与 Windows ERROR_DISK_FULL / ERROR_HANDLE_DISK_FULL。
 fn io_error(error: std::io::Error) -> HostError {
-    if matches!(
-        error.raw_os_error(),
-        Some(28) | Some(69) | Some(122) | Some(27) | Some(112) | Some(39)
-    ) {
+    if out_of_space(error.raw_os_error()) {
         quota()
     } else {
         unavailable()
     }
+}
+
+/// ENOSPC, EFBIG and EDQUOT on Unix.
+#[cfg(unix)]
+fn out_of_space(code: Option<i32>) -> bool {
+    matches!(code, Some(code) if code == libc::ENOSPC || code == libc::EFBIG || code == libc::EDQUOT)
+}
+
+/// ERROR_DISK_FULL (112) and ERROR_HANDLE_DISK_FULL (39) on Windows.
+#[cfg(windows)]
+fn out_of_space(code: Option<i32>) -> bool {
+    matches!(code, Some(112) | Some(39))
+}
+
+#[cfg(not(any(unix, windows)))]
+fn out_of_space(_code: Option<i32>) -> bool {
+    false
 }
 
 fn reconcile() -> HostError {
@@ -314,7 +338,7 @@ impl Storage {
                 Err(keyring::Error::NoEntry) => {
                     // Two processes must not both mint and overwrite each other's key: hold an OS lock
                     // (released if the process dies) and look again before minting.
-                    let _minting = KeyMintLock::acquire(&self.root);
+                    let _minting = KeyMintLock::acquire(&self.key_id)?;
                     match entry.get_password() {
                         Ok(text) => BASE64.decode(text).map_err(|_| unavailable())?,
                         Err(keyring::Error::NoEntry) => {
@@ -356,9 +380,13 @@ impl Storage {
         let unopenable = |error: rusqlite::Error| sqlite_failure(error, Phase::Open);
         let conn = Connection::open(self.root.join("records.sqlite")).map_err(unopenable)?;
         conn.busy_timeout(BUSY_TIMEOUT).map_err(unopenable)?;
-        conn.execute_batch(&format!(
-            "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA secure_delete=ON; PRAGMA journal_size_limit={JOURNAL_SIZE_LIMIT}; {RECORDS_TABLE};"
-        ))
+        // Switching a fresh file to WAL and creating the table can meet another opener doing the same; SQLite
+        // reports that lock-order clash at once instead of waiting, so wait it out here (bounded by the lock wait).
+        until_unlocked(|| {
+            conn.execute_batch(&format!(
+                "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA secure_delete=ON; PRAGMA journal_size_limit={JOURNAL_SIZE_LIMIT}; {RECORDS_TABLE};"
+            ))
+        })
         .map_err(unopenable)?;
         import_legacy_files(&self.root, &conn)?;
         Ok(conn)
@@ -620,7 +648,8 @@ impl Storage {
         })?;
         // Best effort: a busy checkpoint changes nothing committed.
         let _ = self.with_db(|conn| {
-            let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+            // PASSIVE: never waits on a lock; a busy reader just leaves it for the next full checkpoint.
+            let _ = conn.execute_batch("PRAGMA wal_checkpoint(PASSIVE);");
             Ok(())
         });
         Ok(())
@@ -677,7 +706,7 @@ fn import_legacy_files(root: &Path, conn: &Connection) -> Result<(), HostError> 
     }
     let mut skipped = Vec::new();
     let mut round = 0usize;
-    while !import_marked(conn) {
+    while !legacy.join(LEGACY_SENTINEL).exists() && !import_marked(conn) {
         // Another process importing holds the write lock: wait it out instead of failing startup.
         let tx = match Transaction::new_unchecked(conn, TransactionBehavior::Immediate) {
             Ok(tx) => tx,
@@ -723,6 +752,19 @@ fn import_legacy_files(root: &Path, conn: &Connection) -> Result<(), HostError> 
     Ok(())
 }
 
+/// Retry a step that SQLite refused with an immediate busy/locked (no busy-handler wait), until the lock wait elapses.
+fn until_unlocked<T>(mut step: impl FnMut() -> rusqlite::Result<T>) -> rusqlite::Result<T> {
+    let deadline = std::time::Instant::now() + BUSY_TIMEOUT;
+    loop {
+        match step() {
+            Err(error) if is_busy(&error) && std::time::Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            result => return result,
+        }
+    }
+}
+
 fn import_marked(conn: &Connection) -> bool {
     conn.query_row(
         "SELECT 1 FROM prologue_meta WHERE key=?1",
@@ -743,34 +785,52 @@ fn begin(conn: &Connection) -> Result<Transaction<'_>, HostError> {
     }
 }
 
-/// An OS advisory lock on `key.lock` in the store root while a new keychain key is minted.
-/// The OS releases it when the process exits, so a crash never leaves a lock behind.
-struct KeyMintLock(#[allow(dead_code)] Option<fs::File>);
+/// An exclusive OS lock held while a new keychain key is minted. The keychain entry is one per user and key id,
+/// shared by every store root, so the lock is too: `<per-user runtime or temp dir>/prologue/keychain-<key id>.lock`. The OS releases it when
+/// the process exits, so a crash never leaves a lock behind. A lock that cannot be taken fails the mint.
+struct KeyMintLock(#[allow(dead_code)] fs::File);
 
 impl KeyMintLock {
-    fn acquire(root: &Path) -> Self {
-        let _ = fs::create_dir_all(root);
+    fn acquire(key_id: &str) -> Result<Self, HostError> {
+        let unavailable = || {
+            HostError::new(
+                "STORAGE_ENCRYPTION_UNAVAILABLE",
+                "The Host could not serialize creating its storage key, so nothing was written in the clear.",
+            )
+        };
+        // A per-user runtime directory when there is one (XDG), otherwise the user's temp directory.
+        let dir = std::env::var_os("XDG_RUNTIME_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir)
+            .join("prologue");
+        fs::create_dir_all(&dir).map_err(|_| unavailable())?;
+        let name: String = key_id
+            .chars()
+            .map(|ch| {
+                if ch.is_ascii_alphanumeric() || ch == '-' {
+                    ch
+                } else {
+                    '_'
+                }
+            })
+            .collect();
         let file = fs::OpenOptions::new()
             .create(true)
             .truncate(false)
             .write(true)
-            .open(root.join("key.lock"))
-            .ok();
-        #[cfg(unix)]
-        if let Some(handle) = &file {
-            use std::os::fd::AsRawFd;
-            // SAFETY: flock on a file descriptor this struct owns; released on drop or process exit.
-            unsafe {
-                libc::flock(handle.as_raw_fd(), libc::LOCK_EX);
-            }
-        }
-        Self(file)
+            .open(dir.join(format!("keychain-{name}.lock")))
+            .map_err(|_| unavailable())?;
+        file.lock().map_err(|_| unavailable())?;
+        Ok(Self(file))
     }
 }
 
 const META_TABLE: &str =
     "CREATE TABLE IF NOT EXISTS prologue_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);";
 const LEGACY_IMPORT: &str = "legacy-json-records";
+/// Written into the legacy folder once its import committed: even if the database is later moved aside, that
+/// folder is never imported again.
+const LEGACY_SENTINEL: &str = ".prologue-imported";
 
 /// Hand every importable legacy envelope to `insert`, one file at a time; `.json` files that could not be read as one go to `skipped` (`kind/file`).
 fn stream_legacy_records(
@@ -805,6 +865,12 @@ fn stream_legacy_records(
 /// 导入已经提交之后的收尾，**尽力而为**：记下跳过的文件，再把旧目录改名留作备份。
 /// 任何一步失败都不影响已导入的数据——标记已经挡住第二次导入；目录原样留着，下次开库再试改名。
 fn retire_legacy_folder(root: &Path, legacy: &Path, skipped: &[String]) {
+    if !legacy.join(LEGACY_SENTINEL).exists() {
+        let _ = fs::write(
+            legacy.join(LEGACY_SENTINEL),
+            "imported into records.sqlite\n",
+        );
+    }
     if !skipped.is_empty()
         && let Ok(text) = serde_json::to_vec_pretty(skipped)
     {
