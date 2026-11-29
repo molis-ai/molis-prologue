@@ -104,6 +104,7 @@ async function boot(host: PrologueHost, tool: { readonly inputWaitTtlMs?: number
   const start = async (
     text: string, onEvent?: (event: ModelEvent, run: Run) => void, collaboration?: { board: string; node: string },
     agent: { readonly toolNames?: readonly string[]; readonly characterRef?: ExactRef<"character"> } = {},
+    grants?: { readonly toolNames: readonly string[]; readonly paths: readonly string[] },
   ) => {
     const seen: ModelEvent[] = [];
     starts += 1;
@@ -119,6 +120,7 @@ async function boot(host: PrologueHost, tool: { readonly inputWaitTtlMs?: number
       },
       agent: { idempotencyKey: `board-refs-${String(starts)}`, mode: "build", ...agent },
       ...(collaboration === undefined ? {} : { collaboration }),
+      ...(grants === undefined ? {} : { grants }),
     });
     started.run.subscribe((event) => {
       if (event.type === "prompt" && event.steerId !== undefined && !acceptedIds.includes(event.steerId)) acceptedIds.push(event.steerId);
@@ -561,6 +563,21 @@ describe("名单和角色里留着已退役的工具名（换包前存下的）"
       const ignored = runtime.ledgerFailures.filter((one) => one.kind === "tool-names-ignored");
       expect(ignored).toHaveLength(2);
       expect(ignored.every((one) => one.detail?.includes("acknowledge-inputs"))).toBe(true);
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it("运行授权名单里的 acknowledge-inputs 滤掉照常开跑、记进同一条诊断；存在却超出这一跑名单的授权仍拒", async () => {
+    const { runtime, start } = await boot(scripted(() => says("done")));
+    try {
+      const granted = await start("go", undefined, undefined, { toolNames: ["read"] }, { toolNames: ["read", "acknowledge-inputs"], paths: ["."] });
+      expect((await granted.ended).type).toBe("completed");
+      const ignored = runtime.ledgerFailures.filter((one) => one.kind === "tool-names-ignored");
+      expect(ignored).toHaveLength(1);
+      expect(ignored[0]?.detail).toContain("acknowledge-inputs");
+      await expect(start("go", undefined, undefined, { toolNames: ["read"] }, { toolNames: ["write"], paths: ["."] }))
+        .rejects.toMatchObject({ code: "AGENT_START_INVALID" });
     } finally {
       await runtime.shutdown();
     }

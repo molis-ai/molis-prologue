@@ -12,7 +12,7 @@ import { MCP_TOOL_PREFIX } from "../../mcp/core/index.js";
 import { createPrologueError, fingerprintText } from "../../kernel/core/index.js";
 import type { AuditEntry } from "../../observability/core/index.js";
 import { DENY_ALL } from "../../host/core/index.js";
-import { freezeStart, isToolAllowed } from "../../agent/core/index.js";
+import { freezeStart, isToolAllowed, type AgentRunGrants } from "../../agent/core/index.js";
 import { freezeSubagentWorkspaces, subagentWorkspaceFact } from "../../agent/core/index.js";
 import { applyToolReadiness } from "./system-tool-readiness.js";
 import {
@@ -29,14 +29,21 @@ import {
 } from "../../tool/core/index.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
 
+/** 运行授权名单里这台 Runtime 根本没有的工具名求交滤掉（诊断随 `tool-names-ignored` 一并记）；存在却超天花板的仍在开跑时拒。 */
+export function admitGrantTools(grants: AgentRunGrants | undefined, tools: Pick<ToolCatalog, "list">, dynamicTools: readonly DynamicTool[]): AgentRunGrants | undefined {
+  if (grants === undefined) return undefined;
+  const known = knownToolNames(tools, dynamicTools);
+  return Object.freeze({ ...grants, toolNames: Object.freeze(grants.toolNames.filter((name) => known.includes(name))) });
+}
+
 /**
- * 开始输入点了这一跑没有的工具名、档案点了这台 Runtime 上根本不存在的：都滤掉照常开跑（换包前存下的名单、已退役的工具），
+ * 开始输入点了这一跑没有的工具名、档案或运行授权点了这台 Runtime 上根本不存在的（授权名单在准入时已滤掉）：都滤掉照常开跑（换包前存下的名单、已退役的工具），
  * 记一条开发期诊断（`tool-names-ignored`）让 App 知道该清名单了，不改业务结果。回档案里存在的那几个：后面的核对只看它们。
  */
 function screenToolNames(ledger: AuditEntry[], available: readonly string[], known: readonly string[],
-  startNames: readonly string[] | undefined, profileNames: readonly string[] | undefined): readonly string[] {
+  startNames: readonly string[] | undefined, profileNames: readonly string[] | undefined, grantNames: readonly string[] | undefined): readonly string[] {
   const ignored = [...new Set([...(startNames ?? []).filter((name) => !available.includes(name)),
-    ...(profileNames ?? []).filter((name) => !known.includes(name))])].sort();
+    ...[...(profileNames ?? []), ...(grantNames ?? [])].filter((name) => !known.includes(name))])].sort();
   if (ignored.length > 0) {
     ledger.push({ seq: ledger.length + 1, kind: "tool-names-ignored", detail: `Tools this Runtime does not have were left out: ${ignored.join(", ")}.` });
   }
@@ -219,7 +226,7 @@ export function freezeAgentRecipe(
   launch: Pick<
     AgentLaunch,
     | "rootRef" | "session" | "agent" | "runCompactor" | "input_context" | "subagentOptions" | "collaboration"
-    | "noWorkspace" | "appMode" | "rootless" | "grants" | "installed" | "dynamicTools" | "appModeAllowed"
+    | "noWorkspace" | "appMode" | "rootless" | "grants" | "installed" | "dynamicTools" | "appModeAllowed" | "startInput"
   >,
 ): Pick<
   AgentLaunch,
@@ -282,7 +289,8 @@ export function freezeAgentRecipe(
     agent.characterRef === undefined
       ? undefined
       : characters.resolve(agent.characterRef);
-  const profileTools = screenToolNames(scope.ledgerFailures, availableToolNames, knownToolNames(tools, dynamicTools), agent.toolNames, profile?.input.tools);
+  const profileTools = screenToolNames(scope.ledgerFailures, availableToolNames, knownToolNames(tools, dynamicTools), agent.toolNames,
+    profile?.input.tools, launch.startInput.grants?.toolNames);
   /*
    * 本 Run 的 Skill 定义。**开跑这一刻冻一份**，目录摘要、精确
    * 版本、正文 / 参数 / 配方 / 工具需求和来源检查都认它；后面登记
