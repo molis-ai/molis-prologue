@@ -260,6 +260,18 @@ describe("导出与导入", () => {
     expect(clean).toContain("[redacted]");
   });
 
+  it("只脱本机位置：家目录、临时根、盘符换掉，技术路径原样保留", () => {
+    const clean = redactText(
+      'GET /api/v1/users via https://x.dev/home/feed, built src/app via CI/CD/release; cwd=/srv/app/proj, logs at /tmp/run-7/out.txt, "C:\\Users\\bob\\a.txt", /home/carol/notes',
+    );
+    for (const kept of ["/api/v1/users", "https://x.dev/home/feed", "src/app", "CI/CD/release"]) {
+      expect(clean).toContain(kept);
+    }
+    for (const gone of ["/srv/app", "/tmp/run-7", "C:\\Users\\bob", "/home/carol"]) {
+      expect(clean).not.toContain(gone);
+    }
+  });
+
   it("导出的包里没有密钥，导入后能回放且不打模型", async () => {
     const session = await runtime.sessions.create();
     await runOnce(runtime, session, "look at /Users/me/notes.txt with sk-live-abcdefgh12345678");

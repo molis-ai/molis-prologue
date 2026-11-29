@@ -996,7 +996,6 @@ export {
 } from "./app-data/api/index.js";
 export {
   isContextOverflow,
-  neutralizeFakeMarkers,
   microCompactObservations,
   DEFAULT_MICRO_COMPACTION,
   type MicroCompactionLimits,
@@ -1232,7 +1231,6 @@ export {
 } from "./agent/api/index.js";
 export {
   assertPackageUsable,
-  DEFAULT_EXPORT_LIMITS,
   MEMORY_EXPORT_VERSION,
   type ExportedMemory,
   type ExportedMemoryMeta,

@@ -35,12 +35,12 @@ export const REDACTED_PATH = "[path]";
  *
  * 顺序有讲究：**先挡密钥再挡路径**。反过来的话，一个长得像路径的密钥
  * 会先被换成 `[path]`，看起来处理过了，其实换掉的是错的东西。
+ *
+ * 「本机绝对路径」只有一份定义（kernel `redactRawPaths`），记忆导出和审计用的是同一份：
+ * `/api/v1/users`、`https://x.dev/home/feed`、`src/app` 这类技术写法原样保留。
  */
 export function redactText(text: string): string {
-  const noSecrets = redactSecrets(text, REDACTED, {
-    includeGenericHints: true,
-    keepSchemePrefix: true,
-  }).text;
+  const noSecrets = redactSecrets(text, REDACTED, { keepSchemePrefix: true }).text;
   return redactRawPaths(noSecrets, REDACTED_PATH).text;
 }
 
