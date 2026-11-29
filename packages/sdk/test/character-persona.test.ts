@@ -13,8 +13,10 @@ interface Persona {
   readonly role: string;
   /** 绑一份长指令。不给就只有角色那一句。 */
   readonly instructions?: string;
-  /** 把那份指令弄成读不回来的，用来核失败路径。 */
+  /** 把那份指令弄成读不回来的，用来核偏好落空那条路。 */
   readonly breakInstructions?: boolean;
+  /** 直接写在档案里的一小段人设。 */
+  readonly persona?: string;
 }
 
 /**
@@ -84,12 +86,11 @@ async function runWith(
     }
     const made = runtime.characters.create({
       id: persona.name.toLowerCase(),
-      version: 1,
       name: persona.name,
       role: persona.role,
+      ...(persona.persona === undefined ? {} : { persona: persona.persona }),
       ...(instructionsRef === undefined ? {} : { instructionsRef }),
     });
-    runtime.characters.publish(made.ref);
     characterRef = made.ref;
   }
 
@@ -219,23 +220,26 @@ describe("档案上的角色说明要真的进这一轮的提示", () => {
     expect(project).toBeGreaterThan(persona);
   });
 
-  it("**绑的指令已经不在了就是这一次起不来，而且出网为零**", async () => {
-    const { failure, prepareCount } = await runWith({
+  it("**绑的指令已经不在了：照样起，只是不带那份说明**", async () => {
+    const { failure, system } = await runWith({
       name: "Archivist",
       role: "keeps the record",
       instructions: "Cite the file and line for every claim.",
       breakInstructions: true,
     });
-    /*
-     * 人点头点的是「按这份说明干活」。跳过它继续跑的话，实际跑的是
-     * 一个没读过说明的 Agent，而回执上写着这份档案。
-     *
-     * 挡住它的是**绑定预检**（`checks.instructions`），不是读取那一步
-     * ——所以消息说的是 `nothing was frozen`。作废之后连句柄都取不到，
-     * 读根本走不到。
-     */
-    expect(failure?.code).toBe("CHARACTER_BINDING_UNAVAILABLE");
-    expect(failure?.message).toContain("nothing was frozen");
-    expect(prepareCount).toBe(0);
+    // 档案上的说明是偏好：落空不让这一次起不来，角色那一句照样在。
+    expect(failure).toBeUndefined();
+    expect(system).toContain("You are Archivist.");
+    expect(system).not.toContain("Cite the file and line");
+  });
+
+  it("**档案里直接写的人设也以指令身份送进去**", async () => {
+    const { system } = await runWith({
+      name: "Editor",
+      role: "edits prose",
+      persona: "Prefer short sentences and active voice.",
+    });
+    expect(system).toContain("You are Editor.");
+    expect(system).toContain("Prefer short sentences and active voice.");
   });
 });

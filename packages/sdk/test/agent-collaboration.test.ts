@@ -383,8 +383,7 @@ describe("COLLAB-06 没绑节点的跑里协作工具不进名单；绑了的都
   it("没绑：board-read 在、四个协作工具不在；绑了：全在。点名这些工具的角色在没绑的跑里照样冻得出来（只是模型看不见）", async () => {
     const { runtime, probe, start } = await harness([say("plain"), say("bound"), say("persona")]);
     try {
-      const persona = runtime.characters.create({ id: "planner", version: 1, name: "Planner", role: "plans", tools: ["read", "board-read", ...BOUND_ONLY] });
-      runtime.characters.publish(persona.ref);
+      const persona = runtime.characters.create({ id: "planner", name: "Planner", role: "plans", tools: ["read", "board-read", ...BOUND_ONLY] });
       const session = await runtime.sessions.create();
       const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [{ id: "root", title: "root", ...NODE, assignee: session.ref }] });
 

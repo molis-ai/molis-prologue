@@ -115,9 +115,8 @@ try {
   await assert.rejects(task.get(memory.ref), { code: 'MEMORY_SCOPE_DENIED' });
   const recalled = await task.recall({ receiptId: "quality-consumer-recall-1", scopes: [owner], readMode: 'explicit' });
   assert.deepEqual(await task.toContextItems(recalled, 100), [{ ref: memory.ref, version: 2, text: 'after', origin: 'person', budgetTokens: 2048 }]);
-  const memoryCharacter = runtime.characters.create({ id: 'reader', version: 1, name: 'Reader', role: 'Read saved conventions',
+  const memoryCharacter = runtime.characters.create({ id: 'reader', name: 'Reader', role: 'Read saved conventions',
     tools: [], memoryPolicy: { recall: true, write: false } });
-  runtime.characters.publish(memoryCharacter.ref);
   const project = join(process.cwd(), 'project');
   mkdirSync(project);
   const root = await runtime.workspace.authorize({ path: project, posture: 'read-only' });
@@ -521,8 +520,7 @@ async function checkInstalledRunComposition() {
   try {
     const resident = await composed.memory.write({ ...owner, text: 'amber resident', origin: 'person', meta: { kind: 'resident' } });
     const task = await composed.memory.write({ ...owner, text: 'amber task', origin: 'person', meta: { kind: 'task' } });
-    const character = composed.characters.create({ id: 'reader', version: 1, name: 'Reader', role: 'Read conventions', tools: [], memoryPolicy: { recall: true, write: false } });
-    composed.characters.publish(character.ref);
+    const character = composed.characters.create({ id: 'reader', name: 'Reader', role: 'Read conventions', tools: [], memoryPolicy: { recall: true, write: false } });
     const project = join(process.cwd(), 'composition-project'); mkdirSync(project);
     const root = await composed.workspace.authorize({ path: project, posture: 'read-only' });
     const credential = await composed.credentials.write({ label: 'local', secret: { plaintext: new TextEncoder().encode('synthetic') } });
@@ -592,8 +590,7 @@ async function checkInstalledRunComposition() {
       expansion = await memory.expand({ references: [{ ...owner, ref: task.ref, version: task.version }] });
       return JSON.stringify(expansion);
     } } });
-    const expandingReader = composed.characters.create({ id: 'expanding-reader', version: 1, name: 'Reader', role: 'Read approved references', tools: ['expand-approved'], memoryPolicy: { recall: true, write: false } });
-    composed.characters.publish(expandingReader.ref);
+    const expandingReader = composed.characters.create({ id: 'expanding-reader', name: 'Reader', role: 'Read approved references', tools: ['expand-approved'], memoryPolicy: { recall: true, write: false } });
     const before = requests.length;
     const expanded = await composed.startAgentRun({ session, workspace: 'app',
       start: { protocol: 'openai-compatible', endpoint: `http://127.0.0.1:${server.address().port}/chat`, model: 'scripted-expand',

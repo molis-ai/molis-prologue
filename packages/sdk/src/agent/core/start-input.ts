@@ -578,8 +578,8 @@ export function freezeStart(input: {
   /*
    * 沙箱档**三层收窄**：Runtime → 档案 → 这一次。
    *
-   * 档案那一层取更严的（它自己那道门会在 `characters.freeze` 里判扩权，
-   * 那里才是权威）；这一次要得更宽则**直接失败**，不是悄悄夹到天花板。
+   * 档案那一层取更严的（`characters.freeze` 已把档案偏好夹到天花板）；
+   * 这一次要得更宽则**直接失败**，不是悄悄夹到天花板。
    *
    * 夹住的话，一个写了 `danger-full-access` 的 App 拿到的是 `read-only`
    * 而且永远不知道——和出网那一档同一个道理，所以同一种处理。
@@ -600,8 +600,8 @@ export function freezeStart(input: {
   const sandbox = start.sandbox ?? ceilingSandbox;
 
   /*
-   * 记忆**只能关不能开**。档案说不读、这一次说读，那是扩权——
-   * 一个默认不读的执行者被一次开跑改成读，人根本看不出来。
+   * 记忆**只能关不能开**：档案说不读、这一次说读是扩权。上限来自档案（`memoryPolicyOf`：
+   * 没写偏好时装了记忆就读）；不绑档案时没有 `profile`，上限是不读。
    */
   const memoryCeiling = profile.memory ?? { recall: false, write: false };
   const narrowMemory = (want: boolean | undefined, ceiling: boolean, what: string): boolean => {

@@ -14,15 +14,6 @@ import { bound, neighbours } from "./support/bound.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 
-async function failure(run: () => Promise<unknown>): Promise<PrologueError> {
-  try {
-    await run();
-  } catch (error) {
-    return error as PrologueError;
-  }
-  throw new Error("Expected this to fail.");
-}
-
 function sync(run: () => unknown): PrologueError {
   try {
     run();
@@ -246,45 +237,47 @@ describe("工作台：一个真实编码任务走完整条", () => {
     // 这三个都在天花板里。**要写工具的档案在这个档位下会失败**——下一条测。
   });
 
-  it("档案要的比天花板宽，创建就失败", async () => {
+  it("档案要的比天花板宽：照样开跑，只拿天花板里有的", async () => {
     const root = await runtime.workspace.authorize({ path: project });
     const greedy = runtime.characters.create({
       id: "greedy",
-      version: 1,
       name: "Greedy",
       role: "wants everything",
       tools: ["read", "run-command"],
     });
-    runtime.characters.publish(greedy.ref);
 
     const session = await runtime.sessions.create();
     const credential = await runtime.credentials.write({
       label: "k",
       secret: { plaintext: new TextEncoder().encode("secret-value") },
     });
-    const error = await failure(() =>
-      runtime.startAgentRun({
-        session,
-        rootRef: root.ref,
-        start: {
-          protocol: "openai-compatible",
-          endpoint: "https://example.com/v1",
-          model: "m",
-          credentialRef: credential.ref,
-          messages: [{ role: "user", text: "go" }],
-        },
-        // 开始输入把名单收窄到只有 read。**天花板就是这一次真正开着的
-        // 那些**——不是闭集全体，也不是「档位允许的」。
-        agent: {
-          idempotencyKey: "ws-greedy",
-          mode: "build",
-          toolNames: ["read"],
-          characterRef: greedy.ref,
-        },
-      }),
-    );
-    expect(error.code).toBe("CHARACTER_ESCALATION");
-    expect(error.message).toContain("can only be narrowed");
+    const { run, pack } = await runtime.startAgentRun({
+      session,
+      rootRef: root.ref,
+      start: {
+        protocol: "openai-compatible",
+        endpoint: "https://example.com/v1",
+        model: "m",
+        credentialRef: credential.ref,
+        messages: [{ role: "user", text: "go" }],
+      },
+      // 开始输入把名单收窄到只有 read。**天花板就是这一次真正开着的
+      // 那些**——档案要的 run-command 不在里面，就是没有。
+      agent: {
+        idempotencyKey: "ws-greedy",
+        mode: "build",
+        toolNames: ["read"],
+        characterRef: greedy.ref,
+      },
+    });
+    expect(JSON.stringify(pack)).not.toContain("run-command");
+    await new Promise<void>((resolve) => {
+      run.subscribe((event) => {
+        if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") {
+          resolve();
+        }
+      });
+    });
   });
 });
 
@@ -311,12 +304,10 @@ describe("工作台：记忆注入", () => {
     // 一份说「要读记忆」的档案。
     const reader = runtime.characters.create({
       id: "remembers",
-      version: 1,
       name: "Remembers",
       role: "recalls",
       memoryPolicy: { recall: true, write: false },
     });
-    runtime.characters.publish(reader.ref);
 
     const root = await runtime.workspace.authorize({ path: project });
     const credential = await runtime.credentials.write({

@@ -84,8 +84,7 @@ async function fixture(options: { gate?: "grant" | "version" | "cancel"; appBudg
   });
   const entries: MemoryEntry[] = [];
   for (const kind of ["resident", "task", "shared"]) entries.push(await runtime.memory.write({ ...OWNER, text: `amber ${kind} convention`, origin: "person", meta: { kind } }));
-  const character = runtime.characters.create({ id: "reader", version: 1, name: "Reader", role: "Read conventions", tools: [], memoryPolicy: { recall: true, write: false } });
-  runtime.characters.publish(character.ref);
+  const character = runtime.characters.create({ id: "reader", name: "Reader", role: "Read conventions", tools: [], memoryPolicy: { recall: true, write: false } });
   const root = await runtime.workspace.authorize({ path: join(home, "project"), posture: "read-only" });
   const credentialRef = (await runtime.credentials.write({ label: "local", secret: { plaintext: new TextEncoder().encode("synthetic") } })).ref;
   const session = await runtime.sessions.create();

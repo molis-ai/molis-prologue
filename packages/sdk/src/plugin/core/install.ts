@@ -1,5 +1,5 @@
 import { createPrologueError } from "../../kernel/core/index.js";
-import { assertPinnedSource, type SkillSource } from "../../skill/core/index.js";
+import { assertSkillSource, type SkillSource } from "../../skill/core/index.js";
 import {
   bindManifest,
   validateManifest,
@@ -34,9 +34,8 @@ export type InstallState =
 
 export interface PluginSource {
   /**
-   * 从哪儿取。**和 Skill 那一册用同一个类型、同一条钉死规则。**
-   *
-   * 「来源要钉死」是同一件事：本机目录，或者一次**完整 40 位提交**。
+   * 从哪儿取。**和 Skill 那一册用同一个类型、同一条来源规则**（`assertSkillSource`）：
+   * 本机目录，或者 git 仓库加任意引用；只拒参数注入与会跑命令的传输。
    * 两处各写一份判断的话，哪天放松了其中一处，另一处会安静地继续严着
    * ——而没有人说得出哪一处才是真的规矩。
    */
@@ -197,7 +196,7 @@ export function createPluginInstaller(deps: InstallDeps): PluginInstaller {
          * 并集都是照今天那一份算的。判断**借的是 Skill 那一册那条**，
          * 不在这里另写一遍。
          */
-        assertPinnedSource(request.source.from);
+        assertSkillSource(request.source.from);
       } catch (error) {
         // 码换成这一册的，理由原样带过来——两样都要，缺一个就不好查。
         throw createPrologueError(

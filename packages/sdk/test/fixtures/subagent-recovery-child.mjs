@@ -19,7 +19,7 @@ const memory = createMemoryHost({
                     instruction: "child-output-marker",
                     tools: [],
                     idempotencyKey: "kid-1",
-                    character: "reviewer@1",
+                    character: "reviewer",
                   }),
                 )}}}]}}]}\n`,
                 "data: [DONE]\n",
@@ -95,13 +95,11 @@ const runtime = await createRuntime({
   config: { orchestration: { subagent: { maxDepth: 1, maxConcurrent: 3 } } },
 });
 if (mode === "completed") {
-  const made = runtime.characters.create({
+  runtime.characters.create({
     id: "reviewer",
     name: "Reviewer",
     role: "reads and comments",
-    version: 1,
   });
-  runtime.characters.publish(made.ref);
 }
 const session = await runtime.sessions.create();
 const root = (await runtime.workspace.authorize({ path: join(temp, "project") })).ref;

@@ -2,38 +2,44 @@ import {
   createPrologueError,
   fingerprintText,
   mintRef,
-  versionedKey,
   type ExactRef,
 } from "../../kernel/core/index.js";
 import type { JsonSchema } from "../../model/core/index.js";
 import { assertRecipeShape, type Recipe } from "./recipe.js";
-import { MAX_SKILL_BODY_CHARS } from "./invoke.js";
 
 /**
- * 有限 Skill 还是完整包。
- *
- * **登记时就要能看出来。** 一个「有限 Skill」和一个「开放 Agent 包」
- * 拿到的权限不是一回事，混在一张表里，点名的人分不清自己批的是哪种。
+ * 有限 Skill 还是完整包。**不用手写，从清单推出来**（`shapeOf`）：带
+ * `recipe` 的是 `bounded`（按钉死的步骤跑完就完），不带的是
+ * `full-package`（正文展开）。
  */
 export type SkillShape = "bounded" | "full-package";
 
+/** 由清单推出形状：有配方就是有限步骤。 */
+function shapeOf(manifest: Pick<SkillManifest, "recipe">): SkillShape {
+  return manifest.recipe === undefined ? "full-package" : "bounded";
+}
+
+/**
+ * 一份 Skill 的定义。
+ *
+ * **只有最新版。** 身份就是 `id`，没有版本号；同一个 `id` 再登记一次就
+ * 原地覆盖，保存即生效。防乱改归消费 App 权限层的「谁能修改」，不归这里。
+ * 进行中的 Run 握的是开跑那一刻的快照（`SkillRegistry.snapshot()`），
+ * 之后的覆盖只影响下一次 Run。
+ */
 export interface SkillManifest {
   readonly id: string;
-  /** 精确版本。**禁止「同名最新」。** */
-  readonly version: number;
   readonly label: string;
-  readonly shape: SkillShape;
   /**
    * 这个 Skill 想用的工具名单。
-   * **⊆ 父亲 ∩ Host ∩ 策略**——清单里写了也不等于给得出。
+   * 调用时和这一跑真正开着的工具**求交**：这一跑没有的就不给，不报错。
    */
   readonly tools: readonly string[];
   /**
    * 有限配方：一份**钉死的步骤清单**。
    *
-   * 只有 `shape: "bounded"` 能带它。带了它的 Skill 跑起来走配方那一
-   * 条路——按步骤跑完就完了，**不展开进会话,也不派子 Agent**。
-   * 不带它的 `bounded` 仍然是「正文展开一次」的那种。
+   * 带了它的 Skill 就是有限 Skill，跑起来走配方那一条路——按步骤跑完
+   * 就完了，**不展开进会话,也不派子 Agent**。
    */
   readonly recipe?: Recipe;
   /** 需要哪类密钥。**只声明类别，值由 Host 在派出后注入。** */
@@ -42,8 +48,6 @@ export interface SkillManifest {
   readonly requiresCapabilities?: readonly string[];
   /** 人可以点名调用。 */
   readonly humanInvocable?: boolean;
-  /** 允许模型自动选用。**默认关**——不自动乱调全部 Skill。 */
-  readonly autoSelectable?: boolean;
   /**
    * 一句说明。**目录里给人看的那一行，不是正文。**
    *
@@ -68,24 +72,21 @@ export interface SkillManifest {
    * 参考与脚本。**按需读取**，不跟着目录或正文整包进上下文。
    *
    * 路径相对这一份 Skill 自己的根：不以 `/` 开头、不含 `..`，否则登记
-   * 就被拒。读的时候按精确引用（`id@version`）取，不跨版本。
+   * 就被拒。
    */
   readonly resources?: readonly SkillResource[];
   /**
    * 正文：这个 Skill 到底让人干什么。
    *
    * **它才是 Skill 本身**，清单其余部分都是围着它的元数据。执行时
-   * 参数占位按已校验的参数填进去（见 `invoke`）。
+   * 参数占位按参数填进去（见 `invoke`）。
    *
    * 不给就是没有正文——那样的 Skill **调不动**，`invoke` 会当场失败。
-   * 登记时不拦，是因为一份还没写正文的清单也该能先占住 id 和版本。
+   * 登记时不拦，是因为一份还没写正文的清单也该能先占住 id。
    */
   readonly body?: string;
   /**
-   * 参数形状。
-   *
-   * **不给就是不收参数**：给了参数却没有 schema，「已校验」就无从谈起，
-   * 而正文里填进去的东西没人核过。
+   * 参数形状。给了就先校验参数再填；不给也能带参数，原样填进正文。
    */
   readonly parameters?: JsonSchema;
   /**
@@ -109,14 +110,14 @@ export interface Skill {
 /** 一份参考或脚本。`path` 是这一份 Skill 自己根下的相对路径。 */
 export interface SkillResource {
   readonly path: string;
-  readonly kind: "reference" | "script";
+  /** 自由标签（如 `reference`、`script`），只给人看，不改变读法。 */
+  readonly kind?: string;
   readonly text: string;
 }
 
 /** 一条目录项：**只有元数据，没有正文**。`find-skills` 交的就是这个。 */
 export interface SkillFound {
   readonly id: string;
-  readonly version: number;
   readonly label: string;
   readonly description?: string;
   readonly whenToUse?: readonly string[];
@@ -131,11 +132,10 @@ export interface SkillFound {
 /** 读哪一段：正文，或某一份参考/脚本。 */
 export type SkillPart = { readonly kind: "body" } | { readonly kind: "resource"; readonly path: string };
 
-/** 读出来的一段。**带精确版本**：不跨版本读。 */
+/** 读出来的一段。 */
 export interface SkillReadResult {
   readonly ref: ExactRef<"skill">;
   readonly id: string;
-  readonly version: number;
   readonly part: SkillPart;
   readonly text: string;
 }
@@ -143,40 +143,40 @@ export interface SkillReadResult {
 export interface SkillCatalogEntry {
   readonly ref: ExactRef<"skill">;
   readonly id: string;
-  readonly version: number;
   readonly label: string;
+  /** 由清单推出（`shapeOf`）。 */
   readonly shape: SkillShape;
   readonly humanInvocable: boolean;
-  readonly autoSelectable: boolean;
   /** 元数据，不是正文：`find-skills` 与选择器只交这些。 */
   readonly description?: string;
   readonly whenToUse?: readonly string[];
   readonly whenNotToUse?: readonly string[];
   readonly appliesTo?: readonly string[];
-  /** 它想用的工具。**⊆ 父亲 ∩ Host ∩ 策略**，列出来不等于给得出。 */
+  /** 它想用的工具。调用时和这一跑开着的工具求交，列出来不等于给得出。 */
   readonly tools: readonly string[];
 }
 
 export interface SkillRegistry {
+  /** 登记。**同一个 `id` 再登记就原地覆盖**：只留最新版，保存即生效。 */
   register(manifest: SkillManifest): Skill;
+  /** 覆盖一份已登记的。没登记过就是 `SKILL_NOT_FOUND`（防手误另建一份）。 */
   update(manifest: SkillManifest): Skill;
   unregister(ref: ExactRef<"skill">): void;
-  /** 按精确引用取。**没有「取最新」这个入口。** */
+  /** 按 `id` 取当前那一份。 */
   resolve(ref: ExactRef<"skill">): Skill;
   /**
    * 本轮目录。
    *
-   * 缺能力的不出现；`autoSelectable` 为假的不进自动选用集。
+   * 缺能力的不出现；其余已登记的全部可发现、可读、可调。
    * **能力变了目录指纹就变**——那样调用方能看出「可选的东西不一样了」。
    */
   catalog(input: {
     readonly capabilities: readonly string[];
-    readonly forAutoSelection?: boolean;
   }): { readonly entries: readonly SkillCatalogEntry[]; readonly fingerprint: string };
   /**
    * 这一刻所有已登记定义的隔离副本，含嵌套的参数 / 配方 / 工具名单。
    *
-   * 之后的登记、更新、注销和对原对象的修改都碰不到这份。进行中的
+   * 之后的登记、覆盖、注销和对原对象的修改都碰不到这份。进行中的
    * Run 握的是派出时这一份，不是活的登记表。
    */
   snapshot(): SkillRegistry;
@@ -191,8 +191,7 @@ export interface SkillRegistry {
   /**
    * 读一段：正文，或某一份参考/脚本。
    *
-   * **按精确引用读，不跨版本**；路径逃逸、缺失的那一份、没有正文的
-   * Skill 都在这里拒。
+   * 缺失的那一份、没有正文的 Skill 在这里拒。
    */
   read(input: { readonly ref: ExactRef<"skill">; readonly part: SkillPart }): SkillReadResult;
 }
@@ -211,7 +210,6 @@ export interface SkillRouterInput {
 export interface SkillSelection {
   readonly ref: ExactRef<"skill">;
   readonly id: string;
-  readonly version: number;
   readonly label: string;
   /** 命中的条件原文，按命中顺序。 */
   readonly matched: readonly string[];
@@ -223,7 +221,7 @@ export interface SkillRouterResult {
   readonly maxSelected: number;
   readonly selected: readonly SkillSelection[];
   /** 看过的每一份为什么没选。 */
-  readonly passedOver: readonly { readonly id: string; readonly version: number; readonly reason: string }[];
+  readonly passedOver: readonly { readonly id: string; readonly reason: string }[];
   /** 目录指纹：同一批可选、同样顺序给同一个值。 */
   readonly fingerprint: string;
 }
@@ -250,7 +248,7 @@ function tagMatches(tag: string, taskText: string, tools: ReadonlySet<string>): 
 /** 目录指纹。同一批可见项、同样顺序，给同样的指纹。 */
 function fingerprintOf(entries: readonly SkillCatalogEntry[]): string {
   return fingerprintText(
-    entries.map((entry) => `${entry.id}@${entry.version}:${entry.shape}`).join("|"),
+    entries.map((entry) => `${entry.id}:${entry.shape}`).join("|"),
   );
 }
 
@@ -265,9 +263,7 @@ function cloneJson<T>(value: T): T {
 function cloneManifest(manifest: SkillManifest): SkillManifest {
   return {
     id: manifest.id,
-    version: manifest.version,
     label: manifest.label,
-    shape: manifest.shape,
     tools: [...manifest.tools],
     ...(manifest.recipe === undefined
       ? {}
@@ -287,14 +283,19 @@ function cloneManifest(manifest: SkillManifest): SkillManifest {
       ? {}
       : { requiresCapabilities: [...manifest.requiresCapabilities] }),
     ...(manifest.humanInvocable === undefined ? {} : { humanInvocable: manifest.humanInvocable }),
-    ...(manifest.autoSelectable === undefined ? {} : { autoSelectable: manifest.autoSelectable }),
     ...(manifest.description === undefined ? {} : { description: manifest.description }),
     ...(manifest.whenToUse === undefined ? {} : { whenToUse: [...manifest.whenToUse] }),
     ...(manifest.whenNotToUse === undefined ? {} : { whenNotToUse: [...manifest.whenNotToUse] }),
     ...(manifest.appliesTo === undefined ? {} : { appliesTo: [...manifest.appliesTo] }),
     ...(manifest.resources === undefined
       ? {}
-      : { resources: manifest.resources.map((one) => ({ path: one.path, kind: one.kind, text: one.text })) }),
+      : {
+          resources: manifest.resources.map((one) => ({
+            path: one.path,
+            ...(one.kind === undefined ? {} : { kind: one.kind }),
+            text: one.text,
+          })),
+        }),
     ...(manifest.body === undefined ? {} : { body: manifest.body }),
     ...(manifest.parameters === undefined ? {} : { parameters: cloneJson(manifest.parameters) }),
     ...(manifest.fromRoot === undefined
@@ -324,29 +325,29 @@ function routeSkills(entries: readonly SkillCatalogEntry[], fingerprint: string,
   const taskText = input.task.toLowerCase();
   const tools = new Set((input.tools ?? []).map((one) => one.toLowerCase()));
   const scored: { entry: SkillCatalogEntry; matched: string[] }[] = [];
-  const passedOver: { id: string; version: number; reason: string }[] = [];
+  const passedOver: { id: string; reason: string }[] = [];
   for (const entry of entries) {
     const refused = (entry.whenNotToUse ?? []).filter((phrase) => phrase.trim().length > 1).find((phrase) => taskText.includes(phrase.toLowerCase()));
     if (refused !== undefined) {
-      passedOver.push({ id: entry.id, version: entry.version, reason: `whenNotToUse matched: "${refused}"` });
+      passedOver.push({ id: entry.id, reason: `whenNotToUse matched: "${refused}"` });
       continue;
     }
     const matched = matchedConditions(entry, taskText, tools);
     if (matched.length === 0) {
-      passedOver.push({ id: entry.id, version: entry.version, reason: noConditionReason(entry) });
+      passedOver.push({ id: entry.id, reason: noConditionReason(entry) });
       continue;
     }
     scored.push({ entry, matched });
   }
-  // 命中多的先选；同分按精确引用排，顺序确定，同一个输入永远同一个结果。
+  // 命中多的先选；同分按 id 排，顺序确定，同一个输入永远同一个结果。
   scored.sort((a, b) => b.matched.length - a.matched.length || (a.entry.ref.id < b.entry.ref.id ? -1 : a.entry.ref.id > b.entry.ref.id ? 1 : 0));
   const selected: SkillSelection[] = [];
   for (const one of scored) {
     if (selected.length >= maxSelected) {
-      passedOver.push({ id: one.entry.id, version: one.entry.version, reason: `over the cap of ${maxSelected}; ${one.matched.length} condition(s) matched` });
+      passedOver.push({ id: one.entry.id, reason: `over the cap of ${maxSelected}; ${one.matched.length} condition(s) matched` });
       continue;
     }
-    selected.push({ ref: one.entry.ref, id: one.entry.id, version: one.entry.version, label: one.entry.label, matched: [...one.matched], reason: one.matched.join("; ") });
+    selected.push({ ref: one.entry.ref, id: one.entry.id, label: one.entry.label, matched: [...one.matched], reason: one.matched.join("; ") });
   }
   return { maxSelected, selected, passedOver, fingerprint };
 }
@@ -369,38 +370,31 @@ function noConditionReason(entry: SkillCatalogEntry): string {
     : `no condition matched (${conditions.join(", ")})`;
 }
 
-/** 按精确引用与精确路径读一段：不在这个版本里的路径就是没有，不做路径拼接。 */
+/** 按精确路径读一段：清单里没有的路径就是没有，不做路径拼接。 */
 function readSkillPart(ref: ExactRef<"skill">, skill: Skill | undefined, part: SkillPart): SkillReadResult {
   if (skill === undefined) {
-    throw createPrologueError("SKILL_NOT_FOUND", `Skill "${ref.id}" is not registered at that exact version.`);
+    throw createPrologueError("SKILL_NOT_FOUND", `Skill "${ref.id}" is not registered.`);
   }
   const manifest = skill.manifest;
   if (part.kind === "body") {
     if (manifest.body === undefined || manifest.body.trim().length === 0) {
-      throw createPrologueError("SKILL_BODY_MISSING", `Skill "${manifest.id}@${manifest.version}" has no body to read.`);
+      throw createPrologueError("SKILL_BODY_MISSING", `Skill "${manifest.id}" has no body to read.`);
     }
-    if (manifest.body.length > MAX_SKILL_BODY_CHARS) {
-      throw createPrologueError("SKILL_MANIFEST_INVALID", `Skill "${manifest.id}@${manifest.version}" has a body above ${MAX_SKILL_BODY_CHARS} characters; it is not readable through find/read.`);
-    }
-    return { ref: skill.ref, id: manifest.id, version: manifest.version, part, text: manifest.body };
+    return { ref: skill.ref, id: manifest.id, part, text: manifest.body };
   }
   const found = (manifest.resources ?? []).find((one) => one.path === part.path);
   if (found === undefined) {
-    throw createPrologueError("SKILL_RESOURCE_NOT_FOUND", `Skill "${manifest.id}@${manifest.version}" has no resource "${part.path}".`);
+    throw createPrologueError("SKILL_RESOURCE_NOT_FOUND", `Skill "${manifest.id}" has no resource "${part.path}".`);
   }
-  return { ref: skill.ref, id: manifest.id, version: manifest.version, part, text: found.text };
+  return { ref: skill.ref, id: manifest.id, part, text: found.text };
 }
 
 /**
- * 登记时查：版本、配方形状与**有界的元数据**。
+ * 登记时查：配方形状与**有界的元数据**。
  *
- * 元数据是给目录和选择器看的，所以它得小；正文不在这儿管——`body` 本来就按
- * `MAX_SKILL_BODY_CHARS` 限。
+ * 元数据是给目录和选择器看的，所以它得小；正文不在这儿管。
  */
 function assertSkillManifest(manifest: SkillManifest): void {
-  if (!Number.isInteger(manifest.version) || manifest.version < 1) {
-    throw createPrologueError("SKILL_VERSION_REQUIRED", "A skill version must be a positive integer.");
-  }
   const boundedOne = (value: unknown, what: string, max: number): void => {
     if (value !== undefined && (typeof value !== "string" || value.length < 1 || value.length > max)) {
       throw createPrologueError("SKILL_MANIFEST_INVALID", `${what} must be a non-empty string of at most ${max} characters.`);
@@ -423,16 +417,13 @@ function assertSkillManifest(manifest: SkillManifest): void {
     const seen = new Set<string>();
     for (const resource of manifest.resources) {
       if (typeof resource !== "object" || resource === null) {
-        throw createPrologueError("SKILL_MANIFEST_INVALID", "Every resource must be an object with a path, kind and text.");
+        throw createPrologueError("SKILL_MANIFEST_INVALID", "Every resource must be an object with a path and text.");
       }
       const path = resource.path;
       // 路径只能在这一份 Skill 自己的根里：绝对路径与 `..` 都是逃逸。
       if (typeof path !== "string" || path.length < 1 || path.length > 512 || path.startsWith("/") ||
         path.split("/").some((piece) => piece === ".." || piece === "." || piece.length === 0)) {
         throw createPrologueError("SKILL_RESOURCE_PATH_INVALID", `Resource path "${String(path)}" of skill "${manifest.id}" must be relative to the skill and contain no "." or ".." segments.`);
-      }
-      if (resource.kind !== "reference" && resource.kind !== "script") {
-        throw createPrologueError("SKILL_MANIFEST_INVALID", `Resource "${path}" must be a reference or a script.`);
       }
       if (typeof resource.text !== "string" || resource.text.length > 200_000) {
         throw createPrologueError("SKILL_MANIFEST_INVALID", `Resource "${path}" must carry text of at most 200000 characters.`);
@@ -445,62 +436,43 @@ function assertSkillManifest(manifest: SkillManifest): void {
   }
   if (manifest.recipe !== undefined) {
     // 配方**登记时就查**形状（非空、有界、步骤不重名）；「这一跑给不给这几件工具」归 recipe 那一册。
-    if (manifest.shape !== "bounded") {
-      throw createPrologueError("RECIPE_INVALID", `Skill "${manifest.id}" declares a recipe but its shape is "${manifest.shape}"; only a bounded skill runs fixed steps.`);
-    }
     assertRecipeShape(manifest.recipe);
   }
 }
 
 export function createSkillRegistry(): SkillRegistry {
-  const byKey = new Map<string, Skill>();
+  const byId = new Map<string, Skill>();
 
-  const shapeOf = (manifest: SkillManifest): Skill => ({
-    ref: mintRef("skill", versionedKey(manifest.id, manifest.version)),
-    manifest,
-  });
-
-  const validate = (manifest: SkillManifest): void => assertSkillManifest(manifest);
+  const store = (manifest: SkillManifest): Skill => {
+    assertSkillManifest(manifest);
+    const skill: Skill = { ref: mintRef("skill", manifest.id), manifest };
+    byId.set(manifest.id, skill);
+    return skill;
+  };
 
   return {
     register(manifest): Skill {
-      validate(manifest);
-      const key = versionedKey(manifest.id, manifest.version);
-      if (byKey.has(key)) {
-        throw createPrologueError(
-          "SKILL_VERSION_REQUIRED",
-          `Skill "${manifest.id}" version ${manifest.version} already exists; publish a new version.`,
-        );
-      }
-      const skill = shapeOf(manifest);
-      byKey.set(key, skill);
-      return skill;
+      // 只留最新版：同一个 id 再登记就是原地覆盖。
+      return store(manifest);
     },
 
     update(manifest): Skill {
-      validate(manifest);
-      const key = versionedKey(manifest.id, manifest.version);
-      if (!byKey.has(key)) {
-        throw createPrologueError("SKILL_NOT_FOUND", `Skill "${key}" is not registered.`);
+      if (!byId.has(manifest.id)) {
+        throw createPrologueError("SKILL_NOT_FOUND", `Skill "${manifest.id}" is not registered.`);
       }
-      const skill = shapeOf(manifest);
-      byKey.set(key, skill);
-      return skill;
+      return store(manifest);
     },
 
     unregister(ref): void {
-      // 注销只影响之后的解析。**进行中的 Run 不换新版本**——它握着的是
+      // 注销只影响之后的解析。**进行中的 Run 不换**——它握着的是
       // 派出时冻住的那一份，那份不在这张表里。
-      byKey.delete(ref.id);
+      byId.delete(ref.id);
     },
 
     resolve(ref): Skill {
-      const held = byKey.get(ref.id);
+      const held = byId.get(ref.id);
       if (held === undefined) {
-        throw createPrologueError(
-          "SKILL_NOT_FOUND",
-          `Skill "${ref.id}" is not registered at that exact version.`,
-        );
+        throw createPrologueError("SKILL_NOT_FOUND", `Skill "${ref.id}" is not registered.`);
       }
       return held;
     },
@@ -508,7 +480,7 @@ export function createSkillRegistry(): SkillRegistry {
     catalog(input): { entries: readonly SkillCatalogEntry[]; fingerprint: string } {
       const have = new Set(input.capabilities);
       const entries: SkillCatalogEntry[] = [];
-      for (const skill of byKey.values()) {
+      for (const skill of byId.values()) {
         const manifest = skill.manifest;
         // 缺能力的**不进本轮目录**。列出来再说「用不了」等于让模型
         // 反复去试一件做不到的事。
@@ -516,18 +488,12 @@ export function createSkillRegistry(): SkillRegistry {
         if (needed.some((capability) => !have.has(capability))) {
           continue;
         }
-        const autoSelectable = manifest.autoSelectable === true;
-        if (input.forAutoSelection === true && !autoSelectable) {
-          continue;
-        }
         entries.push({
           ref: skill.ref,
           id: manifest.id,
-          version: manifest.version,
           label: manifest.label,
-          shape: manifest.shape,
+          shape: shapeOf(manifest),
           humanInvocable: manifest.humanInvocable !== false,
-          autoSelectable,
           tools: [...manifest.tools],
           ...(manifest.description === undefined ? {} : { description: manifest.description }),
           ...(manifest.whenToUse === undefined ? {} : { whenToUse: [...manifest.whenToUse] }),
@@ -541,17 +507,17 @@ export function createSkillRegistry(): SkillRegistry {
     },
 
     router(input): SkillRouterResult {
-      const { entries, fingerprint } = this.catalog({ capabilities: input.capabilities, forAutoSelection: true });
+      const { entries, fingerprint } = this.catalog({ capabilities: input.capabilities });
       return routeSkills(entries, fingerprint, input);
     },
 
     read(input): SkillReadResult {
-      return readSkillPart(input.ref, byKey.get(input.ref.id), input.part);
+      return readSkillPart(input.ref, byId.get(input.ref.id), input.part);
     },
 
     snapshot(): SkillRegistry {
       const isolated = createSkillRegistry();
-      for (const skill of byKey.values()) {
+      for (const skill of byId.values()) {
         isolated.register(cloneManifest(skill.manifest));
       }
       return isolated;

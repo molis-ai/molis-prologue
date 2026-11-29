@@ -619,12 +619,10 @@ describe("Agent 固定文本资料", () => {
     const ctx = await ready({ script: handOffThenAnswer(), probe });
     const reviewer = ctx.runtime.characters.create({
       id: "reviewer",
-      version: 1,
       name: "Reviewer",
       role: "reads and comments",
       tools: ["read", "hand-off"],
     });
-    ctx.runtime.characters.publish(reviewer.ref);
     const ref = publish(ctx.runtime, BODY);
     const { run } = await start(ctx, {
       idempotencyKey: "t-hand",

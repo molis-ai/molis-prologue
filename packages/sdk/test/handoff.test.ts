@@ -5,25 +5,24 @@ import { createCharacterRegistry, HISTORY_FILTER_KINDS, prepareHandoff, type Bin
 import { filterHistory } from "../src/experimental.js";
 import { mintRef } from "../src/kernel/core/index.js";
 
-const FROM = mintRef("character", "general@1");
-const SKILL = mintRef("skill", "review@1");
+const FROM = mintRef("character", "general");
+const SKILL = mintRef("skill", "review");
 
 /** 一个真登记表：接管的预检就是它那一套，不另写一份。 */
 function ready(over: { readonly skills?: readonly typeof SKILL[] } = {}) {
   const registry = createCharacterRegistry();
   const reviewer = registry.create({
     id: "reviewer",
-    version: 1,
     name: "Reviewer",
     role: "reads and comments",
     tools: ["read"],
     ...(over.skills === undefined ? {} : { skills: [...over.skills] }),
   });
-  registry.publish(reviewer.ref);
   const characters: HandoffCharacters = {
     usable: (ref) => {
       try {
-        return registry.resolve(ref).state === "published";
+        registry.resolve(ref);
+        return true;
       } catch {
         return false;
       }
@@ -67,34 +66,32 @@ describe("接管：同一条会话换角色", () => {
     expect(receipt.frozen.name).toBe("Reviewer");
   });
 
-  it("**接管不扩权**：新角色同样只能收紧", () => {
+  it("**接管不扩权**：新角色的偏好和天花板求交，接管照样成立", () => {
     /*
      * 换个人接着跑不该顺手把权限放宽——那样「接管」会变成一条绕过
-     * 天花板的路。
+     * 天花板的路。偏好落空也不让接管失败：拿到的只是天花板以内那一份。
      */
     const registry = createCharacterRegistry();
     const greedy = registry.create({
       id: "greedy",
-      version: 1,
       name: "Greedy",
       role: "wants more",
-      tools: ["run-command"],
+      tools: ["run-command", "read"],
+      posture: { sandbox: "danger-full-access" },
     });
-    registry.publish(greedy.ref);
     const characters: HandoffCharacters = {
       usable: () => true,
       freeze: (input) => registry.freeze(input),
     };
-    const error = fail(() =>
-      prepareHandoff({
-        from: FROM,
-        to: greedy.ref,
-        characters,
-        ceilingTools: ["read"],
-        ceilingSandbox: "read-only",
-      }),
-    );
-    expect(error.code).toBe("CHARACTER_ESCALATION");
+    const receipt = prepareHandoff({
+      from: FROM,
+      to: greedy.ref,
+      characters,
+      ceilingTools: ["read"],
+      ceilingSandbox: "read-only",
+    });
+    expect(receipt.frozen.tools).toEqual(["read"]);
+    expect(receipt.frozen.posture?.sandbox).toBe("read-only");
   });
 
   it("**事件上看得出谁交给谁、过滤了什么**", () => {
@@ -113,20 +110,19 @@ describe("目标必须是已登记的角色", () => {
      * 接住就接着用原来那份冻结配置。
      */
     const { characters } = ready();
-    const error = fail(() => handoff(characters, mintRef("character", "nope@1")));
+    const error = fail(() => handoff(characters, mintRef("character", "nope")));
     expect(error.code).toBe("HANDOFF_TARGET_UNAVAILABLE");
     expect(error.message).toContain("keeps going");
   });
 
-  it("**还是草案的接不了**", () => {
-    // 只有发布过的那一版能用。
+  it("**刚登记就接得上**：没有草稿/发布两步", () => {
     const registry = createCharacterRegistry();
-    const draft = registry.create({ id: "d", version: 1, name: "D", role: "x" });
+    const made = registry.create({ id: "d", name: "D", role: "x" });
     const characters: HandoffCharacters = {
-      usable: (ref) => registry.resolve(ref).state === "published",
+      usable: (ref) => registry.list().some((one) => one.ref.id === ref.id),
       freeze: (input) => registry.freeze(input),
     };
-    expect(fail(() => handoff(characters, draft.ref)).code).toBe("HANDOFF_TARGET_UNAVAILABLE");
+    expect(handoff(characters, made.ref).frozen.name).toBe("D");
   });
 
   it("**交给自己不是接管**", () => {
@@ -141,8 +137,8 @@ describe("目标必须是已登记的角色", () => {
   });
 });
 
-describe("绑定预检：全部可用才接管", () => {
-  it("**目标角色缺 Skill 时拒绝接管**", () => {
+describe("绑定：偏好 ∩ 可用", () => {
+  it("**目标角色缺 Skill 时照样接管，只是不带那份 Skill**", () => {
     const { characters, to } = ready({ skills: [SKILL] });
     const checks: BindingChecks = {
       skill: () => false,
@@ -150,9 +146,8 @@ describe("绑定预检：全部可用才接管", () => {
       instructions: () => true,
       model: () => true,
     };
-    const error = fail(() => handoff(characters, to, { checks }));
-    expect(error.code).toBe("CHARACTER_BINDING_UNAVAILABLE");
-    expect(error.message).toContain("review@1");
+    const receipt = handoff(characters, to, { checks });
+    expect(receipt.frozen.skills).toEqual([]);
   });
 
   it("**都在就接得上**", () => {
@@ -163,15 +158,13 @@ describe("绑定预检：全部可用才接管", () => {
     expect(receipt.frozen.skills).toEqual([SKILL]);
   });
 
-  it("**预检那一套不在这儿重写一遍**", () => {
+  it("**没接检查器的那一类原样保留**", () => {
     /*
-     * 重写就会有两份判据，而它们迟早不一样。这一条钉的是「接管走的
-     * 就是 `character/profile` 那个 `freeze`」：没接检查器时它自己会
-     * 说出来，这一册不替它兜。
+     * 接管走的就是 `character/profile` 那个 `freeze`：没接检查器时那
+     * 一类原样冻进来，用到时由它自己的主人说可不可用。
      */
     const { characters, to } = ready({ skills: [SKILL] });
-    const error = fail(() => handoff(characters, to, { checks: {} }));
-    expect(error.message).toContain("nothing on this runtime can check them");
+    expect(handoff(characters, to, { checks: {} }).frozen.skills).toEqual([SKILL]);
   });
 
   it("**先核目标在不在,再核绑定**", () => {
@@ -182,7 +175,7 @@ describe("绑定预检：全部可用才接管", () => {
     let asked = 0;
     const { characters } = ready();
     fail(() =>
-      handoff(characters, mintRef("character", "nope@1"), {
+      handoff(characters, mintRef("character", "nope"), {
         checks: {
           skill: () => {
             asked += 1;
@@ -309,21 +302,17 @@ async function run(options: {
   });
   const general = runtime.characters.create({
     id: "general",
-    version: 1,
     name: "General",
     role: "does what it is asked",
     tools: ["read", "write", "hand-off"],
   });
-  runtime.characters.publish(general.ref);
   const reviewer = runtime.characters.create({
     id: "reviewer",
-    version: 1,
     name: "Reviewer",
     role: "reads and comments",
     // **只读**：接管之后名单里不该还有 `write`。
     tools: [...(options.reviewerTools ?? ["read"])],
   });
-  runtime.characters.publish(reviewer.ref);
 
   const grant = await runtime.workspace.authorize({ path: "/project" });
   const cred = await runtime.credentials.write({
@@ -373,7 +362,7 @@ describe("模型点名接管，同一条会话换角色", () => {
      * **旧角色的配置不再生效**」。名单要是开跑时定死一份，换完角色
      * 模型手上还是旧那套——那句话就只是一句话。
      */
-    const { sent } = await run({ args: { character: "reviewer@1" } });
+    const { sent } = await run({ args: { character: "reviewer" } });
     expect(sent).toHaveLength(2);
     // 第一轮：通用角色，写得了。
     expect(sent[0]).toContain('"write"');
@@ -389,7 +378,7 @@ describe("模型点名接管，同一条会话换角色", () => {
      * 去做新名单里根本没有的事。而第 4 条写的是「旧角色的配置不再
      * 生效」——人格也是配置。
      */
-    const { sent } = await run({ args: { character: "reviewer@1" } });
+    const { sent } = await run({ args: { character: "reviewer" } });
     // 第一轮：通用角色说自己是谁。
     expect(sent[0]).toContain("You are General. does what it is asked");
     expect(sent[0]).not.toContain("You are Reviewer.");
@@ -399,18 +388,18 @@ describe("模型点名接管，同一条会话换角色", () => {
   }, 40_000);
 
   it("**事件上看得出谁交给谁**", async () => {
-    const { seen } = await run({ args: { character: "reviewer@1", why: "这段该审查看" } });
+    const { seen } = await run({ args: { character: "reviewer", why: "这段该审查看" } });
     const handed = seen.find((one) => one.type === "handed-off") as
       | { from: string; to: string; dropped: readonly string[]; why?: string }
       | undefined;
-    expect(handed?.from).toBe("general@1");
-    expect(handed?.to).toBe("reviewer@1");
+    expect(handed?.from).toBe("general");
+    expect(handed?.to).toBe("reviewer");
     expect(handed?.why).toBe("这段该审查看");
   }, 40_000);
 
   it("**事件上看得出过滤了什么**", async () => {
     const { seen } = await run({
-      args: { character: "reviewer@1", drop: ["reasoning", "tool-results"] },
+      args: { character: "reviewer", drop: ["reasoning", "tool-results"] },
     });
     const handed = seen.find((one) => one.type === "handed-off") as
       | { dropped: readonly string[] }
@@ -419,7 +408,7 @@ describe("模型点名接管，同一条会话换角色", () => {
   }, 40_000);
 
   it("**不过滤时空数组,不是「没记」**", async () => {
-    const { seen } = await run({ args: { character: "reviewer@1" } });
+    const { seen } = await run({ args: { character: "reviewer" } });
     const handed = seen.find((one) => one.type === "handed-off") as
       | { dropped: readonly string[] }
       | undefined;
@@ -428,8 +417,8 @@ describe("模型点名接管，同一条会话换角色", () => {
 
   it("**回执告诉模型它已经不是刚才那个角色了**", async () => {
     // 只回一句「好」的话，它会接着按旧角色的假设干活。
-    const { seen } = await run({ args: { character: "reviewer@1" } });
-    expect(results(seen)).toContain("handed off to reviewer@1");
+    const { seen } = await run({ args: { character: "reviewer" } });
+    expect(results(seen)).toContain("handed off to reviewer");
   }, 40_000);
 });
 
@@ -438,7 +427,7 @@ describe("接不了的时候原角色继续", () => {
     /*
      * 拒绝接管不是把 Run 弄死——原角色接着跑。
      */
-    const { seen, sent } = await run({ args: { character: "nobody@1" } });
+    const { seen, sent } = await run({ args: { character: "nobody" } });
     expect(results(seen)).toContain("HANDOFF_TARGET_UNAVAILABLE");
     // 这一跑照样走到完成。
     expect(seen.some((one) => one.type === "completed")).toBe(true);
@@ -449,42 +438,35 @@ describe("接不了的时候原角色继续", () => {
   it("**接不了的时候人格也不换**", async () => {
     // 拒绝接管是「什么都没发生」，不是「换了一半」：名单没换，说自己
     // 是谁的那句话也不能换。
-    const { sent } = await run({ args: { character: "nobody@1" } });
+    const { sent } = await run({ args: { character: "nobody" } });
     expect(sent[1]).toContain("You are General.");
     expect(sent[1]).not.toContain("You are Reviewer.");
   }, 40_000);
 
-  it("**没写版本号 → 拒绝**", async () => {
-    // 「同名最新」这回事在这套东西里哪儿都没有。
+  it("**只写 id 就接得上**：档案只有最新版，没有版本号可写", async () => {
     const { seen } = await run({ args: { character: "reviewer" } });
-    expect(results(seen)).toContain("HANDOFF_TARGET_UNAVAILABLE");
-    expect(results(seen)).toContain("id@version");
+    expect(results(seen)).toContain("handed off to reviewer");
   }, 40_000);
 
-  it("**接管不扩权：要这一次天花板之外的工具 → 拒绝**", async () => {
+  it("**接管不扩权：天花板之外的工具不给，接管照样成立**", async () => {
     /*
      * 换个人接着跑不该顺手把权限放宽——那样「接管」会变成一条绕过
-     * 天花板的路。
-     *
-     * 比的是**这一次 Run 的天花板**，不是上一个角色那份名单：角色是
-     * 默认值不是上限（「A character supplies defaults; it can only be
-     * narrowed」），而分册明说「旧角色的配置不再生效」。所以这里要一
-     * 件**存在、却不在这一次天花板上**的工具：这一跑的名单收窄到
-     * 读、写、接管，新角色要跑命令。根本不存在的名字只会被滤掉，不算扩权。
+     * 天花板的路。比的是**这一次 Run 的天花板**：这一跑的名单收窄到读、写、
+     * 接管，新角色要跑命令——那件存在、却不在天花板上，就是不给，接管照样成立。
      */
     const { seen, sent } = await run({
-      args: { character: "reviewer@1" },
+      args: { character: "reviewer" },
       reviewerTools: ["run-command"],
       runToolNames: ["read", "write", "hand-off"],
     });
-    expect(results(seen)).toContain("CHARACTER_ESCALATION");
-    // 原角色继续：名单没变。
-    expect(sent[1]).toContain('"write"');
+    expect(results(seen)).toContain("handed off to reviewer");
+    // 新角色那一轮拿不到天花板之外的工具。
+    expect(sent[1]).not.toContain('"run-command"');
   }, 40_000);
 
   it("**闭集之外的过滤规则 → 拒绝,而且不换角色**", async () => {
     const { seen, sent } = await run({
-      args: { character: "reviewer@1", drop: ["everything"] },
+      args: { character: "reviewer", drop: ["everything"] },
     });
     expect(results(seen)).toContain("HANDOFF_FILTER_INVALID");
     expect(sent[1]).toContain('"write"');

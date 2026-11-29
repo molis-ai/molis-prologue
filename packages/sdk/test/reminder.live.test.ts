@@ -94,9 +94,7 @@ describe("提醒确定性地出现在下一轮", () => {
     const { sent } = await twoTurns((runtime) => {
       runtime.skills.register({
         id: "commit",
-        version: 1,
         label: "write a commit message",
-        shape: "bounded",
         tools: [],
         body: "x",
       });
@@ -104,7 +102,7 @@ describe("提醒确定性地出现在下一轮", () => {
     // 第二轮的请求包里带着它——**不靠模型记得问**。
     expect(sent).toHaveLength(2);
     expect(sent[1]).toContain("system-reminder");
-    expect(sent[1]).toContain("commit@1");
+    expect(sent[1]).toContain("commit");
   }, 40_000);
 
   it("**没有可提醒的事就一句都不附**", async () => {
@@ -120,9 +118,7 @@ describe("提醒确定性地出现在下一轮", () => {
     const { sent, seen } = await twoTurns((runtime) => {
       runtime.skills.register({
         id: "commit",
-        version: 1,
         label: "x",
-        shape: "bounded",
         tools: [],
         body: "x",
       });
@@ -161,9 +157,7 @@ describe("提醒确定性地出现在下一轮", () => {
     try {
       runtime.skills.register({
         id: "commit",
-        version: 1,
         label: "x",
-        shape: "bounded",
         tools: [],
         body: "x",
       });
@@ -199,7 +193,7 @@ describe("提醒确定性地出现在下一轮", () => {
        * 附一遍的话，同一句话会在同一个包里出现三次。
        */
       const last = sent[sent.length - 1] ?? "";
-      expect(last.split("commit@1").length - 1).toBe(1);
+      expect(last.split("A skill is now available: commit.").length - 1).toBe(1);
       // 提醒块本身也只有一段。
       expect(last.split("system-reminder").length - 1).toBe(2);
     } finally {
