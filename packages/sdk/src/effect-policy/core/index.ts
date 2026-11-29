@@ -12,8 +12,6 @@ export {
 } from "./posture.js";
 export {
   alwaysDenies,
-  assertScope,
-  DESKTOP_NO_APP_SCOPE,
   dryRun,
   evaluate,
   DESTRUCTIVE_DATA_SOURCE_LABEL,
@@ -37,6 +35,7 @@ export {
   type RuleSource,
   type SurfaceKind,
 } from "./rules.js";
+export { assertScope, DESKTOP_NO_APP_SCOPE } from "./surface-scope.js";
 export {
   createPendingLedger,
   type ApprovalAnswer,
