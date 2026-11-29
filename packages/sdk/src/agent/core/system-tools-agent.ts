@@ -17,7 +17,7 @@ import {
   type PendingSettlement,
 } from "../../effect-policy/core/index.js";
 import type { TodoState } from "./todo.js";
-import { mergeAbort, type ToolCall, type ToolContext } from "./system-tools-context.js";
+import { mergeAbort, withInnerScope, type ToolCall, type ToolContext } from "./system-tools-context.js";
 import { findSkillsResult, readSkillResult, skillReceiptText } from "./system-tools-skill.js";
 
 function parseAskUserQuestions(
@@ -365,14 +365,14 @@ export function agentTools(tool: ToolContext) {
       );
       return `waiting on ${pending.ref.id}: ${pending.why}`;
     },
-    async invokeSkill({ args }: ToolCall): Promise<string> {
+    async invokeSkill({ args, ...outer }: ToolCall): Promise<string> {
       if (input.invokeSkill === undefined) {
         throw createPrologueError(
           "TOOL_UNAVAILABLE",
           'The "invoke-skill" tool has no executor wired on this Runtime.',
         );
       }
-      const receipt = await input.invokeSkill({
+      const receipt = await withInnerScope(outer, input.invokeSkill, {
         skill: text(args.skill, "skill"),
         parameters: (args.parameters as Readonly<Record<string, unknown>>) ?? {},
         mode: args.mode === "fork" ? "fork" : "inline",
@@ -408,7 +408,7 @@ export function agentTools(tool: ToolContext) {
           : "the whole history came along",
       ].join("\n");
     },
-    async runScript({ args }: ToolCall): Promise<string> {
+    async runScript({ args, ...outer }: ToolCall): Promise<string> {
       if (input.runScript === undefined) {
         throw createPrologueError(
           "TOOL_UNAVAILABLE",
@@ -422,7 +422,7 @@ export function agentTools(tool: ToolContext) {
               steps: (args.steps ?? []) as CodeScript["steps"],
               result: args.result as NonNullable<CodeScript["result"]>,
             };
-      const done = await input.runScript({ script });
+      const done = await withInnerScope(outer, input.runScript, { script });
       /*
        * **每一次调用一条回执,按发生顺序。**
        *

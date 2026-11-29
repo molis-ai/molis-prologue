@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRuntime, type ModelEvent } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
@@ -303,5 +303,93 @@ describe("一段脚本代替几个来回", () => {
     });
     expect(text).toContain("does not know");
     expect(text).not.toContain("evil.example.com");
+  }, 40_000);
+});
+
+describe("内层一步在等人时，外层与 Run 的停止都管得住它", () => {
+  type When = "in-run" | "after-cancel" | "after-stop" | "past-outer-deadline";
+  async function waitThenAnswer(when: When) {
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost({
+        script: { turns: [calls("run-script", {
+          steps: [{ id: "two", call: "write", args: { path: { literal: "copy.ts" }, text: { literal: "late" } } }],
+        }), says("收工")] },
+        files: { "a.ts": "一\n" },
+      } as never),
+      preset: "local-agent",
+      network: { model: true },
+      posture: { sandbox: "workspace-write" },
+      rules: [
+        { source: "user" as const, effect: "allow" as const, match: { what: "tool" as const } },
+        { source: "user" as const, effect: "ask" as const, kinds: ["mutate-local" as const] },
+      ] as never,
+    });
+    const grant = await runtime.workspace.authorize({ path: "/project" });
+    const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+    const seen: ModelEvent[] = [];
+    const { run: started, control } = await runtime.startAgentRun({
+      session: await runtime.sessions.create(),
+      rootRef: grant.ref,
+      start: { protocol: "openai-compatible", endpoint: "https://api.example.com/v1/chat/completions", model: "m",
+        credentialRef: cred.ref, messages: [{ role: "user", text: "写一份" }] },
+      agent: { idempotencyKey: `cm-late-${Math.random()}`.replace(".", "-"), mode: "build" },
+    });
+    let answered: Promise<unknown> | undefined;
+    const ended = new Promise<void>((resolve) => {
+      started.subscribe((event) => {
+        seen.push(event);
+        if (event.type === "awaiting-approval") {
+          answered = (async () => {
+            if (when === "after-cancel") await started.cancel();
+            if (when === "after-stop") control.stop("stopped");
+            // 人想了比外层 30 秒期限还久。
+            if (when === "past-outer-deadline") vi.advanceTimersByTime(31_000);
+            await new Promise((resolve) => setTimeout(resolve, 30));
+            await runtime.effects.pendings
+              .answer(event.pendingRef, { kind: "effect-approval", answer: "allow" }, await runtime.readClock())
+              .catch(() => undefined);
+          })();
+        }
+        if (["completed", "failed", "cancelled", "stopped"].includes(event.type)) resolve();
+      });
+    });
+    await ended;
+    await answered;
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    const read = runtime.createSystemToolRunner(grant.ref);
+    const registration = runtime.systemTools.find((one) => one.name === "read")!.registration;
+    const onDisk = await read({ registration, args: { path: "copy.ts" } }).then(String, () => undefined);
+    await runtime.shutdown();
+    const text = seen.filter((one) => one.type === "tool-result").map((one) => (one as { text: string }).text).join("\n");
+    return { onDisk, text };
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("**Run 里隔一会儿批了**：只派一次，照常写盘", async () => {
+    const { onDisk, text } = await waitThenAnswer("in-run");
+    expect(onDisk).toContain("late");
+    expect(text).toContain("two (write)");
+    expect(text).not.toContain("failed");
+  }, 40_000);
+
+  it("**等人那一段外层期限停表**：想得比外层 30 秒还久再批，照样写", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout"] });
+    const { onDisk, text } = await waitThenAnswer("past-outer-deadline");
+    expect(text).not.toContain("TOOL_TIMEOUT");
+    expect(onDisk).toContain("late");
+  }, 40_000);
+
+  it("**Run 取消之后才批**：一个字节不写", async () => {
+    const { onDisk } = await waitThenAnswer("after-cancel");
+    expect(onDisk).toBeUndefined();
+  }, 40_000);
+
+  it("**Run 停下之后才批**：一个字节不写", async () => {
+    const { onDisk } = await waitThenAnswer("after-stop");
+    expect(onDisk).toBeUndefined();
   }, 40_000);
 });

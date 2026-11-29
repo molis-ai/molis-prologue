@@ -8,16 +8,16 @@
 import type { RuntimeScope } from "./runtime-scope.js";
 import type { WaitCondition } from "../../orchestration/core/index.js";
 import { isDefaultExecutor, parseCharacterRef } from "../../character/core/index.js";
-import { withParamDefaults } from "../../model/core/index.js";
-import { type ExactRef, createPrologueError, mintRef } from "../../kernel/core/index.js";
+import { withParamDefaults, type ModelEvent } from "../../model/core/index.js";
+import { type ClockReading, type ExactRef, createPrologueError, mintRef } from "../../kernel/core/index.js";
 import { slotImpl } from "../../runtime/core/index.js";
 import { prepareHandoff } from "../../agent/core/index.js";
 import { sessionControlSurface, skillInvoker } from "./surfaces.js";
 import { skillToolsFor } from "../../agent/core/index.js";
 import { createSystemToolRunner } from "../../agent/core/index.js";
 import type { AfterWriteCheckAbout } from "../../agent/core/index.js";
-import { awaitingEventsTo, packToMessages } from "../../agent/core/index.js";
-import { type ToolRunner, FIND_TOOLS_MAX, findDeferredTools, runCodeScript } from "../../tool/core/index.js";
+import { awaitingEventsTo, packToMessages, type AgentControl, type InnerCallScope } from "../../agent/core/index.js";
+import { type ToolInvoker, type ToolRunner, FIND_TOOLS_MAX, findDeferredTools, runCodeScript } from "../../tool/core/index.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
 
 /**
@@ -129,8 +129,8 @@ export function wireToolRunner(
    * 没法被引用。
    */
   const runSignal: { current: AbortSignal | undefined } = { current: undefined };
-  /** 脚本和配方里的每一步落到等人上时和循环一样**停下来等**、发同一种事件，不把询问读成拒绝。 */
-  const innerAwaiting = awaitingEventsTo((event) => runCells.emitToRun?.(event));
+  const innerStep = innerStepRunner({ invoker, executor: () => executor, control, runSignal,
+    emit: (event) => runCells.emitToRun?.(event), now: () => scope.runtime.readClock() });
   const dynamicChecker = dynamicTools.find((one) => one.afterWriteCheck === true);
   const declaredChecker = installed?.pack.tools.find((one) => one.afterWriteCheck === true);
   const checkerReg = dynamicChecker?.registration ?? (declaredChecker !== undefined && !noWorkspace &&
@@ -466,26 +466,15 @@ export function wireToolRunner(
         });
         return { to: receipt.to.id, dropped: receipt.dropped };
       },
-      runScript: async ({ script }) =>
+      runScript: async ({ script, ...outer }) =>
         runCodeScript({
           script,
           allowed: authorizedToolNames(), // 含延后只列名字的：模型能直呼的，脚本也点得到。
-          run: async ({ tool, args }) => {
-            const result = await invoker.invoke({
-              request: { name: tool, args },
-              run: executor,
-              recheck: () => true,
-              recheckInput: () => !control.shouldStop() && runSignal.current?.aborted === false,
-              ...(runSignal.current === undefined ? {} : { signal: runSignal.current }),
-              ...innerAwaiting,
-              now: await scope.runtime.readClock(),
-            });
-            return typeof result === "string" ? result : JSON.stringify(result);
-          },
+          run: ({ tool, args }) => innerStep({ name: tool, args }, outer),
           // **单调读数**：墙钟往回跳一下就能让超时的脚本又「没超」。
           now: async () => (await scope.runtime.readClock()).monotonicMs,
         }),
-      ...skillToolsFor({ skills: skillSnapshot, frozen, autoSelect: config.skill.autoSelect, capabilities: () => available }),
+      ...skillToolsFor({ skills: skillSnapshot, frozen, autoSelect: config.skill.autoSelect, capabilities: authorizedToolNames }),
       invokeSkill: skillInvoker({
         skills: skillSnapshot,
         assertRootTrusted: (ref, what) => workspace.assertTrusted(ref, what),
@@ -506,18 +495,7 @@ export function wireToolRunner(
          * 会好写得多，也正好是这一册不许有的那种路径：配方不是
          * 近路，它只是没有循环。
          */
-        runRecipeStep: async (step) => {
-          const result = await invoker.invoke({
-            request: { name: step.tool, args: step.args },
-            run: executor,
-            recheck: () => true,
-            recheckInput: () => !control.shouldStop() && runSignal.current?.aborted === false,
-            ...(runSignal.current === undefined ? {} : { signal: runSignal.current }),
-            ...innerAwaiting,
-            now: await scope.runtime.readClock(),
-          });
-          return typeof result === "string" ? result : JSON.stringify(result);
-        },
+        runRecipeStep: (step, outer) => innerStep({ name: step.tool, args: step.args }, outer),
         // `fork` 那条路复用子 Agent 那一套：同一个 `startAgentRun`、
         // 同一本事件账、同一条副作用链。
         dispatchSubagent: dispatchChild(),
@@ -599,3 +577,52 @@ export function wireToolRunner(
   return { runSignal, executor, packed };
 }
 
+/**
+ * 脚本和配方里的一步：**走这一轮工具调用走的同一条链**（同一个调用器、同一个执行器），复核和循环同一句。
+ *
+ * 落到等人上时和循环一样停下来等、发同一种事件，不把询问读成拒绝；等的那一段外层的期限停表。外层停了
+ * （超时、取消）、Run 取消或到了终态，这一步的等待随之撤掉——迟到的批准派不出任何东西。
+ */
+function innerStepRunner(deps: {
+  readonly invoker: ToolInvoker;
+  readonly executor: () => ToolRunner;
+  readonly control: Pick<AgentControl, "shouldStop" | "subscribe">;
+  readonly runSignal: { readonly current: AbortSignal | undefined };
+  readonly emit: (event: ModelEvent) => void;
+  readonly now: () => Promise<ClockReading>;
+}): (request: { readonly name: string; readonly args: Readonly<Record<string, unknown>> }, outer: InnerCallScope) => Promise<string> {
+  const { control, runSignal } = deps;
+  const events = awaitingEventsTo(deps.emit);
+  return async (request, outer) => {
+    const stop = new AbortController();
+    const halt = (): void => { if (!stop.signal.aborted) stop.abort(); };
+    const sources = [runSignal.current, outer.signal].filter((one): one is AbortSignal => one !== undefined);
+    for (const one of sources) one.addEventListener("abort", halt, { once: true });
+    if (sources.some((one) => one.aborted)) halt();
+    const unwatch = control.subscribe(() => { if (control.shouldStop()) halt(); });
+    let waited: (() => void) | undefined;
+    const holdOuter = (): void => {
+      if (waited !== undefined || outer.waitForInput === undefined) return;
+      void outer.waitForInput(new Promise<void>((resolve) => { waited = resolve; })).catch(() => undefined);
+    };
+    const live = (): boolean => !control.shouldStop() && !stop.signal.aborted && runSignal.current?.aborted === false;
+    try {
+      const result = await deps.invoker.invoke({
+        request,
+        run: deps.executor(),
+        recheck: live,
+        recheckInput: live,
+        signal: stop.signal,
+        onAwaiting: (effect) => { holdOuter(); events.onAwaiting?.(effect); },
+        onAwaitingInput: (question) => { holdOuter(); events.onAwaitingInput?.(question); },
+        ...(events.onAwaitingInputClosed === undefined ? {} : { onAwaitingInputClosed: events.onAwaitingInputClosed }),
+        now: await deps.now(),
+      });
+      return typeof result === "string" ? result : JSON.stringify(result);
+    } finally {
+      waited?.();
+      unwatch();
+      for (const one of sources) one.removeEventListener("abort", halt);
+    }
+  };
+}

@@ -332,7 +332,7 @@ export interface SystemToolInput {
     readonly source?: SkillInvocationSource;
     /** 选择器给的原文理由：回执要带得出来（SKL-07）。 */
     readonly selectionReason?: string;
-  }) => Promise<SkillReceipt>;
+  } & InnerCallScope) => Promise<SkillReceipt>;
   /**
    * 只按元数据找 Skill。
    *
@@ -367,7 +367,7 @@ export interface SystemToolInput {
    */
   readonly runScript?: (input: {
     readonly script: CodeScript;
-  }) => Promise<CodeRun>;
+  } & InnerCallScope) => Promise<CodeRun>;
   /**
    * 编排入口。**每一个都只调用已有主人**——真正写 Session 的仍是 Session，
    * 真正写投递的仍是投递。这一层不另存一份状态。
@@ -560,6 +560,15 @@ export interface ToolContext {
 /** 一次工具调用的入参，就是 `ToolRunner` 收的那一份。 */
 export type ToolCall = Parameters<ToolRunner>[0];
 
+/**
+ * 外层那一次调用（`run-script` / `invoke-skill`）交给里面每一步的两样：**外层停了（超时、Run 取消）里面就停**，
+ * 以及里面一步等人时把外层的期限也停住——人想多久不该算进脚本的运行时间。
+ */
+export interface InnerCallScope {
+  readonly signal?: AbortSignal;
+  readonly waitForInput?: <T>(work: Promise<T>) => Promise<T>;
+}
+
 /** 一次写后检查的身份：SDK 问执行器时递给它的那一份（`ToolRunner` 入参的 `afterWriteCheck`）。 */
 export type AfterWriteCheckAbout = NonNullable<ToolCall["afterWriteCheck"]>;
 
@@ -644,6 +653,24 @@ export function createToolContext(input: SystemToolInput): ToolContext {
  * 把工具到点的通知（`abort`）和这一次调用的取消信号（`signal`）并成一个 `AbortSignal`。
  * 用完要 `dispose()`，把两头的监听摘掉。
  */
+/** 调一个编排口（脚本 / 技能），把外层这一次调用的停止和期限交给里面每一步（`InnerCallScope`），结束就撤掉。 */
+export async function withInnerScope<I, O>(
+  { abort, signal, waitForInput }: Pick<ToolCall, "abort" | "signal" | "waitForInput">,
+  port: (request: I & InnerCallScope) => Promise<O>,
+  request: I,
+): Promise<O> {
+  const scoped = mergeAbort(abort, signal);
+  try {
+    return await port({
+      ...request,
+      ...(scoped.signal === undefined ? {} : { signal: scoped.signal }),
+      ...(waitForInput === undefined ? {} : { waitForInput }),
+    });
+  } finally {
+    scoped.dispose();
+  }
+}
+
 export function mergeAbort(
   abort: ToolAbort | undefined,
   signal: AbortSignal | undefined,

@@ -405,7 +405,7 @@ async function startAgentRunHere(
     input, posture, assembly, identity, policySnapshots, workspace, fireObserved,
     artifacts, sources,
   } = scope;
-  const { rootRef, start, input_context, rootless, available, skillSnapshot } = tools;
+  const { rootRef, start, input_context, rootless, skillSnapshot } = tools;
   // 召回的记忆、挂载资料和资产按数据进包，不改变指令或权限。
   const { mounted: searched, selected } = await gatherMaterial({
     frozen,
@@ -473,12 +473,12 @@ async function startAgentRunHere(
    * 可调的东西。开着才把「允许自动选用」的那几条摆出来：
    * `forAutoSelection` 会把没打开自动选用的挡在外面。
    *
-   * 还要再过一次本轮名单：开跑时点了 `skillNames`，目录里也只能
-   * 有那几条，否则模型看得见却调不动。
+   * 还要再过一次本轮名单：开跑时点了 `skillNames`，目录里也只能有那几条；能力按这一跑授权的
+   * 工具名（含延后的）算，和调用时求交的是同一份——否则模型看得见却调不动。
    */
   const visibleSkills = !rootless && config.skill.autoSelect
     ? skillSnapshot
-        .catalog({ capabilities: available, forAutoSelection: true })
+        .catalog({ capabilities: tools.splitSpecs().all.map((one) => one.name), forAutoSelection: true })
         .entries.filter(
           (entry) => frozen.skillNames === undefined || frozen.skillNames.includes(entry.id),
         )

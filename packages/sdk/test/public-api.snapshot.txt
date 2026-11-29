@@ -2164,6 +2164,12 @@ export interface SubagentWorkspaceGrant {
 agent/core/system-tools-context.d.ts :: AfterWriteCheckAbout
 export type AfterWriteCheckAbout = NonNullable<ToolCall["afterWriteCheck"]>;
 
+agent/core/system-tools-context.d.ts :: InnerCallScope
+export interface InnerCallScope {
+    readonly signal?: AbortSignal;
+    readonly waitForInput?: <T>(work: Promise<T>) => Promise<T>;
+}
+
 agent/core/system-tools-context.d.ts :: SessionControlSurface
 export interface SessionControlSurface {
     listSessions(): Promise<readonly string[]>;
@@ -2321,7 +2327,7 @@ export interface SystemToolInput {
         readonly mode: SkillInvocationMode;
         readonly source?: SkillInvocationSource;
         readonly selectionReason?: string;
-    }) => Promise<SkillReceipt>;
+    } & InnerCallScope) => Promise<SkillReceipt>;
     readonly findSkills?: (input: {
         readonly query?: string;
         readonly limit?: number;
@@ -2340,7 +2346,7 @@ export interface SystemToolInput {
     }>;
     readonly runScript?: (input: {
         readonly script: CodeScript;
-    }) => Promise<CodeRun>;
+    } & InnerCallScope) => Promise<CodeRun>;
     readonly orchestration?: SessionControlSurface;
     readonly board?: TaskBoardSurface;
     readonly fetchPage?: (url: string) => Promise<{
