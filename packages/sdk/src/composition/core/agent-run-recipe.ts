@@ -248,9 +248,15 @@ export function freezeAgentRecipe(
   };
 
   // 一、冻住这一轮的配方：模式、工具名单、出网、工作目录，全求交。
-  const available = systemTools
-    .filter((tool) => tool.available)
-    .map((tool) => tool.name);
+  /*
+   * 这一跑够得着的全部工具名：系统闭集里可用的 + 目录里这条会话看得见的（插件 / 包 / MCP）+ 动态工具。
+   * 开始名单、技能目录、授权核对都认这一份；只认系统工具的话，要插件或 MCP 工具的技能整个隐身。
+   */
+  const available = [
+    ...systemTools.filter((tool) => tool.available).map((tool) => tool.name),
+    ...tools.list().map((entry) => entry.name).filter(visibleHere),
+    ...dynamicTools.map((entry) => entry.registration.name),
+  ];
   /*
    * 档案那一层的默认要在冻之前拿到——**回落链是「这一次 → 档案 →
    * Runtime」，每层只能更窄**，所以冻的时候三层都得在手上。
@@ -312,11 +318,7 @@ export function freezeAgentRecipe(
     ...(installed === undefined || installed.roster.planFirst ? {} : { defaultMode: "build" as const }),
     defaultWallClockMs: config.agent.maxWallClockMs,
     networkCeiling: input.network ?? DENY_ALL,
-    availableToolNames: [
-      ...available,
-      ...tools.list().map((entry) => entry.name).filter(visibleHere),
-      ...dynamicTools.map((entry) => entry.registration.name),
-    ],
+    availableToolNames: available,
     available: {
       skillNames: skillSnapshot
         .catalog({ capabilities: available })
@@ -345,9 +347,7 @@ export function freezeAgentRecipe(
     ...(collaboration === undefined ? {} : { collaboration }),
   });
 
-  const dynamicNames = dynamicTools.map((entry) => entry.registration.name);
-  if (grants !== undefined && grants.toolNames.some((name) => !isToolAllowed(startSnapshot, name) ||
-      ![...available, ...tools.list().filter((entry) => visibleHere(entry.name)).map((entry) => entry.name), ...dynamicNames].includes(name))) {
+  if (grants !== undefined && grants.toolNames.some((name) => !isToolAllowed(startSnapshot, name) || !available.includes(name))) {
     throw createPrologueError("AGENT_START_INVALID", "Run grants may name only tools available to this Run.");
   }
   const { resolved, runMemory } = freezeAgentMemory(scope, launch, withDynamicFingerprint(startSnapshot, dynamicTools), config);

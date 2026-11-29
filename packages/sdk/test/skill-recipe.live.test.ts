@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createRuntime, type ModelEvent, type Recipe, type Runtime } from "../src/index.js";
+import { createRuntime, type DynamicTool, type ModelEvent, type PolicyRule, type Recipe, type Runtime } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
@@ -31,6 +31,14 @@ async function run(options: {
   readonly recipe: Recipe;
   readonly tools?: readonly string[];
   readonly mode?: "inline" | "fork";
+  readonly rules?: readonly PolicyRule[];
+  /** 内层一步落到等人上时怎么答。 */
+  readonly approve?: "allow" | "deny";
+  /** 这一跑带的动态工具，和超过几件就延后形状。 */
+  readonly dynamic?: readonly DynamicTool[];
+  readonly deferBeyond?: number;
+  readonly requiresCapabilities?: readonly string[];
+  readonly skillNames?: readonly string[];
 }): Promise<readonly ModelEvent[]> {
   const runtime: Runtime = await createRuntime({
     app: APP,
@@ -46,9 +54,10 @@ async function run(options: {
     preset: "local-agent",
     network: { model: true },
     posture: { sandbox: "workspace-write" },
-    rules: [
+    rules: options.rules ?? [
       { source: "user" as const, effect: "allow" as const, match: { what: "tool" as const } },
     ],
+    ...(options.deferBeyond === undefined ? {} : { config: { tool: { deferToolSchemasBeyond: options.deferBeyond } } }),
   });
   const grant = await runtime.workspace.authorize({ path: "/project" });
   runtime.skills.register({
@@ -58,6 +67,7 @@ async function run(options: {
     shape: "bounded",
     tools: [...(options.tools ?? ["read"])],
     recipe: options.recipe,
+    ...(options.requiresCapabilities === undefined ? {} : { requiresCapabilities: [...options.requiresCapabilities] }),
   });
   const cred = await runtime.credentials.write({
     label: "k",
@@ -74,11 +84,20 @@ async function run(options: {
       credentialRef: cred.ref,
       messages: [{ role: "user", text: "跑那份配方" }],
     },
-    agent: { idempotencyKey: `r-${Math.random()}`.replace(".", "-"), mode: "build" },
+    agent: {
+      idempotencyKey: `r-${Math.random()}`.replace(".", "-"),
+      mode: "build",
+      ...(options.skillNames === undefined ? {} : { skillNames: [...options.skillNames] }),
+    },
+    ...(options.dynamic === undefined ? {} : { tools: [...options.dynamic] }),
   });
   await new Promise<void>((resolve) => {
     started.subscribe((event) => {
       seen.push(event);
+      if (event.type === "awaiting-approval" && options.approve !== undefined) {
+        void runtime.readClock().then((at) =>
+          runtime.effects.pendings.answer(event.pendingRef, { kind: "effect-approval", answer: options.approve! }, at));
+      }
       if (["completed", "failed", "cancelled"].includes(event.type)) {
         resolve();
       }
@@ -124,6 +143,61 @@ describe("有限配方真的跑起来", () => {
     // **第一步的结果一个字都没有**——整份拒绝，不是跑一半。
     expect(text).not.toContain("一\n");
     expect(text).not.toContain("read-a:");
+  }, 40_000);
+
+  it("**配方里一步要人批时停下来等**：批了接着跑，不当成未授权崩掉", async () => {
+    const seen = await run({
+      recipe: {
+        steps: [
+          { id: "read-a", tool: "read", args: { path: "a.ts" } },
+          { id: "copy", tool: "write", args: { path: "copy.ts", text: "x" } },
+        ],
+      },
+      tools: ["read", "write"],
+      rules: [
+        { source: "user", effect: "allow", match: { what: "tool" } },
+        { source: "user", effect: "ask", kinds: ["mutate-local"] },
+      ],
+      approve: "allow",
+    });
+    const text = results(seen);
+    expect(seen.some((event) => event.type === "awaiting-approval")).toBe(true);
+    expect(text).toContain("copy");
+    expect(text).not.toContain("EFFECT_NOT_AUTHORIZED");
+    expect(text).not.toContain("failed");
+  }, 40_000);
+
+  it("**延后了形状的动态工具在技能里照样看得见**：目录、权限岛、配方步骤都认这一跑的全部授权工具", async () => {
+    let looked = 0;
+    const lookup: DynamicTool = {
+      registration: {
+        name: "lookup-order",
+        version: "1",
+        description: "Look up one order.",
+        parameters: { type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false },
+        effectKind: "safe-read",
+        timeoutMs: 5_000,
+        idempotency: "pure",
+      },
+      run: async () => {
+        looked += 1;
+        return { text: "order 7: shipped" };
+      },
+    };
+    const seen = await run({
+      recipe: { steps: [{ id: "find", tool: "lookup-order", args: { id: "7" } }] },
+      tools: ["lookup-order"],
+      dynamic: [lookup],
+      deferBeyond: 1,
+      // 技能目录按这一跑的全部工具过滤：要这件动态工具的技能也点得了名。
+      requiresCapabilities: ["lookup-order"],
+      skillNames: ["batch"],
+    });
+    const text = results(seen);
+    expect(seen.some((event) => event.type === "failed")).toBe(false);
+    expect(text).not.toContain("SKILL_PERMISSION_ESCALATION");
+    expect(text).toContain("order 7: shipped");
+    expect(looked).toBe(1);
   }, 40_000);
 
   it("**派不出子 Agent**：`fork` 模式当场拒绝", async () => {

@@ -24,6 +24,9 @@ async function run(options: {
   readonly rules?: readonly unknown[];
   /** 这一次 Run 只开放这几件。不给就是全开。 */
   readonly toolNames?: readonly string[];
+  /** 内层一步落到等人上时怎么答。不给就不答。 */
+  readonly approve?: "allow" | "deny";
+  readonly seen?: ModelEvent[];
 }): Promise<string> {
   const runtime = await createRuntime({
     app: APP,
@@ -43,7 +46,7 @@ async function run(options: {
     label: "k",
     secret: { plaintext: new TextEncoder().encode("sk-x") },
   });
-  const seen: ModelEvent[] = [];
+  const seen: ModelEvent[] = options.seen ?? [];
   const { run: started } = await runtime.startAgentRun({
     session: await runtime.sessions.create(),
     rootRef: grant.ref,
@@ -63,6 +66,10 @@ async function run(options: {
   await new Promise<void>((resolve) => {
     started.subscribe((event) => {
       seen.push(event);
+      if (event.type === "awaiting-approval" && options.approve !== undefined) {
+        void runtime.readClock().then((at) =>
+          runtime.effects.pendings.answer(event.pendingRef, { kind: "effect-approval", answer: options.approve! }, at));
+      }
       if (["completed", "failed", "cancelled"].includes(event.type)) {
         resolve();
       }
@@ -153,6 +160,47 @@ describe("一段脚本代替几个来回", () => {
      */
     expect(text).toContain("failed at two");
     expect(text).toContain("only an authorized effect may be dispatched");
+    expect(text).toContain("were not undone");
+  }, 40_000);
+
+  it("**内层一步要人批时停下来等**：发同一种等人事件，批了接着跑，不当成未授权崩掉", async () => {
+    const seen: ModelEvent[] = [];
+    const text = await run({
+      script: {
+        steps: [
+          { id: "one", call: "read", args: { path: { literal: "a.ts" } } },
+          { id: "two", call: "write", args: { path: { literal: "copy.ts" }, text: { from: "one" } } },
+        ],
+      },
+      rules: [
+        { source: "user" as const, effect: "allow" as const, match: { what: "tool" as const } },
+        { source: "user" as const, effect: "ask" as const, kinds: ["mutate-local" as const] },
+      ],
+      approve: "allow",
+      seen,
+    });
+    expect(seen.some((event) => event.type === "awaiting-approval")).toBe(true);
+    expect(text).toContain("two (write)");
+    expect(text).not.toContain("failed");
+    expect(text).not.toContain("EFFECT_NOT_AUTHORIZED");
+  }, 40_000);
+
+  it("**内层一步被拒**：停在那一步，说清是人拒的，前面的不回滚", async () => {
+    const text = await run({
+      script: {
+        steps: [
+          { id: "one", call: "read", args: { path: { literal: "a.ts" } } },
+          { id: "two", call: "write", args: { path: { literal: "copy.ts" }, text: { literal: "x" } } },
+        ],
+      },
+      rules: [
+        { source: "user" as const, effect: "allow" as const, match: { what: "tool" as const } },
+        { source: "user" as const, effect: "ask" as const, kinds: ["mutate-local" as const] },
+      ],
+      approve: "deny",
+    });
+    expect(text).toContain("一 TODO");
+    expect(text).toContain("failed at two");
     expect(text).toContain("were not undone");
   }, 40_000);
 

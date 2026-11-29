@@ -16,7 +16,7 @@ import { sessionControlSurface, skillInvoker } from "./surfaces.js";
 import { skillToolsFor } from "../../agent/core/index.js";
 import { createSystemToolRunner } from "../../agent/core/index.js";
 import type { AfterWriteCheckAbout } from "../../agent/core/index.js";
-import { packToMessages } from "../../agent/core/index.js";
+import { awaitingEventsTo, packToMessages } from "../../agent/core/index.js";
 import { type ToolRunner, FIND_TOOLS_MAX, findDeferredTools, runCodeScript } from "../../tool/core/index.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
 
@@ -38,7 +38,6 @@ export function wireToolRunner(
     | "resources"
     | "effects"
     | "workspace"
-    | "systemTools"
     | "speaks"
     | "runtimeToolRunner"
     | "mcp"
@@ -73,10 +72,9 @@ export function wireToolRunner(
     | "frozen"
     | "lineageDepth"
     | "mutator"
-    | "visibleCatalog"
     | "ceilingTools"
     | "splitSpecs"
-    | "toolSpecs"
+    | "available"
     | "promptMessages"
     | "packFor"
     | "assembledContext"
@@ -91,17 +89,19 @@ export function wireToolRunner(
   runCells: RunCells,
 ): Pick<AgentLaunch, "runSignal" | "executor" | "packed"> {
   const {
-    input, posture, runtimeConfig, assembly, resources, effects, workspace, systemTools, speaks,
+    input, posture, runtimeConfig, assembly, resources, effects, workspace, speaks,
     runtimeToolRunner, mcp, callMcpTool, subagentRegistry, knownSessions, delivery, clockMs,
     background, waits, lineageOf, characters, sessionDeps, sharedSystemToolDeps,
   } = scope;
   const {
     rootRef, session, start, runTool, history, noWorkspace, appMode, rootless, installed, dynamicTools, config,
-    skillSnapshot, frozenWorkspaces, frozen, lineageDepth, mutator, visibleCatalog, ceilingTools,
-    splitSpecs, toolSpecs, promptMessages, packFor, assembledContext, splitPack, control, inputHandling,
+    skillSnapshot, frozenWorkspaces, frozen, lineageDepth, mutator, ceilingTools, available,
+    splitSpecs, promptMessages, packFor, assembledContext, splitPack, control, inputHandling,
     evidence, todo, invoker, dispatchChild,
   } = launch;
   const dynamicByName = new Map(dynamicTools.map((one) => [one.registration.name, one]));
+  /** 这一跑授权的全部工具名（`splitSpecs().all`：系统 + 插件 / 包 / MCP + 动态，含延后的），每轮现算；脚本和技能都认它。 */
+  const authorizedToolNames = (): readonly string[] => splitSpecs().all.map((one) => one.name);
 
   /** A wait on this run's own step, written on the board and in the registry before the run is told it may yield. */
   const armStepWait = async (arrangement: { readonly on: readonly WaitCondition[]; readonly mode: "all" | "any"; readonly until: "success" | "settled";
@@ -129,6 +129,8 @@ export function wireToolRunner(
    * 没法被引用。
    */
   const runSignal: { current: AbortSignal | undefined } = { current: undefined };
+  /** 脚本和配方里的每一步落到等人上时和循环一样**停下来等**、发同一种事件，不把询问读成拒绝。 */
+  const innerAwaiting = awaitingEventsTo((event) => runCells.emitToRun?.(event));
   const dynamicChecker = dynamicTools.find((one) => one.afterWriteCheck === true);
   const declaredChecker = installed?.pack.tools.find((one) => one.afterWriteCheck === true);
   const checkerReg = dynamicChecker?.registration ?? (declaredChecker !== undefined && !noWorkspace &&
@@ -467,7 +469,7 @@ export function wireToolRunner(
       runScript: async ({ script }) =>
         runCodeScript({
           script,
-          allowed: toolSpecs().map((tool) => tool.name),
+          allowed: authorizedToolNames(), // 含延后只列名字的：模型能直呼的，脚本也点得到。
           run: async ({ tool, args }) => {
             const result = await invoker.invoke({
               request: { name: tool, args },
@@ -475,6 +477,7 @@ export function wireToolRunner(
               recheck: () => true,
               recheckInput: () => !control.shouldStop() && runSignal.current?.aborted === false,
               ...(runSignal.current === undefined ? {} : { signal: runSignal.current }),
+              ...innerAwaiting,
               now: await scope.runtime.readClock(),
             });
             return typeof result === "string" ? result : JSON.stringify(result);
@@ -482,20 +485,17 @@ export function wireToolRunner(
           // **单调读数**：墙钟往回跳一下就能让超时的脚本又「没超」。
           now: async () => (await scope.runtime.readClock()).monotonicMs,
         }),
-      ...skillToolsFor({ skills: skillSnapshot, frozen, autoSelect: config.skill.autoSelect, capabilities: () => systemTools.filter((tool) => tool.available).map((tool) => tool.name) }),
+      ...skillToolsFor({ skills: skillSnapshot, frozen, autoSelect: config.skill.autoSelect, capabilities: () => available }),
       invokeSkill: skillInvoker({
         skills: skillSnapshot,
         assertRootTrusted: (ref, what) => workspace.assertTrusted(ref, what),
         /*
-         * 权限岛跟普通工具同一套谓词：`toolSpecs()` 每一轮现算，
-         * 接管换角色之后下一句 invoke 看见的是新名单。目录隔离仍
-         * 走开跑时冻住的 `visibleHere`，不另开一本。
+         * 权限岛跟普通工具同一份名单：`authorizedToolNames()` 每一轮现算（含延后的），
+         * 接管换角色之后下一句 invoke 看见的是新名单。Host 那一层是开跑时算好的 `available`
+         * （同样走冻住的 `visibleHere`），不另开一本。
          */
-        parentTools: () => toolSpecs().map((one) => one.name),
-        hostTools: () => [
-          ...systemTools.filter((tool) => tool.available).map((tool) => tool.name),
-          ...visibleCatalog().map((one) => one.name),
-        ],
+        parentTools: authorizedToolNames,
+        hostTools: () => available,
         frozen,
         config,
         /*
@@ -513,6 +513,7 @@ export function wireToolRunner(
             recheck: () => true,
             recheckInput: () => !control.shouldStop() && runSignal.current?.aborted === false,
             ...(runSignal.current === undefined ? {} : { signal: runSignal.current }),
+            ...innerAwaiting,
             now: await scope.runtime.readClock(),
           });
           return typeof result === "string" ? result : JSON.stringify(result);

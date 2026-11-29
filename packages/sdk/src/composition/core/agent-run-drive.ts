@@ -58,6 +58,7 @@ export async function driveAgentRun(
     | "windowTokens"
     | "continueWhenCompactionFails"
     | "skillSnapshot"
+    | "available"
     | "frozen"
     | "lineageDepth"
     | "mutator"
@@ -90,7 +91,7 @@ export async function driveAgentRun(
   } = scope;
   const {
     session, rootless, config, heldCompactor, compactAboveTokens, windowTokens,
-    continueWhenCompactionFails, skillSnapshot, frozen, lineageDepth, mutator, toolSpecs, requestTools, listedToolNames,
+    continueWhenCompactionFails, skillSnapshot, available, frozen, lineageDepth, mutator, toolSpecs, requestTools, listedToolNames,
     memoryContext, tokenCounter, opening, control, inputHandling, evidence, judgeAgainstObjective, invoker, remindedSkills,
     parentIntent, runSignal, executor, packed,
   } = launch;
@@ -271,7 +272,7 @@ export async function driveAgentRun(
               if (rootless) return [];
               const seen = new Set(remindedSkills);
               const fresh = skillSnapshot
-                .catalog({ capabilities: [] })
+                .catalog({ capabilities: available }) // 同开跑时那份全部工具名，含插件 / MCP。
                 .entries.filter((entry) => !seen.has(`${entry.id}@${entry.version}`));
               for (const entry of fresh) {
                 remindedSkills.add(`${entry.id}@${entry.version}`);

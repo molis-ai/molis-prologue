@@ -32,7 +32,6 @@ import type {
   AcknowledgementTargets,
   DeferredSplit,
   DynamicTool,
-  SystemToolName,
   ToolInvoker,
   ToolRegistration,
   ToolRunner,
@@ -99,7 +98,8 @@ export interface AgentLaunch {
   readonly windowTokens: number;
   readonly continueWhenCompactionFails: boolean;
   readonly visibleHere: (name: string) => boolean;
-  readonly available: SystemToolName[];
+  /** 这一跑够得着的全部工具名（系统 + 插件 / 包 / MCP + 动态），技能目录与授权核对共用这一份。 */
+  readonly available: readonly string[];
   readonly skillSnapshot: SkillRegistry;
   readonly frozenWorkspaces: FrozenSubagentWorkspaces | undefined;
   readonly resolved: FrozenStart;
