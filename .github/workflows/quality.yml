@@ -5,10 +5,36 @@ on:
     branches: [main]
 permissions:
   contents: read
+concurrency:
+  group: quality-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  quality:
-    runs-on: macos-latest
-    timeout-minutes: 30
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      rust: ${{ steps.filter.outputs.rust }}
+      docs: ${{ steps.filter.outputs.docs }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            rust:
+              - 'crates/**'
+              - 'rust-toolchain.toml'
+              - 'scripts/quality.mjs'
+              - '.github/workflows/quality.yml'
+            docs:
+              - '**/*.md'
+
+  ts:
+    needs: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       QUALITY_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
     steps:
@@ -22,9 +48,27 @@ jobs:
         with:
           node-version: 24.14.0
           cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm quality:ts
+      - run: pnpm quality:consumer
+      - if: needs.changes.outputs.docs == 'true'
+        run: pnpm quality:docs
+
+  rust:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.14.0
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: 1.96.0
           components: rustfmt, clippy
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm quality
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates -> target
+      - run: node scripts/quality.mjs rust
