@@ -274,7 +274,7 @@ Agent 先基于读取到的内容生成变更提案和 Diff。Host 应用前验�
 
 测试断言公开输入、输出、事件、状态变化、副作用和回执。source/AST 检查只用于依赖方向、公开 exports 和硬安全禁令，不替代产品行为。
 
-**公开面是快照守着的。** `package.json` 的 `exports` 列出的每个入口，其导出的名字和种类写在 `packages/sdk/test/__snapshots__/public-surface.txt`；增删改名都要有意更新（`pnpm exec vitest run packages/sdk/test/public-surface.test.ts -u`）。`Runtime` 句柄的成员分三档——A 有真实消费者、B 公开能力暂无消费者、C 基础设施 / 诊断回显（成员上标 `@internal`，不是稳定的 App 合同）；新增成员要在 `public-surface.test.ts` 里表态归哪一档，漏了就红。 快照里带 `[experimental]` 的名字（没有真实消费者、或没接到 Runtime 上）不承诺稳定，见 [`packages/sdk/README.md`](../../packages/sdk/README.md)。
+**公开面是快照守着的。** 唯一权威是 `scripts/public-api.mjs`：`package.json` 的 `exports` 列出的每个入口，其导出名与完整 `.d.ts` 类型形状写在 `packages/sdk/test/public-api.snapshot.txt`；增删改名或改形状都要有意更新（`pnpm quality:api:update`）。`Runtime` 句柄上标 `@internal` 的成员是基础设施 / 诊断回显，不是稳定的 App 合同；没有真实消费者的 experimental 名字不承诺稳定，见 [`packages/sdk/README.md`](../../packages/sdk/README.md)。
 
 `Archive/` 已于 `#136` 移出工作树（需对照历史行为时按 Git 历史检索），永不迁回或进入 build、typecheck、test、package 或发布输入。
 

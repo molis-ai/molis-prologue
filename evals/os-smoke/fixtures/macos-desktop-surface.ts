@@ -12,7 +12,7 @@ import {
   type UiAssessment,
   type UiReadiness,
   type UiSurface,
-} from "../../src/index.js";
+} from "../../../packages/sdk/src/index.js";
 
 /**
  * **一台真的 macOS 桌面驱动。**

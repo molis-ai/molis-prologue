@@ -1,5 +1,9 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createRuntime, type Guardrail, type ModelEvent } from "../src/index.js";
+import { createNodeHost } from "../src/node.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
@@ -93,6 +97,89 @@ describe("槽状态和真正跑的东西对得上吗", () => {
     // 回退那一份是空名单，所以不该有任何绊停。
     expect(seen.some((e) => e.type === "tripped")).toBe(false);
   }, 20_000);
+});
+
+/*
+ * App 显式关掉一槽：挂着的实现一次都不调，用到它的那一步照实报不可用，不回落到内置。
+ */
+describe("显式关掉的槽：零调用，照实报不可用", () => {
+  const boot = (slots: Record<string, unknown>, host?: ReturnType<typeof createNodeHost>) =>
+    createRuntime({
+      app: APP,
+      host: host ?? createMemoryHost({ script: { turns: [says("hi")] }, files: {} } as never),
+      preset: "local-agent",
+      network: { model: true },
+      posture: { sandbox: "workspace-write" },
+      slots: slots as never,
+    });
+
+  it("tool-executor：带工作区开跑在入口失败，执行器零调用", async () => {
+    let calls = 0;
+    const runtime = await boot({
+      "tool-executor": { implementation: "mine", version: "1", disabled: true, impl: async () => { calls += 1; return "x"; } },
+    });
+    expect(runtime.assembly.slots["tool-executor"].state).toBe("disabled");
+    const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+    const grant = await runtime.workspace.authorize({ path: "/project" });
+    await expect(
+      runtime.startAgentRun({
+        session: await runtime.sessions.create(),
+        rootRef: grant.ref,
+        start: { protocol: "openai-compatible", endpoint: "https://api.example.com/v1/chat/completions", model: "m", credentialRef: cred.ref, messages: [{ role: "user", text: "go" }] },
+        agent: { idempotencyKey: "disabled-executor", mode: "build" },
+      }),
+    ).rejects.toMatchObject({ code: "RUNTIME_MODULE_UNAVAILABLE" });
+    expect(calls).toBe(0);
+    await runtime.shutdown();
+  });
+
+  it("document-parser：解析报不可用，解析器零调用", async () => {
+    // 真读得到文件的 Host：不然没走到解析器那一步，零调用就不说明什么。
+    const project = mkdtempSync(join(tmpdir(), "slot-parse-"));
+    const store = mkdtempSync(join(tmpdir(), "slot-parse-store-"));
+    writeFileSync(join(project, "report.pdf"), "%PDF-1.4\n");
+    let calls = 0;
+    const runtime = await boot({
+      "document-parser": {
+        implementation: "mine",
+        version: "1",
+        disabled: true,
+        impl: [{ mediaTypes: ["application/pdf"], parse: async () => { calls += 1; return { text: "x" }; } }],
+      },
+    }, createNodeHost({ storageRoot: store }));
+    expect(runtime.assembly.slots["document-parser"].state).toBe("disabled");
+    const grant = await runtime.workspace.authorize({ path: project });
+    await expect(runtime.parseDocument({ rootRef: grant.ref, path: "report.pdf" })).rejects.toMatchObject({
+      code: "RESOURCE_PARSER_UNAVAILABLE",
+    });
+    expect(calls).toBe(0);
+    await runtime.shutdown();
+    for (const dir of [project, store]) rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("exporter：一跑完整走完，导出器零调用", async () => {
+    let calls = 0;
+    const runtime = await boot({
+      exporter: { implementation: "mine", version: "1", disabled: true, impl: { export: () => { calls += 1; } } },
+    });
+    expect(runtime.assembly.slots.exporter.state).toBe("disabled");
+    const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+    const grant = await runtime.workspace.authorize({ path: "/project" });
+    const { run: started } = await runtime.startAgentRun({
+      session: await runtime.sessions.create(),
+      rootRef: grant.ref,
+      start: { protocol: "openai-compatible", endpoint: "https://api.example.com/v1/chat/completions", model: "m", credentialRef: cred.ref, messages: [{ role: "user", text: "go" }] },
+      agent: { idempotencyKey: "disabled-exporter", mode: "build" },
+    });
+    const end = await new Promise<ModelEvent>((resolve) => {
+      started.subscribe((e) => {
+        if (e.type === "completed" || e.type === "failed" || e.type === "cancelled") resolve(e);
+      });
+    });
+    expect(end.type).toBe("completed");
+    await runtime.shutdown();
+    expect(calls).toBe(0);
+  });
 });
 
 describe("App 填不了的那几槽", () => {

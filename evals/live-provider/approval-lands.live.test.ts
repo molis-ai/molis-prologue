@@ -3,11 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createNodeHost } from "../src/node.js";
-import { createRuntime, type ModelEvent, type Runtime } from "../src/index.js";
+import { createNodeHost } from "../../packages/sdk/src/node.js";
+import { createRuntime, type ModelEvent, type Runtime } from "../../packages/sdk/src/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
-const ENV_PATH = fileURLToPath(new URL("../../../.env.local", import.meta.url));
+const ENV_PATH = fileURLToPath(new URL("../../.env.local", import.meta.url));
 
 function loadKey(): string | undefined {
   const fromEnv = process.env.MINIMAX_API_KEY?.trim();
@@ -37,29 +37,30 @@ const MINIMAX = {
 type Awaiting = Extract<ModelEvent, { type: "awaiting-approval" }>;
 
 /**
- * 真实模型要一次写盘的权限，**人看到的那句话说得出是谁在要**。
+ * 人点了头之后，那一笔**在真磁盘上真的落地**。
  *
- * 这一条走真磁盘和真 Provider：等待账落在 Host 存储上，而「重启之后
- * 那排待批还认得出是谁要的」只有真的写进过磁盘才算证过。
+ * 这条路此前从未在真实 Host 上验过：live 里的审批用例全是问卷，不走
+ * 副作用授权。于是「一次动作被两层各准备一笔」这个洞一直没露出来——
+ * 内存台子上三笔审批全批完、Run 报 completed，而盘上一个字节没动。
  *
- * `retry: 2` 兜的是模型肯不肯在第一轮就调那个工具，不是兜判据——判据
- * 一旦跑到就是确定的。
+ * `retry: 2` 兜的是模型肯不肯在第一轮就调那个工具，不是兜判据。
  */
-describe.skipIf(KEY === undefined)("真实模型要权限时说得出是谁在要", { retry: 2 }, () => {
+describe.skipIf(KEY === undefined)("批准之后真磁盘上真的变了", { retry: 2 }, () => {
   let store: string;
   let project: string;
   let runtime: Runtime;
 
   beforeEach(async () => {
-    store = mkdtempSync(join(tmpdir(), "prologue-attr-store-"));
-    project = mkdtempSync(join(tmpdir(), "prologue-attr-project-"));
+    store = mkdtempSync(join(tmpdir(), "prologue-lands-store-"));
+    project = mkdtempSync(join(tmpdir(), "prologue-lands-project-"));
     runtime = await createRuntime({
       app: APP,
       host: createNodeHost({ storageRoot: store }),
       network: { model: true },
       preset: "local-agent",
       posture: { sandbox: "workspace-write" },
-      // 动外界的一律问人。**这条测的正是「问」那一刻带了什么。**
+      // 动外界的一律问人。**只写工具名这一种形状**——这正是当初把每一
+      // 次写都拒掉的那套规则。
       rules: [{ source: "user", effect: "ask", match: { what: "tool" } }],
     });
   });
@@ -69,18 +70,12 @@ describe.skipIf(KEY === undefined)("真实模型要权限时说得出是谁在�
     rmSync(project, { recursive: true, force: true });
   });
 
-  it("**问的那一刻带着角色名，落到真磁盘上也还带着**", { timeout: 180_000 }, async () => {
+  it("**点头之前零字节，点头之后文件真的在那儿**", { timeout: 180_000 }, async () => {
     const cred = await runtime.credentials.write({
       label: "minimax",
       secret: { plaintext: new TextEncoder().encode(KEY as string) },
     });
     const grant = await runtime.workspace.authorize({ path: project });
-    const guard = runtime.characters.create({
-      id: "guard",
-      name: "Guard",
-      role: "writes notes when asked",
-      tools: ["write"],
-    });
 
     const { run } = await runtime.startAgentRun({
       session: await runtime.sessions.create(),
@@ -98,11 +93,7 @@ describe.skipIf(KEY === undefined)("真实模型要权限时说得出是谁在�
           },
         ],
       },
-      agent: {
-        idempotencyKey: `attr-live-${Math.random()}`,
-        mode: "build",
-        characterRef: guard.ref,
-      },
+      agent: { idempotencyKey: `lands-live-${Math.random()}`, mode: "build" },
     });
 
     const seen: ModelEvent[] = [];
@@ -113,34 +104,47 @@ describe.skipIf(KEY === undefined)("真实模型要权限时说得出是谁在�
           resolve(event);
         }
         if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") {
-          // 一次没要权限就走到终态，说明它没调那个工具——判据没跑到。
           reject(new Error(`reached ${event.type} without asking for anything`));
         }
       });
     });
 
-    // 正题：人看到的那一刻，这句话说得出是谁在要。
-    expect(asked.character).toBe("guard");
-    // 确认之前**一个字节都没写**。
-    expect(existsSync(join(project, "note.md"))).toBe(false);
+    const note = join(project, "note.md");
+    // 点头之前**一个字节都没写**。准备阶段的副作用次数为零。
+    expect(existsSync(note)).toBe(false);
+
+    const outcome = await runtime.effects.pendings.answer(
+      asked.pendingRef,
+      { kind: "effect-approval", answer: "allow" },
+      await runtime.readClock(),
+    );
+    expect(outcome.authorized).toBe(true);
+
+    await new Promise<void>((resolve, reject) => {
+      const timer = setInterval(() => {
+        const end = seen.find(
+          (one) => one.type === "completed" || one.type === "failed" || one.type === "cancelled",
+        );
+        if (end !== undefined) {
+          clearInterval(timer);
+          if (end.type === "completed") {
+            resolve();
+          } else {
+            reject(new Error(`the run ${end.type}`));
+          }
+        }
+      }, 20);
+    });
 
     /*
-     * 真磁盘上的那份账也带着它。
+     * 正题：**盘上真的有这个文件**。
      *
-     * 这一条和内存台子上那条不是同一件事：`restorePendings` 走的是
-     * Host 存储，**归属要真的序列化过一遍**才在这里出现——人重启回来
-     * 看到的就是这一份。
+     * 不看 Run 报了什么——它之前也报 completed，而盘上什么都没有。
      */
-    const open = await runtime.restorePendings();
-    const same = open.find((one) => one.ref.id === asked.pendingRef.id);
-    expect(same?.origin?.character).toBe("guard");
-    expect(same?.origin?.run).toBe(run.ref.id);
+    expect(existsSync(note)).toBe(true);
+    expect(readFileSync(note, "utf8")).toContain("hello");
 
-    /*
-     * **这一条到此为止：它管的是「问的时候说得出是谁」。**
-     *
-     * 「点头之后那一笔真的落地」是另一册的事，在
-     * `approval-lands.live.test.ts` 里单独验。
-     */
+    // 也没在账上留下叫不醒的等待。
+    expect(await runtime.restorePendings()).toHaveLength(0);
   });
 });
