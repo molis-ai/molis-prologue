@@ -1,5 +1,7 @@
 # 输入回执（四）：任务图、待办与问题引用输入
 
+> **部分裁撤（2026-11-29）**：随 [113-7](./slimming-batch-113.md) `A-01`，下文 `acknowledge-inputs` 的三种新目标（`board-node` / `todo` / `pending`）、说明账与 `AGENT_INPUT_REF_REJECTED` 已删除，SDK 也不再往模型上下文注入 `[input id]` 编号说明。板工具的 `forInputs` / `inputs`、`ask-user` 的 `about`、问题落定事件与 `questions` 投影、待办编号保留不变；「这一跑读到」的核对改由 Agent 控制面的读到记录（`hasRead`）承担，仍报 `AGENT_INPUT_NOT_READ`。
+
 > 状态：工程通过（2026-10-13；内存 Host 公开入口 19 条、真实 Node Host（含 SIGKILL）2 条、干净包消费者与变异验证通过；真实 Provider、消费 App 生产入口、用户实操未跑；SDK 全量见验收记录）。合同写于 2026-10-12。队列项：[控制：停止、转向、排队](../product/requirements/engines/agent/control.md)「输入回执」第 5 条（任务引用输入）。前三刀 [补充有身份、读到有回执](steer-receipts.md)（S1）、[会话级持久排队](input-queue.md)（S2）、[处理说明与有界提醒](input-handling.md)（S3）是本刀的基础，不重复。字段形状来自 [任务图统一协作](taskboard-collaboration.md)（P1 冻结）的跨线决定 X1、X3 与 P2a；本刀只写**谁把输入引用写进去、怎么核**，不改那几个字段的形状。来源：消费 App Molis Work 输入回执需求书 §3.4、§6.1 第 7、8 项，统筹 2026-10-12 的分工（S4 负责写入路径、`acknowledge-inputs` 的新目标、`pending.about` 与问题落定事件；Molis 投影等 D7）。
 
 > 基点（2026-10-12，统筹定）：`feature/input-receipts-s4` 从 P2a `b160a162`（父 = main `82488fa0`，含 S1–S3 与 P1 合同）切出；P2a 合入 main 后再合一次 main。P2 的其余部分并行做，交界见「与 P2 的交界」。

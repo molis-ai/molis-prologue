@@ -8,6 +8,7 @@ export {
   type OwnerScope,
   type PrologueError,
   type PrologueErrorCode,
+  type ProviderReason,
   type RuntimeIdentity,
   type SecretIngress,
 } from "../core/index.js";

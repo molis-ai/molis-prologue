@@ -22,7 +22,7 @@ const MAX_STOP_HOLDS = 2;
  * 同步的：这里没有任何一步要等。
  */
 export function settleReply(scope: LoopScope, turnState: TurnState): TurnStep {
-  const { input, state, breaker, history, done, emitUnexecuted, stopIfHalted } = scope;
+  const { input, state, repeats, history, done, emitUnexecuted, stopIfHalted } = scope;
   /**
    * 这一轮能调哪些工具。提升明文调用时按它认名字。
    *
@@ -70,7 +70,7 @@ export function settleReply(scope: LoopScope, turnState: TurnState): TurnStep {
     state.turn -= 1;
     return "next";
   }
-  breaker.noteText(turnState.turnText);
+  repeats.noteText(turnState.turnText);
   if (turnState.pending.length < 1 && turnState.turnText.length > 0) {
     /*
      * **明文工具调用先提升，再当成回答。**
@@ -196,10 +196,6 @@ export async function concludeAnswer(scope: LoopScope, turnState: TurnState): Pr
    * 放在输出护栏之后、`completed` 之前：护栏管的是「这段话能不能
    * 放出去」，目标管的是「这一趟能不能结束」。护栏绊了就已经是
    * 终态，轮不到这里。
-   *
-   * 和熔断的分工：熔断管「出错太多要停」，这一册管「没做完不许
-   * 停」。**熔断优先**——它在回合开头就返回了，根本走不到这儿，
-   * 而一个原地打转的循环不该因为目标没达成就继续转。
    */
   const verdict = await input.guards.objective?.check();
   if (verdict !== undefined && verdict.giveUp) {
@@ -248,20 +244,6 @@ export async function concludeAnswer(scope: LoopScope, turnState: TurnState): Pr
       input.run.emit({ type: "model-response-repair", reason: "stop-held" });
       return "next";
     }
-  }
-  /*
-   * **读到了却没说明的输入，收工前挡一次**（`holdFinish` 打开时）。放在收工钩子之后：钩子管 App 自己的
-   * 收工条件，这一条管「人中途说的话被说明了没有」。受提醒上限约束，到上限必须放行；只在还剩轮次时挡——
-   * 挡掉最后一轮会把一次本来完成的跑变成轮次耗尽，等于用一句声明改写了结局。挡了也不是失败，
-   * 模型说明了（或挡满了）照常 `completed`。
-   */
-  const unacknowledged = state.turn + 1 < input.recipe.frozen.maxTurns ? input.guards.inputHandling?.holdFinish() : undefined;
-  if (unacknowledged !== undefined) {
-    history.push({ kind: "text", role: "assistant", text: turnState.turnText, source: "assistant" });
-    input.guards.control.noteReplyKept(turnState.callId);
-    history.push(runtimePromptRecord(unacknowledged, "runtime:input-unacknowledged"));
-    input.run.emit({ type: "model-response-repair", reason: "input-unacknowledged" });
-    return "next";
   }
   /*
    * **收工那一刻提一次候选。**

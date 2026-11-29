@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assertScope, createRuntime, narrowestMatch, type ObservationKind, type PrologueError, type SurfaceKind, type UiAction, type UiControl, type UiSurface, redactSurfaceError } from "../src/index.js";
+import { assertScope, createRuntime, freezeRules, narrowestMatch, type ObservationKind, type PrologueError, type SurfaceKind, type UiAction, type UiControl, type UiSurface, redactSurfaceError } from "../src/index.js";
 import { createUiControl } from "../src/experimental.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
@@ -927,9 +927,36 @@ describe("驱动报的 scope 得是粗粒度的那一个", () => {
     expect(fail(() => assertScope("browser", raw)).code).toBe("UI_SCOPE_INVALID");
   });
 
-  it("**浏览器：正好是 origin 才收**", () => {
+  it("**浏览器：origin 收下**，同一 origin 的别种写法归一化成规范形而不是拒", () => {
     expect(assertScope("browser", "https://example.com")).toBe("https://example.com");
     expect(assertScope("browser", "https://example.com:8443")).toBe("https://example.com:8443");
+    expect(assertScope("browser", " https://example.com ")).toBe("https://example.com");
+    expect(assertScope("browser", "https://example.com/")).toBe("https://example.com");
+    expect(assertScope("browser", "HTTPS://Example.COM:443")).toBe("https://example.com");
+    expect(assertScope("browser", " about:blank\n")).toBe("about:blank");
+  });
+
+  it("**浏览器：带凭据的照样拒**——不能让账号口令跟着声明进安装摘要，空的那一段也算", () => {
+    expect(fail(() => assertScope("browser", "https://user:secret@example.com")).code).toBe("UI_SCOPE_INVALID");
+    expect(fail(() => assertScope("browser", "https://:@a.com")).code).toBe("UI_SCOPE_INVALID");
+    expect(fail(() => assertScope("browser", "https://@a.com")).code).toBe("UI_SCOPE_INVALID");
+  });
+
+  it("**浏览器：主机名末尾的点去掉**——`example.com.` 和 `example.com` 是同一台", () => {
+    expect(assertScope("browser", "https://example.com.")).toBe("https://example.com");
+    expect(assertScope("browser", "https://example.com.:8443/")).toBe("https://example.com:8443");
+  });
+
+  it("**规则那一侧的浏览器 scope 冻结时用同一个归一化**，写法不同也认得上", () => {
+    const [rule] = freezeRules([
+      { source: "user", effect: "deny", match: { what: "surface", surface: "browser", scope: "HTTPS://Bank.example./" } },
+    ]);
+    expect(rule?.match).toEqual({ what: "surface", surface: "browser", scope: "https://bank.example" });
+    const [untyped] = freezeRules([{ source: "user", effect: "deny", match: { what: "surface", scope: "https://Bank.example:443" } }]);
+    expect(untyped?.match).toEqual({ what: "surface", scope: "https://bank.example" });
+    const [desktop] = freezeRules([{ source: "user", effect: "deny", match: { what: "surface", surface: "desktop", scope: "com.Apple.Notes" } }]);
+    expect(desktop?.match).toEqual({ what: "surface", surface: "desktop", scope: "com.Apple.Notes" });
+    expect(fail(() => freezeRules([{ source: "user", effect: "deny", match: { what: "surface", surface: "browser", scope: "https://bank.example/pay?token=x" } }])).code).toBe("UI_SCOPE_INVALID");
   });
 
   it("**浏览器：还没打开网站的空白页报 `about:blank`**，别的 about: 页不收", () => {

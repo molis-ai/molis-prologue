@@ -7,6 +7,7 @@ export interface CallRecord {
   dispatched: boolean;
   retryable: boolean;
   retryAfterMs: number | undefined;
+  unanswered?: boolean;
   abort: (() => void) | undefined;
   readonly timeoutMs: number;
   dispatchWait?: { readonly deadlineMs: number; readonly reject: (error: unknown) => void };

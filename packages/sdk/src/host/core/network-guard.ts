@@ -1,4 +1,4 @@
-import { createPrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, type ProviderReason } from "../../kernel/core/index.js";
 
 /**
  * 出网通道。三类不能互相冒充：放行了模型不等于放行了网页。
@@ -262,4 +262,37 @@ export function checkRedirectTarget(
     );
   }
   return next;
+}
+
+/**
+ * 读对方拒绝正文的上限：只够归类，不够搬运。读满就停，剩下的直接 `cancel()`。
+ */
+export const PROVIDER_REJECTION_READ_BYTES = 4096;
+
+/** 先排的先判：溢出最具体，`is not supported` 这类最泛，放在最后。 */
+const PROVIDER_REASON_PHRASES: readonly (readonly [ProviderReason, readonly string[]])[] = [
+  ["context-overflow", [
+    "context_length_exceeded", "context length", "context window", "maximum context",
+    "prompt is too long", "input is too long", "too many tokens", "maximum number of tokens",
+  ]],
+  ["model-not-found", ["model_not_found", "model not found", "unknown model", "no such model", "invalid model"]],
+  ["quota-exceeded", ["insufficient_quota", "exceeded your current quota", "quota exceeded", "credit balance", "billing"]],
+  ["auth-invalid", ["invalid_api_key", "invalid api key", "incorrect api key", "api key not valid", "authentication_error", "permission_denied", "unauthorized"]],
+  ["param-unsupported", [
+    "unsupported_parameter", "unsupported parameter", "unsupported_value", "unknown parameter",
+    "unrecognized request argument", "extra inputs are not permitted", "is not supported",
+  ]],
+];
+
+/**
+ * 把对方一小截拒绝文字归进闭集 `ProviderReason`。**只在本机判**，交出去的只有标签；
+ * 归不进来就是 `undefined`——不把一次普通的 400 猜成溢出，否则一次抖动就会压掉半段历史。
+ */
+export function classifyProviderRejection(text: string): ProviderReason | undefined {
+  const said = text.slice(0, PROVIDER_REJECTION_READ_BYTES).toLowerCase();
+  for (const [reason, phrases] of PROVIDER_REASON_PHRASES) {
+    if (phrases.some((phrase) => said.includes(phrase))) return reason;
+  }
+  // OpenAI 那句「The model `x` does not exist」：模型名夹在中间，单靠短语对不上。
+  return /\bmodel\b[^.]{0,120}\bdoes not exist\b/.test(said) ? "model-not-found" : undefined;
 }

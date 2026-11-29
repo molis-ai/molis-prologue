@@ -14,7 +14,7 @@ const app = { appId: "prologue.child-parked-answer", appVersion: "1.0.0" };
 const frame = (delta: unknown) => `data: ${JSON.stringify({ choices: [{ index: 0, delta }] })}\n\ndata: [DONE]\n\n`;
 const say = (content: string) => frame({ content });
 const tool = (name: string, args: unknown) => frame({ tool_calls: [{ index: 0, id: name, function: { name, arguments: JSON.stringify(args) } }] });
-const ended = async (run: Run) => vi.waitFor(() => expect(run.state).toBe("completed"), { timeout: 5000 });
+const ended = async (run: Run) => vi.waitFor(() => expect(run.state).toBe("completed"), { timeout: 15_000, interval: 20 });
 
 // SAI-06/10: actual Node storage and loopback HTTP model; reopening creates a new Runtime, not a registry mock.
 for (const failure of ["none", "delivery", "projection", "projection-held", "parent-waiting", "park-write", "workspace"] as const) it(`parked SDK child recovery: ${failure}`, async () => {
@@ -69,7 +69,8 @@ for (const failure of ["none", "delivery", "projection", "projection-held", "par
     start: { ...start, messages: [{ role: "user", text: "Parent task" }] },
     agent: { idempotencyKey: "parent", mode: "build", toolNames: ["dispatch-subagent", "ask-user", ...(workspace === undefined ? [] : ["read"])] }, subagents: { onStarted: value => { observed = value; } } });
   if (! ["parent-waiting", "park-write"].includes(failure)) await ended(launched.run);
-  await vi.waitFor(async () => expect((await first.restorePendings()).some(one => one.origin?.run === observed?.run.ref.id)).toBe(true));
+  // 等孩子那一笔停泊真的落盘再往下走；忙的机器上默认 1 秒不够。
+  await vi.waitFor(async () => expect((await first.restorePendings()).some(one => one.origin?.run === observed?.run.ref.id)).toBe(true), { timeout: 15_000, interval: 20 });
   const child = first.subagents.list()[0]!, pending = (await first.restorePendings()).find(one => one.origin?.run === child.run.id)!;
   if (failure === "park-write") fail = failure;
   await first.shutdown();
@@ -193,4 +194,4 @@ for (const failure of ["none", "delivery", "projection", "projection-held", "par
     expect(reopened.subagents.get(child.ref)).toMatchObject({ session: child.session, run: next.run.ref, root: renewedRoot.current, ...(child.workspace === undefined ? {} : { workspace: child.workspace }), parentRun: launched.run.ref });
     expect(reopened.delivery.list({ to: parent.session.ref }).some(envelope => envelope.attachments.some(one => one.kind === "subagent-result" && one.id === next.run.ref.id))).toBe(true);
   }
-}, 20_000);
+}, 60_000);

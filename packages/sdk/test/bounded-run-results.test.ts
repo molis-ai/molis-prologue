@@ -22,7 +22,7 @@ it("collects committed synchronous replay once, preserving unknown usage and the
   expect(f.detached).toBe(1); expect(f.cancelled).toBe(0);
 });
 
-it.each(["cancelled", "tripped", "circuit-tripped", "failed"] as const)("retains %s instead of returning apparent success", async state => {
+it.each(["cancelled", "tripped", "failed"] as const)("retains %s instead of returning apparent success", async state => {
   const terminal = { type: state } as ModelEvent;
   const f = replay([terminal]);
   expect((await collectRun(f.run, options())).state).toBe(state);

@@ -20,7 +20,7 @@ function observe(run: Run, onEvent?: (event: ModelEvent) => void): Promise<Model
     run.subscribe(event => {
       events.push(event);
       onEvent?.(event);
-      if (["completed", "failed", "cancelled", "circuit-tripped"].includes(event.type)) resolve(events);
+      if (["completed", "failed", "cancelled", "tripped"].includes(event.type)) resolve(events);
     });
   });
 }

@@ -13,7 +13,7 @@
    - `remove`（墓碑）与 `purge` 清空 `revisions` 与 `prunedThroughVersion`，不残留历史正文。
 2. **版本化导出与有界批量导入 v2（MEM-11）：**
    - `MEMORY_EXPORT_VERSION = 2`：每条导出项携带 `key`、脱敏后的结构化 `meta`（含 `classification`、`namespace`、`kind`、`source`、`basis`、`appliesWhen`、`evidence`；不含跨机无效的 `sessionRef` 与旧 `appliesWhen.goals`）及 `state`（`active` / `paused` / `disabled` 及其脱敏原因）。
-   - `assertPackageUsable` 与 `importMemories` 只接受 `version: 2`，未知版本（含 v1）整包拒绝，零兼容读取；写前统一检查 `maxEntries`（或 `limits.maxEntries`）与全量内容门，超界或任意条目不合法时零写入。
+   - `assertPackageUsable` 与 `importMemories` 只接受 `version: 2`，未知版本（含 v1）整包拒绝，零兼容读取；写前统一检查 `maxEntries`（或 `limits.maxEntries`）与全量内容门，超界时零写入。（2026-11-29 `OM-M15`：SDK 不再设默认 5000 条上界，App 不传就不设；单条形状不合法只跳过那一条并记进回执 `unreadable`，不废全包。）
 3. **通用关联对象条件（`appliesWhen.objects` / `facts.objects`）：**
    - `MemoryMeta["appliesWhen"]` 与 `MemoryCallerContext["facts"]`（含 `AgentStartInput.memory.facts`）支持通用对象引用 `objects?: readonly { plugin: string; kind: string; id: string }[]`，在唯一访问门按结构求交匹配。
 
@@ -577,7 +577,7 @@ Memory 行 shape 升级到 6，旧 shape 只按已有字段解码；新状态不
 
 已编码的 creationInput 与候选 decision.input 先按原始编码长度限界，再解析成原命令数据检查；不将整个 JSON 字符串再次转义计费，避免合法首写在重试或后续编辑时被同一上限误拒绝。非法编码、编码中的转义秘密和超限仍拒绝；当前授权检查先于旧候选内容检查。
 
-导入包先按现有 5000 条导出上限的有界包资源窗口完整检查结构与硬模式，再逐条进入实际绑定的唯一 writer 和其上限；后条秘密命中也必须零条导入，不能把整包套进单条字符上限。该预检不新增万能公开校验接口，不保证逐条授权或写入失败时跨条目原子回滚。
+导入包先按有界包资源窗口（2026-11-29 起按包内条数计，不再有 5000 条默认上限）完整检查结构与硬模式，再逐条进入实际绑定的唯一 writer 和其上限；后条秘密命中也必须零条导入，不能把整包套进单条字符上限。该预检不新增万能公开校验接口，不保证逐条授权或写入失败时跨条目原子回滚。
 
 允许路径为 memory/core/content.ts、record/mutations/candidates/export/policy/access/management，以及 memory.ts 的 removeScope 输入边界、模块 README 与本合同及专项测试；公开导出/API 快照/composition 最终集成由统筹处理。并行 state 的 disable 原因应与 pause 共用命令检查；候选到期的 beforeNewCommit 及已提交补交语义不得被覆盖。没有新包、槽、存储或后台执行。验收使用公开 Runtime 和真实 Node 临时存储：各入口秘密反例、后条导入、深/大/循环/访问器、可配置上限、正常写与重启、拒绝前后存储字节与版本不变、旧含秘密记录可删除。只测隔离数据，不调用外部模型，不写真实 Home。
 
@@ -634,7 +634,7 @@ Host 明确 `tombstoned && !hasSecureBody` 的物理 retained-identity 墓碑视
 
 **替换候选。** 固定 replacement 的原 ref/expectedVersion 由正式 Memory owner 读取、核版并生成 canonical-before；形成准入和最终候选创建都通过已有 `MemoryAuthorizationRequest.before` 同时核原分类与目标分类。授权投影的 scope/owner/namespace/key 保持原身份约束；候选无 business key 时，从 canonical 原条目派生此次 prospective target 的 key，仅用于授权，不新增候选持久字段，不接受模型自报 key。这里核形成/替换权限，不额外借正文 read 权限拒绝合法提议；冲突、撤权、来源失效和取消均不得创建新的候选。
 
-**实际网络边界。** `ModelNetworkPort.executeModelNetwork` 增加可选、只属同一 handle 的 `beforeDispatch: () => Promise<() => void>`。Runtime 回调复核该 handle 实际携带的精确记忆投影，合成当前许可、canonical 版本、预算和 Run 状态的同步复核。Node 在附件处理及现有 App guards 等待完成后、每次初始或重定向发送前调用；等待结果后同步复核、检查取消、标记 dispatched 并调用 transport。等待仍受原取消/期限约束；拒绝保持未派发，无新请求，无伪造已注入回执。回调不可替代 Host 的网络/密钥/地址边界。测试 MemoryHost 遵循同一语义。当前 Tauri 原生执行尚无此同次最终复核桥：带该约束的请求须在 IPC 派发前明确 `HOST_CAPABILITY_MISSING`，不得静默忽略或把 JS 调用前检查冒充 Rust send 前检查；无该附加约束的既有网络合同不变。本片真实消费是 Molis NodeHost，不宣称原生 Host 的此项能力已可用。
+**实际网络边界。** `ModelNetworkPort.executeModelNetwork` 增加可选、只属同一 handle 的 `beforeDispatch: () => Promise<() => void>`。Runtime 回调复核该 handle 实际携带的精确记忆投影，合成当前许可、canonical 版本、预算和 Run 状态的同步复核。Node 在附件处理及现有 App guards 等待完成后、每次初始或重定向发送前调用；等待结果后同步复核、检查取消、标记 dispatched 并调用 transport。等待仍受原取消/期限约束；拒绝保持未派发，无新请求，无伪造已注入回执。回调不可替代 Host 的网络/密钥/地址边界。测试 MemoryHost 遵循同一语义。Tauri 在 JS 侧执行同一合同（[113-7](./slimming-batch-113.md) `HP-28` / `XC-P26`）：等待复核与派发前取消赛跑，取消即回 `cancelled`、零派发；通过后在发起 IPC 的同一拍同步运行围栏，再建通道、派发，拒绝或抛错时零派发。原生侧重定向逐跳不回 JS 复核，这一同次复核桥是已知缺口，留给后续 Rust 切片；SSRF / 地址等硬边界仍由 Rust 逐跳强制，无该附加约束的既有网络合同不变。
 
 **可配与范围。** 当前授权、取消、版本、唯一写口和派发事实是硬边界；App 可替换现 memoryAuthority 的业务判断，声明分类/矩阵及用户限制，SDK 不写死 Molis 类别。终端用户仍在 App 决定读/form 开关。允许路径为 memory 的 access/read/record/mutation/candidate 与内部 owner 窄口、runtime 的既有 Registry beforeCommit、composition 的 memory/network 边界、Host contract/Node/MemoryHost/Tauri 明确拒绝分支、相应公开导出/快照、现合同/队列及测试。Molis 另在其既有第三片合同中调整 effects/authority：Memory 异步 beforeEffect 在当前授权前完成，最终 storage 包装保留同步执行检查；Session/start 等其它调用不放开。
 

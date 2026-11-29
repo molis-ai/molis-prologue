@@ -8,17 +8,18 @@
 import type { RuntimeScope } from "./runtime-scope.js";
 import type { WaitCondition } from "../../orchestration/core/index.js";
 import { isDefaultExecutor, parseCharacterRef } from "../../character/core/index.js";
-import { withParamDefaults } from "../../model/core/index.js";
-import { type ExactRef, createPrologueError, mintRef } from "../../kernel/core/index.js";
+import { withParamDefaults, type ModelEvent } from "../../model/core/index.js";
+import { type ClockReading, type ExactRef, createPrologueError, mintRef } from "../../kernel/core/index.js";
 import { slotImpl } from "../../runtime/core/index.js";
 import { prepareHandoff } from "../../agent/core/index.js";
 import { sessionControlSurface, skillInvoker } from "./surfaces.js";
 import { skillToolsFor } from "../../agent/core/index.js";
 import { createSystemToolRunner } from "../../agent/core/index.js";
 import type { AfterWriteCheckAbout } from "../../agent/core/index.js";
-import { packToMessages } from "../../agent/core/index.js";
-import { type ToolRunner, FIND_TOOLS_MAX, findDeferredTools, runCodeScript } from "../../tool/core/index.js";
+import { awaitingEventsTo, packToMessages, type AgentControl, type InnerCallScope } from "../../agent/core/index.js";
+import { type ToolInvoker, type ToolRunner, FIND_TOOLS_MAX, findDeferredTools, runCodeScript } from "../../tool/core/index.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
+import { knownToolNames } from "./agent-run-recipe.js";
 
 /**
  * **接线二：这一轮谁来跑工具。**
@@ -38,7 +39,6 @@ export function wireToolRunner(
     | "resources"
     | "effects"
     | "workspace"
-    | "systemTools"
     | "speaks"
     | "runtimeToolRunner"
     | "mcp"
@@ -52,6 +52,7 @@ export function wireToolRunner(
     | "waits"
     | "lineageOf"
     | "characters"
+    | "tools"
     | "sessionDeps"
     | "sharedSystemToolDeps"
   >,
@@ -73,16 +74,14 @@ export function wireToolRunner(
     | "frozen"
     | "lineageDepth"
     | "mutator"
-    | "visibleCatalog"
     | "ceilingTools"
     | "splitSpecs"
-    | "toolSpecs"
+    | "available"
     | "promptMessages"
     | "packFor"
     | "assembledContext"
     | "splitPack"
     | "control"
-    | "inputHandling"
     | "evidence"
     | "todo"
     | "invoker"
@@ -91,17 +90,19 @@ export function wireToolRunner(
   runCells: RunCells,
 ): Pick<AgentLaunch, "runSignal" | "executor" | "packed"> {
   const {
-    input, posture, runtimeConfig, assembly, resources, effects, workspace, systemTools, speaks,
+    input, posture, runtimeConfig, assembly, resources, effects, workspace, speaks,
     runtimeToolRunner, mcp, callMcpTool, subagentRegistry, knownSessions, delivery, clockMs,
-    background, waits, lineageOf, characters, sessionDeps, sharedSystemToolDeps,
+    background, waits, lineageOf, characters, tools, sessionDeps, sharedSystemToolDeps,
   } = scope;
   const {
     rootRef, session, start, runTool, history, noWorkspace, appMode, rootless, installed, dynamicTools, config,
-    skillSnapshot, frozenWorkspaces, frozen, lineageDepth, mutator, visibleCatalog, ceilingTools,
-    splitSpecs, toolSpecs, promptMessages, packFor, assembledContext, splitPack, control, inputHandling,
+    skillSnapshot, frozenWorkspaces, frozen, lineageDepth, mutator, ceilingTools, available,
+    splitSpecs, promptMessages, packFor, assembledContext, splitPack, control,
     evidence, todo, invoker, dispatchChild,
   } = launch;
   const dynamicByName = new Map(dynamicTools.map((one) => [one.registration.name, one]));
+  /** 这一跑授权的全部工具名（`splitSpecs().all`：系统 + 插件 / 包 / MCP + 动态，含延后的），每轮现算；脚本和技能都认它。 */
+  const authorizedToolNames = (): readonly string[] => splitSpecs().all.map((one) => one.name);
 
   /** A wait on this run's own step, written on the board and in the registry before the run is told it may yield. */
   const armStepWait = async (arrangement: { readonly on: readonly WaitCondition[]; readonly mode: "all" | "any"; readonly until: "success" | "settled";
@@ -129,6 +130,8 @@ export function wireToolRunner(
    * 没法被引用。
    */
   const runSignal: { current: AbortSignal | undefined } = { current: undefined };
+  const innerStep = innerStepRunner({ invoker, executor: () => executor, control, runSignal,
+    emit: (event) => runCells.emitToRun?.(event), now: () => scope.runtime.readClock() });
   const dynamicChecker = dynamicTools.find((one) => one.afterWriteCheck === true);
   const declaredChecker = installed?.pack.tools.find((one) => one.afterWriteCheck === true);
   const checkerReg = dynamicChecker?.registration ?? (declaredChecker !== undefined && !noWorkspace &&
@@ -272,13 +275,7 @@ export function wireToolRunner(
       }),
       // 自节奏休眠落到这一跑的控制面；上限和形状在那儿核。
       sleep: (ms) => control.sleep(ms),
-      /*
-       * 收哪几种目标：认这一轮请求带出去的那一份（`requestTools` 冻住的），不在调用时另算：一轮中途 App 才写进清单的、
-       * 同一批里接管或授权换了名单的，这一轮照样按请求里那一份。换掉了循环、又从不调 `requestTools` 的，才退回现算。
-       */
-      acknowledgeInputs: (items, at) =>
-        inputHandling.acknowledge(items, { ...at, targets: runCells.acknowledgementTargets ?? splitSpecs().targets }),
-      inputRefs: (ids) => inputHandling.inputRefs(ids),
+      inputsRead: { session: session.ref.id, has: (steerId) => control.hasRead(steerId) },
       findTools: (query) => {
         const { all, split } = splitSpecs();
         if (split.deferred.length === 0) {
@@ -429,6 +426,7 @@ export function wireToolRunner(
               characters.freeze(one),
           },
           ceilingTools,
+          knownTools: knownToolNames(tools, dynamicTools),
           ceilingSandbox: posture.sandbox,
           filter: { drop: drop as never },
           checks: {
@@ -464,38 +462,25 @@ export function wireToolRunner(
         });
         return { to: receipt.to.id, dropped: receipt.dropped };
       },
-      runScript: async ({ script }) =>
+      runScript: async ({ script, ...outer }) =>
         runCodeScript({
           script,
-          allowed: toolSpecs().map((tool) => tool.name),
-          run: async ({ tool, args }) => {
-            const result = await invoker.invoke({
-              request: { name: tool, args },
-              run: executor,
-              recheck: () => true,
-              recheckInput: () => !control.shouldStop() && runSignal.current?.aborted === false,
-              ...(runSignal.current === undefined ? {} : { signal: runSignal.current }),
-              now: await scope.runtime.readClock(),
-            });
-            return typeof result === "string" ? result : JSON.stringify(result);
-          },
+          allowed: authorizedToolNames(), // 含延后只列名字的：模型能直呼的，脚本也点得到。
+          run: ({ tool, args }) => innerStep({ name: tool, args }, outer),
           // **单调读数**：墙钟往回跳一下就能让超时的脚本又「没超」。
           now: async () => (await scope.runtime.readClock()).monotonicMs,
         }),
-      ...skillToolsFor({ skills: skillSnapshot, frozen, autoSelect: config.skill.autoSelect, capabilities: () => systemTools.filter((tool) => tool.available).map((tool) => tool.name) }),
+      ...skillToolsFor({ skills: skillSnapshot, frozen, autoSelect: config.skill.autoSelect, capabilities: authorizedToolNames }),
       invokeSkill: skillInvoker({
         skills: skillSnapshot,
         assertRootTrusted: (ref, what) => workspace.assertTrusted(ref, what),
         /*
-         * 权限岛跟普通工具同一套谓词：`toolSpecs()` 每一轮现算，
-         * 接管换角色之后下一句 invoke 看见的是新名单。目录隔离仍
-         * 走开跑时冻住的 `visibleHere`，不另开一本。
+         * 权限岛跟普通工具同一份名单：`authorizedToolNames()` 每一轮现算（含延后的），
+         * 接管换角色之后下一句 invoke 看见的是新名单。Host 那一层是开跑时算好的 `available`
+         * （同样走冻住的 `visibleHere`），不另开一本。
          */
-        parentTools: () => toolSpecs().map((one) => one.name),
-        hostTools: () => [
-          ...systemTools.filter((tool) => tool.available).map((tool) => tool.name),
-          ...visibleCatalog().map((one) => one.name),
-        ],
+        parentTools: authorizedToolNames,
+        hostTools: () => available,
         frozen,
         config,
         /*
@@ -506,17 +491,7 @@ export function wireToolRunner(
          * 会好写得多，也正好是这一册不许有的那种路径：配方不是
          * 近路，它只是没有循环。
          */
-        runRecipeStep: async (step) => {
-          const result = await invoker.invoke({
-            request: { name: step.tool, args: step.args },
-            run: executor,
-            recheck: () => true,
-            recheckInput: () => !control.shouldStop() && runSignal.current?.aborted === false,
-            ...(runSignal.current === undefined ? {} : { signal: runSignal.current }),
-            now: await scope.runtime.readClock(),
-          });
-          return typeof result === "string" ? result : JSON.stringify(result);
-        },
+        runRecipeStep: (step, outer) => innerStep({ name: step.tool, args: step.args }, outer),
         // `fork` 那条路复用子 Agent 那一套：同一个 `startAgentRun`、
         // 同一本事件账、同一条副作用链。
         dispatchSubagent: dispatchChild(),
@@ -598,3 +573,52 @@ export function wireToolRunner(
   return { runSignal, executor, packed };
 }
 
+/**
+ * 脚本和配方里的一步：**走这一轮工具调用走的同一条链**（同一个调用器、同一个执行器），复核和循环同一句。
+ *
+ * 落到等人上时和循环一样停下来等、发同一种事件，不把询问读成拒绝；等的那一段外层的期限停表。外层停了
+ * （超时、取消）、Run 取消或到了终态，这一步的等待随之撤掉——迟到的批准派不出任何东西。
+ */
+function innerStepRunner(deps: {
+  readonly invoker: ToolInvoker;
+  readonly executor: () => ToolRunner;
+  readonly control: Pick<AgentControl, "shouldStop" | "subscribe">;
+  readonly runSignal: { readonly current: AbortSignal | undefined };
+  readonly emit: (event: ModelEvent) => void;
+  readonly now: () => Promise<ClockReading>;
+}): (request: { readonly name: string; readonly args: Readonly<Record<string, unknown>> }, outer: InnerCallScope) => Promise<string> {
+  const { control, runSignal } = deps;
+  const events = awaitingEventsTo(deps.emit);
+  return async (request, outer) => {
+    const stop = new AbortController();
+    const halt = (): void => { if (!stop.signal.aborted) stop.abort(); };
+    const sources = [runSignal.current, outer.signal].filter((one): one is AbortSignal => one !== undefined);
+    for (const one of sources) one.addEventListener("abort", halt, { once: true });
+    if (sources.some((one) => one.aborted)) halt();
+    const unwatch = control.subscribe(() => { if (control.shouldStop()) halt(); });
+    let waited: (() => void) | undefined;
+    const holdOuter = (): void => {
+      if (waited !== undefined || outer.waitForInput === undefined) return;
+      void outer.waitForInput(new Promise<void>((resolve) => { waited = resolve; })).catch(() => undefined);
+    };
+    const live = (): boolean => !control.shouldStop() && !stop.signal.aborted && runSignal.current?.aborted === false;
+    try {
+      const result = await deps.invoker.invoke({
+        request,
+        run: deps.executor(),
+        recheck: live,
+        recheckInput: live,
+        signal: stop.signal,
+        onAwaiting: (effect) => { holdOuter(); events.onAwaiting?.(effect); },
+        onAwaitingInput: (question) => { holdOuter(); events.onAwaitingInput?.(question); },
+        ...(events.onAwaitingInputClosed === undefined ? {} : { onAwaitingInputClosed: events.onAwaitingInputClosed }),
+        now: await deps.now(),
+      });
+      return typeof result === "string" ? result : JSON.stringify(result);
+    } finally {
+      waited?.();
+      unwatch();
+      for (const one of sources) one.removeEventListener("abort", halt);
+    }
+  };
+}

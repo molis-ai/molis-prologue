@@ -1,14 +1,91 @@
+// 干净安装验收：一次 `pnpm pack` + 一次离线安装，所有「打出来的包能被消费」的判据都在这一份装好的包上验。
+// 源码树里的测试全都 import `../src/`，证明不了产物能用：少导出一个名字、`exports` 写错、
+// 产物里留一条只在源码树下解析得到的路径，源码测试照绿。所以这里只碰 `dist/` 和装好的包。
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
+
+const PACKAGE_ROOT = resolve('packages/sdk');
+const DIST = join(PACKAGE_ROOT, 'dist');
+const fail = (message) => { throw new Error(`clean-consumer: ${message}`); };
+
+// 一、清单：装的是发布包，不是本机路径旁路；运行时零依赖，Tauri 只是可选 peer。
+for (const manifest of ['package.json', 'packages/sdk/package.json']) {
+  if (/"(?:file|link|portal):/.test(readFileSync(manifest, 'utf8'))) fail(`${manifest} depends on a local path (file:/link:/portal:)`);
+}
+const pkg = JSON.parse(readFileSync(join(PACKAGE_ROOT, 'package.json'), 'utf8'));
+if (pkg.dependencies !== undefined) fail('@prologue/sdk must have zero runtime dependencies');
+if (pkg.sideEffects !== false) fail('@prologue/sdk must declare sideEffects: false');
+if (pkg.peerDependenciesMeta?.['@tauri-apps/api']?.optional !== true) fail('@tauri-apps/api must stay an optional peer dependency');
+
+// 二、产物：WebView 侧入口（根 / experimental / tauri）的传递 import 图不碰 `node:`；产物不指回源码树。
+if (!existsSync(join(DIST, 'index.js'))) fail('packages/sdk/dist is missing; run pnpm build first');
+const graph = (entry) => {
+  const seen = new Set();
+  const walk = (file) => {
+    if (seen.has(file) || !existsSync(file)) return;
+    seen.add(file);
+    for (const match of readFileSync(file, 'utf8').matchAll(/from\s+"(\.[^"]+)"/g)) walk(join(dirname(file), match[1]));
+  };
+  walk(join(DIST, entry));
+  return seen;
+};
+for (const entry of ['index.js', 'experimental.js', 'tauri.js']) {
+  const offenders = [...graph(entry)].filter(file => /from\s+"node:/.test(readFileSync(file, 'utf8')));
+  if (offenders.length) fail(`${entry} pulls node: builtins via ${offenders.map(file => relative(PACKAGE_ROOT, file)).join(', ')}`);
+}
+if (!existsSync(join(DIST, 'node.js'))) fail('dist/node.js is missing');
+const files = (dir) => readdirSync(dir).flatMap(name => statSync(join(dir, name)).isDirectory() ? files(join(dir, name)) : [join(dir, name)]);
+const backToSrc = files(DIST).filter(file => file.endsWith('.js') && readFileSync(file, 'utf8').includes('../src/'));
+if (backToSrc.length) fail(`dist points back into the source tree: ${backToSrc.map(file => relative(PACKAGE_ROOT, file)).join(', ')}`);
+
+// 三、按包名解析：五个公开子路径都落在 dist，内部路径被 `exports` 封死；装好的包真能起 Runtime。
+const BY_NAME = `
+import assert from 'node:assert/strict';
+import { createRuntime } from '@prologue/sdk';
+import { createNodeHost } from '@prologue/sdk/node';
+import { createMemoryHost } from '@prologue/sdk/testing';
+for (const spec of ['@prologue/sdk', '@prologue/sdk/experimental', '@prologue/sdk/node', '@prologue/sdk/tauri', '@prologue/sdk/testing']) {
+  assert.ok(import.meta.resolve(spec).includes('/dist/'), spec + ' must resolve into dist');
+}
+for (const spec of ['@prologue/sdk/dist/composition/core/runtime.js', '@prologue/sdk/src/index.js', '@prologue/sdk/package.json']) {
+  assert.throws(() => import.meta.resolve(spec), error => error.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED', spec + ' must stay sealed');
+}
+const memory = await createRuntime({ app: { appId: 'consumer.by-name', appVersion: '1.0.0' }, host: createMemoryHost(), preset: 'typed-function' });
+assert.equal(memory.state, 'ready');
+await memory.shutdown();
+const runtime = await createRuntime({
+  app: { appId: 'consumer.smoke', appVersion: '1.0.0' },
+  host: createNodeHost({ storageRoot: new URL('./store', import.meta.url).pathname }),
+  preset: 'typed-function',
+});
+assert.equal(runtime.capabilities.sandbox, 'absent');
+runtime.collections.register({ id: 'notes', shapeVersion: 1, sensitivity: 'header-only' });
+const notes = runtime.collections.open('notes');
+await notes.create({ id: 'n1', header: { title: 'from a packaged consumer' } });
+assert.equal((await notes.get('n1'))?.header.title, 'from a packaged consumer');
+const contract = runtime.functions.register({ id: 'echo', version: 1, label: 'echo' });
+await assert.rejects(runtime.runFunction({
+  contractRef: contract.ref, input: {}, idempotencyKey: 'k', protocol: 'openai-compatible',
+  endpoint: 'https://example.com/v1', model: 'm', credentialRef: { kind: 'credential', id: 'nope', revision: 1 },
+}), error => error.code === 'FUNCTION_CONTRACT_NOT_ATTACHED');
+await runtime.shutdown();
+console.log('Installed SDK: public subpaths resolve, internals are sealed, Node and Memory Hosts boot.');
+`;
+
 const root = mkdtempSync(join(tmpdir(), 'prologue-installed-'));
 try {
-  execFileSync('pnpm', ['pack', '--pack-destination', root], { cwd: resolve('packages/sdk'), stdio: 'pipe' });
+  execFileSync('pnpm', ['pack', '--pack-destination', root], { cwd: PACKAGE_ROOT, stdio: 'pipe' });
   const archive = readdirSync(root).find(name => name.endsWith('.tgz'));
-  if (!archive) throw new Error('pnpm pack produced no archive');
+  if (!archive) fail('pnpm pack produced no archive');
   writeFileSync(join(root, 'package.json'), JSON.stringify({ private: true, type: 'module', dependencies: { '@prologue/sdk': `file:./${archive}` } }));
   execFileSync('pnpm', ['install', '--offline', '--ignore-scripts'], { cwd: root, stdio: 'pipe' });
+  if (existsSync(join(root, 'node_modules', '@tauri-apps', 'api'))) fail('a clean Node install must not pull in @tauri-apps/api');
+  writeFileSync(join(root, 'by-name.mjs'), BY_NAME);
   copyFileSync('packages/sdk/test/fixtures/quality-consumer.mjs', join(root, 'consumer.mjs'));
-  execFileSync(process.execPath, ['consumer.mjs'], { cwd: root, stdio: 'inherit', timeout: 60_000 });
+  copyFileSync('packages/sdk/test/fixtures/subagent-consumer.mjs', join(root, 'subagent-consumer.mjs'));
+  for (const script of ['by-name.mjs', 'consumer.mjs', 'subagent-consumer.mjs']) {
+    execFileSync(process.execPath, [script], { cwd: root, stdio: 'inherit', timeout: 60_000 });
+  }
 } finally { rmSync(root, { recursive: true, force: true }); }

@@ -731,13 +731,16 @@ describe("只活一轮的批准", () => {
     await runtime.shutdown();
   });
 
-  it("**那一轮结束就扔掉，之后也绑不上**", async () => {
+  it("**那一轮结束就扔掉；之后再绑是安全的空操作**", async () => {
     const runtime = await ready([ASK_ACTIONS]);
     const now = await runtime.readClock();
     runtime.effects.remember(IN_TEXTEDIT, { run: run("r1") });
     expect(runtime.effects.releaseRun(run("r1"))).toBe(1);
     expect((await runtime.effects.prepare(click("r1"), now)).decision.outcome).toBe("ask");
-    expect(failNow(() => runtime.effects.remember(IN_TEXTEDIT, { run: run("r1") })).code).toBe("RUN_NOT_RUNNING");
+    // 已到终态的那一轮：不报错，也什么都不记——同一轮的下一笔照样问。
+    expect(() => runtime.effects.remember(IN_TEXTEDIT, { run: run("r1") })).not.toThrow();
+    expect((await runtime.effects.prepare({ ...click("r1"), inputFingerprint: "click-after-end" }, now)).decision.outcome).toBe("ask");
+    expect(runtime.effects.releaseRun(run("r1"))).toBe(0);
     await runtime.shutdown();
   });
 
@@ -950,7 +953,7 @@ describe("模型这条路", () => {
     expect(asked).toBe(1);
     expect(desk.acts()).toBe(2);
 
-    // 那一轮结束了：**装配根真的收回了**——按那一轮的来源再来一笔照样问，而且再也绑不上。
+    // 那一轮结束了：**装配根真的收回了**——按那一轮的来源再来一笔照样问；再绑是安全的空操作。
     const after = await kit.runtime.effects.prepare(
       {
         kind: "mutate-local",
@@ -962,7 +965,7 @@ describe("模型这条路", () => {
       await kit.runtime.readClock(),
     );
     expect(after.decision.outcome).toBe("ask");
-    expect(failNow(() => kit.runtime.effects.remember(IN_THIS_APP, { run: one.runRef })).code).toBe("RUN_NOT_RUNNING");
+    expect(() => kit.runtime.effects.remember(IN_THIS_APP, { run: one.runRef })).not.toThrow();
 
     // 第二轮（另一条会话）：照样问。
     const second = await observe();

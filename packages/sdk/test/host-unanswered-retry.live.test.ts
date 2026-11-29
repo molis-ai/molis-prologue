@@ -38,7 +38,7 @@ describe("模型调用在没有任何回应前就断了", () => {
     try {
       const { error, inspected } = await callOnce(server.origin);
       expect(error?.message).toMatch(/fetch failed \(\w+\)/);
-      expect([inspected.dispatched, inspected.retryable]).toEqual([true, false]);
+      expect([inspected.dispatched, inspected.retryable, inspected.unanswered]).toEqual([true, false, undefined]);
     } finally { await server.close(); }
   });
 
@@ -47,7 +47,9 @@ describe("模型调用在没有任何回应前就断了", () => {
     try {
       const { error, inspected } = await callOnce(server.origin, true);
       expect(error?.message).toMatch(/fetch failed \(\w+\)/);
-      expect([inspected.dispatched, inspected.retryable]).toEqual([true, true]);
+      // 和收头后首字节前断线同属「没回答」那一类：同一个小上限，用完仍带 retryable 交给人手动重试。
+      expect([inspected.dispatched, inspected.retryable, inspected.unanswered]).toEqual([true, true, true]);
+      expect((error as { retryable?: boolean } | undefined)?.retryable).toBe(true);
     } finally { await server.close(); }
   });
 });

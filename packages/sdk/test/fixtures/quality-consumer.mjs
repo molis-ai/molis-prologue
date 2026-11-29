@@ -60,7 +60,7 @@ try {
   assert.deepEqual(await runtime.inspectIdempotent(childCommand), { state: 'completed', value: undefined });
   runtime.collections.register({ id: 'notes', shapeVersion: 1, sensitivity: 'header-only' });
   const notes = runtime.collections.open('notes');
-  await assert.rejects(notes.create({ id: 'bad', header: { profile: [{ apiKey: 'synthetic' }] } }), { code: 'APPDATA_HEADER_UNSAFE' });
+  await assert.rejects(notes.create({ id: 'bad', header: { profile: [{ bytes: new Uint8Array([1]) }] } }), { code: 'APPDATA_HEADER_UNSAFE' });
   assert.deepEqual((await notes.list()).rows, []);
   const bad = buildExport({ sessionId: 'external', runs: [{ runId: 'bad', events: [{ type: 'tool-call', call: null }, { type: 'cancelled' }] }] });
   const before = await runtime.sessions.list();
@@ -81,7 +81,7 @@ try {
   const imported = await runtime.sessions.import(exported);
   assert.ok(JSON.stringify(await imported.conversation()).includes('packaged answer'));
   const memory = await runtime.memory.write({ ...owner, text: 'before', origin: 'person' });
-  const blockedText = 'sk-' + 's'.repeat(24);
+  const blockedText = 'sk-proj-' + 's'.repeat(24);
   await assert.rejects(runtime.memory.write({ ...owner, text: blockedText, origin: 'person' }), { code: 'MEMORY_NOT_ACCEPTED' });
   await assert.rejects(runtime.memoryCandidates.propose({ ...owner, text: blockedText, origin: 'person' },
     { expectedVersion: 0, operationId: 'installed-secret-candidate' }), { code: 'MEMORY_NOT_ACCEPTED' });

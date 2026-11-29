@@ -62,7 +62,7 @@
 
 新版 Tauri 1440×900、真实 MiniMax-M3 在 12:13 生成 approved.txt 的实际 edit 提案；约 30 秒后，未作任何决定即显示 Expired，磁盘仍是原文。代码证据：tool/core/invoke.ts 的 proposalFor 与 owner gate 两处把 registration.timeoutMs 赋给 approvalTtlMs；系统 edit 登记 30 秒。执行计时虽已在等待期间暂停，Pending 自己仍在 30 秒过期。这违反工具调用分册「登记的超时不算等人那一段」，阻挡完整长差异审阅。
 
-最小修正：Tool 不再把执行超时作为审批 TTL 传给副作用主人，沿用 EffectPolicy 既有 10 分钟默认审批期限。直接 EffectProposal/EffectGate 的显式 approvalTtlMs 和到期拒绝仍保留；不新增配置层或无限等待，不延长实际执行超时，不改权限、身份、回执或恢复状态机。本次只是兑现已有时间语义。
+最小修正：Tool 不再把执行超时作为审批 TTL 传给副作用主人，沿用 EffectPolicy 的审批期限（113-7 起默认不设期限、永不过期）。直接 EffectProposal/EffectGate 的显式有限 approvalTtlMs 和到期拒绝仍保留；不新增配置层，不延长实际执行超时，不改权限、身份、回执或恢复状态机。本次只是兑现已有时间语义。
 
 限定生产文件 packages/sdk/src/tool/core/invoke.ts；限定测试 packages/sdk/test/tool-timeout-hooks.test.ts 与 packages/sdk/test/tool-approval-duration.test.ts。验证必须经过公开 Runtime/真实工具经纪人：owner gate 和 broker gate 各等待超过工具执行时限仍保持 open、执行零次，随后允许确实执行一次；拒绝/取消仍零执行，显式审批期限仍失效，实际执行卡住仍 TOOL_TIMEOUT。采用可控时钟或短执行时限，结果独立于实现常量，不仅检查 TTL 字段。主会话再以新 Tauri 包停留超过 30 秒、完整审查和真实磁盘批准验证。
 

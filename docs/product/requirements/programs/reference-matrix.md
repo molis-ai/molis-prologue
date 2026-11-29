@@ -173,7 +173,7 @@
 | 外来内容当数据；分类失败不能当批准 | [Context](../kernel/context.md) |
 | Skill 包从 git 拉：固定提交、无嵌入凭据、冲突失败 | [Skill](../modules/skill.md) |
 | 定时和后台走队列，到点仍过原门；无人时不得把「要批准」当成自动过 | [编排](../engines/orchestration.md) |
-| 可换执行后端，核心门不能换 | [编排](../engines/orchestration.md) |
+| 可换循环（`agent-loop` 槽），核心门不能换 | [Agent](../engines/agent.md) |
 | 可选的本机个人范围 | [Runtime](../kernel/runtime.md) |
 
 **不学**

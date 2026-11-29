@@ -15,8 +15,10 @@ export {
   createPrologueError,
   errorFromUnknown,
   isPrologueError,
+  isProviderReason,
   type PrologueError,
   type PrologueErrorCode,
+  type ProviderReason,
 } from "./error.js";
 export {
   assertClockAdvanced,
@@ -25,6 +27,7 @@ export {
   type ClockReading,
 } from "./clock.js";
 export { takeSecretBytes, zeroize, type SecretIngress } from "./secret.js";
+export { armBoundedTimeout } from "./timer.js";
 export { globToRegExp, assertGlobIsUsable } from "./glob.js";
 export { fingerprintJson, fingerprintText, stableStringify } from "./fingerprint.js";
 export { sniffMediaType } from "./media-type.js";

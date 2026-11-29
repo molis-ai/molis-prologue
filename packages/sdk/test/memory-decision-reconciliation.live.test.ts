@@ -263,7 +263,7 @@ describe("候选待定决定的取消对账", () => {
     await expect(first.runtime.memoryCandidates.accept(candidate.ref, ACCEPT)).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
     const record = (await first.runtime.store.list({ kind: "memory-candidates" })).records[0]!;
     const body = JSON.parse(new TextDecoder().decode(await first.runtime.store.readSecure({ kind: "memory-candidates", id: record.id })));
-    const secret = "sk-" + "s".repeat(24); // Synthetic pattern, never a credential.
+    const secret = "sk-proj-" + "s".repeat(24); // Synthetic pattern, never a credential.
     body.text = secret; body.decision.input = JSON.stringify({ ...JSON.parse(body.decision.input), text: secret });
     await first.runtime.store.commit({ kind: "memory-candidates", id: record.id, expectedVersion: record.version,
       metadata: record.metadata, secureBody: new TextEncoder().encode(JSON.stringify(body)) });
