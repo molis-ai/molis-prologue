@@ -112,17 +112,6 @@ export {
   type ObjectiveVerdict,
   type SessionObjective,
 } from "./objective.js";
-export {
-  assertAnchorUsable,
-  createInterventionStore,
-  MAX_INTERVENTION_CHARS,
-  weave,
-  type Anchor,
-  type Intervention,
-  type InterventionReceipt,
-  type InterventionState,
-  type InterventionStore,
-} from "./intervene.js";
 
 export { interruptedRuns, closeInterruptedRun, type InterruptedRun, type RunRecoveryOperation, type RunRecoveryView, type SessionRecoveryReport } from "./recovery.js";
 export {

@@ -1652,7 +1652,7 @@ export function resolveSystemTools(input: {
   readonly askUserQuestionTypes?: readonly PendingQuestionType[];
   /** App 列出的对象种类。不给 = `refKinds` 是任意字符串。见 `config.tool.askUserReferenceKinds`。 */
   readonly askUserReferenceKinds?: readonly Readonly<{ kind: string; title: string }>[];
-  /** App 登记的检查器各收什么参数（已核过是能用的 schema）。不给或为空 = `board-wait` 的 `params` 不带类型。 */
+  /** App 登记的检查器各收什么参数。不给或为空 = `board-wait` 的 `params` 不带类型。 */
   readonly checkerParams?: readonly CheckerParams[];
 }): readonly SystemToolAvailability[] {
   return BLUEPRINTS.map((blueprint) => {

@@ -7,7 +7,6 @@ export {
   contextItem,
   contextMemoryReference,
   contextItemMessageText,
-  neutralizeFakeMarkers,
   trustFor,
   MAX_UNTRUSTED_CHARS,
   type ContextItem,

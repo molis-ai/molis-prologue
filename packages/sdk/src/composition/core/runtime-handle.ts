@@ -52,7 +52,7 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
     input, assembled, posture, runtimeConfig, receipt, assembly, defaults, identity, cells, report,
     ledgerFailures, store, random, resources, policySnapshots, effects, workspace, tools,
     systemTools, models, fetchPageHere, usage, hooks, skills, mcpLifecycle, mcp,
-    goals, boards, harnesses, queue, typesafe, images, webSearch, speech, surfaces, delivery,
+    goals, boards, queue, typesafe, images, webSearch, speech, surfaces, delivery,
     background, waits, characters, memory, bindMemory, memoryCandidates, artifacts, sources,
     collections, functions, functionEngine, buildInvoker, makeMutator,
   } = scope;
@@ -287,10 +287,6 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
     get speech() {
       assertReady(cells);
       return speech;
-    },
-    get harnesses() {
-      assertReady(cells);
-      return harnesses;
     },
     heartbeats: runtimeHeartbeats(scope),
     get posture() {

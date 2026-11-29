@@ -81,21 +81,12 @@ export {
   readCard,
 } from "./observability/api/index.js";
 export {
-  DEFAULT_REFINE_BUDGET,
   DEFAULT_SCHEDULE_LIMITS,
-  assertNotSelfAccepted,
-  createClaimRegistry,
-  createRefineEngine,
   goalInputsFrom,
-  holderOf,
   planGoals,
   planTasks,
-  proposeRepair,
-  verifyAcceptance,
 } from "./orchestration/api/index.js";
 export {
-  DEFAULT_CATALOG_LIMITS,
-  createPluginCatalog,
   createPluginInstaller,
   permissionUnion,
 } from "./plugin/api/index.js";
@@ -109,9 +100,6 @@ export {
   REDACTED_PATH,
   SESSION_SEARCH_MAX_HITS,
   SESSION_SEARCH_MAX_SESSIONS,
-  assertAnchorUsable,
-  createInterventionStore,
-  weave,
 } from "./session/api/index.js";
 export {
   DEFAULT_DANGER_PATTERNS,

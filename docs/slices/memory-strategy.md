@@ -11,7 +11,7 @@
    - `remove`（墓碑）与 `purge` 清空 `revisions` 与 `prunedThroughVersion`，不残留历史正文。
 2. **版本化导出与有界批量导入 v2（MEM-11）：**
    - `MEMORY_EXPORT_VERSION = 2`：每条导出项携带 `key`、脱敏后的结构化 `meta`（含 `classification`、`namespace`、`kind`、`source`、`basis`、`appliesWhen`、`evidence`；不含跨机无效的 `sessionRef` 与旧 `appliesWhen.goals`）及 `state`（`active` / `paused` / `disabled` 及其脱敏原因）。
-   - `assertPackageUsable` 与 `importMemories` 只接受 `version: 2`，未知版本（含 v1）整包拒绝，零兼容读取；写前统一检查 `maxEntries`（或 `limits.maxEntries`）与全量内容门，超界或任意条目不合法时零写入。
+   - `assertPackageUsable` 与 `importMemories` 只接受 `version: 2`，未知版本（含 v1）整包拒绝，零兼容读取；写前统一检查 `maxEntries`（或 `limits.maxEntries`）与全量内容门，超界时零写入。（2026-11-29 `OM-M15`：SDK 不再设默认 5000 条上界，App 不传就不设；单条形状不合法只跳过那一条并记进回执 `unreadable`，不废全包。）
 3. **通用关联对象条件（`appliesWhen.objects` / `facts.objects`）：**
    - `MemoryMeta["appliesWhen"]` 与 `MemoryCallerContext["facts"]`（含 `AgentStartInput.memory.facts`）支持通用对象引用 `objects?: readonly { plugin: string; kind: string; id: string }[]`，在唯一访问门按结构求交匹配。
 
@@ -575,7 +575,7 @@ Memory 行 shape 升级到 6，旧 shape 只按已有字段解码；新状态不
 
 已编码的 creationInput 与候选 decision.input 先按原始编码长度限界，再解析成原命令数据检查；不将整个 JSON 字符串再次转义计费，避免合法首写在重试或后续编辑时被同一上限误拒绝。非法编码、编码中的转义秘密和超限仍拒绝；当前授权检查先于旧候选内容检查。
 
-导入包先按现有 5000 条导出上限的有界包资源窗口完整检查结构与硬模式，再逐条进入实际绑定的唯一 writer 和其上限；后条秘密命中也必须零条导入，不能把整包套进单条字符上限。该预检不新增万能公开校验接口，不保证逐条授权或写入失败时跨条目原子回滚。
+导入包先按有界包资源窗口（2026-11-29 起按包内条数计，不再有 5000 条默认上限）完整检查结构与硬模式，再逐条进入实际绑定的唯一 writer 和其上限；后条秘密命中也必须零条导入，不能把整包套进单条字符上限。该预检不新增万能公开校验接口，不保证逐条授权或写入失败时跨条目原子回滚。
 
 允许路径为 memory/core/content.ts、record/mutations/candidates/export/policy/access/management，以及 memory.ts 的 removeScope 输入边界、模块 README 与本合同及专项测试；公开导出/API 快照/composition 最终集成由统筹处理。并行 state 的 disable 原因应与 pause 共用命令检查；候选到期的 beforeNewCommit 及已提交补交语义不得被覆盖。没有新包、槽、存储或后台执行。验收使用公开 Runtime 和真实 Node 临时存储：各入口秘密反例、后条导入、深/大/循环/访问器、可配置上限、正常写与重启、拒绝前后存储字节与版本不变、旧含秘密记录可删除。只测隔离数据，不调用外部模型，不写真实 Home。
 

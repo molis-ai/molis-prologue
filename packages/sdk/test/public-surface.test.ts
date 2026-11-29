@@ -68,18 +68,18 @@ function explicitExports(source: string): string[] {
  */
 const EXPERIMENTAL = words(`
   DATA_SOURCE_DEFAULT_RULES OFFICIAL_RESEARCH_PACK acceptAction addCounts
-  assertAnchorUsable assertFixtureUsable assertIndexFrozen assertMayElicit assertNotSelfAccepted
+  assertFixtureUsable assertIndexFrozen assertMayElicit
   assertSinkTyped callOverStdio checkReplay commandHook compact conversationToMessages
-  createClaimRegistry createDataSourceRegistry createEventLog createInterventionStore
-  createMcpAuthStore createPluginCatalog createPluginInstaller createProviderCounter
-  createRefineEngine createUiControl dryRun emitCard exportCollection exportMemories filterHistory goalInputsFrom
-  holderOf httpHandshake httpHook importCollection importMemories isPlanPosture isPublicErrorClean
-  permissionUnion planGoals planTasks prepareMcpCall prepareMutation promptHook proposeRepair
+  createDataSourceRegistry createEventLog
+  createMcpAuthStore createPluginInstaller createProviderCounter
+  createUiControl dryRun emitCard exportCollection exportMemories filterHistory goalInputsFrom
+  httpHandshake httpHook importCollection importMemories isPlanPosture isPublicErrorClean
+  permissionUnion planGoals planTasks prepareMcpCall prepareMutation promptHook
   readCard readQueryBlock resolvePackConfig runMutation shouldCompact startAuthorization
-  stdioHandshake verifyAcceptance weave
-  BUILT_IN_CHARACTERS DEFAULT_CALLBACK_TIMEOUT_MS DEFAULT_CATALOG_LIMITS DEFAULT_DANGER_PATTERNS
+  stdioHandshake
+  BUILT_IN_CHARACTERS DEFAULT_CALLBACK_TIMEOUT_MS DEFAULT_DANGER_PATTERNS
   DEFAULT_GUARDRAIL_TIMEOUT_MS DEFAULT_HOOK_TIMEOUT_MS DEFAULT_MCP_HTTP_TIMEOUT_MS
-  DEFAULT_REFINE_BUDGET DEFAULT_RESOURCE_READ_LIMITS DEFAULT_SCHEDULE_LIMITS DEFAULT_SKILL_DIRS
+  DEFAULT_RESOURCE_READ_LIMITS DEFAULT_SCHEDULE_LIMITS DEFAULT_SKILL_DIRS
   EXPORT_FORMAT_VERSION EXPORT_SCHEMA_VERSION HUNK_CONTEXT MAX_CARD_PAYLOAD_CHARS
   MAX_EXPORT_ROWS MAX_HOOK_OUTPUT_CHARS MAX_HUNKS MAX_HUNK_LINES MAX_OBJECTIVE_CONDITIONS
   MAX_TODO_CHARS OBSERVE_ONLY_EVENTS REDACTED_PATH ROW_DATA_SOURCE_LABEL
@@ -163,7 +163,7 @@ const TIER_B = words(`
   extractFromSource ingestWebPage ingestSourceFrom readMcpResource readMcpPrompt collections
   migrate functions runFunction replayFunction inspectFunction heartbeats webSearch speech
   parseDocument collectResources restorePendings posture systemTools
-  harnesses loadPolicySnapshot resourceLeases
+  loadPolicySnapshot resourceLeases
 `);
 
 const TIER_C = words(`random assembled defaults`);

@@ -269,7 +269,6 @@ type AgentStartScope = Pick<
     | "recoveringSessions"
     | "parkedRuns"
     | "boards"
-    | "harnesses"
     | "surfaces"
     | "delivery"
     | "clockMs"

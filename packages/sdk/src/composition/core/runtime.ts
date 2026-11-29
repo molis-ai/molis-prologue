@@ -33,7 +33,6 @@ import type {
   Heartbeat,
   HeartbeatReceipt,
   LocalQueue,
-  HarnessRegistry,
   QueuedTask,
   GoalRegistry,
   TaskBoardStore,
@@ -145,7 +144,6 @@ import type { Workspace, WorkspaceMutator } from "../../workspace/core/index.js"
 import {
   type FrozenStart,
   type TodoList,
-  runAgentLoop,
   type AgentLoop,
   type Guardrail,
   type AgentControl,
@@ -615,13 +613,6 @@ export interface Runtime {
    * 一台都没挂就是没有目标可观察——那是照实的不可用，不是静默降级。
    */
   readonly surfaces: UiControl;
-  /**
-   * 换一段执行交给谁跑。**默认是内置那份循环，不依赖任何外部二进制。**
-   *
-   * 换的是「谁来编排这一轮」，不是「要不要过那几道门」——策略、沙箱、
-   * 审批、审计全在外面，换后端一样都关不掉。
-   */
-  readonly harnesses: HarnessRegistry<typeof runAgentLoop>;
   /**
    * 把落盘里**打开中**的等待读回来。重启后「有一笔在等你点」还在。
    *

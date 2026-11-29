@@ -1,10 +1,9 @@
 # 公开入口导出的名字与种类（packages/sdk/test/public-surface.test.ts 生成）。
 # 变了要有意更新：pnpm exec vitest run packages/sdk/test/public-surface.test.ts -u
 
-== .  (src/index.ts, 1233 个) ==
+== .  (src/index.ts, 1187 个) ==
 type AcceptanceCheck
 type AcceptanceOutcome
-type AcceptanceRule
 type AgentCollaboration
 type AgentContextOptions
 type AgentControl
@@ -17,7 +16,6 @@ type AgentMode
 type AgentModelNetworkPort
 type AgentRunGrants
 type AgentStartInput
-type Anchor
 type AppDataCollection
 type AppIdentity
 type ApprovalAnswer
@@ -53,12 +51,10 @@ type BoardEvent
 type BoardLimits
 type BoardProposal
 type BoardScope
-type BoundAcceptance
 type BoundPlugin
 type BranchSummarizer
 type BreakerLimits
 type BudgetLedger
-type BuiltInStrategy
 type CacheSafeForkInput
 type CacheSafeForkPlan
 type CandidateBox
@@ -73,11 +69,6 @@ type CardItem
 type CardKind
 type CardRead
 type CardSink
-type CatalogDraft
-type CatalogLimits
-type CatalogListing
-type CatalogReader
-type CatalogSource
 type ChangeEvidence
 type Character
 type CharacterInput
@@ -90,10 +81,6 @@ type CheckerDescriptor
 type CheckerResult
 type Chunk
 type CircuitBreaker
-type Claim
-type ClaimInput
-type ClaimLeasePort
-type ClaimRegistry
 type ClockReading
 type CodeCallReceipt
 type CodeLimits
@@ -103,7 +90,6 @@ type CodeStep
 type CodeToolRunner
 type CodeValue
 type CollaborationHost
-type CollaborationStrategy
 type CollectReceipt
 type Collection
 type CollectionExport
@@ -154,7 +140,6 @@ type DataSourceDriver
 type DataSourceInput
 type DataSourceMutationPreview
 type DataSourceRegistry
-type Decision
 type DeferrableToolSpec
 type DeferredSplit
 type DeferredToolNote
@@ -247,10 +232,6 @@ type GuardrailStage
 type GuardrailVerdict
 type HandoffCharacters
 type HandoffReceipt
-type Harness
-type HarnessChoice
-type HarnessKind
-type HarnessRegistry
 type Health
 type Heartbeat
 type HeartbeatDeps
@@ -327,10 +308,6 @@ type IntakeBatchState
 type IntakeItem
 type IntakeLimits
 type InterruptedRun
-type Intervention
-type InterventionReceipt
-type InterventionState
-type InterventionStore
 type JsonOutput
 type JsonSchema
 type Lease
@@ -483,7 +460,6 @@ type MemoryStandaloneBinding
 type MemoryStore
 type MemoryStoredRow
 type MemoryTaxonomy
-type MergeReceipt
 type MicroCompactionLimits
 type MigrateReceipt
 type Migrator
@@ -541,7 +517,6 @@ type OpenWorkItem
 type OpenWorkKind
 type OpenWorkReport
 type OpenWorkSources
-type OutstandingClaim
 type OwnerScope
 type PackDeps
 type PackMemory
@@ -568,7 +543,6 @@ type PendingState
 type PermissionMode
 type PlanLimits
 type PlanningProfile
-type PluginCatalog
 type PluginInstaller
 type PluginManifest
 type PluginPermissions
@@ -632,14 +606,6 @@ type RecipeRun
 type RecipeStep
 type RecordHeader
 type RedactionNote
-type Reentrancy
-type RefineBudget
-type RefineDeps
-type RefineEngine
-type RefineRequest
-type RefineRound
-type RefineSession
-type RefineState
 type RegistryRow
 type RegistryRowState
 type RegistryScanCost
@@ -653,7 +619,6 @@ type ReminderBlock
 type ReminderKind
 type ReminderLimits
 type ReminderSources
-type RepairProposal
 type ReplayOutcome
 type ResolvedConfig
 type ResolvedSlot
@@ -674,8 +639,6 @@ type ResourceStore
 type RetryDecision
 type RetryPolicy
 type RetrySignal
-type ReviewVerdict
-type Reviewer
 type RewindPlan
 type RewindReceipt
 type RewindReview
@@ -812,7 +775,6 @@ type StoredMemory
 type StoredTask
 type StructuredMode
 type StructuredRequest
-type SubResult
 type SubagentAuthority
 type SubagentConcurrentSlot
 type SubagentControls
@@ -934,12 +896,10 @@ type WriteInput
 value ALL_KNOBS
 value APP_MODE_SURFACE_TOOLS
 value APP_MODE_SYSTEM_TOOLS
-value BUILTIN_HARNESS
 value BUILT_IN_ADAPTERS
 value BUILT_IN_ARTIFACT_TYPES
 value BUILT_IN_IMAGE_ADAPTERS
 value BUILT_IN_SPEECH_ADAPTERS
-value BUILT_IN_STRATEGIES
 value BUILT_IN_TRANSCRIPT_ADAPTERS
 value BUILT_IN_WEB_SEARCH_ADAPTERS
 value CARD_KINDS
@@ -952,7 +912,6 @@ value DEFAULT_CODE_LIMITS
 value DEFAULT_CONTEXT_WINDOW_TOKENS
 value DEFAULT_DELIVERY_LIMITS
 value DEFAULT_DIAGNOSTIC_COMMANDS
-value DEFAULT_EXPORT_LIMITS
 value DEFAULT_EXTERNAL_LIMITS
 value DEFAULT_EXTRACT_LIMITS
 value DEFAULT_INGEST_LIMITS
@@ -993,7 +952,6 @@ value MAX_COMPACTION_SUMMARY_BYTES
 value MAX_ENTRY_KEY_CHARS
 value MAX_FIND
 value MAX_INSTRUCTION_CHARS
-value MAX_INTERVENTION_CHARS
 value MAX_NOTIFY_REASON_CHARS
 value MAX_OBJECTIVE_CHARS
 value MAX_READ_LINES
@@ -1088,7 +1046,6 @@ value createFunctionEngine
 value createFunctionRegistry
 value createGitSkillFetcher
 value createGoalRegistry
-value createHarnessRegistry
 value createHeartbeatRegistry
 value createHookBus
 value createIgnoreRules
@@ -1146,7 +1103,6 @@ value freezeStart
 value globToRegExp
 value historyFromTurns
 value historyToOpening
-value inLogicalOrder
 value ingest
 value ingestWebPage
 value installSkill
@@ -1170,11 +1126,9 @@ value listOpenWork
 value loadPolicySnapshot
 value measureMemoryMessages
 value memoryKeywords
-value merge
 value microCompactObservations
 value migrateCollection
 value narrowestMatch
-value neutralizeFakeMarkers
 value openMcpHttp
 value openMcpStdio
 value packContext
@@ -1236,16 +1190,14 @@ value withReminders
 value wrapGeneratedSummary
 value wrapRetainedExcerpt
 
-== ./experimental  (src/experimental.ts, 83 个) ==
+== ./experimental  (src/experimental.ts, 71 个) ==
 value BUILT_IN_CHARACTERS  [experimental]
 value DATA_SOURCE_DEFAULT_RULES  [experimental]
 value DEFAULT_CALLBACK_TIMEOUT_MS  [experimental]
-value DEFAULT_CATALOG_LIMITS  [experimental]
 value DEFAULT_DANGER_PATTERNS  [experimental]
 value DEFAULT_GUARDRAIL_TIMEOUT_MS  [experimental]
 value DEFAULT_HOOK_TIMEOUT_MS  [experimental]
 value DEFAULT_MCP_HTTP_TIMEOUT_MS  [experimental]
-value DEFAULT_REFINE_BUDGET  [experimental]
 value DEFAULT_RESOURCE_READ_LIMITS  [experimental]
 value DEFAULT_SCHEDULE_LIMITS  [experimental]
 value DEFAULT_SKILL_DIRS  [experimental]
@@ -1267,11 +1219,9 @@ value SESSION_SEARCH_MAX_HITS  [experimental]
 value SESSION_SEARCH_MAX_SESSIONS  [experimental]
 value acceptAction  [experimental]
 value addCounts  [experimental]
-value assertAnchorUsable  [experimental]
 value assertFixtureUsable  [experimental]
 value assertIndexFrozen  [experimental]
 value assertMayElicit  [experimental]
-value assertNotSelfAccepted  [experimental]
 value assertSinkTyped  [experimental]
 value assertSnapshotLive  [experimental]
 value callOverStdio  [experimental]
@@ -1279,15 +1229,11 @@ value checkReplay  [experimental]
 value commandHook  [experimental]
 value compact  [experimental]
 value conversationToMessages  [experimental]
-value createClaimRegistry  [experimental]
 value createDataSourceRegistry  [experimental]
 value createEventLog  [experimental]
-value createInterventionStore  [experimental]
 value createMcpAuthStore  [experimental]
-value createPluginCatalog  [experimental]
 value createPluginInstaller  [experimental]
 value createProviderCounter  [experimental]
-value createRefineEngine  [experimental]
 value createUiControl  [experimental]
 value dryRun  [experimental]
 value emitCard  [experimental]
@@ -1295,7 +1241,6 @@ value exportCollection  [experimental]
 value exportMemories  [experimental]
 value filterHistory  [experimental]
 value goalInputsFrom  [experimental]
-value holderOf  [experimental]
 value httpHandshake  [experimental]
 value httpHook  [experimental]
 value importCollection  [experimental]
@@ -1309,7 +1254,6 @@ value planTasks  [experimental]
 value prepareMcpCall  [experimental]
 value prepareMutation  [experimental]
 value promptHook  [experimental]
-value proposeRepair  [experimental]
 value readCard  [experimental]
 value readQueryBlock  [experimental]
 value resolvePackConfig  [experimental]
@@ -1317,8 +1261,6 @@ value runMutation  [experimental]
 value shouldCompact  [experimental]
 value startAuthorization  [experimental]
 value stdioHandshake  [experimental]
-value verifyAcceptance  [experimental]
-value weave  [experimental]
 value wrapHistoricalData  [experimental]
 
 == ./node  (src/node.ts, 19 个) ==

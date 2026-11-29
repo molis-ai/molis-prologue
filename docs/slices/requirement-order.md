@@ -363,9 +363,9 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 - [x] [索引](../product/requirements/modules/source/index.md) → `source/` — **全部成功才切就绪指针**，有坏块就不切而旧的就绪版本继续服务；**坏块隔离不拖垮整源**；取消的半成品不是就绪。
 - [x] [搜索与引用](../product/requirements/modules/source/search.md) → `source/` — 只认就绪版本；命中带块、分数、出处；**游标绑查询和版本**，漂移则重开（不把两版结果混成一页）；引用钉死 源+版本+块，**撤掉之后在出网前失败**。
 - [x] [计划器](../product/requirements/engines/orchestration/planner.md) → `orchestration/` — 目标计划器和任务计划器**只出提案**；任务计划器只吃已确认的可执行叶子；提案是不可信数据不能提权；非法提案时登记表零变更
-- [x] [认领与租约](../product/requirements/engines/orchestration/claim.md) → `orchestration/` — 同一任务只一个持有者（租约用 `host/lease`）；**过期不等于可以自动重跑**——不可安全重入的进对账交给人；崩溃后挂在谁名下列得出来
-- [x] [插入动作](../product/requirements/engines/orchestration/intervene.md) → `orchestration/` — 在事件账某个锚点插一次干预，有回执、可取消、按幂等键不插两次；锚点非法零变更；**人插入，模型不能给自己插**
-- [x] [协作策略](../product/requirements/engines/orchestration/collaboration.md) → `orchestration/` — 可换剖面；Run 开始时冻住；按**逻辑顺序**而非到达顺序合并；**策略只出决定和意图，不读子原文、不直接提交终态**；未挂策略时不自动合并
+- ~~[x] 认领与租约 → `orchestration/` — 同一任务只一个持有者（租约用 `host/lease`）；**过期不等于可以自动重跑**——不可安全重入的进对账交给人；崩溃后挂在谁名下列得出来~~ — 2026-11-29 随 [113-7 瘦身](slimming-batch-113.md) 零消费者整删（`PS-16`，重复 `Host.acquireLease`），分册已移除
+- ~~[x] 插入动作 → `orchestration/` — 在事件账某个锚点插一次干预，有回执、可取消、按幂等键不插两次；锚点非法零变更；**人插入，模型不能给自己插**~~ — 2026-11-29 随 [113-7 瘦身](slimming-batch-113.md) 零消费者整删（`PS-14`，由 `control.steer` 与 Session 输入队列覆盖），分册已移除
+- ~~[x] 协作策略 → `orchestration/` — 可换剖面；Run 开始时冻住；按**逻辑顺序**而非到达顺序合并；**策略只出决定和意图，不读子原文、不直接提交终态**；未挂策略时不自动合并~~ — 2026-11-29 随 [113-7 瘦身](slimming-batch-113.md) 零消费者整删（`PS-12`），分册已移除
 - [x] [同 Run 接管](../product/requirements/engines/agent/handoff.md) → `agent/` — 同一条会话换角色接着跑；目标必须是已登记角色且过 `profile` 预检，缺了则拒绝接管而**原角色继续**；过滤历史是显式的；事件上看得出交接。**人格跟着换**：接管那一刻重打一包，指纹跟着换（缓存不会拿旧人格那份接着用）。根因是前缀和历史原先混在一个数组里——既分不出配方、也没地方换它；分开之后顺带补上了压缩那册「新前缀必须仍含档位说明」的一条必须（原先压缩从第二条起收摘要，把项目约定和角色说明一并收走）。真实 Provider 上的证据：`character-persona.live.test.ts` 让 MiniMax 先调 `hand-off` 再说话，接管后它说的是新角色的哨兵词、旧那个一个字没有
 - [x] [记忆版本化导出](../product/requirements/modules/memory/export.md) → `memory/` — 包里**没有密钥也没有绝对路径**；带 schema 版本和归属重映射规则；版本认不出整份拒绝不半导入；导入逐条走唯一写入口且重放不重复。**2026-11-14 升至 Export v2 并补齐单条有界版本与恢复（MEM-10 / MEM-11 / MEM-19）**：正式记录 shape 9 内置有界版本窗口与 `prunedThroughVersion`、`memory.history` / `memory.restore`（已裁剪报 `MEMORY_REVISION_PRUNED`），导出/导入 v2 携带 `key`、脱敏结构化 `meta`（含 `appliesWhen.objects`）与 `state`，见 [memory-strategy.md](memory-strategy.md#mem-10--mem-11--mem-19单条有界版本恢复与版本化导出导入-v22026-11-14)。
 - [x] [卡片事件](../product/requirements/modules/observability/card.md) → `observability/` — 引擎发有 schema 的结构化结果，**不管渲染**；`card.action` 回来之后仍要过原本该过的门（点一下 ≠ 批准副作用）；未知 schema 版本忽略并标明
@@ -394,7 +394,7 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 - [x] [无界面 Host](../product/requirements/modules/host/headless.md) → `host/plugin/` — 没有图形窗口，**握手合同和桌面完全相同**；没有的能力（原生选择器、钥匙串）照实报 `absent` 且被调用时明确失败，不降级不静默跳过；凭证从环境进去之后读不回明文
 - [x] [运行中心跳](../product/requirements/engines/orchestration/heartbeat.md) → `orchestration/` — 窗口关了心跳次数为零
 - [x] [本地后台队列与定时](../product/requirements/engines/orchestration/queue.md) → `orchestration/`
-- [x] [外部执行后端](../product/requirements/engines/orchestration/harness.md) → `orchestration/` — 换执行位置不改语义，不因「已经在容器里」跳过门
+- ~~[x] 外部执行后端 → `orchestration/` — 换执行位置不改语义，不因「已经在容器里」跳过门~~ — 2026-11-29 随 [113-7 瘦身](slimming-batch-113.md) 零消费者整删（`PS-15`，换循环只走 `agent-loop` 槽），分册已移除
 - [x] ✅ [无界面 / 后台](../product/requirements/scenarios/headless.md) — **用真实的、没有窗口的子进程验过**：Agent 读真文件跑到 `completed`、终态与回执写进日志、握手说 `detached` 且没有原生选择器、沙箱不宣称、钥匙从环境进去读不回明文；**一个进程往本机队列排任务后退出，另一个无窗口进程之后起来、从盘上读回队列、到点才触发、只跑一次**，再重开不重触发；**进程在任务进行中被 SIGKILL，重开后那一条是 `reconcile-required`、不自动重跑**；心跳进程内续跑原 Session、Runtime 一关次数为零；无界面 Host 要沙箱或原生选择器创建失败，桌面 Host 的 `claim()` 说不能、心跳不改变它。边界写在切片里：未知副作用验到的是队列任务这一层（外部动作层在研究与数据工作台两格验过）；只验了 Agent、没验 Function。见 [`headless-scenario.md`](./headless-scenario.md)
 
 ## 第 19 段 · 浏览器与桌面控制
@@ -433,12 +433,12 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 
 - [x] [Plugin 清单](../product/requirements/modules/plugin/manifest.md) → `plugin/` — 函数进不了清单
 - [x] [Plugin 安装](../product/requirements/modules/plugin/install.md) → `plugin/` — 装 ≠ 启用，失败整包回滚
-- [x] [插件目录源](../product/requirements/modules/plugin/catalog.md) → `plugin/plugin/` — 只产**待校验草稿**，不运营商店；每项带具体提交号且**不可执行、不占权限**；分支名一律拒；默认不后台拉取 → `plugin/`
+- ~~[x] 插件目录源 → `plugin/plugin/` — 只产**待校验草稿**，不运营商店；每项带具体提交号且**不可执行、不占权限**；分支名一律拒；默认不后台拉取 → `plugin/`~~ — 2026-11-29 随 [113-7 瘦身](slimming-batch-113.md) 零消费者整删（`PS-01` / `PS-02`），分册已移除
 - [x] [场景包](../product/requirements/modules/scenario-pack/pack.md) → `scenario-pack/` — **官方编码包必须贡献 Git 只读探测、按符号检索、`.ipynb` 按单元格改、写后格式化**（各一个工具，执行器是插件）；官方研究包贡献网页抽取默认配置与探索者技能集。贡献的工具**仍走同一本目录同一道门**；执行器缺了报不可用而**不从闭集里消失**；包不能关硬拒绝。这几样**不写进横向模块**——写进去就等于把编码产品壳打进 SDK。**现在从公开入口装得进去**：`sessions.create({ pack, executors })`，包的 config 作一层进配置链（App 压得住包）、贡献的工具进那唯一一本目录、模型的名单和 Character 天花板都算上它们（原来两处都只从系统闭集算，所以「能被模型点名」当时只在脚本强制点名时成立）；「哪条会话看得见」由开跑那一刻求交答，因为目录只有一本。装不上就在建 Session 那一刻失败。**`roster` / `planning` 接上了**：原来两样都只到「registry 报得出」——`roster()` 回一串纯数据、一份 Character 都没有（而第 3 步写的正是「实体仍是 Character」），`planning` 则没有任何一处读它，于是「分配角色和任务」没有可分配的对象。现在绑包那一刻每一槽落成一份档案，**身份按包分**（两个包各带一个 `coder`，表上是两份）；`writes: false` 落成 `posture.sandbox = "read-only"`（用已有那档，不另发明词）；认不出的技能名**照实报**而不是失败或静默丢掉（包的依赖那栏里没有技能，技能可能装在绑包之后）；`planning.planFirst` 接到「不点名时用哪一档」上，而**点了名的照点的算**。公开入口是 `runtime.sessions.rosterOf(ref)`，里面那几个引用正是 `dispatchSubagent({ characterRef })` 收的东西。9 条关键断言各做过变异测试，全杀。**写后诊断回灌（2026-09-30）**：编码包第五样 `coding.diagnose-after-write`（可选缝），`config.workspace.diagnoseAfterWrite` 默认关；开着时 write / edit 落盘后同一次执行里经同一道门调它、正文拼进写入观察；SDK 不内置语言服务器。见 [`coding-diagnose-after-write.md`](./coding-diagnose-after-write.md)；**2026-10-18 改成交回命令**：执行器只回一条命令，SDK 核过再经命令审查去跑，回执挂在写入的调用上，开关删掉（包声明 + 执行器在就查），见 [`coding-diagnose-command.md`](./coding-diagnose-command.md)；**2026-10-19 按标记认**：包里标了 `afterWriteCheck` 的那一样才是写后检查，不按名字认，一台 Runtime 里几个包都带得了，见 [`after-write-check-marker.md`](./after-write-check-marker.md)
 
 ## 第 21 段 · 隔离评审
 
-- [x] [隔离评审](../product/requirements/engines/orchestration/detached-refine.md) → `orchestration/` — 默认关，次数为零
+- ~~[x] 隔离评审 → `orchestration/` — 默认关，次数为零~~ — 2026-11-29 随 [113-7 瘦身](slimming-batch-113.md) 零消费者整删（`PS-12`），分册已移除
 
 ## 第 22 段 · 旧消费者迁移
 
