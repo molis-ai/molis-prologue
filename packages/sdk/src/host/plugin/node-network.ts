@@ -38,7 +38,7 @@ import {
 } from "../core/index.js";
 import type { NodeCredentials } from "./node-credentials.js";
 import { spliceAttachments, type NodeIntake } from "./node-intake.js";
-import { NodeNetworkCalls, spentPermit } from "./node-network-calls.js";
+import { NodeNetworkCalls, spentPermit, type CallRecord } from "./node-network-calls.js";
 import { providerRejection, responseTimer } from "./node-network-response.js";
 
 /** 一次性许可的存活时间。prepare 到 execute 是同一个用户动作。 */
@@ -72,13 +72,16 @@ export interface NetworkDispatchOptions {
   /** Trusted App revocation check after preparation, immediately before model bytes leave. Can deny, never bypass Host policy. */
   readonly beforeModelDispatch?: () => void | Promise<void>;
   /**
-   * A model call whose connection dropped with no answer bytes — reset, closed or timed out before the response
-   * headers, or reset / ended early after the headers but before the first body byte — may be sent again, under the
-   * Runtime's retry policy.
+   * A model call whose connection was reset, closed or timed out **before the response headers** may be sent again.
    *
    * **Off by default.** The provider may have received the request before the connection died, so a second send can
-   * be billed twice. An App whose person prefers the round to go on over a manual "continue" turns this on; a call
-   * that already delivered any body bytes never is (its answer would be spliced from two).
+   * be billed twice. An App whose person prefers the round to go on over a manual "continue" turns this on.
+   *
+   * A drop **after** the headers but before the first body byte is retried by default, without this option — the
+   * provider has the request, and the same double-billing risk applies. Both kinds share the retry policy's small cap
+   * for unanswered drops (`RetryPolicy.maxUnansweredAttempts`, default 2 attempts in all); past it the failure is a
+   * `MODEL_NETWORK_FAILED` with `retryable: true` for a manual retry. A call that delivered any body bytes is never
+   * sent again (its answer would be spliced from two).
    */
   readonly retryUnansweredModelCalls?: boolean;
 }
@@ -155,6 +158,17 @@ const NEVER_LEFT: ReadonlySet<string> = new Set([
 
 /** 对方明说可以再来一次的状态码。**不猜幂等**，只认这几个。 */
 const PROVIDER_SAYS_RETRY: ReadonlySet<number> = new Set([408, 429, 502, 503, 504]);
+
+/**
+ * 连接断时一个回答字节都没收到：记成可重发、`unanswered`（重试策略按小上限算），交回带 `retryable` 的错误——
+ * 自动重试用完之后 App 凭它给人一个手动重试。对方可能已收下并计费，每次重发都有双重计费风险。
+ */
+function unansweredDrop(record: CallRecord, message: string): PrologueError {
+  record.retryable = true;
+  record.unanswered = true;
+  if (record.status !== "cancelled") record.status = "failed";
+  return createPrologueError("MODEL_NETWORK_FAILED", message, { retryable: true });
+}
 
 /**
  * The connection itself failed — reset, closed, or never finished connecting — with nothing back from the provider.
@@ -464,6 +478,7 @@ export class NodeNetwork {
       dispatched: false,
       retryable: false,
       retryAfterMs: undefined,
+      unanswered: false,
       executing: false,
     });
     return { id };
@@ -600,8 +615,8 @@ export class NodeNetwork {
             record.retryable = !dispatchedBeforeSend;
           } else if (this.options.retryUnansweredModelCalls === true && record.channel === "model" && DROPPED_CONNECTION.has(code)) {
             // No response came back at all: sent again if the App chose so. It may have reached the provider, so it
-            // stays "dispatched" (its usage is recorded as unknown), and only the retry policy bounds how often.
-            record.retryable = true;
+            // stays "dispatched" (usage recorded as unknown); the retry policy's small unanswered cap bounds it.
+            throw unansweredDrop(record, errorFromUnknown(error).safeMessage);
           }
           setStatus("failed");
           throw errorFromUnknown(error);
@@ -689,9 +704,11 @@ export class NodeNetwork {
         if (isCancelled()) {
           return "cancelled";
         }
-        // 收了头、一个字节都没到就断（对端重置 / 提前收尾，不是空闲表或取消掐的）：和头前断线同一个 App 选择——
-        // 对方可能已经收下计了费，默认不重发。**收到过字节的绝不重发**——新的回答会接在残段后面。
-        if (this.options.retryUnansweredModelCalls === true && receivedBytes === 0 && record.channel === "model" && !record.abort.signal.aborted) record.retryable = true;
+        // 收了头、一个字节都没到就断（不是空闲表或取消掐的）：默认可重发，次数归「没回答」那一档的小上限。
+        // **收到过字节的绝不重发**——新的回答会接在残段后面，拼成一个看着完整、其实是两段的回答。
+        if (receivedBytes === 0 && record.channel === "model" && !record.abort.signal.aborted) {
+          throw unansweredDrop(record, "The connection dropped before the answer started; the same request can be sent again.");
+        }
         setStatus("failed");
         throw errorFromUnknown(error);
       } finally {

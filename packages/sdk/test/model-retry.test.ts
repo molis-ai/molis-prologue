@@ -279,6 +279,71 @@ describe("限流与重试：Agent 循环这条路", () => {
     expect(probe.prepareCount).toBe(3);
   });
 
+  it("没回答就断了（unanswered）：默认一共两次就停，失败留给人手动重试", async () => {
+    const { seen, probe } = await agentRun(
+      {
+        script: {
+          frames: ANSWER,
+          fail: { code: "MODEL_NETWORK_FAILED", message: "dropped" },
+          failTimes: 99,
+          failSignal: { dispatched: true, retryable: true, unanswered: true },
+        },
+      },
+      { maxAttempts: 5 },
+    );
+    expect(seen.at(-1)?.type).toBe("failed");
+    expect(probe.prepareCount).toBe(2);
+  });
+
+  it("没回答就断了：补发一次成功就接着跑；上限可配（maxUnansweredAttempts）", async () => {
+    const recovered = await agentRun(
+      {
+        script: {
+          frames: ANSWER,
+          fail: { code: "MODEL_NETWORK_FAILED", message: "dropped" },
+          failTimes: 1,
+          failSignal: { dispatched: true, retryable: true, unanswered: true },
+        },
+      },
+      { maxAttempts: 5 },
+    );
+    expect(recovered.seen.at(-1)?.type).toBe("completed");
+    expect(recovered.probe.prepareCount).toBe(2);
+    const wider = await agentRun(
+      {
+        script: {
+          frames: ANSWER,
+          fail: { code: "MODEL_NETWORK_FAILED", message: "dropped" },
+          failTimes: 99,
+          failSignal: { dispatched: true, retryable: true, unanswered: true },
+        },
+      },
+      { maxAttempts: 5, maxUnansweredAttempts: 4 },
+    );
+    expect(wider.seen.at(-1)?.type).toBe("failed");
+    expect(wider.probe.prepareCount).toBe(4);
+  });
+
+  it("小上限不越过 maxAttempts；收到过字节的照样一次都不补发", async () => {
+    expect(decide({ attempt: 1, signal: { ...SAFE, unanswered: true }, policy: { ...POLICY, maxAttempts: 1 } }).kind).toBe("stop");
+    expect(decide({ attempt: 1, signal: { ...SAFE, unanswered: true } }).kind).toBe("retry");
+    expect(decide({ attempt: 2, signal: { ...SAFE, unanswered: true } })).toEqual({ kind: "stop", why: "Gave up after 2 attempts." });
+    const { seen, probe } = await agentRun(
+      {
+        script: {
+          frames: ANSWER,
+          fail: { code: "MODEL_NETWORK_FAILED", message: "the stream died" },
+          failTimes: 1,
+          failAfterFrames: 1,
+          failSignal: { dispatched: true, retryable: true, unanswered: true },
+        },
+      },
+      { maxAttempts: 5 },
+    );
+    expect(seen.at(-1)?.type).toBe("failed");
+    expect(probe.prepareCount).toBe(1);
+  });
+
   it("流到一半断了就不补发，不把两次的正文拼成一个回答", async () => {
     const { seen, probe } = await agentRun({
       script: {

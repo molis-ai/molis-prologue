@@ -716,6 +716,7 @@ async function readRetrySignal(
     dispatched: inspected.dispatched,
     retryable: inspected.retryable,
     retryAfterMs: inspected.retryAfterMs,
+    ...(inspected.unanswered === true ? { unanswered: true } : {}),
   };
 }
 

@@ -707,7 +707,7 @@ describe("拒绝原因归类与首包前断流（D-36 / BLIND-19）", () => {
     }
   });
 
-  it("200 收头后一个字节都没到就被重置：默认不重发，App 选了 retryUnansweredModelCalls 才报可重试；已吐出字节再断：一律不许重发", async () => {
+  it("200 收头后一个字节都没到就被重置：默认就报可重试（没回答那一类）；已吐出字节再断：一律不许重发", async () => {
     let sendFirst = false;
     const { server, port } = await serve((_request, response) => {
       response.writeHead(200, { "content-type": "text/event-stream" });
@@ -716,23 +716,23 @@ describe("拒绝原因归类与首包前断流（D-36 / BLIND-19）", () => {
       setTimeout(() => response.socket?.resetAndDestroy(), 50);
     });
     try {
-      // 默认：对方可能已经收下计了费，不重发。
-      const plain = await modelCall(port);
-      await failure(() => plain.host.executeModelNetwork({ handle: plain.handle, onFrame: () => undefined }));
-      expect(await plain.host.inspectModelNetwork(plain.handle)).toMatchObject({ status: "failed", dispatched: true, retryable: false });
-      await plain.runtime.shutdown();
-
-      const empty = await modelCall(port, { retryUnansweredModelCalls: true });
-      await failure(() => empty.host.executeModelNetwork({ handle: empty.handle, onFrame: () => undefined }));
-      expect(await empty.host.inspectModelNetwork(empty.handle)).toMatchObject({ status: "failed", dispatched: true, retryable: true });
+      // 默认（不用 retryUnansweredModelCalls）：可重试、标为「没回答」，错误本身也带 retryable 供手动重试。
+      const empty = await modelCall(port);
+      const dropped = await failure(() => empty.host.executeModelNetwork({ handle: empty.handle, onFrame: () => undefined }));
+      expect(dropped.code).toBe("MODEL_NETWORK_FAILED");
+      expect(dropped.retryable).toBe(true);
+      expect(await empty.host.inspectModelNetwork(empty.handle)).toMatchObject({ status: "failed", dispatched: true, retryable: true, unanswered: true });
       await empty.runtime.shutdown();
 
       sendFirst = true;
       const partial = await modelCall(port, { retryUnansweredModelCalls: true });
       const frames: string[] = [];
-      await failure(() => partial.host.executeModelNetwork({ handle: partial.handle, onFrame: (frame) => frames.push(frame) }));
+      const cut = await failure(() => partial.host.executeModelNetwork({ handle: partial.handle, onFrame: (frame) => frames.push(frame) }));
       expect(frames.join("")).toContain("half");
-      expect(await partial.host.inspectModelNetwork(partial.handle)).toMatchObject({ status: "failed", dispatched: true, retryable: false });
+      expect(cut.retryable).toBeUndefined();
+      const inspected = await partial.host.inspectModelNetwork(partial.handle);
+      expect(inspected).toMatchObject({ status: "failed", dispatched: true, retryable: false });
+      expect(inspected.unanswered).toBeUndefined();
       await partial.runtime.shutdown();
     } finally {
       server.close();

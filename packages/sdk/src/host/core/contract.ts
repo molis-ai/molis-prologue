@@ -242,9 +242,7 @@ export interface ModelNetworkPrepareInput {
   /**
    * 「帧与帧之间」的上限。不给就用 `timeoutMs`。
    *
-   * 为什么不设总时长表：一次跑得久的流不等于挂了，而一个总超时会在
-   * 流还在正常吐字的时候把它掐掉；只有「停了」才算挂了，所以拿到头以后
-   * 只看块与块之间的静默。（Tauri Host 仍按整次请求计时，另起一刀对齐。）
+   * 不设总时长表：总超时会掐掉还在吐字的长流，拿到头后只看静默（Tauri 仍按整次请求计时，待对齐）。
    */
   readonly idleTimeoutMs?: number;
   readonly authScheme: ModelAuthScheme;
@@ -283,6 +281,8 @@ export interface ModelNetworkInspect {
    * `undefined` 表示没给。
    */
   readonly retryAfterMs: number | undefined;
+  /** 断时一个回答字节都没收到（对方可能已计费）：重试按 `RetryPolicy.maxUnansweredAttempts` 小上限算。 */
+  readonly unanswered?: true;
 }
 
 export type ModelNetworkExecuteOutcome = "completed" | "cancelled";
