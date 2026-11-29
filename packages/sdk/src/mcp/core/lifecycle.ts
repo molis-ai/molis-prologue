@@ -1,8 +1,5 @@
-import { createPrologueError, mintRef, redactPublicText } from "../../kernel/core/index.js";
+import { createPrologueError, redactPublicText } from "../../kernel/core/index.js";
 import type { McpToolSpec } from "./connection.js";
-import { assertShapeUnchanged } from "./invoke.js";
-import { validateAgainst, type JsonSchema } from "../../model/core/index.js";
-import { mcpToolInputSchema } from "./input-schema.js";
 import {
   callToolRequest,
   readToolResult,
@@ -159,7 +156,6 @@ export interface McpLifecycle {
     readonly connection: string;
     readonly tool: string;
     readonly args: Readonly<Record<string, unknown>>;
-    readonly shapeFingerprint: string;
     readonly signal?: AbortSignal;
     readonly abort?: McpAbort;
   }): Promise<string>;
@@ -184,7 +180,7 @@ interface Connecting {
  *
  * 登记表管元数据和快照；这里管实际会话。composition 不再另握一份 Map。
  */
-export function createMcpLifecycle(currentTools: (connectionId: string) => readonly McpToolSpec[]): McpLifecycle {
+export function createMcpLifecycle(): McpLifecycle {
   const sessions = new Map<string, Bound>();
   const connecting = new Map<string, Connecting>();
   let epochSeq = 0;
@@ -378,22 +374,8 @@ export function createMcpLifecycle(currentTools: (connectionId: string) => reado
     },
 
     async callTool(input): Promise<string> {
+      // 参数原样透传：对方的 schema 由对方判，本地不再复验一遍。
       const session = this.sessionOf(input.connection);
-      const tools = currentTools(input.connection);
-      assertShapeUnchanged(
-        {
-          connectionRef: mintRef("mcp-connection", input.connection),
-          toolName: input.tool,
-          arguments: input.args,
-          shapeFingerprint: input.shapeFingerprint,
-        },
-        tools,
-      );
-      const schema = mcpToolInputSchema(tools.find(tool => tool.name === input.tool)!.inputShape) as JsonSchema;
-      const violations = validateAgainst(input.args, schema);
-      if (violations.length) {
-        throw createPrologueError("TOOL_ARGUMENTS_INVALID", `The MCP tool input does not match its schema at ${violations[0]!.path}.`);
-      }
       const held = readToolResult(
         await session.request(
           (id) => callToolRequest(id, input.tool, input.args),

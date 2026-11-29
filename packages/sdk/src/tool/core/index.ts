@@ -21,6 +21,7 @@ export {
   type CheckerParams,
   type SystemToolName,
 } from "./system.js";
+export { stripUndeclaredArgs } from "./args-schema.js";
 export {
   createToolInvoker,
   freezeDynamicTools,

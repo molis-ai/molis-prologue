@@ -5,7 +5,7 @@ import {
   type ExactRef,
 } from "../../kernel/core/index.js";
 import type { AfterWriteCheckAbout } from "./after-write-about.js";
-import { checkDeclaredPropertyTypes, isStrictlyTighterEffect } from "./args-schema.js";
+import { checkDeclaredPropertyTypes, isStrictlyTighterEffect, stripUndeclaredArgs } from "./args-schema.js";
 import {
   createToolAbort,
   runSafeReadTimed,
@@ -27,7 +27,7 @@ import {
 import type { HookBus } from "../../hooks/core/index.js";
 import type { ResourceStore } from "../../resource/core/index.js";
 import { validateDynamicToolRegistrations, type FrozenToolCatalog, type ToolCatalogLimits, type ToolRegistration } from "./catalog.js";
-import type { SystemToolAvailability } from "./system.js";
+import { WORKSPACE_TOOL_NAMES, type SystemToolAvailability } from "./system.js";
 
 const PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
 const MAX_WINDOW_PNG_BYTES = 4_000_000;
@@ -309,18 +309,23 @@ const NO_OPINION: PolicyDecision = Object.freeze({
 /** One storage segment, short enough to sit after the parent run's key. */
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/;
 
+/**
+ * A system tool that works in this run's workspace and does not declare `workspace` refuses a call that names one:
+ * stripping it instead would quietly land a write meant for a subtask's folder in this run's own root.
+ */
+function refuseForeignWorkspace(registration: ToolRegistration, given: Readonly<Record<string, unknown>>): void {
+  const declared = (registration.parameters as { properties?: Record<string, unknown> }).properties;
+  if (!WORKSPACE_TOOL_NAMES.has(registration.name) || given.workspace === undefined) return;
+  if (declared !== undefined && Object.prototype.hasOwnProperty.call(declared, "workspace")) return;
+  throw createPrologueError(
+    "TOOL_ARGUMENTS_INVALID",
+    `The "${registration.name}" tool works only in this run's own workspace; leave out "workspace".`,
+  );
+}
+
 function requiredNames(parameters: Readonly<Record<string, unknown>>): readonly string[] {
   const required = (parameters as { required?: unknown }).required;
   return Array.isArray(required) ? required.filter((name): name is string => typeof name === "string") : [];
-}
-
-function allowedNames(parameters: Readonly<Record<string, unknown>>): readonly string[] | undefined {
-  const properties = (parameters as { properties?: unknown }).properties;
-  if (typeof properties !== "object" || properties === null) {
-    return undefined;
-  }
-  const closed = (parameters as { additionalProperties?: unknown }).additionalProperties === false;
-  return closed ? Object.keys(properties) : undefined;
 }
 
 export function createToolInvoker(input: {
@@ -408,7 +413,10 @@ export function createToolInvoker(input: {
     return { registration, isSystem: !useCatalog };
   };
 
-  const checkArgs = (registration: ToolRegistration, args: Readonly<Record<string, unknown>>): void => {
+  /** Strip what a closed schema does not declare, then check what it does. Returns the arguments the executor gets. */
+  const checkArgs = (registration: ToolRegistration, given: Readonly<Record<string, unknown>>, isSystem: boolean): Readonly<Record<string, unknown>> => {
+    if (isSystem) refuseForeignWorkspace(registration, given);
+    const args = stripUndeclaredArgs(registration.parameters, given);
     for (const name of requiredNames(registration.parameters)) {
       if (args[name] === undefined) {
         throw createPrologueError(
@@ -429,17 +437,8 @@ export function createToolInvoker(input: {
         `The "${registration.name}" tool needs an idempotencyKey of 1–48 letters, digits, dots, dashes or underscores, starting with a letter or digit.`,
       );
     }
-    const allowed = allowedNames(registration.parameters);
-    if (allowed !== undefined) {
-      const extra = Object.keys(args).filter((name) => !allowed.includes(name));
-      if (extra.length > 0) {
-        throw createPrologueError(
-          "TOOL_ARGUMENTS_INVALID",
-          `The "${registration.name}" tool does not accept: ${extra.join(", ")}.`,
-        );
-      }
-    }
     checkDeclaredPropertyTypes(registration.name, registration.parameters, args, { checkEnum: false });
+    return args;
   };
 
   /** 超限的部分发布成资源，事件里只留引用。 */
@@ -527,7 +526,7 @@ export function createToolInvoker(input: {
   };
 
   const one = async (
-    request: ToolCallRequest,
+    given: ToolCallRequest,
     run: ToolRunner,
     recheck: HostRecheck,
     now: ClockReading,
@@ -541,8 +540,9 @@ export function createToolInvoker(input: {
       // 迟到的观察不写进已经结束的 Run。
       throw createPrologueError("TOOL_OBSERVATION_LATE", "This run already finished; the observation is late.");
     }
-    const { registration } = resolve(request);
-    checkArgs(registration, request.args);
+    const { registration, isSystem } = resolve(given);
+    // From here on every step (policy, hooks, replay, the executor) sees the checked, stripped arguments.
+    const request: ToolCallRequest = { ...given, args: checkArgs(registration, given.args, isSystem) };
     input.precheck?.(registration.name, request.args);
 
     /*
@@ -591,7 +591,7 @@ export function createToolInvoker(input: {
           const note = hooked.notes.find(note => note.kind === "deny" || note.kind === "failed" || note.kind === "ask");
           throw createPrologueError("EFFECT_NOT_AUTHORIZED", `Hook blocked "${registration.name}": ${note?.why ?? "This read requires authorization unavailable on the read-only path"}. Nothing was read.`);
         }
-        if (hooked.rewritten !== undefined) { args = hooked.rewritten as Readonly<Record<string, unknown>>; checkArgs(registration, args); }
+        if (hooked.rewritten !== undefined) args = checkArgs(registration, hooked.rewritten as Readonly<Record<string, unknown>>, isSystem);
       }
       return await finishObservation(registration, await runSafeReadTimed(registration, args, run, signal, request.callId));
     }
@@ -701,8 +701,7 @@ export function createToolInvoker(input: {
       if (hooked.rewritten !== undefined) {
         // 改写了输入。**旧批准作废**——新内容有新指纹，所以它是新的一笔，
         // 而不是「同一笔换了参数」。
-        args = hooked.rewritten as Readonly<Record<string, unknown>>;
-        checkArgs(registration, args);
+        args = checkArgs(registration, hooked.rewritten as Readonly<Record<string, unknown>>, isSystem);
       }
       if (hooked.outcome === "deny") {
         /*

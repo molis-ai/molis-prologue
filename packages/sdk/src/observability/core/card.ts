@@ -37,7 +37,7 @@ export const CARD_KINDS: readonly CardKind[] = Object.freeze([
   "summary",
 ]);
 
-/** 这一版代码认的 schema。**不认识的版本忽略并标明。** */
+/** 发卡片时盖的版本戳。读卡片不按它拒。 */
 export const CARD_SCHEMA_VERSION = 1;
 
 /** 一条。**只有数据**，没有一样描述外观的字段。 */
@@ -134,7 +134,7 @@ export function emitCard(input: {
   };
 }
 
-/** 读一张卡片的结果。**不认识的版本忽略并标明，不猜。** */
+/** 读一张卡片的结果。 */
 export type CardRead =
   | { readonly usable: true; readonly card: Card }
   | { readonly usable: false; readonly why: string };
@@ -142,16 +142,9 @@ export type CardRead =
 /**
  * 读一张卡片。
  *
- * schema 版本不认识就**当它不在**，并说清为什么——猜的话，一份按新
- * 形状写的载荷会被按旧形状读，读出来的东西看起来是对的。
+ * **宽容读取**：不按版本戳拒，认不得的键忽略；只有种类不在闭集里才当它不在。
  */
 export function readCard(card: Card): CardRead {
-  if (card.schemaVersion !== CARD_SCHEMA_VERSION) {
-    return {
-      usable: false,
-      why: `card schema ${card.schemaVersion} is not understood by this build (it reads ${CARD_SCHEMA_VERSION})`,
-    };
-  }
   if (!CARD_KINDS.includes(card.kind)) {
     return { usable: false, why: `card kind "${card.kind}" is not understood by this build` };
   }

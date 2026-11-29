@@ -4,7 +4,7 @@
 
 依据：[MCP 需求](../product/requirements/modules/mcp.md)与 [MCP Contract](../../packages/sdk/src/mcp/README.md)。结果是在现有 MCP 发现、Tool 登记与副作用链中使用带已知非校验注解的工具，保持原参数约束、原始快照与漂移拒绝。不是增加任意 JSON Schema 支持。
 
-MCP owner 为校验和 Tool 登记产生一份参数副本：移除 schema 节点上的 `default`（不向调用参数填默认值），以及一级 string/integer/boolean 参数上合法、大小写不重复的 `x-mcp-header`。仅递归现行支持的 properties/items/anyOf；同名数据属性、enum 值和其他未知关键字原样保留。嵌套/畸形 header 注解仍拒绝。原声明继续决定 shapeFingerprint，注解改变也使原冻结工具引用失效。模型结构输出校验器、HTTP/stdio 协商版本、身份/授权/调用/取消均保持原合同，不新增头映射。
+（2026-11-29 Batch 113-7 `HP-11` 改写）MCP 声明的原始 schema（含 `default` 与 `x-mcp-header` 等注解）原样作为 Tool 登记的参数 schema，不再另做校验副本、不再拒畸形注解、不再以 shapeFingerprint 判漂移；只有不是 JSON 对象的 schema 不进快照。发往模型服务商时，工具定义构建器去掉 `x-*`、`$dynamicRef`、`$dynamicAnchor`（目录里保留原样）。不向调用参数填默认值，不新增头映射；HTTP/stdio 协商版本、身份/授权/调用/取消保持原合同。
 
 此处是 MCP 协议数据到现有 Tool schema 的转换，没有新的槽或配置；未知约束不可由 App 关闭。App 与用户继续决定连接、选用工具和审批。允许路径：`packages/sdk/src/mcp/`、对应 MCP 测试和本文。无公开类型变更、无新依赖、无凭据或付费模型测试。
 
