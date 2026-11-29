@@ -36,7 +36,7 @@ const SHAPE: JsonSchema = {
 const adapterFor = (protocol: string): ProtocolAdapter =>
   BUILT_IN_ADAPTERS.find((one) => one.protocol === protocol) as ProtocolAdapter;
 
-describe("三档结构化", () => {
+describe("四档结构化", () => {
   it("`native` 在不支持的协议上**发出前失败**", () => {
     // 降级成「在提示里求求它」会让调用方以为拿到的是保证。
     const failed = failure(() =>
@@ -60,7 +60,30 @@ describe("三档结构化", () => {
     };
     expect(body.response_format?.type).toBe("json_schema");
     expect(body.response_format?.json_schema?.name).toBe("summary");
-    expect(body.response_format?.json_schema?.strict).toBe(true);
+    // 严格模式默认不开：标准 JSON Schema 照原样交出去，对方不因子集限制拒。
+    expect(body.response_format?.json_schema?.strict).toBe(false);
+    const strict = prepareWire(adapterFor("openai-compatible"), {
+      model: "m",
+      messages: [{ role: "user", text: "hi" }],
+      params: { structured: { mode: "native", schema: SHAPE, strict: true } },
+    }, () => {});
+    expect(new TextDecoder().decode(strict.body)).toContain('"strict":true');
+  });
+
+  it("`auto` 在支持原生的协议上走原生，不支持的走本地验，都不发出前失败", () => {
+    const wire = prepareWire(adapterFor("openai-compatible"), {
+      model: "m",
+      messages: [{ role: "user", text: "hi" }],
+      params: { structured: { mode: "auto", schema: SHAPE } },
+    }, () => {});
+    expect(new TextDecoder().decode(wire.body)).toContain("json_schema");
+    assertParamsSupported(adapterFor("anthropic-compatible"), { structured: { mode: "auto", schema: SHAPE } });
+    const local = prepareWire(adapterFor("anthropic-compatible"), {
+      model: "m",
+      messages: [{ role: "user", text: "hi" }],
+      params: { structured: { mode: "auto", schema: SHAPE } },
+    }, () => {});
+    expect(new TextDecoder().decode(local.body)).not.toContain("bullets");
   });
 
   it("`local` 在**哪条协议上都成立**——它不用原生能力", () => {
@@ -96,14 +119,18 @@ describe("三档结构化", () => {
     expect(text).not.toContain("json_schema");
   });
 
-  it("`none` 带 schema 是配错了，不是「顺手验一下」", () => {
-    expect(
-      failure(() => assertStructuredSupported({ mode: "none", schema: SHAPE }, true)).code,
-    ).toBe("MODEL_STRUCTURED_UNSUPPORTED");
+  it("`none` 带 schema 就忽略它，不验也不进请求体", () => {
+    assertStructuredSupported({ mode: "none", schema: SHAPE }, true);
+    const wire = prepareWire(adapterFor("openai-compatible"), {
+      model: "m",
+      messages: [{ role: "user", text: "hi" }],
+      params: { structured: { mode: "none", schema: SHAPE } },
+    }, () => {});
+    expect(new TextDecoder().decode(wire.body)).not.toContain("bullets");
   });
 
   it("要结构却不给 schema 也失败", () => {
-    for (const mode of ["native", "local"] as const) {
+    for (const mode of ["native", "local", "auto"] as const) {
       expect(failure(() => assertStructuredSupported({ mode }, true)).code).toBe(
         "MODEL_STRUCTURED_UNSUPPORTED",
       );
@@ -116,33 +143,31 @@ describe("三档结构化", () => {
   });
 });
 
-describe("验不了的 schema 当场说", () => {
-  it("用不了的关键字明确拒，不是当它不存在", () => {
-    // 静默忽略一条 `pattern`，调用方会以为验过了。
-    const failed = failure(() =>
-      assertStructuredSupported(
-        { mode: "local", schema: { type: "string", pattern: "^a" } as unknown as JsonSchema },
-        true,
-      ),
-    );
-    expect(failed.code).toBe("MODEL_STRUCTURED_UNSUPPORTED");
-    expect(failed.message).toContain("pattern");
+describe("标准 JSON Schema 照收", () => {
+  it("本地验不了的关键字照原样透传，不拒", () => {
+    const schema: JsonSchema = {
+      type: "object",
+      properties: { inner: { type: "string", format: "email", pattern: "^a" }, any: {} },
+      oneOf: [{ required: ["inner"] }],
+      $defs: { x: { type: "string" } },
+    };
+    assertStructuredSupported({ mode: "local", schema }, true);
+    const wire = prepareWire(adapterFor("openai-compatible"), {
+      model: "m",
+      messages: [{ role: "user", text: "hi" }],
+      params: { structured: { mode: "native", schema } },
+    }, () => {});
+    expect(new TextDecoder().decode(wire.body)).toContain('"pattern":"^a"');
+    // 本地能验的照验，验不了的跳过。
+    expect(validateAgainst({ inner: "b", any: 1 }, schema)).toHaveLength(0);
+    expect(validateAgainst({ inner: 1 }, schema)[0]?.path).toBe("$.inner");
   });
 
-  it("嵌套里的也查得出来，而且说得出在哪一层", () => {
+  it("真坏的 schema 才拒：不是对象", () => {
     const failed = failure(() =>
-      assertStructuredSupported(
-        {
-          mode: "local",
-          schema: {
-            type: "object",
-            properties: { inner: { type: "string", format: "email" } as unknown as JsonSchema },
-          },
-        },
-        true,
-      ),
+      assertStructuredSupported({ mode: "local", schema: [] as unknown as JsonSchema }, true),
     );
-    expect(failed.message).toContain("$.inner");
+    expect(failed.code).toBe("MODEL_STRUCTURED_UNSUPPORTED");
   });
 
   it("说明性的关键字带着不影响", () => {
@@ -186,9 +211,14 @@ describe("本地校验", () => {
   it("一次报全部违规，不是第一条", () => {
     // 一条一条试出来要来回好几次。
     const failed = failure(() => checkLocalStructure('{"rank":1.5,"extra":true}', SHAPE));
-    for (const part of ["$.title", "$.bullets", "$.rank", "$.extra"]) {
+    for (const part of ["$.title", "$.bullets", "$.rank"]) {
       expect(failed.message).toContain(part);
     }
+  });
+
+  it("没声明的键不算违规，宽容读取", () => {
+    const { value } = checkLocalStructure('{"title":"t","bullets":[],"extra":true}', SHAPE);
+    expect(value).toEqual({ title: "t", bullets: [], extra: true });
   });
 });
 
@@ -225,7 +255,8 @@ describe("shared JSON syntax decoder", () => {
     expect(decodeJsonOutput(fenced)).toEqual({ ok: false });
     expect(decodeJsonOutput(fenced, { allowCodeFence: true })).toEqual({ ok: true, value: { title: "source" } });
     expect(decodeJsonOutput('```\n[1,2]\n```', { allowCodeFence: true })).toEqual({ ok: true, value: [1, 2] });
-    expect(failure(() => checkLocalStructure(fenced, { type: "object" })).code).toBe("MODEL_STRUCTURED_INVALID");
+    // 本地那一档先剥整份围栏再解析。
+    expect(checkLocalStructure(fenced, { type: "object" }).value).toEqual({ title: "source" });
     expect(decodeJsonOutput('before ' + fenced, { allowCodeFence: true })).toEqual({ ok: false });
     expect(decodeJsonOutput(fenced + ' after', { allowCodeFence: true })).toEqual({ ok: false });
     expect(decodeJsonOutput('{"secret":"invalid', { allowCodeFence: true })).toEqual({ ok: false });
@@ -234,5 +265,26 @@ describe("shared JSON syntax decoder", () => {
     expect(decodeJsonOutput('null')).toEqual({ ok: true, value: null });
     expect(decodeJsonOutput('{"title":3}')).toEqual({ ok: true, value: { title: 3 } });
     expect(failure(() => checkLocalStructure('{"title":3}', { type: "object", properties: { title: { type: "string" } } })).code).toBe("MODEL_STRUCTURED_INVALID");
+  });
+});
+
+describe("工具 schema 发往服务商", () => {
+  it("去掉 x-* 与动态引用关键字，属性名照留；其余照原样", () => {
+    const parameters = {
+      type: "object", "x-vendor": 1, $dynamicRef: "#meta", $dynamicAnchor: "meta",
+      properties: { "x-mcp-header": { type: "string" }, owner: { type: "string", "x-mcp-header": "Owner", default: "me" } },
+      required: ["owner"],
+    };
+    const expected = { type: "object", properties: { "x-mcp-header": { type: "string" }, owner: { type: "string", default: "me" } }, required: ["owner"] };
+    const openai = prepareWire(adapterFor("openai-compatible"), {
+      model: "m", messages: [{ role: "user", text: "hi" }], params: {}, tools: [{ name: "issue", description: "d", parameters }],
+    }, () => {});
+    expect((JSON.parse(new TextDecoder().decode(openai.body)) as { tools: { function: { parameters: unknown } }[] }).tools[0]?.function.parameters).toEqual(expected);
+    const anthropic = prepareWire(adapterFor("anthropic-compatible"), {
+      model: "m", messages: [{ role: "user", text: "hi" }], params: {}, tools: [{ name: "issue", description: "d", parameters }],
+    }, () => {});
+    expect((JSON.parse(new TextDecoder().decode(anthropic.body)) as { tools: { input_schema: unknown }[] }).tools[0]?.input_schema).toEqual(expected);
+    // The caller's schema is not touched.
+    expect(parameters["x-vendor"]).toBe(1);
   });
 });

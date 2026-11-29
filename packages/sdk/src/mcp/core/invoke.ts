@@ -1,12 +1,11 @@
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import type { McpSnapshot } from "./connection.js";
-import { mcpToolInputSchema } from "./input-schema.js";
 
 /**
  * 一次 MCP 调用的提案。
  *
  * 它**不自己执行**：调用方拿着它去走 Tool 目录和副作用链。这个模块
- * 的职责只有「在快照里、名字在允许集里」这两件事；参数在派出那一刻按活会话里的形状核。
+ * 的职责只有「在快照内、名字在允许集里」这两件事。
  * MCP 不另开后门。
  */
 export interface McpCallProposal {
@@ -96,8 +95,8 @@ export function toolRegistrationsFrom(
   return snapshot.tools.map((tool) => ({
     name: `${MCP_TOOL_PREFIX}${snapshot.connectionRef.id}/${tool.name}`,
     description: tool.description,
-    // Keep every value constraint; transport/default annotations stay in the raw snapshot and fingerprint.
-    parameters: mcpToolInputSchema(tool.inputShape),
+    // 对方声明的 schema 原样进目录（含 `default` 与注解）：模型照它填，宽容透传。
+    parameters: tool.inputShape,
     effectKind: "mutate-external" as const,
     // 对方幂等不幂等我们不知道，所以不声明 `idempotent`。
     // **未知不能当成幂等**——当成幂等就会在结果未知时自动重放，

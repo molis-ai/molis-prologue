@@ -8837,7 +8837,7 @@ export interface JsonSchema {
     readonly required?: readonly string[];
     readonly items?: JsonSchema;
     readonly enum?: readonly (string | number | boolean | null)[];
-    readonly additionalProperties?: boolean;
+    readonly additionalProperties?: boolean | JsonSchema;
     readonly minLength?: number;
     readonly maxLength?: number;
     readonly minItems?: number;
@@ -8847,6 +8847,7 @@ export interface JsonSchema {
     readonly description?: string;
     readonly title?: string;
     readonly $schema?: string;
+    readonly [keyword: string]: unknown;
 }
 
 model/core/structured.d.ts :: SchemaType
@@ -8859,13 +8860,14 @@ export interface SchemaViolation {
 }
 
 model/core/structured.d.ts :: StructuredMode
-export type StructuredMode = "none" | "native" | "local";
+export type StructuredMode = "none" | "native" | "local" | "auto";
 
 model/core/structured.d.ts :: StructuredRequest
 export interface StructuredRequest {
     readonly mode: StructuredMode;
     readonly schema?: JsonSchema;
     readonly name?: string;
+    readonly strict?: boolean;
 }
 
 model/core/structured.d.ts :: validateAgainst
@@ -12508,7 +12510,7 @@ export declare function redactText(text: string): string;
 
 session/core/export.d.ts :: SessionExport
 export interface SessionExport {
-    readonly formatVersion: number;
+    readonly formatVersion?: number;
     readonly sessionId: string;
     readonly runs: readonly {
         readonly runId: string;

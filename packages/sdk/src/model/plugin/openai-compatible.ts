@@ -8,7 +8,7 @@ import type {
   ModelEvent, ModelMessage, ToolSpec, WireMessage ,
   StopReason,
 } from "../core/types.js";
-import { assertValidTranscriptZones, attachWireImages, textTranscript } from "./wire-shared.js";
+import { assertValidTranscriptZones, attachWireImages, providerToolSchema, textTranscript } from "./wire-shared.js";
 
 const TEXT_ENCODER = new TextEncoder();
 
@@ -59,18 +59,19 @@ export function buildOpenAICompatibleBody(input: {
   /*
    * 原生结构化：`response_format` 的 `json_schema` 形态。
    *
-   * **只有 `native` 那一档进请求体。** `local` 是「照常要文本，拿回来
-   * 自己验」——把 schema 也塞进去就成了两道，而调用方只要了一道；
+   * **只有 `native` 和 `auto` 进请求体**（这条线支持原生，`auto` 就走原生）。`local` 是
+   * 「照常要文本，拿回来自己验」——把 schema 也塞进去就成了两道，而调用方只要了一道；
    * `none` 更是明说了不要结构，提示和请求体里都不该冒出一份 schema。
    */
-  if (params.structured?.mode === "native" && params.structured.schema !== undefined) {
+  const structured = params.structured;
+  if ((structured?.mode === "native" || structured?.mode === "auto") && structured.schema !== undefined) {
     payload.response_format = {
       type: "json_schema",
       json_schema: {
-        name: params.structured.name ?? "answer",
-        schema: params.structured.schema,
-        // 严格模式：对方按 schema 出，不多字段也不少字段。
-        strict: true,
+        name: structured.name ?? "answer",
+        schema: structured.schema,
+        // 严格模式只收受限子集；默认不开，调用方明说要才开。
+        strict: structured.strict === true,
       },
     };
   }
@@ -80,7 +81,7 @@ export function buildOpenAICompatibleBody(input: {
       function: {
         name: tool.name,
         description: tool.description,
-        parameters: tool.parameters,
+        parameters: providerToolSchema(tool.parameters),
       },
     }));
     if (params.toolChoice !== undefined) {

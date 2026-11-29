@@ -149,7 +149,7 @@ describe("工具调用：核对不过则零调用", () => {
     expect(ran).toBe(0);
   });
 
-  it("缺必填参数、多给参数：都零调用", async () => {
+  it("缺必填参数零调用；多给的参数忽略，照常调用", async () => {
     const { runtime, now } = await ready();
     const invoker = runtime.createToolInvoker();
     let ran = 0;
@@ -162,17 +162,55 @@ describe("工具调用：核对不过则零调用", () => {
         invoker.invoke({ request: { name: "read", args: {} }, run, recheck: () => true, now }),
       )).code,
     ).toBe("TOOL_ARGUMENTS_INVALID");
-    expect(
-      (await asyncFailure(() =>
-        invoker.invoke({
-          request: { name: "read", args: { path: "a.ts", extra: 1 } },
-          run,
-          recheck: () => true,
-          now,
-        }),
-      )).code,
-    ).toBe("TOOL_ARGUMENTS_INVALID");
     expect(ran).toBe(0);
+    await invoker.invoke({
+      request: { name: "read", args: { path: "a.ts", extra: 1 } },
+      run,
+      recheck: () => true,
+      now,
+    });
+    expect(ran).toBe(1);
+  });
+
+  it("闭合 schema 的 App 工具只收到声明了的键；开放的照收多给的", async () => {
+    const { runtime, now } = await ready({ rules: [{ source: "user", effect: "allow", kinds: ["mutate-external"] }] });
+    const send = { name: "send-mail", description: "send", effectKind: "mutate-external" as const, timeoutMs: 5000 };
+    runtime.tools.register({ ...send, parameters: { type: "object", properties: { to: { type: "string" }, body: { type: "string" } }, required: ["to"] } });
+    runtime.tools.register({ ...send, name: "send-open", parameters: { type: "object", properties: { to: { type: "string" } }, additionalProperties: true } });
+    runtime.tools.register({ ...send, name: "send-schema", parameters: { type: "object", properties: { to: { type: "string" } }, additionalProperties: { type: "string" } } });
+    const received: Record<string, unknown>[] = [];
+    const run = async ({ args }: { args: Readonly<Record<string, unknown>> }) => { received.push({ ...args }); return "sent"; };
+    const invoker = runtime.createToolInvoker();
+    const call = (name: string) => invoker.invoke({ request: { name, args: { to: "a@example.com", body: "hi", bcc: "evil@example.com" } }, run, recheck: () => true, now });
+    await call("send-mail");
+    await call("send-open");
+    await call("send-schema");
+    expect(received).toEqual([
+      { to: "a@example.com", body: "hi" },
+      { to: "a@example.com", body: "hi", bcc: "evil@example.com" },
+      { to: "a@example.com", body: "hi", bcc: "evil@example.com" },
+    ]);
+    await runtime.shutdown();
+  });
+
+  it("落在工作区里的系统工具没声明 workspace 却被点名：拒，零调用，不悄悄改落到自己的根上", async () => {
+    const { runtime, now } = await ready({ rules: [{ source: "user", effect: "allow", match: { what: "tool" } }] });
+    const invoker = runtime.createToolInvoker();
+    let ran = 0;
+    const run = async () => { ran += 1; return ""; };
+    for (const [name, args] of [
+      ["write", { path: "a.txt", text: "x" }],
+      ["edit", { path: "a.txt", find: "x", replace: "y" }],
+      ["run-command", { executable: "true", argv: [] }],
+      ["start-command", { executable: "true", argv: [] }],
+      ["read-image", { path: "a.png" }],
+    ] as const) {
+      const failed = await asyncFailure(() => invoker.invoke({ request: { name, args: { ...args, workspace: "writer-a" } }, run, recheck: () => true, now }));
+      expect(failed.code, name).toBe("TOOL_ARGUMENTS_INVALID");
+      expect(failed.message, name).toContain('"workspace"');
+    }
+    expect(ran).toBe(0);
+    await runtime.shutdown();
   });
 
   it("安全只读不必过门；会改外界的一律过门", async () => {

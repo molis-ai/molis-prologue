@@ -113,7 +113,7 @@ App → startAgentRun({ queued })
 ## 包含
 
 - Session（公开）：
-  - `queueInput(input: QueuedInputRequest): Promise<QueuedInputReceipt>`，`QueuedInputRequest = { text, key?, source?, about? }`（校验同 S1 的补充：正文非空，键与指向是一个寻址片段，来源三选一），回执 `{ inputId, replayed }`。新铸的编号是 `input-<Runtime id>`，与补充编号同一个身份空间。
+  - `queueInput(input: QueuedInputRequest): Promise<QueuedInputReceipt>`，`QueuedInputRequest = { text, key?, source?, about? }`（校验同 S1 的补充：正文非空，键与指向是一个寻址片段——收的时候和落盘读回时是同一条规则，来源三选一），回执 `{ inputId, replayed }`。新铸的编号是 `input-<Runtime id>`，与补充编号同一个身份空间。
   - `inputQueue(): Promise<InputQueueView>`：`{ carry, queued, settled }`。`queued` 每条 `{ inputId, text, source, key?, about?, atMs, acceptedAtMs?, from? }`，`from` 是留下它的那一跑 `{ run, applied, endedBy }`；`settled` 每条 `{ inputId, outcome: "carried" | "withdrawn", run?, atMs, acceptedAtMs? }`。
   - `withdrawQueuedInput(inputId)`：排着的撤回；已撤回的再撤回原样成功；带走了的、不认识的报 `SESSION_INPUT_NOT_QUEUED`，零变化。
   - `setQueuedInputCarry("ask" | "auto")`。

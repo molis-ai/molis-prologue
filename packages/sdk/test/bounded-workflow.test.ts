@@ -494,13 +494,6 @@ describe("MCP 调用", () => {
     ).toBe("TOOL_UNKNOWN");
   });
 
-  it("在选用集和快照里就准备得出，参数留到派出那一刻按活会话的形状核", () => {
-    expect(prepareMcpCall({ snapshot, toolName: "search", arguments: { q: "x" }, allowed: ["search"] })).toEqual({
-      connectionRef: snapshot.connectionRef,
-      toolName: "search",
-      arguments: { q: "x" },
-    });
-  });
 
   it("错误脱敏，去掉密钥、路径和整段堆栈", () => {
     const raw =

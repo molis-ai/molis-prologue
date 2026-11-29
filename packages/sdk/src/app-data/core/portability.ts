@@ -17,7 +17,7 @@ export interface ExportedRow {
 }
 
 export interface CollectionExport {
-  /** 包本身的版本。**不认识就整份拒绝**，不猜着读。 */
+  /** 写包时盖的版本戳。读包不按它拒：缺核心字段才拒，认不得的键忽略。 */
   readonly schemaVersion: number;
   readonly collectionId: string;
   readonly shapeVersion: number;
@@ -113,8 +113,8 @@ export interface ImportReceipt {
 /**
  * 校验之后导入。
  *
- * - **版本不认识就整份拒绝。** 猜着读一份不认识的包，读出来的东西
- *   看起来像数据。
+ * - **宽容读取。** 不按版本戳拒；认不得的键忽略，只有核心字段（集合 id、
+ *   行列表）缺失或损坏才整份拒绝。
  * - 单条形状不合**只拒那一条并报路径**，别的照常落地：一份三千行的
  *   包因为一行不合而整份退回，人得自己去找是哪一行。
  * - 逐条走集合自己的幂等写路径，**不绕过形状校验**；导入两次不产生
@@ -126,11 +126,10 @@ export async function importCollection(input: {
   /** 幂等前缀。同一份包重放两次落地的是同一批。 */
   readonly operationPrefix: string;
 }): Promise<ImportReceipt> {
-  if (input.held.schemaVersion !== EXPORT_SCHEMA_VERSION) {
+  if (typeof input.held.collectionId !== "string" || !Array.isArray(input.held.rows)) {
     throw createPrologueError(
       "APPDATA_IMPORT_UNSUPPORTED",
-      `That export is schema version ${input.held.schemaVersion}; this build reads ` +
-        `${EXPORT_SCHEMA_VERSION}. Nothing was imported.`,
+      "That export is missing its collection id or rows. Nothing was imported.",
     );
   }
   if (input.held.collectionId !== input.collection.info.id) {
@@ -144,7 +143,12 @@ export async function importCollection(input: {
 
   const rejected: { id: string; why: string }[] = [];
   let written = 0;
-  for (const row of input.held.rows) {
+  for (const row of input.held.rows as readonly (ExportedRow | null)[]) {
+    if (row === null || typeof row !== "object") {
+      // 一条坏行只跳过这一条，别的照常落地。
+      rejected.push({ id: "", why: "row is not an object" });
+      continue;
+    }
     if (row.shapeVersion !== input.collection.info.shapeVersion) {
       // **只拒这一条。** 形状对不上的行落进去会带着错的字段。
       rejected.push({

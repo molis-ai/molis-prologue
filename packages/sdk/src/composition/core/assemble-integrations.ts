@@ -29,7 +29,7 @@ import { createHookBus, unavailableHookBus, type HookBus } from "../../hooks/cor
 import { createUsageLedger } from "../../model/core/index.js";
 import { readAllBytes } from "../../resource/core/index.js";
 import { redactAuditEntry, type AuditEntry, type AuditExporter } from "../../observability/core/index.js";
-import { mintRef, isPrologueError, type ExactRef, createPrologueError } from "../../kernel/core/index.js";
+import { isPrologueError, mintRef, type ExactRef, createPrologueError } from "../../kernel/core/index.js";
 import { slotImpl } from "../../runtime/core/index.js";
 import type { EffectOrigin } from "../../effect-policy/core/index.js";
 
@@ -157,7 +157,7 @@ export function assembleHooksAndMcp(
       ? (slotImpl<HookBus>(assembly, input.slots, "hook-transport") ?? createHookBus())
       : unavailableHookBus(assembly.slots["hook-transport"].state);
   const skills = createSkillRegistry();
-  const mcpLifecycle = createMcpLifecycle((connectionId) => mcp.snapshotOf(mintRef("mcp-connection", connectionId)).tools);
+  const mcpLifecycle = createMcpLifecycle();
   const mcpShutdown = new AbortController();
   const mcp = createMcpRegistry({
     onInvalidate: (ref) => mcpLifecycle.revoke(ref.id),
@@ -262,14 +262,27 @@ export function assembleHooksAndMcp(
     readonly args: Readonly<Record<string, unknown>>;
     readonly abort?: ToolAbort;
     readonly signal?: AbortSignal;
-  }): Promise<string> =>
-    mcpLifecycle.callTool({
+  }): Promise<string> => {
+    if (!stillOffered(input.connection, input.tool)) {
+      // 对方刷新后已不再提供这件工具：明确不可用，零外发。参数本身原样透传，由对方判。
+      throw createPrologueError("TOOL_UNAVAILABLE", `"${input.tool}" is no longer offered by that MCP server; the call was not made.`);
+    }
+    return mcpLifecycle.callTool({
       connection: input.connection,
       tool: input.tool,
       args: input.args,
       ...(input.abort === undefined ? {} : { abort: input.abort }),
       ...(input.signal === undefined ? {} : { signal: input.signal }),
     });
+  };
+  /** 这条连接最新那份快照里还有没有这件工具。拿不到快照（没连上）就交给生命周期那一层照它的码报。 */
+  const stillOffered = (connection: string, tool: string): boolean => {
+    try {
+      return mcp.snapshotOf(mintRef("mcp-connection", connection)).tools.some((one) => one.name === tool);
+    } catch {
+      return true;
+    }
+  };
   return {
     hooks,
     skills,

@@ -1,7 +1,5 @@
 import { createPrologueError, redactPublicText } from "../../kernel/core/index.js";
 import type { McpToolSpec } from "./connection.js";
-import { validateAgainst, type JsonSchema } from "../../model/core/index.js";
-import { mcpToolInputSchema } from "./input-schema.js";
 import {
   callToolRequest,
   readToolResult,
@@ -182,7 +180,7 @@ interface Connecting {
  *
  * 登记表管元数据和快照；这里管实际会话。composition 不再另握一份 Map。
  */
-export function createMcpLifecycle(currentTools: (connectionId: string) => readonly McpToolSpec[]): McpLifecycle {
+export function createMcpLifecycle(): McpLifecycle {
   const sessions = new Map<string, Bound>();
   const connecting = new Map<string, Connecting>();
   let epochSeq = 0;
@@ -376,20 +374,8 @@ export function createMcpLifecycle(currentTools: (connectionId: string) => reado
     },
 
     async callTool(input): Promise<string> {
+      // 参数原样透传：对方的 schema 由对方判，本地不再复验一遍。
       const session = this.sessionOf(input.connection);
-      // 按这一刻活会话里的形状核参数（不按登记时的指纹）：对不上新形状就零外发，对得上照常调。
-      const spec = currentTools(input.connection).find((tool) => tool.name === input.tool);
-      if (spec === undefined) {
-        throw createPrologueError(
-          "TOOL_UNAVAILABLE",
-          `"${input.tool}" is no longer offered by that MCP server; the call was not made.`,
-        );
-      }
-      const schema = mcpToolInputSchema(spec.inputShape) as JsonSchema;
-      const violations = validateAgainst(input.args, schema);
-      if (violations.length) {
-        throw createPrologueError("TOOL_ARGUMENTS_INVALID", `The MCP tool input does not match its schema at ${violations[0]!.path}.`);
-      }
       const held = readToolResult(
         await session.request(
           (id) => callToolRequest(id, input.tool, input.args),

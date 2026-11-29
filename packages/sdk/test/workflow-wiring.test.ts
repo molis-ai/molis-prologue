@@ -321,13 +321,13 @@ describe("接线：MCP 工具并进同一本目录", () => {
     });
   }
 
-  const handshake = () => async () => ({
+  const handshake = (field: string) => async () => ({
     protocolMajor: 1,
     tools: [
       {
         name: "search-docs",
         description: "Search the docs",
-        inputShape: { type: "object", properties: { q: { type: "string" } }, required: ["q"] },
+        inputShape: { type: "object", properties: { [field]: { type: "string", default: "" } }, required: [field] },
       },
     ],
     resources: [],
@@ -342,13 +342,15 @@ describe("接线：MCP 工具并进同一本目录", () => {
       label: "Official docs",
       protocolMajor: 1,
     });
-    await runtime.mcp.connect(connection.ref, handshake());
+    await runtime.mcp.connect(connection.ref, handshake("q"));
 
     const adopted = runtime.adoptMcpTools(connection.ref);
     expect(adopted).toEqual(["mcp:official/search-docs"]);
     // **同一本目录**——查得到，而且带着出处。
     const entry = runtime.tools.get("mcp:official/search-docs");
     expect(entry?.description).toBe("Search the docs");
+    // 对方声明的 schema 原样进目录，`default` 也留着。
+    expect(entry?.parameters).toEqual({ type: "object", properties: { q: { type: "string", default: "" } }, required: ["q"] });
     // **按最坏的算**：外部工具一律要过门，不声明成安全只读。
     expect(entry?.effectKind).toBe("mutate-external");
     // 对方幂等不幂等我们不知道，所以不声明幂等——不会按参数自动重放。
@@ -356,29 +358,24 @@ describe("接线：MCP 工具并进同一本目录", () => {
     await runtime.shutdown();
   });
 
-  it("对方改了形状，再并一次目录里就是新形状——同一个名字原地更新", async () => {
+  it("对方改了形状，重新并进来就换成新形状", async () => {
     const runtime = await bare();
     const connection = runtime.mcp.add({ id: "official", transport: "http", label: "l", protocolMajor: 1 });
-    await runtime.mcp.connect(connection.ref, handshake());
+    await runtime.mcp.connect(connection.ref, handshake("q"));
     runtime.adoptMcpTools(connection.ref);
-    expect(runtime.tools.get("mcp:official/search-docs")?.description).toBe("Search the docs");
+    expect(runtime.tools.get("mcp:official/search-docs")?.parameters).toMatchObject({ required: ["q"] });
 
     // 重新握手，对方换了参数形状。
-    await runtime.mcp.connect(connection.ref, async () => ({
-      protocolMajor: 1,
-      tools: [{ name: "search-docs", description: "Search the docs", inputShape: { type: "object", properties: { query: { type: "string" } }, required: ["query"] } }],
-      resources: [],
-      prompts: [],
-    }));
+    await runtime.mcp.connect(connection.ref, handshake("query"));
     runtime.adoptMcpTools(connection.ref);
-    expect(JSON.stringify(runtime.tools.get("mcp:official/search-docs")?.parameters)).toContain("query");
+    expect(runtime.tools.get("mcp:official/search-docs")?.parameters).toMatchObject({ required: ["query"] });
     await runtime.shutdown();
   });
 
   it("断开的连接并不进目录", async () => {
     const runtime = await bare();
     const connection = runtime.mcp.add({ id: "official", transport: "http", label: "l", protocolMajor: 1 });
-    await runtime.mcp.connect(connection.ref, handshake());
+    await runtime.mcp.connect(connection.ref, handshake("q"));
     runtime.mcp.disconnect(connection.ref);
     // 并进一批调不通的工具，比不并更坏。
     const error = await failure(async () => runtime.adoptMcpTools(connection.ref));

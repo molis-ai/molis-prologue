@@ -1,6 +1,4 @@
 import { createPrologueError } from "../../kernel/core/index.js";
-import { assertSchemaSupported, type JsonSchema } from "../../model/core/index.js";
-import { mcpToolInputSchema } from "./input-schema.js";
 import type { McpToolSpec } from "./connection.js";
 
 /**
@@ -367,35 +365,15 @@ export function readToolList(result: Readonly<Record<string, unknown>>): {
       continue;
     }
     const schema = shape.inputSchema;
-    /*
-     * 压根没声明形状。
-     *
-     * **这一句删掉结果一样**——下面那个 `assertSchemaSupported` 会在
-     * `undefined` 上抛 TypeError，照样落进 `catch`。留着是因为「没声明」
-     * 和「声明了但核不动」是两回事，靠一个验证器里的 TypeError 来兜
-     * 前一种，不叫检查。
-     */
-    if (typeof schema !== "object" || schema === null) {
-      dropped += 1;
-      continue;
-    }
-    const inputShape = schema as Record<string, unknown>;
-    /*
-     * **这个构建核不动的形状，这一件就不要。**
-     *
-     * 给一个核不动的 schema 等于给模型一份没人验得了的说明书；少一件
-     * 工具是少一个能力，给错形状是一次错误的派出。
-     */
-    try {
-      assertSchemaSupported(mcpToolInputSchema(inputShape) as JsonSchema);
-    } catch {
+    // 压根没声明形状（或不是一个 JSON 对象）才不要；声明了的标准 JSON Schema 原样收下。
+    if (typeof schema !== "object" || schema === null || Array.isArray(schema)) {
       dropped += 1;
       continue;
     }
     out.push({
       name: shape.name,
       description: typeof shape.description === "string" ? shape.description : "",
-      inputShape,
+      inputShape: schema as Record<string, unknown>,
     });
   }
   return { tools: Object.freeze(out), dropped };

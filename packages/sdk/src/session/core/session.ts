@@ -965,8 +965,8 @@ export async function createSession(
 /**
  * 从一个包新建 Session。
  *
- * **校验后成为新 Session，不直写事件账本**——包坏了、版本认不出来都在
- * 这一步失败，不半懂不懂地导进去让人以为拿回了完整会话。
+ * **校验后成为新 Session，不直写事件账本**——包坏了（缺核心内容、摘要对不上）
+ * 在这一步失败，不半懂不懂地导进去让人以为拿回了完整会话；格式戳不作拒读理由。
  * **不迁移密钥和授权根。**
  */
 export async function importSession(deps: SessionDeps, value: unknown): Promise<Session> {

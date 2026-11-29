@@ -484,7 +484,7 @@ describe("MCP 连接与请求生命周期", () => {
     expect(live.connection.id).toBe("live");
   }, 40_000);
 
-  it("跨重连保持旧 invoker，参数对不上活会话里的新形状就在外发前拒绝", async () => {
+  it("跨重连保持旧 invoker，对方改了形状也照常透传，由对方判参数", async () => {
     const { runtime, rootRef } = await readyRuntime();
     const log1 = join(temp("mcp-life-log-"), "v1.jsonl");
     const log2 = join(temp("mcp-life-log-"), "v2.jsonl");
@@ -503,17 +503,14 @@ describe("MCP 连接与请求生命周期", () => {
         argv: [SERVER, "--log", log2, "--shape", "v2"],
       },
     });
-    const failed = await failure(async () =>
-      oldInvoker.invoke({
-        request: { name: "mcp:shape/echo", args: { text: "old-shape" } },
-        run: runtime.createSystemToolRunner(rootRef),
-        recheck: () => true,
-        now: await runtime.readClock(),
-      }),
-    );
-    // 按活会话里那一刻的形状核：新形状要 `message`，旧参数对不上，一个字节都不发。
-    expect(failed.code).toBe("TOOL_ARGUMENTS_INVALID");
-    expect(readLog(log2).some((one) => one.event === "call")).toBe(false);
+    const observed = await oldInvoker.invoke({
+      request: { name: "mcp:shape/echo", args: { text: "old-shape" } },
+      run: runtime.createSystemToolRunner(rootRef),
+      recheck: () => true,
+      now: await runtime.readClock(),
+    });
+    expect(observed.text).toContain("echo:");
+    expect(readLog(log2).some((one) => one.event === "call")).toBe(true);
   }, 40_000);
 
   it("握手先发 initialized，再 list", async () => {

@@ -308,8 +308,8 @@ export function outwardTools(tool: ToolContext) {
        *
        * 名字长这样：`mcp:<连接>/<工具>`——前缀就是这儿的用处，不必
        * 再维护一张「哪个工具来自哪个连接」的表。**它们和闭集里的
-       * 工具走同一道门**：到这一步，`invoke` 那一侧已经核过名字、
-       * 版本、形状，也已经过完副作用链，这里只负责真的发出去。
+       * 工具走同一道门**：到这一步，`invoke` 那一侧已经核过名字，
+       * 也已经过完副作用链，这里只负责真的发出去。
        */
       if (registration.name.startsWith(MCP_TOOL_PREFIX)) {
         if (input.callMcpTool === undefined) {
