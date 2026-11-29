@@ -409,7 +409,8 @@ describe("Phase B Harness Hardening Regression Suite", () => {
         nowMs: 1,
       });
       expect(leavingBlank.effect.state).toBe("awaiting-approval");
-      expect(leavingBlank.effect.proposal.subject).toMatchObject({ what: "surface", scope: "about:blank", action: "navigate" });
+      // 跨源跳页这一笔对的是目的地；空白页那边「跳页都要问」的规则照样递进来，所以仍待批。
+      expect(leavingBlank.effect.proposal.subject).toMatchObject({ what: "surface", scope: "https://trusted.example", action: "navigate" });
     } finally {
       await runtime.shutdown();
     }
