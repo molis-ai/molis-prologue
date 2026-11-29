@@ -370,10 +370,14 @@ export function createPendingBook(newId: () => string, store?: StoredPolicy): Pe
           if (entry === undefined) {
             continue;
           }
-          if (entry.state === "open") {
+          if (entry.state !== "open") {
+            waits.notify(id, entry);
+          } else if (entry.origin?.run !== undefined) {
+            // 它那一跑随关机结束：一跑结束，它的待答跟着关。
             await persistTerminal(id, cancelHeldPending(entry));
           } else {
-            waits.notify(id, entry);
+            // 不属于哪一跑的等待：关机不是关它的理由。摘下等待者，题在盘上仍开着。
+            waits.detach(id);
           }
         }
       });

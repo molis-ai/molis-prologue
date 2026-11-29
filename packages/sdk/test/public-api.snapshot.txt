@@ -4638,6 +4638,7 @@ export interface EffectChain {
     remembered(): readonly PolicyRule[];
     forget(match: RuleMatcher): number;
     releaseRun(run: ExactRef<"run">): number;
+    endRun(run: ExactRef<"run">): Promise<void>;
     whenSettled(ref: ExactRef<"effect">, now: ClockReading, signal?: AbortSignal): Promise<Effect>;
     hydrate(now: ClockReading): Promise<void>;
     readonly pendingRecoveryIssue: Error | undefined;
@@ -6469,7 +6470,7 @@ mcp/core/elicit.d.ts :: elicitResponse
 export declare function elicitResponse(id: number, reply: ElicitReply): Readonly<Record<string, unknown>>;
 
 mcp/core/elicit.d.ts :: elicitToPending
-export declare function elicitToPending(request: ElicitRequest, ttlMs: number): {
+export declare function elicitToPending(request: ElicitRequest, ttlMs?: number): {
     readonly kind: "questionnaire";
     readonly why: string;
     readonly questions: readonly {
@@ -6480,7 +6481,7 @@ export declare function elicitToPending(request: ElicitRequest, ttlMs: number): 
             readonly label: string;
         }[];
     }[];
-    readonly ttlMs: number;
+    readonly ttlMs?: number;
 };
 
 mcp/core/elicit.d.ts :: isElicitRequest

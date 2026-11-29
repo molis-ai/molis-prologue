@@ -337,10 +337,11 @@ export function agentTools(tool: ToolContext) {
         ...(binding === undefined ? {} : { binding }),
       });
     },
-    async leavePlan({ gate }: ToolCall): Promise<string> {
+    async leavePlan({ gate, origin }: ToolCall): Promise<string> {
       // 没有出口的模式不给出口。ask 只读且**没有出口**——这正是它和
       // plan 的区别，中途冒出一个能转成可写的口子就没区别了。
       leavePlan({ limits: input.limits });
+      const source = origin ?? gate?.origin;
       /*
        * 离开计划**要专门点一次头**，而且点头**不等于批准后续任何写入**。
        *
@@ -356,7 +357,8 @@ export function agentTools(tool: ToolContext) {
           why:
             "Leave plan mode? Leaving plan is not approval for any specific write — " +
             "each write still goes through the gate on its own.",
-          ...(gate?.origin === undefined ? {} : { origin: gate.origin }),
+          // 引擎盖的归属优先（和 `ask-user` 同一条）：认得出是哪一跑的，那一跑结束它才跟着关。
+          ...(source === undefined ? {} : { origin: source }),
         },
         await input.now(),
       );

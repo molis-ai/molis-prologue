@@ -23,7 +23,7 @@ import {
 import { createSourceRegistry } from "../../source/core/index.js";
 import { freezeSessionPackBinding } from "../../scenario-pack/core/index.js";
 import type { AuditEntry } from "../../observability/core/index.js";
-import { mintRef, createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import { mintRef, createPrologueError, isPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import { assertCapability, createRegistryStore, slotImpl } from "../../runtime/core/index.js";
 import { modelDefaultsFor, resolveModuleConfig, type ModuleConfig, type ResolvedConfig } from "./config.js";
 import {
@@ -387,15 +387,28 @@ export function assembleDomains(
       let detach: (() => void) | undefined;
       let terminal = false;
       /*
-       * 这一轮到终态只收掉进程内的活跃登记。**人给过的批准不在这里扔**——结轮不是抹权的理由；
-       * 绑在这一轮上的批准本来就只认这一轮的提案，要收回由 App 显式 `effects.releaseRun` / `forget`。
+       * **这一轮到终态，属于这一轮的东西跟着收场。** 每次终态（完成、失败、取消、熔断）都从这里过一遍——
+       * 接在循环的正常出口上会漏掉取消那条路。收的只是「只这一轮」：绑在它上面的批准（`releaseRun`）、
+       * 它留下还开着的等待和已批未派的那几笔（`endRun`）。记住的长期批准不在这里，结轮不动。
        */
+      const endThisRun = (): void => {
+        effects.releaseRun(run.ref);
+        void effects.endRun(run.ref).catch((failure: unknown) => {
+          ledgerFailures.push({
+            seq: ledgerFailures.length + 1,
+            kind: "pending-store-failed",
+            detail: `run ${run.ref.id} ended but its open waits could not be closed`,
+            ...(isPrologueError(failure) ? { code: failure.code } : {}),
+          });
+        });
+      };
       detach = run.subscribe(event => {
-        if (isTerminalEventType(event.type)) { terminal = true; live.delete(run); runSeals.delete(run.ref.id); detach?.(); }
+        if (isTerminalEventType(event.type)) { terminal = true; live.delete(run); runSeals.delete(run.ref.id); endThisRun(); detach?.(); }
       });
       if (terminal) detach();
       if (isTerminalRunState(run.state)) {
         runSeals.delete(run.ref.id);
+        endThisRun();
         return;
       }
       trackLive(liveRuns, run, origin, freed);

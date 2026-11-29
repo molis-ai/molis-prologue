@@ -36,11 +36,13 @@ const PACK: ModuleConfig = {
 };
 
 describe("普通提问的等待期限", () => {
-  it("默认不设倒计时；有限值才计时；上层给 Infinity 盖得住下层的有限值", () => {
+  it("默认不设倒计时；有限值才计时；上层给 Infinity 或 NaN 盖得住下层的有限值", () => {
     expect(resolveModuleConfig().tool.inputWaitTtlMs).toBeUndefined();
     expect(resolveModuleConfig({ tool: { inputWaitTtlMs: 30_000 } }).tool.inputWaitTtlMs).toBe(30_000);
     expect(resolveModuleConfig({ tool: { inputWaitTtlMs: -5 } }).tool.inputWaitTtlMs).toBe(0);
     expect(resolveModuleConfig({ tool: { inputWaitTtlMs: 30_000 } }, { tool: { inputWaitTtlMs: Number.POSITIVE_INFINITY } })
+      .tool.inputWaitTtlMs).toBeUndefined();
+    expect(resolveModuleConfig({ tool: { inputWaitTtlMs: 30_000 } }, { tool: { inputWaitTtlMs: Number.NaN } })
       .tool.inputWaitTtlMs).toBeUndefined();
   });
 });

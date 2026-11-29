@@ -525,15 +525,12 @@ function inputReminders(base: InputRemindersConfig, layer: { readonly max?: numb
   return Object.freeze({ max, holdFinish });
 }
 
-/** 有限值计时（负数夹到 0）；`Infinity` 是「这一层明说不设倒计时」，盖得住下层的有限值；不给或不是数就沿用下层。 */
+/** 有限值计时（负数夹到 0）；不是有限数（`Infinity`、`NaN`）是「这一层明说不设倒计时」，盖得住下层的有限值；不给就沿用下层。 */
 function waitTtl(value: number | undefined, below: number | undefined): number | undefined {
-  if (value === Number.POSITIVE_INFINITY) {
-    return undefined;
-  }
-  if (value === undefined || !Number.isFinite(value)) {
+  if (value === undefined) {
     return below;
   }
-  return Math.max(0, value);
+  return Number.isFinite(value) ? Math.max(0, value) : undefined;
 }
 
 function strip<T extends object>(layer: T | undefined): Partial<T> {

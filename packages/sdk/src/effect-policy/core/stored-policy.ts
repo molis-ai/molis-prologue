@@ -295,8 +295,10 @@ function parseProposal(value: unknown): StoredEffectProposal | undefined {
   if (row.grants !== undefined && grants === undefined) {
     return undefined;
   }
-  const approvalTtlMs = row.approvalTtlMs === undefined ? undefined : asFinite(row.approvalTtlMs);
-  if (row.approvalTtlMs !== undefined && approvalTtlMs === undefined) {
+  // `null` 是旧版本把 `Infinity` 写成 JSON 的样子：读成「没有期限」，不当坏记录。
+  const ttlRaw = row.approvalTtlMs === null ? undefined : row.approvalTtlMs;
+  const approvalTtlMs = ttlRaw === undefined ? undefined : asFinite(ttlRaw);
+  if (ttlRaw !== undefined && approvalTtlMs === undefined) {
     return undefined;
   }
   return {
@@ -706,7 +708,8 @@ function effectBody(record: StoredEffectRecord): unknown {
       summary: record.proposal.summary,
       inputFingerprint: record.proposal.inputFingerprint,
       ...(record.proposal.reviewRef === undefined ? {} : { reviewRef: record.proposal.reviewRef }),
-      ...(record.proposal.approvalTtlMs === undefined ? {} : { approvalTtlMs: record.proposal.approvalTtlMs }),
+      ...(record.proposal.approvalTtlMs === undefined || !Number.isFinite(record.proposal.approvalTtlMs)
+        ? {} : { approvalTtlMs: record.proposal.approvalTtlMs }),
     },
     decision: record.decision,
     pendingId: record.pendingId,
