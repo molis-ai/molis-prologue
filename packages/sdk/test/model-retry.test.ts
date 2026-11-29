@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   createRuntime,
   createSeededRandom,
@@ -312,6 +312,34 @@ describe("限流与重试：Agent 循环这条路", () => {
     expect(seen.at(-1)?.type).toBe("cancelled");
     // 等完不等于要发。
     expect(probe.prepareCount).toBe(1);
+  });
+
+  it("退避不轮询：一张按对方时长定的表，取消一到立刻醒（不等满 Retry-After）", async () => {
+    const timers = vi.spyOn(globalThis, "setTimeout");
+    try {
+      const started = Date.now();
+      const { seen, probe } = await agentRun(
+        {
+          script: {
+            frames: ANSWER,
+            fail: { code: "MODEL_HTTP_ERROR", message: "429" },
+            failTimes: 1,
+            failSignal: { dispatched: true, retryable: true, retryAfterMs: 31_337 },
+          },
+        },
+        { maxAttempts: 5 },
+        { cancelAfterMs: 50 },
+      );
+      expect(seen.some((one) => one.type === "retry-waiting")).toBe(true);
+      expect(seen.at(-1)?.type).toBe("cancelled");
+      expect(probe.prepareCount).toBe(1);
+      // 三十多秒的退避被取消当场打断。
+      expect(Date.now() - started).toBeLessThan(5_000);
+      // 等待是一张按对方时长（31.337 秒）定的表，不是一串 20ms 的回头看。
+      expect(timers.mock.calls.some((call) => call[1] === 31_337)).toBe(true);
+    } finally {
+      timers.mockRestore();
+    }
   });
 
   it("等不起就不等：截止时间比退避还短时直接失败", async () => {
