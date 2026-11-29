@@ -87,20 +87,18 @@ export interface AppDataCollection {
   writeBatch(inputs: readonly WriteInput[]): Promise<readonly RecordHeader[]>;
 }
 
-/** 头里不许出现的东西。夹带一次，列表就会把它显示出来。 */
-const SECRET_HINTS = ["password", "secret", "token", "apikey", "api_key", "credential", "privatekey"];
-
 /**
- * 头的体检。
+ * 头的体检：只收能 round-trip 的纯 JSON 元数据。
  *
- * 需求把「头夹带正文或密钥」直接算成**合同失败**——因为头是要进列表的，
- * 夹带一次就等于泄一次，而且泄在最显眼的地方。
+ * 头是要进列表的，所以敏感正文该进加密体——这是 App 写头时的合同。
+ * **SDK 不按字段名猜密钥**：`tokenCount`、`maxTokens`、`sortKey` 都是
+ * 正常元数据，按子串拦只会误杀。运行期只拒非 JSON 值和裸字节。
  */
 export function assertHeaderIsSafe(header: Readonly<Record<string, unknown>>): void {
   const reject = (): never => {
     throw createPrologueError(
       "APPDATA_HEADER_UNSAFE",
-      "A header must contain only JSON metadata without secret fields or raw bytes.",
+      "A header must contain only JSON metadata without raw bytes.",
     );
   };
   const ancestors = new Set<object>();
@@ -117,8 +115,6 @@ export function assertHeaderIsSafe(header: Readonly<Record<string, unknown>>): v
     for (const key of Reflect.ownKeys(value)) {
       if (array && key === "length") continue;
       if (typeof key !== "string") return reject();
-      const lowered = key.toLowerCase().replace(/[^a-z_]/g, "");
-      if (SECRET_HINTS.some((hint) => lowered.includes(hint))) return reject();
       const descriptor = Object.getOwnPropertyDescriptor(value, key);
       if (descriptor === undefined || !("value" in descriptor) || !descriptor.enumerable) return reject();
       visit(descriptor.value);

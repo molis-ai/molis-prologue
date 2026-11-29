@@ -32,7 +32,7 @@ import {
   type RelevanceJudge,
 } from "../../context/core/index.js";
 
-import { inputIdText, type AgentOpeningMessage } from "./compaction-history.js";
+import type { AgentOpeningMessage } from "./compaction-history.js";
 import type { QueuedInput } from "../../session/core/index.js";
 import type { ModelMessage } from "../../model/core/index.js";
 import type { WorkspaceReader } from "../../workspace/core/index.js";
@@ -398,7 +398,7 @@ export function packToRecipeAndOpening(pack: ContextPack, canonical?: readonly C
 
 /** Preserve the selected history roles and the queued input identities in the initial Agent history. */
 export function withRunOpening(
-  pack: ContextPack, opening: readonly AgentOpeningMessage[], carried: readonly QueuedInput[], acknowledging: boolean,
+  pack: ContextPack, opening: readonly AgentOpeningMessage[], carried: readonly QueuedInput[],
 ): readonly AgentOpeningMessage[] {
   return [
     ...historyToOpening(pack.conversation).map((message) => {
@@ -416,15 +416,9 @@ export function withRunOpening(
      * 从会话排队里带进来的那几条，排在本轮任务之后，和这一跑里收下的补充同一个样子：人的原样，
      * 应用 / 同伴的以数据包裹。保留到压缩之后——它们是人交代的话。
      */
-    ...carried.flatMap((one) => [
-      one.source === "person"
-        ? { role: "user" as const, text: one.text, source: "user" as const, origin: "steer", preserve: true }
-        : { role: "user" as const, text: wrapInputNote(one.source, one.text), source: "context-data" as const, origin: "steer", preserve: true },
-      // 紧跟一条只有编号的说明：模型凭它在 `acknowledge-inputs` 里点名这一条（不带正文，压缩后仍在）。名单里没有它就不写。
-      ...(acknowledging
-        ? [{ role: "user" as const, text: inputIdText(one.inputId), source: "runtime" as const, origin: "runtime:input-id", preserve: true }]
-        : []),
-    ]),
+    ...carried.map((one) => one.source === "person"
+      ? { role: "user" as const, text: one.text, source: "user" as const, origin: "steer", preserve: true }
+      : { role: "user" as const, text: wrapInputNote(one.source, one.text), source: "context-data" as const, origin: "steer", preserve: true }),
   ];
 }
 

@@ -20,7 +20,7 @@ import type {
   WireRequest,
 } from "../../model/core/index.js";
 import { createConservativeCounter, microCompactObservations, type MicroCompactionLimits } from "../../context/core/index.js";
-import type { ToolObservation } from "../../tool/core/index.js";
+import type { ToolInvoker, ToolObservation } from "../../tool/core/index.js";
 import { createCircuitBreaker, type CircuitBreaker } from "./circuit-breaker.js";
 import type { RunBudget } from "./budget.js";
 import type { AgentControlState } from "./control.js";
@@ -380,44 +380,7 @@ export function createLoopScope(
       recheckInput: () => !input.guards.control.shouldStop() && !input.run.isCancelled(),
       now,
       ...(input.run.signal === undefined ? {} : { signal: input.run.signal }),
-      /*
-       * 落到等人上就发一条事件然后**停住**。
-       *
-       * 不发的话，「有一笔在等人」这件事在界面上无从表达；不停的话，
-       * 模型会收到一句「你的工具挂了」并接着干——那是把询问读成了拒绝。
-       */
-      onAwaiting: (effect) => {
-        if (effect.pending === undefined) {
-          return;
-        }
-        input.run.emit({
-          type: "awaiting-approval",
-          effectRef: effect.ref,
-          pendingRef: effect.pending.ref,
-          why: effect.pending.why,
-          // 谁在要。**几个角色同时干活时，这一项才是人点头的依据。**
-          ...(effect.pending.origin?.character === undefined
-            ? {}
-            : { character: effect.pending.origin.character }),
-        });
-      },
-      onAwaitingInput: (question) => {
-        input.run.emit({
-          type: "awaiting-input",
-          pendingRef: question.pendingRef,
-          kind: question.kind,
-          why: question.why,
-          ...(question.origin === undefined ? {} : { origin: question.origin }),
-          ...(question.about === undefined ? {} : { about: question.about }),
-        });
-      },
-      onAwaitingInputClosed: (closed) => {
-        input.run.emit({
-          type: `pending-${closed.state}`,
-          pendingRef: closed.pendingRef,
-          ...(closed.about === undefined ? {} : { about: closed.about }),
-        });
-      },
+      ...awaitingEventsTo((event) => input.run.emit(event)),
     });
   const applyModelBoundary = createModelBoundary({ input, state, history, breaker });
   const compactOnce = createCompactOnce({
@@ -452,5 +415,51 @@ export function createLoopScope(
     applyModelBoundary,
     compactOnce,
     invokeCall,
+  };
+}
+
+/**
+ * 一次工具调用落到等人上时，怎样变成 Run 的事件。
+ *
+ * 落到等人上就发一条事件然后**停住**。不发的话，「有一笔在等人」这件事在界面上无从表达；不停的话，
+ * 模型会收到一句「你的工具挂了」并接着干——那是把询问读成了拒绝。循环自己的调用和编排脚本 / 配方里的
+ * 每一步共用这一份，所以两边的事件形状只有一个主人。
+ */
+export function awaitingEventsTo(
+  emit: (event: ModelEvent) => void,
+): Pick<Parameters<ToolInvoker["invoke"]>[0], "onAwaiting" | "onAwaitingInput" | "onAwaitingInputClosed"> {
+  return {
+    onAwaiting: (effect) => {
+      if (effect.pending === undefined) {
+        return;
+      }
+      emit({
+        type: "awaiting-approval",
+        effectRef: effect.ref,
+        pendingRef: effect.pending.ref,
+        why: effect.pending.why,
+        // 谁在要。**几个角色同时干活时，这一项才是人点头的依据。**
+        ...(effect.pending.origin?.character === undefined
+          ? {}
+          : { character: effect.pending.origin.character }),
+      });
+    },
+    onAwaitingInput: (question) => {
+      emit({
+        type: "awaiting-input",
+        pendingRef: question.pendingRef,
+        kind: question.kind,
+        why: question.why,
+        ...(question.origin === undefined ? {} : { origin: question.origin }),
+        ...(question.about === undefined ? {} : { about: question.about }),
+      });
+    },
+    onAwaitingInputClosed: (closed) => {
+      emit({
+        type: `pending-${closed.state}`,
+        pendingRef: closed.pendingRef,
+        ...(closed.about === undefined ? {} : { about: closed.about }),
+      });
+    },
   };
 }

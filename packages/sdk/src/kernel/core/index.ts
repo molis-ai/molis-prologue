@@ -27,6 +27,7 @@ export {
   type ClockReading,
 } from "./clock.js";
 export { takeSecretBytes, zeroize, type SecretIngress } from "./secret.js";
+export { armBoundedTimeout } from "./timer.js";
 export { globToRegExp, assertGlobIsUsable } from "./glob.js";
 export { fingerprintJson, fingerprintText, stableStringify } from "./fingerprint.js";
 export { sniffMediaType } from "./media-type.js";

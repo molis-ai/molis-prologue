@@ -16,7 +16,7 @@
 
 不直接读文件、不持有密钥、不自己批准写入。真正执行在 `workspace/` 与 `effect-policy/`。
 
-可替换循环和 Session 执行后端在运行时只得到独立的四方法 `ModelNetworkPort`，仅允许 model 通道并校验本 Run 句柄归属；窄口不能携带完整 Host 对象。文件、命令、凭据与授权只能由原主人经既有链路处理。见 [本轮修复合同](../../../../docs/slices/runtime-quality-repair.md)。
+可替换循环（`agent-loop` 槽）在运行时只得到独立的四方法 `ModelNetworkPort`，仅允许 model 通道并校验本 Run 句柄归属；窄口不能携带完整 Host 对象。文件、命令、凭据与授权只能由原主人经既有链路处理。见 [本轮修复合同](../../../../docs/slices/runtime-quality-repair.md)。
 
 原问题等待、持久答案、独立Run输入事件与取消/重启的现役消费合同见 [AskUser](../../../../docs/slices/ask-user.md)。该合同不把UI或第二套等待状态搬入模块。
 
@@ -94,12 +94,7 @@ Runtime 返回的 `control.steer(input)` 是异步接收回执：持久 Session 
 
 输入回执（第一刀）：`steer` 收 App 的键、来源（人 / 应用 / 同伴）与针对的旧输入，返回 `{ steerId, replayed }`；编号由装配根铸、跨 Run 不重复，同键同内容只算一次、同键异内容冲突且不污染接收链。`withdrawSteer` 只在放进上下文之前有效（同步移出、账上一笔 `steer-withdrawn`），之后报 `AGENT_STEER_ALREADY_APPLIED`。「读到」由循环在回复被留进历史的五处调 `noteReplyKept(callId)` 报（`steer-read`，`callId` 与那次调用的 `usage-recorded.callId` 相同）；打断、失败、重采样、目标打回、让出收工都不报——自定义循环不调它，补充就如实算「没读到」。应用与同伴的话以数据入模。没有新配置。见 [输入回执合同](../../../../docs/slices/steer-receipts.md)。
 
-输入回执（第三刀）：系统工具 `acknowledge-inputs` 让模型在读到人中途说的话之后**自称**怎么理解、打算怎么处理（处理方式 8 种、类型 5 种、影响维度 7 种、目标收 `input` 与 App 认可的 `app-ref`；第四刀起还有 `board-node`、`todo`、`pending`，由说明账经三个注入的窄口核存在）。说明账 `core/input-handling.ts` 是这一跑内存里的一份状态：核「点名的输入是这一跑已读到的」、按处理方式该带的都带了才落账，一项不过整次零落账；落账成 `inputs-acknowledged`，投影给每条输入 `handling` / `handlingRevisions`，**不改 `state`**。读到了却没说明，一批工具最后一条观察后面附 `unacknowledged-input` 提醒（只写编号，每条最多 `max` 次）；`holdFinish` 打开时模型要收工先挡一次，受同一上限约束、只在还剩轮次时挡。说明工具登记 `startsEarly: false`，不在流里提前开跑；常驻，不按有没有输入切换。每条输入放进上下文后紧跟一条只有编号的说明。
-
-输入回执（第四刀）：`inputRefs(ids)` 是说明账给板工具（`forInputs`、`inputs`）与 `ask-user`（`about`）的窄口——只认这一跑读到的输入，换成 `{ session: 这一跑的会话, input }` 再交给任务图 / Pending，模型给不了别的会话；没读到整次 `AGENT_INPUT_NOT_READ`、零变化。说明的三种新目标由说明账经装配根注入的三个读口核存在（`todoIds`、`nodeExists`、`pendingExists`），核不过 `AGENT_INPUT_REF_REJECTED`。待办清单 `replace` 收模型给的 `id`，同一个 id 是同一条、状态保留，铸号避开已有的。
-- **可配：** `config.agent.inputReminders = { max, holdFinish }`（默认 `{ 2, false }`，默认值在 `input-handling.ts`）。`app-ref` 的解析器由 App 在 `createRuntime({ appRefs })` 注入（不是槽；没注入一律拒）。
-- **不可配：** 说明无权威、只说读到了的、不提前开跑、零落账、提醒不带正文、`holdFinish` 到上限放行。
-见 [输入回执第三刀合同](../../../../docs/slices/input-handling.md)。
+输入回执（第四刀）：板工具（`forInputs`、`inputs`）与 `ask-user`（`about`）点名的输入编号经 `SystemToolInput.inputsRead` 核——只认控制面 `hasRead(steerId)` 为真的（这一跑被一次留下的回复读到过），换成 `{ session: 这一跑的会话, input }` 再交给任务图 / Pending，模型给不了别的会话；没读到整次 `AGENT_INPUT_NOT_READ`、零变化。SDK 不往模型上下文注入输入编号（原第三刀的 `acknowledge-inputs` 处理说明、`unacknowledged-input` 提醒、收工前挡与 `[input id]` 编号说明已于 2026-11-29 随 [Batch 113-7](../../../../docs/slices/slimming-batch-113.md) `A-01` 整体裁撤）。待办清单 `replace` 收模型给的 `id`，同一个 id 是同一条、状态保留，铸号避开已有的。
 
 ## 同 Run 原生响应历史
 
@@ -124,5 +119,5 @@ App 可通过 `AgentStartInput.memory.facts` 传入可信 plugins / objectKinds 
 ## KV-Cache、Two-Zone `system` 与请求观测（窗口 A/B）
 
 - **Two-Zone 缓存指纹与 `visibleTokens`**：内置循环的缓存指纹基于目标身份、Static `system` 前缀哈希（`prefixHash`）、工具面哈希（`toolsFingerprint`）、`compactionEpoch` 与阶梯微压缩切点（`microCompactionCutKey`），不含逐轮递增的 `history.length` 与 Dynamic `system`；`visibleTokens` 按微压缩后的 `sentHistory` 计量而非原始未压历史。
-- **动态指令、附件锚点与静态工具面**：`AgentContextOptions.dynamicInstructions` 将易变指令放进 Dynamic `system` 区并保持 `trust: "instruction"`，运行期非法的 `ModelMessage.zone` 直接由 `contextItem` 拒绝；开场原始 `user` 任务标记 `attachHere: true`（含全量压缩后保留任务），使 `start.attachments` 不漂移至后续数据块、`tool_result` 或 steer；`acknowledge-inputs` 的目标 schema 静态包含 `todo`，不随 `hasTodos()` 轮中翻转；`recipe.defaultIncludeUsage` 在每轮按实际命中 target 的协议能力决定是否下发 `includeUsage`。
+- **动态指令、附件锚点与静态工具面**：`AgentContextOptions.dynamicInstructions` 将易变指令放进 Dynamic `system` 区并保持 `trust: "instruction"`，运行期非法的 `ModelMessage.zone` 直接由 `contextItem` 拒绝；开场原始 `user` 任务标记 `attachHere: true`（含全量压缩后保留任务），使 `start.attachments` 不漂移至后续数据块、`tool_result` 或 steer；`recipe.defaultIncludeUsage` 在每轮按实际命中 target 的协议能力决定是否下发 `includeUsage`。
 - **请求观测边界**：`ModelRequestObserved` 在结算时提供脱敏标量观测字段（`ttftMs`、`durationMs`、`httpStatus`、`prefixHash`、`toolsHash`、`promptIncludesCache`）；若在 `executeModelNetwork` 尚未真正调用 `host.executeModelNetwork` 前（如读取时钟等待期间）关闭边界，状态准确报 `not-dispatched` 而非 `dispatched-or-unknown`。详见 [Harness 优化计划](../../../../docs/slices/harness-optimization-plan.md)。
