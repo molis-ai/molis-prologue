@@ -1,7 +1,7 @@
 # 公开入口导出的名字与种类（packages/sdk/test/public-surface.test.ts 生成）。
 # 变了要有意更新：pnpm exec vitest run packages/sdk/test/public-surface.test.ts -u
 
-== .  (src/index.ts, 1186 个) ==
+== .  (src/index.ts, 1188 个) ==
 type AcceptanceCheck
 type AcceptanceOutcome
 type AgentCollaboration
@@ -566,6 +566,7 @@ type PromptCacheMode
 type PromptCacheState
 type ProtocolAdapter
 type ProtocolCapabilities
+type ProviderReason
 type PurgePreview
 type QuarantinedRow
 type QueryBlock
@@ -810,6 +811,7 @@ type TaskRowStore
 type TerminalClass
 type TerminalOutcome
 type TerminalRunState
+type ThinkingBudget
 type TodoEvent
 type TodoItem
 type TodoList

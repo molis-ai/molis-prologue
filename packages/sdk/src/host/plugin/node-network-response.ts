@@ -8,32 +8,28 @@
  * 交出去的错误只带状态码和闭集 `providerReason`，对方原文不进消息、事件或日志。
  */
 
-import { createPrologueError, type PrologueError, type ProviderReason } from "../../kernel/core/index.js";
+import { armBoundedTimeout, createPrologueError, type PrologueError, type ProviderReason } from "../../kernel/core/index.js";
 import { classifyProviderRejection, PROVIDER_REJECTION_READ_BYTES } from "../core/index.js";
 
 /** 这几种拒绝的正文说得出「为什么」（窗口装不下、参数不认……），值得读一小截归类。 */
 const REASON_READ_STATUSES: ReadonlySet<number> = new Set([400, 413, 422]);
 
-/** JS 定时器的物理上限（约 24.8 天）。超过它 Node 会当 1ms 立刻触发。 */
-const MAX_TIMER_MS = 2_147_483_647;
-
-/** 一张可重置的表：`arm` 从现在起重新计时，`clear` 撤掉。不把进程钉住不退出。 */
+/** 一张可重置的表：`arm` 从现在起重新计时，`clear` 撤掉。不把进程钉住不退出；超长时长按 JS 定时器上限分段。 */
 export interface ResponseTimer {
   arm(): void;
   clear(): void;
 }
 
 export function responseTimer(ms: number, onFire: () => void): ResponseTimer {
-  let timer: NodeJS.Timeout | undefined;
+  let disarm: (() => void) | undefined;
   const clear = (): void => {
-    if (timer !== undefined) clearTimeout(timer);
-    timer = undefined;
+    disarm?.();
+    disarm = undefined;
   };
   return {
     arm() {
       clear();
-      timer = setTimeout(onFire, Math.min(Math.max(0, ms), MAX_TIMER_MS));
-      timer.unref?.();
+      disarm = armBoundedTimeout(ms, onFire);
     },
     clear,
   };

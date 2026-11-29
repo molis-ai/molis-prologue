@@ -6,6 +6,7 @@
  */
 
 import {
+  armBoundedTimeout,
   createPrologueError,
   errorFromUnknown,
   fingerprintText,
@@ -669,13 +670,12 @@ function sleepUnlessCancelled(
   return new Promise<void>((resolve) => {
     let unsubscribe: (() => void) | undefined;
     const finish = (): void => {
-      clearTimeout(timer);
+      disarm();
       signal?.removeEventListener("abort", finish);
       unsubscribe?.();
       resolve();
     };
-    const timer = setTimeout(finish, waitMs);
-    timer.unref?.();
+    const disarm = armBoundedTimeout(waitMs, finish);
     signal?.addEventListener("abort", finish, { once: true });
     unsubscribe = control.subscribe(() => {
       if (isCancelled()) finish();
