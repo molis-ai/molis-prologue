@@ -70,12 +70,12 @@ export async function prepareModelCall(scope: LoopScope, turnState: TurnState): 
       (await input.run.now()).wallTimeMs,
     );
     /*
-     * 重复到阈值：**只提醒，不停。** 这一次请求前往上下文里放一句中立的事实（运行时身份，不常驻每一轮），
+     * 重复到阈值：**只提醒，不停。** 下一次请求带一句中立的事实（运行时身份，只这一次，不进历史），
      * 再发一条非终态事件让 App 能温和地提醒人；停不停由模型和人决定。
      */
     const notice = repeats.take();
     if (notice !== undefined) {
-      history.push(runtimePromptRecord(repeatNoticeText(notice), "runtime:repeat-notice"));
+      state.repeatNote = runtimePromptRecord(repeatNoticeText(notice), "runtime:repeat-notice");
       input.run.emit({ type: "repeat-noticed", kind: notice.kind, count: notice.count, ...(notice.tool === undefined ? {} : { tool: notice.tool }) });
     }
     // 预算先问。**上限已到就一轮也不发。** 循环里每一轮都要问——
@@ -296,8 +296,13 @@ function prepareTargetRequest(
           .map((message) => [message.zone ?? "static", message.text]);
   const prefixHash = fingerprintText(stableStringify(prefixBasis));
   const cutKey = microCompactionCutKey(scope.history, history);
+  // 待发的重复提醒只拼进这一次的请求，不进历史，也不动前缀指纹。
+  const note = state.repeatNote;
   const projected = historyToRequest(
-    prompt.messages.map((message) => ({ kind: "text" as const, ...message })), history, target, images,
+    prompt.messages.map((message) => ({ kind: "text" as const, ...message })),
+    note === undefined ? history : [...history, note],
+    target,
+    images,
   );
   /*
    * 前缀指纹只含真正会改写缓存前缀的维：目标身份、静态系统前缀、工具面、压缩代次与微压缩切点。
@@ -401,8 +406,7 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
     return "end";
   }
   /*
-   * 主目标排头，备选跟在后面。**没配备选就只有一个目标**，这条链
-   * 一次也不会往下走——「默认关」就是这么落的。
+   * 主目标排头，备选跟在后面。**没配备选就只有一个目标**，这条链一次也不会往下走——「默认关」就是这么落的。
    */
   const targets: readonly ModelTarget[] = [
     state.currentTarget,
@@ -500,6 +504,7 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
         }
         turnState.usedTarget = target;
         turnState.callId = handle.id;
+        state.repeatNote = undefined; // 带着重复提醒的那次请求发成了：提醒只给这一次。
         break targets;
       } catch (error) {
         const signal = await readRetrySignal(input.wire.host, handle, frameBytes);

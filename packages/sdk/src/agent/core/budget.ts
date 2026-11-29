@@ -214,3 +214,11 @@ export function createRunBudget(input: {
     },
   };
 }
+
+/**
+ * 轮次上限只认有限的正数（取整）；不是数、非有限、小于 1 一律按给的默认。
+ * 一个 `1e9` 或 `Infinity` 的轮次上限等于没有上限——跑飞的那一跑就没有东西拦得住。
+ */
+export function boundedTurns(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 1 ? Math.floor(value) : fallback;
+}

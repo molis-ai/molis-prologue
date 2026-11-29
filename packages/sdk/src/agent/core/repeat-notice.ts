@@ -46,7 +46,18 @@ export interface RepeatWatch {
   take(): RepeatNotice | undefined;
 }
 
-export function createRepeatWatch(limits: RepeatNoticeLimits = DEFAULT_REPEAT_NOTICE_LIMITS): RepeatWatch {
+/** 阈值只认 ≥ 1 的有限数或 `Infinity`（不提醒）；别的按默认，不会变成「每一轮都提醒」。 */
+function threshold(value: number, fallback: number): number {
+  if (value === Number.POSITIVE_INFINITY) return value;
+  return Number.isFinite(value) && value >= 1 ? Math.floor(value) : fallback;
+}
+
+export function createRepeatWatch(given: RepeatNoticeLimits = DEFAULT_REPEAT_NOTICE_LIMITS): RepeatWatch {
+  const limits: RepeatNoticeLimits = {
+    consecutiveErrors: threshold(given.consecutiveErrors, DEFAULT_REPEAT_NOTICE_LIMITS.consecutiveErrors),
+    repeatedCalls: threshold(given.repeatedCalls, DEFAULT_REPEAT_NOTICE_LIMITS.repeatedCalls),
+    repeatedText: threshold(given.repeatedText, DEFAULT_REPEAT_NOTICE_LIMITS.repeatedText),
+  };
   let errors = 0;
   let lastFailedTool: string | undefined;
   let lastCall: string | undefined;
@@ -76,9 +87,11 @@ export function createRepeatWatch(limits: RepeatNoticeLimits = DEFAULT_REPEAT_NO
       const trimmed = text.trim();
       // 空的不算重复：一轮什么也没说是空回合重采样那一档的事。
       if (trimmed === "") return;
-      repeatedText = trimmed === lastText ? repeatedText + 1 : 1;
+      // 提醒过之后同一段还在重复，照样接着数；只有真的新内容才算进展。
+      const fresh = trimmed !== lastText;
+      repeatedText = fresh ? 1 : repeatedText + 1;
       lastText = trimmed;
-      if (repeatedText === 1) errors = 0;
+      if (fresh) errors = 0;
     },
 
     noteNewInstruction(): void {
@@ -118,11 +131,13 @@ export function createRepeatWatch(limits: RepeatNoticeLimits = DEFAULT_REPEAT_NO
 
 /**
  * 给模型看的那一句：**只说事实**，不叫它停。以运行时的身份进上下文，不是人说的话。
+ * **不写工具名**：内部工具名（如 MCP 的 `mcp:<连接>/<名字>`）可能来自不可信的一方，不进模型看得见的运行时文字；
+ * 工具名只留在给 App 的事件里。
  */
 export function repeatNoticeText(notice: RepeatNotice): string {
   const fact =
     notice.kind === "repeated-calls"
-      ? `${notice.tool} was called with the same arguments ${notice.count} times in a row, and each call failed.`
+      ? `The same tool call, with the same arguments, was made ${notice.count} times in a row, and each call failed.`
       : notice.kind === "repeated-text"
         ? `Your last ${notice.count} replies were identical.`
         : `The last ${notice.count} tool calls failed.`;

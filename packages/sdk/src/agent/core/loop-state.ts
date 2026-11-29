@@ -89,6 +89,11 @@ interface LoopState {
   /** Monotonic counter bumped whenever compaction or memory retirement rewrites history in place. */
   compactionEpoch: number;
   /**
+   * 待发的重复提醒。**不进历史**：只拼进下一次真正发出的请求，发成了就清掉——后面几轮看不见它，
+   * 压缩摘要器也拿不到它。
+   */
+  repeatNote: AgentHistoryRecord | undefined;
+  /**
    * 这一跑**当前**往哪儿发。开始时冻的那份是起点；人中途换了模型，
    * 从下一个边界起这里就是新目标。备选链仍是开始时那份，接在它后面。
    */
@@ -227,6 +232,7 @@ function initialLoopState(input: AgentLoopInput): LoopState {
     compactionsForOverflow: 0,
     compactedContextTokens: 0,
     compactionEpoch: 0,
+    repeatNote: undefined,
     currentTarget: {
       protocol: input.recipe.start.protocol,
       endpoint: input.recipe.start.endpoint,

@@ -1,6 +1,7 @@
 import { DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY, DEFAULT_MEMORY_MODEL_ORIGIN, DEFAULT_MEMORY_PRESET, type MemoryModelOrigin, type MemoryPolicyConfig } from "../../memory/core/index.js";
 import { DEFAULT_INPUT_ORIGINAL_CHARS, DEFAULT_IMAGE_LIMITS, type ImageLimits } from "../../model/core/index.js";
 import {
+  boundedTurns,
   DEFAULT_INPUT_REMINDERS,
   DEFAULT_REPEAT_NOTICE_LIMITS,
   type RepeatNoticeLimits,
@@ -410,6 +411,7 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
       agent: Object.freeze({
         ...resolved.agent,
         ...strip(layer.agent),
+        maxTurns: boundedTurns(layer.agent?.maxTurns, resolved.agent.maxTurns),
         repeatNotice: Object.freeze({ ...resolved.agent.repeatNotice, ...strip(layer.agent?.repeatNotice) }),
         sleep: Object.freeze({ ...resolved.agent.sleep, ...strip(layer.agent?.sleep) }),
         inputReminders: inputReminders(resolved.agent.inputReminders, layer.agent?.inputReminders),

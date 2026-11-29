@@ -3,10 +3,13 @@ import { createRuntime, type ModelEvent } from "../src/index.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 import { createRepeatWatch, DEFAULT_REPEAT_NOTICE_LIMITS } from "../src/agent/core/repeat-notice.js";
 import { fingerprintText, mintRef } from "../src/kernel/core/index.js";
-import { deserializeEvents, EXPORT_FORMAT_VERSION } from "../src/session/core/export.js";
+import { deserializeEvents, EXPORT_FORMAT_VERSION, readExport } from "../src/session/core/export.js";
 import { isUnfinishedRun, readPersistedRun } from "../src/session/core/run-journal.js";
 import { readLedger } from "../src/session/core/records.js";
 import { readInputBook } from "../src/session/core/input-queue.js";
+import { boundedTurns } from "../src/agent/core/budget.js";
+import { resolveModuleConfig } from "../src/composition/core/config.js";
+import { bound } from "./support/bound.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 const LIMITS = { consecutiveErrors: 3, repeatedCalls: 3, repeatedText: 3 };
@@ -50,6 +53,25 @@ describe("重复提醒的计数", () => {
     expect(watch.take()).toBeUndefined();
     for (let i = 0; i < 3; i += 1) watch.noteText("I will now read the file.");
     expect(watch.take()).toEqual({ kind: "repeated-text", count: 3 });
+  });
+
+  it("阈值非法（0、负数、NaN）按默认算，不会每一轮都提醒", () => {
+    const watch = createRepeatWatch({ consecutiveErrors: 0, repeatedCalls: Number.NaN, repeatedText: -1 });
+    watch.noteToolCall({ name: "read", args: "{}", ok: false });
+    expect(watch.take()).toBeUndefined();
+    for (let i = 0; i < 3; i += 1) watch.noteToolCall({ name: "read", args: "{}", ok: false });
+    expect(watch.take()).toEqual({ kind: "repeated-calls", count: DEFAULT_REPEAT_NOTICE_LIMITS.repeatedCalls, tool: "read" });
+  });
+
+  it("文本提醒过之后同一段再来，不当成新内容清掉连续失败", () => {
+    const watch = createRepeatWatch(LIMITS);
+    for (let i = 0; i < 3; i += 1) watch.noteText("same");
+    expect(watch.take()?.kind).toBe("repeated-text");
+    watch.noteToolCall({ name: "a", args: "1", ok: false });
+    watch.noteToolCall({ name: "b", args: "2", ok: false });
+    watch.noteText("same");
+    watch.noteToolCall({ name: "c", args: "3", ok: false });
+    expect(watch.take()).toEqual({ kind: "repeated-errors", count: 3, tool: "c" });
   });
 
   it("某一类设成 Infinity 就不提醒那一类", () => {
@@ -113,12 +135,12 @@ describe("循环里的重复提醒", () => {
     // 事件里没有参数正文。
     expect(JSON.stringify(notices)).not.toContain("missing.ts");
     const bodies = probe.bodies ?? [];
-    const noted = bodies.map((body) => body.includes("was called with the same arguments 3 times in a row"));
-    // 第 4 次请求（第 3 次失败之后）才第一次带上那句话。
-    expect(noted.slice(0, 3)).toEqual([false, false, false]);
-    expect(noted[3]).toBe(true);
-    // 那句话不叫它停。
+    const noted = bodies.map((body) => body.split("The same tool call, with the same arguments, was made 3 times in a row").length - 1);
+    // 一次性：只在紧接着的那一次请求里出现（第 3、第 6 次失败之后的第 4、第 7 次请求），之后的请求里没有、也不堆。
+    expect(noted).toEqual([0, 0, 0, 1, 0, 0, 1, 0]);
+    // 那句话不叫它停，也不写工具名（工具名只在事件里）。
     expect(bodies[3]).toContain("The run has not been stopped.");
+    expect(bodies[3]).not.toMatch(/"read" was called|read was called/);
     await runtime.shutdown();
   }, 15_000);
 });
@@ -168,9 +190,23 @@ describe("旧账里的熔断终态照常读", () => {
     expect(read.records[0]).toMatchObject({ from: { endedBy: { state: "failed" } } });
   });
 
-  it("旧导出包照常导入，熔断那一跑落成失败", async () => {
+  const oldPack = () => {
     const body = { formatVersion: EXPORT_FORMAT_VERSION, sessionId: "old-session", runs: [{ runId: "r1", events: JSON.parse(OLD_LEDGER).events }] };
-    const pack = { ...body, digest: fingerprintText(JSON.stringify(body)) };
+    return { ...body, digest: fingerprintText(JSON.stringify(body)) };
+  };
+
+  it("读旧导出包是幂等的：读两遍一样，包原样不动", async () => {
+    const once = readExport(oldPack());
+    expect(readExport(once)).toEqual(once);
+    expect(once.runs[0]?.events.at(-1)?.type).toBe("circuit-tripped");
+    const runtime = await createRuntime({ app: APP, host: createMemoryHost({ files: {} }), require: ["storage"] });
+    const imported = await runtime.sessions.import(readExport(once));
+    expect((await imported.replay(mintRef("run", "r1"))).at(-1)?.type).toBe("failed");
+    await runtime.shutdown();
+  });
+
+  it("旧导出包照常导入，熔断那一跑落成失败", async () => {
+    const pack = oldPack();
     const runtime = await createRuntime({ app: APP, host: createMemoryHost({ files: {} }), require: ["storage"] });
     const imported = await runtime.sessions.import(pack);
     const replayed = await imported.replay(mintRef("run", "r1"));
@@ -180,4 +216,72 @@ describe("旧账里的熔断终态照常读", () => {
     expect(again.runs[0]?.events.map((one) => one.type)).toEqual(["prompt", "failed"]);
     await runtime.shutdown();
   });
+});
+
+// ── 跑飞的护栏：轮次上限 ─────────────────────────────────────────────────
+
+describe("轮次上限只认有限正整数，子 Agent 不超过父亲", () => {
+  it("boundedTurns：1e9 以外的非法值按默认，正常值取整", () => {
+    expect(boundedTurns(Number.POSITIVE_INFINITY, 8)).toBe(8);
+    expect(boundedTurns(Number.NaN, 8)).toBe(8);
+    expect(boundedTurns(0, 8)).toBe(8);
+    expect(boundedTurns(-3, 8)).toBe(8);
+    expect(boundedTurns("5", 8)).toBe(8);
+    expect(boundedTurns(3.7, 8)).toBe(3);
+  });
+
+  it("config.agent.maxTurns 非法时留着默认", () => {
+    expect(resolveModuleConfig({ agent: { maxTurns: Number.POSITIVE_INFINITY } }).agent.maxTurns).toBe(resolveModuleConfig().agent.maxTurns);
+    expect(resolveModuleConfig({ agent: { maxTurns: 0 } }).agent.maxTurns).toBe(resolveModuleConfig().agent.maxTurns);
+    expect(resolveModuleConfig({ agent: { maxTurns: 12 } }).agent.maxTurns).toBe(12);
+  });
+
+  it("模型给子 Agent 要 maxTurns 1e9：夹到父亲这一跑的上限", async () => {
+    const probe: MemoryHostPrepareProbe = {};
+    const dispatch = {
+      frames: [
+        `data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"d1","function":{"name":"dispatch-subagent","arguments":${JSON.stringify(JSON.stringify({ instruction: "look", tools: ["read"], idempotencyKey: "kid", maxTurns: 1e9 }))}}}]}}]}\n`,
+        "data: [DONE]\n",
+      ],
+    };
+    // 父亲：派一次；孩子：一直读同一个缺失的文件；父亲：收工。孩子被夹到 3 轮的话，它只吃掉 3 次读。
+    const turns = [dispatch, failingRead("k1"), failingRead("k2"), failingRead("k3"), says("parent done")];
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost({ script: { turns }, files: {} }, probe),
+      preset: "local-agent",
+      network: { model: true },
+      posture: { sandbox: "workspace-write" },
+      rules: [{ source: "user", effect: "allow", match: { what: "tool" as const } }],
+    });
+    try {
+      const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+      const grant = await runtime.workspace.authorize({ path: "/project" });
+      const seen: ModelEvent[] = [];
+      const { run } = await runtime.startAgentRun({
+        ...(await bound(runtime)),
+        rootRef: grant.ref,
+        start: {
+          protocol: "openai-compatible",
+          endpoint: "https://api.example.com/v1/chat/completions",
+          model: "m",
+          credentialRef: cred.ref,
+          messages: [{ role: "user", text: "delegate" }],
+        },
+        agent: { idempotencyKey: "parent-turns", mode: "build", budget: { maxTurns: 3 } },
+      });
+      await new Promise<void>((resolve) => {
+        run.subscribe((event) => {
+          seen.push(event);
+          if (event.type === "completed" || event.type === "failed" || event.type === "cancelled" || event.type === "tripped") resolve();
+        });
+      });
+      expect(run.state).toBe("completed");
+      // 父亲 2 次 + 孩子 3 次：孩子没有第 4 次请求。
+      expect(probe.bodies ?? []).toHaveLength(5);
+      expect(runtime.subagents.list()[0]?.state).toBe("failed");
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 15_000);
 });

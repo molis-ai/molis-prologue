@@ -239,9 +239,8 @@ function validateExport(value: unknown, limits: EntryLimits): SessionExport {
     if (run.runId.includes("~")) throw createPrologueError("SESSION_EXPORT_INVALID", "Invalid run identity.");
     ids.add(run.runId);
     const given = (run as { events?: unknown } | undefined)?.events;
-    // 摘要按原样算过了；退役事件这时才换成现役的，导进去的是现役那一份。
+    // 按换过退役事件的样子核，包本身原样不动（读两遍得一样）；导入落账时才换（`importSession`）。
     const events = Array.isArray(given) ? given.map(replaceRetiredEvent) : given;
-    if (Array.isArray(events)) (run as { events: unknown[] }).events = events;
     if (!Array.isArray(events) || events.length === 0) {
       throw createPrologueError(
         "SESSION_EXPORT_INVALID",
