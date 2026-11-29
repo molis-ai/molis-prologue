@@ -20,7 +20,7 @@ function bytes(root: string) {
   visit(root); return result;
 }
 function options(root: string, appId: string, sessionPurges: readonly PurgePreview[]): NodeRecoveryMaintenanceInput {
-  const fixture = memoryFixture(appId, [OWNER], ["manage-read", "delete"]);
+  const fixture = memoryFixture(appId, [OWNER], ["read", "write"]);
   return { storageRoot: root, app: { appId, appVersion: "0.1.0" }, sessionPurges, assertCurrent: () => {},
     memory: { policy: fixture.config.memory, context: fixture.binding.context, scopes: [OWNER],
       authority: { ...fixture.memoryAuthority, authorizeAdoption: async () => true } } };

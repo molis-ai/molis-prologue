@@ -67,7 +67,7 @@ async function fixture(options: {
       kinds: { values: [{ id: "fact", label: "Fact" }, { id: "habit", label: "Habit" }, { id: "native", label: "Native" }], default: "fact" },
       lifecycles: { values: [{ id: "lasting", label: "Lasting", retention: "persistent" }], default: "lasting" },
     }, budgets: { maxCandidates: 8, maxScanned: 20, maxItems: 8, maxChars: 10000, timeoutMs: 5000 },
-    matrix: { default: { actions: ["save", "read", "manage-read", "delete"], formation: [],
+    matrix: { default: { actions: ["write", "read"], formation: [],
       read: { modes: ["task", "explicit"], algorithm: options.recaller?.algorithm ?? "vector",
         fallback: { algorithm: "keyword", on: ["failed", "unavailable"] }, ...options.read } }, ...(options.rows === undefined ? {} : { rows: options.rows }) } } },
     memoryAuthority: {

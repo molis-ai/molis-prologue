@@ -44,14 +44,14 @@ function scriptedNodeHost(storageRoot: string, turns: readonly (readonly string[
 const isMemoryKind = (kind: string) => [`${APP.appId}~memories`, `${APP.appId}~memory-candidates`].includes(kind);
 
 describe("移除自动晋升（真实 Node Host 和磁盘，脚本化模型协议）", () => {
-  it("拒绝无效 promotion 配置，不请求模型、不提交磁盘记录", async () => {
+  it("装配 App 晋升策略不调用 decide、不请求模型、不提交磁盘记录；缺 decide 的配置明确拒绝", async () => {
     const { host, probe } = scriptedNodeHost(temp("removed-promo-options-"), []);
     const commit = vi.spyOn(host.storage, "commit");
     const commitBatch = vi.spyOn(host.storage, "commitBatch");
     const decide = vi.fn(() => "promote" as const);
-    await expect(createRuntime({
-      app: APP, host,
-      memoryPromotion: { policy: "old-policy", version: 1, decide } as unknown as import("../src/index.js").MemoryPromotionLatch,
+    runtimes.push(await createRuntime({ app: APP, host, memoryPromotion: { policy: "app-policy", version: 1, decide } }));
+    await expect(createRuntime({ app: APP, host,
+      memoryPromotion: { policy: "broken", version: 1 } as unknown as import("../src/index.js").MemoryPromotionPolicy,
     })).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
     expect(decide).not.toHaveBeenCalled();
     expect(probe).toEqual({ prepared: 0, executed: 0 });
@@ -62,7 +62,7 @@ describe("移除自动晋升（真实 Node Host 和磁盘，脚本化模型协�
   it("正常 Agent 完成不形成或改写记忆，重启后仍只有人工保存的原件", async () => {
     const storageRoot = temp("no-auto-promo-store-");
     const scopes: { scope: MemoryScope; owner: string }[] = [{ scope: "app", owner: APP.appId }];
-    const fixture = memoryFixture(APP.appId, scopes, ["save", "manage-read"]);
+    const fixture = memoryFixture(APP.appId, scopes, ["write", "read"]);
     const { host, probe } = scriptedNodeHost(storageRoot, [says("This project runs tests with vitest, never jest.")]);
     const commit = vi.spyOn(host.storage, "commit");
     const commitBatch = vi.spyOn(host.storage, "commitBatch");
@@ -104,7 +104,7 @@ describe("移除自动晋升（真实 Node Host 和磁盘，脚本化模型协�
     runtimes.pop();
     expect(commit.mock.calls.filter(([input]) => isMemoryKind(input.kind))).toEqual([]);
     expect(commitBatch.mock.calls.flatMap(([inputs]) => inputs).filter((input) => isMemoryKind(input.kind))).toEqual([]);
-    expect(fixture.authorizations.filter((request) => request.action !== "manage-read")).toEqual([]);
+    expect(fixture.authorizations.filter((request) => request.action !== "read")).toEqual([]);
 
     const again = await createRuntime({
       app: APP, host: createNodeHost({ storageRoot }), preset: "local-agent",

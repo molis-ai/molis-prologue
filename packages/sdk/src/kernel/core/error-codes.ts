@@ -312,7 +312,6 @@ export type PrologueErrorCode =
   /** 候选自身期限已到，不能发起新的正式写入。已提交事实仍可依法对账。 */
   | "MEMORY_CANDIDATE_EXPIRED"
   | "MEMORY_PROMOTION_HELD"
-  | "MEMORY_PROMOTION_RECORD_PENDING"
   /** 要恢复的修订版本已滑出保留窗口被裁剪，不能恢复。 */
   | "MEMORY_REVISION_PRUNED"
   | "ARTIFACT_TYPE_UNKNOWN"
@@ -638,7 +637,6 @@ export const CODES: ReadonlySet<string> = new Set([
   "MEMORY_NOT_ACCEPTED",
   "MEMORY_CANDIDATE_EXPIRED",
   "MEMORY_PROMOTION_HELD",
-  "MEMORY_PROMOTION_RECORD_PENDING",
   "MEMORY_REVISION_PRUNED",
   "ARTIFACT_TYPE_UNKNOWN",
   "ARTIFACT_NOT_FOUND",

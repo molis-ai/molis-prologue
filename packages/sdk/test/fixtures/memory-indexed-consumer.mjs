@@ -25,7 +25,7 @@ const policy = {
     kinds: { values: [{ id: 'note', label: 'Note' }], default: 'note' },
     lifecycles: { values: [{ id: 'durable', label: 'Durable', retention: 'persistent' }], default: 'durable' },
   },
-  matrix: { default: { actions: ['save', 'read', 'manage-read', 'delete', 'propose', 'accept'], formation: [], read: { modes: ['task', 'explicit'] } } },
+  matrix: { default: { actions: ['read', 'write', 'approve'], formation: [], read: { modes: ['task', 'explicit'] } } },
   budgets: { maxScanned: 1, maxCandidates: 1, maxItems: 1, maxChars: 1000 },
 };
 const open = () => createRuntime({ app, config: { memory: policy }, memoryAuthority: authority,

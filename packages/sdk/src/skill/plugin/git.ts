@@ -200,6 +200,11 @@ export function createGitSkillFetcher(input: {
    */
   readonly egress: GitEgress;
 }): SkillFetcher {
+  /*
+   * **本机来源（绝对 / 相对路径、`file://`）由 git 直接读，不过 Host 的路径闸。**
+   * 只传 App 自己选定的本机路径；绝不转发从不可信处拿到的本机路径（目录
+   * 列表、场景包声明、模型输出）。需要按授权根读的，用 `kind: "directory"`。
+   */
   const timeoutMs = input.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   return async (source: SkillSource, limits): Promise<FetchedPackage> => {
     const files: { path: string; text: string }[] = [];

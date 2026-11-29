@@ -18,7 +18,7 @@ function policy(): MemoryPolicyConfig {
     kinds: { values: [{ id: "fact", label: "Fact" }, { id: "habit", label: "Habit" }], default: "fact" },
     lifecycles: { values: [{ id: "lasting", label: "Lasting", retention: "persistent" }], default: "lasting" },
   }, budgets: { maxScanned: 100, maxCandidates: 20, maxItems: 10, maxChars: 1000, timeoutMs: 5000 },
-  matrix: { default: { actions: ["save", "read", "manage-read", "delete"], formation: [], read: { modes: ["task", "explicit"], algorithm: "keyword" } } } };
+  matrix: { default: { actions: ["write", "read"], formation: [], read: { modes: ["task", "explicit"], algorithm: "keyword" } } } };
 }
 async function setup(options: { root?: string; policy?: MemoryPolicyConfig; queryAuthority?: false; vector?: VectorBackend;
   beforeQuery?: () => Promise<void>; beforeGrant?: () => Promise<void> } = {}) {

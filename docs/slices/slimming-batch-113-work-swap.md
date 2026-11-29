@@ -25,7 +25,8 @@
 | #155 | `LeavePlanTicket`；`DomainRegistrar.revoke(pluginId)` → `withdraw(pluginId)`；`leavePlan()` 不再收 ticket / `currentPlanFingerprint` / `currentPolicyFingerprint`，现为 `leavePlan({ limits? })` |
 | #159 | `createCircuitBreaker`、`DEFAULT_BREAKER_LIMITS`、`BreakerLimits`、`CircuitBreaker`、`Trip`、`TripReason`；`config.agent.breaker` → `config.agent.repeatNotice`；`circuit-tripped` 事件、`RunState "circuit-tripped"`、`TerminalOutcome "tripped"` → 非终态事件 `repeat-noticed { kind, count, tool? }` |
 | #161 | `assertShapeUnchanged`；两处类型上的 `shapeFingerprint` |
-| 本 PR | `PermissionMode`、`expandPermissionMode`、`PosturePreset`、`PosturePresetName`、`expandPosturePreset`、`ApprovalPosture`、`isPlanPosture`（experimental）、`assertModeAvailable` → `readAgentMode`；`createRuntime({ posturePreset, permissionMode })` → `createRuntime({ approvalPolicy })`；`Posture.approval` / `PostureInput.approval` 删除（`Posture` 只剩 `{ sandbox, network }`）；`ToolRegistration.gate` → `subjectOf?(args)`；`ToolRunner.ownedTools` / `asksUser` 删除 |
+| 本 PR（记忆） | `MemoryPromotionLatch` → `MemoryPromotionPolicy`（`{ policy, version, decide, onPromoted? }`，删 `undo`）；删 `MemoryPromotionPreparation`、`MemoryPromotionApplied`、`MemoryPromotionReceipt`、`MemoryPromotionPendingError`；删 `CandidateDecisionReceipt`、`CandidateBox.reconcileDecision`、候选态 `"cancelled"`；删 `verifyPurgeCoverage`（`bindMemory()`、`NodeRecoveryInspection`、`NodeRecoveryMaintenance` 三处）与 `MemoryPurgeCoverageInput` / `MemoryPurgeCoveragePage`；`MemoryPolicyAction` 改为 `"read" \| "write" \| "approve"`（矩阵 `actions` / `deniedActions` 要改写）；`MemoryAuthorizationRequest.action` 随之为三值；删矩阵 `read.unclassifiedModes`；`memoryKeywords(text, maxKeywords?)` |
+| 本 PR（效应 5 档） | `PermissionMode`、`expandPermissionMode`、`PosturePreset`、`PosturePresetName`、`expandPosturePreset`、`ApprovalPosture`、`isPlanPosture`（experimental）、`assertModeAvailable` → `readAgentMode`；`createRuntime({ posturePreset, permissionMode })` → `createRuntime({ approvalPolicy })`；`Posture.approval` / `PostureInput.approval` 删除（`Posture` 只剩 `{ sandbox, network }`）；`ToolRegistration.gate` → `subjectOf?(args)`；`ToolRunner.ownedTools` / `asksUser` 删除 |
 | #162 | `CharacterState`、`CharacterRegistry.publish`、`MAX_SKILL_BODY_CHARS`（改为可配 `maxBodyChars?`）、`assertIndexFrozen`、`assertPinnedSource` → `assertSkillSource`；`freeze` / `prepareHandoff` 不再收 `knownTools`；Skill / Character 及其引用上的 `version`，角色的 `state` / `memoryPolicy`，Skill 的 `autoSelectable` / `shape` / `fingerprint` / `forAutoSelection`；`SkillResource.kind` 改为任意字符串；`persona` 改为可选 |
 
 ### 删除或改名的错误码
@@ -39,7 +40,8 @@ App 若按错误码分支，要改：
 | #154 | `AGENT_INPUT_REF_REJECTED` |
 | #155 | `AGENT_LEAVE_PLAN_STALE` |
 | #161 | `MCP_SHAPE_DRIFTED` |
-| 本 PR | `POSTURE_COMBINATION_INVALID`（`neverPrompt` 现在可以配在可写沙箱上） |
+| 本 PR（记忆） | `MEMORY_PROMOTION_RECORD_PENDING` |
+| 本 PR（效应 5 档） | `POSTURE_COMBINATION_INVALID`（`neverPrompt` 现在可以配在可写沙箱上） |
 | #162 | `SKILL_VERSION_REQUIRED`、`SKILL_PERMISSION_ESCALATION`、`SKILL_DISCOVERY_INVALID`、`SKILL_SCAN_REJECTED`、`CHARACTER_ESCALATION`、`CHARACTER_BINDING_UNAVAILABLE`；`SKILL_SOURCE_NOT_PINNED` → `SKILL_SOURCE_INVALID` |
 
 ### 新增的必填参数
@@ -48,7 +50,7 @@ App 若按错误码分支，要改：
   - `loopback` 传给 Host 的那个 `network.loopback` 开关。
   - `resolveHost` 传 Host 用的那份域名解析（Node 上就是系统 DNS）。
 
-### 改了取值或形状的类型（本 PR）
+### 改了取值或形状的类型（效应 5 档，本 PR）
 
 - `EffectKind`：`safe-read | mutate-local | mutate-external | user-visible | unknown` → `read | local_write | exec | external_send | destructive`（和 Work 的 `EffectClass` 一致）。读到旧值时按 `effectKindOf` 映回（`safe-read` → `read`，`mutate-local` → `local_write`，其余 → `external_send`）。
 - `RuleEffect`：`hard-deny | deny | approved | ask | allow` → `deny | allow | ask`；`PolicyRule` 新增 `floor?: true`（原 `hard-deny`）和 `standing?: true`（原 `approved`）。旧值经 `normalizeRule`（`freezeRules` / `remember` 都走它）读回。
@@ -123,16 +125,29 @@ App 若按错误码分支，要改：
     - 私有仓库请用 HTTPS（`SSH_AUTH_SOCK` 仍被 Host 拦）。
     - 私网、链路本地、云元数据地址报 `NETWORK_TARGET_DENIED`，git 不会启动。
 
-### 审批默认与界面（本 PR）
+### 记忆（本 PR）
 
-19. **没有规则时不再一律拒绝**：读和本机写同域默认放行（`via: "scope_default"`），跑命令按审批档（默认 `ask-external` 下问，`auto` 下放），往外送和破坏默认问。地板（硬拒绝表、组织 / 项目拒绝）和显式拒绝照旧在前。
-20. **闭集工具按真实副作用定级**：抓网页、联网搜索、转写、停命令、提问、编排壳（派子 Agent、跑脚本、调 Skill、接管、转向）、建会话 / 分叉、任务图几样、离开计划都归 `read`，不再弹审批；跑命令、`start-command`、`command-input`、`bounded-script` 归 `exec`；MCP 工具归 `external_send`。
-21. **只读（计划）模式能跑只读命令**（`git status` / `git diff` / `git log` 等点名名单），文件仍不许改。
-22. **交互进程**：开进程时那一次批准也盖住这一跑里往它 stdin 写的内容。
-23. **界面操作按站点问一次**：点、打字、跳页、按键、拖动、菜单、切应用归 `external_send`，主体是那一家（origin / 应用身份）；批准并记住后同一家不再问，换一家照样问。悬停、滚动、等待归 `read`，不问。上传、收不回的动作（现为 `destructive`）、占位页（`about:blank`、`desktop:no-app`）上的批准只记那一个动作；整家的批准盖不住上传。跨源跳页按目的地判（没批过就问一次）。
-24. **升级后的一次性重问**：旧版存下的界面批准是按动作记的、种类也变了，升级后各再问一次；记住后即按站点生效。
+19. **授权请求带细粒度 `operation`。** `MemoryAuthorizationRequest` 除三值 `action` 外带 `operation: MemoryOperation`（`save`（有 `before` 时为编辑）/ `propose` / `accept` / `promote` / `read` / `manage-read` / `delete`）。删除从不被矩阵拦，只由 App authority 决定；要只拒删除，按 `operation === "delete"` 判断。`manual` 预设因 `write` 涵盖提议而允许 propose；`deniedActions: ["read"]` 同时关掉管理读。
+20. **清除的不存在结果分清。** 只有调用方点名的 scope/owner 上保留了已清除墓碑才回 `already-absent`（成功）；点名身份上什么都没有回 `STORAGE_NOT_FOUND`；本 Runtime 已在别的 scope/owner 下见过这条时回 `MEMORY_SCOPE_DENIED`。不点名身份、条目已不在时仍幂等成功。
+21. **半途决定的候选可直接删。** 已占用但未完成接受/晋升的候选可直接 `discard` / `expire` / `purge`，在线/离线删除预览把它列为普通可清除项，不再报 `STORAGE_RECONCILE_REQUIRED`。旧的 `cancelled` 候选按 `discarded` 读出。
+22. **关闭半途决定会封住正式目标。** 关闭前在这条候选自己的删除授权下封住该决定的正式目标，另一 Runtime 迟到的提交失败、不留正式条目：
+    - 创建：目标地址留一条无正文墓碑（不带 `sessionRef`），迟到创建报 `MEMORY_NOT_ACCEPTED`。
+    - 替换：未被动过的目标正文、元数据、`updatedAtMs` 不变，领域版本前进一版。仍持有旧版本的读者/编辑者下一次修改得到 `STORAGE_CONFLICT`；该条历史（含导出）多一条与当前相同的修订。
+    - 已提交的正式条目保留，由 App 决定。
+23. **策略晋升改为一次原子提交。** `decide` 返回 `"promote"` 后直接 `candidate → active`；`onPromoted` 只做事后通知，失败被忽略。推断或无来源候选能否晋升由 `decide` 判断。恢复一条已占用的策略晋升时，新提交前重跑已登记策略；被 hold/拒绝时占用释放回 pending（版本 +1），人仍可接受。未装配提炼器或晋升策略不再让建 Runtime 失败，只在调用时不可用；任何配置的预算（含 `budgetTokens`）都执行。
+24. **形成逐条校验。** 一条坏草稿只把该槽报 `rejected`，合法兄弟照常落候选，整体为 `partial`；被拒草稿都是可见项，未声明的槽按位置记 `#<序号>` 作 `slotId`。`maxDrafts` 默认 3 → 16。来源按不同目标逐个解析，结果不一致即拒绝。
+25. **召回与读取放宽。** 缺分类的正式条目按同配方 explicit/task 模式可读（不再要 `unclassifiedModes`）；关键词保留两字符技术词（上限 `config.memory.limits.maxKeywords`）；`scopes: []` 的召回回 `none`；子代理 Run 可读（不可写）祖先 Session 绑定的记忆。
 
-### 用户能感到的询问变化
+### 审批默认与界面（效应 5 档，本 PR）
+
+26. **没有规则时不再一律拒绝**：读和本机写同域默认放行（`via: "scope_default"`），跑命令按审批档（默认 `ask-external` 下问，`auto` 下放），往外送和破坏默认问。地板（硬拒绝表、组织 / 项目拒绝）和显式拒绝照旧在前。
+27. **闭集工具按真实副作用定级**：抓网页、联网搜索、转写、停命令、提问、编排壳（派子 Agent、跑脚本、调 Skill、接管、转向）、建会话 / 分叉、任务图几样、离开计划都归 `read`，不再弹审批；跑命令、`start-command`、`command-input`、`bounded-script` 归 `exec`；MCP 工具归 `external_send`。
+28. **只读（计划）模式能跑只读命令**（`git status` / `git diff` / `git log` 等点名名单），文件仍不许改。名单不收 `env`；`node --version` 只认整条；git 查看命令拒 `--output*` / `--ext-diff` / `--textconv`，`git diff` / `log` / `show` 交给 Host 前补上 `--no-ext-diff --no-textconv`。
+29. **交互进程**：开进程时那一次批准也盖住这一跑里往它 stdin 写的内容。
+30. **界面操作按站点问一次**：点、打字、跳页、按键、拖动、菜单、切应用归 `external_send`，主体是那一家（origin / 应用身份）；批准并记住后同一家不再问，换一家照样问。悬停、滚动、等待归 `read`，不问。上传、收不回的动作（现为 `destructive`）、占位页（`about:blank`、`desktop:no-app`）上的批准只记那一个动作；整家的批准盖不住上传。跨源跳页按目的地判（没批过就问一次）。
+31. **升级后的一次性重问**：旧版存下的界面批准是按动作记的、种类也变了，升级后各再问一次；记住后即按站点生效。
+
+### 用户能感到的询问变化（效应 5 档）
 
 - 少问：没有规则时，本机写文件不再被拒（同域默认放行）。
 - 少问：读文件、抓网页、联网搜索、转写、停命令、提问、派子 Agent、跑脚本、调 Skill、接管、建会话 / 分叉、任务图、离开计划都不再弹审批。
@@ -155,7 +170,8 @@ App 若按错误码分支，要改：
 - `AuditKind "tool-names-ignored"`、`edit` 的 `replaceAll?`。
 - `StructuredMode "auto"`、`strict?`、`JsonSchema` 索引签名、可选 `formatVersion`。
 - `SkillReceipt.contentFingerprint`、Skill 安装结果 `warnings`、`maxBodyChars?`。
-- 本 PR：`ApprovalPolicy`、`ApprovalTier`、`ApprovalStance`、`resolveApprovalPolicy`、`Runtime.approval`；`DecisionVia`、`effectKindOf`；`readAgentMode`、`ReadMode`、`KnownModeName`；`ToolRegistration.subjectOf?`。
+- 记忆（本 PR）：`MemoryOperation`、`MemoryAuthorizationRequest.operation`、`MemoryPromoted`、`MemoryPromotionPolicy.onPromoted?`、`MemoryPolicyLimits.maxKeywords`。
+- 效应 5 档（本 PR）：`ApprovalPolicy`、`ApprovalTier`、`ApprovalStance`、`resolveApprovalPolicy`、`Runtime.approval`；`DecisionVia`、`effectKindOf`；`readAgentMode`、`ReadMode`、`KnownModeName`；`ToolRegistration.subjectOf?`。
 
 ## D. 注意事项
 
@@ -163,6 +179,7 @@ App 若按错误码分支，要改：
   - 本地路径和 `file://` 由 git 直接读，不经 Host 路径闸。
   - 不要把目录列表、包声明或模型输出里的本地路径转手交进来。
   - 只想读授权根里的内容，用 `kind: "directory"`。
+- **单字母 scp 主机（本 PR）**：`a:repo.git` 在非 Windows 上按主机 `a` 过地址闸；Windows 上按盘符当本地路径；判断不了平台时以 `NETWORK_TARGET_DENIED` 拒绝。要写本地路径，请用绝对路径或 `file://`。
 
 ## 未合入分支（合入后并入上面各节）
 
@@ -173,10 +190,6 @@ App 若按错误码分支，要改：
   - 删 `ScanVerdict` 与 `scan` 钩子，删 `fingerprintShape`。
   - 新增 `packResolver` / `PackResolver`、审计种类 `pack-restore-failed`。
   - 插件 / 包贡献系统工具名一律拒绝。
-- **记忆**：
-  - 授权请求带 `operation: MemoryOperation`。
-  - `MemoryPromotion*` 类型改名，删 `verifyPurgeCoverage`。
-  - 清理不存在的条目回 `STORAGE_NOT_FOUND`。
 - **Host 存储**：
   - 见 A 节末尾。
   - 列表页新增可选 `damaged`。

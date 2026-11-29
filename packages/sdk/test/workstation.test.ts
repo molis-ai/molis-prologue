@@ -489,7 +489,7 @@ describe("Character", () => {
 describe("Memory", () => {
   const fixture = () => memoryFixture("workstation.test", [
     { scope: "app", owner: "a1" }, { scope: "app", owner: "a" }, { scope: "session", owner: "s1" },
-  ], ["save", "read", "manage-read", "delete"]);
+  ], ["write", "read"]);
   function store() {
     return createMemoryStore({ newId, monotonicNow: async () => performance.now(), binding: fixture().binding });
   }

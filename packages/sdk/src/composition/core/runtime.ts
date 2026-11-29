@@ -1,4 +1,3 @@
-import type { MemoryPurgeCoverageInput, MemoryPurgeCoveragePage } from "../../memory/core/index.js";
 import type { MemoryPurgePreviewInput, MemoryPurgePreviewPage } from "../../memory/core/index.js";
 import type { AgentMemoryControl } from "../../agent/core/index.js";
 import type { AgentRunGrants } from "../../agent/core/index.js";
@@ -20,7 +19,7 @@ import type {
   MemoryExtractor,
   MemoryStore,
   VectorBackend,
-  MemoryPromotionLatch,
+  MemoryPromotionPolicy,
 } from "../../memory/core/index.js";
 import type {
   BackgroundRegistry,
@@ -420,8 +419,6 @@ export interface Runtime {
     readonly candidates: CandidateBox;
     /** Online, body-free deletion identities. A page is not a snapshot or permission to purge. */
     previewPurge(input: MemoryPurgePreviewInput): Promise<MemoryPurgePreviewPage>;
-    /** Each page is independent; retain any earlier non-complete result. */
-    verifyPurgeCoverage(input: MemoryPurgeCoverageInput): Promise<MemoryPurgeCoveragePage>;
   };
   /** 已授权的持久候选与决定；缺晋升能力时拒绝，模型不能自行批准。 */
   readonly memoryCandidates: CandidateBox;
@@ -1275,7 +1272,7 @@ export interface CreateRuntimeInput {
   /** One counter for actual context wrappers, compaction and per-request memory limits. */
   readonly contextTokenCounter?: TokenCounter;
   /** Versioned App policy and durable undo journal; no assistant-reply automation. */
-  readonly memoryPromotion?: MemoryPromotionLatch;
+  readonly memoryPromotion?: MemoryPromotionPolicy;
   /** 当前使用方、分类和 scope grant；查询不能自行构造这些许可。 */
   readonly memoryAuthority?: MemoryAuthority;
   /** App-owned source originals and their current validity; never supplied by a model or candidate payload. */

@@ -26,7 +26,7 @@ afterEach(() => {
 
 const grants = (appId: string) => memoryFixture(appId,
   [...["alice", "bob", "x", "alice@example.com", "a_2fb", "a/b", "王小明", "a_b", "team/alice"].map((owner) => ({ scope: "user" as const, owner })), { scope: "app", owner: "x" }],
-  ["save", "read", "manage-read", "delete"]);
+  ["write", "read"]);
 const ready = (app = APP): Promise<Runtime> =>
   createRuntime({ app, config: grants(app.appId).config, memoryAuthority: grants(app.appId).memoryAuthority, host: createNodeHost({ storageRoot: root }), preset: "local-agent" });
 

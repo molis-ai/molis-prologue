@@ -3,7 +3,13 @@ import { DEFAULT_MEMORY_FORMATION_LIMITS, type MemoryFormationLimits } from "./f
 import { createPrologueError } from "../../kernel/core/index.js";
 
 export type MemoryPreset = "off" | "manual" | "reviewed" | "assisted";
-export type MemoryPolicyAction = "save" | "propose" | "accept" | "promote" | "read" | "manage-read" | "delete";
+/** What an App matrix grants: read (task or management), write (create, edit, propose, delete) and approve (accept/promote). */
+export type MemoryPolicyAction = "read" | "write" | "approve";
+/** SDK-internal operation kinds; the App and its matrix only ever see the three policy actions. */
+export type MemoryOperation = "save" | "propose" | "accept" | "promote" | "read" | "manage-read" | "delete";
+export function policyActionOf(operation: MemoryOperation): MemoryPolicyAction {
+  return operation === "read" || operation === "manage-read" ? "read" : operation === "accept" || operation === "promote" ? "approve" : "write";
+}
 export type MemoryReadMode = "explicit" | "task" | "resident";
 export type MemoryFormationTrigger = "explicit" | "run-end" | "session-end" | "app-scheduled";
 export type MemoryRetentionMode = "session" | "expiry" | "persistent";
@@ -75,8 +81,6 @@ export interface MemoryPolicyRecipe {
   readonly formation?: readonly MemoryFormationTrigger[];
   readonly read?: Readonly<{
     modes?: readonly MemoryReadMode[];
-    /** Independent opt-in for missing classification; never grants resident or write access. */
-    unclassifiedModes?: readonly Exclude<MemoryReadMode, "resident">[];
     algorithm?: string;
     fallback?: MemoryReadFallback;
     visible?: MemoryClassFilter;
@@ -104,6 +108,7 @@ export interface MemoryPolicyLimits extends MemoryContentLimits {
   readonly maxScanRecords: number;
   readonly maxBatchItems: number;
   readonly maxRevisionsPerEntry: number;
+  readonly maxKeywords: number;
 }
 export interface MemoryPolicyConfig {
   readonly version: number;
@@ -118,13 +123,8 @@ export interface MemoryPolicyConfig {
 export interface MemoryPolicyAssembly {
   /** Supplied by Runtime assembly; never read from query/metadata/model arguments. */
   readonly appId: string;
-  readonly extractorAvailable?: boolean;
-  readonly promotionAvailable?: boolean;
-  readonly undoAvailable?: boolean;
   /** Only algorithms actually wired to the current reader. An absent list declares none. */
   readonly recallAlgorithms?: readonly string[];
-  /** Only budgets enforced by the current execution path; other explicit budgets are rejected. */
-  readonly enforcedBudgets?: readonly (keyof MemoryPolicyBudgets)[];
 }
 export interface MemoryPolicyContext extends ClassifiedMemory {
   readonly consumer: string;
@@ -152,7 +152,7 @@ export interface CompiledMemoryPolicy {
   readonly taxonomy: MemoryTaxonomy;
   readonly contentLimits: MemoryContentLimits;
   readonly formationLimits: MemoryFormationLimits;
-  readonly managementLimits: Pick<MemoryPolicyLimits, "maxPageItems" | "maxScanRecords" | "maxBatchItems" | "maxRevisionsPerEntry">;
+  readonly managementLimits: Pick<MemoryPolicyLimits, "maxPageItems" | "maxScanRecords" | "maxBatchItems" | "maxRevisionsPerEntry" | "maxKeywords">;
   /** Defaults apply to new writes only. Existing unknown/unclassified data is not silently adopted. */
   validateClassification(input: MemoryClassificationInput, purpose?: "write" | "existing"): ClassifiedMemory;
   /** Caller binds consumer/currentScene and rechecks live grants before use/commit. This is not authentication. */
@@ -174,13 +174,14 @@ export interface MemoryReadPlan {
 }
 
 export const DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY = 20;
+export const DEFAULT_MEMORY_MAX_KEYWORDS = 60;
 export const DEFAULT_MEMORY_POLICY_BUDGETS: MemoryPolicyBudgets = Object.freeze({
   maxCandidates: 100, maxScanned: 1000, maxItems: 8, budgetTokens: 2048, maxChars: 32768, timeoutMs: 10000,
 });
 export const DEFAULT_MEMORY_POLICY_LIMITS: MemoryPolicyLimits = Object.freeze({
   ...DEFAULT_MEMORY_CONTENT_LIMITS,
   maxExtraDimensions: 8, maxValuesPerDimension: 128, maxValuesPerMemory: 20, maxRows: 128,
-  maxPageItems: 100, maxScanRecords: 1000, maxBatchItems: 100, maxRevisionsPerEntry: DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY,
+  maxPageItems: 100, maxScanRecords: 1000, maxBatchItems: 100, maxRevisionsPerEntry: DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY, maxKeywords: DEFAULT_MEMORY_MAX_KEYWORDS,
 });
 export const DEFAULT_MEMORY_PRESET: MemoryPreset = "manual";
 /** An App must still supply its own taxonomy and explicit matrix grants. */
@@ -188,17 +189,17 @@ export const DEFAULT_MEMORY_POLICY_CONFIG = Object.freeze({
   preset: DEFAULT_MEMORY_PRESET, budgets: DEFAULT_MEMORY_POLICY_BUDGETS, limits: DEFAULT_MEMORY_POLICY_LIMITS,
 });
 
-export function resolveMemoryPolicyConfig(input: MemoryPolicyConfig, assembly?: Pick<MemoryPolicyAssembly, "enforcedBudgets">): MemoryPolicyConfig & Required<Pick<MemoryPolicyConfig, "preset" | "budgets" | "limits">> {
-  const defaults = Object.fromEntries((assembly?.enforcedBudgets ?? []).map((key) => [key, DEFAULT_MEMORY_POLICY_BUDGETS[key]]));
+export function resolveMemoryPolicyConfig(input: MemoryPolicyConfig): MemoryPolicyConfig & Required<Pick<MemoryPolicyConfig, "preset" | "budgets" | "limits">> {
   return copy({
     ...input, preset: input.preset ?? DEFAULT_MEMORY_PRESET,
-    budgets: { ...defaults, ...clean(input.budgets ?? {}) },
+    budgets: { ...DEFAULT_MEMORY_POLICY_BUDGETS, ...clean(input.budgets ?? {}) },
     limits: { ...DEFAULT_MEMORY_POLICY_LIMITS, ...clean(input.limits ?? {}) },
   });
 }
 
-const ACTIONS: readonly MemoryPolicyAction[] = ["save", "propose", "accept", "promote", "read", "manage-read", "delete"];
-const MANAGE: readonly MemoryPolicyAction[] = ["manage-read", "delete"];
+const ACTIONS: readonly MemoryPolicyAction[] = ["read", "write", "approve"];
+/** Management can always read; deletion is never blocked by the matrix (the App authority still decides). */
+const MANAGE: readonly MemoryPolicyAction[] = ["read"];
 const MODES: readonly MemoryReadMode[] = ["explicit", "task", "resident"];
 const TRIGGERS: readonly MemoryFormationTrigger[] = ["explicit", "run-end", "session-end", "app-scheduled"];
 const RETENTIONS: readonly MemoryRetentionMode[] = ["session", "expiry", "persistent"];
@@ -207,8 +208,8 @@ const RECIPE_KEYS = ["actions", "deniedActions", "formation", "read", "write", "
 const FILTER_KEYS = ["scenes", "kinds", "lifecycles", "extra"];
 const PRESETS: Readonly<Record<MemoryPreset, MemoryPolicyRecipe>> = {
   off: { actions: MANAGE, formation: [], read: { modes: [] }, write: { approval: "person" } },
-  manual: { actions: ["save", "accept", "read", ...MANAGE], formation: [], read: { modes: ["explicit"] }, write: { approval: "person" } },
-  reviewed: { actions: ["save", "propose", "accept", "read", ...MANAGE], formation: ["explicit", "run-end"], read: { modes: ["explicit", "task"] }, write: { approval: "person" } },
+  manual: { actions: ACTIONS, formation: [], read: { modes: ["explicit"] }, write: { approval: "person" } },
+  reviewed: { actions: ACTIONS, formation: ["explicit", "run-end"], read: { modes: ["explicit", "task"] }, write: { approval: "person" } },
   assisted: { actions: ACTIONS, formation: ["explicit", "run-end"], read: { modes: ["explicit", "task"] }, write: { approval: "person-or-policy" } },
 };
 
@@ -303,7 +304,7 @@ function intersect(left: MemoryPolicyRecipe, right: MemoryPolicyRecipe): MemoryP
     actions: intersection(left.actions, right.actions),
     deniedActions: [...new Set([...(left.deniedActions ?? []), ...(right.deniedActions ?? [])])],
     formation: intersection(left.formation, right.formation),
-    read: clean({ modes: intersection(left.read?.modes, right.read?.modes), unclassifiedModes: intersection(left.read?.unclassifiedModes ?? [], right.read?.unclassifiedModes ?? []), algorithm: left.read?.algorithm ?? right.read?.algorithm, fallback: intersectFallback(left.read?.fallback, right.read?.fallback), visible: mergeFilter(left.read?.visible, right.read?.visible) }),
+    read: clean({ modes: intersection(left.read?.modes, right.read?.modes), algorithm: left.read?.algorithm ?? right.read?.algorithm, fallback: intersectFallback(left.read?.fallback, right.read?.fallback), visible: mergeFilter(left.read?.visible, right.read?.visible) }),
     write: clean({
       classes: mergeFilter(left.write?.classes, right.write?.classes),
       approval: left.write?.approval === "person" || right.write?.approval === "person" ? "person" : left.write?.approval ?? right.write?.approval,
@@ -316,8 +317,7 @@ function intersect(left: MemoryPolicyRecipe, right: MemoryPolicyRecipe): MemoryP
   });
 }
 function actionsOf(recipe: MemoryPolicyRecipe): readonly MemoryPolicyAction[] {
-  return (recipe.actions ?? ACTIONS).filter((action) => !recipe.deniedActions?.includes(action)
-    && !(action === "promote" && recipe.write?.approval === "person"));
+  return (recipe.actions ?? ACTIONS).filter((action) => !recipe.deniedActions?.includes(action));
 }
 function matchesFilter(filter: MemoryClassFilter | undefined, value: ClassifiedMemory, allValues = false): boolean {
   if (filter?.scenes !== undefined && !(allValues
@@ -350,18 +350,10 @@ interface CompiledMatrix {
 }
 
 function validateAssembly(assembly: MemoryPolicyAssembly): MemoryPolicyAssembly {
-  object(assembly, ["appId", "extractorAvailable", "promotionAvailable", "undoAvailable", "recallAlgorithms", "enforcedBudgets"], "assembly");
+  object(assembly, ["appId", "recallAlgorithms"], "assembly");
   id(assembly.appId, "appId");
-  for (const key of ["extractorAvailable", "promotionAvailable", "undoAvailable"] as const) {
-    if (assembly[key] !== undefined && typeof assembly[key] !== "boolean") invalid(`assembly.${key}`);
-  }
   if (assembly.recallAlgorithms !== undefined) list(assembly.recallAlgorithms, "assembly.recallAlgorithms", DEFAULT_MEMORY_POLICY_LIMITS.maxValuesPerDimension);
-  if (assembly.enforcedBudgets !== undefined) list(assembly.enforcedBudgets, "assembly.enforcedBudgets", BUDGET_KEYS.length, BUDGET_KEYS);
   return copy(assembly);
-}
-function checkPromotion(assembly: MemoryPolicyAssembly): void {
-  if (assembly.promotionAvailable !== true) invalid("promotion unavailable");
-  if (assembly.undoAvailable !== true) invalid("undo unavailable");
 }
 
 /** Validate the App vocabulary and every declared recipe before freezing their shared definition. */
@@ -372,7 +364,6 @@ function definePolicy(input: MemoryPolicyConfig, assembly: MemoryPolicyAssembly)
   if (input.formation !== undefined) {
     object(input.formation, Object.keys(DEFAULT_MEMORY_FORMATION_LIMITS), "formation");
     for (const [key, value] of Object.entries(input.formation)) integer(value, `formation.${key}`, 1);
-    if (assembly.extractorAvailable !== true) invalid("extractor unavailable");
   }
   const limits: MemoryPolicyLimits = { ...DEFAULT_MEMORY_POLICY_LIMITS, ...clean(input.limits ?? {}) };
   if (input.limits !== undefined) object(input.limits, Object.keys(DEFAULT_MEMORY_POLICY_LIMITS), "limits");
@@ -431,26 +422,20 @@ function definePolicy(input: MemoryPolicyConfig, assembly: MemoryPolicyAssembly)
   }
   function checkBudgets(budgets: Partial<MemoryPolicyBudgets>): void {
     object(budgets, BUDGET_KEYS, "budgets");
-    for (const [key, value] of Object.entries(budgets)) if (value !== undefined) {
-      integer(value, "budget");
-      if (!assembly.enforcedBudgets?.includes(key as keyof MemoryPolicyBudgets)) invalid(`budget ${key} unavailable`);
-    }
+    for (const value of Object.values(budgets)) if (value !== undefined) integer(value, "budget");
   }
   function checkRecipe(recipe: MemoryPolicyRecipe, row = false): void {
     object(recipe, row ? [...RECIPE_KEYS, "id", "selector"] : RECIPE_KEYS, "recipe");
     if (recipe.actions !== undefined) {
       list(recipe.actions, "actions", ACTIONS.length, ACTIONS);
-      if (recipe.actions.includes("promote")) checkPromotion(assembly);
     }
     if (recipe.deniedActions !== undefined) list(recipe.deniedActions, "deniedActions", ACTIONS.length, ACTIONS);
     if (recipe.formation !== undefined) {
       list(recipe.formation, "formation", TRIGGERS.length, TRIGGERS);
-      if (recipe.formation.length > 0 && assembly.extractorAvailable !== true) invalid("extractor unavailable");
     }
     if (recipe.read !== undefined) {
-      object(recipe.read, ["modes", "unclassifiedModes", "algorithm", "fallback", "visible"], "read");
+      object(recipe.read, ["modes", "algorithm", "fallback", "visible"], "read");
       if (recipe.read.modes !== undefined) list(recipe.read.modes, "read.modes", MODES.length, MODES);
-      if (recipe.read.unclassifiedModes !== undefined) list(recipe.read.unclassifiedModes, "read.unclassifiedModes", 2, ["explicit", "task"]);
       if (recipe.read.algorithm !== undefined) {
         id(recipe.read.algorithm, "read.algorithm");
       }
@@ -491,7 +476,7 @@ function definePolicy(input: MemoryPolicyConfig, assembly: MemoryPolicyAssembly)
     checkFilter(row.selector, true);
     if (row.selector.consumers !== undefined) list(row.selector.consumers, "selector.consumers", limits.maxValuesPerDimension);
   }
-  const config = resolveMemoryPolicyConfig(input, assembly);
+  const config = resolveMemoryPolicyConfig(input);
   const valuesByDimension = new Map<string, readonly MemoryCategoryValue[]>([
     ["scenes", config.taxonomy.scenes.values], ["kinds", config.taxonomy.kinds.values], ["lifecycles", config.taxonomy.lifecycles.values],
     ...(config.taxonomy.extra ?? []).map((dimension): [string, readonly MemoryCategoryValue[]] => [dimension.id, dimension.values]),
@@ -553,9 +538,7 @@ function planRead(matrix: CompiledMatrix, context: Parameters<CompiledMemoryPoli
   const available = config.preset !== "off" && scene.enabled !== false && eligible.length > 0;
   const keys = ["maxScanned", "maxCandidates", "maxItems", "maxChars", "timeoutMs"] as const;
   const budgets = Object.fromEntries(keys.map((key) => {
-    const value = available ? Math.min(...eligible.map((one) => one.budgets?.[key] ?? Infinity)) : 0;
-    if (!Number.isSafeInteger(value) || value < 0) throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", "Bounded memory recall budgets are not installed.");
-    return [key, value];
+    return [key, available ? Math.min(...eligible.map((one) => one.budgets?.[key] ?? DEFAULT_MEMORY_POLICY_BUDGETS[key])) : 0];
   })) as MemoryReadPlan["budgets"];
   const algorithms = [...new Set(eligible.map(recipe => recipe.read?.algorithm ?? "keyword"))];
   // A plan cannot inspect data to decide whether it has permission to start that inspection.
@@ -581,10 +564,6 @@ function compileMatrix(definition: PolicyDefinition, assembly: MemoryPolicyAssem
   const compiledRows = (config.matrix.rows ?? []).map((row) => ({ row, recipe: overwrite(defaultRecipe, row) }));
   function checkCapabilities(recipe: MemoryPolicyRecipe): void {
     definition.checkReadCapabilities(recipe);
-    if (preset === "off") return;
-    const actions = actionsOf(recipe);
-    if (actions.includes("propose") && (recipe.formation?.length ?? 0) > 0 && assembly.extractorAvailable !== true) invalid("extractor unavailable");
-    if (actions.includes("promote")) checkPromotion(assembly);
   }
   if (config.matrix.default !== undefined) checkCapabilities(defaultRecipe);
   for (const { recipe } of compiledRows) checkCapabilities(recipe);
@@ -694,14 +673,13 @@ function resolvePolicy(matrix: CompiledMatrix, context: MemoryPolicyContext, res
   const enabled = config.taxonomy.scenes.values.find((one) => one.id === context.currentScene)?.enabled !== false
     && Object.entries(classificationValues(value)).every(([name, selected]) => selected.every((item) => valuesByDimension.get(name)?.find((one) => one.id === item)?.enabled !== false));
   if (preset === "off" || !enabled) actions = actions.filter((action) => MANAGE.includes(action));
-  if (!matchesFilter(result.read?.visible, value)) actions = actions.filter((action) => action !== "read");
-  if (!matchesFilter(result.write?.classes, value, true)) actions = actions.filter((action) => !["save", "propose", "accept", "promote"].includes(action));
-  const modes = actions.includes("read") ? result.read?.modes ?? [] : [];
-  if (modes.length === 0) actions = actions.filter((action) => action !== "read");
+  // "read" also covers management reads: an invisible class only closes task read modes.
+  const modes = preset !== "off" && enabled && actions.includes("read") && matchesFilter(result.read?.visible, value) ? result.read?.modes ?? [] : [];
+  if (!matchesFilter(result.write?.classes, value, true)) actions = actions.filter((action) => action === "read");
   return copy({
     appId, policyVersion: config.version, taxonomyVersion: config.taxonomy.version,
     matchedRows: matches.map(({ row }) => row.id).sort(), usedDefault: matches.length === 0 && config.matrix.default !== undefined,
-    actions, formation: actions.includes("propose") ? result.formation ?? [] : [],
+    actions, formation: actions.includes("write") ? result.formation ?? [] : [],
     read: { modes, fallback: result.read?.fallback ?? false, ...(result.read?.algorithm === undefined ? {} : { algorithm: result.read.algorithm }), visible: result.read?.visible ?? {} },
     write: { classes: result.write?.classes ?? {}, approval: result.write?.approval ?? "person", ...(result.write?.sources === undefined ? {} : { sources: result.write.sources }), keyDomains: result.write?.keyDomains ?? [], modes: result.write?.modes ?? ["append"] },
     budgets: result.budgets ?? {},
@@ -724,7 +702,8 @@ function resolveUnclassifiedRead(matrix: CompiledMatrix, context: Parameters<Com
     || Object.keys(recipe.read?.visible?.extra ?? {}).length > 0 || recipe.retention?.mode !== undefined || recipe.retention?.maxTtlMs !== undefined)) return undefined;
   const result = recipes.slice(1).reduce(intersect, recipes[0]!);
   if (!actionsOf(result).includes("read") || (result.read?.visible?.kinds !== undefined && !result.read.visible.kinds.includes(context.kind!))) return undefined;
-  const modes = (result.read?.unclassifiedModes ?? []).filter((mode) => result.read?.modes?.includes(mode));
+  // A missing classification reads under the same explicit/task modes; resident still needs a classified row.
+  const modes = (result.read?.modes ?? []).filter((mode) => mode !== "resident");
   if (modes.length === 0) return undefined;
   return copy({ appId, policyVersion: config.version, taxonomyVersion: config.taxonomy.version,
     matchedRows: matches.map(({ row }) => row.id).sort(), usedDefault: matches.length === 0,
@@ -745,7 +724,7 @@ export function compileMemoryPolicy(input: MemoryPolicyConfig, requestedAssembly
     formationLimits: Object.freeze({ ...DEFAULT_MEMORY_FORMATION_LIMITS, ...definition.config.formation }),
     managementLimits: Object.freeze({ maxPageItems: definition.limits.maxPageItems,
       maxScanRecords: definition.limits.maxScanRecords, maxBatchItems: definition.limits.maxBatchItems,
-      maxRevisionsPerEntry: definition.limits.maxRevisionsPerEntry }),
+      maxRevisionsPerEntry: definition.limits.maxRevisionsPerEntry, maxKeywords: definition.limits.maxKeywords }),
     validateClassification: (value: MemoryClassificationInput, purpose?: "write" | "existing") => validateClassification(definition, value, purpose),
     readPlan: (context: Parameters<CompiledMemoryPolicy["readPlan"]>[0]) => planRead(matrix, context),
     resolveUnclassifiedRead: (context: Parameters<CompiledMemoryPolicy["resolveUnclassifiedRead"]>[0]) => resolveUnclassifiedRead(matrix, context),

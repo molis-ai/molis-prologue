@@ -16,7 +16,7 @@ type QueryRequest = Parameters<NonNullable<MemoryAuthority["authorizeManagement"
 async function ready(options: { root?: string; missing?: boolean; off?: boolean } = {}) {
   const root = options.root ?? mkdtempSync(join(tmpdir(), "prologue-management-authorization-"));
   if (!roots.includes(root)) roots.push(root);
-  const fixture = memoryFixture(appId, [alice, { ...alice, owner: "bob" }], ["save", "manage-read", "read", "delete"]);
+  const fixture = memoryFixture(appId, [alice, { ...alice, owner: "bob" }], ["write", "read"]);
   const grants = { query: true, entries: true, bob: true, cost: undefined as "visible" | "redacted" | undefined,
     calls: 0, hook: undefined as ((request: QueryRequest, call: number) => Promise<void>) | undefined };
   const authority: MemoryAuthority = {
@@ -26,7 +26,7 @@ async function ready(options: { root?: string; missing?: boolean; off?: boolean 
       && request.context.currentScene === "coding" && request.target.scope === "user"
       && (request.target.owner === "alice" || grants.bob && request.target.owner === "bob")
       && [undefined, "visible", "hidden"].includes(request.target.namespace)
-      && ["save", "manage-read", "delete"].includes(request.action)); },
+      && ["write", "read"].includes(request.action)); },
   };
   if (options.missing) delete authority.authorizeManagement;
   else authority.authorizeManagement = async (request) => {

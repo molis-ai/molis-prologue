@@ -72,7 +72,7 @@ async function fixture(options: {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
   if (address === null || typeof address === "string") throw new Error("Missing local endpoint");
-  const configured = memoryFixture(APP.appId, [OWNER], ["save", "read", "manage-read"]);
+  const configured = memoryFixture(APP.appId, [OWNER], ["write", "read"]);
   const policy: MemoryPolicyConfig = { ...configured.config.memory,
     ...(options.appBudget === undefined ? {} : { budgets: { budgetTokens: options.appBudget } }),
     matrix: { ...configured.config.memory.matrix,

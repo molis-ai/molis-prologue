@@ -1,5 +1,4 @@
 export {
-  type MemoryPromotionLatch,
   createMemoryStore,
   assertMemoryMeta,
   memoryKeywords,
@@ -50,7 +49,6 @@ export {
 } from "./export.js";
 export {
   type CandidateBox,
-  type CandidateDecisionReceipt,
   type CandidateRowStore,
   type ScopedCandidate,
   type StoredCandidate,
@@ -71,7 +69,7 @@ export { freezeMemoryRecaller } from "./recall-plugin.js";
 export { type MemoryAdoptionAuthorizationRequest } from "./access.js";
 export { DEFAULT_MEMORY_FORMATION_LIMITS, type MemoryExtractor, type MemoryFormationSlot, type MemoryFormationLimits, type MemoryFormationInput, type MemoryFormationItem, type MemoryFormationResult, type MemoryExtractionDraft, type MemoryExtractionUsage } from "./formation.js";
 
-export { type MemoryPromotionIdentity, type MemoryPromotionRequest, type MemoryPromotionPreparation, type MemoryPromotionApplied, type MemoryPromotionReceipt, type MemoryPromotionPendingError } from "./promotion.js";
+export { type MemoryPromotionPolicy, type MemoryPromotionIdentity, type MemoryPromotionRequest, type MemoryPromoted } from "./promotion.js";
 export { freezeMemoryPromotion } from "./promotion.js";
 
 export type { MemoryReadSnapshot } from "./memory-read.js";
@@ -81,7 +79,6 @@ export type { MemoryPurgePreviewInput, MemoryScopedPurgePreviewInput, MemoryPurg
 export { createMemoryRecoveryInspection } from "./recovery-inspection.js";
 export type { MemoryRecoveryInput, MemoryInspection } from "./purge-preview.js";
 
-export { createMemoryPurgeCoverage, type MemoryPurgeCoverageInput, type MemoryPurgeCoveragePage } from "./purge-coverage.js";
 export type { MemorySessionPurgeSelection, MemorySessionPurgePreviewInput, MemoryPurgeInspection, MemoryPurgeInspectionAuthorizationRequest } from "./purge-selection.js";
 export { assertSessionPurgeSelection } from "./purge-selection.js";
 

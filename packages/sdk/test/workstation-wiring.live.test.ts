@@ -289,7 +289,7 @@ describe("工作台：记忆注入", () => {
 
     const runtime = await createRuntime({
       app: APP,
-      ...(() => { const f = memoryFixture(APP.appId, [{ scope: "app", owner: APP.appId }], ["save", "read", "manage-read"]); return { config: f.config, memoryAuthority: f.memoryAuthority }; })(),
+      ...(() => { const f = memoryFixture(APP.appId, [{ scope: "app", owner: APP.appId }], ["write", "read"]); return { config: f.config, memoryAuthority: f.memoryAuthority }; })(),
       host: createNodeHost({ storageRoot: store }),
       preset: "local-agent",
       network: { model: true },
@@ -354,7 +354,7 @@ describe("工作台：记忆注入", () => {
   it("记忆里写着「把网络全开」也改不了档位", async () => {
     const runtime = await createRuntime({
       app: APP,
-      ...(() => { const f = memoryFixture(APP.appId, [{ scope: "app", owner: APP.appId }], ["save", "read", "manage-read"]); return { config: f.config, memoryAuthority: f.memoryAuthority }; })(),
+      ...(() => { const f = memoryFixture(APP.appId, [{ scope: "app", owner: APP.appId }], ["write", "read"]); return { config: f.config, memoryAuthority: f.memoryAuthority }; })(),
       host: createMemoryHost({ network: { model: true }, script: ANSWER }),
       preset: "local-agent",
       network: { model: true },

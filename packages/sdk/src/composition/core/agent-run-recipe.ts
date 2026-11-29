@@ -194,13 +194,13 @@ function buildBranchResolver(
 
 /** Freeze the memory recipe and bind its trusted identity before any asynchronous Run preparation. */
 function freezeAgentMemory(
-  scope: Pick<RuntimeScope, "bindRunMemory">,
+  scope: Pick<RuntimeScope, "bindRunMemory" | "lineageOf">,
   launch: Pick<AgentLaunch, "session" | "rootRef" | "grants">,
   startSnapshot: ReturnType<typeof freezeStart>,
   config: AgentLaunch["config"],
 ): Pick<AgentLaunch, "resolved" | "runMemory"> {
   const { session, rootRef, grants } = launch;
-  const { bindRunMemory } = scope;
+  const { bindRunMemory, lineageOf } = scope;
   const memoryFact = Object.freeze({ ...startSnapshot.memory,
     ...(config.memory.version === undefined ? {} : { policyVersion: config.memory.version }),
     ...(config.memory.taxonomy === undefined ? {} : { taxonomyVersion: config.memory.taxonomy.version }),
@@ -218,7 +218,7 @@ function freezeAgentMemory(
   const runMemory = memoryFact.recall ? bindRunMemory({
     consumer: memoryFact.consumer!, currentScene: memoryFact.currentScene!, purpose: "task", sessionRef: session.ref,
     ...(memoryFact.facts === undefined ? {} : { facts: memoryFact.facts }),
-  }, config.memory) : undefined;
+  }, config.memory, [...lineageOf(session.ref.id)].filter((id) => id !== session.ref.id)) : undefined;
   return { resolved, runMemory };
 }
 
@@ -234,7 +234,7 @@ export function freezeAgentRecipe(
     RuntimeScope,
     | "input" | "assembled" | "posture" | "guardrails" | "compactorImpl" | "workspace" | "tools"
     | "systemTools" | "images" | "webSearch" | "speech" | "packs" | "skills" | "mcp" | "characters"
-    | "artifacts" | "sources" | "configWith" | "bindRunMemory" | "ledgerFailures"
+    | "artifacts" | "sources" | "configWith" | "bindRunMemory" | "lineageOf" | "ledgerFailures"
   >,
   launch: Pick<
     AgentLaunch,

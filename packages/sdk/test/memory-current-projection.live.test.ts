@@ -47,12 +47,12 @@ async function fixture(options: { rounds?: number; compact?: boolean; expires?: 
   host.readClock = async () => ({ ...await clock(), wallTimeMs: wallTime });
   const prepare = host.prepareModelNetwork.bind(host);
   host.prepareModelNetwork = async (request) => { const handle = await prepare(request); await afterPrepare(); return handle; };
-  const configured = memoryFixture(APP.appId, [OWNER], ["read", "save", "manage-read", "delete"]);
+  const configured = memoryFixture(APP.appId, [OWNER], ["read", "write"]);
   const runtime = await createRuntime({ app: APP, host, preset: "local-agent", network: { model: true, loopback: true }, config: configured.config,
     memoryAuthority: { ...configured.memoryAuthority, async authorize(requests) {
       if (requests.some((request) => request.action === "read")) {
         if (holdGrant) { grantHeld = true; inGrant.release(); await continueGrant.wait; }
-        if (!allow || (denyUpdated && requests.some((request) => request.action === "read" && request.target.version > 1))) return false;
+        if (!allow || (denyUpdated && requests.some((request) => request.action === "read" && request.context.purpose === "task" && request.target.version > 1))) return false;
       }
       return configured.memoryAuthority.authorize(requests);
     } },

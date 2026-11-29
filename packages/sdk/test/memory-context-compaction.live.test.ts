@@ -62,7 +62,7 @@ async function fixture(options: { summary?: string; revokeDuringCompaction?: boo
   } catch (error) { rmSync(home, { recursive: true, force: true }); throw error; }
   const address = server.address();
   if (address === null || typeof address === "string") throw new Error("Missing local endpoint");
-  const configured = memoryFixture(APP.appId, [OWNER], ["save", "read", "manage-read"]);
+  const configured = memoryFixture(APP.appId, [OWNER], ["write", "read"]);
   let runtime: Awaited<ReturnType<typeof createRuntime>> | undefined;
   const close = async () => {
     try { await runtime?.shutdown(); } finally {
