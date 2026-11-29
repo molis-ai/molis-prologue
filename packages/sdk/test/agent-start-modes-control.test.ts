@@ -166,34 +166,18 @@ describe("执行模式", () => {
       posture: { sandbox: "read-only", approval: "on-request", network: true },
       assembled: { workspace: true },
     });
-    const error = failure(() =>
-      leavePlan({
-        ticket: { planFingerprint: "p", policyFingerprint: "q" },
-        currentPlanFingerprint: "p",
-        currentPolicyFingerprint: "q",
-        limits: asked,
-      }),
-    );
+    const error = failure(() => leavePlan({ limits: asked }));
     expect(error.code).toBe("AGENT_MODE_UNAVAILABLE");
   });
 
-  it("离开计划绑当前计划和策略指纹", () => {
-    const ticket = { planFingerprint: "plan-1", policyFingerprint: "policy-1" };
-    expect(
-      leavePlan({ ticket, currentPlanFingerprint: "plan-1", currentPolicyFingerprint: "policy-1" }),
-    ).toBe("build");
-    // 计划变了，旧出口不算数。
-    expect(
-      failure(() =>
-        leavePlan({ ticket, currentPlanFingerprint: "plan-2", currentPolicyFingerprint: "policy-1" }),
-      ).code,
-    ).toBe("AGENT_LEAVE_PLAN_STALE");
-    // 策略变了也一样。
-    expect(
-      failure(() =>
-        leavePlan({ ticket, currentPlanFingerprint: "plan-1", currentPolicyFingerprint: "policy-2" }),
-      ).code,
-    ).toBe("AGENT_LEAVE_PLAN_STALE");
+  it("离开计划不绑计划或策略指纹：计划改过、策略换过，点过的头照样算数", () => {
+    const planned = resolveModeLimits({
+      mode: "plan",
+      posture: { sandbox: "workspace-write", approval: "on-request", network: true },
+      assembled: { workspace: true },
+    });
+    expect(leavePlan({ limits: planned })).toBe("build");
+    expect(leavePlan({})).toBe("build");
   });
 });
 

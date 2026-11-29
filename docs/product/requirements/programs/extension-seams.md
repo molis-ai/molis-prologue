@@ -62,7 +62,7 @@
 | `CatalogReader` | `packages/sdk/src/plugin/core/catalog.ts` | 去列一遍目录源 | 列不出来 |
 | `InstallDeps.fetch` | `packages/sdk/src/plugin/core/install.ts` | 去取一包（**只把字节拿回来，不许执行包里任何东西**） | 取不回来就装不上，而且**零执行 payload** |
 | `InstallDeps.scan` | `packages/sdk/src/plugin/core/install.ts` | 内容扫描（**可选**） | 不扫；摘要那一关照样过 |
-| `DomainRegistrar` | `packages/sdk/src/plugin/core/install.ts` | 各域真正的登记表 | 那一域收不到贡献 |
+| `DomainRegistrar` | `packages/sdk/src/plugin/core/install.ts` | 各域真正的运行时登记表（`admit` / `withdraw`；不是权限层，停用卸载不撤授权） | 那一域收不到贡献 |
 | `PackTool.executor` | `packages/sdk/src/scenario-pack/core/pack.ts` | 场景包贡献的工具的执行器 | 那一样**留在目录里但报不可用** |
 | `ModelAdapter` | `packages/sdk/src/model/core/adapter.ts` | 一份协议 adapter（也是 `model-protocol` 那一槽收的东西） | 那个协议不可用 |
 | `ImageAdapter` | `packages/sdk/src/model/core/image.ts` | 一份**出图**协议（和上面那份平级，两张表各自独立：消息形状、解析、计费单位都不同） | 那个协议不可用；SDK 自带的那条 OpenAI 兼容线仍在 |

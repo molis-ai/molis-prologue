@@ -17,6 +17,7 @@ import {
   type PendingSettlement,
 } from "../../effect-policy/core/index.js";
 import type { TodoState } from "./todo.js";
+import { leavePlan } from "./modes.js";
 import { mergeAbort, type ToolCall, type ToolContext } from "./system-tools-context.js";
 import { findSkillsResult, readSkillResult, skillReceiptText } from "./system-tools-skill.js";
 
@@ -271,7 +272,7 @@ export function agentTools(tool: ToolContext) {
         {
           kind: questions === undefined ? "text" : "questionnaire",
           why: text(args.why, "why"),
-          ttlMs: input.inputWaitTtlMs ?? 10 * 60 * 1000,
+          ...(input.inputWaitTtlMs === undefined ? {} : { ttlMs: input.inputWaitTtlMs }),
           ...(questions === undefined ? {} : { questions }),
           ...(source === undefined ? {} : { origin: source }),
           ...(about === undefined ? {} : { about }),
@@ -339,18 +340,15 @@ export function agentTools(tool: ToolContext) {
     async leavePlan({ gate }: ToolCall): Promise<string> {
       // 没有出口的模式不给出口。ask 只读且**没有出口**——这正是它和
       // plan 的区别，中途冒出一个能转成可写的口子就没区别了。
-      if (input.limits !== undefined && !input.limits.mayLeavePlan) {
-        throw createPrologueError(
-          "AGENT_MODE_UNAVAILABLE",
-          `The "${input.limits.mode}" mode has no exit to build; only "plan" does.`,
-        );
-      }
+      leavePlan({ limits: input.limits });
       /*
        * 离开计划**要专门点一次头**，而且点头**不等于批准后续任何写入**。
        *
        * 它落成一笔确认等待——和别的问人走同一个实体，不另开一条
        * 「离开计划」的路。人点头之后每一笔写入仍要单独过门；把这一
        * 次点头当成对所有后续写入的批准，是这一册明确不学的那条。
+       *
+       * 这笔确认**不设倒计时**：人什么时候回来点都算数，只因回答、取消或这一跑结束而关闭。
        */
       const pending = await input.pendings.open(
         {
@@ -358,7 +356,6 @@ export function agentTools(tool: ToolContext) {
           why:
             "Leave plan mode? Leaving plan is not approval for any specific write — " +
             "each write still goes through the gate on its own.",
-          ttlMs: 10 * 60 * 1000,
           ...(gate?.origin === undefined ? {} : { origin: gate.origin }),
         },
         await input.now(),

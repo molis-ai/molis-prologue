@@ -24,7 +24,9 @@
 
 `PendingLedger.readByOrigin({ session, run })` 按同一来源读取全部问题记录，包含已取消和过期项；读取失败明确报错，不当作没有问题。它不恢复等待、不重新判断期限，也不产生回答资格。消费 App 可用原引用展示已结束问题与自己的未提交草稿；草稿不能变成已收到的回答。
 
-`PendingLedger.answer(ref, answer, now, { assertBeforeAnswer })` 的 `assertBeforeAnswer` 是写入前的最后一道同步核对：在临界区里、落盘正前方调用，抛错或返回 Promise 都什么都不写。`PendingLedger.readSettlement(ref)` 精确读取一笔等待和它落定时交给执行者的那份结果（含重启前落定的），不装回、不写盘。`endLiveWaits({ park })` 关机时结束本进程里有活等待者的题，`park` 点名的那几道不结束：等待者被摘下（不唤醒、清掉期限定时器与取消监听），题在盘上仍开着，留给停放的跑（[停放的跑](../../../../docs/slices/ask-user-parked-restart.md)）。
+`PendingLedger.answer(ref, answer, now, { assertBeforeAnswer })` 的 `assertBeforeAnswer` 是写入前的最后一道同步核对：在临界区里、落盘正前方调用，抛错或返回 Promise 都什么都不写。`PendingLedger.readSettlement(ref)` 精确读取一笔等待和它落定时交给执行者的那份结果（含重启前落定的），不装回、不写盘。`endLiveWaits({ park })` 关机时处理本进程里有活等待者的题：只有属于某一跑（`origin.run`）且未被 `park` 点名的那几道随那一跑结束而取消；`park` 点名的和不属于任何一跑的，等待者被摘下（不唤醒、清掉期限定时器与取消监听），题在盘上仍开着——前者留给停放的跑（[停放的跑](../../../../docs/slices/ask-user-parked-restart.md)），后者重启后照样答得了。
+
+**等待默认永不过期。** `PendingRequest.ttlMs`、`EffectProposal.approvalTtlMs`/`EffectGate.approvalTtlMs` 不给（或不是有限数）就没有期限，`Pending.expiresAtMs` 那一栏也不在：等待只因回答、显式拒绝、取消或所属那一跑结束而关闭，SDK 不替人设倒计时。只有 App 显式给的有限值才计时，到点按 `expired` 收口（审批记成拒绝），持久记录照旧带墙钟期限、跨重启只换算剩余时间。重启不取消已批未派的 Effect：它保持 `authorized`，同一指纹再 `prepare` 拿到的就是原来那一笔、只派一次；App 要收回用 `cancel`。结果真未知的写照旧进对账，不自动重放。
 
 原 Effect 的 `whenSettled(ref, now, signal?)` 消费 Run 取消信号，在未派出时由本模块持久取消并唤醒等待；结论、期限和监听仍归原等待主人。关闭及批准/停止交错见 [待审关闭合同](../../../../docs/slices/effect-wait-shutdown.md)。
 
@@ -59,7 +61,7 @@ The Runtime may bind trusted App tool/root grants privately to one Session/Run/a
 
 ### 只活一轮的常驻批准（2026-10-09）
 
-`remember(rule, { run })` 把一条人批过的规则绑到一次 Run 上：只认 `origin.run` 正好是那一次的提案；不落盘、不进 `remembered()`；那一轮到终态由装配根 `releaseRun(run)` 扔掉，已经结束的 Run 绑不上（`RUN_NOT_RUNNING`）；`forget` 照样收得回。需求见[等人](../../../../docs/product/requirements/kernel/effect-policy/pending.md)的「本轮以后都准」。
+`remember(rule, { run })` 把一条人批过的规则绑到一次 Run 上：只认 `origin.run` 正好是那一次的提案；不落盘、不进 `remembered()`；**Run 到终态时装配根不替人收回**，App 显式 `releaseRun(run)`（人撤销）才扔，扔过的那一轮再绑不上（`RUN_NOT_RUNNING`）；`forget` 照样收得回。需求见[等人](../../../../docs/product/requirements/kernel/effect-policy/pending.md)的「本轮以后都准」。
 
 它**按来源认**，和上面那条「从不拿调用方给的来源当授权」看起来相反，理由是方向：上面那份是**加出来的**授权（这一轮多给了哪些工具、哪个根），拿来源当凭据就能被伪造来源的人借走；这一份只会比一条不绑的 `remember(rule)` **窄**——就算有谁伪造了来源，拿到的也不会多于不绑的那条本来就给所有人的东西。没有来源的提案一律不认。工具那条路上的来源是引擎在过门那一刻记的。
 

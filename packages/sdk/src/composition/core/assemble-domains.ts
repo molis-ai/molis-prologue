@@ -387,17 +387,15 @@ export function assembleDomains(
       let detach: (() => void) | undefined;
       let terminal = false;
       /*
-       * **这一轮到终态，绑在它上面的「这一轮都准」跟着扔掉。** 每次终态（完成、失败、取消、熔断）
-       * 都从这里过一遍——接在循环的正常出口上会漏掉取消那条路。那几条本来就只认这一轮的提案，
-       * 这一下管的是「说扔就真扔了」，以及之后再也绑不上。
+       * 这一轮到终态只收掉进程内的活跃登记。**人给过的批准不在这里扔**——结轮不是抹权的理由；
+       * 绑在这一轮上的批准本来就只认这一轮的提案，要收回由 App 显式 `effects.releaseRun` / `forget`。
        */
       detach = run.subscribe(event => {
-        if (isTerminalEventType(event.type)) { terminal = true; live.delete(run); runSeals.delete(run.ref.id); effects.releaseRun(run.ref); detach?.(); }
+        if (isTerminalEventType(event.type)) { terminal = true; live.delete(run); runSeals.delete(run.ref.id); detach?.(); }
       });
       if (terminal) detach();
       if (isTerminalRunState(run.state)) {
         runSeals.delete(run.ref.id);
-        effects.releaseRun(run.ref);
         return;
       }
       trackLive(liveRuns, run, origin, freed);

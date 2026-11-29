@@ -57,7 +57,6 @@ export {
   type AgentMode,
   type KnownModeName,
   type ModeCapabilities,
-  type LeavePlanTicket,
   type ModeLimits,
 } from "./modes.js";
 export {

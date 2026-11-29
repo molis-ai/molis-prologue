@@ -455,8 +455,11 @@ function parseHeldPending(body: unknown, meta: Record<string, unknown>): HeldPen
   const why = asString(row.why);
   const options = parseOptions(row.options);
   const questions = parseQuestions(row.questions);
-  const expiresAtMs = asFinite(row.expiresAtMs);
-  const deadlineWallMs = asFinite(meta.deadlineWallMs ?? row.deadlineWallMs);
+  // 期限两栏要么都在（App 给了有限 TTL），要么都不在（永不过期）；在却读不成就是坏记录。
+  const expiresRaw = row.expiresAtMs;
+  const deadlineRaw = meta.deadlineWallMs ?? row.deadlineWallMs;
+  const expiresAtMs = expiresRaw === undefined ? undefined : asFinite(expiresRaw);
+  const deadlineWallMs = deadlineRaw === undefined ? undefined : asFinite(deadlineRaw);
   const preparedAtMs = asFinite(meta.preparedAtMs ?? row.preparedAtMs);
   if (
     kind === undefined ||
@@ -464,8 +467,9 @@ function parseHeldPending(body: unknown, meta: Record<string, unknown>): HeldPen
     why === undefined ||
     options === undefined ||
     questions === undefined ||
-    expiresAtMs === undefined ||
-    deadlineWallMs === undefined ||
+    (expiresRaw !== undefined && expiresAtMs === undefined) ||
+    (deadlineRaw !== undefined && deadlineWallMs === undefined) ||
+    (expiresAtMs === undefined) !== (deadlineWallMs === undefined) ||
     preparedAtMs === undefined
   ) {
     return undefined;
@@ -501,8 +505,7 @@ function parseHeldPending(body: unknown, meta: Record<string, unknown>): HeldPen
     effectRef,
     origin,
     ...(about === undefined ? {} : { about }),
-    expiresAtMs,
-    deadlineWallMs,
+    ...(expiresAtMs === undefined || deadlineWallMs === undefined ? {} : { expiresAtMs, deadlineWallMs }),
     preparedAtMs,
     adjusted,
     ...(value === undefined ? {} : { value }),
@@ -635,7 +638,7 @@ function pendingMeta(_id: string, held: HeldPending): Record<string, unknown> {
     run: held.origin?.run,
     character: held.origin?.character,
     preparedAtMs: held.preparedAtMs,
-    deadlineWallMs: held.deadlineWallMs,
+    ...(held.deadlineWallMs === undefined ? {} : { deadlineWallMs: held.deadlineWallMs }),
   };
 }
 
@@ -665,8 +668,8 @@ function pendingBody(held: HeldPending): unknown {
     effectRef: held.effectRef,
     origin: held.origin,
     ...(held.about === undefined ? {} : { about: held.about }),
-    expiresAtMs: held.expiresAtMs,
-    deadlineWallMs: held.deadlineWallMs,
+    ...(held.expiresAtMs === undefined ? {} : { expiresAtMs: held.expiresAtMs }),
+    ...(held.deadlineWallMs === undefined ? {} : { deadlineWallMs: held.deadlineWallMs }),
     preparedAtMs: held.preparedAtMs,
     ...(held.adjusted === undefined ? {} : { adjusted: held.adjusted }),
     ...(held.value === undefined ? {} : { value: held.value }),

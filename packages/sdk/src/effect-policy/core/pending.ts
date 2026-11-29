@@ -390,9 +390,6 @@ export function createPendingBook(newId: () => string, store?: StoredPolicy): Pe
         }
         for (const one of loaded.pendings) {
           const revived = reviveHeldPending(one.held, now);
-          if (revived.status === "unrecoverable") {
-            continue;
-          }
           if (revived.status === "ended") {
             continue;
           }

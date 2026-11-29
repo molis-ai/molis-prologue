@@ -919,7 +919,7 @@ describe("模型这条路", () => {
     await kit.runtime.shutdown();
   });
 
-  it("**「这一轮里在这个应用里都准」：那一轮不再问，那一轮结束就收回，下一轮照样问**", async () => {
+  it("**「这一轮里在这个应用里都准」：那一轮不再问；结轮不替人收回，App 显式收回才扔；下一轮照样问**", async () => {
     const kit = await agentBench([ASK_ACTIONS]);
     const desk = createMemorySurface({ kind: "desktop", scope: TEXTEDIT });
     const target = kit.runtime.surfaces.attach(desk);
@@ -930,7 +930,7 @@ describe("模型这条路", () => {
       effect: "approved",
       kinds: ["mutate-local", "user-visible"],
       match: { what: "surface", surface: "desktop", scope: TEXTEDIT },
-      why: "Allowed in TextEdit until this round ends.",
+      why: "Allowed in TextEdit for this round.",
     };
 
     // 第一轮：第一下问人，人点「这一轮里在这个应用里都准」；第二下不再问。
@@ -950,18 +950,21 @@ describe("模型这条路", () => {
     expect(asked).toBe(1);
     expect(desk.acts()).toBe(2);
 
-    // 那一轮结束了：**装配根真的收回了**——按那一轮的来源再来一笔照样问，而且再也绑不上。
-    const after = await kit.runtime.effects.prepare(
+    // 那一轮结束了：**装配根不替人收回**——人给过的批准仍只认那一轮的来源。
+    const lateClick = async (fingerprint: string) => kit.runtime.effects.prepare(
       {
         kind: "mutate-local",
         subject: { what: "surface", surface: "desktop", scope: TEXTEDIT, action: "pointer" },
         summary: "late click",
-        inputFingerprint: "late-click",
+        inputFingerprint: fingerprint,
         origin: { run: one.runRef.id },
       },
       await kit.runtime.readClock(),
     );
-    expect(after.decision.outcome).toBe("ask");
+    expect((await lateClick("late-click-1")).decision.reason).toBe("standing-approval");
+    // App 显式收回（人撤销）才扔：之后照样问，而且再也绑不上。
+    expect(kit.runtime.effects.releaseRun(one.runRef)).toBe(1);
+    expect((await lateClick("late-click-2")).decision.outcome).toBe("ask");
     expect(failNow(() => kit.runtime.effects.remember(IN_THIS_APP, { run: one.runRef })).code).toBe("RUN_NOT_RUNNING");
 
     // 第二轮（另一条会话）：照样问。

@@ -93,8 +93,8 @@ export interface ModuleConfig {
     /** 超过这个数就把闭集外的工具**只报名字**，形状等模型来取。 */
     deferToolSchemasBeyond?: number;
     /**
-     * 普通提问能等多久。开跑冻结。默认 10 分钟。
-     * 模型参数不能改这个数。
+     * 普通提问能等多久。开跑冻结。**默认不设**：一直等到人答、取消或这一跑结束。
+     * 只有显式配的有限值才计时。模型参数不能改这个数。
      */
     inputWaitTtlMs?: number;
     /**
@@ -228,8 +228,8 @@ export interface ResolvedConfig {
   readonly tool: Readonly<{
     maxTimeoutMs: number;
     observation: Readonly<{ maxLines: number; maxBytes: number }>;
-    /** 普通提问的存活时间。开跑冻结。 */
-    inputWaitTtlMs: number;
+    /** 普通提问的存活时间。开跑冻结。`undefined` = 不设倒计时。 */
+    inputWaitTtlMs: number | undefined;
     /** `ask-user` 能问的题型。`undefined` = App 没声明，用原来的参数。 */
     askUserQuestionTypes: readonly PendingQuestionType[] | undefined;
     /** 对象引用题能要的种类。`undefined` = App 没列，`refKinds` 是任意字符串。 */
@@ -335,7 +335,7 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
     observation: Object.freeze({ maxLines: 200, maxBytes: 32 * 1024 }),
     // 默认不延后。见上面那段。
     deferToolSchemasBeyond: undefined,
-    inputWaitTtlMs: 10 * 60 * 1000,
+    inputWaitTtlMs: undefined,
     askUserQuestionTypes: undefined,
     askUserReferenceKinds: undefined,
   }),
@@ -423,7 +423,7 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
         ...resolved.tool,
         maxTimeoutMs: toolTimeout(layer.tool?.maxTimeoutMs) ?? resolved.tool.maxTimeoutMs,
         ...strip({ deferToolSchemasBeyond: layer.tool?.deferToolSchemasBeyond }),
-        inputWaitTtlMs: finiteTtl(layer.tool?.inputWaitTtlMs) ?? resolved.tool.inputWaitTtlMs,
+        inputWaitTtlMs: waitTtl(layer.tool?.inputWaitTtlMs, resolved.tool.inputWaitTtlMs),
         askUserQuestionTypes: questionTypes(layer.tool?.askUserQuestionTypes) ?? resolved.tool.askUserQuestionTypes,
         askUserReferenceKinds: referenceKinds(layer.tool?.askUserReferenceKinds) ?? resolved.tool.askUserReferenceKinds,
         observation: Object.freeze({
@@ -525,9 +525,13 @@ function inputReminders(base: InputRemindersConfig, layer: { readonly max?: numb
   return Object.freeze({ max, holdFinish });
 }
 
-function finiteTtl(value: number | undefined): number | undefined {
-  if (value === undefined || !Number.isFinite(value)) {
+/** 有限值计时（负数夹到 0）；`Infinity` 是「这一层明说不设倒计时」，盖得住下层的有限值；不给或不是数就沿用下层。 */
+function waitTtl(value: number | undefined, below: number | undefined): number | undefined {
+  if (value === Number.POSITIVE_INFINITY) {
     return undefined;
+  }
+  if (value === undefined || !Number.isFinite(value)) {
+    return below;
   }
   return Math.max(0, value);
 }
