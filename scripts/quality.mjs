@@ -49,7 +49,11 @@ if (parts.has('ts')) {
   run(process.execPath, ['--test', 'scripts/quality-gates.test.mjs']);
   run('pnpm', ['exec', 'vitest', 'run', '--maxWorkers=4', '--testTimeout=15000']);
 }
-if (parts.has('host-cage')) run('pnpm', ['exec', 'vitest', 'run', '--maxWorkers=4', '--testTimeout=15000', ...HOST_CAGE]);
+if (parts.has('host-cage')) {
+  // 多进程那几条（`host-storage-concurrency`）在子进程里 import 构建产物。
+  build();
+  run('pnpm', ['exec', 'vitest', 'run', '--maxWorkers=4', '--testTimeout=15000', ...HOST_CAGE]);
+}
 if (parts.has('consumer')) {
   build();
   run(process.execPath, ['scripts/clean-consumer.mjs']);
