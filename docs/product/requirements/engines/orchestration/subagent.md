@@ -108,7 +108,7 @@
 
 - **看**是只读的，没有副作用，也没有权限问题——都是这台 Runtime 自己的事。
 - **掐**和取消父亲同级：App 本来就能取消一次 Run，取消其中一个孩子不比那个更危险。而人看着一个跑飞的子任务却停不掉它，是这一层最难解释的状态。取消**往下传**，也不把已经发生的外部动作假装撤销。
-- **可信用户输入**（2026-11-16 用户授权的合同增量）：`Runtime.subagents.send` 绑定精确父 Session/Run、child、预期子 Run 和请求键，走原输入 owner 与回执。没有原件时是 person，有受信 App 原件时为 app 并保留原件；模型 `steer-subagent` 仍为 peer。普通发送不启动、不答题、不批准，沿[插入动作](./intervene.md)与[本片合同](../../../../slices/subagent-user-input.md)。派发/自然交回签发的 authority 代次必须仍成立；缺凭据只读，不猜补。
+- **可信用户输入**（2026-11-16 用户授权的合同增量）：`Runtime.subagents.send` 绑定精确父 Session/Run、child、预期子 Run 和请求键，走原输入 owner 与回执。没有原件时是 person，有受信 App 原件时为 app 并保留原件；模型 `steer-subagent` 仍为 peer。普通发送不启动、不答题、不批准，沿[本片合同](../../../../slices/subagent-user-input.md)。派发/自然交回签发的 authority 代次必须仍成立；缺凭据只读，不猜补。
 
 **登记表是 Runtime 级的**，一台 Runtime 一本；幂等身份由精确父 Session、父 Run 和该父任务的子键共同确定。同一父运行的重试返回原把手，不同父运行可以使用相同子键。App list/get 是受信任的全局观察入口；模型侧等待、转向和父取消必须按精确父 Session/Run 隔离，显示用的点号键不构成权限。
 
