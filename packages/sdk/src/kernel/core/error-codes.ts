@@ -78,10 +78,8 @@ export type PrologueErrorCode =
    * 和「没有这一条」分开报：前者该发一条更正，后者多半是 App 拿错了编号。
    */
   | "AGENT_STEER_ALREADY_APPLIED"
-  /** 说明点名的输入不是这一跑已读到的：不在这一跑、还没读到、已撤回。**零落账。** */
+  /** 工具参数点名的输入（任务图 `forInputs` / `inputs`、`ask-user` 的 `about`）不是这一跑已读到的：不在这一跑、还没读到、已撤回。**零调用。** */
   | "AGENT_INPUT_NOT_READ"
-  /** 说明里的 `app-ref` 目标被拒：这台 Runtime 没接解析器，或 App 不认这个引用。**零落账。** */
-  | "AGENT_INPUT_REF_REJECTED"
   | "AGENT_TOOL_NOT_ALLOWED"
   | "AGENT_START_WIDENS_ACCESS"
   | "AGENT_START_INVALID"
@@ -527,7 +525,6 @@ export const CODES: ReadonlySet<string> = new Set([
   "AGENT_STEER_NOT_FOUND",
   "AGENT_STEER_ALREADY_APPLIED",
   "AGENT_INPUT_NOT_READ",
-  "AGENT_INPUT_REF_REJECTED",
   "AGENT_TOOL_NOT_ALLOWED",
   "AGENT_START_WIDENS_ACCESS",
   "AGENT_START_INVALID",

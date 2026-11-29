@@ -100,7 +100,6 @@ export {
   DEFAULT_REMINDER_LIMITS,
   REMINDER_KINDS,
   withReminders,
-  withReminderTexts,
   type Reminder,
   type ReminderBlock,
   type ReminderKind,

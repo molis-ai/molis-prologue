@@ -495,23 +495,15 @@ export interface SystemToolInput {
    */
   readonly sleep?: (ms: number) => Promise<{ readonly untilMs: number }>;
   /**
-   * 这一跑的输入处理说明：落到 Agent 的说明账（核「输入已读到」、目标合法，通过才落账）。
-   * 没接就是这一次不在一条 Run 里跑。`toolCallId` 是模型的这一笔工具调用。
-   */
-  readonly acknowledgeInputs?: (
-    items: unknown,
-    at: { readonly toolCallId?: string; readonly binding?: RunBinding },
-  ) => Promise<string>;
-  /**
-   * 这一跑绑在哪块板的哪个节点、哪一代。**板工具和 `acknowledge-inputs` 从这一处取同一份**，每次现取；
+   * 这一跑绑在哪块板的哪个节点、哪一代。**板工具从这一处取**，每次现取；
    * 没绑（或不在一条 Run 里）就是 `undefined`。是受信上下文，不是模型参数。
    */
   readonly collaboration?: () => RunBinding | undefined;
   /**
-   * 这一跑读到的输入编号 → 引用（`{ session: 这一跑的会话, input }`）。编号没读到就抛 `AGENT_INPUT_NOT_READ`。
-   * 没接就是这一次不在一条 Run 里跑。
+   * 这一跑读到了哪些输入（Agent 控制面的读到记录）和它的会话：模型给的输入编号经它换成
+   * `{ session: 这一跑的会话, input }`，没读到的抛 `AGENT_INPUT_NOT_READ`。没接就是这一次不在一条 Run 里跑。
    */
-  readonly inputRefs?: (ids: readonly string[]) => readonly InputPointer[];
+  readonly inputsRead?: { readonly session: string; readonly has: (steerId: string) => boolean };
   /**
    * 写后检查：`write` / `edit` 落盘之后问一次「这一份该跑哪条命令」，核过再经命令审查去跑，事实拼进这次写入的
    * 观察（`after-write-check.ts`）。**不给就不问**：会话的包没声明那一样，或这条会话没给它的执行器。
@@ -552,7 +544,7 @@ export interface ToolContext {
   readonly exactRef: <K extends string>(kind: K, value: string) => ExactRef<K>;
   /**
    * 模型给的输入编号（`forInputs`、`inputs`、`about`）换成引用。形状不对（不是字符串数组、元素为空）→ 参数无效；
-   * 编号是不是这一跑读到的由说明账核，不在跑里的执行器没有说明账，带非空编号一律拒。空 / 不给就是没有。
+   * 编号必须是这一跑读到的；不在跑里的执行器没有读到记录，带非空编号一律拒。空 / 不给就是没有。
    */
   readonly inputPointers: (value: unknown, field: string) => readonly InputPointer[];
 }
@@ -631,10 +623,15 @@ export function createToolContext(input: SystemToolInput): ToolContext {
       throw createPrologueError("TOOL_ARGUMENTS_INVALID", `"${field}" is a list of input ids (non-empty strings).`);
     }
     if (value.length < 1) return [];
-    if (input.inputRefs === undefined) {
+    const read = input.inputsRead;
+    if (read === undefined) {
       throw createPrologueError("AGENT_INPUT_NOT_READ", `"${field}" names inputs of a run, and this tool runs outside any run; leave it out.`);
     }
-    return input.inputRefs(value as readonly string[]);
+    const unread = (value as readonly string[]).find((id) => !read.has(id));
+    if (unread !== undefined) {
+      throw createPrologueError("AGENT_INPUT_NOT_READ", `Input ${unread} is not an input of this run that you have read.`);
+    }
+    return Object.freeze((value as readonly string[]).map((id) => Object.freeze({ session: read.session, input: id })));
   };
 
   return { input, ownReader, mutatorOf, readerFor, text, exactCharacter, exactRef, inputPointers };

@@ -31,7 +31,6 @@ export type {
 export {
   runGuardrails,
 } from "./agent/api/index.js";
-export { DEFAULT_INPUT_REMINDERS, type AppRefResolver, type InputRemindersConfig } from "./agent/api/index.js";
 export type { SlotImplementations, SlotInput } from "./composition/api/index.js";
 export type { PackParameterBranches, PackRoster } from "./scenario-pack/api/index.js";
 export type { ImageDefaults, ImageGenerateInput, ImageReceipt, ImageSurface } from "./model/api/index.js";
@@ -167,7 +166,7 @@ export type {
   WorkspaceGrant,
 } from "./host/api/index.js";
 export { collectRun, isTerminalEventType, isTerminalRunState, type RunCompletion } from "./session/api/index.js";
-export { projectInputReceipts, type InputHandling, type InputQuestionReceipt, type InputReceipt, type InputReceiptState } from "./session/api/index.js";
+export { projectInputReceipts, type InputQuestionReceipt, type InputReceipt, type InputReceiptState } from "./session/api/index.js";
 export type { InputRef } from "./session/api/index.js";
 export type {
   InputQueueView,
@@ -218,12 +217,7 @@ export type {
   ProtocolAdapter,
   ProtocolCapabilities,
   ReasoningEffort,
-  InputHandlingItem,
-  InputImpact,
-  InputKind,
   InputPointer,
-  InputTarget,
-  InputTreatment,
   ResourceBinding,
   SelectAdapter,
   StartRunInput,

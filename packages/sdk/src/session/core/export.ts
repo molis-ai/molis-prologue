@@ -7,7 +7,7 @@ import {
   redactSecrets,
 } from "../../kernel/core/index.js";
 import { assertStorageSegment } from "../../host/core/index.js";
-import { isModelEvent, type ModelEvent } from "../../model/core/index.js";
+import { isModelEvent, isRetiredEvent, type ModelEvent } from "../../model/core/index.js";
 import { isTerminalEventType } from "./run.js";
 import { assertEntryInput, type EntryLimits, type SessionEntry } from "./entries.js";
 
@@ -146,10 +146,11 @@ export function deserializeEvents(text: string): readonly ModelEvent[] {
   });
   const envelope = parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
     ? parsed as { formatVersion?: unknown; events?: unknown } : undefined;
-  if (envelope?.formatVersion !== EXPORT_FORMAT_VERSION || !Array.isArray(envelope.events) || !envelope.events.every(isModelEvent)) {
+  const events = Array.isArray(envelope?.events) ? envelope.events.filter((event) => !isRetiredEvent(event)) : undefined;
+  if (envelope?.formatVersion !== EXPORT_FORMAT_VERSION || events === undefined || !events.every(isModelEvent)) {
     throw createPrologueError("RUN_NOT_REPLAYABLE", "That run's event ledger is unreadable.");
   }
-  return envelope.events as readonly ModelEvent[];
+  return events as readonly ModelEvent[];
 }
 
 function isSafeHttpStatus(value: unknown): value is number {
@@ -244,7 +245,8 @@ function validateExport(value: unknown, limits: EntryLimits): SessionExport {
         "That export package holds a run without a terminal event; it was not imported.",
       );
     }
-    if (!events.every(isModelEvent) || events.slice(0, -1).some(event => isTerminalEventType(event.type))) {
+    const kept = events.filter((event) => !isRetiredEvent(event));
+    if (!kept.every(isModelEvent) || kept.slice(0, -1).some(event => isTerminalEventType(event.type))) {
       throw createPrologueError("SESSION_EXPORT_INVALID", "A run contains an invalid event or events after its terminal.");
     }
     const last = events[events.length - 1] as { type?: unknown } | undefined;

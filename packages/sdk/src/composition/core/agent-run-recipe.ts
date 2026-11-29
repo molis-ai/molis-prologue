@@ -17,9 +17,6 @@ import { applyToolReadiness } from "./system-tool-readiness.js";
 import {
   type SystemToolAvailability,
   type ToolRegistration,
-  type AcknowledgementTargets,
-  acknowledgeInputsParameters,
-  acknowledgementTargets,
   askUserParametersForKinds,
   deferredRoster,
   splitDeferredTools,
@@ -364,7 +361,6 @@ export function freezeAgentRecipe(
 export function bindAgentTools(
   scope: Pick<
     RuntimeScope,
-    | "input"
     | "posture"
     | "resources"
     | "effectScopes"
@@ -401,11 +397,10 @@ export function bindAgentTools(
   | "ceilingTools"
   | "splitSpecs"
   | "toolSpecs"
-  | "requestTools"
   | "listedToolNames"
 > {
   const {
-    input, posture, resources, effectScopes, effects, tools, systemTools, speaks, mcp, subagentLineage,
+    posture, resources, effectScopes, effects, tools, systemTools, speaks, mcp, subagentLineage,
     characters, makeMutator,
   } = scope;
   const { rootRef, session, agent, grants, config, visibleHere, skillSnapshot, frozen, installed, dynamicTools } = launch;
@@ -538,7 +533,6 @@ export function bindAgentTools(
   const splitSpecs = (): {
     readonly all: ReturnType<typeof visibleToolSpecs>;
     readonly split: DeferredSplit;
-    readonly targets: AcknowledgementTargets;
   } => {
     /*
      * **算一次，两个人用。**
@@ -555,23 +549,10 @@ export function bindAgentTools(
       character: grantedTools.length < 1 ? runCells.character : { tools: [...runCells.character.tools, ...grantedTools] },
       ...(branchesFor === undefined ? {} : { branchesFor }),
     });
-    /*
-     * `acknowledge-inputs` 的 schema 按本轮静态能力冻结：注入了 `appRefs` 解析器才有 app-ref，名单里有任务图工具才有
-     * board-node，todo 恒定静态保留（不再随运行中 `todo.items.length` 翻转改写 `tools[]`，防止破坏 KV-Cache；
-     * 指向不存在的 todo 项时仍由执行期 `checkOwnTargets` 以 `AGENT_INPUT_REF_REJECTED` 拒绝）。
-     */
-    const targets = acknowledgementTargets({
-      toolNames: visible.map((one) => one.name),
-      appRefs: input.appRefs !== undefined,
-      todos: true,
-    });
-    const all = targets.appRef && targets.boardNode && targets.todo ? visible : visible.map((one) =>
-      one.name === "acknowledge-inputs" ? { ...one, parameters: acknowledgeInputsParameters(targets) } : one);
     return {
-      all,
-      targets,
+      all: visible,
       split: withSearch(splitDeferredTools({
-        specs: all,
+        specs: visible,
         // 闭集永远带 schema。**硬边界，不看配置怎么说。**
         alwaysPresent: SYSTEM_TOOL_NAMES,
         ...(config.tool.deferToolSchemasBeyond === undefined
@@ -587,19 +568,16 @@ export function bindAgentTools(
    * （`runCells.foundTools`），重启、回放、接着这段历史的下一跑都是同一份；每一轮仍在这一轮可见的里面取，
    * 授权收回、换了角色之后就不再带。
    */
-  const declaredSplit = (): { readonly split: DeferredSplit; readonly targets: AcknowledgementTargets } => {
-    const { all, split, targets } = splitSpecs();
+  const declaredSplit = (): DeferredSplit => {
+    const { all, split } = splitSpecs();
     const found = all.filter((one) => runCells.foundTools.has(one.name) && split.deferred.some((note) => note.name === one.name));
-    return {
-      targets,
-      split: found.length === 0 ? split : {
-        present: [...split.present, ...found],
-        deferred: split.deferred.filter((note) => !runCells.foundTools.has(note.name)),
-      },
+    return found.length === 0 ? split : {
+      present: [...split.present, ...found],
+      deferred: split.deferred.filter((note) => !runCells.foundTools.has(note.name)),
     };
   };
   /** 这一轮只列了名字、没带形状的工具。模型照名字直接调，Model 那道门照收（参数仍按真 schema 核）。 */
-  const listedToolNames = (): readonly string[] => declaredSplit().split.deferred.map((note) => note.name);
+  const listedToolNames = (): readonly string[] => declaredSplit().deferred.map((note) => note.name);
   const shownSpecs = (split: DeferredSplit): ReturnType<typeof visibleToolSpecs> => {
     if (split.deferred.length === 0) {
       /*
@@ -625,17 +603,8 @@ export function bindAgentTools(
         : one,
     );
   };
-  const toolSpecs = (): ReturnType<typeof visibleToolSpecs> => shownSpecs(declaredSplit().split);
-  /**
-   * 组这一次请求时调的那一份（循环的 `recipe.requestTools`）：和 `toolSpecs` 同一份名单，顺手把同一次算出的
-   * `acknowledge-inputs` 目标冻成这一轮的（`runCells.acknowledgementTargets`）。这一轮的说明和校验因此认同一份请求。
-   */
-  const requestTools = (): ReturnType<typeof visibleToolSpecs> => {
-    const { split, targets } = declaredSplit();
-    runCells.acknowledgementTargets = targets;
-    return shownSpecs(split);
-  };
+  const toolSpecs = (): ReturnType<typeof visibleToolSpecs> => shownSpecs(declaredSplit());
 
-  return { lineageDepth, scoped, runEffects, mutator, visibleCatalog, ceilingTools, splitSpecs, toolSpecs, requestTools, listedToolNames };
+  return { lineageDepth, scoped, runEffects, mutator, visibleCatalog, ceilingTools, splitSpecs, toolSpecs, listedToolNames };
 }
 

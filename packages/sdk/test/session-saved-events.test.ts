@@ -32,3 +32,20 @@ it("an export made in the same process leaves it out too, so the package does no
   const restarted = buildExport({ sessionId: "s1", runs: [{ runId: "r1", events: deserializeEvents(serializeEvents([recalled(0.44)])) }] });
   expect(restarted).toEqual(exported);
 });
+
+it("a Run saved by an older SDK still reads back: its retired input-acknowledgement events are dropped, the rest is kept", () => {
+  const steerRead: ModelEvent = { type: "steer-read", steerIds: ["steer-1"], callId: "call-1" };
+  const saved = JSON.stringify({
+    formatVersion: (JSON.parse(serializeEvents([])) as { formatVersion: unknown }).formatVersion,
+    events: [
+      steerRead,
+      { type: "inputs-acknowledged", callId: "call-1", items: [{ steerId: "steer-1", treatment: "noted", targets: [], impacts: [] }] },
+      { type: "model-response-repair", reason: "input-unacknowledged" },
+      { type: "model-response-repair", reason: "stop-held" },
+      { type: "completed" },
+    ],
+  });
+  expect(deserializeEvents(saved)).toEqual([steerRead, { type: "model-response-repair", reason: "stop-held" }, { type: "completed" }]);
+  // Anything else unknown still makes the ledger unreadable: only the named retired events are let go.
+  expect(() => deserializeEvents(saved.replace('"stop-held"', '"made-up"'))).toThrow(expect.objectContaining({ code: "RUN_NOT_REPLAYABLE" }));
+});
