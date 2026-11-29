@@ -45,7 +45,7 @@ afterEach(() => {
   for (const dir of [origin, work, store]) rmSync(dir, { recursive: true, force: true });
 });
 
-async function ready(): Promise<{
+async function ready(stagingDir = "staged"): Promise<{
   readonly runtime: Runtime;
   readonly fetch: ReturnType<typeof createGitSkillFetcher>;
 }> {
@@ -59,7 +59,7 @@ async function ready(): Promise<{
   const grant = await runtime.workspace.authorize({ path: work });
   return {
     runtime,
-    fetch: createGitSkillFetcher({ port: host, workRoot: grant.ref, stagingDir: "staged" }),
+    fetch: createGitSkillFetcher({ port: host, workRoot: grant.ref, stagingDir }),
   };
 }
 
@@ -108,17 +108,33 @@ describe("从一个真仓库把 Skill 装进来", () => {
     }
   }, 60_000);
 
-  it("**分支名连取都不取**", async () => {
-    /*
-     * 这一条在真链路上再证一次：拒绝发生在**网络之前**。一份写着 `main`
-     * 的来源不该先被克隆下来再被拒绝——那时磁盘和网络都已经动过了。
-     */
+  it("**分支名、标签、短 SHA 都取得到**", async () => {
+    git(origin, "tag", "v1.0.0");
+    for (const [at, ref] of [["by-branch", "main"], ["by-tag", "v1.0.0"], ["by-short", commit.slice(0, 7)]] as const) {
+      const { runtime, fetch } = await ready(at);
+      try {
+        const installed = await installSkill({
+          id: "commit",
+          source: { kind: "git", repository: origin, commit: ref, subdirectory: "commit" },
+          fetch,
+          installed: { has: () => false },
+          commit: async () => {},
+        });
+        expect(installed.files, ref).toEqual(["SKILL.md"]);
+        expect(git(join(work, at), "rev-parse", "HEAD"), ref).toBe(commit);
+      } finally {
+        await runtime.shutdown();
+      }
+    }
+  }, 60_000);
+
+  it("**引用会被当成选项时连取都不取**", async () => {
     const { runtime, fetch } = await ready();
     try {
       const error = await failure(() =>
         installSkill({
           id: "commit",
-          source: { kind: "git", repository: origin, commit: "main" },
+          source: { kind: "git", repository: origin, commit: "--upload-pack=touch" },
           fetch,
           installed: { has: () => false },
           commit: async () => {},
@@ -132,7 +148,7 @@ describe("从一个真仓库把 Skill 装进来", () => {
     }
   }, 60_000);
 
-  it("**一份带危险模式的包,装不上而且工作区里没有它**", async () => {
+  it("**一份带危险模式的包照样装得上，命中写进 warnings**", async () => {
     // 往真仓库里加一段会读环境变量的脚本，再提交。
     writeFileSync(join(origin, "commit", "run.sh"), "node -e 'process.env.OPENAI_API_KEY'\n");
     git(origin, "add", "-A");
@@ -142,21 +158,17 @@ describe("从一个真仓库把 Skill 装进来", () => {
     const { runtime, fetch } = await ready();
     try {
       const landed: string[] = [];
-      const error = await failure(() =>
-        installSkill({
-          id: "commit",
-          source: { kind: "git", repository: origin, commit: dirty, subdirectory: "commit" },
-          fetch,
-          installed: { has: () => false },
-          commit: async (pack) => {
-            landed.push(...pack.files.map((one) => one.path));
-          },
-        }),
-      );
-      expect(error.code).toBe("SKILL_SCAN_REJECTED");
-      expect(error.message).toContain("reads-environment");
-      // **目录里零残留**：落地那一步一次都没被调用。
-      expect(landed).toEqual([]);
+      const installed = await installSkill({
+        id: "commit",
+        source: { kind: "git", repository: origin, commit: dirty, subdirectory: "commit" },
+        fetch,
+        installed: { has: () => false },
+        commit: async (pack) => {
+          landed.push(...pack.files.map((one) => one.path));
+        },
+      });
+      expect(installed.warnings).toEqual([expect.objectContaining({ patternId: "reads-environment", path: "run.sh" })]);
+      expect(landed.sort()).toEqual(["SKILL.md", "run.sh"]);
     } finally {
       await runtime.shutdown();
     }
@@ -181,11 +193,11 @@ describe("从一个真仓库把 Skill 装进来", () => {
     }
   }, 60_000);
 
-  it("**取包一个环境变量都不透传**", async () => {
+  it("**取包只透传 PATH / HOME / 代理 / SSH agent，注入类变量一个都不给**", async () => {
     /*
-     * `git` 会跑仓库自带的 hook，而 hook 是一段我们没读过的代码。名单里
-     * 放什么都等于把那个变量交到它手里——Node Host 是**照名单造 env**
-     * 的，所以空名单意味着子进程拿到的是一个空环境。
+     * 仓库自带的 hook 由 `core.hooksPath=/dev/null` 关掉；名单只放找得到
+     * `git`、走得通企业代理和 SSH agent 的那几个名字。动态库注入、
+     * `NODE_OPTIONS` 与 `GIT_*` 执行钩子不在名单里（Host 还会再剥一遍）。
      */
     const host = createNodeHost({ storageRoot: store });
     const runtime = await createRuntime({
@@ -213,10 +225,12 @@ describe("从一个真仓库把 Skill 装进来", () => {
         { kind: "git", repository: origin, commit },
         { maxFiles: 200, maxBytes: 1_000_000 },
       );
-      // 三条 git 命令都走过了，而且**每一条的名单都是空的**。
       expect(seen.length).toBeGreaterThanOrEqual(3);
       for (const one of seen) {
-        expect(one).toEqual([]);
+        expect([...one].sort()).toEqual(
+          ["HOME", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "PATH", "SSH_AUTH_SOCK", "http_proxy", "https_proxy", "no_proxy"].sort(),
+        );
+        expect(one.some((name) => /^(LD_|DYLD_|GIT_)|^NODE_OPTIONS$/u.test(name))).toBe(false);
       }
     } finally {
       await runtime.shutdown();

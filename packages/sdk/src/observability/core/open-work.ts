@@ -32,7 +32,7 @@ export interface OpenWorkItem {
      */
     readonly run?: string | undefined;
     /**
-     * 那一刻哪个角色在跑（等待才有），精确到 `id@version`。
+     * 那一刻哪个角色在跑（等待才有），档案 `id`。
      *
      * 重启后剩下一排「有个东西想写文件」的时候，人要的正是这个名字。
      * 没绑档案就没有，**不编一个**。

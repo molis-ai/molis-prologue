@@ -1,7 +1,7 @@
 # 公开入口导出的名字与种类（packages/sdk/test/public-surface.test.ts 生成）。
 # 变了要有意更新：pnpm exec vitest run packages/sdk/test/public-surface.test.ts -u
 
-== .  (src/index.ts, 1242 个) ==
+== .  (src/index.ts, 1240 个) ==
 type AcceptanceCheck
 type AcceptanceOutcome
 type AcceptanceRule
@@ -83,7 +83,6 @@ type ChangeEvidence
 type Character
 type CharacterInput
 type CharacterRegistry
-type CharacterState
 type CheckEvidence
 type CheckRequest
 type CheckSchedule
@@ -1008,7 +1007,6 @@ value MAX_OBJECTIVE_CHARS
 value MAX_READ_LINES
 value MAX_RECIPE_STEPS
 value MAX_REQUEST_BYTES
-value MAX_SKILL_BODY_CHARS
 value MAX_STEER_CHARS
 value MAX_SUBSCRIBER_BUFFER
 value MAX_TAGS
@@ -1245,7 +1243,7 @@ value withReminders
 value wrapGeneratedSummary
 value wrapRetainedExcerpt
 
-== ./experimental  (src/experimental.ts, 83 个) ==
+== ./experimental  (src/experimental.ts, 82 个) ==
 value BUILT_IN_CHARACTERS  [experimental]
 value DATA_SOURCE_DEFAULT_RULES  [experimental]
 value DEFAULT_CALLBACK_TIMEOUT_MS  [experimental]
@@ -1278,7 +1276,6 @@ value acceptAction  [experimental]
 value addCounts  [experimental]
 value assertAnchorUsable  [experimental]
 value assertFixtureUsable  [experimental]
-value assertIndexFrozen  [experimental]
 value assertMayElicit  [experimental]
 value assertNotSelfAccepted  [experimental]
 value assertSinkTyped  [experimental]

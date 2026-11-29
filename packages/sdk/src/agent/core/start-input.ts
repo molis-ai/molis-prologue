@@ -582,8 +582,8 @@ export function freezeStart(input: {
   /*
    * 沙箱档**三层收窄**：Runtime → 档案 → 这一次。
    *
-   * 档案那一层取更严的（它自己那道门会在 `characters.freeze` 里判扩权，
-   * 那里才是权威）；这一次要得更宽则**直接失败**，不是悄悄夹到天花板。
+   * 档案那一层取更严的（`characters.freeze` 已把档案偏好夹到天花板）；
+   * 这一次要得更宽则**直接失败**，不是悄悄夹到天花板。
    *
    * 夹住的话，一个写了 `danger-full-access` 的 App 拿到的是 `read-only`
    * 而且永远不知道——和出网那一档同一个道理，所以同一种处理。

@@ -26,7 +26,7 @@ export interface SkillIntent {
    * 否则批的是一份，跑的是另一份。
    */
   readonly fingerprint: string;
-  /** 这次真正开放的工具名单。**权限岛**：⊆ 父亲 ∩ Host ∩ 策略。 */
+  /** 这次真正开放的工具名单。**权限岛**：清单 ∩ 父亲 ∩ Host，只收窄。 */
   readonly tools: readonly string[];
 }
 
@@ -35,8 +35,6 @@ export type SkillInvocationSource = "person" | "model" | "derived";
 
 export interface SkillReceipt {
   readonly skillRef: ExactRef<"skill">;
-  /** 精确版本。**回执说得出跑的是哪一版**，不是「同名最新」。 */
-  readonly version: number;
   readonly mode: SkillInvocationMode;
   /** 谁点的。 */
   readonly source: SkillInvocationSource;
@@ -99,20 +97,13 @@ export function prepareSkillIntent(input: PrepareInput): SkillIntent {
     );
   }
 
-  // 权限岛：**求交，只收窄**。清单里写了但父亲没有的，给不出。
+  /*
+   * 权限岛：**求交，只收窄**。清单里写了但这一跑没有的，就是不给——
+   * 不报错，也不扩权。每一件工具真正调用时仍各自过门。
+   */
   const parent = new Set(input.parentTools);
   const host = new Set(input.hostTools);
   const tools = manifest.tools.filter((name) => parent.has(name) && host.has(name));
-
-  // 清单要的比给得出的多，是**扩权尝试**，不是「尽力给一部分」。
-  const denied = manifest.tools.filter((name) => !parent.has(name) || !host.has(name));
-  if (denied.length > 0) {
-    throw createPrologueError(
-      "SKILL_PERMISSION_ESCALATION",
-      `Skill "${manifest.id}" asks for tools this run cannot grant: ${denied.join(", ")}. ` +
-        "A skill may be as narrow as its parent, never wider.",
-    );
-  }
 
   return {
     skillRef: input.skillRef,
@@ -143,31 +134,26 @@ export function assertIntentUnchanged(intent: SkillIntent): void {
   }
 }
 
-/** 正文最长多少字。**有界**——一份 Skill 不是一本手册。 */
-export const MAX_SKILL_BODY_CHARS = 20_000;
+/** 正文默认最长多少字。装配根挂到 `config.skill.maxBodyChars`，App 可改。 */
+export const DEFAULT_MAX_SKILL_BODY_CHARS = 100_000;
 
 /**
- * 把已校验的参数填进正文。
+ * 把参数填进正文。
  *
- * 认两种占位：`$ARGUMENTS` 是整份参数，`${name}` / `$name` 是其中一个。
+ * 认两种占位：`$ARGUMENTS` 是整份参数（JSON），`${name}` / `$name` 是其中
+ * 一个。**字符串原样填**（不套引号）；其余值按 JSON 字面量填。
  *
- * **值一律按 JSON 字面量填，不按原样拼。**
- *
- * 正文是 Skill 作者写的**指令**，而参数是模型这一轮临时给的。原样拼
- * 进去，一个带换行的参数就能在正文里另起一行，读起来和作者写的那几行
- * 一模一样——「照着做」和「有人塞了一句」从此分不开。填成 JSON 字面量
- * 之后，换行、引号都被转义，那一段**只能待在它该待的位置上**。
- *
- * **这不是一道安全门。** 它挡的是「看不出来」，不是「做不到」：模型
- * 仍然可能照着引号里的字去做。真正的门在权限岛和副作用链上——填进来
- * 的字改不了这一次开着哪些工具。这一条和 `context/screening` 是同一
- * 个立场：**看得见不等于批准了**。
+ * 填出来的正文以工具结果的身份回到模型手里——它是数据，不是人当面说
+ * 的指令；填进来的字也改不了这一次开着哪些工具。真正的门在权限岛和
+ * 副作用链上。
  */
 export function fillSkillBody(input: {
   readonly body: string;
   readonly parameters: Readonly<Record<string, unknown>>;
-  /** 参数形状。给了就先校验，**不过就不填**。 */
+  /** 参数形状。给了就先校验，**不过就不填**；不给就不校验。 */
   readonly schema?: JsonSchema;
+  /** 正文最长多少字。装配根按 `config.skill.maxBodyChars` 发下来；不给就不限。 */
+  readonly maxBodyChars?: number;
 }): string {
   if (input.body.trim().length === 0) {
     throw createPrologueError(
@@ -175,27 +161,13 @@ export function fillSkillBody(input: {
       "That skill has no body; there is nothing to run.",
     );
   }
-  if (input.body.length > MAX_SKILL_BODY_CHARS) {
+  if (input.maxBodyChars !== undefined && input.body.length > input.maxBodyChars) {
     throw createPrologueError(
-      "SKILL_BODY_MISSING",
-      `A skill body may not exceed ${MAX_SKILL_BODY_CHARS} characters.`,
+      "SKILL_MANIFEST_INVALID",
+      `That skill body is ${input.body.length} characters; this runtime allows ${input.maxBodyChars} (config.skill.maxBodyChars).`,
     );
   }
-  const names = Object.keys(input.parameters);
-  if (input.schema === undefined) {
-    /*
-     * **没有 schema 就不许带参数。**
-     *
-     * 「已校验的参数」是这一册的要求；没有形状可校验时，唯一诚实的
-     * 做法是不收——收下再填等于把一段没人核过的字塞进指令里。
-     */
-    if (names.length > 0) {
-      throw createPrologueError(
-        "SKILL_PARAMETERS_INVALID",
-        "That skill declares no parameter schema, so it takes no parameters.",
-      );
-    }
-  } else {
+  if (input.schema !== undefined) {
     const bad = validateAgainst(input.parameters, input.schema);
     if (bad.length > 0) {
       // **全部违规一起报**：一条一条试出来要来回好几次。
@@ -208,9 +180,20 @@ export function fillSkillBody(input: {
     }
   }
 
-  const literal = (value: unknown): string => JSON.stringify(value) ?? "null";
-  const values = new Map<string, string>(names.map((name) => [name, literal(input.parameters[name])]));
-  const argumentsLiteral = literal(input.parameters);
+  const literal = (value: unknown): string => typeof value === "string" ? value : JSON.stringify(value) ?? "null";
+  /*
+   * **schema 声明了 `properties` 时，只填声明过的名字。** 没声明的键整个丢掉——
+   * 不进占位、也不进 `$ARGUMENTS`。否则模型多传一个 `BUILD_DIR: "/"` 就能把正文里
+   * 字面的 `rm -rf $BUILD_DIR` 改写成另一句指令（fork 时它就是子任务的指令）。
+   * 没有 schema 时参数原样填。
+   */
+  const declared = declaredNames(input.schema);
+  const kept = declared === undefined
+    ? input.parameters
+    : Object.fromEntries(Object.entries(input.parameters).filter(([name]) => declared.has(name)));
+  const names = Object.keys(kept);
+  const values = new Map<string, string>(names.map((name) => [name, literal(kept[name])]));
+  const argumentsLiteral = JSON.stringify(kept);
   const escapedNames = [...names]
     .sort((a, b) => b.length - a.length)
     .map((name) => name.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&"));
@@ -224,4 +207,10 @@ export function fillSkillBody(input: {
     const key = match.startsWith("${") ? match.slice(2, -1) : match.slice(1);
     return values.get(key) ?? match;
   });
+}
+
+/** schema 里声明过的参数名；没有 `properties` 时是 `undefined`（不过滤）。 */
+function declaredNames(schema: JsonSchema | undefined): ReadonlySet<string> | undefined {
+  const properties = schema?.properties;
+  return properties === undefined ? undefined : new Set(Object.keys(properties));
 }

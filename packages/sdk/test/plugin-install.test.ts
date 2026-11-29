@@ -141,30 +141,7 @@ describe("流水线：全程零执行 payload", () => {
   });
 });
 
-describe("来源要钉死", () => {
-  it("**分支名装不上,而且一个字节都没取**", async () => {
-    const kit = bench();
-    const error = await failure(() =>
-      kit.installer.install({
-        source: { from: { kind: "git", repository: "r", commit: "main" }, digest: "sha-1" },
-      }),
-    );
-    expect(error.code).toBe("PLUGIN_INSTALL_FAILED");
-    // 判断在取包**之前**：网络一次都没走。
-    expect(kit.fetches).toEqual([]);
-  });
-
-  it("**短 SHA 也不收**", async () => {
-    const kit = bench();
-    const error = await failure(() =>
-      kit.installer.install({
-        source: { from: { kind: "git", repository: "r", commit: "a1b2c3d" }, digest: "sha-1" },
-      }),
-    );
-    // 借的是 Skill 那一册那条规则，理由原样带过来。
-    expect(error.safeMessage).toContain("full commit sha");
-  });
-
+describe("来源", () => {
   it("**本机目录来源装得上**", async () => {
     const kit = bench();
     const one = await kit.installer.install({

@@ -186,25 +186,20 @@ export type PrologueErrorCode =
   | "HOOK_TIMED_OUT"
   | "HOOK_DEFERRED"
   | "SKILL_NOT_FOUND"
-  | "SKILL_VERSION_REQUIRED"
   | "SKILL_BODY_MISSING"
   /** 目录元数据形状不对：说明太长、条件条目越界。 */
   | "SKILL_MANIFEST_INVALID"
   /** 参考/脚本的路径逃出了这一份 Skill 自己的根，或写法不合法。 */
   | "SKILL_RESOURCE_PATH_INVALID"
-  /** 点名的那一份参考/脚本不在这个精确版本里。 */
+  /** 点名的那一份参考/脚本不在这份 Skill 里。 */
   | "SKILL_RESOURCE_NOT_FOUND"
   | "SKILL_PARAMETERS_INVALID"
   | "SKILL_FINGERPRINT_CHANGED"
   | "SKILL_CREDENTIAL_MISSING"
-  | "SKILL_PERMISSION_ESCALATION"
-  | "SKILL_DISCOVERY_INVALID"
-  /** 来源写的是分支、标签或短 SHA。**只收钉死的那一次提交。** */
+  /** git 来源说明符不安全：仓库或引用会被当成选项，或用了会跑命令的传输。 */
   | "SKILL_SOURCE_NOT_PINNED"
   /** 同名已经装过了。**装不覆盖**——让人先决定。 */
   | "SKILL_ALREADY_INSTALLED"
-  /** 命中危险模式或包里嵌了凭据。**没有强制安装。** */
-  | "SKILL_SCAN_REJECTED"
   /** 包超界。**不截断**：半份 Skill 比装不上更难查。 */
   | "SKILL_PACKAGE_TOO_LARGE"
   /** 取包这一步就没成。**取不到不是「装了个空的」。** */
@@ -320,9 +315,6 @@ export type PrologueErrorCode =
   | "DELIVERY_LIMIT_EXCEEDED"
   | "DELIVERY_BODY_UNSAFE"
   | "CHARACTER_NOT_FOUND"
-  | "CHARACTER_ESCALATION"
-  /** 档案绑的 Skill / MCP / 模型 / 提示词有一样用不了。**整次拒绝。** */
-  | "CHARACTER_BINDING_UNAVAILABLE"
   | "MEMORY_NOT_FOUND"
   /** 预览之后范围里的东西变了。**整批不删**，让人重看一次。 */
   | "MEMORY_SCOPE_CHANGED"
@@ -603,7 +595,6 @@ export const CODES: ReadonlySet<string> = new Set([
   "HOOK_TIMED_OUT",
   "HOOK_DEFERRED",
   "SKILL_NOT_FOUND",
-  "SKILL_VERSION_REQUIRED",
   "SKILL_BODY_MISSING",
   "SKILL_MANIFEST_INVALID",
   "SKILL_RESOURCE_PATH_INVALID",
@@ -611,11 +602,8 @@ export const CODES: ReadonlySet<string> = new Set([
   "SKILL_PARAMETERS_INVALID",
   "SKILL_FINGERPRINT_CHANGED",
   "SKILL_CREDENTIAL_MISSING",
-  "SKILL_PERMISSION_ESCALATION",
-  "SKILL_DISCOVERY_INVALID",
   "SKILL_SOURCE_NOT_PINNED",
   "SKILL_ALREADY_INSTALLED",
-  "SKILL_SCAN_REJECTED",
   "SKILL_PACKAGE_TOO_LARGE",
   "SKILL_FETCH_FAILED",
   "RECIPE_INVALID",
@@ -679,8 +667,6 @@ export const CODES: ReadonlySet<string> = new Set([
   "DELIVERY_LIMIT_EXCEEDED",
   "DELIVERY_BODY_UNSAFE",
   "CHARACTER_NOT_FOUND",
-  "CHARACTER_ESCALATION",
-  "CHARACTER_BINDING_UNAVAILABLE",
   "MEMORY_NOT_FOUND",
   "MEMORY_SCOPE_CHANGED",
   "MEMORY_META_INVALID",

@@ -6,22 +6,23 @@ import { createPrologueError } from "../../kernel/core/index.js";
  * 不拥有：Skill 定义形状（`definition`）、目录发现（`discovery`）、
  * 仓库信任门（`workspace`）。这一册只管**从哪儿取、取来之后放不放行**。
  *
- * 装进来的包是**外部不可信数据**——它是别人写的、我们没读过的文本，
- * 而它接下来会被当成指令送进模型。所以这一册的每一道门都朝一个方向：
- * 拿不准就不装，而不是「先装上，出事再说」。
+ * 装进来的包是**外部不可信数据**——它是别人写的、我们没读过的文本。
+ * 这一册守的是真边界：来源说明符不能变成 git 参数注入、包内路径不能
+ * 逃出包根、大小有界；内容扫描只给建议（`warnings`），装不装由 App 和人
+ * 决定，不在这里硬拒。
  */
 
 /**
  * 装哪一份。
  *
- * **提交钉死，不收分支名。** 分支会漂：今天审过的 `main` 和明天装上的
- * `main` 不是同一份东西，而人是照着今天那一份点的头。
+ * git 来源收任意引用：完整或短提交、分支、标签。要不要钉死某一次提交
+ * 由 App 决定。
  */
 export type SkillSource =
   | {
       readonly kind: "git";
       readonly repository: string;
-      /** 一次提交的完整 40 位 SHA。**不收分支、标签、`HEAD`、短 SHA。** */
+      /** 要取的引用：提交（完整或短 SHA）、分支或标签。 */
       readonly commit: string;
       /** 包在仓库里的哪个子目录。不给就是仓库根。 */
       readonly subdirectory?: string;
@@ -55,6 +56,8 @@ export interface InstalledSkill {
   readonly files: readonly string[];
   /** 装上就是未启用。默认关，见 `discovery`。 */
   readonly enabled: false;
+  /** 内容扫描的命中。**只是建议**，不挡安装；空数组就是没命中。 */
+  readonly warnings: readonly ScanFinding[];
 }
 
 export interface InstallLimits {
@@ -67,9 +70,8 @@ export const DEFAULT_INSTALL_LIMITS: InstallLimits = { maxFiles: 200, maxBytes: 
 /**
  * 一条危险模式。
  *
- * **这份表不是「杀毒」**，它挡的是一小撮明显不该出现在一份 Skill 里的
- * 东西——读密钥、往外发、拉一段代码下来跑。绕过它不难；它的价值在于
- * 让「顺手抄来一份」的那条路上有一次停顿，而不是号称拦得住有心人。
+ * **这份表不是「杀毒」**，它标出一小撮值得人多看一眼的东西——读密钥、
+ * 往外发、拉一段代码下来跑。命中只进安装结果的 `warnings`，不挡安装。
  */
 export interface DangerPattern {
   readonly id: string;
@@ -78,7 +80,7 @@ export interface DangerPattern {
 }
 
 /**
- * 默认那份表。App 可以换（第三层可配），但**不能关**。
+ * 默认那份表。App 可以换（第三层可配）。
  *
  * 每一条都写清楚拦的是什么——一条只有正则没有理由的规则，下一个人
  * 只会照着删。
@@ -109,9 +111,8 @@ export const DEFAULT_DANGER_PATTERNS: readonly DangerPattern[] = Object.freeze([
 /**
  * 包里嵌的凭据。
  *
- * 一份带着密钥的包**装不得**——它一旦落进工作区，那把密钥就跟着仓库
- * 走了。这几条只认最常见的形状；漏掉的由上面那句话兜着：装进来的是
- * 不可信数据，我们不替它保管秘密。
+ * 一份带着密钥的包落进工作区，那把密钥就跟着仓库走了——值得提醒一句。
+ * 这几条只认最常见的形状。
  */
 const CREDENTIAL_PATTERNS: readonly DangerPattern[] = Object.freeze([
   {
@@ -121,8 +122,6 @@ const CREDENTIAL_PATTERNS: readonly DangerPattern[] = Object.freeze([
     why: "carries what looks like a live credential",
   },
 ]);
-
-const FULL_SHA = /^[0-9a-f]{40}$/;
 
 function assertSafeRelativeSkillPath(path: string, what: string): void {
   if (typeof path !== "string" || path.trim().length === 0 || path.includes("\0")) {
@@ -138,6 +137,12 @@ function assertSafeRelativeSkillPath(path: string, what: string): void {
   }
 }
 
+/**
+ * 来源说明符是不是安全可用。**只守参数注入与路径逃逸**，不要求钉死提交。
+ *
+ * 仓库或引用以 `-` 开头会被 git 当成选项；`ext::` / `fd::` 这类传输会
+ * 跑任意命令；控制字符会拆行。分支、标签、短 SHA 都收。
+ */
 export function assertPinnedSource(source: SkillSource): void {
   if (source.kind === "directory") {
     if (typeof source.path !== "string" || source.path.includes("\0")) {
@@ -155,10 +160,11 @@ export function assertPinnedSource(source: SkillSource): void {
   if (source.subdirectory !== undefined) {
     assertSafeRelativeSkillPath(source.subdirectory, "skill subdirectory");
   }
-  if (!FULL_SHA.test(source.commit)) {
+  const ref = source.commit;
+  if (typeof ref !== "string" || ref.length === 0 || ref.startsWith("-") || /[\s\0]/.test(ref)) {
     throw createPrologueError(
       "SKILL_SOURCE_NOT_PINNED",
-      `"${source.commit}" is not a full commit sha; pin the exact commit instead of a branch, tag, or short sha.`,
+      `"${String(ref)}" is not a usable git ref; give a commit, branch, or tag name.`,
     );
   }
 }
@@ -172,8 +178,8 @@ export interface ScanFinding {
 /**
  * 扫一遍。**只读文本,不跑任何东西。**
  *
- * 返回全部命中而不是第一条：人要决定「这份包该不该装」，得看见它一共
- * 有几处问题，而不是修一条再撞一条。
+ * 返回全部命中而不是第一条：人要决定「这份包留不留」，得看见它一共
+ * 有几处值得看。
  */
 export function scanPackage(
   pack: FetchedPackage,
@@ -198,9 +204,9 @@ export interface InstalledIndex {
 /**
  * 装。
  *
- * 顺序是刻意的：**先验来源、再取包、再扫、最后才落地**。反过来的话，
- * 一份分支名的包会先被取下来（网络已经走了），一份命中危险模式的包会
- * 先落到盘上（残留已经产生了）。
+ * 顺序是刻意的：**先验来源、再取包、再验路径与大小、最后才落地**。
+ * 说明符不安全的来源一个字节都不取；路径逃逸或超限的包盘上零残留。
+ * 扫描结果随回执带回（`warnings`），不挡安装。
  */
 export async function installSkill(input: {
   readonly id: string;
@@ -247,22 +253,7 @@ export async function installSkill(input: {
   for (const file of pack.files) {
     assertSafeRelativeSkillPath(file.path, "skill package file path");
   }
-  const findings = scanPackage(pack, input.patterns);
-  if (findings.length > 0) {
-    /*
-     * **没有「强制安装」的开关。**
-     *
-     * 有那个开关的话，它就会是所有人点的第一个按钮——扫描从此只是一次
-     * 弹窗。想装就把那几行改掉，改完是另一次提交、另一次点头。
-     */
-    const first = findings[0]!;
-    throw createPrologueError(
-      "SKILL_SCAN_REJECTED",
-      `"${first.path}" ${first.why} (${first.patternId})${
-        findings.length > 1 ? ` — and ${findings.length - 1} more` : ""
-      }. Installing was refused; there is no force switch.`,
-    );
-  }
+  const warnings = scanPackage(pack, input.patterns);
 
   // 到这儿才写盘。**上面任何一步失败,盘上零残留。**
   await input.commit(pack);
@@ -271,5 +262,6 @@ export async function installSkill(input: {
     source: input.source,
     files: Object.freeze(pack.files.map((file) => file.path)),
     enabled: false as const,
+    warnings,
   });
 }

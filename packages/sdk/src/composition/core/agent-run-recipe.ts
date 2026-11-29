@@ -6,7 +6,7 @@
 
 import type { RuntimeScope } from "./runtime-scope.js";
 import { bindAgentEffects } from "../../agent/core/index.js";
-import { defaultExecutor } from "../../character/core/index.js";
+import { defaultExecutor, memoryPolicyOf } from "../../character/core/index.js";
 import { DEFAULT_CONTEXT_WINDOW_TOKENS } from "../../context/core/index.js";
 import { MCP_TOOL_PREFIX } from "../../mcp/core/index.js";
 import { createPrologueError, fingerprintText } from "../../kernel/core/index.js";
@@ -333,10 +333,7 @@ export function freezeAgentRecipe(
             ...(profile.input.posture?.sandbox === undefined
               ? {}
               : { sandbox: profile.input.posture.sandbox }),
-            memory: {
-              recall: profile.input.memoryPolicy?.recall === true,
-              write: profile.input.memoryPolicy?.write === true,
-            },
+            memory: memoryPolicyOf(profile.input, agent.memory?.consumer !== undefined && agent.memory.currentScene !== undefined),
           },
         }),
     ...(frozenWorkspaces === undefined
@@ -479,12 +476,9 @@ export function bindAgentTools(
           ceilingTools,
           ceilingSandbox: posture.sandbox,
           /*
-           * **绑定一次核完，全部可用才冻进这次 Run。**
-           *
-           * 每一条都问那本表自己：档案上的引用是精确的，所以能不能
-           * 用只有那本表说得准。缺了、停用了都算不可用——不是「先跑
-           * 起来，用到那一件的时候再说」，那时前面几步的副作用已经
-           * 发生了。
+           * **绑定可用性。** 每一条都问那本表自己：缺了、停用了的不冻进
+           * 这次 Run（偏好落空，不让开跑失败）；模型说不了就回落到这一跑
+           * 本来的模型。
            */
           checks: {
             skill: (ref) => {

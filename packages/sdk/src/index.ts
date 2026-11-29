@@ -863,7 +863,6 @@ export type {
   Character,
   CharacterInput,
   CharacterRegistry,
-  CharacterState,
   FrozenCharacter,
 } from "./character/api/index.js";
 export { assertMemoryMeta, createMemoryStore, DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY, MEMORY_META_LIMITS, MEMORY_ROW_SHAPE, memoryKeywords } from "./memory/api/index.js";
@@ -1078,7 +1077,7 @@ export type {
   WaitMode,
   WaitOutcome,
 } from "./orchestration/api/index.js";
-export { fillSkillBody, MAX_SKILL_BODY_CHARS } from "./skill/api/index.js";
+export { fillSkillBody } from "./skill/api/index.js";
 export {
   assertRecipeMayNotDispatch,
   assertRecipeShape,

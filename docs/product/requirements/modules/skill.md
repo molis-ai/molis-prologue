@@ -5,7 +5,7 @@
 
 ## 文档身份
 
-- 拥有：有版本的能力说明及其发现与调用。状态机在下面各逻辑说明里。
+- 拥有：只留最新版的能力说明（唯一 `id`、保存即生效）及其发现与调用。状态机在下面各逻辑说明里。
 - 不拥有：Plugin 打包格式、子 Agent 编排本身、Character 绑定的写权。
 - 依赖：Tool、Agent 或编排、副作用链。
 - 被谁组合：Agent、有界工作流、场景包、Character。
@@ -20,7 +20,7 @@ Skill 可以很窄，只当有限工作流里的一步；也可以是完整包�
 - [Skill 发现](./skill/discovery.md)
 - [Skill 调用](./skill/invoke.md)
 - [有限配方](./skill/recipe.md)：钉死步骤，没有开放循环
-- [安装与来源](./skill/install.md)：钉死提交、装前扫、不半启用
+- [安装与来源](./skill/install.md)：任意 git 引用、只守注入与 hook、扫描只给建议、不半启用
 
 ## 不拥有
 

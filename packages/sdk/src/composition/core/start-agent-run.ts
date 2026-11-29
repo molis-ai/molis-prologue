@@ -93,6 +93,12 @@ async function gatherPersona(input: {
       origin: `character:${character.ref.id}`,
     });
   }
+  if (character.persona !== undefined && character.persona.length > 0) {
+    out.push({
+      text: character.persona.length <= input.maxChars ? character.persona : character.persona.slice(0, input.maxChars),
+      origin: `character:${character.ref.id}/persona`,
+    });
+  }
   if (character.instructionsRef !== undefined) {
     const ref = character.instructionsRef;
     /*
@@ -468,30 +474,29 @@ async function startAgentRunHere(
   /*
    * 本轮模型看得见哪些 Skill。
    *
-   * **`autoSelect` 关着就一个都不给。** 目录不进包时，模型手上那个
-   * `invoke-skill` 只有在 App 或人点名之后才用得上——它自己找不到
-   * 可调的东西。开着才把「允许自动选用」的那几条摆出来：
-   * `forAutoSelection` 会把没打开自动选用的挡在外面。
+   * **`autoSelect` 关着就不预先摆进提示。** 目录不进包时，模型仍能用
+   * `find-skills` / `read-skill` 自己找、自己读；开着才把本轮目录直接
+   * 摆进提示。
    *
    * 还要再过一次本轮名单：开跑时点了 `skillNames`，目录里也只能
    * 有那几条，否则模型看得见却调不动。
    */
   const visibleSkills = !rootless && config.skill.autoSelect
     ? skillSnapshot
-        .catalog({ capabilities: available, forAutoSelection: true })
+        .catalog({ capabilities: available })
         .entries.filter(
           (entry) => frozen.skillNames === undefined || frozen.skillNames.includes(entry.id),
         )
         .map((entry) => {
           const parameters = skillSnapshot.resolve(entry.ref).manifest.parameters;
-          const summary = `skill ${entry.id}@${entry.version} (${entry.shape}): ${entry.label}`;
+          const summary = `skill ${entry.id} (${entry.shape}): ${entry.label}`;
           return {
-            origin: `skill:${entry.id}@${entry.version}`,
-            // 原有摘要加上调用参数合同。无 schema 明确不收参数；
-            // 有 schema 给完整 JSON。正文按需才读。
+            origin: `skill:${entry.id}`,
+            // 原有摘要加上调用参数合同。有 schema 给完整 JSON；无 schema
+            // 时参数原样填进正文。正文按需才读。
             text:
               parameters === undefined
-                ? `${summary}\nThis skill takes no parameters; omit parameters or pass an empty object.`
+                ? summary
                 : `${summary}\nparameters: ${stableStringify(parameters)}`,
           };
         })

@@ -36,7 +36,7 @@ async function fixture(dispatch: boolean | "forged" = false, childRecall = true)
     let body = ""; for await (const chunk of request) body += chunk; requests.push(JSON.parse(body) as Wire);
     const delta = dispatch && requests.length === 1
       ? { tool_calls: [{ index: 0, id: "child-call", type: "function", function: { name: "dispatch-subagent", arguments: JSON.stringify({
-        instruction: "amber conventions", idempotencyKey: "child", tools: [], character: "child@1",
+        instruction: "amber conventions", idempotencyKey: "child", tools: [], character: "child",
         ...(dispatch === "forged" ? { memory: { facts: { plugins: ["mail"] } } } : {}),
       }) } }] }
       : { content: "finished" };
@@ -60,10 +60,10 @@ async function fixture(dispatch: boolean | "forged" = false, childRecall = true)
     ["wrong-associated-object", { objects: [{ plugin: "molis.goals", kind: "goal", id: "other-goal" }] }],
   ] as const) await runtime.memory.write({ ...OWNER, text: `amber ${name} convention`, origin: "person", meta: { appliesWhen } });
   await runtime.memory.write({ ...OTHER, text: "amber outside parent scope", origin: "person", meta: { appliesWhen: FACTS } });
-  const character = runtime.characters.create({ id: "parent", version: 1, name: "Parent", role: "Read conventions",
-    tools: dispatch ? ["dispatch-subagent"] : [], memoryPolicy: { recall: true, write: false } }); runtime.characters.publish(character.ref);
-  const child = runtime.characters.create({ id: "child", version: 1, name: "Child", role: "Read conventions", tools: [],
-    memoryPolicy: { recall: childRecall, write: false } }); runtime.characters.publish(child.ref);
+  const character = runtime.characters.create({ id: "parent", name: "Parent", role: "Read conventions",
+    tools: dispatch ? ["dispatch-subagent"] : [], memoryPolicy: { recall: true, write: false } });
+  const child = runtime.characters.create({ id: "child", name: "Child", role: "Read conventions", tools: [],
+    memoryPolicy: { recall: childRecall, write: false } });
   const root = await runtime.workspace.authorize({ path: join(home, "project"), posture: "read-only" });
   const credentialRef = (await runtime.credentials.write({ label: "local", secret: { plaintext: new TextEncoder().encode("synthetic") } })).ref;
   const session = await runtime.sessions.create();

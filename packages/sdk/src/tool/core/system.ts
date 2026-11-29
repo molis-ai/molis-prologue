@@ -545,7 +545,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
         character: {
           type: "string",
           description:
-            "Optional registered character to do this work, as id@version. It acts as that role " +
+            "Optional registered character to do this work, by its id. It acts as that role " +
             "and brings the tools it declares (see tools). Omit to use the default executor.",
         },
         background: {
@@ -640,13 +640,13 @@ const BLUEPRINTS: readonly Blueprint[] = [
   {
     name: "invoke-skill",
     description:
-      "Run a registered skill at an exact version. Skills never widen this run's permissions. " +
+      "Run a registered skill. Skills never widen this run's permissions. " +
       "Pass only fields that skill explicitly declares. Existing task context is already in the conversation; " +
       "do not invent a task or arguments parameter.",
     parameters: {
       type: "object",
       properties: {
-        skill: { type: "string", description: "Exact skill reference, as id@version." },
+        skill: { type: "string", description: "The skill id." },
         parameters: {
           type: "object",
           description:
@@ -692,11 +692,11 @@ const BLUEPRINTS: readonly Blueprint[] = [
   {
     name: "hand-off",
     description:
-      "Hand this same conversation to another registered character. The conversation continues — this is not a subagent, and it never widens what this run may do. Name the target by its exact reference.",
+      "Hand this same conversation to another registered character. The conversation continues — this is not a subagent, and it never widens what this run may do. Name the target by its id.",
     parameters: {
       type: "object",
       properties: {
-        character: { type: "string", description: "Exact character reference, as id@version." },
+        character: { type: "string", description: "The character id." },
         drop: {
           type: "array",
           description:
@@ -912,7 +912,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
               assignee: {
                 type: "string",
                 description:
-                  "Who owns this step, as an exact character reference id@version. Omit to leave it " +
+                  "Who owns this step, as a character id. Omit to leave it " +
                   "undecided. Only the owner reports progress on it.",
               },
               parent: { type: "string", description: "Optional parent step id." },
@@ -1021,7 +1021,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
         assignee: {
           type: "string",
           description:
-            'Exact character reference id@version. With change "assignee", omitting it puts the step ' +
+            'A character id. With change "assignee", omitting it puts the step ' +
             "back to nobody in particular.",
         },
         parent: { type: "string" },

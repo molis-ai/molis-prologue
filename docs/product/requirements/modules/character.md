@@ -5,7 +5,7 @@
 
 ## 文档身份
 
-- 拥有：可版本化的执行档案。状态机在 [Character 档案](./character/profile.md)。
+- 拥有：只留最新版的执行档案（唯一 `id`、保存即生效）。状态机在 [Character 档案](./character/profile.md)。
 - 不拥有：Agent 循环、TaskBoard、产品人格文案库。
 - 依赖：Model、Skill、Tool、MCP、Memory。
 - 被谁组合：Agent、编排、场景包。

@@ -3,11 +3,11 @@ export {
   createCharacterRegistry,
   defaultExecutor,
   isDefaultExecutor,
+  memoryPolicyOf,
   parseCharacterRef,
   type BindingChecks,
   type Character,
   type CharacterInput,
   type CharacterRegistry,
-  type CharacterState,
   type FrozenCharacter,
 } from "./profile.js";

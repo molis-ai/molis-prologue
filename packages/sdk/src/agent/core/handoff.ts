@@ -61,7 +61,7 @@ export interface HandoffReceipt {
 export interface HandoffCharacters {
   /** 这个角色还在、还没停用吗。 */
   usable(ref: ExactRef<"character">): boolean;
-  /** 冻一份给这次接管用。**预检不过就抛。** */
+  /** 冻一份给这次接管用：偏好和天花板求交，落空的不冻进来。 */
   freeze(input: {
     readonly ref: ExactRef<"character">;
     readonly ceilingTools: readonly string[];
@@ -91,9 +91,8 @@ function assertFilterKnown(filter: HistoryFilter | undefined): readonly HistoryF
 /**
  * 准备一次接管。
  *
- * 顺序刻意：**先核目标在不在、再核绑定，最后才冻。** 反过来的话，
- * 一次指向已停用角色的接管会先跑完整套绑定预检——那几次检查里有
- * 要问登记表、问连接表的，白问一遍。
+ * 顺序刻意：**先核目标在不在、再冻。** 冻的时候新角色的偏好和这一跑
+ * 的天花板求交——接管从不扩权，落空的偏好也不让接管失败。
  *
  * **失败就是拒绝接管，原角色继续**——不是把 Run 弄死。所以这个函数
  * 只抛，不改任何状态：调用方接住就接着用原来那份冻结配置。
@@ -129,10 +128,7 @@ export function prepareHandoff(input: {
   }
   const dropped = assertFilterKnown(input.filter);
   /*
-   * 绑定预检走 `character/profile` 那一套。**全部可用才接管。**
-   *
-   * 预检不过时它抛，而这个函数不吞——吞掉的话，一次「缺 Skill 的
-   * 接管」会以「接管成功」的身份进事件账，新角色跑到那一步才炸。
+   * 冻结走 `character/profile` 那一套：偏好 ∩ 天花板 ∩ 可用，只收窄。
    */
   const frozen = input.characters.freeze({
     ref: input.to,

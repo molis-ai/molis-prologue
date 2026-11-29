@@ -14,7 +14,6 @@ export {
   type SkillShape,
 } from "../core/index.js";
 export {
-  assertIndexFrozen,
   DEFAULT_SKILL_DIRS,
   discoverSkills,
   type DirectoryReader,
@@ -31,7 +30,7 @@ export {
   type SkillReceipt,
   type SkillInvocationSource,
 } from "../core/index.js";
-export { fillSkillBody, MAX_SKILL_BODY_CHARS } from "../core/index.js";
+export { fillSkillBody } from "../core/index.js";
 export {
   assertPinnedSource,
   DEFAULT_DANGER_PATTERNS,

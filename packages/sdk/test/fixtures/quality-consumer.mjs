@@ -115,9 +115,8 @@ try {
   await assert.rejects(task.get(memory.ref), { code: 'MEMORY_SCOPE_DENIED' });
   const recalled = await task.recall({ receiptId: "quality-consumer-recall-1", scopes: [owner], readMode: 'explicit' });
   assert.deepEqual(await task.toContextItems(recalled, 100), [{ ref: memory.ref, version: 2, text: 'after', origin: 'person', budgetTokens: 2048 }]);
-  const memoryCharacter = runtime.characters.create({ id: 'reader', version: 1, name: 'Reader', role: 'Read saved conventions',
+  const memoryCharacter = runtime.characters.create({ id: 'reader', name: 'Reader', role: 'Read saved conventions',
     tools: [], memoryPolicy: { recall: true, write: false } });
-  runtime.characters.publish(memoryCharacter.ref);
   const project = join(process.cwd(), 'project');
   mkdirSync(project);
   const root = await runtime.workspace.authorize({ path: project, posture: 'read-only' });

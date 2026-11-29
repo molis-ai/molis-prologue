@@ -151,16 +151,6 @@ describe("包形状", () => {
 });
 
 describe("形状里还得有：来源、权限、记忆", () => {
-  it("**来源写分支名 → 拒**", () => {
-    const error = fail(() =>
-      validatePack(
-        pack({ source: { kind: "pinned", at: { kind: "git", repository: "r", commit: "main" } } }),
-      ),
-    );
-    // 借的是 Skill 那一册那条钉死规则，三处共用一份。
-    expect(error.safeMessage).toContain("full commit sha");
-  });
-
   it("**钉死的来源过得去**", () => {
     expect(() =>
       validatePack(

@@ -51,21 +51,17 @@ async function run(options: {
   });
   const general = runtime.characters.create({
     id: "general",
-    version: 1,
     name: "General",
     role: "does what it is asked",
     tools: ["read", "write", "hand-off"],
   });
-  runtime.characters.publish(general.ref);
   const reviewer = runtime.characters.create({
     id: "reviewer",
-    version: 1,
     name: "Reviewer",
     role: "reads and comments",
     // **只读**：接管之后名单里不该还有 `write`。
     tools: [...(options.reviewerTools ?? ["read"])],
   });
-  runtime.characters.publish(reviewer.ref);
 
   const grant = await runtime.workspace.authorize({ path: "/project" });
   const cred = await runtime.credentials.write({
@@ -114,7 +110,7 @@ describe("模型点名接管，同一条会话换角色", () => {
      * **旧角色的配置不再生效**」。名单要是开跑时定死一份，换完角色
      * 模型手上还是旧那套——那句话就只是一句话。
      */
-    const { sent } = await run({ args: { character: "reviewer@1" } });
+    const { sent } = await run({ args: { character: "reviewer" } });
     expect(sent).toHaveLength(2);
     // 第一轮：通用角色，写得了。
     expect(sent[0]).toContain('"write"');
@@ -130,7 +126,7 @@ describe("模型点名接管，同一条会话换角色", () => {
      * 去做新名单里根本没有的事。而第 4 条写的是「旧角色的配置不再
      * 生效」——人格也是配置。
      */
-    const { sent } = await run({ args: { character: "reviewer@1" } });
+    const { sent } = await run({ args: { character: "reviewer" } });
     // 第一轮：通用角色说自己是谁。
     expect(sent[0]).toContain("You are General. does what it is asked");
     expect(sent[0]).not.toContain("You are Reviewer.");
@@ -140,18 +136,18 @@ describe("模型点名接管，同一条会话换角色", () => {
   }, 40_000);
 
   it("**事件上看得出谁交给谁**", async () => {
-    const { seen } = await run({ args: { character: "reviewer@1", why: "这段该审查看" } });
+    const { seen } = await run({ args: { character: "reviewer", why: "这段该审查看" } });
     const handed = seen.find((one) => one.type === "handed-off") as
       | { from: string; to: string; dropped: readonly string[]; why?: string }
       | undefined;
-    expect(handed?.from).toBe("general@1");
-    expect(handed?.to).toBe("reviewer@1");
+    expect(handed?.from).toBe("general");
+    expect(handed?.to).toBe("reviewer");
     expect(handed?.why).toBe("这段该审查看");
   }, 40_000);
 
   it("**事件上看得出过滤了什么**", async () => {
     const { seen } = await run({
-      args: { character: "reviewer@1", drop: ["reasoning", "tool-results"] },
+      args: { character: "reviewer", drop: ["reasoning", "tool-results"] },
     });
     const handed = seen.find((one) => one.type === "handed-off") as
       | { dropped: readonly string[] }
@@ -160,7 +156,7 @@ describe("模型点名接管，同一条会话换角色", () => {
   }, 40_000);
 
   it("**不过滤时空数组,不是「没记」**", async () => {
-    const { seen } = await run({ args: { character: "reviewer@1" } });
+    const { seen } = await run({ args: { character: "reviewer" } });
     const handed = seen.find((one) => one.type === "handed-off") as
       | { dropped: readonly string[] }
       | undefined;
@@ -169,8 +165,8 @@ describe("模型点名接管，同一条会话换角色", () => {
 
   it("**回执告诉模型它已经不是刚才那个角色了**", async () => {
     // 只回一句「好」的话，它会接着按旧角色的假设干活。
-    const { seen } = await run({ args: { character: "reviewer@1" } });
-    expect(results(seen)).toContain("handed off to reviewer@1");
+    const { seen } = await run({ args: { character: "reviewer" } });
+    expect(results(seen)).toContain("handed off to reviewer");
   }, 40_000);
 });
 
@@ -179,7 +175,7 @@ describe("接不了的时候原角色继续", () => {
     /*
      * 拒绝接管不是把 Run 弄死——原角色接着跑。
      */
-    const { seen, sent } = await run({ args: { character: "nobody@1" } });
+    const { seen, sent } = await run({ args: { character: "nobody" } });
     expect(results(seen)).toContain("HANDOFF_TARGET_UNAVAILABLE");
     // 这一跑照样走到完成。
     expect(seen.some((one) => one.type === "completed")).toBe(true);
@@ -190,40 +186,34 @@ describe("接不了的时候原角色继续", () => {
   it("**接不了的时候人格也不换**", async () => {
     // 拒绝接管是「什么都没发生」，不是「换了一半」：名单没换，说自己
     // 是谁的那句话也不能换。
-    const { sent } = await run({ args: { character: "nobody@1" } });
+    const { sent } = await run({ args: { character: "nobody" } });
     expect(sent[1]).toContain("You are General.");
     expect(sent[1]).not.toContain("You are Reviewer.");
   }, 40_000);
 
-  it("**没写版本号 → 拒绝**", async () => {
-    // 「同名最新」这回事在这套东西里哪儿都没有。
+  it("**只写 id 就接得上**：档案只有最新版，没有版本号可写", async () => {
     const { seen } = await run({ args: { character: "reviewer" } });
-    expect(results(seen)).toContain("HANDOFF_TARGET_UNAVAILABLE");
-    expect(results(seen)).toContain("id@version");
+    expect(results(seen)).toContain("handed off to reviewer");
   }, 40_000);
 
-  it("**接管不扩权：要这一次天花板之外的工具 → 拒绝**", async () => {
+  it("**接管不扩权：天花板之外的工具不给，接管照样成立**", async () => {
     /*
      * 换个人接着跑不该顺手把权限放宽——那样「接管」会变成一条绕过
-     * 天花板的路。
-     *
-     * 比的是**这一次 Run 的天花板**，不是上一个角色那份名单：角色是
-     * 默认值不是上限（「A character supplies defaults; it can only be
-     * narrowed」），而分册明说「旧角色的配置不再生效」。所以这里要一
-     * 件天花板上根本没有的工具。
+     * 天花板的路。比的是**这一次 Run 的天花板**：新角色要的工具和
+     * 它求交，天花板上没有的那件就是没有。
      */
     const { seen, sent } = await run({
-      args: { character: "reviewer@1" },
+      args: { character: "reviewer" },
       reviewerTools: ["deploy-to-prod"],
     });
-    expect(results(seen)).toContain("CHARACTER_ESCALATION");
-    // 原角色继续：名单没变。
-    expect(sent[1]).toContain('"write"');
+    expect(results(seen)).toContain("handed off to reviewer");
+    // 新角色那一轮拿不到天花板之外的工具。
+    expect(sent[1]).not.toContain('"deploy-to-prod"');
   }, 40_000);
 
   it("**闭集之外的过滤规则 → 拒绝,而且不换角色**", async () => {
     const { seen, sent } = await run({
-      args: { character: "reviewer@1", drop: ["everything"] },
+      args: { character: "reviewer", drop: ["everything"] },
     });
     expect(results(seen)).toContain("HANDOFF_FILTER_INVALID");
     expect(sent[1]).toContain('"write"');

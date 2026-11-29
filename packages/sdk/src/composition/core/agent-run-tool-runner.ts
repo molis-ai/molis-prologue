@@ -13,7 +13,7 @@ import { type ExactRef, createPrologueError, mintRef } from "../../kernel/core/i
 import { slotImpl } from "../../runtime/core/index.js";
 import { prepareHandoff } from "../../agent/core/index.js";
 import { sessionControlSurface, skillInvoker } from "./surfaces.js";
-import { skillToolsFor } from "../../agent/core/index.js";
+import { skillToolsPorts } from "../../agent/core/index.js";
 import { createSystemToolRunner } from "../../agent/core/index.js";
 import type { AfterWriteCheckAbout } from "../../agent/core/index.js";
 import { packToMessages } from "../../agent/core/index.js";
@@ -398,7 +398,7 @@ export function wireToolRunner(
        * 换个角色接着跑。
        *
        * **接管不扩权**：`prepareHandoff` 拿到的天花板就是这一次
-       * 冻住那份，新角色同样只能在它之内收紧。绑定预检走的是
+       * 冻住那份，新角色的偏好同样只和它求交。绑定可用性走的是
        * `character/profile` 那一套，不在这儿重写。
        *
        * 失败**只抛不改**：`character` 那个变量一个字节不动，原
@@ -406,25 +406,19 @@ export function wireToolRunner(
        */
       handOff: async ({ character: target, drop, why }) => {
         // 格式的主人是 character 模块。派子 Agent 点角色走的是同一份
-        // 解析——**两处各写一遍 `split("@")` 就会漂移**。
+        // 解析——两处各写一遍就会漂移。
         const to = parseCharacterRef(target);
         if (to === undefined) {
           throw createPrologueError(
             "HANDOFF_TARGET_UNAVAILABLE",
-            'A handoff target must be exact, as "id@version"; there is no "latest by name".',
+            "A handoff target must name a character by its id.",
           );
         }
         const receipt = prepareHandoff({
           from: runCells.character.ref,
           to,
           characters: {
-            usable: (ref: ExactRef<"character">) => {
-              try {
-                return characters.resolve(ref).state === "published";
-              } catch {
-                return false;
-              }
-            },
+            usable: (ref: ExactRef<"character">) => characters.list().some((one) => one.ref.id === ref.id),
             freeze: (one: Parameters<typeof characters.freeze>[0]) =>
               characters.freeze(one),
           },
@@ -482,7 +476,7 @@ export function wireToolRunner(
           // **单调读数**：墙钟往回跳一下就能让超时的脚本又「没超」。
           now: async () => (await scope.runtime.readClock()).monotonicMs,
         }),
-      ...skillToolsFor({ skills: skillSnapshot, frozen, autoSelect: config.skill.autoSelect, capabilities: () => systemTools.filter((tool) => tool.available).map((tool) => tool.name) }),
+      ...skillToolsPorts({ skills: skillSnapshot, frozen, capabilities: () => systemTools.filter((tool) => tool.available).map((tool) => tool.name) }),
       invokeSkill: skillInvoker({
         skills: skillSnapshot,
         assertRootTrusted: (ref, what) => workspace.assertTrusted(ref, what),

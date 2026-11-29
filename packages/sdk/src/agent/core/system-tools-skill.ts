@@ -21,7 +21,7 @@ export function findSkillsResult(
   }).then((found) => {
     if (found.length === 0) return "no skill in this run matches; none was selected";
     return found.map((one) => [
-      `${one.id}@${one.version} — ${one.label}`,
+      `${one.id} — ${one.label}`,
       one.description === undefined ? undefined : `  what: ${one.description}`,
       one.whenToUse === undefined ? undefined : `  when: ${one.whenToUse.join(" | ")}`,
       one.whenNotToUse === undefined ? undefined : `  not when: ${one.whenNotToUse.join(" | ")}`,
@@ -46,12 +46,12 @@ export function readSkillResult(
     ...(typeof args.part === "string" && args.part.length > 0 ? { part: args.part } : {}),
   }).then((result) => {
     const where = result.part.kind === "body" ? "body" : `${result.part.kind}:${result.part.path}`;
-    return `skill ${result.id}@${result.version} ${where}\n\n${result.text}`;
+    return `skill ${result.id} ${where}\n\n${result.text}`;
   });
 }
 
 /**
- * `invoke-skill` 的回执行：跑的是哪一版、谁点的、成没成、为什么选它。
+ * `invoke-skill` 的回执行：跑的是哪一份、谁点的、成没成、为什么选它。
  * **不带正文**——正文只在 `read-skill` 或内联展开那一处出现。
  */
 export function skillReceiptText(receipt: {

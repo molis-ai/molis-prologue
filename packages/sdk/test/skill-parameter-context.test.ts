@@ -44,33 +44,24 @@ const CHANGED_PARAMETERS = {
 
 const COMMIT: SkillManifest = {
   id: "commit",
-  version: 1,
   label: "Write a commit message",
-  shape: "bounded",
   tools: [],
   body: COMMIT_BODY,
-  autoSelectable: true,
   parameters: COMMIT_PARAMETERS,
 };
 
 const DIAGNOSE: SkillManifest = {
   id: "diagnose-fix",
-  version: 1,
   label: "Diagnose a problem",
-  shape: "bounded",
   tools: [],
   body: DIAGNOSE_BODY,
-  autoSelectable: true,
 };
 
 const MANUAL: SkillManifest = {
   id: "manual",
-  version: 1,
   label: "manual only",
-  shape: "bounded",
   tools: [],
   body: MANUAL_BODY,
-  autoSelectable: false,
   parameters: {
     type: "object",
     properties: { hidden: { type: "string" } },
@@ -80,12 +71,9 @@ const MANUAL: SkillManifest = {
 
 const OTHER: SkillManifest = {
   id: "other",
-  version: 1,
   label: "another auto skill",
-  shape: "bounded",
   tools: [],
   body: OTHER_BODY,
-  autoSelectable: true,
   parameters: {
     type: "object",
     properties: { unused: { type: "string" } },
@@ -95,12 +83,9 @@ const OTHER: SkillManifest = {
 
 const GATED: SkillManifest = {
   id: "gated",
-  version: 1,
   label: "needs a missing capability",
-  shape: "bounded",
   tools: [],
   body: GATED_BODY,
-  autoSelectable: true,
   requiresCapabilities: ["no-such-capability"],
   parameters: {
     type: "object",
@@ -269,8 +254,8 @@ function catalogTextOf(payload: Record<string, unknown>): string {
   return parts.join("\n");
 }
 
-function catalogSlice(catalog: string, id: string, version: number): string {
-  const start = `skill ${id}@${version}`;
+function catalogSlice(catalog: string, id: string): string {
+  const start = `skill ${id} (`;
   const index = catalog.indexOf(start);
   if (index < 0) {
     return "";
@@ -400,7 +385,7 @@ describe("Skill 调用前可见参数合同", () => {
       try {
         registerCatalog(runtime);
         const started = await startRun(runtime, protocol, {
-          skillNames: ["commit", "diagnose-fix", "manual"],
+          skillNames: ["commit", "diagnose-fix"],
           key: `meta-${protocol}`,
         });
         await waitTerminal(started.run);
@@ -408,27 +393,25 @@ describe("Skill 调用前可见参数合同", () => {
         expect(first).toEqual(expect.any(String));
         const payload = payloadOf(first as string);
         const catalog = catalogTextOf(payload);
-        const commit = catalogSlice(catalog, "commit", 1);
-        const diagnose = catalogSlice(catalog, "diagnose-fix", 1);
+        const commit = catalogSlice(catalog, "commit");
+        const diagnose = catalogSlice(catalog, "diagnose-fix");
 
-        expect(commit).toContain("commit@1");
-        expect(commit).toContain("bounded");
+        expect(commit).toContain("commit");
+        expect(commit).toContain("full-package");
         expect(commit).toContain("Write a commit message");
         expect(jsonValuesIn(commit)).toContainEqual(COMMIT_PARAMETERS);
 
-        expect(diagnose).toContain("diagnose-fix@1");
+        expect(diagnose).toContain("diagnose-fix");
         expect(diagnose).toContain("Diagnose a problem");
-        expect(diagnose).toMatch(/no parameters/i);
-        expect(diagnose).toMatch(/omit parameters|empty object/i);
         expect(
           jsonValuesIn(diagnose).filter(
             (value) => typeof value === "object" && value !== null && Object.keys(value as object).length > 0,
           ),
         ).toEqual([]);
 
-        expect(catalogSlice(catalog, "manual", 1)).toBe("");
-        expect(catalogSlice(catalog, "other", 1)).toBe("");
-        expect(catalogSlice(catalog, "gated", 1)).toBe("");
+        expect(catalogSlice(catalog, "manual")).toBe("");
+        expect(catalogSlice(catalog, "other")).toBe("");
+        expect(catalogSlice(catalog, "gated")).toBe("");
         expect(catalog).not.toContain("hidden");
         expect(catalog).not.toContain("unused");
         expect(catalog).not.toContain("blocked");
@@ -455,8 +438,8 @@ describe("Skill 调用前可见参数合同", () => {
       await waitTerminal(started.run);
       const first = probe.bodies?.[0] ?? probe.bodyText ?? "";
       const catalog = catalogTextOf(payloadOf(first));
-      expect(catalog).not.toContain("skill commit@1");
-      expect(catalog).not.toContain("skill diagnose-fix@1");
+      expect(catalog).not.toContain("skill commit");
+      expect(catalog).not.toContain("skill diagnose-fix");
       assertNoEarlyBodies(first);
       assertInvokeSkillContract(payloadOf(first));
     } finally {
@@ -470,7 +453,7 @@ describe("Skill 调用前可见参数合同", () => {
     const inner = createMemoryHost(
       {
         script: scriptFor(protocol, [
-          { kind: "call", name: "invoke-skill", args: { skill: "commit@1", mode: "inline", parameters: { target: "parser.ts", depth: { files: 3 } } } },
+          { kind: "call", name: "invoke-skill", args: { skill: "commit", mode: "inline", parameters: { target: "parser.ts", depth: { files: 3 } } } },
           { kind: "say", text: "收工" },
         ]),
       } as never,
@@ -508,7 +491,7 @@ describe("Skill 调用前可见参数合同", () => {
       expect(bodies.length).toBeGreaterThanOrEqual(2);
       for (const body of bodies) {
         const catalog = catalogTextOf(payloadOf(body));
-        const commit = catalogSlice(catalog, "commit", 1);
+        const commit = catalogSlice(catalog, "commit");
         expect(jsonValuesIn(commit)).toContainEqual(COMMIT_PARAMETERS);
         expect(commit).toContain("Write a commit message");
         expect(commit).not.toContain("changed label");
@@ -536,7 +519,7 @@ describe("Skill 调用前可见参数合同", () => {
       createMemoryHost(
         {
           script: scriptFor(protocol, [
-            { kind: "call", name: "invoke-skill", args: { skill: "diagnose-fix@1", mode: "inline" } },
+            { kind: "call", name: "invoke-skill", args: { skill: "diagnose-fix", mode: "inline" } },
             { kind: "say", text: "好" },
           ]),
         } as never,
@@ -549,8 +532,8 @@ describe("Skill 调用前可见参数合同", () => {
       const started = await startRun(runtime, protocol, { key: "empty-ok" });
       const seen = await waitTerminal(started.run);
       const first = probe.bodies?.[0] ?? "";
-      const diagnose = catalogSlice(catalogTextOf(payloadOf(first)), "diagnose-fix", 1);
-      expect(diagnose).toMatch(/no parameters/i);
+      const diagnose = catalogSlice(catalogTextOf(payloadOf(first)), "diagnose-fix");
+      expect(diagnose).toContain("Diagnose a problem");
       expect(first).not.toContain(DIAGNOSE_BODY);
       expect(resultText(seen)).toContain(DIAGNOSE_BODY);
       expect(resultText(seen)).not.toContain("SKILL_PARAMETERS_INVALID");
@@ -559,7 +542,7 @@ describe("Skill 调用前可见参数合同", () => {
     }
   }, 40_000);
 
-  it("**无 schema 的非空参数仍拒绝**", async () => {
+  it("**无 schema 也能带参数**，原样填进正文", async () => {
     const protocol: Protocol = "openai-compatible";
     const runtime = await agentRuntime(
       createMemoryHost({
@@ -567,7 +550,7 @@ describe("Skill 调用前可见参数合同", () => {
           {
             kind: "call",
             name: "invoke-skill",
-            args: { skill: "diagnose-fix@1", mode: "inline", parameters: { task: "fix it" } },
+            args: { skill: "diagnose-fix", mode: "inline", parameters: { task: "fix it" } },
           },
           { kind: "say", text: "好" },
         ]),
@@ -578,8 +561,8 @@ describe("Skill 调用前可见参数合同", () => {
       runtime.skills.register({ ...DIAGNOSE });
       const started = await startRun(runtime, protocol, { key: "empty-bad" });
       const text = resultText(await waitTerminal(started.run));
-      expect(text).toContain("SKILL_PARAMETERS_INVALID");
-      expect(text).not.toContain(DIAGNOSE_BODY);
+      expect(text).not.toContain("SKILL_PARAMETERS_INVALID");
+      expect(text).toContain(DIAGNOSE_BODY);
     } finally {
       await runtime.shutdown();
     }
@@ -593,7 +576,7 @@ describe("Skill 调用前可见参数合同", () => {
           {
             kind: "call",
             name: "invoke-skill",
-            args: { skill: "commit@1", mode: "inline", parameters: { depth: { files: 3 } } },
+            args: { skill: "commit", mode: "inline", parameters: { depth: { files: 3 } } },
           },
           { kind: "say", text: "好" },
         ]),

@@ -116,7 +116,6 @@ export {
 export {
   DEFAULT_DANGER_PATTERNS,
   DEFAULT_SKILL_DIRS,
-  assertIndexFrozen,
 } from "./skill/api/index.js";
 export {
   createUiControl,

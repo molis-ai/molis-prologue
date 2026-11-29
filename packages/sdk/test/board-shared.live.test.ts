@@ -54,8 +54,7 @@ afterEach(() => {
 describe("板上的负责人和进展落在真盘上", () => {
   it("**重启之后负责人和那几条进展都还在**", async () => {
     const first = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
-    const made = first.characters.create({ id: "worker", version: 1, name: "Worker", role: "does it" });
-    first.characters.publish(made.ref);
+    const made = first.characters.create({ id: "worker", name: "Worker", role: "does it" });
     const board = await first.boards.admit({
       nodes: [
         { id: "read", title: "read it", dependsOn: [], onFailure: "fail-dependents", assignee: made.ref },
@@ -86,10 +85,10 @@ describe("板上的负责人和进展落在真盘上", () => {
        * 的人得从头再查一遍。
        */
       expect(read?.state).toBe("running");
-      expect(read?.assignee?.id).toBe("worker@1");
+      expect(read?.assignee?.id).toBe("worker");
       expect(read?.reports).toHaveLength(1);
       expect(read?.reports[0]?.note).toBe("two callers found");
-      expect(read?.reports[0]?.by?.id).toBe("worker@1");
+      expect(read?.reports[0]?.by?.id).toBe("worker");
       expect(read?.reports[0]?.atMs).toBe(1_700_000_000_000);
       expect(back.version).toBe(reported.version);
       // 没派人的那一个**回来还是没派人**，不是被填上了什么。
@@ -162,18 +161,14 @@ describe.skipIf(KEY === undefined)("真实模型自己往板上拆图、报进�
     });
     const planner = runtime.characters.create({
       id: "planner",
-      version: 1,
       name: "Planner",
       role: "breaks work into steps and hands them out",
     });
-    runtime.characters.publish(planner.ref);
     const worker = runtime.characters.create({
       id: "worker",
-      version: 1,
       name: "Worker",
       role: "does one step at a time",
     });
-    runtime.characters.publish(worker.ref);
 
     const cred = await runtime.credentials.write({
       label: "minimax",
@@ -210,7 +205,7 @@ describe.skipIf(KEY === undefined)("真实模型自己往板上拆图、报进�
         "Use the board-plan tool right now with exactly these two nodes: " +
           'first {id: "read", title: "read the auth code", onFailure: "fail-dependents"}, ' +
           'second {id: "fix", title: "fix what read finds", dependsOn: ["read"], ' +
-          'onFailure: "block-for-human", assignee: "worker@1"}. ' +
+          'onFailure: "block-for-human", assignee: "worker"}. ' +
           'Use idempotencyKey "sprint-1". Do not reply with text before that tool call. ' +
           'After it returns, reply with just the word "planned".',
         planner.ref,
@@ -223,7 +218,7 @@ describe.skipIf(KEY === undefined)("真实模型自己往板上拆图、报进�
        */
       const onDisk = runtime.boards.get(mintRef("task-board", board));
       expect(onDisk.nodes.map((one) => one.id)).toEqual(["read", "fix"]);
-      expect(onDisk.nodes.find((one) => one.id === "fix")?.assignee?.id).toBe("worker@1");
+      expect(onDisk.nodes.find((one) => one.id === "fix")?.assignee?.id).toBe("worker");
       expect(onDisk.nodes.find((one) => one.id === "fix")?.dependsOn).toEqual(["read"]);
 
       /*
@@ -247,7 +242,7 @@ describe.skipIf(KEY === undefined)("真实模型自己往板上拆图、报进�
       expect(read?.reports).toHaveLength(1);
       expect(read?.reports[0]?.note).toContain("two callers");
       // **谁报的由引擎填。** 模型点不到这个字段，所以它冒充不了别人。
-      expect(read?.reports[0]?.by?.id).toBe("worker@1");
+      expect(read?.reports[0]?.by?.id).toBe("worker");
     } finally {
       await runtime.shutdown();
       rmSync(project, { recursive: true, force: true });

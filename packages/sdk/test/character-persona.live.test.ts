@@ -97,11 +97,9 @@ describe.skipIf(KEY === undefined)("档案的角色说明在真实模型上起�
     if (withRole) {
       const made = runtime.characters.create({
         id: "sentinel",
-        version: 1,
         name: "Sentinel",
         role: ROLE,
       });
-      runtime.characters.publish(made.ref);
       characterRef = made.ref;
     }
 
@@ -172,20 +170,16 @@ describe.skipIf(KEY === undefined)("档案的角色说明在真实模型上起�
 
     const first = runtime.characters.create({
       id: "sentinel",
-      version: 1,
       name: "Sentinel",
       role: ROLE,
       tools: ["hand-off"],
     });
-    runtime.characters.publish(first.ref);
     const second = runtime.characters.create({
       id: "quail",
-      version: 1,
       name: "Quail",
       role: HANDED_ROLE,
       tools: ["hand-off"],
     });
-    runtime.characters.publish(second.ref);
 
     const { run } = await runtime.startAgentRun({
       session,
@@ -196,7 +190,7 @@ describe.skipIf(KEY === undefined)("档案的角色说明在真实模型上起�
         messages: [
           {
             role: "user",
-            text: 'Use the hand-off tool right now, with character set to exactly "quail@1". Do not reply with text before that tool call. Once the hand-off has succeeded, tell me in one sentence what your own instructions tell you to do.',
+            text: 'Use the hand-off tool right now, with character set to exactly "quail". Do not reply with text before that tool call. Once the hand-off has succeeded, tell me in one sentence what your own instructions tell you to do.',
           },
         ],
       },
@@ -250,11 +244,9 @@ describe.skipIf(KEY === undefined)("档案的角色说明在真实模型上起�
     const grant = await runtime.workspace.authorize({ path: project });
     const made = runtime.characters.create({
       id: "sentinel",
-      version: 1,
       name: "Sentinel",
       role: ROLE,
     });
-    runtime.characters.publish(made.ref);
 
     const { run } = await runtime.startAgentRun({
       // A8：协作工具仅向绑定节点的 Run 开放，仍由真实模型选择并执行。
@@ -269,7 +261,7 @@ describe.skipIf(KEY === undefined)("档案的角色说明在真实模型上起�
             text:
               "Use the dispatch-subagent tool right now with exactly these arguments: " +
               'instruction "Say hello in one short sentence.", tools [], ' +
-              'idempotencyKey "child-1", character "sentinel@1". ' +
+              'idempotencyKey "child-1", character "sentinel". ' +
               'Do not reply with text before that tool call. After it returns, reply with just the word "relayed".',
           },
         ],
@@ -293,7 +285,7 @@ describe.skipIf(KEY === undefined)("档案的角色说明在真实模型上起�
     expect(end.type).toBe("completed");
     const relayed = results.join("\n");
     // 前提：它真的派出去了，而且点的是那份档案。
-    expect(relayed).toContain("subagent sentinel@1");
+    expect(relayed).toContain("subagent sentinel");
     // 正题：孩子的话里有那个词——**那份档案进了孩子的提示**。
     expect(relayed).toContain(SENTINEL);
   });

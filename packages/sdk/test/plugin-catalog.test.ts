@@ -81,38 +81,7 @@ describe("默认不后台拉取：调用次数为零", () => {
   });
 });
 
-describe("分支名一律拒绝", () => {
-  it("**来源写分支名 → 登记那一刻就拒,而且没登上**", () => {
-    const kit = bench();
-    const error = fail(() =>
-      kit.catalog.register({ id: "x", at: { kind: "git", repository: "r", commit: "main" } }),
-    );
-    expect(error.code).toBe("PLUGIN_CATALOG_INVALID");
-    // 等到列的时候再拒的话，它会先在界面上作为一个正常来源待着。
-    expect(kit.catalog.sources()).toEqual([]);
-    expect(kit.reads).toEqual([]);
-  });
-
-  it("**短 SHA 也不收**", () => {
-    const kit = bench();
-    expect(
-      fail(() => kit.catalog.register({ id: "x", at: { kind: "git", repository: "r", commit: "b1c2d3e" } }))
-        .safeMessage,
-    ).toContain("full commit sha");
-  });
-
-  it("**某一项写了分支名 → 整份失败,零草稿**", async () => {
-    const kit = bench({
-      drafts: [draft({ name: "ok" }), draft({ name: "loose", at: { kind: "git", repository: "r", commit: "main" } })],
-    });
-    kit.catalog.register(SOURCE);
-    const error = await failure(() => kit.catalog.refresh({ sourceId: "internal" }));
-    expect(error.code).toBe("PLUGIN_CATALOG_INVALID");
-    expect(error.safeMessage).toContain("loose");
-    // **零草稿**：来源钉死了不等于里面每一项都钉死了。
-    expect(kit.catalog.lastListing("internal")).toBeUndefined();
-  });
-
+describe("来源", () => {
   it("**本机目录来源可以**", () => {
     const kit = bench();
     kit.catalog.register({ id: "local", at: { kind: "directory", path: "packages" } });

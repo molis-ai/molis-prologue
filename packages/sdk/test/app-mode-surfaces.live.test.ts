@@ -82,8 +82,7 @@ it("a Character that binds the surface tools starts in workspace:app only while 
   try {
     const session = await f.runtime.sessions.create({ pack, executors: {} });
     // What an App publishes for one round: its role, bound to the tools that round may use.
-    const character = f.runtime.characters.create({ id: "assistant-round", version: 1, name: "Assistant", role: "Assistant", tools: [...APP_MODE_SURFACE_TOOLS] });
-    f.runtime.characters.publish(character.ref);
+    const character = f.runtime.characters.create({ id: "assistant-round", name: "Assistant", role: "Assistant", tools: [...APP_MODE_SURFACE_TOOLS] });
     const agent = (key: string) => ({ idempotencyKey: key, mode: "build" as const, toolNames: [...APP_MODE_SURFACE_TOOLS], characterRef: character.ref });
     await expect(f.runtime.startAgentRun({ session, workspace: "app", start: f.start(), agent: agent("bare") }))
       .rejects.toMatchObject({ code: "AGENT_START_INVALID" });

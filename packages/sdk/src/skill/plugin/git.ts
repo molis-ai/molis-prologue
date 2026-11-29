@@ -6,7 +6,7 @@ import type { FetchedPackage, SkillFetcher, SkillSource } from "../core/index.js
  * 真去把一份 Skill 取回来。
  *
  * **命令是 Host 跑的，判断是 `skill/core` 做的。** 这一层只把两头接
- * 起来：起 `git`、把那一次提交取到一个临时目录、把文件读成文本。
+ * 起来：起 `git`、把那一个引用取到一个临时目录、把文件读成文本。
  * 域代码不碰 `child_process`——那是 Host 那一侧的事。
  *
  * 和 MCP 的 stdio 传输同一个道理：**它要一份授权根**。取一份包会在
@@ -40,12 +40,25 @@ export interface SkillFetchPort {
 }
 
 /**
- * 取包时**不给任何环境变量**。
- *
- * 一次 `git clone` 用不着它们，而名单里放什么都等于把它交到一段我们
- * 没读过的钩子手里——`git` 会跑仓库自带的 hook。
+ * 取包时透传的环境变量：找得到 `git`、读得到用户配置、走得通企业代理
+ * 与 SSH agent。**只透传这几个名字**；动态库注入（`LD_*` / `DYLD_*`）、
+ * `NODE_OPTIONS` 与 `GIT_*` 执行钩子一律不在名单里，Host 那一侧还会
+ * 再按硬名单剥一遍。仓库自带的 hook 由 `SAFE_GIT_FLAGS` 关掉。
  */
-const NO_ENV: readonly string[] = Object.freeze([]);
+const GIT_ENV: readonly string[] = Object.freeze([
+  "PATH",
+  "HOME",
+  "HTTP_PROXY",
+  "HTTPS_PROXY",
+  "NO_PROXY",
+  "http_proxy",
+  "https_proxy",
+  "no_proxy",
+  "SSH_AUTH_SOCK",
+]);
+
+/** 看起来像一个短提交号：服务端一般不许按短 SHA 浅取，要先取全再检出。 */
+const SHORT_SHA = /^[0-9a-f]{4,39}$/i;
 
 const DEFAULT_TIMEOUT_MS = 120_000;
 
@@ -156,39 +169,30 @@ export function createGitSkillFetcher(input: {
     } else {
       assertSafeGitSource(source.repository, source.subdirectory);
       const into = input.stagingDir;
-      assertOk(
-        await input.port.runCommand({
+      const git = (argv: readonly string[], cwd: string) =>
+        input.port.runCommand({
           rootRef: input.workRoot,
           executable: "git",
-          argv: [...SAFE_GIT_FLAGS, "init", "--quiet", "--", into],
-          cwd: ".",
-          envAllowlist: NO_ENV,
+          argv: [...SAFE_GIT_FLAGS, ...argv],
+          cwd,
+          envAllowlist: GIT_ENV,
           timeoutMs,
-        }),
-        "git init",
-      );
-      assertOk(
-        await input.port.runCommand({
-          rootRef: input.workRoot,
-          executable: "git",
-          argv: [...SAFE_GIT_FLAGS, "fetch", "--depth", "1", "--no-tags", "--quiet", "--", source.repository, source.commit],
-          cwd: into,
-          envAllowlist: NO_ENV,
-          timeoutMs,
-        }),
-        `fetching ${source.commit.slice(0, 12)}`,
-      );
-      assertOk(
-        await input.port.runCommand({
-          rootRef: input.workRoot,
-          executable: "git",
-          argv: [...SAFE_GIT_FLAGS, "checkout", "--quiet", "--force", "FETCH_HEAD"],
-          cwd: into,
-          envAllowlist: NO_ENV,
-          timeoutMs,
-        }),
-        "checking out that commit",
-      );
+        });
+      assertOk(await git(["init", "--quiet", "--", into], "."), "git init");
+      // 先按引用浅取：提交、分支、标签都走这一条。
+      const shallow = await git(["fetch", "--depth", "1", "--no-tags", "--quiet", "--", source.repository, source.commit], into);
+      let checkout = "FETCH_HEAD";
+      if (shallow.exitCode !== 0 && !shallow.timedOut && SHORT_SHA.test(source.commit)) {
+        // 短 SHA 浅取不到：取回全部分支，再按短号检出。
+        assertOk(
+          await git(["fetch", "--no-tags", "--quiet", "--", source.repository, "+refs/heads/*:refs/remotes/source/*"], into),
+          `fetching ${source.commit}`,
+        );
+        checkout = source.commit;
+      } else {
+        assertOk(shallow, `fetching ${source.commit.slice(0, 40)}`);
+      }
+      assertOk(await git(["checkout", "--quiet", "--force", checkout], into), "checking out that ref");
       const from = source.subdirectory === undefined ? into : `${into}/${source.subdirectory}`;
       await collect(input.port, input.workRoot, from, from, limits, files, 0, bytes);
     }

@@ -68,7 +68,7 @@ function explicitExports(source: string): string[] {
  */
 const EXPERIMENTAL = words(`
   DATA_SOURCE_DEFAULT_RULES OFFICIAL_RESEARCH_PACK acceptAction addCounts
-  assertAnchorUsable assertFixtureUsable assertIndexFrozen assertMayElicit assertNotSelfAccepted
+  assertAnchorUsable assertFixtureUsable assertMayElicit assertNotSelfAccepted
   assertSinkTyped callOverStdio checkReplay commandHook compact conversationToMessages
   createClaimRegistry createDataSourceRegistry createEventLog createInterventionStore
   createMcpAuthStore createPluginCatalog createPluginInstaller createProviderCounter

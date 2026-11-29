@@ -104,12 +104,10 @@ async function boot(
     ? (() => {
         const ref = runtime.characters.create({
           id: "reviewer",
-          version: 1,
           name: "Reviewer",
           role: "asks the person",
           tools: ["ask-user"],
         }).ref;
-        runtime.characters.publish(ref);
         return ref;
       })()
     : undefined;
@@ -369,7 +367,7 @@ describe("AskUser：同一 Run 真停真续", () => {
       { character: true },
     );
     const event = await awaiting;
-    expect(event.origin?.character).toBe("reviewer@1");
+    expect(event.origin?.character).toBe("reviewer");
     expect(event.origin?.session).toEqual(expect.any(String));
     expect(event.origin?.run).toEqual(expect.any(String));
     await waitUntil(() => runtime.effects.pendings.hasLiveWaiter(event.pendingRef));

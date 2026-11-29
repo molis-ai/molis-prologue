@@ -1,11 +1,10 @@
-import { createPrologueError, fingerprintText, type ExactRef } from "../../kernel/core/index.js";
+import { fingerprintText, type ExactRef } from "../../kernel/core/index.js";
 import type { IgnoreRules } from "../../context/core/index.js";
 
 /**
  * 从约定目录发现出来的候选。
  *
- * **发现不等于登记。** 这里出来的东西还没有版本、没有权限，
- * 真正登记仍走定义册。
+ * **发现不等于登记。** 这里出来的东西还没有权限，真正登记仍走定义册。
  */
 export interface SkillCandidate {
   /** 相对授权根的路径。 */
@@ -17,7 +16,7 @@ export interface SkillCandidate {
 
 export interface DiscoveryIndex {
   readonly candidates: readonly SkillCandidate[];
-  /** **本 Run 冻住。** 冻住之后不换——中途换目录会让模型看到的可选项漂移。 */
+  /** 这一次扫出来的指纹。进行中的 Run 用的是开跑那一刻的定义快照，不跟着改。 */
   readonly fingerprint: string;
 }
 
@@ -105,21 +104,6 @@ function summaryFrom(text: string, maxSummaryChars: number): string {
     }
   }
   return "";
-}
-
-/**
- * 冻住的目录不换。
- *
- * 本 Run 拿到一份指纹之后，再扫出来的目录若不一致，**用旧的**——
- * 中途换目录会让模型看到的可选项漂移，而它以为还是同一批。
- */
-export function assertIndexFrozen(frozen: DiscoveryIndex, fresh: DiscoveryIndex): void {
-  if (frozen.fingerprint !== fresh.fingerprint) {
-    throw createPrologueError(
-      "SKILL_DISCOVERY_INVALID",
-      "The skill directory changed during this run; the frozen index is still in force.",
-    );
-  }
 }
 
 /**

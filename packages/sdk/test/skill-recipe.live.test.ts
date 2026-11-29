@@ -37,7 +37,7 @@ async function run(options: {
     host: createMemoryHost({
       script: {
         turns: [
-          calls("invoke-skill", { skill: "batch@1", mode: options.mode ?? "inline" }),
+          calls("invoke-skill", { skill: "batch", mode: options.mode ?? "inline" }),
           says("收工"),
         ],
       },
@@ -53,9 +53,7 @@ async function run(options: {
   const grant = await runtime.workspace.authorize({ path: "/project" });
   runtime.skills.register({
     id: "batch",
-    version: 1,
     label: "read those two",
-    shape: "bounded",
     tools: [...(options.tools ?? ["read"])],
     recipe: options.recipe,
   });
@@ -154,23 +152,21 @@ describe("有限配方真的跑起来", () => {
 });
 
 describe("登记时就查配方", () => {
-  it("**`full-package` 带配方登记不上**", async () => {
+  it("**带配方的就是有限 Skill：形状由清单推出**", async () => {
     const runtime = await createRuntime({
       app: APP,
       host: createMemoryHost({} as never),
       preset: "local-agent",
     });
     try {
-      expect(() =>
-        runtime.skills.register({
-          id: "x",
-          version: 1,
-          label: "x",
-          shape: "full-package",
-          tools: ["read"],
-          recipe: TWO,
-        }),
-      ).toThrow(/only a bounded skill/);
+      // 形状由清单推出：带配方就是有限 Skill，不用手写 shape。
+      runtime.skills.register({
+        id: "x",
+        label: "x",
+        tools: ["read"],
+        recipe: TWO,
+      });
+      expect(runtime.skills.catalog({ capabilities: [] }).entries.find((one) => one.id === "x")?.shape).toBe("bounded");
     } finally {
       await runtime.shutdown();
     }
@@ -187,9 +183,7 @@ describe("登记时就查配方", () => {
       const bad = (recipe: Recipe) => () =>
         runtime.skills.register({
           id: `x${Math.random()}`.replace(".", ""),
-          version: 1,
           label: "x",
-          shape: "bounded",
           tools: ["read"],
           recipe,
         });
@@ -216,7 +210,7 @@ describe("登记时就查配方", () => {
       app: APP,
       host: createMemoryHost({
         script: {
-          turns: [calls("invoke-skill", { skill: "plain@1", mode: "inline" }), says("好")],
+          turns: [calls("invoke-skill", { skill: "plain", mode: "inline" }), says("好")],
         },
         files: {},
       } as never),
@@ -231,9 +225,7 @@ describe("登记时就查配方", () => {
       const grant = await runtime.workspace.authorize({ path: "/project" });
       runtime.skills.register({
         id: "plain",
-        version: 1,
         label: "plain",
-        shape: "bounded",
         tools: [],
         body: "把这段正文原样给我",
       });

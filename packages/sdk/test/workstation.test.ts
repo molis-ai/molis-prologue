@@ -409,7 +409,6 @@ describe("投递", () => {
 describe("Character", () => {
   const explorer = {
     id: "explorer",
-    version: 1,
     name: "Explorer",
     role: "reads",
     tools: ["read", "search"],
@@ -424,22 +423,18 @@ describe("Character", () => {
     expect(frozen.memoryPolicy).toEqual({ recall: false, write: false });
   });
 
-  it("档案只能收紧：要的工具比天花板宽是扩权尝试", async () => {
+  it("档案只能收紧：要的工具比天花板宽时只给天花板里有的", async () => {
     const characters = createCharacterRegistry();
     const greedy = characters.create({ ...explorer, id: "greedy", tools: ["read", "run-command"] });
-    characters.publish(greedy.ref);
-    const error = sync(() =>
-      characters.freeze({
-        ref: greedy.ref,
-        ceilingTools: ["read", "search"],
-        ceilingSandbox: "workspace-write",
-      }),
-    );
-    expect(error.code).toBe("CHARACTER_ESCALATION");
-    expect(error.message).toContain("can only be narrowed");
+    const frozen = characters.freeze({
+      ref: greedy.ref,
+      ceilingTools: ["read", "search"],
+      ceilingSandbox: "workspace-write",
+    });
+    expect(frozen.tools).toEqual(["read"]);
   });
 
-  it("不能靠档案扩大沙箱", async () => {
+  it("不能靠档案扩大沙箱：宽的夹到天花板", async () => {
     const characters = createCharacterRegistry();
     const wide = characters.create({
       ...explorer,
@@ -447,18 +442,13 @@ describe("Character", () => {
       tools: ["read"],
       posture: { sandbox: "danger-full-access" },
     });
-    characters.publish(wide.ref);
-    const error = sync(() =>
-      characters.freeze({ ref: wide.ref, ceilingTools: ["read"], ceilingSandbox: "workspace-write" }),
-    );
-    expect(error.code).toBe("CHARACTER_ESCALATION");
-    expect(error.message).toContain("cannot widen");
+    const frozen = characters.freeze({ ref: wide.ref, ceilingTools: ["read"], ceilingSandbox: "workspace-write" });
+    expect(frozen.posture?.sandbox).toBe("workspace-write");
   });
 
   it("档案比天花板窄时就用窄的", async () => {
     const characters = createCharacterRegistry();
     const character = characters.create(explorer);
-    characters.publish(character.ref);
     const frozen = characters.freeze({
       ref: character.ref,
       ceilingTools: ["read", "search", "write"],
@@ -468,14 +458,10 @@ describe("Character", () => {
     expect([...frozen.tools].sort()).toEqual(["read", "search"]);
   });
 
-  it("草案不能用，只有已发布的能冻住", async () => {
+  it("登记之后立刻能冻住：没有草稿/发布两步", async () => {
     const characters = createCharacterRegistry();
     const character = characters.create(explorer);
-    expect(
-      sync(() =>
-        characters.freeze({ ref: character.ref, ceilingTools: ["read"], ceilingSandbox: "read-only" }),
-      ).message,
-    ).toContain("draft");
+    expect(characters.freeze({ ref: character.ref, ceilingTools: ["read"], ceilingSandbox: "read-only" }).name).toBe("Explorer");
   });
 
   it("内置目录 App 可以整份关掉", async () => {
@@ -486,7 +472,6 @@ describe("Character", () => {
   it("注销之后已经冻住的那份不受影响", async () => {
     const characters = createCharacterRegistry();
     const character = characters.create(explorer);
-    characters.publish(character.ref);
     const frozen = characters.freeze({
       ref: character.ref,
       ceilingTools: ["read", "search"],
