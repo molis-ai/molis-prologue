@@ -25,7 +25,7 @@
 | #155 | `LeavePlanTicket`；`DomainRegistrar.revoke(pluginId)` → `withdraw(pluginId)`；`leavePlan()` 不再收 ticket / `currentPlanFingerprint` / `currentPolicyFingerprint`，现为 `leavePlan({ limits? })` |
 | #159 | `createCircuitBreaker`、`DEFAULT_BREAKER_LIMITS`、`BreakerLimits`、`CircuitBreaker`、`Trip`、`TripReason`；`config.agent.breaker` → `config.agent.repeatNotice`；`circuit-tripped` 事件、`RunState "circuit-tripped"`、`TerminalOutcome "tripped"` → 非终态事件 `repeat-noticed { kind, count, tool? }` |
 | #161 | `assertShapeUnchanged`；两处类型上的 `shapeFingerprint` |
-| 本 PR（记忆） | `MemoryPromotionLatch` → `MemoryPromotionPolicy`（`{ policy, version, decide, onPromoted? }`，删 `undo`）；删 `MemoryPromotionPreparation`、`MemoryPromotionApplied`、`MemoryPromotionReceipt`、`MemoryPromotionPendingError`；删 `CandidateDecisionReceipt`、`CandidateBox.reconcileDecision`、候选态 `"cancelled"`；删 `verifyPurgeCoverage`（`bindMemory()`、`NodeRecoveryInspection`、`NodeRecoveryMaintenance` 三处）与 `MemoryPurgeCoverageInput` / `MemoryPurgeCoveragePage`；`MemoryPolicyAction` 改为 `"read" \| "write" \| "approve"`（矩阵 `actions` / `deniedActions` 要改写）；`MemoryAuthorizationRequest.action` 随之为三值；删矩阵 `read.unclassifiedModes`；`memoryKeywords(text, maxKeywords?)` |
+| #166 | `MemoryPromotionLatch` → `MemoryPromotionPolicy`（`{ policy, version, decide, onPromoted? }`，删 `undo`）；删 `MemoryPromotionPreparation`、`MemoryPromotionApplied`、`MemoryPromotionReceipt`、`MemoryPromotionPendingError`；删 `CandidateDecisionReceipt`、`CandidateBox.reconcileDecision`、候选态 `"cancelled"`；删 `verifyPurgeCoverage`（`bindMemory()`、`NodeRecoveryInspection`、`NodeRecoveryMaintenance` 三处）与 `MemoryPurgeCoverageInput` / `MemoryPurgeCoveragePage`；`MemoryPolicyAction` 改为 `"read" \| "write" \| "approve"`（矩阵 `actions` / `deniedActions` 要改写）；`MemoryAuthorizationRequest.action` 随之为三值；删矩阵 `read.unclassifiedModes`；`memoryKeywords(text, maxKeywords?)` |
 | 本 PR（插件 / 场景包 / 工具） | `PackSource` → `PackageSource`（`{ kind: "inline" \| "directory" \| "git", … }`，git 用 `ref`）；`ToolContribution` → `ContributedTool`（`{ registration: ToolRegistration, executor }`）；`ScanVerdict` 与 `InstallDeps.scan`；`ToolIdempotency` → `ToolRegistration.idempotent?: boolean`；`ToolRegistration.version`、`ToolCallRequest.version`、`ToolCatalog.get(name, version)` 的第二参、`ToolCatalog.tombstone`；`PluginManifest.version`、`ScenarioPack.version`、`InstalledPlugin.version`、`InstalledPack.version`；`PackNeeds.executors`、`PackTool.optional`；`McpToolSpec.shapeFingerprint`、`fingerprintShape`；`permissionUnion` 返回 `PermissionSummary`（多 `contributedTools`）；`PackRoster.plannedBy` 可能为 `undefined` |
 | #162 | `CharacterState`、`CharacterRegistry.publish`、`MAX_SKILL_BODY_CHARS`（改为可配 `maxBodyChars?`）、`assertIndexFrozen`、`assertPinnedSource` → `assertSkillSource`；`freeze` / `prepareHandoff` 不再收 `knownTools`；Skill / Character 及其引用上的 `version`，角色的 `state` / `memoryPolicy`，Skill 的 `autoSelectable` / `shape` / `fingerprint` / `forAutoSelection`；`SkillResource.kind` 改为任意字符串；`persona` 改为可选 |
 
@@ -40,7 +40,7 @@ App 若按错误码分支，要改：
 | #154 | `AGENT_INPUT_REF_REJECTED` |
 | #155 | `AGENT_LEAVE_PLAN_STALE` |
 | #161 | `MCP_SHAPE_DRIFTED` |
-| 本 PR（记忆） | `MEMORY_PROMOTION_RECORD_PENDING` |
+| #166 | `MEMORY_PROMOTION_RECORD_PENDING` |
 | #162 | `SKILL_VERSION_REQUIRED`、`SKILL_PERMISSION_ESCALATION`、`SKILL_DISCOVERY_INVALID`、`SKILL_SCAN_REJECTED`、`CHARACTER_ESCALATION`、`CHARACTER_BINDING_UNAVAILABLE`；`SKILL_SOURCE_NOT_PINNED` → `SKILL_SOURCE_INVALID` |
 
 ### 新增的必填参数
@@ -114,7 +114,7 @@ App 若按错误码分支，要改：
     - 私有仓库请用 HTTPS（`SSH_AUTH_SOCK` 仍被 Host 拦）。
     - 私网、链路本地、云元数据地址报 `NETWORK_TARGET_DENIED`，git 不会启动。
 
-### 记忆（本 PR）
+### 记忆（#166）
 
 19. **授权请求带细粒度 `operation`。** `MemoryAuthorizationRequest` 除三值 `action` 外带 `operation: MemoryOperation`（`save`（有 `before` 时为编辑）/ `propose` / `accept` / `promote` / `read` / `manage-read` / `delete`）。删除从不被矩阵拦，只由 App authority 决定；要只拒删除，按 `operation === "delete"` 判断。`manual` 预设因 `write` 涵盖提议而允许 propose；`deniedActions: ["read"]` 同时关掉管理读。
 20. **清除的不存在结果分清。** 只有调用方点名的 scope/owner 上保留了已清除墓碑才回 `already-absent`（成功）；点名身份上什么都没有回 `STORAGE_NOT_FOUND`；本 Runtime 已在别的 scope/owner 下见过这条时回 `MEMORY_SCOPE_DENIED`。不点名身份、条目已不在时仍幂等成功。
@@ -164,7 +164,7 @@ App 若按错误码分支，要改：
 - `AuditKind "tool-names-ignored"`、`edit` 的 `replaceAll?`。
 - `StructuredMode "auto"`、`strict?`、`JsonSchema` 索引签名、可选 `formatVersion`。
 - `SkillReceipt.contentFingerprint`、Skill 安装结果 `warnings`、`maxBodyChars?`。
-- 记忆（本 PR）：`MemoryOperation`、`MemoryAuthorizationRequest.operation`、`MemoryPromoted`、`MemoryPromotionPolicy.onPromoted?`、`MemoryPolicyLimits.maxKeywords`。
+- 记忆（#166）：`MemoryOperation`、`MemoryAuthorizationRequest.operation`、`MemoryPromoted`、`MemoryPromotionPolicy.onPromoted?`、`MemoryPolicyLimits.maxKeywords`。
 - 插件 / 场景包 / 工具（本 PR）：`createRuntime({ packResolver })`、`PackResolver`、`PackResolution`；`AuditKind "pack-restore-failed"`；`PermissionSummary.contributedTools`（贡献的工具及各自副作用种类，给安装征求同意用）；`PluginManifest.name?` / `official?`、`ScenarioPack.name?` / `official?` / `source?: PackageSource`；`PluginSource.digest?`。
 
 ## D. 注意事项
