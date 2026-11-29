@@ -130,8 +130,8 @@ SDK 的执行笼子只用于硬守**不可退让的五条安全底线**（永不
 - **授权默认长期有效、行为即授权与跨时间收口（Permanent-by-Default & Action-as-Grant）**：
   - 除用户显式点选「仅允许本次（`once`）」或手动撤销（须即时触发 `onRevoked` 阻断后续业务写盘，零后续写入）外，所有已授予权限与用户自然意图行为（OS 选目录、安装/启用插件、点选工作区读写或离开 Plan 态、添加 MCP / 完成 OAuth、批准站点或桌面应用等）一律**默认长期有效并持久化落盘**，跨 Run、跨会话、跨重启、跨升级与同 UUID 卸载重装均不清理、不设人工审批 TTL 倒计时、不因无关环境/inode/分支/可选参数变化而自动作废；`PluginInstaller.disable()` / `uninstall()` 仅撤下运行时执行注册，严禁向权限层发出撤销用户长期授权的指令。
   - 跨时间/持久/延迟执行（队列、停泊等待、后台任务、跨回合编排与记住规则）严禁各模块私自维护授权快照、TTL、版本/inode 指纹或重校验状态机，统一收敛为对接消费 App `UnifiedPermissionService` 的极薄 `check / recordGrant / onRevoked` 回调契约。
-- **唯一 UUID 身份、去插件版本与去运行时 Schema 硬锁（UUID-Only & Versionless）**：
-  - 插件、场景包、技能、角色与工具均不设强制版本号（SemVer / 整数版本）与反向域名命名空间锁，统一以唯一 `id`（UUID）识别身份并允许同名展示；插件升级视作安装带新 UUID 的新插件（取消原地升级/回滚引擎；确需承接旧数据时，由消费 App 按需通过可选 `supersedes` 关联提供轻量迁移辅助，旧库留作备份），同 UUID 卸载重装平滑续用既有长期授权；SDK 与 Host **零运行期/安装期签名校验、发布者信任分级、强制摘要或内容扫描硬拒门**（签名属于未来插件市场独立服务）。
+- **唯一 UUID 身份、去插件/技能/角色版本与去运行时 Schema 硬锁（UUID-Only & Versionless）**：
+  - 插件、场景包、技能（`skill/`）、角色（`character/`）与工具均**彻底去除版本号概念**（取消 SemVer、整数 `version`、`id@version` 键与草稿/发布双态锁）与反向域名命名空间锁，统一以唯一 `id`（UUID）识别身份并允许同名展示；**技能与角色永远只留用最新版、保存即生效，防止被乱改统一交由消费 App 权限层配置「谁能修改」而非多版本锁**；插件升级视作安装带新 UUID 的新插件（取消原地升级/回滚引擎；确需承接旧数据时，由消费 App 按需通过可选 `supersedes` 关联提供轻量迁移辅助，旧库留作备份），同 UUID 卸载重装平滑续用既有长期授权；SDK 与 Host **零运行期/安装期签名校验、发布者信任分级、强制摘要或内容扫描硬拒门**（签名属于未来插件市场独立服务）。
   - 禁止在运行期堆砌无意义的 Schema 与格式版本硬锁（移除系统工具 `additionalProperties: false`、16 关键字白名单、`MCP_SHAPE_DRIFTED` 漂移硬拒、持久化事件 `strictFields` 及刚性 `schemaVersion`/`formatVersion` 拒读），字段读取默认宽容并忽略未知扩展键（仅保留 Tauri Rust↔TS IPC 握手二进制不匹配防护）。
 - **反对过度分类、平行抽象、重复存储与冗余模式（No Artificial Tiers / Modes / Duplicate Storage）**：
   - 禁止按来源或官方性切分插件/包运行时层级（`plugin/`、`scenario-pack/`、`skill/` 共享一套 `PackageSource` + `ToolRegistration`，最多带只读展示标签如 `official`，零行为差异）；
