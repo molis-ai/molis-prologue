@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -79,6 +79,47 @@ describe("忽略规则真正参与", () => {
      */
     expect(failure?.code).toBe("WORKSPACE_PATH_HIDDEN");
     expect(failure?.safeMessage.length).toBeGreaterThan(10);
+  });
+
+  it("真私钥、真 `.env`、`.ssh` 读不到；模板、公钥、credentials 源码照常能读能改", async () => {
+    const at = project();
+    mkdirSync(join(at, ".ssh"));
+    writeFileSync(join(at, ".ssh", "id_rsa"), "-----BEGIN OPENSSH PRIVATE KEY-----\n");
+    mkdirSync(join(at, "keys"));
+    writeFileSync(join(at, "keys", "id_ed25519"), "-----BEGIN OPENSSH PRIVATE KEY-----\n");
+    writeFileSync(join(at, "keys", "id_ed25519.pub"), "ssh-ed25519 AAAA public\n");
+    writeFileSync(join(at, ".env.local"), "SECRET_TOKEN=must-not-be-seen\n");
+    for (const name of [".env.example", ".env.sample", ".env.template"]) {
+      writeFileSync(join(at, name), "API_KEY=\n");
+    }
+    mkdirSync(join(at, "src", "credentials"), { recursive: true });
+    writeFileSync(join(at, "src", "credentials", "store.ts"), "export const store = 1;\n");
+    const runtime = await createRuntime({
+      app: { appId: "prologue.harness", appVersion: "0.1.0" },
+      host: testNodeHost(),
+      preset: "local-agent",
+      network: { model: true },
+      posture: { sandbox: "workspace-write" },
+      rules: [{ source: "user", effect: "allow", kinds: ["mutate-local"] }],
+    });
+    try {
+      const grant = await runtime.workspace.authorize({ path: at });
+      const read = runtime.workspace.reader(grant.ref, runtime.workspace.ignoreFor(grant.ref));
+      for (const path of [".env", ".env.local", ".ssh/id_rsa", "keys/id_ed25519"]) {
+        await expect(read.read({ path }), path).rejects.toMatchObject({ code: "WORKSPACE_PATH_HIDDEN" });
+      }
+      for (const path of [".env.example", ".env.sample", ".env.template", "src/credentials/store.ts", "keys/id_ed25519.pub"]) {
+        await expect(read.read({ path }), path).resolves.toMatchObject({ text: expect.any(String) });
+      }
+      const mutator = runtime.createMutator({ rootRef: grant.ref, mode: "build" });
+      for (const [path, nextText] of [[".env.example", "API_KEY=\nREGION=\n"], ["src/credentials/store.ts", "export const store = 2;\n"]] as const) {
+        const plan = await mutator.preparePatch({ path, nextText });
+        await mutator.applyPatch(plan, await runtime.readClock());
+        expect(readFileSync(join(at, path), "utf8")).toBe(nextText);
+      }
+    } finally {
+      await runtime.shutdown();
+    }
   });
 
   it("被忽略的目录里的东西，检索也不回", async () => {

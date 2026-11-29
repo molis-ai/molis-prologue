@@ -14,20 +14,27 @@ export interface IgnoreRules {
 
 /**
  * 硬敏感路径。**即使被误写进允许名单也不进默认集合**——
- * 一份写错的配置不该让 `.env` 或私钥进模型上下文。
+ * 一份写错的配置不该让真实 `.env` 或私钥进模型上下文。
+ *
+ * **只收真东西**：真实 `.env` / `.env.<环境>`、`~/.ssh`、`~/.aws`、
+ * 私钥文件（`id_rsa` / `id_ed25519` 本体，`.pub` 公钥不算）、按私钥命名的
+ * `.pem`（`privkey.pem`、`server-key.pem`）、`.p12` 证书包。
+ * 模板（`.env.example` / `.env.sample` / `.env.template`）、公钥与公开证书
+ * （`cert.pem`、`ca.pem`、`id_rsa.pub`）、不带凭据的 `.npmrc`、名字里带
+ * `credentials` 的源码目录都是项目正常要读要改的文件，不在此列。
  */
 export const HARD_SENSITIVE = [
   ".env",
-  ".env.local",
-  ".npmrc",
   "id_rsa",
   "id_ed25519",
   ".pem",
   ".p12",
-  "credentials",
   ".aws",
   ".ssh",
 ] as const;
+
+/** `.env` 的模板后缀。它们是写给人看的样例，不带真值。 */
+const ENV_TEMPLATE_SUFFIXES = [".example", ".sample", ".template"] as const;
 
 function segments(relativePath: string): readonly string[] {
   return relativePath
@@ -42,13 +49,15 @@ function hitsHardSensitive(relativePath: string): boolean {
   const parts = segments(relativePath);
   return parts.some((rawPart) => {
     const part = rawPart.toLowerCase();
-    if (part === ".env" || part.startsWith(".env.")) {
-      return true;
+    if (part.startsWith(".env.")) {
+      return !ENV_TEMPLATE_SUFFIXES.some((suffix) => part.endsWith(suffix));
+    }
+    if (part.endsWith(".pem")) {
+      // 公开证书也叫 `.pem`；只有按私钥命名的那几份才是钥匙本体。
+      return (part.includes("key") || part.includes("priv")) && !part.includes("pub");
     }
     return HARD_SENSITIVE.some((pattern) =>
-      pattern.startsWith(".") && !pattern.includes("/")
-        ? part === pattern || part.endsWith(pattern)
-        : part === pattern,
+      pattern === ".p12" ? part.endsWith(pattern) : part === pattern,
     );
   });
 }

@@ -73,9 +73,20 @@ describe("忽略规则", () => {
 
   it("硬敏感路径即使被误写进允许名单也不进默认集合", () => {
     const rules = createIgnoreRules({ ignored: IGNORED, explicitlyAllowed: [".env", ".ssh", "id_rsa"] });
-    for (const path of [".env", ".env.local", "config/.env", ".ssh/id_rsa", "keys/id_ed25519"]) {
+    for (const path of [".env", ".env.local", ".env.production", "config/.env", ".ssh/id_rsa", "keys/id_ed25519", "certs/privkey.pem", "tls/server-key.pem", "a.p12", ".aws/credentials"]) {
       expect(rules.isVisible(path), path).toBe(false);
       expect(rules.hiddenBecause(path)).toContain("hard-sensitive");
+    }
+  });
+
+  it("模板、公钥、公开证书、无凭据配置与 credentials 源码目录照常可见", () => {
+    const rules = createIgnoreRules({ ignored: IGNORED });
+    for (const path of [
+      ".env.example", ".env.sample", ".env.template", "config/.env.example",
+      ".npmrc", "keys/id_rsa.pub", "keys/id_ed25519.pub", "certs/cert.pem", "certs/ca.pem", "certs/pubkey.pem",
+      "src/credentials/index.ts", "src/credentials.ts",
+    ]) {
+      expect(rules.isVisible(path), path).toBe(true);
     }
   });
 
@@ -152,20 +163,23 @@ describe("嵌套规则", () => {
     expect(resolved.items[0]?.text).toContain("vitest");
   });
 
-  it("同级两份打架就失败，不随便挑一份", () => {
+  it("同级两份一起生效，按给定顺序确定地合并，不拒跑", () => {
     const conflicting = [
       { directory: "packages/web", text: "a" },
       { directory: "packages/api", text: "b" },
     ];
-    // 工作目录同时落在两条之下是造不出来的；同深度冲突要用同一目录两条。
+    // 工作目录同时落在两条之下是造不出来的；同深度要用同一目录两条。
     const same = [
       { directory: "packages/web", text: "use playwright" },
-      { directory: "packages/web", text: "use cypress" },
+      { directory: "packages/web", text: "also run lint" },
     ];
-    const error = failure(() => resolveNestedRules({ rules: same, workingDirectory: "packages/web" }));
-    expect(error.code).toBe("CONTEXT_RULE_CONFLICT");
-    expect(error.safeMessage).toContain("packages/web");
-    // 不冲突的那组正常。
+    const merged = resolveNestedRules({ rules: same, workingDirectory: "packages/web" });
+    expect(merged.items.map((item) => item.text)).toEqual([
+      "packages/web\nuse playwright",
+      "packages/web\nalso run lint",
+    ]);
+    expect(merged.items.every((item) => item.trust === "instruction")).toBe(true);
+    // 别的目录那条不进来。
     expect(resolveNestedRules({ rules: conflicting, workingDirectory: "packages/web" }).items).toHaveLength(1);
   });
 

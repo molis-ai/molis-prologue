@@ -1,5 +1,7 @@
 # 自动记忆提炼：门闩由 App 定，模型不得自批；召回正文当外来数据，伪标记中和
 
+> **2026-11-29 更正（`C-03`，[瘦身合同](slimming-batch-113.md)）**：伪标记中和（`neutralizeFakeMarkers`）已删除——它改写源码正文里的 `<system>` / `[diagnostics]`。数据档仍以带来源的 JSON 数据块送达、从不进 `system`，底线 #5 由包装守住，不靠改字。下文第 2 条及相关证据为历史记录。
+
 > 状态：done（2026-09-30）。队列项：[提炼](../product/requirements/modules/memory/extract.md)「应有自动管道」与[来源与权限](../product/requirements/kernel/context/untrusted.md)由应有落地；来源是 2026-09-30 对照别家 harness 的第 14 项。
 
 ## 完成后能做什么
