@@ -30,7 +30,6 @@ export {
   type McpRequestGuardLease,
 } from "./lifecycle.js";
 export {
-  assertShapeUnchanged,
   fingerprintShape,
   prepareMcpCall,
   redactMcpError,

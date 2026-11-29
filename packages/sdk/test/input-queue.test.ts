@@ -428,6 +428,25 @@ describe("身份与键", () => {
     }
   });
 
+  it("收的时候和读回来时是同一条片段规则：收下的键和指向都读得回来，收不下的零变化、之后照常读写", async () => {
+    const inner = createMemoryHost({ script: { turns: [says("first")] } });
+    const { runtime, session } = await boot(inner);
+    try {
+      for (const bad of ["has space", "路径", "a/b", "", ".hidden"]) {
+        expect((await caughtAsync(() => session.queueInput({ text: "x", key: bad })))?.code).toBe("SESSION_INPUT_INVALID");
+        expect((await caughtAsync(() => session.queueInput({ text: "x", about: bad })))?.code).toBe("SESSION_INPUT_INVALID");
+      }
+      const accepted = await session.queueInput({ text: "keyed", key: "Signup.1~a_b-c", about: "about.2" });
+      const read = await session.inputQueue();
+      expect(read.queued.map((one) => [one.inputId, one.key, one.about])).toEqual([[accepted.inputId, "Signup.1~a_b-c", "about.2"]]);
+      expect(await session.queueInput({ text: "keyed", key: "Signup.1~a_b-c", about: "about.2" })).toEqual({ inputId: accepted.inputId, replayed: true });
+      await session.queueInput({ text: "later" });
+      expect((await session.inputQueue()).queued).toHaveLength(2);
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
   it("交来的不合法零变化；App 直接交来的满了就拒，一跑留下的不受它挡", async () => {
     const inner = createMemoryHost({ script: { turns: [says("first")] } });
     const { runtime, session, start } = await boot(hangGeneration(inner, 1), { session: { maxQueuedInputs: 1 } });

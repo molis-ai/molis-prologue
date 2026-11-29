@@ -47,12 +47,13 @@ it("REFRESH-01 REFRESH-02: stdio discovery changes all control planes without re
     expect(events().filter(event => event.method === "initialize")).toHaveLength(1);
     expect(events().filter(event => event.method === "process-start")).toHaveLength(1);
     expect(events().filter(event => event.method === "tools/call")).toHaveLength(1);
-    await expect(invoke(old, "echo", { text: "stale" })).rejects.toMatchObject({ code: "MCP_SHAPE_DRIFTED" });
-    await expect(invoke(old, "obsolete", { text: "removed" })).rejects.toMatchObject({ code: "MCP_SHAPE_DRIFTED" });
+    // An invoker frozen before the refresh is not refused locally: its arguments pass through and the server decides.
+    expect(JSON.stringify(await invoke(old, "echo", { text: "stale" }))).toContain("stale");
+    expect(events().filter(event => event.method === "tools/call")).toHaveLength(2);
     rmSync(hold); expect(JSON.stringify(await pending)).toContain("in-flight");
     runtime.adoptMcpTools(connection.ref);
     expect(JSON.stringify(await invoke(runtime.createToolInvoker(), "echo", { message: "fresh" }))).toContain("fresh");
-    expect(events().filter(event => event.method === "tools/call")).toHaveLength(2);
+    expect(events().filter(event => event.method === "tools/call")).toHaveLength(3);
   } finally { await runtime.shutdown(); rmSync(home, { recursive: true, force: true }); }
 }, 30_000);
 

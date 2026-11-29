@@ -12,11 +12,11 @@ import { currentEvents, isModelEvent, type ModelEvent } from "../../model/core/i
 import { isTerminalEventType } from "./run.js";
 import { assertEntryInput, type EntryLimits, type SessionEntry } from "./entries.js";
 
-/** 包的格式版本。**认不出来就失败**，不猜着读。 */
+/** 写包和事件账时盖的格式戳。读回来不按它拒：核心内容缺失或损坏才拒。 */
 export const EXPORT_FORMAT_VERSION = 2;
 
 export interface SessionExport {
-  readonly formatVersion: number;
+  readonly formatVersion?: number;
   readonly sessionId: string;
   readonly runs: readonly { readonly runId: string; readonly events: readonly ModelEvent[] }[];
   /**
@@ -149,9 +149,9 @@ export function deserializeEvents(text: string): readonly ModelEvent[] {
     return value;
   });
   const envelope = parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
-    ? parsed as { formatVersion?: unknown; events?: unknown } : undefined;
+    ? parsed as { events?: unknown } : undefined;
   const events = Array.isArray(envelope?.events) ? currentEvents(envelope.events) : undefined;
-  if (envelope?.formatVersion !== EXPORT_FORMAT_VERSION || events === undefined || !events.every(isModelEvent)) {
+  if (events === undefined || !events.every(isModelEvent)) {
     throw createPrologueError("RUN_NOT_REPLAYABLE", "That run's event ledger is unreadable.");
   }
   return events;
@@ -199,8 +199,8 @@ export function buildExport(input: {
 /**
  * 读一个包。
  *
- * 认不出的版本、对不上的摘要都是**失败**——半懂不懂地导进去，会让人
- * 以为拿回了一份完整的会话。
+ * 不按格式戳拒，认不得的键忽略；缺核心内容、对不上的摘要才是**失败**——
+ * 半懂不懂地导进去，会让人以为拿回了一份完整的会话。
  */
 export function readExport(value: unknown, limits: EntryLimits = { maxEntries: Number.MAX_SAFE_INTEGER, maxEntryBytes: Number.MAX_SAFE_INTEGER }): SessionExport {
   try {
@@ -216,22 +216,15 @@ function validateExport(value: unknown, limits: EntryLimits): SessionExport {
   if (held === null || typeof held !== "object") {
     throw createPrologueError("SESSION_EXPORT_INVALID", "That is not a session export package.");
   }
-  if (held.formatVersion !== EXPORT_FORMAT_VERSION) {
-    throw createPrologueError(
-      "SESSION_EXPORT_INVALID",
-      `This build reads export format ${EXPORT_FORMAT_VERSION}; that package says ${String(
-        held.formatVersion,
-      )}.`,
-    );
-  }
   if (typeof held.sessionId !== "string" || !Array.isArray(held.runs)) {
     throw createPrologueError("SESSION_EXPORT_INVALID", "That export package is missing its contents.");
   }
   if (held.entries !== undefined && !Array.isArray(held.entries)) {
     throw createPrologueError("SESSION_EXPORT_INVALID", "That export package's entries are not a list.");
   }
+  // 摘要按包里原有的字段算：带格式戳的包连戳一起算，不带的不算。
   const body = {
-    formatVersion: held.formatVersion,
+    ...(held.formatVersion === undefined ? {} : { formatVersion: held.formatVersion }),
     sessionId: held.sessionId,
     runs: held.runs,
     ...(held.entries === undefined ? {} : { entries: held.entries }),

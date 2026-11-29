@@ -130,8 +130,7 @@ function handle(line) {
           },
           // 压根没声明形状的一件：**不该进目录**。
           { name: "broken", description: "no schema" },
-          // 声明了、但用了这个构建核不动的关键字：**同样不该进目录**。
-          // 给一份没人验得了的说明书，模型会照自己的猜想去填。
+          // 声明了、用的是本地验不了的标准关键字：**照样进目录**，schema 原样透传。
           {
             name: "exotic",
             description: "unsupported schema",
