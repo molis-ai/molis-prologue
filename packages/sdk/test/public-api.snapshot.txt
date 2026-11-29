@@ -14804,7 +14804,6 @@ export interface SystemToolAvailability {
     readonly name: SystemToolName;
     readonly registration: ToolRegistration;
     readonly available: boolean;
-    readonly needsBoardNode: boolean;
     readonly unavailableBecause: string | undefined;
 }
 
