@@ -366,7 +366,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
       type: "object",
       properties: {
         why: { type: "string", description: "What is being asked and why." },
-        about: { type: "string", description: "Optional: the id of an input you have read that this question is about. An input you have not read is an error and nothing is asked." },
+        about: { type: "string", description: "Optional: the id of an input you have read that this question is about. Input ids come from the app (the runtime does not show them to you); leave it out if you were given none. An input you have not read is an error and nothing is asked." },
         questions: {
           type: "array",
           description:
@@ -795,7 +795,8 @@ const BLUEPRINTS: readonly Blueprint[] = [
               forInputs: {
                 type: "array",
                 description:
-                  "Ids of inputs you have read (steer-… or input-…) that this step exists because of. At most 8; " +
+                  "Ids of inputs you have read (steer-… or input-…) that this step exists because of, as the app gave them to you " +
+                  "(the runtime does not show input ids; leave it out if you were given none). At most 8; " +
                   "an input you have not read is an error. It only points: it changes nothing about the input.",
                 items: { type: "string" },
               },
@@ -904,7 +905,8 @@ const BLUEPRINTS: readonly Blueprint[] = [
         forInputs: {
         type: "array",
         description:
-          "Ids of inputs you have read (steer-… or input-…) that this change is for. At most 8; " +
+          "Ids of inputs you have read (steer-… or input-…) that this change is for, as the app gave them to you " +
+          "(the runtime does not show input ids; leave it out if you were given none). At most 8; " +
           "an input you have not read is an error. It only points: it changes nothing about the input.",
         items: { type: "string" },
               },
@@ -944,7 +946,8 @@ const BLUEPRINTS: readonly Blueprint[] = [
         inputs: {
           type: "array",
           description:
-            "Ids of inputs you have read that this report refers to. At most 8; an input you have not read is an error.",
+            "Ids of inputs you have read that this report refers to, as the app gave them to you (the runtime does not show " +
+            "input ids; leave it out if you were given none). At most 8; an input you have not read is an error.",
           items: { type: "string" },
         },
       },
@@ -1589,7 +1592,7 @@ function typedAskUserParameters(types: readonly PendingQuestionType[], kinds: re
     type: "object",
     properties: {
       why: { type: "string", description: "What is being asked and why." },
-      about: { type: "string", description: "Optional: the id of an input you have read that this question is about. An input you have not read is an error and nothing is asked." },
+      about: { type: "string", description: "Optional: the id of an input you have read that this question is about. Input ids come from the app (the runtime does not show them to you); leave it out if you were given none. An input you have not read is an error and nothing is asked." },
       questions: {
         type: "array",
         description: "Optional bounded questionnaire. Omit to ask free text.",

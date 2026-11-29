@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
-import type { ModelEvent } from "../src/index.js";
-import { buildExport, deserializeEvents, serializeEvents } from "../src/session/core/index.js";
+import { createRuntime, type ModelEvent } from "../src/index.js";
+import { buildExport, deserializeEvents, readExport, serializeEvents } from "../src/session/core/index.js";
+import { createMemoryHost } from "../src/testing/api/index.js";
 
 const cost = { recallerCalls: 0, directoryEntries: 2, directoryEnumerations: 1, directoryTraversal: "bounded" as const, metadataReads: 2,
   bodyReads: 1, recordsScanned: 2, candidatesExposed: 1, complete: true };
@@ -48,4 +49,26 @@ it("a Run saved by an older SDK still reads back: its retired input-acknowledgem
   expect(deserializeEvents(saved)).toEqual([steerRead, { type: "model-response-repair", reason: "stop-held" }, { type: "completed" }]);
   // Anything else unknown still makes the ledger unreadable: only the named retired events are let go.
   expect(() => deserializeEvents(saved.replace('"stop-held"', '"made-up"'))).toThrow(expect.objectContaining({ code: "RUN_NOT_REPLAYABLE" }));
+});
+
+it("an export package from an older SDK imports without its retired events: replay and re-export in the same process never see them", async () => {
+  const steerRead: ModelEvent = { type: "steer-read", steerIds: ["steer-1"], callId: "call-1" };
+  const retired = [
+    { type: "inputs-acknowledged", callId: "call-1", items: [{ steerId: "steer-1", treatment: "noted", targets: [], impacts: [] }] },
+    { type: "model-response-repair", reason: "input-unacknowledged" },
+  ] as unknown as ModelEvent[];
+  const pkg = buildExport({ sessionId: "s-old", runs: [{ runId: "r-old", events: [steerRead, ...retired, { type: "completed" }] }] });
+  expect(readExport(pkg).runs[0]!.events).toEqual([steerRead, { type: "completed" }]);
+
+  const runtime = await createRuntime({ app: { appId: "prologue.saved-events", appVersion: "0.1.0" }, host: createMemoryHost(), preset: "local-agent", network: { model: true } });
+  try {
+    const imported = await runtime.sessions.import(JSON.parse(JSON.stringify(pkg)));
+    const [run] = await imported.terminalRuns();
+    const seen = JSON.stringify([await imported.replay(run!), await imported.exportPackage()]);
+    expect(seen).not.toContain("inputs-acknowledged");
+    expect(seen).not.toContain("input-unacknowledged");
+    expect(await imported.replay(run!)).toEqual([steerRead, { type: "completed" }]);
+  } finally {
+    await runtime.shutdown();
+  }
 });

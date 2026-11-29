@@ -227,6 +227,8 @@ function validateExport(value: unknown, limits: EntryLimits): SessionExport {
     );
   }
   const ids = new Set<string>();
+  /** 每本账去掉退役事件之后的那一份：导入的就是它，这一进程里回放、再导出都不再见到退役的事件种类。 */
+  const keptByRun = new Map<string, readonly ModelEvent[]>();
   mintRef("session", held.sessionId);
   // 逐账校验：包自称完整会话，每一本账都必须以终态结尾——
   // 没跑完的账落成 `completed` 就是编造（见 `adoptRun`）。
@@ -249,6 +251,7 @@ function validateExport(value: unknown, limits: EntryLimits): SessionExport {
     if (!kept.every(isModelEvent) || kept.slice(0, -1).some(event => isTerminalEventType(event.type))) {
       throw createPrologueError("SESSION_EXPORT_INVALID", "A run contains an invalid event or events after its terminal.");
     }
+    keptByRun.set(run.runId, kept);
     const last = events[events.length - 1] as { type?: unknown } | undefined;
     if (last === undefined || typeof last.type !== "string" || !isTerminalEventType(last.type)) {
       throw createPrologueError(
@@ -266,5 +269,6 @@ function validateExport(value: unknown, limits: EntryLimits): SessionExport {
     }
   }
   // Own the accepted package across asynchronous writes; caller mutation cannot change it after validation.
-  return JSON.parse(JSON.stringify(held)) as SessionExport;
+  const accepted = { ...held, runs: held.runs.map((run) => ({ ...run, events: keptByRun.get(run.runId) ?? run.events })) };
+  return JSON.parse(JSON.stringify(accepted)) as SessionExport;
 }

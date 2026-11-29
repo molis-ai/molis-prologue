@@ -8,6 +8,8 @@ import {
   type PrologueHost,
   type Run,
   type SteerReceipt,
+  type ExactRef,
+  createCharacterRegistry,
 } from "../src/index.js";
 import { createTodoList } from "../src/agent/core/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
@@ -99,7 +101,10 @@ async function boot(host: PrologueHost, tool: { readonly inputWaitTtlMs?: number
   const grant = await runtime.workspace.authorize({ path: "/project" });
   const session = await runtime.sessions.create();
   let starts = 0;
-  const start = async (text: string, onEvent?: (event: ModelEvent, run: Run) => void, collaboration?: { board: string; node: string }) => {
+  const start = async (
+    text: string, onEvent?: (event: ModelEvent, run: Run) => void, collaboration?: { board: string; node: string },
+    agent: { readonly toolNames?: readonly string[]; readonly characterRef?: ExactRef<"character"> } = {},
+  ) => {
     const seen: ModelEvent[] = [];
     starts += 1;
     const started = await runtime.startAgentRun({
@@ -112,7 +117,7 @@ async function boot(host: PrologueHost, tool: { readonly inputWaitTtlMs?: number
         credentialRef: cred.ref,
         messages: [{ role: "user", text }],
       },
-      agent: { idempotencyKey: `board-refs-${String(starts)}`, mode: "build" },
+      agent: { idempotencyKey: `board-refs-${String(starts)}`, mode: "build", ...agent },
       ...(collaboration === undefined ? {} : { collaboration }),
     });
     started.run.subscribe((event) => {
@@ -530,5 +535,45 @@ describe("App 自己开的问题可以带 about，只核形状", () => {
     } finally {
       await runtime.shutdown();
     }
+  });
+});
+
+describe("名单和角色里留着已退役的工具名（换包前存下的）", () => {
+  it("开始输入点了 acknowledge-inputs、角色档案也列着它：都照常开跑，名字滤掉、其余照用，记一条开发期诊断", async () => {
+    const bodies: string[] = [];
+    const host = scripted(({ body }) => {
+      bodies.push(body);
+      return says("done");
+    });
+    const { runtime, start } = await boot(host);
+    try {
+      const listed = await start("go", undefined, undefined, { toolNames: ["read", "acknowledge-inputs"] });
+      expect((await listed.ended).type).toBe("completed");
+      const persona = runtime.characters.create({ id: "old-saved", version: 1, name: "Old", role: "saved before the swap", tools: ["read", "acknowledge-inputs"] });
+      runtime.characters.publish(persona.ref);
+      const bound = await start("go", undefined, undefined, { characterRef: persona.ref });
+      expect((await bound.ended).type).toBe("completed");
+      expect(bodies).toHaveLength(2);
+      for (const body of bodies) {
+        expect(body).toContain('"read"');
+        expect(body).not.toContain("acknowledge-inputs");
+      }
+      const ignored = runtime.ledgerFailures.filter((one) => one.kind === "tool-names-ignored");
+      expect(ignored).toHaveLength(2);
+      expect(ignored.every((one) => one.detail?.includes("acknowledge-inputs"))).toBe(true);
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it("存在却超出这一跑天花板的名字仍按扩权拒（只滤根本不存在的）", () => {
+    const characters = createCharacterRegistry();
+    const narrow = characters.create({ id: "narrow", version: 1, name: "Narrow", role: "r", tools: ["read", "acknowledge-inputs"] });
+    const wide = characters.create({ id: "wide", version: 1, name: "Wide", role: "r", tools: ["read", "acknowledge-inputs", "run-command"] });
+    characters.publish(narrow.ref);
+    characters.publish(wide.ref);
+    const at = { ceilingTools: ["read"], knownTools: ["read", "run-command"], ceilingSandbox: "read-only" as const };
+    expect(characters.freeze({ ref: narrow.ref, ...at }).tools).toEqual(["read"]);
+    expect(() => characters.freeze({ ref: wide.ref, ...at })).toThrow(expect.objectContaining({ code: "CHARACTER_ESCALATION" }));
   });
 });

@@ -279,10 +279,8 @@ describe("开始时指定", () => {
     expect(isToolAllowed(frozen({ idempotencyKey: "k2" }), "write")).toBe(true);
   });
 
-  it("点了不存在的工具是配错了，不静默忽略", () => {
-    const error = failure(() => frozen({ idempotencyKey: "k", toolNames: ["read", "teleport"] }));
-    expect(error.code).toBe("AGENT_START_INVALID");
-    expect(error.safeMessage).toContain("teleport");
+  it("点了这台 Runtime 没有的工具：求交滤掉、照常冻住（诊断由装配根记）", () => {
+    expect(frozen({ idempotencyKey: "k", toolNames: ["read", "teleport"] }).toolNames).toEqual(["read"]);
   });
 
   it("工作目录不能跳出授权根", () => {

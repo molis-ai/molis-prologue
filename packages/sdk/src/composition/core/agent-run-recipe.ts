@@ -10,6 +10,7 @@ import { defaultExecutor } from "../../character/core/index.js";
 import { DEFAULT_CONTEXT_WINDOW_TOKENS } from "../../context/core/index.js";
 import { MCP_TOOL_PREFIX } from "../../mcp/core/index.js";
 import { createPrologueError, fingerprintText } from "../../kernel/core/index.js";
+import type { AuditEntry } from "../../observability/core/index.js";
 import { DENY_ALL } from "../../host/core/index.js";
 import { freezeStart, isToolAllowed } from "../../agent/core/index.js";
 import { freezeSubagentWorkspaces, subagentWorkspaceFact } from "../../agent/core/index.js";
@@ -23,8 +24,29 @@ import {
   SYSTEM_TOOL_NAMES,
   BOUND_ONLY_TOOL_NAMES,
   type DeferredSplit,
+  type DynamicTool,
+  type ToolCatalog,
 } from "../../tool/core/index.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
+
+/**
+ * 开始输入点了这一跑没有的工具名、档案点了这台 Runtime 上根本不存在的：都滤掉照常开跑（换包前存下的名单、已退役的工具），
+ * 记一条开发期诊断（`tool-names-ignored`）让 App 知道该清名单了，不改业务结果。回档案里存在的那几个：后面的核对只看它们。
+ */
+function screenToolNames(ledger: AuditEntry[], available: readonly string[], known: readonly string[],
+  startNames: readonly string[] | undefined, profileNames: readonly string[] | undefined): readonly string[] {
+  const ignored = [...new Set([...(startNames ?? []).filter((name) => !available.includes(name)),
+    ...(profileNames ?? []).filter((name) => !known.includes(name))])].sort();
+  if (ignored.length > 0) {
+    ledger.push({ seq: ledger.length + 1, kind: "tool-names-ignored", detail: `Tools this Runtime does not have were left out: ${ignored.join(", ")}.` });
+  }
+  return (profileNames ?? []).filter((name) => known.includes(name));
+}
+
+/** 这台 Runtime 上存在的工具名：系统闭集、目录里的登记、这一跑的动态工具。不在这里的名字是「根本没有」，不是「没给」。 */
+export function knownToolNames(tools: Pick<ToolCatalog, "list">, dynamicTools: readonly DynamicTool[]): readonly string[] {
+  return [...SYSTEM_TOOL_NAMES, ...tools.list().map((one) => one.name), ...dynamicTools.map((one) => one.registration.name)];
+}
 import type { PackParameterBranches } from "../../scenario-pack/core/index.js";
 
 /**
@@ -192,7 +214,7 @@ export function freezeAgentRecipe(
     RuntimeScope,
     | "input" | "assembled" | "posture" | "guardrails" | "compactorImpl" | "workspace" | "tools"
     | "systemTools" | "images" | "webSearch" | "speech" | "packs" | "skills" | "mcp" | "characters"
-    | "artifacts" | "sources" | "configWith" | "bindRunMemory"
+    | "artifacts" | "sources" | "configWith" | "bindRunMemory" | "ledgerFailures"
   >,
   launch: Pick<
     AgentLaunch,
@@ -248,6 +270,7 @@ export function freezeAgentRecipe(
   const available = systemTools
     .filter((tool) => tool.available)
     .map((tool) => tool.name);
+  const availableToolNames = [...available, ...tools.list().map((entry) => entry.name).filter(visibleHere), ...dynamicTools.map((entry) => entry.registration.name)];
   /*
    * 档案那一层的默认要在冻之前拿到——**回落链是「这一次 → 档案 →
    * Runtime」，每层只能更窄**，所以冻的时候三层都得在手上。
@@ -259,6 +282,7 @@ export function freezeAgentRecipe(
     agent.characterRef === undefined
       ? undefined
       : characters.resolve(agent.characterRef);
+  const profileTools = screenToolNames(scope.ledgerFailures, availableToolNames, knownToolNames(tools, dynamicTools), agent.toolNames, profile?.input.tools);
   /*
    * 本 Run 的 Skill 定义。**开跑这一刻冻一份**，目录摘要、精确
    * 版本、正文 / 参数 / 配方 / 工具需求和来源检查都认它；后面登记
@@ -267,7 +291,7 @@ export function freezeAgentRecipe(
    * 必须在第一次 catalog 之前同步取完——中间若夹了 await，目录
    * 和定义就可能来自两份不同的表。
    */
-  if (noWorkspace && ((profile?.input.tools?.length ?? 0) > 0 ||
+  if (noWorkspace && (profileTools.length > 0 ||
       (profile?.input.skills?.length ?? 0) > 0 || (profile?.input.mcp?.length ?? 0) > 0)) {
     throw createPrologueError("AGENT_START_INVALID", "A workspace-free Character cannot bind tools, skills, or MCP.");
   }
@@ -277,7 +301,7 @@ export function freezeAgentRecipe(
       ...dynamicTools.map((one) => one.registration.name),
     ]);
     if ((profile?.input.skills?.length ?? 0) > 0 || (profile?.input.mcp?.length ?? 0) > 0 ||
-        (profile?.input.tools ?? []).some((name) => !own.has(name) && !appModeAllowed.includes(name))) {
+        profileTools.some((name) => !own.has(name) && !appModeAllowed.includes(name))) {
       throw createPrologueError("AGENT_START_INVALID", "An App-tools Character may bind only this Session's pack or dynamic tools and the root-free system tools, and no skills or MCP.");
     }
   }
@@ -309,11 +333,7 @@ export function freezeAgentRecipe(
     ...(installed === undefined || installed.roster.planFirst ? {} : { defaultMode: "build" as const }),
     defaultWallClockMs: config.agent.maxWallClockMs,
     networkCeiling: input.network ?? DENY_ALL,
-    availableToolNames: [
-      ...available,
-      ...tools.list().map((entry) => entry.name).filter(visibleHere),
-      ...dynamicTools.map((entry) => entry.registration.name),
-    ],
+    availableToolNames,
     available: {
       skillNames: skillSnapshot
         .catalog({ capabilities: available })
@@ -472,6 +492,7 @@ export function bindAgentTools(
       : characters.freeze({
           ref: agent.characterRef,
           ceilingTools,
+          knownTools: knownToolNames(tools, dynamicTools),
           ceilingSandbox: posture.sandbox,
           /*
            * **绑定一次核完，全部可用才冻进这次 Run。**
