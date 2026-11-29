@@ -422,3 +422,26 @@ describe("检查器说出参数形状：board-wait 照它写类型，登记时�
     }
   });
 });
+
+describe("检查器参数和工具参数同一条白名单：闭合 schema 只留声明了的键", () => {
+  it("闭合 schema 剥掉没声明的键再交给检查器；开放的照收", async () => {
+    for (const [additionalProperties, expected] of [
+      [undefined, { path: "/tmp/ready" }],
+      [true, { path: "/tmp/ready", extra: 1 }],
+    ] as const) {
+      const checker = checkerWorld();
+      const describe = checker.checkers.describe;
+      const checkers: ConditionCheckers = { ...checker.checkers, describe: (id, version) => {
+        const one = describe(id, version);
+        return one && { ...one, params: { type: "object", properties: { path: { type: "string" } }, ...(additionalProperties === undefined ? {} : { additionalProperties }) } };
+      } };
+      const world = registryWorld(checkers);
+      const waits = world.make();
+      const armed = await waits.arm({ session: me, reason: "等文件", arrangement: world.arrangement([world.external({ path: "/tmp/ready", extra: 1 })]) }, world.at());
+      world.tick(world.jobs.at(-1)!.dueAtMs - world.at());
+      await waits.runCheck({ wait: armed.wait.ref.id, generation: 1 });
+      expect(checker.asked[0]?.check.params).toEqual(expected);
+      waits.close();
+    }
+  });
+});

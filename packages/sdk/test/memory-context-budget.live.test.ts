@@ -264,11 +264,13 @@ it("a frozen custom agent-loop slot cannot bypass memory enforcement, but still 
     const choice = result.events.find((event): event is Extract<ModelEvent, { type: "memory-recalled" }> => event.type === "memory-recalled");
     expect(choice?.method).toBe("recall");
     expect(isModelEvent(choice)).toBe(true);
-    for (const key of ["constructor", "toString"]) {
-      expect(isModelEvent({ ...choice, retrieval: { ...choice!.retrieval, [key]: { text: "synthetic body" } } })).toBe(false);
-      expect(isModelEvent({ ...choice, retrieval: { ...choice!.retrieval, attempts: [{ ...choice!.retrieval!.attempts![0], [key]: { text: "synthetic body" } }] } })).toBe(false);
-      expect(isModelEvent({ ...choice, retrieval: { ...choice!.retrieval, cost: { ...choice!.retrieval!.cost, [key]: { text: "synthetic body" } } } })).toBe(false);
+    // Unknown extension keys are ignored on admission; declared fields keep their checks.
+    for (const key of ["constructor", "extension"]) {
+      expect(isModelEvent({ ...choice, retrieval: { ...choice!.retrieval, [key]: { text: "synthetic body" } } })).toBe(true);
+      expect(isModelEvent({ ...choice, retrieval: { ...choice!.retrieval, attempts: [{ ...choice!.retrieval!.attempts![0], [key]: { text: "synthetic body" } }] } })).toBe(true);
+      expect(isModelEvent({ ...choice, retrieval: { ...choice!.retrieval, cost: { ...choice!.retrieval!.cost, [key]: { text: "synthetic body" } } } })).toBe(true);
     }
+    expect(isModelEvent({ ...choice, retrieval: { ...choice!.retrieval, attempts: [{ ...choice!.retrieval!.attempts![0], outcome: "maybe" }] } })).toBe(false);
     expect(choice?.retrieval).toMatchObject({ outcome: "ready", attempts: [
       { algorithm: "vector", outcome: "unavailable", errorCode: "RUNTIME_MODULE_UNAVAILABLE" },
       { algorithm: "keyword", outcome: "ready", fallbackFrom: "vector" },

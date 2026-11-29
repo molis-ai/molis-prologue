@@ -1,4 +1,5 @@
 import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import { stripUndeclaredArgs } from "../../tool/core/index.js";
 import { createWaitObservations } from "./wait-observations.js";
 import { WAIT_ROW_VERSION, WAIT_ROW_SHAPE, readStoredWait } from "./wait-retention.js";
 import type { BackgroundTask } from "./background.js";
@@ -264,6 +265,16 @@ const OUTCOME: Readonly<Record<Exclude<WaitState, "waiting">, WaitSettlement>> =
 };
 
 export function createStandaloneWaitRegistry(input: WaitRegistryInput): WaitRegistry { return createWaitRegistry(input).registry; }
+
+/**
+ * An external condition as a wait holds it: the schedule clamped to the App's bounds, and the parameters stripped to what
+ * the checker's closed schema declares (the same whitelist a tool's arguments go through).
+ */
+function heldExternal(condition: Extract<WaitCondition, { kind: "external" }>, checkers: ConditionCheckers | undefined, limits: ExternalLimits): WaitCondition {
+  const declared = checkers?.describe(condition.check.checker.id, condition.check.checker.version)?.params;
+  return { ...condition, check: { ...condition.check, schedule: clampSchedule(condition.check.schedule, limits), params: stripUndeclaredArgs(declared, condition.check.params) } };
+}
+
 export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitRecovery) {
   const limits = input.limits ?? DEFAULT_WAIT_LIMITS;
   const held = new Map<string, HeldWait>(), listeners = new Set<(event: WaitEvent) => void>(), inFlight = new Map<string, AbortController>();
@@ -361,8 +372,7 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
               `Waiting on session ${target} would wait in a circle (${[request.session.id, ...circle].join(" → ")}): it is already waiting on this session. Answer what it waits for first, or go on another way.`);
           }
         }
-        const on = arrangement.on.map((condition) => condition.kind === "external"
-          ? { ...condition, check: { ...condition.check, schedule: clampSchedule(condition.check.schedule, limits.external) } } : condition);
+        const on = arrangement.on.map((condition) => condition.kind === "external" ? heldExternal(condition, input.checkers, limits.external) : condition);
         const external = on.some((condition) => condition.kind === "external");
         const wait: HeldWait = {
           ...arrangement, on, ref: mintRef("wait", input.newId()), session: request.session,

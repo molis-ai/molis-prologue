@@ -107,14 +107,25 @@ describe("导入", () => {
     expect((await notes.list()).rows).toHaveLength(2);
   });
 
-  it("**版本不认识就整份拒绝**", async () => {
-    // 猜着读一份不认识的包，读出来的东西看起来像数据。
-    const held = { ...(await packOf()), schemaVersion: 99 };
+  it("**别的版本戳和认不得的键照常导入**", async () => {
+    const held = { ...(await packOf()), schemaVersion: 99, extension: true };
+    const target = await ready();
+    const receipt = await importCollection({
+      collection: target.collections.open("notes"),
+      held,
+      operationPrefix: "import-1",
+    });
+    expect(receipt.written).toBe(2);
+    expect(receipt.rejected).toEqual([]);
+  });
+
+  it("**缺核心内容才整份拒绝**", async () => {
+    const { rows: _rows, ...withoutRows } = await packOf();
     const target = await ready();
     const failed = await failure(() =>
       importCollection({
         collection: target.collections.open("notes"),
-        held,
+        held: withoutRows as unknown as Awaited<ReturnType<typeof packOf>>,
         operationPrefix: "import-1",
       }),
     );

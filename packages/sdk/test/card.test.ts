@@ -115,22 +115,17 @@ describe("载荷有界：超了降级成引用", () => {
   });
 });
 
-describe("schema 版本不认识就忽略并标明", () => {
+describe("宽容读取：不按版本戳拒", () => {
   it("**认得的读得出来**", () => {
     const read = readCard(emit());
     expect(read.usable).toBe(true);
   });
 
-  it("**不认得的当它不在,而且说清为什么**", () => {
-    /*
-     * 猜的话，一份按新形状写的载荷会被按旧形状读——读出来的东西看
-     * 起来是对的。
-     */
-    const card = { ...emit(), schemaVersion: 99 } as Card;
+  it("**别的版本戳和认不得的键照常读**", () => {
+    const card = { ...emit(), schemaVersion: 99, extension: { any: "thing" } } as Card;
     const read = readCard(card);
-    expect(read.usable).toBe(false);
-    expect(read.usable === false && read.why).toContain("99");
-    expect(read.usable === false && read.why).toContain("not understood");
+    expect(read.usable).toBe(true);
+    expect(read.usable === true && read.card.items.map((one) => one.id)).toEqual(card.items.map((one) => one.id));
   });
 
   it("**类型不认得的也忽略**", () => {
