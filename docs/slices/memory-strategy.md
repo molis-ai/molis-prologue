@@ -1,5 +1,19 @@
 # 记忆策略首期：分类矩阵、持久候选与有界召回
 
+## 2026-11-29 第 113-7 批瘦身更正（优先于下文旧条款）
+
+[瘦身合同](./slimming-batch-113.md)（`PS-11`、`OM-M03`/`M04`/`M08`/`M09`/`M10`/`M14`/`M16`、`XC-P21`）已在本模块落地以下变化；下文历史短合同中与之冲突的句子失效，不再逐段改写：
+
+- **决定对账删除**：`memoryCandidates.reconcileDecision`、取消回执与 `cancelled` 候选态已删除；待决候选（含半途占用的决定）可直接 `discard` / `expire` / `purge`。旧 `cancelled` 候选按 `discarded` 读出。
+- **owner coverage 删除**：`verifyPurgeCoverage` 已删除；清除已不存在或已清除的目标幂等返回 `already-absent`，不再报 `STORAGE_RECONCILE_REQUIRED` / `STORAGE_NOT_FOUND`。Session 选择清除只做一次 purge-inspection 授权，同步当前检查仍随每次删除派发。
+- **策略晋升改原子**：`memoryPromotion` 为 `{ policy, version, decide, onPromoted? }`，删除 `undo.prepare` / `undo.record` 与 `MEMORY_PROMOTION_RECORD_PENDING`；推断或无来源候选能否晋升由 App `decide` 判断。
+- **策略动作 7 → 3**：`read | write | approve`；删除不受矩阵拦截；`read.unclassifiedModes` 删除，缺分类条目按同配方 explicit/task 模式可读。
+- **装配不再因可选件缺失失败**：提炼器、晋升策略未装配只在调用时 `unavailable`；任何配置的预算都执行（删除 `enforcedBudgets` 拒配）。
+- **形成与召回放宽**：草稿逐条独立校验，`maxDrafts` 默认 16（`config.memory.formation`）；来源一次解析共享；引文按空白/全半角归一比对；关键词保留两字符技术词，上限 `config.memory.limits.maxKeywords`。
+- **同血缘子代理**：子代理 Run 可读（不可写）祖先 Session 的 `sessionRef` 记忆，其它 Session 仍关闭。
+
+尚未落地、仍待后续刀的部分（单表 `MemoryRecord`、单一 `authorize(req)`、平铺 `AgentStartInput.memory`、读路径法医删除等）见瘦身合同原条款。
+
 ## MEM-10 / MEM-11 / MEM-19：单条有界版本、恢复与版本化导出导入 v2（2026-11-14）
 
 **本刀合同。** 消费 App（Molis Work 第 31 批）落齐 Memory P1 单条版本恢复、结构化导出导入 v2、单写主人收口与通用关联对象条件。

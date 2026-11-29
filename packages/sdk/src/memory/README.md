@@ -153,7 +153,7 @@ Runtime 的 `contextTokenCounter` 为实现注入；每个 Run 固定同一计�
 
 形成 slot 可冻结 replacement 的正式 ref/expectedVersion；候选持久保留它，只能沿 settleInto 修改原目标，不能改成创建或追最新版本。草稿 task 只补缺或与 slot 完全相同；candidate 专属 suggestedBasis 不写 meta.basis，inferred 阻止新自动晋升，explicit 仍须独立策略批准。shape 5 防旧 writer 丢失这些决定语义；取消管理与显式 purge 的原正文清理边界不变。字段、兼容与验收见 [形成意图短合同](../../../../docs/slices/memory-strategy.md#s2形成候选的固定替换与保守提示)。
 
-`memory-extractor` 的候选形成沿 [S2 有信号形成短合同](../../../../docs/slices/memory-strategy.md#s2-有信号形成一次提取固定槽位与持久候选)：App 决定触发、固定目标槽位和来源引用，SDK 复核权限并解析完整原件，一次提取后逐槽委托现役 propose。无信号零来源/模型读取；模型只能产草稿，不能批准或扩大分类/范围。形成上限由 `config.memory.formation` 配置，原件身份、秘密、当前授权和取消门不可配置掉。重放只保证固定槽位，额外模型调用如实计量；候选 TTL 和用户选择归 App。相关旧记忆/候选的 canonical context 接入、语义质量和 assisted 仍须后续闭环，不以本片替代。
+`memory-extractor` 的候选形成沿 [S2 有信号形成短合同](../../../../docs/slices/memory-strategy.md#s2-有信号形成一次提取固定槽位与持久候选)：App 决定触发、固定目标槽位和来源引用，SDK 复核权限并解析完整原件，一次提取后逐槽委托现役 propose。无信号零来源/模型读取；模型只能产草稿，不能批准或扩大分类/范围。形成上限由 `config.memory.formation` 配置（`maxDrafts` 默认 16），原件身份、秘密、当前授权和取消门不可配置掉。每条草稿独立校验：一条格式错、引文对不上或含秘密只把该槽报 `rejected`，合法兄弟照常落候选，整体结果为 `partial`；来源原件只解析一次供所有槽共享，各目标仍逐个复核；引文按空白与全半角归一后比对。重放只保证固定槽位，额外模型调用如实计量；候选 TTL 和用户选择归 App。相关旧记忆/候选的 canonical context 接入、语义质量和 assisted 仍须后续闭环，不以本片替代。
 
 App 可通过 `AgentStartInput.memory.facts` 传入可信 plugins / objectKinds / goals，复用 MemoryCallerContext 的字段与有界校验。Run 在首个 await 前深快照并计入幂等指纹；模型查询不能改写，子任务只继承父冻结范围并继续服从自身角色，当前授权仍在使用前核验。恢复只沿既有配方回执，详见 [Run 适用事实合同](../../../../docs/slices/memory-strategy.md#s3run-的可信适用事实)。
 
@@ -163,6 +163,8 @@ App 可通过 `AgentStartInput.memory.facts` 传入可信 plugins / objectKinds 
 `memoryPromotion` 是可信 App 装配的晋升策略：`decide` 只判断 SDK 解析的当前来源与 canonical 候选，返回 `"promote"` 后由唯一写主人一次原子提交 `candidate → active`（批准者记为 `{ by: "policy", policy, version }`），不再有 SDK 侧的 prepare/record 两阶段账本。`hold` 不占用候选；推断（`inferred`）或无来源的候选能否晋升由 App 的 `decide` 判断，SDK 不另设门。可选 `onPromoted` 是事后观测钩子，失败只被忽略，不回滚、不重做提交。已提交的同一操作重试直接回放，不再调用 `decide`。未装配策略时 `promote` 报 `RUNTIME_MODULE_UNAVAILABLE`，不影响建 Runtime。模型和提炼器只能写候选，永不自批（底线 #5）；来源、内容、权限、期限和 CAS 检查不可配置掉，用户撤销沿公开 CAS 由 App 自行完成。
 
 ## Session 生命周期最终检查
+
+子代理 Run 由 Runtime 绑定它的祖先 Session（同一血缘），可读（不可写）绑定在祖先 `sessionRef` 上的记忆；其它 Session、跨 App / 项目 / 账号的记忆仍关闭（C-11）。这份血缘只来自 Runtime 的子任务登记，App 或模型参数给不了。
 
 Session 主人每 Runtime 共享按 id 的 generation 与在途转换计数，不缓存持久状态。archive/restore/purge 开始和结束（包括失败）都使既有 proof 失效；所有句柄共用，转换中不发可用 proof。Memory 在持久 active 读取前捕获同一 proof，跨授权/时钟等待保留到最终同步 fence，即使 App 未提供 assertCurrent 也检查；管理读和删除保留例外。重启和另一 Runtime 读取已完成的持久状态，不承诺跨进程全时线性化。该失效规则不可配置，不增加槽、Host 协议、表或公开状态查询参数。详见[短合同](../../../../docs/slices/memory-strategy.md#session-最终失效边界)。
 
@@ -183,6 +185,8 @@ App 可按 Run 显式选择 `agent.memory.addressable`（默认 false、开跑�
 索引候选保持原普通 get/list 最多两轮；list 按阶段批取，条目拒绝可过滤，末次全集授权失败整次拒绝。task canonical 仅核固定已选身份，复核实际成本仍归原 RecallReader / RecallWindow，发现槽不重复消费。见原切片的 Memory V0 索引短合同；没有性能/采用承诺。
 
 ## 显式 keyword 备用
+
+`memoryKeywords` 按两个字符起切英文/数字词，只滤常见英文虚词，保留 `AI`/`UI`/`Go`/`TS`/`PR`/`DB`/`CI` 这类短技术词；上限由 `config.memory.limits.maxKeywords`（默认 60）配置。
 
 App 在矩阵 `read.fallback` 配置 `false` 或 `{ algorithm: "keyword", on: ["unavailable", "failed"] }`，缺省关闭；省略继承、false 否决、多行触发集合求交。仅明确非 keyword 主算法可用；未安装或关闭 custom 仍拒绝。SDK 仅在主策略安全结束、共享 reader 无失败或 pending 时接续一次 keyword，复用候选、游标和剩余额度；新扫描必须由同算法可能适用配方的保守交集许可，不能证明时仅可使用已获准前缀并报 algorithm-stop，无前缀则原失败零追加 I/O；总超时、取消、权限、版本、非法结果及 Host 故障不可备用。引用/resident 不备用。
 
