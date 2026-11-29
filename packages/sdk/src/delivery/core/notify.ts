@@ -21,18 +21,16 @@ export type NotifyLevel =
   | "always";
 
 /**
- * 什么算终态。**完成、失败、取消、熔断、绊停都算。**
+ * 什么算终态。**完成、失败、取消、绊停都算。**
  *
- * 熔断和绊停分开列：它们都不是「失败」，但都是「这一跑到此为止」，
- * 而人同样想知道。
+ * 绊停（`guardrail`）不是「失败」，但同样是「这一跑到此为止」，而人同样想知道。
  */
-export type TerminalOutcome = "completed" | "failed" | "cancelled" | "tripped" | "guardrail";
+export type TerminalOutcome = "completed" | "failed" | "cancelled" | "guardrail";
 
 /** 哪几种算「没做成」。**只失败档看这个。** */
 const NOT_DONE: readonly TerminalOutcome[] = Object.freeze([
   "failed",
   "cancelled",
-  "tripped",
   "guardrail",
 ]);
 

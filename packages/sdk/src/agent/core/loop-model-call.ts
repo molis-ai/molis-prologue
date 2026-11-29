@@ -43,14 +43,14 @@ import { refreshMemoryHistory } from "./loop-boundary.js";
 const MAX_OVERFLOW_COMPACTIONS = 2;
 
 /**
- * **发出前的检查**：附件走同一道门、熔断、超预算先压一次、窗口放不放得下、两本账的上限。
+ * **发出前的检查**：附件走同一道门、超预算先压一次、窗口放不放得下、两本账的上限。
  *
  * 上限已到就一轮也不发——出网次数为零。返回绑好的附件；返回 `undefined` 表示这一轮已经收了尾
  * （终态写回了控制面、事件发了），调用方直接结束整次运行。
  */
 export async function prepareModelCall(scope: LoopScope, turnState: TurnState): Promise<BoundAttachments | undefined> {
   const {
-    input, state, budget, breaker, windowTokens, history, done, concludeHalt, stopIfHalted,
+    input, state, budget, windowTokens, history, done, concludeHalt, stopIfHalted,
     prefix, visibleTokens, applyModelBoundary, compactOnce,
   } = scope;
   // 准备阶段也在保护里。循环里抛出来没人接的话，Run 会停在半路——
@@ -72,17 +72,6 @@ export async function prepareModelCall(scope: LoopScope, turnState: TurnState): 
     //
     // 两本账各问一次：Runtime 那本管「这台机器一共花了多少」，
     // 这一跑这本管「这一跑花了多少」。少问一本，另一本就形同虚设。
-    /*
-     * 熔断在**发出之前**判。停在这里，出网次数为零——判在发完之后
-     * 等于「先烧一次再说」。
-     */
-    const hit = breaker.tripped();
-    if (hit !== undefined) {
-      // **既不是完成也不是失败。** 会话留着，人给新指示之后接着跑。
-      input.guards.control.settle("stopped");
-      input.run.emit({ type: "circuit-tripped", reason: hit.reason, count: hit.count, why: hit.why });
-      return;
-    }
     /*
      * **超预算就先压一次再发。**
      *

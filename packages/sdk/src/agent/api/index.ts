@@ -53,14 +53,6 @@ export {
   type TodoState,
 } from "../core/index.js";
 export {
-  createCircuitBreaker,
-  DEFAULT_BREAKER_LIMITS,
-  type BreakerLimits,
-  type CircuitBreaker,
-  type Trip,
-  type TripReason,
-} from "../core/index.js";
-export {
   filterHistory,
   HISTORY_FILTER_KINDS,
   prepareHandoff,

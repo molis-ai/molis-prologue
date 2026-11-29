@@ -177,7 +177,7 @@ export function assembleSessionState(
   /**
    * 这一次进程里还没对外发布终态的 Run。
    *
-   * 模型和 Agent 都从 Session 的 `track` 进来，终态（含 tripped / circuit-tripped）离开。
+   * 模型和 Agent 都从 Session 的 `track` 进来，终态（含 tripped）离开。
    * 跨进程那一半由 Session 的未结束记录提供；这里不猜旧进程还在不在。
    */
   const liveRuns = new Map<string, { session: string; startedAtMs: number }>();

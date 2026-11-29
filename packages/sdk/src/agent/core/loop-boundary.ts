@@ -7,7 +7,6 @@
 import { createPrologueError } from "../../kernel/core/index.js";
 import type { ContextMemoryReference } from "../../context/core/index.js";
 import type { ModelTarget } from "../../model/core/index.js";
-import type { CircuitBreaker } from "./circuit-breaker.js";
 import { inputIdRecord, openingToHistory, steerRecord, type AgentHistoryRecord } from "./compaction-history.js";
 import { offersAcknowledgement } from "./input-handling.js";
 import type { AgentLoopInput } from "./loop-contract.js";
@@ -17,9 +16,8 @@ export function createModelBoundary(parts: {
   readonly input: AgentLoopInput;
   readonly state: { currentTarget: ModelTarget };
   readonly history: AgentHistoryRecord[];
-  readonly breaker: CircuitBreaker;
 }): () => Promise<boolean> {
-  const { input, state, history, breaker } = parts;
+  const { input, state, history } = parts;
   /**
    * 在模型边界等暂停结束。恢复为 true，取消/终态为 false。
    *
@@ -77,16 +75,11 @@ export function createModelBoundary(parts: {
       await input.guards.control.waitForSteers();
       if (input.guards.control.shouldStop() || input.run.isCancelled()) return false;
       if (input.guards.control.shouldHaltAtBoundary()) continue;
-      let steered = false;
       const acknowledging = offersAcknowledgement(input.recipe.toolSpecs());
       for (let steer = input.guards.control.takeSteerInput(); steer !== undefined; ) {
         history.push(steerRecord(steer.text, steer.source));
         if (acknowledging) history.push(inputIdRecord(steer.steerId));
-        steered = true;
         steer = input.guards.control.takeSteerInput();
-      }
-      if (steered) {
-        breaker.noteNewInstruction();
       }
       const switched = input.guards.control.takeModelSwitch();
       if (switched !== undefined) {

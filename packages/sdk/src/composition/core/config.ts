@@ -1,11 +1,9 @@
 import { DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY, DEFAULT_MEMORY_MODEL_ORIGIN, DEFAULT_MEMORY_PRESET, type MemoryModelOrigin, type MemoryPolicyConfig } from "../../memory/core/index.js";
 import { DEFAULT_INPUT_ORIGINAL_CHARS, DEFAULT_IMAGE_LIMITS, type ImageLimits } from "../../model/core/index.js";
 import {
-  DEFAULT_BREAKER_LIMITS,
   DEFAULT_INPUT_REMINDERS,
   type InputRemindersConfig,
   DEFAULT_DIAGNOSTIC_COMMANDS,
-  type BreakerLimits,
 } from "../../agent/core/index.js";
 import { DEFAULT_MICRO_COMPACTION, DEFAULT_REMINDER_LIMITS, MAX_INSTRUCTION_CHARS, type MicroCompactionLimits } from "../../context/core/index.js";
 import { DEFAULT_DELIVERY_LIMITS, type DeliveryLimits } from "../../delivery/core/index.js";
@@ -60,8 +58,6 @@ export interface ModuleConfig {
     diagnosticCommands?: readonly string[];
     /** 一跑最多跑多久。 */
     maxWallClockMs?: number;
-    /** 空转熔断的三个上限。**保守默认**：误触发比多花一次调用更难查。 */
-    breaker?: Partial<BreakerLimits>;
     /** 一次自节奏休眠最长多久（毫秒）。默认 10 分钟。 */
     sleep?: Readonly<{ maxMs?: number }>;
     /**
@@ -203,8 +199,6 @@ export interface ResolvedConfig {
     diagnosticCommands: readonly string[];
     /** 一跑最多跑多久。轮次和 token 拦不住「一次调用挂住不动」。 */
     maxWallClockMs: number;
-    /** 空转熔断的三个上限。预算管「花了多少」，它管「有没有在原地打转」。 */
-    breaker: BreakerLimits;
     /** 一次自节奏休眠最长多久。睡着也算这一跑的墙钟。 */
     sleep: Readonly<{ maxMs: number }>;
     /** 读到了却没说明的输入怎么提醒。默认值归 Agent 模块。 */
@@ -308,7 +302,6 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
     guardrailOnError: "trip" as const,
     diagnosticCommands: Object.freeze([...DEFAULT_DIAGNOSTIC_COMMANDS]),
     maxWallClockMs: 15 * 60 * 1000,
-    breaker: DEFAULT_BREAKER_LIMITS,
     sleep: Object.freeze({ maxMs: 10 * 60 * 1000 }),
     inputReminders: DEFAULT_INPUT_REMINDERS,
   }),
@@ -410,7 +403,6 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
       agent: Object.freeze({
         ...resolved.agent,
         ...strip(layer.agent),
-        breaker: Object.freeze({ ...resolved.agent.breaker, ...strip(layer.agent?.breaker) }),
         sleep: Object.freeze({ ...resolved.agent.sleep, ...strip(layer.agent?.sleep) }),
         inputReminders: inputReminders(resolved.agent.inputReminders, layer.agent?.inputReminders),
       }),

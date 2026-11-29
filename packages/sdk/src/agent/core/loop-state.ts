@@ -21,7 +21,6 @@ import type {
 } from "../../model/core/index.js";
 import { createConservativeCounter, microCompactObservations, type MicroCompactionLimits } from "../../context/core/index.js";
 import type { ToolObservation } from "../../tool/core/index.js";
-import { createCircuitBreaker, type CircuitBreaker } from "./circuit-breaker.js";
 import type { RunBudget } from "./budget.js";
 import type { AgentControlState } from "./control.js";
 import {
@@ -151,8 +150,6 @@ export interface LoopScope {
   readonly budget: RunBudget;
   /** 一条护栏绊线就发终态；回 `true` 表示绊了。 */
   readonly trip: (stage: "input" | "output", outcome: GuardrailOutcome) => boolean;
-  /** 空转熔断。和预算分工：预算管「花了多少」，它管「有没有在原地打转」。 */
-  readonly breaker: CircuitBreaker;
   /** 窗口硬上限（已解析）。 */
   readonly windowTokens: number;
   /**
@@ -277,11 +274,6 @@ export function createLoopScope(
     );
     input.run.emit(event);
   };
-  /**
-   * 空转熔断。**和预算分工**：预算管「花了多少」，它管「有没有在
-   * 原地打转」——一次打转的跑可能远没花到上限，而它已经不值得继续了。
-   */
-  const breaker = createCircuitBreaker(input.guards.breakerLimits);
   const windowTokens = resolvedWindowTokens(input.guards.windowTokens);
   /**
    * 这一轮的**前缀**：调用方与角色打好的包。**每轮现取。**
@@ -419,7 +411,7 @@ export function createLoopScope(
         });
       },
     });
-  const applyModelBoundary = createModelBoundary({ input, state, history, breaker });
+  const applyModelBoundary = createModelBoundary({ input, state, history });
   const compactOnce = createCompactOnce({
     input,
     state,
@@ -436,7 +428,6 @@ export function createLoopScope(
     state,
     budget,
     trip,
-    breaker,
     windowTokens,
     history,
     earlyStarts,

@@ -121,8 +121,7 @@ async function boot(host: PrologueHost, options: BootOptions = {}) {
     preset: "local-agent",
     network: { model: true },
     posture: { sandbox: "workspace-write" },
-    // 失败矩阵一口气连失败十几次；熔断不是这里要测的。
-    config: { agent: { breaker: { maxConsecutiveErrors: 99, maxRepeatedCalls: 99, maxRepeatedText: 99 } }, ...options.config },
+    ...(options.config === undefined ? {} : { config: options.config }),
     ...(options.appRefs === undefined ? {} : { appRefs: options.appRefs }),
   });
   const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });

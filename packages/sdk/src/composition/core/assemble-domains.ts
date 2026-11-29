@@ -352,9 +352,7 @@ export function assembleDomains(
        * `noUncheckedIndexedAccess` 下要么多一个 `| undefined`、要么
        * 靠一次断言把它盖掉——两样都让「少一种 tsc 会说话」变成假的。
        *
-       * **`tripped` 是护栏绊停，不是熔断。** 熔断发的是
-       * `circuit-tripped`：这一跑到终态，会话留着，人给新指示之后另起 Run。
-       * 通知里熔断是 `tripped`，绊停是 `guardrail`，不能混。
+       * Run 的 `tripped` 是护栏绊停，通知里报 `guardrail`。
        */
       const outcome = ((state: TerminalRunState): TerminalOutcome => {
         switch (state) {
@@ -366,8 +364,6 @@ export function assembleDomains(
             return "cancelled";
           case "tripped":
             return "guardrail";
-          case "circuit-tripped":
-            return "tripped";
         }
       })(settled.state);
       const last = settled.events[settled.events.length - 1];
@@ -387,7 +383,7 @@ export function assembleDomains(
       let detach: (() => void) | undefined;
       let terminal = false;
       /*
-       * **这一轮到终态，绑在它上面的「这一轮都准」跟着扔掉。** 每次终态（完成、失败、取消、熔断）
+       * **这一轮到终态，绑在它上面的「这一轮都准」跟着扔掉。** 每次终态（完成、失败、取消、绊停）
        * 都从这里过一遍——接在循环的正常出口上会漏掉取消那条路。那几条本来就只认这一轮的提案，
        * 这一下管的是「说扔就真扔了」，以及之后再也绑不上。
        */

@@ -25,14 +25,6 @@ export { inputIdText } from "./compaction-history.js";
 export { runAgentLoop } from "./loop.js";
 export { liftToolCalls } from "./repair.js";
 export {
-  createCircuitBreaker,
-  DEFAULT_BREAKER_LIMITS,
-  type BreakerLimits,
-  type CircuitBreaker,
-  type Trip,
-  type TripReason,
-} from "./circuit-breaker.js";
-export {
   createTodoList,
   MAX_TODO_ITEMS,
   MAX_TODO_CHARS,

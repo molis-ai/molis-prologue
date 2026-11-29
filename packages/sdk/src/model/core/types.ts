@@ -491,22 +491,6 @@ export type ModelEvent =
       parts: readonly { readonly index: number; readonly tokens: number; readonly form: "entry" | "excerpt" | "summary" }[];
     }>
   /**
-   * 熔断：原地打转到了上限。
-   *
-   * **既不是完成也不是失败**——它得和真失败区分得开：真失败是某件事
-   * 出错了，熔断是「没有任何新东西发生」。混成 `failed` 的话，人查了
-   * 半天也找不到那个不存在的错误。
-   *
-   * **这一跑到终态**，会话留着：人给新指示之后计数清零，另起 Run。
-   */
-  | Readonly<{
-      type: "circuit-tripped";
-      reason: "repeated-errors" | "repeated-calls" | "repeated-text";
-      /** 连续多少次。 */
-      count: number;
-      why: string;
-    }>
-  /**
    * 这一轮之前压过一次：模型看见的旧段换成了一份摘要。
    *
    * **事件账不删**——压的是下一次请求的前缀，不是历史。发这条是让

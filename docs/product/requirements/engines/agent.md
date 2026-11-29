@@ -21,7 +21,7 @@ Agent 编排轮次：看模型事件、请求工具、观察结果、再继续�
 - [开始时指定](./agent/start-input.md)：精确引用、只能收紧
 - [控制：停止、转向、排队](./agent/control.md)：steer ≠ 等人 ≠ 插入
 - [待办清单](./agent/todo.md)：Run 内的无权威意图声明；不是任务图的投影
-- [熔断](./agent/circuit-breaker.md)：连续错误、重复调用、重复文本到上限就停
+- [熔断（已删除）](./agent/circuit-breaker.md)：按 `D-32` 删除，不再按重复计数停 Run
 - [同 Run 接管](./agent/handoff.md)：同一条对话换角色接着跑
 - [护栏](./agent/guardrail.md)：输入绊停整次；输出绊停这次终态
 

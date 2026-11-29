@@ -33,8 +33,7 @@ function terminalOf(seen: readonly ModelEvent[]): ModelEvent | undefined {
       one.type === "completed" ||
       one.type === "failed" ||
       one.type === "cancelled" ||
-      one.type === "tripped" ||
-      one.type === "circuit-tripped",
+      one.type === "tripped",
   );
 }
 
