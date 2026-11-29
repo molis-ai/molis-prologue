@@ -155,6 +155,11 @@ export interface DataSourceDriver {
   /**
    * 跑一句参数化只读语句，**按块吐**。
    *
+   * **在只读事务或只读连接里跑**（SQLite `readOnly` / `query_only`、Postgres
+   * `READ ONLY` 事务、MySQL `START TRANSACTION READ ONLY` 之类）。这一侧只按
+   * 语句级形状把明显的写分到改写那条路上，不扫整句里的词；挡住漏网写语句的是
+   * 这里的只读事务。
+   *
    * 可选：不实现就是「这套驱动查不了」，`runQuery` 当场失败而不是
    * 拿 `describe` 顶上。**取消靠不再向它要下一块**——异步迭代器停在
    * 哪里，驱动就停在哪里，不需要另发一个取消信号。

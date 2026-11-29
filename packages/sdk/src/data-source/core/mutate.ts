@@ -16,7 +16,7 @@ import {
 import type { ResourceStore } from "../../resource/core/index.js";
 import { publishBlock } from "./query.js";
 import { redactDriverError, type DataSourceRegistry, type QueryValue } from "./registry.js";
-import { assertParameterised, leadingVerb, skeletonVerbs } from "./statement.js";
+import { assertParameterised, explainExecutes, leadingVerb, withStatementWrites } from "./statement.js";
 
 /**
  * 对外部库发出一条会改行的语句。
@@ -32,8 +32,9 @@ import { assertParameterised, leadingVerb, skeletonVerbs } from "./statement.js"
 /**
  * 这一句大概是哪一档。
  *
- * **按领头动词分，分不出来就是 `unknown`。** 分档是给门用的输入，
- * 不是沙箱——真正的边界是那套驱动登记时有没有拿到写能力。
+ * **按领头动词分，分不出来就是 `unknown`。** 只看语句级形状，不扫整句里的词：
+ * `INSERT … ON CONFLICT DO UPDATE` 领头是 `insert`，就是改行，里面那个 `do` 不算数。
+ * 分档是给门用的输入，不是沙箱——真正的边界是那套驱动登记时有没有拿到写能力。
  */
 export type MutationShape = "row" | "destructive" | "unknown";
 
@@ -75,18 +76,17 @@ const DESTRUCTIVE_VERBS: readonly string[] = [
 ];
 
 function shapeOf(skeleton: string): MutationShape {
-  const tokens = skeletonVerbs(skeleton);
   const first = leadingVerb(skeleton);
-  if (tokens.some((token) => DESTRUCTIVE_VERBS.includes(token))) {
+  if (DESTRUCTIVE_VERBS.includes(first)) {
     return "destructive";
   }
-  if (first === "explain" && tokens.includes("analyze")) {
+  if (first === "explain" && explainExecutes(skeleton)) {
     return "destructive";
   }
   if (ROW_VERBS.includes(first)) {
     return "row";
   }
-  if (first === "with" && tokens.some((token) => ROW_VERBS.includes(token))) {
+  if (first === "with" && withStatementWrites(skeleton)) {
     return "row";
   }
   return "unknown";

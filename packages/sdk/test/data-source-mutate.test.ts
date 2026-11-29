@@ -355,6 +355,19 @@ describe("过门：归「改外部」，默认询问", () => {
     expect(proposal.effect.state).toBe("denied");
   });
 
+  it("**分档只看领头动词**:UPSERT 是改行、照常询问,里面的 `do` / `replace()` 不把它变成破坏性", async () => {
+    const kit = await ready();
+    for (const statement of [
+      "INSERT INTO orders (id, state) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET state = excluded.state",
+      "INSERT INTO orders (id, state) VALUES (?, ?) ON CONFLICT DO NOTHING",
+      "UPDATE orders SET state = replace(?, 'x', 'y') WHERE id = ?",
+    ]) {
+      const proposal = await prepareMutation(kit.deps, { ref: kit.source.ref, fingerprint: kit.fingerprint, ...ask({ statement }) }, kit.now);
+      expect(proposal.preview.shape).toBe("row");
+      expect(proposal.decision.outcome).toBe("ask");
+    }
+  });
+
   it("**被拒的那一笔派不出去,库不变**", async () => {
     const book: Book = { runs: 0, explains: 0, seen: [] };
     const kit = await ready({

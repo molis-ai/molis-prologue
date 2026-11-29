@@ -14,18 +14,22 @@ const SECRET_REGEXES: readonly RegExp[] = [
 ];
 
 const URL_CREDENTIALS_RE = /\b([a-z][a-z0-9+.-]*:\/\/)(?!\[redacted)[^/\s:@]+:[^/\s@]+@/gi;
-const GENERIC_SECRET_HINT_RE = /\b(?:api|key|token|bearer|secret)[-_][A-Za-z0-9_-]{8,}\b/gi;
 
+/**
+ * Real local absolute paths only: `file:///…`, the host's own system and home roots, and Windows drive / UNC paths.
+ * Relative paths and URL-ish paths such as `src/app/main.ts` or `/api/v1/users` are ordinary text and survive.
+ */
 const SYSTEM_RAW_PATH_RE =
   /file:\/\/\/[^\s"'`)\]>]*|(?:\/(?:Users|home|var|etc|private|tmp|opt|root|Volumes|Library|mnt|srv|proc|sys|Applications|System|usr|bin|sbin)\/[^\s"'`)\]>]*|(?:[A-Za-z]:\\|\\\\[A-Za-z0-9._-]+\\)[^\s"'`)\]>]*)/g;
-
-/** Broad multi-segment Unix path match used by memory export to catch non-standard roots too. */
-const BROAD_UNIX_PATH_RE = /(^|[\s"'`=(])(?:\/[A-Za-z0-9._-]+){2,}\/?/g;
 
 export function redactSecrets(
   text: string,
   replacement = "[redacted]",
-  options?: { readonly includeGenericHints?: boolean; readonly keepSchemePrefix?: boolean },
+  options?: {
+    /** @deprecated No effect: identifier-shaped words are no longer treated as secrets. Callers drop it in their own slice. */
+    readonly includeGenericHints?: boolean;
+    readonly keepSchemePrefix?: boolean;
+  },
 ): { readonly text: string; readonly count: number } {
   let out = text;
   let count = 0;
@@ -47,41 +51,27 @@ export function redactSecrets(
     });
   }
 
-  if (options?.includeGenericHints === true) {
-    const re = new RegExp(GENERIC_SECRET_HINT_RE.source, GENERIC_SECRET_HINT_RE.flags);
-    out = out.replace(re, () => {
-      count += 1;
-      return replacement;
-    });
-  }
-
   return { text: out, count };
 }
 
 export function redactRawPaths(
   text: string,
   replacement = "[redacted-path]",
-  options?: { readonly includeAnyMultiSegmentUnix?: boolean },
+  _options?: {
+    /** @deprecated No effect: only real local absolute paths are redacted. Callers drop it in their own slice. */
+    readonly includeAnyMultiSegmentUnix?: boolean;
+  },
 ): { readonly text: string; readonly count: number } {
   let count = 0;
-  let out = text.replace(new RegExp(SYSTEM_RAW_PATH_RE.source, SYSTEM_RAW_PATH_RE.flags), () => {
+  const out = text.replace(new RegExp(SYSTEM_RAW_PATH_RE.source, SYSTEM_RAW_PATH_RE.flags), () => {
     count += 1;
     return replacement;
   });
-  if (options?.includeAnyMultiSegmentUnix === true) {
-    out = out.replace(new RegExp(BROAD_UNIX_PATH_RE.source, BROAD_UNIX_PATH_RE.flags), (_hit, lead: string) => {
-      count += 1;
-      return `${lead}${replacement}`;
-    });
-  }
   return { text: out, count };
 }
 
-export function hasSecretLike(
-  text: string,
-  options?: { readonly includeGenericHints?: boolean },
-): boolean {
-  return redactSecrets(text, "[redacted]", options).count > 0;
+export function hasSecretLike(text: string): boolean {
+  return redactSecrets(text).count > 0;
 }
 
 export function hasRawPath(text: string): boolean {

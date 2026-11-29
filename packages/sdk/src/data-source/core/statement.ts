@@ -212,32 +212,55 @@ export function leadingVerb(skeleton: string): string {
   return (/[A-Za-z_]+/.exec(skeleton)?.[0] ?? "").toLowerCase();
 }
 
-const READ_ONLY_LEADING = new Set(["select", "values", "show", "describe", "desc", "with", "explain"]);
-const WRITE_OR_ADMIN_TOKENS = new Set([
-  "insert", "update", "delete", "merge", "replace", "upsert",
-  "drop", "truncate", "alter", "rename", "grant", "revoke",
-  "create", "copy", "call", "do", "pragma", "attach", "detach", "vacuum", "set",
-]);
+/**
+ * 一条 `WITH` 语句写不写，看它各段的领头动词：某个 CTE 体以写动词开头（`AS (DELETE …`），
+ * 或 CTE 列表之后的主句是写（`…) INSERT …`）。只认段首，不扫整句——`SELECT replace(…)`
+ * 里的 `replace` 是函数，不是改写。
+ */
+const WITH_WRITE_RE = /(?:\bas\s*(?:not\s+)?(?:materialized\s*)?\(|\))\s*(?:insert|update|delete|merge|upsert|replace\s+into)\b/i;
 
-/** All lowercase identifier tokens in the stripped SQL skeleton. */
-export function skeletonVerbs(skeleton: string): readonly string[] {
-  return [...skeleton.matchAll(/\b[A-Za-z_]+\b/g)].map((m) => (m[0] as string).toLowerCase());
+export function withStatementWrites(skeleton: string): boolean {
+  return WITH_WRITE_RE.test(skeleton);
 }
 
-/** Read-only query gate: only read verbs allowed, never CTE writes / EXPLAIN ANALYZE / DDL / INTO OUTFILE. */
+/** `EXPLAIN ANALYZE` 真的会执行后面那一句。 */
+export function explainExecutes(skeleton: string): boolean {
+  return /\banalyze\b/i.test(skeleton);
+}
+
+const READ_ONLY_LEADING = new Set(["select", "values", "show", "describe", "desc", "with", "explain", "pragma"]);
+
+/**
+ * 只读路径的分流：**按语句级形状分，不扫整句里的词。**
+ *
+ * 领头动词得是读；`WITH` 的各段不许以写开头；`EXPLAIN ANALYZE` 和 `PRAGMA x = y` 会真的改东西；
+ * 结果不许写进 Host 文件。这几条只是把明显的写语句分到改写那条路上——**真正的只读保证在驱动
+ * 那一侧的只读事务 / 只读连接**（见 `DataSourceDriver.read`），文本分类不是沙箱。
+ */
 export function assertReadOnlyStatement(skeleton: string): void {
-  const tokens = skeletonVerbs(skeleton);
-  const first = tokens[0] ?? "";
+  const first = leadingVerb(skeleton);
   if (!READ_ONLY_LEADING.has(first)) {
     throw createPrologueError(
       "DATA_SOURCE_STATEMENT_INVALID",
       "Read-only queries only allow read statements; write statements must use the mutation path.",
     );
   }
-  if (first === "explain" && tokens.includes("analyze")) {
+  if (first === "explain" && explainExecutes(skeleton)) {
     throw createPrologueError(
       "DATA_SOURCE_STATEMENT_INVALID",
       "EXPLAIN ANALYZE executes the statement and is not permitted on the read-only query path.",
+    );
+  }
+  if (first === "with" && withStatementWrites(skeleton)) {
+    throw createPrologueError(
+      "DATA_SOURCE_STATEMENT_INVALID",
+      "That WITH statement writes; write statements must use the mutation path.",
+    );
+  }
+  if (first === "pragma" && skeleton.includes("=")) {
+    throw createPrologueError(
+      "DATA_SOURCE_STATEMENT_INVALID",
+      "A PRAGMA assignment changes the database; write statements must use the mutation path.",
     );
   }
   if (/\binto\s+(?:outfile|dumpfile)\b/i.test(skeleton)) {
@@ -245,13 +268,5 @@ export function assertReadOnlyStatement(skeleton: string): void {
       "DATA_SOURCE_STATEMENT_INVALID",
       "Writing query results to host files is not permitted on the read-only query path.",
     );
-  }
-  for (const token of tokens) {
-    if (WRITE_OR_ADMIN_TOKENS.has(token)) {
-      throw createPrologueError(
-        "DATA_SOURCE_STATEMENT_INVALID",
-        `Statement contains "${token}", which is not permitted on the read-only query path.`,
-      );
-    }
   }
 }

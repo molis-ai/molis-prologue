@@ -1,8 +1,7 @@
 import {
   createPrologueError,
-  hasRawPath,
-  hasSecretLike,
   mintRef,
+  redactSecrets,
   type ExactRef,
 } from "../../kernel/core/index.js";
 
@@ -180,10 +179,12 @@ export const DEFAULT_DELIVERY_LIMITS: DeliveryLimits = {
   notify: "off",
 };
 
-function assertDeliveryTextSafe(text: string, forPeople: boolean, message: string): void {
-  if (hasSecretLike(text, { includeGenericHints: true }) || (!forPeople && hasRawPath(text))) {
-    throw createPrologueError("DELIVERY_BODY_UNSAFE", message);
-  }
+/**
+ * A real credential never travels in an envelope, whoever reads it: high-confidence secret formats are redacted on the
+ * way in. Paths and ordinary words (`src/foo.ts`, `api_endpoint`, `token_budget`) are the message and go as written.
+ */
+function scrub(text: string): string {
+  return redactSecrets(text).text;
 }
 
 export interface DeliveryBox {
@@ -249,7 +250,7 @@ function checkAttachments(attachments: readonly EnvelopeAttachment[]): readonly 
       || (one.summary !== undefined && typeof one.summary !== "string")) {
       throw createPrologueError("DELIVERY_LIMIT_EXCEEDED", "An attachment is a kind, an id, and optionally a version and a short title.");
     }
-    return Object.freeze({ kind: one.kind, id: one.id, ...(one.version === undefined ? {} : { version: one.version }), ...(one.title === undefined ? {} : { title: one.title }), ...(one.summary === undefined ? {} : { summary: one.summary }) });
+    return Object.freeze({ kind: one.kind, id: one.id, ...(one.version === undefined ? {} : { version: one.version }), ...(one.title === undefined ? {} : { title: scrub(one.title) }), ...(one.summary === undefined ? {} : { summary: scrub(one.summary) }) });
   }));
 }
 
@@ -259,8 +260,6 @@ function admitSummaries(attachments: readonly EnvelopeAttachment[], limits: Deli
   for (const one of attachments) {
     chars += one.summary?.length ?? 0;
     if (chars > max) throw createPrologueError("DELIVERY_LIMIT_EXCEEDED", "Envelope attachment summaries exceed the body limit.");
-    if (one.title !== undefined) assertDeliveryTextSafe(one.title, people, "An attachment title may not carry secrets or absolute paths.");
-    if (one.summary !== undefined) assertDeliveryTextSafe(one.summary, people, "An attachment summary may not carry secrets or absolute paths.");
   }
 }
 
@@ -318,14 +317,11 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
   };
 
   const note = (entry: Held, event: string, atMs: number, detail?: EnvelopeDetail, late?: true, next?: EnvelopeState): void => {
-    const forPeople = entry.input.audience === "people";
-    if (detail?.note !== undefined) assertDeliveryTextSafe(detail.note, forPeople, "An envelope note may not carry secrets or absolute paths.");
-    if (detail?.by !== undefined) assertDeliveryTextSafe(detail.by, forPeople, "An envelope actor label may not carry secrets or absolute paths.");
     const attachments = detail?.attachments === undefined ? undefined : checkAttachments(detail.attachments);
     if (attachments) admitSummaries(attachments, limits, entry.input.audience);
     if (next !== undefined) entry.state = next;
-    entry.history.push({ event, state: entry.state, atMs, ...(detail?.by === undefined ? {} : { by: detail.by.slice(0, 200) }),
-      ...(detail?.note === undefined || detail.note === "" ? {} : { note: detail.note.slice(0, MAX_NOTE_CHARS) }),
+    entry.history.push({ event, state: entry.state, atMs, ...(detail?.by === undefined ? {} : { by: scrub(detail.by).slice(0, 200) }),
+      ...(detail?.note === undefined || detail.note === "" ? {} : { note: scrub(detail.note).slice(0, MAX_NOTE_CHARS) }),
       ...(attachments === undefined ? {} : { attachments }), ...(late ? { late } : {}) });
     if (entry.history.length > MAX_HISTORY) entry.history.splice(0, entry.history.length - MAX_HISTORY);
   };
@@ -369,7 +365,7 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
   };
 
   const send = (request: EnvelopeInput, nowMs: number, receive = false): Envelope => {
-      request = { ...request, ...(request.attachments === undefined ? {} : { attachments: checkAttachments(request.attachments) }) };
+      request = { ...request, body: scrub(request.body), ...(request.attachments === undefined ? {} : { attachments: checkAttachments(request.attachments) }) };
       // 一、收件人。**发出前拒绝**，不入队再退。
       if (!input.canReceive(request.to)) {
         throw createPrologueError(
@@ -427,10 +423,6 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
       if (request.inReplyTo !== undefined && !held.has(request.inReplyTo.id)) {
         throw createPrologueError("DELIVERY_NOT_FOUND", "The envelope this answers does not exist.");
       }
-      // 五、不许携带密钥和裸路径。**信是要被别人读的。**
-      // A path in a person's own task is theirs to write; a secret never goes, whoever the reader.
-      assertDeliveryTextSafe(request.body, forPeople, "An envelope may not carry secrets or absolute paths; nothing was queued.");
-
       const entry: Held = {
         ref: mintRef("envelope", input.newId()),
         input: request,
@@ -525,8 +517,7 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
           "That envelope is still open; answer it instead of recording a late reply.",
         );
       }
-      assertDeliveryTextSafe(note, entry.input.audience === "people", "A late reply may not carry secrets or absolute paths.");
-      entry.lateReplies.push(note.slice(0, 500));
+      entry.lateReplies.push(scrub(note).slice(0, 500));
       return moved(entry, view(entry));
     },
 

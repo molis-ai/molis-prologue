@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createDeliveryBox, type EnvelopeRowStore, type StoredEnvelope } from "../src/delivery/core/index.js";
+import { createDeliveryBox, DEFAULT_DELIVERY_LIMITS, type EnvelopeRowStore, type StoredEnvelope } from "../src/delivery/core/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
 
 describe("信封落盘（跨会话请求与等待）", () => {
@@ -76,8 +76,7 @@ describe("信封落盘（跨会话请求与等待）", () => {
       ["sent", "queued", "user-1", "", false], ["delivered", "delivered", "user-1", "", false], ["accepted", "accepted", "user-2", "接了", false],
       ["started", "accepted", "user-2", "", false], ["delivery-accepted", "completed", "user-1", "", false], ["delivery-sent", "completed", "user-2", "又交了一次", true]]);
     expect(box.get(delivery.ref).history.at(-1)).toMatchObject({ event: "delivery-rejected", state: "rejected", note: "测试没过，退回" });
-    // An agent message still may not carry a path, and too long a body for agents is refused.
-    expect(() => box.send({ from: b, to: a, kind: "notice", body: "看 /Users/me/x", idempotencyKey: "agent-3" }, 1011)).toThrow(/absolute paths/);
+    // Too many attachments are refused.
     expect(() => box.send({ from: b, to: a, kind: "request", body: "长".repeat(60), idempotencyKey: "deleg-2", attachments: new Array(31).fill({ kind: "artifact", id: "x" }), audience: "people" }, 1012)).toThrow(/at most 30 attachments/);
     await box.flush();
     const again = createDeliveryBox({ newId: () => `e${String(++n)}`, canReceive: () => true, store });
@@ -101,10 +100,8 @@ describe("信封落盘（跨会话请求与等待）", () => {
     expect(box.receiveInjection(original, 2).ref).toEqual(accepted.ref);
     for (const changed of [{ ...original.attachments[0]!, summary: "Another summary" }, { ...original.attachments[0]!, id: "another-run" }])
       expect(() => box.receiveInjection({ ...original, attachments: [changed] }, 3)).toThrowError(expect.objectContaining({ code: "DELIVERY_CONFLICT" }));
-    for (const summary of ["x".repeat(41), "sk-1234567890ABCDE", "/Users/test/private-result"]) {
-      expect(() => box.receiveInjection({ ...input, idempotencyKey: summary, attachments: [{ ...attachment, summary }] }, 4)).toThrow();
-      expect(box.list()).toHaveLength(1);
-    }
+    expect(() => box.receiveInjection({ ...input, idempotencyKey: "too-long", attachments: [{ ...attachment, summary: "x".repeat(41) }] }, 4)).toThrow(/body limit/);
+    expect(box.list()).toHaveLength(1);
     expect(() => box.receiveInjection({ ...input, idempotencyKey: "sum", attachments: [1, 2].map(n => ({ kind: "result", id: String(n), summary: "x".repeat(25) })) }, 5)).toThrow(/body limit/);
     await box.flush();
     // Old producers could supply the same fields in another order; JSON object order is not content.
@@ -119,6 +116,22 @@ describe("信封落盘（跨会话请求与等待）", () => {
     expect(() => again.receiveInjection(input, 7)).toThrowError(expect.objectContaining({ code: "DELIVERY_CONFLICT" }));
   });
 
+  it("agent-to-agent paths and identifier words deliver as written; a real credential is redacted wherever it rides, durable rows included", async () => {
+    const rows = new Map<string, StoredEnvelope>();
+    const store: EnvelopeRowStore = { put: async row => { rows.set(row.id, structuredClone(row.value)); }, list: async () => [...rows.values()].map(value => ({ value })) };
+    const box = createDeliveryBox({ newId: () => "plain-1", canReceive: () => true, store });
+    const secret = `ghp_${"Z9y8".repeat(6)}`;
+    const body = "Fixed <repo>/src/foo.ts and /api/v1/users; api_endpoint and token_budget unchanged";
+    const sent = box.send({ from: mintRef("session", "a"), to: mintRef("session", "b"), kind: "notice", body, idempotencyKey: "plain",
+      attachments: [{ kind: "result", id: "run", title: `run ${secret}`, summary: `see /Users/me/x with ${secret}` }] }, 1);
+    expect(sent.body).toBe(body);
+    expect(sent.attachments[0]).toMatchObject({ title: "run [redacted]", summary: "see /Users/me/x with [redacted]" });
+    box.markDelivered(sent.ref, 2, { by: "agent-b", note: `used ${secret} on src/app/main.ts` });
+    expect(box.get(sent.ref).history.at(-1)?.note).toBe("used [redacted] on src/app/main.ts");
+    await box.flush();
+    expect(JSON.stringify([...rows.values()])).not.toContain(secret);
+  });
+
   it("SAI-07: rejected receipt summaries leave state, history and durable rows unchanged", async () => {
     const rows = new Map<string, StoredEnvelope>();
     const store: EnvelopeRowStore = { put: async row => { rows.set(row.id, structuredClone(row.value)); }, list: async () => [...rows.values()].map(value => ({ value })) };
@@ -130,14 +143,14 @@ describe("信封落盘（跨会话请求与等待）", () => {
       if (action === "complete") box.respond(sent.ref, true, 3);
       await box.flush();
       const before = box.get(sent.ref), row = structuredClone(rows.get(sent.ref.id));
-      const detail = { event: "invalid", attachments: [{ kind: "result", id: "run", summary: "sk-1234567890ABCDE" }] };
+      const detail = { event: "invalid", attachments: [{ kind: "result", id: "run", summary: "x".repeat(DEFAULT_DELIVERY_LIMITS.maxBodyChars + 1) }] };
       expect(() => {
         if (action === "deliver") box.markDelivered(sent.ref, 4, detail);
         else if (action === "accept" || action === "reject") box.respond(sent.ref, action === "accept", 4, detail);
         else if (action === "complete") box.complete(sent.ref, 4, detail);
         else if (action === "cancel") box.cancel(sent.ref, detail, 4);
         else box.record(sent.ref, detail, 4);
-      }).toThrowError(expect.objectContaining({ code: "DELIVERY_BODY_UNSAFE" }));
+      }).toThrowError(expect.objectContaining({ code: "DELIVERY_LIMIT_EXCEEDED" }));
       await box.flush(); expect(box.get(sent.ref)).toEqual(before); expect(rows.get(sent.ref.id)).toEqual(row);
     }
     const long = box.receiveInjection({ from: mintRef("session", "a"), to: mintRef("session", "b"), body: "old", idempotencyKey: "old-long",

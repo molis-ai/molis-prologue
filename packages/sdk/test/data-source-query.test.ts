@@ -288,6 +288,37 @@ describe("参数化：出库之前就判", () => {
     expect(spy.reads).toBe(0);
   });
 
+  it("**只读分流按语句级形状，不扫整句里的词**：`replace()` 函数、`PRAGMA table_info`、只读 CTE 都照常送到驱动", async () => {
+    const spy: Spy = { reads: 0, pulls: 0, seen: [] };
+    const kit = await ready({ driver: driver({ spy }) });
+    for (const statement of [
+      "SELECT replace(note, 'a', 'b') FROM orders WHERE total > ?",
+      "PRAGMA table_info(orders)",
+      "WITH recent AS (SELECT id, total AS \"update\" FROM orders) SELECT id FROM recent WHERE total > ?",
+      "SELECT id, \"set\", \"do\" FROM orders WHERE total > ?",
+    ]) {
+      const params = statement.includes("?") ? [10] : [];
+      const out = await runQuery(kit.deps, { ref: kit.source.ref, fingerprint: kit.schema.fingerprint, ...ask({ statement, params }) });
+      expect(out.state).toBe("completed");
+    }
+    expect(spy.reads).toBe(4);
+  });
+
+  it("**明显的写仍分到改写那条路**：写领头、写 CTE、`PRAGMA x = y`，一次都不问驱动", async () => {
+    const spy: Spy = { reads: 0, pulls: 0, seen: [] };
+    const kit = await ready({ driver: driver({ spy, caps: { dialect: "postgres" } }), dialect: "postgres" });
+    for (const statement of [
+      "UPDATE orders SET total = 0",
+      "WITH gone AS (DELETE FROM orders RETURNING id) SELECT id FROM gone",
+      "WITH src AS (SELECT 1 AS id) INSERT INTO orders (id) SELECT id FROM src",
+      "PRAGMA user_version = 5",
+    ]) {
+      const error = await failure(() => runQuery(kit.deps, { ref: kit.source.ref, fingerprint: kit.schema.fingerprint, ...ask({ statement, params: [] }) }));
+      expect(error.code).toBe("DATA_SOURCE_STATEMENT_INVALID");
+    }
+    expect(spy.reads).toBe(0);
+  });
+
   it("**结尾那个分号不算第二条**", async () => {
     const kit = await ready();
     const out = await runQuery(kit.deps, {
