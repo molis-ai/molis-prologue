@@ -24,7 +24,7 @@
 | `context` | 这一轮模型看见什么：来源、忽略、指令、预算、打包、压缩 | `kernel/context/` | 第 8、13 段 |
 | `function` | 有输入输出合同的 AI 函数 | `engines/function/` | 第 12 段 |
 | `agent` | 单 Agent 从开始跑到停：输入冻结、模式、轮次、控制 | `engines/agent/` | 第 9 段 |
-| `orchestration` | 多单元协作：子 Agent、任务图、Goal、后台、隔离评审 | `engines/orchestration/` | 第 14、15、18、21 段 |
+| `orchestration` | 多单元协作：子 Agent、任务图、Goal、后台 | `engines/orchestration/` | 第 14、15、18 段 |
 | `host` | JS 与原生 Host 的合同与窄桥；各 Host 实现 | `modules/host/` | 第 1 段 |
 | `workspace` | 授权根上的事：读取、补丁、检查点、受控命令 | `modules/workspace/` | 第 8、10 段 |
 | `tool` | 工具形状与一次调用；系统工具闭集 | `modules/tool/` | 第 7 段 |

@@ -61,29 +61,25 @@ describe("集合读写", () => {
     expect(await trips.get("t1")).toBeUndefined();
   });
 
-  it("头里不许夹带密钥或裸字节", async () => {
+  it("头里不许夹带裸字节；字段名不被当成密钥猜", async () => {
     const trips = runtime.collections.open("trips");
-    expect(
-      (await failure(() => trips.create({ id: "t1", header: { title: "x", apiKey: "sk-live" } }))).code,
-    ).toBe("APPDATA_HEADER_UNSAFE");
+    const header = { title: "x", tokenCount: 1200, maxTokens: 4096, sortKey: "day", keyPoints: ["temple"] };
+    expect((await trips.create({ id: "t1", header })).header).toEqual(header);
     expect(
       (await failure(() => trips.create({ id: "t2", header: { title: "x", blob: new Uint8Array([1]) } })))
         .code,
     ).toBe("APPDATA_HEADER_UNSAFE");
-    // 一条都没建出来。
-    expect(await trips.get("t1")).toBeUndefined();
+    expect((await trips.get("t1"))?.header).toEqual(header);
     expect(await trips.get("t2")).toBeUndefined();
   });
 
-  it("嵌套 JSON 可往返；任意层敏感字段和非 JSON 值拒绝且零写入", async () => {
+  it("嵌套 JSON 可往返；任意层非 JSON 值拒绝且零写入", async () => {
     const trips = runtime.collections.open("trips");
     const header = { profile: { title: "Kyoto", tags: ["trip", { days: 5 }, null] } };
     await trips.create({ id: "valid", header });
     const cycle: Record<string, unknown> = {};
     cycle.self = cycle;
     for (const bad of [
-      { profile: { apiKey: "synthetic" } },
-      { profiles: [{ token: "synthetic" }] },
       { nested: { bytes: new Uint8Array([1]) } },
       { date: new Date() }, { value: undefined }, { value: Infinity }, cycle,
     ]) {
@@ -141,7 +137,7 @@ describe("集合读写", () => {
     const error = await failure(() =>
       trips.writeBatch([
         { id: "a", expectedVersion: 0, header: { title: "fine" } },
-        { id: "b", expectedVersion: 0, header: { token: "leak" } },
+        { id: "b", expectedVersion: 0, header: { when: new Date() } },
       ]),
     );
     expect(error.code).toBe("APPDATA_HEADER_UNSAFE");
@@ -221,11 +217,11 @@ describe("集合升级", () => {
     migrate: (header: Readonly<Record<string, unknown>>) => ({ ...header, archived: false }),
   };
 
-  it("迁移生成嵌套敏感字段时隔离，磁盘保留原版本", async () => {
+  it("迁移生成嵌套非 JSON 值时隔离，磁盘保留原版本", async () => {
     const runtime = await seedV1();
     const receipt = await runtime.migrate({
       collectionId: "projects", targetVersion: 2,
-      migrators: [{ from: 1, to: 2, migrate: h => ({ ...h, profile: [{ apiKey: "synthetic" }] }) }],
+      migrators: [{ from: 1, to: 2, migrate: h => ({ ...h, profile: [{ bytes: new Uint8Array([1]) }] }) }],
     });
     expect(receipt.migrated).toEqual([]);
     expect(receipt.quarantined.map(row => row.id).sort()).toEqual(["p0", "p1", "p2"]);

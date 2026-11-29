@@ -56,10 +56,7 @@
 | `DataSourceDriver` | `packages/sdk/src/data-source/core/registry.ts` | 一套数据库驱动（`read` / `explain` / `mutate` 都可选） | 登记不上；缺哪一样就那一样明确失败 |
 | `UiSurface` | `packages/sdk/src/ui-control/core/control.ts` | 一台能被观察和操作的浏览器或桌面（挂在 `runtime.surfaces.attach`；要报 `identity` 和 `scope` **两样**——前者精确不外流，后者粗粒度进回执） | 一台都没挂就没有目标可观察；`surface-list` 照实回空，不是一次失败 |
 | `redactScreenshot` | `packages/sdk/src/ui-control/core/control.ts` | 截图脱敏器 | 截图**明确不可用**（默认脱敏），不是悄悄给原图 |
-| `Reviewer` | `packages/sdk/src/orchestration/core/refine.ts` | 隔离评审者 | 这一档就是没打开，`open` 当场失败 |
-| `Harness` | `packages/sdk/src/orchestration/core/harness.ts` | 另一种本机执行循环 | 用内置那份；选一台不在的**失败，不悄悄回落** |
 | `QueueDeps.runner` | `packages/sdk/src/orchestration/core/queue.ts` | 后台任务到点跑什么 | 到点明确失败 |
-| `CatalogReader` | `packages/sdk/src/plugin/core/catalog.ts` | 去列一遍目录源 | 列不出来 |
 | `InstallDeps.fetch` | `packages/sdk/src/plugin/core/install.ts` | 去取一包（**只把字节拿回来，不许执行包里任何东西**） | 取不回来就装不上，而且**零执行 payload** |
 | `InstallDeps.scan` | `packages/sdk/src/plugin/core/install.ts` | 内容扫描（**可选**） | 不扫；摘要那一关照样过 |
 | `DomainRegistrar` | `packages/sdk/src/plugin/core/install.ts` | 各域真正的运行时登记表（`admit` / `withdraw`；不是权限层，停用卸载不撤授权） | 那一域收不到贡献 |

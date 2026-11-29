@@ -154,35 +154,11 @@ export interface InputOriginal {
   readonly source: "person";
 }
 
-/** 模型怎么处理一条输入。闭集；每一种该带什么见第三刀合同。 */
-export type InputTreatment =
-  | "apply-now" | "later-step" | "new-task" | "needs-clarification"
-  | "not-adopted" | "answered" | "noted" | "merged";
-/** 模型认为这是哪一类输入。闭集。 */
-export type InputKind = "supplement" | "correction" | "constraint" | "request" | "question";
-/** 模型认为它影响了什么。闭集；是自称，不是观察到的变化。 */
-export type InputImpact = "objective" | "scope" | "priority" | "approach" | "acceptance" | "outputs" | "constraint";
 /**
  * 指向一条输入的引用，与 Session 的 `InputRef` 同形。写成结构类型而不 import session：session 已经依赖 model，
  * 反过来引用会成环。
  */
 export type InputPointer = Readonly<{ session: string; input: string }>;
-/**
- * 说明指向的目标：另一条输入、App 认可的引用、任务图上的一个节点（要带是哪块板）、这一跑待办清单上的一条、
- * 或这个会话里问过的一道题（答上了的也算）。指向而已：不改被指的东西，也不授权任何事。
- */
-export type InputTarget =
-  | Readonly<{ kind: "input" | "app-ref" | "todo" | "pending"; id: string }>
-  | Readonly<{ kind: "board-node"; board: string; id: string }>;
-/** 对一条输入的一次说明（账上的形状）。 */
-export interface InputHandlingItem {
-  readonly steerId: string;
-  readonly treatment: InputTreatment;
-  readonly kind?: InputKind;
-  readonly targets: readonly InputTarget[];
-  readonly impacts: readonly InputImpact[];
-  readonly note?: string;
-}
 
 export type ModelEvent =
   /** Old opening material omitted only from this continuation; the source Run remains unchanged. */
@@ -242,29 +218,11 @@ export type ModelEvent =
    *
    * `callId` 是那一次模型调用，和同一个 Run 里那次调用的 `usage-recorded.callId` 相同。
    * 被打断、失败、重采样、目标未达成被打回的回复都不算——它们没被留下。
-   * 读到不等于遵循：模型怎么处理它，看它自己的说明和执行回执。
+   * 读到不等于遵循：模型怎么处理它，看它之后的回复和执行回执。
    */
   | Readonly<{ type: "steer-read"; steerIds: readonly string[]; callId: string }>
   /** 人在放进上下文之前撤回了这一条。它不会入模。 */
   | Readonly<{ type: "steer-withdrawn"; steerId: string }>
-  /**
-   * **模型自称**怎么理解、打算怎么处理它读到的输入（[第三刀](../../../../../docs/slices/input-handling.md)）。
-   *
-   * 引擎核过才落账（输入属于这一跑且已读到、按处理方式该带的都带了、目标合法），一次调用一条、
-   * 整次原子。**没有权威**：不改任何输入的状态，不是「已生效」，没有东西从它调度。
-   * `callId` 与说这句话的那段回复的 `usage-recorded.callId` 相同（回复没有调用身份时不写），
-   * `toolCallId` 与同一笔 `tool-call` 事件的 `call.id` 相同。
-   *
-   * **叫法**：这里的 `callId` 是**模型调用**（归属上叫 `modelCall`），`toolCallId` 是**工具调用**（归属上叫 `toolCall`，
-   * `tool-result.callId` 和 `ToolCallRequest.callId` 说的也是它）。同一个值各处的叫法不一样，统一留给以后的命名清理，
-   * 不改字段名（见 [调用归属](../../../../../docs/slices/call-attribution.md)「已知限度」第 6 条）。
-   */
-  | Readonly<{
-      type: "inputs-acknowledged";
-      callId?: string;
-      toolCallId?: string;
-      items: readonly InputHandlingItem[];
-    }>
   /**
    * 对方回的推理过程。**和正文分开**——把推理拼进 `text-delta` 等于
    * 让「模型说了什么」和「模型想了什么」再也分不开。
@@ -384,13 +342,13 @@ export type ModelEvent =
         character?: string;
         /**
          * 是哪次工具调用里问的（模型给的 tool call id）。引擎盖的，没有就没有。
-         * 和 `inputs-acknowledged.toolCallId`、`tool-result.callId`、`ToolCallRequest.callId` 是同一个值，叫法不同
+         * 和 `tool-result.callId`、`ToolCallRequest.callId` 是同一个值，叫法不同
          * （统一留给以后的命名清理，不改字段名）。
          */
         toolCall?: string;
         /**
          * 是哪一次模型调用的回复里问的：就是那次调用的 `usage-recorded.callId`。
-         * 和 `inputs-acknowledged.callId`、`ToolCallRequest.modelCallId` 是同一个值，叫法不同。
+         * 和 `steer-read.callId`、`ToolCallRequest.modelCallId` 是同一个值，叫法不同。
          */
         modelCall?: string;
         /** 问的时候这一跑绑着的那一步：绑定节点在 `running`、代次还是这一跑的才有，不是就没有。 */
@@ -598,7 +556,7 @@ export type ModelEvent =
       untilMs?: number;
     }>
   /** 整批工具未执行，已请求模型纠正；不代表纠正成功，不含原始工具名或参数。 */
-  | Readonly<{ type: "model-response-repair"; reason: "tool-not-declared" | "output-truncated" | "stop-held" | "input-unacknowledged" }>
+  | Readonly<{ type: "model-response-repair"; reason: "tool-not-declared" | "output-truncated" | "stop-held" }>
   /**
    * `find-tools` handed the model these deferred tools' shapes. This run's later requests declare them, and so does a run that
    * goes on from this one's history: the record is here, so a restart or a replay declares the same tools.

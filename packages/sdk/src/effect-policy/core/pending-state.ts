@@ -69,13 +69,13 @@ export interface EffectOrigin {
    * 服务商没给 id 时它是适配器补的名字或次序号，**同一跑里可能重**——只作「这笔来自哪次调用」的关联，不当唯一键。
    * 长度不超 `ORIGIN_STAMP_CHARS`：服务商给的 id 更长时引擎不盖这一栏（调用照常），App 自己给更长的在门口被拒。
    *
-   * 叫法：和 `ToolCallRequest.callId`、`tool-result.callId`、`inputs-acknowledged.toolCallId`、
+   * 叫法：和 `ToolCallRequest.callId`、`tool-result.callId`、
    * `awaiting-input.origin.toolCall` 是同一个值；统一留给以后的命名清理，不改字段名。
    */
   readonly toolCall?: string;
   /**
-   * 这一笔是在哪一次模型调用的回复里准备的：就是那次调用的 `usage-recorded.callId`（也是 `steer-read`、
-   * `inputs-acknowledged` 的 `callId`）。来路同 `toolCall`，长度上限同 `toolCall`。没有模型这一路（脚本、配方、单独发起的
+   * 这一笔是在哪一次模型调用的回复里准备的：就是那次调用的 `usage-recorded.callId`（也是 `steer-read` 的
+   * `callId`）。来路同 `toolCall`，长度上限同 `toolCall`。没有模型这一路（脚本、配方、单独发起的
    * 工作区操作）就没有。`ToolCallRequest.modelCallId` 是同一个值。
    */
   readonly modelCall?: string;

@@ -79,12 +79,13 @@ export interface MemoryPackage {
   readonly redactions: readonly RedactionNote[];
 }
 
-/** 一次导出的上界。 */
+/**
+ * 一次导出 / 导入的上界。**SDK 不给默认值**——导多少条是 App 的业务判断；
+ * 不传就是不设上界。传了就照它办：超了整份不导、不静默截断。
+ */
 export interface ExportLimits {
   readonly maxEntries: number;
 }
-
-export const DEFAULT_EXPORT_LIMITS: ExportLimits = { maxEntries: 5_000 };
 
 function scrub(text: string): {
   readonly text: string;
@@ -92,7 +93,9 @@ function scrub(text: string): {
   readonly paths: number;
 } {
   const noKeys = redactSecrets(text, "[redacted credential]");
-  const noPaths = redactRawPaths(noKeys.text, "[redacted path]", { includeAnyMultiSegmentUnix: true });
+  // 只脱本机绝对路径（家目录、系统根、`file:///`、盘符）。`src/app`、`CI/CD/release`、
+  // `/api/v1/users` 这类技术写法是记忆的正文，不是这台机器的位置。
+  const noPaths = redactRawPaths(noKeys.text, "[redacted path]");
   return { text: noPaths.text, credentials: noKeys.count, paths: noPaths.count };
 }
 
@@ -216,7 +219,7 @@ export async function exportMemories(input: {
   readonly ownerMapping: Readonly<Record<string, string>>;
   readonly limits?: ExportLimits;
 }): Promise<MemoryPackage> {
-  const limits = input.limits ?? DEFAULT_EXPORT_LIMITS;
+  const maxEntries = input.limits?.maxEntries;
   const entries: ExportedMemory[] = [];
   let credentials = 0;
   let paths = 0;
@@ -224,9 +227,9 @@ export async function exportMemories(input: {
   const refs = new Map<string, MemoryEntry["ref"]>();
   for (const one of input.scopes) {
     for (const entry of await input.store.list(one)) refs.set(entry.ref.id, entry.ref);
-    if (refs.size > limits.maxEntries) {
+    if (maxEntries !== undefined && refs.size > maxEntries) {
       throw createPrologueError("MEMORY_EXPORT_TOO_LARGE",
-        `That export would carry more than ${limits.maxEntries} entries; nothing was written.`);
+        `That export would carry more than ${maxEntries} entries; nothing was written.`);
     }
   }
   // Reauthorize the cross-scope result as one grant snapshot before serialization.
@@ -293,6 +296,11 @@ export interface MemoryImportReceipt {
   readonly written: number;
   /** 已经有一模一样的了。**冲突不覆盖。** */
   readonly skipped: number;
+  /**
+   * 包里读不了、被跳过的条目下标（形状坏、业务键坏、带跨机禁带字段、状态坏）。
+   * **一条坏不废全包**：其余条目照常经写入口导入，坏的那几条说出来，不当没发生。
+   */
+  readonly unreadable: readonly number[];
   /** 被取消了吗。取消之后已写入的那些留着——它们经过了正常写入口。 */
   readonly cancelled: boolean;
   /** 停在第几条。全部写完时是条目总数。 */
@@ -300,9 +308,10 @@ export interface MemoryImportReceipt {
 }
 
 /**
- * 校验一个包。
+ * 校验一个包的外壳：是对象、版本认得、有条目列表、归属重映射合法。
  *
- * **版本不认识就拒绝**，不做「尽力而为地读一部分」。
+ * **版本不认识就拒绝**，不做「尽力而为地读一部分」。单条条目读不了不在这里拒——
+ * 导入时那一条跳过、记进 `unreadable`，其余照常导。
  */
 export function assertPackageUsable(pack: MemoryPackage): void {
   const unreadable = (message: string): never => {
@@ -327,49 +336,50 @@ export function assertPackageUsable(pack: MemoryPackage): void {
       unreadable("That package has an invalid owner mapping; nothing was imported.");
     }
   }
-  for (const [at, one] of pack.entries.entries()) {
-    if (one === null || typeof one !== "object" || Array.isArray(one)
-      || Object.keys(one).some((key) => !["scope", "owner", "text", "origin", "tags", "key", "meta", "state"].includes(key))
-      || !["user", "app", "character", "session", "project"].includes(one.scope)
-      || typeof one.text !== "string" || typeof one.owner !== "string" || !one.owner.trim()
-      || typeof one.origin !== "string" || !Array.isArray(one.tags)
-      || one.tags.some((tag) => typeof tag !== "string")) {
-      // 包损坏 → **拒绝，不半导入**。
-      unreadable(`Entry ${at} in that package is not readable; nothing was imported.`);
-    }
-    if (one.key !== undefined) {
-      if (one.key === null || typeof one.key !== "object" || Array.isArray(one.key)
-        || Object.keys(one.key).some((key) => !["domain", "key"].includes(key))
-        || typeof one.key.domain !== "string" || !one.key.domain.trim()
-        || typeof one.key.key !== "string" || !one.key.key.trim()) {
-        unreadable(`Entry ${at} in that package has an invalid business key; nothing was imported.`);
-      }
-    }
-    if (one.meta !== undefined) {
-      if (one.meta === null || typeof one.meta !== "object" || Array.isArray(one.meta)
-        || "sessionRef" in one.meta
-        || (one.meta.appliesWhen !== undefined && (one.meta.appliesWhen === null || typeof one.meta.appliesWhen !== "object" || Array.isArray(one.meta.appliesWhen) || "goals" in one.meta.appliesWhen))) {
-        unreadable(`Entry ${at} in that package has unsupported metadata; nothing was imported.`);
-      }
-      assertMemoryMeta(one.meta);
-    }
-    if (one.state !== undefined) {
-      if (one.state === null || typeof one.state !== "object" || Array.isArray(one.state)) {
-        unreadable(`Entry ${at} in that package has an invalid state; nothing was imported.`);
-      }
-      if (one.state.status === "active") {
-        if (Object.keys(one.state).length !== 1) unreadable(`Entry ${at} in that package has an invalid active state; nothing was imported.`);
-      } else if (one.state.status === "paused" || one.state.status === "disabled") {
-        if (Object.keys(one.state).some((key) => !["status", "reason", "atMs"].includes(key))
-          || typeof one.state.reason !== "string" || !one.state.reason.trim() || one.state.reason.length > 200
-          || (one.state.atMs !== undefined && (typeof one.state.atMs !== "number" || !Number.isFinite(one.state.atMs)))) {
-          unreadable(`Entry ${at} in that package has an invalid ${one.state.status} state; nothing was imported.`);
-        }
-      } else {
-        unreadable(`Entry ${at} in that package has an unknown state; nothing was imported.`);
-      }
+}
+
+/** 一条条目读得了吗。读不了的那条导入时跳过，不拖累整包。 */
+function entryReadable(one: ExportedMemory): boolean {
+  if (one === null || typeof one !== "object" || Array.isArray(one)
+    || Object.keys(one).some((key) => !["scope", "owner", "text", "origin", "tags", "key", "meta", "state"].includes(key))
+    || !["user", "app", "character", "session", "project"].includes(one.scope)
+    || typeof one.text !== "string" || typeof one.owner !== "string" || !one.owner.trim()
+    || typeof one.origin !== "string" || !Array.isArray(one.tags)
+    || one.tags.some((tag) => typeof tag !== "string")) {
+    return false;
+  }
+  if (one.key !== undefined) {
+    if (one.key === null || typeof one.key !== "object" || Array.isArray(one.key)
+      || Object.keys(one.key).some((key) => !["domain", "key"].includes(key))
+      || typeof one.key.domain !== "string" || !one.key.domain.trim()
+      || typeof one.key.key !== "string" || !one.key.key.trim()) {
+      return false;
     }
   }
+  if (one.meta !== undefined) {
+    if (one.meta === null || typeof one.meta !== "object" || Array.isArray(one.meta)
+      || "sessionRef" in one.meta
+      || (one.meta.appliesWhen !== undefined && (one.meta.appliesWhen === null || typeof one.meta.appliesWhen !== "object" || Array.isArray(one.meta.appliesWhen) || "goals" in one.meta.appliesWhen))) {
+      return false;
+    }
+    try {
+      assertMemoryMeta(one.meta);
+    } catch {
+      return false;
+    }
+  }
+  if (one.state !== undefined) {
+    if (one.state === null || typeof one.state !== "object" || Array.isArray(one.state)) return false;
+    if (one.state.status === "active") return Object.keys(one.state).length === 1;
+    if (one.state.status !== "paused" && one.state.status !== "disabled") return false;
+    const state: { readonly reason?: unknown; readonly atMs?: unknown } = one.state;
+    if (Object.keys(one.state).some((key) => !["status", "reason", "atMs"].includes(key))
+      || typeof state.reason !== "string" || !state.reason.trim() || state.reason.length > 200
+      || (state.atMs !== undefined && (typeof state.atMs !== "number" || !Number.isFinite(state.atMs)))) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function canonicalImportState(state: ExportedMemoryState | undefined): ImportIntendedState {
@@ -498,6 +508,7 @@ export async function importMemories(input: {
   readonly pack: MemoryPackage;
   /** 同一导入重试沿用；每条只允许创建，不能借导入覆盖已有条目。 */
   readonly operationId: string;
+  /** App 给的条数上界；不给就不设。 */
   readonly maxEntries?: number;
   readonly limits?: ExportLimits;
   readonly signal?: AbortSignal;
@@ -506,20 +517,21 @@ export async function importMemories(input: {
 }): Promise<MemoryImportReceipt> {
   input = memoryDataFields(input, DEFAULT_MEMORY_CONTENT_LIMITS.maxContentNodes);
   const limits = input.limits === undefined ? undefined : memoryDataFields(input.limits, DEFAULT_MEMORY_CONTENT_LIMITS.maxContentNodes);
-  const maxEntries = input.maxEntries ?? limits?.maxEntries ?? DEFAULT_EXPORT_LIMITS.maxEntries;
-  if (!Number.isSafeInteger(maxEntries) || maxEntries < 1 || maxEntries > DEFAULT_EXPORT_LIMITS.maxEntries) {
-    throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory import limit must be a positive integer within the export ceiling.");
+  const maxEntries = input.maxEntries ?? limits?.maxEntries;
+  if (maxEntries !== undefined && (!Number.isSafeInteger(maxEntries) || maxEntries < 1)) {
+    throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory import limit must be a positive integer.");
   }
   const envelope = memoryDataFields(input.pack, DEFAULT_MEMORY_CONTENT_LIMITS.maxContentNodes);
-  if (!Array.isArray(envelope.entries) || envelope.entries.length > maxEntries) {
+  if (!Array.isArray(envelope.entries) || (maxEntries !== undefined && envelope.entries.length > maxEntries)) {
     throw createPrologueError("MEMORY_PACKAGE_UNREADABLE", "That memory package exceeds the supported entry window.");
   }
-  // Check the whole package before the first record is written. This resource
-  // window is distinct from each bound writer's per-command content limits.
+  // Check the whole package before the first record is written. Each entry gets the
+  // per-command content window, so the package window scales with its own entry count.
+  const window = Math.max(1, envelope.entries.length);
   const pack = snapshotMemoryContent(envelope, {
     ...DEFAULT_MEMORY_CONTENT_LIMITS,
-    maxContentChars: DEFAULT_MEMORY_CONTENT_LIMITS.maxContentChars * maxEntries,
-    maxContentNodes: DEFAULT_MEMORY_CONTENT_LIMITS.maxContentNodes * maxEntries,
+    maxContentChars: DEFAULT_MEMORY_CONTENT_LIMITS.maxContentChars * window,
+    maxContentNodes: DEFAULT_MEMORY_CONTENT_LIMITS.maxContentNodes * window,
   });
   assertPackageUsable(pack);
   snapshotMemoryContent(input.operationId, DEFAULT_MEMORY_CONTENT_LIMITS);
@@ -530,9 +542,16 @@ export async function importMemories(input: {
   const scopeEntries = new Map<string, MemoryEntry[]>();
   let written = 0;
   let skipped = 0;
+  const unreadable: number[] = [];
+  const receipt = (cancelled: boolean, stoppedAt: number): MemoryImportReceipt =>
+    ({ written, skipped, unreadable: Object.freeze([...unreadable]), cancelled, stoppedAt });
   for (const [at, one] of pack.entries.entries()) {
     if (input.signal?.aborted || input.cancelled?.() === true) {
-      return { written, skipped, cancelled: true, stoppedAt: at };
+      return receipt(true, at);
+    }
+    if (!entryReadable(one)) {
+      unreadable.push(at);
+      continue;
     }
     const owner = pack.ownerMapping[one.owner] ?? one.owner;
     const itemOperationId = `import.${input.operationId}.${at}`;
@@ -547,9 +566,9 @@ export async function importMemories(input: {
       if (outcome === "written") written += 1;
       else skipped += 1;
     } catch (error) {
-      if (isPrologueError(error) && error.code === "CANCELLED") return { written, skipped, cancelled: true, stoppedAt: at };
+      if (isPrologueError(error) && error.code === "CANCELLED") return receipt(true, at);
       throw error;
     }
   }
-  return { written, skipped, cancelled: false, stoppedAt: pack.entries.length };
+  return receipt(false, pack.entries.length);
 }

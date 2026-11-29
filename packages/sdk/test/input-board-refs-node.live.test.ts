@@ -35,7 +35,6 @@ const frame = (text: string) =>
   `data: ${JSON.stringify({ model: "scripted", choices: [{ delta: { content: text } }], usage: { prompt_tokens: 7, completion_tokens: 3 } })}\n\n`;
 const toolFrame = (id: string, name: string, args: unknown) =>
   `data: ${JSON.stringify({ model: "scripted", choices: [{ delta: { tool_calls: [{ index: 0, id, function: { name, arguments: JSON.stringify(args) } }] } }], usage: { prompt_tokens: 7, completion_tokens: 3 } })}\n\n`;
-const idsIn = (body: string): string[] => [...body.matchAll(/has the id ([A-Za-z0-9._~-]+?)\. Use it/g)].map((one) => one[1]!);
 
 const closers: (() => Promise<void> | void)[] = [];
 const dirs: string[] = [];
@@ -45,7 +44,7 @@ afterEach(async () => {
 });
 
 /** 回环上的真实模型服务：第一次请求流出一句后挂住，等测试放行；其余按 `script` 回帧。 */
-async function modelServer(script: (call: { n: number; ids: string[] }) => string) {
+async function modelServer(script: (call: { n: number }) => string) {
   const bodies: string[] = [];
   let held: ServerResponse | undefined;
   const server: Server = createServer(async (request, response) => {
@@ -59,7 +58,7 @@ async function modelServer(script: (call: { n: number; ids: string[] }) => strin
       held = response;
       return;
     }
-    response.end(`${script({ n, ids: idsIn(raw) })}data: [DONE]\n\n`);
+    response.end(`${script({ n })}data: [DONE]\n\n`);
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
@@ -86,7 +85,7 @@ async function openRuntime(storageRoot: string): Promise<Runtime> {
 }
 
 describe("✅ 输入引用：真实 HTTP 流与真实磁盘", () => {
-  it("**真实 tool_use 帧：板上 revise 的 forInputs、待办编号、带 about 的提问被回答、说明指向问题与节点——都落在真实磁盘上，同盘重开读回一致**", async () => {
+  it("**真实 tool_use 帧：板上 revise 的 forInputs、待办编号、带 about 的提问被回答——都落在真实磁盘上，同盘重开读回一致**", async () => {
     const home = mkdtempSync(join(tmpdir(), "prologue-input-board-refs-"));
     dirs.push(home);
     mkdirSync(join(home, "project"));
@@ -95,18 +94,14 @@ describe("✅ 输入引用：真实 HTTP 流与真实磁盘", () => {
     let pendingId = "";
     // 绑定的跑开跑时板上已记了这一次尝试：版本在请求那一刻现取。
     let currentVersion = (): number => 1;
-    const model = await modelServer(({ n, ids }) => {
-      const a = ids[0]!;
+    // 模型认得的输入编号由 App 交给它（请求体里没有编号）：补充收下之后、放行模型之前记在这里。
+    let a = "";
+    const model = await modelServer(({ n }) => {
       if (n === 1) {
         return toolFrame("revise-live", "board-revise", { board: boardId, version: currentVersion(), node: "b", change: "add", title: "cover signup", dependsOn: ["a"], onFailure: "block-for-human", forInputs: [a] });
       }
       if (n === 2) return toolFrame("todo-live", "update-todo", { items: [{ id: "t1", text: "write the signup test" }] });
       if (n === 3) return toolFrame("ask-live", "ask-user", { why: "Which signup route?", about: a });
-      if (n === 4) {
-        return toolFrame("ack-live", "acknowledge-inputs", { items: [{ input: a, treatment: "later-step", kind: "request", targets: [
-          { kind: "board-node", board: boardId, id: "b" }, { kind: "todo", id: "t1" }, { kind: "pending", id: pendingId },
-        ] }] });
-      }
       return frame("all done");
     });
     const runtime = await openRuntime(storageRoot);
@@ -137,22 +132,23 @@ describe("✅ 输入引用：真实 HTTP 流与真实磁盘", () => {
     });
     await waitFor(() => events.find((e) => e.type === "text-delta" && e.text === "first"), "the first reply to stream");
     const { steerId } = await control.steer({ text: "LIVE-STEER also cover the signup route" });
+    a = steerId;
     model.release();
     await waitFor(() => events.find(isTerminal), "the run to end");
     expect(events.at(-1)?.type).toBe("completed");
     const outcomes = events.flatMap((e) => (e.type === "tool-result" ? [`${e.callId}:${e.outcome}`] : []));
-    expect(outcomes).toEqual(["revise-live:returned", "todo-live:returned", "ask-live:returned", "ack-live:returned"]);
+    expect(outcomes).toEqual(["revise-live:returned", "todo-live:returned", "ask-live:returned"]);
+    // 请求体里只有人的原话，没有编号说明，也没有说明工具。
+    expect(model.bodies.some((body) => body.includes("LIVE-STEER also cover the signup route"))).toBe(true);
+    expect(model.bodies.join("\n")).not.toContain("[input id]");
+    expect(model.bodies.join("\n")).not.toContain("acknowledge-inputs");
 
     const stamp = { session: session.ref.id, input: steerId };
     expect(runtime.boards.get(board.ref).nodes.find((n) => n.id === "b")?.origins).toEqual([stamp]);
     const closed = events.filter((e) => e.type === "pending-settled");
     expect(closed).toEqual([{ type: "pending-settled", pendingRef: expect.objectContaining({ id: pendingId }), about: stamp }]);
     const receipts = projectInputReceipts(events);
-    expect(receipts).toMatchObject([{
-      steerId, state: "read",
-      handling: { treatment: "later-step", targets: [{ kind: "board-node", board: boardId, id: "b" }, { kind: "todo", id: "t1" }, { kind: "pending", id: pendingId }] },
-      questions: [{ pending: pendingId, state: "settled" }],
-    }]);
+    expect(receipts).toMatchObject([{ steerId, state: "read", questions: [{ pending: pendingId, state: "settled" }] }]);
 
     // 同一块盘、新的 Runtime：板上的 origins、问题上的 about、账与投影都原样读回。
     await runtime.shutdown();

@@ -1,8 +1,9 @@
 import {
   createPrologueError,
-  hasRawPath,
-  hasSecretLike,
+  fingerprintText,
   mintRef,
+  redactSecrets,
+  stableStringify,
   type ExactRef,
 } from "../../kernel/core/index.js";
 
@@ -153,6 +154,12 @@ export interface StoredEnvelope {
   readonly state: EnvelopeState;
   readonly lateReplies: readonly string[];
   readonly history?: readonly EnvelopeReceipt[];
+  /**
+   * Change-detection fingerprint of the content as it was sent, before secrets were redacted: the idempotency check
+   * compares this, so a retry carrying a different secret still conflicts. Only the fingerprint is kept, never the raw
+   * text. Rows written before it existed are compared by their stored content.
+   */
+  readonly contentDigest?: string;
 }
 
 export interface DeliveryLimits {
@@ -180,10 +187,12 @@ export const DEFAULT_DELIVERY_LIMITS: DeliveryLimits = {
   notify: "off",
 };
 
-function assertDeliveryTextSafe(text: string, forPeople: boolean, message: string): void {
-  if (hasSecretLike(text, { includeGenericHints: true }) || (!forPeople && hasRawPath(text))) {
-    throw createPrologueError("DELIVERY_BODY_UNSAFE", message);
-  }
+/**
+ * A real credential never travels in an envelope, whoever reads it: high-confidence secret formats are redacted on the
+ * way in. Paths and ordinary words (`src/foo.ts`, `api_endpoint`, `token_budget`) are the message and go as written.
+ */
+function scrub(text: string): string {
+  return redactSecrets(text).text;
 }
 
 export interface DeliveryBox {
@@ -230,6 +239,16 @@ interface Held {
   state: EnvelopeState;
   lateReplies: string[];
   history: EnvelopeReceipt[];
+  /** See `StoredEnvelope.contentDigest`. */
+  readonly contentDigest: string;
+}
+
+/** What the idempotency check compares, fingerprinted from the content as sent (before redaction). */
+function contentDigestOf(request: EnvelopeInput): string {
+  return fingerprintText(stableStringify({
+    body: request.body, to: request.to.id, from: request.from.id, kind: request.kind,
+    scope: request.scope ?? null, attachments: request.attachments ?? [],
+  }));
 }
 
 const MAX_ATTACHMENTS = 30;
@@ -249,7 +268,7 @@ function checkAttachments(attachments: readonly EnvelopeAttachment[]): readonly 
       || (one.summary !== undefined && typeof one.summary !== "string")) {
       throw createPrologueError("DELIVERY_LIMIT_EXCEEDED", "An attachment is a kind, an id, and optionally a version and a short title.");
     }
-    return Object.freeze({ kind: one.kind, id: one.id, ...(one.version === undefined ? {} : { version: one.version }), ...(one.title === undefined ? {} : { title: one.title }), ...(one.summary === undefined ? {} : { summary: one.summary }) });
+    return Object.freeze({ kind: one.kind, id: one.id, ...(one.version === undefined ? {} : { version: one.version }), ...(one.title === undefined ? {} : { title: scrub(one.title) }), ...(one.summary === undefined ? {} : { summary: scrub(one.summary) }) });
   }));
 }
 
@@ -259,8 +278,6 @@ function admitSummaries(attachments: readonly EnvelopeAttachment[], limits: Deli
   for (const one of attachments) {
     chars += one.summary?.length ?? 0;
     if (chars > max) throw createPrologueError("DELIVERY_LIMIT_EXCEEDED", "Envelope attachment summaries exceed the body limit.");
-    if (one.title !== undefined) assertDeliveryTextSafe(one.title, people, "An attachment title may not carry secrets or absolute paths.");
-    if (one.summary !== undefined) assertDeliveryTextSafe(one.summary, people, "An attachment summary may not carry secrets or absolute paths.");
   }
 }
 
@@ -283,7 +300,8 @@ function restoredEnvelope(value: StoredEnvelope): Held {
   return { ref: mintRef("envelope", value.id), input: { ...value.input,
     ...(value.input.attachments ? { attachments: checkAttachments(value.input.attachments) } : {}) }, body: value.body, hops: value.hops,
     expiresAtMs: value.expiresAtMs, sentAtMs: value.sentAtMs ?? 0, state: value.state, lateReplies: [...value.lateReplies],
-    history: (value.history ?? []).map(one => ({ ...one, ...(one.attachments ? { attachments: checkAttachments(one.attachments) } : {}) })) };
+    history: (value.history ?? []).map(one => ({ ...one, ...(one.attachments ? { attachments: checkAttachments(one.attachments) } : {}) })),
+    contentDigest: value.contentDigest ?? contentDigestOf(value.input) };
 }
 
 export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
@@ -299,7 +317,8 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
     const store = input.store;
     if (store === undefined) return;
     const value: StoredEnvelope = { id: entry.ref.id, input: entry.input, body: entry.body, hops: entry.hops,
-      expiresAtMs: entry.expiresAtMs, sentAtMs: entry.sentAtMs, state: entry.state, lateReplies: [...entry.lateReplies], history: [...entry.history] };
+      expiresAtMs: entry.expiresAtMs, sentAtMs: entry.sentAtMs, state: entry.state, lateReplies: [...entry.lateReplies], history: [...entry.history],
+      contentDigest: entry.contentDigest };
     writes = writes.then(() => store.put({ scope, id: entry.ref.id, version: 1, shape: 1, value })).then(
       () => undefined,
       (error: unknown) => { failed ??= error; },
@@ -318,14 +337,11 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
   };
 
   const note = (entry: Held, event: string, atMs: number, detail?: EnvelopeDetail, late?: true, next?: EnvelopeState): void => {
-    const forPeople = entry.input.audience === "people";
-    if (detail?.note !== undefined) assertDeliveryTextSafe(detail.note, forPeople, "An envelope note may not carry secrets or absolute paths.");
-    if (detail?.by !== undefined) assertDeliveryTextSafe(detail.by, forPeople, "An envelope actor label may not carry secrets or absolute paths.");
     const attachments = detail?.attachments === undefined ? undefined : checkAttachments(detail.attachments);
     if (attachments) admitSummaries(attachments, limits, entry.input.audience);
     if (next !== undefined) entry.state = next;
-    entry.history.push({ event, state: entry.state, atMs, ...(detail?.by === undefined ? {} : { by: detail.by.slice(0, 200) }),
-      ...(detail?.note === undefined || detail.note === "" ? {} : { note: detail.note.slice(0, MAX_NOTE_CHARS) }),
+    entry.history.push({ event, state: entry.state, atMs, ...(detail?.by === undefined ? {} : { by: scrub(detail.by).slice(0, 200) }),
+      ...(detail?.note === undefined || detail.note === "" ? {} : { note: scrub(detail.note).slice(0, MAX_NOTE_CHARS) }),
       ...(attachments === undefined ? {} : { attachments }), ...(late ? { late } : {}) });
     if (entry.history.length > MAX_HISTORY) entry.history.splice(0, entry.history.length - MAX_HISTORY);
   };
@@ -369,7 +385,11 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
   };
 
   const send = (request: EnvelopeInput, nowMs: number, receive = false): Envelope => {
-      request = { ...request, ...(request.attachments === undefined ? {} : { attachments: checkAttachments(request.attachments) }) };
+      // Fingerprint what was asked for before anything is redacted: same key + a different secret is a different envelope.
+      const contentDigest = contentDigestOf(request);
+      request = { ...request, body: scrub(request.body),
+        ...(request.by === undefined ? {} : { by: scrub(request.by) }),
+        ...(request.attachments === undefined ? {} : { attachments: checkAttachments(request.attachments) }) };
       // 一、收件人。**发出前拒绝**，不入队再退。
       if (!input.canReceive(request.to)) {
         throw createPrologueError(
@@ -381,9 +401,7 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
       const existing = byKey.get(request.idempotencyKey);
       if (existing !== undefined) {
         const previous = held.get(existing) as Held;
-        if (previous.input.body !== request.body || previous.input.to.id !== request.to.id || previous.input.from.id !== request.from.id || previous.input.kind !== request.kind ||
-            JSON.stringify(previous.input.scope ?? null) !== JSON.stringify(request.scope ?? null) ||
-            JSON.stringify(previous.input.attachments ?? []) !== JSON.stringify(request.attachments ?? [])) {
+        if (previous.contentDigest !== contentDigest) {
           throw createPrologueError(
             "DELIVERY_CONFLICT",
             "That idempotency key was already used for different content.",
@@ -427,10 +445,6 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
       if (request.inReplyTo !== undefined && !held.has(request.inReplyTo.id)) {
         throw createPrologueError("DELIVERY_NOT_FOUND", "The envelope this answers does not exist.");
       }
-      // 五、不许携带密钥和裸路径。**信是要被别人读的。**
-      // A path in a person's own task is theirs to write; a secret never goes, whoever the reader.
-      assertDeliveryTextSafe(request.body, forPeople, "An envelope may not carry secrets or absolute paths; nothing was queued.");
-
       const entry: Held = {
         ref: mintRef("envelope", input.newId()),
         input: request,
@@ -441,6 +455,7 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
         state: "queued",
         lateReplies: [],
         history: [],
+        contentDigest,
       };
       note(entry, "sent", nowMs, { ...(request.by === undefined ? {} : { by: request.by }) });
       if (receive) {
@@ -525,8 +540,7 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
           "That envelope is still open; answer it instead of recording a late reply.",
         );
       }
-      assertDeliveryTextSafe(note, entry.input.audience === "people", "A late reply may not carry secrets or absolute paths.");
-      entry.lateReplies.push(note.slice(0, 500));
+      entry.lateReplies.push(scrub(note).slice(0, 500));
       return moved(entry, view(entry));
     },
 

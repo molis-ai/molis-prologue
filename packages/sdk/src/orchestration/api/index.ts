@@ -105,13 +105,6 @@ export {
   type WaitOutcome,
 } from "../core/index.js";
 export {
-  proposeRepair,
-  verifyAcceptance,
-  type AcceptanceRule,
-  type BoundAcceptance,
-  type RepairProposal,
-} from "../core/index.js";
-export {
   DEFAULT_SCHEDULE_LIMITS,
   driveBoard,
   MAX_BOARD_INPUT_REFS,
@@ -131,26 +124,6 @@ export {
   type GoalPlan,
   type GoalTreeProposal,
   type PlanLimits,
-} from "../core/index.js";
-export {
-  createClaimRegistry,
-  holderOf,
-  type Claim,
-  type ClaimInput,
-  type ClaimLeasePort,
-  type ClaimRegistry,
-  type OutstandingClaim,
-  type Reentrancy,
-} from "../core/index.js";
-export {
-  BUILT_IN_STRATEGIES,
-  inLogicalOrder,
-  merge,
-  type BuiltInStrategy,
-  type CollaborationStrategy,
-  type Decision,
-  type MergeReceipt,
-  type SubResult,
 } from "../core/index.js";
 export {
   createHeartbeatRegistry,
@@ -174,26 +147,4 @@ export {
   type QueuedWork,
   type StoredTask,
   type TaskRowStore,
-} from "../core/index.js";
-export {
-  BUILTIN_HARNESS,
-  createHarnessRegistry,
-  type Harness,
-  type HarnessChoice,
-  type HarnessKind,
-  type HarnessRegistry,
-} from "../core/index.js";
-export {
-  assertNotSelfAccepted,
-  createRefineEngine,
-  DEFAULT_REFINE_BUDGET,
-  type RefineBudget,
-  type RefineDeps,
-  type RefineEngine,
-  type RefineRequest,
-  type RefineRound,
-  type RefineSession,
-  type RefineState,
-  type ReviewVerdict,
-  type Reviewer,
 } from "../core/index.js";

@@ -6,7 +6,7 @@ import { createRuntime, type AgentLoop, type ModelEvent } from "../src/index.js"
 import { createNodeHost } from "../src/node.js";
 
 describe("替换循环的运行时能力边界", () => {
-  it.each(["slot", "harness"] as const)("%s 在 plan/空工具名单下拿不到直接写盘能力", async (route) => {
+  it("agent-loop 槽在 plan/空工具名单下拿不到直接写盘能力", async () => {
     const home = mkdtempSync(join(tmpdir(), "prologue-loop-port-"));
     const project = join(home, "project");
     mkdirSync(project);
@@ -28,16 +28,12 @@ describe("替换循环的运行时能力边界", () => {
     const runtime = await createRuntime({
       app: { appId: "prologue.loop-port.live", appVersion: "0.1.0" }, host,
       preset: "local-agent", network: { model: true, web: true }, posture: { sandbox: "workspace-write" },
-      ...(route === "slot" ? { slots: { "agent-loop": { version: "1", impl: probe } } } : {}),
+      slots: { "agent-loop": { version: "1", impl: probe } },
     });
     try {
       const credential = await runtime.credentials.write({ label: "synthetic", secret: { plaintext: new TextEncoder().encode("synthetic") } });
       const root = await runtime.workspace.authorize({ path: project });
       const session = await runtime.sessions.create();
-      if (route === "harness") {
-        runtime.harnesses.register({ name: "port-probe", kind: "external", available: () => true, resetSession: async () => undefined, loop: probe });
-        await runtime.harnesses.select({ sessionRef: session.ref, name: "port-probe" });
-      }
       const { run } = await runtime.startAgentRun({
         session, rootRef: root.ref,
         start: { protocol: "openai-compatible", endpoint: "https://example.com/chat", model: "probe", credentialRef: credential.ref, messages: [{ role: "user", text: "plan only" }] },

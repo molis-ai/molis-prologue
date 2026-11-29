@@ -10,7 +10,7 @@
 
 - [patch.md](../product/requirements/modules/workspace/patch.md) 一直把这条标为应有；[bus.md](../product/requirements/modules/hooks/bus.md) 开头举的例子就是它，但没有任何一层真的扫。
 - Claude Code、Codex 都在写入前拦密钥形状。placement 复查时把它留在了 `workspace/patch`，理由是「安全关切，对所有场景成立」。
-- 路径那一侧已经有硬敏感名单（`.env`、`.pem`、`id_rsa`……配不掉），内容这一侧没有对应物：把 `AKIA…` 写进 `config.ts` 照样过。
+- 路径那一侧已经有硬敏感名单（真实 `.env`、私钥、`id_rsa`……配不掉），内容这一侧没有对应物：把 `AKIA…` 写进 `config.ts` 照样过。
 
 ## 调用链与写主人
 
@@ -38,7 +38,7 @@
 
 ## 内置名单（高精度形状，不做泛匹配）
 
-PEM 私钥块头、AWS 访问键 `AKIA…`、GitHub `ghp_/gho_/ghu_/ghs_/ghr_` 与 `github_pat_`、Slack `xox[abprs]-`、OpenAI / Anthropic 风格 `sk-…`、Google `AIza…`、Stripe `sk_live/sk_test/rk_live/rk_test`。**不内置** `password = …` 一类的泛匹配：它会把 `password = "changeme"` 和一份文档里的示例都拦下来，误拦一次，模型下一次就学会绕。要泛匹配的 App 自己按项目加。
+PEM 私钥块头、AWS 访问键 `AKIA…`、GitHub `ghp_/gho_/ghu_/ghs_/ghr_` 与 `github_pat_`、Slack `xox[abprs]-`、带厂商前缀的 OpenAI / Anthropic 钥匙（`sk-proj-` / `sk-ant-` / `sk-svcacct-` / `sk-admin-` 与旧版 OpenAI `…T3BlbkFJ…` 形状）、Google `AIza…`、Stripe 生产钥匙 `sk_live/rk_live`。**2026-11-29（`W-06` / `D-31` ②）移除误杀**：泛 `sk-…`（标签、夹具、文档示例）与 Stripe 测试钥匙 `sk_test/rk_test` 不再拦。**不内置** `password = …` 一类的泛匹配：它会把 `password = "changeme"` 和一份文档里的示例都拦下来，误拦一次，模型下一次就学会绕。要泛匹配的 App 自己按项目加。
 
 ## 包含
 

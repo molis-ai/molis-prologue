@@ -28,7 +28,7 @@ export interface Artifact {
   readonly title: string;
   /** 大正文**只保存引用**。这里放不下一篇文章。 */
   readonly bodyRef: ExactRef<"resource"> | undefined;
-  /** 安全索引。**不放正文，也不放密钥。** */
+  /** 列表用的索引：标量元数据。正文和密钥该进 `bodyRef` 指向的资源——这是 App 的合同，SDK 不按键名或长度猜。 */
   readonly index: Readonly<Record<string, string | number | boolean>>;
   readonly related: readonly ExactRef<"artifact">[];
   readonly state: ArtifactState;
@@ -180,25 +180,6 @@ export function createArtifactRegistry(input: {
     return found;
   };
 
-  /** 安全索引的体检。**索引是要进列表的**——不许夹带正文或密钥。 */
-  const assertIndexSafe = (index: Readonly<Record<string, string | number | boolean>>): void => {
-    for (const [key, value] of Object.entries(index)) {
-      if (/secret|token|key|password|credential/i.test(key)) {
-        throw createPrologueError(
-          "ARTIFACT_TYPE_UNKNOWN",
-          `An artifact index may not carry "${key}"; that belongs in the body resource.`,
-        );
-      }
-      if (typeof value === "string" && value.length > 200) {
-        // 长文本进索引就是把正文塞进列表。
-        throw createPrologueError(
-          "ARTIFACT_TYPE_UNKNOWN",
-          `Index field "${key}" is too long; large content belongs in the body resource.`,
-        );
-      }
-    }
-  };
-
   const make = (
     type: string,
     title: string,
@@ -211,7 +192,6 @@ export function createArtifactRegistry(input: {
     },
   ): Artifact => {
     typeOf(type);
-    assertIndexSafe(options.index ?? {});
     return {
       ref: mintRef("artifact", input.newId()),
       type,

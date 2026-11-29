@@ -82,13 +82,13 @@ export interface ToolCallRequest {
    * 不能从工具参数里读。
    *
    * 叫法：这是**工具调用**的编号，同一个值在 `EffectOrigin.toolCall`、`awaiting-input.origin.toolCall`、
-   * `inputs-acknowledged.toolCallId`、`tool-result.callId` 上叫法各不相同；统一留给以后的命名清理，不改字段名。
+   * `tool-result.callId` 上叫法各不相同；统一留给以后的命名清理，不改字段名。
    */
   readonly callId?: string;
   /**
    * 产生这次工具调用的那一次模型调用的编号：就是 `usage-recorded.callId`。**调用方（循环）填，不来自参数。**
    * 盖到归属上（`EffectOrigin.modelCall`）；脚本和配方里的步骤不是某次模型回复里的调用，没有它。
-   * （事件上同一个值叫 `callId`，如 `usage-recorded.callId`、`inputs-acknowledged.callId`；这里加了 `model` 前缀，
+   * （事件上同一个值叫 `callId`，如 `usage-recorded.callId`、`steer-read.callId`；这里加了 `model` 前缀，
    * 因为同一个请求上的 `callId` 已经是工具调用。）
    */
   readonly modelCallId?: string;
