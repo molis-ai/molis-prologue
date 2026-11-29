@@ -478,7 +478,8 @@ function deltaReasoning(parsed: unknown): string | undefined {
   }
   for (const key of ["reasoning_content", "reasoning"]) {
     const value = (delta as Record<string, unknown>)[key];
-    if (typeof value === "string") {
+    // 空串不算「给了」：有的网关带一个空的 `reasoning`，正文在 `reasoning_details` 里。
+    if (typeof value === "string" && value.length > 0) {
       return value;
     }
   }

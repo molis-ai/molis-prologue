@@ -90,7 +90,7 @@
 
 **代理与额外信任只经 Host，握手时照实报。** Node Host 建的时候收一台 `http://` 代理（可带 `noProxy`，可带基本认证）和一份额外信任的 CA 文件路径；证书字节与代理口令留在 Host 闭包里，不进任何回执、事件或错误。
 
-- **没显式给就跟环境走（`BLIND-17`）。** 没给 `proxy` 时读 `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY` / `NO_PROXY`（小写优先，按目标协议选），没给 `extraCaFile` 时读 `NODE_EXTRA_CA_CERTS` / `SSL_CERT_FILE`（同样加在内置根之上）；**建 Host 时读一次**，来源可用 `network.env` 换掉或给 `{}` 关掉。环境代理不接回环目标；环境里不认的代理形态、读不到的 CA 文件按没配处理（不拖垮建 Host），握手清单照实报 `system` / `none`。显式给的照旧盖过环境、照旧建 Host 就拒不支持的形态。
+- **没显式给就跟环境走（`BLIND-17`）。** 没给 `proxy` 时读 `HTTPS_PROXY` / 小写 `http_proxy`（大写 `HTTP_PROXY` 不认，防 httpoxy）/ `ALL_PROXY` / `NO_PROXY`（按目标协议选），没给 `extraCaFile` 时读 `SSL_CERT_FILE`（以及与进程启动时不同的 `NODE_EXTRA_CA_CERTS`；启动时那份 Node 已信任），只加在 Node 默认信任库之上、不替换；**建 Host 时读一次**，来源可用 `network.env` 换掉或给 `{}` 关掉。环境代理不接回环目标（名字或解析出的地址）和带认证头的明文请求；交给代理的是地址闸钉住的地址；环境里不认的代理形态、读不到的 CA 文件按没配处理（不拖垮建 Host），握手清单照实报 `system` / `none`。显式给的照旧盖过环境、照旧建 Host 就拒不支持的形态。
 
 - **同一条门。** 通道分类、地址闸、解析核对、每一跳重核、密钥来源核对，走不走代理都一样——指向元数据地址的请求在派出前就被拒，代理一次都看不见。
 - **明文目标**把绝对 URL 交给代理；**加密目标**先 CONNECT 开隧道，TLS 在隧道里由我们这边核证书（额外 CA 加在内置根之上，不替换）。`noProxy` 里的主机直连。

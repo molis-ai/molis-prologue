@@ -4,7 +4,7 @@ import { request as httpsRequest } from "node:https";
 import type { LookupFunction, Socket } from "node:net";
 import { isIP } from "node:net";
 import { Readable } from "node:stream";
-import { connect as tlsConnect, rootCertificates } from "node:tls";
+import { connect as tlsConnect, getCACertificates } from "node:tls";
 import { createPrologueError } from "../../kernel/core/index.js";
 import { isLoopbackHost, type EnterpriseNetworkDeclaration } from "../core/index.js";
 
@@ -18,7 +18,7 @@ export interface NodeNetworkOptions {
    * **建 Host 时就拒**，不静默直连。地址里的用户名口令用作代理的基本认证，
    * 留在 Host 闭包里，不进回执。
    *
-   * 给了就只认它；不给才读环境里的 `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY` / `NO_PROXY`（见 `env`）。
+   * 给了就只认它；不给才读环境里的 `HTTPS_PROXY` / 小写 `http_proxy` / `ALL_PROXY` / `NO_PROXY`（见 `env`）。
    */
   readonly proxy?: Readonly<{
     readonly url: string;
@@ -29,14 +29,14 @@ export interface NodeNetworkOptions {
    * 额外信任的 CA（PEM 文件路径）。Host 建的时候自己读，**字节不经过 JS
    * 域代码**，也不进任何回执。加在内置根之上，不替换。
    *
-   * 给了就只认它；不给才读环境里的 `NODE_EXTRA_CA_CERTS` / `SSL_CERT_FILE`（同样加在内置根之上）。
+   * 给了就只认它；不给才读环境里的 `SSL_CERT_FILE`（与进程启动时不同的 `NODE_EXTRA_CA_CERTS` 也算；启动时那份 Node 已信任），只加在 Node 默认信任库之上。
    */
   readonly extraCaFile?: string;
   /**
    * 代理与 CA 的环境变量从哪儿读。不给就是 `process.env`；给 `{}` 就不认环境。
    * **建 Host 时读一次**，之后改环境变量不影响这台 Host。
    *
-   * 环境里的代理不认回环目标（本机服务经远端代理绕一圈只会连到代理自己），
+   * 环境里的代理不认回环目标与带认证头的明文请求（本机服务经远端代理绕一圈只会连到代理自己），
    * 形态不认（`https://` / SOCKS）或 CA 文件读不到就当没配，不让整台 Host 建不起来——
    * 握手清单照实报 `none` / `bundled`。
    */
@@ -119,6 +119,7 @@ function normalizeNoProxy(entries: readonly string[]): string[] {
   return entries
     .map((one) => one.trim().toLowerCase())
     .map((one) => (one.startsWith("*.") ? one.slice(1) : one))
+    .map((one) => (one.startsWith("[") && one.includes("]") ? one.slice(1, one.indexOf("]")) : one))
     .map((one) => (one.includes("[") || (one.match(/:/g) ?? []).length !== 1 ? one : one.slice(0, one.indexOf(":"))))
     .filter((one) => one.length > 0);
 }
@@ -149,15 +150,21 @@ function environmentProxy(raw: string | undefined): ParsedProxy | undefined {
 
 function environmentRoute(env: Readonly<Record<string, string | undefined>>): ProxyRoute | undefined {
   const all = readEnv(env, "all_proxy", "ALL_PROXY");
-  const http = environmentProxy(readEnv(env, "http_proxy", "HTTP_PROXY") ?? all);
+  // 明文目标只认小写 `http_proxy`（curl 的做法）：大写 `HTTP_PROXY` 可被 CGI 式的 `Proxy:` 请求头注入（httpoxy）。
+  const http = environmentProxy(readEnv(env, "http_proxy") ?? all);
   const https = environmentProxy(readEnv(env, "https_proxy", "HTTPS_PROXY") ?? all);
   if (http === undefined && https === undefined) return undefined;
   return { source: "system", http, https, noProxy: normalizeNoProxy((readEnv(env, "no_proxy", "NO_PROXY") ?? "").split(",")) };
 }
 
-/** 环境里的 CA 文件：读得到的加进来，读不到的跳过——少信任一个是安全的那一边。 */
+/**
+ * 环境里 Node 默认信任库**还没有**的 CA：`SSL_CERT_FILE`，以及和进程启动时不同的 `NODE_EXTRA_CA_CERTS`
+ * （启动时那份 Node 自己已经装进默认库了，不必为它换掉整张信任表）。读不到的跳过——少信任一个是安全的那一边。
+ */
 function environmentCas(env: Readonly<Record<string, string | undefined>>): string[] {
-  const paths = new Set([readEnv(env, "NODE_EXTRA_CA_CERTS"), readEnv(env, "SSL_CERT_FILE")]);
+  const paths = new Set([readEnv(env, "SSL_CERT_FILE")]);
+  const extra = readEnv(env, "NODE_EXTRA_CA_CERTS");
+  if (extra !== undefined && extra !== process.env.NODE_EXTRA_CA_CERTS?.trim()) paths.add(extra);
   const cas: string[] = [];
   for (const path of paths) {
     if (path === undefined) continue;
@@ -170,12 +177,28 @@ function environmentCas(env: Readonly<Record<string, string | undefined>>): stri
   return cas;
 }
 
-/** 这一跳走哪台代理；`undefined` 就是直连。 */
-function proxyFor(route: ProxyRoute | undefined, target: URL): ParsedProxy | undefined {
+const CREDENTIAL_HEADERS = ["authorization", "x-api-key", "x-goog-api-key"] as const;
+
+/**
+ * 这一跳走哪台代理；`undefined` 就是直连。`host` 是去掉方括号的目标名，`pinned` 是地址闸核过、要连的那个地址。
+ *
+ * 环境（`system`）代理有两条额外的不接：回环目标（名字或钉住的地址是回环——经远端代理只会连到代理自己），
+ * 和带认证头的明文请求（钥匙不交给一台环境变量指定的代理明文转手）。App 显式配的代理不受这两条限制。
+ */
+function proxyFor(route: ProxyRoute | undefined, secure: boolean, host: string, pinned: string | undefined, headers: Headers): ParsedProxy | undefined {
   if (route === undefined) return undefined;
-  if (route.source === "system" && isLoopbackHost(target.hostname)) return undefined;
-  if (bypassesProxy(target.hostname, route.noProxy)) return undefined;
-  return target.protocol === "https:" ? route.https : route.http;
+  if (route.source === "system") {
+    if (isLoopbackHost(host) || (pinned !== undefined && isLoopbackHost(pinned))) return undefined;
+    if (!secure && CREDENTIAL_HEADERS.some((name) => headers.has(name))) return undefined;
+  }
+  if (bypassesProxy(host, route.noProxy)) return undefined;
+  return secure ? route.https : route.http;
+}
+
+/** 交给代理的目标地址：钉住的地址（IPv6 加方括号），没有就用名字。代理据此连，不再自己解析。 */
+function proxyAuthority(host: string, pinned: string | undefined, port: number): string {
+  const address = pinned ?? host;
+  return `${isIP(address) === 6 ? `[${address}]` : address}:${port}`;
 }
 
 function readExtraCa(path: string): string {
@@ -246,8 +269,7 @@ function awaitResponse(
 
 function connectTunnel(
   proxy: ParsedProxy,
-  targetHost: string,
-  targetPort: number,
+  authority: string,
   signal: AbortSignal,
 ): Promise<Socket> {
   return new Promise((resolve, reject) => {
@@ -255,9 +277,9 @@ function connectTunnel(
       host: proxy.host,
       port: proxy.port,
       method: "CONNECT",
-      path: `${targetHost}:${targetPort}`,
+      path: authority,
       headers: {
-        host: `${targetHost}:${targetPort}`,
+        host: authority,
         ...(proxy.authorization === undefined ? {} : { "proxy-authorization": proxy.authorization }),
       },
       signal,
@@ -275,37 +297,38 @@ function connectTunnel(
     req.end();
   });
 }
-
 /**
  * 建 Host 时定下这条出网传输。显式的 `proxy` / `extraCaFile` 各自盖过环境变量；
  * 环境只在这里读一次。**代理只是一条线路**：目标的地址闸、逐跳重定向复核和跨源剥认证头都在
- * 调用方（`node-network.ts`）对目标本身做，走不走代理都一样。
+ * 调用方（`node-network.ts`）对目标本身做，走不走代理都一样；交给代理的是地址闸钉住的那个地址，
+ * 代理不再自己解析目标名。
  */
 export function createOutboundTransport(network: NodeNetworkOptions = {}): OutboundTransport {
   const env = network.env ?? process.env;
   const route = network.proxy !== undefined ? configuredRoute(network.proxy) : environmentRoute(env);
   const extraCas = network.extraCaFile !== undefined ? [readExtraCa(network.extraCaFile)] : environmentCas(env);
-  // 传了 `ca` 就替换默认信任库，所以内置根要一起带上——「额外」是加在上面，不是换掉。
-  const trust = extraCas.length === 0 ? undefined : [...rootCertificates, ...extraCas];
+  /*
+   * 只有 Node 默认信任库里没有的 CA 才需要一张显式的 `ca` 表——传了它就替换默认库，所以底子用
+   * 默认库本身（内置根 + 启动时的 `NODE_EXTRA_CA_CERTS` + `--use-system-ca`），「额外」是加在上面，不是换掉。
+   */
+  const trust = extraCas.length === 0 ? undefined : [...getCACertificates("default"), ...extraCas];
 
   return {
     declaration: {
       proxy: route?.source ?? "none",
-      trust: trust === undefined ? "bundled" : "bundled+extra",
+      trust: trust !== undefined || getCACertificates("extra").length > 0 ? "bundled+extra" : "bundled",
     },
     async send(url, init) {
       const target = new URL(url);
-      // `URL.hostname` 给 IPv6 加着方括号；套接字要的是裸地址。
-      const bareHostname = target.hostname.startsWith("[") ? target.hostname.slice(1, -1) : target.hostname;
+      // `URL.hostname` 给 IPv6 加着方括号；套接字、SNI 和 `NO_PROXY` 比较要的都是裸地址。
+      const host = target.hostname.startsWith("[") ? target.hostname.slice(1, -1) : target.hostname;
       const headers = plainHeaders(init.headers);
       const path = `${target.pathname}${target.search}`;
-      const proxy = proxyFor(route, target);
       const secure = target.protocol === "https:";
       const port = target.port.length > 0 ? Number(target.port) : secure ? 443 : 80;
-      const lookup =
-        init.resolvedAddresses !== undefined && init.resolvedAddresses.length > 0
-          ? pinnedLookup(init.resolvedAddresses)
-          : undefined;
+      const pinned = init.resolvedAddresses !== undefined && init.resolvedAddresses.length > 0 ? init.resolvedAddresses[0] : undefined;
+      const lookup = pinned === undefined ? undefined : pinnedLookup(init.resolvedAddresses!);
+      const proxy = proxyFor(route, secure, host, pinned, init.headers);
       init.beforeSend();
 
       if (proxy === undefined) {
@@ -314,7 +337,7 @@ export function createOutboundTransport(network: NodeNetworkOptions = {}): Outbo
             secure
               ? httpsRequest(
                   {
-                    host: bareHostname,
+                    host,
                     port,
                     method: init.method,
                     path,
@@ -327,7 +350,7 @@ export function createOutboundTransport(network: NodeNetworkOptions = {}): Outbo
                 )
               : httpRequest(
                   {
-                    host: bareHostname,
+                    host,
                     port,
                     method: init.method,
                     path,
@@ -340,8 +363,9 @@ export function createOutboundTransport(network: NodeNetworkOptions = {}): Outbo
           init.body,
         );
       }
+      const authority = proxyAuthority(host, pinned, port);
       if (!secure) {
-        // 明文目标：把绝对 URL 交给代理，认证头仍在这里才注入过。
+        // 明文目标：绝对 URL 指向钉住的地址，`Host` 仍是目标名；认证头仍在这里才注入过。
         return awaitResponse(
           (onResponse) =>
             httpRequest(
@@ -349,7 +373,7 @@ export function createOutboundTransport(network: NodeNetworkOptions = {}): Outbo
                 host: proxy.host,
                 port: proxy.port,
                 method: init.method,
-                path: target.href,
+                path: `http://${authority}${path}`,
                 headers: {
                   ...headers,
                   host: target.host,
@@ -362,20 +386,21 @@ export function createOutboundTransport(network: NodeNetworkOptions = {}): Outbo
           init.body,
         );
       }
-      // 加密目标：先让代理开隧道，TLS 在隧道里做，证书核对仍是我们这边。
-      const tunnel = await connectTunnel(proxy, target.hostname, port, init.signal);
+      // 加密目标：让代理对钉住的地址开隧道，TLS 在隧道里做，SNI 与证书核对按目标名、在我们这边。
+      const tunnel = await connectTunnel(proxy, authority, init.signal);
       try { init.beforeSend(); }
       catch (error) { tunnel.destroy(); throw error; }
       const tls = tlsConnect({
         socket: tunnel,
-        servername: target.hostname,
+        // IP 字面目标不能当 SNI（RFC 6066），按地址核证书。
+        ...(isIP(host) === 0 ? { servername: host } : { host }),
         ...(trust === undefined ? {} : { ca: trust }),
       });
       return awaitResponse(
         (onResponse) =>
           httpsRequest(
             {
-              host: target.hostname,
+              host,
               port,
               method: init.method,
               path,

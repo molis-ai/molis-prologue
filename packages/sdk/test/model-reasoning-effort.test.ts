@@ -364,11 +364,14 @@ describe("推理模型族的协议参数（BLIND-19）", () => {
     parser.push('data: {"choices":[{"delta":{"reasoning_details":[{"type":"reasoning.text","text":"think "},{"type":"reasoning.summary","summary":"sum"},{"type":"reasoning.encrypted","data":"opaque"}]}}]}\n');
     parser.push('data: {"choices":[{"delta":{"reasoning":"dup","reasoning_details":[{"type":"reasoning.text","text":"dup"}]}}]}\n');
     parser.push('data: {"choices":[{"delta":{"reasoning_details":[{"type":"reasoning.encrypted","data":"opaque"}]}}]}\n');
+    // 空的 `reasoning` 不挡住数组里的正文。
+    parser.push('data: {"choices":[{"delta":{"reasoning":"","reasoning_details":[{"type":"reasoning.text","text":"from details"}]}}]}\n');
     parser.push('data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n');
     parser.finish("completed");
     expect(events.filter((one) => one.type === "reasoning-delta")).toEqual([
       { type: "reasoning-delta", text: "think sum" },
       { type: "reasoning-delta", text: "dup" },
+      { type: "reasoning-delta", text: "from details" },
     ]);
     expect(events.some((one) => one.type === "unknown")).toBe(false);
   });
@@ -377,10 +380,14 @@ describe("推理模型族的协议参数（BLIND-19）", () => {
     const roomy = decodeBody(buildAnthropicCompatibleBody({ model: "claude", messages: hi, params: { thinking: { type: "enabled", budgetTokens: 2048 }, maxOutputTokens: 8000 } }));
     expect(roomy.thinking).toEqual({ type: "enabled", budget_tokens: 2048 });
     expect(roomy.max_tokens).toBe(8000);
-    // 上限不大于预算：在预算之上让出回答的余量（调用方给的那个数），不让对方 400。
-    const tight = decodeBody(buildAnthropicCompatibleBody({ model: "claude", messages: hi, params: { thinking: { type: "enabled", budgetTokens: 4000 }, maxOutputTokens: 1000 } }));
-    expect(tight.thinking).toEqual({ type: "enabled", budget_tokens: 4000 });
-    expect(tight.max_tokens).toBe(5000);
+    // 上限不大于预算：不越过调用方给的上限，把预算压到上限 - 1。
+    const tight = decodeBody(buildAnthropicCompatibleBody({ model: "claude", messages: hi, params: { thinking: { type: "enabled", budgetTokens: 4000 }, maxOutputTokens: 3000 } }));
+    expect(tight.thinking).toEqual({ type: "enabled", budget_tokens: 2999 });
+    expect(tight.max_tokens).toBe(3000);
+    // 上限本身不超过下限：预算停在 1024，`max_tokens` 只提到最小合法值 1025。
+    const floor = decodeBody(buildAnthropicCompatibleBody({ model: "claude", messages: hi, params: { thinking: { type: "enabled", budgetTokens: 4000 }, maxOutputTokens: 1000 } }));
+    expect(floor.thinking).toEqual({ type: "enabled", budget_tokens: 1024 });
+    expect(floor.max_tokens).toBe(1025);
     // 没给上限：预算之上再加默认上限。
     const unset = decodeBody(buildAnthropicCompatibleBody({ model: "claude", messages: hi, params: { thinking: { type: "enabled", budgetTokens: 10_000 } } }));
     expect(unset.max_tokens as number).toBeGreaterThan(10_000);

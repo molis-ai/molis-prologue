@@ -640,8 +640,8 @@ describe("拒绝原因归类与首包前断流（D-36 / BLIND-19）", () => {
     return { server, port: (server.address() as { port: number }).port };
   }
 
-  async function modelCall(port: number) {
-    const host = nodeHost();
+  async function modelCall(port: number, options: Parameters<typeof createNodeHost>[0] = {}) {
+    const host = nodeHost(options);
     const runtime = await createRuntime({ app: APP, host, require: ["network"], network: { model: true, loopback: true } });
     const written = await host.writeCredential({ label: "k", secret: ingress(KEY) });
     const handle = await host.prepareModelNetwork({
@@ -707,7 +707,7 @@ describe("拒绝原因归类与首包前断流（D-36 / BLIND-19）", () => {
     }
   });
 
-  it("200 收头后一个字节都没到就被重置：报可重试；已吐出字节再断：不许重发", async () => {
+  it("200 收头后一个字节都没到就被重置：默认不重发，App 选了 retryUnansweredModelCalls 才报可重试；已吐出字节再断：一律不许重发", async () => {
     let sendFirst = false;
     const { server, port } = await serve((_request, response) => {
       response.writeHead(200, { "content-type": "text/event-stream" });
@@ -716,13 +716,19 @@ describe("拒绝原因归类与首包前断流（D-36 / BLIND-19）", () => {
       setTimeout(() => response.socket?.resetAndDestroy(), 50);
     });
     try {
-      const empty = await modelCall(port);
+      // 默认：对方可能已经收下计了费，不重发。
+      const plain = await modelCall(port);
+      await failure(() => plain.host.executeModelNetwork({ handle: plain.handle, onFrame: () => undefined }));
+      expect(await plain.host.inspectModelNetwork(plain.handle)).toMatchObject({ status: "failed", dispatched: true, retryable: false });
+      await plain.runtime.shutdown();
+
+      const empty = await modelCall(port, { retryUnansweredModelCalls: true });
       await failure(() => empty.host.executeModelNetwork({ handle: empty.handle, onFrame: () => undefined }));
       expect(await empty.host.inspectModelNetwork(empty.handle)).toMatchObject({ status: "failed", dispatched: true, retryable: true });
       await empty.runtime.shutdown();
 
       sendFirst = true;
-      const partial = await modelCall(port);
+      const partial = await modelCall(port, { retryUnansweredModelCalls: true });
       const frames: string[] = [];
       await failure(() => partial.host.executeModelNetwork({ handle: partial.handle, onFrame: (frame) => frames.push(frame) }));
       expect(frames.join("")).toContain("half");

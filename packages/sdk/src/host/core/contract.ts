@@ -242,9 +242,9 @@ export interface ModelNetworkPrepareInput {
   /**
    * 「帧与帧之间」的上限。不给就用 `timeoutMs`。
    *
-   * 为什么要和总时长分开：一次跑得久的流不等于挂了，而一个总超时会在
-   * 流还在正常吐字的时候把它掐掉。反过来，**等人的时候表也不该走**
-   * ——那段时间模型根本没在被等，用总时长算就会误判成模型挂了。
+   * 为什么不设总时长表：一次跑得久的流不等于挂了，而一个总超时会在
+   * 流还在正常吐字的时候把它掐掉；只有「停了」才算挂了，所以拿到头以后
+   * 只看块与块之间的静默。（Tauri Host 仍按整次请求计时，另起一刀对齐。）
    */
   readonly idleTimeoutMs?: number;
   readonly authScheme: ModelAuthScheme;

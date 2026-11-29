@@ -63,7 +63,8 @@ async function proxy(): Promise<{ port: number; absolute: string[]; tunnels: str
   server.on("connect", (request, socket, head) => {
     tunnels.push(request.url ?? "");
     // 隧道的目标名（`localhost` / `model.test`）都落到本机这台目标服务上。
-    const port = (request.url ?? "").split(":")[1];
+    const url = request.url ?? "";
+    const port = url.slice(url.lastIndexOf(":") + 1);
     const upstream = netConnect(Number(port), "127.0.0.1", () => {
       tunnelPorts.push(upstream.localPort ?? -1);
       socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
@@ -77,10 +78,16 @@ async function proxy(): Promise<{ port: number; absolute: string[]; tunnels: str
 }
 
 /** 目标服务：记下每次请求带了什么头，回一帧就收。 */
-function target(secure: boolean): Promise<{ port: number; seen: { path: string; hadKey: boolean; from: number }[] }> {
-  const seen: { path: string; hadKey: boolean; from: number }[] = [];
+function target(secure: boolean): Promise<{ port: number; seen: { path: string; hadKey: boolean; from: number; sni?: string | false | undefined; host?: string }[] }> {
+  const seen: { path: string; hadKey: boolean; from: number; sni?: string | false | undefined; host?: string }[] = [];
   const handler = (request: import("node:http").IncomingMessage, response: import("node:http").ServerResponse) => {
-    seen.push({ path: request.url ?? "", hadKey: request.headers["x-api-key"] === KEY, from: request.socket.remotePort ?? -1 });
+    seen.push({
+      path: request.url ?? "",
+      hadKey: request.headers["x-api-key"] === KEY,
+      from: request.socket.remotePort ?? -1,
+      sni: (request.socket as { servername?: string | false }).servername,
+      ...(request.headers.host === undefined ? {} : { host: request.headers.host }),
+    });
     response.writeHead(200, { "content-type": "text/event-stream" });
     response.write("data: [DONE]\n\n");
     response.end();
@@ -99,6 +106,13 @@ function nodeHost(network?: NodeHostOptions["network"], extra: Omit<NodeHostOpti
 
 /** `model.test` 这个名字解析到本机目标服务；它不是回环名，所以环境代理会接手。 */
 const resolveToLoopback = { resolveHost: async () => ["127.0.0.1"] as const };
+
+/**
+ * 环境代理不接解析到回环的目标，所以要它接手，地址闸那一步得看见一个公网地址。
+ * `203.0.113.7`（TEST-NET-3）只交给代理去连——测试代理把每条隧道都落到本机目标服务上。
+ */
+const PUBLIC_PIN = "203.0.113.7";
+const resolveToPublic = { resolveHost: async () => [PUBLIC_PIN] as const };
 
 async function send(host: ReturnType<typeof createNodeHost>, endpoint: string): Promise<string[]> {
   await createRuntime({ app: APP, host, require: ["network"], network: { model: true, loopback: true } });
@@ -138,10 +152,10 @@ describe("企业网络只经 Host（真实本机代理、真实 HTTPS、现签�
   it("加密目标走代理：代理只看见一次 CONNECT，TLS 在隧道里用额外 CA 核过", async () => {
     const p = await proxy();
     const t = await target(true);
-    const host = nodeHost({ proxy: { url: `http://127.0.0.1:${p.port}` }, extraCaFile: certPem });
+    const host = nodeHost({ proxy: { url: `http://127.0.0.1:${p.port}` }, extraCaFile: certPem }, resolveToLoopback);
     const frames = await send(host, `https://localhost:${t.port}/v1/messages`);
     expect(frames.join("")).toContain("[DONE]");
-    expect(p.tunnels).toEqual([`localhost:${t.port}`]);
+    expect(p.tunnels).toEqual([`127.0.0.1:${t.port}`]);
     expect(p.absolute).toEqual([]);
     expect(t.seen.map((one) => [one.path, one.hadKey])).toEqual([["/v1/messages", true]]);
     // **请求真的在隧道里**：目标看到的对端端口是代理开隧道时那条连接的本地端口，不是客户端直连的。
@@ -158,8 +172,8 @@ describe("企业网络只经 Host（真实本机代理、真实 HTTPS、现签�
       sockets.add(socket); socket.on("close", () => sockets.delete(socket));
       void release.promise.then(() => {
         if (socket.destroyed) return;
-        const [host, port] = (request.url ?? "").split(":");
-        const upstream = netConnect(Number(port), host, () => {
+        const url = request.url ?? "";
+        const upstream = netConnect(Number(url.slice(url.lastIndexOf(":") + 1)), "127.0.0.1", () => {
           socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
           upstream.pipe(socket); socket.pipe(upstream);
         });
@@ -169,7 +183,7 @@ describe("企业网络只经 Host（真实本机代理、真实 HTTPS、现签�
     });
     const port = await listen(proxyServer), t = await target(true);
     const storageRoot = mkdtempSync(join(tmpdir(), "ent-source-fence-")); dirs.push(storageRoot);
-    const host = createNodeHost({ storageRoot, network: { proxy: { url: `http://127.0.0.1:${port}` }, extraCaFile: certPem },
+    const host = createNodeHost({ storageRoot, ...resolveToLoopback, network: { proxy: { url: `http://127.0.0.1:${port}` }, extraCaFile: certPem },
       beforeNetworkDispatch: async () => () => { fences++; if (!current) throw new Error("Source changed while CONNECT waited."); },
     });
     const runtime = await createRuntime({ app: APP, host, network: { model: true, loopback: true } });
@@ -230,11 +244,11 @@ describe("企业网络只经 Host（真实本机代理、真实 HTTPS、现签�
     const t = await target(true);
     const host = nodeHost(
       { env: { HTTPS_PROXY: `http://127.0.0.1:${p.port}`, NODE_EXTRA_CA_CERTS: certPem } },
-      resolveToLoopback,
+      resolveToPublic,
     );
     const frames = await send(host, `https://model.test:${t.port}/v1/messages`);
     expect(frames.join("")).toContain("[DONE]");
-    expect(p.tunnels).toEqual([`model.test:${t.port}`]);
+    expect(p.tunnels).toEqual([`${PUBLIC_PIN}:${t.port}`]);
     expect(t.seen.map((one) => [one.path, one.hadKey])).toEqual([["/v1/messages", true]]);
     expect(t.seen[0]?.from).toBe(p.tunnelPorts[0]);
     expect((await host.handshake({ app: APP })).manifest.enterpriseNetwork).toEqual({ proxy: "system", trust: "bundled+extra" });
@@ -243,19 +257,21 @@ describe("企业网络只经 Host（真实本机代理、真实 HTTPS、现签�
   it("SSL_CERT_FILE 同样加在内置根之上；小写 https_proxy 也认", async () => {
     const p = await proxy();
     const t = await target(true);
-    const host = nodeHost({ env: { https_proxy: `127.0.0.1:${p.port}`, SSL_CERT_FILE: certPem } }, resolveToLoopback);
+    const host = nodeHost({ env: { https_proxy: `127.0.0.1:${p.port}`, SSL_CERT_FILE: certPem } }, resolveToPublic);
     expect((await send(host, `https://model.test:${t.port}/v1`)).join("")).toContain("[DONE]");
-    expect(p.tunnels).toEqual([`model.test:${t.port}`]);
+    expect(p.tunnels).toEqual([`${PUBLIC_PIN}:${t.port}`]);
   }, 20_000);
 
-  it("环境 NO_PROXY 里的主机、回环目标：都直连，环境代理一次都没看见", async () => {
+  it("环境 NO_PROXY 里的主机、回环目标（名字或解析到的地址）：都直连，环境代理一次都没看见", async () => {
     const p = await proxy();
     const t = await target(true);
     const env = { HTTPS_PROXY: `http://127.0.0.1:${p.port}`, NO_PROXY: "other.example, .test", NODE_EXTRA_CA_CERTS: certPem };
     await send(nodeHost({ env }, resolveToLoopback), `https://model.test:${t.port}/direct`);
     await send(nodeHost({ env: { HTTPS_PROXY: env.HTTPS_PROXY, NODE_EXTRA_CA_CERTS: certPem } }), `https://localhost:${t.port}/loop`);
+    // 名字不是回环、但地址闸解析到回环：同样直连。
+    await send(nodeHost({ env: { HTTPS_PROXY: env.HTTPS_PROXY, NODE_EXTRA_CA_CERTS: certPem } }, resolveToLoopback), `https://model.test:${t.port}/resolved`);
     expect(p.tunnels).toEqual([]);
-    expect(t.seen.map((one) => one.path)).toEqual(["/direct", "/loop"]);
+    expect(t.seen.map((one) => one.path)).toEqual(["/direct", "/loop", "/resolved"]);
   }, 20_000);
 
   it("显式 proxy 盖过环境：环境里那台代理零请求", async () => {
@@ -264,10 +280,10 @@ describe("企业网络只经 Host（真实本机代理、真实 HTTPS、现签�
     const t = await target(true);
     const host = nodeHost(
       { proxy: { url: `http://127.0.0.1:${explicit.port}` }, env: { HTTPS_PROXY: `http://127.0.0.1:${fromEnv.port}`, NODE_EXTRA_CA_CERTS: certPem } },
-      resolveToLoopback,
+      resolveToPublic,
     );
     await send(host, `https://model.test:${t.port}/v1`);
-    expect(explicit.tunnels).toEqual([`model.test:${t.port}`]);
+    expect(explicit.tunnels).toEqual([`${PUBLIC_PIN}:${t.port}`]);
     expect(fromEnv.tunnels).toEqual([]);
     expect((await host.handshake({ app: APP })).manifest.enterpriseNetwork).toEqual({ proxy: "configured", trust: "bundled+extra" });
   }, 20_000);
@@ -283,6 +299,45 @@ describe("企业网络只经 Host（真实本机代理、真实 HTTPS、现签�
     expect(named.code).toBe("NETWORK_TARGET_DENIED");
     expect(p.tunnels).toEqual([]);
     expect(p.absolute).toEqual([]);
+  }, 20_000);
+
+  it("代理拿到的是地址闸钉住的地址，不是名字；SNI 与 Host 头仍是目标名", async () => {
+    const p = await proxy();
+    const t = await target(true);
+    const host = nodeHost({ proxy: { url: `http://127.0.0.1:${p.port}` }, extraCaFile: certPem }, resolveToPublic);
+    await send(host, `https://model.test:${t.port}/pinned`);
+    expect(p.tunnels).toEqual([`${PUBLIC_PIN}:${t.port}`]);
+    expect(p.tunnels.join("")).not.toContain("model.test");
+    expect(t.seen.map((one) => [one.path, one.sni, one.host])).toEqual([["/pinned", "model.test", `model.test:${t.port}`]]);
+  }, 20_000);
+
+  it("大写 HTTP_PROXY 不认（httpoxy）；环境代理不接带钥匙的明文请求", async () => {
+    const p = await proxy();
+    const upper = nodeHost({ env: { HTTP_PROXY: `http://127.0.0.1:${p.port}` } });
+    expect((await upper.handshake({ app: APP })).manifest.enterpriseNetwork).toMatchObject({ proxy: "none" });
+    const t = await target(false);
+    const lower = nodeHost({ env: { http_proxy: `http://127.0.0.1:${p.port}` } });
+    expect((await lower.handshake({ app: APP })).manifest.enterpriseNetwork).toMatchObject({ proxy: "system" });
+    // 明文目标只可能是回环（地址闸），而且带着钥匙：环境代理一次都没看见，钥匙直达目标。
+    await send(lower, `http://127.0.0.1:${t.port}/plain`);
+    expect(p.absolute).toEqual([]);
+    expect(t.seen.map((one) => [one.path, one.hadKey])).toEqual([["/plain", true]]);
+  }, 20_000);
+
+  it("IPv6 目标与 noProxy 比的是去掉方括号的地址", async () => {
+    const p = await proxy();
+    const seen: string[] = [];
+    const server = createHttpServer((request, response) => {
+      seen.push(request.url ?? "");
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      response.end("data: [DONE]\n\n");
+    });
+    servers.push(server);
+    const port = await new Promise<number>((resolve) => server.listen(0, "::1", () => resolve((server.address() as { port: number }).port)));
+    const host = nodeHost({ proxy: { url: `http://127.0.0.1:${p.port}`, noProxy: ["::1"] } });
+    expect((await send(host, `http://[::1]:${port}/v6`)).join("")).toContain("[DONE]");
+    expect(p.absolute).toEqual([]);
+    expect(seen).toEqual(["/v6"]);
   }, 20_000);
 
   it("环境里不认的代理形态、读不到的 CA 文件：不拖垮建 Host，照实报 none / bundled", async () => {

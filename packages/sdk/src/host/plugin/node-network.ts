@@ -72,12 +72,13 @@ export interface NetworkDispatchOptions {
   /** Trusted App revocation check after preparation, immediately before model bytes leave. Can deny, never bypass Host policy. */
   readonly beforeModelDispatch?: () => void | Promise<void>;
   /**
-   * A model call that failed before any response came back — the connection was reset, closed or timed out — may be
-   * sent again, under the Runtime's retry policy.
+   * A model call whose connection dropped with no answer bytes — reset, closed or timed out before the response
+   * headers, or reset / ended early after the headers but before the first body byte — may be sent again, under the
+   * Runtime's retry policy.
    *
    * **Off by default.** The provider may have received the request before the connection died, so a second send can
    * be billed twice. An App whose person prefers the round to go on over a manual "continue" turns this on; a call
-   * that failed after its response started never is (its answer would be spliced from two).
+   * that already delivered any body bytes never is (its answer would be spliced from two).
    */
   readonly retryUnansweredModelCalls?: boolean;
 }
@@ -688,9 +689,9 @@ export class NodeNetwork {
         if (isCancelled()) {
           return "cancelled";
         }
-        // 收了头、一个字节都没到就断（对端重置 / 提前收尾，不是空闲表或取消掐的）：没有半截可拼，交给重试策略。
-        // **收到过字节的绝不重发**——新的回答会接在残段后面，拼成一个看着完整、其实是两段的回答。
-        if (receivedBytes === 0 && record.channel === "model" && !record.abort.signal.aborted) record.retryable = true;
+        // 收了头、一个字节都没到就断（对端重置 / 提前收尾，不是空闲表或取消掐的）：和头前断线同一个 App 选择——
+        // 对方可能已经收下计了费，默认不重发。**收到过字节的绝不重发**——新的回答会接在残段后面。
+        if (this.options.retryUnansweredModelCalls === true && receivedBytes === 0 && record.channel === "model" && !record.abort.signal.aborted) record.retryable = true;
         setStatus("failed");
         throw errorFromUnknown(error);
       } finally {

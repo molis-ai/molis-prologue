@@ -143,10 +143,17 @@ export function buildAnthropicCompatibleBody(input: {
     payload.temperature = params.temperature;
   }
   if (typeof params.thinking === "object") {
-    // 对方要求预算 ≥ 下限、且 `max_tokens` 严格大于预算：预算夹到下限；上限不够就在预算之上让出回答的余量。
-    const budget = Math.max(MIN_THINKING_BUDGET_TOKENS, params.thinking.budgetTokens);
+    /*
+     * 对方要求预算 ≥ 下限、且 `max_tokens` 严格大于预算。调用方给了上限就**不越过它**：预算不够小就压到
+     * 上限 - 1（不低于下限）；只有上限本身不超过下限时，才把 `max_tokens` 提到下限 + 1 这一最小合法值。
+     * 没给上限：预算之上再加默认上限。
+     */
     const asked = params.maxOutputTokens;
-    payload.max_tokens = asked !== undefined && asked > budget ? asked : budget + (asked ?? DEFAULT_MAX_TOKENS);
+    const budget = Math.max(
+      MIN_THINKING_BUDGET_TOKENS,
+      asked === undefined ? params.thinking.budgetTokens : Math.min(params.thinking.budgetTokens, asked - 1),
+    );
+    payload.max_tokens = asked === undefined ? budget + DEFAULT_MAX_TOKENS : Math.max(asked, budget + 1);
     payload.thinking = { type: "enabled", budget_tokens: budget };
   } else if (params.thinking !== undefined) {
     payload.thinking = { type: params.thinking };
