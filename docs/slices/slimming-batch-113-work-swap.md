@@ -25,6 +25,7 @@
 | #155 | `LeavePlanTicket`；`DomainRegistrar.revoke(pluginId)` → `withdraw(pluginId)`；`leavePlan()` 不再收 ticket / `currentPlanFingerprint` / `currentPolicyFingerprint`，现为 `leavePlan({ limits? })` |
 | #159 | `createCircuitBreaker`、`DEFAULT_BREAKER_LIMITS`、`BreakerLimits`、`CircuitBreaker`、`Trip`、`TripReason`；`config.agent.breaker` → `config.agent.repeatNotice`；`circuit-tripped` 事件、`RunState "circuit-tripped"`、`TerminalOutcome "tripped"` → 非终态事件 `repeat-noticed { kind, count, tool? }` |
 | #161 | `assertShapeUnchanged`；两处类型上的 `shapeFingerprint` |
+| 本 PR | `PermissionMode`、`expandPermissionMode`、`PosturePreset`、`PosturePresetName`、`expandPosturePreset`、`ApprovalPosture`、`isPlanPosture`（experimental）、`assertModeAvailable` → `readAgentMode`；`createRuntime({ posturePreset, permissionMode })` → `createRuntime({ approvalPolicy })`；`Posture.approval` / `PostureInput.approval` 删除（`Posture` 只剩 `{ sandbox, network }`）；`ToolRegistration.gate` → `subjectOf?(args)`；`ToolRunner.ownedTools` / `asksUser` 删除 |
 | #162 | `CharacterState`、`CharacterRegistry.publish`、`MAX_SKILL_BODY_CHARS`（改为可配 `maxBodyChars?`）、`assertIndexFrozen`、`assertPinnedSource` → `assertSkillSource`；`freeze` / `prepareHandoff` 不再收 `knownTools`；Skill / Character 及其引用上的 `version`，角色的 `state` / `memoryPolicy`，Skill 的 `autoSelectable` / `shape` / `fingerprint` / `forAutoSelection`；`SkillResource.kind` 改为任意字符串；`persona` 改为可选 |
 
 ### 删除或改名的错误码
@@ -38,6 +39,7 @@ App 若按错误码分支，要改：
 | #154 | `AGENT_INPUT_REF_REJECTED` |
 | #155 | `AGENT_LEAVE_PLAN_STALE` |
 | #161 | `MCP_SHAPE_DRIFTED` |
+| 本 PR | `POSTURE_COMBINATION_INVALID`（`neverPrompt` 现在可以配在可写沙箱上） |
 | #162 | `SKILL_VERSION_REQUIRED`、`SKILL_PERMISSION_ESCALATION`、`SKILL_DISCOVERY_INVALID`、`SKILL_SCAN_REJECTED`、`CHARACTER_ESCALATION`、`CHARACTER_BINDING_UNAVAILABLE`；`SKILL_SOURCE_NOT_PINNED` → `SKILL_SOURCE_INVALID` |
 
 ### 新增的必填参数
@@ -45,6 +47,16 @@ App 若按错误码分支，要改：
 - **#162**：`createGitSkillFetcher({ …, egress: { loopback?, resolveHost } })`，并导出 `GitEgress`。
   - `loopback` 传给 Host 的那个 `network.loopback` 开关。
   - `resolveHost` 传 Host 用的那份域名解析（Node 上就是系统 DNS）。
+
+### 改了取值或形状的类型（本 PR）
+
+- `EffectKind`：`safe-read | mutate-local | mutate-external | user-visible | unknown` → `read | local_write | exec | external_send | destructive`（和 Work 的 `EffectClass` 一致）。读到旧值时按 `effectKindOf` 映回（`safe-read` → `read`，`mutate-local` → `local_write`，其余 → `external_send`）。
+- `RuleEffect`：`hard-deny | deny | approved | ask | allow` → `deny | allow | ask`；`PolicyRule` 新增 `floor?: true`（原 `hard-deny`）和 `standing?: true`（原 `approved`）。旧值经 `normalizeRule`（`freezeRules` / `remember` 都走它）读回。
+- `PolicyDecision.reason`：删 `default-deny` / `unknown-kind` / `posture-never-denies`，新增 `scope-default` / `tier-default` / `external-default`；新增 `via?: "scope_default" | "tier_default" | "persistent_grant"`。落盘的旧理由读回时映到新理由。
+- `AgentMode`：`plan | build | ask | debug` → `read-only | build`；`KNOWN_MODE_NAMES` 为 `["read-only", "plan", "build"]`（`plan` 是别名）。退役的 `debug` 读成 `read-only`，`ask` 读成 `build` 加这一跑 `ask-all` 审批档；`ModeLimits.approvalTier?` 新增。
+- `createMutator({ mode })` 收 `"read-only" | "plan" | "build"`，不给是 `read-only`。
+- `dryRun(rules, target, posture, approval?)` 多一个可选参数；`PolicySnapshot` 多 `approval`。
+- 插件清单 / 场景包 `rules[].effect` 为 `deny | ask` + `floor?`（JSON 里旧的 `"hard-deny"` 照收）。
 
 ### 会删掉 App 在用符号的未合入分支
 
@@ -111,6 +123,28 @@ App 若按错误码分支，要改：
     - 私有仓库请用 HTTPS（`SSH_AUTH_SOCK` 仍被 Host 拦）。
     - 私网、链路本地、云元数据地址报 `NETWORK_TARGET_DENIED`，git 不会启动。
 
+### 审批默认与界面（本 PR）
+
+19. **没有规则时不再一律拒绝**：读和本机写同域默认放行（`via: "scope_default"`），跑命令按审批档（默认 `ask-external` 下问，`auto` 下放），往外送和破坏默认问。地板（硬拒绝表、组织 / 项目拒绝）和显式拒绝照旧在前。
+20. **闭集工具按真实副作用定级**：抓网页、联网搜索、转写、停命令、提问、编排壳（派子 Agent、跑脚本、调 Skill、接管、转向）、建会话 / 分叉、任务图几样、离开计划都归 `read`，不再弹审批；跑命令、`start-command`、`command-input`、`bounded-script` 归 `exec`；MCP 工具归 `external_send`。
+21. **只读（计划）模式能跑只读命令**（`git status` / `git diff` / `git log` 等点名名单），文件仍不许改。
+22. **交互进程**：开进程时那一次批准也盖住这一跑里往它 stdin 写的内容。
+23. **界面操作按站点问一次**：点、打字、跳页、按键、拖动、菜单、切应用归 `external_send`，主体是那一家（origin / 应用身份）；批准并记住后同一家不再问，换一家照样问。悬停、滚动、等待归 `read`，不问。上传、收不回的动作（现为 `destructive`）、占位页（`about:blank`、`desktop:no-app`）上的批准只记那一个动作；整家的批准盖不住上传。跨源跳页按目的地判（没批过就问一次）。
+24. **升级后的一次性重问**：旧版存下的界面批准是按动作记的、种类也变了，升级后各再问一次；记住后即按站点生效。
+
+### 用户能感到的询问变化
+
+- 少问：没有规则时，本机写文件不再被拒（同域默认放行）。
+- 少问：读文件、抓网页、联网搜索、转写、停命令、提问、派子 Agent、跑脚本、调 Skill、接管、建会话 / 分叉、任务图、离开计划都不再弹审批。
+- 少问：编排壳（脚本 / 配方 / 子 Agent）外层不再弹窗，里面每一步真正动手的各过一次门。
+- 少问：同一网站 / 应用批准并记住一次后，之后的点击、打字、同源跳页不再问。
+- 少问：交互进程开起来之后，往里写不再逐行问。
+- 少问：只读模式下 `git status` / `diff` / `log` 等只读命令照跑。
+- 多问：没有规则时，跑命令和往外送（MCP、上传、生成图片、朗读）会问一次，而不是直接被拒。
+- 多问：跨源跳页按目的地问一次（目的地已批过则不问）。
+- 多问：收不回的界面动作、上传各自单独批准；升级后旧的界面批准各再问一次。
+- 不变：硬拒绝表、组织 / 项目地板、显式拒绝、出沙箱 / 额外授权的再问、`neverPrompt` 把询问变拒绝。
+
 ## C. 新增（可选）
 
 - `EffectChain.endRun`、`PolicyRule.escalation?` / `grants?`、`InnerCallScope`、`QueueDeps.retry?`。
@@ -121,6 +155,7 @@ App 若按错误码分支，要改：
 - `AuditKind "tool-names-ignored"`、`edit` 的 `replaceAll?`。
 - `StructuredMode "auto"`、`strict?`、`JsonSchema` 索引签名、可选 `formatVersion`。
 - `SkillReceipt.contentFingerprint`、Skill 安装结果 `warnings`、`maxBodyChars?`。
+- 本 PR：`ApprovalPolicy`、`ApprovalTier`、`ApprovalStance`、`resolveApprovalPolicy`、`Runtime.approval`；`DecisionVia`、`effectKindOf`；`readAgentMode`、`ReadMode`、`KnownModeName`；`ToolRegistration.subjectOf?`。
 
 ## D. 注意事项
 
@@ -138,10 +173,6 @@ App 若按错误码分支，要改：
   - 删 `ScanVerdict` 与 `scan` 钩子，删 `fingerprintShape`。
   - 新增 `packResolver` / `PackResolver`、审计种类 `pack-restore-failed`。
   - 插件 / 包贡献系统工具名一律拒绝。
-- **效应 5 档**：
-  - `EffectKind` 为 `read | local_write | exec | external_send | destructive`。
-  - `AgentMode` 收为 2 态；删 `PermissionMode` / `PosturePreset*` / `ApprovalPosture`，新增 `ApprovalPolicy` 等。
-  - 界面操作按站点问一次；升级后旧的界面批准会各再问一次。
 - **记忆**：
   - 授权请求带 `operation: MemoryOperation`。
   - `MemoryPromotion*` 类型改名，删 `verifyPurgeCoverage`。
