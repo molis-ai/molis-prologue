@@ -32,8 +32,9 @@ export interface CheckerDescriptor {
   /** It only looks. A checker that may change anything is not one a wait rests on. */
   readonly readOnly: boolean;
   /**
-   * The parameters' JSON Schema, in the subset structured output checks. The model sees it on `board-wait`, and parameters
-   * that do not match it are refused before `checkParams` looks. Without it they stay untyped there.
+   * The parameters' JSON Schema. The model sees it on `board-wait`, and parameters that do not match it are refused before
+   * `checkParams` looks. The check is lenient: keywords outside the subset structured output checks are ignored, so
+   * `checkParams` must enforce those itself. Without a schema the parameters stay untyped there.
    */
   readonly params?: Readonly<Record<string, unknown>>;
   /** Why these parameters are not acceptable; `undefined` when they are. */

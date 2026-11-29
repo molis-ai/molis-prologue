@@ -16,7 +16,7 @@
 
 不直接读文件、不持有密钥、不自己批准写入。真正执行在 `workspace/` 与 `effect-policy/`。
 
-可替换循环和 Session 执行后端在运行时只得到独立的四方法 `ModelNetworkPort`，仅允许 model 通道并校验本 Run 句柄归属；窄口不能携带完整 Host 对象。文件、命令、凭据与授权只能由原主人经既有链路处理。见 [本轮修复合同](../../../../docs/slices/runtime-quality-repair.md)。
+可替换循环（`agent-loop` 槽）在运行时只得到独立的四方法 `ModelNetworkPort`，仅允许 model 通道并校验本 Run 句柄归属；窄口不能携带完整 Host 对象。文件、命令、凭据与授权只能由原主人经既有链路处理。见 [本轮修复合同](../../../../docs/slices/runtime-quality-repair.md)。
 
 原问题等待、持久答案、独立Run输入事件与取消/重启的现役消费合同见 [AskUser](../../../../docs/slices/ask-user.md)。该合同不把UI或第二套等待状态搬入模块。
 
