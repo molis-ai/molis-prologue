@@ -34,7 +34,7 @@ Model 预检可使用 Host 的纯回环主机判断窄口，但不能因此获�
 
 ## 可配与可换
 
-模型请求可携同一 prepared handle 的最终派发复核；它只收紧 Runtime 与 App 权限，不替代 Host 的密钥、网络和地址门。Node 在自身异步准备/guards 后执行，测试 Host 同合同；Tauri 尚不能在原生实际派发处执行此回调，收到该附加约束须在 IPC 前明确拒绝。实现与验收状态见[Memory 最终授权短合同](../../../../docs/slices/memory-strategy.md#s2s3-最终授权分类关闭后的候选与网络边界)，不能把一般 network 能力标记当作支持该约束。
+模型请求可携同一 prepared handle 的最终派发复核；它只收紧 Runtime 与 App 权限，不替代 Host 的密钥、网络和地址门。Node 在自身异步准备/guards 后执行，测试 Host 同合同；Tauri 在发起 IPC 的同一拍执行：先等异步复核，再同步跑它返回的围栏，中间没有 await——取消 / 撤权落在其前则围栏当场抛，原生侧一个字节不发；原生侧重定向逐跳不回 JS 复核（那要 Rust 回调 JS），SSRF / 地址硬边界仍由 Rust 逐跳强制。实现与验收状态见[Memory 最终授权短合同](../../../../docs/slices/memory-strategy.md#s2s3-最终授权分类关闭后的候选与网络边界)，不能把一般 network 能力标记当作支持该约束。
 
 - **槽（可换执行逻辑）：** `host`——原生能力：存储、网络、命令、时钟、沙箱。
   - **可用性：** `host` ✅ 已建（`createRuntime({ host })`）。其余已建 Runtime 槽的完整状态表见 [AGENTS.md §3.7.1](../../../../AGENTS.md)。Node Host 同时提供 `beforeNetworkDispatch` 与 `beforeCommandDispatch` 两个消费方派发前复核窄口（只收紧，不绕过沙箱档位与硬拒绝）。

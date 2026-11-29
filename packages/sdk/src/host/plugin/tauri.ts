@@ -522,7 +522,10 @@ async function executeTauriModelNetwork(
   connect: () => Promise<TauriIpc>,
   input: Parameters<PrologueHost["executeModelNetwork"]>[0],
 ): Promise<ModelNetworkExecuteOutcome> {
-  if (input.beforeDispatch !== undefined) throw createPrologueError("HOST_CAPABILITY_MISSING", "This Tauri Host cannot enforce a final per-request dispatch fence.");
+  // 最后一道围栏在 JS 侧、过线前跑：先等异步复核，再在发起 IPC 的同一拍同步跑围栏（取消 / 撤权落在其前就一个字节不发）。
+  // 原生侧重定向不回 JS 复核；SSRF / 地址硬边界仍由 Rust 逐跳强制。
+  const fence = input.beforeDispatch === undefined ? undefined : await input.beforeDispatch();
+  if (input.beforeDispatch !== undefined && typeof fence !== "function") throw createPrologueError("HOST_RESPONSE_INVALID", "The final dispatch authorization did not return a fence.");
   const api = await connect();
   const onFrame = new api.Channel();
   const wantResponse = input.onResponse !== undefined;
@@ -701,6 +704,11 @@ async function executeTauriModelNetwork(
     }
   };
 
+  const checked: unknown = fence?.(); // 同一拍：围栏过了才发起 IPC，中间没有 await。
+  if (checked !== null && typeof checked === "object" && "then" in checked && typeof checked.then === "function") {
+    void Promise.resolve(checked).catch(() => undefined);
+    throw createPrologueError("HOST_RESPONSE_INVALID", "The final dispatch fence must complete synchronously.");
+  }
   let invokePromise: Promise<unknown>;
   try {
     invokePromise = api.invoke(`${PLUGIN}|model_network_execute`, {
