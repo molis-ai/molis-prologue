@@ -997,6 +997,22 @@ describe("按这一家、按这个应用挑目标", () => {
     await kit.runtime.shutdown();
   });
 
+  it("**跳页目的地和规则同一个归一化**：`https://bank.example./` 躲不过写给 `https://bank.example` 的拒绝", async () => {
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost(),
+      rules: [{ source: "user", effect: "deny", match: { what: "surface", surface: "browser", scope: "https://bank.example" } }],
+    });
+    let ids = 0;
+    const control = createUiControl({ chain: runtime.effects, store: runtime.resources, newId: () => `dot-${(ids += 1)}` });
+    const target = control.attach(surface({ identity: () => "https://github.com", scope: () => "https://github.com" }));
+    const observation = await control.observe({ targetRef: target.ref, kind: "dom", nowMs: 0 });
+    const proposal = await control.prepare({ observationRef: observation.ref, action: { what: "navigate", url: "https://bank.example./login" }, now: await runtime.readClock(), nowMs: 0 });
+    expect(proposal.decision).toMatchObject({ outcome: "deny", reason: "rule-deny" });
+    expect(proposal.effect.proposal.subject).toMatchObject({ scope: "https://bank.example" });
+    await runtime.shutdown();
+  });
+
   it("**占位页上的批准只记这一个动作**：`about:blank` 不是哪一家，记成整家等于记成到处都行", async () => {
     const kit = await siteKit("about:blank");
     await kit.allow(await kit.act(CLICK));

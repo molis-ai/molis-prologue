@@ -32,6 +32,8 @@ export type KnownModeName = (typeof KNOWN_MODE_NAMES)[number];
  *
  * 都是**查看类**：它们说得出「现在是什么状态」，说不出「把状态
  * 改成什么」。装配根可以按 `config.agent.diagnosticCommands` 换一份。
+ * 按开头比（`git status --short` 算 `git status`）；以 `$` 结尾的只认整条（`node --version$`）。
+ * 不收 `env`：`env 别的命令` 就是换个名字跑任意命令，还能塞动态库注入变量。
  */
 export const DEFAULT_DIAGNOSTIC_COMMANDS = [
   "git status",
@@ -41,8 +43,7 @@ export const DEFAULT_DIAGNOSTIC_COMMANDS = [
   "ls",
   "cat",
   "ps",
-  "env",
-  "node --version",
+  "node --version$",
   "npm ls",
 ] as const;
 

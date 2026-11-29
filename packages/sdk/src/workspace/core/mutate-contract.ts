@@ -57,7 +57,30 @@ export function assertNamedCommand(limits: MutationLimits, command: string): voi
 export function isNamedCommand(named: readonly string[] | undefined, command: string): boolean {
   if (named === undefined) return true;
   const normalized = command.trim().replace(/\s+/g, " ");
-  return named.some((one) => normalized === one || normalized.startsWith(`${one} `));
+  // 只读名单里的 git 也能写盘或跑仓库配的驱动：`--output=<文件>`、`--ext-diff`、`--textconv`。见 `readOnlyArgv`。
+  if (normalized.split(" ").some(writesFromReadOnly)) return false;
+  return named.some((one) => one.endsWith("$")
+    ? normalized === one.slice(0, -1).trim()
+    : normalized === one || normalized.startsWith(`${one} `));
+}
+
+/** 这一个参数会不会让一条「查看类」命令写盘或跑外部程序。 */
+function writesFromReadOnly(token: string): boolean {
+  return token === "--output" || token.startsWith("--output=") || token === "--ext-diff" || token === "--textconv";
+}
+
+/** 会走 diff 驱动的那几个 git 子命令：仓库配置的 `diff.external` / textconv 默认就会被它们调起来。 */
+const GIT_DIFF_SUBCOMMANDS: ReadonlySet<string> = new Set(["diff", "log", "show"]);
+
+/**
+ * 只读模式下真正交给 Host 的 argv。名单核过之后，`git diff` / `log` / `show` 一律在子命令后面补上
+ * `--no-ext-diff --no-textconv`：仓库自己配的外部 diff 与 textconv 驱动默认就会跑，光拒显式参数挡不住它们
+ * （显式的 `--ext-diff` / `--textconv` / `--output*` 在 `isNamedCommand` 里已经拒了，补上的这两个不会被后面的覆盖）。
+ * 不在只读模式（名单是 `undefined`）就原样返回。
+ */
+export function readOnlyArgv(limits: MutationLimits, executable: string, argv: readonly string[]): readonly string[] {
+  if (limits.diagnosticCommands === undefined || executable !== "git" || !GIT_DIFF_SUBCOMMANDS.has(argv[0] ?? "")) return argv;
+  return [argv[0]!, "--no-ext-diff", "--no-textconv", ...argv.slice(1)];
 }
 
 /**

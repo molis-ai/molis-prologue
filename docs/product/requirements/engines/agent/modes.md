@@ -16,7 +16,7 @@
 
 ## 状态与转换
 
-1. **read-only（plan）。** 模型出网与工具出网分开计数。写文件、工具出网次数必须为零。命令只跑点名的只读那几条（`DEFAULT_DIAGNOSTIC_COMMANDS`，可由 `config.agent.diagnosticCommands` 换）——目录只读拦的是写，不拦看。离开必须走专用出口；那次确认不设倒计时，也不因计划或策略之后变过而作废。
+1. **read-only（plan）。** 模型出网与工具出网分开计数。写文件、工具出网次数必须为零。命令只跑点名的只读那几条（`DEFAULT_DIAGNOSTIC_COMMANDS`，可由 `config.agent.diagnosticCommands` 换）——目录只读拦的是写，不拦看。名单按开头比，以 `$` 结尾的只认整条（`node --version$`）；不收 `env`（`env 别的命令` 等于换名跑任意命令）。git 的查看命令里 `--output*`、`--ext-diff`、`--textconv` 当场拒，`git diff` / `log` / `show` 交给 Host 前一律补上 `--no-ext-diff --no-textconv`，仓库配的外部 diff / textconv 驱动调不起来。离开必须走专用出口；那次确认不设倒计时，也不因计划或策略之后变过而作废。
 2. **build。** 默认可写，仍受策略、审批档和 Host 约束。
 3. **求交。** 切模式时若父亲或 Host 更窄，有效权限仍是交集。模式名字不得扩大磁盘或网络。
 4. **同轮校验。** 默认开：同一 Run 里验产物。可关。关掉则没有评审开销。

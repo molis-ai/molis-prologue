@@ -1,4 +1,5 @@
-import { DEFAULT_MODULE_CONFIG } from "../src/index.js";
+import { createRuntime, DEFAULT_MODULE_CONFIG } from "../src/index.js";
+import { createMemoryHost } from "../src/testing/api/index.js";
 import { describe, expect, it } from "vitest";
 import {
   readAgentMode,
@@ -151,6 +152,36 @@ describe("执行模式", () => {
     });
     expect(leavePlan({ limits: planned })).toBe("build");
     expect(leavePlan({})).toBe("build");
+  });
+});
+
+describe("只读名单不能被借道", () => {
+  const readOnly = resolveModeLimits({ mode: "read-only", posture: resolvePosture({}), assembled: { workspace: true } });
+
+  it("`env` 不在名单里：`env 别的命令` 不能借它跑任意命令或塞注入变量；`node --version` 只认整条", () => {
+    for (const command of ["env", "env rm -rf .", "env python -c print(1)", "env LD_PRELOAD=/tmp/x.so git status"]) {
+      expect(isCommandAllowed(readOnly, command), command).toBe(false);
+    }
+    expect(isCommandAllowed(readOnly, "node --version")).toBe(true);
+    expect(isCommandAllowed(readOnly, "node --version --eval process.exit(1)")).toBe(false);
+  });
+
+  it("git 的查看命令写不了盘、也调不起仓库配的驱动：`--output*` / `--ext-diff` / `--textconv` 当场拒", () => {
+    for (const command of ["git log --output=notes.txt", "git diff --output notes.txt", "git diff --ext-diff", "git show --textconv HEAD"]) {
+      expect(isCommandAllowed(readOnly, command), command).toBe(false);
+    }
+    expect(isCommandAllowed(readOnly, "git log --oneline -3")).toBe(true);
+  });
+
+  it("只读模式下交给 Host 的 git diff / log / show 一律补上 `--no-ext-diff --no-textconv`，别的命令原样", async () => {
+    const runtime = await createRuntime({ app: { appId: "prologue.harness", appVersion: "0.1.0" }, host: createMemoryHost(), preset: "local-agent" });
+    const grant = await runtime.workspace.authorize({ path: "/project" });
+    const mutator = runtime.createMutator({ rootRef: grant.ref, mode: "read-only" });
+    expect(mutator.prepareCommand({ executable: "git", argv: ["diff", "HEAD", "--", "a.ts"] }).argv)
+      .toEqual(["diff", "--no-ext-diff", "--no-textconv", "HEAD", "--", "a.ts"]);
+    expect(mutator.prepareCommand({ executable: "git", argv: ["status", "--short"] }).argv).toEqual(["status", "--short"]);
+    expect(() => mutator.prepareCommand({ executable: "env", argv: ["rm", "-rf", "."] })).toThrow(/named read-only commands/);
+    await runtime.shutdown();
   });
 });
 

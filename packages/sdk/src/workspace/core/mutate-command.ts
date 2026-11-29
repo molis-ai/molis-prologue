@@ -12,7 +12,7 @@ import {
 } from "../../host/core/index.js";
 import type { MutatorContext } from "./mutate-context.js";
 import type { EffectChain } from "../../effect-policy/core/index.js";
-import { assertNamedCommand, type CommandPlan, type WorkspaceCommandReceipt, type WorkspaceMutator } from "./mutate-contract.js";
+import { assertNamedCommand, readOnlyArgv, type CommandPlan, type WorkspaceCommandReceipt, type WorkspaceMutator } from "./mutate-contract.js";
 import { WORKSPACE_COMMAND_KIND } from "./resource-kinds.js";
 
 /** 提案摘要里那一句「外加什么」。没点名就什么都不加。 */
@@ -105,6 +105,7 @@ export function attachCommandMutations(
         throw createPrologueError("COMMAND_DENIED", "A command needs an executable name.");
       }
       assertNamedCommand(input.limits, [executable, ...(argv ?? [])].join(" "));
+      argv = readOnlyArgv(input.limits, executable, argv ?? []);
       // 一段 shell 字符串会被拆成「可执行文件」加参数——那正是要挡住的。
       if (/[\s;&|><$`]/.test(executable)) {
         throw createPrologueError(

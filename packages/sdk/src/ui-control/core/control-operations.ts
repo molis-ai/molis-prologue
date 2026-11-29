@@ -128,7 +128,8 @@ function navigateTarget(
   restrict: PolicyOutcome | undefined,
 ): { readonly scope: string; readonly restrict: PolicyOutcome | undefined } {
   if (action.what !== "navigate") return { scope: current, restrict };
-  const destination = new URL(action.url).origin;
+  // 和规则那一侧同一个归一化：`https://bank.example./` 就是 `https://bank.example`。
+  const destination = assertScope("browser", new URL(action.url).origin);
   if (destination === current) return { scope: current, restrict };
   const here = chain.evaluate({
     kind: probe.kind,
