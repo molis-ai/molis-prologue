@@ -630,3 +630,107 @@ describe("Host 网络合同增量：方法、元数据、取消、UTF-8", () => 
   });
 });
 
+// 真实 Host 证据：真实本机 HTTP 服务、真实 TCP 重置，只走 Host 公开口。
+describe("拒绝原因归类与首包前断流（D-36 / BLIND-19）", () => {
+  async function serve(
+    handler: (request: import("node:http").IncomingMessage, response: import("node:http").ServerResponse) => void,
+  ): Promise<{ server: Server; port: number }> {
+    const server = createServer(handler);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+    return { server, port: (server.address() as { port: number }).port };
+  }
+
+  async function modelCall(port: number) {
+    const host = nodeHost();
+    const runtime = await createRuntime({ app: APP, host, require: ["network"], network: { model: true, loopback: true } });
+    const written = await host.writeCredential({ label: "k", secret: ingress(KEY) });
+    const handle = await host.prepareModelNetwork({
+      channel: "model",
+      endpoint: `http://127.0.0.1:${port}/v1`,
+      credentialRef: written.ref,
+      body: new TextEncoder().encode("{}"),
+      timeoutMs: 5_000,
+      authScheme: "x-api-key",
+    });
+    return { host, runtime, handle };
+  }
+
+  it("400 溢出：本机读 ≤4 KiB 归成 providerReason，原文不进消息；对方不收尾也不拖住", async () => {
+    const providerText = "This model's maximum context length is 8192 tokens. req-PRIVATE-0001";
+    const { server, port } = await serve((_request, response) => {
+      response.writeHead(400, { "content-type": "application/json" });
+      // 归类那句在最前面，后面是远超 4 KiB 的填充，而且**一直不收尾**——读满上限就该停手。
+      response.write(JSON.stringify({ error: { message: providerText, code: "context_length_exceeded" } }));
+      response.write("x".repeat(64 * 1024));
+    });
+    try {
+      const { host, runtime, handle } = await modelCall(port);
+      const started = Date.now();
+      const error = await failure(() => host.executeModelNetwork({ handle, onFrame: () => undefined }));
+      expect(Date.now() - started).toBeLessThan(3_000);
+      expect(error.code).toBe("MODEL_HTTP_ERROR");
+      expect(error.status).toBe(400);
+      expect(error.providerReason).toBe("context-overflow");
+      expect(error.safeMessage).not.toContain("PRIVATE");
+      expect(error.safeMessage).not.toContain("maximum context length");
+      expect(JSON.stringify(error)).not.toContain("PRIVATE");
+      expect(await host.inspectModelNetwork(handle)).toMatchObject({ status: "failed", retryable: false });
+      await runtime.shutdown();
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
+  });
+
+  it("422 参数不认、400 认不出的原因：前者归 param-unsupported，后者不猜", async () => {
+    let body = "";
+    let status = 422;
+    const { server, port } = await serve((_request, response) => {
+      response.writeHead(status, { "content-type": "application/json" });
+      response.end(body);
+    });
+    try {
+      body = JSON.stringify({ error: { message: "Unsupported parameter: 'max_tokens' is not supported with this model.", code: "unsupported_parameter" } });
+      const first = await modelCall(port);
+      const unsupported = await failure(() => first.host.executeModelNetwork({ handle: first.handle, onFrame: () => undefined }));
+      expect(unsupported.providerReason).toBe("param-unsupported");
+      await first.runtime.shutdown();
+      status = 400;
+      body = JSON.stringify({ error: { message: "Something else went wrong." } });
+      const second = await modelCall(port);
+      const plain = await failure(() => second.host.executeModelNetwork({ handle: second.handle, onFrame: () => undefined }));
+      expect(plain.code).toBe("MODEL_HTTP_ERROR");
+      expect(plain.providerReason).toBeUndefined();
+      await second.runtime.shutdown();
+    } finally {
+      server.close();
+    }
+  });
+
+  it("200 收头后一个字节都没到就被重置：报可重试；已吐出字节再断：不许重发", async () => {
+    let sendFirst = false;
+    const { server, port } = await serve((_request, response) => {
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      response.flushHeaders();
+      if (sendFirst) response.write('data: {"choices":[{"delta":{"content":"half"}}]}\n\n');
+      setTimeout(() => response.socket?.resetAndDestroy(), 50);
+    });
+    try {
+      const empty = await modelCall(port);
+      await failure(() => empty.host.executeModelNetwork({ handle: empty.handle, onFrame: () => undefined }));
+      expect(await empty.host.inspectModelNetwork(empty.handle)).toMatchObject({ status: "failed", dispatched: true, retryable: true });
+      await empty.runtime.shutdown();
+
+      sendFirst = true;
+      const partial = await modelCall(port);
+      const frames: string[] = [];
+      await failure(() => partial.host.executeModelNetwork({ handle: partial.handle, onFrame: (frame) => frames.push(frame) }));
+      expect(frames.join("")).toContain("half");
+      expect(await partial.host.inspectModelNetwork(partial.handle)).toMatchObject({ status: "failed", dispatched: true, retryable: false });
+      await partial.runtime.shutdown();
+    } finally {
+      server.close();
+    }
+  });
+});
+

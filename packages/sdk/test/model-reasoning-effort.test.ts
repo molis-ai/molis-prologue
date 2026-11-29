@@ -3,11 +3,14 @@ import {
   createRuntime,
   prepareWire,
   REASONING_EFFORTS,
+  type ModelEvent,
   type ModelParams,
   type PrologueError,
   type ProtocolAdapter,
   type ScenarioPack,
 } from "../src/index.js";
+import { buildAnthropicCompatibleBody, createAnthropicCompatibleParser } from "../src/model/plugin/anthropic-compatible.js";
+import { buildOpenAICompatibleBody, createOpenAICompatibleParser } from "../src/model/plugin/openai-compatible.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
@@ -324,5 +327,109 @@ describe("推理力度：Agent 那条路与场景包那一层", () => {
     const body = JSON.parse(probe.bodyText ?? "{}") as Record<string, unknown>;
     expect(body.output_config).toEqual({ effort: "medium" });
     await runtime.shutdown();
+  });
+});
+
+const decodeBody = (bytes: Uint8Array): Record<string, unknown> =>
+  JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>;
+const hi = [{ role: "user" as const, text: "hi" }];
+
+describe("推理模型族的协议参数（BLIND-19）", () => {
+  it("openai：o1/o3/o4/gpt-5 族发 max_completion_tokens，别的模型仍是 max_tokens", () => {
+    for (const model of ["o1", "o3-mini", "o4-mini", "gpt-5", "gpt-5.1", "openai/o3"]) {
+      const body = decodeBody(buildOpenAICompatibleBody({ model, messages: hi, params: { maxOutputTokens: 900 } }));
+      expect(body.max_completion_tokens, model).toBe(900);
+      expect(body.max_tokens, model).toBeUndefined();
+    }
+    for (const model of ["gpt-4o", "deepseek-chat", "o1x", "m"]) {
+      const body = decodeBody(buildOpenAICompatibleBody({ model, messages: hi, params: { maxOutputTokens: 900 } }));
+      expect(body.max_tokens, model).toBe(900);
+      expect(body.max_completion_tokens, model).toBeUndefined();
+    }
+  });
+
+  it("openai：推理族开了力度就剥掉 temperature；没开力度或非推理族照发", () => {
+    const strip = decodeBody(buildOpenAICompatibleBody({ model: "o3", messages: hi, params: { temperature: 0.2, reasoningEffort: "high" } }));
+    expect(strip.temperature).toBeUndefined();
+    expect(strip.reasoning_effort).toBe("high");
+    const keep = decodeBody(buildOpenAICompatibleBody({ model: "o3", messages: hi, params: { temperature: 0.2 } }));
+    expect(keep.temperature).toBe(0.2);
+    const other = decodeBody(buildOpenAICompatibleBody({ model: "qwen3", messages: hi, params: { temperature: 0.2, reasoningEffort: "low" } }));
+    expect(other.temperature).toBe(0.2);
+  });
+
+  it("openai：解析 OpenRouter 的 reasoning_details；字符串字段同时在时不读双份；只有加密推理不报 unknown", () => {
+    const events: ModelEvent[] = [];
+    const parser = createOpenAICompatibleParser((event) => events.push(event));
+    parser.push('data: {"choices":[{"delta":{"reasoning_details":[{"type":"reasoning.text","text":"think "},{"type":"reasoning.summary","summary":"sum"},{"type":"reasoning.encrypted","data":"opaque"}]}}]}\n');
+    parser.push('data: {"choices":[{"delta":{"reasoning":"dup","reasoning_details":[{"type":"reasoning.text","text":"dup"}]}}]}\n');
+    parser.push('data: {"choices":[{"delta":{"reasoning_details":[{"type":"reasoning.encrypted","data":"opaque"}]}}]}\n');
+    parser.push('data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n');
+    parser.finish("completed");
+    expect(events.filter((one) => one.type === "reasoning-delta")).toEqual([
+      { type: "reasoning-delta", text: "think sum" },
+      { type: "reasoning-delta", text: "dup" },
+    ]);
+    expect(events.some((one) => one.type === "unknown")).toBe(false);
+  });
+
+  it("anthropic：{ type: enabled, budgetTokens } 发 budget_tokens，并让 max_tokens 严格大于预算", () => {
+    const roomy = decodeBody(buildAnthropicCompatibleBody({ model: "claude", messages: hi, params: { thinking: { type: "enabled", budgetTokens: 2048 }, maxOutputTokens: 8000 } }));
+    expect(roomy.thinking).toEqual({ type: "enabled", budget_tokens: 2048 });
+    expect(roomy.max_tokens).toBe(8000);
+    // 上限不大于预算：在预算之上让出回答的余量（调用方给的那个数），不让对方 400。
+    const tight = decodeBody(buildAnthropicCompatibleBody({ model: "claude", messages: hi, params: { thinking: { type: "enabled", budgetTokens: 4000 }, maxOutputTokens: 1000 } }));
+    expect(tight.thinking).toEqual({ type: "enabled", budget_tokens: 4000 });
+    expect(tight.max_tokens).toBe(5000);
+    // 没给上限：预算之上再加默认上限。
+    const unset = decodeBody(buildAnthropicCompatibleBody({ model: "claude", messages: hi, params: { thinking: { type: "enabled", budgetTokens: 10_000 } } }));
+    expect(unset.max_tokens as number).toBeGreaterThan(10_000);
+    // 低于对方下限的预算夹到 1024。
+    const low = decodeBody(buildAnthropicCompatibleBody({ model: "claude", messages: hi, params: { thinking: { type: "enabled", budgetTokens: 10 } } }));
+    expect(low.thinking).toEqual({ type: "enabled", budget_tokens: 1024 });
+    expect(low.max_tokens as number).toBeGreaterThan(1024);
+  });
+
+  it("anthropic：开了思考（enabled / adaptive）剥掉 temperature；disabled 照发", () => {
+    for (const thinking of [{ type: "enabled" as const, budgetTokens: 2048 }, "adaptive" as const]) {
+      const body = decodeBody(buildAnthropicCompatibleBody({ model: "claude", messages: hi, params: { thinking, temperature: 0.3 } }));
+      expect(body.temperature).toBeUndefined();
+    }
+    const off = decodeBody(buildAnthropicCompatibleBody({ model: "claude", messages: hi, params: { thinking: "disabled", temperature: 0.3 } }));
+    expect(off.temperature).toBe(0.3);
+    expect(off.thinking).toEqual({ type: "disabled" });
+  });
+
+  it("anthropic 公开入口收 budgetTokens；不是正整数的预算发出前失败、出网为零", async () => {
+    const body = await bodyOf({ thinking: { type: "enabled", budgetTokens: 3000 } }, "anthropic-compatible");
+    expect(body.thinking).toEqual({ type: "enabled", budget_tokens: 3000 });
+    const { runtime, session, start, probe } = await startWith(
+      { thinking: { type: "enabled", budgetTokens: 0 } },
+      "anthropic-compatible",
+    );
+    const error = await failure(() => session.startRun(start));
+    expect(error.code).toBe("MODEL_PARAM_UNSUPPORTED");
+    expect(probe.prepareCount ?? 0).toBe(0);
+    await runtime.shutdown();
+  });
+});
+
+describe("流里的错误帧同源归类（D-36）", () => {
+  it("openai / anthropic 错误帧只交闭集 providerReason，原文不进消息", () => {
+    const openai: ModelEvent[] = [];
+    const parserA = createOpenAICompatibleParser((event) => openai.push(event));
+    parserA.push(`data: ${JSON.stringify({ error: { message: "This model's maximum context length is 8192 tokens; req-PRIVATE-123", code: "context_length_exceeded" } })}\n`);
+    const anthropic: ModelEvent[] = [];
+    const parserB = createAnthropicCompatibleParser((event) => anthropic.push(event));
+    parserB.push(`data: ${JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "prompt is too long: 210000 tokens; req-PRIVATE-456" } })}\n`);
+    for (const events of [openai, anthropic]) {
+      const failed = events.find((one) => one.type === "failed");
+      expect(failed?.type).toBe("failed");
+      const error = (failed as { error: PrologueError }).error;
+      expect(error.code).toBe("MODEL_HTTP_ERROR");
+      expect(error.providerReason).toBe("context-overflow");
+      expect(error.safeMessage).not.toContain("PRIVATE");
+      expect(error.safeMessage).not.toContain("too long");
+    }
   });
 });

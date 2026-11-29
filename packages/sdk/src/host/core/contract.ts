@@ -232,11 +232,11 @@ export interface ModelNetworkPrepareInput {
   readonly method?: ModelNetworkMethod;
   readonly body: Uint8Array;
   /**
-   * 整次调用的上限。**兜底用**，不是主判据——见下面两个。
+   * 下面两张表的缺省值。**不是整条流的总时长**——一条一直在吐字的长流不该被它掐掉。
    */
   readonly timeoutMs: number;
   /**
-   * 「连上」的上限：发出去到拿到响应头。不给就用 `timeoutMs`。
+   * 「连上」的上限：发出去到拿到最终响应头（含重定向各跳），**拿到头就撤**。不给就用 `timeoutMs`。
    */
   readonly connectTimeoutMs?: number;
   /**

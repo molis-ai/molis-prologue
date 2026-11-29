@@ -214,6 +214,7 @@ export type {
   ModelResolution,
   ModelKnob,
   ModelParams,
+  ThinkingBudget,
   NativeContentBlock,
   ProtocolAdapter,
   ProtocolCapabilities,
@@ -268,6 +269,7 @@ export type {
   OwnerScope,
   PrologueError,
   PrologueErrorCode,
+  ProviderReason,
   RuntimeIdentity,
   SecretIngress,
 } from "./kernel/api/index.js";

@@ -2,19 +2,40 @@ import { CODES, type PrologueErrorCode } from "./error-codes.js";
 import { redactPublicText } from "./redact.js";
 export type { PrologueErrorCode } from "./error-codes.js";
 
+/**
+ * 对方拒绝的原因，**闭集**。Host 在本机读有界的一小截拒绝正文归类，交出去的只有这个标签——
+ * 原文不进 `safeMessage`、事件或日志。归不进来的就是没有，不猜。
+ */
+export type ProviderReason =
+  | "context-overflow"
+  | "quota-exceeded"
+  | "model-not-found"
+  | "param-unsupported"
+  | "auth-invalid";
+
+const PROVIDER_REASONS: ReadonlySet<string> = new Set<ProviderReason>([
+  "context-overflow",
+  "quota-exceeded",
+  "model-not-found",
+  "param-unsupported",
+  "auth-invalid",
+]);
+
 export interface PrologueError extends Error {
   readonly name: "PrologueError";
   readonly code: PrologueErrorCode;
   readonly safeMessage: string;
   /** Safe HTTP status only, never provider response content. */
   readonly status?: number;
+  /** Closed-set label for why the provider refused; never the provider's own text. */
+  readonly providerReason?: ProviderReason;
 }
 
 
 export function createPrologueError(
   code: PrologueErrorCode,
   safeMessage: string,
-  detail?: { readonly status?: number },
+  detail?: { readonly status?: number; readonly providerReason?: ProviderReason },
 ): PrologueError {
   const error = new Error(safeMessage) as PrologueError;
   Object.defineProperties(error, {
@@ -23,6 +44,7 @@ export function createPrologueError(
     safeMessage: { value: safeMessage, enumerable: true },
   });
   if (detail?.status !== undefined && Number.isInteger(detail.status) && detail.status >= 400 && detail.status <= 599) Object.defineProperty(error, "status", { value: detail.status, enumerable: true });
+  if (detail?.providerReason !== undefined && PROVIDER_REASONS.has(detail.providerReason)) Object.defineProperty(error, "providerReason", { value: detail.providerReason, enumerable: true });
   return error;
 }
 

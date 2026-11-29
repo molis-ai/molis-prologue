@@ -1,3 +1,4 @@
+import { classifyProviderRejection } from "../../host/core/index.js";
 import { repairArguments } from "../core/repair.js";
 import { readReportedUsage } from "../core/usage.js";
 import { createPrologueError, stableStringify, type PrologueError } from "../../kernel/core/index.js";
@@ -38,7 +39,9 @@ export function buildOpenAICompatibleBody(input: {
   if (params.includeUsage === true) {
     payload.stream_options = { include_usage: true };
   }
-  if (params.temperature !== undefined) {
+  const reasoningFamily = isOpenAIReasoningModel(input.model);
+  // 推理族开了力度就不认 `temperature`（对方直接 400）；这时剥掉它，不让整轮挂在一个旋钮上。
+  if (params.temperature !== undefined && !(reasoningFamily && params.reasoningEffort !== undefined)) {
     payload.temperature = params.temperature;
   }
   attachWireImages(messages, attachIndex, input.attachments, (attachment) => ({
@@ -46,7 +49,8 @@ export function buildOpenAICompatibleBody(input: {
     image_url: { url: `data:${attachment.mediaType};base64,${attachment.placeholder}` },
   }));
   if (params.maxOutputTokens !== undefined) {
-    payload.max_tokens = params.maxOutputTokens;
+    // 推理族只认 `max_completion_tokens`（它把思考也算进去）；发 `max_tokens` 会被 400 拒。
+    payload[reasoningFamily ? "max_completion_tokens" : "max_tokens"] = params.maxOutputTokens;
   }
   if (params.reasoningEffort !== undefined) {
     // 这条线上力度是顶层字段。档位原样交出去，对方不认的由对方拒。
@@ -87,6 +91,14 @@ export function buildOpenAICompatibleBody(input: {
     }
   }
   return TEXT_ENCODER.encode(stableStringify(payload));
+}
+
+/**
+ * OpenAI 推理模型族：`o1` / `o3` / `o4`（含 `-mini` 等后缀）与 `gpt-5*`。网关常带
+ * `openai/` 这类前缀，一并认。只按这几个族名认，不按别家兼容模型去猜。
+ */
+function isOpenAIReasoningModel(model: string): boolean {
+  return /^(?:[\w.-]+\/)*(?:o1|o3|o4|gpt-5)(?:$|[-.:])/i.test(model);
 }
 
 
@@ -307,7 +319,7 @@ export function createOpenAICompatibleParser(
     if (touched !== undefined) {
       emitToolsBelow(touched);
     }
-    const error = providerError(parsed);
+    const error = providerError(parsed, data);
     if (error) {
       fail(error);
       return;
@@ -447,7 +459,14 @@ function openaiMessages(transcript: readonly WireMessage[]): {
   };
 }
 
-/** 推理增量。OpenAI 兼容线上常见的是 `reasoning_content` 或 `reasoning`。 */
+/**
+ * 推理增量。OpenAI 兼容线上常见的是 `reasoning_content` 或 `reasoning`；OpenRouter 一类网关
+ * 另给一份结构化的 `reasoning_details` 数组。
+ *
+ * **字符串字段优先**：OpenRouter 两份同时给、内容相同，两份都读就成了双份推理。只有数组时
+ * 才读它，取 `reasoning.text` 的 `text` 与 `reasoning.summary` 的 `summary`；加密那一类
+ * （`reasoning.encrypted`）不是给人看的，跳过。
+ */
 function deltaReasoning(parsed: unknown): string | undefined {
   const choices = (parsed as { choices?: unknown } | null)?.choices;
   if (!Array.isArray(choices) || choices.length === 0) {
@@ -463,7 +482,18 @@ function deltaReasoning(parsed: unknown): string | undefined {
       return value;
     }
   }
-  return undefined;
+  const details = (delta as { reasoning_details?: unknown }).reasoning_details;
+  if (!Array.isArray(details)) {
+    return undefined;
+  }
+  let text = "";
+  for (const item of details) {
+    if (typeof item !== "object" || item === null) continue;
+    const { type, text: piece, summary } = item as { type?: unknown; text?: unknown; summary?: unknown };
+    if (type === "reasoning.text" && typeof piece === "string") text += piece;
+    else if (type === "reasoning.summary" && typeof summary === "string") text += summary;
+  }
+  return text;
 }
 
 /** 认识但没有产出的控制帧：只有角色的第一帧、只带用量的收尾帧。 */
@@ -480,8 +510,8 @@ function isKnownControlFrame(parsed: unknown): boolean {
   if (typeof delta !== "object" || delta === null) {
     return true;
   }
-  const keys = Object.keys(delta as Record<string, unknown>);
-  return keys.length === 0 || (keys.length === 1 && keys[0] === "role");
+  // 只带加密推理（`reasoning_details` 里没有可读文字）的那一帧也是认识的，不报 `unknown`。
+  return Object.keys(delta as Record<string, unknown>).every((key) => key === "role" || key === "reasoning_details");
 }
 
 function deltaText(parsed: unknown): string | undefined {
@@ -597,7 +627,8 @@ function firstDelta(parsed: unknown): { content?: unknown; tool_calls?: unknown 
   return delta as { content?: unknown; tool_calls?: unknown };
 }
 
-function providerError(parsed: unknown): PrologueError | undefined {
+/** 流里的错误帧和 HTTP 拒绝同一套归类：只交闭集标签，帧原文不进消息。 */
+function providerError(parsed: unknown, frame: string): PrologueError | undefined {
   if (typeof parsed !== "object" || parsed === null) {
     return undefined;
   }
@@ -605,5 +636,10 @@ function providerError(parsed: unknown): PrologueError | undefined {
   if (error === undefined || error === null) {
     return undefined;
   }
-  return createPrologueError("MODEL_HTTP_ERROR", "The model provider rejected the request.");
+  const providerReason = classifyProviderRejection(frame);
+  return createPrologueError(
+    "MODEL_HTTP_ERROR",
+    `The model provider rejected the request${providerReason === undefined ? "" : ` (${providerReason})`}.`,
+    providerReason === undefined ? undefined : { providerReason },
+  );
 }

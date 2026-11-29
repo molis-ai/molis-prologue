@@ -844,6 +844,7 @@ PromptCacheMode
 PromptCacheState
 ProtocolAdapter
 ProtocolCapabilities
+ProviderReason
 PurgePreview
 QuarantinedRow
 QueryBlock
@@ -1142,6 +1143,7 @@ TAVILY
 TerminalClass
 TerminalOutcome
 TerminalRunState
+ThinkingBudget
 TodoEvent
 TodoItem
 TodoList
@@ -3650,6 +3652,7 @@ context/core/compaction.d.ts :: isContextOverflow
 export declare function isContextOverflow(error: {
     readonly code?: string;
     readonly message?: string;
+    readonly providerReason?: string;
 }): boolean;
 
 context/core/compaction.d.ts :: MAX_COMPACTION_SUMMARY_BYTES
@@ -6142,6 +6145,7 @@ export interface NodeNetworkOptions {
         readonly noProxy?: readonly string[];
     }>;
     readonly extraCaFile?: string;
+    readonly env?: Readonly<Record<string, string | undefined>>;
 }
 
 host/plugin/node-storage-verification.d.ts :: NodeStorageVerificationOptions
@@ -6210,6 +6214,7 @@ export type PrologueErrorCode = "RUNTIME_OPTIONS_INVALID" | "RUNTIME_NOT_READY" 
 kernel/core/error.d.ts :: createPrologueError
 export declare function createPrologueError(code: PrologueErrorCode, safeMessage: string, detail?: {
     readonly status?: number;
+    readonly providerReason?: ProviderReason;
 }): PrologueError;
 
 kernel/core/error.d.ts :: isPrologueError
@@ -6221,7 +6226,11 @@ export interface PrologueError extends Error {
     readonly code: PrologueErrorCode;
     readonly safeMessage: string;
     readonly status?: number;
+    readonly providerReason?: ProviderReason;
 }
+
+kernel/core/error.d.ts :: ProviderReason
+export type ProviderReason = "context-overflow" | "quota-exceeded" | "model-not-found" | "param-unsupported" | "auth-invalid";
 
 kernel/core/glob.d.ts :: assertGlobIsUsable
 export declare function assertGlobIsUsable(glob: string): void;
@@ -8434,7 +8443,7 @@ export interface ModelParams {
     readonly toolChoice?: "auto" | "required" | "none";
     readonly parallelToolCalls?: boolean;
     readonly structured?: StructuredRequest;
-    readonly thinking?: "adaptive" | "disabled";
+    readonly thinking?: "adaptive" | "disabled" | ThinkingBudget;
     readonly reasoningEffort?: ReasoningEffort;
     readonly includeUsage?: boolean;
 }
@@ -8496,6 +8505,12 @@ export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
 
 model/core/adapter.d.ts :: SelectAdapter
 export type SelectAdapter = (protocol: ModelProtocol) => ProtocolAdapter;
+
+model/core/adapter.d.ts :: ThinkingBudget
+export interface ThinkingBudget {
+    readonly type: "enabled";
+    readonly budgetTokens: number;
+}
 
 model/core/adapter.d.ts :: WireAttachment
 export interface WireAttachment {

@@ -6,7 +6,7 @@ import { isIP } from "node:net";
 import { Readable } from "node:stream";
 import { connect as tlsConnect, rootCertificates } from "node:tls";
 import { createPrologueError } from "../../kernel/core/index.js";
-import type { EnterpriseNetworkDeclaration } from "../core/index.js";
+import { isLoopbackHost, type EnterpriseNetworkDeclaration } from "../core/index.js";
 
 /**
  * Node Host 的企业网络选项。**是这台机器的事实，不是场景配置**——所以它
@@ -17,6 +17,8 @@ export interface NodeNetworkOptions {
    * 一台 HTTP 代理。只认 `http://`：`https://` 代理和 SOCKS 这里不支持，
    * **建 Host 时就拒**，不静默直连。地址里的用户名口令用作代理的基本认证，
    * 留在 Host 闭包里，不进回执。
+   *
+   * 给了就只认它；不给才读环境里的 `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY` / `NO_PROXY`（见 `env`）。
    */
   readonly proxy?: Readonly<{
     readonly url: string;
@@ -26,8 +28,19 @@ export interface NodeNetworkOptions {
   /**
    * 额外信任的 CA（PEM 文件路径）。Host 建的时候自己读，**字节不经过 JS
    * 域代码**，也不进任何回执。加在内置根之上，不替换。
+   *
+   * 给了就只认它；不给才读环境里的 `NODE_EXTRA_CA_CERTS` / `SSL_CERT_FILE`（同样加在内置根之上）。
    */
   readonly extraCaFile?: string;
+  /**
+   * 代理与 CA 的环境变量从哪儿读。不给就是 `process.env`；给 `{}` 就不认环境。
+   * **建 Host 时读一次**，之后改环境变量不影响这台 Host。
+   *
+   * 环境里的代理不认回环目标（本机服务经远端代理绕一圈只会连到代理自己），
+   * 形态不认（`https://` / SOCKS）或 CA 文件读不到就当没配，不让整台 Host 建不起来——
+   * 握手清单照实报 `none` / `bundled`。
+   */
+  readonly env?: Readonly<Record<string, string | undefined>>;
 }
 
 interface OutboundInit {
@@ -54,7 +67,7 @@ function pinnedLookup(addresses: readonly string[]): LookupFunction {
   };
 }
 
-/** 出网传输。没配企业网络时就是全局 `fetch`；配了就是 Host 自己那一条。 */
+/** 出网传输：直连或经代理，信任内置根（加上额外 CA）。地址闸在这之前已经核过目标。 */
 export interface OutboundTransport {
   readonly declaration: EnterpriseNetworkDeclaration;
   send(url: string, init: OutboundInit): Promise<Response>;
@@ -64,13 +77,20 @@ interface ParsedProxy {
   readonly host: string;
   readonly port: number;
   readonly authorization: string | undefined;
+}
+
+/** 哪类目标走哪台代理。`configured` 是 App 显式给的；`system` 是从环境变量读的。 */
+interface ProxyRoute {
+  readonly source: "configured" | "system";
+  readonly http: ParsedProxy | undefined;
+  readonly https: ParsedProxy | undefined;
   readonly noProxy: readonly string[];
 }
 
-function parseProxy(input: NonNullable<NodeNetworkOptions["proxy"]>): ParsedProxy {
+function parseProxy(raw: string): ParsedProxy {
   let url: URL;
   try {
-    url = new URL(input.url);
+    url = new URL(raw);
   } catch {
     throw createPrologueError("RUNTIME_OPTIONS_INVALID", "The proxy address is not a valid URL.");
   }
@@ -91,8 +111,71 @@ function parseProxy(input: NonNullable<NodeNetworkOptions["proxy"]>): ParsedProx
     host: url.hostname,
     port: url.port.length > 0 ? Number(url.port) : 80,
     authorization,
-    noProxy: (input.noProxy ?? []).map((one) => one.trim().toLowerCase()).filter((one) => one.length > 0),
   };
+}
+
+/** `NO_PROXY` 的常见写法收成一种：去空白、小写，`*.corp` 当 `.corp`，去掉 `:端口`。 */
+function normalizeNoProxy(entries: readonly string[]): string[] {
+  return entries
+    .map((one) => one.trim().toLowerCase())
+    .map((one) => (one.startsWith("*.") ? one.slice(1) : one))
+    .map((one) => (one.includes("[") || (one.match(/:/g) ?? []).length !== 1 ? one : one.slice(0, one.indexOf(":"))))
+    .filter((one) => one.length > 0);
+}
+
+function configuredRoute(input: NonNullable<NodeNetworkOptions["proxy"]>): ProxyRoute {
+  const proxy = parseProxy(input.url);
+  return { source: "configured", http: proxy, https: proxy, noProxy: normalizeNoProxy(input.noProxy ?? []) };
+}
+
+/** 小写优先（curl 的约定），空串当没给。 */
+function readEnv(env: Readonly<Record<string, string | undefined>>, ...names: readonly string[]): string | undefined {
+  for (const name of names) {
+    const value = env[name]?.trim();
+    if (value !== undefined && value.length > 0) return value;
+  }
+  return undefined;
+}
+
+function environmentProxy(raw: string | undefined): ParsedProxy | undefined {
+  if (raw === undefined) return undefined;
+  try {
+    // `proxy.corp:3128` 这种不带协议的写法按 http 读，和 curl 一样。
+    return parseProxy(raw.includes("://") ? raw : `http://${raw}`);
+  } catch {
+    return undefined;
+  }
+}
+
+function environmentRoute(env: Readonly<Record<string, string | undefined>>): ProxyRoute | undefined {
+  const all = readEnv(env, "all_proxy", "ALL_PROXY");
+  const http = environmentProxy(readEnv(env, "http_proxy", "HTTP_PROXY") ?? all);
+  const https = environmentProxy(readEnv(env, "https_proxy", "HTTPS_PROXY") ?? all);
+  if (http === undefined && https === undefined) return undefined;
+  return { source: "system", http, https, noProxy: normalizeNoProxy((readEnv(env, "no_proxy", "NO_PROXY") ?? "").split(",")) };
+}
+
+/** 环境里的 CA 文件：读得到的加进来，读不到的跳过——少信任一个是安全的那一边。 */
+function environmentCas(env: Readonly<Record<string, string | undefined>>): string[] {
+  const paths = new Set([readEnv(env, "NODE_EXTRA_CA_CERTS"), readEnv(env, "SSL_CERT_FILE")]);
+  const cas: string[] = [];
+  for (const path of paths) {
+    if (path === undefined) continue;
+    try {
+      cas.push(readFileSync(path, "utf8"));
+    } catch {
+      // 跳过。
+    }
+  }
+  return cas;
+}
+
+/** 这一跳走哪台代理；`undefined` 就是直连。 */
+function proxyFor(route: ProxyRoute | undefined, target: URL): ParsedProxy | undefined {
+  if (route === undefined) return undefined;
+  if (route.source === "system" && isLoopbackHost(target.hostname)) return undefined;
+  if (bypassesProxy(target.hostname, route.noProxy)) return undefined;
+  return target.protocol === "https:" ? route.https : route.http;
 }
 
 function readExtraCa(path: string): string {
@@ -193,54 +276,30 @@ function connectTunnel(
   });
 }
 
-export function createOutboundTransport(network: NodeNetworkOptions | undefined): OutboundTransport {
-  if (network === undefined || (network.proxy === undefined && network.extraCaFile === undefined)) {
-    return {
-      declaration: { proxy: "none", trust: "bundled" },
-      async send(url, init) {
-        if (init.resolvedAddresses !== undefined && init.resolvedAddresses.length > 0) {
-          const target = new URL(url);
-          const headers = plainHeaders(init.headers);
-          const path = `${target.pathname}${target.search}`;
-          const secure = target.protocol === "https:";
-          const port = target.port.length > 0 ? Number(target.port) : secure ? 443 : 80;
-          const lookup = pinnedLookup(init.resolvedAddresses);
-          init.beforeSend();
-          return awaitResponse(
-            (onResponse) =>
-              secure
-                ? httpsRequest({ host: target.hostname, port, method: init.method, path, headers, signal: init.signal, lookup }, onResponse)
-                : httpRequest({ host: target.hostname, port, method: init.method, path, headers, signal: init.signal, lookup }, onResponse),
-            init.body,
-          );
-        }
-        init.beforeSend();
-        return fetch(url, {
-          method: init.method,
-          headers: init.headers,
-          ...(init.body === undefined ? {} : { body: init.body }),
-          credentials: "omit",
-          redirect: "manual",
-          signal: init.signal,
-        });
-      },
-    };
-  }
-  const proxy = network.proxy === undefined ? undefined : parseProxy(network.proxy);
-  const extraCa = network.extraCaFile === undefined ? undefined : readExtraCa(network.extraCaFile);
+/**
+ * 建 Host 时定下这条出网传输。显式的 `proxy` / `extraCaFile` 各自盖过环境变量；
+ * 环境只在这里读一次。**代理只是一条线路**：目标的地址闸、逐跳重定向复核和跨源剥认证头都在
+ * 调用方（`node-network.ts`）对目标本身做，走不走代理都一样。
+ */
+export function createOutboundTransport(network: NodeNetworkOptions = {}): OutboundTransport {
+  const env = network.env ?? process.env;
+  const route = network.proxy !== undefined ? configuredRoute(network.proxy) : environmentRoute(env);
+  const extraCas = network.extraCaFile !== undefined ? [readExtraCa(network.extraCaFile)] : environmentCas(env);
   // 传了 `ca` 就替换默认信任库，所以内置根要一起带上——「额外」是加在上面，不是换掉。
-  const trust = extraCa === undefined ? undefined : [...rootCertificates, extraCa];
+  const trust = extraCas.length === 0 ? undefined : [...rootCertificates, ...extraCas];
 
   return {
     declaration: {
-      proxy: proxy === undefined ? "none" : "configured",
-      trust: extraCa === undefined ? "bundled" : "bundled+extra",
+      proxy: route?.source ?? "none",
+      trust: trust === undefined ? "bundled" : "bundled+extra",
     },
     async send(url, init) {
       const target = new URL(url);
+      // `URL.hostname` 给 IPv6 加着方括号；套接字要的是裸地址。
+      const bareHostname = target.hostname.startsWith("[") ? target.hostname.slice(1, -1) : target.hostname;
       const headers = plainHeaders(init.headers);
       const path = `${target.pathname}${target.search}`;
-      const viaProxy = proxy !== undefined && !bypassesProxy(target.hostname, proxy.noProxy);
+      const proxy = proxyFor(route, target);
       const secure = target.protocol === "https:";
       const port = target.port.length > 0 ? Number(target.port) : secure ? 443 : 80;
       const lookup =
@@ -249,13 +308,13 @@ export function createOutboundTransport(network: NodeNetworkOptions | undefined)
           : undefined;
       init.beforeSend();
 
-      if (!viaProxy) {
+      if (proxy === undefined) {
         return awaitResponse(
           (onResponse) =>
             secure
               ? httpsRequest(
                   {
-                    host: target.hostname,
+                    host: bareHostname,
                     port,
                     method: init.method,
                     path,
@@ -268,7 +327,7 @@ export function createOutboundTransport(network: NodeNetworkOptions | undefined)
                 )
               : httpRequest(
                   {
-                    host: target.hostname,
+                    host: bareHostname,
                     port,
                     method: init.method,
                     path,
