@@ -386,22 +386,9 @@ export function assembleDomains(
       live.add(run);
       let detach: (() => void) | undefined;
       let terminal = false;
-      /*
-       * **这一轮到终态，属于这一轮的东西跟着收场。** 每次终态（完成、失败、取消、熔断）都从这里过一遍——
-       * 接在循环的正常出口上会漏掉取消那条路。收的只是「只这一轮」：绑在它上面的批准（`releaseRun`）、
-       * 它留下还开着的等待和已批未派的那几笔（`endRun`）。记住的长期批准不在这里，结轮不动。
-       */
-      const endThisRun = (): void => {
-        effects.releaseRun(run.ref);
-        void effects.endRun(run.ref).catch((failure: unknown) => {
-          ledgerFailures.push({
-            seq: ledgerFailures.length + 1,
-            kind: "pending-store-failed",
-            detail: `run ${run.ref.id} ended but its open waits could not be closed`,
-            ...(isPrologueError(failure) ? { code: failure.code } : {}),
-          });
-        });
-      };
+      // 每次终态（含取消那条路）收「只这一轮」：绑在它上的批准、它留下的等待与已批未派的；长期批准不动。
+      const endThisRun = (): void => { effects.releaseRun(run.ref); void effects.endRun(run.ref).catch((failure: unknown) => ledgerFailures.push({ seq: ledgerFailures.length + 1, kind: "pending-store-failed",
+          detail: `run ${run.ref.id} ended but its open waits could not be closed`, ...(isPrologueError(failure) ? { code: failure.code } : {}) })); };
       detach = run.subscribe(event => {
         if (isTerminalEventType(event.type)) { terminal = true; live.delete(run); runSeals.delete(run.ref.id); endThisRun(); detach?.(); }
       });

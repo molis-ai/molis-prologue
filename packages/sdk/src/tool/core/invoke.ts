@@ -848,11 +848,7 @@ export function createToolInvoker(input: {
         await input.effects.dispatch(effect.ref, {
           recheck,
           run: async () => {
-            // 归属只作关联、不作授权：执行体（如 `leave-plan`）开的等待由此认得出是哪一跑的，那一跑结束它跟着关。
-            const origin = originNow();
-            body = await deadline.race(run({ registration, args, abort, waitForInput, afterDispatch,
-              ...(origin === undefined ? {} : { origin }),
-              ...(request.callId === undefined ? {} : { callId: request.callId }) }));
+            body = await deadline.race(run({ registration, args, abort, waitForInput, afterDispatch, ...(effect.proposal.origin === undefined ? {} : { origin: effect.proposal.origin }), ...(request.callId === undefined ? {} : { callId: request.callId }) })); // 归属只作关联（leave-plan 的等待由此认得出哪一跑）
           },
         });
       }

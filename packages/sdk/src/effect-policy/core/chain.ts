@@ -9,7 +9,6 @@ import {
 import { EffectDispatch } from "./dispatch.js";
 import { PendingEffects } from "./pending-effects.js";
 import {
-  cancelHeldPending,
   createHeldPending,
   freezeOrigin,
   reviveHeldPending,
@@ -93,10 +92,7 @@ export interface EffectProposal {
    * 不解析工作区业务、不复制正文。没有/读不到就不能假装可审查。
    */
   readonly reviewRef?: ExactRef<"resource">;
-  /**
-   * 等人的存活时间。**不给就永不过期**：待批只因显式回答、拒绝、取消或那一跑结束而关闭。
-   * 只有 App 显式给的有限值才计时，到点按拒绝收口。
-   */
+  /** 等人的存活时间。**不给（或非有限数）就永不过期**；只有 App 给的有限值才计时，到点按拒绝收口。 */
   readonly approvalTtlMs?: number;
 }
 
@@ -202,19 +198,9 @@ export interface EffectChain {
    * 说过的，人也得说得回来，而不是只能重启。只活一轮的那几条也一样收得回。
    */
   forget(match: RuleMatcher): number;
-  /**
-   * 这一轮结束了：绑在它上面的「只这一轮」批准全部扔掉。回来的是扔了几条。
-   *
-   * 装配根在每次 Run 走到终态时叫一次（App 也可以显式叫）。只碰绑在这一轮上的那几条；
-   * 记住的长期批准（`remembered()`）不在这里，结轮不动它们。
-   */
+  /** 这一轮结束了：绑在它上面的「只这一轮」批准全部扔掉，回来扔了几条。装配根每次 Run 终态叫一次；长期批准不动。 */
   releaseRun(run: ExactRef<"run">): number;
-  /**
-   * 这一轮结束了（完成、失败、取消、熔断）：它留下的、还开着的等待全部关掉（不论有没有活的等待者，
-   * 关联的未派出审批跟着取消），它已批未派的 Effect 也取消。之后再答这些等待什么都不授权。
-   *
-   * 幂等：没东西可关就不写盘。已派出、结果未知的不动——那一类照旧进对账。
-   */
+  /** 这一轮的收场：关掉它还开着的等待（有无等待者都关，关联审批跟着取消）、取消它已批未派的。幂等；结果未知的照旧对账。 */
   endRun(run: ExactRef<"run">): Promise<void>;
   /** 可选取消信号结束原未派出提案；持久成功后才唤醒等待。 */
   whenSettled(ref: ExactRef<"effect">, now: ClockReading, signal?: AbortSignal): Promise<Effect>;
@@ -270,7 +256,7 @@ function isolateProposal(proposal: EffectProposal): EffectProposal {
   const origin = freezeOrigin(given);
   return {
     ...rest,
-    // 不是有限数的期限就是没有期限：不落成 JSON 的 `null`，读回来也就不会被当成坏记录。
+    // 非有限数的期限 = 没有期限，不落成 JSON `null`。
     ...(approvalTtlMs === undefined || !Number.isFinite(approvalTtlMs) ? {} : { approvalTtlMs }),
     ...(origin === undefined ? {} : { origin }),
     ...(reviewRef === undefined
@@ -507,21 +493,6 @@ export function createEffectChain(input: {
     return { id: ref.id, entry };
   };
 
-  const denyCached = async (id: string, entry: Held, decision: PolicyDecision): Promise<Held> => {
-    const open = entry.pendingRef === undefined ? undefined : book.peek(entry.pendingRef.id);
-    const pending = open?.state === "open" && entry.pendingRef !== undefined
-      ? { id: entry.pendingRef.id, held: cancelHeldPending(open) } : undefined;
-    const next: Held = { ...entry, state: "denied", decision };
-    await persist({ effects: [{ id, entry: next }], pendings: pending === undefined ? [] : [pending] });
-    if (pending !== undefined) {
-      book.install(pending.id, pending.held);
-      book.notifyCommitted(pending.id);
-    }
-    held.set(id, next);
-    wake(id, view(id, next));
-    return next;
-  };
-
   const pendingEffects = new PendingEffects({ held, book, persist, load, view, wake, rejectIfReviewUnavailable, remembered }, input.newId);
   const dispatching = new EffectDispatch({ load, view, held, enqueue, persist, assertScope }, input.authority);
   const pendings: PendingLedger = {
@@ -586,11 +557,9 @@ export function createEffectChain(input: {
           if (entry.state !== "open") {
             book.notifyCommitted(id);
           } else if (entry.origin?.run !== undefined) {
-            // 它那一跑随关机结束：一跑结束，它的待答跟着关。
-            await pendingEffects.cancelPendingOne(mintRef("pending", id));
+            await pendingEffects.cancelPendingOne(mintRef("pending", id)); // 它那一跑随关机结束
           } else {
-            // 不属于哪一跑的等待：关机不是关它的理由。摘下等待者，题在盘上仍开着，重启后照样答得了。
-            book.waits.detach(id);
+            book.waits.detach(id); // 不属于哪一跑：题在盘上仍开着，重启后照样答得了
           }
         }
       });
@@ -669,7 +638,7 @@ export function createEffectChain(input: {
         dispatches: record.dispatches,
         preparedAtMs: record.preparedAtMs,
       };
-      // 已批未派的保持已批：重启不是收回批准的理由；同一指纹再准备就接着用这份批准，App 也可以显式取消。
+      // 已批未派的保持已批：重启不收回批准（那一跑结束或 App `cancel` 才收）。
       if (record.state === "dispatching" || record.state === "reconcile-required") {
         entry = await dispatching.classifyDispatched(entry);
         if (entry.state !== record.state) dirtyEffects.push({ id: record.id, entry });
@@ -781,15 +750,14 @@ export function createEffectChain(input: {
         const decision = resolvePreparedDecision(ruled, effectiveSaid, proposal);
         const existing = byFingerprint.get(proposal.inputFingerprint);
         const cached = existing === undefined ? undefined : held.get(existing);
-        // 按指纹接着用一笔已有的 Effect，只在同一会话、同一跑里：别的会话或别的跑拿同一指纹来，照常重新过门。
+        // 按指纹复用只在同一会话、同一跑里；别处拿同一指纹来照常过门。此刻规则说拒就拒，旧批准不再算数。
         if (existing !== undefined && cached !== undefined
             && cached.proposal.origin?.session === isolated.origin?.session && cached.proposal.origin?.run === isolated.origin?.run) {
           assertScope(existing, proposal);
           const reused = assertMatchingCachedProposal(cached, proposal, effectiveSaid);
-          // 规则此刻说拒（新加的拒绝规则、地板）：还没派出的那一笔跟着拒，旧批准不再算数。
           if (decision.outcome === "deny" && reused.dispatches === 0
               && (reused.state === "authorized" || reused.state === "awaiting-approval")) {
-            return view(existing, await denyCached(existing, reused, decision));
+            return view(existing, await pendingEffects.denyCached(existing, reused, decision));
           }
           return view(existing, reused);
         }
@@ -944,28 +912,7 @@ export function createEffectChain(input: {
       return enqueue(() => pendingEffects.cancelEffectOne(ref));
     },
 
-    endRun(run: ExactRef<"run">): Promise<void> {
-      return enqueue(async () => {
-        for (const id of book.ids()) {
-          const entry = book.peek(id);
-          if (entry?.state === "open" && entry.origin?.run === run.id) {
-            await pendingEffects.cancelPendingOne(mintRef("pending", id));
-          }
-        }
-        const ended: { id: string; entry: Held }[] = [];
-        for (const [id, entry] of held) {
-          if (entry.state === "authorized" && entry.dispatches === 0 && entry.proposal.origin?.run === run.id) {
-            ended.push({ id, entry: { ...entry, state: "cancelled" } });
-          }
-        }
-        if (ended.length === 0) return;
-        await persist({ effects: ended });
-        for (const one of ended) {
-          held.set(one.id, one.entry);
-          wake(one.id, view(one.id, one.entry));
-        }
-      });
-    },
+    endRun: (run) => enqueue(() => pendingEffects.endRun(run)),
 
     hydrate(now: ClockReading): Promise<void> {
       return enqueue(() => hydrateOne(now));

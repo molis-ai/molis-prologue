@@ -295,12 +295,9 @@ function parseProposal(value: unknown): StoredEffectProposal | undefined {
   if (row.grants !== undefined && grants === undefined) {
     return undefined;
   }
-  // `null` 是旧版本把 `Infinity` 写成 JSON 的样子：读成「没有期限」，不当坏记录。
-  const ttlRaw = row.approvalTtlMs === null ? undefined : row.approvalTtlMs;
+  const ttlRaw = row.approvalTtlMs === null ? undefined : row.approvalTtlMs; // 旧版把 Infinity 写成 null：读成没有期限
   const approvalTtlMs = ttlRaw === undefined ? undefined : asFinite(ttlRaw);
-  if (ttlRaw !== undefined && approvalTtlMs === undefined) {
-    return undefined;
-  }
+  if (ttlRaw !== undefined && approvalTtlMs === undefined) return undefined;
   return {
     kind,
     subject,
@@ -457,8 +454,7 @@ function parseHeldPending(body: unknown, meta: Record<string, unknown>): HeldPen
   const why = asString(row.why);
   const options = parseOptions(row.options);
   const questions = parseQuestions(row.questions);
-  // 期限两栏要么都在（App 给了有限 TTL），要么都不在（永不过期）；在却读不成就是坏记录。
-  const expiresRaw = row.expiresAtMs;
+  const expiresRaw = row.expiresAtMs; // 期限两栏同在（有限 TTL）或同缺（永不过期）；在却读不成是坏记录
   const deadlineRaw = meta.deadlineWallMs ?? row.deadlineWallMs;
   const expiresAtMs = expiresRaw === undefined ? undefined : asFinite(expiresRaw);
   const deadlineWallMs = deadlineRaw === undefined ? undefined : asFinite(deadlineRaw);
@@ -469,8 +465,7 @@ function parseHeldPending(body: unknown, meta: Record<string, unknown>): HeldPen
     why === undefined ||
     options === undefined ||
     questions === undefined ||
-    (expiresRaw !== undefined && expiresAtMs === undefined) ||
-    (deadlineRaw !== undefined && deadlineWallMs === undefined) ||
+    (expiresRaw !== undefined && expiresAtMs === undefined) || (deadlineRaw !== undefined && deadlineWallMs === undefined) ||
     (expiresAtMs === undefined) !== (deadlineWallMs === undefined) ||
     preparedAtMs === undefined
   ) {
@@ -708,8 +703,7 @@ function effectBody(record: StoredEffectRecord): unknown {
       summary: record.proposal.summary,
       inputFingerprint: record.proposal.inputFingerprint,
       ...(record.proposal.reviewRef === undefined ? {} : { reviewRef: record.proposal.reviewRef }),
-      ...(record.proposal.approvalTtlMs === undefined || !Number.isFinite(record.proposal.approvalTtlMs)
-        ? {} : { approvalTtlMs: record.proposal.approvalTtlMs }),
+      ...(Number.isFinite(record.proposal.approvalTtlMs) ? { approvalTtlMs: record.proposal.approvalTtlMs } : {}),
     },
     decision: record.decision,
     pendingId: record.pendingId,
