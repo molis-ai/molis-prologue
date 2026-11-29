@@ -79,7 +79,7 @@ function storedPieces(root: string, resourceId: string): { index: string[]; chun
  */
 function crashOnChunkDiscard(host: PrologueHost, at: number): void {
   const storage = host.storage as {
-    discard(input: { kind: string; id: string; syncDirectory?: boolean }): Promise<void>;
+    discard(input: { kind: string; id: string }): Promise<void>;
   };
   const inner = storage.discard.bind(storage);
   let seen = 0;
@@ -194,8 +194,8 @@ describe("撤销已发布资源：先作废索引，再 unlink 块", () => {
     await host.storage.discard({ kind: "notes", id: "a" });
     expect(Object.keys(storeSnapshot(root))).not.toContain("records:notes/a");
     expect(await host.storage.get({ kind: "notes", id: "a" })).toBeUndefined();
-    await host.storage.discard({ kind: "notes", id: "a", syncDirectory: true });
-    await host.storage.discard({ kind: "notes", id: "never", syncDirectory: true });
+    await host.storage.discard({ kind: "notes", id: "a" });
+    await host.storage.discard({ kind: "notes", id: "never" });
 
     const other = await host.storage.commit({ kind: "notes", id: "b", expectedVersion: 0, metadata: {} });
     expect((await host.storage.remove({ kind: "notes", id: "b", expectedVersion: other.version })).tombstoned).toBe(true);

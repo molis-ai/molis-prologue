@@ -278,12 +278,19 @@ impl Storage {
 
     fn open(&self) -> Result<Connection, HostError> {
         fs::create_dir_all(&self.root).map_err(io_error)?;
-        let conn = Connection::open(self.root.join("records.sqlite")).map_err(sqlite_error)?;
-        conn.busy_timeout(BUSY_TIMEOUT).map_err(sqlite_error)?;
+        let unopenable = |error: rusqlite::Error| match sqlite_error(error) {
+            failure if failure.code() == "STORAGE_RECONCILE_REQUIRED" => HostError::new(
+                "STORAGE_RECONCILE_REQUIRED",
+                "The local store could not be opened: records.sqlite is damaged or is not a Prologue store. Move it aside or restore a backup.",
+            ),
+            failure => failure,
+        };
+        let conn = Connection::open(self.root.join("records.sqlite")).map_err(unopenable)?;
+        conn.busy_timeout(BUSY_TIMEOUT).map_err(unopenable)?;
         conn.execute_batch(&format!(
             "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA secure_delete=ON; {RECORDS_TABLE};"
         ))
-        .map_err(sqlite_error)?;
+        .map_err(unopenable)?;
         import_legacy_files(&self.root, &conn)?;
         Ok(conn)
     }
@@ -521,8 +528,8 @@ impl Storage {
     }
 
     /// 索引已经作废的密文块。不读、不写墓碑；不在也成功。
-    /// 每次删除都是一次已落稳的 WAL 提交，`sync_directory` 在这里不需要再做什么。
-    pub fn discard(&self, kind: &str, id: &str, _sync_directory: bool) -> Result<(), HostError> {
+    /// 每次删除都是一次已落稳的 WAL 提交。
+    pub fn discard(&self, kind: &str, id: &str) -> Result<(), HostError> {
         let (kind, id) = (safe_segment(kind, "kind")?, safe_segment(id, "id")?);
         self.transaction(|tx| {
             tx.execute(
@@ -560,53 +567,96 @@ impl Storage {
 
 /// 旧版把每条记录写成 `records/<kind>/<id>.json`。开库时一次性导进来，旧目录改名留作备份。
 ///
-/// 宽容：认不出的文件（`.DS_Store`、`.json.cas` 写声明、`.tmp`、坏 JSON）跳过；已在库里的行不覆盖。
+/// 「已经导过」的标记和导入的行在**同一个事务**里提交：死在提交之前，什么都没导、下次重来；
+/// 提交之后，再开库（含另一个进程同时开库）一律不再导，不会把后来删掉的记录导回来。
+/// 宽容：认不出的文件跳过，名单写进备份目录的 `import-skipped.json`；已在库里的行不覆盖。
 /// 没有双写、没有开关——导完就只剩 SQLite 这一份。
 fn import_legacy_files(root: &Path, conn: &Connection) -> Result<(), HostError> {
     let legacy = root.join("records");
     if !legacy.is_dir() {
         return Ok(());
     }
-    let mut rows = Vec::new();
-    for kind in entries(&legacy, true) {
-        let Ok(kind) = safe_segment(&kind, "kind") else {
-            continue;
-        };
-        for name in entries(&legacy.join(&kind), false) {
-            let Some(id) = name.strip_suffix(".json") else {
-                continue;
-            };
-            let Ok(id) = safe_segment(id, "id") else {
-                continue;
-            };
-            let Ok(bytes) = fs::read(legacy.join(&kind).join(&name)) else {
-                continue;
-            };
-            if serde_json::from_slice::<StoredEnvelope>(&bytes).is_ok() {
-                rows.push((kind.clone(), id, bytes));
-            }
-        }
-    }
+    conn.execute_batch(META_TABLE).map_err(sqlite_error)?;
     let tx =
         Transaction::new_unchecked(conn, TransactionBehavior::Immediate).map_err(sqlite_error)?;
-    for (kind, id, bytes) in &rows {
+    let done = tx
+        .query_row(
+            "SELECT 1 FROM prologue_meta WHERE key=?1",
+            params![LEGACY_IMPORT],
+            |_| Ok(()),
+        )
+        .optional()
+        .map_err(sqlite_error)?
+        .is_some();
+    let mut skipped = Vec::new();
+    if !done {
+        let mut imported = 0usize;
+        for (kind, id, bytes) in read_legacy_records(&legacy, &mut skipped) {
+            tx.execute(
+                "INSERT OR IGNORE INTO records(kind,id,envelope) VALUES(?1,?2,?3)",
+                params![kind, id, bytes],
+            )
+            .map_err(sqlite_error)?;
+            imported += 1;
+        }
         tx.execute(
-            "INSERT OR IGNORE INTO records(kind,id,envelope) VALUES(?1,?2,?3)",
-            params![kind, id, bytes],
+            "INSERT INTO prologue_meta(key,value) VALUES(?1,?2)",
+            params![
+                LEGACY_IMPORT,
+                serde_json::json!({ "imported": imported, "skipped": skipped.len() }).to_string()
+            ],
         )
         .map_err(sqlite_error)?;
     }
     tx.commit().map_err(sqlite_error)?;
+    retire_legacy_folder(root, &legacy, &skipped);
+    Ok(())
+}
+
+const META_TABLE: &str =
+    "CREATE TABLE IF NOT EXISTS prologue_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);";
+const LEGACY_IMPORT: &str = "legacy-json-records";
+
+/// Every importable legacy envelope; `.json` files that could not be read as one go to `skipped` (`kind/file`).
+fn read_legacy_records(legacy: &Path, skipped: &mut Vec<String>) -> Vec<(String, String, Vec<u8>)> {
+    let mut rows = Vec::new();
+    for kind in entries(legacy, true) {
+        let Ok(kind) = safe_segment(&kind, "kind") else {
+            continue;
+        };
+        for name in entries(&legacy.join(&kind), false) {
+            let Some(stem) = name.strip_suffix(".json") else {
+                continue;
+            };
+            let read = safe_segment(stem, "id").ok().and_then(|id| {
+                let bytes = fs::read(legacy.join(&kind).join(&name)).ok()?;
+                serde_json::from_slice::<StoredEnvelope>(&bytes).ok()?;
+                Some((id, bytes))
+            });
+            match read {
+                Some((id, bytes)) => rows.push((kind.clone(), id, bytes)),
+                // 单条坏文件留在备份目录里，不拖垮整库。
+                None => skipped.push(format!("{kind}/{name}")),
+            }
+        }
+    }
+    rows
+}
+
+/// 导入已经提交之后的收尾，**尽力而为**：记下跳过的文件，再把旧目录改名留作备份。
+/// 任何一步失败都不影响已导入的数据——标记已经挡住第二次导入；目录原样留着，下次开库再试改名。
+fn retire_legacy_folder(root: &Path, legacy: &Path, skipped: &[String]) {
+    if !skipped.is_empty()
+        && let Ok(text) = serde_json::to_vec_pretty(skipped)
+    {
+        let _ = fs::write(legacy.join("import-skipped.json"), text);
+    }
     let mut backup = root.join("records.migrated");
     if backup.exists() {
         backup = root.join(format!("records.migrated-{}", Storage::now_ms() as u64));
     }
-    match fs::rename(&legacy, &backup) {
-        Ok(()) => Ok(()),
-        // 另一个进程同时开库、已经先改了名：同一份事实，不是失败。
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(io_error(error)),
-    }
+    // 另一个进程已经先改了名，或这次改不了：数据都在库里，下次开库再试。
+    let _ = fs::rename(legacy, backup);
 }
 
 /// 目录里的条目名；隐藏文件和别的杂物不认。

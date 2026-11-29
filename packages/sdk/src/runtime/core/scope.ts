@@ -284,16 +284,10 @@ export class ScopedStorage extends ScopedStorageView {
     );
   }
 
-  async discard(input: { kind: StorageKind; id: string; syncDirectory?: boolean }): Promise<void> {
+  async discard(input: { kind: StorageKind; id: string }): Promise<void> {
     const kind = this.scoped(input.kind);
     const id = this.own(input.id, "id");
-    await this.write("discard", [{ kind: input.kind, id }], () =>
-      this.writer.discard({
-        kind,
-        id,
-        ...(input.syncDirectory === undefined ? {} : { syncDirectory: input.syncDirectory }),
-      }),
-    );
+    await this.write("discard", [{ kind: input.kind, id }], () => this.writer.discard({ kind, id }));
   }
 
 }

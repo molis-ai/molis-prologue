@@ -6008,7 +6008,6 @@ export interface HostStorage {
     discard(input: {
         readonly kind: StorageKind;
         readonly id: string;
-        readonly syncDirectory?: boolean;
     }): Promise<void>;
     readSecure(input: {
         readonly kind: StorageKind;
@@ -12561,7 +12560,6 @@ export declare class ScopedStorage extends ScopedStorageView {
     discard(input: {
         kind: StorageKind;
         id: string;
-        syncDirectory?: boolean;
     }): Promise<void>;
 }
 
@@ -14370,7 +14368,6 @@ export declare class MemoryStorage implements HostStorage {
     discard(input: {
         kind: string;
         id: string;
-        syncDirectory?: boolean;
     }): Promise<void>;
     readSecure(input: {
         kind: string;

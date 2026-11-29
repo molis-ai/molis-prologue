@@ -101,20 +101,13 @@ export interface HostStorage {
   /** 物理清除。只对已墓碑的记录生效，且必须显式调用。 */
   purge(input: { readonly kind: StorageKind; readonly id: string }): Promise<void>;
   /**
-   * 删掉一条索引已经作废的记录文件。
+   * 删掉一条索引已经作废的记录。
    *
-   * 文件在就 unlink，不读、不写墓碑。文件不在也成功，崩溃后续上删得掉。
+   * 不读、不写墓碑。记录不在也成功，崩溃后续上删得掉。返回时这次删除已经落稳。
    * **不走 `remove`**：会话和 Effect 仍要先墓碑再清除。配掉这条区分，
-   * 那些记录就会被直接抹掉，重启对不上账。
-   *
-   * `syncDirectory` 只在一批的最后一次传入：unlink 之后把该 kind 的目录
-   * fsync 一次，这些删除在断电后还在。I/O 失败就失败，不把没删掉的说成已经清掉。
+   * 那些记录就会被直接抹掉，重启对不上账。I/O 失败就失败，不把没删掉的说成已经清掉。
    */
-  discard(input: {
-    readonly kind: StorageKind;
-    readonly id: string;
-    readonly syncDirectory?: boolean;
-  }): Promise<void>;
+  discard(input: { readonly kind: StorageKind; readonly id: string }): Promise<void>;
   /** 读加密正文。密钥不可用就失败，不返回半截数据。 */
   readSecure(input: { readonly kind: StorageKind; readonly id: string }): Promise<Uint8Array>;
 }

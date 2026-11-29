@@ -1,5 +1,5 @@
 import { DatabaseSync, type StatementSync } from "node:sqlite";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createPrologueError, isPrologueError, type PrologueError } from "../../kernel/core/index.js";
 import { assertStorageSegment, isPlainRecord } from "../core/storage-contract.js";
@@ -32,7 +32,7 @@ const SQLITE_BUSY_TIMEOUT_MS = 5_000;
 const SQLITE_BUSY = 5, SQLITE_LOCKED = 6, SQLITE_FULL = 13;
 
 /** 磁盘满和配额是稳定错误，不能让调用方以为写成功了。 */
-export function storageFailure(error: unknown): PrologueError {
+export function storageFailure(error: unknown, unusable = "A local write did not report a usable result; it was not retried."): PrologueError {
   const code = (error as { code?: unknown } | undefined)?.code;
   const sqlite = (error as { errcode?: unknown } | undefined)?.errcode;
   const primary = typeof sqlite === "number" ? sqlite & 0xff : undefined;
@@ -40,7 +40,7 @@ export function storageFailure(error: unknown): PrologueError {
     return createPrologueError("STORAGE_QUOTA_EXCEEDED", "The local store ran out of space; nothing was committed.");
   if (primary === SQLITE_BUSY || primary === SQLITE_LOCKED)
     return createPrologueError("STORAGE_CONFLICT", "Another writer held the local store for too long; nothing was committed.");
-  return createPrologueError("STORAGE_RECONCILE_REQUIRED", "A local write did not report a usable result; it was not retried.");
+  return createPrologueError("STORAGE_RECONCILE_REQUIRED", unusable);
 }
 
 export interface RecordsTransaction {
@@ -65,13 +65,16 @@ export class NodeRecords {
   };
 
   constructor(readonly root: string) {
+    let db: DatabaseSync | undefined;
     try {
       mkdirSync(root, { recursive: true, mode: 0o700 });
-      this.db = new DatabaseSync(join(root, "records.sqlite"), { allowExtension: false, timeout: SQLITE_BUSY_TIMEOUT_MS });
-      this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA secure_delete=ON; ${RECORDS_TABLE}`);
+      db = new DatabaseSync(join(root, "records.sqlite"), { allowExtension: false, timeout: SQLITE_BUSY_TIMEOUT_MS });
+      db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA secure_delete=ON; ${RECORDS_TABLE}`);
     } catch (error) {
-      throw storageFailure(error);
+      try { db?.close(); } catch { /* Nothing was opened for use. */ }
+      throw storageFailure(error, "The local store could not be opened: records.sqlite is damaged or is not a Prologue store. Move it aside or restore a backup.");
     }
+    this.db = db;
     const prepare = (sql: string) => this.db.prepare(sql);
     this.statements = {
       get: prepare("SELECT envelope FROM records WHERE kind=? AND id=?"),
@@ -168,39 +171,68 @@ export class NodeRecords {
   /**
    * 旧版把每条记录写成 `records/<kind>/<id>.json`。开库时一次性导进来，旧目录改名留作备份。
    *
-   * 宽容：认不出的文件（`.DS_Store`、`.json.cas` 写声明、`.tmp`、坏 JSON）跳过不炸；已经在库里的行不覆盖。
+   * 「已经导过」的标记和导入的行在**同一个事务**里提交：死在提交之前，什么都没导、下次重来；
+   * 提交之后，再开库（含另一个进程同时开库）一律不再导，不会把后来删掉的记录导回来。
+   * 宽容：认不出的文件跳过不炸，名单写进备份目录的 `import-skipped.json`；已经在库里的行不覆盖。
    * 没有双写、没有开关——导完就只剩 SQLite 这一份。
    */
   private importLegacyFiles(): void {
     const legacy = join(this.root, "records");
     if (!existsSync(legacy)) return;
-    const rows: [string, string, Buffer][] = [];
-    for (const kind of safeEntries(legacy, true)) {
-      for (const name of safeEntries(join(legacy, kind), false)) {
-        if (!name.endsWith(".json")) continue;
-        const id = name.slice(0, -".json".length);
-        try {
-          assertStorageSegment(id, "id");
-          const bytes = readFileSync(join(legacy, kind, name));
-          if (isStoredEnvelope(JSON.parse(bytes.toString("utf8")))) rows.push([kind, id, bytes]);
-        } catch { /* 单条坏文件留在备份目录里，不拖垮整库。 */ }
-      }
-    }
+    let skipped: readonly string[] = [];
     try {
+      this.db.exec(META_TABLE);
       this.db.exec("BEGIN IMMEDIATE");
-      const insert = this.db.prepare("INSERT OR IGNORE INTO records(kind,id,envelope) VALUES(?,?,?)");
-      for (const [kind, id, bytes] of rows) insert.run(kind, id, bytes);
+      if (this.db.prepare("SELECT 1 AS done FROM prologue_meta WHERE key=?").get(LEGACY_IMPORT) === undefined) {
+        const found = readLegacyRecords(legacy);
+        const insert = this.db.prepare("INSERT OR IGNORE INTO records(kind,id,envelope) VALUES(?,?,?)");
+        for (const [kind, id, bytes] of found.rows) insert.run(kind, id, bytes);
+        this.db.prepare("INSERT INTO prologue_meta(key,value) VALUES(?,?)")
+          .run(LEGACY_IMPORT, JSON.stringify({ imported: found.rows.length, skipped: found.skipped.length }));
+        skipped = found.skipped;
+      }
       this.db.exec("COMMIT");
     } catch (error) {
       try { if (this.db.isTransaction) this.db.exec("ROLLBACK"); } catch { /* 连接自己收尾。 */ }
       throw storageFailure(error);
     }
-    try {
-      renameSync(legacy, existsSync(`${legacy}.migrated`) ? `${legacy}.migrated-${Date.now()}` : `${legacy}.migrated`);
-    } catch (error) {
-      // 另一个进程同时开库、已经先改了名：同一份事实，不是失败。
-      if ((error as { code?: unknown }).code !== "ENOENT") throw storageFailure(error);
+    retireLegacyFolder(legacy, skipped);
+  }
+}
+
+const META_TABLE = "CREATE TABLE IF NOT EXISTS prologue_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL)";
+const LEGACY_IMPORT = "legacy-json-records";
+
+/** Every importable legacy envelope, plus the `.json` files that could not be read as one (`kind/file`). */
+function readLegacyRecords(legacy: string): { rows: [string, string, Buffer][]; skipped: string[] } {
+  const rows: [string, string, Buffer][] = [], skipped: string[] = [];
+  for (const kind of safeEntries(legacy, true)) {
+    for (const name of safeEntries(join(legacy, kind), false)) {
+      if (!name.endsWith(".json")) continue;
+      try {
+        const id = assertStorageSegment(name.slice(0, -".json".length), "id");
+        const bytes = readFileSync(join(legacy, kind, name));
+        if (!isStoredEnvelope(JSON.parse(bytes.toString("utf8")))) throw new Error("not an envelope");
+        rows.push([kind, id, bytes]);
+      } catch {
+        // 单条坏文件留在备份目录里，不拖垮整库。
+        skipped.push(`${kind}/${name}`);
+      }
     }
+  }
+  return { rows, skipped };
+}
+
+/**
+ * 导入已经提交之后的收尾，**尽力而为**：记下跳过的文件，再把旧目录改名留作备份。
+ * 任何一步失败都不影响已导入的数据——标记已经挡住了第二次导入；目录原样留着，下次开库再试改名。
+ */
+function retireLegacyFolder(legacy: string, skipped: readonly string[]): void {
+  try {
+    if (skipped.length > 0) writeFileSync(join(legacy, "import-skipped.json"), JSON.stringify(skipped, null, 2));
+    renameSync(legacy, existsSync(`${legacy}.migrated`) ? `${legacy}.migrated-${Date.now()}` : `${legacy}.migrated`);
+  } catch {
+    // 另一个进程已经先改了名，或这次改不了：数据都在库里，下次开库再试。
   }
 }
 

@@ -310,11 +310,11 @@ fn discard_deletes_without_a_tombstone_and_is_idempotent() {
     store
         .commit("notes", "a", 0, serde_json::json!({ "n": 1 }), None)
         .expect("commit");
-    store.discard("notes", "a", false).expect("discard");
+    store.discard("notes", "a").expect("discard");
     assert!(store.get("notes", "a").expect("get").is_none());
-    store.discard("notes", "a", false).expect("again");
+    store.discard("notes", "a").expect("again");
     store
-        .discard("notes", "missing", true)
+        .discard("notes", "missing")
         .expect("a missing record still succeeds");
 
     let removed = store
@@ -338,7 +338,7 @@ fn discard_deletes_without_a_tombstone_and_is_idempotent() {
         .expect_err("a live record is not purged");
     assert_eq!(live.code(), "STORAGE_CONFLICT");
 
-    let invalid = store.discard("..", "a", false).expect_err("path segment");
+    let invalid = store.discard("..", "a").expect_err("path segment");
     assert_eq!(invalid.code(), "STORAGE_KEY_INVALID");
 
     fs::remove_dir_all(&dir).ok();
@@ -417,6 +417,12 @@ fn legacy_json_records_are_imported_once_and_kept_as_a_backup() {
     assert_eq!(store.list("notes", 10, None).unwrap().records.len(), 1);
     assert!(!dir.join("records").exists());
     assert!(dir.join("records.migrated/notes/torn.json").is_file());
+    // 跳过的文件说得出是哪几个。
+    let skipped: Vec<String> = serde_json::from_slice(
+        &fs::read(dir.join("records.migrated/import-skipped.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(skipped, vec!["notes/torn.json".to_string()]);
     // 没有遗留写声明能锁住这条记录。
     assert_eq!(
         store
@@ -424,6 +430,45 @@ fn legacy_json_records_are_imported_once_and_kept_as_a_backup() {
             .expect("write after import")
             .version,
         4
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// 导入只发生一次：旧目录又出现（例如改名没成、目录留着）时，后来删掉的记录不会被导回来。
+#[test]
+fn legacy_import_happens_once_and_never_resurrects_a_deleted_record() {
+    let dir = temp_dir("legacy-once");
+    let legacy = dir.join("records").join("notes");
+    fs::create_dir_all(&legacy).unwrap();
+    let envelope = r#"{"version":1,"updatedAtMs":1,"metadata":{},"tombstoned":false}"#;
+    fs::write(legacy.join("gone.json"), envelope).unwrap();
+    let store = test_storage(&dir);
+    assert_eq!(store.get("notes", "gone").unwrap().unwrap().version, 1);
+    store.remove("notes", "gone", 1).unwrap();
+    store.purge("notes", "gone").unwrap();
+    drop(store);
+    // 旧目录又在原处出现。
+    fs::create_dir_all(&legacy).unwrap();
+    fs::write(legacy.join("gone.json"), envelope).unwrap();
+    let reopened = test_storage(&dir);
+    assert!(reopened.get("notes", "gone").unwrap().is_none());
+    assert!(!dir.join("records").exists());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_damaged_store_file_fails_with_an_actionable_error_and_is_left_alone() {
+    let dir = temp_dir("damaged");
+    let junk = "this is not a database, it is a damaged file of some length".repeat(20);
+    fs::write(dir.join("records.sqlite"), &junk).unwrap();
+    let error = test_storage(&dir)
+        .get("notes", "a")
+        .expect_err("damaged store");
+    assert_eq!(error.code(), "STORAGE_RECONCILE_REQUIRED");
+    assert!(error.to_string().contains("records.sqlite"));
+    assert_eq!(
+        fs::read_to_string(dir.join("records.sqlite")).unwrap(),
+        junk
     );
     fs::remove_dir_all(dir).unwrap();
 }

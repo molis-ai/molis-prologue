@@ -149,9 +149,9 @@ export class NodeStorage implements HostStorage {
 
   /**
    * 索引已经作废的密文块：不读、不写墓碑。不在也成功，崩溃后续上删得掉。
-   * 每次删除都是一次已落稳的 WAL 提交，所以 `syncDirectory` 在这里不需要再做什么。
+   * 每次删除都是一次已落稳的 WAL 提交。
    */
-  async discard(input: { kind: string; id: string; syncDirectory?: boolean }): Promise<void> {
+  async discard(input: { kind: string; id: string }): Promise<void> {
     this.write([input], tx => tx.remove(input.kind, input.id));
   }
 
