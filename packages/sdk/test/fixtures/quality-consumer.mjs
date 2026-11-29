@@ -81,7 +81,7 @@ try {
   const imported = await runtime.sessions.import(exported);
   assert.ok(JSON.stringify(await imported.conversation()).includes('packaged answer'));
   const memory = await runtime.memory.write({ ...owner, text: 'before', origin: 'person' });
-  const blockedText = 'sk-' + 's'.repeat(24);
+  const blockedText = 'sk-proj-' + 's'.repeat(24);
   await assert.rejects(runtime.memory.write({ ...owner, text: blockedText, origin: 'person' }), { code: 'MEMORY_NOT_ACCEPTED' });
   await assert.rejects(runtime.memoryCandidates.propose({ ...owner, text: blockedText, origin: 'person' },
     { expectedVersion: 0, operationId: 'installed-secret-candidate' }), { code: 'MEMORY_NOT_ACCEPTED' });
