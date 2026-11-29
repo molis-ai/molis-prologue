@@ -2,6 +2,7 @@ import {
   createPrologueError,
   fingerprintText,
   isPrologueError,
+  isProviderReason,
   mintRef,
   redactRawPaths,
   redactSecrets,
@@ -54,6 +55,7 @@ function redactStructured(value: unknown): unknown {
       code: value.code,
       safeMessage: redactText(value.safeMessage),
       ...(value.status === undefined ? {} : { status: value.status }),
+      ...safeErrorFlags(value),
     };
   }
   if (value instanceof Error) {
@@ -120,6 +122,7 @@ export function serializeEvents(given: readonly ModelEvent[]): string {
         ...(held.code === undefined ? {} : { code: held.code }),
         ...(held.safeMessage === undefined ? {} : { safeMessage: held.safeMessage }),
         ...(isSafeHttpStatus(held.status) ? { status: held.status } : {}),
+        ...safeErrorFlags(held),
       };
     }
     return value;
@@ -139,6 +142,7 @@ export function deserializeEvents(text: string): readonly ModelEvent[] {
           ? {}
           : { safeMessage: { value: held.safeMessage, enumerable: true } }),
         ...(isSafeHttpStatus(held.status) ? { status: { value: held.status, enumerable: true } } : {}),
+        ...Object.fromEntries(Object.entries(safeErrorFlags(held)).map(([key, flag]) => [key, { value: flag, enumerable: true }])),
       });
       return error;
     }
@@ -154,6 +158,18 @@ export function deserializeEvents(text: string): readonly ModelEvent[] {
 
 function isSafeHttpStatus(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 400 && value <= 599;
+}
+
+/**
+ * 错误上另外两样安全字段：闭集 `providerReason` 与 `retryable: true`。写的时候只投影认得的值，
+ * 读的时候同样只认这两种形状——老账里没有就是没有，认不出的值不提升成字段。
+ */
+function safeErrorFlags(held: object): { providerReason?: string; retryable?: true } {
+  const { providerReason, retryable } = held as { providerReason?: unknown; retryable?: unknown };
+  return {
+    ...(isProviderReason(providerReason) ? { providerReason } : {}),
+    ...(retryable === true ? { retryable: true as const } : {}),
+  };
 }
 
 /** 一个稳定的摘要。**不是加密**——它只回答「这包有没有被改过」。 */

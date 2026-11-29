@@ -15,6 +15,7 @@ export {
   createPrologueError,
   errorFromUnknown,
   isPrologueError,
+  isProviderReason,
   type PrologueError,
   type PrologueErrorCode,
   type ProviderReason,
