@@ -150,7 +150,7 @@ describe("exact Session purge selection", () => {
     await expect(f.view.previewPurge({ kind: "memory", selection: selected, ...CHARACTER } as never)).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
   });
 
-  it("deletes a legacy canonical binding even when no Session or App Index exists; an absent target is already-absent", async () => {
+  it("deletes a legacy canonical binding even when no Session or App Index exists; a cleared one is already-absent, nothing at the identity is not-found", async () => {
     const f = await ready(), sessionRef = { kind: "session" as const, id: "missing-session", revision: 1 };
     const selected = { kind: "session" as const, sessionRef, operationId: "original-delete" };
     const row = { id: "legacy", ...CHARACTER, text: "Private legacy", origin: "person", tags: [], version: 4, tombstoned: false, meta: { kind: "convention", sessionRef }, createdAtMs: 1, updatedAtMs: 2 };
@@ -161,8 +161,8 @@ describe("exact Session purge selection", () => {
     await expect(f.view.memory.purge(ref, { ...options, expectedVersion: 3 })).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
     await f.view.memory.purge(ref, options);
     await expect(f.view.memory.purge(ref, options)).resolves.toBeUndefined();
-    await expect(f.view.memory.purge({ ...ref, id: "missing" }, options)).resolves.toBeUndefined();
-    await expect(f.view.candidates.purge({ kind: "memory-candidate", id: "missing", revision: 1 }, options)).resolves.toBeUndefined();
+    await expect(f.view.memory.purge({ ...ref, id: "missing" }, options)).rejects.toMatchObject({ code: "STORAGE_NOT_FOUND" });
+    await expect(f.view.candidates.purge({ kind: "memory-candidate", id: "missing", revision: 1 }, options)).rejects.toMatchObject({ code: "STORAGE_NOT_FOUND" });
     await expect(f.view.memory.purge(ref, { selection: selected, expectedVersion: 4, operationId: "child" })).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
   });
 
@@ -221,7 +221,7 @@ describe("exact Session purge selection", () => {
     await expect(bound.candidates.accept(candidate.ref, { expectedVersion: 1, operationId: "accept" })).rejects.toThrow("interrupted candidate completion");
     f.host.storage.commit = commit;
     const page = await f.view.previewPurge({ kind: "memory-candidate", selection: selected });
-    expect(page).toMatchObject({ outcome: "partial", items: [], issues: [{ code: "STORAGE_RECONCILE_REQUIRED" }] });
+    expect(page).toMatchObject({ outcome: "completed", items: [{ ref: candidate.ref }], issues: [] });
     // A half-made decision no longer blocks deletion of its candidate.
     await expect(f.view.candidates.purge(candidate.ref, { selection: selected, identity: CHARACTER, expectedVersion: 1, operationId: "child" })).resolves.toBeUndefined();
   });

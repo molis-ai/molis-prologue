@@ -49,7 +49,7 @@ function extractionUsage(value: unknown): MemoryExtractionUsage | undefined {
 }
 
 type PreparedDraft = { readonly slotId: string; readonly input: Parameters<CandidateBox["propose"]>[0] };
-type RejectedDraft = { readonly slotId?: string; readonly code: string };
+type RejectedDraft = { readonly slotId: string; readonly code: string };
 /** Whitespace, width and quote-style differences do not make a quote unsupported. */
 const quoteForm = (value: string): string => value.normalize("NFKC")
   .replace(/[‘’]/g, "'").replace(/[“”]/g, "\"").replace(/\s+/g, " ").trim();
@@ -88,7 +88,8 @@ function prepareDraft(draft: MemoryExtractionDraft, input: MemoryFormationInput,
 
 /**
  * Each draft is checked on its own: one malformed, unsupported or secret-bearing draft is rejected
- * without discarding its valid siblings. Only caller-declared slot IDs enter diagnostics.
+ * without discarding its valid siblings. Every rejected draft is a visible item: a duplicate keeps its declared
+ * slot ID, an undeclared one is named by its position (`#<index>`) so model text never enters diagnostics.
  */
 function prepareDrafts(value: unknown, input: MemoryFormationInput, materials: readonly MemorySourceSnapshot[], access: MemoryAccess): readonly (PreparedDraft | RejectedDraft)[] {
   if (!Array.isArray(value)) invalid();
@@ -96,7 +97,8 @@ function prepareDrafts(value: unknown, input: MemoryFormationInput, materials: r
   return value.map((draft: unknown, index): PreparedDraft | RejectedDraft => {
     const slotId = (draft as { slotId?: unknown } | null)?.slotId;
     const declared = typeof slotId === "string" && input.slots!.some((one) => one.id === slotId) ? slotId : undefined;
-    if (declared === undefined || used.has(declared)) return { code: "MEMORY_NOT_ACCEPTED" };
+    if (declared === undefined) return { slotId: `#${index}`, code: "MEMORY_NOT_ACCEPTED" };
+    if (used.has(declared)) return { slotId: declared, code: "MEMORY_NOT_ACCEPTED" };
     used.add(declared);
     if (index >= access.formationLimits.maxDrafts) return { slotId: declared, code: "MEMORY_NOT_ACCEPTED" };
     try { return prepareDraft(snapshotMemoryContent(draft, access.contentLimits) as MemoryExtractionDraft, input, materials, access); }
@@ -124,11 +126,23 @@ export class CandidateFormation {
       throw createPrologueError("MEMORY_SCOPE_DENIED", "That formation trigger is not authorized for every destination.");
     }
   };
-  /** Originals are resolved once and shared; every destination still checks them under its own grant below. */
+  /**
+   * Originals are resolved once per distinct destination (same scope/owner/class share one answer) and must agree:
+   * the extractor sees one material set, so different answers for different destinations refuse the formation.
+   */
   private materials = async (input: MemoryFormationInput, targets: readonly MemoryAccessRequest[], window: RecallWindow): Promise<readonly MemorySourceSnapshot[]> => {
-    const fixed = await window.run(() => this.sources.materials(targets[0]!.target, input.sources!, window.signal));
-    if (fixed.reduce((sum, source) => sum + source.text.length, 0) > this.access.formationLimits.maxSourceChars) invalid();
-    return fixed;
+    const seen = new Set<string>();
+    let fixed: readonly MemorySourceSnapshot[] | undefined;
+    for (const request of targets) {
+      const key = stableStringify([request.target.scope, request.target.owner, request.target.namespace, request.target.kind, request.target.classification, request.target.sessionRef]);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const current = await window.run(() => this.sources.materials(request.target, input.sources!, window.signal));
+      if (current.reduce((sum, source) => sum + source.text.length, 0) > this.access.formationLimits.maxSourceChars) invalid();
+      if (fixed !== undefined && stableStringify(fixed) !== stableStringify(current)) invalid();
+      fixed = current;
+    }
+    return fixed!;
   };
   private checkMaterials = async (input: MemoryFormationInput, targets: readonly MemoryAccessRequest[], materials: readonly MemorySourceSnapshot[], signal: AbortSignal): Promise<void> => {
     const identities = materials.map(({ text: _text, ...identity }) => identity);
@@ -163,7 +177,7 @@ export class CandidateFormation {
       const output = snapshotMemoryContent(raw, this.access.contentLimits, { scanSecrets: false });
       plain(output, ["drafts", "usage"]); usage = extractionUsage(output.usage);
       const drafts = prepareDrafts(output.drafts, input, materials, this.access);
-      for (const draft of drafts) if ("code" in draft && draft.slotId !== undefined) items.push({ slotId: draft.slotId, outcome: "rejected", code: draft.code });
+      for (const draft of drafts) if ("code" in draft) items.push({ slotId: draft.slotId, outcome: "rejected", code: draft.code });
       const proposals = new CandidateProposals(this.records, this.access, this.sources);
       for (const draft of drafts) {
         if ("code" in draft) continue;

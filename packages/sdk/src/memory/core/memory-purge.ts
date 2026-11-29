@@ -25,6 +25,11 @@ export async function purgeMemory(records: MemoryRecords, access: MemoryAccess,
           : (await records.readScoped(ref, options.identity, options.signal === undefined ? {} : { signal: options.signal })).held;
         selected.assertCurrent();
         if (current === undefined) {
+          // A caller-named identity must hold the original; only an unnamed, already-gone entry is idempotent.
+          if (options.identity !== undefined) {
+            const cleared = await records.input.store?.identity?.(records.scopeOf(options.identity.scope, options.identity.owner), ref.id, records.ROW_VERSION);
+            if (cleared?.tombstoned !== true) throw createPrologueError("STORAGE_NOT_FOUND", "No original exists at that identity.");
+          }
           return { status: "already-absent" } as const;
         }
         const entry = await mutate(selected.access, ref, options);

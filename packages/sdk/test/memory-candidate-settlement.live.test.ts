@@ -113,7 +113,7 @@ describe("候选决定与正式记忆的持久关联", () => {
     expect((await runtime.memoryCandidates.get(candidate.ref))?.state).toBe("accepted");
   });
 
-  it("跨 Runtime：接受已开始时另一端可直接放弃候选；已写的正式记录留给 App 决定", async () => {
+  it("跨 Runtime：接受已开始时另一端放弃候选会封住正式目标，迟到提交不落地", async () => {
     const first = await ready();
     const candidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "Use pnpm", origin: "conversation" }, { expectedVersion: 0, operationId: "propose-118" });
     const second = await ready(first.dir);
@@ -134,11 +134,11 @@ describe("候选决定与正式记忆的持久关联", () => {
     } finally {
       release();
     }
-    await expect(accepting).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
+    await expect(accepting).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
     await second.runtime.memoryCandidates.hydrate([OWNER]);
     await second.runtime.memory.hydrate([OWNER]);
     expect((await second.runtime.memoryCandidates.get(candidate.ref))?.state).toBe("discarded");
-    expect((await second.runtime.memory.list(OWNER))).toHaveLength(1);
+    expect((await second.runtime.memory.list(OWNER))).toHaveLength(0);
   });
 
   it.each(["candidate-before-queue", "target-after-reservation"] as const)("settleInto 在异步边界前固定引用：%s", async (mutation) => {

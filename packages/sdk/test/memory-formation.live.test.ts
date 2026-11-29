@@ -26,14 +26,16 @@ afterEach(async () => {
 const deferred = () => { let resolve!: () => void; const promise = new Promise<void>((done) => { resolve = done; }); return { promise, resolve }; };
 
 async function ready(options: { dir?: string; extractor?: MemoryExtractor | "none"; sources?: "none"; formation?: readonly "run-end"[];
-  limits?: { timeoutMs?: number; maxDrafts?: number }; allowed?: () => boolean } = {}) {
+  limits?: { timeoutMs?: number; maxDrafts?: number }; allowed?: () => boolean; vary?: boolean } = {}) {
   const dir = options.dir ?? mkdtempSync(join(tmpdir(), "prologue-formation-"));
   if (!directories.includes(dir)) directories.push(dir);
   const host = createNodeHost({ storageRoot: dir });
   const fixture = memoryFixture(APP.appId, [PROJECT, PERSON], ["write", "approve", "read"]);
   let current = true, resolves = 0, checks = 0, calls = 0, commits = 0;
   const sources: MemorySourcePort = {
-    async resolve(request) { resolves += 1; return current && request.refs.every((ref) => ref.eventId === SOURCE.eventId && ref.version === SOURCE.version) ? [original] : []; },
+    async resolve(request) { resolves += 1;
+      if (options.vary && request.target.owner === PERSON.owner) return [{ ...original, text: original.text + " (person view)" }];
+      return current && request.refs.every((ref) => ref.eventId === SOURCE.eventId && ref.version === SOURCE.version) ? [original] : []; },
     async check() { checks += 1; return current; },
   };
   const implementation = options.extractor === "none" ? undefined : options.extractor ?? { async extract() { return { drafts: [draft()], usage: { inputTokens: 40, outputTokens: 12 } }; } };
@@ -98,10 +100,15 @@ describe("有信号形成只沿持久候选写主人", () => {
     const result = await setup.runtime.memoryCandidates.form(command());
     expect(result).toMatchObject({ outcome: "partial", code: expect.any(String), extraction: { calls: 1, usage: { outputTokens: 42 } } });
     expect(result.items.find((item) => item.slotId === slots[0]!.id)).toMatchObject({ outcome: "created" });
-    // An undeclared slot ID never enters diagnostics; a declared one is reported as rejected.
-    expect(result.items.filter((item) => item.outcome === "rejected").map((item) => item.slotId)).toEqual(bad === "unknown-slot" ? [] : [slots[1]!.id]);
+    // Every rejected draft is a visible item; an undeclared slot is named by position, never by model text.
+    expect(result.items.filter((item) => item.outcome === "rejected").map((item) => item.slotId)).toEqual(bad === "unknown-slot" ? ["#1"] : [slots[1]!.id]);
     expect(await setup.runtime.memoryCandidates.list(PROJECT)).toHaveLength(1);
     expect(await setup.runtime.memoryCandidates.list(PERSON)).toHaveLength(0);
+  });
+  it("来源按目标逐个解析；不同目标拿到的原件不一致时拒绝，零提取零写入", async () => {
+    const setup = await ready({ vary: true });
+    expect(await setup.runtime.memoryCandidates.form(command())).toMatchObject({ outcome: "failed", code: "MEMORY_NOT_ACCEPTED", extraction: { calls: 0 } });
+    expect(setup.counts()).toMatchObject({ resolves: 2, calls: 0, commits: 0 });
   });
   it("引文按空白与全半角归一后比对", async () => {
     const setup = await ready({ extractor: { async extract() {

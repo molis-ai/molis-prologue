@@ -82,7 +82,7 @@ export async function openNodeRecoveryMaintenance(input: NodeRecoveryMaintenance
     const offline = async () => { guard();
       if (await authority.authorizeAdoption?.(structuredClone({ appId: app.appId, context, scopes })) !== true) throw denied(); guard(); };
     const scoped: MemoryAuthority = { ...authority,
-      async authorize(requests) { guard(); for (const request of requests) { own(request.target); if (request.context.purpose !== "management" || request.action === "approve") throw denied(); }
+      async authorize(requests) { guard(); for (const request of requests) { own(request.target); if (!["manage-read", "delete"].includes(request.operation)) throw denied(); }
         await offline(); for (const request of requests) {
           if ((await authority.authorizeManagement?.(structuredClone({ appId: app.appId, context, scope: request.target.scope, owner: request.target.owner, filter: {} })))?.allowed !== true) throw denied(); guard();
         }
@@ -155,12 +155,14 @@ export async function openNodeRecoveryMaintenance(input: NodeRecoveryMaintenance
     async purgeMemory(request) { const fixed = snapshot(request); own(fixed.identity);
       return perform(fixed.signal, async (access, signal) => {
         const inspector = memoryInspector(access), exact = { ref: fixed.ref, identity: fixed.identity, signal };
+        // A selected purge's original owner checks its independent grant before reading any target.
+        if (fixed.selection === undefined && (await inspector.inspect(exact)).state === "absent")
+          throw createPrologueError("STORAGE_NOT_FOUND", "No original exists at that identity.");
         const options = { expectedVersion: fixed.expectedVersion, operationId: fixed.operationId, identity: fixed.identity, signal,
           ...(fixed.selection === undefined ? {} : { selection: fixed.selection }) };
         if (fixed.ref.kind === "memory") await owners.memoryOwner.bind(access).purge(fixed.ref, options);
         else await owners.candidateOwner.bind(access).purge(fixed.ref, options);
-        // Cleared or already absent both end this deletion idempotently; only a still-present original is unfinished.
-        if ((await inspector.inspect(exact)).state === "present") throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "The maintenance deletion has no canonical completion.");
+        if ((await inspector.inspect(exact)).state !== "cleared") throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "The maintenance deletion has no canonical completion.");
         if (fixed.selection !== undefined) authority.assertPurgeInspectionCurrent?.(structuredClone({ appId: app.appId, context, purpose: "session-purge",
           selection: fixed.selection, ref: fixed.ref, identity: fixed.identity, expectedVersion: fixed.expectedVersion, operationId: fixed.operationId }));
         const scope = memoryRegistryScope(fixed.identity.scope, fixed.identity.owner);

@@ -24,7 +24,7 @@ export interface MemorySessionPurgePreviewInput {
   readonly limit?: number; readonly cursor?: string; readonly signal?: AbortSignal;
 }
 export const invalidPurgeSelection = (): never => { throw createPrologueError("MEMORY_NOT_ACCEPTED", "That purge selection is invalid."); };
-export function assertPurgeOperation(value: string): void {
+function assertPurgeOperation(value: string): void {
   if (typeof value !== "string" || !value.trim()) invalidPurgeSelection();
 }
 export function assertSessionPurgeSelection(selection: MemorySessionPurgeSelection): void {
@@ -73,8 +73,8 @@ export function sessionPurgeAccess(access: MemoryAccess, selection: MemorySessio
 }
 
 /**
- * One purge-inspection authorization for a selected Session deletion. A target that is already
- * cleared or absent is idempotently already-absent; ordinary delete checks still guard the commit.
+ * One purge-inspection authorization for a selected Session deletion. Only a retained cleared identity at
+ * exactly the caller's scope/owner proves already-absent; nothing at that identity is a not-found error.
  */
 export async function prepareSessionPurge(access: MemoryAccess, store: Pick<MemoryRowStore, "inspectIdentity"> | undefined,
   ref: ExactRef<"memory"> | ExactRef<"memory-candidate">, options: MemoryPurgeOptions) {
@@ -87,6 +87,7 @@ export async function prepareSessionPurge(access: MemoryAccess, store: Pick<Memo
   if (store?.inspectIdentity === undefined) throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", "Session purge requires canonical identity inspection.");
   const identity = await store.inspectIdentity(memoryRegistryScope(options.identity!.scope, options.identity!.owner), ref.id, 1);
   current(); checkMemoryCancellation(options.signal);
+  if (identity === undefined) throw createPrologueError("STORAGE_NOT_FOUND", "No original exists at that identity.");
   const assertCurrent = () => { current(); checkMemoryCancellation(options.signal); };
-  return { access: sessionPurgeAccess(access, options.selection, assertCurrent), absent: identity === undefined || identity.tombstoned, assertCurrent };
+  return { access: sessionPurgeAccess(access, options.selection, assertCurrent), absent: identity.tombstoned, assertCurrent };
 }

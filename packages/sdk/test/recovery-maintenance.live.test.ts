@@ -138,12 +138,12 @@ describe("Node recovery maintenance uses only the selected original owners", () 
     expect(bytes(f.root)).toEqual(before);
   });
 
-  it("rejects stale Memory versions without altering the target; an absent target is already absent", async () => {
+  it("rejects absence and stale Memory versions without altering the target", async () => {
     const f = await ready(), formal = await f.runtime.memory.write({ ...OWNER, text: "Version one", origin: "person" });
     await f.runtime.memory.update(formal.ref, { text: "Version two" }, { expectedVersion: 1, operationId: "update" }); await f.stop();
     const before = bytes(f.root), writer = await open(f.options);
     await expect(writer.purgeMemory({ ref: formal.ref, identity: OWNER, expectedVersion: 1, operationId: "stale" })).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
-    await expect(writer.purgeMemory({ ref: { ...formal.ref, id: "missing" }, identity: OWNER, expectedVersion: 1, operationId: "missing" })).resolves.toEqual({ storageFiles: [] });
+    await expect(writer.purgeMemory({ ref: { ...formal.ref, id: "missing" }, identity: OWNER, expectedVersion: 1, operationId: "missing" })).rejects.toMatchObject({ code: "STORAGE_NOT_FOUND" });
     expect(bytes(f.root)).toEqual(before);
   });
 
@@ -193,7 +193,7 @@ describe("Node recovery maintenance uses only the selected original owners", () 
     await expect(f.runtime.memoryCandidates.accept(candidate.ref, { expectedVersion: 1, operationId: "accept" })).rejects.toThrow("interrupted candidate completion");
     f.host.storage.commit = commit;
     const original = f.runtime.bindMemory(f.options.memory.context), beforeOriginal = bytes(f.root);
-    expect(await original.previewPurge({ kind: "memory-candidate", ...OWNER })).toMatchObject({ outcome: "partial", items: [], issues: [{ code: "STORAGE_RECONCILE_REQUIRED" }] });
+    expect(await original.previewPurge({ kind: "memory-candidate", ...OWNER })).toMatchObject({ outcome: "completed", items: [{ ref: candidate.ref }], issues: [] });
     expect(bytes(f.root)).toEqual(beforeOriginal);
     await f.stop(); const before = bytes(f.root), writer = await open(f.options);
     // A half-made decision no longer blocks deletion of its candidate.

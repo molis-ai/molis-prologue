@@ -100,7 +100,13 @@ export interface MemoryAccessRequest {
   readonly purgeSelection?: MemorySessionPurgeSelection;
 }
 export interface MemoryAuthorizationRequest extends Omit<MemoryAccessRequest, "action"> {
+  /** The matrix action this request needs. */
   readonly action: MemoryPolicyAction;
+  /**
+   * The exact operation, so an App authority can refuse e.g. deletes while allowing edits: `save` (create, or edit
+   * when `before` is set), `propose`, `accept`, `promote`, `read`, `manage-read` or `delete`.
+   */
+  readonly operation: MemoryOperation;
   readonly appId: string;
   readonly context: MemoryCallerContext;
 }
@@ -437,8 +443,8 @@ async function checkReadEach(each: ReadEach, requests: readonly MemoryReadAccess
   const open = fixed.flatMap((_, at) => proven(at) ? [at] : []);
   const firstLife = await lifecycleAllowed(each, open.map((at) => fixed[at]!), open.map((at) => local[at]!.policy));
   const asked = open.filter((_, index) => firstLife[index]);
-  const authorized = asked.map((at) => owned ? Object.freeze({ appId: each.appId, context: each.ownedContext(), ...fixed[at]!, action: policyActionOf(fixed[at]!.action) })
-    : freezeMemoryValue({ appId: each.appId, context: each.context, ...fixed[at]!, action: policyActionOf(fixed[at]!.action) }));
+  const authorized = asked.map((at) => owned ? Object.freeze({ appId: each.appId, context: each.ownedContext(), ...fixed[at]!, action: policyActionOf(fixed[at]!.action), operation: fixed[at]!.action })
+    : freezeMemoryValue({ appId: each.appId, context: each.context, ...fixed[at]!, action: policyActionOf(fixed[at]!.action), operation: fixed[at]!.action }));
   const raw: unknown = asked.length === 0 ? [] : await each.authorizeEach(authorityInput(authorized, owned, each.frozenReadInput));
   // One snapshot of the answer: holes, getters and proxies are read once, then validated.
   const answers: readonly unknown[] = Array.isArray(raw) ? Array.from(raw as readonly unknown[]) : [];
@@ -538,8 +544,8 @@ export function createMemoryAccess(input: {
     // both actual expiry checks still happen together below before dispatch.
     await checkLifecycles(fixed, policies, committed || candidateExpiry !== undefined, undefined, retiring, deactivating, renewing);
     const authorized = ownedReads === undefined
-      ? freezeMemoryValue(fixed.map((request) => ({ appId: input.appId, context: context!, ...request, action: policyActionOf(request.action) })))
-      : Object.freeze(fixed.map((request) => Object.freeze({ appId: input.appId, context: ownedContext(), ...request, action: policyActionOf(request.action) })));
+      ? freezeMemoryValue(fixed.map((request) => ({ appId: input.appId, context: context!, ...request, action: policyActionOf(request.action), operation: request.action })))
+      : Object.freeze(fixed.map((request) => Object.freeze({ appId: input.appId, context: ownedContext(), ...request, action: policyActionOf(request.action), operation: request.action })));
     // Only explicitly opted-in owned reads share this frozen snapshot; all other inputs remain independent copies.
     if (fixed.length > 0 && await authorize!(authorityInput(authorized, ownedReads !== undefined, frozenReadInput)) !== true) denied();
     await checkLifecycles(fixed, policies, committed, candidateExpiry, retiring, deactivating, renewing);

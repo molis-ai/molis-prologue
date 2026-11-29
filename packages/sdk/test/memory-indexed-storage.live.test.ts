@@ -443,7 +443,7 @@ describe("indexed public Memory: existing authorization, rounds, budget and cold
       expect(await maintenance.purgeMemory(target)).toEqual({ storageFiles: ["records.sqlite"] });
       expect(await maintenance.purgeMemory(target)).toEqual({ storageFiles: ["records.sqlite"] });
       expect(await maintenance.purgeMemory({ ref: candidate.ref, identity: OWNER, expectedVersion: 1, operationId: "erase-candidate" })).toEqual({ storageFiles: ["records.sqlite"] });
-      await expect(maintenance.purgeMemory({ ...target, ref: { ...a.ref, id: "missing" } })).resolves.toMatchObject({ storageFiles: expect.any(Array) });
+      await expect(maintenance.purgeMemory({ ...target, ref: { ...a.ref, id: "missing" } })).rejects.toMatchObject({ code: "STORAGE_NOT_FOUND" });
     } finally { await maintenance.close(); }
     const inspection = await openNodeRecoveryInspection(f.options);
     try { expect((await inspection.inspectMemory({ ref: a.ref, identity: OWNER })).state).toBe("cleared"); }

@@ -904,6 +904,7 @@ export type {
   MemorySessionState,
   MemoryPreset,
   MemoryPolicyAction,
+  MemoryOperation,
   MemoryReadMode,
   MemoryFormationTrigger,
   MemoryRetentionMode,

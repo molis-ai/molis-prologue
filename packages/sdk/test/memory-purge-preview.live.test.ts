@@ -135,8 +135,9 @@ describe("online body-free purge preview on real Node storage", () => {
     await expect(f.runtime.memoryCandidates.accept(candidate.ref, { expectedVersion: 1, operationId: "accept" })).rejects.toThrow("injected candidate completion failure");
     f.host.storage.commit = commit;
     const before = (await f.runtime.store.list({ kind: "memory-candidates" })).records;
-    expect(await f.view.previewPurge({ ...OWNER, kind: "memory-candidate" })).toEqual({ outcome: "partial", exhausted: true,
-      items: [], issues: [{ code: "STORAGE_RECONCILE_REQUIRED" }] });
+    // A half-made decision is an ordinary purgeable candidate.
+    expect(await f.view.previewPurge({ ...OWNER, kind: "memory-candidate" })).toMatchObject({ outcome: "completed", exhausted: true,
+      items: [{ ref: candidate.ref }], issues: [] });
     expect((await f.runtime.store.list({ kind: "memory-candidates" })).records).toEqual(before);
     expect((await f.runtime.memory.list(OWNER))).toHaveLength(1);
   });

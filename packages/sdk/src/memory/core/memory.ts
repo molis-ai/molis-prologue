@@ -8,6 +8,7 @@ type ExactRef
 import { MemoryMutations } from "./memory-mutations.js";
 import { MemoryReads, type MemoryReadSnapshot } from "./memory-read.js";
 import { MemoryRecords } from "./memory-storage.js";
+import { sealDecisionTarget, type MemoryDecisionTarget } from "./decision-seal.js";
 import { memoryDataFields, snapshotMemoryContent } from "./content.js";
 import { MemoryManagement, type MemoryPageQuery, type MemoryPage, type MemoryPreviewInput,
   type MemoryBatchPreview, type MemoryBatchResult } from "./management.js";
@@ -162,6 +163,8 @@ export interface MemoryStore {
 export interface MemoryStoreOwner {
   /** Canonical replacement identity for proposal authorization, without exposing its body. */
   candidateRequest(target: MemoryAccessTarget, replacement?: { readonly ref: ExactRef<"memory">; readonly expectedVersion: number }): Promise<MemoryAccessRequest>;
+  /** Seal an unfinished decision's formal target so a late commit from another Runtime cannot land. */
+  sealDecision(access: MemoryAccess, input: MemoryDecisionTarget): Promise<void>;
   previewPurge(input: MemoryPurgePreviewInput, access: MemoryAccess): Promise<MemoryPurgePreviewPage>;
   /** Synchronous final fence over this owner's already-observed canonical versions. */
   assertCurrent(entries: readonly { readonly id: string; readonly version: number }[]): void;
@@ -204,6 +207,7 @@ export function createMemoryStoreOwner(input: MemoryStoreInput): MemoryStoreOwne
   const recaller = freezeMemoryRecaller(input.recaller);
   const records = new MemoryRecords({ ...input, ...(recaller === undefined ? {} : { recaller }) });
   return {
+    sealDecision: (access, input) => sealDecisionTarget(records, access, input),
     candidateRequest: async (target, replacement) => {
       if (replacement === undefined) return { action: "propose", target };
       const { held } = await records.readScoped(replacement.ref, target);

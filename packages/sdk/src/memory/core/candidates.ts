@@ -93,6 +93,29 @@ export interface CandidateBoxOwner {
   previewPurge(input: MemoryPurgePreviewInput, access: MemoryAccess): Promise<MemoryPurgePreviewPage>;
 }
 
+/** A closing decision wins over an unfinished accept/promote reserved by any Runtime: seal its formal target first. */
+async function sealReservedDecision(records: CandidateRecords, access: MemoryAccess, row: StoredCandidate,
+  options: { readonly operationId: string; readonly signal?: AbortSignal }): Promise<void> {
+  if (row.state !== "pending" || row.decision === undefined) return;
+  let decision: { entryId?: unknown; expectedVersion?: unknown; meta?: MemoryMeta; change?: MemoryChange };
+  try { decision = JSON.parse(row.decision.input) as typeof decision; }
+  catch { throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate decision cannot be read."); }
+  const update = typeof decision.entryId === "string" && Number.isSafeInteger(decision.expectedVersion);
+  await records.input.memory.sealDecision(access, { scope: row.scope, owner: row.owner, candidateId: row.id,
+    shortId: row.creation !== undefined, meta: (update ? decision.change?.meta : decision.meta) ?? row.meta,
+    target: update ? { kind: "update", entryId: decision.entryId as string, expectedVersion: decision.expectedVersion as number } : { kind: "create" },
+    operationId: options.operationId, ...(options.signal === undefined ? {} : { signal: options.signal }) });
+}
+
+/**
+ * The formal writer calls this only right before a NEW commit (never on an idempotent replay). A resumed policy
+ * promotion re-runs the registered App policy there, so a crash plus a policy change cannot commit a stale approval.
+ */
+function commitGuard(beforeNewCommit: (formal?: MemoryAccessRequest) => Promise<() => void>, resumedPromotion: CandidatePromotion | undefined) {
+  if (resumedPromotion === undefined) return beforeNewCommit;
+  return async (formal?: MemoryAccessRequest): Promise<() => void> => { await resumedPromotion.approve(); return beforeNewCommit(formal); };
+}
+
 class CandidateView implements CandidateBox {
   private readonly memory: ReturnType<MemoryStoreOwner["bind"]>;
   private readonly sources: CandidateSources;
@@ -175,9 +198,10 @@ class CandidateView implements CandidateBox {
       await this.records.input.memory.checkWrite(write, this.access, action, creationId);
       await promotion?.approve();
     }
+    const resumed = row.decision !== undefined && row.state === "pending";
     row = await this.records.reserve(row, { state, ...content }, options, guards.reserve);
     // An existing reservation still reconciles through the one formal writer.
-    const entry = await this.records.input.memory.bind(this.access, action, { beforeNewCommit: guards.beforeNewCommit,
+    const entry = await this.records.input.memory.bind(this.access, action, { beforeNewCommit: commitGuard(guards.beforeNewCommit, resumed ? promotion : undefined),
       ...(creationId === undefined ? {} : { creationId }) }).write(write);
     if (entry.version !== 1 && row.state === "pending") {
       throw createPrologueError("STORAGE_CONFLICT", "That memory changed before its candidate could be settled.");
@@ -193,11 +217,13 @@ class CandidateView implements CandidateBox {
       const row = await this.records.load(ref);
       const guard = this.guardFor(row, "delete");
       await guard();
-      // Closing is idempotent by state; a pending, even half-decided, candidate closes directly.
-      // A formal entry that an unfinished decision may already have written stays for the App to decide.
+      // Closing is idempotent by state; a pending, even half-decided, candidate closes directly. Its formal target is
+      // sealed first, so a late commit cannot land; a formal entry already committed stays for the App to decide.
       if (row.state === state) return view(row);
       if (row.state !== "pending") throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate is no longer pending.");
       if (row.version !== options.expectedVersion) throw createPrologueError("STORAGE_CONFLICT", "That candidate changed since it was observed.");
+      checkMemoryCancellation(options.signal);
+      await sealReservedDecision(this.records, this.access, row, options);
       checkMemoryCancellation(options.signal);
       const { decision: _closed, ...body } = row;
       const next = { ...body, state, version: row.version + 1, settledAtMs: await this.records.clock() };
@@ -323,11 +349,12 @@ class CandidateView implements CandidateBox {
             { ...options, expectedVersion: target.expectedVersion }, this.access, action);
           await promotion?.approve();
         }
+        const resumed = row.decision !== undefined && row.state === "pending";
         row = await this.records.reserve(row, { state, entryId: target.ref.id, expectedVersion: target.expectedVersion, change }, options, guards.reserve);
         const reservedAt = this.records.at(row);
         let updated: MemoryEntry;
         try {
-          updated = await this.records.input.memory.bind(this.access, action, { beforeNewCommit: guards.beforeNewCommit })
+          updated = await this.records.input.memory.bind(this.access, action, { beforeNewCommit: commitGuard(guards.beforeNewCommit, resumed ? promotion : undefined) })
             .update(target.ref, change, { ...options, expectedVersion: target.expectedVersion });
         } catch (error) {
           if (row.state === "pending" && isUncommittedMemoryMutation(error)) {
@@ -362,12 +389,20 @@ class CandidateView implements CandidateBox {
         if (selected.absent) return;
         const row = await this.records.readForDeletion(ref, options.identity, options.signal);
         selected.assertCurrent();
-        if (row === undefined) return; // Already absent: purge is idempotent.
+        if (row === undefined) {
+          // A caller-named identity must hold the original; only an unnamed, already-gone candidate is idempotent.
+          if (options.identity !== undefined) {
+            const cleared = await this.records.input.store?.inspectIdentity?.(this.records.scopeOf(options.identity.scope, options.identity.owner), ref.id, 1);
+            if (cleared?.tombstoned !== true) throw createPrologueError("STORAGE_NOT_FOUND", "No original exists at that identity.");
+          }
+          return;
+        }
         if (row.version !== options.expectedVersion) throw createPrologueError("STORAGE_CONFLICT", "That candidate changed before purge.");
         const at = this.records.at(row), guard = options.selection === undefined ? this.guardFor(row, "delete")
           : () => selected.access.checkCurrent([{ action: "delete", target: memoryAccessTarget(view(row)), before: memoryAccessTarget(view(row)) }]);
         const current = await guard();
         checkMemoryCancellation(options.signal);
+        await sealReservedDecision(this.records, selected.access, row, options);
         if (this.records.input.store !== undefined) await this.records.input.store.purge(this.records.scopeOf(row.scope, row.owner), row.id, 1,
           { expectedAt: at, retainIdentity: true, beforeCommit: guard, ...(options.signal === undefined ? {} : { signal: options.signal }) });
         else {

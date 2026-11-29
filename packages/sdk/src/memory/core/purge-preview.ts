@@ -98,9 +98,9 @@ export class MemoryPurgePreview<T extends Value> {
       const row = await store.get(scope, ref.id, MEMORY_REGISTRY_VERSION);
       if (row === undefined || row.at !== identity.at) throw createPrologueError("STORAGE_CONFLICT", "The inspected memory changed.");
       const decoded = await this.decode(row, input);
-      if (decoded.target.ref.kind !== ref.kind || decoded.target.ref.id !== ref.id
-        || ("state" in decoded.value && decoded.value.state === "pending" && decoded.value.decision !== undefined))
-        throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "The inspected memory has an unresolved identity or decision.");
+      // A half-made candidate decision is an ordinary purgeable original, not an unresolved identity.
+      if (decoded.target.ref.kind !== ref.kind || decoded.target.ref.id !== ref.id)
+        throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "The inspected memory has an unresolved identity.");
       result = await this.inspect(decoded, row, input);
     }
     const current = result === undefined ? undefined : await this.access.checkCurrent([result.request]);
@@ -177,9 +177,6 @@ export class MemoryPurgePreview<T extends Value> {
       }
       current(); checkMemoryCancellation(input.signal);
       if (stableStringify(decoded.target.sessionRef) !== stableStringify(input.selection.sessionRef)) continue;
-      if ("state" in decoded.value && decoded.value.state === "pending" && decoded.value.decision !== undefined) {
-        issues.push({ code: "STORAGE_RECONCILE_REQUIRED" }); continue;
-      }
       results.push(await this.inspect(decoded, row, input));
       current(); checkMemoryCancellation(input.signal);
     }
@@ -219,9 +216,6 @@ export class MemoryPurgePreview<T extends Value> {
         }
         checkMemoryCancellation(input.signal);
         if (fixed.sessionRef !== undefined && stableStringify(decoded.target.sessionRef) !== stableStringify(fixed.sessionRef)) continue;
-        if ("state" in decoded.value && decoded.value.state === "pending" && decoded.value.decision !== undefined) {
-          issues.push({ code: "STORAGE_RECONCILE_REQUIRED" }); continue;
-        }
         results.push(await this.inspect(decoded, row, input));
       }
       await this.access.authorizeManagement(permission);

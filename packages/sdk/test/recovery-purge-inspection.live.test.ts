@@ -92,7 +92,7 @@ describe("cold canonical Session selection and independent metadata coverage", (
     await expect(f.bound.candidates.accept(entry.ref, { expectedVersion: 1, operationId: "accept" })).rejects.toThrow("Interrupted candidate completion");
     f.host.storage.commit = commit; await f.stop(); const before = bytes(f.root), source = await reader(f.options);
     expect(await source.previewMemoryPurge({ kind: "memory-candidate", selection: f.selected }))
-      .toMatchObject({ outcome: "partial", items: [], issues: [{ code: "STORAGE_RECONCILE_REQUIRED" }] });
+      .toMatchObject({ outcome: "completed", items: [{ ref: entry.ref }], issues: [] });
     const maintenance = await writer(f.options);
     // A half-made decision no longer blocks deletion of its candidate.
     await expect(maintenance.purgeMemory({ ref: entry.ref, identity: OWNER, expectedVersion: 1, operationId: "child", selection: f.selected }))
@@ -121,7 +121,7 @@ describe("cold canonical Session selection and independent metadata coverage", (
     await expect(source.previewMemoryPurge({ kind: "memory", selection: original, ...OWNER } as never)).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
   });
 
-  it("reopens only the durable original full tuple; an absent target ends as already absent", async () => {
+  it("reopens only the durable original full tuple; nothing at the identity is not-found", async () => {
     let original: { ref: MemoryPurgePreviewItem["ref"]; expectedVersion: number } | undefined;
     const f = await ready({ authorizePurgeInspection: async request => request.purpose !== "session-purge" || request.ref.id === original?.ref.id
       && request.expectedVersion === original.expectedVersion && request.operationId === "child-original"
@@ -133,7 +133,7 @@ describe("cold canonical Session selection and independent metadata coverage", (
     for (const changed of [{ ...fixed, expectedVersion: 2 }, { ...fixed, operationId: "new-child" }, { ...fixed, selection: { ...f.selected, operationId: "new-parent" } }])
       await expect(second.purgeMemory(changed)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
     const other = await writer({ ...f.options, memory: { ...f.options.memory, authority: { ...f.options.memory.authority, authorizePurgeInspection: async () => true } } });
-    await expect(other.purgeMemory({ ...fixed, ref: { ...entry.ref, id: "missing" } })).resolves.toMatchObject({ storageFiles: expect.any(Array) });
+    await expect(other.purgeMemory({ ...fixed, ref: { ...entry.ref, id: "missing" } })).rejects.toMatchObject({ code: "STORAGE_NOT_FOUND" });
     expect(bytes(f.root)).toEqual(before);
   });
 

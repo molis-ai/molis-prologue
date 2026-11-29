@@ -2,7 +2,7 @@
 
 ## Session 清除与 owner 覆盖
 
-`previewPurge({kind,selection:{kind:"session",sessionRef,operationId},limit?,cursor?,signal?})` 是与旧 scope/owner 输入互斥的可信维护模式。它在本 App 的原 Registry 内发现 canonical Session 绑定，包含旧无 App Index/缺失 Session 原件；source/evidence 不命中。新权限 `authorizePurgeInspection` 与必填同步 `assertPurgeInspectionCurrent` 共同区分 session-preview、session-purge 和 owner-coverage；普通管理或 entry 授权不隐含它。逐项 delete policy/authority 保留，只有新选择的删除 request 带 `purgeSelection`。
+（owner coverage 与离线采用已删除，见下方各节与[瘦身更正](../../../../docs/slices/memory-strategy.md)。）`previewPurge({kind,selection:{kind:"session",sessionRef,operationId},limit?,cursor?,signal?})` 是与旧 scope/owner 输入互斥的可信维护模式。它在本 App 的原 Registry 内发现 canonical Session 绑定，包含旧无 App Index/缺失 Session 原件；source/evidence 不命中。新权限 `authorizePurgeInspection` 与必填同步 `assertPurgeInspectionCurrent` 共同区分 session-preview、session-purge 和 owner-coverage；普通管理或 entry 授权不隐含它。逐项 delete policy/authority 保留，只有新选择的删除 request 带 `purgeSelection`。
 
 owner coverage 页（`verifyPurgeCoverage`）已删除。实际 purge 带同一 selection、精确 identity、原 expectedVersion、子 operationId；只做一次 purge-inspection 授权，之后的删除检查都带上同一个同步当前检查（撤权即停、零写入），继续由原主人队列/当前授权/CAS 处理。canonical Session 不符拒绝。目标已清除或已不存在时幂等返回 `already-absent`，不再报 `STORAGE_RECONCILE_REQUIRED`；半途未完成决定的候选也可直接删除。SDK 不从墓碑推 Session、operation 或 domain version。旧 scoped 查询/删除行为不变；Node 只有显式冻结 purgeSelections 且提供独立 purge-inspection 当前授权后才可使用同一 Session 发现模式，仍与固定 scopes 及逐项 delete 权限求交。硬边界、App 配置与验收见[短合同](../../../../docs/slices/memory-strategy.md#单-session-清除与-owner-归属覆盖)及[冷入口接线合同](../../../../docs/slices/memory-strategy.md#mem-40-冷恢复的归属覆盖与固定-session-选择)。
 
@@ -10,7 +10,7 @@ owner coverage 页（`verifyPurgeCoverage`）已删除。实际 purge 带同一 
 
 维护工厂只复用现 adopt/verify/cleanup/purge owner，不向 App 提供普通写入或候选形成；精确 scope/owner/id、domain version、原操作和 beforeCommit 授权沿原合同。可配范围/策略归 App，删除身份与当前授权不可关闭。见[本片合同](../../../../docs/slices/memory-strategy.md#mem-40-目标维护装配)。
 
-候选 decoder 对旧格式和当前格式都将 pending + decision 标为未决：adoptStorage 为 partial/needs-reconcile，verifyAdoption 为 needs-reconcile，不能因形状已是 current 就放行。已结束候选的历史决定不受该规则影响；原公开采用和新维护使用同一语义。
+待决候选（含半途占用但未完成的决定）不再是未决身份：删除预览把它列为普通可清除项，维护清除可直接删除它。已结束候选的历史决定不受该规则影响；原公开采用和新维护使用同一语义。
 
 ## 离线恢复 inspection
 
@@ -30,7 +30,7 @@ owner coverage 页（`verifyPurgeCoverage`）已删除。实际 purge 带同一 
 
 正式 append 保留所有现有合法短键的地址；完整 Registry 地址过长时才用稳定摘要寻址，保留完整 owner 和操作输入比对，不改变权限、CAS 或删除防重放。见 [有界幂等地址短合同](../../../../docs/slices/memory-strategy.md#正式-append-的有界幂等地址)。
 
-候选接受、晋升和取消对账共用这个地址选择：合法的历史 `candidate.<id>` / `once` 地址保留，超限才缩短寻址部分，完整候选幂等键仍持久核对。正式创建与恢复不能各算一条地址；不截断 owner、候选 id 或放宽 Host 上限。见 [候选地址短合同](../../../../docs/slices/memory-strategy.md#候选正式创建地址)。
+候选接受、晋升和关闭时的目标封存共用这个地址选择：合法的历史 `candidate.<id>` / `once` 地址保留，超限才缩短寻址部分，完整候选幂等键仍持久核对。正式创建与恢复不能各算一条地址；不截断 owner、候选 id 或放宽 Host 上限。见 [候选地址短合同](../../../../docs/slices/memory-strategy.md#候选正式创建地址)。
 
 候选自身期限独立于正式记忆的新 meta。首次决定及最终新提交均复核原 expiresAt，已到期报 `MEMORY_CANDIDATE_EXPIRED`；授权拒绝先于期限披露。正式提交已经生效时，原操作可在当前授权下补交候选关联，即使候选或正式条目后来到期，也不重发正式写；普通 write 不能使用这条内部对账权限。见 [候选期限短合同](../../../../docs/slices/memory-strategy.md#s2-前置候选自身期限独立交付)。
 
@@ -42,7 +42,7 @@ owner coverage 页（`verifyPurgeCoverage`）已删除。实际 purge 带同一 
 
 - **可换执行逻辑：** `vectorRecall` 只覆盖已授权候选的向量排序；`memoryAuthority.authorize(requests)` 由 App 对整批身份投影查询同一份当前许可快照，不能绕过分类、状态、期限和唯一写口。旧 assistant 回复提取及 `memoryPromotion` 自动装配已移除，显式请求失败；持久候选由获准的 App 决定。
 - **首期策略槽：** Runtime 级 `memory-recaller` 已接通异步查询，按需经授权分页/指定引用 reader 读取，返回本次签发的 canonical ref/version；`memory-extractor` 接收可信来源与固定目标槽位，一次产出有界草稿并由 SDK 沿候选唯一写口保存。槽不拥有写库/批准/权限/预算；场景包只声明配置和策略标识，不持久化活对象。
-- **策略动作只有三种：** 矩阵 `actions` / `deniedActions` 与 App authority 收到的 `request.action` 只有 `read`（任务读与管理读）、`write`（新建、编辑、提议候选、删除）、`approve`（人接受或策略晋升）。删除从不被矩阵拦住，只由 App authority 决定；人/策略批准的区分看 `target.approvedBy.by`，策略晋升仍要求 `write.approval: "person-or-policy"`。`off` 预设只留管理读（删除照旧可用）。
+- **策略动作只有三种：** 矩阵 `actions` / `deniedActions` 与 App authority 收到的 `request.action` 只有 `read`（任务读与管理读）、`write`（新建、编辑、提议候选、删除）、`approve`（人接受或策略晋升）。删除从不被矩阵拦住，只由 App authority 决定；人/策略批准的区分看 `target.approvedBy.by`，策略晋升仍要求 `write.approval: "person-or-policy"`。`off` 预设只留管理读（删除照旧可用）；`manual` 预设因 `write` 涵盖提议而允许 propose；`deniedActions: ["read"]` 同时关掉管理读。授权请求另带细粒度 `request.operation`（`save`（`before` 存在时为编辑）/`propose`/`accept`/`promote`/`read`/`manage-read`/`delete`），App authority 可据此例如只拒删除、放行编辑。
 - **App 配置：** `config.memory` 的分类字典、读写分离矩阵、配方及保留语义，SDK 默认 manual，具体场景词典归 App。有界 recall 执行 maxScanned/maxCandidates/maxItems/maxChars/timeoutMs，Runtime 最终消息路径执行 budgetTokens；形成的资源上限归 `config.memory.formation`。未装配的提炼器或晋升策略不会让装配失败，只在调用时明确 `unavailable`；任何配了的预算都按值执行，不再因「未声明执行」拒配。
 - **不可配（硬边界）：** Host 授权、唯一写口、模型不自批、数据的信任等级、删除与到期即时不可用、来源校验、秘密检查及硬预算。场景包/角色/使用方只能收紧。
 - **用户在 App 调：** 使用范围、分类读/形成开关、接受/编辑/改类/停用/遗忘、来源和撤销。SDK 只收已授权决定并返回真实结果。
@@ -89,7 +89,7 @@ Run 开场可将 resident 精确引用与 task 检索组合；全部候选先按
 
 可信来源候选由 [S2 首片短合同](../../../../docs/slices/memory-strategy.md#s2-首片可信来源候选与可恢复提议) 定义：propose 的必填操作身份和 CAS 负责幂等，可信 MemorySourcePort 解析稳定事件/版本并复核撤回与遗忘。来源原文不重复落入候选；候选保留必要身份及接受后的正式 entry 关联。原件与遗忘抑制仍由 App 现有主人维护，不增加 SDK 来源账；未装配的带来源操作不可用，人工管理旧候选仍可进行。extractor 已由下方切片接通；生产 App 适配与正式来源全链撤销仍是后续 P0。
 
-待定决定无法继续时，App 直接 `discard` / `expire` / `purge` 这条候选（含已占用但未完成的决定）；不再有取消对账墓碑或回执。半途已写入的正式记忆保留，由 App 另行决定是否删除。旧数据里的 `cancelled` 候选按 `discarded` 读出，正式记录上旧的取消屏障操作被忽略。
+待定决定无法继续时，App 直接 `discard` / `expire` / `purge` 这条候选（含已占用但未完成的决定）；不再有取消对账墓碑或回执。关闭前先用正式写主人自己的 CAS 封住该决定的正式目标（创建地址留无正文墓碑，未动过的替换目标前进一版），另一 Runtime 迟到的接受/晋升提交因此失败、不留正式条目；已经提交的正式记忆保留，由 App 另行决定是否删除。恢复已占用的策略晋升时，新提交前重跑已登记策略。旧数据里的 `cancelled` 候选按 `discarded` 读出，正式记录上旧的取消屏障操作被忽略。
 
 有界召回由 [S3-A 短合同](../../../../docs/slices/memory-strategy.md#s3-a跨范围有界召回独立交付) 定义：跨 scopes 共用计算上限，必须装配 authorizeRecall，条目当前授权仍保留。App 可授予单独的存储工作量诊断权，默认及异常出口返回脱敏 unknown 物理成本；缺少有界 scan/read 或单调时钟不回退全库查询。结构化适用条件来自可信绑定，查询仅收窄。Agent 的 `memory-recalled.retrieval` 带 receiptId/outcome/安全错误码及有界 attempts、按当前诊断授权脱敏的 cost（其中实测耗时 `elapsedMs` 只在实时事件里，存下的 Run 和导出的 Session 不带）；事件发生在 Provider 请求前，旧 injected/omitted 不证明最终派发。最终包装 token 预算与逐请求使用回执由 S3-B 的 Runtime/Context/Agent 同一路径执行；既有 list/hydrate 不因本片而变成有界检索。
 
@@ -136,7 +136,7 @@ Runtime 的 `contextTokenCounter` 为实现注入；每个 Run 固定同一计�
 
 `bindMemory(managementContext).previewPurge({ kind, scope, owner, sessionRef?, limit?, cursor?, signal? })` 以现有管理范围许可和逐项 delete 授权有界枚举 canonical 删除身份；包括绑定 missing/purged Session、普通管理列表不可见的原件。只交 ref、原版本、范围身份、原状态及 canonical sessionRef，候选另交现存 eventId/version；候选 sources 为 null 表示没有持久来源身份，不能推断无来源，正式条目的来源仍由 App 原主人维护。不返回正文、origin、通用 meta 或 evidence，不放宽 manage-read，也不借用离线采用权限。可选单个 sessionRef 只匹配严格解码后的 canonical 绑定；不匹配者不要求 delete 授权也不交身份，evidence 引用不能命中。未知/坏行仍 partial，cursor 绑定原筛选，换 Session 拒绝。
 
-未知形状、损坏身份和未决 reservation 不构造清理项；partial/cancelled/错误不得作为完整范围，最终 exhausted 不能覆盖前页问题。每页复核原 at、当前授权与原 Session proof，Session ABA 及条目变化拒绝，取消不前进 cursor、零写入。预览不是授权令牌或跨页快照；App 先停住相关写入并固定完整 owner 范围，保存原决定，再用既有 purge/原版本执行。无可信个人/Character 项目归属仍未解决，SDK 不猜项目映射。详见[在线预览短合同](../../../../docs/slices/memory-strategy.md#在线无正文删除预览)。
+未知形状和损坏身份不构造清理项（半途决定的候选照常列出）；partial/cancelled/错误不得作为完整范围，最终 exhausted 不能覆盖前页问题。每页复核原 at、当前授权与原 Session proof，Session ABA 及条目变化拒绝，取消不前进 cursor、零写入。预览不是授权令牌或跨页快照；App 先停住相关写入并固定完整 owner 范围，保存原决定，再用既有 purge/原版本执行。无可信个人/Character 项目归属仍未解决，SDK 不猜项目映射。详见[在线预览短合同](../../../../docs/slices/memory-strategy.md#在线无正文删除预览)。
 
 此入口必须装配 Registry 的 `scanValidated`：在 scope 过滤前拒绝无法归属的坏索引，foreign 不读正文。若既存点号键也可能属于请求 scope 而 header 声称 foreign，明确报归属歧义需对账；合法前缀重叠 owner 也不能据此证明完整，不猜归属。不歧义 foreign 仍直接跳过。旧 scanner 缺少该能力时明确不可用，不能把 ordinary scan 的空页作为完整证明；离线采用继续使用原扫描合同。
 

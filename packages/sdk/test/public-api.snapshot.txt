@@ -645,6 +645,7 @@ MemoryMeta
 MemoryModelOrigin
 MemoryMutationOptions
 MemoryObjectRef
+MemoryOperation
 MemoryPackage
 MemoryPage
 MemoryPageQuery
@@ -6912,6 +6913,7 @@ export interface MemoryAuthority {
 memory/core/access.d.ts :: MemoryAuthorizationRequest
 export interface MemoryAuthorizationRequest extends Omit<MemoryAccessRequest, "action"> {
     readonly action: MemoryPolicyAction;
+    readonly operation: MemoryOperation;
     readonly appId: string;
     readonly context: MemoryCallerContext;
 }
