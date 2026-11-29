@@ -160,3 +160,66 @@ describe("批准写回", () => {
     expect(learned[0]?.match).toEqual({ what: "path", under: ["src", "a.ts"] });
   });
 });
+
+describe("记住的允许锚在稳定主体上，不锁完整参数", () => {
+  async function askingExternal() {
+    return createRuntime({
+      app: APP,
+      host: createMemoryHost(),
+      rules: [{ source: "user", effect: "ask", kinds: ["mutate-external"] }],
+      posture: { sandbox: "workspace-write" },
+    });
+  }
+
+  function external(subject: PolicySubject, fingerprint: string) {
+    return { kind: "mutate-external" as const, subject, summary: "run", inputFingerprint: fingerprint };
+  }
+
+  it("命令：换了提交信息、多加一个可选参数，记住的允许照样命中；换了子命令照样问", async () => {
+    const runtime = await askingExternal();
+    const now = await runtime.readClock();
+    const commit = (argv: string[]): PolicySubject => ({ what: "command", executable: "git", argv });
+    const first = await runtime.effects.prepare(external(commit(["commit", "-m", "first"]), "fp-c1"), now);
+    expect(first.decision.outcome).toBe("ask");
+    await runtime.effects.pendings.answer(
+      first.pending!.ref,
+      { kind: "effect-approval", answer: "allow", remember: { scope: "session" } },
+      now,
+    );
+    expect(runtime.effects.remembered()[0]?.match).toEqual({ what: "command", executable: "git", argvPrefix: ["commit"] });
+
+    const again = await runtime.effects.prepare(external(commit(["commit", "-m", "second", "--signoff"]), "fp-c2"), now);
+    expect(again.decision).toMatchObject({ outcome: "allow", reason: "standing-approval" });
+    expect((await runtime.effects.prepare(external(commit(["push", "origin", "main"]), "fp-p1"), now)).decision.outcome).toBe("ask");
+  });
+
+  it("开头就是开关的命令退回整条 argv 作前缀：后加参数照样命中，改了前面的照样问", async () => {
+    const runtime = await askingExternal();
+    const now = await runtime.readClock();
+    const rm = (argv: string[]): PolicySubject => ({ what: "command", executable: "rm", argv });
+    const first = await runtime.effects.prepare(external(rm(["-rf", "build"]), "fp-r1"), now);
+    await runtime.effects.pendings.answer(
+      first.pending!.ref,
+      { kind: "effect-approval", answer: "allow", remember: { scope: "session" } },
+      now,
+    );
+    expect((await runtime.effects.prepare(external(rm(["-rf", "build", "--verbose"]), "fp-r2"), now)).decision.outcome).toBe("allow");
+    expect((await runtime.effects.prepare(external(rm(["-rf", "src"]), "fp-r3"), now)).decision.outcome).toBe("ask");
+  });
+
+  it("工具：多传一个可选参数不让记住的允许失效；别的工具照样问", async () => {
+    const runtime = await askingExternal();
+    const now = await runtime.readClock();
+    const tool = (name: string, input: Readonly<Record<string, unknown>>): PolicySubject => ({ what: "tool", name, input: JSON.stringify(input) });
+    const first = await runtime.effects.prepare(external(tool("post-note", { text: "hi" }), "fp-t1"), now);
+    await runtime.effects.pendings.answer(
+      first.pending!.ref,
+      { kind: "effect-approval", answer: "allow", remember: { scope: "session" } },
+      now,
+    );
+    expect(narrowestMatch(tool("post-note", { text: "hi" }))).toEqual({ what: "tool", name: "post-note" });
+    const again = await runtime.effects.prepare(external(tool("post-note", { text: "hi", pinned: true }), "fp-t2"), now);
+    expect(again.decision).toMatchObject({ outcome: "allow", reason: "standing-approval" });
+    expect((await runtime.effects.prepare(external(tool("delete-note", { id: "1" }), "fp-t3"), now)).decision.outcome).toBe("ask");
+  });
+});

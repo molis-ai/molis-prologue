@@ -317,15 +317,16 @@ describe("Phase B Harness Hardening Regression Suite", () => {
     }
   });
 
-  it("B2: effect-policy collapses '..' paths, blocks split-flag rm & mkfs.*, rejects wildcard approved, avoids glob ReDoS", () => {
+  it("B2: effect-policy collapses '..' paths, blocks split-flag rm & mkfs.*, accepts wildcard approved below the hard floor, avoids glob ReDoS", () => {
     expect(pathSegments("src/../../etc/shadow")).toEqual(["..", "etc", "shadow"]);
     expect(alwaysDenies({ what: "path", segments: pathSegments("a/../../etc/shadow").filter((s) => s !== "..") })).toBe(true);
     expect(alwaysDenies({ what: "command", executable: "rm", argv: ["-r", "-f", "/"] })).toBe(true);
     expect(alwaysDenies({ what: "command", executable: "rm", argv: ["-rf", "/*"] })).toBe(true);
     expect(alwaysDenies({ what: "command", executable: "/sbin/mkfs.ext4", argv: ["/dev/sda1"] })).toBe(true);
-    expect(() =>
-      freezeRules([{ source: "user", effect: "approved", why: "wildcard" }]),
-    ).toThrow(/default-deny/i);
+    const wildcard = freezeRules([{ source: "user", effect: "approved", why: "wildcard" }]);
+    expect(
+      evaluate(wildcard, { kind: "mutate-external", subject: { what: "command", executable: "rm", argv: ["-r", "-f", "/"] } }, resolvePosture({})),
+    ).toMatchObject({ outcome: "deny", reason: "hard-deny" });
 
     const t0 = performance.now();
     const decision = evaluate(

@@ -65,12 +65,8 @@ export class RememberedRules {
     if (run.kind !== "run" || typeof run.id !== "string" || run.id.length === 0) {
       throw createPrologueError("POLICY_RULE_INVALID", "An approval bound to a run needs that run's reference.");
     }
-    if (this.releasedRuns.has(run.id)) {
-      throw createPrologueError(
-        "RUN_NOT_RUNNING",
-        "That run has already ended; an approval bound to it would never apply.",
-      );
-    }
+    // 那一轮已经到终态：绑上去也永远用不上，安全地什么都不做，不当成错误。
+    if (this.releasedRuns.has(run.id)) return;
     // 冻一份：App 手里那个对象之后再改，改不到这一轮已经认下的东西。
     const frozen: PolicyRule = Object.freeze({
       ...rule,

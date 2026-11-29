@@ -18,17 +18,18 @@ function outcome(rules: readonly PolicyRule[], escalation: boolean, posture = AS
 }
 
 /**
- * 人上次批的是「**在沙箱里**跑这个」，不是「在沙箱外跑」。
- * 拿那次批准放行这一次，等于替人做了他没做过的决定。
+ * 一条按命令写的允许说的是「**在沙箱里**跑这个」，不是「在沙箱外跑」。
+ * 人批过、要求记住的同一主体是已有授权，排在这一问前面——否则「记住允许」永远命中不了。
  */
-describe("逃出沙箱要再问一次", () => {
-  it("站着的批准盖不过它", () => {
+describe("逃出沙箱：没人批过才再问", () => {
+  it("站着的批准先于逃出沙箱生效——「记住允许」命中，不再重弹", () => {
     const remembered: PolicyRule[] = [{ source: "user", effect: "approved", match: RM }];
-    // 沙箱里：上次批过，这次不问。
     expect(outcome(remembered, false).reason).toBe("standing-approval");
-    // 沙箱外：**再问一次。**
-    expect(outcome(remembered, true).outcome).toBe("ask");
-    expect(outcome(remembered, true).reason).toBe("sandbox-escalation");
+    expect(outcome(remembered, true)).toMatchObject({ outcome: "allow", reason: "standing-approval" });
+  });
+
+  it("没人批过时再问一次", () => {
+    expect(outcome([], true)).toMatchObject({ outcome: "ask", reason: "sandbox-escalation" });
   });
 
   it("一条明确的允许也盖不过它", () => {
@@ -47,12 +48,12 @@ describe("逃出沙箱要再问一次", () => {
     }
   });
 
-  it("「几乎不问」档下逃出沙箱直接拒，不是静默放行", () => {
+  it("「几乎不问」档下没人批过的逃出沙箱直接拒，不是静默放行", () => {
     const never: Posture = { sandbox: "danger-full-access", approval: "never", network: true };
-    const remembered: PolicyRule[] = [{ source: "user", effect: "approved", match: RM }];
+    const allowed: PolicyRule[] = [{ source: "user", effect: "allow", match: RM }];
     // 关掉询问只能把询问变成拒绝，变不出允许。
-    expect(outcome(remembered, true, never).outcome).toBe("deny");
-    expect(outcome(remembered, true, never).reason).toBe("posture-never-denies");
+    expect(outcome(allowed, true, never).outcome).toBe("deny");
+    expect(outcome(allowed, true, never).reason).toBe("posture-never-denies");
   });
 });
 
@@ -64,8 +65,8 @@ describe("逃出沙箱在工作区那条真链上", () => {
       preset: "local-agent",
       network: { model: true },
       posture: { sandbox: "workspace-write" },
-      // 这个命令上次批过了，以后不再问。
-      rules: [{ source: "user", effect: "approved", match: RM }],
+      // App 允许在沙箱里跑这个命令；沙箱外没人批过。
+      rules: [{ source: "user", effect: "allow", match: RM }],
     });
     const grant = await runtime.workspace.authorize({ path: "/project" });
     return { runtime, rootRef: grant.ref };
@@ -77,7 +78,7 @@ describe("逃出沙箱在工作区那条真链上", () => {
     const inside = mutator.prepareCommand({ executable: "pytest", argv: ["-q"] });
     const outside = mutator.prepareCommand({ executable: "pytest", argv: ["-q"], escalate: true });
 
-    // 指纹不同：不是「同一笔换了个开关」，所以沙箱内那次的批准落不到它头上。
+    // 指纹不同：不是「同一笔换了个开关」，所以沙箱内那次的授权落不到它头上。
     expect(outside.fingerprint).not.toBe(inside.fingerprint);
 
     const now = await runtime.readClock();
@@ -90,7 +91,7 @@ describe("逃出沙箱在工作区那条真链上", () => {
       },
       now,
     );
-    expect(insideEffect.decision.reason).toBe("standing-approval");
+    expect(insideEffect.decision.reason).toBe("rule-allow");
 
     const outsideEffect = await runtime.effects.prepare(
       {

@@ -75,11 +75,25 @@ describe("规则求值", () => {
     const cmd = (executable: string, ...argv: string[]) =>
       dryRun(allowAllCommands, { kind: "mutate-external", subject: { what: "command", executable, argv } }, FULL);
 
-    for (const exe of [
-      "dd", "DD", "dd.exe", "DD.EXE", "dd.cmd", "dd.bat", "/bin/dd", "C:\\tools\\DD.EXE",
-      "shutdown", "SHUTDOWN", "shutdown.exe", "SHUTDOWN.EXE", "shutdown.cmd", "shutdown.bat", "/sbin/shutdown",
-    ]) {
+    for (const exe of ["shutdown", "SHUTDOWN", "shutdown.exe", "SHUTDOWN.EXE", "shutdown.cmd", "shutdown.bat", "/sbin/shutdown"]) {
       expect(cmd(exe, "--help"), exe).toMatchObject({ outcome: "deny", reason: "hard-deny" });
+    }
+    // `dd` 只在 `of=` 打向块设备或系统根时才是硬拒绝，可执行文件名照样做大小写与后缀归一化。
+    for (const exe of ["dd", "DD", "dd.exe", "DD.EXE", "dd.cmd", "dd.bat", "/bin/dd", "C:\\tools\\DD.EXE"]) {
+      expect(cmd(exe, "if=image.iso", "of=/dev/sda", "bs=4M"), exe).toMatchObject({ outcome: "deny", reason: "hard-deny" });
+    }
+    for (const target of ["/dev/disk2", "/dev/rdisk2", "/dev/nvme0n1", "/dev/../dev/sdb", "\\\\.\\PhysicalDrive0", "/", "/boot/vmlinuz", "/etc/passwd", "C:\\Windows\\System32\\x.dll"]) {
+      expect(cmd("dd", "if=/dev/zero", `of=${target}`), target).toMatchObject({ outcome: "deny", reason: "hard-deny" });
+    }
+    for (const argv of [
+      ["--help"],
+      ["if=/dev/zero", "of=/dev/null", "bs=1M", "count=1"],
+      ["if=/dev/urandom", "of=./build/random.bin", "count=4"],
+      ["if=disk.img", "of=out/copy.img"],
+      ["if=/dev/sda", "bs=512", "count=1"],
+      ["if=/dev/zero", "of=/dev/fd/3"],
+    ]) {
+      expect(cmd("dd", ...argv).outcome, argv.join(" ")).toBe("allow");
     }
     expect(cmd("ddclient", "--daemon").outcome).toBe("allow");
     expect(cmd("shutdown-hook", "--status").outcome).toBe("allow");
@@ -164,15 +178,63 @@ describe("规则求值", () => {
     expect(effect.decision.reason).toBe(rehearsed.reason);
   });
 
-  it("无目标的全局 allow 会被拒——默认拒绝关不掉", async () => {
-    const error = await asyncFailure(() =>
-      createRuntime({
-        app: APP,
-        host: createMemoryHost(),
-        rules: [{ source: "user", effect: "allow" }],
-      }),
+  it("App 可以注册不挑目标的通配 allow（同域默认放行），但硬拒绝地板仍然赢", async () => {
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost(),
+      rules: [{ source: "user", effect: "allow" }],
+      posture: { sandbox: "workspace-write" },
+    });
+    const now = await runtime.readClock();
+    const local = await runtime.effects.prepare({ ...PROPOSAL, inputFingerprint: "fp-wild-local" }, now);
+    expect(local.decision).toMatchObject({ outcome: "allow", reason: "rule-allow" });
+    const ssh = await runtime.effects.prepare(
+      { ...PROPOSAL, subject: { what: "path", segments: ["home", "me", ".ssh", "id_ed25519"] }, inputFingerprint: "fp-wild-ssh" },
+      now,
     );
-    expect(error.code).toBe("POLICY_RULE_INVALID");
+    expect(ssh.state).toBe("denied");
+    expect(ssh.decision).toMatchObject({ outcome: "deny", reason: "hard-deny" });
+    const wipe = dryRun(
+      [{ source: "user", effect: "allow" }],
+      { kind: "mutate-external", subject: { what: "command", executable: "rm", argv: ["-rf", "/"] } },
+      FULL,
+    );
+    expect(wipe).toMatchObject({ outcome: "deny", reason: "hard-deny" });
+    await runtime.shutdown();
+  });
+
+  it("显式拒绝照样压过通配 allow / approved，地板拒绝也一样", () => {
+    for (const effect of ["allow", "approved"] as const) {
+      const userDeny: PolicyRule[] = [
+        { source: "user", effect },
+        { source: "user", effect: "deny", match: { what: "path", under: ["src"] } },
+      ];
+      expect(dryRun(userDeny, target, ASKING)).toMatchObject({ outcome: "deny", reason: "rule-deny" });
+      const floorDeny: PolicyRule[] = [
+        { source: "user", effect },
+        { source: "org", effect: "deny", match: { what: "path", under: ["src"] } },
+      ];
+      expect(dryRun(floorDeny, target, ASKING)).toMatchObject({ outcome: "deny", reason: "floor-deny", source: "org" });
+    }
+  });
+
+  it("记住的允许先于逃出沙箱、点名多要和询问规则生效（已有授权在再问之前）", () => {
+    const command = { what: "command" as const, executable: "pytest", argv: ["-q"] };
+    const approved: PolicyRule[] = [
+      { source: "user", effect: "ask", kinds: ["mutate-external"] },
+      { source: "runtime", effect: "approved", match: { what: "command", executable: "pytest" } },
+    ];
+    for (const extra of [{}, { escalation: true }, { grants: { network: true } }]) {
+      expect(dryRun(approved, { kind: "mutate-external", subject: command, ...extra }, ASKING)).toMatchObject({
+        outcome: "allow",
+        reason: "standing-approval",
+      });
+    }
+    // 没人批过：询问规则照问。
+    expect(dryRun(approved.slice(0, 1), { kind: "mutate-external", subject: command }, ASKING)).toMatchObject({
+      outcome: "ask",
+      reason: "rule-ask",
+    });
   });
 });
 

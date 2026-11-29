@@ -73,13 +73,56 @@ function isRootDeleteTarget(arg: string): boolean {
   return stack.length === 0 || (stack.length === 1 && stack[0] === "*");
 }
 
-/** 捕获拆分/后置标志与 POSIX/Windows 根路径变体的整盘删除及大小写/后缀归一化的 `mkfs*`/`dd`/`shutdown`。 */
+/** `/dev/` 下写了也不会毁盘的伪设备。其余 `/dev/` 目标按块设备看待。 */
+const HARMLESS_DEVICES = new Set(["null", "zero", "full", "random", "urandom", "stdout", "stderr", "tty"]);
+
+/** 写进去就是改系统本身的根目录。 */
+const SYSTEM_ROOTS = new Set(["bin", "boot", "etc", "lib", "lib64", "sbin", "usr", "system", "windows"]);
+
+/**
+ * `dd` 的 `of=` 打向块设备或系统根才算毁盘：`/dev/sda`、`/dev/disk2`、
+ * Windows 的 `\\.\PhysicalDrive0`、`/`、`/boot/…`、`C:\Windows\…`。
+ * 往 `/dev/null`、工作区里的镜像文件写，或者只读 / 只看帮助的 `dd` 不拦。
+ */
+function isDiskWriteTarget(target: string): boolean {
+  const normalized = target.replace(/\\/g, "/");
+  if (normalized.startsWith("//./") || normalized.startsWith("//?/")) return true;
+  let rest: string;
+  if (normalized.startsWith("/")) {
+    rest = normalized.slice(1);
+  } else if (WINDOWS_DRIVE_PREFIX.test(normalized)) {
+    rest = normalized.slice(3);
+  } else {
+    return false;
+  }
+  const stack: string[] = [];
+  for (const segment of rest.split("/")) {
+    if (segment.length === 0 || segment === ".") continue;
+    if (segment === "..") {
+      stack.pop();
+      continue;
+    }
+    stack.push(segment);
+  }
+  const head = stack[0]?.toLowerCase();
+  if (head === undefined) return true;
+  if (head === "dev") {
+    const device = stack[1];
+    return device !== undefined && device !== "fd" && !HARMLESS_DEVICES.has(device);
+  }
+  return SYSTEM_ROOTS.has(head);
+}
+
+/** 捕获拆分/后置标志与 POSIX/Windows 根路径变体的整盘删除、大小写/后缀归一化的 `mkfs*`/`shutdown`，以及打向块设备或系统根的 `dd`。 */
 export function isDestructiveCommand(subject: {
   readonly executable: string;
   readonly argv: readonly string[];
 }): boolean {
   const base = basename(subject.executable).toLowerCase().replace(/\.(?:exe|cmd|bat)$/, "");
-  if (base === "mkfs" || base.startsWith("mkfs.") || base === "dd" || base === "shutdown") return true;
+  if (base === "mkfs" || base.startsWith("mkfs.") || base === "shutdown") return true;
+  if (base === "dd") {
+    return subject.argv.some((arg) => arg.startsWith("of=") && isDiskWriteTarget(arg.slice(3)));
+  }
   if (base === "rm") {
     let recursive = false;
     let force = false;

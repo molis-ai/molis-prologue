@@ -19,14 +19,19 @@ function outcome(rules: readonly PolicyRule[], grants: SandboxGrants | undefined
 }
 
 /**
- * 人上次批的是「沙箱里已有的那些」，不是「外加这几条路径 / 这次出网」。
- * 和逃出沙箱同一条理，但它是**另一件事**：命令仍在沙箱里。
+ * 一条按命令写的允许说的是「沙箱里已有的那些」，不是「外加这几条路径 / 这次出网」。
+ * 和逃出沙箱同一条理，但它是**另一件事**：命令仍在沙箱里。人批过、要求记住的同一主体
+ * 是已有授权，排在这一问前面。
  */
-describe("沙箱内点名多要的再问一次", () => {
-  it("站着的批准盖不过它，理由是 sandbox-grant 而不是 escalation", () => {
+describe("沙箱内点名多要的：没人批过才再问", () => {
+  it("站着的批准先于点名多要生效——「记住允许」命中，不再重弹", () => {
     const remembered: PolicyRule[] = [{ source: "user", effect: "approved", match: RM }];
     expect(outcome(remembered, undefined).reason).toBe("standing-approval");
-    const asked = outcome(remembered, READ_NPMRC);
+    expect(outcome(remembered, READ_NPMRC)).toMatchObject({ outcome: "allow", reason: "standing-approval" });
+  });
+
+  it("没人批过时问一次，理由是 sandbox-grant 而不是 escalation", () => {
+    const asked = outcome([], READ_NPMRC);
     expect(asked.outcome).toBe("ask");
     expect(asked.reason).toBe("sandbox-grant");
     expect(asked.why).toContain("read /home/me/.npmrc");
@@ -50,24 +55,24 @@ describe("沙箱内点名多要的再问一次", () => {
     }
   });
 
-  it("「几乎不问」档下，档位里没有的点名直接拒，不是静默放行", () => {
+  it("「几乎不问」档下，没人批过的档位外点名直接拒，不是静默放行", () => {
     // 全开沙箱但显式关网：网络就是档位里没有的那一样。
     const never: Posture = { sandbox: "danger-full-access", approval: "never", network: false };
-    const remembered: PolicyRule[] = [{ source: "user", effect: "approved", match: RM }];
-    expect(outcome(remembered, NETWORK, never).outcome).toBe("deny");
-    expect(outcome(remembered, NETWORK, never).reason).toBe("posture-never-denies");
+    const allowed: PolicyRule[] = [{ source: "user", effect: "allow", match: RM }];
+    expect(outcome(allowed, NETWORK, never).outcome).toBe("deny");
+    expect(outcome(allowed, NETWORK, never).reason).toBe("posture-never-denies");
   });
 
   it("点名要的已经在冻住的档位里就不算多要：照原路走", () => {
-    const remembered: PolicyRule[] = [{ source: "user", effect: "approved", match: RM }];
+    const allowed: PolicyRule[] = [{ source: "user", effect: "allow", match: RM }];
     // 全开档：路径没有边界、网络已开——两样都在档位里。
     const open: Posture = { sandbox: "danger-full-access", approval: "on-request", network: true };
-    expect(outcome(remembered, { ...READ_NPMRC, network: true }, open).reason).toBe("standing-approval");
+    expect(outcome(allowed, { ...READ_NPMRC, network: true }, open).reason).toBe("rule-allow");
     // 工作区可写但已开网：只要网络不算多要；要路径就还是多要。
     const wired: Posture = { sandbox: "workspace-write", approval: "on-request", network: true };
-    expect(outcome(remembered, NETWORK, wired).reason).toBe("standing-approval");
-    expect(outcome(remembered, { ...READ_NPMRC, network: true }, wired).reason).toBe("sandbox-grant");
-    expect(outcome(remembered, { ...READ_NPMRC, network: true }, wired).why).not.toContain("network");
+    expect(outcome(allowed, NETWORK, wired).reason).toBe("rule-allow");
+    expect(outcome(allowed, { ...READ_NPMRC, network: true }, wired).reason).toBe("sandbox-grant");
+    expect(outcome(allowed, { ...READ_NPMRC, network: true }, wired).why).not.toContain("network");
   });
 });
 
@@ -155,7 +160,7 @@ describe("准备时的形状与指纹", () => {
         app: APP,
         host,
         posture: { sandbox: "workspace-write" },
-        rules: [{ source: "user", effect: "approved", match: RM }],
+        rules: [{ source: "user", effect: "allow", match: RM }],
       });
     const first = await boot();
     const opened = await first.effects.prepare(
