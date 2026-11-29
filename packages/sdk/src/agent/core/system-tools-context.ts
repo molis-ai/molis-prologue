@@ -606,7 +606,7 @@ export function createToolContext(input: SystemToolInput): ToolContext {
     if (ref === undefined) {
       throw createPrologueError(
         "TOOL_ARGUMENTS_INVALID",
-        'A character must be named exactly, as "id@version"; there is no "latest by name".',
+        "A character must be named by its id.",
       );
     }
     return ref;

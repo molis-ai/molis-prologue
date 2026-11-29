@@ -105,7 +105,6 @@ export function registerPackRoster(input: {
 }): PackRoster {
   const byRole = new Map<string, ExactRef<"character">>();
   const missingSkills = new Map<string, readonly string[]>();
-  const known = new Set(input.characters.list().map((one) => one.ref.id));
   for (const slot of input.pack.roster ?? []) {
     const skills: ExactRef<"skill">[] = [];
     const missing: string[] = [];
@@ -124,7 +123,6 @@ export function registerPackRoster(input: {
     const id = characterIdFor(input.pack, slot.role);
     const draft: CharacterInput = {
       id,
-      version: 1,
       name: slot.role,
       // 档案上那句话**要进这一轮的提示**，所以它得说得出这一槽是干什么的。
       role: `${slot.role} on the ${input.pack.id} pack; ${slot.writes ? "may change files" : "reads only"}.`,
@@ -132,12 +130,10 @@ export function registerPackRoster(input: {
       ...(slot.writes ? {} : { posture: { sandbox: "read-only" as const } }),
     };
     /*
-     * 同一个包绑第二条会话时，档案已经在表上了。**更新**而不是当场失败
-     * ——那一份本来就该跟着这一包走；也不是跳过，跳过会让改过 roster 的
-     * 新版本静默用着旧档案。
+     * 同一个包绑第二条会话时，档案已经在表上了。`create` 原地覆盖——
+     * 那一份本来就该跟着这一包走，改过 roster 的包不会静默用着旧档案。
      */
-    const made = known.has(`${id}@1`) ? input.characters.update(draft) : input.characters.create(draft);
-    input.characters.publish(made.ref);
+    const made = input.characters.create(draft);
     byRole.set(slot.role, made.ref);
   }
   const plannerRole = input.pack.planning?.plannedBy;

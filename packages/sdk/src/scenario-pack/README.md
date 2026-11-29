@@ -24,6 +24,10 @@
 不分信任档**；`official` 至多是展示标签，零行为差异。贡献的工具同一个形状（`ContributedTool`：登记项本体就是
 `ToolRegistration`），进同一本 2 态 `ToolRegistry`。没有签名、发布者信任分级、强制摘要或扫描硬拒门。
 
+**「来源说明符要安全」这条规矩三册共用一份**（`skill/core/install.ts` 的 `assertSkillSource`；插件、场景包经
+`plugin/core/install.ts` 的 `assertPackageSource` 借它）：本机目录，或者 git 仓库加任意引用（提交、分支、标签、
+短 SHA）；只拒会变成 git 参数注入或会跑命令的传输。各写一份的话，放松了其中一处，另外两处会安静地继续严着。
+
 ## 不拥有
 
 不拥有被打包的能力本身。

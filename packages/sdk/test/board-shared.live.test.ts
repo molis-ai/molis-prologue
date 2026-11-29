@@ -25,8 +25,7 @@ afterEach(() => {
 describe("板上的负责人和进展落在真盘上", () => {
   it("**重启之后负责人和那几条进展都还在**", async () => {
     const first = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
-    const made = first.characters.create({ id: "worker", version: 1, name: "Worker", role: "does it" });
-    first.characters.publish(made.ref);
+    const made = first.characters.create({ id: "worker", name: "Worker", role: "does it" });
     const board = await first.boards.admit({
       nodes: [
         { id: "read", title: "read it", dependsOn: [], onFailure: "fail-dependents", assignee: made.ref },
@@ -57,10 +56,10 @@ describe("板上的负责人和进展落在真盘上", () => {
        * 的人得从头再查一遍。
        */
       expect(read?.state).toBe("running");
-      expect(read?.assignee?.id).toBe("worker@1");
+      expect(read?.assignee?.id).toBe("worker");
       expect(read?.reports).toHaveLength(1);
       expect(read?.reports[0]?.note).toBe("two callers found");
-      expect(read?.reports[0]?.by?.id).toBe("worker@1");
+      expect(read?.reports[0]?.by?.id).toBe("worker");
       expect(read?.reports[0]?.atMs).toBe(1_700_000_000_000);
       expect(back.version).toBe(reported.version);
       // 没派人的那一个**回来还是没派人**，不是被填上了什么。

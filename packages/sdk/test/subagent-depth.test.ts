@@ -545,10 +545,10 @@ describe("真实运行中的并发、同键重试和失败后的新键", () => {
       scripts: {
         parent: [
           dispatch({
-            instruction: "need-wide-role",
+            instruction: "need-missing-role",
             idempotencyKey: "fail-first",
             tools: ["read"],
-            character: "reviewer@1",
+            character: "ghost",
           }),
           dispatch({ instruction: "fresh-after-fail", idempotencyKey: "ok-second", tools: [] }),
           says("parent-done"),
@@ -557,14 +557,6 @@ describe("真实运行中的并发、同键重试和失败后的新键", () => {
       },
     });
     const runtime = await bootRuntime({ host, maxDepth: 1, maxConcurrent: 1 });
-    const made = runtime.characters.create({
-      id: "reviewer",
-      name: "Reviewer",
-      role: "reads",
-      version: 1,
-      tools: ["read", "write"],
-    });
-    runtime.characters.publish(made.ref);
     const { events, toolResults } = await runParent({
       runtime,
       task: "go",
@@ -572,7 +564,8 @@ describe("真实运行中的并发、同键重试和失败后的新键", () => {
       toolNames: ["read", "dispatch-subagent"],
     });
     expect(events.at(-1)?.type).toBe("completed");
-    expect(toolResults.some((one) => one.includes("CHARACTER_ESCALATION"))).toBe(true);
+    // 点了一个不存在的角色：这一次派出失败。
+    expect(toolResults.some((one) => one.includes("CHARACTER_NOT_FOUND"))).toBe(true);
     expect(toolResults.some((one) => one.includes("SUBAGENT_LIMIT_EXCEEDED"))).toBe(false);
     expect(runtime.subagents.list()).toHaveLength(1);
     expect(runtime.subagents.list()[0]?.key).toContain("ok-second");

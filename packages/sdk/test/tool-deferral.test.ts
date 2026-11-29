@@ -285,8 +285,7 @@ describe("没点 find-tools 的角色和名单", () => {
    */
   const NAMES = EXTRA.map((one) => one.name);
   const lister = (kit: Awaited<ReturnType<typeof bench>>, id = "lister") => {
-    const made = kit.runtime.characters.create({ id, version: 1, name: "Lister", role: "looks things up", tools: ["read", ...NAMES] });
-    kit.runtime.characters.publish(made.ref);
+    const made = kit.runtime.characters.create({ id, name: "Lister", role: "looks things up", tools: ["read", ...NAMES] });
     return made.ref;
   };
   const notAllowed = (results: readonly string[]) => results.filter((text) => text.includes("is not in this run's tool list"));
@@ -358,10 +357,9 @@ describe("没点 find-tools 的角色和名单", () => {
 
   it("**接管换上的角色没点它也一样**：同一个 Run 的下一轮照样带名册，先找再调都调得动", async () => {
     const kit = await bench(3);
-    const general = kit.runtime.characters.create({ id: "general", version: 1, name: "General", role: "does what it is asked", tools: ["read", "hand-off", ...NAMES] });
-    kit.runtime.characters.publish(general.ref);
+    const general = kit.runtime.characters.create({ id: "general", name: "General", role: "does what it is asked", tools: ["read", "hand-off", ...NAMES] });
     lister(kit);
-    kit.turns.push(call("t0", "hand-off", { character: "lister@1" }), call("t1", "find-tools", { query: "calendar list" }), call("t2", "calendar-list-events", { who: "me" }), done);
+    kit.turns.push(call("t0", "hand-off", { character: "lister" }), call("t1", "find-tools", { query: "calendar list" }), call("t2", "calendar-list-events", { who: "me" }), done);
     const { events, results, requests } = await runCapturingEvery(kit, await kit.runtime.sessions.create(), undefined, { characterRef: general.ref });
     expect(events.filter((event) => event.startsWith("handed-off:"))).toHaveLength(1);
     expect(requests).toHaveLength(4);
@@ -380,9 +378,8 @@ describe("没点 find-tools 的角色和名单", () => {
      * 它那一轮也就没有可延后的。父亲那一轮延后了，孩子照旧不带搜索入口。
      */
     const kit = await bench(3);
-    const reader = kit.runtime.characters.create({ id: "reader", version: 1, name: "Reader", role: "reads", tools: ["read"] });
-    kit.runtime.characters.publish(reader.ref);
-    kit.turns.push(call("c1", "dispatch-subagent", { instruction: "read the notes", idempotencyKey: "k1", tools: ["read"], character: "reader@1" }), done, done);
+    const reader = kit.runtime.characters.create({ id: "reader", name: "Reader", role: "reads", tools: ["read"] });
+    kit.turns.push(call("c1", "dispatch-subagent", { instruction: "read the notes", idempotencyKey: "k1", tools: ["read"], character: "reader" }), done, done);
     const { run } = await kit.runtime.startAgentRun({
       ...(await bound(kit.runtime)),
       rootRef: kit.grant.ref,
@@ -407,7 +404,7 @@ describe("没点 find-tools 的角色和名单", () => {
     expect(names(bodies[0]!), "父亲那一轮延后了").toContain("find-tools");
     // The dispatcher also gives the child the two board tools for the step it holds; the closed set is not deferred.
     expect(names(bodies[1]!), "孩子只有它点的闭集工具＋自己那一步的两件 board 工具").toEqual(["read", "board-read", "board-report"]);
-    expect(bodies[2]).toContain("subagent reader@1 completed");
+    expect(bodies[2]).toContain("subagent reader completed");
     await kit.runtime.shutdown();
   }, 30_000);
 });

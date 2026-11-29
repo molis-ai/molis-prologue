@@ -104,8 +104,7 @@ describe("派子任务时给它一个步骤（node）", () => {
     });
     try {
       // The role reads only; the board tools come with the step it holds.
-      const reviewer = runtime.characters.create({ id: "reviewer", version: 1, name: "Reviewer", role: "reads", tools: ["read"] });
-      runtime.characters.publish(reviewer.ref);
+      const reviewer = runtime.characters.create({ id: "reviewer", name: "Reviewer", role: "reads", tools: ["read"] });
       const session = await runtime.sessions.create();
       const elsewhere = mintRef("session", "elsewhere");
       const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [
@@ -125,7 +124,7 @@ describe("派子任务时给它一个步骤（node）", () => {
         call("p1", "dispatch-subagent", { instruction: "take c", tools: ["read"], idempotencyKey: "c", node: "c" }),
         call("p2", "dispatch-subagent", { instruction: "take d", tools: ["read"], idempotencyKey: "d", node: "d" }),
         call("p3", "dispatch-subagent", { instruction: "take e", tools: ["read"], idempotencyKey: "e", node: "e" }),
-        call("p4", "dispatch-subagent", { instruction: "fix a", tools: ["read"], idempotencyKey: "ab", character: "reviewer@1", node: "a" }),
+        call("p4", "dispatch-subagent", { instruction: "fix a", tools: ["read"], idempotencyKey: "ab", character: "reviewer", node: "a" }),
         // The child's turns: the parent waits on it, so these land on the child.
         call("c1", "board-read", { board: id }),
         report("c2", "a", "running"),
@@ -192,7 +191,7 @@ describe("派子任务时给它一个步骤（node）", () => {
       const a = byId.get("a")!;
       expect(a.state).toBe("succeeded");
       expect(a.assignee).toEqual(childA);
-      expect(a.reports.at(-1)).toMatchObject({ note: "a succeeded", session: childA, by: { id: "reviewer@1" } });
+      expect(a.reports.at(-1)).toMatchObject({ note: "a succeeded", session: childA, by: { id: "reviewer" } });
       // The child's attempt is on its own step, bound to its run, and settled when it ended.
       expect(a.attempts).toHaveLength(1);
       // Handing the step over moved authority (generation 2); the child's attempt is opened on that generation.

@@ -10,7 +10,7 @@ import { assertReady, isRuntimeReady } from "./runtime-support.js";
 import { sessionRecovery } from "./session-recovery.js";
 import { sessionSurface } from "./session-surface.js";
 import { PROBE_MAX_TOKENS, PROBE_PROMPT } from "../../model/core/index.js";
-import { type ExactRef, createPrologueError, mintRef } from "../../kernel/core/index.js";
+import { type ExactRef, createPrologueError } from "../../kernel/core/index.js";
 import { assertAssembled, assertSlotReady } from "../../runtime/core/index.js";
 import type {
   CredentialWriteInput,
@@ -180,7 +180,7 @@ export function runtimeSessions(scope: Pick<
       const found = skills
         .catalog({ capabilities: available })
         .entries.find((entry) => entry.id === name);
-      return found === undefined ? undefined : mintRef("skill", `${found.id}@${String(found.version)}`);
+      return found?.ref;
     },
     providedExecutorNames,
     sessionPacks,

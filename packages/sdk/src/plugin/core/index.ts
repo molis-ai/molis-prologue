@@ -14,6 +14,7 @@ export {
   type ValidatedManifest,
 } from "./manifest.js";
 export {
+  assertPackageSource,
   createPluginInstaller,
   type DomainRegistrar,
   type FetchedPlugin,

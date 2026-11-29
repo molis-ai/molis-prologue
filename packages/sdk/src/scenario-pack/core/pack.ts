@@ -1,6 +1,6 @@
 import { createPrologueError, isPackageIdentity, type PackageSource } from "../../kernel/core/index.js";
 import type { MemoryScope } from "../../memory/core/index.js";
-import type { ContributedTool, PluginPermissions } from "../../plugin/core/index.js";
+import { assertPackageSource, type ContributedTool, type PluginPermissions } from "../../plugin/core/index.js";
 import { SYSTEM_TOOL_NAMES, type ToolCatalog, type ToolRegistration } from "../../tool/core/index.js";
 
 /**
@@ -168,6 +168,17 @@ export function resolvePackConfig(input: {
 export function validatePack(pack: ScenarioPack): void {
   if (!isPackageIdentity(pack.id)) {
     throw createPrologueError("SCENARIO_PACK_INVALID", "A scenario pack needs a non-empty id.");
+  }
+  if (pack.source !== undefined) {
+    try {
+      // 会注入参数或跑命令的 git 来源不收，和 Plugin 安装同一条（`assertPackageSource`）。
+      assertPackageSource(pack.source);
+    } catch (error) {
+      throw createPrologueError(
+        "SCENARIO_PACK_INVALID",
+        `That pack's source is not allowed: ${(error as { safeMessage?: string } | undefined)?.safeMessage ?? ""}`,
+      );
+    }
   }
   const tools = pack.tools ?? [];
   const marked = tools.filter((tool) => tool.afterWriteCheck === true).map((tool) => `"${tool.registration.name}"`);

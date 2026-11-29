@@ -55,17 +55,16 @@ export interface HandoffReceipt {
 /**
  * 角色登记表这一侧要回答的那两件事。**装配根接上。**
  *
- * `freeze` 那一步顺带做完绑定预检——这一册不重写一遍那套判据，
- * 重写就会有两份，而它们迟早不一样。
+ * `freeze` 冻的是这一刻表上**最新**那份档案（偏好与天花板求交）——这一册
+ * 不重写一遍那套判据，重写就会有两份，而它们迟早不一样。
  */
 export interface HandoffCharacters {
-  /** 这个角色还在、还没停用吗。 */
+  /** 这个角色还在表上吗（档案没有停用态，注销了就是不在）。 */
   usable(ref: ExactRef<"character">): boolean;
-  /** 冻一份给这次接管用。**预检不过就抛。** */
+  /** 冻一份给这次接管用：偏好和天花板求交，落空的不冻进来。 */
   freeze(input: {
     readonly ref: ExactRef<"character">;
     readonly ceilingTools: readonly string[];
-    readonly knownTools?: readonly string[];
     readonly ceilingSandbox: "read-only" | "workspace-write" | "danger-full-access";
     readonly checks?: BindingChecks;
   }): FrozenCharacter;
@@ -92,9 +91,8 @@ function assertFilterKnown(filter: HistoryFilter | undefined): readonly HistoryF
 /**
  * 准备一次接管。
  *
- * 顺序刻意：**先核目标在不在、再核绑定，最后才冻。** 反过来的话，
- * 一次指向已停用角色的接管会先跑完整套绑定预检——那几次检查里有
- * 要问登记表、问连接表的，白问一遍。
+ * 顺序刻意：**先核目标在不在、再冻。** 冻的时候新角色的偏好和这一跑
+ * 的天花板求交——接管从不扩权，落空的偏好也不让接管失败。
  *
  * **失败就是拒绝接管，原角色继续**——不是把 Run 弄死。所以这个函数
  * 只抛，不改任何状态：调用方接住就接着用原来那份冻结配置。
@@ -105,8 +103,6 @@ export function prepareHandoff(input: {
   readonly characters: HandoffCharacters;
   /** 这一次 Run 的天花板。**接管不扩权**——新角色同样只能收紧。 */
   readonly ceilingTools: readonly string[];
-  /** 这台 Runtime 上存在的工具名：新角色档案里点的、根本不存在的名字滤掉，不算扩权。 */
-  readonly knownTools?: readonly string[];
   readonly ceilingSandbox: "read-only" | "workspace-write" | "danger-full-access";
   readonly filter?: HistoryFilter;
   readonly checks?: BindingChecks;
@@ -124,7 +120,7 @@ export function prepareHandoff(input: {
     );
   }
   if (!input.characters.usable(input.to)) {
-    // 目标不存在或已停用 → **整次拒绝**。
+    // 目标不在表上 → **整次拒绝**，原角色接着跑。
     throw createPrologueError(
       "HANDOFF_TARGET_UNAVAILABLE",
       `Character ${input.to.id} is not available; the current character keeps going.`,
@@ -132,15 +128,11 @@ export function prepareHandoff(input: {
   }
   const dropped = assertFilterKnown(input.filter);
   /*
-   * 绑定预检走 `character/profile` 那一套。**全部可用才接管。**
-   *
-   * 预检不过时它抛，而这个函数不吞——吞掉的话，一次「缺 Skill 的
-   * 接管」会以「接管成功」的身份进事件账，新角色跑到那一步才炸。
+   * 冻结走 `character/profile` 那一套：偏好 ∩ 天花板 ∩ 可用，只收窄。
    */
   const frozen = input.characters.freeze({
     ref: input.to,
     ceilingTools: input.ceilingTools,
-    ...(input.knownTools === undefined ? {} : { knownTools: input.knownTools }),
     ceilingSandbox: input.ceilingSandbox,
     ...(input.checks === undefined ? {} : { checks: input.checks }),
   });

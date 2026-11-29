@@ -18,7 +18,7 @@ export const SKILL_TOOL_BLUEPRINTS: readonly SkillBlueprint[] = [
   {
     name: "find-skills",
     description:
-      "List the skills this run may use, by metadata only: id, version, what each is for, when to use it, " +
+      "List the skills this run may use, by metadata only: id, what each is for, when to use it, " +
       "and the tools it would use. The body is not included — read it with read-skill or run it with " +
       "invoke-skill. Nothing listed here widens this run's permissions.",
     parameters: {
@@ -36,12 +36,12 @@ export const SKILL_TOOL_BLUEPRINTS: readonly SkillBlueprint[] = [
   {
     name: "read-skill",
     description:
-      "Read one part of a registered skill at an exact version: its body, or one of its own references or " +
-      'scripts (part: "reference:<path>" or "script:<path>"). Only paths that skill registered can be read.',
+      "Read one part of a registered skill: its body, or one of its own references or scripts " +
+      '(part: the resource path, optionally prefixed like "reference:<path>"). Only paths that skill registered can be read.',
     parameters: {
       type: "object",
       properties: {
-        skill: { type: "string", description: "Exact skill reference, as id@version." },
+        skill: { type: "string", description: "The skill id." },
         part: { type: "string", description: "Omit for the body, or name one registered resource." },
       },
       required: ["skill"],

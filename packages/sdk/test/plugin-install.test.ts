@@ -117,6 +117,18 @@ describe("流水线：全程零执行 payload", () => {
 
 describe("来源：只是出处，不钉死、不分信任档", () => {
   it.each<[string, PackageSource]>([
+    ["会跑命令的传输", { kind: "git", repository: "ext::sh -c touch% /tmp/pwned", ref: "main" }],
+    ["参数注入的仓库", { kind: "git", repository: "--upload-pack=touch /tmp/pwned", ref: "main" }],
+    ["参数注入的引用", { kind: "git", repository: "https://git.acme.com/notes", ref: "--output=/tmp/x" }],
+    ["跳出仓库的子目录", { kind: "git", repository: "https://git.acme.com/notes", ref: "main", subdirectory: "../outside" }],
+  ])("**%s → 装不上,而且一个字节都没取**", async (_why, from) => {
+    const kit = bench();
+    const error = await failure(() => kit.installer.install({ source: { from } }));
+    expect(error.code).toBe("PLUGIN_INSTALL_FAILED");
+    expect(kit.fetches).toEqual([]);
+  });
+
+  it.each<[string, PackageSource]>([
     ["分支", { kind: "git", repository: "r", ref: "main" }],
     ["标签", { kind: "git", repository: "r", ref: "v1.2.0" }],
     ["短 SHA", { kind: "git", repository: "r", ref: "a1b2c3d" }],

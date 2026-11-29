@@ -67,14 +67,12 @@ async function running(input: {
   const refs = {
     planner: runtime.characters.create({
       id: "planner",
-      version: 1,
       name: "Planner",
       role: "writes the plan first",
       tools: ["write", "hand-off"],
     }).ref,
     builder: runtime.characters.create({
       id: "builder",
-      version: 1,
       name: "Builder",
       role: "changes the code",
       // **`read` 是它真的要用的那一样**：改已有文件先得读过当前这一版，
@@ -85,14 +83,12 @@ async function running(input: {
     }).ref,
     reviewer: runtime.characters.create({
       id: "reviewer",
-      version: 1,
       name: "Reviewer",
       role: "checks the change",
       tools: ["write"],
     }).ref,
   };
   for (const ref of Object.values(refs)) {
-    runtime.characters.publish(ref);
   }
 
   const cred = await runtime.credentials.write({
@@ -159,11 +155,11 @@ describe("一次审批说得出是谁在要", () => {
       script: {
         turns: [
           callTool("c1", "write", { path: "plan.md", text: "1. do it\n" }),
-          callTool("c2", "hand-off", { character: "builder@1", why: "code it" }),
+          callTool("c2", "hand-off", { character: "builder", why: "code it" }),
           // 改已有文件要先读过当前这一版，而那道检查排在问人之前。
           callTool("c3", "read", { path: "a.ts" }),
           callTool("c4", "write", { path: "a.ts", text: "export const a = 2;\n" }),
-          callTool("c5", "hand-off", { character: "reviewer@1", why: "check it" }),
+          callTool("c5", "hand-off", { character: "reviewer", why: "check it" }),
           callTool("c6", "write", { path: "notes.md", text: "looks fine\n" }),
           say("done"),
         ],
@@ -172,14 +168,14 @@ describe("一次审批说得出是谁在要", () => {
     expect(end?.type).toBe("completed");
     expect(asked.map((one) => one.character)).toEqual([
       // Planner 写计划。
-      "planner@1",
+      "planner",
       // **交出去这一笔仍是 Planner 要的**：换人在它之后。
-      "planner@1",
+      "planner",
       // 换完了，接着写的是 Builder。
-      "builder@1",
-      "builder@1",
+      "builder",
+      "builder",
       // 再换一次。
-      "reviewer@1",
+      "reviewer",
     ]);
   });
 
@@ -227,12 +223,10 @@ async function stand(host: ReturnType<typeof createMemoryHost>) {
   });
   const reviewer = runtime.characters.create({
     id: "reviewer",
-    version: 1,
     name: "Reviewer",
     role: "checks the change",
     tools: ["write"],
   });
-  runtime.characters.publish(reviewer.ref);
   const cred = await runtime.credentials.write({
     label: "k",
     secret: { plaintext: new TextEncoder().encode("sk-x") },
@@ -257,7 +251,7 @@ describe("父 Run 的事件流之外，那笔待批也说得出是谁在要", ()
             instruction: "check a.ts",
             idempotencyKey: "k1",
             tools: ["write"],
-            character: "reviewer@1",
+            character: "reviewer",
           }),
           // 二、孩子这一轮：它要写一笔，于是停在等人上。
           callTool("c2", "write", { path: "notes.md", text: "looks fine\n" }),
@@ -272,7 +266,7 @@ describe("父 Run 的事件流之外，那笔待批也说得出是谁在要", ()
     const { runtime, cred, grant } = await stand(host);
 
     const seen: ModelEvent[] = [];
-    // 父亲**不绑档案**：这样「reviewer@1」只可能是孩子那边写上去的。
+    // 父亲**不绑档案**：这样「reviewer」只可能是孩子那边写上去的。
     const { run } = await runtime.startAgentRun({
       ...(await bound(runtime)),
       rootRef: grant.ref,
@@ -305,9 +299,9 @@ describe("父 Run 的事件流之外，那笔待批也说得出是谁在要", ()
     // 孩子那笔只在账上找得到。**这就是这一条的意思。**
     const mine = await until(async () => {
       const open = await runtime.restorePendings();
-      return open.find((one) => one.origin?.character === "reviewer@1");
+      return open.find((one) => one.origin?.character === "reviewer");
     });
-    expect(mine.origin?.character).toBe("reviewer@1");
+    expect(mine.origin?.character).toBe("reviewer");
     // 也说得出是哪一次 Run 要的，而那一次不是父亲这一次。
     expect(mine.origin?.run).toBeDefined();
     expect(mine.origin?.run).not.toBe(run.ref.id);
@@ -360,7 +354,7 @@ describe("父 Run 的事件流之外，那笔待批也说得出是谁在要", ()
         }
       });
     });
-    expect(asked.character).toBe("reviewer@1");
+    expect(asked.character).toBe("reviewer");
 
     /*
      * **换一个 Runtime，同一台 Host**——那就是这一册说的「重启」。
@@ -379,12 +373,12 @@ describe("父 Run 的事件流之外，那笔待批也说得出是谁在要", ()
     });
     const back = await second.restorePendings();
     const same = back.find((one) => one.ref.id === asked.pendingRef.id);
-    expect(same?.origin?.character).toBe("reviewer@1");
+    expect(same?.origin?.character).toBe("reviewer");
     expect(same?.origin?.run).toBe(run.ref.id);
 
     // 盘点那条路上也看得见——App 重启后拿的就是这一份。
     const work = await second.listOpenWork();
     const listed = work.items.find((one) => one.id === asked.pendingRef.id);
-    expect(listed?.origin.character).toBe("reviewer@1");
+    expect(listed?.origin.character).toBe("reviewer");
   });
 });

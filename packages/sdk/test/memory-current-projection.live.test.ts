@@ -66,8 +66,7 @@ async function fixture(options: { rounds?: number; compact?: boolean; expires?: 
     tools: [{ executor: "app", registration: { name: "edit-memory", description: "Perform a trusted App memory action", effectKind: "safe-read", gate: "broker", timeoutMs: 10_000, startsEarly: false,
       parameters: { type: "object", properties: { turn: { type: "integer" } }, required: ["turn"], additionalProperties: false } } }] };
   const session = await runtime.sessions.create({ pack, executors: { app: async (call) => { await ready.wait; return onTool((call.args as { turn: number }).turn, memory); } } });
-  const reader = runtime.characters.create({ id: "reader", version: 1, name: "Reader", role: "Use approved context", tools: ["edit-memory"], memoryPolicy: { recall: true, write: false } });
-  runtime.characters.publish(reader.ref);
+  const reader = runtime.characters.create({ id: "reader", name: "Reader", role: "Use approved context", tools: ["edit-memory"], memoryPolicy: { recall: true, write: false } });
   const credentialRef = (await runtime.credentials.write({ label: "local", secret: { plaintext: new TextEncoder().encode("synthetic") } })).ref;
   return { runtime, entries, requests, compacted, inGrant, continueGrant,
     revoke() { allow = false; }, denyUpdated() { denyUpdated = true; }, expire() { wallTime += 1001; }, hold() { holdGrant = true; }, get grantHeld() { return grantHeld; },

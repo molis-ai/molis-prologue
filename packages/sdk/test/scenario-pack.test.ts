@@ -100,6 +100,14 @@ describe("来源只是出处，权限不用抄", () => {
     expect(() => validatePack(pack({ source }))).not.toThrow();
   });
 
+  it("**会注入参数或跑命令的 git 来源 → 拒**，和 Plugin 安装同一条", () => {
+    const error = fail(() => validatePack(pack({ source: { kind: "git", repository: "ext::sh -c id", ref: "main" } })));
+    expect(error.code).toBe("SCENARIO_PACK_INVALID");
+    expect(fail(() => validatePack(pack({ source: { kind: "git", repository: "r", ref: "--upload-pack=x" } }))).code).toBe(
+      "SCENARIO_PACK_INVALID",
+    );
+  });
+
   it("**贡献的工具不必在权限里再写一遍**（同作用域默认放行）", () => {
     const one = OFFICIAL_CODING_PACK.tools![0]!;
     expect(() => validatePack(pack({ tools: [one] }))).not.toThrow();

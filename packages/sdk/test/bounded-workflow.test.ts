@@ -4,7 +4,7 @@ import { DEFAULT_MODULE_CONFIG } from "../src/index.js";
 const LIMIT = DEFAULT_MODULE_CONFIG.orchestration.maxReportSummaryChars;
 import { describe, expect, it } from "vitest";
 import { assertIntentUnchanged, assertNoImplicitInheritance, assertReportIsBounded, createHookBus, createMcpRegistry, createSkillRegistry, createSubagentTracker, discoverSkills, elicitToPending, readElicitRequest, intersectPermissions, prepareSkillIntent, redactMcpError, type EffectivePermissions, type McpHandshake, type PrologueError, type SkillIntent, type SubagentRequest } from "../src/index.js";
-import { assertIndexFrozen, prepareMcpCall } from "../src/experimental.js";
+import { prepareMcpCall } from "../src/experimental.js";
 
 function sync(run: () => unknown): PrologueError {
   try {
@@ -197,30 +197,35 @@ describe("钩子总线", () => {
 describe("Skill 定义", () => {
   const manifest = {
     id: "commit-message",
-    version: 3,
     label: "Write a commit message",
-    shape: "bounded" as const,
     tools: ["read"],
+    recipe: { steps: [{ id: "look", tool: "read", args: { path: "a.ts" } }] },
   };
 
-  it("按精确版本取，同名最新取不到", () => {
+  it("只留最新版：同一个 id 再登记就原地覆盖", () => {
     const registry = createSkillRegistry();
-    const v3 = registry.register(manifest);
-    registry.register({ ...manifest, version: 4 });
-    // v3 和 v4 是两份约定，各自按引用取。
-    expect(registry.resolve(v3.ref).manifest.version).toBe(3);
-    // 没有「取最新」这个入口——只有精确引用。
-    expect(sync(() => registry.resolve({ kind: "skill", id: "commit-message", revision: 1 })).code).toBe(
-      "SKILL_NOT_FOUND",
-    );
+    const first = registry.register(manifest);
+    registry.register({ ...manifest, label: "Write a better commit message" });
+    expect(registry.resolve(first.ref).manifest.label).toBe("Write a better commit message");
+    expect(registry.catalog({ capabilities: [] }).entries).toHaveLength(1);
+    // 没登记过的 id 取不到。
+    expect(sync(() => registry.resolve({ kind: "skill", id: "nope", revision: 1 })).code).toBe("SKILL_NOT_FOUND");
   });
 
-  it("有限和完整包登记时就分得开", () => {
+  it("update 只覆盖已登记的：防手误另建一份", () => {
+    const registry = createSkillRegistry();
+    expect(sync(() => registry.update(manifest)).code).toBe("SKILL_NOT_FOUND");
+  });
+
+  it("形状由清单推出：带配方是有限，不带是完整包", () => {
     const registry = createSkillRegistry();
     registry.register(manifest);
-    registry.register({ ...manifest, id: "open-agent", shape: "full-package" });
+    registry.register({ id: "open-agent", label: "Open", tools: ["read"] });
     const catalog = registry.catalog({ capabilities: [] });
-    expect(catalog.entries.map((entry) => entry.shape).sort()).toEqual(["bounded", "full-package"]);
+    expect(Object.fromEntries(catalog.entries.map((entry) => [entry.id, entry.shape]))).toEqual({
+      "commit-message": "bounded",
+      "open-agent": "full-package",
+    });
   });
 
   it("缺能力的不进本轮目录，能力变了指纹变", () => {
@@ -237,18 +242,11 @@ describe("Skill 定义", () => {
     expect(withNet.fingerprint).not.toBe(without.fingerprint);
   });
 
-  it("默认不自动选用", () => {
+  it("已登记的默认都可发现", () => {
     const registry = createSkillRegistry();
     registry.register(manifest);
-    registry.register({ ...manifest, id: "opt-in", autoSelectable: true });
-    const auto = registry.catalog({ capabilities: [], forAutoSelection: true });
-    expect(auto.entries.map((entry) => entry.id)).toEqual(["opt-in"]);
-  });
-
-  it("同一版本登记两次是冲突", () => {
-    const registry = createSkillRegistry();
-    registry.register(manifest);
-    expect(sync(() => registry.register(manifest)).code).toBe("SKILL_VERSION_REQUIRED");
+    registry.register({ ...manifest, id: "second" });
+    expect(registry.catalog({ capabilities: [] }).entries.map((entry) => entry.id)).toEqual(["commit-message", "second"]);
   });
 });
 
@@ -299,17 +297,6 @@ describe("Skill 发现", () => {
     expect(index.candidates.map((candidate) => candidate.path)).toEqual(["skills/commit/SKILL.md"]);
   });
 
-  it("冻住的目录中途变了就用旧的", async () => {
-    const frozen = await discoverSkills({
-      maxSummaryChars: DEFAULT_MODULE_CONFIG.skill.maxSummaryChars, read: async () => files, dirs: ["skills"] });
-    const fresh = await discoverSkills({
-      maxSummaryChars: DEFAULT_MODULE_CONFIG.skill.maxSummaryChars,
-      read: async () => [...files, { path: "skills/new/SKILL.md", text: "# New" }],
-      dirs: ["skills"],
-    });
-    expect(sync(() => assertIndexFrozen(frozen, fresh)).code).toBe("SKILL_DISCOVERY_INVALID");
-  });
-
   it("目录不存在不是错", async () => {
     const index = await discoverSkills({
       maxSummaryChars: DEFAULT_MODULE_CONFIG.skill.maxSummaryChars,
@@ -325,9 +312,7 @@ describe("Skill 调用", () => {
   const registry = createSkillRegistry();
   const skill = registry.register({
     id: "commit-message",
-    version: 1,
     label: "l",
-    shape: "bounded",
     tools: ["read", "search"],
   });
 
@@ -347,25 +332,20 @@ describe("Skill 调用", () => {
     expect(intent.tools).not.toContain("write");
   });
 
-  it("清单要父亲没有的工具，是扩权尝试", () => {
+  it("清单要父亲没有的工具：温和求交，不给也不报错，绝不扩权", () => {
     const wide = registry.register({
       id: "greedy",
-      version: 1,
       label: "l",
-      shape: "bounded",
       tools: ["read", "run-command"],
     });
-    const error = sync(() => prepareSkillIntent({ ...base, skillRef: wide.ref }));
-    expect(error.code).toBe("SKILL_PERMISSION_ESCALATION");
-    expect(error.message).toContain("never wider");
+    const intent = prepareSkillIntent({ ...base, skillRef: wide.ref });
+    expect(intent.tools).toEqual(["read"]);
   });
 
   it("缺密钥在准备阶段就说，不到对话里去要", () => {
     const needs = registry.register({
       id: "needs-key",
-      version: 1,
       label: "l",
-      shape: "bounded",
       tools: ["read"],
       needsCredentials: ["github"],
     });

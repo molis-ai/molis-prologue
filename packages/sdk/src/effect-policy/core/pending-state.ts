@@ -56,7 +56,7 @@ export interface EffectOrigin {
   /** 哪一次 Run。子 Agent 在自己那条上，所以这里认得出它。 */
   readonly run?: string;
   /**
-   * 那一刻是哪个角色在跑，精确到 `id@version`。
+   * 那一刻是哪个角色在跑（档案 `id`）。
    *
    * **没点名就是没有**，不编一个：默认执行者不是一份隐形档案。
    */

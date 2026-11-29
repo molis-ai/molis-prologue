@@ -48,7 +48,7 @@ describe("场景包的舰队落成档案", () => {
     expect([...(roster?.byRole.keys() ?? [])]).toEqual(["planner", "implementer", "reviewer"]);
     // 真的在档案表上，不是一个凭空的引用。
     for (const ref of roster?.byRole.values() ?? []) {
-      expect(runtime.characters.resolve(ref).state).toBe("published");
+      expect(runtime.characters.resolve(ref).ref).toEqual(ref);
     }
     await runtime.shutdown();
   });

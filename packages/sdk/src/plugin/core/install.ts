@@ -1,4 +1,5 @@
 import { createPrologueError, type PackageSource } from "../../kernel/core/index.js";
+import { assertSkillSource } from "../../skill/core/index.js";
 import {
   bindManifest,
   validateManifest,
@@ -25,6 +26,25 @@ import {
  * **失败不得半启用。** 各域登记要么全成，要么一个都不留：登记了一半的
  * Skill 在目录上看得见，调用时才发现它半个身子在外面。
  */
+
+/**
+ * 一个包来源能不能用。插件、场景包共用；git 来源**借 Skill 那一册那条来源规则**（`assertSkillSource`：
+ * 只拒参数注入与会跑命令的传输，任意分支 / 标签 / 提交都收），不在这里另写一遍——两处各写一份的话，
+ * 放松了其中一处，另一处会安静地继续严着。`inline` 不取包，没有要核的。
+ */
+export function assertPackageSource(source: PackageSource): void {
+  if (source.kind === "inline") return;
+  assertSkillSource(
+    source.kind === "directory"
+      ? source
+      : {
+          kind: "git",
+          repository: source.repository,
+          commit: source.ref,
+          ...(source.subdirectory === undefined ? {} : { subdirectory: source.subdirectory }),
+        },
+  );
+}
 
 export type InstallState =
   /** 拿到了，还没启用。 */
@@ -179,6 +199,16 @@ export function createPluginInstaller(deps: InstallDeps): PluginInstaller {
    */
   const installer: PluginInstaller = {
     async install(request): Promise<InstalledPlugin> {
+      try {
+        // 判在取包之前：会注入参数或跑命令的 git 来源一个字节都不取（见 `assertPackageSource`）。
+        assertPackageSource(request.source.from);
+      } catch (error) {
+        // 码换成这一册的，理由原样带过来——两样都要，缺一个就不好查。
+        throw createPrologueError(
+          "PLUGIN_INSTALL_FAILED",
+          `That plugin source is not allowed: ${(error as { safeMessage?: string } | undefined)?.safeMessage ?? ""}`,
+        );
+      }
       if (request.cancelled?.() === true) {
         // 开始之前就放弃：**一个字节都没取**，也没有半包要卸。
         throw createPrologueError("CANCELLED", "That install was cancelled before anything was fetched.");

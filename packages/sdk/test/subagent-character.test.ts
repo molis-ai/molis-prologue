@@ -98,12 +98,10 @@ async function dispatch(input: {
   });
   const made = runtime.characters.create({
     id: "reviewer",
-    version: 1,
     name: "Reviewer",
     role: "reads and comments, never writes",
     ...(input.characterTools === undefined ? {} : { tools: [...input.characterTools] }),
   });
-  runtime.characters.publish(made.ref);
 
   const cred = await runtime.credentials.write({
     label: "k",
@@ -149,7 +147,7 @@ async function dispatch(input: {
 
 describe("派出去的子 Agent 能点名一个角色", () => {
   it("**点了名，那个孩子的提示里就是这份角色——父亲的里没有**", async () => {
-    const { bodies, terminal } = await dispatch({ character: "reviewer@1" });
+    const { bodies, terminal } = await dispatch({ character: "reviewer" });
     expect(terminal?.type).toBe("completed");
     /*
      * 三次请求：父亲派出那次、孩子那次、父亲收尾那次。
@@ -176,12 +174,12 @@ describe("派出去的子 Agent 能点名一个角色", () => {
   });
 
   it("**回报里说得出这活是谁干的**", async () => {
-    const { toolResults } = await dispatch({ character: "reviewer@1" });
+    const { toolResults } = await dispatch({ character: "reviewer" });
     /*
      * 派三个不同角色出去，回来得分得清谁是谁——都写「一个子 Agent
      * 完成了」的话，父亲手上那几份摘要长得一样。
      */
-    expect(toolResults).toContain("subagent reviewer@1 completed");
+    expect(toolResults).toContain("subagent reviewer completed");
     expect(toolResults).toContain("looked around");
   });
 
@@ -193,13 +191,13 @@ describe("派出去的子 Agent 能点名一个角色", () => {
      * 再选一次。不收的话，「点一个角色」就只是换了句自我介绍。
      */
     const { bodies, terminal, toolResults } = await dispatch({
-      character: "reviewer@1",
+      character: "reviewer",
       characterTools: ["read"],
       tools: ["read", "write"],
       parentTools: ["read", "write", "dispatch-subagent"],
     });
     expect(terminal?.type).toBe("completed");
-    expect(toolResults).toContain("subagent reviewer@1 completed");
+    expect(toolResults).toContain("subagent reviewer completed");
     // The dispatcher also gives the child the two board tools for the step it holds; the role narrows everything else.
     expect(toolNamesIn(bodies[1] ?? "")).toEqual(["read", "board-read", "board-report"]);
   });
@@ -212,33 +210,31 @@ describe("派出去的子 Agent 能点名一个角色", () => {
      * 模型只是在名单里漏写一个，就要重派、再审一次。
      */
     const { bodies, terminal, toolResults } = await dispatch({
-      character: "reviewer@1",
+      character: "reviewer",
       characterTools: ["read", "write"],
       tools: ["read"],
       parentTools: ["read", "write", "dispatch-subagent"],
     });
     expect(terminal?.type).toBe("completed");
-    expect(toolResults).toContain("subagent reviewer@1 completed");
+    expect(toolResults).toContain("subagent reviewer completed");
     expect(toolNamesIn(bodies[1] ?? "")).toEqual(["read", "write", "board-read", "board-report"]);
   });
 
-  it("**档案要的工具父亲没有：整次派出失败，那个孩子一次都没上线**", async () => {
+  it("**档案要的工具父亲没有：孩子照样上线，只是拿不到那一件**", async () => {
     /*
-     * 孩子永远拿不到父亲没有的东西。档案要 `write`，而父亲这一次没开 `write`：这是扩权尝试，
-     * 不是「尽力给一部分」。
+     * 孩子永远拿不到父亲没有的东西。档案要 `write`，而父亲这一次没开 `write`：档案偏好
+     * 和父亲的天花板求交，孩子只拿到 `read`——不扩权，也不因偏好落空整次失败。
      */
     const { bodies, terminal, toolResults } = await dispatch({
-      character: "reviewer@1",
+      character: "reviewer",
       characterTools: ["read", "write"],
       tools: ["read"],
       parentTools: ["read", "dispatch-subagent"],
     });
-    // 父亲自己没死：拒绝一次派出不等于把这条 Run 弄坏。
     expect(terminal?.type).toBe("completed");
-    expect(toolResults).toContain("CHARACTER_ESCALATION");
-    expect(toolResults).toContain("write");
-    // **孩子一次都没上线**：父亲派出那次加上收尾那次，一共两次。
-    expect(bodies).toHaveLength(2);
+    expect(toolResults).toContain("subagent reviewer completed");
+    expect(toolNamesIn(bodies[1] ?? "")).not.toContain("write");
+    expect(toolNamesIn(bodies[1] ?? "")).toContain("read");
   });
 
   it("**点名角色、tools 写 []：孩子拿到的是档案声明的工具，名单写什么都一样**", async () => {
@@ -247,13 +243,13 @@ describe("派出去的子 Agent 能点名一个角色", () => {
      * 名单是空的，孩子照样拿到档案里、父亲也有的 `read` 和 `write`。
      */
     const { bodies, terminal, toolResults } = await dispatch({
-      character: "reviewer@1",
+      character: "reviewer",
       characterTools: ["read", "write"],
       tools: [],
       parentTools: ["read", "write", "dispatch-subagent"],
     });
     expect(terminal?.type).toBe("completed");
-    expect(toolResults).toContain("subagent reviewer@1 completed");
+    expect(toolResults).toContain("subagent reviewer completed");
     expect(toolNamesIn(bodies[1] ?? "")).toEqual(["read", "write", "board-read", "board-report"]);
   });
 
@@ -271,25 +267,20 @@ describe("派出去的子 Agent 能点名一个角色", () => {
     expect([...toolNamesIn(bodies[1] ?? "")].sort()).toEqual(["board-read", "board-report"]);
   });
 
-  it("**只给名字不给版本：失败，且说得出没有「同名最新」**", async () => {
-    /*
-     * 按名字取最新会让同一句派出在档案改版之后悄悄换一份人格，而人
-     * 当初点头点的是那一版。
-     */
+  it("**按 id 点名就派得出去**：档案只有最新版", async () => {
     const { toolResults } = await dispatch({ character: "reviewer" });
-    expect(toolResults).toContain("latest by name");
+    expect(toolResults).toContain("subagent reviewer completed");
   });
 
-  it("**点了登记过的角色却写错版本：审查之前就拒，并说出现有的版本**", async () => {
-    const { toolResults, bodies } = await dispatch({ character: "reviewer@2" });
+  it("**点错名字：审查之前就拒，并说出现有的角色**", async () => {
+    const { toolResults, bodies } = await dispatch({ character: "reviewr" });
     expect(toolResults).toContain("CHARACTER_NOT_FOUND");
-    expect(toolResults).toContain("reviewer@2");
-    expect(toolResults).toContain("use one of: reviewer@1. Nothing was dispatched.");
+    expect(toolResults).toContain("use one of: reviewer. Nothing was dispatched.");
     expect(bodies).toHaveLength(2);
   });
 
   it("**点了一个没登记的角色：派不出去，而且孩子没上线**", async () => {
-    const { toolResults, bodies } = await dispatch({ character: "ghost@1" });
+    const { toolResults, bodies } = await dispatch({ character: "ghost" });
     expect(toolResults).toContain("CHARACTER_NOT_FOUND");
     expect(toolResults).not.toContain("completed");
     /*
@@ -311,7 +302,7 @@ describe("登记表上认得出谁在干活", () => {
           instruction: "look around",
           idempotencyKey: "k1",
           tools: [],
-          character: "reviewer@1",
+          character: "reviewer",
         }),
       },
       probe,
@@ -326,11 +317,9 @@ describe("登记表上认得出谁在干活", () => {
     });
     const made = runtime.characters.create({
       id: "reviewer",
-      version: 1,
       name: "Reviewer",
       role: "reads and comments, never writes",
     });
-    runtime.characters.publish(made.ref);
     const cred = await runtime.credentials.write({
       label: "k",
       secret: { plaintext: new TextEncoder().encode("sk-x") },

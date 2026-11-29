@@ -18,9 +18,10 @@
 | [`plugin/`](../plugin/README.md) | **一包声明**：技能、钩子、工具、MCP 的引用 + 权限说明 | 各域自己去登记（这一册只递过去，不替它们登记） |
 | [`scenario-pack/`](../scenario-pack/README.md) | **一套专业剖面**：舰队、计划配置、按模块的配置、贡献的工具 | 换掉这套 SDK 的默认剖面（但换不掉硬边界和地板） |
 
-**插件和场景包已经共用一套身份和来源**（`kernel` 的 `isPackageIdentity` 与 `PackageSource`：唯一 `id`、没有版本号、
-`inline` / `directory` / `git` 任意 ref，只是出处、不分信任档）。技能安装这一册还在用自己的 `SkillSource` 与
-`assertPinnedSource`（本机目录或完整 40 位提交），等技能去版本那一刀改成同一个 `PackageSource`。
+**「来源说明符要安全」这条规矩三册共用一份**（`skill/core/install.ts` 的
+`assertSkillSource`）：本机目录，或者 git 仓库加任意引用（提交、分支、标签、
+短 SHA）；只拒会变成 git 参数注入或会跑命令的传输。各写一份的话，放松了其中
+一处，另外两处会安静地继续严着。
 
 ## 不拥有
 
@@ -29,8 +30,9 @@
 ## 可配与可换
 
 - **槽（可换执行逻辑）：** 无。这个模块没有第二家 App 一定要换的执行逻辑。
-- **可配（`config.<模块>`）：** `config.skill.maxSummaryChars`（默认 200）、`config.skill.autoSelect`（**默认关**——开着等于替 App 决定「模型可以自己找活干」）。「装多少个」还没有上限，等本模块推进时定。
-- **不可配（硬边界）：** 技能改不掉工具闭集；权限岛 ⊆ 父亲 ∩ Host ∩ 策略；正文里的参数按 JSON 字面量填，不按原样拼。
+- **可配（`config.<模块>`）：** `config.skill.maxSummaryChars`（默认 200）、`config.skill.maxBodyChars`（调用时正文上限，默认 `DEFAULT_MAX_SKILL_BODY_CHARS` = 100 000）、`config.skill.autoSelect`（**默认关**——只管要不要把目录预先摆进提示；`find-skills` / `read-skill` 一直可用）。
+- **不可配（硬边界）：** 技能改不掉工具闭集；权限岛 = 清单 ∩ 父亲 ∩ Host，只收窄（温和求交，不报错）；schema 声明了 `properties` 时只填声明过的参数名；取包每条 git 命令都带 `SAFE_GIT_FLAGS`（`core.hooksPath=/dev/null`、子模块与 LFS 过滤器关闭、`protocol.allow=never` 只开 https / ssh / 人点名的本地路径、凭据助手清空、`core.sshCommand=ssh`），环境只透传 `PATH` 与代理变量——不给 `HOME` / `XDG_CONFIG_HOME`（用户级 git 配置进不来），也不给任何 `GIT_*`；Host 还会按硬名单剥掉 `SSH_AUTH_SOCK`、`LD_*` / `DYLD_*`、`NODE_OPTIONS`、`GITHUB_*` 与各种 `*_TOKEN`。**私有 Skill 仓库只能走 HTTPS（凭据由 App 提供），不支持 SSH agent 认证**；认证失败时错误消息会这样说。git 自己连网、不经 Host 出网通道，所以 `createGitSkillFetcher({ egress })` 在起 git 之前用 Host 那同一把地址判断（`assertResolvedAddressesArePublic`）核主机：私网、链路本地、云元数据拒，回环跟 App 给 Host 的回环开关走，名字解析出的所有地址都核；拒了就是 `NETWORK_TARGET_DENIED`，git 一次都不起。重定向关闭（`http.followRedirects=false`）。DNS 重绑定在这条路上钉不住（git 会自己再解析一次）。
+- **用户可调：** 谁能改哪份 Skill 归消费 App 的权限层（Work 的 `asset:edit:skill:<id>`），SDK 不设版本锁。
 
 判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**
 
@@ -40,9 +42,10 @@
 
 **已开工。** 现役文件按真实职责落在下面的落点里。
 
-- `core/definition.ts` — 有版本的登记。**按精确引用取，没有「取最新」这个入口**；有限 vs 完整包登记时就分得开；缺能力的不进本轮目录（列出来再说「用不了」等于让模型反复试一件做不到的事）；`autoSelectable` 默认关；注销只影响之后的解析，**进行中的 Run 握着派出时冻住的那一份**。`SkillRegistry.snapshot()` 提供包含嵌套参数、配方、工具需求和来源的隔离定义；composition 在启动时取一次，目录、绑定检查、调用和提醒共享它，后续根信任仍实时检查。
-- `core/discovery.ts` — 扫约定目录。**这个模块的入口只有一个「读文件」的 Port**，结构上就没有跑 payload 的可能——挡住「发现时把脚本跑一遍」最可靠的办法是不给它这个能力。目录只有名字和一句说明，正文经资源引用。本 Run 冻住。
-- `core/invoke.ts` — 准备意图 + 接受前复验指纹。**权限岛求交，只收窄**；清单要的比给得出的多算扩权尝试，不是「尽力给一部分」；缺密钥在准备阶段就说，**不到对话里去要**。
+- `core/definition.ts` — **只留最新版**的登记：身份就是唯一 `id`，同 `id` 再登记就原地覆盖、保存即生效；形状由 `recipe` 是否存在推出（有配方 = `bounded`）；`SkillResource.kind` 是可选自由标签；缺能力的不进本轮目录，其余全部可发现；注销或覆盖只影响之后的解析，**进行中的 Run 握着派出时冻住的那一份**。`SkillRegistry.snapshot()` 提供包含嵌套参数、配方、工具需求和来源的隔离定义；composition 在启动时取一次，目录、绑定检查、调用和提醒共享它，后续根信任仍实时检查。
+- `core/discovery.ts` — 扫约定目录。**这个模块的入口只有一个「读文件」的 Port**，结构上就没有跑 payload 的可能——挡住「发现时把脚本跑一遍」最可靠的办法是不给它这个能力。目录只有名字和一句说明，正文经资源引用。
+- `core/invoke.ts` — 准备意图 + 接受前复验指纹。**权限岛温和求交，只收窄**：清单里有、这一跑没有的工具就是不给；缺密钥在准备阶段就说，**不到对话里去要**。`fillSkillBody` 字符串原样填、其余按 JSON；有 schema 先校验、只认声明过的名字为占位；无 schema 也收参数，但只进 `$ARGUMENTS`。回执带 `contentFingerprint`，说清跑的是哪一份内容。
+- `core/install.ts` — 装包：来源说明符只守注入；扫描命中进安装结果的 `warnings`，不拒装。
 - `plugin/git.ts` — 默认取包器，经 `SkillFetchPort` 读取或派出所需 Host 操作；包公开 factory/type 的补充合同见 [skill-fetcher-entry.md](../../../../docs/slices/skill-fetcher-entry.md)。
 
 ## 旧实现做过什么（行为参考）
