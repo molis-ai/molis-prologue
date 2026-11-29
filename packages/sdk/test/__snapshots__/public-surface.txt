@@ -1,7 +1,7 @@
 # 公开入口导出的名字与种类（packages/sdk/test/public-surface.test.ts 生成）。
 # 变了要有意更新：pnpm exec vitest run packages/sdk/test/public-surface.test.ts -u
 
-== .  (src/index.ts, 1242 个) ==
+== .  (src/index.ts, 1240 个) ==
 type AcceptanceCheck
 type AcceptanceOutcome
 type AcceptanceRule
@@ -960,7 +960,6 @@ value DEFAULT_CODE_LIMITS
 value DEFAULT_CONTEXT_WINDOW_TOKENS
 value DEFAULT_DELIVERY_LIMITS
 value DEFAULT_DIAGNOSTIC_COMMANDS
-value DEFAULT_EXPORT_LIMITS
 value DEFAULT_EXTERNAL_LIMITS
 value DEFAULT_EXTRACT_LIMITS
 value DEFAULT_INGEST_LIMITS
@@ -1183,7 +1182,6 @@ value merge
 value microCompactObservations
 value migrateCollection
 value narrowestMatch
-value neutralizeFakeMarkers
 value openMcpHttp
 value openMcpStdio
 value packContext

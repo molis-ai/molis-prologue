@@ -26,8 +26,6 @@ export function redactSecrets(
   text: string,
   replacement = "[redacted]",
   options?: {
-    /** @deprecated No effect: identifier-shaped words are no longer treated as secrets. Callers drop it in their own slice. */
-    readonly includeGenericHints?: boolean;
     readonly keepSchemePrefix?: boolean;
   },
 ): { readonly text: string; readonly count: number } {
@@ -57,10 +55,6 @@ export function redactSecrets(
 export function redactRawPaths(
   text: string,
   replacement = "[redacted-path]",
-  _options?: {
-    /** @deprecated No effect: only real local absolute paths are redacted. Callers drop it in their own slice. */
-    readonly includeAnyMultiSegmentUnix?: boolean;
-  },
 ): { readonly text: string; readonly count: number } {
   let count = 0;
   const out = text.replace(new RegExp(SYSTEM_RAW_PATH_RE.source, SYSTEM_RAW_PATH_RE.flags), () => {
