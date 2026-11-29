@@ -31,7 +31,8 @@ function normalizeReferences(input: RecallQuery): readonly MemoryRecallReference
 export function normalizeRecall(input: RecallQuery): RecallQuery {
   plain(input, ["receiptId", "scopes", "readMode", "references", "text", "keywords", "filter", "exclude", "limits", "signal", "skip"]);
   if (typeof input.receiptId !== "string" || !input.receiptId.trim() || input.receiptId.length > 200) invalid("Memory recall needs a bounded receipt ID.");
-  if (!Array.isArray(input.scopes) || input.scopes.length === 0) invalid("Memory recall needs explicit scopes.");
+  // An empty list is a valid answer of "nowhere to look": recall returns none with zero I/O.
+  if (!Array.isArray(input.scopes)) invalid("Memory recall needs explicit scopes.");
   for (const scope of input.scopes) {
     plain(scope, ["scope", "owner"]);
     if (!["user", "app", "project", "session", "character"].includes(scope.scope) || typeof scope.owner !== "string" || !scope.owner.trim()) invalid("Memory recall needs valid scope owners.");

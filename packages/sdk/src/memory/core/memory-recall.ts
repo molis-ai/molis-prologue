@@ -180,6 +180,7 @@ export class MemoryRecall {
         cost: discloseRecallCost({ ...(reader?.cost ?? cost), elapsedMs: window?.elapsedMs ?? 0 }, visible), ...(errorCode === undefined ? {} : { errorCode }) });
     try {
       this.access.assertAvailable();
+      if (query.scopes.length === 0) return result("none", [], "end");
       const plan = this.access.readPlan(query.filter ?? {}, readMode);
       versions = { policyVersion: plan.policyVersion, taxonomyVersion: plan.taxonomyVersion };
       if (this.records.input.monotonicNow === undefined) return result("unavailable", [], "not-started", "RUNTIME_MODULE_UNAVAILABLE");
