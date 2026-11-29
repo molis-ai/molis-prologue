@@ -29,7 +29,7 @@ import { createHookBus, unavailableHookBus, type HookBus } from "../../hooks/cor
 import { createUsageLedger } from "../../model/core/index.js";
 import { readAllBytes } from "../../resource/core/index.js";
 import { redactAuditEntry, type AuditEntry, type AuditExporter } from "../../observability/core/index.js";
-import { mintRef, isPrologueError, type ExactRef, createPrologueError } from "../../kernel/core/index.js";
+import { isPrologueError, type ExactRef, createPrologueError } from "../../kernel/core/index.js";
 import { slotImpl } from "../../runtime/core/index.js";
 import type { EffectOrigin } from "../../effect-policy/core/index.js";
 
@@ -157,7 +157,7 @@ export function assembleHooksAndMcp(
       ? (slotImpl<HookBus>(assembly, input.slots, "hook-transport") ?? createHookBus())
       : unavailableHookBus(assembly.slots["hook-transport"].state);
   const skills = createSkillRegistry();
-  const mcpLifecycle = createMcpLifecycle((connectionId) => mcp.snapshotOf(mintRef("mcp-connection", connectionId)).tools);
+  const mcpLifecycle = createMcpLifecycle();
   const mcpShutdown = new AbortController();
   const mcp = createMcpRegistry({
     onInvalidate: (ref) => mcpLifecycle.revoke(ref.id),
@@ -260,7 +260,6 @@ export function assembleHooksAndMcp(
     readonly connection: string;
     readonly tool: string;
     readonly args: Readonly<Record<string, unknown>>;
-    readonly version: string;
     readonly abort?: ToolAbort;
     readonly signal?: AbortSignal;
   }): Promise<string> =>
@@ -268,7 +267,6 @@ export function assembleHooksAndMcp(
       connection: input.connection,
       tool: input.tool,
       args: input.args,
-      shapeFingerprint: input.version,
       ...(input.abort === undefined ? {} : { abort: input.abort }),
       ...(input.signal === undefined ? {} : { signal: input.signal }),
     });

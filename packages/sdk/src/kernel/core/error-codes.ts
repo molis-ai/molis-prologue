@@ -228,7 +228,6 @@ export type PrologueErrorCode =
   | "MCP_CALL_FAILED"
   | "MCP_NOT_CONNECTED"
   | "MCP_PROTOCOL_UNSUPPORTED"
-  | "MCP_SHAPE_DRIFTED"
   | "MCP_NOT_REATTACHED"
   /** 对方没有这一样能力。**不支持就是不支持**，不回空列表。 */
   | "MCP_CAPABILITY_UNSUPPORTED"
@@ -600,7 +599,6 @@ export const CODES: ReadonlySet<string> = new Set([
   "MCP_CALL_FAILED",
   "MCP_NOT_CONNECTED",
   "MCP_PROTOCOL_UNSUPPORTED",
-  "MCP_SHAPE_DRIFTED",
   "MCP_NOT_REATTACHED",
   "MCP_CAPABILITY_UNSUPPORTED",
   "MCP_RESOURCE_TOO_LARGE",

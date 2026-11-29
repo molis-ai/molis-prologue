@@ -75,7 +75,6 @@ export function typedAskUserParameters(types: readonly PendingQuestionType[], ki
           default: { type: "boolean", description: "Prefill this choice in the form. Not an answer." },
         },
         required: ["label"],
-        additionalProperties: false,
       },
     },
     multiple: { type: "boolean", description: "Allow more than one choice" + (has("reference") ? " or object" : "") + ". Default false." },
@@ -109,10 +108,9 @@ export function typedAskUserParameters(types: readonly PendingQuestionType[], ki
       questions: {
         type: "array",
         description: "Optional bounded questionnaire. Omit to ask free text.",
-        items: { type: "object", properties, required: ["prompt"], additionalProperties: false },
+        items: { type: "object", properties, required: ["prompt"] },
       },
     },
     required: ["why"],
-    additionalProperties: false,
   };
 }

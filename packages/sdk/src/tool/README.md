@@ -8,6 +8,8 @@
 
 工具的形状和一次工具调用：目录登记、参数核对、过门后执行、观察回灌、并行调度、系统工具闭集。
 
+参数核对只看 schema 声明了的：必填在不在、类型对不对。**没声明的键不拒，按白名单剥掉**：schema 列了 `properties` 且没把 `additionalProperties` 设成 `true` 或一份 schema，就只把声明了的键交给执行器（系统、App、插件、MCP 工具一视同仁；`board-wait` 的检查器参数同理）；没列 `properties` 或明说开放的，原样交。系统工具 schema 不带 `additionalProperties: false`。唯一拒的是改落点的键：落在工作区里的系统工具（`WORKSPACE_TOOL_NAMES`）没声明 `workspace` 却被点名时拒，不悄悄改落到这一跑自己的根上。
+
 ## 不拥有
 
 工具拿不到无限 Host 能力。`execute` 回调不是安全门。写入类工具的真正写入发生在过门之后。

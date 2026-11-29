@@ -41,7 +41,7 @@ it("real Node Host validates local structured output before terminal publication
     expect(failed.terminal).toMatchObject({ type: "failed", error: { code: "MODEL_STRUCTURED_INVALID" } });
     expect(failed.usage).toHaveLength(1);
     expect(requests).toBe(2);
-    await expect(start({ type: "string", pattern: "secret" } as unknown as JsonSchema)).rejects.toMatchObject({ code: "MODEL_STRUCTURED_UNSUPPORTED" });
+    await expect(start([] as unknown as JsonSchema)).rejects.toMatchObject({ code: "MODEL_STRUCTURED_UNSUPPORTED" });
     expect(requests).toBe(2);
     hold = true;
     const cancelled = await start(), controller = new AbortController();

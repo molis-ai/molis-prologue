@@ -484,7 +484,7 @@ describe("MCP 连接与请求生命周期", () => {
     expect(live.connection.id).toBe("live");
   }, 40_000);
 
-  it("跨重连保持旧 invoker，形状漂移在外发前拒绝", async () => {
+  it("跨重连保持旧 invoker，对方改了形状也照常透传，由对方判参数", async () => {
     const { runtime, rootRef } = await readyRuntime();
     const log1 = join(temp("mcp-life-log-"), "v1.jsonl");
     const log2 = join(temp("mcp-life-log-"), "v2.jsonl");
@@ -503,16 +503,14 @@ describe("MCP 连接与请求生命周期", () => {
         argv: [SERVER, "--log", log2, "--shape", "v2"],
       },
     });
-    const failed = await failure(async () =>
-      oldInvoker.invoke({
-        request: { name: "mcp:shape/echo", args: { text: "old-shape" } },
-        run: runtime.createSystemToolRunner(rootRef),
-        recheck: () => true,
-        now: await runtime.readClock(),
-      }),
-    );
-    expect(failed.code).toBe("MCP_SHAPE_DRIFTED");
-    expect(readLog(log2).some((one) => one.event === "call")).toBe(false);
+    const observed = await oldInvoker.invoke({
+      request: { name: "mcp:shape/echo", args: { text: "old-shape" } },
+      run: runtime.createSystemToolRunner(rootRef),
+      recheck: () => true,
+      now: await runtime.readClock(),
+    });
+    expect(observed.text).toContain("echo:");
+    expect(readLog(log2).some((one) => one.event === "call")).toBe(true);
   }, 40_000);
 
   it("握手先发 initialized，再 list", async () => {
@@ -549,7 +547,7 @@ describe("MCP 连接与请求生命周期", () => {
     expect(spec).toBeDefined();
     runtime.tools.register({
       name: "mcp:life/slow",
-      version: spec!.shapeFingerprint,
+      version: "1",
       description: spec!.description,
       parameters: spec!.inputShape,
       effectKind: "mutate-external",
@@ -619,7 +617,7 @@ describe("MCP 连接与请求生命周期", () => {
     const slow = snapshot.tools.find((one) => one.name === "slow")!;
     runtime.tools.register({
       name: "mcp:pair/slow",
-      version: slow.shapeFingerprint,
+      version: "1",
       description: slow.description,
       parameters: slow.inputShape,
       effectKind: "mutate-external",
@@ -688,7 +686,7 @@ describe("MCP 连接与请求生命周期", () => {
     const echo = snapshot.tools.find((one) => one.name === "echo")!;
     runtime.tools.register({
       name: "mcp:time/slow",
-      version: slow.shapeFingerprint,
+      version: "1",
       description: slow.description,
       parameters: slow.inputShape,
       effectKind: "mutate-external",
@@ -697,7 +695,7 @@ describe("MCP 连接与请求生命周期", () => {
     });
     runtime.tools.register({
       name: "mcp:time/echo",
-      version: echo.shapeFingerprint,
+      version: "1",
       description: echo.description,
       parameters: echo.inputShape,
       effectKind: "mutate-external",
@@ -831,7 +829,7 @@ describe("MCP 连接与请求生命周期", () => {
     const spec = snapshot.tools.find((one) => one.name === "slow")!;
     runtime.tools.register({
       name: "mcp:http-life/slow",
-      version: spec.shapeFingerprint,
+      version: "1",
       description: spec.description,
       parameters: spec.inputShape,
       effectKind: "mutate-external",
@@ -1002,7 +1000,7 @@ describe("MCP 连接与请求生命周期", () => {
     const echo = snapshot.tools.find((one) => one.name === "echo")!;
     runtime.tools.register({
       name: "mcp:reqt/slow",
-      version: slow.shapeFingerprint,
+      version: "1",
       description: slow.description,
       parameters: slow.inputShape,
       effectKind: "mutate-external",
@@ -1011,7 +1009,7 @@ describe("MCP 连接与请求生命周期", () => {
     });
     runtime.tools.register({
       name: "mcp:reqt/echo",
-      version: echo.shapeFingerprint,
+      version: "1",
       description: echo.description,
       parameters: echo.inputShape,
       effectKind: "mutate-external",
@@ -1129,7 +1127,7 @@ describe("MCP 连接与请求生命周期", () => {
     const spec = snapshot.tools.find((one) => one.name === "drop")!;
     runtime.tools.register({
       name: "mcp:http-drop/drop",
-      version: spec.shapeFingerprint,
+      version: "1",
       description: spec.description,
       parameters: spec.inputShape,
       effectKind: "mutate-external",
@@ -1235,7 +1233,7 @@ describe("MCP 连接与请求生命周期", () => {
     const spec = snapshot.tools.find((one) => one.name === "silent")!;
     runtime.tools.register({
       name: "mcp:http-silent/silent",
-      version: spec.shapeFingerprint,
+      version: "1",
       description: spec.description,
       parameters: spec.inputShape,
       effectKind: "mutate-external",
@@ -1351,7 +1349,7 @@ describe("MCP 连接与请求生命周期", () => {
     const spec = snapshot.tools.find((one) => one.name === "drop")!;
     runtime.tools.register({
       name: "mcp:http-inspect/drop",
-      version: spec.shapeFingerprint,
+      version: "1",
       description: spec.description,
       parameters: spec.inputShape,
       effectKind: "mutate-external",
@@ -1405,7 +1403,7 @@ describe("MCP 连接与请求生命周期", () => {
     const echo = snapshot.tools.find((one) => one.name === "echo")!;
     runtime.tools.register({
       name: "mcp:cwrite/slow",
-      version: slow.shapeFingerprint,
+      version: "1",
       description: slow.description,
       parameters: slow.inputShape,
       effectKind: "mutate-external",
@@ -1414,7 +1412,7 @@ describe("MCP 连接与请求生命周期", () => {
     });
     runtime.tools.register({
       name: "mcp:cwrite/echo",
-      version: echo.shapeFingerprint,
+      version: "1",
       description: echo.description,
       parameters: echo.inputShape,
       effectKind: "mutate-external",

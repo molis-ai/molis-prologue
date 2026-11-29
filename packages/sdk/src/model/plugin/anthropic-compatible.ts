@@ -17,7 +17,7 @@ import {
   nativeBlockToAnthropic,
   type CollectedAnthropicTool,
 } from "./anthropic-content.js";
-import { assertValidTranscriptZones, attachWireImages, textTranscript } from "./wire-shared.js";
+import { assertValidTranscriptZones, attachWireImages, providerToolSchema, textTranscript } from "./wire-shared.js";
 
 const TEXT_ENCODER = new TextEncoder();
 const ANTHROPIC_VERSION = "2023-06-01";
@@ -173,7 +173,7 @@ export function buildAnthropicCompatibleBody(input: {
     payload.tools = input.tools.map((tool) => ({
       name: tool.name,
       description: tool.description,
-      input_schema: tool.parameters,
+      input_schema: providerToolSchema(tool.parameters),
     }));
     if (params.toolChoice !== undefined) {
       payload.tool_choice =
