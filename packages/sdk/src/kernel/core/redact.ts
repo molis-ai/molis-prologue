@@ -11,16 +11,32 @@ const SECRET_REGEXES: readonly RegExp[] = [
   /\b(?:sk-proj|sk-ant|sk|pk|rk|tvly)-[A-Za-z0-9._-]{8,}\b/g,
   /\b(?:github_pat_[A-Za-z0-9_]{20,}|(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{16,}|hf_[A-Za-z0-9]{16,}|xox[abprs]-[A-Za-z0-9-]{8,}|(?:AKIA|ASIA)[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{20,})\b/g,
   /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g,
+  // Stripe live keys, Notion integration secrets, Mailgun API keys.
+  /\b(?:[sr]k_live_[0-9A-Za-z]{20,}|secret_[A-Za-z0-9]{43}|key-[0-9a-f]{32})\b/g,
 ];
 
 const URL_CREDENTIALS_RE = /\b([a-z][a-z0-9+.-]*:\/\/)(?!\[redacted)[^/\s:@]+:[^/\s@]+@/gi;
 
 /**
- * Real local absolute paths only: `file:///…`, the host's own system and home roots, and Windows drive / UNC paths.
- * Relative paths and URL-ish paths such as `src/app/main.ts` or `/api/v1/users` are ordinary text and survive.
+ * The one definition of a "real local absolute path", shared by session export, memory export and audit.
+ *
+ * - `file:///…` and editor links that open a local file (`vscode://file/…`), anywhere.
+ * - An absolute path under a home, system or workspace root (`/Users`, `/home`, `/root`, `/tmp`, `/var`,
+ *   `/etc`, `/opt`, `/srv`, `/workspace`, `/usr`, …), a Windows drive path (`C:\…`) or a UNC path (`\\host\…`),
+ *   but only where a path can start: the start of the text, after whitespace, a quote, `=`, `(`, `,`, `;`, `<`,
+ *   `[`, `{`, or after `key:`.
+ *
+ * The leading boundary is what keeps URL paths alive: in `https://x.dev/home/feed` the `/home` follows a host
+ * name, not a boundary. Relative paths (`src/app`, `CI/CD/release`) and API routes (`/api/v1/users`) are
+ * ordinary text and survive.
  */
-const SYSTEM_RAW_PATH_RE =
-  /file:\/\/\/[^\s"'`)\]>]*|(?:\/(?:Users|home|var|etc|private|tmp|opt|root|Volumes|Library|mnt|srv|proc|sys|Applications|System|usr|bin|sbin)\/[^\s"'`)\]>]*|(?:[A-Za-z]:\\|\\\\[A-Za-z0-9._-]+\\)[^\s"'`)\]>]*)/g;
+const SYSTEM_RAW_PATH_RE = new RegExp(
+  String.raw`(?:file:\/\/|\b[a-z][a-z0-9+.-]*:\/\/file)\/[^\s"'` + "`" + String.raw`)\]>]*` +
+  String.raw`|(?:^|(?<=[\s"'` + "`" + String.raw`=(,;<\[{])|(?<=[A-Za-z0-9_]:))` +
+  String.raw`(?:\/(?:Users|home|var|etc|private|tmp|opt|root|Volumes|Library|mnt|srv|workspace|proc|sys|Applications|System|usr|bin|sbin)\/` +
+  String.raw`|[A-Za-z]:\\|\\\\[A-Za-z0-9._-]+\\)[^\s"'` + "`" + String.raw`)\]>]*`,
+  "g",
+);
 
 export function redactSecrets(
   text: string,

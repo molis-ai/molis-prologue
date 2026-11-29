@@ -4540,6 +4540,7 @@ export interface StoredEnvelope {
     readonly state: EnvelopeState;
     readonly lateReplies: readonly string[];
     readonly history?: readonly EnvelopeReceipt[];
+    readonly contentDigest?: string;
 }
 
 delivery/core/notify.d.ts :: assertSinkTyped

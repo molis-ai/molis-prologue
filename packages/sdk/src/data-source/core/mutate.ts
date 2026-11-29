@@ -16,7 +16,7 @@ import {
 import type { ResourceStore } from "../../resource/core/index.js";
 import { publishBlock } from "./query.js";
 import { redactDriverError, type DataSourceRegistry, type QueryValue } from "./registry.js";
-import { assertParameterised, explainExecutes, leadingVerb, withStatementWrites } from "./statement.js";
+import { assertParameterised, explainParts, leadingVerb, withStatementWrites, WRITE_VERBS } from "./statement.js";
 
 /**
  * 对外部库发出一条会改行的语句。
@@ -61,9 +61,6 @@ export const DATA_SOURCE_DEFAULT_RULES: readonly PolicyRule[] = Object.freeze([
   }),
 ]);
 
-/** 改行的那几个动词。 */
-const ROW_VERBS: readonly string[] = ["insert", "update", "delete", "merge", "replace", "upsert"];
-
 /**
  * 动结构和权限的那几个。**危险全开也拒**——见 `rules.ts` 的地板。
  *
@@ -75,15 +72,37 @@ const DESTRUCTIVE_VERBS: readonly string[] = [
   "copy", "do", "call", "pragma", "attach", "detach", "vacuum",
 ];
 
+/** 带一段以后才执行的语句体的 `CREATE`：事件、规则、触发器、存储过程、函数。 */
+const CREATE_WITH_BODY = new Set(["event", "rule", "trigger", "procedure", "function"]);
+
+/**
+ * `CREATE EVENT|RULE|TRIGGER|PROCEDURE|FUNCTION` 按语句体里最危险的那个动词分：体里有 `DROP` 就是破坏性，
+ * 有改行动词就是改行。`DO` 在这里是语法（`ON SCHEDULE … DO …`、`AS ON … DO INSTEAD …`），不算动词。
+ */
+function createBodyShape(skeleton: string): MutationShape | undefined {
+  const words = (skeleton.match(/[A-Za-z_]+/g) ?? []).map((word) => word.toLowerCase());
+  const kindAt = words.findIndex((word) => CREATE_WITH_BODY.has(word));
+  if (kindAt < 0) return undefined;
+  const body = words.slice(kindAt + 1);
+  if (body.some((word) => word !== "do" && DESTRUCTIVE_VERBS.includes(word))) return "destructive";
+  if (body.some((word) => WRITE_VERBS.includes(word))) return "row";
+  return "unknown";
+}
+
 function shapeOf(skeleton: string): MutationShape {
   const first = leadingVerb(skeleton);
   if (DESTRUCTIVE_VERBS.includes(first)) {
     return "destructive";
   }
-  if (first === "explain" && explainExecutes(skeleton)) {
-    return "destructive";
+  if (first === "explain") {
+    // `EXPLAIN ANALYZE DELETE …` 真的删：按内句分。不执行的 EXPLAIN 什么都不动。
+    const { executes, inner } = explainParts(skeleton);
+    return executes && inner !== "" ? shapeOf(inner) : "unknown";
   }
-  if (ROW_VERBS.includes(first)) {
+  if (first === "create") {
+    return createBodyShape(skeleton) ?? "unknown";
+  }
+  if (WRITE_VERBS.includes(first)) {
     return "row";
   }
   if (first === "with" && withStatementWrites(skeleton)) {

@@ -88,7 +88,7 @@ describe("忽略规则真正参与", () => {
     mkdirSync(join(at, "keys"));
     writeFileSync(join(at, "keys", "id_ed25519"), "-----BEGIN OPENSSH PRIVATE KEY-----\n");
     writeFileSync(join(at, "keys", "id_ed25519.pub"), "ssh-ed25519 AAAA public\n");
-    writeFileSync(join(at, ".env.local"), "SECRET_TOKEN=must-not-be-seen\n");
+    writeFileSync(join(at, ".env.production"), "SECRET_TOKEN=must-not-be-seen\n");
     for (const name of [".env.example", ".env.sample", ".env.template"]) {
       writeFileSync(join(at, name), "API_KEY=\n");
     }
@@ -105,7 +105,7 @@ describe("忽略规则真正参与", () => {
     try {
       const grant = await runtime.workspace.authorize({ path: at });
       const read = runtime.workspace.reader(grant.ref, runtime.workspace.ignoreFor(grant.ref));
-      for (const path of [".env", ".env.local", ".ssh/id_rsa", "keys/id_ed25519"]) {
+      for (const path of [".env", ".env.production", ".ssh/id_rsa", "keys/id_ed25519"]) {
         await expect(read.read({ path }), path).rejects.toMatchObject({ code: "WORKSPACE_PATH_HIDDEN" });
       }
       for (const path of [".env.example", ".env.sample", ".env.template", "src/credentials/store.ts", "keys/id_ed25519.pub"]) {

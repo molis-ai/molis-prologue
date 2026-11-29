@@ -319,6 +319,48 @@ describe("参数化：出库之前就判", () => {
     expect(spy.reads).toBe(0);
   });
 
+  it("**`EXPLAIN (ANALYSE …)`、带参 PRAGMA、`WITH` 主句或 CTE 体是写**：分到改写那条路，一次都不问驱动", async () => {
+    const spy: Spy = { reads: 0, pulls: 0, seen: [] };
+    const kit = await ready({ driver: driver({ spy }) });
+    for (const statement of [
+      "EXPLAIN ANALYZE DELETE FROM orders",
+      "EXPLAIN ANALYSE SELECT id FROM orders",
+      "EXPLAIN (ANALYSE, BUFFERS) DELETE FROM orders",
+      "EXPLAIN (FORMAT JSON, analyze true) SELECT 1",
+      "PRAGMA journal_mode(WAL)",
+      "PRAGMA main.journal_mode = DELETE",
+      "PRAGMA user_version(7)",
+      "PRAGMA schema_version = 1",
+      "WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r WHERE n < 3) DELETE FROM orders WHERE id IN (SELECT n FROM r)",
+      "WITH a AS (SELECT 1 AS id), b AS (UPDATE orders SET total = 0 RETURNING id) SELECT id FROM a",
+      "WITH t AS (SELECT id, parent FROM orders) SEARCH DEPTH FIRST BY id SET ord CYCLE id SET is_cycle USING path INSERT INTO orders (id) SELECT id FROM t",
+    ]) {
+      const error = await failure(() => runQuery(kit.deps, { ref: kit.source.ref, fingerprint: kit.schema.fingerprint, ...ask({ statement, params: [] }) }));
+      expect(error.code, statement).toBe("DATA_SOURCE_STATEMENT_INVALID");
+    }
+    expect(spy.reads).toBe(0);
+  });
+
+  it("**只读的 EXPLAIN、PRAGMA 与带 SEARCH / CYCLE 的递归 CTE 照常送到驱动**", async () => {
+    const spy: Spy = { reads: 0, pulls: 0, seen: [] };
+    const kit = await ready({ driver: driver({ spy }) });
+    const statements = [
+      "EXPLAIN SELECT id FROM orders",
+      "EXPLAIN QUERY PLAN SELECT analyze_flag FROM orders",
+      "PRAGMA index_list(orders)",
+      "PRAGMA main.table_xinfo(orders)",
+      "PRAGMA user_version",
+      "PRAGMA schema_version",
+      "WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r WHERE n < 3) SEARCH BREADTH FIRST BY n SET ord SELECT n FROM r",
+      "WITH r AS (SELECT id, parent FROM orders) CYCLE id SET is_cycle USING path SELECT id FROM r",
+    ];
+    for (const statement of statements) {
+      const out = await runQuery(kit.deps, { ref: kit.source.ref, fingerprint: kit.schema.fingerprint, ...ask({ statement, params: [] }) });
+      expect(out.state, statement).toBe("completed");
+    }
+    expect(spy.reads).toBe(statements.length);
+  });
+
   it("**结尾那个分号不算第二条**", async () => {
     const kit = await ready();
     const out = await runQuery(kit.deps, {

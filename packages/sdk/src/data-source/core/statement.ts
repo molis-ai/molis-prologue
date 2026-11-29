@@ -212,20 +212,99 @@ export function leadingVerb(skeleton: string): string {
   return (/[A-Za-z_]+/.exec(skeleton)?.[0] ?? "").toLowerCase();
 }
 
-/**
- * 一条 `WITH` 语句写不写，看它各段的领头动词：某个 CTE 体以写动词开头（`AS (DELETE …`），
- * 或 CTE 列表之后的主句是写（`…) INSERT …`）。只认段首，不扫整句——`SELECT replace(…)`
- * 里的 `replace` 是函数，不是改写。
- */
-const WITH_WRITE_RE = /(?:\bas\s*(?:not\s+)?(?:materialized\s*)?\(|\))\s*(?:insert|update|delete|merge|upsert|replace\s+into)\b/i;
+/** 改行的那几个动词。`WITH` 的主句与 CTE 体、`EXPLAIN ANALYZE` 的内句都按它判。 */
+export const WRITE_VERBS: readonly string[] = ["insert", "update", "delete", "merge", "replace", "upsert"];
 
-export function withStatementWrites(skeleton: string): boolean {
-  return WITH_WRITE_RE.test(skeleton);
+/** `WITH` 的 CTE 列表之后，主句可能以这些词领头。 */
+const MAIN_STATEMENT_VERBS = new Set([...WRITE_VERBS, "select", "values", "table"]);
+
+/**
+ * 拆一条 `WITH` 语句：每个括号组（CTE 体、列清单）的领头词，和 CTE 列表之后括号深度 0 处的主句动词。
+ *
+ * 主句是「某个括号组关上之后、深度 0 处第一个能当主句的词」：`RECURSIVE`、`AS`、`MATERIALIZED`、
+ * `SEARCH … SET …`、`CYCLE … USING …` 都不是主句动词，自然被跳过。找不到主句就是 `undefined`。
+ */
+function withParts(skeleton: string): { readonly groupLeads: readonly string[]; readonly main: string | undefined } {
+  const groupLeads: string[] = [];
+  let main: string | undefined;
+  let depth = 0;
+  let groupStart = -1;
+  let closedOne = false;
+  const words = /[A-Za-z_][A-Za-z0-9_]*|[()]/g;
+  for (const hit of skeleton.matchAll(words)) {
+    const token = hit[0];
+    if (token === "(") {
+      if (depth === 0) groupStart = (hit.index ?? 0) + 1;
+      depth += 1;
+      continue;
+    }
+    if (token === ")") {
+      depth = Math.max(0, depth - 1);
+      if (depth === 0 && groupStart >= 0) {
+        groupLeads.push(leadingVerb(skeleton.slice(groupStart, hit.index)));
+        groupStart = -1;
+        closedOne = true;
+      }
+      continue;
+    }
+    if (depth === 0 && closedOne && main === undefined && MAIN_STATEMENT_VERBS.has(token.toLowerCase())) {
+      main = token.toLowerCase();
+    }
+  }
+  return { groupLeads, main };
 }
 
-/** `EXPLAIN ANALYZE` 真的会执行后面那一句。 */
-export function explainExecutes(skeleton: string): boolean {
-  return /\banalyze\b/i.test(skeleton);
+/**
+ * 一条 `WITH` 语句写不写：CTE 列表之后的主句以写动词领头，或某个 CTE 体以写动词领头（`AS (DELETE …`）。
+ * 只认段首，不扫整句——`SELECT replace(…)` 里的 `replace` 是函数，不是改写。找不到主句按写算。
+ */
+export function withStatementWrites(skeleton: string): boolean {
+  const { groupLeads, main } = withParts(skeleton);
+  return main === undefined || WRITE_VERBS.includes(main) || groupLeads.some((lead) => WRITE_VERBS.includes(lead));
+}
+
+/** `EXPLAIN` 后面、内句之前可能出现的关键字（MySQL / SQLite / Postgres 的不带括号写法）。 */
+const EXPLAIN_OPTION_WORDS = new Set([
+  "analyze", "analyse", "verbose", "extended", "partitions", "format", "json", "tree", "traditional",
+  "query", "plan", "for", "connection",
+]);
+
+/**
+ * 拆一条 `EXPLAIN`：选项里有没有 `ANALYZE` / `ANALYSE`（会真的执行内句），以及内句本身。
+ *
+ * 选项可以是括号组（`EXPLAIN (ANALYSE, BUFFERS) …`）或一串关键字（`EXPLAIN ANALYZE VERBOSE …`）；
+ * 第一个不是选项关键字的词起就是内句。
+ */
+export function explainParts(skeleton: string): { readonly executes: boolean; readonly inner: string } {
+  let body = skeleton.replace(/^\s*explain\b/i, "").trimStart();
+  let options = "";
+  if (body.startsWith("(")) {
+    const close = body.indexOf(")");
+    options = close < 0 ? body : body.slice(1, close);
+    body = close < 0 ? "" : body.slice(close + 1);
+  }
+  const innerAt = [...body.matchAll(/[A-Za-z_]+/g)]
+    .find((hit) => !EXPLAIN_OPTION_WORDS.has(hit[0].toLowerCase()))?.index;
+  const inner = innerAt === undefined ? "" : body.slice(innerAt);
+  options += ` ${innerAt === undefined ? body : body.slice(0, innerAt)}`;
+  return { executes: /\banaly[sz]e\b/i.test(options), inner };
+}
+
+/**
+ * 带参数（`PRAGMA name(arg)`）时也只读的那几个 SQLite PRAGMA。其余带参数或赋值（`= x`）的一律按写算。
+ * `schema_version` / `user_version` 不在这里：它们不带参数是读，带了就是改。
+ */
+const READ_ONLY_ARG_PRAGMAS = new Set([
+  "table_info", "table_xinfo", "index_list", "index_info", "index_xinfo", "foreign_key_list",
+  "database_list", "collation_list", "compile_options", "function_list", "pragma_list", "table_list",
+]);
+
+/** `PRAGMA [schema.]name(arg)` 或 `PRAGMA [schema.]name = x` 会改库吗。 */
+export function pragmaWrites(skeleton: string): boolean {
+  const match = /^\s*pragma\s+(?:[A-Za-z_][A-Za-z0-9_]*\s*\.\s*)?([A-Za-z_][A-Za-z0-9_]*)\s*([(=])?/i.exec(skeleton);
+  if (match === null) return true;
+  const takesArgument = match[2] !== undefined;
+  return takesArgument && !READ_ONLY_ARG_PRAGMAS.has((match[1] ?? "").toLowerCase());
 }
 
 const READ_ONLY_LEADING = new Set(["select", "values", "show", "describe", "desc", "with", "explain", "pragma"]);
@@ -233,9 +312,10 @@ const READ_ONLY_LEADING = new Set(["select", "values", "show", "describe", "desc
 /**
  * 只读路径的分流：**按语句级形状分，不扫整句里的词。**
  *
- * 领头动词得是读；`WITH` 的各段不许以写开头；`EXPLAIN ANALYZE` 和 `PRAGMA x = y` 会真的改东西；
- * 结果不许写进 Host 文件。这几条只是把明显的写语句分到改写那条路上——**真正的只读保证在驱动
- * 那一侧的只读事务 / 只读连接**（见 `DataSourceDriver.read`），文本分类不是沙箱。
+ * 领头动词得是读；`WITH` 的主句和各 CTE 体不许以写开头；`EXPLAIN ANALYZE` / `EXPLAIN (ANALYSE …)`
+ * 和带参数或赋值的 PRAGMA（只读名单之外）会真的改东西；结果不许写进 Host 文件。这几条只是把明显的写
+ * 语句分到改写那条路上——**真正的只读保证在驱动那一侧以只读方式打开的连接**（见
+ * `DataSourceDriver.read`），文本分类不是沙箱。
  */
 export function assertReadOnlyStatement(skeleton: string): void {
   const first = leadingVerb(skeleton);
@@ -245,7 +325,7 @@ export function assertReadOnlyStatement(skeleton: string): void {
       "Read-only queries only allow read statements; write statements must use the mutation path.",
     );
   }
-  if (first === "explain" && explainExecutes(skeleton)) {
+  if (first === "explain" && explainParts(skeleton).executes) {
     throw createPrologueError(
       "DATA_SOURCE_STATEMENT_INVALID",
       "EXPLAIN ANALYZE executes the statement and is not permitted on the read-only query path.",
@@ -257,10 +337,10 @@ export function assertReadOnlyStatement(skeleton: string): void {
       "That WITH statement writes; write statements must use the mutation path.",
     );
   }
-  if (first === "pragma" && skeleton.includes("=")) {
+  if (first === "pragma" && pragmaWrites(skeleton)) {
     throw createPrologueError(
       "DATA_SOURCE_STATEMENT_INVALID",
-      "A PRAGMA assignment changes the database; write statements must use the mutation path.",
+      "That PRAGMA changes the database; write statements must use the mutation path.",
     );
   }
   if (/\binto\s+(?:outfile|dumpfile)\b/i.test(skeleton)) {

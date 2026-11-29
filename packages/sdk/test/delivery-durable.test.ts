@@ -132,6 +132,33 @@ describe("信封落盘（跨会话请求与等待）", () => {
     expect(JSON.stringify([...rows.values()])).not.toContain(secret);
   });
 
+  it("a secret in the sender label is redacted in the stored row; idempotency still tells two secrets apart", async () => {
+    const rows = new Map<string, StoredEnvelope>();
+    const store: EnvelopeRowStore = { put: async row => { rows.set(row.id, structuredClone(row.value)); }, list: async () => [...rows.values()].map(value => ({ value })) };
+    let n = 0;
+    const box = createDeliveryBox({ newId: () => `e${String(++n)}`, canReceive: () => true, store });
+    const first = `ghp_${"Z9y8".repeat(6)}`, second = `ghp_${"Q1w2".repeat(6)}`;
+    const send = (on: typeof box, secret: string, at: number) => on.send({ from: mintRef("session", "a"), to: mintRef("session", "b"), kind: "notice",
+      body: `rotate ${secret}`, by: `ops ${secret}`, idempotencyKey: "same-key" }, at);
+    const sent = send(box, first, 1);
+    expect(sent.body).toBe("rotate [redacted]");
+    // Same key, same raw content: the same envelope back.
+    expect(send(box, first, 2).ref).toEqual(sent.ref);
+    // Same key, a different secret: redacted bodies look alike, but this is different content.
+    expect(() => send(box, second, 3)).toThrowError(expect.objectContaining({ code: "DELIVERY_CONFLICT" }));
+    await box.flush();
+    const stored = JSON.stringify([...rows.values()]);
+    expect(stored).not.toContain(first);
+    expect(stored).not.toContain(second);
+    expect(rows.get(sent.ref.id)?.input.by).toBe("ops [redacted]");
+    expect(rows.get(sent.ref.id)?.history?.[0]?.by).toBe("ops [redacted]");
+    // After a restart the kept fingerprint still decides.
+    const again = createDeliveryBox({ newId: () => `r${String(++n)}`, canReceive: () => true, store });
+    await again.hydrate();
+    expect(send(again, first, 4).ref).toEqual(sent.ref);
+    expect(() => send(again, second, 5)).toThrowError(expect.objectContaining({ code: "DELIVERY_CONFLICT" }));
+  });
+
   it("SAI-07: rejected receipt summaries leave state, history and durable rows unchanged", async () => {
     const rows = new Map<string, StoredEnvelope>();
     const store: EnvelopeRowStore = { put: async row => { rows.set(row.id, structuredClone(row.value)); }, list: async () => [...rows.values()].map(value => ({ value })) };

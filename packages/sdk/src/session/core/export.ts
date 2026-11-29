@@ -3,6 +3,7 @@ import {
   fingerprintText,
   isPrologueError,
   mintRef,
+  redactRawPaths,
   redactSecrets,
 } from "../../kernel/core/index.js";
 import { assertStorageSegment } from "../../host/core/index.js";
@@ -30,29 +31,17 @@ export const REDACTED = "[redacted]";
 export const REDACTED_PATH = "[path]";
 
 /**
- * 本机位置：家目录（`/Users/<人>`、`/home/<人>`、`/root`、`C:\Users\<人>`）、
- * 临时与挂载根（工作区常落在这里）、`file:///`、UNC。
- *
- * **只认从一段字的开头起的绝对路径**（行首、空白、引号、括号、`=` 之后）：
- * `/api/v1/users`、`https://x.dev/home/feed`、`src/app`、`/usr/bin/env` 是技术写法，
- * 不是这台机器上谁的文件，换成 `[path]` 只会把导出的会话读不懂。
- */
-const LOCAL_PATH_RE =
-  /(^|[\s"'`(=<[,;:])(file:\/\/\/[^\s"'`)\]>]*|\/(?:Users|home)\/[^\s"'`)\]>/]+(?:\/[^\s"'`)\]>]*)?|\/root(?=$|[\/\s"'`)\]>])[^\s"'`)\]>]*|\/(?:private\/)?(?:var\/folders|tmp)\/[^\s"'`)\]>]*|\/Volumes\/[^\s"'`)\]>]*|[A-Za-z]:\\[^\s"'`)\]>]*|\\\\[A-Za-z0-9._-]+\\[^\s"'`)\]>]*)/g;
-
-function redactLocalPaths(text: string): string {
-  return text.replace(new RegExp(LOCAL_PATH_RE.source, LOCAL_PATH_RE.flags), (_hit, lead: string) => `${lead}${REDACTED_PATH}`);
-}
-
-/**
  * 把一段文字脱敏。
  *
  * 顺序有讲究：**先挡密钥再挡路径**。反过来的话，一个长得像路径的密钥
  * 会先被换成 `[path]`，看起来处理过了，其实换掉的是错的东西。
+ *
+ * 「本机绝对路径」只有一份定义（kernel `redactRawPaths`），记忆导出和审计用的是同一份：
+ * `/api/v1/users`、`https://x.dev/home/feed`、`src/app` 这类技术写法原样保留。
  */
 export function redactText(text: string): string {
   const noSecrets = redactSecrets(text, REDACTED, { keepSchemePrefix: true }).text;
-  return redactLocalPaths(noSecrets);
+  return redactRawPaths(noSecrets, REDACTED_PATH).text;
 }
 
 function redactStructured(value: unknown): unknown {

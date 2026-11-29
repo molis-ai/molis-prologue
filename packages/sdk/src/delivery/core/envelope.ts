@@ -1,7 +1,9 @@
 import {
   createPrologueError,
+  fingerprintText,
   mintRef,
   redactSecrets,
+  stableStringify,
   type ExactRef,
 } from "../../kernel/core/index.js";
 
@@ -152,6 +154,12 @@ export interface StoredEnvelope {
   readonly state: EnvelopeState;
   readonly lateReplies: readonly string[];
   readonly history?: readonly EnvelopeReceipt[];
+  /**
+   * Change-detection fingerprint of the content as it was sent, before secrets were redacted: the idempotency check
+   * compares this, so a retry carrying a different secret still conflicts. Only the fingerprint is kept, never the raw
+   * text. Rows written before it existed are compared by their stored content.
+   */
+  readonly contentDigest?: string;
 }
 
 export interface DeliveryLimits {
@@ -231,6 +239,16 @@ interface Held {
   state: EnvelopeState;
   lateReplies: string[];
   history: EnvelopeReceipt[];
+  /** See `StoredEnvelope.contentDigest`. */
+  readonly contentDigest: string;
+}
+
+/** What the idempotency check compares, fingerprinted from the content as sent (before redaction). */
+function contentDigestOf(request: EnvelopeInput): string {
+  return fingerprintText(stableStringify({
+    body: request.body, to: request.to.id, from: request.from.id, kind: request.kind,
+    scope: request.scope ?? null, attachments: request.attachments ?? [],
+  }));
 }
 
 const MAX_ATTACHMENTS = 30;
@@ -282,7 +300,8 @@ function restoredEnvelope(value: StoredEnvelope): Held {
   return { ref: mintRef("envelope", value.id), input: { ...value.input,
     ...(value.input.attachments ? { attachments: checkAttachments(value.input.attachments) } : {}) }, body: value.body, hops: value.hops,
     expiresAtMs: value.expiresAtMs, sentAtMs: value.sentAtMs ?? 0, state: value.state, lateReplies: [...value.lateReplies],
-    history: (value.history ?? []).map(one => ({ ...one, ...(one.attachments ? { attachments: checkAttachments(one.attachments) } : {}) })) };
+    history: (value.history ?? []).map(one => ({ ...one, ...(one.attachments ? { attachments: checkAttachments(one.attachments) } : {}) })),
+    contentDigest: value.contentDigest ?? contentDigestOf(value.input) };
 }
 
 export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
@@ -298,7 +317,8 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
     const store = input.store;
     if (store === undefined) return;
     const value: StoredEnvelope = { id: entry.ref.id, input: entry.input, body: entry.body, hops: entry.hops,
-      expiresAtMs: entry.expiresAtMs, sentAtMs: entry.sentAtMs, state: entry.state, lateReplies: [...entry.lateReplies], history: [...entry.history] };
+      expiresAtMs: entry.expiresAtMs, sentAtMs: entry.sentAtMs, state: entry.state, lateReplies: [...entry.lateReplies], history: [...entry.history],
+      contentDigest: entry.contentDigest };
     writes = writes.then(() => store.put({ scope, id: entry.ref.id, version: 1, shape: 1, value })).then(
       () => undefined,
       (error: unknown) => { failed ??= error; },
@@ -365,7 +385,11 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
   };
 
   const send = (request: EnvelopeInput, nowMs: number, receive = false): Envelope => {
-      request = { ...request, body: scrub(request.body), ...(request.attachments === undefined ? {} : { attachments: checkAttachments(request.attachments) }) };
+      // Fingerprint what was asked for before anything is redacted: same key + a different secret is a different envelope.
+      const contentDigest = contentDigestOf(request);
+      request = { ...request, body: scrub(request.body),
+        ...(request.by === undefined ? {} : { by: scrub(request.by) }),
+        ...(request.attachments === undefined ? {} : { attachments: checkAttachments(request.attachments) }) };
       // 一、收件人。**发出前拒绝**，不入队再退。
       if (!input.canReceive(request.to)) {
         throw createPrologueError(
@@ -377,9 +401,7 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
       const existing = byKey.get(request.idempotencyKey);
       if (existing !== undefined) {
         const previous = held.get(existing) as Held;
-        if (previous.input.body !== request.body || previous.input.to.id !== request.to.id || previous.input.from.id !== request.from.id || previous.input.kind !== request.kind ||
-            JSON.stringify(previous.input.scope ?? null) !== JSON.stringify(request.scope ?? null) ||
-            JSON.stringify(previous.input.attachments ?? []) !== JSON.stringify(request.attachments ?? [])) {
+        if (previous.contentDigest !== contentDigest) {
           throw createPrologueError(
             "DELIVERY_CONFLICT",
             "That idempotency key was already used for different content.",
@@ -433,6 +455,7 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
         state: "queued",
         lateReplies: [],
         history: [],
+        contentDigest,
       };
       note(entry, "sent", nowMs, { ...(request.by === undefined ? {} : { by: request.by }) });
       if (receive) {

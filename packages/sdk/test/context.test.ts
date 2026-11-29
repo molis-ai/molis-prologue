@@ -73,7 +73,7 @@ describe("忽略规则", () => {
 
   it("硬敏感路径即使被误写进允许名单也不进默认集合", () => {
     const rules = createIgnoreRules({ ignored: IGNORED, explicitlyAllowed: [".env", ".ssh", "id_rsa"] });
-    for (const path of [".env", ".env.local", ".env.production", "config/.env", ".ssh/id_rsa", "keys/id_ed25519", "certs/privkey.pem", "tls/server-key.pem", "a.p12", ".aws/credentials", ".npmrc"]) {
+    for (const path of [".env", ".env.local", ".env.production", "config/.env", ".ssh/id_rsa", "keys/id_ed25519", "certs/privkey.pem", "tls/server-key.pem", "bastion.pem", "tls/server.pem", "prod.env", "deploy/app.env", "a.p12", ".aws/credentials", ".npmrc"]) {
       expect(rules.isVisible(path), path).toBe(false);
       expect(rules.hiddenBecause(path)).toContain("hard-sensitive");
     }
@@ -83,7 +83,7 @@ describe("忽略规则", () => {
     const rules = createIgnoreRules({ ignored: IGNORED });
     for (const path of [
       ".env.example", ".env.sample", ".env.template", "config/.env.example",
-      "keys/id_rsa.pub", "keys/id_ed25519.pub", "certs/cert.pem", "certs/ca.pem", "certs/pubkey.pem",
+      "keys/id_rsa.pub", "keys/id_ed25519.pub", "certs/cert.pem", "certs/ca.pem", "certs/chain.pem", "certs/fullchain.pem", "certs/pubkey.pem",
       "src/credentials/index.ts", "src/credentials.ts",
     ]) {
       expect(rules.isVisible(path), path).toBe(true);
