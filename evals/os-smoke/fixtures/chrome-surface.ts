@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer, type Server } from "node:http";
-import type { ObservationKind, UiAction, UiSurface } from "../../src/index.js";
+import type { ObservationKind, UiAction, UiSurface } from "../../../packages/sdk/src/index.js";
 
 /**
  * **一台真的浏览器。**
