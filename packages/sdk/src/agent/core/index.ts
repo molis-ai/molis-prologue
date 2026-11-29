@@ -11,6 +11,7 @@ export {
 } from "./guardrail.js";
 export type { AgentOpeningMessage } from "./compaction-history.js";
 export { runAgentLoop } from "./loop.js";
+export { awaitingEventsTo } from "./loop-state.js";
 export { liftToolCalls } from "./repair.js";
 export {
   createCircuitBreaker,

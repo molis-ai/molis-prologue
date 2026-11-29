@@ -10,9 +10,9 @@ export {
   type ToolIdempotency,
   type ToolRegistration,
 } from "./catalog.js";
+export { askUserParametersForKinds } from "./system-ask-user.js";
 export {
   resolveSystemTools,
-  askUserParametersForKinds,
   BOARD_TOOL_NAMES,
   OWNER_GATED_TOOLS,
   BOUND_ONLY_TOOL_NAMES,

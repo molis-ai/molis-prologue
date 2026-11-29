@@ -1,6 +1,7 @@
 import { assertMatchingCachedProposal, assertSynchronousPreparation, createEffectPersistence, resolvePreparedDecision } from "./effect-persistence.js";
 import type { DispatchPermit, DispatchProof, DispatchReceipt, SandboxGrants } from "../../host/core/index.js";
 import {
+  armBoundedTimeout,
   createPrologueError,
   mintRef,
   type ClockReading,
@@ -854,7 +855,7 @@ export function createEffectChain(input: {
       const deadline = open === undefined ? now.monotonicMs : open.expiresAtMs;
       return new Promise<Effect>((resolve, reject) => {
         const cleanup = (): void => {
-          if (timer !== undefined) clearTimeout(timer);
+          disarm();
           signal?.removeEventListener("abort", cancel);
           const remaining = waiters.get(id)?.filter(one => one !== finish);
           if (remaining?.length) waiters.set(id, remaining);
@@ -874,8 +875,9 @@ export function createEffectChain(input: {
         const list = waiters.get(id) ?? [];
         list.push(finish);
         waiters.set(id, list);
-        const leftMs = deadline === undefined ? undefined : Math.max(0, deadline - now.monotonicMs);
-        const timer = leftMs === undefined ? undefined : setTimeout(() => {
+        // 没有期限就是 Infinity：分段定时器什么都不挂。
+        const leftMs = deadline === undefined ? Number.POSITIVE_INFINITY : Math.max(0, deadline - now.monotonicMs);
+        const disarm = armBoundedTimeout(leftMs, () => {
           void enqueue(async () => {
             await pendingEffects.expireLinked(nowPlus(now, leftMs));
             const list2 = waiters.get(id);
@@ -887,8 +889,7 @@ export function createEffectChain(input: {
               }
             }
           }).catch(fail);
-        }, leftMs);
-        timer?.unref?.();
+        });
         signal?.addEventListener("abort", cancel, { once: true });
         if (signal?.aborted) cancel();
       });

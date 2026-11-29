@@ -5,7 +5,7 @@ import { receiveAcceptedInjections } from "./subagent-injections.js";
 
 import type { RuntimeScope } from "./runtime-scope.js";
 import { createAuditProjection } from "../../observability/core/index.js";
-import { isPrologueError, createPrologueError } from "../../kernel/core/index.js";
+import { armBoundedTimeout, isPrologueError, createPrologueError } from "../../kernel/core/index.js";
 import { slotImpl } from "../../runtime/core/index.js";
 import { createAgentNetworkBoundary } from "../../agent/core/index.js";
 import { isTerminalEventType, type RunDriver } from "../../session/core/index.js";
@@ -98,7 +98,7 @@ export async function driveAgentRun(
   const network = createAgentNetworkBoundary({ host: input.host, now: () => scope.runtime.readClock(), deadlineMs,
     assertCurrent: runCells.assertCurrent,
     ...(frozen.memory.recall ? { memory: memoryContext, emit: ctx.emit } : {}), observe: input.onModelRequest, run: { runId: ctx.runRef.id, sessionId: session.ref.id } });
-  let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+  let deadlineTimer: (() => void) | undefined;
   let expired = false;
   runCells.currentRunId = ctx.runRef.id;
   runCells.emitToRun = ctx.emit;
@@ -120,7 +120,7 @@ export async function driveAgentRun(
   const runAbort = new AbortController();
   runSignal.current = runAbort.signal;
   const wallExpired = deadlineMs === undefined ? undefined : new Promise<void>((resolve) => {
-    deadlineTimer = setTimeout(() => {
+    deadlineTimer = armBoundedTimeout(Math.max(0, Math.ceil(deadlineMs - schedulingClock.monotonicMs)), () => {
       expired = true;
       network.close();
       runAbort.abort();
@@ -132,7 +132,7 @@ export async function driveAgentRun(
         ctx.emit({ type: "failed", error: network.expired() });
       }
       resolve();
-    }, Math.max(0, Math.ceil(deadlineMs - schedulingClock.monotonicMs)));
+    }, { keepAlive: true });
   });
   /*
    * 停放：关机时这一跑停在一道题上、被封了口。它在本进程里不会再往下走，所以 drive 就此返回，
@@ -267,7 +267,7 @@ export async function driveAgentRun(
               if (rootless) return [];
               const seen = new Set(remindedSkills);
               const fresh = skillSnapshot
-                .catalog({ capabilities: [] })
+                .catalog({ capabilities: [...toolSpecs().map((one) => one.name), ...listedToolNames()] })
                 .entries.filter((entry) => !seen.has(`${entry.id}@${entry.version}`));
               for (const entry of fresh) {
                 remindedSkills.add(`${entry.id}@${entry.version}`);
@@ -365,7 +365,7 @@ export async function driveAgentRun(
       }
     }
   } finally {
-    if (deadlineTimer !== undefined) clearTimeout(deadlineTimer);
+    deadlineTimer?.();
     network.close();
     stopListening();
     stopControl();
