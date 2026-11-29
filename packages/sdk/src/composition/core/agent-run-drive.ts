@@ -9,7 +9,7 @@ import { isPrologueError, createPrologueError } from "../../kernel/core/index.js
 import { slotImpl } from "../../runtime/core/index.js";
 import { createAgentNetworkBoundary } from "../../agent/core/index.js";
 import { isTerminalEventType, type RunDriver } from "../../session/core/index.js";
-import { offersAcknowledgement, runAgentLoop } from "../../agent/core/index.js";
+import { runAgentLoop } from "../../agent/core/index.js";
 import { revalidateTextResourceBindings } from "../../agent/core/index.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
 import { armBackgroundWake, bindCollaborationRun, settleCollaborationAttempt } from "../../orchestration/core/index.js";
@@ -61,13 +61,11 @@ export async function driveAgentRun(
     | "lineageDepth"
     | "mutator"
     | "toolSpecs"
-    | "requestTools"
     | "listedToolNames"
     | "memoryContext"
     | "tokenCounter"
     | "opening"
     | "control"
-    | "inputHandling"
     | "evidence"
     | "judgeAgainstObjective"
     | "invoker"
@@ -89,8 +87,8 @@ export async function driveAgentRun(
   } = scope;
   const {
     session, rootless, config, heldCompactor, compactAboveTokens, windowTokens,
-    continueWhenCompactionFails, skillSnapshot, frozen, lineageDepth, mutator, toolSpecs, requestTools, listedToolNames,
-    memoryContext, tokenCounter, opening, control, inputHandling, evidence, judgeAgainstObjective, invoker, remindedSkills,
+    continueWhenCompactionFails, skillSnapshot, frozen, lineageDepth, mutator, toolSpecs, listedToolNames,
+    memoryContext, tokenCounter, opening, control, evidence, judgeAgainstObjective, invoker, remindedSkills,
     parentIntent, runSignal, executor, packed,
   } = launch;
   const began = await scope.runtime.readClock();
@@ -205,7 +203,6 @@ export async function driveAgentRun(
           start: packed, ...(config.model.includeUsage === undefined ? {} : { defaultIncludeUsage: config.model.includeUsage }),
           frozen,
           toolSpecs,
-          requestTools,
           listedToolNames,
           /*
            * 前缀每一轮现取，和上面那份工具名单同一个道理：接管换了
@@ -329,14 +326,6 @@ export async function driveAgentRun(
               },
             );
             return { blocked: held.blocked, why: held.why };
-          },
-          /*
-           * 读到了却没说明的输入：提醒和挡。**这一轮的名单里没有 `acknowledge-inputs` 就两样都不做**——
-           * App 列了名单而没列它，等于这一跑不要说明；提醒一个看不见的工具只会把模型推向调用未声明的工具。
-           */
-          inputHandling: {
-            reminder: () => (offersAcknowledgement(toolSpecs()) ? inputHandling.reminder() : undefined),
-            holdFinish: () => (offersAcknowledgement(toolSpecs()) ? inputHandling.holdFinish() : undefined),
           },
           fireCompaction: async (when) => {
             const held = await fireObserved(

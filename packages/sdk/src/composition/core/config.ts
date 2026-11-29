@@ -2,12 +2,10 @@ import { DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY, DEFAULT_MEMORY_MODEL_ORIGIN, DE
 import { DEFAULT_INPUT_ORIGINAL_CHARS, DEFAULT_IMAGE_LIMITS, type ImageLimits } from "../../model/core/index.js";
 import {
   DEFAULT_BREAKER_LIMITS,
-  DEFAULT_INPUT_REMINDERS,
-  type InputRemindersConfig,
   DEFAULT_DIAGNOSTIC_COMMANDS,
   type BreakerLimits,
 } from "../../agent/core/index.js";
-import { DEFAULT_MICRO_COMPACTION, DEFAULT_REMINDER_LIMITS, MAX_INSTRUCTION_CHARS, type MicroCompactionLimits } from "../../context/core/index.js";
+import { DEFAULT_MICRO_COMPACTION, MAX_INSTRUCTION_CHARS, type MicroCompactionLimits } from "../../context/core/index.js";
 import { DEFAULT_DELIVERY_LIMITS, type DeliveryLimits } from "../../delivery/core/index.js";
 import {
   DEFAULT_BACKGROUND_LIMITS,
@@ -64,11 +62,6 @@ export interface ModuleConfig {
     breaker?: Partial<BreakerLimits>;
     /** 一次自节奏休眠最长多久（毫秒）。默认 10 分钟。 */
     sleep?: Readonly<{ maxMs?: number }>;
-    /**
-     * 读到了却没说明的输入怎么提醒（[第三刀](../../../../../docs/slices/input-handling.md)）。
-     * `max`：每条最多提醒几次（0 = 不提醒也不挡）；`holdFinish`：模型要收工时先挡一次，受同一上限约束。
-     */
-    inputReminders?: Readonly<{ max?: number; holdFinish?: boolean }>;
   }>;
   readonly context?: Readonly<{
     /**
@@ -207,8 +200,6 @@ export interface ResolvedConfig {
     breaker: BreakerLimits;
     /** 一次自节奏休眠最长多久。睡着也算这一跑的墙钟。 */
     sleep: Readonly<{ maxMs: number }>;
-    /** 读到了却没说明的输入怎么提醒。默认值归 Agent 模块。 */
-    inputReminders: InputRemindersConfig;
   }>;
   readonly context: Readonly<{
     instructionNames: readonly string[];
@@ -310,7 +301,6 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
     maxWallClockMs: 15 * 60 * 1000,
     breaker: DEFAULT_BREAKER_LIMITS,
     sleep: Object.freeze({ maxMs: 10 * 60 * 1000 }),
-    inputReminders: DEFAULT_INPUT_REMINDERS,
   }),
   context: Object.freeze({
     instructionNames: Object.freeze(["AGENTS.md", "CLAUDE.md", ".prologue/instructions.md"]),
@@ -412,7 +402,6 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
         ...strip(layer.agent),
         breaker: Object.freeze({ ...resolved.agent.breaker, ...strip(layer.agent?.breaker) }),
         sleep: Object.freeze({ ...resolved.agent.sleep, ...strip(layer.agent?.sleep) }),
-        inputReminders: inputReminders(resolved.agent.inputReminders, layer.agent?.inputReminders),
       }),
       context: Object.freeze({
         ...resolved.context,
@@ -507,22 +496,6 @@ export interface AskUserReferenceKind {
 function referenceKinds(value: readonly AskUserReferenceKind[] | undefined): readonly AskUserReferenceKind[] | undefined {
   return value === undefined ? undefined
     : freezeReferenceKinds(value, (detail) => createPrologueError("RUNTIME_OPTIONS_INVALID", `tool.askUserReferenceKinds ${detail}`));
-}
-
-/** `max` 是 0 到提醒条数上限的整数；`holdFinish` 是布尔。不合法就当场失败，不悄悄夹到范围里。 */
-function inputReminders(base: InputRemindersConfig, layer: { readonly max?: number; readonly holdFinish?: boolean } | undefined): InputRemindersConfig {
-  if (layer === undefined) {
-    return base;
-  }
-  const max = layer.max ?? base.max;
-  const holdFinish = layer.holdFinish ?? base.holdFinish;
-  if (!Number.isInteger(max) || max < 0 || max > DEFAULT_REMINDER_LIMITS.maxCount || typeof holdFinish !== "boolean") {
-    throw createPrologueError(
-      "RUNTIME_OPTIONS_INVALID",
-      `agent.inputReminders.max is a whole number from 0 to ${String(DEFAULT_REMINDER_LIMITS.maxCount)} and holdFinish is a boolean.`,
-    );
-  }
-  return Object.freeze({ max, holdFinish });
 }
 
 function finiteTtl(value: number | undefined): number | undefined {

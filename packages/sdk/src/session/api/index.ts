@@ -1,7 +1,7 @@
 export type { SessionOpeningRead, SessionOpeningReader, SessionOpeningOmission } from "../core/opening.js";
 export type { SessionPurgeReceipt } from "../core/purge.js";
 export { isTerminalEventType, isTerminalRunState } from "../core/run.js";
-export { projectInputReceipts, type InputHandling, type InputQuestionReceipt, type InputReceipt, type InputReceiptState } from "../core/input-receipts.js";
+export { projectInputReceipts, type InputQuestionReceipt, type InputReceipt, type InputReceiptState } from "../core/input-receipts.js";
 export type { InputRef } from "../core/input-ref.js";
 export type {
   InputQueueView,

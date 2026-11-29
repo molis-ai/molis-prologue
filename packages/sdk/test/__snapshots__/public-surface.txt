@@ -1,7 +1,7 @@
 # 公开入口导出的名字与种类（packages/sdk/test/public-surface.test.ts 生成）。
 # 变了要有意更新：pnpm exec vitest run packages/sdk/test/public-surface.test.ts -u
 
-== .  (src/index.ts, 1196 个) ==
+== .  (src/index.ts, 1187 个) ==
 type AcceptanceCheck
 type AcceptanceOutcome
 type AgentCollaboration
@@ -18,7 +18,6 @@ type AgentRunGrants
 type AgentStartInput
 type AppDataCollection
 type AppIdentity
-type AppRefResolver
 type ApprovalAnswer
 type ApprovalPosture
 type Artifact
@@ -285,10 +284,6 @@ type IngestProgress
 type IngestReceipt
 type Injection
 type InjectionReceipt
-type InputHandling
-type InputHandlingItem
-type InputImpact
-type InputKind
 type InputOriginal
 type InputPointer
 type InputQuestion
@@ -298,9 +293,6 @@ type InputQueueView
 type InputReceipt
 type InputReceiptState
 type InputRef
-type InputRemindersConfig
-type InputTarget
-type InputTreatment
 type InspectLimits
 type InstallDeps
 type InstallLimits
@@ -923,7 +915,6 @@ value DEFAULT_DIAGNOSTIC_COMMANDS
 value DEFAULT_EXTERNAL_LIMITS
 value DEFAULT_EXTRACT_LIMITS
 value DEFAULT_INGEST_LIMITS
-value DEFAULT_INPUT_REMINDERS
 value DEFAULT_INSPECT_LIMITS
 value DEFAULT_INSTALL_LIMITS
 value DEFAULT_INTAKE_LIMITS

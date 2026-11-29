@@ -56,7 +56,7 @@ export interface TodoList {
   /**
    * 登记一批。**整批换掉**——模型重排步骤时是给一份新清单，不是打补丁。
    * 条目可以带模型自己给的 `id`：新清单里同一个 `id` 就是同一条，**保留它原来的状态**（文字可以改），
-   * 处理说明里指向它的目标不会因为重排而失效；不带 `id` 就由引擎铸，铸的编号避开这一批和旧清单里已有的。
+   * 按编号改状态不会因为重排而失效；不带 `id` 就由引擎铸，铸的编号避开这一批和旧清单里已有的。
    */
   replace(entries: readonly { readonly text: string; readonly nodeRef?: string; readonly id?: string }[]): void;
   /** 改一条的状态。非法转换直接拒。 */
