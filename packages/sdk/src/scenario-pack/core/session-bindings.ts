@@ -6,7 +6,7 @@
  * 回调到盘上，也不为每条会话克隆 Runtime 或发明工具名。
  */
 
-import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, fingerprintText, type ExactRef } from "../../kernel/core/index.js";
 import type { CharacterInput, CharacterRegistry } from "../../character/core/index.js";
 import { clonePack, type InstalledPack, type PackRegistry, type ScenarioPack } from "./pack.js";
 import type { ToolRunner } from "../../tool/core/index.js";
@@ -85,9 +85,27 @@ export interface SessionPackBinding {
  * 两个包各带一个叫 `coder` 的角色，表上得是两份——合成一份的话，后装
  * 的那个包会把前一个的技能集和只读档静默换掉，而界面上那句「这次由
  * coder 在干活」指的已经是另一个人了。
+ *
+ * 包身份现在是任意非空字符串，角色名也是包作者写的：两样都可能带 `:`、`/`、空格、`..` 或控制字符。
+ * 身份只能落在引用收得下的那一套字符里，而且不同的（包, 角色）不能撞成同一个身份——
+ * 所以两样都安全时照原样拼 `包:角色`；否则每个不安全的字符编码成 `@十六进制@`（`@` 自己也编码，
+ * 于是编码形一定带 `@`、原样形一定不带，两形撞不上）；太长的落成定长摘要。
  */
 function characterIdFor(pack: ScenarioPack, role: string): string {
-  return `${pack.id}:${role}`;
+  const plain = /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(pack.id) && /^[A-Za-z0-9._-]+$/.test(role);
+  const id = plain ? `${pack.id}:${role}` : `pack.${encodeIdPart(pack.id, true)}:${encodeIdPart(role, false)}`;
+  if (id.length <= MAX_CHARACTER_ID) return id;
+  const whole = `${pack.id}\u0000${role}`;
+  return `pack@${fingerprintText(whole)}${fingerprintText(`\u0001${whole}`)}${whole.length.toString(16)}`;
+}
+
+/** 引用身份的长度上限（`kernel` 的 `mintRef` 收 256 个字符）。 */
+const MAX_CHARACTER_ID = 256;
+
+/** 不安全的字符编码成 `@十六进制@`。包身份打头的那个字符不是字母数字也编码，原样形打头必是字母数字。 */
+function encodeIdPart(text: string, leading: boolean): string {
+  return text.replace(/[^A-Za-z0-9._-]/g, (one) => `@${one.charCodeAt(0).toString(16)}@`)
+    .replace(leading ? /^[._-]/ : /$^/, (one) => `@${one.charCodeAt(0).toString(16)}@`);
 }
 
 /**

@@ -342,3 +342,41 @@ describe("包说的「先不先计划」生效", () => {
     expect((await runWith(false)).join("\n")).toContain("wrote note.md");
   }, 30_000);
 });
+
+describe("包身份是任意字符串：落成档案身份时既出不了界，也撞不上别人", () => {
+  it("**带 `/`、`..`、`:`、空格、NUL 的包身份和角色名照样落得成档案，身份只在引用收得下的字符里**", async () => {
+    const runtime = await ready();
+    const odd: ScenarioPack = {
+      id: "../../etc/passwd \u0000 C:\\pack:x",
+      roster: [{ role: "../worker /:x", skills: [], writes: false }],
+    };
+    const roster = registerPackRoster({ pack: odd, characters: runtime.characters, skillRefOf: () => undefined });
+    const ref = roster.byRole.get("../worker /:x")!;
+    expect(ref.id).toMatch(/^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$/);
+    expect(ref.id).not.toContain("/");
+    expect(ref.id).not.toContain("\\");
+    expect(ref.id).not.toContain("\u0000");
+    expect(runtime.characters.resolve(ref).input.name).toBe("../worker /:x");
+    await runtime.shutdown();
+  });
+
+  it("**`包 a:b + 角色 c` 和 `包 a + 角色 b:c` 是两份档案**；原样形和编码形也撞不上", async () => {
+    const runtime = await ready();
+    const one = registerPackRoster({ pack: { id: "a:b", roster: [{ role: "c", skills: [], writes: false }] }, characters: runtime.characters, skillRefOf: () => undefined });
+    const two = registerPackRoster({ pack: { id: "a", roster: [{ role: "b:c", skills: [], writes: false }] }, characters: runtime.characters, skillRefOf: () => undefined });
+    const plain = registerPackRoster({ pack: { id: "pack..x", roster: [{ role: "y", skills: [], writes: false }] }, characters: runtime.characters, skillRefOf: () => undefined });
+    const dotted = registerPackRoster({ pack: { id: ".x", roster: [{ role: "y", skills: [], writes: false }] }, characters: runtime.characters, skillRefOf: () => undefined });
+    const ids = [one.byRole.get("c")!.id, two.byRole.get("b:c")!.id, plain.byRole.get("y")!.id, dotted.byRole.get("y")!.id];
+    expect(new Set(ids).size).toBe(4);
+    // 普通的身份照原样拼，不改形状。
+    expect(plain.byRole.get("y")!.id).toBe("pack..x:y");
+    await runtime.shutdown();
+  });
+
+  it("**太长的身份落成定长摘要**，照样是一个收得下的引用", async () => {
+    const runtime = await ready();
+    const roster = registerPackRoster({ pack: { id: "p".repeat(400), roster: [{ role: "r", skills: [], writes: false }] }, characters: runtime.characters, skillRefOf: () => undefined });
+    expect(roster.byRole.get("r")!.id.length).toBeLessThanOrEqual(256);
+    await runtime.shutdown();
+  });
+});

@@ -353,6 +353,15 @@ describe("启用：失败不得半启用", () => {
     expect(Object.fromEntries(byPlugin)).toEqual({ "plugin-a": ["notes.search"], "plugin-b": ["notes.search"] });
   });
 
+  it("**清单里两样同名的工具 → 装不上,一域都没收下**", async () => {
+    const skill = ledger();
+    const one = MANIFEST.tools![0]!;
+    const kit = bench({ registrars: [registrar({ ledger: skill })], manifest: () => ({ ...MANIFEST, tools: [one, { ...one, executor: "other.engine" }] }) });
+    expect((await failure(() => kit.installer.install({ source: SOURCE }))).code).toBe("PLUGIN_MANIFEST_INVALID");
+    expect(kit.installer.list()).toEqual([]);
+    expect(skill.admitted).toEqual([]);
+  });
+
   it("**贡献的工具占系统工具的名字 → 装不上**", async () => {
     const kit = bench({ manifest: () => ({ ...MANIFEST, tools: [{ ...MANIFEST.tools![0]!, registration: { ...MANIFEST.tools![0]!.registration, name: "fetch-page" } }] }) });
     expect((await failure(() => kit.installer.install({ source: SOURCE }))).code).toBe("PLUGIN_MANIFEST_INVALID");

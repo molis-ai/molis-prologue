@@ -103,6 +103,13 @@ export interface ValidatedManifest {
   readonly executors: readonly string[];
 }
 
+function assertDistinct(what: string, names: readonly string[]): void {
+  const twice = names.find((name, at) => names.indexOf(name) !== at);
+  if (twice !== undefined) {
+    throw createPrologueError("PLUGIN_MANIFEST_INVALID", `This manifest contributes the ${what} "${twice}" twice.`);
+  }
+}
+
 /**
  * 校验一份清单。
  *
@@ -114,6 +121,12 @@ export function validateManifest(input: PluginManifest): ValidatedManifest {
     throw createPrologueError("PLUGIN_MANIFEST_INVALID", "A plugin needs a non-empty id.");
   }
 
+  /*
+   * **同一份清单里一个名字只贡献一次。** 两样同名的话，挂上的是哪一份、调用落到哪个执行器都说不清——
+   * 各域按名字登记，后一样会盖掉前一样，而执行器还是按另一样配的。在任何一域收下之前就拒，零登记。
+   */
+  assertDistinct("tool", (input.tools ?? []).map((one) => one.registration.name));
+  assertDistinct("skill", (input.skills ?? []).map((one) => one.name));
   for (const one of input.tools ?? []) {
     if ((SYSTEM_TOOL_NAMES as readonly string[]).includes(one.registration.name)) {
       /*

@@ -118,6 +118,15 @@ describe("同作用域默认放行：不用把工具和出网目标再抄一遍"
     },
   );
 
+  it("**同一份清单里两样同名的工具或技能 → 拒**：挂上哪一份、调用落到哪个执行器都说不清", () => {
+    expect(fail(() => validateManifest(manifest({ tools: [tool("notes.search", "a"), tool("notes.search", "b")] }))).safeMessage).toContain(
+      'tool "notes.search" twice',
+    );
+    expect(fail(() => validateManifest(manifest({ skills: [{ name: "tidy" }, { name: "tidy" }] }))).safeMessage).toContain(
+      'skill "tidy" twice',
+    );
+  });
+
   it("**两个插件各贡献一个同名的非系统工具，清单都过**：怎么区分归各域的登记器", () => {
     const a = validateManifest(manifest({ id: "plugin-a", tools: [tool("notes.search", "a.engine")] }));
     const b = validateManifest(manifest({ id: "plugin-b", tools: [tool("notes.search", "b.engine")] }));

@@ -189,6 +189,14 @@ export function validatePack(pack: ScenarioPack): void {
       `This pack marks ${marked.join(", ")} as after-write checks; a pack contributes at most one after-write check.`,
     );
   }
+  const twice = tools.map((tool) => tool.registration.name).find((name, at, all) => all.indexOf(name) !== at);
+  if (twice !== undefined) {
+    /*
+     * **一个包里一个名字只贡献一次。** 两样同名的话，目录里留下哪份登记、调用落到哪个执行器都说不清
+     * （热重载时后一样原地盖掉前一样，而执行器还是按前一样找的）。在往目录写任何东西之前就拒。
+     */
+    throw createPrologueError("SCENARIO_PACK_INVALID", `This pack contributes the tool "${twice}" twice.`);
+  }
   for (const tool of tools) {
     if ((SYSTEM_TOOL_NAMES as readonly string[]).includes(tool.registration.name)) {
       /*

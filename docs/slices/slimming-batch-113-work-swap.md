@@ -25,6 +25,7 @@
 | #155 | `LeavePlanTicket`；`DomainRegistrar.revoke(pluginId)` → `withdraw(pluginId)`；`leavePlan()` 不再收 ticket / `currentPlanFingerprint` / `currentPolicyFingerprint`，现为 `leavePlan({ limits? })` |
 | #159 | `createCircuitBreaker`、`DEFAULT_BREAKER_LIMITS`、`BreakerLimits`、`CircuitBreaker`、`Trip`、`TripReason`；`config.agent.breaker` → `config.agent.repeatNotice`；`circuit-tripped` 事件、`RunState "circuit-tripped"`、`TerminalOutcome "tripped"` → 非终态事件 `repeat-noticed { kind, count, tool? }` |
 | #161 | `assertShapeUnchanged`；两处类型上的 `shapeFingerprint` |
+| 本 PR | `PackSource` → `PackageSource`（`{ kind: "inline" \| "directory" \| "git", … }`，git 用 `ref`）；`ToolContribution` → `ContributedTool`（`{ registration: ToolRegistration, executor }`）；`ScanVerdict` 与 `InstallDeps.scan`；`ToolIdempotency` → `ToolRegistration.idempotent?: boolean`；`ToolRegistration.version`、`ToolCallRequest.version`、`ToolCatalog.get(name, version)` 的第二参、`ToolCatalog.tombstone`；`PluginManifest.version`、`ScenarioPack.version`、`InstalledPlugin.version`、`InstalledPack.version`；`PackNeeds.executors`、`PackTool.optional`；`McpToolSpec.shapeFingerprint`、`fingerprintShape`；`permissionUnion` 返回 `PermissionSummary`（多 `contributedTools`）；`PackRoster.plannedBy` 可能为 `undefined` |
 | #162 | `CharacterState`、`CharacterRegistry.publish`、`MAX_SKILL_BODY_CHARS`（改为可配 `maxBodyChars?`）、`assertIndexFrozen`、`assertPinnedSource` → `assertSkillSource`；`freeze` / `prepareHandoff` 不再收 `knownTools`；Skill / Character 及其引用上的 `version`，角色的 `state` / `memoryPolicy`，Skill 的 `autoSelectable` / `shape` / `fingerprint` / `forAutoSelection`；`SkillResource.kind` 改为任意字符串；`persona` 改为可选 |
 
 ### 删除或改名的错误码
@@ -111,6 +112,33 @@ App 若按错误码分支，要改：
     - 私有仓库请用 HTTPS（`SSH_AUTH_SOCK` 仍被 Host 拦）。
     - 私网、链路本地、云元数据地址报 `NETWORK_TARGET_DENIED`，git 不会启动。
 
+### 插件、场景包与工具目录（本 PR）
+
+19. **插件 / 场景包无版本（本 PR）。**
+    - 只认非空 `id`（推荐 UUID），展示名可重名；`official` 只是展示标签。
+    - 清单的 `permissions` 与其中每一栏都可省；贡献的工具、Skill 用到的工具、MCP 出网目标自动并进 `permissionUnion` 的摘要，不必再抄。
+    - 场景包除 `id` 外都可省：不带舰队就没有角色，不给计划就是先计划、没有指定规划者。
+    - 安装来源不再钉死提交、不分信任档；`digest` 可选，只在 App 给了时核。git 来源仍按 `assertSkillSource` 那条拒参数注入与会跑命令的传输（`PLUGIN_INSTALL_FAILED` / `SCENARIO_PACK_INVALID`，零取包）。
+20. **拒什么（本 PR）。**
+    - 插件 / 场景包贡献的工具占系统工具名一律拒（哪怕标成只读）。
+    - 同一份清单或同一个包里同名贡献两次拒（零登记）。
+    - 不同插件各贡献同名的非系统工具可以，都装得上；怎么区分归 App 的登记器。场景包贡献进 SDK 那本按名字登记的目录时，同名的第二个包会被拒，前一个原样保留。
+    - 角色重名、规划者对不上、权限没抄贡献的工具不再拒。
+21. **同一个 `id` 再来一次（本 PR）。**
+    - 场景包：热重载，用最新声明原地更新目录，状态不变；任何一步失败整份放回旧登记。卸载把名字空出来（没有永久墓碑）。
+    - 插件：重装平滑接上，启用着的按上次的执行器重新挂上；新清单启用不起来就放回旧版本，旧版本也挂不回去时报错里明说它现在停用着。
+22. **执行器缺了只是那一样不可用（本 PR）**：建会话不再因缺执行器失败，调用那一样报 `TOOL_UNAVAILABLE`。
+23. **一次 Run 的目录视野（本 PR）。**
+    - 别的会话的包贡献的工具，这一跑看不见、也调不到。
+    - 自己会话包里的工具用绑包那一刻的登记配自己的执行器；别的会话热重载同一个包不影响已绑的会话，要换就重新 `open(ref, { pack, executors })`。
+24. **会话只落盘包身份（本 PR）。** 重启后 `sessions.open(ref)` 不带 `pack` 时，按 `packId` 问 `createRuntime({ packResolver })`；没给、回 `undefined`、交回的不是那一包或绑不上，会话照常打开但不带包，后两种记一笔审计 `pack-restore-failed`。
+25. **工具目录两态、按名字认（本 PR）。** 同名改形状直接 `update`，`unregister` 后名字可再登记；持久授权按工具名，不因热重载或多一个可选参数作废。`find-tools` 按得分排序，不再要求每个词都命中。
+26. **回放（本 PR）。**
+    - `idempotent: true` 按参数回放；其余按 `idempotencyKey`，没给就按「这一跑 + 模型调用编号 + 工具调用编号」。
+    - 一次 Run 之外建的调用器（`runtime.createToolInvoker()`）不推默认钥匙。
+    - 只有叫到执行器之后的结局才记成回执；被拒、被取消、还在等人的不回放。
+27. **MCP（本 PR）**：服务端已不再提供的工具调用前报 `TOOL_UNAVAILABLE`，零外发；目录登记没有版本号。
+
 ## C. 新增（可选）
 
 - `EffectChain.endRun`、`PolicyRule.escalation?` / `grants?`、`InnerCallScope`、`QueueDeps.retry?`。
@@ -121,8 +149,12 @@ App 若按错误码分支，要改：
 - `AuditKind "tool-names-ignored"`、`edit` 的 `replaceAll?`。
 - `StructuredMode "auto"`、`strict?`、`JsonSchema` 索引签名、可选 `formatVersion`。
 - `SkillReceipt.contentFingerprint`、Skill 安装结果 `warnings`、`maxBodyChars?`。
+- 本 PR：`createRuntime({ packResolver })`、`PackResolver`、`PackResolution`；`AuditKind "pack-restore-failed"`；`PermissionSummary.contributedTools`（贡献的工具及各自副作用种类，给安装征求同意用）；`PluginManifest.name?` / `official?`、`ScenarioPack.name?` / `official?` / `source?: PackageSource`；`PluginSource.digest?`。
 
 ## D. 注意事项
+
+- **`kernel.versionedKey` 刻意保留（本 PR）**：函数契约与目标仍带版本，还在用它拼 `id@version`；插件、场景包、Skill、角色、工具已不再用。
+- **App 的登记器自己区分同名插件工具（本 PR）**：`DomainRegistrar.admit` 收到的 `BoundPlugin.manifest.id` 是任意非空字符串，App 若拿它当文件名或存储键，要自己编码或拒掉 `/`、`\`、`..`、NUL 与绝对路径。
 
 - **本地 git 来源只收 App 自己给的路径（#162 及其后续）。**
   - 本地路径和 `file://` 由 git 直接读，不经 Host 路径闸。
@@ -131,13 +163,6 @@ App 若按错误码分支，要改：
 
 ## 未合入分支（合入后并入上面各节）
 
-- **plugin / scenario-pack / tool 去版本**：
-  - `PackSource` → `PackageSource`，`ToolContribution` → `ContributedTool`。
-  - `permissionUnion` 返回 `PermissionSummary`（含 `contributedTools`）。
-  - 清单去 `version`，`permissions` 改为可选，`digest` 改为可选。
-  - 删 `ScanVerdict` 与 `scan` 钩子，删 `fingerprintShape`。
-  - 新增 `packResolver` / `PackResolver`、审计种类 `pack-restore-failed`。
-  - 插件 / 包贡献系统工具名一律拒绝。
 - **效应 5 档**：
   - `EffectKind` 为 `read | local_write | exec | external_send | destructive`。
   - `AgentMode` 收为 2 态；删 `PermissionMode` / `PosturePreset*` / `ApprovalPosture`，新增 `ApprovalPolicy` 等。

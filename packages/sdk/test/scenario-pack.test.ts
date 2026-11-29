@@ -100,6 +100,16 @@ describe("来源只是出处，权限不用抄", () => {
     expect(() => validatePack(pack({ source }))).not.toThrow();
   });
 
+  it("**一个包里两样同名的工具 → 拒，目录里一条都没写**：不会留下登记配错执行器", () => {
+    const one = OFFICIAL_CODING_PACK.tools![0]!;
+    const twice = pack({ tools: [one, { ...one, executor: "acme.other" }] });
+    expect(fail(() => validatePack(twice)).safeMessage).toContain("twice");
+    const kit = bench();
+    expect(fail(() => kit.registry.prepare(twice)).code).toBe("SCENARIO_PACK_INVALID");
+    expect(kit.catalog.listWithState()).toEqual([]);
+    expect(kit.registry.get(twice.id)).toBeUndefined();
+  });
+
   it("**会注入参数或跑命令的 git 来源 → 拒**，和 Plugin 安装同一条", () => {
     const error = fail(() => validatePack(pack({ source: { kind: "git", repository: "ext::sh -c id", ref: "main" } })));
     expect(error.code).toBe("SCENARIO_PACK_INVALID");
