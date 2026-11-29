@@ -25,6 +25,7 @@
 | #155 | `LeavePlanTicket`；`DomainRegistrar.revoke(pluginId)` → `withdraw(pluginId)`；`leavePlan()` 不再收 ticket / `currentPlanFingerprint` / `currentPolicyFingerprint`，现为 `leavePlan({ limits? })` |
 | #159 | `createCircuitBreaker`、`DEFAULT_BREAKER_LIMITS`、`BreakerLimits`、`CircuitBreaker`、`Trip`、`TripReason`；`config.agent.breaker` → `config.agent.repeatNotice`；`circuit-tripped` 事件、`RunState "circuit-tripped"`、`TerminalOutcome "tripped"` → 非终态事件 `repeat-noticed { kind, count, tool? }` |
 | #161 | `assertShapeUnchanged`；两处类型上的 `shapeFingerprint` |
+| 本 PR | `@prologue/sdk/node`：`verifyNodeStorageContents`、`NodeStorageVerificationOptions`（离线取证删除，无替代）；`NodeRecoveryCloseFailure`（`close()` 幂等，失败是普通 `STORAGE_*` 错误）；`createHeadlessHost` / `HeadlessHost` / `HeadlessHostOptions` → `createNodeHost({ detached: true, allowedRoots, envCredentials, env })`，`credentialRefs` → `NodeHost.envCredentials`（引用或 `"missing"`）。`NodeHostOptions.memoryStorageFormat`、`exclusiveOwner` 删除；`memoryObservationCache` → `observationCache`；`NodeRecoveryInspectionInput` / `NodeRecoveryMaintenanceInput` 的 `memoryStorageFormat` 删除。`HostStorage.mountMemory`、`ScopedStorage.mountMemory()` 删除；`HostStorage.discard` 不再收 `syncDirectory`。`NodeRecoveryMaintenance.purgeMemory` 返回 `{ storageFiles }` → `{ status: "purged" \| "already-absent" }` |
 | #162 | `CharacterState`、`CharacterRegistry.publish`、`MAX_SKILL_BODY_CHARS`（改为可配 `maxBodyChars?`）、`assertIndexFrozen`、`assertPinnedSource` → `assertSkillSource`；`freeze` / `prepareHandoff` 不再收 `knownTools`；Skill / Character 及其引用上的 `version`，角色的 `state` / `memoryPolicy`，Skill 的 `autoSelectable` / `shape` / `fingerprint` / `forAutoSelection`；`SkillResource.kind` 改为任意字符串；`persona` 改为可选 |
 
 ### 删除或改名的错误码
@@ -45,12 +46,6 @@ App 若按错误码分支，要改：
 - **#162**：`createGitSkillFetcher({ …, egress: { loopback?, resolveHost } })`，并导出 `GitEgress`。
   - `loopback` 传给 Host 的那个 `network.loopback` 开关。
   - `resolveHost` 传 Host 用的那份域名解析（Node 上就是系统 DNS）。
-
-### 会删掉 App 在用符号的未合入分支
-
-- **host-storage（未合入）**：删 `verifyNodeStorageContents`、`NodeStorageVerificationOptions`、`createHeadlessHost` / `HeadlessHost` / `HeadlessHostOptions`、`NodeRecoveryCloseFailure`、`memoryStorageFormat: "indexed-v1"`、`HostStorage.discard` 的 `syncDirectory`。用到它们的地方换包时要改。
-  - 存储统一为单一 SQLite WAL。
-  - 旧 JSON 布局在第一次打开时自动导入一次。
 
 ## B. 行为变了
 
@@ -97,6 +92,31 @@ App 若按错误码分支，要改：
 14. **Agent 间消息（#153）**：消息里的真密钥打码后照常送达。
 15. **数据源（#153）**：读必须走只读方式打开的连接；UPSERT 改为行变更走审批。
 
+### 存储（本 PR）
+
+19. **单一 SQLite 存储。**
+    - Node 与 Tauri 都是落盘位置下一个 `records.sqlite`（WAL），所有 kind 一张表。
+    - 旧 `records/<kind>/<id>.json` 在第一次打开时一次性导入，旧目录改名为 `records.migrated` 留作备份。
+    - 导入提交之后旧目录里写 `.prologue-imported` 哨兵；库被挪走也不会再导一遍。
+    - 读不成封套的文件跳过，名单在 `records.migrated/import-skipped.json`。
+    - 某一条插不进去（磁盘满、I/O）则整次导入失败，什么都不算导过。
+    - 另一个进程正在导入时，晚开的那个最多等约 60 秒，超过报 `STORAGE_UNAVAILABLE`。
+20. **错误码的意思变了。**
+    - `STORAGE_CONFLICT` 只表示版本冲突。
+    - 锁等待超时、提交之前的失败都报 `STORAGE_UNAVAILABLE`：确定没写，可以再试。
+    - 只有提交本身失败才报 `STORAGE_RECONCILE_REQUIRED`。
+    - 磁盘满或配额用尽报 `STORAGE_QUOTA_EXCEEDED`。
+    - 开库时只有 SQLite 认定的坏文件才报「库坏了」（`STORAGE_RECONCILE_REQUIRED`）；权限、路径问题报 `STORAGE_UNAVAILABLE`。
+21. **坏行不拖垮整个 kind。**
+    - 列表和批量观察跳过读不出的那一行，在 `damaged` 里点名，游标照常。
+    - 精确 `get` 仍报 `STORAGE_RECONCILE_REQUIRED`；按版本 0 写可以覆盖它，`purge` 能删掉它。
+22. **列表游标格式变了**：现在是 `~<id>`；升级前保存的游标报 `STORAGE_KEY_INVALID`，从头再列即可。
+23. **恢复句柄**：
+    - inspection 只读打开，盘上什么都不变（不建库、不建 `-wal`/`-shm`、不导入不改名）。
+    - inspection / maintenance 打开时鉴权一次，之后每次调用只过 App 的同步 `assertCurrent` 与取消。
+    - `purgeMemory` 幂等：目标已不在答 `already-absent`。
+24. **观察读**：Node Host 对所有 kind 都提供 `observations(kind)`。App 若自己包了 `host.storage.get` / `list` 做计数或注入，读路径可能已经不经过它们。
+
 ### Skill 与角色
 
 16. **Skill / Character 无版本（#162）。**
@@ -121,6 +141,7 @@ App 若按错误码分支，要改：
 - `AuditKind "tool-names-ignored"`、`edit` 的 `replaceAll?`。
 - `StructuredMode "auto"`、`strict?`、`JsonSchema` 索引签名、可选 `formatVersion`。
 - `SkillReceipt.contentFingerprint`、Skill 安装结果 `warnings`、`maxBodyChars?`。
+- 本 PR：`StorageListPage.damaged?`、`StorageObservation.damaged?`、观察分页结果的 `damaged?`、`RegistryScanPage.damaged?`；`NodeHostOptions.detached?` / `allowedRoots?` / `envCredentials?` / `env?` / `observationCache?`；`NodeHost.envCredentials`。
 
 ## D. 注意事项
 
@@ -146,7 +167,3 @@ App 若按错误码分支，要改：
   - 授权请求带 `operation: MemoryOperation`。
   - `MemoryPromotion*` 类型改名，删 `verifyPurgeCoverage`。
   - 清理不存在的条目回 `STORAGE_NOT_FOUND`。
-- **Host 存储**：
-  - 见 A 节末尾。
-  - 列表页新增可选 `damaged`。
-  - 锁等待超时报 `STORAGE_UNAVAILABLE`，`STORAGE_CONFLICT` 只表示版本冲突。
