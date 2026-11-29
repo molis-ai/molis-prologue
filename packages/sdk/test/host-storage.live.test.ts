@@ -1,10 +1,8 @@
 import { createNodeHost } from "../src/node.js";
 import { NodeRecords, storageFailure } from "../src/host/plugin/node-records.js";
 import { NodeStorage } from "../src/host/plugin/node-storage.js";
-import { DatabaseSync as Sqlite, StatementSync, type SQLInputValue } from "node:sqlite";
-import { spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { createRequire, syncBuiltinESMExports } from "node:module";
+import { DatabaseSync as Sqlite } from "node:sqlite";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -237,136 +235,23 @@ describe("真实 Node Host 的原子存储", () => {
       proto.get = originalGet;
     }
   });
-
-  it("旧版 JSON 目录开库时一次性导进 SQLite：坏文件、写声明和隐藏杂物跳过，旧目录留作备份", async () => {
-    const seed = createNodeHost({ storageRoot: root });
-    const made = await seed.storage.commit({ kind: "notes", id: "kept", expectedVersion: 0, metadata: { n: 1 }, secureBody: new TextEncoder().encode(SECRET) });
-    await seed.closeStorage();
-    // 把这条搬成旧版落盘形状，再放一些旧版常见的杂物。
-    const reader = new DatabaseSync(join(root, "records.sqlite"));
-    const row = reader.prepare("SELECT envelope FROM records WHERE kind='notes' AND id='kept'").get() as { envelope: Uint8Array };
-    reader.prepare("DELETE FROM records").run();
-    reader.close();
-    const legacy = join(root, "records", "notes");
-    mkdirSync(legacy, { recursive: true });
-    writeFileSync(join(legacy, "kept.json"), Buffer.from(row.envelope));
-    writeFileSync(join(legacy, "kept.json.cas"), "");
-    writeFileSync(join(legacy, "torn.json"), "{not json");
-    writeFileSync(join(legacy, ".DS_Store"), "junk");
-    writeFileSync(join(root, "records", ".DS_Store"), "junk");
-
-    const host = createNodeHost({ storageRoot: root });
-    const found = await host.storage.get({ kind: "notes", id: "kept" });
-    expect(found).toMatchObject({ version: made.version, metadata: { n: 1 }, hasSecureBody: true });
-    expect(new TextDecoder().decode(await host.storage.readSecure({ kind: "notes", id: "kept" }))).toBe(SECRET);
-    expect((await host.storage.list({ kind: "notes" })).records.map((one) => one.id)).toEqual(["kept"]);
-    expect(existsSync(join(root, "records"))).toBe(false);
-    expect(existsSync(join(root, "records.migrated", "notes", "torn.json"))).toBe(true);
-    // 跳过的文件说得出是哪几个，留在备份目录里给人看。
-    expect(JSON.parse(readFileSync(join(root, "records.migrated", "import-skipped.json"), "utf8"))).toEqual(["notes/torn.json"]);
-    // 导完之后照常按版本写；没有遗留写声明能锁住这条记录。
-    await expect(host.storage.commit({ kind: "notes", id: "kept", expectedVersion: made.version, metadata: { n: 2 } })).resolves.toMatchObject({ version: made.version + 1 });
-  });
 });
 
-/** 旧版落盘形状：`records/<kind>/<id>.json`，一个文件一条封套。 */
-function writeLegacy(root: string, kind: string, records: Record<string, unknown>): void {
-  mkdirSync(join(root, "records", kind), { recursive: true });
-  for (const [id, envelope] of Object.entries(records))
-    writeFileSync(join(root, "records", kind, `${id}.json`), typeof envelope === "string" ? envelope : JSON.stringify(envelope));
-}
-const legacyEnvelope = (n: number) => ({ version: n, updatedAtMs: 1, metadata: { n }, tombstoned: false });
-const nodeSdk = new URL("../dist/node.js", import.meta.url).href;
-
-function runChild(source: string, args: readonly string[]): Promise<number | null> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, ["--input-type=module", "-e", source, ...args], { stdio: ["ignore", "ignore", "pipe"] });
-    let errors = "";
-    child.stderr?.on("data", (chunk: Buffer) => { errors += chunk.toString(); });
-    child.on("error", reject);
-    child.on("exit", (code) => (code === 0 || code === 9 ? resolve(code) : reject(new Error(errors || `child exited ${code}`))));
-  });
-}
-
-describe("旧版 JSON 目录的一次性导入：幂等、并发与崩溃都不丢不重", () => {
-  it("改名失败时数据已在库里、目录原样留着；删掉的记录下次开库不会被导回来", async () => {
-    writeLegacy(root, "notes", { a: legacyEnvelope(1), b: legacyEnvelope(2) });
-    const fs = createRequire(import.meta.url)("node:fs") as { renameSync: (from: string, to: string) => void };
-    const rename = fs.renameSync;
-    fs.renameSync = () => { throw Object.assign(new Error("busy"), { code: "EBUSY" }); };
-    syncBuiltinESMExports();
-    let host: ReturnType<typeof createNodeHost>;
-    try {
-      host = createNodeHost({ storageRoot: root });
-    } finally {
-      fs.renameSync = rename;
-      syncBuiltinESMExports();
-    }
-    expect((await host.storage.list({ kind: "notes" })).records.map((one) => [one.id, one.version])).toEqual([["a", 1], ["b", 2]]);
-    expect(existsSync(join(root, "records", "notes", "a.json"))).toBe(true);
-    await host.storage.remove({ kind: "notes", id: "a", expectedVersion: 1 });
-    await host.storage.purge({ kind: "notes", id: "a" });
-    await host.storage.commit({ kind: "notes", id: "b", expectedVersion: 2, metadata: { n: "newer" } });
+describe("开库", () => {
+  it("0.1.0-rc 之前的 records/ JSON 树既不读也不动：开库照常，旧文件逐字节不变", async () => {
+    const legacy = join(root, "records", "notes");
+    mkdirSync(legacy, { recursive: true });
+    const old = JSON.stringify({ version: 3, updatedAtMs: 1, metadata: { n: 1 }, tombstoned: false });
+    writeFileSync(join(legacy, "kept.json"), old);
+    writeFileSync(join(legacy, "kept.json.cas"), "");
+    const host = createNodeHost({ storageRoot: root });
+    expect(await host.storage.get({ kind: "notes", id: "kept" })).toBeUndefined();
+    await host.storage.commit({ kind: "notes", id: "fresh", expectedVersion: 0, metadata: {} });
     await host.closeStorage();
-
-    const reopened = createNodeHost({ storageRoot: root });
-    expect(await reopened.storage.get({ kind: "notes", id: "a" })).toBeUndefined();
-    expect((await reopened.storage.get({ kind: "notes", id: "b" }))?.metadata).toEqual({ n: "newer" });
-    // 这次改名成功：旧目录留作备份。
-    expect(existsSync(join(root, "records"))).toBe(false);
-    expect(existsSync(join(root, "records.migrated", "notes", "a.json"))).toBe(true);
-  });
-
-  it("进程死在导入提交之前：什么都没导，下次开库完整导入，一条不少一条不重", async () => {
-    writeLegacy(root, "notes", Object.fromEntries(Array.from({ length: 5 }, (_, i) => [`r${i}`, legacyEnvelope(i + 1)])));
-    const code = await runChild(`
-      import { DatabaseSync } from 'node:sqlite';
-      const exec = DatabaseSync.prototype.exec;
-      DatabaseSync.prototype.exec = function (sql) { if (sql === 'COMMIT') process.exit(9); return exec.call(this, sql); };
-      const { createNodeHost } = await import(${JSON.stringify(nodeSdk)});
-      createNodeHost({ storageRoot: process.argv[1] });`, [root]);
-    expect(code).toBe(9);
-    expect(existsSync(join(root, "records", "notes", "r0.json"))).toBe(true);
-    const host = createNodeHost({ storageRoot: root });
-    expect((await host.storage.list({ kind: "notes" })).records.map((one) => [one.id, one.version]))
-      .toEqual([["r0", 1], ["r1", 2], ["r2", 3], ["r3", 4], ["r4", 5]]);
-    expect(existsSync(join(root, "records"))).toBe(false);
-  });
-
-  it("几个进程同时开同一个旧位置：每条记录正好一份，旧目录只改名一次", async () => {
-    const ids = Array.from({ length: 40 }, (_, i) => `r${String(i).padStart(2, "0")}`);
-    writeLegacy(root, "notes", Object.fromEntries(ids.map((id, i) => [id, legacyEnvelope(i + 1)])));
-    const go = join(root, "go");
-    const opener = `
-      import { existsSync } from 'node:fs';
-      const { createNodeHost } = await import(${JSON.stringify(nodeSdk)});
-      while (!existsSync(process.argv[2])) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2);
-      const host = createNodeHost({ storageRoot: process.argv[1] });
-      const page = await host.storage.list({ kind: 'notes', limit: 1000 });
-      if (page.records.length !== ${ids.length}) throw new Error('saw ' + page.records.length);`;
-    const children = Array.from({ length: 4 }, () => runChild(opener, [root, go]));
-    writeFileSync(go, "");
-    expect(await Promise.all(children)).toEqual([0, 0, 0, 0]);
-    const host = createNodeHost({ storageRoot: root });
-    expect((await host.storage.list({ kind: "notes", limit: 1000 })).records.map((one) => [one.id, one.version]))
-      .toEqual(ids.map((id, i) => [id, i + 1]));
-    expect(existsSync(join(root, "records"))).toBe(false);
-    expect(readdirSync(root).filter((name) => name.startsWith("records.migrated"))).toEqual(["records.migrated"]);
-  }, 30_000);
-
-  it("解不开的旧密文只让那一条读不出，其它照常；坏文件跳过并记名", async () => {
-    writeLegacy(root, "notes", {
-      good: legacyEnvelope(1),
-      sealed: { ...legacyEnvelope(1), secure: { iv: Buffer.alloc(12, 1).toString("base64"), tag: Buffer.alloc(16, 2).toString("base64"), body: Buffer.from("not ours").toString("base64") } },
-      torn: "{not json",
-      shape: JSON.stringify({ version: "one" }),
-    });
-    const host = createNodeHost({ storageRoot: root });
-    expect((await host.storage.list({ kind: "notes" })).records.map((one) => one.id)).toEqual(["good", "sealed"]);
-    expect(await host.storage.get({ kind: "notes", id: "sealed" })).toMatchObject({ hasSecureBody: true });
-    await expect(host.storage.readSecure({ kind: "notes", id: "sealed" })).rejects.toMatchObject({ code: "STORAGE_ENCRYPTION_UNAVAILABLE" });
-    expect((await host.storage.get({ kind: "notes", id: "good" }))?.metadata).toEqual({ n: 1 });
-    expect(JSON.parse(readFileSync(join(root, "records.migrated", "import-skipped.json"), "utf8")).sort()).toEqual(["notes/shape.json", "notes/torn.json"]);
+    expect(readFileSync(join(legacy, "kept.json"), "utf8")).toBe(old);
+    expect(readFileSync(join(legacy, "kept.json.cas"), "utf8")).toBe("");
+    expect(readdirSync(legacy).sort()).toEqual(["kept.json", "kept.json.cas"]);
+    expect(existsSync(join(root, "records.sqlite"))).toBe(true);
   });
 
   it("库文件坏了：开库给一句能照着做的错误，不吞掉、不改那个文件", async () => {
@@ -454,46 +339,7 @@ describe("存储钥匙", () => {
   });
 });
 
-describe("另一个进程正在导入时，晚开的那个等它而不是启动失败", () => {
-  it("锁被占得比一次锁等待还久，开库照样成功，导入的记录一条不少", async () => {
-    writeLegacy(root, "notes", { a: legacyEnvelope(1), b: legacyEnvelope(2) });
-    const seed = new DatabaseSync(join(root, "records.sqlite"));
-    seed.exec("PRAGMA journal_mode=WAL; CREATE TABLE records(kind TEXT NOT NULL,id TEXT NOT NULL,envelope BLOB NOT NULL,PRIMARY KEY(kind,id))"); seed.close();
-    const ready = join(root, "locked");
-    const holder = runChild(`
-      import { DatabaseSync } from 'node:sqlite';
-      import { writeFileSync } from 'node:fs';
-      const db = new DatabaseSync(process.argv[1]);
-      db.exec('BEGIN IMMEDIATE');
-      writeFileSync(process.argv[2], '');
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 6500);
-      db.exec('COMMIT');`, [join(root, "records.sqlite"), ready]);
-    while (!existsSync(ready)) await new Promise((resolve) => setTimeout(resolve, 10));
-    const host = createNodeHost({ storageRoot: root });
-    expect((await host.storage.list({ kind: "notes" })).records.map((one) => [one.id, one.version])).toEqual([["a", 1], ["b", 2]]);
-    expect(await holder).toBe(0);
-  }, 30_000);
-});
-
-describe("导入与换钥匙的两个真失误", () => {
-  it("导入中途写不下去：整次导入失败、什么都不算导过；腾出空间后重开一条不少", async () => {
-    writeLegacy(root, "notes", Object.fromEntries(Array.from({ length: 4 }, (_, i) => [`r${i}`, legacyEnvelope(i + 1)])));
-    const run = StatementSync.prototype.run;
-    let inserts = 0;
-    const failing = function (this: StatementSync, ...args: SQLInputValue[]) {
-      if (this.sourceSQL.startsWith("INSERT OR IGNORE") && ++inserts === 2)
-        throw Object.assign(new Error("database or disk is full"), { code: "ERR_SQLITE_ERROR", errcode: 13 });
-      return Reflect.apply(run, this, args) as ReturnType<StatementSync["run"]>;
-    };
-    StatementSync.prototype.run = failing as StatementSync["run"];
-    try {
-      expect((await asyncFailure(async () => createNodeHost({ storageRoot: root }))).code).toBe("STORAGE_QUOTA_EXCEEDED");
-    } finally { StatementSync.prototype.run = run; }
-    expect(existsSync(join(root, "records", "notes", "r1.json"))).toBe(true);
-    const host = createNodeHost({ storageRoot: root });
-    expect((await host.storage.list({ kind: "notes" })).records.map((one) => one.id)).toEqual(["r0", "r1", "r2", "r3"]);
-  });
-
+describe("换钥匙的竞态", () => {
   it("两个进程同时换一把尺寸不对的钥匙：决定在写锁里做，谁封的正文都解得开", async () => {
     writeFileSync(join(root, "storage.key"), "short");
     const sealedBySomeoneElse: string[] = [];
@@ -523,7 +369,7 @@ describe("导入与换钥匙的两个真失误", () => {
   });
 });
 
-describe("开库失败与导入哨兵", () => {
+describe("开库失败与坏行", () => {
   it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("读不了库文件（权限）不是「库坏了」：报 STORAGE_UNAVAILABLE，不叫人挪走好库", async () => {
     const host = createNodeHost({ storageRoot: root });
     await host.storage.commit({ kind: "notes", id: "a", expectedVersion: 0, metadata: {} });
@@ -534,25 +380,6 @@ describe("开库失败与导入哨兵", () => {
       expect(error.code).toBe("STORAGE_UNAVAILABLE");
       expect(error.safeMessage).not.toContain("damaged");
     } finally { chmodSync(join(root, "records.sqlite"), 0o600); }
-  });
-
-  it("库被挪走之后，留在原处的旧目录也不会再被导一遍，删掉的记录回不来", async () => {
-    writeLegacy(root, "notes", { gone: legacyEnvelope(1) });
-    const fs = createRequire(import.meta.url)("node:fs") as { renameSync: (from: string, to: string) => void };
-    const rename = fs.renameSync;
-    fs.renameSync = () => { throw Object.assign(new Error("busy"), { code: "EBUSY" }); };
-    syncBuiltinESMExports();
-    let host: ReturnType<typeof createNodeHost>;
-    try { host = createNodeHost({ storageRoot: root }); } finally { fs.renameSync = rename; syncBuiltinESMExports(); }
-    expect(existsSync(join(root, "records", ".prologue-imported"))).toBe(true);
-    await host.storage.remove({ kind: "notes", id: "gone", expectedVersion: 1 });
-    await host.storage.purge({ kind: "notes", id: "gone" });
-    await host.closeStorage();
-    // Someone moves the database aside; the old folder is still there with its sentinel.
-    renameSync(join(root, "records.sqlite"), join(root, "records.sqlite.moved"));
-    rmSync(join(root, "records.sqlite-wal"), { force: true }); rmSync(join(root, "records.sqlite-shm"), { force: true });
-    const reopened = createNodeHost({ storageRoot: root });
-    expect(await reopened.storage.get({ kind: "notes", id: "gone" })).toBeUndefined();
   });
 
   it("坏行在精确批量观察里也只让那一条缺席并点名，不拖垮整批", async () => {

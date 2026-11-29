@@ -94,13 +94,10 @@ App 若按错误码分支，要改：
 
 ### 存储（本 PR）
 
-19. **单一 SQLite 存储。**
+19. **单一 SQLite 存储，旧存储不迁移。**
     - Node 与 Tauri 都是落盘位置下一个 `records.sqlite`（WAL），所有 kind 一张表。
-    - 旧 `records/<kind>/<id>.json` 在第一次打开时一次性导入，旧目录改名为 `records.migrated` 留作备份。
-    - 导入提交之后旧目录里写 `.prologue-imported` 哨兵；库被挪走也不会再导一遍。
-    - 读不成封套的文件跳过，名单在 `records.migrated/import-skipped.json`。
-    - 某一条插不进去（磁盘满、I/O）则整次导入失败，什么都不算导过。
-    - 另一个进程正在导入时，晚开的那个最多等约 60 秒，超过报 `STORAGE_UNAVAILABLE`。
+    - 0.1.0-rc 之前的本机存储不迁移：旧的 `records/<kind>/<id>.json` 目录既不读也不动，文件原样留在盘上；新库照常建在旁边。
+    - App 若要保留旧开发数据，需自己重建（Molis Work 的开发 Home 直接重建即可）。
 20. **错误码的意思变了。**
     - `STORAGE_CONFLICT` 只表示版本冲突。
     - 锁等待超时、提交之前的失败都报 `STORAGE_UNAVAILABLE`：确定没写，可以再试。
@@ -112,7 +109,7 @@ App 若按错误码分支，要改：
     - 精确 `get` 仍报 `STORAGE_RECONCILE_REQUIRED`；按版本 0 写可以覆盖它，`purge` 能删掉它。
 22. **列表游标格式变了**：现在是 `~<id>`；升级前保存的游标报 `STORAGE_KEY_INVALID`，从头再列即可。
 23. **恢复句柄**：
-    - inspection 只读打开，盘上什么都不变（不建库、不建 `-wal`/`-shm`、不导入不改名）。
+    - inspection 只读打开，盘上什么都不变（不建库、不建 `-wal`/`-shm`、不切日志模式）。
     - inspection / maintenance 打开时鉴权一次，之后每次调用只过 App 的同步 `assertCurrent` 与取消。
     - `purgeMemory` 幂等：目标已不在答 `already-absent`。
 24. **观察读**：Node Host 对所有 kind 都提供 `observations(kind)`。App 若自己包了 `host.storage.get` / `list` 做计数或注入，读路径可能已经不经过它们。

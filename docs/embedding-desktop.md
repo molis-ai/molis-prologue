@@ -26,8 +26,8 @@ tauri::Builder::default()
 
 加密存储落在 App 数据目录下的一个 `records.sqlite`（WAL），和 Node Host 同一个模型；插件自带
 SQLite（`rusqlite` 的 `bundled`），不需要系统装库。存储主密钥在钥匙串里，插件第一次用到时取一次、
-缓存在 Rust 进程内存里，从不交给 WebView。旧版的 `records/<kind>/<id>.json` 目录会在第一次开库时
-自动导入并改名为 `records.migrated` 留作备份。
+缓存在 Rust 进程内存里，从不交给 WebView。0.1.0-rc 之前的本机存储不迁移：
+旧的 `records/<kind>/<id>.json` 目录既不读也不动。
 
 ## 二、在 capabilities 里放行
 

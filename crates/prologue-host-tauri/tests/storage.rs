@@ -395,67 +395,6 @@ fn list_cursor_is_a_plain_keyset_continuation() {
     fs::remove_dir_all(dir).unwrap();
 }
 
-/// 旧版 JSON 目录开库时一次性导进 SQLite：写声明、隐藏杂物和坏文件跳过，旧目录留作备份。
-#[test]
-fn legacy_json_records_are_imported_once_and_kept_as_a_backup() {
-    let dir = temp_dir("legacy");
-    let legacy = dir.join("records").join("notes");
-    fs::create_dir_all(&legacy).unwrap();
-    fs::write(
-        legacy.join("kept.json"),
-        r#"{"version":3,"updatedAtMs":1,"metadata":{"n":1},"tombstoned":false}"#,
-    )
-    .unwrap();
-    fs::write(legacy.join("kept.json.cas"), "").unwrap();
-    fs::write(legacy.join("torn.json"), "{not json").unwrap();
-    fs::write(legacy.join(".DS_Store"), "junk").unwrap();
-    fs::write(dir.join("records").join(".DS_Store"), "junk").unwrap();
-
-    let store = test_storage(&dir);
-    let kept = store.get("notes", "kept").expect("get").expect("imported");
-    assert_eq!(kept.version, 3);
-    assert_eq!(store.list("notes", 10, None).unwrap().records.len(), 1);
-    assert!(!dir.join("records").exists());
-    assert!(dir.join("records.migrated/notes/torn.json").is_file());
-    // 跳过的文件说得出是哪几个。
-    let skipped: Vec<String> = serde_json::from_slice(
-        &fs::read(dir.join("records.migrated/import-skipped.json")).unwrap(),
-    )
-    .unwrap();
-    assert_eq!(skipped, vec!["notes/torn.json".to_string()]);
-    // 没有遗留写声明能锁住这条记录。
-    assert_eq!(
-        store
-            .commit("notes", "kept", 3, serde_json::json!({ "n": 2 }), None)
-            .expect("write after import")
-            .version,
-        4
-    );
-    fs::remove_dir_all(dir).unwrap();
-}
-
-/// 导入只发生一次：旧目录又出现（例如改名没成、目录留着）时，后来删掉的记录不会被导回来。
-#[test]
-fn legacy_import_happens_once_and_never_resurrects_a_deleted_record() {
-    let dir = temp_dir("legacy-once");
-    let legacy = dir.join("records").join("notes");
-    fs::create_dir_all(&legacy).unwrap();
-    let envelope = r#"{"version":1,"updatedAtMs":1,"metadata":{},"tombstoned":false}"#;
-    fs::write(legacy.join("gone.json"), envelope).unwrap();
-    let store = test_storage(&dir);
-    assert_eq!(store.get("notes", "gone").unwrap().unwrap().version, 1);
-    store.remove("notes", "gone", 1).unwrap();
-    store.purge("notes", "gone").unwrap();
-    drop(store);
-    // 旧目录又在原处出现。
-    fs::create_dir_all(&legacy).unwrap();
-    fs::write(legacy.join("gone.json"), envelope).unwrap();
-    let reopened = test_storage(&dir);
-    assert!(reopened.get("notes", "gone").unwrap().is_none());
-    assert!(!dir.join("records").exists());
-    fs::remove_dir_all(dir).unwrap();
-}
-
 #[test]
 fn a_damaged_store_file_fails_with_an_actionable_error_and_is_left_alone() {
     let dir = temp_dir("damaged");
@@ -556,29 +495,104 @@ fn an_unreadable_store_is_unavailable_not_damaged() {
     fs::remove_dir_all(dir).unwrap();
 }
 
-/// Once an import committed, the legacy folder carries a sentinel: moving the database aside never re-imports it.
+/// 0.1.0-rc 之前的本机存储不迁移：一个旧的 `records/` JSON 树既不读也不动，新库照常建在旁边。
 #[test]
-fn a_moved_aside_database_never_re_imports_the_legacy_folder() {
-    let dir = temp_dir("sentinel");
+fn an_old_json_tree_is_ignored_and_left_byte_identical() {
+    let dir = temp_dir("old-tree");
     let legacy = dir.join("records").join("notes");
     fs::create_dir_all(&legacy).unwrap();
-    fs::write(
-        legacy.join("gone.json"),
-        r#"{"version":1,"updatedAtMs":1,"metadata":{},"tombstoned":false}"#,
-    )
-    .unwrap();
-    // Keep the folder in place (as if the rename had failed) by recreating it after the first open.
+    let envelope = r#"{"version":3,"updatedAtMs":1,"metadata":{"n":1},"tombstoned":false}"#;
+    fs::write(legacy.join("kept.json"), envelope).unwrap();
+    fs::write(legacy.join("kept.json.cas"), "").unwrap();
     let store = test_storage(&dir);
-    assert!(store.get("notes", "gone").unwrap().is_some());
-    store.remove("notes", "gone", 1).unwrap();
-    store.purge("notes", "gone").unwrap();
-    drop(store);
-    fs::rename(dir.join("records.migrated"), dir.join("records")).unwrap();
-    assert!(dir.join("records").join(".prologue-imported").exists());
-    fs::rename(dir.join("records.sqlite"), dir.join("records.sqlite.moved")).unwrap();
-    let _ = fs::remove_file(dir.join("records.sqlite-wal"));
-    let _ = fs::remove_file(dir.join("records.sqlite-shm"));
-    let reopened = test_storage(&dir);
-    assert!(reopened.get("notes", "gone").unwrap().is_none());
+    assert!(store.get("notes", "kept").unwrap().is_none());
+    store
+        .commit("notes", "fresh", 0, serde_json::json!({}), None)
+        .unwrap();
+    assert_eq!(
+        fs::read_to_string(legacy.join("kept.json")).unwrap(),
+        envelope
+    );
+    assert_eq!(
+        fs::read_to_string(legacy.join("kept.json.cas")).unwrap(),
+        ""
+    );
+    assert_eq!(fs::read_dir(&legacy).unwrap().count(), 2);
+    assert!(dir.join("records.sqlite").is_file());
     fs::remove_dir_all(dir).unwrap();
+}
+
+/// The keychain entry is one per user and key id, shared by every store root. While another process holds the
+/// mint lock for that entry, a store in a *different* root must wait, then use the key that process wrote
+/// instead of minting its own over it (which would leave the other process's sealed bodies unreadable).
+#[test]
+fn minting_waits_on_the_user_wide_lock_and_never_overwrites_another_roots_key() {
+    use std::sync::mpsc;
+    let key_id = format!("mint-race-{}", uuid::Uuid::new_v4());
+    let lock_dir = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join("prologue");
+    fs::create_dir_all(&lock_dir).unwrap();
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(lock_dir.join(format!("keychain-{key_id}.lock")))
+        .unwrap();
+    // "The other process" (another store root) is in the middle of minting.
+    lock.lock().unwrap();
+    let other_root = temp_dir("mint-other");
+    let root = temp_dir("mint-mine");
+    let (done_tx, done_rx) = mpsc::channel();
+    let mine_root = root.clone();
+    let mine_key = key_id.clone();
+    let writer = std::thread::spawn(move || {
+        let store = Storage::with_key_id(mine_root, mine_key);
+        let result = store.commit(
+            "notes",
+            "mine",
+            0,
+            serde_json::json!({}),
+            Some(b"my body".to_vec()),
+        );
+        done_tx.send(()).unwrap();
+        result.map(|_| ())
+    });
+    // While the lock is held, this root cannot mint.
+    assert!(
+        done_rx
+            .recv_timeout(std::time::Duration::from_millis(500))
+            .is_err(),
+        "a second root minted while the user-wide mint lock was held"
+    );
+    // The other process finishes: it writes its key and seals a body with it, then lets go.
+    let other = Storage::with_key_id(other_root.clone(), key_id.clone());
+    let entry = keyring::Entry::new("prologue.storage", &key_id).unwrap();
+    use base64::Engine;
+    entry
+        .set_password(&base64::engine::general_purpose::STANDARD.encode([7u8; 32]))
+        .unwrap();
+    other
+        .commit(
+            "notes",
+            "theirs",
+            0,
+            serde_json::json!({}),
+            Some(b"their body".to_vec()),
+        )
+        .unwrap();
+    lock.unlock().unwrap();
+    writer.join().unwrap().unwrap();
+    // Both bodies decrypt with the one key in the keychain.
+    let fresh_mine = Storage::with_key_id(root.clone(), key_id.clone());
+    let fresh_other = Storage::with_key_id(other_root.clone(), key_id.clone());
+    assert_eq!(fresh_mine.read_secure("notes", "mine").unwrap(), b"my body");
+    assert_eq!(
+        fresh_other.read_secure("notes", "theirs").unwrap(),
+        b"their body"
+    );
+    fresh_mine.forget_key();
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(other_root).unwrap();
 }

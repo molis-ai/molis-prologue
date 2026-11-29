@@ -1,9 +1,9 @@
 import { DatabaseSync, type StatementSync } from "node:sqlite";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createPrologueError, isPrologueError, type PrologueError } from "../../kernel/core/index.js";
-import { assertStorageSegment, isPlainRecord } from "../core/storage-contract.js";
+import { isPlainRecord } from "../core/storage-contract.js";
 
 /**
  * 库里的记录形状。App 看不到这个，它是 Host 的内部事实。
@@ -89,7 +89,10 @@ export interface RecordsTransaction {
   remove(kind: string, id: string): void;
 }
 
-/** Writable: WAL, full sync, secure delete, a bounded `-wal`, then the one-time legacy import. */
+/**
+ * Writable: WAL, full sync, secure delete, a bounded `-wal`. Storage from before 0.1.0-rc is not migrated:
+ * an old `records/<kind>/<id>.json` tree is neither read nor touched.
+ */
 function openWritable(root: string): DatabaseSync {
   mkdirSync(root, { recursive: true, mode: 0o700 });
   const db = new DatabaseSync(join(root, "records.sqlite"), { allowExtension: false, timeout: SQLITE_BUSY_TIMEOUT_MS });
@@ -97,7 +100,6 @@ function openWritable(root: string): DatabaseSync {
     // Switching a fresh file to WAL and creating the table can meet another opener doing the same; SQLite reports that
     // lock-order clash at once instead of waiting, so wait it out here (bounded by the lock wait).
     untilUnlocked(() => db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA secure_delete=ON; PRAGMA journal_size_limit=${JOURNAL_SIZE_LIMIT}; ${RECORDS_TABLE}`));
-    importLegacyRecords(db, root);
     return db;
   } catch (error) {
     db.close();
@@ -105,10 +107,6 @@ function openWritable(root: string): DatabaseSync {
   }
 }
 
-/**
- * Read-only: no new file, no `-wal`/`-shm`, no journal-mode switch, no import or rename.
- * A layout whose legacy JSON was never imported is read from a private in-memory copy instead.
- */
 function readOnlyUri(path: string): string {
   const uri = pathToFileURL(path); uri.searchParams.set("mode", "ro");
   // No `-wal` means every committed page is in the main file: read it as immutable so SQLite creates no `-wal`/`-shm`.
@@ -124,36 +122,24 @@ function fileState(path: string): string {
 }
 
 /**
- * Read-only, nothing on disk changes. With a live writer (`-wal` present) read through WAL like any reader. With none,
- * copy the store into a private in-memory database once, at open, reading the main file as immutable — so no
- * `-wal`/`-shm` appears, and a writer that opens later cannot checkpoint under a long-lived handle. If the files
- * changed during the copy, copy once more; a second change is `STORAGE_UNAVAILABLE`. A legacy layout never imported
- * is copied in from its JSON.
+ * Read-only, nothing on disk changes. With a live writer (`-wal` present) read through WAL like any reader, so its
+ * later commits stay visible and its checkpoints are safe; those files already exist. With none, copy the store into
+ * a private in-memory database once, at open, reading the main file as immutable — so no `-wal`/`-shm` appears, and a
+ * writer that opens later cannot checkpoint under a long-lived handle. If the files changed during the copy, copy once
+ * more; a second change is `STORAGE_UNAVAILABLE`.
  */
 function openReadOnly(root: string): DatabaseSync {
   const path = join(root, "records.sqlite");
-  // A writer is live (its `-wal` exists): read through WAL like any reader, so its later commits stay visible and
-  // its checkpoints are safe. Nothing new is created: those files are already there.
-  if (existsSync(`${path}-wal`)) {
-    const live = new DatabaseSync(readOnlyUri(path), { readOnly: true, allowExtension: false, timeout: SQLITE_BUSY_TIMEOUT_MS });
-    try {
-      if (!existsSync(join(root, "records")) || legacyRetired(root) || importMarked(live)) return live;
-    } catch (error) { live.close(); throw error; }
-    live.close();
-  }
+  if (existsSync(`${path}-wal`)) return new DatabaseSync(readOnlyUri(path), { readOnly: true, allowExtension: false, timeout: SQLITE_BUSY_TIMEOUT_MS });
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const before = fileState(path);
     const memory = new DatabaseSync(":memory:", { allowExtension: false });
     try {
       memory.exec(RECORDS_TABLE);
-      let imported = false;
       if (existsSync(path)) {
         memory.prepare("ATTACH DATABASE ? AS disk").run(readOnlyUri(path));
-        memory.exec("INSERT INTO records SELECT kind,id,envelope FROM disk.records");
-        imported = importMarked(memory, "disk.prologue_meta");
-        memory.exec("DETACH DATABASE disk");
+        memory.exec("INSERT INTO records SELECT kind,id,envelope FROM disk.records; DETACH DATABASE disk");
       }
-      if (!imported && !legacyRetired(root)) copyLegacyRecords(memory, root);
       if (fileState(path) === before) return memory;
       memory.close();
     } catch (error) {
@@ -193,7 +179,7 @@ function prepareStatements(db: DatabaseSync) {
 /**
  * Node Host 的唯一存储引擎：一个 SQLite 文件，WAL，一条长连接。
  *
- * 拥有：连接与事务。不拥有：版本 CAS、加密和公开投影——那是 `NodeStorage`。旧 JSON 目录的一次性导入见本文件末尾。
+ * 拥有：连接与事务。不拥有：版本 CAS、加密和公开投影——那是 `NodeStorage`。
  * 跨进程写由 SQLite 自己的写锁串住（`BEGIN IMMEDIATE`）；进程崩在事务中途，SQLite 自己回滚，没有要人清的写声明。
  */
 export class NodeRecords {
@@ -324,120 +310,5 @@ export class NodeRecords {
 
   private rollback(): void {
     try { if (this.db.isTransaction) this.db.exec("ROLLBACK"); } catch { /* SQLite 在连接上自己收尾。 */ }
-  }
-}
-
-/*
- * 旧版把每条记录写成 `records/<kind>/<id>.json`。开库时一次性导进来，旧目录改名留作备份。
- *
- * 「已经导过」的标记和导入的行在**同一个事务**里提交：死在提交之前，什么都没导、下次重来；
- * 提交之后，再开库（含另一个进程同时开库）一律不再导，不会把后来删掉的记录导回来。
- * 一个文件一个文件地读、插，不把整个旧库装进内存。认不出的文件跳过不炸，名单写进备份目录的
- * `import-skipped.json`；已经在库里的行不覆盖。没有双写、没有开关——导完就只剩 SQLite 这一份。
- */
-const META_TABLE = "CREATE TABLE IF NOT EXISTS prologue_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL)";
-const LEGACY_IMPORT = "legacy-json-records";
-/** Written into the legacy folder once its import committed: even if the database is later moved aside, that folder is never imported again. */
-const LEGACY_SENTINEL = ".prologue-imported";
-/** 另一个进程正在导入时最多再等几轮锁（每轮一个锁等待）。L5 物理等待，不是业务限额。 */
-const IMPORT_LOCK_ROUNDS = 12;
-
-function importMarked(db: DatabaseSync, table = "prologue_meta"): boolean {
-  try { return db.prepare(`SELECT 1 AS done FROM ${table} WHERE key=?`).get(LEGACY_IMPORT) !== undefined; }
-  catch { return false; } // No marker table yet: nothing was imported.
-}
-
-function legacyRetired(root: string): boolean {
-  return existsSync(join(root, "records", LEGACY_SENTINEL));
-}
-
-/** Stream every importable legacy envelope into `insert`; return the `.json` files that could not be read as one. */
-function streamLegacy(legacy: string, insert: (kind: string, id: string, bytes: Buffer) => void): string[] {
-  const skipped: string[] = [];
-  for (const kind of entries(legacy, true)) {
-    try { assertStorageSegment(kind, "kind"); } catch { skipped.push(`${kind}/`); continue; }
-    for (const name of entries(join(legacy, kind), false)) {
-      if (!name.endsWith(".json")) continue;
-      let row: { id: string; bytes: Buffer };
-      try {
-        const id = assertStorageSegment(name.slice(0, -".json".length), "id");
-        const bytes = readFileSync(join(legacy, kind, name));
-        if (tryDecodeEnvelope(bytes) === DAMAGED) throw new Error("not an envelope");
-        row = { id, bytes };
-      } catch {
-        // 单条坏文件留在备份目录里，不拖垮整库。
-        skipped.push(`${kind}/${name}`);
-        continue;
-      }
-      // A failed insert (disk full, I/O) is not a bad file: it fails the whole import, nothing is marked done.
-      insert(kind, row.id, row.bytes);
-    }
-  }
-  return skipped;
-}
-
-/** Writable open: import once under the write lock, waiting out a concurrent importer rather than failing startup. */
-function importLegacyRecords(db: DatabaseSync, root: string): void {
-  const legacy = join(root, "records");
-  if (!existsSync(legacy)) return;
-  let skipped: readonly string[] = [];
-  for (let round = 0; !legacyRetired(root) && !importMarked(db); round += 1) {
-    try { db.exec("BEGIN IMMEDIATE"); }
-    catch (error) {
-      if (isBusy(error) && round < IMPORT_LOCK_ROUNDS) continue;
-      if (isBusy(error)) throw createPrologueError("STORAGE_UNAVAILABLE", "Another process is still importing the earlier storage layout; open the Host again shortly.");
-      throw storageFailure(error, "write");
-    }
-    try {
-      db.exec(META_TABLE);
-      if (!importMarked(db)) {
-        const insert = db.prepare("INSERT OR IGNORE INTO records(kind,id,envelope) VALUES(?,?,?)");
-        let imported = 0;
-        skipped = streamLegacy(legacy, (kind, id, bytes) => { insert.run(kind, id, bytes); imported += 1; });
-        db.prepare("INSERT INTO prologue_meta(key,value) VALUES(?,?)").run(LEGACY_IMPORT, JSON.stringify({ imported, skipped: skipped.length }));
-      }
-    } catch (error) {
-      try { if (db.isTransaction) db.exec("ROLLBACK"); } catch { /* 连接自己收尾。 */ }
-      throw storageFailure(error, "write");
-    }
-    try { db.exec("COMMIT"); }
-    catch (error) {
-      try { if (db.isTransaction) db.exec("ROLLBACK"); } catch { /* 连接自己收尾。 */ }
-      throw storageFailure(error, "commit");
-    }
-  }
-  retireLegacyFolder(legacy, skipped);
-}
-
-/** Read-only recovery view: copy the never-imported legacy rows into a private in-memory database; nothing on disk changes. */
-function copyLegacyRecords(db: DatabaseSync, root: string): void {
-  const legacy = join(root, "records");
-  if (!existsSync(legacy)) return;
-  const insert = db.prepare("INSERT OR IGNORE INTO records(kind,id,envelope) VALUES(?,?,?)");
-  streamLegacy(legacy, (kind, id, bytes) => { insert.run(kind, id, bytes); });
-}
-
-/**
- * 导入已经提交之后的收尾，**尽力而为**：记下跳过的文件，再把旧目录改名留作备份。
- * 任何一步失败都不影响已导入的数据——标记已经挡住第二次导入；目录原样留着，下次开库再试改名。
- */
-function retireLegacyFolder(legacy: string, skipped: readonly string[]): void {
-  try {
-    if (!existsSync(join(legacy, LEGACY_SENTINEL))) writeFileSync(join(legacy, LEGACY_SENTINEL), "imported into records.sqlite\n");
-    if (skipped.length > 0) writeFileSync(join(legacy, "import-skipped.json"), JSON.stringify(skipped, null, 2));
-    renameSync(legacy, existsSync(`${legacy}.migrated`) ? `${legacy}.migrated-${Date.now()}` : `${legacy}.migrated`);
-  } catch {
-    // 另一个进程已经先改了名，或这次改不了：数据都在库里，下次开库再试。
-  }
-}
-
-/** 目录里的条目名；隐藏文件和别的杂物不认。 */
-function entries(dir: string, directories: boolean): string[] {
-  try {
-    return readdirSync(dir, { withFileTypes: true })
-      .filter(entry => !entry.name.startsWith(".") && (directories ? entry.isDirectory() : entry.isFile()))
-      .map(entry => entry.name);
-  } catch {
-    return [];
   }
 }

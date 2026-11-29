@@ -5,10 +5,12 @@
 //! （`BEGIN IMMEDIATE`）串住；进程死在事务中途，SQLite 自己回滚，没有要人清的写声明。
 //! 加密密钥来自钥匙串，第一次用到时取一次、缓存在本进程私有内存里——拿不到就失败，
 //! **绝不退成明文**，也从不交给 JavaScript。
+//!
+//! 0.1.0-rc 之前的本机存储不迁移：旧的 `records/<kind>/<id>.json` 目录既不读也不动，新库照常建在旁边。
 
 use std::cell::RefCell;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use aes_gcm::aead::{Aead, KeyInit, OsRng};
@@ -31,8 +33,6 @@ const RECORDS_TABLE: &str = "CREATE TABLE IF NOT EXISTS records(kind TEXT NOT NU
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 /// `-wal` 在检查点之后截到的上限（字节）：旧页面镜像不在盘上长留。L5 磁盘卫生，不是业务限额。
 const JOURNAL_SIZE_LIMIT: u64 = 16 * 1024 * 1024;
-/// 另一个进程正在导入旧目录时最多再等几轮锁（每轮一个锁等待）。L5 物理等待。
-const IMPORT_LOCK_ROUNDS: usize = 12;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -388,7 +388,6 @@ impl Storage {
             ))
         })
         .map_err(unopenable)?;
-        import_legacy_files(&self.root, &conn)?;
         Ok(conn)
     }
 
@@ -693,65 +692,6 @@ impl Storage {
     }
 }
 
-/// 旧版把每条记录写成 `records/<kind>/<id>.json`。开库时一次性导进来，旧目录改名留作备份。
-///
-/// 「已经导过」的标记和导入的行在**同一个事务**里提交：死在提交之前，什么都没导、下次重来；
-/// 提交之后，再开库（含另一个进程同时开库）一律不再导，不会把后来删掉的记录导回来。
-/// 宽容：认不出的文件跳过，名单写进备份目录的 `import-skipped.json`；已在库里的行不覆盖。
-/// 没有双写、没有开关——导完就只剩 SQLite 这一份。
-fn import_legacy_files(root: &Path, conn: &Connection) -> Result<(), HostError> {
-    let legacy = root.join("records");
-    if !legacy.is_dir() {
-        return Ok(());
-    }
-    let mut skipped = Vec::new();
-    let mut round = 0usize;
-    while !legacy.join(LEGACY_SENTINEL).exists() && !import_marked(conn) {
-        // Another process importing holds the write lock: wait it out instead of failing startup.
-        let tx = match Transaction::new_unchecked(conn, TransactionBehavior::Immediate) {
-            Ok(tx) => tx,
-            Err(error) if is_busy(&error) && round < IMPORT_LOCK_ROUNDS => {
-                round += 1;
-                continue;
-            }
-            Err(error) if is_busy(&error) => {
-                return Err(HostError::new(
-                    "STORAGE_UNAVAILABLE",
-                    "Another process is still importing the earlier storage layout; open the Host again shortly.",
-                ));
-            }
-            Err(error) => return Err(sqlite_error(error)),
-        };
-        tx.execute_batch(META_TABLE).map_err(sqlite_error)?;
-        if !import_marked(&tx) {
-            let mut imported = 0usize;
-            // One file at a time: the whole legacy store never sits in memory.
-            stream_legacy_records(&legacy, &mut skipped, |kind, id, bytes| {
-                tx.execute(
-                    "INSERT OR IGNORE INTO records(kind,id,envelope) VALUES(?1,?2,?3)",
-                    params![kind, id, bytes],
-                )
-                .map_err(sqlite_error)?;
-                imported += 1;
-                Ok(())
-            })?;
-            tx.execute(
-                "INSERT INTO prologue_meta(key,value) VALUES(?1,?2)",
-                params![
-                    LEGACY_IMPORT,
-                    serde_json::json!({ "imported": imported, "skipped": skipped.len() })
-                        .to_string()
-                ],
-            )
-            .map_err(sqlite_error)?;
-        }
-        tx.commit()
-            .map_err(|error| sqlite_failure(error, Phase::Commit))?;
-    }
-    retire_legacy_folder(root, &legacy, &skipped);
-    Ok(())
-}
-
 /// Retry a step that SQLite refused with an immediate busy/locked (no busy-handler wait), until the lock wait elapses.
 fn until_unlocked<T>(mut step: impl FnMut() -> rusqlite::Result<T>) -> rusqlite::Result<T> {
     let deadline = std::time::Instant::now() + BUSY_TIMEOUT;
@@ -763,15 +703,6 @@ fn until_unlocked<T>(mut step: impl FnMut() -> rusqlite::Result<T>) -> rusqlite:
             result => return result,
         }
     }
-}
-
-fn import_marked(conn: &Connection) -> bool {
-    conn.query_row(
-        "SELECT 1 FROM prologue_meta WHERE key=?1",
-        params![LEGACY_IMPORT],
-        |_| Ok(()),
-    )
-    .is_ok()
 }
 
 /// `BEGIN IMMEDIATE`, with one more full lock wait before giving up.
@@ -823,83 +754,4 @@ impl KeyMintLock {
         file.lock().map_err(|_| unavailable())?;
         Ok(Self(file))
     }
-}
-
-const META_TABLE: &str =
-    "CREATE TABLE IF NOT EXISTS prologue_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);";
-const LEGACY_IMPORT: &str = "legacy-json-records";
-/// Written into the legacy folder once its import committed: even if the database is later moved aside, that
-/// folder is never imported again.
-const LEGACY_SENTINEL: &str = ".prologue-imported";
-
-/// Hand every importable legacy envelope to `insert`, one file at a time; `.json` files that could not be read as one go to `skipped` (`kind/file`).
-fn stream_legacy_records(
-    legacy: &Path,
-    skipped: &mut Vec<String>,
-    mut insert: impl FnMut(&str, &str, &[u8]) -> Result<(), HostError>,
-) -> Result<(), HostError> {
-    for kind in entries(legacy, true) {
-        let Ok(kind) = safe_segment(&kind, "kind") else {
-            skipped.push(format!("{kind}/"));
-            continue;
-        };
-        for name in entries(&legacy.join(&kind), false) {
-            let Some(stem) = name.strip_suffix(".json") else {
-                continue;
-            };
-            let read = safe_segment(stem, "id").ok().and_then(|id| {
-                let bytes = fs::read(legacy.join(&kind).join(&name)).ok()?;
-                serde_json::from_slice::<StoredEnvelope>(&bytes).ok()?;
-                Some((id, bytes))
-            });
-            match read {
-                Some((id, bytes)) => insert(&kind, &id, &bytes)?,
-                // 单条坏文件留在备份目录里，不拖垮整库。
-                None => skipped.push(format!("{kind}/{name}")),
-            }
-        }
-    }
-    Ok(())
-}
-
-/// 导入已经提交之后的收尾，**尽力而为**：记下跳过的文件，再把旧目录改名留作备份。
-/// 任何一步失败都不影响已导入的数据——标记已经挡住第二次导入；目录原样留着，下次开库再试改名。
-fn retire_legacy_folder(root: &Path, legacy: &Path, skipped: &[String]) {
-    if !legacy.join(LEGACY_SENTINEL).exists() {
-        let _ = fs::write(
-            legacy.join(LEGACY_SENTINEL),
-            "imported into records.sqlite\n",
-        );
-    }
-    if !skipped.is_empty()
-        && let Ok(text) = serde_json::to_vec_pretty(skipped)
-    {
-        let _ = fs::write(legacy.join("import-skipped.json"), text);
-    }
-    let mut backup = root.join("records.migrated");
-    if backup.exists() {
-        backup = root.join(format!("records.migrated-{}", Storage::now_ms() as u64));
-    }
-    // 另一个进程已经先改了名，或这次改不了：数据都在库里，下次开库再试。
-    let _ = fs::rename(legacy, backup);
-}
-
-/// 目录里的条目名；隐藏文件和别的杂物不认。
-fn entries(dir: &Path, directories: bool) -> Vec<String> {
-    let Ok(read) = fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    read.flatten()
-        .filter(|entry| {
-            entry.file_type().is_ok_and(|kind| {
-                if directories {
-                    kind.is_dir()
-                } else {
-                    kind.is_file()
-                }
-            })
-        })
-        .map(|entry| entry.file_name().to_string_lossy().into_owned())
-        .filter(|name| !name.starts_with('.'))
-        .collect()
 }

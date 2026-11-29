@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -75,18 +75,19 @@ describe("offline recovery inspection through public Node entry points", () => {
     expect(await source.inspectMemory({ ref: entry.ref, identity: OWNER })).toMatchObject({ state: "present" });
   });
 
-  it("reads a never-imported legacy layout without creating a database, importing or renaming anything", async () => {
+  it("ignores a pre-0.1.0-rc records/ JSON tree: nothing read from it, no database created, every file left as it was", async () => {
     const f = await ready(); await f.stop(); await f.host.closeStorage();
-    const legacy = directory();
-    writeFileSync(join(legacy, "storage.key"), randomBytes(32));
-    mkdirSync(join(legacy, "records", INDEX), { recursive: true });
-    writeFileSync(join(legacy, "records", INDEX, "index.json"), JSON.stringify({ version: 3, updatedAtMs: 1, metadata: { schema: 1 }, tombstoned: false }));
-    const names = readdirSync(legacy).sort();
-    const source = await open({ ...f.options, storageRoot: legacy });
-    expect(await source.storage.get({ kind: INDEX, id: "index" })).toMatchObject({ version: 3, metadata: { schema: 1 } });
+    const old = directory();
+    writeFileSync(join(old, "storage.key"), randomBytes(32));
+    mkdirSync(join(old, "records", INDEX), { recursive: true });
+    const envelope = JSON.stringify({ version: 3, updatedAtMs: 1, metadata: { schema: 1 }, tombstoned: false });
+    writeFileSync(join(old, "records", INDEX, "index.json"), envelope);
+    const names = readdirSync(old).sort();
+    const source = await open({ ...f.options, storageRoot: old });
+    expect(await source.storage.get({ kind: INDEX, id: "index" })).toBeUndefined();
     await source.close();
-    expect(readdirSync(legacy).sort()).toEqual(names);
-    expect(existsSync(join(legacy, "records", INDEX, "index.json"))).toBe(true);
+    expect(readdirSync(old).sort()).toEqual(names);
+    expect(readFileSync(join(old, "records", INDEX, "index.json"), "utf8")).toBe(envelope);
   });
 
   it("requires the synchronous App barrier before reading or creating anything", async () => {
