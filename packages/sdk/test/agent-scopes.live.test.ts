@@ -50,8 +50,7 @@ it("workspace:none preserves fixed Character, materials, history, model usage an
   const f = await fixture((_body, response, turn) => say(response, turn === 0 ? "first answer" : "second answer"));
   try {
     const session = await f.runtime.sessions.create();
-    const character = f.runtime.characters.create({ id: "lia", version: 1, name: "Lia", role: "Fixed warm persona", tools: [] });
-    f.runtime.characters.publish(character.ref);
+    const character = f.runtime.characters.create({ id: "lia", name: "Lia", role: "Fixed warm persona", tools: [] });
     const bytes = new TextEncoder().encode("FIXED MATERIAL");
     const stage = f.runtime.resources.stage({ mediaKind: "text", byteLength: bytes.length, label: "note" }); stage.write(bytes); const material = stage.publish().ref;
     for (const key of ["one", "two"]) {

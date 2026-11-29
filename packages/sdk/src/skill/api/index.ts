@@ -14,7 +14,6 @@ export {
   type SkillShape,
 } from "../core/index.js";
 export {
-  assertIndexFrozen,
   DEFAULT_SKILL_DIRS,
   discoverSkills,
   type DirectoryReader,
@@ -31,9 +30,9 @@ export {
   type SkillReceipt,
   type SkillInvocationSource,
 } from "../core/index.js";
-export { fillSkillBody, MAX_SKILL_BODY_CHARS } from "../core/index.js";
+export { fillSkillBody } from "../core/index.js";
 export {
-  assertPinnedSource,
+  assertSkillSource,
   DEFAULT_DANGER_PATTERNS,
   DEFAULT_INSTALL_LIMITS,
   installSkill,
@@ -60,3 +59,4 @@ export {
   type StepRunner,
 } from "../core/index.js";
 export { createGitSkillFetcher, type SkillFetchPort } from "../plugin/git.js";
+export type { GitEgress } from "../plugin/git-target.js";

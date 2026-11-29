@@ -1,7 +1,7 @@
 import { createPrologueError, isPackageId, isSemanticVersion } from "../../kernel/core/index.js";
 import type { MemoryScope } from "../../memory/core/index.js";
 import type { PluginPermissions } from "../../plugin/core/index.js";
-import { assertPinnedSource, type SkillSource } from "../../skill/core/index.js";
+import { assertSkillSource, type SkillSource } from "../../skill/core/index.js";
 import { SYSTEM_TOOL_NAMES, type ToolCatalog, type ToolRegistration } from "../../tool/core/index.js";
 
 /**
@@ -92,8 +92,8 @@ export interface PackTool {
 /**
  * 这一包从哪来。
  *
- * `pinned` 那一档**借的是 Skill 那一册那条钉死规则**——本机目录，或者
- * 一次完整 40 位提交。三处（Skill 安装、Plugin 安装、这里）用同一条，
+ * `pinned` 那一档**借的是 Skill 那一册那条来源规则**（`assertSkillSource`）——
+ * 本机目录，或者 git 仓库加任意引用。三处（Skill 安装、Plugin 安装、这里）用同一条，
  * 放松了其中一处不会让另外两处安静地继续严着。
  */
 export type PackSource =
@@ -190,8 +190,8 @@ export function validatePack(pack: ScenarioPack): void {
   }
   if (pack.source.kind === "pinned") {
     try {
-      // 借的是 Skill 那一册那条：分支名、短 SHA 都不收。
-      assertPinnedSource(pack.source.at);
+      // 借的是 Skill 那一册那条：只拒参数注入与会跑命令的传输。
+      assertSkillSource(pack.source.at);
     } catch (error) {
       throw createPrologueError(
         "SCENARIO_PACK_INVALID",

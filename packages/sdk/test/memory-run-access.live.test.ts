@@ -88,9 +88,8 @@ async function fixture(stage: "allowed" | "pack" | "later" | "version" | "grant"
   const second = stage === "version" || stage === "grant"
     ? await runtime.memory.write({ scope: "app", owner: APP.appId, text: "Second saved convention", origin: "person" }) : undefined;
   secondId = second?.ref.id;
-  const reader = runtime.characters.create({ id: "reader", version: 1, name: "Reader", role: "read conventions",
+  const reader = runtime.characters.create({ id: "reader", name: "Reader", role: "read conventions",
     tools: ["read"], memoryPolicy: { recall: true, write: false } });
-  runtime.characters.publish(reader.ref);
   const root = await runtime.workspace.authorize({ path: join(home, "project"), posture: "read-only" });
   const credentialRef = (await runtime.credentials.write({ label: "local", secret: { plaintext: new TextEncoder().encode("synthetic") } })).ref;
   const session = await runtime.sessions.create();

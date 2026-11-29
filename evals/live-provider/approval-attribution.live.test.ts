@@ -77,12 +77,10 @@ describe.skipIf(KEY === undefined)("真实模型要权限时说得出是谁在�
     const grant = await runtime.workspace.authorize({ path: project });
     const guard = runtime.characters.create({
       id: "guard",
-      version: 1,
       name: "Guard",
       role: "writes notes when asked",
       tools: ["write"],
     });
-    runtime.characters.publish(guard.ref);
 
     const { run } = await runtime.startAgentRun({
       session: await runtime.sessions.create(),
@@ -122,7 +120,7 @@ describe.skipIf(KEY === undefined)("真实模型要权限时说得出是谁在�
     });
 
     // 正题：人看到的那一刻，这句话说得出是谁在要。
-    expect(asked.character).toBe("guard@1");
+    expect(asked.character).toBe("guard");
     // 确认之前**一个字节都没写**。
     expect(existsSync(join(project, "note.md"))).toBe(false);
 
@@ -135,7 +133,7 @@ describe.skipIf(KEY === undefined)("真实模型要权限时说得出是谁在�
      */
     const open = await runtime.restorePendings();
     const same = open.find((one) => one.ref.id === asked.pendingRef.id);
-    expect(same?.origin?.character).toBe("guard@1");
+    expect(same?.origin?.character).toBe("guard");
     expect(same?.origin?.run).toBe(run.ref.id);
 
     /*

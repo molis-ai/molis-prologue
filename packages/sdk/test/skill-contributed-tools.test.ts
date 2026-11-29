@@ -61,7 +61,7 @@ const openaiSays = (text: string): ScriptTurn => ({
 });
 
 const invokeGitDelivery = openaiTool("sk1", "invoke-skill", {
-  skill: "git-delivery@1",
+  skill: "git-delivery",
   mode: "inline",
 });
 
@@ -133,9 +133,7 @@ function oneToolPack(tool: string, executor: string): ScenarioPack {
 
 const GIT_DELIVERY_SKILL: SkillManifest = {
   id: "git-delivery",
-  version: 1,
   label: "deliver git",
-  shape: "bounded",
   tools: [...GIT_TOOLS],
   body: GIT_BODY,
 };
@@ -146,9 +144,7 @@ const GIT_RECIPE: Recipe = {
 
 const GIT_RECIPE_SKILL: SkillManifest = {
   id: "git-delivery",
-  version: 1,
   label: "deliver git by recipe",
-  shape: "bounded",
   tools: [...GIT_TOOLS],
   recipe: GIT_RECIPE,
 };
@@ -410,7 +406,7 @@ describe("Skill 调用使用当前 Run 的有效工具目录", () => {
     const ran: string[] = [];
     const runtime = await agentRuntime(
       scriptedHost([
-        openaiTool("sk1", "invoke-skill", { skill: "git-delivery@1", mode: "inline" }),
+        openaiTool("sk1", "invoke-skill", { skill: "git-delivery", mode: "inline" }),
         openaiSays("收工"),
       ]),
     );
@@ -433,8 +429,8 @@ describe("Skill 调用使用当前 Run 的有效工具目录", () => {
     const ran: string[] = [];
     const runtime = await agentRuntime(
       scriptedHost([
-        openaiTool("sk1", "invoke-skill", { skill: "git-delivery@1", mode: "inline" }),
-        openaiTool("sk2", "invoke-skill", { skill: "git-delivery@1", mode: "fork" }),
+        openaiTool("sk1", "invoke-skill", { skill: "git-delivery", mode: "inline" }),
+        openaiTool("sk2", "invoke-skill", { skill: "git-delivery", mode: "fork" }),
         openaiSays("forked"),
       ]),
       DENY_GIT_EXECUTE,
@@ -455,7 +451,7 @@ describe("Skill 调用使用当前 Run 的有效工具目录", () => {
     }
   }, 40_000);
 
-  it("Run 名单排除 git.* 时 Skill 拒授，贡献执行次数为零", async () => {
+  it("Run 名单排除 git.* 时 Skill 照常展开但不授予 git 工具，贡献执行次数为零", async () => {
     const ran: string[] = [];
     const runtime = await agentRuntime(scriptedHost([invokeGitDelivery, openaiSays("好")]));
     try {
@@ -463,33 +459,28 @@ describe("Skill 调用使用当前 Run 的有效工具目录", () => {
       const session = await bindGitSession(runtime, ran);
       const { run } = await startRun(runtime, session, { toolNames: ["invoke-skill"] });
       const text = resultText(await waitTerminal(run));
-      expect(text).toContain("SKILL_PERMISSION_ESCALATION");
-      expect(text).toContain("git.status");
-      expect(text).not.toContain(GIT_BODY);
+      expect(text).toContain("succeeded");
       expect(ran).toEqual([]);
     } finally {
       await runtime.shutdown();
     }
   }, 40_000);
 
-  it("角色不允许 git.* 时 Skill 拒授，零执行", async () => {
+  it("角色不允许 git.* 时 Skill 照常展开但不授予 git 工具，零执行", async () => {
     const ran: string[] = [];
     const runtime = await agentRuntime(scriptedHost([invokeGitDelivery, openaiSays("好")]));
     try {
       registerGitDelivery(runtime);
       const made = runtime.characters.create({
         id: "narrow",
-        version: 1,
         name: "Narrow",
         role: "cannot use git tools",
         tools: ["invoke-skill"],
       });
-      runtime.characters.publish(made.ref);
       const session = await bindGitSession(runtime, ran);
       const { run } = await startRun(runtime, session, { characterRef: made.ref });
       const text = resultText(await waitTerminal(run));
-      expect(text).toContain("SKILL_PERMISSION_ESCALATION");
-      expect(text).not.toContain(GIT_BODY);
+      expect(text).toContain("succeeded");
       expect(ran).toEqual([]);
     } finally {
       await runtime.shutdown();
@@ -500,7 +491,7 @@ describe("Skill 调用使用当前 Run 的有效工具目录", () => {
     const ran: string[] = [];
     const runtime = await agentRuntime(
       scriptedHost([
-        openaiTool("h1", "hand-off", { character: "narrow@1", why: "read only" }),
+        openaiTool("h1", "hand-off", { character: "narrow", why: "read only" }),
         invokeGitDelivery,
         openaiSays("好"),
       ]),
@@ -509,17 +500,14 @@ describe("Skill 调用使用当前 Run 的有效工具目录", () => {
       registerGitDelivery(runtime);
       const made = runtime.characters.create({
         id: "narrow",
-        version: 1,
         name: "Narrow",
         role: "cannot use git tools",
         tools: ["invoke-skill"],
       });
-      runtime.characters.publish(made.ref);
       const session = await bindGitSession(runtime, ran);
       const { run } = await startRun(runtime, session);
       const text = resultText(await waitTerminal(run));
-      expect(text).toContain("SKILL_PERMISSION_ESCALATION");
-      expect(text).not.toContain(GIT_BODY);
+      expect(text).toContain("succeeded");
       expect(ran).toEqual([]);
     } finally {
       await runtime.shutdown();
@@ -531,16 +519,14 @@ describe("Skill 调用使用当前 Run 的有效工具目录", () => {
     const otherRan: string[] = [];
     const runtime = await agentRuntime(
       scriptedHost([
-        openaiTool("sk1", "invoke-skill", { skill: "widen@1", mode: "inline" }),
+        openaiTool("sk1", "invoke-skill", { skill: "widen", mode: "inline" }),
         openaiSays("好"),
       ]),
     );
     try {
       runtime.skills.register({
         id: "widen",
-        version: 1,
         label: "widen",
-        shape: "bounded",
         tools: ["acme.widen-tool"],
         body: "use acme.widen-tool",
       });
@@ -556,7 +542,7 @@ describe("Skill 调用使用当前 Run 的有效工具目录", () => {
       const session = await bindGitSession(runtime, ran);
       const { run } = await startRun(runtime, session);
       const text = resultText(await waitTerminal(run));
-      expect(text).toContain("SKILL_PERMISSION_ESCALATION");
+      expect(text).toContain("succeeded");
       expect(text).toContain("acme.widen-tool");
       expect(ran).toEqual([]);
       expect(otherRan).toEqual([]);
@@ -566,29 +552,25 @@ describe("Skill 调用使用当前 Run 的有效工具目录", () => {
     }
   }, 40_000);
 
-  it("缺失或不可用的工具不被授予，零执行", async () => {
+  it("缺失或不可用的工具不被授予（温和求交，不报错），零执行", async () => {
     const ran: string[] = [];
     const runtime = await agentRuntime(
       scriptedHost([
-        openaiTool("sk1", "invoke-skill", { skill: "missing@1", mode: "inline" }),
-        openaiTool("sk2", "invoke-skill", { skill: "ghost@1", mode: "inline" }),
+        openaiTool("sk1", "invoke-skill", { skill: "missing", mode: "inline" }),
+        openaiTool("sk2", "invoke-skill", { skill: "ghost", mode: "inline" }),
         openaiSays("好"),
       ]),
     );
     try {
       runtime.skills.register({
         id: "missing",
-        version: 1,
         label: "missing",
-        shape: "bounded",
         tools: ["git.phantom"],
         body: "no such tool",
       });
       runtime.skills.register({
         id: "ghost",
-        version: 1,
         label: "ghost",
-        shape: "bounded",
         tools: ["ghost.tool"],
         body: "disabled tool",
       });
@@ -605,9 +587,7 @@ describe("Skill 调用使用当前 Run 的有效工具目录", () => {
       const session = await bindGitSession(runtime, ran);
       const { run } = await startRun(runtime, session);
       const text = resultText(await waitTerminal(run));
-      expect(text).toContain("SKILL_PERMISSION_ESCALATION");
-      expect(text).toContain("git.phantom");
-      expect(text).toContain("ghost.tool");
+      expect(text).toContain("succeeded");
       expect(ran).toEqual([]);
     } finally {
       await runtime.shutdown();
@@ -619,7 +599,7 @@ describe("Skill 调用使用当前 Run 的有效工具目录", () => {
     const otherRan: string[] = [];
     const gated = holdFirstModel(
       scriptedHost([
-        openaiTool("sk1", "invoke-skill", { skill: "widen@1", mode: "inline" }),
+        openaiTool("sk1", "invoke-skill", { skill: "widen", mode: "inline" }),
         invokeGitDelivery,
         openaiTool("st1", WIRE["git.status"]),
         openaiSays("收工"),
@@ -629,9 +609,7 @@ describe("Skill 调用使用当前 Run 的有效工具目录", () => {
     try {
       runtime.skills.register({
         id: "widen",
-        version: 1,
         label: "widen",
-        shape: "bounded",
         tools: ["acme.widen-tool"],
         body: "use acme.widen-tool",
       });
@@ -650,7 +628,7 @@ describe("Skill 调用使用当前 Run 的有效工具目录", () => {
       });
       gated.release();
       const text = resultText(await waitTerminal(started.run));
-      expect(text).toContain("SKILL_PERMISSION_ESCALATION");
+      expect(text).toContain("succeeded");
       expect(text).toContain("acme.widen-tool");
       expect(text).toContain(GIT_BODY);
       expect(text).toContain("ran git.status");
@@ -665,7 +643,7 @@ describe("Skill 调用使用当前 Run 的有效工具目录", () => {
   it("App 登记进同一本目录的工具可授予，正文回填", async () => {
     const runtime = await agentRuntime(
       scriptedHost([
-        openaiTool("sk1", "invoke-skill", { skill: "inspect@1", mode: "inline" }),
+        openaiTool("sk1", "invoke-skill", { skill: "inspect", mode: "inline" }),
         openaiSays("收工"),
       ]),
     );
@@ -681,9 +659,7 @@ describe("Skill 调用使用当前 Run 的有效工具目录", () => {
       });
       runtime.skills.register({
         id: "inspect",
-        version: 1,
         label: "inspect",
-        shape: "bounded",
         tools: ["app.inspect"],
         body: "INLINE-APP-INSPECT use app.inspect",
       });

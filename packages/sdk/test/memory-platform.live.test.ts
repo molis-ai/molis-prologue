@@ -137,8 +137,7 @@ describe("开跑时按引用注入记忆", () => {
       network: { model: true }, posture: { sandbox: "workspace-write" } });
     const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
     const grant = await runtime.workspace.authorize({ path: "/project" });
-    const character = runtime.characters.create({ id: "reader", version: 1, name: "reader", role: "reads", memoryPolicy: { recall: true, write: false } });
-    runtime.characters.publish(character.ref);
+    const character = runtime.characters.create({ id: "reader", name: "reader", role: "reads", memoryPolicy: { recall: true, write: false } });
     return { runtime, cred: cred.ref, root: grant.ref, characterRef: character.ref };
   }
   const events = (run: { subscribe(listener: (event: ModelEvent) => void): () => void }): Promise<ModelEvent[]> => new Promise((resolve) => {
@@ -196,10 +195,9 @@ describe("开跑时按引用注入记忆", () => {
     await ctx.runtime.shutdown();
   });
 
-  it("**档案不读记忆时，点名也是扩权，直接失败**", async () => {
+  it("**档案写明不读记忆时，点名也是扩权，直接失败**", async () => {
     const ctx = await ready();
-    const character = ctx.runtime.characters.create({ id: "silent", version: 1, name: "silent", role: "no memory" });
-    ctx.runtime.characters.publish(character.ref);
+    const character = ctx.runtime.characters.create({ id: "silent", name: "silent", role: "no memory", memoryPolicy: { recall: false, write: false } });
     const kept = await ctx.runtime.memory.write({ scope: "user", owner: "alice", text: "x", origin: "o" });
     const session = await ctx.runtime.sessions.create();
     const failed = await failure(() => ctx.runtime.startAgentRun({

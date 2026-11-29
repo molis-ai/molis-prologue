@@ -191,13 +191,11 @@ describe("三层回落链", () => {
   async function withProfile(ctx: Awaited<ReturnType<typeof ready>>) {
     const character = ctx.runtime.characters.create({
       id: "reader",
-      version: 1,
       name: "reader",
       role: "reads things",
       posture: { sandbox: "read-only" },
       memoryPolicy: { recall: true, write: false },
     });
-    ctx.runtime.characters.publish(character.ref);
     return character.ref;
   }
 

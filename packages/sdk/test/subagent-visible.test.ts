@@ -59,8 +59,7 @@ async function run(turns: readonly { frames: readonly string[] }[]): Promise<Ran
     rules: [{ source: "user", effect: "allow", match: { what: "tool" as const } }],
   });
   for (const one of ROLES) {
-    const made = runtime.characters.create({ ...one, version: 1 });
-    runtime.characters.publish(made.ref);
+    runtime.characters.create(one);
   }
   const cred = await runtime.credentials.write({
     label: "k",
@@ -96,11 +95,11 @@ async function run(turns: readonly { frames: readonly string[] }[]): Promise<Ran
 /** 派三个不同角色出去，一个接一个。 */
 function threeOut(): readonly { frames: readonly string[] }[] {
   return [
-    dispatch({ instruction: "look", idempotencyKey: "k1", tools: [], character: "reviewer@1" }),
+    dispatch({ instruction: "look", idempotencyKey: "k1", tools: [], character: "reviewer" }),
     says("looked"),
-    dispatch({ instruction: "edit", idempotencyKey: "k2", tools: [], character: "writer@1" }),
+    dispatch({ instruction: "edit", idempotencyKey: "k2", tools: [], character: "writer" }),
     says("edited"),
-    dispatch({ instruction: "check", idempotencyKey: "k3", tools: [], character: "tester@1" }),
+    dispatch({ instruction: "check", idempotencyKey: "k3", tools: [], character: "tester" }),
     says("checked"),
     says("all done"),
   ];
@@ -118,9 +117,9 @@ describe("App 看得见派出去的那几个子 Agent", () => {
      * 的话，外面看到的是三个长得一样的子运行，而人要的正是「谁在跑」。
      */
     expect(listed.map((one) => one.character?.id)).toEqual([
-      "reviewer@1",
-      "writer@1",
-      "tester@1",
+      "reviewer",
+      "writer",
+      "tester",
     ]);
     // 分得出是哪次 Run 派的。登记表是 Runtime 级的，所以这条不能少。
     expect(new Set(listed.map((one) => one.parent))).toEqual(new Set([parent]));
@@ -128,7 +127,7 @@ describe("App 看得见派出去的那几个子 Agent", () => {
     expect(listed.every((one) => one.parentRun.kind === "run")).toBe(true);
     // 按引用也拿得到同一条。
     const first = listed[0]!;
-    expect(runtime.subagents.get(first.ref)?.character?.id).toBe("reviewer@1");
+    expect(runtime.subagents.get(first.ref)?.character?.id).toBe("reviewer");
     await runtime.shutdown();
   });
 
@@ -147,7 +146,7 @@ describe("App 看得见派出去的那几个子 Agent", () => {
     );
     expect(
       started.map((one) => (one as { character?: string }).character),
-    ).toEqual(["reviewer@1", "writer@1", "tester@1"]);
+    ).toEqual(["reviewer", "writer", "tester"]);
     // 都是走完的，所以三条终态都说 completed。
     expect(ended.map((one) => (one as { state: string }).state)).toEqual([
       "completed",
@@ -178,7 +177,7 @@ describe("App 看得见派出去的那几个子 Agent", () => {
      * 上会多出一个并不存在的孩子，而它永远不会「结束」。
      */
     const { runtime, events } = await run([
-      dispatch({ instruction: "look", idempotencyKey: "same", tools: [], character: "reviewer@1" }),
+      dispatch({ instruction: "look", idempotencyKey: "same", tools: [], character: "reviewer" }),
       says("looked"),
       // 第二次同一个键。**后台派出**——前台那条会等一个永不到来的结果，
       // 那是另一件事（见分册「还缺什么」）。
@@ -186,7 +185,7 @@ describe("App 看得见派出去的那几个子 Agent", () => {
         instruction: "look",
         idempotencyKey: "same",
         tools: [],
-        character: "reviewer@1",
+        character: "reviewer",
         background: true,
       }),
       says("done"),
@@ -206,7 +205,7 @@ describe("App 看得见派出去的那几个子 Agent", () => {
      * 造法：脚本只给父亲派出那一轮，孩子那一轮线上没有下文。
      */
     const { runtime, events } = await run([
-      dispatch({ instruction: "look", idempotencyKey: "k1", tools: [], character: "reviewer@1" }),
+      dispatch({ instruction: "look", idempotencyKey: "k1", tools: [], character: "reviewer" }),
     ]);
     const ended = events.filter((one) => one.type === "subagent-ended");
     expect(ended).toHaveLength(1);

@@ -80,8 +80,7 @@ async function bench(rules: readonly PolicyRule[] = [ALLOW_TOOLS]): Promise<Benc
     rules,
   });
   const named = (id: string, name: string): ExactRef<"character"> => {
-    const made = runtime.characters.create({ id, version: 1, name, role: `${name} does one thing` });
-    runtime.characters.publish(made.ref);
+    const made = runtime.characters.create({ id, name, role: `${name} does one thing` });
     return made.ref;
   };
   const characters = { planner: named("planner", "Planner"), worker: named("worker", "Worker") };
@@ -187,7 +186,7 @@ describe("模型手上那块任务图", () => {
   it("**两条 Run 读写的是同一张板**：一条拆的图，另一条在上面报进展", async () => {
     const it_ = await bench();
     it_.stage([
-      call("c1", "board-plan", { nodes: twoSteps("worker@1"), idempotencyKey: "plan-1" }),
+      call("c1", "board-plan", { nodes: twoSteps("worker"), idempotencyKey: "plan-1" }),
       say("planned"),
     ]);
     const planned = await it_.run(it_.characters.planner);
@@ -214,7 +213,7 @@ describe("模型手上那块任务图", () => {
     const worked = await it_.run(it_.characters.worker);
     expect(worked[0]).toContain("read [ready]");
     // 负责人在图上看得见，而且看得见的是**另一条 Run 派的**那一个。
-    expect(worked[0]).toContain("owner worker@1");
+    expect(worked[0]).toContain("owner worker");
     expect(worked[0]).toContain("waits on read");
     expect(worked[1]).toContain("read is running");
 
@@ -225,14 +224,14 @@ describe("模型手上那块任务图", () => {
     expect(read?.reports).toHaveLength(1);
     expect(read?.reports[0]?.note).toBe("found two callers of the old helper");
     // **谁报的由引擎填**，不是模型说了算——它连这个字段都点不到。
-    expect(read?.reports[0]?.by?.id).toBe("worker@1");
+    expect(read?.reports[0]?.by?.id).toBe("worker");
     await it_.runtime.shutdown();
   });
 
   it("**同一个键同一份计划，回原来那一张**，不长第二张", async () => {
     const it_ = await bench();
     it_.stage([
-      call("c1", "board-plan", { nodes: twoSteps("worker@1"), idempotencyKey: "same" }),
+      call("c1", "board-plan", { nodes: twoSteps("worker"), idempotencyKey: "same" }),
       say("planned"),
     ]);
     const first = boardIdIn((await it_.run(it_.characters.planner)).join("\n"));
@@ -241,7 +240,7 @@ describe("模型手上那块任务图", () => {
      * 在看的那张——两个角色于是各拿着半份计划。
      */
     it_.stage([
-      call("c2", "board-plan", { nodes: twoSteps("worker@1"), idempotencyKey: "same" }),
+      call("c2", "board-plan", { nodes: twoSteps("worker"), idempotencyKey: "same" }),
       say("again"),
     ]);
     const again = (await it_.run(it_.characters.planner)).join("\n");
@@ -254,7 +253,7 @@ describe("模型手上那块任务图", () => {
   it("**同一个键换了内容：冲突，原来那张一个字节不动**", async () => {
     const it_ = await bench();
     it_.stage([
-      call("c1", "board-plan", { nodes: twoSteps("worker@1"), idempotencyKey: "same" }),
+      call("c1", "board-plan", { nodes: twoSteps("worker"), idempotencyKey: "same" }),
       say("planned"),
     ]);
     const board = boardIdIn((await it_.run(it_.characters.planner)).join("\n"));
@@ -281,7 +280,7 @@ describe("模型手上那块任务图", () => {
   it("**报别人名下的活是明确失败**，板上不留那句话", async () => {
     const it_ = await bench();
     it_.stage([
-      call("c1", "board-plan", { nodes: twoSteps("worker@1"), idempotencyKey: "p" }),
+      call("c1", "board-plan", { nodes: twoSteps("worker"), idempotencyKey: "p" }),
       say("planned"),
     ]);
     const board = boardIdIn((await it_.run(it_.characters.planner)).join("\n"));
@@ -306,7 +305,7 @@ describe("模型手上那块任务图", () => {
   it("**没绑档案的那一跑报不了写着名字的节点**，没派人的还报得了", async () => {
     const it_ = await bench();
     it_.stage([
-      call("c1", "board-plan", { nodes: twoSteps("worker@1"), idempotencyKey: "p" }),
+      call("c1", "board-plan", { nodes: twoSteps("worker"), idempotencyKey: "p" }),
       say("planned"),
     ]);
     const board = boardIdIn((await it_.run(it_.characters.planner)).join("\n"));
@@ -330,7 +329,7 @@ describe("模型手上那块任务图", () => {
   it("**只有还没开工的改得动**：开工之后依赖和负责人都定住了", async () => {
     const it_ = await bench();
     it_.stage([
-      call("c1", "board-plan", { nodes: twoSteps("worker@1"), idempotencyKey: "p" }),
+      call("c1", "board-plan", { nodes: twoSteps("worker"), idempotencyKey: "p" }),
       say("planned"),
     ]);
     const board = boardIdIn((await it_.run(it_.characters.planner)).join("\n"));
@@ -344,7 +343,7 @@ describe("模型手上那块任务图", () => {
         version: 2,
         node: "read",
         change: "assignee",
-        assignee: "planner@1",
+        assignee: "planner",
       }),
       // 换依赖同理：它的依赖是它开工那一刻满足的。
       call("c4", "board-revise", { board, version: 2, node: "read", change: "depends-on", dependsOn: [] }),
@@ -366,7 +365,7 @@ describe("模型手上那块任务图", () => {
   it("**还没派人的节点派得动**，图上就多一个负责人", async () => {
     const it_ = await bench();
     it_.stage([
-      call("c1", "board-plan", { nodes: twoSteps("worker@1"), idempotencyKey: "p" }),
+      call("c1", "board-plan", { nodes: twoSteps("worker"), idempotencyKey: "p" }),
       say("planned"),
     ]);
     const board = boardIdIn((await it_.run(it_.characters.planner)).join("\n"));
@@ -376,7 +375,7 @@ describe("模型手上那块任务图", () => {
         version: 1,
         node: "read",
         change: "assignee",
-        assignee: "worker@1",
+        assignee: "worker",
       }),
       // 派给一个没登记的角色：**当场失败**，不是等派活那一刻才发现没人接。
       call("c3", "board-revise", {
@@ -384,14 +383,14 @@ describe("模型手上那块任务图", () => {
         version: 2,
         node: "read",
         change: "assignee",
-        assignee: "ghost@1",
+        assignee: "ghost",
       }),
       say("assigned"),
     ]);
     const results = await it_.run(it_.characters.planner);
     expect(results[1]).toContain("CHARACTER_NOT_FOUND");
     const held = it_.runtime.boards.get(mintRef("task-board", board));
-    expect(held.nodes.find((node) => node.id === "read")?.assignee?.id).toBe("worker@1");
+    expect(held.nodes.find((node) => node.id === "read")?.assignee?.id).toBe("worker");
     expect(held.version).toBe(2);
     await it_.runtime.shutdown();
   });
@@ -455,7 +454,7 @@ describe("模型手上那块任务图", () => {
   it("**报进展和改状态是同一次**：状态挪不动就连那句话一起不留", async () => {
     const it_ = await bench();
     it_.stage([
-      call("c1", "board-plan", { nodes: twoSteps("worker@1"), idempotencyKey: "p" }),
+      call("c1", "board-plan", { nodes: twoSteps("worker"), idempotencyKey: "p" }),
       say("planned"),
     ]);
     const board = boardIdIn((await it_.run(it_.characters.planner)).join("\n"));
@@ -486,7 +485,7 @@ describe("模型手上那块任务图", () => {
   it("**一条进展超长是失败，不是悄悄截半句**", async () => {
     const it_ = await bench();
     it_.stage([
-      call("c1", "board-plan", { nodes: twoSteps("worker@1"), idempotencyKey: "p" }),
+      call("c1", "board-plan", { nodes: twoSteps("worker"), idempotencyKey: "p" }),
       say("planned"),
     ]);
     const board = boardIdIn((await it_.run(it_.characters.planner)).join("\n"));

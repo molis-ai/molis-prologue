@@ -97,8 +97,7 @@ async function fixture(options: { budget?: number; maxItems?: number; maxChars?:
     tools: [{ executor: "approved-memory", registration: { name: "recall-approved", version: "1", description: "Ask the App for approved memory references", effectKind: "read", timeoutMs: 10_000, idempotency: "none", startsEarly: false,
       parameters: { type: "object", properties: { turn: { type: "integer" }, memoryId: { type: "string" } }, required: ["turn"], additionalProperties: false } } }] };
   const session = await runtime.sessions.create({ pack, executors: { "approved-memory": execute } });
-  const reader = runtime.characters.create({ id: "reader", version: 1, name: "Reader", role: "Use approved context", tools: ["recall-approved"], memoryPolicy: { recall: options.recall ?? true, write: false } });
-  runtime.characters.publish(reader.ref);
+  const reader = runtime.characters.create({ id: "reader", name: "Reader", role: "Use approved context", tools: ["recall-approved"], memoryPolicy: { recall: options.recall ?? true, write: false } });
   const credentialRef = (await runtime.credentials.write({ label: "local", secret: { plaintext: new TextEncoder().encode("synthetic") } })).ref;
   const start = async (memoryOptions: AgentStartInput["memory"] = { skip: true }) => {
     const started = await runtime.startAgentRun({ session, workspace: "app",

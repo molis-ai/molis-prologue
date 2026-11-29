@@ -7,11 +7,8 @@ const APP = { appId: "prologue.skills", appVersion: "0.1.0" };
 
 const manifest = (over: Record<string, unknown> = {}) => ({
   id: "s1",
-  version: 1,
   label: "Tidy a change",
-  shape: "bounded" as const,
   tools: [] as string[],
-  autoSelectable: true,
   body: "THE BODY: tidy one change",
   description: "Tidy a change before review",
   whenToUse: ["before review", "clean up a diff"],
@@ -39,7 +36,7 @@ describe("Skill 自动选用：元数据、选择器与按需读取", () => {
   it("**目录只带元数据，正文要 read 才出来**", () => {
     const registry = createSkillRegistry();
     const skill = registry.register(manifest());
-    const catalog = registry.catalog({ capabilities: [], forAutoSelection: true });
+    const catalog = registry.catalog({ capabilities: [] });
     expect(catalog.entries).toHaveLength(1);
     const entry = catalog.entries[0]!;
     expect(entry.description).toBe("Tidy a change before review");
@@ -102,8 +99,8 @@ describe("Skill 的两件系统工具", () => {
       app: APP,
       host: createMemoryHost({ network: { model: true }, script: { turns: [
         call("find-skills", { query: "diff" }),
-        call("read-skill", { skill: "s1@1", part: "reference:refs/checklist.md" }),
-        call("read-skill", { skill: "s1@1" }),
+        call("read-skill", { skill: "s1", part: "reference:refs/checklist.md" }),
+        call("read-skill", { skill: "s1" }),
         say("done"),
       ] } }),
       network: { model: true },
@@ -132,7 +129,7 @@ describe("Skill 的两件系统工具", () => {
         if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") resolve();
       });
     });
-    const found = results.find((one) => one.includes("s1@1"));
+    const found = results.find((one) => one.includes("s1"));
     expect(found).toBeDefined();
     expect(found).toContain("Tidy a change before review");
     expect(found).toContain("why listed");
@@ -148,7 +145,7 @@ describe("Skill 的两件系统工具", () => {
       app: APP,
       host: createMemoryHost({ network: { model: true }, script: { turns: [
         call("find-skills", {}),
-        call("read-skill", { skill: "other@1" }),
+        call("read-skill", { skill: "other" }),
         say("done"),
       ] } }),
       network: { model: true },
@@ -177,7 +174,7 @@ describe("Skill 的两件系统工具", () => {
     });
     const listed = results.find((one) => one.includes("why listed"));
     expect(listed).toBeDefined();
-    expect(listed).not.toContain("other@1");
+    expect(listed).not.toContain("other");
     expect(results.some((one) => one.includes("AGENT_START_WIDENS_ACCESS"))).toBe(true);
     await runtime.shutdown();
   });
@@ -214,20 +211,21 @@ describe("Skill 自动选用的开关与可发现性", () => {
     return results;
   }
 
-  it("**autoSelect 关着且没点名：find-skills 明确报不可用，模型没有目录可翻**", { timeout: 20_000 }, async () => {
+  it("**autoSelect 关着也能用 find-skills**：已登记的 Skill 默认可发现", { timeout: 20_000 }, async () => {
     const results = await runWith({ turns: [call("find-skills", {}), say("done")], manifests: [manifest()] });
-    // The tool is not wired: the SDK answers TOOL_UNAVAILABLE instead of a catalog.
-    expect(results.join("\n")).toContain("TOOL_UNAVAILABLE");
+    const found = results.join("\n");
+    expect(found).not.toContain("TOOL_UNAVAILABLE");
+    expect(found).toContain("s1");
   });
 
-  it("**autoSelect 开着时，未标 autoSelectable 的也不出现在 find-skills 里**", { timeout: 20_000 }, async () => {
+  it("**find-skills 列出全部已登记的**", { timeout: 20_000 }, async () => {
     const results = await runWith({
       autoSelect: true,
       turns: [call("find-skills", {}), say("done")],
-      manifests: [manifest({ id: "visible" }), manifest({ id: "hidden", autoSelectable: false })],
+      manifests: [manifest({ id: "visible" }), manifest({ id: "also-visible" })],
     });
     const found = results.join("\n");
     expect(found).toContain("visible");
-    expect(found).not.toContain("hidden");
+    expect(found).toContain("also-visible");
   });
 });
