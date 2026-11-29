@@ -16,7 +16,6 @@ export {
   MAX_SELECTED,
 } from "./definition.js";
 export {
-  assertIndexFrozen,
   DEFAULT_SKILL_DIRS,
   discoverSkills,
   type DirectoryReader,
@@ -26,8 +25,8 @@ export {
 } from "./discovery.js";
 export {
   assertIntentUnchanged,
+  DEFAULT_MAX_SKILL_BODY_CHARS,
   fillSkillBody,
-  MAX_SKILL_BODY_CHARS,
   prepareSkillIntent,
   type PrepareInput,
   type SkillIntent,
@@ -36,7 +35,7 @@ export {
   type SkillInvocationSource,
 } from "./invoke.js";
 export {
-  assertPinnedSource,
+  assertSkillSource,
   DEFAULT_DANGER_PATTERNS,
   DEFAULT_INSTALL_LIMITS,
   installSkill,

@@ -143,7 +143,7 @@ describe("接线：钩子挂在工具那道门上", () => {
             name,
             args:
               name === "invoke-skill"
-                ? { skill: "commit@1" }
+                ? { skill: "commit" }
                 : { instruction: "x", idempotencyKey: "k", tools: [] },
           },
           run: runner,
@@ -214,9 +214,7 @@ describe("接线：Run 里模型真的调得到这两件工具", () => {
     });
     runtime.skills.register({
       id: "commit",
-      version: 1,
       label: "Write a commit message",
-      shape: "bounded",
       tools: ["read"],
       // **正文才是 Skill 本身。** 没有正文的 Skill 调不动。
       body: "Write a commit message for $scope. Keep it to one line.",
@@ -264,13 +262,13 @@ describe("接线：Run 里模型真的调得到这两件工具", () => {
   it("模型调 invoke-skill：**正文真的填好回来**，不是一句「准备好了」", async () => {
     const { runtime, events } = await runWith(
       callThen("invoke-skill", {
-        skill: "commit@1",
+        skill: "commit",
         mode: "inline",
         parameters: { scope: "the parser" },
       }),
     );
     const blob = events.join("\n");
-    expect(blob).toContain("skill commit@1");
+    expect(blob).toContain("skill commit");
     // 回来的是**填好的正文**。以前这里只回一句 `prepared with tools [...]`
     // ——工具名字叫 invoke，而它从不 invoke。
     expect(blob).toContain("Write a commit message for");
@@ -279,9 +277,9 @@ describe("接线：Run 里模型真的调得到这两件工具", () => {
     await runtime.shutdown();
   });
 
-  it("模型调 invoke-skill 但只给名字不给版本：失败，且说得出没有「同名最新」", async () => {
-    const { runtime, events } = await runWith(callThen("invoke-skill", { skill: "commit" }));
-    expect(events.join("\n")).toContain("latest by name");
+  it("模型调 invoke-skill 点一个没登记的名字：失败，说得出没有那份 Skill", async () => {
+    const { runtime, events } = await runWith(callThen("invoke-skill", { skill: "nope" }));
+    expect(events.join("\n")).toContain("SKILL_NOT_FOUND");
     await runtime.shutdown();
   });
 

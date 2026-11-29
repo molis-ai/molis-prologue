@@ -268,12 +268,12 @@ export async function driveAgentRun(
               const seen = new Set(remindedSkills);
               const fresh = skillSnapshot
                 .catalog({ capabilities: [...toolSpecs().map((one) => one.name), ...listedToolNames()] })
-                .entries.filter((entry) => !seen.has(`${entry.id}@${entry.version}`));
+                .entries.filter((entry) => !seen.has(entry.id));
               for (const entry of fresh) {
-                remindedSkills.add(`${entry.id}@${entry.version}`);
+                remindedSkills.add(entry.id);
               }
               return fresh.map(
-                (entry) => `A skill is now available: ${entry.id}@${entry.version}.`,
+                (entry) => `A skill is now available: ${entry.id}.`,
               );
             },
             background: () => {

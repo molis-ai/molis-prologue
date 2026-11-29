@@ -140,7 +140,7 @@ describe("真实 Node Host 跨进程的子任务登记恢复", () => {
       expect(held.parentRun.id).toBe(before.parentRun.id);
       expect(held.session.id).toBe(before.handle.session.id);
       expect(held.run.id).toBe(before.handle.run.id);
-      expect(held.character?.id).toBe("reviewer@1");
+      expect(held.character?.id).toBe("reviewer");
       expect(held.state).toBe("completed");
       const parent = await runtime.sessions.open(held.parentSession);
       const child = await runtime.sessions.open(held.session);

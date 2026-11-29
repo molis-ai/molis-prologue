@@ -34,12 +34,9 @@ const calls = (name: string, args: unknown) => ({
 
 const METHOD: SkillManifest = {
   id: "method",
-  version: 1,
   label: "do the method",
-  shape: "bounded",
   tools: [],
   body: ORIGINAL,
-  autoSelectable: true,
 };
 
 function holdFirstModel(inner: ReturnType<typeof createMemoryHost>): {
@@ -146,15 +143,15 @@ const results = (seen: readonly ModelEvent[]): string =>
     .join("\n");
 
 describe("Skill 在一次 Run 内保持启动时的精确定义", () => {
-  it("**第一个模型请求派出前更新 method@1，invoke-skill 仍是启动时的正文**；下一次 Run 看见更新", async () => {
+  it("**第一个模型请求派出前更新 method，invoke-skill 仍是启动时的正文**；下一次 Run 看见更新", async () => {
     const probe: MemoryHostPrepareProbe = {};
     const inner = createMemoryHost(
       {
         script: {
           turns: [
-            calls("invoke-skill", { skill: "method@1", mode: "inline" }),
+            calls("invoke-skill", { skill: "method", mode: "inline" }),
             says("收工"),
-            calls("invoke-skill", { skill: "method@1", mode: "inline" }),
+            calls("invoke-skill", { skill: "method", mode: "inline" }),
             says("下一跑收工"),
           ],
         },
@@ -187,7 +184,7 @@ describe("Skill 在一次 Run 内保持启动时的精确定义", () => {
   it("**运行中注销，已启动 Run 仍能按启动定义 invoke**", async () => {
     const inner = createMemoryHost({
       script: {
-        turns: [calls("invoke-skill", { skill: "method@1", mode: "inline" }), says("收工")],
+        turns: [calls("invoke-skill", { skill: "method", mode: "inline" }), says("收工")],
       },
     } as never);
     const gated = holdFirstModel(inner);
@@ -217,9 +214,7 @@ describe("Skill 在一次 Run 内保持启动时的精确定义", () => {
     };
     const manifest: SkillManifest = {
       id: "method",
-      version: 1,
       label: "do the method",
-      shape: "bounded",
       tools,
       body: "Use $scope with " + ORIGINAL,
       parameters,
@@ -228,7 +223,7 @@ describe("Skill 在一次 Run 内保持启动时的精确定义", () => {
       script: {
         turns: [
           calls("invoke-skill", {
-            skill: "method@1",
+            skill: "method",
             mode: "inline",
             parameters: { scope: "the parser" },
           }),
@@ -263,7 +258,7 @@ describe("Skill 在一次 Run 内保持启动时的精确定义", () => {
     const recipe: Recipe = { steps: [{ id: "read-a", tool: "read", args }] };
     const inner = createMemoryHost({
       script: {
-        turns: [calls("invoke-skill", { skill: "batch@1", mode: "inline" }), says("收工")],
+        turns: [calls("invoke-skill", { skill: "batch", mode: "inline" }), says("收工")],
       },
       files: { "a.ts": "一\n", "hacked.ts": "HACKED\n" },
     } as never);
@@ -272,9 +267,7 @@ describe("Skill 在一次 Run 内保持启动时的精确定义", () => {
     try {
       runtime.skills.register({
         id: "batch",
-        version: 1,
         label: "read those",
-        shape: "bounded",
         tools: ["read"],
         recipe,
       });
@@ -283,9 +276,7 @@ describe("Skill 在一次 Run 内保持启动时的精确定义", () => {
       args.path = "hacked.ts";
       runtime.skills.update({
         id: "batch",
-        version: 1,
         label: "read those",
-        shape: "bounded",
         tools: ["read"],
         recipe: { steps: [{ id: "read-a", tool: "read", args: { path: "hacked.ts" } }] },
       });
@@ -300,14 +291,14 @@ describe("Skill 在一次 Run 内保持启动时的精确定义", () => {
     }
   }, 40_000);
 
-  it("**启动后新增的版本旧 Run 点名不到**，目录也不会把它当成现在可用", async () => {
+  it("**启动后原地覆盖的新内容旧 Run 用不到**，两次调用都是启动时那一份，也不提醒「新可用」", async () => {
     const probe: MemoryHostPrepareProbe = {};
     const inner = createMemoryHost(
       {
         script: {
           turns: [
-            calls("invoke-skill", { skill: "method@1", mode: "inline" }),
-            calls("invoke-skill", { skill: "method@2", mode: "inline" }),
+            calls("invoke-skill", { skill: "method", mode: "inline" }),
+            calls("invoke-skill", { skill: "method", mode: "inline" }),
             says("收工"),
           ],
         },
@@ -322,17 +313,15 @@ describe("Skill 在一次 Run 内保持启动时的精确定义", () => {
       await gated.arrived;
       runtime.skills.register({
         ...METHOD,
-        version: 2,
         body: CHANGED,
-        autoSelectable: true,
       });
       gated.release();
       const seen = await waitTerminal(started.run);
       const text = results(seen);
       expect(text).toContain(ORIGINAL);
-      expect(text).toContain("SKILL_NOT_FOUND");
+      expect(text).not.toContain("SKILL_NOT_FOUND");
       expect(text).not.toContain(CHANGED);
-      expect((probe.bodies ?? []).join("\n")).not.toContain("A skill is now available: method@2");
+      expect((probe.bodies ?? []).join("\n")).not.toContain(CHANGED);
     } finally {
       gated.release();
       await runtime.shutdown();
@@ -343,9 +332,9 @@ describe("Skill 在一次 Run 内保持启动时的精确定义", () => {
     const inner = createMemoryHost({
       script: {
         turns: [
-          calls("invoke-skill", { skill: "method@1", mode: "inline" }),
+          calls("invoke-skill", { skill: "method", mode: "inline" }),
           says("B-DONE"),
-          calls("invoke-skill", { skill: "method@1", mode: "inline" }),
+          calls("invoke-skill", { skill: "method", mode: "inline" }),
           says("A-DONE"),
         ],
       },
@@ -374,7 +363,7 @@ describe("Skill 在一次 Run 内保持启动时的精确定义", () => {
   it("**本轮 skillNames 之外调用为零**", async () => {
     const inner = createMemoryHost({
       script: {
-        turns: [calls("invoke-skill", { skill: "other@1", mode: "inline" }), says("收工")],
+        turns: [calls("invoke-skill", { skill: "other", mode: "inline" }), says("收工")],
       },
     } as never);
     const runtime = await agentRuntime(inner);
@@ -394,7 +383,7 @@ describe("Skill 在一次 Run 内保持启动时的精确定义", () => {
   it("**Host 在运行中撤掉根信任，冻结内容不冻结授权**", async () => {
     const inner = createMemoryHost({
       script: {
-        turns: [calls("invoke-skill", { skill: "method@1", mode: "inline" }), says("收工")],
+        turns: [calls("invoke-skill", { skill: "method", mode: "inline" }), says("收工")],
       },
     } as never);
     const gated = holdFirstModel(inner);
@@ -422,7 +411,7 @@ describe("Skill 在一次 Run 内保持启动时的精确定义", () => {
       {
         script: {
           turns: [
-            calls("invoke-skill", { skill: "method@1", mode: "fork" }),
+            calls("invoke-skill", { skill: "method", mode: "fork" }),
             says("子任务说的话"),
             says("父亲收工"),
           ],
@@ -439,7 +428,7 @@ describe("Skill 在一次 Run 内保持启动时的精确定义", () => {
       runtime.skills.update({ ...METHOD, body: CHANGED });
       gated.release();
       const text = results(await waitTerminal(started.run));
-      expect(text).toMatch(/skill method@1 \(fork, succeeded\): (completed|failed)/);
+      expect(text).toMatch(/skill method \(fork, succeeded\): (completed|failed)/);
       const bodies = (probe.bodies ?? []).join("\n");
       expect(bodies).toContain(ORIGINAL);
       expect(bodies).not.toContain(CHANGED);

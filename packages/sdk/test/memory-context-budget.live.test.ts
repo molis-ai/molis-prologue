@@ -104,9 +104,8 @@ async function fixture(options: {
     const active = runtime;
     const entries: MemoryEntry[] = [];
     for (const text of options.texts ?? [SMALL]) entries.push(await active.memory.write({ ...OWNER, text, origin: ORIGIN }));
-    const reader = active.characters.create({ id: "reader", version: 1, name: "Reader", role: "Read saved conventions", tools: [],
+    const reader = active.characters.create({ id: "reader", name: "Reader", role: "Read saved conventions", tools: [],
       memoryPolicy: { recall: true, write: false } });
-    active.characters.publish(reader.ref);
     const root = await active.workspace.authorize({ path: join(home, "project"), posture: "read-only" });
     const credentialRef = (await active.credentials.write({ label: "local", secret: { plaintext: new TextEncoder().encode("synthetic") } })).ref;
     const session = await active.sessions.create();

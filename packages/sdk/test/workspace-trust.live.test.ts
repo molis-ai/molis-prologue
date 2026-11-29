@@ -113,7 +113,7 @@ describe("仓库自带的 Skill：列得出，跑不起来", () => {
       app: APP,
       host: createMemoryHost({
         script: {
-          turns: [calls("invoke-skill", { skill: "commit@1", mode: "inline" }), says("好")],
+          turns: [calls("invoke-skill", { skill: "commit", mode: "inline" }), says("好")],
         },
         files: { "a.ts": "一\n" },
       } as never),
@@ -129,9 +129,7 @@ describe("仓库自带的 Skill：列得出，跑不起来", () => {
     // 一份**从那个仓库里发现来的** Skill。
     runtime.skills.register({
       id: "commit",
-      version: 1,
       label: "Write a commit message",
-      shape: "bounded",
       tools: [],
       body: "Write a commit message.",
       fromRoot: grant.ref,
@@ -190,7 +188,7 @@ describe("仓库自带的 Skill：列得出，跑不起来", () => {
       app: APP,
       host: createMemoryHost({
         script: {
-          turns: [calls("invoke-skill", { skill: "own@1", mode: "inline" }), says("好")],
+          turns: [calls("invoke-skill", { skill: "own", mode: "inline" }), says("好")],
         },
         files: {},
       } as never),
@@ -204,9 +202,7 @@ describe("仓库自带的 Skill：列得出，跑不起来", () => {
       expect(grant.trusted).toBe(false);
       runtime.skills.register({
         id: "own",
-        version: 1,
         label: "the app's own",
-        shape: "bounded",
         tools: [],
         body: "the app wrote this",
       });
