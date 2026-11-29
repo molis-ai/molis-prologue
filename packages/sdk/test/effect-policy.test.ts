@@ -82,14 +82,21 @@ describe("规则求值", () => {
     for (const exe of ["dd", "DD", "dd.exe", "DD.EXE", "dd.cmd", "dd.bat", "/bin/dd", "C:\\tools\\DD.EXE"]) {
       expect(cmd(exe, "if=image.iso", "of=/dev/sda", "bs=4M"), exe).toMatchObject({ outcome: "deny", reason: "hard-deny" });
     }
-    for (const target of ["/dev/disk2", "/dev/rdisk2", "/dev/nvme0n1", "/dev/../dev/sdb", "\\\\.\\PhysicalDrive0", "/", "/boot/vmlinuz", "/etc/passwd", "C:\\Windows\\System32\\x.dll"]) {
+    for (const target of [
+      "/dev/disk2", "/dev/rdisk2", "/dev/nvme0n1", "/dev/../dev/sdb", "\\\\.\\PhysicalDrive0", "/", "/boot/vmlinuz", "/etc/passwd",
+      "C:\\Windows\\System32\\x.dll", "/private/etc/hosts", "/proc/sysrq-trigger", "/sys/block/sda", "/var/db/x", "/Library/x", "C:",
+      // 相对路径：命令主体里没有工作目录，按落在最坏处判。
+      "sda", "./out.img", "out/copy.img", "C:foo",
+    ]) {
       expect(cmd("dd", "if=/dev/zero", `of=${target}`), target).toMatchObject({ outcome: "deny", reason: "hard-deny" });
     }
     for (const argv of [
       ["--help"],
       ["if=/dev/zero", "of=/dev/null", "bs=1M", "count=1"],
-      ["if=/dev/urandom", "of=./build/random.bin", "count=4"],
-      ["if=disk.img", "of=out/copy.img"],
+      ["if=/dev/urandom", "of=/Users/me/project/build/random.bin", "count=4"],
+      ["if=disk.img", "of=/tmp/copy.img"],
+      ["if=/dev/zero", "of=/dev/shm/scratch", "count=1"],
+      ["if=/dev/zero", "of=/dev/pts/3", "count=1"],
       ["if=/dev/sda", "bs=512", "count=1"],
       ["if=/dev/zero", "of=/dev/fd/3"],
     ]) {
@@ -246,6 +253,51 @@ describe("规则求值", () => {
       outcome: "ask",
       reason: "rule-ask",
     });
+  });
+
+  it("地板只能加严：组织 / 项目要问的，用户或 Runtime 记过的批准（窄的、通配的）都免不掉", () => {
+    const command = { what: "command" as const, executable: "pytest", argv: ["-q"] };
+    for (const source of ["org", "project"] as const) {
+      for (const approved of [
+        { source: "user", effect: "approved", match: { what: "command", executable: "pytest" } },
+        { source: "runtime", effect: "approved" },
+      ] as const) {
+        const rules: PolicyRule[] = [{ source, effect: "ask", match: { what: "command", executable: "pytest" } }, approved];
+        expect(dryRun(rules, { kind: "mutate-external", subject: command }, ASKING)).toMatchObject({ outcome: "ask", reason: "rule-ask", source });
+      }
+    }
+    // 用户自己的询问，自己的批准免得掉。
+    const own: PolicyRule[] = [
+      { source: "user", effect: "ask", match: { what: "command", executable: "pytest" } },
+      { source: "user", effect: "approved", match: { what: "command", executable: "pytest" } },
+    ];
+    expect(dryRun(own, { kind: "mutate-external", subject: command }, ASKING).reason).toBe("standing-approval");
+  });
+
+  it("真凭据路径（和工作区藏起来的是同一份名单）是硬拒绝：通配允许、批准都盖不过", () => {
+    const everything: PolicyRule[] = [{ source: "user", effect: "allow" }, { source: "user", effect: "approved", escalation: true }];
+    for (const segments of [
+      [".env"], ["app", ".env.local"], ["home", "me", ".ssh", "config"], ["home", "me", ".aws", "credentials"],
+      ["keys", "id_rsa"], ["keys", "id_ed25519"], ["certs", "server.pem"], ["certs", "bundle.p12"], ["home", "me", ".npmrc"],
+    ]) {
+      expect(dryRun(everything, { kind: "mutate-local", subject: { what: "path", segments } }, FULL), segments.join("/")).toMatchObject({
+        outcome: "deny",
+        reason: "hard-deny",
+      });
+    }
+    expect(dryRun(everything, { kind: "mutate-local", subject: { what: "path", segments: ["src", "env.ts"] } }, FULL).outcome).toBe("allow");
+  });
+
+  it("点名里有真凭据路径的整笔硬拒绝：批过的 `/` 点名也盖不住 `~/.ssh`", () => {
+    const command = { what: "command" as const, executable: "pytest", argv: ["-q"] };
+    const rootGranted: PolicyRule[] = [
+      { source: "user", effect: "approved", match: { what: "command", executable: "pytest" }, grants: { paths: [{ path: "/", access: "write" }] } },
+    ];
+    const target = (path: string) => ({ kind: "mutate-external" as const, subject: command, grants: { paths: [{ path, access: "read" as const }] } });
+    expect(dryRun(rootGranted, target("/home/me/project/data"), ASKING).reason).toBe("standing-approval");
+    for (const path of ["/home/me/.ssh/id_ed25519", "/home/me/project/.env", "/home/me/.aws/config"]) {
+      expect(dryRun(rootGranted, target(path), ASKING), path).toMatchObject({ outcome: "deny", reason: "hard-deny" });
+    }
   });
 });
 

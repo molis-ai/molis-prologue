@@ -25,6 +25,7 @@ export {
   createIgnoreRules,
   loadIgnoreFiles,
   HARD_SENSITIVE,
+  hitsHardSensitive,
   IGNORE_FILES,
   type IgnoreRules,
 } from "./ignore.js";

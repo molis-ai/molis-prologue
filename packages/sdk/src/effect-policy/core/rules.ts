@@ -1,5 +1,6 @@
 import { createPrologueError } from "../../kernel/core/index.js";
 import { describeSandboxGrants, type SandboxGrants } from "../../host/core/index.js";
+import { hitsHardSensitive } from "../../context/core/index.js";
 import type { Posture } from "./posture.js";
 import { basename, globMatches, isDestructiveCommand, pathSegments as normalizePathSegments } from "./match-helpers.js";
 
@@ -294,6 +295,8 @@ export function assertScope(kind: SurfaceKind, raw: string): string {
     } catch {
       throw createPrologueError("UI_SCOPE_INVALID", "This browser surface reported a scope that is not a URL.");
     }
+    // 一个 `@` 就是带了凭据那一段，哪怕是空的（`https://:@a.com`）——URL 解析后看不出来，按原文认。
+    const authority = trimmed.replace(/^[^:/?#]+:\/\//, "").split(/[/?#]/)[0] ?? "";
     /*
      * **归一化成 origin**：大小写、默认端口、末尾那一个 `/` 都只是同一个
      * origin 的不同写法，收下并返回规范形（`HTTPS://Example.com:443/` →
@@ -303,6 +306,7 @@ export function assertScope(kind: SurfaceKind, raw: string): string {
      * 那截查询串会跟着声明进安装摘要，而插件清单那一侧不取这里的返回值。
      */
     if (
+      authority.includes("@") ||
       url.username !== "" ||
       url.password !== "" ||
       (url.pathname !== "/" && url.pathname !== "") ||
@@ -317,7 +321,10 @@ export function assertScope(kind: SurfaceKind, raw: string): string {
     if (url.origin === "null") {
       throw createPrologueError("UI_SCOPE_INVALID", "This browser surface reported a URL that has no origin.");
     }
-    return url.origin;
+    // 末尾那一个点（`example.com.`）是同一台主机的绝对写法，去掉才和规则比得上。
+    return url.hostname.endsWith(".")
+      ? `${url.protocol}//${url.hostname.slice(0, -1)}${url.port === "" ? "" : `:${url.port}`}`
+      : url.origin;
   }
   /*
    * 桌面：**不收路径形状**。
@@ -373,7 +380,18 @@ export function assertScope(kind: SurfaceKind, raw: string): string {
  */
 export function alwaysDenies(subject: PolicySubject): boolean {
   if (subject.what === "command" && isDestructiveCommand(subject)) return true;
+  if (subject.what === "path" && hitsHardSensitive(subject.segments.join("/"))) return true;
   return ALWAYS_DENIED.some((matcher) => subjectMatches(matcher, subject));
+}
+
+/**
+ * 点名要的路径里有没有真凭据那一类（`.env`、私钥、`.ssh`、`.aws`……）。
+ *
+ * 和工作区藏起来的是**同一份**判据（`context` 的硬敏感名单）：一条批过的 `/`
+ * 点名盖不住 `~/.ssh`，点名本身就拒。
+ */
+function grantsTouchHardSensitive(grants: SandboxGrants | undefined): boolean {
+  return (grants?.paths ?? []).some((one) => hitsHardSensitive(normalizePathSegments(one.path).join("/")));
 }
 
 export function pathSegments(path: string): readonly string[] {
@@ -407,7 +425,7 @@ function assertValidToolNamePrefixes(rules: readonly PolicyRule[]): void {
  * 一个匹配器认不认这个目标。**类别对不上就是不认**——挑路径的规则
  * 不会因为命令行里出现同样的字而匹配上一条命令。
  */
-function subjectMatches(matcher: RuleMatcher, subject: PolicySubject): boolean {
+export function subjectMatches(matcher: RuleMatcher, subject: PolicySubject): boolean {
   // 每一支都同时核 matcher 和 subject 的类别：**对不上就落到最后的
   // `false`**，一条挑路径的规则不会因为命令行里有同样的字而匹配上。
   if (matcher.what === "path" && subject.what === "path") {
@@ -526,13 +544,14 @@ function approvalCovers(rule: PolicyRule, target: PolicyTarget, extra: SandboxGr
 }
 
 /**
- * 求值顺序写死：**硬拒绝 → 地板拒绝 → 拒绝 → 人批过的 → 未知种类
- * → 逃出沙箱 → 沙箱内点名多要 → 询问 → 允许 → 没人提到**。
+ * 求值顺序写死：**硬拒绝 → 地板拒绝 → 拒绝 → 人批过的（地板要问的除外，
+ * 且只盖它批过的沙箱能力）→ 未知种类 → 逃出沙箱 → 沙箱内点名多要 → 询问
+ * → 允许（含 App 注册的通配允许）→ 没人提到**。
  *
- * 与总规范的「安全地板 → 显式拒绝 / 撤权 → 已有授权 → 同域默认放行 →
- * 档位默认 → 只对不可逆外发 / 破坏才问」是同一条链：前三档是地板与
- * 显式拒绝，「人批过的」是已有授权，App 注册的宽允许（包括不挑目标的
- * 通配允许）是同域默认放行。
+ * 前三档是地板与显式拒绝，「人批过的」是已有授权。App 注册的允许（包括
+ * 不挑目标的通配允许）排在**询问之后**：任何一条询问规则都压得住它。总规范
+ * 里「同域默认放行」那一档（`via: "scope_default"`）和去掉 `default-deny` 留给
+ * 之后的种类收口切片。
  *
  * 这个顺序本身是硬边界。任何来源的 `allow` 都盖不过硬拒绝——包括
  * 钩子（钩子返回允许只是一个 `runtime` 来源的 allow，落在允许那一档）。
@@ -545,7 +564,7 @@ export function evaluate(
   assertValidToolNamePrefixes(rules);
 
   // 一、硬拒绝。危险全开也盖不过。
-  if (alwaysDenies(target.subject)) {
+  if (alwaysDenies(target.subject) || grantsTouchHardSensitive(target.grants)) {
     return { outcome: "deny", reason: "hard-deny", why: "This action is denied in every posture." };
   }
   const hard = rules.find((rule) => rule.effect === "hard-deny" && matches(rule, target));
@@ -580,9 +599,15 @@ export function evaluate(
    * `approvalCovers`），否则落到下面那几问。
    */
   const extra = grantsBeyondPosture(target.grants, posture);
-  const approved = rules.find(
-    (rule) => rule.effect === "approved" && matches(rule, target) && approvalCovers(rule, target, extra),
+  /*
+   * **地板只能加严**：组织或项目要问的，人自己记过的批准免不掉——那一问不是他设的。
+   */
+  const floorAsks = rules.some(
+    (rule) => rule.effect === "ask" && FLOOR_ORDER.includes(rule.source) && matches(rule, target),
   );
+  const approved = floorAsks
+    ? undefined
+    : rules.find((rule) => rule.effect === "approved" && matches(rule, target) && approvalCovers(rule, target, extra));
   if (approved !== undefined) {
     return {
       outcome: "allow",
@@ -641,7 +666,7 @@ export function evaluate(
       : { outcome: "ask", reason: "rule-ask", why: ask.why, source: ask.source };
   }
 
-  // 八、允许（含 App 注册的同域通配允许）。
+  // 八、允许（含 App 注册的通配允许）。
   const allow = rules.find((rule) => rule.effect === "allow" && matches(rule, target));
   if (allow !== undefined) {
     return { outcome: "allow", reason: "rule-allow", why: allow.why, source: allow.source };
@@ -711,7 +736,25 @@ export function dryRun(
  */
 export function freezeRules(rules: readonly PolicyRule[]): readonly PolicyRule[] {
   assertValidToolNamePrefixes(rules);
-  return Object.freeze([...rules]);
+  return Object.freeze(rules.map(normalizeRuleScope));
+}
+
+/**
+ * 规则那一侧的浏览器 scope 用**同一个**归一化：`https://Bank.example/` 写进规则，
+ * 和驱动报上来的 `https://bank.example` 才比得上。只挑浏览器、或没说哪种界面却
+ * 写了一个 URL 的那几条；桌面的应用身份原样留着。
+ */
+function normalizeRuleScope(rule: PolicyRule): PolicyRule {
+  const match = rule.match;
+  if (
+    match?.what !== "surface" ||
+    match.scope === undefined ||
+    !(match.surface === "browser" || (match.surface === undefined && match.scope.includes("://")))
+  ) {
+    return rule;
+  }
+  const scope = assertScope("browser", match.scope);
+  return scope === match.scope ? rule : { ...rule, match: { ...match, scope } };
 }
 
 /**
@@ -786,31 +829,21 @@ export function expandPermissionMode(mode: PermissionMode): readonly PolicyRule[
 export type RuleScope = "session" | "user" | "project";
 
 /**
- * 命令里**稳定的那一截**：可执行文件之后、第一个开关之前的位置参数
- * （`git commit -m …` → `["commit"]`，`npm run build --prod` → `["run", "build"]`）。
+ * 从这一笔的目标推一条记住用的规则。
  *
- * 第一位就是开关的（`rm -rf build`、`bash -c …`）没有子命令可锚，退回整条
- * argv——仍按前缀比，后面多加的参数照样认得上。
- */
-function stableCommandPrefix(argv: readonly string[]): readonly string[] {
-  const firstFlag = argv.findIndex((argument) => argument.length > 1 && argument.startsWith("-"));
-  return firstFlag <= 0 ? argv : argv.slice(0, firstFlag);
-}
-
-/**
- * 从这一笔的目标推一条记住用的规则，锚在**稳定的主体与能力**上。
- *
- * 不按这次的完整参数锁：人批的是「这个工具 / 这条命令 / 这个文件」，多传
- * 一个可选参数、换一句提交信息不该让同一句「以后别再问」失效。仍不替人放宽
- * 到别的主体：批了 `a.ts` 不等于批了 `b.ts`，批了 `git commit` 不等于批了
- * `git push`。类别由写回那一侧带上（见 `RememberedRules.applyRemember`）。
+ * 工具按**名字**记，不锁这次的完整 JSON 参数：多传一个可选参数不该让同一句
+ * 「以后别再问」失效。命令按**整条 argv 作前缀**记：命令行里一个开关就能把
+ * 「试跑」变成「真删」（`git clean -n` / `-fdx`、`git reset --soft` / `--hard`），
+ * 只有末尾多加的参数照样认得上；要放宽得人自己给 `match`。仍不替人放宽到别的
+ * 主体：批了 `a.ts` 不等于批了 `b.ts`。类别由写回那一侧带上（见
+ * `RememberedRules.applyRemember`）。
  */
 export function narrowestMatch(subject: PolicySubject): RuleMatcher {
   if (subject.what === "path") {
     return { what: "path", under: subject.segments };
   }
   if (subject.what === "command") {
-    return { what: "command", executable: subject.executable, argvPrefix: stableCommandPrefix(subject.argv) };
+    return { what: "command", executable: subject.executable, argvPrefix: subject.argv };
   }
   if (subject.what === "network") {
     return { what: "network", origin: subject.origin };

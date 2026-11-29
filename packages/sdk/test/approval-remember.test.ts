@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createRuntime, narrowestMatch, type PolicySubject } from "../src/index.js";
+import { createRuntime, narrowestMatch, type PolicySubject, type RuleMatcher } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
@@ -161,7 +161,7 @@ describe("批准写回", () => {
   });
 });
 
-describe("记住的允许锚在稳定主体上，不锁完整参数", () => {
+describe("记住的允许：工具按名字，命令按整条 argv 作前缀", () => {
   async function askingExternal() {
     return createRuntime({
       app: APP,
@@ -175,36 +175,54 @@ describe("记住的允许锚在稳定主体上，不锁完整参数", () => {
     return { kind: "mutate-external" as const, subject, summary: "run", inputFingerprint: fingerprint };
   }
 
-  it("命令：换了提交信息、多加一个可选参数，记住的允许照样命中；换了子命令照样问", async () => {
-    const runtime = await askingExternal();
+  async function rememberedFrom(runtime: Awaited<ReturnType<typeof askingExternal>>, subject: PolicySubject, fingerprint: string, match?: RuleMatcher) {
     const now = await runtime.readClock();
-    const commit = (argv: string[]): PolicySubject => ({ what: "command", executable: "git", argv });
-    const first = await runtime.effects.prepare(external(commit(["commit", "-m", "first"]), "fp-c1"), now);
+    const first = await runtime.effects.prepare(external(subject, fingerprint), now);
     expect(first.decision.outcome).toBe("ask");
     await runtime.effects.pendings.answer(
       first.pending!.ref,
-      { kind: "effect-approval", answer: "allow", remember: { scope: "session" } },
+      { kind: "effect-approval", answer: "allow", remember: { scope: "session", ...(match === undefined ? {} : { match }) } },
       now,
     );
-    expect(runtime.effects.remembered()[0]?.match).toEqual({ what: "command", executable: "git", argvPrefix: ["commit"] });
+  }
 
-    const again = await runtime.effects.prepare(external(commit(["commit", "-m", "second", "--signoff"]), "fp-c2"), now);
-    expect(again.decision).toMatchObject({ outcome: "allow", reason: "standing-approval" });
-    expect((await runtime.effects.prepare(external(commit(["push", "origin", "main"]), "fp-p1"), now)).decision.outcome).toBe("ask");
-  });
-
-  it("开头就是开关的命令退回整条 argv 作前缀：后加参数照样命中，改了前面的照样问", async () => {
+  it("命令按整条 argv 作前缀记：只有末尾多加的参数照样命中", async () => {
     const runtime = await askingExternal();
     const now = await runtime.readClock();
-    const rm = (argv: string[]): PolicySubject => ({ what: "command", executable: "rm", argv });
-    const first = await runtime.effects.prepare(external(rm(["-rf", "build"]), "fp-r1"), now);
-    await runtime.effects.pendings.answer(
-      first.pending!.ref,
-      { kind: "effect-approval", answer: "allow", remember: { scope: "session" } },
-      now,
-    );
-    expect((await runtime.effects.prepare(external(rm(["-rf", "build", "--verbose"]), "fp-r2"), now)).decision.outcome).toBe("allow");
-    expect((await runtime.effects.prepare(external(rm(["-rf", "src"]), "fp-r3"), now)).decision.outcome).toBe("ask");
+    const npm = (argv: string[]): PolicySubject => ({ what: "command", executable: "npm", argv });
+    await rememberedFrom(runtime, npm(["test"]), "fp-n1");
+    expect(runtime.effects.remembered()[0]?.match).toEqual({ what: "command", executable: "npm", argvPrefix: ["test"] });
+    expect((await runtime.effects.prepare(external(npm(["test", "--watch"]), "fp-n2"), now)).decision.reason).toBe("standing-approval");
+  });
+
+  it.each([
+    [["publish", "--dry-run"], ["publish"]],
+    [["clean", "-n"], ["clean", "-fdx"]],
+    [["reset", "--soft", "HEAD~1"], ["reset", "--hard", "HEAD~1"]],
+    [["push", "-u", "origin", "feat"], ["push", "--force", "origin", "main"]],
+    [[".", "-name", "x"], [".", "-exec", "rm", "{}", ";"]],
+  ])("批了 %j 不替人批 %j——一个开关就能把试跑变成真删", async (approvedArgv, laterArgv) => {
+    const runtime = await askingExternal();
+    const now = await runtime.readClock();
+    const executable = approvedArgv[0] === "." ? "find" : approvedArgv[0] === "publish" ? "npm" : "git";
+    await rememberedFrom(runtime, { what: "command", executable, argv: approvedArgv }, "fp-a");
+    const later = await runtime.effects.prepare(external({ what: "command", executable, argv: laterArgv }, "fp-b"), now);
+    expect(later.decision.outcome).toBe("ask");
+  });
+
+  it("人给的匹配器盖不住这一笔时，记下的是最窄的那条（连同类别），不是那条无关的规则", async () => {
+    const runtime = await askingExternal();
+    const commit: PolicySubject = { what: "command", executable: "git", argv: ["commit", "-m", "x"] };
+    await rememberedFrom(runtime, commit, "fp-m1", { what: "command", executable: "rm" });
+    const learned = runtime.effects.remembered()[0];
+    expect(learned?.match).toEqual({ what: "command", executable: "git", argvPrefix: ["commit", "-m", "x"] });
+    expect(learned?.kinds).toEqual(["mutate-external"]);
+    const now = await runtime.readClock();
+    expect((await runtime.effects.prepare(external({ what: "command", executable: "rm", argv: ["-rf", "build"] }, "fp-m2"), now)).decision.outcome).toBe("ask");
+    // 盖得住的照收：人自己说的范围。
+    const wider = await askingExternal();
+    await rememberedFrom(wider, commit, "fp-m3", { what: "command", executable: "git", argvPrefix: ["commit"] });
+    expect(wider.effects.remembered()[0]?.match).toEqual({ what: "command", executable: "git", argvPrefix: ["commit"] });
   });
 
   it("工具：多传一个可选参数不让记住的允许失效；别的工具照样问", async () => {

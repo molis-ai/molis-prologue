@@ -38,7 +38,8 @@ function segments(relativePath: string): readonly string[] {
     .filter((part) => part !== "" && part !== ".");
 }
 
-function hitsHardSensitive(relativePath: string): boolean {
+/** 这条路径有没有一段撞在硬敏感名单上。`effect-policy` 的硬拒绝表用同一份判据，不另抄名单。 */
+export function hitsHardSensitive(relativePath: string): boolean {
   const parts = segments(relativePath);
   return parts.some((rawPart) => {
     const part = rawPart.toLowerCase();
