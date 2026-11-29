@@ -3,7 +3,7 @@ import { decodeMetadata, isPlainRecord, type StorageCommitInput } from "../../ho
 import { inputFingerprint, snapshotInput, snapshotInputOriginal, validInputOriginal, DEFAULT_INPUT_ORIGINAL_CHARS, type InputOriginal, type ModelEvent, type SteerSource } from "../../model/core/index.js";
 import type { ScopedStorage } from "../../runtime/core/index.js";
 import { projectInputReceipts } from "./input-receipts.js";
-import { isTerminalRunState, type TerminalRunState } from "./run.js";
+import { isTerminalRunState, storedRunState, type TerminalRunState } from "./run.js";
 
 /**
  * 会话级持久排队（[合同](../../../../../docs/slices/input-queue.md)）。
@@ -175,8 +175,11 @@ const isSegment = (value: unknown): value is string => typeof value === "string"
 const optional = (value: unknown, check: (one: unknown) => boolean): boolean => value === undefined || check(value);
 
 function isEndedBy(value: unknown): boolean {
-  return isPlainRecord(value) && typeof value.state === "string" && isTerminalRunState(value.state)
-    && optional(value.code, (one) => typeof one === "string");
+  if (!isPlainRecord(value) || typeof value.state !== "string") return false;
+  // 刚解析出来的这一份：退役终态就地按读盘规则改成现役的。
+  const state = storedRunState(value.state);
+  value.state = state;
+  return isTerminalRunState(state) && optional(value.code, (one) => typeof one === "string");
 }
 
 function isRecord(value: unknown): value is InputRecord {

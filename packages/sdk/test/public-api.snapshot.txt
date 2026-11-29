@@ -79,7 +79,6 @@ BoardProposal
 BoardScope
 BoundPlugin
 BranchSummarizer
-BreakerLimits
 BudgetLedger
 buildExport
 buildReminders
@@ -120,7 +119,6 @@ CheckRequest
 CheckSchedule
 Chunk
 chunkText
-CircuitBreaker
 classifyTerminal
 ClockReading
 CodeCallReceipt
@@ -183,7 +181,6 @@ createAuditProjection
 createBackgroundRegistry
 createBudgetLedger
 createCharacterRegistry
-createCircuitBreaker
 createCollectionRegistry
 createConservativeCounter
 createDeliveryBox
@@ -240,7 +237,6 @@ decideRetry
 decodeJsonOutput
 DEFAULT_BACKGROUND_LIMITS
 DEFAULT_BOARD_LIMITS
-DEFAULT_BREAKER_LIMITS
 DEFAULT_CODE_LIMITS
 DEFAULT_CONTEXT_WINDOW_TOKENS
 DEFAULT_DELIVERY_LIMITS
@@ -875,6 +871,8 @@ ReminderLimits
 ReminderSources
 renderContextCompactionResult
 repairArguments
+RepeatKind
+RepeatNoticeLimits
 ReplayOutcome
 RESEARCH_EXECUTORS
 ResolvedConfig
@@ -1112,8 +1110,6 @@ TranscriptOutcome
 TranscriptReceipt
 TranscriptRequest
 TranscriptSegment
-Trip
-TripReason
 trustFor
 TypeSafeInput
 TypeSafeSurface
@@ -1442,42 +1438,6 @@ export interface RunSpend {
     readonly toolCalls: number;
 }
 
-agent/core/circuit-breaker.d.ts :: BreakerLimits
-export interface BreakerLimits {
-    readonly maxConsecutiveErrors: number;
-    readonly maxRepeatedCalls: number;
-    readonly maxRepeatedText: number;
-}
-
-agent/core/circuit-breaker.d.ts :: CircuitBreaker
-export interface CircuitBreaker {
-    noteToolCall(input: {
-        readonly name: string;
-        readonly args: string;
-        readonly ok: boolean;
-    }): void;
-    noteText(text: string): void;
-    noteError(): void;
-    noteNewInstruction(): void;
-    tripped(): Trip | undefined;
-}
-
-agent/core/circuit-breaker.d.ts :: createCircuitBreaker
-export declare function createCircuitBreaker(limits?: BreakerLimits): CircuitBreaker;
-
-agent/core/circuit-breaker.d.ts :: DEFAULT_BREAKER_LIMITS
-DEFAULT_BREAKER_LIMITS: BreakerLimits
-
-agent/core/circuit-breaker.d.ts :: Trip
-export interface Trip {
-    readonly reason: TripReason;
-    readonly count: number;
-    readonly why: string;
-}
-
-agent/core/circuit-breaker.d.ts :: TripReason
-export type TripReason = "repeated-errors" | "repeated-calls" | "repeated-text";
-
 agent/core/compaction-history.d.ts :: AgentOpeningMessage
 export type AgentOpeningMessage = {
     readonly role: "system" | "user" | "assistant";
@@ -1711,7 +1671,7 @@ export interface AgentLoopInput {
         readonly control: AgentControl;
         readonly guardrails: readonly Guardrail[];
         readonly guardrailOnError: GuardrailErrorPolicy;
-        readonly breakerLimits?: BreakerLimits;
+        readonly repeatNotice?: RepeatNoticeLimits;
         readonly compactor?: ContextCompactor;
         readonly tokenCounter?: TokenCounter;
         readonly checkMemory?: (messages: readonly MemoryMessageProjection[]) => Promise<void>;
@@ -1862,6 +1822,16 @@ export declare function resolveModeLimits(input: {
 
 agent/core/repair.d.ts :: liftToolCalls
 export declare function liftToolCalls(text: string, knownTools: readonly string[], newId: () => string): readonly ToolCall[];
+
+agent/core/repeat-notice.d.ts :: RepeatKind
+export type RepeatKind = "repeated-errors" | "repeated-calls" | "repeated-text";
+
+agent/core/repeat-notice.d.ts :: RepeatNoticeLimits
+export interface RepeatNoticeLimits {
+    readonly consecutiveErrors: number;
+    readonly repeatedCalls: number;
+    readonly repeatedText: number;
+}
 
 agent/core/start-input.d.ts :: AgentStartInput
 export interface AgentStartInput {
@@ -2825,7 +2795,7 @@ export interface ModuleConfig {
         guardrailOnError?: "trip" | "allow";
         diagnosticCommands?: readonly string[];
         maxWallClockMs?: number;
-        breaker?: Partial<BreakerLimits>;
+        repeatNotice?: Partial<RepeatNoticeLimits>;
         sleep?: Readonly<{
             maxMs?: number;
         }>;
@@ -2903,7 +2873,7 @@ export interface ResolvedConfig {
         guardrailOnError: "trip" | "allow";
         diagnosticCommands: readonly string[];
         maxWallClockMs: number;
-        breaker: BreakerLimits;
+        repeatNotice: RepeatNoticeLimits;
         sleep: Readonly<{
             maxMs: number;
         }>;
@@ -4496,7 +4466,7 @@ delivery/core/notify.d.ts :: NotifySink
 export type NotifySink = (notification: Notification) => void | Promise<void>;
 
 delivery/core/notify.d.ts :: TerminalOutcome
-export type TerminalOutcome = "completed" | "failed" | "cancelled" | "tripped" | "guardrail";
+export type TerminalOutcome = "completed" | "failed" | "cancelled" | "guardrail";
 
 effect-policy/core/chain.d.ts :: DispatchAuthority
 export interface DispatchAuthority {
@@ -9097,10 +9067,10 @@ export type ModelEvent = Readonly<{
         readonly form: "entry" | "excerpt" | "summary";
     }[];
 }> | Readonly<{
-    type: "circuit-tripped";
-    reason: "repeated-errors" | "repeated-calls" | "repeated-text";
+    type: "repeat-noticed";
+    kind: "repeated-errors" | "repeated-calls" | "repeated-text";
     count: number;
-    why: string;
+    tool?: string;
 }> | Readonly<{
     type: "usage";
     receipt: import("./usage.js").UsageReceipt;
@@ -12944,8 +12914,7 @@ TERMINAL_RUN_STATES: readonly [
     "completed",
     "failed",
     "cancelled",
-    "tripped",
-    "circuit-tripped"
+    "tripped"
 ]
 
 session/core/run.d.ts :: TerminalRunState

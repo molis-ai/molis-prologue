@@ -58,7 +58,8 @@ it("an export package from an older SDK imports without its retired events: repl
     { type: "model-response-repair", reason: "input-unacknowledged" },
   ] as unknown as ModelEvent[];
   const pkg = buildExport({ sessionId: "s-old", runs: [{ runId: "r-old", events: [steerRead, ...retired, { type: "completed" }] }] });
-  expect(readExport(pkg).runs[0]!.events).toEqual([steerRead, { type: "completed" }]);
+  // Reading a package is idempotent: it is checked as the current events but returned unchanged; import adopts the current ones.
+  expect(readExport(readExport(pkg))).toEqual(readExport(pkg));
 
   const runtime = await createRuntime({ app: { appId: "prologue.saved-events", appVersion: "0.1.0" }, host: createMemoryHost(), preset: "local-agent", network: { model: true } });
   try {

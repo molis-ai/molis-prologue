@@ -233,7 +233,7 @@ export async function continueSubagent(input: {
     started.run.subscribe((event) => {
       if (event.type === "tool-call") summary = "";
       else if (event.type === "text-delta") summary += event.text;
-      // `tripped` / `circuit-tripped` are terminal Run states too; the shared mapping records them as failed.
+      // `tripped` is a terminal Run state too; the shared mapping records it as failed.
       else if (subagentReportStateFromEvent(event.type) !== undefined) {
         const state = subagentReportStateFromEvent(event.type)!;
         const max = Math.max(1, input.maxReportSummaryChars);

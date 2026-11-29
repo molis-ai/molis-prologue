@@ -1,9 +1,10 @@
 import { DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY, DEFAULT_MEMORY_MODEL_ORIGIN, DEFAULT_MEMORY_PRESET, type MemoryModelOrigin, type MemoryPolicyConfig } from "../../memory/core/index.js";
 import { DEFAULT_INPUT_ORIGINAL_CHARS, DEFAULT_IMAGE_LIMITS, type ImageLimits } from "../../model/core/index.js";
 import {
-  DEFAULT_BREAKER_LIMITS,
+  boundedTurns,
+  DEFAULT_REPEAT_NOTICE_LIMITS,
+  type RepeatNoticeLimits,
   DEFAULT_DIAGNOSTIC_COMMANDS,
-  type BreakerLimits,
 } from "../../agent/core/index.js";
 import { DEFAULT_MICRO_COMPACTION, MAX_INSTRUCTION_CHARS, type MicroCompactionLimits } from "../../context/core/index.js";
 import { DEFAULT_DELIVERY_LIMITS, type DeliveryLimits } from "../../delivery/core/index.js";
@@ -58,8 +59,8 @@ export interface ModuleConfig {
     diagnosticCommands?: readonly string[];
     /** 一跑最多跑多久。 */
     maxWallClockMs?: number;
-    /** 空转熔断的三个上限。**保守默认**：误触发比多花一次调用更难查。 */
-    breaker?: Partial<BreakerLimits>;
+    /** 重复提醒的阈值：连续多少次给一次提醒（只提醒，不停 Run）。某一类设成 `Infinity` 就不提醒那一类。 */
+    repeatNotice?: Partial<RepeatNoticeLimits>;
     /** 一次自节奏休眠最长多久（毫秒）。默认 10 分钟。 */
     sleep?: Readonly<{ maxMs?: number }>;
   }>;
@@ -196,8 +197,8 @@ export interface ResolvedConfig {
     diagnosticCommands: readonly string[];
     /** 一跑最多跑多久。轮次和 token 拦不住「一次调用挂住不动」。 */
     maxWallClockMs: number;
-    /** 空转熔断的三个上限。预算管「花了多少」，它管「有没有在原地打转」。 */
-    breaker: BreakerLimits;
+    /** 重复提醒的阈值。只提醒，不停 Run。 */
+    repeatNotice: RepeatNoticeLimits;
     /** 一次自节奏休眠最长多久。睡着也算这一跑的墙钟。 */
     sleep: Readonly<{ maxMs: number }>;
   }>;
@@ -299,7 +300,7 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
     guardrailOnError: "trip" as const,
     diagnosticCommands: Object.freeze([...DEFAULT_DIAGNOSTIC_COMMANDS]),
     maxWallClockMs: 15 * 60 * 1000,
-    breaker: DEFAULT_BREAKER_LIMITS,
+    repeatNotice: DEFAULT_REPEAT_NOTICE_LIMITS,
     sleep: Object.freeze({ maxMs: 10 * 60 * 1000 }),
   }),
   context: Object.freeze({
@@ -400,7 +401,8 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
       agent: Object.freeze({
         ...resolved.agent,
         ...strip(layer.agent),
-        breaker: Object.freeze({ ...resolved.agent.breaker, ...strip(layer.agent?.breaker) }),
+        maxTurns: boundedTurns(layer.agent?.maxTurns, resolved.agent.maxTurns),
+        repeatNotice: Object.freeze({ ...resolved.agent.repeatNotice, ...strip(layer.agent?.repeatNotice) }),
         sleep: Object.freeze({ ...resolved.agent.sleep, ...strip(layer.agent?.sleep) }),
       }),
       context: Object.freeze({

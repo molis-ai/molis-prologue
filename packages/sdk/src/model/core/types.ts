@@ -449,20 +449,18 @@ export type ModelEvent =
       parts: readonly { readonly index: number; readonly tokens: number; readonly form: "entry" | "excerpt" | "summary" }[];
     }>
   /**
-   * 熔断：原地打转到了上限。
+   * 重复提醒：连续失败、同一工具同一参数连着失败、或同一段文本重复到了阈值（`config.agent.repeatNotice`）。
    *
-   * **既不是完成也不是失败**——它得和真失败区分得开：真失败是某件事
-   * 出错了，熔断是「没有任何新东西发生」。混成 `failed` 的话，人查了
-   * 半天也找不到那个不存在的错误。
-   *
-   * **这一跑到终态**，会话留着：人给新指示之后计数清零，另起 Run。
+   * **不是终态，这一跑照常往下走。** 模型同时在下一次请求里看见一句中立的说明；App 可以拿它给人一个
+   * 温和的提醒和一键停止。只带种类、次数和工具名，不带参数和正文。提醒过一次要再连续一整轮才再发。
    */
   | Readonly<{
-      type: "circuit-tripped";
-      reason: "repeated-errors" | "repeated-calls" | "repeated-text";
+      type: "repeat-noticed";
+      kind: "repeated-errors" | "repeated-calls" | "repeated-text";
       /** 连续多少次。 */
       count: number;
-      why: string;
+      /** 连着失败的工具名（文本重复时没有）。 */
+      tool?: string;
     }>
   /**
    * 这一轮之前压过一次：模型看见的旧段换成了一份摘要。

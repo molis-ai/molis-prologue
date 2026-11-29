@@ -1,4 +1,4 @@
-import { isPrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, isPrologueError } from "../../kernel/core/index.js";
 import { validInputOriginal } from "./input-identity.js";
 import type { ModelEvent } from "./types.js";
 
@@ -84,7 +84,7 @@ const payloads = {
     tokens: natural, budgetTokens: natural, basis: oneOf("conservative-estimate", "provider-reported"),
     references: list(fields({ receiptId: text, id: text, version: natural })),
     parts: list(fields({ index: natural, tokens: natural, form: oneOf("entry", "excerpt", "summary") })) }),
-  "circuit-tripped": fields({ reason: oneOf("repeated-errors", "repeated-calls", "repeated-text"), count: natural, why: text }),
+  "repeat-noticed": fields({ kind: oneOf("repeated-errors", "repeated-calls", "repeated-text"), count: natural }, { tool: text }),
   usage: fields({ receipt: usage }),
   "usage-recorded": fields({ callId: text, receipt: usage }),
   "turn-changes": fields({ turn: natural, changes: list(fields({ path: text, byteLength: natural, digest: text, checkpointId: text })) }),
@@ -109,13 +109,21 @@ const payloads = {
 } satisfies Record<ModelEvent["type"], Check>;
 
 /**
- * Events an older SDK wrote that this one no longer has: the retired input-acknowledgement ledger
- * (`inputs-acknowledged` and the finish hold it caused). They never carried authority and nothing
- * projects them, so a stored ledger drops them on read instead of becoming unreadable.
+ * 旧 SDK 写过、这一版已经没有的事件，读旧账和旧导出包时换成现役的那一份；别的原样交回：
+ * - 退役的输入说明账（`inputs-acknowledged` 与它引起的收工挡 `model-response-repair: input-unacknowledged`）
+ *   从来不带权威、也没有投影，直接丢掉；
+ * - `D-32` 删掉的熔断终态 `circuit-tripped` 读成 `failed`（`RUN_INTERRUPTED`），账照常以终态结尾。
+ * 只在读旧账（`deserializeEvents`）、核与导入旧导出包时用。
  */
-export function isRetiredEvent(value: unknown): boolean {
-  return object(value) && (value.type === "inputs-acknowledged" ||
-    (value.type === "model-response-repair" && value.reason === "input-unacknowledged"));
+export function currentEvents(events: readonly unknown[]): unknown[] {
+  return events.flatMap((value) => {
+    if (!object(value)) return [value];
+    if (value.type === "inputs-acknowledged" || (value.type === "model-response-repair" && value.reason === "input-unacknowledged")) return [];
+    if (value.type === "circuit-tripped") {
+      return [{ type: "failed", error: createPrologueError("RUN_INTERRUPTED", "This run was stopped by a repeat limit that has since been retired; its recorded steps are kept.") }];
+    }
+    return [value];
+  });
 }
 
 export function isModelEvent(value: unknown): value is ModelEvent {

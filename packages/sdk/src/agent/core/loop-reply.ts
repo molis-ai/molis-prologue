@@ -22,7 +22,7 @@ const MAX_STOP_HOLDS = 2;
  * 同步的：这里没有任何一步要等。
  */
 export function settleReply(scope: LoopScope, turnState: TurnState): TurnStep {
-  const { input, state, breaker, history, done, emitUnexecuted, stopIfHalted } = scope;
+  const { input, state, repeats, history, done, emitUnexecuted, stopIfHalted } = scope;
   /**
    * 这一轮能调哪些工具。提升明文调用时按它认名字。
    *
@@ -70,7 +70,7 @@ export function settleReply(scope: LoopScope, turnState: TurnState): TurnStep {
     state.turn -= 1;
     return "next";
   }
-  breaker.noteText(turnState.turnText);
+  repeats.noteText(turnState.turnText);
   if (turnState.pending.length < 1 && turnState.turnText.length > 0) {
     /*
      * **明文工具调用先提升，再当成回答。**
@@ -196,10 +196,6 @@ export async function concludeAnswer(scope: LoopScope, turnState: TurnState): Pr
    * 放在输出护栏之后、`completed` 之前：护栏管的是「这段话能不能
    * 放出去」，目标管的是「这一趟能不能结束」。护栏绊了就已经是
    * 终态，轮不到这里。
-   *
-   * 和熔断的分工：熔断管「出错太多要停」，这一册管「没做完不许
-   * 停」。**熔断优先**——它在回合开头就返回了，根本走不到这儿，
-   * 而一个原地打转的循环不该因为目标没达成就继续转。
    */
   const verdict = await input.guards.objective?.check();
   if (verdict !== undefined && verdict.giveUp) {

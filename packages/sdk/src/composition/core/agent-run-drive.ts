@@ -301,7 +301,7 @@ export async function driveAgentRun(
                     frozen.guardrailNames?.includes(rail.name) === true,
                 ),
           guardrailOnError: config.agent.guardrailOnError,
-          breakerLimits: config.agent.breaker,
+          repeatNotice: config.agent.repeatNotice,
           // 每轮发出前的旧观察微压缩：阈值按这一跑的配置。
           microCompaction: config.context.microCompaction,
           /*

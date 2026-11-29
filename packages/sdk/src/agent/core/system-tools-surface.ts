@@ -56,7 +56,7 @@ const REFUSAL_GUIDANCE: Readonly<Record<SurfaceRefusalReason, string>> = {
 
 /**
  * 一次拒绝说给模型听的样子。**是一次失败，不是一次成功**：抛出去，工具结果带
- * `UI_SURFACE_REFUSED`，熔断照样记一次没成——同一下被拒了还一遍遍再试，熔断会停住它。
+ * `UI_SURFACE_REFUSED`。
  */
 function refusedForModel(reason: SurfaceRefusalReason, lines: readonly string[] = []): Error {
   return createPrologueError(

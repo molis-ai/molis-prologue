@@ -352,9 +352,7 @@ export function assembleDomains(
        * `noUncheckedIndexedAccess` 下要么多一个 `| undefined`、要么
        * 靠一次断言把它盖掉——两样都让「少一种 tsc 会说话」变成假的。
        *
-       * **`tripped` 是护栏绊停，不是熔断。** 熔断发的是
-       * `circuit-tripped`：这一跑到终态，会话留着，人给新指示之后另起 Run。
-       * 通知里熔断是 `tripped`，绊停是 `guardrail`，不能混。
+       * Run 的 `tripped` 是护栏绊停，通知里报 `guardrail`。
        */
       const outcome = ((state: TerminalRunState): TerminalOutcome => {
         switch (state) {
@@ -366,8 +364,6 @@ export function assembleDomains(
             return "cancelled";
           case "tripped":
             return "guardrail";
-          case "circuit-tripped":
-            return "tripped";
         }
       })(settled.state);
       const last = settled.events[settled.events.length - 1];

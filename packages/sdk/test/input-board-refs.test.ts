@@ -95,7 +95,7 @@ async function boot(host: PrologueHost, tool: { readonly inputWaitTtlMs?: number
     network: { model: true },
     posture: { sandbox: "workspace-write" },
     rules: [ALLOW_TOOLS],
-    config: { agent: { breaker: { maxConsecutiveErrors: 99, maxRepeatedCalls: 99, maxRepeatedText: 99 } }, tool },
+    config: { tool },
   });
   const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
   const grant = await runtime.workspace.authorize({ path: "/project" });

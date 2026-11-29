@@ -1,7 +1,7 @@
 # 公开入口导出的名字与种类（packages/sdk/test/public-surface.test.ts 生成）。
 # 变了要有意更新：pnpm exec vitest run packages/sdk/test/public-surface.test.ts -u
 
-== .  (src/index.ts, 1188 个) ==
+== .  (src/index.ts, 1184 个) ==
 type AcceptanceCheck
 type AcceptanceOutcome
 type AgentCollaboration
@@ -53,7 +53,6 @@ type BoardProposal
 type BoardScope
 type BoundPlugin
 type BranchSummarizer
-type BreakerLimits
 type BudgetLedger
 type CacheSafeForkInput
 type CacheSafeForkPlan
@@ -80,7 +79,6 @@ type CheckSchedule
 type CheckerDescriptor
 type CheckerResult
 type Chunk
-type CircuitBreaker
 type ClockReading
 type CodeCallReceipt
 type CodeLimits
@@ -619,6 +617,8 @@ type ReminderBlock
 type ReminderKind
 type ReminderLimits
 type ReminderSources
+type RepeatKind
+type RepeatNoticeLimits
 type ReplayOutcome
 type ResolvedConfig
 type ResolvedSlot
@@ -835,8 +835,6 @@ type TranscriptOutcome
 type TranscriptReceipt
 type TranscriptRequest
 type TranscriptSegment
-type Trip
-type TripReason
 type TypeSafeInput
 type TypeSafeSurface
 type UiActPicture
@@ -908,7 +906,6 @@ value CARD_SCHEMA_VERSION
 value CODING_EXECUTORS
 value DEFAULT_BACKGROUND_LIMITS
 value DEFAULT_BOARD_LIMITS
-value DEFAULT_BREAKER_LIMITS
 value DEFAULT_CODE_LIMITS
 value DEFAULT_CONTEXT_WINDOW_TOKENS
 value DEFAULT_DELIVERY_LIMITS
@@ -1038,7 +1035,6 @@ value createAuditProjection
 value createBackgroundRegistry
 value createBudgetLedger
 value createCharacterRegistry
-value createCircuitBreaker
 value createCollectionRegistry
 value createConservativeCounter
 value createDeliveryBox

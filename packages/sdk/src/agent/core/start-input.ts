@@ -1,5 +1,6 @@
 import { fingerprintJson, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
 import { createPrologueError } from "../../kernel/core/index.js";
+import { boundedTurns } from "./budget.js";
 import type { NetworkAllowance } from "../../host/core/index.js";
 import { freezeReferenceKinds, type Posture, type SandboxPosture } from "../../effect-policy/core/index.js";
 import type { ResourceBinding } from "../../model/core/index.js";
@@ -657,7 +658,7 @@ export function freezeStart(input: {
     characterName: start.characterName,
     network,
     workingDirectory,
-    maxTurns: start.budget?.maxTurns ?? input.defaultMaxTurns,
+    maxTurns: boundedTurns(start.budget?.maxTurns, input.defaultMaxTurns),
     maxTokens: start.budget?.maxTokens,
     maxCost: start.budget?.maxCost,
     maxWallClockMs: start.budget?.maxWallClockMs ?? input.defaultWallClockMs,

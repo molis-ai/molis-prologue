@@ -2,7 +2,7 @@
 
 > 集合：运行内核 / Context 的逻辑说明
 > 主人：[Context](../context.md)
-> 不拥有：打包取舍策略、Model 的实际请求字节上限、Agent 轮次熔断、用量花费账。
+> 不拥有：打包取舍策略、Model 的实际请求字节上限、Agent 轮次与预算上限、用量花费账。
 
 ## 这是什么
 
@@ -49,4 +49,4 @@
 按 [`function-review`](../../../../function-reivew/missing.md) 逐条对照补上。第一遍我把「本次 Run 的用量、费用与墙钟熔断」错放在这一册，已挪走。
 当前没有未补的 `必须`。
 
-「本次 Run 的用量、费用与墙钟熔断」**不在这一册**——本册「不拥有」已明写不含 Agent 轮次熔断和用量花费账。那一条归 [`agent/loop`](../../engines/agent/loop.md)。**那一条已经在 [`agent/loop`](../../engines/agent/loop.md) 落地**：四个上限各管各的，和 Runtime 那本账分开。
+「本次 Run 的用量、费用与墙钟上限」**不在这一册**——本册「不拥有」已明写不含 Agent 轮次与预算上限和用量花费账。那一条归 [`agent/loop`](../../engines/agent/loop.md)。**那一条已经在 [`agent/loop`](../../engines/agent/loop.md) 落地**：四个上限各管各的，和 Runtime 那本账分开。

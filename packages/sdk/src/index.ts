@@ -955,14 +955,7 @@ export {
   type TodoList,
   type TodoState,
 } from "./agent/api/index.js";
-export {
-  createCircuitBreaker,
-  DEFAULT_BREAKER_LIMITS,
-  type BreakerLimits,
-  type CircuitBreaker,
-  type Trip,
-  type TripReason,
-} from "./agent/api/index.js";
+export type { RepeatKind, RepeatNoticeLimits } from "./agent/api/index.js";
 export {
   createObservationLog,
   unifiedDiff,

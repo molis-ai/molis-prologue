@@ -13,14 +13,7 @@ export type { AgentOpeningMessage } from "./compaction-history.js";
 export { runAgentLoop } from "./loop.js";
 export { awaitingEventsTo } from "./loop-state.js";
 export { liftToolCalls } from "./repair.js";
-export {
-  createCircuitBreaker,
-  DEFAULT_BREAKER_LIMITS,
-  type BreakerLimits,
-  type CircuitBreaker,
-  type Trip,
-  type TripReason,
-} from "./circuit-breaker.js";
+export { DEFAULT_REPEAT_NOTICE_LIMITS, type RepeatKind, type RepeatNoticeLimits } from "./repeat-notice.js";
 export {
   createTodoList,
   MAX_TODO_ITEMS,
@@ -31,6 +24,7 @@ export {
   type TodoState,
 } from "./todo.js";
 export {
+  boundedTurns,
   createRunBudget,
   type RunBudget,
   type RunLimits,

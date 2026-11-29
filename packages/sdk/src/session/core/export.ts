@@ -8,7 +8,7 @@ import {
   redactSecrets,
 } from "../../kernel/core/index.js";
 import { assertStorageSegment } from "../../host/core/index.js";
-import { isModelEvent, isRetiredEvent, type ModelEvent } from "../../model/core/index.js";
+import { currentEvents, isModelEvent, type ModelEvent } from "../../model/core/index.js";
 import { isTerminalEventType } from "./run.js";
 import { assertEntryInput, type EntryLimits, type SessionEntry } from "./entries.js";
 
@@ -150,11 +150,11 @@ export function deserializeEvents(text: string): readonly ModelEvent[] {
   });
   const envelope = parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
     ? parsed as { formatVersion?: unknown; events?: unknown } : undefined;
-  const events = Array.isArray(envelope?.events) ? envelope.events.filter((event) => !isRetiredEvent(event)) : undefined;
+  const events = Array.isArray(envelope?.events) ? currentEvents(envelope.events) : undefined;
   if (envelope?.formatVersion !== EXPORT_FORMAT_VERSION || events === undefined || !events.every(isModelEvent)) {
     throw createPrologueError("RUN_NOT_REPLAYABLE", "That run's event ledger is unreadable.");
   }
-  return events as readonly ModelEvent[];
+  return events;
 }
 
 function isSafeHttpStatus(value: unknown): value is number {
@@ -243,8 +243,6 @@ function validateExport(value: unknown, limits: EntryLimits): SessionExport {
     );
   }
   const ids = new Set<string>();
-  /** 每本账去掉退役事件之后的那一份：导入的就是它，这一进程里回放、再导出都不再见到退役的事件种类。 */
-  const keptByRun = new Map<string, readonly ModelEvent[]>();
   mintRef("session", held.sessionId);
   // 逐账校验：包自称完整会话，每一本账都必须以终态结尾——
   // 没跑完的账落成 `completed` 就是编造（见 `adoptRun`）。
@@ -256,18 +254,18 @@ function validateExport(value: unknown, limits: EntryLimits): SessionExport {
     assertStorageSegment(run.runId, "id");
     if (run.runId.includes("~")) throw createPrologueError("SESSION_EXPORT_INVALID", "Invalid run identity.");
     ids.add(run.runId);
-    const events = (run as { events?: unknown } | undefined)?.events;
+    const given = (run as { events?: unknown } | undefined)?.events;
+    // 按换成现役事件的样子核，包本身原样不动（读两遍得一样）；导入落账时才换（`importSession`）。
+    const events = Array.isArray(given) ? currentEvents(given) : given;
     if (!Array.isArray(events) || events.length === 0) {
       throw createPrologueError(
         "SESSION_EXPORT_INVALID",
         "That export package holds a run without a terminal event; it was not imported.",
       );
     }
-    const kept = events.filter((event) => !isRetiredEvent(event));
-    if (!kept.every(isModelEvent) || kept.slice(0, -1).some(event => isTerminalEventType(event.type))) {
+    if (!events.every(isModelEvent) || events.slice(0, -1).some(event => isTerminalEventType(event.type))) {
       throw createPrologueError("SESSION_EXPORT_INVALID", "A run contains an invalid event or events after its terminal.");
     }
-    keptByRun.set(run.runId, kept);
     const last = events[events.length - 1] as { type?: unknown } | undefined;
     if (last === undefined || typeof last.type !== "string" || !isTerminalEventType(last.type)) {
       throw createPrologueError(
@@ -285,6 +283,5 @@ function validateExport(value: unknown, limits: EntryLimits): SessionExport {
     }
   }
   // Own the accepted package across asynchronous writes; caller mutation cannot change it after validation.
-  const accepted = { ...held, runs: held.runs.map((run) => ({ ...run, events: keptByRun.get(run.runId) ?? run.events })) };
-  return JSON.parse(JSON.stringify(accepted)) as SessionExport;
+  return JSON.parse(JSON.stringify(held)) as SessionExport;
 }
