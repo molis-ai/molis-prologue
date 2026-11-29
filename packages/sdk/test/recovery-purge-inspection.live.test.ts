@@ -38,12 +38,6 @@ async function writer(options: Parameters<typeof openNodeRecoveryInspection>[0])
   const value = await openNodeRecoveryMaintenance({ ...options, sessionPurges: [] }); handles.push(value); return value;
 }
 const denied = () => { throw createPrologueError("MEMORY_SCOPE_DENIED", "The original inspection grant was revoked."); };
-async function allCoverage(handle: NodeRecoveryInspection | NodeRecoveryMaintenance, knownScopes = [OWNER, OTHER]) {
-  let cursor: string | undefined; const pages = [];
-  do { const page = await handle.verifyPurgeCoverage({ operationId: "parent", knownScopes, limit: 1, ...(cursor ? { cursor } : {}) });
-    pages.push(page); cursor = page.cursor; expect(page.exhausted).toBe(cursor === undefined); } while (cursor);
-  return pages;
-}
 async function allPreview(handle: NodeRecoveryInspection, selection: MemorySessionPurgeSelection,
   kind: "memory" | "memory-candidate") {
   let cursor: string | undefined; const items: MemoryPurgePreviewItem[] = [];
@@ -65,9 +59,7 @@ describe("cold canonical Session selection and independent metadata coverage", (
     const selected = [...await allPreview(source, f.selected, "memory"), ...await allPreview(source, f.selected, "memory-candidate")];
     expect(selected.map(item => item.ref.id).sort()).toEqual([formal.ref.id, candidate.ref.id].sort());
     expect(JSON.stringify(selected)).not.toMatch(/Private|text|origin|evidence/);
-    expect((await allCoverage(source)).every(page => page.status === "covered")).toBe(true);
     const maintenance = await writer(f.options);
-    expect((await allCoverage(maintenance)).every(page => page.status === "covered")).toBe(true);
     expect(bytes(f.root)).toEqual(before);
     for (const item of selected) await maintenance.purgeMemory({ ref: item.ref, identity: item.identity, expectedVersion: item.expectedVersion,
       operationId: `child-${item.ref.id}`, selection: f.selected });
@@ -78,27 +70,18 @@ describe("cold canonical Session selection and independent metadata coverage", (
     expect(await allPreview(reopened, f.selected, "memory")).toEqual([]);
   });
 
-  it.each(["reader", "writer"] as const)("%s coverage keeps unknown owners visible without reading encrypted bodies", async mode => {
-    const f = await ready(); await f.runtime.memory.write({ ...OTHER, text: "Private unknown owner", origin: "person" });
-    await f.stop(); writeFileSync(join(f.root, "storage.key"), Buffer.alloc(32, 17));
-    const before = bytes(f.root), handle = mode === "reader" ? await reader(f.options) : await writer(f.options);
-    const pages = await allCoverage(handle, [OWNER]); expect(pages.some(page => page.status === "needs-reconcile")).toBe(true);
-    expect(JSON.stringify(pages.map(({ cursor: _cursor, ...page }) => page))).not.toMatch(/historic|Private|ref|count/);
-    await handle.close(); expect(bytes(f.root)).toEqual(before);
-  });
-
   it.each(["authorize", "current"] as const)("does not exchange adoption permission for missing %s inspection permission", async missing => {
     const f = await ready(missing === "authorize" ? { authorizePurgeInspection: undefined } as unknown as Partial<MemoryAuthority>
       : { assertPurgeInspectionCurrent: undefined } as unknown as Partial<MemoryAuthority>);
     await f.runtime.memory.write({ ...OWNER, text: "Retained original", origin: "person" }); await f.stop();
     const before = bytes(f.root), source = await reader(f.options), maintenance = await writer(f.options);
-    for (const handle of [source, maintenance]) await expect(handle.verifyPurgeCoverage({ operationId: "parent", knownScopes: [OWNER] })).rejects.toMatchObject({ code: "RUNTIME_MODULE_UNAVAILABLE" });
+    await maintenance.close();
     await expect(source.previewMemoryPurge({ kind: "memory", selection: f.selected })).rejects.toMatchObject({ code: "RUNTIME_MODULE_UNAVAILABLE" });
     expect((await source.previewMemoryPurge({ kind: "memory", ...OWNER })).items).toHaveLength(1);
     expect(bytes(f.root)).toEqual(before);
   });
 
-  it("does not mistake metadata coverage for a resolved candidate acceptance", async () => {
+  it("purges a candidate whose acceptance was left unfinished", async () => {
     const f = await ready(), entry = await f.bound.candidates.propose({ ...OWNER, text: "Private pending decision", origin: "person",
       meta: { sessionRef: f.session.ref } }, { expectedVersion: 0, operationId: "propose" });
     const commit = f.host.storage.commit.bind(f.host.storage);
@@ -108,7 +91,6 @@ describe("cold canonical Session selection and independent metadata coverage", (
     };
     await expect(f.bound.candidates.accept(entry.ref, { expectedVersion: 1, operationId: "accept" })).rejects.toThrow("Interrupted candidate completion");
     f.host.storage.commit = commit; await f.stop(); const before = bytes(f.root), source = await reader(f.options);
-    expect((await allCoverage(source)).every(page => page.status === "covered")).toBe(true);
     expect(await source.previewMemoryPurge({ kind: "memory-candidate", selection: f.selected }))
       .toMatchObject({ outcome: "partial", items: [], issues: [{ code: "STORAGE_RECONCILE_REQUIRED" }] });
     const maintenance = await writer(f.options);
@@ -122,7 +104,6 @@ describe("cold canonical Session selection and independent metadata coverage", (
     const f = await ready(), entry = await f.bound.memory.write({ ...OTHER, text: "Private other owner", origin: "person", meta: { sessionRef: f.session.ref } });
     await f.stop(); const before = bytes(f.root);
     const source = await reader({ ...f.options, memory: { ...f.options.memory, scopes: [OWNER] } });
-    await expect(source.verifyPurgeCoverage({ operationId: "parent", knownScopes: [OTHER] })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
     await expect(source.previewMemoryPurge({ kind: "memory", selection: f.selected })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
     const maintenance = await writer({ ...f.options, memory: { ...f.options.memory, scopes: [OWNER] } });
     await expect(maintenance.purgeMemory({ ref: entry.ref, identity: OTHER, expectedVersion: 1, operationId: "child", selection: f.selected })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
@@ -137,12 +118,10 @@ describe("cold canonical Session selection and independent metadata coverage", (
     await expect(source.previewMemoryPurge({ kind: "memory", selection: f.selected })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
     const first = await source.previewMemoryPurge({ kind: "memory", selection: original, limit: 1 }); expect(first.cursor).toBeDefined();
     await expect(source.previewMemoryPurge({ kind: "memory-candidate", selection: original, cursor: first.cursor! })).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
-    const page = await source.verifyPurgeCoverage({ operationId: "parent", knownScopes: [OWNER], limit: 1 });
-    await expect(source.verifyPurgeCoverage({ operationId: "other", knownScopes: [OWNER], cursor: page.cursor! })).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
     await expect(source.previewMemoryPurge({ kind: "memory", selection: original, ...OWNER } as never)).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
   });
 
-  it("reopens only the durable original full tuple and never equates absent with cleared", async () => {
+  it("reopens only the durable original full tuple; an absent target ends as already absent", async () => {
     let original: { ref: MemoryPurgePreviewItem["ref"]; expectedVersion: number } | undefined;
     const f = await ready({ authorizePurgeInspection: async request => request.purpose !== "session-purge" || request.ref.id === original?.ref.id
       && request.expectedVersion === original.expectedVersion && request.operationId === "child-original"
@@ -154,26 +133,19 @@ describe("cold canonical Session selection and independent metadata coverage", (
     for (const changed of [{ ...fixed, expectedVersion: 2 }, { ...fixed, operationId: "new-child" }, { ...fixed, selection: { ...f.selected, operationId: "new-parent" } }])
       await expect(second.purgeMemory(changed)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
     const other = await writer({ ...f.options, memory: { ...f.options.memory, authority: { ...f.options.memory.authority, authorizePurgeInspection: async () => true } } });
-    await expect(other.purgeMemory({ ...fixed, ref: { ...entry.ref, id: "missing" } })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+    await expect(other.purgeMemory({ ...fixed, ref: { ...entry.ref, id: "missing" } })).resolves.toMatchObject({ storageFiles: expect.any(Array) });
     expect(bytes(f.root)).toEqual(before);
   });
 
-  it.each(["coverage-empty", "coverage-cleared", "preview-empty", "preview-unselected"] as const)("rejects %s changed during final authorization", async mode => {
+  it.each(["preview-empty", "preview-unselected"] as const)("rejects %s changed during final authorization", async mode => {
     let armed = false, calls = 0, mutate = async () => {};
     const f = await ready({ authorizePurgeInspection: async () => { if (armed && ++calls === 2) await mutate(); return true; } });
     const entry = await f.runtime.memory.write({ ...OWNER, text: "Unselected original", origin: "person" });
-    if (mode === "coverage-cleared") await f.runtime.memory.purge(entry.ref, { expectedVersion: 1, operationId: "clear" });
     const source = await reader(f.options);
-    let cursor: string | undefined;
-    if (mode === "coverage-empty") cursor = (await source.verifyPurgeCoverage({ operationId: "parent", knownScopes: [OWNER] })).cursor;
-    if (mode.endsWith("empty")) mutate = async () => { await f.runtime.memoryCandidates.propose({ ...OWNER, text: "New candidate", origin: "person" }, { expectedVersion: 0, operationId: "insert" }); };
-    else if (mode === "coverage-cleared") {
-      const row = (await f.runtime.store.list({ kind: "memories", limit: 10 })).records[0]!;
-      mutate = async () => { await f.runtime.store.commit({ kind: "memories", id: row.id, expectedVersion: row.version, metadata: { ...row.metadata, shape: 999 } }); };
-    } else mutate = async () => { await f.runtime.memory.update(entry.ref, { text: "Successor" }, { expectedVersion: 1, operationId: "update" }); };
+    if (mode === "preview-empty") mutate = async () => { await f.runtime.memoryCandidates.propose({ ...OWNER, text: "New candidate", origin: "person" }, { expectedVersion: 0, operationId: "insert" }); };
+    else mutate = async () => { await f.runtime.memory.update(entry.ref, { text: "Successor" }, { expectedVersion: 1, operationId: "update" }); };
     armed = true;
-    await expect(mode.startsWith("preview") ? source.previewMemoryPurge({ kind: mode === "preview-empty" ? "memory-candidate" : "memory", selection: f.selected })
-      : source.verifyPurgeCoverage({ operationId: "parent", knownScopes: [OWNER], ...(cursor ? { cursor } : {}) })).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
+    await expect(source.previewMemoryPurge({ kind: mode === "preview-empty" ? "memory-candidate" : "memory", selection: f.selected })).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
     expect(calls).toBe(2);
   });
 
@@ -223,7 +195,7 @@ describe("cold canonical Session selection and independent metadata coverage", (
     await f.stop(); const maintenance = await writer(f.options);
     const input = { ref: entry.ref, identity: OWNER, expectedVersion: 1, operationId: "child", selection: f.selected };
     await maintenance.purgeMemory(input); const before = bytes(f.root);
-    await maintenance.purgeMemory(input); expect((await allCoverage(maintenance)).every(page => page.status === "covered")).toBe(true);
+    await maintenance.purgeMemory(input);
     expect(bytes(f.root)).toEqual(before);
   });
 

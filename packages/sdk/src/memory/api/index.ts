@@ -74,6 +74,6 @@ export { type MemoryPromotionPolicy, type MemoryPromotionIdentity, type MemoryPr
 
 export type { MemoryPurgePreviewInput, MemoryScopedPurgePreviewInput, MemoryPurgePreviewItem, MemoryPurgePreviewPage } from "../core/index.js";
 
-export type { MemoryPurgeCoverageInput, MemoryPurgeCoveragePage, MemorySessionPurgeSelection, MemorySessionPurgePreviewInput, MemoryPurgeInspection, MemoryPurgeInspectionAuthorizationRequest } from "../core/index.js";
+export type { MemorySessionPurgeSelection, MemorySessionPurgePreviewInput, MemoryPurgeInspection, MemoryPurgeInspectionAuthorizationRequest } from "../core/index.js";
 
 export type { MemoryRecallAttempt } from "../core/index.js";

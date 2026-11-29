@@ -4,9 +4,7 @@
 
 `previewPurge({kind,selection:{kind:"session",sessionRef,operationId},limit?,cursor?,signal?})` 是与旧 scope/owner 输入互斥的可信维护模式。它在本 App 的原 Registry 内发现 canonical Session 绑定，包含旧无 App Index/缺失 Session 原件；source/evidence 不命中。新权限 `authorizePurgeInspection` 与必填同步 `assertPurgeInspectionCurrent` 共同区分 session-preview、session-purge 和 owner-coverage；普通管理或 entry 授权不隐含它。逐项 delete policy/authority 保留，只有新选择的删除 request 带 `purgeSelection`。
 
-`verifyPurgeCoverage({operationId,knownScopes,limit?,cursor?,signal?})` 只报 status/issues/cursor/exhausted，metadata 无法归属或 shape/header 无法验证则 needs-reconcile，不交发现的 owner/ref/正文。covered 只证明当前页 metadata 归属/shape，不证明正文健康或候选决定已结算；选中的 decoder 继续拒绝未决接受。App 必须累积所有页问题，固定已授权原决定；knownScopes 变化从第一页重取，目标 hold 与新写前可信不可重绑定映射由 App 负责。
-
-实际 purge 带同一 selection、精确 identity、原 expectedVersion、子 operationId；继续由原主人队列/当前授权/CAS 处理。canonical Session 不符拒绝。absent 不证明完成；严格 cleared 仅可与 App 同一持久原决定完整 tuple/current 证明一起收口原重试。SDK 不从墓碑推 Session、operation 或 domain version。旧 scoped 查询/删除行为不变；Node 只有显式冻结 purgeSelections 且提供独立 purge-inspection 当前授权后才可使用同一 Session 发现模式，仍与固定 scopes 及逐项 delete 权限求交。硬边界、App 配置与验收见[短合同](../../../../docs/slices/memory-strategy.md#单-session-清除与-owner-归属覆盖)及[冷入口接线合同](../../../../docs/slices/memory-strategy.md#mem-40-冷恢复的归属覆盖与固定-session-选择)。
+owner coverage 页（`verifyPurgeCoverage`）已删除。实际 purge 带同一 selection、精确 identity、原 expectedVersion、子 operationId；只做一次 purge-inspection 授权，之后的删除检查都带上同一个同步当前检查（撤权即停、零写入），继续由原主人队列/当前授权/CAS 处理。canonical Session 不符拒绝。目标已清除或已不存在时幂等返回 `already-absent`，不再报 `STORAGE_RECONCILE_REQUIRED`；半途未完成决定的候选也可直接删除。SDK 不从墓碑推 Session、operation 或 domain version。旧 scoped 查询/删除行为不变；Node 只有显式冻结 purgeSelections 且提供独立 purge-inspection 当前授权后才可使用同一 Session 发现模式，仍与固定 scopes 及逐项 delete 权限求交。硬边界、App 配置与验收见[短合同](../../../../docs/slices/memory-strategy.md#单-session-清除与-owner-归属覆盖)及[冷入口接线合同](../../../../docs/slices/memory-strategy.md#mem-40-冷恢复的归属覆盖与固定-session-选择)。
 
 ## 目标恢复维护
 

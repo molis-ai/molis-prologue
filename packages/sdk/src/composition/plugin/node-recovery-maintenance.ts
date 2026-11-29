@@ -9,7 +9,7 @@ import { createSessionLifecycle, createSessionRecoveryInspection, purgeSession, 
   type PurgePreview, type SessionPurgeReceipt } from "../../session/core/index.js";
 import { memoryRegistryScope, compileMemoryPolicy, createMemoryAccess, createMemoryRecoveryInspection,
   type MemoryAccess, type MemoryAuthority, type MemoryRecoveryInput,
-  type MemoryPurgeCoverageInput, type MemoryPurgeCoveragePage, type MemorySessionPurgeSelection } from "../../memory/core/index.js";
+  type MemorySessionPurgeSelection } from "../../memory/core/index.js";
 import { assembleMemoryOwners } from "../../memory/core/index.js";
 import { closeFailedRecoveryInitialization, type NodeRecoveryInspectionInput } from "./node-recovery-inspection.js";
 import { recoveryCloseFailure } from "../../host/plugin/node-indexed-records.js";
@@ -30,7 +30,6 @@ export interface NodeRecoveryMaintenanceInput {
 }
 export interface NodeRecoveryMaintenance {
   readonly storage: Pick<HostStorage, "get" | "list" | "readSecure" | "commit">;
-  verifyPurgeCoverage(input: MemoryPurgeCoverageInput): Promise<MemoryPurgeCoveragePage>;
   purgeMemory(input: MemoryRecoveryInput & { readonly expectedVersion: number; readonly operationId: string;
     readonly selection?: MemorySessionPurgeSelection }): Promise<{ readonly storageFiles: readonly string[] }>;
   purgeSession(input: { readonly ref: ExactRef<"session">; readonly signal?: AbortSignal }): Promise<SessionPurgeReceipt>;
@@ -153,19 +152,15 @@ export async function openNodeRecoveryMaintenance(input: NodeRecoveryMaintenance
         }); } finally { fixed.secureBody?.fill(0); }
       },
     } satisfies Pick<HostStorage, "get" | "list" | "readSecure" | "commit">),
-    async verifyPurgeCoverage(request) { const fixed = snapshot(request);
-      return perform(fixed.signal, (access, signal) => owners.verifyPurgeCoverage({ ...fixed, signal }, access)); },
     async purgeMemory(request) { const fixed = snapshot(request); own(fixed.identity);
       return perform(fixed.signal, async (access, signal) => {
         const inspector = memoryInspector(access), exact = { ref: fixed.ref, identity: fixed.identity, signal };
-        // A selected purge's original owner checks its independent grant before reading any target.
-        if (fixed.selection === undefined && (await inspector.inspect(exact)).state === "absent")
-          throw createPrologueError("STORAGE_NOT_FOUND", "Absence does not prove that this maintenance decision completed.");
         const options = { expectedVersion: fixed.expectedVersion, operationId: fixed.operationId, identity: fixed.identity, signal,
           ...(fixed.selection === undefined ? {} : { selection: fixed.selection }) };
         if (fixed.ref.kind === "memory") await owners.memoryOwner.bind(access).purge(fixed.ref, options);
         else await owners.candidateOwner.bind(access).purge(fixed.ref, options);
-        if ((await inspector.inspect(exact)).state !== "cleared") throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "The maintenance deletion has no canonical completion.");
+        // Cleared or already absent both end this deletion idempotently; only a still-present original is unfinished.
+        if ((await inspector.inspect(exact)).state === "present") throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "The maintenance deletion has no canonical completion.");
         if (fixed.selection !== undefined) authority.assertPurgeInspectionCurrent?.(structuredClone({ appId: app.appId, context, purpose: "session-purge",
           selection: fixed.selection, ref: fixed.ref, identity: fixed.identity, expectedVersion: fixed.expectedVersion, operationId: fixed.operationId }));
         const scope = memoryRegistryScope(fixed.identity.scope, fixed.identity.owner);

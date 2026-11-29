@@ -1,4 +1,3 @@
-import type { MemoryPurgeCoverageInput, MemoryPurgeCoveragePage } from "../../memory/core/index.js";
 import type { MemoryPurgePreviewInput, MemoryPurgePreviewPage } from "../../memory/core/index.js";
 import type { AgentMemoryControl } from "../../agent/core/index.js";
 import type { AgentRunGrants } from "../../agent/core/index.js";
@@ -423,8 +422,6 @@ export interface Runtime {
     readonly candidates: CandidateBox;
     /** Online, body-free deletion identities. A page is not a snapshot or permission to purge. */
     previewPurge(input: MemoryPurgePreviewInput): Promise<MemoryPurgePreviewPage>;
-    /** Each page is independent; retain any earlier non-complete result. */
-    verifyPurgeCoverage(input: MemoryPurgeCoverageInput): Promise<MemoryPurgeCoveragePage>;
   };
   /** 已授权的持久候选与决定；缺晋升能力时拒绝，模型不能自行批准。 */
   readonly memoryCandidates: CandidateBox;

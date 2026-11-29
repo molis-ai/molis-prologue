@@ -359,13 +359,10 @@ class CandidateView implements CandidateBox {
         this.access.assertManagement();
         assertMemoryPurge(options);
         const selected = await prepareSessionPurge(this.access, this.records.input.store, ref, options);
-        if (selected.cleared) return;
+        if (selected.absent) return;
         const row = await this.records.readForDeletion(ref, options.identity, options.signal);
         selected.assertCurrent();
-        if (row === undefined) {
-          if (options.selection !== undefined) throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "The selected original is no longer inspectable.");
-          return;
-        }
+        if (row === undefined) return; // Already absent: purge is idempotent.
         if (row.version !== options.expectedVersion) throw createPrologueError("STORAGE_CONFLICT", "That candidate changed before purge.");
         const at = this.records.at(row), guard = options.selection === undefined ? this.guardFor(row, "delete")
           : () => selected.access.checkCurrent([{ action: "delete", target: memoryAccessTarget(view(row)), before: memoryAccessTarget(view(row)) }]);

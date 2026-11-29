@@ -661,8 +661,6 @@ MemoryPromoted
 MemoryPromotionIdentity
 MemoryPromotionPolicy
 MemoryPromotionRequest
-MemoryPurgeCoverageInput
-MemoryPurgeCoveragePage
 MemoryPurgeInspection
 MemoryPurgeInspectionAuthorizationRequest
 MemoryPurgeOptions
@@ -3216,7 +3214,6 @@ export interface Runtime {
         readonly memory: MemoryStore;
         readonly candidates: CandidateBox;
         previewPurge(input: MemoryPurgePreviewInput): Promise<MemoryPurgePreviewPage>;
-        verifyPurgeCoverage(input: MemoryPurgeCoverageInput): Promise<MemoryPurgeCoveragePage>;
     };
     readonly memoryCandidates: CandidateBox;
     readonly artifacts: ArtifactRegistry;
@@ -3460,7 +3457,6 @@ export interface NodeRecoveryInspection {
     inspectSessionWaits(input: SessionWaitInspectionInput): Promise<SessionWaitPage>;
     inspectMemory(input: MemoryRecoveryInput): Promise<MemoryInspection>;
     previewMemoryPurge(input: MemoryPurgePreviewInput): Promise<MemoryPurgePreviewPage>;
-    verifyPurgeCoverage(input: MemoryPurgeCoverageInput): Promise<MemoryPurgeCoveragePage>;
     close(): Promise<void>;
 }
 
@@ -3498,7 +3494,6 @@ export interface SessionWaitInspectionInput {
 composition/plugin/node-recovery-maintenance.d.ts :: NodeRecoveryMaintenance
 export interface NodeRecoveryMaintenance {
     readonly storage: Pick<HostStorage, "get" | "list" | "readSecure" | "commit">;
-    verifyPurgeCoverage(input: MemoryPurgeCoverageInput): Promise<MemoryPurgeCoveragePage>;
     purgeMemory(input: MemoryRecoveryInput & {
         readonly expectedVersion: number;
         readonly operationId: string;
@@ -8183,28 +8178,6 @@ export interface MemoryPromotionRequest extends MemoryPromotionIdentity {
     readonly signal?: AbortSignal;
 }
 
-memory/core/purge-coverage.d.ts :: MemoryPurgeCoverageInput
-export interface MemoryPurgeCoverageInput {
-    readonly operationId: string;
-    readonly knownScopes: readonly {
-        readonly scope: MemoryScope;
-        readonly owner: string;
-    }[];
-    readonly limit?: number;
-    readonly cursor?: string;
-    readonly signal?: AbortSignal;
-}
-
-memory/core/purge-coverage.d.ts :: MemoryPurgeCoveragePage
-export interface MemoryPurgeCoveragePage {
-    readonly status: "covered" | "needs-reconcile";
-    readonly issues: readonly {
-        readonly code: string;
-    }[];
-    readonly exhausted: boolean;
-    readonly cursor?: string;
-}
-
 memory/core/purge-preview.d.ts :: MemoryInspection
 export type MemoryInspection = {
     readonly state: "present";
@@ -8281,13 +8254,6 @@ export type MemoryPurgeInspection = {
     };
     readonly expectedVersion: number;
     readonly operationId: string;
-} | {
-    readonly purpose: "owner-coverage";
-    readonly operationId: string;
-    readonly knownScopes: readonly {
-        readonly scope: MemoryScope;
-        readonly owner: string;
-    }[];
 };
 
 memory/core/purge-selection.d.ts :: MemoryPurgeInspectionAuthorizationRequest
