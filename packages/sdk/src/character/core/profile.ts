@@ -53,7 +53,6 @@ export interface FrozenCharacter {
   readonly persona: string | undefined;
   readonly tools: readonly string[];
   readonly posture: PostureInput | undefined;
-  readonly memoryPolicy: { readonly recall: boolean; readonly write: boolean };
   /** 这一跑真能用的那几份绑定（偏好 ∩ 可用），按引用冻在这里。 */
   readonly skills: readonly ExactRef<"skill">[];
   readonly mcp: readonly ExactRef<"mcp-connection">[];
@@ -125,16 +124,24 @@ const SANDBOX_WIDTH: Readonly<Record<string, number>> = {
 
 /**
  * 这份档案在这一跑的记忆上限。没写偏好时：这一跑装了记忆（App 给了
- * consumer 与当前场景）就读，不写。写了就照写的来。
+ * consumer 与当前场景，见 `hasMemoryScene`）就读，不写。写了就照写的来。
+ *
+ * 注意不对称：**绑了档案但没写记忆偏好的会读**；不绑档案的默认执行者
+ * 不读（`A-04` 另议）。
  */
 export function memoryPolicyOf(
   input: CharacterInput,
-  memoryAssembled = true,
+  memoryAssembled: boolean,
 ): { readonly recall: boolean; readonly write: boolean } {
   return {
     recall: input.memoryPolicy?.recall ?? memoryAssembled,
     write: input.memoryPolicy?.write ?? false,
   };
+}
+
+/** 这一跑算不算「装了记忆」：App 给了 consumer 与当前场景。两处装配共用这一条。 */
+export function hasMemoryScene(memory: { readonly consumer?: string; readonly currentScene?: string } | undefined): boolean {
+  return memory?.consumer !== undefined && memory.currentScene !== undefined;
 }
 
 /** 内置目录。**App 可以整份关掉**——不强制产品人格。 */
@@ -235,7 +242,6 @@ export function createCharacterRegistry(
         // 没声明工具就是「用这一次本来有的」；声明了就只留上限里有的。
         tools: profile.tools === undefined ? [...input.ceilingTools] : profile.tools.filter((name) => ceiling.has(name)),
         posture,
-        memoryPolicy: memoryPolicyOf(profile),
         skills: usableOnes(profile.skills, checks.skill),
         mcp: usableOnes(profile.mcp, checks.mcp),
         instructionsRef: instructions,
@@ -269,7 +275,7 @@ export function isDefaultExecutor(one: FrozenCharacter): boolean {
  * 没有 Character 时的默认执行者。
  *
  * **这不是一份隐形的档案**——它就是「这一次本来有什么」。所以它拿不到
- * 任何额外的东西，也不带记忆策略。
+ * 任何额外的东西。
  */
 export function defaultExecutor(input: {
   readonly ceilingTools: readonly string[];
@@ -282,7 +288,6 @@ export function defaultExecutor(input: {
     persona: undefined,
     tools: [...input.ceilingTools],
     posture: undefined,
-    memoryPolicy: { recall: false, write: false },
     // **一样绑定都没有**：它就是「这一次本来有什么」，不是一份隐形档案。
     skills: Object.freeze([]),
     mcp: Object.freeze([]),

@@ -56,6 +56,7 @@ export function readSkillResult(
  */
 export function skillReceiptText(receipt: {
   readonly skillRef: { readonly id: string };
+  readonly contentFingerprint: string;
   readonly mode: string;
   readonly status: string;
   readonly source: string;
@@ -67,6 +68,7 @@ export function skillReceiptText(receipt: {
   return [
     `skill ${receipt.skillRef.id} (${receipt.mode}, ${receipt.status}): ${receipt.summary}`,
     `asked by: ${receipt.source}`,
+    `content: ${receipt.contentFingerprint}`,
     ...(receipt.selectionReason === undefined ? [] : [`why selected: ${receipt.selectionReason}`]),
     ...(receipt.usage === undefined ? [] : [`tool calls: ${receipt.usage.toolCalls}`]),
     ...receipt.refs.map((ref) => `resource ${ref.id}`),

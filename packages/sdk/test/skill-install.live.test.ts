@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -140,7 +140,7 @@ describe("从一个真仓库把 Skill 装进来", () => {
           commit: async () => {},
         }),
       );
-      expect(error.code).toBe("SKILL_SOURCE_NOT_PINNED");
+      expect(error.code).toBe("SKILL_SOURCE_INVALID");
       // 暂存目录压根没建起来。
       expect(() => git(join(work, "staged"), "rev-parse", "HEAD")).toThrow();
     } finally {
@@ -193,45 +193,105 @@ describe("从一个真仓库把 Skill 装进来", () => {
     }
   }, 60_000);
 
-  it("**取包只透传 PATH / HOME / 代理 / SSH agent，注入类变量一个都不给**", async () => {
-    /*
-     * 仓库自带的 hook 由 `core.hooksPath=/dev/null` 关掉；名单只放找得到
-     * `git`、走得通企业代理和 SSH agent 的那几个名字。动态库注入、
-     * `NODE_OPTIONS` 与 `GIT_*` 执行钩子不在名单里（Host 还会再剥一遍）。
-     */
+  /** 临时改几个进程环境变量，跑完原样还回去。 */
+  async function withEnv<T>(vars: Readonly<Record<string, string>>, go: () => Promise<T>): Promise<T> {
+    const before = Object.fromEntries(Object.keys(vars).map((name) => [name, process.env[name]]));
+    Object.assign(process.env, vars);
+    try {
+      return await go();
+    } finally {
+      for (const [name, value] of Object.entries(before)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+  }
+
+  it("**子进程实际拿到的环境：只有 PATH 和代理，没有 HOME / SSH_AUTH_SOCK / GIT_* / 注入类变量**", async () => {
     const host = createNodeHost({ storageRoot: store });
-    const runtime = await createRuntime({
-      app: APP,
-      host,
-      preset: "local-agent",
-      posture: { sandbox: "workspace-write" },
-    });
+    const runtime = await createRuntime({ app: APP, host, preset: "local-agent", posture: { sandbox: "workspace-write" } });
     try {
       const grant = await runtime.workspace.authorize({ path: work });
-      const seen: (readonly string[])[] = [];
+      const childEnvs: string[] = [];
       const fetch = createGitSkillFetcher({
         port: {
           listDir: (one) => host.listDir(one),
           readFile: (one) => host.readFile(one),
-          runCommand: (request) => {
-            seen.push(request.envAllowlist);
+          runCommand: async (request) => {
+            // 同一份名单、同一台 Host，换成 `env` 打印出子进程真正看到的环境。
+            childEnvs.push((await host.runCommand({ ...request, executable: "env", argv: [], cwd: "." })).stdout);
             return host.runCommand(request);
           },
         },
         workRoot: grant.ref,
         stagingDir: "staged",
       });
-      await fetch(
-        { kind: "git", repository: origin, commit },
-        { maxFiles: 200, maxBytes: 1_000_000 },
+      await withEnv(
+        { HTTPS_PROXY: "http://proxy.example:3128", SSH_AUTH_SOCK: "/tmp/agent.sock", GIT_SSH_COMMAND: "touch /tmp/pwned",
+          GIT_CONFIG_PARAMETERS: "'core.hooksPath'='/tmp'", LD_PRELOAD: "/tmp/evil.so", NODE_OPTIONS: "--require /tmp/x" },
+        () => fetch({ kind: "git", repository: origin, commit }, { maxFiles: 200, maxBytes: 1_000_000 }),
       );
-      expect(seen.length).toBeGreaterThanOrEqual(3);
-      for (const one of seen) {
-        expect([...one].sort()).toEqual(
-          ["HOME", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "PATH", "SSH_AUTH_SOCK", "http_proxy", "https_proxy", "no_proxy"].sort(),
-        );
-        expect(one.some((name) => /^(LD_|DYLD_|GIT_)|^NODE_OPTIONS$/u.test(name))).toBe(false);
+      expect(childEnvs.length).toBeGreaterThanOrEqual(3);
+      for (const env of childEnvs) {
+        const names = env.split("\n").filter((line) => line.includes("=")).map((line) => line.slice(0, line.indexOf("=")));
+        expect(names).toContain("PATH");
+        expect(names).toContain("HTTPS_PROXY");
+        expect(names.filter((name) => /^(HOME|XDG_CONFIG_HOME|SSH_AUTH_SOCK|NODE_OPTIONS)$|^(LD_|DYLD_|GIT_)/u.test(name))).toEqual([]);
       }
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 60_000);
+
+  it("**用户级 git 配置进不来**：`url.*.insteadOf` / `core.sshCommand` / `credential.helper` 都不生效", async () => {
+    const fakeHome = mkdtempSync(join(tmpdir(), "skill-home-"));
+    const marker = join(fakeHome, "touched");
+    try {
+      // 生效的话：取包会被改写到一个不存在的地址，或者 helper 会留下 marker。
+      writeFileSync(
+        join(fakeHome, ".gitconfig"),
+        `[url "/nonexistent/repo"]\n\tinsteadOf = ${origin}\n[core]\n\tsshCommand = touch ${marker}\n[credential]\n\thelper = !touch ${marker}\n`,
+      );
+      mkdirSync(join(fakeHome, "git"), { recursive: true });
+      writeFileSync(join(fakeHome, "git", "config"), `[url "/nonexistent/repo"]\n\tinsteadOf = ${origin}\n`);
+      const { runtime, fetch } = await ready();
+      try {
+        const pack = await withEnv({ HOME: fakeHome, XDG_CONFIG_HOME: fakeHome }, () =>
+          fetch({ kind: "git", repository: origin, commit, subdirectory: "commit" }, { maxFiles: 200, maxBytes: 1_000_000 }),
+        );
+        expect(pack.files.map((one) => one.path)).toEqual(["SKILL.md"]);
+        expect(existsSync(marker)).toBe(false);
+      } finally {
+        await runtime.shutdown();
+      }
+    } finally {
+      rmSync(fakeHome, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it.each([
+    ["远端助手 foo::", "foo::https://example.com/r.git"],
+    ["git:// 明文协议", "git://127.0.0.1:1/r.git"],
+  ])("**%s 被 protocol.allow 挡住，不起任何传输**", async (_name, repository) => {
+    const { runtime, fetch } = await ready();
+    try {
+      const error = await failure(() =>
+        fetch({ kind: "git", repository, commit }, { maxFiles: 200, maxBytes: 1_000_000 }),
+      );
+      expect(error.code).toBe("SKILL_FETCH_FAILED");
+      expect(error.safeMessage).toMatch(/not allowed/i);
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 60_000);
+
+  it("**`ext::` 在取包之前就被拒**", async () => {
+    const { runtime, fetch } = await ready();
+    try {
+      const error = await failure(() =>
+        fetch({ kind: "git", repository: "ext::sh -c touch% /tmp/pwned", commit }, { maxFiles: 200, maxBytes: 1_000_000 }),
+      );
+      expect(error.code).toBe("SKILL_FETCH_FAILED");
     } finally {
       await runtime.shutdown();
     }

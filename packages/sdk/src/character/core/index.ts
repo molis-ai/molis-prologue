@@ -2,6 +2,7 @@ export {
   BUILT_IN_CHARACTERS,
   createCharacterRegistry,
   defaultExecutor,
+  hasMemoryScene,
   isDefaultExecutor,
   memoryPolicyOf,
   parseCharacterRef,

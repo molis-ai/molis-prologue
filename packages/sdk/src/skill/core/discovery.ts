@@ -1,4 +1,4 @@
-import { fingerprintText, type ExactRef } from "../../kernel/core/index.js";
+import type { ExactRef } from "../../kernel/core/index.js";
 import type { IgnoreRules } from "../../context/core/index.js";
 
 /**
@@ -16,8 +16,6 @@ export interface SkillCandidate {
 
 export interface DiscoveryIndex {
   readonly candidates: readonly SkillCandidate[];
-  /** 这一次扫出来的指纹。进行中的 Run 用的是开跑那一刻的定义快照，不跟着改。 */
-  readonly fingerprint: string;
 }
 
 /** 读一个目录。**只读**——`payload` 一次也不跑。 */
@@ -25,14 +23,6 @@ export type DirectoryReader = (path: string) => Promise<readonly { readonly path
 
 /** 约定目录。App 可以配，但默认就是这几个。 */
 export const DEFAULT_SKILL_DIRS: readonly string[] = [".prologue/skills", "skills"];
-
-
-
-function fingerprintOf(candidates: readonly SkillCandidate[]): string {
-  return fingerprintText(
-    candidates.map((candidate) => `${candidate.path}:${candidate.name}`).join("|"),
-  );
-}
 
 /**
  * 扫一遍约定目录。
@@ -83,7 +73,7 @@ export async function discoverSkills(input: {
   }
 
   candidates.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-  return { candidates, fingerprint: fingerprintOf(candidates) };
+  return { candidates };
 }
 
 function nameFrom(path: string): string {

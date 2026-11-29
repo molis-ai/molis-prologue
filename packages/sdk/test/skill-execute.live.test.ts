@@ -170,8 +170,10 @@ describe("Skill 正文占位替换", () => {
     expect(filled).toBe('rm -rf $BUILD_DIR; clean dist; args {"target":"dist"}');
   });
 
-  it("**没有 schema 也能带参数**，原样填进正文", () => {
-    expect(fillSkillBody({ body: "use $a", parameters: { a: "this" } })).toBe("use this");
+  it("**没有 schema 也能带参数**：只进 `$ARGUMENTS`，`$HOME` / `$a` 这类字面原样留着", () => {
+    expect(fillSkillBody({ body: "use $a in $HOME; got $ARGUMENTS", parameters: { a: "this", HOME: "/" } })).toBe(
+      'use $a in $HOME; got {"a":"this","HOME":"/"}',
+    );
     expect(fillSkillBody({ body: "just do it", parameters: {} })).toBe("just do it");
   });
 

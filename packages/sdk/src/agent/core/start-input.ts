@@ -604,8 +604,8 @@ export function freezeStart(input: {
   const sandbox = start.sandbox ?? ceilingSandbox;
 
   /*
-   * 记忆**只能关不能开**。档案说不读、这一次说读，那是扩权——
-   * 一个默认不读的执行者被一次开跑改成读，人根本看不出来。
+   * 记忆**只能关不能开**：档案说不读、这一次说读是扩权。上限来自档案（`memoryPolicyOf`：
+   * 没写偏好时装了记忆就读）；不绑档案时没有 `profile`，上限是不读。
    */
   const memoryCeiling = profile.memory ?? { recall: false, write: false };
   const narrowMemory = (want: boolean | undefined, ceiling: boolean, what: string): boolean => {

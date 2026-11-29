@@ -331,9 +331,10 @@ function assertInvokeSkillContract(payload: Record<string, unknown>): void {
   expect(properties.task).toBeUndefined();
   expect(properties.arguments).toBeUndefined();
   expect(required).toEqual(["skill"]);
-  expect(guidance).toMatch(/explicitly declares/i);
+  expect(guidance).toMatch(/declares/i);
+  expect(guidance).toMatch(/undeclared fields are dropped/i);
   expect(guidance).toMatch(/conversation/i);
-  expect(guidance).toMatch(/omit|empty object/i);
+  expect(guidance).toMatch(/\$ARGUMENTS/);
   expect(guidance).toMatch(/task/i);
 }
 

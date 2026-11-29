@@ -1,5 +1,5 @@
 import { createPrologueError } from "../../kernel/core/index.js";
-import { assertPinnedSource, type SkillSource } from "../../skill/core/index.js";
+import { assertSkillSource, type SkillSource } from "../../skill/core/index.js";
 import type { PluginPermissions } from "./manifest.js";
 
 /**
@@ -21,8 +21,8 @@ export interface CatalogDraft {
   /**
    * 这一项在哪一个确定的位置上。
    *
-   * **和安装那一册同一个类型、同一条钉死规则**：本机目录，或者一次
-   * 完整 40 位提交。
+   * **和安装那一册同一个类型、同一条来源规则**（`assertSkillSource`）：
+   * 本机目录，或者 git 仓库加任意引用。
    */
   readonly at: SkillSource;
   /**
@@ -105,7 +105,7 @@ export function createPluginCatalog(read: CatalogReader): PluginCatalog {
          * 等到列的时候再拒的话，这个来源会先在界面上作为一个正常来源
          * 待着——人以为它只是还没刷新过。规则借的是 Skill 那一册那条。
          */
-        assertPinnedSource(source.at);
+        assertSkillSource(source.at);
       } catch (error) {
         throw createPrologueError(
           "PLUGIN_CATALOG_INVALID",
@@ -145,12 +145,10 @@ export function createPluginCatalog(read: CatalogReader): PluginCatalog {
         }
         try {
           /*
-           * **每一项也要带确定的提交号。**
-           *
-           * 来源钉死了不等于里面每一项都钉死了：一个内部索引完全可能
-           * 把某一项写成 `main`。
+           * **每一项的来源说明符也要安全。** 来源本身过了不等于里面每一项
+           * 都过了。
            */
-          assertPinnedSource(draft.at);
+          assertSkillSource(draft.at);
         } catch (error) {
           throw createPrologueError(
             "PLUGIN_CATALOG_INVALID",

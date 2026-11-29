@@ -53,9 +53,11 @@
 
 **正文才是 Skill 本身。** 清单里加了 `body`，其余部分都是围着它的元数据。没有正文的 Skill **调不动**——`invoke` 当场失败，而不是回一句听起来像做完了的话。登记时不拦，是因为一份还没写正文的清单也该能先占住 id。正文长度上限归 `config.skill.maxBodyChars`（默认 100 000），App 可改。
 
-**字符串参数原样填，不套引号；其余值按 JSON 字面量填；`$ARGUMENTS` 是整份参数的 JSON。** 填好的正文以工具结果的身份回到模型手里——它是数据，不是人当面说的指令；填进来的字也改不了这一次开着哪些工具。真正的门在权限岛和副作用链上。
+**字符串参数原样填，不套引号；其余值按 JSON 字面量填；`$ARGUMENTS` 是整份参数的 JSON。** 填好的正文在 `inline` 时以工具结果（数据）回到模型手里；在 `fork` 时它是子任务的指令。填进来的字改不了这一次开着哪些工具，真正的门在权限岛和副作用链上。
 
-**schema 声明了 `properties` 时只填声明过的名字**：没声明的键不进占位、也不进 `$ARGUMENTS`——否则模型多传一个 `BUILD_DIR: "/"` 就能把正文里字面的 `rm -rf $BUILD_DIR` 改写成另一句指令（fork 时那就是子任务的指令，底线 #5）。
+**只有 schema 声明过的名字才是占位**：声明了 `properties` 时，没声明的键不进占位、也不进 `$ARGUMENTS`；没有 schema（或没写 `properties`）时只认 `$ARGUMENTS`，正文里的 `$HOME`、`$PATH`、`$BUILD_DIR` 原样留着。否则模型多传一个 `BUILD_DIR: "/"` 就能把正文里字面的 `rm -rf $BUILD_DIR` 改写成另一句指令（fork 时那就是子任务的指令，底线 #5）。
+
+**回执带内容指纹**（`SkillReceipt.contentFingerprint`）：Skill 只留最新版，审计靠它对上这一次跑的是哪一份定义。
 
 **给了 schema 就先校验，不给也能带参数。** 校验复用 `model/structured` 的 `validateAgainst`，**一次报全部违规**——一条一条试出来要来回好几次。
 

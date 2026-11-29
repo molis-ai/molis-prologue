@@ -143,7 +143,7 @@ function assertSafeRelativeSkillPath(path: string, what: string): void {
  * 仓库或引用以 `-` 开头会被 git 当成选项；`ext::` / `fd::` 这类传输会
  * 跑任意命令；控制字符会拆行。分支、标签、短 SHA 都收。
  */
-export function assertPinnedSource(source: SkillSource): void {
+export function assertSkillSource(source: SkillSource): void {
   if (source.kind === "directory") {
     if (typeof source.path !== "string" || source.path.includes("\0")) {
       throw createPrologueError("SKILL_MANIFEST_INVALID", "A directory skill source needs a valid path.");
@@ -153,7 +153,7 @@ export function assertPinnedSource(source: SkillSource): void {
   const repo = source.repository.trim();
   if (repo.length === 0 || repo.startsWith("-") || /[\0\r\n]/.test(repo) || /^(?:ext|fd|remote)::/i.test(repo)) {
     throw createPrologueError(
-      "SKILL_SOURCE_NOT_PINNED",
+      "SKILL_SOURCE_INVALID",
       "That git repository specifier is not allowed.",
     );
   }
@@ -163,7 +163,7 @@ export function assertPinnedSource(source: SkillSource): void {
   const ref = source.commit;
   if (typeof ref !== "string" || ref.length === 0 || ref.startsWith("-") || /[\s\0]/.test(ref)) {
     throw createPrologueError(
-      "SKILL_SOURCE_NOT_PINNED",
+      "SKILL_SOURCE_INVALID",
       `"${String(ref)}" is not a usable git ref; give a commit, branch, or tag name.`,
     );
   }
@@ -219,7 +219,7 @@ export async function installSkill(input: {
   readonly limits?: InstallLimits;
 }): Promise<InstalledSkill> {
   assertSafeRelativeSkillPath(input.id, "skill id");
-  assertPinnedSource(input.source);
+  assertSkillSource(input.source);
 
   /*
    * **冲突在取包之前就查。**

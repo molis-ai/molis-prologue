@@ -35,6 +35,8 @@ export type SkillInvocationSource = "person" | "model" | "derived";
 
 export interface SkillReceipt {
   readonly skillRef: ExactRef<"skill">;
+  /** 这一次跑的那份定义（正文、配方、参数形状…）的内容指纹。只留最新版，审计靠它对上是哪一份。 */
+  readonly contentFingerprint: string;
   readonly mode: SkillInvocationMode;
   /** 谁点的。 */
   readonly source: SkillInvocationSource;
@@ -143,9 +145,13 @@ export const DEFAULT_MAX_SKILL_BODY_CHARS = 100_000;
  * 认两种占位：`$ARGUMENTS` 是整份参数（JSON），`${name}` / `$name` 是其中
  * 一个。**字符串原样填**（不套引号）；其余值按 JSON 字面量填。
  *
- * 填出来的正文以工具结果的身份回到模型手里——它是数据，不是人当面说
- * 的指令；填进来的字也改不了这一次开着哪些工具。真正的门在权限岛和
- * 副作用链上。
+ * **只有 schema 声明过的名字才是占位。** 正文里其余的 `$HOME`、`$PATH`、
+ * `$BUILD_DIR` 原样留着——模型多传一个同名键改写不了它们。没有 schema（或
+ * schema 没写 `properties`）时只认 `$ARGUMENTS`。
+ *
+ * 填出来的正文在 `inline` 时以工具结果（数据）回到模型手里；在 `fork` 时
+ * 它是子任务的指令——所以上面那条「只认声明过的名字」守的正是这一处。
+ * 填进来的字改不了这一次开着哪些工具，真正的门在权限岛和副作用链上。
  */
 export function fillSkillBody(input: {
   readonly body: string;
@@ -182,16 +188,14 @@ export function fillSkillBody(input: {
 
   const literal = (value: unknown): string => typeof value === "string" ? value : JSON.stringify(value) ?? "null";
   /*
-   * **schema 声明了 `properties` 时，只填声明过的名字。** 没声明的键整个丢掉——
-   * 不进占位、也不进 `$ARGUMENTS`。否则模型多传一个 `BUILD_DIR: "/"` 就能把正文里
-   * 字面的 `rm -rf $BUILD_DIR` 改写成另一句指令（fork 时它就是子任务的指令）。
-   * 没有 schema 时参数原样填。
+   * 声明了 `properties`：没声明的键整个丢掉，不进占位、也不进 `$ARGUMENTS`。
+   * 没声明：`$ARGUMENTS` 带整份参数，但没有一个 `$name` 占位。
    */
   const declared = declaredNames(input.schema);
   const kept = declared === undefined
     ? input.parameters
     : Object.fromEntries(Object.entries(input.parameters).filter(([name]) => declared.has(name)));
-  const names = Object.keys(kept);
+  const names = declared === undefined ? [] : Object.keys(kept);
   const values = new Map<string, string>(names.map((name) => [name, literal(kept[name])]));
   const argumentsLiteral = JSON.stringify(kept);
   const escapedNames = [...names]
@@ -209,7 +213,7 @@ export function fillSkillBody(input: {
   });
 }
 
-/** schema 里声明过的参数名；没有 `properties` 时是 `undefined`（不过滤）。 */
+/** schema 里声明过的参数名；没有 `properties` 时是 `undefined`（只认 `$ARGUMENTS`）。 */
 function declaredNames(schema: JsonSchema | undefined): ReadonlySet<string> | undefined {
   const properties = schema?.properties;
   return properties === undefined ? undefined : new Set(Object.keys(properties));

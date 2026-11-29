@@ -418,9 +418,8 @@ describe("Character", () => {
   it("完全关掉也能干活——默认执行者就是「这一次本来有什么」", async () => {
     const frozen = defaultExecutor({ ceilingTools: ["read", "write"] });
     expect(frozen.tools).toEqual(["read", "write"]);
-    // 它没有额外的东西，也不带记忆策略。
+    // 它没有额外的东西。
     expect(frozen.posture).toBeUndefined();
-    expect(frozen.memoryPolicy).toEqual({ recall: false, write: false });
   });
 
   it("档案只能收紧：要的工具比天花板宽时只给天花板里有的", async () => {

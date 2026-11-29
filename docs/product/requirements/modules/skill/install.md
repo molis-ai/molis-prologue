@@ -10,7 +10,9 @@
 
 守的是真边界：
 - **来源说明符不能变成 git 参数注入**——仓库或引用以 `-` 开头、`ext::` / `fd::` 这类会跑命令的传输、带控制字符或空白的，拒绝，取包一步都不走。
-- **取包时仓库自带的 hook 不跑**（`core.hooksPath=/dev/null` 等 `SAFE_GIT_FLAGS`），环境只透传 `PATH` / `HOME` / 代理 / `SSH_AUTH_SOCK`；动态库注入、`NODE_OPTIONS` 与 `GIT_*` 执行钩子不透传。
+- **取包时仓库自带的 hook、子模块、LFS 过滤器都不跑，外面的 git 配置也进不来。** 每条命令带 `SAFE_GIT_FLAGS`：`core.hooksPath=/dev/null`、`submodule.recurse=false`、LFS 过滤器清空、`protocol.allow=never` 只开 https / ssh / 人点名的本地路径（`foo::addr` 这类远端助手、`git://` 一律不开）、凭据助手清空、`core.sshCommand=ssh`。环境只透传 `PATH` 与代理变量；不给 `HOME` / `XDG_CONFIG_HOME`（`~/.gitconfig` 里的 `url.*.insteadOf` / `core.sshCommand` / `credential.helper` 读不到），不给任何 `GIT_*`；Host 再按硬名单剥掉 `SSH_AUTH_SOCK` 等。
+- **私有 Skill 仓库只能走 HTTPS**（凭据由 App 提供），**不支持 SSH agent 认证**；认证失败时取包错误会直接这样提示。
+- **短 SHA**：服务端不认这个 want 时才退回到「登记远端、按分支取提交树（`--filter=blob:none`）、再按短号检出」；网络或认证失败不退回。
 - **包内路径不能逃出包根，大小有界**；失败时盘上零残留。
 
 例如从某个仓库的 `main` 装一份 Skill。它里面有一段会读环境变量的代码——扫出来，写进 `warnings`，装不装由 App 和人决定。
@@ -42,4 +44,4 @@
 
 ## 怎样才算这块可用
 
-分支、标签、短 SHA 都装得上；不安全的来源说明符在取包前被拒；扫描命中进 `warnings` 而不挡安装；同名冲突不覆盖；取包环境不带注入类变量。
+分支、标签、短 SHA 都装得上；不安全的来源说明符在取包前被拒；扫描命中进 `warnings` 而不挡安装；同名冲突不覆盖；取包环境不带注入类变量、用户级 git 配置与会跑命令的传输都进不来。

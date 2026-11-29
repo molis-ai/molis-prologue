@@ -1091,7 +1091,7 @@ export {
   type StepRunner,
 } from "./skill/api/index.js";
 export {
-  assertPinnedSource,
+  assertSkillSource,
   DEFAULT_INSTALL_LIMITS,
   installSkill,
   scanPackage,

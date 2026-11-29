@@ -6,7 +6,7 @@
 
 import type { RuntimeScope } from "./runtime-scope.js";
 import { bindAgentEffects } from "../../agent/core/index.js";
-import { defaultExecutor, memoryPolicyOf } from "../../character/core/index.js";
+import { defaultExecutor, hasMemoryScene, memoryPolicyOf } from "../../character/core/index.js";
 import { DEFAULT_CONTEXT_WINDOW_TOKENS } from "../../context/core/index.js";
 import { MCP_TOOL_PREFIX } from "../../mcp/core/index.js";
 import { createPrologueError, fingerprintText } from "../../kernel/core/index.js";
@@ -333,7 +333,7 @@ export function freezeAgentRecipe(
             ...(profile.input.posture?.sandbox === undefined
               ? {}
               : { sandbox: profile.input.posture.sandbox }),
-            memory: memoryPolicyOf(profile.input, agent.memory?.consumer !== undefined && agent.memory.currentScene !== undefined),
+            memory: memoryPolicyOf(profile.input, hasMemoryScene(agent.memory)),
           },
         }),
     ...(frozenWorkspaces === undefined

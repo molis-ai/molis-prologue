@@ -640,8 +640,8 @@ const BLUEPRINTS: readonly Blueprint[] = [
   {
     name: "invoke-skill",
     description:
-      "Run a registered skill. Skills never widen this run's permissions. " +
-      "Pass only fields that skill explicitly declares. Existing task context is already in the conversation; " +
+      "Run a registered skill by its id (the latest saved version). Skills never widen this run's permissions. " +
+      "Pass the fields that skill declares; undeclared fields are dropped. Existing task context is already in the conversation; " +
       "do not invent a task or arguments parameter.",
     parameters: {
       type: "object",
@@ -650,7 +650,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
         parameters: {
           type: "object",
           description:
-            "Only fields that skill explicitly declares. Omit this or pass an empty object when the skill has no schema. " +
+            "The fields that skill declares (others are dropped). A skill with no schema receives them only as $ARGUMENTS. " +
             "Existing task context is in the conversation, not a skill parameter.",
         },
         mode: { type: "string", enum: ["inline", "fork"], description: "Run here, or in an isolated child." },

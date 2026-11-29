@@ -32,7 +32,7 @@ export {
 } from "../core/index.js";
 export { fillSkillBody } from "../core/index.js";
 export {
-  assertPinnedSource,
+  assertSkillSource,
   DEFAULT_DANGER_PATTERNS,
   DEFAULT_INSTALL_LIMITS,
   installSkill,

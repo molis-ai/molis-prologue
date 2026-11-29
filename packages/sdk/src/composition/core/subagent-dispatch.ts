@@ -1,5 +1,5 @@
 import { freezeStart, type AgentContextOptions, type AgentStartInput, type FrozenStart } from "../../agent/core/index.js";
-import { memoryPolicyOf } from "../../character/core/index.js";
+import { hasMemoryScene, memoryPolicyOf } from "../../character/core/index.js";
 import type { ContextCompactor } from "../../context/core/index.js";
 import { createPrologueError, fingerprintText, isPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import type { ModelEvent, ModelMessage } from "../../model/core/index.js";
@@ -38,7 +38,7 @@ function childStartInput(runtime: Runtime, parent: FrozenStart, input: {
   readonly cacheSafeFork?: true;
 }): AgentStartInput {
   const reads = parent.memory.facts !== undefined && parent.memory.recall && input.characterRef !== undefined
-    && memoryPolicyOf(runtime.characters.resolve(input.characterRef).input, parent.memory.consumer !== undefined).recall;
+    && memoryPolicyOf(runtime.characters.resolve(input.characterRef).input, hasMemoryScene(parent.memory)).recall;
   const memory = reads ? { ...parent.memory, write: false } : {
     ...(parent.memory.consumer === undefined ? {} : { consumer: parent.memory.consumer, currentScene: parent.memory.currentScene! }),
     facts: parent.memory.facts, recall: false, write: false,

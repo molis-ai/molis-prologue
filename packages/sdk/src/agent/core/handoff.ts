@@ -55,11 +55,11 @@ export interface HandoffReceipt {
 /**
  * 角色登记表这一侧要回答的那两件事。**装配根接上。**
  *
- * `freeze` 那一步顺带做完绑定预检——这一册不重写一遍那套判据，
- * 重写就会有两份，而它们迟早不一样。
+ * `freeze` 冻的是这一刻表上**最新**那份档案（偏好与天花板求交）——这一册
+ * 不重写一遍那套判据，重写就会有两份，而它们迟早不一样。
  */
 export interface HandoffCharacters {
-  /** 这个角色还在、还没停用吗。 */
+  /** 这个角色还在表上吗（档案没有停用态，注销了就是不在）。 */
   usable(ref: ExactRef<"character">): boolean;
   /** 冻一份给这次接管用：偏好和天花板求交，落空的不冻进来。 */
   freeze(input: {
@@ -120,7 +120,7 @@ export function prepareHandoff(input: {
     );
   }
   if (!input.characters.usable(input.to)) {
-    // 目标不存在或已停用 → **整次拒绝**。
+    // 目标不在表上 → **整次拒绝**，原角色接着跑。
     throw createPrologueError(
       "HANDOFF_TARGET_UNAVAILABLE",
       `Character ${input.to.id} is not available; the current character keeps going.`,

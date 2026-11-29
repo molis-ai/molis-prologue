@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createCharacterRegistry, type BindingChecks, type CharacterInput } from "../src/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
+import { hasMemoryScene, memoryPolicyOf } from "../src/character/core/index.js";
 
 const SKILL = mintRef("skill", "commit");
 const CONN = mintRef("mcp-connection", "deployer");
@@ -141,8 +142,11 @@ describe("只有最新版", () => {
     expect(() => characters.update({ id: "nope", name: "N", role: "x" })).toThrow(expect.objectContaining({ code: "CHARACTER_NOT_FOUND" }));
   });
 
-  it("**没写记忆偏好：装了记忆就读，不写**", () => {
-    const frozen = freeze(ALL_GOOD);
-    expect(frozen.memoryPolicy).toEqual({ recall: true, write: false });
+  it("**没写记忆偏好：装了记忆就读，不写；没装就不读**", () => {
+    expect(memoryPolicyOf(BOUND, true)).toEqual({ recall: true, write: false });
+    expect(memoryPolicyOf(BOUND, false)).toEqual({ recall: false, write: false });
+    expect(memoryPolicyOf({ ...BOUND, memoryPolicy: { recall: false, write: false } }, true)).toEqual({ recall: false, write: false });
+    expect(hasMemoryScene({ consumer: "app", currentScene: "coding" })).toBe(true);
+    expect(hasMemoryScene({ consumer: "app" })).toBe(false);
   });
 });

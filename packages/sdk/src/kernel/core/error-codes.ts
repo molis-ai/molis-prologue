@@ -197,7 +197,7 @@ export type PrologueErrorCode =
   | "SKILL_FINGERPRINT_CHANGED"
   | "SKILL_CREDENTIAL_MISSING"
   /** git 来源说明符不安全：仓库或引用会被当成选项，或用了会跑命令的传输。 */
-  | "SKILL_SOURCE_NOT_PINNED"
+  | "SKILL_SOURCE_INVALID"
   /** 同名已经装过了。**装不覆盖**——让人先决定。 */
   | "SKILL_ALREADY_INSTALLED"
   /** 包超界。**不截断**：半份 Skill 比装不上更难查。 */
@@ -602,7 +602,7 @@ export const CODES: ReadonlySet<string> = new Set([
   "SKILL_PARAMETERS_INVALID",
   "SKILL_FINGERPRINT_CHANGED",
   "SKILL_CREDENTIAL_MISSING",
-  "SKILL_SOURCE_NOT_PINNED",
+  "SKILL_SOURCE_INVALID",
   "SKILL_ALREADY_INSTALLED",
   "SKILL_PACKAGE_TOO_LARGE",
   "SKILL_FETCH_FAILED",

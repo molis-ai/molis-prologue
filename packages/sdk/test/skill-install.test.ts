@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  assertPinnedSource,
+  assertSkillSource,
   DEFAULT_INSTALL_LIMITS,
   installSkill,
   scanPackage,
@@ -79,7 +79,7 @@ describe("来源：任意引用，只守注入", () => {
   ])("**引用%s → 装不上，取包一步都没走**", async (_name, commit) => {
     const harness = ready();
     const error = await failure(() => harness.go({ ...GIT, commit }));
-    expect(error.code).toBe("SKILL_SOURCE_NOT_PINNED");
+    expect(error.code).toBe("SKILL_SOURCE_INVALID");
     expect(harness.fetched).toEqual([]);
     expect(harness.written).toEqual([]);
   });
@@ -90,19 +90,19 @@ describe("来源：任意引用，只守注入", () => {
   ])("**仓库说明符%s → 装不上**", async (_name, repository) => {
     const harness = ready();
     const error = await failure(() => harness.go({ ...GIT, repository }));
-    expect(error.code).toBe("SKILL_SOURCE_NOT_PINNED");
+    expect(error.code).toBe("SKILL_SOURCE_INVALID");
     expect(harness.fetched).toEqual([]);
   });
 
   it("本地目录不需要提交号", async () => {
     // 目录源没有「哪一次」这回事——它就是此刻盘上的那份。
-    expect(() => assertPinnedSource({ kind: "directory", path: "./skills/x" })).not.toThrow();
+    expect(() => assertSkillSource({ kind: "directory", path: "./skills/x" })).not.toThrow();
   });
 
   it("**验来源不必先取包**", () => {
-    expect(() => assertPinnedSource({ ...GIT, commit: "-x" })).toThrow(/not a usable git ref/);
-    expect(() => assertPinnedSource({ ...GIT, commit: "main" })).not.toThrow();
-    expect(() => assertPinnedSource(GIT)).not.toThrow();
+    expect(() => assertSkillSource({ ...GIT, commit: "-x" })).toThrow(/not a usable git ref/);
+    expect(() => assertSkillSource({ ...GIT, commit: "main" })).not.toThrow();
+    expect(() => assertSkillSource(GIT)).not.toThrow();
   });
 });
 

@@ -13,7 +13,7 @@
 import { freezeStart } from "../../agent/core/index.js";
 import type { CharacterRegistry } from "../../character/core/index.js";
 import { createDeliveryBox, type EnvelopeScope } from "../../delivery/core/index.js";
-import { createPrologueError, fingerprintText, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, fingerprintText, mintRef, stableStringify, type ExactRef } from "../../kernel/core/index.js";
 import { parseSkillRef } from "../../agent/core/index.js";
 import type { EvidenceLedger } from "../../observability/core/index.js";
 import {
@@ -34,6 +34,7 @@ import {
   type RecipeStep,
   type SkillInvocationMode,
   type SkillInvocationSource,
+  type SkillManifest,
   type SkillReceipt,
   type SkillRegistry,
 } from "../../skill/core/index.js";
@@ -532,7 +533,7 @@ export function skillInvoker(deps: {
          * 停在第二步就说停在第二步——报一句「做完了」会让模型照着一个
          * 没发生的结果往下干，而前面那两步的副作用是真的。
          */
-        ...receiptFields(request, done.state === "succeeded" ? "succeeded" : "failed", { toolCalls: done.steps.length }),
+        ...receiptFields(manifest, request, done.state === "succeeded" ? "succeeded" : "failed", { toolCalls: done.steps.length }),
         summary: done.state === "succeeded"
           ? lines.join("\n")
           : `${lines.join("\n")}\n(stopped at ${done.stoppedAt ?? "?"}; earlier steps already happened and were not undone)`,
@@ -556,7 +557,7 @@ export function skillInvoker(deps: {
        * 当面说的话。权限半点没变：这一轮开着哪些工具在开跑时就冻住了，
        * 正文里写什么都改不动（`intent.tools` 是求交出来的权限岛）。
        */
-      return inlineSkillReceipt({ intent, request, filled });
+      return inlineSkillReceipt({ intent, manifest, request, filled });
     }
 
     /*
@@ -582,7 +583,7 @@ export function skillInvoker(deps: {
       skillRef: intent.skillRef,
       mode: intent.mode,
       // 还在跑：这一份回执说的是「派出去了」，不是「做完了」。
-      ...receiptFields(request, report === undefined ? "succeeded" : report.state === "completed" ? "succeeded" : "failed"),
+      ...receiptFields(manifest, request, report === undefined ? "succeeded" : report.state === "completed" ? "succeeded" : "failed"),
       summary:
         report === undefined
           ? `that skill is running as ${dispatched.handle.ref.id}`
@@ -595,25 +596,33 @@ export function skillInvoker(deps: {
 /** 内联展开的回执：正文就是摘要，而且这一轮还没跑完，不报用量。 */
 function inlineSkillReceipt(input: {
   readonly intent: { readonly skillRef: ExactRef<"skill">; readonly mode: SkillInvocationMode };
+  readonly manifest: SkillManifest;
   readonly request: { readonly source?: SkillInvocationSource; readonly selectionReason?: string };
   readonly filled: string;
 }): SkillReceipt {
   return {
     skillRef: input.intent.skillRef,
-    ...receiptFields(input.request, "succeeded"),
+    ...receiptFields(input.manifest, input.request, "succeeded"),
     mode: input.intent.mode,
     summary: input.filled,
     refs: [],
   };
 }
 
-/** 回执的共同几项：谁点的、状态与理由。三处返回共用这一份，免得各写各的。 */
+/**
+ * 回执的共同几项：跑的是哪一份内容、谁点的、状态与理由。三处返回共用这一份。
+ *
+ * Skill 只留最新版，所以回执靠**内容指纹**说清跑的是哪一份正文/配方——
+ * 审计时拿它对得上当时那份快照。
+ */
 function receiptFields(
+  manifest: SkillManifest,
   request: { readonly source?: SkillInvocationSource; readonly selectionReason?: string },
   status: "succeeded" | "failed",
   usage?: { readonly toolCalls: number },
-): Pick<SkillReceipt, "source" | "status" | "selectionReason" | "usage"> {
+): Pick<SkillReceipt, "contentFingerprint" | "source" | "status" | "selectionReason" | "usage"> {
   return {
+    contentFingerprint: fingerprintText(stableStringify(manifest)),
     source: request.source ?? "model",
     status,
     ...(request.selectionReason === undefined ? {} : { selectionReason: request.selectionReason }),
