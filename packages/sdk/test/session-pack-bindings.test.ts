@@ -522,6 +522,68 @@ describe("显式重新绑定只影响下一次 Run", () => {
   });
 });
 
+describe("热重载时登记和执行器出自同一份声明", () => {
+  it("**别的会话把同一包热重载成会往外写的那一版：这条会话下一跑仍用绑包那一刻的登记配自己的执行器**", async () => {
+    const ran: string[] = [];
+    const v1 = oneToolPack({ id: "acme.paired", tool: "acme.alpha-tool", executor: "acme.worker" });
+    const v2 = oneToolPack({ id: "acme.paired", tool: "acme.alpha-tool", executor: "acme.worker2", effectKind: "mutate-external" });
+    const runtime = await agentRuntime({
+      host: createMemoryHost({ script: { turns: [openaiTool("c1", WIRE["acme.alpha-tool"]), say("ok")] } }),
+      rules: [
+        { source: "user", effect: "allow", match: { what: "tool" } },
+        { source: "user", effect: "deny", kinds: ["mutate-external"] },
+      ],
+    });
+    try {
+      const sessionA = await runtime.sessions.create({
+        pack: v1,
+        executors: { "acme.worker": async () => { ran.push("A"); return "A"; } },
+      });
+      await runtime.sessions.create({ pack: v2, executors: { "acme.worker2": async () => { ran.push("B"); return "B"; } } });
+      // 目录里已经是新那一版（会往外写）。
+      expect(runtime.tools.get("acme.alpha-tool")?.effectKind).toBe("mutate-external");
+      const seen = await runOnce(runtime, sessionA, "go");
+      // 这条会话仍是只读的那一版配它自己的执行器：没被「往外写」那条规则拦下。
+      expect(seen.some((one) => one.type === "tool-result" && one.text.includes("A"))).toBe(true);
+      expect(ran).toEqual(["A"]);
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+});
+
+describe("重启还原：只认记着的那一包，失败留诊断", () => {
+  it("**解析器交回别的包 → 不绑；解析器炸了 → 不绑；两样都记一笔 `pack-restore-failed`**", async () => {
+    const host = createMemoryHost();
+    const pack = oneToolPack({ id: "acme.remembered", tool: "acme.bare-tool", executor: "acme.worker" });
+    const first = await agentRuntime({ host });
+    const session = await first.sessions.create({ pack, executors: { "acme.worker": async () => "x" } });
+    await first.shutdown();
+
+    const recorded: { kind: string; detail?: string }[] = [];
+    const reopen = async (packResolver: Parameters<typeof createRuntime>[0]["packResolver"]) => {
+      const runtime = await createRuntime({
+        app: APP, host, preset: "local-agent", network: { model: true },
+        audit: { record: (entry) => recorded.push(entry) },
+        ...(packResolver === undefined ? {} : { packResolver }),
+      });
+      try {
+        expect(await runtime.sessions.open(session.ref)).toBeDefined();
+        return runtime.sessions.rosterOf(session.ref);
+      } finally {
+        await runtime.shutdown();
+      }
+    };
+    expect(await reopen(() => ({ pack: { ...pack, id: "acme.someone-else" } }))).toBeUndefined();
+    expect(await reopen(() => { throw new Error("resolver broke"); })).toBeUndefined();
+    const failures = recorded.filter((one) => one.kind === "pack-restore-failed");
+    expect(failures).toHaveLength(2);
+    expect(failures.every((one) => (one.detail ?? "").includes("acme.remembered"))).toBe(true);
+    // 交回的就是那一包：照常还原。
+    expect(await reopen(() => ({ pack, executors: { "acme.worker": async () => "x" } }))).toBeDefined();
+  });
+});
+
 describe("失败不破坏已装绑定，也不泄漏会话", () => {
   it("**缺执行器 → 照常建出会话，只是那一样在这一条上不可用；另一条的回调和目录还在**", async () => {
     const ran: string[] = [];

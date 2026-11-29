@@ -3,7 +3,7 @@ import { DEFAULT_MODULE_CONFIG } from "../src/index.js";
 /** 上限现在由装配根发下来，测试自己给一份。 */
 const LIMIT = DEFAULT_MODULE_CONFIG.orchestration.maxReportSummaryChars;
 import { describe, expect, it } from "vitest";
-import { assertIntentUnchanged, assertNoImplicitInheritance, assertReportIsBounded, assertShapeUnchanged, createHookBus, createMcpRegistry, createSkillRegistry, createSubagentTracker, discoverSkills, elicitToPending, readElicitRequest, fingerprintShape, intersectPermissions, prepareSkillIntent, redactMcpError, type EffectivePermissions, type McpHandshake, type PrologueError, type SkillIntent, type SubagentRequest } from "../src/index.js";
+import { assertIntentUnchanged, assertNoImplicitInheritance, assertReportIsBounded, createHookBus, createMcpRegistry, createSkillRegistry, createSubagentTracker, discoverSkills, elicitToPending, readElicitRequest, fingerprintShape, intersectPermissions, prepareSkillIntent, redactMcpError, type EffectivePermissions, type McpHandshake, type PrologueError, type SkillIntent, type SubagentRequest } from "../src/index.js";
 import { assertIndexFrozen, prepareMcpCall } from "../src/experimental.js";
 
 function sync(run: () => unknown): PrologueError {
@@ -497,35 +497,12 @@ describe("MCP 调用", () => {
     ).toBe("TOOL_UNKNOWN");
   });
 
-  it("形状漂移就失败，不将就", () => {
-    const proposal = prepareMcpCall({
-      snapshot,
+  it("在选用集和快照里就准备得出，参数留到派出那一刻按活会话的形状核", () => {
+    expect(prepareMcpCall({ snapshot, toolName: "search", arguments: { q: "x" }, allowed: ["search"] })).toEqual({
+      connectionRef: snapshot.connectionRef,
       toolName: "search",
       arguments: { q: "x" },
-      allowed: ["search"],
     });
-    // 对方悄悄改了参数形状。
-    const drifted = [
-      {
-        name: "search",
-        description: "d",
-        shapeFingerprint: fingerprintShape({ query: "string" }),
-        inputShape: { type: "object", properties: { query: { type: "string" } } },
-      },
-    ];
-    const error = sync(() => assertShapeUnchanged(proposal, drifted));
-    expect(error.code).toBe("MCP_SHAPE_DRIFTED");
-    expect(error.message).toContain("was not made");
-  });
-
-  it("工具不再提供也是漂移", () => {
-    const proposal = prepareMcpCall({
-      snapshot,
-      toolName: "search",
-      arguments: {},
-      allowed: ["search"],
-    });
-    expect(sync(() => assertShapeUnchanged(proposal, [])).code).toBe("MCP_SHAPE_DRIFTED");
   });
 
   it("错误脱敏，去掉密钥、路径和整段堆栈", () => {

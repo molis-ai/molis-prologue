@@ -66,6 +66,8 @@ export type AuditKind =
   | "run-park-failed"
   /** 停放的那道题已回答，交给下一跑的那一笔（终态、目录、排队）没写成。题号还在，下一次查看、回答或重开时补上。 */
   | "run-park-delivery-failed"
+  /** 重开一条记着包身份的会话时，场景包没能还原（解析器炸了、交回的不是那一包、或绑不上）。会话照常打开，只是不带包。 */
+  | "pack-restore-failed"
   /** exporter 自己炸了。只记，不再导出这一条——不然一条坏出口会把自己的失败无限送出去。 */
   | "exporter-failed"
   | "unknown";

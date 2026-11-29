@@ -126,6 +126,7 @@ export function runtimeSessions(scope: Pick<
     | "parkedRuns"
     | "boards"
     | "ledgerFailures"
+    | "recordAudit"
   >): Runtime["sessions"] {
   const {
     input, assembled, runtimeConfig, cells, report, store, effects, systemTools, images, webSearch, speech, sessionPacks, sessionDynamicTools, tools,
@@ -182,6 +183,11 @@ export function runtimeSessions(scope: Pick<
     sessionDynamicTools,
     toolLimits: tools.limits,
     ...(input.packResolver === undefined ? {} : { packResolver: input.packResolver }),
+    notePackRestoreFailed: (detail, code) => {
+      const entry = { seq: scope.ledgerFailures.length + 1, kind: "pack-restore-failed" as const, detail, ...(code === undefined ? {} : { code }) };
+      scope.ledgerFailures.push(entry);
+      scope.recordAudit(entry);
+    },
   });
 }
 

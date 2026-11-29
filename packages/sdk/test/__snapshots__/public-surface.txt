@@ -577,6 +577,7 @@ type PendingReference
 type PendingSettlement
 type PendingState
 type PermissionMode
+type PermissionSummary
 type PlanLimits
 type PlanningProfile
 type PluginCatalog
@@ -1065,7 +1066,6 @@ value assertRecipeShape
 value assertReportIsBounded
 value assertSchemaSupported
 value assertScope
-value assertShapeUnchanged
 value assertSpeechRequest
 value assertStructuredSupported
 value assertSupports

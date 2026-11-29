@@ -7,6 +7,8 @@ import {
   type ToolRegistration,
 } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
+import { createToolInvoker, resolveSystemTools, scopeFrozenToolCatalog } from "../src/tool/core/index.js";
+import { resolvePreset } from "../src/runtime/core/index.js";
 
 const ENTRY: ToolRegistration = {
   name: "custom",
@@ -304,5 +306,60 @@ describe("持久授权按稳定的工具名认", () => {
     runtime.tools.register(WRITE);
     expect((await call()).text).toContain("ran");
     await runtime.shutdown();
+  });
+});
+
+describe("一次 Run 的目录视野", () => {
+  it("**这一跑看不见的目录登记答不了调用**：同名的系统工具照常由系统登记答、过它自己的门", () => {
+    const catalog = createToolCatalog();
+    // 目录里有一条盖住 `fetch-page` 的登记（比系统那份更严，目录收得下）——当它是别的会话的包贡献的。
+    catalog.register({ ...ENTRY, name: "fetch-page", effectKind: "unknown" });
+    const system = resolveSystemTools({ assembled: resolvePreset("local-agent", []) });
+    const make = (visible?: (name: string) => boolean) =>
+      createToolInvoker({
+        catalog: scopeFrozenToolCatalog(catalog.freeze(), visible === undefined ? {} : { visible }),
+        effects: undefined as never,
+        resources: undefined as never,
+        allowed: system,
+        observation: { maxLines: 10, maxBytes: 1_000 },
+        newNonce: () => "n",
+      });
+    expect(make().registrationOf!("fetch-page")?.effectKind).toBe("unknown");
+    // 看不见：这一跑的 `fetch-page` 是系统那一份。
+    const own = make((name) => name !== "fetch-page").registrationOf!("fetch-page");
+    expect(own?.effectKind).toBe("mutate-external");
+    expect(own?.description).not.toBe(ENTRY.description);
+  });
+
+  it("**看不见的也不报「不可用」**，名单里也没有它", () => {
+    const catalog = createToolCatalog();
+    catalog.register({ ...ENTRY, name: "theirs" });
+    catalog.setDisabled("theirs", true);
+    catalog.register({ ...ENTRY, name: "other" });
+    const scoped = scopeFrozenToolCatalog(catalog.freeze(), { visible: (name) => !["theirs", "other"].includes(name) });
+    expect(scoped.unavailable("theirs")).toBeUndefined();
+    expect(scoped.get("other")).toBeUndefined();
+    expect(scoped.list()).toEqual([]);
+  });
+
+  it("**自己会话包里的登记钉在绑包那一刻那一份**：目录热重载过，这一跑仍拿钉住的那份配自己的执行器", () => {
+    const catalog = createToolCatalog();
+    catalog.register({ ...ENTRY, name: "pack-tool", description: "reloaded elsewhere", effectKind: "mutate-external" });
+    catalog.register({ ...ENTRY, name: "gone-off" });
+    catalog.setDisabled("gone-off", true);
+    const pinned = scopeFrozenToolCatalog(catalog.freeze(), {
+      pinned: [
+        { ...ENTRY, name: "pack-tool", description: "as bound" },
+        // 目录里停用着、或者已经没有的，不因为钉住而变回来。
+        { ...ENTRY, name: "gone-off" },
+        { ...ENTRY, name: "removed" },
+      ],
+    });
+    expect(pinned.get("pack-tool")?.description).toBe("as bound");
+    expect(pinned.get("pack-tool")?.effectKind).toBe("safe-read");
+    expect(pinned.get("gone-off")).toBeUndefined();
+    expect(pinned.unavailable("gone-off")).toContain("disabled");
+    expect(pinned.get("removed")).toBeUndefined();
+    expect(pinned.list().map((one) => one.description)).toEqual(["as bound"]);
   });
 });

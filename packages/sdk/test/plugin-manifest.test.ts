@@ -109,8 +109,21 @@ describe("同作用域默认放行：不用把工具和出网目标再抄一遍"
     expect(ok.executors).toEqual(["acme.search"]);
   });
 
-  it("**系统工具的名字不在清单这一层拦**：能不能盖住由同一本目录按「只能更严」判", () => {
-    expect(validateManifest(manifest({ tools: [tool("read", "acme.reader")] })).executors).toEqual(["acme.reader"]);
+  it.each(["read", "write", "fetch-page", "run-command", "invoke-skill"])(
+    "**贡献的工具占系统工具的名字 %s → 拒**：占走之后系统工具的调用会被插件的执行器接走",
+    (name) => {
+      const error = fail(() => validateManifest(manifest({ tools: [tool(name, "acme.x")] })));
+      expect(error.code).toBe("PLUGIN_MANIFEST_INVALID");
+      expect(error.safeMessage).toContain("system tool");
+    },
+  );
+
+  it("**两个插件各贡献一个同名的非系统工具，清单都过**：怎么区分归各域的登记器", () => {
+    const a = validateManifest(manifest({ id: "plugin-a", tools: [tool("notes.search", "a.engine")] }));
+    const b = validateManifest(manifest({ id: "plugin-b", tools: [tool("notes.search", "b.engine")] }));
+    expect([a.executors, b.executors]).toEqual([["a.engine"], ["b.engine"]]);
+    expect(bindManifest(a, ["a.engine"]).tools).toEqual(["notes.search"]);
+    expect(bindManifest(b, ["b.engine"]).tools).toEqual(["notes.search"]);
   });
 });
 
@@ -144,14 +157,37 @@ describe("权限并集查得出来", () => {
     },
   });
 
-  it("**贡献的工具、Skill 用到的工具、MCP 出网目标自动并进摘要**", () => {
+  it("**贡献的工具（连同副作用种类）、Skill 用到的工具、MCP 出网目标自动并进摘要**", () => {
+    const send: ContributedTool = { ...tool("notes.send", "acme.net"), registration: { ...tool("notes.send", "acme.net").registration, effectKind: "mutate-external" } };
+    const three = manifest({
+      id: "acme.sync",
+      tools: [tool("notes.sync", "acme.net"), send],
+      skills: [{ name: "tidy", tools: ["read"] }],
+      mcp: [{ name: "notes", origin: "https://mcp.acme.com" }],
+      permissions: { network: ["https://api.acme.com"] },
+    });
+    expect(permissionUnion([three])).toEqual({
+      // 征求同意时说得出哪一样会往外写。
+      contributedTools: [
+        { name: "notes.send", effectKind: "mutate-external" },
+        { name: "notes.sync", effectKind: "safe-read" },
+      ],
+      tools: ["notes.send", "notes.sync", "read"],
+      network: ["https://api.acme.com", "https://mcp.acme.com"],
+      paths: [],
+      surfaces: [],
+    });
+  });
+
+  it("**只看声明的那几栏也对得上**", () => {
     const three = manifest({
       id: "acme.sync",
       tools: [tool("notes.sync", "acme.net")],
       skills: [{ name: "tidy", tools: ["read"] }],
       mcp: [{ name: "notes", origin: "https://mcp.acme.com" }],
     });
-    expect(permissionUnion([three])).toEqual({
+    expect({ ...permissionUnion([three]), contributedTools: undefined }).toEqual({
+      contributedTools: undefined,
       tools: ["notes.sync", "read"],
       network: ["https://mcp.acme.com"],
       paths: [],
@@ -161,6 +197,7 @@ describe("权限并集查得出来", () => {
 
   it("**两包一起装,拿到的是这一份**", () => {
     expect(permissionUnion([one, two])).toEqual({
+      contributedTools: [],
       tools: ["mail.send", "notes.search"],
       network: ["https://api.acme.com", "https://mail.acme.com"],
       paths: [["home", "mail"], ["home", "notes"]],
@@ -174,7 +211,7 @@ describe("权限并集查得出来", () => {
   });
 
   it("**一包都不装就是空的**", () => {
-    expect(permissionUnion([])).toEqual({ tools: [], network: [], paths: [], surfaces: [] });
+    expect(permissionUnion([])).toEqual({ contributedTools: [], tools: [], network: [], paths: [], surfaces: [] });
   });
 
   it("**声明过的界面也摆进这一份**——装完才看出它会驱动密码管理器就晚了", () => {

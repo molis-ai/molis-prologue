@@ -262,6 +262,70 @@ describe("启用：失败不得半启用", () => {
     expect(skill.admitted).toHaveLength(2);
   });
 
+  it("**同一个 id 重装、新清单启用不起来 → 放回原来那一包,按原来的执行器重新挂上**", async () => {
+    let failNext = false;
+    const admitted: string[] = [];
+    let manifest: PluginManifest = MANIFEST;
+    const kit = bench({
+      manifest: () => manifest,
+      registrars: [{
+        domain: "skill",
+        admit: async (bound) => {
+          if (failNext) {
+            failNext = false;
+            throw new Error("the new manifest does not fit");
+          }
+          admitted.push(bound.manifest.name ?? "");
+        },
+        revoke: async () => undefined,
+      }],
+    });
+    await kit.installer.install({ source: SOURCE });
+    await kit.installer.enable({ id: PLUGIN_ID, executors: ["acme.engine"] });
+
+    manifest = { ...MANIFEST, name: "Notes v2" };
+    failNext = true;
+    const error = await failure(() => kit.installer.install({ source: SOURCE }));
+    expect(error.code).toBe("PLUGIN_INSTALL_FAILED");
+    const back = kit.installer.get(PLUGIN_ID);
+    expect(back?.state).toBe("enabled");
+    expect(back?.bound?.manifest.name).toBe("Notes");
+    expect(back?.bound?.tools).toEqual(["notes.search"]);
+    expect(admitted).toEqual(["Notes", "Notes"]);
+  });
+
+  it("**方法解构出来单独用也成**：重装时内部互相叫不靠 `this`", async () => {
+    const kit = bench({ registrars: [registrar()] });
+    const { install, enable } = kit.installer;
+    await install({ source: SOURCE });
+    await enable({ id: PLUGIN_ID, executors: ["acme.engine"] });
+    expect((await install({ source: SOURCE })).state).toBe("enabled");
+  });
+
+  it("**两个插件各贡献同名的非系统工具：都装得上、都启用得了**，按插件 id 分开登记", async () => {
+    const byPlugin = new Map<string, readonly string[]>();
+    const manifests: PluginManifest[] = [
+      { ...MANIFEST, id: "plugin-a" },
+      { ...MANIFEST, id: "plugin-b", tools: [{ ...MANIFEST.tools![0]!, executor: "b.engine" }] },
+    ];
+    let next = 0;
+    const kit = bench({
+      manifest: () => manifests[next++]!,
+      registrars: [{ domain: "tool", admit: async (bound) => { byPlugin.set(bound.manifest.id, bound.tools); }, revoke: async (id) => { byPlugin.delete(id); } }],
+    });
+    await kit.installer.install({ source: SOURCE });
+    await kit.installer.install({ source: SOURCE });
+    await kit.installer.enable({ id: "plugin-a", executors: ["acme.engine"] });
+    await kit.installer.enable({ id: "plugin-b", executors: ["b.engine"] });
+    expect(Object.fromEntries(byPlugin)).toEqual({ "plugin-a": ["notes.search"], "plugin-b": ["notes.search"] });
+  });
+
+  it("**贡献的工具占系统工具的名字 → 装不上**", async () => {
+    const kit = bench({ manifest: () => ({ ...MANIFEST, tools: [{ ...MANIFEST.tools![0]!, registration: { ...MANIFEST.tools![0]!.registration, name: "fetch-page" } }] }) });
+    expect((await failure(() => kit.installer.install({ source: SOURCE }))).code).toBe("PLUGIN_MANIFEST_INVALID");
+    expect(kit.installer.list()).toEqual([]);
+  });
+
   it("**没启用过的同一个 id 重装:换上新清单,仍是 installed**", async () => {
     const kit = bench();
     await kit.installer.install({ source: SOURCE });

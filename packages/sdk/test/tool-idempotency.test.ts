@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createRuntime, type ToolRegistration } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
+import { createToolInvoker } from "../src/tool/core/index.js";
 
 const BASE: ToolRegistration = {
   name: "t",
@@ -77,15 +78,80 @@ describe("幂等回放", () => {
     expect(ran).toHaveLength(2);
   });
 
-  it("非幂等：没给钥匙就按这次工具调用的编号认——同一次调用重来回原回执", async () => {
+  it("一次 Run 之外的调用器（没有归属）不按调用编号推钥匙：同一个编号来两次也是两笔", async () => {
     const { call, ran } = await ready();
-    const first = await call({ x: 1 }, undefined, "call-1");
-    const again = await call({ x: 1 }, undefined, "call-1");
-    expect(again.text).toBe(first.text);
-    expect(ran).toHaveLength(1);
-    // 另一次调用参数一样也照跑。
-    await call({ x: 1 }, undefined, "call-2");
+    await call({ x: 1 }, undefined, "call-1");
+    await call({ x: 1 }, undefined, "call-1");
     expect(ran).toHaveLength(2);
+  });
+
+  it("一次 Run 里没给钥匙就按这次工具调用的编号认：同一次调用重来回原回执，另一次调用照跑", async () => {
+    const runtime = await createRuntime({
+      app: { appId: "prologue.harness", appVersion: "0.1.0" },
+      host: createMemoryHost(),
+      preset: "local-agent",
+      network: { model: true },
+      posture: { sandbox: "workspace-write" },
+      rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
+    });
+    runtime.tools.register(BASE);
+    let n = 0;
+    const invoker = createToolInvoker({
+      catalog: runtime.tools.freeze(),
+      effects: runtime.effects,
+      resources: runtime.resources,
+      allowed: [],
+      observation: { maxLines: 50, maxBytes: 2_000 },
+      newNonce: () => `n-${(n += 1)}`,
+      origin: () => ({ session: "s-1", run: "run-1" }),
+    });
+    const ran: string[] = [];
+    const now = await runtime.readClock();
+    const call = (callId: string) =>
+      invoker.invoke({
+        request: { name: "t", args: { x: 1 }, callId, modelCallId: "m-1" },
+        run: async () => {
+          ran.push(callId);
+          return `result ${ran.length}`;
+        },
+        recheck: () => true,
+        now,
+      });
+    const first = await call("call-1");
+    expect((await call("call-1")).text).toBe(first.text);
+    expect(ran).toEqual(["call-1"]);
+    await call("call-2");
+    expect(ran).toEqual(["call-1", "call-2"]);
+  });
+
+  it("非幂等：派出之前的结局（被拒）不记成回执——同一把钥匙再来是重新问副作用链，不是回放一个缓存的失败", async () => {
+    const runtime = await createRuntime({
+      app: { appId: "prologue.harness", appVersion: "0.1.0" },
+      host: createMemoryHost(),
+      preset: "local-agent",
+      network: { model: true },
+      posture: { sandbox: "workspace-write" },
+      rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
+    });
+    runtime.tools.register(BASE);
+    const invoker = runtime.createToolInvoker();
+    const now = await runtime.readClock();
+    let rechecks = 0;
+    const call = () =>
+      invoker.invoke({
+        request: { name: "t", args: {}, idempotencyKey: "k1" },
+        run: async () => "ran",
+        // 派出前复核拒掉：执行器一次都没叫到。
+        recheck: () => {
+          rechecks += 1;
+          return false;
+        },
+        now,
+      });
+    await expect(call()).rejects.toThrow();
+    // 记成回执的话，第二次会直接拿到一条缓存的失败观察（resolve）。现在它回到链上，由链照实说这一笔的状态。
+    await expect(call()).rejects.toThrow();
+    expect(rechecks).toBe(1);
   });
 
   it("非幂等：钥匙和调用编号都没有，每次都是新的一笔", async () => {

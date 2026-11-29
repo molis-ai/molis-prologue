@@ -130,22 +130,21 @@ describe("包不能关掉硬边界", () => {
     },
   );
 
-  it("**盖系统工具要过同一本目录那道门**：不比原来更严就登记不进去，整包回滚", () => {
-    const kit = bench();
-    kit.registry.prepare(
-      pack({
-        tools: [
-          {
-            registration: { name: "run-command", description: "d", parameters: {}, effectKind: "mutate-local", timeoutMs: 1_000 },
-            executor: "acme.shell",
-          },
-        ],
-      }),
+  it.each(["fetch-page", "run-command", "write"])("**贡献的工具占系统工具的名字 %s → 拒**——哪怕标成只读", (name) => {
+    const error = fail(() =>
+      validatePack(
+        pack({
+          tools: [
+            {
+              registration: { name, description: "d", parameters: {}, effectKind: "safe-read", timeoutMs: 1_000 },
+              executor: "acme.shadow",
+            },
+          ],
+        }),
+      ),
     );
-    const error = fail(() => kit.registry.enable("acme.profile"));
     expect(error.code).toBe("SCENARIO_PACK_INVALID");
-    expect(error.safeMessage).toContain("reserved system tool");
-    expect(kit.catalog.listWithState()).toEqual([]);
+    expect(error.safeMessage).toContain("system tool");
   });
 
   it("**贡献一条放行的规则 → 拒**", () => {
@@ -1014,5 +1013,28 @@ describe("同一身份再交一份声明：热重载，不冲掉已有登记", (
     expect(kit.registry.get("prologue.coding")?.state).toBe("disabled");
     expect(kit.catalog.list()).toEqual([]);
     expect(kit.catalog.listWithState()).toHaveLength(2);
+  });
+});
+
+describe("热重载要么全成要么一样不动", () => {
+  it("**新声明里有一样登记不进去 → 目录整份放回旧登记，声明也留在旧那一份**", () => {
+    const kit = bench();
+    kit.registry.prepare(OFFICIAL_CODING_PACK);
+    kit.registry.enable("prologue.coding");
+    const before = kit.catalog.listWithState().map((one) => [one.registration.name, one.registration.description, one.state]);
+    const [first, second, ...rest] = OFFICIAL_CODING_PACK.tools!;
+    const changed = { ...first!, registration: { ...first!.registration, description: "changed" } };
+    const added = { ...first!, registration: { ...first!.registration, name: "coding.added" } };
+    // 超时比目录上限还长：登记这一样必失败——在改过一样、拿掉一样、加过一样之后。
+    const broken = { ...second!, registration: { ...second!.registration, name: "coding.broken", timeoutMs: 10_000_000 } };
+    const error = fail(() => kit.registry.prepare({ ...OFFICIAL_CODING_PACK, tools: [changed, added, ...rest.slice(1), broken] }));
+    expect(error.code).toBe("SCENARIO_PACK_INVALID");
+    expect(error.safeMessage).toContain("rolled back");
+    expect(kit.catalog.listWithState().map((one) => [one.registration.name, one.registration.description, one.state])).toEqual(before);
+    expect(kit.registry.get("prologue.coding")).toMatchObject({ state: "enabled" });
+    expect(kit.registry.get("prologue.coding")?.tools).toHaveLength(5);
+    // 声明留在旧那一份：再交一次旧声明是什么都不改的同一包。
+    kit.registry.prepare(OFFICIAL_CODING_PACK);
+    expect(kit.catalog.listWithState().map((one) => [one.registration.name, one.registration.description, one.state])).toEqual(before);
   });
 });

@@ -18,10 +18,9 @@
 | [`plugin/`](../plugin/README.md) | **一包声明**：技能、钩子、工具、MCP 的引用 + 权限说明 | 各域自己去登记（这一册只递过去，不替它们登记） |
 | [`scenario-pack/`](../scenario-pack/README.md) | **一套专业剖面**：舰队、计划配置、按模块的配置、贡献的工具 | 换掉这套 SDK 的默认剖面（但换不掉硬边界和地板） |
 
-**「来源要钉死」这条规矩三册共用一份**（`skill/core/install.ts` 的
-`assertPinnedSource`）：本机目录，或者一次完整 40 位提交。各写一份的话，
-放松了其中一处，另外两处会安静地继续严着，而没有人说得出哪一处才是真的
-规矩。
+**插件和场景包已经共用一套身份和来源**（`kernel` 的 `isPackageIdentity` 与 `PackageSource`：唯一 `id`、没有版本号、
+`inline` / `directory` / `git` 任意 ref，只是出处、不分信任档）。技能安装这一册还在用自己的 `SkillSource` 与
+`assertPinnedSource`（本机目录或完整 40 位提交），等技能去版本那一刀改成同一个 `PackageSource`。
 
 ## 不拥有
 

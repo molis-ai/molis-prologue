@@ -7,6 +7,7 @@ export {
   type McpContribution,
   type PluginManifest,
   type PluginPermissions,
+  type PermissionSummary,
   type PolicyContribution,
   type SkillContribution,
   type ContributedTool,

@@ -3,6 +3,8 @@ export {
   createToolCatalog,
   DEFAULT_TOOL_LIMITS,
   overlayFrozenToolCatalog,
+  scopeFrozenToolCatalog,
+  type FrozenToolView,
   validateDynamicToolRegistrations,
   type FrozenToolCatalog,
   type ToolCatalog,

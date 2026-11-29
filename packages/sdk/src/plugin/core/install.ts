@@ -170,7 +170,10 @@ export function createPluginInstaller(deps: InstallDeps): PluginInstaller {
     }
   };
 
-  return {
+  /*
+   * 方法之间互相叫时叫的是 `installer`，不是 `this`：App 把方法解构出来单独传（`const { install } = installer`）也照样能用。
+   */
+  const installer: PluginInstaller = {
     async install(request): Promise<InstalledPlugin> {
       if (request.cancelled?.() === true) {
         // 开始之前就放弃：**一个字节都没取**，也没有半包要卸。
@@ -197,7 +200,7 @@ export function createPluginInstaller(deps: InstallDeps): PluginInstaller {
        * 换上新清单后按上次那几个执行器重新挂上。长期授权不归这里管，也就不动。
        */
       const wasEnabled = previous?.state === "enabled";
-      if (wasEnabled) await this.disable(id);
+      if (wasEnabled) await installer.disable(id);
       /*
        * 装完是 `installed`，**贡献一个都还没进各域**。
        *
@@ -211,7 +214,15 @@ export function createPluginInstaller(deps: InstallDeps): PluginInstaller {
         executors: previous?.executors ?? [],
       };
       held.set(id, entry);
-      return wasEnabled ? this.enable({ id, executors: entry.executors }) : view(id, entry);
+      if (!wasEnabled || previous === undefined) return view(id, entry);
+      try {
+        return await installer.enable({ id, executors: entry.executors });
+      } catch (error) {
+        // 新清单启用不起来：放回原来那一包，按原来那几个执行器重新挂上，再报这一次失败。
+        held.set(id, previous);
+        await installer.enable({ id, executors: previous.executors }).catch(() => undefined);
+        throw error;
+      }
     },
 
     async enable({ id, executors }): Promise<InstalledPlugin> {
@@ -295,9 +306,10 @@ export function createPluginInstaller(deps: InstallDeps): PluginInstaller {
         }
         entry.state = "installed";
         entry.bound = undefined;
-        out.push(await this.enable(one));
+        out.push(await installer.enable(one));
       }
       return Object.freeze(out);
     },
   };
+  return installer;
 }

@@ -381,7 +381,7 @@ export function createMcpLifecycle(currentTools: (connectionId: string) => reado
       const spec = currentTools(input.connection).find((tool) => tool.name === input.tool);
       if (spec === undefined) {
         throw createPrologueError(
-          "MCP_SHAPE_DRIFTED",
+          "TOOL_UNAVAILABLE",
           `"${input.tool}" is no longer offered by that MCP server; the call was not made.`,
         );
       }

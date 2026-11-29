@@ -4,22 +4,20 @@ import {
   stableStringify,
   type ExactRef,
 } from "../../kernel/core/index.js";
-import type { McpSnapshot, McpToolSpec } from "./connection.js";
+import type { McpSnapshot } from "./connection.js";
 import { mcpToolInputSchema } from "./input-schema.js";
 
 /**
  * 一次 MCP 调用的提案。
  *
  * 它**不自己执行**：调用方拿着它去走 Tool 目录和副作用链。这个模块
- * 的职责只有「快照内、形状没漂移、名字在允许集里」这三件事。
+ * 的职责只有「在快照里、名字在允许集里」这两件事；参数在派出那一刻按活会话里的形状核。
  * MCP 不另开后门。
  */
 export interface McpCallProposal {
   readonly connectionRef: ExactRef<"mcp-connection">;
   readonly toolName: string;
   readonly arguments: Readonly<Record<string, unknown>>;
-  /** 准备这次调用时，对方声明的形状指纹。 */
-  readonly shapeFingerprint: string;
 }
 
 /** 参数形状的指纹。**对方偷偷改了参数形状，这个值就变。** */
@@ -45,8 +43,7 @@ export function prepareMcpCall(input: {
       `"${input.toolName}" is not among the MCP tools selected for this run.`,
     );
   }
-  const spec = input.snapshot.tools.find((tool) => tool.name === input.toolName);
-  if (spec === undefined) {
+  if (!input.snapshot.tools.some((tool) => tool.name === input.toolName)) {
     throw createPrologueError(
       "TOOL_UNKNOWN",
       `"${input.toolName}" is not in this connection's frozen snapshot.`,
@@ -56,31 +53,7 @@ export function prepareMcpCall(input: {
     connectionRef: input.snapshot.connectionRef,
     toolName: input.toolName,
     arguments: input.arguments,
-    shapeFingerprint: spec.shapeFingerprint,
   };
-}
-
-/**
- * 派出之前复验形状。
- *
- * **漂移就失败，不将就。** 对方把一个必填参数改成了别的意思，而我们
- * 按旧形状把值填进去——那不是「兼容」，是拿旧理解去操作新接口。
- */
-export function assertShapeUnchanged(proposal: McpCallProposal, live: readonly McpToolSpec[]): void {
-  const spec = live.find((tool) => tool.name === proposal.toolName);
-  if (spec === undefined) {
-    throw createPrologueError(
-      "MCP_SHAPE_DRIFTED",
-      `"${proposal.toolName}" is no longer offered by that MCP server; the call was not made.`,
-    );
-  }
-  if (spec.shapeFingerprint !== proposal.shapeFingerprint) {
-    throw createPrologueError(
-      "MCP_SHAPE_DRIFTED",
-      `"${proposal.toolName}" changed its parameter shape after this call was prepared; ` +
-        "the call was not made.",
-    );
-  }
 }
 
 /**

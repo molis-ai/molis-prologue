@@ -253,6 +253,35 @@ export function overlayFrozenToolCatalog(
   });
 }
 
+/**
+ * 一次 Run 看目录的视野。目录只有一本，别的会话的包贡献的登记也在里面：
+ *
+ * - `visible`：这一跑看不看得见这个名字。看不见的当它不在，答不了这一跑的调用（同名的系统工具照常由系统登记答、
+ *   过它自己的门）。不给就是全看得见。
+ * - `pinned`：自己会话包里的登记**钉在绑包那一刻那一份**上——同一个包在别的会话里热重载过，目录里是新登记，
+ *   而这条会话手里还是绑包时的执行器；钉住之后登记和执行器出自同一份声明。目录里已经没有、或者停用着的，不变回来。
+ */
+export interface FrozenToolView {
+  readonly visible?: (name: string) => boolean;
+  readonly pinned?: readonly ToolRegistration[];
+}
+
+export function scopeFrozenToolCatalog(base: FrozenToolCatalog, view: FrozenToolView): FrozenToolCatalog {
+  const seen = (name: string): boolean => view.visible === undefined || view.visible(name);
+  const held = new Map(
+    (view.pinned ?? []).filter((one) => seen(one.name) && base.get(one.name) !== undefined).map((one) => [one.name, one] as const),
+  );
+  if (view.visible === undefined && held.size === 0) return base;
+  const all = base.list().filter((one) => seen(one.name)).map((one) => held.get(one.name) ?? one);
+  return Object.freeze({
+    limits: base.limits,
+    fingerprint: all.map((one) => `${one.name}:${shapeOf(one)}`).join("|"),
+    list: () => [...all],
+    get: (name: string) => (seen(name) ? held.get(name) ?? base.get(name) : undefined),
+    unavailable: (name: string) => (seen(name) ? base.unavailable(name) : undefined),
+  });
+}
+
 export function createToolCatalog(limits: ToolCatalogLimits = DEFAULT_TOOL_LIMITS): ToolCatalog {
   const held = new Map<string, ToolRegistration>();
   const disabled = new Set<string>();

@@ -611,7 +611,6 @@ export type {
   SkillManifest,
 } from "./skill/api/index.js";
 export {
-  assertShapeUnchanged,
   createMcpRegistry,
   fingerprintShape,
   redactMcpError,
@@ -695,6 +694,7 @@ export type {
   McpContribution,
   PluginManifest,
   PluginPermissions,
+  PermissionSummary,
   PolicyContribution,
   SkillContribution,
   ValidatedManifest,

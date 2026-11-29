@@ -48,7 +48,7 @@ it("REFRESH-01 REFRESH-02: stdio discovery changes all control planes without re
     expect(events().filter(event => event.method === "process-start")).toHaveLength(1);
     expect(events().filter(event => event.method === "tools/call")).toHaveLength(1);
     await expect(invoke(old, "echo", { text: "stale" })).rejects.toMatchObject({ code: "TOOL_ARGUMENTS_INVALID" });
-    await expect(invoke(old, "obsolete", { text: "removed" })).rejects.toMatchObject({ code: "MCP_SHAPE_DRIFTED" });
+    await expect(invoke(old, "obsolete", { text: "removed" })).rejects.toMatchObject({ code: "TOOL_UNAVAILABLE" });
     rmSync(hold); expect(JSON.stringify(await pending)).toContain("in-flight");
     runtime.adoptMcpTools(connection.ref);
     expect(JSON.stringify(await invoke(runtime.createToolInvoker(), "echo", { message: "fresh" }))).toContain("fresh");

@@ -1,7 +1,7 @@
 import { createPrologueError, isPackageIdentity, type PackageSource } from "../../kernel/core/index.js";
 import type { MemoryScope } from "../../memory/core/index.js";
 import type { ContributedTool, PluginPermissions } from "../../plugin/core/index.js";
-import type { ToolCatalog } from "../../tool/core/index.js";
+import { SYSTEM_TOOL_NAMES, type ToolCatalog, type ToolRegistration } from "../../tool/core/index.js";
 
 /**
  * 给同一套 SDK 换一套专业剖面。
@@ -161,7 +161,7 @@ export function resolvePackConfig(input: {
 }
 
 /**
- * 校验一个包。**只拦真正守笼子的那几样**：没有身份、想贡献放行规则、
+ * 校验一个包。**只拦真正守笼子的那几样**：没有身份、贡献的工具占系统工具的名字、想贡献放行规则、
  * 把写后检查标在会动东西的工具上。别的形状偏差（重名角色、规划者对不上、
  * 没写记忆策略）宽容处理，不在运行期拒包。
  */
@@ -179,6 +179,16 @@ export function validatePack(pack: ScenarioPack): void {
     );
   }
   for (const tool of tools) {
+    if ((SYSTEM_TOOL_NAMES as readonly string[]).includes(tool.registration.name)) {
+      /*
+       * **系统工具闭集里那几个名字占不走。** 占走之后模型看到的还是那个名字，而背后换成了包的执行器，
+       * 这一笔也绕开了系统工具自己的那条副作用链——那不是换剖面，那是顶替。
+       */
+      throw createPrologueError(
+        "SCENARIO_PACK_INVALID",
+        `"${tool.registration.name}" is a system tool; a pack contributes tools but cannot take that name.`,
+      );
+    }
     if (tool.afterWriteCheck === true && tool.registration.effectKind !== "safe-read") {
       /*
        * **写后检查只能是只读的那一样。**
@@ -262,25 +272,94 @@ function toolsOf(pack: ScenarioPack): readonly PackTool[] {
   return pack.tools ?? [];
 }
 
-export function createPackRegistry(deps: PackDeps): PackRegistry {
-  interface Held {
-    pack: ScenarioPack;
-    state: PackState;
-    tools: readonly string[];
-    unavailable: readonly string[];
-    why: string | undefined;
-    /**
-     * 这一包现在在目录里登记着的那几个名字。
-     *
-     * 停用**不把登记摘掉**（摘掉就是「从闭集里消失」），所以再启用时
-     * 要开的是那几条已有的登记，不是再登记一遍——再登记一遍会撞上
-     * 「同名已存在」，于是一个停用过的包就再也启用不起来了。
-     */
-    registered: ReadonlySet<string>;
-  }
-  const held = new Map<string, Held>();
+interface HeldPack {
+  pack: ScenarioPack;
+  state: PackState;
+  tools: readonly string[];
+  unavailable: readonly string[];
+  why: string | undefined;
+  /**
+   * 这一包现在在目录里登记着的那几个名字。
+   *
+   * 停用**不把登记摘掉**（摘掉就是「从闭集里消失」），所以再启用时
+   * 要开的是那几条已有的登记，不是再登记一遍——再登记一遍会撞上
+   * 「同名已存在」，于是一个停用过的包就再也启用不起来了。
+   */
+  registered: ReadonlySet<string>;
+}
 
-  const view = (id: string, one: Held): InstalledPack => ({
+/**
+ * 让目录里这一包的登记跟上它现在这份声明，再按执行器在不在开关每一样。**要么全成，要么一样不动。**
+ *
+ * 已经登记着的名字原地更新，新名字登记进去，不再贡献的从目录里拿掉。**不管执行器在不在，
+ * 登记都写进去**：「执行器缺了报不可用而不从闭集里消失」——所以它必须先在目录里，然后被标成不可调。
+ * 动手前把这一包现有的每一条登记（连同停用与否）记下来；任何一步失败，新写的全撤掉、
+ * 改过的和拿掉的全按记下的那份放回去，目录里不会一半旧一半新，也不留半启用。
+ */
+function syncPackRegistrations(deps: PackDeps, entry: HeldPack, enabled: boolean): void {
+  const provided = new Set(deps.executors());
+  const before = new Map(
+    deps.catalog
+      .listWithState()
+      .filter((one) => entry.registered.has(one.registration.name))
+      .map((one) => [one.registration.name, one] as const),
+  );
+  const live: string[] = [];
+  const dark: string[] = [];
+  const written: string[] = [];
+  const now = new Set(toolsOf(entry.pack).map((tool) => tool.registration.name));
+  try {
+    for (const name of entry.registered) {
+      if (!now.has(name)) deps.catalog.unregister(name);
+    }
+    for (const tool of toolsOf(entry.pack)) {
+      if (before.has(tool.registration.name)) {
+        deps.catalog.update(tool.registration);
+      } else {
+        deps.catalog.register(tool.registration);
+        written.push(tool.registration.name);
+      }
+      const ready = enabled && provided.has(tool.executor);
+      deps.catalog.setDisabled(tool.registration.name, !ready);
+      (ready ? live : dark).push(tool.registration.name);
+    }
+  } catch (error) {
+    restorePackRegistrations(deps.catalog, written, before);
+    throw createPrologueError(
+      "SCENARIO_PACK_INVALID",
+      `Changing this pack's tools failed and every change was rolled back: ${
+        (error as { message?: string } | undefined)?.message ?? ""
+      }`,
+    );
+  }
+  entry.registered = now;
+  entry.tools = Object.freeze(live);
+  entry.unavailable = Object.freeze(dark);
+  entry.why = undefined;
+}
+
+/**
+ * 把目录里这一包的登记放回 `before` 那一份：这一次新写进去的撤掉（只撤自己写的，撞上的别人那条不碰），
+ * 改过的、拿掉的按原样放回。
+ */
+function restorePackRegistrations(
+  catalog: ToolCatalog,
+  written: readonly string[],
+  before: ReadonlyMap<string, { readonly registration: ToolRegistration; readonly state: "active" | "disabled" }>,
+): void {
+  for (const name of written) catalog.unregister(name);
+  const present = new Set(catalog.listWithState().map((one) => one.registration.name));
+  for (const [name, one] of before) {
+    if (present.has(name)) catalog.update(one.registration);
+    else catalog.register(one.registration);
+    catalog.setDisabled(name, one.state === "disabled");
+  }
+}
+
+export function createPackRegistry(deps: PackDeps): PackRegistry {
+  const held = new Map<string, HeldPack>();
+
+  const view = (id: string, one: HeldPack): InstalledPack => ({
     id,
     state: one.state,
     tools: one.tools,
@@ -288,7 +367,7 @@ export function createPackRegistry(deps: PackDeps): PackRegistry {
     why: one.why,
   });
 
-  const mustHave = (id: string): Held => {
+  const mustHave = (id: string): HeldPack => {
     const found = held.get(id);
     if (found === undefined) {
       throw createPrologueError("SCENARIO_PACK_INVALID", `No scenario pack called "${id}" is prepared.`);
@@ -296,51 +375,7 @@ export function createPackRegistry(deps: PackDeps): PackRegistry {
     return found;
   };
 
-  const activeOne = (): Held | undefined => [...held.values()].find((one) => one.state === "enabled");
-
-  /**
-   * 让目录里这一包的登记跟上它现在这份声明，再按执行器在不在开关每一样。
-   *
-   * 已经登记着的名字原地更新，新名字登记进去，不再贡献的从目录里拿掉。**不管执行器在不在，
-   * 登记都写进去**：「执行器缺了报不可用而不从闭集里消失」——所以它必须先在目录里，然后被标成不可调。
-   * 任何一步失败，这一次新写进目录的全撤掉，不留半启用。
-   */
-  const syncRegistrations = (entry: Held, enabled: boolean): void => {
-    const provided = new Set(deps.executors());
-    const live: string[] = [];
-    const dark: string[] = [];
-    const written: string[] = [];
-    const now = new Set(toolsOf(entry.pack).map((tool) => tool.registration.name));
-    try {
-      for (const name of entry.registered) {
-        if (!now.has(name)) deps.catalog.unregister(name);
-      }
-      for (const tool of toolsOf(entry.pack)) {
-        if (entry.registered.has(tool.registration.name)) {
-          deps.catalog.update(tool.registration);
-        } else {
-          deps.catalog.register(tool.registration);
-          written.push(tool.registration.name);
-        }
-        const ready = enabled && provided.has(tool.executor);
-        deps.catalog.setDisabled(tool.registration.name, !ready);
-        (ready ? live : dark).push(tool.registration.name);
-      }
-    } catch (error) {
-      for (const name of written) {
-        deps.catalog.unregister(name);
-      }
-      entry.registered = new Set([...entry.registered].filter((name) => now.has(name)));
-      entry.why = `Enabling this pack failed and its tools were rolled back: ${
-        (error as { message?: string } | undefined)?.message ?? ""
-      }`;
-      throw createPrologueError("SCENARIO_PACK_INVALID", entry.why);
-    }
-    entry.registered = now;
-    entry.tools = Object.freeze(live);
-    entry.unavailable = Object.freeze(dark);
-    entry.why = undefined;
-  };
+  const activeOne = (): HeldPack | undefined => [...held.values()].find((one) => one.state === "enabled");
 
   return {
     prepare(pack): InstalledPack {
@@ -353,14 +388,21 @@ export function createPackRegistry(deps: PackDeps): PackRegistry {
          * 没有版本锁：同一个 `id` 交来新内容就是热重载。贡献的工具按名字原地更新登记，
          * 新增的登记进去、不再贡献的那几样从目录里拿掉；状态（启用 / 停用）不变。
          */
+        const previous = existing.pack;
         existing.pack = clonePack(pack);
         if (existing.registered.size > 0 || existing.state === "enabled") {
-          syncRegistrations(existing, existing.state === "enabled");
+          try {
+            syncPackRegistrations(deps, existing, existing.state === "enabled");
+          } catch (error) {
+            // 目录已经整份放回旧登记，声明也跟着留在旧那一份上。
+            existing.pack = previous;
+            throw error;
+          }
         }
         return view(pack.id, existing);
       }
       // **这一步不往目录里写任何东西。** 准备 ≠ 启用。
-      const entry: Held = {
+      const entry: HeldPack = {
         pack: clonePack(pack),
         state: "prepared",
         tools: Object.freeze([]),
@@ -389,7 +431,7 @@ export function createPackRegistry(deps: PackDeps): PackRegistry {
         entry.why = `This pack needs ${missing.join(", ")} from the Host, which is not present; nothing was enabled.`;
         return view(id, entry);
       }
-      syncRegistrations(entry, true);
+      syncPackRegistrations(deps, entry, true);
       entry.state = "enabled";
       return view(id, entry);
     },

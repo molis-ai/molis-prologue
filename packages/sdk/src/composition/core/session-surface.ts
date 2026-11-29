@@ -92,6 +92,8 @@ interface SessionSurfaceDeps {
   readonly toolLimits: ToolCatalogLimits;
   /** App 在装配时给的：重开记着包身份的会话时，按 `packId` 还原那一包和执行器。不给就不还原。 */
   readonly packResolver?: PackResolver;
+  /** 还原没成时记一笔诊断（Runtime 自己的失败记录与审计出口）。不改打开的结果。 */
+  readonly notePackRestoreFailed: (detail: string, code?: string) => void;
 }
 
 type PackBindOptions = Pick<Parameters<typeof bindSessionPack>[0], "executors" | "parameterBranches">;
@@ -120,9 +122,19 @@ async function restoreSessionPack(deps: SessionSurfaceDeps, ref: ExactRef<"sessi
   if (packId === undefined) return;
   try {
     const resolved = await deps.packResolver(packId);
-    if (resolved !== undefined) deps.sessionPacks.set(ref.id, bindPackOn(deps, resolved.pack, resolved));
-  } catch {
-    // 还原失败只是这一次不带包，不是打不开。
+    if (resolved === undefined) return;
+    if (resolved.pack.id !== packId) {
+      // 交回的不是记着的那一包：不绑，免得会话悄悄换了一套剖面。
+      deps.notePackRestoreFailed(`The pack resolver returned a different pack for "${packId}"; the session opened without a pack.`);
+      return;
+    }
+    deps.sessionPacks.set(ref.id, bindPackOn(deps, resolved.pack, resolved));
+  } catch (error) {
+    // 还原失败只是这一次不带包，不是打不开；但要留一笔，不悄悄吞掉。
+    deps.notePackRestoreFailed(
+      `The pack "${packId}" could not be restored; the session opened without a pack.`,
+      (error as { code?: unknown } | undefined)?.code as string | undefined,
+    );
   }
 }
 

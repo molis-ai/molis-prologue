@@ -1,6 +1,6 @@
 import { createPrologueError, isPackageIdentity } from "../../kernel/core/index.js";
-import type { ToolRegistration } from "../../tool/core/index.js";
-import { assertScope, type SurfaceKind } from "../../effect-policy/core/index.js";
+import { SYSTEM_TOOL_NAMES, type ToolRegistration } from "../../tool/core/index.js";
+import { assertScope, type EffectKind, type SurfaceKind } from "../../effect-policy/core/index.js";
 
 /**
  * 一包声明。**没有独立执行权。**
@@ -106,13 +106,27 @@ export interface ValidatedManifest {
 /**
  * 校验一份清单。
  *
- * **只拦守笼子的那几样**：没有身份、想贡献放行规则、界面范围写成了带查询串的东西
- * （那会把令牌摆进安装摘要）。别的形状偏差不在运行期拒装：重名工具撞的是同一本目录，
- * 执行器没人提供就是那一样不可用。
+ * **只拦守笼子的那几样**：没有身份、贡献的工具占系统工具的名字、想贡献放行规则、界面范围写成了
+ * 带查询串的东西（那会把令牌摆进安装摘要）。别的形状偏差不在运行期拒装：执行器没人提供就是那一样不可用。
  */
 export function validateManifest(input: PluginManifest): ValidatedManifest {
   if (!isPackageIdentity(input.id)) {
     throw createPrologueError("PLUGIN_MANIFEST_INVALID", "A plugin needs a non-empty id.");
+  }
+
+  for (const one of input.tools ?? []) {
+    if ((SYSTEM_TOOL_NAMES as readonly string[]).includes(one.registration.name)) {
+      /*
+       * **系统工具闭集里那几个名字占不走。**
+       *
+       * 占走之后，模型看到的还是那个名字，而背后换成了插件的执行器——那不是「扩展」，是顶替，
+       * 而且这一笔会绕过系统工具自己的那条副作用链。别的插件、场景包贡献的同名非系统工具不在此列。
+       */
+      throw createPrologueError(
+        "PLUGIN_MANIFEST_INVALID",
+        `"${one.registration.name}" is a system tool; a plugin can add tools but cannot take that name.`,
+      );
+    }
   }
 
   for (const rule of input.rules ?? []) {
@@ -155,14 +169,26 @@ export function validateManifest(input: PluginManifest): ValidatedManifest {
  * 「装上等于扩展信任边界」这句话要有个能看的东西才成立——安装那一刻
  * 人看到的就是这一份。
  */
+/**
+ * 安装那一刻摆到人面前的那一份。比 `PluginPermissions` 多一栏：贡献的工具**各会造成哪一类副作用**——
+ * App 征求同意时才说得出「这一样会往外写」，而不是只列一串名字。
+ */
+export interface PermissionSummary extends Required<PluginPermissions> {
+  readonly contributedTools: readonly { readonly name: string; readonly effectKind: EffectKind }[];
+}
+
 export function permissionUnion(
   manifests: readonly PluginManifest[],
-): Required<PluginPermissions> {
+): PermissionSummary {
   const tools = new Set<string>();
   const network = new Set<string>();
   const paths = new Set<string>();
   const surfaces = new Set<string>();
+  const contributed = new Map<string, EffectKind>();
   for (const one of manifests) {
+    for (const tool of one.tools ?? []) {
+      contributed.set(tool.registration.name, tool.registration.effectKind);
+    }
     /*
      * 自己贡献的工具和 MCP 的出网目标**自动并进来**：作者不必再抄一遍，
      * 摘要也不会因为漏抄而少说一样。
@@ -189,6 +215,11 @@ export function permissionUnion(
     }
   }
   return {
+    contributedTools: Object.freeze(
+      [...contributed.entries()]
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([name, effectKind]) => Object.freeze({ name, effectKind })),
+    ),
     tools: Object.freeze([...tools].sort()),
     network: Object.freeze([...network].sort()),
     surfaces: Object.freeze(

@@ -342,10 +342,10 @@ export function createToolInvoker(input: {
    */
   readonly observation: ObservationLimits;
   /**
-   * 每次调用的一次性号。**`none` 档的工具靠它区分两次调用。**
+   * 每次调用的一次性号。**没有钥匙的非幂等调用靠它区分两次调用。**
    *
-   * 不给的话，两个参数一样的 `none` 工具会算出同一个指纹，于是第二次
-   * 撞上派出栅栏——而 `none` 的意思恰恰是「每次都是新的一笔」。
+   * 不给的话，两个参数一样的非幂等调用会算出同一个指纹，于是第二次
+   * 撞上派出栅栏——而非幂等的意思恰恰是「每次都是新的一笔」。
    */
   readonly newNonce: () => string;
   /**
@@ -593,18 +593,12 @@ export function createToolInvoker(input: {
     }
 
     /*
-     * 幂等回放**按声明**分：
-     *
-     * - `idempotent: true`：同参数同结果，回放是白拿的。
-     * - 其余：按钥匙回放——调用方给的 `idempotencyKey`，没给就是这次工具调用的编号。
-     *   同一次调用重来回原回执；别的调用参数一样也是新的一笔。
-     *
-     * 只按参数认的话，非幂等的工具连第二次都调不了：两次参数一样
-     * 就算出同一个指纹，于是第二次撞派出栅栏。
+     * 幂等回放**按声明**分（见 `replayKeyFor`）。只按参数认的话，非幂等的工具连第二次都调不了：
+     * 两次参数一样就算出同一个指纹，于是第二次撞派出栅栏。
      */
-    // 默认钥匙按这一跑划界：调用编号只在一次模型回复里唯一，跨跑会重。
     const runId = input.origin?.()?.run;
     const replayKey = replayKeyFor(registration, request, runId);
+    const runOnce = trackedRunner(run);
     if (replayKey !== undefined) {
       const held = replayed.get(replayKey);
       if (held !== undefined) {
@@ -803,7 +797,7 @@ export function createToolInvoker(input: {
           );
         }
         body = await deadline.race(
-          run({
+          runOnce({
             registration,
             args,
             ...(request.callId === undefined ? {} : { callId: request.callId }),
@@ -832,7 +826,7 @@ export function createToolInvoker(input: {
           ...(onAwaiting === undefined ? {} : { awaitApproval: waitForApproval }),
         };
         if (toolRestrict === "ask") markOwnerToolAsk(gate);
-        body = await deadline.race(run({ registration, args, gate, abort, waitForInput, afterDispatch, ...(request.callId === undefined ? {} : { callId: request.callId }) }));
+        body = await deadline.race(runOnce({ registration, args, gate, abort, waitForInput, afterDispatch, ...(request.callId === undefined ? {} : { callId: request.callId }) }));
       } else {
         let effect = await input.effects.prepare(proposalFor(args), now, restrict);
         if (effect.state === "awaiting-approval" && onAwaiting !== undefined) {
@@ -841,7 +835,7 @@ export function createToolInvoker(input: {
         await input.effects.dispatch(effect.ref, {
           recheck,
           run: async () => {
-            body = await deadline.race(run({ registration, args, abort, waitForInput, afterDispatch, ...(request.callId === undefined ? {} : { callId: request.callId }) }));
+            body = await deadline.race(runOnce({ registration, args, abort, waitForInput, afterDispatch, ...(request.callId === undefined ? {} : { callId: request.callId }) }));
           },
         });
       }
@@ -858,7 +852,7 @@ export function createToolInvoker(input: {
        * 不记的话，同一把钥匙再来一次会真的再跑一遍——而调用方明说
        * 的是「这是同一次」，不是「再来一次」。
        */
-      if (replayKey !== undefined) {
+      if (replayKey !== undefined && (registration.idempotent === true || runOnce.reached())) {
         replayed.set(replayKey, failedObservation(request, error));
       }
       // **成功或失败之后钩子必响。** 只在成功那条路上响，等于让
@@ -1019,21 +1013,18 @@ function neverDispatched(request: ToolCallRequest): ToolObservation {
 }
 
 /**
- * 非幂等调用的钥匙：调用方给的 `idempotencyKey`，没给就是**这次工具调用的编号**——这一跑 + 模型调用编号 +
- * 工具调用编号。工具调用编号只在一次模型回复里唯一（服务商没给 id 时是适配器补的次序号，同一跑里会重），
- * 所以少了模型调用编号就不拿它当钥匙：没有钥匙就每次都是新的一笔，宁可多跑一次也不把另一笔当成这一笔。
+ * 非幂等调用的钥匙：调用方给的 `idempotencyKey`，没给就是这一跑 + 模型调用编号 + 工具调用编号（后者跨跑、甚至同一跑里会重）。
+ * 少了哪一样就没有钥匙、每次都是新的一笔；一次 Run 之外的调用器（没有归属）因此从不推钥匙。
  */
 function idempotencyKeyOf(request: ToolCallRequest, run: string | undefined): string | undefined {
   if (request.idempotencyKey !== undefined) return request.idempotencyKey;
-  if (!request.callId || !request.modelCallId) return undefined;
+  if (!request.callId || !request.modelCallId || run === undefined) return undefined;
   return `call:${run ?? ""}:${request.modelCallId}:${request.callId}`;
 }
 
 /**
- * 这次调用的回放键。`undefined` = **不回放**。
- *
- * `idempotent: true` 按参数：同参数同结果，回放是白拿的。
- * 其余按钥匙：同一次调用（或调用方明说的同一次）重来回原回执；没有钥匙就不回放。
+ * 这次调用的回放键（`undefined` = 不回放）：`idempotent: true` 按参数；其余按钥匙，同一次调用重来回原回执。
+ * 非幂等的调用只把叫到执行器之后的终态记成回执（`trackedRunner`），被拒、被取消、还在等人的不回放。
  */
 function replayKeyFor(
   registration: ToolRegistration,
@@ -1045,4 +1036,13 @@ function replayKeyFor(
   }
   const key = idempotencyKeyOf(request, run);
   return key === undefined ? undefined : `${registration.name}:key:${key}`;
+}
+
+/** 包一层执行器，记下它到底被叫到了没有。 */
+function trackedRunner(run: ToolRunner): ToolRunner & { readonly reached: () => boolean } {
+  let reached = false;
+  return Object.assign((callInput: Parameters<ToolRunner>[0]) => {
+    reached = true;
+    return run(callInput);
+  }, { reached: () => reached });
 }
