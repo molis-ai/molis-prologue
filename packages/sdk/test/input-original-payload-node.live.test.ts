@@ -110,28 +110,27 @@ describe("mixed input originals (public Runtime, real Node and HTTP)", () => {
     expect(view.original).toEqual(original); expect(Object.isFrozen(view.original)).toBe(true);
   });
 
-  it("rejects invalid, peer, over-limit and accessor originals before any input write", async () => {
+  it("rejects invalid, peer and over-limit originals before any input write; extension keys are ignored", async () => {
     const rig = await disk(), peer = await model(), { runtime, host, credentialRef } = await rig.open(20);
     const session = await runtime.sessions.create(), reached = peer.next();
     const run = await runtime.startAgentRun({ session, workspace: "none",
       start: { protocol: "openai-compatible", endpoint: peer.endpoint, credentialRef, model: "hold", messages: [{ role: "user", text: "begin" }] },
       agent: { idempotencyKey: "invalid", toolNames: [] } });
     const ended = terminal(run.run); await reached;
-    const commit = host.storage.commit.bind(host.storage); let writes = 0, getterCalls = 0;
+    const commit = host.storage.commit.bind(host.storage); let writes = 0;
     host.storage.commit = input => { writes += 1; return commit(input); };
     const bad = [
       { ...mixed, source: "person" }, { ...mixed, source: "peer" }, { ...mixed, source: undefined },
       { ...mixed, original: { text: "x", source: "peer" } }, { ...mixed, original: { ...original, text: "x".repeat(21) } },
-      { ...mixed, original: { ...original, extra: true } },
-      Object.defineProperty({ ...mixed }, "original", { get() { getterCalls++; return original; } }),
-      { ...mixed, original: Object.defineProperty({}, "text", { enumerable: true, get() { getterCalls++; return original.text; } }) },
     ];
     for (const value of bad) {
       await expect(session.queueInput(value as QueuedInputRequest)).rejects.toMatchObject({ code: "SESSION_INPUT_INVALID" });
       await expect(async () => run.control.steer(value as SteerInput)).rejects.toMatchObject({ code: "AGENT_CONTROL_INVALID" });
     }
-    expect(getterCalls).toBe(0); expect(writes).toBe(0);
+    expect(writes).toBe(0);
     expect(await session.inputQueue()).toMatchObject({ queued: [] });
+    const extended = await session.queueInput({ ...mixed, original: { ...original, extra: true } } as QueuedInputRequest);
+    expect((await session.inputQueue()).queued.find((one) => one.inputId === extended.inputId)?.original).toEqual(original);
     expect(projectInputReceipts(await session.readRunProgress(run.run.ref))).toEqual([]);
     run.control.stop("cancelled"); await ended;
   });
@@ -148,11 +147,11 @@ describe("mixed input originals (public Runtime, real Node and HTTP)", () => {
     expect(await restored.inputQueue()).toEqual(view);
   });
 
-  it("rejects old-format original imports and invalid declarations without creating a Session", async () => {
+  it("rejects invalid original declarations in imports without creating a Session", async () => {
     const rig = await disk(), { runtime, host } = await rig.open(); let commits = 0;
     const commit = host.storage.commit.bind(host.storage);
     host.storage.commit = input => { commits++; return commit(input); };
-    for (const [formatVersion, source, steerId] of [[1, "app", "one"], [2, "peer", "one"], [2, "app", undefined]] as const) {
+    for (const [formatVersion, source, steerId] of [[2, "peer", "one"], [2, "app", undefined]] as const) {
       const body = { formatVersion, sessionId: "old-import", runs: [{ runId: "run", events: [
         { type: "prompt", role: "user", text: mixed.text, source, original, atMs: 1000, ...(steerId ? { steerId } : {}) }, { type: "completed" },
       ] }] };

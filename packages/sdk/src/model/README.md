@@ -24,6 +24,10 @@
 
 `prompt.injection` 只关联原 Envelope；必须是 user 线路上的 peer 数据。事件形状不授予消费权，归属、原正文和原子消费由 Session 原进度写入口核验。
 
+结构化四档 `none | native | local | auto`：`none` 忽略 `schema`；`auto` 协议支持原生就走原生、否则本地校验；`native` 在不支持的协议上发出前失败；OpenAI 兼容线 `strict` 默认 `false`（`StructuredRequest.strict` 打开）。`JsonSchema` 是标准 JSON Schema：本地只验 `type` / `properties` / `required` / `items` / `enum` / `anyOf` 与界限，其余关键字原样透传、本地跳过；没声明的属性不算违规；发出前只拒不是对象或嵌套超过 64 层的 schema。`local` 档先剥整份 ```` ```json ```` 围栏。
+
+持久化事件读回（`isModelEvent`）宽容忽略未知扩展键，只核声明字段；输入快照（`snapshotInput`）接受任意对象，`key` / `about` 仍须是一个寻址片段（`key` 是幂等地址，落盘读回按同一条规则核），`original` 上的未知键忽略。
+
 `decodeJsonOutput` 只解码 JSON 语法；围栏容忍由调用方显式选择。它返回可区分的成功/失败，不能代替 schema 或领域校验。Function 和 Model 使用同一格式解码入口，外部领域校验继续由 Function validators 或消费 App 执行。
 
 普通 Session Run 在发布 completed 前执行所声明的结构校验；失败保持本次已发生的用量，终态为 failed，不自动纠正或重试。schema 档位与约束由 App 按次传入，领域有效性不属于 Model。详见 [有界结果合同](../../../../docs/slices/bounded-run-results.md)。
