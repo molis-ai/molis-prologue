@@ -1,7 +1,5 @@
 import {
   createPrologueError,
-  decodeBase64,
-  errorFromUnknown,
   takeSecretBytes,
   validateClockReading,
   validateExactRef,
@@ -11,11 +9,11 @@ import {
 import {
   HOST_CAPABILITIES,
   HOST_PROTOCOL_MAJOR,
-  MAX_RESPONSE_CONTENT_TYPE_CHARS,
-  MAX_RESPONSE_SESSION_ID_CHARS,
 } from "../core/index.js";
 import type { NetworkAllowance } from "../core/index.js";
 import { TauriStorage } from "./tauri-storage.js";
+import { call, ipc } from "./tauri-ipc.js";
+import { createTauriModelDispatch } from "./tauri-model-network.js";
 import type {
   CommandReceipt,
   BackgroundOutput,
@@ -34,38 +32,14 @@ import type {
   HostHandshakeRequest,
   Lease,
   LeaseRecord,
-  ModelNetworkExecuteOutcome,
   DispatchPermit,
   DispatchReceipt,
   ModelNetworkHandle,
   ModelNetworkInspect,
   ModelNetworkPrepareInput,
-  ModelNetworkResponseInfo,
   PrologueHost,
   WorkspaceGrant,
 } from "../core/index.js";
-
-const PLUGIN = "plugin:prologue-host-tauri";
-
-interface TauriIpc {
-  invoke(command: string, args?: Record<string, unknown>): Promise<unknown>;
-  Channel: new () => { onmessage: ((message: unknown) => void) | null };
-}
-
-async function ipc(): Promise<TauriIpc> {
-  const internals = (globalThis as { __TAURI_INTERNALS__?: { invoke?: unknown } }).__TAURI_INTERNALS__;
-  if (internals?.invoke === undefined) {
-    throw createPrologueError(
-      "HOST_TRANSPORT_UNAVAILABLE",
-      "Tauri Host is not available. This build must run inside the desktop window, not a browser tab.",
-    );
-  }
-  const mod = (await import("@tauri-apps/api/core")) as {
-    invoke: TauriIpc["invoke"];
-    Channel: TauriIpc["Channel"];
-  };
-  return { invoke: mod.invoke, Channel: mod.Channel };
-}
 
 export function createTauriHost(): PrologueHost {
   return {
@@ -145,12 +119,7 @@ export function createTauriHost(): PrologueHost {
       });
       return readHandle(raw);
     },
-    async executeModelNetwork(input): Promise<ModelNetworkExecuteOutcome> {
-      return executeTauriModelNetwork(ipc, input);
-    },
-    async cancelModelNetwork(handle: ModelNetworkHandle): Promise<void> {
-      await call("model_network_cancel", { handle });
-    },
+    ...createTauriModelDispatch(ipc),
     async inspectModelNetwork(handle: ModelNetworkHandle): Promise<ModelNetworkInspect> {
       const raw = await call("model_network_inspect", { handle });
       if (typeof raw !== "object" || raw === null) {
@@ -514,253 +483,6 @@ export function createTauriHost(): PrologueHost {
   };
 }
 
-/**
- * 帧和 invoke 走两条 IPC。只等 invoke 会在排队的帧还没到时关掉解析器；
- * 只等 finished 会在原生还没返回时提前报成功。两边到齐且一致才返回。
- */
-async function executeTauriModelNetwork(
-  connect: () => Promise<TauriIpc>,
-  input: Parameters<PrologueHost["executeModelNetwork"]>[0],
-): Promise<ModelNetworkExecuteOutcome> {
-  // 最后一道围栏在 JS 侧、过线前跑：先等异步复核，再在发起 IPC 的同一拍同步跑围栏（取消 / 撤权落在其前就一个字节不发）。
-  // 原生侧重定向不回 JS 复核；SSRF / 地址硬边界仍由 Rust 逐跳强制。
-  const fence = input.beforeDispatch === undefined ? undefined : await input.beforeDispatch();
-  if (input.beforeDispatch !== undefined && typeof fence !== "function") throw createPrologueError("HOST_RESPONSE_INVALID", "The final dispatch authorization did not return a fence.");
-  const api = await connect();
-  const onFrame = new api.Channel();
-  const wantResponse = input.onResponse !== undefined;
-  /*
-   * 要字节的时候原生那侧改送 `bytes` 帧。
-   *
-   * **走 base64 而不是数字数组**：这条 IPC 是 JSON 的，一份一兆的音频
-   * 编成 `[137,80,...]` 是四兆多，base64 是一点四兆。
-   */
-  const wantBytes = input.onBytes !== undefined;
-  const deliverBytes = input.onBytes;
-  const deliverResponse = input.onResponse;
-
-  type Gate =
-    | { readonly kind: "unset" }
-    | { readonly kind: "outcome"; readonly value: ModelNetworkExecuteOutcome }
-    | { readonly kind: "error"; readonly error: unknown };
-
-  let invokeGate: Gate = { kind: "unset" };
-  let markerGate: Gate = { kind: "unset" };
-  let settled = false;
-  let suppress = false;
-  let sawResponse = false;
-  let sawChunk = false;
-  let sawFinished = false;
-
-  let finish!: (result: Promise<ModelNetworkExecuteOutcome>) => void;
-  const done = new Promise<ModelNetworkExecuteOutcome>((resolve, reject) => {
-    finish = (result) => {
-      void result.then(resolve, reject);
-    };
-  });
-
-  const close = (): void => {
-    suppress = true;
-    onFrame.onmessage = () => undefined;
-  };
-
-  const settle = (): void => {
-    if (settled) {
-      return;
-    }
-    if (invokeGate.kind === "error") {
-      settled = true;
-      close();
-      finish(Promise.reject(errorFromUnknown(invokeGate.error)));
-      return;
-    }
-    if (markerGate.kind === "error") {
-      settled = true;
-      close();
-      finish(Promise.reject(errorFromUnknown(markerGate.error)));
-      return;
-    }
-    if (invokeGate.kind === "outcome" && markerGate.kind === "outcome") {
-      settled = true;
-      close();
-      if (invokeGate.value !== markerGate.value) {
-        finish(
-          Promise.reject(
-            createPrologueError(
-              "HOST_RESPONSE_INVALID",
-              "Host execute outcome did not match the stream marker.",
-            ),
-          ),
-        );
-        return;
-      }
-      finish(Promise.resolve(invokeGate.value));
-    }
-  };
-
-  const failTransport = (error: unknown): void => {
-    if (suppress || settled || markerGate.kind !== "unset") {
-      close();
-      return;
-    }
-    markerGate = { kind: "error", error };
-    settle();
-  };
-
-  const deliver = (raw: unknown): void => {
-    if (suppress || settled) {
-      return;
-    }
-    if (sawFinished) {
-      return;
-    }
-    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
-      throw createPrologueError("HOST_RESPONSE_INVALID", "Host stream message was not an object.");
-    }
-    const type = (raw as { type?: unknown }).type;
-    if (type === "response") {
-      if (!wantResponse || deliverResponse === undefined) {
-        throw createPrologueError(
-          "HOST_RESPONSE_INVALID",
-          "Host sent response metadata that was not requested.",
-        );
-      }
-      if (sawResponse || sawChunk || sawFinished) {
-        throw createPrologueError(
-          "HOST_RESPONSE_INVALID",
-          "Host sent response metadata out of order.",
-        );
-      }
-      sawResponse = true;
-      deliverResponse(readNetworkResponse((raw as { info?: unknown }).info));
-      return;
-    }
-    if (type === "chunk" || type === "bytes") {
-      if (wantResponse && !sawResponse) {
-        throw createPrologueError(
-          "HOST_RESPONSE_INVALID",
-          "Host sent a body chunk before response metadata.",
-        );
-      }
-      if ((type === "bytes") !== wantBytes) {
-        /*
-         * **要的和给的对不上就当场失败。**
-         *
-         * 悄悄把字节解成文本，或者把文本编回字节，都能跑下去——然后在
-         * 播放那一步或者解析那一步坏掉，而那时已经离这儿很远了。
-         */
-        throw createPrologueError(
-          "HOST_RESPONSE_INVALID",
-          wantBytes
-            ? "Host sent a text chunk for a request that asked for bytes."
-            : "Host sent a byte chunk for a request that asked for text.",
-        );
-      }
-      if (type === "bytes") {
-        const encoded = (raw as { base64?: unknown }).base64;
-        if (typeof encoded !== "string" || deliverBytes === undefined) {
-          throw createPrologueError("HOST_RESPONSE_INVALID", "Host stream chunk was invalid.");
-        }
-        sawChunk = true;
-        // 空块直接交出去。**不为它加一道判断**——一道永远不改变结果的
-        // 判断和没有它是同一件事，而下游攒字节的那一段本来就受得了。
-        deliverBytes(decodeBase64(encoded));
-        return;
-      }
-      const text = (raw as { text?: unknown }).text;
-      if (typeof text !== "string") {
-        throw createPrologueError("HOST_RESPONSE_INVALID", "Host stream chunk was invalid.");
-      }
-      sawChunk = true;
-      if (text.length > 0) {
-        input.onFrame(text);
-      }
-      return;
-    }
-    if (type === "finished") {
-      const outcome = (raw as { outcome?: unknown }).outcome;
-      if (outcome !== "completed" && outcome !== "cancelled") {
-        throw createPrologueError("HOST_RESPONSE_INVALID", "Host stream marker was invalid.");
-      }
-      if (outcome === "completed" && wantResponse && !sawResponse) {
-        throw createPrologueError(
-          "HOST_RESPONSE_INVALID",
-          "Host completed the stream without response metadata.",
-        );
-      }
-      sawFinished = true;
-      markerGate = { kind: "outcome", value: outcome };
-      settle();
-      return;
-    }
-    throw createPrologueError("HOST_RESPONSE_INVALID", "Host sent an unknown stream message.");
-  };
-
-  onFrame.onmessage = (raw: unknown) => {
-    try {
-      deliver(raw);
-    } catch (error) {
-      failTransport(error);
-    }
-  };
-
-  const checked: unknown = fence?.(); // 同一拍：围栏过了才发起 IPC，中间没有 await。
-  if (checked !== null && typeof checked === "object" && "then" in checked && typeof checked.then === "function") {
-    void Promise.resolve(checked).catch(() => undefined);
-    throw createPrologueError("HOST_RESPONSE_INVALID", "The final dispatch fence must complete synchronously.");
-  }
-  let invokePromise: Promise<unknown>;
-  try {
-    invokePromise = api.invoke(`${PLUGIN}|model_network_execute`, {
-      handle: input.handle,
-      onFrame,
-      withResponse: wantResponse,
-      // 要不要字节**跟着这一次的调用走**，不存在准备那一步：存两处就有
-      // 两处会对不上，而对不上的那一次是静默的。
-      binary: wantBytes,
-    });
-  } catch (error) {
-    invokeGate = { kind: "error", error };
-    settle();
-    return done;
-  }
-
-  void invokePromise.then(
-    (raw) => {
-      if (settled) {
-        return;
-      }
-      if (raw === "completed" || raw === "cancelled") {
-        invokeGate = { kind: "outcome", value: raw };
-      } else {
-        invokeGate = {
-          kind: "error",
-          error: createPrologueError("HOST_RESPONSE_INVALID", "Host returned an unknown execute outcome."),
-        };
-      }
-      settle();
-    },
-    (error: unknown) => {
-      if (settled) {
-        return;
-      }
-      invokeGate = { kind: "error", error };
-      settle();
-    },
-  );
-
-  return done;
-}
-
-async function call(name: string, args: Record<string, unknown>): Promise<unknown> {
-  try {
-    const api = await ipc();
-    return await api.invoke(`${PLUGIN}|${name}`, args);
-  } catch (error) {
-    throw errorFromUnknown(error);
-  }
-}
-
 function optionalPreviewId(value: unknown, label: string): string | undefined {
   if (value === undefined || value === null) {
     return undefined;
@@ -1089,35 +811,6 @@ function readHandle(raw: unknown): ModelNetworkHandle {
   return { id };
 }
 
-
-function readNetworkResponse(raw: unknown): ModelNetworkResponseInfo {
-  if (typeof raw !== "object" || raw === null) {
-    throw createPrologueError("HOST_RESPONSE_INVALID", "Network response metadata was not an object.");
-  }
-  const held = raw as {
-    status?: unknown;
-    contentType?: unknown;
-    mcpSessionId?: unknown;
-  };
-  if (typeof held.status !== "number" || !Number.isFinite(held.status)) {
-    throw createPrologueError("HOST_RESPONSE_INVALID", "Network response status was invalid.");
-  }
-  if (held.contentType !== undefined && held.contentType !== null) {
-    if (typeof held.contentType !== "string" || held.contentType.length > MAX_RESPONSE_CONTENT_TYPE_CHARS) {
-      throw createPrologueError("HOST_RESPONSE_INVALID", "Network response content type was invalid.");
-    }
-  }
-  if (held.mcpSessionId !== undefined && held.mcpSessionId !== null) {
-    if (typeof held.mcpSessionId !== "string" || held.mcpSessionId.length > MAX_RESPONSE_SESSION_ID_CHARS) {
-      throw createPrologueError("HOST_RESPONSE_INVALID", "Network response session id was invalid.");
-    }
-  }
-  return {
-    status: held.status,
-    ...(typeof held.contentType === "string" ? { contentType: held.contentType } : {}),
-    ...(typeof held.mcpSessionId === "string" ? { mcpSessionId: held.mcpSessionId } : {}),
-  };
-}
 
 function readPathChangeReceipt(raw: unknown): PathChangeReceipt {
   if (typeof raw !== "object" || raw === null) {

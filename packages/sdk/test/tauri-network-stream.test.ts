@@ -103,6 +103,20 @@ describe("Tauri 网络流：单通道双门完成", () => {
     expect(invoke).not.toHaveBeenCalled();
   });
 
+  it("a cancel while the authorization is still pending returns cancelled, like Node, and sends nothing", async () => {
+    invoke.mockImplementation(async () => undefined);
+    const held = defer<() => void>();
+    const fence = vi.fn();
+    const host = createTauriHost();
+    const pending = host.executeModelNetwork({ handle: { id: "prepared" }, onFrame() {}, beforeDispatch: () => held.promise });
+    await host.cancelModelNetwork({ id: "prepared" });
+    await expect(pending).resolves.toBe("cancelled");
+    held.resolve(fence);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(fence).not.toHaveBeenCalled();
+    expect(invoke.mock.calls.map(([cmd]) => cmd)).toEqual([`${PLUGIN}|model_network_cancel`]);
+  });
+
   it("an asynchronous or missing final fence is refused before IPC", async () => {
     const asyncFence = vi.fn(async () => (() => Promise.resolve()) as unknown as () => void);
     await expect(createTauriHost().executeModelNetwork({ handle: { id: "prepared" }, onFrame() {}, beforeDispatch: asyncFence }))
