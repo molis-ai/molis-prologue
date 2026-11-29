@@ -114,26 +114,30 @@ export async function observeSurface(state: SurfaceState, deps: UiControlDeps, {
   return observation;
 }
 
-function resolveNavigateRestriction(
+/**
+ * 跳页对的是哪一家。**跨源时是目的地**：这一笔按目的地自己的全部结论判（没记住过就问一次，记住过就不再问），
+ * 批过的是目的地那一家——一个站点的批准不能把 URL 带去任意别的源（URL 本身就装得下数据）。同源跳页仍是眼前
+ * 这一家，站点的批准盖得住。跨源时眼前这一家那边显式的收紧（地板、询问规则）照样递进来：离开一家也得过它的规则。
+ */
+function navigateTarget(
   chain: UiControlDeps["chain"],
   action: UiAction,
   surface: SurfaceKind,
-  kind: EffectKind,
-  summary: string,
-  inputFingerprint: string,
+  current: string,
+  probe: { readonly kind: EffectKind; readonly summary: string; readonly inputFingerprint: string; readonly origin?: EffectOrigin | undefined },
   restrict: PolicyOutcome | undefined,
-  origin?: EffectOrigin,
-): PolicyOutcome | undefined {
-  if (action.what !== "navigate" || restrict === "deny") return restrict;
-  const decision = chain.evaluate({
-    kind,
-    subject: { what: "surface", surface, scope: new URL(action.url).origin, action: "navigate" },
-    summary,
-    inputFingerprint,
-    ...(origin === undefined ? {} : { origin }),
+): { readonly scope: string; readonly restrict: PolicyOutcome | undefined } {
+  if (action.what !== "navigate") return { scope: current, restrict };
+  const destination = new URL(action.url).origin;
+  if (destination === current) return { scope: current, restrict };
+  const here = chain.evaluate({
+    kind: probe.kind,
+    subject: { what: "surface", surface, scope: current, action: "navigate" },
+    summary: probe.summary,
+    inputFingerprint: probe.inputFingerprint,
+    ...(probe.origin === undefined ? {} : { origin: probe.origin }),
   });
-  // 只递目的地那边真正的收紧（显式规则、地板）；按档该问不算收紧，眼前这一笔会按同一档再判。
-  return stricter(restrict, tightening(decision));
+  return { scope: destination, restrict: stricter(restrict, tightening(here)) };
 }
 
 export async function prepareSurface(state: SurfaceState, deps: UiControlDeps, { observationRef, action, now, nowMs, gate, clockMs, cancelled }: Parameters<UiControl["prepare"]>[0]): Promise<UiProposal> {
@@ -193,13 +197,14 @@ export async function prepareSurface(state: SurfaceState, deps: UiControlDeps, {
   const assessed = await assessmentOf(seen.target.surface, action, state.expected(seen.target, seen.epoch, seen.identity, seen.scope, assertNotCancelled));
   assertCurrent(seen.target, seen.epoch);
   const label = labelOf(action);
-  const scope = action.what === "app" ? action.app : seen.scope;
+  const fallbackScope = action.what === "app" ? action.app : seen.scope;
   const fingerprint = `ui:${seen.observation.ref.id}:${label}${action.what === "text" ? `:${action.body.id}` : ""}`;
   const kind = assessed.irreversible ? "destructive" : kindOf(action);
   const summary = assessed.irreversible
     ? `On this ${seen.target.surface.kind}: ${label}. IRREVERSIBLE${assessed.why === undefined ? "" : ` (${assessed.why})`}: this cannot be undone.`
     : `On this ${seen.target.surface.kind}: ${label}.`;
-  const restrict = resolveNavigateRestriction(deps.chain, action, seen.target.surface.kind, kind, summary, fingerprint, gate?.restrict, gate?.origin);
+  const { scope, restrict } = navigateTarget(deps.chain, action, seen.target.surface.kind, fallbackScope,
+    { kind, summary, inputFingerprint: fingerprint, origin: gate?.origin }, gate?.restrict);
   const check = (): void => {
     assertCurrent(seen.target, seen.epoch);
     if (seen.target.failedPreparations.has(fingerprint)) throw seen.target.failedPreparations.get(fingerprint);

@@ -4,7 +4,7 @@ import { hitsHardSensitive } from "../../context/core/index.js";
 import type { Posture } from "./posture.js";
 import { DEFAULT_APPROVAL, type ApprovalStance } from "./approval-policy.js";
 import { basename, globMatches, isDestructiveCommand, pathSegments as normalizePathSegments } from "./match-helpers.js";
-import { normalizeRuleScope } from "./surface-scope.js";
+import { normalizeRuleScope, standingCoversUpload, surfaceRememberMatch } from "./surface-scope.js";
 
 /**
  * 规则来源分层。**地板只能加严**：组织和项目下发的拒绝，
@@ -491,6 +491,7 @@ function grantsCover(held: SandboxGrants | undefined, wanted: SandboxGrants): bo
  * 任何匹配上的批准都算。
  */
 function approvalCovers(rule: PolicyRule, target: PolicyTarget, extra: SandboxGrants | undefined): boolean {
+  if (!standingCoversUpload(rule, target.subject)) return false;
   if (target.escalation === true) {
     return rule.escalation === true;
   }
@@ -591,7 +592,8 @@ export function evaluate(
   if (ask !== undefined) {
     return asked({ outcome: "ask", reason: "rule-ask", why: ask.why, source: ask.source });
   }
-  const allow = rules.find((rule) => rule.effect === "allow" && matches(rule, target));
+  // 人批过的那几条只在第三档作数：盖不住这一笔（上传、逃出沙箱……）的批准不能在这里当成普通允许混过去。
+  const allow = rules.find((rule) => rule.effect === "allow" && rule.standing !== true && matches(rule, target));
   if (allow !== undefined) {
     return { outcome: "allow", reason: "rule-allow", why: allow.why, source: allow.source };
   }
@@ -695,7 +697,7 @@ export type RuleScope = "session" | "user" | "project";
  * 主体：批了 `a.ts` 不等于批了 `b.ts`。类别由写回那一侧带上（见
  * `RememberedRules.applyRemember`）。
  */
-export function narrowestMatch(subject: PolicySubject): RuleMatcher {
+export function narrowestMatch(subject: PolicySubject, kind?: EffectKind): RuleMatcher {
   if (subject.what === "path") {
     return { what: "path", under: subject.segments };
   }
@@ -709,14 +711,8 @@ export function narrowestMatch(subject: PolicySubject): RuleMatcher {
     return { what: "tool", name: subject.name };
   }
   if (subject.what === "surface") {
-    /*
-     * 记的是**这一家**（哪一台、哪个 origin / 应用身份），不锁这一次的动作：人批的是「AI 可以在这一家上操作」，
-     * 点过一次之后打字、跳页不该再问（和 Molis Work 的 `operate:surface` 同一个意思）。类别由写回那一侧带上，
-     * 所以批过的操作盖不住收不回的那一下（`destructive`）。**上传例外**：它把本机的一个文件送出去，仍按动作记。
-     */
-    return subject.action === "upload"
-      ? { what: "surface", surface: subject.surface, scope: subject.scope, action: subject.action }
-      : { what: "surface", surface: subject.surface, scope: subject.scope };
+    // 记这一家还是只记这一个动作，见 `surfaceRememberMatch`。类别由写回那一侧带上。
+    return surfaceRememberMatch(subject, kind);
   }
   return { what: "other", labelPrefix: subject.label };
 }

@@ -24,6 +24,7 @@ import {
   type PendingLedger
 } from "./pending.js";
 import type { Posture } from "./posture.js";
+import { stanceForRun } from "./approval-policy.js";
 import { RememberedRules } from "./remembered-rules.js";
 import {
   evaluate,
@@ -45,6 +46,8 @@ export interface EffectScopeAuthority {
   readonly id: string;
   readonly rules: readonly PolicyRule[];
   readonly active: () => boolean;
+  /** 这一跑盖掉 Runtime 的审批档（旧的 `ask` 模式读回来是 `ask-all`）。不给 = 跟 Runtime。 */
+  readonly approvalTier?: import("./approval-policy.js").ApprovalTier;
 }
 
 /**
@@ -381,6 +384,11 @@ export function createEffectChain(input: {
   readonly reviewAvailable?: (ref: ExactRef<"resource">) => boolean | Promise<boolean>;
 }): EffectChain {
   const remembered = new RememberedRules(input.rules);
+  /** 一笔提案按这一刻的规则怎么判：记住的、这一跑作用域里的规则，加上这一跑的审批档。 */
+  const decide = (proposal: EffectProposal): PolicyDecision => {
+    const scope = scopeOf(proposal);
+    return evaluate(remembered.inForce(proposal, scope?.rules ?? []), targetOf(proposal), input.posture, stanceForRun(input.approval, scope?.approvalTier));
+  };
   const effectScopes = new Map<string, EffectScopeAuthority>();
   const scopeOf = (request: object): EffectScopeAuthority | undefined => {
     const scope = input.scopeAuthority?.get(request);
@@ -733,11 +741,11 @@ export function createEffectChain(input: {
     },
 
     evaluate(proposal: EffectProposal): PolicyDecision {
-      return evaluate(remembered.inForce(proposal, scopeOf(proposal)?.rules ?? []), targetOf(proposal), input.posture, input.approval);
+      return decide(proposal);
     },
 
     restriction(proposal: EffectProposal): PolicyOutcome | undefined {
-      return tightening(evaluate(remembered.inForce(proposal, scopeOf(proposal)?.rules ?? []), targetOf(proposal), input.posture, input.approval));
+      return tightening(decide(proposal));
     },
 
     prepare(proposal: EffectProposal, now: ClockReading, restrict?: PolicyOutcome, assertCurrent?: () => void): Promise<Effect> {
@@ -748,7 +756,7 @@ export function createEffectChain(input: {
         const isolated = isolateProposal(proposal);
         const said = restrict === "allow" ? undefined : restrict;
         const effectiveSaid = said === "ask" && input.approval?.neverPrompt === true ? "deny" : said;
-        const decision = resolvePreparedDecision(evaluate(remembered.inForce(proposal, scopeOf(proposal)?.rules ?? []), targetOf(proposal), input.posture, input.approval), effectiveSaid);
+        const decision = resolvePreparedDecision(decide(proposal), effectiveSaid);
         const existing = byFingerprint.get(proposal.inputFingerprint);
         const cached = existing === undefined ? undefined : held.get(existing);
         // 按指纹复用只在同一会话、同一跑里；别处拿同一指纹来照常过门。此刻规则说拒就拒，旧批准不再算数。

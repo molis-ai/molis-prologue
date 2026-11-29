@@ -41,6 +41,10 @@ async function approving(input: {
   readonly rules?: readonly PolicyRule[];
   readonly approvalPolicy?: { readonly tier: "ask-all" };
   readonly answer?: "allow" | "deny";
+  /** 点允许时要不要「以后别再问」（记在这一会话）。 */
+  readonly remember?: true;
+  /** 开跑的模式。不给是 `build`。 */
+  readonly mode?: string;
   readonly commands?: Readonly<Record<string, { readonly exitCode?: number; readonly stdout?: string }>>;
 }) {
   const host = createMemoryHost({
@@ -75,7 +79,7 @@ async function approving(input: {
       credentialRef: cred.ref,
       messages: [{ role: "user", text: "get this done" }],
     },
-    agent: { idempotencyKey: `lands-${Math.random()}`, mode: "build" },
+    agent: { idempotencyKey: `lands-${Math.random()}`, mode: input.mode ?? "build" },
   });
   run.subscribe((event) => {
     seen.push(event);
@@ -87,7 +91,7 @@ async function approving(input: {
       const now = await runtime.readClock();
       await runtime.effects.pendings.answer(
         event.pendingRef,
-        { kind: "effect-approval", answer: input.answer ?? "allow" },
+        { kind: "effect-approval", answer: input.answer ?? "allow", ...(input.remember === true ? { remember: { scope: "session" as const } } : {}) },
         now,
       );
     })();
@@ -114,6 +118,34 @@ async function approving(input: {
       seen.flatMap((one) => (one.type === "tool-result" ? [one] : [])),
   };
 }
+
+describe("退役的 `ask` 模式读成这一跑的 `ask-all` 审批档", () => {
+  const twoWrites = [
+    callTool("c1", "read", { path: "notes.md" }),
+    callTool("c2", "write", { path: "notes.md", text: "one\n" }),
+    callTool("c3", "read", { path: "notes.md" }),
+    callTool("c4", "write", { path: "notes.md", text: "two\n" }),
+    say("done"),
+  ];
+
+  it("本机写要问；人批过并记住之后，同一路径再写不再问", async () => {
+    const it_ = await approving({ mode: "ask", remember: true, turns: twoWrites });
+    expect(it_.terminal?.type).toBe("completed");
+    expect(it_.asked).toHaveLength(1);
+    expect((await it_.onDisk("notes.md")).text).toBe("two\n");
+  });
+
+  it("App 的允许规则照样盖得住它：一次都不问", async () => {
+    const it_ = await approving({
+      mode: "ask",
+      rules: [{ source: "user", effect: "allow", match: { what: "path", under: ["notes.md"] } }],
+      turns: twoWrites,
+    });
+    expect(it_.terminal?.type).toBe("completed");
+    expect(it_.asked).toHaveLength(0);
+    expect((await it_.onDisk("notes.md")).text).toBe("two\n");
+  });
+});
 
 describe("批准之后那一笔真的落地", () => {
   it("**点了允许，文件内容真的变了**", async () => {

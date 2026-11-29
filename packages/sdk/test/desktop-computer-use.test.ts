@@ -646,6 +646,24 @@ describe("做了收不回的动作", () => {
     await runtime.shutdown();
   });
 
+  it("**批过一次收不回的「发送」只批这一个动作**：同一个应用里另一种收不回的动作照样问", async () => {
+    const runtime = await ready([ASK_ACTIONS]);
+    const desk = createMemorySurface({ kind: "desktop", scope: "com.apple.mail", irreversible: SEND });
+    const target = runtime.surfaces.attach(desk);
+    const nowMs = (await runtime.readClock()).wallTimeMs;
+    const seen = await runtime.surfaces.observe({ targetRef: target.ref, kind: "window-metadata", nowMs });
+    const send = await runtime.surfaces.prepare({ observationRef: seen.ref, action: { what: "pointer", x: 900, y: 10, button: "left", clicks: 1 }, now: NOW, nowMs });
+    await runtime.effects.pendings.answer(send.effect.pending!.ref, { kind: "effect-approval", answer: "allow", remember: { scope: "user" } }, await runtime.readClock());
+    expect(runtime.effects.remembered()[0]?.match).toMatchObject({ action: "pointer" });
+    // 再看一眼再点：同一次观察上的同一下会复用原来那一笔。
+    const fresh = await runtime.surfaces.observe({ targetRef: target.ref, kind: "window-metadata", nowMs });
+    const again = await runtime.surfaces.prepare({ observationRef: fresh.ref, action: { what: "pointer", x: 900, y: 10, button: "left", clicks: 1 }, now: NOW, nowMs });
+    expect(again.decision.reason).toBe("standing-approval");
+    const shortcut = await runtime.surfaces.prepare({ observationRef: seen.ref, action: { what: "key", keys: ["cmd", "return"] }, now: NOW, nowMs });
+    expect(shortcut.decision.outcome).toBe("ask");
+    await runtime.shutdown();
+  });
+
   it("**判不出来按收不回办**：抛了、答得不成形", async () => {
     const runtime = await ready();
     for (const assess of [

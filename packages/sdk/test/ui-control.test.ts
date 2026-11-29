@@ -958,6 +958,52 @@ describe("按这一家、按这个应用挑目标", () => {
     expect((await act(CLICK)).decision).toMatchObject({ outcome: "ask", reason: "external-default" });
     await runtime.shutdown();
   });
+
+  /** 一台挂好的浏览器界面：`act` 每次现看一眼再准备，`allow` 点允许并记在这一会话。 */
+  async function siteKit(start: string) {
+    const runtime = await createRuntime({ app: APP, host: createMemoryHost() });
+    let ids = 0;
+    const control = createUiControl({ chain: runtime.effects, store: runtime.resources, newId: () => `kit-${(ids += 1)}` });
+    let origin = start;
+    const target = control.attach(surface({ identity: () => origin, scope: () => origin }));
+    const act = async (action: UiAction) => {
+      const observation = await control.observe({ targetRef: target.ref, kind: "dom", nowMs: 0 });
+      return control.prepare({ observationRef: observation.ref, action, now: await runtime.readClock(), nowMs: 0 });
+    };
+    const allow = async (proposal: Awaited<ReturnType<typeof act>>) =>
+      runtime.effects.pendings.answer(proposal.effect.pending!.ref, { kind: "effect-approval", answer: "allow", remember: { scope: "session" } }, await runtime.readClock());
+    return { runtime, act, allow, move: (next: string) => { origin = next; } };
+  }
+
+  it("**记住了这一家的点击，上传照样问**：整家的批准不替人批「把本机文件传出去」", async () => {
+    const kit = await siteKit("https://github.com");
+    await kit.allow(await kit.act(CLICK));
+    expect((await kit.act(CLICK)).decision.reason).toBe("standing-approval");
+    const upload = await kit.act({ what: "upload", from: ["work", "notes.txt"] });
+    expect(upload.decision).toMatchObject({ outcome: "ask", reason: "external-default" });
+    await kit.runtime.shutdown();
+  });
+
+  it("**同源跳页盖得住，跨源跳页按目的地问**：记住后目的地那一家不再问", async () => {
+    const kit = await siteKit("https://github.com");
+    await kit.allow(await kit.act(CLICK));
+    const same = await kit.act({ what: "navigate", url: "https://github.com/settings" });
+    expect(same.decision.reason).toBe("standing-approval");
+    const away = await kit.act({ what: "navigate", url: "https://evil.example/?leak=1" });
+    expect(away.decision).toMatchObject({ outcome: "ask", reason: "external-default" });
+    expect(away.effect.proposal.subject).toMatchObject({ scope: "https://evil.example", action: "navigate" });
+    await kit.allow(away);
+    expect((await kit.act({ what: "navigate", url: "https://evil.example/other" })).decision.reason).toBe("standing-approval");
+    await kit.runtime.shutdown();
+  });
+
+  it("**占位页上的批准只记这一个动作**：`about:blank` 不是哪一家，记成整家等于记成到处都行", async () => {
+    const kit = await siteKit("about:blank");
+    await kit.allow(await kit.act(CLICK));
+    expect((await kit.act(CLICK)).decision.reason).toBe("standing-approval");
+    expect((await kit.act({ what: "key", keys: ["Enter"] })).decision.outcome).toBe("ask");
+    await kit.runtime.shutdown();
+  });
 });
 
 describe("驱动报的 scope 得是粗粒度的那一个", () => {
@@ -1159,7 +1205,7 @@ describe("判过之后这一家就不许再换", () => {
 });
 
 describe("跨源导航收紧：不让已批站点给未授权目标免审批放行", () => {
-  it("同源直放、about:blank 仍需审批、未授权或显式 ask 目标必须待批、deny 目标直接拒绝", async () => {
+  it("同源直放、从空白页跳走照样过它那边的询问规则、未授权或显式 ask 目标必须待批、deny 目标直接拒绝", async () => {
     const runtime = await createRuntime({
       app: APP,
       host: createMemoryHost(),
@@ -1206,9 +1252,10 @@ describe("跨源导航收紧：不让已批站点给未授权目标免审批放�
         now,
         nowMs: 1,
       });
+      // 跨源跳页这一笔对的是目的地；离开空白页时，它那边「跳页都要问」的显式规则照样递进来。
       expect(fromBlank.effect.state).toBe("awaiting-approval");
       expect(fromBlank.effect.pending).toBeDefined();
-      expect(fromBlank.effect.proposal.subject).toMatchObject({ what: "surface", scope: "about:blank", action: "navigate" });
+      expect(fromBlank.effect.proposal.subject).toMatchObject({ what: "surface", scope: "https://trusted.example", action: "navigate" });
 
       // ③ 已批准站点 -> 未授权（命中兜底 ask）或显式 ask 目标源必须进入 awaiting-approval；gate.restrict="allow" 也不能削弱。
       const toUnapproved = await control.prepare({
