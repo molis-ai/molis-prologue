@@ -568,6 +568,7 @@ async function startAgentRunHere(
    */
   const splitPack = (one: typeof assembledContext.pack) => packToRecipeAndOpening(one, memoryContext.canonical);
   const opened = splitPack(assembledContext.pack);
+  tools.toolSpecs(); // 开跑前算一遍工具面：参数分支点了没登记的参数（SCENARIO_PACK_INVALID）是配错，在 Run 起来前失败、零模型调用。
   const opening = withRunOpening(assembledContext.pack, opened.opening, carried);
 
   /*
