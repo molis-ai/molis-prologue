@@ -1,5 +1,6 @@
 import { createNodeHost } from "../src/node.js";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -117,14 +118,16 @@ describe("真实 Node Host 的原子存储", () => {
       secureBody: new TextEncoder().encode(SECRET),
     });
 
-    // 直接在磁盘上把密文改掉，模拟内容被人动过。
-    const file = join(root, "records", "notes", "a.json");
-    const held = JSON.parse(readFileSync(file, "utf8")) as { secure: { body: string } };
-    const tampered = Buffer.from(held.secure.body, "base64");
-    tampered[0] = tampered[0] === undefined ? 0 : tampered[0] ^ 0xff;
-    held.secure.body = tampered.toString("base64");
-    const { writeFileSync } = await import("node:fs");
-    writeFileSync(file, JSON.stringify(held));
+    // 直接在库里把密文改掉，模拟内容被人动过。
+    const db = new DatabaseSync(join(root, "records.sqlite"));
+    try {
+      const row = db.prepare("SELECT envelope FROM records WHERE kind='notes' AND id='a'").get() as { envelope: Uint8Array };
+      const held = JSON.parse(Buffer.from(row.envelope).toString("utf8")) as { secure: { body: string } };
+      const tampered = Buffer.from(held.secure.body, "base64");
+      tampered[0] = tampered[0] === undefined ? 0 : tampered[0] ^ 0xff;
+      held.secure.body = tampered.toString("base64");
+      db.prepare("UPDATE records SET envelope=? WHERE kind='notes' AND id='a'").run(Buffer.from(JSON.stringify(held)));
+    } finally { db.close(); }
 
     const error = await asyncFailure(() => host.storage.readSecure({ kind: "notes", id: "a" }));
     expect(error.code).toBe("STORAGE_ENCRYPTION_UNAVAILABLE");
@@ -170,7 +173,6 @@ describe("真实 Node Host 的原子存储", () => {
       expect((await asyncFailure(() => host.storage.discard({ kind: reserved, id: "e1" }))).code).toBe("STORAGE_KEY_INVALID");
       expect((await asyncFailure(() => host.storage.readSecure({ kind: reserved, id: "e1" }))).code).toBe("STORAGE_KEY_INVALID");
       expect(() => host.storage.observations?.(reserved)).toThrow();
-      expect(() => host.storage.mountMemory?.([reserved, "other"])).toThrow();
     }
 
     // 带应用前缀的 kind（例如 ScopedStorage 生成的 <appId>~dispatch）不受影响。
@@ -192,14 +194,14 @@ describe("真实 Node Host 的原子存储", () => {
   it("NodeHost.storage Proxy 只暴露公开 HostStorage 白名单方法，不透传内部成员且保留真实原型", async () => {
     const host = createNodeHost({ storageRoot: root });
     for (const internal of [
-      "read", "storageFiles", "closeIndexed", "dir", "file", "secretKey", "root", "key", "indexed",
+      "read", "write", "close", "records", "cache", "envelopeFor", "secretKey", "root", "key",
     ]) {
       expect(Reflect.get(host.storage, internal), internal).toBeUndefined();
       expect(internal in host.storage, internal).toBe(false);
     }
     for (const pub of [
       "get", "list", "commit", "commitBatch", "commitGuarded",
-      "remove", "purge", "discard", "readSecure", "observations", "mountMemory",
+      "remove", "purge", "discard", "readSecure", "observations",
     ]) {
       expect(typeof Reflect.get(host.storage, pub), pub).toBe("function");
       expect(pub in host.storage, pub).toBe(true);
@@ -229,5 +231,33 @@ describe("真实 Node Host 的原子存储", () => {
     } finally {
       proto.get = originalGet;
     }
+  });
+
+  it("旧版 JSON 目录开库时一次性导进 SQLite：坏文件、写声明和隐藏杂物跳过，旧目录留作备份", async () => {
+    const seed = createNodeHost({ storageRoot: root });
+    const made = await seed.storage.commit({ kind: "notes", id: "kept", expectedVersion: 0, metadata: { n: 1 }, secureBody: new TextEncoder().encode(SECRET) });
+    await seed.closeStorage();
+    // 把这条搬成旧版落盘形状，再放一些旧版常见的杂物。
+    const reader = new DatabaseSync(join(root, "records.sqlite"));
+    const row = reader.prepare("SELECT envelope FROM records WHERE kind='notes' AND id='kept'").get() as { envelope: Uint8Array };
+    reader.prepare("DELETE FROM records").run();
+    reader.close();
+    const legacy = join(root, "records", "notes");
+    mkdirSync(legacy, { recursive: true });
+    writeFileSync(join(legacy, "kept.json"), Buffer.from(row.envelope));
+    writeFileSync(join(legacy, "kept.json.cas"), "");
+    writeFileSync(join(legacy, "torn.json"), "{not json");
+    writeFileSync(join(legacy, ".DS_Store"), "junk");
+    writeFileSync(join(root, "records", ".DS_Store"), "junk");
+
+    const host = createNodeHost({ storageRoot: root });
+    const found = await host.storage.get({ kind: "notes", id: "kept" });
+    expect(found).toMatchObject({ version: made.version, metadata: { n: 1 }, hasSecureBody: true });
+    expect(new TextDecoder().decode(await host.storage.readSecure({ kind: "notes", id: "kept" }))).toBe(SECRET);
+    expect((await host.storage.list({ kind: "notes" })).records.map((one) => one.id)).toEqual(["kept"]);
+    expect(existsSync(join(root, "records"))).toBe(false);
+    expect(existsSync(join(root, "records.migrated", "notes", "torn.json"))).toBe(true);
+    // 导完之后照常按版本写；没有遗留写声明能锁住这条记录。
+    await expect(host.storage.commit({ kind: "notes", id: "kept", expectedVersion: made.version, metadata: { n: 2 } })).resolves.toMatchObject({ version: made.version + 1 });
   });
 });

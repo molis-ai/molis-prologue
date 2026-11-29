@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createRuntime, type MemoryAuthority, type MemoryAuthorizationRequest, type MemoryRecallAuthorizationRequest, type MemoryPolicyConfig, type Runtime, type VectorBackend } from "../src/index.js";
 import { exportMemories, importMemories } from "../src/experimental.js";
 import { createNodeHost } from "../src/node.js";
+import { withoutObservations } from "./support/node-host.js";
 
 const OWNER = { scope: "user" as const, owner: "alice" };
 const roots: string[] = [], runtimes: Runtime[] = [];
@@ -33,7 +34,7 @@ async function ready(options: { indexed?: boolean; root?: string; appId?: string
   const root = options.root ?? mkdtempSync(join(tmpdir(), "prologue-memory-access-"));
   if (!roots.includes(root)) roots.push(root);
   const appId = options.appId ?? "prologue.memory-access";
-  const host = createNodeHost({ storageRoot: root, ...(options.indexed ? { exclusiveOwner: true, memoryStorageFormat: "indexed-v1" as const } : {}) });
+  const host = options.indexed ? createNodeHost({ storageRoot: root }) : withoutObservations(createNodeHost({ storageRoot: root }));
   if (options.indexed) indexedHosts.push(host);
   const grants = { enabled: true, deniedIds: [] as string[], scenes: ["coding", "assistant"], namespaces: [undefined, "private"] as (string | undefined)[] };
   const requests: MemoryAuthorizationRequest[] = [];

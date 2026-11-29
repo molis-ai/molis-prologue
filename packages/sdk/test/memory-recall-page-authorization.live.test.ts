@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createRuntime, type ExactRef, type MemoryAuthority, type MemoryAuthorizationRequest, type MemoryPolicyConfig, type RecallQuery, type Runtime } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
+import { withoutObservations } from "./support/node-host.js";
 import { createMemoryAccess, memoryAccessTarget } from "../src/memory/core/access.js";
 import { compileMemoryPolicy } from "../src/memory/core/policy.js";
 
@@ -35,7 +36,7 @@ const isRead = (batch: Batch) => batch.length > 0 && batch.every((one) => one.ac
 async function setup(options: { each?: boolean; indexed?: boolean; answer?: (batch: Batch) => unknown; during?: () => Promise<void> } = {}) {
   const root = mkdtempSync(join(tmpdir(), "prologue-recall-page-authorization-"));
   roots.push(root);
-  const host = createNodeHost({ storageRoot: root, ...(options.indexed ? { exclusiveOwner: true, memoryStorageFormat: "indexed-v1" as const } : {}) });
+  const host = options.indexed ? createNodeHost({ storageRoot: root }) : withoutObservations(createNodeHost({ storageRoot: root }));
   const control = { denied: [] as string[], failWith: undefined as Error | undefined, refuseRecheck: 0, now: undefined as number | undefined };
   const calls = { single: [] as string[][], each: [] as string[][], current: [] as string[][], clock: 0 };
   const clock = host.readClock.bind(host);

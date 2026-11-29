@@ -1,5 +1,4 @@
-import { createRequire, syncBuiltinESMExports } from "node:module";
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -10,6 +9,7 @@ import {
   type PrologueHost,
   type Runtime,
 } from "../src/index.js";
+import { storeSnapshot } from "./support/node-host.js";
 
 const APP = { appId: "prologue.revoke", appVersion: "0.1.0" };
 const roots: string[] = [];
@@ -59,33 +59,17 @@ async function publishBytes(runtime: Runtime, bytes: Uint8Array) {
   return stage.publishDurable();
 }
 
-/** 这份资源落在盘上的索引和块。墓碑还在的话也是 `.json`。 */
+/** 这份资源落在库里的索引和块。墓碑还在的话也算。 */
 function storedPieces(root: string, resourceId: string): { index: string[]; chunks: string[] } {
   const index: string[] = [];
   const chunks: string[] = [];
-  const records = join(root, "records");
-  const walk = (dir: string): void => {
-    if (!existsSync(dir)) {
-      return;
-    }
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const path = join(dir, entry.name);
-      if (entry.isDirectory()) {
-        walk(path);
-        continue;
-      }
-      if (!entry.name.endsWith(".json")) {
-        continue;
-      }
-      const base = entry.name.slice(0, -".json".length);
-      if (dir.endsWith("~published-resource-chunk") && (base === resourceId || base.startsWith(`${resourceId}-`))) {
-        chunks.push(path);
-      } else if (dir.endsWith("~published-resource") && base === resourceId) {
-        index.push(path);
-      }
-    }
-  };
-  walk(records);
+  for (const key of Object.keys(storeSnapshot(root))) {
+    const row = /^records:(.+)\/([^/]+)$/.exec(key);
+    if (row === null) continue;
+    const kind = row[1]!, id = row[2]!;
+    if (kind.endsWith("~published-resource-chunk") && (id === resourceId || id.startsWith(`${resourceId}-`))) chunks.push(key);
+    else if (kind.endsWith("~published-resource") && id === resourceId) index.push(key);
+  }
   return { index, chunks };
 }
 
@@ -110,63 +94,6 @@ function crashOnChunkDiscard(host: PrologueHost, at: number): void {
       }
     }
     await inner(input);
-  };
-}
-
-interface FsSpy {
-  readonly fsynced: string[];
-  readN: number;
-  restore(): void;
-}
-
-/** 包住 Node 的 fsync / read。`node:fs` 的 ESM 绑定是活的，包上之后 SDK 的调用看得到。 */
-function spyOnFs(): FsSpy {
-  const fs = createRequire(import.meta.url)("node:fs") as {
-    openSync: (path: string, flags: string | number, mode?: number) => number;
-    closeSync: (fd: number) => void;
-    fsyncSync: (fd: number) => void;
-    readFileSync: (path: string, options?: unknown) => unknown;
-  };
-  const openSync = fs.openSync;
-  const closeSync = fs.closeSync;
-  const fsyncSync = fs.fsyncSync;
-  const readFileSync = fs.readFileSync;
-  const paths = new Map<number, string>();
-  const fsynced: string[] = [];
-  let readN = 0;
-  fs.openSync = (path, flags, mode) => {
-    const fd = openSync(path, flags, mode);
-    paths.set(fd, String(path));
-    return fd;
-  };
-  fs.closeSync = (fd) => {
-    paths.delete(fd);
-    closeSync(fd);
-  };
-  fs.fsyncSync = (fd) => {
-    fsyncSync(fd);
-    fsynced.push(paths.get(fd) ?? `fd:${String(fd)}`);
-  };
-  fs.readFileSync = (path, options) => {
-    readN += 1;
-    return readFileSync(path, options);
-  };
-  syncBuiltinESMExports();
-  return {
-    fsynced,
-    get readN() {
-      return readN;
-    },
-    set readN(value: number) {
-      readN = value;
-    },
-    restore() {
-      fs.openSync = openSync;
-      fs.closeSync = closeSync;
-      fs.fsyncSync = fsyncSync;
-      fs.readFileSync = readFileSync;
-      syncBuiltinESMExports();
-    },
   };
 }
 
@@ -247,79 +174,33 @@ describe("撤销已发布资源：先作废索引，再 unlink 块", () => {
     await restarted.shutdown();
   });
 
-  it("8 MiB 撤销只 fsync 几次，而且不给每一块写墓碑", async () => {
+  it("8 MiB 撤销不给每一块写墓碑，块和索引都不留", async () => {
     const root = freshRoot();
     const host = createNodeHost({ storageRoot: root });
     const runtime = await openRuntime(root, { host });
-    const bytes = new Uint8Array(8 * 1024 * 1024);
-    const handle = await publishBytes(runtime, bytes);
-    await new Promise((resolve) => setTimeout(resolve, 50));
-
-    const spy = spyOnFs();
-    try {
-      const probe = await host.storage.get({
-        kind: `${APP.appId}~published-resource`,
-        id: handle.ref.id,
-      });
-      expect(probe).toBeDefined();
-      expect(spy.readN).toBeGreaterThan(0);
-      spy.readN = 0;
-      spy.fsynced.length = 0;
-
-      await runtime.resources.revoke(handle.ref);
-
-      expect(spy.fsynced.length).toBeGreaterThanOrEqual(2);
-      expect(spy.fsynced.length).toBeLessThan(8);
-      expect(spy.fsynced.filter((path) => path.endsWith("~published-resource-chunk")).length).toBeGreaterThanOrEqual(1);
-      expect(spy.fsynced.filter((path) => path.includes("published-resource-chunk") && path.includes(".tmp"))).toEqual([]);
-      expect(spy.readN).toBeLessThan(10);
-    } finally {
-      spy.restore();
-    }
+    const handle = await publishBytes(runtime, new Uint8Array(8 * 1024 * 1024));
+    expect(storedPieces(root, handle.ref.id).chunks.length).toBeGreaterThan(0);
+    await runtime.resources.revoke(handle.ref);
     expect(storedPieces(root, handle.ref.id)).toEqual({ index: [], chunks: [] });
     await runtime.shutdown();
   }, 60_000);
 
-  it("discard 不读、不留墓碑，缺了再调一次也成功", async () => {
+  it("discard 不留墓碑，缺了再调一次也成功；会话类记录仍要先墓碑后清除", async () => {
     const root = freshRoot();
     const host = createNodeHost({ storageRoot: root });
     await openRuntime(root, { host });
-    await host.storage.commit({
-      kind: "notes",
-      id: "a",
-      expectedVersion: 0,
-      metadata: { n: 1 },
-    });
-    const file = join(root, "records", "notes", "a.json");
-    expect(existsSync(file)).toBe(true);
-
-    const spy = spyOnFs();
-    try {
-      expect(await host.storage.get({ kind: "notes", id: "a" })).toBeDefined();
-      expect(spy.readN).toBeGreaterThan(0);
-      spy.readN = 0;
-      await host.storage.discard({ kind: "notes", id: "a" });
-      expect(spy.readN).toBe(0);
-    } finally {
-      spy.restore();
-    }
-
-    expect(existsSync(file)).toBe(false);
+    await host.storage.commit({ kind: "notes", id: "a", expectedVersion: 0, metadata: { n: 1 } });
+    expect(Object.keys(storeSnapshot(root))).toContain("records:notes/a");
+    await host.storage.discard({ kind: "notes", id: "a" });
+    expect(Object.keys(storeSnapshot(root))).not.toContain("records:notes/a");
     expect(await host.storage.get({ kind: "notes", id: "a" })).toBeUndefined();
     await host.storage.discard({ kind: "notes", id: "a", syncDirectory: true });
     await host.storage.discard({ kind: "notes", id: "never", syncDirectory: true });
 
-    const other = await host.storage.commit({
-      kind: "notes",
-      id: "b",
-      expectedVersion: 0,
-      metadata: {},
-    });
+    const other = await host.storage.commit({ kind: "notes", id: "b", expectedVersion: 0, metadata: {} });
     expect((await host.storage.remove({ kind: "notes", id: "b", expectedVersion: other.version })).tombstoned).toBe(true);
-    expect(existsSync(join(root, "records", "notes", "b.json"))).toBe(true);
+    expect(Object.keys(storeSnapshot(root))).toContain("records:notes/b");
     await host.storage.commit({ kind: "notes", id: "c", expectedVersion: 0, metadata: {} });
-    await expect(host.storage.purge({ kind: "notes", id: "c" })).rejects.toMatchObject({
-      code: "STORAGE_CONFLICT",
-    });
+    await expect(host.storage.purge({ kind: "notes", id: "c" })).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
   });
 });

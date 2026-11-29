@@ -30,6 +30,11 @@ export class NodeCredentials {
   private nextCredential = 1;
 
   async write(input: CredentialWriteInput): Promise<CredentialSnapshot> {
+    return this.writeNow(input);
+  }
+
+  /** The same write-only entry, synchronous for Host assembly (environment credentials). */
+  writeNow(input: CredentialWriteInput): CredentialSnapshot {
     if (input.label.length < 1) {
       throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Credential label is required.");
     }

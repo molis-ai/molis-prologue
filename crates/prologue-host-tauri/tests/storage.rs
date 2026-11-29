@@ -91,8 +91,8 @@ fn rejects_addressing_segments_that_are_really_paths() {
             .expect_err("should reject");
         assert_eq!(error.code(), "STORAGE_KEY_INVALID", "{bad}");
     }
-    // 连 records 目录都不该建出来。
-    assert!(!dir.join("records").exists());
+    // 连库文件都不该建出来。
+    assert!(!dir.join("records.sqlite").exists());
 
     fs::remove_dir_all(&dir).ok();
 }
@@ -299,27 +299,23 @@ fn a_whole_batch_commits_together() {
     fs::remove_dir_all(&dir).ok();
 }
 
-/// 索引已经作废的记录：unlink，不写墓碑，缺了也成功。
+/// 索引已经作废的记录：删掉那一行，不写墓碑，缺了也成功。
 ///
-/// 不走 `remove`。另一条记录的 remove 仍然留下墓碑文件；活记录的 purge 仍然冲突。
+/// 不走 `remove`。另一条记录的 remove 仍然留下墓碑；活记录的 purge 仍然冲突。
 #[test]
-fn discard_unlinks_without_a_tombstone_and_is_idempotent() {
+fn discard_deletes_without_a_tombstone_and_is_idempotent() {
     let dir = temp_dir("discard");
     let store = test_storage(&dir);
 
     store
         .commit("notes", "a", 0, serde_json::json!({ "n": 1 }), None)
         .expect("commit");
-    let path = dir.join("records").join("notes").join("a.json");
-    assert!(path.is_file());
-
     store.discard("notes", "a", false).expect("discard");
-    assert!(!path.exists());
     assert!(store.get("notes", "a").expect("get").is_none());
     store.discard("notes", "a", false).expect("again");
     store
         .discard("notes", "missing", true)
-        .expect("missing file still succeeds and can fsync the directory");
+        .expect("a missing record still succeeds");
 
     let removed = store
         .remove(
@@ -332,7 +328,7 @@ fn discard_unlinks_without_a_tombstone_and_is_idempotent() {
         )
         .expect("remove");
     assert!(removed.tombstoned);
-    assert!(dir.join("records").join("notes").join("b.json").is_file());
+    assert!(store.get("notes", "b").expect("get").unwrap().tombstoned);
 
     store
         .commit("notes", "c", 0, serde_json::json!({}), None)
@@ -348,121 +344,86 @@ fn discard_unlinks_without_a_tombstone_and_is_idempotent() {
     fs::remove_dir_all(&dir).ok();
 }
 
+/// 游标就是上一页最后一个 id：同进程信任，不加密封。删掉已消费的最后一条、换一个实例都接得上。
 #[test]
-fn list_cursor_is_keyset_encrypted_and_bound_to_kind_root_and_purpose() {
-    use base64::Engine;
-    use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+fn list_cursor_is_a_plain_keyset_continuation() {
     let dir = temp_dir("page");
-    let other_dir = temp_dir("other-page");
-    let key_id = format!("page-{}", uuid::Uuid::new_v4());
-    let store = Storage::with_key_id(dir.clone(), &key_id);
-    for id in ["private-c", "private-a", "private-b"] {
+    let store = test_storage(&dir);
+    for id in ["record-c", "record-a", "record-b"] {
         store
             .commit("notes", id, 0, serde_json::json!({}), None)
             .expect("seed");
     }
-    fs::write(dir.join("records/notes/in-flight.tmp"), "").unwrap();
-    fs::create_dir(dir.join("records/notes/extra-directory")).unwrap();
-    let first = store
-        .list("notes", 1, None)
-        .expect("real keyring cursor encryption");
-    assert_eq!(first.records[0].id, "private-a");
+    let first = store.list("notes", 1, None).expect("first page");
+    assert_eq!(first.records[0].id, "record-a");
     assert_eq!(first.cost.scanned, 1);
     assert_eq!(first.cost.metadata_reads, 1);
-    assert_eq!(first.cost.directory_entries, 5);
-    assert_eq!(first.cost.directory_enumerations, 1);
-    assert_eq!(first.cost.directory_traversal, "full");
+    assert_eq!(first.cost.directory_entries, 0);
+    assert_eq!(first.cost.directory_traversal, "bounded");
     let token = first.cursor.expect("next page");
-    assert!(!token.contains("private-a"));
     assert!(!token.contains(dir.to_str().unwrap()));
-    let bytes = URL_SAFE_NO_PAD.decode(&token).expect("opaque bytes");
-    assert!(!String::from_utf8_lossy(&bytes).contains("private-a"));
     store
-        .remove("notes", "private-a", 1)
+        .remove("notes", "record-a", 1)
         .expect("remove last consumed");
     store
-        .purge("notes", "private-a")
+        .purge("notes", "record-a")
         .expect("purge last consumed");
-    // A new storage instance has no page-local state; continuation is entirely in the token.
-    let reopened = Storage::with_key_id(dir.clone(), &key_id);
-    let transported: String =
-        serde_json::from_str(&serde_json::to_string(&token).unwrap()).unwrap();
+    let reopened = test_storage(&dir);
     let second = reopened
-        .list("notes", 1, Some(&transported))
+        .list("notes", 1, Some(&token))
         .expect("continue after deletion/restart");
-    assert_eq!(second.records[0].id, "private-b");
+    assert_eq!(second.records[0].id, "record-b");
     let final_page = reopened
         .list("notes", 1, second.cursor.as_deref())
         .expect("last page");
-    assert_eq!(final_page.records[0].id, "private-c");
+    assert_eq!(final_page.records[0].id, "record-c");
     assert!(final_page.cursor.is_none());
     assert_eq!(
         reopened
-            .list("other-kind", 1, Some(&token))
-            .expect_err("cross kind")
+            .list("notes", 1, Some("../escape"))
+            .expect_err("malformed cursor")
             .code(),
         "STORAGE_KEY_INVALID"
     );
-    let other = Storage::with_key_id(other_dir.clone(), &key_id);
-    assert_eq!(
-        other
-            .list("notes", 1, Some(&token))
-            .expect_err("same key, other root")
-            .code(),
-        "STORAGE_KEY_INVALID"
-    );
-    let mut tampered = bytes.clone();
-    tampered[0] ^= 1;
-    assert_eq!(
+    assert!(
         reopened
-            .list("notes", 1, Some(&URL_SAFE_NO_PAD.encode(tampered)))
-            .expect_err("tampered")
-            .code(),
-        "STORAGE_KEY_INVALID"
+            .list("missing", 1, None)
+            .unwrap()
+            .records
+            .is_empty()
     );
-    // Same AES key cannot turn a list cursor into a record body: the purpose AAD differs.
-    let path = dir.join("records/notes/private-b.json");
-    let mut envelope: serde_json::Value =
-        serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-    envelope["secure"] = serde_json::json!({"iv": STANDARD.encode(&bytes[..12]), "body": STANDARD.encode(&bytes[12..])});
-    fs::write(path, serde_json::to_vec(&envelope).unwrap()).unwrap();
-    assert_eq!(
-        reopened
-            .read_secure("notes", "private-b")
-            .expect_err("cursor is not a body")
-            .code(),
-        "STORAGE_ENCRYPTION_UNAVAILABLE"
-    );
-    let missing = reopened
-        .list("missing", 1, None)
-        .expect("missing directory");
-    assert_eq!(missing.cost.directory_entries, 0);
-    assert_eq!(missing.cost.directory_enumerations, 0);
-    assert_eq!(missing.cost.metadata_reads, 0);
-    store.forget_key();
     fs::remove_dir_all(dir).unwrap();
-    fs::remove_dir_all(other_dir).unwrap();
 }
 
-#[cfg(unix)]
+/// 旧版 JSON 目录开库时一次性导进 SQLite：写声明、隐藏杂物和坏文件跳过，旧目录留作备份。
 #[test]
-fn list_consumes_a_vanished_record_and_returns_an_empty_page_with_continuation() {
-    let dir = temp_dir("missing-page-record");
+fn legacy_json_records_are_imported_once_and_kept_as_a_backup() {
+    let dir = temp_dir("legacy");
+    let legacy = dir.join("records").join("notes");
+    fs::create_dir_all(&legacy).unwrap();
+    fs::write(
+        legacy.join("kept.json"),
+        r#"{"version":3,"updatedAtMs":1,"metadata":{"n":1},"tombstoned":false}"#,
+    )
+    .unwrap();
+    fs::write(legacy.join("kept.json.cas"), "").unwrap();
+    fs::write(legacy.join("torn.json"), "{not json").unwrap();
+    fs::write(legacy.join(".DS_Store"), "junk").unwrap();
+    fs::write(dir.join("records").join(".DS_Store"), "junk").unwrap();
+
     let store = test_storage(&dir);
-    store
-        .commit("notes", "b", 0, serde_json::json!({}), None)
-        .expect("seed");
-    std::os::unix::fs::symlink(dir.join("gone"), dir.join("records/notes/a.json")).unwrap();
-    let first = store.list("notes", 1, None).expect("read missing target");
-    assert!(first.records.is_empty());
-    assert_eq!(first.cost.scanned, 1);
-    assert_eq!(first.cost.metadata_reads, 1);
-    assert_eq!(first.cost.directory_entries, 2);
-    let second = store
-        .list("notes", 1, first.cursor.as_deref())
-        .expect("advance");
-    assert_eq!(second.records[0].id, "b");
-    assert!(second.cursor.is_none());
-    store.forget_key();
+    let kept = store.get("notes", "kept").expect("get").expect("imported");
+    assert_eq!(kept.version, 3);
+    assert_eq!(store.list("notes", 10, None).unwrap().records.len(), 1);
+    assert!(!dir.join("records").exists());
+    assert!(dir.join("records.migrated/notes/torn.json").is_file());
+    // 没有遗留写声明能锁住这条记录。
+    assert_eq!(
+        store
+            .commit("notes", "kept", 3, serde_json::json!({ "n": 2 }), None)
+            .expect("write after import")
+            .version,
+        4
+    );
     fs::remove_dir_all(dir).unwrap();
 }

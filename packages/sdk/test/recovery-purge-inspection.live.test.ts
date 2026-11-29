@@ -1,22 +1,17 @@
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createRuntime, createPrologueError, type MemoryAuthority, type MemoryPurgePreviewItem, type MemorySessionPurgeSelection, type Runtime } from "../src/index.js";
 import { createNodeHost, openNodeRecoveryInspection, openNodeRecoveryMaintenance, type NodeRecoveryInspection, type NodeRecoveryMaintenance } from "../src/node.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
+import { storeSnapshot as bytes } from "./support/node-host.js";
 const APP = { appId: "prologue.cold-purge-inspection", appVersion: "0.1.0" };
 const OWNER = { scope: "project" as const, owner: "project-one" }, OTHER = { scope: "character" as const, owner: "historic.owner" };
 const roots: string[] = [], runtimes = new Set<Runtime>(), handles: { close(): Promise<void> }[] = [];
 afterEach(async () => { for (const handle of handles.splice(0)) await handle.close();
   for (const runtime of runtimes) await runtime.shutdown(); runtimes.clear();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
-function bytes(root: string) {
-  const result: Record<string, string> = {};
-  const visit = (path: string) => { for (const entry of readdirSync(path, { withFileTypes: true })) {
-    const next = join(path, entry.name); if (entry.isDirectory()) visit(next); else result[relative(root, next)] = readFileSync(next).toString("base64");
-  } }; visit(root); return result;
-}
 async function ready(overrides: Partial<MemoryAuthority> = {}) {
   const root = mkdtempSync(join(tmpdir(), "prologue-cold-purge-")); roots.push(root);
   const host = createNodeHost({ storageRoot: root });

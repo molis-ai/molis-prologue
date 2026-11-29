@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createRuntime, type Runtime, type MemoryMutationOptions, type MemoryPackage } from "../src/index.js";
 import { importMemories } from "../src/experimental.js";
 import { createNodeHost } from "../src/node.js";
+import { withoutObservations } from "./support/node-host.js";
 
 const APP = { appId: "prologue.memory-mutation", appVersion: "0.1.0" };
 const OWNER = { scope: "user" as const, owner: "alice" };
@@ -19,7 +20,7 @@ afterEach(async () => {
 });
 async function ready(root = mkdtempSync(join(tmpdir(), "prologue-memory-mutation-"))) {
   if (!roots.includes(root)) roots.push(root);
-  const host = createNodeHost({ storageRoot: root });
+  const host = withoutObservations(createNodeHost({ storageRoot: root }));
   const fixture = memoryFixture(APP.appId, [OWNER], ["save", "read", "manage-read", "delete"]);
   const runtime = await createRuntime({ app: APP, host, config: fixture.config, memoryAuthority: fixture.memoryAuthority });
   runtimes.push(runtime);

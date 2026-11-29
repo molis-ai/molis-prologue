@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createRuntime, type MemorySourcePort, type Runtime } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
+import { withoutObservations } from "./support/node-host.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 
 const APP = { appId: "decision.reconciliation", appVersion: "1.0.0" };
@@ -22,7 +23,7 @@ afterEach(async () => {
 async function ready(dir?: string) {
   dir ??= mkdtempSync(join(tmpdir(), "prologue-decision-reconciliation-"));
   if (!directories.includes(dir)) directories.push(dir);
-  const host = createNodeHost({ storageRoot: join(dir, "store") });
+  const host = withoutObservations(createNodeHost({ storageRoot: join(dir, "store") }));
   const fixture = memoryFixture(APP.appId, [OWNER], ["save", "propose", "accept", "read", "manage-read", "delete"]);
   let current = true, allowed = true;
   const sources: MemorySourcePort = { resolve: async () => [{ ...SOURCE, text: INPUT.text }], check: async () => current };

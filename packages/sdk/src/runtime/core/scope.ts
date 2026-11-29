@@ -162,7 +162,6 @@ export class ScopedStorage extends ScopedStorageView {
   ) {
     super(writer, identity);
   }
-  mountMemory(): void { this.writer.mountMemory?.([this.scoped("memories"), this.scoped("memory-candidates")]); }
   private closed = false;
   /** Fence new dispatches after Runtime settlement; an already dispatched Host call cannot be revoked here. */
   close(): void {

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createRuntime, createPrologueError, type MemoryEntry, type MemoryPolicyConfig, type Runtime,
   type MemoryRecaller, type MemoryRecallReader } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
+import { withoutObservations } from "./support/node-host.js";
 
 const owner = { scope: "user" as const, owner: "person" }, roots: string[] = [], runtimes: Runtime[] = [];
 afterEach(async () => {
@@ -22,7 +23,7 @@ function policy(): MemoryPolicyConfig {
 }
 async function setup(recaller: MemoryRecaller, config = policy()) {
   const root = mkdtempSync(join(tmpdir(), "prologue-custom-recall-")); roots.push(root);
-  const host = createNodeHost({ storageRoot: root }), denied = new Set<string>();
+  const host = withoutObservations(createNodeHost({ storageRoot: root })), denied = new Set<string>();
   let queryAllowed = true, storage = 0;
   const runtime = await createRuntime({ app: { appId: "test.custom-recall", appVersion: "1.0.0" }, host,
     slots: { "memory-recaller": { impl: recaller } }, config: { memory: config }, memoryAuthority: {
@@ -159,11 +160,11 @@ describe("custom memory recaller through Runtime and real Node storage", () => {
     for (const descriptor of [{}, { implementation: "declared", version: "1" },
       { disabled: true, impl: { algorithm: "custom-query", recall: async () => ({ hits: [] }) } }]) {
       await expect(createRuntime({ app: { appId: "test.custom-slot", appVersion: "1.0.0" },
-        host: createNodeHost({ storageRoot: root }), config: { memory: policy() },
+        host: withoutObservations(createNodeHost({ storageRoot: root })), config: { memory: policy() },
         slots: { "memory-recaller": descriptor } })).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
     }
     const runtime = await createRuntime({ app: { appId: "test.custom-slot", appVersion: "1.0.0" },
-      host: createNodeHost({ storageRoot: root }), slots: { "memory-recaller": { implementation: "declared", version: "1" } } });
+      host: withoutObservations(createNodeHost({ storageRoot: root })), slots: { "memory-recaller": { implementation: "declared", version: "1" } } });
     runtimes.push(runtime);
     expect(runtime.assembly.slots["memory-recaller"].state).toBe("unavailable");
   });
@@ -408,7 +409,7 @@ it("can complete an explicitly permitted fallback over an empty candidate domain
 it("keeps known custom usage while another class falls back from vector", async () => {
   const cfg = policy(), root = mkdtempSync(join(tmpdir(), "prologue-mixed-fallback-")); roots.push(root);
   const runtime = await createRuntime({ app: { appId: "test.mixed-fallback", appVersion: "1.0.0" },
-    host: createNodeHost({ storageRoot: root }), config: { memory: { ...cfg,
+    host: withoutObservations(createNodeHost({ storageRoot: root })), config: { memory: { ...cfg,
       taxonomy: { ...cfg.taxonomy, kinds: { ...cfg.taxonomy.kinds, values: [...cfg.taxonomy.kinds.values, { id: "habit", label: "Habit" }] } },
       matrix: { ...cfg.matrix, rows: [{ id: "vector", selector: { kinds: ["habit"] },
         read: { algorithm: "vector", fallback: { algorithm: "keyword", on: ["failed"] } } }] } } },
@@ -432,7 +433,7 @@ it("does not use fallback to pretend an unknown or disabled custom slot was inst
     { disabled: true, impl: { algorithm: "custom-query", recall: async () => { calls++; return { hits: [] }; } } }]) {
     const root = mkdtempSync(join(tmpdir(), "prologue-fallback-slot-")); roots.push(root);
     await expect(createRuntime({ app: { appId: "test.fallback-slot", appVersion: "1.0.0" },
-      host: createNodeHost({ storageRoot: root }), config: { memory: fallbackPolicy(["failed", "unavailable"]) },
+      host: withoutObservations(createNodeHost({ storageRoot: root })), config: { memory: fallbackPolicy(["failed", "unavailable"]) },
       slots: { "memory-recaller": descriptor } })).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
   }
   expect(calls).toBe(0);

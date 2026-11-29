@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createRuntime, type MemoryAuthority, type MemoryEntry, type MemoryPolicyConfig,
   type MemoryRecallReference, type RecallQuery, type Runtime, type VectorBackend } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
+import { withoutObservations } from "./support/node-host.js";
 
 const A = { scope: "user" as const, owner: "alice" }, B = { scope: "project" as const, owner: "atlas" };
 const roots: string[] = [], runtimes: Runtime[] = [];
@@ -25,7 +26,7 @@ async function setup(options: { root?: string; config?: MemoryPolicyConfig; quer
   beforeQuery?: () => Promise<void>; beforeGrant?: () => Promise<void> } = {}) {
   const root = options.root ?? mkdtempSync(join(tmpdir(), "prologue-reference-recall-"));
   if (!roots.includes(root)) roots.push(root);
-  const host = createNodeHost({ storageRoot: root });
+  const host = withoutObservations(createNodeHost({ storageRoot: root }));
   const grants = { query: true, visibleCost: true, denied: new Set<string>() }, entryIds: string[] = [], queryModes: string[] = [];
   const authority: MemoryAuthority = {
     defaultContext: { consumer: "person", currentScene: "coding", purpose: "management" },

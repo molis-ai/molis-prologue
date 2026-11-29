@@ -1330,26 +1330,20 @@ value verifyAcceptance  [experimental]
 value weave  [experimental]
 value wrapHistoricalData  [experimental]
 
-== ./node  (src/node.ts, 19 个) ==
+== ./node  (src/node.ts, 13 个) ==
 type CommandDispatchContext
 type CommandDispatchGuard
-type HeadlessHost
-type HeadlessHostOptions
 type NodeHost
 type NodeHostOptions
-type NodeRecoveryCloseFailure
 type NodeRecoveryInspection
 type NodeRecoveryInspectionInput
 type NodeRecoveryMaintenance
 type NodeRecoveryMaintenanceInput
-type NodeStorageVerificationOptions
 type SessionWaitInspectionInput
 type SessionWaitPage
-value createHeadlessHost
 value createNodeHost
 value openNodeRecoveryInspection
 value openNodeRecoveryMaintenance
-value verifyNodeStorageContents
 
 == ./tauri  (src/tauri.ts, 1 个) ==
 value createTauriHost

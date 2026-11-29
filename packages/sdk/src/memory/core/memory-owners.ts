@@ -12,7 +12,6 @@ export function assembleMemoryOwners(input: {
   /** Offline recovery cannot filter malformed canonical headers into an empty success. */
   readonly inspectExisting?: true;
 }) {
-  input.store.mountMemory();
   const registry = <T>(kind: string) => {
     const writer = createRegistryStore<T>({ store: input.store, kind });
     if (!input.inspectExisting) return writer;

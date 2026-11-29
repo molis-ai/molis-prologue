@@ -107,20 +107,25 @@ fn only_one_process_can_commit_the_same_storage_version() {
 }
 
 #[test]
-fn a_held_claim_blocks_the_whole_batch_before_any_target_write() {
+fn a_conflicting_batch_writes_nothing_and_leaves_no_lock_behind() {
     let root =
         Temp(std::env::temp_dir().join(format!("prologue-native-held-{}", uuid::Uuid::new_v4())));
     let store = Storage::new(root.0.clone());
     store
         .commit("race", "one", 0, serde_json::json!({"original":true}), None)
         .unwrap();
-    fs::write(root.0.join("records/race/one.json.cas"), "").unwrap();
     let result = store.commit_batch(vec![
         ("race".into(), "new".into(), 0, serde_json::json!({}), None),
-        ("race".into(), "one".into(), 1, serde_json::json!({}), None),
+        ("race".into(), "one".into(), 7, serde_json::json!({}), None),
     ]);
     assert_eq!(result.unwrap_err().code(), "STORAGE_CONFLICT");
     assert!(store.get("race", "new").unwrap().is_none());
     assert_eq!(store.get("race", "one").unwrap().unwrap().version, 1);
-    assert!(!root.0.join("records/race/new.json.cas").exists());
+    assert_eq!(
+        store
+            .commit("race", "new", 0, serde_json::json!({}), None)
+            .unwrap()
+            .version,
+        1
+    );
 }

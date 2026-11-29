@@ -1,24 +1,17 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 import { createRuntime, type ExactRef, type PurgePreview, type Runtime } from "../src/index.js";
 import { createNodeHost, openNodeRecoveryMaintenance, type NodeRecoveryMaintenanceInput } from "../src/node.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
+import { storeSnapshot as bytes } from "./support/node-host.js";
 
 const OWNER = { scope: "project" as const, owner: "retained-control" };
-function bytes(root: string) {
-  const result: Record<string, string> = {};
-  const visit = (path: string) => { for (const entry of readdirSync(path, { withFileTypes: true })) {
-    const next = join(path, entry.name), key = relative(root, next);
-    if (entry.isDirectory()) { result[key] = "directory"; visit(next); } else result[key] = readFileSync(next).toString("base64");
-  } };
-  visit(root); return result;
-}
 function options(root: string, appId: string, sessionPurges: readonly PurgePreview[]): NodeRecoveryMaintenanceInput {
   const fixture = memoryFixture(appId, [OWNER], ["manage-read", "delete"]);
   return { storageRoot: root, app: { appId, appVersion: "0.1.0" }, sessionPurges, assertCurrent: () => {},

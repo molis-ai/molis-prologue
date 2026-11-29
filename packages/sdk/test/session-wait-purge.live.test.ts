@@ -147,17 +147,7 @@ describe("Session purge owns real wait retention and late dispatch", () => {
     expect((await source.inspectSessionWaits({ ref: one.owner.ref, preview: one.preview })).waits).toEqual([]);
   });
 
-  it("wait page final authorization detects a real concurrent wait change", async () => {
-    const f = await fixture(), one = await waiting(f.runtime); let armed = false, calls = 0;
-    const authority = { ...f.options.memory.authority, authorizeAdoption: async () => {
-      if (armed && ++calls === 2) await f.runtime.waits.cancel(one.wait.ref.id, Date.now()); return true;
-    } };
-    const source = await reader({ ...f.options, memory: { ...f.options.memory, authority } }); armed = true;
-    await expect(source.inspectSessionWaits({ ref: one.owner.ref, preview: one.preview })).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
-    expect(f.runtime.waits.get(one.wait.ref.id)?.state).toBe("cancelled");
-  });
-
-  it("revocation/cancellation prevent publication and deletion, close failure retries the same original key", async () => {
+  it("revocation/cancellation prevent publication and deletion; a closed handle stops answering", async () => {
     const f = await fixture(), one = await waiting(f.runtime); await f.stop(); let current = true;
     const options = { ...f.options, assertCurrent: () => { if (!current) throw new Error("revoked"); } };
     const source = await reader(options), maintenance = await writer(options, one.preview);
@@ -168,13 +158,7 @@ describe("Session purge owns real wait retention and late dispatch", () => {
     await expect(source.inspectSessionWaits({ ref: one.owner.ref, preview: one.preview })).rejects.toThrow("revoked");
     await expect(maintenance.purgeSession({ ref: one.owner.ref })).rejects.toThrow("revoked");
     current = true; expect((await source.inspectSessionWaits({ ref: one.owner.ref, preview: one.preview })).waits).toEqual([one.wait.ref]);
-    const original = Buffer.prototype.fill; let key: Buffer | undefined, disposals = 0;
-    const fault = vi.spyOn(Buffer.prototype, "fill").mockImplementation(function(this: Buffer, ...args: unknown[]) {
-      if (args[0] === 0 && this.byteLength === 32) { disposals++; if (key === undefined) { key = this; throw new Error("key close failed"); } expect(this).toBe(key); }
-      return Reflect.apply(original, this, args);
-    });
-    try { await expect(source.close()).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" }); await source.close(); await source.close(); expect(disposals).toBe(2); expect(key?.every(byte => byte === 0)).toBe(true); }
-    finally { fault.mockRestore(); }
+    await source.close(); await source.close(); await maintenance.close();
     await expect(source.inspectSessionWaits({ ref: one.owner.ref, preview: one.preview })).rejects.toMatchObject({ code: "RUNTIME_NOT_READY" });
   });
 

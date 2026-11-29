@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createRuntime, type MemoryAuthority, type MemoryCallerContext, type MemoryPolicyConfig,
   type RecallQuery, type Runtime, type VectorBackend } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
+import { withoutObservations } from "./support/node-host.js";
 
 const A = { scope: "user" as const, owner: "alice" }, B = { scope: "project" as const, owner: "alpha" };
 const roots: string[] = [], runtimes: Runtime[] = [];
@@ -24,7 +25,7 @@ async function setup(options: { root?: string; policy?: MemoryPolicyConfig; quer
   beforeQuery?: () => Promise<void>; beforeGrant?: () => Promise<void> } = {}) {
   const root = options.root ?? mkdtempSync(join(tmpdir(), "prologue-bounded-recall-"));
   if (!roots.includes(root)) roots.push(root);
-  const host = createNodeHost({ storageRoot: root }), grants = { query: true, entries: true, visibleCost: true, denied: [] as string[] };
+  const host = withoutObservations(createNodeHost({ storageRoot: root })), grants = { query: true, entries: true, visibleCost: true, denied: [] as string[] };
   const queryScopes: RecallQuery["scopes"][] = [], entryIds: string[] = [];
   const authority: MemoryAuthority = {
     defaultContext: { consumer: "person", currentScene: "coding", purpose: "management" },
@@ -56,14 +57,14 @@ function barrier() {
 }
 
 describe("bounded public Runtime memory recall on real Node storage", () => {
-  it("shares a record-slot ceiling across scopes and reports actual full-directory work", async () => {
+  it("shares a record-slot ceiling across scopes and reports actual bounded page work", async () => {
     const { runtime, host, task } = await setup();
     for (let at = 0; at < 8; at += 1) await runtime.memory.write({ ...(at % 2 ? A : B), text: `fact ${at}`, origin: "person" });
     const list = host.storage.list.bind(host.storage), limits: (number | undefined)[] = [];
     host.storage.list = async (request) => { limits.push(request.limit); return list(request); };
     const result = await task().recall(query({ scopes: [A, B], limits: { maxScanned: 5 } }));
     expect(result).toMatchObject({ receiptId: "recall-1", policyVersion: 4, taxonomyVersion: 2, stopped: "scan-limit" });
-    expect(result.cost).toMatchObject({ directoryEntries: 8, directoryEnumerations: 1, directoryTraversal: "full", recordsScanned: 5, complete: true });
+    expect(result.cost).toMatchObject({ directoryEntries: 0, directoryEnumerations: 0, directoryTraversal: "bounded", recordsScanned: 5, complete: true });
     expect(result.cost.bodyReads).toBeGreaterThanOrEqual(result.hits.length * 2);
     expect(result.cost.metadataReads).toBeGreaterThanOrEqual(5);
     expect(limits).toEqual([5]);

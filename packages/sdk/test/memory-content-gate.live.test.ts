@@ -1,10 +1,11 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createRuntime, type MemoryInput, type MemoryMeta, type MemoryPackage, type MemoryPolicyLimits, type Runtime } from "../src/index.js";
 import { importMemories } from "../src/experimental.js";
 import { createNodeHost } from "../src/node.js";
+import { storeSnapshot, withoutObservations } from "./support/node-host.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 
 const APP = { appId: "memory.content-gate", appVersion: "0.1.0" };
@@ -21,23 +22,14 @@ afterEach(async () => {
 async function ready(limits: Partial<MemoryPolicyLimits> = {}, root = mkdtempSync(join(tmpdir(), "memory-content-"))) {
   if (!roots.includes(root)) roots.push(root);
   const fixture = memoryFixture(APP.appId, [OWNER], ["save", "propose", "accept", "read", "manage-read", "delete"]);
-  const runtime = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }),
+  const runtime = await createRuntime({ app: APP, host: withoutObservations(createNodeHost({ storageRoot: root })),
     memoryAuthority: fixture.memoryAuthority, config: { memory: { ...fixture.config.memory, limits,
       keyDomains: [KEY.domain], matrix: { default: { ...fixture.config.memory.matrix.default,
         write: { keyDomains: [KEY.domain], modes: ["append", "reject", "replace"] } } } } } });
   runtimes.push(runtime);
   return { root, runtime };
 }
-function disk(root: string): Record<string, Buffer> {
-  const files: Record<string, Buffer> = {};
-  const visit = (directory: string) => {
-    for (const entry of readdirSync(directory, { withFileTypes: true })) {
-      const path = join(directory, entry.name);
-      if (entry.isDirectory()) visit(path); else files[relative(root, path)] = readFileSync(path);
-    }
-  };
-  visit(root); return files;
-}
+const disk = (root: string) => storeSnapshot(root);
 async function zeroWrite(root: string, action: () => Promise<unknown>) {
   const before = disk(root);
   const error: unknown = await action().then(() => undefined, (error: unknown) => error);

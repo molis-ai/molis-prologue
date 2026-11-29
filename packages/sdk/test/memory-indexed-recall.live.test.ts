@@ -37,7 +37,7 @@ async function fixture(options: {
   agent?: boolean;
 } = {}) {
   const root = mkdtempSync(join(tmpdir(), "prologue-indexed-fallback-synthetic-"));
-  const host = createNodeHost({ storageRoot: root, exclusiveOwner: true, memoryStorageFormat: "indexed-v1" });
+  const host = createNodeHost({ storageRoot: root });
   const io = { pages: [] as { limit: number; cursor?: string }[], captures: [] as string[][], refreshes: [] as string[][] };
   const control = { query: true, denied: new Set<string>(), failRefresh: false,
     afterRefresh: undefined as (() => Promise<void>) | undefined };

@@ -75,13 +75,11 @@ export interface StorageObservationReader {
     readonly observation: StorageObservation; readonly cursor?: string; readonly cost: StorageListCost;
   }>;
   /** Optional candidate address range, not scope authority. Same bounded page rules;
-   * its cursor is bound to this exact prefix and cannot be used with ordinary page. */
+   * its cursor continues only inside this prefix. */
   pagePrefix?(input: { readonly prefix: string; readonly limit: number; readonly cursor?: string; readonly retainAuthentication?: true }): ReturnType<StorageObservationReader["page"]>;
 }
 
 export interface HostStorage {
-  /** Optional Host format binding, invoked only by Memory assembly with complete App kinds. */
-  mountMemory?(kinds: readonly [string, string]): void;
   observations?(kind: string): StorageObservationReader | undefined;
   get(input: { readonly kind: StorageKind; readonly id: string }): Promise<StorageRecord | undefined>;
   list(input: {

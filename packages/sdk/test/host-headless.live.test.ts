@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { createHeadlessHost, createNodeHost } from "../src/node.js";
+import { createNodeHost, type NodeHostOptions } from "../src/node.js";
 import { createRuntime, type ModelEvent, type PrologueError } from "../src/index.js";
 
 const ENV_PATH = fileURLToPath(new URL("../../../.env.local", import.meta.url));
@@ -44,6 +44,8 @@ function terminal(run: { subscribe: (l: (e: ModelEvent) => void) => unknown }): 
 }
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
+/** No window: the same Node Host, told it is detached and which roots it may grant. */
+const headless = (options: NodeHostOptions & { storageRoot: string }) => createNodeHost({ ...options, detached: true, storageRoot: options.storageRoot });
 
 function scratch(): { store: string; work: string } {
   const at = mkdtempSync(join(tmpdir(), "prologue-headless-"));
@@ -69,171 +71,69 @@ const failure = (go: () => Promise<unknown>): Promise<PrologueError> =>
  * 内存假 Host 只能证明状态机；这里证明的是「这台机器上、没有窗口的
  * 那个装配，真的如此」——同一条链、少几样能力、一条门都没绕开。
  */
-describe("无界面 Host：同一份合同，另一张能力表", () => {
-  it("**握手回同一形状的回执**", async () => {
+describe("无界面 Host：同一台 Node Host，照实报关窗口还在", () => {
+  it("**握手回同一形状的回执，只有 detached 不同**", async () => {
     const { store, work } = scratch();
-    const headless = await createHeadlessHost({ storageRoot: store, roots: [work] });
-    const desktop = createNodeHost({ storageRoot: join(store, "desk") });
-
-    const one = await headless.handshake({ app: APP });
-    const other = await desktop.handshake({ app: APP });
-    // 同一份合同：字段一个不多一个不少，协议号一样。
+    const one = await headless({ storageRoot: store, allowedRoots: [work] }).handshake({ app: APP });
+    const other = await createNodeHost({ storageRoot: join(store, "desk") }).handshake({ app: APP });
     expect(Object.keys(one).sort()).toEqual(Object.keys(other).sort());
     expect(Object.keys(one.manifest).sort()).toEqual(Object.keys(other.manifest).sort());
-    expect(one.manifest.protocol).toEqual(other.manifest.protocol);
-    expect(Object.keys(one.manifest.capabilities).sort()).toEqual(
-      Object.keys(other.manifest.capabilities).sort(),
-    );
+    expect(one.manifest.capabilities).toEqual(other.manifest.capabilities);
+    expect(one.manifest.detached).toBe(true);
+    expect(other.manifest.detached).toBe(false);
   });
 
-  it("**能力表照实：没有窗口就没有原生选择器**", async () => {
+  it("**本机吸入照样在**：授权目录和内存字节都能吸入", async () => {
     const { store, work } = scratch();
-    const runtime = await createRuntime({
-      app: APP,
-      host: await createHeadlessHost({ storageRoot: store, roots: [work] }),
-      preset: "local-agent",
-      posture: { sandbox: "workspace-write" },
-    });
-    expect(runtime.capabilities["resource.intake"]).toBe("absent");
-    // 少的是能力，不是门：落盘、读写、跑命令这几条**照样在**。
-    for (const capability of ["storage", "workspace.read", "workspace.write", "workspace.command"] as const) {
+    const host = headless({ storageRoot: store, allowedRoots: [work] });
+    expect("intake" in host).toBe(true);
+    const runtime = await createRuntime({ app: APP, host, preset: "local-agent", posture: { sandbox: "workspace-write" } });
+    expect(runtime.capabilities["resource.intake"]).toBe("present");
+    for (const capability of ["storage", "workspace.read", "workspace.write", "workspace.command", "secrets"] as const) {
       expect(runtime.capabilities[capability], capability).toBe("present");
     }
-    // 钥匙确实握得住、用得了——只是从环境进来，不是从钥匙串。
-    expect(runtime.capabilities.secrets).toBe("present");
     await runtime.shutdown();
-  });
-
-  it("**桌面那台上它是 present**——差别是真的，不是写死的", async () => {
-    const { store } = scratch();
-    const desktop = createNodeHost({ storageRoot: store });
-    expect((await desktop.handshake({ app: APP })).manifest.capabilities["resource.intake"]).toBe(
-      "present",
-    );
-  });
-
-  it("**要一个 absent 的能力就是明确失败**", async () => {
-    const { store, work } = scratch();
-    const host = await createHeadlessHost({ storageRoot: store, roots: [work] });
-    const error = await failure(() =>
-      createRuntime({ app: APP, host, require: ["resource.intake"] }),
-    );
-    expect(error.code).toBe("HOST_CAPABILITY_MISSING");
-  });
-
-  it("**本机吸入不是降级,是压根没有那条路**", async () => {
-    const { store, work } = scratch();
-    const host = await createHeadlessHost({ storageRoot: store, roots: [work] });
-    // 合同要的是「这个键不存在」，不是「有这个键但值是 undefined」。
-    expect("intake" in host).toBe(false);
-
-    const runtime = await createRuntime({
-      app: APP,
-      host,
-      preset: "local-agent",
-      posture: { sandbox: "workspace-write" },
-    });
-    const grant = await runtime.workspace.authorize({ path: work });
-    // 走 Runtime 自己那条入口，不是手搓一个 `intake: undefined`。
-    let error: PrologueError | undefined;
-    try {
-      runtime.beginIntake(grant.ref);
-    } catch (caught) {
-      error = caught as PrologueError;
-    }
-    expect(error?.code).toBe("HOST_CAPABILITY_MISSING");
-    await runtime.shutdown();
-  });
-
-  it("**发网带附件在准备那一步就失败**,不是跑到发网才说", async () => {
-    const { store, work } = scratch();
-    const headless = await createHeadlessHost({ storageRoot: store, roots: [work] });
-    await headless.handshake({ app: APP });
-    await headless.allowNetwork({ model: true, web: false, mcp: false, hook: false });
-    const error = await failure(() =>
-      headless.prepareModelNetwork({
-        channel: "model",
-        endpoint: "https://example.com/v1",
-        body: new TextEncoder().encode("{}"),
-        timeoutMs: 1_000,
-        authScheme: "bearer",
-        attachments: [
-          // Real substitution shape; headless has no intake, so prepare must fail.
-          { placeholder: "@one", stageId: "made-up" },
-        ],
-      }),
-    );
-    expect(error.code).toBe("HOST_CAPABILITY_MISSING");
   });
 });
 
 describe("授权根靠配置点名，不是靠人点", () => {
-  it("**点了名的过得去**", async () => {
+  const agent = (host: ReturnType<typeof createNodeHost>) =>
+    createRuntime({ app: APP, host, preset: "local-agent", posture: { sandbox: "workspace-write" } });
+
+  it("**点了名的过得去，子目录也过得去**", async () => {
     const { store, work } = scratch();
-    const runtime = await createRuntime({
-      app: APP,
-      host: await createHeadlessHost({ storageRoot: store, roots: [work] }),
-      preset: "local-agent",
-      posture: { sandbox: "workspace-write" },
-    });
-    const grant = await runtime.workspace.authorize({ path: work });
-    expect(grant.ref.kind).toBe("authorized-root");
+    const inside = join(work, "src");
+    mkdirSync(inside);
+    const runtime = await agent(headless({ storageRoot: store, allowedRoots: [work] }));
+    expect((await runtime.workspace.authorize({ path: work })).ref.kind).toBe("authorized-root");
+    expect((await runtime.workspace.authorize({ path: inside })).ref.kind).toBe("authorized-root");
     await runtime.shutdown();
   });
 
   it("**没点名的一律拒**——不降级成「反正是 CI」", async () => {
     const { store, work } = scratch();
     const other = mkdtempSync(join(tmpdir(), "prologue-elsewhere-"));
-    const runtime = await createRuntime({
-      app: APP,
-      host: await createHeadlessHost({ storageRoot: store, roots: [work] }),
-      preset: "local-agent",
-      posture: { sandbox: "workspace-write" },
-    });
-    const error = await failure(() => runtime.workspace.authorize({ path: other }));
-    expect(error.code).toBe("ROOT_PATH_DENIED");
+    const runtime = await agent(headless({ storageRoot: store, allowedRoots: [work] }));
+    expect((await failure(() => runtime.workspace.authorize({ path: other }))).code).toBe("ROOT_PATH_DENIED");
+    // 名字像子目录、其实在外面的兄弟目录也拒。
+    mkdirSync(`${work}-sibling`);
+    expect((await failure(() => runtime.workspace.authorize({ path: `${work}-sibling` }))).code).toBe("ROOT_PATH_DENIED");
     await runtime.shutdown();
   });
 
-  it("**一个都没点名就一个都过不去**", async () => {
+  it("**名单为空就一个都过不去；不给名单就不限**", async () => {
     const { store, work } = scratch();
-    const runtime = await createRuntime({
-      app: APP,
-      host: await createHeadlessHost({ storageRoot: store }),
-      preset: "local-agent",
-      posture: { sandbox: "workspace-write" },
-    });
-    const error = await failure(() => runtime.workspace.authorize({ path: work }));
-    expect(error.code).toBe("ROOT_PATH_DENIED");
-    await runtime.shutdown();
-  });
-
-  it("**点名的根底下的子目录不需要再授权一次**——也授不了", async () => {
-    const { store, work } = scratch();
-    const inside = join(work, "src");
-    mkdirSync(inside);
-    const runtime = await createRuntime({
-      app: APP,
-      host: await createHeadlessHost({ storageRoot: store, roots: [work] }),
-      preset: "local-agent",
-      posture: { sandbox: "workspace-write" },
-    });
-    const error = await failure(() => runtime.workspace.authorize({ path: inside }));
-    expect(error.code).toBe("ROOT_PATH_DENIED");
-    // 但通过那个根**够得着**它。
-    const grant = await runtime.workspace.authorize({ path: work });
-    const listed = await runtime.workspace
-      .reader(grant.ref, runtime.workspace.ignoreFor(grant.ref))
-      .list({ path: "." });
-    expect(listed.entries.map((one) => one.path)).toContain("src");
-    await runtime.shutdown();
+    const closed = await agent(headless({ storageRoot: store, allowedRoots: [] }));
+    expect((await failure(() => closed.workspace.authorize({ path: work }))).code).toBe("ROOT_PATH_DENIED");
+    await closed.shutdown();
+    const open = await agent(createNodeHost({ storageRoot: join(store, "desk") }));
+    expect((await open.workspace.authorize({ path: work })).ref.kind).toBe("authorized-root");
+    await open.shutdown();
   });
 
   it("**配置里点了一个不存在的根 → 构造就失败**", async () => {
     const { store } = scratch();
-    const error = await failure(() =>
-      createHeadlessHost({ storageRoot: store, roots: [join(store, "nope")] }),
-    );
+    const error = await failure(async () => headless({ storageRoot: store, allowedRoots: [join(store, "nope")] }));
     expect(error.code).toBe("ROOT_NOT_FOUND");
   });
 });
@@ -241,62 +141,40 @@ describe("授权根靠配置点名，不是靠人点", () => {
 describe("凭证从环境进去之后读不回明文", () => {
   const SECRET = "sk-headless-do-not-log-4Kq";
 
-  it("**进得去,而且只拿得到引用**", async () => {
+  it("**进得去,而且只拿得到引用**；握手回执里也没有", async () => {
     const { store, work } = scratch();
-    const headless = await createHeadlessHost({
-      storageRoot: store,
-      roots: [work],
-      env: { MODEL_KEY: SECRET },
-      credentials: { model: "MODEL_KEY" },
-    });
-    const ref = headless.credentialRefs.get("model");
-    expect(ref?.kind).toBe("credential");
-    const snapshot = await headless.inspectCredential({ ref: ref!, label: "model" });
+    const host = headless({ storageRoot: store, allowedRoots: [work], env: { MODEL_KEY: SECRET }, envCredentials: { model: "MODEL_KEY" } });
+    const ref = host.envCredentials.get("model");
+    if (ref === undefined || ref === "missing") throw new Error("expected a credential reference");
+    const snapshot = await host.inspectCredential({ ref, label: "model" });
     expect(snapshot.state).toBe("ready");
-    // **回执里没有明文。** 整份序列化一遍也找不出来。
     expect(JSON.stringify(snapshot)).not.toContain(SECRET);
-    expect(JSON.stringify([...headless.credentialRefs])).not.toContain(SECRET);
+    expect(JSON.stringify([...host.envCredentials])).not.toContain(SECRET);
+    expect(JSON.stringify(await host.handshake({ app: APP }))).not.toContain(SECRET);
   });
 
-  it("**握手回执里也没有**", async () => {
+  it("**环境里没有或是空串 → 记 missing，不炸启动**", async () => {
     const { store, work } = scratch();
-    const headless = await createHeadlessHost({
-      storageRoot: store,
-      roots: [work],
-      env: { MODEL_KEY: SECRET },
-      credentials: { model: "MODEL_KEY" },
-    });
-    expect(JSON.stringify(await headless.handshake({ app: APP }))).not.toContain(SECRET);
+    const host = headless({ storageRoot: store, allowedRoots: [work], env: { EMPTY_KEY: "" }, envCredentials: { model: "MODEL_KEY", other: "EMPTY_KEY" } });
+    expect(host.envCredentials.get("model")).toBe("missing");
+    expect(host.envCredentials.get("other")).toBe("missing");
+    const runtime = await createRuntime({ app: APP, host });
+    await runtime.shutdown();
   });
 
-  it("**点了名而环境里没有 → 构造就失败**", async () => {
+  it("**命令环境拿不到凭证变量**，即使请求点了它的名", async () => {
     const { store, work } = scratch();
-    const error = await failure(() =>
-      createHeadlessHost({
-        storageRoot: store,
-        roots: [work],
-        env: {},
-        credentials: { model: "MODEL_KEY" },
-      }),
-    );
-    expect(error.code).toBe("RUNTIME_OPTIONS_INVALID");
-    // **说得出是哪个变量。** 只说「密钥是空的」的话，人得自己去猜配错了哪一条。
-    expect(error.safeMessage).toContain("MODEL_KEY");
-    expect(error.safeMessage).toContain("model");
-  });
-
-  it("**空字符串也算没有**", async () => {
-    const { store, work } = scratch();
-    const error = await failure(() =>
-      createHeadlessHost({
-        storageRoot: store,
-        roots: [work],
-        env: { MODEL_KEY: "" },
-        credentials: { model: "MODEL_KEY" },
-      }),
-    );
-    expect(error.code).toBe("RUNTIME_OPTIONS_INVALID");
-    expect(error.safeMessage).toContain("MODEL_KEY");
+    const host = headless({ storageRoot: store, allowedRoots: [work], env: { MODEL_KEY: SECRET }, envCredentials: { model: "MODEL_KEY" } });
+    process.env.MODEL_KEY = SECRET;
+    try {
+      await host.declareSandbox({ posture: "workspace-write" });
+      const grant = await host.authorizeRoot({ path: work });
+      const result = await host.runCommand({ rootRef: grant.ref, executable: "node", argv: ["-e", "process.stdout.write(String(process.env.MODEL_KEY))"],
+        cwd: ".", envAllowlist: ["PATH", "MODEL_KEY"], timeoutMs: 10_000 });
+      expect(result.stdout).toBe("undefined");
+    } finally {
+      delete process.env.MODEL_KEY;
+    }
   });
 });
 
@@ -310,11 +188,11 @@ describe("凭证从环境进去之后读不回明文", () => {
 describe.skipIf(KEY === undefined)("✅ 无界面 Host 上的一次真实 Run", { retry: 1 }, () => {
   it("**密钥从环境进去,Run 跑完,明文一次都没出来过**", async () => {
     const { store } = scratch();
-    const host = await createHeadlessHost({
+    const host = headless({
       storageRoot: store,
       // 环境注入：CI 里就是 `process.env`，这里点名喂进去好让用例确定。
       env: { MINIMAX_API_KEY: KEY as string },
-      credentials: { minimax: "MINIMAX_API_KEY" },
+      envCredentials: { minimax: "MINIMAX_API_KEY" },
     });
     const runtime = await createRuntime({
       app: APP,
@@ -324,12 +202,12 @@ describe.skipIf(KEY === undefined)("✅ 无界面 Host 上的一次真实 Run", 
       require: ["secrets", "network", "clock"],
     });
     try {
-      const ref = host.credentialRefs.get("minimax");
-      expect(ref).toBeDefined();
+      const ref = host.envCredentials.get("minimax");
+      if (ref === undefined || ref === "missing") throw new Error("expected a credential reference");
       const session = await runtime.sessions.create();
       const run = await session.startRun({
         ...MINIMAX,
-        credentialRef: ref!,
+        credentialRef: ref,
         messages: [{ role: "user", text: "Reply with exactly the word: pineapple" }],
       });
       let text = "";
@@ -344,7 +222,7 @@ describe.skipIf(KEY === undefined)("✅ 无界面 Host 上的一次真实 Run", 
       // **明文没顺着回执流出来。** 整串事件序列化一遍也找不到它。
       expect(JSON.stringify(end)).not.toContain(KEY as string);
       expect(
-        JSON.stringify(await host.inspectCredential({ ref: ref!, label: "minimax" })),
+        JSON.stringify(await host.inspectCredential({ ref, label: "minimax" })),
       ).not.toContain(KEY as string);
     } finally {
       await runtime.shutdown();

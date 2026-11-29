@@ -15,13 +15,6 @@ export {
   type NodeHost,
   type NodeHostOptions,
 } from "./host/plugin/node.js";
-export { verifyNodeStorageContents, type NodeStorageVerificationOptions } from "./host/plugin/node-storage-verification.js";
-export {
-  createHeadlessHost,
-  type HeadlessHost,
-  type HeadlessHostOptions,
-} from "./host/plugin/node-headless.js";
 
 export { openNodeRecoveryInspection, type NodeRecoveryInspection, type NodeRecoveryInspectionInput, type SessionWaitInspectionInput, type SessionWaitPage } from "./composition/plugin/node-recovery-inspection.js";
-export type { NodeRecoveryCloseFailure } from "./host/plugin/node-indexed-records.js";
 export { openNodeRecoveryMaintenance, type NodeRecoveryMaintenance, type NodeRecoveryMaintenanceInput } from "./composition/plugin/node-recovery-maintenance.js";

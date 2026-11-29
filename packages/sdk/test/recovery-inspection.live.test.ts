@@ -1,10 +1,12 @@
-import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
 import { createRuntime, createPrologueError, type MemoryAuthority, type Runtime } from "../src/index.js";
 import { createNodeHost, openNodeRecoveryInspection, type NodeRecoveryInspection } from "../src/node.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
+import { storeSnapshot as bytes } from "./support/node-host.js";
 
 const APP = { appId: "prologue.recovery-inspection", appVersion: "0.1.0" };
 const OWNER = { scope: "project" as const, owner: "project-one" };
@@ -17,15 +19,6 @@ afterEach(async () => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 function directory() { const root = mkdtempSync(join(tmpdir(), "prologue-inspection-")); roots.push(root); return root; }
-function bytes(root: string) {
-  const result: Record<string, string> = {};
-  const visit = (path: string) => { for (const entry of readdirSync(path, { withFileTypes: true })) {
-    const next = join(path, entry.name), key = relative(root, next);
-    if (entry.isDirectory()) { result[key] = "directory"; visit(next); }
-    else result[key] = readFileSync(next).toString("base64");
-  } };
-  visit(root); return result;
-}
 async function ready() {
   const root = directory(), host = createNodeHost({ storageRoot: root });
   const fixture = memoryFixture(APP.appId, [OWNER, OTHER], ["save", "propose", "accept", "read", "manage-read", "delete"]);
@@ -48,76 +41,6 @@ function barrier() {
 }
 
 describe("offline recovery inspection through public Node entry points", () => {
-  it("retries the same failed key cleanup after pending work settles without reopening the handle", async () => {
-    const f = await ready(), entry = await f.runtime.memory.write({ ...OWNER, text: "Retained across close failure", origin: "person" });
-    await f.stop(); const before = bytes(f.root), gate = barrier(); let hold = false;
-    const authority = { ...f.options.memory.authority, authorizeAdoption: async () => {
-      if (hold) { gate.enter(); await gate.held; } return true;
-    } };
-    const source = await open({ ...f.options, memory: { ...f.options.memory, authority } });
-    hold = true;
-    const pending = source.inspectMemory({ ref: entry.ref, identity: OWNER });
-    const rejected = expect(pending).rejects.toMatchObject({ code: "CANCELLED" });
-    await gate.entered;
-    const fill = Buffer.prototype.fill, failure = new Error("one key disposal failure");
-    let key: Buffer | undefined, disposals = 0;
-    const fault = vi.spyOn(Buffer.prototype, "fill").mockImplementation(function(this: Buffer, ...args: unknown[]) {
-      if (args[0] === 0) {
-        disposals++;
-        if (key === undefined) { key = this; throw failure; }
-        expect(this === key).toBe(true);
-      }
-      return Reflect.apply(fill, this, args);
-    });
-    try {
-      const closing = source.close(), failed = expect(closing).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED", close: source.close });
-      await Promise.resolve(); expect(disposals).toBe(0);
-      gate.release(); await rejected; await failed;
-      expect(Object.getOwnPropertyDescriptor(await closing.catch(error => error), "close")?.enumerable).toBe(false);
-      expect(disposals).toBe(1);
-      await expect(source.inspectMemory({ ref: entry.ref, identity: OWNER })).rejects.toMatchObject({ code: expect.stringMatching(/^(CANCELLED|RUNTIME_NOT_READY)$/) });
-      await source.close(); await source.close();
-      expect(disposals).toBe(2); expect(key?.byteLength).toBe(32);
-      expect(key?.every(byte => byte === 0)).toBe(true);
-      await expect(source.inspectMemory({ ref: entry.ref, identity: OWNER })).rejects.toMatchObject({ code: "RUNTIME_NOT_READY" });
-      expect(bytes(f.root)).toEqual(before);
-    } finally { gate.release(); fault.mockRestore(); }
-  });
-
-  it.each(["present", "absent", "purged", "termination-unselected", "termination-empty"] as const)("rejects %s changed during outer final authorization", async mode => {
-    const f = await ready(); await f.runtime.memory.write({ ...OWNER, text: "Nonempty store", origin: "person" });
-    const session = mode === "termination-empty" ? undefined : await f.runtime.sessions.create();
-    if (mode === "present") await session!.archive();
-    let completePurge = async () => {};
-    if (mode === "purged") {
-      await session!.appendEntry({ key: "original", data: "Retained until original purge completes" });
-      const preview = await session!.previewPurge(), purge = f.host.storage.purge.bind(f.host.storage);
-      f.host.storage.purge = async () => { throw new Error("interrupted original purge"); };
-      await expect(session!.purge(preview)).rejects.toThrow("interrupted original purge");
-      f.host.storage.purge = purge; completePurge = () => session!.purge(preview);
-    }
-    const key = { kind: "sessions", id: session?.ref.id ?? "missing" };
-    const original = session === undefined ? undefined : (await f.runtime.store.get(key))!;
-    const missingRef = { kind: "session" as const, id: "not-yet-present", revision: 1 };
-    let armed = false, calls = 0;
-    const authority: MemoryAuthority = { ...f.options.memory.authority, authorizeAdoption: async () => {
-      if (armed && ++calls === 2) {
-        if (mode === "present") await session!.restore();
-        else if (mode === "termination-unselected") await session!.purge(await session!.previewPurge());
-        else if (mode === "termination-empty") await f.runtime.sessions.create();
-        else if (mode === "purged") await completePurge();
-        else await f.runtime.store.commit({ kind: "sessions", id: missingRef.id, expectedVersion: 0, metadata: original!.metadata });
-      }
-      return true;
-    } };
-    const reader = await open({ ...f.options, memory: { ...f.options.memory, scopes: [], authority } }); armed = true;
-    await expect(mode.startsWith("termination") ? reader.sessionTerminations({}) : reader.inspectSession({ ref: mode === "absent" ? missingRef : session!.ref }))
-      .rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
-    expect(calls).toBe(2);
-    if (mode === "present") expect((await f.runtime.store.get(key))?.metadata).toMatchObject({ state: "active" });
-    if (mode === "purged") expect(await f.runtime.store.get(key)).toMatchObject({ version: original!.version + 1, metadata: { state: "purged", purge: { phase: "complete" } } });
-  });
-
   it.each(["active", "archived"] as const)("returns canonical %s Session state without opening or changing it", async sessionState => {
     const f = await ready(), session = await f.runtime.sessions.create();
     await f.runtime.memory.write({ ...OWNER, text: "Nonempty original", origin: "person" });
@@ -162,45 +85,24 @@ describe("offline recovery inspection through public Node entry points", () => {
     }
   });
 
-  it.each(["present", "cleared", "absent"] as const)("rejects a late revoked %s Memory proof after the last management authorization", async state => {
+  it.each(["empty-sessions", "absent-session", "memory", "index-get", "index-list", "index-secure"] as const)("authorizes once at open, then the App's current fence refuses %s after revocation", async method => {
     const f = await ready(), entry = await f.runtime.memory.write({ ...OWNER, text: "Private exact original", origin: "person" });
-    if (state === "cleared") await f.runtime.memory.purge(entry.ref, { expectedVersion: 1, operationId: "original-delete" });
-    await f.stop(); const before = bytes(f.root);
-    let armed = false, allowed = true, managementCalls = 0;
-    const assertCurrent = () => { if (!allowed) throw createPrologueError("MEMORY_SCOPE_DENIED", "The trusted inspection grant was revoked."); };
-    const authority: MemoryAuthority = { ...f.options.memory.authority, assertCurrent,
-      authorizeManagement: async () => {
-        const decision = allowed;
-        if (armed && ++managementCalls === 3) queueMicrotask(() => { allowed = false; });
-        return { allowed: decision };
-      } };
-    const source = await open({ ...f.options, assertCurrent, memory: { ...f.options.memory, scopes: [OWNER], authority } });
-    armed = true;
-    await expect(source.inspectMemory({ ref: state === "absent" ? { ...entry.ref, id: "missing-original" } : entry.ref, identity: OWNER }))
-      .rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
-    expect(allowed).toBe(false); expect(managementCalls).toBe(3);
-    await source.close(); expect(bytes(f.root)).toEqual(before);
-  });
-
-  it.each(["empty-sessions", "absent-session", "index-get", "index-list", "index-secure"] as const)("checks current authority before delivering %s", async method => {
-    const f = await ready();
     await f.host.storage.commit({ kind: INDEX, id: "index", expectedVersion: 0, metadata: { schema: 1 }, secureBody: new TextEncoder().encode("Private App index") });
     await f.stop(); const before = bytes(f.root);
-    let armed = false, allowed = true, managementCalls = 0;
-    const authority: MemoryAuthority = { ...f.options.memory.authority, authorizeManagement: async () => {
-      const decision = allowed;
-      if (armed && ++managementCalls === 2) queueMicrotask(() => { allowed = false; });
-      return { allowed: decision };
-    } };
+    let allowed = true, managementCalls = 0;
+    const authority: MemoryAuthority = { ...f.options.memory.authority, authorizeManagement: async () => { managementCalls++; return { allowed: true }; } };
     const source = await open({ ...f.options, memory: { ...f.options.memory, scopes: [OWNER], authority },
       assertCurrent: () => { if (!allowed) throw createPrologueError("MEMORY_SCOPE_DENIED", "The original grant was revoked."); } });
-    armed = true;
+    const opened = managementCalls;
+    expect(opened).toBe(1);
+    allowed = false;
     const request = method === "empty-sessions" ? source.sessionTerminations({})
       : method === "absent-session" ? source.inspectSession({ ref: { kind: "session", id: "missing", revision: 1 } })
+      : method === "memory" ? source.inspectMemory({ ref: entry.ref, identity: OWNER })
       : method === "index-get" ? source.storage.get({ kind: INDEX, id: "index" })
       : method === "index-list" ? source.storage.list({ kind: INDEX }) : source.storage.readSecure({ kind: INDEX, id: "index" });
     await expect(request).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
-    expect(allowed).toBe(false); expect(managementCalls).toBe(2);
+    expect(managementCalls).toBe(opened);
     await source.close(); expect(bytes(f.root)).toEqual(before);
   });
 
@@ -237,7 +139,7 @@ describe("offline recovery inspection through public Node entry points", () => {
     expect(bytes(f.root)).toEqual(before); expect(bytes(target)).toEqual(targetBefore);
   });
 
-  it("enumerates raw SDK terminal Sessions across empty pages and binds cursors to App and directory", async () => {
+  it("enumerates raw SDK terminal Sessions across empty pages; another App sees none of them", async () => {
     const f = await ready(), terminated: string[] = [];
     for (let i = 0; i < 4; i++) { const session = await f.runtime.sessions.create(); await session.appendEntry({ key: "x", data: "Original" });
       if (i % 2) { await session.purge(await session.previewPurge()); terminated.push(session.ref.id); } }
@@ -249,26 +151,26 @@ describe("offline recovery inspection through public Node entry points", () => {
       expect(page.exhausted).toBe(cursor === undefined);
     } while (cursor);
     expect(found.sort()).toEqual(terminated.sort()); expect(empty).toBeGreaterThan(0);
-    const copy = directory(); cpSync(f.root, copy, { recursive: true });
-    const another = await open({ ...f.options, storageRoot: copy });
-    await expect(another.sessionTerminations({ limit: 1, cursor: first! })).rejects.toMatchObject({ code: "STORAGE_KEY_INVALID" });
+    // A plain continuation carries no authority: another App's view of the same store sees only its own (no) Sessions.
     const foreign = await open({ ...f.options, app: { ...APP, appId: "other.app" }, memory: { ...f.options.memory,
       authority: { authorize: async () => true, authorizeManagement: async () => ({ allowed: true }), authorizeAdoption: async () => true } } });
-    await expect(foreign.sessionTerminations({ cursor: first! })).rejects.toMatchObject({ code: "STORAGE_KEY_INVALID" });
+    expect((await foreign.sessionTerminations({ cursor: first! })).items).toEqual([]);
     expect(await foreign.sessionTerminations({})).toEqual({ items: [], exhausted: true });
     expect(bytes(f.root)).toEqual(before);
   });
 
-  it("requires the existing key and never creates a missing store or replaces a damaged key", async () => {
-    const f = await ready(); await f.runtime.memory.write({ ...OWNER, text: "Original", origin: "person" }); await f.stop();
-    for (const damage of ["missing", "invalid"] as const) {
-      const root = directory(); cpSync(f.root, root, { recursive: true });
-      if (damage === "missing") rmSync(join(root, "storage.key")); else writeFileSync(join(root, "storage.key"), "wrong");
-      const before = bytes(root);
-      await expect(open({ ...f.options, storageRoot: root })).rejects.toMatchObject({ code: "STORAGE_ENCRYPTION_UNAVAILABLE" });
-      expect(bytes(root)).toEqual(before);
-    }
-    const empty = directory(), before = bytes(empty);
+  it("requires an existing store and key, and never creates or replaces either", async () => {
+    const f = await ready(), entry = await f.runtime.memory.write({ ...OWNER, text: "Original", origin: "person" }); await f.stop();
+    const missingKey = directory(); cpSync(f.root, missingKey, { recursive: true }); rmSync(join(missingKey, "storage.key"));
+    let before = bytes(missingKey);
+    await expect(open({ ...f.options, storageRoot: missingKey })).rejects.toMatchObject({ code: "STORAGE_UNAVAILABLE" });
+    expect(bytes(missingKey)).toEqual(before);
+    const damagedKey = directory(); cpSync(f.root, damagedKey, { recursive: true }); writeFileSync(join(damagedKey, "storage.key"), "wrong");
+    before = bytes(damagedKey);
+    const source = await open({ ...f.options, storageRoot: damagedKey });
+    await expect(source.inspectMemory({ ref: entry.ref, identity: OWNER })).rejects.toMatchObject({ code: "STORAGE_ENCRYPTION_UNAVAILABLE" });
+    expect(bytes(damagedKey)).toEqual(before);
+    const empty = directory(); before = bytes(empty);
     await expect(open({ ...f.options, storageRoot: join(empty, "missing") })).rejects.toMatchObject({ code: "STORAGE_UNAVAILABLE" });
     expect(bytes(empty)).toEqual(before);
   });
@@ -282,16 +184,17 @@ describe("offline recovery inspection through public Node entry points", () => {
     expect(bytes(f.root)).toEqual(before);
   });
 
-  it.each(["version", "metadata", "secure-tombstone", "cas"] as const)("rejects a damaged %s instead of returning an empty complete page", async damage => {
+  it.each(["version", "metadata"] as const)("rejects a damaged %s instead of returning an empty complete page", async damage => {
     const f = await ready(); const session = await f.runtime.sessions.create(); await session.appendEntry({ key: "x", data: "Private" }); await f.stop();
     // Host-envelope fault fixture: ordinary public Session writes cannot produce this corruption.
-    const path = join(f.root, "records", `${APP.appId}~sessions`, `${session.ref.id}.json`);
-    if (damage === "cas") writeFileSync(path + ".cas", "");
-    else { const value = JSON.parse(readFileSync(path, "utf8"));
-      if (damage === "version") value.version = 0;
-      if (damage === "metadata") value.metadata = null;
-      if (damage === "secure-tombstone") value.tombstoned = true;
-      writeFileSync(path, JSON.stringify(value)); }
+    const db = new DatabaseSync(join(f.root, "records.sqlite"));
+    try {
+      const where = [`${APP.appId}~sessions`, session.ref.id];
+      const row = db.prepare("SELECT envelope FROM records WHERE kind=? AND id=?").get(...where) as { envelope: Uint8Array };
+      const value = JSON.parse(Buffer.from(row.envelope).toString("utf8"));
+      if (damage === "version") value.version = 0; else value.metadata = null;
+      db.prepare("UPDATE records SET envelope=? WHERE kind=? AND id=?").run(Buffer.from(JSON.stringify(value)), ...where);
+    } finally { db.close(); }
     const before = bytes(f.root), source = await open(f.options);
     await expect(source.sessionTerminations({})).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
     await expect(source.inspectSession({ ref: session.ref })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
@@ -365,8 +268,9 @@ describe("offline recovery inspection through public Node entry points", () => {
   it.each((["cancel", "revoke", "close"] as const).flatMap(action => (["exact", "preview"] as const).map(method => ({ action, method }))))("rejects $action in $method while authorization waits and leaves all bytes unchanged", async ({ action, method }) => {
     const f = await ready(), entry = await f.runtime.memory.write({ ...OWNER, text: "Original", origin: "person" }); await f.stop();
     let held = false, allowed = true; const gate = barrier(), abort = new AbortController();
-    const authority: MemoryAuthority = { ...f.options.memory.authority,
-      authorizeAdoption: async () => { if (held) { gate.enter(); await gate.held; } return allowed; } };
+    const supplied = f.options.memory.authority;
+    const authority: MemoryAuthority = { ...supplied,
+      authorize: async requests => { if (held) { gate.enter(); await gate.held; } return allowed && supplied.authorize(requests); } };
     const source = await open({ ...f.options, memory: { ...f.options.memory, authority } }), before = bytes(f.root);
     held = true;
     const promise = method === "exact" ? source.inspectMemory({ ref: entry.ref, identity: OWNER, signal: abort.signal })

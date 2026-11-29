@@ -20,6 +20,7 @@ futures-util = { version = "0.3.31", default-features = false }
 keyring = { workspace = true }
 libc = "0.2.177"
 prologue-host-contract = { path = "../prologue-host-contract" }
+rusqlite = { version = "0.37.0", features = ["bundled"] }
 reqwest = { version = "0.12.24", default-features = false, features = ["rustls-tls", "stream"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
