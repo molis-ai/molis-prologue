@@ -34,7 +34,7 @@
 
 - **槽（可换执行逻辑）：** **不设槽。** 副作用单链是笼子本身，换掉就没有门了。
 - **可配（`config.<模块>`）：** `rules`、`permissionMode`、`posture`——规则可配，门不可换。问卷能问的题型由 App 在 `config.tool.askUserQuestionTypes` 声明（它渲染得了哪些），对象引用题能要的种类由 App 在 `config.tool.askUserReferenceKinds` 列出，开跑时的 `agent.askUserReferenceKinds` 可以换掉这一跑的那一份；题型闭集与上界不可配。
-- **不可配（硬边界）：** 求值顺序、硬拒绝分类表、默认拒绝、`never` 只把询问变拒绝、逃出沙箱与沙箱内点名多要（档位里没有的）必再问一次。
+- **不可配（硬边界）：** 求值顺序（硬拒绝 → 地板拒绝 → 拒绝 → 人批过的 → 未知种类 → 逃出沙箱 / 点名多要 → 询问 → 允许）、硬拒绝分类表、`never` 只把询问变拒绝、逃出沙箱与沙箱内点名多要（档位里没有的）必再问一次，除非有一条批过**那种能力**的批准：写回时从逃出沙箱的那一笔带上 `escalation`、从点名的那一笔带上 `grants`（同一路径或其下、写盖读、出网盖出网），沙箱里批过的不替人批沙箱外。App 可以注册不挑目标的通配允许作为同域默认放行（`freezeRules` 照收），它压不过硬拒绝、地板拒绝和显式拒绝；没有任何规则提到的动作仍报 `default-deny`。
 
 判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**
 
@@ -67,10 +67,16 @@ The Runtime may bind trusted App tool/root grants privately to one Session/Run/a
 
 它**按来源认**，和上面那条「从不拿调用方给的来源当授权」看起来相反，理由是方向：上面那份是**加出来的**授权（这一轮多给了哪些工具、哪个根），拿来源当凭据就能被伪造来源的人借走；这一份只会比一条不绑的 `remember(rule)` **窄**——就算有谁伪造了来源，拿到的也不会多于不绑的那条本来就给所有人的东西。没有来源的提案一律不认。工具那条路上的来源是引擎在过门那一刻记的。
 
-默认那条最窄的写回规则（回答审批时 `remember` 不给 `match`）现在也带上**那一笔的类别**：同一个应用里批过一次能撤回的点击，不等于批过一次收不回的「发送」——两笔目标一样，差的正是类别。
+默认那条写回规则（回答审批时 `remember` 不给 `match`，由 `narrowestMatch` 推）：工具按名字记、不锁完整 JSON 参数；命令仍按整条 argv 作前缀（一个开关就能把试跑变成真删）；路径、出网、界面照旧。人给的 `match` 必须盖得住这一次批的那一笔，盖不住就记最窄的那条。组织 / 项目下发的询问，人记过的批准免不掉。它也带上**那一笔的类别**：同一个应用里批过一次能撤回的点击，不等于批过一次收不回的「发送」——两笔目标一样，差的正是类别。
+
+界面 scope 的形状核（`assertScope`）对浏览器做归一化：首尾空白、大小写、默认端口、末尾那一个 `/`、主机名末尾的点收下并返回规范 origin；带凭据（哪怕是空的 `https://:@a.com`）、路径、查询串或片段的仍拒。规则那一侧的浏览器 scope 在 `freezeRules` 时用同一个函数归一化，插件清单校验后存的也是归一化的值。桌面 scope 仍按原样精确核——`ui-control` 的切应用那一处不取返回值，替它去空白会让写给规范身份的拒绝认不上。
+
+硬拒绝表里的路径还包括真凭据那一类：和 `context` 的硬敏感名单是**同一份判据**（`hitsHardSensitive`），点名（`grants`）里出现这些路径的整笔也硬拒——批过的 `/` 点名盖不住 `~/.ssh`。
+
+硬拒绝表里的 `dd` 只拦 `of=` 打向块设备（`/dev/` 下除 `null`、`zero`、`stdout`、`fd`、`shm`、`pts` 这类之外的、Windows `\\.\` 原始设备与裸盘符）、系统根（`/`、`/boot`、`/etc`、`/private/etc`、`/proc`、`/sys`、`/usr`、`/var`、`/Library`、`C:\Windows` 等），或**相对路径**（命令主体没有工作目录，按落在最坏处判）的那一发；只读、看帮助、写到说得清的绝对路径的 `dd` 策略不拦。**内置的 Node 与 Tauri Host 目前仍整个拒跑 `dd`**（`NEVER_RUN`），等 Host 那一刀放开。
 
 ### 归属上的三项关联（BL-162）
 
 `EffectOrigin` 在 `session / run / character` 之外有三项**可选的**：`toolCall`（模型回复里的 tool call id）、`modelCall`（产生这次调用的那一次模型调用，值就是同一跑里的 `usage-recorded.callId`）、`step`（`{ board, node, generation }`：准备那一刻这一跑绑着的那一步——**只认绑定节点**，它在 `running`、代次还是这一跑开尝试时的那一代才有；后代不看，子任务那一步由子 Run 自己盖）。引擎那几条路由引擎盖：来自循环手里的事实（请求上的 `callId`、这一轮的模型调用编号、任务图此刻的状态），不读工具参数、不按时间先后推；App 经 `effects.prepare` 和 `gate.origin` 给的原样收（在 `freezeOrigin` 的判据之内）。**三项只作关联，不作授权**，也都**不进指纹**，所以同一指纹的第二次提案拿到已有的那笔、归属仍是第一个提案人的。收和读同一个判据（`freezeOrigin`）：在却不合规的栏进门就拒（`EFFECT_ORIGIN_INVALID`，零写入）；落盘跟着等待和效果走，读回来这一栏在、却读不成，整条记录算损坏，不在才是没有。**编号有长度上限**：`toolCall`、`modelCall`、`step.board`、`step.node` 各自非空、最长 `ORIGIN_STAMP_CHARS`（256，和 SDK 里引用 id 的上限一致）个字符，是同一个判据的一部分——服务商或 Host 给的 id 不归我们管，却会原样写进每笔副作用的账；引擎盖章用同一个 `isOriginStamp`，id 超长就不盖那一项（调用照常），App 经 `effects.prepare`、`gate.origin` 给的超长值当场拒。读板时只认「板不在」（`TASKBOARD_NOT_FOUND`）：那种情况只是不盖 `step`，别的错误照常抛出，不吞。子 Run 的写带子 Run 自己的编号，不映射回父亲；脚本、配方里的步骤没有 `callId`，也就没有这三项。详见 [`docs/slices/call-attribution.md`](../../../../docs/slices/call-attribution.md)。
 
-副作用链保留唯一状态和持久化入口；`remembered-rules.ts` 管批准规则的 Run 生命周期，`pending-effects.ts` 管关联 Pending 与 Effect 的原子结算，`dispatch.ts` 管 Host 派出、回执和对账。拆分不增加派出入口或独立写链。
+副作用链保留唯一状态和持久化入口；`remembered-rules.ts` 管批准规则的 Run 生命周期，`pending-effects.ts` 管关联 Pending 与 Effect 的原子结算，`dispatch.ts` 管 Host 派出、回执和对账，`surface-scope.ts` 管界面 scope 的形状核与归一化（驱动报的、插件清单声明的、规则里写的三处共用）。拆分不增加派出入口或独立写链。

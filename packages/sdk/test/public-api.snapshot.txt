@@ -4890,12 +4890,6 @@ export type QuestionnaireValue = string | number | readonly PendingReference[] |
 effect-policy/core/questionnaire.d.ts :: validateQuestionnaireAnswer
 export declare function validateQuestionnaireAnswer(questions: readonly PendingQuestion[], answers: QuestionnaireAnswer["answers"]): readonly QuestionnaireProblem[];
 
-effect-policy/core/rules.d.ts :: assertScope
-export declare function assertScope(kind: SurfaceKind, raw: string): string;
-
-effect-policy/core/rules.d.ts :: DESKTOP_NO_APP_SCOPE
-DESKTOP_NO_APP_SCOPE = "desktop:no-app"
-
 effect-policy/core/rules.d.ts :: DESTRUCTIVE_DATA_SOURCE_LABEL
 DESTRUCTIVE_DATA_SOURCE_LABEL = "data-source:destructive:"
 
@@ -4945,6 +4939,8 @@ export interface PolicyRule {
     readonly kinds?: readonly EffectKind[];
     readonly match?: RuleMatcher;
     readonly why?: string;
+    readonly escalation?: boolean;
+    readonly grants?: SandboxGrants;
 }
 
 effect-policy/core/rules.d.ts :: PolicySubject
@@ -5044,6 +5040,12 @@ export interface PolicySnapshotStore {
     save(snapshot: PolicySnapshot): Promise<void>;
     load(id: string): Promise<PolicySnapshot | undefined>;
 }
+
+effect-policy/core/surface-scope.d.ts :: assertScope
+export declare function assertScope(kind: SurfaceKind, raw: string): string;
+
+effect-policy/core/surface-scope.d.ts :: DESKTOP_NO_APP_SCOPE
+DESKTOP_NO_APP_SCOPE = "desktop:no-app"
 
 function/core/contract.d.ts :: createFunctionRegistry
 export declare function createFunctionRegistry(): FunctionRegistry;
