@@ -23,9 +23,12 @@ export interface GitEgress {
 
 /**
  * 从 git 来源说明符里取主机名。本机路径（`file://`、绝对或相对路径）回
- * `undefined`：那不出网，也只有 App / 人点得到。
+ * `undefined`：那不出网。**但它们由 git 直接读，不过 Host 的路径闸**——
+ * 只收 App 自己选的本机路径（见 `createGitSkillFetcher`）。
  *
  * 认 `scheme://[user@]host[:port]/…` 与 scp 写法 `[user@]host:path`。
+ * 单字符的 `a:path`：只有确知在 Windows 上才当盘符；否则 git 会去连主机
+ * `a`（经搜索域可能解析进内网），所以当主机核；连平台都不知道时直接拒。
  */
 export function gitRemoteHost(repository: string): string | undefined {
   const spec = repository.trim();
@@ -45,14 +48,31 @@ export function gitRemoteHost(repository: string): string | undefined {
   // scp 写法里的 IPv6：`[user@][addr]:path`。
   const bracketed = /^(?:[^@/]*@)?\[([^\]]+)\]:/.exec(spec);
   if (bracketed !== null) return `[${bracketed[1]!}]`;
-  // scp 写法：冒号在第一个斜杠之前，而且不是 Windows 盘符。
+  // scp 写法：冒号在第一个斜杠之前。
   const colon = spec.indexOf(":");
   const slash = spec.indexOf("/");
-  if (colon > 1 && (slash === -1 || colon < slash) && !spec.includes("::")) {
+  if (colon > 0 && (slash === -1 || colon < slash) && !spec.includes("::")) {
     const authority = spec.slice(0, colon);
+    if (colon === 1 && isWindowsDrive(authority)) return undefined;
     return authority.slice(authority.lastIndexOf("@") + 1);
   }
   return undefined;
+}
+
+/**
+ * 单字符 authority 是不是 Windows 盘符。只有确知平台是 Windows 才算；
+ * 平台未知（不在 Node 里）时说不清 git 会把它当盘符还是主机，直接拒。
+ */
+function isWindowsDrive(authority: string): boolean {
+  const platform = (globalThis as { readonly process?: { readonly platform?: unknown } }).process?.platform;
+  if (typeof platform !== "string") {
+    throw createPrologueError(
+      "NETWORK_TARGET_DENIED",
+      `The skill source "${authority}:…" is ambiguous here (a one-letter host or a drive letter); ` +
+        "give an absolute path, a file:// URL or a full host name. Nothing was fetched.",
+    );
+  }
+  return platform === "win32" && /^[A-Za-z]$/.test(authority);
 }
 
 /** 连之前核地址。不过就抛 `NETWORK_TARGET_DENIED`，git 一次都不起。 */
