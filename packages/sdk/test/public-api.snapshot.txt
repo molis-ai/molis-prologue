@@ -3744,10 +3744,17 @@ context/core/ignore.d.ts :: HARD_SENSITIVE
 HARD_SENSITIVE: readonly [
     ".env",
     ".npmrc",
+    ".netrc",
+    ".git-credentials",
+    ".pypirc",
+    ".pgpass",
     "id_rsa",
     "id_ed25519",
+    "id_ecdsa",
+    "id_dsa",
     ".pem",
     ".p12",
+    ".pfx",
     ".aws",
     ".ssh"
 ]

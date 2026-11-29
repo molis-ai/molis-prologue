@@ -18,8 +18,10 @@ export interface IgnoreRules {
  *
  * **只收真东西**：真实 `.env`、`.env.<环境>` 与任何以 `.env` 结尾的文件
  * （`prod.env`）、`~/.ssh`、`~/.aws`、`.npmrc`（按路径分不出里面有没有
- * `_authToken`，按带凭据处理）、私钥文件（`id_rsa` / `id_ed25519` 本体）、
- * `.pem`（按路径分不出是不是私钥，默认按私钥处理）、`.p12` 证书包。
+ * `_authToken`，按带凭据处理）、私钥文件（`id_rsa` / `id_ed25519` /
+ * `id_ecdsa` / `id_dsa` 本体）、登录凭据文件（`.netrc`、`.git-credentials`、
+ * `.pypirc`、`.pgpass`）、`.pem`（按路径分不出是不是私钥，默认按私钥处理）、
+ * `.p12` / `.pfx` 证书包。
  * 模板（`.env.example` / `.env.sample` / `.env.template`）、`.pub` 公钥、
  * 公认的公开证书名（`cert.pem`、`ca.pem`、`chain.pem`、`fullchain.pem`、
  * 名字带 `pub` 的）、名字里带 `credentials` 的源码目录都是项目正常要读要改的
@@ -28,10 +30,17 @@ export interface IgnoreRules {
 export const HARD_SENSITIVE = [
   ".env",
   ".npmrc",
+  ".netrc",
+  ".git-credentials",
+  ".pypirc",
+  ".pgpass",
   "id_rsa",
   "id_ed25519",
+  "id_ecdsa",
+  "id_dsa",
   ".pem",
   ".p12",
+  ".pfx",
   ".aws",
   ".ssh",
 ] as const;
@@ -62,7 +71,7 @@ function hitsHardSensitive(relativePath: string): boolean {
       return !PUBLIC_PEM_NAMES.some((name) => part === name) && !part.includes("pub");
     }
     return HARD_SENSITIVE.some((pattern) =>
-      pattern === ".env" || pattern === ".p12" ? part.endsWith(pattern) : part === pattern,
+      pattern === ".env" || pattern === ".p12" || pattern === ".pfx" ? part.endsWith(pattern) : part === pattern,
     );
   });
 }
