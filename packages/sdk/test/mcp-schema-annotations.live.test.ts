@@ -64,9 +64,9 @@ it("MSA-01 MSA-02 MSA-03: HTTP schemas pass through raw, only missing/mistyped d
       await expect(invoke(old, args)).rejects.toMatchObject({ code: "TOOL_ARGUMENTS_INVALID" });
     }
     expect(calls).toEqual([]);
-    // Value constraints and extra keys are the server's call: arguments reach it unchanged.
-    const extra = { ...valid, owner: "other", unexpected: true };
-    expect(JSON.stringify(await invoke(old, extra))).toContain("read");
+    // Value constraints are the server's call; keys the closed schema does not declare are stripped, not refused.
+    const extra = { ...valid, owner: "other" };
+    expect(JSON.stringify(await invoke(old, { ...extra, unexpected: true }))).toContain("read");
     expect(JSON.stringify(await invoke(old, valid))).toContain("read");
     expect(calls).toEqual([extra, valid]);
     schema = shape("repository-owner");

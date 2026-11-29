@@ -143,7 +143,12 @@ export async function importCollection(input: {
 
   const rejected: { id: string; why: string }[] = [];
   let written = 0;
-  for (const row of input.held.rows) {
+  for (const row of input.held.rows as readonly (ExportedRow | null)[]) {
+    if (row === null || typeof row !== "object") {
+      // 一条坏行只跳过这一条，别的照常落地。
+      rejected.push({ id: "", why: "row is not an object" });
+      continue;
+    }
     if (row.shapeVersion !== input.collection.info.shapeVersion) {
       // **只拒这一条。** 形状对不上的行落进去会带着错的字段。
       rejected.push({

@@ -59,8 +59,9 @@ export function snapshotInput<T extends { readonly text: string; readonly source
   const source = input.source ?? "person";
   if (!["person", "app", "peer"].includes(source)) throw createPrologueError(code, "An input comes from a person, an app or a peer.");
   for (const value of [input.key, input.about]) {
-    if (value !== undefined && (typeof value !== "string" || value.length === 0)) {
-      throw createPrologueError(code, "An input key or about must be a non-empty string.");
+    // `key` 是幂等地址、`about` 指向另一条输入：落盘读回时按同一条片段规则核，收的时候就得是同一条。
+    if (value !== undefined && (typeof value !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$/.test(value))) {
+      throw createPrologueError(code, "An input key or about must be one addressable segment.");
     }
   }
   const original = snapshotInputOriginal(input.original, source, code, maxOriginalChars);

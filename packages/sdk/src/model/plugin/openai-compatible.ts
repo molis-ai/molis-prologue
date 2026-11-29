@@ -7,7 +7,7 @@ import type {
   ModelEvent, ModelMessage, ToolSpec, WireMessage ,
   StopReason,
 } from "../core/types.js";
-import { assertValidTranscriptZones, attachWireImages, textTranscript } from "./wire-shared.js";
+import { assertValidTranscriptZones, attachWireImages, providerToolSchema, textTranscript } from "./wire-shared.js";
 
 const TEXT_ENCODER = new TextEncoder();
 
@@ -77,7 +77,7 @@ export function buildOpenAICompatibleBody(input: {
       function: {
         name: tool.name,
         description: tool.description,
-        parameters: tool.parameters,
+        parameters: providerToolSchema(tool.parameters),
       },
     }));
     if (params.toolChoice !== undefined) {

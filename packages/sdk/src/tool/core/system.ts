@@ -1566,6 +1566,14 @@ const BLUEPRINTS: readonly Blueprint[] = [
 ];
 
 /**
+ * 落在这一跑工作区里的系统工具。它们的 schema 没声明 `workspace` 时，点名 `workspace` 的调用**拒**而不是剥掉：
+ * 剥掉的话，一笔本想落到子任务目录的写会悄悄落到这一跑自己的根上。
+ */
+export const WORKSPACE_TOOL_NAMES: ReadonlySet<string> = new Set(
+  BLUEPRINTS.filter((one) => one.needs === "workspace").map((one) => one.name),
+);
+
+/**
  * 闭集里**由主人自己过门**的那几样。见 `ToolRegistration.gate`。
  *
  * 执行器拿它填 `ToolRunner.ownedTools`：门跟着真正动手的那一位走，

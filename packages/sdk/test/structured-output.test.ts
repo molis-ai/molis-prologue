@@ -267,3 +267,24 @@ describe("shared JSON syntax decoder", () => {
     expect(failure(() => checkLocalStructure('{"title":3}', { type: "object", properties: { title: { type: "string" } } })).code).toBe("MODEL_STRUCTURED_INVALID");
   });
 });
+
+describe("工具 schema 发往服务商", () => {
+  it("去掉 x-* 与动态引用关键字，属性名照留；其余照原样", () => {
+    const parameters = {
+      type: "object", "x-vendor": 1, $dynamicRef: "#meta", $dynamicAnchor: "meta",
+      properties: { "x-mcp-header": { type: "string" }, owner: { type: "string", "x-mcp-header": "Owner", default: "me" } },
+      required: ["owner"],
+    };
+    const expected = { type: "object", properties: { "x-mcp-header": { type: "string" }, owner: { type: "string", default: "me" } }, required: ["owner"] };
+    const openai = prepareWire(adapterFor("openai-compatible"), {
+      model: "m", messages: [{ role: "user", text: "hi" }], params: {}, tools: [{ name: "issue", description: "d", parameters }],
+    }, () => {});
+    expect((JSON.parse(new TextDecoder().decode(openai.body)) as { tools: { function: { parameters: unknown } }[] }).tools[0]?.function.parameters).toEqual(expected);
+    const anthropic = prepareWire(adapterFor("anthropic-compatible"), {
+      model: "m", messages: [{ role: "user", text: "hi" }], params: {}, tools: [{ name: "issue", description: "d", parameters }],
+    }, () => {});
+    expect((JSON.parse(new TextDecoder().decode(anthropic.body)) as { tools: { input_schema: unknown }[] }).tools[0]?.input_schema).toEqual(expected);
+    // The caller's schema is not touched.
+    expect(parameters["x-vendor"]).toBe(1);
+  });
+});

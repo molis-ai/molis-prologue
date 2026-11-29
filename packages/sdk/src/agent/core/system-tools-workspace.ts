@@ -158,7 +158,7 @@ export function workspaceTools(tool: ToolContext) {
        * 门在工作区那边：它送进链的是**这条路径**，而不是「叫 write
        * 的工具」。工具那一层递下来的加严和「怎么等人」跟着 `gate` 走。
        */
-      const plan = await mutatorOf(args).preparePatch({
+      const plan = await mutatorOf().preparePatch({
         path: text(args.path, "path"),
         nextText: typeof args.text === "string" ? args.text : text(args.text, "text"),
       });
@@ -173,7 +173,7 @@ export function workspaceTools(tool: ToolContext) {
       if (!current.includes(find)) {
         throw createPrologueError("TOOL_ARGUMENTS_INVALID", "That exact text is not in the file.");
       }
-      const plan = await mutatorOf(args).preparePatch({
+      const plan = await mutatorOf().preparePatch({
         path,
         nextText: current.replace(
           find,
@@ -201,7 +201,7 @@ export function workspaceTools(tool: ToolContext) {
         );
       }
       commandInvocations += 1;
-      const plan = mutatorOf(args).prepareCommand({
+      const plan = mutatorOf().prepareCommand({
         executable,
         argv,
         // 原样递给准备入口——那里是这份声明的第一道边界，形状在那儿核。
@@ -286,7 +286,7 @@ export function workspaceTools(tool: ToolContext) {
         );
       }
       commandInvocations += 1;
-      const plan = mutatorOf(args).prepareCommand({
+      const plan = mutatorOf().prepareCommand({
         executable,
         argv,
         operationKey: `start-command:${String(commandInvocations)}`,
