@@ -1,4 +1,4 @@
-import { createPrologueError, type ClockReading, type ExactRef } from "../../kernel/core/index.js";
+import { armBoundedTimeout, createPrologueError, type ClockReading, type ExactRef } from "../../kernel/core/index.js";
 import {
   cancelHeldPending,
   expireHeldIfDue,
@@ -59,12 +59,12 @@ export function createPendingWaiters(): {
 } {
   const waiters = new Map<string, Set<(settlement: PendingSettlement) => void>>();
   const detachers = new Map<(settlement: PendingSettlement) => void, () => void>();
-  const timers = new Map<string, ReturnType<typeof setTimeout>>();
+  const timers = new Map<string, () => void>();
 
   const clearTimer = (id: string): void => {
-    const timer = timers.get(id);
-    if (timer !== undefined) {
-      clearTimeout(timer);
+    const disarm = timers.get(id);
+    if (disarm !== undefined) {
+      disarm();
       timers.delete(id);
     }
   };
@@ -114,22 +114,10 @@ export function createPendingWaiters(): {
     },
     armExpiry(id, leftMs, onFire) {
       clearTimer(id);
-      const MAX_STEP_MS = 2_147_483_647;
-      const schedule = (remaining: number): void => {
-        const step = Math.min(Math.max(0, remaining), MAX_STEP_MS);
-        const timer = setTimeout(() => {
-          const rest = remaining - step;
-          if (rest > 0) {
-            schedule(rest);
-            return;
-          }
-          timers.delete(id);
-          onFire();
-        }, step);
-        timer.unref?.();
-        timers.set(id, timer);
-      };
-      schedule(Math.max(0, leftMs));
+      timers.set(id, armBoundedTimeout(leftMs, () => {
+        timers.delete(id);
+        onFire();
+      }));
     },
     clearTimer,
   };

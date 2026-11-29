@@ -10,7 +10,10 @@ import {
   type TaskRowStore,
 } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
-import { armBoundedTimeout, MAX_TIMER_DELAY_MS } from "../src/kernel/core/index.js";
+import { armBoundedTimeout } from "../src/kernel/core/index.js";
+
+/** 一次 `setTimeout` 能等的最长时长（2^31 - 1 ms）。 */
+const MAX_TIMER_DELAY_MS = 2_147_483_647;
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 const SESSION = { kind: "session" as const, id: "s-1", revision: 1 };
@@ -226,6 +229,44 @@ describe("有限次失败重试：只在明确失败时", () => {
     expect(queue.get(one.ref)?.dueAtMs).toBe(NOW + 1_110);
     await queue.tick(NOW + 1_110);
     expect(queue.get(one.ref)?.dueAtMs).toBe(NOW + 1_610);
+  });
+
+  it("**失败那条的退避定时器立刻挂上**，不等同一轮里慢的那几条", async () => {
+    let release!: () => void;
+    const slow = new Promise<void>((resolve) => { release = resolve; });
+    const { queue, armed } = bench({
+      runner: async (task) => {
+        if (task.key === "slow") await slow;
+        else throw new Error("down");
+      },
+    });
+    await queue.enqueue(ask({ key: "slow", dueAtMs: NOW + 1_000 }));
+    const failing = await queue.enqueue(ask({ key: "failing", dueAtMs: NOW + 1_000 }));
+    const ticking = queue.tick(NOW + 1_000);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(queue.get(failing.ref)?.state).toBe("queued");
+    expect(armed[armed.length - 1]?.delayMs).toBe(1_000);
+    release();
+    await ticking;
+  });
+
+  it("**退避参数不成数就回默认**，读钟失败也不卡在 running", async () => {
+    let clockBroken = false;
+    const queue = createLocalQueue({
+      newId: () => "q-1",
+      now: async () => {
+        if (clockBroken) throw new Error("clock unavailable");
+        return NOW;
+      },
+      detached: () => false,
+      runner: async () => { clockBroken = true; throw new Error("down"); },
+      arm: () => () => undefined,
+      retry: { firstDelayMs: Number.NaN, factor: -2, maxDelayMs: Number.POSITIVE_INFINITY },
+    });
+    const one = await queue.enqueue(ask({ maxAttempts: 3 }));
+    await queue.tick(NOW + 1_000);
+    expect(queue.get(one.ref)?.state).toBe("queued");
+    expect(queue.get(one.ref)?.dueAtMs).toBe(NOW + 2_000);
   });
 
   it("**等外部条件的那条不堵队头**：后面到点的照样跑完，定时器照样重挂", async () => {
