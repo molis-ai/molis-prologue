@@ -1589,7 +1589,6 @@ export interface HandoffCharacters {
     freeze(input: {
         readonly ref: ExactRef<"character">;
         readonly ceilingTools: readonly string[];
-        readonly knownTools?: readonly string[];
         readonly ceilingSandbox: "read-only" | "workspace-write" | "danger-full-access";
         readonly checks?: BindingChecks;
     }): FrozenCharacter;
@@ -1626,7 +1625,6 @@ export declare function prepareHandoff(input: {
     readonly to: ExactRef<"character">;
     readonly characters: HandoffCharacters;
     readonly ceilingTools: readonly string[];
-    readonly knownTools?: readonly string[];
     readonly ceilingSandbox: "read-only" | "workspace-write" | "danger-full-access";
     readonly filter?: HistoryFilter;
     readonly checks?: BindingChecks;
@@ -2732,7 +2730,6 @@ export interface CharacterRegistry {
     freeze(input: {
         readonly ref: ExactRef<"character">;
         readonly ceilingTools: readonly string[];
-        readonly knownTools?: readonly string[];
         readonly ceilingSandbox: NonNullable<PostureInput["sandbox"]>;
         readonly checks?: BindingChecks;
     }): FrozenCharacter;

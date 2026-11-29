@@ -586,7 +586,7 @@ describe("名单和角色里留着已退役的工具名（换包前存下的）"
     const characters = createCharacterRegistry();
     const narrow = characters.create({ id: "narrow", name: "Narrow", role: "r", tools: ["read", "acknowledge-inputs"] });
     const wide = characters.create({ id: "wide", name: "Wide", role: "r", tools: ["read", "acknowledge-inputs", "run-command"] });
-    const at = { ceilingTools: ["read"], knownTools: ["read", "run-command"], ceilingSandbox: "read-only" as const };
+    const at = { ceilingTools: ["read"], ceilingSandbox: "read-only" as const };
     expect(characters.freeze({ ref: narrow.ref, ...at }).tools).toEqual(["read"]);
     expect(characters.freeze({ ref: wide.ref, ...at }).tools).toEqual(["read"]);
   });

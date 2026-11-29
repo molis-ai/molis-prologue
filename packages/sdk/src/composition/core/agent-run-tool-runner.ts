@@ -19,7 +19,6 @@ import type { AfterWriteCheckAbout } from "../../agent/core/index.js";
 import { awaitingEventsTo, packToMessages, type AgentControl, type InnerCallScope } from "../../agent/core/index.js";
 import { type ToolInvoker, type ToolRunner, FIND_TOOLS_MAX, findDeferredTools, runCodeScript } from "../../tool/core/index.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
-import { knownToolNames } from "./agent-run-recipe.js";
 
 /**
  * **接线二：这一轮谁来跑工具。**
@@ -52,7 +51,6 @@ export function wireToolRunner(
     | "waits"
     | "lineageOf"
     | "characters"
-    | "tools"
     | "sessionDeps"
     | "sharedSystemToolDeps"
   >,
@@ -92,7 +90,7 @@ export function wireToolRunner(
   const {
     input, posture, runtimeConfig, assembly, resources, effects, workspace, speaks,
     runtimeToolRunner, mcp, callMcpTool, subagentRegistry, knownSessions, delivery, clockMs,
-    background, waits, lineageOf, characters, tools, sessionDeps, sharedSystemToolDeps,
+    background, waits, lineageOf, characters, sessionDeps, sharedSystemToolDeps,
   } = scope;
   const {
     rootRef, session, start, runTool, history, noWorkspace, appMode, rootless, installed, dynamicTools, config,
@@ -420,7 +418,6 @@ export function wireToolRunner(
               characters.freeze(one),
           },
           ceilingTools,
-          knownTools: knownToolNames(tools, dynamicTools),
           ceilingSandbox: posture.sandbox,
           filter: { drop: drop as never },
           checks: {

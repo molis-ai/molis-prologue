@@ -51,7 +51,7 @@ function screenToolNames(ledger: AuditEntry[], available: readonly string[], kno
 }
 
 /** 这台 Runtime 上存在的工具名：系统闭集、目录里的登记、这一跑的动态工具。不在这里的名字是「根本没有」，不是「没给」。 */
-export function knownToolNames(tools: Pick<ToolCatalog, "list">, dynamicTools: readonly DynamicTool[]): readonly string[] {
+function knownToolNames(tools: Pick<ToolCatalog, "list">, dynamicTools: readonly DynamicTool[]): readonly string[] {
   return [...SYSTEM_TOOL_NAMES, ...tools.list().map((one) => one.name), ...dynamicTools.map((one) => one.registration.name)];
 }
 
@@ -505,7 +505,6 @@ export function bindAgentTools(
       : characters.freeze({
           ref: agent.characterRef,
           ceilingTools,
-          knownTools: knownToolNames(tools, dynamicTools),
           ceilingSandbox: posture.sandbox,
           /*
            * **绑定可用性。** 每一条都问那本表自己：缺了、停用了的不冻进
