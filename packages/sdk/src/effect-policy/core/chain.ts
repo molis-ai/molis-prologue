@@ -1,6 +1,7 @@
 import { assertMatchingCachedProposal, assertSynchronousPreparation, createEffectPersistence, resolvePreparedDecision } from "./effect-persistence.js";
 import type { DispatchPermit, DispatchProof, DispatchReceipt, SandboxGrants } from "../../host/core/index.js";
 import {
+  armBoundedTimeout,
   createPrologueError,
   mintRef,
   type ClockReading,
@@ -870,7 +871,7 @@ export function createEffectChain(input: {
       const leftMs = Math.max(0, (open?.expiresAtMs ?? now.monotonicMs) - now.monotonicMs);
       return new Promise<Effect>((resolve, reject) => {
         const cleanup = (): void => {
-          clearTimeout(timer);
+          disarm();
           signal?.removeEventListener("abort", cancel);
           const remaining = waiters.get(id)?.filter(one => one !== finish);
           if (remaining?.length) waiters.set(id, remaining);
@@ -890,7 +891,7 @@ export function createEffectChain(input: {
         const list = waiters.get(id) ?? [];
         list.push(finish);
         waiters.set(id, list);
-        const timer = setTimeout(() => {
+        const disarm = armBoundedTimeout(leftMs, () => {
           void enqueue(async () => {
             await pendingEffects.expireLinked(nowPlus(now, leftMs));
             const list2 = waiters.get(id);
@@ -902,8 +903,7 @@ export function createEffectChain(input: {
               }
             }
           }).catch(fail);
-        }, leftMs);
-        timer.unref?.();
+        });
         signal?.addEventListener("abort", cancel, { once: true });
         if (signal?.aborted) cancel();
       });

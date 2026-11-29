@@ -10634,6 +10634,11 @@ export interface QueueDeps {
     readonly detached: () => boolean;
     readonly runner: (task: QueuedTask) => Promise<void>;
     readonly arm: (delayMs: number, fire: () => void) => () => void;
+    readonly retry?: {
+        readonly firstDelayMs: number;
+        readonly factor: number;
+        readonly maxDelayMs: number;
+    };
     readonly store?: TaskRowStore;
 }
 

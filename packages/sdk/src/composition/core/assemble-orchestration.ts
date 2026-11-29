@@ -35,7 +35,7 @@ import {
 const RUNTIME_QUEUE_PREFIX = "prologue:";
 const WAIT_CHECK_KIND = `${RUNTIME_QUEUE_PREFIX}wait-check`;
 import type { AuditEntry } from "../../observability/core/index.js";
-import { createPrologueError, isPrologueError, mintRef } from "../../kernel/core/index.js";
+import { armBoundedTimeout, createPrologueError, isPrologueError, mintRef } from "../../kernel/core/index.js";
 import { createRegistryStore } from "../../runtime/core/index.js";
 import { runAgentLoop } from "../../agent/core/index.js";
 import { createChildStartBarrier } from "../../orchestration/core/index.js";
@@ -215,14 +215,8 @@ export function assembleSessionState(
     },
     alive: () => isRuntimeReady(cells),
     unsettled: () => effects.openEffects().length,
-    arm: (delayMs, fire) => {
-      const timer = setTimeout(fire, delayMs);
-      // **不拖住进程退出。** 一条五分钟的心跳不该让 CI 多等五分钟。
-      timer.unref?.();
-      return () => {
-        clearTimeout(timer);
-      };
-    },
+    // **不拖住进程退出。** 一条五分钟的心跳不该让 CI 多等五分钟。超过 24.85 天的延时分段挂接，不会立刻触发。
+    arm: armBoundedTimeout,
   });
   /**
    * 外部执行后端。**空着就是只有内置那一份**，而那一份不依赖外部二进制。
@@ -249,13 +243,7 @@ export function assembleSessionState(
       }
       await input.onQueuedWork(task);
     },
-    arm: (delayMs, fire) => {
-      const timer = setTimeout(fire, delayMs);
-      timer.unref?.();
-      return () => {
-        clearTimeout(timer);
-      };
-    },
+    arm: armBoundedTimeout,
     // **跨重启还在**是这一册的完成门，所以它落盘，理由同任务图。
     store: createRegistryStore<StoredTask>({ store, kind: "queued-tasks" }),
   });
@@ -413,13 +401,7 @@ export function assembleDeliveryAndWaits(
       const { wait, generation } = task.work.payload as { wait?: unknown; generation?: unknown };
       if (typeof wait === "string" && typeof generation === "number") await waits.runCheck({ wait, generation, dueAtMs: task.dueAtMs });
     },
-    arm: (delayMs, fire) => {
-      const timer = setTimeout(fire, delayMs);
-      timer.unref?.();
-      return () => {
-        clearTimeout(timer);
-      };
-    },
+    arm: armBoundedTimeout,
     store: createRegistryStore<StoredTask>({ store, kind: "wait-checks" }),
   });
   /** Steps waiting for a group of things — commands, answers, other steps, questions — with their runs over. */

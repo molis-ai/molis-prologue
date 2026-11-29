@@ -136,11 +136,19 @@ export interface QueueDeps {
    * 把它写成能落盘的样子就等于承诺了重启后自己会跑，那是假的。
    */
   readonly runner: (task: QueuedTask) => Promise<void>;
-  /** 排一次定时，回一个取消函数。 */
+  /** 排一次定时，回一个取消函数。延时可能超过 24.85 天：实现要分段挂接（`armBoundedTimeout`），不能立刻触发。 */
   readonly arm: (delayMs: number, fire: () => void) => () => void;
+  /**
+   * 明确失败之后多久再试：第 n 次失败后等 `firstDelayMs × factor^(n-1)`，最多 `maxDelayMs`。
+   * 不给用模块默认（1s → 4s → 16s …，封顶 15 分钟）。
+   */
+  readonly retry?: { readonly firstDelayMs: number; readonly factor: number; readonly maxDelayMs: number };
   /** 落在哪。**不给就是不落盘**，重启后队列是空的。 */
   readonly store?: TaskRowStore;
 }
+
+/** 明确失败后的指数退避默认：1s → 4s → 16s → …，封顶 15 分钟。 */
+const DEFAULT_QUEUE_RETRY: NonNullable<QueueDeps["retry"]> = Object.freeze({ firstDelayMs: 1_000, factor: 4, maxDelayMs: 900_000 });
 
 export interface LocalQueue {
   /**
@@ -192,6 +200,9 @@ export function createLocalQueue(deps: QueueDeps): LocalQueue {
    */
   const ROW_VERSION = 1;
   let disarm: (() => void) | undefined;
+  const retry = deps.retry ?? DEFAULT_QUEUE_RETRY;
+  const retryDelayMs = (failures: number): number =>
+    Math.min(retry.maxDelayMs, retry.firstDelayMs * retry.factor ** Math.max(0, failures - 1));
 
   const view = (one: Held): QueuedTask => ({
     ref: one.ref,
@@ -304,22 +315,20 @@ export function createLocalQueue(deps: QueueDeps): LocalQueue {
     },
 
     async tick(nowMs): Promise<QueueReceipt> {
-      let runs = 0;
-      let done = 0;
-      for (const one of held.values()) {
-        if (one.state !== "queued" || one.dueAtMs > nowMs) {
-          continue;
-        }
+      // **每条到点的各走各的道**：等外部条件的活不堵队头。这一轮到点的全部开出去，再立刻按剩下排着的重挂定时器。
+      const due = [...held.values()].filter((one) => one.state === "queued" && one.dueAtMs <= nowMs);
+      for (const one of due) {
         one.state = "running";
         one.attempts += 1;
         one.runs += 1;
-        runs += 1;
+      }
+      const outcomes = due.map(async (one): Promise<"done" | "retry" | "settled"> => {
         await save(one);
         try {
           await deps.runner(view(one));
           one.state = "done";
           one.lastFailure = undefined;
-          done += 1;
+          return "done";
         } catch (error) {
           const code = (error as { code?: unknown } | undefined)?.code;
           one.lastFailure = (error as { message?: string } | undefined)?.message ?? "";
@@ -331,23 +340,25 @@ export function createLocalQueue(deps: QueueDeps): LocalQueue {
              * 而在那之前它得一直看得见——所以不是 `failed`。
              */
             one.state = "reconcile-required";
-          } else if (one.attempts < one.maxAttempts) {
-            /*
-             * 明确失败才重试，而且**有限次**。
-             *
-             * 下一次到点从这一刻起算：立刻再来一次的话，一个连不上的
-             * 后端会在一秒里被打满重试次数，然后这条任务就没了。
-             */
-            one.state = "queued";
-            one.dueAtMs = nowMs;
-          } else {
-            one.state = "failed";
+            return "settled";
           }
+          if (one.attempts < one.maxAttempts) {
+            // 明确失败才重试，**有限次、指数退避**：立刻再来的话，连不上的后端会在一秒里打满重试次数。
+            const failedAt = Math.max(nowMs, await deps.now());
+            one.state = "queued";
+            one.dueAtMs = failedAt + retryDelayMs(one.attempts);
+            return "retry";
+          }
+          one.state = "failed";
+          return "settled";
+        } finally {
+          await save(one);
         }
-        await save(one);
-      }
+      });
       rearm(nowMs);
-      return { runs, done };
+      const settled = await Promise.all(outcomes);
+      if (settled.includes("retry")) rearm(Math.max(nowMs, await deps.now()));
+      return { runs: due.length, done: settled.filter((one) => one === "done").length };
     },
 
     detachTimers(): void {
