@@ -59,10 +59,14 @@ export interface InstalledPlugin {
 }
 
 /**
- * 各域登记的那一口。
+ * 各域登记的那一口：工具目录、技能集合这类**运行时执行注册**。
  *
- * **窄到只有两个动作**：收下这一包的贡献、把这一包的贡献全撤掉。
- * 「登记了一半」就是靠 `revoke` 在失败路径上收口的。
+ * **窄到只有两个动作**：收下这一包的贡献、把这一包的贡献全撤下。
+ * 「登记了一半」就是靠 `withdraw` 在失败路径上收口的。
+ *
+ * **权限层不是一域。** 停用、卸载、同一个 `id` 重装都只动运行时注册，从不让权限层收回人给过的
+ * 长期授权：授权按稳定主体与能力记在 App 的权限服务里，包撤下了调用不到，装回来照样认。
+ * 不要把授权账本接成一个 `DomainRegistrar`——那等于让「停用插件」变成「撤销用户授权」。
  */
 export interface DomainRegistrar {
   readonly domain: string;
@@ -75,11 +79,11 @@ export interface DomainRegistrar {
    */
   admit(bound: BoundPlugin): Promise<void>;
   /**
-   * 撤掉这一包在本域的全部贡献。
+   * 撤下这一包在本域的全部运行时贡献（之后调用不到）。只撤注册，不碰授权。
    *
    * **要能重复叫**：回滚时它会被叫到那些其实还没 `admit` 过的域上。
    */
-  revoke(pluginId: string): Promise<void>;
+  withdraw(pluginId: string): Promise<void>;
 }
 
 export interface InstallDeps {
@@ -114,9 +118,9 @@ export interface PluginInstaller {
    * 状态退回 `installed`。
    */
   enable(input: { readonly id: string; readonly executors: readonly string[] }): Promise<InstalledPlugin>;
-  /** 停用。贡献从各域撤掉，包还在。 */
+  /** 停用。贡献从各域撤下，包还在。**人给过的长期授权不动。** */
   disable(id: string): Promise<InstalledPlugin>;
-  /** 卸载。**贡献必须已经消失。** */
+  /** 卸载。**贡献必须已经消失**；人给过的长期授权不动，同一个 `id` 重装接着认。 */
   uninstall(id: string): Promise<InstalledPlugin>;
   get(id: string): InstalledPlugin | undefined;
   list(): readonly InstalledPlugin[];
@@ -157,8 +161,8 @@ export function createPluginInstaller(deps: InstallDeps): PluginInstaller {
     return found;
   };
 
-  /** 把这一包从**每一域**撤掉。回滚和停用都走它。 */
-  const revokeEverywhere = async (id: string): Promise<void> => {
+  /** 把这一包的运行时注册从**每一域**撤下。回滚、停用、卸载都走它；不碰授权。 */
+  const withdrawEverywhere = async (id: string): Promise<void> => {
     for (const registrar of deps.registrars) {
       /*
        * **一域撤不掉不许挡住别的域。**
@@ -166,7 +170,7 @@ export function createPluginInstaller(deps: InstallDeps): PluginInstaller {
        * 撤到一半停下来，剩下那几域就永远留着这一包的贡献——而状态表
        * 上写的是「已停用」。宁可每一域都试一次。
        */
-      await registrar.revoke(id).catch(() => undefined);
+      await registrar.withdraw(id).catch(() => undefined);
     }
   };
 
@@ -242,7 +246,7 @@ export function createPluginInstaller(deps: InstallDeps): PluginInstaller {
          * 只撤已经收下的那几域是不够的——一个 `admit` 可能在抛出之前
          * 已经写了一半，所以每一域都撤一遍。撤不掉的那一域不挡住别的。
          */
-        await revokeEverywhere(id);
+        await withdrawEverywhere(id);
         /*
          * **状态不动。**
          *
@@ -266,7 +270,7 @@ export function createPluginInstaller(deps: InstallDeps): PluginInstaller {
 
     async disable(id): Promise<InstalledPlugin> {
       const entry = mustHave(id);
-      await revokeEverywhere(id);
+      await withdrawEverywhere(id);
       entry.state = "disabled";
       // **贡献从这一刻起不算在。**
       entry.bound = undefined;
@@ -275,7 +279,7 @@ export function createPluginInstaller(deps: InstallDeps): PluginInstaller {
 
     async uninstall(id): Promise<InstalledPlugin> {
       const entry = mustHave(id);
-      await revokeEverywhere(id);
+      await withdrawEverywhere(id);
       entry.state = "uninstalled";
       entry.bound = undefined;
       const gone = view(id, entry);

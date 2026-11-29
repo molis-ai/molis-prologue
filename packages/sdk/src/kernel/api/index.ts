@@ -9,6 +9,7 @@ export {
   type PackageSource,
   type PrologueError,
   type PrologueErrorCode,
+  type ProviderReason,
   type RuntimeIdentity,
   type SecretIngress,
 } from "../core/index.js";

@@ -353,6 +353,32 @@ describe("✅ 数据工作台：面板和 Agent 读的是同一份只读结果",
     // 写入口一次都没被叫到。
     expect(w.book.mutations).toBe(0);
   }, 30_000);
+
+  it("**正常只读语句不被误杀**：`SELECT replace(...)` 与 `PRAGMA table_info(...)` 在真实 SQLite 只读连接上照常跑", async () => {
+    const w = await workbench();
+    const replaced = await runQuery(w.queryDeps, {
+      ref: w.source.ref, fingerprint: w.schema.fingerprint,
+      statement: "SELECT replace(customer, 'cust-', 'c') AS short FROM orders WHERE id = ?", params: [1],
+    });
+    expect(replaced.state).toBe("completed");
+    expect(readQueryBlock({ registry: w.registry, store: w.runtime.resources }, replaced.cursor, 0).rows).toEqual([["c001"]]);
+    const info = await runQuery(w.queryDeps, { ref: w.source.ref, fingerprint: w.schema.fingerprint, statement: "PRAGMA table_info(orders)", params: [] });
+    expect(info.state).toBe("completed");
+    expect(info.cursor.rows).toBe(3);
+    expect(w.book.mutations).toBe(0);
+  }, 30_000);
+
+  it("**漏过语句级分类的写，由驱动的只读连接挡住**：库一行没动，写入口一次没叫", async () => {
+    const w = await workbench();
+    const before = w.fact<{ user_version: number }>("PRAGMA user_version").user_version;
+    const outcome = await runQuery(w.queryDeps, { ref: w.source.ref, fingerprint: w.schema.fingerprint, statement: "PRAGMA user_version(42)", params: [] }).then(
+      (done) => done.state,
+      (failed: unknown) => (failed as PrologueError).code,
+    );
+    expect(outcome).not.toBe("completed");
+    expect(w.fact<{ user_version: number }>("PRAGMA user_version").user_version).toBe(before);
+    expect(w.book.mutations).toBe(0);
+  }, 30_000);
 });
 
 describe("✅ 数据工作台：取消和部分流有确定表现", () => {
@@ -503,6 +529,28 @@ describe("✅ 数据工作台：改写必须预览和批准", () => {
     await runMutation(w.mutateDeps, proposal.effect.ref);
     expect(w.book.mutations).toBe(1);
     expect(w.fact<{ total: number }>("SELECT total FROM orders WHERE id = 7").total).toBe(75);
+  }, 30_000);
+
+  it("**UPSERT 是改行**：`ON CONFLICT DO UPDATE` / `DO NOTHING` 走同一道门询问，点头之后真改，不被当成破坏性语句硬拒", async () => {
+    const w = await workbench();
+    const now = await w.runtime.readClock();
+    const upsert = await prepareMutation(w.mutateDeps, { ref: w.source.ref, fingerprint: w.schema.fingerprint,
+      statement: "INSERT INTO orders (id, customer, total) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET total = excluded.total", params: [7, "cust-007", 700], maxRows: 1 }, now);
+    expect(upsert.preview.shape).toBe("row");
+    expect(upsert.decision.outcome).toBe("ask");
+    expect(w.book.mutations).toBe(0);
+    await answer(w.runtime.effects, upsert.effect.ref, now, true);
+    expect((await runMutation(w.mutateDeps, upsert.effect.ref)).state).toBe("completed");
+    expect(w.fact<{ total: number }>("SELECT total FROM orders WHERE id = 7").total).toBe(700);
+
+    const nothing = await prepareMutation(w.mutateDeps, { ref: w.source.ref, fingerprint: w.schema.fingerprint,
+      statement: "INSERT INTO orders (id, customer, total) VALUES (?, ?, ?) ON CONFLICT DO NOTHING", params: [8, "dup", 1], maxRows: 1 }, now);
+    expect(nothing.preview.shape).toBe("row");
+    expect(nothing.decision.outcome).toBe("ask");
+    await answer(w.runtime.effects, nothing.effect.ref, now, true);
+    expect((await runMutation(w.mutateDeps, nothing.effect.ref)).state).toBe("completed");
+    expect(w.fact<{ customer: string }>("SELECT customer FROM orders WHERE id = 8").customer).toBe("cust-008");
+    expect(w.fact<{ n: number }>("SELECT count(*) AS n FROM orders").n).toBe(ROWS);
   }, 30_000);
 
   it("**动结构的语句（DROP）：就算规则一路放行也拒，库里表还在**", async () => {

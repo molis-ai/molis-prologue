@@ -20,9 +20,9 @@ import type {
   WireRequest,
 } from "../../model/core/index.js";
 import { createConservativeCounter, microCompactObservations, type MicroCompactionLimits } from "../../context/core/index.js";
-import type { ToolObservation } from "../../tool/core/index.js";
-import { createCircuitBreaker, type CircuitBreaker } from "./circuit-breaker.js";
+import type { ToolInvoker, ToolObservation } from "../../tool/core/index.js";
 import type { RunBudget } from "./budget.js";
+import { createRepeatWatch, type RepeatWatch } from "./repeat-notice.js";
 import type { AgentControlState } from "./control.js";
 import {
   modelVisibleText,
@@ -89,6 +89,11 @@ interface LoopState {
   /** Monotonic counter bumped whenever compaction or memory retirement rewrites history in place. */
   compactionEpoch: number;
   /**
+   * 待发的重复提醒。**不进历史**：只拼进下一次真正发出的请求，发成了就清掉——后面几轮看不见它，
+   * 压缩摘要器也拿不到它。
+   */
+  repeatNote: AgentHistoryRecord | undefined;
+  /**
    * 这一跑**当前**往哪儿发。开始时冻的那份是起点；人中途换了模型，
    * 从下一个边界起这里就是新目标。备选链仍是开始时那份，接在它后面。
    */
@@ -151,8 +156,8 @@ export interface LoopScope {
   readonly budget: RunBudget;
   /** 一条护栏绊线就发终态；回 `true` 表示绊了。 */
   readonly trip: (stage: "input" | "output", outcome: GuardrailOutcome) => boolean;
-  /** 空转熔断。和预算分工：预算管「花了多少」，它管「有没有在原地打转」。 */
-  readonly breaker: CircuitBreaker;
+  /** 重复提醒：到阈值只提醒一次，不停 Run。 */
+  readonly repeats: RepeatWatch;
   /** 窗口硬上限（已解析）。 */
   readonly windowTokens: number;
   /**
@@ -227,6 +232,7 @@ function initialLoopState(input: AgentLoopInput): LoopState {
     compactionsForOverflow: 0,
     compactedContextTokens: 0,
     compactionEpoch: 0,
+    repeatNote: undefined,
     currentTarget: {
       protocol: input.recipe.start.protocol,
       endpoint: input.recipe.start.endpoint,
@@ -277,11 +283,7 @@ export function createLoopScope(
     );
     input.run.emit(event);
   };
-  /**
-   * 空转熔断。**和预算分工**：预算管「花了多少」，它管「有没有在
-   * 原地打转」——一次打转的跑可能远没花到上限，而它已经不值得继续了。
-   */
-  const breaker = createCircuitBreaker(input.guards.breakerLimits);
+  const repeats = createRepeatWatch(input.guards.repeatNotice);
   const windowTokens = resolvedWindowTokens(input.guards.windowTokens);
   /**
    * 这一轮的**前缀**：调用方与角色打好的包。**每轮现取。**
@@ -380,46 +382,9 @@ export function createLoopScope(
       recheckInput: () => !input.guards.control.shouldStop() && !input.run.isCancelled(),
       now,
       ...(input.run.signal === undefined ? {} : { signal: input.run.signal }),
-      /*
-       * 落到等人上就发一条事件然后**停住**。
-       *
-       * 不发的话，「有一笔在等人」这件事在界面上无从表达；不停的话，
-       * 模型会收到一句「你的工具挂了」并接着干——那是把询问读成了拒绝。
-       */
-      onAwaiting: (effect) => {
-        if (effect.pending === undefined) {
-          return;
-        }
-        input.run.emit({
-          type: "awaiting-approval",
-          effectRef: effect.ref,
-          pendingRef: effect.pending.ref,
-          why: effect.pending.why,
-          // 谁在要。**几个角色同时干活时，这一项才是人点头的依据。**
-          ...(effect.pending.origin?.character === undefined
-            ? {}
-            : { character: effect.pending.origin.character }),
-        });
-      },
-      onAwaitingInput: (question) => {
-        input.run.emit({
-          type: "awaiting-input",
-          pendingRef: question.pendingRef,
-          kind: question.kind,
-          why: question.why,
-          ...(question.origin === undefined ? {} : { origin: question.origin }),
-          ...(question.about === undefined ? {} : { about: question.about }),
-        });
-      },
-      onAwaitingInputClosed: (closed) => {
-        input.run.emit({
-          type: `pending-${closed.state}`,
-          pendingRef: closed.pendingRef,
-          ...(closed.about === undefined ? {} : { about: closed.about }),
-        });
-      },
+      ...awaitingEventsTo((event) => input.run.emit(event)),
     });
-  const applyModelBoundary = createModelBoundary({ input, state, history, breaker });
+  const applyModelBoundary = createModelBoundary({ input, state, history, repeats });
   const compactOnce = createCompactOnce({
     input,
     state,
@@ -436,7 +401,7 @@ export function createLoopScope(
     state,
     budget,
     trip,
-    breaker,
+    repeats,
     windowTokens,
     history,
     earlyStarts,
@@ -452,5 +417,51 @@ export function createLoopScope(
     applyModelBoundary,
     compactOnce,
     invokeCall,
+  };
+}
+
+/**
+ * 一次工具调用落到等人上时，怎样变成 Run 的事件。
+ *
+ * 落到等人上就发一条事件然后**停住**。不发的话，「有一笔在等人」这件事在界面上无从表达；不停的话，
+ * 模型会收到一句「你的工具挂了」并接着干——那是把询问读成了拒绝。循环自己的调用和编排脚本 / 配方里的
+ * 每一步共用这一份，所以两边的事件形状只有一个主人。
+ */
+export function awaitingEventsTo(
+  emit: (event: ModelEvent) => void,
+): Pick<Parameters<ToolInvoker["invoke"]>[0], "onAwaiting" | "onAwaitingInput" | "onAwaitingInputClosed"> {
+  return {
+    onAwaiting: (effect) => {
+      if (effect.pending === undefined) {
+        return;
+      }
+      emit({
+        type: "awaiting-approval",
+        effectRef: effect.ref,
+        pendingRef: effect.pending.ref,
+        why: effect.pending.why,
+        // 谁在要。**几个角色同时干活时，这一项才是人点头的依据。**
+        ...(effect.pending.origin?.character === undefined
+          ? {}
+          : { character: effect.pending.origin.character }),
+      });
+    },
+    onAwaitingInput: (question) => {
+      emit({
+        type: "awaiting-input",
+        pendingRef: question.pendingRef,
+        kind: question.kind,
+        why: question.why,
+        ...(question.origin === undefined ? {} : { origin: question.origin }),
+        ...(question.about === undefined ? {} : { about: question.about }),
+      });
+    },
+    onAwaitingInputClosed: (closed) => {
+      emit({
+        type: `pending-${closed.state}`,
+        pendingRef: closed.pendingRef,
+        ...(closed.about === undefined ? {} : { about: closed.about }),
+      });
+    },
   };
 }

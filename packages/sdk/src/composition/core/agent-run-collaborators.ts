@@ -14,7 +14,7 @@ import { type ModelEvent, type ModelMessage, assertParamsSupported } from "../..
 import { createEvidenceLedger } from "../../observability/core/index.js";
 import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import { type Run, isTerminalRunState } from "../../session/core/index.js";
-import { type AgentContextOptions, type SteerInput, createAgentControl, createInputHandling, createTodoList } from "../../agent/core/index.js";
+import { type AgentContextOptions, type SteerInput, createAgentControl, createTodoList } from "../../agent/core/index.js";
 import { objectiveJudge, subagentDispatcher } from "./surfaces.js";
 import { subagentWriteback } from "./runtime-subagents.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
@@ -69,7 +69,6 @@ export function wireRunCollaborators(
     | "parkedRuns"
     | "subagentRegistry"
     | "boards"
-    | "effects"
     | "delivery"
     | "buildInvoker" | "sessionPacks" | "sessionDynamicTools"
   >,
@@ -84,7 +83,6 @@ export function wireRunCollaborators(
 ): Pick<
   AgentLaunch,
   | "control"
-  | "inputHandling"
   | "evidence"
   | "judgeAgainstObjective"
   | "todo"
@@ -97,7 +95,7 @@ export function wireRunCollaborators(
 > {
   const {
     runtimeConfig, live, systemTools, selectAdapter, fireObserved,
-    subagentConcurrent, subagentLineage, childStartBarrier, subagentRegistry, boards, effects, parkedRuns,
+    subagentConcurrent, subagentLineage, childStartBarrier, subagentRegistry, boards, parkedRuns,
     buildInvoker,
   } = scope;
   const {
@@ -108,27 +106,6 @@ export function wireRunCollaborators(
 
   runCells.requestRunCancel = async () => undefined;
   runCells.flushRunProgress = undefined;
-  /*
-   * 输入处理说明账。事件出口在 Run 开跑那一刻才有（和待办清单同一条路）；解析器绑上这一跑的会话与 Run。
-   * 开场带进来的排队输入已经在上下文里。
-   */
-  const inputHandling = createInputHandling({
-    emit: (event) => runCells.emitToRun?.(event),
-    limits: config.agent.inputReminders,
-    isCancelled: () => control.shouldStop(),
-    // 第四刀：任务图节点、待办、问题是这个 SDK 自己的事实，说明账经这几个窄口读，不 import 它们的实现。
-    session: session.ref.id,
-    todoIds: () => todo.items.map((one) => one.id),
-    nodeExists: async (board, node) => boards.get(mintRef("task-board", board)).nodes.some((one) => one.id === node),
-    pendingExists: async (id) => (await effects.pendings.read(mintRef("pending", id)))?.origin?.session === session.ref.id,
-    ...(scope.input.appRefs === undefined
-      ? {}
-      : {
-          resolveAppRef: (ref: string) =>
-            scope.input.appRefs!.resolve(ref, { session: session.ref.id, run: runCells.currentRunId ?? "" }),
-        }),
-  });
-  for (const one of carried) inputHandling.noteApplied(one.inputId);
   const control = createAgentControl(frozen, {
     maxInputOriginalChars: runtimeConfig.session.maxInputOriginalChars,
     onStop: () => {
@@ -140,12 +117,10 @@ export function wireRunCollaborators(
         throw createPrologueError("RUN_NOT_RUNNING", "The run ended before this steer could be accepted; keep the input for a new run.");
       }
       assertChildInputAuthority(scope.boards, subagentRegistry, session.ref.id, runCells.currentRunId, runCells.assertCurrent);
-      inputHandling.noteAccepted(steerId);
       runCells.emitToRun(acceptedSteerPrompt(steerId, input, atMs));
       await runCells.flushRunProgress();
     },
     onSteerApplied: (steerId) => {
-      inputHandling.noteApplied(steerId);
       runCells.emitToRun?.({ type: "steer-applied", steerId });
     },
     /*
@@ -154,7 +129,6 @@ export function wireRunCollaborators(
      */
     newSteerId: () => `steer-${scope.domainId()}`,
     onSteerWithdrawn: async (steerId) => {
-      inputHandling.noteWithdrawn(steerId);
       if (control.shouldStop() || isTerminalRunState(launch.run.state) || !runCells.emitToRun || !runCells.flushRunProgress) {
         throw createPrologueError("RUN_NOT_RUNNING", "The run ended before this withdrawal could be recorded.");
       }
@@ -162,10 +136,8 @@ export function wireRunCollaborators(
       await runCells.flushRunProgress();
     },
     onSteerRead: (steerIds, callId) => {
-      inputHandling.noteRead(steerIds, callId);
       runCells.emitToRun?.({ type: "steer-read", steerIds, callId });
     },
-    onReplyKept: (callId) => inputHandling.noteReplyKept(callId),
     /*
      * 换模型先核两样：协议装了没有、这一跑冻住的 params 新协议支不支持。
      * 和一次调用同一条判据——发出前失败，不删字段、不降级。
@@ -370,7 +342,7 @@ export function wireRunCollaborators(
     });
   };
 
-  return { control, inputHandling, evidence, judgeAgainstObjective, todo, invoker, remindedSkills, remindedSubagents, writeback, parentIntent, dispatchChild };
+  return { control, evidence, judgeAgainstObjective, todo, invoker, remindedSkills, remindedSubagents, writeback, parentIntent, dispatchChild };
 }
 
 /** Persist the accepted input, including its original, without adding that original to model text. */

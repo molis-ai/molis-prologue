@@ -18,8 +18,8 @@ import { isTerminalEventType, type Session } from "../../session/core/index.js";
 /**
  * 把 Session/Run 的终态事件收成子任务回报能持久化的那三种。
  *
- * 熔断、护栏绊停在 Run 上仍是独立终态；子任务落盘只有完成 / 失败 / 取消，
- * 所以后两种在回报里记成失败，不另开一本名单。
+ * 护栏绊停在 Run 上仍是独立终态；子任务落盘只有完成 / 失败 / 取消，
+ * 所以它在回报里记成失败，不另开一本名单。
  */
 export function subagentReportStateFromEvent(type: string): SubagentTerminalState | undefined {
   if (!isTerminalEventType(type)) {

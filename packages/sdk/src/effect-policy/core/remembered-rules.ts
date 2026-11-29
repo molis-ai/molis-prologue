@@ -2,13 +2,22 @@ import {
   createPrologueError,
   type ExactRef
 } from "../../kernel/core/index.js";
+import type { SandboxGrants } from "../../host/core/index.js";
 import type { EffectChain, EffectProposal, Held } from './chain.js';
 import {
   narrowestMatch,
+  subjectMatches,
   type PolicyRule,
   type RuleMatcher,
   type RuleScope
 } from "./rules.js";
+/** 深冻一份点名：记下的批准之后不随提案或 App 手里那个对象变。 */
+function frozenGrants(grants: SandboxGrants): SandboxGrants {
+  return Object.freeze({
+    ...(grants.paths === undefined ? {} : { paths: Object.freeze(grants.paths.map((one) => Object.freeze({ ...one }))) }),
+    ...(grants.network === undefined ? {} : { network: grants.network }),
+  });
+}
 function canonicalMatcher(match: RuleMatcher): Record<string, unknown> {
   return Object.fromEntries(Object.entries(match as Record<string, unknown>).filter(([, value]) => value !== undefined).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
 }
@@ -36,6 +45,13 @@ export class RememberedRules {
     if (remember === undefined) {
       return;
     }
+    /*
+     * 人点名给的匹配器得**真的盖得住这一笔**，否则它记下的是一条和这次批准无关的规则；
+     * 盖不住就退回最窄的那条（连同类别）。
+     */
+    const own = remember.match !== undefined && subjectMatches(remember.match, entry.proposal.subject)
+      ? remember.match
+      : undefined;
     this.learned.push({
       source: remember.scope === "session" ? "runtime" : remember.scope,
       effect: "approved",
@@ -45,8 +61,14 @@ export class RememberedRules {
        * 带的话，一次「以后这样的点击别问我」就顺手把「发送」也放了过去。人点名给了匹配器
        * 的，那是他自己说的范围，这里不替他再收。
        */
-      ...(remember.match === undefined ? { kinds: Object.freeze([entry.proposal.kind]) } : {}),
-      match: remember.match ?? narrowestMatch(entry.proposal.subject),
+      ...(own === undefined ? { kinds: Object.freeze([entry.proposal.kind]) } : {}),
+      match: own ?? narrowestMatch(entry.proposal.subject),
+      /*
+       * **批的是哪种沙箱能力也记下来。** 对逃出沙箱 / 点名多要的那一笔点的头，才免得掉
+       * 之后同样的那一问；沙箱里点的头不替人批沙箱外。
+       */
+      ...(entry.proposal.escalation === true ? { escalation: true } : {}),
+      ...(entry.proposal.grants === undefined ? {} : { grants: frozenGrants(entry.proposal.grants) }),
       why: "A person allowed this and asked to be remembered.",
     });
   };
@@ -65,17 +87,14 @@ export class RememberedRules {
     if (run.kind !== "run" || typeof run.id !== "string" || run.id.length === 0) {
       throw createPrologueError("POLICY_RULE_INVALID", "An approval bound to a run needs that run's reference.");
     }
-    if (this.releasedRuns.has(run.id)) {
-      throw createPrologueError(
-        "RUN_NOT_RUNNING",
-        "That run has already ended; an approval bound to it would never apply.",
-      );
-    }
+    // 那一轮已经到终态：绑上去也永远用不上，安全地什么都不做，不当成错误。
+    if (this.releasedRuns.has(run.id)) return;
     // 冻一份：App 手里那个对象之后再改，改不到这一轮已经认下的东西。
     const frozen: PolicyRule = Object.freeze({
       ...rule,
       ...(rule.kinds === undefined ? {} : { kinds: Object.freeze([...rule.kinds]) }),
       ...(rule.match === undefined ? {} : { match: Object.freeze(structuredClone(rule.match)) }),
+      ...(rule.grants === undefined ? {} : { grants: frozenGrants(rule.grants) }),
     });
     const list = this.boundToRun.get(run.id) ?? [];
     list.push(frozen);

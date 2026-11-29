@@ -9,6 +9,7 @@
 import type { RuntimeScope } from "./runtime-scope.js";
 import { APP_MODE_SURFACE_TOOLS, APP_MODE_SYSTEM_TOOLS, assertReady } from "./runtime-support.js";
 import { freezeAgentGrants } from "../../agent/core/index.js";
+import { admitGrantTools } from "./agent-run-recipe.js";
 import { freezeSessionPackBinding } from "../../scenario-pack/core/index.js";
 import { createPrologueError } from "../../kernel/core/index.js";
 import { assertAssembled, assertSlotReady } from "../../runtime/core/index.js";
@@ -185,7 +186,7 @@ export function admitAgentStart(
     }
   }
 
-  return { rootRef, session, start, agent, runTool, runCompactor, input_context, history, readOpening, queuedChoice, subagentOptions, collaboration, noWorkspace, appMode, rootless, grants, installed, dynamicTools, appModeAllowed };
+  return { rootRef, session, start, agent, runTool, runCompactor, input_context, history, readOpening, queuedChoice, subagentOptions, collaboration, noWorkspace, appMode, rootless, grants: admitGrantTools(grants, tools, dynamicTools), installed, dynamicTools, appModeAllowed };
 }
 
 /** History mode, caller-original access and the new task are one admission decision. */

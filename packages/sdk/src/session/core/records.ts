@@ -4,7 +4,7 @@ import type { ModelEvent } from "../../model/core/index.js";
 import type { SessionEntry } from "./entries.js";
 import type { ScopedStorage } from "../../runtime/core/index.js";
 import { deserializeEvents } from "./export.js";
-import { isTerminalRunState } from "./run.js";
+import { isTerminalRunState, storedRunState } from "./run.js";
 
 /**
  * Session 在盘上长什么样。**只有这一处知道。**
@@ -225,7 +225,7 @@ export async function readLedger(
     return undefined;
   }
   const state = (record.metadata as { state?: unknown }).state;
-  if (typeof state === "string" && !isTerminalRunState(state)) {
+  if (typeof state === "string" && !isTerminalRunState(storedRunState(state))) {
     // 非终态账不能当回放：那会把一次还没结束的 Run 说成已经完成。
     return undefined;
   }

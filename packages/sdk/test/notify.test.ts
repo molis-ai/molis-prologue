@@ -70,12 +70,10 @@ describe("三档，默认关", () => {
   it.each([
     ["失败", "failed" as const],
     ["取消", "cancelled" as const],
-    ["熔断", "tripped" as const],
     ["绊停", "guardrail" as const],
   ])("**只失败档下 %s 要发**", async (_name, outcome) => {
     /*
-     * 熔断和绊停都不是「失败」，但都是「这一跑到此为止」，而人同样
-     * 想知道。
+     * 绊停不是「失败」，但同样是「这一跑到此为止」，而人同样想知道。
      */
     const { notifier, seen } = ready("failures");
     await settle(notifier, outcome);

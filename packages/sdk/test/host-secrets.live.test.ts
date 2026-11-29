@@ -13,6 +13,18 @@ function ingress(text: string): { plaintext: Uint8Array } {
   return { plaintext: new TextEncoder().encode(text) };
 }
 
+/** 本机回环上一个刚释放、确定没人监听的端口：不依赖外部 DNS，连接必然被拒。 */
+function closedLoopbackPort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const probe = createServer();
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const port = (probe.address() as { port: number }).port;
+      probe.close(() => resolve(port));
+    });
+  });
+}
+
 /** 起一个本机服务，把每次请求带的 `x-api-key` 记下来。 */
 function echoKey(): Promise<{ server: Server; port: number; seen: string[] }> {
   const seen: string[] = [];
@@ -56,14 +68,15 @@ describe("真实 Node Host 的密钥库", () => {
 
   it("一次性许可用过即废：同一次 prepare 派不出第二次，且出网为零", async () => {
     const host = testNodeHost();
-    const runtime = await createRuntime({ app: APP, host, require: ["secrets", "network"], network: { model: true } });
+    const runtime = await createRuntime({ app: APP, host, require: ["secrets", "network"], network: { model: true, loopback: true } });
     const written = await runtime.credentials.write({ label: "live", secret: ingress(KEY) });
 
-    // 打一个必然解析失败的地址：第一次真的出网并失败，重点是第二次
-    // 连出网都到不了——许可已经不在表里。
+    // 打本机回环上一个没人监听的端口（不依赖外部 DNS）：第一次真的出网
+    // 并在连接这一步失败，重点是第二次连出网都到不了——许可已经不在表里。
+    const port = await closedLoopbackPort();
     const handle = await host.prepareModelNetwork({
       channel: "model",
-      endpoint: "https://prologue-does-not-resolve.invalid/v1/messages",
+      endpoint: `http://127.0.0.1:${port}/v1/messages`,
       credentialRef: written.ref,
       body: new TextEncoder().encode("{}"),
       timeoutMs: 2000,
@@ -76,7 +89,8 @@ describe("真实 Node Host 的密钥库", () => {
     } catch (caught) {
       firstError = caught as PrologueError;
     }
-    // 第一次是网络层失败，不是许可问题。
+    // 第一次真的出网并在连接这一步失败（不是许可问题）。
+    expect(firstError).toBeDefined();
     expect(firstError?.code).not.toBe("CREDENTIAL_USE_TOKEN_SPENT");
 
     let secondError: PrologueError | undefined;

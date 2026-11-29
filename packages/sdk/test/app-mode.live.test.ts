@@ -119,7 +119,7 @@ it("ATW-05: workspace:app refuses file tools, roots, runners, child workspaces, 
     await expect(f.runtime.startAgentRun({ ...base, session: bare })).rejects.toMatchObject({ code: "AGENT_START_INVALID" });
     expect(f.requests).toEqual([]);
     expect(f.workspaceCalls).toEqual([]);
-    expect(APP_MODE_SYSTEM_TOOLS).toEqual(["ask-user", "update-todo", "find-tools", "context-remaining", "acknowledge-inputs", "board-wait",
+    expect(APP_MODE_SYSTEM_TOOLS).toEqual(["ask-user", "update-todo", "find-tools", "context-remaining", "board-wait",
       "dispatch-subagent", "await-subagents", "steer-subagent",
       // A dispatched child holds a task-board step; reading and reporting on it needs no directory either.
       "board-read", "board-report"]);

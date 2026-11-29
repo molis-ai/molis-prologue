@@ -70,6 +70,8 @@ export type AuditKind =
   | "pack-restore-failed"
   /** exporter 自己炸了。只记，不再导出这一条——不然一条坏出口会把自己的失败无限送出去。 */
   | "exporter-failed"
+  /** 开发期诊断：开始输入或角色档案点了这台 Runtime 没有的工具名，已滤掉、照常开跑。业务结果不变。 */
+  | "tool-names-ignored"
   | "unknown";
 
 export interface AuditEntry {

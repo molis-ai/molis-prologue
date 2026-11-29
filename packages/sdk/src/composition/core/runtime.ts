@@ -33,7 +33,6 @@ import type {
   Heartbeat,
   HeartbeatReceipt,
   LocalQueue,
-  HarnessRegistry,
   QueuedTask,
   GoalRegistry,
   TaskBoardStore,
@@ -145,12 +144,10 @@ import type { Workspace, WorkspaceMutator } from "../../workspace/core/index.js"
 import {
   type FrozenStart,
   type TodoList,
-  runAgentLoop,
   type AgentLoop,
   type Guardrail,
   type AgentControl,
   type AgentMode,
-  type AppRefResolver,
   type AgentStartInput,
 } from "../../agent/core/index.js";
 import type { SubagentRunOptions } from "../../agent/core/index.js";
@@ -616,13 +613,6 @@ export interface Runtime {
    * 一台都没挂就是没有目标可观察——那是照实的不可用，不是静默降级。
    */
   readonly surfaces: UiControl;
-  /**
-   * 换一段执行交给谁跑。**默认是内置那份循环，不依赖任何外部二进制。**
-   *
-   * 换的是「谁来编排这一轮」，不是「要不要过那几道门」——策略、沙箱、
-   * 审批、审计全在外面，换后端一样都关不掉。
-   */
-  readonly harnesses: HarnessRegistry<typeof runAgentLoop>;
   /**
    * 把落盘里**打开中**的等待读回来。重启后「有一笔在等你点」还在。
    *
@@ -1297,14 +1287,6 @@ export interface CreateRuntimeInput {
   readonly memoryAuthority?: MemoryAuthority;
   /** App-owned source originals and their current validity; never supplied by a model or candidate payload. */
   readonly memorySources?: MemorySourcePort;
-  /**
-   * App 认不认 `acknowledge-inputs` 说明里的 `app-ref` 引用（[第三刀](../../../../../docs/slices/input-handling.md)）。
-   *
-   * **不给就一律拒**，而且解析调用为零：SDK 不解释引用指什么，产品对象的真值在 App 一处。
-   * 每次调用里每个不同的引用问一次，不跨调用缓存（App 的真值会变）；抛错按拒绝算。
-   * 它是第 2 层的实现注入，不是插件槽——SDK 没有内置实现可换。
-   */
-  readonly appRefs?: AppRefResolver;
   /**
    * App 的协作口：每次派出前问一句 App 同不同意（[派出的四步](../../../../../docs/slices/taskboard-collaboration.md)）。
    *

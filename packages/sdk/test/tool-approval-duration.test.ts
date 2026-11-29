@@ -179,9 +179,8 @@ async function stillOpen(
   expect(executions.n).toBe(0);
   expect(held?.state).toBe("awaiting-approval");
   expect(held?.pending?.state).toBe("open");
-  expect((held?.pending?.expiresAtMs ?? 0) - (await runtime.readClock()).monotonicMs).toBeGreaterThan(
-    EXEC_MS,
-  );
+  // 没给审批期限：这笔等待根本没有倒计时，更不会被执行时限借走。
+  expect(held?.pending?.expiresAtMs).toBeUndefined();
   return held as Effect;
 }
 

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createLocalQueue,
   createRuntime,
@@ -10,6 +10,10 @@ import {
   type TaskRowStore,
 } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
+import { armBoundedTimeout } from "../src/kernel/core/index.js";
+
+/** 一次 `setTimeout` 能等的最长时长（2^31 - 1 ms）。 */
+const MAX_TIMER_DELAY_MS = 2_147_483_647;
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 const SESSION = { kind: "session" as const, id: "s-1", revision: 1 };
@@ -176,11 +180,119 @@ describe("有限次失败重试：只在明确失败时", () => {
     expect(queue.get(one.ref)?.state).toBe("queued");
     await queue.tick(NOW + 2_000);
     expect(queue.get(one.ref)?.state).toBe("queued");
-    await queue.tick(NOW + 3_000);
+    await queue.tick(NOW + 6_000);
     // 第三次之后不再排。**有限次**，不是一直重试到天荒地老。
     expect(queue.get(one.ref)?.state).toBe("failed");
-    await queue.tick(NOW + 4_000);
+    await queue.tick(NOW + 100_000);
     expect(tries).toBe(3);
+  });
+
+  it("**失败后指数退避**：1s → 4s → 16s，不在同一刻立刻重试", async () => {
+    let tries = 0;
+    const { queue, armed } = bench({
+      runner: async () => {
+        tries += 1;
+        throw new Error("the backend was down");
+      },
+    });
+    const one = await queue.enqueue(ask({ maxAttempts: 4 }));
+    await queue.tick(NOW + 1_000);
+    expect(queue.get(one.ref)?.dueAtMs).toBe(NOW + 2_000);
+    expect(armed[armed.length - 1]?.delayMs).toBe(1_000);
+    // 没到退避点，这一轮不开。
+    await queue.tick(NOW + 1_999);
+    expect(tries).toBe(1);
+    await queue.tick(NOW + 2_000);
+    expect(queue.get(one.ref)?.dueAtMs).toBe(NOW + 6_000);
+    expect(armed[armed.length - 1]?.delayMs).toBe(4_000);
+    await queue.tick(NOW + 6_000);
+    expect(queue.get(one.ref)?.dueAtMs).toBe(NOW + 22_000);
+    expect(armed[armed.length - 1]?.delayMs).toBe(16_000);
+    expect(tries).toBe(3);
+  });
+
+  it("**退避可由装配方换**，封顶不越界", async () => {
+    const ran: QueuedTask[] = [];
+    const armed: { delayMs: number }[] = [];
+    const queue = createLocalQueue({
+      newId: () => "q-1",
+      now: async () => NOW,
+      detached: () => false,
+      runner: async (task) => { ran.push(task); throw new Error("down"); },
+      arm: (delayMs) => { armed.push({ delayMs }); return () => undefined; },
+      retry: { firstDelayMs: 10, factor: 10, maxDelayMs: 500 },
+    });
+    const one = await queue.enqueue(ask({ maxAttempts: 5 }));
+    await queue.tick(NOW + 1_000);
+    expect(queue.get(one.ref)?.dueAtMs).toBe(NOW + 1_010);
+    await queue.tick(NOW + 1_010);
+    expect(queue.get(one.ref)?.dueAtMs).toBe(NOW + 1_110);
+    await queue.tick(NOW + 1_110);
+    expect(queue.get(one.ref)?.dueAtMs).toBe(NOW + 1_610);
+  });
+
+  it("**失败那条的退避定时器立刻挂上**，不等同一轮里慢的那几条", async () => {
+    let release!: () => void;
+    const slow = new Promise<void>((resolve) => { release = resolve; });
+    const { queue, armed } = bench({
+      runner: async (task) => {
+        if (task.key === "slow") await slow;
+        else throw new Error("down");
+      },
+    });
+    await queue.enqueue(ask({ key: "slow", dueAtMs: NOW + 1_000 }));
+    const failing = await queue.enqueue(ask({ key: "failing", dueAtMs: NOW + 1_000 }));
+    const ticking = queue.tick(NOW + 1_000);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(queue.get(failing.ref)?.state).toBe("queued");
+    expect(armed[armed.length - 1]?.delayMs).toBe(1_000);
+    release();
+    await ticking;
+  });
+
+  it("**退避参数不成数就回默认**，读钟失败也不卡在 running", async () => {
+    let clockBroken = false;
+    const queue = createLocalQueue({
+      newId: () => "q-1",
+      now: async () => {
+        if (clockBroken) throw new Error("clock unavailable");
+        return NOW;
+      },
+      detached: () => false,
+      runner: async () => { clockBroken = true; throw new Error("down"); },
+      arm: () => () => undefined,
+      retry: { firstDelayMs: Number.NaN, factor: -2, maxDelayMs: Number.POSITIVE_INFINITY },
+    });
+    const one = await queue.enqueue(ask({ maxAttempts: 3 }));
+    await queue.tick(NOW + 1_000);
+    expect(queue.get(one.ref)?.state).toBe("queued");
+    expect(queue.get(one.ref)?.dueAtMs).toBe(NOW + 2_000);
+  });
+
+  it("**等外部条件的那条不堵队头**：后面到点的照样跑完，定时器照样重挂", async () => {
+    let release!: () => void;
+    const external = new Promise<void>((resolve) => { release = resolve; });
+    const done: string[] = [];
+    const { queue, armed } = bench({
+      runner: async (task) => {
+        if (task.key === "waits-on-backend") await external;
+        done.push(task.key);
+      },
+    });
+    await queue.enqueue(ask({ key: "waits-on-backend", dueAtMs: NOW + 1_000 }));
+    await queue.enqueue(ask({ key: "quick", dueAtMs: NOW + 1_000 }));
+    await queue.enqueue(ask({ key: "later", dueAtMs: NOW + 3_000 }));
+    const first = queue.tick(NOW + 1_000);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // 慢的那条还挂着，同一轮的另一条已经跑完，下一条的定时器也已经挂上。
+    expect(done).toEqual(["quick"]);
+    expect(armed[armed.length - 1]?.delayMs).toBe(2_000);
+    // 下一轮到点不用等慢的那条。
+    await queue.tick(NOW + 3_000);
+    expect(done).toEqual(["quick", "later"]);
+    release();
+    expect(await first).toEqual({ runs: 2, done: 2 });
+    expect(done).toEqual(["quick", "later", "waits-on-backend"]);
   });
 
   it("**上一次为什么没成说得出来**", async () => {
@@ -418,6 +530,55 @@ describe("定时器：只排最近的一次", () => {
     await queue.tick(NOW + 100);
     expect(armed.length).toBe(before + 1);
     expect(armed[armed.length - 1]?.delayMs).toBe(4_900);
+  });
+});
+
+describe("超过 32 位定时器上限的延时分段挂接", () => {
+  const DAY = 86_400_000;
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("**30 天后的那一刻才触发**，不在 1ms 后提前触发", () => {
+    vi.useFakeTimers();
+    let fired = 0;
+    armBoundedTimeout(30 * DAY, () => { fired += 1; });
+    vi.advanceTimersByTime(MAX_TIMER_DELAY_MS);
+    expect(fired).toBe(0);
+    vi.advanceTimersByTime(30 * DAY - MAX_TIMER_DELAY_MS - 1);
+    expect(fired).toBe(0);
+    vi.advanceTimersByTime(1);
+    expect(fired).toBe(1);
+    vi.advanceTimersByTime(60 * DAY);
+    expect(fired).toBe(1);
+  });
+
+  it("**分段途中撤掉就不再触发**；永不到点的不挂定时器", () => {
+    vi.useFakeTimers();
+    let fired = 0;
+    const disarm = armBoundedTimeout(60 * DAY, () => { fired += 1; });
+    vi.advanceTimersByTime(MAX_TIMER_DELAY_MS + 1);
+    disarm();
+    disarm();
+    vi.advanceTimersByTime(120 * DAY);
+    expect(fired).toBe(0);
+    armBoundedTimeout(Number.POSITIVE_INFINITY, () => { fired += 1; });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("**装配好的 Runtime 上排在 30 天后的任务不会马上跑**", async () => {
+    const ran: QueuedTask[] = [];
+    const runtime = await createRuntime({ app: APP, host: createMemoryHost(), onQueuedWork: async (task) => { ran.push(task); } });
+    try {
+      const session = await runtime.sessions.create();
+      const now = (await runtime.readClock()).wallTimeMs;
+      const one = await runtime.queue.enqueue({ key: "monthly", sessionRef: session.ref, work: WORK, dueAtMs: now + 30 * DAY });
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      expect(ran).toHaveLength(0);
+      expect(runtime.queue.get(one.ref)?.state).toBe("queued");
+    } finally {
+      await runtime.shutdown();
+    }
   });
 });
 

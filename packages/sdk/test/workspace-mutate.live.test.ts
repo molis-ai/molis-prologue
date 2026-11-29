@@ -108,6 +108,35 @@ describe.each(["write", "edit"] as const)("%s 的模型观察与真实磁盘一�
   });
 });
 
+describe("edit 的替换串原样写入，多处命中报行号", () => {
+  it("替换串里的 $& / $1 / $$ / $' / $` 一字不变落盘", async () => {
+    const { runtime, root } = await ready();
+    try {
+      const runner = runtime.createSystemToolRunner(root.ref);
+      const edit = runtime.systemTools.find(tool => tool.name === "edit")!.registration;
+      const replace = "const a = \"$& $1 $$ $' $`\";";
+      await runner({ registration: edit, args: { path: "a.ts", find: "const a = 1;", replace } });
+      expect(onDisk()).toBe(`export ${replace}\n`);
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("多处命中且未要 replaceAll：报出每一处的行号，磁盘不动", async () => {
+    writeFileSync(join(project, "b.ts"), "x = 1;\ny = 2;\nx = 1;\n\nx = 1;\n");
+    const { runtime, root } = await ready();
+    try {
+      const runner = runtime.createSystemToolRunner(root.ref);
+      const tool = (name: string) => runtime.systemTools.find(one => one.name === name)!.registration;
+      await runner({ registration: tool("read"), args: { path: "b.ts" } });
+      const error = await failure(() => runner({ registration: tool("edit"), args: { path: "b.ts", find: "x = 1;", replace: "x = $1;" } }));
+      expect(error.code).toBe("TOOL_ARGUMENTS_INVALID");
+      expect(error.message).toContain("appears 3 times, at lines 1, 3, 5");
+      expect(onDisk("b.ts")).toBe("x = 1;\ny = 2;\nx = 1;\n\nx = 1;\n");
+      await runner({ registration: tool("edit"), args: { path: "b.ts", find: "x = 1;", replace: "x = $$;", replaceAll: true } });
+      expect(onDisk("b.ts")).toBe("x = $$;\ny = 2;\nx = $$;\n\nx = $$;\n");
+    } finally { await runtime.shutdown(); }
+  });
+});
+
 describe("超过 64KB 的文件", () => {
   it("整读仍被拒并指向行窗；按行窗读得到任意一段；edit 照样能改", async () => {
     const lines = Array.from({ length: 6000 }, (_, index) => `/* padding ${index + 1} */`);

@@ -147,14 +147,15 @@ export function validateManifest(input: PluginManifest): ValidatedManifest {
   /*
    * 声明的界面**照策略那一侧同一条规则核形状**。
    *
-   * 不核的话，一条带查询串的「origin」会把令牌摆进**安装摘要**——那一份是要给人看的。
+   * 不核的话有两个后果：一条带查询串的「origin」会把令牌摆进**安装摘要**——那一份是要给人看的；
+   * 而且它永远匹配不上真正的规则。存的是**归一化之后**的那一份，和规则比的是同一个值。
    */
-  for (const one of input.permissions?.surfaces ?? []) {
-    assertScope(one.surface, one.scope);
-  }
+  const surfaces = input.permissions?.surfaces?.map((one) => ({ ...one, scope: assertScope(one.surface, one.scope) }));
+  const manifest: PluginManifest =
+    surfaces === undefined ? input : { ...input, permissions: { ...input.permissions, surfaces } };
 
   return {
-    manifest: input,
+    manifest,
     /*
      * 一个执行器可能被这包里好几个工具共用，所以**去重**——挂载时
      * 问两遍同一个名字，第二遍拿到的可能是另一份实现。

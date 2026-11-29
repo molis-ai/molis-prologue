@@ -71,7 +71,7 @@ describe("Two-Zone system（Static 缓存区 + Dynamic 非缓存区，同保留 
       "WEB-DATA",
     ]);
 
-    // Dynamic system 依然受入站注入筛查守卫（S-13 不降级）。
+    // Dynamic system 依然过入站筛查：可疑形状标进 `flagged`，不拒跑。
     const injected = contextItem({
       source: "developer",
       origin: "dynamic:suspect",
@@ -80,13 +80,8 @@ describe("Two-Zone system（Static 缓存区 + Dynamic 非缓存区，同保留 
     });
     expect(injected.trust).toBe("instruction");
     expect(injected.zone).toBe("dynamic");
-    let code: string | undefined;
-    try {
-      packContext({ items: [injected, user], windowTokens: 100_000, counter: createConservativeCounter() });
-    } catch (error) {
-      code = (error as PrologueError).code;
-    }
-    expect(code).toBe("CONTEXT_INBOUND_HELD");
+    const screened = packContext({ items: [injected, user], windowTokens: 100_000, counter: createConservativeCounter() });
+    expect(screened.flagged.map((item) => item.origin)).toEqual(["dynamic:suspect"]);
   });
 
   it("Anthropic 线仅在 Static system 块挂 cache_control，Dynamic system 块不挂；OpenAI 线保证 Static 在 Dynamic 之前", () => {

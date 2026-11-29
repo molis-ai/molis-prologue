@@ -170,9 +170,13 @@ export function runtimeSessions(scope: Pick<
      * 探索者只是个名字。
      */
     skillRefOf: (name) => {
-      const available = applyToolReadiness(systemTools, { images, webSearch, speech })
-        .filter((tool) => tool.available)
-        .map((tool) => tool.name);
+      // 系统闭集里可用的 + 目录里登记着的（插件 / 包 / MCP）：要插件或 MCP 工具的技能也认得出。
+      const available = [
+        ...applyToolReadiness(systemTools, { images, webSearch, speech })
+          .filter((tool) => tool.available)
+          .map((tool) => tool.name),
+        ...tools.list().map((entry) => entry.name),
+      ];
       const found = skills
         .catalog({ capabilities: available })
         .entries.find((entry) => entry.id === name);

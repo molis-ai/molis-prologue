@@ -5,11 +5,11 @@ import { receiveAcceptedInjections } from "./subagent-injections.js";
 
 import type { RuntimeScope } from "./runtime-scope.js";
 import { createAuditProjection } from "../../observability/core/index.js";
-import { isPrologueError, createPrologueError } from "../../kernel/core/index.js";
+import { armBoundedTimeout, isPrologueError, createPrologueError } from "../../kernel/core/index.js";
 import { slotImpl } from "../../runtime/core/index.js";
 import { createAgentNetworkBoundary } from "../../agent/core/index.js";
 import { isTerminalEventType, type RunDriver } from "../../session/core/index.js";
-import { offersAcknowledgement, runAgentLoop } from "../../agent/core/index.js";
+import { runAgentLoop } from "../../agent/core/index.js";
 import { revalidateTextResourceBindings } from "../../agent/core/index.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
 import { armBackgroundWake, bindCollaborationRun, settleCollaborationAttempt } from "../../orchestration/core/index.js";
@@ -41,7 +41,6 @@ export async function driveAgentRun(
     | "fireObserved"
     | "childStartBarrier"
     | "subagentRegistry"
-    | "harnesses"
     | "background"
     | "toldTasks"
     | "delivery"
@@ -62,13 +61,11 @@ export async function driveAgentRun(
     | "lineageDepth"
     | "mutator"
     | "toolSpecs"
-    | "requestTools"
     | "listedToolNames"
     | "memoryContext"
     | "tokenCounter"
     | "opening"
     | "control"
-    | "inputHandling"
     | "evidence"
     | "judgeAgainstObjective"
     | "invoker"
@@ -90,8 +87,8 @@ export async function driveAgentRun(
   } = scope;
   const {
     session, rootless, config, heldCompactor, compactAboveTokens, windowTokens,
-    continueWhenCompactionFails, skillSnapshot, frozen, lineageDepth, mutator, toolSpecs, requestTools, listedToolNames,
-    memoryContext, tokenCounter, opening, control, inputHandling, evidence, judgeAgainstObjective, invoker, remindedSkills,
+    continueWhenCompactionFails, skillSnapshot, frozen, lineageDepth, mutator, toolSpecs, listedToolNames,
+    memoryContext, tokenCounter, opening, control, evidence, judgeAgainstObjective, invoker, remindedSkills,
     parentIntent, runSignal, executor, packed,
   } = launch;
   const began = await scope.runtime.readClock();
@@ -101,7 +98,7 @@ export async function driveAgentRun(
   const network = createAgentNetworkBoundary({ host: input.host, now: () => scope.runtime.readClock(), deadlineMs,
     assertCurrent: runCells.assertCurrent,
     ...(frozen.memory.recall ? { memory: memoryContext, emit: ctx.emit } : {}), observe: input.onModelRequest, run: { runId: ctx.runRef.id, sessionId: session.ref.id } });
-  let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+  let deadlineTimer: (() => void) | undefined;
   let expired = false;
   runCells.currentRunId = ctx.runRef.id;
   runCells.emitToRun = ctx.emit;
@@ -123,7 +120,7 @@ export async function driveAgentRun(
   const runAbort = new AbortController();
   runSignal.current = runAbort.signal;
   const wallExpired = deadlineMs === undefined ? undefined : new Promise<void>((resolve) => {
-    deadlineTimer = setTimeout(() => {
+    deadlineTimer = armBoundedTimeout(Math.max(0, Math.ceil(deadlineMs - schedulingClock.monotonicMs)), () => {
       expired = true;
       network.close();
       runAbort.abort();
@@ -135,7 +132,7 @@ export async function driveAgentRun(
         ctx.emit({ type: "failed", error: network.expired() });
       }
       resolve();
-    }, Math.max(0, Math.ceil(deadlineMs - schedulingClock.monotonicMs)));
+    }, { keepAlive: true });
   });
   /*
    * 停放：关机时这一跑停在一道题上、被封了口。它在本进程里不会再往下走，所以 drive 就此返回，
@@ -194,8 +191,8 @@ export async function driveAgentRun(
       void mutator?.abortForeground();
     });
     try {
-      const execution = selectAgentExecution(scope, session, frozen.memory.recall);
-      const work = execution.loop({
+      const loop = selectAgentLoop(scope, frozen.memory.recall);
+      const work = loop({
         wire: {
           host: network.port,
           selectAdapter,
@@ -206,7 +203,6 @@ export async function driveAgentRun(
           start: packed, ...(config.model.includeUsage === undefined ? {} : { defaultIncludeUsage: config.model.includeUsage }),
           frozen,
           toolSpecs,
-          requestTools,
           listedToolNames,
           /*
            * 前缀每一轮现取，和上面那份工具名单同一个道理：接管换了
@@ -271,7 +267,7 @@ export async function driveAgentRun(
               if (rootless) return [];
               const seen = new Set(remindedSkills);
               const fresh = skillSnapshot
-                .catalog({ capabilities: [] })
+                .catalog({ capabilities: [...toolSpecs().map((one) => one.name), ...listedToolNames()] })
                 .entries.filter((entry) => !seen.has(`${entry.id}@${entry.version}`));
               for (const entry of fresh) {
                 remindedSkills.add(`${entry.id}@${entry.version}`);
@@ -305,7 +301,7 @@ export async function driveAgentRun(
                     frozen.guardrailNames?.includes(rail.name) === true,
                 ),
           guardrailOnError: config.agent.guardrailOnError,
-          breakerLimits: config.agent.breaker,
+          repeatNotice: config.agent.repeatNotice,
           // 每轮发出前的旧观察微压缩：阈值按这一跑的配置。
           microCompaction: config.context.microCompaction,
           /*
@@ -330,14 +326,6 @@ export async function driveAgentRun(
               },
             );
             return { blocked: held.blocked, why: held.why };
-          },
-          /*
-           * 读到了却没说明的输入：提醒和挡。**这一轮的名单里没有 `acknowledge-inputs` 就两样都不做**——
-           * App 列了名单而没列它，等于这一跑不要说明；提醒一个看不见的工具只会把模型推向调用未声明的工具。
-           */
-          inputHandling: {
-            reminder: () => (offersAcknowledgement(toolSpecs()) ? inputHandling.reminder() : undefined),
-            holdFinish: () => (offersAcknowledgement(toolSpecs()) ? inputHandling.holdFinish() : undefined),
           },
           fireCompaction: async (when) => {
             const held = await fireObserved(
@@ -377,7 +365,7 @@ export async function driveAgentRun(
       }
     }
   } finally {
-    if (deadlineTimer !== undefined) clearTimeout(deadlineTimer);
+    deadlineTimer?.();
     network.close();
     stopListening();
     stopControl();
@@ -522,26 +510,18 @@ export function watchAgentRun(
 }
 
 /**
- * 这一轮交给谁跑。**选择在这里冻住**，之后这一轮就认它。
- *
- * 两层：装配时那一槽换的是**这台 Runtime 的默认循环**；这里
- * 换的是**这个 Session 选的执行后端**。后者更靠外，所以它赢。
- * 选了一台开跑时已经不在的：**当场失败**，不悄悄回落到内置那
- * 一份——回落之后这一轮看起来正常跑完了，而人以为它是外部那台
- * 跑的。
+ * 这一轮交给哪份循环跑：装配时 `agent-loop` 槽换的那一份，没换就是内置那份。
+ * 开 Run 这一刻取一次，之后这一轮就认它。
  */
-function selectAgentExecution(
-  scope: Pick<RuntimeScope, "harnesses" | "assembly" | "input">,
-  session: AgentLaunch["session"], memoryEnabled: boolean,
-) {
-  const execution = scope.harnesses.freeze(
-    session.ref,
-    slotImpl<typeof runAgentLoop>(scope.assembly, scope.input.slots, "agent-loop") ?? runAgentLoop,
-  );
-  if (memoryEnabled && execution.loop !== runAgentLoop) {
+function selectAgentLoop(
+  scope: Pick<RuntimeScope, "assembly" | "input">,
+  memoryEnabled: boolean,
+): typeof runAgentLoop {
+  const loop = slotImpl<typeof runAgentLoop>(scope.assembly, scope.input.slots, "agent-loop") ?? runAgentLoop;
+  if (memoryEnabled && loop !== runAgentLoop) {
     throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Memory use requires the built-in loop with a verifiable final message projection.");
   }
-  return execution;
+  return loop;
 }
 
 /** Publish this Run's context references; omission facts must be durable before model dispatch. */
