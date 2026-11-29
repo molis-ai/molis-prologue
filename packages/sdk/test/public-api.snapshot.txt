@@ -5042,6 +5042,8 @@ export interface PolicyRule {
     readonly kinds?: readonly EffectKind[];
     readonly match?: RuleMatcher;
     readonly why?: string;
+    readonly escalation?: boolean;
+    readonly grants?: SandboxGrants;
 }
 
 effect-policy/core/rules.d.ts :: PolicySubject

@@ -123,6 +123,20 @@ export interface PolicyRule {
   /** 挑哪些目标。省略表示所有目标。 */
   readonly match?: RuleMatcher;
   readonly why?: string;
+  /**
+   * 只对 `approved` 有意义：这条批准是对**逃出沙箱**的那一笔做的。
+   *
+   * 沙箱外跑和沙箱里跑是两种能力。没带这一项的批准只免掉沙箱里那一问，
+   * 逃出沙箱的照样再问；带了的也盖得住档位外的点名（出沙箱比点名更宽）。
+   */
+  readonly escalation?: boolean;
+  /**
+   * 只对 `approved` 有意义：这条批准当时一并批了哪些沙箱内点名（路径、出网）。
+   *
+   * 之后点名多要的那一笔，只有档位外的那部分**全在这里面**（同一路径或其下、
+   * 读被读或写盖住、出网被出网盖住）才免问；否则照样再问。
+   */
+  readonly grants?: SandboxGrants;
 }
 
 export interface PolicyTarget {
@@ -131,15 +145,15 @@ export interface PolicyTarget {
   /**
    * 这一笔要**逃出沙箱**：在沙箱里被拒过，或者明确要升到无沙箱跑。
    *
-   * 没有任何规则放行时再问一次；人已经批过、要求记住的同一主体（`approved`）
-   * 先于这一问生效，不再重弹。
+   * 再问一次，除非有一条**对逃出沙箱批过**的同一主体批准（`approved` 且带
+   * `escalation`）。沙箱里批过的不算——那是另一种能力。
    */
   readonly escalation?: boolean;
   /**
    * 这一笔在沙箱**之内**点名再要的路径或网络。和 `escalation` 是两件事：
    * 一个是「多给我这几样」，一个是「别管我了」。
    *
-   * 点名要的**不在冻住档位里**、又没有人批过的同一主体时再问一次。已经在
+   * 点名要的**不在冻住档位里**、又没有盖得住这些点名的同一主体批准时再问一次。已经在
    * 档位里的（全开档下的路径、已开网时的网络）不算多要，照原路走。
    */
   readonly grants?: SandboxGrants;
@@ -466,7 +480,7 @@ function matches(rule: PolicyRule, target: PolicyTarget): boolean {
  *
  * 路径：只有全开档才没有路径边界；网络：档位已开网就不算多要。
  */
-function grantsBeyondPosture(grants: SandboxGrants | undefined, posture: Posture): string | undefined {
+function grantsBeyondPosture(grants: SandboxGrants | undefined, posture: Posture): SandboxGrants | undefined {
   if (grants === undefined) {
     return undefined;
   }
@@ -476,8 +490,39 @@ function grantsBeyondPosture(grants: SandboxGrants | undefined, posture: Posture
       : {}),
     ...(grants.network === true && !posture.network ? { network: true } : {}),
   };
-  const text = describeSandboxGrants(beyond);
-  return text === "" ? undefined : text;
+  return describeSandboxGrants(beyond) === "" ? undefined : beyond;
+}
+
+/** `held` 是否把 `wanted` 全部盖住：同一路径或其下、写盖读、出网盖出网。 */
+function grantsCover(held: SandboxGrants | undefined, wanted: SandboxGrants): boolean {
+  if (wanted.network === true && held?.network !== true) {
+    return false;
+  }
+  return (wanted.paths ?? []).every((one) => {
+    const segments = normalizePathSegments(one.path);
+    return (held?.paths ?? []).some((have) => {
+      const root = normalizePathSegments(have.path);
+      return (
+        (have.access === "write" || one.access === "read") &&
+        root.length <= segments.length &&
+        root.every((segment, index) => segment === segments[index])
+      );
+    });
+  });
+}
+
+/**
+ * 这条批准盖不盖得住这一笔要的**沙箱能力**。
+ *
+ * 沙箱里批过的不等于沙箱外批过：逃出沙箱只认带 `escalation` 的批准；档位外的
+ * 点名只认带 `escalation`（更宽）或点名全被盖住的批准。什么都没多要的一笔，
+ * 任何匹配上的批准都算。
+ */
+function approvalCovers(rule: PolicyRule, target: PolicyTarget, extra: SandboxGrants | undefined): boolean {
+  if (target.escalation === true) {
+    return rule.escalation === true;
+  }
+  return extra === undefined || rule.escalation === true || grantsCover(rule.grants, extra);
 }
 
 /**
@@ -529,8 +574,15 @@ export function evaluate(
    * 规则。人说过「以后别再问我这个」，任何一档询问压过它，「记住允许」
    * 就永远命中不了。排在所有拒绝后面，因为人能免掉的只是被问，**不是
    * 被拦**——公司不让的，人自己点一百次也还是不让。
+   *
+   * 但它只免掉**它批过的那种能力**：沙箱里批过的 `git commit` 不等于批过
+   * 在沙箱外跑、或外加几条路径 / 出网——那几笔要盖得住的批准（见
+   * `approvalCovers`），否则落到下面那几问。
    */
-  const approved = rules.find((rule) => rule.effect === "approved" && matches(rule, target));
+  const extra = grantsBeyondPosture(target.grants, posture);
+  const approved = rules.find(
+    (rule) => rule.effect === "approved" && matches(rule, target) && approvalCovers(rule, target, extra),
+  );
   if (approved !== undefined) {
     return {
       outcome: "allow",
@@ -548,10 +600,11 @@ export function evaluate(
   }
 
   /*
-   * 六、逃出沙箱的，没人批过就再问。
+   * 六、逃出沙箱的，没有盖得住的批准就再问。
    *
-   * 排在普通允许**前面**：一条按命令写的允许说的是「在沙箱里跑这个」；
-   * 要在沙箱外跑，得是人批过这一主体（上一档）或这一次点头。
+   * 排在普通允许**前面**：一条按命令写的允许、或沙箱里批过的批准，说的都是
+   * 「在沙箱里跑这个」；要在沙箱外跑，得是人对逃出沙箱的那一笔批过（上一档）
+   * 或这一次点头。
    */
   if (target.escalation === true) {
     return posture.approval === "never"
@@ -564,19 +617,18 @@ export function evaluate(
   }
 
   /*
-   * 六之二、沙箱内点名多要的，也一样。
+   * 六之二、沙箱内点名多要的，也一样：没有盖得住这些点名的批准就再问。
    *
    * 只问**档位里没有的**那部分——全开档下的路径、已开网时的网络本来
    * 就有，不算多要。
    */
-  const extra = grantsBeyondPosture(target.grants, posture);
   if (extra !== undefined) {
     return posture.approval === "never"
       ? { outcome: "deny", reason: "posture-never-denies" }
       : {
           outcome: "ask",
           reason: "sandbox-grant",
-          why: `This command asks for more inside the sandbox (${extra}), so it needs a fresh answer.`,
+          why: `This command asks for more inside the sandbox (${describeSandboxGrants(extra)}), so it needs a fresh answer.`,
         };
   }
 

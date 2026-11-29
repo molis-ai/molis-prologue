@@ -218,14 +218,25 @@ describe("规则求值", () => {
     }
   });
 
-  it("记住的允许先于逃出沙箱、点名多要和询问规则生效（已有授权在再问之前）", () => {
+  it("记住的允许先于询问规则生效；逃出沙箱 / 点名多要只认批过那种能力的批准", () => {
     const command = { what: "command" as const, executable: "pytest", argv: ["-q"] };
     const approved: PolicyRule[] = [
       { source: "user", effect: "ask", kinds: ["mutate-external"] },
       { source: "runtime", effect: "approved", match: { what: "command", executable: "pytest" } },
     ];
+    expect(dryRun(approved, { kind: "mutate-external", subject: command }, ASKING)).toMatchObject({
+      outcome: "allow",
+      reason: "standing-approval",
+    });
+    // 沙箱里批过的不替人批沙箱外、也不替人批多要的出网。
+    expect(dryRun(approved, { kind: "mutate-external", subject: command, escalation: true }, ASKING).reason).toBe("sandbox-escalation");
+    expect(dryRun(approved, { kind: "mutate-external", subject: command, grants: { network: true } }, ASKING).reason).toBe("sandbox-grant");
+    const escalated: PolicyRule[] = [
+      approved[0]!,
+      { source: "runtime", effect: "approved", match: { what: "command", executable: "pytest" }, escalation: true },
+    ];
     for (const extra of [{}, { escalation: true }, { grants: { network: true } }]) {
-      expect(dryRun(approved, { kind: "mutate-external", subject: command, ...extra }, ASKING)).toMatchObject({
+      expect(dryRun(escalated, { kind: "mutate-external", subject: command, ...extra }, ASKING)).toMatchObject({
         outcome: "allow",
         reason: "standing-approval",
       });

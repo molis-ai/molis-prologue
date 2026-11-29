@@ -19,15 +19,30 @@ function outcome(rules: readonly PolicyRule[], grants: SandboxGrants | undefined
 }
 
 /**
- * 一条按命令写的允许说的是「沙箱里已有的那些」，不是「外加这几条路径 / 这次出网」。
- * 和逃出沙箱同一条理，但它是**另一件事**：命令仍在沙箱里。人批过、要求记住的同一主体
- * 是已有授权，排在这一问前面。
+ * 一条按命令写的允许、或沙箱里批过的批准，说的是「沙箱里已有的那些」，不是「外加这几条
+ * 路径 / 这次出网」。和逃出沙箱同一条理，但它是**另一件事**：命令仍在沙箱里。只有批准
+ * 当时一并批了的点名（批准带 `grants`，或带 `escalation`）盖得住这一问。
  */
-describe("沙箱内点名多要的：没人批过才再问", () => {
-  it("站着的批准先于点名多要生效——「记住允许」命中，不再重弹", () => {
+describe("沙箱内点名多要的：只认盖得住这些点名的批准", () => {
+  it("沙箱里批过的批准盖不过它", () => {
     const remembered: PolicyRule[] = [{ source: "user", effect: "approved", match: RM }];
     expect(outcome(remembered, undefined).reason).toBe("standing-approval");
-    expect(outcome(remembered, READ_NPMRC)).toMatchObject({ outcome: "allow", reason: "standing-approval" });
+    expect(outcome(remembered, READ_NPMRC)).toMatchObject({ outcome: "ask", reason: "sandbox-grant" });
+    expect(outcome(remembered, NETWORK)).toMatchObject({ outcome: "ask", reason: "sandbox-grant" });
+  });
+
+  it("批准带着盖得住的点名才免问：同一路径或其下、写盖读、出网盖出网", () => {
+    const withGrants = (grants: SandboxGrants): PolicyRule[] => [{ source: "user", effect: "approved", match: RM, grants }];
+    expect(outcome(withGrants(READ_NPMRC), READ_NPMRC)).toMatchObject({ outcome: "allow", reason: "standing-approval" });
+    expect(outcome(withGrants({ paths: [{ path: "/home/me", access: "write" }] }), READ_NPMRC).reason).toBe("standing-approval");
+    expect(outcome(withGrants(NETWORK), NETWORK).reason).toBe("standing-approval");
+    // 批的是读，要的是写；批的是这个文件，要的是别的；批的是路径，要的是出网——都再问。
+    expect(outcome(withGrants(READ_NPMRC), { paths: [{ path: "/home/me/.npmrc", access: "write" }] }).reason).toBe("sandbox-grant");
+    expect(outcome(withGrants(READ_NPMRC), { paths: [{ path: "/home/me/.yarnrc", access: "read" }] }).reason).toBe("sandbox-grant");
+    expect(outcome(withGrants(READ_NPMRC), NETWORK).reason).toBe("sandbox-grant");
+    expect(outcome(withGrants(READ_NPMRC), { ...READ_NPMRC, network: true }).reason).toBe("sandbox-grant");
+    // 对逃出沙箱批过的更宽，盖得住点名。
+    expect(outcome([{ source: "user", effect: "approved", match: RM, escalation: true }], { ...READ_NPMRC, network: true }).reason).toBe("standing-approval");
   });
 
   it("没人批过时问一次，理由是 sandbox-grant 而不是 escalation", () => {
@@ -58,7 +73,10 @@ describe("沙箱内点名多要的：没人批过才再问", () => {
   it("「几乎不问」档下，没人批过的档位外点名直接拒，不是静默放行", () => {
     // 全开沙箱但显式关网：网络就是档位里没有的那一样。
     const never: Posture = { sandbox: "danger-full-access", approval: "never", network: false };
-    const allowed: PolicyRule[] = [{ source: "user", effect: "allow", match: RM }];
+    const allowed: PolicyRule[] = [
+      { source: "user", effect: "allow", match: RM },
+      { source: "user", effect: "approved", match: RM },
+    ];
     expect(outcome(allowed, NETWORK, never).outcome).toBe("deny");
     expect(outcome(allowed, NETWORK, never).reason).toBe("posture-never-denies");
   });
@@ -73,6 +91,58 @@ describe("沙箱内点名多要的：没人批过才再问", () => {
     expect(outcome(allowed, NETWORK, wired).reason).toBe("rule-allow");
     expect(outcome(allowed, { ...READ_NPMRC, network: true }, wired).reason).toBe("sandbox-grant");
     expect(outcome(allowed, { ...READ_NPMRC, network: true }, wired).why).not.toContain("network");
+  });
+});
+
+describe("记住的允许带着它批过的点名", () => {
+  async function asking() {
+    return createRuntime({
+      app: APP,
+      host: createMemoryHost(),
+      posture: { sandbox: "workspace-write" },
+      rules: [{ source: "user", effect: "ask", match: RM }],
+    });
+  }
+
+  async function approveAndRemember(runtime: Runtime, grants: SandboxGrants | undefined, fingerprint: string) {
+    const now = await runtime.readClock();
+    const effect = await runtime.effects.prepare(
+      { kind: "mutate-external", subject, ...(grants === undefined ? {} : { grants }), summary: "pytest -q", inputFingerprint: fingerprint },
+      now,
+    );
+    expect(effect.state).toBe("awaiting-approval");
+    await runtime.effects.pendings.answer(
+      effect.pending!.ref,
+      { kind: "effect-approval", answer: "allow", remember: { scope: "session" } },
+      now,
+    );
+  }
+
+  async function prepare(runtime: Runtime, grants: SandboxGrants, fingerprint: string) {
+    return runtime.effects.prepare(
+      { kind: "mutate-external", subject, grants, summary: "pytest -q (+ grants)", inputFingerprint: fingerprint },
+      await runtime.readClock(),
+    );
+  }
+
+  it("沙箱里记住的批准：下一次点名路径或出网照样问", async () => {
+    const runtime = await asking();
+    await approveAndRemember(runtime, undefined, "fp-plain");
+    expect((await prepare(runtime, READ_NPMRC, "fp-g1")).decision.reason).toBe("sandbox-grant");
+    expect((await prepare(runtime, NETWORK, "fp-g2")).decision.reason).toBe("sandbox-grant");
+    await runtime.shutdown();
+  });
+
+  it("对点名那一笔记住的批准：同样的点名不再问，多要别的照样问", async () => {
+    const runtime = await asking();
+    await approveAndRemember(runtime, { ...READ_NPMRC, network: true }, "fp-granted");
+    expect(runtime.effects.remembered()[0]?.grants).toEqual({ ...READ_NPMRC, network: true });
+    const same = await prepare(runtime, READ_NPMRC, "fp-g1");
+    expect(same.state).toBe("authorized");
+    expect(same.decision.reason).toBe("standing-approval");
+    expect((await prepare(runtime, NETWORK, "fp-g2")).decision.reason).toBe("standing-approval");
+    expect((await prepare(runtime, { paths: [{ path: "/etc/hosts", access: "read" }] }, "fp-g3")).decision.reason).toBe("sandbox-grant");
+    await runtime.shutdown();
   });
 });
 

@@ -47,6 +47,12 @@ export class RememberedRules {
        */
       ...(remember.match === undefined ? { kinds: Object.freeze([entry.proposal.kind]) } : {}),
       match: remember.match ?? narrowestMatch(entry.proposal.subject),
+      /*
+       * **批的是哪种沙箱能力也记下来。** 对逃出沙箱 / 点名多要的那一笔点的头，才免得掉
+       * 之后同样的那一问；沙箱里点的头不替人批沙箱外。
+       */
+      ...(entry.proposal.escalation === true ? { escalation: true } : {}),
+      ...(entry.proposal.grants === undefined ? {} : { grants: entry.proposal.grants }),
       why: "A person allowed this and asked to be remembered.",
     });
   };
@@ -72,6 +78,7 @@ export class RememberedRules {
       ...rule,
       ...(rule.kinds === undefined ? {} : { kinds: Object.freeze([...rule.kinds]) }),
       ...(rule.match === undefined ? {} : { match: Object.freeze(structuredClone(rule.match)) }),
+      ...(rule.grants === undefined ? {} : { grants: Object.freeze(structuredClone(rule.grants)) }),
     });
     const list = this.boundToRun.get(run.id) ?? [];
     list.push(frozen);
