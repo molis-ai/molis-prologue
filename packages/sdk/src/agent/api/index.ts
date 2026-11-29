@@ -7,7 +7,6 @@ export type {
   GuardrailVerdict,
 } from "../core/index.js";
 export { DEFAULT_GUARDRAIL_TIMEOUT_MS, runGuardrails } from "../core/index.js";
-export { DEFAULT_INPUT_REMINDERS, type AppRefResolver, type InputRemindersConfig } from "../core/index.js";
 
 export {
   assertModeAvailable,
@@ -30,7 +29,6 @@ export type {
   AgentStartInput,
   FrozenStart,
   KnownModeName,
-  LeavePlanTicket,
   ModeLimits,
   SteerInput,
   SteerReceipt,

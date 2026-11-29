@@ -25,15 +25,6 @@ const subagent = { ref: ref("subagent"), session: ref("session"), run: ref("run"
 const about = { about: pointer };
 const error: Check = v => isPrologueError(v) && object(v) && text(v.safeMessage) &&
   (v.status === undefined || (natural(v.status) && (v.status as number) >= 400 && (v.status as number) <= 599));
-const inputTarget: Check = v => object(v) && text(v.id) &&
-  (v.kind === "board-node" ? text(v.board) : oneOf("input", "app-ref", "todo", "pending")(v.kind));
-const handling = fields({
-  steerId: text,
-  treatment: oneOf("apply-now", "later-step", "new-task", "needs-clarification", "not-adopted", "answered", "noted", "merged"),
-  targets: list(inputTarget),
-  impacts: list(oneOf("objective", "scope", "priority", "approach", "acceptance", "outputs", "constraint")),
-}, { kind: oneOf("supplement", "correction", "constraint", "request", "question"), note: text });
-
 /** Validate the payload vocabulary at external ledger admission, before trusting a projection.
  * The exhaustive key map makes new event variants require an explicit admission rule.
  */
@@ -64,7 +55,6 @@ const payloads = {
   "steer-applied": fields({ steerId: text }),
   "steer-read": fields({ steerIds: strings, callId: text }),
   "steer-withdrawn": fields({ steerId: text }),
-  "inputs-acknowledged": fields({ items: list(handling) }, { callId: text, toolCallId: text }),
   "tool-call": fields({ call: fields({ id: text, name: text, input: object }) }),
   "tool-result": fields({ callId: text, name: text, text }, {
     outcome: oneOf("returned", "failed"), errorCode: text, resourceRef: ref("resource"),
@@ -102,7 +92,7 @@ const payloads = {
   "subagent-started": fields({ ...subagent, key: text }, { character: text, workspace: text }),
   "subagent-ended": fields({ ...subagent, state: oneOf("completed", "failed", "cancelled") }, { workspace: text }),
   "agent-control": fields({ state: oneOf("running", "pausing", "paused", "sleeping") }, { untilMs: number }),
-  "model-response-repair": fields({ reason: oneOf("tool-not-declared", "output-truncated", "stop-held", "input-unacknowledged") }),
+  "model-response-repair": fields({ reason: oneOf("tool-not-declared", "output-truncated", "stop-held") }),
   "tools-found": fields({ names: strings }),
   "run-recovered": fields({ atMs: number, transcript: oneOf("durable-prefix"),
     operations: list(fields({ effect_id: text, kind: text, summary: text, outcome: oneOf("completed", "failed", "not-dispatched", "unknown") })),
@@ -117,6 +107,16 @@ const payloads = {
   failed: fields({ error }),
   cancelled: fields({}),
 } satisfies Record<ModelEvent["type"], Check>;
+
+/**
+ * Events an older SDK wrote that this one no longer has: the retired input-acknowledgement ledger
+ * (`inputs-acknowledged` and the finish hold it caused). They never carried authority and nothing
+ * projects them, so a stored ledger drops them on read instead of becoming unreadable.
+ */
+export function isRetiredEvent(value: unknown): boolean {
+  return object(value) && (value.type === "inputs-acknowledged" ||
+    (value.type === "model-response-repair" && value.reason === "input-unacknowledged"));
+}
 
 export function isModelEvent(value: unknown): value is ModelEvent {
   if (!object(value) || typeof value.type !== "string" || !Object.hasOwn(payloads, value.type)) return false;

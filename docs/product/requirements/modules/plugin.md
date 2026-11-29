@@ -18,7 +18,6 @@
 
 - [Plugin 清单](./plugin/manifest.md)
 - [Plugin 安装](./plugin/install.md)
-- [目录源](./plugin/catalog.md)：只产待校验草稿，不运营商店
 
 ## 不拥有
 

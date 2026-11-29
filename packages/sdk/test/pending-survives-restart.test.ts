@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createRuntime, type PrologueError } from "../src/index.js";
+import { createRuntime, type PolicyRule, type PrologueError } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
@@ -11,11 +11,11 @@ const SUBJECT = { what: "path" as const, segments: ["src", "a.ts"] };
  * 等待账落在 Host 存储上，所以换一个 Runtime 实例、同一台 Host，
  * 打开中的等待必须还在——否则链上那一笔副作用会等一个永远不来的答案。
  */
-async function boot(host: ReturnType<typeof createMemoryHost>) {
+async function boot(host: ReturnType<typeof createMemoryHost>, extraRules: readonly PolicyRule[] = []) {
   return createRuntime({
     app: APP,
     host,
-    rules: [{ source: "user", effect: "ask", match: { what: "path", under: ["src"] } }],
+    rules: [...extraRules, { source: "user", effect: "ask", match: { what: "path", under: ["src"] } }],
     posture: { sandbox: "workspace-write" },
   });
 }
@@ -90,12 +90,34 @@ describe("等待跨重启", () => {
     expect(failure?.code).toBe("PENDING_ALREADY_SETTLED");
   });
 
-  it("过期仍走 Host 时钟：读回来那一刻就按当前读数定死", async () => {
+  it("默认不过期：钟走过 11 分钟再重启，那笔待批仍开着，人答了照样落地", async () => {
     const host = createMemoryHost();
     const first = await boot(host);
     const opened = await first.effects.prepare(propose("fp-1"), await first.readClock());
     const pendingRef = opened.pending!.ref;
-    const expiresAtMs = opened.pending!.expiresAtMs;
+    expect(opened.pending!.expiresAtMs).toBeUndefined();
+    await first.shutdown();
+
+    host.clock.advance(11 * 60 * 1000);
+
+    const second = await boot(host);
+    const back = await second.restorePendings();
+    expect(back.map((one) => one.ref.id)).toContain(pendingRef.id);
+    const outcome = await second.effects.pendings.answer(
+      pendingRef,
+      { kind: "effect-approval", answer: "allow" },
+      await second.readClock(),
+    );
+    expect(outcome.authorized).toBe(true);
+    expect(second.effects.get(opened.ref)?.state).toBe("authorized");
+  });
+
+  it("App 显式给的有限期限仍走 Host 时钟：读回来那一刻就按当前读数定死", async () => {
+    const host = createMemoryHost();
+    const first = await boot(host);
+    const opened = await first.effects.prepare({ ...propose("fp-1"), approvalTtlMs: 60_000 }, await first.readClock());
+    const pendingRef = opened.pending!.ref;
+    const expiresAtMs = opened.pending!.expiresAtMs!;
     await first.shutdown();
 
     // 把 Host 的钟推过那笔等待的期限。
@@ -130,7 +152,8 @@ describe("等待跨重启", () => {
       state: "awaiting-approval",
       pending: { ref: reopened, state: "open" },
     });
-    expect(second.effects.get(opened.ref)?.pending?.expiresAtMs).toBeDefined();
+    // 没给期限就一直不过期：挂起跨重启也不会被悄悄倒计时收走。
+    expect(second.effects.get(opened.ref)?.pending?.expiresAtMs).toBeUndefined();
   });
 
   it("调整后旧批准跨重启不能再派出", async () => {
@@ -162,6 +185,87 @@ describe("等待跨重启", () => {
     }
     expect(failure?.code).toBe("EFFECT_NOT_AUTHORIZED");
     expect(writes).toBe(0);
+  });
+
+  it("已批未派的跨重启仍是已批：同一会话同一跑再准备接着用这份批准，只派一次；显式取消才收回", async () => {
+    const host = createMemoryHost();
+    const first = await boot(host);
+    const now = await first.readClock();
+    const mine = { session: "s1", run: "r1" };
+    const opened = await first.effects.prepare({ ...propose("fp-approved"), origin: mine }, now);
+    await first.effects.pendings.answer(opened.pending!.ref, { kind: "effect-approval", answer: "allow" }, now);
+    const other = await first.effects.prepare({ ...propose("fp-to-cancel"), origin: mine }, now);
+    await first.effects.pendings.answer(other.pending!.ref, { kind: "effect-approval", answer: "allow" }, now);
+    await first.shutdown();
+
+    const second = await boot(host);
+    expect(second.effects.get(opened.ref)?.state).toBe("authorized");
+    // 同一跑接着来：不重问，拿到的就是原来那一笔。
+    const again = await second.effects.prepare({ ...propose("fp-approved"), origin: mine }, await second.readClock());
+    expect(again.ref).toEqual(opened.ref);
+    expect(again.state).toBe("authorized");
+    let writes = 0;
+    const receipt = await second.effects.dispatch(again.ref, { recheck: () => true, run: async () => void (writes += 1) });
+    expect(receipt).toMatchObject({ state: "completed", dispatches: 1 });
+    expect(writes).toBe(1);
+    // 人显式取消：从此派不出去。
+    expect((await second.effects.cancel(other.ref)).state).toBe("cancelled");
+    await expect(second.effects.dispatch(other.ref, { recheck: () => true, run: async () => void (writes += 1) }))
+      .rejects.toMatchObject({ code: "EFFECT_NOT_AUTHORIZED" });
+    expect(writes).toBe(1);
+  });
+
+  it("别的会话、别的跑拿同一指纹来照常重新问，不借别人的批准", async () => {
+    const host = createMemoryHost();
+    const first = await boot(host);
+    const now = await first.readClock();
+    const opened = await first.effects.prepare({ ...propose("fp-shared"), origin: { session: "s1", run: "r1" } }, now);
+    await first.effects.pendings.answer(opened.pending!.ref, { kind: "effect-approval", answer: "allow" }, now);
+    await first.shutdown();
+
+    const second = await boot(host);
+    const elsewhere = await second.effects.prepare({ ...propose("fp-shared"), origin: { session: "s2", run: "r9" } }, await second.readClock());
+    expect(elsewhere.ref).not.toEqual(opened.ref);
+    expect(elsewhere.state).toBe("awaiting-approval");
+    const otherRun = await second.effects.prepare({ ...propose("fp-shared"), origin: { session: "s1", run: "r2" } }, await second.readClock());
+    expect(otherRun.state).toBe("awaiting-approval");
+  });
+
+  it("批过之后加了拒绝规则：同一跑再准备时拒绝赢，旧批准不再算数、零派出", async () => {
+    const host = createMemoryHost();
+    const first = await boot(host);
+    const now = await first.readClock();
+    const mine = { session: "s1", run: "r1" };
+    const opened = await first.effects.prepare({ ...propose("fp-later-denied"), origin: mine }, now);
+    await first.effects.pendings.answer(opened.pending!.ref, { kind: "effect-approval", answer: "allow" }, now);
+    await first.shutdown();
+
+    const second = await boot(host, [{ source: "user", effect: "deny", match: { what: "path", under: ["src"] } }]);
+    const again = await second.effects.prepare({ ...propose("fp-later-denied"), origin: mine }, await second.readClock());
+    expect(again.ref).toEqual(opened.ref);
+    expect(again.state).toBe("denied");
+    let writes = 0;
+    await expect(second.effects.dispatch(again.ref, { recheck: () => true, run: async () => void (writes += 1) }))
+      .rejects.toMatchObject({ code: "EFFECT_NOT_AUTHORIZED" });
+    expect(writes).toBe(0);
+  });
+
+  it("`approvalTtlMs: Infinity` 就是没有期限：跨重启记录完好、仍可答，也关得掉", async () => {
+    const host = createMemoryHost();
+    const first = await boot(host);
+    const now = await first.readClock();
+    const opened = await first.effects.prepare({ ...propose("fp-infinite"), approvalTtlMs: Number.POSITIVE_INFINITY }, now);
+    expect(opened.proposal.approvalTtlMs).toBeUndefined();
+    expect(opened.pending?.expiresAtMs).toBeUndefined();
+    await first.shutdown();
+
+    const second = await boot(host);
+    expect(second.effects.effectRecoveryIssue).toBeUndefined();
+    const recovery = await second.effects.readRecovery();
+    expect(recovery.unavailable).toEqual([]);
+    expect(recovery.effects.map((one) => one.ref.id)).toContain(opened.ref.id);
+    expect((await second.restorePendings()).map((one) => one.ref.id)).toContain(opened.pending!.ref.id);
+    expect((await second.effects.cancel(opened.ref)).state).toBe("cancelled");
   });
 });
 

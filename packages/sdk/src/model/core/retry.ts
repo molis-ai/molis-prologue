@@ -9,7 +9,16 @@ export interface RetryPolicy {
   readonly maxAttempts: number;
   readonly baseDelayMs: number;
   readonly maxDelayMs: number;
+  /**
+   * 连接断时一个回答字节都没收到（`RetrySignal.unanswered`）的那一类，一共最多发几次，**含第一次**，
+   * 且不超过 `maxAttempts`。不给就是 `DEFAULT_MAX_UNANSWERED_ATTEMPTS`。对方可能已经收下并计费，
+   * 每多发一次都可能多收一次钱，所以默认比一般上限小；用完就停，失败照样带 `retryable` 交给人手动重试。
+   */
+  readonly maxUnansweredAttempts?: number;
 }
+
+/** 「没回答就断了」那一类默认一共发两次：自动补发一次。 */
+export const DEFAULT_MAX_UNANSWERED_ATTEMPTS = 2;
 
 /**
  * 上一次失败之后，从 Host 问回来的三件事。
@@ -22,6 +31,8 @@ export interface RetrySignal {
   readonly dispatched: boolean;
   readonly retryable: boolean;
   readonly retryAfterMs: number | undefined;
+  /** 见 `ModelNetworkInspect.unanswered`：连接断时一个回答字节都没收到。 */
+  readonly unanswered?: boolean;
 }
 
 /**
@@ -63,7 +74,10 @@ export function decideRetry(input: {
       why: "That request already went out and the provider did not say it is safe to send again.",
     };
   }
-  if (attempt >= policy.maxAttempts) {
+  const limit = signal.unanswered === true
+    ? Math.min(policy.maxAttempts, policy.maxUnansweredAttempts ?? DEFAULT_MAX_UNANSWERED_ATTEMPTS)
+    : policy.maxAttempts;
+  if (attempt >= limit) {
     return { kind: "stop", why: `Gave up after ${attempt} attempts.` };
   }
   const waitMs = signal.retryAfterMs ?? backoffMs(attempt, policy, input.random);

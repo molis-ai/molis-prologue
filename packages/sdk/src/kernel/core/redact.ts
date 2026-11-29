@@ -11,21 +11,39 @@ const SECRET_REGEXES: readonly RegExp[] = [
   /\b(?:sk-proj|sk-ant|sk|pk|rk|tvly)-[A-Za-z0-9._-]{8,}\b/g,
   /\b(?:github_pat_[A-Za-z0-9_]{20,}|(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{16,}|hf_[A-Za-z0-9]{16,}|xox[abprs]-[A-Za-z0-9-]{8,}|(?:AKIA|ASIA)[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{20,})\b/g,
   /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g,
+  // Stripe live keys, Notion integration secrets, Mailgun API keys.
+  /\b(?:[sr]k_live_[0-9A-Za-z]{20,}|secret_[A-Za-z0-9]{43}|key-[0-9a-f]{32})\b/g,
 ];
 
 const URL_CREDENTIALS_RE = /\b([a-z][a-z0-9+.-]*:\/\/)(?!\[redacted)[^/\s:@]+:[^/\s@]+@/gi;
-const GENERIC_SECRET_HINT_RE = /\b(?:api|key|token|bearer|secret)[-_][A-Za-z0-9_-]{8,}\b/gi;
 
-const SYSTEM_RAW_PATH_RE =
-  /file:\/\/\/[^\s"'`)\]>]*|(?:\/(?:Users|home|var|etc|private|tmp|opt|root|Volumes|Library|mnt|srv|proc|sys|Applications|System|usr|bin|sbin)\/[^\s"'`)\]>]*|(?:[A-Za-z]:\\|\\\\[A-Za-z0-9._-]+\\)[^\s"'`)\]>]*)/g;
-
-/** Broad multi-segment Unix path match used by memory export to catch non-standard roots too. */
-const BROAD_UNIX_PATH_RE = /(^|[\s"'`=(])(?:\/[A-Za-z0-9._-]+){2,}\/?/g;
+/**
+ * The one definition of a "real local absolute path", shared by session export, memory export and audit.
+ *
+ * - `file:///…` and editor links that open a local file (`vscode://file/…`), anywhere.
+ * - An absolute path under a home, system or workspace root (`/Users`, `/home`, `/root`, `/tmp`, `/var`,
+ *   `/etc`, `/opt`, `/srv`, `/workspace`, `/usr`, …), a Windows drive path (`C:\…`) or a UNC path (`\\host\…`),
+ *   but only where a path can start: the start of the text, after whitespace, a quote, `=`, `(`, `,`, `;`, `<`,
+ *   `[`, `{`, or after `key:`.
+ *
+ * The leading boundary is what keeps URL paths alive: in `https://x.dev/home/feed` the `/home` follows a host
+ * name, not a boundary. Relative paths (`src/app`, `CI/CD/release`) and API routes (`/api/v1/users`) are
+ * ordinary text and survive.
+ */
+const SYSTEM_RAW_PATH_RE = new RegExp(
+  String.raw`(?:file:\/\/|\b[a-z][a-z0-9+.-]*:\/\/file)\/[^\s"'` + "`" + String.raw`)\]>]*` +
+  String.raw`|(?:^|(?<=[\s"'` + "`" + String.raw`=(,;<\[{])|(?<=[A-Za-z0-9_]:))` +
+  String.raw`(?:\/(?:Users|home|var|etc|private|tmp|opt|root|Volumes|Library|mnt|srv|workspace|proc|sys|Applications|System|usr|bin|sbin)\/` +
+  String.raw`|[A-Za-z]:\\|\\\\[A-Za-z0-9._-]+\\)[^\s"'` + "`" + String.raw`)\]>]*`,
+  "g",
+);
 
 export function redactSecrets(
   text: string,
   replacement = "[redacted]",
-  options?: { readonly includeGenericHints?: boolean; readonly keepSchemePrefix?: boolean },
+  options?: {
+    readonly keepSchemePrefix?: boolean;
+  },
 ): { readonly text: string; readonly count: number } {
   let out = text;
   let count = 0;
@@ -47,41 +65,23 @@ export function redactSecrets(
     });
   }
 
-  if (options?.includeGenericHints === true) {
-    const re = new RegExp(GENERIC_SECRET_HINT_RE.source, GENERIC_SECRET_HINT_RE.flags);
-    out = out.replace(re, () => {
-      count += 1;
-      return replacement;
-    });
-  }
-
   return { text: out, count };
 }
 
 export function redactRawPaths(
   text: string,
   replacement = "[redacted-path]",
-  options?: { readonly includeAnyMultiSegmentUnix?: boolean },
 ): { readonly text: string; readonly count: number } {
   let count = 0;
-  let out = text.replace(new RegExp(SYSTEM_RAW_PATH_RE.source, SYSTEM_RAW_PATH_RE.flags), () => {
+  const out = text.replace(new RegExp(SYSTEM_RAW_PATH_RE.source, SYSTEM_RAW_PATH_RE.flags), () => {
     count += 1;
     return replacement;
   });
-  if (options?.includeAnyMultiSegmentUnix === true) {
-    out = out.replace(new RegExp(BROAD_UNIX_PATH_RE.source, BROAD_UNIX_PATH_RE.flags), (_hit, lead: string) => {
-      count += 1;
-      return `${lead}${replacement}`;
-    });
-  }
   return { text: out, count };
 }
 
-export function hasSecretLike(
-  text: string,
-  options?: { readonly includeGenericHints?: boolean },
-): boolean {
-  return redactSecrets(text, "[redacted]", options).count > 0;
+export function hasSecretLike(text: string): boolean {
+  return redactSecrets(text).count > 0;
 }
 
 export function hasRawPath(text: string): boolean {

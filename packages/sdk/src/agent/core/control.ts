@@ -145,6 +145,8 @@ export interface AgentControl {
    * 它的补充一律算「没读到」，这是如实，不是猜。
    */
   noteReplyKept(callId: string | undefined): void;
+  /** 这一条已被一次留下的回复读到（`steer-read` 记过）。撤回的、还在队里的、放进上下文还没等到回复的都不算。 */
+  hasRead(steerId: string): boolean;
   /** 排着几条还没轮到的转向。 */
   readonly queuedSteers: number;
   /**
@@ -202,11 +204,6 @@ export function createAgentControl(
     /** 读到落账。同步：它跟着回复入历史的那一刻走，不等任何东西。 */
     readonly onSteerRead?: (ids: readonly string[], callId: string) => void;
     /**
-     * 一段回复被留进了历史——不论这一次有没有读到谁。处理说明账靠它知道「最近一段被留下的回复」
-     * 是哪次调用，提醒也按它算「一段回复后只提醒一次」。先于 `onSteerRead`。
-     */
-    readonly onReplyKept?: (callId: string | undefined) => void;
-    /**
      * 换模型的校验。**装配根给**：控制面自己不认识协议，也不知道这一跑
      * 冻住了哪些 params。抛了就是拒绝，零变化。
      */
@@ -243,6 +240,7 @@ export function createAgentControl(
   const applied = new Set<string>(seed?.applied ?? []);
   /** 已放进上下文、还没被一次留下的回复读到的，按取走的顺序。 */
   const appliedUnread: string[] = [...(seed?.applied ?? [])];
+  const read = new Set<string>(); // 已被一次留下的回复读到的。
   /** 已撤回的：同一条再撤一次回原来那一笔。 */
   const withdrawals = new Map<string, Promise<void>>();
   const receiving = new Set<Promise<void>>();
@@ -552,13 +550,16 @@ export function createAgentControl(
     takeSteerInput,
 
     noteReplyKept(callId): void {
-      hooks?.onReplyKept?.(callId);
       // 没有调用身份就说不清是哪一次读到的：不报，宁可落成「没读到」。
       if (callId === undefined || appliedUnread.length < 1) {
         return;
       }
-      hooks?.onSteerRead?.(appliedUnread.splice(0, appliedUnread.length), callId);
+      const ids = appliedUnread.splice(0, appliedUnread.length);
+      for (const id of ids) read.add(id);
+      hooks?.onSteerRead?.(ids, callId);
     },
+
+    hasRead: (steerId) => read.has(steerId),
 
     get queuedSteers() {
       return steers.length;

@@ -1,11 +1,6 @@
 export type {
   ModelAuthScheme,
-  InputHandlingItem,
-  InputImpact,
-  InputKind,
   InputPointer,
-  InputTarget,
-  InputTreatment,
   ModelEvent,
   ModelTarget,
   ModelMessage,
@@ -39,6 +34,7 @@ export {
   type ModelParamDefaults,
   type ModelParams,
   type ReasoningEffort,
+  type ThinkingBudget,
   type ProtocolAdapter,
   type ProtocolCapabilities,
   type SelectAdapter,
@@ -137,7 +133,7 @@ export { DEFAULT_IMAGE_LIMITS, type ImageLimits } from "./image.js";
 export type { TypeSafeRequest, TypeSafeOutcome, TypeSafeAdapter } from "./typesafe.js";
 export { inputAcceptedAt, inputFingerprint, snapshotInput, snapshotInputOriginal, validInputOriginal, DEFAULT_INPUT_ORIGINAL_CHARS } from "./input-identity.js";
 
-export { isModelEvent } from "./event-validation.js";
+export { isModelEvent, isRetiredEvent } from "./event-validation.js";
 export * from "./model-response.js";
 export * from "./typesafe-surface.js";
 export * from "./image-surface.js";

@@ -91,11 +91,6 @@ export interface AgentLoopInput {
      */
     readonly toolSpecs: () => readonly ToolSpec[];
     /**
-     * 组这一次请求时取的那份工具名单：和 `toolSpecs` 同一份，只在组请求（`prepareWire`）那一刻调，重试、换备选各一次。
-     * 装配根借这一刻把同一次算出的东西冻成这一轮的：`acknowledge-inputs` 的说明和校验认同一份请求。不给就用 `toolSpecs`。
-     */
-    readonly requestTools?: () => readonly ToolSpec[];
-    /**
      * 这一轮**只列了名字**的延后工具（名字在 `find-tools` 的说明里）。请求不带它们的形状，模型照名字直接调照收，
      * 参数仍按真 schema 核。同样每一轮现取。不给就是没有。
      */
@@ -228,20 +223,6 @@ export interface AgentLoopInput {
      * 另有上限，一个总说「不许停」的钩子不会让它转到轮次预算耗尽。
      */
     readonly fireStop?: (answer: { readonly text: string }) => Promise<{ readonly blocked: boolean; readonly why: string | undefined }>;
-    /**
-     * 输入处理说明的两个窄口（[第三刀](../../../../../docs/slices/input-handling.md)）。**不给就没有**：
-     * 自定义循环不调它，它的跑里就没有提醒也没有挡——如实，不是猜。
-     *
-     * 循环不认识工具名，也不认识处理方式；「这一轮的工具名单里有没有说明工具」由装配根在窄口外判，
-     * 没有就两样都回空。
-     * - `reminder()`：一批工具跑完、最后一条观察交回模型之前取一次；有就附在那条观察后面。
-     * - `holdFinish()`：模型要自然收工时问一次；回一句提醒就是挡回、把它放进历史接着跑（调用方
-     *   只在还剩轮次时问）。
-     */
-    readonly inputHandling?: {
-      reminder(): string | undefined;
-      holdFinish(): string | undefined;
-    };
     readonly objective?: {
       check(): Promise<{
         readonly mayFinish: boolean;

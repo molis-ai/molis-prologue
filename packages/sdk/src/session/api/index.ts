@@ -1,7 +1,7 @@
 export type { SessionOpeningRead, SessionOpeningReader, SessionOpeningOmission } from "../core/opening.js";
 export type { SessionPurgeReceipt } from "../core/purge.js";
 export { isTerminalEventType, isTerminalRunState } from "../core/run.js";
-export { projectInputReceipts, type InputHandling, type InputQuestionReceipt, type InputReceipt, type InputReceiptState } from "../core/input-receipts.js";
+export { projectInputReceipts, type InputQuestionReceipt, type InputReceipt, type InputReceiptState } from "../core/input-receipts.js";
 export type { InputRef } from "../core/input-ref.js";
 export type {
   InputQueueView,
@@ -77,17 +77,6 @@ export {
   type ObjectiveInput,
   type ObjectiveState,
   type SessionObjective,
-} from "../core/index.js";
-export {
-  assertAnchorUsable,
-  createInterventionStore,
-  MAX_INTERVENTION_CHARS,
-  weave,
-  type Anchor,
-  type Intervention,
-  type InterventionReceipt,
-  type InterventionState,
-  type InterventionStore,
 } from "../core/index.js";
 
 export type { InterruptedRun, RunRecoveryOperation, RunRecoveryView, SessionRecoveryReport } from "../core/recovery.js";

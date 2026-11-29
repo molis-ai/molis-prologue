@@ -45,7 +45,6 @@ export {
 } from "../core/index.js";
 export {
   assertPackageUsable,
-  DEFAULT_EXPORT_LIMITS,
   exportMemories,
   importMemories,
   MEMORY_EXPORT_VERSION,

@@ -17,7 +17,8 @@ import {
   type PendingSettlement,
 } from "../../effect-policy/core/index.js";
 import type { TodoState } from "./todo.js";
-import { mergeAbort, type ToolCall, type ToolContext } from "./system-tools-context.js";
+import { leavePlan } from "./modes.js";
+import { mergeAbort, withInnerScope, type ToolCall, type ToolContext } from "./system-tools-context.js";
 import { findSkillsResult, readSkillResult, skillReceiptText } from "./system-tools-skill.js";
 
 function parseAskUserQuestions(
@@ -229,7 +230,7 @@ function typedDefault(value: unknown, type: PendingQuestionType, index: number):
 }
 
 /**
- * 模型能拿这个编号在处理说明里指向问题（`pending` 目标）。答上了的题，编号的键叫 `answered`（这份答案答的是哪道题），
+ * 模型拿到问题编号，知道这份答案答的是哪道题。答上了的题，编号的键叫 `answered`，
  * 不叫 `pending`：模型把 `"pending": <id>` 照字面读成「还在等」，拿到答案也不往下做。
  */
 export function formatAskUserAnswer(settled: PendingSettlement): string {
@@ -271,7 +272,7 @@ export function agentTools(tool: ToolContext) {
         {
           kind: questions === undefined ? "text" : "questionnaire",
           why: text(args.why, "why"),
-          ttlMs: input.inputWaitTtlMs ?? 10 * 60 * 1000,
+          ...(input.inputWaitTtlMs === undefined ? {} : { ttlMs: input.inputWaitTtlMs }),
           ...(questions === undefined ? {} : { questions }),
           ...(source === undefined ? {} : { origin: source }),
           ...(about === undefined ? {} : { about }),
@@ -315,42 +316,26 @@ export function agentTools(tool: ToolContext) {
           ...(one["id"] === undefined ? {} : { id: one["id"] as string }),
         }));
         input.todo.replace(entries);
-        // 回编号：模型才能在处理说明里指向其中一条，也才能按编号改状态。
+        // 回编号：模型才能按编号改状态。
         return [`todo: ${entries.length} item(s) recorded`, ...input.todo.items.map((one) => `${one.id}: ${one.text}`)].join("\n");
       }
       input.todo.setState(text(args["id"], "id"), text(args["state"], "state") as TodoState);
       const one = input.todo.items.find((item) => item.id === args["id"]);
       return `todo: "${one?.text ?? ""}" is now ${one?.state ?? "unknown"}`;
     },
-    async acknowledgeInputs({ args, callId }: ToolCall): Promise<string> {
-      if (input.acknowledgeInputs === undefined) {
-        throw createPrologueError(
-          "TOOL_UNAVAILABLE",
-          'The "acknowledge-inputs" tool only means something inside a run; this one has no inputs to acknowledge.',
-        );
-      }
-      // 形状与按处理方式的必填、「读到」与目标的核对都在说明账里；这里只转交。
-      const binding = input.collaboration?.();
-      return input.acknowledgeInputs(args["items"], {
-        ...(callId === undefined ? {} : { toolCallId: callId }),
-        ...(binding === undefined ? {} : { binding }),
-      });
-    },
-    async leavePlan({ gate }: ToolCall): Promise<string> {
+    async leavePlan({ gate, origin }: ToolCall): Promise<string> {
       // 没有出口的模式不给出口。ask 只读且**没有出口**——这正是它和
       // plan 的区别，中途冒出一个能转成可写的口子就没区别了。
-      if (input.limits !== undefined && !input.limits.mayLeavePlan) {
-        throw createPrologueError(
-          "AGENT_MODE_UNAVAILABLE",
-          `The "${input.limits.mode}" mode has no exit to build; only "plan" does.`,
-        );
-      }
+      leavePlan({ limits: input.limits });
+      const source = origin ?? gate?.origin;
       /*
        * 离开计划**要专门点一次头**，而且点头**不等于批准后续任何写入**。
        *
        * 它落成一笔确认等待——和别的问人走同一个实体，不另开一条
        * 「离开计划」的路。人点头之后每一笔写入仍要单独过门；把这一
        * 次点头当成对所有后续写入的批准，是这一册明确不学的那条。
+       *
+       * 这笔确认**不设倒计时**：人什么时候回来点都算数，只因回答、取消或这一跑结束而关闭。
        */
       const pending = await input.pendings.open(
         {
@@ -358,21 +343,21 @@ export function agentTools(tool: ToolContext) {
           why:
             "Leave plan mode? Leaving plan is not approval for any specific write — " +
             "each write still goes through the gate on its own.",
-          ttlMs: 10 * 60 * 1000,
-          ...(gate?.origin === undefined ? {} : { origin: gate.origin }),
+          // 引擎盖的归属优先（和 `ask-user` 同一条）：认得出是哪一跑的，那一跑结束它才跟着关。
+          ...(source === undefined ? {} : { origin: source }),
         },
         await input.now(),
       );
       return `waiting on ${pending.ref.id}: ${pending.why}`;
     },
-    async invokeSkill({ args }: ToolCall): Promise<string> {
+    async invokeSkill({ args, ...outer }: ToolCall): Promise<string> {
       if (input.invokeSkill === undefined) {
         throw createPrologueError(
           "TOOL_UNAVAILABLE",
           'The "invoke-skill" tool has no executor wired on this Runtime.',
         );
       }
-      const receipt = await input.invokeSkill({
+      const receipt = await withInnerScope(outer, input.invokeSkill, {
         skill: text(args.skill, "skill"),
         parameters: (args.parameters as Readonly<Record<string, unknown>>) ?? {},
         mode: args.mode === "fork" ? "fork" : "inline",
@@ -408,7 +393,7 @@ export function agentTools(tool: ToolContext) {
           : "the whole history came along",
       ].join("\n");
     },
-    async runScript({ args }: ToolCall): Promise<string> {
+    async runScript({ args, ...outer }: ToolCall): Promise<string> {
       if (input.runScript === undefined) {
         throw createPrologueError(
           "TOOL_UNAVAILABLE",
@@ -422,7 +407,7 @@ export function agentTools(tool: ToolContext) {
               steps: (args.steps ?? []) as CodeScript["steps"],
               result: args.result as NonNullable<CodeScript["result"]>,
             };
-      const done = await input.runScript({ script });
+      const done = await withInnerScope(outer, input.runScript, { script });
       /*
        * **每一次调用一条回执,按发生顺序。**
        *

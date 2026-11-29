@@ -8,8 +8,7 @@ import { createPrologueError } from "../../kernel/core/index.js";
 import type { ContextMemoryReference } from "../../context/core/index.js";
 import type { ModelTarget } from "../../model/core/index.js";
 import type { CircuitBreaker } from "./circuit-breaker.js";
-import { inputIdRecord, openingToHistory, steerRecord, type AgentHistoryRecord } from "./compaction-history.js";
-import { offersAcknowledgement } from "./input-handling.js";
+import { openingToHistory, steerRecord, type AgentHistoryRecord } from "./compaction-history.js";
 import type { AgentLoopInput } from "./loop-contract.js";
 
 /** 造出模型边界那一步：回 `false` 表示该收尾了（已取消、已停止，或暂停期间被取消）。 */
@@ -78,10 +77,8 @@ export function createModelBoundary(parts: {
       if (input.guards.control.shouldStop() || input.run.isCancelled()) return false;
       if (input.guards.control.shouldHaltAtBoundary()) continue;
       let steered = false;
-      const acknowledging = offersAcknowledgement(input.recipe.toolSpecs());
       for (let steer = input.guards.control.takeSteerInput(); steer !== undefined; ) {
         history.push(steerRecord(steer.text, steer.source));
-        if (acknowledging) history.push(inputIdRecord(steer.steerId));
         steered = true;
         steer = input.guards.control.takeSteerInput();
       }

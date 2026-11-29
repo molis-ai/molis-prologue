@@ -413,9 +413,16 @@ export function shouldCompact(input: {
  *
  * **只认明确说了的那几种**：把一切失败都当溢出，一次网络抖动会让
  * 历史被压掉一半，而压掉的那一半再也回不来（在模型看见的那一份里）。
+ *
+ * 首选 Host 在本机归好的闭集标签 `providerReason`（对方原文不出 Host）；
+ * 没有标签的 Host 或替身才落到消息里的几句明话。
  */
-export function isContextOverflow(error: { readonly code?: string; readonly message?: string }): boolean {
-  if (error.code === "MODEL_CONTEXT_OVERFLOW") {
+export function isContextOverflow(error: {
+  readonly code?: string;
+  readonly message?: string;
+  readonly providerReason?: string;
+}): boolean {
+  if (error.providerReason === "context-overflow") {
     return true;
   }
   const said = (error.message ?? "").toLowerCase();
