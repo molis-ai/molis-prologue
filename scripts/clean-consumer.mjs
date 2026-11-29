@@ -61,6 +61,10 @@ const runtime = await createRuntime({
   preset: 'typed-function',
 });
 assert.equal(runtime.capabilities.sandbox, 'absent');
+runtime.collections.register({ id: 'notes', shapeVersion: 1, sensitivity: 'header-only' });
+const notes = runtime.collections.open('notes');
+await notes.create({ id: 'n1', header: { title: 'from a packaged consumer' } });
+assert.equal((await notes.get('n1'))?.header.title, 'from a packaged consumer');
 const contract = runtime.functions.register({ id: 'echo', version: 1, label: 'echo' });
 await assert.rejects(runtime.runFunction({
   contractRef: contract.ref, input: {}, idempotencyKey: 'k', protocol: 'openai-compatible',

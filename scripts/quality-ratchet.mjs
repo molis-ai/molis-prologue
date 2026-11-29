@@ -35,12 +35,13 @@ export function growth(beforeSources, afterSources) {
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).trim();
   const base = git('merge-base', 'HEAD', process.env.QUALITY_BASE || 'origin/main');
-  const lines = (text) => text.split('\n').filter(file => file.endsWith('.ts'));
+  // `-z`：非 ASCII 路径原样给出，不会被 core.quotePath 转义成带引号的形式后漏掉。
+  const lines = (text) => text.split('\0').filter(file => file.endsWith('.ts'));
   const changed = new Set([
-    ...lines(git('diff', '--name-only', '--no-renames', base, '--', 'packages/sdk/src')),
-    ...lines(git('ls-files', '--others', '--exclude-standard', 'packages/sdk/src')),
+    ...lines(git('diff', '--name-only', '-z', '--no-renames', base, '--', 'packages/sdk/src')),
+    ...lines(git('ls-files', '-z', '--others', '--exclude-standard', 'packages/sdk/src')),
   ]);
-  const existedAtBase = new Set(lines(git('ls-tree', '-r', '--name-only', base, '--', 'packages/sdk/src')));
+  const existedAtBase = new Set(lines(git('ls-tree', '-r', '-z', '--name-only', base, '--', 'packages/sdk/src')));
   const old = [...changed].filter(file => existedAtBase.has(file));
   // 基线上的旧版本一次 `git cat-file --batch` 读完，不按文件 fork。
   const batch = execFileSync('git', ['cat-file', '--batch'], { input: old.map(file => `${base}:${file}\n`).join(''), maxBuffer: 256 * 1024 * 1024 });

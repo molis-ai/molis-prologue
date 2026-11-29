@@ -28,8 +28,8 @@ jobs:
               - 'scripts/quality.mjs'
               - '.github/workflows/quality.yml'
 
+  # Always runs. One process for ts + consumer + docs so the SDK is built once.
   ts:
-    needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -46,9 +46,24 @@ jobs:
           node-version: 24.14.0
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm quality:ts
-      - run: pnpm quality:consumer
-      - run: pnpm quality:docs
+      - run: node scripts/quality.mjs ts consumer docs
+
+  # Always runs. The Node Host path cage on macOS (realpath of /var -> /private/var, symlinks,
+  # case-insensitive APFS, hard-protected paths); the full TS suite stays on ubuntu.
+  host-cage-macos:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.9.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.14.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm quality:host-cage
 
   rust:
     needs: changes

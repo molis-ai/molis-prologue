@@ -25,7 +25,7 @@ afterEach(async () => {
 });
 const deferred = () => { let resolve!: () => void; const promise = new Promise<void>((done) => { resolve = done; }); return { promise, resolve }; };
 
-async function ready(options: { dir?: string; extractor?: MemoryExtractor | "none"; sources?: "none"; formation?: readonly "run-end"[];
+async function ready(options: { dir?: string; extractor?: MemoryExtractor | "none"; disabled?: boolean; sources?: "none"; formation?: readonly "run-end"[];
   limits?: { timeoutMs?: number; maxDrafts?: number }; allowed?: () => boolean } = {}) {
   const dir = options.dir ?? mkdtempSync(join(tmpdir(), "prologue-formation-"));
   if (!directories.includes(dir)) directories.push(dir);
@@ -44,7 +44,7 @@ async function ready(options: { dir?: string; extractor?: MemoryExtractor | "non
   const runtime = await createRuntime({ app: APP, host, config,
     memoryAuthority: { ...fixture.memoryAuthority, async authorize(requests) { return (options.allowed?.() ?? true) && fixture.memoryAuthority.authorize(requests); } },
     ...(options.sources === "none" ? {} : { memorySources: sources }),
-    ...(implementation === undefined ? {} : { slots: { "memory-extractor": { implementation: "scripted", version: "1", impl: {
+    ...(implementation === undefined ? {} : { slots: { "memory-extractor": { implementation: "scripted", version: "1", ...(options.disabled === true ? { disabled: true } : {}), impl: {
       async extract(input) { calls += 1; return implementation.extract(input); },
     } } } }),
   });
@@ -64,6 +64,13 @@ describe("有信号形成只沿持久候选写主人", () => {
   });
   it.each(["extractor", "sources"] as const)("缺少 %s 明确 unavailable，零原件和模型调用", async (missing) => {
     const setup = await ready(missing === "extractor" ? { extractor: "none" } : { sources: "none" });
+    expect(await setup.runtime.memoryCandidates.form(command())).toMatchObject({ outcome: "unavailable", extraction: { calls: 0 } });
+    expect(setup.counts()).toEqual({ resolves: 0, checks: 0, calls: 0, commits: 0 });
+  });
+  it("App 显式关掉 memory-extractor：照实 unavailable，挂着的提炼器零调用", async () => {
+    // 和「没挂提炼器」一样：策略里不再声明形成触发（声明了而提炼器关着，装配当场报策略无效）。
+    const setup = await ready({ disabled: true, formation: [] });
+    expect(setup.runtime.assembly.slots["memory-extractor"].state).toBe("disabled");
     expect(await setup.runtime.memoryCandidates.form(command())).toMatchObject({ outcome: "unavailable", extraction: { calls: 0 } });
     expect(setup.counts()).toEqual({ resolves: 0, checks: 0, calls: 0, commits: 0 });
   });
