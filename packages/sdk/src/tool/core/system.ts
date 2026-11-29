@@ -398,8 +398,9 @@ const BLUEPRINTS: readonly Blueprint[] = [
       type: "object",
       properties: {
         path: { type: "string", description: "Relative file path." },
-        find: { type: "string", description: "Exact text to replace." },
-        replace: { type: "string", description: "Replacement text." },
+        find: { type: "string", description: "Exact text to replace. Must match once unless replaceAll is set; several matches fail with their line numbers." },
+        replace: { type: "string", description: "Replacement text, inserted literally." },
+        replaceAll: { type: "boolean", description: "Replace every occurrence of find instead of requiring a single match." },
       },
       required: ["path", "find", "replace"],
       additionalProperties: false,
