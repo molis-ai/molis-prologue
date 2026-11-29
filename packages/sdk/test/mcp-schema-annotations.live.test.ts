@@ -33,7 +33,7 @@ async function setup() {
   return { home, runtime, root, invoke };
 }
 
-it("MSA-01 MSA-02 MSA-03: HTTP annotations preserve raw shape, strict rejection, exact dispatch and refresh drift", async () => {
+it("MSA-01 MSA-02 MSA-03: HTTP schemas pass through raw, only missing/mistyped declared fields are refused locally, refresh does not block old invokers", async () => {
   const { home, runtime, invoke } = await setup();
   let schema = shape();
   const calls: Record<string, unknown>[] = [];
@@ -56,34 +56,36 @@ it("MSA-01 MSA-02 MSA-03: HTTP annotations preserve raw shape, strict rejection,
     await runtime.connectMcp({ ref: connection.ref, transport: { kind: "http", endpoint: `http://127.0.0.1:${address.port}/mcp` } });
     expect(runtime.mcp.snapshotOf(connection.ref).tools[0]?.inputShape).toEqual(schema);
     expect(runtime.adoptMcpTools(connection.ref)).toEqual(["mcp:live/issue"]);
-    expect(() => assertSchemaSupported(shape())).toThrow();
+    // The declared schema, `default` and annotations included, is what the model sees.
+    expect(runtime.tools.get("mcp:live/issue")?.parameters).toEqual(schema);
+    expect(() => assertSchemaSupported(shape())).not.toThrow();
     const old = runtime.createToolInvoker();
-    for (const args of [{ ...valid, owner: "other" }, { ...valid, issue: 0 }, { ...valid, issue: 101 },
-      { ...valid, issue: "1" }, { owner: "molis-ai" }, { ...valid, unexpected: true },
-      { ...valid, label: "x" }, { ...valid, tags: [""] }, { ...valid, tags: ["a", "b", "c"] }]) {
+    for (const args of [{ ...valid, issue: "1" }, { owner: "molis-ai" }]) {
       await expect(invoke(old, args)).rejects.toMatchObject({ code: "TOOL_ARGUMENTS_INVALID" });
     }
     expect(calls).toEqual([]);
+    // Value constraints are the server's call; keys the closed schema does not declare are stripped, not refused.
+    const extra = { ...valid, owner: "other" };
+    expect(JSON.stringify(await invoke(old, { ...extra, unexpected: true }))).toContain("read");
     expect(JSON.stringify(await invoke(old, valid))).toContain("read");
-    expect(calls).toEqual([valid]);
-    const before = runtime.mcp.snapshotOf(connection.ref).tools[0]!.shapeFingerprint;
+    expect(calls).toEqual([extra, valid]);
     schema = shape("repository-owner");
     await runtime.refreshMcp({ ref: connection.ref });
-    expect(runtime.mcp.snapshotOf(connection.ref).tools[0]!.shapeFingerprint).not.toBe(before);
-    await expect(invoke(old, valid)).rejects.toMatchObject({ code: "MCP_SHAPE_DRIFTED" });
-    expect(calls).toEqual([valid]);
+    expect(runtime.mcp.snapshotOf(connection.ref).tools[0]?.inputShape).toEqual(schema);
+    await invoke(old, valid);
+    expect(calls).toEqual([extra, valid, valid]);
     runtime.adoptMcpTools(connection.ref);
     await invoke(runtime.createToolInvoker(), valid);
-    expect(calls).toEqual([valid, valid]);
+    expect(calls).toHaveLength(4);
     runtime.mcp.setEnabled(connection.ref, false);
     await expect(invoke(runtime.createToolInvoker(), valid)).rejects.toBeDefined();
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(4);
   } finally { await runtime.shutdown(); server.closeAllConnections(); server.close(); rmSync(home, { recursive: true, force: true }); }
 }, 30_000);
 
-it("MSA-01 MSA-02: stdio accepts known annotations and drops unknown constraints and invalid header declarations", async () => {
+it("MSA-01 MSA-02: stdio keeps every tool whose schema is a JSON object, whatever keywords it uses", async () => {
   const { home, runtime, root, invoke } = await setup();
-  const invalid = [
+  const unusual = [
     JSON.parse('{"type":"object","__proto__":{"type":"string"}}'),
     { type: "object", properties: { value: { type: "string", pattern: "^a", default: "a" } } },
     { type: "object", properties: { value: { type: "string", "x-mcp-header": "bad\r\nheader" } } },
@@ -92,14 +94,14 @@ it("MSA-01 MSA-02: stdio accepts known annotations and drops unknown constraints
     { type: "object", properties: { nested: { type: "object", properties: { value: { type: "string", "x-mcp-header": "value" } } } } },
   ];
   const state = join(home, "state.json"), log = join(home, "log.jsonl");
-  writeFileSync(state, JSON.stringify({ tools: [tool(shape()), ...invalid.map((inputSchema, i) => ({ ...tool(inputSchema), name: `invalid${i}` }))], resource: "fixture://schema", prompt: "schema" }));
+  writeFileSync(state, JSON.stringify({ tools: [tool(shape()), ...unusual.map((inputSchema, i) => ({ ...tool(inputSchema), name: `unusual${i}` }))], resource: "fixture://schema", prompt: "schema" }));
   writeFileSync(log, "");
   const fixture = join(dirname(fileURLToPath(import.meta.url)), "fixtures/mcp-refresh-server.mjs");
   try {
     const connection = runtime.mcp.add({ id: "live", transport: "stdio", label: "Live", protocolMajor: 1 });
     await runtime.connectMcp({ ref: connection.ref, transport: { kind: "stdio", rootRef: root.ref,
       executable: "node", argv: [fixture, state, log, join(home, "hold")] } });
-    expect(runtime.mcp.snapshotOf(connection.ref).tools.map(entry => entry.name)).toEqual(["issue"]);
+    expect(runtime.mcp.snapshotOf(connection.ref).tools.map(entry => entry.name)).toEqual(["issue", ...unusual.map((_, i) => `unusual${i}`)]);
     runtime.adoptMcpTools(connection.ref);
     expect(JSON.stringify(await invoke(runtime.createToolInvoker(), valid))).toContain("literal");
     expect(readFileSync(log, "utf8").split("\n").filter(line => line.includes('"method":"tools/call"'))).toHaveLength(1);

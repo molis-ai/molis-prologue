@@ -459,9 +459,9 @@ describe("安全读取也经过 App 范围 hook", () => {
     expect(reads).toBe(0);await runtime.shutdown();
   });
   it("改写读取参数后重新检查原工具合同", async () => {
-    const runtime = await ready({ effectKind: "read", parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"], additionalProperties: false } });
+    const runtime = await ready({ effectKind: "read", parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] } });
     let valid = true, reads = 0;
-    runtime.hooks.register({ id: "read-scope", event: "tool-before", handler: () => ({ kind: "rewrite", input: valid ? { path: "allowed" } : { path: "allowed", outside: true } }) });
+    runtime.hooks.register({ id: "read-scope", event: "tool-before", handler: () => ({ kind: "rewrite", input: valid ? { path: "allowed" } : { outside: true } }) });
     const invoke = async () => runtime.createToolInvoker().invoke({ request: { name: "t", args: { path: "original" } },
       run: async ({ args }) => { reads++;expect(args).toEqual({ path: "allowed" });return "scoped content"; }, recheck: () => true, now: await runtime.readClock() });
     expect((await invoke()).text).toBe("scoped content");valid=false;

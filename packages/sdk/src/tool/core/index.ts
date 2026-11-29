@@ -21,6 +21,7 @@ export {
   type SystemToolName,
 } from "./system.js";
 export { gatedByBroker } from "./system-effects.js";
+export { stripUndeclaredArgs } from "./args-schema.js";
 export {
   createToolInvoker,
   freezeDynamicTools,

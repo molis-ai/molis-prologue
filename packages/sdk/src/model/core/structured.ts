@@ -4,31 +4,34 @@ import { createPrologueError } from "../../kernel/core/index.js";
  * 要不要对方给结构，以及怎么要。
  *
  * - `none`：普通文本。**不做校验，也不偷偷塞 schema 进提示**——
- *   调用方说了不要结构，那提示里就不该冒出一份 schema。
+ *   调用方说了不要结构，带来的 `schema` 一律忽略。
  * - `native`：对方按 schema 出。协议不支持就**发出前失败**。
- * - `local`：照常要文本，拿回来自己按 schema 验。
+ * - `local`：照常要文本，拿回来自己按 schema 验（整份 ```` ```json ```` 围栏先剥掉）。
+ * - `auto`：协议支持原生就走原生，不支持就走 `local`——调用方不必预先知道厂商能力。
  *
- * `native` 那一档**不许降级成 `local`**。降级之后调用方拿到的是
- * 「求求它照这个格式」，而它以为拿到的是保证——两者在出事那天差别
- * 很大，而在不出事的那些天看不出差别。
+ * `native` 那一档**不许降级成 `local`**：明说要原生保证的调用方，拿到的不能是事后检查。
+ * 要「能原生就原生」的，用 `auto`。
  */
-export type StructuredMode = "none" | "native" | "local";
+export type StructuredMode = "none" | "native" | "local" | "auto";
 
 export interface StructuredRequest {
   readonly mode: StructuredMode;
-  /** `native` 和 `local` 必须给。`none` 不接受。 */
+  /** `native`、`local`、`auto` 必须给。`none` 忽略它。 */
   readonly schema?: JsonSchema;
   /** 给协议用的名字。有的协议要求 schema 带个名。 */
   readonly name?: string;
+  /**
+   * 原生那一档要不要让对方走严格模式（OpenAI `json_schema.strict`）。默认 `false`：
+   * 严格模式只收一份受限的 schema 子集，标准 JSON Schema 照原样交出去更不容易被对方拒。
+   */
+  readonly strict?: boolean;
 }
 
 /**
- * 支持的 schema 子集。
+ * 一份标准 JSON Schema。
  *
- * **窄，而且列得出来**：一份完整的 JSON Schema 实现（`$ref`、`allOf`、
- * 正则 `pattern`）会把这里变成一个小型解释器，而这一册要的只是
- * 「拿回来的东西对不对得上」。用不了的关键字**明确拒**，不是当它不存在
- * ——静默忽略一条 `pattern`，调用方会以为验过了。
+ * 下面列出的是本地验得了的那几项；其余关键字（`pattern`、`format`、`$ref`、`oneOf`、注解……）
+ * **照原样透传**给原生那一档，本地验时跳过，不当作 schema 写错了。
  */
 type SchemaType = "object" | "array" | "string" | "number" | "integer" | "boolean" | "null";
 export interface JsonSchema {
@@ -38,7 +41,7 @@ export interface JsonSchema {
   readonly required?: readonly string[];
   readonly items?: JsonSchema;
   readonly enum?: readonly (string | number | boolean | null)[];
-  readonly additionalProperties?: boolean;
+  readonly additionalProperties?: boolean | JsonSchema;
   readonly minLength?: number;
   readonly maxLength?: number;
   readonly minItems?: number;
@@ -48,64 +51,41 @@ export interface JsonSchema {
   readonly description?: string;
   readonly title?: string;
   readonly $schema?: string;
+  readonly [keyword: string]: unknown;
 }
 
-const KNOWN_KEYWORDS = [
-  "type",
-  "properties",
-  "required",
-  "items",
-  "enum",
-  "additionalProperties",
-  "anyOf", "minLength", "maxLength", "minItems", "maxItems", "minimum", "maximum", "$schema",
-  // 说明性的，带着不影响判定。
-  "description",
-  "title",
-] as const;
+/** 递归下限：只防一份被喂成无限深的 schema 把栈打穿，不是业务限制。 */
+const MAX_SCHEMA_DEPTH = 64;
 
 /**
- * 这份 schema 用不用得了。
+ * 这份 schema 交不交得出去。
  *
- * 在**发出之前**问一次：验不了的 schema 要在这里说清楚，而不是等
- * 结果回来才发现「其实那条约束一直没生效」。
+ * 只拒**真坏**的：不是对象，或者嵌套深到要打穿栈。认不得的关键字不拒——
+ * 那是标准 JSON Schema 的一部分，原生那一档照原样交给对方。
  */
 export function assertSchemaSupported(schema: JsonSchema, at = "$", depth = 0): void {
-  const invalid = () => { throw createPrologueError("MODEL_STRUCTURED_UNSUPPORTED", `The schema at ${at} is malformed or exceeds supported nesting.`); };
-  if (!schema || typeof schema !== "object" || Array.isArray(schema) || depth > 64) invalid();
-  const seen = Object.keys(schema as unknown as Record<string, unknown>);
-  const unknown = seen.filter((key) => !(KNOWN_KEYWORDS as readonly string[]).includes(key));
-  if (unknown.length > 0) {
-    throw createPrologueError(
-      "MODEL_STRUCTURED_UNSUPPORTED",
-      `The schema at ${at} uses keywords this build cannot check: ${unknown.sort().join(", ")}.`,
-    );
+  if (!isPlainSchema(schema) || depth > MAX_SCHEMA_DEPTH) {
+    throw createPrologueError("MODEL_STRUCTURED_UNSUPPORTED", `The schema at ${at} is malformed or exceeds supported nesting.`);
   }
-  const types = schema.type === undefined ? [] : Array.isArray(schema.type) ? schema.type : [schema.type];
-  if ((!types.length && !schema.anyOf) || types.some(type => !["object", "array", "string", "number", "integer", "boolean", "null"].includes(type))) invalid();
-  if (schema.type !== undefined && !types.length) invalid();
-  for (const name of ["minLength", "maxLength", "minItems", "maxItems"] as const) {
-    const value = schema[name];
-    if (value !== undefined && (!Number.isSafeInteger(value) || value < 0)) invalid();
-  }
-  for (const name of ["minimum", "maximum"] as const) if (schema[name] !== undefined && !Number.isFinite(schema[name])) invalid();
-  for (const [min, max] of [[schema.minLength, schema.maxLength], [schema.minItems, schema.maxItems], [schema.minimum, schema.maximum]]) {
-    if (min !== undefined && max !== undefined && min > max) invalid();
-  }
-  if (schema.required !== undefined && (!Array.isArray(schema.required) || schema.required.some(key => typeof key !== "string"))) invalid();
-  if (schema.enum !== undefined && (!Array.isArray(schema.enum) || !schema.enum.length || schema.enum.some(value => value !== null && !["string", "number", "boolean"].includes(typeof value)))) invalid();
-  if (schema.additionalProperties !== undefined && typeof schema.additionalProperties !== "boolean") invalid();
-  if (schema.properties !== undefined && (!schema.properties || typeof schema.properties !== "object" || Array.isArray(schema.properties))) invalid();
-  if (schema.anyOf !== undefined) {
-    if (!Array.isArray(schema.anyOf) || !schema.anyOf.length) invalid();
-    schema.anyOf.forEach((child, index) => assertSchemaSupported(child, `${at}.anyOf[${index}]`, depth + 1));
-  }
-  for (const [name, child] of Object.entries(schema.properties ?? {})) {
-    assertSchemaSupported(child, `${at}.${name}`, depth + 1);
-  }
-  if (schema.items !== undefined) {
-    assertSchemaSupported(schema.items, `${at}[]`, depth + 1);
-  }
+  for (const [index, child] of schemaList(schema.anyOf).entries()) assertSchemaSupported(child, `${at}.anyOf[${index}]`, depth + 1);
+  for (const [name, child] of Object.entries(schemaMap(schema.properties))) assertSchemaSupported(child, `${at}.${name}`, depth + 1);
+  if (isPlainSchema(schema.items)) assertSchemaSupported(schema.items, `${at}[]`, depth + 1);
 }
+
+function isPlainSchema(value: unknown): value is JsonSchema {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function schemaList(value: unknown): readonly JsonSchema[] {
+  return Array.isArray(value) ? value.filter(isPlainSchema) : [];
+}
+
+function schemaMap(value: unknown): Readonly<Record<string, JsonSchema>> {
+  if (!isPlainSchema(value)) return {};
+  return Object.fromEntries(Object.entries(value).filter((entry): entry is [string, JsonSchema] => isPlainSchema(entry[1])));
+}
+
+const SCHEMA_TYPES: ReadonlySet<string> = new Set(["object", "array", "string", "number", "integer", "boolean", "null"]);
 
 /** 一条验不过。**带字段路径，不带正文全文。** */
 export interface SchemaViolation {
@@ -123,60 +103,58 @@ export interface SchemaViolation {
 export function validateAgainst(value: unknown, schema: JsonSchema, at = "$"): readonly SchemaViolation[] {
   const bad: SchemaViolation[] = [];
 
-  if (schema.enum !== undefined) {
+  if (Array.isArray(schema.enum)) {
     if (!schema.enum.includes(value as string | number | boolean)) {
       bad.push({ path: at, why: `must be one of ${schema.enum.map(String).join(", ")}` });
     }
   }
 
-  if (schema.anyOf && !schema.anyOf.some(child => validateAgainst(value, child, at).length === 0)) {
+  const alternatives = schemaList(schema.anyOf);
+  if (alternatives.length > 0 && !alternatives.some(child => validateAgainst(value, child, at).length === 0)) {
     bad.push({ path: at, why: "must match one of the declared alternatives" });
   }
 
   const actual = kindOf(value);
-  const types = schema.type === undefined ? [] : Array.isArray(schema.type) ? schema.type : [schema.type];
+  // 认不得的类型名不判：那是对方的扩展，本地验不了也不算违规。
+  const types = (schema.type === undefined ? [] : Array.isArray(schema.type) ? schema.type : [schema.type])
+    .filter((type): type is SchemaType => typeof type === "string" && SCHEMA_TYPES.has(type));
   if (types.length && !types.some(type => matchesType(actual, type, value))) {
     // **只说类型，不抄正文。** 正文可能带着密钥或者一整页网页。
-    bad.push({ path: at, why: `must be ${schema.type}, got ${actual}` });
+    bad.push({ path: at, why: `must be ${types.join(" or ")}, got ${actual}` });
     return Object.freeze(bad);
   }
 
   if (actual === "object") {
     const object = value as Record<string, unknown>;
-    for (const name of schema.required ?? []) {
+    const required = Array.isArray(schema.required) ? schema.required.filter((name): name is string => typeof name === "string") : [];
+    for (const name of required) {
       if (object[name] === undefined) {
         bad.push({ path: `${at}.${name}`, why: "is required" });
       }
     }
-    for (const [name, child] of Object.entries(schema.properties ?? {})) {
+    // 没声明的键不判：宽容读取，调用方只取它认识的字段。
+    for (const [name, child] of Object.entries(schemaMap(schema.properties))) {
       if (object[name] !== undefined) {
         bad.push(...validateAgainst(object[name], child, `${at}.${name}`));
-      }
-    }
-    if (schema.additionalProperties === false) {
-      const allowed = Object.keys(schema.properties ?? {});
-      for (const name of Object.keys(object)) {
-        if (!allowed.includes(name)) {
-          bad.push({ path: `${at}.${name}`, why: "is not in the schema" });
-        }
       }
     }
   }
 
   if (typeof value === "string") {
     const length = Array.from(value).length;
-    if (schema.minLength !== undefined && length < schema.minLength) bad.push({ path: at, why: `must have at least ${schema.minLength} characters` });
-    if (schema.maxLength !== undefined && length > schema.maxLength) bad.push({ path: at, why: `must have at most ${schema.maxLength} characters` });
+    if (typeof schema.minLength === "number" && length < schema.minLength) bad.push({ path: at, why: `must have at least ${schema.minLength} characters` });
+    if (typeof schema.maxLength === "number" && length > schema.maxLength) bad.push({ path: at, why: `must have at most ${schema.maxLength} characters` });
   }
   if (typeof value === "number") {
     if (!Number.isFinite(value)) bad.push({ path: at, why: "must be a finite number" });
-    if (schema.minimum !== undefined && value < schema.minimum) bad.push({ path: at, why: `must be at least ${schema.minimum}` });
-    if (schema.maximum !== undefined && value > schema.maximum) bad.push({ path: at, why: `must be at most ${schema.maximum}` });
+    if (typeof schema.minimum === "number" && value < schema.minimum) bad.push({ path: at, why: `must be at least ${schema.minimum}` });
+    if (typeof schema.maximum === "number" && value > schema.maximum) bad.push({ path: at, why: `must be at most ${schema.maximum}` });
   }
   if (Array.isArray(value)) {
-    if (schema.minItems !== undefined && value.length < schema.minItems) bad.push({ path: at, why: `must have at least ${schema.minItems} items` });
-    if (schema.maxItems !== undefined && value.length > schema.maxItems) bad.push({ path: at, why: `must have at most ${schema.maxItems} items` });
-    if (schema.items !== undefined) value.forEach((one, index) => bad.push(...validateAgainst(one, schema.items!, `${at}[${index}]`)));
+    if (typeof schema.minItems === "number" && value.length < schema.minItems) bad.push({ path: at, why: `must have at least ${schema.minItems} items` });
+    if (typeof schema.maxItems === "number" && value.length > schema.maxItems) bad.push({ path: at, why: `must have at most ${schema.maxItems} items` });
+    const items = schema.items;
+    if (isPlainSchema(items)) value.forEach((one, index) => bad.push(...validateAgainst(one, items, `${at}[${index}]`)));
   }
 
   return Object.freeze(bad);
@@ -213,7 +191,7 @@ export function decodeJsonOutput(text: string, options: { readonly allowCodeFenc
 }
 
 /**
- * 拿回文本，按 `local` 那一档验。
+ * 拿回文本，按 `local` 那一档验。整份裹在 ```` ```json ```` 围栏里的先剥掉再解析。
  *
  * 解析不出来也是**这次失败**，不是「大概对」——一份验不过的结构和
  * 一份没验的结构，对调用方来说是同一种东西：不能用。
@@ -222,7 +200,7 @@ export function checkLocalStructure(
   text: string,
   schema: JsonSchema,
 ): { readonly value: unknown } {
-  const decoded = decodeJsonOutput(text);
+  const decoded = decodeJsonOutput(text, { allowCodeFence: true });
   if (!decoded.ok) {
     throw createPrologueError(
       "MODEL_STRUCTURED_INVALID",
@@ -247,20 +225,14 @@ export function checkLocalStructure(
 /**
  * 发出之前把这一档核一遍。
  *
- * `native` 在不支持的协议上**发出前失败，出网次数为零**——降级成
- * 提示工程会让调用方以为拿到的是保证。
+ * `native` 在不支持的协议上**发出前失败，出网次数为零**——明说要原生保证的调用方
+ * 不能拿到事后检查。`auto` 在哪条协议上都成立。`none` 不看 schema。
  */
 export function assertStructuredSupported(
   request: StructuredRequest,
   supportsNative: boolean,
 ): void {
   if (request.mode === "none") {
-    if (request.schema !== undefined) {
-      throw createPrologueError(
-        "MODEL_STRUCTURED_UNSUPPORTED",
-        'A "none" structured request must not carry a schema; nothing would check it.',
-      );
-    }
     return;
   }
   if (request.schema === undefined) {
@@ -274,7 +246,7 @@ export function assertStructuredSupported(
     throw createPrologueError(
       "MODEL_STRUCTURED_UNSUPPORTED",
       "This protocol has no native structured output; nothing was sent. " +
-        'Ask for "local" if a checked-after-the-fact answer is good enough.',
+        'Ask for "auto" or "local" if a checked-after-the-fact answer is good enough.',
     );
   }
 }

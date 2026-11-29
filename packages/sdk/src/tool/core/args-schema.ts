@@ -49,6 +49,25 @@ function matchesSchemaType(value: unknown, expected: string): boolean {
   }
 }
 
+/**
+ * Whitelist-strip arguments the schema does not declare.
+ *
+ * A schema that lists `properties` and does not open itself (`additionalProperties` neither `true` nor a schema)
+ * is a closed contract: keys outside it are dropped, not refused, so the executor never receives a model-added
+ * field it did not ask for. A schema without `properties`, or one that opens itself, keeps every key.
+ */
+export function stripUndeclaredArgs<T>(parameters: Readonly<Record<string, unknown>> | undefined, args: T): T {
+  if (typeof args !== "object" || args === null || Array.isArray(args) || parameters === undefined) return args;
+  const properties = (parameters as { properties?: unknown }).properties;
+  if (typeof properties !== "object" || properties === null || Array.isArray(properties)) return args;
+  const open = (parameters as { additionalProperties?: unknown }).additionalProperties;
+  if (open === true || (typeof open === "object" && open !== null)) return args;
+  const declared = Object.keys(properties);
+  const entries = Object.entries(args as Record<string, unknown>);
+  if (entries.every(([key]) => declared.includes(key))) return args;
+  return Object.fromEntries(entries.filter(([key]) => declared.includes(key))) as T;
+}
+
 /** Validate declared property types and enums without coupling `tool` to `model`. */
 export function checkDeclaredPropertyTypes(
   toolName: string,

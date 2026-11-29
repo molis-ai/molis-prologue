@@ -12,7 +12,7 @@ Main 通过公开 Runtime 连接真实 Node Host/stdio 服务、adopt 工具并 
 
 ## 冻结行为与最小窄口
 
-- 保留 SDK 原工具名、MCP 连接名、shapeFingerprint、角色名单、允许名单、Approval、Effect 和 Session 事件中的名称。只翻译线上协议中的工具名位置，绝不修改调用方对象。
+- 保留 SDK 原工具名、MCP 连接名、角色名单、允许名单、Approval、Effect 和 Session 事件中的名称。只翻译线上协议中的工具名位置，绝不修改调用方对象。
 - `ProtocolAdapter` 增加可选 `mapToolNames(names: readonly string[]): ReadonlyMap<string, string>`，返回规范名到线上名的只读映射。该口只负责名字，不允许变换任意消息或参数。未提供时维持现有行为；两个内置适配器显式提供，即使自定义适配器使用相同 protocol 字符串，也不能强制给它套入内置格式。
 - `prepareWire` 从当前 tools 及 transcript 中的工具名得到实际名称集合，按请求创建一次映射；工具声明、历史 assistant-tools / tool-result 与本次 parser 返回共用它。映射不落盘、不全局缓存、不改变已运行 Session。buildBody / createParser 的现有调用口保留。
 - 内置命名实现放在 `model/plugin/`，core 不依赖内置实现。内置结果满足 `[A-Za-z0-9_-]{1,64}`；原本合法的名字保持。所有规范名有唯一映射，预留原本合法名字，标点差异、多个服务器和长名字不能碰撞。确定性按本次名称集合生成；不使用 hash、持久表、全局计数或截断后当作相同工具。

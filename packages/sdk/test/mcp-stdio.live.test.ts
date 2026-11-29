@@ -100,20 +100,14 @@ describe("真的连上一个 stdio MCP 服务", () => {
     const session = await open(port, rootRef);
     try {
       expect(session.serverName).toBe("fixture");
-      // 形状读得准的那一件进来了。
-      expect(session.tools.map((one) => one.name)).toContain("echo");
       /*
-       * **形状读不准的那两件都不进来。**
-       *
-       * 一件压根没声明形状，一件声明了却用了这个构建核不动的关键字。
-       * 两种都不能给一个「参数随便」的兜底——模型会照自己的猜想去调，
-       * 而那一次是真副作用。
+       * **压根没声明形状的那一件不进来**——不给一个「参数随便」的兜底。
+       * 声明了 schema 的都进来，哪怕用了本地验不了的关键字：schema 原样透传。
        */
       const names = session.tools.map((one) => one.name);
       expect(names).not.toContain("broken");
-      expect(names).not.toContain("exotic");
-      // 形状读得准的那两件都在，读不准的那两件都不在。
-      expect(names).toEqual(["echo", "deploy"]);
+      expect(names).toEqual(["echo", "deploy", "exotic"]);
+      expect(session.tools[2]?.inputShape).toEqual({ type: "object", $dynamicRef: "#meta", allOf: [{ type: "object" }] });
       // 对方声明的**那一份形状**真的带回来了，不是占位符。
       expect(JSON.stringify(session.tools[0]?.inputShape)).toContain("text");
     } finally {

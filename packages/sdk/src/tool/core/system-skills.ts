@@ -28,7 +28,6 @@ export const SKILL_TOOL_BLUEPRINTS: readonly SkillBlueprint[] = [
         limit: { type: "integer", description: "At most how many to list. Default 8, at most 32." },
       },
       required: [],
-      additionalProperties: false,
     },
     // 只读目录：不出网、不碰盘、不展开正文。
     effectKind: "read",
@@ -46,7 +45,6 @@ export const SKILL_TOOL_BLUEPRINTS: readonly SkillBlueprint[] = [
         part: { type: "string", description: "Omit for the body, or name one registered resource." },
       },
       required: ["skill"],
-      additionalProperties: false,
     },
     effectKind: "read",
     needs: "agent",
