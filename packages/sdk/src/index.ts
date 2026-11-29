@@ -676,18 +676,12 @@ export {
 } from "./plugin/api/index.js";
 export type {
   BoundPlugin,
-  CatalogDraft,
-  CatalogLimits,
-  CatalogListing,
-  CatalogReader,
-  CatalogSource,
   DomainRegistrar,
   FetchedPlugin,
   InstallDeps,
   InstallRequest,
   InstallState,
   InstalledPlugin,
-  PluginCatalog,
   PluginInstaller,
   PluginSource,
   ScanVerdict,
@@ -729,17 +723,6 @@ export type {
   UiSurface,
   UiTarget,
 } from "./ui-control/api/index.js";
-export type {
-  RefineBudget,
-  RefineDeps,
-  RefineEngine,
-  RefineRequest,
-  RefineRound,
-  RefineSession,
-  RefineState,
-  ReviewVerdict,
-  Reviewer,
-} from "./orchestration/api/index.js";
 export {
   createBackgroundRegistry,
   DEFAULT_BACKGROUND_LIMITS,
@@ -772,9 +755,7 @@ export type {
   WaitState,
 } from "./orchestration/api/index.js";
 export {
-  BUILTIN_HARNESS,
   createGoalRegistry,
-  createHarnessRegistry,
   createHeartbeatRegistry,
   createLocalQueue,
   createTaskBoardStore,
@@ -783,10 +764,6 @@ export {
 } from "./orchestration/api/index.js";
 export type {
   BackgroundClaim,
-  Harness,
-  HarnessChoice,
-  HarnessKind,
-  HarnessRegistry,
   LocalQueue,
   QueueDeps,
   QueueEnqueueOptions,
@@ -1203,11 +1180,6 @@ export {
   type ReminderSources,
 } from "./context/api/index.js";
 export {
-  type AcceptanceRule,
-  type BoundAcceptance,
-  type RepairProposal,
-} from "./orchestration/api/index.js";
-export {
   driveBoard,
   MAX_BOARD_INPUT_REFS,
   MAX_BOARD_PAGE,
@@ -1247,32 +1219,6 @@ export {
   type GoalPlan,
   type GoalTreeProposal,
   type PlanLimits,
-} from "./orchestration/api/index.js";
-export {
-  type Claim,
-  type ClaimInput,
-  type ClaimLeasePort,
-  type ClaimRegistry,
-  type OutstandingClaim,
-  type Reentrancy,
-} from "./orchestration/api/index.js";
-export {
-  MAX_INTERVENTION_CHARS,
-  type Anchor,
-  type Intervention,
-  type InterventionReceipt,
-  type InterventionState,
-  type InterventionStore,
-} from "./session/api/index.js";
-export {
-  BUILT_IN_STRATEGIES,
-  inLogicalOrder,
-  merge,
-  type BuiltInStrategy,
-  type CollaborationStrategy,
-  type Decision,
-  type MergeReceipt,
-  type SubResult,
 } from "./orchestration/api/index.js";
 export {
   HISTORY_FILTER_KINDS,

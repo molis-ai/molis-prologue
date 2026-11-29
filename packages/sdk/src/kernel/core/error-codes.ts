@@ -268,18 +268,6 @@ export type PrologueErrorCode =
   | "PLAN_INVALID"
   /** 对一个没确认（或不是叶子）的 Goal 要任务图。**连提案都不出。** */
   | "PLAN_NOT_CONFIRMED"
-  /** 租约过期了，但这个任务没声明「接得下去」。**进对账，不自动接手。** */
-  | "CLAIM_NOT_REENTRANT"
-  /** 锚点不存在、越过太远、轨迹已终态，或正文超界。**零变更。** */
-  | "INTERVENTION_ANCHOR_INVALID"
-  /** 这一条干预不在。 */
-  | "INTERVENTION_NOT_FOUND"
-  /** 已经织进历史了。**要撤走回退**，不是把回执改成「取消」。 */
-  | "INTERVENTION_ALREADY_APPLIED"
-  /** 没有子结果可合。 */
-  | "COLLABORATION_NO_RESULTS"
-  /** 策略自己出错。**和「策略说都不行」分开报。** */
-  | "COLLABORATION_STRATEGY_FAILED"
   /** 接管目标不存在、已停用，或就是当前这个角色。**原角色继续。** */
   | "HANDOFF_TARGET_UNAVAILABLE"
   /** 历史过滤规则不在闭集里。 */
@@ -397,14 +385,8 @@ export type PrologueErrorCode =
   | "PLUGIN_MANIFEST_INVALID"
   /** 装不上：来源不固定、摘要对不上、扫描器拦住、启用时整包回滚。**不留半包。** */
   | "PLUGIN_INSTALL_FAILED"
-  /** 目录源不成立：来源写了分支名、某一项没钉死、来源重名。**零草稿。** */
-  | "PLUGIN_CATALOG_INVALID"
   /** 场景包不成立：形状不对、规划者不在舰队里、想占系统工具的名字、想关硬边界。 */
   | "SCENARIO_PACK_INVALID"
-  /** 隔离评审这一档没打开，或者轮数配得不成立。**次数为零。** */
-  | "REFINE_UNAVAILABLE"
-  /** 评审者想给自己盖章。**盖章的和被审的不能是同一个。** */
-  | "REFINE_SELF_ACCEPTED"
   | "CANCELLED"
   | "ROOT_PATH_DENIED"
   | "ROOT_PATH_PROTECTED"
@@ -646,12 +628,6 @@ export const CODES: ReadonlySet<string> = new Set([
   "GOAL_INVALID",
   "PLAN_INVALID",
   "PLAN_NOT_CONFIRMED",
-  "CLAIM_NOT_REENTRANT",
-  "INTERVENTION_ANCHOR_INVALID",
-  "INTERVENTION_NOT_FOUND",
-  "INTERVENTION_ALREADY_APPLIED",
-  "COLLABORATION_NO_RESULTS",
-  "COLLABORATION_STRATEGY_FAILED",
   "HANDOFF_TARGET_UNAVAILABLE",
   "HANDOFF_FILTER_INVALID",
   "CARD_KIND_UNKNOWN",
@@ -718,10 +694,7 @@ export const CODES: ReadonlySet<string> = new Set([
   "UI_SURFACE_REFUSED",
   "PLUGIN_MANIFEST_INVALID",
   "PLUGIN_INSTALL_FAILED",
-  "PLUGIN_CATALOG_INVALID",
   "SCENARIO_PACK_INVALID",
-  "REFINE_UNAVAILABLE",
-  "REFINE_SELF_ACCEPTED",
   "CANCELLED",
   "ROOT_PATH_DENIED",
   "ROOT_PATH_PROTECTED",

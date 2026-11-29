@@ -9,7 +9,7 @@ import { admitEnvelopeScope } from "../../orchestration/core/index.js";
 import type { RuntimeScope } from "./runtime-scope.js";
 import { isRuntimeReady } from "./runtime-support.js";
 import { createSessionLifecycle, createSessionChildAccess } from "../../session/core/index.js";
-import { createModelResponses } from "../../model/core/index.js";
+import { createModelResponses, validateAgainst, type JsonSchema } from "../../model/core/index.js";
 import { createDeliveryBox, createNotifier, type StoredEnvelope } from "../../delivery/core/index.js";
 import {
   type StoredSubagent,
@@ -24,7 +24,6 @@ import {
   type StoredWait,
   type WaitSources,
   createGoalRegistry,
-  createHarnessRegistry,
   createHeartbeatRegistry,
   createLocalQueue,
   createTaskBoardStore,
@@ -37,11 +36,10 @@ const WAIT_CHECK_KIND = `${RUNTIME_QUEUE_PREFIX}wait-check`;
 import type { AuditEntry } from "../../observability/core/index.js";
 import { createPrologueError, isPrologueError, mintRef } from "../../kernel/core/index.js";
 import { createRegistryStore } from "../../runtime/core/index.js";
-import { runAgentLoop } from "../../agent/core/index.js";
 import { createChildStartBarrier } from "../../orchestration/core/index.js";
 import { createContinuationDriver } from "../../orchestration/core/index.js";
 import { createContinuationMaterial } from "../../delivery/core/index.js";
-import { checkedAgainstParams } from "../../orchestration/core/index.js";
+import type { ConditionCheckers } from "../../orchestration/core/index.js";
 import { createParkedRuns } from "../../orchestration/core/index.js";
 import type { EffectChain } from "../../effect-policy/core/index.js";
 
@@ -160,7 +158,6 @@ export function assembleSessionState(
   | "goals"
   | "boards"
   | "heartbeats"
-  | "harnesses"
   | "queue"
   | "modelResponses"
 > {
@@ -225,10 +222,6 @@ export function assembleSessionState(
     },
   });
   /**
-   * 外部执行后端。**空着就是只有内置那一份**，而那一份不依赖外部二进制。
-   */
-  const harnesses = createHarnessRegistry<typeof runAgentLoop>();
-  /**
    * 本机后台队列。**跨重启还在**，所以它落盘，而且用**墙钟**——
    * 单调钟一重启就从头开始，「今晚三点」会变成「开机三小时后」。
    */
@@ -288,7 +281,6 @@ export function assembleSessionState(
     goals,
     boards,
     heartbeats,
-    harnesses,
     queue: appQueue,
     modelResponses,
   };
@@ -588,4 +580,30 @@ function sessionLineage(subagentRegistry: RuntimeScope["subagentRegistry"], sess
       seen.add(id);
     }
     return seen;
+}
+
+/**
+ * 登记等待时先按检查器自己给的 schema 核参数（宽容：认不得的关键字不管），对上了才轮到它自己的规则。
+ *
+ * 逐项转给 App 的那一份，不展开它：App 的检查器可能是一个类的实例，展开会丢掉原型上的方法。
+ */
+function checkedAgainstParams(checkers: ConditionCheckers): ConditionCheckers {
+  return {
+    describe: (id, version) => {
+      const descriptor = checkers.describe(id, version);
+      const schema = descriptor?.params;
+      if (descriptor === undefined || schema === undefined) return descriptor;
+      return {
+        readOnly: descriptor.readOnly,
+        params: schema,
+        checkParams: (params) => {
+          const bad = validateAgainst(params, schema as JsonSchema);
+          if (bad.length > 0) return bad.slice(0, 3).map((one) => `${one.path}: ${one.why}`).join("; ");
+          return descriptor.checkParams(params);
+        },
+      };
+    },
+    ...(checkers.list === undefined ? {} : { list: () => checkers.list?.() ?? [] }),
+    check: (request, signal) => checkers.check(request, signal),
+  };
 }
