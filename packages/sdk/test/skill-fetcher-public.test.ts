@@ -189,4 +189,41 @@ describe("git 自己连网，连之前过同一把出网地址闸", () => {
     expect(kit.resolvedNames).toEqual([]);
     expect(kit.argvs.length).toBeGreaterThan(0);
   });
+
+  /** 临时把 `process.platform` 换成另一个值，跑完还回去。 */
+  async function onPlatform<T>(platform: string | undefined, go: () => Promise<T>): Promise<T> {
+    const before = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { ...before, value: platform });
+    try {
+      return await go();
+    } finally {
+      Object.defineProperty(process, "platform", before);
+    }
+  }
+
+  it.each(["a:repo.git", "git@a:repo.git"])("**单字符主机 `%s` 也过闸**：解析进内网就拒，git 一次都不起", async (repository) => {
+    const kit = bench({ a: ["10.1.2.3"] });
+    const error = await onPlatform("darwin", () => refused(() => kit.go(repository)));
+    expect(error.code).toBe("NETWORK_TARGET_DENIED");
+    expect(kit.resolvedNames).toEqual(["a"]);
+    expect(kit.argvs).toEqual([]);
+  });
+
+  it("**Windows 上 `C:/…` / `C:\\…` 是盘符**：本机路径，不解析", async () => {
+    const kit = bench();
+    await onPlatform("win32", async () => {
+      await kit.go("C:/skills/repo");
+      await kit.go("C:\\skills\\repo");
+    });
+    expect(kit.resolvedNames).toEqual([]);
+    expect(kit.argvs.length).toBeGreaterThan(0);
+  });
+
+  it("**平台未知时单字符 `a:repo.git` 说不清，直接拒**", async () => {
+    const kit = bench({ a: ["93.184.216.34"] });
+    const error = await onPlatform(undefined, () => refused(() => kit.go("a:repo.git")));
+    expect(error.code).toBe("NETWORK_TARGET_DENIED");
+    expect(error.safeMessage).toContain("ambiguous");
+    expect(kit.argvs).toEqual([]);
+  });
 });
