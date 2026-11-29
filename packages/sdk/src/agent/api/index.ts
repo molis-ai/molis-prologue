@@ -52,6 +52,7 @@ export {
   type TodoList,
   type TodoState,
 } from "../core/index.js";
+export type { RepeatKind, RepeatNoticeLimits } from "../core/index.js";
 export {
   filterHistory,
   HISTORY_FILTER_KINDS,

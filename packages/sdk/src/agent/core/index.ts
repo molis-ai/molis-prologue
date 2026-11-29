@@ -24,6 +24,7 @@ export type { AgentOpeningMessage } from "./compaction-history.js";
 export { inputIdText } from "./compaction-history.js";
 export { runAgentLoop } from "./loop.js";
 export { liftToolCalls } from "./repair.js";
+export { DEFAULT_REPEAT_NOTICE_LIMITS, type RepeatKind, type RepeatNoticeLimits } from "./repeat-notice.js";
 export {
   createTodoList,
   MAX_TODO_ITEMS,

@@ -52,6 +52,14 @@ export function isTerminalRunState(state: string): state is TerminalRunState {
   return (TERMINAL_RUN_STATES as readonly string[]).includes(state);
 }
 
+/**
+ * 读盘时的 Run 状态。`D-32` 退役的熔断终态 `circuit-tripped` 旧盘上还有：一律按 `failed` 认，
+ * 旧会话照常打开、续跑、导出，不被列成未结束。所有读落盘 Run 状态的地方都走这一个。
+ */
+export function storedRunState(state: string): string {
+  return state === "circuit-tripped" ? "failed" : state;
+}
+
 /** 事件种类是否就是 Run 的终态。和 `isTerminalRunState` 同一份名单。 */
 export function isTerminalEventType(type: string): type is TerminalRunState {
   return isTerminalRunState(type);

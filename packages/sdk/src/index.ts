@@ -983,6 +983,7 @@ export {
   type TodoList,
   type TodoState,
 } from "./agent/api/index.js";
+export type { RepeatKind, RepeatNoticeLimits } from "./agent/api/index.js";
 export {
   createObservationLog,
   unifiedDiff,

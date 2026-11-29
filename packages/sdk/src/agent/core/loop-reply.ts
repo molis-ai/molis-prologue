@@ -22,7 +22,7 @@ const MAX_STOP_HOLDS = 2;
  * 同步的：这里没有任何一步要等。
  */
 export function settleReply(scope: LoopScope, turnState: TurnState): TurnStep {
-  const { input, state, history, done, emitUnexecuted, stopIfHalted } = scope;
+  const { input, state, repeats, history, done, emitUnexecuted, stopIfHalted } = scope;
   /**
    * 这一轮能调哪些工具。提升明文调用时按它认名字。
    *
@@ -70,6 +70,7 @@ export function settleReply(scope: LoopScope, turnState: TurnState): TurnStep {
     state.turn -= 1;
     return "next";
   }
+  repeats.noteText(turnState.turnText);
   if (turnState.pending.length < 1 && turnState.turnText.length > 0) {
     /*
      * **明文工具调用先提升，再当成回答。**

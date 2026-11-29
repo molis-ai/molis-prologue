@@ -1,4 +1,4 @@
-import { isPrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, isPrologueError } from "../../kernel/core/index.js";
 import { validInputOriginal } from "./input-identity.js";
 import type { ModelEvent } from "./types.js";
 
@@ -94,6 +94,7 @@ const payloads = {
     tokens: natural, budgetTokens: natural, basis: oneOf("conservative-estimate", "provider-reported"),
     references: list(fields({ receiptId: text, id: text, version: natural })),
     parts: list(fields({ index: natural, tokens: natural, form: oneOf("entry", "excerpt", "summary") })) }),
+  "repeat-noticed": fields({ kind: oneOf("repeated-errors", "repeated-calls", "repeated-text"), count: natural }, { tool: text }),
   usage: fields({ receipt: usage }),
   "usage-recorded": fields({ callId: text, receipt: usage }),
   "turn-changes": fields({ turn: natural, changes: list(fields({ path: text, byteLength: natural, digest: text, checkpointId: text })) }),
@@ -116,6 +117,16 @@ const payloads = {
   failed: fields({ error }),
   cancelled: fields({}),
 } satisfies Record<ModelEvent["type"], Check>;
+
+/**
+ * 退役事件换成现役的：`D-32` 删掉的熔断终态 `circuit-tripped` 读成 `failed`（`RUN_INTERRUPTED`），
+ * 旧账和旧导出包照常回放、续跑、导出；别的原样交回。只在读旧账、读导出包时用。
+ */
+export function replaceRetiredEvent(value: unknown): unknown {
+  return object(value) && value.type === "circuit-tripped"
+    ? { type: "failed", error: createPrologueError("RUN_INTERRUPTED", "This run was stopped by a repeat limit that has since been retired; its recorded steps are kept.") }
+    : value;
+}
 
 export function isModelEvent(value: unknown): value is ModelEvent {
   if (!object(value) || typeof value.type !== "string" || !Object.hasOwn(payloads, value.type)) return false;

@@ -7,7 +7,7 @@ import {
   redactSecrets,
 } from "../../kernel/core/index.js";
 import { assertStorageSegment } from "../../host/core/index.js";
-import { isModelEvent, type ModelEvent } from "../../model/core/index.js";
+import { isModelEvent, replaceRetiredEvent, type ModelEvent } from "../../model/core/index.js";
 import { isTerminalEventType } from "./run.js";
 import { assertEntryInput, type EntryLimits, type SessionEntry } from "./entries.js";
 
@@ -146,10 +146,11 @@ export function deserializeEvents(text: string): readonly ModelEvent[] {
   });
   const envelope = parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
     ? parsed as { formatVersion?: unknown; events?: unknown } : undefined;
-  if (envelope?.formatVersion !== EXPORT_FORMAT_VERSION || !Array.isArray(envelope.events) || !envelope.events.every(isModelEvent)) {
+  const events = Array.isArray(envelope?.events) ? envelope.events.map(replaceRetiredEvent) : undefined;
+  if (envelope?.formatVersion !== EXPORT_FORMAT_VERSION || events === undefined || !events.every(isModelEvent)) {
     throw createPrologueError("RUN_NOT_REPLAYABLE", "That run's event ledger is unreadable.");
   }
-  return envelope.events as readonly ModelEvent[];
+  return events;
 }
 
 function isSafeHttpStatus(value: unknown): value is number {
@@ -237,7 +238,10 @@ function validateExport(value: unknown, limits: EntryLimits): SessionExport {
     assertStorageSegment(run.runId, "id");
     if (run.runId.includes("~")) throw createPrologueError("SESSION_EXPORT_INVALID", "Invalid run identity.");
     ids.add(run.runId);
-    const events = (run as { events?: unknown } | undefined)?.events;
+    const given = (run as { events?: unknown } | undefined)?.events;
+    // 摘要按原样算过了；退役事件这时才换成现役的，导进去的是现役那一份。
+    const events = Array.isArray(given) ? given.map(replaceRetiredEvent) : given;
+    if (Array.isArray(events)) (run as { events: unknown[] }).events = events;
     if (!Array.isArray(events) || events.length === 0) {
       throw createPrologueError(
         "SESSION_EXPORT_INVALID",

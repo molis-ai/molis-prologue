@@ -26,7 +26,7 @@
 
 - **槽（可换执行逻辑）：** `agent-loop`——一轮怎么编排：轮次、观察屏障、停止转向；`guardrail`——**放不放行**这一段输入/输出（合同在 `core/guardrail.ts`）。
   - **可用性：** `agent-loop` ✅ 已建（`slots["agent-loop"].impl` 收一份 `AgentLoop`）；`guardrail` ✅ 已建（`slots.guardrail.impl` 收一组 `Guardrail`）。**SDK 不内置任何一条具体规则**——内置规则会变成产品判断，所以没挂就照实报 `unavailable`，而不是给一条「默认放行」的假护栏。入参分五组之后它才当得了合同——平铺二十个字段时读的人分不出哪几个是配方、哪几个是内部接线。**别读成「今天就能换」**——判据和整张表见 [AGENTS.md §3.7.1](../../../../AGENTS.md)。
-- **可配（`config.<模块>`）：** `config.agent.maxTurns`（默认 8）；`config.agent.sleep.maxMs`（一次自节奏休眠最长多久，默认 10 分钟）。模式名单 `KNOWN_MODE_NAMES` 是闭集。
+- **可配（`config.<模块>`）：** `config.agent.maxTurns`（默认 8）；`config.agent.sleep.maxMs`（一次自节奏休眠最长多久，默认 10 分钟）。`config.agent.repeatNotice = { consecutiveErrors, repeatedCalls, repeatedText }`（重复提醒阈值，默认 5 / 4 / 4，某类设 `Infinity` 即不提醒；到阈值只发非终态 `repeat-noticed` 并给下一次请求放一句运行时事实，**不停 Run**，见 [重复提醒](../../../../docs/product/requirements/engines/agent/circuit-breaker.md)）。模式名单 `KNOWN_MODE_NAMES` 是闭集。
 - **不可配（硬边界）：** 冻结后的配方不可改；观察屏障不可绕。
 
 判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**

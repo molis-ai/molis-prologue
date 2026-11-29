@@ -10,14 +10,16 @@ import type { ModelTarget } from "../../model/core/index.js";
 import { inputIdRecord, openingToHistory, steerRecord, type AgentHistoryRecord } from "./compaction-history.js";
 import { offersAcknowledgement } from "./input-handling.js";
 import type { AgentLoopInput } from "./loop-contract.js";
+import type { RepeatWatch } from "./repeat-notice.js";
 
 /** 造出模型边界那一步：回 `false` 表示该收尾了（已取消、已停止，或暂停期间被取消）。 */
 export function createModelBoundary(parts: {
   readonly input: AgentLoopInput;
   readonly state: { currentTarget: ModelTarget };
   readonly history: AgentHistoryRecord[];
+  readonly repeats: RepeatWatch;
 }): () => Promise<boolean> {
-  const { input, state, history } = parts;
+  const { input, state, history, repeats } = parts;
   /**
    * 在模型边界等暂停结束。恢复为 true，取消/终态为 false。
    *
@@ -79,6 +81,8 @@ export function createModelBoundary(parts: {
       for (let steer = input.guards.control.takeSteerInput(); steer !== undefined; ) {
         history.push(steerRecord(steer.text, steer.source));
         if (acknowledging) history.push(inputIdRecord(steer.steerId));
+        // 人给了新指示：重复提醒从头数。
+        repeats.noteNewInstruction();
         steer = input.guards.control.takeSteerInput();
       }
       const switched = input.guards.control.takeModelSwitch();

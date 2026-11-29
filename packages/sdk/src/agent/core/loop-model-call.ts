@@ -33,8 +33,10 @@ import { isToolCallable } from "./start-input.js";
 import {
   assertWindowFits,
   historyToRequest,
+  runtimePromptRecord,
   type AgentHistoryRecord,
 } from "./compaction-history.js";
+import { repeatNoticeText } from "./repeat-notice.js";
 import { sentHistoryOf, type LoopScope, type TurnState, type TurnStep } from "./loop-state.js";
 import type { ModelRequestObservationContext } from "./loop-contract.js";
 
@@ -43,14 +45,14 @@ import { refreshMemoryHistory } from "./loop-boundary.js";
 const MAX_OVERFLOW_COMPACTIONS = 2;
 
 /**
- * **发出前的检查**：附件走同一道门、超预算先压一次、窗口放不放得下、两本账的上限。
+ * **发出前的检查**：附件走同一道门、重复提醒、超预算先压一次、窗口放不放得下、两本账的上限。
  *
  * 上限已到就一轮也不发——出网次数为零。返回绑好的附件；返回 `undefined` 表示这一轮已经收了尾
  * （终态写回了控制面、事件发了），调用方直接结束整次运行。
  */
 export async function prepareModelCall(scope: LoopScope, turnState: TurnState): Promise<BoundAttachments | undefined> {
   const {
-    input, state, budget, windowTokens, history, done, concludeHalt, stopIfHalted,
+    input, state, budget, repeats, windowTokens, history, done, concludeHalt, stopIfHalted,
     prefix, visibleTokens, applyModelBoundary, compactOnce,
   } = scope;
   // 准备阶段也在保护里。循环里抛出来没人接的话，Run 会停在半路——
@@ -67,6 +69,15 @@ export async function prepareModelCall(scope: LoopScope, turnState: TurnState): 
       input.recipe.start.attachments ?? [],
       (await input.run.now()).wallTimeMs,
     );
+    /*
+     * 重复到阈值：**只提醒，不停。** 这一次请求前往上下文里放一句中立的事实（运行时身份，不常驻每一轮），
+     * 再发一条非终态事件让 App 能温和地提醒人；停不停由模型和人决定。
+     */
+    const notice = repeats.take();
+    if (notice !== undefined) {
+      history.push(runtimePromptRecord(repeatNoticeText(notice), "runtime:repeat-notice"));
+      input.run.emit({ type: "repeat-noticed", kind: notice.kind, count: notice.count, ...(notice.tool === undefined ? {} : { tool: notice.tool }) });
+    }
     // 预算先问。**上限已到就一轮也不发。** 循环里每一轮都要问——
     // 第一轮还在预算里不代表第十轮还在。
     //

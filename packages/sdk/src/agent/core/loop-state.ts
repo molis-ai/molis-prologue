@@ -22,6 +22,7 @@ import type {
 import { createConservativeCounter, microCompactObservations, type MicroCompactionLimits } from "../../context/core/index.js";
 import type { ToolObservation } from "../../tool/core/index.js";
 import type { RunBudget } from "./budget.js";
+import { createRepeatWatch, type RepeatWatch } from "./repeat-notice.js";
 import type { AgentControlState } from "./control.js";
 import {
   modelVisibleText,
@@ -150,6 +151,8 @@ export interface LoopScope {
   readonly budget: RunBudget;
   /** 一条护栏绊线就发终态；回 `true` 表示绊了。 */
   readonly trip: (stage: "input" | "output", outcome: GuardrailOutcome) => boolean;
+  /** 重复提醒：到阈值只提醒一次，不停 Run。 */
+  readonly repeats: RepeatWatch;
   /** 窗口硬上限（已解析）。 */
   readonly windowTokens: number;
   /**
@@ -274,6 +277,7 @@ export function createLoopScope(
     );
     input.run.emit(event);
   };
+  const repeats = createRepeatWatch(input.guards.repeatNotice);
   const windowTokens = resolvedWindowTokens(input.guards.windowTokens);
   /**
    * 这一轮的**前缀**：调用方与角色打好的包。**每轮现取。**
@@ -411,7 +415,7 @@ export function createLoopScope(
         });
       },
     });
-  const applyModelBoundary = createModelBoundary({ input, state, history });
+  const applyModelBoundary = createModelBoundary({ input, state, history, repeats });
   const compactOnce = createCompactOnce({
     input,
     state,
@@ -428,6 +432,7 @@ export function createLoopScope(
     state,
     budget,
     trip,
+    repeats,
     windowTokens,
     history,
     earlyStarts,

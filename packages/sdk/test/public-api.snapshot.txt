@@ -923,6 +923,8 @@ ReminderSources
 renderContextCompactionResult
 repairArguments
 RepairProposal
+RepeatKind
+RepeatNoticeLimits
 ReplayOutcome
 RESEARCH_EXECUTORS
 ResolvedConfig
@@ -1751,6 +1753,7 @@ export interface AgentLoopInput {
         readonly control: AgentControl;
         readonly guardrails: readonly Guardrail[];
         readonly guardrailOnError: GuardrailErrorPolicy;
+        readonly repeatNotice?: RepeatNoticeLimits;
         readonly compactor?: ContextCompactor;
         readonly tokenCounter?: TokenCounter;
         readonly checkMemory?: (messages: readonly MemoryMessageProjection[]) => Promise<void>;
@@ -1917,6 +1920,16 @@ export declare function resolveModeLimits(input: {
 
 agent/core/repair.d.ts :: liftToolCalls
 export declare function liftToolCalls(text: string, knownTools: readonly string[], newId: () => string): readonly ToolCall[];
+
+agent/core/repeat-notice.d.ts :: RepeatKind
+export type RepeatKind = "repeated-errors" | "repeated-calls" | "repeated-text";
+
+agent/core/repeat-notice.d.ts :: RepeatNoticeLimits
+export interface RepeatNoticeLimits {
+    readonly consecutiveErrors: number;
+    readonly repeatedCalls: number;
+    readonly repeatedText: number;
+}
 
 agent/core/start-input.d.ts :: AgentStartInput
 export interface AgentStartInput {
@@ -2874,6 +2887,7 @@ export interface ModuleConfig {
         guardrailOnError?: "trip" | "allow";
         diagnosticCommands?: readonly string[];
         maxWallClockMs?: number;
+        repeatNotice?: Partial<RepeatNoticeLimits>;
         sleep?: Readonly<{
             maxMs?: number;
         }>;
@@ -2955,6 +2969,7 @@ export interface ResolvedConfig {
         guardrailOnError: "trip" | "allow";
         diagnosticCommands: readonly string[];
         maxWallClockMs: number;
+        repeatNotice: RepeatNoticeLimits;
         sleep: Readonly<{
             maxMs: number;
         }>;
@@ -9165,6 +9180,11 @@ export type ModelEvent = Readonly<{
         readonly tokens: number;
         readonly form: "entry" | "excerpt" | "summary";
     }[];
+}> | Readonly<{
+    type: "repeat-noticed";
+    kind: "repeated-errors" | "repeated-calls" | "repeated-text";
+    count: number;
+    tool?: string;
 }> | Readonly<{
     type: "usage";
     receipt: import("./usage.js").UsageReceipt;

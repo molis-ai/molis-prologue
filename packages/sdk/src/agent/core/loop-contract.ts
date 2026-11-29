@@ -29,6 +29,7 @@ import type {
 import type { BoundAttachments } from "../../resource/core/index.js";
 import type { ToolInvoker, ToolRunner } from "../../tool/core/index.js";
 import type { FrozenStart } from "./start-input.js";
+import type { RepeatNoticeLimits } from "./repeat-notice.js";
 import type { AgentControl } from "./control.js";
 import type { AgentOpeningMessage } from "./compaction-history.js";
 
@@ -172,6 +173,8 @@ export interface AgentLoopInput {
     readonly guardrails: readonly Guardrail[];
     /** 护栏自己挂了按哪边算。**默认保守：算绊停。** */
     readonly guardrailOnError: GuardrailErrorPolicy;
+    /** 重复提醒的三个阈值。只提醒，不停 Run。不给用模块默认。 */
+    readonly repeatNotice?: RepeatNoticeLimits;
     /**
      * 把旧段收成摘要的那个人。**没装就压不了**——那时超预算是一次
      * 明确的失败，不是悄悄丢掉一半历史。
