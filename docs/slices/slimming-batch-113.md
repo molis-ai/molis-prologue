@@ -300,6 +300,7 @@
 - **`OM-S01` ～ `OM-S04`**（编排与记忆）：[`memory-strategy.md`](./memory-strategy.md)、`docs/slices/taskboard-collaboration.md`、`docs/slices/subagent-user-input.md`、`docs/slices/ask-user-parked-restart.md` 及对应 `memory/`、`orchestration/`、`runtime/composition.md` 分册。
 - **`HP-34` ～ `HP-36`**（协议、MCP 与 Host）：[`packages/sdk/src/host/README.md`](../../packages/sdk/src/host/README.md) 及 `model/{structured-output,protocol,call,catalog,speech}.md`、`mcp/{invoke,elicit,connection,resources}.md`、`host/{headless,storage,dispatch,sandbox,network}.md`。
 - **`SIGN-01` ～ `SIGN-03`**（#112 彻底删除签名与发布者信任硬条款，`PS-01`）：[`docs/product/requirements/modules/plugin/install.md`](../product/requirements/modules/plugin/install.md)（L19, L28, L48 删「校验摘要或签名」「签名管来源完整」）、[`docs/product/requirements/modules/plugin/catalog.md`](../product/requirements/modules/plugin/catalog.md)（L21, L41-42 删目录 SHA/签名硬门）、[`docs/function-reivew/missing.md`](../function-reivew/missing.md)（L45, L61 删「缺签名则草稿作废」）。
+- **`DOC-CLOSURE`（全仓核心文档、桌面嵌入指南、29 模块 README 与包/调用链/边界零特例闭环）**：随 `113-7` 代码合入，同步完成 [`docs/product/requirements.md`](../product/requirements.md)、[`docs/embedding-desktop.md`](../embedding-desktop.md) 及全部受改动模块的 `packages/sdk/src/*/README.md`（重点覆盖 `effect-policy`、`plugin`、`scenario-pack`、`memory`、`tool`、`workspace`、`mcp`、`agent`、`session`、`host`、`composition`）终态正文重写；关门总验封闭 29 模块包边界、跨模块只走 Port 零环零绕层、`composition/core` 下沉归位、TS ↔ Rust 合同 1:1 对齐且边界守卫尽量清零历史特例白名单。
 
 ### 3.7 四路专项扩编台账（权限持久化与跨时间收口、去版本/UUID/去 Schema 锁、16 项过度分类收口、同域跨能力默认有权与不干涉）
 
