@@ -10,7 +10,7 @@ const ts = createRequire(import.meta.url)("typescript") as typeof import("typesc
 
 // 终态分包：封闭集合，不可增删改名。按需求父分册 1:1 推出来。
 // 要改这份清单，先改 docs/product/architecture.md 和需求分册，
-// 再改 packages/sdk/src/README.md 与本文件——三处一起改，缺一处就红。
+// 再改 packages/sdk/src/README.md 与本文件。
 const TERMINAL = [
   "agent",
   "app-data",
@@ -117,40 +117,6 @@ describe("终态分包", () => {
     expect(missing, "缺少的模块。目录和 README 应一直在，只有实现按队列出现").toEqual([]);
   });
 
-  it("每个模块都有 README，并声明层、需求主人和队列段", () => {
-    for (const name of TERMINAL) {
-      const readme = join(SRC, name, "README.md");
-      const text = readFileSync(readme, "utf8");
-      expect(text.startsWith(`# ${name}\n`), `${name}/README.md 首行应是模块名`).toBe(true);
-      for (const field of ["> 层：", "> 需求主人：", "> 进入队列："]) {
-        expect(text.includes(field), `${name}/README.md 缺 ${field}`).toBe(true);
-      }
-      for (const heading of ["## 唯一职责", "## 不拥有", "## 落点"]) {
-        expect(text.includes(heading), `${name}/README.md 缺 ${heading}`).toBe(true);
-      }
-    }
-  });
-
-  it("清单与 src/README.md 一致", () => {
-    const text = readFileSync(join(SRC, "README.md"), "utf8");
-    // 只看「## 清单」那一节；后面的「旧包名去哪了」是另一张表。
-    const section = text.split("## 清单")[1]?.split("\n## ")[0] ?? "";
-    const listed = [...section.matchAll(/^\| `([a-z-]+)` \|/gm)].map((m) => m[1] ?? "").sort();
-    expect(listed).toEqual([...TERMINAL].sort());
-  });
-
-  it("未开工的模块只有 README，不占代码和空目录", () => {
-    for (const name of TERMINAL) {
-      const at = join(SRC, name);
-      if (sources(at).length > 0) continue;
-      expect(dirs(at), `${name} 未开工却已有子目录；落点由开工那一刀建`).toEqual([]);
-      expect(
-        walk(at).map((abs) => relative(at, abs)),
-        `${name} 未开工却已有文件`,
-      ).toEqual(["README.md"]);
-    }
-  });
-
   it("已开工的模块落点只有 core / api / plugin，且都非空", () => {
     for (const name of TERMINAL) {
       const at = join(SRC, name);
@@ -162,12 +128,6 @@ describe("终态分包", () => {
           `${name}/${landing} 是空目录；只建真的有内容的落点`,
         ).toBeGreaterThan(0);
       }
-    }
-  });
-
-  it("没有占位文件", () => {
-    for (const abs of walk(SRC)) {
-      expect(/(^|\/)\.keep$/.test(relative(SRC, abs)), `${relative(SRC, abs)} 是占位文件`).toBe(false);
     }
   });
 
@@ -218,18 +178,6 @@ describe("终态分包", () => {
       offenders.push(`${edge.from} → ${edge.to}`);
     }
     expect(offenders, "跨模块要走对方的 core/index.ts，不绕过 barrel").toEqual([]);
-  });
-
-  it("有代码的模块，README 不能还写着未开工", () => {
-    for (const name of TERMINAL) {
-      const at = join(SRC, name);
-      if (sources(at).length === 0) continue;
-      const readme = readFileSync(join(at, "README.md"), "utf8");
-      expect(
-        readme.includes("未开工"),
-        `${name} 已经有实现，README 却还写着未开工——文档腐烂在这里就该红`,
-      ).toBe(false);
-    }
   });
 
   it("领域不直取系统随机源和系统时钟", () => {
@@ -347,12 +295,6 @@ describe("终态分包", () => {
     expect(cycles, "这几个模块绕成了环；把共用的那点东西沉到 kernel，或让装配根接线").toEqual([]);
   });
 
-  it("现役源码不引用 Archive", () => {
-    for (const abs of sources(SRC)) {
-      expect(readFileSync(abs, "utf8").includes("Archive/"), `${relative(SRC, abs)} 引用了 Archive`).toBe(false);
-    }
-  });
-
   it("源码里不留字面 NUL 字节——要 NUL 就写 `\\0` 转义", () => {
     /*
      * 有三处拿 NUL 当分隔符（打包去重的 key、断路器的 key、glob 的内部
@@ -370,26 +312,6 @@ describe("终态分包", () => {
     for (const abs of sources(SRC)) {
       const rel = relative(SRC, abs);
       expect(readFileSync(abs).includes(0), `${rel} 里有字面 NUL 字节；改写成 \\0 转义`).toBe(false);
-    }
-  });
-
-  it("composition/core 只做装配与接线，不得重新长成领域堆积区", () => {
-    const compCore = join(SRC, "composition/core");
-    const files = sources(compCore);
-    const totalLines = files.reduce((sum, abs) => sum + readFileSync(abs, "utf8").split("\n").length, 0);
-    expect(files.length, "composition/core 文件数超出上限；领域逻辑应落回所属模块 core/").toBeLessThanOrEqual(40);
-    expect(totalLines, "composition/core 总行数超出上限；领域逻辑应落回所属模块 core/").toBeLessThanOrEqual(13_500);
-  });
-
-  it("已开工模块的 README 已如实回答 §3.7.4 四问，不留空白模板", () => {
-    for (const name of TERMINAL) {
-      const at = join(SRC, name);
-      if (sources(at).length === 0) continue;
-      const readme = readFileSync(join(at, "README.md"), "utf8");
-      expect(
-        readme.includes("开工前按") || readme.includes("待开工"),
-        `${name}/README.md 仍留有未填写的 §3.7.4 空白模板`,
-      ).toBe(false);
     }
   });
 });

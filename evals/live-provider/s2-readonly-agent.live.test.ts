@@ -1,4 +1,4 @@
-import { createNodeHost } from "../src/node.js";
+import { createNodeHost } from "../../packages/sdk/src/node.js";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,13 +8,13 @@ import {
   createRuntime,
   type ModelEvent,
   type Run,
-} from "../src/index.js";
+} from "../../packages/sdk/src/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
-const FIXTURE = fileURLToPath(new URL("./fixtures/s2-project", import.meta.url));
+const FIXTURE = fileURLToPath(new URL("../../packages/sdk/test/fixtures/s2-project", import.meta.url));
 // 真实证据用的 Key：环境变量优先，否则读仓库根未跟踪的 .env.local。
 // 不指向别的仓库，换机器和换消费者都不用改测试。
-const ENV_PATH = fileURLToPath(new URL("../../../.env.local", import.meta.url));
+const ENV_PATH = fileURLToPath(new URL("../../.env.local", import.meta.url));
 
 function loadKey(): string | undefined {
   const fromEnv = process.env.MINIMAX_API_KEY?.trim();
