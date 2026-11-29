@@ -19,7 +19,9 @@ type AgentStartInput
 type AppDataCollection
 type AppIdentity
 type ApprovalAnswer
-type ApprovalPosture
+type ApprovalPolicy
+type ApprovalStance
+type ApprovalTier
 type Artifact
 type ArtifactRegistry
 type ArtifactRowStore
@@ -138,6 +140,7 @@ type DataSourceDriver
 type DataSourceInput
 type DataSourceMutationPreview
 type DataSourceRegistry
+type DecisionVia
 type DeferrableToolSpec
 type DeferredSplit
 type DeferredToolNote
@@ -537,7 +540,6 @@ type PendingQuestionType
 type PendingReference
 type PendingSettlement
 type PendingState
-type PermissionMode
 type PlanLimits
 type PlanningProfile
 type PluginInstaller
@@ -554,8 +556,6 @@ type PolicySubject
 type PolicyTarget
 type Posture
 type PostureInput
-type PosturePreset
-type PosturePresetName
 type PrologueError
 type PrologueErrorCode
 type PrologueHost
@@ -1000,7 +1000,6 @@ value assertIntentUnchanged
 value assertInvariantsHeld
 value assertLoopbackRedirect
 value assertMemoryMeta
-value assertModeAvailable
 value assertNoImplicitInheritance
 value assertPackageUsable
 value assertParamsSupported
@@ -1084,11 +1083,10 @@ value defaultExecutor
 value describeAssignee
 value discoverSkills
 value driveBoard
+value effectKindOf
 value elicitReplyFrom
 value elicitResponse
 value elicitToPending
-value expandPermissionMode
-value expandPosturePreset
 value extractFromSource
 value fillSkillBody
 value findDeferredTools
@@ -1141,6 +1139,7 @@ value prepareSkillIntent
 value prepareWire
 value projectInputReceipts
 value projectMemoryItems
+value readAgentMode
 value readCallback
 value readCapabilities
 value readElicitRequest
@@ -1158,6 +1157,7 @@ value redactSurfaceError
 value redactText
 value renderContextCompactionResult
 value repairArguments
+value resolveApprovalPolicy
 value resolveModeLimits
 value resolveModuleConfig
 value resolveNestedRules
@@ -1187,7 +1187,7 @@ value withReminders
 value wrapGeneratedSummary
 value wrapRetainedExcerpt
 
-== ./experimental  (src/experimental.ts, 71 个) ==
+== ./experimental  (src/experimental.ts, 70 个) ==
 value BUILT_IN_CHARACTERS  [experimental]
 value DATA_SOURCE_DEFAULT_RULES  [experimental]
 value DEFAULT_CALLBACK_TIMEOUT_MS  [experimental]
@@ -1243,7 +1243,6 @@ value httpHook  [experimental]
 value importCollection  [experimental]
 value importMemories  [experimental]
 value isContextCompactionExcerptResult  [experimental]
-value isPlanPosture  [experimental]
 value isPublicErrorClean  [experimental]
 value permissionUnion  [experimental]
 value planGoals  [experimental]

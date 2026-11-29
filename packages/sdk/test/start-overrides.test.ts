@@ -261,7 +261,8 @@ describe("按键找回那次解析", () => {
     const found = await ctx.runtime.findAgentStart("kept");
     expect(found?.idempotencyKey).toBe("kept");
     expect(found?.sandbox).toBe("read-only");
-    expect(found?.limits.mode).toBe("plan");
+    // `plan` 是 `read-only` 的别名，读回来是规范名。
+    expect(found?.limits.mode).toBe("read-only");
   });
 });
 
@@ -302,15 +303,12 @@ describe("debug 模式在工具那一侧真的卡住", () => {
           effect: "allow" as const,
           match: { what: "tool" as const, name: "run-command" },
         },
-        ...(allowCommand
-          ? [
-              {
-                source: "user" as const,
-                effect: "allow" as const,
-                match: { what: "command" as const, executable: "git" },
-              },
-            ]
-          : []),
+        // 不放行时写一条显式拒绝：没人提到的命令按审批档会停在等人上，验的就不是「策略的理由」了。
+        {
+          source: "user" as const,
+          effect: allowCommand ? ("allow" as const) : ("deny" as const),
+          match: { what: "command" as const, executable: "git" },
+        },
       ],
     });
     const cred = await runtime.credentials.write({

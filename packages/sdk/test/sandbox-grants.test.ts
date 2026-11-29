@@ -4,17 +4,20 @@ import { dryRun } from "../src/experimental.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
-const ASKING: Posture = { sandbox: "workspace-write", approval: "on-request", network: false };
+const ASKING: Posture = { sandbox: "workspace-write", network: false };
 const RM = { what: "command" as const, executable: "pytest" };
 const subject = { what: "command" as const, executable: "pytest", argv: ["-q"] };
 const READ_CACHE: SandboxGrants = { paths: [{ path: "/home/me/.cache/pip", access: "read" }] };
 const NETWORK: SandboxGrants = { network: true };
 
-function outcome(rules: readonly PolicyRule[], grants: SandboxGrants | undefined, posture = ASKING) {
+const NEVER_PROMPT = { tier: "ask-external", neverPrompt: true } as const;
+
+function outcome(rules: readonly PolicyRule[], grants: SandboxGrants | undefined, posture = ASKING, approval?: Parameters<typeof dryRun>[3]) {
   return dryRun(
     freezeRules(rules),
-    { kind: "mutate-external", subject, ...(grants === undefined ? {} : { grants }) },
+    { kind: "exec", subject, ...(grants === undefined ? {} : { grants }) },
     posture,
+    approval,
   );
 }
 
@@ -25,14 +28,14 @@ function outcome(rules: readonly PolicyRule[], grants: SandboxGrants | undefined
  */
 describe("沙箱内点名多要的：只认盖得住这些点名的批准", () => {
   it("沙箱里批过的批准盖不过它", () => {
-    const remembered: PolicyRule[] = [{ source: "user", effect: "approved", match: RM }];
+    const remembered: PolicyRule[] = [{ source: "user", effect: "allow", standing: true, match: RM }];
     expect(outcome(remembered, undefined).reason).toBe("standing-approval");
     expect(outcome(remembered, READ_CACHE)).toMatchObject({ outcome: "ask", reason: "sandbox-grant" });
     expect(outcome(remembered, NETWORK)).toMatchObject({ outcome: "ask", reason: "sandbox-grant" });
   });
 
   it("批准带着盖得住的点名才免问：同一路径或其下、写盖读、出网盖出网", () => {
-    const withGrants = (grants: SandboxGrants): PolicyRule[] => [{ source: "user", effect: "approved", match: RM, grants }];
+    const withGrants = (grants: SandboxGrants): PolicyRule[] => [{ source: "user", effect: "allow", standing: true, match: RM, grants }];
     expect(outcome(withGrants(READ_CACHE), READ_CACHE)).toMatchObject({ outcome: "allow", reason: "standing-approval" });
     expect(outcome(withGrants({ paths: [{ path: "/home/me", access: "write" }] }), READ_CACHE).reason).toBe("standing-approval");
     expect(outcome(withGrants(NETWORK), NETWORK).reason).toBe("standing-approval");
@@ -42,7 +45,7 @@ describe("沙箱内点名多要的：只认盖得住这些点名的批准", () =
     expect(outcome(withGrants(READ_CACHE), NETWORK).reason).toBe("sandbox-grant");
     expect(outcome(withGrants(READ_CACHE), { ...READ_CACHE, network: true }).reason).toBe("sandbox-grant");
     // 对逃出沙箱批过的更宽，盖得住点名。
-    expect(outcome([{ source: "user", effect: "approved", match: RM, escalation: true }], { ...READ_CACHE, network: true }).reason).toBe("standing-approval");
+    expect(outcome([{ source: "user", effect: "allow", standing: true, match: RM, escalation: true }], { ...READ_CACHE, network: true }).reason).toBe("standing-approval");
   });
 
   it("没人批过时问一次，理由是 sandbox-grant 而不是 escalation", () => {
@@ -61,10 +64,10 @@ describe("沙箱内点名多要的：只认盖得住这些点名的批准", () =
   });
 
   it("但拒绝照样拒——点名问不出一条出路", () => {
-    for (const effect of ["hard-deny", "deny"] as const) {
+    for (const floor of [true, undefined] as const) {
       const denied: PolicyRule[] = [
-        { source: "org", effect, match: RM },
-        { source: "user", effect: "approved", match: RM },
+        { source: "org", effect: "deny", ...(floor === undefined ? {} : { floor }), match: RM },
+        { source: "user", effect: "allow", standing: true, match: RM },
       ];
       expect(outcome(denied, READ_CACHE).outcome).toBe("deny");
     }
@@ -72,22 +75,22 @@ describe("沙箱内点名多要的：只认盖得住这些点名的批准", () =
 
   it("「几乎不问」档下，没人批过的档位外点名直接拒，不是静默放行", () => {
     // 全开沙箱但显式关网：网络就是档位里没有的那一样。
-    const never: Posture = { sandbox: "danger-full-access", approval: "never", network: false };
+    const never: Posture = { sandbox: "danger-full-access", network: false };
     const allowed: PolicyRule[] = [
       { source: "user", effect: "allow", match: RM },
-      { source: "user", effect: "approved", match: RM },
+      { source: "user", effect: "allow", standing: true, match: RM },
     ];
-    expect(outcome(allowed, NETWORK, never).outcome).toBe("deny");
-    expect(outcome(allowed, NETWORK, never).reason).toBe("posture-never-denies");
+    expect(outcome(allowed, NETWORK, never, NEVER_PROMPT).outcome).toBe("deny");
+    expect(outcome(allowed, NETWORK, never, NEVER_PROMPT).reason).toBe("sandbox-grant");
   });
 
   it("点名要的已经在冻住的档位里就不算多要：照原路走", () => {
     const allowed: PolicyRule[] = [{ source: "user", effect: "allow", match: RM }];
     // 全开档：路径没有边界、网络已开——两样都在档位里。
-    const open: Posture = { sandbox: "danger-full-access", approval: "on-request", network: true };
+    const open: Posture = { sandbox: "danger-full-access", network: true };
     expect(outcome(allowed, { ...READ_CACHE, network: true }, open).reason).toBe("rule-allow");
     // 工作区可写但已开网：只要网络不算多要；要路径就还是多要。
-    const wired: Posture = { sandbox: "workspace-write", approval: "on-request", network: true };
+    const wired: Posture = { sandbox: "workspace-write", network: true };
     expect(outcome(allowed, NETWORK, wired).reason).toBe("rule-allow");
     expect(outcome(allowed, { ...READ_CACHE, network: true }, wired).reason).toBe("sandbox-grant");
     expect(outcome(allowed, { ...READ_CACHE, network: true }, wired).why).not.toContain("network");
@@ -107,7 +110,7 @@ describe("记住的允许带着它批过的点名", () => {
   async function approveAndRemember(runtime: Runtime, grants: SandboxGrants | undefined, fingerprint: string) {
     const now = await runtime.readClock();
     const effect = await runtime.effects.prepare(
-      { kind: "mutate-external", subject, ...(grants === undefined ? {} : { grants }), summary: "pytest -q", inputFingerprint: fingerprint },
+      { kind: "external_send", subject, ...(grants === undefined ? {} : { grants }), summary: "pytest -q", inputFingerprint: fingerprint },
       now,
     );
     expect(effect.state).toBe("awaiting-approval");
@@ -120,7 +123,7 @@ describe("记住的允许带着它批过的点名", () => {
 
   async function prepare(runtime: Runtime, grants: SandboxGrants, fingerprint: string) {
     return runtime.effects.prepare(
-      { kind: "mutate-external", subject, grants, summary: "pytest -q (+ grants)", inputFingerprint: fingerprint },
+      { kind: "external_send", subject, grants, summary: "pytest -q (+ grants)", inputFingerprint: fingerprint },
       await runtime.readClock(),
     );
   }
@@ -154,7 +157,7 @@ describe("准备时的形状与指纹", () => {
       preset: "local-agent",
       network: { model: true },
       posture: { sandbox: "workspace-write" },
-      rules: [{ source: "user", effect: "approved", match: RM }],
+      rules: [{ source: "user", effect: "allow", standing: true, match: RM }],
     });
     const grant = await runtime.workspace.authorize({ path: "/project" });
     return { runtime, mutator: runtime.createMutator({ rootRef: grant.ref, mode: "build" }) };
@@ -234,7 +237,7 @@ describe("准备时的形状与指纹", () => {
       });
     const first = await boot();
     const opened = await first.effects.prepare(
-      { kind: "mutate-external", subject, grants: READ_CACHE, summary: "pytest -q (+ read /home/me/.cache/pip)", inputFingerprint: "fp-grants" },
+      { kind: "external_send", subject, grants: READ_CACHE, summary: "pytest -q (+ read /home/me/.cache/pip)", inputFingerprint: "fp-grants" },
       await first.readClock(),
     );
     expect(opened.state).toBe("awaiting-approval");
@@ -301,6 +304,7 @@ function until<T extends ModelEvent["type"]>(run: { subscribe: (fn: (event: Mode
 async function agentRun(input: {
   readonly grants: unknown;
   readonly posture?: Posture;
+  readonly neverPrompt?: true;
   readonly rules?: readonly PolicyRule[];
 }) {
   const inner = createMemoryHost({
@@ -328,6 +332,7 @@ async function agentRun(input: {
     preset: "local-agent",
     network: { model: true },
     posture: input.posture ?? { sandbox: "workspace-write" },
+    ...(input.neverPrompt === undefined ? {} : { approvalPolicy: { neverPrompt: true } }),
     rules: input.rules ?? [{ source: "user", effect: "allow", match: RM }],
   });
   const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
@@ -392,7 +397,8 @@ describe("模型经 run-command 点名", () => {
   it("「几乎不问」档下档位外的点名是拒绝：零派出", async () => {
     const { runtime, run, seen, dispatched } = await agentRun({
       grants: { network: true },
-      posture: { sandbox: "danger-full-access", approval: "never", network: false },
+      posture: { sandbox: "danger-full-access", network: false },
+      neverPrompt: true,
       rules: [{ source: "user", effect: "allow", match: RM }],
     });
     await until(run, "completed");

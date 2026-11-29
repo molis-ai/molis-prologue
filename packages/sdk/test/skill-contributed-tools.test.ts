@@ -77,7 +77,7 @@ function gitTool(
       parameters: { type: "object", properties: {}, required: [], additionalProperties: false },
       effectKind,
       timeoutMs: 1_000,
-      idempotency: effectKind === "safe-read" ? "pure" : "none",
+      idempotency: effectKind === "read" ? "pure" : "none",
     },
     executor: GIT_EXECUTOR,
   };
@@ -95,10 +95,10 @@ function gitDeliveryPack(): ScenarioPack {
     planning: { plannedBy: "planner", planFirst: true },
     config: {},
     tools: [
-      gitTool("git.status", "safe-read"),
-      gitTool("git.diff", "safe-read"),
-      gitTool("git.prepare", "mutate-local"),
-      gitTool("git.execute", "mutate-local"),
+      gitTool("git.status", "read"),
+      gitTool("git.diff", "read"),
+      gitTool("git.prepare", "local_write"),
+      gitTool("git.execute", "local_write"),
     ],
   };
 }
@@ -121,7 +121,7 @@ function oneToolPack(tool: string, executor: string): ScenarioPack {
           version: "1",
           description: "other-session probe",
           parameters: { type: "object", properties: {}, required: [], additionalProperties: false },
-          effectKind: "mutate-local",
+          effectKind: "local_write",
           timeoutMs: 1_000,
           idempotency: "none",
         },
@@ -597,7 +597,7 @@ describe("Skill 调用使用当前 Run 的有效工具目录", () => {
         version: "1",
         description: "disabled after register",
         parameters: { type: "object", properties: {}, required: [], additionalProperties: false },
-        effectKind: "safe-read",
+        effectKind: "read",
         timeoutMs: 1_000,
         idempotency: "pure",
       });
@@ -675,7 +675,7 @@ describe("Skill 调用使用当前 Run 的有效工具目录", () => {
         version: "1",
         description: "app contributed",
         parameters: { type: "object", properties: {}, required: [], additionalProperties: false },
-        effectKind: "safe-read",
+        effectKind: "read",
         timeoutMs: 1_000,
         idempotency: "pure",
       });

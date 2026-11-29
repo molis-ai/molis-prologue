@@ -8,11 +8,10 @@ import type { AfterWriteCheckAbout } from "./after-write-about.js";
 import { checkDeclaredPropertyTypes, isStrictlyTighterEffect } from "./args-schema.js";
 import {
   createToolAbort,
-  runSafeReadTimed,
+  runDirectTimed,
   toolDeadline,
 } from "./invoke-timers.js";
 import {
-  markOwnerToolAsk,
   stricter, tightening,
   type Effect,
   type EffectChain,
@@ -137,7 +136,7 @@ export interface ToolRunner {
     readonly registration: ToolRegistration;
     readonly args: Readonly<Record<string, unknown>>;
     /**
-     * 只有下面 `ownedTools` 点了名的那几样才有：**这一笔由副作用的主人
+     * 只有登记带 `subjectOf` 的那几样才有：**这一笔由副作用的主人
      * 送进链**，本块不另起一笔，只把外面这一层知道的事递下来。见
      * `EffectGate`。
      */
@@ -166,27 +165,6 @@ export interface ToolRunner {
      */
     readonly afterWriteCheck?: AfterWriteCheckAbout;
   }): Promise<ToolProduct>;
-  /**
-   * 这个执行器**把哪几样交给它们的主人去做**。
-   *
-   * 门要跟着真正动手的那一位。内置执行器把写文件交给工作区，那一笔就
-   * 该由工作区送进链——它送的是路径，而路径才是硬拒绝名单和路径规则
-   * 比得上的形状。
-   *
-   * 换了执行器就不同了：**副作用去哪儿只有它自己知道**。不点名就是门
-   * 留在经纪人这一层，按工具名过——换执行器换的是「怎么执行」，不是
-   * 「要不要过门」。**不点名是安全的那一侧**：宁可按工具名过一道门，
-   * 不能一道都不过。
-   */
-  readonly ownedTools?: readonly string[];
-  /**
-   * 这个执行器是不是内置提问者。
-   *
-   * 点了名、而且登记仍是普通提问（`user-visible` 的 `ask-user`）才跳过
-   * Effect：钩子和 Host 复核仍走，但不造 awaiting-approval。没点名就是
-   * 普通执行器——名字碰巧相同不能免过门。
-   */
-  readonly asksUser?: true;
 }
 
 /**
@@ -258,7 +236,7 @@ export interface ToolInvoker {
     readonly request: ToolCallRequest;
     readonly run: ToolRunner;
     readonly recheck: HostRecheck;
-    /** 普通输入的作用域复核；缺失时内置提问不可用，不生成 Effect。 */
+    /** 不改世界的那几样（含普通提问）开跑前的复核：这一跑还在不在。不给就不复核。 */
     readonly recheckInput?: () => boolean | Promise<boolean>;
     readonly now: ClockReading;
     /**
@@ -295,16 +273,13 @@ export interface ToolInvoker {
 }
 
 /**
- * 「本层没意见」。给有主人的那几样当钩子地板用。
- *
- * `reason` 必须是 `tightening` 认得的那三种放行之一——不然这句「没意见」
- * 转一圈回来会变成一句收紧。
+ * 钩子之后这一层还要不要收紧。钩子只能加严：结论和地板一样就是钩子没加严，这时只递地板里
+ * 真正的收紧（显式规则）——按档该问不是收紧，里层会按同一档再判，递进去的话里层人记住的批准就
+ * 永远命中不了。
  */
-const NO_OPINION: PolicyDecision = Object.freeze({
-  outcome: "allow",
-  reason: "rule-allow",
-  why: "The owner of this side effect decides; no rule here names this tool.",
-});
+function restrictionAfterHooks(floor: PolicyDecision, hooked: PolicyOutcome): PolicyOutcome | undefined {
+  return hooked === floor.outcome ? tightening(floor) : hooked;
+}
 
 /** One storage segment, short enough to sit after the parent run's key. */
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/;
@@ -526,6 +501,32 @@ export function createToolInvoker(input: {
       .catch(() => undefined);
   };
 
+  /*
+   * 谁在要，加上**这一次**是哪次调用、哪次模型调用。
+   *
+   * 两个编号从请求上来，请求是循环按自己手里的事实填的，不读工具参数。没有归属底座（`input.origin` 没接线
+   * 或此刻没有 Run）就整个不记：只有两个编号、没有 Run 的归属认不出是谁的。
+   * 编号不合 `isOriginStamp`（空串，或长过 `ORIGIN_STAMP_CHARS`：服务商给的 id 不归我们管）就不盖那一项，调用照常往下走。
+   * 链收归属用的是同一个判据，所以引擎自己盖出来的归属不会被自己拒绝，也不会让一次工具调用因此失败。
+   *
+   * 钩子、策略求值、提问和副作用链各自调一次 `originNow()`：**用的是同一个取法，不是同一份快照**。每次现取——
+   * `step` 是现看板的，板在这几次之间变了（例如这一跑刚把自己的那一步报成 `blocked`），几处看到的 `step` 可能不同；
+   * `character` 以前就是这样（接管发生在中途）。每一处记下的都是它自己那一刻的事实。
+   */
+  const originOf = (request: ToolCallRequest): EffectOrigin | undefined => {
+    const base = input.origin?.();
+    if (base === undefined) return undefined;
+    const toolCall = isOriginStamp(request.callId) ? request.callId : undefined;
+    const modelCall = isOriginStamp(request.modelCallId) ? request.modelCallId : undefined;
+    return toolCall === undefined && modelCall === undefined
+      ? base
+      : {
+          ...base,
+          ...(toolCall === undefined ? {} : { toolCall }),
+          ...(modelCall === undefined ? {} : { modelCall }),
+        };
+  };
+
   const one = async (
     request: ToolCallRequest,
     run: ToolRunner,
@@ -545,55 +546,46 @@ export function createToolInvoker(input: {
     checkArgs(registration, request.args);
     input.precheck?.(registration.name, request.args);
 
-    /*
-     * 谁在要，加上**这一次**是哪次调用、哪次模型调用。
-     *
-     * 两个编号从请求上来，请求是循环按自己手里的事实填的，不读工具参数。没有归属底座（`input.origin` 没接线
-     * 或此刻没有 Run）就整个不记：只有两个编号、没有 Run 的归属认不出是谁的。
-     * 编号不合 `isOriginStamp`（空串，或长过 `ORIGIN_STAMP_CHARS`：服务商给的 id 不归我们管）就不盖那一项，调用照常往下走。
-     * 链收归属用的是同一个判据，所以引擎自己盖出来的归属不会被自己拒绝，也不会让一次工具调用因此失败。
-     *
-     * 钩子、策略求值、提问和副作用链各自调一次 `originNow()`：**用的是同一个取法，不是同一份快照**。每次现取——
-     * `step` 是现看板的，板在这几次之间变了（例如这一跑刚把自己的那一步报成 `blocked`），几处看到的 `step` 可能不同；
-     * `character` 以前就是这样（接管发生在中途）。每一处记下的都是它自己那一刻的事实。
-     */
-    const originNow = (): EffectOrigin | undefined => {
-      const base = input.origin?.();
-      if (base === undefined) return undefined;
-      const toolCall = isOriginStamp(request.callId) ? request.callId : undefined;
-      const modelCall = isOriginStamp(request.modelCallId) ? request.modelCallId : undefined;
-      return toolCall === undefined && modelCall === undefined
-        ? base
-        : {
-            ...base,
-            ...(toolCall === undefined ? {} : { toolCall }),
-            ...(modelCall === undefined ? {} : { modelCall }),
-          };
-    };
+    const originNow = (): EffectOrigin | undefined => originOf(request);
 
-    // Read effects need no mutation approval, but App data-scope hooks still
-    // apply. Skipping these leaks another session's board through board-read.
-    if (registration.effectKind === "safe-read") {
+    /*
+     * 不改世界的那几样（`read`，含普通提问和编排壳）不造 Effect：没有要批的副作用，造一笔只会多出虚构的
+     * awaiting-approval。显式拒绝和 App 的数据作用域钩子仍然生效——跳过它们会让 `board-read` 读到别的会话。
+     * 编排壳里真正动手的那几步各自从调用器进来，各过一次门。
+     */
+    if (registration.effectKind === "read") {
       const origin = originNow();
-      const decision = input.effects.evaluate({ kind: "safe-read", subject: { what: "tool", name: registration.name, input: JSON.stringify(request.args) },
+      const decision = input.effects.evaluate({ kind: "read", subject: { what: "tool", name: registration.name, input: JSON.stringify(request.args) },
         summary: registration.name, inputFingerprint: registration.name,
         ...(origin === undefined ? {} : { origin }) });
-      if (decision.outcome === "deny" && decision.reason !== "default-deny") {
-        throw createPrologueError("EFFECT_NOT_AUTHORIZED", `Policy blocked "${registration.name}". Nothing was read.`);
+      if (decision.outcome === "deny") {
+        throw createPrologueError("EFFECT_NOT_AUTHORIZED", `Policy blocked "${registration.name}". Nothing was run.`);
       }
       let args = request.args;
       if (input.hooks !== undefined) {
         const origin = originNow();
+        // 只读没有「问一声」那一档（没有可停的待批）：显式拒绝上面已经拦了，递给钩子的地板只能是放行。
         const hooked = await input.hooks.fire({ event: "tool-before", toolName: registration.name, input: args,
           ...(origin === undefined ? {} : { origin }) }, { outcome: "allow", reason: "rule-allow" });
-        if (hooked.outcome === "later") throw createPrologueError("HOOK_DEFERRED", `A hook deferred "${registration.name}"; nothing was read.`);
+        if (hooked.outcome === "later") throw createPrologueError("HOOK_DEFERRED", `A hook deferred "${registration.name}"; nothing was run.`);
         if (hooked.outcome !== "allow") {
           const note = hooked.notes.find(note => note.kind === "deny" || note.kind === "failed" || note.kind === "ask");
-          throw createPrologueError("EFFECT_NOT_AUTHORIZED", `Hook blocked "${registration.name}": ${note?.why ?? "This read requires authorization unavailable on the read-only path"}. Nothing was read.`);
+          throw createPrologueError("EFFECT_NOT_AUTHORIZED", `Hook blocked "${registration.name}": ${note?.why ?? "This call requires authorization unavailable on the read-only path"}. Nothing was run.`);
         }
         if (hooked.rewritten !== undefined) { args = hooked.rewritten as Readonly<Record<string, unknown>>; checkArgs(registration, args); }
       }
-      return await finishObservation(registration, await runSafeReadTimed(registration, args, run, signal, request.callId));
+      // 开跑前复核这一跑还在不在：取消之后不再新开一次调用。
+      if (recheckInput !== undefined && !(await recheckInput())) {
+        throw createPrologueError("POLICY_DENIED", "The Host rechecked current facts before running and refused; nothing was run.");
+      }
+      return await finishObservation(registration, await runDirectTimed({
+        registration, args,
+        ...(request.callId === undefined ? {} : { callId: request.callId }),
+        ...(origin === undefined ? {} : { origin }),
+        ...(onAwaitingInput === undefined ? {} : { onQuestion: onAwaitingInput }),
+        ...(onAwaitingInputClosed === undefined ? {} : { onQuestionClosed: onAwaitingInputClosed }),
+        ...(signal === undefined ? {} : { signal }),
+      }, run));
     }
 
     /*
@@ -657,15 +649,20 @@ export function createToolInvoker(input: {
           ? `:key:${request.idempotencyKey}`
           : `:${input.newNonce()}`;
     /*
-     * 有主人、而且这一次真的走主人：**主人自己送进链**，本块不另起
-     * 一笔。两层各准备一笔的话，人批的就不是执行的那笔——一层看到的
-     * 是「叫 write 的工具」，另一层看到的是「notes.md 这条路径」。
+     * 登记带 `subjectOf`：**副作用的主人自己送进链**，本块不另起一笔。两层各准备一笔的话，人批的就不是
+     * 执行的那笔——一层看到的是「叫 write 的工具」，另一层看到的是「notes.md 这条路径」。
      *
-     * 换了执行器的那一次不算：那时副作用去哪儿本块看不见，门就留在
-     * 本块。
+     * 谁的登记带它由装配根定：只有这一跑的工具真由内置执行器（交给工作区、界面这些主人）去做时才带；
+     * 换了执行器的那一跑，副作用去哪儿本块看不见，登记里没有它，门就留在本块按工具名过。
      */
-    const ownerGated =
-      registration.gate === "owner" && run.ownedTools?.includes(registration.name) === true;
+    const subjectOf = registration.subjectOf;
+    const ownerGated = subjectOf !== undefined;
+    /** 主人那一层要判的主体：从参数里认出来的那条路径 / 那条命令；认不出就仍按工具名。 */
+    const ownerProposalFor = (args: Readonly<Record<string, unknown>>): EffectProposal => {
+      const named = subjectOf?.(args);
+      const proposal = proposalFor(args);
+      return named === undefined ? proposal : { ...proposal, subject: named };
+    };
 
     let args = request.args;
     // 钩子在**策略地板之上**加严。所以先纯求值拿到地板——不先准备一笔
@@ -673,15 +670,11 @@ export function createToolInvoker(input: {
     let toolRestrict: PolicyOutcome | undefined = ownerGated ? input.effects.restriction(proposalFor(args)) : undefined;
     let restrict: PolicyOutcome | undefined = toolRestrict;
     if (input.hooks !== undefined) {
-      const ruled = input.effects.evaluate(proposalFor(args));
       /*
-       * 有主人的那几样，本块这一层的结论**只当加严用**。
-       *
-       * 「没有哪条规则提到这个工具名」是没意见，不是拒绝。直接把它当
-       * 地板递给钩子的话，一套只按路径写的规则会把每一次写都拒掉——
-       * 而真正该判这一笔的是路径那一层。
+       * 有主人的那几样，钩子看到的地板是**主人那一层要判的那个主体**的结论（那条路径、那条命令），
+       * 硬拒绝名单和路径规则比得上的正是它；工具名那一层的收紧另外合进来。
        */
-      const floor: PolicyDecision = ownerGated && tightening(ruled) === undefined ? NO_OPINION : ruled;
+      const floor: PolicyDecision = input.effects.evaluate(ownerGated ? ownerProposalFor(args) : proposalFor(args));
       /*
        * 归属**和这一笔副作用用的是同一份**。
        *
@@ -736,7 +729,8 @@ export function createToolInvoker(input: {
        * 一层白说了。
        */
       toolRestrict = ownerGated ? input.effects.restriction(proposalFor(args)) : undefined;
-      restrict = ownerGated ? stricter(hooked.outcome, toolRestrict) : hooked.outcome;
+      const hookRestrict = restrictionAfterHooks(floor, hooked.outcome);
+      restrict = ownerGated ? stricter(hookRestrict, toolRestrict) : hookRestrict;
     }
 
     /*
@@ -778,52 +772,7 @@ export function createToolInvoker(input: {
     let collectResult: (() => Promise<string>) | undefined;
     const afterDispatch = (collect: () => Promise<string>): void => { collectResult = collect; };
     try {
-      /*
-       * 普通提问不是一笔要批准的副作用。为它准备 Effect 只会多出
-       * 虚构的 awaiting-approval。问答授权永远是 false。
-       *
-       * 这不是「叫这个名字就免过门」：钩子改写/拒绝和 Host 复核仍走。
-       * 只有内置提问者 + 仍是 user-visible 的 ask-user 才走这条；同名
-       * 自定义突变登记或没点名的执行器，门留在经纪人这一层。
-       */
-      const builtinQuestion =
-        run.asksUser === true &&
-        registration.name === "ask-user" &&
-        registration.effectKind === "user-visible";
-      if (builtinQuestion) {
-        const origin = originNow();
-        const decided = input.effects.evaluate(proposalFor(args));
-        if (decided.outcome === "deny") {
-          throw createPrologueError(
-            "POLICY_DENIED",
-            `Policy blocked "${registration.name}": ${decided.why}. Nothing was executed.`,
-          );
-        }
-        if (recheckInput === undefined) {
-          throw createPrologueError("TOOL_UNAVAILABLE", "Input scope recheck is not connected.");
-        }
-        const stillGood = await recheckInput();
-        if (!stillGood) {
-          throw createPrologueError(
-            "POLICY_DENIED",
-            "The Host rechecked current facts before dispatch and refused; nothing was executed.",
-          );
-        }
-        body = await deadline.race(
-          run({
-            registration,
-            args,
-            ...(request.callId === undefined ? {} : { callId: request.callId }),
-            abort,
-            waitForInput,
-            afterDispatch,
-            ...(origin === undefined ? {} : { origin }),
-            ...(onAwaitingInput === undefined ? {} : { onQuestion: onAwaitingInput }),
-            ...(onAwaitingInputClosed === undefined ? {} : { onQuestionClosed: onAwaitingInputClosed }),
-            ...(signal === undefined ? {} : { signal }),
-          }),
-        );
-      } else if (ownerGated) {
+      if (ownerGated) {
         /*
          * 主人准备那一笔，本块只递这几件**只有它知道**的事：谁在要、
          * 本块那一层想不想收得更紧、以及该问人时怎么停下来等
@@ -838,7 +787,6 @@ export function createToolInvoker(input: {
           ...(origin === undefined ? {} : { origin }),
           ...(onAwaiting === undefined ? {} : { awaitApproval: waitForApproval }),
         };
-        if (toolRestrict === "ask") markOwnerToolAsk(gate);
         body = await deadline.race(run({ registration, args, gate, abort, waitForInput, afterDispatch, ...(request.callId === undefined ? {} : { callId: request.callId }) }));
       } else {
         let effect = await input.effects.prepare(proposalFor(args), now, restrict);

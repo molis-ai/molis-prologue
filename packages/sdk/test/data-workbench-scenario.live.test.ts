@@ -222,7 +222,7 @@ const SELECT_ALL = "SELECT id, customer, total FROM orders ORDER BY id";
 
 /** App 的「数据」包：一个只读工具，把同一份已发布的查询结果交给 Agent。 */
 function dataPack(executors: Record<string, ToolRunner>, extraTools: string[] = []): { pack: ScenarioPack; executors: Record<string, ToolRunner> } {
-  const tool = (name: string, effectKind: "safe-read" | "mutate-external") => ({
+  const tool = (name: string, effectKind: "read" | "external_send") => ({
     executor: name,
     registration: {
       name,
@@ -230,7 +230,6 @@ function dataPack(executors: Record<string, ToolRunner>, extraTools: string[] = 
       description: `${name} on the data workbench`,
       parameters: { type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false },
       effectKind,
-      gate: "broker" as const,
       timeoutMs: 5000,
       idempotency: "none" as const,
     },
@@ -248,7 +247,7 @@ function dataPack(executors: Record<string, ToolRunner>, extraTools: string[] = 
       roster: [{ role: "analyst", skills: [], writes: false }],
       planning: { plannedBy: "analyst", planFirst: false },
       config: {},
-      tools: names.map((name) => tool(name, name === "query-result" ? "safe-read" : "mutate-external")),
+      tools: names.map((name) => tool(name, name === "query-result" ? "read" : "external_send")),
     },
   };
 }
@@ -558,7 +557,7 @@ describe("✅ 数据工作台：改写必须预览和批准", () => {
   }, 30_000);
 
   it("**动结构的语句（DROP）：就算规则一路放行也拒，库里表还在**", async () => {
-    const w = await workbench({ rules: [...DATA_SOURCE_DEFAULT_RULES, { source: "user", effect: "allow", kinds: ["mutate-external"] }] });
+    const w = await workbench({ rules: [...DATA_SOURCE_DEFAULT_RULES, { source: "user", effect: "allow", kinds: ["exec", "external_send"] }] });
     const now = await w.runtime.readClock();
     const proposal = await prepareMutation(w.mutateDeps, { ref: w.source.ref, fingerprint: w.schema.fingerprint, statement: "DROP TABLE orders", params: [], maxRows: 1 }, now);
     expect(proposal.preview.shape).toBe("destructive");

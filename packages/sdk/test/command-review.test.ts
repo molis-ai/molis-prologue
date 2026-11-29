@@ -152,7 +152,7 @@ describe("公开系统工具待审命令审查", () => {
       preset: "local-agent",
       network: { model: true },
       posture: { sandbox: "workspace-write" },
-      rules: [{ source: "user", effect: "ask", kinds: ["mutate-external"] }],
+      rules: [{ source: "user", effect: "ask", kinds: ["exec", "external_send"] }],
     });
     const cred = await runtime.credentials.write({
       label: "k",
@@ -226,7 +226,7 @@ describe("公开系统工具待审命令审查", () => {
       preset: "local-agent",
       network: { model: true },
       posture: { sandbox: "workspace-write" },
-      rules: [{ source: "user", effect: "ask", kinds: ["mutate-external"] }],
+      rules: [{ source: "user", effect: "ask", kinds: ["exec", "external_send"] }],
     });
     const cred = await runtime.credentials.write({
       label: "k",

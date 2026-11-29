@@ -402,7 +402,7 @@ describe("公开 Runner：真等且能取消", () => {
       version: "1",
       description: "waits",
       parameters: { type: "object", properties: {}, additionalProperties: true },
-      effectKind: "mutate-local",
+      effectKind: "local_write",
       timeoutMs: 40,
       idempotency: "none",
     };
@@ -480,16 +480,10 @@ describe("AskUser 调用边界：钩子、复核、同名自定义", () => {
 
   function counting(inner: ToolRunner): { run: ToolRunner; calls: () => number } {
     let calls = 0;
-    const run: ToolRunner = Object.assign(
-      async (input: Parameters<ToolRunner>[0]) => {
+    const run: ToolRunner = async (input: Parameters<ToolRunner>[0]) => {
         calls += 1;
         return inner(input);
-      },
-      {
-        ...(inner.ownedTools === undefined ? {} : { ownedTools: inner.ownedTools }),
-        ...(inner.asksUser === true ? { asksUser: true as const } : {}),
-      },
-    );
+      };
     return { run, calls: () => calls };
   }
 
@@ -611,21 +605,22 @@ describe("AskUser 调用边界：钩子、复核、同名自定义", () => {
     await runtime.shutdown();
   });
 
-  it("未提供输入复核时零 Pending、执行器不跑，也不调用 Effect 复核", async () => {
+  it("没接输入复核的调用方（没有要复核的那一跑）照常开题，也不调用 Effect 复核", async () => {
     const { runtime, asker } = await ready();
     const counted = counting(asker);
-    let questions = 0;
-    const error = await failure(() => runtime.createToolInvoker().invoke({
+    let question: InputQuestion | undefined;
+    const result = runtime.createToolInvoker().invoke({
       request: { name: "ask-user", args: { why: "Choose source." } },
       run: counted.run,
       recheck: () => { throw new Error("Input is not an Effect"); },
-      now: { wallTimeMs: 1, monotonicMs: 1 },
-      onAwaitingInput: () => { questions += 1; },
-    }));
-    expect(error.code).toBe("TOOL_UNAVAILABLE");
-    expect(counted.calls()).toBe(0);
-    expect(questions).toBe(0);
+      now: await runtime.readClock(),
+      onAwaitingInput: (held) => { question = held; },
+    });
+    await waitFor(() => question !== undefined);
+    expect(counted.calls()).toBe(1);
     expect(runtime.effects.openEffects()).toEqual([]);
+    await runtime.effects.pendings.answer(question!.pendingRef, { kind: "text", text: "ok" }, await runtime.readClock());
+    await result;
     await runtime.shutdown();
   });
 
@@ -653,7 +648,7 @@ describe("AskUser 调用边界：钩子、复核、同名自定义", () => {
         await runtime.shutdown();
   });
 
-  it("未点名执行器：Host 撤回同样零执行", async () => {
+  it("换了执行器答 ask-user：照样是只读那一档，Host 撤回同样零执行", async () => {
     const { runtime } = await ready();
     let calls = 0;
     const now = await runtime.readClock();
@@ -664,7 +659,8 @@ describe("AskUser 调用边界：钩子、复核、同名自定义", () => {
           calls += 1;
           return "executor was invoked";
         },
-        recheck: () => false,
+        recheck: () => { throw new Error("Input is not an Effect"); },
+        recheckInput: () => false,
         now,
       }),
     );
@@ -685,7 +681,7 @@ describe("AskUser 调用边界：钩子、复核、同名自定义", () => {
         required: ["why"],
         additionalProperties: false,
       },
-      effectKind: "mutate-local",
+      effectKind: "local_write",
       timeoutMs: 1000,
       idempotency: "none",
     });
@@ -760,19 +756,18 @@ describe("AskUser 调用边界：钩子、复核、同名自定义", () => {
       version: "1",
       description: "owner gated",
       parameters: { type: "object", properties: {}, additionalProperties: true },
-      effectKind: "mutate-local",
+      effectKind: "local_write",
       timeoutMs: 1000,
       idempotency: "none",
-      gate: "owner",
+      subjectOf: () => undefined,
     });
     let gated = false;
-    const run: ToolRunner = Object.assign(
-      async ({ gate }: Parameters<ToolRunner>[0]) => {
+    const run: ToolRunner = async ({ gate }: Parameters<ToolRunner>[0]) => {
         gated = gate !== undefined;
         const now = await runtime.readClock();
         const effect = await runtime.effects.prepare(
           {
-            kind: "mutate-local",
+            kind: "local_write",
             subject: { what: "path", segments: ["a.ts"] },
             summary: "write",
             inputFingerprint: `own-floor-${now.monotonicMs}`,
@@ -783,9 +778,7 @@ describe("AskUser 调用边界：钩子、复核、同名自定义", () => {
         );
         await runtime.effects.dispatch(effect.ref, { recheck: () => true, run: async () => undefined });
         return "owned";
-      },
-      { ownedTools: ["own"] },
-    );
+      };
     const observed = await runtime.createToolInvoker().invoke({
       request: { name: "own", args: {} },
       run,

@@ -17,7 +17,7 @@ const runtime = await createRuntime({
   host,
   preset: "local-agent",
   network: { model: true, web: true, loopback: true },
-  posture: { sandbox: "read-only", approval: "untrusted", network: true },
+  posture: { sandbox: "read-only", network: true },
   rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
 });
 const credentialRef = (await runtime.credentials.write({ label: "scripted", secret: { plaintext: new TextEncoder().encode("synthetic") } })).ref;

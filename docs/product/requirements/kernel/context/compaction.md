@@ -73,7 +73,7 @@
 
 当前没有未补的 `必须`。
 
-**微压缩旧工具结果**（2026-09-30 落地）：每轮发出前把较旧的工具观察收成短标记（工具名、调用 id、原大小，**没有原文**），最近 `config.context.microCompaction.keepRecentTurns` 轮（默认 4）保留全文，小于 `minBytes`（默认 512 字节）的不收；**不调模型、不删事件账、不改循环里的历史**——只改送上线的那一份，`preserve` / `retained` 的记录不碰。它和摘要压缩叠加，不替代。证据 `context-micro-compaction.test.ts` / `.live.test.ts`。**只收能再调一次拿回来的观察**（2026-10-09，[`micro-compaction-receipts.md`](../../../../slices/micro-compaction-receipts.md)）：改世界那一笔的回执（非 `safe-read` 工具）与结果未知的那条拿不回来，标记上那句「需要就再调」对它等于「再做一遍」，所以原样留着。
+**微压缩旧工具结果**（2026-09-30 落地）：每轮发出前把较旧的工具观察收成短标记（工具名、调用 id、原大小，**没有原文**），最近 `config.context.microCompaction.keepRecentTurns` 轮（默认 4）保留全文，小于 `minBytes`（默认 512 字节）的不收；**不调模型、不删事件账、不改循环里的历史**——只改送上线的那一份，`preserve` / `retained` 的记录不碰。它和摘要压缩叠加，不替代。证据 `context-micro-compaction.test.ts` / `.live.test.ts`。**只收能再调一次拿回来的观察**（2026-10-09，[`micro-compaction-receipts.md`](../../../../slices/micro-compaction-receipts.md)）：改世界那一笔的回执（非 `read` 工具）与结果未知的那条拿不回来，标记上那句「需要就再调」对它等于「再做一遍」，所以原样留着。
 
 ## 当前用户原话与原文摘录
 

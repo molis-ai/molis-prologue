@@ -48,7 +48,7 @@ async function fixture(handler: (body: any, response: ServerResponse, turn: numb
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); if (!address || typeof address === "string") throw new Error("missing endpoint");
   const runtime = await createRuntime({ app: { appId: "prologue.app-surfaces", appVersion: "1.0.0" }, host: createNodeHost({ storageRoot: join(home, "store") }),
-    preset: "local-agent", network: { model: true, loopback: true }, posture: { sandbox: "workspace-write", approval: "untrusted" },
+    preset: "local-agent", network: { model: true, loopback: true }, posture: { sandbox: "workspace-write" },
     // What an App like Molis writes: looking is allowed, every action on a page stops for the person.
     ...(observationTtlMs === undefined ? {} : { surfaces: { limits: { observationTtlMs, maxObservationBytes: 1024 * 1024 } } }),
     // An "ask" on the whole surface would also cover looking (ask outranks allow), so the actions are named one by one.
@@ -222,7 +222,7 @@ it("a remembered approval for one site stops the asking there until it is forgot
     const page = createMemorySurface({ scope: "https://example.test" });
     f.runtime.surfaces.attach(page, { owner: session.ref });
     const site = { what: "surface" as const, scope: "https://example.test", action: "pointer" };
-    f.runtime.effects.remember({ source: "user", effect: "approved", match: site, why: "The person allowed clicking on this site." });
+    f.runtime.effects.remember({ source: "user", effect: "allow", standing: true, match: site, why: "The person allowed clicking on this site." });
     const first = watch((await f.runtime.startAgentRun({ session, workspace: "app", start: f.start(), agent: { idempotencyKey: "r1", mode: "build", toolNames: [...APP_MODE_SURFACE_TOOLS] } })).run);
     expect((await first.until("terminal")).type).toBe("completed");
     expect(first.events.some(event => event.type === "awaiting-approval")).toBe(false);

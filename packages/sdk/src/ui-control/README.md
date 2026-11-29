@@ -41,7 +41,7 @@
 
 **驱动说「现在不行」是一等的拒绝**：`driver-unavailable` / `person-present` / `screen-locked` / `outside-target`。`readiness()` 在拿字节之前、动手之前各问一次（观察时排在规则那道门后面，动手前那一次和另外几样核在一起；准备不问——一时的「锁着」不该盖掉一条长期的拒绝），答不上来按 `driver-unavailable` 办；驱动也能中途抛 `createSurfaceRefusal(reason, { partial })`——可能已落了一部分的那一笔进对账。回执上的 `refused` 是机器可读的理由；`surface-observe` / `surface-act` 给模型的话按理由各有一句怎么办，而且是一次失败，不是一次成功。
 
-**做了收不回的动作**：`assess(action)` 在进链之前问；说收不回的那一笔归 `mutate-external`，摘要里写着收不回；判不出来（抛了、答得不成形）按收不回办。
+**做了收不回的动作**：`assess(action)` 在进链之前问；说收不回的那一笔归 `external_send`，摘要里写着收不回；判不出来（抛了、答得不成形）按收不回办。
 
 第三样那个身份**记在册子里，不在交给 App 的观察记录上**：原文是驱动报回来的，浏览器里就是完整 URL，`?token=` 常待在那儿——和 `redactSurfaceError` 挡的是同一个来源同一个字符串，一册之内不该只关一扇门。比对仍然**照原文**：脱敏之后再比，`?page=1` 和 `?page=2` 会算成同一页。
 

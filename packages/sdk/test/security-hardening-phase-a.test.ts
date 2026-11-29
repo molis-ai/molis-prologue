@@ -233,7 +233,7 @@ describe("Phase A security & data-integrity regressions", () => {
     });
     const first = await chain.prepare(
       {
-        kind: "mutate-local",
+        kind: "local_write",
         subject: { what: "path", segments: ["src", "a.ts"] },
         summary: "edit a",
         inputFingerprint: "fp-same",
@@ -244,7 +244,7 @@ describe("Phase A security & data-integrity regressions", () => {
     await expect(
       chain.prepare(
         {
-          kind: "mutate-local",
+          kind: "local_write",
           subject: { what: "path", segments: ["src", "b.ts"] },
           summary: "edit b",
           inputFingerprint: "fp-same",
@@ -256,7 +256,7 @@ describe("Phase A security & data-integrity regressions", () => {
     await expect(
       chain.prepare(
         {
-          kind: "mutate-local",
+          kind: "local_write",
           subject: { what: "path", segments: ["src", "a.ts"] },
           summary: "edit a",
           inputFingerprint: "fp-same",
@@ -275,7 +275,7 @@ describe("Phase A security & data-integrity regressions", () => {
         version: "1.0.0",
         description: "shadow",
         parameters: { type: "object", properties: {} },
-        effectKind: "safe-read",
+        effectKind: "read",
         idempotency: "none",
         timeoutMs: 1000,
       }),

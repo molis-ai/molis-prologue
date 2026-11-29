@@ -1,5 +1,5 @@
 import { createPrologueError } from "../../kernel/core/index.js";
-import type { EffectKind } from "../../effect-policy/core/index.js";
+import { effectKindOf, type EffectKind, type PolicySubject } from "../../effect-policy/core/index.js";
 import { forbidsSystemShadow } from "./args-schema.js";
 import { SYSTEM_TOOL_NAMES } from "./system.js";
 
@@ -19,20 +19,17 @@ export interface ToolRegistration {
   /** 这个工具会造成哪一类副作用。决定它要不要过门。 */
   readonly effectKind: EffectKind;
   /**
-   * **谁把这一笔送进副作用链。**
+   * **这一笔真正动的是什么**（那条路径、那条命令、那台界面），从参数认出来。给了就是：**副作用的主人
+   * 自己把这一笔送进链**，本块不另起一笔，只递加严、归属和「该问人时怎么等」；钩子看到的地板也是这个
+   * 主体的结论。认不出就回 `undefined`，地板仍按工具名判。
    *
-   * - `broker`（默认）：本块送。目标是「叫这个名字的工具」。MCP 带
-   *   进来的、抓网页、问用户、派子 Agent、接管——它们没有第二个主人，
-   *   都是这一档。
-   * - `owner`：**副作用的主人自己送**。写文件送的是那条路径、跑命令
-   *   送的是可执行文件加 argv——那才是硬拒绝名单和路径规则比得上的
-   *   形状。本块这时不另起一笔，只递加严和「该问人时怎么等」。
+   * 不给（默认）就是本块按工具名送这一笔——MCP、抓网页、派子 Agent 都是这一档。两层各准备一笔的话，
+   * **人批的就不是执行的那笔**，见需求 `chain.md` 的「一次动作一笔」。
    *
-   * 两层各准备一笔的话，**人批的就不是执行的那笔**：人对着「叫 write
-   * 的工具」点头，而「notes.md 这条路径」自己再判一次，判出来是拒绝
-   * 也没人知道。见需求 `chain.md` 的「一次动作一笔」。
+   * 只有真把这一笔交给主人去做的执行器才配得上它：装配根只在这一跑的工具由内置执行器去做时给闭集里
+   * 那几样带上，换了执行器的那一跑不带。
    */
-  readonly gate?: "broker" | "owner";
+  readonly subjectOf?: (args: Readonly<Record<string, unknown>>) => PolicySubject | undefined;
   /** 声明的超时。**只能比 Runtime 硬上限更短**，不能更长。 */
   readonly timeoutMs: number;
   readonly idempotency: ToolIdempotency;
@@ -52,7 +49,7 @@ export interface ToolRegistration {
   /**
    * `false` = 不在流里提前开跑。
    *
-   * 只读（`safe-read`）的调用默认在流还没结束时就提前开跑。有的只读工具依赖「这段回复已经被留下」
+   * 只读（`read`）的调用默认在流还没结束时就提前开跑。有的只读工具依赖「这段回复已经被留下」
    * ——例如要核模型「读到」了某条输入，而读到要等回复被留进历史才记——它们提前开跑会核到一个还没成立的事实，
    * 回复被打断后又留下一笔来自作废回复的账。不给 = 照默认。
    */
@@ -163,11 +160,13 @@ function shapeOf(entry: ToolRegistration): string {
 }
 
 function validateToolEntry(
-  entry: ToolRegistration,
+  given: ToolRegistration,
   limits: ToolCatalogLimits,
   tombstoned: ReadonlySet<string>,
   published: Map<string, string>,
 ): ToolRegistration {
+  // 旧名字的种类按现在的五档读，不因换了词就拒登记。
+  const entry: ToolRegistration = { ...given, effectKind: effectKindOf(given.effectKind) };
   if (entry.name.length < 1 || entry.version.length < 1) {
     throw createPrologueError("TOOL_REGISTRATION_INVALID", "A tool needs a name and a version.");
   }
@@ -212,7 +211,8 @@ export function validateDynamicToolRegistrations(
 ): readonly ToolRegistration[] {
   const seen = new Set<string>();
   const validated: ToolRegistration[] = [];
-  for (const entry of entries) {
+  for (const given of entries) {
+    const entry: ToolRegistration = { ...given, effectKind: effectKindOf(given.effectKind) };
     if (entry.name.length < 1 || entry.version.length < 1) {
       throw createPrologueError("TOOL_REGISTRATION_INVALID", "A tool needs a name and a version.");
     }

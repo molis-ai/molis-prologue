@@ -147,7 +147,7 @@ import {
   type AgentLoop,
   type Guardrail,
   type AgentControl,
-  type AgentMode,
+  type KnownModeName,
   type AgentStartInput,
 } from "../../agent/core/index.js";
 import type { SubagentRunOptions } from "../../agent/core/index.js";
@@ -159,11 +159,11 @@ import type {
   PendingAnswer,
   PendingAnswerOptions,
   EffectChain,
-  PermissionMode,
+  ApprovalPolicy,
+  ApprovalStance,
   PolicyRule,
   Posture,
   PostureInput,
-  PosturePresetName,
   SandboxPosture,
   PolicySnapshot,
 } from "../../effect-policy/core/index.js";
@@ -701,11 +701,12 @@ export interface Runtime {
   createSystemToolRunner(rootRef: ExactRef<"authorized-root">): ToolRunner;
   /**
    * 在某一份授权根上准备和应用改动。**写入和命令一律走副作用链**；
-   * `plan` 模式下两者次数都为零。
+   * `read-only` 模式下写入次数为零，命令只跑点名的只读那几条。
    */
   createMutator(input: {
     readonly rootRef: ExactRef<"authorized-root">;
-    readonly mode?: AgentMode;
+    /** 不给就是 `read-only`（别名 `plan`）。 */
+    readonly mode?: KnownModeName;
     /**
      * 改已有文件前要求先读过当前这一版。
      *
@@ -834,8 +835,10 @@ export interface Runtime {
      */
     readonly evidence: EvidenceLedger;
   }>;
-  /** 这次冻住的两轴档位：沙箱能到哪、问不问人、有没有网。 */
+  /** 这次冻住的沙箱档位：能到哪、有没有网。 */
   readonly posture: Posture;
+  /** 这次冻住的审批档。 */
+  readonly approval: ApprovalStance;
   /**
    * 按引用取回一份权限快照。**取不到就是取不到**，不返回一份空的
    * ——一份空快照看起来像「当时什么都没批」，而实际上是记录丢了。
@@ -1170,28 +1173,20 @@ export interface CreateRuntimeInput {
    */
   readonly preset?: RuntimePreset;
   /**
-   * 两轴档位。默认保守：只读 + 几乎都问 + 无网。
-   * `never` 叠在非全开沙箱下是非法组合，创建失败。
+   * 沙箱档位（目录能力这一根轴）。默认只读、无网。和「问不问人」互不牵制。
    */
   readonly posture?: PostureInput;
   /**
-   * 姿态预设的名字。人在界面上点的是「严格 / 自动 / 危险」。
-   *
-   * 它展开成**已有的**沙箱档 × 审批档 × 权限模式，然后照原路走
-   * ——不另建一套计算器。`posture` 和 `permissionMode` 给了就**盖掉
-   * 展开出来的那一份**：名字是起点，不是天花板。
+   * 策略规则。不给也能跑：同一作用域里读和本机写默认放行，跑命令跟审批档，往外送和破坏默认问；
+   * 硬拒绝表与地板始终生效。
    */
-  readonly posturePreset?: PosturePresetName;
-  /** 策略规则。默认拒绝——不给规则就什么改世界的事都做不了。 */
   readonly rules?: readonly PolicyRule[];
   /**
-   * 权限模式。**架在姿态之上**：姿态管能不能逃出去，模式管这一批用不
-   * 用再问。不给就没有模式——只有 `rules` 说了算。
-   *
-   * 展开成规则和 `rules` 一起过同一个求值器，所以组织和项目的地板照样
-   * 盖得住它。
+   * 唯一一套审批配置：`tier`（`ask-all` / `ask-external` / `auto`，默认 `ask-external`）加可选的
+   * `allow` / `deny` 名单与 `neverPrompt`。名单展开成规则和 `rules` 一起过同一个求值器，所以组织和项目
+   * 的地板照样盖得住它。
    */
-  readonly permissionMode?: PermissionMode;
+  readonly approvalPolicy?: ApprovalPolicy;
   /**
    * 按模块分组的配置。**这是 App 的显式配置**，盖得住场景包和模块默认。
    *

@@ -52,7 +52,7 @@ describe("每轮工具批次跑完发 turn-changes", () => {
       preset: "local-agent",
       network: { model: true },
       posture: { sandbox: "workspace-write" },
-      rules: [{ source: "user", effect: "allow", kinds: ["mutate-local", "mutate-external"] }],
+      rules: [{ source: "user", effect: "allow", kinds: ["local_write", "exec", "external_send"] }],
     });
     const grant = await runtime.workspace.authorize({ path: "/project" });
     const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });

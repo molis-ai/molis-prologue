@@ -165,7 +165,7 @@ describe("一跑结束，它留下的等待跟着关", () => {
     // 代码在这一跑里替它开的一笔审批（像脚本或配方步骤留下的那样），没有活的等待者。
     const inner = await runtime.effects.prepare(
       {
-        kind: "mutate-local",
+        kind: "local_write",
         subject: { what: "tool", name: "inner-step", input: "{}" },
         summary: "inner step",
         inputFingerprint: "inner-step",

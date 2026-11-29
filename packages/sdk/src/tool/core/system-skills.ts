@@ -31,7 +31,7 @@ export const SKILL_TOOL_BLUEPRINTS: readonly SkillBlueprint[] = [
       additionalProperties: false,
     },
     // 只读目录：不出网、不碰盘、不展开正文。
-    effectKind: "safe-read",
+    effectKind: "read",
     needs: "agent",
   },
   {
@@ -48,7 +48,7 @@ export const SKILL_TOOL_BLUEPRINTS: readonly SkillBlueprint[] = [
       required: ["skill"],
       additionalProperties: false,
     },
-    effectKind: "safe-read",
+    effectKind: "read",
     needs: "agent",
   },
 ];

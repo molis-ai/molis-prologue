@@ -5,38 +5,15 @@ import { stricter, type PolicyDecision, type PolicyOutcome } from "./rules.js";
 import type { StoredEffectRecord, StoredPolicy } from "./stored-policy.js";
 
 const STRICTNESS: Record<PolicyOutcome, number> = { allow: 0, ask: 1, deny: 2 };
-const OWNER_TOOL_ASK = new WeakSet<object>();
-
-/** Private handoff: an explicit outer `{ what: "tool" }` rule matched `ask` for an owner-gated tool. */
-export function markOwnerToolAsk(target: object): void {
-  OWNER_TOOL_ASK.add(target);
-}
-
-/** Forward the private outer-tool `ask` mark across internal gate/proposal wrappers. */
-export function carryOwnerToolAsk<T extends object>(from: object | undefined, to: T): T {
-  if (from !== undefined && OWNER_TOOL_ASK.has(from)) OWNER_TOOL_ASK.add(to);
-  return to;
-}
 
 /**
- * Final policy merge at `EffectChain.prepare`: `restrict` is strictly monotonic against `ruled.outcome`
- * and respects `posture.approval === "never"`. Only an unforgeable owner-gated tool-rule `ask` handoff
- * may ask when the inner `path`/`command` layer had no rule at all (`default-deny`), never when any
- * explicit deny (`hard-deny` / `floor-deny` / `rule-deny` / `posture-never-denies`) applies.
+ * Final policy merge at `EffectChain.prepare`: `restrict` only ever tightens `ruled.outcome`
+ * (a `neverPrompt` runtime has already turned an `ask` restriction into `deny`).
  */
 export function resolvePreparedDecision(
   ruled: PolicyDecision,
   effectiveSaid: PolicyOutcome | undefined,
-  proposal: EffectProposal,
 ): PolicyDecision {
-  if (
-    ruled.reason === "default-deny" &&
-    effectiveSaid === "ask" &&
-    (proposal.subject.what === "path" || proposal.subject.what === "command") &&
-    OWNER_TOOL_ASK.has(proposal)
-  ) {
-    return { ...ruled, outcome: "ask", reason: "hook-restricted" };
-  }
   const merged = stricter(ruled.outcome, effectiveSaid);
   return merged === undefined || merged === ruled.outcome
     ? ruled

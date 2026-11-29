@@ -518,7 +518,7 @@ describe("会话编排面这一槽换得掉", () => {
        * 这里要验的是**门过了之后仍然没人干活**——不放行的话这一笔会停
        * 在策略上，槽这一层根本没走到。
        */
-      rules: [{ source: "user", effect: "allow", kinds: ["mutate-external"] }],
+      rules: [{ source: "user", effect: "allow", kinds: ["exec", "external_send"] }],
       slots: { collaboration: { implementation: "mine", version: "1", disabled: true } },
     });
     // 关着的那一槽仍说得出本来由谁实现——不然人不知道打开会得到什么。

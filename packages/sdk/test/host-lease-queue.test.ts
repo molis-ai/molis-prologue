@@ -119,7 +119,7 @@ describe("补丁那一侧接上了排队", () => {
       preset: "local-agent",
       network: { model: true },
       posture: { sandbox: "workspace-write" },
-      rules: [{ source: "user", effect: "allow", kinds: ["mutate-local"] }],
+      rules: [{ source: "user", effect: "allow", kinds: ["local_write"] }],
       ...(input.leaseWaitMs === undefined ? {} : { config: { workspace: { leaseWaitMs: input.leaseWaitMs } } }),
     });
     const grant = await runtime.workspace.authorize({ path: "/project" });

@@ -178,7 +178,7 @@ describe("派出等待与取消：真实 Node 文件", () => {
     const runs = { count: 0 };
     const effect = await runtime.effects.prepare(
       {
-        kind: "mutate-local",
+        kind: "local_write",
         subject: { what: "path", segments: ["draft.txt"] },
         summary: "write draft",
         inputFingerprint: "fp-live-recheck-cancel",
@@ -224,7 +224,7 @@ describe("派出等待与取消：真实 Node 文件", () => {
     const runs = { count: 0 };
     const effect = await runtime.effects.prepare(
       {
-        kind: "mutate-local",
+        kind: "local_write",
         subject: { what: "path", segments: ["draft.txt"] },
         summary: "write draft",
         inputFingerprint: "fp-live-compete",
@@ -286,7 +286,7 @@ describe("派出等待与取消：真实 Node 文件", () => {
     const knownRuns = { count: 0 };
     const known = await runtime.effects.prepare(
       {
-        kind: "mutate-local",
+        kind: "local_write",
         subject: { what: "path", segments: ["known.txt"] },
         summary: "write known",
         inputFingerprint: "fp-live-open-none",
@@ -312,7 +312,7 @@ describe("派出等待与取消：真实 Node 文件", () => {
     const unknownRuns = { count: 0 };
     const unknown = await runtime.effects.prepare(
       {
-        kind: "mutate-local",
+        kind: "local_write",
         subject: { what: "path", segments: ["unknown.txt"] },
         summary: "write unknown",
         inputFingerprint: "fp-live-open-unknown",
@@ -348,7 +348,7 @@ describe("派出等待与取消：真实 Node 文件", () => {
     const hiddenRuns = { count: 0 };
     const hidden = await runtime.effects.prepare(
       {
-        kind: "mutate-local",
+        kind: "local_write",
         subject: { what: "path", segments: ["hidden.txt"] },
         summary: "write hidden",
         inputFingerprint: "fp-live-open-inspect-down",
@@ -382,7 +382,7 @@ describe("派出等待与取消：真实 Node 文件", () => {
     const doneRuns = { count: 0 };
     const done = await runtime.effects.prepare(
       {
-        kind: "mutate-local",
+        kind: "local_write",
         subject: { what: "path", segments: ["done.txt"] },
         summary: "complete write",
         inputFingerprint: "fp-live-completed",
@@ -402,7 +402,7 @@ describe("派出等待与取消：真实 Node 文件", () => {
     const failRuns = { count: 0 };
     const failedEffect = await runtime.effects.prepare(
       {
-        kind: "mutate-local",
+        kind: "local_write",
         subject: { what: "path", segments: ["fail.txt"] },
         summary: "fail after write",
         inputFingerprint: "fp-live-failed",
@@ -429,7 +429,7 @@ describe("派出等待与取消：真实 Node 文件", () => {
     const unknownRuns = { count: 0 };
     const unknownEffect = await runtime.effects.prepare(
       {
-        kind: "mutate-local",
+        kind: "local_write",
         subject: { what: "path", segments: ["unknown.txt"] },
         summary: "unknown after write",
         inputFingerprint: "fp-live-reconcile",

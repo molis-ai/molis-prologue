@@ -40,7 +40,6 @@ export {
 } from "./delivery/api/index.js";
 export {
   dryRun,
-  isPlanPosture,
 } from "./effect-policy/api/index.js";
 export {
   DEFAULT_HOOK_TIMEOUT_MS,

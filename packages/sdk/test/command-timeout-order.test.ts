@@ -196,7 +196,7 @@ writeFileSync('late.txt', '1');
       preset: "local-agent",
       network: { model: true },
       posture: { sandbox: "workspace-write" },
-      rules: [{ source: "user", effect: "allow", kinds: ["mutate-external"] }],
+      rules: [{ source: "user", effect: "allow", kinds: ["exec", "external_send"] }],
     });
     const cred = await runtime.credentials.write({
       label: "k",

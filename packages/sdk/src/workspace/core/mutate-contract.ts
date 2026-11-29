@@ -9,7 +9,7 @@ import type { ObservationLog, UnifiedDiff } from "./patch.js";
 import type { SecretScanner } from "./secrets.js";
 import type { RewindReview, WorkspaceRewindReceipt } from "./checkpoint.js";
 import type { WORKSPACE_COMMAND_KIND, WORKSPACE_COMMAND_RECEIPT_KIND } from "./resource-kinds.js";
-import type { ClockReading, ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, type ClockReading, type ExactRef } from "../../kernel/core/index.js";
 import type {
   BackgroundOutput,
   CheckpointSummary,
@@ -35,6 +35,29 @@ export interface MutationLimits {
   readonly mode: string;
   readonly mayMutateFiles: boolean;
   readonly mayRunCommands: boolean;
+  /** 只许跑点名的这几条（只读模式的只读命令）。不给 = 模式这一层不额外限制。 */
+  readonly diagnosticCommands?: readonly string[] | undefined;
+}
+
+/** 只读模式只跑点名的只读命令：目录只读拦的是写，不拦看。没点名就当场拒，零派出。 */
+export function assertNamedCommand(limits: MutationLimits, command: string): void {
+  if (isNamedCommand(limits.diagnosticCommands, command)) return;
+  throw createPrologueError(
+    "COMMAND_DENIED",
+    `The "${limits.mode}" mode only runs named read-only commands: ${limits.diagnosticCommands?.join(", ") ?? ""}.`,
+  );
+}
+
+/**
+ * 一条命令是不是名单里点名的那几条之一。
+ *
+ * 比的是**开头**：`git status --short` 算 `git status` 那一条。整条精确匹配的话，多带了参数的只读命令就跑
+ * 不了；按子串比又会让 `rm -rf /` 后面缀一句 `git status` 混过去。
+ */
+export function isNamedCommand(named: readonly string[] | undefined, command: string): boolean {
+  if (named === undefined) return true;
+  const normalized = command.trim().replace(/\s+/g, " ");
+  return named.some((one) => normalized === one || normalized.startsWith(`${one} `));
 }
 
 /**

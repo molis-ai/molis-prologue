@@ -226,6 +226,7 @@ type AgentStartScope = Pick<
     | "input"
     | "assembled"
     | "posture"
+    | "approval"
     | "rules"
     | "runtimeConfig"
     | "guardrails"
@@ -594,6 +595,7 @@ async function startAgentRunHere(
   const policySnapshot = freezePolicy({
     rules: scope.rules,
     posture: { ...posture, sandbox: frozen.sandbox },
+    approval: scope.approval,
     takenAtMs: (await scope.runtime.readClock()).wallTimeMs,
     mintRef: (id) => mintRef("policy-snapshot", id),
   });

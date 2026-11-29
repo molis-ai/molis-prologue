@@ -13,7 +13,7 @@ const ENTRY: ToolRegistration = {
   version: "1",
   description: "a custom tool",
   parameters: { type: "object", properties: {}, additionalProperties: false },
-  effectKind: "safe-read",
+  effectKind: "read",
   timeoutMs: 1000,
   idempotency: "pure",
 };
@@ -157,7 +157,7 @@ describe("版本号不能复用成另一条定义", () => {
     for (const changed of [
       { description: "different" },
       { timeoutMs: 999 },
-      { effectKind: "mutate-local" as const },
+      { effectKind: "local_write" as const },
       { parameters: { type: "object", properties: { x: { type: "string" } } } },
     ]) {
       const error = failure(() => catalog.update({ ...ENTRY, ...changed }));
@@ -240,7 +240,7 @@ describe("Run 用的是冻住那一份", () => {
       posture: { sandbox: "workspace-write" },
       rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
     });
-    runtime.tools.register({ ...ENTRY, name: "app-tool", effectKind: "mutate-local" });
+    runtime.tools.register({ ...ENTRY, name: "app-tool", effectKind: "local_write" });
 
     const invoker = runtime.createToolInvoker();
     // 建好之后再停用。拿活目录的话，下面这一调就会说「没这个工具」。

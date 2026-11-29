@@ -156,7 +156,7 @@ describe("有限配方真的跑起来", () => {
       tools: ["read", "write"],
       rules: [
         { source: "user", effect: "allow", match: { what: "tool" } },
-        { source: "user", effect: "ask", kinds: ["mutate-local"] },
+        { source: "user", effect: "ask", kinds: ["local_write"] },
       ],
       approve: "allow",
     });
@@ -175,7 +175,7 @@ describe("有限配方真的跑起来", () => {
         version: "1",
         description: "Look up one order.",
         parameters: { type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false },
-        effectKind: "safe-read",
+        effectKind: "read",
         timeoutMs: 5_000,
         idempotency: "pure",
       },

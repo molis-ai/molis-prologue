@@ -92,7 +92,7 @@ function oneToolPack(input: {
           version: "1",
           description: "session-owned executor probe",
           parameters: { type: "object", properties: {}, required: [], additionalProperties: false },
-          effectKind: input.effectKind ?? "safe-read",
+          effectKind: input.effectKind ?? "read",
           timeoutMs: 1_000,
           idempotency: "pure",
         },

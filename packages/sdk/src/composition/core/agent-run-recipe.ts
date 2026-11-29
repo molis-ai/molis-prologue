@@ -455,8 +455,12 @@ export function bindAgentTools(
    * 被记成父深度 + 1。并发名额仍是 Runtime 那一份。
    */
   const lineageDepth = subagentLineage.get(session.ref.id) ?? 0;
-  const scoped = grants === undefined || rootRef === undefined ? undefined : bindAgentEffects({
-    effects, grants, session: session.ref, root: Object.freeze({ ...rootRef }), runId: () => runCells.currentRunId, scopes: effectScopes,
+  // 这一跑有 App 授的权，或模式读回来要盖成 `ask-all`（旧的 `ask`），才包一层只属于这一跑的作用域。
+  const approvalTier = frozen.limits.approvalTier;
+  const scoped = (grants === undefined && approvalTier === undefined) || rootRef === undefined ? undefined : bindAgentEffects({
+    effects, grants: grants ?? { toolNames: [], paths: [] }, session: session.ref, root: Object.freeze({ ...rootRef }),
+    runId: () => runCells.currentRunId, scopes: effectScopes,
+    ...(approvalTier === undefined ? {} : { approvalTier }),
   });
   const runEffects = scoped?.effects ?? effects;
   const mutator = rootRef === undefined ? undefined : makeMutator({

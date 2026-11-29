@@ -306,7 +306,7 @@ describe("包说的「先不先计划」生效", () => {
       posture: { sandbox: "workspace-write" },
       rules: [
         { source: "user", effect: "allow", match: { what: "tool" } },
-        { source: "user", effect: "allow", kinds: ["mutate-local"] },
+        { source: "user", effect: "allow", kinds: ["local_write"] },
       ] as NonNullable<Parameters<typeof createRuntime>[0]["rules"]>,
     });
     const cred = await runtime.credentials.write({
@@ -349,7 +349,7 @@ describe("包说的「先不先计划」生效", () => {
 
   it("**`planFirst: true` 时不点名就是计划态：那一笔写不成**", async () => {
     // plan 那一档 `mayMutateFiles` 是 false，而且**理由说得出来**。
-    expect((await runWith(true)).join("\n")).toContain('The "plan" mode may not change files');
+    expect((await runWith(true)).join("\n")).toContain('The "read-only" mode may not change files');
   }, 30_000);
 
   it("**点了名的照点的算**——包配的是默认，不是天花板", async () => {
@@ -358,7 +358,7 @@ describe("包说的「先不先计划」生效", () => {
      * 配的是「不点名时用哪一档」，不是「只能用哪一档」。反过来的话，一个
      * 想先想清楚的人会被他装的包剥夺这个选择。
      */
-    expect((await runWith(false, "plan")).join("\n")).toContain('The "plan" mode may not change files');
+    expect((await runWith(false, "plan")).join("\n")).toContain('The "read-only" mode may not change files');
   }, 30_000);
 
   it("**`planFirst: false` 时不点名就是建造态：真的落盘了**", async () => {

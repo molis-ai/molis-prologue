@@ -65,7 +65,6 @@ export function wireToolRunner(
     | "history"
     | "noWorkspace"
     | "appMode"
-    | "rootless"
     | "installed"
     | "dynamicTools"
     | "config"
@@ -95,7 +94,7 @@ export function wireToolRunner(
     background, waits, lineageOf, characters, tools, sessionDeps, sharedSystemToolDeps,
   } = scope;
   const {
-    rootRef, session, start, runTool, history, noWorkspace, appMode, rootless, installed, dynamicTools, config,
+    rootRef, session, start, runTool, history, noWorkspace, appMode, installed, dynamicTools, config,
     skillSnapshot, frozenWorkspaces, frozen, lineageDepth, mutator, ceilingTools, available,
     splitSpecs, promptMessages, packFor, assembledContext, splitPack, control,
     evidence, todo, invoker, dispatchChild,
@@ -355,8 +354,8 @@ export function wireToolRunner(
       dispatchSubagent: dispatchChild(),
       /**
        * 编排入口。**每一个都委托给已有主人**——这一层不另存一份
-       * 消息账。操作别人的 Session 要经策略，所以这些工具的
-       * `effectKind` 是 `mutate-external`，它们走的是同一道门。
+       * 消息账。它们和别的工具从同一个调用器进来、过同一道门；种类按真实
+       * 副作用定（建会话、分叉是只读，发消息、归档是本机写）。
        *
        * **App 换得掉，也关得掉。** 关掉这一槽时不回落到内置：那样
        * 「已关闭」就是一句谎话——回执说 `disabled`，而那七个编排
@@ -509,19 +508,14 @@ export function wireToolRunner(
    * 第二条链**：调用照旧从 `invoker.invoke` 进来，过同一道门、记
    * 同一本账，这里换的只是「最后谁干活」。
    */
-  /**
-   * 让位到哪一级，`ownedTools` / `asksUser` 就跟哪一级。
+  /*
+   * 「谁把副作用交给主人」由调用器的登记说（`subjectOf`）：只有内置执行器答这一跑的工具时，装配根才给
+   * 闭集里有主人的那几样带上它（见 `agent-run-collaborators.ts`）。换执行器换的是「怎么执行」，不是
+   * 「要不要过门」。
    *
-   * 「谁把副作用交给主人」只有真正动手的那一位说得清。转发时把这
-   * 句话丢掉的话，换执行器就等于把门也换掉了——而换执行器换的是
-   * 「怎么执行」，不是「要不要过门」。包贡献的工具不在这行里：
-   * 闭集里那三样有主人的名字轮不到它们答。内置提问者同样：丢掉
-   * `asksUser` 会把普通提问重新变成一笔虚构 Effect。
+   * An App-tools run never reaches the Runtime-wide executor slot: that one may be bound to a workspace. Its pack
+   * tools go to this Session's own executors and everything else to the root-free built-in runner.
    */
-  // An App-tools run never reaches the Runtime-wide executor slot: that one may be bound to a workspace. Its pack
-  // tools go to this Session's own executors and everything else to the root-free built-in runner.
-  const handsOff = rootless ? builtinRunner : runTool ?? runtimeToolRunner ?? builtinRunner;
-
   const handOff: ToolRunner = async (callInput) => {
     if (noWorkspace) return builtinRunner(callInput);
     if (!appMode && runTool !== undefined) return runTool(callInput);
@@ -551,11 +545,7 @@ export function wireToolRunner(
     }
     return runner(callInput);
   };
-  const executor: ToolRunner = Object.assign(
-    handOff,
-    handsOff.ownedTools === undefined ? {} : { ownedTools: handsOff.ownedTools },
-    handsOff.asksUser === true ? { asksUser: true as const } : {},
-  );
+  const executor: ToolRunner = handOff;
 
   const packed = {
     ...start,

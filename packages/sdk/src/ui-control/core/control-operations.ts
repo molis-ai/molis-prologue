@@ -1,4 +1,4 @@
-import { alwaysDenies, assertScope, isUncertainPolicyCommit, type EffectKind, type EffectOrigin, type PolicyOutcome } from "../../effect-policy/core/index.js";
+import { alwaysDenies, assertScope, isUncertainPolicyCommit, stricter, tightening, type EffectKind, type EffectOrigin, type PolicyOutcome } from "../../effect-policy/core/index.js";
 import { createPrologueError, mintRef } from "../../kernel/core/index.js";
 import {
   actPicture, assertActionShape, assessmentOf, createSurfaceRefusal, DEFAULT_UI_LIMITS,
@@ -42,12 +42,12 @@ export async function observeSurface(state: SurfaceState, deps: UiControlDeps, {
   const expected = state.expected(target, epoch, identity, scope, assertNotCancelled);
   // **看也要过规则——「看得见」和「动得了」是两根轴。**
   const ruled = deps.chain.evaluate({
-    kind: "safe-read",
+    kind: "read",
     subject: { what: "surface", surface: target.surface.kind, scope, action: "observe" },
     summary: `Look at this ${target.surface.kind}.`,
     inputFingerprint: `ui-observe:${scope}:${kind}`,
   });
-  if (ruled.reason !== "default-deny" && ruled.outcome !== "allow") {
+  if (ruled.outcome !== "allow") {
     throw createPrologueError(
       "UI_OBSERVATION_DENIED",
       ruled.outcome === "ask"
@@ -132,9 +132,8 @@ function resolveNavigateRestriction(
     inputFingerprint,
     ...(origin === undefined ? {} : { origin }),
   });
-  if (decision.outcome === "deny") return "deny";
-  if (decision.outcome === "ask") return "ask";
-  return restrict;
+  // 只递目的地那边真正的收紧（显式规则、地板）；按档该问不算收紧，眼前这一笔会按同一档再判。
+  return stricter(restrict, tightening(decision));
 }
 
 export async function prepareSurface(state: SurfaceState, deps: UiControlDeps, { observationRef, action, now, nowMs, gate, clockMs, cancelled }: Parameters<UiControl["prepare"]>[0]): Promise<UiProposal> {
@@ -187,7 +186,7 @@ export async function prepareSurface(state: SurfaceState, deps: UiControlDeps, {
    * 钥匙串」就再也说不出来了。能不能用在拿字节之前和动手之前问，那两处才碰屏幕。
    */
   /*
-   * **做了收不回吗——在进链之前问。** 说收不回的那一笔归 `mutate-external`：一条「这个应用
+   * **做了收不回吗——在进链之前问。** 说收不回的那一笔归 `external_send`：一条「这个应用
    * 里本机改动都不用问」的批准，写的人想的是「可以帮我改改草稿」，不是「可以替我发出去」。
    */
   assertCurrent(seen.target, seen.epoch);
@@ -196,7 +195,7 @@ export async function prepareSurface(state: SurfaceState, deps: UiControlDeps, {
   const label = labelOf(action);
   const scope = action.what === "app" ? action.app : seen.scope;
   const fingerprint = `ui:${seen.observation.ref.id}:${label}${action.what === "text" ? `:${action.body.id}` : ""}`;
-  const kind = assessed.irreversible ? "mutate-external" : kindOf(action);
+  const kind = assessed.irreversible ? "external_send" : kindOf(action);
   const summary = assessed.irreversible
     ? `On this ${seen.target.surface.kind}: ${label}. IRREVERSIBLE${assessed.why === undefined ? "" : ` (${assessed.why})`}: this cannot be undone.`
     : `On this ${seen.target.surface.kind}: ${label}.`;

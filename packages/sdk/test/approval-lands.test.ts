@@ -39,7 +39,7 @@ function terminal(seen: readonly ModelEvent[]): ModelEvent | undefined {
 async function approving(input: {
   readonly turns: readonly { readonly frames: readonly string[] }[];
   readonly rules?: readonly PolicyRule[];
-  readonly permissionMode?: { readonly mode: "ask-always" };
+  readonly approvalPolicy?: { readonly tier: "ask-all" };
   readonly answer?: "allow" | "deny";
   readonly commands?: Readonly<Record<string, { readonly exitCode?: number; readonly stdout?: string }>>;
 }) {
@@ -56,7 +56,7 @@ async function approving(input: {
     network: { model: true },
     posture: { sandbox: "workspace-write" },
     ...(input.rules === undefined ? {} : { rules: input.rules }),
-    ...(input.permissionMode === undefined ? {} : { permissionMode: input.permissionMode }),
+    ...(input.approvalPolicy === undefined ? {} : { approvalPolicy: input.approvalPolicy }),
   });
   const cred = await runtime.credentials.write({
     label: "k",
@@ -144,7 +144,7 @@ describe("批准之后那一笔真的落地", () => {
      */
     const it_ = await approving({
       // 「一律问」下两层都会想问，孤儿那一笔才露得出来。
-      permissionMode: { mode: "ask-always" },
+      approvalPolicy: { tier: "ask-all" },
       turns: [
         callTool("c1", "read", { path: "notes.md" }),
         callTool("c2", "write", { path: "notes.md", text: "after\n" }),
@@ -181,7 +181,7 @@ describe("批准之后那一笔真的落地", () => {
      * 硬拒绝名单比的正是这个形状。
      */
     const it_ = await approving({
-      permissionMode: { mode: "ask-always" },
+      approvalPolicy: { tier: "ask-all" },
       commands: { echo: { exitCode: 0, stdout: "hi" } },
       turns: [callTool("c1", "run-command", { executable: "echo", argv: ["hi"] }), say("done")],
     });
@@ -196,11 +196,10 @@ describe("批准之后那一笔真的落地", () => {
     expect(ran?.text).toContain("hi");
   });
 
-  it("一条规则都没有时**仍然是默认拒绝**——外层「我这边没拦」解不开它", async () => {
+  it("一条规则都没有时，本机写按同域默认放行：不问人，只写一次", async () => {
     /*
-     * 门交给主人之后，工具那一层对没提到的名字是**没意见**。没意见
-     * 不能当成一句允许往下递：那样一台没写任何规则的 Runtime 就成了
-     * 敞开的，而默认拒绝正是笼子本身。
+     * 门交给主人之后，工具那一层对没提到的名字是**没意见**；路径那一层没有规则提到它，
+     * 落到同域默认放行（`scope_default`）。硬拒绝表和地板照样排在它前面。
      */
     const it_ = await approving({
       turns: [
@@ -209,10 +208,9 @@ describe("批准之后那一笔真的落地", () => {
         say("done"),
       ],
     });
-    // 没人可问——它就是拒绝，不是停在等人上。
     expect(it_.asked).toHaveLength(0);
-    expect((await it_.onDisk("notes.md")).text).toBe("before\n");
-    expect(it_.toolResults().some((one) => one.text.includes("EFFECT_NOT_AUTHORIZED"))).toBe(true);
+    expect((await it_.onDisk("notes.md")).text).toBe("after\n");
+    expect(it_.toolResults().some((one) => one.text.includes("EFFECT_NOT_AUTHORIZED"))).toBe(false);
   });
 
   it("**拒绝就零写入**，而且说得清是被挡了", async () => {
@@ -229,7 +227,7 @@ describe("批准之后那一笔真的落地", () => {
     expect(it_.toolResults().some((one) => one.text.includes("EFFECT_NOT_AUTHORIZED"))).toBe(true);
   });
 
-  it("无策略规则时，tool-before 钩子返回 ask 不能把 owner-gated 工具的 default-deny 降级为待批", async () => {
+  it("无策略规则时，tool-before 钩子返回 ask 把有主人的那一笔收紧成待批：钩子只能加严，人拒绝就零写入", async () => {
     const host = createMemoryHost({
       network: { model: true },
       script: {
@@ -269,10 +267,14 @@ describe("批准之后那一笔真的落地", () => {
         credentialRef: cred.ref,
         messages: [{ role: "user", text: "edit notes" }],
       },
-      agent: { idempotencyKey: "hook-ask-default-deny", mode: "build" },
+      agent: { idempotencyKey: "hook-ask-tightens", mode: "build" },
     });
     run.subscribe((event) => {
       seen.push(event);
+      if (event.type !== "awaiting-approval") return;
+      void (async () => {
+        await runtime.effects.pendings.answer(event.pendingRef, { kind: "effect-approval", answer: "deny" }, await runtime.readClock());
+      })();
     });
     await new Promise<void>((resolve) => {
       const timer = setInterval(() => {
@@ -282,9 +284,9 @@ describe("批准之后那一笔真的落地", () => {
         }
       }, 5);
     });
-    expect(seen.filter((one) => one.type === "awaiting-approval")).toHaveLength(0);
+    expect(seen.filter((one) => one.type === "awaiting-approval")).toHaveLength(1);
     expect((await host.readFile({ rootRef: grant.ref, path: "notes.md" })).text).toBe("before\n");
-    expect(seen.some((one) => one.type === "tool-result" && one.text.includes("default-deny"))).toBe(true);
+    expect(seen.some((one) => one.type === "tool-result" && one.text.includes("EFFECT_NOT_AUTHORIZED"))).toBe(true);
     await runtime.shutdown();
   });
 });

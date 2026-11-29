@@ -46,7 +46,7 @@ function businessPack(looked: unknown[]): { pack: ScenarioPack; executors: Recor
         registration: {
           name: "lookup", version: "1", description: "look up a business record",
           parameters: { type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false },
-          effectKind: "safe-read", gate: "broker", timeoutMs: 5000, idempotency: "none",
+          effectKind: "read", timeoutMs: 5000, idempotency: "none",
         },
       }],
     },

@@ -352,9 +352,13 @@ describe("观察旧了就不得再点", () => {
 });
 
 describe("过门：动作仍然是副作用", () => {
-  it("**默认拒绝的策略下动作次数为零**", async () => {
+  it("**拒绝界面动作的策略下动作次数为零**", async () => {
     const seen = screen();
-    const runtime = await createRuntime({ app: APP, host: createMemoryHost() });
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost(),
+      rules: [{ source: "user", effect: "deny", kinds: ["local_write"], match: { what: "surface" } }],
+    });
     let ids = 0;
     const control = createUiControl({
       chain: runtime.effects,
@@ -377,8 +381,12 @@ describe("过门：动作仍然是副作用", () => {
     await runtime.shutdown();
   });
 
-  it("**等一下也过门**——不留一个能绕行的动作种类", async () => {
-    const runtime = await createRuntime({ app: APP, host: createMemoryHost() });
+  it("**等一下也过门**——显式规则拦得住它，不留一个能绕行的动作种类", async () => {
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost(),
+      rules: [{ source: "user", effect: "deny", match: { what: "surface", action: "wait" } }],
+    });
     let ids = 0;
     const control = createUiControl({
       chain: runtime.effects,
@@ -393,7 +401,7 @@ describe("过门：动作仍然是副作用", () => {
       now: await runtime.readClock(),
       nowMs: 0,
     });
-    expect(proposal.decision.outcome).not.toBe("allow");
+    expect(proposal.decision).toMatchObject({ outcome: "deny", reason: "rule-deny" });
     await runtime.shutdown();
   });
 
@@ -401,13 +409,15 @@ describe("过门：动作仍然是副作用", () => {
     /*
      * 「让它随便看」是一条很常见的规则。动作要是被归成只读，那条规则
      * 就顺手把点击也放过去了——而写规则的人从没打算允许这件事。
+     * `ask-all` 档下本机改动默认要问，只读那条规则替它免不掉。
      */
     const seen = screen();
     const runtime = await createRuntime({
       app: APP,
       host: createMemoryHost(),
+      approvalPolicy: { tier: "ask-all" },
       rules: [
-        { source: "user", effect: "allow", kinds: ["safe-read"], match: { what: "surface" } },
+        { source: "user", effect: "allow", kinds: ["read"], match: { what: "surface" } },
       ],
     });
     let ids = 0;
@@ -418,7 +428,7 @@ describe("过门：动作仍然是副作用", () => {
     });
     const target = control.attach(surface({ screen: seen }));
     const observation = await control.observe({ targetRef: target.ref, kind: "dom", nowMs: 0 });
-    for (const action of [CLICK, { what: "wait", ms: 5 } as UiAction]) {
+    for (const action of [CLICK, { what: "key", keys: ["Enter"] } as UiAction]) {
       const proposal = await control.prepare({
         observationRef: observation.ref,
         action,
@@ -666,7 +676,7 @@ describe("动作本身不成立就不准备", () => {
     const kit = await ready();
     const stray = await kit.runtime.effects.prepare(
       {
-        kind: "mutate-local",
+        kind: "local_write",
         subject: { what: "other", label: "ui:browser:pointer" },
         summary: "not through this control",
         inputFingerprint: "stray",
@@ -782,7 +792,7 @@ describe("崩溃且结果未知不自动重放", () => {
  * 写不出「可以点浏览器，但别碰网银」。而后者才是人真正想说的那句。
  */
 describe("按这一家、按这个应用挑目标", () => {
-  /** 只放行指定 scope 的那一条规则；其余落到默认拒绝。 */
+  /** 只放行指定 scope 的那一条规则；`ask-all` 档下其余本机改动落到默认询问。 */
   async function withRules(
     rules: Parameters<typeof createRuntime>[0]["rules"],
     over: Parameters<typeof surface>[0] = {},
@@ -791,6 +801,7 @@ describe("按这一家、按这个应用挑目标", () => {
     const runtime = await createRuntime({
       app: APP,
       host: createMemoryHost(),
+      approvalPolicy: { tier: "ask-all" },
       rules: rules as NonNullable<Parameters<typeof createRuntime>[0]["rules"]>,
     });
     let ids = 0;
@@ -823,10 +834,10 @@ describe("按这一家、按这个应用挑目标", () => {
     return proposal.decision.outcome;
   }
 
-  it("**放行的是这一家，别家落到默认拒绝**", async () => {
+  it("**放行的是这一家，别家落到默认询问**", async () => {
     const match = { what: "surface", scope: "https://github.com" } as const;
     expect(await outcomeOn("https://github.com", match)).toBe("allow");
-    expect(await outcomeOn("https://bank.example", match)).toBe("deny");
+    expect(await outcomeOn("https://bank.example", match)).toBe("ask");
   });
 
   it("**`https://bank.example` 的规则吃不进 `bank.example.evil.com`**", async () => {
@@ -838,21 +849,21 @@ describe("按这一家、按这个应用挑目标", () => {
      */
     const match = { what: "surface", scope: "https://bank.example" } as const;
     expect(await outcomeOn("https://bank.example", match)).toBe("allow");
-    expect(await outcomeOn("https://bank.example.evil.com", match)).toBe("deny");
+    expect(await outcomeOn("https://bank.example.evil.com", match)).toBe("ask");
   });
 
   it("**桌面按应用身份挑，`com.acme.Notes` 吃不进 `com.acme.NotesEvil`**", async () => {
     const match = { what: "surface", surface: "desktop", scope: "com.acme.Notes" } as const;
     const desktop = { kind: "desktop" } as const;
     expect(await outcomeOn("com.acme.Notes", match, desktop)).toBe("allow");
-    expect(await outcomeOn("com.acme.NotesEvil", match, desktop)).toBe("deny");
-    expect(await outcomeOn("com.acme.Vault", match, desktop)).toBe("deny");
+    expect(await outcomeOn("com.acme.NotesEvil", match, desktop)).toBe("ask");
+    expect(await outcomeOn("com.acme.Vault", match, desktop)).toBe("ask");
   });
 
   it("**挑界面种类的规则不会认错另一种**", async () => {
     const match = { what: "surface", surface: "browser" } as const;
     expect(await outcomeOn("https://example.com", match)).toBe("allow");
-    expect(await outcomeOn("com.example.Notes", match, { kind: "desktop" })).toBe("deny");
+    expect(await outcomeOn("com.example.Notes", match, { kind: "desktop" })).toBe("ask");
   });
 
   it("**一条只挑动作的规则管所有目标**——「哪儿都不许往外传文件」写得出来", async () => {
@@ -994,12 +1005,12 @@ describe("驱动报的 scope 得是粗粒度的那一个", () => {
 });
 
 describe("往外传文件是一种说得出口的动作", () => {
-  it("**上传归 `mutate-external`，一条「本机随便改」的规则放不过去**", async () => {
+  it("**上传归 `external_send`，一条「本机随便改」的规则放不过去**", async () => {
     const seen = screen();
     const runtime = await createRuntime({
       app: APP,
       host: createMemoryHost(),
-      rules: [{ source: "user", effect: "allow", kinds: ["mutate-local"], match: { what: "surface" } }],
+      rules: [{ source: "user", effect: "allow", kinds: ["local_write"], match: { what: "surface" } }],
     });
     let ids = 0;
     const control = createUiControl({
@@ -1018,8 +1029,8 @@ describe("往外传文件是一种说得出口的动作", () => {
       nowMs: 0,
     });
     expect(click.decision.outcome).toBe("allow");
-    // **不是 `mutate-local`。** 上传是把本机的字节送出这台机器。
-    expect(send.decision.outcome).toBe("deny");
+    // **不是 `local_write`。** 上传是把本机的字节送出这台机器：落到往外送的默认询问。
+    expect(send.decision).toMatchObject({ outcome: "ask", reason: "external-default" });
     expect(seen.acts).toBe(0);
     await runtime.shutdown();
   });
@@ -1119,9 +1130,9 @@ describe("跨源导航收紧：不让已批站点给未授权目标免审批放�
     const runtime = await createRuntime({
       app: APP,
       host: createMemoryHost(),
-      posture: { sandbox: "workspace-write", approval: "on-request" },
+      posture: { sandbox: "workspace-write" },
       rules: [
-        { source: "user", effect: "approved", match: { what: "surface", surface: "browser", scope: "https://trusted.example" } },
+        { source: "user", effect: "allow", standing: true, match: { what: "surface", surface: "browser", scope: "https://trusted.example" } },
         { source: "user", effect: "ask", match: { what: "surface", surface: "browser", action: "navigate" } },
         { source: "user", effect: "ask", match: { what: "surface", surface: "browser", scope: "https://review.example" } },
         { source: "user", effect: "deny", match: { what: "surface", surface: "browser", scope: "https://evil.example" } },
@@ -1199,11 +1210,11 @@ describe("跨源导航收紧：不让已批站点给未授权目标免审批放�
     }
   });
 
-  it("无兜底 ask 规则时，default-deny 源站导航至 ask 目标源必须保持 denied（绝不降级为 awaiting-approval）", async () => {
+  it("源站没人提到时（同域默认放行），导航到显式要问的目标源照样要问：目标那边的收紧递进来", async () => {
     const runtime = await createRuntime({
       app: APP,
       host: createMemoryHost(),
-      posture: { sandbox: "workspace-write", approval: "on-request" },
+      posture: { sandbox: "workspace-write" },
       rules: [
         { source: "user", effect: "ask", match: { what: "surface", surface: "browser", scope: "https://review.example" } },
       ],
@@ -1231,9 +1242,9 @@ describe("跨源导航收紧：不让已批站点给未授权目标免审批放�
           now,
           nowMs: 0,
         });
-        expect(prepared.effect.state, `${label} 不得被目标 ask 降级为 awaiting-approval`).toBe("denied");
-        expect(prepared.decision).toMatchObject({ outcome: "deny", reason: "default-deny" });
-        expect(prepared.effect.pending).toBeUndefined();
+        expect(prepared.effect.state, `${label} 导航到要问的目标源不得被源站的默认放行带过去`).toBe("awaiting-approval");
+        expect(prepared.decision).toMatchObject({ outcome: "ask", reason: "hook-restricted" });
+        expect(prepared.effect.pending).toBeDefined();
       }
     } finally {
       await runtime.shutdown();

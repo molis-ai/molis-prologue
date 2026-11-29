@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { createRuntime, DEFAULT_POSTURE, resolvePosture, type PolicyRule, type PrologueError } from "../src/index.js";
-import { dryRun, isPlanPosture } from "../src/experimental.js";
+import { createRuntime, DEFAULT_POSTURE, effectKindOf, freezeRules, resolvePosture, type PolicyRule, type PrologueError } from "../src/index.js";
+import { dryRun } from "../src/experimental.js";
 import { createEffectChain } from "../src/effect-policy/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
-const FULL = resolvePosture({ sandbox: "danger-full-access", approval: "never" });
-const ASKING = resolvePosture({ sandbox: "workspace-write", approval: "untrusted" });
+const FULL = resolvePosture({ sandbox: "danger-full-access" });
+/** 最松的审批组合：命令默认放行、从不询问（问一律变拒绝）。 */
+const NEVER = { tier: "auto", neverPrompt: true } as const;
+const ASKING = resolvePosture({ sandbox: "workspace-write" });
 
 function failure(run: () => unknown): PrologueError {
   try {
@@ -26,26 +28,30 @@ async function asyncFailure(run: () => Promise<unknown>): Promise<PrologueError>
   throw new Error("Expected this to fail.");
 }
 
-describe("两轴档位", () => {
-  it("默认保守：只读 + 几乎都问 + 无网", () => {
-    expect(DEFAULT_POSTURE).toEqual({ sandbox: "read-only", approval: "untrusted", network: false });
-    expect(isPlanPosture(resolvePosture())).toBe(true);
+describe("沙箱档位", () => {
+  it("默认只读、无网", () => {
+    expect(DEFAULT_POSTURE).toEqual({ sandbox: "read-only", network: false });
+    expect(resolvePosture()).toEqual({ sandbox: "read-only", network: false });
   });
 
   it("workspace-write 默认不开网络", () => {
     expect(resolvePosture({ sandbox: "workspace-write" }).network).toBe(false);
   });
 
-  it("「几乎不问」不能叠在只读或工作区内可写下——那样既逃不出又没人可问", () => {
-    for (const sandbox of ["read-only", "workspace-write"] as const) {
-      const error = failure(() => resolvePosture({ sandbox, approval: "never" }));
-      expect(error.code).toBe("POSTURE_COMBINATION_INVALID");
-      expect(error.safeMessage).toContain(sandbox);
-    }
+  it("不再拒任何组合：问不问人归审批档，和沙箱互不牵制", async () => {
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost(),
+      posture: { sandbox: "workspace-write" },
+      approvalPolicy: { neverPrompt: true },
+    });
+    expect(runtime.posture.sandbox).toBe("workspace-write");
+    expect(runtime.approval.neverPrompt).toBe(true);
+    await runtime.shutdown();
   });
 
-  it("升到危险全开之后「几乎不问」才合法", () => {
-    expect(() => resolvePosture({ sandbox: "danger-full-access", approval: "never" })).not.toThrow();
+  it("认不得的档位夹到只读，不放宽磁盘", () => {
+    expect(resolvePosture({ sandbox: "wide-open" as never }).sandbox).toBe("read-only");
   });
 
   it("档位冻住了改不动", () => {
@@ -55,25 +61,25 @@ describe("两轴档位", () => {
 });
 
 describe("规则求值", () => {
-  const target = { kind: "mutate-local" as const, subject: { what: "path" as const, segments: ["src", "a.ts"] } };
+  const target = { kind: "local_write" as const, subject: { what: "path" as const, segments: ["src", "a.ts"] } };
 
-  it("默认拒绝——不给规则什么也做不了", () => {
-    expect(dryRun([], target, ASKING)).toMatchObject({ outcome: "deny", reason: "default-deny" });
+  it("没有规则时同一作用域里的本机写默认放行，带 `via: scope_default`", () => {
+    expect(dryRun([], target, ASKING)).toMatchObject({ outcome: "allow", reason: "scope-default", via: "scope_default" });
   });
 
   it("危险命令在「几乎不问」和危险全开下仍被拒", () => {
-    const dangerous = { kind: "mutate-external" as const, subject: { what: "command" as const, executable: "rm", argv: ["-rf", "/"] } };
+    const dangerous = { kind: "external_send" as const, subject: { what: "command" as const, executable: "rm", argv: ["-rf", "/"] } };
     // 危险全开 + 几乎不问，是最松的组合。
-    expect(dryRun([], dangerous, FULL)).toMatchObject({ outcome: "deny", reason: "hard-deny" });
+    expect(dryRun([], dangerous, FULL, NEVER)).toMatchObject({ outcome: "deny", reason: "hard-deny" });
     // 就算显式 allow 也盖不过。
     const allowAll: PolicyRule[] = [{ source: "user", effect: "allow", match: { what: "command" as const, executable: "rm" } }];
-    expect(dryRun(allowAll, dangerous, FULL)).toMatchObject({ outcome: "deny", reason: "hard-deny" });
+    expect(dryRun(allowAll, dangerous, FULL, NEVER)).toMatchObject({ outcome: "deny", reason: "hard-deny" });
   });
 
   it("硬拒绝命令表对 dd/shutdown 做大小写与 Windows 后缀归一化，并拦截 Windows 盘符根删除而不误伤子路径", () => {
     const allowAllCommands: PolicyRule[] = [{ source: "user", effect: "allow", match: { what: "command" } }];
     const cmd = (executable: string, ...argv: string[]) =>
-      dryRun(allowAllCommands, { kind: "mutate-external", subject: { what: "command", executable, argv } }, FULL);
+      dryRun(allowAllCommands, { kind: "external_send", subject: { what: "command", executable, argv } }, FULL);
 
     for (const exe of ["shutdown", "SHUTDOWN", "shutdown.exe", "SHUTDOWN.EXE", "shutdown.cmd", "shutdown.bat", "/sbin/shutdown"]) {
       expect(cmd(exe, "--help"), exe).toMatchObject({ outcome: "deny", reason: "hard-deny" });
@@ -136,25 +142,38 @@ describe("规则求值", () => {
 
   it("钩子的允许（runtime 来源）盖不过硬拒绝", () => {
     const rules: PolicyRule[] = [
-      { source: "project", effect: "hard-deny", match: { what: "path" as const, under: ["src"] } },
+      { source: "project", effect: "deny", floor: true, match: { what: "path" as const, under: ["src"] } },
       { source: "runtime", effect: "allow", match: { what: "path" as const, under: ["src"] } },
     ];
     expect(dryRun(rules, target, ASKING)).toMatchObject({ outcome: "deny", reason: "hard-deny" });
   });
 
-  it("「几乎不问」只把询问变成拒绝，变不出允许", () => {
+  it("neverPrompt 只把询问变成拒绝，变不出允许", () => {
     const rules: PolicyRule[] = [{ source: "user", effect: "ask", match: { what: "path" as const, under: ["src"] } }];
     expect(dryRun(rules, target, ASKING).outcome).toBe("ask");
-    expect(dryRun(rules, target, FULL)).toMatchObject({
-      outcome: "deny",
-      reason: "posture-never-denies",
-    });
+    expect(dryRun(rules, target, FULL, NEVER)).toMatchObject({ outcome: "deny", reason: "rule-ask" });
   });
 
-  it("未知种类必须问或拒，不能当只读放行", () => {
-    const unknown = { kind: "unknown" as const, subject: { what: "path" as const, segments: ["src", "a.ts"] } };
-    expect(dryRun([], unknown, ASKING)).toMatchObject({ outcome: "ask", reason: "unknown-kind" });
-    expect(dryRun([], unknown, FULL).outcome).toBe("deny");
+  it("归不了类的按往外送算：默认问，不能当只读放行", () => {
+    const unknown = { kind: "unknown" as never, subject: { what: "path" as const, segments: ["src", "a.ts"] } };
+    expect(dryRun([], unknown, ASKING)).toMatchObject({ outcome: "ask", reason: "external-default" });
+    expect(dryRun([], unknown, FULL, NEVER).outcome).toBe("deny");
+  });
+
+  it("旧词汇读得回来：旧种类映到新档，旧的 hard-deny / approved 读成地板拒绝 / 人批过的允许", () => {
+    expect(effectKindOf("safe-read")).toBe("read");
+    expect(effectKindOf("mutate-local")).toBe("local_write");
+    expect(effectKindOf("mutate-external")).toBe("external_send");
+    expect(effectKindOf("user-visible")).toBe("external_send");
+    expect(effectKindOf("unknown")).toBe("external_send");
+    expect(effectKindOf("exec")).toBe("exec");
+    const legacy = freezeRules([
+      { source: "user", effect: "hard-deny" as never, match: { what: "path", under: ["vault"] } },
+      { source: "user", effect: "approved" as never, kinds: ["mutate-local" as never], match: { what: "path", under: ["src"] } },
+    ]);
+    expect(legacy[0]).toMatchObject({ effect: "deny", floor: true });
+    expect(legacy[1]).toMatchObject({ effect: "allow", standing: true, kinds: ["local_write"] });
+    expect(dryRun(legacy, { kind: "local_write", subject: { what: "path", segments: ["vault", "a"] } }, ASKING).reason).toBe("hard-deny");
   });
 
   it("明确允许才允许", () => {
@@ -203,22 +222,24 @@ describe("规则求值", () => {
     expect(ssh.decision).toMatchObject({ outcome: "deny", reason: "hard-deny" });
     const wipe = dryRun(
       [{ source: "user", effect: "allow" }],
-      { kind: "mutate-external", subject: { what: "command", executable: "rm", argv: ["-rf", "/"] } },
+      { kind: "external_send", subject: { what: "command", executable: "rm", argv: ["-rf", "/"] } },
       FULL,
+      NEVER,
     );
     expect(wipe).toMatchObject({ outcome: "deny", reason: "hard-deny" });
     await runtime.shutdown();
   });
 
-  it("显式拒绝照样压过通配 allow / approved，地板拒绝也一样", () => {
-    for (const effect of ["allow", "approved"] as const) {
+  it("显式拒绝照样压过通配 allow / 人批过的允许，地板拒绝也一样", () => {
+    for (const standing of [undefined, true] as const) {
+      const wildcard: PolicyRule = { source: "user", effect: "allow", ...(standing === undefined ? {} : { standing }) };
       const userDeny: PolicyRule[] = [
-        { source: "user", effect },
+        wildcard,
         { source: "user", effect: "deny", match: { what: "path", under: ["src"] } },
       ];
       expect(dryRun(userDeny, target, ASKING)).toMatchObject({ outcome: "deny", reason: "rule-deny" });
       const floorDeny: PolicyRule[] = [
-        { source: "user", effect },
+        wildcard,
         { source: "org", effect: "deny", match: { what: "path", under: ["src"] } },
       ];
       expect(dryRun(floorDeny, target, ASKING)).toMatchObject({ outcome: "deny", reason: "floor-deny", source: "org" });
@@ -228,28 +249,28 @@ describe("规则求值", () => {
   it("记住的允许先于询问规则生效；逃出沙箱 / 点名多要只认批过那种能力的批准", () => {
     const command = { what: "command" as const, executable: "pytest", argv: ["-q"] };
     const approved: PolicyRule[] = [
-      { source: "user", effect: "ask", kinds: ["mutate-external"] },
-      { source: "runtime", effect: "approved", match: { what: "command", executable: "pytest" } },
+      { source: "user", effect: "ask", kinds: ["exec", "external_send"] },
+      { source: "runtime", effect: "allow", standing: true, match: { what: "command", executable: "pytest" } },
     ];
-    expect(dryRun(approved, { kind: "mutate-external", subject: command }, ASKING)).toMatchObject({
+    expect(dryRun(approved, { kind: "external_send", subject: command }, ASKING)).toMatchObject({
       outcome: "allow",
       reason: "standing-approval",
     });
     // 沙箱里批过的不替人批沙箱外、也不替人批多要的出网。
-    expect(dryRun(approved, { kind: "mutate-external", subject: command, escalation: true }, ASKING).reason).toBe("sandbox-escalation");
-    expect(dryRun(approved, { kind: "mutate-external", subject: command, grants: { network: true } }, ASKING).reason).toBe("sandbox-grant");
+    expect(dryRun(approved, { kind: "external_send", subject: command, escalation: true }, ASKING).reason).toBe("sandbox-escalation");
+    expect(dryRun(approved, { kind: "external_send", subject: command, grants: { network: true } }, ASKING).reason).toBe("sandbox-grant");
     const escalated: PolicyRule[] = [
       approved[0]!,
-      { source: "runtime", effect: "approved", match: { what: "command", executable: "pytest" }, escalation: true },
+      { source: "runtime", effect: "allow", standing: true, match: { what: "command", executable: "pytest" }, escalation: true },
     ];
     for (const extra of [{}, { escalation: true }, { grants: { network: true } }]) {
-      expect(dryRun(escalated, { kind: "mutate-external", subject: command, ...extra }, ASKING)).toMatchObject({
+      expect(dryRun(escalated, { kind: "external_send", subject: command, ...extra }, ASKING)).toMatchObject({
         outcome: "allow",
         reason: "standing-approval",
       });
     }
     // 没人批过：询问规则照问。
-    expect(dryRun(approved.slice(0, 1), { kind: "mutate-external", subject: command }, ASKING)).toMatchObject({
+    expect(dryRun(approved.slice(0, 1), { kind: "external_send", subject: command }, ASKING)).toMatchObject({
       outcome: "ask",
       reason: "rule-ask",
     });
@@ -259,41 +280,41 @@ describe("规则求值", () => {
     const command = { what: "command" as const, executable: "pytest", argv: ["-q"] };
     for (const source of ["org", "project"] as const) {
       for (const approved of [
-        { source: "user", effect: "approved", match: { what: "command", executable: "pytest" } },
-        { source: "runtime", effect: "approved" },
+        { source: "user", effect: "allow", standing: true, match: { what: "command", executable: "pytest" } },
+        { source: "runtime", effect: "allow", standing: true },
       ] as const) {
         const rules: PolicyRule[] = [{ source, effect: "ask", match: { what: "command", executable: "pytest" } }, approved];
-        expect(dryRun(rules, { kind: "mutate-external", subject: command }, ASKING)).toMatchObject({ outcome: "ask", reason: "rule-ask", source });
+        expect(dryRun(rules, { kind: "external_send", subject: command }, ASKING)).toMatchObject({ outcome: "ask", reason: "rule-ask", source });
       }
     }
     // 用户自己的询问，自己的批准免得掉。
     const own: PolicyRule[] = [
       { source: "user", effect: "ask", match: { what: "command", executable: "pytest" } },
-      { source: "user", effect: "approved", match: { what: "command", executable: "pytest" } },
+      { source: "user", effect: "allow", standing: true, match: { what: "command", executable: "pytest" } },
     ];
-    expect(dryRun(own, { kind: "mutate-external", subject: command }, ASKING).reason).toBe("standing-approval");
+    expect(dryRun(own, { kind: "external_send", subject: command }, ASKING).reason).toBe("standing-approval");
   });
 
   it("真凭据路径（和工作区藏起来的是同一份名单）是硬拒绝：通配允许、批准都盖不过", () => {
-    const everything: PolicyRule[] = [{ source: "user", effect: "allow" }, { source: "user", effect: "approved", escalation: true }];
+    const everything: PolicyRule[] = [{ source: "user", effect: "allow" }, { source: "user", effect: "allow", standing: true, escalation: true }];
     for (const segments of [
       [".env"], ["app", ".env.local"], ["home", "me", ".ssh", "config"], ["home", "me", ".aws", "credentials"],
       ["keys", "id_rsa"], ["keys", "id_ed25519"], ["certs", "server.pem"], ["certs", "bundle.p12"], ["home", "me", ".npmrc"],
     ]) {
-      expect(dryRun(everything, { kind: "mutate-local", subject: { what: "path", segments } }, FULL), segments.join("/")).toMatchObject({
+      expect(dryRun(everything, { kind: "local_write", subject: { what: "path", segments } }, FULL), segments.join("/")).toMatchObject({
         outcome: "deny",
         reason: "hard-deny",
       });
     }
-    expect(dryRun(everything, { kind: "mutate-local", subject: { what: "path", segments: ["src", "env.ts"] } }, FULL).outcome).toBe("allow");
+    expect(dryRun(everything, { kind: "local_write", subject: { what: "path", segments: ["src", "env.ts"] } }, FULL).outcome).toBe("allow");
   });
 
   it("点名里有真凭据路径的整笔硬拒绝：批过的 `/` 点名也盖不住 `~/.ssh`", () => {
     const command = { what: "command" as const, executable: "pytest", argv: ["-q"] };
     const rootGranted: PolicyRule[] = [
-      { source: "user", effect: "approved", match: { what: "command", executable: "pytest" }, grants: { paths: [{ path: "/", access: "write" }] } },
+      { source: "user", effect: "allow", standing: true, match: { what: "command", executable: "pytest" }, grants: { paths: [{ path: "/", access: "write" }] } },
     ];
-    const target = (path: string) => ({ kind: "mutate-external" as const, subject: command, grants: { paths: [{ path, access: "read" as const }] } });
+    const target = (path: string) => ({ kind: "external_send" as const, subject: command, grants: { paths: [{ path, access: "read" as const }] } });
     expect(dryRun(rootGranted, target("/home/me/project/data"), ASKING).reason).toBe("standing-approval");
     for (const path of ["/home/me/.ssh/id_ed25519", "/home/me/project/.env", "/home/me/.aws/config"]) {
       expect(dryRun(rootGranted, target(path), ASKING), path).toMatchObject({ outcome: "deny", reason: "hard-deny" });
@@ -302,7 +323,7 @@ describe("规则求值", () => {
 });
 
 const PROPOSAL = {
-  kind: "mutate-local" as const,
+  kind: "local_write" as const,
   subject: { what: "path" as const, segments: ["src", "a.ts"] },
   summary: "replace one line in src/a.ts",
   inputFingerprint: "fp-1",
@@ -700,23 +721,24 @@ describe("关联审批一次提交", () => {
     expect(runtime.effects.pendings.get(effect.pending!.ref)?.state).toBe("settled");
   });
 
-  it("策略单调性：default-deny 叠加 restrict=ask 保持 denied，allow 叠加 restrict=ask 在 approval=never 下收紧为 denied", async () => {
+  it("策略单调性：默认放行叠加 restrict=ask 收紧为待批，allow 叠加 restrict=ask 在 neverPrompt 下收紧为 denied", async () => {
     const askingChain = createEffectChain({
       newId: () => "mono-1",
       rules: [],
       posture: ASKING,
     });
     const clock = { wallTimeMs: 100, monotonicMs: 100 };
-    const defaultDenied = await askingChain.prepare({ ...PROPOSAL, inputFingerprint: "fp-mono-default-deny" }, clock, "ask");
-    expect(defaultDenied.state).toBe("denied");
-    expect(defaultDenied.decision).toMatchObject({ outcome: "deny", reason: "default-deny" });
-    expect(defaultDenied.pending).toBeUndefined();
+    const tightenedDefault = await askingChain.prepare({ ...PROPOSAL, inputFingerprint: "fp-mono-default" }, clock, "ask");
+    expect(tightenedDefault.state).toBe("awaiting-approval");
+    expect(tightenedDefault.decision).toMatchObject({ outcome: "ask", reason: "hook-restricted" });
+    expect(tightenedDefault.pending).toBeDefined();
 
     let seq = 0;
     const neverChain = createEffectChain({
       newId: () => `mono-never-${(seq += 1)}`,
       rules: [{ source: "user", effect: "allow", match: { what: "path", under: ["src"] } }],
       posture: FULL,
+      approval: NEVER,
     });
     const tightenedAllow = await neverChain.prepare({ ...PROPOSAL, inputFingerprint: "fp-mono-never-allow" }, clock, "ask");
     expect(tightenedAllow.state).toBe("denied");
@@ -731,14 +753,14 @@ describe("关联审批一次提交", () => {
     );
     expect(cachedRefused.code).toBe("POLICY_DENIED");
 
-    // 无命中规则在 approval=never 下叠加 restrict="ask" 仍保持 default-deny。
+    // 无命中规则（默认放行）在 neverPrompt 下叠加 restrict="ask"：收紧出来的那句问变成拒绝。
     const neverDefaultDenied = await neverChain.prepare(
       { ...PROPOSAL, subject: { what: "path", segments: ["other", "x.ts"] }, inputFingerprint: "fp-mono-never-default" },
       clock,
       "ask",
     );
     expect(neverDefaultDenied.state).toBe("denied");
-    expect(neverDefaultDenied.decision).toMatchObject({ outcome: "deny", reason: "default-deny" });
+    expect(neverDefaultDenied.decision).toMatchObject({ outcome: "deny", reason: "hook-restricted" });
   });
 
   it("准备提交被拒绝时不公布提案，并沿用 pending-store-failed 审计", async () => {

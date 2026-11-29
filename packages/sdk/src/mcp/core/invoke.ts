@@ -109,7 +109,7 @@ export function redactMcpError(raw: unknown): string {
  * 和闭集里的没有区别——它们的名字带 `mcp:` 前缀只是为了看得出出处，
  * 不是为了走另一条路。
  *
- * `effectKind` 一律是 `mutate-external`：对方那边会发生什么我们不知道，
+ * `effectKind` 一律是 `external_send`：对方那边会发生什么我们不知道，
  * **按最坏的算**。声明成安全只读等于替一个外部服务打包票。
  */
 /**
@@ -128,7 +128,7 @@ export function toolRegistrationsFrom(
   readonly version: string;
   readonly description: string;
   readonly parameters: Readonly<Record<string, unknown>>;
-  readonly effectKind: "mutate-external";
+  readonly effectKind: "external_send";
   readonly timeoutMs: number;
   readonly idempotency: "none";
 }[] {
@@ -140,7 +140,7 @@ export function toolRegistrationsFrom(
     description: tool.description,
     // Keep every value constraint; transport/default annotations stay in the raw snapshot and fingerprint.
     parameters: mcpToolInputSchema(tool.inputShape),
-    effectKind: "mutate-external" as const,
+    effectKind: "external_send" as const,
     timeoutMs: limits.timeoutMs,
     // 对方幂等不幂等我们不知道，所以声明「没有保证」。
     // **未知不能当成幂等**——当成幂等就会在结果未知时自动重放，

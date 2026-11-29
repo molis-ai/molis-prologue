@@ -14,7 +14,7 @@ const pack: ScenarioPack = {
   memory: { scope: "session", write: "deny" }, roster: [{ role: "assistant", skills: [], writes: false }],
   planning: { plannedBy: "assistant", planFirst: false }, config: {},
   tools: [{ executor: "lookup", registration: { name: "lookup", version: "1", description: "Read the connected account",
-    parameters: { type: "object", properties: {}, additionalProperties: false }, effectKind: "safe-read", gate: "broker", timeoutMs: 5000, idempotency: "none" } }],
+    parameters: { type: "object", properties: {}, additionalProperties: false }, effectKind: "read", timeoutMs: 5000, idempotency: "none" } }],
 };
 function respond(response: ServerResponse, turn: number, args: object) {
   const delta = turn === 0 || turn === 2

@@ -644,7 +644,7 @@ describe("接在装配好的 Runtime 上", () => {
       onQueuedWork: async () => {
         const effect = await runtime.effects.prepare(
           {
-            kind: "mutate-external",
+            kind: "external_send",
             subject: { what: "other", label: "queue:probe" },
             summary: "something the queued task wants to do",
             inputFingerprint: "q-probe",

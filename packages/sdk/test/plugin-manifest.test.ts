@@ -142,7 +142,7 @@ describe("包不能关掉硬边界", () => {
         manifest({
           rules: [
             { effect: "deny", why: "this package never writes outside its own folder" },
-            { effect: "hard-deny", why: "never touch the keychain" },
+            { effect: "deny", floor: true, why: "never touch the keychain" },
             { effect: "ask", why: "ask before posting" },
           ],
         }),

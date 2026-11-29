@@ -90,6 +90,7 @@ import type {
 } from "../../tool/core/index.js";
 import type {
   Posture,
+  ApprovalStance,
   PolicyRule,
   PolicySnapshotStore,
   EffectChain,
@@ -167,6 +168,7 @@ export interface RuntimeScope {
   // ── assembleOpening
   readonly assembled: AssembledModules;
   readonly posture: Posture;
+  readonly approval: ApprovalStance;
   readonly runtimeConfig: ResolvedConfig;
   readonly rules: readonly PolicyRule[];
   readonly secretScanner: SecretScanner;
@@ -318,10 +320,15 @@ export interface RuntimeScope {
 
   // ── assembleToolDeps
   readonly sharedSystemToolDeps: (at: SharedToolScope) => SharedToolDeps;
+  /**
+   * 每次 Run 建一个调用器。`origin`：这一笔是谁提的——一次 Run 之外没有归属（那时既没有 Run，也没有「现在谁在跑」），
+   * 所以不给。`byOwner`：这一跑的工具真由内置执行器去做时，闭集里有主人的那几样才交给主人过门；不给（App 自带执行器、
+   * 公开的 `createToolInvoker`）就去掉 `subjectOf`，门留在调用器这一层（见 `gatedByBroker`）。
+   */
   readonly buildInvoker: (observation?: Readonly<{
       maxLines: number;
       maxBytes: number;
-    }>, origin?: () => EffectOrigin | undefined, scopedEffects?: EffectChain, dynamicTools?: readonly ToolRegistration[]) => ToolInvoker;
+    }>, origin?: () => EffectOrigin | undefined, scopedEffects?: EffectChain, dynamicTools?: readonly ToolRegistration[], byOwner?: boolean) => ToolInvoker;
 
   // ── assembleMutation
   readonly rewindMutator: (rootRef: ExactRef<"authorized-root">, sessionId: string) => RewindWorkspacePort;

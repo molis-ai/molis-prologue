@@ -102,7 +102,7 @@ export type UiAction =
    * 它在闭集里的理由和 `wait` 那条一样，但更要紧：一台能上传的驱动
    * 要是没有一种**说得出口**的动作，它只会把上传伪装成点一下文件
    * 选择框——于是这一笔在账上是「点击」，而实际发生的是**把仓库送
-   * 出去**。归 `mutate-external` 也是这个道理。
+   * 出去**。归 `external_send` 也是这个道理。
    */
   | Readonly<{ what: "upload"; from: readonly string[] }>
   /** 把这台界面上的一份东西落到本机。**按段存**，同上。 */
@@ -130,8 +130,8 @@ export type UiAction =
  *
  * - `driver-unavailable`：驱动或它的辅助进程没在跑，或者缺一项系统权限（辅助功能、录屏）。
  * - `person-present`：人正在用鼠标键盘，或者人把电脑拿回去了。注入事件就是跟人抢鼠标。
- * - `screen-locked`：屏幕锁着、屏保开着，或者人不在这台机器的控制台前。**动作归
- *   `user-visible` 的前提是有人在看**——锁着的时候那句话不成立，而键盘事件会打进锁屏的密码框。
+ * - `screen-locked`：屏幕锁着、屏保开着，或者人不在这台机器的控制台前。**界面动作的
+ *   前提是有人在看**——锁着的时候那句话不成立，而键盘事件会打进锁屏的密码框。
  * - `outside-target`：这一下会落在目标应用之外——落点被别的窗口盖着、拖出了这个应用、
  *   还没有目标应用就要点。
  */
@@ -316,7 +316,7 @@ export interface UiSurface {
   readiness?(): Promise<UiReadiness>;
   /**
    * 这一下做了收不回吗：发送、付款、删除、提交——例如点一个写着「发送」的按钮、按
-   * `cmd+return`。**可选**。准备时、进副作用链之前问；说收不回的那一笔归 `mutate-external`，
+   * `cmd+return`。**可选**。准备时、进副作用链之前问；说收不回的那一笔归 `external_send`，
    * 摘要里写着收不回。
    *
    * 答不上来（抛了、答得不成形）**按收不回办**：那样多问一次人；直接拒的话，一个时灵时不灵
@@ -513,53 +513,49 @@ export function kindOf(action: UiAction): EffectKind {
     case "text":
     case "navigate":
       // 点、打字、跳页都在改这台机器上的状态，而且人看得见。
-      return "mutate-local";
+      return "local_write";
     case "scroll":
       /*
        * 滚动看起来只是「往下看」，**但它改得了值**：指针底下是一个滑块、一个数字框、一个
        * 下拉菜单时，滚一下就是改一下；无限滚动的页面滚到底会去拉下一页。归只读或「只是人
        * 看得见」的话，一条「让它随便看」的规则就把这些也放过去了。
        */
-      return "mutate-local";
+      return "local_write";
     case "drag":
       // 拖动是在搬东西：挪文件、重排、选中一段再拖走。和点击同一档。
-      return "mutate-local";
+      return "local_write";
     case "menu":
       // 菜单项什么都可能是：存储、删除、退出。和点击同一档；收不回的那几项由驱动说。
-      return "mutate-local";
+      return "local_write";
     case "app":
       /*
        * 切应用会**启动**一个应用（它开起来就在跑它自己的代码、恢复它自己的窗口），也会把
        * 人眼前的那个应用换掉。这是在改这台机器的状态，不是「人看得见」那一档。
        */
-      return "mutate-local";
+      return "local_write";
     case "hover":
       /*
-       * 移指针什么都不提交——提交要靠点或按键，那几样各自过门。但**人看得见**：指针在他
-       * 的屏幕上动，悬停菜单和提示会弹出来。和 `wait` 一样它仍然过门，不留一种能不过门的
-       * 动作。
+       * 移指针什么都不提交——提交要靠点或按键，那几样各自过门。归只读：同一作用域里默认
+       * 放行，显式规则（例如「别碰这一家」）照样拦得住它。
        */
-      return "user-visible";
+      return "read";
     case "download":
       // 落到本机磁盘上。和上面几样同一档。
-      return "mutate-local";
+      return "local_write";
     case "upload":
       /*
-       * **`mutate-external`，不是 `mutate-local`。**
+       * **`external_send`，不是 `local_write`。**
        *
        * 上传是把本机的字节送出这台机器——归本机那一档的话，一条
        * 「本机随便改」的规则会顺手把外传也放过去，而写规则的人从没
        * 打算允许这件事。
        */
-      return "mutate-external";
+      return "external_send";
     case "wait":
       /*
-       * 等一会儿什么都不改。
-       *
-       * **但它仍然过门**：`user-visible` 那一档默认也要问，而一个能
-       * 不过门的动作种类，迟早会被拿来当「先等一下再点」的绕行。
+       * 等一会儿什么都不改。归只读：同一作用域里默认放行，显式规则照样拦得住它。
        */
-      return "user-visible";
+      return "read";
   }
 }
 

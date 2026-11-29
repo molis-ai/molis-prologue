@@ -9,7 +9,7 @@ export type {
 export { DEFAULT_GUARDRAIL_TIMEOUT_MS, runGuardrails } from "../core/index.js";
 
 export {
-  assertModeAvailable,
+  readAgentMode,
   isCommandAllowed,
   DEFAULT_DIAGNOSTIC_COMMANDS,
   createAgentControl,
@@ -30,6 +30,7 @@ export type {
   FrozenStart,
   KnownModeName,
   ModeLimits,
+  ReadMode,
   SteerInput,
   SteerReceipt,
   TakenSteer,

@@ -248,7 +248,7 @@ describe("多轮追加保持缓存有效，工具清单或微压缩变更触发�
               version: "1",
               description: "Lookup an order record",
               parameters: { type: "object", properties: { id: { type: "string" } }, additionalProperties: false },
-              effectKind: "safe-read",
+              effectKind: "read",
               timeoutMs: 1_000,
               idempotency: "pure",
             },

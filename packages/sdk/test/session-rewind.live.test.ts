@@ -48,7 +48,7 @@ async function ready(turns: readonly { frames: readonly string[] }[]) {
     preset: "local-agent",
     network: { model: true },
     posture: { sandbox: "workspace-write" },
-    rules: [{ source: "user" as const, effect: "allow" as const, kinds: ["mutate-local" as const] }],
+    rules: [{ source: "user" as const, effect: "allow" as const, kinds: ["local_write" as const] }],
   });
   const grant = await runtime.workspace.authorize({ path: "/project" });
   const session = await runtime.sessions.create();

@@ -65,13 +65,14 @@ export function wireRunCollaborators(
     | "boards"
     | "delivery"
     | "buildInvoker" | "sessionPacks" | "sessionDynamicTools"
+    | "runtimeToolRunner"
   >,
   launch: Pick<
     AgentLaunch,
     | "startInput" | "rootRef" | "session" | "start" | "promptMessages" | "input_context" | "agent" | "subagentOptions"
     | "config" | "heldCompactor" | "compactAboveTokens" | "windowTokens" | "continueWhenCompactionFails"
     | "frozenWorkspaces" | "frozen" | "lineageDepth" | "runEffects" | "packed" | "run"
-    | "carried" | "knownKeys" | "installed" | "dynamicTools"
+    | "carried" | "knownKeys" | "installed" | "dynamicTools" | "runTool" | "rootless"
   >,
   runCells: RunCells,
 ): Pick<
@@ -209,7 +210,9 @@ export function wireRunCollaborators(
       ...(isDefaultExecutor(runCells.character) ? {} : { character: runCells.character.ref.id }),
       ...(step === undefined ? {} : { step }),
     };
-  }, runEffects, launch.dynamicTools.map((one) => one.registration));
+  }, runEffects, launch.dynamicTools.map((one) => one.registration),
+  // 只有内置执行器答这一跑的工具时（同 `agent-run-tool-runner.ts` 的 `handOff`），有主人的那几样才交给主人。
+  launch.rootless || (launch.runTool === undefined && scope.runtimeToolRunner === undefined));
   /*
    * 报过的不再报。**按这一次 Run 记**——一次新的 Run 该重新看见
    * 当前有哪些 Skill，而不是继承上一次的「已经说过了」。

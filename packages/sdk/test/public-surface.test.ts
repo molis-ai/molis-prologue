@@ -73,7 +73,7 @@ const EXPERIMENTAL = words(`
   createDataSourceRegistry createEventLog
   createMcpAuthStore createPluginInstaller createProviderCounter
   createUiControl dryRun emitCard exportCollection exportMemories filterHistory goalInputsFrom
-  httpHandshake httpHook importCollection importMemories isPlanPosture isPublicErrorClean
+  httpHandshake httpHook importCollection importMemories isPublicErrorClean
   permissionUnion planGoals planTasks prepareMcpCall prepareMutation promptHook
   readCard readQueryBlock resolvePackConfig runMutation shouldCompact startAuthorization
   stdioHandshake
@@ -162,7 +162,7 @@ const TIER_B = words(`
   capabilities usage usageEntries models probeModel goals artifacts sources
   extractFromSource ingestWebPage ingestSourceFrom readMcpResource readMcpPrompt collections
   migrate functions runFunction replayFunction inspectFunction heartbeats webSearch speech
-  parseDocument collectResources restorePendings posture systemTools
+  parseDocument collectResources restorePendings posture approval systemTools
   loadPolicySnapshot resourceLeases
 `);
 

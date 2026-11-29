@@ -22,7 +22,7 @@ const ENTRY: ToolRegistration = {
     required: ["q"],
     additionalProperties: false,
   },
-  effectKind: "safe-read",
+  effectKind: "read",
   timeoutMs: 5000,
   idempotency: "pure",
 };
@@ -192,10 +192,12 @@ describe("工具调用：核对不过则零调用", () => {
     expect(ran).toBe(0);
   });
 
-  it("安全只读不必过门；会改外界的一律过门", async () => {
-    const { runtime, now } = await ready();
+  it("只读不必过门；会改世界的一律过门，被拦就零执行", async () => {
+    const { runtime, now } = await ready({
+      rules: [{ source: "user", effect: "deny", match: { what: "tool" as const, name: "write" } }],
+    });
     const invoker = runtime.createToolInvoker();
-    // read 是 safe-read：直接跑。
+    // read 是只读：直接跑。
     const observed = await invoker.invoke({
       request: { name: "read", args: { path: "a.ts" } },
       run: async () => "file body",
@@ -204,7 +206,7 @@ describe("工具调用：核对不过则零调用", () => {
     });
     expect(observed.text).toBe("file body");
 
-    // write 是 mutate-local：没有规则放行 → 默认拒绝 → 零执行。
+    // write 是本机写：它过门，门上那条拒绝拦住它 → 零执行。
     let ran = 0;
     const error = await asyncFailure(() =>
       invoker.invoke({

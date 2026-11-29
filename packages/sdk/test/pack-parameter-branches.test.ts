@@ -64,7 +64,7 @@ function pack(id = "acme-gateway"): ScenarioPack {
           version: "1",
           description: "Look one thing up by its id.",
           parameters: LOOKUP_PARAMETERS,
-          effectKind: "safe-read",
+          effectKind: "read",
           timeoutMs: 1_000,
           idempotency: "pure",
         },
@@ -209,7 +209,7 @@ describe("会话给自己包里的工具参数加分支", () => {
       version: "1",
       description: "List events on the calendar.",
       parameters: { type: "object", properties: { who: { type: "string" } }, required: ["who"], additionalProperties: false },
-      effectKind: "safe-read",
+      effectKind: "read",
       timeoutMs: 1_000,
       idempotency: "pure",
     });

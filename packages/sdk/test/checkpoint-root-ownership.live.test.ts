@@ -44,7 +44,7 @@ async function boot(project: string): Promise<{
     preset: "local-agent",
     network: { model: true },
     posture: { sandbox: "workspace-write" },
-    rules: [{ source: "user" as const, effect: "allow" as const, kinds: ["mutate-local" as const] }],
+    rules: [{ source: "user" as const, effect: "allow" as const, kinds: ["local_write" as const] }],
   });
   const grant = await runtime.workspace.authorize({ path: project });
   return { runtime, host, rootRef: grant.ref };
@@ -84,7 +84,7 @@ describe("检查点目录归属", () => {
       preset: "local-agent",
       network: { model: true },
       posture: { sandbox: "workspace-write" },
-      rules: [{ source: "user" as const, effect: "allow" as const, kinds: ["mutate-local" as const] }],
+      rules: [{ source: "user" as const, effect: "allow" as const, kinds: ["local_write" as const] }],
     });
     const grantB = await runtime.workspace.authorize({ path: projectB });
     const other = runtime.createMutator({ rootRef: grantB.ref, mode: "build" });

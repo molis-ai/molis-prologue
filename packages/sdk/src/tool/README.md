@@ -21,7 +21,13 @@
 - **槽（可换执行逻辑）：** `tool-executor`——工具**怎么**执行；`tool-source`——工具**从哪来**（**闭集里还没有**）。
   - **可用性：** `tool-executor` ✅ 已建（Runtime 级 + Run 级两处，Run 级优先）；`tool-source` 📋 已设计未建。**别读成「今天就能换」**——判据和整张表见 [AGENTS.md §3.7.1](../../../../AGENTS.md)。
 - **可配（`config.<模块>`）：** `config.tool.observation`（默认 200 行 / 32KB）、`config.tool.maxTimeoutMs`、`config.tool.deferToolSchemasBeyond`。工具名单与绑定支持三级：Runtime 全局目录、Session 级场景包与临时动态工具（`sessions.create({ pack, tools })` / `sessions.open(ref, { pack, tools })`），以及 Run 级临时动态工具覆盖与收窄名单（`startAgentRun({ tools, agent: { toolNames } })`）——动态工具按规范名确定性排序以保持入模工具面稳定，不污染全局目录或包注册表，仍走同一条 `ToolInvoker` / `HookBus` / `EffectChain` 笼子。
-- **不可配（硬边界）：** `SYSTEM_TOOL_NAMES` 系统工具闭集——插件不能移除；`dispatch-subagent` 支持 `cacheSafeFork: true`，硬约束只读 `safe-read` 工具集合、`mode: "plan"`、`sandbox: "read-only"` 与 `network.web: false`。
+- **不可配（硬边界）：** `SYSTEM_TOOL_NAMES` 系统工具闭集——插件不能移除；`dispatch-subagent` 支持 `cacheSafeFork: true`，硬约束只读 `read` 工具集合、`mode: "plan"`（即 `read-only`）、`sandbox: "read-only"` 与 `network.web: false`。
+
+### 种类与过门（2026-11-29，五档）
+
+- 登记的 `effectKind` 是五档之一：`read | local_write | exec | external_send | destructive`（旧名字登记时按 `effectKindOf` 读成新档）。闭集按真实副作用定级：读文件 / 搜索 / 抓网页 / 联网搜 / 转写 / 停命令 / 等待 / 看界面、提问（`ask-user`）、编排壳（`dispatch-subagent` / `run-script` / `invoke-skill` / `hand-off` / `steer-subagent`）、建会话 / 分叉、任务图那几样、离开计划都是 `read`；写文件、改文件、发消息给别的会话、归档、注入、界面动作是 `local_write`；跑命令、`bounded-script`、`start-command`、`command-input` 是 `exec`；`generate-image`、`speak` 仍是 `external_send`；MCP 工具一律 `external_send`。
+- `read` 那一档不造 Effect：显式拒绝与 App 的数据作用域钩子照样拦得住，开跑前复核这一跑还在不在（`recheckInput`，没给就不复核），提问停表等回答、派活在超时之外收结果。编排壳零外层弹窗，壳里每一步真正动手的叶子各自从调用器进来、各过一次门。只有同参同果的只读（`read` 且 `idempotency: "pure"`）才在流里提前开跑、才算「再调一次就拿得回」。
+- `ToolRegistration.subjectOf?(args)` 取代旧的 `gate: "broker" | "owner"`、`ToolRunner.ownedTools` 与 `asksUser`：带它的登记由副作用的主人（工作区、界面）把这一笔送进链，调用器只递加严、归属和等人的办法；钩子看到的地板是 `subjectOf(args)` 认出来的那条路径 / 那条命令的结论。闭集里的 `write` / `edit` / `run-command` / `start-command` / `command-input` / `surface-act` 带它，但**只有这一跑的工具真由内置执行器去做时**装配根才保留它；App 自带执行器或公开的 `createToolInvoker()` 那一侧调用器拿到的是去掉 `subjectOf` 的登记（`gatedByBroker`），门留在调用器这一层按工具名过——换执行器换的是怎么执行，不是要不要过门。
 
 判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**
 

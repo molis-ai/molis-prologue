@@ -42,7 +42,7 @@ async function bench(deferBeyond?: number) {
     ...(deferBeyond === undefined ? {} : { config: { tool: { deferToolSchemasBeyond: deferBeyond } } }),
     rules: [
       { source: "user", effect: "allow", match: { what: "tool" } },
-      { source: "user", effect: "allow", kinds: ["mutate-external"] },
+      { source: "user", effect: "allow", kinds: ["exec", "external_send"] },
     ] as NonNullable<Parameters<typeof createRuntime>[0]["rules"]>,
   });
   for (const one of EXTRA) {
@@ -56,7 +56,7 @@ async function bench(deferBeyond?: number) {
         required: ["who"],
         additionalProperties: false,
       },
-      effectKind: "safe-read",
+      effectKind: "read",
       timeoutMs: 10_000,
       idempotency: "pure",
     });

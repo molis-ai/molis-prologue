@@ -25,7 +25,7 @@ async function setup() {
   const runtime = await createRuntime({ app: { appId: "prologue.mcp-schema", appVersion: "0.1.0" },
     host: createNodeHost({ storageRoot: join(home, "store") }), preset: "local-agent",
     network: { mcp: true, loopback: true }, posture: { sandbox: "workspace-write" },
-    rules: [{ source: "user", effect: "allow", kinds: ["mutate-external"] }] });
+    rules: [{ source: "user", effect: "allow", kinds: ["exec", "external_send"] }] });
   const root = await runtime.workspace.authorize({ path: home });
   const invoke = (invoker: ReturnType<Runtime["createToolInvoker"]>, args: Record<string, unknown>) =>
     runtime.readClock().then(now => invoker.invoke({ request: { name: "mcp:live/issue", args },

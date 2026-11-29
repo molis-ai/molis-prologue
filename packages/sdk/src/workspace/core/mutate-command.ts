@@ -2,7 +2,7 @@
  * **命令与进程的实现。** 合同见 `mutate-contract.ts`，共用底座见 `mutate-context.ts`。
  */
 
-import { createPrologueError, fingerprintJson } from "../../kernel/core/index.js";
+import { createPrologueError, fingerprintJson, mintRef } from "../../kernel/core/index.js";
 import {
   describeSandboxGrants,
   normalizeSandboxGrants,
@@ -11,7 +11,8 @@ import {
   type SandboxGrants,
 } from "../../host/core/index.js";
 import type { MutatorContext } from "./mutate-context.js";
-import type { CommandPlan, WorkspaceCommandReceipt, WorkspaceMutator } from "./mutate-contract.js";
+import type { EffectChain } from "../../effect-policy/core/index.js";
+import { assertNamedCommand, type CommandPlan, type WorkspaceCommandReceipt, type WorkspaceMutator } from "./mutate-contract.js";
 import { WORKSPACE_COMMAND_KIND } from "./resource-kinds.js";
 
 /** 提案摘要里那一句「外加什么」。没点名就什么都不加。 */
@@ -103,6 +104,7 @@ export function attachCommandMutations(
       if (typeof executable !== "string" || executable.trim() === "") {
         throw createPrologueError("COMMAND_DENIED", "A command needs an executable name.");
       }
+      assertNamedCommand(input.limits, [executable, ...(argv ?? [])].join(" "));
       // 一段 shell 字符串会被拆成「可执行文件」加参数——那正是要挡住的。
       if (/[\s;&|><$`]/.test(executable)) {
         throw createPrologueError(
@@ -202,7 +204,7 @@ export function attachCommandMutations(
       );
       const effect = await gated(
         {
-          kind: "mutate-external",
+          kind: "exec",
           subject: { what: "command", executable: plan.executable, argv: plan.argv },
           ...(plan.escalate === true ? { escalation: true as const } : {}),
           ...(plan.grants === undefined ? {} : { grants: plan.grants }),
@@ -239,7 +241,7 @@ export function attachCommandMutations(
       const origin = boundOrigin(options?.gate);
       const effect = await gated(
         {
-          kind: "mutate-external",
+          kind: "exec",
           subject: { what: "command", executable: plan.executable, argv: plan.argv },
           ...(plan.escalate === true ? { escalation: true as const } : {}),
           ...(plan.grants === undefined ? {} : { grants: plan.grants }),
@@ -267,22 +269,20 @@ export function attachCommandMutations(
         throw createPrologueError("COMMAND_FAILED", "That interactive session produced no handle.");
       }
       sessions.add(handle.sessionId);
+      coverInteractiveWrites(input.effects, handle.sessionId, runIdNow());
       return handle;
     },
 
     async writeInteractive({ sessionId, text }, now, options): Promise<void> {
       /*
-       * **每一次写单独过门。**
-       *
-       * 不能因为进程已经开着就免检——交互进程最容易变成一个不过门的
-       * 通用执行器：开的时候批的是 `sh`，之后往里写什么都不再问。
-       * 写什么进提案摘要，人看得见。
+       * **每一次写仍然送进链**（取消、撤权、地板、显式拒绝照样拦得住），写什么进提案摘要，人看得见。
+       * 开进程时那一道门已经批过往这个会话里写（见 `openInteractive`），所以默认不再逐行问。
        */
       const stopped = (): boolean => cancellation.aborted || stopIntent.has(sessionId);
       const origin = boundOrigin(options?.gate);
       const effect = await gated(
         {
-          kind: "mutate-external",
+          kind: "exec",
           subject: { what: "command", executable: "stdin", argv: [sessionId] },
           summary: `write to interactive session ${sessionId}: ${text.slice(0, 200)}`,
           inputFingerprint: fingerprintJson({ kind: "stdin", sessionId, text }),
@@ -370,7 +370,7 @@ export function attachCommandMutations(
         const wrappedGate = gates.gateFor(gate, () => stoppedBeforeDispatch(plan.commandId));
         const effect = await gated(
           {
-            kind: "mutate-external",
+            kind: "exec",
             subject: { what: "command", executable: plan.executable, argv: plan.argv },
             // 逃出沙箱的一律再问。见 `PolicyTarget.escalation`。
             ...(plan.escalate === true ? { escalation: true as const } : {}),
@@ -417,4 +417,21 @@ export function attachCommandMutations(
       }
     }
   };
+}
+
+/**
+ * 开这个交互进程时过的那一道门**也盖住之后往里写**：人批的是「开一个 shell 来用」，不是「开一个 shell、然后每敲
+ * 一行再问我一次」。只盖这一个会话（`stdin` + 会话号），记在这一跑上，跑完就不再算；地板与显式拒绝照样盖得过它。
+ */
+function coverInteractiveWrites(effects: EffectChain, sessionId: string, runId: string | undefined): void {
+  effects.remember(
+    Object.freeze({
+      source: "runtime",
+      effect: "allow",
+      standing: true,
+      match: Object.freeze({ what: "command", executable: "stdin", argv: Object.freeze([sessionId]) }),
+      why: "Opening this interactive session was allowed; writing to it is part of that.",
+    }),
+    runId === undefined ? undefined : { run: mintRef("run", runId) },
+  );
 }

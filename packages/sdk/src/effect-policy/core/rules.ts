@@ -2,6 +2,7 @@ import { createPrologueError } from "../../kernel/core/index.js";
 import { describeSandboxGrants, type SandboxGrants } from "../../host/core/index.js";
 import { hitsHardSensitive } from "../../context/core/index.js";
 import type { Posture } from "./posture.js";
+import { DEFAULT_APPROVAL, type ApprovalStance } from "./approval-policy.js";
 import { basename, globMatches, isDestructiveCommand, pathSegments as normalizePathSegments } from "./match-helpers.js";
 import { normalizeRuleScope } from "./surface-scope.js";
 
@@ -15,23 +16,62 @@ export type RuleSource = "org" | "project" | "user" | "runtime";
 const FLOOR_ORDER: readonly RuleSource[] = ["org", "project"];
 
 /**
- * `approved` 是**人批过的那一条**，不是一条普通的允许。
+ * 规则说什么。只有三种：拒、问、放。
  *
- * 它排在所有「再问一次」**前面**（未知种类、逃出沙箱、沙箱内点名多要、
- * `ask`）：人说过「以后别再问我这个」，任何一档询问压过它的话，「下次
- * 不再问」根本不成立。
+ * 两样旧档位换成了规则上的标记，不再是第四、第五种结论：
  *
- * 它仍然盖不过任何一档拒绝。人能免掉的只是被问，不是被拦。
+ * - `floor: true`：**地板**。拒绝时谁也盖不过（人批过的也不行）；询问时人记住的批准免不掉它。
+ *   组织和项目来源的规则天生就是地板。
+ * - `standing: true`（只对 `allow`）：**人批过、要求以后别再问的那一条**。它排在所有「再问一次」
+ *   前面（地板询问除外），但仍盖不过任何一档拒绝——人能免掉的只是被问，不是被拦。
  */
-export type RuleEffect = "hard-deny" | "deny" | "approved" | "ask" | "allow";
+export type RuleEffect = "deny" | "allow" | "ask";
 
-/** 一笔动作要归的类。**未知必须问或拒绝**，不能当只读放行。 */
-export type EffectKind =
-  | "safe-read"
-  | "mutate-local"
-  | "mutate-external"
-  | "user-visible"
-  | "unknown";
+/**
+ * 一笔动作要归的类。和 Molis Work 的 `EffectClass` 同一套五档。
+ *
+ * - `read`：只读。同一作用域里默认放行。
+ * - `local_write`：改这台机器上授权根里的东西。默认放行（`ask-all` 档才问）。
+ * - `exec`：跑命令。跟审批档走。
+ * - `external_send`：往外送、改外部的世界。默认问。
+ * - `destructive`：删外部数据、强推这一类收不回的。默认问。
+ *
+ * **归不了类的按 `external_send` 算**（见 `effectKindOf`）：不能当只读放行。
+ */
+export type EffectKind = "read" | "local_write" | "exec" | "external_send" | "destructive";
+
+export const EFFECT_KINDS: readonly EffectKind[] = Object.freeze(["read", "local_write", "exec", "external_send", "destructive"]);
+
+/**
+ * 读回来的种类按这一张表认：新五档原样，旧名字映到新档，认不得的一律按往外送算。
+ *
+ * 落盘的记录、旧插件清单和老规则里还留着旧名字；它们**读得回来**，不因为换了词就整条作废。
+ */
+export function effectKindOf(raw: unknown): EffectKind {
+  if ((EFFECT_KINDS as readonly unknown[]).includes(raw)) return raw as EffectKind;
+  if (raw === "safe-read") return "read";
+  if (raw === "mutate-local") return "local_write";
+  return "external_send";
+}
+
+/**
+ * 一条规则按现在的词汇读：旧的 `hard-deny` 读成带地板的拒绝，旧的 `approved` 读成人批过的允许，
+ * `kinds` 里的旧名字按 `effectKindOf` 映。只此一处，不留兼容开关。
+ */
+export function normalizeRule(rule: PolicyRule): PolicyRule {
+  const effect = rule.effect as string;
+  const kinds = rule.kinds?.map(effectKindOf);
+  const mapped: PolicyRule =
+    effect === "hard-deny"
+      ? { ...rule, effect: "deny", floor: true }
+      : effect === "approved"
+        ? { ...rule, effect: "allow", standing: true }
+        : effect === "deny" || effect === "allow" || effect === "ask"
+          ? rule
+          // 认不得的结论按最严的那个读：一条坏规则不能变成放行。
+          : { ...rule, effect: "deny" };
+  return kinds === undefined ? mapped : { ...mapped, kinds: Object.freeze(kinds) };
+}
 
 /**
  * 这一笔动的是什么。**有类型**，不是一个字符串。
@@ -125,15 +165,19 @@ export interface PolicyRule {
   /** 挑哪些目标。省略表示所有目标。 */
   readonly match?: RuleMatcher;
   readonly why?: string;
+  /** 地板：拒绝谁也盖不过，询问人记住的批准免不掉。组织和项目来源的规则天生是地板。 */
+  readonly floor?: true;
+  /** 只对 `allow`：人批过、以后别再问的那一条。 */
+  readonly standing?: true;
   /**
-   * 只对 `approved` 有意义：这条批准是对**逃出沙箱**的那一笔做的。
+   * 只对人批过的允许有意义：这条批准是对**逃出沙箱**的那一笔做的。
    *
    * 沙箱外跑和沙箱里跑是两种能力。没带这一项的批准只免掉沙箱里那一问，
    * 逃出沙箱的照样再问；带了的也盖得住档位外的点名（出沙箱比点名更宽）。
    */
   readonly escalation?: boolean;
   /**
-   * 只对 `approved` 有意义：这条批准当时一并批了哪些沙箱内点名（路径、出网）。
+   * 只对人批过的允许有意义：这条批准当时一并批了哪些沙箱内点名（路径、出网）。
    *
    * 之后点名多要的那一笔，只有档位外的那部分**全在这里面**（同一路径或其下、
    * 读被读或写盖住、出网被出网盖住）才免问；否则照样再问。
@@ -147,7 +191,7 @@ export interface PolicyTarget {
   /**
    * 这一笔要**逃出沙箱**：在沙箱里被拒过，或者明确要升到无沙箱跑。
    *
-   * 再问一次，除非有一条**对逃出沙箱批过**的同一主体批准（`approved` 且带
+   * 再问一次，除非有一条**对逃出沙箱批过**的同一主体批准（人批过的允许且带
    * `escalation`）。沙箱里批过的不算——那是另一种能力。
    */
   readonly escalation?: boolean;
@@ -170,17 +214,24 @@ export const OUTCOME_SEVERITY: Readonly<Record<PolicyOutcome, number>> = {
   deny: 2,
 };
 
+/**
+ * 这一笔为什么放行。和 Molis Work `PermissionDecision.via` 同名的那几样。
+ *
+ * - `scope_default`：同一作用域里读和本机写默认放行。
+ * - `tier_default`：审批档定的（`ask-all` 问本机写，`auto` 放命令）。
+ * - `persistent_grant`：人批过、记住了的。
+ */
+export type DecisionVia = "scope_default" | "tier_default" | "persistent_grant";
+
 export interface PolicyDecision {
   readonly outcome: PolicyOutcome;
-  /** 哪条规则定的。默认拒绝时是 `default-deny`。 */
+  /** 哪一档定的。 */
   readonly reason:
     | "hard-deny"
     | "floor-deny"
     | "rule-deny"
     | "rule-ask"
     | "rule-allow"
-    | "posture-never-denies"
-    | "unknown-kind"
     /** 人批过这一条，并要求以后不再问。 */
     | "standing-approval"
     /** 这一笔要逃出沙箱，所以重新问一次。 */
@@ -189,7 +240,14 @@ export interface PolicyDecision {
     | "sandbox-grant"
     /** 钩子在策略地板之上加严。**只会是加严**，见 `EffectChain.prepare`。 */
     | "hook-restricted"
-    | "default-deny";
+    /** 没有规则提到它：同一作用域里读和本机写默认放行。 */
+    | "scope-default"
+    /** 没有规则提到它：审批档定问不问。 */
+    | "tier-default"
+    /** 没有规则提到它：往外送和破坏默认问一声。 */
+    | "external-default";
+  /** 放行（或按档询问）走的是哪条路。只有默认那几档和人批过的才有。 */
+  readonly via?: DecisionVia | undefined;
   /** 问人之前给人看的安全说明。不含密钥和不必需正文。 */
   readonly why?: string | undefined;
   /**
@@ -197,9 +255,32 @@ export interface PolicyDecision {
    *
    * 「公司不让」和「你自己设过」对人来说是两件完全不同的事：一个该去
    * 找管理员，一个自己就能改。只报 `reason` 说不出这个差别。
-   * 硬编码的分类表和默认拒绝不属于任何来源，是 `undefined`。
+   * 硬编码的分类表和默认那几档不属于任何来源，是 `undefined`。
    */
   readonly source?: RuleSource | undefined;
+}
+
+const DECISION_REASONS: ReadonlySet<string> = new Set<PolicyDecision["reason"]>([
+  "hard-deny", "floor-deny", "rule-deny", "rule-ask", "rule-allow", "standing-approval",
+  "sandbox-escalation", "sandbox-grant", "hook-restricted", "scope-default", "tier-default", "external-default",
+]);
+/** 旧版落盘的理由按现在的说法读：默认拒绝、归不了类读成往外送的默认询问，永不询问读成那句询问。 */
+const RETIRED_REASONS: Readonly<Record<string, PolicyDecision["reason"]>> = Object.freeze({
+  "default-deny": "external-default",
+  "unknown-kind": "external-default",
+  "posture-never-denies": "rule-ask",
+});
+
+/** 读回来的结论理由：现在的原样，旧的按 `RETIRED_REASONS` 映，认不得的是 `undefined`（由调用方当损坏处理）。 */
+export function decisionReasonOf(raw: unknown): PolicyDecision["reason"] | undefined {
+  if (typeof raw !== "string") return undefined;
+  const reason = RETIRED_REASONS[raw] ?? raw;
+  return DECISION_REASONS.has(reason) ? (reason as PolicyDecision["reason"]) : undefined;
+}
+
+/** 认不得的 `via` 不算损坏：它只是一句说明，丢掉照样读得回这笔结论。 */
+export function decisionViaOf(raw: unknown): DecisionVia | undefined {
+  return raw === "scope_default" || raw === "tier_default" || raw === "persistent_grant" ? raw : undefined;
 }
 
 /**
@@ -355,6 +436,10 @@ export function subjectMatches(matcher: RuleMatcher, subject: PolicySubject): bo
   return false;
 }
 
+function isFloor(rule: PolicyRule): boolean {
+  return rule.floor === true || FLOOR_ORDER.includes(rule.source);
+}
+
 function matches(rule: PolicyRule, target: PolicyTarget): boolean {
   if (rule.kinds !== undefined && !rule.kinds.includes(target.kind)) {
     return false;
@@ -413,14 +498,17 @@ function approvalCovers(rule: PolicyRule, target: PolicyTarget, extra: SandboxGr
 }
 
 /**
- * 求值顺序写死：**硬拒绝 → 地板拒绝 → 拒绝 → 人批过的（地板要问的除外，
- * 且只盖它批过的沙箱能力）→ 未知种类 → 逃出沙箱 → 沙箱内点名多要 → 询问
- * → 允许（含 App 注册的通配允许）→ 没人提到**。
+ * 求值顺序写死（Molis Work 总规范 §2.4 `check()` 的同一顺序）：
  *
- * 前三档是地板与显式拒绝，「人批过的」是已有授权。App 注册的允许（包括
- * 不挑目标的通配允许）排在**询问之后**：任何一条询问规则都压得住它。总规范
- * 里「同域默认放行」那一档（`via: "scope_default"`）和去掉 `default-deny` 留给
- * 之后的种类收口切片。
+ * 1. **安全地板**：硬拒绝分类表、带地板标记的拒绝、组织和项目的拒绝。
+ * 2. **显式拒绝**：其余拒绝（含 App 拒绝名单与人手撤下的）。
+ * 3. **已有授权**：人批过、记住了的（地板要问的除外，且只盖它批过的那种沙箱能力）。
+ * 4. 逃出沙箱 / 沙箱内点名多要（档位里没有的）→ 再问一次。
+ * 5. 显式询问 → 显式允许（含 App 允许名单与通配允许）。
+ * 6. **没人提到**：同一作用域里读和本机写默认放行（`via: "scope_default"`）；跑命令跟审批档
+ *    （`via: "tier_default"`）；往外送和破坏默认问。
+ *
+ * `neverPrompt` 把任何一句「问」变成拒绝——它关不掉拒绝，也变不出允许。
  *
  * 这个顺序本身是硬边界。任何来源的 `allow` 都盖不过硬拒绝——包括
  * 钩子（钩子返回允许只是一个 `runtime` 来源的 allow，落在允许那一档）。
@@ -429,139 +517,124 @@ export function evaluate(
   rules: readonly PolicyRule[],
   target: PolicyTarget,
   posture: Posture,
+  approval: ApprovalStance = DEFAULT_APPROVAL,
 ): PolicyDecision {
   assertValidToolNamePrefixes(rules);
+  const asked = (decision: PolicyDecision): PolicyDecision =>
+    decision.outcome === "ask" && approval.neverPrompt
+      ? { ...decision, outcome: "deny", why: decision.why ?? "This runtime never prompts, so a question becomes a refusal." }
+      : decision;
 
-  // 一、硬拒绝。危险全开也盖不过。
+  // 一、安全地板。危险全开也盖不过。
   if (alwaysDenies(target.subject) || grantsTouchHardSensitive(target.grants)) {
     return { outcome: "deny", reason: "hard-deny", why: "This action is denied in every posture." };
   }
-  const hard = rules.find((rule) => rule.effect === "hard-deny" && matches(rule, target));
+  const hard = rules.find((rule) => rule.effect === "deny" && rule.floor === true && matches(rule, target));
   if (hard !== undefined) {
     return { outcome: "deny", reason: "hard-deny", why: hard.why, source: hard.source };
   }
-
-  // 二、地板拒绝。组织和项目的 deny，用户规则减不掉。
-  const floor = rules.find(
-    (rule) => rule.effect === "deny" && FLOOR_ORDER.includes(rule.source) && matches(rule, target),
-  );
+  const floor = rules.find((rule) => rule.effect === "deny" && isFloor(rule) && matches(rule, target));
   if (floor !== undefined) {
     return { outcome: "deny", reason: "floor-deny", why: floor.why, source: floor.source };
   }
 
-  // 三、其余拒绝。
+  // 二、其余拒绝。
   const deny = rules.find((rule) => rule.effect === "deny" && matches(rule, target));
   if (deny !== undefined) {
     return { outcome: "deny", reason: "rule-deny", why: deny.why, source: deny.source };
   }
 
   /*
-   * 四、人批过的（已有授权）。
+   * 三、人批过的（已有授权）。
    *
-   * 排在**每一种再问前面**——未知种类、逃出沙箱、沙箱内点名多要、询问
-   * 规则。人说过「以后别再问我这个」，任何一档询问压过它，「记住允许」
-   * 就永远命中不了。排在所有拒绝后面，因为人能免掉的只是被问，**不是
-   * 被拦**——公司不让的，人自己点一百次也还是不让。
+   * 排在**每一种再问前面**——逃出沙箱、沙箱内点名多要、询问规则、按档询问。
+   * 人说过「以后别再问我这个」，任何一档询问压过它，「记住允许」就永远命中不了。
+   * 排在所有拒绝后面，因为人能免掉的只是被问，**不是被拦**。
    *
    * 但它只免掉**它批过的那种能力**：沙箱里批过的 `git commit` 不等于批过
-   * 在沙箱外跑、或外加几条路径 / 出网——那几笔要盖得住的批准（见
-   * `approvalCovers`），否则落到下面那几问。
-   */
-  const extra = grantsBeyondPosture(target.grants, posture);
-  /*
+   * 在沙箱外跑、或外加几条路径 / 出网（见 `approvalCovers`）。
    * **地板只能加严**：组织或项目要问的，人自己记过的批准免不掉——那一问不是他设的。
    */
-  const floorAsks = rules.some(
-    (rule) => rule.effect === "ask" && FLOOR_ORDER.includes(rule.source) && matches(rule, target),
-  );
-  const approved = floorAsks
+  const extra = grantsBeyondPosture(target.grants, posture);
+  const floorAsks = rules.some((rule) => rule.effect === "ask" && isFloor(rule) && matches(rule, target));
+  const standing = floorAsks
     ? undefined
-    : rules.find((rule) => rule.effect === "approved" && matches(rule, target) && approvalCovers(rule, target, extra));
-  if (approved !== undefined) {
-    return {
-      outcome: "allow",
-      reason: "standing-approval",
-      why: approved.why,
-      source: approved.source,
-    };
-  }
-
-  // 五、未知种类：没人批过时必须问或拒，不能当只读放行。
-  if (target.kind === "unknown") {
-    return posture.approval === "never"
-      ? { outcome: "deny", reason: "posture-never-denies" }
-      : { outcome: "ask", reason: "unknown-kind", why: "This action's effect kind could not be classified." };
+    : rules.find((rule) => rule.effect === "allow" && rule.standing === true && matches(rule, target) && approvalCovers(rule, target, extra));
+  if (standing !== undefined) {
+    return { outcome: "allow", reason: "standing-approval", via: "persistent_grant", why: standing.why, source: standing.source };
   }
 
   /*
-   * 六、逃出沙箱的，没有盖得住的批准就再问。
+   * 四、逃出沙箱的，没有盖得住的批准就再问。
    *
    * 排在普通允许**前面**：一条按命令写的允许、或沙箱里批过的批准，说的都是
-   * 「在沙箱里跑这个」；要在沙箱外跑，得是人对逃出沙箱的那一笔批过（上一档）
-   * 或这一次点头。
+   * 「在沙箱里跑这个」；要在沙箱外跑，得是人对逃出沙箱的那一笔批过或这一次点头。
    */
   if (target.escalation === true) {
-    return posture.approval === "never"
-      ? { outcome: "deny", reason: "posture-never-denies" }
-      : {
-          outcome: "ask",
-          reason: "sandbox-escalation",
-          why: "This command asks to run outside the sandbox, so it needs a fresh answer.",
-        };
+    return asked({
+      outcome: "ask",
+      reason: "sandbox-escalation",
+      why: "This command asks to run outside the sandbox, so it needs a fresh answer.",
+    });
   }
-
-  /*
-   * 六之二、沙箱内点名多要的，也一样：没有盖得住这些点名的批准就再问。
-   *
-   * 只问**档位里没有的**那部分——全开档下的路径、已开网时的网络本来
-   * 就有，不算多要。
-   */
+  // 沙箱内点名多要的也一样，只问档位里没有的那部分。
   if (extra !== undefined) {
-    return posture.approval === "never"
-      ? { outcome: "deny", reason: "posture-never-denies" }
-      : {
-          outcome: "ask",
-          reason: "sandbox-grant",
-          why: `This command asks for more inside the sandbox (${describeSandboxGrants(extra)}), so it needs a fresh answer.`,
-        };
+    return asked({
+      outcome: "ask",
+      reason: "sandbox-grant",
+      why: `This command asks for more inside the sandbox (${describeSandboxGrants(extra)}), so it needs a fresh answer.`,
+    });
   }
 
-  // 七、询问。
+  // 五、显式询问，再显式允许（含 App 注册的通配允许）。
   const ask = rules.find((rule) => rule.effect === "ask" && matches(rule, target));
   if (ask !== undefined) {
-    // 「几乎不问」只把询问变成拒绝——它关不掉拒绝，也变不出允许。
-    return posture.approval === "never"
-      ? { outcome: "deny", reason: "posture-never-denies", why: ask.why, source: ask.source }
-      : { outcome: "ask", reason: "rule-ask", why: ask.why, source: ask.source };
+    return asked({ outcome: "ask", reason: "rule-ask", why: ask.why, source: ask.source });
   }
-
-  // 八、允许（含 App 注册的通配允许）。
   const allow = rules.find((rule) => rule.effect === "allow" && matches(rule, target));
   if (allow !== undefined) {
     return { outcome: "allow", reason: "rule-allow", why: allow.why, source: allow.source };
   }
 
-  // 九、没有任何规则提到它。
-  return { outcome: "deny", reason: "default-deny" };
+  // 六、没有任何规则提到它。
+  return asked(byDefault(target.kind, approval));
 }
+
+/** 没人提到时的那一档。归不了类的按往外送算（`effectKindOf`）。 */
+function byDefault(kind: EffectKind, approval: ApprovalStance): PolicyDecision {
+  switch (effectKindOf(kind)) {
+    case "read":
+      return { outcome: "allow", reason: "scope-default", via: "scope_default" };
+    case "local_write":
+      return approval.tier === "ask-all"
+        ? { outcome: "ask", reason: "tier-default", via: "tier_default", why: "This runtime asks before every local change." }
+        : { outcome: "allow", reason: "scope-default", via: "scope_default" };
+    case "exec":
+      return approval.tier === "auto"
+        ? { outcome: "allow", reason: "tier-default", via: "tier_default" }
+        : { outcome: "ask", reason: "tier-default", via: "tier_default", why: "Running a command needs an answer at this approval tier." };
+    default:
+      return { outcome: "ask", reason: "external-default", why: "This action reaches outside this machine or cannot be undone." };
+  }
+}
+
+const DEFAULT_REASONS: ReadonlySet<PolicyDecision["reason"]> = new Set([
+  "rule-allow",
+  "standing-approval",
+  "scope-default",
+  "tier-default",
+  "external-default",
+]);
 
 /**
  * 这条结论**是不是一句「收紧」**。`undefined` = 没意见。
  *
- * `evaluate` 答的是「这一笔准不准」，答不出来时默认拒绝。而一次动作
- * 过两层时，外面那层问的是另一句话：**你那套规则想不想把它收得更紧**。
- *
- * 拿前一句当后一句用的话，「没有哪条规则提到这个工具名」会被读成
- * 「这个工具名被禁了」——于是一套只按路径写的规则，会把每一次写都拒掉。
- *
- * 三种「放行」都不算收紧：**没人提到**、有条允许、人批过站着的。
+ * 一次动作过两层时，外面那层问的是：**你那套规则想不想把它收得更紧**。
+ * 放行和默认那几档都不算收紧——外层的「按档该问」递进来的话，里层人记住的批准
+ * 就永远命中不了；里层自己会按同一档再判一次。
  */
 export function tightening(decision: PolicyDecision): PolicyOutcome | undefined {
-  return decision.reason === "default-deny" ||
-    decision.reason === "rule-allow" ||
-    decision.reason === "standing-approval"
-    ? undefined
-    : decision.outcome;
+  return DEFAULT_REASONS.has(decision.reason) ? undefined : decision.outcome;
 }
 
 /**
@@ -591,90 +664,23 @@ export function dryRun(
   rules: readonly PolicyRule[],
   target: PolicyTarget,
   posture: Posture,
+  approval: ApprovalStance = DEFAULT_APPROVAL,
 ): PolicyDecision {
-  return evaluate(rules, target, posture);
+  return evaluate(rules, target, posture, approval);
 }
 
 /**
  * 一次执行冻住当时生效的权限来源。已冻住的 Run 不换新规则集——
  * 中途改规则不影响正在跑的那一次。
  *
- * 不挑目标、也不挑种类的通配 `allow` / `approved` 照收：那是 App 打开
- * 「同域默认放行」的写法。它仍然排在硬拒绝表、地板拒绝和任何显式拒绝
- * 之后，盖不过它们；出了这台 Runtime 的路径、网络和凭据边界由 Host 最终强制。
+ * 旧词汇按 `normalizeRule` 读成现在的样子。不挑目标的通配 `allow` 照收；它仍然排在
+ * 硬拒绝表、地板拒绝和任何显式拒绝之后，盖不过它们；出了这台 Runtime 的路径、网络和
+ * 凭据边界由 Host 最终强制。
  */
 export function freezeRules(rules: readonly PolicyRule[]): readonly PolicyRule[] {
   assertValidToolNamePrefixes(rules);
-  return Object.freeze(rules.map(normalizeRuleScope));
+  return Object.freeze(rules.map((rule) => normalizeRuleScope(normalizeRule(rule))));
 }
-
-/**
- * 权限模式。**架在姿态之上**——姿态说的是「能不能逃出去」和「问不问
- * 人」，模式说的是「这一批不用再问」。
- *
- * - `ask-always`：默认都问。任何 allow 都盖不过它。
- * - `ask-on-escalation`：在授权根里读写不问，**越界才问**——跑命令、
- *   出网、归不了类的，一律问。
- * - `auto-allow`：**这一批**自动允许。名单是显式匹配器，不是「看起来
- *   安全就放」——后者等于让一个猜测替人做决定，而人根本不知道自己
- *   授权了什么。
- */
-export type PermissionMode =
-  | Readonly<{ mode: "ask-always" }>
-  | Readonly<{ mode: "ask-on-escalation" }>
-  | Readonly<{ mode: "auto-allow"; allow: readonly RuleMatcher[] }>;
-
-/** 越界的那几类：出网、跑命令、对外投递，以及归不了类的。 */
-const ESCALATING: readonly EffectKind[] = ["mutate-external", "user-visible", "unknown"];
-
-/**
- * 把模式**展开成规则**，交给同一个求值器。
- *
- * 不在 `evaluate` 里给模式开一个分支：那会变成第二套优先级，而求值
- * 顺序是硬边界。展开成规则之后，组织和项目的地板照样盖得住模式——
- * 一个「这一批自动允许」压不过公司下发的拒绝。
- */
-export function expandPermissionMode(mode: PermissionMode): readonly PolicyRule[] {
-  if (mode.mode === "ask-always") {
-    // 无差别的 ask。求值顺序里 ask 排在 allow 前面，所以它盖得住任何允许。
-    return Object.freeze([
-      { source: "runtime", effect: "ask", why: "This runtime asks before every effect." } as const,
-    ]);
-  }
-  if (mode.mode === "ask-on-escalation") {
-    return Object.freeze([
-      {
-        source: "runtime",
-        effect: "ask",
-        kinds: ESCALATING,
-        why: "This action reaches outside the authorized root.",
-      } as const,
-      {
-        source: "runtime",
-        effect: "allow",
-        kinds: ["mutate-local"],
-        why: "Local edits inside the authorized root do not ask in this mode.",
-      } as const,
-    ]);
-  }
-  /*
-   * 只展开名单本身。**没列进来的不由这个模式管**——它落到 App 自己的
-   * 规则，再落到默认拒绝。给它补一条兜底的 ask 反而会盖掉名单：求值
-   * 顺序里 ask 排在 allow 前面。
-   */
-  return Object.freeze(
-    mode.allow.map(
-      (match) =>
-        ({
-          source: "runtime",
-          effect: "allow",
-          match,
-          why: "This target is on this runtime's auto-allow list.",
-        }) as const,
-    ),
-  );
-}
-
 
 /** 批准写回能写到哪几层。**越往后活得越久**。 */
 export type RuleScope = "session" | "user" | "project";

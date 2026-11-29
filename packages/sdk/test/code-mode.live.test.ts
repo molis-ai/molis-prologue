@@ -120,7 +120,7 @@ describe("一段脚本代替几个来回", () => {
         {
           source: "user" as const,
           effect: "allow" as const,
-          kinds: ["mutate-local" as const, "mutate-external" as const],
+          kinds: ["local_write" as const, "exec" as const, "external_send" as const],
         },
       ],
     });
@@ -129,10 +129,10 @@ describe("一段脚本代替几个来回", () => {
     expect(text).not.toContain("failed");
   }, 40_000);
 
-  it("**每一次调用逐个过同一道门**：策略只放行只读时,写那一次跑不动", async () => {
+  it("**每一次调用逐个过同一道门**：策略拒绝写那条路径时,写那一次跑不动", async () => {
     /*
-     * 「已经在脚本里了」不是跳过策略求交的理由。这里的规则只放行
-     * 只读，写盘那一次就该在门上被拦下——而它前面那次读是真读过的。
+     * 「已经在脚本里了」不是跳过策略求交的理由。这里的规则拒绝写
+     * `copy.ts`，写盘那一次就该在门上被拦下——而它前面那次读是真读过的。
      */
     const text = await run({
       script: {
@@ -145,10 +145,10 @@ describe("一段脚本代替几个来回", () => {
           },
         ],
       },
-      /*
-       * 默认那份规则只按 `what: "tool"` 匹配——它放行得了只读那一次，
-       * 放行不了写盘那一次。**这正是要看的**。
-       */
+      rules: [
+        { source: "user" as const, effect: "allow" as const, match: { what: "tool" as const } },
+        { source: "user" as const, effect: "deny" as const, match: { what: "path" as const, under: ["copy.ts"] } },
+      ],
     });
     // 读那一次过去了。
     expect(text).toContain("一 TODO");
@@ -159,7 +159,7 @@ describe("一段脚本代替几个来回", () => {
      * 的接线也会失败（换个原因），而那正是这一条要挡的。
      */
     expect(text).toContain("failed at two");
-    expect(text).toContain("only an authorized effect may be dispatched");
+    expect(text).toContain('Policy blocked "write"');
     expect(text).toContain("were not undone");
   }, 40_000);
 
@@ -174,7 +174,7 @@ describe("一段脚本代替几个来回", () => {
       },
       rules: [
         { source: "user" as const, effect: "allow" as const, match: { what: "tool" as const } },
-        { source: "user" as const, effect: "ask" as const, kinds: ["mutate-local" as const] },
+        { source: "user" as const, effect: "ask" as const, kinds: ["local_write" as const] },
       ],
       approve: "allow",
       seen,
@@ -195,7 +195,7 @@ describe("一段脚本代替几个来回", () => {
       },
       rules: [
         { source: "user" as const, effect: "allow" as const, match: { what: "tool" as const } },
-        { source: "user" as const, effect: "ask" as const, kinds: ["mutate-local" as const] },
+        { source: "user" as const, effect: "ask" as const, kinds: ["local_write" as const] },
       ],
       approve: "deny",
     });
@@ -226,7 +226,7 @@ describe("一段脚本代替几个来回", () => {
         {
           source: "user" as const,
           effect: "allow" as const,
-          kinds: ["mutate-local" as const, "mutate-external" as const],
+          kinds: ["local_write" as const, "exec" as const, "external_send" as const],
         },
       ],
     });
@@ -250,7 +250,7 @@ describe("一段脚本代替几个来回", () => {
         {
           source: "user" as const,
           effect: "allow" as const,
-          kinds: ["mutate-local" as const, "mutate-external" as const],
+          kinds: ["local_write" as const, "exec" as const, "external_send" as const],
         },
       ],
     });
@@ -322,7 +322,7 @@ describe("内层一步在等人时，外层与 Run 的停止都管得住它", ()
       posture: { sandbox: "workspace-write" },
       rules: [
         { source: "user" as const, effect: "allow" as const, match: { what: "tool" as const } },
-        { source: "user" as const, effect: "ask" as const, kinds: ["mutate-local" as const] },
+        { source: "user" as const, effect: "ask" as const, kinds: ["local_write" as const] },
       ] as never,
     });
     const grant = await runtime.workspace.authorize({ path: "/project" });

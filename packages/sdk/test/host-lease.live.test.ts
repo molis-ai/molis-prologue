@@ -132,7 +132,7 @@ describe("补丁那一侧真的用上了租约", () => {
       network: { model: true },
       posture: { sandbox: "workspace-write" },
       rules: [
-        { source: "user" as const, effect: "allow" as const, kinds: ["mutate-local" as const] },
+        { source: "user" as const, effect: "allow" as const, kinds: ["local_write" as const] },
       ],
     });
     const grant = await runtime.workspace.authorize({ path: project });

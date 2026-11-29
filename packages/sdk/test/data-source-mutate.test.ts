@@ -338,7 +338,7 @@ describe("过门：归「改外部」，默认询问", () => {
 
   it("**drop table 危险全开也拒**", async () => {
     const kit = await ready({
-      posture: { sandbox: "danger-full-access", approval: "never" },
+      posture: { sandbox: "danger-full-access" },
     });
     const proposal = await prepareMutation(
       kit.deps,
@@ -369,7 +369,7 @@ describe("过门：归「改外部」，默认询问", () => {
   });
 
   it("**带语句体的 CREATE 按体里最危险的动词分；EXPLAIN ANALYSE 按内句分**", async () => {
-    const kit = await ready({ posture: { sandbox: "danger-full-access", approval: "never" } });
+    const kit = await ready({ posture: { sandbox: "danger-full-access" } });
     for (const [statement, shape] of [
       ["CREATE EVENT purge ON SCHEDULE EVERY 1 DAY DO DROP TABLE orders", "destructive"],
       ["CREATE TRIGGER t AFTER INSERT ON orders FOR EACH ROW CALL cleanup()", "destructive"],
@@ -390,7 +390,7 @@ describe("过门：归「改外部」，默认询问", () => {
     const book: Book = { runs: 0, explains: 0, seen: [] };
     const kit = await ready({
       driver: driver({ book }),
-      posture: { sandbox: "danger-full-access", approval: "never" },
+      posture: { sandbox: "danger-full-access" },
     });
     const proposal = await prepareMutation(
       kit.deps,
@@ -423,11 +423,11 @@ describe("过门：归「改外部」，默认询问", () => {
 
   it("**App 放行了改行,分不出档的还是得问**——归不了类的不该被当成安全的", async () => {
     /*
-     * App 说「我这套库的改行不用问我」。**那条允许只挑得中 `mutate-external`**；
-     * 一句分不出档的语句走的是 `unknown`，求值第四条会强制它问或拒。
+     * 分不出档的语句按往外送（`external_send`）算：没有规则时默认问，和改行同一档；
+     * App 只放行了改行的话（`kinds` 里写的是改行那一档的标签），它照样要问。
      */
     const wide: readonly PolicyRule[] = [
-      { source: "user", effect: "allow", kinds: ["mutate-external"], match: { what: "other", labelPrefix: "data-source:" } },
+      { source: "user", effect: "allow", kinds: ["external_send"], match: { what: "other", labelPrefix: "data-source:mutate:" } },
     ];
     const kit = await ready({ rules: wide });
     const row = await prepareMutation(
@@ -448,11 +448,11 @@ describe("过门：归「改外部」，默认询问", () => {
     );
     expect(odd.preview.shape).toBe("unknown");
     expect(odd.decision.outcome).toBe("ask");
-    expect(odd.decision.reason).toBe("unknown-kind");
+    expect(odd.decision.reason).toBe("external-default");
   });
 
   it("**truncate 也是破坏性,危险全开也拒**", async () => {
-    const kit = await ready({ posture: { sandbox: "danger-full-access", approval: "never" } });
+    const kit = await ready({ posture: { sandbox: "danger-full-access" } });
     const proposal = await prepareMutation(
       kit.deps,
       {
@@ -467,7 +467,7 @@ describe("过门：归「改外部」，默认询问", () => {
   });
 
   it("**领头动词从骨架取**——前面加一段注释也藏不住 drop", async () => {
-    const kit = await ready({ posture: { sandbox: "danger-full-access", approval: "never" } });
+    const kit = await ready({ posture: { sandbox: "danger-full-access" } });
     const proposal = await prepareMutation(
       kit.deps,
       {

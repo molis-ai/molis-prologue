@@ -120,7 +120,7 @@ async function boot(input: {
     preset: "local-agent",
     network: { model: true },
     posture: { sandbox: "workspace-write" },
-    rules: [{ source: "user", effect: "allow", kinds: ["mutate-local"] }],
+    rules: [{ source: "user", effect: "allow", kinds: ["local_write"] }],
   });
   const cred = await runtime.credentials.write({
     label: "k",

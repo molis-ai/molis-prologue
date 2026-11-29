@@ -22,10 +22,9 @@ const BROKER: ToolRegistration = {
   version: "1",
   description: "broker-gated mutating tool",
   parameters: { type: "object", properties: {}, additionalProperties: true },
-  effectKind: "mutate-local",
+  effectKind: "local_write",
   timeoutMs: EXEC_MS,
   idempotency: "none",
-  gate: "broker",
 };
 
 const OWN: ToolRegistration = {
@@ -33,10 +32,10 @@ const OWN: ToolRegistration = {
   version: "1",
   description: "owner-gated mutating tool",
   parameters: { type: "object", properties: {}, additionalProperties: true },
-  effectKind: "mutate-local",
+  effectKind: "local_write",
   timeoutMs: EXEC_MS,
   idempotency: "none",
-  gate: "owner",
+  subjectOf: () => undefined,
 };
 
 function sleep(ms: number): Promise<void> {
@@ -92,7 +91,7 @@ function ownerRunner(
     const now = await runtime.readClock();
     const prepared = await runtime.effects.prepare(
       {
-        kind: "mutate-local",
+        kind: "local_write",
         subject: { what: "path", segments: ["notes.md"] },
         summary: "write notes.md",
         inputFingerprint: `own:${JSON.stringify(Object.entries(args).sort())}`,
@@ -120,7 +119,7 @@ function ownerRunner(
     });
     return body;
   };
-  return Object.assign(run, { ownedTools: ["own"] });
+  return run;
 }
 
 async function startWaiting(
@@ -339,7 +338,7 @@ describe("审批期限不是执行超时", () => {
     const now = await runtime.readClock();
     const effect = await runtime.effects.prepare(
       {
-        kind: "mutate-local",
+        kind: "local_write",
         subject: { what: "path", segments: ["a.ts"] },
         summary: "write",
         inputFingerprint: "explicit-proposal",

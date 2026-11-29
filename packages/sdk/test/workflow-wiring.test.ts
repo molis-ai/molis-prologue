@@ -353,7 +353,7 @@ describe("接线：MCP 工具并进同一本目录", () => {
     // 版本就是形状指纹。
     expect(entry?.version).toBe("shape-a");
     // **按最坏的算**：外部工具一律要过门，不声明成安全只读。
-    expect(entry?.effectKind).toBe("mutate-external");
+    expect(entry?.effectKind).toBe("external_send");
     // 对方幂等不幂等我们不知道，所以声明「没有保证」——不会自动重放。
     expect(entry?.idempotency).toBe("none");
     await runtime.shutdown();

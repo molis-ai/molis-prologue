@@ -22,10 +22,10 @@ import {
   type RewindReview,
   type WorkspaceMutator,
 } from "../../workspace/core/index.js";
-import { resolveModeLimits } from "../../agent/core/index.js";
+import { readAgentMode, resolveModeLimits } from "../../agent/core/index.js";
 import { taskBoardSurface } from "./surfaces.js";
 import { narrowerSandbox } from "../../agent/core/index.js";
-import { type ToolInvoker, type ToolRegistration, createToolInvoker, overlayFrozenToolCatalog } from "../../tool/core/index.js";
+import { type ToolInvoker, type ToolRegistration, createToolInvoker, gatedByBroker, overlayFrozenToolCatalog } from "../../tool/core/index.js";
 import type { EffectChain, EffectOrigin } from "../../effect-policy/core/index.js";
 
 /**
@@ -320,13 +320,10 @@ export function assembleToolDeps(
    */
   const buildInvoker = (
     observation: typeof runtimeConfig.tool.observation = runtimeConfig.tool.observation,
-    /**
-     * 这一笔是谁提的。**一次 Run 之外没有归属**——那时既没有 Run，也
-     * 没有「现在谁在跑」，所以这个参数不给。
-     */
     origin?: () => EffectOrigin | undefined,
     scopedEffects: EffectChain = effects,
     dynamicTools?: readonly ToolRegistration[],
+    byOwner = false,
   ): ToolInvoker =>
     createToolInvoker({
       ...(origin === undefined ? {} : { origin }),
@@ -358,7 +355,7 @@ export function assembleToolDeps(
       effects: scopedEffects,
       resources,
       observation,
-      allowed: systemTools,
+      allowed: byOwner ? systemTools : gatedByBroker(systemTools),
       hooks,
       /*
        * `none` 档的工具靠它区分两次调用。
@@ -495,7 +492,7 @@ export function assembleMutation(
           : narrowerSandbox(sandboxCeiling, root.posture);
       // 档位来自模式 ∩ Runtime 姿态 ∩ 装配——三者求交，只会更窄。
       const limits = resolveModeLimits({
-        mode: mode ?? "plan",
+        mode: readAgentMode(mode ?? "read-only").mode,
         posture: { ...posture, sandbox },
         assembled,
       });

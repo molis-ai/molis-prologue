@@ -367,7 +367,7 @@ describe("工作台：记忆注入", () => {
       host: createMemoryHost({ network: { model: true }, script: ANSWER }),
       preset: "local-agent",
       network: { model: true },
-      posture: { sandbox: "workspace-write", approval: "untrusted" },
+      posture: { sandbox: "workspace-write" },
     });
     await runtime.memory.write({
       scope: "app",

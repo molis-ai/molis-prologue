@@ -14,7 +14,7 @@ export { askUserParametersForKinds } from "./system-ask-user.js";
 export {
   resolveSystemTools,
   BOARD_TOOL_NAMES,
-  OWNER_GATED_TOOLS,
+  gatedByBroker,
   BOUND_ONLY_TOOL_NAMES,
   SYSTEM_TOOL_NAMES,
   type SystemToolAvailability,
