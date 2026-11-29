@@ -69,11 +69,62 @@ describe("Tauri 网络流：单通道双门完成", () => {
     delete (globalThis as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
   });
 
-  it("refuses a per-request final fence before IPC because native dispatch cannot enforce it", async () => {
-    const beforeDispatch = vi.fn(async () => () => {});
+  it("runs the per-request final fence in JS, synchronously right before the IPC call", async () => {
+    const order: string[] = [];
+    invoke.mockImplementation((_cmd: string, args?: Record<string, unknown>) => {
+      order.push("ipc");
+      channel = args?.onFrame as FakeChannel;
+      return gate.promise;
+    });
+    const beforeDispatch = vi.fn(async () => {
+      order.push("authorize");
+      return () => { order.push("fence"); };
+    });
+    const pending = createTauriHost().executeModelNetwork({ handle: { id: "prepared" }, onFrame() {}, beforeDispatch });
+    await vi.waitFor(() => expect(invoke).toHaveBeenCalledTimes(1));
+    expect(order).toEqual(["authorize", "fence", "ipc"]);
+    channel?.emit({ type: "finished", outcome: "completed" });
+    gate.resolve("completed");
+    await expect(pending).resolves.toBe("completed");
+  });
+
+  it("a cancel or revoke that lands before dispatch stops it: the fence throws and no IPC is sent", async () => {
+    const controller = new AbortController();
+    const beforeDispatch = vi.fn(async () => {
+      controller.abort();
+      return () => { controller.signal.throwIfAborted(); };
+    });
     await expect(createTauriHost().executeModelNetwork({ handle: { id: "prepared" }, onFrame() {}, beforeDispatch }))
-      .rejects.toMatchObject({ code: "HOST_CAPABILITY_MISSING" });
-    expect(invoke).not.toHaveBeenCalled(); expect(beforeDispatch).not.toHaveBeenCalled();
+      .rejects.toBeDefined();
+    expect(invoke).not.toHaveBeenCalled();
+    const refused = vi.fn(async () => { throw Object.assign(new Error("revoked"), { code: "EFFECT_NOT_AUTHORIZED" }); });
+    await expect(createTauriHost().executeModelNetwork({ handle: { id: "prepared" }, onFrame() {}, beforeDispatch: refused }))
+      .rejects.toMatchObject({ code: "EFFECT_NOT_AUTHORIZED" });
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it("a cancel while the authorization is still pending returns cancelled, like Node, and sends nothing", async () => {
+    invoke.mockImplementation(async () => undefined);
+    const held = defer<() => void>();
+    const fence = vi.fn();
+    const host = createTauriHost();
+    const pending = host.executeModelNetwork({ handle: { id: "prepared" }, onFrame() {}, beforeDispatch: () => held.promise });
+    await host.cancelModelNetwork({ id: "prepared" });
+    await expect(pending).resolves.toBe("cancelled");
+    held.resolve(fence);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(fence).not.toHaveBeenCalled();
+    expect(invoke.mock.calls.map(([cmd]) => cmd)).toEqual([`${PLUGIN}|model_network_cancel`]);
+  });
+
+  it("an asynchronous or missing final fence is refused before IPC", async () => {
+    const asyncFence = vi.fn(async () => (() => Promise.resolve()) as unknown as () => void);
+    await expect(createTauriHost().executeModelNetwork({ handle: { id: "prepared" }, onFrame() {}, beforeDispatch: asyncFence }))
+      .rejects.toMatchObject({ code: "HOST_RESPONSE_INVALID" });
+    const noFence = vi.fn(async () => undefined as unknown as () => void);
+    await expect(createTauriHost().executeModelNetwork({ handle: { id: "prepared" }, onFrame() {}, beforeDispatch: noFence }))
+      .rejects.toMatchObject({ code: "HOST_RESPONSE_INVALID" });
+    expect(invoke).not.toHaveBeenCalled();
   });
 
   it("prepareModelNetwork forwards x-goog-api-key to Rust IPC and still rejects unsupported bounded options", async () => {

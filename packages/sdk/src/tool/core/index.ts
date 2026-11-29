@@ -10,19 +10,13 @@ export {
   type ToolIdempotency,
   type ToolRegistration,
 } from "./catalog.js";
+export { askUserParametersForKinds } from "./system-ask-user.js";
 export {
   resolveSystemTools,
-  askUserParametersForKinds,
-  acknowledgeInputsParameters,
-  acknowledgementTargets,
-  laterStepTargets,
-  newTaskTargets,
-  offeredTargetKinds,
   BOARD_TOOL_NAMES,
   OWNER_GATED_TOOLS,
   BOUND_ONLY_TOOL_NAMES,
   SYSTEM_TOOL_NAMES,
-  type AcknowledgementTargets,
   type SystemToolAvailability,
   type CheckerParams,
   type SystemToolName,

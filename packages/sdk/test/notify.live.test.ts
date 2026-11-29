@@ -107,12 +107,9 @@ describe("引擎在终态时真的发", () => {
     expect(seen[0]?.sessionRef.id).not.toBe(seen[0]?.runRef.id);
   }, 40_000);
 
-  it("**护栏绊停报的是绊停,不是熔断**", async () => {
+  it("**护栏绊停报的是绊停**", async () => {
     /*
-     * 这两件事在事件上分得开：`tripped` 是护栏，`circuit-tripped` 是
-     * 熔断——而后者**刻意不是终态**（会话留着，人给新指示之后接着
-     * 跑），所以这一版里熔断不触发通知。报混了的话，人查「为什么停
-     * 了」会去看错一整块。
+     * Run 的 `tripped` 是护栏绊停，通知里报 `guardrail`。
      */
     const seen: Notification[] = [];
     const runtime = await createRuntime({

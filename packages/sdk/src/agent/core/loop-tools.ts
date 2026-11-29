@@ -3,21 +3,21 @@
  */
 
 import { createPrologueError, errorFromUnknown, type ExactRef } from "../../kernel/core/index.js";
-import { screenInbound, withReminders, withReminderTexts } from "../../context/core/index.js";
+import { screenInbound, withReminders } from "../../context/core/index.js";
 import { isToolCallable } from "./start-input.js";
 import { assistantToolsRecord, toolResultRecord } from "./compaction-history.js";
 import type { LoopScope, TurnState, TurnStep } from "./loop-state.js";
 
 /**
  * **跑这一轮要调的工具**：先把带工具调用的助手这一条记进历史，再按顺序一条条过工具调用器，每条的结果发事件、
- * 喂熔断、回灌历史；最后从回执算出这一轮真的改了哪些文件。
+ * 喂重复提醒、回灌历史；最后从回执算出这一轮真的改了哪些文件。
  *
  * 每一条前后都认一遍停机：停了就给没跑的补占位，不留孤立调用。返回 `"end"` 表示整次运行到此为止，
  * `"proceed"` 表示这一轮跑完了，回循环头开下一轮。
  */
 export async function runToolCalls(scope: LoopScope, turnState: TurnState): Promise<Exclude<TurnStep, "next">> {
   const {
-    input, state, budget, breaker, history, earlyStarts, runCancelled, done, emitUnexecuted,
+    input, state, budget, repeats, history, earlyStarts, runCancelled, done, emitUnexecuted,
     stopIfHalted, invokeCall,
   } = scope;
   const nativeBlocks = turnState.wired?.parser.nativeContent?.();
@@ -103,13 +103,8 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
       }
       text = `${mapped.code}: ${mapped.safeMessage}`;
     }
-    // 工具跑成没跑成，喂给熔断。**成功一次就清零**——一次跑到一半
-    // 修好了的会话不该在几轮之后莫名其妙地熔断。
-    breaker.noteToolCall({
-      name: call.name,
-      args: JSON.stringify(call.input),
-      ok: errorCode === undefined,
-    });
+    // 工具跑成没跑成，喂给重复提醒。成功一次就清零。
+    repeats.noteToolCall({ name: call.name, args: JSON.stringify(call.input), ok: errorCode === undefined });
     // 工具结果是外面来的字。它在线路上是 `tool-result` 帧，提不了权
     // ——但**人该看得见**它想干什么，所以报上去，不拦。
     const screened = screenInbound(text);
@@ -139,19 +134,13 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
     });
     const reminded =
       input.work.reminders === undefined ? text : withReminders(text, input.work.reminders);
-    /*
-     * 读到了却还没说明的输入，**只在一批工具的最后一条观察上**提醒一次：批里先后跑的说明工具
-     * 先算进去，做对了的不被冤枉。提醒只写编号、不带输入正文，也不进事件账正文。
-     */
-    const remindedInputs = index === turnState.pending.length - 1 ? input.guards.inputHandling?.reminder() : undefined;
-    const shown = remindedInputs === undefined ? reminded : withReminderTexts(reminded, "unacknowledged-input", [remindedInputs]);
     // **下一轮的模型前缀里只留有界的那一截。** 整份在资源里，事件账
     // 指得过去；把它整份灌回去，两三次工具调用就能把窗口吃光。
     const again = rereadable(call.name);
     history.push(toolResultRecord({
       callId: call.id,
       name: call.name,
-      text: shown,
+      text: reminded,
       ...(again === undefined ? {} : { rereadable: again }),
       ...(windowImage === undefined ? {} : { imageRef: windowImage }),
     }));

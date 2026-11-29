@@ -398,7 +398,7 @@ describe("检查器说出参数形状：board-wait 照它写类型，登记时�
     }
   });
 
-  it("没列出检查器的 App：params 和原来一样不带类型；列出的 schema 不是对象就开不起 Runtime", async () => {
+  it("没列出检查器的 App：params 和原来一样不带类型；schema 带模型子集之外的关键字也照样开得起 Runtime、原样交给 board-wait", async () => {
     const { host, bodies } = countedHost((nth) => [says("nothing to wait for")][nth]);
     const listed = shaped([]);
     const runtime = await open(host, { describe: listed.describe, check: listed.check });
@@ -409,10 +409,17 @@ describe("检查器说出参数形状：board-wait 照它写类型，登记时�
       await runtime.shutdown();
     }
     const odd = shaped([]);
-    await expect(open(countedHost(() => undefined).host, { ...odd, describe: (id, version) => {
+    const counted = countedHost((nth) => [says("nothing to wait for")][nth]);
+    const lenient = await open(counted.host, { ...odd, describe: (id, version) => {
       const one = odd.describe(id, version);
-      return one && { ...one, params: [] as unknown as Readonly<Record<string, unknown>> };
-    } })).rejects.toMatchObject({ code: "MODEL_STRUCTURED_UNSUPPORTED" });
+      return one && { ...one, params: { type: "string", pattern: "^/" } };
+    } });
+    try {
+      expect((await step(lenient)).type).toBe("completed");
+      expect((paramsOf(counted.bodies[0]!)?.["anyOf"] as Array<Record<string, unknown>>)[0]).toMatchObject({ type: "string", pattern: "^/" });
+    } finally {
+      await lenient.shutdown();
+    }
   });
 });
 

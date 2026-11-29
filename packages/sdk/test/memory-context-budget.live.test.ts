@@ -56,7 +56,7 @@ async function fixture(options: {
   appBudget?: number;
   rowBudget?: number;
   pack?: AssembleAgentContext;
-  customLoop?: "slot" | "harness";
+  customLoop?: "slot";
   fallback?: boolean;
 } = {}) {
   const home = mkdtempSync(join(tmpdir(), "memory-context-budget-"));
@@ -110,11 +110,6 @@ async function fixture(options: {
     const root = await active.workspace.authorize({ path: join(home, "project"), posture: "read-only" });
     const credentialRef = (await active.credentials.write({ label: "local", secret: { plaintext: new TextEncoder().encode("synthetic") } })).ref;
     const session = await active.sessions.create();
-    if (options.customLoop === "harness") {
-      active.harnesses.register({ name: "app-harness", kind: "external", available: () => true,
-        resetSession: async () => undefined, loop: customLoop });
-      await active.harnesses.select({ sessionRef: session.ref, name: "app-harness" });
-    }
     let next = 0;
     return {
       requests, entries, loopCalls: () => loopCalls,
@@ -241,8 +236,8 @@ it.each([
   } finally { await f.close(); }
 }, 20_000);
 
-it.each(["slot", "harness"] as const)("a frozen custom %s cannot bypass memory enforcement, but still runs without memory", async (customLoop) => {
-  const f = await fixture({ customLoop });
+it("a frozen custom agent-loop slot cannot bypass memory enforcement, but still runs without memory", async () => {
+  const f = await fixture({ customLoop: "slot" });
   try {
     const rejected = await settled((await f.start()).run);
     expect(rejected.terminal).toMatchObject({ type: "failed", error: { code: "RUNTIME_OPTIONS_INVALID" } });

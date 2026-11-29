@@ -417,7 +417,7 @@ export function partitionCompactible(input: {
   for (const [index, record] of input.history.entries()) {
     if (isAddressableMemory(record)) continue;
     if (record.preserve === true) {
-      // 运行时的编号说明（`inputIdRecord`）要压缩后仍在，但它不是人交代的话：不当作「必须记住的指示」交给摘要器。
+      // 要保留的运行时说明压缩后仍在，但它不是人交代的话：不当作「必须记住的指示」交给摘要器。
       if (record.source !== "runtime") instructions.push(record.text);
       continue;
     }
@@ -660,27 +660,6 @@ export function steerRecord(text: string, source: SteerSource = "person"): Agent
     text,
     source: "user",
     origin: "steer",
-    preserve: true,
-  };
-}
-
-/** 编号说明的正文。开场带进来的排队输入（装配根）和边界取走的补充（循环）用同一句。 */
-export function inputIdText(steerId: string): string {
-  return `[input id] The input just above has the id ${steerId}. Use it to refer to that input in acknowledge-inputs.`;
-}
-
-/**
- * 一条输入放进上下文之后紧跟的编号说明：**只有编号，不带输入正文**。模型凭它在
- * `acknowledge-inputs` 里点名「我说的是哪一条」。保留到压缩之后——否则压缩一过模型就认不出编号了。
- * 人的原文一个字不改（它在这条说明前面）。
- */
-export function inputIdRecord(steerId: string): AgentHistoryRecord {
-  return {
-    kind: "text",
-    role: "user",
-    text: inputIdText(steerId),
-    source: "runtime",
-    origin: "runtime:input-id",
     preserve: true,
   };
 }

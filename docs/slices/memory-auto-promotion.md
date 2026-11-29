@@ -1,5 +1,7 @@
 # 自动记忆提炼：门闩由 App 定，模型不得自批；召回正文当外来数据，伪标记中和
 
+> **2026-11-29 更正（`C-03`，[瘦身合同](slimming-batch-113.md)）**：伪标记中和（`neutralizeFakeMarkers`）已删除——它改写源码正文里的 `<system>` / `[diagnostics]`。数据档仍以带来源的 JSON 数据块送达、从不进 `system`，底线 #5 由包装守住，不靠改字。下文第 2 条及相关证据为历史记录。
+
 > 状态：done（2026-09-30）。队列项：[提炼](../product/requirements/modules/memory/extract.md)「应有自动管道」与[来源与权限](../product/requirements/kernel/context/untrusted.md)由应有落地；来源是 2026-09-30 对照别家 harness 的第 14 项。
 
 ## 完成后能做什么
@@ -16,11 +18,11 @@
 
 ```text
 收工那一刻 extractMemory → memoryInbox.propose → 有门闩：decide → promote: memoryInbox.accept + memory.setMeta(approvedBy: policy) / discard / hold
-打包：contextItem（原文、筛查）→ contextItemMessageText：数据档 → neutralizeFakeMarkers → JSON 包装 → 模型
+打包：contextItem（原文、筛查）→ contextItemMessageText：数据档 → neutralizeFakeMarkers（113-7 起已删除）→ JSON 包装 → 模型
 ```
 
 - 门闩类型归 `memory/core`；接线与失败审计归装配根；写入只经 `memoryInbox.accept`（同一写入口）。
-- 中和归 `context/core/provenance.ts`，只在渲染那一层；条目上的 `text` 与筛查结果不变。
+- 中和（113-7 起已删除）归 `context/core/provenance.ts`，只在渲染那一层；条目上的 `text` 与筛查结果不变。
 
 ## 四层
 
@@ -31,7 +33,7 @@
 
 ## 包含
 
-- `MemoryPromotionLatch`；`CreateRuntimeInput.memoryPromotion`；提炼后的门闩判定与失败审计；`neutralizeFakeMarkers` 与 `contextItemMessageText` 的接入；分册、README、队列、切片索引。
+- `MemoryPromotionLatch`；`CreateRuntimeInput.memoryPromotion`；提炼后的门闩判定与失败审计；`neutralizeFakeMarkers`（113-7 起已删除）与 `contextItemMessageText` 的接入；分册、README、队列、切片索引。
 
 ## 不包含
 
@@ -55,7 +57,7 @@
 
 ## 落地记录
 
-- 代码：`MemoryPromotionLatch`（memory/core）；`createRuntime({ memoryPromotion })`，提炼提出候选后在装配根异步问门闩——`promote` 经 `memoryInbox.accept`（同一写入口）入库并 `setMeta(approvedBy: policy)`，`discard` 丢弃，`hold` 不动；失败进审计 `memory-promotion-failed`，不影响这一跑；`neutralizeFakeMarkers`（context/core/provenance）在 `contextItemMessageText` 只对数据档生效。
+- 代码：`MemoryPromotionLatch`（memory/core）；`createRuntime({ memoryPromotion })`，提炼提出候选后在装配根异步问门闩——`promote` 经 `memoryInbox.accept`（同一写入口）入库并 `setMeta(approvedBy: policy)`，`discard` 丢弃，`hold` 不动；失败进审计 `memory-promotion-failed`，不影响这一跑；`neutralizeFakeMarkers`（context/core/provenance，113-7 起已删除）在 `contextItemMessageText` 只对数据档生效。
 - 证据：`memory-auto-promotion.test.ts` 9 条（中和两条：闭集标记全中和且别的字不动、原文不变且指令档不中和；门闩七条：无工具可接受、不给门闩候选等人、promote 记策略批准、hold / discard、门闩炸了审计有一条且这一跑照常、提炼关着零调用、召回记忆里的 `</system>` 到模型那儿已中和）；`memory-auto-promotion.live.test.ts` 1 条真实 Node Host（晋升后换 Runtime 读回带策略批准）。三处变异各自敏感：不记策略批准 1 红、不中和 2 红、hold 也晋升 1 红。
 - 说明：默认执行者从不读记忆，召回那条用例点名了一份 `memoryPolicy.recall` 的档案；这和本项无关，是既有天花板规则。
 - 未跑：真实 Provider。

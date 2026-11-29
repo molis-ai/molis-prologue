@@ -1,4 +1,4 @@
-import { isPrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, isPrologueError } from "../../kernel/core/index.js";
 import { validInputOriginal } from "./input-identity.js";
 import type { ModelEvent } from "./types.js";
 
@@ -25,15 +25,6 @@ const subagent = { ref: ref("subagent"), session: ref("session"), run: ref("run"
 const about = { about: pointer };
 const error: Check = v => isPrologueError(v) && object(v) && text(v.safeMessage) &&
   (v.status === undefined || (natural(v.status) && (v.status as number) >= 400 && (v.status as number) <= 599));
-const inputTarget: Check = v => object(v) && text(v.id) &&
-  (v.kind === "board-node" ? text(v.board) : oneOf("input", "app-ref", "todo", "pending")(v.kind));
-const handling = fields({
-  steerId: text,
-  treatment: oneOf("apply-now", "later-step", "new-task", "needs-clarification", "not-adopted", "answered", "noted", "merged"),
-  targets: list(inputTarget),
-  impacts: list(oneOf("objective", "scope", "priority", "approach", "acceptance", "outputs", "constraint")),
-}, { kind: oneOf("supplement", "correction", "constraint", "request", "question"), note: text });
-
 const recallOutcome = oneOf("ready", "none", "skip", "unavailable", "failed", "timeout", "cancelled");
 const recallAttempts = list(fields({ algorithm: text, outcome: recallOutcome }, { fallbackFrom: text, errorCode: text }));
 const physicalCount: Check = value => value === "unknown" || natural(value);
@@ -54,7 +45,6 @@ const payloads = {
   "steer-applied": fields({ steerId: text }),
   "steer-read": fields({ steerIds: strings, callId: text }),
   "steer-withdrawn": fields({ steerId: text }),
-  "inputs-acknowledged": fields({ items: list(handling) }, { callId: text, toolCallId: text }),
   "tool-call": fields({ call: fields({ id: text, name: text, input: object }) }),
   "tool-result": fields({ callId: text, name: text, text }, {
     outcome: oneOf("returned", "failed"), errorCode: text, resourceRef: ref("resource"),
@@ -84,7 +74,7 @@ const payloads = {
     tokens: natural, budgetTokens: natural, basis: oneOf("conservative-estimate", "provider-reported"),
     references: list(fields({ receiptId: text, id: text, version: natural })),
     parts: list(fields({ index: natural, tokens: natural, form: oneOf("entry", "excerpt", "summary") })) }),
-  "circuit-tripped": fields({ reason: oneOf("repeated-errors", "repeated-calls", "repeated-text"), count: natural, why: text }),
+  "repeat-noticed": fields({ kind: oneOf("repeated-errors", "repeated-calls", "repeated-text"), count: natural }, { tool: text }),
   usage: fields({ receipt: usage }),
   "usage-recorded": fields({ callId: text, receipt: usage }),
   "turn-changes": fields({ turn: natural, changes: list(fields({ path: text, byteLength: natural, digest: text, checkpointId: text })) }),
@@ -92,7 +82,7 @@ const payloads = {
   "subagent-started": fields({ ...subagent, key: text }, { character: text, workspace: text }),
   "subagent-ended": fields({ ...subagent, state: oneOf("completed", "failed", "cancelled") }, { workspace: text }),
   "agent-control": fields({ state: oneOf("running", "pausing", "paused", "sleeping") }, { untilMs: number }),
-  "model-response-repair": fields({ reason: oneOf("tool-not-declared", "output-truncated", "stop-held", "input-unacknowledged") }),
+  "model-response-repair": fields({ reason: oneOf("tool-not-declared", "output-truncated", "stop-held") }),
   "tools-found": fields({ names: strings }),
   "run-recovered": fields({ atMs: number, transcript: oneOf("durable-prefix"),
     operations: list(fields({ effect_id: text, kind: text, summary: text, outcome: oneOf("completed", "failed", "not-dispatched", "unknown") })),
@@ -107,6 +97,24 @@ const payloads = {
   failed: fields({ error }),
   cancelled: fields({}),
 } satisfies Record<ModelEvent["type"], Check>;
+
+/**
+ * 旧 SDK 写过、这一版已经没有的事件，读旧账和旧导出包时换成现役的那一份；别的原样交回：
+ * - 退役的输入说明账（`inputs-acknowledged` 与它引起的收工挡 `model-response-repair: input-unacknowledged`）
+ *   从来不带权威、也没有投影，直接丢掉；
+ * - `D-32` 删掉的熔断终态 `circuit-tripped` 读成 `failed`（`RUN_INTERRUPTED`），账照常以终态结尾。
+ * 只在读旧账（`deserializeEvents`）、核与导入旧导出包时用。
+ */
+export function currentEvents(events: readonly unknown[]): unknown[] {
+  return events.flatMap((value) => {
+    if (!object(value)) return [value];
+    if (value.type === "inputs-acknowledged" || (value.type === "model-response-repair" && value.reason === "input-unacknowledged")) return [];
+    if (value.type === "circuit-tripped") {
+      return [{ type: "failed", error: createPrologueError("RUN_INTERRUPTED", "This run was stopped by a repeat limit that has since been retired; its recorded steps are kept.") }];
+    }
+    return [value];
+  });
+}
 
 export function isModelEvent(value: unknown): value is ModelEvent {
   if (!object(value) || typeof value.type !== "string" || !Object.hasOwn(payloads, value.type)) return false;

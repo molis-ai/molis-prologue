@@ -82,13 +82,13 @@ export interface ToolCallRequest {
    * 不能从工具参数里读。
    *
    * 叫法：这是**工具调用**的编号，同一个值在 `EffectOrigin.toolCall`、`awaiting-input.origin.toolCall`、
-   * `inputs-acknowledged.toolCallId`、`tool-result.callId` 上叫法各不相同；统一留给以后的命名清理，不改字段名。
+   * `tool-result.callId` 上叫法各不相同；统一留给以后的命名清理，不改字段名。
    */
   readonly callId?: string;
   /**
    * 产生这次工具调用的那一次模型调用的编号：就是 `usage-recorded.callId`。**调用方（循环）填，不来自参数。**
    * 盖到归属上（`EffectOrigin.modelCall`）；脚本和配方里的步骤不是某次模型回复里的调用，没有它。
-   * （事件上同一个值叫 `callId`，如 `usage-recorded.callId`、`inputs-acknowledged.callId`；这里加了 `model` 前缀，
+   * （事件上同一个值叫 `callId`，如 `usage-recorded.callId`、`steer-read.callId`；这里加了 `model` 前缀，
    * 因为同一个请求上的 `callId` 已经是工具调用。）
    */
   readonly modelCallId?: string;
@@ -829,7 +829,7 @@ export function createToolInvoker(input: {
          * （停哪条循环是本块的事，链不认识循环）。
          *
          * 登记的超时是「这一下要跑多久」，不是审批期限。不塞进 gate；
-         * 链用自己的默认，主人仍可显式写 `approvalTtlMs`。
+         * 不给期限的审批永不过期，主人仍可显式写有限的 `approvalTtlMs`。
          */
         const origin = originNow();
         const gate: EffectGate = {
@@ -847,7 +847,7 @@ export function createToolInvoker(input: {
         await input.effects.dispatch(effect.ref, {
           recheck,
           run: async () => {
-            body = await deadline.race(run({ registration, args, abort, waitForInput, afterDispatch, ...(request.callId === undefined ? {} : { callId: request.callId }) }));
+            body = await deadline.race(run({ registration, args, abort, waitForInput, afterDispatch, ...(effect.proposal.origin === undefined ? {} : { origin: effect.proposal.origin }), ...(request.callId === undefined ? {} : { callId: request.callId }) })); // 归属只作关联（leave-plan 的等待由此认得出哪一跑）
           },
         });
       }

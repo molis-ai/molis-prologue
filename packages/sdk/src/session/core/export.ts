@@ -2,12 +2,13 @@ import {
   createPrologueError,
   fingerprintText,
   isPrologueError,
+  isProviderReason,
   mintRef,
   redactRawPaths,
   redactSecrets,
 } from "../../kernel/core/index.js";
 import { assertStorageSegment } from "../../host/core/index.js";
-import { isModelEvent, type ModelEvent } from "../../model/core/index.js";
+import { currentEvents, isModelEvent, type ModelEvent } from "../../model/core/index.js";
 import { isTerminalEventType } from "./run.js";
 import { assertEntryInput, type EntryLimits, type SessionEntry } from "./entries.js";
 
@@ -35,12 +36,12 @@ export const REDACTED_PATH = "[path]";
  *
  * 顺序有讲究：**先挡密钥再挡路径**。反过来的话，一个长得像路径的密钥
  * 会先被换成 `[path]`，看起来处理过了，其实换掉的是错的东西。
+ *
+ * 「本机绝对路径」只有一份定义（kernel `redactRawPaths`），记忆导出和审计用的是同一份：
+ * `/api/v1/users`、`https://x.dev/home/feed`、`src/app` 这类技术写法原样保留。
  */
 export function redactText(text: string): string {
-  const noSecrets = redactSecrets(text, REDACTED, {
-    includeGenericHints: true,
-    keepSchemePrefix: true,
-  }).text;
+  const noSecrets = redactSecrets(text, REDACTED, { keepSchemePrefix: true }).text;
   return redactRawPaths(noSecrets, REDACTED_PATH).text;
 }
 
@@ -54,6 +55,7 @@ function redactStructured(value: unknown): unknown {
       code: value.code,
       safeMessage: redactText(value.safeMessage),
       ...(value.status === undefined ? {} : { status: value.status }),
+      ...safeErrorFlags(value),
     };
   }
   if (value instanceof Error) {
@@ -120,6 +122,7 @@ export function serializeEvents(given: readonly ModelEvent[]): string {
         ...(held.code === undefined ? {} : { code: held.code }),
         ...(held.safeMessage === undefined ? {} : { safeMessage: held.safeMessage }),
         ...(isSafeHttpStatus(held.status) ? { status: held.status } : {}),
+        ...safeErrorFlags(held),
       };
     }
     return value;
@@ -139,6 +142,7 @@ export function deserializeEvents(text: string): readonly ModelEvent[] {
           ? {}
           : { safeMessage: { value: held.safeMessage, enumerable: true } }),
         ...(isSafeHttpStatus(held.status) ? { status: { value: held.status, enumerable: true } } : {}),
+        ...Object.fromEntries(Object.entries(safeErrorFlags(held)).map(([key, flag]) => [key, { value: flag, enumerable: true }])),
       });
       return error;
     }
@@ -146,14 +150,27 @@ export function deserializeEvents(text: string): readonly ModelEvent[] {
   });
   const envelope = parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
     ? parsed as { events?: unknown } : undefined;
-  if (envelope === undefined || !Array.isArray(envelope.events) || !envelope.events.every(isModelEvent)) {
+  const events = Array.isArray(envelope?.events) ? currentEvents(envelope.events) : undefined;
+  if (events === undefined || !events.every(isModelEvent)) {
     throw createPrologueError("RUN_NOT_REPLAYABLE", "That run's event ledger is unreadable.");
   }
-  return envelope.events as readonly ModelEvent[];
+  return events;
 }
 
 function isSafeHttpStatus(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 400 && value <= 599;
+}
+
+/**
+ * 错误上另外两样安全字段：闭集 `providerReason` 与 `retryable: true`。写的时候只投影认得的值，
+ * 读的时候同样只认这两种形状——老账里没有就是没有，认不出的值不提升成字段。
+ */
+function safeErrorFlags(held: object): { providerReason?: string; retryable?: true } {
+  const { providerReason, retryable } = held as { providerReason?: unknown; retryable?: unknown };
+  return {
+    ...(isProviderReason(providerReason) ? { providerReason } : {}),
+    ...(retryable === true ? { retryable: true as const } : {}),
+  };
 }
 
 /** 一个稳定的摘要。**不是加密**——它只回答「这包有没有被改过」。 */
@@ -230,7 +247,9 @@ function validateExport(value: unknown, limits: EntryLimits): SessionExport {
     assertStorageSegment(run.runId, "id");
     if (run.runId.includes("~")) throw createPrologueError("SESSION_EXPORT_INVALID", "Invalid run identity.");
     ids.add(run.runId);
-    const events = (run as { events?: unknown } | undefined)?.events;
+    const given = (run as { events?: unknown } | undefined)?.events;
+    // 按换成现役事件的样子核，包本身原样不动（读两遍得一样）；导入落账时才换（`importSession`）。
+    const events = Array.isArray(given) ? currentEvents(given) : given;
     if (!Array.isArray(events) || events.length === 0) {
       throw createPrologueError(
         "SESSION_EXPORT_INVALID",

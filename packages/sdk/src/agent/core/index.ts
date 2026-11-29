@@ -9,29 +9,11 @@ export {
   type GuardrailStage,
   type GuardrailVerdict,
 } from "./guardrail.js";
-export {
-  createInputHandling,
-  DEFAULT_INPUT_REMINDERS,
-  MAX_HANDLING_ITEMS,
-  MAX_HANDLING_NOTE_CHARS,
-  MAX_HANDLING_TARGETS,
-  offersAcknowledgement,
-  type AppRefResolver,
-  type InputHandlingLedger,
-  type InputRemindersConfig,
-} from "./input-handling.js";
 export type { AgentOpeningMessage } from "./compaction-history.js";
-export { inputIdText } from "./compaction-history.js";
 export { runAgentLoop } from "./loop.js";
+export { awaitingEventsTo } from "./loop-state.js";
 export { liftToolCalls } from "./repair.js";
-export {
-  createCircuitBreaker,
-  DEFAULT_BREAKER_LIMITS,
-  type BreakerLimits,
-  type CircuitBreaker,
-  type Trip,
-  type TripReason,
-} from "./circuit-breaker.js";
+export { DEFAULT_REPEAT_NOTICE_LIMITS, type RepeatKind, type RepeatNoticeLimits } from "./repeat-notice.js";
 export {
   createTodoList,
   MAX_TODO_ITEMS,
@@ -42,6 +24,7 @@ export {
   type TodoState,
 } from "./todo.js";
 export {
+  boundedTurns,
   createRunBudget,
   type RunBudget,
   type RunLimits,
@@ -57,7 +40,6 @@ export {
   type AgentMode,
   type KnownModeName,
   type ModeCapabilities,
-  type LeavePlanTicket,
   type ModeLimits,
 } from "./modes.js";
 export {

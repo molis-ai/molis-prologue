@@ -1,3 +1,4 @@
+import { classifyProviderRejection } from "../../host/core/index.js";
 import { createPrologueError, stableStringify, type PrologueError } from "../../kernel/core/index.js";
 import type { ModelParams } from "../core/adapter.js";
 import { repairArguments } from "../core/repair.js";
@@ -21,6 +22,8 @@ import { assertValidTranscriptZones, attachWireImages, providerToolSchema, textT
 const TEXT_ENCODER = new TextEncoder();
 const ANTHROPIC_VERSION = "2023-06-01";
 const DEFAULT_MAX_TOKENS = 4096;
+/** Messages API 对 `thinking.budget_tokens` 的下限（协议事实，不是业务限额）。 */
+const MIN_THINKING_BUDGET_TOKENS = 1024;
 const MAX_CACHE_BREAKPOINTS = 4;
 const EPHEMERAL_CACHE = Object.freeze({ type: "ephemeral" as const });
 
@@ -134,10 +137,25 @@ export function buildAnthropicCompatibleBody(input: {
       payload.system = [staticSystem, dynamicSystem].filter((part) => part.length > 0).join("\n");
     }
   }
-  if (params.temperature !== undefined) {
+  const thinkingOn = params.thinking !== undefined && params.thinking !== "disabled";
+  // 开了思考对方就不认改过的 `temperature`（直接 400）：剥掉它，不让整轮挂在一个旋钮上。
+  if (params.temperature !== undefined && !thinkingOn) {
     payload.temperature = params.temperature;
   }
-  if (params.thinking !== undefined) {
+  if (typeof params.thinking === "object") {
+    /*
+     * 对方要求预算 ≥ 下限、且 `max_tokens` 严格大于预算。调用方给了上限就**不越过它**：预算不够小就压到
+     * 上限 - 1（不低于下限）；只有上限本身不超过下限时，才把 `max_tokens` 提到下限 + 1 这一最小合法值。
+     * 没给上限：预算之上再加默认上限。
+     */
+    const asked = params.maxOutputTokens;
+    const budget = Math.max(
+      MIN_THINKING_BUDGET_TOKENS,
+      asked === undefined ? params.thinking.budgetTokens : Math.min(params.thinking.budgetTokens, asked - 1),
+    );
+    payload.max_tokens = asked === undefined ? budget + DEFAULT_MAX_TOKENS : Math.max(asked, budget + 1);
+    payload.thinking = { type: "enabled", budget_tokens: budget };
+  } else if (params.thinking !== undefined) {
     payload.thinking = { type: params.thinking };
   }
   if (params.reasoningEffort !== undefined) {
@@ -300,7 +318,7 @@ export function createAnthropicCompatibleParser(
       emit({ type: "usage", receipt: usage });
     }
     if (isError(parsed)) {
-      fail(createPrologueError("MODEL_HTTP_ERROR", "The model provider rejected the request."));
+      fail(streamRejection(data));
       return;
     }
     if (usage !== undefined || reason !== undefined) {
@@ -517,6 +535,16 @@ function deltaText(parsed: unknown): string | undefined {
  */
 function parseArgs(raw: string): Record<string, unknown> {
   return repairArguments(raw) ?? {};
+}
+
+/** 流里的错误帧和 HTTP 拒绝同一套归类：只交闭集标签，帧原文不进消息。 */
+function streamRejection(frame: string): PrologueError {
+  const providerReason = classifyProviderRejection(frame);
+  return createPrologueError(
+    "MODEL_HTTP_ERROR",
+    `The model provider rejected the request${providerReason === undefined ? "" : ` (${providerReason})`}.`,
+    providerReason === undefined ? undefined : { providerReason },
+  );
 }
 
 function isError(parsed: unknown): boolean {

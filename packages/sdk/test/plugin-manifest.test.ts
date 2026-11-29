@@ -292,6 +292,16 @@ describe("权限并集查得出来", () => {
     expect(permissionUnion([manifest({})]).surfaces).toEqual([]);
   });
 
+  it("**校验后存的是归一化的 scope**——和规则比的是同一个值", () => {
+    const checked = validateManifest(
+      manifest({ permissions: { tools: [], network: [], paths: [], surfaces: [{ surface: "browser", scope: " HTTPS://Mail.Acme.com./ " }, { surface: "desktop", scope: "com.acme.Vault" }] } }),
+    );
+    expect(checked.manifest.permissions.surfaces).toEqual([
+      { surface: "browser", scope: "https://mail.acme.com" },
+      { surface: "desktop", scope: "com.acme.Vault" },
+    ]);
+  });
+
   it("**同名不同种类的两台不合成一条**", () => {
     const a = manifest({ id: "a.one", permissions: { tools: [], network: [], paths: [], surfaces: [{ surface: "browser", scope: "https://acme.com" }] } });
     const b = manifest({ id: "b.one", permissions: { tools: [], network: [], paths: [], surfaces: [{ surface: "browser", scope: "https://acme.com" }] } });

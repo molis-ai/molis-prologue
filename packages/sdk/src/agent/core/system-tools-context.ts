@@ -155,10 +155,10 @@ export interface SystemToolInput {
   readonly mutator?: WorkspaceMutator | undefined;
   readonly pendings: PendingLedger;
   /**
-   * 普通提问能等多久。开跑冻结。不给沿用现有 10 分钟。
+   * 普通提问能等多久。开跑冻结。**不给就一直等**，直到人答、取消或这一跑结束；只有 App 显式配的有限值才计时。
    * 模型参数不能改这个数。
    */
-  readonly inputWaitTtlMs?: number;
+  readonly inputWaitTtlMs?: number | undefined;
   /** `ask-user` 能问的题型；不给就是原来的纯选择题。见 `config.tool.askUserQuestionTypes`。 */
   readonly askUserQuestionTypes?: readonly PendingQuestionType[];
   /** 对象引用题能要的种类；不给就是任意字符串。见 `config.tool.askUserReferenceKinds`。 */
@@ -330,7 +330,7 @@ export interface SystemToolInput {
     readonly source?: SkillInvocationSource;
     /** 选择器给的原文理由：回执要带得出来（SKL-07）。 */
     readonly selectionReason?: string;
-  }) => Promise<SkillReceipt>;
+  } & InnerCallScope) => Promise<SkillReceipt>;
   /**
    * 只按元数据找 Skill。
    *
@@ -365,7 +365,7 @@ export interface SystemToolInput {
    */
   readonly runScript?: (input: {
     readonly script: CodeScript;
-  }) => Promise<CodeRun>;
+  } & InnerCallScope) => Promise<CodeRun>;
   /**
    * 编排入口。**每一个都只调用已有主人**——真正写 Session 的仍是 Session，
    * 真正写投递的仍是投递。这一层不另存一份状态。
@@ -493,23 +493,15 @@ export interface SystemToolInput {
    */
   readonly sleep?: (ms: number) => Promise<{ readonly untilMs: number }>;
   /**
-   * 这一跑的输入处理说明：落到 Agent 的说明账（核「输入已读到」、目标合法，通过才落账）。
-   * 没接就是这一次不在一条 Run 里跑。`toolCallId` 是模型的这一笔工具调用。
-   */
-  readonly acknowledgeInputs?: (
-    items: unknown,
-    at: { readonly toolCallId?: string; readonly binding?: RunBinding },
-  ) => Promise<string>;
-  /**
-   * 这一跑绑在哪块板的哪个节点、哪一代。**板工具和 `acknowledge-inputs` 从这一处取同一份**，每次现取；
+   * 这一跑绑在哪块板的哪个节点、哪一代。**板工具从这一处取**，每次现取；
    * 没绑（或不在一条 Run 里）就是 `undefined`。是受信上下文，不是模型参数。
    */
   readonly collaboration?: () => RunBinding | undefined;
   /**
-   * 这一跑读到的输入编号 → 引用（`{ session: 这一跑的会话, input }`）。编号没读到就抛 `AGENT_INPUT_NOT_READ`。
-   * 没接就是这一次不在一条 Run 里跑。
+   * 这一跑读到了哪些输入（Agent 控制面的读到记录）和它的会话：模型给的输入编号经它换成
+   * `{ session: 这一跑的会话, input }`，没读到的抛 `AGENT_INPUT_NOT_READ`。没接就是这一次不在一条 Run 里跑。
    */
-  readonly inputRefs?: (ids: readonly string[]) => readonly InputPointer[];
+  readonly inputsRead?: { readonly session: string; readonly has: (steerId: string) => boolean };
   /**
    * 写后检查：`write` / `edit` 落盘之后问一次「这一份该跑哪条命令」，核过再经命令审查去跑，事实拼进这次写入的
    * 观察（`after-write-check.ts`）。**不给就不问**：会话的包没声明那一样，或这条会话没给它的执行器。
@@ -550,13 +542,22 @@ export interface ToolContext {
   readonly exactRef: <K extends string>(kind: K, value: string) => ExactRef<K>;
   /**
    * 模型给的输入编号（`forInputs`、`inputs`、`about`）换成引用。形状不对（不是字符串数组、元素为空）→ 参数无效；
-   * 编号是不是这一跑读到的由说明账核，不在跑里的执行器没有说明账，带非空编号一律拒。空 / 不给就是没有。
+   * 编号必须是这一跑读到的；不在跑里的执行器没有读到记录，带非空编号一律拒。空 / 不给就是没有。
    */
   readonly inputPointers: (value: unknown, field: string) => readonly InputPointer[];
 }
 
 /** 一次工具调用的入参，就是 `ToolRunner` 收的那一份。 */
 export type ToolCall = Parameters<ToolRunner>[0];
+
+/**
+ * 外层那一次调用（`run-script` / `invoke-skill`）交给里面每一步的两样：**外层停了（超时、Run 取消）里面就停**，
+ * 以及里面一步等人时把外层的期限也停住——人想多久不该算进脚本的运行时间。
+ */
+export interface InnerCallScope {
+  readonly signal?: AbortSignal;
+  readonly waitForInput?: <T>(work: Promise<T>) => Promise<T>;
+}
 
 /** 一次写后检查的身份：SDK 问执行器时递给它的那一份（`ToolRunner` 入参的 `afterWriteCheck`）。 */
 export type AfterWriteCheckAbout = NonNullable<ToolCall["afterWriteCheck"]>;
@@ -629,10 +630,15 @@ export function createToolContext(input: SystemToolInput): ToolContext {
       throw createPrologueError("TOOL_ARGUMENTS_INVALID", `"${field}" is a list of input ids (non-empty strings).`);
     }
     if (value.length < 1) return [];
-    if (input.inputRefs === undefined) {
+    const read = input.inputsRead;
+    if (read === undefined) {
       throw createPrologueError("AGENT_INPUT_NOT_READ", `"${field}" names inputs of a run, and this tool runs outside any run; leave it out.`);
     }
-    return input.inputRefs(value as readonly string[]);
+    const unread = (value as readonly string[]).find((id) => !read.has(id));
+    if (unread !== undefined) {
+      throw createPrologueError("AGENT_INPUT_NOT_READ", `Input ${unread} is not an input of this run that you have read.`);
+    }
+    return Object.freeze((value as readonly string[]).map((id) => Object.freeze({ session: read.session, input: id })));
   };
 
   return { input, ownReader, mutatorOf, readerFor, text, exactCharacter, exactRef, inputPointers };
@@ -642,6 +648,24 @@ export function createToolContext(input: SystemToolInput): ToolContext {
  * 把工具到点的通知（`abort`）和这一次调用的取消信号（`signal`）并成一个 `AbortSignal`。
  * 用完要 `dispose()`，把两头的监听摘掉。
  */
+/** 调一个编排口（脚本 / 技能），把外层这一次调用的停止和期限交给里面每一步（`InnerCallScope`），结束就撤掉。 */
+export async function withInnerScope<I, O>(
+  { abort, signal, waitForInput }: Pick<ToolCall, "abort" | "signal" | "waitForInput">,
+  port: (request: I & InnerCallScope) => Promise<O>,
+  request: I,
+): Promise<O> {
+  const scoped = mergeAbort(abort, signal);
+  try {
+    return await port({
+      ...request,
+      ...(scoped.signal === undefined ? {} : { signal: scoped.signal }),
+      ...(waitForInput === undefined ? {} : { waitForInput }),
+    });
+  } finally {
+    scoped.dispose();
+  }
+}
+
 export function mergeAbort(
   abort: ToolAbort | undefined,
   signal: AbortSignal | undefined,

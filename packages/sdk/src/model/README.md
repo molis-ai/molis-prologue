@@ -34,7 +34,7 @@
 
 - **槽（可换执行逻辑）：** `model-protocol`——协议翻译：请求体与流解析。内置实现在 `plugin/`。
   - **可用性：** `model-protocol` ✅ 已建（`slots["model-protocol"].impl`，自带的盖掉同名内置）。**别读成「今天就能换」**——判据和整张表见 [AGENTS.md §3.7.1](../../../../AGENTS.md)。
-- **可配（`config.<模块>`）：** `defaults.retry`、超时三档、`config.model.tokenBudget`、`config.model.reasoningEffort`（推理力度默认档，显式 `params.reasoningEffort` 盖它）、`config.model.includeUsage`（opt-in 流式用量上报默认开关，按实际命中协议能力生效，显式 `params.includeUsage` 盖它）、备选链。
+- **可配（`config.<模块>`）：** `defaults.retry`（含 `maxUnansweredAttempts`：连接断时一个回答字节都没收到的那一类一共最多发几次，默认 2、不超过 `maxAttempts`；对方可能已计费，所以取小）、超时三档、`config.model.tokenBudget`、`config.model.reasoningEffort`（推理力度默认档，显式 `params.reasoningEffort` 盖它）、`config.model.includeUsage`（opt-in 流式用量上报默认开关，按实际命中协议能力生效，显式 `params.includeUsage` 盖它）、备选链。
 - **不可配（硬边界）：** 旋钮闭集：协议不支持哪个就在发出前失败，不静默降级；双协议在 `max-tokens` 截断且工具参数 JSON 不可修复时统一以 `MODEL_OUTPUT_TRUNCATED` 失败并零次发出 `tool-call`（可修复的工具参数 JSON 在双协议上统一经 `repairArguments` 解析）。
 
 判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**
@@ -82,7 +82,15 @@ This extends the existing model-protocol slot, without a new slot or App naming 
 
 ## 显式思考与原生续接
 
-ModelParams 的 thinking 是显式闭集参数；协议未声明支持则发出前失败。原生响应块通过可选的类型化解析器窄口仅供同 Run 续接，保留原顺序与签名，不能写成普通正文或公开 unknown 帧；换目标不能冒充该目标原生内容。具体边界见 [消费修复合同](../../../../docs/slices/model-native-continuation.md)。
+ModelParams 的 thinking 是显式闭集参数（`adaptive` / `disabled` / `{ type: "enabled", budgetTokens }`）；协议未声明支持或预算不是正整数则发出前失败。`anthropic-compatible` 收到给定预算时发 `{ type: "enabled", budget_tokens }`：预算不低于协议下限 1024；给了 `maxOutputTokens` 就**不越过它**——预算不够小就压到 `maxOutputTokens - 1`，只有 `maxOutputTokens` 本身不超过 1024 时才把 `max_tokens` 提到 1025 这一最小合法值；没给就是预算 + 默认上限。始终 `max_tokens > budget_tokens`；开了思考（`enabled` / `adaptive`）时剥掉对方不认的 `temperature`。
+
+原生响应块通过可选的类型化解析器窄口仅供同 Run 续接，保留原顺序与签名，不能写成普通正文或公开 unknown 帧；换目标不能冒充该目标原生内容。具体边界见 [消费修复合同](../../../../docs/slices/model-native-continuation.md)。
+
+## 推理模型族与拒绝归类
+
+- `openai-compatible` 对 OpenAI 推理族（`o1` / `o3` / `o4` 含后缀、`gpt-5*`，网关前缀如 `openai/` 同认）把 `maxOutputTokens` 发成 `max_completion_tokens`，其余模型仍是 `max_tokens`；推理族开了 `reasoningEffort` 时剥掉 `temperature`。只按这几个族名认，不按别家兼容模型去猜；未知兼容模型的参数回落未做（Host 已把这类 400 归为 `providerReason: "param-unsupported"`，回落另起一刀）。
+- 推理增量除 `reasoning_content` / `reasoning` 外也读 OpenRouter 一类网关的 `delta.reasoning_details`（`reasoning.text` / `reasoning.summary`）；非空字符串字段在时不读数组以免双份（空串不算给了），只有加密推理的帧不报 `unknown`。
+- 流里的错误帧（两条协议线）与 Host 的 HTTP 拒绝同一套归类，错误只带闭集 `providerReason`，帧原文不进消息。
 
 ## 命令回执消费
 

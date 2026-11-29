@@ -7,7 +7,6 @@ export {
   contextItem,
   contextMemoryReference,
   contextItemMessageText,
-  neutralizeFakeMarkers,
   trustFor,
   MAX_UNTRUSTED_CHARS,
   type ContextItem,
@@ -25,6 +24,7 @@ export {
   createIgnoreRules,
   loadIgnoreFiles,
   HARD_SENSITIVE,
+  hitsHardSensitive,
   IGNORE_FILES,
   type IgnoreRules,
 } from "./ignore.js";
@@ -100,7 +100,6 @@ export {
   DEFAULT_REMINDER_LIMITS,
   REMINDER_KINDS,
   withReminders,
-  withReminderTexts,
   type Reminder,
   type ReminderBlock,
   type ReminderKind,

@@ -35,16 +35,12 @@ import type { ModelEvent, StartRunInput } from "../../model/core/index.js";
  * 它不是 `failed`（那是没跑成），也不是 `completed`（那是产出放行了）。
  * 混成一个的话，「模型答完了但内容不合规」会被读成「调用挂了」，
  * 而重试一次挂了的调用是合理的、重试一次被拦下的产出不是。
- *
- * `circuit-tripped` 是熔断：**这一跑到终态**，既不是完成也不是失败。
- * 会话留着，人给新指示之后另起 Run。不能把它改写成 `failed`。
  */
 const TERMINAL_RUN_STATES = [
   "completed",
   "failed",
   "cancelled",
   "tripped",
-  "circuit-tripped",
 ] as const;
 
 export type TerminalRunState = (typeof TERMINAL_RUN_STATES)[number];
@@ -54,6 +50,14 @@ export type RunState = "prepared" | "running" | TerminalRunState;
 /** 到了就不再动的那几个。**只有它们让 `onTerminal` 叫一次。** */
 export function isTerminalRunState(state: string): state is TerminalRunState {
   return (TERMINAL_RUN_STATES as readonly string[]).includes(state);
+}
+
+/**
+ * 读盘时的 Run 状态。`D-32` 退役的熔断终态 `circuit-tripped` 旧盘上还有：一律按 `failed` 认，
+ * 旧会话照常打开、续跑、导出，不被列成未结束。所有读落盘 Run 状态的地方都走这一个。
+ */
+export function storedRunState(state: string): string {
+  return state === "circuit-tripped" ? "failed" : state;
 }
 
 /** 事件种类是否就是 Run 的终态。和 `isTerminalRunState` 同一份名单。 */

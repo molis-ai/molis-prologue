@@ -33,6 +33,8 @@ function watched(host: ReturnType<typeof createMemoryHost>, into: string[]) {
 async function run(options: {
   readonly args: unknown;
   readonly reviewerTools?: readonly string[];
+  /** 这一跑的工具名单（天花板）。不给就是这台 Runtime 上全部可用的。 */
+  readonly runToolNames?: readonly string[];
 }): Promise<{ readonly seen: ModelEvent[]; readonly sent: string[] }> {
   const sent: string[] = [];
   const runtime: Runtime = await createRuntime({
@@ -87,6 +89,7 @@ async function run(options: {
       idempotencyKey: `hf-${Math.random()}`.replace(".", "-"),
       mode: "build",
       characterRef: general.ref,
+      ...(options.runToolNames === undefined ? {} : { toolNames: options.runToolNames }),
     },
   });
   await new Promise<void>((resolve) => {
@@ -210,11 +213,13 @@ describe("接不了的时候原角色继续", () => {
      * 比的是**这一次 Run 的天花板**，不是上一个角色那份名单：角色是
      * 默认值不是上限（「A character supplies defaults; it can only be
      * narrowed」），而分册明说「旧角色的配置不再生效」。所以这里要一
-     * 件天花板上根本没有的工具。
+     * 件**存在、却不在这一次天花板上**的工具：这一跑的名单收窄到
+     * 读、写、接管，新角色要跑命令。根本不存在的名字只会被滤掉，不算扩权。
      */
     const { seen, sent } = await run({
       args: { character: "reviewer@1" },
-      reviewerTools: ["deploy-to-prod"],
+      reviewerTools: ["run-command"],
+      runToolNames: ["read", "write", "hand-off"],
     });
     expect(results(seen)).toContain("CHARACTER_ESCALATION");
     // 原角色继续：名单没变。

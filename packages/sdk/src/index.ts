@@ -31,7 +31,6 @@ export type {
 export {
   runGuardrails,
 } from "./agent/api/index.js";
-export { DEFAULT_INPUT_REMINDERS, type AppRefResolver, type InputRemindersConfig } from "./agent/api/index.js";
 export type { SlotImplementations, SlotInput } from "./composition/api/index.js";
 export type { PackParameterBranches, PackRoster } from "./scenario-pack/api/index.js";
 export type { ImageDefaults, ImageGenerateInput, ImageReceipt, ImageSurface } from "./model/api/index.js";
@@ -167,7 +166,7 @@ export type {
   WorkspaceGrant,
 } from "./host/api/index.js";
 export { collectRun, isTerminalEventType, isTerminalRunState, type RunCompletion } from "./session/api/index.js";
-export { projectInputReceipts, type InputHandling, type InputQuestionReceipt, type InputReceipt, type InputReceiptState } from "./session/api/index.js";
+export { projectInputReceipts, type InputQuestionReceipt, type InputReceipt, type InputReceiptState } from "./session/api/index.js";
 export type { InputRef } from "./session/api/index.js";
 export type {
   InputQueueView,
@@ -214,16 +213,12 @@ export type {
   ModelResolution,
   ModelKnob,
   ModelParams,
+  ThinkingBudget,
   NativeContentBlock,
   ProtocolAdapter,
   ProtocolCapabilities,
   ReasoningEffort,
-  InputHandlingItem,
-  InputImpact,
-  InputKind,
   InputPointer,
-  InputTarget,
-  InputTreatment,
   ResourceBinding,
   SelectAdapter,
   StartRunInput,
@@ -268,6 +263,7 @@ export type {
   OwnerScope,
   PrologueError,
   PrologueErrorCode,
+  ProviderReason,
   RuntimeIdentity,
   SecretIngress,
 } from "./kernel/api/index.js";
@@ -467,7 +463,6 @@ export type {
   AgentMode,
   AgentStartInput,
   FrozenStart,
-  LeavePlanTicket,
   ModeLimits,
   SteerInput,
   SteerReceipt,
@@ -675,18 +670,12 @@ export {
 } from "./plugin/api/index.js";
 export type {
   BoundPlugin,
-  CatalogDraft,
-  CatalogLimits,
-  CatalogListing,
-  CatalogReader,
-  CatalogSource,
   DomainRegistrar,
   FetchedPlugin,
   InstallDeps,
   InstallRequest,
   InstallState,
   InstalledPlugin,
-  PluginCatalog,
   PluginInstaller,
   PluginSource,
   ScanVerdict,
@@ -728,17 +717,6 @@ export type {
   UiSurface,
   UiTarget,
 } from "./ui-control/api/index.js";
-export type {
-  RefineBudget,
-  RefineDeps,
-  RefineEngine,
-  RefineRequest,
-  RefineRound,
-  RefineSession,
-  RefineState,
-  ReviewVerdict,
-  Reviewer,
-} from "./orchestration/api/index.js";
 export {
   createBackgroundRegistry,
   DEFAULT_BACKGROUND_LIMITS,
@@ -771,9 +749,7 @@ export type {
   WaitState,
 } from "./orchestration/api/index.js";
 export {
-  BUILTIN_HARNESS,
   createGoalRegistry,
-  createHarnessRegistry,
   createHeartbeatRegistry,
   createLocalQueue,
   createTaskBoardStore,
@@ -782,10 +758,6 @@ export {
 } from "./orchestration/api/index.js";
 export type {
   BackgroundClaim,
-  Harness,
-  HarnessChoice,
-  HarnessKind,
-  HarnessRegistry,
   LocalQueue,
   QueueDeps,
   QueueEnqueueOptions,
@@ -982,14 +954,7 @@ export {
   type TodoList,
   type TodoState,
 } from "./agent/api/index.js";
-export {
-  createCircuitBreaker,
-  DEFAULT_BREAKER_LIMITS,
-  type BreakerLimits,
-  type CircuitBreaker,
-  type Trip,
-  type TripReason,
-} from "./agent/api/index.js";
+export type { RepeatKind, RepeatNoticeLimits } from "./agent/api/index.js";
 export {
   createObservationLog,
   unifiedDiff,
@@ -1018,7 +983,6 @@ export {
 } from "./app-data/api/index.js";
 export {
   isContextOverflow,
-  neutralizeFakeMarkers,
   microCompactObservations,
   DEFAULT_MICRO_COMPACTION,
   type MicroCompactionLimits,
@@ -1203,11 +1167,6 @@ export {
   type ReminderSources,
 } from "./context/api/index.js";
 export {
-  type AcceptanceRule,
-  type BoundAcceptance,
-  type RepairProposal,
-} from "./orchestration/api/index.js";
-export {
   driveBoard,
   MAX_BOARD_INPUT_REFS,
   MAX_BOARD_PAGE,
@@ -1249,32 +1208,6 @@ export {
   type PlanLimits,
 } from "./orchestration/api/index.js";
 export {
-  type Claim,
-  type ClaimInput,
-  type ClaimLeasePort,
-  type ClaimRegistry,
-  type OutstandingClaim,
-  type Reentrancy,
-} from "./orchestration/api/index.js";
-export {
-  MAX_INTERVENTION_CHARS,
-  type Anchor,
-  type Intervention,
-  type InterventionReceipt,
-  type InterventionState,
-  type InterventionStore,
-} from "./session/api/index.js";
-export {
-  BUILT_IN_STRATEGIES,
-  inLogicalOrder,
-  merge,
-  type BuiltInStrategy,
-  type CollaborationStrategy,
-  type Decision,
-  type MergeReceipt,
-  type SubResult,
-} from "./orchestration/api/index.js";
-export {
   HISTORY_FILTER_KINDS,
   prepareHandoff,
   type HandoffCharacters,
@@ -1285,7 +1218,6 @@ export {
 } from "./agent/api/index.js";
 export {
   assertPackageUsable,
-  DEFAULT_EXPORT_LIMITS,
   MEMORY_EXPORT_VERSION,
   type ExportedMemory,
   type ExportedMemoryMeta,
