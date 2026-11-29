@@ -20,7 +20,7 @@ import type {
   MemoryExtractor,
   MemoryStore,
   VectorBackend,
-  MemoryPromotionLatch,
+  MemoryPromotionPolicy,
 } from "../../memory/core/index.js";
 import type {
   BackgroundRegistry,
@@ -1290,7 +1290,7 @@ export interface CreateRuntimeInput {
   /** One counter for actual context wrappers, compaction and per-request memory limits. */
   readonly contextTokenCounter?: TokenCounter;
   /** Versioned App policy and durable undo journal; no assistant-reply automation. */
-  readonly memoryPromotion?: MemoryPromotionLatch;
+  readonly memoryPromotion?: MemoryPromotionPolicy;
   /** 当前使用方、分类和 scope grant；查询不能自行构造这些许可。 */
   readonly memoryAuthority?: MemoryAuthority;
   /** App-owned source originals and their current validity; never supplied by a model or candidate payload. */

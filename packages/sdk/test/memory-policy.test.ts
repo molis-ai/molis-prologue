@@ -27,12 +27,8 @@ const taxonomy = (): MemoryTaxonomy => ({
 });
 const config = (changes: Partial<MemoryPolicyConfig> = {}): MemoryPolicyConfig => ({ version: 7, taxonomy: taxonomy(), matrix: { default: {} }, ...changes });
 // Complete capabilities exercise policy algebra; they do not claim a Runtime has those executors.
-const capabilities: MemoryPolicyAssembly = {
-  appId: "test.app", extractorAvailable: true, promotionAvailable: true, undoAvailable: true,
-  recallAlgorithms: ["keyword", "lexical", "semantic"],
-  enforcedBudgets: ["maxCandidates", "maxScanned", "maxItems", "budgetTokens", "maxChars", "timeoutMs"],
-};
-const currentReader: MemoryPolicyAssembly = { appId: "test.app", recallAlgorithms: ["keyword"], enforcedBudgets: ["maxItems", "maxChars"] };
+const capabilities: MemoryPolicyAssembly = { appId: "test.app", recallAlgorithms: ["keyword", "lexical", "semantic"] };
+const currentReader: MemoryPolicyAssembly = { appId: "test.app", recallAlgorithms: ["keyword"] };
 const context = (changes: Partial<MemoryPolicyContext> = {}): MemoryPolicyContext => ({
   consumer: "editor", currentScene: "build", kind: "fact", classification: { scenes: ["build"], lifecycle: "durable" }, ...changes,
 });
@@ -109,11 +105,11 @@ describe("memory classification is App-defined data", () => {
       .toMatchObject({ available: true, budgets: { maxScanned: 3 } });
   });
 
-  it("closes unmatched or disabled plans and refuses to invent unenforced work budgets", () => {
+  it("closes unmatched or disabled plans and always plans with finite default work budgets", () => {
     const request = { consumer: "editor", currentScene: "build", mode: "explicit" as const, filter: {} };
     expect(compile(config({ matrix: {} })).readPlan(request).available).toBe(false);
     expect(compile().readPlan({ ...request, filter: { kinds: ["retired"] } }).available).toBe(false);
-    expect(() => compileMemoryPolicy(config(), currentReader).readPlan(request)).toThrowError(expect.objectContaining({ code: "RUNTIME_MODULE_UNAVAILABLE" }));
+    expect(compileMemoryPolicy(config(), currentReader).readPlan(request)).toMatchObject({ available: true, budgets: { maxScanned: DEFAULT_MEMORY_POLICY_CONFIG.budgets.maxScanned } });
   });
 
   it("plans resident reads only when that mode is explicitly allowed", () => {
@@ -242,7 +238,7 @@ describe("presets are independent action recipes", () => {
     expect(closed.usedDefault).toBe(false);
     expect(closed.matchedRows).toEqual([]);
     expect(compile(config({ matrix: { default: { actions: [] } } })).resolve(context()).actions).toEqual([]);
-    const zero = resolveMemoryPolicyConfig(config({ budgets: { budgetTokens: 0, maxItems: 0 } }), capabilities);
+    const zero = resolveMemoryPolicyConfig(config({ budgets: { budgetTokens: 0, maxItems: 0 } }));
     expect(zero.budgets).toMatchObject({ budgetTokens: 0, maxItems: 0, maxCandidates: DEFAULT_MEMORY_POLICY_CONFIG.budgets.maxCandidates });
   });
 
@@ -257,10 +253,9 @@ describe("presets are independent action recipes", () => {
     expect(Object.values(result.budgets).every(Number.isFinite)).toBe(true);
   });
 
-  it("requires live extraction/promotion/undo capabilities only for enabled behavior", () => {
-    expectInvalid(() => compileMemoryPolicy(config({ preset: "reviewed" }), { appId: "test.app" }), /extractor/);
-    expectInvalid(() => compileMemoryPolicy(config({ preset: "assisted" }), { appId: "test.app", extractorAvailable: true }), /promotion/);
-    expectInvalid(() => compileMemoryPolicy(config({ preset: "assisted" }), { appId: "test.app", extractorAvailable: true, promotionAvailable: true }), /undo/);
+  it("optional extractor and promotion executors are never required at assembly; they are unavailable only when called", () => {
+    expect(compileMemoryPolicy(config({ preset: "reviewed" }), { appId: "test.app" }).resolve(context()).formation).toEqual(["explicit", "run-end"]);
+    expect(compileMemoryPolicy(config({ preset: "assisted" }), { appId: "test.app" }).resolve(context()).actions).toContain("promote");
     const readOnly = compileMemoryPolicy(config({ preset: "reviewed", matrix: { default: { formation: [] } } }), { appId: "test.app" });
     expect(readOnly.resolve(context()).read.modes).toEqual(["explicit", "task"]);
     const personOnly = compileMemoryPolicy(config({ preset: "assisted", matrix: { default: { formation: [], write: { approval: "person" } } } }), { appId: "test.app" });
@@ -280,13 +275,12 @@ describe("presets are independent action recipes", () => {
 });
 
 describe("only wired policy capabilities are accepted", () => {
-  it("materializes only enforced budgets and preserves explicit zero without inventing token or scan limits", () => {
+  it("fills every budget default and preserves explicit zero; a configured budget never crashes assembly", () => {
     const policy = compileMemoryPolicy(config(), currentReader);
-    expect(policy.resolve(context()).budgets).toEqual({ maxItems: 8, maxChars: 32768 });
-    expect(compileMemoryPolicy(config(), { appId: "test.app" }).resolve(context()).budgets).toEqual({});
-    expect(resolveMemoryPolicyConfig(config()).budgets).toEqual({});
-    const normalized = resolveMemoryPolicyConfig(config({ budgets: { maxChars: 0 } }), currentReader);
-    expect(normalized.budgets).toEqual({ maxItems: 8, maxChars: 0 });
+    expect(policy.resolve(context()).budgets).toEqual(DEFAULT_MEMORY_POLICY_CONFIG.budgets);
+    expect(resolveMemoryPolicyConfig(config()).budgets).toEqual(DEFAULT_MEMORY_POLICY_CONFIG.budgets);
+    const normalized = resolveMemoryPolicyConfig(config({ budgets: { maxChars: 0, budgetTokens: 64 } }));
+    expect(normalized.budgets).toEqual({ ...DEFAULT_MEMORY_POLICY_CONFIG.budgets, maxChars: 0, budgetTokens: 64 });
     expect(compileMemoryPolicy(normalized, currentReader).resolve(context()).budgets).toEqual(normalized.budgets);
   });
 
@@ -295,18 +289,16 @@ describe("only wired policy capabilities are accepted", () => {
     const policy = compileMemoryPolicy(config({ preset: "reviewed", matrix: { default: { formation: [] } } }), currentReader);
     expect(policy.resolve(context())).toMatchObject({ formation: [], read: { modes: ["explicit", "task"] } });
     expect(policy.resolve(context()).actions).toEqual(["save", "propose", "accept", "read", "manage-read", "delete"]);
-    expectInvalid(() => compileMemoryPolicy(config({ preset: "reviewed" }), currentReader), /extractor unavailable/);
-    expectInvalid(() => compileMemoryPolicy(config({ preset: "assisted", matrix: { default: { formation: [] } } }), currentReader), /promotion unavailable/);
   });
 
-  it.each(["budgetTokens", "maxCandidates", "maxScanned", "timeoutMs"] as const)("rejects unsupported %s at every declaration boundary, including explicit zero", key => {
+  it.each(["budgetTokens", "maxCandidates", "maxScanned", "timeoutMs"] as const)("accepts %s at every declaration boundary, including explicit zero", key => {
     for (const value of [0, 10]) {
       const budgets = { [key]: value };
       for (const input of [config({ budgets }), config({ matrix: { default: { budgets } } }),
         config({ matrix: { rows: [{ id: "row", selector: {}, budgets }] } })]) {
-        expectInvalid(() => compileMemoryPolicy(input, currentReader), /unavailable/);
+        expect(compileMemoryPolicy(input, currentReader).resolve(context()).budgets[key]).toBe(value);
       }
-      expectInvalid(() => compileMemoryPolicy(config(), currentReader).resolve(context(), [{ budgets }]), /unavailable/);
+      expect(compileMemoryPolicy(config(), currentReader).resolve(context(), [{ budgets }]).budgets[key]).toBe(value);
     }
   });
 
@@ -317,20 +309,15 @@ describe("only wired policy capabilities are accepted", () => {
       expectInvalid(() => compileMemoryPolicy(config({ matrix: { default: { read: { algorithm } } } }), currentReader), /algorithm.*unavailable/);
       expectInvalid(() => keyword.resolve(context(), [{ read: { algorithm } }]), /algorithm.*unavailable/);
     }
-    expectInvalid(() => compileMemoryPolicy(config({ preset: "off", matrix: { default: { formation: ["run-end"] } } }), currentReader), /extractor unavailable/);
-    expectInvalid(() => compileMemoryPolicy(config({ preset: "off", matrix: { default: { actions: ["promote"] } } }), currentReader), /promotion unavailable/);
-    expectInvalid(() => compileMemoryPolicy(config({ matrix: { default: { actions: ["promote"], write: { approval: "person-or-policy" } } } }),
-      { ...currentReader, promotionAvailable: true }), /undo unavailable/);
   });
 
   it("freezes capability declarations and rejects malformed or unknown enforcement claims", () => {
-    const algorithms = ["keyword"], budgets: ("maxItems" | "maxChars")[] = ["maxItems", "maxChars"];
-    const policy = compileMemoryPolicy(config(), { appId: "test.app", recallAlgorithms: algorithms, enforcedBudgets: budgets });
-    algorithms.push("custom"); budgets.length = 0;
+    const algorithms = ["keyword"];
+    const policy = compileMemoryPolicy(config(), { appId: "test.app", recallAlgorithms: algorithms });
+    algorithms.push("custom");
     expectInvalid(() => policy.resolve(context(), [{ read: { algorithm: "custom" } }]), /algorithm.*unavailable/);
     expect(policy.resolve(context(), [{ budgets: { maxItems: 0 } }]).budgets.maxItems).toBe(0);
     expectInvalid(() => compileMemoryPolicy(config(), { appId: "test.app", recallAlgorithms: ["keyword", "keyword"] }), /recallAlgorithms/);
-    expectInvalid(() => compileMemoryPolicy(config(), { appId: "test.app", enforcedBudgets: ["invented" as "maxItems"] }), /enforcedBudgets/);
   });
 });
 

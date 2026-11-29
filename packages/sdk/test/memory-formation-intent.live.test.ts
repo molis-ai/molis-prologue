@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createRuntime, type MemoryExtractionDraft, type MemoryFormationSlot, type MemoryPromotionLatch, type Runtime } from "../src/index.js";
+import { createRuntime, type MemoryExtractionDraft, type MemoryFormationSlot, type MemoryPromotionPolicy, type Runtime } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 
@@ -16,13 +16,11 @@ afterEach(async () => { for (const runtime of runtimes.splice(0)) await runtime.
 const draft = (extra: Partial<MemoryExtractionDraft> = {}): MemoryExtractionDraft => ({ slotId: SLOT.id, text: "Use pnpm", evidence: [{ source: { eventId: SOURCE.eventId, version: SOURCE.version }, quote: SOURCE.text }], ...extra });
 const deferred = () => { let resolve!: () => void; const promise = new Promise<void>((done) => { resolve = done; }); return { promise, resolve }; };
 async function ready(input: { dir?: string; draft?: MemoryExtractionDraft; hold?: boolean; resolve?: () => Promise<void>;
-  prepare?: () => Promise<void>; record?: () => Promise<void>; extract?: () => Promise<void> } = {}) {
+  decide?: () => Promise<void>; extract?: () => Promise<void> } = {}) {
   const dir = input.dir ?? mkdtempSync(join(tmpdir(), "prologue-formation-intent-")); if (!directories.includes(dir)) directories.push(dir);
   const fixture = memoryFixture(APP.appId, [OWNER], ["save", "propose", "accept", "promote", "read", "manage-read", "delete"]);
   const state = { grant: true, source: true, formFact: true, read: true, writes: 0, decisions: 0, calls: 0 };
-  const promotion: MemoryPromotionLatch = { ...POLICY, decide: () => { state.decisions += 1; return input.hold ? "hold" : "promote"; }, undo: {
-    async prepare() { await input.prepare?.(); }, async record({ signal: _signal, entry, ...identity }) { await input.record?.(); return { ...identity, entry: { ref: entry.ref, version: entry.version }, changeId: "change-1" }; },
-  } };
+  const promotion: MemoryPromotionPolicy = { ...POLICY, decide: async () => { state.decisions += 1; await input.decide?.(); return input.hold ? "hold" : "promote"; } };
   const policy = fixture.config.memory;
   const host = createNodeHost({ storageRoot: dir });
   const runtime = await createRuntime({ app: APP, host, config: { memory: { ...policy, preset: "assisted", keyDomains: ["toolchain"],
@@ -145,14 +143,14 @@ describe("形成候选的持久决定意图", () => {
     expect(a.state.writes).toBe(written); expect((await a.runtime.memory.get(before.ref))?.text).toBe("Use yarn");
     expect((await a.runtime.memoryCandidates.get(candidate.ref))?.version).toBe(1);
   });
-  it.each(["create", "replace"] as const)("inferred 阻止新的 %s 策略晋升，即使 App 传 explicit；人工仍可接受", async (kind) => {
-    const a = await ready(), before = await a.write(), replacement = { ref: before.ref, expectedVersion: 1 };
+  it.each(["create", "replace"] as const)("inferred 的 %s 能否策略晋升由 App decide 判断（这里 hold）；人工仍可接受", async (kind) => {
+    const a = await ready({ hold: true }), before = await a.write(), replacement = { ref: before.ref, expectedVersion: 1 };
     const candidate = await a.propose({ suggestedBasis: "inferred", ...(kind === "replace" ? { replacement } : {}) });
     const written = a.state.writes;
     const attempt = kind === "create" ? a.runtime.memoryCandidates.promote(candidate.ref, POLICY, OP)
       : a.runtime.memoryCandidates.settleInto(candidate.ref, { ...replacement, change: { text: candidate.text, meta: { ...candidate.meta, basis: "explicit" } } }, { by: "policy", ...POLICY }, OP);
-    await expect(attempt).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
-    expect(a.state.writes).toBe(written); expect(a.state.decisions).toBe(0);
+    await expect(attempt).rejects.toMatchObject({ code: "MEMORY_PROMOTION_HELD" });
+    expect(a.state.writes).toBe(written); expect(a.state.decisions).toBe(1);
     const accepted = kind === "create" ? await a.runtime.memoryCandidates.accept(candidate.ref, OP)
       : await a.runtime.memoryCandidates.settleInto(candidate.ref, { ...replacement, change: { text: candidate.text } }, { by: "person" }, OP);
     expect(accepted.text).toBe(candidate.text);
@@ -160,9 +158,10 @@ describe("形成候选的持久决定意图", () => {
   it("explicit 提示不能绕独立策略 hold，也不能自动生成 meta.basis", async () => {
     const a = await ready({ hold: true, draft: draft({ suggestedBasis: "explicit" }) });
     expect(await a.form()).toMatchObject({ outcome: "completed" }); const [candidate] = await a.runtime.memoryCandidates.list(OWNER);
-    await expect(a.runtime.memoryCandidates.promote(candidate!.ref, POLICY, OP)).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+    expect(candidate!.meta.basis).toBeUndefined();
+    await expect(a.runtime.memoryCandidates.promote(candidate!.ref, POLICY, OP)).rejects.toMatchObject({ code: "MEMORY_PROMOTION_HELD" });
     await expect(a.runtime.memoryCandidates.promote(candidate!.ref, POLICY, OP, { meta: { ...candidate!.meta, basis: "explicit" } })).rejects.toMatchObject({ code: "MEMORY_PROMOTION_HELD" });
-    expect(a.state.writes).toBe(0); expect(a.state.decisions).toBe(1);
+    expect(a.state.writes).toBe(0); expect(a.state.decisions).toBe(2);
   });
   it.each(["missing-target", "different-version", "missing-hint", "different-hint", "old-shape"])("持久坏行 %s 不得丢掉创建时的意图", async (corruption) => {
     const a = await ready(), before = await a.write(), candidate = await a.propose({ replacement: { ref: before.ref, expectedVersion: 1 }, suggestedBasis: "inferred" });
@@ -225,7 +224,7 @@ describe("形成候选的持久决定意图", () => {
   });
   it.each(["source", "permission", "cancel"] as const)("替换准备中 %s 变化不提交；取消证明和显式清理保持原语义", async (reason) => {
     const entered = deferred(), release = deferred(), controller = new AbortController();
-    const a = await ready({ prepare: async () => { entered.resolve(); await release.promise; } }), before = await a.write();
+    const a = await ready({ decide: async () => { entered.resolve(); await release.promise; } }), before = await a.write();
     const replacement = { ref: before.ref, expectedVersion: 1 }, candidate = await a.propose({ replacement, suggestedBasis: "explicit" });
     const pending = a.runtime.memoryCandidates.settleInto(candidate.ref, { ...replacement, change: { text: candidate.text, meta: candidate.meta } },
       { by: "policy", ...POLICY }, { ...OP, signal: controller.signal });
@@ -241,15 +240,5 @@ describe("形成候选的持久决定意图", () => {
     await a.runtime.memoryCandidates.purge(candidate.ref, { expectedVersion: closed.version, operationId: "purge" });
     const b = await ready({ dir: a.dir }); expect(await b.runtime.memoryCandidates.list(OWNER)).toEqual([]);
     expect((await b.runtime.memory.list(OWNER))[0]!.text).toBe("Use npm");
-  });
-  it("已提交替换的 record 故障可重启补账，不重新批准或使用已撤回来源", async () => {
-    const a = await ready({ record: async () => { throw new Error("journal temporarily unavailable"); } }), before = await a.write();
-    const replacement = { ref: before.ref, expectedVersion: 1 }, candidate = await a.propose({ replacement, suggestedBasis: "explicit" });
-    const target = { ...replacement, change: { text: candidate.text, meta: candidate.meta } };
-    await expect(a.runtime.memoryCandidates.settleInto(candidate.ref, target, { by: "policy", ...POLICY }, OP)).rejects.toMatchObject({ code: "MEMORY_PROMOTION_RECORD_PENDING" });
-    const b = await ready({ dir: a.dir, hold: true }); b.state.source = false; await b.runtime.memoryCandidates.hydrate([OWNER]);
-    expect(await b.runtime.memoryCandidates.settleInto(candidate.ref, target, { by: "policy", ...POLICY }, OP)).toMatchObject({ ref: before.ref, version: 2 });
-    expect(b.state.decisions).toBe(0); expect(b.state.writes).toBe(0);
-    expect(await b.runtime.memoryCandidates.get(candidate.ref)).toMatchObject({ state: "promoted", replacement, suggestedBasis: "explicit" });
   });
 });

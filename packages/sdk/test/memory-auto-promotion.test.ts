@@ -4,7 +4,7 @@ import {
   isTerminalEventType,
   neutralizeFakeMarkers,
   SYSTEM_TOOL_NAMES,
-  type MemoryPromotionLatch,
+  type MemoryPromotionPolicy,
   type ModelEvent,
 } from "../src/index.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
@@ -66,26 +66,60 @@ const latch = (verdict: "promote" | "hold" | "discard" | Error) => {
   return held;
 };
 
-describe("旧自动晋升配置明确拒绝", () => {
+describe("模型永不自批：只有人或 App 策略能把 candidate 变成 active", () => {
   it("模型没有任何工具能接受候选", () => {
     expect(SYSTEM_TOOL_NAMES.filter((name) => /memory|accept|promote/.test(name))).toEqual([]);
   });
 
   it.each(["promote", "hold", "discard", new Error("policy service down")] as const)(
-    "不执行旧决定 %s，也不创建候选或写入存储", async (verdict) => {
+    "装配 App 策略（决定 %s）本身不调用 decide，也不创建候选或写入存储", async (verdict) => {
       const gate = latch(verdict);
       const probe: MemoryHostPrepareProbe = {};
       const host = createMemoryHost({}, probe);
       const commit = vi.spyOn(host.storage, "commit");
       const commitBatch = vi.spyOn(host.storage, "commitBatch");
-      await expect(createRuntime({ app: APP, host, memoryPromotion: gate as unknown as MemoryPromotionLatch }))
-        .rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
+      const runtime = await createRuntime({ app: APP, host, memoryPromotion: gate as unknown as MemoryPromotionPolicy });
+      await runtime.shutdown();
       expect(gate.calls).toBe(0);
       expect(probe.prepareCount ?? 0).toBe(0);
       expect(commit).not.toHaveBeenCalled();
       expect(commitBatch).not.toHaveBeenCalled();
     },
   );
+
+  it("提炼器只产出 candidate；candidate → active 只经人 accept 或 App 策略 promote 的原子提交", async () => {
+    const owner = { scope: "app" as const, owner: APP.appId };
+    const fixture = memoryFixture(APP.appId, [owner], ["propose", "accept", "promote", "read", "manage-read"]);
+    const gate = latch("promote");
+    const source = { eventId: "turn.1", version: "1", speaker: { kind: "model" as const, id: "m" }, derivation: "derived" as const,
+      occurredAtMs: 1, text: "The user said: always run pnpm test before a release." };
+    const runtime = await createRuntime({ app: APP, host: createMemoryHost({}),
+      config: { memory: { ...fixture.config.memory, preset: "assisted", matrix: { default: { ...fixture.config.memory.matrix.default!,
+        formation: ["run-end"], write: { approval: "person-or-policy" } } } } },
+      memoryAuthority: fixture.memoryAuthority, memoryPromotion: gate as unknown as MemoryPromotionPolicy,
+      memorySources: { resolve: async () => [source], check: async () => true },
+      slots: { "memory-extractor": { implementation: "scripted", version: "1", impl: { async extract() {
+        // A model may claim approval in its draft; the SDK ignores it and still only proposes.
+        return { drafts: [{ slotId: "s1", text: "Run pnpm test before a release", suggestedBasis: "explicit",
+          evidence: [{ source: { eventId: source.eventId, version: source.version }, quote: "always run pnpm test before a release" }] }] };
+      } } } },
+    });
+    try {
+      const formed = await runtime.memoryCandidates.form({ operationId: "learn-1", trigger: "run-end", sources: [{ eventId: source.eventId, version: source.version }],
+        slots: [{ id: "s1", ...owner, origin: "turn.1", meta: { kind: "convention", classification: { scenes: ["coding"], lifecycle: "long-term" } } }] });
+      expect(formed).toMatchObject({ outcome: "completed", items: [{ outcome: "created" }] });
+      const [candidate] = await runtime.memoryCandidates.list(owner);
+      expect(candidate).toMatchObject({ state: "pending" });
+      expect(candidate!.meta.approvedBy).toBeUndefined();
+      expect(await runtime.memory.list(owner)).toEqual([]);
+      expect(gate.calls).toBe(0);
+      const entry = await runtime.memoryCandidates.promote(candidate!.ref, { policy: gate.policy, version: gate.version }, { operationId: "promote-1", expectedVersion: 1 });
+      expect(entry.meta.approvedBy).toEqual({ by: "policy", policy: gate.policy, version: gate.version });
+      expect(gate.calls).toBe(1);
+      expect(await runtime.memory.list(owner)).toEqual([entry]);
+      expect((await runtime.memoryCandidates.get(candidate!.ref))?.state).toBe("promoted");
+    } finally { await runtime.shutdown(); }
+  });
 
   it("已授权召回仍将正文作为外来数据：送到模型的伪系统标记被中和", async () => {
     const fixture = memoryFixture(APP.appId, [{ scope: "app", owner: APP.appId }], ["save", "read", "manage-read"]);

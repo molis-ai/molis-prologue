@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -53,18 +53,10 @@ async function promotionCore(setup: Awaited<ReturnType<typeof ready>>, onAuthori
   const policy = { ...fixture.config.memory, matrix: { default: {
     ...fixture.config.memory.matrix!.default, write: { approval: "person-or-policy" as const },
   } } };
-  const prepared = join(setup.dir, "undo-prepared.json"), applied = join(setup.dir, "undo-applied.json");
   const runtime = await createRuntime({ app: APP, host: setup.host, config: { memory: policy }, memoryAuthority: {
     ...fixture.memoryAuthority, authorize: async (requests) => { await onAuthorize?.(requests); return fixture.memoryAuthority.authorize(requests); },
   }, memorySources: { resolve: async () => [promotionSource], check: async () => true }, memoryPromotion: {
-    policy: "reviewed-rule", version: 1, decide: () => "promote", undo: {
-      prepare: async ({ signal: _signal, ...request }) => { writeFileSync(prepared, JSON.stringify(request)); },
-      record: async ({ signal: _signal, entry, ...identity }) => {
-        expect(JSON.parse(readFileSync(prepared, "utf8")).operationId).toBe(identity.operationId);
-        const receipt = { ...identity, entry: { ref: entry.ref, version: entry.version }, changeId: "change-expiry" };
-        writeFileSync(applied, JSON.stringify({ receipt, entry })); return receipt;
-      },
-    },
+    policy: "reviewed-rule", version: 1, decide: () => "promote",
   } });
   runtimes.push(runtime); return { memory: runtime.memory, candidates: runtime.memoryCandidates };
 }
@@ -315,7 +307,7 @@ describe("候选自身期限与正式提交对账", () => {
       return commit(request);
     };
     const decide = () => core.candidates.promote(candidate.ref, { policy: "reviewed-rule", version: 1 }, { expectedVersion: 1, operationId: "promote" });
-    await expect(decide()).rejects.toMatchObject({ code: "MEMORY_PROMOTION_RECORD_PENDING" });
+    await expect(decide()).rejects.toThrow("association unavailable");
     const entry = (await core.memory.list(OWNER))[0]!;
     setup.time.now = 2000;
     expect(await decide()).toMatchObject({ ref: entry.ref, version: 1 });

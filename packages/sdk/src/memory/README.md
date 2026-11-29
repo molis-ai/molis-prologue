@@ -44,7 +44,7 @@
 
 - **可换执行逻辑：** `vectorRecall` 只覆盖已授权候选的向量排序；`memoryAuthority.authorize(requests)` 由 App 对整批身份投影查询同一份当前许可快照，不能绕过分类、状态、期限和唯一写口。旧 assistant 回复提取及 `memoryPromotion` 自动装配已移除，显式请求失败；持久候选由获准的 App 决定。
 - **首期策略槽：** Runtime 级 `memory-recaller` 已接通异步查询，按需经授权分页/指定引用 reader 读取，返回本次签发的 canonical ref/version；`memory-extractor` 接收可信来源与固定目标槽位，一次产出有界草稿并由 SDK 沿候选唯一写口保存。槽不拥有写库/批准/权限/预算；场景包只声明配置和策略标识，不持久化活对象。
-- **App 配置：** `config.memory` 的分类字典、读写分离矩阵、配方及保留语义，SDK 默认 manual，具体场景词典归 App。有界 recall 执行 maxScanned/maxCandidates/maxItems/maxChars/timeoutMs，Runtime 最终消息路径执行 budgetTokens；形成的资源上限归 `config.memory.formation`。显式配置未装配的策略或尚未接通的晋升、撤销时装配失败。后续能力与验收仍见短合同，不能用接受配置冒充执行。
+- **App 配置：** `config.memory` 的分类字典、读写分离矩阵、配方及保留语义，SDK 默认 manual，具体场景词典归 App。有界 recall 执行 maxScanned/maxCandidates/maxItems/maxChars/timeoutMs，Runtime 最终消息路径执行 budgetTokens；形成的资源上限归 `config.memory.formation`。未装配的提炼器或晋升策略不会让装配失败，只在调用时明确 `unavailable`；任何配了的预算都按值执行，不再因「未声明执行」拒配。
 - **不可配（硬边界）：** Host 授权、唯一写口、模型不自批、数据的信任等级、删除与到期即时不可用、来源校验、秘密检查及硬预算。场景包/角色/使用方只能收紧。
 - **用户在 App 调：** 使用范围、分类读/形成开关、接受/编辑/改类/停用/遗忘、来源和撤销。SDK 只收已授权决定并返回真实结果。
 
@@ -161,7 +161,7 @@ App 可通过 `AgentStartInput.memory.facts` 传入可信 plugins / objectKinds 
 
 ## 策略晋升与撤销记录
 
-`memoryPromotion` 是可信 App 装配的版本化策略和历史 Port：`decide` 只判断 SDK 解析的来源与 canonical 候选，`undo.prepare` 在正式 CAS 前准备真实逆操作，`undo.record` 在确认提交后保存历史并返回匹配引用/版本的回执。完整实例才可开启矩阵 promote；hold 不占用候选，没有来源不能新自动批准。已提交同操作重试只补记录和关联，保留当前授权及版本门；取消或补账失败不抹去已提交事实。App 沿现有 ledger 和公开 CAS 撤销，后继人工编辑不得被覆盖。它不恢复旧 assistant 回复自动写入，也不新增 SDK 历史表。可换的是产品规则与 App 历史实现；来源、内容、权限、期限、CAS 和回执检查不可配置掉，配方与用户撤销仍归 App。详见 [策略晋升短合同](../../../../docs/slices/memory-strategy.md#s2-版本化策略晋升与可恢复撤销记录)。
+`memoryPromotion` 是可信 App 装配的晋升策略：`decide` 只判断 SDK 解析的当前来源与 canonical 候选，返回 `"promote"` 后由唯一写主人一次原子提交 `candidate → active`（批准者记为 `{ by: "policy", policy, version }`），不再有 SDK 侧的 prepare/record 两阶段账本。`hold` 不占用候选；推断（`inferred`）或无来源的候选能否晋升由 App 的 `decide` 判断，SDK 不另设门。可选 `onPromoted` 是事后观测钩子，失败只被忽略，不回滚、不重做提交。已提交的同一操作重试直接回放，不再调用 `decide`。未装配策略时 `promote` 报 `RUNTIME_MODULE_UNAVAILABLE`，不影响建 Runtime。模型和提炼器只能写候选，永不自批（底线 #5）；来源、内容、权限、期限和 CAS 检查不可配置掉，用户撤销沿公开 CAS 由 App 自行完成。
 
 ## Session 生命周期最终检查
 

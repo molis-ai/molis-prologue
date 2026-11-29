@@ -94,9 +94,7 @@ export async function openNodeRecoveryInspection(input: NodeRecoveryInspectionIn
     ...(supplied.authorizeAdoption === undefined ? {} : { authorizeAdoption: supplied.authorizeAdoption.bind(supplied) }),
     ...recoveryPurgeAuthority(supplied, scopes, input.memory.purgeSelections, current),
   };
-  const policy = compileMemoryPolicy(structuredClone(input.memory.policy), { appId: app.appId,
-    extractorAvailable: false, promotionAvailable: false, undoAvailable: false,
-    recallAlgorithms: ["keyword"], enforcedBudgets: ["budgetTokens", "maxItems", "maxChars", "maxScanned", "maxCandidates", "timeoutMs"] });
+  const policy = compileMemoryPolicy(structuredClone(input.memory.policy), { appId: app.appId, recallAlgorithms: ["keyword"] });
   let sessions: ReturnType<typeof createSessionRecoveryInspection>;
   const baseAccess = createMemoryAccess({ appId: app.appId, context, authority, policy, now: async () => readNodeClock().wallTimeMs,
     sessionState: ref => sessions.state(ref) });

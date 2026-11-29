@@ -1,8 +1,8 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createRuntime, type MemoryPromotionPreparation, type Runtime } from "../src/index.js";
+import { createRuntime, type Runtime } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 
@@ -24,7 +24,7 @@ afterEach(async () => {
 async function ready(dir = mkdtempSync(join(tmpdir(), "prologue-candidate-address-"))) {
   if (!dirs.includes(dir)) dirs.push(dir);
   const fixture = memoryFixture(APP.appId, [LONG, SHORT], ["save", "propose", "accept", "promote", "read", "manage-read", "delete"]);
-  const journal = join(dir, "app-promotion.json"), host = createNodeHost({ storageRoot: join(dir, "sdk") });
+  const host = createNodeHost({ storageRoot: join(dir, "sdk") });
   const state = { writes: 0 };
   const commit = host.storage.commit.bind(host.storage);
   host.storage.commit = async request => { if (request.kind.endsWith("~memories")) state.writes += 1; return commit(request); };
@@ -33,17 +33,7 @@ async function ready(dir = mkdtempSync(join(tmpdir(), "prologue-candidate-addres
       ...fixture.config.memory.matrix.default, write: { approval: "person-or-policy" },
     } } } },
     memorySources: { resolve: async () => [SOURCE], check: async () => true },
-    memoryPromotion: { ...POLICY, decide: () => "promote", undo: {
-      prepare: async request => { const { signal: _signal, ...value } = request; writeFileSync(journal, JSON.stringify(value)); },
-      record: async request => {
-        const prepared = JSON.parse(readFileSync(journal, "utf8")) as MemoryPromotionPreparation;
-        expect(request.entry.ref).toEqual(prepared.after.ref);
-        expect(request.entry.version).toBe(prepared.after.version);
-        const { signal: _signal, entry, ...identity } = request;
-        const receipt = { ...identity, entry: { ref: entry.ref, version: entry.version }, changeId: "app-change-1" };
-        writeFileSync(journal + ".receipt", JSON.stringify(receipt)); return receipt;
-      },
-    } },
+    memoryPromotion: { ...POLICY, decide: () => "promote" },
   });
   runtimes.push(runtime);
   const propose = (owner = LONG, operationId = "draft-one") => runtime.memoryCandidates.propose({ ...owner, text: SOURCE.text,

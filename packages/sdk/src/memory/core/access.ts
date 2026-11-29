@@ -191,7 +191,6 @@ export interface MemoryAccess {
   checkCommitted(request: MemoryAccessRequest): Promise<MemoryAccessPolicy | undefined>;
   /** One formal dispatch: source gate has finished; authorization and both lifetimes close together. */
   checkCandidateCommit(request: MemoryAccessRequest, candidate: MemoryAccessRequest, expiresAtMs?: number): Promise<() => void>;
-  checkCandidateCommitted(request: MemoryAccessRequest, candidate: MemoryAccessRequest): Promise<void>;
   checkMany(requests: readonly MemoryAccessRequest[]): Promise<readonly (MemoryAccessPolicy | undefined)[]>;
   /** Internal list path only: data snapshots may be shared, authorization never is. */
   checkReadBatch(requests: readonly MemoryReadAccessRequest[]): Promise<readonly (MemoryAccessPolicy | undefined)[]>;
@@ -603,10 +602,6 @@ export function createMemoryAccess(input: {
         || request.target.ref.kind !== "memory" || candidate.target.ref.kind !== "memory-candidate") denied();
       return (await checkMany([request, candidate], false, expiresAtMs)).assertCurrent;
     },
-    checkCandidateCommitted: async (request: MemoryAccessRequest, candidate: MemoryAccessRequest) => {
-      if (request.action !== "promote" || candidate.action !== "promote" || request.target.ref.kind !== "memory" || candidate.target.ref.kind !== "memory-candidate") denied();
-      await checkMany([request, candidate], true);
-    },
     checkMany: async (requests: readonly MemoryAccessRequest[]) => (await checkMany(requests)).policies,
     checkReadBatch: async (requests: readonly MemoryReadAccessRequest[]) => (await checkMany(requests, false, undefined, false, false, false, requests)).policies,
     checkRetainedReads: async (requests: readonly MemoryAccessRequest[]) => { await checkMany(requests, false, undefined, true); },
@@ -622,7 +617,7 @@ export const CLOSED_MEMORY_ACCESS: MemoryAccess = Object.freeze({
   management: Object.freeze({ binding: "unavailable", limits: DEFAULT_MEMORY_POLICY_LIMITS }),
   authorizePurgeInspection: async () => unavailable(),
   prepareNew: unavailable, prepareAdoption: unavailable, readPlan: unavailable, authorizeRecall: async () => unavailable(), authorizeManagement: async () => unavailable(), authorizeAdoption: async () => unavailable(),
-  check: async () => unavailable(), checkCurrent: async () => unavailable(), checkDeactivation: async () => unavailable(), checkCommitted: async () => unavailable(), checkCandidateCommit: async () => unavailable(), checkCandidateCommitted: async () => unavailable(), checkMany: async () => unavailable(), checkReadBatch: async () => unavailable(), checkRetainedReads: async () => unavailable(),
+  check: async () => unavailable(), checkCurrent: async () => unavailable(), checkDeactivation: async () => unavailable(), checkCommitted: async () => unavailable(), checkCandidateCommit: async () => unavailable(), checkMany: async () => unavailable(), checkReadBatch: async () => unavailable(), checkRetainedReads: async () => unavailable(),
 });
 
 type MemoryTargetEntry = {

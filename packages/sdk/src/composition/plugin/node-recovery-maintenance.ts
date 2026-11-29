@@ -75,9 +75,7 @@ export async function openNodeRecoveryMaintenance(input: NodeRecoveryMaintenance
     ...(supplied.authorizeManagement === undefined ? {} : { authorizeManagement: supplied.authorizeManagement.bind(supplied) }),
     ...(supplied.authorizeAdoption === undefined ? {} : { authorizeAdoption: supplied.authorizeAdoption.bind(supplied) }),
     ...recoveryPurgeAuthority(supplied, scopes, input.memory.purgeSelections, current) };
-  const policy = compileMemoryPolicy(structuredClone(input.memory.policy), { appId: app.appId,
-    extractorAvailable: false, promotionAvailable: false, undoAvailable: false, recallAlgorithms: ["keyword"],
-    enforcedBudgets: ["budgetTokens", "maxItems", "maxChars", "maxScanned", "maxCandidates", "timeoutMs"] });
+  const policy = compileMemoryPolicy(structuredClone(input.memory.policy), { appId: app.appId, recallAlgorithms: ["keyword"] });
   const lifecycle = createSessionLifecycle(), now = async () => readNodeClock().wallTimeMs;
   let store: ScopedStorage;
   const accessFor = (signal?: AbortSignal) => {

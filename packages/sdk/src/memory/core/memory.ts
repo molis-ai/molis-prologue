@@ -171,7 +171,6 @@ export interface MemoryStoreOwner {
   contextItems(access: MemoryAccess, entries: Parameters<MemoryStoreOwner["checkReads"]>[1], budgetChars: number): Promise<readonly MemoryContextItem[]>;
   checkWrite(input: MemoryInput, access: MemoryAccess, action: "accept" | "promote", creationId?: string): Promise<void>;
   checkUpdate(ref: ExactRef<"memory">, change: MemoryChange, options: MemoryMutationOptions, access: MemoryAccess, action: "accept" | "promote"): Promise<void>;
-  checkCandidateEntry(entry: MemoryEntry, access: MemoryAccess, candidate: MemoryAccessRequest): Promise<void>;
   bind(access?: MemoryAccess, action?: "accept" | "promote", candidate?: { readonly beforeNewCommit: (request: MemoryAccessRequest, transition: { readonly before?: MemoryEntry; readonly after: MemoryEntry }) => Promise<void | (() => void)>; readonly creationId?: string }): MemoryStore;
 }
 
@@ -193,7 +192,7 @@ export interface MemoryStoreInput {
 export function createMemoryStore(input: MemoryStoreInput & { readonly binding?: MemoryStandaloneBinding }): MemoryStore {
   const binding = input.binding;
   const policy = binding?.policy === undefined ? undefined : compileMemoryPolicy(binding.policy, {
-    appId: binding.appId, recallAlgorithms: ["keyword", ...(input.vector === undefined ? [] : ["vector"]), ...(input.recaller === undefined ? [] : [input.recaller.algorithm])], enforcedBudgets: ["maxItems", "maxChars", "maxScanned", "maxCandidates", "timeoutMs"],
+    appId: binding.appId, recallAlgorithms: ["keyword", ...(input.vector === undefined ? [] : ["vector"]), ...(input.recaller === undefined ? [] : [input.recaller.algorithm])],
   });
   const { policy: _policy, ...identity } = binding ?? {};
   const access = binding === undefined ? CLOSED_MEMORY_ACCESS : createMemoryAccess({ ...identity, appId: binding.appId,
@@ -223,15 +222,6 @@ export function createMemoryStoreOwner(input: MemoryStoreInput): MemoryStoreOwne
     captureReads: (entries) => new MemoryReads(records, CLOSED_MEMORY_ACCESS).captureReads(entries),
     refreshReads: (access, snapshots, signal) => new MemoryReads(records, access).refreshReads(snapshots, signal),
     contextItems: (access, entries, budgetChars) => new MemoryReads(records, access).contextItems(entries, budgetChars),
-    checkCandidateEntry: async (entry, access, candidate) => {
-      const current = await records.reread(entry.ref);
-      if (current === undefined || current.entry.version !== entry.version || current.entry.tombstoned) {
-        throw createPrologueError("STORAGE_CONFLICT", "That promoted memory changed before its history was reconciled.");
-      }
-      await access.checkCandidateCommitted({ action: "promote", target: memoryAccessTarget(current.entry),
-        ...(current.entry.key === undefined ? {} : { writeMode: "replace" }) }, candidate);
-      records.assertCurrent([{ id: current.entry.ref.id, version: current.entry.version }]);
-    },
     checkWrite: (request, access, action, creationId) => new MemoryMutations(records, access, action, creationId === undefined ? undefined : { creationId, beforeNewCommit: async () => undefined }).checkWrite(request),
     checkUpdate: (ref, change, options, access, action) => new MemoryMutations(records, access, action).checkUpdate(ref, change, options),
     bind(access = CLOSED_MEMORY_ACCESS, action, candidate): MemoryStore {
@@ -299,4 +289,3 @@ export function createMemoryStoreOwner(input: MemoryStoreInput): MemoryStoreOwne
   } };
 }
 
-export type { MemoryPromotionLatch } from "./promotion.js";

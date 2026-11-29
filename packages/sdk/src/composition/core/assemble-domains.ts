@@ -95,10 +95,8 @@ function assembleMemory(scope: MemoryDomainScope, lifecycle: ReturnType<typeof c
       ...(policyConfig as MemoryPolicyConfig),
       limits: { maxRevisionsPerEntry, ...policyConfig.limits },
     }, {
-      appId: identity.app.appId, extractorAvailable: extractor !== undefined,
-      promotionAvailable: promotion !== undefined, undoAvailable: promotion !== undefined,
+      appId: identity.app.appId,
       recallAlgorithms: ["keyword", ...(input.vectorRecall === undefined ? [] : ["vector"]), ...(recaller === undefined ? [] : [recaller.algorithm])],
-      enforcedBudgets: ["budgetTokens", "maxItems", "maxChars", "maxScanned", "maxCandidates", "timeoutMs"],
     });
     const access = createMemoryAccess({
       appId: identity.app.appId, now, maxRevisionsPerEntry,

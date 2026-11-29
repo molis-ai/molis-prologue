@@ -26,8 +26,7 @@ function policy(): MemoryPolicyConfig {
   matrix: { default: { actions: ["save", "read", "manage-read", "delete"], formation: [], read: { modes: ["task", "explicit"], algorithm: "keyword" } } } };
 }
 /** The same policy, compiled for a bare MemoryAccess with the reader wiring the Runtime would declare. */
-const accessPolicy = () => compileMemoryPolicy(policy(), { appId: "test.app", recallAlgorithms: ["keyword"],
-  enforcedBudgets: ["maxScanned", "maxCandidates", "maxItems", "maxChars", "timeoutMs"] });
+const accessPolicy = () => compileMemoryPolicy(policy(), { appId: "test.app", recallAlgorithms: ["keyword"] });
 type Batch = readonly MemoryAuthorizationRequest[];
 const ids = (batch: Batch) => batch.map((one) => one.target.ref.id);
 const sorted = (values: readonly string[]) => [...values].sort();

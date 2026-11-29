@@ -1,5 +1,4 @@
 export {
-  type MemoryPromotionLatch,
   createMemoryStore,
   assertMemoryMeta,
   memoryKeywords,
@@ -71,7 +70,7 @@ export { freezeMemoryRecaller } from "./recall-plugin.js";
 export { type MemoryAdoptionAuthorizationRequest } from "./access.js";
 export { DEFAULT_MEMORY_FORMATION_LIMITS, type MemoryExtractor, type MemoryFormationSlot, type MemoryFormationLimits, type MemoryFormationInput, type MemoryFormationItem, type MemoryFormationResult, type MemoryExtractionDraft, type MemoryExtractionUsage } from "./formation.js";
 
-export { type MemoryPromotionIdentity, type MemoryPromotionRequest, type MemoryPromotionPreparation, type MemoryPromotionApplied, type MemoryPromotionReceipt, type MemoryPromotionPendingError } from "./promotion.js";
+export { type MemoryPromotionPolicy, type MemoryPromotionIdentity, type MemoryPromotionRequest, type MemoryPromoted } from "./promotion.js";
 export { freezeMemoryPromotion } from "./promotion.js";
 
 export type { MemoryReadSnapshot } from "./memory-read.js";

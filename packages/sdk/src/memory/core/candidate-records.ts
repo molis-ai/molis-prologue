@@ -4,7 +4,7 @@ import { assertMemoryMeta, assertMemoryMutation, checkMemoryCancellation,
 import { freezeMemoryValue, MEMORY_REGISTRY_VERSION, memoryRegistryScope } from "./memory-record.js";
 import { assertMemorySourceIdentities, assertMemorySourceRefs, candidateCreationId,
   type MemorySourceIdentity, type MemorySourcePort, type MemorySourceRef } from "./candidate-sources.js";
-import type { MemoryPromotionLatch } from "./promotion.js";
+import type { MemoryPromotionPolicy } from "./promotion.js";
 import type { MemoryExtractor } from "./formation.js";
 import type { ScopedCandidate } from "./candidates.js";
 
@@ -161,7 +161,7 @@ export function assertCandidateDecision(row: StoredCandidate, decision: unknown,
 export interface CandidateBoxInput {
   readonly appId: string;
   readonly extractor?: MemoryExtractor;
-  readonly promotion?: MemoryPromotionLatch;
+  readonly promotion?: MemoryPromotionPolicy;
   readonly monotonicNow?: () => Promise<number>;
   readonly sources?: MemorySourcePort;
   readonly memory: MemoryStoreOwner;

@@ -44,14 +44,14 @@ function scriptedNodeHost(storageRoot: string, turns: readonly (readonly string[
 const isMemoryKind = (kind: string) => [`${APP.appId}~memories`, `${APP.appId}~memory-candidates`].includes(kind);
 
 describe("移除自动晋升（真实 Node Host 和磁盘，脚本化模型协议）", () => {
-  it("拒绝无效 promotion 配置，不请求模型、不提交磁盘记录", async () => {
+  it("装配 App 晋升策略不调用 decide、不请求模型、不提交磁盘记录；缺 decide 的配置明确拒绝", async () => {
     const { host, probe } = scriptedNodeHost(temp("removed-promo-options-"), []);
     const commit = vi.spyOn(host.storage, "commit");
     const commitBatch = vi.spyOn(host.storage, "commitBatch");
     const decide = vi.fn(() => "promote" as const);
-    await expect(createRuntime({
-      app: APP, host,
-      memoryPromotion: { policy: "old-policy", version: 1, decide } as unknown as import("../src/index.js").MemoryPromotionLatch,
+    runtimes.push(await createRuntime({ app: APP, host, memoryPromotion: { policy: "app-policy", version: 1, decide } }));
+    await expect(createRuntime({ app: APP, host,
+      memoryPromotion: { policy: "broken", version: 1 } as unknown as import("../src/index.js").MemoryPromotionPolicy,
     })).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
     expect(decide).not.toHaveBeenCalled();
     expect(probe).toEqual({ prepared: 0, executed: 0 });

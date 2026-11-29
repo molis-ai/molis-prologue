@@ -36,7 +36,7 @@ export interface ScopedCandidate {
   readonly sources?: readonly MemorySourceIdentity[];
   /** Immutable replacement intent; acceptance must use settleInto with this exact target. */
   readonly replacement?: { readonly ref: ExactRef<"memory">; readonly expectedVersion: number };
-  /** Extractor advice is not approval; inferred forbids a new automatic promotion. */
+  /** Extractor advice is not approval; whether an inferred candidate may be promoted is the App policy decision. */
   readonly suggestedBasis?: "explicit" | "inferred";
 }
 
@@ -141,16 +141,15 @@ class CandidateView implements CandidateBox {
   promotionFor(row: StoredCandidate, by: MemoryApproval, options: MemoryMutationOptions,
     desired: import("./promotion.js").MemoryPromotionRequest["desired"], guards: ReturnType<CandidateView["decisionGuards"]>): CandidatePromotion | undefined {
     if (by.by !== "policy") return undefined;
-    return new CandidatePromotion({ appId: this.records.input.appId, ...(this.records.input.promotion === undefined ? {} : { latch: this.records.input.promotion }),
+    return new CandidatePromotion({ appId: this.records.input.appId, ...(this.records.input.promotion === undefined ? {} : { policy: this.records.input.promotion }),
       access: this.access, sources: this.sources, row, by, options, desired,
-      guard: async (formal) => { await guards.reconcile(); return guards.beforeNewCommit(formal); } });
+      guard: async () => { await guards.reconcile(); return guards.beforeNewCommit(); } });
   }
   async finishPromotion(promotion: CandidatePromotion | undefined, row: StoredCandidate, entry: MemoryEntry,
     state: "accepted" | "promoted", reconcile: () => Promise<void | (() => void)>): Promise<MemoryEntry> {
-    if (promotion !== undefined) await promotion.record(entry, () => this.records.input.memory.checkCandidateEntry(entry, this.access,
-      { action: "promote", target: memoryAccessTarget({ ...view(row), meta: entry.meta }), before: memoryAccessTarget(view(row)) }));
-    try { return await this.records.finish(row, entry, state, reconcile); }
-    catch (error) { if (promotion !== undefined) throw promotion.pending(entry); throw error; }
+    const finished = await this.records.finish(row, entry, state, reconcile);
+    promotion?.notify(finished);
+    return finished;
   }
   settle = async (row: StoredCandidate, text: string, approvedBy: MemoryApproval,
     options: MemoryMutationOptions, change: { readonly origin?: string; readonly meta?: MemoryMeta }): Promise<MemoryEntry> => {
@@ -178,7 +177,7 @@ class CandidateView implements CandidateBox {
     }
     row = await this.records.reserve(row, { state, ...content }, options, guards.reserve);
     // An existing reservation still reconciles through the one formal writer.
-    const entry = await this.records.input.memory.bind(this.access, action, { beforeNewCommit: promotion === undefined ? guards.beforeNewCommit : (formal, transition) => promotion.prepare(formal, transition),
+    const entry = await this.records.input.memory.bind(this.access, action, { beforeNewCommit: guards.beforeNewCommit,
       ...(creationId === undefined ? {} : { creationId }) }).write(write);
     if (entry.version !== 1 && row.state === "pending") {
       throw createPrologueError("STORAGE_CONFLICT", "That memory changed before its candidate could be settled.");
@@ -328,7 +327,7 @@ class CandidateView implements CandidateBox {
         const reservedAt = this.records.at(row);
         let updated: MemoryEntry;
         try {
-          updated = await this.records.input.memory.bind(this.access, action, { beforeNewCommit: promotion === undefined ? guards.beforeNewCommit : (formal, transition) => promotion.prepare(formal, transition) })
+          updated = await this.records.input.memory.bind(this.access, action, { beforeNewCommit: guards.beforeNewCommit })
             .update(target.ref, change, { ...options, expectedVersion: target.expectedVersion });
         } catch (error) {
           if (row.state === "pending" && isUncommittedMemoryMutation(error)) {

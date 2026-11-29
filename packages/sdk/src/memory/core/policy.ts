@@ -119,13 +119,8 @@ export interface MemoryPolicyConfig {
 export interface MemoryPolicyAssembly {
   /** Supplied by Runtime assembly; never read from query/metadata/model arguments. */
   readonly appId: string;
-  readonly extractorAvailable?: boolean;
-  readonly promotionAvailable?: boolean;
-  readonly undoAvailable?: boolean;
   /** Only algorithms actually wired to the current reader. An absent list declares none. */
   readonly recallAlgorithms?: readonly string[];
-  /** Only budgets enforced by the current execution path; other explicit budgets are rejected. */
-  readonly enforcedBudgets?: readonly (keyof MemoryPolicyBudgets)[];
 }
 export interface MemoryPolicyContext extends ClassifiedMemory {
   readonly consumer: string;
@@ -190,11 +185,10 @@ export const DEFAULT_MEMORY_POLICY_CONFIG = Object.freeze({
   preset: DEFAULT_MEMORY_PRESET, budgets: DEFAULT_MEMORY_POLICY_BUDGETS, limits: DEFAULT_MEMORY_POLICY_LIMITS,
 });
 
-export function resolveMemoryPolicyConfig(input: MemoryPolicyConfig, assembly?: Pick<MemoryPolicyAssembly, "enforcedBudgets">): MemoryPolicyConfig & Required<Pick<MemoryPolicyConfig, "preset" | "budgets" | "limits">> {
-  const defaults = Object.fromEntries((assembly?.enforcedBudgets ?? []).map((key) => [key, DEFAULT_MEMORY_POLICY_BUDGETS[key]]));
+export function resolveMemoryPolicyConfig(input: MemoryPolicyConfig): MemoryPolicyConfig & Required<Pick<MemoryPolicyConfig, "preset" | "budgets" | "limits">> {
   return copy({
     ...input, preset: input.preset ?? DEFAULT_MEMORY_PRESET,
-    budgets: { ...defaults, ...clean(input.budgets ?? {}) },
+    budgets: { ...DEFAULT_MEMORY_POLICY_BUDGETS, ...clean(input.budgets ?? {}) },
     limits: { ...DEFAULT_MEMORY_POLICY_LIMITS, ...clean(input.limits ?? {}) },
   });
 }
@@ -352,18 +346,10 @@ interface CompiledMatrix {
 }
 
 function validateAssembly(assembly: MemoryPolicyAssembly): MemoryPolicyAssembly {
-  object(assembly, ["appId", "extractorAvailable", "promotionAvailable", "undoAvailable", "recallAlgorithms", "enforcedBudgets"], "assembly");
+  object(assembly, ["appId", "recallAlgorithms"], "assembly");
   id(assembly.appId, "appId");
-  for (const key of ["extractorAvailable", "promotionAvailable", "undoAvailable"] as const) {
-    if (assembly[key] !== undefined && typeof assembly[key] !== "boolean") invalid(`assembly.${key}`);
-  }
   if (assembly.recallAlgorithms !== undefined) list(assembly.recallAlgorithms, "assembly.recallAlgorithms", DEFAULT_MEMORY_POLICY_LIMITS.maxValuesPerDimension);
-  if (assembly.enforcedBudgets !== undefined) list(assembly.enforcedBudgets, "assembly.enforcedBudgets", BUDGET_KEYS.length, BUDGET_KEYS);
   return copy(assembly);
-}
-function checkPromotion(assembly: MemoryPolicyAssembly): void {
-  if (assembly.promotionAvailable !== true) invalid("promotion unavailable");
-  if (assembly.undoAvailable !== true) invalid("undo unavailable");
 }
 
 /** Validate the App vocabulary and every declared recipe before freezing their shared definition. */
@@ -374,7 +360,6 @@ function definePolicy(input: MemoryPolicyConfig, assembly: MemoryPolicyAssembly)
   if (input.formation !== undefined) {
     object(input.formation, Object.keys(DEFAULT_MEMORY_FORMATION_LIMITS), "formation");
     for (const [key, value] of Object.entries(input.formation)) integer(value, `formation.${key}`, 1);
-    if (assembly.extractorAvailable !== true) invalid("extractor unavailable");
   }
   const limits: MemoryPolicyLimits = { ...DEFAULT_MEMORY_POLICY_LIMITS, ...clean(input.limits ?? {}) };
   if (input.limits !== undefined) object(input.limits, Object.keys(DEFAULT_MEMORY_POLICY_LIMITS), "limits");
@@ -433,21 +418,16 @@ function definePolicy(input: MemoryPolicyConfig, assembly: MemoryPolicyAssembly)
   }
   function checkBudgets(budgets: Partial<MemoryPolicyBudgets>): void {
     object(budgets, BUDGET_KEYS, "budgets");
-    for (const [key, value] of Object.entries(budgets)) if (value !== undefined) {
-      integer(value, "budget");
-      if (!assembly.enforcedBudgets?.includes(key as keyof MemoryPolicyBudgets)) invalid(`budget ${key} unavailable`);
-    }
+    for (const value of Object.values(budgets)) if (value !== undefined) integer(value, "budget");
   }
   function checkRecipe(recipe: MemoryPolicyRecipe, row = false): void {
     object(recipe, row ? [...RECIPE_KEYS, "id", "selector"] : RECIPE_KEYS, "recipe");
     if (recipe.actions !== undefined) {
       list(recipe.actions, "actions", ACTIONS.length, ACTIONS);
-      if (recipe.actions.includes("promote")) checkPromotion(assembly);
     }
     if (recipe.deniedActions !== undefined) list(recipe.deniedActions, "deniedActions", ACTIONS.length, ACTIONS);
     if (recipe.formation !== undefined) {
       list(recipe.formation, "formation", TRIGGERS.length, TRIGGERS);
-      if (recipe.formation.length > 0 && assembly.extractorAvailable !== true) invalid("extractor unavailable");
     }
     if (recipe.read !== undefined) {
       object(recipe.read, ["modes", "unclassifiedModes", "algorithm", "fallback", "visible"], "read");
@@ -493,7 +473,7 @@ function definePolicy(input: MemoryPolicyConfig, assembly: MemoryPolicyAssembly)
     checkFilter(row.selector, true);
     if (row.selector.consumers !== undefined) list(row.selector.consumers, "selector.consumers", limits.maxValuesPerDimension);
   }
-  const config = resolveMemoryPolicyConfig(input, assembly);
+  const config = resolveMemoryPolicyConfig(input);
   const valuesByDimension = new Map<string, readonly MemoryCategoryValue[]>([
     ["scenes", config.taxonomy.scenes.values], ["kinds", config.taxonomy.kinds.values], ["lifecycles", config.taxonomy.lifecycles.values],
     ...(config.taxonomy.extra ?? []).map((dimension): [string, readonly MemoryCategoryValue[]] => [dimension.id, dimension.values]),
@@ -555,9 +535,7 @@ function planRead(matrix: CompiledMatrix, context: Parameters<CompiledMemoryPoli
   const available = config.preset !== "off" && scene.enabled !== false && eligible.length > 0;
   const keys = ["maxScanned", "maxCandidates", "maxItems", "maxChars", "timeoutMs"] as const;
   const budgets = Object.fromEntries(keys.map((key) => {
-    const value = available ? Math.min(...eligible.map((one) => one.budgets?.[key] ?? Infinity)) : 0;
-    if (!Number.isSafeInteger(value) || value < 0) throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", "Bounded memory recall budgets are not installed.");
-    return [key, value];
+    return [key, available ? Math.min(...eligible.map((one) => one.budgets?.[key] ?? DEFAULT_MEMORY_POLICY_BUDGETS[key])) : 0];
   })) as MemoryReadPlan["budgets"];
   const algorithms = [...new Set(eligible.map(recipe => recipe.read?.algorithm ?? "keyword"))];
   // A plan cannot inspect data to decide whether it has permission to start that inspection.
@@ -583,10 +561,6 @@ function compileMatrix(definition: PolicyDefinition, assembly: MemoryPolicyAssem
   const compiledRows = (config.matrix.rows ?? []).map((row) => ({ row, recipe: overwrite(defaultRecipe, row) }));
   function checkCapabilities(recipe: MemoryPolicyRecipe): void {
     definition.checkReadCapabilities(recipe);
-    if (preset === "off") return;
-    const actions = actionsOf(recipe);
-    if (actions.includes("propose") && (recipe.formation?.length ?? 0) > 0 && assembly.extractorAvailable !== true) invalid("extractor unavailable");
-    if (actions.includes("promote")) checkPromotion(assembly);
   }
   if (config.matrix.default !== undefined) checkCapabilities(defaultRecipe);
   for (const { recipe } of compiledRows) checkCapabilities(recipe);
