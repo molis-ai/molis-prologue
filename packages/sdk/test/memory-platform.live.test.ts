@@ -85,6 +85,8 @@ describe("记忆条目的结构化信息、暂停与到期", () => {
       // 旧的做法（按空格切）：整句是一个词，一条也召不回。
       expect((await runtime.memory.recall({ receiptId: "memory-platform-recall-6", scopes: [project], keywords: ["这周北极星指标怎么样"] })).hits).toEqual([]);
       expect(memoryKeywords("NSM 这周")).toEqual(["nsm", "这周"]);
+      expect(memoryKeywords("Fix the CI and UI in Go TS for a PR to the DB")).toEqual(["fix", "ci", "ui", "go", "ts", "pr", "db"]);
+      expect(memoryKeywords("alpha beta gamma", 2)).toEqual(["alpha", "beta"]);
     } finally {
       await runtime.shutdown();
     }

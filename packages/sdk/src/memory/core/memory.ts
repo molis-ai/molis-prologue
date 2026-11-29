@@ -28,7 +28,7 @@ type MemoryBusinessKey,type MemoryAppendInput,type MemoryKeyCreateInput,type Mem
 } from "./memory-record.js";
 
 import { CLOSED_MEMORY_ACCESS,createMemoryAccess,memoryAccessTarget,type MemoryAccess,type MemoryAccessRequest,type MemoryAccessTarget,type MemoryAuthority,type MemoryCallerContext,type MemorySessionState } from "./access.js";
-import { compileMemoryPolicy,type MemoryPolicyConfig,type MemoryReadMode } from "./policy.js";
+import { compileMemoryPolicy,DEFAULT_MEMORY_MAX_KEYWORDS,type MemoryPolicyConfig,type MemoryReadMode } from "./policy.js";
 
 export interface MemoryReadOptions { readonly readMode?: MemoryReadMode }
 export interface MemoryHistoryOptions {
@@ -61,17 +61,21 @@ export interface MemoryContextItem {
   readonly origin: string;
 }
 
+/** Common English function words only; short technical words such as AI, UI, Go, TS, PR, DB and CI stay. */
+const KEYWORD_STOPWORDS = new Set(["an", "as", "at", "be", "by", "do", "if", "in", "is", "it", "me", "my", "no", "of", "on", "or", "so",
+  "to", "up", "us", "we", "and", "are", "but", "for", "the", "was", "you"]);
+
 /**
- * 从一段话切出召回关键词：英文、数字按词（三个字符起，小写），中日韩文字按相邻两字，单字的片段保留单字。
- * **确定性**：同一段话永远切出同一组词。
+ * 从一段话切出召回关键词：英文、数字按词（两个字符起，小写，只滤常见虚词），中日韩文字按相邻两字，单字的片段保留单字。
+ * 上限归 `config.memory.limits.maxKeywords`。**确定性**：同一段话永远切出同一组词。
  */
-export function memoryKeywords(text: string): readonly string[] {
-  const latin = text.toLowerCase().match(/[a-z0-9]{3,}/g) ?? [];
+export function memoryKeywords(text: string, maxKeywords = DEFAULT_MEMORY_MAX_KEYWORDS): readonly string[] {
+  const latin = (text.toLowerCase().match(/[a-z0-9]{2,}/g) ?? []).filter((word) => !KEYWORD_STOPWORDS.has(word));
   const cjk = [...text.matchAll(/[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]+/g)].flatMap((run) => {
     const chars = [...run[0]];
     return chars.length === 1 ? [chars[0]!] : chars.slice(0, -1).map((char, index) => char + chars[index + 1]!);
   });
-  return Object.freeze([...new Set([...latin, ...cjk])].slice(0, 60));
+  return Object.freeze([...new Set([...latin, ...cjk])].slice(0, Math.max(0, maxKeywords)));
 }
 
 /** 可选的向量后端。缺省策略使用关键词；显式 vector 未装配时不可用，不静默回退。 */

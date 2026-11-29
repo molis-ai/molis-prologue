@@ -168,7 +168,7 @@ export interface MemoryAccess {
   readonly readAction: "read" | "manage-read";
   readonly management: Readonly<{
     binding: string;
-    limits: Readonly<{ maxPageItems: number; maxScanRecords: number; maxBatchItems: number; maxRevisionsPerEntry: number }>;
+    limits: Readonly<{ maxPageItems: number; maxScanRecords: number; maxBatchItems: number; maxRevisionsPerEntry: number; maxKeywords: number }>;
   }>;
   assertAvailable(): void;
   assertManagement(): void;
@@ -453,6 +453,22 @@ async function checkReadEach(each: ReadEach, requests: readonly MemoryReadAccess
   return Object.freeze(result);
 }
 
+/**
+ * Session-bound rows: management may read archived Sessions; everything else needs an active Session that is
+ * the caller's own, or (reads only) one of its Runtime-bound ancestors in the same subagent lineage.
+ */
+async function checkMemorySessions(guarded: readonly MemoryAccessRequest[], context: MemoryCallerContext,
+  sessionState: MemorySessionState | undefined, lineage: readonly string[] | undefined): Promise<void> {
+  for (const request of guarded) for (const ref of [request.target.sessionRef, request.before?.sessionRef]) {
+    if (ref === undefined) continue;
+    const state = await sessionState?.(ref);
+    if (request.action === "manage-read") {
+      if (state !== "active" && state !== "archived") denied();
+    } else if (state !== "active" || (context.sessionRef?.id !== ref.id
+      && !(request.action === "read" && lineage?.includes(ref.id) === true))) denied();
+  }
+}
+
 export function createMemoryAccess(input: {
   readonly appId: string;
   readonly context?: MemoryCallerContext;
@@ -462,6 +478,8 @@ export function createMemoryAccess(input: {
   readonly now: () => Promise<number>;
   readonly sessionState?: MemorySessionState;
   readonly captureSession?: (ref: ExactRef<"session">) => () => boolean;
+  /** Runtime-bound ancestor Sessions of this Run (same lineage); their Session memory is readable, never writable. */
+  readonly sessionLineage?: readonly string[];
 }): MemoryAccess {
   if (input.maxRevisionsPerEntry !== undefined && (!Number.isSafeInteger(input.maxRevisionsPerEntry) || input.maxRevisionsPerEntry < 1)) {
     throw createPrologueError("RUNTIME_OPTIONS_INVALID", "memory.maxRevisionsPerEntry must be a positive safe integer.");
@@ -472,6 +490,7 @@ export function createMemoryAccess(input: {
     maxScanRecords: baseLimits.maxScanRecords,
     maxBatchItems: baseLimits.maxBatchItems,
     maxRevisionsPerEntry: input.maxRevisionsPerEntry ?? baseLimits.maxRevisionsPerEntry,
+    maxKeywords: baseLimits.maxKeywords,
   });
   const context = freezeCallerContext(input.context);
   // The authority historically sees ordinary JSON objects, including nested
@@ -489,15 +508,7 @@ export function createMemoryAccess(input: {
       || !input.policy.taxonomy.scenes.values.some((scene) => scene.id === context!.currentScene))) denied();
   };
   const assertManagement = (): void => { assertAvailable(); if (context!.purpose !== "management") denied(); };
-  const checkSessionStates = async (guarded: readonly MemoryAccessRequest[]): Promise<void> => {
-    for (const request of guarded) for (const ref of [request.target.sessionRef, request.before?.sessionRef]) {
-      if (ref === undefined) continue;
-      const state = await input.sessionState?.(ref);
-      if (request.action === "manage-read") {
-        if (state !== "active" && state !== "archived") denied();
-      } else if (context!.sessionRef?.id !== ref.id || state !== "active") denied();
-    }
-  };
+  const checkSessionStates = (guarded: readonly MemoryAccessRequest[]) => checkMemorySessions(guarded, context!, input.sessionState, input.sessionLineage);
   const checkLifecycles = async (requests: readonly MemoryAccessRequest[], policies: readonly (MemoryAccessPolicy | undefined)[],
     committed: boolean, candidateExpiry?: number, retiring = false, deactivating = false, renewing = false): Promise<void> => {
     const guarded = requests.filter((request) => request.action !== "delete");

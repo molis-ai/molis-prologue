@@ -81,8 +81,8 @@ export interface RecallResult {
 /** Only the selected canonical references are needed for the later Context gate. */
 export type MemoryContextSelection = Pick<RecallResult, "hits" | "readMode">;
 
-function keywordHits(query: RecallQuery, entries: readonly MemoryEntry[]): readonly RecallHit[] {
-  const needles = (query.keywords ?? (query.text === undefined ? [] : memoryKeywords(query.text))).map((one) => one.toLowerCase()).filter(Boolean);
+function keywordHits(query: RecallQuery, entries: readonly MemoryEntry[], maxKeywords: number): readonly RecallHit[] {
+  const needles = (query.keywords ?? (query.text === undefined ? [] : memoryKeywords(query.text, maxKeywords))).map((one) => one.toLowerCase()).filter(Boolean);
   const hits: RecallHit[] = [];
   for (const entry of entries) {
     const text = `${entry.text}\n${entry.meta.appliesWhen?.task ?? ""}`.toLowerCase();
@@ -115,7 +115,7 @@ export class MemoryRecall {
         } else {
           this.vectorised ||= algorithm === "vector";
           const settled = await window.run(async () => {
-            try { return { value: algorithm === "keyword" ? keywordHits(query, entries)
+            try { return { value: algorithm === "keyword" ? keywordHits(query, entries, this.access.management.limits.maxKeywords)
               : await this.records.input.vector!(Object.freeze({ ...query, signal: window.signal }), Object.freeze(entries)) }; }
             catch (error) { return { error }; }
           });
@@ -130,7 +130,7 @@ export class MemoryRecall {
           attempts.push({ algorithm, outcome: failure.outcome, errorCode: isPrologueError(failure.error) ? failure.error.code : "MEMORY_RECALL_FAILED" });
           if (!this.canFallback(members, failure.outcome, reader)) throw failure.error;
           await window.authorize(() => this.access.authorizeRecall({ scopes: query.scopes, filter: query.filter ?? {}, readMode: query.readMode ?? "task" }));
-          ranked = keywordHits(query, entries); actual = "keyword";
+          ranked = keywordHits(query, entries, this.access.management.limits.maxKeywords); actual = "keyword";
         }
         if (!Array.isArray(ranked)) throw createPrologueError("MEMORY_NOT_ACCEPTED", "The memory ranking result is invalid.");
         const group: RecallHit[] = [], seen = new Set<string>();
@@ -220,7 +220,7 @@ export class MemoryRecall {
           else { scansClosed = true; if (reader.stopped === "end") reader.stopped = "algorithm-stop"; }
           const members = reader.candidates.filter(belongs);
           if (!this.canFallback(members, custom.failure.outcome, reader)) throw custom.failure.error;
-          customHits = keywordHits(query, members.map(candidate => candidate.entry));
+          customHits = keywordHits(query, members.map(candidate => candidate.entry), this.access.management.limits.maxKeywords);
           attempts.push({ algorithm: "keyword", fallbackFrom: recaller.algorithm, outcome: customHits.length === 0 ? "none" : "ready" });
           native.splice(0, native.length, ...reader.candidates.filter(candidate => !belongs(candidate)));
         }

@@ -7913,7 +7913,7 @@ export interface MemoryHistoryOptions {
 }
 
 memory/core/memory.d.ts :: memoryKeywords
-export declare function memoryKeywords(text: string): readonly string[];
+export declare function memoryKeywords(text: string, maxKeywords?: number): readonly string[];
 
 memory/core/memory.d.ts :: MemoryListScopesInput
 export interface MemoryListScopesInput extends MemoryReadOptions {
@@ -8088,6 +8088,7 @@ export interface MemoryPolicyLimits extends MemoryContentLimits {
     readonly maxScanRecords: number;
     readonly maxBatchItems: number;
     readonly maxRevisionsPerEntry: number;
+    readonly maxKeywords: number;
 }
 
 memory/core/policy.d.ts :: MemoryPolicyRecipe
