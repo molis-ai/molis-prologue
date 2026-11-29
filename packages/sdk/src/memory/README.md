@@ -89,7 +89,7 @@ Run 开场可将 resident 精确引用与 task 检索组合；全部候选先按
 
 可信来源候选由 [S2 首片短合同](../../../../docs/slices/memory-strategy.md#s2-首片可信来源候选与可恢复提议) 定义：propose 的必填操作身份和 CAS 负责幂等，可信 MemorySourcePort 解析稳定事件/版本并复核撤回与遗忘。来源原文不重复落入候选；候选保留必要身份及接受后的正式 entry 关联。原件与遗忘抑制仍由 App 现有主人维护，不增加 SDK 来源账；未装配的带来源操作不可用，人工管理旧候选仍可进行。extractor 已由下方切片接通；生产 App 适配与正式来源全链撤销仍是后续 P0。
 
-待定决定无法继续时，App 直接 `discard` / `expire` / `purge` 这条候选（含已占用但未完成的决定）；不再有取消对账墓碑或回执。关闭前先用正式写主人自己的 CAS 封住该决定的正式目标（创建地址留无正文墓碑，未动过的替换目标前进一版），另一 Runtime 迟到的接受/晋升提交因此失败、不留正式条目；已经提交的正式记忆保留，由 App 另行决定是否删除。恢复已占用的策略晋升时，新提交前重跑已登记策略。旧数据里的 `cancelled` 候选按 `discarded` 读出，正式记录上旧的取消屏障操作被忽略。
+待定决定无法继续时，App 直接 `discard` / `expire` / `purge` 这条候选（含已占用但未完成的决定）；不再有取消对账墓碑或回执。关闭前先用正式写主人自己的 CAS 封住该决定的正式目标（创建地址留无正文墓碑，未动过的替换目标前进一版），另一 Runtime 迟到的接受/晋升提交因此失败、不留正式条目；已经提交的正式记忆保留，由 App 另行决定是否删除。恢复已占用的策略晋升时，新提交前重跑已登记策略。封存只在这条候选自己已获准、可撤权中止的删除检查下提交，不再向 App 为正式条目另要一次 `delete`（正式条目并未被删除）。替换封存保留正文、元数据与 `updatedAtMs`，只把领域版本前进一版：仍持有旧版本的读者/编辑者下一次修改会得到 `STORAGE_CONFLICT`，该条历史（含导出）多一条与当前相同的修订。创建封存的无正文墓碑不带 `sessionRef`，不会出现在 Session 删除预览里，且保留的身份照样挡住 `expectedAt: 0` 的迟到创建。恢复的策略晋升若被重跑的策略 hold 或拒绝，占用在未提交时 CAS 释放回无决定的 pending，人仍可接受。旧数据里的 `cancelled` 候选按 `discarded` 读出，正式记录上旧的取消屏障操作被忽略。
 
 有界召回由 [S3-A 短合同](../../../../docs/slices/memory-strategy.md#s3-a跨范围有界召回独立交付) 定义：跨 scopes 共用计算上限，必须装配 authorizeRecall，条目当前授权仍保留。App 可授予单独的存储工作量诊断权，默认及异常出口返回脱敏 unknown 物理成本；缺少有界 scan/read 或单调时钟不回退全库查询。结构化适用条件来自可信绑定，查询仅收窄。Agent 的 `memory-recalled.retrieval` 带 receiptId/outcome/安全错误码及有界 attempts、按当前诊断授权脱敏的 cost（其中实测耗时 `elapsedMs` 只在实时事件里，存下的 Run 和导出的 Session 不带）；事件发生在 Provider 请求前，旧 injected/omitted 不证明最终派发。最终包装 token 预算与逐请求使用回执由 S3-B 的 Runtime/Context/Agent 同一路径执行；既有 list/hydrate 不因本片而变成有界检索。
 

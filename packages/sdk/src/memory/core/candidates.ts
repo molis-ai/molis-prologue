@@ -95,7 +95,7 @@ export interface CandidateBoxOwner {
 
 /** A closing decision wins over an unfinished accept/promote reserved by any Runtime: seal its formal target first. */
 async function sealReservedDecision(records: CandidateRecords, access: MemoryAccess, row: StoredCandidate,
-  options: { readonly operationId: string; readonly signal?: AbortSignal }): Promise<void> {
+  options: { readonly operationId: string; readonly signal?: AbortSignal }, guard: () => Promise<void | (() => void)>): Promise<void> {
   if (row.state !== "pending" || row.decision === undefined) return;
   let decision: { entryId?: unknown; expectedVersion?: unknown; meta?: MemoryMeta; change?: MemoryChange };
   try { decision = JSON.parse(row.decision.input) as typeof decision; }
@@ -104,7 +104,15 @@ async function sealReservedDecision(records: CandidateRecords, access: MemoryAcc
   await records.input.memory.sealDecision(access, { scope: row.scope, owner: row.owner, candidateId: row.id,
     shortId: row.creation !== undefined, meta: (update ? decision.change?.meta : decision.meta) ?? row.meta,
     target: update ? { kind: "update", entryId: decision.entryId as string, expectedVersion: decision.expectedVersion as number } : { kind: "create" },
-    operationId: options.operationId, ...(options.signal === undefined ? {} : { signal: options.signal }) });
+    operationId: options.operationId, guard, ...(options.signal === undefined ? {} : { signal: options.signal }) });
+}
+
+/** Return an uncommitted reservation to plain pending, CASed on its original storage version only. */
+async function releaseReservation(records: CandidateRecords, row: StoredCandidate, guard: () => Promise<void | (() => void)>, reservedAt: number): Promise<void> {
+  const { decision: _released, ...pending } = row;
+  try { await records.save({ ...pending, version: row.version + 1 }, guard, undefined, reservedAt); }
+  // 释放只准 CAS 原占用；别的进程已完成/释放时重读，不用新 at 覆盖。
+  catch { await records.load(mintRef("memory-candidate", row.id)); }
 }
 
 /**
@@ -112,8 +120,13 @@ async function sealReservedDecision(records: CandidateRecords, access: MemoryAcc
  * promotion re-runs the registered App policy there, so a crash plus a policy change cannot commit a stale approval.
  */
 function commitGuard(beforeNewCommit: (formal?: MemoryAccessRequest) => Promise<() => void>, resumedPromotion: CandidatePromotion | undefined) {
-  if (resumedPromotion === undefined) return beforeNewCommit;
-  return async (formal?: MemoryAccessRequest): Promise<() => void> => { await resumedPromotion.approve(); return beforeNewCommit(formal); };
+  // A policy that now holds or refuses fails before any dispatch: the caller releases the reservation.
+  let declined = false;
+  const guard = resumedPromotion === undefined ? beforeNewCommit : async (formal?: MemoryAccessRequest): Promise<() => void> => {
+    try { await resumedPromotion.approve(); } catch (error) { declined = true; throw error; }
+    return beforeNewCommit(formal);
+  };
+  return { guard, declined: () => declined };
 }
 
 class CandidateView implements CandidateBox {
@@ -200,9 +213,16 @@ class CandidateView implements CandidateBox {
     }
     const resumed = row.decision !== undefined && row.state === "pending";
     row = await this.records.reserve(row, { state, ...content }, options, guards.reserve);
+    const fence = commitGuard(guards.beforeNewCommit, resumed ? promotion : undefined), reservedAt = this.records.at(row);
     // An existing reservation still reconciles through the one formal writer.
-    const entry = await this.records.input.memory.bind(this.access, action, { beforeNewCommit: commitGuard(guards.beforeNewCommit, resumed ? promotion : undefined),
-      ...(creationId === undefined ? {} : { creationId }) }).write(write);
+    let entry: MemoryEntry;
+    try {
+      entry = await this.records.input.memory.bind(this.access, action, { beforeNewCommit: fence.guard,
+        ...(creationId === undefined ? {} : { creationId }) }).write(write);
+    } catch (error) {
+      if (fence.declined()) await releaseReservation(this.records, row, guards.reserve, reservedAt);
+      throw error;
+    }
     if (entry.version !== 1 && row.state === "pending") {
       throw createPrologueError("STORAGE_CONFLICT", "That memory changed before its candidate could be settled.");
     }
@@ -223,7 +243,7 @@ class CandidateView implements CandidateBox {
       if (row.state !== "pending") throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate is no longer pending.");
       if (row.version !== options.expectedVersion) throw createPrologueError("STORAGE_CONFLICT", "That candidate changed since it was observed.");
       checkMemoryCancellation(options.signal);
-      await sealReservedDecision(this.records, this.access, row, options);
+      await sealReservedDecision(this.records, this.access, row, options, guard);
       checkMemoryCancellation(options.signal);
       const { decision: _closed, ...body } = row;
       const next = { ...body, state, version: row.version + 1, settledAtMs: await this.records.clock() };
@@ -353,19 +373,12 @@ class CandidateView implements CandidateBox {
         row = await this.records.reserve(row, { state, entryId: target.ref.id, expectedVersion: target.expectedVersion, change }, options, guards.reserve);
         const reservedAt = this.records.at(row);
         let updated: MemoryEntry;
+        const fence = commitGuard(guards.beforeNewCommit, resumed ? promotion : undefined);
         try {
-          updated = await this.records.input.memory.bind(this.access, action, { beforeNewCommit: commitGuard(guards.beforeNewCommit, resumed ? promotion : undefined) })
+          updated = await this.records.input.memory.bind(this.access, action, { beforeNewCommit: fence.guard })
             .update(target.ref, change, { ...options, expectedVersion: target.expectedVersion });
         } catch (error) {
-          if (row.state === "pending" && isUncommittedMemoryMutation(error)) {
-            const { decision: _ignored, ...pending } = row;
-            try {
-              await this.records.save({ ...pending, version: row.version + 1 }, guards.reserve, undefined, reservedAt);
-            } catch {
-              // 释放只准 CAS 原占用；别的进程已完成/释放时重读，不用新 at 覆盖。
-              await this.records.load(ref);
-            }
-          }
+          if (row.state === "pending" && (isUncommittedMemoryMutation(error) || fence.declined())) await releaseReservation(this.records, row, guards.reserve, reservedAt);
           throw error;
         }
         return this.finishPromotion(promotion, row, updated, state, guards.reconcile);
@@ -402,7 +415,7 @@ class CandidateView implements CandidateBox {
           : () => selected.access.checkCurrent([{ action: "delete", target: memoryAccessTarget(view(row)), before: memoryAccessTarget(view(row)) }]);
         const current = await guard();
         checkMemoryCancellation(options.signal);
-        await sealReservedDecision(this.records, selected.access, row, options);
+        await sealReservedDecision(this.records, selected.access, row, options, guard);
         if (this.records.input.store !== undefined) await this.records.input.store.purge(this.records.scopeOf(row.scope, row.owner), row.id, 1,
           { expectedAt: at, retainIdentity: true, beforeCommit: guard, ...(options.signal === undefined ? {} : { signal: options.signal }) });
         else {

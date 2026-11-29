@@ -154,3 +154,74 @@ describe("old stored data reads into the current shape", () => {
     } finally { await inspection.close(); }
   });
 });
+
+const CHARACTER = { scope: "character" as const, owner: "historic.hash.owner" };
+const MANAGER = { consumer: "test-person", currentScene: "coding", purpose: "management" } as const;
+/** Session-selected purges need an explicit purge-inspection grant; everything else is the shared fixture. */
+async function sessionReady(root?: string, refuseFormalDelete = false) {
+  const dir = root ?? mkdtempSync(join(tmpdir(), "prologue-decision-seal-")); if (!dirs.includes(dir)) dirs.push(dir);
+  const fixture = memoryFixture(APP.appId, [CHARACTER], ["write", "approve", "read"]);
+  const host = createNodeHost({ storageRoot: dir });
+  const runtime = await createRuntime({ app: APP, host, config: fixture.config, memoryAuthority: { ...fixture.memoryAuthority,
+    authorizePurgeInspection: async () => true, assertPurgeInspectionCurrent: () => {},
+    // An App may refuse deleting formal entries while still letting people discard suggestions.
+    authorize: async (requests) => requests.every((request) => !refuseFormalDelete || request.operation !== "delete" || request.target.ref.kind !== "memory")
+      && fixture.memoryAuthority.authorize(requests) } });
+  runtimes.push(runtime);
+  const session = await runtime.sessions.create();
+  return { root: dir, host, runtime, session, view: runtime.bindMemory(MANAGER), bound: runtime.bindMemory({ ...MANAGER, sessionRef: session.ref }),
+    selected: { kind: "session" as const, sessionRef: session.ref, operationId: "parent" } };
+}
+function crashFormalCommits(host: ReturnType<typeof createNodeHost>) {
+  const commit = host.storage.commit.bind(host.storage);
+  host.storage.commit = async (request) => { if (request.kind.endsWith("~memories")) throw new Error("crash"); return commit(request); };
+  return () => { host.storage.commit = commit; };
+}
+
+describe("seal edges", () => {
+  it.each([false, true])("a Session-selected purge removes a half-decided replace candidate whose target is outside the Session (App refuses formal deletes: %s)", async (refuse) => {
+    const f = await sessionReady(undefined, refuse);
+    const target = await f.runtime.memory.write({ ...CHARACTER, text: "Use npm", origin: "person" });
+    const candidate = await f.bound.candidates.propose({ ...CHARACTER, text: "Use pnpm", origin: "person", meta: { sessionRef: f.session.ref } }, { expectedVersion: 0, operationId: "c" });
+    const restore = crashFormalCommits(f.host);
+    await expect(f.bound.candidates.settleInto(candidate.ref, { ref: target.ref, expectedVersion: 1, change: { text: "Use pnpm" } }, { by: "person" }, { operationId: "d", expectedVersion: 1 })).rejects.toThrow("crash");
+    restore();
+    const page = await f.view.previewPurge({ kind: "memory-candidate", selection: f.selected });
+    expect(page).toMatchObject({ outcome: "completed", items: [{ ref: candidate.ref }] });
+    const item = page.items[0]!;
+    await f.view.candidates.purge(candidate.ref, { identity: item.identity, expectedVersion: item.expectedVersion, operationId: "child", selection: f.selected });
+    expect(await f.runtime.memoryCandidates.get(candidate.ref)).toBeUndefined();
+    // The seal keeps text and recency; only the domain version moves so the late update cannot land.
+    expect(await f.runtime.memory.get(target.ref)).toMatchObject({ text: "Use npm", version: 2, updatedAtMs: target.updatedAtMs });
+  });
+
+  it("a crash between sealing and closing leaves the candidate pending, the create sealed and no Session phantom", async () => {
+    const f = await sessionReady();
+    const candidate = await f.bound.candidates.propose({ ...CHARACTER, text: "Use pnpm", origin: "person", meta: { sessionRef: f.session.ref } }, { expectedVersion: 0, operationId: "c" });
+    const restoreFormal = crashFormalCommits(f.host);
+    await expect(f.bound.candidates.accept(candidate.ref, { operationId: "d", expectedVersion: 1 })).rejects.toThrow("crash");
+    restoreFormal();
+    const commit = f.host.storage.commit.bind(f.host.storage);
+    f.host.storage.commit = async (request) => { if (request.kind.endsWith("~memory-candidates")) throw new Error("crash2"); return commit(request); };
+    await expect(f.runtime.memoryCandidates.discard(candidate.ref, { operationId: "x", expectedVersion: 1 })).rejects.toThrow("crash2");
+    f.host.storage.commit = commit;
+    const g = await sessionReady(f.root); await g.runtime.memory.hydrate([CHARACTER]); await g.runtime.memoryCandidates.hydrate([CHARACTER]);
+    expect((await g.runtime.memoryCandidates.get(candidate.ref))?.state).toBe("pending");
+    await expect(g.runtime.bindMemory({ ...MANAGER, sessionRef: f.session.ref }).candidates.accept(candidate.ref, { operationId: "d", expectedVersion: 1 })).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+    expect(await g.runtime.memory.list(CHARACTER)).toEqual([]);
+    expect((await g.view.previewPurge({ kind: "memory", selection: f.selected })).items).toEqual([]);
+    expect(await g.runtime.memoryCandidates.discard(candidate.ref, { operationId: "x2", expectedVersion: 1 })).toMatchObject({ state: "discarded" });
+  });
+
+  it("a resumed promotion the re-run policy now holds releases its reservation; a person can still accept", async () => {
+    const a = await ready();
+    const candidate = await a.runtime.memoryCandidates.propose({ ...OWNER, text: "Use pnpm", origin: "person" }, { operationId: "propose", expectedVersion: 0 });
+    const restore = crashFormalCommits(a.host);
+    await expect(a.runtime.memoryCandidates.promote(candidate.ref, POLICY, OP)).rejects.toThrow("crash");
+    restore();
+    const b = await ready(a.root, { decide: () => "hold" }); await b.runtime.memoryCandidates.hydrate([OWNER]);
+    await expect(b.runtime.memoryCandidates.promote(candidate.ref, POLICY, OP)).rejects.toMatchObject({ code: "MEMORY_PROMOTION_HELD" });
+    expect(await b.runtime.memoryCandidates.get(candidate.ref)).toMatchObject({ state: "pending", version: 2 });
+    expect(await b.runtime.memoryCandidates.accept(candidate.ref, { operationId: "person", expectedVersion: 2 })).toMatchObject({ text: "Use pnpm", meta: { approvedBy: { by: "person" } } });
+  });
+});
