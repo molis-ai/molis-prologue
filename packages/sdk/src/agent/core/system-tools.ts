@@ -56,8 +56,6 @@ export function createSystemToolRunner(input: SystemToolInput): ToolRunner {
         return outward.fetchPage(call);
       case "update-todo":
         return agent.updateTodo(call);
-      case "acknowledge-inputs":
-        return agent.acknowledgeInputs(call);
       case "leave-plan":
         return agent.leavePlan(call);
       case "dispatch-subagent":

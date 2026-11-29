@@ -180,36 +180,19 @@ export function isCommandAllowed(limits: ModeLimits, command: string): boolean {
 }
 
 /**
- * 离开计划的专用出口。**绑当前计划和策略指纹**——
- * 换了计划或换了策略，旧的「离开计划」就不算数。
+ * 离开计划的专用出口。**没有出口的模式不给出口**；有出口就去 `build`。
  *
- * 而且：**离开计划不等于批准任何一次具体写入。** 每一笔写入仍单独过门。
+ * 不绑计划或策略指纹，也不设倒计时：计划改过、策略换过都不让人点过的头作废。
+ * **离开计划不等于批准任何一次具体写入。** 每一笔写入仍单独过门。
  */
-export interface LeavePlanTicket {
-  readonly planFingerprint: string;
-  readonly policyFingerprint: string;
-}
-
 export function leavePlan(input: {
-  readonly ticket: LeavePlanTicket;
-  readonly currentPlanFingerprint: string;
-  readonly currentPolicyFingerprint: string;
-  /** 这一轮的模式限制。**没有出口的模式不给出口。** */
-  readonly limits?: ModeLimits;
+  /** 这一轮的模式限制。不给就不按模式拦。 */
+  readonly limits?: ModeLimits | undefined;
 }): AgentMode {
   if (input.limits !== undefined && !input.limits.mayLeavePlan) {
     throw createPrologueError(
       "AGENT_MODE_UNAVAILABLE",
       `The "${input.limits.mode}" mode has no exit to build; only "plan" does.`,
-    );
-  }
-  if (
-    input.ticket.planFingerprint !== input.currentPlanFingerprint ||
-    input.ticket.policyFingerprint !== input.currentPolicyFingerprint
-  ) {
-    throw createPrologueError(
-      "AGENT_LEAVE_PLAN_STALE",
-      "That exit was issued for a different plan or policy; look at the plan again before leaving.",
     );
   }
   return "build";

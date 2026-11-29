@@ -37,7 +37,6 @@ export {
 export { MEMORY_META_LIMITS, MEMORY_ROW_SHAPE } from "./memory-record.js";
 export {
   assertPackageUsable,
-  DEFAULT_EXPORT_LIMITS,
   exportMemories,
   importMemories,
   MEMORY_EXPORT_VERSION,

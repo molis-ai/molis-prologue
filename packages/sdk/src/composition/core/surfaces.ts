@@ -40,7 +40,7 @@ import {
 import type { ResolvedConfig } from "./config.js";
 import { deriveEnvelopeScope } from "../../orchestration/core/index.js";
 import type { Runtime } from "./runtime.js";
-import type { SessionControlSurface, TaskBoardSurface } from "../../agent/core/index.js";
+import type { InnerCallScope, SessionControlSurface, TaskBoardSurface } from "../../agent/core/index.js";
 import { createSystemToolRunner } from "../../agent/core/index.js";
 
 export function sessionControlSurface(deps: {
@@ -440,7 +440,7 @@ export function skillInvoker(deps: {
    * 链（同一个 invoker、同一个执行器、同一次策略复核）。配方不是一条
    * 绕过门的近路，它只是**没有循环**。
    */
-  readonly runRecipeStep?: (step: RecipeStep) => Promise<string>;
+  readonly runRecipeStep?: (step: RecipeStep, scope: InnerCallScope) => Promise<string>;
 }): NonNullable<Parameters<typeof createSystemToolRunner>[0]["invokeSkill"]> {
   const { skills, parentTools, hostTools, frozen, config } = deps;
   return async (request) => {
@@ -515,7 +515,7 @@ export function skillInvoker(deps: {
       const done = await runRecipe({
         recipe: manifest.recipe,
         allowed: intent.tools,
-        run: deps.runRecipeStep,
+        run: (step) => deps.runRecipeStep!(step, request),
       });
       const lines = done.steps.map((one) =>
         one.state === "succeeded"

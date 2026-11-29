@@ -1,6 +1,6 @@
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 import { describe, expect, it } from "vitest";
-import { assertPackageUsable, createMemoryStore, DEFAULT_EXPORT_LIMITS, MEMORY_EXPORT_VERSION, type MemoryPackage, type MemoryStore, type MemoryRowStore, type PrologueError } from "../src/index.js";
+import { assertPackageUsable, createMemoryStore, MEMORY_EXPORT_VERSION, type MemoryPackage, type MemoryStore, type MemoryRowStore, type PrologueError } from "../src/index.js";
 import { exportMemories, importMemories } from "../src/experimental.js";
 
 let seq = 0;
@@ -71,6 +71,14 @@ describe("导出：脱敏", () => {
     expect(pack.redactions).toContainEqual({ kind: "absolute-path", count: 1 });
   });
 
+  it("**技术路径不是本机位置，原样保留**", async () => {
+    const text = "代码在 src/app，流水线叫 CI/CD/release，接口是 /api/v1/users";
+    const from = await seeded([text]);
+    const pack = (await exportMemories({ store: from, scopes: [MINE], ownerMapping: {} }));
+    expect(pack.entries[0]?.text).toBe(text);
+    expect(pack.redactions).toEqual([]);
+  });
+
   it("**Windows 路径也脱**", async () => {
     const from = await seeded(["装在 C:\\Users\\alice\\AppData\\thing 下"]);
     const pack = (await exportMemories({ store: from, scopes: [MINE], ownerMapping: {} }));
@@ -106,7 +114,7 @@ describe("导出：有界、只读、带版本", () => {
     );
   });
 
-  it("**超界就整份不导,不静默截断**", async () => {
+  it("**App 给了上界、超界就整份不导,不静默截断**", async () => {
     /*
      * 静默截断的话，导出来的包看起来是完整的一份记忆——而导入端那边
      * 会少掉一截，谁也不知道少了什么。
@@ -173,22 +181,20 @@ describe("导入：版本不认识就拒绝", () => {
     expect((await into.list(MINE))).toEqual([]);
   });
 
-  it("**包坏了也拒,而且不半导入**", async () => {
+  it("**一条坏不废全包**:坏的那条跳过并说出来,其余照常导", async () => {
     const into = store();
-    const error = await failure(() =>
-      importMemories({ operationId: "import-job",
-        store: into,
-        pack: packOf({
-          entries: [
-            { scope: "user", owner: "alice", text: "好的", origin: "chat", tags: [] },
-            { scope: "user", owner: "alice", origin: "chat", tags: [] } as never,
-          ],
-        }),
+    const receipt = await importMemories({ operationId: "import-job",
+      store: into,
+      pack: packOf({
+        entries: [
+          { scope: "user", owner: "alice", text: "好的", origin: "chat", tags: [] },
+          { scope: "user", owner: "alice", origin: "chat", tags: [] } as never,
+          { scope: "user", owner: "alice", text: "也好", origin: "chat", tags: [] },
+        ],
       }),
-    );
-    expect(error.code).toBe("MEMORY_PACKAGE_UNREADABLE");
-    // **第一条也没写进去**——校验在写之前全做完。
-    expect((await into.list(MINE))).toEqual([]);
+    });
+    expect(receipt).toEqual({ written: 2, skipped: 0, unreadable: [1], cancelled: false, stoppedAt: 3 });
+    expect((await into.list(MINE)).map((one) => one.text)).toEqual(["好的", "也好"]);
   });
 
   it("校验单独用得上", () => {
@@ -316,8 +322,11 @@ describe("导入可取消", () => {
     expect(receipt.stoppedAt).toBe(1);
   });
 
-  it("默认上界够用", () => {
-    expect(DEFAULT_EXPORT_LIMITS.maxEntries).toBeGreaterThan(100);
+  it("不给上界就不设上界：SDK 不替 App 定条数", async () => {
+    const from = await seeded(Array.from({ length: 30 }, (_, at) => `第 ${at} 条`));
+    const pack = await exportMemories({ store: from, scopes: [MINE], ownerMapping: {} });
+    expect(pack.entries).toHaveLength(30);
+    expect((await importMemories({ operationId: "no-cap", store: store(), pack })).written).toBe(30);
   });
 });
 
@@ -378,7 +387,7 @@ describe("MEM-11: Export v2 结构化字段、状态、通用对象关联与有�
     expect(imported.disabled?.reason).toBe("依据来自 [redacted path]");
   });
 
-  it("导入在写前检查条数上界与跨机禁带字段（sessionRef / goals），超界或坏包整批零写入", async () => {
+  it("导入在写前检查 App 给的条数上界（超界整批零写入）；带跨机禁带字段（sessionRef）的那条跳过、其余照导", async () => {
     const into = store();
     const oversized: MemoryPackage = {
       version: MEMORY_EXPORT_VERSION,
@@ -406,11 +415,10 @@ describe("MEM-11: Export v2 结构化字段、状态、通用对象关联与有�
         { ...MINE, text: "bad-second", origin: "chat", tags: [], meta: { sessionRef: { kind: "session", id: "s1", revision: 1 } } as never },
       ],
     };
-    const sessionErr = await failure(() =>
-      importMemories({ operationId: "bad-session", store: into, pack: withSessionRef }),
-    );
-    expect(sessionErr.code).toBe("MEMORY_PACKAGE_UNREADABLE");
-    expect(await into.list(MINE)).toEqual([]);
+    const sessionReceipt = await importMemories({ operationId: "bad-session", store: into, pack: withSessionRef });
+    expect(sessionReceipt).toMatchObject({ written: 1, unreadable: [1] });
+    expect((await into.list(MINE)).map((one) => one.text)).toEqual(["valid-first"]);
+    expect((await into.list(MINE))[0]?.meta.sessionRef).toBeUndefined();
   });
 
   it("导入遇到本机已有的 v1 active 键值记忆或同正文无键记忆时只跳过，绝不篡改为 paused/disabled", async () => {
@@ -486,7 +494,7 @@ describe("MEM-11: Export v2 结构化字段、状态、通用对象关联与有�
     };
 
     const receipt = await importMemories({ operationId: "import-preserve-local", store: into, pack });
-    expect(receipt).toEqual({ written: 0, skipped: 3, cancelled: false, stoppedAt: 3 });
+    expect(receipt).toEqual({ written: 0, skipped: 3, unreadable: [], cancelled: false, stoppedAt: 3 });
 
     const afterSame = await into.get(localSameText.ref);
     expect(afterSame?.version).toBe(1);
@@ -552,7 +560,7 @@ describe("MEM-11: Export v2 结构化字段、状态、通用对象关联与有�
       },
     };
     const first = await importMemories({ operationId: longOpId, store: abortOnDisable, pack, signal: firstAbort.signal });
-    expect(first).toEqual({ written: 0, skipped: 0, cancelled: true, stoppedAt: 0 });
+    expect(first).toEqual({ written: 0, skipped: 0, unreadable: [], cancelled: true, stoppedAt: 0 });
     const midKeyed = (await backing.list(MINE)).find((each) => each.key?.key === "pkg-mgr")!;
     expect(midKeyed.version).toBe(1);
     expect(midKeyed.disabled).toBeUndefined();
@@ -566,21 +574,21 @@ describe("MEM-11: Export v2 结构化字段、状态、通用对象关联与有�
       },
     };
     const second = await importMemories({ operationId: longOpId, store: abortOnPause, pack, signal: secondAbort.signal });
-    expect(second).toEqual({ written: 1, skipped: 0, cancelled: true, stoppedAt: 1 });
+    expect(second).toEqual({ written: 1, skipped: 0, unreadable: [], cancelled: true, stoppedAt: 1 });
     const midUnkeyed = (await backing.list(MINE)).find((each) => each.text === "长作业号无键记忆")!;
     expect(midUnkeyed.ref.id.startsWith("once1.")).toBe(true);
     expect(midUnkeyed.version).toBe(1);
     expect(midUnkeyed.paused).toBeUndefined();
 
     const third = await importMemories({ operationId: longOpId, store: backing, pack });
-    expect(third).toEqual({ written: 1, skipped: 1, cancelled: false, stoppedAt: 2 });
+    expect(third).toEqual({ written: 1, skipped: 1, unreadable: [], cancelled: false, stoppedAt: 2 });
 
     const finalEntries = await backing.list(MINE);
     expect(finalEntries.find((each) => each.key?.key === "pkg-mgr")?.disabled?.reason).toBe("导入即停用");
     expect(finalEntries.find((each) => each.text === "长作业号无键记忆")?.paused?.reason).toBe("导入即暂停");
 
     const fourth = await importMemories({ operationId: longOpId, store: backing, pack });
-    expect(fourth).toEqual({ written: 0, skipped: 2, cancelled: false, stoppedAt: 2 });
+    expect(fourth).toEqual({ written: 0, skipped: 2, unreadable: [], cancelled: false, stoppedAt: 2 });
   });
 
   it("同作用域批量导入只读取一次列表（O(N)），同批内重复正文自动跳过", async () => {
@@ -604,7 +612,7 @@ describe("MEM-11: Export v2 结构化字段、状态、通用对象关联与有�
       ],
     };
     const receipt = await importMemories({ operationId: "batch-list-once", store: counted, pack });
-    expect(receipt).toEqual({ written: 20, skipped: 1, cancelled: false, stoppedAt: 21 });
+    expect(receipt).toEqual({ written: 20, skipped: 1, unreadable: [], cancelled: false, stoppedAt: 21 });
     expect(listCalls).toBe(1);
     expect(await backing.list(MINE)).toHaveLength(20);
   });
@@ -659,7 +667,7 @@ describe("MEM-11: Export v2 结构化字段、状态、通用对象关联与有�
     };
 
     expect(await importMemories({ operationId: "op-immutable", store: into, pack: basePack }))
-      .toEqual({ written: 2, skipped: 0, cancelled: false, stoppedAt: 2 });
+      .toEqual({ written: 2, skipped: 0, unreadable: [], cancelled: false, stoppedAt: 2 });
 
     const variants: MemoryPackage[] = [
       { ...basePack, entries: [{ ...basePack.entries[0]!, state: { status: "active" } }, basePack.entries[1]!] },
@@ -746,7 +754,7 @@ describe("MEM-11: Export v2 结构化字段、状态、通用对象关联与有�
       pack,
       signal: abortController.signal,
     });
-    expect(first).toEqual({ written: 1, skipped: 0, cancelled: true, stoppedAt: 1 });
+    expect(first).toEqual({ written: 1, skipped: 0, unreadable: [], cancelled: true, stoppedAt: 1 });
 
     const midList = await backing.list(MINE);
     const firstEntry = midList.find((each) => each.key?.key === "resumed-entry")!;
@@ -771,7 +779,7 @@ describe("MEM-11: Export v2 结构化字段、状态、通用对象关联与有�
       store: backing,
       pack,
     });
-    expect(retry).toEqual({ written: 1, skipped: 2, cancelled: false, stoppedAt: 3 });
+    expect(retry).toEqual({ written: 1, skipped: 2, unreadable: [], cancelled: false, stoppedAt: 3 });
 
     const afterFirst = await backing.get(firstEntry.ref);
     expect(afterFirst?.version).toBe(3);
@@ -849,11 +857,11 @@ describe("MEM-11: Export v2 结构化字段、状态、通用对象关联与有�
     };
 
     const receipt = await importMemories({ operationId: "import-over-deleted-keys", store: into, pack });
-    expect(receipt).toEqual({ written: 1, skipped: 2, cancelled: false, stoppedAt: 3 });
+    expect(receipt).toEqual({ written: 1, skipped: 2, unreadable: [], cancelled: false, stoppedAt: 3 });
     expect((await into.list(MINE)).map((each) => each.text)).toEqual(["正常新条目"]);
   });
 
-  it("损坏的 ownerMapping 或空白条目 owner 在写第一条之前即整包拒绝 MEMORY_PACKAGE_UNREADABLE", async () => {
+  it("损坏的 ownerMapping 在写第一条之前即整包拒绝；空白 owner 的那条跳过、其余照导", async () => {
     const into = store();
     const badPacks: MemoryPackage[] = [
       {
@@ -884,16 +892,6 @@ describe("MEM-11: Export v2 结构化字段、状态、通用对象关联与有�
         redactions: [],
         entries: [{ ...MINE, text: "不应写入", origin: "chat", tags: [] }],
       },
-      {
-        version: MEMORY_EXPORT_VERSION,
-        scopes: ["user"],
-        ownerMapping: {},
-        redactions: [],
-        entries: [
-          { ...MINE, text: "第一条合法", origin: "chat", tags: [] },
-          { scope: "user", owner: "   ", text: "第二条空归属", origin: "chat", tags: [] },
-        ],
-      },
     ];
 
     for (const bad of badPacks) {
@@ -901,5 +899,19 @@ describe("MEM-11: Export v2 结构化字段、状态、通用对象关联与有�
       expect(err.code).toBe("MEMORY_PACKAGE_UNREADABLE");
     }
     expect(await into.list(MINE)).toEqual([]);
+
+    const blankOwner: MemoryPackage = {
+      version: MEMORY_EXPORT_VERSION,
+      scopes: ["user"],
+      ownerMapping: {},
+      redactions: [],
+      entries: [
+        { ...MINE, text: "第一条合法", origin: "chat", tags: [] },
+        { scope: "user", owner: "   ", text: "第二条空归属", origin: "chat", tags: [] },
+      ],
+    };
+    expect(await importMemories({ operationId: "blank-owner-pack", store: into, pack: blankOwner }))
+      .toMatchObject({ written: 1, unreadable: [1] });
+    expect((await into.list(MINE)).map((one) => one.text)).toEqual(["第一条合法"]);
   });
 });

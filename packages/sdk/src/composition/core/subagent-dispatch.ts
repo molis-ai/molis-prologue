@@ -1,4 +1,4 @@
-import { freezeStart, type AgentContextOptions, type AgentStartInput, type FrozenStart } from "../../agent/core/index.js";
+import { boundedTurns, freezeStart, type AgentContextOptions, type AgentStartInput, type FrozenStart } from "../../agent/core/index.js";
 import type { ContextCompactor } from "../../context/core/index.js";
 import { createPrologueError, fingerprintText, isPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import type { ModelEvent, ModelMessage } from "../../model/core/index.js";
@@ -435,11 +435,22 @@ export function subagentDispatcher(deps: {
            * 压缩只接这次冻住的实现和两个标量。孩子自己组装指令和历史，
            * 自己的取消信号、事件和用量；不把父亲的包、信任或权限借过来。
            */
-          const childAgent = childStartInput(runtime, frozen, {
+          /*
+           * **子任务有自己的预算**，挂在孩子自己的开始输入上（冻结只认这一份）。不给的话它花的是父亲那一
+           * 本，于是「一个跑飞的孩子」和「父亲自己跑飞」在账上分不开，而该被掐掉的只有前者。
+           * 模型给的轮次上限只认有限正整数，而且不超过父亲这一跑自己的那一份。
+           */
+          const childBudget = request.maxToolCalls === undefined && request.maxTurns === undefined ? undefined : {
+            ...(request.maxToolCalls === undefined ? {} : { maxToolCalls: request.maxToolCalls }),
+            ...(request.maxTurns === undefined
+              ? {}
+              : { maxTurns: Math.min(boundedTurns(request.maxTurns, frozen.maxTurns), frozen.maxTurns) }),
+          };
+          const childAgent: AgentStartInput = { ...childStartInput(runtime, frozen, {
             idempotencyKey: startKey, permissions: effective, grantedTools: childBoardTools, ...(request.cacheSafeFork === true ? { cacheSafeFork: true as const } : {}),
             ...(request.characterRef === undefined ? {} : { characterRef: request.characterRef }),
             ...(childSandbox === undefined ? {} : { sandbox: childSandbox }),
-          });
+          }), ...(childBudget === undefined ? {} : { budget: childBudget }) };
           const childRun = await runtime.startAgentRun({
             session: child,
             ...(childRootRef === undefined ? { workspace: "app" as const } : { rootRef: childRootRef }),
@@ -448,24 +459,6 @@ export function subagentDispatcher(deps: {
             start: {
               ...start,
               messages: childMessagesForSubagent(deps.parentPromptMessages ?? start.messages, request, childBoardTools, plan.ref.id, step.node),
-              /*
-               * **子任务有自己的预算。** 不给的话它花的是父亲那一
-               * 本，于是「一个跑飞的孩子」和「父亲自己跑飞」在账上
-               * 分不开，而该被掐掉的只有前者。
-               */
-              ...(request.maxToolCalls === undefined &&
-                request.maxTurns === undefined
-                ? {}
-                : {
-                  budget: {
-                    ...(request.maxToolCalls === undefined
-                      ? {}
-                      : { maxToolCalls: request.maxToolCalls }),
-                    ...(request.maxTurns === undefined
-                      ? {}
-                      : { maxTurns: request.maxTurns }),
-                  },
-                }),
             },
             agent: childAgent,
             ...(deps.compactor === undefined ? {} : { compactor: deps.compactor }),

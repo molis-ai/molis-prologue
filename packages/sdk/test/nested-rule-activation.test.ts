@@ -154,18 +154,16 @@ describe("生效方式和深浅覆盖的先后", () => {
     expect(got.overridden).toEqual(["."]);
   });
 
-  it("同级两份打架仍然失败", () => {
-    // 挑一份会让人以为另一份生效了。
-    const failed = failure(() =>
-      resolveNestedRules({
-        rules: [
-          { directory: "packages/web", text: "a" },
-          { directory: "packages/web", text: "b" },
-        ],
-        workingDirectory: "packages/web",
-      }),
-    );
-    expect(failed.code).toBe("CONTEXT_RULE_CONFLICT");
+  it("同级两份一起生效，按名字排成确定的先后，不拒跑", () => {
+    const rules = [
+      { directory: "packages/web", text: "b-rule", name: "b" },
+      { directory: "packages/web", text: "a-rule", name: "a" },
+    ];
+    const got = resolveNestedRules({ rules, workingDirectory: "packages/web" });
+    expect(got.items.map((item) => item.text)).toEqual(["packages/web\na-rule", "packages/web\nb-rule"]);
+    // 换个给定顺序，出来的先后不变——指纹靠它稳。
+    const again = resolveNestedRules({ rules: [...rules].reverse(), workingDirectory: "packages/web" });
+    expect(again.items.map((item) => item.text)).toEqual(got.items.map((item) => item.text));
   });
 
   it("被生效方式挡掉的那条不参与同级冲突", () => {

@@ -38,7 +38,8 @@ import {
 } from "../core/index.js";
 import type { NodeCredentials } from "./node-credentials.js";
 import { spliceAttachments, type NodeIntake } from "./node-intake.js";
-import { NodeNetworkCalls, spentPermit } from "./node-network-calls.js";
+import { NodeNetworkCalls, spentPermit, type CallRecord } from "./node-network-calls.js";
+import { providerRejection, responseTimer } from "./node-network-response.js";
 
 /** 一次性许可的存活时间。prepare 到 execute 是同一个用户动作。 */
 const USE_TOKEN_TTL_MS = 60_000;
@@ -71,12 +72,16 @@ export interface NetworkDispatchOptions {
   /** Trusted App revocation check after preparation, immediately before model bytes leave. Can deny, never bypass Host policy. */
   readonly beforeModelDispatch?: () => void | Promise<void>;
   /**
-   * A model call that failed before any response came back — the connection was reset, closed or timed out — may be
-   * sent again, under the Runtime's retry policy.
+   * A model call whose connection was reset, closed or timed out **before the response headers** may be sent again.
    *
    * **Off by default.** The provider may have received the request before the connection died, so a second send can
-   * be billed twice. An App whose person prefers the round to go on over a manual "continue" turns this on; a call
-   * that failed after its response started never is (its answer would be spliced from two).
+   * be billed twice. An App whose person prefers the round to go on over a manual "continue" turns this on.
+   *
+   * A drop **after** the headers but before the first body byte is retried by default, without this option — the
+   * provider has the request, and the same double-billing risk applies. Both kinds share the retry policy's small cap
+   * for unanswered drops (`RetryPolicy.maxUnansweredAttempts`, default 2 attempts in all); past it the failure is a
+   * `MODEL_NETWORK_FAILED` with `retryable: true` for a manual retry. A call that delivered any body bytes is never
+   * sent again (its answer would be spliced from two).
    */
   readonly retryUnansweredModelCalls?: boolean;
 }
@@ -153,6 +158,17 @@ const NEVER_LEFT: ReadonlySet<string> = new Set([
 
 /** 对方明说可以再来一次的状态码。**不猜幂等**，只认这几个。 */
 const PROVIDER_SAYS_RETRY: ReadonlySet<number> = new Set([408, 429, 502, 503, 504]);
+
+/**
+ * 连接断时一个回答字节都没收到：记成可重发、`unanswered`（重试策略按小上限算），交回带 `retryable` 的错误——
+ * 自动重试用完之后 App 凭它给人一个手动重试。对方可能已收下并计费，每次重发都有双重计费风险。
+ */
+function unansweredDrop(record: CallRecord, message: string): PrologueError {
+  record.retryable = true;
+  record.unanswered = true;
+  if (record.status !== "cancelled") record.status = "failed";
+  return createPrologueError("MODEL_NETWORK_FAILED", message, { retryable: true });
+}
 
 /**
  * The connection itself failed — reset, closed, or never finished connecting — with nothing back from the provider.
@@ -462,6 +478,7 @@ export class NodeNetwork {
       dispatched: false,
       retryable: false,
       retryAfterMs: undefined,
+      unanswered: false,
       executing: false,
     });
     return { id };
@@ -474,6 +491,16 @@ export class NodeNetwork {
     if (record === "cancelled") {
       return "cancelled";
     }
+    /*
+     * **连接和空闲分开计时。** 连接表管发出到拿到最终响应头（含各跳重定向），**拿到头就撤**；
+     * 之后只有空闲表，每收到一块就重置——停了才算挂了，收得慢不算。连接表要是一直挂着，
+     * 它就成了整条流的总时长，会在流还在正常吐字的时候把它掐掉。
+     */
+    const connectDeadline = new AbortController();
+    const connectTimer = responseTimer(record.connectTimeoutMs, () => connectDeadline.abort(
+      createPrologueError("MODEL_NETWORK_FAILED", `No response arrived within ${record.connectTimeoutMs}ms.`)));
+    const idle = responseTimer(record.idleTimeoutMs, () => record.abort.abort(
+      createPrologueError("MODEL_NETWORK_FAILED", `The model stream went quiet for more than ${record.idleTimeoutMs}ms.`)));
     // 不论怎么出去（完成、失败、取消、抛错），到头就放掉大字段。
     try {
       // status 由 cancelModelNetwork 跨闭包改写，读写都走这两个入口，
@@ -536,17 +563,8 @@ export class NodeNetwork {
         return "cancelled";
       }
 
-      /*
-       * **连接和空闲分开计时。**
-       *
-       * 连上那一段用 `connectTimeoutMs`；拿到响应之后换成「帧与帧之间」
-       * 的空闲表，每收到一块就重置。一个总超时会在流还在正常吐字的时候
-       * 把它掐掉，而这正是长回答最容易踩的。
-       */
-      const signal = AbortSignal.any([
-        record.abort.signal,
-        AbortSignal.timeout(record.connectTimeoutMs),
-      ]);
+      connectTimer.arm();
+      const signal = AbortSignal.any([record.abort.signal, connectDeadline.signal]);
       let target: CheckedTarget = { url: record.endpoint, origin: record.credentialOrigin };
       let response: Response | undefined;
       for (let hop = 0; ; hop += 1) {
@@ -582,6 +600,11 @@ export class NodeNetwork {
           if (isCancelled()) {
             return undefined;
           }
+          if (connectDeadline.signal.aborted) {
+            // 对方收没收下说不清：照已派出算，不重发。
+            setStatus("failed");
+            throw connectDeadline.signal.reason;
+          }
           const cause = (error as { cause?: { code?: unknown } }).cause;
           const code = typeof cause?.code === "string" ? cause.code : "";
           // Say which way it failed: "fetch failed" alone does not tell a refused connection from a dropped one.
@@ -592,8 +615,8 @@ export class NodeNetwork {
             record.retryable = !dispatchedBeforeSend;
           } else if (this.options.retryUnansweredModelCalls === true && record.channel === "model" && DROPPED_CONNECTION.has(code)) {
             // No response came back at all: sent again if the App chose so. It may have reached the provider, so it
-            // stays "dispatched" (its usage is recorded as unknown), and only the retry policy bounds how often.
-            record.retryable = true;
+            // stays "dispatched" (usage recorded as unknown); the retry policy's small unanswered cap bounds it.
+            throw unansweredDrop(record, errorFromUnknown(error).safeMessage);
           }
           setStatus("failed");
           throw errorFromUnknown(error);
@@ -626,6 +649,8 @@ export class NodeNetwork {
         // 换来源就在这里失败，认证头不会送到新来源去；下一跳开头的 assertTargetResolves 会复核并钉死解析 IP。
         target = checkRedirectTarget(location, target, record.credentialOrigin, this.allowance);
       }
+      // 最终响应头到手：连接表到此为止，后面归空闲表。
+      connectTimer.clear();
       const declaredLength = Number(response.headers.get("content-length"));
       if (record.maxResponseBytes !== undefined && declaredLength > record.maxResponseBytes) {
         await response.body?.cancel();
@@ -641,11 +666,12 @@ export class NodeNetwork {
         if (input.onResponse !== undefined) {
           emitResponse(readResponseInfo(response, record.channel === "mcp"));
         } else {
+          const rejection = await providerRejection(response, idle);
+          if (isCancelled()) {
+            return "cancelled";
+          }
           setStatus("failed");
-          throw createPrologueError(
-            "MODEL_HTTP_ERROR",
-            `The model provider rejected the request (${response.status}).`, { status: response.status },
-          );
+          throw rejection;
         }
       } else if (input.onResponse !== undefined) {
         emitResponse(readResponseInfo(response, record.channel === "mcp"));
@@ -658,35 +684,16 @@ export class NodeNetwork {
         return "completed";
       }
       const decoder = new TextDecoder();
-      /*
-       * 空闲表：每收到一块就重置。**停了才算挂了**——收得慢不算。
-       */
-      let idle: NodeJS.Timeout | undefined;
-      const armIdle = (): void => {
-        if (idle !== undefined) {
-          clearTimeout(idle);
-        }
-        idle = setTimeout(() => {
-          record.abort.abort(
-            createPrologueError(
-              "MODEL_NETWORK_FAILED",
-              `The model stream went quiet for more than ${record.idleTimeoutMs}ms.`,
-            ),
-          );
-        }, record.idleTimeoutMs);
-        // 这个定时器不该把进程钉住不退出。
-        idle.unref?.();
-      };
+      let receivedBytes = 0;
       try {
-        armIdle();
-        let receivedBytes = 0;
+        idle.arm();
         for await (const chunk of response.body) {
           receivedBytes += chunk.byteLength;
           if (record.maxResponseBytes !== undefined && receivedBytes > record.maxResponseBytes) throw createPrologueError("MODEL_RESPONSE_INVALID", "The model response exceeded its byte limit.");
           if (isCancelled()) {
             return "cancelled";
           }
-          armIdle();
+          idle.arm();
           if (input.onBytes === undefined) {
             emitFrame(decoder.decode(chunk, { stream: true }));
           } else {
@@ -697,11 +704,15 @@ export class NodeNetwork {
         if (isCancelled()) {
           return "cancelled";
         }
+        // 收了头、一个字节都没到就断（不是空闲表或取消掐的）：默认可重发，次数归「没回答」那一档的小上限。
+        // **收到过字节的绝不重发**——新的回答会接在残段后面，拼成一个看着完整、其实是两段的回答。
+        if (receivedBytes === 0 && record.channel === "model" && !record.abort.signal.aborted) {
+          throw unansweredDrop(record, "The connection dropped before the answer started; the same request can be sent again.");
+        }
+        setStatus("failed");
         throw errorFromUnknown(error);
       } finally {
-        if (idle !== undefined) {
-          clearTimeout(idle);
-        }
+        idle.clear();
       }
       /*
        * 解码器手里可能还压着半个字符，收尾时交出来。
@@ -717,6 +728,8 @@ export class NodeNetwork {
       setStatus("completed");
       return "completed";
     } finally {
+      connectTimer.clear();
+      idle.clear();
       this.calls.settle(input.handle.id, record);
     }
   }

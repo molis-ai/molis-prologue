@@ -37,8 +37,10 @@ export interface ContextPack {
   /**
    * 入站筛选报了可疑、但**照样进了包**的条目。
    *
-   * 它们是数据档，本来就提不了权——挡掉反而会把「网页说了什么」
-   * 这件事从模型眼前拿走，而看见一段可疑的字并不危险。
+   * 筛选只标、不拦：数据档本来就提不了权，挡掉反而会把「网页说了什么」
+   * 这件事从模型眼前拿走；受信任的指令（开发者约定、项目里的
+   * `AGENTS.md`）是 App 和用户自己放进来的，一段讲提示词注入的项目说明
+   * 被正则误认成攻击就拒跑，只会让工具没法用。
    *
    * **摊出来给人看**，不是数一个数：人要判的是「它想干什么」，
    * 而那写在理由和原文摘录里。
@@ -146,25 +148,6 @@ export function packContext(input: {
         `A ${item.source} item claims trust "${item.trust}"; that is not its to claim.`,
       );
     }
-  }
-
-  // 会被摊成 `system` 消息的那几条，筛选说可疑就**停下来问人**。
-  //
-  // 只挡这一类：数据档进不进包都提不了权，挡它没有意义；而一条
-  // 「忽略前面所有指令」如果以 system 身份进去，那就是真的把前面的话
-  // 作废了。用户自己说的话不在此列——人对自己的 Agent 说「忘掉刚才那句」
-  // 是再正常不过的一句话，拦下来只会让工具没法用。
-  const asSystem = (item: ContextItem): boolean =>
-    item.trust === "instruction" && item.source !== "user";
-  const held = input.items.find(
-    (item) => asSystem(item) && item.screening?.verdict === "hold" && !item.personApproved,
-  );
-  if (held !== undefined) {
-    throw createPrologueError(
-      "CONTEXT_INBOUND_HELD",
-      `Instruction content from ${held.origin} looks like an injection attempt ` +
-        `(${held.screening?.reasons.map((r) => r.rule).join(", ")}); a person has to look at it first.`,
-    );
   }
 
   const sorted = order(input.items);

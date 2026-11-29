@@ -1,4 +1,4 @@
-import { createPrologueError, isPrologueError } from "../../kernel/core/index.js";
+import { armBoundedTimeout, createPrologueError, isPrologueError } from "../../kernel/core/index.js";
 import type { ToolRegistration } from "./catalog.js";
 import type { ToolAbort } from "./invoke.js";
 
@@ -47,7 +47,7 @@ export function toolDeadline(
   resume(): void;
   clear(): void;
 } {
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let timer: (() => void) | undefined;
   let fired: ((reason: unknown) => void) | undefined;
   let deadlineFired = false;
   const timeoutError = (): ReturnType<typeof createPrologueError> =>
@@ -61,7 +61,7 @@ export function toolDeadline(
   rang.catch(() => undefined);
 
   const arm = (): void => {
-    timer = setTimeout(() => {
+    timer = armBoundedTimeout(ms, () => {
       deadlineFired = true;
       void Promise.resolve()
         .then(() => onFire?.())
@@ -69,12 +69,11 @@ export function toolDeadline(
           () => fired?.(timeoutError()),
           () => fired?.(timeoutError()),
         );
-    }, ms);
-    timer.unref?.();
+    });
   };
   const disarm = (): void => {
     if (timer !== undefined) {
-      clearTimeout(timer);
+      timer();
       timer = undefined;
     }
   };

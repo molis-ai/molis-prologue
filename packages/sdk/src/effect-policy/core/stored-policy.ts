@@ -295,10 +295,9 @@ function parseProposal(value: unknown): StoredEffectProposal | undefined {
   if (row.grants !== undefined && grants === undefined) {
     return undefined;
   }
-  const approvalTtlMs = row.approvalTtlMs === undefined ? undefined : asFinite(row.approvalTtlMs);
-  if (row.approvalTtlMs !== undefined && approvalTtlMs === undefined) {
-    return undefined;
-  }
+  const ttlRaw = row.approvalTtlMs === null ? undefined : row.approvalTtlMs; // 旧版把 Infinity 写成 null：读成没有期限
+  const approvalTtlMs = ttlRaw === undefined ? undefined : asFinite(ttlRaw);
+  if (ttlRaw !== undefined && approvalTtlMs === undefined) return undefined;
   return {
     kind,
     subject,
@@ -455,8 +454,10 @@ function parseHeldPending(body: unknown, meta: Record<string, unknown>): HeldPen
   const why = asString(row.why);
   const options = parseOptions(row.options);
   const questions = parseQuestions(row.questions);
-  const expiresAtMs = asFinite(row.expiresAtMs);
-  const deadlineWallMs = asFinite(meta.deadlineWallMs ?? row.deadlineWallMs);
+  const expiresRaw = row.expiresAtMs; // 期限两栏同在（有限 TTL）或同缺（永不过期）；在却读不成是坏记录
+  const deadlineRaw = meta.deadlineWallMs ?? row.deadlineWallMs;
+  const expiresAtMs = expiresRaw === undefined ? undefined : asFinite(expiresRaw);
+  const deadlineWallMs = deadlineRaw === undefined ? undefined : asFinite(deadlineRaw);
   const preparedAtMs = asFinite(meta.preparedAtMs ?? row.preparedAtMs);
   if (
     kind === undefined ||
@@ -464,8 +465,8 @@ function parseHeldPending(body: unknown, meta: Record<string, unknown>): HeldPen
     why === undefined ||
     options === undefined ||
     questions === undefined ||
-    expiresAtMs === undefined ||
-    deadlineWallMs === undefined ||
+    (expiresRaw !== undefined && expiresAtMs === undefined) || (deadlineRaw !== undefined && deadlineWallMs === undefined) ||
+    (expiresAtMs === undefined) !== (deadlineWallMs === undefined) ||
     preparedAtMs === undefined
   ) {
     return undefined;
@@ -501,8 +502,7 @@ function parseHeldPending(body: unknown, meta: Record<string, unknown>): HeldPen
     effectRef,
     origin,
     ...(about === undefined ? {} : { about }),
-    expiresAtMs,
-    deadlineWallMs,
+    ...(expiresAtMs === undefined || deadlineWallMs === undefined ? {} : { expiresAtMs, deadlineWallMs }),
     preparedAtMs,
     adjusted,
     ...(value === undefined ? {} : { value }),
@@ -635,7 +635,7 @@ function pendingMeta(_id: string, held: HeldPending): Record<string, unknown> {
     run: held.origin?.run,
     character: held.origin?.character,
     preparedAtMs: held.preparedAtMs,
-    deadlineWallMs: held.deadlineWallMs,
+    ...(held.deadlineWallMs === undefined ? {} : { deadlineWallMs: held.deadlineWallMs }),
   };
 }
 
@@ -665,8 +665,8 @@ function pendingBody(held: HeldPending): unknown {
     effectRef: held.effectRef,
     origin: held.origin,
     ...(held.about === undefined ? {} : { about: held.about }),
-    expiresAtMs: held.expiresAtMs,
-    deadlineWallMs: held.deadlineWallMs,
+    ...(held.expiresAtMs === undefined ? {} : { expiresAtMs: held.expiresAtMs }),
+    ...(held.deadlineWallMs === undefined ? {} : { deadlineWallMs: held.deadlineWallMs }),
     preparedAtMs: held.preparedAtMs,
     ...(held.adjusted === undefined ? {} : { adjusted: held.adjusted }),
     ...(held.value === undefined ? {} : { value: held.value }),
@@ -703,7 +703,7 @@ function effectBody(record: StoredEffectRecord): unknown {
       summary: record.proposal.summary,
       inputFingerprint: record.proposal.inputFingerprint,
       ...(record.proposal.reviewRef === undefined ? {} : { reviewRef: record.proposal.reviewRef }),
-      ...(record.proposal.approvalTtlMs === undefined ? {} : { approvalTtlMs: record.proposal.approvalTtlMs }),
+      ...(Number.isFinite(record.proposal.approvalTtlMs) ? { approvalTtlMs: record.proposal.approvalTtlMs } : {}),
     },
     decision: record.decision,
     pendingId: record.pendingId,
