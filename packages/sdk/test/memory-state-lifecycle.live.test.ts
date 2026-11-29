@@ -20,7 +20,7 @@ async function ready(options: { root?: string; atMs?: number; now?: () => number
   if (!roots.includes(root)) roots.push(root);
   const host = createNodeHost({ storageRoot: root });
   if (options.atMs !== undefined || options.now !== undefined) { const clock = host.readClock.bind(host); host.readClock = async () => ({ ...await clock(), wallTimeMs: options.now?.() ?? options.atMs! }); }
-  const fixture = memoryFixture(APP.appId, [OWNER], ["save", "read", "manage-read", "delete"]);
+  const fixture = memoryFixture(APP.appId, [OWNER], ["write", "read"]);
   const policy = { ...fixture.config.memory,
     ...(options.maxRevisionsPerEntry === undefined ? {} : { maxRevisionsPerEntry: options.maxRevisionsPerEntry }),
     ...(options.maxTtlMs === undefined ? {} : { taxonomy: { ...fixture.config.memory.taxonomy,
@@ -105,7 +105,7 @@ describe("memory disable and explicit recovery", () => {
     const entry = await first.runtime.memory.write({ ...input(), meta: { expiresAtMs: 1_900_000_000_001 } });
     await first.runtime.shutdown();
     const current = await ready({ root: first.root, atMs: 1_900_000_000_002,
-      authorize: async requests => requests.every(request => request.action !== "save" || allowed) });
+      authorize: async requests => requests.every(request => request.action !== "write" || allowed) });
     await current.runtime.memory.hydrate([OWNER]);
     const commit = current.host.storage.commit.bind(current.host.storage); let writes = 0;
     current.host.storage.commit = async request => { writes++; return commit(request); };
@@ -176,7 +176,7 @@ describe("memory disable and explicit recovery", () => {
   ] as const)("MEM-20 a replayed $action of a $start memory asks the Authority its first question, before and after reopening", async ({ start, action, paused, disabled }) => {
     const asked: MemoryAuthorizationRequest[] = [];
     const record = async (requests: readonly MemoryAuthorizationRequest[]) => {
-      asked.push(...requests.filter(request => request.action === "save" && request.before !== undefined
+      asked.push(...requests.filter(request => request.action === "write" && request.before !== undefined
         && (request.target.paused || request.target.disabled) && request.target.version > 1 + (start === "active" ? 0 : 1)));
       return true;
     };
@@ -202,7 +202,7 @@ describe("memory disable and explicit recovery", () => {
 
   it("a stored pause written before operations kept the earlier state replays without before", async () => {
     const asked: MemoryAuthorizationRequest[] = [];
-    const record = async (requests: readonly MemoryAuthorizationRequest[]) => { asked.push(...requests.filter(request => request.action === "save" && request.target.paused)); return true; };
+    const record = async (requests: readonly MemoryAuthorizationRequest[]) => { asked.push(...requests.filter(request => request.action === "write" && request.target.paused)); return true; };
     const first = await ready({ authorize: record });
     const entry = await first.runtime.memory.write(input());
     const paused = await first.runtime.memory.pause(entry.ref, "review", condition(entry, "pause"));
@@ -517,7 +517,7 @@ describe("explicit expired memory renewal", () => {
     let arrive!: () => void, release!: () => void;
     const reached = new Promise<void>(resolve => { arrive = resolve; }), waiting = new Promise<void>(resolve => { release = resolve; });
     const { runtime, host } = await ready({ now: () => now, authorize: async requests => {
-      if (armed && requests.some(request => request.action === "save" && request.before !== undefined) && ++saveChecks === 2) { arrive(); await waiting; }
+      if (armed && requests.some(request => request.action === "write" && request.before !== undefined) && ++saveChecks === 2) { arrive(); await waiting; }
       return allowed;
     } });
     const session = await runtime.sessions.create();
@@ -546,10 +546,10 @@ describe("explicit expired memory renewal", () => {
     let arrive!: () => void, release!: () => void;
     const reached = new Promise<void>(resolve => { arrive = resolve; }), waiting = new Promise<void>(resolve => { release = resolve; });
     const { runtime, host } = await ready({ now: () => now, authorize: async requests => {
-      if (armed && requests.some(request => request.action === "save") && ++saveChecks === 2) waitClock = true;
+      if (armed && requests.some(request => request.action === "write") && ++saveChecks === 2) waitClock = true;
       return allowed;
     }, assertCurrent: requests => {
-      if (!allowed && requests.some(request => request.action === "save")) throw Object.assign(new Error("Revoked"), { code: "MEMORY_SCOPE_DENIED" });
+      if (!allowed && requests.some(request => request.action === "write")) throw Object.assign(new Error("Revoked"), { code: "MEMORY_SCOPE_DENIED" });
     } });
     const entry = await runtime.memory.write({ ...input(), meta: { expiresAtMs: now + 1 } });
     now += 2;
@@ -570,7 +570,7 @@ describe("explicit expired memory renewal", () => {
     let arrive!: () => void, release!: () => void;
     const reached = new Promise<void>(resolve => { arrive = resolve; }), waiting = new Promise<void>(resolve => { release = resolve; });
     const { runtime, host } = await ready({ now: () => now, authorize: async requests => {
-      if (armed && requests.some(request => request.action === "save") && ++saveChecks === 2) waitClock = true;
+      if (armed && requests.some(request => request.action === "write") && ++saveChecks === 2) waitClock = true;
       return true;
     } });
     const session = await runtime.sessions.create();
@@ -595,7 +595,7 @@ describe("explicit expired memory renewal", () => {
     let arrive!: () => void, release!: () => void;
     const reached = new Promise<void>(resolve => { arrive = resolve; }), waiting = new Promise<void>(resolve => { release = resolve; });
     const { runtime, host } = await ready({ now: () => now, authorize: async requests => {
-      if (armed && requests.some(request => request.action === "save") && ++saveChecks === 2) waitClock = true;
+      if (armed && requests.some(request => request.action === "write") && ++saveChecks === 2) waitClock = true;
       return true;
     } });
     const session = await runtime.sessions.create();
@@ -703,7 +703,7 @@ describe("explicit expired memory renewal", () => {
   it("preserves standalone Session state observation through its public binding", async () => {
     const now = 1_900_000_000_000, { runtime } = await ready({ atMs: now });
     const session = await runtime.sessions.create();
-    const fixture = memoryFixture(APP.appId, [OWNER], ["save", "read", "manage-read", "delete"]);
+    const fixture = memoryFixture(APP.appId, [OWNER], ["write", "read"]);
     // The standalone store uses its public in-memory owner; Session state is read from real Node storage.
     const memory = createMemoryStore({ newId: () => "standalone-session-memory", now: async () => now,
       binding: { ...fixture.binding, context: { ...fixture.binding.context, sessionRef: session.ref },

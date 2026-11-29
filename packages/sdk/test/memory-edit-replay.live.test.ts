@@ -20,7 +20,7 @@ async function ready(root = mkdtempSync(join(tmpdir(), "prologue-edit-replay-"))
   const host = createNodeHost({ storageRoot: root }), clock = host.readClock.bind(host);
   const time = { now: at };
   host.readClock = async () => ({ ...await clock(), wallTimeMs: time.now });
-  const fixture = memoryFixture(APP.appId, [OWNER], ["save", "read", "manage-read", "delete"]);
+  const fixture = memoryFixture(APP.appId, [OWNER], ["write", "read"]);
   const grants = { allowed: true, current: true, afterAuthorize: undefined as (() => Promise<void>) | undefined };
   const runtime = await createRuntime({ app: APP, host, memoryAuthority: { ...fixture.memoryAuthority,
     async authorize(requests) {

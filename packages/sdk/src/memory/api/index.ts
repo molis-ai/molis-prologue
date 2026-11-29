@@ -9,12 +9,10 @@ export {
   type MemoryMeta,
   type MemoryObjectRef,
   type CandidateBox,
-  type CandidateDecisionReceipt,
   type MemorySourceRef, type MemorySourceIdentity, type MemorySourceSnapshot, type MemorySourceRequest, type MemorySourcePort,
   type CandidateRowStore,
   type ScopedCandidate,
   type StoredCandidate,
-  type MemoryPromotionLatch,
   type MemoryEntry,
   type MemoryInput,
   type MemoryBusinessKey, type MemoryAppendInput, type MemoryKeyCreateInput, type MemoryKeyReplaceInput,
@@ -57,7 +55,7 @@ export {
   type RedactionNote,
 } from "../core/index.js";
 export { type MemoryCallerContext, type MemoryAuthority, type MemoryAuthorizationRequest, type MemoryRecallAuthorizationRequest, type MemoryRecallGrant, type MemoryManagementAuthorizationRequest, type MemoryManagementGrant, type MemoryAccessTarget,
-  type MemorySessionState, type MemoryPreset, type MemoryPolicyAction, type MemoryReadMode,
+  type MemorySessionState, type MemoryPreset, type MemoryPolicyAction, type MemoryOperation, type MemoryReadMode,
   type MemoryFormationTrigger, type MemoryRetentionMode, type MemoryApprovalRequirement,
   type MemoryCategoryValue, type MemoryCategory, type MemoryTaxonomy, type MemoryClassification,
   type MemoryClassFilter, type MemoryPolicySelector, type MemoryPolicyBudgets, type MemoryPolicyRecipe, type MemoryReadFallback,
@@ -71,10 +69,10 @@ export type { MemoryRecaller, MemoryRecallReader, MemoryRecallerResult, MemoryRe
 export { type MemoryAdoptionAuthorizationRequest } from "../core/index.js";
 export { DEFAULT_MEMORY_FORMATION_LIMITS, type MemoryExtractor, type MemoryFormationSlot, type MemoryFormationLimits, type MemoryFormationInput, type MemoryFormationItem, type MemoryFormationResult, type MemoryExtractionDraft, type MemoryExtractionUsage } from "../core/formation.js";
 
-export { type MemoryPromotionIdentity, type MemoryPromotionRequest, type MemoryPromotionPreparation, type MemoryPromotionApplied, type MemoryPromotionReceipt, type MemoryPromotionPendingError } from "../core/index.js";
+export { type MemoryPromotionPolicy, type MemoryPromotionIdentity, type MemoryPromotionRequest, type MemoryPromoted } from "../core/index.js";
 
 export type { MemoryPurgePreviewInput, MemoryScopedPurgePreviewInput, MemoryPurgePreviewItem, MemoryPurgePreviewPage } from "../core/index.js";
 
-export type { MemoryPurgeCoverageInput, MemoryPurgeCoveragePage, MemorySessionPurgeSelection, MemorySessionPurgePreviewInput, MemoryPurgeInspection, MemoryPurgeInspectionAuthorizationRequest } from "../core/index.js";
+export type { MemorySessionPurgeSelection, MemorySessionPurgePreviewInput, MemoryPurgeInspection, MemoryPurgeInspectionAuthorizationRequest } from "../core/index.js";
 
 export type { MemoryRecallAttempt } from "../core/index.js";

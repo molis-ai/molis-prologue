@@ -45,7 +45,7 @@ async function fixture(dispatch: boolean | "forged" = false, childRecall = true)
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); if (address === null || typeof address === "string") throw new Error("No endpoint");
-  const configured = memoryFixture(APP.appId, [OWNER, OTHER], ["save", "read", "manage-read"]);
+  const configured = memoryFixture(APP.appId, [OWNER, OTHER], ["write", "read"]);
   const open = () => createRuntime({ app: APP, host: createNodeHost({ storageRoot: join(home, "store") }),
     preset: "local-agent", network: { model: true, loopback: true }, posture: { sandbox: "read-only" },
     rules: [{ source: "user", effect: "allow", match: { what: "tool" } }], config: configured.config,

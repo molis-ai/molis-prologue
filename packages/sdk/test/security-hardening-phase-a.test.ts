@@ -108,7 +108,7 @@ describe("Phase A security & data-integrity regressions", () => {
       binding: memoryFixture(
         "com.example.test",
         [{ scope: "user", owner: "alice" }],
-        ["save", "read", "manage-read"],
+        ["write", "read"],
       ).binding,
     });
     await memStore.write({

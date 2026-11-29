@@ -22,7 +22,7 @@ async function ready(options: { root?: string; authorize?: (requests: readonly M
   const root = options.root ?? mkdtempSync(join(tmpdir(), "prologue-memory-session-purge-"));
   if (!roots.includes(root)) roots.push(root);
   const host = createNodeHost({ storageRoot: root });
-  const fixture = memoryFixture(APP.appId, [OWNER], ["save", "propose", "accept", "read", "manage-read", "delete"]);
+  const fixture = memoryFixture(APP.appId, [OWNER], ["write", "approve", "read"]);
   const memory = { ...fixture.config.memory, taxonomy: { ...fixture.config.memory.taxonomy,
     lifecycles: { values: [...fixture.config.memory.taxonomy.lifecycles.values,
       { id: "conversation", label: "Conversation", retention: "session" as const }], default: "long-term" },
@@ -129,7 +129,7 @@ describe("Session permanent end at the Memory boundary", () => {
     expect((await runtime.memoryCandidates.get(plainCandidate.ref))?.state).toBe("pending");
   });
 
-  it.each(["manage-read", "save", "accept"] as const)("invalidates %s even when the last Session read observed active before purge", async action => {
+  it.each(["read", "write", "approve"] as const)("invalidates %s even when the last Session read observed active before purge", async action => {
     let arm = false, afterAuthorization = false;
     const { runtime, host } = await ready({ authorize: async requests => {
       if (arm && requests.some(request => request.action === action)) { arm = false; afterAuthorization = true; }
@@ -151,8 +151,8 @@ describe("Session permanent end at the Memory boundary", () => {
       return commit(request);
     };
     arm = true;
-    const attempt = action === "manage-read" ? bound.memory.get(entry.ref)
-      : action === "save" ? bound.memory.setMeta(entry.ref, lastingMeta, condition("waiting-reclassify"))
+    const attempt = action === "read" ? bound.memory.get(entry.ref)
+      : action === "write" ? bound.memory.setMeta(entry.ref, lastingMeta, condition("waiting-reclassify"))
         : bound.candidates.accept(candidate.ref, condition("waiting-accept"), { meta: lastingMeta });
     await expect(attempt).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
     expect(endedDuringRead).toBe(true); expect(memoryWrites).toBe(0);

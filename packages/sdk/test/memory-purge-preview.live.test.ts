@@ -20,7 +20,7 @@ async function ready(options: { root?: string; authority?: Partial<MemoryAuthori
   const root = options.root ?? mkdtempSync(join(tmpdir(), "prologue-purge-preview-"));
   if (!roots.includes(root)) roots.push(root);
   const host = createNodeHost({ storageRoot: root });
-  const fixture = memoryFixture(APP.appId, [OWNER, OTHER, PERSONAL, DOTTED], ["save", "propose", "accept", "read", "manage-read", "delete"]);
+  const fixture = memoryFixture(APP.appId, [OWNER, OTHER, PERSONAL, DOTTED], ["write", "approve", "read"]);
   const memory = { ...fixture.config.memory, limits: { maxPageItems: 3, maxScanRecords: 3 },
     taxonomy: { ...fixture.config.memory.taxonomy, lifecycles: { values: [...fixture.config.memory.taxonomy.lifecycles.values,
       { id: "conversation", label: "Conversation", retention: "session" as const }], default: "long-term" } } };
@@ -75,7 +75,7 @@ describe("online body-free purge preview on real Node storage", () => {
   it("uses delete independently from manage-read, but scope denial performs no storage reads", async () => {
     let read = true, remove = true, scope = true;
     const f = await ready({ authority: {
-      authorize: async requests => requests.every(request => request.action === "manage-read" ? read : request.action === "delete" ? remove : true),
+      authorize: async requests => requests.every(request => request.action === "read" ? read : request.action === "write" ? remove : true),
       authorizeManagement: async () => ({ allowed: scope }),
     } });
     const entry = await f.runtime.memory.write(input("Not disclosed")); read = false;
@@ -135,8 +135,9 @@ describe("online body-free purge preview on real Node storage", () => {
     await expect(f.runtime.memoryCandidates.accept(candidate.ref, { expectedVersion: 1, operationId: "accept" })).rejects.toThrow("injected candidate completion failure");
     f.host.storage.commit = commit;
     const before = (await f.runtime.store.list({ kind: "memory-candidates" })).records;
-    expect(await f.view.previewPurge({ ...OWNER, kind: "memory-candidate" })).toEqual({ outcome: "partial", exhausted: true,
-      items: [], issues: [{ code: "STORAGE_RECONCILE_REQUIRED" }] });
+    // A half-made decision is an ordinary purgeable candidate.
+    expect(await f.view.previewPurge({ ...OWNER, kind: "memory-candidate" })).toMatchObject({ outcome: "completed", exhausted: true,
+      items: [{ ref: candidate.ref }], issues: [] });
     expect((await f.runtime.store.list({ kind: "memory-candidates" })).records).toEqual(before);
     expect((await f.runtime.memory.list(OWNER))).toHaveLength(1);
   });
@@ -243,9 +244,10 @@ describe("online body-free purge preview on real Node storage", () => {
   });
 
   it("selects only a fixed canonical personal Session without requiring unrelated delete grants or following evidence links", async () => {
-    let selected = ""; const checked: string[] = [];
+    let selected = "", armed = false; const checked: string[] = [];
+    // With read/write/approve, a deletion is a write: arm the check only once the setup writes are done.
     const f = await ready({ authority: { authorize: async requests => requests.every(request => {
-      if (request.action !== "delete") return true;
+      if (!armed || request.action !== "write") return true;
       checked.push(request.target.ref.id); return request.target.sessionRef?.id === selected;
     }) } });
     const session = await f.runtime.sessions.create(), unrelated = await f.runtime.sessions.create(); selected = session.ref.id;
@@ -257,7 +259,7 @@ describe("online body-free purge preview on real Node storage", () => {
       meta: { evidence: [{ kind: "session", ref: session.ref.id }] } });
     const targetCandidate = await bound.candidates.propose({ ...PERSONAL, text: "Target suggestion", origin: "person", meta }, { expectedVersion: 0, operationId: "target" });
     const keptCandidate = await kept.candidates.propose({ ...PERSONAL, text: "Keep suggestion", origin: "person", meta }, { expectedVersion: 0, operationId: "keep" });
-    await session.purge(await session.previewPurge());
+    await session.purge(await session.previewPurge()); armed = true;
     let cursor: string | undefined; const ids: string[] = []; let sawEmpty = false;
     do {
       const page = await f.view.previewPurge({ ...PERSONAL, kind: "memory", sessionRef: session.ref, limit: 1, ...(cursor ? { cursor } : {}) });

@@ -14,9 +14,6 @@ import { CandidatePromotion } from "./promotion.js";
 import { CandidateFormation } from "./candidate-formation.js";
 import type { MemoryFormationInput, MemoryFormationResult } from "./formation.js";
 import { CandidateProposals } from "./candidate-proposals.js";
-import { CandidateReconciliation } from "./candidate-reconciliation.js";
-import type { CandidateDecisionReceipt } from "./candidate-records.js";
-export type { CandidateDecisionReceipt } from "./candidate-records.js";
 import { CandidateSources, type MemorySourceIdentity, type MemorySourceRef } from "./candidate-sources.js";
 export type { StoredCandidate, CandidateRowStore } from "./candidate-records.js";
 
@@ -32,14 +29,14 @@ export interface ScopedCandidate {
   readonly origin: string;
   readonly tags: readonly string[];
   readonly meta: MemoryMeta;
-  readonly state: "pending" | "accepted" | "promoted" | "discarded" | "expired" | "cancelled";
+  readonly state: "pending" | "accepted" | "promoted" | "discarded" | "expired";
   readonly createdAtMs: number;
   readonly settledAtMs?: number;
   readonly entry?: ExactRef<"memory">;
   readonly sources?: readonly MemorySourceIdentity[];
   /** Immutable replacement intent; acceptance must use settleInto with this exact target. */
   readonly replacement?: { readonly ref: ExactRef<"memory">; readonly expectedVersion: number };
-  /** Extractor advice is not approval; inferred forbids a new automatic promotion. */
+  /** Extractor advice is not approval; whether an inferred candidate may be promoted is the App policy decision. */
   readonly suggestedBasis?: "explicit" | "inferred";
 }
 
@@ -61,8 +58,6 @@ export interface CandidateBox {
     by: MemoryApproval, options: MemoryMutationOptions): Promise<MemoryEntry>;
   discard(ref: ExactRef<"memory-candidate">, options: MemoryMutationOptions): Promise<ScopedCandidate>;
   expire(ref: ExactRef<"memory-candidate">, options: MemoryMutationOptions): Promise<ScopedCandidate>;
-  /** Stops future writes from the reserved decision; historical submission may remain unknown. */
-  reconcileDecision(ref: ExactRef<"memory-candidate">, options: MemoryMutationOptions): Promise<CandidateDecisionReceipt>;
   purge(ref: ExactRef<"memory-candidate">, options: MemoryPurgeOptions): Promise<void>;
 }
 
@@ -96,6 +91,42 @@ function settlementChange(row: StoredCandidate, requested: MemoryChange, entry: 
 export interface CandidateBoxOwner {
   bind(access?: MemoryAccess): CandidateBox;
   previewPurge(input: MemoryPurgePreviewInput, access: MemoryAccess): Promise<MemoryPurgePreviewPage>;
+}
+
+/** A closing decision wins over an unfinished accept/promote reserved by any Runtime: seal its formal target first. */
+async function sealReservedDecision(records: CandidateRecords, access: MemoryAccess, row: StoredCandidate,
+  options: { readonly operationId: string; readonly signal?: AbortSignal }, guard: () => Promise<void | (() => void)>): Promise<void> {
+  if (row.state !== "pending" || row.decision === undefined) return;
+  let decision: { entryId?: unknown; expectedVersion?: unknown; meta?: MemoryMeta; change?: MemoryChange };
+  try { decision = JSON.parse(row.decision.input) as typeof decision; }
+  catch { throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate decision cannot be read."); }
+  const update = typeof decision.entryId === "string" && Number.isSafeInteger(decision.expectedVersion);
+  await records.input.memory.sealDecision(access, { scope: row.scope, owner: row.owner, candidateId: row.id,
+    shortId: row.creation !== undefined, meta: (update ? decision.change?.meta : decision.meta) ?? row.meta,
+    target: update ? { kind: "update", entryId: decision.entryId as string, expectedVersion: decision.expectedVersion as number } : { kind: "create" },
+    operationId: options.operationId, guard, ...(options.signal === undefined ? {} : { signal: options.signal }) });
+}
+
+/** Return an uncommitted reservation to plain pending, CASed on its original storage version only. */
+async function releaseReservation(records: CandidateRecords, row: StoredCandidate, guard: () => Promise<void | (() => void)>, reservedAt: number): Promise<void> {
+  const { decision: _released, ...pending } = row;
+  try { await records.save({ ...pending, version: row.version + 1 }, guard, undefined, reservedAt); }
+  // 释放只准 CAS 原占用；别的进程已完成/释放时重读，不用新 at 覆盖。
+  catch { await records.load(mintRef("memory-candidate", row.id)); }
+}
+
+/**
+ * The formal writer calls this only right before a NEW commit (never on an idempotent replay). A resumed policy
+ * promotion re-runs the registered App policy there, so a crash plus a policy change cannot commit a stale approval.
+ */
+function commitGuard(beforeNewCommit: (formal?: MemoryAccessRequest) => Promise<() => void>, resumedPromotion: CandidatePromotion | undefined) {
+  // A policy that now holds or refuses fails before any dispatch: the caller releases the reservation.
+  let declined = false;
+  const guard = resumedPromotion === undefined ? beforeNewCommit : async (formal?: MemoryAccessRequest): Promise<() => void> => {
+    try { await resumedPromotion.approve(); } catch (error) { declined = true; throw error; }
+    return beforeNewCommit(formal);
+  };
+  return { guard, declined: () => declined };
 }
 
 class CandidateView implements CandidateBox {
@@ -146,20 +177,18 @@ class CandidateView implements CandidateBox {
   promotionFor(row: StoredCandidate, by: MemoryApproval, options: MemoryMutationOptions,
     desired: import("./promotion.js").MemoryPromotionRequest["desired"], guards: ReturnType<CandidateView["decisionGuards"]>): CandidatePromotion | undefined {
     if (by.by !== "policy") return undefined;
-    return new CandidatePromotion({ appId: this.records.input.appId, ...(this.records.input.promotion === undefined ? {} : { latch: this.records.input.promotion }),
+    return new CandidatePromotion({ appId: this.records.input.appId, ...(this.records.input.promotion === undefined ? {} : { policy: this.records.input.promotion }),
       access: this.access, sources: this.sources, row, by, options, desired,
-      guard: async (formal) => { await guards.reconcile(); return guards.beforeNewCommit(formal); } });
+      guard: async () => { await guards.reconcile(); return guards.beforeNewCommit(); } });
   }
   async finishPromotion(promotion: CandidatePromotion | undefined, row: StoredCandidate, entry: MemoryEntry,
     state: "accepted" | "promoted", reconcile: () => Promise<void | (() => void)>): Promise<MemoryEntry> {
-    if (promotion !== undefined) await promotion.record(entry, () => this.records.input.memory.checkCandidateEntry(entry, this.access,
-      { action: "promote", target: memoryAccessTarget({ ...view(row), meta: entry.meta }), before: memoryAccessTarget(view(row)) }));
-    try { return await this.records.finish(row, entry, state, reconcile); }
-    catch (error) { if (promotion !== undefined) throw promotion.pending(entry); throw error; }
+    const finished = await this.records.finish(row, entry, state, reconcile);
+    promotion?.notify(finished);
+    return finished;
   }
   settle = async (row: StoredCandidate, text: string, approvedBy: MemoryApproval,
     options: MemoryMutationOptions, change: { readonly origin?: string; readonly meta?: MemoryMeta }): Promise<MemoryEntry> => {
-    if (row.state === "cancelled") throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate decision was cancelled.");
     const state = approvedBy.by === "person" ? "accepted" : "promoted";
     const { approvedBy: _ignored, ...meta } = change.meta ?? row.meta;
     const action = approvedBy.by === "person" ? "accept" : "promote";
@@ -182,10 +211,18 @@ class CandidateView implements CandidateBox {
       await this.records.input.memory.checkWrite(write, this.access, action, creationId);
       await promotion?.approve();
     }
+    const resumed = row.decision !== undefined && row.state === "pending";
     row = await this.records.reserve(row, { state, ...content }, options, guards.reserve);
+    const fence = commitGuard(guards.beforeNewCommit, resumed ? promotion : undefined), reservedAt = this.records.at(row);
     // An existing reservation still reconciles through the one formal writer.
-    const entry = await this.records.input.memory.bind(this.access, action, { beforeNewCommit: promotion === undefined ? guards.beforeNewCommit : (formal, transition) => promotion.prepare(formal, transition),
-      ...(creationId === undefined ? {} : { creationId }) }).write(write);
+    let entry: MemoryEntry;
+    try {
+      entry = await this.records.input.memory.bind(this.access, action, { beforeNewCommit: fence.guard,
+        ...(creationId === undefined ? {} : { creationId }) }).write(write);
+    } catch (error) {
+      if (fence.declined()) await releaseReservation(this.records, row, guards.reserve, reservedAt);
+      throw error;
+    }
     if (entry.version !== 1 && row.state === "pending") {
       throw createPrologueError("STORAGE_CONFLICT", "That memory changed before its candidate could be settled.");
     }
@@ -197,12 +234,19 @@ class CandidateView implements CandidateBox {
     options = snapshotMemoryContent(options, this.access.contentLimits, { signal: true });
     assertMemoryMutation(options);
     return this.records.enqueue(async () => {
-      let row = await this.records.load(ref);
+      const row = await this.records.load(ref);
       const guard = this.guardFor(row, "delete");
-      row = await this.records.reserve(row, { state }, options, guard);
+      await guard();
+      // Closing is idempotent by state; a pending, even half-decided, candidate closes directly. Its formal target is
+      // sealed first, so a late commit cannot land; a formal entry already committed stays for the App to decide.
       if (row.state === state) return view(row);
+      if (row.state !== "pending") throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate is no longer pending.");
+      if (row.version !== options.expectedVersion) throw createPrologueError("STORAGE_CONFLICT", "That candidate changed since it was observed.");
       checkMemoryCancellation(options.signal);
-      const next = { ...row, state, version: row.version + 1, settledAtMs: await this.records.clock() };
+      await sealReservedDecision(this.records, this.access, row, options, guard);
+      checkMemoryCancellation(options.signal);
+      const { decision: _closed, ...body } = row;
+      const next = { ...body, state, version: row.version + 1, settledAtMs: await this.records.clock() };
       checkMemoryCancellation(options.signal);
       await this.records.save(next, guard, options.signal, this.records.at(row));
       return view(next);
@@ -291,7 +335,6 @@ class CandidateView implements CandidateBox {
       options = { ...options }; by = snapshotMemoryContent(by, this.access.contentLimits); target = { ...target, ref: targetRef, change: JSON.parse(stableStringify(target.change)) as MemoryChange };
       return this.records.enqueue(async () => {
         let row = await this.records.load(ref);
-        if (row.state === "cancelled") throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate decision was cancelled.");
         assertMemoryMeta({ approvedBy: by });
         if (row.replacement !== undefined) {
           await this.access.checkCommitted({ action: by.by === "person" ? "accept" : "promote",
@@ -326,22 +369,16 @@ class CandidateView implements CandidateBox {
             { ...options, expectedVersion: target.expectedVersion }, this.access, action);
           await promotion?.approve();
         }
+        const resumed = row.decision !== undefined && row.state === "pending";
         row = await this.records.reserve(row, { state, entryId: target.ref.id, expectedVersion: target.expectedVersion, change }, options, guards.reserve);
         const reservedAt = this.records.at(row);
         let updated: MemoryEntry;
+        const fence = commitGuard(guards.beforeNewCommit, resumed ? promotion : undefined);
         try {
-          updated = await this.records.input.memory.bind(this.access, action, { beforeNewCommit: promotion === undefined ? guards.beforeNewCommit : (formal, transition) => promotion.prepare(formal, transition) })
+          updated = await this.records.input.memory.bind(this.access, action, { beforeNewCommit: fence.guard })
             .update(target.ref, change, { ...options, expectedVersion: target.expectedVersion });
         } catch (error) {
-          if (row.state === "pending" && isUncommittedMemoryMutation(error)) {
-            const { decision: _ignored, ...pending } = row;
-            try {
-              await this.records.save({ ...pending, version: row.version + 1 }, guards.reserve, undefined, reservedAt);
-            } catch {
-              // 释放只准 CAS 原占用；别的进程已完成/释放时重读，不用新 at 覆盖。
-              await this.records.load(ref);
-            }
-          }
+          if (row.state === "pending" && (isUncommittedMemoryMutation(error) || fence.declined())) await releaseReservation(this.records, row, guards.reserve, reservedAt);
           throw error;
         }
         return this.finishPromotion(promotion, row, updated, state, guards.reconcile);
@@ -351,9 +388,6 @@ class CandidateView implements CandidateBox {
       const [ref, options] = args; return this.close(ref, "discarded", options); }
     async expire(...args: Parameters<CandidateBox["expire"]>): Promise<ScopedCandidate> {
       const [ref, options] = args; return this.close(ref, "expired", options); }
-    reconcileDecision(...args: Parameters<CandidateBox["reconcileDecision"]>): Promise<CandidateDecisionReceipt> {
-      return new CandidateReconciliation(this.records, this.access).reconcile(...args);
-    }
     async purge(...args: Parameters<CandidateBox["purge"]>): Promise<void> {
       let [ref, options] = args;
       this.access.assertManagement();
@@ -365,19 +399,23 @@ class CandidateView implements CandidateBox {
         this.access.assertManagement();
         assertMemoryPurge(options);
         const selected = await prepareSessionPurge(this.access, this.records.input.store, ref, options);
-        if (selected.cleared) return;
+        if (selected.absent) return;
         const row = await this.records.readForDeletion(ref, options.identity, options.signal);
         selected.assertCurrent();
         if (row === undefined) {
-          if (options.selection !== undefined) throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "The selected original is no longer inspectable.");
+          // A caller-named identity must hold the original; only an unnamed, already-gone candidate is idempotent.
+          if (options.identity !== undefined) {
+            const cleared = await this.records.input.store?.inspectIdentity?.(this.records.scopeOf(options.identity.scope, options.identity.owner), ref.id, 1);
+            if (cleared?.tombstoned !== true) throw createPrologueError("STORAGE_NOT_FOUND", "No original exists at that identity.");
+          }
           return;
         }
         if (row.version !== options.expectedVersion) throw createPrologueError("STORAGE_CONFLICT", "That candidate changed before purge.");
-        if (row.state === "pending" && row.decision !== undefined) throw createPrologueError("MEMORY_NOT_ACCEPTED", "That pending decision must be settled before purge.");
         const at = this.records.at(row), guard = options.selection === undefined ? this.guardFor(row, "delete")
           : () => selected.access.checkCurrent([{ action: "delete", target: memoryAccessTarget(view(row)), before: memoryAccessTarget(view(row)) }]);
         const current = await guard();
         checkMemoryCancellation(options.signal);
+        await sealReservedDecision(this.records, selected.access, row, options, guard);
         if (this.records.input.store !== undefined) await this.records.input.store.purge(this.records.scopeOf(row.scope, row.owner), row.id, 1,
           { expectedAt: at, retainIdentity: true, beforeCommit: guard, ...(options.signal === undefined ? {} : { signal: options.signal }) });
         else {

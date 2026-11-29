@@ -21,7 +21,7 @@ afterEach(async () => {
 });
 async function ready(root = mkdtempSync(join(tmpdir(), "prologue-append-id-"))) {
   if (!roots.includes(root)) roots.push(root);
-  const fixture = memoryFixture(APP.appId, [SHORT, CHARACTER, PROJECT, OTHER, UNREPRESENTABLE], ["save", "read", "manage-read", "delete"]);
+  const fixture = memoryFixture(APP.appId, [SHORT, CHARACTER, PROJECT, OTHER, UNREPRESENTABLE], ["write", "read"]);
   const host = createNodeHost({ storageRoot: root });
   const runtime = await createRuntime({ app: APP, host, config: fixture.config, memoryAuthority: fixture.memoryAuthority });
   runtimes.push(runtime);

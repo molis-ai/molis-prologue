@@ -1,8 +1,8 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createRuntime, type MemoryPromotionPreparation, type Runtime } from "../src/index.js";
+import { createRuntime, type Runtime } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 
@@ -23,8 +23,8 @@ afterEach(async () => {
 
 async function ready(dir = mkdtempSync(join(tmpdir(), "prologue-candidate-address-"))) {
   if (!dirs.includes(dir)) dirs.push(dir);
-  const fixture = memoryFixture(APP.appId, [LONG, SHORT], ["save", "propose", "accept", "promote", "read", "manage-read", "delete"]);
-  const journal = join(dir, "app-promotion.json"), host = createNodeHost({ storageRoot: join(dir, "sdk") });
+  const fixture = memoryFixture(APP.appId, [LONG, SHORT], ["write", "approve", "read"]);
+  const host = createNodeHost({ storageRoot: join(dir, "sdk") });
   const state = { writes: 0 };
   const commit = host.storage.commit.bind(host.storage);
   host.storage.commit = async request => { if (request.kind.endsWith("~memories")) state.writes += 1; return commit(request); };
@@ -33,17 +33,7 @@ async function ready(dir = mkdtempSync(join(tmpdir(), "prologue-candidate-addres
       ...fixture.config.memory.matrix.default, write: { approval: "person-or-policy" },
     } } } },
     memorySources: { resolve: async () => [SOURCE], check: async () => true },
-    memoryPromotion: { ...POLICY, decide: () => "promote", undo: {
-      prepare: async request => { const { signal: _signal, ...value } = request; writeFileSync(journal, JSON.stringify(value)); },
-      record: async request => {
-        const prepared = JSON.parse(readFileSync(journal, "utf8")) as MemoryPromotionPreparation;
-        expect(request.entry.ref).toEqual(prepared.after.ref);
-        expect(request.entry.version).toBe(prepared.after.version);
-        const { signal: _signal, entry, ...identity } = request;
-        const receipt = { ...identity, entry: { ref: entry.ref, version: entry.version }, changeId: "app-change-1" };
-        writeFileSync(journal + ".receipt", JSON.stringify(receipt)); return receipt;
-      },
-    } },
+    memoryPromotion: { ...POLICY, decide: () => "promote" },
   });
   runtimes.push(runtime);
   const propose = (owner = LONG, operationId = "draft-one") => runtime.memoryCandidates.propose({ ...owner, text: SOURCE.text,
@@ -99,19 +89,19 @@ describe("候选正式创建使用完整 Registry 地址约束", () => {
     expect(await reopened.runtime.memoryCandidates.get(candidate.ref)).toMatchObject({ state: "accepted", entry: entry!.ref });
   });
 
-  it("创建已提交的取消对账核完整短址身份，保留正式正文", async () => {
+  it("半途决定的候选可直接放弃并清除，已提交的正式正文保留", async () => {
     const first = await ready(), candidate = await first.propose(); loseAssociation(first);
     await expect(first.runtime.memoryCandidates.accept(candidate.ref, DECIDE)).rejects.toThrow("association unavailable");
     const [entry] = await first.runtime.memory.list(LONG);
     const reopened = await ready(first.dir); await reopened.runtime.memoryCandidates.hydrate([LONG]);
-    expect(await reopened.runtime.memoryCandidates.reconcileDecision(candidate.ref, CANCEL)).toMatchObject({ outcome: "closed",
-      futureCommit: "blocked", pastCommit: "committed", target: { ref: entry!.ref, observedVersion: 1, state: "present" } });
+    expect(await reopened.runtime.memoryCandidates.discard(candidate.ref, CANCEL)).toMatchObject({ state: "discarded", version: 2 });
     expect(reopened.state.writes).toBe(0);
     await reopened.runtime.memoryCandidates.purge(candidate.ref, { operationId: "purge", expectedVersion: 2 });
+    await reopened.runtime.memory.hydrate([LONG]);
     expect((await reopened.runtime.memory.get(entry!.ref))?.text).toBe(SOURCE.text);
   });
 
-  it.each(["accept", "cancel"] as const)("另一 Runtime 的 %s 先赢，迟到创建不能新增或复活", async winner => {
+  it("另一 Runtime 的 accept 先赢，迟到创建不能新增或复活", async () => {
     const first = await ready(), candidate = await first.propose(), second = await ready(first.dir);
     await second.runtime.memoryCandidates.hydrate([LONG]);
     const entered = deferred(), release = deferred(), commit = first.host.storage.commit.bind(first.host.storage);
@@ -119,20 +109,16 @@ describe("候选正式创建使用完整 Registry 地址约束", () => {
     const pending = first.runtime.memoryCandidates.accept(candidate.ref, DECIDE).catch((error: unknown) => error);
     await entered.promise;
     try {
-      if (winner === "accept") await second.runtime.memoryCandidates.accept(candidate.ref, DECIDE);
-      else expect(await second.runtime.memoryCandidates.reconcileDecision(candidate.ref, CANCEL)).toMatchObject({ outcome: "closed", pastCommit: "not-committed", futureCommit: "blocked" });
+      await second.runtime.memoryCandidates.accept(candidate.ref, DECIDE);
     } finally { release.resolve(); }
     const result = await pending;
-    if (winner === "cancel") expect(result).toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
     const reopened = await ready(first.dir); await reopened.runtime.memoryCandidates.hydrate([LONG]);
     const entries = await reopened.runtime.memory.list(LONG);
-    expect(entries).toHaveLength(winner === "accept" ? 1 : 0);
-    expect((await reopened.runtime.memoryCandidates.get(candidate.ref))?.state).toBe(winner === "accept" ? "accepted" : "cancelled");
-    if (winner === "accept") {
-      expect(result).toMatchObject({ code: "STORAGE_CONFLICT" });
-      expect(await reopened.runtime.memoryCandidates.accept(candidate.ref, DECIDE)).toEqual(entries[0]);
-      expect(reopened.state.writes).toBe(0);
-    }
+    expect(entries).toHaveLength(1);
+    expect((await reopened.runtime.memoryCandidates.get(candidate.ref))?.state).toBe("accepted");
+    expect(result).toMatchObject({ code: "STORAGE_CONFLICT" });
+    expect(await reopened.runtime.memoryCandidates.accept(candidate.ref, DECIDE)).toEqual(entries[0]);
+    expect(reopened.state.writes).toBe(0);
     expect((await reopened.runtime.store.list({ kind: "memories" })).records).toHaveLength(1);
   });
 

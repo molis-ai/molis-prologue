@@ -19,7 +19,7 @@ const runtimes = new Set<Runtime>();
 afterEach(async () => { vi.restoreAllMocks(); syncBuiltinESMExports(); for (const runtime of runtimes) await runtime.shutdown(); runtimes.clear(); });
 async function setup(memoryObservationCache?: { readonly maxEntries: number; readonly maxBytes: number }) {
   const root = mkdtempSync(join(tmpdir(), "prologue-indexed-memory-synthetic-"));
-  const fixture = memoryFixture(APP.appId, [OWNER, FOREIGN], ["save", "read", "manage-read", "delete", "propose", "accept"]);
+  const fixture = memoryFixture(APP.appId, [OWNER, FOREIGN], ["write", "read", "approve"]);
   const control = { grant: async (_requests: readonly MemoryAuthorizationRequest[]) => true,
     current: (_requests: readonly MemoryAuthorizationRequest[]): void => {},
     purge: async () => true };
@@ -185,7 +185,7 @@ describe("indexed public Memory: existing authorization, rounds, budget and cold
       const winner = await memory.list(OWNER);
       expect(winner[0]).toBe(canonical); expect(newest).toBeDefined(); expect(newest).not.toBe(proof);
     };
-    const memory = createMemoryStore({ newId: () => "unused", binding: memoryFixture(APP.appId, [OWNER, FOREIGN], ["read", "manage-read"]).binding,
+    const memory = createMemoryStore({ newId: () => "unused", binding: memoryFixture(APP.appId, [OWNER, FOREIGN], ["read"]).binding,
       store: { ...rows, observations: scope => {
         const reader = rows.observations!(scope);
         const wrap = (source: RegistryObservation<StoredMemory>): RegistryObservation<StoredMemory> => ({ ...source,
@@ -449,23 +449,6 @@ describe("indexed public Memory: existing authorization, rounds, budget and cold
     try { expect((await inspection.inspectMemory({ ref: a.ref, identity: OWNER })).state).toBe("cleared"); }
     finally { await inspection.close(); }
     await expect(verifyNodeStorageContents({ storageRoot: f.root, keyRoot: f.root, assertCurrent: () => {} })).resolves.toBeUndefined();
-  });
-
-  it("maintenance still rejects an empty or unselected page changed during final authorization", async () => {
-    for (const initial of [false, true]) {
-      const f = await setup(); let existing: MemoryEntry | undefined;
-      if (initial) existing = await write(f, "unselected");
-      let calls = 0;
-      f.control.purge = async () => {
-        if (++calls === 2) {
-          if (existing) await f.runtime.memory.update(existing.ref, { text: "changed" }, { expectedVersion: 1, operationId: "page-change" });
-          else await write(f, "inserted into empty page");
-        }
-        return true;
-      };
-      const view = f.runtime.bindMemory(f.options.memory.context);
-      await expect(view.verifyPurgeCoverage({ operationId: "coverage", knownScopes: [OWNER], limit: 1 })).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
-    }
   });
 
   it("unknown deletion seals cached absence and final grant; authorized reopen precedes cleared completion", async () => {

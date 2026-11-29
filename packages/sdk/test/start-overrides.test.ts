@@ -14,7 +14,7 @@ const MEMORY_POLICY = {
   },
   matrix: {
     default: {
-      actions: ["save", "propose", "accept", "read", "manage-read", "delete"] as const,
+      actions: ["write", "approve", "read"] as const,
       formation: [] as const,
       read: { modes: ["explicit", "task"] as const },
       write: { classes: { scenes: ["coding"] } },

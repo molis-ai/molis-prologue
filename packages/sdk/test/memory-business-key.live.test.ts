@@ -19,7 +19,7 @@ async function ready(options: { root?: string; modes?: readonly ("append" | "rej
   const root = options.root ?? mkdtempSync(join(tmpdir(), "prologue-memory-key-"));
   if (!roots.includes(root)) roots.push(root);
   const host = createNodeHost({ storageRoot: root });
-  const fixture = memoryFixture(APP.appId, [OWNER], ["save", "propose", "accept", "read", "manage-read", "delete"]);
+  const fixture = memoryFixture(APP.appId, [OWNER], ["write", "approve", "read"]);
   const policy = { ...fixture.config.memory, keyDomains: [KEY.domain, "assistant-toolchain"],
     matrix: { default: { ...fixture.config.memory.matrix.default, write: {
       keyDomains: [KEY.domain, "assistant-toolchain"], modes: options.modes ?? ["append", "reject", "replace"] as const,
@@ -243,7 +243,7 @@ describe("business-key conditional writes", () => {
   it("cancels in the final commit guard and keeps paused state across replacement", async () => {
     const abort = new AbortController(); let guards = 0;
     const { runtime, host } = await ready({ authorize: async (request) => {
-      if (request.action === "save" && request.target.version === 2 && ++guards === 2) abort.abort();
+      if (request.action === "write" && request.target.version === 2 && ++guards === 2) abort.abort();
       return true;
     } });
     const one = await runtime.memory.write(create());

@@ -1,4 +1,3 @@
-import type { MemoryPurgeCoverageInput } from "../../memory/core/index.js";
 import { assertReady } from "./runtime-support.js";
 import { assembleMemoryOwners } from "../../memory/core/index.js";
 /**
@@ -73,7 +72,7 @@ function assembleMemory(scope: MemoryDomainScope, lifecycle: ReturnType<typeof c
     throw createPrologueError("RUNTIME_OPTIONS_INVALID", "A memory extractor needs an extraction implementation.");
   }
   const extractor = suppliedExtractor === undefined ? undefined : Object.freeze({ extract: suppliedExtractor.extract.bind(suppliedExtractor) });
-  const { memoryOwner, candidateOwner, verifyPurgeCoverage } = assembleMemoryOwners({ appId: identity.app.appId, store, memory: {
+  const { memoryOwner, candidateOwner } = assembleMemoryOwners({ appId: identity.app.appId, store, memory: {
     ...(recaller === undefined ? {} : { recaller }),
     newId: domainId, now, monotonicNow: async () => (await input.host.readClock()).monotonicMs,
     ...(input.vectorRecall === undefined ? {} : { vector: input.vectorRecall }),
@@ -84,7 +83,7 @@ function assembleMemory(scope: MemoryDomainScope, lifecycle: ReturnType<typeof c
     ...(promotion === undefined ? {} : { promotion }),
     ...(input.memorySources === undefined ? {} : { sources: input.memorySources }),
   } });
-  const bind = (context: MemoryCallerContext | undefined, config: typeof runtimeConfig.memory) => {
+  const bind = (context: MemoryCallerContext | undefined, config: typeof runtimeConfig.memory, sessionLineage?: readonly string[]) => {
     const { modelOrigin: _modelOrigin, maxRevisionsPerEntry, ...policyConfig } = config;
     if (policyConfig.taxonomy === undefined && (policyConfig.version !== undefined || policyConfig.matrix !== undefined
       || policyConfig.budgets !== undefined || policyConfig.limits !== undefined || policyConfig.keyDomains !== undefined || policyConfig.formation !== undefined
@@ -95,14 +94,13 @@ function assembleMemory(scope: MemoryDomainScope, lifecycle: ReturnType<typeof c
       ...(policyConfig as MemoryPolicyConfig),
       limits: { maxRevisionsPerEntry, ...policyConfig.limits },
     }, {
-      appId: identity.app.appId, extractorAvailable: extractor !== undefined,
-      promotionAvailable: promotion !== undefined, undoAvailable: promotion !== undefined,
+      appId: identity.app.appId,
       recallAlgorithms: ["keyword", ...(input.vectorRecall === undefined ? [] : ["vector"]), ...(recaller === undefined ? [] : [recaller.algorithm])],
-      enforcedBudgets: ["budgetTokens", "maxItems", "maxChars", "maxScanned", "maxCandidates", "timeoutMs"],
     });
     const access = createMemoryAccess({
       appId: identity.app.appId, now, maxRevisionsPerEntry,
       ...(context === undefined ? {} : { context }),
+      ...(sessionLineage === undefined || sessionLineage.length === 0 ? {} : { sessionLineage }),
       ...(input.memoryAuthority === undefined ? {} : { authority: input.memoryAuthority }),
       ...(policy === undefined ? {} : { policy }),
       captureSession: lifecycle.capture,
@@ -121,11 +119,10 @@ function assembleMemory(scope: MemoryDomainScope, lifecycle: ReturnType<typeof c
       previewPurge: (request: MemoryPurgePreviewInput) => request !== null && typeof request === "object"
         && Object.getOwnPropertyDescriptor(request, "kind")?.value === "memory"
         ? memoryOwner.previewPurge(request, access) : candidateOwner.previewPurge(request, access),
-      verifyPurgeCoverage: (request: MemoryPurgeCoverageInput) => verifyPurgeCoverage(request, access),
     });
   };
-  const bindRunMemory = (context: MemoryCallerContext, config: typeof runtimeConfig.memory) => {
-    const { memory, access } = bind(context, config);
+  const bindRunMemory = (context: MemoryCallerContext, config: typeof runtimeConfig.memory, sessionLineage?: readonly string[]) => {
+    const { memory, access } = bind(context, config, sessionLineage);
     return Object.freeze({ memory,
       checkReads: (entries: Parameters<typeof memoryOwner.checkReads>[1]) => memoryOwner.checkReads(access, entries),
       captureReads: memoryOwner.captureReads,

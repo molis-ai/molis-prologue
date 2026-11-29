@@ -8,7 +8,7 @@ type ExactRef
 import { MemoryMutations } from "./memory-mutations.js";
 import { MemoryReads, type MemoryReadSnapshot } from "./memory-read.js";
 import { MemoryRecords } from "./memory-storage.js";
-import { MemoryDecisionReconciliation, type MemoryCandidateDecision, type MemoryDecisionProof } from "./memory-reconciliation.js";
+import { sealDecisionTarget, type MemoryDecisionTarget } from "./decision-seal.js";
 import { memoryDataFields, snapshotMemoryContent } from "./content.js";
 import { MemoryManagement, type MemoryPageQuery, type MemoryPage, type MemoryPreviewInput,
   type MemoryBatchPreview, type MemoryBatchResult } from "./management.js";
@@ -28,7 +28,7 @@ type MemoryBusinessKey,type MemoryAppendInput,type MemoryKeyCreateInput,type Mem
 } from "./memory-record.js";
 
 import { CLOSED_MEMORY_ACCESS,createMemoryAccess,memoryAccessTarget,type MemoryAccess,type MemoryAccessRequest,type MemoryAccessTarget,type MemoryAuthority,type MemoryCallerContext,type MemorySessionState } from "./access.js";
-import { compileMemoryPolicy,type MemoryPolicyConfig,type MemoryReadMode } from "./policy.js";
+import { compileMemoryPolicy,DEFAULT_MEMORY_MAX_KEYWORDS,type MemoryPolicyConfig,type MemoryReadMode } from "./policy.js";
 
 export interface MemoryReadOptions { readonly readMode?: MemoryReadMode }
 export interface MemoryHistoryOptions {
@@ -61,17 +61,21 @@ export interface MemoryContextItem {
   readonly origin: string;
 }
 
+/** Common English function words only; short technical words such as AI, UI, Go, TS, PR, DB and CI stay. */
+const KEYWORD_STOPWORDS = new Set(["an", "as", "at", "be", "by", "do", "if", "in", "is", "it", "me", "my", "no", "of", "on", "or", "so",
+  "to", "up", "us", "we", "and", "are", "but", "for", "the", "was", "you"]);
+
 /**
- * 从一段话切出召回关键词：英文、数字按词（三个字符起，小写），中日韩文字按相邻两字，单字的片段保留单字。
- * **确定性**：同一段话永远切出同一组词。
+ * 从一段话切出召回关键词：英文、数字按词（两个字符起，小写，只滤常见虚词），中日韩文字按相邻两字，单字的片段保留单字。
+ * 上限归 `config.memory.limits.maxKeywords`。**确定性**：同一段话永远切出同一组词。
  */
-export function memoryKeywords(text: string): readonly string[] {
-  const latin = text.toLowerCase().match(/[a-z0-9]{3,}/g) ?? [];
+export function memoryKeywords(text: string, maxKeywords = DEFAULT_MEMORY_MAX_KEYWORDS): readonly string[] {
+  const latin = (text.toLowerCase().match(/[a-z0-9]{2,}/g) ?? []).filter((word) => !KEYWORD_STOPWORDS.has(word));
   const cjk = [...text.matchAll(/[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]+/g)].flatMap((run) => {
     const chars = [...run[0]];
     return chars.length === 1 ? [chars[0]!] : chars.slice(0, -1).map((char, index) => char + chars[index + 1]!);
   });
-  return Object.freeze([...new Set([...latin, ...cjk])].slice(0, 60));
+  return Object.freeze([...new Set([...latin, ...cjk])].slice(0, Math.max(0, maxKeywords)));
 }
 
 /** 可选的向量后端。缺省策略使用关键词；显式 vector 未装配时不可用，不静默回退。 */
@@ -159,8 +163,9 @@ export interface MemoryStore {
 export interface MemoryStoreOwner {
   /** Canonical replacement identity for proposal authorization, without exposing its body. */
   candidateRequest(target: MemoryAccessTarget, replacement?: { readonly ref: ExactRef<"memory">; readonly expectedVersion: number }): Promise<MemoryAccessRequest>;
+  /** Seal an unfinished decision's formal target so a late commit from another Runtime cannot land. */
+  sealDecision(access: MemoryAccess, input: MemoryDecisionTarget): Promise<void>;
   previewPurge(input: MemoryPurgePreviewInput, access: MemoryAccess): Promise<MemoryPurgePreviewPage>;
-  reconcileCandidate(input: MemoryCandidateDecision, options: MemoryMutationOptions, access: MemoryAccess, candidate: MemoryAccessRequest): Promise<MemoryDecisionProof>;
   /** Synchronous final fence over this owner's already-observed canonical versions. */
   assertCurrent(entries: readonly { readonly id: string; readonly version: number }[]): void;
   checkReads(access: MemoryAccess, entries: readonly { readonly ref: ExactRef<"memory">; readonly version: number; readonly readMode: MemoryReadMode }[]): Promise<() => void>;
@@ -169,7 +174,6 @@ export interface MemoryStoreOwner {
   contextItems(access: MemoryAccess, entries: Parameters<MemoryStoreOwner["checkReads"]>[1], budgetChars: number): Promise<readonly MemoryContextItem[]>;
   checkWrite(input: MemoryInput, access: MemoryAccess, action: "accept" | "promote", creationId?: string): Promise<void>;
   checkUpdate(ref: ExactRef<"memory">, change: MemoryChange, options: MemoryMutationOptions, access: MemoryAccess, action: "accept" | "promote"): Promise<void>;
-  checkCandidateEntry(entry: MemoryEntry, access: MemoryAccess, candidate: MemoryAccessRequest): Promise<void>;
   bind(access?: MemoryAccess, action?: "accept" | "promote", candidate?: { readonly beforeNewCommit: (request: MemoryAccessRequest, transition: { readonly before?: MemoryEntry; readonly after: MemoryEntry }) => Promise<void | (() => void)>; readonly creationId?: string }): MemoryStore;
 }
 
@@ -191,7 +195,7 @@ export interface MemoryStoreInput {
 export function createMemoryStore(input: MemoryStoreInput & { readonly binding?: MemoryStandaloneBinding }): MemoryStore {
   const binding = input.binding;
   const policy = binding?.policy === undefined ? undefined : compileMemoryPolicy(binding.policy, {
-    appId: binding.appId, recallAlgorithms: ["keyword", ...(input.vector === undefined ? [] : ["vector"]), ...(input.recaller === undefined ? [] : [input.recaller.algorithm])], enforcedBudgets: ["maxItems", "maxChars", "maxScanned", "maxCandidates", "timeoutMs"],
+    appId: binding.appId, recallAlgorithms: ["keyword", ...(input.vector === undefined ? [] : ["vector"]), ...(input.recaller === undefined ? [] : [input.recaller.algorithm])],
   });
   const { policy: _policy, ...identity } = binding ?? {};
   const access = binding === undefined ? CLOSED_MEMORY_ACCESS : createMemoryAccess({ ...identity, appId: binding.appId,
@@ -203,6 +207,7 @@ export function createMemoryStoreOwner(input: MemoryStoreInput): MemoryStoreOwne
   const recaller = freezeMemoryRecaller(input.recaller);
   const records = new MemoryRecords({ ...input, ...(recaller === undefined ? {} : { recaller }) });
   return {
+    sealDecision: (access, input) => sealDecisionTarget(records, access, input),
     candidateRequest: async (target, replacement) => {
       if (replacement === undefined) return { action: "propose", target };
       const { held } = await records.readScoped(replacement.ref, target);
@@ -216,21 +221,11 @@ export function createMemoryStoreOwner(input: MemoryStoreInput): MemoryStoreOwne
       const value = await decodeMemoryRow(row, scope);
       return { value, target: memoryAccessTarget(restoreMemoryEntry(value), value.deletedIdentity) };
     }).run(request, records.enqueueCreation),
-    reconcileCandidate: (request, options, access, candidate) => new MemoryDecisionReconciliation(records, access).reconcile(request, options, candidate),
     assertCurrent: records.assertCurrent,
     checkReads: (access, entries) => new MemoryReads(records, access).checkReads(entries),
     captureReads: (entries) => new MemoryReads(records, CLOSED_MEMORY_ACCESS).captureReads(entries),
     refreshReads: (access, snapshots, signal) => new MemoryReads(records, access).refreshReads(snapshots, signal),
     contextItems: (access, entries, budgetChars) => new MemoryReads(records, access).contextItems(entries, budgetChars),
-    checkCandidateEntry: async (entry, access, candidate) => {
-      const current = await records.reread(entry.ref);
-      if (current === undefined || current.entry.version !== entry.version || current.entry.tombstoned) {
-        throw createPrologueError("STORAGE_CONFLICT", "That promoted memory changed before its history was reconciled.");
-      }
-      await access.checkCandidateCommitted({ action: "promote", target: memoryAccessTarget(current.entry),
-        ...(current.entry.key === undefined ? {} : { writeMode: "replace" }) }, candidate);
-      records.assertCurrent([{ id: current.entry.ref.id, version: current.entry.version }]);
-    },
     checkWrite: (request, access, action, creationId) => new MemoryMutations(records, access, action, creationId === undefined ? undefined : { creationId, beforeNewCommit: async () => undefined }).checkWrite(request),
     checkUpdate: (ref, change, options, access, action) => new MemoryMutations(records, access, action).checkUpdate(ref, change, options),
     bind(access = CLOSED_MEMORY_ACCESS, action, candidate): MemoryStore {
@@ -298,4 +293,3 @@ export function createMemoryStoreOwner(input: MemoryStoreInput): MemoryStoreOwne
   } };
 }
 
-export type { MemoryPromotionLatch } from "./promotion.js";

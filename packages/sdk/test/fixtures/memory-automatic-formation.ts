@@ -19,7 +19,7 @@ export function memoryFixture(
     async authorizeManagement(request) {
       return { allowed: request.appId === appId && request.context.currentScene === "coding"
         && request.context.purpose === "management" && request.context.consumer === "test-person"
-        && request.filter.namespace === undefined && actions.includes("manage-read")
+        && request.filter.namespace === undefined && actions.includes("read")
         && scopes.some((scope) => scope.scope === request.scope && scope.owner === request.owner) };
     },
     async authorizeRecall(request) {
