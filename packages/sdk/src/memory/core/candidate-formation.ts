@@ -49,40 +49,60 @@ function extractionUsage(value: unknown): MemoryExtractionUsage | undefined {
 }
 
 type PreparedDraft = { readonly slotId: string; readonly input: Parameters<CandidateBox["propose"]>[0] };
-function prepareDrafts(value: unknown, input: MemoryFormationInput, materials: readonly MemorySourceSnapshot[], access: MemoryAccess): readonly PreparedDraft[] {
-  const drafts = snapshotMemoryContent(value, access.contentLimits) as readonly MemoryExtractionDraft[];
-  if (!Array.isArray(drafts) || drafts.length > access.formationLimits.maxDrafts) invalid();
+type RejectedDraft = { readonly slotId: string; readonly code: string };
+/** Whitespace, width and quote-style differences do not make a quote unsupported. */
+const quoteForm = (value: string): string => value.normalize("NFKC")
+  .replace(/[‘’]/g, "'").replace(/[“”]/g, "\"").replace(/\s+/g, " ").trim();
+
+function prepareDraft(draft: MemoryExtractionDraft, input: MemoryFormationInput, materials: readonly MemorySourceSnapshot[], access: MemoryAccess): PreparedDraft {
+  plain(draft, ["slotId", "text", "evidence", "appliesWhen", "suggestedBasis"]);
+  const slot = input.slots!.find((one) => one.id === draft.slotId)!;
+  if (!text(draft.text) || draft.text.length > access.formationLimits.maxDraftChars
+    || !Array.isArray(draft.evidence) || draft.evidence.length === 0 || draft.evidence.length > MEMORY_META_LIMITS.maxEvidence) invalid();
+  assertCandidateIntent(draft);
+  if (draft.appliesWhen !== undefined) {
+    plain(draft.appliesWhen, ["task"]);
+    if (!text(draft.appliesWhen.task) || (slot.meta.appliesWhen?.task !== undefined && slot.meta.appliesWhen.task !== draft.appliesWhen.task)) invalid();
+  }
+  const sources = new Map<string, MemorySourceSnapshot>();
+  for (const evidence of draft.evidence) {
+    plain(evidence, ["source", "quote"]); assertMemorySourceRefs([evidence.source]);
+    const source = materials.find((one) => one.eventId === evidence.source.eventId && one.version === evidence.source.version);
+    if (source === undefined || !text(evidence.quote) || evidence.quote.length > MEMORY_META_LIMITS.maxEvidenceText
+      || !quoteForm(source.text).includes(quoteForm(evidence.quote))) invalid();
+    sources.set(source.eventId, source);
+  }
+  const ordered = [...sources.values()];
+  const meta = { ...slot.meta, ...(draft.appliesWhen === undefined ? {} : { appliesWhen: { ...slot.meta.appliesWhen, ...draft.appliesWhen } }),
+    evidence: draft.evidence.map((one: MemoryExtractionDraft["evidence"][number]) => ({ kind: "source-quote", text: one.quote,
+    // The full event/version remains in this candidate's sources; this bounded ref names its position.
+    ref: `source:${ordered.findIndex((source) => source.eventId === one.source.eventId)}` })) };
+  assertMemoryMeta(meta);
+  const prepared = { scope: slot.scope, owner: slot.owner, origin: slot.origin, text: draft.text, meta,
+    sources: ordered.map(({ eventId, version }) => ({ eventId, version })),
+    ...(slot.replacement === undefined ? {} : { replacement: slot.replacement }),
+    ...(draft.suggestedBasis === undefined ? {} : { suggestedBasis: draft.suggestedBasis }) };
+  snapshotMemoryContent(prepared, access.contentLimits);
+  return { slotId: slot.id, input: prepared };
+}
+
+/**
+ * Each draft is checked on its own: one malformed, unsupported or secret-bearing draft is rejected
+ * without discarding its valid siblings. Every rejected draft is a visible item: a duplicate keeps its declared
+ * slot ID, an undeclared one is named by its position (`#<index>`) so model text never enters diagnostics.
+ */
+function prepareDrafts(value: unknown, input: MemoryFormationInput, materials: readonly MemorySourceSnapshot[], access: MemoryAccess): readonly (PreparedDraft | RejectedDraft)[] {
+  if (!Array.isArray(value)) invalid();
   const used = new Set<string>();
-  return drafts.map((draft) => {
-    plain(draft, ["slotId", "text", "evidence", "appliesWhen", "suggestedBasis"]);
-    const slot = input.slots!.find((one) => one.id === draft.slotId);
-    if (slot === undefined || used.has(draft.slotId) || !text(draft.text) || draft.text.length > access.formationLimits.maxDraftChars
-      || !Array.isArray(draft.evidence) || draft.evidence.length === 0 || draft.evidence.length > MEMORY_META_LIMITS.maxEvidence) invalid();
-    used.add(draft.slotId);
-    assertCandidateIntent(draft);
-    if (draft.appliesWhen !== undefined) {
-      plain(draft.appliesWhen, ["task"]);
-      if (!text(draft.appliesWhen.task) || (slot.meta.appliesWhen?.task !== undefined && slot.meta.appliesWhen.task !== draft.appliesWhen.task)) invalid();
-    }
-    const sources = new Map<string, MemorySourceSnapshot>();
-    for (const evidence of draft.evidence) {
-      plain(evidence, ["source", "quote"]); assertMemorySourceRefs([evidence.source]);
-      const source = materials.find((one) => one.eventId === evidence.source.eventId && one.version === evidence.source.version);
-      if (source === undefined || !text(evidence.quote) || evidence.quote.length > MEMORY_META_LIMITS.maxEvidenceText || !source.text.includes(evidence.quote)) invalid();
-      sources.set(source.eventId, source);
-    }
-    const ordered = [...sources.values()];
-    const meta = { ...slot.meta, ...(draft.appliesWhen === undefined ? {} : { appliesWhen: { ...slot.meta.appliesWhen, ...draft.appliesWhen } }),
-      evidence: draft.evidence.map((one: MemoryExtractionDraft["evidence"][number]) => ({ kind: "source-quote", text: one.quote,
-      // The full event/version remains in this candidate's sources; this bounded ref names its position.
-      ref: `source:${ordered.findIndex((source) => source.eventId === one.source.eventId)}` })) };
-    assertMemoryMeta(meta);
-    const prepared = { scope: slot.scope, owner: slot.owner, origin: slot.origin, text: draft.text, meta,
-      sources: ordered.map(({ eventId, version }) => ({ eventId, version })),
-      ...(slot.replacement === undefined ? {} : { replacement: slot.replacement }),
-      ...(draft.suggestedBasis === undefined ? {} : { suggestedBasis: draft.suggestedBasis }) };
-    snapshotMemoryContent(prepared, access.contentLimits);
-    return { slotId: slot.id, input: prepared };
+  return value.map((draft: unknown, index): PreparedDraft | RejectedDraft => {
+    const slotId = (draft as { slotId?: unknown } | null)?.slotId;
+    const declared = typeof slotId === "string" && input.slots!.some((one) => one.id === slotId) ? slotId : undefined;
+    if (declared === undefined) return { slotId: `#${index}`, code: "MEMORY_NOT_ACCEPTED" };
+    if (used.has(declared)) return { slotId: declared, code: "MEMORY_NOT_ACCEPTED" };
+    used.add(declared);
+    if (index >= access.formationLimits.maxDrafts) return { slotId: declared, code: "MEMORY_NOT_ACCEPTED" };
+    try { return prepareDraft(snapshotMemoryContent(draft, access.contentLimits) as MemoryExtractionDraft, input, materials, access); }
+    catch (error) { return { slotId: declared, code: errorCode(error) }; }
   });
 }
 
@@ -106,9 +126,17 @@ export class CandidateFormation {
       throw createPrologueError("MEMORY_SCOPE_DENIED", "That formation trigger is not authorized for every destination.");
     }
   };
+  /**
+   * Originals are resolved once per distinct destination (same scope/owner/class share one answer) and must agree:
+   * the extractor sees one material set, so different answers for different destinations refuse the formation.
+   */
   private materials = async (input: MemoryFormationInput, targets: readonly MemoryAccessRequest[], window: RecallWindow): Promise<readonly MemorySourceSnapshot[]> => {
+    const seen = new Set<string>();
     let fixed: readonly MemorySourceSnapshot[] | undefined;
     for (const request of targets) {
+      const key = stableStringify([request.target.scope, request.target.owner, request.target.namespace, request.target.kind, request.target.classification, request.target.sessionRef]);
+      if (seen.has(key)) continue;
+      seen.add(key);
       const current = await window.run(() => this.sources.materials(request.target, input.sources!, window.signal));
       if (current.reduce((sum, source) => sum + source.text.length, 0) > this.access.formationLimits.maxSourceChars) invalid();
       if (fixed !== undefined && stableStringify(fixed) !== stableStringify(current)) invalid();
@@ -148,19 +176,11 @@ export class CandidateFormation {
       // Read provider-reported use even when a later draft/content check rejects the batch.
       const output = snapshotMemoryContent(raw, this.access.contentLimits, { scanSecrets: false });
       plain(output, ["drafts", "usage"]); usage = extractionUsage(output.usage);
-      let drafts: readonly PreparedDraft[];
-      try { drafts = prepareDrafts(output.drafts, input, materials, this.access); }
-      catch (error) {
-        // Validation precedes every business write. Only caller-declared slot IDs enter diagnostics.
-        if (Array.isArray(output.drafts)) for (const slot of input.slots!) {
-          if (output.drafts.some((one) => one !== null && typeof one === "object" && one.slotId === slot.id)) {
-            items.push({ slotId: slot.id, outcome: "rejected", code: errorCode(error) });
-          }
-        }
-        throw error;
-      }
+      const drafts = prepareDrafts(output.drafts, input, materials, this.access);
+      for (const draft of drafts) if ("code" in draft) items.push({ slotId: draft.slotId, outcome: "rejected", code: draft.code });
       const proposals = new CandidateProposals(this.records, this.access, this.sources);
       for (const draft of drafts) {
+        if ("code" in draft) continue;
         window.assertOpen();
         try {
           const proposal = await window.run(() => proposals.proposeResult(draft.input, {
@@ -173,6 +193,8 @@ export class CandidateFormation {
           throw error;
         }
       }
+      const rejected = drafts.find((draft): draft is RejectedDraft => "code" in draft);
+      if (rejected !== undefined) return result(items.some((one) => one.candidate !== undefined) ? "partial" : "failed", rejected.code);
       return result("completed");
     } catch (error) {
       const terminal = window.stopped ?? (items.some((one) => one.candidate !== undefined) ? "partial"

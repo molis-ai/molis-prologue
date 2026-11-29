@@ -20,7 +20,7 @@ afterEach(async () => {
 async function ready() {
   const root = mkdtempSync(join(tmpdir(), "prologue-list-scopes-"));
   roots.push(root);
-  const fixture = memoryFixture(APP.appId, [USER, PROJECT, OTHER], ["save", "read"]);
+  const fixture = memoryFixture(APP.appId, [USER, PROJECT, OTHER], ["write", "read"]);
   const runtime = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }), config: fixture.config, memoryAuthority: fixture.memoryAuthority });
   runtimes.push(runtime);
   return runtime;
@@ -39,6 +39,8 @@ describe("complete granted collection reads", () => {
     expect(listed.map((one) => one.ref.id)).toEqual([user.ref.id, project.ref.id]);
     expect(listed.map((one) => one.text)).toEqual(["keep the user note", "keep the project note"]);
     expect(await view.listScopes({ scopes: [] })).toEqual([]);
+    // Recall over no scopes is "nothing to look at", not an invalid query.
+    expect(await view.recall({ receiptId: "empty", scopes: [] })).toMatchObject({ outcome: "none", hits: [] });
   });
 
   it("drops an entry whose scope is not granted, and refuses an invalid shape or resident mode", async () => {

@@ -17,11 +17,8 @@ export function recoveryPurgeAuthority(supplied: MemoryAuthority,
   };
   const guard = (request: MemoryPurgeInspectionAuthorizationRequest) => {
     current();
-    if (request.purpose === "owner-coverage") for (const scope of request.knownScopes) own(scope);
-    else {
-      if (!fixed.has(stableStringify(request.selection))) throw denied();
-      if (request.purpose === "session-purge") own(request.identity);
-    }
+    if (!fixed.has(stableStringify(request.selection))) throw denied();
+    if (request.purpose === "session-purge") own(request.identity);
   };
   const authorize = supplied.authorizePurgeInspection?.bind(supplied);
   const check = supplied.assertPurgeInspectionCurrent?.bind(supplied);

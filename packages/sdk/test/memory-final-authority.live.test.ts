@@ -19,7 +19,7 @@ const waitingCall = (consumer: string): WaitingCall => ({ consumer, authorized: 
 async function ready(options: { root?: string; legacy?: boolean; current?: MemoryAuthority["assertCurrent"] } = {}) {
   const root = options.root ?? mkdtempSync(join(tmpdir(), "prologue-memory-final-authority-"));
   if (!roots.includes(root)) roots.push(root);
-  const fixture = memoryFixture(APP.appId, [OWNER], ["save", "propose", "accept", "read", "manage-read", "delete"]);
+  const fixture = memoryFixture(APP.appId, [OWNER], ["write", "approve", "read"]);
   const allowed = new Set(["alpha", "beta", "test-person"]), calls = new AsyncLocalStorage<WaitingCall>();
   const blockedKinds = new Set<string>();
   const permitted = (request: MemoryAuthorizationRequest) => allowed.has(request.context.consumer)
@@ -120,7 +120,7 @@ describe("same-request current authority at the final Memory boundary", () => {
   });
 
   it("also invokes the current authority for a store without persistence", async () => {
-    const fixture = memoryFixture(APP.appId, [OWNER], ["save", "read", "manage-read"]);
+    const fixture = memoryFixture(APP.appId, [OWNER], ["write", "read"]);
     const store = createMemoryStore({ newId: () => "no-store", binding: { ...fixture.binding, authority: {
       ...fixture.memoryAuthority, assertCurrent: () => { throw Object.assign(new Error("revoked"), { code: "MEMORY_SCOPE_DENIED" }); },
     } } });

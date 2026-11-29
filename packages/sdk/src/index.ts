@@ -838,15 +838,14 @@ export type {
 export { assertMemoryMeta, createMemoryStore, DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY, MEMORY_META_LIMITS, MEMORY_ROW_SHAPE, memoryKeywords } from "./memory/api/index.js";
 export type {
   CandidateBox,
-  CandidateDecisionReceipt,
   MemorySourceRef,
   MemorySourceIdentity,
   MemorySourceSnapshot,
   MemorySourceRequest,
   MemorySourcePort,
   CandidateRowStore,
-  MemoryPromotionLatch,
-  MemoryPromotionIdentity, MemoryPromotionRequest, MemoryPromotionPreparation, MemoryPromotionApplied, MemoryPromotionReceipt, MemoryPromotionPendingError,
+  MemoryPromotionPolicy,
+  MemoryPromotionIdentity, MemoryPromotionRequest, MemoryPromoted,
   MemoryApproval,
   MemoryEntry,
   MemoryInput,
@@ -874,6 +873,7 @@ export type {
   MemorySessionState,
   MemoryPreset,
   MemoryPolicyAction,
+  MemoryOperation,
   MemoryReadMode,
   MemoryFormationTrigger,
   MemoryRetentionMode,
@@ -1304,4 +1304,4 @@ export { DEFAULT_MEMORY_FORMATION_LIMITS, type MemoryExtractor, type MemoryForma
 
 export type { MemoryPurgePreviewInput, MemoryScopedPurgePreviewInput, MemoryPurgePreviewItem, MemoryPurgePreviewPage } from "./memory/api/index.js";
 
-export type { MemoryPurgeCoverageInput, MemoryPurgeCoveragePage, MemorySessionPurgeSelection, MemorySessionPurgePreviewInput, MemoryPurgeInspection, MemoryPurgeInspectionAuthorizationRequest } from "./memory/api/index.js";
+export type { MemorySessionPurgeSelection, MemorySessionPurgePreviewInput, MemoryPurgeInspection, MemoryPurgeInspectionAuthorizationRequest } from "./memory/api/index.js";

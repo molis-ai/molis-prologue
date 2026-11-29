@@ -28,7 +28,7 @@ function bytes(root: string) {
 }
 async function ready() {
   const root = directory(), host = createNodeHost({ storageRoot: root });
-  const fixture = memoryFixture(APP.appId, [OWNER, OTHER], ["save", "propose", "accept", "read", "manage-read", "delete"]);
+  const fixture = memoryFixture(APP.appId, [OWNER, OTHER], ["write", "approve", "read"]);
   const authority: MemoryAuthority = { ...fixture.memoryAuthority, authorizeAdoption: async request => request.appId === APP.appId
     && request.scopes.every(one => [OWNER, OTHER].some(allowed => one.scope === allowed.scope && one.owner === allowed.owner)) };
   const runtime = await createRuntime({ app: APP, host, config: fixture.config, memoryAuthority: authority });
@@ -320,7 +320,7 @@ describe("offline recovery inspection through public Node entry points", () => {
     expect((await source.sessionTerminations({})).items[0]?.phase).toBe("cleaning"); expect(bytes(f.root)).toEqual(before);
   });
 
-  it("rejects an actual unfinished candidate decision without repairing it", async () => {
+  it("inspects an unfinished candidate decision as a present original without repairing it", async () => {
     const f = await ready(), candidate = await f.runtime.memoryCandidates.propose({ ...OWNER, text: "Candidate", origin: "person" }, { expectedVersion: 0, operationId: "propose" });
     const commit = f.host.storage.commit.bind(f.host.storage);
     f.host.storage.commit = async request => {
@@ -329,8 +329,8 @@ describe("offline recovery inspection through public Node entry points", () => {
     };
     await expect(f.runtime.memoryCandidates.accept(candidate.ref, { expectedVersion: 1, operationId: "accept" })).rejects.toThrow("candidate completion failure");
     f.host.storage.commit = commit; await f.stop(); const before = bytes(f.root), source = await open(f.options);
-    await expect(source.inspectMemory({ ref: candidate.ref, identity: OWNER })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
-    expect(await source.previewMemoryPurge({ kind: "memory-candidate", ...OWNER })).toMatchObject({ outcome: "partial", items: [], exhausted: true });
+    expect(await source.inspectMemory({ ref: candidate.ref, identity: OWNER })).toMatchObject({ state: "present" });
+    expect(await source.previewMemoryPurge({ kind: "memory-candidate", ...OWNER })).toMatchObject({ outcome: "completed", items: [{ ref: candidate.ref }], exhausted: true });
     expect(bytes(f.root)).toEqual(before);
   });
 
@@ -350,9 +350,9 @@ describe("offline recovery inspection through public Node entry points", () => {
     const f = await ready(), entry = await f.runtime.memory.write({ ...OWNER, text: "Original", origin: "person" }); await f.stop();
     let sawDelete = false, revoked = false;
     const authority: MemoryAuthority = { ...f.options.memory.authority,
-      authorize: async requests => { if (requests.some(request => request.action === "delete")) { sawDelete = true; return mode !== "denied"; } return true; },
+      authorize: async requests => { if (requests.some(request => request.action === "write")) { sawDelete = true; return mode !== "denied"; } return true; },
       authorizeManagement: async () => { if (sawDelete) revoked = true; return { allowed: true }; },
-      assertCurrent: requests => { if (revoked && requests.some(request => request.action === "delete"))
+      assertCurrent: requests => { if (revoked && requests.some(request => request.action === "write"))
         throw createPrologueError("MEMORY_SCOPE_DENIED", "The original grant was revoked."); },
     };
     const before = bytes(f.root), source = await open({ ...f.options, memory: { ...f.options.memory, authority } });

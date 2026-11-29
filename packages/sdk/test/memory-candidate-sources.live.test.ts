@@ -58,7 +58,7 @@ async function ready(options: { dir?: string; owners?: (typeof OWNER)[]; sources
   const dir = options.dir ?? mkdtempSync(join(tmpdir(), "prologue-source-candidate-"));
   if (!directories.includes(dir)) directories.push(dir);
   const original = sourceOwner(dir), host = createNodeHost({ storageRoot: join(dir, "store") });
-  const fixture = memoryFixture(APP.appId, options.owners ?? [OWNER], ["save", "propose", "accept", "read", "manage-read", "delete"]);
+  const fixture = memoryFixture(APP.appId, options.owners ?? [OWNER], ["write", "approve", "read"]);
   const runtime = await createRuntime({ app: APP, host, config: fixture.config, memoryAuthority: fixture.memoryAuthority,
     ...(options.sources === "none" ? {} : { memorySources: options.sources?.(original.port) ?? original.port }) });
   runtimes.push(runtime);

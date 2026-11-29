@@ -47,7 +47,7 @@ async function fixture(loop?: AgentLoop) {
   try {
     await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", resolve); });
     const address = server.address(); if (address === null || typeof address === "string") throw new Error("Missing loopback endpoint");
-    const configured = memoryFixture(APP.appId, [OWNER], ["read", "save", "manage-read", "delete"]);
+    const configured = memoryFixture(APP.appId, [OWNER], ["read", "write"]);
     const open = async () => {
       const instance = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: join(home, "store") }),
         preset: "local-agent", network: { model: true, loopback: true }, config: configured.config,

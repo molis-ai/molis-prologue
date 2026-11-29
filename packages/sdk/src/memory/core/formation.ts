@@ -23,7 +23,7 @@ export interface MemoryFormationLimits {
   readonly timeoutMs: number;
 }
 export const DEFAULT_MEMORY_FORMATION_LIMITS: MemoryFormationLimits = Object.freeze({
-  maxSources: 32, maxSlots: 64, maxDrafts: 3, maxSourceChars: 32768, maxDraftChars: 1000, timeoutMs: 120000,
+  maxSources: 32, maxSlots: 64, maxDrafts: 16, maxSourceChars: 32768, maxDraftChars: 1000, timeoutMs: 120000,
 });
 export interface MemoryFormationInput {
   readonly operationId: string;
