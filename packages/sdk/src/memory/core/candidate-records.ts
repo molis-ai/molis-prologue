@@ -11,16 +11,6 @@ import type { ScopedCandidate } from "./candidates.js";
 export const CANDIDATE_ROW_SHAPE = 1;
 const ROW_VERSION = MEMORY_REGISTRY_VERSION;
 
-export interface CandidateDecisionReceipt {
-  readonly outcome: "closed" | "needs-reconcile";
-  readonly candidate: { readonly ref: ExactRef<"memory-candidate">; readonly version: number };
-  readonly operationId: string;
-  readonly decisionOperationId: string;
-  readonly futureCommit: "blocked" | "unknown";
-  readonly pastCommit: "committed" | "not-committed" | "unknown";
-  readonly target: { readonly ref: ExactRef<"memory">; readonly observedVersion?: number; readonly state: "present" | "cleared" | "unknown" };
-}
-
 export interface StoredCandidate {
   readonly id: string;
   readonly version: number;
@@ -37,8 +27,6 @@ export interface StoredCandidate {
   readonly entryVersion?: number;
   /** 同一次决定的原始条件；占用不会改变公开版本。 */
   readonly decision?: { readonly input: string; readonly operationId: string; readonly expectedVersion: number };
-  /** Terminal cancellation has no copy of the original decision body. */
-  readonly resolution?: { readonly expectedVersion: number; readonly receipt: CandidateDecisionReceipt };
   readonly creation?: { readonly operationId: string; readonly input: string };
   readonly sources?: readonly MemorySourceIdentity[];
   readonly replacement?: NonNullable<ScopedCandidate["replacement"]>;
@@ -103,7 +91,7 @@ export async function decodeCandidateRow(stored: MemoryStoredRow, expected: { re
     || typeof raw.id !== "string" || raw.id !== stored.id || raw.scope !== expected.scope || raw.owner !== expected.owner
     || (expected.id !== undefined && raw.id !== expected.id) || typeof raw.text !== "string" || typeof raw.origin !== "string"
     || !Array.isArray(raw.tags) || raw.tags.some((tag) => typeof tag !== "string") || !Number.isSafeInteger(version) || version! < 1
-    || !["pending", "accepted", "promoted", "discarded", "expired", "cancelled"].includes(raw.state)
+    || !["pending", "accepted", "promoted", "discarded", "expired", "cancelled"].includes(raw.state as string)
     || !Number.isFinite(raw.createdAtMs) || (raw.settledAtMs !== undefined && !Number.isFinite(raw.settledAtMs))
     || (raw.entryId !== undefined && typeof raw.entryId !== "string")
     || (raw.entryVersion !== undefined && (!Number.isSafeInteger(raw.entryVersion) || raw.entryVersion < 1))) {
@@ -114,7 +102,6 @@ export async function decodeCandidateRow(stored: MemoryStoredRow, expected: { re
   if ((raw.replacement !== undefined || raw.suggestedBasis !== undefined) && raw.creation === undefined) {
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate shape cannot carry a formation intent.");
   }
-  if (raw.resolution !== undefined || raw.state === "cancelled") assertCandidateResolution(raw);
   if (raw.decision !== undefined && (typeof raw.decision?.input !== "string" || typeof raw.decision.operationId !== "string"
     || !raw.decision.operationId.trim() || !Number.isSafeInteger(raw.decision.expectedVersion) || raw.decision.expectedVersion < 1)) {
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate decision cannot be resumed by this writer.");
@@ -151,7 +138,9 @@ export async function decodeCandidateRow(stored: MemoryStoredRow, expected: { re
       throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate source identity no longer matches its creation.");
     }
   }
-  return { ...raw, version: version! };
+  // A retired cancellation closed the candidate; it reads as discarded and keeps no receipt.
+  const { resolution: _retired, ...current } = raw as StoredCandidate & { readonly resolution?: unknown };
+  return { ...current, version: version!, ...((raw.state as string) === "cancelled" ? { state: "discarded" as const } : {}) };
 }
 
 export function assertCandidateDecision(row: StoredCandidate, decision: unknown, options: MemoryMutationOptions): string {
@@ -163,32 +152,10 @@ export function assertCandidateDecision(row: StoredCandidate, decision: unknown,
       throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate has already started a different decision.");
     }
   } else {
-    if (row.version !== options.expectedVersion) throw createPrologueError("STORAGE_CONFLICT", "That candidate changed since it was observed.");
     if (row.state !== "pending") throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate is no longer pending.");
+    if (row.version !== options.expectedVersion) throw createPrologueError("STORAGE_CONFLICT", "That candidate changed since it was observed.");
   }
   return canonical;
-}
-
-function assertCandidateResolution(row: StoredCandidate): void {
-  const resolution = row.resolution, receipt = resolution?.receipt;
-  const keys = (value: unknown, allowed: readonly string[]): boolean => value !== null && typeof value === "object" && !Array.isArray(value)
-    && Object.keys(value).every((key) => allowed.includes(key));
-  if (row.state !== "cancelled" || row.decision !== undefined || resolution === undefined || receipt === undefined
-    || !keys(resolution, ["expectedVersion", "receipt"]) || !keys(receipt, ["outcome", "candidate", "operationId", "decisionOperationId", "futureCommit", "pastCommit", "target"])
-    || !keys(receipt.candidate, ["ref", "version"]) || !keys(receipt.target, ["ref", "observedVersion", "state"])
-    || !keys(receipt.candidate.ref, ["kind", "id", "revision"]) || !keys(receipt.target.ref, ["kind", "id", "revision"])
-    || !Number.isSafeInteger(resolution.expectedVersion) || resolution.expectedVersion < 1 || resolution.expectedVersion + 1 !== row.version
-    || receipt.outcome !== "closed" || receipt.futureCommit !== "blocked"
-    || !["committed", "not-committed", "unknown"].includes(receipt.pastCommit)
-    || typeof receipt.operationId !== "string" || !receipt.operationId.trim()
-    || typeof receipt.decisionOperationId !== "string" || !receipt.decisionOperationId.trim()
-    || receipt.candidate?.ref?.kind !== "memory-candidate" || receipt.candidate.ref.id !== row.id
-    || receipt.candidate.ref.revision !== 1 || receipt.candidate.version !== row.version
-    || receipt.target?.ref?.kind !== "memory" || typeof receipt.target.ref.id !== "string" || receipt.target.ref.revision !== 1
-    || !["present", "cleared", "unknown"].includes(receipt.target.state)
-    || (receipt.target.observedVersion !== undefined && (!Number.isSafeInteger(receipt.target.observedVersion) || receipt.target.observedVersion < 1))) {
-    throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate cancellation receipt does not match its identity.");
-  }
 }
 
 export interface CandidateBoxInput {
@@ -257,7 +224,7 @@ export class CandidateRecords {
     }
     return row;
   };
-  /** Explicit deletion alone can inspect old terminal reservations; ordinary reads stay strict. */
+  /** Explicit deletion reads any persisted candidate, including an unfinished decision, at its known location. */
   readForDeletion = async (ref: ExactRef<"memory-candidate">, identity?: { readonly scope: MemoryScope; readonly owner: string },
     signal?: AbortSignal): Promise<StoredCandidate | undefined> => {
     const known = this.held.get(ref.id), location = identity ?? known;
@@ -274,9 +241,6 @@ export class CandidateRecords {
       this.held.delete(ref.id); this.versions.delete(ref.id); return undefined;
     }
     const decoded = await decodeCandidateRow(stored, { ...location, id: ref.id, appId: this.input.appId });
-    if (decoded.state === "pending" && decoded.decision !== undefined) {
-      throw createPrologueError("MEMORY_NOT_ACCEPTED", "That unfinished candidate decision must be reconciled before deletion.");
-    }
     if ((this.versions.get(ref.id) ?? 0) > stored.at || (this.held.get(ref.id)?.version ?? 0) > decoded.version) {
       throw createPrologueError("STORAGE_CONFLICT", "That candidate changed while its persisted value was being read.");
     }

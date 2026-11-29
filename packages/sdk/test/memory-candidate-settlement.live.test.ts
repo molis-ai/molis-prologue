@@ -113,7 +113,7 @@ describe("候选决定与正式记忆的持久关联", () => {
     expect((await runtime.memoryCandidates.get(candidate.ref))?.state).toBe("accepted");
   });
 
-  it("跨 Runtime：接受已开始但正式记录还在提交，丢弃/过期不能插入覆盖", async () => {
+  it("跨 Runtime：接受已开始时另一端可直接放弃候选；已写的正式记录留给 App 决定", async () => {
     const first = await ready();
     const candidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "Use pnpm", origin: "conversation" }, { expectedVersion: 0, operationId: "propose-118" });
     const second = await ready(first.dir);
@@ -130,15 +130,14 @@ describe("候选决定与正式记忆的持久关联", () => {
     const accepting = first.runtime.memoryCandidates.accept(candidate.ref, { expectedVersion: 1, operationId: "accept" });
     try {
       await writing;
-      await expect(second.runtime.memoryCandidates.discard(candidate.ref, { expectedVersion: 1, operationId: "discard" })).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
-      await expect(second.runtime.memoryCandidates.expire(candidate.ref, { expectedVersion: 1, operationId: "expire" })).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+      expect(await second.runtime.memoryCandidates.discard(candidate.ref, { expectedVersion: 1, operationId: "discard" })).toMatchObject({ state: "discarded", version: 2 });
     } finally {
       release();
-      await accepting;
     }
+    await expect(accepting).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
     await second.runtime.memoryCandidates.hydrate([OWNER]);
     await second.runtime.memory.hydrate([OWNER]);
-    expect((await second.runtime.memoryCandidates.get(candidate.ref))?.state).toBe("accepted");
+    expect((await second.runtime.memoryCandidates.get(candidate.ref))?.state).toBe("discarded");
     expect((await second.runtime.memory.list(OWNER))).toHaveLength(1);
   });
 
@@ -411,7 +410,7 @@ describe("候选决定与正式记忆的持久关联", () => {
     await reopened.runtime.memoryCandidates.discard(candidate.ref, { expectedVersion: 2, operationId: "discard" });
   });
 
-  it.each([false, true])("占用后目标被删除：逻辑墓碑可证明未提交，物理清除保留未知（purge=%s）", async (purge) => {
+  it.each([false, true])("占用后目标被删除：半途决定的候选仍可直接放弃（purge=%s）", async (purge) => {
     const first = await ready();
     const entry = await first.runtime.memory.write({ ...OWNER, text: "original", origin: "conversation", meta: { namespace: "private" } });
     const candidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "correction", origin: "conversation", meta: { namespace: "private" } }, { expectedVersion: 0, operationId: "propose-417" });
@@ -440,8 +439,8 @@ describe("候选决定与正式记忆的持久关联", () => {
     expect((await reopened.runtime.memory.list(OWNER))).toEqual([]);
     if (purge) {
       expect((await reopened.runtime.memoryCandidates.get(candidate.ref))).toMatchObject({ state: "pending", version: 1 });
-      await expect(reopened.runtime.memoryCandidates.discard(candidate.ref, { expectedVersion: 1, operationId: "discard" }))
-        .rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+      expect(await reopened.runtime.memoryCandidates.discard(candidate.ref, { expectedVersion: 1, operationId: "discard" }))
+        .toMatchObject({ state: "discarded", version: 2 });
     } else {
       expect((await reopened.runtime.memoryCandidates.get(candidate.ref))).toMatchObject({ state: "pending", version: 2 });
       await reopened.runtime.memoryCandidates.discard(candidate.ref, { expectedVersion: 2, operationId: "discard" });
@@ -452,7 +451,7 @@ describe("候选决定与正式记忆的持久关联", () => {
     }
   });
 
-  it("正式提交后又被后续修改且回执丢失，不能把历史未知误判为未提交", async () => {
+  it("正式提交后又被后续修改且回执丢失：重试冲突，候选可直接放弃", async () => {
     const first = await ready();
     const entry = await first.runtime.memory.write({ ...OWNER, text: "original", origin: "conversation" });
     const candidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "correction", origin: "conversation" }, { expectedVersion: 0, operationId: "propose-458" });
@@ -478,9 +477,9 @@ describe("候选决定与正式记忆的持久关联", () => {
     expect((await reopened.runtime.memoryCandidates.get(candidate.ref))).toMatchObject({ state: "pending", version: 1 });
     await expect(reopened.runtime.memoryCandidates.settleInto(candidate.ref, target, { by: "person" }, options))
       .rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
-    await expect(reopened.runtime.memoryCandidates.discard(candidate.ref, { expectedVersion: 1, operationId: "discard" }))
-      .rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
-    expect((await reopened.runtime.memoryCandidates.get(candidate.ref))).toMatchObject({ state: "pending", version: 1 });
+    expect(await reopened.runtime.memoryCandidates.discard(candidate.ref, { expectedVersion: 1, operationId: "discard" }))
+      .toMatchObject({ state: "discarded", version: 2 });
+    expect((await reopened.runtime.memory.get(entry.ref))).toMatchObject({ text: "later edit", version: 3 });
   });
 
   it("未知候选 shape 不得读取或批准，也不产生正式记忆", async () => {
@@ -498,7 +497,7 @@ describe("候选决定与正式记忆的持久关联", () => {
     expect((await first.runtime.store.list({ kind: "memories" })).records).toEqual([]);
   });
 
-  it("候选占用回执迟到，不能把本owner已读取的完成决定降回pending", async () => {
+  it("放弃回执迟到时另一 Runtime 的同一放弃幂等，不降回 pending", async () => {
     const first = await ready();
     const candidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "Candidate", origin: "person" }, { expectedVersion: 0, operationId: "propose-503" });
     let entered!: () => void, release!: () => void, armed = true;
@@ -519,7 +518,7 @@ describe("候选决定与正式记忆的持久关联", () => {
     await second.runtime.memoryCandidates.discard(candidate.ref, options);
     expect(await first.runtime.memoryCandidates.get(candidate.ref)).toMatchObject({ state: "discarded", version: 2 });
     release();
-    expect(await observed).toMatchObject({ error: { code: "STORAGE_CONFLICT" } });
+    expect(await observed).toMatchObject({ value: { state: "discarded", version: 2 } });
     expect(await first.runtime.memoryCandidates.get(candidate.ref)).toMatchObject({ state: "discarded", version: 2 });
   });
 

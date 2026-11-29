@@ -8,7 +8,6 @@ type ExactRef
 import { MemoryMutations } from "./memory-mutations.js";
 import { MemoryReads, type MemoryReadSnapshot } from "./memory-read.js";
 import { MemoryRecords } from "./memory-storage.js";
-import { MemoryDecisionReconciliation, type MemoryCandidateDecision, type MemoryDecisionProof } from "./memory-reconciliation.js";
 import { memoryDataFields, snapshotMemoryContent } from "./content.js";
 import { MemoryManagement, type MemoryPageQuery, type MemoryPage, type MemoryPreviewInput,
   type MemoryBatchPreview, type MemoryBatchResult } from "./management.js";
@@ -164,7 +163,6 @@ export interface MemoryStoreOwner {
   /** Canonical replacement identity for proposal authorization, without exposing its body. */
   candidateRequest(target: MemoryAccessTarget, replacement?: { readonly ref: ExactRef<"memory">; readonly expectedVersion: number }): Promise<MemoryAccessRequest>;
   previewPurge(input: MemoryPurgePreviewInput, access: MemoryAccess): Promise<MemoryPurgePreviewPage>;
-  reconcileCandidate(input: MemoryCandidateDecision, options: MemoryMutationOptions, access: MemoryAccess, candidate: MemoryAccessRequest): Promise<MemoryDecisionProof>;
   /** Synchronous final fence over this owner's already-observed canonical versions. */
   assertCurrent(entries: readonly { readonly id: string; readonly version: number }[]): void;
   checkReads(access: MemoryAccess, entries: readonly { readonly ref: ExactRef<"memory">; readonly version: number; readonly readMode: MemoryReadMode }[]): Promise<() => void>;
@@ -220,7 +218,6 @@ export function createMemoryStoreOwner(input: MemoryStoreInput): MemoryStoreOwne
       const value = await decodeMemoryRow(row, scope);
       return { value, target: memoryAccessTarget(restoreMemoryEntry(value), value.deletedIdentity) };
     }).run(request, records.enqueueCreation),
-    reconcileCandidate: (request, options, access, candidate) => new MemoryDecisionReconciliation(records, access).reconcile(request, options, candidate),
     assertCurrent: records.assertCurrent,
     checkReads: (access, entries) => new MemoryReads(records, access).checkReads(entries),
     captureReads: (entries) => new MemoryReads(records, CLOSED_MEMORY_ACCESS).captureReads(entries),

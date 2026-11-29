@@ -869,7 +869,6 @@ export type {
 export { assertMemoryMeta, createMemoryStore, DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY, MEMORY_META_LIMITS, MEMORY_ROW_SHAPE, memoryKeywords } from "./memory/api/index.js";
 export type {
   CandidateBox,
-  CandidateDecisionReceipt,
   MemorySourceRef,
   MemorySourceIdentity,
   MemorySourceSnapshot,

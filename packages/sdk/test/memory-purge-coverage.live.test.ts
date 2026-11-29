@@ -260,7 +260,8 @@ describe("exact Session purge and metadata owner coverage", () => {
     expect((await coverage(f.view)).every(page => page.status === "covered")).toBe(true);
     const page = await f.view.previewPurge({ kind: "memory-candidate", selection: selected });
     expect(page).toMatchObject({ outcome: "partial", items: [], issues: [{ code: "STORAGE_RECONCILE_REQUIRED" }] });
-    await expect(f.view.candidates.purge(candidate.ref, { selection: selected, identity: CHARACTER, expectedVersion: 2, operationId: "child" })).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+    // A half-made decision no longer blocks deletion of its candidate.
+    await expect(f.view.candidates.purge(candidate.ref, { selection: selected, identity: CHARACTER, expectedVersion: 1, operationId: "child" })).resolves.toBeUndefined();
   });
 
   it("rejects thenable current permission before scanning", async () => {

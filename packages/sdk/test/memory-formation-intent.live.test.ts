@@ -236,10 +236,9 @@ describe("形成候选的持久决定意图", () => {
     release.resolve(); expect(await observed).toMatchObject({ code: { source: "MEMORY_NOT_ACCEPTED", permission: "MEMORY_SCOPE_DENIED", cancel: "CANCELLED" }[reason] });
     a.state.grant = true;
     expect((await a.runtime.memory.get(before.ref))?.text).toBe("Use npm");
-    const closed = await a.runtime.memoryCandidates.reconcileDecision(candidate.ref, { expectedVersion: 1, operationId: "cancel-decision" });
-    expect(closed).toMatchObject({ outcome: "closed", futureCommit: "blocked" });
-    expect(await a.runtime.memoryCandidates.get(candidate.ref)).toMatchObject({ state: "cancelled", text: candidate.text, replacement, suggestedBasis: "explicit" });
-    await a.runtime.memoryCandidates.purge(candidate.ref, { expectedVersion: closed.candidate.version, operationId: "purge" });
+    const closed = await a.runtime.memoryCandidates.discard(candidate.ref, { expectedVersion: 1, operationId: "cancel-decision" });
+    expect(closed).toMatchObject({ state: "discarded", text: candidate.text, replacement, suggestedBasis: "explicit" });
+    await a.runtime.memoryCandidates.purge(candidate.ref, { expectedVersion: closed.version, operationId: "purge" });
     const b = await ready({ dir: a.dir }); expect(await b.runtime.memoryCandidates.list(OWNER)).toEqual([]);
     expect((await b.runtime.memory.list(OWNER))[0]!.text).toBe("Use npm");
   });

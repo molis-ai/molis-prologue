@@ -14,9 +14,6 @@ import { CandidatePromotion } from "./promotion.js";
 import { CandidateFormation } from "./candidate-formation.js";
 import type { MemoryFormationInput, MemoryFormationResult } from "./formation.js";
 import { CandidateProposals } from "./candidate-proposals.js";
-import { CandidateReconciliation } from "./candidate-reconciliation.js";
-import type { CandidateDecisionReceipt } from "./candidate-records.js";
-export type { CandidateDecisionReceipt } from "./candidate-records.js";
 import { CandidateSources, type MemorySourceIdentity, type MemorySourceRef } from "./candidate-sources.js";
 export type { StoredCandidate, CandidateRowStore } from "./candidate-records.js";
 
@@ -32,7 +29,7 @@ export interface ScopedCandidate {
   readonly origin: string;
   readonly tags: readonly string[];
   readonly meta: MemoryMeta;
-  readonly state: "pending" | "accepted" | "promoted" | "discarded" | "expired" | "cancelled";
+  readonly state: "pending" | "accepted" | "promoted" | "discarded" | "expired";
   readonly createdAtMs: number;
   readonly settledAtMs?: number;
   readonly entry?: ExactRef<"memory">;
@@ -61,8 +58,6 @@ export interface CandidateBox {
     by: MemoryApproval, options: MemoryMutationOptions): Promise<MemoryEntry>;
   discard(ref: ExactRef<"memory-candidate">, options: MemoryMutationOptions): Promise<ScopedCandidate>;
   expire(ref: ExactRef<"memory-candidate">, options: MemoryMutationOptions): Promise<ScopedCandidate>;
-  /** Stops future writes from the reserved decision; historical submission may remain unknown. */
-  reconcileDecision(ref: ExactRef<"memory-candidate">, options: MemoryMutationOptions): Promise<CandidateDecisionReceipt>;
   purge(ref: ExactRef<"memory-candidate">, options: MemoryPurgeOptions): Promise<void>;
 }
 
@@ -159,7 +154,6 @@ class CandidateView implements CandidateBox {
   }
   settle = async (row: StoredCandidate, text: string, approvedBy: MemoryApproval,
     options: MemoryMutationOptions, change: { readonly origin?: string; readonly meta?: MemoryMeta }): Promise<MemoryEntry> => {
-    if (row.state === "cancelled") throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate decision was cancelled.");
     const state = approvedBy.by === "person" ? "accepted" : "promoted";
     const { approvedBy: _ignored, ...meta } = change.meta ?? row.meta;
     const action = approvedBy.by === "person" ? "accept" : "promote";
@@ -197,12 +191,17 @@ class CandidateView implements CandidateBox {
     options = snapshotMemoryContent(options, this.access.contentLimits, { signal: true });
     assertMemoryMutation(options);
     return this.records.enqueue(async () => {
-      let row = await this.records.load(ref);
+      const row = await this.records.load(ref);
       const guard = this.guardFor(row, "delete");
-      row = await this.records.reserve(row, { state }, options, guard);
+      await guard();
+      // Closing is idempotent by state; a pending, even half-decided, candidate closes directly.
+      // A formal entry that an unfinished decision may already have written stays for the App to decide.
       if (row.state === state) return view(row);
+      if (row.state !== "pending") throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate is no longer pending.");
+      if (row.version !== options.expectedVersion) throw createPrologueError("STORAGE_CONFLICT", "That candidate changed since it was observed.");
       checkMemoryCancellation(options.signal);
-      const next = { ...row, state, version: row.version + 1, settledAtMs: await this.records.clock() };
+      const { decision: _closed, ...body } = row;
+      const next = { ...body, state, version: row.version + 1, settledAtMs: await this.records.clock() };
       checkMemoryCancellation(options.signal);
       await this.records.save(next, guard, options.signal, this.records.at(row));
       return view(next);
@@ -291,7 +290,6 @@ class CandidateView implements CandidateBox {
       options = { ...options }; by = snapshotMemoryContent(by, this.access.contentLimits); target = { ...target, ref: targetRef, change: JSON.parse(stableStringify(target.change)) as MemoryChange };
       return this.records.enqueue(async () => {
         let row = await this.records.load(ref);
-        if (row.state === "cancelled") throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate decision was cancelled.");
         assertMemoryMeta({ approvedBy: by });
         if (row.replacement !== undefined) {
           await this.access.checkCommitted({ action: by.by === "person" ? "accept" : "promote",
@@ -351,9 +349,6 @@ class CandidateView implements CandidateBox {
       const [ref, options] = args; return this.close(ref, "discarded", options); }
     async expire(...args: Parameters<CandidateBox["expire"]>): Promise<ScopedCandidate> {
       const [ref, options] = args; return this.close(ref, "expired", options); }
-    reconcileDecision(...args: Parameters<CandidateBox["reconcileDecision"]>): Promise<CandidateDecisionReceipt> {
-      return new CandidateReconciliation(this.records, this.access).reconcile(...args);
-    }
     async purge(...args: Parameters<CandidateBox["purge"]>): Promise<void> {
       let [ref, options] = args;
       this.access.assertManagement();
@@ -373,7 +368,6 @@ class CandidateView implements CandidateBox {
           return;
         }
         if (row.version !== options.expectedVersion) throw createPrologueError("STORAGE_CONFLICT", "That candidate changed before purge.");
-        if (row.state === "pending" && row.decision !== undefined) throw createPrologueError("MEMORY_NOT_ACCEPTED", "That pending decision must be settled before purge.");
         const at = this.records.at(row), guard = options.selection === undefined ? this.guardFor(row, "delete")
           : () => selected.access.checkCurrent([{ action: "delete", target: memoryAccessTarget(view(row)), before: memoryAccessTarget(view(row)) }]);
         const current = await guard();

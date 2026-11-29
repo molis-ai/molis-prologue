@@ -402,14 +402,14 @@ async function checkInstalledCandidateReconciliation() {
     const candidate = await one.memoryCandidates.propose(input, creation);
     await assert.rejects(one.memoryCandidates.accept(candidate.ref,
       { expectedVersion: 1, operationId: 'installed-decision-accept' }), { code: 'MEMORY_NOT_ACCEPTED' });
+    // A half-made decision closes directly; discarding is idempotent across a restart.
     const cancel = { expectedVersion: 1, operationId: 'installed-decision-cancel' };
-    const receipt = await one.memoryCandidates.reconcileDecision(candidate.ref, cancel);
-    assert.equal(receipt.outcome, 'closed'); assert.equal(receipt.futureCommit, 'blocked');
-    assert.equal(receipt.pastCommit, 'not-committed'); assert.equal(receipt.target.state, 'cleared');
+    const discarded = await one.memoryCandidates.discard(candidate.ref, cancel);
+    assert.equal(discarded.state, 'discarded');
     await one.shutdown(); one = await reopen();
     await one.memoryCandidates.hydrate([owner]);
-    assert.deepEqual(await one.memoryCandidates.reconcileDecision(candidate.ref, cancel), receipt);
-    await one.memoryCandidates.purge(candidate.ref, { expectedVersion: receipt.candidate.version, operationId: 'installed-decision-purge' });
+    assert.deepEqual(await one.memoryCandidates.discard(candidate.ref, cancel), discarded);
+    await one.memoryCandidates.purge(candidate.ref, { expectedVersion: discarded.version, operationId: 'installed-decision-purge' });
     current = true;
     await assert.rejects(one.memoryCandidates.propose(input, creation), { code: 'STORAGE_CONFLICT' });
     assert.deepEqual(await one.memory.list(owner), []);

@@ -51,7 +51,6 @@ export {
 } from "./export.js";
 export {
   type CandidateBox,
-  type CandidateDecisionReceipt,
   type CandidateRowStore,
   type ScopedCandidate,
   type StoredCandidate,

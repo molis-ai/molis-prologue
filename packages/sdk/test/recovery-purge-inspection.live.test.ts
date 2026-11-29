@@ -112,9 +112,10 @@ describe("cold canonical Session selection and independent metadata coverage", (
     expect(await source.previewMemoryPurge({ kind: "memory-candidate", selection: f.selected }))
       .toMatchObject({ outcome: "partial", items: [], issues: [{ code: "STORAGE_RECONCILE_REQUIRED" }] });
     const maintenance = await writer(f.options);
-    await expect(maintenance.purgeMemory({ ref: entry.ref, identity: OWNER, expectedVersion: 2, operationId: "child", selection: f.selected }))
-      .rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
-    expect(bytes(f.root)).toEqual(before);
+    // A half-made decision no longer blocks deletion of its candidate.
+    await expect(maintenance.purgeMemory({ ref: entry.ref, identity: OWNER, expectedVersion: 1, operationId: "child", selection: f.selected }))
+      .resolves.toMatchObject({ storageFiles: expect.any(Array) });
+    expect(bytes(f.root)).not.toEqual(before);
   });
 
   it("intersects fixed selections and scopes even when the supplied authority allows everything", async () => {
