@@ -35,7 +35,7 @@ createRuntime({ preset, disable })
 
 - `RuntimePreset`：`model-only`（默认）/ `typed-function` / `local-agent`。
 - `AssembledModules` 与 `assertAssembled`：未装配的域入口抛 `RUNTIME_MODULE_UNAVAILABLE`，外部副作用为零。
-- `HARD_BOUNDARIES` 闭集（副作用单链、等人、Host 强制、单一写主人、系统工具闭集）+ `disable` 入口。点到就抛 `RUNTIME_HARD_BOUNDARY_LOCKED`，且**在握手之前**——所以 Host 一条命令都没发。
+- `HARD_BOUNDARIES` 闭集（副作用单链、等人、Host 强制、单一写主人）：拿它当槽名装配当场失败。（原先还有系统工具闭集和一个 `disable` 入口、错误码 `RUNTIME_HARD_BOUNDARY_LOCKED`；113-7 `PL-06` 删掉了——系统工具名单是可装配清单，`disable` 对别的名字什么也不做。）
 - `ShutdownReceipt { cancelled, reconcileRequired }`：先封口再排空。已派出的算对账，不记成「干净取消」。
 
 ## 不包含
@@ -53,7 +53,7 @@ createRuntime({ preset, disable })
 ## 行为
 
 - **正常**：默认预设创建成功，只调模型走得通；`local-agent` 下 Agent 入口才有。
-- **失败**：预设不认识 → `RUNTIME_OPTIONS_INVALID`；点硬边界 → `RUNTIME_HARD_BOUNDARY_LOCKED`（Host 命令为零）；未装配的域入口 → `RUNTIME_MODULE_UNAVAILABLE`；封口后 → `RUNTIME_NOT_READY`。
+- **失败**：预设不认识 → `RUNTIME_OPTIONS_INVALID`（Host 命令为零）；拿硬边界当槽名 → `RUNTIME_OPTIONS_INVALID`；未装配的域入口 → `RUNTIME_MODULE_UNAVAILABLE`；封口后 → `RUNTIME_NOT_READY`。
 - **关闭**：尚未派出 → 取消并计入 `cancelled`；已派出 → 计入 `reconcileRequired`；已终态 → 两项都不计。
 
 ## 验证

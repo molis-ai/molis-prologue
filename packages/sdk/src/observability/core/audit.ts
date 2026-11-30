@@ -85,6 +85,8 @@ export type AuditKind =
   | "run-park-delivery-failed"
   /** 重开一条记着包身份的会话时，场景包没能还原（解析器炸了、交回的不是那一包、或绑不上）。会话照常打开，只是不带包。 */
   | "pack-restore-failed"
+  /** 启动时读回的一条缓存记录（函数结果缓存）读不出，单独跳过了。那把键下次真跑，Runtime 照常打开。 */
+  | "stored-row-skipped"
   /** exporter 自己炸了。只记，不再导出这一条——不然一条坏出口会把自己的失败无限送出去。 */
   | "exporter-failed"
   /** 开发期诊断：开始输入或角色档案点了这台 Runtime 没有的工具名，已滤掉、照常开跑。业务结果不变。 */

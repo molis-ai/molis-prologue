@@ -2,11 +2,11 @@ import { appendFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createRuntime, type PrologueHost, type Runtime } from "../src/index.js";
+import { createPrologueError, createRuntime, type PrologueHost, type Runtime } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 
 const APP = { appId: "prologue.idempotency.live", appVersion: "0.1.0" };
-const args = { command: "agent-start", key: "once", fingerprint: "same" };
+const args = { command: "app-command", key: "once", fingerprint: "same" };
 const dirs: string[] = [];
 const runtimes: Runtime[] = [];
 afterEach(async () => {
@@ -82,18 +82,20 @@ describe("执行前占用幂等键：真实磁盘", () => {
     await expect(reopened.idempotent({ ...args, fingerprint: "different" }, callback)).rejects.toMatchObject({ code: "RUNTIME_IDEMPOTENCY_CONFLICT" });
   });
 
-  it("回调改变外界后失败，重开也不能默默执行第二次", async () => {
+  it("回调抛错就放开键：原错照样交回，下一次（含重开后）照常执行", async () => {
     const dir = home();
     const runtime = await ready(dir);
-    const log = join(dir, "effects.txt");
-    await expect(runtime.idempotent(args, async () => { appendFileSync(log, "effect\n"); throw new Error("after effect"); })).rejects.toThrow("after effect");
+    let calls = 0;
+    await expect(runtime.idempotent(args, async () => { calls += 1; throw new Error("callback failed"); })).rejects.toThrow("callback failed");
+    expect(await runtime.inspectIdempotent(args)).toEqual({ state: "absent" });
+    await expect(runtime.idempotent(args, async () => { calls += 1; throw new Error("again"); })).rejects.toThrow("again");
     const reopened = await ready(dir);
-    await expect(reopened.idempotent(args, async () => { appendFileSync(log, "duplicate\n"); })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
-    await expect(reopened.findAgentStart(args.key)).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
-    expect(readFileSync(log, "utf8")).toBe("effect\n");
+    expect(await reopened.idempotent(args, async () => { calls += 1; return "done"; })).toEqual({ value: "done", replayed: false });
+    expect(await reopened.idempotent(args, async () => { calls += 1; return "other"; })).toEqual({ value: "done", replayed: true });
+    expect(calls).toBe(3);
   });
 
-  it("结果提交失败保留占用，重试不重复副作用", async () => {
+  it("结果提交失败保留占用，重试不重复副作用；App 放开键之后才再执行", async () => {
     const dir = home();
     const node = createNodeHost({ storageRoot: join(dir, "store") });
     let failed = false;
@@ -110,8 +112,83 @@ describe("执行前占用幂等键：真实磁盘", () => {
     const run = async () => { appendFileSync(log, "effect\n"); return "result"; };
     await expect(runtime.idempotent(args, run)).rejects.toThrow("result commit failed");
     const reopened = await ready(dir);
+    expect(await reopened.inspectIdempotent(args)).toEqual({ state: "pending" });
     await expect(reopened.idempotent(args, run)).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
     expect(readFileSync(log, "utf8")).toBe("effect\n");
+    // 出口：App 确认上一次已经结束后放开键。放开是幂等的。
+    await reopened.releaseIdempotent(args);
+    await reopened.releaseIdempotent(args);
+    expect(await reopened.inspectIdempotent(args)).toEqual({ state: "absent" });
+    expect(await reopened.idempotent(args, run)).toEqual({ value: "result", replayed: false });
+    expect(readFileSync(log, "utf8")).toBe("effect\neffect\n");
+  });
+
+  it("回调报「需对账」时不放开键，留在 pending", async () => {
+    const runtime = await ready(home());
+    await expect(runtime.idempotent(args, async () => {
+      throw createPrologueError("EFFECT_RECONCILE_REQUIRED", "outcome unknown");
+    })).rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
+    expect(await runtime.inspectIdempotent(args)).toEqual({ state: "pending" });
+    await expect(runtime.idempotent(args, async () => "again")).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+    await runtime.releaseIdempotent(args);
+    expect(await runtime.idempotent(args, async () => "again")).toEqual({ value: "again", replayed: false });
+  });
+
+  it("本 Runtime 里还在跑的键放不开；跑完之后才能放", async () => {
+    const runtime = await ready(home());
+    let entered!: () => void;
+    let release!: () => void;
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    const barrier = new Promise<void>(resolve => { release = resolve; });
+    const work = runtime.idempotent(args, async () => { entered(); await barrier; return "done"; });
+    await started;
+    await expect(runtime.releaseIdempotent(args)).rejects.toMatchObject({ code: "RUNTIME_IDEMPOTENCY_CONFLICT" });
+    expect(await runtime.inspectIdempotent(args)).toEqual({ state: "pending" });
+    release();
+    expect(await work).toEqual({ value: "done", replayed: false });
+    await runtime.releaseIdempotent(args);
+    expect(await runtime.inspectIdempotent(args)).toEqual({ state: "absent" });
+  });
+
+  it("占位提交还没落下时就算在跑：那一刻放不开", async () => {
+    const dir = home();
+    const node = createNodeHost({ storageRoot: join(dir, "store") });
+    let entered!: () => void;
+    let release!: () => void;
+    const holding = new Promise<void>(resolve => { entered = resolve; });
+    const barrier = new Promise<void>(resolve => { release = resolve; });
+    const commit = node.storage.commit.bind(node.storage);
+    node.storage.commit = async (input) => {
+      if (input.kind.endsWith("~idempotency") && input.expectedVersion === 0) { entered(); await barrier; }
+      return commit(input);
+    };
+    const runtime = await ready(dir, node);
+    const work = runtime.idempotent(args, async () => "done");
+    await holding;
+    await expect(runtime.releaseIdempotent(args)).rejects.toMatchObject({ code: "RUNTIME_IDEMPOTENCY_CONFLICT" });
+    release();
+    expect(await work).toEqual({ value: "done", replayed: false });
+  });
+
+  it("SDK 自己的 agent-start 命令账：App 不能写；已完成的不能放", async () => {
+    const runtime = await ready(home());
+    const reserved = { command: "agent-start", key: "k", fingerprint: "f" };
+    let calls = 0;
+    await expect(runtime.idempotent(reserved, async () => { calls += 1; })).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
+    expect(calls).toBe(0);
+    // 键不在：放开幂等，照常成功。
+    await runtime.releaseIdempotent(reserved);
+  });
+
+  it("读不出的坏条目也能放开", async () => {
+    const dir = home();
+    const runtime = await ready(dir);
+    await runtime.idempotent(args, async () => "first");
+    const [record] = (await runtime.store.list({ kind: "idempotency" })).records;
+    await runtime.store.commit({ kind: "idempotency", id: record!.id, expectedVersion: record!.version, metadata: { junk: true } });
+    await expect(runtime.idempotent(args, async () => "second")).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+    await runtime.releaseIdempotent(args);
+    expect(await runtime.idempotent(args, async () => "second")).toEqual({ value: "second", replayed: false });
   });
 
   it("占用提交失败时回调次数为零；undefined 结果可回放", async () => {

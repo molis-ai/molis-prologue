@@ -182,23 +182,23 @@ describe("显式关掉的槽：零调用，照实报不可用", () => {
   });
 });
 
-describe("App 填不了的那几槽", () => {
+describe("Host 不是槽", () => {
   it("**声明 `host` 当场失败**，而不是给一个关不掉的开关", async () => {
     /*
-     * Host 是 `createRuntime({ host })` 传进来的，不从槽里取。放它进来
-     * 就多了一个「配了没反应」的开关：App 写下 `disabled: true`，回执
-     * 照实报「已关闭」，而每一次读盘、每一次出网仍然走那个 Host。
+     * Host 是 `createRuntime({ host })` 传进来的，不在槽的闭集里。放它进来
+     * 就多了一个「配了没反应」的开关：App 写下 `disabled: true`，而每一次
+     * 读盘、每一次出网仍然走那个 Host。
      *
-     * TypeScript 那一侧 `SlotInput` 已经没有 `host` 这个位子（编译期
-     * 就红）；这条测的是**运行期那道门**——JS 调用方绕得过类型。
+     * TypeScript 那一侧 `SlotInput` 没有 `host` 这个位子（编译期就红）；
+     * 这条测的是 JS 调用方绕过类型时，它和任何不认识的槽名一样被拒。
      */
     await expect(
       run({ host: { implementation: "x", version: "1", disabled: true } }),
-    ).rejects.toThrow(/filled in by assembly/);
+    ).rejects.toThrow(/not a known slot/);
   }, 20_000);
 
-  it("装配根自己填的那一行还在——回执要说清现在装了什么", async () => {
+  it("回执里没有 `host` 这一行", async () => {
     const { runtime } = await run({});
-    expect(runtime.assembly.slots.host.state).toBe("ready");
+    expect(Object.keys(runtime.assembly.slots)).not.toContain("host");
   }, 20_000);
 });

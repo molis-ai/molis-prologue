@@ -72,7 +72,7 @@ Goal、TaskBoard、投递、Character、Memory、Artifact、Source 索引、钩�
 
 **退到回退时跑的是主实现。** 一槽退到 `fallback`，回执报的是回退的名字和版本，而代码读的仍是主实现的 `impl`——「挂着回退的牌子跑主实现」，事后按回执追根本追不到真正跑的那一段。同一个 `slotImpl` 一起修掉。
 
-**`host` 是个假开关。** Host 由 `createRuntime({ host })` 传入，槽里那一行是装配根硬填的。但 App 写 `slots: { host: { disabled: true } }` 时，回执照实报「已关闭」，而每一次读盘、每一次出网仍然走那个 Host。已列进 `ASSEMBLED_ONLY_SLOTS`：类型上没有位子（编译期就红），运行期也当场拒。
+**`host` 是个假开关。** Host 由 `createRuntime({ host })` 传入，槽里那一行是装配根硬填的。但 App 写 `slots: { host: { disabled: true } }` 时，回执照实报「已关闭」，而每一次读盘、每一次出网仍然走那个 Host。已列进 `ASSEMBLED_ONLY_SLOTS`：类型上没有位子（编译期就红），运行期也当场拒。（113-7 `PL-06` 起 `host` 干脆不在 `SLOT_NAMES` 里，`ASSEMBLED_ONLY_SLOTS` 随之删除，`slots.host` 和任何不认识的槽名一样被拒。）
 
 **两处 README 和代码不符。** `resource/` 说「槽：无」，实际拥有 `document-parser`（合同就在它自己的 `core/parse.ts`）；`agent/` 只认领了 `agent-loop`，漏了 `guardrail`。两条都补上了。
 

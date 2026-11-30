@@ -1,4 +1,4 @@
-import { createPrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, isPrologueError } from "../../kernel/core/index.js";
 import { decodeMetadata, encodeMetadata, isPlainRecord, type StorageRecord } from "../../host/core/index.js";
 import type { ScopedStorage } from "./scope.js";
 
@@ -11,6 +11,12 @@ const LEDGER_KIND = "idempotency";
  * 同一键同一内容再来一次：不新长一份，回上次的结果。
  * 同一键**不同**内容：冲突，不覆盖。分册说得很清楚，
  * 「同一键不同内容冲突」是这一块的完成门之一。
+ *
+ * **占住了就一定有出口。** 回调抛错时键自动放开，下一次照常重跑——
+ * 除非它抛的是「需对账」（`*_RECONCILE_REQUIRED`）：那说明结果真的未知，
+ * 键留在 `pending`。`pending` 由 App 在确认上一次已经结束后调
+ * `releaseIdempotent` 放开；本 Runtime 里正在跑的键放不开。回调里真正改
+ * 外界的动作各自走副作用链和它自己的对账，不靠这本账把整条命令永久锁住。
  */
 export interface IdempotentOutcome<T> {
   readonly value: T;
@@ -41,10 +47,59 @@ function completedOutcome(entry: LedgerEntry): unknown {
   if (entry.state === "claimed") {
     throw createPrologueError(
       "STORAGE_RECONCILE_REQUIRED",
-      "This command key is already claimed but has no committed result; it was not executed again.",
+      "This command key is already claimed but has no committed result; it was not executed again. " +
+        "If no attempt is still running anywhere, release the key and run it again.",
     );
   }
   return entry.outcome;
+}
+
+/**
+ * 本 Runtime 里正在跑的键（按存储实例分开，记次数：同一键并发进来的两次各记一次）。
+ * `releaseIdempotent` 看它：放开一把还在跑的键，等于让同一条命令并发再跑一份。
+ * 别的进程里在不在跑，SDK 看不见，那是 App 的判断。
+ */
+const running = new WeakMap<ScopedStorage, Map<string, number>>();
+
+function markRunning(store: ScopedStorage, id: string): () => void {
+  let held = running.get(store);
+  if (held === undefined) {
+    held = new Map();
+    running.set(store, held);
+  }
+  const counts = held;
+  counts.set(id, (counts.get(id) ?? 0) + 1);
+  return () => {
+    const left = (counts.get(id) ?? 1) - 1;
+    if (left > 0) counts.set(id, left);
+    else counts.delete(id);
+  };
+}
+
+/** 回调自己报「结果未知、需对账」时不放开键：那正是 `pending` 该表达的状态。 */
+function leavesOutcomeUnknown(error: unknown): boolean {
+  return isPrologueError(error) && error.code.endsWith("_RECONCILE_REQUIRED");
+}
+
+/**
+ * SDK 自己的命令账，App 不能经公开入口写，也不能抹掉已完成的结果（单一写主人）。
+ * `agent-start` 记的是 Agent 开跑解析，归 `startAgentRun`；它卡在 `pending` 或坏掉时
+ * App 仍可放开（那是这把键唯一的出口），已完成的不行。
+ */
+const SDK_COMMANDS: ReadonlySet<string> = new Set(["agent-start"]);
+
+export function isSdkCommand(command: string): boolean {
+  return SDK_COMMANDS.has(command);
+}
+
+/** 公开入口进来的命令先过这一道：SDK 自己的命令账不让 App 写。 */
+export function assertAppCommand(command: string): void {
+  if (isSdkCommand(command)) {
+    throw createPrologueError(
+      "RUNTIME_OPTIONS_INVALID",
+      `The "${command}" command ledger belongs to the SDK; use a different command name.`,
+    );
+  }
 }
 
 function entryId(command: string, key: string): string {
@@ -89,21 +144,38 @@ export async function runIdempotent<T>(
     return { value: completedOutcome(entry) as T, replayed: true };
   }
 
-  // 先占位再跑；失败不释放键，因为回调可能已经改变了外界。
-  const claim = await store.commit({
-    kind: LEDGER_KIND,
-    id,
-    expectedVersion: held?.version ?? 0,
-    metadata: encodeMetadata({ command: input.command, key: input.key, fingerprint: input.fingerprint, state: "claimed" } satisfies LedgerEntry),
-  });
-  const value = await run();
-  await store.commit({
-    kind: LEDGER_KIND,
-    id,
-    expectedVersion: claim.version,
-    metadata: encodeMetadata({ command: input.command, key: input.key, fingerprint: input.fingerprint, state: "completed", outcome: value } satisfies LedgerEntry),
-  });
-  return { value, replayed: false };
+  // 先记「在跑」再占位：占位一落盘就有人能看到 pending，那一刻放开必须已经被挡住。
+  const done = markRunning(store, id);
+  try {
+    // 先占位再跑：同一键并发只让一个回调进门。
+    const claim = await store.commit({
+      kind: LEDGER_KIND,
+      id,
+      expectedVersion: held?.version ?? 0,
+      metadata: encodeMetadata({ command: input.command, key: input.key, fingerprint: input.fingerprint, state: "claimed" } satisfies LedgerEntry),
+    });
+    let value: T;
+    try {
+      value = await run();
+    } catch (error) {
+      // 回调自己说了「没成」：放开这把键，下一次照常重跑。它说「结果未知」就
+      // 留着 pending。放不开（存储也坏了）就照原样交回原错，键留在 pending，
+      // 由 `releaseIdempotent` 收口。
+      if (!leavesOutcomeUnknown(error)) {
+        await store.remove({ kind: LEDGER_KIND, id, expectedVersion: claim.version }).catch(() => undefined);
+      }
+      throw error;
+    }
+    await store.commit({
+      kind: LEDGER_KIND,
+      id,
+      expectedVersion: claim.version,
+      metadata: encodeMetadata({ command: input.command, key: input.key, fingerprint: input.fingerprint, state: "completed", outcome: value } satisfies LedgerEntry),
+    });
+    return { value, replayed: false };
+  } finally {
+    done();
+  }
 }
 
 /**
@@ -131,4 +203,38 @@ export async function inspectIdempotent<T>(
   if (entry === undefined) return { state: "absent" };
   if (entry.state === "claimed") return { state: "pending" };
   return { state: "completed", value: entry.outcome as T };
+}
+
+/**
+ * 放开一把键：之后同一键当作从没用过，下一次照常执行。
+ *
+ * 这是 `pending`（进程崩在回调中途、结果没存上、回调报了需对账）和读不出的
+ * 坏条目的**出口**，由 App 在确认上一次已经结束后调用；放开已完成的键等于让
+ * 下一次重新执行。本 Runtime 里这把键还在跑就拒绝（`RUNTIME_IDEMPOTENCY_CONFLICT`）；
+ * 别的进程里还在不在跑，由 App 判断。键不在也算成功——放开是幂等的。
+ *
+ * `keepCompleted`：已完成的结果不许放（SDK 自己的命令账经公开入口放开时用）。
+ */
+export async function releaseIdempotent(
+  store: ScopedStorage,
+  input: { readonly command: string; readonly key: string },
+  options: { readonly keepCompleted?: boolean } = {},
+): Promise<void> {
+  const id = entryId(input.command, input.key);
+  if (running.get(store)?.has(id) === true) {
+    throw createPrologueError(
+      "RUNTIME_IDEMPOTENCY_CONFLICT",
+      "This command key is still running in this Runtime; it was not released.",
+    );
+  }
+  const held = await store.get({ kind: LEDGER_KIND, id });
+  if (held === undefined || held.tombstoned) return;
+  if (options.keepCompleted === true && isLedgerEntry(held.metadata) && held.metadata.state === "completed"
+    && held.metadata.command === input.command && held.metadata.key === input.key) {
+    throw createPrologueError(
+      "RUNTIME_OPTIONS_INVALID",
+      `The "${input.command}" command ledger belongs to the SDK; only a pending or unreadable key can be released.`,
+    );
+  }
+  await store.remove({ kind: LEDGER_KIND, id, expectedVersion: held.version });
 }

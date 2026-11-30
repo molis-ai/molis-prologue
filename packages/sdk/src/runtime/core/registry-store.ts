@@ -263,6 +263,7 @@ async function readRegistryRow<T>(store: Pick<ScopedStorage, "get" | "readSecure
     throw error;
   }
   // 索引与加密正文是两个 Host 读取；同一版本前后夹住正文才可交给领域。
+  // 版本号相同还不够：物理清除之后同一 id 重建会从版本 1 重新数，索引也要对得上。
   const after = await store.get({ kind, id });
   if (after?.version !== record.version || after.tombstoned) {
     throw createPrologueError("STORAGE_CONFLICT", "That registry row changed while its body was being read.");
@@ -659,11 +660,16 @@ export function createRegistryStore<T>(input: {
   }): Promise<StorageCommitInput> => {
     const recordKey = registryRecordId(scope, id, version);
     const current = await input.store.get({ kind: input.kind, id: recordKey });
-    if (current?.tombstoned) {
-      throw createPrologueError("STORAGE_CONFLICT", "A tombstoned registry identity cannot be reused.");
+    if (current?.tombstoned && expectedAt !== current.version) {
+      // 清除之后的写默认挡住（迟到的写不能把删掉的东西写回来）；要按原身份
+      // 重建，就点名墓碑那一版（`identity()` 读得到），这是明确的出口。
+      throw createPrologueError(
+        "STORAGE_CONFLICT",
+        "This registry identity was cleared; rebuild it by naming the cleared version as expectedAt.",
+      );
     }
     const wantScope = scopeKey(scope);
-    const held = current === undefined ? undefined : decodeMetadata(current, isPersistedRow, "registry row");
+    const held = current === undefined || current.tombstoned ? undefined : decodeMetadata(current, isPersistedRow, "registry row");
     if (held !== undefined) {
       assertRowMatchesIdentity(held, wantScope, id, version);
     }

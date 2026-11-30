@@ -11,10 +11,12 @@ import { HARD_BOUNDARIES } from "./preset.js";
  * 现役预设只有四个布尔域（model / typedFunction / agent / workspace），
  * 它回答的是「这个域能不能用」，不是「这一槽由谁实现、是哪个版本」。
  * 这一份回答后者。
+ *
+ * **Host 不在这里。** Host 是 `createRuntime({ host })` 传进来的，不是 App
+ * 在槽里声明的东西；放进闭集就多出一个「配了没反应」的 `slots.host`。
  */
 export const SLOT_NAMES = [
   "model-protocol",
-  "host",
   "agent-loop",
   "context-pack",
   "context-compaction",
@@ -31,38 +33,6 @@ export const SLOT_NAMES = [
 ] as const;
 
 export type SlotName = (typeof SLOT_NAMES)[number];
-
-/**
- * App **声明不了**的槽。
- *
- * `host` 在这里：Host 是 `createRuntime({ host })` 传进来的，装配根照
- * 它填这一槽的回执。再给一个 `slots.host` 就多了一个「配了没反应」的
- * 开关——App 写下 `disabled: true`，回执照实报「已关闭」，而每一次读盘、
- * 每一次出网仍然走那个 Host。**换 Host 是真事**（见 §3.7 第二层），
- * 只是换法在构造参数上，不在这里。
- *
- * 它仍留在闭集里：这份回执要说清「现在到底装了什么」，少一行就少一
- * 样事实。只是这一行由装配根填，不由 App 填。
- */
-export const ASSEMBLED_ONLY_SLOTS = ["host"] as const;
-
-export type AssembledOnlySlot = (typeof ASSEMBLED_ONLY_SLOTS)[number];
-
-/**
- * App 传进来的那一份槽声明合不合法。
- *
- * **当场失败**，而不是先建出一个回执会撒谎的 Runtime。
- */
-export function assertAppMaySetSlots(declared: Partial<Record<string, SlotDescriptor>> | undefined): void {
-  for (const name of Object.keys(declared ?? {})) {
-    if ((ASSEMBLED_ONLY_SLOTS as readonly string[]).includes(name)) {
-      throw createPrologueError(
-        "RUNTIME_OPTIONS_INVALID",
-        `"${name}" is filled in by assembly, not declared by the app; pass it to createRuntime instead.`,
-      );
-    }
-  }
-}
 
 /**
  * 一槽的状态。
@@ -193,8 +163,8 @@ function resolveOne(
 /**
  * 按槽汇总描述符，和 Host 能力求交，写出回执并冻住。
  *
- * **硬边界不能当槽名换掉**：副作用链、等人、Host 强制、单一写主人、
- * 系统工具原子是笼子本身，不是笼子里的摆设。
+ * **硬边界不能当槽名换掉**：副作用链、等人、Host 强制、单一写主人
+ * 是笼子本身，不是笼子里的摆设。
  */
 export function resolveSlots(input: {
   readonly declared: Partial<Record<string, SlotDescriptor>>;

@@ -237,7 +237,8 @@ it("SAI-05/10: a failed attempt commit releases no Provider work and never compl
   expect(await outcome).toMatchObject({ code: "STORAGE_UNAVAILABLE" });
   ctx.commit();
   expect(ctx.prepares).toBe(before);
-  expect(await ctx.runtime.inspectIdempotent(command)).toEqual({ state: "pending" });
+  // 回调抛错放开了键：原命令没有完成，下一次照常执行。
+  expect(await ctx.runtime.inspectIdempotent(command)).toEqual({ state: "absent" });
 });
 
 it("SAI-08/09: a handback racing with manual reassignment cannot renew the old child's authority", async () => {
