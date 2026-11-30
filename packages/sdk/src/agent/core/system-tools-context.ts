@@ -672,6 +672,22 @@ export async function withInnerScope<I, O>(
   }
 }
 
+/**
+ * 等待类工具（`await-commands` / `await-subagents`）在工具里等的时候，给这次调用自己的期限留出的余量：等待先到点、
+ * 照常交回「还在跑」，而不是让调用的期限先掐、变成一次工具超时。期限很短时最多留它的十分之一。
+ */
+export const AWAIT_DEADLINE_MARGIN_MS = 1_000;
+
+/**
+ * 这一次等待最多等多久：要的那么久，但**不超过这次调用自己的期限减去余量**。到了这个数就是一次普通的「还在跑」，
+ * 再调一次接着等。`capped` 说的是这一次是不是被期限截短了。
+ */
+export function boundedWait(askedMs: number, call: Pick<ToolCall, "registration">): { readonly waitMs: number; readonly capped: boolean } {
+  const callMs = call.registration.timeoutMs;
+  const ceiling = Math.max(0, callMs - Math.min(AWAIT_DEADLINE_MARGIN_MS, Math.floor(callMs / 10)));
+  return askedMs > ceiling ? { waitMs: ceiling, capped: true } : { waitMs: askedMs, capped: false };
+}
+
 export function mergeAbort(
   abort: ToolAbort | undefined,
   signal: AbortSignal | undefined,

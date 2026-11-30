@@ -11,7 +11,7 @@ import { WORKSPACE_COMMAND_RECEIPT_KIND, type WorkspaceMutator } from "../../wor
 import type { SandboxGrants } from "../../host/core/index.js";
 import { describeWait, type BackgroundTask, type WaitCondition } from "../../orchestration/core/index.js";
 import { isCommandAllowed } from "./modes.js";
-import { mergeAbort, type ToolCall, type ToolContext } from "./system-tools-context.js";
+import { boundedWait, mergeAbort, type ToolCall, type ToolContext } from "./system-tools-context.js";
 import { afterWriteCheckOperationKey, checkAfterWrite } from "./after-write-check.js";
 import { exitOutcome } from "./command-outcome.js";
 
@@ -390,7 +390,8 @@ export function workspaceTools(tool: ToolContext) {
       started.delete(handle);
       return `stopped ${handle}`;
     },
-    async awaitCommands({ args, abort, signal }: ToolCall): Promise<string> {
+    async awaitCommands(call: ToolCall): Promise<string> {
+      const { args, abort, signal } = call;
       if (input.background === undefined) {
         throw createPrologueError("TOOL_UNAVAILABLE", 'The "await-commands" tool has no background commands wired on this Runtime.');
       }
@@ -412,7 +413,9 @@ export function workspaceTools(tool: ToolContext) {
         return `the step waits (wait ${parked.parked.ref.id}): say in a sentence what you are waiting for, then end your turn without doing what depends on it. ` +
           "The step goes on with what happened once it does; the commands keep running meanwhile.";
       }
-      const timeoutMs = typeof args.timeoutMs === "number" && args.timeoutMs >= 0 ? Math.min(args.timeoutMs, 60 * 60 * 1000) : 600_000;
+      const asked = typeof args.timeoutMs === "number" && args.timeoutMs >= 0 ? Math.min(args.timeoutMs, 60 * 60 * 1000) : 600_000;
+      // 不比这次调用自己的期限活得久：到点是一次普通的「还在跑」，不是工具超时。
+      const { waitMs: timeoutMs, capped } = boundedWait(asked, call);
       const waitSignal = mergeAbort(abort, signal);
       try {
         const outcome = await input.background.wait({ handles, until, ...(match === undefined ? {} : { match }),
@@ -423,7 +426,10 @@ export function workspaceTools(tool: ToolContext) {
           ...(output?.text ? [`output:\n${output.text}`, `cursor ${String(output.cursor)}`] : []),
         ].join("\n"));
         if (outcome.interrupted) lines.push("the wait was stopped before anything happened");
-        if (outcome.timedOut) lines.push(`nothing happened within ${String(timeoutMs)} ms; the commands are still running`);
+        if (outcome.timedOut) {
+          lines.push(`nothing happened within ${String(timeoutMs)} ms; the commands are still running`);
+          if (capped) lines.push("(one call waits at most this long; call await-commands again to keep waiting, or use park)");
+        }
         return lines.join("\n");
       } finally {
         waitSignal.dispose();
