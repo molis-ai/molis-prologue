@@ -1,16 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  assembleAgentContext,
-  createRuntime,
-  DEFAULT_MODULE_CONFIG,
-  MAX_UNTRUSTED_CHARS,
-  OFFICIAL_CODING_PACK,
-  type ExactRef,
-  type ModelEvent,
-  type PrologueError,
-  type ResourceBinding,
-  type Runtime,
-} from "../src/index.js";
+import { assembleAgentContext, createRuntime, DEFAULT_MODULE_CONFIG, OFFICIAL_CODING_PACK, type ExactRef, type ModelEvent, type PrologueError, type ResourceBinding, type Runtime } from "../src/index.js";
+import { MAX_UNTRUSTED_CHARS } from "../src/context/api/index.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 import { createResourceStore } from "../src/resource/core/index.js";
 import { readFrozenTextMaterials } from "../src/agent/core/agent-materials.js";

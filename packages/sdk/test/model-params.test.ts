@@ -1,16 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  ALL_KNOBS,
-  assertParamsSupported,
-  createAdapterRegistry,
-  createRuntime,
-  listBuiltInProtocols,
-  prepareWire,
-  type ModelEvent,
-  type ModelParams,
-  type PrologueError,
-  type ProtocolAdapter,
-} from "../src/index.js";
+import { ALL_KNOBS, createAdapterRegistry, createRuntime, listBuiltInProtocols, prepareWire, type ModelEvent, type ModelParams, type PrologueError, type ProtocolAdapter } from "../src/index.js";
+import { assertParamsSupported } from "../src/model/api/index.js";
 import { createAnthropicCompatibleParser } from "../src/model/plugin/anthropic-compatible.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 

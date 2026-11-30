@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { createRuntime } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
-import { createNotifier, MAX_NOTIFY_REASON_CHARS, type Notification, type NotifyLevel, type PrologueError, type TerminalOutcome } from "../src/index.js";
+import { createNotifier, type Notification, type NotifyLevel, type PrologueError, type TerminalOutcome } from "../src/index.js";
+import { MAX_NOTIFY_REASON_CHARS } from "../src/delivery/api/index.js";
 import { assertSinkTyped } from "../src/experimental.js";
 import { mintRef } from "../src/kernel/core/index.js";
 

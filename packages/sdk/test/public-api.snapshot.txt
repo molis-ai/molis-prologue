@@ -33,23 +33,6 @@ assembleAgentContext
 AssembleAgentContext
 AssembledModules
 AssemblyReceipt
-assertGlobIsUsable
-assertIntentUnchanged
-assertInvariantsHeld
-assertLoopbackRedirect
-assertMemoryMeta
-assertPackageUsable
-assertParamsSupported
-assertPatternIsSafe
-assertRecipeMayNotDispatch
-assertRecipeShape
-assertReportIsBounded
-assertSchemaSupported
-assertScope
-assertSkillSource
-assertSpeechRequest
-assertStructuredSupported
-assertSupports
 AttemptState
 AudioPayload
 AuditEntry
@@ -502,24 +485,7 @@ loadPolicySnapshot
 LOCAL_MEMORY_CONSUMER
 LocalQueue
 LoggedEvent
-MAX_BOARD_INPUT_REFS
-MAX_BOARD_PAGE
-MAX_CARD_ITEMS
-MAX_COMPACTION_SUMMARY_BYTES
-MAX_ENTRY_KEY_CHARS
-MAX_FIND
 MAX_INSTRUCTION_CHARS
-MAX_NOTIFY_REASON_CHARS
-MAX_READ_LINES
-MAX_RECIPE_STEPS
-MAX_STEER_CHARS
-MAX_SUBSCRIBER_BUFFER
-MAX_TAG_CHARS
-MAX_TAGS
-MAX_TITLE_CHARS
-MAX_UNTRUSTED_CHARS
-MAX_USAGE_ENTRIES
-MAX_VERDICT_CHARS
 McpAbort
 McpAuthHolding
 McpAuthPort
@@ -554,9 +520,7 @@ McpToolSpec
 McpTransport
 measureMemoryMessages
 MEMORY_EXPORT_VERSION
-MEMORY_META_LIMITS
 MEMORY_ROW_SHAPE
-MEMORY_TASK_TEXT_MAX_CHARS
 MemoryAccessTarget
 MemoryAppendInput
 MemoryApproval
@@ -665,6 +629,7 @@ microCompactObservations
 migrateCollection
 MigrateReceipt
 Migrator
+ModelAuthScheme
 ModelCapabilities
 ModelCatalog
 ModelEntry
@@ -791,7 +756,6 @@ prepareCodeScript
 prepareHandoff
 prepareSkillIntent
 prepareWire
-PROBE_PROMPT
 projectInputReceipts
 projectMemoryItems
 PrologueError
@@ -815,7 +779,6 @@ QueryOutcome
 QueryRead
 QueryRequest
 QueryValue
-QUESTIONNAIRE_LIMITS
 QuestionnaireAnswer
 QuestionnairePick
 QuestionnaireProblem
@@ -965,7 +928,6 @@ SelectSpeechAdapter
 SelectTranscriptAdapter
 SelectWebSearchAdapter
 Session
-SESSION_SEARCH_MAX_EXCERPT_CHARS
 SessionControlSurface
 SessionConversation
 SessionEntry
@@ -1202,7 +1164,6 @@ addCounts
 assertFixtureUsable
 assertMayElicit
 assertSinkTyped
-assertSnapshotLive
 BUILT_IN_CHARACTERS
 callOverStdio
 checkReplay
@@ -1234,16 +1195,10 @@ filterHistory
 goalInputsFrom
 httpHandshake
 httpHook
-HUNK_CONTEXT
 importCollection
 importMemories
 isContextCompactionExcerptResult
 isPublicErrorClean
-MAX_CARD_PAYLOAD_CHARS
-MAX_EXPORT_ROWS
-MAX_HOOK_OUTPUT_CHARS
-MAX_HUNK_LINES
-MAX_HUNKS
 OBSERVE_ONLY_EVENTS
 OFFICIAL_RESEARCH_PACK
 permissionUnion
@@ -1258,8 +1213,6 @@ REDACTED_PATH
 resolvePackConfig
 ROW_DATA_SOURCE_LABEL
 runMutation
-SESSION_SEARCH_MAX_HITS
-SESSION_SEARCH_MAX_SESSIONS
 shouldCompact
 startAuthorization
 stdioHandshake
@@ -1277,6 +1230,10 @@ NodeMcpAuthOptions
 
 [tauri.d.ts]
 createTauriHost
+HostCapability
+HostCapabilityManifest
+ModelAuthScheme
+PrologueHost
 
 [testing/api/index.d.ts]
 createMemoryHost
@@ -2006,9 +1963,6 @@ export interface FrozenStart {
 agent/core/start-input.d.ts :: isToolAllowed
 export declare function isToolAllowed(frozen: FrozenStart, name: string): boolean;
 
-agent/core/start-input.d.ts :: MEMORY_TASK_TEXT_MAX_CHARS
-MEMORY_TASK_TEXT_MAX_CHARS = 2000
-
 agent/core/subagent-workspaces.d.ts :: SubagentRunOptions
 export interface SubagentRunOptions {
     readonly workspaces?: readonly SubagentWorkspaceGrant[];
@@ -2574,9 +2528,6 @@ export interface ImportReceipt {
         readonly why: string;
     }[];
 }
-
-app-data/core/portability.d.ts :: MAX_EXPORT_ROWS
-MAX_EXPORT_ROWS = 10000
 
 artifact/core/artifact.d.ts :: Artifact
 export interface Artifact {
@@ -3379,9 +3330,6 @@ export interface TokenCounter {
 context/core/compaction.d.ts :: asContextCompactionResult
 export declare function asContextCompactionResult(value: unknown): ContextCompactionResult | undefined;
 
-context/core/compaction.d.ts :: assertInvariantsHeld
-export declare function assertInvariantsHeld(pack: ContextPack, invariants: CompactionInvariants): void;
-
 context/core/compaction.d.ts :: compact
 export declare function compact(input: CompactionInput, invariants: CompactionInvariants, previous: ContextPack): CompactionReceipt;
 
@@ -3460,9 +3408,6 @@ export declare function isContextOverflow(error: {
     readonly providerReason?: string;
     readonly status?: number;
 }): boolean;
-
-context/core/compaction.d.ts :: MAX_COMPACTION_SUMMARY_BYTES
-MAX_COMPACTION_SUMMARY_BYTES: number
 
 context/core/compaction.d.ts :: MicroCompactible
 export interface MicroCompactible {
@@ -3831,9 +3776,6 @@ export type ContextSource = "user" | "developer" | "project-instructions" | "too
 
 context/core/provenance.d.ts :: ContextTrust
 export type ContextTrust = "instruction" | "data";
-
-context/core/provenance.d.ts :: MAX_UNTRUSTED_CHARS
-MAX_UNTRUSTED_CHARS = 20000
 
 context/core/provenance.d.ts :: trustFor
 export declare function trustFor(source: ContextSource): ContextTrust;
@@ -4368,9 +4310,6 @@ export declare function assertSinkTyped(candidate: unknown): NotifySink;
 delivery/core/notify.d.ts :: createNotifier
 export declare function createNotifier(input?: NotifierInput): Notifier;
 
-delivery/core/notify.d.ts :: MAX_NOTIFY_REASON_CHARS
-MAX_NOTIFY_REASON_CHARS = 200
-
 delivery/core/notify.d.ts :: Notification
 export interface Notification {
     readonly runRef: ExactRef<"run">;
@@ -4860,23 +4799,6 @@ export interface PendingReference {
     readonly label: string;
 }
 
-effect-policy/core/questionnaire.d.ts :: QUESTIONNAIRE_LIMITS
-QUESTIONNAIRE_LIMITS: Readonly<{
-    maxQuestions: 10;
-    maxOptionsPerQuestion: 20;
-    maxOtherChars: 500;
-    maxTextChars: 2000;
-    maxHelpChars: 500;
-    maxOptionDescriptionChars: 300;
-    maxRefKinds: 10;
-    maxRefKindChars: 64;
-    maxReferences: 20;
-    maxUnitChars: 24;
-    maxAppRefKinds: 100;
-    maxRefKindTitleChars: 64;
-    maxReferenceChars: 200;
-}>
-
 effect-policy/core/questionnaire.d.ts :: QuestionnaireAnswer
 export interface QuestionnaireAnswer {
     readonly kind: "questionnaire";
@@ -5065,9 +4987,6 @@ export interface PolicySnapshotStore {
     save(snapshot: PolicySnapshot): Promise<void>;
     load(id: string): Promise<PolicySnapshot | undefined>;
 }
-
-effect-policy/core/surface-scope.d.ts :: assertScope
-export declare function assertScope(kind: SurfaceKind, raw: string): string;
 
 effect-policy/core/surface-scope.d.ts :: DESKTOP_NO_APP_SCOPE
 DESKTOP_NO_APP_SCOPE = "desktop:no-app"
@@ -5276,9 +5195,6 @@ export type HookVerdict = {
 hooks/core/bus.d.ts :: OBSERVE_ONLY_EVENTS
 OBSERVE_ONLY_EVENTS: readonly HookEvent[]
 
-hooks/core/verdict-text.d.ts :: MAX_VERDICT_CHARS
-MAX_VERDICT_CHARS = 8192
-
 hooks/core/verdict-text.d.ts :: readVerdict
 export declare function readVerdict(text: string): HookVerdict | undefined;
 
@@ -5354,9 +5270,6 @@ export declare function httpHook(port: HookHttpPort, input: {
     readonly to: string;
     readonly timeoutMs?: number;
 }): HookHandler;
-
-hooks/plugin/transport.d.ts :: MAX_HOOK_OUTPUT_CHARS
-MAX_HOOK_OUTPUT_CHARS = 8192
 
 hooks/plugin/transport.d.ts :: promptHook
 export declare function promptHook(port: HookPromptPort, spec: {
@@ -6152,9 +6065,6 @@ export interface PrologueError extends Error {
 kernel/core/error.d.ts :: ProviderReason
 export type ProviderReason = "context-overflow" | "quota-exceeded" | "model-not-found" | "param-unsupported" | "auth-invalid";
 
-kernel/core/glob.d.ts :: assertGlobIsUsable
-export declare function assertGlobIsUsable(glob: string): void;
-
 kernel/core/glob.d.ts :: globToRegExp
 export declare function globToRegExp(glob: string): RegExp;
 
@@ -6207,9 +6117,6 @@ kernel/core/secret.d.ts :: SecretIngress
 export interface SecretIngress {
     plaintext: Uint8Array;
 }
-
-mcp/core/auth.d.ts :: assertLoopbackRedirect
-export declare function assertLoopbackRedirect(uri: string): URL;
 
 mcp/core/auth.d.ts :: AuthorizationAttempt
 export interface AuthorizationAttempt {
@@ -6583,15 +6490,6 @@ export interface McpResourceSpec {
 
 mcp/core/protocol.d.ts :: readCapabilities
 export declare function readCapabilities(result: Readonly<Record<string, unknown>>): McpCapabilities;
-
-mcp/core/resources.d.ts :: assertSnapshotLive
-export declare function assertSnapshotLive(connection: McpConnection): void;
-
-mcp/core/resources.d.ts :: assertSupports
-export declare function assertSupports(connection: McpConnection, what: "resources" | "prompts", capabilities: {
-    readonly resources: boolean;
-    readonly prompts: boolean;
-} | undefined): void;
 
 mcp/core/resources.d.ts :: checkPromptArguments
 export declare function checkPromptArguments(spec: McpPromptSpec, args: Readonly<Record<string, unknown>>): void;
@@ -7103,9 +7001,6 @@ export interface MemoryContentLimits {
     readonly maxContentNodes: number;
 }
 
-memory/core/export.d.ts :: assertPackageUsable
-export declare function assertPackageUsable(pack: MemoryPackage): void;
-
 memory/core/export.d.ts :: ExportedMemory
 export interface ExportedMemory {
     readonly scope: MemoryScope;
@@ -7461,18 +7356,6 @@ export interface RecallResult {
     readonly stopped: "end" | "algorithm-stop" | "scan-limit" | "candidate-limit" | "item-limit" | "char-limit" | "not-started" | "interrupted";
     readonly errorCode?: string;
 }
-
-memory/core/memory-record.d.ts :: assertMemoryMeta
-export declare function assertMemoryMeta(meta: MemoryMeta): void;
-
-memory/core/memory-record.d.ts :: MEMORY_META_LIMITS
-MEMORY_META_LIMITS: Readonly<{
-    maxJsonChars: 4096;
-    maxEvidence: 6;
-    maxEvidenceText: 200;
-    maxListItems: 20;
-    maxShortText: 200;
-}>
 
 memory/core/memory-record.d.ts :: MEMORY_ROW_SHAPE
 MEMORY_ROW_SHAPE = 2
@@ -8229,9 +8112,6 @@ export interface MemoryScopeScanInput {
 model/core/adapter.d.ts :: ALL_KNOBS
 ALL_KNOBS: readonly ModelKnob[]
 
-model/core/adapter.d.ts :: assertParamsSupported
-export declare function assertParamsSupported(adapter: ProtocolAdapter, params: ModelParams): void;
-
 model/core/adapter.d.ts :: createAdapterRegistry
 export declare function createAdapterRegistry(adapters: readonly ProtocolAdapter[]): SelectAdapter;
 
@@ -8418,9 +8298,6 @@ export interface ModelResolution {
     readonly capabilities: ModelCapabilities;
     readonly resolvedBy: "reference" | "purpose";
 }
-
-model/core/catalog.d.ts :: PROBE_PROMPT
-PROBE_PROMPT = "ping"
 
 model/core/image-surface.d.ts :: ImageDefaults
 export interface ImageDefaults {
@@ -8628,9 +8505,6 @@ export interface TranscriptReceipt {
     readonly segments: readonly TranscriptSegment[];
 }
 
-model/core/speech.d.ts :: assertSpeechRequest
-export declare function assertSpeechRequest(request: SpeechRequest): void;
-
 model/core/speech.d.ts :: AudioPayload
 export interface AudioPayload {
     readonly bytes: Uint8Array;
@@ -8735,12 +8609,6 @@ export interface TranscriptSegment {
     readonly endSeconds: number;
     readonly text: string;
 }
-
-model/core/structured.d.ts :: assertSchemaSupported
-export declare function assertSchemaSupported(schema: JsonSchema, at?: string, depth?: number): void;
-
-model/core/structured.d.ts :: assertStructuredSupported
-export declare function assertStructuredSupported(request: StructuredRequest, supportsNative: boolean): void;
 
 model/core/structured.d.ts :: checkLocalStructure
 export declare function checkLocalStructure(text: string, schema: JsonSchema): {
@@ -9270,9 +9138,6 @@ export declare function addCounts(a: TokenCount, b: TokenCount): TokenCount;
 model/core/usage.d.ts :: createUsageLedger
 export declare function createUsageLedger(limitTokens?: number): UsageLedger;
 
-model/core/usage.d.ts :: MAX_USAGE_ENTRIES
-MAX_USAGE_ENTRIES = 500
-
 model/core/usage.d.ts :: readReportedUsage
 export declare function readReportedUsage(raw: unknown, options?: {
     readonly promptIncludesCache?: boolean;
@@ -9470,12 +9335,6 @@ export declare function emitCard(input: {
     readonly limits?: CardLimits;
 }): Card;
 
-observability/core/card.d.ts :: MAX_CARD_ITEMS
-MAX_CARD_ITEMS = 50
-
-observability/core/card.d.ts :: MAX_CARD_PAYLOAD_CHARS
-MAX_CARD_PAYLOAD_CHARS = 8192
-
 observability/core/card.d.ts :: readCard
 export declare function readCard(card: Card): CardRead;
 
@@ -9518,9 +9377,6 @@ export interface LoggedEvent {
     readonly seq: number;
     readonly payload: unknown;
 }
-
-observability/core/event-log.d.ts :: MAX_SUBSCRIBER_BUFFER
-MAX_SUBSCRIBER_BUFFER = 4096
 
 observability/core/evidence.d.ts :: ChangeEvidence
 export interface ChangeEvidence {
@@ -10469,9 +10325,6 @@ export type SubagentState = "running" | "reconcile-required" | SubagentTerminalS
 orchestration/core/subagent-report.d.ts :: SubagentTerminalState
 export type SubagentTerminalState = "completed" | "failed" | "cancelled";
 
-orchestration/core/subagent.d.ts :: assertReportIsBounded
-export declare function assertReportIsBounded(report: SubagentReport, maxChars: number): SubagentReport;
-
 orchestration/core/subagent.d.ts :: createSubagentRegistry
 export declare function createSubagentRegistry(input: {
     readonly newId: () => string;
@@ -10504,9 +10357,6 @@ export declare function intersectPermissions(input: {
     readonly host: readonly string[];
     readonly policyAllowed: readonly string[];
 }): EffectivePermissions;
-
-orchestration/core/subagent.d.ts :: MAX_STEER_CHARS
-MAX_STEER_CHARS = 2000
 
 orchestration/core/subagent.d.ts :: SubagentConcurrentSlot
 export interface SubagentConcurrentSlot {
@@ -10812,12 +10662,6 @@ export interface HumanPrincipal {
     readonly kind: "human";
     readonly id: string;
 }
-
-orchestration/core/taskboard-contract.d.ts :: MAX_BOARD_INPUT_REFS
-MAX_BOARD_INPUT_REFS = 8
-
-orchestration/core/taskboard-contract.d.ts :: MAX_BOARD_PAGE
-MAX_BOARD_PAGE = 50
 
 orchestration/core/taskboard-contract.d.ts :: NodeAttempt
 export interface NodeAttempt {
@@ -12414,9 +12258,6 @@ export type EntryValue = string | number | boolean | null | readonly EntryValue[
     readonly [key: string]: EntryValue;
 };
 
-session/core/entries.d.ts :: MAX_ENTRY_KEY_CHARS
-MAX_ENTRY_KEY_CHARS = 64
-
 session/core/entries.d.ts :: SessionEntry
 export interface SessionEntry {
     readonly seq: number;
@@ -12622,15 +12463,6 @@ export interface InputRef {
     readonly session: string;
     readonly input: string;
 }
-
-session/core/metadata.d.ts :: MAX_TAG_CHARS
-MAX_TAG_CHARS = 64
-
-session/core/metadata.d.ts :: MAX_TAGS
-MAX_TAGS = 32
-
-session/core/metadata.d.ts :: MAX_TITLE_CHARS
-MAX_TITLE_CHARS = 200
 
 session/core/metadata.d.ts :: SessionMetadata
 export interface SessionMetadata {
@@ -12863,15 +12695,6 @@ TERMINAL_RUN_STATES: readonly [
 
 session/core/run.d.ts :: TerminalRunState
 export type TerminalRunState = (typeof TERMINAL_RUN_STATES)[number];
-
-session/core/search.d.ts :: SESSION_SEARCH_MAX_EXCERPT_CHARS
-SESSION_SEARCH_MAX_EXCERPT_CHARS = 240
-
-session/core/search.d.ts :: SESSION_SEARCH_MAX_HITS
-SESSION_SEARCH_MAX_HITS = 100
-
-session/core/search.d.ts :: SESSION_SEARCH_MAX_SESSIONS
-SESSION_SEARCH_MAX_SESSIONS = 500
 
 session/core/search.d.ts :: SessionSearchHit
 export interface SessionSearchHit {
@@ -13170,9 +12993,6 @@ export interface SkillCandidate {
     readonly summary: string;
 }
 
-skill/core/install.d.ts :: assertSkillSource
-export declare function assertSkillSource(source: SkillSource): void;
-
 skill/core/install.d.ts :: DangerPattern
 export interface DangerPattern {
     readonly id: string;
@@ -13252,9 +13072,6 @@ export type SkillSource = {
     readonly path: string;
 };
 
-skill/core/invoke.d.ts :: assertIntentUnchanged
-export declare function assertIntentUnchanged(intent: SkillIntent): void;
-
 skill/core/invoke.d.ts :: fillSkillBody
 export declare function fillSkillBody(input: {
     readonly body: string;
@@ -13307,15 +13124,6 @@ export interface SkillReceipt {
     readonly summary: string;
     readonly refs: readonly ExactRef<"resource">[];
 }
-
-skill/core/recipe.d.ts :: assertRecipeMayNotDispatch
-export declare function assertRecipeMayNotDispatch(skillRef: ExactRef<"skill">): never;
-
-skill/core/recipe.d.ts :: assertRecipeShape
-export declare function assertRecipeShape(recipe: Recipe): void;
-
-skill/core/recipe.d.ts :: MAX_RECIPE_STEPS
-MAX_RECIPE_STEPS = 64
 
 skill/core/recipe.d.ts :: precheckRecipe
 export declare function precheckRecipe(input: {
@@ -14568,15 +14376,6 @@ export interface Hunk {
     readonly lines: readonly string[];
 }
 
-workspace/core/patch.d.ts :: HUNK_CONTEXT
-HUNK_CONTEXT = 3
-
-workspace/core/patch.d.ts :: MAX_HUNK_LINES
-MAX_HUNK_LINES = 200
-
-workspace/core/patch.d.ts :: MAX_HUNKS
-MAX_HUNKS = 50
-
 workspace/core/patch.d.ts :: ObservationLog
 export interface ObservationLog {
     note(path: string, digest: string): void;
@@ -14607,9 +14406,6 @@ WORKSPACE_COMMAND_RECEIPT_KIND = "workspace-command-receipt"
 workspace/core/resource-kinds.d.ts :: WORKSPACE_REWIND_KIND
 WORKSPACE_REWIND_KIND = "workspace-rewind"
 
-workspace/core/root.d.ts :: assertPatternIsSafe
-export declare function assertPatternIsSafe(pattern: string): void;
-
 workspace/core/root.d.ts :: AuthorizedRoot
 export interface AuthorizedRoot {
     readonly ref: ExactRef<"authorized-root">;
@@ -14630,12 +14426,6 @@ export interface LineWindow {
     readonly skip?: number;
     readonly take: number;
 }
-
-workspace/core/root.d.ts :: MAX_FIND
-MAX_FIND = 200
-
-workspace/core/root.d.ts :: MAX_READ_LINES
-MAX_READ_LINES = 2000
 
 workspace/core/root.d.ts :: READ_ONLY_METADATA
 READ_ONLY_METADATA: readonly [

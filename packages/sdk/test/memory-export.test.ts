@@ -1,6 +1,7 @@
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 import { describe, expect, it } from "vitest";
-import { assertPackageUsable, createMemoryStore, MEMORY_EXPORT_VERSION, type MemoryPackage, type MemoryStore, type MemoryRowStore, type PrologueError } from "../src/index.js";
+import { createMemoryStore, MEMORY_EXPORT_VERSION, type MemoryPackage, type MemoryStore, type MemoryRowStore, type PrologueError } from "../src/index.js";
+import { assertPackageUsable } from "../src/memory/api/index.js";
 import { exportMemories, importMemories } from "../src/experimental.js";
 
 let seq = 0;

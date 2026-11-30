@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { assertScope, createRuntime, freezeRules, narrowestMatch, type ObservationKind, type PrologueError, type SurfaceKind, type UiAction, type UiControl, type UiSurface, redactSurfaceError } from "../src/index.js";
+import { createRuntime, freezeRules, narrowestMatch, type ObservationKind, type PrologueError, type SurfaceKind, type UiAction, type UiControl, type UiSurface, redactSurfaceError } from "../src/index.js";
+import { assertScope } from "../src/ui-control/api/index.js";
 import { createUiControl } from "../src/experimental.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 

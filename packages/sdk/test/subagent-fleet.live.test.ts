@@ -1,16 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  createRuntime,
-  createSubagentRegistry,
-  isPrologueError,
-  MAX_STEER_CHARS,
-  type ModelEvent,
-  type Runtime,
-  type SubagentControls,
-  type SubagentHandle,
-  type SubagentReport,
-  type SubagentTerminalState,
-} from "../src/index.js";
+import { createRuntime, createSubagentRegistry, isPrologueError, type ModelEvent, type Runtime, type SubagentControls, type SubagentHandle, type SubagentReport, type SubagentTerminalState } from "../src/index.js";
+import { MAX_STEER_CHARS } from "../src/orchestration/api/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { bound } from "./support/bound.js";

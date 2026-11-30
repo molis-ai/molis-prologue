@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  createRuntime,
-  MAX_ENTRY_KEY_CHARS,
-  type ModelEvent,
-  type PrologueError,
-  type Runtime,
-  type Session,
-} from "../src/index.js";
+import { createRuntime, type ModelEvent, type PrologueError, type Runtime, type Session } from "../src/index.js";
+import { MAX_ENTRY_KEY_CHARS } from "../src/session/api/index.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };

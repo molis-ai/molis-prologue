@@ -12,7 +12,6 @@ export {
 } from "../core/index.js";
 export { createIgnoreRules, HARD_SENSITIVE, type IgnoreRules } from "../core/index.js";
 export {
-  assertProjectTrusted,
   selectInstructions,
   instructionLayers,
   MAX_INSTRUCTION_CHARS,

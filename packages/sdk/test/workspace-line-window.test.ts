@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { MAX_READ_LINES, sliceLines, type PrologueError } from "../src/index.js";
+import { sliceLines, type PrologueError } from "../src/index.js";
+import { MAX_READ_LINES } from "../src/workspace/api/index.js";
 
 const HELD = {
   path: "log.txt",

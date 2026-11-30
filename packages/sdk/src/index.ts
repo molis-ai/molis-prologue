@@ -1,5 +1,4 @@
-export { assertPatternIsSafe, MAX_FIND } from "./workspace/api/index.js";
-export { MAX_READ_LINES, sliceLines } from "./workspace/api/index.js";
+export { sliceLines } from "./workspace/api/index.js";
 export type { LineWindow, WorkspaceRead } from "./workspace/api/index.js";
 export { createSystemToolRunner } from "./agent/api/index.js";
 export { afterWriteCheckReceiptKey, isAfterWriteCheckOperationKey } from "./agent/api/index.js";
@@ -63,7 +62,6 @@ export type {
   TranscriptReceipt,
 } from "./model/api/index.js";
 export {
-  assertSpeechRequest,
   BUILT_IN_SPEECH_ADAPTERS,
   BUILT_IN_TRANSCRIPT_ADAPTERS,
   createSpeechAdapterRegistry,
@@ -105,7 +103,7 @@ export type {
   SubagentWorkspaceGrant,
 } from "./agent/api/index.js";
 export type { RandomSource } from "./kernel/api/index.js";
-export { PENDING_QUESTION_TYPES, QUESTIONNAIRE_LIMITS, validateQuestionnaireAnswer } from "./effect-policy/api/index.js";
+export { PENDING_QUESTION_TYPES, validateQuestionnaireAnswer } from "./effect-policy/api/index.js";
 export {
   DEFAULT_MODULE_CONFIG,
   resolveModuleConfig,
@@ -157,6 +155,7 @@ export type {
   HostCapabilityManifest,
   HostCapabilityState,
   HostCapabilityTable,
+  ModelAuthScheme,
   ModelNetworkMethod,
   ModelNetworkResponseInfo,
   NetworkAllowance,
@@ -230,10 +229,9 @@ export type {
   WireMessage,
   WireRequest,
 } from "./model/api/index.js";
-// 协议是插件缝：消费者可以自带 adapter 装进名单，也可以只核旋钮支不支持。
+// 协议是插件缝：消费者可以自带 adapter 装进名单。
 export {
   ALL_KNOBS,
-  assertParamsSupported,
   BUILT_IN_ADAPTERS,
   createAdapterRegistry,
   isSupportedProtocol,
@@ -419,7 +417,6 @@ export {
   projectMemoryItems,
   measureMemoryMessages,
   screenInbound,
-  MAX_UNTRUSTED_CHARS,
   createBudgetLedger,
   createConservativeCounter,
   createIgnoreRules,
@@ -463,7 +460,6 @@ export {
   isToolAllowed,
   KNOWN_MODE_NAMES,
   leavePlan,
-  MEMORY_TASK_TEXT_MAX_CHARS,
   resolveModeLimits,
 } from "./agent/api/index.js";
 export type {
@@ -542,7 +538,6 @@ export type {
   SessionEntryAbout,
   SessionEntryInput,
 } from "./session/api/index.js";
-export { MAX_ENTRY_KEY_CHARS } from "./session/api/index.js";
 export { applyRewind, planRewind } from "./session/api/index.js";
 export {
   DEFAULT_MAX_STALLED_TURNS,
@@ -550,18 +545,12 @@ export {
   type ObjectiveLimits,
 } from "./session/api/index.js";
 export {
-  MAX_TAG_CHARS,
-  MAX_TAGS,
-  MAX_TITLE_CHARS,
-  SESSION_SEARCH_MAX_EXCERPT_CHARS,
-} from "./session/api/index.js";
-export {
   createUsageLedger,
   decidePromptCache,
   UNKNOWN_COUNT,
   unknownUsage,
 } from "./model/api/index.js";
-export { DEFAULT_PROBE_MAX_TOKENS, PROBE_PROMPT, canSendAgain, decideRetry } from "./model/api/index.js";
+export { DEFAULT_PROBE_MAX_TOKENS, canSendAgain, decideRetry } from "./model/api/index.js";
 export type { RetryDecision, RetryPolicy, RetrySignal } from "./model/api/index.js";
 export type {
   PromptCacheDecision,
@@ -573,9 +562,6 @@ export type {
   UsageReceipt,
   UsageSource,
 } from "./model/api/index.js";
-export {
-  assertInvariantsHeld,
-} from "./context/api/index.js";
 export type { CompactionInput, CompactionInvariants, CompactionReceipt } from "./context/api/index.js";
 export {
   classifyTerminal,
@@ -595,7 +581,6 @@ export type {
   HookVerdict,
 } from "./hooks/api/index.js";
 export {
-  assertIntentUnchanged,
   createSkillRegistry,
   discoverSkills,
   prepareSkillIntent,
@@ -642,7 +627,6 @@ export type {
   McpTransport,
 } from "./mcp/api/index.js";
 export {
-  assertReportIsBounded,
   createSubagentTracker,
   DEFAULT_SUBAGENT_LIMITS,
   intersectPermissions,
@@ -705,7 +689,6 @@ export type {
   ValidatedManifest,
 } from "./plugin/api/index.js";
 export {
-  assertScope,
   createSurfaceRefusal,
   DEFAULT_UI_LIMITS,
   DESKTOP_NO_APP_SCOPE,
@@ -852,7 +835,7 @@ export type {
   CharacterRegistry,
   FrozenCharacter,
 } from "./character/api/index.js";
-export { assertMemoryMeta, createMemoryStore, DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY, MEMORY_META_LIMITS, MEMORY_ROW_SHAPE, memoryKeywords } from "./memory/api/index.js";
+export { createMemoryStore, DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY, MEMORY_ROW_SHAPE, memoryKeywords } from "./memory/api/index.js";
 export type {
   CandidateBox,
   MemorySourceRef,
@@ -938,7 +921,7 @@ export type {
   SourceLimits,
   SourceRegistry,
 } from "./source/api/index.js";
-export { globToRegExp, assertGlobIsUsable } from "./kernel/api/index.js";
+export { globToRegExp } from "./kernel/api/index.js";
 export {
   createRunBudget,
   liftToolCalls,
@@ -948,8 +931,6 @@ export {
 } from "./agent/api/index.js";
 export { repairArguments } from "./model/api/index.js";
 export {
-  assertSchemaSupported,
-  assertStructuredSupported,
   checkLocalStructure,
   decodeJsonOutput,
   type JsonOutput,
@@ -1007,7 +988,6 @@ export {
   wrapRetainedExcerpt,
   utf8ByteLength,
   DEFAULT_CONTEXT_WINDOW_TOKENS,
-  MAX_COMPACTION_SUMMARY_BYTES,
   type ContextCompactor,
   type ContextCompactionExcerpt,
   type ContextCompactionRecord,
@@ -1016,9 +996,8 @@ export {
   type ValidatedCompactionExcerpt,
 } from "./context/api/index.js";
 export { readReportedUsage } from "./model/api/index.js";
-export { MAX_USAGE_ENTRIES, type UsageEntry } from "./model/api/index.js";
+export type { UsageEntry } from "./model/api/index.js";
 export {
-  MAX_SUBSCRIBER_BUFFER,
   type EventGap,
   type EventLog,
   type EventSubscription,
@@ -1039,7 +1018,6 @@ export {
 } from "./effect-policy/api/index.js";
 export {
   createSubagentRegistry,
-  MAX_STEER_CHARS,
 } from "./orchestration/api/index.js";
 export type {
   SubagentControls,
@@ -1057,9 +1035,6 @@ export type {
 } from "./orchestration/api/index.js";
 export { fillSkillBody } from "./skill/api/index.js";
 export {
-  assertRecipeMayNotDispatch,
-  assertRecipeShape,
-  MAX_RECIPE_STEPS,
   precheckRecipe,
   runRecipe,
   type Recipe,
@@ -1069,7 +1044,6 @@ export {
   type StepRunner,
 } from "./skill/api/index.js";
 export {
-  assertSkillSource,
   DEFAULT_INSTALL_LIMITS,
   installSkill,
   scanPackage,
@@ -1111,7 +1085,7 @@ export type {
   RegistryScanPage,
   RegistryScanCost,
 } from "./runtime/api/index.js";
-export { MAX_VERDICT_CHARS, readVerdict } from "./hooks/api/index.js";
+export { readVerdict } from "./hooks/api/index.js";
 export {
   type CommandHookSpec,
   type HookCommandPort,
@@ -1120,7 +1094,6 @@ export {
   type HookPromptPort,
 } from "./hooks/api/index.js";
 export {
-  assertSupports,
   checkPromptArguments,
   readCapabilities,
   readMcpPrompt,
@@ -1148,7 +1121,6 @@ export {
   type ElicitRequest,
 } from "./mcp/api/index.js";
 export {
-  assertLoopbackRedirect,
   readCallback,
   type AuthorizationAttempt,
   type AuthorizationRequest,
@@ -1184,8 +1156,6 @@ export {
 } from "./context/api/index.js";
 export {
   driveBoard,
-  MAX_BOARD_INPUT_REFS,
-  MAX_BOARD_PAGE,
   readyNodes,
   type BoardEvent,
   type NodeDispatcher,
@@ -1233,7 +1203,6 @@ export {
   type HistoryFilterKind,
 } from "./agent/api/index.js";
 export {
-  assertPackageUsable,
   MEMORY_EXPORT_VERSION,
   type ExportedMemory,
   type ExportedMemoryMeta,
@@ -1245,7 +1214,6 @@ export {
 } from "./memory/api/index.js";
 export {
   CARD_SCHEMA_VERSION,
-  MAX_CARD_ITEMS,
   type Card,
   type CardAction,
   type CardInput,
@@ -1257,7 +1225,6 @@ export {
 } from "./observability/api/index.js";
 export {
   createNotifier,
-  MAX_NOTIFY_REASON_CHARS,
   type Notification,
   type Notifier,
   type NotifierInput,

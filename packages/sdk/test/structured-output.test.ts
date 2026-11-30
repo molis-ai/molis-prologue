@@ -1,17 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  ALL_KNOBS,
-  assertParamsSupported,
-  assertStructuredSupported,
-  checkLocalStructure,
-  decodeJsonOutput,
-  prepareWire,
-  BUILT_IN_ADAPTERS,
-  validateAgainst,
-  type JsonSchema,
-  type PrologueError,
-  type ProtocolAdapter,
-} from "../src/index.js";
+import { ALL_KNOBS, checkLocalStructure, decodeJsonOutput, prepareWire, BUILT_IN_ADAPTERS, validateAgainst, type JsonSchema, type PrologueError, type ProtocolAdapter } from "../src/index.js";
+import { assertParamsSupported, assertStructuredSupported } from "../src/model/api/index.js";
 
 function failure(run: () => unknown): PrologueError {
   try {
