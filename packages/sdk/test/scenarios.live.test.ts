@@ -101,7 +101,7 @@ describe("✅ 多模态大内容", () => {
     // 没点确认时，正式库里一条也没有。
     expect(runtime.artifacts.list({ type: "knowledge", state: "published" })).toEqual([]);
 
-    const published = await runtime.artifacts.promote(candidate.ref, true);
+    const published = await runtime.artifacts.promote(candidate.ref);
     expect(published.state).toBe("published");
     // 资产指得回它的来源。
     expect(published.origin).toContain(contract.ref.id);

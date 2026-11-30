@@ -1,4 +1,4 @@
-import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import { bytesToLatin1, createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import type { ScopedStorage } from "../../runtime/core/index.js";
 
 /**
@@ -9,7 +9,7 @@ import type { ScopedStorage } from "../../runtime/core/index.js";
  */
 export type CollectionSensitivity = "header-only" | "secure-body";
 
-/** 一步升级。**App 提供**——SDK 不认识「旅程」的字段含义。 */
+/** 一步升级（`n → n+k`，`k ≥ 1`）。**App 提供**——SDK 不认识「旅程」的字段含义。 */
 export interface Migrator {
   readonly from: number;
   readonly to: number;
@@ -22,7 +22,7 @@ export interface CollectionInput {
   /** 当前形状版本。**遇到比它新的存量记录就失败，不猜着修。** */
   readonly shapeVersion: number;
   readonly sensitivity: CollectionSensitivity;
-  /** 已声明的旧→新矩阵。没声明的那一跳不会被自动想办法。 */
+  /** 已声明的旧→新矩阵（可跨版本跳）。没声明的路径不会被自动想办法。 */
   readonly migrators?: readonly Migrator[];
 }
 
@@ -52,7 +52,10 @@ export interface ListPage {
   readonly rows: readonly RecordHeader[];
   /** 读不懂的行。它们没被修，只是被拿到一边。 */
   readonly quarantined: readonly QuarantinedRow[];
-  /** 继续翻页用。**绑着当时那一版**——中间有人写过就作废。 */
+  /**
+   * 继续翻页用。**按 key 的稳定键集**：记的是「上一页最后一个 id」，中间有人
+   * 写了别的行也接着往下翻——不重不漏已有的行，新插到已翻过位置之前的行不回头补。
+   */
   readonly cursor?: string;
 }
 
@@ -138,9 +141,14 @@ export const HEADER_KEY = "__header";
 interface Registered {
   readonly input: CollectionInput;
   readonly ref: ExactRef<"collection">;
-  /** 每次写都 +1。游标绑着它——中间有人写过，翻页就作废。 */
-  epoch: number;
 }
+
+/**
+ * 进程内幂等账最多记几笔。**防内存无界增长**（`L5`），不是业务上限：
+ * 超了先忘最早的那笔；被忘掉的操作再重发时落回 `expectedVersion` 的条件提交，
+ * 不会悄悄多写一行。
+ */
+export const MAX_REMEMBERED_OPERATIONS = 4096;
 
 /** One admission path for single and batch writes; snapshot validated metadata before awaiting I/O. */
 function checkedWrite(entry: Registered, input: WriteInput): WriteInput {
@@ -226,15 +234,25 @@ export function createCollectionRegistry(deps: {
    * 那一版」。
    */
   const operations = new Map<string, { fingerprint: string; result: RecordHeader }>();
+  const remember = (operationId: string, fingerprint: string, result: RecordHeader): void => {
+    operations.set(operationId, { fingerprint, result });
+    for (const oldest of operations.keys()) {
+      if (operations.size <= MAX_REMEMBERED_OPERATIONS) break;
+      operations.delete(oldest);
+    }
+  };
 
-  /** 一笔写的内容指纹。同一个操作标识配不同内容是冲突，不是重发。 */
+  /**
+   * 一笔写的内容指纹。同一个操作标识配不同内容是冲突，不是重发。
+   * 正文按 base64 进指纹：逐字节展开成数字数组会把几兆的正文吹成几十兆的字符串。
+   */
   const contentOf = (entry: Registered, input: WriteInput): string =>
     JSON.stringify([
       entry.input.id,
       input.id,
       input.expectedVersion,
       input.header,
-      input.body === undefined ? null : [...input.body],
+      input.body === undefined ? null : btoa(bytesToLatin1(input.body)),
     ]);
 
   const write = async (entry: Registered, input: WriteInput): Promise<RecordHeader> => {
@@ -255,30 +273,9 @@ export function createCollectionRegistry(deps: {
     }
 
     /*
-     * **落后形状拦住改写。**
-     *
-     * 集合升到新形状之后，一行旧形状的内容不能当新行写回去：写进去
-     * 之后它头上盖的是新形状的版本号，而里面装的是旧形状的字段——
-     * 从那一刻起没有任何地方看得出它其实没升级过。
-     *
-     * 判据是**盘上那一行现在是什么形状**：比当前形状旧，就得先升级
-     * 再改。`expectedVersion` 管的是「这一版是不是我以为的那一版」，
-     * 它答不了「这一行是什么形状」。
-     *
-     * `expectedVersion > 0` 这一层**只是省一次读**：新建那种情况下
-     * 盘上本来就没有行，读回来也是空的。不是判据。
+     * 写进去的就是**当前形状**：头上盖当前形状版本号。App 写的头按当前形状
+     * 给——盘上那一行原来是什么形状不拦这一笔（旧行可以直接用新形状覆写）。
      */
-    if (input.expectedVersion > 0) {
-      const current = await deps.store.get({ kind: entry.input.id, id: input.id });
-      const shape = current?.metadata?.[SHAPE_KEY];
-      if (typeof shape === "number" && shape < entry.input.shapeVersion) {
-        throw createPrologueError(
-          "APPDATA_SHAPE_STALE",
-          `"${input.id}" is still at shape ${shape} while "${entry.input.id}" is at ` +
-            `${entry.input.shapeVersion}; migrate it before writing to it.`,
-        );
-      }
-    }
     // 头和加密体**一次提交**。Host 那边加密不可用就整次失败——
     // 不会留下「头在、正文没有」的悬挂让人以为对象还在。
     const record = await deps.store.commit({
@@ -288,10 +285,9 @@ export function createCollectionRegistry(deps: {
       metadata: { [SHAPE_KEY]: entry.input.shapeVersion, [HEADER_KEY]: input.header },
       ...(input.body === undefined ? {} : { secureBody: input.body }),
     });
-    entry.epoch += 1;
     const row = toRow(entry, record);
     if (input.operationId !== undefined) {
-      operations.set(input.operationId, { fingerprint: contentOf(entry, input), result: row });
+      remember(input.operationId, contentOf(entry, input), row);
     }
     return row;
   };
@@ -307,7 +303,7 @@ export function createCollectionRegistry(deps: {
       if (!Number.isInteger(input.shapeVersion) || input.shapeVersion < 1) {
         throw createPrologueError("RUNTIME_OPTIONS_INVALID", "A shape version must be a positive integer.");
       }
-      const entry: Registered = { input, ref: deps.mintRef("collection", input.id), epoch: 0 };
+      const entry: Registered = { input, ref: deps.mintRef("collection", input.id) };
       registered.set(input.id, entry);
       return {
         ref: entry.ref,
@@ -363,7 +359,6 @@ export function createCollectionRegistry(deps: {
             id: input.id,
             expectedVersion: input.expectedVersion,
           });
-          entry.epoch += 1;
           return {
             id: record.id,
             version: record.version,
@@ -375,22 +370,10 @@ export function createCollectionRegistry(deps: {
 
         async purge(recordId): Promise<void> {
           await deps.store.purge({ kind: entry.input.id, id: recordId });
-          entry.epoch += 1;
         },
 
         async list(input = {}): Promise<ListPage> {
-          // 游标绑着写代数。中间有人写过就明确失败，**不把新旧行混成
-          // 一份假装连续的页**。
-          if (input.cursor !== undefined) {
-            const [epoch, inner] = splitCursor(input.cursor);
-            if (epoch !== entry.epoch) {
-              throw createPrologueError(
-                "APPDATA_PAGE_STALE",
-                "This collection changed while paging; start the listing again.",
-              );
-            }
-            input = { ...input, cursor: inner };
-          }
+          // 游标就是存储那一层的键集游标（「上一页最后一个 id」）：无关写入不打断翻页。
           const page = await deps.store.list({
             kind: entry.input.id,
             ...(input.limit === undefined ? {} : { limit: input.limit }),
@@ -416,7 +399,7 @@ export function createCollectionRegistry(deps: {
           return {
             rows,
             quarantined,
-            ...(page.cursor === undefined ? {} : { cursor: `${entry.epoch}:${page.cursor}` }),
+            ...(page.cursor === undefined ? {} : { cursor: page.cursor }),
           };
         },
 
@@ -432,22 +415,9 @@ export function createCollectionRegistry(deps: {
               ...(input.body === undefined ? {} : { secureBody: input.body }),
             })),
           );
-          entry.epoch += 1;
           return records.map((record) => toRow(entry, record));
         },
       };
     },
   };
-}
-
-function splitCursor(cursor: string): [number, string] {
-  const at = cursor.indexOf(":");
-  if (at < 1) {
-    throw createPrologueError("APPDATA_PAGE_STALE", "That cursor did not come from this collection.");
-  }
-  const epoch = Number.parseInt(cursor.slice(0, at), 10);
-  if (!Number.isInteger(epoch)) {
-    throw createPrologueError("APPDATA_PAGE_STALE", "That cursor did not come from this collection.");
-  }
-  return [epoch, cursor.slice(at + 1)];
 }
