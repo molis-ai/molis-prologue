@@ -15,7 +15,7 @@ import type { McpAuthPort } from "../core/index.js";
  */
 
 /** 这一层要 Host 的哪两件事。**只要凭证那两个方法。** */
-interface OAuthCredentialPort {
+export interface McpOAuthCredentialPort {
   writeCredential(input: {
     readonly label: string;
     readonly secret: { plaintext: Uint8Array };
@@ -43,65 +43,110 @@ export function sha256Base64Url(text: string): string {
 const DONE_PAGE = "<!doctype html><title>Done</title><p>You can close this window.";
 
 /**
- * 起一个只活这一次的回环回调。
+ * 起一个只活这一次的回环回调，**先起好再交出真实地址**。
  *
  * **只绑回环地址。** 绑 `0.0.0.0` 的话，同一个网段上的任何人都能往这
- * 个端口投一个授权码——而我们会拿它去换令牌。
+ * 个端口投一个授权码——而我们会拿它去换令牌。端口写 `0`（或不写）就由系统挑，
+ * 交回去的 `redirectUri` 带的是真在听的那一个。
  */
-async function awaitLoopbackCallback(input: {
+async function listenLoopbackCallback(input: {
   readonly redirectUri: string;
   readonly timeoutMs: number;
-}): Promise<Readonly<Record<string, string | undefined>>> {
+}): Promise<{
+  readonly redirectUri: string;
+  readonly callback: Promise<Readonly<Record<string, string | undefined>>>;
+  close(): Promise<void>;
+}> {
   const url = new URL(input.redirectUri);
   const port = url.port === "" ? 0 : Number(url.port);
   const host = url.hostname === "localhost" ? "127.0.0.1" : url.hostname.replace(/^\[|\]$/g, "");
 
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    const server = createServer((request, response) => {
-      const here = new URL(request.url ?? "/", `http://${host}`);
-      if (here.pathname !== url.pathname) {
-        response.writeHead(404).end();
-        return;
-      }
-      const query: Record<string, string | undefined> = {};
-      for (const [key, value] of here.searchParams) {
-        query[key] = value;
-      }
-      response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(DONE_PAGE);
-      finish(() => resolve(Object.freeze(query)));
+  let settled = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let resolveCallback!: (query: Readonly<Record<string, string | undefined>>) => void;
+  let rejectCallback!: (error: unknown) => void;
+  const callback = new Promise<Readonly<Record<string, string | undefined>>>((resolve, reject) => {
+    resolveCallback = resolve;
+    rejectCallback = reject;
+  });
+
+  const server = createServer((request, response) => {
+    const here = new URL(request.url ?? "/", `http://${host}`);
+    if (here.pathname !== url.pathname) {
+      response.writeHead(404).end();
+      return;
+    }
+    const query: Record<string, string | undefined> = {};
+    for (const [key, value] of here.searchParams) {
+      query[key] = value;
+    }
+    response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(DONE_PAGE);
+    finish(() => resolveCallback(Object.freeze(query)));
+  });
+
+  let closing: Promise<void> | undefined;
+  const close = (): Promise<void> => {
+    closing ??= new Promise<void>((resolve) => {
+      server.close(() => resolve());
+      // 浏览器那一侧的长连接不留着拖住关端口：答完的那条已经空闲了。
+      server.closeIdleConnections();
     });
-    const timer = setTimeout(() => {
-      /*
-       * **超时算失败。**
-       *
-       * 一个一直等着的回调端口是一个一直开着的口子：这台机器上任何
-       * 别的程序都可以往它投一个授权码。
-       */
+    return closing;
+  };
+
+  /** **只活这一次**：接到一笔就关，不留着等第二笔。 */
+  function finish(then: () => void): void {
+    if (settled) {
+      return;
+    }
+    settled = true;
+    if (timer !== undefined) clearTimeout(timer);
+    void close().then(then);
+  }
+
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, host, () => {
+      server.off("error", reject);
+      resolve();
+    });
+  });
+  server.on("error", (error) => finish(() => rejectCallback(error)));
+
+  timer = setTimeout(() => {
+    /*
+     * **超时算失败。**
+     *
+     * 一个一直等着的回调端口是一个一直开着的口子：这台机器上任何
+     * 别的程序都可以往它投一个授权码。
+     */
+    finish(() =>
+      rejectCallback(
+        createPrologueError(
+          "MCP_AUTH_FAILED",
+          `No callback arrived within ${input.timeoutMs}ms; the port is closed and nothing was exchanged.`,
+        ),
+      ),
+    );
+  }, input.timeoutMs);
+  timer.unref?.();
+
+  const address = server.address();
+  if (typeof address === "object" && address !== null) {
+    url.port = String(address.port);
+  }
+  return {
+    redirectUri: url.toString(),
+    callback,
+    close: () => {
       finish(() =>
-        reject(
-          createPrologueError(
-            "MCP_AUTH_FAILED",
-            `No callback arrived within ${input.timeoutMs}ms; the port is closed and nothing was exchanged.`,
-          ),
+        rejectCallback(
+          createPrologueError("MCP_AUTH_FAILED", "The callback port was closed before a callback arrived; nothing was exchanged."),
         ),
       );
-    }, input.timeoutMs);
-    timer.unref?.();
-
-    function finish(then: () => void): void {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      clearTimeout(timer);
-      // **只活这一次**：接到一笔就关，不留着等第二笔。
-      server.close(() => then());
-    }
-
-    server.on("error", (error) => finish(() => reject(error)));
-    server.listen(port, host);
-  });
+      return close();
+    },
+  };
 }
 
 /** 令牌端点回来那一份。**这个对象一造出来就在这一层里待着。** */
@@ -113,18 +158,39 @@ interface TokenReply {
   readonly error_description?: unknown;
 }
 
+/** 令牌端点一次请求最多等多久，`createNodeMcpAuthPort` 的 `requestTimeoutMs` 可改。 */
+const DEFAULT_TOKEN_REQUEST_TIMEOUT_MS = 30_000;
+
 async function postForm(
   endpoint: string,
   form: Readonly<Record<string, string>>,
+  timeoutMs: number,
 ): Promise<TokenReply> {
-  const response = await fetch(endpoint, {
-    method: "POST",
-    headers: {
-      "content-type": "application/x-www-form-urlencoded",
-      accept: "application/json",
-    },
-    body: new URLSearchParams(form).toString(),
-  });
+  let response: Response;
+  try {
+    response = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        accept: "application/json",
+      },
+      body: new URLSearchParams(form).toString(),
+      /*
+       * **不跟重定向。** 307 / 308 会把同一份表单（授权码、校验串、刷新令牌、client secret）
+       * 原样重发到另一个地址；令牌端点要换地方得由 App 改配置，不由对方一个跳转说了算。
+       */
+      redirect: "error",
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (error) {
+    // 不回显表单：里面有授权码、校验串，可能还有 client secret。
+    throw createPrologueError(
+      "MCP_AUTH_FAILED",
+      (error as { name?: unknown } | undefined)?.name === "TimeoutError"
+        ? `The token endpoint did not answer within ${timeoutMs}ms; nothing was stored.`
+        : "The token endpoint could not be reached; nothing was stored.",
+    );
+  }
   let parsed: TokenReply;
   try {
     parsed = (await response.json()) as TokenReply;
@@ -164,7 +230,7 @@ async function postForm(
  * 会留在我们手里这个缓冲区里。这个 `finally` 收的就是那一种。
  */
 async function stow(
-  credentials: OAuthCredentialPort,
+  credentials: McpOAuthCredentialPort,
   /**
    * 现在几点。**走 Port,不直取系统时钟。**
    *
@@ -193,6 +259,18 @@ async function stow(
   }
 }
 
+/** Node OAuth 口可调的那几样。 */
+export interface NodeMcpAuthOptions {
+  /** 令牌端点一次请求最多等多久。默认 30 秒。 */
+  readonly requestTimeoutMs?: number;
+  /**
+   * 机密客户端的 `client_secret`（按令牌端点与 client id 取，没有就不带）。
+   *
+   * 它只活在这一层的闭包里、只进令牌端点那一记表单，不进任何返回值、事件或错误。
+   */
+  readonly clientSecretOf?: (client: { readonly tokenEndpoint: string; readonly clientId: string }) => string | undefined;
+}
+
 /**
  * 造一个真的 OAuth 口。
  *
@@ -200,23 +278,35 @@ async function stow(
  * 不该出这一层，所以它不进 `McpAuthPort` 的任何一个返回值。
  */
 export function createNodeMcpAuthPort(
-  credentials: OAuthCredentialPort,
+  credentials: McpOAuthCredentialPort,
   /** 现在几点。**装配根把 Host 时钟接进来**——这一层不摸墙上时钟。 */
   now: () => number,
+  options: NodeMcpAuthOptions = {},
 ): McpAuthPort {
   const refreshTokens = new Map<string, string>();
+  const timeoutMs = options.requestTimeoutMs ?? DEFAULT_TOKEN_REQUEST_TIMEOUT_MS;
+  const withSecret = (
+    tokenEndpoint: string,
+    clientId: string,
+    form: Readonly<Record<string, string>>,
+  ): Readonly<Record<string, string>> => {
+    const secret = options.clientSecretOf?.({ tokenEndpoint, clientId });
+    return secret === undefined || secret.length === 0 ? form : { ...form, client_secret: secret };
+  };
 
   return {
-    awaitLoopbackCallback,
+    listenLoopbackCallback,
+    randomToken,
+    sha256Base64Url,
 
     async exchangeToken({ tokenEndpoint, clientId, code, codeVerifier, redirectUri, label }) {
-      const reply = await postForm(tokenEndpoint, {
+      const reply = await postForm(tokenEndpoint, withSecret(tokenEndpoint, clientId, {
         grant_type: "authorization_code",
         client_id: clientId,
         code,
         code_verifier: codeVerifier,
         redirect_uri: redirectUri,
-      });
+      }), timeoutMs);
       const written = await stow(credentials, now, reply, { kind: "new", label });
       if (typeof reply.refresh_token === "string") {
         refreshTokens.set(written.ref.id, reply.refresh_token);
@@ -232,11 +322,11 @@ export function createNodeMcpAuthPort(
           "That connection has no refresh token; the person has to authorize it again.",
         );
       }
-      const reply = await postForm(tokenEndpoint, {
+      const reply = await postForm(tokenEndpoint, withSecret(tokenEndpoint, clientId, {
         grant_type: "refresh_token",
         client_id: clientId,
         refresh_token: token,
-      });
+      }), timeoutMs);
       // **按引用换掉同一把**，不是再写一把新的。
       const written = await stow(credentials, now, reply, { kind: "replace", ref });
       if (typeof reply.refresh_token === "string") {

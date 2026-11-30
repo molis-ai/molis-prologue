@@ -17,7 +17,7 @@ const VERSION = process.env.MCP_FAKE_VERSION ?? "2024-11-05";
  */
 const BARE = process.env.MCP_FAKE_BARE === "1";
 /** 一份大到该走资源引用的正文。 */
-const BIG = "行\n".repeat(4_000);
+const BIG = "行\n".repeat(20_000);
 let buffer = "";
 let pageReads = 0;
 

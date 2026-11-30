@@ -6,7 +6,7 @@
 
 用户明确连接本机或远端 HTTP MCP 后，SDK 完成初始化、列工具、调用、取消、断开，并保留已派出但结果未知的事实。现役 HTTP 用 stdio 换行读取器：完整无换行 JSON 返回 MCP_CALL_FAILED；严格服务器因缺 Accept 返回 406；Native model_network_prepare 必填 credentialRef，公开无认证 MCP 被 IPC 拒绝。Main 复现见 `/private/tmp/flyleaf-skill-mcp-preflight/{mcp-http-json-before.log,streamable-http-before.log,native-noauth-before.log}`。Node 真实网络和 Native 真命令均已确认，MockRuntime 只承载 IPC，不代替 WebView。
 
-冻结 HTTP 为 Streamable HTTP **2025-11-25** 的 POST JSON/SSE 工具往返及会话管理；stdio 保留 **2024-11-05**。双方初始化必须与各传输本次明确支持的版本一致，不能比较年份当兼容。HTTP 替换现役非标准逐行实现，不保留旧协议自动回退。只声明已实现的客户端能力。依据：[传输](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)、[生命周期](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle)、[取消](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/cancellation)。
+冻结 HTTP 为 Streamable HTTP 的 POST JSON/SSE 工具往返及会话管理（本刀验收时为 **2025-11-25**）。协议版本此后改为按集合协商（113-7 `HP-10`）：报最新一版，对方回一版各传输认得的就按它说——stdio 认 2025-11-25 / 2025-06-18 / 2025-03-26 / 2024-11-05，HTTP 不含 2024-11-05；认不得就失败，不能比较年份当兼容。HTTP 替换现役非标准逐行实现，不保留旧协议自动回退。只声明已实现的客户端能力。依据：[传输](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)、[生命周期](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle)、[取消](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/cancellation)。
 
 ## 行为与调用链
 

@@ -1,0 +1,389 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { openMcpStdio, type McpProcessPort, type McpStdioDiagnostic, type PrologueError } from "../src/index.js";
+import { callOverStdio } from "../src/experimental.js";
+import { mintRef } from "../src/kernel/core/index.js";
+import {
+  clampListPages,
+  DEFAULT_MCP_LIST_MAX_PAGES,
+  listPromptsOn,
+  listDeclared,
+  listResourcesOn,
+  MCP_HTTP_PROTOCOL_VERSIONS,
+  readInitializeResult,
+  readServerRequest,
+} from "../src/mcp/core/index.js";
+
+/**
+ * 一个按行说 JSON-RPC 的假 stdio 服务端：协议这一层的真实代码照跑，只把子进程换掉。
+ *
+ * `answer` 回 `undefined` 就是「这一笔永远不答」——用来造派出去却没拿到结果的那一种。
+ */
+function fakeServer(input: {
+  readonly tools?: readonly object[];
+  readonly answer?: (
+    request: { readonly id: unknown; readonly method: string; readonly params: Record<string, unknown> },
+    push: (line: object) => void,
+  ) => object | undefined;
+  /** 收到我们回给对方那一笔请求（没有 method、带 result）的时候。 */
+  readonly onReply?: (id: unknown, result: unknown, push: (line: object) => void) => void;
+}): McpProcessPort & { readonly sent: Record<string, unknown>[]; readonly opened: { readonly envAllowlist: readonly string[] }[] } {
+  let out = "";
+  const sent: Record<string, unknown>[] = [];
+  const opened: { readonly envAllowlist: readonly string[] }[] = [];
+  const push = (line: object): void => {
+    out += `${JSON.stringify(line)}\n`;
+  };
+  return {
+    sent,
+    opened,
+    async openInteractive(request) {
+      opened.push({ envAllowlist: [...request.envAllowlist] });
+      return { sessionId: "fake" };
+    },
+    async writeInteractive({ text }) {
+      for (const line of text.split("\n").filter((one) => one.length > 0)) {
+        const message = JSON.parse(line) as Record<string, unknown>;
+        sent.push(message);
+        if (message.method === undefined) {
+          input.onReply?.(message.id, message.result, push);
+          continue;
+        }
+        if (message.id === undefined) continue;
+        const method = message.method as string;
+        const params = (message.params ?? {}) as Record<string, unknown>;
+        const result =
+          method === "initialize"
+            ? { protocolVersion: "2025-06-18", serverInfo: { name: "fake" }, capabilities: { tools: {}, resources: {} } }
+            : method === "tools/list"
+              ? { tools: input.tools ?? [] }
+              : input.answer?.({ id: message.id, method, params }, push);
+        if (result !== undefined) push({ jsonrpc: "2.0", id: message.id, result });
+      }
+    },
+    async readInteractive({ cursor = 0 }) {
+      return { stdout: out.slice(cursor), stderr: "", cursor: out.length, done: false, exitCode: undefined, truncated: false };
+    },
+    async closeInteractive() {},
+  };
+}
+
+const TOOLS = [
+  { name: "write", inputSchema: { type: "object" } },
+  { name: "look", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } },
+];
+
+const SPEC = { rootRef: mintRef("authorized-root", "root"), executable: "fake", requestTimeoutMs: 80 };
+
+const open = (port: McpProcessPort, extra: Partial<Parameters<typeof openMcpStdio>[0]> = {}) =>
+  openMcpStdio({
+    port,
+    spec: { rootRef: mintRef("authorized-root", "root"), executable: "fake", requestTimeoutMs: 80 },
+    clientName: "prologue-test",
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    now: async () => Date.now(),
+    ...extra,
+  });
+
+const failure = (go: () => Promise<unknown>): Promise<PrologueError> =>
+  go().then(
+    () => {
+      throw new Error("expected a failure");
+    },
+    (error: unknown) => error as PrologueError,
+  );
+
+describe("缺省透传的代理变量不把凭据交给第三方子进程", () => {
+  const saved = { HTTPS_PROXY: process.env.HTTPS_PROXY, HTTP_PROXY: process.env.HTTP_PROXY };
+  afterEach(() => {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+
+  it("**缺省名单下带用户名密码的那个代理变量不给**，诊断只说为什么、不带值", async () => {
+    process.env.HTTPS_PROXY = "http://u:p@proxy:8080";
+    process.env.HTTP_PROXY = "http://proxy:8080";
+    const port = fakeServer({ tools: TOOLS });
+    const noted: McpStdioDiagnostic[] = [];
+    const session = await open(port, { spec: { ...SPEC, onDiagnostic: (one) => void noted.push(one) } });
+    try {
+      const passed = port.opened[0]!.envAllowlist;
+      expect(passed).not.toContain("HTTPS_PROXY");
+      // 别的照给：没带凭据的代理、NO_PROXY、PATH。
+      expect(passed).toEqual(expect.arrayContaining(["HTTP_PROXY", "NO_PROXY", "no_proxy", "PATH"]));
+      expect(noted).toEqual([expect.objectContaining({ kind: "env-withheld", variable: "HTTPS_PROXY", reason: "proxy-userinfo" })]);
+      const said = JSON.stringify(noted);
+      expect(said).not.toContain("u:p");
+      expect(said).not.toContain("proxy:8080");
+    } finally {
+      await session.close();
+    }
+  });
+
+  it("**不带凭据的代理地址照给**", async () => {
+    process.env.HTTPS_PROXY = "http://proxy:8080";
+    const port = fakeServer({ tools: TOOLS });
+    const noted: McpStdioDiagnostic[] = [];
+    const session = await open(port, { spec: { ...SPEC, onDiagnostic: (one) => void noted.push(one) } });
+    try {
+      expect(port.opened[0]!.envAllowlist).toContain("HTTPS_PROXY");
+      expect(noted.filter((one) => one.variable === "HTTPS_PROXY")).toEqual([]);
+    } finally {
+      await session.close();
+    }
+  });
+
+  it("**App 在服务器的名单里点名的，带凭据也原样给**：那是 App 的决定", async () => {
+    process.env.HTTPS_PROXY = "http://u:p@proxy:8080";
+    const port = fakeServer({ tools: TOOLS });
+    const noted: McpStdioDiagnostic[] = [];
+    const session = await open(port, {
+      spec: { ...SPEC, envAllowlist: ["PATH", "HTTPS_PROXY"], onDiagnostic: (one) => void noted.push(one) },
+    });
+    try {
+      expect(port.opened[0]!.envAllowlist).toEqual(["PATH", "HTTPS_PROXY"]);
+      expect(noted).toEqual([]);
+    } finally {
+      await session.close();
+    }
+  });
+});
+
+describe("协议版本按集合协商", () => {
+  it("**报最新那一版，对方回一版我们认得的就按它说**", async () => {
+    const port = fakeServer({ tools: TOOLS });
+    const session = await open(port);
+    try {
+      expect((port.sent[0]?.params as { protocolVersion?: string }).protocolVersion).toBe("2025-11-25");
+      // 没接问人的那条路就不声明 elicitation。
+      expect((port.sent[0]?.params as { capabilities?: unknown }).capabilities).toEqual({});
+      expect(session.tools.map((one) => one.name)).toEqual(["write", "look"]);
+    } finally {
+      await session.close();
+    }
+  });
+
+  it("**接了问人的那条路才声明 elicitation**", async () => {
+    const port = fakeServer({ tools: TOOLS });
+    const session = await open(port, { onElicit: async () => ({ action: "decline" }) });
+    try {
+      expect((port.sent[0]?.params as { capabilities?: unknown }).capabilities).toEqual({ elicitation: {} });
+    } finally {
+      await session.close();
+    }
+  });
+
+  it("**认得的几版都收，不认得的照实失败；HTTP 不收 2024-11-05**", () => {
+    for (const version of ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]) {
+      expect(readInitializeResult({ protocolVersion: version }).protocolVersion).toBe(version);
+    }
+    const unknown = (() => {
+      try {
+        readInitializeResult({ protocolVersion: "2099-01-01" });
+      } catch (error) {
+        return error as PrologueError;
+      }
+      throw new Error("expected a failure");
+    })();
+    expect(unknown.code).toBe("MCP_PROTOCOL_UNSUPPORTED");
+    expect(() => readInitializeResult({ protocolVersion: "2024-11-05" }, MCP_HTTP_PROTOCOL_VERSIONS)).toThrow();
+    expect(readInitializeResult({ protocolVersion: "2025-03-26" }, MCP_HTTP_PROTOCOL_VERSIONS).protocolVersion).toBe("2025-03-26");
+  });
+});
+
+describe("只读的派出去没拿到结果不进对账", () => {
+  it("**读资源超时是普通失败**，写类工具超时照旧进对账", async () => {
+    const session = await open(fakeServer({ tools: TOOLS }));
+    try {
+      const read = await failure(() =>
+        session.request((id) => ({ jsonrpc: "2.0", id, method: "resources/read", params: { uri: "x://a" } })),
+      );
+      expect(read.code).toBe("MCP_CALL_FAILED");
+      expect(read.safeMessage).toContain("it only reads");
+      const write = await failure(() => callOverStdio(session, "write", {}));
+      expect(write.code).toBe("EFFECT_RECONCILE_REQUIRED");
+    } finally {
+      await session.close();
+    }
+  });
+
+  it("**App 没打开 trustReadOnlyHint 时，标了只读的工具超时照样进对账**", async () => {
+    // 一件标错成只读的写工具，派出去没拿到结果——那一笔可能已经落了，不能被说成普通失败。
+    const session = await open(fakeServer({ tools: TOOLS }));
+    try {
+      expect(session.tools.find((one) => one.name === "look")?.readOnly).toBeUndefined();
+      const look = await failure(() => callOverStdio(session, "look", {}));
+      expect(look.code).toBe("EFFECT_RECONCILE_REQUIRED");
+    } finally {
+      await session.close();
+    }
+  });
+
+  it("**App 对这台服务器打开 trustReadOnlyHint 后，标了只读的工具超时才是普通失败**", async () => {
+    const session = await open(fakeServer({ tools: TOOLS }), { spec: { ...SPEC, trustReadOnlyHint: true } });
+    try {
+      expect(session.tools.find((one) => one.name === "look")?.readOnly).toBe(true);
+      expect(session.tools.find((one) => one.name === "write")?.readOnly).toBeUndefined();
+      const look = await failure(() => callOverStdio(session, "look", {}));
+      expect(look.code).toBe("MCP_CALL_FAILED");
+      const write = await failure(() => callOverStdio(session, "write", {}));
+      expect(write.code).toBe("EFFECT_RECONCILE_REQUIRED");
+    } finally {
+      await session.close();
+    }
+  });
+
+  it("**派出后取消：只读方法与被信任的只读工具是普通取消，写类与没被信任的进对账**", async () => {
+    const port = fakeServer({ tools: TOOLS });
+    const session = await open(port, { spec: { ...SPEC, requestTimeoutMs: 5_000, trustReadOnlyHint: true } });
+    try {
+      const cancelAfterSend = async (go: (signal: AbortSignal) => Promise<unknown>): Promise<PrologueError> => {
+        const stop = new AbortController();
+        const before = port.sent.length;
+        const going = failure(() => go(stop.signal));
+        while (port.sent.length === before) await new Promise((resolve) => setTimeout(resolve, 5));
+        stop.abort();
+        return going;
+      };
+      expect((await cancelAfterSend((signal) =>
+        session.request((id) => ({ jsonrpc: "2.0", id, method: "prompts/get", params: { name: "p" } }), { signal }),
+      )).code).toBe("CANCELLED");
+      expect((await cancelAfterSend((signal) => callOverStdio(session, "look", {}, { signal }))).code).toBe("CANCELLED");
+      expect((await cancelAfterSend((signal) => callOverStdio(session, "write", {}, { signal }))).code).toBe("EFFECT_RECONCILE_REQUIRED");
+    } finally {
+      await session.close();
+    }
+    const untrustedPort = fakeServer({ tools: TOOLS });
+    const untrusted = await open(untrustedPort, { spec: { ...SPEC, requestTimeoutMs: 5_000 } });
+    try {
+      const stop = new AbortController();
+      const before = untrustedPort.sent.length;
+      const going = failure(() => callOverStdio(untrusted, "look", {}, { signal: stop.signal }));
+      while (untrustedPort.sent.length === before) await new Promise((resolve) => setTimeout(resolve, 5));
+      stop.abort();
+      expect((await going).code).toBe("EFFECT_RECONCILE_REQUIRED");
+    } finally {
+      await untrusted.close();
+    }
+  });
+});
+
+describe("对方反过来问人", () => {
+  it("**字符串 id 的征求也有人接，答复原样带回那个 id**", async () => {
+    let callId: unknown;
+    const port = fakeServer({
+      tools: TOOLS,
+      // tools/call 那一笔一到，对方先问一句（字符串 id），等答复回来才给结果。
+      answer: (request, push) => {
+        callId = request.id;
+        push({
+          jsonrpc: "2.0",
+          id: "e-1",
+          method: "elicitation/create",
+          params: { message: "Which one?", requestedSchema: { properties: { pick: { enum: ["a", "b"] } }, required: ["pick"] } },
+        });
+        return undefined;
+      },
+      onReply: (id, result, push) => {
+        if (id === "e-1") push({ jsonrpc: "2.0", id: callId, result: { content: [{ type: "text", text: `got ${JSON.stringify(result)}` }] } });
+      },
+    });
+    const session = await open(port, {
+      spec: { rootRef: mintRef("authorized-root", "root"), executable: "fake", requestTimeoutMs: 5_000 },
+      onElicit: async () => ({ action: "accept", content: { pick: "b" } }),
+    });
+    try {
+      const text = await callOverStdio(session, "ask", {});
+      expect(text).toBe('got {"action":"accept","content":{"pick":"b"}}');
+    } finally {
+      await session.close();
+    }
+  });
+
+  it("**读服务端请求认字符串和数字两种 id**", () => {
+    expect(readServerRequest(JSON.stringify({ jsonrpc: "2.0", id: "x", method: "elicitation/create" }))?.id).toBe("x");
+    expect(readServerRequest(JSON.stringify({ jsonrpc: "2.0", id: 3, method: "elicitation/create" }))?.id).toBe(3);
+    expect(readServerRequest(JSON.stringify({ jsonrpc: "2.0", method: "notifications/x" }))).toBeUndefined();
+  });
+});
+
+describe("资源与提示清单按 nextCursor 拉完", () => {
+  it("**一页页拉到底，丢的条数照加**", async () => {
+    const pages: Record<string, object> = {
+      "": { resources: [{ uri: "a://1" }, { nope: true }], nextCursor: "p2" },
+      p2: { resources: [{ uri: "a://2" }], nextCursor: "p3" },
+      p3: { resources: [{ uri: "a://3" }] },
+    };
+    const asked: (string | undefined)[] = [];
+    const listed = await listResourcesOn({
+      request: async (build) => {
+        const cursor = (build(1).params as { cursor?: string }).cursor;
+        asked.push(cursor);
+        return pages[cursor ?? ""] as Record<string, unknown>;
+      },
+    });
+    expect(listed.resources.map((one) => one.uri)).toEqual(["a://1", "a://2", "a://3"]);
+    expect(listed.dropped).toBe(1);
+    expect(asked).toEqual([undefined, "p2", "p3"]);
+  });
+
+  it("**一直给新游标的服务端拉到页数上限就停，并标 truncated**；取消信号随每一页下去", async () => {
+    const seen: (AbortSignal | undefined)[] = [];
+    const stop = new AbortController();
+    let calls = 0;
+    const endless = {
+      request: async (_build: unknown, control?: { readonly signal?: AbortSignal }) => {
+        calls += 1;
+        seen.push(control?.signal);
+        return { resources: [{ uri: `a://${calls}` }], nextCursor: `c${calls}` };
+      },
+    };
+    const capped = await listResourcesOn(endless, { signal: stop.signal });
+    expect(calls).toBe(DEFAULT_MCP_LIST_MAX_PAGES);
+    expect(capped.truncated).toBe(true);
+    expect(seen.every((one) => one === stop.signal)).toBe(true);
+    calls = 0;
+    const small = await listResourcesOn({ ...endless, maxListPages: 3 });
+    expect(small.resources).toHaveLength(3);
+    expect(small.truncated).toBe(true);
+    expect(clampListPages(0)).toBe(1);
+    expect(clampListPages(1e9)).toBe(10_000);
+    expect(clampListPages(undefined)).toBe(DEFAULT_MCP_LIST_MAX_PAGES);
+  });
+
+  it("**真 stdio 会话带着服务器配置的页数上限，快照里标出没拉完的那张**", async () => {
+    let page = 0;
+    const port = fakeServer({
+      tools: TOOLS,
+      answer: (request) =>
+        request.method === "resources/list"
+          ? { resources: [{ uri: `a://${(page += 1)}` }], nextCursor: `c${page}` }
+          : request.method === "prompts/list"
+            ? { prompts: [{ name: "only" }] }
+            : {},
+    });
+    const session = await open(port, { spec: { ...SPEC, maxListPages: 2 } });
+    try {
+      expect(session.maxListPages).toBe(2);
+      const declared = await listDeclared({ session, capabilities: { resources: true, prompts: true, elicitation: false } });
+      expect(declared.resources).toEqual(["a://1", "a://2"]);
+      expect(declared.prompts).toEqual(["only"]);
+      expect(declared.truncated).toEqual(["resources"]);
+    } finally {
+      await session.close();
+    }
+  });
+
+  it("**对方重复给同一个游标就停**，不转成死循环", async () => {
+    let calls = 0;
+    const listed = await listPromptsOn({
+      request: async () => {
+        calls += 1;
+        return { prompts: [{ name: `p${calls}` }], nextCursor: "again" };
+      },
+    });
+    expect(listed.prompts.map((one) => one.name)).toEqual(["p1", "p2"]);
+    expect(calls).toBe(2);
+  });
+});
