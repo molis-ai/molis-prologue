@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CARD_KINDS, CARD_SCHEMA_VERSION, MAX_CARD_ITEMS, type Card, type CardItem, type PrologueError } from "../src/index.js";
+import { CARD_SCHEMA_VERSION, MAX_CARD_ITEMS, type Card, type CardItem, type PrologueError } from "../src/index.js";
 import { acceptAction, emitCard, readCard } from "../src/experimental.js";
 import { mintRef } from "../src/kernel/core/index.js";
 
@@ -57,57 +57,63 @@ describe("引擎只发数据，不发外观", () => {
     expect(emit().items.map((one) => one.origin)).toEqual(["src/auth.ts", "src/billing.ts"]);
   });
 
-  it("**类型是闭集**", () => {
-    /*
-     * 卡片在界面上比工具结果显眼得多；开成任意字符串的话，一段模型
-     * 产出可以顶着一个新类型冒充成引擎发的东西。
-     */
-    expect([...CARD_KINDS].sort()).toEqual(["choices", "diff", "hits", "summary"]);
-    const error = fail(() => emit({ kind: "banner" as never }));
-    expect(error.code).toBe("CARD_KIND_UNKNOWN");
-    expect(error.message).toContain("nothing was emitted");
+  it("**类型是开放的**:App 和插件能发自己的类型", () => {
+    // 发卡片的只有引擎这一侧，模型的产出到不了这里；怎么画认不得的类型归 App。
+    const card = emit({ kind: "release-notes" });
+    expect(card.kind).toBe("release-notes");
+    expect(readCard(card).usable).toBe(true);
   });
 });
 
-describe("载荷有界：超了降级成引用", () => {
-  it("**条目太多就降级,而且不同时给条目**", () => {
-    /*
-     * 两个都给的话，「大正文不进事件账」就只是一句愿望——调用方拿着
-     * 条目，照样会写进去。
-     */
-    const card = emit({
-      items: Array.from({ length: MAX_CARD_ITEMS + 1 }, (_, at) => ({
-        id: `h${at}`,
-        label: `第 ${at} 条`,
-      })),
+describe("载荷有界：超了全量进引用,卡片上留预览", () => {
+  const many = (count: number): CardItem[] =>
+    Array.from({ length: count }, (_, at) => ({ id: `h${at}`, label: `第 ${at} 条` }));
+
+  it("**条目太多:全量进引用,手上留开头那几条**", () => {
+    // 清成空列表的话，界面上那张卡片什么都画不出来，而开头那几条往往正是最要紧的。
+    const all = many(MAX_CARD_ITEMS + 5);
+    let stored = "";
+    const card = emitCard({
+      card: { kind: "hits", title: "命中", items: all },
+      newId,
+      sink: (input) => {
+        stored = input.json;
+        return mintRef("resource", "r-payload");
+      },
     });
     expect(card.payloadRef).toBeDefined();
-    expect(card.items).toEqual([]);
+    expect(card.items).toHaveLength(MAX_CARD_ITEMS);
+    expect(card.items.map((one) => one.id)).toEqual(all.slice(0, MAX_CARD_ITEMS).map((one) => one.id));
+    // 引用里是全部，不是预览。
+    expect(JSON.parse(stored)).toHaveLength(MAX_CARD_ITEMS + 5);
   });
 
-  it("**正文太大也降级**", () => {
+  it("**正文太大:预览也在上界之内,大正文不留在卡片上**", () => {
     const card = emit({
-      items: [{ id: "h1", label: "x".repeat(20_000) }],
+      items: [{ id: "h0", label: "短的" }, { id: "h1", label: "x".repeat(20_000) }],
     });
     expect(card.payloadRef).toBeDefined();
-    expect(card.items).toEqual([]);
-    // 那一大段没留在卡片上。
+    expect(card.items.map((one) => one.id)).toEqual(["h0"]);
     expect(JSON.stringify(card)).not.toContain("xxxxxxxxxx");
   });
 
-  it("**不是截断**", () => {
-    /*
-     * 截断之后那张卡片看起来仍然像一份完整的命中列表，而少掉的那几条
-     * 可能正是要紧的。
-     */
-    const card = emit({
-      items: Array.from({ length: MAX_CARD_ITEMS + 5 }, (_, at) => ({
-        id: `h${at}`,
-        label: `第 ${at} 条`,
-      })),
+  it("**上界由发卡片那一侧给**", () => {
+    const card = emitCard({
+      card: { kind: "hits", title: "命中", items: many(10) },
+      newId,
+      sink,
+      limits: { maxItems: 3 },
     });
-    expect(card.items).toHaveLength(0);
-    expect(card.items).not.toHaveLength(MAX_CARD_ITEMS);
+    expect(card.payloadRef).toBeDefined();
+    expect(card.items).toHaveLength(3);
+    const roomy = emitCard({
+      card: { kind: "hits", title: "命中", items: many(MAX_CARD_ITEMS + 5) },
+      newId,
+      sink,
+      limits: { maxItems: 1_000, maxPayloadChars: 1_000_000 },
+    });
+    expect(roomy.payloadRef).toBeUndefined();
+    expect(roomy.items).toHaveLength(MAX_CARD_ITEMS + 5);
   });
 
   it("小卡片不白占一个引用", () => {
@@ -128,9 +134,10 @@ describe("宽容读取：不按版本戳拒", () => {
     expect(read.usable === true && read.card.items.map((one) => one.id)).toEqual(card.items.map((one) => one.id));
   });
 
-  it("**类型不认得的也忽略**", () => {
-    const card = { ...emit(), kind: "banner" } as unknown as Card;
-    expect(readCard(card).usable).toBe(false);
+  it("**类型不认得的照常读,说不出类型的才读不出**", () => {
+    expect(readCard({ ...emit(), kind: "banner" }).usable).toBe(true);
+    expect(readCard({ ...emit(), kind: "" }).usable).toBe(false);
+    expect(readCard({ ...emit(), kind: undefined } as unknown as Card).usable).toBe(false);
   });
 });
 
@@ -179,8 +186,8 @@ describe("动作是输入，不是批准", () => {
     ).not.toThrow();
   });
 
-  it("**降级成引用的卡片核不了条目,就不核**", () => {
-    // 条目不在手里，硬核的话每一次点击都会被拒。
+  it("**全量进了引用的卡片核不了预览外的条目,就不核**", () => {
+    // 预览外的条目不在手里，硬核的话点全量里的那几条都会被拒。
     const big = emit({
       items: Array.from({ length: MAX_CARD_ITEMS + 1 }, (_, at) => ({
         id: `h${at}`,
@@ -189,7 +196,7 @@ describe("动作是输入，不是批准", () => {
     });
     expect(() =>
       acceptAction({
-        action: { cardRef: big.ref, action: "attach", itemId: "h3" },
+        action: { cardRef: big.ref, action: "attach", itemId: "h50" },
         known: () => big,
       }),
     ).not.toThrow();

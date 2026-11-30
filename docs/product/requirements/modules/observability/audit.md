@@ -16,7 +16,7 @@
 
 ## 状态与转换
 
-1. **订阅安全摘要。** 工具、命令、审批可追溯，可脱敏。
+1. **订阅安全摘要。** 工具、命令、审批可追溯，可脱敏。`createAuditProjection` 给每一种现役 Run 事件一个归类（`PL-21`）：工具与命令回执归 `tool-activity`（失败带机器码），等人归 `waiting`，暂停 / 换角色 / 重复提醒 / 恢复归 `control`，子 Agent 起停归 `subagent`，压缩 / 记忆 / 待办 / 写过的文件数归 `context`，模型那一侧的换目标、等重试、用量归 `model-activity`（一次调用记账归 `model-dispatched`），入站可疑归 `inbound-flagged`，护栏收工归 `run-tripped`。只留种类、名字、计数和机器码，正文、题目、回答、参数一样不抄；认不得的仍标 `unknown`。投影手上只留最近一窗（缺省 1 000 条，`maxEntries` 可改），每一条照样交给 sink。
 2. **分轨。** 审计 vs 指标。追踪只读。
 3. **稳定错误。** 机器码 + 有界上下文 + causeRef。Host 诊断不穿透到 App/模型。
 4. **隐私。** 可隐藏推理等。会话级开关见 Session；这里管对外投影。

@@ -6,6 +6,7 @@ export {
   type HookHandler,
   type HookOutcome,
   type HookRegistration,
+  type HookRegisterOptions,
   type HookVerdict,
 } from "../core/index.js";
 export { OBSERVE_ONLY_EVENTS } from "../core/index.js";

@@ -64,6 +64,24 @@ export const OBSERVE_ONLY_EVENTS: readonly HookEvent[] = [
 ];
 
 /**
+ * 这几个点上的钩子**默认不等**（`D-52`）：事已经发生了，钩子只是来看一眼。
+ *
+ * 没写 `blocking` 的登记在后台按登记顺序跑，`fire` 不等它们回话；它们挂了、超时了、说了什么，都不改这一次的
+ * 处置，也不拖慢业务。要它在这几个点上也挡住后续，明写 `blocking: true`——那就和门前那几个点一样，等它回话、
+ * 失败按挡住算。
+ *
+ * 门前那几个点（`tool-before`、`prompt-submit`、`compaction-before`……）**照旧默认挡**：一条写来拦危险调用的
+ * 钩子，作者忘了写这个字段、它又正好超时，那次调用就过去了。
+ */
+const DETACHED_BY_DEFAULT: readonly HookEvent[] = [
+  "tool-after",
+  "tool-failed",
+  "session-start",
+  "session-end",
+  "subagent-end",
+];
+
+/**
  * 钩子说什么。
  *
  * - `allow`：放行。**盖不过硬拒绝**——它只是一个 `runtime` 来源的允许，
@@ -120,7 +138,7 @@ export interface HookRegistration {
   readonly id: string;
   readonly event: HookEvent;
   readonly handler: HookHandler;
-  /** 超时。**超时按失败算**，不按放行算。 */
+  /** 超时。**超时按失败算**，不按放行算。缺省 30 秒；超过 JS 定时器上限的夹到上限。 */
   readonly timeoutMs?: number;
   /**
    * **只给这一条会话使。** 不给就是这台 Runtime 上都使。
@@ -135,17 +153,35 @@ export interface HookRegistration {
    */
   readonly forSession?: string;
   /**
-   * 这条钩子挂了要不要挡住后续。**默认挡。**
+   * **只给这几个工具使。** 不给就是这个点上的每一次都使。
    *
-   * 分册把阻塞写成「登记时声明」，读起来像默认不挡。这里反过来，
-   * 理由是那个默认的失败方式太坏：一条写来拦危险调用的钩子，作者
-   * 忘了写这个字段、它又正好超时，那次调用就过去了——而这恰恰是
-   * 这块最不能有的行为（见下面 `catch` 那一段）。
+   * 按名字精确比对。给了它，说不出工具名的那几次（会话起止、子 Agent 起停）就不叫它——和 `forSession` 同一个
+   * 方向：范围要窄是一次明写的决定，没被叫到的不算进 `ran`，也不为它拷一份输入。
+   */
+  readonly toolFilter?: readonly string[];
+  /**
+   * 这条钩子挂了要不要挡住后续。
    *
-   * 想要「只记录」的通知型钩子明着写 `blocking: false`：那是一次
-   * 有意的放松，该看得见。
+   * **门前那几个点默认挡。** 分册把阻塞写成「登记时声明」，读起来像默认不挡。这里反过来，理由是那个默认的失败
+   * 方式太坏：一条写来拦危险调用的钩子，作者忘了写这个字段、它又正好超时，那次调用就过去了——而这恰恰是这块
+   * 最不能有的行为（见下面 `catch` 那一段）。想要「只记录」的通知型钩子明着写 `blocking: false`：那是一次有意
+   * 的放松，该看得见。
+   *
+   * **事后那几个点默认不挡也不等**（`tool-after`、`tool-failed`、`session-start`、`session-end`、`subagent-end`，
+   * `D-52`）：在后台跑，挂了只是它自己挂了。要它等、要它失败按挡住算，明写 `blocking: true`。
    */
   readonly blocking?: boolean;
+}
+
+/** 登记时怎么对待同 id 的那一条。 */
+export interface HookRegisterOptions {
+  /**
+   * 同 id 的已经在了就**换掉它**（热替换），不报冲突。
+   *
+   * 同一个点上换的留在原来的位置——执行顺序不因为换了一版就变；换到别的点上的排到那个点的末尾。已经在跑的那一
+   * 次用的是它开始那一刻的名单，不受影响。
+   */
+  readonly replace?: boolean;
 }
 
 /** 钩子跑完之后的合并结果。 */
@@ -159,14 +195,14 @@ export interface HookOutcome {
    * **改写一定作废**——批的是旧内容，不是新内容。
    */
   readonly invalidatesApproval: boolean;
-  /** 跑了几个钩子。**未装配时是 0**。 */
+  /** 叫了几个钩子（含放到后台、不等回话的那几个）。**未装配时是 0**。 */
   readonly ran: number;
-  /** 每一个的说明，按执行顺序。 */
+  /** 每一个的说明，按执行顺序。放到后台的那几个记成 `detached`，没有裁决。 */
   readonly notes: readonly { readonly id: string; readonly kind: string; readonly why?: string }[];
 }
 
 export interface HookBus {
-  register(registration: HookRegistration): void
+  register(registration: HookRegistration, options?: HookRegisterOptions): void;
   unregister(id: string): void;
   listeners(event: HookEvent): readonly string[];
   /**
@@ -178,7 +214,14 @@ export interface HookBus {
   fire(context: HookContext, floor: PolicyDecision): Promise<HookOutcome>;
 }
 
-const DEFAULT_TIMEOUT_MS = 5_000;
+/**
+ * 没写 `timeoutMs` 的钩子等多久。
+ *
+ * 30 秒：Prompt 型钩子是一次模型调用，5 秒常常还没回话就被当成失败。真挂住的仍然会被掐掉、按失败算。
+ */
+const DEFAULT_TIMEOUT_MS = 30_000;
+/** JS 定时器能等的最长毫秒数（32 位有符号）。超过的会被当成 1 毫秒立刻触发——所以夹到这里。 */
+const MAX_TIMER_MS = 2_147_483_647;
 
 /** 处置的严厉程度。**只能往严的方向合并。** */
 const SEVERITY: Readonly<Record<string, number>> = { allow: 0, ask: 1, deny: 2 };
@@ -187,8 +230,13 @@ function stricter(a: PolicyOutcome, b: PolicyOutcome): PolicyOutcome {
   return (SEVERITY[a] ?? 0) >= (SEVERITY[b] ?? 0) ? a : b;
 }
 
+/** 同步重入最多几层。**栈深护栏**：一个在处理器里同步再触发自己的钩子不该把栈打爆。 */
 const MAX_REENTRANCY_DEPTH = 8;
-const MAX_INFLIGHT_FIRES = 64;
+/**
+ * **同一条会话**同时在跑的触发最多几个。递归护栏：一个处理器异步地再触发自己，每一层都等着下一层，这里把那
+ * 条链截住。按会话计——别的会话忙不该让这一条会话的工具被挡（`PL-19`）。说不出会话的那几次共用一格。
+ */
+const MAX_INFLIGHT_FIRES_PER_SESSION = 64;
 
 function cloneForHook<T>(value: T): T {
   try {
@@ -268,17 +316,107 @@ function applyVerdict(event: HookEvent, verdict: HookVerdict, state: FoldState):
   }
 }
 
+function matches(registration: HookRegistration, context: HookContext): boolean {
+  if (registration.forSession !== undefined && registration.forSession !== context.origin?.session) {
+    return false;
+  }
+  if (registration.toolFilter !== undefined) {
+    return context.toolName !== undefined && registration.toolFilter.includes(context.toolName);
+  }
+  return true;
+}
+
+function timeoutOf(registration: HookRegistration): number {
+  const asked = registration.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  return Number.isFinite(asked) ? Math.min(Math.max(1, Math.floor(asked)), MAX_TIMER_MS) : MAX_TIMER_MS;
+}
+
 export function createHookBus(): HookBus {
   const byEvent = new Map<HookEvent, HookRegistration[]>();
   const byId = new Map<string, HookRegistration>();
   let syncDepth = 0;
-  let inFlight = 0;
+  /** 每条会话在跑几个触发。说不出会话的记在 `""` 那一格。 */
+  const inFlight = new Map<string, number>();
+
+  const hold = (key: string): void => {
+    inFlight.set(key, (inFlight.get(key) ?? 0) + 1);
+  };
+  const release = (key: string): void => {
+    const left = (inFlight.get(key) ?? 1) - 1;
+    if (left <= 0) inFlight.delete(key);
+    else inFlight.set(key, left);
+  };
+
+  const remove = (id: string): void => {
+    const held = byId.get(id);
+    if (held === undefined) {
+      return;
+    }
+    byId.delete(id);
+    const list = byEvent.get(held.event);
+    if (list !== undefined) {
+      byEvent.set(
+        held.event,
+        list.filter((entry) => entry.id !== id),
+      );
+    }
+  };
+
+  /** 叫一个处理器、等它回话（有界）、读成一个裁决。**超时、抛错、回了读不懂的都抛出去。** */
+  const runOne = async (registration: HookRegistration, context: HookContext, input: unknown): Promise<HookVerdict> => {
+    const handlerContext: HookContext = {
+      ...context,
+      input: cloneForHook(input),
+      ...(context.origin === undefined ? {} : { origin: cloneForHook(context.origin) }),
+    };
+    let work: Promise<HookVerdict>;
+    syncDepth += 1;
+    try {
+      work = Promise.resolve(registration.handler(handlerContext));
+    } finally {
+      syncDepth -= 1;
+    }
+    const raw: unknown = await withTimeout(work, timeoutOf(registration), registration.id);
+    if (!isValidVerdict(raw)) {
+      throw new Error(`Hook "${registration.id}" returned an invalid verdict.`);
+    }
+    return raw;
+  };
+
+  /**
+   * 后台跑那几条不等的。**按登记顺序一个接一个**，每一条照样有超时；它们说什么、挂没挂都不回到这一次的处置里。
+   * 跑完之前这条会话的在途计数不放：一个在事后钩子里又去调工具的处理器，照样被递归护栏截得住。
+   */
+  const runDetached = async (registrations: readonly HookRegistration[], context: HookContext, key: string): Promise<void> => {
+    try {
+      for (const registration of registrations) {
+        try {
+          await runOne(registration, context, context.input);
+        } catch {
+          // 事已经发生了：一条只来看一眼的钩子挂了，只是它自己挂了。
+        }
+      }
+    } finally {
+      release(key);
+    }
+  };
 
   return {
-    register(registration): void {
-      if (byId.has(registration.id)) {
+    register(registration, options): void {
+      const existing = byId.get(registration.id);
+      if (existing !== undefined && options?.replace !== true) {
         throw createPrologueError("HOOK_REGISTRATION_CONFLICT", `Hook "${registration.id}" is already registered.`);
       }
+      if (existing !== undefined && existing.event === registration.event) {
+        // 同一个点上换：**留在原位**，执行顺序不因为换了一版就变。
+        byId.set(registration.id, registration);
+        byEvent.set(
+          registration.event,
+          (byEvent.get(registration.event) ?? []).map((entry) => (entry.id === registration.id ? registration : entry)),
+        );
+        return;
+      }
+      remove(registration.id);
       byId.set(registration.id, registration);
       const held = byEvent.get(registration.event) ?? [];
       // **按登记顺序执行。** 无序并行会让「谁先改写」变成不确定的。
@@ -287,18 +425,7 @@ export function createHookBus(): HookBus {
     },
 
     unregister(id): void {
-      const held = byId.get(id);
-      if (held === undefined) {
-        return;
-      }
-      byId.delete(id);
-      const list = byEvent.get(held.event);
-      if (list !== undefined) {
-        byEvent.set(
-          held.event,
-          list.filter((entry) => entry.id !== id),
-        );
-      }
+      remove(id);
     },
 
     listeners(event): readonly string[] {
@@ -306,9 +433,8 @@ export function createHookBus(): HookBus {
     },
 
     async fire(context, floor): Promise<HookOutcome> {
-      const registrations = (byEvent.get(context.event) ?? []).filter(
-        (one) => one.forSession === undefined || one.forSession === context.origin?.session,
-      );
+      // 先筛再拷：没被叫到的不拷输入；一个都没有就**零拷贝**，地板原样交回。
+      const registrations = (byEvent.get(context.event) ?? []).filter((one) => matches(one, context));
       const notes: { id: string; kind: string; why?: string }[] = [];
 
       // 未装配：**次数为零，功能仍可用**。地板原样返回。
@@ -334,14 +460,25 @@ export function createHookBus(): HookBus {
         };
       }
 
-      if (syncDepth >= MAX_REENTRANCY_DEPTH || inFlight >= MAX_INFLIGHT_FIRES) {
+      const key = context.origin?.session ?? "";
+      if (syncDepth >= MAX_REENTRANCY_DEPTH || (inFlight.get(key) ?? 0) >= MAX_INFLIGHT_FIRES_PER_SESSION) {
         return {
           outcome: "deny",
           rewritten: undefined,
           invalidatesApproval: false,
           ran: 0,
-          notes: [{ id: "hook-bus", kind: "failed", why: "Hook reentrancy limit exceeded." }],
+          notes: [{ id: "hook-bus", kind: "failed", why: "Hook reentrancy limit exceeded for this session." }],
         };
+      }
+
+      const detachable = DETACHED_BY_DEFAULT.includes(context.event);
+      const detached = detachable ? registrations.filter((one) => one.blocking !== true) : [];
+      const inline = detachable ? registrations.filter((one) => one.blocking === true) : registrations;
+
+      if (detached.length > 0) {
+        hold(key);
+        for (const one of detached) notes.push({ id: one.id, kind: "detached" });
+        void runDetached(detached, context, key);
       }
 
       const state: FoldState = {
@@ -351,57 +488,39 @@ export function createHookBus(): HookBus {
         later: false,
         input: context.input,
       };
-      let ran = 0;
-      inFlight += 1;
-      try {
-        for (const registration of registrations) {
-          ran += 1;
-          let verdict: HookVerdict;
-          try {
-            const handlerContext: HookContext = {
-              ...context,
-              input: cloneForHook(state.input),
-              ...(context.origin === undefined ? {} : { origin: cloneForHook(context.origin) }),
-            };
-            let work: Promise<HookVerdict>;
-            syncDepth += 1;
+      let ran = detached.length;
+      if (inline.length > 0) {
+        hold(key);
+        try {
+          for (const registration of inline) {
+            ran += 1;
+            let verdict: HookVerdict;
             try {
-              work = Promise.resolve(registration.handler(handlerContext));
-            } finally {
-              syncDepth -= 1;
+              verdict = await runOne(registration, context, state.input);
+            } catch (error) {
+              // **超时或出错按失败算，不按放行算。** 一个挂掉的钩子把拒绝
+              // 变成允许，是这块最不能有的行为。
+              notes.push({
+                id: registration.id,
+                kind: "failed",
+                why: errorWhy(error),
+              });
+              if (registration.blocking !== false) {
+                state.outcome = stricter(state.outcome, "deny");
+              }
+              continue;
             }
-            const raw: unknown = await withTimeout(
-              work,
-              registration.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-              registration.id,
-            );
-            if (!isValidVerdict(raw)) {
-              throw new Error(`Hook "${registration.id}" returned an invalid verdict.`);
-            }
-            verdict = raw;
-          } catch (error) {
-            // **超时或出错按失败算，不按放行算。** 一个挂掉的钩子把拒绝
-            // 变成允许，是这块最不能有的行为。
+
             notes.push({
               id: registration.id,
-              kind: "failed",
-              why: errorWhy(error),
+              kind: verdict.kind,
+              ...(verdict.kind === "deny" || verdict.why !== undefined ? { why: verdict.why } : {}),
             });
-            if (registration.blocking !== false) {
-              state.outcome = stricter(state.outcome, "deny");
-            }
-            continue;
+            applyVerdict(context.event, verdict, state);
           }
-
-          notes.push({
-            id: registration.id,
-            kind: verdict.kind,
-            ...(verdict.kind === "deny" || verdict.why !== undefined ? { why: verdict.why } : {}),
-          });
-          applyVerdict(context.event, verdict, state);
+        } finally {
+          release(key);
         }
-      } finally {
-        inFlight -= 1;
       }
 
       return {
