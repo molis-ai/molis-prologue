@@ -94,7 +94,7 @@ describe("资产登记表跨进程还在", () => {
   it("**晋升过的重启之后是已发布**", async () => {
     const first = await ready();
     const one = await first.artifacts.harvest({ type: "note", title: "x", origin: "run-1" });
-    await first.artifacts.promote(one.ref, true);
+    await first.artifacts.promote(one.ref);
     await first.shutdown();
 
     const second = await ready();

@@ -179,9 +179,13 @@ export interface DataSourceDriver {
    * 回值只有两种：`done`（改了几行），和 `rejected`（库明确拒了，
    * **一行没动**，而且驱动确知这一点）。
    *
-   * **其余一切都得抛。** 抛出去在这一侧一律当「结果未知」进对账，
-   * 不当失败——把断线判成「没做成」的话，下一个人会重试，而那一次
-   * 可能是第二遍。想说「没做成」就明说 `rejected`。
+   * **其余一切都得抛。** 抛出来的只有改行那一档语句（写动词领头、`WITH` 写）报出
+   * 库确知一行没动的那几类错才当「明确拒了」（Postgres 的 SQLSTATE `22` / `23` /
+   * `42`，MySQL 的 `42`，见 `isDefiniteStatementError`）；分不出档的（`EXECUTE` 等，
+   * 可能先提交了一半）抛什么都是结果未知；别的（断线、超时、SQLite 和 MySQL 执行中的约束
+   * 错、认不出的错）一律当「结果未知」进对账，不当失败——把断线判成「没做成」
+   * 的话，下一个人会重试，而那一次可能是第二遍。驱动确知没动（比如语句在
+   * `prepare` 那一步就失败了）就明说 `rejected`。
    */
   mutate?: (input: MutationRun) => Promise<MutationEffect>;
 }
@@ -228,6 +232,29 @@ export function redactDriverError(raw: unknown): string {
     .slice(0, 300);
 }
 
+/**
+ * 驱动抛出来的是不是**库确知一行都没动**的语句错。只认结构化错码（`code` /
+ * `sqlState` 上的 SQLSTATE），不看报错文本，而且按方言分：
+ *
+ * - **Postgres**：语句是原子的，`22` / `23` / `42` 类（数据、约束、语法 / 权限）
+ *   报出来就是整句回滚。
+ * - **MySQL**：只认 `42` 类——解析、表名列名解析失败发生在执行之前。约束错
+ *   （`23`）不算：非事务表上的多行 `INSERT` 撞约束时，前面那几行已经留下了。
+ * - **SQLite**：一个都不认。`INSERT OR FAIL` / `ON CONFLICT FAIL` 撞约束时前面
+ *   改过的行在自动提交里留着；语句准备阶段的错，驱动在 `prepare` 那一步接住、
+ *   明说 `rejected` 就行。
+ *
+ * 认不出就是 `false`——那一笔照旧当结果未知去对账。
+ */
+export function isDefiniteStatementError(raw: unknown, dialect: SqlDialect): boolean {
+  if (dialect === "sqlite" || raw === null || typeof raw !== "object") return false;
+  const classes = dialect === "postgres" ? ["22", "23", "42"] : ["42"];
+  const error = raw as { readonly code?: unknown; readonly sqlState?: unknown };
+  return [error.sqlState, error.code].some(
+    (state) => typeof state === "string" && /^[0-9A-Z]{5}$/.test(state) && classes.includes(state.slice(0, 2)),
+  );
+}
+
 /*
  * 结构指纹和改写提案的内容键都走 `kernel` 那条内容哈希。**不是密码学
  * 摘要**——它防的是「同一个提案被准备两遍」和「照着一份过期的形状继续
@@ -264,6 +291,11 @@ export interface DataSourceRegistry {
    */
   register(input: DataSourceInput, driver: DataSourceDriver): DataSource;
   get(ref: ExactRef<"data-source">): DataSource;
+  /**
+   * 撤下一套库。**幂等**：没登记过或已经撤下的什么也不做。撤下之后同名可以
+   * 再登记；已准备未派出的改写在执行前再核时对不上，执行次数为零。
+   */
+  unregister(ref: ExactRef<"data-source">): void;
   list(): readonly DataSource[];
   /** 探一下。**失败不泄漏 host、账号、内部栈。** */
   probe(ref: ExactRef<"data-source">): Promise<Health>;
@@ -369,6 +401,10 @@ export function createDataSourceRegistry(newId: () => string): DataSourceRegistr
 
     get(ref): DataSource {
       return entryOf(ref).source;
+    },
+
+    unregister(ref): void {
+      held.delete(ref.id);
     },
 
     list(): readonly DataSource[] {

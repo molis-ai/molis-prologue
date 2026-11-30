@@ -192,6 +192,27 @@ describe("信封落盘（跨会话请求与等待）", () => {
       attachments: [{ kind: "result", id: "new", summary: "x".repeat(100) }] }, 6)).toThrowError(expect.objectContaining({ code: "DELIVERY_LIMIT_EXCEEDED" }));
   });
 
+  it("结束的信全部留着：重开之后很早结束的那封仍在，同键仍是同一封（恢复靠它判「送过了」）", async () => {
+    const rows = new Map<string, unknown>();
+    const store: EnvelopeRowStore = {
+      put: async (row) => { rows.set(row.id, row.value); },
+      list: async () => [...rows.values()].map((value) => ({ value: value as StoredEnvelope })),
+    };
+    const a = mintRef("session", "a"), b = mintRef("session", "b");
+    let n = 0;
+    const box = createDeliveryBox({ newId: () => `r${String(++n)}`, canReceive: () => true, store });
+    const first = box.send({ from: a, to: b, kind: "notice", body: "最早那封", idempotencyKey: "first" }, 1);
+    box.complete(first.ref, 2);
+    for (let at = 0; at < 1200; at += 1) {
+      box.complete(box.send({ from: a, to: b, kind: "notice", body: "x", idempotencyKey: `k${String(at)}` }, 10 + at).ref, 11 + at);
+    }
+    await box.flush();
+    const again = createDeliveryBox({ newId: () => `s${String(++n)}`, canReceive: () => true, store });
+    await again.hydrate();
+    expect(again.get(first.ref).state).toBe("completed");
+    expect(again.send({ from: a, to: b, kind: "notice", body: "最早那封", idempotencyKey: "first" }, 5000).ref.id).toBe(first.ref.id);
+  });
+
   it("写盘失败在 flush 时说出来", async () => {
     const box = createDeliveryBox({ newId: () => "x", canReceive: () => true, store: {
       put: async () => { throw new Error("disk full"); }, list: async () => [] } as never });
