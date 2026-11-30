@@ -1,5 +1,7 @@
 # 独占写主人重开时清掉死去主人的写声明
 
+> **2026-11-29（113-7）：** 本页描述的`exclusiveOwner` 与 `.json.cas` 写声明已被替换为单一 SQLite（WAL）存储引擎：写锁由 SQLite 持有，进程崩溃由 SQLite 回滚，没有遗留写声明（见 [`slimming-batch-113.md`](./slimming-batch-113.md) `HP-19` / `PS-09`）。下文保留原文作历史记录。
+
 > 状态：done（2026-10-09）。补 [Runtime 质量修复](./runtime-quality-repair.md) 第 2 步的「崩溃遗留的写声明」；需求见 [原子存储](../product/requirements/modules/host/storage.md)「恢复」。来源：消费 App（Molis Work）升级评估——它在进程整个生命里握着落盘位置的独占锁，一个写进程被强杀在提交的同步区段里，之后那条记录（例如会话索引）每次写都报 `STORAGE_CONFLICT`，会话就再也开不了新一轮，而没有任何活着的另一方会来放开它。
 
 ## 完成后能做什么

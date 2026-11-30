@@ -197,14 +197,14 @@ fn storage_list_command_returns_a_page_and_consumes_the_cursor_argument() {
     .expect("list page");
     assert_eq!(page["records"][0]["id"], "a");
     assert_eq!(page["cost"]["scanned"], 1);
-    assert_eq!(page["cost"]["directoryEntries"], 1);
+    assert_eq!(page["cost"]["directoryEntries"], 0);
     assert_eq!(page["cost"]["metadataReads"], 1);
-    assert_eq!(page["cost"]["directoryTraversal"], "full");
+    assert_eq!(page["cost"]["directoryTraversal"], "bounded");
     assert!(page.get("cursor").is_none());
     let error = invoke(
         &window,
         "storage_list",
-        json!({ "kind": "page-notes", "limit": 1, "cursor": "invalid" }),
+        json!({ "kind": "page-notes", "limit": 1, "cursor": "../invalid" }),
     )
     .expect_err("cursor is validated, not ignored");
     assert_eq!(error["code"], "STORAGE_KEY_INVALID");

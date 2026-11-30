@@ -1,11 +1,12 @@
 import { createNodeHost } from "../src/node.js";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   createRuntime,
 } from "../src/index.js";
+import { storedBodies, storeSnapshot } from "./support/node-host.js";
 
 const MINE = { appId: "prologue.harness", appVersion: "0.1.0" };
 const THEIRS = { appId: "someone.else", appVersion: "0.1.0" };
@@ -20,15 +21,6 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-function allBytes(dir: string): string {
-  let text = "";
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const path = join(dir, entry.name);
-    text += entry.isDirectory() ? allBytes(path) : readFileSync(path, "latin1");
-  }
-  return text;
-}
-
 // 真实 Host 证据：真实磁盘、真实加密、真实跨实例。
 describe("真实 Node Host 上的 Session 生命周期", () => {
   it("加密 Session 的正文在磁盘上是密文", async () => {
@@ -38,8 +30,8 @@ describe("真实 Node Host 上的 Session 生命周期", () => {
       require: ["storage"],
     });
     const session = await runtime.sessions.create();
-    // sessionId 是这份加密体的内容——它不该以明文出现在盘上。
-    expect(allBytes(root)).not.toContain(session.ref.id);
+    // sessionId 是这份加密体的内容——盘上那份正文是密文，读不出它。
+    expect(storedBodies(root)).not.toContain(session.ref.id);
     // 但元数据里的状态是明文的，那是设计如此（只有正文加密）。
     const record = await runtime.store.get({ kind: "sessions", id: session.ref.id });
     expect(record?.hasSecureBody).toBe(true);
@@ -247,7 +239,7 @@ it("archived history stays read-only across Node restart, with Session/App isola
     const reopened = (await second.sessions.open(session.ref))!;
     const other = await second.sessions.create();
     await other.archive();
-    const before = allBytes(root);
+    const before = storeSnapshot(root);
     expect(await reopened.terminalRuns()).toEqual([archivedRun]);
     expect(await reopened.replay(archivedRun)).toEqual(archivedEvents);
     await expect(other.replay(archivedRun)).rejects.toMatchObject({ code: "RUN_NOT_REPLAYABLE" });
@@ -262,7 +254,7 @@ it("archived history stays read-only across Node restart, with Session/App isola
     await expect(reopened.conversation()).rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
     await expect(reopened.exportPackage()).rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
     expect(reopened.state).toBe("archived");
-    expect(allBytes(root)).toBe(before);
+    expect(storeSnapshot(root)).toEqual(before);
     expect(modelCalls).toBe(0);
   } finally { await second.shutdown(); }
   const foreign = await createRuntime({ app: THEIRS, host: createNodeHost({ storageRoot: root }) });
@@ -276,11 +268,11 @@ for (const archived of [false, true]) it(`history reads still reject after Runti
   await session.adoptRun(archivedRun, archivedEvents);
   if (archived) await session.archive();
   await runtime.shutdown();
-  const before = allBytes(root);
+  const before = storeSnapshot(root);
   await expect(session.terminalRuns()).rejects.toMatchObject({ code: "RUNTIME_NOT_READY" });
   await expect(session.replay(archivedRun)).rejects.toMatchObject({ code: "RUNTIME_NOT_READY" });
   await expect(session.readRunProgress(archivedRun)).rejects.toMatchObject({ code: "RUNTIME_NOT_READY" });
-  expect(allBytes(root)).toBe(before);
+  expect(storeSnapshot(root)).toEqual(before);
 });
 
 for (const method of ["terminalRuns", "replay"] as const) it(`archived ${method} cannot return after a concurrent purge`, async () => {

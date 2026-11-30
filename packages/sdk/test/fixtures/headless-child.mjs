@@ -1,5 +1,5 @@
 import { createRuntime } from "../../dist/index.js";
-import { createHeadlessHost } from "../../dist/node.js";
+import { createNodeHost } from "../../dist/node.js";
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -23,16 +23,17 @@ const logFile = join(temp, "receipts.jsonl");
 const log = (row) => appendFileSync(logFile, JSON.stringify({ at: Date.now(), pid: process.pid, mode, ...row }) + "\n");
 const say = (row) => process.stdout.write(JSON.stringify(row) + "\n");
 
-const host = await createHeadlessHost({
+const host = createNodeHost({
+  detached: true,
   storageRoot: join(temp, "store"),
-  roots: [project],
-  credentials: { model: "PROLOGUE_MODEL_KEY" },
+  allowedRoots: [project],
+  envCredentials: { model: "PROLOGUE_MODEL_KEY" },
 });
 let runtime;
 const finished = [];
 
 async function runAgent(session, rootRef, key, text) {
-  const credentialRef = host.credentialRefs.get("model");
+  const credentialRef = host.envCredentials.get("model");
   const { run } = await runtime.startAgentRun({
     session,
     rootRef,

@@ -6,7 +6,8 @@
  * 旧记录缺后来才加的字段、多出来的字段，都不是损坏，下面第一组就是证明这一点。
  */
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -195,10 +196,14 @@ describe("派出栅栏（Node Host）", () => {
     expect((await host.inspectDispatch({ fingerprint })).state).toBe("unknown");
     expect(permit.fingerprint).toBe(fingerprint);
 
-    // 公共 host.storage 已禁止触碰保留的 dispatch bucket，这里直接破坏磁盘文件以验证读回对账。
-    const recordFile = join(root, "records", "dispatch", `${id}.json`);
-    const envelope = JSON.parse(readFileSync(recordFile, "utf8")) as Record<string, unknown>;
-    writeFileSync(recordFile, JSON.stringify({ ...envelope, metadata: { state: "sent-maybe", permitId: permit.id } }));
+    // 公共 host.storage 已禁止触碰保留的 dispatch bucket，这里直接改库里那一行以验证读回对账。
+    const db = new DatabaseSync(join(root, "records.sqlite"));
+    try {
+      const row = db.prepare("SELECT envelope FROM records WHERE kind='dispatch' AND id=?").get(id) as { envelope: Uint8Array };
+      const envelope = JSON.parse(Buffer.from(row.envelope).toString("utf8")) as Record<string, unknown>;
+      db.prepare("UPDATE records SET envelope=? WHERE kind='dispatch' AND id=?")
+        .run(Buffer.from(JSON.stringify({ ...envelope, metadata: { state: "sent-maybe", permitId: permit.id } })), id);
+    } finally { db.close(); }
     const inspected = await failure(() => host.inspectDispatch({ fingerprint }));
     expect(inspected.code).toBe(RECONCILE);
     safe(inspected, id);

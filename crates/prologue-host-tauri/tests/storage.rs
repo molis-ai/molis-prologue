@@ -91,8 +91,8 @@ fn rejects_addressing_segments_that_are_really_paths() {
             .expect_err("should reject");
         assert_eq!(error.code(), "STORAGE_KEY_INVALID", "{bad}");
     }
-    // 连 records 目录都不该建出来。
-    assert!(!dir.join("records").exists());
+    // 连库文件都不该建出来。
+    assert!(!dir.join("records.sqlite").exists());
 
     fs::remove_dir_all(&dir).ok();
 }
@@ -299,27 +299,23 @@ fn a_whole_batch_commits_together() {
     fs::remove_dir_all(&dir).ok();
 }
 
-/// 索引已经作废的记录：unlink，不写墓碑，缺了也成功。
+/// 索引已经作废的记录：删掉那一行，不写墓碑，缺了也成功。
 ///
-/// 不走 `remove`。另一条记录的 remove 仍然留下墓碑文件；活记录的 purge 仍然冲突。
+/// 不走 `remove`。另一条记录的 remove 仍然留下墓碑；活记录的 purge 仍然冲突。
 #[test]
-fn discard_unlinks_without_a_tombstone_and_is_idempotent() {
+fn discard_deletes_without_a_tombstone_and_is_idempotent() {
     let dir = temp_dir("discard");
     let store = test_storage(&dir);
 
     store
         .commit("notes", "a", 0, serde_json::json!({ "n": 1 }), None)
         .expect("commit");
-    let path = dir.join("records").join("notes").join("a.json");
-    assert!(path.is_file());
-
-    store.discard("notes", "a", false).expect("discard");
-    assert!(!path.exists());
+    store.discard("notes", "a").expect("discard");
     assert!(store.get("notes", "a").expect("get").is_none());
-    store.discard("notes", "a", false).expect("again");
+    store.discard("notes", "a").expect("again");
     store
-        .discard("notes", "missing", true)
-        .expect("missing file still succeeds and can fsync the directory");
+        .discard("notes", "missing")
+        .expect("a missing record still succeeds");
 
     let removed = store
         .remove(
@@ -332,7 +328,7 @@ fn discard_unlinks_without_a_tombstone_and_is_idempotent() {
         )
         .expect("remove");
     assert!(removed.tombstoned);
-    assert!(dir.join("records").join("notes").join("b.json").is_file());
+    assert!(store.get("notes", "b").expect("get").unwrap().tombstoned);
 
     store
         .commit("notes", "c", 0, serde_json::json!({}), None)
@@ -342,127 +338,338 @@ fn discard_unlinks_without_a_tombstone_and_is_idempotent() {
         .expect_err("a live record is not purged");
     assert_eq!(live.code(), "STORAGE_CONFLICT");
 
-    let invalid = store.discard("..", "a", false).expect_err("path segment");
+    let invalid = store.discard("..", "a").expect_err("path segment");
     assert_eq!(invalid.code(), "STORAGE_KEY_INVALID");
 
     fs::remove_dir_all(&dir).ok();
 }
 
+/// 游标就是上一页最后一个 id：同进程信任，不加密封。删掉已消费的最后一条、换一个实例都接得上。
 #[test]
-fn list_cursor_is_keyset_encrypted_and_bound_to_kind_root_and_purpose() {
-    use base64::Engine;
-    use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+fn list_cursor_is_a_plain_keyset_continuation() {
     let dir = temp_dir("page");
-    let other_dir = temp_dir("other-page");
-    let key_id = format!("page-{}", uuid::Uuid::new_v4());
-    let store = Storage::with_key_id(dir.clone(), &key_id);
-    for id in ["private-c", "private-a", "private-b"] {
+    let store = test_storage(&dir);
+    for id in ["record-c", "record-a", "record-b"] {
         store
             .commit("notes", id, 0, serde_json::json!({}), None)
             .expect("seed");
     }
-    fs::write(dir.join("records/notes/in-flight.tmp"), "").unwrap();
-    fs::create_dir(dir.join("records/notes/extra-directory")).unwrap();
-    let first = store
-        .list("notes", 1, None)
-        .expect("real keyring cursor encryption");
-    assert_eq!(first.records[0].id, "private-a");
+    let first = store.list("notes", 1, None).expect("first page");
+    assert_eq!(first.records[0].id, "record-a");
     assert_eq!(first.cost.scanned, 1);
     assert_eq!(first.cost.metadata_reads, 1);
-    assert_eq!(first.cost.directory_entries, 5);
-    assert_eq!(first.cost.directory_enumerations, 1);
-    assert_eq!(first.cost.directory_traversal, "full");
+    assert_eq!(first.cost.directory_entries, 0);
+    assert_eq!(first.cost.directory_traversal, "bounded");
     let token = first.cursor.expect("next page");
-    assert!(!token.contains("private-a"));
     assert!(!token.contains(dir.to_str().unwrap()));
-    let bytes = URL_SAFE_NO_PAD.decode(&token).expect("opaque bytes");
-    assert!(!String::from_utf8_lossy(&bytes).contains("private-a"));
     store
-        .remove("notes", "private-a", 1)
+        .remove("notes", "record-a", 1)
         .expect("remove last consumed");
     store
-        .purge("notes", "private-a")
+        .purge("notes", "record-a")
         .expect("purge last consumed");
-    // A new storage instance has no page-local state; continuation is entirely in the token.
-    let reopened = Storage::with_key_id(dir.clone(), &key_id);
-    let transported: String =
-        serde_json::from_str(&serde_json::to_string(&token).unwrap()).unwrap();
+    let reopened = test_storage(&dir);
     let second = reopened
-        .list("notes", 1, Some(&transported))
+        .list("notes", 1, Some(&token))
         .expect("continue after deletion/restart");
-    assert_eq!(second.records[0].id, "private-b");
+    assert_eq!(second.records[0].id, "record-b");
     let final_page = reopened
         .list("notes", 1, second.cursor.as_deref())
         .expect("last page");
-    assert_eq!(final_page.records[0].id, "private-c");
+    assert_eq!(final_page.records[0].id, "record-c");
     assert!(final_page.cursor.is_none());
     assert_eq!(
         reopened
-            .list("other-kind", 1, Some(&token))
-            .expect_err("cross kind")
+            .list("notes", 1, Some("../escape"))
+            .expect_err("malformed cursor")
             .code(),
         "STORAGE_KEY_INVALID"
     );
-    let other = Storage::with_key_id(other_dir.clone(), &key_id);
-    assert_eq!(
-        other
-            .list("notes", 1, Some(&token))
-            .expect_err("same key, other root")
-            .code(),
-        "STORAGE_KEY_INVALID"
-    );
-    let mut tampered = bytes.clone();
-    tampered[0] ^= 1;
-    assert_eq!(
+    assert!(
         reopened
-            .list("notes", 1, Some(&URL_SAFE_NO_PAD.encode(tampered)))
-            .expect_err("tampered")
-            .code(),
-        "STORAGE_KEY_INVALID"
+            .list("missing", 1, None)
+            .unwrap()
+            .records
+            .is_empty()
     );
-    // Same AES key cannot turn a list cursor into a record body: the purpose AAD differs.
-    let path = dir.join("records/notes/private-b.json");
-    let mut envelope: serde_json::Value =
-        serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-    envelope["secure"] = serde_json::json!({"iv": STANDARD.encode(&bytes[..12]), "body": STANDARD.encode(&bytes[12..])});
-    fs::write(path, serde_json::to_vec(&envelope).unwrap()).unwrap();
-    assert_eq!(
-        reopened
-            .read_secure("notes", "private-b")
-            .expect_err("cursor is not a body")
-            .code(),
-        "STORAGE_ENCRYPTION_UNAVAILABLE"
-    );
-    let missing = reopened
-        .list("missing", 1, None)
-        .expect("missing directory");
-    assert_eq!(missing.cost.directory_entries, 0);
-    assert_eq!(missing.cost.directory_enumerations, 0);
-    assert_eq!(missing.cost.metadata_reads, 0);
-    store.forget_key();
     fs::remove_dir_all(dir).unwrap();
-    fs::remove_dir_all(other_dir).unwrap();
 }
 
+#[test]
+fn a_damaged_store_file_fails_with_an_actionable_error_and_is_left_alone() {
+    let dir = temp_dir("damaged");
+    let junk = "this is not a database, it is a damaged file of some length".repeat(20);
+    fs::write(dir.join("records.sqlite"), &junk).unwrap();
+    let error = test_storage(&dir)
+        .get("notes", "a")
+        .expect_err("damaged store");
+    assert_eq!(error.code(), "STORAGE_RECONCILE_REQUIRED");
+    assert!(error.to_string().contains("records.sqlite"));
+    assert_eq!(
+        fs::read_to_string(dir.join("records.sqlite")).unwrap(),
+        junk
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// Overwrite one row with bytes that are not an envelope (a host-envelope fault fixture).
+fn damage(dir: &std::path::Path, id: &str) {
+    let conn = rusqlite::Connection::open(dir.join("records.sqlite")).unwrap();
+    conn.execute(
+        "UPDATE records SET envelope=?1 WHERE kind='notes' AND id=?2",
+        rusqlite::params![b"{torn".to_vec(), id],
+    )
+    .unwrap();
+}
+
+/// 坏掉的一行不拖垮整个 kind：列表跳过并点名它、游标照常往下；精确读照样报对账；
+/// 版本 0 的写覆盖它，清除也删得掉；升级前留下的游标被干净地拒绝。
+#[test]
+fn a_damaged_row_is_skipped_by_listing_and_can_be_replaced_or_purged() {
+    let dir = temp_dir("damaged-row");
+    let store = test_storage(&dir);
+    for id in ["a", "b", "c"] {
+        store
+            .commit("notes", id, 0, serde_json::json!({ "id": id }), None)
+            .unwrap();
+    }
+    damage(&dir, "b");
+    let first = store.list("notes", 2, None).unwrap();
+    assert_eq!(
+        first
+            .records
+            .iter()
+            .map(|one| one.id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["a"]
+    );
+    assert_eq!(first.damaged, vec!["b".to_string()]);
+    let second = store.list("notes", 2, first.cursor.as_deref()).unwrap();
+    assert_eq!(second.records[0].id, "c");
+    assert_eq!(
+        store.get("notes", "b").unwrap_err().code(),
+        "STORAGE_RECONCILE_REQUIRED"
+    );
+    assert_eq!(
+        store
+            .commit("notes", "b", 0, serde_json::json!({ "fixed": true }), None)
+            .unwrap()
+            .version,
+        1
+    );
+    damage(&dir, "c");
+    store
+        .purge("notes", "c")
+        .expect("a damaged row can be purged");
+    assert_eq!(store.list("notes", 10, None).unwrap().records.len(), 2);
+    assert_eq!(
+        store
+            .list("notes", 1, Some("c2VhbGVkLWN1cnNvci1mcm9tLWJlZm9yZQ"))
+            .unwrap_err()
+            .code(),
+        "STORAGE_KEY_INVALID"
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// A store the process may not read is not "damaged": no advice to move a healthy store aside.
 #[cfg(unix)]
 #[test]
-fn list_consumes_a_vanished_record_and_returns_an_empty_page_with_continuation() {
-    let dir = temp_dir("missing-page-record");
+fn an_unreadable_store_is_unavailable_not_damaged() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = temp_dir("unreadable");
     let store = test_storage(&dir);
     store
-        .commit("notes", "b", 0, serde_json::json!({}), None)
-        .expect("seed");
-    std::os::unix::fs::symlink(dir.join("gone"), dir.join("records/notes/a.json")).unwrap();
-    let first = store.list("notes", 1, None).expect("read missing target");
-    assert!(first.records.is_empty());
-    assert_eq!(first.cost.scanned, 1);
-    assert_eq!(first.cost.metadata_reads, 1);
-    assert_eq!(first.cost.directory_entries, 2);
-    let second = store
-        .list("notes", 1, first.cursor.as_deref())
-        .expect("advance");
-    assert_eq!(second.records[0].id, "b");
-    assert!(second.cursor.is_none());
-    store.forget_key();
+        .commit("notes", "a", 0, serde_json::json!({}), None)
+        .unwrap();
+    drop(store);
+    let path = dir.join("records.sqlite");
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+    let error = test_storage(&dir).get("notes", "a").unwrap_err();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    // SAFETY: geteuid has no preconditions.
+    if unsafe { libc::geteuid() } != 0 {
+        assert_eq!(error.code(), "STORAGE_UNAVAILABLE");
+        assert!(!error.to_string().contains("damaged"));
+    }
     fs::remove_dir_all(dir).unwrap();
+}
+
+/// 0.1.0-rc 之前的本机存储不迁移：一个旧的 `records/` JSON 树既不读也不动，新库照常建在旁边。
+#[test]
+fn an_old_json_tree_is_ignored_and_left_byte_identical() {
+    let dir = temp_dir("old-tree");
+    let legacy = dir.join("records").join("notes");
+    fs::create_dir_all(&legacy).unwrap();
+    let envelope = r#"{"version":3,"updatedAtMs":1,"metadata":{"n":1},"tombstoned":false}"#;
+    fs::write(legacy.join("kept.json"), envelope).unwrap();
+    fs::write(legacy.join("kept.json.cas"), "").unwrap();
+    let store = test_storage(&dir);
+    assert!(store.get("notes", "kept").unwrap().is_none());
+    store
+        .commit("notes", "fresh", 0, serde_json::json!({}), None)
+        .unwrap();
+    assert_eq!(
+        fs::read_to_string(legacy.join("kept.json")).unwrap(),
+        envelope
+    );
+    assert_eq!(
+        fs::read_to_string(legacy.join("kept.json.cas")).unwrap(),
+        ""
+    );
+    assert_eq!(fs::read_dir(&legacy).unwrap().count(), 2);
+    assert!(dir.join("records.sqlite").is_file());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// The keychain entry is one per user and key id, shared by every store root. While another process holds the
+/// mint lock for that entry, a store in a *different* root must wait, then use the key that process wrote
+/// instead of minting its own over it (which would leave the other process's sealed bodies unreadable).
+#[test]
+fn minting_waits_on_the_user_wide_lock_and_never_overwrites_another_roots_key() {
+    use std::sync::mpsc;
+    let key_id = format!("mint-race-{}", uuid::Uuid::new_v4());
+    let base = temp_dir("mint-lock-base");
+    let lock = hold_key_lock(&base, &key_id);
+    // "The other process" (another store root) is in the middle of minting.
+    lock.lock().unwrap();
+    let other_root = temp_dir("mint-other");
+    let root = temp_dir("mint-mine");
+    let (done_tx, done_rx) = mpsc::channel();
+    let mine_root = root.clone();
+    let mine_key = key_id.clone();
+    let mine_base = base.clone();
+    let writer = std::thread::spawn(move || {
+        let store = Storage::with_key_id(mine_root, mine_key).with_key_lock_base(mine_base);
+        let result = store.commit(
+            "notes",
+            "mine",
+            0,
+            serde_json::json!({}),
+            Some(b"my body".to_vec()),
+        );
+        done_tx.send(()).unwrap();
+        result.map(|_| ())
+    });
+    // While the lock is held, this root cannot mint.
+    assert!(
+        done_rx
+            .recv_timeout(std::time::Duration::from_millis(500))
+            .is_err(),
+        "a second root minted while the user-wide mint lock was held"
+    );
+    // The other process finishes: it writes its key and seals a body with it, then lets go.
+    let other = Storage::with_key_id(other_root.clone(), key_id.clone());
+    let entry = keyring::Entry::new("prologue.storage", &key_id).unwrap();
+    use base64::Engine;
+    entry
+        .set_password(&base64::engine::general_purpose::STANDARD.encode([7u8; 32]))
+        .unwrap();
+    other
+        .commit(
+            "notes",
+            "theirs",
+            0,
+            serde_json::json!({}),
+            Some(b"their body".to_vec()),
+        )
+        .unwrap();
+    lock.unlock().unwrap();
+    writer.join().unwrap().unwrap();
+    // Both bodies decrypt with the one key in the keychain.
+    let fresh_mine = Storage::with_key_id(root.clone(), key_id.clone());
+    let fresh_other = Storage::with_key_id(other_root.clone(), key_id.clone());
+    assert_eq!(fresh_mine.read_secure("notes", "mine").unwrap(), b"my body");
+    assert_eq!(
+        fresh_other.read_secure("notes", "theirs").unwrap(),
+        b"their body"
+    );
+    fresh_mine.forget_key();
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(other_root).unwrap();
+    fs::remove_dir_all(base).unwrap();
+}
+
+/// The per-user key lock directory, as the Host computes it under `base`.
+fn key_lock_dir(base: &std::path::Path) -> std::path::PathBuf {
+    #[cfg(unix)]
+    {
+        // SAFETY: geteuid has no preconditions.
+        base.join(format!("prologue-{}", unsafe { libc::geteuid() }))
+    }
+    #[cfg(not(unix))]
+    {
+        base.join("prologue")
+    }
+}
+
+/// Take the key-mint lock another process would hold, at the same path the Host uses.
+fn hold_key_lock(base: &std::path::Path, key_id: &str) -> fs::File {
+    let dir = key_lock_dir(base);
+    fs::create_dir_all(&dir).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join(format!("keychain-{key_id}.lock")))
+        .unwrap();
+    lock.lock().unwrap();
+    lock
+}
+
+/// A lock held longer than the lock wait fails the mint with an actionable error instead of hanging.
+#[test]
+fn a_key_lock_held_past_the_lock_wait_fails_instead_of_hanging() {
+    let key_id = format!("mint-held-{}", uuid::Uuid::new_v4());
+    let base = temp_dir("mint-held-base");
+    let root = temp_dir("mint-held");
+    let _held = hold_key_lock(&base, &key_id);
+    let started = std::time::Instant::now();
+    let error = Storage::with_key_id(root.clone(), key_id)
+        .with_key_lock_base(base.clone())
+        .commit("notes", "a", 0, serde_json::json!({}), Some(b"x".to_vec()))
+        .unwrap_err();
+    assert_eq!(error.code(), "STORAGE_ENCRYPTION_UNAVAILABLE");
+    assert!(error.to_string().contains("retry") || error.to_string().contains("Retry"));
+    assert!(started.elapsed() < std::time::Duration::from_secs(30));
+    assert!(test_storage(&root).get("notes", "a").unwrap().is_none());
+    drop(_held);
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(base).unwrap();
+}
+
+/// On Unix the lock directory must be this user's own and private: a pre-made directory anyone else could write
+/// into (or that is not 0700) is refused with an actionable error that names no absolute path.
+#[cfg(unix)]
+#[test]
+fn a_shared_or_loose_key_lock_directory_is_refused() {
+    use std::os::unix::fs::PermissionsExt;
+    let base = temp_dir("mint-loose-base");
+    let dir = key_lock_dir(&base);
+    fs::create_dir_all(&dir).unwrap();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+    let root = temp_dir("mint-loose");
+    let error = Storage::with_key_id(root.clone(), format!("mint-loose-{}", uuid::Uuid::new_v4()))
+        .with_key_lock_base(base.clone())
+        .commit("notes", "a", 0, serde_json::json!({}), Some(b"x".to_vec()))
+        .unwrap_err();
+    assert_eq!(error.code(), "STORAGE_ENCRYPTION_UNAVAILABLE");
+    assert!(!error.to_string().contains(base.to_string_lossy().as_ref()));
+    // A symlink in its place is refused too.
+    fs::remove_dir_all(&dir).unwrap();
+    let elsewhere = temp_dir("mint-loose-target");
+    std::os::unix::fs::symlink(&elsewhere, &dir).unwrap();
+    let error = Storage::with_key_id(root.clone(), format!("mint-link-{}", uuid::Uuid::new_v4()))
+        .with_key_lock_base(base.clone())
+        .commit("notes", "b", 0, serde_json::json!({}), Some(b"x".to_vec()))
+        .unwrap_err();
+    assert_eq!(error.code(), "STORAGE_ENCRYPTION_UNAVAILABLE");
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(base).unwrap();
+    fs::remove_dir_all(elsewhere).unwrap();
 }

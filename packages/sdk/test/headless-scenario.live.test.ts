@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { createRuntime, type ModelEvent, type PrologueError } from "../src/index.js";
-import { createHeadlessHost, createNodeHost } from "../src/node.js";
+import { createNodeHost } from "../src/node.js";
 
 /**
  * 场景验收：无界面 / 后台。
@@ -166,7 +166,7 @@ describe("✅ 无界面：没有窗口的消费者跑完一次 Agent，拿到终
     // 握手回执照实：没有窗口，所以没有原生选择器；脱离前台是真的；沙箱不宣称。
     expect(ready["detached"]).toBe(true);
     const capabilities = ready["capabilities"] as Record<string, string>;
-    expect(capabilities["resource.intake"]).toBe("absent");
+    expect(capabilities["resource.intake"]).toBe("present");
     expect(capabilities["sandbox"]).toBe("absent");
     expect(capabilities["workspace.read"]).toBe("present");
 
@@ -192,13 +192,12 @@ describe("✅ 无界面：没有窗口的消费者跑完一次 Agent，拿到终
   it("**能力不足就创建失败，不降级，模型一次没调；不拿无界面去宣称桌面沙箱**", async () => {
     const temp = scratch();
     const model = await startModel();
-    const host = await createHeadlessHost({ storageRoot: join(temp, "store"), roots: [join(temp, "project")] });
-    const failed = async (require: ("resource.intake" | "sandbox")[]) =>
+    const host = createNodeHost({ detached: true, storageRoot: join(temp, "store"), allowedRoots: [join(temp, "project")] });
+    const failed = async (require: "sandbox"[]) =>
       createRuntime({ app: APP, host, preset: "local-agent", require }).then(
         () => undefined,
         (error: unknown) => error as PrologueError,
       );
-    expect((await failed(["resource.intake"]))?.code).toBe("HOST_CAPABILITY_MISSING");
     expect((await failed(["sandbox"]))?.code).toBe("HOST_CAPABILITY_MISSING");
     expect(model.requests).toHaveLength(0);
   }, 30_000);
@@ -292,15 +291,17 @@ describe("✅ 无界面：心跳只在进程活着的时候续跑，不冒充队
   it("**进程内存活时按节奏续上原来那条 Session；Runtime 一关，次数为零**", async () => {
     const temp = scratch();
     const model = await startModel();
-    const host = await createHeadlessHost({
+    const host = createNodeHost({
+      detached: true,
       storageRoot: join(temp, "store"),
-      roots: [join(temp, "project")],
-      credentials: { model: "BEAT_KEY" },
+      allowedRoots: [join(temp, "project")],
+      envCredentials: { model: "BEAT_KEY" },
       env: { BEAT_KEY: KEY },
     });
     const runtime = await createRuntime({ app: APP, host, preset: "local-agent", network: { model: true, loopback: true } });
     const session = await runtime.sessions.create();
-    const credentialRef = host.credentialRefs.get("model")!;
+    const credentialRef = host.envCredentials.get("model");
+    if (credentialRef === undefined || credentialRef === "missing") throw new Error("expected a credential reference");
 
     let beats = 0;
     let finished = 0;
@@ -345,7 +346,7 @@ describe("✅ 无界面：心跳只在进程活着的时候续跑，不冒充队
     const temp = scratch();
     const headless = await createRuntime({
       app: APP,
-      host: await createHeadlessHost({ storageRoot: join(temp, "store"), roots: [join(temp, "project")] }),
+      host: createNodeHost({ detached: true, storageRoot: join(temp, "store"), allowedRoots: [join(temp, "project")] }),
       preset: "local-agent",
       onQueuedWork: async () => undefined,
     });

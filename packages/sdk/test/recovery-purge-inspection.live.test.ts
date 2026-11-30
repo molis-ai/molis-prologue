@@ -1,22 +1,17 @@
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createRuntime, createPrologueError, type MemoryAuthority, type MemoryPurgePreviewItem, type MemorySessionPurgeSelection, type Runtime } from "../src/index.js";
 import { createNodeHost, openNodeRecoveryInspection, openNodeRecoveryMaintenance, type NodeRecoveryInspection, type NodeRecoveryMaintenance } from "../src/node.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
+import { storeSnapshot as bytes } from "./support/node-host.js";
 const APP = { appId: "prologue.cold-purge-inspection", appVersion: "0.1.0" };
 const OWNER = { scope: "project" as const, owner: "project-one" }, OTHER = { scope: "character" as const, owner: "historic.owner" };
 const roots: string[] = [], runtimes = new Set<Runtime>(), handles: { close(): Promise<void> }[] = [];
 afterEach(async () => { for (const handle of handles.splice(0)) await handle.close();
   for (const runtime of runtimes) await runtime.shutdown(); runtimes.clear();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
-function bytes(root: string) {
-  const result: Record<string, string> = {};
-  const visit = (path: string) => { for (const entry of readdirSync(path, { withFileTypes: true })) {
-    const next = join(path, entry.name); if (entry.isDirectory()) visit(next); else result[relative(root, next)] = readFileSync(next).toString("base64");
-  } }; visit(root); return result;
-}
 async function ready(overrides: Partial<MemoryAuthority> = {}) {
   const root = mkdtempSync(join(tmpdir(), "prologue-cold-purge-")); roots.push(root);
   const host = createNodeHost({ storageRoot: root });
@@ -96,7 +91,7 @@ describe("cold canonical Session selection and independent metadata coverage", (
     const maintenance = await writer(f.options);
     // A half-made decision no longer blocks deletion of its candidate.
     await expect(maintenance.purgeMemory({ ref: entry.ref, identity: OWNER, expectedVersion: 1, operationId: "child", selection: f.selected }))
-      .resolves.toMatchObject({ storageFiles: expect.any(Array) });
+      .resolves.toEqual({ status: "purged" });
     expect(bytes(f.root)).not.toEqual(before);
   });
 
@@ -128,8 +123,8 @@ describe("cold canonical Session selection and independent metadata coverage", (
       && request.identity.scope === OWNER.scope && request.identity.owner === OWNER.owner });
     const entry = await f.bound.memory.write({ ...OWNER, text: "Selected", origin: "person", meta: { sessionRef: f.session.ref } }); original = { ref: entry.ref, expectedVersion: 1 };
     await f.stop(); const fixed = { ref: entry.ref, identity: OWNER, expectedVersion: 1, operationId: "child-original", selection: f.selected };
-    const first = await writer(f.options); await first.purgeMemory(fixed); await first.close(); const before = bytes(f.root);
-    const second = await writer(f.options); await second.purgeMemory(fixed); expect(bytes(f.root)).toEqual(before);
+    const first = await writer(f.options); expect(await first.purgeMemory(fixed)).toEqual({ status: "purged" }); await first.close(); const before = bytes(f.root);
+    const second = await writer(f.options); expect(await second.purgeMemory(fixed)).toEqual({ status: "already-absent" }); expect(bytes(f.root)).toEqual(before);
     for (const changed of [{ ...fixed, expectedVersion: 2 }, { ...fixed, operationId: "new-child" }, { ...fixed, selection: { ...f.selected, operationId: "new-parent" } }])
       await expect(second.purgeMemory(changed)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
     const other = await writer({ ...f.options, memory: { ...f.options.memory, authority: { ...f.options.memory.authority, authorizePurgeInspection: async () => true } } });

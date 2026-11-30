@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createMemoryStore, createRuntime, type MemoryAuthorizationRequest, type MemoryEntry, type Runtime } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
+import { withoutObservations } from "./support/node-host.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 
 const APP = { appId: "prologue.memory-state", appVersion: "0.1.0" };
@@ -18,7 +19,7 @@ afterEach(async () => {
 async function ready(options: { root?: string; atMs?: number; now?: () => number; maxTtlMs?: number; maxRevisionsPerEntry?: number; assertCurrent?: (requests: readonly MemoryAuthorizationRequest[]) => void; authorize?: (requests: readonly MemoryAuthorizationRequest[]) => Promise<boolean> } = {}) {
   const root = options.root ?? mkdtempSync(join(tmpdir(), "prologue-memory-state-"));
   if (!roots.includes(root)) roots.push(root);
-  const host = createNodeHost({ storageRoot: root });
+  const host = withoutObservations(createNodeHost({ storageRoot: root }));
   if (options.atMs !== undefined || options.now !== undefined) { const clock = host.readClock.bind(host); host.readClock = async () => ({ ...await clock(), wallTimeMs: options.now?.() ?? options.atMs! }); }
   const fixture = memoryFixture(APP.appId, [OWNER], ["write", "read"]);
   const policy = { ...fixture.config.memory,
