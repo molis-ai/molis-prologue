@@ -64,7 +64,7 @@ App 自己的等待可以了结它挂着的步骤（`afterwards: "end-step"`）�
 - 没绑的跑里 `dispatch-subagent` 与 `board-plan` / `board-revise` / `board-report` 不进名单、直调报 `TASKBOARD_NOT_BOUND`（P2d）；派子任务给孩子一个步骤（`node` 点名，或在自己的步骤底下新建），孩子绑它，没做完的在孩子结束时回到父亲。
 - 派出是有序的四步（P2e）：意图（孩子的步骤 + `dispatching` 的尝试）先上板，再问 App 协作口 `admitDispatch`，再起孩子的 Run（同一个开始键，接过那次尝试），Run 绑上去之后才有首个请求；App 拒绝（或抛错、答复不合规矩）就把步骤原样退回、尝试记 `refused`、零派出。
 - 重启后（P2f）板上没收场的尝试对账：被截断的 Run → 尝试与节点进 `needs-reconciliation` 等人裁定；Run 其实已结束 → `settled`；绑定之前就断了的 `dispatching` → `refused` 并把孩子的步骤交还派出方；读不清就不动、留一条痕。只关账，不替节点定成败。
-- agents 之间的信只在任务图上相邻的步骤之间走（P2g）：`session-send` / `session-inject` 要求绑定，位置从绑定和收件会话派生并由投递箱的 `admitScope` 核；回信反向、撤回同向；交接必须点名自己的未完成步骤。
+- 同一作用域里的会话之间默认互通（113-7 `OM-O06`）：作用域按结构说——同一棵会话树（`sameSubagentTree`：同一个顶层会话和它底下的全部子任务），或同在一张任务图上持有步骤（不要求相邻）；交接只认后者。投递箱的 `admitScope` 对 agents 受众的 request / notice / reply / handoff（App 与模型两条路）都核这一条，不在作用域里 `DELIVERY_SCOPE_REFUSED`、零入队。信在任务图上的位置是可选的追踪标签。`session-send` / `session-inject` 仍要求绑定，位置从绑定和收件会话派生（收件会话持有几步就取最近活跃的那一步；一步都没有时只有同一棵会话树里的会话收得到、不带位置）；带了位置的信由投递箱的 `admitScope` 核它说得准（板与步骤在、收件人是那一步的负责人、回信反向、撤回同向），不准就 `DELIVERY_SCOPE_REFUSED`、零入队；交接必须点名自己的未完成步骤。
 - 节点的 `origins` 与进展的 `inputs`（P2a，[统一协作合同](../../../../docs/slices/taskboard-collaboration.md)）：只指向输入（`InputRef`，归 Session），各最多 `MAX_BOARD_INPUT_REFS`（8）条，修订时累计、重复的不占数，超出整次拒绝、不截断；不存输入的状态。
 
 **后台调度**
@@ -105,4 +105,4 @@ enqueue(input, {signal, beforeCommit}) 的检查只作用本次接纳，不落�
 
 ## 只读 Cache-Safe Fork 与子代理动态区提示（窗口 B）
 
-- **硬边界**：子代理的 `heldStepNote` 落入 Dynamic `system` 区（保留 `role: "system"` 与 `trust: "instruction"`），避免每步唯一的 `{ board, node }` 污染静态系统缓存；`prepareCacheSafeFork` 与 `SubagentRequest.cacheSafeFork: true` 严格只允许 `effectKind === "read"` 工具（任何写/命令工具在派发前以 `SUBAGENT_ESCALATION` 拒绝），强制 `mode: "plan"`、`sandbox: "read-only"`、`network.web: false` 与确定性工具排序，使同批只读分叉共享同一静态前缀缓存。详见 [Harness 优化计划](../../../../docs/slices/harness-optimization-plan.md)。
+- **硬边界**：子代理的 `heldStepNote` 落入 Dynamic `system` 区（保留 `role: "system"` 与 `trust: "instruction"`），避免每步唯一的 `{ board, node }` 污染静态系统缓存；`prepareCacheSafeFork` 与 `SubagentRequest.cacheSafeFork: true` 只留 `effectKind === "read"` 的工具（写 / 命令 / 往外送的候选滤掉，不报错；113-7 `OM-C03`），强制 `mode: "plan"`、`sandbox: "read-only"` 与确定性工具排序；读网页算读，父亲开着就留着（`prepareCacheSafeFork({ web })`）；`sharedPrefix` 收已提交的 `user` / `assistant` 轮。同批只读分叉共享同一静态前缀缓存。详见 [Harness 优化计划](../../../../docs/slices/harness-optimization-plan.md)。

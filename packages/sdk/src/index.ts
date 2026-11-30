@@ -637,7 +637,6 @@ export type {
   McpTransport,
 } from "./mcp/api/index.js";
 export {
-  assertNoImplicitInheritance,
   assertReportIsBounded,
   createSubagentTracker,
   DEFAULT_SUBAGENT_LIMITS,
@@ -879,6 +878,7 @@ export type {
   MemoryAuthority,
   MemoryAuthorizationRequest,
   MemoryAuthorizationDecision,
+  MemoryReadRestriction,
   MemoryAuthorizationScope,
   MemoryRequestOrigin,
   MemoryAccessTarget,

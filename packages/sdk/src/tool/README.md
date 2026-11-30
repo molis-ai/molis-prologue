@@ -23,7 +23,7 @@
 - **槽（可换执行逻辑）：** `tool-executor`——工具**怎么**执行；`tool-source`——工具**从哪来**（**闭集里还没有**）。
   - **可用性：** `tool-executor` ✅ 已建（Runtime 级 + Run 级两处，Run 级优先）；`tool-source` 📋 已设计未建。**别读成「今天就能换」**——判据和整张表见 [AGENTS.md §3.7.1](../../../../AGENTS.md)。
 - **可配（`config.<模块>`）：** `config.tool.observation`（默认 200 行 / 32KB）、`config.tool.maxTimeoutMs`、`config.tool.deferToolSchemasBeyond`。工具名单与绑定支持三级：Runtime 全局目录、Session 级场景包与临时动态工具（`sessions.create({ pack, tools })` / `sessions.open(ref, { pack, tools })`），以及 Run 级临时动态工具覆盖与收窄名单（`startAgentRun({ tools, agent: { toolNames } })`）——动态工具按规范名确定性排序以保持入模工具面稳定，不污染全局目录或包注册表，仍走同一条 `ToolInvoker` / `HookBus` / `EffectChain` 笼子。
-- **不可配（硬边界）：** `SYSTEM_TOOL_NAMES` 系统工具闭集——插件不能移除；`dispatch-subagent` 支持 `cacheSafeFork: true`，硬约束只读 `read` 工具集合、`mode: "plan"`（即 `read-only`）、`sandbox: "read-only"` 与 `network.web: false`。
+- **不可配（硬边界）：** `SYSTEM_TOOL_NAMES` 系统工具闭集——插件不能移除；`dispatch-subagent` 的 `tools` 可省（省略就承接这一跑授权的全部，点名只收窄，永不比这一跑宽），`network` 只能关；`cacheSafeFork: true` 只留只看不动的 `read` 工具（其余与会改状态的那几样滤掉）、`mode: "plan"`（即 `read-only`）、`sandbox: "read-only"`，出网跟这一跑。
 
 ### 种类与过门（2026-11-29，五档）
 

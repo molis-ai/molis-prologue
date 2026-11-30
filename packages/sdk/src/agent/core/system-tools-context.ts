@@ -272,10 +272,16 @@ export interface SystemToolInput {
   }) => Promise<string>;
   /** The session this run works in, where one does: what it holds on a task board is "its own". */
   readonly session?: () => ExactRef<"session"> | undefined;
+  /**
+   * The sessions of this run's lineage — itself, the sessions that dispatched it and the subagents below it. An interface
+   * target attached to one of them is this run's to use too. Not given: only this session's own.
+   */
+  readonly lineage?: () => ReadonlySet<string>;
   /** The Run now executing, where one does: after-write checks record their evidence against it. */
   readonly run?: () => ExactRef<"run"> | undefined;
   /**
-   * The session's background commands: this run's, earlier runs', and its parent's. Not given: a command belongs to
+   * The session's background commands: this run's, earlier runs', and its lineage's (the sessions above it and the
+   * subagents below it). Not given: a command belongs to
    * the run that started it and nothing else knows it, as before.
    */
   readonly background?: {
@@ -284,7 +290,7 @@ export interface SystemToolInput {
     /** Refuse one more when the session already runs as many as it may. */
     admit(): void;
     started(handle: string, summary: string): Promise<void>;
-    /** A command this session, or the one that dispatched it, started. */
+    /** A command this session, a session above it, or a subagent below it started. */
     find(handle: string): BackgroundTask | undefined;
     wait(input: { readonly handles: readonly string[]; readonly until: "exit" | "output"; readonly match?: RegExp; readonly cursor?: number; readonly timeoutMs: number; readonly signal?: AbortSignal }): Promise<BackgroundWaitOutcome>;
     stop(handle: string): Promise<boolean>;

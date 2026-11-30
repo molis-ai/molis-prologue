@@ -154,7 +154,7 @@ export type SystemToolName = (typeof SYSTEM_TOOL_NAMES)[number];
 /**
  * 只有绑定了任务图节点的跑才用得上的协作工具：没绑的跑里它们**不进这一跑的工具名单**，绕过名单直接调用报
  * `TASKBOARD_NOT_BOUND`，零派出、零改图（[统一协作合同](../../../../../docs/slices/taskboard-collaboration.md)「绑定」）。
- * `board-read` 不在内，谁都能读。`session-send` / `session-inject` 在内：agents 之间的信只在任务图相邻的步骤之间走。
+ * `board-read` 不在内，谁都能读。`session-send` / `session-inject` 在内：信的位置从绑定派生，收件会话只能在同一棵会话树里或同在这张图上。
  */
 export const BOUND_ONLY_TOOL_NAMES: readonly string[] = ["dispatch-subagent", "board-plan", "board-revise", "board-report", "board-wait", "session-send", "session-inject"];
 
@@ -388,7 +388,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
     name: "dispatch-subagent",
     description:
       "Dispatch a subagent to do one bounded piece of work. It returns a summary and references, " +
-      "never its own transcript. Its permissions can only be narrower than this run's.",
+      "never its own transcript. It inherits this run's tools and network unless you narrow them; it is never wider than this run.",
     parameters: {
       type: "object",
       properties: {
@@ -397,12 +397,15 @@ const BLUEPRINTS: readonly Blueprint[] = [
           type: "array",
           items: { type: "string" },
           description:
-            "Which tools the subagent may use; it never gets one this run does not have. " +
-            "Without a character it gets these, so an empty list gives it none of its own. " +
-            "A character that declares its tools gets exactly those whatever this list says, so [] is fine; " +
-            "if this run lacks one of them, the dispatch fails. " +
-            "Either way it also gets board-read and board-report for its step, if this run has them. " +
-            "Omitting the list is an error: it does not inherit this run's tools.",
+            "Optional. Omit it and the subagent keeps all of this run's tools; list names to narrow it to those " +
+            "([] gives it none of its own). It never gets a tool this run does not have. " +
+            "A character also brings the tools it declares, as far as this run has them. " +
+            "Either way it also gets board-read and board-report for its step, if this run has them.",
+        },
+        network: {
+          type: "object",
+          properties: { model: { type: "boolean" }, web: { type: "boolean" } },
+          description: "Optional. The subagent keeps this run's network allowance; set web or model to false to turn it off for the subagent.",
         },
         idempotencyKey: {
           type: "string",
@@ -429,7 +432,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
         },
         maxToolCalls: { type: "number", description: "How many tool calls the subagent may make. It gets its own budget." },
         maxTurns: { type: "number", description: "How many turns the subagent may take." },
-        cacheSafeFork: { type: "boolean", description: "Read-only KV-cache-safe fork (read tools only, plan mode, read-only sandbox, no web)." },
+        cacheSafeFork: { type: "boolean", description: "Read-only KV-cache-safe fork: keeps only the read tools, plan mode, read-only sandbox; web as this run has it." },
         workspace: {
           type: "string",
           description:
@@ -444,7 +447,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
             "step is added under yours for this subagent.",
         },
       },
-      required: ["instruction", "tools", "idempotencyKey"],
+      required: ["instruction", "idempotencyKey"],
     },
     // 派子 Agent 会让子 Agent 去动外界。**它不是安全只读。**
     effectKind: "read",
@@ -610,8 +613,9 @@ const BLUEPRINTS: readonly Blueprint[] = [
   {
     name: "session-send",
     description:
-      "Send one envelope to another session in this app. It travels between steps of the task graph your run is bound " +
-      "to: the recipient must hold a step next to yours (its parent, a child, or a sibling under the same parent). " +
+      "Send one envelope to another session in this app. The recipient must be in your session tree (the session that " +
+      "dispatched you, its other subagents, your own subagents) or hold a step on the task graph your run is bound to; " +
+      "a handoff only goes to a session holding a step on that graph. " +
       "Delivered is not accepted, and accepted is not completed. A handoff gives the recipient part of your work: name " +
       "in steps the unfinished steps assigned to you that it takes over, and say in the body how far you got. A notice " +
       "can go to several sessions at once with recipients.",

@@ -746,7 +746,8 @@ export interface Runtime {
     readonly rootRef?: ExactRef<"authorized-root">;
     readonly session: Session;
     /**
-     * Trusted App grants, frozen for this exact Session/Run (and its root, when it has one); never global or inherited.
+     * Trusted App grants, frozen for this exact Session/Run (and its root, when it has one); never global. Its subagents
+     * inherit them within their own tools (the path grant only on the same root).
      * A path grant needs the run's own root.
      */
     readonly grants?: AgentRunGrants;

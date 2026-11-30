@@ -79,7 +79,7 @@ async function resolveKeyCreationResult(
   if (request.mode !== "reject") throw createPrologueError("MEMORY_NOT_ACCEPTED", "Only keyed creation has a creation operation.");
   const found = await records.readIdentity(id, { ...request, namespace: request.meta?.namespace });
   if (found === undefined) return undefined;
-  await access.check({ action: "manage-read", target: memoryAccessTarget(found.entry, found.deletedIdentity) });
+  await access.check({ action: "manage-read", target: memoryAccessTarget(found.entry, found.deletedIdentity), onBehalfOfWrite: true });
   if (!found.entry.tombstoned && stableStringify(found.entry.key) !== stableStringify(request.key)) {
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "That row belongs to a different business identity.");
   }
@@ -158,7 +158,7 @@ export class MemoryMutations {
         this.records.assertCurrent([{ id: ref.id, version: found.entry.version }]);
       return { replayed: found.entry } as const;
     }
-    await this.access.check({ action: action === "delete" ? "delete" : "manage-read", target: before }, grant);
+    await this.access.check({ action: action === "delete" ? "delete" : "manage-read", target: before, onBehalfOfWrite: true }, grant);
     if (found.entry.version !== options.expectedVersion) {
       throw memoryMutationConflict(found.entry, found.lastOperation, options);
     }

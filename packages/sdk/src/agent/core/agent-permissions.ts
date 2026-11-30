@@ -1,7 +1,10 @@
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import { pathSegments, type EffectChain, type EffectProposal, type EffectScopeAuthority, type PolicyRule } from "../../effect-policy/core/index.js";
 
-/** Trusted App authority for one Run (on its authorized root, when it has one). Never inherited. */
+/**
+ * Trusted App authority for one Run (on its authorized root, when it has one). Its subagents inherit it as far as their
+ * own tools go, the path grant only on the same root; it never reaches another Run or Session otherwise.
+ */
 export interface AgentRunGrants {
   readonly toolNames: readonly string[];
   /** This bounded API accepts [] or ["."] (the run's own root, so only with one). Authorize a narrower directory as its own root. */

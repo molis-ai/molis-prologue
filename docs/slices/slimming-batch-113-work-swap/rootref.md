@@ -29,6 +29,7 @@
 ## D. 注意事项
 
 - 若 Work 依赖「无根跑不能用 `runTool` / 技能 / MCP」的拦截，改由 `toolNames` / Character 收窄。
+- **以前用 `workspace: "none"` 开的跑，现在没有根也拿得到技能、MCP、界面工具和 `runTool`。** 在 Work 里就是记忆整理、创作台的设计 / 审阅角色这几类跑。换包时给这些跑显式传 `toolNames` 收窄；不传的话它们的能力面比以前宽。
 - 个人助理类绑定节点的跑，要处理后台子任务结束后的接续（App 起跑，或答 later）。
 - 写在 `start` 里（模型层输入）的 `rootRef` 一律忽略，根只认 `startAgentRun({ rootRef })`。
 - 自己实现 `context-pack` 槽、按 `input.workspace === "none"` 分支的，现在看到的是没有 `reader` / `workingDirectory`，改判 `input.reader === undefined`。
