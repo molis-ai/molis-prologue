@@ -119,6 +119,16 @@ for (const { name, make } of HOSTS) {
       expect(given.ok).toBe(false);
     });
 
+    it("工具跑得比许可久，收口照样成（HP-20：替身和真实 Host 同一条）", async () => {
+      const host = make();
+      const fp = fingerprint();
+      // 负的 ttl：开出来那一刻就已经过了期限。
+      const permit = await host.openDispatch({ fingerprint: fp, policyReceipt: "p", ttlMs: -1 });
+      const closed = await host.closeDispatch({ permit, ok: true });
+      expect(closed.state).toBe("dispatched");
+      expect((await host.inspectDispatch({ fingerprint: fp })).ok).toBe(true);
+    });
+
     it("收过口的不重收", async () => {
       const host = make();
       const fp = fingerprint();
@@ -154,5 +164,22 @@ describe("派出权威 · 只有落盘的 Host 才验得动的那一条", () => 
     await expect(
       second.openDispatch({ fingerprint: fp, policyReceipt: "p", ttlMs: 60_000 }),
     ).rejects.toMatchObject({ code: "EFFECT_ALREADY_DISPATCHED" });
+  });
+});
+
+/** 替身的读规则和真实 Host 一致（`HP-17`）：`node_modules/` 与 `.git/HEAD` 可读，`.git` 里别的不行。 */
+describe("工作区读规则 · memory（测试替身）", () => {
+  it("node_modules 与 .git/HEAD 读得到，.git/config 照旧受保护", async () => {
+    const host = createMemoryHost({
+      files: {
+        "node_modules/pkg/index.d.ts": "export {};\n",
+        ".git/HEAD": "ref: refs/heads/main\n",
+        ".git/config": "[core]\n",
+      },
+    });
+    const root = await host.authorizeRoot({ path: "/fixture" });
+    expect((await host.readFile({ rootRef: root.ref, path: "node_modules/pkg/index.d.ts" })).text).toBe("export {};\n");
+    expect((await host.readFile({ rootRef: root.ref, path: ".git/HEAD" })).text).toBe("ref: refs/heads/main\n");
+    await expect(host.readFile({ rootRef: root.ref, path: ".git/config" })).rejects.toMatchObject({ code: "ROOT_PATH_PROTECTED" });
   });
 });

@@ -192,7 +192,8 @@ export function assertResolvedAddressesArePublic(
       continue;
     }
     const listed = isListedPrivateHost(hostname, privateHosts);
-    if (plaintextHttp && !listed) {
+    // 点了名的主机也只有**每个地址都在局域网段**时才走明文：解析到公网的，明文（连同钥匙）不出这台机器的网段。
+    if (plaintextHttp && !(listed && isLanAddress(address))) {
       throw createPrologueError(
         "NETWORK_TARGET_DENIED",
         "Plaintext http targets must resolve exclusively to loopback addresses.",
@@ -240,7 +241,11 @@ export function checkNetworkTarget(
   if (url.protocol !== "https:") {
     // 带着凭证的明文 HTTP 一律不行。例外是显式放行的本机回环——本地模型服务通常没有证书，
     // 而流量不出这台机器——和 App 显式点名的局域网主机。
-    if (!(url.protocol === "http:" && ((loopback && loopbackAllowed) || listed))) {
+    // 点了名的是 IP 字面量时它自己就得在局域网段；是名字时，解析出来的每个地址再逐个核（见上）。
+    const bareTarget = bareHost(url.hostname);
+    const literal = /^\d{1,3}(?:\.\d{1,3}){3}$/.test(bareTarget) || bareTarget.includes(":");
+    const listedPlaintext = listed && (!literal || isLanAddress(bareTarget));
+    if (!(url.protocol === "http:" && ((loopback && loopbackAllowed) || listedPlaintext))) {
       throw createPrologueError(
         "NETWORK_TARGET_DENIED",
         "Requests must use https; plaintext http is only allowed to explicitly enabled loopback.",

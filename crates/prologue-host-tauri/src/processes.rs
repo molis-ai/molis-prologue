@@ -468,6 +468,14 @@ impl Processes {
                 }
             })?;
         let inside_root = |path: &str| -> Result<String, HostError> {
+            // **带 `..` 段的一律拒。** 字面上消掉 `..` 和内核走的不是一回事：`shared` 是链到根外的
+            // 符号链接时，`shared/../important` 字面上在根里，内核却先跟链接再退一级，删到根外去。
+            if path.split(['/', '\\']).any(|segment| segment == "..") {
+                return Err(HostError::new(
+                    "ROOT_PATH_DENIED",
+                    "A path with a \"..\" segment is not accepted here.",
+                ));
+            }
             let mut joined = here.clone();
             for component in Path::new(path).components() {
                 match component {
@@ -490,9 +498,30 @@ impl Processes {
             }
         };
         let spawn = if executable.contains('/') {
-            crate::workspace::resolve_script(&root, &inside_root(executable)?)?
-                .to_string_lossy()
-                .into_owned()
+            let real = crate::workspace::resolve_script(&root, &inside_root(executable)?)?;
+            // 解析出来的真实文件也按名字认一遍：`./x` 链到根里的 `sudo` 一样拒。
+            let real_name = real
+                .file_name()
+                .map(|one| one.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let real_stem = real_name
+                .rsplit_once('.')
+                .filter(|(_, ext)| {
+                    ["exe", "cmd", "bat"]
+                        .iter()
+                        .any(|one| ext.eq_ignore_ascii_case(one))
+                })
+                .map_or(real_name.as_str(), |(prefix, _)| prefix);
+            if NEVER_RUN
+                .iter()
+                .any(|denied| real_stem.eq_ignore_ascii_case(denied))
+            {
+                return Err(HostError::new(
+                    "COMMAND_DENIED",
+                    "That command is never run by this host.",
+                ));
+            }
+            real.to_string_lossy().into_owned()
         } else {
             executable.to_string()
         };
@@ -726,21 +755,26 @@ impl Processes {
             .unwrap_or(false)
     }
 }
-/// 路径操作数：跳过开关（`--` 之后都算操作数），`chmod` 再跳过第一个模式（`755`、`u+x`）。
+/// 路径操作数：跳过开关，`--` 之后都算操作数（和 Node 侧 `pathOperands` 同一条）。
+///
+/// `chmod` 照 GNU 的读法找模式：第一个长得像模式的（含 `-w`、`+x`、`=r` 这种以符号开头的）才是模式，
+/// 其后再像模式的一律当路径核——`chmod -w u+x` 里 `u+x` 是文件。`--reference=…` 给了就没有模式。
+/// 拿不准的都当路径核：多核一个无害，漏核一个就越界了。
 fn path_operands<'a>(stem: &str, argv: &'a [String]) -> Vec<&'a str> {
     let mut operands = Vec::new();
     let mut flags = true;
-    let mut mode_seen = !stem.eq_ignore_ascii_case("chmod");
+    let mut mode_seen = !stem.eq_ignore_ascii_case("chmod")
+        || argv.iter().any(|arg| arg.starts_with("--reference"));
     for arg in argv {
         if flags && arg == "--" {
             flags = false;
             continue;
         }
-        if flags && arg.starts_with('-') && arg != "-" {
-            continue;
-        }
         if !mode_seen && is_chmod_mode(arg) {
             mode_seen = true;
+            continue;
+        }
+        if flags && arg.starts_with('-') && arg != "-" && !is_chmod_mode(arg) {
             continue;
         }
         operands.push(arg.as_str());
@@ -1096,10 +1130,16 @@ mod tests {
             path_operands("chmod", &argv(&["-R", "u+x", "/etc/passwd"])),
             vec!["/etc/passwd"]
         );
-        // 模式写成 `-x` 时它是个开关，后面每一个都是路径——绝对路径对不上模式写法。
+        // 模式写成 `-x` 时它就是模式，后面每一个都是路径——绝对路径对不上模式写法。
         assert_eq!(
             path_operands("chmod", &argv(&["-x", "/etc/passwd"])),
             vec!["/etc/passwd"]
+        );
+        // GNU 把 `-w` 当模式、`u+x` 当文件：`u+x` 必须当路径核。
+        assert_eq!(path_operands("chmod", &argv(&["-w", "u+x"])), vec!["u+x"]);
+        assert_eq!(
+            path_operands("chmod", &argv(&["--reference=a", "u+x"])),
+            vec!["u+x"]
         );
         assert!(is_chmod_mode("755") && is_chmod_mode("go-w,a+r") && !is_chmod_mode("../x"));
     }

@@ -180,6 +180,14 @@ describe("出网：App 点名的局域网主机（D-19）", () => {
     expect(() => assertResolvedAddressesArePublic("other.lan", ["10.0.0.7"], MODEL, false, LAN)).toThrowError();
   });
 
+  it("点了名的主机解析到公网地址时不给明文（钥匙也就不会明文出去）；IP 字面量是公网的同样不给", () => {
+    expect(() => assertResolvedAddressesArePublic("ollama.lan", ["93.184.216.34"], MODEL, true, LAN)).toThrowError();
+    expect(() => assertResolvedAddressesArePublic("ollama.lan", ["10.0.0.7", "93.184.216.34"], MODEL, true, LAN)).toThrowError();
+    expect(() => checkNetworkTarget("http://93.184.216.34/v1", MODEL, ["93.184.216.34"])).toThrowError();
+    // https 到解析成公网的点名主机照常（那本来就是公网请求）。
+    expect(() => assertResolvedAddressesArePublic("ollama.lan", ["93.184.216.34"], MODEL, false, LAN)).not.toThrow();
+  });
+
   it("点了名也到不了云元数据、链路本地、回环（回环归回环开关）", () => {
     const metadata = ["169.254.169.254", "metadata.lan", "fe80::1", "127.0.0.1"];
     expect(() => checkNetworkTarget("http://169.254.169.254/latest/meta-data", MODEL, metadata)).toThrowError();

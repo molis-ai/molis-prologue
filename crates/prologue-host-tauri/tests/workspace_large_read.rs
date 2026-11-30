@@ -133,3 +133,60 @@ fn listing_is_not_capped_hides_nothing_and_is_sorted() {
     assert!(listed.contains(&"node_modules".to_string()));
     fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn a_file_appended_to_while_it_is_read_ends_at_the_size_measured_on_open() {
+    use sha2::{Digest, Sha256};
+    use std::io::Write;
+
+    let dir = std::env::temp_dir().join(format!("prologue-rs-growing-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&dir).expect("temp dir");
+    let path = dir.join("growing.bin");
+    fs::write(&path, vec![7u8; 16 * 1024 * 1024]).expect("file");
+    let roots = std::sync::Arc::new(Mutex::new(HashMap::new()));
+    let grant = authorize(dir.to_string_lossy().into_owned(), &roots).expect("authorize");
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let appender = {
+        let (path, stop) = (path.clone(), std::sync::Arc::clone(&stop));
+        std::thread::spawn(move || {
+            let mut file = fs::OpenOptions::new()
+                .append(true)
+                .open(&path)
+                .expect("append");
+            let mut written = 0usize;
+            // 有上限：测试不把盘写满。
+            while !stop.load(std::sync::atomic::Ordering::SeqCst) && written < 256 * 1024 * 1024 {
+                file.write_all(&[9u8; 256 * 1024]).expect("write");
+                written += 256 * 1024;
+            }
+        })
+    };
+    let (sender, receiver) = std::sync::mpsc::channel();
+    {
+        let roots = std::sync::Arc::clone(&roots);
+        std::thread::spawn(move || {
+            let _ = sender.send(read_bytes(
+                grant.root_ref,
+                "growing.bin".into(),
+                0,
+                16,
+                &roots,
+            ));
+        });
+    }
+    let read = receiver
+        .recv_timeout(std::time::Duration::from_secs(30))
+        .expect("the read must end")
+        .expect("read");
+    stop.store(true, std::sync::atomic::Ordering::SeqCst);
+    appender.join().expect("appender");
+    let on_disk = fs::read(&path).expect("read back");
+    assert!(read.total_bytes >= 16 * 1024 * 1024);
+    let prefix = &on_disk[..read.total_bytes as usize];
+    let digest: String = Sha256::digest(prefix)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    assert_eq!(read.digest, digest);
+    fs::remove_dir_all(&dir).ok();
+}

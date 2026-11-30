@@ -70,7 +70,15 @@ export function openNodeLog(input: {
           const at = sizeOf();
           const handle = await open(path, "a");
           try {
-            await handle.write(Buffer.concat(batch.map((one) => one.line)));
+            // **写满才算写了**：`write` 可能只写进去一部分（盘快满时）。写不进去的那一刻就抛，
+            // 这一批一条回执都不发——不能让一条没落盘的记录拿到「读得回来」的回执。
+            const joined = Buffer.concat(batch.map((one) => one.line));
+            let written = 0;
+            while (written < joined.byteLength) {
+              const { bytesWritten } = await handle.write(joined, written, joined.byteLength - written);
+              if (bytesWritten <= 0) throw Object.assign(new Error("short write"), { code: "ENOSPC" });
+              written += bytesWritten;
+            }
             /*
              * **落到盘上再回执。**
              *
@@ -79,6 +87,10 @@ export function openNodeLog(input: {
              * 抛出来，是**稳定错误**，不是静默成功。
              */
             await handle.sync();
+          } catch (error) {
+            // 写进去的半截截掉：留着的话，下一条追加会接在它后面，拼成一条看起来完整的坏记录。
+            await handle.truncate(at).catch(() => undefined);
+            throw error;
           } finally {
             await handle.close();
           }

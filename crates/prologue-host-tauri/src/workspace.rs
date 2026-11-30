@@ -324,8 +324,11 @@ pub fn read_bytes(
     let mut hasher = Sha256::new();
     let mut scratch = vec![0u8; STREAM_CHUNK];
     let mut at = 0u64;
-    loop {
-        let got = match handle.read(&mut scratch) {
+    // **只读到打开那一刻量出来的大小**：一份一直有人往后追加的文件，读到 EOF 就永远读不完。
+    // 要的那一块上面已经夹到剩下的字节之内，分配不会跟着一个夸大的 `length` 走。
+    while at < size {
+        let step = scratch.len().min((size - at) as usize);
+        let got = match handle.read(&mut scratch[..step]) {
             Ok(0) => break,
             Ok(n) => n,
             Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,

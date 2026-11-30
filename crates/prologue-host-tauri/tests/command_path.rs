@@ -283,3 +283,62 @@ fn background_and_interactive_share_the_same_rule() {
     assert_eq!(output.exit_code, Some(0));
     assert_eq!(output.stdout, "OUTSIDE\n");
 }
+
+#[test]
+fn rm_refuses_dot_dot_through_a_symlink_and_chmod_reads_modes_like_gnu() {
+    let dirs = dirs("escape");
+    let processes = processes(&dirs.root, &[]);
+    fs::create_dir_all(dirs.outside.join("src")).expect("src");
+    fs::write(dirs.outside.join("important"), "must survive").expect("important");
+    std::os::unix::fs::symlink(dirs.outside.join("src"), dirs.root.join("shared")).expect("link");
+    fs::write(dirs.outside.join("target"), "x").expect("target");
+    fs::set_permissions(
+        dirs.outside.join("target"),
+        fs::Permissions::from_mode(0o644),
+    )
+    .expect("mode");
+    std::os::unix::fs::symlink(dirs.outside.join("target"), dirs.root.join("u+x")).expect("link");
+    let run = |executable: &str, argv: &[&str]| {
+        with_path("/usr/bin:/bin", || {
+            processes
+                .run_command(
+                    executable,
+                    &argv.iter().map(|one| one.to_string()).collect::<Vec<_>>(),
+                    &dirs.root,
+                    &["PATH".into()],
+                    5_000,
+                    None,
+                    None,
+                )
+                .map_err(|error| error.code().to_owned())
+        })
+    };
+    assert_eq!(
+        run("rm", &["-rf", "shared/../important"]).err().as_deref(),
+        Some("COMMAND_DENIED")
+    );
+    assert!(dirs.outside.join("important").exists());
+    assert_eq!(
+        run("chmod", &["-w", "u+x"]).err().as_deref(),
+        Some("COMMAND_DENIED")
+    );
+    let mode = fs::metadata(dirs.outside.join("target"))
+        .expect("meta")
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o644);
+    fs::create_dir_all(dirs.root.join("tools")).expect("tools");
+    fs::copy(dirs.root.join("fakecheck"), dirs.root.join("tools/sudo")).expect("sudo");
+    std::os::unix::fs::symlink(
+        dirs.root.join("tools/sudo"),
+        dirs.root.join("tools/innocent"),
+    )
+    .expect("link");
+    for script in ["./tools/sudo", "./tools/innocent"] {
+        assert_eq!(
+            run(script, &[]).err().as_deref(),
+            Some("COMMAND_DENIED"),
+            "{script}"
+        );
+    }
+}

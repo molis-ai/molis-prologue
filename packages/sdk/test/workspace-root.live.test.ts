@@ -1,7 +1,7 @@
 import { createIgnoreRules } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -164,6 +164,40 @@ describe("真实 Host 上的授权根", () => {
     expect((await host.readBytes({ rootRef: root.ref, path: "photo.png", offset: big.length + 5, length: 10 })).bytes.byteLength).toBe(0);
     expect((await host.readBytes({ rootRef: root.ref, path: "photo.png", offset: 0, length: big.length * 2 })).bytes.byteLength).toBe(big.length);
   });
+
+  it("按字节读不卡住事件循环；一边有人往后追加，也只读到打开那一刻的大小就收", async () => {
+    const big = Buffer.alloc(48 * 1024 * 1024, 7);
+    writeFileSync(join(a, "growing.bin"), big);
+    const host = createNodeHost({ storageRoot: join(b, "storage") });
+    const root = await host.authorizeRoot({ path: a });
+
+    // 事件循环要能转：原来整份同步读完才回来，读的时候别的事一件都做不了。
+    let ticks = 0;
+    let spinning = true;
+    const spin = (): void => { ticks += 1; if (spinning) setImmediate(spin); };
+    setImmediate(spin);
+    await host.readBytes({ rootRef: root.ref, path: "growing.bin", offset: 0, length: 1 });
+    spinning = false;
+    expect(ticks).toBeGreaterThan(1);
+
+    // 一边读一边有人追加：读完就收，摘要认的是读到的那一段。
+    let appending = true;
+    const chunk = Buffer.alloc(256 * 1024, 9);
+    const append = async (): Promise<void> => {
+      while (appending) {
+        appendFileSync(join(a, "growing.bin"), chunk);
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    };
+    const appender = append();
+    const read = await host.readBytes({ rootRef: root.ref, path: "growing.bin", offset: 0, length: 16 });
+    appending = false;
+    await appender;
+    expect(read.totalBytes).toBeGreaterThanOrEqual(big.length);
+    const onDisk = readFileSync(join(a, "growing.bin"));
+    expect(read.totalBytes).toBeLessThan(onDisk.length);
+    expect(read.digest).toBe(createHash("sha256").update(onDisk.subarray(0, read.totalBytes)).digest("hex"));
+  }, 60_000);
 
   it("HP-24：列举不封顶 256 条、不悄悄少给，按名字排好", async () => {
     mkdirSync(join(a, "many"));

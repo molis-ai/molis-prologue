@@ -156,7 +156,8 @@ function assertRunnable(executable: string): void {
       "A command is a bare executable name, or a script path relative to its working directory inside the authorized root.",
     );
   }
-  if (NEVER_RUN.includes(stemOf(executable))) {
+  // 按文件名认：`./tools/sudo` 和 `sudo` 是同一个东西。
+  if (NEVER_RUN.includes(stemOf(basename(executable)))) {
     // 硬拒绝：危险档也关不掉。
     throw createPrologueError(
       "COMMAND_DENIED",
@@ -165,21 +166,27 @@ function assertRunnable(executable: string): void {
   }
 }
 
-/** 路径操作数：跳过开关（`--` 之后都算操作数），`chmod` 再跳过第一个模式。 */
+/**
+ * 路径操作数：跳过开关，`--` 之后都算操作数。
+ *
+ * `chmod` 照 GNU 的读法找模式：第一个长得像模式的（含 `-w`、`+x`、`=r` 这种以符号开头的）才是模式，
+ * 其后再像模式的一律当路径核——`chmod -w u+x` 里 `u+x` 是文件。`--reference=…` 给了就没有模式。
+ * 拿不准的都当路径核：多核一个无害，漏核一个就越界了。
+ */
 function pathOperands(stem: string, argv: readonly string[]): string[] {
   const operands: string[] = [];
   let flags = true;
-  let modeSeen = stem !== "chmod";
+  let modeSeen = stem !== "chmod" || argv.some((arg) => arg.startsWith("--reference"));
   for (const arg of argv) {
     if (flags && arg === "--") {
       flags = false;
       continue;
     }
-    if (flags && arg.startsWith("-") && arg !== "-") continue;
     if (!modeSeen && CHMOD_MODE.test(arg)) {
       modeSeen = true;
       continue;
     }
+    if (flags && arg.startsWith("-") && arg !== "-" && !CHMOD_MODE.test(arg)) continue;
     operands.push(arg);
   }
   return operands;
@@ -291,6 +298,13 @@ export class NodeProcesses {
       throw createPrologueError("ROOT_NOT_FOUND", "The working directory does not exist.");
     }
     const insideRoot = (path: string): string => {
+      /*
+       * **带 `..` 段的一律拒。** 字面上消掉 `..` 和内核走的不是一回事：`shared` 是链到根外的符号链接时，
+       * `shared/../important` 字面上是根里的 `important`，内核却先跟链接再退一级，删到根外去。
+       */
+      if (path.split(/[\\/]/).includes("..")) {
+        throw createPrologueError("ROOT_PATH_DENIED", "A path with a \"..\" segment is not accepted here.");
+      }
       const rel = relative(root, resolve(here, path));
       if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
         throw createPrologueError("ROOT_PATH_DENIED", "Path is outside the authorized root.");
@@ -302,6 +316,10 @@ export class NodeProcesses {
       executable = this.resolveScript(request.rootRef.id, insideRoot(executable));
     }
     const stem = stemOf(basename(executable));
+    // 解析出来的真实文件也按名字认一遍：`./x` 链到根里的 `sudo` 一样拒。
+    if (NEVER_RUN.includes(stem)) {
+      throw createPrologueError("COMMAND_DENIED", `Running "${request.executable}" is denied in every posture.`);
+    }
     if (ROOT_BOUND.includes(stem)) {
       for (const operand of pathOperands(stem, request.argv)) {
         try {

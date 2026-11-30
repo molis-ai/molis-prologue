@@ -80,6 +80,40 @@ describe("命令硬拒绝在所有起进程路径上生效", () => {
     expect(existsSync(victim)).toBe(true);
   });
 
+  it("rm 的操作数带 `..` 段一律拒：链到根外的目录再退一级，删不到根外的同名文件", async () => {
+    const { host, base } = await ready();
+    mkdirSync(join(outside, "src"));
+    writeFileSync(join(outside, "important"), "must survive");
+    writeFileSync(join(project, "important"), "inside");
+    symlinkSync(join(outside, "src"), join(project, "shared"));
+    for (const argv of [["-rf", "shared/../important"], ["-rf", "./a/../important"]]) {
+      await expect(host.runCommand({ ...base, executable: "rm", argv })).rejects.toMatchObject({ code: "COMMAND_DENIED" });
+    }
+    expect(existsSync(join(outside, "important"))).toBe(true);
+    expect(existsSync(join(project, "important"))).toBe(true);
+  });
+
+  it("chmod 照 GNU 的读法：`chmod -w u+x` 里 `u+x` 是文件，链到根外就拒", async () => {
+    const { host, base } = await ready();
+    writeFileSync(join(outside, "target"), "x");
+    chmodSync(join(outside, "target"), 0o644);
+    symlinkSync(join(outside, "target"), join(project, "u+x"));
+    await expect(host.runCommand({ ...base, executable: "chmod", argv: ["-w", "u+x"] })).rejects.toMatchObject({ code: "COMMAND_DENIED" });
+    expect(statSync(join(outside, "target")).mode & 0o777).toBe(0o644);
+  });
+
+  it("硬拒绝名单按文件名认：根里的 ./tools/sudo 也拒", async () => {
+    const { host, base } = await ready();
+    mkdirSync(join(project, "tools"));
+    script(join(project, "tools", "sudo"), "echo should-not-run");
+    script(join(project, "tools", "innocent"), "echo should-not-run");
+    rmSync(join(project, "tools", "innocent"));
+    symlinkSync(join(project, "tools", "sudo"), join(project, "tools", "innocent"));
+    for (const executable of ["./tools/sudo", "tools/sudo", "./tools/innocent"]) {
+      await expect(host.runCommand({ ...base, executable, argv: [] }), executable).rejects.toMatchObject({ code: "COMMAND_DENIED" });
+    }
+  });
+
   it("根里的 rm / chmod 照常跑：删得掉根里的文件、给根里的脚本加执行位", async () => {
     const { host, base } = await ready();
     mkdirSync(join(project, "build"));

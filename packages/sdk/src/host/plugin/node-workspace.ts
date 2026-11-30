@@ -14,6 +14,7 @@ import {
   statSync,
 } from "node:fs";
 import { constants as bufferConstants } from "node:buffer";
+import { open as openAsync, type FileHandle } from "node:fs/promises";
 import { createHash, randomBytes } from "node:crypto";
 import { basename, join, relative, resolve, sep } from "node:path";
 import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
@@ -222,29 +223,32 @@ export class NodeWorkspace {
    * 那一块留下。没有业务上限——这一块多大由调用方的 `length` 说（它按自己的配置分块），
    * Host 只把它夹到文件剩下的字节和一块 `Buffer` 的物理上限（`L5`）之内。
    */
-  readBytes(
+  async readBytes(
     rootRef: ExactRef<"authorized-root">,
     path: string,
     offset: number,
     length: number,
-  ): { bytes: Uint8Array; totalBytes: number; digest: string; mediaType: string | undefined } {
+  ): Promise<{ bytes: Uint8Array; totalBytes: number; digest: string; mediaType: string | undefined }> {
     if (!Number.isInteger(offset) || offset < 0 || !Number.isInteger(length) || length < 1) {
       throw createPrologueError("WORKSPACE_READ_FAILED", "A byte read needs a non-negative offset and a positive length.");
     }
     const root = this.rootPath(rootRef);
     const target = this.resolvePath(root, path);
     // 和文本那条同一个理由：打开一次，之后只认这个句柄。
-    const handle = openRegularFile(target);
+    const { handle, size } = await openRegularFileAsync(target);
     try {
-      const totalBytes = fstatSync(handle).size;
-      const start = Math.min(offset, totalBytes);
-      const window = Buffer.alloc(Math.min(length, totalBytes - start, bufferConstants.MAX_LENGTH));
+      /*
+       * **只读到打开那一刻量出来的大小**：一份一直有人往后追加的文件，读到 EOF 就永远读不完。
+       * 这一块先夹到剩下的字节之内再分配；每读一块都让出事件循环，整台 Host 不会被一份大文件卡住。
+       */
+      const start = Math.min(offset, size);
+      const window = Buffer.alloc(Math.min(length, size - start, bufferConstants.MAX_LENGTH));
       // **摘要按整份算**，不是这一块——它是整份内容的身份。
       const hash = createHash("sha256");
-      const scratch = Buffer.alloc(Math.min(STREAM_CHUNK, Math.max(totalBytes, 1)));
+      const scratch = Buffer.alloc(Math.min(STREAM_CHUNK, Math.max(size, 1)));
       let at = 0;
-      for (;;) {
-        const got = readSync(handle, scratch, 0, scratch.byteLength, at);
+      while (at < size) {
+        const { bytesRead: got } = await handle.read(scratch, 0, Math.min(scratch.byteLength, size - at), at);
         if (got <= 0) break;
         const chunk = scratch.subarray(0, got);
         hash.update(chunk);
@@ -263,7 +267,7 @@ export class NodeWorkspace {
         mediaType: mediaTypeOf(target),
       };
     } finally {
-      closeSync(handle);
+      await handle.close();
     }
   }
 
@@ -521,6 +525,33 @@ function openRegularFile(target: string): number {
     return handle;
   } catch (error) {
     closeSync(handle);
+    throw error;
+  }
+}
+
+/** 同 `openRegularFile`，异步：按字节读要在块与块之间让出事件循环。 */
+async function openRegularFileAsync(target: string): Promise<{ handle: FileHandle; size: number }> {
+  let handle: FileHandle;
+  try {
+    handle = await openAsync(target, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
+  } catch (error) {
+    // ELOOP 专指「最后一段是符号链接」，那是逃逸尝试而不是找不到。
+    if ((error as { code?: string } | undefined)?.code === "ELOOP") {
+      throw createPrologueError("ROOT_PATH_DENIED", "Path is outside the authorized root.");
+    }
+    throw createPrologueError("ROOT_NOT_FOUND", "File was not found.");
+  }
+  try {
+    const stat = await handle.stat();
+    if (stat.isDirectory()) {
+      throw createPrologueError("WORKSPACE_IS_DIRECTORY", "That path is a directory; list it instead of reading it.");
+    }
+    if (!stat.isFile()) {
+      throw createPrologueError("WORKSPACE_READ_FAILED", "Only regular files can be read.");
+    }
+    return { handle, size: stat.size };
+  } catch (error) {
+    await handle.close();
     throw error;
   }
 }
