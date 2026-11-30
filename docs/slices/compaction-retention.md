@@ -30,11 +30,11 @@ Runtime 从原 ContextPack 与 conversation 区分本次真正的用户输入、
 
 ContextCompactor 继续是函数，保留 older 和可选 signal；现有函数只消费 role/text 仍可被调用。新增公开 ContextCompactionRecord 与 ContextCompactionResult 类型并经现有 context/core、context/api、SDK root 导出。
 
-记录保留 role、text，增加可选 source 与 origin。source 为闭集 user / assistant / tool-result / generated-summary / context-data / runtime；origin 是运行时给出的有界出处说明（工具名/真实 callId 或已有来源），不得包含密钥或绝对路径。Agent 实际调用每条必须携带正确来源，分支摘要由其已有用户/助手角色提供来源。旧生成摘要不能再标 source=user，不能通过正文前缀匹配判断身份。工具请求仍是 assistant，真实结果为 tool-result；不能把助手计划升级为结果。材料来源为 context-data，即使其线路角色为 user。
+记录保留 role、text，增加可选 source 与 origin。source 为闭集 user / assistant / tool-result / generated-summary / context-data / runtime；origin 是运行时给出的有界出处说明（工具名/真实 callId、授权根内的相对路径或已有来源，中文等任意文字的名字照留），不得包含密钥、绝对路径、家目录或越根的 `..`。Agent 实际调用每条必须携带正确来源，分支摘要由其已有用户/助手角色提供来源。旧生成摘要不能再标 source=user，不能通过正文前缀匹配判断身份。工具请求仍是 assistant，真实结果为 tool-result；不能把助手计划升级为结果。材料来源为 context-data，即使其线路角色为 user。
 
 输入增加可选 instructions（本 Run 当前用户输入与已生效 steer 的有序原文字符串数组）与 retained（已提交摘录记录）。这两组只帮助选择本次相关事实，不属于可改写或重新选择的 older；兼容未提供它们的分支/旧调用。生成摘要 input 中不存在秘密的第二份执行账。
 
-返回为 string 或 `{ readonly excerpts: readonly { readonly record: number; readonly text: string }[] }`。string 沿现役非空/64KiB 检查和数据摘要路径；现役消费者继续可用。excerpts 中 record 是本次 older 的从零索引，text 必须非空且为对应 older.text 中逐字连续片段。SDK 校验安全整数索引、范围及原文匹配；不接受模型提供的 role/source/origin。无匹配、空结果、越界、过大均 CONTEXT_COMPACTION_INVALID；整批拒绝，不择善提交。允许同一记录的多个不同摘录；相同记录同一文字只保留一次，按原记录顺序、同记录中的原文位置排列，模型不能靠返回次序颠倒证据。
+返回为 string 或 `{ readonly excerpts: readonly { readonly record: number; readonly text: string }[] }`。string 沿现役非空/64KiB 检查和数据摘要路径；现役消费者继续可用。excerpts 中 record 是本次 older 的从零索引，text 必须非空且为对应 older.text 中逐字连续片段。SDK 校验安全整数索引、范围及原文匹配：先逐字找，找不到再按空白宽松归一（首尾空白不计、连续空白当一个）定位，提交的永远是原记录里的那段原文；不接受模型提供的 role/source/origin。越界、改词、空文字或畸形的那一条单条跳过，其余照收；交了摘录却一条都对不上、非数组或过大时 CONTEXT_COMPACTION_INVALID，旧段不动（2026-11-29，`C-01`）。允许同一记录的多个不同摘录；相同记录同一文字只保留一次，按原记录顺序、同记录中的原文位置排列，模型不能靠返回次序颠倒证据。
 
 SDK 从原记录复制 text 与真实来源生成摘要数据；不把摘录作为孤立 tool-result 发到 Provider。以前已经提交的摘录随原 history 位置保留。本次所选摘录加入对应旧记录的位置，当前用户/纠正与旧摘录的相对顺序保持，最近完整工具批次原样保留。生成摘要字符串是 generated-summary 数据，之后压缩可再概括；原文摘录是保留的来源数据，之后不可再改写。
 

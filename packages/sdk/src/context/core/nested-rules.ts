@@ -84,17 +84,29 @@ function activated(
     case "always":
       return { ok: true };
     case "path": {
-      // 非法通配**在这里就炸**，不是当它不匹配：一条写错的通配静默
-      // 失效，作者会以为规则生效了，而实际上它一次都没带上。
+      // 写坏的通配（空的、越根的）**单条跳过**，不炸整轮：别的规则和
+      // 这条里写对的通配照常生效。跳过的写进理由，作者看得出是哪一条没用上。
+      const usable: string[] = [];
+      const broken: string[] = [];
       for (const glob of activation.globs) {
-        assertGlobIsUsable(glob);
+        try {
+          assertGlobIsUsable(glob);
+          usable.push(glob);
+        } catch {
+          broken.push(JSON.stringify(String(glob)));
+        }
       }
-      const hit = activation.globs.some((glob) =>
+      const hit = usable.some((glob) =>
         input.paths.some((path) => globToRegExp(glob).test(path.replace(/^\.\//, ""))),
       );
-      return hit
-        ? { ok: true }
-        : { ok: false, why: `no path in play matches ${activation.globs.join(", ")}` };
+      if (hit) {
+        return { ok: true };
+      }
+      const why = [
+        ...(usable.length < 1 ? [] : [`no path in play matches ${usable.join(", ")}`]),
+        ...(broken.length < 1 ? [] : [`unusable glob skipped: ${broken.join(", ")}`]),
+      ];
+      return { ok: false, why: why.join("; ") };
     }
     case "auto": {
       if (input.judge === undefined) {
