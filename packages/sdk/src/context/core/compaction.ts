@@ -247,30 +247,60 @@ function compactionInvalid(why: string): never {
   throw createPrologueError("CONTEXT_COMPACTION_INVALID", why);
 }
 
+/** 空白归一后的文字，以及每个字符在原文里的位置。 */
+interface CollapsedText {
+  readonly text: string;
+  readonly at: readonly number[];
+}
+
+/** 首尾空白不计、连续空白当一个空格。线性一遍，不建正则。 */
+function collapseWhitespace(source: string): CollapsedText {
+  let text = "";
+  const at: number[] = [];
+  let pendingSpace = -1;
+  for (let index = 0; index < source.length; index += 1) {
+    const char = source[index] as string;
+    if (/\s/u.test(char)) {
+      if (pendingSpace < 0) pendingSpace = index;
+      continue;
+    }
+    if (pendingSpace >= 0 && text.length > 0) {
+      text += " ";
+      at.push(pendingSpace);
+    }
+    pendingSpace = -1;
+    text += char;
+    at.push(index);
+  }
+  return { text, at };
+}
+
 /**
  * 在原记录里找模型选出的那一段。先逐字找；找不到再按空白宽松归一
  * （首尾空白不计、连续空白当一个）找。命中的永远是**原记录里的那一段
- * 原文**，模型的写法只用来定位，不进上下文。
+ * 原文**，模型的写法只用来定位，不进上下文，也不进任何报错。
  */
 function locateExcerpt(
-  sourceText: string,
+  source: string,
+  collapsed: () => CollapsedText,
   text: string,
 ): { readonly start: number; readonly end: number } | undefined {
-  const exact = sourceText.indexOf(text);
+  const exact = source.indexOf(text);
   if (exact >= 0) {
     return { start: exact, end: exact + text.length };
   }
-  const words = text.trim().split(/\s+/u).filter((word) => word.length > 0);
-  if (words.length < 1) {
+  const wanted = collapseWhitespace(text).text;
+  if (wanted.length < 1) {
     return undefined;
   }
-  // 每段都是转义过的字面量，中间只有 `\s+`：没有嵌套量词，回溯有界。
-  const pattern = new RegExp(
-    words.map((word) => word.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")).join("\\s+"),
-    "u",
-  );
-  const found = pattern.exec(sourceText);
-  return found === null ? undefined : { start: found.index, end: found.index + found[0].length };
+  const haystack = collapsed();
+  const found = haystack.text.indexOf(wanted);
+  if (found < 0) {
+    return undefined;
+  }
+  const first = haystack.at[found] as number;
+  const last = haystack.at[found + wanted.length - 1] as number;
+  return { start: first, end: last + 1 };
 }
 
 /**
@@ -290,6 +320,7 @@ export function validateContextCompactionExcerpts(
   }
   const accepted: ValidatedCompactionExcerpt[] = [];
   const seen = new Set<string>();
+  const collapsedByRecord = new Map<number, CollapsedText>();
   for (const item of excerpts) {
     if (item === null || typeof item !== "object") {
       continue;
@@ -303,7 +334,13 @@ export function validateContextCompactionExcerpts(
     if (typeof sourceText !== "string") {
       continue;
     }
-    const found = locateExcerpt(sourceText, text);
+    const found = locateExcerpt(sourceText, () => {
+      const cached = collapsedByRecord.get(record);
+      if (cached !== undefined) return cached;
+      const made = collapseWhitespace(sourceText);
+      collapsedByRecord.set(record, made);
+      return made;
+    }, text);
     if (found === undefined) {
       continue;
     }
@@ -345,8 +382,8 @@ export function utf8ByteLength(text: string): number {
 
 /**
  * 压缩元数据上的出处。只留有界引用：工具名与调用 id、授权根内的相对路径
- * （中文等任意文字的名字照留）。绝对路径、家目录、越根的 `..`、藏在
- * `名字:` 后面的绝对路径，以及会顶破 `[retained …]` 那一行的空白和括号，
+ * （中文等任意文字的名字照留）。绝对路径、家目录、越根的 `..`（不论藏在
+ * `名字:` 或 `@` 后面哪一段），以及会顶破 `[retained …]` 那一行的空白和括号，
  * 一律省略——不改原文、不编一个「看起来像出处」的替代值。
  */
 export function boundedCompactionOrigin(origin: string | undefined): string | undefined {
@@ -356,11 +393,9 @@ export function boundedCompactionOrigin(origin: string | undefined): string | un
   if (!/^[\p{L}\p{M}\p{N}._:@\-/\\]+$/u.test(origin)) {
     return undefined;
   }
-  // `C:\x` 也会在这里被拆出一段以分隔符开头的部分。
-  if (origin.split(":").some((part) => /^[\\/]/.test(part))) {
-    return undefined;
-  }
-  if (origin.split(/[\\/]/).includes("..")) {
+  // 按 `:` `/` `\` `@` 切段：任何一段为空（开头的 `/`、`//`、`:/`、`@/`、`C:\`）
+  // 就是藏了一个绝对路径；任何一段是 `..` 就是越根。出现在哪儿都一样省略。
+  if (origin.split(/[:\\/@]/).some((segment) => segment === "" || segment === "..")) {
     return undefined;
   }
   return origin;

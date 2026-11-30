@@ -11,6 +11,8 @@ export interface InstructionFile {
   /** 相对授权根的路径；家目录来源用 `~/` 前缀表示。 */
   readonly path: string;
   readonly text: string;
+  /** 读口已经只交出了开头那一段（整份超过 Host 的读取上限）。进包时照样留痕。 */
+  readonly truncated?: boolean;
 }
 
 /**
@@ -103,10 +105,14 @@ export function selectInstructions(input: {
   }
 
   const limit = input.maxChars ?? MAX_INSTRUCTION_CHARS;
-  const bounded = (file: InstructionFile): string =>
-    file.text.length <= limit
-      ? file.text
-      : `${file.text.slice(0, limit)}\n…[truncated: this instruction file was cut at ${limit} characters]`;
+  const bounded = (file: InstructionFile): string => {
+    if (file.text.length > limit) {
+      return `${file.text.slice(0, limit)}\n…[truncated: this instruction file was cut at ${limit} characters]`;
+    }
+    return file.truncated === true
+      ? `${file.text}\n…[truncated: this instruction file is larger than the Host read limit and was cut]`
+      : file.text;
+  };
 
   return {
     items: [...home, ...kept].map((file) =>

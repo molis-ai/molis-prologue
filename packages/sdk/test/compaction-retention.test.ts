@@ -488,6 +488,35 @@ describe("压缩保留：摘录宽松归一与单条跳过", () => {
     expect(got).toEqual([{ record: 2, start: 0, text: older[2]?.text }]);
   });
 
+  it("上万词的近似摘录：不抛、不建正则、有界时间内跳过，好的那条照收", () => {
+    const words = Array.from({ length: 10_000 }, (_, at) => `w${at}`);
+    const source = `${words.join(" ")} tail`;
+    const near = `${words.join("  ")} NOT-IN-SOURCE`;
+    const big: readonly ContextCompactionRecord[] = [...older, { role: "user", text: source, source: "tool-result" }];
+    const began = Date.now();
+    const got = validateContextCompactionExcerpts(big, [
+      { record: 3, text: near },
+      { record: 1, text: FACTS[0] ?? "" },
+    ]);
+    expect(Date.now() - began).toBeLessThan(2_000);
+    expect(got).toEqual([{ record: 1, start: 0, text: FACTS[0] }]);
+    // 同样长的、空白写法不同但真对得上的那条，收的是原文那一段。
+    const loose = validateContextCompactionExcerpts(big, [{ record: 3, text: `  ${words.join("\n")}  ` }]);
+    expect(loose).toEqual([{ record: 3, start: 0, text: words.join(" ") }]);
+  });
+
+  it("整次拒绝时报错里不带摘录原文", () => {
+    const marker = "PRIVATE-EXCERPT-BODY";
+    let message = "";
+    try {
+      validateContextCompactionExcerpts(older, [{ record: 0, text: `${marker} ${"x ".repeat(5_000)}` }]);
+    } catch (error) {
+      message = JSON.stringify(error) + String((error as Error).message);
+    }
+    expect(message).toContain("CONTEXT_COMPACTION_INVALID");
+    expect(message).not.toContain(marker);
+  });
+
   it("交了摘录却一条都对不上，仍整次拒绝；显式空数组仍是「这次不新增」", () => {
     expect(() => validateContextCompactionExcerpts(older, [{ record: 0, text: "nothing like it" }]))
       .toThrowError(expect.objectContaining({ code: "CONTEXT_COMPACTION_INVALID" }));
@@ -541,6 +570,44 @@ describe("压缩保留：摘录宽松归一与单条跳过", () => {
     expect(body).not.toContain("a sentence the model made up");
     await runtime.shutdown();
   }, 20_000);
+
+  it("Agent 路径：上万词的坏摘录让这次压缩失败，事件里没有摘录原文", async () => {
+    const marker = "PRIVATE-EXCERPT-BODY";
+    const { runtime, cred, grant } = await boot({
+      probe: {},
+      files: { ...factFiles(), ...dummyFiles(TAIL_FILES) },
+      turns: [
+        readFrames(FACT_FILES, 1),
+        ...TAIL_FILES.map((name, index) => readFrames([name], index + 10)),
+        says("done"),
+      ],
+    });
+    const seen: ModelEvent[] = [];
+    const { run } = await runtime.startAgentRun({
+      session: await runtime.sessions.create(),
+      rootRef: grant.ref,
+      start: {
+        protocol: "openai-compatible",
+        endpoint: "https://api.example.com/v1/chat/completions",
+        model: "m",
+        credentialRef: cred.ref,
+        messages: [{ role: "user", text: "Keep the six facts." }],
+      },
+      agent: {
+        idempotencyKey: `ret-huge-${Math.random()}`.replace(".", "-"),
+        mode: "plan",
+        budget: { maxTurns: 12 },
+      },
+      context: { compactAboveTokens: 1 },
+      compactor: async () => ({
+        excerpts: [{ record: 0, text: `${marker} ${Array.from({ length: 10_000 }, (_, at) => `w${at}`).join(" ")}` }],
+      }),
+    });
+    await waitTerminal(run, seen);
+    expect(seen.some((event) => event.type === "compaction-failed")).toBe(true);
+    expect(JSON.stringify(seen)).not.toContain(marker);
+    await runtime.shutdown();
+  }, 20_000);
 });
 
 describe("压缩出处：相对路径与中文名照留，绝对路径照省", () => {
@@ -563,6 +630,10 @@ describe("压缩出处：相对路径与中文名照留，绝对路径照省", (
     ["../outside.txt"],
     ["a/../../b"],
     ["a]\n[retained user"],
+    ["read:../secret"],
+    ["read:.."],
+    ["read:x@/Users/me/.ssh/id_rsa"],
+    ["read:a//etc/passwd"],
     ["has space.md"],
   ])("%s 省略", (origin) => {
     expect(boundedCompactionOrigin(origin)).toBeUndefined();

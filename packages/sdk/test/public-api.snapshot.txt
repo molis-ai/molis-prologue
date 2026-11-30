@@ -3674,6 +3674,7 @@ context/core/instructions.d.ts :: InstructionFile
 export interface InstructionFile {
     readonly path: string;
     readonly text: string;
+    readonly truncated?: boolean;
 }
 
 context/core/instructions.d.ts :: instructionLayers
