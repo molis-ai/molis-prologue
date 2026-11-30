@@ -144,21 +144,29 @@ describe("集合读写", () => {
     expect(await trips.get("a")).toBeUndefined();
   });
 
-  it("翻页时集合被改过就明确失败，不把新旧行混成一份假装连续的页", async () => {
+  it("翻页按 key 的稳定键集走：中间有无关写入照样翻完，已有的行不重不漏", async () => {
     const trips = runtime.collections.open("trips");
     for (let i = 0; i < 5; i += 1) {
       await trips.create({ id: `t${i}`, header: { n: i } });
     }
     const first = await trips.list({ limit: 2 });
-    expect(first.rows).toHaveLength(2);
+    expect(first.rows.map(row => row.id)).toEqual(["t0", "t1"]);
     expect(first.cursor).toBeDefined();
 
-    // 中间有人写了一条。
-    await trips.create({ id: "late", header: { n: 99 } });
+    // 中间有人写了几条：改一条已翻过的、改一条还没翻到的、再新建一条。
+    await trips.update({ id: "t0", expectedVersion: first.rows[0]!.version, header: { n: 100 } });
+    const t3 = await trips.get("t3");
+    await trips.update({ id: "t3", expectedVersion: t3!.version, header: { n: 300 } });
+    await trips.create({ id: "t9", header: { n: 9 } });
 
-    const error = await failure(() => trips.list({ cursor: first.cursor as string }));
-    expect(error.code).toBe("APPDATA_PAGE_STALE");
-    expect(error.message).toContain("start the listing again");
+    const seen = [...first.rows.map(row => row.id)];
+    let cursor = first.cursor;
+    while (cursor !== undefined) {
+      const page = await trips.list({ limit: 2, cursor });
+      seen.push(...page.rows.map(row => row.id));
+      cursor = page.cursor;
+    }
+    expect(seen).toEqual(["t0", "t1", "t2", "t3", "t4", "t9"]);
   });
 
   it("没登记的集合打不开", async () => {
@@ -349,14 +357,36 @@ describe("集合升级", () => {
     await older.shutdown();
   });
 
-  it("跨版本跳的迁移器不许声明", async () => {
+  it("迁移器可以跨版本跳（n → n+k），走不通的远跳会退回能到目标的那条路", async () => {
+    const seeded = await seedV1();
+    await seeded.shutdown();
+
+    const runtime = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: store }) });
+    runtime.collections.register({ id: "projects", shapeVersion: 4, sensitivity: "header-only" });
+    const receipt = await runtime.migrate({
+      collectionId: "projects",
+      targetVersion: 4,
+      migrators: [
+        // 1→3 跳得最远，但 3 之后没有路；1→2→4 才到得了。
+        { from: 1, to: 3, migrate: (h) => ({ ...h, via: "1-3" }) },
+        { from: 1, to: 2, migrate: (h) => ({ ...h, via: "1-2" }) },
+        { from: 2, to: 4, migrate: (h) => ({ ...h, via: `${String(h.via)}-4` }) },
+      ],
+    });
+    expect([...receipt.migrated].sort()).toEqual(["p0", "p1", "p2"]);
+    const rows = (await runtime.collections.open("projects").list()).rows;
+    expect(rows.every((row) => row.shapeVersion === 4 && row.header.via === "1-2-4")).toBe(true);
+    await runtime.shutdown();
+  });
+
+  it("往回或原地的迁移器是声明错误，当场说出来", async () => {
     const runtime = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: store }) });
     runtime.collections.register({ id: "projects", shapeVersion: 3, sensitivity: "header-only" });
     const error = await failure(() =>
       runtime.migrate({
         collectionId: "projects",
         targetVersion: 3,
-        migrators: [{ from: 1, to: 3, migrate: (h) => h }],
+        migrators: [{ from: 2, to: 2, migrate: (h) => h }],
       }),
     );
     expect(error.code).toBe("APPDATA_MIGRATION_INVALID");
@@ -377,7 +407,7 @@ describe("集合升级", () => {
     });
     expect(receipt.migrated).toEqual([]);
     expect(receipt.quarantined).toHaveLength(3);
-    expect(receipt.quarantined[0]?.why).toContain("no declared migrator from version 1");
+    expect(receipt.quarantined[0]?.why).toContain("no declared migrator path from version 1");
     await runtime.shutdown();
   });
 });
