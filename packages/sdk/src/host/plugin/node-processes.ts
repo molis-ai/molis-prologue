@@ -201,6 +201,10 @@ interface Background {
   exitCode: number | undefined;
   truncated: boolean;
   cancelled: boolean;
+  /** 交互进程：调用方已经关掉它了。 */
+  closed?: boolean;
+  /** 交互进程：已经有一次读交出了 `done`。 */
+  doneSeen?: boolean;
   /** 在等它结束的那些。结束时一次叫醒。 */
   readonly waiters: (() => void)[];
 }
@@ -453,8 +457,17 @@ export class NodeProcesses {
         held.stdoutBase = cursor;
       }
       if (Buffer.byteLength(held.stdout, "utf8") < MAX_OUTPUT_BYTES) this.interactive.get(commandId)?.stdout?.resume();
-      return { stdout: held.stdout, stderr: held.stderr, cursor: held.stdoutBase + held.stdout.length,
+      const slice = { stdout: held.stdout, stderr: held.stderr, cursor: held.stdoutBase + held.stdout.length,
         done: held.done, exitCode: held.exitCode, truncated: missed || held.truncated };
+      /*
+       * **关掉之后交出 `done` 的这一次读就是最后一次**（`HP-23`）：最后一段交出去了，这一条不再留着——
+       * 原来关掉的交互进程永远留在表里，开关一次漏一份。没关的、自己退出的照旧读得到（游标核对仍在）。
+       */
+      if (held.done) {
+        held.doneSeen = true;
+        if (held.closed === true) this.background.delete(commandId);
+      }
+      return slice;
     }
     return {
       stdout: held.stdout.slice(cursor),
@@ -577,8 +590,11 @@ export class NodeProcesses {
         waiter();
       }
     }
-    // 关掉就不再留着它的输出和句柄：原来这一条永远留在表里，开关一次漏一份（`HP-23`）。
-    this.background.delete(sessionId);
+    if (held !== undefined) {
+      held.closed = true;
+      // 最后一段早已交出去过（读到过 `done`）就不再留着；否则留到关掉之后那一次读（见 `readBackground`）。
+      if (held.doneSeen === true) this.background.delete(sessionId);
+    }
   }
 
   /**

@@ -83,6 +83,10 @@ struct Background {
     done: bool,
     exit_code: Option<i32>,
     cancelled: bool,
+    /// 交互进程：调用方已经关掉它了。关掉之后交出 `done` 的那一次读之后这一条不再留着（`HP-23`）。
+    closed: bool,
+    /// 交互进程：已经有一次读交出了 `done`。
+    done_seen: bool,
 }
 #[derive(Debug, Default)]
 struct BoundedStream {
@@ -295,11 +299,19 @@ impl Processes {
             .lock()
             .map_err(|_| process_failed())?
             .remove(session_id);
-        // 关掉就不再留着它的输出：原来这一条永远留在表里，开关一次漏一份（`HP-23`）。
-        self.background
-            .lock()
-            .map_err(|_| process_failed())?
-            .remove(session_id);
+        // 关掉就是结束了：再读一次拿得到最后那一段和 `done`。那一条留到有人读到 `done` 为止
+        // （见 `read_background`），不永远留在表里（`HP-23`）。
+        let mut table = self.background.lock().map_err(|_| process_failed())?;
+        if let Some(held) = table.get(session_id).cloned() {
+            let mut one = held.lock().map_err(|_| process_failed())?;
+            one.done = true;
+            one.closed = true;
+            // 最后一段早已交出去过（读到过 `done`）就不再留着。
+            if one.done_seen {
+                drop(one);
+                table.remove(session_id);
+            }
+        }
         Ok(())
     }
 
@@ -321,7 +333,7 @@ impl Processes {
                     "There is no background command by that id.",
                 )
             })?;
-        let one = held.lock().map_err(|_| process_failed())?;
+        let mut one = held.lock().map_err(|_| process_failed())?;
         let (stdout, out_cut) = decode_bounded(&one.stdout);
         let (stderr, err_cut) = decode_bounded(&one.stderr);
         let at = cursor.min(stdout.len());
@@ -331,14 +343,27 @@ impl Processes {
                 "The output cursor is inside a UTF-8 character.",
             ));
         }
-        Ok(BackgroundOutput {
+        let output = BackgroundOutput {
             stdout: stdout[at..].to_string(),
             stderr,
             cursor: stdout.len(),
             done: one.done,
             exit_code: one.exit_code,
             truncated: out_cut || err_cut,
-        })
+        };
+        // 关掉之后交出 `done` 的这一次读就是最后一次：之后这一条不再留着（`HP-23`）。
+        // 没关的、自己退出的照旧读得到。
+        if one.done {
+            one.done_seen = true;
+        }
+        if one.done && one.closed {
+            drop(one);
+            self.background
+                .lock()
+                .map_err(|_| process_failed())?
+                .remove(command_id);
+        }
+        Ok(output)
     }
 
     /// 等它结束。**已经结束的立刻返回**，不是再等一遍。

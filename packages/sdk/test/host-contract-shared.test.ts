@@ -1,4 +1,6 @@
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { createNodeHost } from "../src/node.js";
@@ -183,3 +185,46 @@ describe("工作区读规则 · memory（测试替身）", () => {
     await expect(host.readFile({ rootRef: root.ref, path: ".git/config" })).rejects.toMatchObject({ code: "ROOT_PATH_PROTECTED" });
   });
 });
+
+/**
+ * 交互进程的收尾（`HP-23`）：**关掉就结束了，关掉之后再读拿得到最后那一段和 `done`，不抛**；
+ * 交出 `done` 的那一次读之后这一条不再留着——之后再读同一个 id 就是没有这一条。关两次不是错。
+ */
+const INTERACTIVE_HOSTS: readonly { readonly name: string; readonly make: () => Promise<{ host: PrologueHost; rootRef: Awaited<ReturnType<PrologueHost["authorizeRoot"]>>["ref"] }> }[] = [
+  {
+    name: "node（真实进程）",
+    make: async () => {
+      const host = createNodeHost({ storageRoot: mkdtempSync(join(tmpdir(), "interactive-store-")) });
+      await host.declareSandbox({ posture: "workspace-write" });
+      return { host, rootRef: (await host.authorizeRoot({ path: mkdtempSync(join(tmpdir(), "interactive-root-")) })).ref };
+    },
+  },
+  {
+    name: "memory（测试替身）",
+    make: async () => {
+      const host = createMemoryHost();
+      return { host, rootRef: (await host.authorizeRoot({ path: "/fixture" })).ref };
+    },
+  },
+];
+
+for (const { name, make } of INTERACTIVE_HOSTS) {
+  describe(`交互进程收尾合同 · ${name}`, () => {
+    it("关掉 → 读到 done（不抛）→ 读到 done 之后这一条不再留着；关两次不是错", async () => {
+      const { host, rootRef } = await make();
+      const { sessionId } = await host.openInteractive({
+        rootRef,
+        executable: "cat",
+        argv: [],
+        cwd: ".",
+        envAllowlist: ["PATH"],
+        timeoutMs: 5_000,
+      });
+      await host.closeInteractive(sessionId);
+      await host.closeInteractive(sessionId);
+      const last = await host.readInteractive({ sessionId, cursor: 0 });
+      expect(last.done).toBe(true);
+      await expect(host.readInteractive({ sessionId, cursor: last.cursor })).rejects.toMatchObject({ code: "COMMAND_FAILED" });
+    });
+  });
+}

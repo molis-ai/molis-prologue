@@ -103,6 +103,27 @@ fn interactive_drains_stderr_and_reports_the_actual_exit() {
 }
 
 #[test]
+fn a_closed_interactive_session_reads_done_once_and_is_then_gone() {
+    // `HP-23`：关掉就结束了，再读拿得到 `done`、不报错；交出 `done` 的那一次读之后这一条不再留着。
+    let dir = temp_dir("interactive-close");
+    let processes = Processes::new();
+    processes
+        .open_interactive("cat", &[], &dir, &["PATH".into()], "closing")
+        .expect("open");
+    processes.close_interactive("closing").expect("close");
+    processes.close_interactive("closing").expect("close twice");
+    let last = processes
+        .read_background("closing", 0)
+        .expect("read after close");
+    assert!(last.done);
+    let gone = processes
+        .read_background("closing", last.cursor)
+        .expect_err("observed done, then gone");
+    assert_eq!(gone.code(), "COMMAND_FAILED");
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
 fn runs_a_real_process_and_reports_the_exit_code() {
     let dir = temp_dir("cmd");
     let mutation = Processes::new();

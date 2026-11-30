@@ -911,6 +911,8 @@ export function createMemoryHost(
         throw createPrologueError("COMMAND_FAILED", "There is no interactive session by that id.");
       }
       const all = held.written.join("");
+      // 和真实 Host 一样：交出 `done` 的这一次读是最后一次，之后这一条不再留着。
+      if (!held.alive) interactive.delete(input.sessionId);
       return {
         stdout: all.slice(input.cursor ?? 0),
         stderr: "",
