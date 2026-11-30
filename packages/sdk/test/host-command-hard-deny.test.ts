@@ -1,56 +1,116 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createNodeHost } from "../src/node.js";
 
 /**
- * 硬拒绝必须在**每一条起进程的路径**上生效。
+ * 硬拒绝必须在**每一条起进程的路径**上生效（前台、后台、交互共用同一处判据）。
  *
- * 之前裸名与 `NEVER_RUN` 只在 `runCommand` 里；后台和交互直接走
- * `spawnFor`，于是同一台 Host 对 `rm` 给出两种答案。这三条用例把
- * 前台、后台、交互放在一起验，修完以前两条会真的把文件删掉。
+ * `D-20` 之后：`sudo` / `mkfs` / `dd` / `chown` 一类照旧在所有档位下拒；`rm` / `rmdir` / `chmod`
+ * 只在每一个路径操作数都落在授权根里时才放行——越界删、删根本身、删受保护的元数据都拒，文件留着。
+ * 根里的本地脚本（`./scripts/x.sh`、`node_modules/.bin/x`）可以直接起；根外的绝对路径不行。
  */
 let project: string;
+let outside: string;
 let store: string;
 let victim: string;
 
 beforeEach(() => {
   project = mkdtempSync(join(tmpdir(), "prologue-hard-deny-"));
+  outside = mkdtempSync(join(tmpdir(), "prologue-hard-deny-outside-"));
   store = mkdtempSync(join(tmpdir(), "prologue-hard-deny-store-"));
-  victim = join(project, "victim.txt");
+  victim = join(outside, "victim.txt");
   writeFileSync(victim, "must survive");
 });
 
 afterEach(() => {
-  rmSync(project, { recursive: true, force: true });
-  rmSync(store, { recursive: true, force: true });
+  for (const dir of [project, outside, store]) rmSync(dir, { recursive: true, force: true });
 });
 
 async function ready() {
   const host = createNodeHost({ storageRoot: store });
   await host.declareSandbox({ posture: "workspace-write" });
   const grant = await host.authorizeRoot({ path: project });
-  const base = { rootRef: grant.ref, cwd: ".", envAllowlist: [], timeoutMs: 5_000 } as const;
+  const base = { rootRef: grant.ref, cwd: ".", envAllowlist: ["PATH"], timeoutMs: 5_000 } as const;
   return { host, base };
 }
 
+function script(path: string, body: string): void {
+  writeFileSync(path, `#!/bin/sh\n${body}\n`);
+  chmodSync(path, 0o755);
+}
+
 describe("命令硬拒绝在所有起进程路径上生效", () => {
-  it("前台、后台、交互都拒绝 NEVER_RUN 和带路径的可执行文件", async () => {
+  it("前台、后台、交互都拒绝硬拒绝名单、根外的绝对路径和越界删", async () => {
     const { host, base } = await ready();
-    for (const executable of ["rm", "/bin/rm", "sudo", "chmod"]) {
+    const denied: readonly (readonly [string, readonly string[]])[] = [
+      ["sudo", ["true"]],
+      ["mkfs", []],
+      ["chown", ["nobody", "x"]],
+      ["/bin/rm", [victim]],
+      ["rm", [victim]],
+      ["rm", ["-rf", "--", victim]],
+      ["rm", ["-rf", "../"]],
+      ["rm", ["-rf", "."]],
+      ["chmod", ["-x", victim]],
+    ];
+    for (const [executable, argv] of denied) {
       for (const start of [
-        () => host.runCommand({ ...base, executable, argv: [victim] }),
-        () => host.startBackgroundCommand({ ...base, executable, argv: [victim] }),
-        () => host.openInteractive({ ...base, executable, argv: [] }),
+        () => host.runCommand({ ...base, executable, argv }),
+        () => host.startBackgroundCommand({ ...base, executable, argv }),
+        () => host.openInteractive({ ...base, executable, argv }),
       ]) {
-        await expect(start()).rejects.toMatchObject({ code: "COMMAND_DENIED" });
+        await expect(start(), `${executable} ${argv.join(" ")}`).rejects.toMatchObject({ code: "COMMAND_DENIED" });
       }
     }
     expect(existsSync(victim), "任何一条被拒的路径都不该真的执行").toBe(true);
+    expect(statSync(victim).mode & 0o111).toBe(0);
   });
 
-  it("裸名本身仍然可以起——拒绝的是名单和路径，不是所有命令", async () => {
+  it("rm 不碰受保护的元数据，也不跟着根里指向根外的符号链接走", async () => {
+    const { host, base } = await ready();
+    mkdirSync(join(project, ".git"));
+    writeFileSync(join(project, ".git", "HEAD"), "ref: refs/heads/main\n");
+    symlinkSync(victim, join(project, "link-out"));
+    for (const argv of [["-rf", ".git"], [".git/HEAD"], ["link-out"]]) {
+      await expect(host.runCommand({ ...base, executable: "rm", argv })).rejects.toMatchObject({ code: "COMMAND_DENIED" });
+    }
+    expect(existsSync(join(project, ".git", "HEAD"))).toBe(true);
+    expect(existsSync(victim)).toBe(true);
+  });
+
+  it("根里的 rm / chmod 照常跑：删得掉根里的文件、给根里的脚本加执行位", async () => {
+    const { host, base } = await ready();
+    mkdirSync(join(project, "build"));
+    writeFileSync(join(project, "build", "out.js"), "x");
+    writeFileSync(join(project, "run.sh"), "#!/bin/sh\necho ran\n");
+    expect(await host.runCommand({ ...base, executable: "rm", argv: ["-rf", "build"] })).toMatchObject({ exitCode: 0 });
+    expect(existsSync(join(project, "build"))).toBe(false);
+    expect(await host.runCommand({ ...base, executable: "chmod", argv: ["+x", "run.sh"] })).toMatchObject({ exitCode: 0 });
+    expect(await host.runCommand({ ...base, executable: "./run.sh", argv: [] })).toMatchObject({ exitCode: 0, stdout: "ran\n" });
+  });
+
+  it("根里的本地脚本可以直接起（含 node_modules/.bin），指到根外的、受保护目录里的不行", async () => {
+    const { host, base } = await ready();
+    mkdirSync(join(project, "scripts"));
+    script(join(project, "scripts", "test.sh"), "echo scripted");
+    mkdirSync(join(project, "node_modules", ".bin"), { recursive: true });
+    script(join(project, "node_modules", ".bin", "tool"), "echo tooled");
+    script(join(outside, "evil.sh"), `touch "${join(outside, "pwned")}"`);
+    symlinkSync(join(outside, "evil.sh"), join(project, "scripts", "evil.sh"));
+    mkdirSync(join(project, ".git", "hooks"), { recursive: true });
+    script(join(project, ".git", "hooks", "pre-commit"), "echo hook");
+
+    expect(await host.runCommand({ ...base, executable: "./scripts/test.sh", argv: [] })).toMatchObject({ exitCode: 0, stdout: "scripted\n" });
+    expect(await host.runCommand({ ...base, executable: "node_modules/.bin/tool", argv: [] })).toMatchObject({ exitCode: 0, stdout: "tooled\n" });
+    await expect(host.runCommand({ ...base, executable: "./scripts/evil.sh", argv: [] })).rejects.toMatchObject({ code: "ROOT_PATH_DENIED" });
+    await expect(host.runCommand({ ...base, executable: "../evil.sh", argv: [] })).rejects.toMatchObject({ code: "ROOT_PATH_DENIED" });
+    await expect(host.runCommand({ ...base, executable: ".git/hooks/pre-commit", argv: [] })).rejects.toMatchObject({ code: "ROOT_PATH_PROTECTED" });
+    expect(existsSync(join(outside, "pwned"))).toBe(false);
+  });
+
+  it("裸名本身仍然可以起——拒绝的是名单和越界，不是所有命令", async () => {
     const { host, base } = await ready();
     const started = await host.startBackgroundCommand({ ...base, executable: "true", argv: [] });
     expect(started.commandId).toBeTruthy();

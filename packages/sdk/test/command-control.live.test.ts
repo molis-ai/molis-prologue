@@ -516,8 +516,11 @@ writeFileSync('late.txt', '1');
     expect(Buffer.byteLength(cjk.stderr, "utf8")).toBeLessThanOrEqual(64 * 1024);
     expect(cjk.stdout.includes("\uFFFD")).toBe(false);
     expect(cjk.stderr.includes("\uFFFD")).toBe(false);
-    expect([...cjk.stdout].every((one) => one === "汉")).toBe(true);
-    expect([...cjk.stderr].every((one) => one === "界")).toBe(true);
+    // 留头也留尾（D-20）：去掉中间那行「丢了多少字节」，两头全是原字，切口在完整字符上。
+    const withoutOmission = (text: string): string => text.replace(/\n…\[\d+ bytes of output omitted\]…\n/, "");
+    expect(cjk.stdout).toMatch(/bytes of output omitted/);
+    expect([...withoutOmission(cjk.stdout)].every((one) => one === "汉")).toBe(true);
+    expect([...withoutOmission(cjk.stderr)].every((one) => one === "界")).toBe(true);
 
     const invalid = await mutator.runCommand(
       mutator.prepareCommand({

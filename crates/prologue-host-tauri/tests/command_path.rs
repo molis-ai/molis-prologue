@@ -1,7 +1,7 @@
-//! 起命令时 `PATH` 只留授权根之外的绝对项。
+//! 起命令时 `PATH` 只丢 `.`、空项和相对项（`HP-23`）；根里的本地脚本与 `rm` 只在根里放行（`D-20`）。
 //!
-//! 授权根里放一个可执行的 `fakecheck`（模型写得到的地方），根外的绝对目录里放另一个，看 Host 跑的是哪一个；
-//! 拼出来的 `PATH` 本身用 `env` 看。这些用例改本进程的 `PATH`，所以单独一个测试二进制，并且彼此用一把锁串起来。
+//! 授权根里放一个可执行的 `fakecheck`，根外的绝对目录里放另一个，看 Host 跑的是哪一个；拼出来的 `PATH` 本身
+//! 用 `env` 看。这些用例改本进程的 `PATH`，所以单独一个测试二进制，并且彼此用一把锁串起来。
 #![cfg(unix)]
 use prologue_host_tauri::testing::{CommandReceipt, Processes, authorize};
 use std::collections::HashMap;
@@ -52,21 +52,6 @@ fn dirs(name: &str) -> Dirs {
     std::os::unix::fs::symlink(dirs.root.join("sub"), dirs.outside.join("linked-sub"))
         .expect("link");
     dirs
-}
-
-/// 同一个目录换一种大小写。
-fn other_case(path: &Path) -> PathBuf {
-    let name = path
-        .file_name()
-        .expect("name")
-        .to_string_lossy()
-        .to_uppercase();
-    path.with_file_name(name)
-}
-
-/// 临时目录不分大小写吗（macOS 默认的 APFS 不分）。分的盘上，大小写那两条没有可证的。
-fn case_insensitive(dirs: &Dirs) -> bool {
-    other_case(&dirs.root).exists()
 }
 
 /// 授权 `root_as`，再授权 `others`；命令跑在 `dirs.root` 里。
@@ -156,53 +141,14 @@ fn a_relative_entry_does_not_find_the_root_executable() {
 }
 
 #[test]
-fn the_root_itself_is_dropped() {
-    not_found("itself", |dirs| dirs.root.display().to_string());
-}
-
-#[test]
-fn an_absolute_entry_inside_the_root_is_dropped() {
-    not_found("inside", |dirs| dirs.root.join("bin").display().to_string());
-}
-
-#[test]
-fn a_symlink_outside_that_points_into_the_root_is_dropped() {
-    not_found("symlink", |dirs| {
-        dirs.outside.join("linked-bin").display().to_string()
-    });
-}
-
-#[test]
-fn a_link_into_the_root_then_dot_dot_is_dropped_though_it_reads_outside() {
-    not_found("link-dotdot", |dirs| {
-        format!("{}/../bin", dirs.outside.join("linked-sub").display())
-    });
-}
-
-#[test]
-fn every_authorized_root_is_avoided_not_only_the_commands_own() {
-    let dirs = dirs("other");
-    let path = dirs.other.display().to_string();
-    assert_not_run(
-        &run(
-            &processes(&dirs.root, &[&dirs.other]),
-            &dirs,
-            &path,
-            "fakecheck",
-        ),
-        &path,
-    );
-}
-
-#[test]
-fn a_directory_not_yet_made_inside_the_root_is_dropped_and_outside_entries_stay() {
-    let dirs = dirs("later");
+fn absolute_entries_stay_wherever_they_point_and_relative_ones_are_dropped() {
+    let dirs = dirs("compose");
     let path = [
         "/usr/bin".to_owned(),
-        dirs.root.join("later").display().to_string(),
-        dirs.root.join("later/deeper").display().to_string(),
-        dirs.outside.join("linked-sub/later").display().to_string(),
-        dirs.outside.display().to_string(),
+        ".".to_owned(),
+        dirs.root.join("bin").display().to_string(),
+        "rel/bin".to_owned(),
+        dirs.outside.join("linked-sub").display().to_string(),
     ]
     .join(":");
     let receipt = run(&processes(&dirs.root, &[]), &dirs, &path, "env").expect("run");
@@ -213,39 +159,90 @@ fn a_directory_not_yet_made_inside_the_root_is_dropped_and_outside_entries_stay(
         .map(str::to_owned);
     assert_eq!(
         line,
-        Some(format!("PATH=/usr/bin:{}", dirs.outside.display()))
+        Some(format!(
+            "PATH=/usr/bin:{}:{}",
+            dirs.root.join("bin").display(),
+            dirs.outside.join("linked-sub").display()
+        ))
     );
 }
 
 #[test]
-fn on_a_case_insensitive_disk_another_case_of_the_root_is_dropped() {
-    let dirs = dirs("case-entry");
-    if !case_insensitive(&dirs) {
-        return;
-    }
-    let path = other_case(&dirs.root).join("bin").display().to_string();
-    assert_not_run(
-        &run(&processes(&dirs.root, &[]), &dirs, &path, "fakecheck"),
-        &path,
-    );
+fn an_absolute_entry_inside_the_root_is_kept_like_a_venv_bin() {
+    let dirs = dirs("inside");
+    let path = format!(".:{}", dirs.root.join("bin").display());
+    let receipt = run(&processes(&dirs.root, &[]), &dirs, &path, "fakecheck").expect("run");
+    assert_eq!(receipt.stdout, "IN-ROOT-BIN\n");
 }
 
 #[test]
-fn on_a_case_insensitive_disk_a_root_authorized_in_another_case_is_still_avoided() {
-    let dirs = dirs("case-root");
-    if !case_insensitive(&dirs) {
-        return;
+fn local_scripts_run_inside_the_root_and_nothing_outside_or_protected() {
+    let dirs = dirs("scripts");
+    let processes = processes(&dirs.root, &[]);
+    executable(&dirs.root.join("node_modules/.bin"), "TOOLED");
+    std::os::unix::fs::symlink(dirs.outside.join("fakecheck"), dirs.root.join("sub/escape"))
+        .expect("link");
+    executable(&dirs.root.join(".git/hooks"), "HOOK");
+    let ran = run(&processes, &dirs, "/usr/bin:/bin", "./bin/fakecheck").expect("run");
+    assert_eq!(ran.stdout, "IN-ROOT-BIN\n");
+    let tooled = run(
+        &processes,
+        &dirs,
+        "/usr/bin:/bin",
+        "node_modules/.bin/fakecheck",
+    )
+    .expect("run");
+    assert_eq!(tooled.stdout, "TOOLED\n");
+    for (script, code) in [
+        ("./sub/escape", "ROOT_PATH_DENIED"),
+        ("../outside/fakecheck", "ROOT_PATH_DENIED"),
+        (".git/hooks/fakecheck", "ROOT_PATH_PROTECTED"),
+        ("/bin/echo", "COMMAND_DENIED"),
+    ] {
+        let result = run(&processes, &dirs, "/usr/bin:/bin", script);
+        assert_eq!(result.err().as_deref(), Some(code), "{script}");
     }
-    let path = dirs.root.join("bin").display().to_string();
-    assert_not_run(
-        &run(
-            &processes(&other_case(&dirs.root), &[]),
-            &dirs,
-            &path,
-            "fakecheck",
-        ),
-        &path,
-    );
+}
+
+#[test]
+fn rm_only_touches_paths_inside_the_root() {
+    let dirs = dirs("rm");
+    let processes = processes(&dirs.root, &[]);
+    let victim = dirs.outside.join("victim.txt");
+    fs::write(&victim, "must survive").expect("victim");
+    fs::create_dir_all(dirs.root.join("build")).expect("build");
+    fs::write(dirs.root.join("build/out.js"), "x").expect("out");
+    let rm = |argv: &[&str]| {
+        with_path("/usr/bin:/bin", || {
+            processes
+                .run_command(
+                    "rm",
+                    &argv.iter().map(|one| one.to_string()).collect::<Vec<_>>(),
+                    &dirs.root,
+                    &["PATH".into()],
+                    5_000,
+                    None,
+                    None,
+                )
+                .map_err(|error| error.code().to_owned())
+        })
+    };
+    let victim_text = victim.display().to_string();
+    for argv in [
+        vec![victim_text.as_str()],
+        vec!["-rf", "--", victim_text.as_str()],
+        vec!["-rf", "../"],
+        vec!["-rf", "."],
+    ] {
+        assert_eq!(
+            rm(&argv).err().as_deref(),
+            Some("COMMAND_DENIED"),
+            "{argv:?}"
+        );
+    }
+    assert!(victim.exists());
+    assert_eq!(rm(&["-rf", "build"]).expect("rm").exit_code, Some(0));
+    assert!(!dirs.root.join("build").exists());
 }
 
 #[test]
@@ -261,8 +258,7 @@ fn absolute_entries_outside_still_resolve_and_a_dot_before_them_is_dropped() {
 fn background_and_interactive_share_the_same_rule() {
     let dirs = dirs("background");
     let processes = processes(&dirs.root, &[]);
-    let inside = format!(".:{}", dirs.root.join("bin").display());
-    let dropped = with_path(&inside, || {
+    let dropped = with_path(".", || {
         processes.start_background("fakecheck", &[], &dirs.root, &["PATH".into()], "dropped")
     });
     assert_eq!(
@@ -272,7 +268,7 @@ fn background_and_interactive_share_the_same_rule() {
             .as_deref(),
         Some("COMMAND_FAILED")
     );
-    let kept = with_path(&format!("{inside}:{}", dirs.outside.display()), || {
+    let kept = with_path(&format!(".:{}", dirs.outside.display()), || {
         processes.start_background("fakecheck", &[], &dirs.root, &["PATH".into()], "kept")
     });
     assert!(kept.is_ok(), "{kept:?}");

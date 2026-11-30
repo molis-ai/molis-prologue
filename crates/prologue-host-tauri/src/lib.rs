@@ -21,7 +21,7 @@ pub mod testing {
     pub use crate::storage::Storage;
     /// 读取侧也要有行为证据：**摘要是这里算的**，命令层只是转发。
     pub use crate::workspace::{
-        WorkspaceFile, WorkspaceGrant, authorize, read_text, read_text_up_to, search,
+        WorkspaceFile, WorkspaceGrant, authorize, read_bytes, read_text, read_text_up_to, search,
     };
 }
 
@@ -883,8 +883,7 @@ fn dispatch_close(
     state: State<'_, HostState>,
 ) -> Result<dispatch::DispatchReceipt, HostError> {
     let id = next_dispatch(&state)?;
-    let now = state.started_at.elapsed().as_secs_f64() * 1000.0;
-    dispatch::close(&*store_of(&state)?, &permit, ok, now, id)
+    dispatch::close(&*store_of(&state)?, &permit, ok, id)
 }
 
 #[tauri::command]

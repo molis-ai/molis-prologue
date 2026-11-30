@@ -11,10 +11,15 @@ use std::time::Duration;
 /// 命令输出上限。超了截断并标明，不把整份日志塞回内存。
 const MAX_OUTPUT_BYTES: usize = 64 * 1024;
 
+/// 直系进程退出后，等它留下的子孙放开组的宽限。是收口的步子，不是业务上限。
+const EXIT_GRACE: Duration = Duration::from_secs(1);
+
 /// 在所有姿态下都拒的可执行文件。危险档也关不掉。
-const NEVER_RUN: [&str; 10] = [
-    "rm", "rmdir", "mkfs", "dd", "shutdown", "reboot", "sudo", "su", "chown", "chmod",
-];
+const NEVER_RUN: [&str; 7] = ["mkfs", "dd", "shutdown", "reboot", "sudo", "su", "chown"];
+
+/// 只动**授权根里**的路径才放行的那几个（`D-20`）：每一个路径操作数都得落在根里、不是根本身、
+/// 不碰受保护的元数据。越界删照旧拒——这是工作区里的 `rm`，不是整台机器的。
+const ROOT_BOUND: [&str; 3] = ["rm", "rmdir", "chmod"];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -158,7 +163,7 @@ impl Processes {
         interactive: bool,
     ) -> Result<String, HostError> {
         let access = self.write_access()?;
-        Self::assert_runnable(executable)?;
+        let executable = self.command_target(executable, argv, cwd)?;
         {
             let mut running = self.running.lock().map_err(|_| process_failed())?;
             if running.contains_key(command_id)
@@ -181,14 +186,7 @@ impl Processes {
             }
             running.insert(command_id.to_owned(), None);
         }
-        let mut command = configured_command(
-            executable,
-            argv,
-            cwd,
-            env_allowlist,
-            interactive,
-            &self.root_paths(),
-        );
+        let mut command = configured_command(&executable, argv, cwd, env_allowlist, interactive);
         let mut child = match command.spawn() {
             Ok(child) => child,
             Err(_) => {
@@ -297,6 +295,11 @@ impl Processes {
             .lock()
             .map_err(|_| process_failed())?
             .remove(session_id);
+        // 关掉就不再留着它的输出：原来这一条永远留在表里，开关一次漏一份（`HP-23`）。
+        self.background
+            .lock()
+            .map_err(|_| process_failed())?
+            .remove(session_id);
         Ok(())
     }
 
@@ -401,16 +404,26 @@ impl Processes {
         }
     }
 
-    /// 这条命令跑不跑得。**前台后台同一份判据**——两处各写一遍的话，
+    /// 这条命令跑不跑得、真正起的是哪个文件。**前台、后台、交互同一份判据**——各写一遍的话，
     /// 硬拒绝名单迟早只在其中一处生效。
-    fn assert_runnable(executable: &str) -> Result<(), HostError> {
-        if executable.trim().is_empty() || executable.contains('/') || executable.contains('\\') {
+    ///
+    /// 裸名照旧按 `PATH` 找；带 `/` 的相对路径是工作目录下的本地脚本，在包着工作目录的那个授权根里
+    /// 按读的规则解析成真实路径再起；`rm` / `rmdir` / `chmod` 的每一个路径操作数都得落在根里（`D-20`）。
+    fn command_target(
+        &self,
+        executable: &str,
+        argv: &[String],
+        cwd: &Path,
+    ) -> Result<String, HostError> {
+        if executable.trim().is_empty() || executable.contains('\\') || executable.starts_with('/')
+        {
             return Err(HostError::new(
                 "COMMAND_DENIED",
-                "A command must be a bare executable name, not a path.",
+                "A command is a bare executable name, or a script path relative to its working directory inside the authorized root.",
             ));
         }
-        let stem = match executable.rsplit_once('.') {
+        let name = executable.rsplit('/').next().unwrap_or(executable);
+        let stem = match name.rsplit_once('.') {
             Some((prefix, ext))
                 if ext.eq_ignore_ascii_case("exe")
                     || ext.eq_ignore_ascii_case("cmd")
@@ -418,7 +431,7 @@ impl Processes {
             {
                 prefix
             }
-            _ => executable,
+            _ => name,
         };
         if NEVER_RUN
             .iter()
@@ -430,7 +443,75 @@ impl Processes {
                 "That command is never run by this host.",
             ));
         }
-        Ok(())
+        let bound = ROOT_BOUND.iter().any(|one| stem.eq_ignore_ascii_case(one));
+        if !executable.contains('/') && !bound {
+            return Ok(executable.to_string());
+        }
+        // 按**真实的**工作目录解析：工作目录里有一段是链回根的符号链接时，字面上的 `..`
+        // 和内核走的 `..` 不是同一个地方。
+        let here = cwd.canonicalize().map_err(|_| {
+            HostError::new("ROOT_NOT_FOUND", "The working directory does not exist.")
+        })?;
+        let root = self
+            .root_paths()
+            .into_iter()
+            .filter(|root| here.starts_with(root))
+            .max_by_key(|root| root.as_os_str().len())
+            .ok_or_else(|| {
+                if bound {
+                    HostError::new(
+                        "COMMAND_DENIED",
+                        format!("\"{executable}\" only runs inside an authorized root."),
+                    )
+                } else {
+                    HostError::new("ROOT_PATH_DENIED", "Path is outside the authorized root.")
+                }
+            })?;
+        let inside_root = |path: &str| -> Result<String, HostError> {
+            let mut joined = here.clone();
+            for component in Path::new(path).components() {
+                match component {
+                    Component::ParentDir => {
+                        joined.pop();
+                    }
+                    Component::Normal(part) => joined.push(part),
+                    Component::CurDir => {}
+                    Component::RootDir | Component::Prefix(_) => {
+                        joined = PathBuf::from(component.as_os_str());
+                    }
+                }
+            }
+            match joined.strip_prefix(&root) {
+                Ok(rel) if !rel.as_os_str().is_empty() => Ok(rel.to_string_lossy().into_owned()),
+                _ => Err(HostError::new(
+                    "ROOT_PATH_DENIED",
+                    "Path is outside the authorized root.",
+                )),
+            }
+        };
+        let spawn = if executable.contains('/') {
+            crate::workspace::resolve_script(&root, &inside_root(executable)?)?
+                .to_string_lossy()
+                .into_owned()
+        } else {
+            executable.to_string()
+        };
+        if bound {
+            for operand in path_operands(stem, argv) {
+                inside_root(operand)
+                    .and_then(|rel| crate::workspace::resolve_inside_for_write(&root, &rel))
+                    .map_err(|error| {
+                        HostError::new(
+                            "COMMAND_DENIED",
+                            format!(
+                                "\"{executable}\" may only touch paths inside the authorized root, other than the root itself ({}).",
+                                error.code()
+                            ),
+                        )
+                    })?;
+            }
+        }
+        Ok(spawn)
     }
 
     /// 点名的声明在 Host 这一道再核一遍——绕开 JS 直接打这里的也一样。
@@ -471,20 +552,13 @@ impl Processes {
         grants: Option<&CommandGrants>,
     ) -> Result<CommandReceipt, HostError> {
         let access = self.write_access()?;
-        Self::assert_runnable(executable)?;
+        let executable = self.command_target(executable, argv, cwd)?;
         if let Some(named) = grants {
             // 坏声明零进程。这台没有 OS 隔离，核过之后没有可放开的东西。
             Self::assert_grants(named)?;
         }
 
-        let mut command = configured_command(
-            executable,
-            argv,
-            cwd,
-            env_allowlist,
-            false,
-            &self.root_paths(),
-        );
+        let mut command = configured_command(&executable, argv, cwd, env_allowlist, false);
 
         if let Some(id) = command_id {
             if self.was_cancelled(id) {
@@ -542,8 +616,8 @@ impl Processes {
 
         let stdout_pipe = child.stdout.take();
         let stderr_pipe = child.stderr.take();
-        let out_buf = Arc::new(Mutex::new(BoundedStream::default()));
-        let err_buf = Arc::new(Mutex::new(BoundedStream::default()));
+        let out_buf = Arc::new(Mutex::new(HeadTail::default()));
+        let err_buf = Arc::new(Mutex::new(HeadTail::default()));
         if let Some(pipe) = stdout_pipe {
             let sink = Arc::clone(&out_buf);
             std::thread::spawn(move || drain_bounded(pipe, sink));
@@ -561,6 +635,7 @@ impl Processes {
         let mut timed_out = false;
         let mut cancelled = false;
         let mut reaped = false;
+        let mut reaped_at: Option<std::time::Instant> = None;
         let mut status = None;
         loop {
             if command_id.is_some_and(|id| self.was_cancelled(id)) {
@@ -584,6 +659,7 @@ impl Processes {
                 match child.try_wait() {
                     Ok(Some(one)) => {
                         reaped = true;
+                        reaped_at = Some(std::time::Instant::now());
                         status = Some(one);
                     }
                     Ok(None) => {}
@@ -592,6 +668,12 @@ impl Processes {
             }
             // 直系进程退了不算完：继承管道的子孙可能还占着组。
             if reaped && !group_alive(pid) {
+                break;
+            }
+            // **直系进程退了，给一小段宽限就交退出码**（`HP-23`）：一个常驻子孙占着组不放，
+            // 一条早已跑完的命令原来要一直挂到超时。宽限过了，留下的子孙随这一笔一起清掉。
+            if reaped_at.is_some_and(|at| at.elapsed() > EXIT_GRACE) {
+                kill_group(pid);
                 break;
             }
             std::thread::sleep(Duration::from_millis(10));
@@ -618,8 +700,8 @@ impl Processes {
         let out = out_buf.lock().unwrap_or_else(|one| one.into_inner());
         let err = err_buf.lock().unwrap_or_else(|one| one.into_inner());
         let timed_out = timed_out && !cancelled;
-        let (stdout, out_cut) = decode_bounded(&out);
-        let (stderr, err_cut) = decode_bounded(&err);
+        let (stdout, out_cut) = out.decode();
+        let (stderr, err_cut) = err.decode();
 
         Ok(CommandReceipt {
             // 取消、超时和「跑完了但失败」是三件事，回执分得开。
@@ -644,13 +726,48 @@ impl Processes {
             .unwrap_or(false)
     }
 }
+/// 路径操作数：跳过开关（`--` 之后都算操作数），`chmod` 再跳过第一个模式（`755`、`u+x`）。
+fn path_operands<'a>(stem: &str, argv: &'a [String]) -> Vec<&'a str> {
+    let mut operands = Vec::new();
+    let mut flags = true;
+    let mut mode_seen = !stem.eq_ignore_ascii_case("chmod");
+    for arg in argv {
+        if flags && arg == "--" {
+            flags = false;
+            continue;
+        }
+        if flags && arg.starts_with('-') && arg != "-" {
+            continue;
+        }
+        if !mode_seen && is_chmod_mode(arg) {
+            mode_seen = true;
+            continue;
+        }
+        operands.push(arg.as_str());
+    }
+    operands
+}
+
+/// `chmod` 的模式写法。绝对路径和 `..` 永远对不上它。
+fn is_chmod_mode(arg: &str) -> bool {
+    if !arg.is_empty() && arg.len() <= 4 && arg.bytes().all(|b| (b'0'..=b'7').contains(&b)) {
+        return true;
+    }
+    !arg.is_empty()
+        && arg.split(',').all(|clause| {
+            let ops = clause.trim_start_matches(['u', 'g', 'o', 'a']);
+            !ops.is_empty()
+                && ops.starts_with(['-', '+', '='])
+                && ops.bytes().all(|b| b"-+=rwxXstugo".contains(&b))
+        })
+}
+
 fn configured_command(
     executable: &str,
     argv: &[String],
     cwd: &Path,
     env_allowlist: &[String],
     interactive: bool,
-    roots: &[PathBuf],
 ) -> std::process::Command {
     let mut command = std::process::Command::new(executable);
     command
@@ -676,7 +793,7 @@ fn configured_command(
         if let Ok(value) = std::env::var(name) {
             if !name.eq_ignore_ascii_case("PATH") {
                 command.env(name, value);
-            } else if let Some(path) = path_outside_roots(&value, roots) {
+            } else if let Some(path) = absolute_path_entries(&value) {
                 command.env(name, path);
             }
         }
@@ -684,64 +801,38 @@ fn configured_command(
     command
 }
 
+/// 只挡两类（`HP-23` / `D-20`，和 Node 侧 `node-command-env.ts` 同一份）：改写子进程加载什么的注入变量，
+/// 和看名字就是密钥的（加上能替人签 SSH 的 `SSH_AUTH_SOCK`）。研发要的普通变量（`PYTHONPATH`、
+/// `AWS_REGION`、`GITHUB_REF`、`CARGO_HOME`…）名单里点了名就给。
 fn is_blocked_env_name(name: &str) -> bool {
     let upper = name.to_ascii_uppercase();
     matches!(
         upper.as_str(),
-        "NODE_OPTIONS" | "PYTHONPATH" | "SSH_AUTH_SOCK" | "RUBYOPT" | "PERL5OPT"
+        "NODE_OPTIONS" | "RUBYOPT" | "PERL5OPT" | "SSH_AUTH_SOCK" | "AWS_ACCESS_KEY_ID"
     ) || upper.starts_with("LD_")
         || upper.starts_with("DYLD_")
-        || upper.starts_with("AWS_")
-        || upper.starts_with("GITHUB_")
         || upper.ends_with("_KEY")
         || upper.ends_with("_SECRET")
         || upper.ends_with("_TOKEN")
         || upper.ends_with("_PASSWORD")
         || upper.ends_with("_CREDENTIAL")
+        || upper.ends_with("_CREDENTIALS")
         || upper.contains("_SECRET_")
         || upper.contains("_TOKEN_")
         || upper.contains("_PASSWORD_")
         || upper.contains("_CREDENTIAL_")
 }
-/// **`PATH` 只留授权根之外的绝对项。** 裸名按子进程环境里的 `PATH` 找。`.`、空项、相对项相对子进程的
-/// 目录，也就是授权根；指进任何一个授权根的绝对项（根本身、`<根>/node_modules/.bin`，经符号链接指进去的
-/// 也算）是模型写得进的地方。不丢的话，人批的是 `node --check x`，跑的却可能是根里模型改过的 `node`：
-/// 只跑裸名这一条就被绕开了。一个都不剩时不给 `PATH`：给空串等于给一个空项，照样在根里找。
-fn path_outside_roots(value: &str, roots: &[PathBuf]) -> Option<std::ffi::OsString> {
+/// **`PATH` 只留绝对项。** `.`、空项、相对项相对子进程的目录，也就是授权根——丢掉；绝对项一律留下，
+/// `$HOME` 下的工具链和 `.venv/bin` 不因为根恰好包着它们就被抹掉（`HP-23`）。一个都不剩时不给 `PATH`：
+/// 给空串等于给一个空项，照样在根里找。
+fn absolute_path_entries(value: &str) -> Option<std::ffi::OsString> {
     let kept: Vec<PathBuf> = std::env::split_paths(value)
         .filter(|entry| entry.is_absolute())
-        .filter(|entry| {
-            let real = physical(entry);
-            !roots.iter().any(|root| real.starts_with(root))
-        })
         .collect();
     if kept.is_empty() {
         return None;
     }
     std::env::join_paths(kept).ok()
-}
-/// 照写法取真实路径：找最长的那段存在的前缀，取它的真实路径，再接上没走到的那几段。
-///
-/// 必须照写法取，不能先按字面消掉 `..`：`<根外>/指向根里的链接/../bin` 字面上在根外，内核却先跟链接、
-/// 再退一级，落在根里。还不存在的目录也照算：模型之后可能建它。
-fn physical(path: &Path) -> PathBuf {
-    let parts: Vec<Component<'_>> = path.components().collect();
-    for split in (1..=parts.len()).rev() {
-        let head: PathBuf = parts[..split].iter().collect();
-        if let Ok(mut real) = std::fs::canonicalize(&head) {
-            for part in &parts[split..] {
-                match part {
-                    Component::ParentDir => {
-                        real.pop();
-                    }
-                    Component::CurDir => {}
-                    other => real.push(other.as_os_str()),
-                }
-            }
-            return real;
-        }
-    }
-    path.to_path_buf()
 }
 fn append_bounded(held: &mut BoundedStream, bytes: &[u8]) {
     let take = bytes.len().min(MAX_OUTPUT_BYTES - held.bytes.len());
@@ -777,7 +868,7 @@ fn drain_background(mut pipe: impl Read, sink: Arc<Mutex<Background>>, stderr: b
         }
     }
 }
-fn drain_bounded(mut pipe: impl Read, sink: Arc<Mutex<BoundedStream>>) {
+fn drain_bounded(mut pipe: impl Read, sink: Arc<Mutex<HeadTail>>) {
     let mut buffer = [0u8; 8192];
     loop {
         match pipe.read(&mut buffer) {
@@ -786,7 +877,7 @@ fn drain_bounded(mut pipe: impl Read, sink: Arc<Mutex<BoundedStream>>) {
             Err(_) => break,
             Ok(n) => {
                 if let Ok(mut held) = sink.lock() {
-                    append_bounded(&mut held, &buffer[..n]);
+                    held.push(&buffer[..n]);
                 }
             }
         }
@@ -794,6 +885,86 @@ fn drain_bounded(mut pipe: impl Read, sink: Arc<Mutex<BoundedStream>>) {
     if let Ok(mut held) = sink.lock() {
         held.done = true;
     }
+}
+
+/// 前台命令的输出：**留头也留尾**（`D-20` / `T-05`，和 Node 侧同一条）。构建和测试的错误多半在
+/// 最后几行；原来只留前 64 KiB，超长时恰好把要看的那段丢了。前一半留开头、后一半留最近的输出，
+/// 中间丢掉的字节数写进正文，两头都切在完整字符上。
+#[derive(Debug, Default)]
+struct HeadTail {
+    head: Vec<u8>,
+    tail: std::collections::VecDeque<u8>,
+    omitted: u64,
+    done: bool,
+}
+
+impl HeadTail {
+    fn push(&mut self, bytes: &[u8]) {
+        // 两半各一份，中间那行说明的位子先留出来：整份仍不过上限。
+        let half = (MAX_OUTPUT_BYTES - OMISSION_ROOM) / 2;
+        let take = bytes.len().min(half - self.head.len());
+        self.head.extend_from_slice(&bytes[..take]);
+        self.tail.extend(&bytes[take..]);
+        let over = self.tail.len().saturating_sub(half);
+        if over > 0 {
+            self.tail.drain(..over);
+            self.omitted += over as u64;
+        }
+    }
+
+    fn decode(&self) -> (String, bool) {
+        let back: Vec<u8> = self.tail.iter().copied().collect();
+        if self.omitted == 0 {
+            let mut all = self.head.clone();
+            all.extend_from_slice(&back);
+            let text = String::from_utf8_lossy(&all);
+            let (text, cut) = cap_utf8(&text, MAX_OUTPUT_BYTES);
+            return (text, cut);
+        }
+        // 头去掉末尾不完整的那个字符，尾从下一个字符开头起：那半个字符算进丢掉的字节。
+        let front_end = complete_end(&self.head);
+        let back_start = back
+            .iter()
+            .position(|byte| byte & 0xc0 != 0x80)
+            .unwrap_or(back.len());
+        let dropped = self.omitted + (self.head.len() - front_end) as u64 + back_start as u64;
+        (
+            format!(
+                "{}\n…[{dropped} bytes of output omitted]…\n{}",
+                String::from_utf8_lossy(&self.head[..front_end]),
+                String::from_utf8_lossy(&back[back_start..])
+            ),
+            true,
+        )
+    }
+}
+
+/// 留头留尾时中间那行「丢了多少字节」的说明占的位子。
+const OMISSION_ROOM: usize = 64;
+
+/// 去掉末尾不完整的那个 UTF-8 字符后的长度。
+fn complete_end(bytes: &[u8]) -> usize {
+    for index in (bytes.len().saturating_sub(4)..bytes.len()).rev() {
+        let lead = bytes[index];
+        if lead & 0xc0 == 0x80 {
+            continue;
+        }
+        let need = if lead >= 0xf0 {
+            4
+        } else if lead >= 0xe0 {
+            3
+        } else if lead >= 0xc0 {
+            2
+        } else {
+            1
+        };
+        return if index + need <= bytes.len() {
+            bytes.len()
+        } else {
+            index
+        };
+    }
+    bytes.len()
 }
 
 fn cap_utf8(text: &str, max_bytes: usize) -> (String, bool) {
@@ -883,30 +1054,53 @@ fn kill_group(pid: u32) {
 
 #[cfg(test)]
 mod tests {
-    use super::Processes;
+    use super::{Processes, is_chmod_mode, path_operands};
+    use std::path::Path;
 
     #[test]
-    fn assert_runnable_strips_windows_suffixes_case_insensitively() {
-        for denied in [
-            "rm.exe",
-            "rm.EXE",
-            "rm.Exe",
-            "RM.eXe",
-            "sudo.CmD",
-            "chmod.BaT",
-            "dd.bAt",
-            "mkfs.cMd",
-        ] {
-            let err =
-                Processes::assert_runnable(denied).expect_err(&format!("{denied} must be denied"));
+    fn never_run_strips_windows_suffixes_case_insensitively() {
+        let processes = Processes::new();
+        for denied in ["sudo.CmD", "SUDO.exe", "chown.Exe", "dd.bAt", "mkfs.cMd"] {
+            let err = processes
+                .command_target(denied, &[], Path::new("."))
+                .expect_err(&format!("{denied} must be denied"));
             assert_eq!(err.code(), "COMMAND_DENIED", "unexpected code for {denied}");
         }
-
         for allowed in ["git", "echo.exe", "node.Exe", "tool.CmD", "build.BaT"] {
             assert!(
-                Processes::assert_runnable(allowed).is_ok(),
+                processes
+                    .command_target(allowed, &[], Path::new("."))
+                    .is_ok(),
                 "{allowed} should be allowed"
             );
         }
+        // `rm` 不再一律拒，但没有授权根包着工作目录时它哪儿也删不了。
+        for bound in ["rm.exe", "RM", "chmod.BaT"] {
+            assert!(
+                processes
+                    .command_target(bound, &["x".to_string()], Path::new("."))
+                    .is_err(),
+                "{bound} outside any authorized root must be refused"
+            );
+        }
+    }
+
+    #[test]
+    fn path_operands_skip_flags_and_the_chmod_mode() {
+        let argv = |items: &[&str]| items.iter().map(|one| one.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            path_operands("rm", &argv(&["-rf", "a", "--", "-b"])),
+            vec!["a", "-b"]
+        );
+        assert_eq!(
+            path_operands("chmod", &argv(&["-R", "u+x", "/etc/passwd"])),
+            vec!["/etc/passwd"]
+        );
+        // 模式写成 `-x` 时它是个开关，后面每一个都是路径——绝对路径对不上模式写法。
+        assert_eq!(
+            path_operands("chmod", &argv(&["-x", "/etc/passwd"])),
+            vec!["/etc/passwd"]
+        );
+        assert!(is_chmod_mode("755") && is_chmod_mode("go-w,a+r") && !is_chmod_mode("../x"));
     }
 }

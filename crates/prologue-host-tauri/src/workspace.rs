@@ -16,6 +16,8 @@ const MAX_SEARCH: usize = 50;
 // A search walks at most this many files. 1024 stopped halfway through a mid-sized repository and still said "no matches".
 const MAX_WALK: usize = 20_000;
 const MAX_READ: usize = 64 * 1024;
+/// 流式算摘要时一次从句柄读多少。只是读的步子，不是上限。
+const STREAM_CHUNK: usize = 1024 * 1024;
 // Files a search reads, separately from a whole read: over 64 KiB used to be skipped silently.
 const MAX_SEARCH_FILE: usize = 2 * 1024 * 1024;
 const EXCERPT: usize = 200;
@@ -24,11 +26,10 @@ const EXCERPT: usize = 200;
 /// 元数据在同一个句柄上读——不再有第二次按路径解析。
 /// 原来是「校验一条路径，再按路径重新读」，两次解析之间最后一段
 /// 可以被换成指向根外的链接。
-fn read_whole_file(target: &Path, max: usize) -> Result<Vec<u8>, HostError> {
-    use std::io::Read;
+fn open_regular_file(target: &Path) -> Result<(fs::File, u64), HostError> {
     use std::os::unix::fs::OpenOptionsExt;
 
-    let mut handle = fs::OpenOptions::new()
+    let handle = fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW)
         .open(target)
@@ -57,20 +58,27 @@ fn read_whole_file(target: &Path, max: usize) -> Result<Vec<u8>, HostError> {
             "Only regular files can be read.",
         ));
     }
-    if meta.len() as usize > max {
+    Ok((handle, meta.len()))
+}
+
+/// 整份读（文本与搜索）。上限由调用方给；超了说清上限，好让调用方改按行窗读。
+fn read_whole_file(target: &Path, max: usize) -> Result<Vec<u8>, HostError> {
+    use std::io::Read;
+
+    let (mut handle, size) = open_regular_file(target)?;
+    if size as usize > max {
         // **换行窗或按字节读，不是这份文件坏了。** 上限写进消息里：
         // 不说的话调用方不知道该切多大，只能一次次试。
         return Err(HostError::new(
             "WORKSPACE_TOO_LARGE",
             format!(
-                "That file is {} bytes, over the {max}-byte limit for one whole read; \
-                 read a line window or a byte range instead.",
-                meta.len()
+                "That file is {size} bytes, over the {max}-byte limit for one whole read; \
+                 read a line window or a byte range instead."
             ),
         ));
     }
 
-    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    let mut bytes = Vec::with_capacity(size as usize);
     handle
         .read_to_end(&mut bytes)
         .map_err(|_| HostError::new("WORKSPACE_READ_FAILED", "Could not read the file."))?;
@@ -172,7 +180,7 @@ pub fn list(
     roots: &Mutex<HashMap<String, PathBuf>>,
 ) -> Result<WorkspaceList, HostError> {
     let root = root_path(&root_ref, roots)?;
-    let target = resolve_path(&root, &path)?;
+    let target = resolve_path(&root, &path, Access::Read)?;
     let read = fs::read_dir(&target)
         .map_err(|_| HostError::new("ROOT_NOT_FOUND", "Directory was not found."))?;
     let mut entries = Vec::new();
@@ -216,7 +224,7 @@ pub fn search(
         ));
     }
     let root = root_path(&root_ref, roots)?;
-    let start = resolve_path(&root, &path)?;
+    let start = resolve_path(&root, &path, Access::Read)?;
     // A path may name one file as well as a directory: listing a file as a directory fails, and that used to read as
     // "no matches". A path that does not exist is reported as such, never as an empty search.
     let is_file = match fs::metadata(&start) {
@@ -301,6 +309,8 @@ pub fn read_bytes(
     length: u64,
     roots: &Mutex<HashMap<String, PathBuf>>,
 ) -> Result<WorkspaceBytes, HostError> {
+    use std::io::Read;
+
     if length < 1 {
         return Err(HostError::new(
             "WORKSPACE_READ_FAILED",
@@ -308,17 +318,47 @@ pub fn read_bytes(
         ));
     }
     let root = root_path(&root_ref, roots)?;
-    let target = resolve_path(&root, &path)?;
+    let target = resolve_path(&root, &path, Access::Read)?;
     // 和文本那条同一个理由：从同一个句柄取，不按路径重新解析。
-    let bytes = read_whole_file(&target, MAX_READ)?;
-    // **摘要按整份算**，不是这一块——它是整份内容的身份。
-    let digest = hex_digest(&bytes);
-    let total = bytes.len() as u64;
-    let start = offset.min(total) as usize;
-    let end = offset.saturating_add(length).min(total) as usize;
+    // **不再整份读进内存**（`HP-18`）：摘要流式算完整份，只留要的那一块。
+    // 这一块多大由调用方的 `length` 说；Host 只把它夹到文件剩下的字节之内。
+    let (mut handle, size) = open_regular_file(&target)?;
+    let start = offset.min(size);
+    let want = length.min(size - start) as usize;
+    let mut window = Vec::with_capacity(want);
+    let mut hasher = Sha256::new();
+    let mut scratch = vec![0u8; STREAM_CHUNK];
+    let mut at = 0u64;
+    loop {
+        let got = match handle.read(&mut scratch) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => {
+                return Err(HostError::new(
+                    "WORKSPACE_READ_FAILED",
+                    "Could not read the file.",
+                ));
+            }
+        };
+        let chunk = &scratch[..got];
+        // **摘要按整份算**，不是这一块——它是整份内容的身份。
+        hasher.update(chunk);
+        let from = start.max(at);
+        let to = (start + want as u64).min(at + got as u64);
+        if from < to {
+            window.extend_from_slice(&chunk[(from - at) as usize..(to - at) as usize]);
+        }
+        at += got as u64;
+    }
+    let digest = hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
     Ok(WorkspaceBytes {
-        bytes: bytes[start..end].to_vec(),
-        total_bytes: total,
+        bytes: window,
+        total_bytes: at,
         digest,
         media_type: media_type_of(&target),
     })
@@ -357,7 +397,7 @@ pub fn read_text_up_to(
     roots: &Mutex<HashMap<String, PathBuf>>,
 ) -> Result<WorkspaceFile, HostError> {
     let root = root_path(&root_ref, roots)?;
-    let target = resolve_path(&root, &path)?;
+    let target = resolve_path(&root, &path, Access::Read)?;
     let max = max_bytes.map_or(MAX_READ, |asked| {
         (asked.min(MAX_SEARCH_FILE as u64) as usize).max(MAX_READ)
     });
@@ -415,8 +455,13 @@ pub fn resolve_for_write(
     path: &str,
     roots: &Mutex<HashMap<String, PathBuf>>,
 ) -> Result<PathBuf, HostError> {
-    let root = root_path(root_ref, roots)?;
-    let normalized = normalize_relative(path)?;
+    resolve_inside_for_write(&root_path(root_ref, roots)?, path)
+}
+
+/// 同 [`resolve_for_write`]，根已经在手里（命令的路径操作数按它核）。
+pub(crate) fn resolve_inside_for_write(root: &Path, path: &str) -> Result<PathBuf, HostError> {
+    let root = root.to_path_buf();
+    let normalized = normalize_relative(path, Access::Write)?;
     if normalized == "." {
         return Ok(root);
     }
@@ -433,7 +478,7 @@ pub fn resolve_for_write(
                     "Path is outside the authorized root.",
                 ));
             }
-            assert_canonical_unprotected(&root, &canonical)?;
+            assert_canonical_unprotected(&root, &canonical, Access::Write)?;
             return Ok(joined);
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -486,41 +531,95 @@ pub fn resolve_for_write(
             "Path is outside the authorized root.",
         ));
     }
-    assert_canonical_unprotected(&root, &anchor)?;
+    assert_canonical_unprotected(&root, &anchor, Access::Write)?;
     Ok(joined)
 }
 
-fn is_protected_segment(segment: &str) -> bool {
-    PROTECTED_SEGMENTS
-        .iter()
-        .any(|protected| segment.eq_ignore_ascii_case(protected))
+/// 命令的本地脚本（`./scripts/test.sh`、`node_modules/.bin/tsc`）：**按读的规则**在根里找、必须已存在、
+/// 必须是普通文件，交出真实路径——指到根外的符号链接在这里就拒（`D-20`）。
+pub(crate) fn resolve_script(root: &Path, path: &str) -> Result<PathBuf, HostError> {
+    let target = resolve_path(root, path, Access::Read)?;
+    open_regular_file(&target)?;
+    Ok(target)
 }
 
-fn assert_canonical_unprotected(root: &Path, canonical: &Path) -> Result<(), HostError> {
+/// 这一次是读还是写。写的规则最严；读另放开两处只读的位置。
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Access {
+    Read,
+    Write,
+}
+
+/// 路径里第一段被保护的元数据；没有就是 `None`。和 JS 侧 `protectedSegmentOf` 同一条规则。
+///
+/// **写**：三样一律不碰。**读**另放开 `node_modules/` 里的东西和 `.git/HEAD`；
+/// `.git` 里别的（`config`、对象库）和 `.prologue/` 照旧连读也不行（`HP-17`）。
+fn protected_segment_of(parts: &[&str], access: Access) -> Option<String> {
+    for (index, segment) in parts.iter().enumerate() {
+        if !PROTECTED_SEGMENTS
+            .iter()
+            .any(|protected| segment.eq_ignore_ascii_case(protected))
+        {
+            continue;
+        }
+        if access == Access::Read {
+            if segment.eq_ignore_ascii_case("node_modules") {
+                continue;
+            }
+            if segment.eq_ignore_ascii_case(".git")
+                && index + 2 == parts.len()
+                && parts[index + 1] == "HEAD"
+            {
+                continue;
+            }
+        }
+        return Some((*segment).to_string());
+    }
+    None
+}
+
+fn protected_error(segment: &str, access: Access) -> HostError {
+    let verb = if access == Access::Read {
+        "readable"
+    } else {
+        "writable"
+    };
+    HostError::new(
+        "ROOT_PATH_PROTECTED",
+        format!(
+            "\"{segment}\" holds engine or VCS metadata and is not {verb} through the workspace."
+        ),
+    )
+}
+
+fn assert_canonical_unprotected(
+    root: &Path,
+    canonical: &Path,
+    access: Access,
+) -> Result<(), HostError> {
     let Ok(rel) = canonical.strip_prefix(root) else {
         return Err(HostError::new(
             "ROOT_PATH_DENIED",
             "Path is outside the authorized root.",
         ));
     };
-    for component in rel.components() {
-        if let std::path::Component::Normal(part) = component {
-            let text = part.to_string_lossy();
-            if is_protected_segment(&text) {
-                return Err(HostError::new(
-                    "ROOT_PATH_PROTECTED",
-                    format!(
-                        "\"{text}\" holds engine or VCS metadata and is not readable or writable through the workspace."
-                    ),
-                ));
-            }
-        }
+    // 按**真实路径**再判一次：`.git/HEAD` 是链到 `.git/config` 的符号链接时，这里拦得住。
+    let parts: Vec<String> = rel
+        .components()
+        .filter_map(|component| match component {
+            std::path::Component::Normal(part) => Some(part.to_string_lossy().into_owned()),
+            _ => None,
+        })
+        .collect();
+    let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
+    match protected_segment_of(&parts, access) {
+        Some(segment) => Err(protected_error(&segment, access)),
+        None => Ok(()),
     }
-    Ok(())
 }
 
-fn resolve_path(root: &Path, relative: &str) -> Result<PathBuf, HostError> {
-    let normalized = normalize_relative(relative)?;
+fn resolve_path(root: &Path, relative: &str, access: Access) -> Result<PathBuf, HostError> {
+    let normalized = normalize_relative(relative, access)?;
     let joined = if normalized == "." {
         root.to_path_buf()
     } else {
@@ -534,7 +633,7 @@ fn resolve_path(root: &Path, relative: &str) -> Result<PathBuf, HostError> {
                     "Path is outside the authorized root.",
                 ));
             }
-            assert_canonical_unprotected(root, &canonical)?;
+            assert_canonical_unprotected(root, &canonical, access)?;
             Ok(canonical)
         }
         Err(_) => {
@@ -552,7 +651,7 @@ fn resolve_path(root: &Path, relative: &str) -> Result<PathBuf, HostError> {
     }
 }
 
-fn normalize_relative(relative: &str) -> Result<String, HostError> {
+fn normalize_relative(relative: &str, access: Access) -> Result<String, HostError> {
     let raw = relative.trim();
     let raw = if raw.is_empty() { "." } else { raw };
     if raw.starts_with('/')
@@ -576,18 +675,11 @@ fn normalize_relative(relative: &str) -> Result<String, HostError> {
                 "Path is outside the authorized root.",
             ));
         }
-        // 受保护的元数据：能改它们就等于能改执行本身，`.git/config`
-        // 这类文件还可能带凭证。所以连读也不放行——但**理由要诚实**：
-        // 这条路径在根里，它是被保护的，不是「越根」。
-        if is_protected_segment(segment) {
-            return Err(HostError::new(
-                "ROOT_PATH_PROTECTED",
-                format!(
-                    "\"{segment}\" holds engine or VCS metadata and is not readable or writable through the workspace."
-                ),
-            ));
-        }
         parts.push(segment);
+    }
+    // 受保护的元数据。**理由要诚实**：这条路径在根里，它是被保护的，不是「越根」。
+    if let Some(segment) = protected_segment_of(&parts, access) {
+        return Err(protected_error(&segment, access));
     }
     if parts.is_empty() {
         Ok(".".to_string())

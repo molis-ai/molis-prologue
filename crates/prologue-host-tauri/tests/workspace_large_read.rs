@@ -1,10 +1,11 @@
-//! 整读仍然有 64 KiB 的上限；行窗和编辑可以明说要读到 2 MiB。
+//! 整读仍然有 64 KiB 的上限；行窗和编辑可以明说要读到 2 MiB。按字节读不封顶（`HP-18`），
+//! `node_modules/` 与 `.git/HEAD` 只读放开（`HP-17`）。
 
 use std::collections::HashMap;
 use std::fs;
 use std::sync::Mutex;
 
-use prologue_host_tauri::testing::{authorize, read_text, read_text_up_to};
+use prologue_host_tauri::testing::{authorize, read_bytes, read_text, read_text_up_to};
 
 #[test]
 fn a_large_file_reads_only_when_a_larger_limit_is_asked_for() {
@@ -34,5 +35,79 @@ fn a_large_file_reads_only_when_a_larger_limit_is_asked_for() {
     assert!(read_text_up_to(grant.root_ref.clone(), "big.css".into(), Some(1), &roots).is_err());
     fs::write(dir.join("huge.txt"), "y".repeat(3 * 1024 * 1024)).expect("huge file");
     assert!(read_text_up_to(grant.root_ref, "huge.txt".into(), Some(u64::MAX), &roots).is_err());
+    fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn byte_reads_are_chunked_without_a_64_kib_cap_and_digest_the_whole_file() {
+    use sha2::{Digest, Sha256};
+
+    let dir = std::env::temp_dir().join(format!("prologue-rs-bytes-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&dir).expect("temp dir");
+    let big: Vec<u8> = (0..3 * 1024 * 1024 + 17)
+        .map(|index| (index * 31) as u8)
+        .collect();
+    fs::write(dir.join("photo.png"), &big).expect("big file");
+    let whole: String = Sha256::digest(&big)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let roots = Mutex::new(HashMap::new());
+    let grant = authorize(dir.to_string_lossy().into_owned(), &roots).expect("authorize");
+    let mut joined = Vec::new();
+    loop {
+        let chunk = read_bytes(
+            grant.root_ref.clone(),
+            "photo.png".into(),
+            joined.len() as u64,
+            1024 * 1024,
+            &roots,
+        )
+        .expect("chunk");
+        assert_eq!(chunk.total_bytes, big.len() as u64);
+        assert_eq!(chunk.digest, whole);
+        joined.extend_from_slice(&chunk.bytes);
+        if joined.len() as u64 >= chunk.total_bytes {
+            break;
+        }
+    }
+    assert_eq!(joined, big);
+    let past = read_bytes(
+        grant.root_ref,
+        "photo.png".into(),
+        big.len() as u64 + 5,
+        10,
+        &roots,
+    )
+    .expect("past the end");
+    assert!(past.bytes.is_empty());
+    fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn node_modules_and_git_head_are_readable_but_the_rest_of_git_is_not() {
+    let dir = std::env::temp_dir().join(format!("prologue-rs-hp17-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(dir.join("node_modules/pkg")).expect("node_modules");
+    fs::create_dir_all(dir.join(".git/objects/ab")).expect("git");
+    fs::create_dir_all(dir.join("sub/.git")).expect("nested git");
+    fs::write(dir.join("node_modules/pkg/index.d.ts"), "export {};\n").expect("d.ts");
+    fs::write(dir.join(".git/HEAD"), "ref: refs/heads/main\n").expect("head");
+    fs::write(dir.join(".git/config"), "[core]\n").expect("config");
+    fs::write(dir.join(".git/objects/ab/cdef"), "blob").expect("object");
+    std::os::unix::fs::symlink(dir.join(".git/config"), dir.join("sub/.git/HEAD")).expect("link");
+    let roots = Mutex::new(HashMap::new());
+    let grant = authorize(dir.to_string_lossy().into_owned(), &roots).expect("authorize");
+    for path in ["node_modules/pkg/index.d.ts", ".git/HEAD"] {
+        assert!(
+            read_text(grant.root_ref.clone(), path.into(), &roots).is_ok(),
+            "{path}"
+        );
+    }
+    for path in [".git/config", ".git/objects/ab/cdef", "sub/.git/HEAD"] {
+        let Err(error) = read_text(grant.root_ref.clone(), path.into(), &roots) else {
+            panic!("{path} must be refused");
+        };
+        assert_eq!(error.code(), "ROOT_PATH_PROTECTED", "{path}");
+    }
     fs::remove_dir_all(&dir).ok();
 }

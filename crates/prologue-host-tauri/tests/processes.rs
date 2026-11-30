@@ -199,13 +199,18 @@ fn denies_dangerous_executables_and_paths() {
     let dir = temp_dir("deny");
     let mutation = Processes::new();
 
-    for bad in ["rm", "sudo", "mkfs"] {
+    for bad in ["sudo", "mkfs", "chown", "dd"] {
         let error = mutation
             .run_command(bad, &[], &dir, &[], 1_000, None, None)
             .expect_err("should deny");
         assert_eq!(error.code(), "COMMAND_DENIED", "{bad}");
     }
-    // 带路径的也拒——只接受裸可执行名。
+    // `rm` 不再一律拒（`D-20`），但没有授权根包着工作目录时它哪儿也删不了。
+    let error = mutation
+        .run_command("rm", &["x".into()], &dir, &[], 1_000, None, None)
+        .expect_err("should deny");
+    assert_eq!(error.code(), "COMMAND_DENIED");
+    // 根外的绝对路径也拒——只接受裸名或根里的本地脚本。
     let error = mutation
         .run_command("/bin/echo", &[], &dir, &[], 1_000, None, None)
         .expect_err("should deny");
@@ -281,8 +286,16 @@ fn drains_stdout_and_stderr_together_and_flags_truncation() {
     assert!(!receipt.cancelled);
     assert_eq!(receipt.exit_code, Some(0));
     assert!(receipt.truncated);
-    assert_eq!(receipt.stdout.len(), 64 * 1024);
-    assert_eq!(receipt.stderr.len(), 64 * 1024);
+    // 留头也留尾（`D-20`）：各约 32 KiB，中间丢了多少写在正文里，整份不过 64 KiB。
+    for (text, fill) in [(&receipt.stdout, 'O'), (&receipt.stderr, 'E')] {
+        assert!(text.len() <= 64 * 1024);
+        let (head, tail) = text
+            .split_once("\n…[")
+            .and_then(|(head, rest)| rest.split_once("]…\n").map(|(_, tail)| (head, tail)))
+            .expect("omission marker");
+        assert!(head.len() > 30 * 1024 && head.chars().all(|one| one == fill));
+        assert!(tail.len() > 30 * 1024 && tail.chars().all(|one| one == fill));
+    }
     assert!(started.elapsed() < std::time::Duration::from_secs(4));
 
     fs::remove_dir_all(&dir).ok();
@@ -382,14 +395,17 @@ fn caps_output_in_bytes_and_keeps_valid_utf8() {
         .expect("run");
     assert!(!receipt.timed_out);
     assert!(receipt.truncated);
-    assert!(receipt.stdout.is_char_boundary(receipt.stdout.len()));
-    assert!(receipt.stderr.is_char_boundary(receipt.stderr.len()));
-    assert!(receipt.stdout.len() <= 64 * 1024);
-    assert!(receipt.stderr.len() <= 64 * 1024);
-    assert!(!receipt.stdout.contains('\u{FFFD}'));
-    assert!(!receipt.stderr.contains('\u{FFFD}'));
-    assert!(receipt.stdout.chars().all(|one| one == '汉'));
-    assert!(receipt.stderr.chars().all(|one| one == '界'));
+    for (text, fill) in [(&receipt.stdout, '汉'), (&receipt.stderr, '界')] {
+        // 留头也留尾，两头都切在完整字符上：除了中间那行说明，全是原字。
+        let (head, tail) = text
+            .split_once("\n…[")
+            .and_then(|(head, rest)| rest.split_once("]…\n").map(|(_, tail)| (head, tail)))
+            .expect("omission marker");
+        assert!(!text.contains('\u{FFFD}'));
+        assert!(text.len() <= 64 * 1024);
+        assert!(head.chars().all(|one| one == fill));
+        assert!(tail.chars().all(|one| one == fill));
+    }
 
     fs::remove_dir_all(&dir).ok();
 }
