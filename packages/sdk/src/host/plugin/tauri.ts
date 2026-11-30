@@ -1,5 +1,7 @@
 import {
+  bytesToLatin1,
   createPrologueError,
+  decodeBase64,
   takeSecretBytes,
   validateClockReading,
   validateExactRef,
@@ -34,6 +36,7 @@ import type {
   LeaseRecord,
   DispatchPermit,
   DispatchReceipt,
+  EnterpriseNetworkDeclaration,
   ModelNetworkHandle,
   ModelNetworkInspect,
   ModelNetworkPrepareInput,
@@ -95,6 +98,7 @@ export function createTauriHost(): PrologueHost {
         model: next.model === true,
         web: next.web === true,
         mcp: next.mcp === true,
+        hook: next.hook === true,
         loopback: next.loopback === true,
       });
     },
@@ -106,17 +110,23 @@ export function createTauriHost(): PrologueHost {
       return readCredential(raw);
     },
     async prepareModelNetwork(input: ModelNetworkPrepareInput): Promise<ModelNetworkHandle> {
-      if (input.imageDownloadOf || input.maxResponseBytes !== undefined || input.channel === "model" && input.authScheme === "none") throw createPrologueError("HOST_CAPABILITY_MISSING", "This Tauri Host does not support bounded native model requests yet.");
-      const raw = await call("model_network_prepare", {
+      // 一份结构过线，和 Rust 的 `ModelNetworkPrepareRequest` 一一对应。没给的字段 JSON 里就没有，Rust 读成 `None`。
+      const request = {
         channel: input.channel,
         endpoint: input.endpoint,
         credentialRef: input.credentialRef,
-        body: Array.from(input.body),
-        timeoutMs: input.timeoutMs,
-        authScheme: input.authScheme,
         method: input.method ?? "POST",
+        // **base64**：这条 IPC 是 JSON 的，数字数组是字节数的四倍多。
+        body: btoa(bytesToLatin1(input.body)),
+        timeoutMs: input.timeoutMs,
+        connectTimeoutMs: input.connectTimeoutMs,
+        idleTimeoutMs: input.idleTimeoutMs,
+        authScheme: input.authScheme,
         extraHeaders: input.extraHeaders ?? {},
-      });
+        maxResponseBytes: input.maxResponseBytes,
+        imageDownloadOf: input.imageDownloadOf,
+      };
+      const raw = await call("model_network_prepare", { request });
       return readHandle(raw);
     },
     ...createTauriModelDispatch(ipc),
@@ -139,6 +149,7 @@ export function createTauriHost(): PrologueHost {
         dispatched?: unknown;
         retryable?: unknown;
         retryAfterMs?: unknown;
+        unanswered?: unknown;
       };
       /*
        * 三个字段都**只认真值**。Host 少给一个、给了个字符串，都落到
@@ -153,6 +164,7 @@ export function createTauriHost(): PrologueHost {
         dispatched: row.dispatched !== false,
         retryable: row.retryable === true,
         retryAfterMs,
+        ...(row.unanswered === true ? { unanswered: true as const } : {}),
       };
     },
     /*
@@ -619,18 +631,15 @@ function readManifest(raw: unknown): HostHandshakeReceipt["manifest"] {
   if (platform !== "macos" && platform !== "windows" && platform !== "linux" && platform !== "unknown") {
     throw createPrologueError("HOST_RESPONSE_INVALID", "Host platform was invalid.");
   }
+  const enterpriseNetwork = readEnterpriseNetwork(value.enterpriseNetwork);
   return {
     schemaVersion: 1,
     protocol: { major: protocol.major, minor: protocol.minor },
     hostInstanceId: value.hostInstanceId,
     platform,
     capabilities: readCapabilityTable(value.capabilities),
-    /*
-     * 原生那侧走 reqwest（rustls，webpki 内置根），**显式不走代理**（`no_proxy`）：交给代理的话，
-     * 代理会自己再解析一遍目标名，钉住的地址就不算数了，SSRF 的逐址核验在那条路上钉不住。不认
-     * 操作系统信任库里加装的 CA。**照它真实的样子报**（`D-19`：原来这里报 `system`，和原生那侧对不上）。
-     */
-    enterpriseNetwork: { proxy: "none", trust: "bundled" },
+    // 原生那侧自己报出网怎么走、信谁（它最清楚）。读不出来就没有，不替它猜。
+    ...(enterpriseNetwork === undefined ? {} : { enterpriseNetwork }),
     /*
      * **只有原生那边明说 `true` 才算 true。**
      *
@@ -640,6 +649,14 @@ function readManifest(raw: unknown): HostHandshakeReceipt["manifest"] {
      */
     detached: value.detached === true,
   };
+}
+
+function readEnterpriseNetwork(raw: unknown): EnterpriseNetworkDeclaration | undefined {
+  if (typeof raw !== "object" || raw === null) return undefined;
+  const { proxy, trust } = raw as { proxy?: unknown; trust?: unknown };
+  if (proxy !== "none" && proxy !== "configured" && proxy !== "system") return undefined;
+  if (trust !== "bundled" && trust !== "bundled+extra" && trust !== "system") return undefined;
+  return { proxy, trust };
 }
 
 /**
@@ -754,11 +771,13 @@ function readEntries(raw: unknown): { entries: { path: string; kind: "file" | "d
   };
 }
 
-function readMatches(raw: unknown): { matches: { path: string; line: number; text: string }[] } {
+function readMatches(raw: unknown): { matches: { path: string; line: number; text: string }[]; truncated?: boolean } {
   if (typeof raw !== "object" || raw === null) {
     throw createPrologueError("HOST_RESPONSE_INVALID", "Search result was not an object.");
   }
   const matches = (raw as { matches?: unknown }).matches;
+  // 原生那侧没搜完（命中太多、走得太深、跳过了大文件）就说一声，不让一份不全的结果看起来是全部。
+  const truncated = (raw as { truncated?: unknown }).truncated === true;
   if (!Array.isArray(matches)) {
     throw createPrologueError("HOST_RESPONSE_INVALID", "Search result was invalid.");
   }
@@ -775,6 +794,7 @@ function readMatches(raw: unknown): { matches: { path: string; line: number; tex
       }
       return { path, line, text };
     }),
+    ...(truncated ? { truncated } : {}),
   };
 }
 
@@ -936,9 +956,8 @@ function readDispatchReceipt(raw: unknown, fingerprint: string): DispatchReceipt
 /**
  * 核一次按字节读的回执。
  *
- * 字节走 IPC 会变成数字数组——**这里就把它收回 `Uint8Array`**，不让
- * 一个 `number[]` 顺着流到下游。形状不对就失败：一份读错的字节没法
- * 被下游发现。
+ * 字节走 **base64** 过线（数字数组是字节数的四倍多），**这里就把它收回 `Uint8Array`**。
+ * 形状不对就失败：一份读错的字节没法被下游发现。
  */
 function readBytesResult(raw: unknown): {
   bytes: Uint8Array;
@@ -955,11 +974,17 @@ function readBytesResult(raw: unknown): {
     digest?: unknown;
     mediaType?: unknown;
   };
-  if (!Array.isArray(row.bytes) || typeof row.totalBytes !== "number" || typeof row.digest !== "string") {
+  if (typeof row.bytes !== "string" || typeof row.totalBytes !== "number" || typeof row.digest !== "string") {
+    throw createPrologueError("HOST_RESPONSE_INVALID", "Host byte-read payload was malformed.");
+  }
+  let bytes: Uint8Array;
+  try {
+    bytes = decodeBase64(row.bytes);
+  } catch {
     throw createPrologueError("HOST_RESPONSE_INVALID", "Host byte-read payload was malformed.");
   }
   return {
-    bytes: new Uint8Array(row.bytes as readonly number[]),
+    bytes,
     totalBytes: row.totalBytes,
     digest: row.digest,
     // 认不出就是 `undefined`，**不猜**。

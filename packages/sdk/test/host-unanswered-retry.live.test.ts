@@ -53,3 +53,41 @@ describe("模型调用在没有任何回应前就断了", () => {
     } finally { await server.close(); }
   });
 });
+
+describe("收了响应头、一个字节没到就断", () => {
+  /** 回一个头（声明 100 字节正文），然后关掉连接。 */
+  async function headThenDrop(status: number) {
+    const server = createServer((socket) => {
+      socket.once("data", () => { socket.end(`HTTP/1.1 ${String(status)} X\r\nContent-Length: 100\r\n\r\n`); });
+    });
+    await new Promise<void>((resolve) => { server.listen(0, "127.0.0.1", resolve); });
+    const address = server.address();
+    const port = typeof address === "object" && address !== null ? address.port : 0;
+    return { origin: `http://127.0.0.1:${String(port)}`, close: () => new Promise<void>((resolve) => { server.close(() => resolve()); }) };
+  }
+
+  async function drop(status: number) {
+    const server = await headThenDrop(status);
+    const storageRoot = mkdtempSync(join(tmpdir(), "host-unanswered-head-"));
+    try {
+      const host = createNodeHost({ storageRoot });
+      await host.handshake({ app: APP });
+      await host.allowNetwork({ model: true, loopback: true });
+      const handle = await host.prepareModelNetwork({
+        channel: "model", endpoint: `${server.origin}/v1`, body: new TextEncoder().encode("{}"), timeoutMs: 10_000, authScheme: "none",
+      });
+      await host.executeModelNetwork({ handle, onFrame: () => undefined, onResponse: () => undefined }).catch(() => undefined);
+      return await host.inspectModelNetwork(handle);
+    } finally { await server.close(); rmSync(storageRoot, { recursive: true, force: true }); }
+  }
+
+  it("对方答的是 2xx：回答还没开始，可以再发（归「没回答」那一档）", async () => {
+    const inspected = await drop(200);
+    expect([inspected.retryable, inspected.unanswered]).toEqual([true, true]);
+  });
+
+  it("对方答的是拒绝：拒绝的正文断了不是「没回答」，不许重发", async () => {
+    const inspected = await drop(400);
+    expect([inspected.retryable, inspected.unanswered]).toEqual([false, undefined]);
+  });
+});

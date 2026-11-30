@@ -8866,9 +8866,6 @@ export type InputPointer = Readonly<{
     input: string;
 }>;
 
-model/core/types.d.ts :: ModelAuthScheme
-export type ModelAuthScheme = "bearer" | "x-api-key" | "x-goog-api-key";
-
 model/core/types.d.ts :: ModelEvent
 export type ModelEvent = Readonly<{
     type: "history-projected";

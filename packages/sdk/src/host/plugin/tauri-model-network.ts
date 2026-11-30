@@ -5,10 +5,10 @@
  * `executeTauriModelNetwork`。原生侧重定向逐跳不回 JS 复核——已知缺口，留给后续 Rust 切片；
  * SSRF / 地址硬边界仍由 Rust 逐跳强制。
  */
-import { createPrologueError, decodeBase64, errorFromUnknown } from "../../kernel/core/index.js";
+import { createPrologueError, decodeBase64 } from "../../kernel/core/index.js";
 import { MAX_RESPONSE_CONTENT_TYPE_CHARS, MAX_RESPONSE_SESSION_ID_CHARS } from "../core/index.js";
 import type { ModelNetworkExecuteOutcome, ModelNetworkHandle, ModelNetworkResponseInfo, PrologueHost } from "../core/index.js";
-import { call, PLUGIN, type TauriIpc } from "./tauri-ipc.js";
+import { call, hostError, PLUGIN, type TauriIpc } from "./tauri-ipc.js";
 
 /** 执行和取消一对：取消要够得着还在等派发前复核的那几笔——那时原生侧还没收到这一次执行，只有 JS 这一侧拦得住。 */
 export function createTauriModelDispatch(
@@ -114,13 +114,13 @@ async function executeTauriModelNetwork(
     if (invokeGate.kind === "error") {
       settled = true;
       close();
-      finish(Promise.reject(errorFromUnknown(invokeGate.error)));
+      finish(Promise.reject(hostError(invokeGate.error)));
       return;
     }
     if (markerGate.kind === "error") {
       settled = true;
       close();
-      finish(Promise.reject(errorFromUnknown(markerGate.error)));
+      finish(Promise.reject(hostError(markerGate.error)));
       return;
     }
     if (invokeGate.kind === "outcome" && markerGate.kind === "outcome") {
