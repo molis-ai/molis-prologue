@@ -592,7 +592,8 @@ export type ModelEvent =
 export const UNKNOWN_FRAME_LIMIT = 512;
 
 /**
- * 一个可以发过去的模型目标。凭证不给就沿用主目标那把。
+ * 一个可以发过去的模型目标。凭证不给时**只有和主目标同一个来源**（协议 + 主机 + 端口）才沿用主目标那把；来源不同就
+ * 不带钥匙发（C-02：钥匙只送给它绑着的那个来源），那样只有 App 放行的回环或点了名的主机收，别的在准备时就拒。
  */
 export interface ModelTarget {
   readonly protocol: ModelProtocol;

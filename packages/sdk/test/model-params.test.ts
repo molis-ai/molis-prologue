@@ -303,7 +303,7 @@ describe("OpenAI 兼容线 opt-in stream_options.include_usage", () => {
             endpoint: "https://api.openai.com/v1/chat/completions",
             model: "gpt-primary",
             credentialRef: cred.ref,
-            fallback: [{ protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "claude-fb" }],
+            fallback: [{ protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "claude-fb", credentialRef: cred.ref }],
             messages: [{ role: "user", text: "hi" }],
           },
           agent: { idempotencyKey: "fb-oai-to-ant", mode: "plan", toolNames: ["read"] },
@@ -350,7 +350,7 @@ describe("OpenAI 兼容线 opt-in stream_options.include_usage", () => {
             endpoint: "https://api.anthropic.com/v1/messages",
             model: "claude-primary",
             credentialRef: cred.ref,
-            fallback: [{ protocol: "openai-compatible", endpoint: "https://api.openai.com/v1/chat/completions", model: "gpt-fb" }],
+            fallback: [{ protocol: "openai-compatible", endpoint: "https://api.openai.com/v1/chat/completions", model: "gpt-fb", credentialRef: cred.ref }],
             messages: [{ role: "user", text: "hi" }],
           },
           agent: { idempotencyKey: "fb-ant-to-oai", mode: "plan", toolNames: ["read"] },
@@ -416,6 +416,8 @@ describe("OpenAI 兼容线 opt-in stream_options.include_usage", () => {
               protocol: "openai-compatible",
               endpoint: "https://api.openai.com/v1/chat/completions",
               model: "gpt-switched",
+              // 另一个来源：开始时那把钥匙不送过去（C-02），给它自己的。
+              credentialRef: cred.ref,
             });
           }
         });

@@ -18,18 +18,27 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-/** 一台本机的 OpenAI 兼容模型服务：记下每次请求的头，回一句话。 */
-async function localModel(): Promise<{ port: number; seen: IncomingHttpHeaders[] }> {
+/** 一台本机的 OpenAI 兼容模型服务：记下每次请求的头（和点的模型名），回一句话；`refuse` 里的模型名回 503。 */
+async function localModel(refuse: readonly string[] = []): Promise<{ port: number; seen: IncomingHttpHeaders[]; models: string[] }> {
   const seen: IncomingHttpHeaders[] = [];
+  const models: string[] = [];
   const server = createServer(async (request, response) => {
-    for await (const _chunk of request) void _chunk;
+    let raw = "";
+    for await (const chunk of request) raw += chunk;
     seen.push(request.headers);
+    const model = (JSON.parse(raw) as { model?: string }).model ?? "";
+    models.push(model);
+    if (refuse.includes(model)) {
+      response.writeHead(503, { "content-type": "application/json" });
+      response.end(JSON.stringify({ error: { message: "overloaded" } }));
+      return;
+    }
     response.writeHead(200, { "content-type": "text/event-stream" });
     response.end(`data: ${JSON.stringify({ choices: [{ delta: { content: "hi from local" } }], usage: { prompt_tokens: 3, completion_tokens: 2 } })}\n\ndata: [DONE]\n\n`);
   });
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  return { port: (server.address() as { port: number }).port, seen };
+  return { port: (server.address() as { port: number }).port, seen, models };
 }
 
 async function runtimeWith(over: Partial<CreateRuntimeInput>, allowedPrivateHosts: readonly string[] = []) {
@@ -94,6 +103,70 @@ describe("不带钥匙的模型调用（Agent 跑、会话跑、探测）", () =
       expect((await runtime.probeModel({ ref: entry.ref })).reachable).toBe(true);
       expect(model.seen.length).toBe(2);
       expect(model.seen.every((headers) => headers.authorization === undefined)).toBe(true);
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it("C-02：备选目标没给钥匙、来源不同——开始时那把钥匙一次都不送过去：本机放行的照不带钥匙发，别的在准备时拒并说清原因", async () => {
+    const primary = await localModel(["primary"]);
+    const other = await localModel();
+    const runtime = await runtimeWith({ network: { model: true, loopback: true }, defaults: { retry: { maxAttempts: 1, baseDelayMs: 1, maxDelayMs: 2 } } });
+    try {
+      const credentialRef = (await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-primary-only") } })).ref;
+      const begin = (fallbackEndpoint: string) => ({ ...start(`http://127.0.0.1:${primary.port}/v1/chat/completions`), model: "primary", credentialRef,
+        fallback: [{ protocol: "openai-compatible" as const, endpoint: fallbackEndpoint, model: "backup" }] });
+      // 来源不同、是放行的回环：不带钥匙发过去，第二个来源收不到任何认证头。
+      const { run } = await runtime.startAgentRun({ session: await runtime.sessions.create(), start: begin(`http://127.0.0.1:${other.port}/v1/chat/completions`), agent: { toolNames: [] } });
+      expect((await terminal(run)).type).toBe("completed");
+      expect(primary.seen.every((headers) => headers.authorization === "Bearer sk-primary-only")).toBe(true);
+      expect(other.seen).toHaveLength(1);
+      expect(other.seen[0]?.authorization).toBeUndefined();
+      // 来源不同、不收不带钥匙的调用：准备时拒，跑失败时说清是钥匙没送过去。
+      const refused = await runtime.startAgentRun({ session: await runtime.sessions.create(), start: begin("https://fallback.example.com/v1/chat/completions"), agent: { toolNames: [] } });
+      const ended = await terminal(refused.run);
+      expect(ended.type).toBe("failed");
+      expect(ended.type === "failed" ? ended.error.safeMessage : "").toContain("this run's key is only sent to the endpoint it started with");
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it("C-02：带钥匙开跑、备选在另一个来源又不收不带钥匙的调用——那个来源零请求、零认证头，跑说清原因，不重试", async () => {
+    const primary = await localModel(["primary"]);
+    const other = await localModel();
+    // 主目标是 App 连同端口点名的本机服务（回环开关关着）；备选那个端口没点名。
+    const runtime = await runtimeWith({ network: { model: true }, defaults: { retry: { maxAttempts: 3, baseDelayMs: 1, maxDelayMs: 2 } } }, [`127.0.0.1:${primary.port}`]);
+    try {
+      const credentialRef = (await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-primary-only") } })).ref;
+      const { run } = await runtime.startAgentRun({ session: await runtime.sessions.create(),
+        start: { ...start(`http://127.0.0.1:${primary.port}/v1/chat/completions`), model: "primary", credentialRef,
+          fallback: [{ protocol: "openai-compatible", endpoint: `http://127.0.0.1:${other.port}/v1/chat/completions`, model: "backup" }] },
+        agent: { toolNames: [] } });
+      const events: ModelEvent[] = [];
+      run.subscribe((event) => events.push(event));
+      const ended = await terminal(run);
+      expect(ended.type).toBe("failed");
+      expect(ended.type === "failed" ? ended.error.safeMessage : "").toContain("this run's key is only sent to the endpoint it started with");
+      expect(other.seen).toHaveLength(0);
+      // 那一次拒绝不会变：没有为它等待重试。
+      expect(events.filter((event) => event.type === "retry-waiting" && (event as { model?: string }).model === "backup")).toHaveLength(0);
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it("同一个来源换个模型名：照旧用开始时那把钥匙", async () => {
+    const server = await localModel(["primary"]);
+    const runtime = await runtimeWith({ network: { model: true, loopback: true }, defaults: { retry: { maxAttempts: 1, baseDelayMs: 1, maxDelayMs: 2 } } });
+    try {
+      const credentialRef = (await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-same-origin") } })).ref;
+      const endpoint = `http://127.0.0.1:${server.port}/v1/chat/completions`;
+      const { run } = await runtime.startAgentRun({ session: await runtime.sessions.create(),
+        start: { ...start(endpoint), model: "primary", credentialRef, fallback: [{ protocol: "openai-compatible", endpoint, model: "backup" }] }, agent: { toolNames: [] } });
+      expect((await terminal(run)).type).toBe("completed");
+      expect(server.models).toEqual(["primary", "backup"]);
+      expect(server.seen.every((headers) => headers.authorization === "Bearer sk-same-origin")).toBe(true);
     } finally {
       await runtime.shutdown();
     }

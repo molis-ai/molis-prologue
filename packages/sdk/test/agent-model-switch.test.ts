@@ -116,17 +116,18 @@ async function pausedAfterFirstTool(
     });
   });
   await waitState(control, "paused");
-  return { runtime, probe, run, control, seen, ended };
+  return { runtime, probe, run, control, seen, ended, cred };
 }
 
 describe("中途换模型：下一个模型边界起发往新目标", () => {
   it("暂停在工具回执后的边界换目标：第二次请求是新模型新地址，轨迹保留，账上一条 model-switched", async () => {
-    const { runtime, probe, run, control, seen, ended } = await pausedAfterFirstTool([READ_A, says("done")]);
+    const { runtime, probe, run, control, seen, ended, cred } = await pausedAfterFirstTool([READ_A, says("done")]);
     expect(probe.prepareCount).toBe(1);
     expect(probe.endpoint).toBe(A.endpoint);
     const runId = run.ref.id;
 
-    await control.switchModel(B);
+    // B 在另一个来源：开始时那把钥匙不送过去（C-02），给它自己的。
+    await control.switchModel({ ...B, credentialRef: cred.ref });
     control.resume();
     expect((await ended).type).toBe("completed");
 
@@ -151,9 +152,9 @@ describe("中途换模型：下一个模型边界起发往新目标", () => {
   }, 20_000);
 
   it("边界之前换两次：后一次盖前一次，账上仍只有一条", async () => {
-    const { runtime, probe, control, seen, ended } = await pausedAfterFirstTool([READ_A, says("done")]);
-    await control.switchModel({ ...B, model: "m2" });
-    await control.switchModel({ ...B, model: "m3" });
+    const { runtime, probe, control, seen, ended, cred } = await pausedAfterFirstTool([READ_A, says("done")]);
+    await control.switchModel({ ...B, model: "m2", credentialRef: cred.ref });
+    await control.switchModel({ ...B, model: "m3", credentialRef: cred.ref });
     control.resume();
     expect((await ended).type).toBe("completed");
     expect((JSON.parse(probe.bodies?.[1] ?? "{}") as { model: string }).model).toBe("m3");

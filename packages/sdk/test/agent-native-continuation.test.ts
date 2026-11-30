@@ -269,7 +269,8 @@ async function boot(input: {
       credentialRef: cred.ref,
       messages: [{ role: "user", text: "Read a.ts then finish." }],
       ...(input.params === undefined ? {} : { params: input.params }),
-      ...(input.fallback === undefined ? {} : { fallback: input.fallback }),
+      // 备选在另一个来源：开始时那把钥匙不会自己送过去（C-02），App 给每个备选点名它的钥匙。
+      ...(input.fallback === undefined ? {} : { fallback: input.fallback.map((one) => ({ ...one, credentialRef: one.credentialRef ?? cred.ref })) }),
     },
     agent: { idempotencyKey: `native-${Math.random()}`.replace(".", "-"), mode: "plan", budget: { maxTurns: 12 } },
     ...(input.windowTokens === undefined && input.compactAboveTokens === undefined

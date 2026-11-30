@@ -460,6 +460,13 @@ export function createMemoryHost(
           `Egress on the "${input.channel}" channel was never allowed for this Runtime.`,
         );
       }
+      // 不带钥匙、又不是放行的回环或点了名的主机：和 Node Host 同一个码、同一个先后（先于地址闸）。
+      if (input.credentialRef === undefined && CHANNELS_NEEDING_CREDENTIAL.includes(input.channel) && !localNoAuth) {
+        throw createPrologueError(
+          "MODEL_NETWORK_FAILED",
+          `Egress on the "${input.channel}" channel needs a credential.`,
+        );
+      }
       checkNetworkTarget(input.endpoint, channelAllowance(allowance, input.channel), privateHosts);
       probe.authScheme = input.authScheme;
       if (input.extraHeaders !== undefined) {
@@ -486,12 +493,6 @@ export function createMemoryHost(
        * 上**永远走不通**的路在替身上是绿的。
        */
       if (input.credentialRef === undefined) {
-        if (CHANNELS_NEEDING_CREDENTIAL.includes(input.channel) && !localNoAuth) {
-          throw createPrologueError(
-            "MODEL_NETWORK_FAILED",
-            `Egress on the "${input.channel}" channel needs a credential.`,
-          );
-        }
         if (input.authScheme !== "none") {
           throw createPrologueError(
             "MODEL_NETWORK_FAILED",

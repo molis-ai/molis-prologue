@@ -1235,3 +1235,33 @@ fn web_channel_prepare_to_loopback_is_refused_even_with_loopback_allowed() {
     assert_eq!(seen.lock().unwrap().len(), 0);
     stop.store(true, Ordering::SeqCst);
 }
+
+/// 网页通道每一跳的地址闸（`model_network_execute` 里那一处 `for_channel`）：一个不是回环名的名字
+/// （`localhost.`，带尾点是 DNS 名）准备时过得去，执行时解析到回环——开着回环开关也按网页通道拒，零派出。
+#[test]
+fn web_channel_execute_resolving_to_loopback_is_refused_even_with_loopback_allowed() {
+    let (port, seen, stop) = start_loopback(|_, stream| write_http(stream, 200, &[], b"reached"));
+    let (app, _) = harness();
+    let window = window(&app);
+    ready(&window);
+    let handle = invoke(
+        &window,
+        "model_network_prepare",
+        json!({ "request": {"channel":"web","endpoint":format!("https://localhost.:{port}/"),"body":"","timeoutMs":3000,"authScheme":"none","extraHeaders":{},"method":"GET"} }),
+    )
+    .expect("a DNS name passes the prepare-time gate");
+    let id = handle["id"].as_str().expect("id").to_string();
+    assert_eq!(
+        execute_network(&window, &id, false).unwrap_err()["code"],
+        "NETWORK_TARGET_DENIED"
+    );
+    let inspected = invoke(
+        &window,
+        "model_network_inspect",
+        json!({"handle":{"id":id}}),
+    )
+    .unwrap();
+    assert_eq!(inspected["dispatched"], false);
+    assert_eq!(seen.lock().unwrap().len(), 0);
+    stop.store(true, Ordering::SeqCst);
+}

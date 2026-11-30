@@ -36,7 +36,8 @@
 12. **`find-skills` 命中一个词也列**，按命中词数排序，理由里写「n of m words」。原来要每个词都命中。
 13. **写后检查（`after-write-check`）**：执行器回答里多出来的键（顶层、`command` 里的 `grants` / `escalate` / `envAllowlist` 等）忽略、一样都不带过去；`timeoutMs` 超过 `config.tool.maxTimeoutMs` 夹到上限（非正整数照旧「没跑」）。原来多余键与超时都写成「not checked」。
 
-14. **不带钥匙的模型调用**：`start.credentialRef` / `probeModel` 的 `credentialRef` 不给，就按 `authScheme: "none"` 发，只许打 App 放行的回环（`network.loopback`）或在 Host 配置里点了名的主机（Node / Memory 的 `allowedPrivateHosts`，回环要连同端口；Tauri 只认回环）。别的目标在准备时就拒（`MODEL_NETWORK_FAILED` / `NETWORK_TARGET_DENIED`），出网零次。原来这两处必填。中途换模型、备选目标没给钥匙时沿用开始时那把；那把也没有就同样不带钥匙。
+14. **不带钥匙的模型调用**：`start.credentialRef` / `probeModel` 的 `credentialRef` 不给，就按 `authScheme: "none"` 发，只许打 App 放行的回环（`network.loopback`）或在 Host 配置里点了名的主机（Node / Memory 的 `allowedPrivateHosts`，回环要连同端口；Tauri 只认回环）。别的目标在准备时就拒（`MODEL_NETWORK_FAILED` / `NETWORK_TARGET_DENIED`），出网零次。原来这两处必填。中途换模型（`control.switchModel`）、备选目标（`start.fallback`）没给自己的钥匙时：**只有和开始那个目标同一个来源**（协议 + 主机 + 端口，不看模型名）才沿用开始时那把；来源不同就不带钥匙（C-02：钥匙只送给它绑着的那个来源）——放行的回环或点了名的主机照不带钥匙发，别的在准备时拒（`MODEL_NETWORK_FAILED`，原因写明「这一跑的钥匙只送给开始时那个地址」），出网零次。原来不论来源都沿用开始时那把（主线上就有，不是这一刀引入的）。准备时就被拒、再发也不会变的（不带钥匙不收、地址闸、通道没放行）不再等待重试，直接换下一个备选或收尾。
+15. **依赖「备选 / 换模型自动带上开始时那把钥匙」的 App 要改：** 备选或换过去的目标在另一个来源（另一家服务、另一个端口）时，**给它自己的 `credentialRef`**。同一个来源只换模型名的不用改。
 
 ## C. 新增
 

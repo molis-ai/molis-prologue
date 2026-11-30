@@ -149,7 +149,8 @@ export interface AgentControl {
    *
    * 和转向分开——转向明写不改冻住的模型，这是另一条命令。校验在这里
    * 就做（协议装了没有、冻住的 params 新协议支不支持），不通过零变化。
-   * 边界到来之前再换一次，**后一次盖前一次**。凭据不给就沿用开始时那把。
+   * 边界到来之前再换一次，**后一次盖前一次**。凭据不给时只有和开始那个目标同一个来源（协议 + 主机 + 端口）才沿用开始时那把；
+   * 来源不同就不带钥匙（C-02），只有 App 放行的回环或点了名的主机收。
    */
   switchModel(target: ModelTarget, acceptance?: { readonly beforeAccept: () => void }): Promise<void>;
   /** 循环在边界取走排着的换模型。没有就是 `undefined`。 */
