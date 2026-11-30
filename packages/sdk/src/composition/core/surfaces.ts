@@ -51,8 +51,8 @@ export function sessionControlSurface(deps: {
   readonly delivery: ReturnType<typeof createDeliveryBox>;
   readonly session: Session;
   /**
-   * 这一跑绑的位置（每次现取）和板：给了，这一跑发出的每封信都带上它在任务图上的位置——从绑定和收件会话派生，
-   * 不是模型给的——并先核发送方当前的代次（节点换手之后旧的跑发不出去）。
+   * 这一跑绑的位置（每次现取）和板：给了，这一跑发出的信在收件会话持有步骤时带上它在任务图上的位置（追踪标签）——从
+   * 绑定和收件会话派生，不是模型给的——并先核发送方当前的代次（节点换手之后旧的跑发不出去）。
    */
   readonly collaboration?: () => RunBinding | undefined;
   readonly boards?: TaskBoardStore;
@@ -64,7 +64,8 @@ export function sessionControlSurface(deps: {
     if (bound === undefined || deps.boards === undefined) return {};
     deps.boards.assertScope(mintRef("task-board", bound.board), bound);
     const replyTo = inReplyTo === undefined ? undefined : delivery.get(mintRef("envelope", inReplyTo));
-    return { scope: deriveEnvelopeScope(deps.boards, bound, to, replyTo, kind) };
+    const scope = deriveEnvelopeScope(deps.boards, bound, to, replyTo, kind);
+    return scope === undefined ? {} : { scope };
   };
   return {
     async listSessions() {

@@ -622,7 +622,7 @@ describe("COLLAB-09 派出的四步：意图先上板，再问 App，再起孩�
   });
 });
 
-describe("COLLAB-10 受限通信：agents 的信只在任务图上相邻的步骤之间走，位置不合规矩的信不入队", () => {
+describe("COLLAB-10 通信：同项目会话默认互通，位置是可选的追踪标签；带了说不准的位置不入队", () => {
   async function pair() {
     const h = await harness([]);
     const a = await h.runtime.sessions.create();
@@ -644,25 +644,21 @@ describe("COLLAB-10 受限通信：agents 的信只在任务图上相邻的步�
     return failure(async () => { h.runtime.delivery.send({ ...who, ...extra } as never, 0); });
   };
 
-  it("agents 的 request / notice / reply / handoff 必须带位置；inject / status / cancel-request 和 people 受众的信不要求", async () => {
+  it("不带位置的信照常入队：request / notice / handoff、inject / status / cancel-request 和 people 受众的信都不要求位置", async () => {
     const h = await pair();
     try {
-      for (const kind of ["request", "notice", "reply", "handoff"]) {
-        const error = await mail(h, `k-${kind}`, { kind });
-        expect(error.code, kind).toBe("DELIVERY_SCOPE_REQUIRED");
-      }
-      for (const kind of ["inject", "status", "cancel-request"]) {
+      for (const kind of ["request", "notice", "handoff", "inject", "status", "cancel-request"]) {
         h.runtime.delivery.send({ to: h.b.ref, from: h.a.ref, kind, body: "x", idempotencyKey: `free-${kind}` } as never, 0);
       }
       h.runtime.delivery.send({ to: h.b.ref, from: h.a.ref, kind: "request", body: "x", idempotencyKey: "people", audience: "people" }, 0);
-      // 被拒的一封都没有入队：只有上面放行的那几封。
-      expect(h.runtime.delivery.list({ to: h.b.ref }).map((one) => one.kind).sort()).toEqual(["cancel-request", "inject", "request", "status"]);
+      expect(h.runtime.delivery.list({ to: h.b.ref }).map((one) => one.kind).sort())
+        .toEqual(["cancel-request", "handoff", "inject", "notice", "request", "request", "status"]);
     } finally {
       await h.runtime.shutdown();
     }
   });
 
-  it("父→子、子→父、同父兄弟放行；跨图、越级（祖孙 / 叔侄）、发给自己、不存在的步骤、收件人不是那一步的负责人，各自被拒", async () => {
+  it("图上任意两步之间都放行（父子、兄弟、祖孙、叔侄）；发给自己、不存在的步骤、收件人不是那一步的负责人、不存在的板，各自被拒", async () => {
     const h = await pair();
     try {
       const ok = (key: string, scope: Record<string, string>, to: "b" | "c" | "a", from: "a" | "b" | "c" = "a") =>
@@ -674,8 +670,8 @@ describe("COLLAB-10 受限通信：agents 的信只在任务图上相邻的步�
         const error = await mail(h, key, { to: h[to].ref, scope: { board: h.board, ...scope } });
         expect(error.code, key).toBe("DELIVERY_SCOPE_REFUSED");
       };
-      await refuses("grand", { from: "p", to: "g" }, "c");          // 祖→孙
-      await refuses("uncle", { from: "g", to: "k2" }, "c");        // 孙→叔
+      ok("grand", { from: "p", to: "g" }, "c");                    // 祖→孙
+      ok("uncle", { from: "g", to: "k2" }, "c", "c");              // 孙→叔
       await refuses("self", { from: "p", to: "p" }, "a");
       await refuses("ghost", { from: "p", to: "nope" }, "b");
       await refuses("wrong-holder", { from: "p", to: "k1" }, "c"); // k1 的负责人是 b，不是 c
@@ -683,7 +679,7 @@ describe("COLLAB-10 受限通信：agents 的信只在任务图上相邻的步�
       expect(crossBoard.code).toBe("DELIVERY_SCOPE_REFUSED");
       const noBoard = await mail(h, "noboard", { scope: { board: "no-such-board", from: "p", to: "k1" } });
       expect(noBoard.code).toBe("DELIVERY_SCOPE_REFUSED");
-      expect(h.runtime.delivery.list({ to: h.c.ref })).toHaveLength(1); // 只有放行的 across
+      expect(h.runtime.delivery.list({ to: h.c.ref })).toHaveLength(3); // 放行的 across、grand、uncle
     } finally {
       await h.runtime.shutdown();
     }
@@ -730,7 +726,7 @@ describe("COLLAB-10 受限通信：agents 的信只在任务图上相邻的步�
 });
 
 describe("COLLAB-11 模型寄信：位置从这一跑的绑定派生，不是模型给的；发送方代次不对就发不出去；交接必须点名步骤", () => {
-  async function drive(script: (ctx: { other: string; board: string }) => Frames[], options: { bumpAfterFirst?: boolean } = {}) {
+  async function drive(script: (ctx: { other: string; stranger: string; board: string }) => Frames[], options: { bumpAfterFirst?: boolean } = {}) {
     const turns: Frames[] = [];
     const h = await harness(turns);
     const session = await h.runtime.sessions.create();
@@ -741,7 +737,7 @@ describe("COLLAB-11 模型寄信：位置从这一跑的绑定派生，不是模
       { id: "kid", title: "kid", ...NODE, parent: "root", assignee: other.ref },
       { id: "mine", title: "mine", ...NODE, parent: "root", assignee: session.ref },
     ] });
-    turns.push(...script({ other: other.ref.id, board: board.ref.id }));
+    turns.push(...script({ other: other.ref.id, stranger: stranger.ref.id, board: board.ref.id }));
     const results: string[] = [];
     let bumped = false;
     const { run } = await h.start(session, "k-letters", { board: board.ref.id, node: "root" });
@@ -757,20 +753,24 @@ describe("COLLAB-11 模型寄信：位置从这一跑的绑定派生，不是模
     return { ...h, session, other, stranger, board, results, events };
   }
 
-  it("发给相邻步骤的负责人：信带着 { 板, 自己的步骤, 对方的步骤 }；发给不相邻的会话被拒，信不入队", async () => {
-    const d = await drive(({ other }) => [
+  it("发给持有步骤的会话：信带着 { 板, 自己的步骤, 对方的步骤 }；发给图上没有步骤的同项目会话照发、不带位置；不存在的会话被拒", async () => {
+    const d = await drive(({ other, stranger }) => [
       call("s1", "session-send", { to: other, kind: "request", body: "please look", idempotencyKey: "m1" }),
-      call("s2", "session-send", { to: "someone-unrelated", kind: "notice", body: "psst", idempotencyKey: "m2" }),
+      call("s2", "session-send", { to: stranger, kind: "notice", body: "psst", idempotencyKey: "m2" }),
+      call("s3", "session-send", { to: "someone-unrelated", kind: "notice", body: "psst", idempotencyKey: "m3" }),
       say("done"),
     ]);
     try {
       expect(d.events.at(-1)?.type, JSON.stringify(d.results)).toBe("completed");
       expect(d.results[0]).toMatch(/envelope .* is queued/);
-      expect(d.results[1]).toMatch(/DELIVERY_SCOPE_REFUSED/);
+      expect(d.results[1]).toMatch(/envelope .* is queued/);
+      expect(d.results[2]).toMatch(/DELIVERY_RECIPIENT_INVALID/);
       const sent = d.runtime.delivery.list({ to: d.other.ref });
       expect(sent).toHaveLength(1);
       expect(sent[0]).toMatchObject({ kind: "request", scope: { board: d.board.ref.id, from: "root", to: "kid" } });
-      expect(d.runtime.delivery.list({ to: d.stranger.ref })).toHaveLength(0);
+      const told = d.runtime.delivery.list({ to: d.stranger.ref });
+      expect(told).toHaveLength(1);
+      expect(told[0]?.scope).toBeUndefined();
     } finally {
       await d.runtime.shutdown();
     }

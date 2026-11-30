@@ -1,5 +1,4 @@
 export {
-  assertNoImplicitInheritance,
   assertReportIsBounded,
   createSubagentTracker,
   DEFAULT_SUBAGENT_LIMITS,
@@ -27,7 +26,7 @@ export {
   type WaitOutcome,
 } from "./subagent.js";
 export {
-  assertCacheSafeForkTools,
+  readOnlyForkTools,
   prepareCacheSafeFork,
   type CacheSafeForkInput,
   type CacheSafeForkPlan,

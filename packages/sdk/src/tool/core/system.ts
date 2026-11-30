@@ -388,7 +388,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
     name: "dispatch-subagent",
     description:
       "Dispatch a subagent to do one bounded piece of work. It returns a summary and references, " +
-      "never its own transcript. Its permissions can only be narrower than this run's.",
+      "never its own transcript. It inherits this run's tools and network unless you narrow them; it is never wider than this run.",
     parameters: {
       type: "object",
       properties: {
@@ -397,12 +397,15 @@ const BLUEPRINTS: readonly Blueprint[] = [
           type: "array",
           items: { type: "string" },
           description:
-            "Which tools the subagent may use; it never gets one this run does not have. " +
-            "Without a character it gets these, so an empty list gives it none of its own. " +
-            "A character that declares its tools gets exactly those whatever this list says, so [] is fine; " +
-            "if this run lacks one of them, the dispatch fails. " +
-            "Either way it also gets board-read and board-report for its step, if this run has them. " +
-            "Omitting the list is an error: it does not inherit this run's tools.",
+            "Optional. Omit it and the subagent keeps all of this run's tools; list names to narrow it to those " +
+            "([] gives it none of its own). It never gets a tool this run does not have. " +
+            "A character also brings the tools it declares, as far as this run has them. " +
+            "Either way it also gets board-read and board-report for its step, if this run has them.",
+        },
+        network: {
+          type: "object",
+          properties: { model: { type: "boolean" }, web: { type: "boolean" } },
+          description: "Optional. The subagent keeps this run's network allowance; set web or model to false to turn it off for the subagent.",
         },
         idempotencyKey: {
           type: "string",
@@ -429,7 +432,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
         },
         maxToolCalls: { type: "number", description: "How many tool calls the subagent may make. It gets its own budget." },
         maxTurns: { type: "number", description: "How many turns the subagent may take." },
-        cacheSafeFork: { type: "boolean", description: "Read-only KV-cache-safe fork (read tools only, plan mode, read-only sandbox, no web)." },
+        cacheSafeFork: { type: "boolean", description: "Read-only KV-cache-safe fork: keeps only the read tools, plan mode, read-only sandbox; web as this run has it." },
         workspace: {
           type: "string",
           description:
@@ -444,7 +447,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
             "step is added under yours for this subagent.",
         },
       },
-      required: ["instruction", "tools", "idempotencyKey"],
+      required: ["instruction", "idempotencyKey"],
     },
     // 派子 Agent 会让子 Agent 去动外界。**它不是安全只读。**
     effectKind: "read",

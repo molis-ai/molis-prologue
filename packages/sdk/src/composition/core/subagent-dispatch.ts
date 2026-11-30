@@ -1,10 +1,10 @@
-import { boundedTurns, freezeStart, type AgentContextOptions, type AgentStartInput, type FrozenStart } from "../../agent/core/index.js";
+import { boundedTurns, freezeStart, type AgentContextOptions, type AgentRunGrants, type AgentStartInput, type FrozenStart } from "../../agent/core/index.js";
 import { hasMemoryScene, memoryPolicyOf } from "../../character/core/index.js";
 import type { ContextCompactor } from "../../context/core/index.js";
 import { createPrologueError, fingerprintText, isPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import type { ModelEvent, ModelMessage } from "../../model/core/index.js";
 import {
-  SubagentPlacement, assertNoImplicitInheritance,
+  SubagentPlacement,
   createSubagentTracker,
   intersectPermissions,
   type BoardLimits, type CollaborationHost,
@@ -16,7 +16,7 @@ import {
   type TaskBoardStore
 } from "../../orchestration/core/index.js";
 import { type Session } from "../../session/core/index.js";
-import type { SystemToolAvailability } from "../../tool/core/index.js";
+import type { SystemToolAvailability, ToolRunner } from "../../tool/core/index.js";
 import type { PermissionIdentity } from "../../effect-policy/core/index.js";
 import { settleCollaborationAttempt, type CollaborationCell } from "../../orchestration/core/index.js";
 import type { ResolvedConfig } from "./config.js";
@@ -29,7 +29,11 @@ function childStartKey(board: string, step: string): string {
   const plain = `${board}.${step}`;
   return plain.length <= 120 ? plain : `${board}.~${fingerprintText(step)}${step.length.toString(16)}`;
 }
-/** Build the child's complete start permission recipe from the parent's frozen ceiling. */
+/**
+ * Build the child's complete start recipe from the parent's frozen one: the same mounted sources and artifacts, skills, MCP connections and
+ * guardrails the parent runs with (never more — those are the parent's own narrowing), memory read-only as far as the
+ * child's character reads, and the intersected tools and network.
+ */
 function childStartInput(runtime: Runtime, parent: FrozenStart, input: {
   readonly idempotencyKey: string;
   readonly characterRef?: ExactRef<"character">;
@@ -48,12 +52,34 @@ function childStartInput(runtime: Runtime, parent: FrozenStart, input: {
   return {
     idempotencyKey: input.idempotencyKey, mode: input.cacheSafeFork === true ? "plan" : parent.limits.mode, toolNames: input.permissions.tools,
     ...(parent.memory.facts === undefined ? {} : { memory }),
+    // 资料与资产按父亲那份挂；固定文本资料（textResources）是 App 为这一跑点名带的正文，不自动扩到孩子。
+    mount: { sources: parent.mount.sources, artifacts: parent.mount.artifacts },
+    ...(parent.skillNames === undefined ? {} : { skillNames: parent.skillNames }),
+    ...(parent.mcpConnections === undefined ? {} : { mcpConnections: parent.mcpConnections }),
+    ...(parent.guardrailNames === undefined ? {} : { guardrailNames: parent.guardrailNames }),
     ...(parent.askUserReferenceKinds === undefined ? {} : { askUserReferenceKinds: parent.askUserReferenceKinds }),
     ...(input.grantedTools.length === 0 ? {} : { grantedTools: input.grantedTools }),
     ...(input.characterRef === undefined ? {} : { characterRef: input.characterRef }),
     network: { model: input.permissions.network.model, web: input.permissions.network.web },
     ...(sandbox === undefined ? {} : { sandbox }),
   };
+}
+/**
+ * The parent's trusted grants a child keeps: the tool names it still holds, and the path grant only on the same root
+ * (a granted child workspace is another directory the parent never held a standing write on). Never wider than the
+ * parent's own grants.
+ */
+function inheritedGrants(
+  grants: AgentRunGrants | undefined,
+  tools: readonly string[],
+  rootRef: ExactRef<"authorized-root"> | undefined,
+  childRootRef: ExactRef<"authorized-root"> | undefined,
+): AgentRunGrants | undefined {
+  if (grants === undefined) return undefined;
+  const sameRoot = rootRef !== undefined && childRootRef !== undefined && rootRef.id === childRootRef.id && rootRef.revision === childRootRef.revision;
+  const toolNames = grants.toolNames.filter((name) => tools.includes(name));
+  const paths = sameRoot ? grants.paths : [];
+  return toolNames.length === 0 && paths.length === 0 ? undefined : { toolNames, paths };
 }
 function heldStepNote(board: string, node: string): string {
   return [
@@ -80,10 +106,8 @@ function childMessagesForSubagent(
   ];
 }
 function childContextForSubagent(input: {
-  readonly request: SubagentRequest;
   readonly rootRef: ExactRef<"authorized-root"> | undefined;
   readonly childRootRef: ExactRef<"authorized-root"> | undefined;
-  readonly childSandbox: AgentStartInput["sandbox"] | undefined;
   readonly parentContext: AgentContextOptions | undefined;
   readonly compactAboveTokens: number;
   readonly windowTokens: number;
@@ -94,10 +118,8 @@ function childContextForSubagent(input: {
     input.childRootRef !== undefined &&
     input.childRootRef.id === input.rootRef.id &&
     input.childRootRef.revision === input.rootRef.revision;
-  const inherited =
-    input.request.cacheSafeFork === true && sameRoot && input.childSandbox === "read-only"
-      ? input.parentContext
-      : undefined;
+  // 同一个根就是同一个项目：项目信任、家目录说明与嵌套规则跟着走。换了目录（另一个授权根）就不带。
+  const inherited = sameRoot ? input.parentContext : undefined;
   return {
     compactAboveTokens: input.compactAboveTokens,
     windowTokens: input.windowTokens,
@@ -165,7 +187,15 @@ export function subagentDispatcher(deps: {
    * 一个函数而不是一个值。
    */
   readonly emitToRun?: (event: ModelEvent) => void;
-  readonly systemTools: readonly SystemToolAvailability[]; readonly catalogTools?: readonly { readonly name: string; readonly effectKind: string }[];
+  readonly systemTools: readonly SystemToolAvailability[];
+  /** 父亲这一跑授权的全部工具名（系统、插件、场景包、动态、MCP，含延后的），每次派出现取。 */
+  readonly parentTools: () => readonly string[];
+  /** 这一跑看得见的工具各自的副作用档（分叉只留只读的）。 */
+  readonly toolEffects: () => ReadonlyMap<string, string>;
+  /** 父亲这一跑的受信授权：孩子承接其中自己那份工具（路径授权只在同一个根上）。 */
+  readonly grants?: AgentRunGrants;
+  /** 父亲这一跑的执行器覆盖：孩子的工具由同一个执行器答。 */
+  readonly runTool?: ToolRunner;
   readonly frozen: ReturnType<typeof freezeStart>;
   readonly config: ResolvedConfig;
   /**
@@ -173,18 +203,8 @@ export function subagentDispatcher(deps: {
    * command tools are unavailable just like the parent's.
    */
   readonly rootRef?: ExactRef<"authorized-root">;
-  /**
-   * Bind the dispatching Session's capability pack to a fresh child Session. For a parent without a root the child keeps
-   * the App's own tools, which is what "bounded subagents" means for an Agent that works without a directory.
-   */
+  /** Bind the dispatching Session's capability pack and dynamic tools to a fresh child Session, so the child can call them. */
   readonly bindChildPack?: (childSessionId: string) => void;
-  /**
-   * The dispatching Session's own pack tools, for a run without a root. They are this App's business tools: what a child
-   * handed a sub-task is meant to work with. Workspace rounds leave this out — a child there is a narrower worker over a
-   * directory, not a second holder of the round's capability tools.
-   */
-  readonly appTools?: readonly string[];
-  readonly appToolEffects?: ReadonlyMap<string, string>;
   readonly runtime: Runtime;
   readonly session: Session;
   readonly start: Parameters<Runtime["startAgentRun"]>[0]["start"]; readonly parentPromptMessages?: readonly ModelMessage[]; readonly parentContext?: AgentContextOptions;
@@ -252,7 +272,6 @@ export function subagentDispatcher(deps: {
     ...(deps.boards === undefined ? {} : { boards: deps.boards }),
   });
   return async (request, deferResult) => {
-    assertNoImplicitInheritance(request);
     const childKey = request.idempotencyKey;
     const key = `${frozen.idempotencyKey}.${childKey}`;
     const parentRun = deps.parentRun();
@@ -298,9 +317,10 @@ export function subagentDispatcher(deps: {
      * child still never gets a tool its parent does not have.
      */
     const envelope = childEnvelope({
-      systemTools, ...(deps.catalogTools === undefined ? {} : { catalogTools: deps.catalogTools }),
+      parentTools: deps.parentTools(),
+      systemTools,
+      toolEffects: deps.toolEffects(),
       frozen,
-      appTools: deps.appTools ?? [], ...(deps.appToolEffects === undefined ? {} : { appToolEffects: deps.appToolEffects }),
       request,
       hasPlacement: placement !== undefined,
       roleTools: roleToolNames(runtime, request.characterRef),
@@ -438,10 +458,11 @@ export function subagentDispatcher(deps: {
            * Effect / 事件账。它是调度，不是第二套执行核。
            *
            * 权限用求交之后那份：`toolNames` 就是 `effective.tools`，
-           * 所以子 Agent 只可能和父亲一样窄。
+           * 所以子 Agent 最多和父亲一样宽。它承接父亲这一跑的包、执行器覆盖、
+           * 受信授权（以自己那份工具为限）和同根的项目信任；不承接的是密钥和打开中的批准。
            *
            * 压缩只接这次冻住的实现和两个标量。孩子自己组装指令和历史，
-           * 自己的取消信号、事件和用量；不把父亲的包、信任或权限借过来。
+           * 自己的取消信号、事件和用量。
            */
           /*
            * **子任务有自己的预算**，挂在孩子自己的开始输入上（冻结只认这一份）。不给的话它花的是父亲那一
@@ -460,9 +481,12 @@ export function subagentDispatcher(deps: {
             ...(childSandbox === undefined ? {} : { sandbox: childSandbox }),
           }), ...(childBudget === undefined ? {} : { budget: childBudget }) };
           const childIdentity = await deps.rememberChild?.({ kind: request.cacheSafeFork === true ? "fork" : "subagent", session: child.ref.id });
+          const childGrants = inheritedGrants(deps.grants, effective.tools, rootRef, childRootRef);
           const childRun = await runtime.startAgentRun({
             session: child,
             ...(childIdentity === undefined ? {} : { identity: childIdentity }),
+            ...(childGrants === undefined ? {} : { grants: childGrants }),
+            ...(deps.runTool === undefined ? {} : { runTool: deps.runTool }),
             ...(childRootRef === undefined ? {} : { rootRef: childRootRef }),
             // The child is bound to its own step: it holds it, reports on it, and its attempt is recorded there.
             collaboration: { board: plan.ref.id, node: step.node },
@@ -472,7 +496,7 @@ export function subagentDispatcher(deps: {
             },
             agent: childAgent,
             ...(deps.compactor === undefined ? {} : { compactor: deps.compactor }),
-            context: childContextForSubagent({ request, rootRef, childRootRef, childSandbox: childAgent.sandbox, parentContext: deps.parentContext, compactAboveTokens: deps.compactAboveTokens, windowTokens: deps.windowTokens, continueWhenCompactionFails: deps.continueWhenCompactionFails }),
+            context: childContextForSubagent({ rootRef, childRootRef, parentContext: deps.parentContext, compactAboveTokens: deps.compactAboveTokens, windowTokens: deps.windowTokens, continueWhenCompactionFails: deps.continueWhenCompactionFails }),
           }).catch(async (error: unknown) => {
             await abandon(error);
             throw error;

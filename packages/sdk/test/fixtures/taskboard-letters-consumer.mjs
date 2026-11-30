@@ -1,6 +1,6 @@
 // P2g (docs/slices/taskboard-collaboration.md): copy into a clean consumer after installing the packed SDK; no source imports.
-// Covers restricted communication through the public entries: an agents envelope carries its place on the task graph and
-// only travels between adjacent steps; a run bound to a step sends with a place it did not choose; a handoff names steps.
+// Covers communication through the public entries: an envelope may carry its place on the task graph as a label (between
+// any two steps, and it has to hold); a run bound to a step sends with a place it did not choose; a handoff names steps.
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { createServer } from "node:http";
@@ -53,11 +53,12 @@ try {
   const place = (from, to) => ({ board: board.ref.id, from, to });
   const send = (key, extra) => runtime.delivery.send({ to: b.ref, from: a.ref, kind: "request", body: "go", idempotencyKey: key, ...extra }, 0);
 
-  // The App's own path: the place is required, and has to be a place the graph allows.
-  assert.equal(codeOf(() => send("none", {})), "DELIVERY_SCOPE_REQUIRED");
-  assert.equal(codeOf(() => send("grand", { to: c.ref, scope: place("p", "g") })), "DELIVERY_SCOPE_REFUSED");
+  // The App's own path: the place is an optional label, between any two steps; when given it has to hold.
+  send("none", {});
+  send("grand", { to: c.ref, scope: place("p", "g") });
   assert.equal(codeOf(() => send("wrong-holder", { to: c.ref, scope: place("p", "k1") })), "DELIVERY_SCOPE_REFUSED");
-  assert.equal(runtime.delivery.list({ to: b.ref }).length, 0, "refused letters were not queued");
+  assert.equal(runtime.delivery.list({ to: b.ref }).length, 1, "only the unlabelled letter reached b");
+  assert.equal(runtime.delivery.list({ to: c.ref }).length, 1, "the grandparent's letter reached c; the mislabelled one did not");
   const asked = send("down", { scope: place("p", "k1") });
   assert.deepEqual(asked.scope, place("p", "k1"));
   runtime.delivery.send({ to: a.ref, from: b.ref, kind: "reply", body: "done", idempotencyKey: "up", inReplyTo: asked.ref, scope: place("k1", "p") }, 0);
@@ -73,7 +74,7 @@ try {
   script.push(
     (response) => say(response, "unbound"),
     (response) => callTool(response, "session-send", { to: b.ref.id, kind: "notice", body: "hello", idempotencyKey: "m1" }),
-    (response) => callTool(response, "session-send", { to: "nobody-adjacent", kind: "notice", body: "psst", idempotencyKey: "m2" }),
+    (response) => callTool(response, "session-send", { to: c.ref.id, kind: "notice", body: "psst", idempotencyKey: "m2" }),
     (response) => say(response, "bound done"),
   );
   const begin = (key, extra) => runtime.startAgentRun({
@@ -98,11 +99,13 @@ try {
   assert.equal(done.type, "completed");
   assert.ok(names(requests[1]).includes("session-send"), "a bound run is offered session-send");
   assert.match(done.texts[0], /envelope .* is queued/);
-  assert.match(done.texts[1], /DELIVERY_SCOPE_REFUSED/);
+  assert.match(done.texts[1], /envelope .* is queued/);
   const hello = runtime.delivery.list({ to: b.ref }).find((one) => one.body === "hello");
   assert.deepEqual(hello.scope, place("p", "k1"));
-  assert.equal(runtime.delivery.list({ to: b.ref }).filter((one) => one.body === "psst").length, 0);
-  console.log("task board letters consumer check passed: required place, adjacency, reply direction, derived place and bound-only sending through the public entry");
+  // c holds two steps (k2 and g): the label goes to the most recently active one, not a refusal.
+  const psst = runtime.delivery.list({ to: c.ref }).find((one) => one.body === "psst");
+  assert.ok(psst.scope !== undefined && ["k2", "g"].includes(psst.scope.to));
+  console.log("task board letters consumer check passed: optional place, label accuracy, reply direction, derived place and bound-only sending through the public entry");
 } finally {
   await runtime.shutdown();
   model.closeAllConnections();

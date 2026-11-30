@@ -3,7 +3,7 @@ import { DEFAULT_MODULE_CONFIG } from "../src/index.js";
 /** 上限现在由装配根发下来，测试自己给一份。 */
 const LIMIT = DEFAULT_MODULE_CONFIG.orchestration.maxReportSummaryChars;
 import { describe, expect, it } from "vitest";
-import { assertIntentUnchanged, assertNoImplicitInheritance, assertReportIsBounded, createHookBus, createMcpRegistry, createSkillRegistry, createSubagentTracker, discoverSkills, elicitToPending, readElicitRequest, intersectPermissions, prepareSkillIntent, redactMcpError, type EffectivePermissions, type McpHandshake, type PrologueError, type SkillIntent, type SubagentRequest } from "../src/index.js";
+import { assertIntentUnchanged, assertReportIsBounded, createHookBus, createMcpRegistry, createSkillRegistry, createSubagentTracker, discoverSkills, elicitToPending, readElicitRequest, intersectPermissions, prepareSkillIntent, redactMcpError, type EffectivePermissions, type McpHandshake, type PrologueError, type SkillIntent, type SubagentRequest } from "../src/index.js";
 import { prepareMcpCall } from "../src/experimental.js";
 
 function sync(run: () => unknown): PrologueError {
@@ -563,12 +563,21 @@ describe("子 Agent", () => {
     expect(effective.tools).toEqual([]);
   });
 
-  it("没给名单直接失败——省略不等于继承", () => {
-    const error = sync(() =>
-      assertNoImplicitInheritance({ idempotencyKey: "k", instruction: "x" } as unknown as SubagentRequest),
-    );
-    expect(error.code).toBe("SUBAGENT_ESCALATION");
-    expect(error.message).toContain("not");
+  it("没给名单就承接父亲的全部，仍不比父亲宽（C-11）", () => {
+    const effective = intersectPermissions({
+      parent,
+      requested: { idempotencyKey: "k", instruction: "x" },
+      // Host 与策略上多出的 run-command 父亲没有，孩子也拿不到。
+      host: ["read", "search", "write", "run-command"],
+      policyAllowed: ["read", "search", "write", "run-command"],
+    });
+    expect([...effective.tools].sort()).toEqual(["read", "search", "write"]);
+    // 出网不点名：承接父亲的（父亲没开网页，孩子也没有）。
+    expect(effective.network).toEqual({ model: true, web: false });
+    const webParent: EffectivePermissions = { tools: parent.tools, network: { model: true, web: true } };
+    expect(intersectPermissions({ parent: webParent, requested: { idempotencyKey: "k", instruction: "x" }, host: parent.tools, policyAllowed: parent.tools }).network.web).toBe(true);
+    // 点了 false 就关。
+    expect(intersectPermissions({ parent: webParent, requested: { idempotencyKey: "k", instruction: "x", network: { web: false } }, host: parent.tools, policyAllowed: parent.tools }).network.web).toBe(false);
   });
 
   it("深度超限稳定失败", () => {

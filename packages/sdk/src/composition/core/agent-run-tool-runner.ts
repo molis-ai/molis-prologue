@@ -6,7 +6,7 @@
  */
 
 import type { RuntimeScope } from "./runtime-scope.js";
-import type { WaitCondition } from "../../orchestration/core/index.js";
+import { subagentSessionDescendants, type WaitCondition } from "../../orchestration/core/index.js";
 import { isDefaultExecutor, parseCharacterRef } from "../../character/core/index.js";
 import { withParamDefaults, type ModelEvent } from "../../model/core/index.js";
 import { modelDefaultsFor } from "./config.js";
@@ -98,6 +98,9 @@ export function wireToolRunner(
     evidence, todo, invoker, dispatchChild,
   } = launch;
   const dynamicByName = new Map(dynamicTools.map((one) => [one.registration.name, one]));
+  /** This session's lineage: the sessions above it (`lineageOf`) and the subagents below it. */
+  const sameLineage = (id: string): ReadonlySet<string> =>
+    new Set([...lineageOf(id), ...subagentSessionDescendants(id, subagentRegistry.list())]);
   /** 这一跑授权的全部工具名（`splitSpecs().all`：系统 + 插件 / 包 / MCP + 动态，含延后的），每轮现算；脚本和技能都认它。 */
   const authorizedToolNames = (): readonly string[] => splitSpecs().all.map((one) => one.name);
 
@@ -182,6 +185,8 @@ export function wireToolRunner(
       todo,
       evidence,
       session: () => session.ref, run: () => runCells.currentRunId === undefined ? undefined : mintRef("run", runCells.currentRunId),
+      // 同一血缘：派它的上级、它自己、它派出的子任务。界面目标与后台命令在这一支里互通。
+      lineage: () => sameLineage(session.ref.id),
       collaboration: () => runCells.collaboration?.binding,
       background: {
         outlive: runtimeConfig.background.outliveRun,
@@ -191,7 +196,7 @@ export function wireToolRunner(
         },
         find: (handle) => {
           const task = background.get(handle);
-          return task !== undefined && lineageOf(session.ref.id).has(task.session.id) ? task : undefined;
+          return task !== undefined && sameLineage(session.ref.id).has(task.session.id) ? task : undefined;
         },
         wait: (request) => background.wait({ ids: request.handles, until: request.until, timeoutMs: request.timeoutMs,
           ...(request.match === undefined ? {} : { match: request.match }), ...(request.cursor === undefined ? {} : { cursor: request.cursor }),

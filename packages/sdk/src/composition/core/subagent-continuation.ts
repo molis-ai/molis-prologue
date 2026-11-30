@@ -35,7 +35,7 @@ function requireRenewedRoot(runtime: Runtime, handle: SubagentHandle, renewal: R
   const ceiling = sandboxRank(handle.envelope?.sandbox ?? "read-only");
   const granted = sandboxRank(root.posture);
   const requested = sandboxRank(sandbox ?? root.posture);
-  if (root.trusted || root.workingDirectory !== "." || ceiling === undefined || granted === undefined || requested === undefined
+  if (root.workingDirectory !== "." || ceiling === undefined || granted === undefined || requested === undefined
       || granted > ceiling || requested > granted) {
     throw createPrologueError("SUBAGENT_ESCALATION", "The new workspace grant must start at its root and stay within the dispatch's sandbox ceiling.");
   }
@@ -64,16 +64,21 @@ function narrowMode(recorded: string, requested: string): boolean {
   return requested === recorded || (isReadOnlyMode(requested) && !isReadOnlyMode(recorded));
 }
 
-/** Every recorded kind must still be there; a new kind would widen the questions this attempt can ask. */
+/**
+ * Every requested kind must be one the dispatch recorded; a new kind would widen the questions this attempt can ask.
+ * None recorded means any kind was allowed, so any list narrows it.
+ */
 function narrowKinds(recorded: readonly Readonly<{ kind: string; title: string }>[] | undefined, requested: readonly Readonly<{ kind: string; title: string }>[]): boolean {
-  if (recorded === undefined) return false;
+  if (recorded === undefined) return true;
   const held = new Set(recorded.map((one) => one.kind));
   return requested.every((one) => held.has(one.kind));
 }
 
 /**
- * The new attempt's input, intersected with the dispatch envelope. Anything the dispatch did not record is refused
- * rather than silently dropped: a continuation that cannot prove it is no wider must not start.
+ * The new attempt's input, intersected with the dispatch envelope: tools, network, mode, sandbox and question kinds
+ * only narrow, and a wider ask is refused rather than silently dropped. Budget, mounts and memory may be set for the new
+ * attempt: the child's own start still clamps them (budget to the Runtime ceiling, mounts to what is enabled, memory
+ * reads to its character — a subagent never writes memory). Guardrails and the working directory stay as dispatched.
  */
 function narrowAgent(input: AgentStartInput, handle: { readonly tools?: readonly string[]; readonly envelope?: SubagentEnvelope; readonly character?: ExactRef<"character"> }): AgentStartInput {
   const envelope = handle.envelope;
@@ -83,11 +88,8 @@ function narrowAgent(input: AgentStartInput, handle: { readonly tools?: readonly
       "That subagent was dispatched before continuations recorded their permission envelope; nothing was started.",
     );
   }
-  if (input.memory !== undefined || input.mount !== undefined) {
-    throw createPrologueError("SUBAGENT_ESCALATION", "A continuation cannot add memory or mounts the dispatch did not record.");
-  }
-  if (input.guardrailNames !== undefined || input.budget !== undefined || input.workingDirectory !== undefined) {
-    throw createPrologueError("SUBAGENT_ESCALATION", "A continuation cannot set guardrails, a budget or a working directory the dispatch did not record.");
+  if (input.guardrailNames !== undefined || input.workingDirectory !== undefined) {
+    throw createPrologueError("SUBAGENT_ESCALATION", "A continuation keeps the guardrails and working directory it was dispatched with.");
   }
   if (input.characterRef !== undefined && (handle.character === undefined || input.characterRef.id !== handle.character.id || input.characterRef.revision !== handle.character.revision)) {
     throw createPrologueError("SUBAGENT_ESCALATION", "A continuation keeps the character it was dispatched with.");
@@ -118,9 +120,8 @@ function narrowAgent(input: AgentStartInput, handle: { readonly tools?: readonly
   }
   return {
     ...input,
-    // A continuation does not read memory: the recall recipe belonged to the dispatch (and its parent), not to this
-    // attempt. Turning recall off is the narrowing direction and avoids freezing recall without a consumer/scene.
-    memory: { recall: false, write: false },
+    // A subagent reads memory at most; it never writes it (same as at dispatch).
+    ...(input.memory === undefined ? {} : { memory: { ...input.memory, write: false } }),
     toolNames: [...asked],
     mode,
     network: network === undefined ? { ...envelope.network } : { model: envelope.network.model && network.model === true, web: envelope.network.web && network.web === true },

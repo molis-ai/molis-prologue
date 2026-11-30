@@ -9,14 +9,13 @@ import { createPrologueError, isPrologueError, type ExactRef } from "../../kerne
 import type { FrozenStart } from "../../agent/core/index.js";
 import type { SandboxPosture } from "../../effect-policy/core/index.js";
 import type { SystemToolAvailability } from "../../tool/core/index.js";
-import { isToolAllowed } from "../../agent/core/index.js";
 import { settleCollaborationAttempt } from "../../orchestration/core/index.js";
 /** A child holding a step reads and reports on it; the names themselves are the board tools' own. */
 import { BOARD_TOOL_NAMES } from "../../tool/core/index.js";
 import type { Runtime } from "./runtime.js";
 import {
-  assertCacheSafeForkTools,
   intersectPermissions,
+  readOnlyForkTools,
   type EffectivePermissions,
   type SubagentRequest,
 } from "../../orchestration/core/index.js";
@@ -74,77 +73,61 @@ export function childPlacement(input: {
 }
 
 /**
- * 孩子能拿到的工具：父亲的冻结名单（系统工具，父亲没有根时再加上这个 App 自己的包工具）
- * 与请求、Host、策略求交，只收窄。
+ * 孩子能拿到的工具：父亲这一跑授权的全部工具（系统、插件、场景包、动态、MCP，含延后只列名字的）与请求求交，只收窄。
+ * 请求不点名工具就承接父亲的全部；分叉只留其中只读的那些。永远不比父亲宽（C-11）。
  */
 export function childEnvelope(input: {
+  /** 父亲这一跑授权的工具名（`splitSpecs().all`），每次派出现取：接管换了角色之后孩子拿到的是新名单。 */
+  readonly parentTools: readonly string[];
+  /** 闭集那几样：只用来看本步的两件 board 工具这台 Runtime 装没装。 */
   readonly systemTools: readonly SystemToolAvailability[];
-  readonly catalogTools?: readonly { readonly name: string; readonly effectKind: string }[];
+  /** 各工具声明的副作用档，分叉按它只留 `read` 的。 */
+  readonly toolEffects: ReadonlyMap<string, string>;
   readonly frozen: FrozenStart;
-  readonly appTools: readonly string[];
-  readonly appToolEffects?: ReadonlyMap<string, string>;
   readonly request: SubagentRequest;
   readonly roleTools: readonly string[];
   readonly hasPlacement: boolean;
 }): { readonly request: SubagentRequest; readonly effective: EffectivePermissions; readonly childBoardTools: readonly string[] } {
   let request = input.request;
-  const parentTools = [
-    ...input.systemTools.filter((tool) => tool.available && isToolAllowed(input.frozen, tool.name)).map((tool) => tool.name),
-    ...input.appTools.filter((name) => isToolAllowed(input.frozen, name)),
-  ];
+  const parentTools = input.parentTools;
   /*
    * A child bound to a step gets the two board tools for **that step**, from the dispatcher, even when the App's own
    * tool list does not name them: reading its step and reporting on it is how the step comes back, and neither tool
    * touches a directory. Planning and revising stay with the dispatcher (`BOARD_TOOL_NAMES` minus these two).
    */
-  const stepBoardTools = input.hasPlacement && input.request.cacheSafeFork !== true
+  const childBoardTools = input.hasPlacement && request.cacheSafeFork !== true
     ? BOARD_TOOL_NAMES.filter((name) => name === "board-read" || name === "board-report")
       .filter((name) => input.systemTools.some((tool) => tool.name === name && tool.available))
     : [];
-  const childBoardTools = stepBoardTools;
-  if (stepBoardTools.length > 0) {
-    request = { ...request, tools: [...new Set([...request.tools, ...stepBoardTools])] as typeof request.tools };
-  }
-  const roleTools = input.roleTools.filter((name) => (parentTools as readonly string[]).includes(name));
-  if (roleTools.some((name) => !(request.tools as readonly string[]).includes(name))) {
-    request = { ...request, tools: [...new Set([...request.tools, ...roleTools])] as typeof request.tools };
+  if (request.tools !== undefined) {
+    // 点名了才需要补：本步那两件，和角色声明的（以父亲有的为限）。不点名时父亲的全部已经在里面。
+    const named = request.tools;
+    const roleTools = input.roleTools.filter((name) => parentTools.includes(name));
+    const extra = [...childBoardTools, ...roleTools].filter((name) => !named.includes(name));
+    if (extra.length > 0) request = { ...request, tools: [...named, ...extra] };
+  } else if (childBoardTools.length > 0) {
+    request = { ...request, tools: [...new Set([...parentTools, ...childBoardTools])] };
   }
   if (request.cacheSafeFork === true) {
-    const effectByName = new Map<string, string>(input.systemTools.map((tool) => [tool.name, tool.registration.effectKind]));
-    for (const tool of input.catalogTools ?? []) {
-      if (!effectByName.has(tool.name)) effectByName.set(tool.name, tool.effectKind);
-    }
-    if (input.appToolEffects !== undefined) {
-      for (const [name, effectKind] of input.appToolEffects) {
-        if (!effectByName.has(name)) effectByName.set(name, effectKind);
-      }
-    }
-    assertCacheSafeForkTools(
-      request.tools.map((name) => ({ name, effectKind: effectByName.get(name) ?? "unknown" })),
-    );
+    // 分叉只读：候选里不是 `read` 的直接不给（不报错），其余照常求交。
+    const candidates = request.tools ?? parentTools;
+    request = { ...request, tools: readOnlyForkTools(candidates.map((name) => ({ name, effectKind: input.toolEffects.get(name) ?? "unknown" }))) };
   }
-  const rawEffective = intersectPermissions({
-    parent: {
-      // 父亲的有效名单 = 本 Run **真正开着**的那些：装配了、而且没被开始输入收窄掉。不是闭集全体。
-      // 孩子自己那一步的两件 board 工具由派发者给：父名单里没有也照样进孩子的交（见上）。
-      tools: [...new Set([...parentTools, ...stepBoardTools])],
-      network: { model: input.frozen.network.model === true, web: input.frozen.network.web === true },
-    },
+  // 父亲的有效名单 = 本 Run 真正开着的那些；孩子自己那一步的两件 board 工具由派发者给（父名单里没有也照样进交）。
+  const ceiling = [...new Set([...parentTools, ...childBoardTools])];
+  const effective = intersectPermissions({
+    parent: { tools: ceiling, network: { model: input.frozen.network.model === true, web: input.frozen.network.web === true } },
     requested: request,
-    host: [
-      ...input.systemTools.filter((tool) => tool.available).map((tool) => tool.name),
-      // The App's own pack tools came through this Session's binding, which only holds when every executor is wired.
-      ...input.appTools,
-    ],
-    policyAllowed: [...input.systemTools.map((tool) => tool.name), ...input.appTools],
+    host: ceiling,
+    policyAllowed: ceiling,
   });
-  const effective: EffectivePermissions = request.cacheSafeFork === true
-    ? {
-        tools: [...rawEffective.tools].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
-        network: { model: rawEffective.network.model, web: false },
-      }
-    : rawEffective;
-  return { request, effective, childBoardTools };
+  return {
+    request,
+    effective: request.cacheSafeFork === true
+      ? { tools: [...effective.tools].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)), network: effective.network }
+      : effective,
+    childBoardTools,
+  };
 }
 
 /** 点名角色的工具名单；解析不了就当它没点（和新角色的语义一致：只收窄，不因一个坏引用整次派出失败）。 */

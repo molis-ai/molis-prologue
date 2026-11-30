@@ -547,8 +547,8 @@ describe("工作台：模型可见的编排入口", () => {
         idempotencyKey: "e1",
       }),
     );
-    // 收件人不是这一步旁边任何一步的负责人 → **发出前拒绝**（位置派生不出来，信不入队）。
-    expect(blob).toContain("DELIVERY_SCOPE_REFUSED");
+    // 收件会话不存在 → **发出前拒绝**，信不入队。
+    expect(blob).toContain("DELIVERY_RECIPIENT_INVALID");
     await driven.shutdown();
   });
 

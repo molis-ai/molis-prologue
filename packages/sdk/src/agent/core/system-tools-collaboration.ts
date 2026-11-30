@@ -143,20 +143,26 @@ function parseDispatchRequest(
   args: ToolCall["args"],
   tool: Pick<ToolContext, "text" | "exactCharacter">,
 ): Parameters<NonNullable<ToolContext["input"]["dispatchSubagent"]>>[0] {
-  // **名单必须显式给。** 省略不等于继承父亲已经批准过的集合。
-  if (!Array.isArray(args.tools)) {
-    throw createPrologueError(
-      "TOOL_ARGUMENTS_INVALID",
-      'A subagent needs an explicit "tools" list; omitting it does not inherit this run\'s tools.',
-    );
+  // 不给名单就承接这一跑授权的全部工具；给了就只收窄到这几样（多要的不给，永远不比父亲宽）。
+  if (args.tools !== undefined && !Array.isArray(args.tools)) {
+    throw createPrologueError("TOOL_ARGUMENTS_INVALID", '"tools" is a list of tool names; omit it to keep all of this run\'s tools.');
   }
+  const network = args.network;
+  if (network !== undefined && (typeof network !== "object" || network === null || Array.isArray(network))) {
+    throw createPrologueError("TOOL_ARGUMENTS_INVALID", '"network" is an object such as { "web": false }.');
+  }
+  const off = network as { readonly model?: unknown; readonly web?: unknown } | undefined;
   if (args.cacheSafeFork !== undefined && typeof args.cacheSafeFork !== "boolean") {
     throw createPrologueError("TOOL_ARGUMENTS_INVALID", '"cacheSafeFork" must be a boolean.');
   }
   return {
     idempotencyKey: tool.text(args.idempotencyKey, "idempotencyKey"),
     instruction: tool.text(args.instruction, "instruction"),
-    tools: (args.tools as unknown[]).map((name) => String(name)),
+    ...(Array.isArray(args.tools) ? { tools: (args.tools as unknown[]).map((name) => String(name)) } : {}),
+    // 出网只能关：父亲没开的这里开不了（求交在派出那一侧）。
+    ...(off === undefined || (off.model !== false && off.web !== false) ? {} : {
+      network: { ...(off.model === false ? { model: false } : {}), ...(off.web === false ? { web: false } : {}) },
+    }),
     // 让出隐含后台：让出的父亲不站着等。
     background: args.background === true || args.yield === true,
     // 点名的角色在这儿从字符串变成精确版本引用（不按名字取最新）。
@@ -369,7 +375,7 @@ export function collaborationTools(tool: ToolContext) {
                 sent.push(`envelope ${each.id} to ${one} is ${each.state}`);
                 reached += 1;
               } catch (error) {
-                // Each recipient is its own envelope: one that is not next to your step is refused alone, and said so.
+                // Each recipient is its own envelope: one whose step label does not hold is refused alone, and said so.
                 if ((error as { code?: unknown }).code !== "DELIVERY_SCOPE_REFUSED") throw error;
                 sent.push(`not sent to ${one}: ${(error as { message?: string }).message ?? "refused"}`);
               }
