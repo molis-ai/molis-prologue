@@ -36,9 +36,12 @@ import {
   historyToRequest,
   runtimePromptRecord,
   type AgentHistoryRecord,
+  type WindowPicture,
 } from "./compaction-history.js";
+import { windowPictureMediaType } from "../../tool/core/index.js";
+import { startAhead } from "./loop-concurrency.js";
 import { repeatNoticeText } from "./repeat-notice.js";
-import { mayRunCall, sentHistoryOf, type LoopScope, type TurnState, type TurnStep } from "./loop-state.js";
+import { sentHistoryOf, type LoopScope, type TurnState, type TurnStep } from "./loop-state.js";
 import type { ModelRequestObservationContext } from "./loop-contract.js";
 import type { AgentControl } from "./control.js";
 
@@ -152,30 +155,19 @@ export async function prepareModelCall(scope: LoopScope, turnState: TurnState): 
  * 回调绑在**这一轮**的 `turnState` 上——迟到的帧只会写到它所属那一轮。
  */
 function createParserEmit(scope: LoopScope, turnState: TurnState): (event: ModelEvent) => void {
-  const { input, state, budget, earlyStarts, needsReconcile, runCancelled, invokeCall } = scope;
+  const { input, state, needsReconcile, runCancelled } = scope;
   /**
    * 流里刚拼完整的一条调用，能不能现在就开跑。
    *
-   * 三条判据：**只对不改世界的那一档**（`read`）；**只对这一批的
-   * 前缀**——前面有一条没提前，后面的也不提前，顺序是合同的一部分，
-   * 一条读可能依赖前面那条写；名单、预算、取消和原路同一份判据，核不过
-   * 就不提前，留给原路照常报错。结果先攥着，流结束后按原顺序消费——
-   * 外面看到的顺序一个字不变，变的只有等待时间。
+   * 判据和流后补跑同一份（`startAhead`）：只对只读且幂等的、连着的这一批的前缀——前面有一条没提前，后面的也不
+   * 提前，顺序是合同的一部分，一条读可能依赖前面那条写；同时最多池宽那么多条；名单、预算、取消和原路同一份判据，
+   * 核不过就不提前，留给原路照常报错。流里多出这两条：登记明说不提前的不提前，人打断了也不提前。结果先攥着，
+   * 流结束后按原顺序消费——外面看到的顺序一个字不变，变的只有等待时间。
    */
   const startEarly = (call: ToolCall): void => {
-    const registration = input.work.invoker.registrationOf?.(call.name);
-    // 只有同参同果的只读才提前：提问、派活这类不改世界、却每次都是新的一件事，回复被打断就成了作废回复里做的事。
-    if (registration?.effectKind !== "read" || registration.idempotent !== true) return;
     // 登记明说不提前的不提前：它依赖「这段回复已被留下」（例如要核读到），流还没结束时这一条还没成立。
-    if (registration.startsEarly === false) return;
-    if (turnState.pending.some((one) => one.id !== call.id && !earlyStarts.has(one.id))) return;
-    if (!mayRunCall(input, turnState, call.name)) return;
-    if (runCancelled() || input.guards.control.shouldInterrupt()) return;
-    try {
-      budget.toolCallStarted();
-    } catch {
-      return;
-    }
+    if (input.work.invoker.registrationOf?.(call.name)?.startsEarly === false) return;
+    if (input.guards.control.shouldInterrupt()) return;
     /*
      * 这条调用是哪一次模型调用的回复里长出来的：此刻在飞的那次请求。
      *
@@ -183,11 +175,7 @@ function createParserEmit(scope: LoopScope, turnState: TurnState): (event: Model
      * 不许重发、不许换目标（`readRetrySignal` 的第一道闸），所以这个句柄就是之后记 `usage-recorded.callId` 的那一个。
      * 不能等 `turnState.callId`：那一格要到这次调用整个成功之后才写，提前开跑的这一刻还是空的。
      */
-    const modelCallId = state.liveHandle?.id;
-    const started = input.run.now().then((now) => invokeCall(call, now, modelCallId));
-    // 失败留到流后按原路处理；这里只是不让它变成没人接的拒绝。
-    started.catch(() => undefined);
-    earlyStarts.set(call.id, started);
+    startAhead(scope, turnState, turnState.pending.indexOf(call), 0, state.liveHandle?.id);
   };
   const parserEmit = (event: ModelEvent): void => {
     if (event.type === "completed") {
@@ -279,7 +267,7 @@ function prepareTargetRequest(
   scope: LoopScope,
   target: ModelTarget,
   history: readonly AgentHistoryRecord[],
-  images: ReadonlyMap<string, string>,
+  images: ReadonlyMap<string, WindowPicture>,
   bound: BoundAttachments,
   emit: (event: ModelEvent) => void,
   turnState: TurnState,
@@ -374,8 +362,8 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
   const parserEmit = createParserEmit(scope, turnState);
   // 旧观察收成标记只发生在这一层：历史本身、事件账都一字不改。
   const sentHistory = sentHistoryOf(history, input.guards.microCompaction);
-  /** 这一步窗口图的占位串。只服务这一次模型调用，不写进历史。 */
-  const windowPlaceholders = new Map<string, string>();
+  /** 这一步窗口图的占位串和类型。只服务这一次模型调用，不写进历史。 */
+  const windowPlaceholders = new Map<string, WindowPicture>();
   let windowSubstitutions: BoundAttachments["substitutions"] = [];
   try {
     const pictured: { callId: string; ref: NonNullable<(typeof sentHistory)[number]["imageRef"]> }[] = [];
@@ -398,13 +386,15 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
       }
       for (const [index, one] of pictured.entries()) {
         const placeholder = embedded.wire[index]?.placeholder;
-        if (placeholder === undefined || windowPlaceholders.has(one.callId)) {
+        // 图的类型是暂存时按字节认出来记在资源上的那一个；不是窗口图认得的三种之一就不发。
+        const mediaType = windowPictureMediaType(embedded.wire[index]?.mediaType);
+        if (placeholder === undefined || mediaType === undefined || windowPlaceholders.has(one.callId)) {
           throw createPrologueError(
             "RESOURCE_NOT_PUBLISHED",
             "This step's window picture could not be attached, so the turn stops without sending a picture on every step.",
           );
         }
-        windowPlaceholders.set(one.callId, placeholder);
+        windowPlaceholders.set(one.callId, { placeholder, mediaType });
       }
       windowSubstitutions = embedded.substitutions;
     }

@@ -1,6 +1,6 @@
 import {
   sniffMediaType, createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
-import { isPlainRecord, isStringArray } from "../../host/core/index.js";
+import { isPlainRecord } from "../../host/core/index.js";
 import { createResourceLifecycle, type ResourceLifecycle, type CollectReceipt, type Lease, type ResourceLife } from "./gc.js";
 import {
   createLineageGraph,
@@ -20,8 +20,13 @@ export type ResourceMediaKind = "text" | "binary" | "json";
 
 export interface ResourceDeclaration {
   readonly mediaKind: ResourceMediaKind;
-  /** 声明的总字节数。超限在**分配阶段**就失败，不等到撑爆内存。 */
-  readonly byteLength: number;
+  /**
+   * 声明的总字节数。给了就按它判：超限在**分配阶段**就失败，写满它才能发布。
+   *
+   * **可以不给**——边产出边写、事先不知道多长的那种（流式暂存）。那时每一笔
+   * 写都按单份上限 `maxBytes` 和共享总容量判，发布时按实际写了多少记长度。
+   */
+  readonly byteLength?: number;
   /** 人能看的简短说明。不是正文。 */
   readonly label: string;
 }
@@ -61,7 +66,7 @@ export interface ResourceLimits {
 export const DEFAULT_RESOURCE_LIMITS: ResourceLimits = {
   maxBytes: 8 * 1024 * 1024,
   maxChunkBytes: 64 * 1024,
-  maxOpenStages: 16,
+  maxOpenStages: 64,
   maxTotalBytes: 64 * 1024 * 1024,
 };
 
@@ -159,6 +164,11 @@ export interface HostBackedRef {
 interface ResourcePersistence {
   load(): Promise<LineageSnapshot | undefined>;
   save(state: LineageSnapshot): Promise<void>;
+  /**
+   * 读回时有一条记录用不了、被单独跳过（形状坏、成环、自己指自己）。
+   * **只说跳过了什么样的一条，不带 id**；Runtime 照常建起来。
+   */
+  onSkipped?(detail: string): void;
 }
 
 /** 落盘的血缘与保留窗口：已发布的边、原件、各自的到期时间。 */
@@ -174,25 +184,23 @@ const isResourceRef = (value: unknown): boolean =>
   typeof value.id === "string" &&
   typeof value.revision === "number";
 
-/** 读回来的血缘是不是这个形状：边的两头是资源引用，原件是 id 列表，到期表是 `{ id, atMs }`。 */
+/**
+ * 读回来的血缘是不是这个形状：三张表都是数组。
+ *
+ * **只看外形，不逐条看。** 逐条的形状在 `hydrate` 里一条一条判、坏的那一条单独跳过——
+ * 在这里判的话，一条坏边会让整张图读不回来，连带建 Runtime 失败。
+ */
 export function isLineageSnapshot(value: unknown): value is LineageSnapshot {
   return (
     isPlainRecord(value) &&
     Array.isArray(value.edges) &&
-    value.edges.every(
-      (edge) =>
-        isPlainRecord(edge) &&
-        isResourceRef(edge.child) &&
-        isResourceRef(edge.parent) &&
-        typeof edge.kind === "string",
-    ) &&
-    isStringArray(value.originals) &&
-    Array.isArray(value.expiries) &&
-    value.expiries.every(
-      (one) => isPlainRecord(one) && typeof one.id === "string" && typeof one.atMs === "number",
-    )
+    Array.isArray(value.originals) &&
+    Array.isArray(value.expiries)
   );
 }
+
+const isLineageEdge = (value: unknown): value is LineageEdge =>
+  isPlainRecord(value) && isResourceRef(value.child) && isResourceRef(value.parent) && typeof value.kind === "string";
 
 export interface ResourceStore {
   stage(declaration: ResourceDeclaration): ResourceStage;
@@ -238,7 +246,12 @@ export interface ResourceStore {
    * **硬失败，不降级**——预览冒充原件和原件顶替预览都挡。
    */
   assertUsableAs(ref: ExactRef<"resource">, as: ResourceRole): void;
-  /** 父母被撤：密钥作废、过期或删除之后，孩子不能再装成有来源。物理销毁完成才算成功。 */
+  /**
+   * 撤掉一份：密钥作废、过期或删除。物理销毁完成才算成功。
+   *
+   * 它派生出去的孩子**不跟着撤**：照样能当派生用，从孩子往上走报 `originDeleted`，
+   * 永远装不成原件。
+   */
   revoke(ref: ExactRef<"resource">): Promise<void>;
   /**
    * 这份资源在 Host 暂存里的位置和类型。**不返回字节**——
@@ -382,8 +395,17 @@ export function createResourceStore(
   const pendingParent = new Map<string, { parent: ExactRef<"resource">; kind: DerivationKind }>();
   let publishedBytes = 0;
 
+  /** 除 `except` 之外、还没发布的暂存里已经写进来的字节数。 */
+  const openStagedBytes = (except: Staged): number => {
+    let sum = 0;
+    for (const one of staged.values()) {
+      if (one !== except && !one.published) sum += one.filled;
+    }
+    return sum;
+  };
+
   const assembleBytes = (entry: Staged): Uint8Array => {
-    if (entry.filled !== entry.declaration.byteLength) {
+    if (entry.declaration.byteLength !== undefined && entry.filled !== entry.declaration.byteLength) {
       throw createPrologueError(
         "RESOURCE_DECLARATION_INVALID",
         `This resource declared ${entry.declaration.byteLength} bytes but staged ${entry.filled}.`,
@@ -398,13 +420,18 @@ export function createResourceStore(
     return bytes;
   };
 
+  /*
+   * 一份资源没了，从落盘的账上拿掉**它自己**那几笔：原件登记、它作为孩子的那条边、
+   * 保留窗口。**以它为父母的边留着**——那是孩子的来历，重启后孩子靠它照样当派生用
+   * （父母找不到，走出来是 `originDeleted`）。
+   */
   const dropFromSnapshot = (id: string): void => {
     const atOriginal = originals.indexOf(id);
     if (atOriginal >= 0) {
       originals.splice(atOriginal, 1);
     }
     for (let at = edges.length - 1; at >= 0; at -= 1) {
-      if (edges[at]?.child.id === id || edges[at]?.parent.id === id) {
+      if (edges[at]?.child.id === id) {
         edges.splice(at, 1);
       }
     }
@@ -458,17 +485,18 @@ export function createResourceStore(
     },
 
     stage(declaration: ResourceDeclaration): ResourceStage {
-      if (!Number.isInteger(declaration.byteLength) || declaration.byteLength < 0) {
+      const declared = declaration.byteLength;
+      if (declared !== undefined && (!Number.isInteger(declared) || declared < 0)) {
         throw createPrologueError("RESOURCE_DECLARATION_INVALID", "A resource needs a byte length.");
       }
-      // 超限在分配阶段就失败，而不是先收下再撑爆。
-      if (declaration.byteLength > limits.maxBytes) {
+      // 超限在分配阶段就失败，而不是先收下再撑爆。没声明长度的按写进来的判（见 `write`）。
+      if ((declared ?? 0) > limits.maxBytes) {
         throw createPrologueError(
           "RESOURCE_LIMIT_EXCEEDED",
           `A single resource may not exceed ${limits.maxBytes} bytes.`,
         );
       }
-      if (publishedBytes + declaration.byteLength > limits.maxTotalBytes) {
+      if (publishedBytes + (declared ?? 0) > limits.maxTotalBytes) {
         throw createPrologueError(
           "RESOURCE_LIMIT_EXCEEDED",
           "Publishing this resource would pass the total capacity limit.",
@@ -496,10 +524,28 @@ export function createResourceStore(
         ref,
         write(bytes: Uint8Array): void {
           assertWritable();
-          if (entry.filled + bytes.byteLength > entry.declaration.byteLength) {
+          const after = entry.filled + bytes.byteLength;
+          if (declared !== undefined && after > declared) {
             throw createPrologueError(
               "RESOURCE_LIMIT_EXCEEDED",
               "This write would exceed the declared byte length.",
+            );
+          }
+          // 流式暂存（没声明长度）：每一笔写都按单份上限和共享总容量判，不等到发布才撑爆。
+          if (declared === undefined && after > limits.maxBytes) {
+            throw createPrologueError(
+              "RESOURCE_LIMIT_EXCEEDED",
+              `A single resource may not exceed ${limits.maxBytes} bytes.`,
+            );
+          }
+          /*
+           * 总容量算上**所有还没发布的暂存已经写进来的字节**：只看已发布的话，几份同时开着的
+           * 流式暂存各自都没超，合起来却能把内存撑过 `maxTotalBytes`。
+           */
+          if (declared === undefined && publishedBytes + openStagedBytes(entry) + after > limits.maxTotalBytes) {
+            throw createPrologueError(
+              "RESOURCE_LIMIT_EXCEEDED",
+              "Publishing this resource would pass the total capacity limit.",
             );
           }
           entry.parts.push(new Uint8Array(bytes));
@@ -511,10 +557,10 @@ export function createResourceStore(
           const handle: ResourceHandle = {
             ref,
             mediaKind: entry.declaration.mediaKind,
-            byteLength: entry.declaration.byteLength,
+            byteLength: bytes.byteLength,
             label: entry.declaration.label,
             // **按字节认**，不按调用方说的。认不出就是 `undefined`。
-            mediaType: sniffMediaType(bytes.subarray(0, 16)),
+            mediaType: sniffMediaType(bytes),
           };
           installPublished(ref, handle, bytes);
           entry.published = true;
@@ -539,9 +585,9 @@ export function createResourceStore(
           const handle: ResourceHandle = {
             ref,
             mediaKind: entry.declaration.mediaKind,
-            byteLength: entry.declaration.byteLength,
+            byteLength: bytes.byteLength,
             label: entry.declaration.label,
-            mediaType: sniffMediaType(bytes.subarray(0, 16)),
+            mediaType: sniffMediaType(bytes),
           };
           entry.persisting = true;
           let settleInflight = (): void => {};
@@ -582,12 +628,12 @@ export function createResourceStore(
     },
 
     adoptHostBytes(input, readChunk, destroy): ExactRef<"resource"> {
-      if (input.byteLength > limits.maxBytes) {
-        throw createPrologueError(
-          "RESOURCE_LIMIT_EXCEEDED",
-          `A single resource may not exceed ${limits.maxBytes} bytes.`,
-        );
-      }
+      /*
+       * **不按 `maxBytes` 判。** 那一条管的是 JS 里攒着的暂存——字节在 Host 里的这一种
+       * 一个字节都不进 JS，单份多大由吸入那侧在 Host 读第一个字节之前判
+       * （`config.resource.intake.maxItemBytes`）。这里再按 `maxBytes` 判，只会把吸入的上限
+       * 悄悄压回内存暂存的上限，而且是在字节已经搬完之后才拒。共享总容量在发布时照判。
+       */
       const ref = mintRef("resource", newId());
       hostBacked.set(ref.id, {
         handle: {
@@ -765,24 +811,92 @@ export function createResourceStore(
       if (held === undefined) {
         return;
       }
-      // 顺序有讲究：**先原件再派生**。反过来 `recordDerived` 会因为
-      // 「父母不在图里」而拒掉——那是对的判断，只是喂的顺序错了。
-      for (const id of held.originals) {
+      /*
+       * **一条一条读，坏的那一条单独跳过。** 一条坏边让 `createRuntime` 整个失败的话，
+       * 用户手里所有资源都打不开了——为的只是其中一条记录。跳过的每一条报给
+       * `onSkipped`（不带 id），读完把清理过的账落一次盘。
+       */
+      let cleaned = false;
+      const skip = (detail: string): void => {
+        cleaned = true;
+        persistence?.onSkipped?.(detail);
+      };
+      const known = new Set<string>();
+      // 顺序有讲究：**先原件再派生**。`recordDerived` 要父母已经在图里。
+      for (const id of held.originals as readonly unknown[]) {
+        if (typeof id !== "string") {
+          skip("an unreadable original in the resource lineage was skipped");
+          continue;
+        }
         const ref = mintRef("resource", id);
         lineage.recordOriginal(ref);
+        known.add(id);
         if (!originals.includes(id)) {
           originals.push(id);
         }
         life.track(ref);
       }
-      for (const edge of held.edges) {
-        lineage.recordDerived(edge);
-        edges.push(edge);
-        life.track(edge.child);
+      let pending: LineageEdge[] = [];
+      for (const edge of held.edges as readonly unknown[]) {
+        if (isLineageEdge(edge)) pending.push(edge);
+        else skip("an unreadable lineage edge was skipped");
       }
-      for (const { id, atMs } of held.expiries) {
-        life.track(mintRef("resource", id), { expiresAtMs: atMs });
-        expiries.set(id, atMs);
+      const record = (edge: LineageEdge): void => {
+        try {
+          lineage.recordDerived(edge);
+        } catch {
+          skip("a lineage edge that points at itself was skipped");
+          return;
+        }
+        edges.push(edge);
+        known.add(edge.child.id);
+        life.track(edge.child);
+      };
+      // 派生的派生：父母那条边可能排在后面，所以一轮一轮记，直到记不动为止。
+      const settleEdges = (): void => {
+        for (let progressed = true; progressed; ) {
+          progressed = false;
+          const waiting: LineageEdge[] = [];
+          for (const edge of pending) {
+            if (known.has(edge.parent.id)) {
+              record(edge);
+              progressed = true;
+            } else {
+              waiting.push(edge);
+            }
+          }
+          pending = waiting;
+        }
+      };
+      settleEdges();
+      /*
+       * 父母哪儿都找不到：原件已经撤掉、回收掉（撤销时故意留下这条边），或者盘上那一份
+       * 没落全。**孩子照样当派生用**——父母记成一个已撤的空位，从孩子往上走停在那里，
+       * 报 `originDeleted`；它永远装不成原件。这不是坏记录，不报跳过。
+       */
+      const waitingChildren = new Set(pending.map((edge) => edge.child.id));
+      for (const edge of pending) {
+        if (!known.has(edge.parent.id) && !waitingChildren.has(edge.parent.id)) {
+          lineage.recordOriginal(edge.parent);
+          lineage.revoke(edge.parent);
+          known.add(edge.parent.id);
+        }
+      }
+      settleEdges();
+      // 还剩下的只可能是成环的：环里没有一条走得到头，单独跳过。
+      for (let at = 0; at < pending.length; at += 1) {
+        skip("a lineage edge in a cycle was skipped");
+      }
+      for (const one of held.expiries as readonly unknown[]) {
+        if (!isPlainRecord(one) || typeof one.id !== "string" || typeof one.atMs !== "number") {
+          skip("an unreadable resource retention window was skipped");
+          continue;
+        }
+        life.track(mintRef("resource", one.id), { expiresAtMs: one.atMs });
+        expiries.set(one.id, one.atMs);
+      }
+      if (cleaned) {
+        flush();
       }
     },
 

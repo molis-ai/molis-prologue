@@ -330,8 +330,12 @@ describe("工具观察：大正文进资源引用", () => {
     expect(observed.truncated).toBe(true);
     expect(observed.text).toContain("truncated");
     expect(observed.resourceRef).toBeDefined();
-    // 内联部分不含最后那一行——真的截了。
-    expect(observed.text).not.toContain(`line ${DEFAULT_MODULE_CONFIG.tool.observation.maxLines + 49}`);
+    // 头 + 尾：开头一半、结尾一半，中间那 50 行换成一行省略说明——真的截了，末尾那几行（报错常在这里）看得见。
+    const half = DEFAULT_MODULE_CONFIG.tool.observation.maxLines / 2;
+    expect(observed.text).toContain(`line ${half - 1}\n…(50 lines,`);
+    expect(observed.text).not.toContain(`line ${half}\n`);
+    expect(observed.text).toContain(`omitted)…\nline ${half + 50}\n`);
+    expect(observed.text).toMatch(new RegExp(`line ${DEFAULT_MODULE_CONFIG.tool.observation.maxLines + 49}\\n…\\(truncated; full output is in resource [^)]+\\)$`));
     // 完整正文按引用读得回来。
     const chunk = runtime.resources.read(observed.resourceRef!, 0);
     expect(new TextDecoder().decode(chunk.bytes)).toContain("line 0");
@@ -365,7 +369,7 @@ describe("工具观察：大正文进资源引用", () => {
 });
 
 describe("工具调用：并行与迟到", () => {
-  it("同一轮并行多个，超上限失败", async () => {
+  it("同一轮并行多个：超过池宽也全部跑完，按请求顺序交回", async () => {
     const { runtime, now } = await ready();
     const invoker = runtime.createToolInvoker();
     const requests = Array.from({ length: 3 }, () => ({ name: "read", args: { path: "a.ts" } }));
@@ -377,11 +381,10 @@ describe("工具调用：并行与迟到", () => {
     });
     expect(observed).toHaveLength(3);
 
-    const tooMany = Array.from({ length: 9 }, () => ({ name: "read", args: { path: "a.ts" } }));
-    const error = await asyncFailure(() =>
-      invoker.invokeAll({ requests: tooMany, run: async () => "ok", recheck: () => true, now }),
-    );
-    expect(error.code).toBe("TOOL_PARALLEL_LIMIT");
+    // 九个超过池宽（4）：分批跑完，不报错。
+    const many = Array.from({ length: 9 }, (_, index) => ({ name: "read", args: { path: `${String(index)}.ts` } }));
+    const all = await invoker.invokeAll({ requests: many, run: async ({ args }) => `ok ${String(args.path)}`, recheck: () => true, now });
+    expect(all.map((one) => one.text)).toEqual(many.map((one) => `ok ${one.args.path}`));
   });
 
   it("Run 结束之后迟到的观察不写进来", async () => {

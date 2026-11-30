@@ -493,7 +493,7 @@ describe("Phase B Harness Hardening Regression Suite", () => {
     );
   });
 
-  it("B2: TaskBoard rejects duplicate dependencies in addNode/rewire and prune preserves parent of active node", async () => {
+  it("B2: TaskBoard counts a duplicate dependency once in addNode (113-7 OM-O05) and prune preserves parent of active node", async () => {
     let id = 0;
     const boards = createTaskBoardStore(() => `b-${++id}`);
     const board = await boards.admit({
@@ -503,16 +503,13 @@ describe("Phase B Harness Hardening Regression Suite", () => {
         { id: "child", title: "child", dependsOn: [], parent: "parent", onFailure: "block-for-human" },
       ],
     });
-    await expectErrorCode(
-      () =>
-        boards.addNode({
-          ref: board.ref,
-          expectedVersion: board.version,
-          node: { id: "dup", title: "dup", dependsOn: ["parent", "parent"], onFailure: "block-for-human" },
-        }),
-      "TASKBOARD_PROPOSAL_INVALID",
-    );
-    await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "parent", to: "running" });
+    const added = await boards.addNode({
+      ref: board.ref,
+      expectedVersion: board.version,
+      node: { id: "dup", title: "dup", dependsOn: ["parent", "parent"], onFailure: "block-for-human" },
+    });
+    expect(added.nodes.find((n) => n.id === "dup")?.dependsOn).toEqual(["parent"]);
+    await boards.transition({ ref: board.ref, expectedVersion: added.version, nodeId: "parent", to: "running" });
     const after = await boards.transition({ ref: board.ref, expectedVersion: boards.get(board.ref).version, nodeId: "parent", to: "succeeded" });
     // Even with keepFinished=0, "parent" must stay because "child" is still active and references parent="parent".
     expect(after.nodes.some((n) => n.id === "parent")).toBe(true);

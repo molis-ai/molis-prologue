@@ -9,7 +9,135 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 /// 受保护的元数据目录闭集。必须和 JS 侧 `workspace-path.ts` 一致。
-const PROTECTED_SEGMENTS: [&str; 3] = [".git", "node_modules", ".prologue"];
+const PROTECTED_SEGMENTS: [&str; 2] = [".git", "node_modules"];
+
+/// 硬敏感名单。必须和 JS 侧 `kernel/core/hard-sensitive.ts` 的 `HARD_SENSITIVE` 一致（`C-03`）。
+const HARD_SENSITIVE: [&str; 15] = [
+    ".env",
+    ".npmrc",
+    ".netrc",
+    ".git-credentials",
+    ".pypirc",
+    ".pgpass",
+    "id_rsa",
+    "id_ed25519",
+    "id_ecdsa",
+    "id_dsa",
+    ".pem",
+    ".p12",
+    ".pfx",
+    ".aws",
+    ".ssh",
+];
+
+/// 这条路径有没有一段撞在硬敏感名单上。和 JS 侧 `hitsHardSensitive` 同一条判据：`.env.<环境>` 算、模板
+/// （`.example` / `.sample` / `.template`）不算；`.pem` 算，公认的公开证书名和名字带 `pub` 的不算。
+fn hits_hard_sensitive(parts: &[&str]) -> bool {
+    parts.iter().any(|raw| {
+        let part = raw.to_lowercase();
+        if part.starts_with(".env.") {
+            return ![".example", ".sample", ".template"]
+                .iter()
+                .any(|suffix| part.ends_with(suffix));
+        }
+        if part.ends_with(".pem") {
+            return !["cert.pem", "ca.pem", "chain.pem", "fullchain.pem"].contains(&part.as_str())
+                && !part.contains("pub");
+        }
+        HARD_SENSITIVE.iter().any(|pattern| {
+            if matches!(*pattern, ".env" | ".p12" | ".pfx") {
+                part.ends_with(pattern)
+            } else {
+                part == *pattern
+            }
+        })
+    })
+}
+
+/// Host 自己的目录（存储根：会话、检查点、租约）。**单一写主人**：不管它落在哪一份授权根里，工作区的读、写、
+/// 命令工作目录、检索都进不去，按真实路径判；授权它或它里面的目录也拒。装配时登记（[`guard_host_dir`]）。
+/// 和 Node 侧 `NodeWorkspace` 的 `hostDirs` 同一条规则。
+static HOST_DIRS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+/// 登记一个 Host 自己的目录：先建出来再取真实路径存下（建不出来就按字面存，用的时候再按真实路径比）。
+pub(crate) fn guard_host_dir(dir: PathBuf) {
+    let _ = fs::create_dir_all(&dir);
+    let dir = fs::canonicalize(&dir).unwrap_or(dir);
+    if let Ok(mut dirs) = HOST_DIRS.lock()
+        && !dirs.contains(&dir)
+    {
+        dirs.push(dir);
+    }
+}
+
+/// 比较用的路径键：最近一个存在的上级取真实路径，没建出来的那几段原样接上；在大小写不敏感的平台上整串按
+/// 小写比（macOS、Windows 上 `.Prologue/Store` 就是 `.prologue/store`；Linux 上按原样比）。
+/// 和 Node 侧 `comparableKey` 同一条规则。
+fn comparable_key(path: &Path) -> String {
+    let mut probe = path.to_path_buf();
+    let mut rest: Vec<std::ffi::OsString> = Vec::new();
+    loop {
+        if let Ok(real) = fs::canonicalize(&probe) {
+            let mut joined = real;
+            for part in rest.iter().rev() {
+                joined.push(part);
+            }
+            return fold_case(joined.to_string_lossy().into_owned());
+        }
+        let (Some(parent), Some(name)) = (probe.parent(), probe.file_name()) else {
+            let mut joined = probe.clone();
+            for part in rest.iter().rev() {
+                joined.push(part);
+            }
+            return fold_case(joined.to_string_lossy().into_owned());
+        };
+        rest.push(name.to_os_string());
+        probe = parent.to_path_buf();
+    }
+}
+
+/// 默认文件系统不区分大小写的平台（macOS、Windows）上按小写比；Linux 上按原样比。和 Node 侧同一条。
+fn fold_case(key: String) -> String {
+    if cfg!(any(target_os = "macos", target_os = "windows")) {
+        key.to_lowercase()
+    } else {
+        key
+    }
+}
+
+fn key_inside(outer: &str, inner: &str) -> bool {
+    inner == outer || inner.starts_with(&format!("{}/", outer.trim_end_matches('/')))
+}
+
+/// 这条路径落在 Host 自己的目录里吗。锁坏了说不清：朝关着的方向错。
+fn inside_host_dir(path: &Path) -> bool {
+    let Ok(dirs) = HOST_DIRS.lock() else {
+        return true;
+    };
+    let key = comparable_key(path);
+    dirs.iter()
+        .any(|dir| key_inside(&comparable_key(dir), &key))
+}
+
+/// Host 自己的目录落在这条路径里面吗（这条路径是它的上级）。只给会删、会挪、会改权限的入口用。
+fn holds_host_dir(path: &Path) -> bool {
+    let Ok(dirs) = HOST_DIRS.lock() else {
+        return true;
+    };
+    let key = comparable_key(path);
+    dirs.iter()
+        .any(|dir| key_inside(&key, &comparable_key(dir)))
+}
+
+fn assert_not_host_dir(canonical: &Path) -> Result<(), HostError> {
+    if inside_host_dir(canonical) {
+        return Err(HostError::new(
+            "ROOT_PATH_PROTECTED",
+            "That path is inside this Host's own store and is not reachable through the workspace.",
+        ));
+    }
+    Ok(())
+}
 
 const MAX_SEARCH: usize = 50;
 // A search walks at most this many files. 1024 stopped halfway through a mid-sized repository and still said "no matches".
@@ -158,6 +286,7 @@ pub fn authorize(
             "path must be a directory.",
         ));
     }
+    assert_not_host_dir(&canonical)?;
     let id = format!("root-{}", Uuid::new_v4());
     let mut map = roots
         .lock()
@@ -458,6 +587,29 @@ pub fn resolve_for_write(
     resolve_inside_for_write(&root_path(root_ref, roots)?, path)
 }
 
+/// 会删、会挪、会改权限的写（`change_path` 的两头，`rm` / `rmdir` / `chmod` 的操作数）：除了
+/// [`resolve_for_write`] 那一套，目标是 Host 自己目录的**上级**时也拒——删掉 `.prologue` 就删掉了里面整个
+/// Host 存储。和 Node 侧 `resolveForWrite(…, { removal: true })` 同一条规则。
+pub fn resolve_for_removal(
+    root_ref: &ExactRef,
+    path: &str,
+    roots: &Mutex<HashMap<String, PathBuf>>,
+) -> Result<PathBuf, HostError> {
+    resolve_inside_for_removal(&root_path(root_ref, roots)?, path)
+}
+
+/// 同 [`resolve_for_removal`]，根已经在手里（命令的路径操作数按它核）。
+pub(crate) fn resolve_inside_for_removal(root: &Path, path: &str) -> Result<PathBuf, HostError> {
+    let target = resolve_inside_for_write(root, path)?;
+    if holds_host_dir(&target) {
+        return Err(HostError::new(
+            "ROOT_PATH_PROTECTED",
+            "That path holds this Host's own store; removing or moving it through the workspace is refused.",
+        ));
+    }
+    Ok(target)
+}
+
 /// 同 [`resolve_for_write`]，根已经在手里（命令的路径操作数按它核）。
 pub(crate) fn resolve_inside_for_write(root: &Path, path: &str) -> Result<PathBuf, HostError> {
     let root = root.to_path_buf();
@@ -532,6 +684,8 @@ pub(crate) fn resolve_inside_for_write(root: &Path, path: &str) -> Result<PathBu
         ));
     }
     assert_canonical_unprotected(&root, &anchor, Access::Write)?;
+    // 按完整路径判（还没建出来的那几段原样接上）：Host 的存储目录还没建出来时，往它里面写也拒。
+    assert_not_host_dir(&joined)?;
     Ok(joined)
 }
 
@@ -552,8 +706,8 @@ enum Access {
 
 /// 路径里第一段被保护的元数据；没有就是 `None`。和 JS 侧 `protectedSegmentOf` 同一条规则。
 ///
-/// **写**：三样一律不碰。**读**另放开 `node_modules/` 里的东西和 `.git/HEAD`；
-/// `.git` 里别的（`config`、对象库）和 `.prologue/` 照旧连读也不行（`HP-17`）。
+/// **写**：两样一律不碰。**读**另放开 `node_modules/` 里的东西和 `.git/HEAD`；
+/// `.git` 里别的（`config`、对象库）照旧连读也不行（`HP-17`）。`.prologue` 是项目自己的配置（`W-02`）。
 fn protected_segment_of(parts: &[&str], access: Access) -> Option<String> {
     for (index, segment) in parts.iter().enumerate() {
         if !PROTECTED_SEGMENTS
@@ -612,10 +766,17 @@ fn assert_canonical_unprotected(
         })
         .collect();
     let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
-    match protected_segment_of(&parts, access) {
-        Some(segment) => Err(protected_error(&segment, access)),
-        None => Ok(()),
+    if let Some(segment) = protected_segment_of(&parts, access) {
+        return Err(protected_error(&segment, access));
     }
+    // 硬敏感也按真实路径再判（`C-03`）：域那一侧只看得见点名的路径，`dist/cfg` 链到 `../.env` 时它看不出来。
+    if hits_hard_sensitive(&parts) {
+        return Err(HostError::new(
+            "ROOT_PATH_PROTECTED",
+            "That path resolves to a credential file and is not reachable through the workspace.",
+        ));
+    }
+    assert_not_host_dir(canonical)
 }
 
 fn resolve_path(root: &Path, relative: &str, access: Access) -> Result<PathBuf, HostError> {
@@ -639,12 +800,14 @@ fn resolve_path(root: &Path, relative: &str, access: Access) -> Result<PathBuf, 
         Err(_) => {
             if let Some(parent) = joined.parent()
                 && let Ok(parent_canon) = fs::canonicalize(parent)
-                && !inside(root, &parent_canon)
             {
-                return Err(HostError::new(
-                    "ROOT_PATH_DENIED",
-                    "Path is outside the authorized root.",
-                ));
+                if !inside(root, &parent_canon) {
+                    return Err(HostError::new(
+                        "ROOT_PATH_DENIED",
+                        "Path is outside the authorized root.",
+                    ));
+                }
+                assert_not_host_dir(&parent_canon)?;
             }
             Err(HostError::new("ROOT_NOT_FOUND", "Path was not found."))
         }
@@ -743,6 +906,7 @@ fn walk(root: &Path, dir: &Path, mut seen: usize, visit: &mut dyn FnMut(&Path) -
         if meta.is_dir() {
             if let Ok(canonical) = fs::canonicalize(&path)
                 && inside(root, &canonical)
+                && !inside_host_dir(&canonical)
             {
                 seen = walk(root, &canonical, seen, visit);
             }

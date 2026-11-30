@@ -1,7 +1,10 @@
 import { createPrologueError } from "../../kernel/core/index.js";
 
-/** 受保护的元数据目录闭集。和 `workspace/` 的只读清单是同一件事的两端。 */
-export const PROTECTED_SEGMENTS: readonly string[] = [".git", "node_modules", ".prologue"];
+/**
+ * 受保护的元数据目录闭集。和 `workspace/` 的只读清单（`READ_ONLY_METADATA`）是同一件事的两端。
+ * `.prologue`、`.claude`、`.husky` 是项目自己的配置，不在此列（`W-02`）。
+ */
+export const PROTECTED_SEGMENTS: readonly string[] = [".git", "node_modules"];
 
 /** 这一次是读还是写。写的规则最严；读另放开两处只读的位置。 */
 export type PathAccess = "read" | "write";
@@ -9,10 +12,9 @@ export type PathAccess = "read" | "write";
 /**
  * 路径里第一段被保护的元数据；没有就是 `undefined`。
  *
- * **写**：三样一律不碰——能改它们就等于能改执行本身。
+ * **写**：两样一律不碰——能改 `.git` 就等于能改版本库本身和下一次 git 跑什么。
  * **读**另放开两处：`node_modules/` 里的东西（`.d.ts`、`package.json`，看依赖的真实签名要它），
- * 和 `.git/HEAD`（当前分支）。`.git` 里别的（`config` 可能带凭证、`objects/` 是对象库）和
- * `.prologue/` 照旧连读也不行（`HP-17`）。
+ * 和 `.git/HEAD`（当前分支）。`.git` 里别的（`config` 可能带凭证、`objects/` 是对象库）照旧连读也不行（`HP-17`）。
  */
 export function protectedSegmentOf(parts: readonly string[], access: PathAccess): string | undefined {
   for (let index = 0; index < parts.length; index += 1) {

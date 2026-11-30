@@ -163,7 +163,7 @@ describe("任务图", () => {
     expect(byId.get("edit")?.state).toBe("not-started");
   });
 
-  it("环、悬空依赖、重复边、超预算、缺失败策略——整张为零", async () => {
+  it("环、悬空依赖、重复编号、超预算、缺失败策略——整张为零", async () => {
     const boards = createTaskBoardStore(newId);
     const cases: [string, unknown][] = [
       [
@@ -178,15 +178,6 @@ describe("任务图", () => {
       [
         "dangling",
         { nodes: [{ id: "a", title: "a", dependsOn: ["ghost"], onFailure: "fail-dependents" }] },
-      ],
-      [
-        "duplicate-edge",
-        {
-          nodes: [
-            { id: "a", title: "a", dependsOn: [], onFailure: "fail-dependents" },
-            { id: "b", title: "b", dependsOn: ["a", "a"], onFailure: "fail-dependents" },
-          ],
-        },
       ],
       [
         "duplicate-id",
@@ -220,6 +211,57 @@ describe("任务图", () => {
     expect(
       (await asyncFail(() => boards.admit(big, { ...DEFAULT_BOARD_LIMITS, maxNodes: 4 }))).message,
     ).toContain("no node was written");
+  });
+
+  it("重复列的依赖只算一条：进图、加节点、改依赖都去重，不拒", async () => {
+    const boards = createTaskBoardStore(newId);
+    let board = await boards.admit({ standing: { keepFinished: 5 }, nodes: [
+      { id: "a", title: "a", dependsOn: [], onFailure: "fail-dependents" },
+      { id: "b", title: "b", dependsOn: ["a", "a"], onFailure: "fail-dependents" },
+    ] });
+    expect(board.nodes.find((node) => node.id === "b")?.dependsOn).toEqual(["a"]);
+    board = await boards.addNode({ ref: board.ref, expectedVersion: board.version, node: { id: "c", title: "c", dependsOn: ["a", "b", "a"], onFailure: "fail-dependents" } });
+    expect(board.nodes.find((node) => node.id === "c")?.dependsOn).toEqual(["a", "b"]);
+    board = await boards.rewire({ ref: board.ref, expectedVersion: board.version, nodeId: "c", dependsOn: ["b", "b"] });
+    expect(board.nodes.find((node) => node.id === "c")?.dependsOn).toEqual(["b"]);
+    // 去重之后照样按依赖开工：a 成了，b 才可开工。
+    board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "a", to: "running" });
+    board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "a", to: "succeeded" });
+    expect(board.nodes.find((node) => node.id === "b")?.state).toBe("ready");
+  });
+
+  it("加节点按这张表的上界（config.orchestration.board.maxNodes），不再写死 200", async () => {
+    // 表建时拿到的上界：App 直接调板也按它。
+    const small = createTaskBoardStore(newId, undefined, { maxNodes: 2 });
+    let board = await small.admit({ standing: { keepFinished: 1 }, nodes: [{ id: "a", title: "a", dependsOn: [], onFailure: "fail-dependents" }] });
+    board = await small.addNode({ ref: board.ref, expectedVersion: board.version, node: { id: "b", title: "b", dependsOn: [], onFailure: "fail-dependents" } });
+    const full = await asyncFail(() => small.addNode({ ref: board.ref, expectedVersion: board.version, node: { id: "c", title: "c", dependsOn: [], onFailure: "fail-dependents" } }));
+    expect(full.code).toBe("TASKBOARD_PROPOSAL_INVALID");
+    expect(full.message).toContain("at the limit of 2");
+    expect(small.get(board.ref).nodes).toHaveLength(2);
+    // 放宽到 200 以上：第 201 个照样加得上（原来 addNode 只认 DEFAULT_BOARD_LIMITS 的 200）。
+    const wide = createTaskBoardStore(newId, undefined, { maxNodes: 300 });
+    let many = await wide.admit({ standing: { keepFinished: 250 }, nodes: Array.from({ length: 200 }, (_, at) => ({ id: `n${at}`, title: "n", dependsOn: [], onFailure: "fail-dependents" as const })) });
+    many = await wide.addNode({ ref: many.ref, expectedVersion: many.version, node: { id: "n200", title: "n", dependsOn: [], onFailure: "fail-dependents" } });
+    expect(many.nodes).toHaveLength(201);
+    // 装配根把 config.orchestration.board 交给 Runtime 的板：App 直接调 runtime.boards 也按它。
+    const runtime = await createRuntime({
+      app: { appId: "workstation.test", appVersion: "1.0.0" }, host: createMemoryHost(),
+      config: { orchestration: { board: { maxNodes: 2, maxReportChars: 5 } } },
+    });
+    try {
+      let held = await runtime.boards.admit({ standing: { keepFinished: 1 }, nodes: [{ id: "a", title: "a", dependsOn: [], onFailure: "fail-dependents" }] });
+      held = await runtime.boards.addNode({ ref: held.ref, expectedVersion: held.version, node: { id: "b", title: "b", dependsOn: [], onFailure: "fail-dependents" } });
+      expect((await asyncFail(() => runtime.boards.addNode({ ref: held.ref, expectedVersion: held.version, node: { id: "c", title: "c", dependsOn: [], onFailure: "fail-dependents" } }))).message)
+        .toContain("at the limit of 2");
+      held = await runtime.boards.report({ ref: held.ref, expectedVersion: held.version, nodeId: "a", by: undefined, note: "123456789", atMs: 1 });
+      expect(held.nodes[0]?.reports[0]?.note).toBe("1234…");
+    } finally {
+      await runtime.shutdown();
+    }
+    // 单次调用带的上界盖过表上的。
+    const once = await asyncFail(() => wide.addNode({ ref: many.ref, expectedVersion: many.version, node: { id: "n201", title: "n", dependsOn: [], onFailure: "fail-dependents" }, limits: { ...DEFAULT_BOARD_LIMITS, maxNodes: 201 } }));
+    expect(once.message).toContain("at the limit of 201");
   });
 
   it("改节点要带当前版本", async () => {
@@ -778,21 +820,25 @@ describe("资料源", () => {
     expect(sources.search({ ref: source.ref, query: "login" }).hits).toHaveLength(1);
   });
 
-  it("有坏块就不切，旧的就绪版本继续服务", async () => {
+  it("PL-32：有坏块照样切（坏块隔离）；一块好的都没有才不切，旧的就绪版本继续服务", async () => {
     const { sources, source } = registered();
     sources.build({ ref: source.ref, chunks });
     expect(sources.get(source.ref).readyRevision).toBe(1);
 
-    // 第二版里有一块太大。
+    // 第二版里有一块太大：它进隔离名单，其余好块照样就绪。
     const second = sources.build({
       ref: source.ref,
       chunks: [...chunks, { id: "c3", text: "x".repeat(5000), origin: "docs/big.md" }],
     });
-    expect(second.ready).toBe(false);
+    expect(second.ready).toBe(true);
     expect(second.quarantined.map((row) => row.id)).toEqual(["c3"]);
-    // **就绪指针没动**——搜索还打第一版。
-    expect(sources.get(source.ref).readyRevision).toBe(1);
-    expect(sources.search({ ref: source.ref, query: "login" }).revision).toBe(1);
+    expect(sources.search({ ref: source.ref, query: "login" }).revision).toBe(2);
+
+    // 第三版只有坏块：**就绪指针没动**——搜索还打第二版。
+    const third = sources.build({ ref: source.ref, chunks: [{ id: "c3", text: "x".repeat(5000), origin: "docs/big.md" }] });
+    expect(third.ready).toBe(false);
+    expect(sources.get(source.ref).readyRevision).toBe(2);
+    expect(sources.search({ ref: source.ref, query: "login" }).revision).toBe(2);
   });
 
   it("取消的半成品不是就绪", async () => {

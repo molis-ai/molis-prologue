@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -82,6 +82,31 @@ describe("文件监视", () => {
     await waitFor(seen);
     expect(seen.some((one) => one.path === "a.ts")).toBe(true);
     await watch.close();
+  }, 20_000);
+
+  it("根里装着 Host 自己的存储时，存储里的变动不发（M3）", async () => {
+    const inside = join(project, ".prologue", "store");
+    mkdirSync(inside, { recursive: true });
+    const host = createNodeHost({ storageRoot: inside });
+    const runtime = await createRuntime({ app: APP, host, preset: "local-agent", network: { model: true }, posture: { sandbox: "workspace-write" } });
+    try {
+      const grant = await runtime.workspace.authorize({ path: project });
+      const seen: WorkspaceChange[] = [];
+      const watch = await runtime.workspace.watch(grant.ref, (event) => seen.push(event));
+      await settle(200);
+      writeFileSync(join(inside, "probe.txt"), "host writes\n");
+      // 大小写不敏感的盘上，变体路径写进的也是存储。
+      if (existsSync(join(project, ".PROLOGUE"))) writeFileSync(join(project, ".Prologue", "Store", "probe2.txt"), "host writes\n");
+      await settle(600);
+      writeFileSync(join(project, "a.ts"), "four\n");
+      await waitFor(seen);
+      await settle(300);
+      expect(seen.some((one) => one.path === "a.ts")).toBe(true);
+      expect(seen.filter((one) => one.path.toLowerCase().includes("store"))).toEqual([]);
+      await watch.close();
+    } finally {
+      await runtime.shutdown();
+    }
   }, 20_000);
 
   it("删掉一个文件发的是 `removed`", async () => {

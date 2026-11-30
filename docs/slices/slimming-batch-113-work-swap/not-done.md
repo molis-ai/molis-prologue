@@ -10,6 +10,9 @@
 - **分叉免任务板快路径**（`D-52` / `OM-O01` 余项）：只读分叉仍走普通派活。
 - **只活一轮的记住规则传给孩子**：`RememberedRules.boundToRun`（`remember(rule, { run })`）不随派出传给子代理。长期授权在 App 那一侧，不受影响。
 - **无角色的孩子读记忆**（`A-04` 记忆部分）：没有角色的子代理从不读记忆。
+- **任务图节点的失败策略给默认**（`OM-O05` 余项，[taskboard-schedule](./taskboard-schedule.md)）
+  - 现状：`NodeProposal.onFailure` 必填，模型工具 `board-plan` / `board-revise` 的参数表也要求它；缺了整张拒。
+  - 要做的：改模型工具参数表与 `failurePolicy()`（agent / tool 那两份文件），App 那条路要么保持必填、要么改类型为可选（会改公开类型形状）。
 
 ## 写后检查
 
@@ -17,26 +20,29 @@
   - 现状：写后检查的命令仍单独过一次审批。在那之前，App 可以给检查命令加一条 allow 规则。
   - 要做的：在 effect-policy / workspace 里定一个「App 声明的命令预先授权」的合同。
 
-## Host 合同（排进 Rust / Host 合同 1:1 那一刀）
+## Host 合同（排进 Rust / Host 合同 1:1 后续刀）
 
-- 命令型钩子的负载经 stdin 传（`HP`/#182 已知项）：现在仍走最后一个 argv。
 - MCP `refresh_token` 持久化进 Host 凭证库（`HP-13`）：现在只在进程内存里，重启要重新授权。
-- MCP 无 `rootRef` 的独立启动口、事件驱动替换 10ms 轮询、HTTP connect+idle 超时、自定义鉴权头（`HP-15` / `HP-16`）。
-- 读不到进程环境的 Host（如 Tauri WebView）上，MCP 代理变量的值检查（#177）：现在缺省名单里的代理变量在那种 Host 上一律不传。
+- MCP 无 `rootRef` 的独立启动口、HTTP connect+idle 超时、自定义鉴权头（`HP-15` / `HP-16` 余项；注：`readInteractive` 的 `waitMs` 事件驱动已落 `#197`，仅 `Mutator.readInteractive` 仍走 10 ms 退路）。
 - Tauri 去 `.no_proxy()` 与 Tauri 的 `allowedPrivateHosts`（`D-19`）：需要先做钉地址的 CONNECT。
 - HP-24 写队列按根分片、二进制安全检查点、惰性加载。
 
 ## 模型与 agent 循环
 
-- `HP-03` 模型点了不存在的工具名不杀整轮（排进 R4-01）。
-- `D-50` 余项：`cacheRead` 计价、`priceEstimator`、默认值夹紧（agent / tool 那几刀）。
+- `D-50` 余项：`cacheRead` 计价、`priceEstimator`、默认模型超时 60 秒 → 180 秒（工具超时夹紧与 180 秒上限已落 `#190`，`maxTurns` 默认 20 与护栏默认 30 秒已落 `#201`）。
 - 中途换到不支持 `reasoningEffort` 的协议仍会失败（agent 循环按目标套默认值）。
 
 ## Context
 
-- `C-03` 按窗口算的不可信数据上限、`C-05` 记忆超预算时省略而不报错（都要 agent 拼请求时配合）。
+- `C-03` 按窗口算的不可信数据上限（注：`mount.textResources` 超 2 万字自动分段已落 `#201`）、`C-05` 记忆超预算时省略而不报错（都要 agent 拼请求时配合）。
 - `C-04` 嵌套规则从根到叶叠加（统筹已定要做）；压缩出处 80 字符上限改为可配（统筹已定）。
-- 开跑入口与协议线路上认不得的 `zone` 仍拒（`C-03` 余项）。
+
+## Workspace（R4-08 之后）
+
+- **`W-04` 只在要问人时才生成完整审查快照**：现在每笔补丁 / 命令在过门前都发一份审查资源（`reviewRef` 是提案的一部分，进账、进恢复核对，App 也可能拿它给已放行的写入看差异）。改成按需生成要动副作用链的准备顺序，并和 App 对齐「放行的写入没有 `reviewRef`」。
+- **摄入跳过的文件不留痕**：`runtime.ingestSourceFrom` 跳过的文件（超过整份读上限、二进制、读不了的）不出现在 `IndexBuild.quarantined` 里。放进去要经 `sources.build`，而那里「有隔离项就不切就绪」，这一版就整个不可用了；只在交回的对象上补又和这条语义相抵。走开发期诊断（`runtime.ledgerFailures`）需要一个 Work 可见的诊断种类（`AuditKind` 新值），#199 之后不再改 Work 接口，统筹定为留待下一批接口窗口；本批保持现状。
+- **`W-07` 的检索正则放宽本刀撤回**：判据（`assertPatternIsSafe`）与原来逐字一致，单个 `?`（`https?`）、`(?:` / `(?<名>` 前缀、里外都有界的组、带分隔符的重复（`(\.\w+)+$`、`([a-z]+-)*[a-z]+`）照旧误拒。语法判据补不完——三轮下来每补一处就冒出新的漏判（`\p{` 不闭合、无 `u` 旗的 `{…}`、`[^]`、单个 `?` 与必经项重叠、分隔符与有界项相交……）。根本解法是把检索正则放进 worker 并掐时（或换线性引擎），另起一刀。旧判据自己的那条正则在「`(` 后接一长串量词字符」上是平方级的（两万字符约 0.2 秒），也一并归那一刀。
+- **`W-04` 大文件 / 二进制检查点按摘要回退**：回退审查要两端完整正文（`RewindReview.files[].current/restored.text`），Host 给不出时整次拒。按摘要回退要改这个公开形状。
 
 ## 记忆
 
@@ -47,3 +53,30 @@
 
 - **首字前的串行写**（`OM-C14` 余项）：开一次 Agent 跑，第一个字出来之前仍有几次串行写盘（开始记录、注入 / 排队消费、权限快照之外的几笔），`onSteer` 也仍逐条刷盘，没有并进模型边界那一笔。R4-20 只改了跑起来之后的过程落盘（流式文字先推、过程块追加写）。
 - **块大小与并块时机写在 session 模块里**（只有流式文字时约 8 千字一块；没并的字节追上 Run 记录、或块数到 `max(32, 已并条数 / 8)` 就并），没进 `config.session`：它们管写放大与恢复读量，不随场景变；真要配会给 `ResolvedConfig` 加字段。
+
+## 资源与资料源（R4-16）
+
+- **抽取允许空结果**（`PL-33` 余项）：一段都抽不到仍报 `SOURCE_EXTRACT_EMPTY`。改成回空正文要删这个错误码，属于 App 要跟着改的变化。
+- **跨 `original` / `derived` 复用**（`PL-24` 余项）：拿派生当原件、拿原件当派生仍报 `RESOURCE_LINEAGE_MISMATCH`。这是「只授权看预览」那道身份核对，放开要先问用户。
+- **批量发布按条部分成功**（`PL-23` 余项）：`publish()` 对已加进来的那几份仍全成或全不成；按条返回成败要改 `publish()` 的返回形状。
+- **删掉 `SOURCE_LIMIT_EXCEEDED`**：SDK 已不再抛，码留在 `PrologueErrorCode` 里，下一次允许改 App 接口时删。这是对 [AGENTS.md](../../../AGENTS.md) §6.12「零死代码」的**有意例外**：#199 之后本批不再改 App 要跟着适配的类型，删一个错误码就是那种改动。
+- **`config.source` 没接上**：装配根建资料源时没把 `config.source` 递进去，`ingestSourceFrom` 按模块缺省（单块 4000 字）建版本，一个文件整份当一块，超 4000 字的文件进隔离名单、搜不到（现在其余文件照样就绪）。要在装配根接上配置并按 `chunkText` 切块。
+
+## 工具并发与截断（R4-04）
+
+- **§6.12 零死代码的有意例外，下一接口窗口删**：`intoWaves`、`ToolRegistration.lockOn`（内置调度不再按锁波排）与错误码 `TOOL_PARALLEL_LIMIT`、`CODE_MODE_RESULT_TOO_LARGE`（不再产生）仍公开——#199 之后不改接口，这一刀只停用、没删。
+- **池宽夹紧的诊断单独起名**：现在复用 `tool-timeout-clamped`（`AuditKind` 是封闭联合，新增成员会让穷举 `switch` 编译失败）；下一接口窗口可改成 `tool-parallel-clamped`。
+
+## 界面控制与测试替身（R4-18 之外）
+
+- **模型那条路的观察问人**：`surface-observe` 在调用器里走不造 Effect 的只读路径，手里没有等人的门，规则对看这一眼说「问」时模型那边仍当场拒。要做的：只读路径给有主人的读递一道带 `awaitApproval`（等人时停表）的门，并给 `surface-observe` 登记 `subjectOf`。在 `tool/core/invoke.ts`。
+- **`createMemorySurface` 不核 `UiExpectedTarget`**：替身的 `observe` / `perform` 不拿交进来的原身份比对，也不在每次注入前调 `assertCurrent()`；真驱动有这条义务，替身比它宽。
+- **`assess()` 判不出来按收不回办**（`PL-34`「抖动不无故升级」）：README 把它列为不可配掉的一条，本刀没动，待定。
+- **JPEG / WebP 截图超界不缩**：没有解码器，仍整份失败。
+
+## 已在后续刀清掉（供换包对照）
+
+- **工具超时夹紧与两档默认**（`D-50` 部分）：已落 `#190`（`tool-timeouts.md`）。
+- **`HP-03` 模型点了不存在的工具名不杀整轮**：已落 `#195`（`agent-args.md` B10）。
+- **命令型钩子负载经 stdin 传（`PL-18`）、`readInteractive` 事件驱动 `waitMs` 替换 10 ms 轮询（`HP-15` 部分）、读不到进程环境的 Host（Tauri）上 MCP 代理变量值检查（`envWithoutUserinfo`，`#177` 余项）**：已落 `#197`（`host-contract-b.md`）。
+- **开跑入口与协议线路上认不得的 `zone` 改为忽略/规整，不再拒跑（`C-03` 余项）**：已落 `#201`（`agent-loop-defaults.md` B5）。
