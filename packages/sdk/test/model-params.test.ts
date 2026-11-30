@@ -5,7 +5,6 @@ import {
   createAdapterRegistry,
   createRuntime,
   listBuiltInProtocols,
-  MAX_REQUEST_BYTES,
   prepareWire,
   type ModelEvent,
   type ModelParams,
@@ -583,25 +582,6 @@ describe("Anthropic max_tokens 截断工具参数 JSON 护栏", () => {
 });
 
 describe("体积在发出前就核", () => {
-  it("序列化后超限则失败，不截断消息再发", () => {
-    const huge: ProtocolAdapter = {
-      protocol: "openai-compatible",
-      authScheme: "bearer",
-      supports: [...ALL_KNOBS],
-      supportsPromptCache: false,
-      extraHeaders: () => ({}),
-      buildBody: () => new Uint8Array(MAX_REQUEST_BYTES + 1),
-      createParser: () => ({ push: () => {}, close: () => {} }) as never,
-    };
-    let code: string | undefined;
-    try {
-      prepareWire(huge, { model: "m", messages: [], params: {} }, () => {});
-    } catch (error) {
-      code = (error as PrologueError).code;
-    }
-    expect(code).toBe("MODEL_REQUEST_TOO_LARGE");
-  });
-
   it("核旋钮排在组体之前——不支持时连体都不组", () => {
     let built = 0;
     const adapter: ProtocolAdapter = {

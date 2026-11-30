@@ -174,3 +174,33 @@ it("纯图片无正文的用户消息不发空 text 块（Anthropic/OpenAI 一�
     { type: "image_url", image_url: { url: "data:image/png;base64,@@img@@" } },
   ]);
 });
+
+it("缓存打开时工具表尾项挂一个断点，总数仍不超过四个；关着时一个都不挂", () => {
+  const tools = [
+    { name: "read", description: "read", parameters: { type: "object", properties: {} } },
+    { name: "write", description: "write", parameters: { type: "object", properties: {} } },
+  ];
+  const transcript = [
+    { kind: "text" as const, role: "system" as const, text: "sys" },
+    { kind: "text" as const, role: "user" as const, text: "u1" },
+    { kind: "text" as const, role: "assistant" as const, text: "a1" },
+    { kind: "text" as const, role: "user" as const, text: "u2" },
+    { kind: "text" as const, role: "assistant" as const, text: "a2" },
+    { kind: "text" as const, role: "user" as const, text: "u3" },
+  ];
+  const on = JSON.parse(new TextDecoder().decode(buildAnthropicCompatibleBody({
+    model: "m", messages: [], transcript, tools, cache: { useCache: true },
+  }))) as { tools: Record<string, unknown>[] };
+  expect(on.tools[0]).not.toHaveProperty("cache_control");
+  expect(on.tools[1]).toMatchObject({ name: "write", cache_control: { type: "ephemeral" } });
+  expect(JSON.stringify(on).split("cache_control").length - 1).toBe(4);
+  const off = new TextDecoder().decode(buildAnthropicCompatibleBody({ model: "m", messages: [], transcript, tools }));
+  expect(off).not.toContain("cache_control");
+});
+
+it("没给 maxOutputTokens 时 Anthropic 线发 max_tokens 16384", () => {
+  const body = JSON.parse(new TextDecoder().decode(buildAnthropicCompatibleBody({
+    model: "m", messages: [{ role: "user", text: "hi" }],
+  }))) as { max_tokens: number };
+  expect(body.max_tokens).toBe(16_384);
+});

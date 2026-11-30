@@ -44,7 +44,6 @@ export {
   assertParamsSupported,
   REASONING_EFFORTS,
   createAdapterRegistry,
-  MAX_REQUEST_BYTES,
   prepareWire,
 } from "../core/index.js";
 export {

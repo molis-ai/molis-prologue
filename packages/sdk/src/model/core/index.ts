@@ -24,7 +24,6 @@ export {
   assertModelEndpoint,
   assertValidMessageZone,
   createAdapterRegistry,
-  MAX_REQUEST_BYTES,
   prepareWire,
   protocolCapabilitiesOf,
   REASONING_EFFORTS,

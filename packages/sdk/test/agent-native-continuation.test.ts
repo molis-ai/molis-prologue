@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   BUILT_IN_ADAPTERS,
-  MAX_REQUEST_BYTES,
   createRuntime,
   prepareWire,
   type ModelEvent,
@@ -577,7 +576,7 @@ describe("同 Run 原生响应续接", () => {
   });
 
   it("原生签名计入实际请求体上限，不在 text/tools 之外偷塞", async () => {
-    const huge = "S".repeat(MAX_REQUEST_BYTES);
+    const huge = "S".repeat(4 * 1024 * 1024);
     const probe: MemoryHostPrepareProbe = {};
     const started = await boot({
       probe,
@@ -599,40 +598,6 @@ describe("同 Run 原生响应续接", () => {
     expect(probe.prepareCount).toBe(1);
     expect(probe.bodies ?? []).toHaveLength(1);
     await started.runtime.shutdown();
-  });
-
-  it("prepareWire 把原生签名算进请求体字节上限", () => {
-    const anthropic = BUILT_IN_ADAPTERS.find((one) => one.protocol === "anthropic-compatible");
-    expect(anthropic).toBeDefined();
-    const signature = "S".repeat(MAX_REQUEST_BYTES);
-    let code: string | undefined;
-    try {
-      prepareWire(
-        anthropic as NonNullable<typeof anthropic>,
-        {
-          model: "m",
-          messages: [{ role: "user", text: "hi" }],
-          params: {},
-          tools: [{ name: "read", description: "read", parameters: { type: "object", properties: {} } }],
-          transcript: [
-            {
-              kind: "assistant-tools",
-              text: ASSISTANT_TEXT,
-              calls: [{ id: "t1", name: "read", input: { path: "a.ts" } }],
-              native: [
-                { type: "thinking", thinking: THINKING, signature },
-                { type: "tool_use", id: "t1", name: "read", input: { path: "a.ts" } },
-              ],
-            },
-            { kind: "tool-result", callId: "t1", name: "read", text: "ok" },
-          ],
-        },
-        () => undefined,
-      );
-    } catch (error) {
-      code = (error as { code?: string }).code;
-    }
-    expect(code).toBe("MODEL_REQUEST_TOO_LARGE");
   });
 
   it("压缩按完整工具批次切：旧原生块随摘要移除，最近未压缩批次仍保留", async () => {

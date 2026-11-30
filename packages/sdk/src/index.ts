@@ -238,7 +238,6 @@ export {
   isSupportedProtocol,
   listBuiltInProtocols,
   REASONING_EFFORTS,
-  MAX_REQUEST_BYTES,
   prepareWire,
 } from "./model/api/index.js";
 export {

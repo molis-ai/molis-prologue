@@ -21,7 +21,8 @@ import { assertValidTranscriptZones, attachWireImages, providerToolSchema, textT
 
 const TEXT_ENCODER = new TextEncoder();
 const ANTHROPIC_VERSION = "2023-06-01";
-const DEFAULT_MAX_TOKENS = 4096;
+/** 调用方没给 `maxOutputTokens` 时的 `max_tokens`（Messages API 必填）。给小了长回答和大段工具参数会被截。 */
+const DEFAULT_MAX_TOKENS = 16_384;
 /** Messages API 对 `thinking.budget_tokens` 的下限（协议事实，不是业务限额）。 */
 const MIN_THINKING_BUDGET_TOKENS = 1024;
 const MAX_CACHE_BREAKPOINTS = 4;
@@ -69,11 +70,11 @@ function markMessageBreakpoint(message: AnthropicWireMessage): boolean {
 
 function applyAnthropicCacheBreakpoints(
   messages: AnthropicWireMessage[],
-  systemBreakpoints: number,
+  prefixBreakpoints: number,
 ): void {
-  // With a cached system prefix, wait until multi-message turns (`messages.length >= 2`) before adding conversation breakpoints.
-  if (systemBreakpoints > 0 && messages.length < 2) return;
-  let remaining = MAX_CACHE_BREAKPOINTS - systemBreakpoints;
+  // With a cached tools/system prefix, wait until multi-message turns (`messages.length >= 2`) before adding conversation breakpoints.
+  if (prefixBreakpoints > 0 && messages.length < 2) return;
+  let remaining = MAX_CACHE_BREAKPOINTS - prefixBreakpoints;
   if (remaining < 1) return;
   const eligible: number[] = [];
   for (let i = 0; i < messages.length; i += 1) {
@@ -166,15 +167,22 @@ export function buildAnthropicCompatibleBody(input: {
     type: "image",
     source: { type: "base64", media_type: attachment.mediaType, data: attachment.placeholder },
   }));
+  const hasTools = input.tools !== undefined && input.tools.length > 0;
+  // 工具表在缓存前缀最前面、整轮不变：缓存打开时尾项挂一个断点，占四个里的一个。
+  const toolBreakpoints = input.cache?.useCache === true && hasTools ? 1 : 0;
   if (input.cache?.useCache === true) {
-    applyAnthropicCacheBreakpoints(messages, systemBreakpoints);
+    applyAnthropicCacheBreakpoints(messages, systemBreakpoints + toolBreakpoints);
   }
-  if (input.tools !== undefined && input.tools.length > 0) {
-    payload.tools = input.tools.map((tool) => ({
+  if (input.tools !== undefined && hasTools) {
+    const tools: Record<string, unknown>[] = input.tools.map((tool) => ({
       name: tool.name,
       description: tool.description,
       input_schema: providerToolSchema(tool.parameters),
     }));
+    if (toolBreakpoints > 0) {
+      tools[tools.length - 1] = { ...tools[tools.length - 1], cache_control: { ...EPHEMERAL_CACHE } };
+    }
+    payload.tools = tools;
     if (params.toolChoice !== undefined) {
       payload.tool_choice =
         params.toolChoice === "required" ? { type: "any" } : { type: params.toolChoice };
