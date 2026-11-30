@@ -86,6 +86,33 @@ export function admitEnvelopeScope(
   }
 }
 
+/**
+ * 模型发出的信（**任何种类**，含 `inject`、`status`、`cancel-request`）走得到哪：收件会话和发件会话同一棵会话树，或同在
+ * 一张任务图上持有步骤；回信只回给原信的发件会话（撤回请求只撤自己发给对方的那封）。跟着一封信回话不绕过这一关。
+ * App 直接投递不走这里——那是受信的调用方。
+ */
+export function assertModelEnvelopeReach(
+  boards: TaskBoardStore | undefined,
+  from: ExactRef<"session">,
+  to: ExactRef<"session">,
+  sameTree: (a: string, b: string) => boolean,
+  replyTo?: Pick<Envelope, "from" | "to">,
+  kind?: string,
+): void {
+  if (replyTo !== undefined) {
+    const answers = kind === "cancel-request"
+      ? replyTo.from.id === from.id && replyTo.to.id === to.id
+      : replyTo.to.id === from.id && replyTo.from.id === to.id;
+    if (!answers) {
+      refused(kind === "cancel-request"
+        ? "Only the session that sent a request can withdraw it, and only from the session it went to"
+        : "A reply goes back to the session that sent the envelope it answers");
+    }
+  }
+  if (sameTree(from.id, to.id) || (boards !== undefined && shareBoard(boards, from, to))) return;
+  refused("That session is neither in this session tree nor on a task board with it");
+}
+
 const ENDED: readonly string[] = ["succeeded", "failed", "cancelled"];
 
 /**

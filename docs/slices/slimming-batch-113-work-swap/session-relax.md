@@ -43,4 +43,4 @@
 - `force: true` 只给人看过「文件在预览后又变了」并选了「仍然回退」的那一次用；SDK 不弹确认，确认归 App。
 - `deleteIfEmpty()` 返回 `false` 时会话原样还在；不要拿它当「清除失败」重试，要清有内容的会话仍走 `previewPurge` → `purge`。
 - `argvPrefix: true` 是宽松证据：前缀匹配可能被一次范围更窄的运行满足（如 `["test"]` 认 `test --grep one`）；要求整套通过的目标不要开。
-- 输入队列 `takeQueued`（开跑带走排队输入）仍是「有一条已被撤回或带走就整次 `STORAGE_CONFLICT`」，没有放宽：装配根在那之前已按这几条打好上下文，悄悄跳过会让模型看见一句人已撤回的话。
+- 输入队列 `takeQueued`（开跑带走排队输入）这一刀没放宽；R4-13（[composition-misc.md](composition-misc.md) B8）起，开跑途中被撤回或被别处带走的那一条这一跑不带、不进模型，开跑照常，不再 `STORAGE_CONFLICT`。

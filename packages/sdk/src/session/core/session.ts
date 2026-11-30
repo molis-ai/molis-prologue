@@ -730,8 +730,9 @@ function makeSession(
           } else if (carried.length > 0 || took !== undefined) {
             /*
              * **开始记录落下之后再带走**，带走时再核一次都还在：注入在会话记录里、排着的输入在输入记录里，
-             * 两样同一批提交。另一跑先带走了（或刚被撤回）就是 `STORAGE_CONFLICT`，撤掉这一跑的开始记录，
-             * 什么都没派出去。崩在开始记录与带走之间：盘上是一跑未结束的、输入仍排着；收口时它们留在队列里。
+             * 两样同一批提交。排着的输入在上面已按此刻的队列挑过（撤回、已被别处带走的不带），撤回也走这条写链，
+             * 两次之间变不了；注入被另一跑先带走了就是 `STORAGE_CONFLICT`，撤掉这一跑的开始记录，什么都没派出去。
+             * 崩在开始记录与带走之间：盘上是一跑未结束的、输入仍排着；收口时它们留在队列里。
              */
             try {
               const consume = carried.length > 0 ? await injectionConsumption({ store: deps.store, session: seed.id, secureBody: secureBodyFor(seed.id), carried }) : undefined;

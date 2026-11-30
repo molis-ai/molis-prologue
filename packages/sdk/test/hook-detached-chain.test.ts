@@ -280,6 +280,16 @@ describe("后台钩子出事记进审计（不改业务结果）", () => {
       expect(entry?.detail).toBe('background hook "audit-mirror" on tool-after: failed');
       expect(recorded.some((one) => one.kind === "hook-detached-failed")).toBe(true);
       expect(JSON.stringify([runtime.ledgerFailures, recorded])).not.toContain("PAYLOAD_TEXT_LEAK");
+      // The same hook failing on every call stays one record with a count, not one record per call.
+      for (let index = 0; index < 9; index += 1) {
+        await runtime.createToolInvoker().invoke({ request: { name: "t", args: {} }, run: async () => "done", recheck: () => true, now: await runtime.readClock() });
+      }
+      const hooked = () => runtime.ledgerFailures.filter((one) => one.kind === "hook-detached-failed");
+      for (let tries = 0; tries < 100 && hooked()[0]?.detail?.endsWith("(10 times)") !== true; tries += 1) await pause(5);
+      expect(hooked()).toHaveLength(1);
+      expect(hooked()[0]?.detail).toBe('background hook "audit-mirror" on tool-after: failed (10 times)');
+      // The sink hears the first one and then at 2, 4, 8 times.
+      expect(recorded.filter((one) => one.kind === "hook-detached-failed")).toHaveLength(4);
     } finally {
       await runtime.shutdown();
     }

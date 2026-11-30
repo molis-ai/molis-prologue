@@ -546,4 +546,56 @@ describe("取消一跑时通知 App 自带的执行器（不等期限）", () =>
       await runtime.shutdown();
     }
   }, 15_000);
+  it("Agent 跑：取消这一跑时正在跑的 run-command 记成 cancelled，不记成 timed-out", async () => {
+    const commandCall = { frames: [
+      "data: " + JSON.stringify({ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: "call-cmd", function: { name: "run-command", arguments: JSON.stringify({ executable: "node", argv: ["slow.mjs"] }) } }] } }] }) + "\n",
+      "data: [DONE]\n",
+    ] };
+    const inner = createMemoryHost({ network: { model: true }, script: { turns: [commandCall] }, files: { "slow.mjs": "" } });
+    let started!: () => void;
+    const running = new Promise<void>((resolve) => { started = resolve; });
+    let stop!: () => void;
+    const stopped = new Promise<void>((resolve) => { stop = resolve; });
+    // A command that runs until someone cancels it, like a real process.
+    const host = {
+      ...inner,
+      runCommand: async () => {
+        started();
+        await stopped;
+        return { exitCode: undefined, stdout: "", stderr: "", truncated: false, timedOut: false, cancelled: true };
+      },
+      cancelCommand: async () => { stop(); return true; },
+    };
+    const runtime = await createRuntime({
+      app: { appId: "prologue.harness", appVersion: "0.1.0" },
+      host,
+      preset: "local-agent",
+      network: { model: true },
+      posture: { sandbox: "workspace-write" },
+      rules: [{ source: "user", effect: "allow", match: { what: "command" } }],
+    });
+    try {
+      const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+      const root = await runtime.workspace.authorize({ path: "/project" });
+      const run = await runtime.startAgentRun({
+        session: await runtime.sessions.create(),
+        rootRef: root.ref,
+        start: { protocol: "openai-compatible", endpoint: "https://api.example.com/v1/chat/completions", model: "m", credentialRef: cred.ref,
+          messages: [{ role: "user", text: "go" }] },
+        agent: { idempotencyKey: "cancel-command", mode: "build", toolNames: ["run-command"] },
+      });
+      const events: ModelEvent[] = [];
+      const ended = new Promise<string>((resolve) => run.run.subscribe((event) => {
+        events.push(event);
+        if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") resolve(event.type);
+      }));
+      await running;
+      await run.run.cancel();
+      expect(await ended).toBe("cancelled");
+      const result = events.find((event): event is Extract<ModelEvent, { type: "tool-result" }> => event.type === "tool-result" && event.callId === "call-cmd");
+      expect(result?.text.startsWith("exit cancelled")).toBe(true);
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 15_000);
 });

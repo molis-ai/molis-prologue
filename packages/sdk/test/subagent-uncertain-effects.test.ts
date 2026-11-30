@@ -8,49 +8,89 @@ import { bound } from "./support/bound.js";
 const tool = (id: string, name: string, args: object) => ({ index: 0, id, function: { name, arguments: JSON.stringify(args) } });
 const turn = (delta: object) => ({ frames: [`data: ${JSON.stringify({ choices: [{ index: 0, delta }] })}\n`, "data: [DONE]\n"] });
 
+type Frames = ReturnType<typeof turn>;
+type ToolResult = Extract<ModelEvent, { type: "tool-result" }>;
+
+/** A parent run over a scripted Host whose every command dispatches without a reliable receipt. */
+async function uncertainTree(turns: readonly Frames[]) {
+  const inner = createMemoryHost({ script: { turns: [...turns] } });
+  let commands = 0;
+  const runtime = await createRuntime({ app: { appId: "uncertain-child", appVersion: "1.0.0" }, host: {
+    ...inner,
+    runCommand: async () => {
+      commands += 1;
+      throw createPrologueError("EFFECT_RECONCILE_REQUIRED", "The command dispatched without a reliable receipt.");
+    },
+  }, preset: "local-agent", network: { model: true }, posture: { sandbox: "workspace-write" }, rules: [
+    { source: "user", effect: "allow", match: { what: "command" } },
+    { source: "user", effect: "allow", match: { what: "tool" } },
+  ] });
+  const credential = await runtime.credentials.write({ label: "fixture", secret: { plaintext: new TextEncoder().encode("fixture") } });
+  const root = await runtime.workspace.authorize({ path: "/project" });
+  const session = await runtime.sessions.create();
+  const start = { protocol: "openai-compatible" as const, endpoint: "https://example.com/v1/chat/completions", model: "fixture", credentialRef: credential.ref, messages: [{ role: "user" as const, text: "Do once" }] };
+  const started = await runtime.startAgentRun({ ...(await bound(runtime, session)), rootRef: root.ref, start, agent: { idempotencyKey: "parent", mode: "build" } });
+  const events: ModelEvent[] = [];
+  await new Promise<void>(resolve => started.run.subscribe(event => { events.push(event); if (isTerminalEventType(event.type)) resolve(); }));
+  const result = (callId: string) => events.find((event): event is ToolResult => event.type === "tool-result" && event.callId === callId);
+  return { runtime, session, root, start, started, events, result, commands: () => commands };
+}
+
+const dispatch = (id: string, instruction: string, tools: readonly string[]) =>
+  turn({ tool_calls: [tool(id, "dispatch-subagent", { instruction, tools, idempotencyKey: id, maxTurns: 3 })] });
+const command = turn({ tool_calls: [tool("command", "run-command", { executable: "node", argv: ["check.mjs"] })] });
+
 describe("uncertain child effects", () => {
-  it("marks only the uncertain child; the parent keeps running, hears the report and starts nothing new on the session (OM-C15)", async () => {
-    const inner = createMemoryHost({ script: { turns: [
-      turn({ tool_calls: [tool("first", "dispatch-subagent", { instruction: "Execute once", tools: ["run-command"], idempotencyKey: "first", maxTurns: 2 })] }),
-      turn({ tool_calls: [tool("command", "run-command", { executable: "node", argv: ["check.mjs"] })] }),
+  it("marks only the uncertain child; the parent keeps running and hears it, but cannot dispatch the same work again under a new key (OM-C15)", async () => {
+    const t = await uncertainTree([
+      dispatch("first", "Execute once", ["run-command"]),
+      command,
+      // The model retries the same work under a new key: refused, nothing dispatched, the command does not run again.
+      dispatch("retry", "Execute once", ["run-command"]),
       turn({ content: "Parent read the child's report" }),
-    ] } });
-    let commands = 0;
-    const runtime = await createRuntime({ app: { appId: "uncertain-child", appVersion: "1.0.0" }, host: {
-      ...inner,
-      runCommand: async () => {
-        commands += 1;
-        throw createPrologueError("EFFECT_RECONCILE_REQUIRED", "The command dispatched without a reliable receipt.");
-      },
-    }, preset: "local-agent", network: { model: true }, posture: { sandbox: "workspace-write" }, rules: [
-      { source: "user", effect: "allow", match: { what: "command" } },
-      { source: "user", effect: "allow", match: { what: "tool" } },
-    ] });
+    ]);
     try {
-      const credential = await runtime.credentials.write({ label: "fixture", secret: { plaintext: new TextEncoder().encode("fixture") } });
-      const root = await runtime.workspace.authorize({ path: "/project" });
-      const session = await runtime.sessions.create();
-      const start = { protocol: "openai-compatible" as const, endpoint: "https://example.com/v1/chat/completions", model: "fixture", credentialRef: credential.ref, messages: [{ role: "user" as const, text: "Do once" }] };
-      const started = await runtime.startAgentRun({ ...(await bound(runtime, session)), rootRef: root.ref, start, agent: { idempotencyKey: "parent", mode: "build" } });
-      const events: ModelEvent[] = [];
-      await new Promise<void>(resolve => started.run.subscribe(event => { events.push(event); if (isTerminalEventType(event.type)) resolve(); }));
       // The parent is not dragged into reconciliation by its child.
-      expect(events.at(-1)).toMatchObject({ type: "completed" });
-      expect(started.control.state).not.toBe("reconcile-required");
-      expect(commands).toBe(1);
-      // The child alone is marked, and the parent model was told why it failed.
-      expect(runtime.subagents.list()).toHaveLength(1);
-      expect(runtime.subagents.list()[0]?.state).toBe("reconcile-required");
-      const dispatched = events.find((event): event is Extract<ModelEvent, { type: "tool-result" }> => event.type === "tool-result" && event.callId === "first");
-      expect(dispatched?.text).toContain("EFFECT_RECONCILE_REQUIRED");
-      const recovery = await runtime.effects.readRecovery();
+      expect(t.events.at(-1)).toMatchObject({ type: "completed" });
+      expect(t.started.control.state).not.toBe("reconcile-required");
+      expect(t.result("first")?.text).toContain("EFFECT_RECONCILE_REQUIRED");
+      expect(t.result("retry")).toMatchObject({ outcome: "failed", errorCode: "AGENT_CONTROL_INVALID" });
+      expect(t.result("retry")?.text).toContain("outcome is unknown");
+      expect(t.commands()).toBe(1);
+      // The child alone is marked.
+      expect(t.runtime.subagents.list()).toHaveLength(1);
+      expect(t.runtime.subagents.list()[0]?.state).toBe("reconcile-required");
+      const recovery = await t.runtime.effects.readRecovery();
       expect(recovery.effects.filter(effect => effect.state === "reconcile-required")).toHaveLength(1);
       // 派子 Agent 是编排壳（只读那一档）：父亲这边不另造一笔 Effect，账上只有孩子那一笔结果未知的命令。
       expect(recovery.effects.some(effect => effect.proposal.subject.what === "tool" && effect.proposal.subject.name === "dispatch-subagent")).toBe(false);
       // Unknown effect in the tree: the next run on this session still waits for reconciliation, nothing is replayed.
-      await expect(runtime.startAgentRun({ ...(await bound(runtime, session)), rootRef: root.ref, start, agent: { idempotencyKey: "new-key", mode: "build" } })).rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
-      expect(commands).toBe(1);
-    } finally { await runtime.shutdown(); }
+      await expect(t.runtime.startAgentRun({ ...(await bound(t.runtime, t.session)), rootRef: t.root.ref, start: t.start, agent: { idempotencyKey: "new-key", mode: "build" } })).rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
+      expect(t.commands()).toBe(1);
+    } finally { await t.runtime.shutdown(); }
+  });
+
+  it("a grandchild's unknown write reaches the grandparent: the middle child's report carries it and the subtree cannot be dispatched again (OM-C15)", async () => {
+    const t = await uncertainTree([
+      dispatch("middle", "Delegate the command", ["dispatch-subagent", "run-command"]),
+      dispatch("grand", "Execute once", ["run-command"]),
+      command,
+      // The middle child ends normally after hearing its child.
+      turn({ content: "Middle is done" }),
+      dispatch("again", "Delegate the command", ["dispatch-subagent", "run-command"]),
+      turn({ content: "Parent is done" }),
+    ]);
+    try {
+      expect(t.events.at(-1)).toMatchObject({ type: "completed" });
+      // The middle child completed on its own, but its subtree holds an unknown write: the grandparent hears that.
+      expect(t.result("middle")?.text).toContain("EFFECT_RECONCILE_REQUIRED");
+      expect(t.result("again")).toMatchObject({ outcome: "failed", errorCode: "AGENT_CONTROL_INVALID" });
+      expect(t.commands()).toBe(1);
+      const states = new Map(t.runtime.subagents.list().map(one => [one.key.split(".").at(-1), one.state]));
+      expect(states.get("middle")).toBe("reconcile-required");
+      expect(states.get("grand")).toBe("reconcile-required");
+      expect(states.has("again")).toBe(false);
+    } finally { await t.runtime.shutdown(); }
   });
 });
 

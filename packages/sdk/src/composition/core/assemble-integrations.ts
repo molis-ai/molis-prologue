@@ -25,7 +25,7 @@ import {
   type McpConnection,
   type McpResourcePort,
 } from "../../mcp/core/index.js";
-import { createHookBus, unavailableHookBus, type HookBus } from "../../hooks/core/index.js";
+import { createHookBus, unavailableHookBus, type DetachedHookTrouble, type HookBus } from "../../hooks/core/index.js";
 import { createUsageLedger } from "../../model/core/index.js";
 import { readAllBytes } from "../../resource/core/index.js";
 import { redactAuditEntry, type AuditEntry, type AuditExporter } from "../../observability/core/index.js";
@@ -115,6 +115,30 @@ export function assembleAudit(
 }
 
 /**
+ * 后台钩子没好好收场时记进审计（只有 id、触发点和结果码），业务结果不变。App 自带的总线自己管这件事。
+ *
+ * **按（钩子、触发点、结果）并成一条带次数的记录**：一条每次工具调用都挂的钩子不该把失败记录撑到无限长。`ledgerFailures`
+ * 里每种只留一条、次数原地更新；交给 audit sink / exporter 的是第一次和次数到 2、4、8……的那几次。
+ */
+function detachedHookTrouble(
+  ledgerFailures: AuditEntry[],
+  recordAudit: (entry: AuditEntry) => void,
+): (trouble: DetachedHookTrouble) => void {
+  const seen = new Map<string, { index: number; count: number }>();
+  return ({ id, event, outcome, code }) => {
+    const key = JSON.stringify([id, event, outcome]);
+    const held = seen.get(key);
+    const count = (held?.count ?? 0) + 1;
+    const index = held?.index ?? ledgerFailures.length;
+    const entry: AuditEntry = { seq: held === undefined ? ledgerFailures.length + 1 : ledgerFailures[index]!.seq, kind: "hook-detached-failed",
+      detail: `background hook "${id}" on ${event}: ${outcome}${count > 1 ? ` (${count} times)` : ""}`, ...(code === undefined ? {} : { code }) };
+    ledgerFailures[index] = entry;
+    seen.set(key, { index, count });
+    if ((count & (count - 1)) === 0) recordAudit(entry);
+  };
+}
+
+/**
  * 钩子总线和 MCP 的登记表与会话口。
  *
  * 钩子**一条总线，接在工具那道门上**，关掉那一槽时不回落到内置——给一条封住的总线。
@@ -156,15 +180,7 @@ export function assembleHooksAndMcp(
    */
   const hooks =
     assembly.slots["hook-transport"].state === "ready"
-      ? (slotImpl<HookBus>(assembly, input.slots, "hook-transport") ?? createHookBus({
-        // 后台钩子没好好收场：记进审计（只有 id、触发点和结果码），业务结果不变。App 自带的总线自己管这件事。
-        onDetachedTrouble: ({ id, event, outcome, code }) => {
-          const entry: AuditEntry = { seq: ledgerFailures.length + 1, kind: "hook-detached-failed",
-            detail: `background hook "${id}" on ${event}: ${outcome}`, ...(code === undefined ? {} : { code }) };
-          ledgerFailures.push(entry);
-          recordAudit(entry);
-        },
-      }))
+      ? (slotImpl<HookBus>(assembly, input.slots, "hook-transport") ?? createHookBus({ onDetachedTrouble: detachedHookTrouble(ledgerFailures, recordAudit) }))
       : unavailableHookBus(assembly.slots["hook-transport"].state);
   const skills = createSkillRegistry();
   const mcpLifecycle = createMcpLifecycle();

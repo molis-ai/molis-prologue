@@ -204,7 +204,7 @@ export function workspaceTools(tool: ToolContext) {
       const plan = await mutatorOf().preparePatch({ path, nextText });
       return applyFilePatch("edit", plan, call);
     },
-    async runCommand({ args, callId, gate, abort }: ToolCall): Promise<string> {
+    async runCommand({ args, callId, gate, abort, signal }: ToolCall): Promise<string> {
       const executable = text(args.executable, "executable");
       const argv = Array.isArray(args.argv) ? args.argv.map(String) : [];
       /*
@@ -263,7 +263,8 @@ export function workspaceTools(tool: ToolContext) {
       };
       const stop = abort?.subscribe(async () => {
         try {
-          await mutatorOf().cancelCommand(plan.commandId, "timed-out");
+          // 这一跑被取消 / 撤权时 `signal` 已掐：记成 `cancelled`；只有登记的期限到了才是 `timed-out`。
+          await mutatorOf().cancelCommand(plan.commandId, signal?.aborted === true ? "cancelled" : "timed-out");
         } catch {
           // 取消没送成，仍要等到这次执行有个真实结局。
         }

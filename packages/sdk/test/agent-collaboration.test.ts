@@ -897,3 +897,72 @@ describe("COLLAB-12 收件会话不必先在本进程打开（OM-C16）", () => 
     }
   });
 });
+
+describe("COLLAB-13 模型寄出的每一种信都过同一作用域那一关（C-11）", () => {
+  it("inject / status 发不到别的会话树；跟着一封信回话也只能回给原发件人，且同样要在作用域里；被拒的收件会话不进名单", async () => {
+    const turns: Frames[] = [];
+    const h = await harness(turns);
+    try {
+      const session = await h.runtime.sessions.create();
+      const outsider = await h.runtime.sessions.create();
+      const stranger = await h.runtime.sessions.create();
+      // The run is bound to its own step (the collaboration tools need that); neither other session is on this board or in this tree.
+      const board = await h.runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [{ id: "root", title: "root", ...NODE, assignee: session.ref }] });
+      // An App-delivered status from the outsider: nothing about it makes the outsider (or anyone else) reachable.
+      const status = h.runtime.delivery.send({ to: session.ref, from: outsider.ref, kind: "status", body: "fyi", idempotencyKey: "app-status" }, 0);
+      turns.push(
+        call("i1", "session-inject", { session: stranger.ref.id, text: "do this", idempotencyKey: "x1" }),
+        call("s1", "session-send", { to: stranger.ref.id, kind: "inject", body: "do this", idempotencyKey: "x2", inReplyTo: status.ref.id }),
+        call("s2", "session-send", { to: outsider.ref.id, kind: "status", body: "ack", idempotencyKey: "x3", inReplyTo: status.ref.id }),
+        say("done"),
+      );
+      const results: string[] = [];
+      const { run } = await h.start(session, "reach", { board: board.ref.id, node: "root" });
+      const events = await finished(run, (event) => { if (event.type === "tool-result") results.push(event.text); });
+      expect(events.at(-1)?.type, JSON.stringify([results, events.at(-1)])).toBe("completed");
+      expect(results[0]).toMatch(/DELIVERY_SCOPE_REFUSED/);
+      expect(results[1]).toMatch(/DELIVERY_SCOPE_REFUSED/);
+      expect(results[2]).toMatch(/DELIVERY_SCOPE_REFUSED/);
+      expect(h.runtime.delivery.list({ to: stranger.ref })).toHaveLength(0);
+      expect(h.runtime.delivery.list({ to: outsider.ref })).toHaveLength(0);
+    } finally {
+      await h.runtime.shutdown();
+    }
+  });
+});
+
+describe("COLLAB-14 被拒的寄信不把盘上的会话认进本进程（OM-C16 跟进）", () => {
+  it("模型寄给别的会话树里一条没打开过的会话被拒之后，它仍不是本进程认得的收件人", async () => {
+    const turns: Frames[] = [];
+    const host = createMemoryHost({ network: { model: true }, script: { turns }, files: { "src/a.ts": "a\n" } });
+    const boot = () => createRuntime({ app: APP, host, network: { model: true }, preset: "local-agent", posture: { sandbox: "workspace-write" },
+      rules: [{ source: "user", effect: "allow", match: { what: "tool" as const } }] });
+    const first = await boot();
+    const session = await first.sessions.create();
+    const stranger = await first.sessions.create();
+    const board = await first.boards.admit({ standing: { keepFinished: 5 }, nodes: [{ id: "root", title: "root", ...NODE, assignee: session.ref }] });
+    await first.shutdown();
+    const runtime = await boot();
+    try {
+      const reopened = await runtime.sessions.open(session.ref);
+      if (reopened === undefined) throw new Error("the session should reopen");
+      turns.push(call("i1", "session-inject", { session: stranger.ref.id, text: "do this", idempotencyKey: "leak" }), say("done"));
+      const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+      const { run } = await runtime.startAgentRun({
+        session: reopened,
+        start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "primary", credentialRef: cred.ref,
+          messages: [{ role: "user", text: "poke the stranger" }] },
+        agent: { idempotencyKey: "leak-run", mode: "build" },
+        collaboration: { board: board.ref.id, node: "root" },
+      });
+      const results: string[] = [];
+      await finished(run, (event) => { if (event.type === "tool-result") results.push(event.text); });
+      expect(results[0]).toMatch(/DELIVERY_SCOPE_REFUSED/);
+      // Still unknown to this process: a plain delivery to it is refused at the recipient check.
+      expect(() => runtime.delivery.send({ to: stranger.ref, from: session.ref, kind: "status", body: "x", idempotencyKey: "after-leak" }, 0))
+        .toThrow(expect.objectContaining({ code: "DELIVERY_RECIPIENT_INVALID" }));
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+});

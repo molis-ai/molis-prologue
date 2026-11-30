@@ -39,7 +39,7 @@ import {
   type SkillRegistry,
 } from "../../skill/core/index.js";
 import type { ResolvedConfig } from "./config.js";
-import { deriveEnvelopeScope } from "../../orchestration/core/index.js";
+import { assertModelEnvelopeReach, deriveEnvelopeScope } from "../../orchestration/core/index.js";
 import type { Runtime } from "./runtime.js";
 import type { InnerCallScope, SessionControlSurface, TaskBoardSurface } from "../../agent/core/index.js";
 import { createSystemToolRunner } from "../../agent/core/index.js";
@@ -65,9 +65,22 @@ export function sessionControlSurface(deps: {
   readonly sameTree: (to: string) => boolean;
 }): SessionControlSurface {
   const { knownSessions, sessionDeps, runtime, delivery, session } = deps;
-  /** 收件会话本进程里还不认得、盘上却在：先认下它，投递那一侧照旧只看认得的那一本。 */
-  const admitRecipient = async (to: string): Promise<void> => {
-    if (!knownSessions.has(to) && await deps.recipientPresent(to)) knownSessions.add(to);
+  /**
+   * 模型寄出一封信：先核走得到（同一棵会话树或同一张图，回信只回原发件人——任何种类都过这一关，C-11），再认下本进程
+   * 还没打开、盘上却在的收件会话，然后投递。投递没成就把这次认下的撤回，不让一次被拒的发送把别处的会话留在名单里。
+   */
+  const deliver = async <T>(to: string, kind: string, inReplyTo: string | undefined, send: () => T): Promise<T> => {
+    const target = mintRef("session", to);
+    const replyTo = inReplyTo === undefined ? undefined : delivery.get(mintRef("envelope", inReplyTo));
+    assertModelEnvelopeReach(deps.boards, session.ref, target, (_from, other) => deps.sameTree(other), replyTo, kind);
+    const added = !knownSessions.has(to) && await deps.recipientPresent(to);
+    if (added) knownSessions.add(to);
+    try {
+      return send();
+    } catch (error) {
+      if (added) knownSessions.delete(to);
+      throw error;
+    }
   };
   /** 同一个同步段里：核发送方的代次，再派生位置。紧挨着 `delivery.send` 调。 */
   const placed = (to: string, kind: string, inReplyTo?: string): { readonly scope?: EnvelopeScope } => {
@@ -109,9 +122,8 @@ export function sessionControlSurface(deps: {
       return child.ref.id;
     },
     async send(request) {
-      await admitRecipient(request.to);
       const nowMs = (await runtime.readClock()).wallTimeMs;
-      const envelope = delivery.send(
+      const envelope = await deliver(request.to, request.kind, request.inReplyTo, () => delivery.send(
         {
           to: mintRef("session", request.to),
           from: session.ref,
@@ -123,7 +135,7 @@ export function sessionControlSurface(deps: {
           ...placed(request.to, request.kind, request.inReplyTo),
         },
         nowMs,
-      );
+      ));
       // Kept before the model is told it was sent.
       await delivery.flush();
       return { id: envelope.ref.id, state: envelope.state };
@@ -145,9 +157,8 @@ export function sessionControlSurface(deps: {
     async inject(request) {
       // 注入**走投递**，由收件 Session 自己的写入口接进去——
       // 不直写它的事件账本。
-      await admitRecipient(request.session);
       const nowMs = (await runtime.readClock()).wallTimeMs;
-      const envelope = delivery.send(
+      const envelope = await deliver(request.session, "inject", undefined, () => delivery.send(
         {
           to: mintRef("session", request.session),
           from: session.ref,
@@ -157,7 +168,7 @@ export function sessionControlSurface(deps: {
           ...placed(request.session, "inject"),
         },
         nowMs,
-      );
+      ));
       return { id: envelope.ref.id, state: envelope.state };
     },
   };
