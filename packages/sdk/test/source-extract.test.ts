@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { createMemoryHost } from "../src/testing/api/index.js";
 import {
+  createRuntime,
   createSourceRegistry,
   DEFAULT_EXTRACT_LIMITS,
   extractFromSource,
@@ -292,6 +294,74 @@ describe("有界", () => {
     );
     expect(error.code).toBe("SOURCE_EXTRACT_FAILED");
     expect(calls).toBe(1);
+  });
+
+  it("**C-09：分段抽到一半源被清掉，后面的段一个字都不再发**", async () => {
+    const { registry, citation, ref } = await ready();
+    let calls = 0;
+    const error = await failure(() =>
+      extractFromSource({
+        registry,
+        citation,
+        prompt: "x",
+        extract: async () => {
+          calls += 1;
+          // 第一段在飞的时候，人把这个源删了。
+          if (calls === 1) await registry.purge(ref);
+          return { text: "", usage: SPENT };
+        },
+        noteUsage: () => undefined,
+        limits: { maxChars: 100, maxSourceChars: 200 },
+      }),
+    );
+    expect(error.code).toBe("SOURCE_REVISION_REVOKED");
+    expect(calls).toBe(1);
+  });
+
+  it("**预算在第一段之后耗尽：第二段不发、报预算错，已花的照样记账**", async () => {
+    const runtime = await createRuntime({
+      app: { appId: "prologue.harness", appVersion: "0.1.0" },
+      host: createMemoryHost(),
+      config: { model: { tokenBudget: 900 } },
+      extractor: async () => ({ text: "", usage: SPENT }),
+    });
+    const source = runtime.sources.register({ id: "docs", kind: "web-page", label: "the page" });
+    const receipt = await ingest({
+      registry: runtime.sources,
+      ref: source.ref,
+      items: [{ origin: "https://example.com/readme", read: async () => PAGE }],
+    });
+    const error = await failure(() =>
+      runtime.extractFromSource({
+        citation: { sourceRef: source.ref, revision: receipt.build.revision, chunkIds: receipt.build.chunks.map((one) => one.id) },
+        prompt: "最低 Node 版本",
+        limits: { maxChars: 100, maxSourceChars: 400 },
+      }),
+    );
+    expect(error.code).toBe("MODEL_BUDGET_EXCEEDED");
+    // 第一段那一次真的花了：930 个 token 记在账上，第二段没发。
+    expect(runtime.usage.spentTokens).toBe(930);
+    expect(runtime.usage.unknownCalls).toBe(0);
+    await runtime.shutdown();
+  });
+
+  it("**硬切不劈开一个字**：切口落在代理对中间时往前让一位", async () => {
+    const emoji = "😀".repeat(5);
+    const { registry, citation } = await ready(emoji);
+    const sent: string[] = [];
+    await extractFromSource({
+      registry,
+      citation,
+      prompt: "x",
+      extract: async ({ text }) => {
+        sent.push(text);
+        return { text: "y", usage: SPENT };
+      },
+      noteUsage: () => undefined,
+      limits: { maxChars: 100, maxSourceChars: 3 },
+    });
+    expect(sent.join("")).toBe(emoji);
+    expect(sent.every((one) => !/[\uD800-\uDBFF]$/.test(one) && !/^[\uDC00-\uDFFF]/.test(one))).toBe(true);
   });
 
   it("**没有提示就不是「按提示抽取」**", async () => {

@@ -1,5 +1,5 @@
 import { createPrologueError } from "../../kernel/core/index.js";
-import type { TokenCount, UsageReceipt } from "../../model/core/index.js";
+import { addCounts, type UsageReceipt } from "../../model/core/index.js";
 import type { SourceCitation, SourceRegistry } from "./source.js";
 
 /**
@@ -79,8 +79,16 @@ function windowsOf(texts: readonly string[], maxSourceChars: number): readonly s
     current = piece;
   };
   for (const text of texts) {
-    for (let at = 0; at < text.length; at += size) {
-      push(text.slice(at, at + size));
+    for (let at = 0; at < text.length; ) {
+      let end = Math.min(at + size, text.length);
+      // 硬切不劈开一个字：切口落在代理对中间就往前让一位（窗口只有 1 时没得让，整对放一段）。
+      if (end < text.length && end - at > 1 && /[\uD800-\uDBFF]/.test(text[end - 1] ?? "")) {
+        end -= 1;
+      } else if (end < text.length && end - at === 1 && /[\uD800-\uDBFF]/.test(text[at] ?? "")) {
+        end += 1;
+      }
+      push(text.slice(at, end));
+      at = end;
     }
   }
   if (current.length > 0) {
@@ -89,21 +97,20 @@ function windowsOf(texts: readonly string[], maxSourceChars: number): readonly s
   return windows;
 }
 
-/** 两次调用的用量相加。**有一边不知道，和就不知道**——不把未知当零加进去。 */
+/**
+ * 两次调用的用量相加。token 那几项用 `model/` 那一份 `addCounts`（有一边不知道，和就不知道）；
+ * 这里只多管费用（同币种、都有数才加）和 `promptIncludesCache`（两边都是才是）。
+ */
 function addUsage(a: UsageReceipt, b: UsageReceipt): UsageReceipt {
-  const count = (x: TokenCount, y: TokenCount): TokenCount =>
-    x.tokens === undefined || y.tokens === undefined || x.source === "unknown" || y.source === "unknown"
-      ? { source: "unknown", tokens: undefined }
-      : { source: x.source === "reported" && y.source === "reported" ? "reported" : "estimated", tokens: x.tokens + y.tokens };
   const sameCurrency =
     a.cost.amount !== undefined && b.cost.amount !== undefined && a.cost.currency === b.cost.currency &&
     a.cost.source !== "unknown" && b.cost.source !== "unknown";
   const promptIncludesCache = a.promptIncludesCache === true && b.promptIncludesCache === true;
   return {
-    input: count(a.input, b.input),
-    output: count(a.output, b.output),
-    cacheRead: count(a.cacheRead, b.cacheRead),
-    cacheWrite: count(a.cacheWrite, b.cacheWrite),
+    input: addCounts(a.input, b.input),
+    output: addCounts(a.output, b.output),
+    cacheRead: addCounts(a.cacheRead, b.cacheRead),
+    cacheWrite: addCounts(a.cacheWrite, b.cacheWrite),
     cost: sameCurrency
       ? {
           source: a.cost.source === "reported" && b.cost.source === "reported" ? "reported" : "estimated",
@@ -132,6 +139,12 @@ export async function extractFromSource(input: {
   readonly limits?: ExtractLimits;
   /** 每一段喂模型之前问一次。**一次调用发出去就不切断。** */
   readonly cancelled?: () => boolean;
+  /**
+   * 每一段喂模型之前调一次，抛出来就停在这里、后面的段不发（已经花掉的照样记了账）。
+   * 装配根接的是用量预算（`usage.assertCanDispatch()`）：分段抽是好几次调用，预算耗尽
+   * 不能等全部发完才知道。
+   */
+  readonly beforeWindow?: () => void;
 }): Promise<Extraction> {
   const limits = input.limits ?? DEFAULT_EXTRACT_LIMITS;
   /*
@@ -193,6 +206,12 @@ export async function extractFromSource(input: {
     if (input.cancelled?.() === true) {
       throw createPrologueError("SOURCE_EXTRACT_FAILED", "That extraction was cancelled.");
     }
+    /*
+     * **每一段发出前都再核一次引用。** 上一段在飞的时候源可能被撤、被清掉了——撤权之后
+     * 一个字都不该再送出去，不能因为「这次抽取开始时它还在」就把后面几段照发。
+     */
+    input.registry.assertCitationUsable(input.citation);
+    input.beforeWindow?.();
     const answered = await input.extract({ prompt: input.prompt, text });
     /*
      * **花销先记。**

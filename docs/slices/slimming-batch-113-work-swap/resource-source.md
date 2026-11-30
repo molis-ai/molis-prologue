@@ -18,16 +18,18 @@
 10. **块数超界截断（PL-32）**：`sources.build` 超 `maxChunks` 不再报 `SOURCE_INGEST_DENIED`，`ingest` 不再报 `SOURCE_LIMIT_EXCEEDED`；只收前面那么多，回执与 `build` 带 `truncated: true`，`ingest` 装满后不再读后面的条目。
 11. **长网页照样索引（PL-32）**：`ingestWebPage` 抓回的页被截断时不再进隔离名单，前面那一截照样建版本，回执与 `build` 带 `truncated: true`。
 12. **直接真删（PL-32）**：`sources.purge(ref)` 对没撤过的源不再报 `SOURCE_NOT_FOUND`（"revoke it first"），先撤再清；撤的那一刻起引用在出网前报 `SOURCE_REVISION_REVOKED`。
-13. **资料源搜索（PL-32）**：查询按空白分词，按命中词的比例打分（0–1）、按分排序（同分保持原顺序）；原来要整句连着出现才算命中、分数恒为 1。单个词的查询结果不变。`limit` 夹紧：`NaN` 按缺省 10、小于 1 按 1、小数取整、`Infinity` 即全部（原来给 0 会回空页、游标原地不动）。
-14. **按提示抽取（PL-33）**：抽出来超过 `maxChars` 截到上限并带 `truncated: true`，不再报 `SOURCE_EXTRACT_FAILED`；原文超过 `maxSourceChars` 按块边界分段、每段各调一次抽取器、各记一次账，非空答案按原文顺序用空行接起来，`usage` 是各段之和（有一段不知道就是不知道），不再报 `SOURCE_EXTRACT_FAILED`。取消在每段发出之前问。只点了后面几块的引用现在取得到那几块（原来按块数取最前面那几块，常报 "names no chunks"）。一段都抽不到仍报 `SOURCE_EXTRACT_EMPTY`。
+13. **资料源搜索（PL-32）**：查询按空白分词，按命中词的比例打分（0–1）、按分排序（同分保持原顺序）；原来要整句连着出现才算命中、分数恒为 1。单个词的查询结果不变；查询首尾空白修剪掉，空的或纯空白的查询命中全部块（原来纯空白只命中含同样空白的块）。`limit` 夹紧：`NaN` 按缺省 10、小于 1 按 1、小数取整、`Infinity` 即全部（原来给 0 会回空页、游标原地不动）。
+14. **按提示抽取（PL-33）**：抽出来超过 `maxChars` 截到上限并带 `truncated: true`，不再报 `SOURCE_EXTRACT_FAILED`；原文超过 `maxSourceChars` 按块边界分段、每段各调一次抽取器、各记一次账，非空答案按原文顺序用空行接起来，`usage` 是各段之和（有一段不知道就是不知道），不再报 `SOURCE_EXTRACT_FAILED`。取消在每段发出之前问；每段发出前都再核一次引用，中途被撤 / 清掉的源后面的段不发、报 `SOURCE_REVISION_REVOKED`；`runtime.extractFromSource` 每段发出前还问一次用量预算（`config.model.tokenBudget`），耗尽即停、报 `MODEL_BUDGET_EXCEEDED`，已花的照样记账。段数不设写死的上限。只点了后面几块的引用现在取得到那几块（原来按块数取最前面那几块，常报 "names no chunks"）。一段都抽不到仍报 `SOURCE_EXTRACT_EMPTY`。
 15. **网页搜索条数夹紧（PL-33）**：`webSearch.search` / 模型的 `web-search` 工具给的 `limit` 超过这家 `maxPerCall` 时夹到上限照常搜（发出去的就是夹过的数），小数取整、小于 1 按 1，不再报 `SOURCE_SEARCH_INVALID`。`assertWebSearchLimit` 回的是夹过的数、不再抛。空查询仍报 `SOURCE_SEARCH_INVALID`、出网为零。
 16. **Tavily 缺网址的结果跳过（PL-33）**：一条没有 `url`（或不是对象）的结果跳过，别的照常交回；原来整次报 `SOURCE_SEARCH_FAILED`。
+17. **Node Host 吸入不读到 EOF**：签发只读到 fstat 报的长度，暂存最多读到签发长度再多一个字节；签发之后被灌大的文件在暂存时照旧报 `RESOURCE_INTAKE_DENIED`，但不再先把整份搬进暂存。
 
 ## C. 新增
 
 - `LineageWalk.originDeleted?: boolean`：链断在上游一份已经没了的资源上。
 - `ResourceDeclaration.byteLength` 改为可选：不给就是流式暂存，每一笔写按 `maxBytes` 与总容量判（总容量算上已发布的和所有还没发布的暂存已写进来的字节，几份同时开着的流式暂存合起来也不能超），发布按实际长度记。
 - `IndexBuild.truncated?: boolean`、`IngestReceipt.truncated?: boolean`、`Extraction.truncated?: boolean`。
+- `extractFromSource` 入参 `beforeWindow?: () => void`：每段发出前调一次，抛出即停（`runtime.extractFromSource` 已接用量预算，App 不用自己传）。
 - `WebSearchAdapter.method?: "POST" | "GET"`、`WebSearchBody.query?: Record<string, string>`：只认 GET 的搜索服务声明 `method: "GET"`，查询参数放 `query`（按 URL 解析后追加进 `endpoint` 的查询串，地址带 `#…` 片段也不丢），请求不带体、不带 `content-type`。
 
 ## D. 注意事项

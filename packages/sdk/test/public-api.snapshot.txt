@@ -13310,6 +13310,7 @@ export declare function extractFromSource(input: {
     readonly noteUsage: (receipt: UsageReceipt) => void;
     readonly limits?: ExtractLimits;
     readonly cancelled?: () => boolean;
+    readonly beforeWindow?: () => void;
 }): Promise<Extraction>;
 
 source/core/extract.d.ts :: Extraction
