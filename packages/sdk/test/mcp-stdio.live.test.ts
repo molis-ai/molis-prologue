@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createNodeHost } from "../src/node.js";
 import { createRuntime, openMcpStdio, type McpProcessPort, type PrologueError, type Runtime, type StdioServerSpec } from "../src/index.js";
 import { callOverStdio } from "../src/experimental.js";
+import { mcpRefused } from "../src/mcp/core/index.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SERVER = join(HERE, "fixtures", "mcp-server.mjs");
@@ -228,15 +229,19 @@ describe("真的连上一个 stdio MCP 服务", () => {
     }
   }, 30_000);
 
-  it("**对方拒了是失败，而且它写不了我们的错误文本**", async () => {
+  it("**对方拒了是失败**：它那句话脱敏后跟在我们自己的话后面", async () => {
     const { runtime, port, rootRef } = await ready();
     const session = await open(port, rootRef);
     try {
       const failed = await failure(() => callOverStdio(session, "boom", {}));
       expect(failed.code).toBe("MCP_CALL_FAILED");
-      // 对方那句 "it exploded" 是**数据**，不原样当我们的消息。
-      expect(failed.safeMessage).not.toContain("it exploded");
-      expect(failed.safeMessage).toContain("-32000");
+      // 对方那句 "it exploded" 是**数据**：跟在我们的话后面，不冒充我们的消息。
+      expect(failed.safeMessage).toMatch(/^That MCP server refused tools\/call \(code -32000\): it exploded/);
+      // 带路径、密钥、堆栈的那种照样脱掉。
+      const noisy = mcpRefused("tools/call", -1, "failed in /Users/someone/app with sk-abcdefghijkl\n    at run (x.js:1)");
+      expect(noisy.safeMessage).not.toContain("/Users/");
+      expect(noisy.safeMessage).not.toContain("sk-abcdefghijkl");
+      expect(noisy.safeMessage).not.toContain("at run");
     } finally {
       await session.close();
       await runtime.shutdown();

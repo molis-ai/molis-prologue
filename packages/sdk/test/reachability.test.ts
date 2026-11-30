@@ -185,6 +185,6 @@ describe("引擎该叫的东西，装配层真的叫得到", () => {
     const invoke = readFileSync(join(SRC, "mcp/core/invoke.ts"), "utf8");
     expect(invoke).not.toContain("elicitationToPending");
     const elicit = readFileSync(join(SRC, "mcp/core/elicit.ts"), "utf8");
-    expect(elicit).toContain("redactMcpError");
+    expect(elicit).toContain("redactMcpText");
   });
 });

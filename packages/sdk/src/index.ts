@@ -626,6 +626,7 @@ export type {
   McpConnectionInput,
   McpHandshake,
   McpHealth,
+  McpListName,
   McpOutboundRequest,
   McpRegistry,
   McpRequestGuard,
@@ -1088,6 +1089,7 @@ export type {
   McpLiveSession,
   McpProcessPort,
   McpRequestControl,
+  McpStdioDiagnostic,
   McpStdioSession,
   StdioServerSpec,
 } from "./mcp/api/index.js";
@@ -1130,13 +1132,14 @@ export {
   type ResourceSink,
 } from "./mcp/api/index.js";
 export {
-  ELICIT_LIMITS,
   elicitReplyFrom,
   elicitResponse,
   elicitToPending,
   isElicitRequest,
   readElicitRequest,
   type ElicitField,
+  type ElicitPendingQuestion,
+  type ElicitPick,
   type ElicitReply,
   type ElicitRequest,
 } from "./mcp/api/index.js";

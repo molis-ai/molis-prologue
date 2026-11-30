@@ -1,5 +1,6 @@
 import { createPrologueError, redactPublicText } from "../../kernel/core/index.js";
 import type { McpToolSpec } from "./connection.js";
+import { redactMcpError } from "./invoke.js";
 import {
   callToolRequest,
   readToolResult,
@@ -373,26 +374,55 @@ export function createMcpLifecycle(): McpLifecycle {
       await Promise.all([...ids].map((id) => this.close(id)));
     },
 
-    async callTool(input): Promise<string> {
-      // 参数原样透传：对方的 schema 由对方判，本地不再复验一遍。
-      const session = this.sessionOf(input.connection);
-      const held = readToolResult(
-        await session.request(
-          (id) => callToolRequest(id, input.tool, input.args),
-          {
-            ...(input.signal === undefined ? {} : { signal: input.signal }),
-            ...(input.abort === undefined ? {} : { abort: input.abort }),
-          },
-        ),
-      );
-      if (held.isError) {
-        throw createPrologueError("MCP_CALL_FAILED", `That MCP tool reported a failure: ${redactPublicText(held.text)}`);
+    callTool(input): Promise<string> {
+      let session: McpLiveSession;
+      try {
+        session = this.sessionOf(input.connection);
+      } catch (error) {
+        return Promise.reject(error);
       }
-      return held.dropped > 0
-        ? `${held.text}\n(${held.dropped} non-text block(s) were not read)`
-        : held.text;
+      // 不再包一层 async：工具期限那一侧按「先到的那个失败」认未知结果，多绕几拍就会被期限抢先。
+      return callToolOn(session, input.tool, input.args, {
+        ...(input.signal === undefined ? {} : { signal: input.signal }),
+        ...(input.abort === undefined ? {} : { abort: input.abort }),
+      });
     },
   };
+}
+
+/**
+ * 经一条活会话发一次 `tools/call`，结果读成一段文字。stdio、HTTP、生命周期主人都走这一份。
+ *
+ * 参数原样透传：对方的 schema 由对方判，本地不再复验一遍。派出去没拿到结果时**一律进对账、
+ * 不自动重放**；只有 App 对这台服务器打开了 `trustReadOnlyHint`、对方又把这件标成只读时
+ * （快照里才有 `readOnly`），照普通失败或取消报，可以重试。
+ */
+export async function callToolOn(
+  session: Pick<McpLiveSession, "request" | "tools">,
+  name: string,
+  args: Readonly<Record<string, unknown>>,
+  control?: McpRequestControl,
+): Promise<string> {
+  let reply: Readonly<Record<string, unknown>>;
+  try {
+    reply = await session.request((id) => callToolRequest(id, name, args), control);
+  } catch (error) {
+    const readOnly = session.tools.some((one) => one.name === name && one.readOnly === true);
+    if (readOnly && (error as { code?: unknown } | undefined)?.code === "EFFECT_RECONCILE_REQUIRED") {
+      throw mcpControlAborted(control)
+        ? cancelledAfterSend("tools/call", true)
+        : unknownMcpResult("tools/call", undefined, true);
+    }
+    throw error;
+  }
+  const held = readToolResult(reply);
+  if (held.isError) {
+    // **跑成了但结果是失败**，和传输失败不是一回事。
+    throw createPrologueError("MCP_CALL_FAILED", `That MCP tool reported a failure: ${redactPublicText(held.text)}`);
+  }
+  return held.dropped > 0
+    ? `${held.text}\n(${held.dropped} non-text block(s) were not read)`
+    : held.text;
 }
 
 /** 把若干停止信号合成一个。已经响过的立刻算取消。 */
@@ -446,15 +476,48 @@ export function mcpControlAborted(control: McpRequestControl | undefined): boole
   return control?.signal?.aborted === true || control?.abort?.requested() === true;
 }
 
+/**
+ * 派出去了，却没拿到最终结果。
+ *
+ * **只有写类 `tools/call` 可能已经在对方那边落了一笔**——那一种进对账、不自动重放。
+ * 其余方法（三张清单、读资源、取提示、`ping`）和 App 选择信其只读声明的工具只读：照普通失败报，
+ * 可以重试，绝不把会话锁进对账。
+ */
 export function unknownMcpResult(
   method: string,
   detail?: string,
+  readOnly: boolean = method !== "tools/call",
 ): ReturnType<typeof createPrologueError> {
+  if (readOnly) {
+    return createPrologueError(
+      "MCP_CALL_FAILED",
+      `The MCP request "${method}" got no final result${detail === undefined ? "" : ` (${detail})`}; ` +
+        "it only reads, so it can be tried again.",
+    );
+  }
   const suffix = detail === undefined ? "it was not retried." : `${detail}; it was not retried.`;
   return createPrologueError(
     "EFFECT_RECONCILE_REQUIRED",
     `The MCP request "${method}" was dispatched but has no final result; ${suffix}`,
   );
+}
+
+/** 对方答了一句错误。那句话是数据：脱敏后跟在我们自己的话后面，不让它冒充我们的错误文本。 */
+export function mcpRefused(method: string, code: number, message: string): ReturnType<typeof createPrologueError> {
+  return createPrologueError("MCP_CALL_FAILED", `That MCP server refused ${method} (code ${code}): ${redactMcpError(message)}`);
+}
+
+/** 派出去之后被取消。写类同样进对账（见 `unknownMcpResult`）；只读的就是一次普通取消。 */
+export function cancelledAfterSend(
+  method: string,
+  readOnly: boolean = method !== "tools/call",
+): ReturnType<typeof createPrologueError> {
+  return readOnly
+    ? createPrologueError(
+        "CANCELLED",
+        `The MCP request "${method}" was cancelled after it was sent; it only reads, so nothing needs reconciling.`,
+      )
+    : unknownMcpResult(method);
 }
 
 export function cancelledBeforeSend(method: string): ReturnType<typeof createPrologueError> {

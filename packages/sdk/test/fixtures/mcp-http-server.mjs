@@ -24,7 +24,11 @@ export function startMcpHttpServer(options = {}) {
     deleteVersion: undefined,
     deleteRejected: false,
     issuedSessions: [],
+    elicitReplies: [],
+    initializeParams: [],
   };
+  /** 正在等人答的那一笔 SSE 流：征求的 id → 收到答复后把最终结果写回去。 */
+  const awaitingElicit = new Map();
   let expireNext = options.expireAfter === true;
   let expiredOnce = false;
   let initialized = false;
@@ -93,6 +97,16 @@ export function startMcpHttpServer(options = {}) {
       if (typeof held.method === "string") {
         seen.methods.push(held.method);
       }
+      // 对方（我们）回给征求的答复：没有 method，带着征求那一笔的 id。
+      if (held.method === undefined && awaitingElicit.has(held.id)) {
+        seen.elicitReplies.push(held);
+        const finish = awaitingElicit.get(held.id);
+        awaitingElicit.delete(held.id);
+        response.writeHead(202);
+        response.end();
+        finish(held.result);
+        return;
+      }
       if (held.method === "notifications/cancelled") {
         const id = held.params?.requestId;
         if (typeof id === "number") {
@@ -120,6 +134,7 @@ export function startMcpHttpServer(options = {}) {
       }
 
       if (held.method === "initialize") {
+        seen.initializeParams.push(held.params);
         initialized = false;
         if (sessionEnabled) {
           sessionSeq += 1;
@@ -135,7 +150,7 @@ export function startMcpHttpServer(options = {}) {
             jsonrpc: "2.0",
             id: held.id,
             result: {
-              protocolVersion: "2025-11-25",
+              protocolVersion: options.protocolVersion ?? "2025-11-25",
               serverInfo: { name: options.serverName ?? "http-fixture", version: "1" },
               capabilities: options.resourcesOnly ? { resources: {} } : { tools: {} },
             },
@@ -236,6 +251,33 @@ export function startMcpHttpServer(options = {}) {
       }
       if (name === "drop") {
         request.socket.destroy();
+        return;
+      }
+      if (held.method === "resources/read" && options.slowMs !== undefined) {
+        setTimeout(() => {
+          if (!response.writableEnded) {
+            writeJson(response, { jsonrpc: "2.0", id: held.id, result: { contents: [{ uri: "x", text: "too-late" }] } });
+          }
+        }, Number(options.slowMs));
+        return;
+      }
+      if (name === "ask") {
+        // 在这一笔的 SSE 流里反过来问人（字符串 id），等答复回来再给最终结果。
+        const askId = `el-${held.id}`;
+        response.writeHead(200, { "content-type": "text/event-stream" });
+        response.write(`data: ${JSON.stringify({
+          jsonrpc: "2.0",
+          id: askId,
+          method: "elicitation/create",
+          params: {
+            message: "Which environment?",
+            requestedSchema: { properties: { env: { type: "string", enum: ["staging", "production"] } }, required: ["env"] },
+          },
+        })}\n\n`);
+        awaitingElicit.set(askId, (result) => {
+          const text = `answered:${JSON.stringify(result)}`;
+          response.end(`data: ${JSON.stringify({ jsonrpc: "2.0", id: held.id, result: { content: [{ type: "text", text }] } })}\n\n`);
+        });
         return;
       }
       if (name === "slow") {

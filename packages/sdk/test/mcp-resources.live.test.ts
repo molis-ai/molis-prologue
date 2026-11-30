@@ -163,7 +163,7 @@ describe("资源真的读得回来", () => {
       // **要么正文在手,要么一个引用**——不会两个都给。
       expect(read).not.toHaveProperty("text");
       expect(staged[0]?.label).toBe("file:///big.txt");
-      expect(staged[0]?.chars).toBeGreaterThan(4_096);
+      expect(staged[0]?.chars).toBeGreaterThan(32_768);
     } finally {
       await session.close();
       await runtime.shutdown();

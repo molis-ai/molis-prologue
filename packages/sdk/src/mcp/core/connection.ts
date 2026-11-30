@@ -43,7 +43,18 @@ export interface McpToolSpec {
    * 模型只能照自己的猜想填参数，而填错的那一次是真副作用。
    */
   readonly inputShape: Readonly<Record<string, unknown>>;
+  /**
+   * 对方在 `annotations.readOnlyHint` 里声明这件工具只读，**而且 App 对这台服务器打开了
+   * `trustReadOnlyHint`**。没打开时这一项永远不出现——对方说只读不等于真只读。
+   *
+   * 只用来回答一件事：**派出去却没拿到结果时要不要对账**——只读的不进对账，照普通失败
+   * 或取消报，可以重试。它不改这件工具在目录里的效应档（仍是 `external_send`，照样过门）。
+   */
+  readonly readOnly?: boolean;
 }
+
+/** 会分页的两张清单。 */
+export type McpListName = "resources" | "prompts";
 
 /**
  * 握手之后冻住的快照。
@@ -57,6 +68,8 @@ export interface McpSnapshot {
   readonly tools: readonly McpToolSpec[];
   readonly resources: readonly string[];
   readonly prompts: readonly string[];
+  /** 哪几张清单拉到页数上限还没完（后面还有，没进快照）。没有就不出现。 */
+  readonly truncated?: readonly McpListName[];
 }
 
 /** 一次握手。由 App 或装配根提供实现——**SDK 不自带传输**。 */
@@ -65,6 +78,7 @@ export type McpHandshake = (connection: McpConnection) => Promise<{
   readonly tools: readonly McpToolSpec[];
   readonly resources: readonly string[];
   readonly prompts: readonly string[];
+  readonly truncated?: readonly McpListName[];
 }>;
 
 /**
@@ -215,6 +229,7 @@ export function createMcpRegistry(hooks: McpRegistryHooks = {}): McpRegistry {
         tools: [...held.tools],
         resources: [...held.resources],
         prompts: [...held.prompts],
+        ...(held.truncated === undefined || held.truncated.length === 0 ? {} : { truncated: [...held.truncated] }),
       };
       entry.snapshot = snapshot;
       entry.health = "connected";

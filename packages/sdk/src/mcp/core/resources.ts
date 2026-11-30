@@ -1,5 +1,6 @@
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
-import type { McpConnection } from "./connection.js";
+import type { McpConnection, McpListName } from "./connection.js";
+import type { McpRequestControl } from "./lifecycle.js";
 import {
   getPromptRequest,
   listPromptsRequest,
@@ -36,7 +37,7 @@ export interface ResourceReadLimits {
 }
 
 export const DEFAULT_RESOURCE_READ_LIMITS: ResourceReadLimits = {
-  inlineChars: 4_096,
+  inlineChars: 32_768,
   maxChars: 4 * 1024 * 1024,
 };
 
@@ -75,6 +76,8 @@ export interface McpResourcePort {
   listResources(ref: ExactRef<"mcp-connection">): Promise<{
     readonly resources: readonly McpResourceSpec[];
     readonly dropped: number;
+    /** 拉到页数上限还没完：后面还有，没拉。 */
+    readonly truncated?: boolean;
   }>;
   readResource(
     ref: ExactRef<"mcp-connection">,
@@ -83,6 +86,7 @@ export interface McpResourcePort {
   listPrompts(ref: ExactRef<"mcp-connection">): Promise<{
     readonly prompts: readonly McpPromptSpec[];
     readonly dropped: number;
+    readonly truncated?: boolean;
   }>;
   getPrompt(
     ref: ExactRef<"mcp-connection">,
@@ -240,28 +244,91 @@ export async function readMcpPrompt(input: {
  * **资源和提示跟走哪条管子无关**，两种管子读到的是同一句话。
  */
 export interface McpRequester {
-  request(build: (id: number) => JsonRpcRequest): Promise<Readonly<Record<string, unknown>>>;
+  request(
+    build: (id: number) => JsonRpcRequest,
+    control?: McpRequestControl,
+  ): Promise<Readonly<Record<string, unknown>>>;
+  /** 一张清单最多拉几页（服务器配置 `maxListPages`，已夹紧）。不给用 `DEFAULT_MCP_LIST_MAX_PAGES`。 */
+  readonly maxListPages?: number;
 }
 
 /**
- * 拉一次资源目录。**同一条管子**，不另开连接。
+ * 一张清单（资源 / 提示）缺省最多拉几页，以及 App 能配到的上限。
+ *
+ * **这是 DoS 地板，不是业务限额**：一个永远给新游标的服务端不能把内存撑爆、把连接或刷新拖住。
+ * 拉到上限就停，结果标 `truncated`，不悄悄当成拉完了。
+ */
+export const DEFAULT_MCP_LIST_MAX_PAGES = 100;
+const MCP_LIST_MAX_PAGES_CEILING = 10_000;
+
+/** 服务器配置里的 `maxListPages` 夹紧到 1..10 000；不给或不是数就用缺省。 */
+export function clampListPages(value: number | undefined): number {
+  if (value === undefined || !Number.isFinite(value)) return DEFAULT_MCP_LIST_MAX_PAGES;
+  return Math.min(MCP_LIST_MAX_PAGES_CEILING, Math.max(1, Math.floor(value)));
+}
+
+/**
+ * 按 `nextCursor` 把一整张清单拉完。
+ *
+ * 对方重复给同一个游标、或者给了一页什么都没有的还说「还有」，就停在那儿；拉满
+ * `maxPages` 页还有下一页也停，并标 `truncated`。取消信号随每一页请求下去，断开连接时
+ * 在飞的那一页失败，循环跟着结束——不会挂住。
+ */
+async function allPages<T>(
+  maxPages: number,
+  fetchPage: (cursor: string | undefined) => Promise<{
+    readonly items: readonly T[];
+    readonly dropped: number;
+    readonly nextCursor: string | undefined;
+  }>,
+): Promise<{ readonly items: readonly T[]; readonly dropped: number; readonly truncated: boolean }> {
+  const items: T[] = [];
+  const seen = new Set<string>();
+  let dropped = 0;
+  let cursor: string | undefined;
+  for (let pages = 1; ; pages += 1) {
+    const page = await fetchPage(cursor);
+    items.push(...page.items);
+    dropped += page.dropped;
+    const next = page.nextCursor;
+    const done = next === undefined || seen.has(next) || page.items.length + page.dropped === 0;
+    if (done || pages >= maxPages) {
+      return { items: Object.freeze(items), dropped, truncated: !done };
+    }
+    seen.add(next);
+    cursor = next;
+  }
+}
+
+/**
+ * 拉资源目录，**同一条管子**，不另开连接；对方分页就一页页拉完。
  *
  * 和 `tools/list` 同一个道理：**读不准的那一条直接不要**，而不是给一个
  * 占位——一条读不着的目录项只会让人点了失望。丢了几条如实报，别让
  * 调用方以为对方只有这么几条。
  */
-export async function listResourcesOn(session: McpRequester): Promise<{
+export async function listResourcesOn(session: McpRequester, control?: McpRequestControl): Promise<{
   readonly resources: readonly McpResourceSpec[];
   readonly dropped: number;
+  readonly truncated?: boolean;
 }> {
-  return readResourceList(await session.request((id) => listResourcesRequest(id)));
+  const all = await allPages(session.maxListPages ?? DEFAULT_MCP_LIST_MAX_PAGES, async (cursor) => {
+    const page = readResourceList(await session.request((id) => listResourcesRequest(id, cursor), control));
+    return { items: page.resources, dropped: page.dropped, nextCursor: page.nextCursor };
+  });
+  return { resources: all.items, dropped: all.dropped, ...(all.truncated ? { truncated: true } : {}) };
 }
 
-export async function listPromptsOn(session: McpRequester): Promise<{
+export async function listPromptsOn(session: McpRequester, control?: McpRequestControl): Promise<{
   readonly prompts: readonly McpPromptSpec[];
   readonly dropped: number;
+  readonly truncated?: boolean;
 }> {
-  return readPromptList(await session.request((id) => listPromptsRequest(id)));
+  const all = await allPages(session.maxListPages ?? DEFAULT_MCP_LIST_MAX_PAGES, async (cursor) => {
+    const page = readPromptList(await session.request((id) => listPromptsRequest(id, cursor), control));
+    return { items: page.prompts, dropped: page.dropped, nextCursor: page.nextCursor };
+  });
+  return { prompts: all.items, dropped: all.dropped, ...(all.truncated ? { truncated: true } : {}) };
 }
 
 /** 读一份资源。**正文是不可信数据。** */
@@ -303,13 +370,26 @@ export async function getPromptOn(
 export async function listDeclared(input: {
   readonly session: McpRequester;
   readonly capabilities: McpCapabilities;
-}): Promise<{ readonly resources: readonly string[]; readonly prompts: readonly string[] }> {
+  readonly control?: McpRequestControl;
+}): Promise<{
+  readonly resources: readonly string[];
+  readonly prompts: readonly string[];
+  /** 哪几张拉到页数上限还没完。没有就不出现。 */
+  readonly truncated?: readonly McpListName[];
+}> {
+  const resources = input.capabilities.resources
+    ? await listResourcesOn(input.session, input.control)
+    : undefined;
+  const prompts = input.capabilities.prompts
+    ? await listPromptsOn(input.session, input.control)
+    : undefined;
+  const truncated: McpListName[] = [
+    ...(resources?.truncated === true ? (["resources"] as const) : []),
+    ...(prompts?.truncated === true ? (["prompts"] as const) : []),
+  ];
   return {
-    resources: input.capabilities.resources
-      ? (await listResourcesOn(input.session)).resources.map((one) => one.uri)
-      : [],
-    prompts: input.capabilities.prompts
-      ? (await listPromptsOn(input.session)).prompts.map((one) => one.name)
-      : [],
+    resources: resources?.resources.map((one) => one.uri) ?? [],
+    prompts: prompts?.prompts.map((one) => one.name) ?? [],
+    ...(truncated.length > 0 ? { truncated: Object.freeze(truncated) } : {}),
   };
 }

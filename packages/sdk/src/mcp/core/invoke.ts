@@ -53,14 +53,22 @@ export function prepareMcpCall(input: {
  */
 export function redactMcpError(raw: unknown): string {
   const text = typeof raw === "string" ? raw : ((raw as { message?: string })?.message ?? "MCP call failed");
+  // 错误消息有界：它是诊断，不是正文。
+  return redactMcpText(text).slice(0, 500);
+}
+
+/**
+ * 对方写给人看的一段话脱敏（征求的说明、字段说明）。和错误同一套规则，**但不截断**：
+ * 那是要人读的正文，截掉一半人不知道自己少看了什么。
+ */
+export function redactMcpText(text: string): string {
   return text
     .replace(/\b(?:sk|pk|api|key|token|bearer|secret)[-_][A-Za-z0-9_-]{8,}\b/gi, "[redacted]")
     .replace(/(?:\/(?:Users|home|var|tmp|etc|opt|private)\/[^\s"']*|[A-Za-z]:\\[^\s"']*)/g, "[path]")
     // 堆栈行整行去掉。它对调用方没用，而且最容易带出内部细节。
     .split("\n")
     .filter((line) => !/^\s*at\s/.test(line))
-    .join("\n")
-    .slice(0, 500);
+    .join("\n");
 }
 
 
