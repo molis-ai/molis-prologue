@@ -157,7 +157,9 @@ externalize」的警告，让人以为哪里配错了——而它其实只是死
 例如事件账没落下去——它们走这条路，**不会被吞掉**。
 
 **结果未知的写要由 App 收口。** 一笔写派出去了、回执丢了，它所在的整棵会话树停写（`effect-unknown` 事件、
-`EFFECT_PAUSED_FOR_RECONCILE`），直到 App 经 `runtime.effects.reconcile(ref, proof)` 收口。Tauri Host 的
+`EFFECT_PAUSED_FOR_RECONCILE`），直到 App 经 `runtime.effects.reconcile(ref, proof)` 收口。模型经
+`session-create` / `session-fork` 建出来的会话算进建它的那棵树：它的未知写停的是那整棵树，
+`effect-unknown.rootSession` 是那棵树的根，收口卡片挂在这个根会话下面。Tauri Host 的
 `dispatch_settle` 认三种证明：`host-receipt`、`known-not-happened`（`why` 可省），以及人确认已经发生的
 `{ kind: "person-confirmed-happened", why? }`（Rust `DispatchProof::PersonConfirmedHappened`，把派出栅栏收成
 「已派出、成功、无回执 id」）。插件不用改 capabilities：仍是同一个 `dispatch_settle` 命令。

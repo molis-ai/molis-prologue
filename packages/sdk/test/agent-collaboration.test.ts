@@ -1074,6 +1074,110 @@ describe("COLLAB-16 模型归档 / 分叉的会话也要在同一作用域里（
     }
   });
 
+  it("模型建出来、分叉出来的会话挂在建它的会话树里：寄信、注入、等信、分叉、归档照常；App 自己建的仍够不着（113-7 R5，C-11）", async () => {
+    const turns: Frames[] = [];
+    const h = await harness(turns);
+    try {
+      const session = await h.runtime.sessions.create();
+      const stranger = await h.runtime.sessions.create();
+      const board = await h.runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [{ id: "root", title: "root", ...NODE, assignee: session.ref }] });
+      const results = new Map<string, string>();
+      // Ids the model gets back are known only once it has them: these turns read them when they are served.
+      const made = (callId: string): string => /^session (\S+)$/u.exec(results.get(callId) ?? "")?.[1] ?? `no-${callId}-yet`;
+      const envelope = (callId: string): string => /^envelope (\S+) is /u.exec(results.get(callId) ?? "")?.[1] ?? `no-${callId}-yet`;
+      const later = (build: () => Frames): Frames => ({ get frames() { return build().frames; } });
+      turns.push(
+        call("c1", "session-create", {}),
+        later(() => call("s1", "session-send", { to: made("c1"), kind: "request", body: "look into it", idempotencyKey: "ask-made" })),
+        later(() => call("i1", "session-inject", { session: made("c1"), text: "context", idempotencyKey: "inject-made" })),
+        later(() => call("w1", "session-wait", { envelope: envelope("s1") })),
+        later(() => call("f1", "session-fork", { session: made("c1"), inheritance: "none" })),
+        later(() => call("s2", "session-send", { to: made("f1"), kind: "notice", body: "you are a fork", idempotencyKey: "notice-fork" })),
+        later(() => call("a1", "session-archive", { session: made("f1") })),
+        say("done"),
+      );
+      const { run } = await h.start(session, "made-reach", { board: board.ref.id, node: "root" });
+      const events = await finished(run, (event) => { if (event.type === "tool-result") results.set(event.callId, event.text); });
+      expect(events.at(-1)?.type, JSON.stringify([...results])).toBe("completed");
+      const created = made("c1"), forked = made("f1");
+      expect(created).not.toMatch(/^no-/u);
+      expect(forked).not.toMatch(/^no-/u);
+      // The created and forked sessions are in this session tree: every model reach works (it used to be DELIVERY_SCOPE_REFUSED).
+      expect(results.get("s1")).toMatch(/^envelope \S+ is queued/u);
+      expect(results.get("i1")).toMatch(/^injected as envelope \S+/u);
+      expect(results.get("w1")).toMatch(/^envelope is \S+$/u);
+      expect(results.get("s2")).toMatch(/^envelope \S+ is queued/u);
+      expect(results.get("a1")).toBe("archived");
+      expect(h.runtime.delivery.list({ to: mintRef("session", created) }).map((one) => one.kind).sort()).toEqual(["inject", "request"]);
+      expect((await h.runtime.sessions.open(mintRef("session", forked)))?.state).toBe("archived");
+      // The App's own fork of the created session is not hung under anyone, and a session the App made itself is its own
+      // tree: both still out of reach, nothing queued, nothing archived.
+      const opened = await h.runtime.sessions.open(mintRef("session", created));
+      const { session: appFork } = await opened!.fork({ inheritance: "none" });
+      turns.push(
+        call("s3", "session-send", { to: stranger.ref.id, kind: "notice", body: "hello", idempotencyKey: "notice-stranger" }),
+        call("a2", "session-archive", { session: stranger.ref.id }),
+        call("a3", "session-archive", { session: appFork.ref.id }),
+        say("done again"),
+      );
+      const { run: again } = await h.start(session, "made-reach-again", { board: board.ref.id, node: "root" });
+      await finished(again, (event) => { if (event.type === "tool-result") results.set(event.callId, event.text); });
+      expect(results.get("s3")).toMatch(/DELIVERY_SCOPE_REFUSED/u);
+      expect(results.get("a2")).toMatch(/DELIVERY_SCOPE_REFUSED.*nothing was archived/su);
+      expect(h.runtime.delivery.list({ to: stranger.ref })).toHaveLength(0);
+      expect((await h.runtime.sessions.open(stranger.ref))?.state).toBe("active");
+      expect(results.get("a3")).toMatch(/DELIVERY_SCOPE_REFUSED.*nothing was archived/su);
+      expect((await h.runtime.sessions.open(appFork.ref))?.state).toBe("active");
+    } finally {
+      await h.runtime.shutdown();
+    }
+  });
+
+  it("模型建出来的会话只挂进这个 App 自己的树：同一台 Host 上另一个 App 的模型够不着它，它也连不到另一个 App 的会话（C-11）", async () => {
+    const turns: Frames[] = [];
+    const host = createMemoryHost({ network: { model: true }, script: { turns }, files: { "src/a.ts": "a\n" } });
+    const boot = (appId: string) => createRuntime({ app: { appId, appVersion: "0.1.0" }, host, network: { model: true }, preset: "local-agent",
+      posture: { sandbox: "workspace-write" }, rules: [{ source: "user", effect: "allow", match: { what: "tool" as const } }] });
+    const results = new Map<string, string>();
+    const made = (callId: string): string => /^session (\S+)$/u.exec(results.get(callId) ?? "")?.[1] ?? `no-${callId}-yet`;
+    const later = (build: () => Frames): Frames => ({ get frames() { return build().frames; } });
+    const runIn = async (runtime: Runtime, key: string) => {
+      const session = await runtime.sessions.create();
+      const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [{ id: "root", title: "root", ...NODE, assignee: session.ref }] });
+      const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+      const { run } = await runtime.startAgentRun({ session, collaboration: { board: board.ref.id, node: "root" },
+        start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "primary", credentialRef: cred.ref,
+          messages: [{ role: "user", text: key }] },
+        agent: { idempotencyKey: key, mode: "build" } });
+      return finished(run, (event) => { if (event.type === "tool-result") results.set(event.callId, event.text); });
+    };
+    const first = await boot("prologue.app-one");
+    const second = await boot("prologue.app-two");
+    try {
+      turns.push(call("c1", "session-create", {}), say("made"));
+      expect((await runIn(first, "one")).at(-1)?.type).toBe("completed");
+      turns.push(
+        call("c2", "session-create", {}),
+        later(() => call("s1", "session-send", { to: made("c1"), kind: "notice", body: "hi", idempotencyKey: "cross-send" })),
+        later(() => call("f1", "session-fork", { session: made("c1"), inheritance: "all" })),
+        later(() => call("a1", "session-archive", { session: made("c1") })),
+        say("done"),
+      );
+      expect((await runIn(second, "two")).at(-1)?.type, JSON.stringify([...results])).toBe("completed");
+      expect(made("c2")).not.toMatch(/^no-/u);
+      // The other App's model-created session is nothing to this App: not in any of its trees, nothing sent, forked or archived.
+      expect(results.get("s1")).toMatch(/DELIVERY_SCOPE_REFUSED/u);
+      expect(results.get("f1")).toMatch(/DELIVERY_SCOPE_REFUSED.*nothing was forked/su);
+      expect(results.get("a1")).toMatch(/DELIVERY_SCOPE_REFUSED.*nothing was archived/su);
+      expect((await first.sessions.open(mintRef("session", made("c1"))))?.state).toBe("active");
+      expect(await second.sessions.open(mintRef("session", made("c1")))).toBeUndefined();
+      expect(first.delivery.list({ to: mintRef("session", made("c1")) })).toHaveLength(0);
+    } finally {
+      await first.shutdown();
+      await second.shutdown();
+    }
+  });
+
   it("session-wait 只看得到自己是一端、或有一端够得着的信；别处两条会话之间的信报 DELIVERY_SCOPE_REFUSED", async () => {
     const turns: Frames[] = [];
     const h = await harness(turns);
