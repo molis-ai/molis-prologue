@@ -30,6 +30,8 @@ interface PendingEffectPort {
   wake(id: string, effect: Effect): void;
   rejectIfReviewUnavailable(entry: Held): Promise<void>;
   readonly remembered: Pick<RememberedRules, 'applyRemember'>;
+  /** 这一笔用的是 App 的哪条授权（「允许并记住」交给 App 记下后交回的编号）。 */
+  noteGrant(id: string, grantId: string): void;
 }
 /** Linked pending/effect transitions commit atomically through the chain's sole persistence port. */
 export class PendingEffects {
@@ -52,7 +54,7 @@ export class PendingEffects {
     now: ClockReading,
     options?: PendingAnswerOptions,
   ): Promise<PendingOutcome> => {
-    const { held, book, persist, view, wake, rejectIfReviewUnavailable, remembered } = this.port;
+    const { held, book, persist, view, wake, rejectIfReviewUnavailable, remembered, noteGrant } = this.port;
     const entry = book.peek(ref.id);
     if (entry === undefined) {
       throw createPrologueError("PENDING_ALREADY_SETTLED", "There is no such pending.");
@@ -116,7 +118,7 @@ export class PendingEffects {
     if (linked !== undefined && nextEffect !== undefined) {
       held.set(linked.id, nextEffect);
       if (answered.outcome.authorized) {
-        remembered.applyRemember(nextEffect, answered.outcome.remember);
+        remembered.applyRemember(nextEffect, answered.outcome.remember, now.wallTimeMs, (grantId) => noteGrant(linked.id, grantId));
       }
       if (answered.reopened === undefined) {
         wake(linked.id, view(linked.id, nextEffect));

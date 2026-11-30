@@ -147,6 +147,7 @@ export function assembleDomains(
     | "cells"
     | "compactorImpl"
     | "effects"
+    | "runPermissions"
     | "ledgerFailures"
     | "continuations"
     | "live"
@@ -380,7 +381,7 @@ export function assembleDomains(
       let detach: (() => void) | undefined;
       let terminal = false;
       // 每次终态（含取消那条路）收「只这一轮」：绑在它上的批准、它留下的等待与已批未派的；长期批准不动。
-      const endThisRun = (): void => { effects.releaseRun(run.ref); void effects.endRun(run.ref).catch((failure: unknown) => ledgerFailures.push({ seq: ledgerFailures.length + 1, kind: "pending-store-failed",
+      const endThisRun = (): void => { effects.releaseRun(run.ref); scope.runPermissions?.release(run.ref.id); void effects.endRun(run.ref).catch((failure: unknown) => ledgerFailures.push({ seq: ledgerFailures.length + 1, kind: "pending-store-failed",
           detail: `run ${run.ref.id} ended but its open waits could not be closed`, ...(isPrologueError(failure) ? { code: failure.code } : {}) })); };
       detach = run.subscribe(event => {
         if (isTerminalEventType(event.type)) { terminal = true; live.delete(run); runSeals.delete(run.ref.id); endThisRun(); detach?.(); }

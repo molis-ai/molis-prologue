@@ -213,6 +213,11 @@ export interface PendingOutcome {
    * 调整都不是一次授权，从它们身上长出一条长期许可就是把犹豫读成了同意。
    */
   readonly remember?: Readonly<{ scope: RuleScope; match?: RuleMatcher }>;
+  /**
+   * 这次批准活多久，供 App 进工作记录。**只有批准（`allow`）会带它**：带了 `remember` 是 `permanent`（长期有效），
+   * 没带是 `once`（只放这一笔）。
+   */
+  readonly lifespan?: "permanent" | "once";
 }
 
 /**
@@ -537,7 +542,7 @@ export function answerHeldPending(
         held: settle(current),
         outcome: {
           authorized: true,
-          ...(answer.remember === undefined ? {} : { remember: answer.remember }),
+          ...(answer.remember === undefined ? { lifespan: "once" } : { remember: answer.remember, lifespan: "permanent" }),
         },
         reopened: undefined,
       };
