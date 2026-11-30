@@ -2795,6 +2795,7 @@ export interface ModuleConfig {
             maxLines?: number;
             maxBytes?: number;
         }>;
+        maxParallel?: number;
         deferToolSchemasBeyond?: number;
         inputWaitTtlMs?: number;
         askUserQuestionTypes?: readonly PendingQuestionType[];
@@ -2881,6 +2882,7 @@ export interface ResolvedConfig {
             maxLines: number;
             maxBytes: number;
         }>;
+        maxParallel?: number;
         inputWaitTtlMs: number | undefined;
         askUserQuestionTypes: readonly PendingQuestionType[] | undefined;
         askUserReferenceKinds: readonly AskUserReferenceKind[] | undefined;
@@ -8793,6 +8795,8 @@ export type ModelEvent = Readonly<{
     name: string;
     text: string;
     resourceRef?: import("../../kernel/core/index.js").ExactRef<"resource">;
+    truncated?: boolean;
+    group?: number;
 }> | Readonly<{
     type: "unknown";
     frame: string;
@@ -9153,7 +9157,7 @@ export type WireMessage = Readonly<{
     text: string;
     image?: {
         readonly placeholder: string;
-        readonly mediaType: "image/png";
+        readonly mediaType: "image/png" | "image/jpeg" | "image/webp";
     };
 }>;
 
@@ -11565,6 +11569,7 @@ export interface LineageWalk {
     readonly chain: readonly LineageNode[];
     readonly rootedInOriginal: boolean;
     readonly brokenAt: ExactRef<"resource"> | undefined;
+    readonly originDeleted?: boolean;
 }
 
 resource/core/lineage.d.ts :: ResourceRole
@@ -11651,7 +11656,7 @@ export interface ResourceChunk {
 resource/core/publish.d.ts :: ResourceDeclaration
 export interface ResourceDeclaration {
     readonly mediaKind: ResourceMediaKind;
-    readonly byteLength: number;
+    readonly byteLength?: number;
     readonly label: string;
 }
 
@@ -11679,6 +11684,7 @@ resource/core/publish.d.ts :: ResourcePersistence
 interface ResourcePersistence {
     load(): Promise<LineageSnapshot | undefined>;
     save(state: LineageSnapshot): Promise<void>;
+    onSkipped?(detail: string): void;
 }
 
 resource/core/publish.d.ts :: ResourceStage
@@ -13315,6 +13321,7 @@ export declare function extractFromSource(input: {
     readonly noteUsage: (receipt: UsageReceipt) => void;
     readonly limits?: ExtractLimits;
     readonly cancelled?: () => boolean;
+    readonly beforeWindow?: () => void;
 }): Promise<Extraction>;
 
 source/core/extract.d.ts :: Extraction
@@ -13322,6 +13329,7 @@ export interface Extraction {
     readonly text: string;
     readonly citation: SourceCitation;
     readonly usage: UsageReceipt;
+    readonly truncated?: boolean;
 }
 
 source/core/extract.d.ts :: ExtractLimits
@@ -13380,6 +13388,7 @@ export interface IngestReceipt {
     readonly read: number;
     readonly quarantined: number;
     readonly cancelled: boolean;
+    readonly truncated?: boolean;
 }
 
 source/core/ingest.d.ts :: ingestWebPage
@@ -13433,6 +13442,7 @@ export type SelectWebSearchAdapter = (protocol: string) => WebSearchAdapter;
 source/core/search.d.ts :: WebSearchAdapter
 export interface WebSearchAdapter {
     readonly protocol: string;
+    readonly method?: "POST" | "GET";
     readonly authScheme: ModelAuthScheme;
     readonly maxPerCall: number;
     extraHeaders(): Readonly<Record<string, string>>;
@@ -13446,6 +13456,7 @@ source/core/search.d.ts :: WebSearchBody
 export interface WebSearchBody {
     readonly bytes: Uint8Array;
     readonly contentType?: string;
+    readonly query?: Readonly<Record<string, string>>;
 }
 
 source/core/search.d.ts :: WebSearchHit
@@ -13503,6 +13514,7 @@ export interface IndexBuild {
         readonly why: string;
     }[];
     readonly ready: boolean;
+    readonly truncated?: boolean;
 }
 
 source/core/source.d.ts :: SearchHit
@@ -13827,6 +13839,7 @@ export interface CodeRun {
     readonly result: unknown;
     readonly stoppedAt?: string;
     readonly why?: string;
+    readonly resultTruncated?: boolean;
 }
 
 tool/core/code-mode.d.ts :: CodeScript
@@ -13985,7 +13998,12 @@ export interface ToolInvoker {
         readonly recheck: HostRecheck;
         readonly recheckInput?: () => boolean | Promise<boolean>;
         readonly now: ClockReading;
+        readonly signal?: AbortSignal;
+        readonly onAwaiting?: (effect: Effect) => void;
+        readonly onAwaitingInput?: (question: InputQuestion) => void;
+        readonly onAwaitingInputClosed?: (closed: InputQuestionClosed) => void;
     }): Promise<readonly ToolObservation[]>;
+    readonly maxParallel?: number;
     close(): void;
     registrationOf?(name: string): ToolRegistration | undefined;
     pausedFor?(name: string): Error | undefined;
@@ -14107,6 +14125,7 @@ export interface Observation {
     readonly body: ExactRef<"resource">;
     readonly takenAtMs: number;
     readonly expiresAtMs: number;
+    readonly shrunkBy?: number;
 }
 
 ui-control/core/surface.d.ts :: ObservationKind
@@ -14206,6 +14225,9 @@ export interface UiControl {
         readonly kind: ObservationKind;
         readonly nowMs: number;
         readonly cancelled?: () => boolean;
+        readonly gate?: EffectGate;
+        readonly now?: ClockReading;
+        readonly clockMs?: () => Promise<number>;
     }): Promise<Observation>;
     prepare(input: {
         readonly observationRef: ExactRef<"observation">;

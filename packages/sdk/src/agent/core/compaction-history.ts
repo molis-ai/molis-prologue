@@ -36,6 +36,9 @@ import type {
  */
 const KEEP_RECENT_MESSAGES = 6;
 
+/** 这一次模型调用里一条工具结果带的窗口图：占位串和图的类型。只服务这一次调用，不写进历史。 */
+export type WindowPicture = NonNullable<Extract<WireMessage, { kind: "tool-result" }>["image"]>;
+
 /**
  * 循环自己的历史。元数据只活在这里，送上线时剥掉——**不改 WireMessage**。
  *
@@ -145,7 +148,7 @@ export function openingToHistory(
 function toWireMessage(
   record: AgentHistoryRecord,
   target?: NativeContinuationTarget,
-  images?: ReadonlyMap<string, string>,
+  images?: ReadonlyMap<string, WindowPicture>,
 ): WireMessage {
   if (record.kind === "assistant-tools") {
     const native =
@@ -167,8 +170,8 @@ function toWireMessage(
     if (record.imageRef === undefined) {
       return { kind: "tool-result", callId: record.callId, name: record.name, text: record.text };
     }
-    const placeholder = images?.get(record.callId);
-    if (placeholder === undefined) {
+    const picture = images?.get(record.callId);
+    if (picture === undefined) {
       throw createPrologueError(
         "RESOURCE_NOT_PUBLISHED",
         "This step's window picture could not be attached, so the turn stops without sending a picture on every step.",
@@ -179,7 +182,7 @@ function toWireMessage(
       callId: record.callId,
       name: record.name,
       text: record.text,
-      image: { placeholder, mediaType: "image/png" },
+      image: { placeholder: picture.placeholder, mediaType: picture.mediaType },
     };
   }
   if (record.retained === true) {
@@ -205,7 +208,7 @@ function toWireMessage(
 export function historyToWire(
   history: readonly AgentHistoryRecord[],
   target?: NativeContinuationTarget,
-  images?: ReadonlyMap<string, string>,
+  images?: ReadonlyMap<string, WindowPicture>,
 ): readonly WireMessage[] {
   return history.map((record) => toWireMessage(record, target, images));
 }
@@ -215,7 +218,7 @@ export function historyToRequest(
   prefix: readonly WireMessage[],
   history: readonly AgentHistoryRecord[],
   target?: NativeContinuationTarget,
-  images?: ReadonlyMap<string, string>,
+  images?: ReadonlyMap<string, WindowPicture>,
 ): { readonly transcript: readonly WireMessage[]; readonly messages: readonly MemoryMessageProjection[] } {
   const sent = historyToWire(history, target, images);
   return {

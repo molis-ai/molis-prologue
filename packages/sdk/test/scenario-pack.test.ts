@@ -955,10 +955,10 @@ describe("从公开入口装进一条会话", () => {
 
   it("**包配的观察上限真的截了**——配置那一层不是摆着看的", async () => {
     const tight = await observationWith({ pack: chattyPack(2) });
-    // 包说两行，所以第三行往后不该在。
-    expect(tight).toContain("line 0");
-    expect(tight).toContain("line 1");
-    expect(tight).not.toContain("line 2");
+    // 包说两行：开头一行、结尾一行，中间八行省略。
+    expect(tight).toContain("line 0\n…(8 lines,");
+    expect(tight).toContain("omitted)…\nline 9");
+    expect(tight).not.toContain("line 1");
   });
 
   it("**App 显式压得住包**——它是最终装配者", async () => {
@@ -973,8 +973,10 @@ describe("从公开入口装进一条会话", () => {
       pack: chattyPack(2),
       config: { tool: { observation: { maxLines: 5 } } },
     });
-    expect(loose).toContain("line 4");
-    expect(loose).not.toContain("line 5");
+    // 五行：开头三行、结尾两行。
+    expect(loose).toContain("line 2\n…(5 lines,");
+    expect(loose).toContain("omitted)…\nline 8\nline 9");
+    expect(loose).not.toContain("line 3");
   });
 });
 

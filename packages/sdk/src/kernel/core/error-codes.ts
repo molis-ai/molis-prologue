@@ -244,7 +244,7 @@ export type PrologueErrorCode =
   | "CODE_MODE_INVALID"
   /** 脚本点了这次 Run 不开放的工具。**整段拒绝,零执行。** */
   | "CODE_MODE_TOOL_NOT_ALLOWED"
-  /** 交回去的那份太大。**走资源引用**，不截断。 */
+  /** 不再产生：结果过长现在头尾截断、照样成功（`CodeRun.resultTruncated`，113-7 `T-05`）。留着只为不改公开联合类型。 */
   | "CODE_MODE_RESULT_TOO_LARGE"
   | "SUBAGENT_NOT_FOUND"
   | "SUBAGENT_NOT_RUNNING"
@@ -320,15 +320,18 @@ export type PrologueErrorCode =
   | "SOURCE_INDEX_NOT_READY"
   | "SOURCE_REVISION_REVOKED"
   | "SOURCE_CURSOR_STALE"
-  /** 一份来源切出来的块超界。**整份不索引**，不静默丢后面的。 */
+  /**
+   * SDK 已不再报这一条：块数超界改为只收前面那么多、回执标 `truncated`（R4-16）。码留着只为不改
+   * App 那一侧的类型，下一次允许改 App 接口时连根删。
+   */
   | "SOURCE_LIMIT_EXCEEDED"
-  /** 抽取没做成：引用不能用、没提示、原文超界、抽出来超界。 */
+  /** 抽取没做成：引用不能用、没提示、一块都没点、没装抽取器、取消。 */
   | "SOURCE_EXTRACT_FAILED"
   /** 抽不到。**明确失败**，不回落成整页注入。 */
   | "SOURCE_EXTRACT_EMPTY"
   /** 这台构建上没有这家搜索服务。**不静默换一家**——账会记在另一家。 */
   | "SOURCE_SEARCH_UNSUPPORTED"
-  /** 这一次搜的东西不成立：空查询、条数不是整数或超了这家的上限。 */
+  /** 这一次搜的东西不成立：空查询。条数不对不报这一条，按这家的上限夹紧。 */
   | "SOURCE_SEARCH_INVALID"
   /** 对方回了，但回的东西解不出结果。**不当成「没搜到」。** */
   | "SOURCE_SEARCH_FAILED"
@@ -421,6 +424,7 @@ export type PrologueErrorCode =
   | "CONTEXT_IGNORE_INVALID"
   | "CONTEXT_SOURCE_MISSING"
   | "TOOL_OBSERVATION_LATE"
+  /** 不再产生：超过池宽的调用分批跑完（113-7 `T-04`）。留着只为不改公开联合类型。 */
   | "TOOL_PARALLEL_LIMIT"
   /** A session already runs as many background commands as it may. */
   | "BACKGROUND_LIMIT"

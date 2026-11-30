@@ -195,6 +195,32 @@ export function surfaceRefusalOf(error: unknown): SurfaceRefusal | undefined {
   return typeof reason === "string" && REFUSAL_REASONS.has(reason) ? (error as SurfaceRefusal) : undefined;
 }
 
+/** 广告投放与点击追踪那几个查询参数：只说「从哪儿点进来的」，不改那一页是哪一页。 */
+const TRACKING_PARAM = /^(?:utm_[a-z0-9_]+|gclid|gbraid|wbraid|dclid|fbclid|msclkid|yclid|twclid|igshid|mc_cid|mc_eid|_ga|_gl)$/i;
+
+/**
+ * 浏览器上那一刻的页面身份**只用来比**，比的时候只放过追踪参数（`utm_*`、`gclid`……）：它们只说「从哪儿点进来的」。
+ * 别的照原文比——`?page=1` 和 `?page=2` 是两页，片段（`#…`）也一律照原文：单页应用常拿它当路由（`#inbox`、`#/sent`），
+ * 认不出哪段只是锚点。身份不是 http(s) 地址（驱动拿标签页 id 之类当身份）、或者是桌面，一律原文比。
+ * 只在这一册自己比的时候用；交给驱动的 `UiExpectedTarget.identity` 仍是原文。
+ */
+export function sameIdentity(surface: SurfaceKind, seen: string, now: string): boolean {
+  if (seen === now) return true;
+  if (surface !== "browser") return false;
+  const pageOf = (raw: string): string | undefined => {
+    if (!URL.canParse(raw)) return undefined;
+    const url = new URL(raw);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
+    if (url.search !== "") {
+      // 两边同一种写法重排一遍：只删了一边的参数时，剩下那几个的编码不会因此对不上。
+      url.search = new URLSearchParams([...url.searchParams].filter(([name]) => !TRACKING_PARAM.test(name))).toString();
+    }
+    return url.href;
+  };
+  const before = pageOf(seen);
+  return before !== undefined && before === pageOf(now);
+}
+
 /** 驱动对「现在能用吗」的回答。 */
 export type UiReadiness = "ready" | SurfaceRefusalReason;
 
@@ -223,6 +249,10 @@ export interface Observation {
   readonly body: ExactRef<"resource">;
   readonly takenAtMs: number;
   readonly expiresAtMs: number;
+  /**
+   * 截图超了字节上限、整张按整数倍缩小过时，那个倍数：图上的坐标乘它才是界面坐标。没缩过就没有这一项。
+   */
+  readonly shrunkBy?: number;
 }
 
 /** Frozen original observation facts. Trusted in-process only; never serialize identity, scope or the guard. */
@@ -349,14 +379,20 @@ export interface UiTarget {
 }
 
 export interface UiLimits {
-  /** 一次观察新鲜多久。 */
+  /**
+   * 一次观察新鲜多久。缺省两分钟：模型看一眼、想一想、再点，常常不止十秒；新鲜期只管「旧到不该再照着点」，
+   * 页面跳走、切过应用另有两样核，不靠它兜。等人批的那一段不算在里头。
+   */
   readonly observationTtlMs: number;
-  /** 一次观察最多多少字节。超了整份失败，不给半份。 */
+  /**
+   * 一次观察最多多少字节。文字类超了整份失败，不给半份；PNG 截图超了先按整数倍缩小到放得下（见
+   * `fitScreenshot`），缩不下（不是认得出的 PNG、解开之后超过物理上限）才整份失败。
+   */
   readonly maxObservationBytes: number;
 }
 
 export const DEFAULT_UI_LIMITS: UiLimits = {
-  observationTtlMs: 10_000,
+  observationTtlMs: 120_000,
   maxObservationBytes: 4 * 1024 * 1024,
 };
 
@@ -379,6 +415,9 @@ export interface UiControlDeps {
    * 截图脱敏器。**App 或插件提供**——SDK 认不出屏幕上哪一块是密码框。
    *
    * 策略是 `redact` 而这个没装：截图**明确不可用**，不是悄悄给原图。
+   *
+   * **遮罩必须是不透明的覆盖**（把那几个点的颜色换掉、透明度拉满），不能只把透明度调成零：超界截图在脱敏之后
+   * 会被缩小，一张只靠透明藏住的底色在别的读法里照样看得见。
    */
   readonly redactScreenshot?: (bytes: Uint8Array) => Promise<Uint8Array>;
 }
@@ -424,13 +463,24 @@ export interface UiControl {
   list(): readonly UiTarget[];
   /** Exact original pending effect only. Closed, detached, stale, cancelled or non-awaiting plans return undefined. */
   reviewTarget(effectRef: ExactRef<"effect">): UiReviewTarget | undefined;
-  /** 看一眼。**正文落进资源库，这里只回引用和时效。** */
+  /**
+   * 看一眼。**正文落进资源库，这里只回引用和时效。**
+   *
+   * 规则对这一眼说「问」时：给了 `gate.awaitApproval` 和 `now`，就照常问人——这一眼进副作用链成一笔 `read`，
+   * 人批了才拿字节（拿字节就是那一笔的执行），人拒了、取消了就一个字节都不拿；不给就和原来一样当场拒。
+   */
   observe(input: {
     readonly targetRef: ExactRef<"ui-target">;
     readonly kind: ObservationKind;
     readonly nowMs: number;
     /** This observation only; must synchronously return a boolean. It does not cancel later actions using the observation. */
     readonly cancelled?: () => boolean;
+    /** 规则说「问」时停下来等人的那道门（谁在要、外层想收多紧、怎么等）。不给就不问，当场拒。 */
+    readonly gate?: EffectGate;
+    /** 问人那一笔的准备时刻。和 `gate` 一起给才会问。 */
+    readonly now?: ClockReading;
+    /** 等完人之后此刻的墙钟：观察的时效从真拿到字节那一刻算。不给就按 `nowMs`。 */
+    readonly clockMs?: () => Promise<number>;
   }): Promise<Observation>;
   /**
    * 准备一次动作。

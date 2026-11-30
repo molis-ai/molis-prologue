@@ -101,22 +101,28 @@ export interface WebSearchOutcome {
 
 /** 拼好的请求体。和出图那边同样的道理：字节和它的类型是一个决定。 */
 export interface WebSearchBody {
+  /** `method: "GET"` 的那几家给空字节——GET 不带体，参数走 `query`。 */
   readonly bytes: Uint8Array;
   /** 不给就是 `application/json`。 */
   readonly contentType?: string;
+  /**
+   * 拼进地址的查询参数（按 `URLSearchParams` 编码接在 `endpoint` 后面）。只认 GET 的那几家
+   * 把查询放在这里。**钥匙不放这里**——它由 Host 在派出那一刻按 `authScheme` 贴进头里。
+   */
+  readonly query?: Readonly<Record<string, string>>;
 }
 
 /**
  * 一家搜索服务的实现。**App 或 SDK 提供**，按名字登记。
  *
- * 只发 POST：Host 那道门现役只放 POST（和 MCP 的 DELETE）。**只认 GET 的
- * 那几家（Brave 就是）因此接不进来**——这是写下来的现状，不是漏掉的：
- * 要接它得先把 GET 加进 `ModelNetworkMethod`，而那要连 Rust 那侧一起
- * 改。Tavily / Exa / Serper 都是 POST JSON，够用了再说。
+ * 缺省发 POST（Tavily / Exa / Serper 都是 POST JSON）。只认 GET 的那几家声明
+ * `method: "GET"`，查询参数放进 `buildBody` 回的 `query`，请求不带体。
  */
 export interface WebSearchAdapter {
   /** 服务名。`tavily` 这种。**和模型那几张表各自独立。** */
   readonly protocol: string;
+  /** 用哪种 HTTP 方法。不给就是 POST。 */
+  readonly method?: "POST" | "GET";
   /**
    * 钥匙怎么上到线上。
    *
@@ -130,10 +136,10 @@ export interface WebSearchAdapter {
    */
   readonly authScheme: ModelAuthScheme;
   /**
-   * 一次最多几条。**要多了在出网之前失败。**
+   * 一次最多几条。**要多了在出网之前夹到这个数**，发出去的就是夹过的那个数。
    *
-   * 不让对方拒，是因为有几家是**截到上限就返回**——那时调用方拿到的是
-   * 「要了五十条回来十条」，而它以为那就是全部。
+   * 不原样递给对方，是因为有几家是**截到上限就静默返回**；夹在这边，「要了五十条、
+   * 这家一次只给二十条」这件事由这里的合同说清楚，而不是让一次搜索整个失败。
    */
   readonly maxPerCall: number;
   extraHeaders(): Readonly<Record<string, string>>;
@@ -189,27 +195,18 @@ export function assertWebSearchRequest(request: WebSearchRequest): void {
   }
 }
 
-/** 这一次要的条数说不说得过去。**在出网之前判。** */
+/**
+ * 这一次真正要几条。**夹紧，不拒**——在出网之前定下，发出去的就是这个数。
+ *
+ * 不说（或说的不是数）就用对方的默认，回 `undefined`：**这一层不替它定一个**。小数取整，
+ * 小于 1 的按 1，多过这家 `maxPerCall` 的按 `maxPerCall`（`Infinity` 也是）。
+ */
 export function assertWebSearchLimit(
   request: WebSearchRequest,
   adapter: WebSearchAdapter,
 ): number | undefined {
-  if (request.limit === undefined) {
-    // 不说就用对方的默认。**这一层不替它定一个**——那个数是 provider
-    // 自己的事，我们定一个只会把它的默认盖掉。
+  if (request.limit === undefined || Number.isNaN(request.limit)) {
     return undefined;
   }
-  if (!Number.isInteger(request.limit) || request.limit < 1) {
-    throw createPrologueError(
-      "SOURCE_SEARCH_INVALID",
-      `A web search needs a whole number of results; ${String(request.limit)} is not one.`,
-    );
-  }
-  if (request.limit > adapter.maxPerCall) {
-    throw createPrologueError(
-      "SOURCE_SEARCH_INVALID",
-      `This adapter returns at most ${String(adapter.maxPerCall)} result(s) per call; ${String(request.limit)} were asked for.`,
-    );
-  }
-  return request.limit;
+  return Math.min(adapter.maxPerCall, Math.max(1, Math.floor(request.limit)));
 }

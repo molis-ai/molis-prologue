@@ -95,13 +95,19 @@ export type AuditKind =
    * 标明来源。证明无效、还停在对账的也记一笔。
    */
   | "effect-reconciled"
-  /** 启动时读回的一条缓存记录（函数结果缓存）读不出，单独跳过了。那把键下次真跑，Runtime 照常打开。 */
+  /**
+   * 启动时读回的一条记录读不出，单独跳过了，Runtime 照常打开：函数结果缓存的一条（那把键下次真跑），
+   * 或资源血缘里的一条（坏形状、成环的边）。
+   */
   | "stored-row-skipped"
   /** exporter 自己炸了。只记，不再导出这一条——不然一条坏出口会把自己的失败无限送出去。 */
   | "exporter-failed"
   /** 开发期诊断：开始输入或角色档案点了这台 Runtime 没有的工具名，已滤掉、照常开跑。业务结果不变。 */
   | "tool-names-ignored"
-  /** 开发期诊断：一条工具登记声明的超时高过 `config.tool.maxTimeoutMs`，已按天花板登记。业务结果不变。 */
+  /**
+   * 开发期诊断：工具这一组的一个数被夹紧了——一条工具登记声明的超时高过 `config.tool.maxTimeoutMs`（已按天花板登记），
+   * 或 `config.tool.maxParallel` 小于 1 / 不是数（已按 1 算）。业务结果不变。
+   */
   | "tool-timeout-clamped"
   /** 同一个开始键重发时，账上那份挂载里已经搜不了的资料源（撤销了、没了）被滤掉，照常开跑。 */
   | "mount-sources-dropped"

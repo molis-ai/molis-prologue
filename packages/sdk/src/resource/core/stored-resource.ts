@@ -34,6 +34,7 @@ interface StoredMeta {
   readonly revision: number;
   readonly chunkCount: number;
   readonly chunkSize: number;
+  readonly mediaType: string | undefined;
 }
 
 function chunkId(id: string, index: number): string {
@@ -83,6 +84,8 @@ function parseMeta(metadata: Readonly<Record<string, unknown>>): StoredMeta | un
     revision,
     chunkCount,
     chunkSize,
+    // 发布时按字节认出的类型。老记录没有这一项，读回来就是不知道。
+    mediaType: typeof metadata.mediaType === "string" ? metadata.mediaType : undefined,
   };
 }
 
@@ -94,11 +97,10 @@ function handleOf(id: string, meta: StoredMeta): ResourceHandle {
     byteLength: meta.byteLength,
     label: meta.label,
     /*
-     * 落盘那一份没记类型。**读回来就是不知道，不现场再嗅一遍**——
-     * 嗅要字节，而这一步只读元数据；为了填一个字段去读整份正文，
-     * 代价和收益不成比例。要类型的调用方按引用读一次自己认。
+     * 发布那一刻按字节认出的类型随索引落盘，读回来原样给。**不现场再嗅一遍**——
+     * 嗅要字节，而这一步只读元数据。
      */
-    mediaType: undefined,
+    mediaType: meta.mediaType,
   };
 }
 
@@ -161,6 +163,7 @@ export function createStoredPublishedResources(
           revision: handle.ref.revision,
           chunkCount: chunks.length,
           chunkSize: size,
+          ...(handle.mediaType === undefined ? {} : { mediaType: handle.mediaType }),
         },
       });
       await storage.commitBatch(records);
