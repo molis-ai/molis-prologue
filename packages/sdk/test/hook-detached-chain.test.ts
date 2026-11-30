@@ -197,6 +197,36 @@ describe("关闭时收尾后台钩子（L3）", () => {
     await bus.close?.();
   });
 
+  it("**Runtime 关机时一并收尾后台钩子**：在跑的收到取消，关机之后不再起新的", async () => {
+    const runtime = await createRuntime({
+      app: { appId: "prologue.harness", appVersion: "0.1.0" },
+      host: createMemoryHost(),
+      preset: "local-agent",
+      posture: { sandbox: "workspace-write" },
+    });
+    let aborted = 0;
+    let started = 0;
+    runtime.hooks.register({
+      id: "slow-on-shutdown",
+      event: "tool-after",
+      handler: (context) =>
+        new Promise((resolve) => {
+          started += 1;
+          context.signal?.addEventListener("abort", () => {
+            aborted += 1;
+            resolve({ kind: "allow" });
+          });
+        }),
+    });
+    await runtime.hooks.fire(AFTER, ALLOW);
+    await pause(5);
+    await runtime.shutdown();
+    expect(started).toBe(1);
+    expect(aborted).toBe(1);
+    const after = await runtime.hooks.fire(AFTER, ALLOW);
+    expect(after.notes[0]).toMatchObject({ kind: "skipped" });
+  });
+
   it("**关之后内置命令型钩子不再起进程**", async () => {
     let ran = 0;
     const hook = commandHook(
