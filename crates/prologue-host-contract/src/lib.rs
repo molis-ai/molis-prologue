@@ -1,7 +1,27 @@
 //! Host 线协议：命令名、握手信封、能力四态和成功/失败形状。
 //! 只描述两边怎么说话，不执行。命令按队列增加，不预留空位。
+//!
+//! **和 JS 侧 `packages/sdk/src/host/core/contract.ts` 一一对应**：一边改了另一边
+//! 跟着改，同一次发布出去。协议版本号也是两边同一对。
+
+use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
+
+pub mod grants;
+mod provider_reason;
+
+pub use provider_reason::{
+    PROVIDER_REJECTION_READ_BYTES, ProviderReason, classify_provider_rejection,
+};
+
+/// 本协议版本。major 对不上就失败，不降级成「先用着」。握手只看 major，所以**线形状变了就升 major**。
+///
+/// 2：握手带上 `detached` 与 `enterpriseNetwork`；`hook` 通道；准备请求是一份结构；
+/// 正文与字节走 base64；错误带有界的 `status` / `providerReason` / `retryable`。
+pub const HOST_PROTOCOL_MAJOR: u32 = 2;
+/// minor 只给「多报几样、老的一侧照样读得懂」的变化。
+pub const HOST_PROTOCOL_MINOR: u32 = 0;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -33,6 +53,44 @@ pub struct HostCapabilityManifest {
     pub host_instance_id: String,
     pub platform: String,
     pub capabilities: HostCapabilityTable,
+    /// 出网怎么走、信谁签的证书。**照实报**——证书字节和代理口令永远不在这里。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enterprise_network: Option<EnterpriseNetworkDeclaration>,
+    /// 图形窗口关掉之后这台 Host 还在不在。**拿不准就报 `false`**：说大了是让人
+    /// 关掉窗口去睡觉，而那件事根本没在跑。
+    pub detached: bool,
+}
+
+/// 出网走不走代理。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EgressProxy {
+    /// 直连。
+    None,
+    /// Host 自己配了一台。
+    Configured,
+    /// 跟操作系统或进程环境里的代理设置。
+    System,
+}
+
+/// 信谁签的证书。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CertificateTrust {
+    /// 只认内置根。
+    #[serde(rename = "bundled")]
+    Bundled,
+    /// 内置根之上再加 Host 配的一份。
+    #[serde(rename = "bundled+extra")]
+    BundledExtra,
+    /// 操作系统信任库。
+    #[serde(rename = "system")]
+    System,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct EnterpriseNetworkDeclaration {
+    pub proxy: EgressProxy,
+    pub trust: CertificateTrust,
 }
 
 /// 每一项的四态。`Undetermined` 是「探不出来」，消费方必须按缺处理，
@@ -73,10 +131,14 @@ pub struct ProtocolVersion {
     pub minor: u32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct HandshakeRequest {
-    pub app: AppIdentity,
+impl ProtocolVersion {
+    /// 这一版协议。
+    pub fn current() -> Self {
+        Self {
+            major: HOST_PROTOCOL_MAJOR,
+            minor: HOST_PROTOCOL_MINOR,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -87,13 +149,6 @@ pub struct HandshakeReceipt {
     pub host_instance_id: String,
     pub manifest: HostCapabilityManifest,
     pub clock_baseline: ClockReading,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CredentialWriteRequest {
-    pub label: String,
-    pub secret: Vec<u8>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -109,9 +164,6 @@ pub struct CredentialSnapshot {
     pub version: u64,
 }
 
-/// 毁钥回执。`destroyed` 是 Host 说的：钥匙串里那份材料**真的没了**。
-///
-/// 「没报错就算毁了」不成立——那只能证明调用没抛。
 /// 批量提交里的一条。形状和单条提交一致。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -123,6 +175,9 @@ pub struct StorageBatchItem {
     pub secure_body: Option<Vec<u8>>,
 }
 
+/// 毁钥回执。`destroyed` 是 Host 说的：钥匙串里那份材料**真的没了**。
+///
+/// 「没报错就算毁了」不成立——那只能证明调用没抛。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CredentialDestruction {
@@ -131,14 +186,82 @@ pub struct CredentialDestruction {
     pub destroyed: bool,
 }
 
+/// 出网通道。四类不能互相冒充：放行了模型不等于放行了网页，也不等于放行了钩子往外发。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NetworkChannel {
+    Model,
+    Web,
+    Mcp,
+    Hook,
+}
+
+impl NetworkChannel {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Model => "model",
+            Self::Web => "web",
+            Self::Mcp => "mcp",
+            Self::Hook => "hook",
+        }
+    }
+}
+
+/// 钥匙怎么放进请求。`None` 是**这一次没有钥匙**：公开网页、本机 MCP，以及回环上的
+/// 本机模型（无密码 Ollama / LM Studio）。模型通道上不带钥匙只许打回环。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ModelAuthScheme {
+    Bearer,
+    XApiKey,
+    XGoogApiKey,
+    None,
+}
+
+impl ModelAuthScheme {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Bearer => "bearer",
+            Self::XApiKey => "x-api-key",
+            Self::XGoogApiKey => "x-goog-api-key",
+            Self::None => "none",
+        }
+    }
+}
+
+/// 出网允许的 HTTP 方法。缺省 POST；DELETE 只给 MCP 结束会话；GET 给网页、MCP 和改图下载。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum ModelNetworkMethod {
+    Post,
+    Delete,
+    Get,
+}
+
+/// 一次出网的准备。与 JS 侧 `ModelNetworkPrepareInput` 的线形状一一对应。
+///
+/// `body` 是 **base64**：这条 IPC 是 JSON 的，数字数组是字节数的四倍多。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelNetworkPrepareRequest {
+    pub channel: NetworkChannel,
     pub endpoint: String,
     pub credential_ref: Option<ExactRef>,
-    pub body: Vec<u8>,
+    pub method: Option<ModelNetworkMethod>,
+    pub body: String,
+    /// 下面两张表的缺省值。不是整条流的总时长。
     pub timeout_ms: u64,
-    pub method: Option<String>,
+    /// 发出到拿到最终响应头（含重定向各跳）的上限，**拿到头就撤**。
+    pub connect_timeout_ms: Option<u64>,
+    /// 拿到头之后，两块正文之间最长静默多久。
+    pub idle_timeout_ms: Option<u64>,
+    pub auth_scheme: ModelAuthScheme,
+    #[serde(default)]
+    pub extra_headers: HashMap<String, String>,
+    /// 声明的和收到的正文字节都不许超过它。
+    pub max_response_bytes: Option<u64>,
+    /// 只 GET 这次已完成的模型调用返回的那张图：不带钥匙、不带正文、不带头。
+    pub image_download_of: Option<ModelNetworkHandle>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -151,8 +274,13 @@ pub struct ModelNetworkHandle {
 pub struct ModelNetworkInspect {
     pub status: String,
     pub dispatched: bool,
+    /// 对方**明确说**这次可以再发一次（408/429/500/502/503/504/529），或连接在第一个
+    /// 回答字节之前断了。不是「我们猜它幂等」。
     pub retryable: bool,
     pub retry_after_ms: Option<f64>,
+    /// 断时一个回答字节都没收到（对方可能已收下并计费）：重试按小上限算。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unanswered: Option<bool>,
 }
 
 /// 最终 HTTP 响应头里 MCP 要的三个有界字段。不是任意 headers。
@@ -166,10 +294,25 @@ pub struct ModelNetworkResponseInfo {
     pub mcp_session_id: Option<String>,
 }
 
+/// 错误信封上除了码和消息之外**只许**有的那三样。都是有界的标签，对方原文永远不在这里。
+#[derive(Debug, Clone, Copy, Default)]
+pub struct HostErrorDetail {
+    /// 对方回的 HTTP 状态码（400–599）。
+    pub status: Option<u16>,
+    /// 在本机归好类的闭集标签。
+    pub provider_reason: Option<ProviderReason>,
+    /// 同一请求可以再发一次。
+    pub retryable: bool,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum HostError {
     #[error("{message}")]
-    Failed { code: &'static str, message: String },
+    Failed {
+        code: &'static str,
+        message: String,
+        detail: HostErrorDetail,
+    },
 }
 
 impl HostError {
@@ -177,6 +320,21 @@ impl HostError {
         Self::Failed {
             code,
             message: message.into(),
+            detail: HostErrorDetail::default(),
+        }
+    }
+
+    /// 带上有界的细节。超出 400–599 的状态码不带。
+    pub fn with_detail(self, detail: HostErrorDetail) -> Self {
+        match self {
+            Self::Failed { code, message, .. } => Self::Failed {
+                code,
+                message,
+                detail: HostErrorDetail {
+                    status: detail.status.filter(|status| (400..=599).contains(status)),
+                    ..detail
+                },
+            },
         }
     }
 
@@ -185,17 +343,120 @@ impl HostError {
             Self::Failed { code, .. } => code,
         }
     }
+
+    pub fn detail(&self) -> HostErrorDetail {
+        match self {
+            Self::Failed { detail, .. } => *detail,
+        }
+    }
 }
 
 impl serde::Serialize for HostError {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
         struct Body<'a> {
             code: &'a str,
             message: &'a str,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            status: Option<u16>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            provider_reason: Option<ProviderReason>,
+            #[serde(skip_serializing_if = "std::ops::Not::not")]
+            retryable: bool,
         }
         match self {
-            Self::Failed { code, message } => Body { code, message }.serialize(serializer),
+            Self::Failed {
+                code,
+                message,
+                detail,
+            } => Body {
+                code,
+                message,
+                status: detail.status,
+                provider_reason: detail.provider_reason,
+                retryable: detail.retryable,
+            }
+            .serialize(serializer),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn error_envelope_carries_only_bounded_labels() {
+        let plain = serde_json::to_value(HostError::new("MODEL_HTTP_ERROR", "rejected")).unwrap();
+        assert_eq!(
+            plain,
+            serde_json::json!({ "code": "MODEL_HTTP_ERROR", "message": "rejected" })
+        );
+        let detailed = serde_json::to_value(
+            HostError::new("MODEL_HTTP_ERROR", "rejected").with_detail(HostErrorDetail {
+                status: Some(400),
+                provider_reason: Some(ProviderReason::ContextOverflow),
+                retryable: true,
+            }),
+        )
+        .unwrap();
+        assert_eq!(detailed["status"], 400);
+        assert_eq!(detailed["providerReason"], "context-overflow");
+        assert_eq!(detailed["retryable"], true);
+        let odd = serde_json::to_value(HostError::new("MODEL_HTTP_ERROR", "x").with_detail(
+            HostErrorDetail {
+                status: Some(200),
+                ..Default::default()
+            },
+        ))
+        .unwrap();
+        assert!(odd.get("status").is_none());
+    }
+
+    #[test]
+    fn wire_names_match_the_js_contract() {
+        let manifest = HostCapabilityManifest {
+            schema_version: 1,
+            protocol: ProtocolVersion::current(),
+            host_instance_id: "h".into(),
+            platform: "macos".into(),
+            capabilities: HostCapabilityTable {
+                secrets: HostCapabilityState::Present,
+                network: HostCapabilityState::Present,
+                clock: HostCapabilityState::Present,
+                storage: HostCapabilityState::Present,
+                sandbox: HostCapabilityState::Absent,
+                workspace_read: HostCapabilityState::Present,
+                workspace_write: HostCapabilityState::Absent,
+                workspace_command: HostCapabilityState::Absent,
+                resource_intake: HostCapabilityState::Absent,
+            },
+            enterprise_network: Some(EnterpriseNetworkDeclaration {
+                proxy: EgressProxy::None,
+                trust: CertificateTrust::BundledExtra,
+            }),
+            detached: false,
+        };
+        let value = serde_json::to_value(&manifest).unwrap();
+        assert_eq!(value["protocol"]["minor"], HOST_PROTOCOL_MINOR);
+        assert_eq!(value["enterpriseNetwork"]["proxy"], "none");
+        assert_eq!(value["enterpriseNetwork"]["trust"], "bundled+extra");
+        assert_eq!(value["detached"], false);
+
+        let request: ModelNetworkPrepareRequest = serde_json::from_value(serde_json::json!({
+            "channel": "hook",
+            "endpoint": "https://hooks.example.com/",
+            "body": "aGk=",
+            "timeoutMs": 1000,
+            "authScheme": "x-goog-api-key",
+            "method": "GET"
+        }))
+        .unwrap();
+        assert_eq!(request.channel, NetworkChannel::Hook);
+        assert_eq!(request.auth_scheme, ModelAuthScheme::XGoogApiKey);
+        assert_eq!(request.method, Some(ModelNetworkMethod::Get));
+        assert!(request.extra_headers.is_empty());
+        assert!(request.image_download_of.is_none());
     }
 }

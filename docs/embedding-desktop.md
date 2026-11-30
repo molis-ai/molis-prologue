@@ -15,12 +15,23 @@
 # src-tauri/Cargo.toml
 [dependencies]
 prologue-host-tauri = { path = "../../prologue/crates/prologue-host-tauri" }
+
+[build-dependencies]
+prologue-host-contract = { path = "../../prologue/crates/prologue-host-contract", features = ["build"] }
+```
+
+```rust
+// src-tauri/build.rs：从 capabilities/ 推出这次授予了哪几档，握手照它报。
+fn main() {
+    prologue_host_contract::grants::emit_host_grants();
+    tauri_build::build();
+}
 ```
 
 ```rust
 // src-tauri/src/lib.rs
 tauri::Builder::default()
-    .plugin(prologue_host_tauri::init())
+    .plugin(prologue_host_tauri::init!())
     .run(tauri::generate_context!())
 ```
 
@@ -57,6 +68,11 @@ SQLite（`rusqlite` 的 `bundled`），不需要系统装库。存储主密钥�
 
 分档不是为了好看：改文件和跑命令的后果和读文件不一样，不该跟着「装上这个
 插件」一起获得。**你放行了什么，用户就可能遇到什么。**
+
+握手里的 `workspace.write` / `workspace.command` 跟着这里走：`build.rs` 里那一句照 Tauri 的规则读
+`capabilities/` 和 `tauri.conf.json`（`app.security.capabilities` 非空时只算它点了名的、内联的也算），
+不用在代码里再写一遍。只开了某一条命令的单项权限不算整档。capability 不是这样写的 App，改用
+`prologue_host_tauri::init_granted(&[...])` 直接说清授予了哪几档。
 
 ## 三、前端起一个 Runtime
 

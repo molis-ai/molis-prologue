@@ -37,12 +37,15 @@ pub mod testing {
     /// 命令层测试用的插件：和 [`crate::init`] 同一套命令与装配，凭据和
     /// 存储密钥只落在测试服务名下。没有别的服务名可选。
     pub fn init<R: Runtime>() -> TauriPlugin<R> {
-        init_with_grants(crate::HostGrants::default_set())
+        init_granted(&[])
     }
 
-    /// 同 [`crate::init_with_grants`]，钥匙串只落在测试服务名下。
-    pub fn init_with_grants<R: Runtime>(grants: crate::HostGrants) -> TauriPlugin<R> {
-        crate::assemble(grants, crate::Keychain::TEST)
+    /// 同 [`crate::init_granted`]，钥匙串只落在测试服务名下。
+    pub fn init_granted<R: Runtime>(tiers: &[&str]) -> TauriPlugin<R> {
+        crate::assemble(
+            crate::GrantedTiers::from_names(tiers),
+            crate::Keychain::TEST,
+        )
     }
 }
 
@@ -78,19 +81,22 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use prologue_host_contract::{
-    AppIdentity, ClockReading, CredentialDestruction, CredentialSnapshot, ExactRef,
-    HandshakeReceipt, HostCapabilityManifest, HostCapabilityState, HostCapabilityTable, HostError,
-    ModelNetworkHandle, ModelNetworkInspect, ModelNetworkResponseInfo, ProtocolVersion,
-    StorageBatchItem,
+    AppIdentity, CertificateTrust, ClockReading, CredentialDestruction, CredentialSnapshot,
+    EgressProxy, EnterpriseNetworkDeclaration, ExactRef, HandshakeReceipt, HostCapabilityManifest,
+    HostCapabilityState, HostCapabilityTable, HostError, HostErrorDetail, ModelAuthScheme,
+    ModelNetworkHandle, ModelNetworkInspect, ModelNetworkMethod, ModelNetworkPrepareRequest,
+    ModelNetworkResponseInfo, NetworkChannel, PROVIDER_REJECTION_READ_BYTES, ProtocolVersion,
+    StorageBatchItem, classify_provider_rejection,
 };
 
 mod workspace;
 use crate::mutation::{
     CheckpointSummary, Mutation, PatchReceipt, PathChangeReceipt, RewindPreview, RewindReceipt,
 };
-use crate::network_calls::{NetworkCalls, PreparedCall, StartOutcome, UseToken};
+use crate::network_calls::{NetworkCalls, PreparedCall, RetryVerdict, StartOutcome, UseToken};
 use crate::network_guard::{
     CheckedTarget, MAX_REDIRECTS, NetworkAllowance, check_redirect, check_target,
+    image_hop_allowance, is_loopback_url,
 };
 use crate::processes::{BackgroundOutput, CommandGrants, CommandReceipt, Processes};
 use crate::storage::{Storage, StorageListPage, StorageRecord};
@@ -109,7 +115,7 @@ use zeroize::Zeroize;
 
 struct HostState {
     /// 这次构建真的授予了哪几档。**握手照它报。**
-    grants: HostGrants,
+    grants: GrantedTiers,
     host_instance_id: String,
     /// 单调钟的原点。进程活着期间只增不减。
     started_at: Instant,
@@ -175,46 +181,25 @@ fn checkpoint_root<R: Runtime, M: Manager<R>>(app: &M) -> Result<PathBuf, HostEr
         .join("checkpoints"))
 }
 
-/// 这次构建**真的授予了**哪几档。
+/// 这次构建**真的授予了**哪几档。**握手照它报。**
 ///
-/// 存在的理由是一条对不上的账：`permissions/default.toml` 里
-/// `workspace-write` 和 `workspace-command` 是**要显式再加的两档**，
-/// 而握手回执从前无条件报它们 `present`。于是 Runtime 的 `require`
-/// 检查在这台 Host 上永远通过，真正的拒绝要等到第一次写盘——那时
-/// 「有没有这个能力」已经被当成「有」用了一路。
-///
-/// 消费 App 自己写 capability 文件，所以**只有它说得出授予了哪几档**。
-/// 插件问不到：Tauri 的 `RuntimeAuthority` 是 crate 私有的，`Context`
-/// 上那个入口标着不稳定且只在构建期。
-///
-/// **默认是最小的那一档**，和 `default.toml` 对齐。这样一个什么都不说
-/// 的 App 拿到的是一份诚实的表；要多的得自己开口，而它正是知道答案的
-/// 那一个。说谎仍然可能——但那得是一次主动的谎，不是一个没人改得动的
-/// 常量。
+/// `permissions/default.toml` 里 `workspace-write` 和 `workspace-command` 是要显式再加
+/// 的两档；授予与否只写在 App 的 capability 文件里，而 Tauri 的 `RuntimeAuthority` 是
+/// crate 私有的，插件运行时问不到。所以它在**构建期**从 App 的 `capabilities/` 推出来
+/// （`prologue_host_contract::grants`），由 [`init!`] 读进来——只有一份真相，App 不在
+/// `main.rs` 里再手写一遍。
 #[derive(Debug, Clone, Copy, Default)]
-pub struct HostGrants {
-    /// 加了 `prologue-host-tauri:workspace-write` 那一档。
-    pub workspace_write: bool,
-    /// 加了 `prologue-host-tauri:workspace-command` 那一档。
-    pub workspace_command: bool,
+struct GrantedTiers {
+    workspace_write: bool,
+    workspace_command: bool,
 }
 
-impl HostGrants {
-    /// 只有默认那一档。**读得了，改不了，跑不了命令。**
-    pub fn default_set() -> Self {
-        Self::default()
-    }
-
-    /// 默认那一档加上改文件。
-    pub fn with_workspace_write(mut self) -> Self {
-        self.workspace_write = true;
-        self
-    }
-
-    /// 默认那一档加上跑命令。
-    pub fn with_workspace_command(mut self) -> Self {
-        self.workspace_command = true;
-        self
+impl GrantedTiers {
+    fn from_names(tiers: &[&str]) -> Self {
+        Self {
+            workspace_write: tiers.contains(&prologue_host_contract::grants::WORKSPACE_WRITE),
+            workspace_command: tiers.contains(&prologue_host_contract::grants::WORKSPACE_COMMAND),
+        }
     }
 
     fn state(granted: bool) -> HostCapabilityState {
@@ -226,18 +211,37 @@ impl HostGrants {
     }
 }
 
-/// 按默认权限档装。**改文件和跑命令报 `absent`**——要它们用
-/// [`init_with_grants`]，并且记得在 capability 文件里也加上那一档。
+/// 按 App `capabilities/` 里**真的授予**的那几档装插件。
+///
+/// App 的 `build.rs` 先调 `prologue_host_contract::grants::emit_host_grants()`，
+/// 它把授予的档写进 App 的 `OUT_DIR`；这个宏在 App 那边把它读进来。
+#[macro_export]
+macro_rules! init {
+    () => {
+        $crate::init_granted(include!(concat!(
+            env!("OUT_DIR"),
+            "/prologue-host-grants.rs"
+        )))
+    };
+}
+
+/// 只按默认那一档装。**改文件和跑命令报 `absent`**——App 授予了那两档就用 [`init!`]
+/// 或 [`init_granted`]。
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
-    init_with_grants(HostGrants::default_set())
+    init_granted(&[])
 }
 
-/// 按这次构建**真的授予**的那几档装。
-pub fn init_with_grants<R: Runtime>(grants: HostGrants) -> TauriPlugin<R> {
-    assemble(grants, Keychain::PRODUCT)
+/// 按给出的档名装：[`init!`] 展开到这里，传的是构建期从 capability 推出来的那份。
+///
+/// **App 也可以直接调它**——当它的 capability 不是 `emit_host_grants()` 读得到的那种
+/// （在别处拼出来、按环境挑选、写在扫不到的地方）。名字用
+/// `prologue_host_contract::grants::{WORKSPACE_WRITE, WORKSPACE_COMMAND}`，认不出的名字不算。
+/// 说的必须和 capability 里真的授予的一致：多说只会让 `require` 放行而 ACL 照样拒，少说就提前失败。
+pub fn init_granted<R: Runtime>(tiers: &[&str]) -> TauriPlugin<R> {
+    assemble(GrantedTiers::from_names(tiers), Keychain::PRODUCT)
 }
 
-fn assemble<R: Runtime>(grants: HostGrants, keychain: Keychain) -> TauriPlugin<R> {
+fn assemble<R: Runtime>(grants: GrantedTiers, keychain: Keychain) -> TauriPlugin<R> {
     Builder::new("prologue-host-tauri")
         .invoke_handler(tauri::generate_handler![
             handshake,
@@ -334,7 +338,7 @@ fn handshake(app: AppIdentity, state: State<'_, HostState>) -> Result<HandshakeR
         host_instance_id: state.host_instance_id.clone(),
         manifest: HostCapabilityManifest {
             schema_version: 1,
-            protocol: ProtocolVersion { major: 1, minor: 0 },
+            protocol: ProtocolVersion::current(),
             host_instance_id: state.host_instance_id.clone(),
             platform: current_platform().to_string(),
             // 诚实声明。钥匙串和网络这台 Host 真的做了；耐久存储和 OS 级
@@ -353,11 +357,21 @@ fn handshake(app: AppIdentity, state: State<'_, HostState>) -> Result<HandshakeR
                  * 无条件报 `present`，于是 `require` 那道门在这台 Host
                  * 上永远通过，真正的拒绝要等到第一次写盘。
                  */
-                workspace_write: HostGrants::state(state.grants.workspace_write),
-                workspace_command: HostGrants::state(state.grants.workspace_command),
+                workspace_write: GrantedTiers::state(state.grants.workspace_write),
+                workspace_command: GrantedTiers::state(state.grants.workspace_command),
                 // 桌面原生吸入还没做。不写成有。
                 resource_intake: HostCapabilityState::Absent,
             },
+            /*
+             * 照真实的样子报：reqwest（rustls，webpki 内置根），**显式不走代理**——交给代理的话，
+             * 代理会自己再解析一遍目标名，钉住的地址就不算数了，逐址 SSRF 核验在那条路上钉不住。
+             */
+            enterprise_network: Some(EnterpriseNetworkDeclaration {
+                proxy: EgressProxy::None,
+                trust: CertificateTrust::Bundled,
+            }),
+            // 托管在桌面壳里的进程跟着窗口一起没。
+            detached: false,
         },
         clock_baseline: read_clock_reading(&state),
     })
@@ -383,6 +397,7 @@ fn network_allow(
     model: bool,
     web: bool,
     mcp: bool,
+    hook: bool,
     loopback: bool,
     state: State<'_, HostState>,
 ) -> Result<(), HostError> {
@@ -394,6 +409,7 @@ fn network_allow(
         model,
         web,
         mcp,
+        hook,
         loopback,
     };
     Ok(())
@@ -1013,61 +1029,139 @@ fn credential_inspect(
 }
 
 #[tauri::command]
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Mirrors the existing Host wire operation; grouping would change its contract"
-)]
 fn model_network_prepare(
-    channel: String,
-    endpoint: String,
-    credential_ref: Option<ExactRef>,
-    body: Vec<u8>,
-    timeout_ms: u64,
-    auth_scheme: String,
-    extra_headers: HashMap<String, String>,
-    method: Option<String>,
+    request: ModelNetworkPrepareRequest,
     state: State<'_, HostState>,
 ) -> Result<ModelNetworkHandle, HostError> {
+    let ModelNetworkPrepareRequest {
+        channel,
+        endpoint,
+        credential_ref,
+        method,
+        body,
+        timeout_ms,
+        connect_timeout_ms,
+        idle_timeout_ms,
+        auth_scheme,
+        extra_headers,
+        max_response_bytes,
+        image_download_of,
+    } = request;
     let allowance = *state
         .network
         .lock()
         .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Host state is poisoned."))?;
-    if !allowance.allows(&channel) {
+    if !allowance.allows(channel) {
         return Err(HostError::new(
             "NETWORK_CHANNEL_DENIED",
-            format!("Egress on the \"{channel}\" channel was never allowed for this Runtime."),
+            format!(
+                "Egress on the \"{}\" channel was never allowed for this Runtime.",
+                channel.as_str()
+            ),
         ));
     }
-    let method = match method.as_deref() {
-        None | Some("POST") => "POST".to_string(),
-        Some("DELETE") if channel == "mcp" => "DELETE".to_string(),
+    let method = method.unwrap_or(ModelNetworkMethod::Post);
+    match (method, channel) {
+        (ModelNetworkMethod::Post, _) | (ModelNetworkMethod::Delete, NetworkChannel::Mcp) => {}
         // 网页与 MCP 读一页就是 GET（`HP-21`，和 Node 侧同一条）。
-        Some("GET") if channel == "web" || channel == "mcp" => "GET".to_string(),
+        (ModelNetworkMethod::Get, NetworkChannel::Web | NetworkChannel::Mcp) => {}
+        // 模型通道的 GET 只留给改图下载。
+        (ModelNetworkMethod::Get, NetworkChannel::Model) if image_download_of.is_some() => {}
+        (ModelNetworkMethod::Get, NetworkChannel::Model) => {
+            return Err(HostError::new(
+                "MODEL_REQUEST_INVALID",
+                "GET on the model channel is reserved for image downloads.",
+            ));
+        }
         _ => {
             return Err(HostError::new(
                 "MODEL_NETWORK_FAILED",
                 "That HTTP method is not allowed on this network channel.",
             ));
         }
-    };
-    if channel == "model" && auth_scheme == "none" {
+    }
+    if max_response_bytes == Some(0) {
         return Err(HostError::new(
-            "MODEL_NETWORK_FAILED",
-            "Egress on the \"model\" channel needs a credential.",
+            "MODEL_REQUEST_INVALID",
+            "A response bound must be a positive byte count.",
         ));
     }
-    // 地址闸在准备阶段就过一次：不放行的目标出网次数为零。
-    let target = check_target(&endpoint, &allowance)?;
-    let credential_id = match credential_ref {
-        None => {
-            if channel == "model" {
-                return Err(HostError::new(
-                    "MODEL_NETWORK_FAILED",
-                    format!("Egress on the \"{channel}\" channel needs a credential."),
-                ));
-            }
-            String::new()
+    let body = BASE64
+        .decode(body)
+        .map_err(|_| HostError::new("MODEL_REQUEST_INVALID", "The request body was not base64."))?;
+    let mut calls = state
+        .calls
+        .lock()
+        .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Host state is poisoned."))?;
+    let download = image_download_of
+        .as_ref()
+        .map(|parent| calls.parent(&parent.id));
+    if let Some(parent) = &download {
+        let parent_ok = parent.as_ref().is_some_and(|one| {
+            one.channel == NetworkChannel::Model && one.status == "completed" && !one.image_download
+        });
+        if channel != NetworkChannel::Model
+            || method != ModelNetworkMethod::Get
+            || !parent_ok
+            || auth_scheme != ModelAuthScheme::None
+            || credential_ref.is_some()
+            || !body.is_empty()
+            || !extra_headers.is_empty()
+            || max_response_bytes.is_none()
+        {
+            return Err(HostError::new(
+                "MODEL_REQUEST_INVALID",
+                "Image downloads require a completed model call and no credentials or request content.",
+            ));
         }
+    }
+    let download_origin = download.flatten().map(|parent| parent.origin);
+    let wanted = url::Url::parse(&endpoint).map_err(|_| {
+        HostError::new(
+            "NETWORK_TARGET_DENIED",
+            "The request target was not a usable URL.",
+        )
+    })?;
+    let wanted_loopback = is_loopback_url(&wanted);
+    // 本机模型（回环上的无密码 Ollama / LM Studio）不用钥匙。桌面 Host 不认点名的局域网主机。
+    let local_no_auth = allowance.loopback && wanted_loopback && credential_ref.is_none();
+    let same_origin =
+        download_origin.as_deref() == Some(wanted.origin().ascii_serialization().as_str());
+    if download_origin.is_some()
+        && (!wanted.username().is_empty()
+            || wanted.password().is_some()
+            || (wanted.scheme() != "https" && !(local_no_auth && same_origin))
+            || (wanted_loopback && !same_origin))
+    {
+        return Err(HostError::new(
+            "NETWORK_TARGET_DENIED",
+            "An image download needs public HTTPS or its original loopback model origin.",
+        ));
+    }
+    if channel == NetworkChannel::Model {
+        let keyless_allowed = credential_ref.is_none()
+            && auth_scheme == ModelAuthScheme::None
+            && (download_origin.is_some() || local_no_auth);
+        let keyed = credential_ref.is_some() && auth_scheme != ModelAuthScheme::None;
+        if !keyless_allowed && !keyed {
+            return Err(HostError::new(
+                "MODEL_NETWORK_FAILED",
+                "Egress on the \"model\" channel needs a credential.",
+            ));
+        }
+    }
+    // 地址闸在准备阶段就过一次：不放行的目标出网次数为零。改图下载只许回到原模型来源那个回环。
+    let target_allowance = if download_origin.is_some() {
+        NetworkAllowance {
+            loopback: local_no_auth && same_origin,
+            ..allowance
+        }
+    } else {
+        allowance
+    };
+    let target = check_target(&endpoint, &target_allowance)?;
+    let credential_id = match credential_ref {
+        None => String::new(),
         Some(credential_ref) => {
             if credential_ref.kind != "credential" {
                 return Err(HostError::new(
@@ -1085,10 +1179,6 @@ fn model_network_prepare(
     let now_ms = state.started_at.elapsed().as_secs_f64() * 1000.0;
     let id = format!("call-{}", Uuid::new_v4());
     let (cancel, _) = watch::channel(false);
-    let mut calls = state
-        .calls
-        .lock()
-        .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Host state is poisoned."))?;
     calls.prepare(
         id.clone(),
         PreparedCall {
@@ -1096,13 +1186,18 @@ fn model_network_prepare(
             credential_origin: target.origin,
             use_token_id: use_token_id.clone(),
             body,
-            timeout_ms: timeout_ms.max(1),
+            connect_timeout_ms: connect_timeout_ms.unwrap_or(timeout_ms).max(1),
+            idle_timeout_ms: idle_timeout_ms.unwrap_or(timeout_ms).max(1),
             auth_scheme,
             extra_headers,
             method,
             channel,
+            max_response_bytes,
+            image_download: download_origin.is_some(),
+            loopback_allowed: target_allowance.loopback,
             status: "prepared".to_string(),
             dispatched: false,
+            retry: RetryVerdict::default(),
             executing: false,
             cancel,
         },
@@ -1201,22 +1296,26 @@ async fn model_network_execute(
         credential_origin,
         credential_id,
         body,
-        timeout_ms,
+        connect_timeout_ms,
+        idle_timeout_ms,
         auth_scheme,
         extra_headers,
         method,
         channel,
+        max_response_bytes,
+        image_download,
+        loopback_allowed,
         mut cancel_rx,
     } = *live;
 
     // running 之后任何失败都要结束 PreparedCall；cancelled / dispatched 不改写。
     let executed = async {
         let mut headers = HeaderMap::new();
-        if auth_scheme == "none" {
-            apply_auth_header(&mut headers, &auth_scheme, "")?;
+        if auth_scheme == ModelAuthScheme::None {
+            apply_auth_header(&mut headers, auth_scheme, "")?;
         } else {
             let mut secret = credential::read_secret(state.credential_service, &credential_id)?;
-            apply_auth_header(&mut headers, &auth_scheme, &secret)?;
+            apply_auth_header(&mut headers, auth_scheme, &secret)?;
             secret.zeroize();
         }
         apply_extra_headers(&mut headers, &extra_headers)?;
@@ -1234,52 +1333,78 @@ async fn model_network_execute(
             headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
         }
 
-        let http_method = match method.as_str() {
-            "DELETE" => Method::DELETE,
-            "GET" => Method::GET,
-            _ => Method::POST,
+        let http_method = match method {
+            ModelNetworkMethod::Delete => Method::DELETE,
+            ModelNetworkMethod::Get => Method::GET,
+            ModelNetworkMethod::Post => Method::POST,
         };
 
         // 关掉自动重定向。自动跟随会把认证头一路带过去——一个 302 就能
         // 把密钥送到别的主机，或把请求引到元数据地址。所以手动跟：每一跳
         // 重新过地址闸并核来源，第一跳干净不代表后面还干净。
-        let allowance = *state
+        let current = *state
             .network
             .lock()
             .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Host state is poisoned."))?;
-        if !allowance.allows(&channel) {
+        if !current.allows(channel) {
             return Err(HostError::new(
                 "NETWORK_CHANNEL_DENIED",
-                format!("Egress on the \"{channel}\" channel is not allowed for this Runtime."),
+                format!(
+                    "Egress on the \"{}\" channel is not allowed for this Runtime.",
+                    channel.as_str()
+                ),
             ));
         }
+        // 每一跳的地址闸口径。改图下载只许回到准备时核过的那一个回环来源（原模型来源），
+        // **按来源判，不按名字**：同一台机器上别的端口、解析到 127.0.0.1 的别的名字都不是它。
+        let allowance_for = |origin: &str| {
+            if image_download {
+                image_hop_allowance(current, loopback_allowed, &credential_origin, origin)
+            } else {
+                current
+            }
+        };
 
-        let started = Instant::now();
-        let mut target: CheckedTarget = check_target(&endpoint, &allowance)?;
+        /*
+         * **连接和空闲分开计时。** 连接表管发出到拿到最终响应头（含各跳重定向），**拿到头就撤**；
+         * 之后只有空闲表，每收到一块重新计——停了才算挂了，收得慢不算。
+         */
+        let connect_deadline =
+            Instant::now().checked_add(Duration::from_millis(connect_timeout_ms));
+        let connect_timeout = || {
+            HostError::new(
+                "MODEL_NETWORK_FAILED",
+                format!("No response arrived within {connect_timeout_ms}ms."),
+            )
+        };
+        let connect_remaining = || match connect_deadline {
+            // 加不上就是远到没有意义的将来：tokio 自己按「永不」处理。
+            None => Ok(Duration::MAX),
+            Some(deadline) => deadline
+                .checked_duration_since(Instant::now())
+                .filter(|remaining| !remaining.is_zero())
+                .ok_or_else(connect_timeout),
+        };
+        let mut target: CheckedTarget =
+            check_target(&endpoint, &allowance_for(&credential_origin))?;
         let mut hop = 0usize;
         let response = loop {
             if *cancel_rx.borrow() {
                 set_status(&state, &handle.id, "cancelled")?;
                 return finish_network(&on_frame, "cancelled");
             }
-            let remaining = Duration::from_millis(timeout_ms).checked_sub(started.elapsed())
-                .filter(|remaining| !remaining.is_zero())
-                .ok_or_else(|| HostError::new("MODEL_NETWORK_FAILED", "The model request timed out."))?;
+            let allowance = allowance_for(&target.origin);
             let addresses = tokio::select! {
                 _ = wait_cancel(&mut cancel_rx) => {
                     set_status(&state, &handle.id, "cancelled")?;
                     return finish_network(&on_frame, "cancelled");
                 }
-                resolved = tokio::time::timeout(remaining, crate::network_guard::resolve_target(&target, &allowance)) =>
-                    resolved.map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "The model request timed out."))??,
+                resolved = tokio::time::timeout(connect_remaining()?, crate::network_guard::resolve_target(&target, &allowance)) =>
+                    resolved.map_err(|_| connect_timeout())??,
             };
-            let remaining = Duration::from_millis(timeout_ms).checked_sub(started.elapsed())
-                .filter(|remaining| !remaining.is_zero())
-                .ok_or_else(|| HostError::new("MODEL_NETWORK_FAILED", "The model request timed out."))?;
             let client = reqwest::Client::builder()
                 .no_proxy()
                 .resolve_to_addrs(target.url.host_str().expect("checked host"), &addresses)
-                .timeout(remaining)
                 .redirect(reqwest::redirect::Policy::none())
                 .build()
                 .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Could not start HTTP client."))?;
@@ -1287,21 +1412,22 @@ async fn model_network_execute(
                 set_status(&state, &handle.id, "cancelled")?;
                 return finish_network(&on_frame, "cancelled");
             }
+            let remaining = connect_remaining()?;
             mark_dispatched(&state, &handle.id)?;
             let attempt = tokio::select! {
                 _ = wait_cancel(&mut cancel_rx) => {
                     set_status(&state, &handle.id, "cancelled")?;
                     return finish_network(&on_frame, "cancelled");
                 }
-                response = client
+                response = tokio::time::timeout(remaining, client
                     .request(http_method.clone(), target.url.clone())
                     .headers(headers.clone())
                     .body(body.clone())
-                    .send() => {
-                    response.map_err(|_| {
-                        let _ = set_status(&state, &handle.id, "failed");
-                        HostError::new("MODEL_NETWORK_FAILED", "The model request failed.")
-                    })?
+                    .send()) => {
+                    // 对方收没收下说不清：两种失败都照已派出算，不重发。
+                    response
+                        .map_err(|_| connect_timeout())?
+                        .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "The model request failed."))?
                 }
             };
 
@@ -1309,7 +1435,6 @@ async fn model_network_execute(
                 break attempt;
             }
             if hop >= MAX_REDIRECTS {
-                set_status(&state, &handle.id, "failed")?;
                 return Err(HostError::new(
                     "NETWORK_TARGET_DENIED",
                     "The request kept redirecting past the hop limit.",
@@ -1326,23 +1451,53 @@ async fn model_network_execute(
                     )
                 })?
                 .to_string();
-            // 换来源就在这里失败，认证头不会送到新来源去。
-            target = match check_redirect(&location, &target, &credential_origin, &allowance) {
-                Ok(next) => next,
-                Err(error) => {
-                    set_status(&state, &handle.id, "failed")?;
-                    return Err(error);
-                }
-            };
+            // 带钥匙的那一次换来源就在这里失败，认证头不会送到新来源去。改图下载一个头都不带，
+            // 可以换到图床，但每一跳照样过地址闸（https；回环只许原模型来源那一个）。
+            let next_origin = target
+                .url
+                .join(&location)
+                .map(|next| next.origin().ascii_serialization())
+                .unwrap_or_default();
+            target = check_redirect(
+                &location,
+                &target,
+                (!image_download).then_some(credential_origin.as_str()),
+                &allowance_for(&next_origin),
+            )?;
             hop += 1;
+        };
+        // 最终响应头到手：连接表到此为止，后面归空闲表。
+        let idle = Duration::from_millis(idle_timeout_ms);
+        let idle_error = || {
+            HostError::new(
+                "MODEL_NETWORK_FAILED",
+                format!("The model stream went quiet for more than {idle_timeout_ms}ms."),
+            )
         };
 
         if *cancel_rx.borrow() {
             set_status(&state, &handle.id, "cancelled")?;
             return finish_network(&on_frame, "cancelled");
         }
+        let status = response.status();
+        if !status.is_success() {
+            // 只认对方自己说的。400 这类是请求本身不对，重发一百次也一样。
+            let verdict = RetryVerdict::from_response(
+                status.as_u16(),
+                response.headers().get(reqwest::header::RETRY_AFTER).and_then(|value| value.to_str().ok()),
+            );
+            set_retry(&state, &handle.id, verdict)?;
+        }
+        if let (Some(limit), Some(declared)) = (max_response_bytes, response.content_length())
+            && declared > limit
+        {
+            return Err(HostError::new(
+                "MODEL_RESPONSE_INVALID",
+                "The model response exceeded its byte limit.",
+            ));
+        }
         if with_response {
-            let info = read_response_info(&response, &channel)?;
+            let info = read_response_info(&response, channel)?;
             on_frame
                 .send(ModelNetworkTransportEvent::Response { info })
                 .map_err(|_| {
@@ -1352,41 +1507,58 @@ async fn model_network_execute(
                     )
                 })?;
         }
-        if !response.status().is_success() && !with_response {
-            set_status(&state, &handle.id, "failed")?;
-            return Err(HostError::new(
-                "MODEL_HTTP_ERROR",
-                format!(
-                    "The model provider rejected the request ({}).",
-                    response.status().as_u16()
-                ),
-            ));
+        if !status.is_success() && !with_response {
+            return Err(provider_rejection(response, idle, idle_error).await);
         }
 
         let mut decoder = Utf8Stream::new();
         let mut stream = response.bytes_stream();
-        while let Some(chunk) = tokio::select! {
-            _ = wait_cancel(&mut cancel_rx) => {
-                set_status(&state, &handle.id, "cancelled")?;
-                return finish_network(&on_frame, "cancelled");
-            }
-            next = stream.next() => next,
-        } {
+        let mut received: u64 = 0;
+        loop {
+            let next = tokio::select! {
+                _ = wait_cancel(&mut cancel_rx) => {
+                    set_status(&state, &handle.id, "cancelled")?;
+                    return finish_network(&on_frame, "cancelled");
+                }
+                next = tokio::time::timeout(idle, stream.next()) => next,
+            };
+            let Some(chunk) = next.map_err(|_| idle_error())? else {
+                break;
+            };
             if *cancel_rx.borrow() {
                 set_status(&state, &handle.id, "cancelled")?;
                 return finish_network(&on_frame, "cancelled");
             }
-            if started.elapsed() > Duration::from_millis(timeout_ms) {
-                set_status(&state, &handle.id, "failed")?;
+            let bytes = match chunk {
+                Ok(bytes) => bytes,
+                // 收了头、一个字节都没到就断：可重发，次数归「没回答」那一档的小上限。
+                // **收到过字节的绝不重发**——新的回答会接在残段后面，拼成一个看着完整、其实是两段的回答。
+                // 只有对方答的是 2xx 才算「回答还没开始」；拒绝的正文断了不是没回答。
+                Err(_) if received == 0 && channel == NetworkChannel::Model && status.is_success() => {
+                    set_retry(&state, &handle.id, RetryVerdict::unanswered())?;
+                    return Err(HostError::new(
+                        "MODEL_NETWORK_FAILED",
+                        "The connection dropped before the answer started; the same request can be sent again.",
+                    )
+                    .with_detail(HostErrorDetail {
+                        retryable: true,
+                        ..Default::default()
+                    }));
+                }
+                Err(_) => {
+                    return Err(HostError::new(
+                        "MODEL_NETWORK_FAILED",
+                        "The model stream broke.",
+                    ));
+                }
+            };
+            received += bytes.len() as u64;
+            if max_response_bytes.is_some_and(|limit| received > limit) {
                 return Err(HostError::new(
-                    "MODEL_NETWORK_FAILED",
-                    "The model request timed out.",
+                    "MODEL_RESPONSE_INVALID",
+                    "The model response exceeded its byte limit.",
                 ));
             }
-            let bytes = chunk.map_err(|_| {
-                let _ = set_status(&state, &handle.id, "failed");
-                HostError::new("MODEL_NETWORK_FAILED", "The model stream broke.")
-            })?;
             if binary {
                 if bytes.is_empty() {
                     continue;
@@ -1438,6 +1610,48 @@ async fn model_network_execute(
     outcome
 }
 
+/// 这几种拒绝的正文说得出「为什么」（窗口装不下、参数不认……），值得读一小截归类。
+const REASON_READ_STATUSES: [u16; 3] = [400, 413, 422];
+
+/// 不交给调用方处理的非 2xx：可归类的读至多 4 KiB 在本机归类，其余直接丢掉正文。
+/// 交出去的错误只带状态码、闭集标签和对方说的「能不能再发」——**对方原文不出这个函数**。
+async fn provider_rejection(
+    response: reqwest::Response,
+    idle: Duration,
+    idle_error: impl Fn() -> HostError,
+) -> HostError {
+    let status = response.status().as_u16();
+    let mut provider_reason = None;
+    if REASON_READ_STATUSES.contains(&status) {
+        let mut said: Vec<u8> = Vec::new();
+        let mut stream = response.bytes_stream();
+        while said.len() < PROVIDER_REJECTION_READ_BYTES {
+            match tokio::time::timeout(idle, stream.next()).await {
+                Ok(Some(Ok(chunk))) => {
+                    let take = chunk.len().min(PROVIDER_REJECTION_READ_BYTES - said.len());
+                    said.extend_from_slice(&chunk[..take]);
+                }
+                // 读不动、读完了、对方回了头却不给正文：就按读到的那一截归。
+                Ok(Some(Err(_))) | Ok(None) => break,
+                Err(_) => return idle_error(),
+            }
+        }
+        provider_reason = classify_provider_rejection(&String::from_utf8_lossy(&said));
+    }
+    let label = provider_reason
+        .map(|reason| format!(", {}", reason.as_str()))
+        .unwrap_or_default();
+    HostError::new(
+        "MODEL_HTTP_ERROR",
+        format!("The model provider rejected the request ({status}{label})."),
+    )
+    .with_detail(HostErrorDetail {
+        status: Some(status),
+        provider_reason,
+        retryable: false,
+    })
+}
+
 #[tauri::command]
 fn model_network_cancel(
     handle: ModelNetworkHandle,
@@ -1463,16 +1677,19 @@ fn model_network_inspect(
     Ok(calls.inspect(&handle.id))
 }
 
-fn apply_auth_header(headers: &mut HeaderMap, scheme: &str, secret: &str) -> Result<(), HostError> {
-    if scheme == "none" {
-        return Ok(());
-    }
-    if scheme == "x-api-key" || scheme == "x-goog-api-key" {
-        let name = if scheme == "x-api-key" {
-            HeaderName::from_static("x-api-key")
-        } else {
-            HeaderName::from_static("x-goog-api-key")
-        };
+fn apply_auth_header(
+    headers: &mut HeaderMap,
+    scheme: ModelAuthScheme,
+    secret: &str,
+) -> Result<(), HostError> {
+    let name = match scheme {
+        // `none`：**一个认证头都不加。**
+        ModelAuthScheme::None => return Ok(()),
+        ModelAuthScheme::XApiKey => Some(HeaderName::from_static("x-api-key")),
+        ModelAuthScheme::XGoogApiKey => Some(HeaderName::from_static("x-goog-api-key")),
+        ModelAuthScheme::Bearer => None,
+    };
+    if let Some(name) = name {
         let mut value = HeaderValue::from_str(secret)
             .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "API key header was invalid."))?;
         value.set_sensitive(true);
@@ -1534,6 +1751,15 @@ fn set_status(state: &HostState, id: &str, status: &str) -> Result<(), HostError
     Ok(())
 }
 
+fn set_retry(state: &HostState, id: &str, verdict: RetryVerdict) -> Result<(), HostError> {
+    let mut calls = state
+        .calls
+        .lock()
+        .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Host state is poisoned."))?;
+    calls.set_retry(id, verdict);
+    Ok(())
+}
+
 fn mark_dispatched(state: &HostState, id: &str) -> Result<(), HostError> {
     let mut calls = state
         .calls
@@ -1571,7 +1797,7 @@ fn bounded_header(
 
 fn read_response_info(
     response: &reqwest::Response,
-    network_channel: &str,
+    network_channel: NetworkChannel,
 ) -> Result<ModelNetworkResponseInfo, HostError> {
     Ok(ModelNetworkResponseInfo {
         status: response.status().as_u16(),
@@ -1580,7 +1806,7 @@ fn read_response_info(
             MAX_RESPONSE_CONTENT_TYPE_CHARS,
             "content type",
         )?,
-        mcp_session_id: if network_channel == "mcp" {
+        mcp_session_id: if network_channel == NetworkChannel::Mcp {
             bounded_header(
                 response.headers().get("mcp-session-id"),
                 MAX_RESPONSE_SESSION_ID_CHARS,
@@ -1721,6 +1947,16 @@ fn workspace_read(
     workspace::read_text_up_to(root_ref, path, max_bytes, &state.roots)
 }
 
+/// 按字节读的线形状：字节走 **base64**，不是数字数组（JSON 里那是四倍多）。
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WorkspaceBytesWire {
+    bytes: String,
+    total_bytes: u64,
+    digest: String,
+    media_type: Option<String>,
+}
+
 #[tauri::command]
 fn workspace_read_bytes(
     root_ref: ExactRef,
@@ -1728,8 +1964,14 @@ fn workspace_read_bytes(
     offset: u64,
     length: u64,
     state: State<'_, HostState>,
-) -> Result<workspace::WorkspaceBytes, HostError> {
-    workspace::read_bytes(root_ref, path, offset, length, &state.roots)
+) -> Result<WorkspaceBytesWire, HostError> {
+    let read = workspace::read_bytes(root_ref, path, offset, length, &state.roots)?;
+    Ok(WorkspaceBytesWire {
+        bytes: BASE64.encode(&read.bytes),
+        total_bytes: read.total_bytes,
+        digest: read.digest,
+        media_type: read.media_type,
+    })
 }
 
 fn current_platform() -> &'static str {
@@ -1747,7 +1989,8 @@ fn current_platform() -> &'static str {
 #[cfg(test)]
 mod credential_to_network {
     use super::{
-        AUTHORIZATION, ExactRef, HeaderMap, HeaderName, Mutex, Uuid, apply_auth_header, credential,
+        AUTHORIZATION, ExactRef, HeaderMap, HeaderName, ModelAuthScheme, Mutex, Uuid,
+        apply_auth_header, credential,
     };
     use zeroize::Zeroize;
 
@@ -1792,7 +2035,7 @@ mod credential_to_network {
             .expect("synthetic credential_delete must succeed");
         }
 
-        fn network_headers(&self, scheme: &str) -> HeaderMap {
+        fn network_headers(&self, scheme: ModelAuthScheme) -> HeaderMap {
             let mut secret =
                 credential::read_secret(credential::TEST_SERVICE, &self.credential_ref.id)
                     .expect("production read_secret");
@@ -1840,10 +2083,10 @@ mod credential_to_network {
         let mut secret = format!("sk-test-{}", Uuid::new_v4());
         let held = SyntheticCredential::write(&secret);
 
-        let api_headers = held.network_headers("x-api-key");
+        let api_headers = held.network_headers(ModelAuthScheme::XApiKey);
         assert_header_matches(&api_headers, HeaderName::from_static("x-api-key"), &secret);
 
-        let bearer_headers = held.network_headers("bearer");
+        let bearer_headers = held.network_headers(ModelAuthScheme::Bearer);
         let mut bearer_expected = format!("Bearer {secret}");
         assert_header_matches(&bearer_headers, AUTHORIZATION, &bearer_expected);
         bearer_expected.zeroize();
@@ -1857,7 +2100,7 @@ mod credential_to_network {
         let held = SyntheticCredential::write(&first);
         held.replace(&second, 1);
 
-        let headers = held.network_headers("x-api-key");
+        let headers = held.network_headers(ModelAuthScheme::XApiKey);
         let mut got = header_text(&headers, HeaderName::from_static("x-api-key"));
         let used_old = got == first;
         let had_newline = got.contains('\n');

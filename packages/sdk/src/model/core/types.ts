@@ -13,7 +13,8 @@ import type { ExactRef } from "../../kernel/core/index.js";
  */
 export type ModelProtocol = "openai-compatible" | "anthropic-compatible" | (string & {});
 
-export type ModelAuthScheme = "bearer" | "x-api-key" | "x-goog-api-key";
+/** 钥匙怎么放进请求。**和 Host 合同同一个类型**：`none` 是这一次没有钥匙（回环或 App 点名的局域网主机上的本机模型）。 */
+export type { ModelAuthScheme } from "../../host/core/index.js";
 
 export type StreamParser = {
   push(chunk: string): void;

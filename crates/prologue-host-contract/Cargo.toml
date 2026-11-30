@@ -9,3 +9,10 @@ license.workspace = true
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+# 构建期读 App 的 Tauri.toml / capability TOML，和插件自己的 permissions/default.toml。
+toml = { workspace = true, optional = true }
+
+[features]
+# 构建期的能力档扫描（`grants::{emit_host_grants, scan_grants, check_permission_tiers}`）。
+# 只由 build-dependency 开：运行期依赖图里没有 `toml`。
+build = ["dep:toml"]

@@ -19,10 +19,10 @@
 
 ## C. 新增
 
-- `testing::init()` / `testing::init_with_grants(grants)`：与 `init` / `init_with_grants` 同一套命令与装配，凭据和存储密钥只落在测试服务名下。
+- `testing::init()` / `testing::init_granted(tiers)`：与 `init` / `init_granted` 同一套命令与装配，凭据和存储密钥只落在测试服务名下（`init_with_grants` 已在 [host-contract-a](./host-contract-a.md) 改为 `init_granted`）。
 - `testing::STORAGE_TEST_SERVICE`：存储测试服务名常量。
 - crate 特性 `testing`（只给本 crate 的集成测试）。
 
 ## D. 注意事项
 
-- Rust 测试写的真钥匙串条目落在测试服务名 `prologue.test.credential`（凭据）和 `prologue.test.storage`（存储密钥），每条在测试结束时删掉（断言失败也删）；命令层测试全部经 `testing::init*` 装配。产品服务名 `prologue.credential` / `prologue.storage` 不可配，`init` / `init_with_grants` 行为不变，没有新增配置入口。
+- Rust 测试写的真钥匙串条目落在测试服务名 `prologue.test.credential`（凭据）和 `prologue.test.storage`（存储密钥），每条在测试结束时删掉（断言失败也删）；命令层测试全部经 `testing::init*` 装配。产品服务名 `prologue.credential` / `prologue.storage` 不可配，`init` / `init_granted` 行为不变，没有新增配置入口。

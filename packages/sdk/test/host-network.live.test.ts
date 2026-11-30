@@ -740,3 +740,67 @@ describe("拒绝原因归类与首包前断流（D-36 / BLIND-19）", () => {
   });
 });
 
+
+describe("改图下载的每一跳：回环按来源判，明文和第一跳同一条", () => {
+  /** 本机模型服务：`/v1` 回一行 JSON；`/to-*` 把下载 302 到别处。 */
+  async function fixture(where: Record<string, string>) {
+    const server = createServer((request, response) => {
+      request.resume();
+      request.on("end", () => {
+        const location = where[request.url ?? ""];
+        if (location !== undefined) { response.writeHead(302, { location }); response.end(); return; }
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end("{\"ok\":true}");
+      });
+    });
+    await new Promise<void>((resolve) => { server.listen(0, "127.0.0.1", resolve); });
+    const address = server.address();
+    const origin = `http://127.0.0.1:${String(typeof address === "object" && address !== null ? address.port : 0)}`;
+    const storageRoot = mkdtempSync(join(tmpdir(), "host-image-hop-"));
+    stores.push(storageRoot);
+    let dispatches = 0;
+    const host = createNodeHost({
+      storageRoot,
+      // 公网写法的名字，解析进回环 / 点了名的局域网主机。
+      resolveHost: async (name) => (name === "loop.example" ? ["127.0.0.1"] : name === "lan.example" ? ["10.0.0.7"] : ["93.184.216.34"]),
+      network: { allowedPrivateHosts: ["lan.example"], env: {} },
+      beforeNetworkDispatch: () => { dispatches += 1; },
+    });
+    await host.handshake({ app: APP });
+    await host.allowNetwork({ model: true, loopback: true });
+    const parent = await host.prepareModelNetwork({
+      channel: "model", endpoint: `${origin}/v1`, body: new TextEncoder().encode("{}"), timeoutMs: 10_000, authScheme: "none",
+    });
+    expect(await host.executeModelNetwork({ handle: parent, onFrame: () => undefined })).toBe("completed");
+    const download = async (path: string) => {
+      const handle = await host.prepareModelNetwork({
+        channel: "model", endpoint: `${origin}${path}`, method: "GET", body: new Uint8Array(0), timeoutMs: 10_000,
+        authScheme: "none", imageDownloadOf: parent, maxResponseBytes: 1024,
+      });
+      return host.executeModelNetwork({ handle, onFrame: () => undefined, onBytes: () => undefined }).then(
+        (outcome) => outcome,
+        (error: PrologueError) => error.code,
+      );
+    };
+    return { download, dispatches: () => dispatches, close: () => new Promise<void>((resolve) => { server.close(() => resolve()); }) };
+  }
+
+  it("跳到一个解析进回环的公网名字：在那一跳拒，一个字节都不发过去", async () => {
+    const f = await fixture({ "/to-loop": "https://loop.example/x.png" });
+    try {
+      const before = f.dispatches();
+      expect(await f.download("/to-loop")).toBe("NETWORK_TARGET_DENIED");
+      // 只派出了第一跳（原模型来源上的 `/to-loop`）；去 `loop.example` 的那一跳没派出。
+      expect(f.dispatches() - before).toBe(1);
+    } finally { await f.close(); }
+  });
+
+  it("跳到点了名的局域网主机：只走 https，和第一跳同一条；明文拒", async () => {
+    const f = await fixture({ "/to-lan-plain": "http://lan.example/x.png" });
+    try {
+      const before = f.dispatches();
+      expect(await f.download("/to-lan-plain")).toBe("NETWORK_TARGET_DENIED");
+      expect(f.dispatches() - before).toBe(1);
+    } finally { await f.close(); }
+  });
+});

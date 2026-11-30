@@ -262,15 +262,15 @@ fn egress_is_denied_until_it_is_allowed() {
     let denied = invoke(
         &window,
         "model_network_prepare",
-        json!({
+        json!({ "request": {
             "channel": "model",
             "endpoint": "https://api.example.com/v1",
             "credentialRef": credential["ref"],
-            "body": [123, 125],
+            "body": "e30=",
             "timeoutMs": 1000,
             "authScheme": "x-api-key",
             "extraHeaders": {}
-        }),
+        } }),
     )
     .expect_err("should deny");
     assert_eq!(denied["code"], "NETWORK_CHANNEL_DENIED");
@@ -279,21 +279,21 @@ fn egress_is_denied_until_it_is_allowed() {
     invoke(
         &window,
         "network_allow",
-        json!({ "model": true, "web": false, "mcp": false, "loopback": false }),
+        json!({ "model": true, "web": false, "mcp": false, "hook": false, "loopback": false }),
     )
     .expect("allow");
     let blocked = invoke(
         &window,
         "model_network_prepare",
-        json!({
+        json!({ "request": {
             "channel": "model",
             "endpoint": "https://169.254.169.254/latest/meta-data",
             "credentialRef": credential["ref"],
-            "body": [123, 125],
+            "body": "e30=",
             "timeoutMs": 1000,
             "authScheme": "x-api-key",
             "extraHeaders": {}
-        }),
+        } }),
     )
     .expect_err("should deny");
     assert_eq!(blocked["code"], "NETWORK_TARGET_DENIED");
