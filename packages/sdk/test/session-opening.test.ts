@@ -91,7 +91,7 @@ it("sending the same words twice is not ambiguous: the earliest matching opening
     const events = [prompt("caller"), prompt("extra"), prompt("caller"), { type: "completed" } as const];
     await session.adoptRun(runRef, events);
     const credential = await runtime.credentials.write({ label: "fixture", secret: { plaintext: new TextEncoder().encode("fixture") } });
-    const handle = await runtime.startAgentRun({ session, workspace: "none" as const, history: "session" as const, readOpening: original,
+    const handle = await runtime.startAgentRun({ session, history: "session" as const, readOpening: original,
       start: { protocol: "openai-compatible", endpoint: "https://example.com", credentialRef: credential.ref, model: "fixture", messages: [{ role: "user" as const, text: "continue" }] },
       agent: { idempotencyKey: "opening-repeat", mode: "plan" as const, toolNames: [], memory: { recall: false } } });
     const ended = await new Promise<ModelEvent>(resolve => handle.run.subscribe(event => { if (event.type === "completed" || event.type === "failed") resolve(event); }));

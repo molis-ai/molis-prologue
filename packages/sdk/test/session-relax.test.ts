@@ -166,7 +166,7 @@ describe("review follow-ups", () => {
       await session.archive();
       const credential = await runtime.credentials.write({ label: "fixture", secret: { plaintext: new TextEncoder().encode("fixture") } });
       const before = (await runtime.store.list({ kind: "idempotency" })).records.length;
-      const error = await failure(() => runtime.startAgentRun({ session, workspace: "none" as const, history: "session" as const,
+      const error = await failure(() => runtime.startAgentRun({ session, history: "session" as const,
         start: { protocol: "openai-compatible", endpoint: "https://example.com", credentialRef: credential.ref, model: "fixture", messages: [{ role: "user" as const, text: "continue" }] },
         agent: { idempotencyKey: "archived-start", mode: "plan" as const, toolNames: [], memory: { recall: false } } }));
       expect(error.code).toBe("SESSION_NOT_ACTIVE");
