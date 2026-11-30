@@ -101,6 +101,64 @@ fn creates_a_new_file_when_the_base_is_empty() {
     fs::remove_dir_all(&dir).ok();
 }
 
+/// 和 `workspace-mutate.live.test.ts` 那条同一合同：改文件不改它的权限。
+#[cfg(unix)]
+#[test]
+fn patching_keeps_the_executable_bit_and_new_files_get_the_default_mode() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = temp_dir("mode");
+    let script = dir.join("run.sh");
+    fs::write(&script, "#!/bin/sh\necho 1\n").unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    let mode = |path: &PathBuf| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+
+    let mutation = Mutation::new();
+    let receipt = mutation
+        .apply_patch(
+            &dir,
+            &script,
+            "run.sh",
+            true,
+            "#!/bin/sh\necho 1\n",
+            "#!/bin/sh\necho 2\n",
+            None,
+            None,
+        )
+        .expect("apply");
+    assert_eq!(fs::read_to_string(&script).unwrap(), "#!/bin/sh\necho 2\n");
+    assert_eq!(mode(&script), 0o755, "改完的脚本不再可执行");
+
+    // 回退写回原文，同样不改权限。
+    let target = script.clone();
+    mutation
+        .rewind(&dir, &receipt.checkpoint_id, None, |_| Ok(target.clone()))
+        .expect("rewind");
+    assert_eq!(fs::read_to_string(&script).unwrap(), "#!/bin/sh\necho 1\n");
+    assert_eq!(mode(&script), 0o755, "回退后的脚本不再可执行");
+
+    // 新文件是普通权限：和这台机器上普通写出来的文件一样（0666 减去 umask）。
+    let fresh = dir.join("fresh.ts");
+    mutation
+        .apply_patch(
+            &dir,
+            &fresh,
+            "fresh.ts",
+            false,
+            "",
+            "export {};\n",
+            None,
+            None,
+        )
+        .expect("create");
+    let plain = dir.join("plain.ts");
+    fs::write(&plain, "").unwrap();
+    assert_eq!(mode(&fresh), mode(&plain));
+    assert_eq!(mode(&fresh) & 0o111, 0, "新文件不该带可执行位");
+
+    fs::remove_dir_all(&dir).ok();
+}
+
 #[test]
 fn read_and_write_both_report_the_revision() {
     use std::collections::HashMap;
