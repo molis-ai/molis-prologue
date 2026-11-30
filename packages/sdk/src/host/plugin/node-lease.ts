@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, openSync, closeSync, readdirSync, readFileSync, rmSync, writeSync } from "node:fs";
 import { join } from "node:path";
-import { createPrologueError } from "../../kernel/core/index.js";
+import { armBoundedTimeout, createPrologueError } from "../../kernel/core/index.js";
 import type { Lease, LeaseRecord } from "../core/index.js";
 
 /**
@@ -237,12 +237,12 @@ export function createNodeLeases(input: {
       return new Promise<Lease>((resolve, reject) => {
         let settled = false;
         let timer: ReturnType<typeof setInterval> | undefined;
-        let deadline: ReturnType<typeof setTimeout> | undefined;
+        let disarmDeadline: (() => void) | undefined;
         const entry = { resource, attempt: (): void => attempt() };
         const finish = (): void => {
           settled = true;
           if (timer !== undefined) clearInterval(timer);
-          if (deadline !== undefined) clearTimeout(deadline);
+          disarmDeadline?.();
           signal?.removeEventListener("abort", onAbort);
           waiting.delete(entry);
           // 票撤掉：拿到了、等到头了、被取消了，都不该再排在队里。
@@ -286,7 +286,8 @@ export function createNodeLeases(input: {
         waiting.add(entry);
         signal?.addEventListener("abort", onAbort, { once: true });
         timer = setInterval(attempt, pollMs);
-        deadline = setTimeout(attempt, Math.max(1, timeoutMs));
+        // 等多久来自请求：过了 JS 定时器上限的也要到点才响。等着的人还在，进程不该先退。
+        disarmDeadline = armBoundedTimeout(Math.max(1, timeoutMs), attempt, { keepAlive: true });
         attempt();
       });
     },

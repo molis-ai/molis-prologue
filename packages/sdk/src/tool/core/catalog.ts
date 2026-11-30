@@ -27,7 +27,10 @@ export interface ToolRegistration {
    * 那几样带上，换了执行器的那一跑不带。
    */
   readonly subjectOf?: (args: Readonly<Record<string, unknown>>) => PolicySubject | undefined;
-  /** 声明的超时。**只能比 Runtime 硬上限更短**，不能更长。 */
+  /**
+   * 声明的超时。高过 Runtime 的天花板（`ToolCatalogLimits.maxTimeoutMs`）时**按天花板登记**，并经
+   * `onTimeoutClamped` 记一条开发期诊断；不拒登记。
+   */
   readonly timeoutMs: number;
   /**
    * `true` = 同参数就是同一笔：结果回放按参数认，回放是白拿的。
@@ -61,18 +64,23 @@ export interface ToolRegistration {
 }
 
 export interface ToolCatalogLimits {
-  /** Runtime 默认超时，也是硬上限。 */
+  /** Runtime 的超时天花板。登记高过它的按它算。 */
   readonly maxTimeoutMs: number;
   /** 同一轮最多并行几个。 */
   readonly maxParallel: number;
+  /**
+   * 一条登记（Runtime 目录、场景包、会话或这一跑的动态工具）声明的超时高过天花板、已按天花板登记时，记一条
+   * 开发期诊断。只是告诉 App 该改登记了，不改业务结果。不给 = 不记。
+   */
+  readonly onTimeoutClamped?: (notice: Readonly<{ tool: string; askedMs: number; appliedMs: number }>) => void;
 }
 
 /**
- * 超时上限只在这里落一份：装配根的配置树（`config.tool.maxTimeoutMs`）引用它，
- * 不再反过来由这里去读 `runtime`。
+ * 超时天花板只在这里落一份：装配根的配置树（`config.tool.maxTimeoutMs`）引用它，
+ * 不再反过来由这里去读 `runtime`。默认按真实编码场景放宽到 180 秒：一次正常的构建或测试不该被它掐掉。
  */
 export const DEFAULT_TOOL_LIMITS: ToolCatalogLimits = {
-  maxTimeoutMs: 60_000,
+  maxTimeoutMs: 180_000,
   maxParallel: 4,
 };
 
@@ -169,16 +177,25 @@ function validateToolEntry(given: ToolRegistration, limits: ToolCatalogLimits): 
       `"${entry.name}" is a reserved system tool name and cannot be shadowed in the tool catalog.`,
     );
   }
+  const timeoutMs = boundedTimeout(entry, limits);
+  noteClamped([{ tool: entry.name, askedMs: entry.timeoutMs, appliedMs: timeoutMs }], limits);
+  return Object.freeze({ ...entry, timeoutMs, parameters: Object.freeze({ ...entry.parameters }) });
+}
+
+/**
+ * 登记的超时，按天花板夹紧。**不是正整数照旧拒**：那是写错了，猜一个数替它跑不如当场说清。
+ * 高过天花板不拒：按天花板登记（诊断由 `noteClamped` 在整份核完之后记）。
+ */
+function boundedTimeout(entry: ToolRegistration, limits: ToolCatalogLimits): number {
   if (!Number.isInteger(entry.timeoutMs) || entry.timeoutMs < 1) {
     throw createPrologueError("TOOL_REGISTRATION_INVALID", "A tool needs a positive timeout.");
   }
-  if (entry.timeoutMs > limits.maxTimeoutMs) {
-    throw createPrologueError(
-      "TOOL_REGISTRATION_INVALID",
-      `A tool timeout may not exceed the Runtime limit of ${limits.maxTimeoutMs}ms.`,
-    );
-  }
-  return Object.freeze({ ...entry, parameters: Object.freeze({ ...entry.parameters }) });
+  return Math.min(entry.timeoutMs, limits.maxTimeoutMs);
+}
+
+/** 真被夹过的那几条，各记一条开发期诊断。**只在整份都登记得进去之后调**：被拒的那一份不留诊断。 */
+function noteClamped(entries: readonly { tool: string; askedMs: number; appliedMs: number }[], limits: ToolCatalogLimits): void {
+  for (const one of entries) if (one.askedMs !== one.appliedMs) limits.onTimeoutClamped?.(one);
 }
 
 export function validateDynamicToolRegistrations(
@@ -204,18 +221,11 @@ export function validateDynamicToolRegistrations(
         `"${entry.name}" is a reserved system tool name and cannot be shadowed.`,
       );
     }
-    if (!Number.isInteger(entry.timeoutMs) || entry.timeoutMs < 1) {
-      throw createPrologueError("TOOL_REGISTRATION_INVALID", "A tool needs a positive timeout.");
-    }
-    if (entry.timeoutMs > limits.maxTimeoutMs) {
-      throw createPrologueError(
-        "TOOL_REGISTRATION_INVALID",
-        `A tool timeout may not exceed the Runtime limit of ${limits.maxTimeoutMs}ms.`,
-      );
-    }
+    const timeoutMs = boundedTimeout(entry, limits);
     seen.add(entry.name);
-    validated.push(Object.freeze({ ...entry, parameters: Object.freeze(structuredClone(entry.parameters)) }));
+    validated.push(Object.freeze({ ...entry, timeoutMs, parameters: Object.freeze(structuredClone(entry.parameters)) }));
   }
+  noteClamped(entries.map((one, index) => ({ tool: one.name, askedMs: one.timeoutMs, appliedMs: validated[index]!.timeoutMs })), limits);
   return Object.freeze(validated);
 }
 

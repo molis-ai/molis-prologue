@@ -2800,6 +2800,7 @@ export interface ModuleConfig {
     }>;
     readonly tool?: Readonly<{
         maxTimeoutMs?: number;
+        quickTimeoutMs?: number;
         observation?: Readonly<{
             maxLines?: number;
             maxBytes?: number;
@@ -2883,6 +2884,7 @@ export interface ResolvedConfig {
     }>;
     readonly tool: Readonly<{
         maxTimeoutMs: number;
+        quickTimeoutMs: number;
         observation: Readonly<{
             maxLines: number;
             maxBytes: number;
@@ -9415,7 +9417,7 @@ export interface AuditExporter {
 }
 
 observability/core/audit.d.ts :: AuditKind
-export type AuditKind = "run-started" | "model-dispatched" | "prompt" | "text" | "tool-activity" | "model-activity" | "waiting" | "control" | "subagent" | "context" | "inbound-flagged" | "run-completed" | "run-failed" | "run-cancelled" | "run-tripped" | "ledger-write-failed" | "notify-failed" | "pending-store-failed" | "subagent-writeback-failed" | "collaboration-attempt-failed" | "continuation-failed" | "memory-promotion-failed" | "run-park-failed" | "run-park-delivery-failed" | "pack-restore-failed" | "stored-row-skipped" | "exporter-failed" | "tool-names-ignored" | "permission-check-failed" | "permission-record-failed" | "permission-revoke-failed" | "unknown";
+export type AuditKind = "run-started" | "model-dispatched" | "prompt" | "text" | "tool-activity" | "model-activity" | "waiting" | "control" | "subagent" | "context" | "inbound-flagged" | "run-completed" | "run-failed" | "run-cancelled" | "run-tripped" | "ledger-write-failed" | "notify-failed" | "pending-store-failed" | "subagent-writeback-failed" | "collaboration-attempt-failed" | "continuation-failed" | "memory-promotion-failed" | "run-park-failed" | "run-park-delivery-failed" | "pack-restore-failed" | "stored-row-skipped" | "exporter-failed" | "tool-names-ignored" | "tool-timeout-clamped" | "permission-check-failed" | "permission-record-failed" | "permission-revoke-failed" | "unknown";
 
 observability/core/audit.d.ts :: AuditSink
 export interface AuditSink {
@@ -13953,6 +13955,11 @@ tool/core/catalog.d.ts :: ToolCatalogLimits
 export interface ToolCatalogLimits {
     readonly maxTimeoutMs: number;
     readonly maxParallel: number;
+    readonly onTimeoutClamped?: (notice: Readonly<{
+        tool: string;
+        askedMs: number;
+        appliedMs: number;
+    }>) => void;
 }
 
 tool/core/catalog.d.ts :: ToolListing
@@ -14206,7 +14213,6 @@ SYSTEM_TOOL_NAMES: readonly [
     "write",
     "edit",
     "run-command",
-    "bounded-script",
     "fetch-page",
     "ask-user",
     "dispatch-subagent",
