@@ -10,7 +10,6 @@ export interface MemorySessionPurgeSelection {
   readonly operationId: string;
 }
 export interface MemorySessionPurgePreviewInput {
-  readonly kind: "memory" | "memory-candidate";
   readonly selection: MemorySessionPurgeSelection;
   readonly limit?: number; readonly cursor?: string; readonly signal?: AbortSignal;
 }
@@ -66,7 +65,7 @@ export function sessionPurgeAccess(access: MemoryAccess, selection: MemorySessio
  * scope/owner proves already-absent; nothing at that identity is a not-found error.
  */
 export async function prepareSessionPurge(access: MemoryAccess, store: Pick<MemoryRowStore, "inspectIdentity"> | undefined,
-  ref: ExactRef<"memory"> | ExactRef<"memory-candidate">, options: MemoryPurgeOptions) {
+  ref: ExactRef<"memory">, options: MemoryPurgeOptions) {
   if (options.selection === undefined) return { access, absent: false, assertCurrent: () => {} };
   assertSessionPurgeSelection(options.selection);
   if (options.identity === undefined) invalidPurgeSelection();

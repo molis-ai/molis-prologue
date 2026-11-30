@@ -3,7 +3,7 @@ import { createPrologueError, isPrologueError, stableStringify, validateExactRef
 import { memoryAccessTarget, type MemoryAccess, type MemoryGrant } from "./access.js";
 import { MemoryMutations, type MemoryCommand } from "./memory-mutations.js";
 import { assertMemoryChange, assertMemoryMeta, assertMemoryMutation, checkMemoryCancellation, decodeMemoryRow, isBadMemoryRow,
-  freezeMemoryValue, isUncommittedMemoryMutation, type MemoryEntry, type MemoryMeta, type MemoryScope } from "./memory-record.js";
+  freezeMemoryValue, isUncommittedMemoryMutation, type MemoryRecord, type MemoryMeta, type MemoryScope, type MemoryStatus } from "./memory-record.js";
 import { MemoryRecords, type Held } from "./memory-storage.js";
 import type { MemoryClassFilter } from "./policy.js";
 
@@ -18,7 +18,8 @@ export interface MemoryManagementFilter extends MemoryClassFilter {
   /** null selects entries without a namespace; omission selects all authorized namespaces. */
   readonly namespace?: string | null;
   readonly sources?: readonly string[];
-  readonly states?: readonly ("active" | "paused" | "disabled")[];
+  /** Omitted means approved records (active and disabled); name `candidate` to page candidates. */
+  readonly states?: readonly MemoryStatus[];
   /** Compared with one Host clock snapshot at this page query's start, including its internal scans. */
   readonly expired?: boolean;
   /** Omitted means live records only. Logical tombstones never return deleted content. */
@@ -34,7 +35,7 @@ export interface MemoryPageQuery {
   readonly signal?: AbortSignal;
 }
 export interface MemoryPage {
-  readonly items: readonly MemoryEntry[];
+  readonly items: readonly MemoryRecord[];
   readonly cursor?: string;
   readonly exhausted: boolean;
   readonly stopped: "end" | "limit" | "scan-limit";
@@ -42,7 +43,7 @@ export interface MemoryPage {
   readonly scanned: number;
   readonly cost: Readonly<MemoryScanCost>;
 }
-export type MemoryBatchMutation = Exclude<MemoryCommand, { readonly kind: "replace" | "renew" }>;
+export type MemoryBatchMutation = Exclude<MemoryCommand, { readonly kind: "replace" | "renew" | "approve" }>;
 export interface MemoryBatchItem {
   readonly ref: ExactRef<"memory">;
   readonly expectedVersion: number;
@@ -99,7 +100,7 @@ function normalizeFilter(input: MemoryManagementFilter = {}): MemoryManagementFi
   for (const key of ["scenes", "kinds", "lifecycles", "sources", "states"] as const) {
     if (input[key] !== undefined) out[key] = values(input[key]);
   }
-  if (input.states?.some((state) => !["active", "paused", "disabled"].includes(state))) invalid("That memory state filter is unsupported.");
+  if (input.states?.some((state) => !["candidate", "active", "disabled"].includes(state))) invalid("That memory state filter is unsupported.");
   if (input.namespace !== undefined) {
     if (input.namespace !== null) assertMemoryMeta({ namespace: input.namespace });
     out.namespace = input.namespace;
@@ -122,7 +123,7 @@ function validateMutation(command: MemoryBatchMutation): void {
   switch (command.kind) {
     case "update": plain(command, ["kind", "change"]); plain(command.change, ["text", "origin", "meta"]); assertMemoryChange(command.change); break;
     case "setMeta": plain(command, ["kind", "meta"]); assertMemoryMeta(command.meta); break;
-    case "pause": case "disable": plain(command, ["kind", "reason"]); if (!text(command.reason) || command.reason.length > 200) invalid("A nonactive memory state needs a bounded reason."); break;
+    case "disable": plain(command, ["kind", "reason"]); if (!text(command.reason) || command.reason.length > 200) invalid("A nonactive memory state needs a bounded reason."); break;
     case "restore":
       plain(command, ["kind", "version", "note"]);
       if (!Number.isSafeInteger(command.version) || command.version < 1
@@ -154,7 +155,7 @@ export class MemoryManagement {
     if (filter.namespace !== undefined && (meta.namespace ?? null) !== filter.namespace) return false;
     if (!oneOf(filter.kinds, meta.kind === undefined ? [] : [meta.kind]) || !oneOf(filter.sources, meta.source === undefined ? [] : [meta.source])
       || !oneOf(filter.scenes, meta.classification?.scenes ?? []) || !oneOf(filter.lifecycles, meta.classification === undefined ? [] : [meta.classification.lifecycle])
-      || !oneOf(filter.states, [entry.disabled !== undefined ? "disabled" : entry.paused !== undefined ? "paused" : "active"])) return false;
+      || !(filter.states ?? ["active", "disabled"]).includes(entry.status)) return false;
     if (filter.expired !== undefined && filter.expired !== (meta.expiresAtMs !== undefined && meta.expiresAtMs <= now)) return false;
     return Object.entries(filter.extra ?? {}).every(([key, values]) => {
       const actual = meta.classification?.extra?.[key];

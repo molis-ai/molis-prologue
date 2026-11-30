@@ -130,6 +130,18 @@ describe("真实 Node Host 的密钥库", () => {
     await runtime.shutdown();
   });
 
+  // 和 Tauri `tests/credential.rs` 同一合同：替换、清除都原样交回写入时的标签，回执里没有明文。
+  it("替换和清除都保留写入时的标签，回执里没有明文", async () => {
+    const runtime = await createRuntime({ app: APP, host: testNodeHost(), require: ["secrets"] });
+    const made = await runtime.credentials.write({ label: "work key", secret: ingress(KEY) });
+    const replaced = await runtime.credentials.replace({ ref: made.ref, secret: ingress(`${KEY}-next`), expectedVersion: 1 });
+    expect(replaced).toMatchObject({ label: "work key", state: "ready", version: 2 });
+    expect(JSON.stringify(replaced)).not.toContain(KEY);
+    const cleared = await runtime.credentials.replace({ ref: made.ref, secret: ingress(""), expectedVersion: 2 });
+    expect(cleared).toMatchObject({ label: "work key", state: "missing", version: 3 });
+    await runtime.shutdown();
+  });
+
   /*
    * 并发替换不会丢更新。
    *

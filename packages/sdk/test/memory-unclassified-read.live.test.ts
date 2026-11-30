@@ -49,12 +49,12 @@ async function ready(options: Options = {}) {
 }
 function old(id = "old", meta: MemoryMeta = {}, state: Record<string, unknown> = {}) {
   return { id, ...SCOPE, text: TEXT, origin: "original-person", tags: ["retained"], version: 3,
-    tombstoned: false, meta: { kind: "convention", source: "said", ...meta } as MemoryMeta, createdAtMs: 100, updatedAtMs: 200, ...state };
+    status: "active", tombstoned: false, meta: { kind: "convention", source: "said", ...meta } as MemoryMeta, createdAtMs: 100, updatedAtMs: 200, ...state };
 }
 async function seedOld(runtime: Runtime, rows: ReturnType<typeof old>[]) {
   for (const row of rows) {
     await runtime.store.commit({ kind: "memories", id: "owner.app-" + APP.appId + "." + row.id + ".v1", expectedVersion: 0,
-      metadata: { scope: "owner.app-" + APP.appId, rowId: row.id, version: 1, state: "active", shape: 1 },
+      metadata: { scope: "owner.app-" + APP.appId, rowId: row.id, version: 1, state: "active", shape: 2 },
       secureBody: new TextEncoder().encode(JSON.stringify(row)) });
   }
 }
@@ -78,7 +78,7 @@ it("reads unclassified formal metadata through bounded recall and Context withou
     expect(await a.reader.toContextItems(result, 500)).toMatchObject([{ ref: ref(), text: TEXT, version: 3 }]);
   }
   const row = await a.runtime.store.get({ kind: "memories", id: "owner.app-" + APP.appId + ".old.v1" });
-  expect(row?.metadata.shape).toBe(1);
+  expect(row?.metadata.shape).toBe(2);
   const value = JSON.parse(new TextDecoder().decode(await a.runtime.store.readSecure({ kind: "memories", id: row!.id })));
   expect(value).toEqual(old());
 });
@@ -115,7 +115,7 @@ it("keeps raw expiry, appliesWhen and inactive-state boundaries", async () => {
     old("expired", { expiresAtMs: 999 }),
     old("applicable", { appliesWhen: { plugins: ["coding-plugin"], objectKinds: ["document"], goals: ["goal-1"] } }),
     old("future", { appliesWhen: { fromMs: 2000 } }),
-    old("paused", {}, { paused: { reason: "pending", atMs: 500 } }),
+    old("paused", {}, { status: "disabled", disabled: { reason: "pending", atMs: 500 } }),
   ]);
   for (const id of ["expired", "applicable", "future", "paused"]) {
     await expect(a.reader.get(ref(id))).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });

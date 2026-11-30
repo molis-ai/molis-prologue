@@ -433,24 +433,6 @@ export function agentTools(tool: ToolContext) {
         "(the calls above already happened and were not undone)",
       ].join("\n");
     },
-    async boundedScript(): Promise<string> {
-      /*
-       * **整个 SDK 都还没做这一项**，不是这台 Runtime 没接——两句话
-       * 意思不同：一个该去装，一个装不了。
-       *
-       * 它的主人（`workspace/command`）把它标成 `应有`。做它要先定
-       * 两件这一册没规定的事：允许哪些解释器、脚本正文落在哪儿又
-       * 什么时候清掉。`sh -c <正文>` 能过命令那道门（它只拒 shell
-       * 字符串**当可执行文件名**），但那就是任意 `eval`——正是这一
-       * 项明确不做的东西。
-       */
-      throw createPrologueError(
-        "TOOL_UNAVAILABLE",
-        'The "bounded-script" tool is not implemented in this SDK yet: a bounded script needs an ' +
-          "interpreter allowlist and a place for the script body, and neither is specified. " +
-          "Running it as a shell string would be arbitrary eval, which this tool explicitly is not.",
-      );
-    },
     async sleep({ args }: ToolCall): Promise<string> {
       if (input.sleep === undefined) {
         throw createPrologueError(

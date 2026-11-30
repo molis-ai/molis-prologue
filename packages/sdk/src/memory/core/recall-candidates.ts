@@ -1,12 +1,12 @@
 import { createPrologueError } from "../../kernel/core/index.js";
 import { memoryAccessTarget, type MemoryAccess, type MemoryGrant } from "./access.js";
-import { decodeMemoryRow, isBadMemoryRow, type MemoryEntry, type MemoryRowStore } from "./memory-record.js";
+import { decodeMemoryRow, isBadMemoryRow, type MemoryRecord, type MemoryRowStore } from "./memory-record.js";
 import type { MemoryRecords } from "./memory-storage.js";
 import type { MemoryRecallFilter, MemoryRecallLimits, MemoryRecallReference, RecallQuery, RecallResult } from "./memory-recall.js";
 import type { ResolvedMemoryReadPolicy } from "./policy.js";
 import { emptyRecallCost, normalizeRecall, RecallWindow } from "./recall-reader.js";
 
-function matchesFilter(entry: MemoryEntry, filter: MemoryRecallFilter): boolean {
+function matchesFilter(entry: MemoryRecord, filter: MemoryRecallFilter): boolean {
   const meta = entry.meta, category = meta.classification;
   const overlaps = (wanted: readonly string[] | undefined, actual: readonly string[]) => wanted === undefined || wanted.some((one) => actual.includes(one));
   if (filter.namespace !== undefined && (meta.namespace ?? null) !== filter.namespace) return false;
@@ -19,12 +19,15 @@ function matchesFilter(entry: MemoryEntry, filter: MemoryRecallFilter): boolean 
 }
 
 type ScanCost = Awaited<ReturnType<NonNullable<MemoryRowStore["scan"]>>>["cost"];
-export interface RecallCandidate { readonly entry: MemoryEntry; readonly policy: ResolvedMemoryReadPolicy }
+export interface RecallCandidate { readonly entry: MemoryRecord; readonly policy: ResolvedMemoryReadPolicy }
 
 /**
  * Controlled business reader. It never delegates to management or whole-store hydrate. The recall's one App grant
  * covers every candidate; each entry still passes the SDK's own policy, lifecycle and Session rules.
  */
+/** Only an approved, live record can ever be recalled. */
+const recallable = (entry: MemoryRecord): boolean => !entry.tombstoned && entry.status === "active";
+
 export class RecallReader {
   cost = emptyRecallCost();
   /** This query only; bounded by the same maxCandidates admission counter. */
@@ -38,15 +41,21 @@ export class RecallReader {
     try { return await work(); } catch (error) { if (!this.readFailed) this.readFailure = error; this.readFailed = true; throw error; }
   }
   stopped: RecallResult["stopped"] = "end";
+  /** Physical rows read, reported as cost. */
   private scanned = 0;
+  /**
+   * Rows charged to `maxScanned`. Rows that can never be recalled (candidates, disabled, tombstones) are read but not
+   * charged, so pending proposals cannot push active memory out of a bounded recall; the recall deadline still bounds the work.
+   */
+  private charged = 0;
   private exposed = 0;
   private readonly seen = new Set<string>();
   private scopeIndex = 0;
   private cursor: string | undefined;
-  private memoryEntries: readonly MemoryEntry[] | undefined;
+  private memoryEntries: readonly MemoryRecord[] | undefined;
   private memoryIndex = 0;
   get done(): boolean {
-    return this.scanned >= this.limits.maxScanned || this.exposed >= this.limits.maxCandidates
+    return this.charged >= this.limits.maxScanned || this.exposed >= this.limits.maxCandidates
       || (this.records.input.store === undefined ? this.memoryEntries !== undefined && this.memoryIndex >= this.memoryEntries.length
         : this.scopeIndex >= this.query.scopes.length);
   }
@@ -76,12 +85,12 @@ export class RecallReader {
       throw error;
     }
   }
-  private eligible(entry: MemoryEntry, repeat = false): boolean {
-    return !(entry.tombstoned || entry.paused !== undefined || entry.disabled !== undefined || (!repeat && this.seen.has(entry.ref.id))
+  private eligible(entry: MemoryRecord, repeat = false): boolean {
+    return !(entry.tombstoned || entry.status !== "active" || (!repeat && this.seen.has(entry.ref.id))
       || !matchesFilter(entry, this.query.filter ?? {})
       || this.query.exclude?.some((one) => one.ref.id === entry.ref.id && one.version === entry.version));
   }
-  private admit(entry: MemoryEntry, policy: ResolvedMemoryReadPolicy | undefined): RecallCandidate | undefined {
+  private admit(entry: MemoryRecord, policy: ResolvedMemoryReadPolicy | undefined): RecallCandidate | undefined {
     if (policy === undefined) return undefined;
     if (!this.seen.has(entry.ref.id)) { this.seen.add(entry.ref.id); this.exposed += 1; }
     this.cost = { ...this.cost, candidatesExposed: this.exposed };
@@ -90,7 +99,7 @@ export class RecallReader {
     return candidate;
   }
   /** One page, one local check under the recall's grant; a refused entry is skipped alone. */
-  private async admitPage(entries: readonly MemoryEntry[], repeat = false): Promise<readonly RecallCandidate[]> {
+  private async admitPage(entries: readonly MemoryRecord[], repeat = false): Promise<readonly RecallCandidate[]> {
     const eligible = [...new Map(entries.filter((entry) => this.eligible(entry, repeat)).map((entry) => [entry.ref.id, entry])).values()];
     if (eligible.length === 0) return [];
     const readMode = this.query.readMode ?? "task";
@@ -122,12 +131,13 @@ export class RecallReader {
         const entry = this.memoryEntries[this.memoryIndex++];
         if (entry === undefined) break;
         this.scanned++; this.cost = { ...this.cost, recordsScanned: this.scanned };
+        if (recallable(entry)) this.charged++;
         if (!this.query.scopes.some((one) => one.scope === entry.scope && one.owner === entry.owner)) continue;
         out.push(...await this.admitPage([entry]));
         continue;
       }
       const identity = this.query.scopes[this.scopeIndex]!;
-      const remaining = Math.min(1000, limit - out.length, this.limits.maxScanned - this.scanned, this.limits.maxCandidates - this.exposed);
+      const remaining = Math.min(1000, limit - out.length, this.limits.maxScanned - this.charged, this.limits.maxCandidates - this.exposed);
       const previousCursor = this.cursor;
       const page = await this.measured(() => store.scan!(this.records.scopeOf(identity.scope, identity.owner), {
         limit: remaining, ...(previousCursor === undefined ? {} : { cursor: previousCursor }), signal: this.window.signal,
@@ -137,18 +147,22 @@ export class RecallReader {
         throw createPrologueError("HOST_RESPONSE_INVALID", "Memory storage returned an unbounded or non-progressing page.");
       }
       this.scanned += page.scanned; this.cost = { ...this.cost, recordsScanned: this.scanned };
+      let unrecallable = 0;
       this.cursor = page.cursor;
       if (page.exhausted) { this.scopeIndex++; this.cursor = undefined; }
-      const restored: MemoryEntry[] = [];
+      const restored: MemoryRecord[] = [];
       for (const row of page.rows) {
         // One unreadable row is skipped; it never fails the rest of the recall.
-        try { restored.push(this.records.restore(decodeMemoryRow(row, identity), row.at)); }
-        catch (error) { if (!isBadMemoryRow(error)) throw error; }
+        try {
+          const entry = this.records.restore(decodeMemoryRow(row, identity), row.at);
+          if (recallable(entry)) restored.push(entry); else unrecallable++;
+        } catch (error) { if (!isBadMemoryRow(error)) throw error; }
       }
+      this.charged += page.scanned - unrecallable;
       out.push(...await this.admitPage(restored));
     }
     if (this.exposed >= this.limits.maxCandidates) this.stopped = "candidate-limit";
-    else if (this.scanned >= this.limits.maxScanned) this.stopped = "scan-limit";
+    else if (this.charged >= this.limits.maxScanned) this.stopped = "scan-limit";
     return Object.freeze(out);
   }
   async readReference(input: MemoryRecallReference): Promise<RecallCandidate | undefined> {
@@ -159,14 +173,14 @@ export class RecallReader {
     const { references } = normalizeRecall({ ...query, references: [input] });
     const reference = references![0]!;
     this.window.assertOpen();
-    if (this.scanned >= this.limits.maxScanned) { this.stopped = "scan-limit"; return undefined; }
+    if (this.charged >= this.limits.maxScanned) { this.stopped = "scan-limit"; return undefined; }
     if (this.exposed >= this.limits.maxCandidates && !this.seen.has(reference.ref.id)) { this.stopped = "candidate-limit"; return undefined; }
-    this.scanned++; this.cost = { ...this.cost, recordsScanned: this.scanned };
+    this.scanned++; this.charged++; this.cost = { ...this.cost, recordsScanned: this.scanned };
     const entry = await this.readOne(reference);
     if (entry === undefined) return undefined;
     return (await this.admitPage([entry], true))[0];
   }
-  private async readOne(reference: MemoryRecallReference): Promise<MemoryEntry | undefined> {
+  private async readOne(reference: MemoryRecallReference): Promise<MemoryRecord | undefined> {
     const known = this.records.held.get(reference.ref.id)?.entry;
     if (known !== undefined && (known.scope !== reference.scope || known.owner !== reference.owner)) return undefined;
     const store = this.records.input.store;
@@ -175,16 +189,16 @@ export class RecallReader {
       : await this.measured(() => this.records.readScoped(reference.ref, reference, { signal: this.window.signal }));
     return read.held?.entry;
   }
-  async expose(candidates: readonly RecallCandidate[]): Promise<readonly MemoryEntry[]> {
+  async expose(candidates: readonly RecallCandidate[]): Promise<readonly MemoryRecord[]> {
     return this.observe(async () => this.canonical(candidates.map((one) => one.entry)));
   }
   private async collectReferences(references: readonly MemoryRecallReference[]): Promise<readonly RecallCandidate[]> {
     const out: RecallCandidate[] = [];
     for (const reference of references) {
       this.window.assertOpen();
-      if (this.scanned >= this.limits.maxScanned) { this.stopped = "scan-limit"; break; }
+      if (this.charged >= this.limits.maxScanned) { this.stopped = "scan-limit"; break; }
       if (this.exposed >= this.limits.maxCandidates) { this.stopped = "candidate-limit"; break; }
-      this.scanned += 1; this.cost = { ...this.cost, recordsScanned: this.scanned };
+      this.scanned += 1; this.charged += 1; this.cost = { ...this.cost, recordsScanned: this.scanned };
       const entry = await this.readOne(reference);
       if (entry === undefined) continue;
       const [candidate] = await this.admitPage([entry]);
@@ -195,7 +209,7 @@ export class RecallReader {
     return Object.freeze(out);
   }
   /** The issued entries as this owner holds them now, under the still-current grant; no second storage read. */
-  canonical(entries: readonly MemoryEntry[]): readonly MemoryEntry[] {
+  canonical(entries: readonly MemoryRecord[]): readonly MemoryRecord[] {
     this.window.assertOpen();
     this.grant.assertCurrent();
     return Object.freeze(entries.map((previous) => {

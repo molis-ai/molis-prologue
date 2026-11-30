@@ -6,7 +6,7 @@ Node inspection/maintenance 不再提供 owner coverage 页；inspection 的 sco
 
 ## 目标恢复维护
 
-openNodeRecoveryMaintenance 只装现 Memory/Candidate owners 与固定 Session purge 原决定；普通 Runtime 复用同一 Memory owners 接线，不改变恢复。required 同步 assertCurrent、固定 scopes/Session previews 和 close 写口由本装配收束；App 仍拥有独占锁/adopting/发布。无模型、执行恢复或普通 shutdown。见[本片合同](../../../../docs/slices/memory-strategy.md#mem-40-目标维护装配)。
+openNodeRecoveryMaintenance 只装现 Memory 记录 owner（候选同表） 与固定 Session purge 原决定；普通 Runtime 复用同一 Memory owners 接线，不改变恢复。required 同步 assertCurrent、固定 scopes/Session previews 和 close 写口由本装配收束；App 仍拥有独占锁/adopting/发布。无模型、执行恢复或普通 shutdown。见[本片合同](../../../../docs/slices/memory-strategy.md#mem-40-目标维护装配)。
 
 inspection 只读打开存储（盘上什么都不变，见 [host README](../host/README.md)），maintenance 是写主人。两者打开时向 App 的 `authorize` 问一次固定 scopes 的管理读（没有 scopes 就不问）；之后每次调用只过 App 的同步 `assertCurrent` 与取消，不做操作前后双轨复鉴（`OM-C18`）。Memory owner 对每次检视或删除仍向原 authority 要一次许可，句柄（`narrowRecoveryAuthority`）只把它收在固定 scopes、App 原始 selection 与 maintenance 的 `manage-read` / `delete` 动作内（只收窄、不扩权）；Session 删除决定由句柄补上固定 scopes。`purgeMemory` 幂等：目标已不在答 `{ status: "already-absent" }`，完成答 `{ status: "purged" }`。
 

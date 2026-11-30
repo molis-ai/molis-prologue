@@ -63,7 +63,7 @@ async function ready(options: { dir?: string; owners?: (typeof OWNER)[]; sources
     ...(options.sources === "none" ? {} : { memorySources: options.sources?.(original.port) ?? original.port }) });
   runtimes.push(runtime);
   const commit = host.storage.commit.bind(host.storage); let commits = 0;
-  host.storage.commit = async (request) => { if (request.kind.endsWith("~memory-candidates") || request.kind.endsWith("~memories")) commits += 1; return commit(request); };
+  host.storage.commit = async (request) => { if (request.kind.endsWith("~memories")) commits += 1; return commit(request); };
   return { dir, host, runtime, original, commits: () => commits };
 }
 
@@ -77,8 +77,8 @@ describe("可信来源候选的条件创建与决定", () => {
     const replay = await reopened.runtime.memoryCandidates.propose(INPUT, CREATE);
     expect(replay).toEqual(candidate); expect(reopened.commits()).toBe(0);
     const entry = await reopened.runtime.memoryCandidates.accept(replay.ref, DECIDE);
-    const settled = await reopened.runtime.memoryCandidates.get(replay.ref);
-    expect(settled).toMatchObject({ state: "accepted", entry: entry.ref, sources: candidate.sources });
+    // The same record became active and keeps its source identities as provenance.
+    expect(entry).toMatchObject({ ref: replay.ref, status: "active", sources: candidate.sources });
     expect((await reopened.runtime.memory.get(entry.ref))?.text).toBe(INPUT.text);
   });
 
@@ -111,41 +111,23 @@ describe("可信来源候选的条件创建与决定", () => {
     const secondEntry = await setup.runtime.memoryCandidates.accept(two.ref, DECIDE);
     expect(firstEntry.ref.id).not.toBe(secondEntry.ref.id);
     const reopened = await ready({ dir: setup.dir, owners: [OWNER, second] });
-    await reopened.runtime.memoryCandidates.hydrate([OWNER, second]);
-    expect((await reopened.runtime.memoryCandidates.get(one.ref))?.entry).toEqual(firstEntry.ref);
-    expect((await reopened.runtime.memoryCandidates.get(two.ref))?.entry).toEqual(secondEntry.ref);
-  });
-
-  it("正式写已生效而关联回执失败，重启保留来源并只补同一关联", async () => {
-    const first = await ready(), candidate = await first.runtime.memoryCandidates.propose(INPUT, CREATE);
-    const commit = first.host.storage.commit.bind(first.host.storage); let candidateWrites = 0;
-    first.host.storage.commit = async (request) => {
-      if (request.kind.endsWith("~memory-candidates") && ++candidateWrites === 2) throw new Error("association unavailable");
-      const receipt = await commit(request);
-      if (request.kind.endsWith("~memories")) first.original.change({ state: "withdrawn" });
-      return receipt;
-    };
-    await expect(first.runtime.memoryCandidates.accept(candidate.ref, DECIDE)).rejects.toThrow("association unavailable");
-    const reopened = await ready({ dir: first.dir });
-    await reopened.runtime.memoryCandidates.hydrate([OWNER]);
-    const entry = await reopened.runtime.memoryCandidates.accept(candidate.ref, DECIDE);
-    expect(await reopened.runtime.memory.list(OWNER)).toHaveLength(1);
-    expect((await reopened.runtime.memoryCandidates.get(candidate.ref))).toMatchObject({ entry: entry.ref, sources: candidate.sources, state: "accepted" });
-    expect(reopened.commits()).toBe(1);
+    await reopened.runtime.memory.hydrate([OWNER, second]);
+    expect((await reopened.runtime.memory.get(one.ref))?.owner).toBe(OWNER.owner);
+    expect((await reopened.runtime.memory.get(two.ref))?.owner).toBe(second.owner);
   });
 
   it("an unknown-shape candidate is never read or accepted; a whole-scope load skips it alone", async () => {
     const setup = await ready(), candidate = await setup.runtime.memoryCandidates.propose(INPUT, CREATE);
-    const stored = (await setup.runtime.store.list({ kind: "memory-candidates" })).records[0]!;
-    const secureBody = await setup.runtime.store.readSecure({ kind: "memory-candidates", id: stored.id });
-    await setup.runtime.store.commit({ kind: "memory-candidates", id: stored.id, expectedVersion: stored.version,
-      metadata: { ...stored.metadata, shape: 2 }, secureBody });
+    const stored = (await setup.runtime.store.list({ kind: "memories" })).records[0]!;
+    const secureBody = await setup.runtime.store.readSecure({ kind: "memories", id: stored.id });
+    await setup.runtime.store.commit({ kind: "memories", id: stored.id, expectedVersion: stored.version,
+      metadata: { ...stored.metadata, shape: 99 }, secureBody });
     const committed = setup.commits();
     await expect(setup.runtime.memoryCandidates.get(candidate.ref)).rejects.toMatchObject({ code: "REGISTRY_SHAPE_AHEAD" });
     await expect(setup.runtime.memoryCandidates.accept(candidate.ref, DECIDE)).rejects.toMatchObject({ code: "REGISTRY_SHAPE_AHEAD" });
     expect(setup.commits()).toBe(committed);
     const reopened = await ready({ dir: setup.dir });
-    await reopened.runtime.memoryCandidates.hydrate([OWNER]);
+    await reopened.runtime.memory.hydrate([OWNER]);
     expect(await reopened.runtime.memoryCandidates.list(OWNER)).toEqual([]);
     expect(reopened.commits()).toBe(0);
     expect(await setup.runtime.memory.list(OWNER)).toEqual([]);
@@ -165,17 +147,17 @@ describe("可信来源候选的条件创建与决定", () => {
     const closed = await ready({ dir: first.dir, sources: "none" });
     await expect(closed.runtime.memoryCandidates.propose(INPUT, CREATE)).rejects.toMatchObject({ code: "RUNTIME_MODULE_UNAVAILABLE" });
     expect(closed.commits()).toBe(0);
-    await closed.runtime.memoryCandidates.hydrate([OWNER]);
+    await closed.runtime.memory.hydrate([OWNER]);
     expect((await closed.runtime.memoryCandidates.get(one.ref))?.sources).toEqual(one.sources);
     await expect(closed.runtime.memoryCandidates.accept(one.ref, DECIDE)).rejects.toMatchObject({ code: "RUNTIME_MODULE_UNAVAILABLE" });
-    await closed.runtime.memoryCandidates.discard(one.ref, { expectedVersion: 1, operationId: "discard" });
+    await closed.runtime.memory.remove(one.ref, { expectedVersion: 1, operationId: "discard" });
   });
 
   it("来源改版后旧候选不能接受，新版保留同事件身份；about 不自动覆盖", async () => {
     const setup = await ready(), candidate = await setup.runtime.memoryCandidates.propose(INPUT, CREATE);
     setup.original.change({ version: "v2", about: { eventId: "other-input", version: "1" } });
     await expect(setup.runtime.memoryCandidates.accept(candidate.ref, DECIDE)).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
-    expect((await setup.runtime.memoryCandidates.get(candidate.ref))?.state).toBe("pending");
+    expect((await setup.runtime.memoryCandidates.get(candidate.ref))?.status).toBe("candidate");
     const next = await setup.runtime.memoryCandidates.propose({ ...INPUT, sources: [{ ...REF, version: "v2" }] }, { expectedVersion: 0, operationId: "next-version" });
     expect(next.sources?.[0]).toMatchObject({ eventId: REF.eventId, version: "v2", about: { eventId: "other-input", version: "1" } });
     expect(await setup.runtime.memory.list(OWNER)).toEqual([]);
@@ -185,8 +167,8 @@ describe("可信来源候选的条件创建与决定", () => {
     const first = await ready(), candidate = await first.runtime.memoryCandidates.propose(INPUT, CREATE);
     const entry = await first.runtime.memoryCandidates.accept(candidate.ref, DECIDE);
     first.original.forget();
-    await first.runtime.memory.purge(entry.ref, { expectedVersion: 1, operationId: "forget-entry" });
-    await first.runtime.memoryCandidates.purge(candidate.ref, { expectedVersion: 2, operationId: "forget-candidate" });
+    // The accepted candidate is the record itself: one purge forgets it.
+    await first.runtime.memory.purge(entry.ref, { expectedVersion: 2, operationId: "forget-entry" });
     const reopened = await ready({ dir: first.dir });
     await expect(reopened.runtime.memoryCandidates.propose(INPUT, CREATE)).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
     reopened.original.change({ version: "v2" });
@@ -201,7 +183,7 @@ describe("可信来源候选的条件创建与决定", () => {
     const get = setup.host.storage.get.bind(setup.host.storage);
     setup.host.storage.get = async (request) => {
       const result = await get(request);
-      if (request.kind.endsWith("~memory-candidates") && setup.original.counts().checks > 0) setup.original.change({ state: "withdrawn" });
+      if (request.kind.endsWith("~memories") && setup.original.counts().checks > 0) setup.original.change({ state: "withdrawn" });
       return result;
     };
     await expect(setup.runtime.memoryCandidates.propose(INPUT, CREATE)).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
@@ -227,7 +209,7 @@ describe("可信来源候选的条件创建与决定", () => {
     const setup = await ready(), commit = setup.host.storage.commit.bind(setup.host.storage); let failed = false;
     setup.host.storage.commit = async (request) => {
       const result = await commit(request);
-      if (!failed && request.kind.endsWith("~memory-candidates")) { failed = true; throw new Error("lost receipt"); }
+      if (!failed && request.kind.endsWith("~memories")) { failed = true; throw new Error("lost receipt"); }
       return result;
     };
     const candidate = await setup.runtime.memoryCandidates.propose(INPUT, CREATE);
@@ -239,7 +221,7 @@ describe("可信来源候选的条件创建与决定", () => {
   it.each([undefined, 1500])("来源等待跨过正式期限且候选期限为 %s，不写入已到期正文", async (candidateExpiry) => {
     let now = 1000, accepting = false, setup!: Awaited<ReturnType<typeof ready>>;
     setup = await ready({ sources: (port) => ({ ...port, check: async (request) => {
-      if (accepting && setup.commits() >= 2) now = 2000;
+      if (accepting) now = 2000;
       return port.check(request);
     } }) });
     const clock = setup.host.readClock.bind(setup.host);
@@ -250,7 +232,7 @@ describe("可信来源候选的条件创建与决定", () => {
     await expect(setup.runtime.memoryCandidates.accept(candidate.ref, DECIDE,
       { meta: { ...candidate.meta, expiresAtMs: 1500 } })).rejects.toMatchObject({ code: candidateExpiry === undefined ? "MEMORY_SCOPE_DENIED" : "MEMORY_CANDIDATE_EXPIRED" });
     expect(await setup.runtime.memory.list(OWNER)).toEqual([]);
-    expect((await setup.runtime.memoryCandidates.get(candidate.ref))?.state).toBe("pending");
+    expect((await setup.runtime.memoryCandidates.get(candidate.ref))?.status).toBe("candidate");
   });
 
   it("决定的来源检查等待中取消，不等待迟到来源且不占用候选", async () => {
@@ -267,7 +249,7 @@ describe("可信来源候选的条件创建与决定", () => {
     try { expect(await Promise.race([result, new Promise<string>((done) => setTimeout(() => done("still waiting"), 100))])).toBe("CANCELLED"); }
     finally { release.resolve(); await result; }
     expect(setup.commits()).toBe(1);
-    await setup.runtime.memoryCandidates.discard(candidate.ref, { expectedVersion: 1, operationId: "discard-cancelled" });
+    await setup.runtime.memory.remove(candidate.ref, { expectedVersion: 1, operationId: "discard-cancelled" });
   });
 
   it("创建重放的来源检查可取消，迟到结果不返回正文或改变原候选", async () => {
@@ -297,12 +279,11 @@ describe("可信来源候选的条件创建与决定", () => {
     };
     const entry = await setup.runtime.memoryCandidates.accept(candidate.ref, DECIDE);
     const reopened = await ready({ dir: setup.dir });
-    await reopened.runtime.memoryCandidates.hydrate([OWNER]);
-    expect((await reopened.runtime.memoryCandidates.accept(candidate.ref, DECIDE)).ref).toEqual(entry.ref);
+    await reopened.runtime.memory.hydrate([OWNER]);
+    expect(await reopened.runtime.memoryCandidates.accept(candidate.ref, DECIDE)).toEqual(entry);
     expect(formalWrites).toBe(1); expect(reopened.commits()).toBe(0);
-    expect((await reopened.runtime.memoryCandidates.get(candidate.ref))).toMatchObject({ state: "accepted", entry: entry.ref, sources: candidate.sources });
-    await reopened.runtime.memory.purge(entry.ref, { expectedVersion: 1, operationId: "clear-formal" });
-    await reopened.runtime.memoryCandidates.purge(candidate.ref, { expectedVersion: 2, operationId: "clear-candidate" });
+    expect(entry).toMatchObject({ ref: candidate.ref, status: "active", sources: candidate.sources });
+    await reopened.runtime.memory.purge(entry.ref, { expectedVersion: 2, operationId: "clear-formal" });
     expect(await reopened.runtime.memory.list(OWNER)).toEqual([]); expect(await reopened.runtime.memoryCandidates.list(OWNER)).toEqual([]);
   });
 

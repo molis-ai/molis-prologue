@@ -32,7 +32,7 @@ import {
 import { DEFAULT_SOURCE_LIMITS, type SourceLimits } from "../../source/core/index.js";
 import { DEFAULT_MAX_SKILL_BODY_CHARS } from "../../skill/core/index.js";
 import { DEFAULT_BRANCH_SUMMARY_CHARS, DEFAULT_ENTRY_LIMITS, DEFAULT_INPUT_QUEUE_LIMITS, DEFAULT_OBJECTIVE_LIMITS } from "../../session/core/index.js";
-import { DEFAULT_SURFACE_TOOL_LIMITS, DEFAULT_TOOL_LIMITS, type SurfaceToolLimits } from "../../tool/core/index.js";
+import { DEFAULT_QUICK_TOOL_TIMEOUT_MS, DEFAULT_SURFACE_TOOL_LIMITS, DEFAULT_TOOL_LIMITS, type SurfaceToolLimits } from "../../tool/core/index.js";
 import type { ModelParamDefaults, ModelProtocol, ReasoningEffort, SelectAdapter } from "../../model/core/index.js";
 import { createPrologueError } from "../../kernel/core/index.js";
 import { freezeReferenceKinds, isPendingQuestionType, PENDING_QUESTION_TYPES, type PendingQuestionType } from "../../effect-policy/core/index.js";
@@ -85,8 +85,16 @@ export interface ModuleConfig {
     microCompaction?: Partial<MicroCompactionLimits>;
   }>;
   readonly tool?: Readonly<{
-    /** Trusted App ceiling for registered tool deadlines; does not change individual timeouts. */
+    /**
+     * 工具超时的天花板。系统工具里本来就可能跑很久的那一档（跑命令、等待、Skill / 脚本、出网、出图、语音、动界面）
+     * 就用它；登记高过它的工具按它登记，记一条开发期诊断（`tool-timeout-clamped`），不拒。
+     */
     maxTimeoutMs?: number;
+    /**
+     * 系统工具里跑得快的那一档（列、读、写、改、问人、任务图、会话操作……）的超时。高过天花板时按天花板算，
+     * 记一条开发期诊断（`tool-timeout-clamped`）。
+     */
+    quickTimeoutMs?: number;
     /** 一次工具观察回灌多少。看构建日志要 500 行，问一句 50 行就够。 */
     observation?: Readonly<{ maxLines?: number; maxBytes?: number }>;
     /** 超过这个数就把闭集外的工具**只报名字**，形状等模型来取。 */
@@ -241,6 +249,7 @@ export interface ResolvedConfig {
   }>;
   readonly tool: Readonly<{
     maxTimeoutMs: number;
+    quickTimeoutMs: number;
     observation: Readonly<{ maxLines: number; maxBytes: number }>;
     /** 普通提问的存活时间。开跑冻结。`undefined` = 不设倒计时。 */
     inputWaitTtlMs: number | undefined;
@@ -354,6 +363,7 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
   tool: Object.freeze({
     // 归 `tool`：这个数只有一个出处。
     maxTimeoutMs: DEFAULT_TOOL_LIMITS.maxTimeoutMs,
+    quickTimeoutMs: DEFAULT_QUICK_TOOL_TIMEOUT_MS,
     observation: Object.freeze({ maxLines: 200, maxBytes: 32 * 1024 }),
     // 默认不延后。见上面那段。
     deferToolSchemasBeyond: undefined,
@@ -453,7 +463,7 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
       }),
       tool: Object.freeze({
         ...resolved.tool,
-        maxTimeoutMs: toolTimeout(layer.tool?.maxTimeoutMs) ?? resolved.tool.maxTimeoutMs,
+        ...toolTimeouts(resolved.tool, layer.tool),
         ...strip({ deferToolSchemasBeyond: layer.tool?.deferToolSchemasBeyond }),
         inputWaitTtlMs: waitTtl(layer.tool?.inputWaitTtlMs, resolved.tool.inputWaitTtlMs),
         askUserQuestionTypes: questionTypes(layer.tool?.askUserQuestionTypes) ?? resolved.tool.askUserQuestionTypes,
@@ -573,9 +583,19 @@ function atLeastOne(value: number | undefined, below: number): number {
   return Math.max(1, Math.min(Number.MAX_SAFE_INTEGER, Math.floor(value)));
 }
 
-function toolTimeout(value: number | undefined): number | undefined {
-  if (value !== undefined && (!Number.isSafeInteger(value) || value <= 0)) throw new RangeError("tool.maxTimeoutMs must be a positive integer");
+function toolTimeout(value: number | undefined, name: string): number | undefined {
+  if (value !== undefined && (!Number.isSafeInteger(value) || value <= 0)) throw new RangeError(`tool.${name} must be a positive integer`);
   return value;
+}
+
+/** 两档工具超时：这一层给了就用这一层的；快的那一档不高过天花板（装配根照它记 `tool-timeout-clamped`）。 */
+function toolTimeouts(
+  below: ResolvedConfig["tool"],
+  layer: NonNullable<ModuleConfig["tool"]> | undefined,
+): Pick<ResolvedConfig["tool"], "maxTimeoutMs" | "quickTimeoutMs"> {
+  const maxTimeoutMs = toolTimeout(layer?.maxTimeoutMs, "maxTimeoutMs") ?? below.maxTimeoutMs;
+  const quickTimeoutMs = toolTimeout(layer?.quickTimeoutMs, "quickTimeoutMs") ?? below.quickTimeoutMs;
+  return { maxTimeoutMs, quickTimeoutMs: Math.min(quickTimeoutMs, maxTimeoutMs) };
 }
 
 function memoryModelOrigin(value: unknown): MemoryModelOrigin {
