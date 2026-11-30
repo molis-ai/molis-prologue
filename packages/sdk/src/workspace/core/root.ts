@@ -1,6 +1,5 @@
 import { createIgnoreRules, hitsHardSensitive, loadIgnoreFiles, type IgnoreRules } from "../../context/core/index.js";
 import { createObservationLog, type ObservationLog } from "./patch.js";
-import { assertPatternIsSafe } from "./pattern.js";
 // 通配转正则住在 kernel：`context` 那边解析嵌套规则也要用同一份，而
 // `workspace` 反过来依赖 `context`——两边各留一份就会各自漂。
 import { globToRegExp } from "../../kernel/core/index.js";
@@ -829,3 +828,32 @@ function headOf(
 export const MAX_LARGE_READ = 2 * 1024 * 1024;
 /** 一条摘录最多几个字符。一行几万字符不该整条进事件。 */
 const MAX_EXCERPT = 200;
+
+/**
+ * 一个模式会不会灾难性回溯。
+ *
+ * **JS 正则没有超时**，所以某些嵌套量词在一条不长的行上就能把进程
+ * 挂死。真正安全的做法是丢进 worker 跑并掐表；在那之前，这里拒掉
+ * 已知的灾难形状——**嵌套量词**：一个带量词的分组外面又套一个量词。
+ *
+ * 这拒不全，但它拒掉的是实际会出事的那几种，而且拒得**明确**：报错
+ * 说得出为什么，而不是让人对着一个卡住的进程猜。
+ */
+export function assertPatternIsSafe(pattern: string): void {
+  const nested = /\((?:\?[:=!])?[^()]*[*+?}][^()]*\)\s*[*+{]/;
+  if (nested.test(pattern)) {
+    throw createPrologueError(
+      "RUNTIME_OPTIONS_INVALID",
+      "That pattern nests a quantifier inside a quantified group, which can backtrack " +
+        "catastrophically; rewrite it without the nested quantifier.",
+    );
+  }
+  try {
+    new RegExp(pattern);
+  } catch {
+    throw createPrologueError(
+      "RUNTIME_OPTIONS_INVALID",
+      "That pattern is not a valid regular expression.",
+    );
+  }
+}

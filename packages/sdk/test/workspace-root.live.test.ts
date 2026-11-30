@@ -228,7 +228,7 @@ describe("真实 Host 上的授权根", () => {
       const refused = async (run: () => Promise<unknown>, what: string) =>
         expect((await failure(run)).code, what).toBe("ROOT_PATH_PROTECTED");
       const caseInsensitive = existsSync(join(a, ".PROLOGUE"));
-      // 大小写不敏感的盘（macOS 默认）上才有变体可试；敏感的盘上变体是另一条（还不存在的）路径，照样按小写比拒。
+      // 大小写不敏感的盘（macOS 默认）上才有变体可试；区分大小写的盘（Linux）上就用原名试，那里按原样比。
       const variant = caseInsensitive ? ".Prologue/Store/Node" : ".prologue/store/node";
       for (const root of [await host.authorizeRoot({ path: a }), ...(caseInsensitive ? [await host.authorizeRoot({ path: join(a, "..", basename(a).toUpperCase()) })] : [])]) {
         await refused(() => host.readFile({ rootRef: root.ref, path: `${variant}/probe.txt` }), "read");

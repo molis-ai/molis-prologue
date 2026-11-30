@@ -1,4 +1,4 @@
-import { assertPatternIsSafe } from "./pattern.js";
+import { assertPatternIsSafe } from "./root.js";
 
 /**
  * 写前扫密钥：把 Key 写进仓库的那一笔，在提案之前就停。
