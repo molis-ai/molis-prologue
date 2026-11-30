@@ -109,6 +109,30 @@ function toolEvents(seen: readonly ModelEvent[]): readonly unknown[] {
   return seen.filter((one) => one.type === "tool-call" || one.type === "tool-result");
 }
 
+describe("Agent 循环：读抛 EFFECT_RECONCILE_REQUIRED 不停跑（R4-06，底线 #3）", () => {
+  it("读的那一条回失败、原码照给模型，同一批后面的写照跑，这一跑照常跑完", async () => {
+    const runTool: ToolRunner = async ({ registration, args }) => {
+      if (registration.effectKind === "read" && args.path === "a.ts") {
+        const error = new Error("read result unknown") as Error & { code: string };
+        error.code = "EFFECT_RECONCILE_REQUIRED";
+        throw error;
+      }
+      return registration.effectKind === "read" ? `content of ${String(args.path)}` : `wrote ${String(args.path)}`;
+    };
+    const f = await agent({ turns: [batch([read("c1", "a.ts"), write("c2", "b.ts")]), says("done")], runTool });
+    try {
+      expect(f.terminal.type).toBe("completed");
+      expect(f.results.map((one) => [one.callId, one.outcome, one.errorCode])).toEqual([
+        ["c1", "failed", "EFFECT_RECONCILE_REQUIRED"],
+        ["c2", "returned", undefined],
+      ]);
+      expect(f.runtime.effects.openEffects()).toEqual([]);
+    } finally {
+      await f.runtime.shutdown();
+    }
+  });
+});
+
 describe("Agent 循环：只读且幂等的调用同时飞，结果按原序交回", () => {
   it("乱序完成仍按模型给的顺序发事件、写历史；四条同飞，标同一个并发段", async () => {
     const t = tracker({ "a.ts": 40, "b.ts": 30, "c.ts": 20, "d.ts": 5 });
@@ -348,6 +372,37 @@ describe("invokeAll：同一套并发规则，一条失败不连坐", () => {
     expect(unknown[0]!.text).toContain("EFFECT_RECONCILE_REQUIRED");
     const held = "TOOL_INTERRUPTED: this run stopped because an earlier action needs reconciliation. Nothing ran.";
     expect(unknown.map((one) => one.text)).toEqual([unknown[0]!.text, held, "content of a.ts", held]);
+    await runtime.shutdown();
+  });
+
+  it("读抛 EFFECT_RECONCILE_REQUIRED 不算结果未知：后面的写照常开（R4-06，底线 #3：读不进对账）", async () => {
+    const runtime = await ready();
+    runtime.tools.register({ name: "look", description: "reads once", parameters: { type: "object", properties: { path: { type: "string" } } }, effectKind: "read", timeoutMs: 1000 });
+    const invoker = runtime.createToolInvoker();
+    const ran: string[] = [];
+    const run: ToolRunner = async ({ registration, args }) => {
+      ran.push(`${registration.name} ${String(args.path)}`);
+      if (args.path === "lost.ts") {
+        const error = new Error("read result unknown") as Error & { code: string };
+        error.code = "EFFECT_RECONCILE_REQUIRED";
+        throw error;
+      }
+      return registration.effectKind === "read" ? `content of ${String(args.path)}` : `wrote ${String(args.path)}`;
+    };
+    const observed = await invoker.invokeAll({
+      requests: [
+        { name: "peek", args: { path: "lost.ts" } },
+        { name: "poke", args: { path: "after.ts" } },
+        { name: "look", args: { path: "lost.ts" } },
+        { name: "poke", args: { path: "later.ts" } },
+      ],
+      run, recheck: () => true, now: await runtime.readClock(),
+    });
+    expect(ran).toEqual(["peek lost.ts", "poke after.ts", "look lost.ts", "poke later.ts"]);
+    expect(observed.map((one) => one.text)).toEqual([
+      expect.stringContaining("EFFECT_RECONCILE_REQUIRED"), "wrote after.ts", expect.stringContaining("EFFECT_RECONCILE_REQUIRED"), "wrote later.ts",
+    ]);
+    expect(runtime.effects.openEffects()).toEqual([]);
     await runtime.shutdown();
   });
 
