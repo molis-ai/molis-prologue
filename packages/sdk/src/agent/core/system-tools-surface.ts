@@ -230,12 +230,14 @@ export function surfaceTools(tool: ToolContext) {
         );
       }
       /*
-       * **别的会话的界面，这一条看不见也碰不到。** 挂上时给了归属的那一台只属于那一条会话；
+       * **别的会话的界面，这一条看不见也碰不到。** 挂上时给了归属的那一台属于那一条会话和它的血缘（派它的上级、它派的子任务）；
        * 没给归属的仍是这台 Runtime 上谁都能用的——那是原来的合同。
        */
       const me = input.session?.();
+      const kin = input.lineage?.();
       const mine = (target: { readonly owner?: ExactRef<"session"> } | undefined) =>
-        target !== undefined && (target.owner === undefined || (me !== undefined && target.owner.id === me.id));
+        target !== undefined && (target.owner === undefined
+          || (me !== undefined && target.owner.id === me.id) || kin?.has(target.owner.id) === true);
       if (registration.name === "surface-list") {
         /*
          * **一台都没挂就照实说空的。**

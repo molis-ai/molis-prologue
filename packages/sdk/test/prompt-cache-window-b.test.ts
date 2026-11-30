@@ -470,21 +470,18 @@ describe("子代理 heldStepNote 迁入 Dynamic system 区 + 只读 Cache-Safe F
     }
   });
 
-  it("prepareCacheSafeFork 拒绝非 safe-read 工具（SUBAGENT_ESCALATION），并为并行只读分叉产出相同静态前缀与确定性工具集", () => {
-    let err: PrologueError | undefined;
-    try {
-      prepareCacheSafeFork({
-        staticSystem: ["CORE-RULES"],
-        instruction: "mutate something",
-        tools: [
-          { name: "read", effectKind: "read" },
-          { name: "edit", effectKind: "local_write" },
-        ],
-      });
-    } catch (caught) {
-      err = caught as PrologueError;
-    }
-    expect(err?.code).toBe("SUBAGENT_ESCALATION");
+  it("prepareCacheSafeFork 只留只读工具（非只读的滤掉不报错），web 跟父亲走，并为并行只读分叉产出相同静态前缀与确定性工具集", () => {
+    const narrowed = prepareCacheSafeFork({
+      staticSystem: ["CORE-RULES"],
+      instruction: "mutate something",
+      tools: [
+        { name: "read", effectKind: "read" },
+        { name: "edit", effectKind: "local_write" },
+      ],
+    });
+    expect(narrowed.toolNames).toEqual(["read"]);
+    expect(narrowed.network).toEqual({ model: true, web: false });
+    expect(prepareCacheSafeFork({ staticSystem: [], instruction: "look", tools: [], web: true }).network.web).toBe(true);
 
     const shared = {
       staticSystem: ["CORE-RULES", "PROJECT-GUIDE"],
@@ -527,7 +524,7 @@ describe("子代理 heldStepNote 迁入 Dynamic system 区 + 只读 Cache-Safe F
     expect(bodyB.system[1]!.cache_control).toBeUndefined();
   });
 
-  it("SubagentRequest.cacheSafeFork: true 拒绝任何写工具（SUBAGENT_ESCALATION），并强制关闭 web、跳过写板工具且按字典序排工具", async () => {
+  it("SubagentRequest.cacheSafeFork: true 只留只读工具（写工具滤掉不报错），web 跟父亲走、跳过写板工具且按字典序排工具", async () => {
     const runtime = await createRuntime({
       app: APP,
       host: createMemoryHost({}),
@@ -550,27 +547,32 @@ describe("子代理 heldStepNote 迁入 Dynamic system 区 + 只读 Cache-Safe F
         diagnosticCommands: [],
         availableToolNames: runtime.systemTools.filter((t) => t.available).map((t) => t.name),
       });
-      // 请求写工具 → 同步抛 SUBAGENT_ESCALATION。
-      let err: PrologueError | undefined;
-      try {
-        childEnvelope({
-          systemTools: runtime.systemTools,
-          frozen: parent,
-          appTools: [],
-          roleTools: [],
-          hasPlacement: true,
-          request: { idempotencyKey: "bad-fork", instruction: "edit", tools: ["read", "write"], cacheSafeFork: true },
-        });
-      } catch (caught) {
-        err = caught as PrologueError;
-      }
-      expect(err?.code).toBe("SUBAGENT_ESCALATION");
-
-      // 只读工具集合：按字典序排序、不自动注入 board-report、强制关闭 web。
-      const { effective, childBoardTools } = childEnvelope({
-        systemTools: runtime.systemTools,
+      const parentTools = parent.toolNames ?? [];
+      const toolEffects = new Map(runtime.systemTools.map((t) => [t.name, t.registration.effectKind] as [string, string]));
+      // 请求里带写工具 → 只读分叉把它滤掉，不报错。
+      const filtered = childEnvelope({
+        parentTools, systemTools: runtime.systemTools, toolEffects,
         frozen: parent,
-        appTools: [],
+        roleTools: [],
+        hasPlacement: true,
+        request: { idempotencyKey: "bad-fork", instruction: "edit", tools: ["read", "write"], cacheSafeFork: true },
+      });
+      expect(filtered.effective.tools).toEqual(["read"]);
+      // 不点名工具 → 承接父亲的全部，只留只读那些（不含 write、不含本步写板工具）。
+      const inherited = childEnvelope({
+        parentTools, systemTools: runtime.systemTools, toolEffects,
+        frozen: parent, roleTools: [], hasPlacement: true,
+        request: { idempotencyKey: "all-fork", instruction: "inspect", cacheSafeFork: true },
+      });
+      expect(inherited.effective.tools).toContain("read");
+      expect(inherited.effective.tools).not.toContain("write");
+      expect(inherited.effective.tools.every((name) => toolEffects.get(name) === "read")).toBe(true);
+      expect(inherited.effective.tools).toEqual([...inherited.effective.tools].sort());
+
+      // 只读工具集合：按字典序排序、不自动注入 board-report、web 跟父亲走（父亲开着）。
+      const { effective, childBoardTools } = childEnvelope({
+        parentTools, systemTools: runtime.systemTools, toolEffects,
+        frozen: parent,
         roleTools: [],
         hasPlacement: true,
         request: {
@@ -583,7 +585,7 @@ describe("子代理 heldStepNote 迁入 Dynamic system 区 + 只读 Cache-Safe F
       });
       expect(childBoardTools).toEqual([]);
       expect(effective.tools).toEqual(["read", "search"]);
-      expect(effective.network).toEqual({ model: true, web: false });
+      expect(effective.network).toEqual({ model: true, web: true });
     } finally {
       await runtime.shutdown();
     }
@@ -620,16 +622,13 @@ describe("子代理 heldStepNote 迁入 Dynamic system 区 + 只读 Cache-Safe F
     expect(wire.filter((m) => m.kind === "tool-result" && m.image !== undefined)).toHaveLength(1);
   });
 
-  it("端到端 dispatch-subagent({ cacheSafeFork: true })：保留父级 Static system、共享 prefixHash、拒写工具且续跑锁定 plan/read-only/no-web", async () => {
+  it("端到端 dispatch-subagent({ cacheSafeFork: true })：保留父级 Static system、共享 prefixHash、滤掉写工具且续跑锁定 plan/read-only", async () => {
     const probe: MemoryHostPrepareProbe = {};
     const observed: ModelRequestObserved[] = [];
     const parentTurn = {
       frames: [
         'data: {"type":"content_block_start","content_block":{"type":"tool_use","id":"d-ok","name":"dispatch-subagent"}}\n',
-        'data: {"type":"content_block_delta","delta":{"type":"input_json_delta","partial_json":"{\\"idempotencyKey\\":\\"fork-ro\\",\\"instruction\\":\\"inspect a.ts\\",\\"tools\\":[\\"read\\"],\\"cacheSafeFork\\":true}"}}\n',
-        'data: {"type":"content_block_stop"}\n',
-        'data: {"type":"content_block_start","content_block":{"type":"tool_use","id":"d-bad","name":"dispatch-subagent"}}\n',
-        'data: {"type":"content_block_delta","delta":{"type":"input_json_delta","partial_json":"{\\"idempotencyKey\\":\\"fork-mut\\",\\"instruction\\":\\"write a.ts\\",\\"tools\\":[\\"write\\"],\\"cacheSafeFork\\":true}"}}\n',
+        'data: {"type":"content_block_delta","delta":{"type":"input_json_delta","partial_json":"{\\"idempotencyKey\\":\\"fork-ro\\",\\"instruction\\":\\"inspect a.ts\\",\\"tools\\":[\\"read\\",\\"write\\"],\\"cacheSafeFork\\":true}"}}\n',
         'data: {"type":"content_block_stop"}\n',
         'data: {"type":"message_stop"}\n',
       ],
@@ -693,17 +692,14 @@ describe("子代理 heldStepNote 迁入 Dynamic system 区 + 只读 Cache-Safe F
       run.subscribe((event) => events.push(event));
       expect((await waitTerminal(run)).type).toBe("completed");
 
-      // 写工具分叉被 SUBAGENT_ESCALATION 拒绝（无第二个子代理登记），只读分叉成功登记。
+      // 分叉要了写工具：写工具被滤掉（不报错），只读那件照常登记；web 跟父亲走（父亲开着）。
       const handles = runtime.subagents.list();
       expect(handles).toHaveLength(1);
       const childHandle = handles[0]!;
       expect(childHandle.tools).toEqual(["read"]);
       expect(childHandle.envelope?.mode).toBe("plan");
       expect(childHandle.envelope?.sandbox).toBe("read-only");
-      expect(childHandle.envelope?.network).toEqual({ model: true, web: false });
-
-      const failedTool = events.find((e) => e.type === "tool-result" && e.callId === "d-bad");
-      expect(failedTool?.type === "tool-result" && failedTool.text).toContain("SUBAGENT_ESCALATION");
+      expect(childHandle.envelope?.network).toEqual({ model: true, web: true });
 
       // 对比父级与子级请求的 Anthropic system 块：子级继承父级 Static system（含 cache_control）、不含动态笔记与 heldStepNote，共享同一 prefixHash！
       const parentObs = observed.find((o) => o.sessionId === session.ref.id)!;
@@ -719,7 +715,7 @@ describe("子代理 heldStepNote 迁入 Dynamic system 区 + 只读 Cache-Safe F
       expect(JSON.stringify(childBody.system)).not.toContain("PARENT-VOLATILE-STATE");
       expect(JSON.stringify(childBody.system)).not.toContain("Your task step reference");
 
-      // 续跑该 cacheSafeFork 子代理时，尝试提权至 build / workspace-write / web: true 必须一律以 SUBAGENT_ESCALATION 拒绝！
+      // 续跑该 cacheSafeFork 子代理时，尝试提权至 build / workspace-write 必须一律以 SUBAGENT_ESCALATION 拒绝！
       const baseContinueStart = {
         protocol: "anthropic-compatible" as const,
         endpoint: "https://api.anthropic.com/v1/messages",
@@ -738,7 +734,6 @@ describe("子代理 heldStepNote 迁入 Dynamic system 区 + 只读 Cache-Safe F
       };
       await expectEscalate({ idempotencyKey: "cont-build", mode: "build" });
       await expectEscalate({ idempotencyKey: "cont-write-sb", mode: "plan", sandbox: "workspace-write" });
-      await expectEscalate({ idempotencyKey: "cont-web", mode: "plan", network: { model: true, web: true } });
 
       // 维持 plan + read-only 续跑正常放行。
       const cont = await runtime.subagents.continue({
@@ -752,7 +747,7 @@ describe("子代理 heldStepNote 迁入 Dynamic system 区 + 只读 Cache-Safe F
     }
   });
 
-  it("端到端 workspace: 'app' 动态工具 + cacheSafeFork: true：safe-read 动态工具放行并执行，mutate-external 动态工具被 SUBAGENT_ESCALATION 拒绝", async () => {
+  it("端到端无根动态工具 + cacheSafeFork: true：只读动态工具放行并执行，往外送的动态工具被滤掉、零调用", async () => {
     let readCalls = 0;
     let mutateCalls = 0;
     const dynamicTools: readonly DynamicTool[] = [
@@ -784,10 +779,7 @@ describe("子代理 heldStepNote 迁入 Dynamic system 区 + 只读 Cache-Safe F
           {
             frames: [
               'data: {"type":"content_block_start","content_block":{"type":"tool_use","id":"d-app-ok","name":"dispatch-subagent"}}\n',
-              'data: {"type":"content_block_delta","delta":{"type":"input_json_delta","partial_json":"{\\"idempotencyKey\\":\\"app-ro\\",\\"instruction\\":\\"lookup 1\\",\\"tools\\":[\\"lookup-doc\\"],\\"cacheSafeFork\\":true}"}}\n',
-              'data: {"type":"content_block_stop"}\n',
-              'data: {"type":"content_block_start","content_block":{"type":"tool_use","id":"d-app-bad","name":"dispatch-subagent"}}\n',
-              'data: {"type":"content_block_delta","delta":{"type":"input_json_delta","partial_json":"{\\"idempotencyKey\\":\\"app-mut\\",\\"instruction\\":\\"delete 1\\",\\"tools\\":[\\"delete-doc\\"],\\"cacheSafeFork\\":true}"}}\n',
+              'data: {"type":"content_block_delta","delta":{"type":"input_json_delta","partial_json":"{\\"idempotencyKey\\":\\"app-ro\\",\\"instruction\\":\\"lookup 1\\",\\"cacheSafeFork\\":true}"}}\n',
               'data: {"type":"content_block_stop"}\n',
               'data: {"type":"message_stop"}\n',
             ],
@@ -841,15 +833,25 @@ describe("子代理 heldStepNote 迁入 Dynamic system 区 + 只读 Cache-Safe F
       expect((await waitTerminal(run)).type).toBe("completed");
       expect(readCalls).toBe(1);
       expect(mutateCalls).toBe(0);
-      const badResult = events.find((e) => e.type === "tool-result" && e.callId === "d-app-bad");
-      expect(badResult?.type === "tool-result" && badResult.text).toContain("SUBAGENT_ESCALATION");
+      // 不点名工具的只读分叉：承接父亲的动态工具，只留只读那件。
+      const forkTools = runtime.subagents.list()[0]?.tools ?? [];
+      expect(forkTools).toContain("lookup-doc");
+      expect(forkTools).not.toContain("delete-doc");
+      expect(events.some((e) => e.type === "tool-result" && e.callId === "d-app-ok")).toBe(true);
     } finally {
       await runtime.shutdown();
     }
   });
 
-  it("prepareCacheSafeFork 拒绝非 user 的 sharedPrefix（AGENT_START_INVALID），且直接送入 runtime.startAgentRun 两 sibling 共享前缀缓存", async () => {
-    for (const badRole of ["system", "assistant"] as const) {
+  it("prepareCacheSafeFork 拒绝 system 的 sharedPrefix（AGENT_START_INVALID）、收已提交的 user / assistant 前缀，且直接送入 runtime.startAgentRun 两 sibling 共享前缀缓存", async () => {
+    const withAnswer = prepareCacheSafeFork({
+      staticSystem: ["CORE"],
+      sharedPrefix: [{ role: "user", text: "q" }, { role: "assistant", text: "a" }],
+      instruction: "check",
+      tools: [],
+    });
+    expect(withAnswer.messages.map((m) => m.role)).toEqual(["system", "user", "assistant", "user"]);
+    for (const badRole of ["system"] as const) {
       let caught: PrologueError | undefined;
       try {
         prepareCacheSafeFork({
@@ -940,8 +942,8 @@ describe("子代理 heldStepNote 迁入 Dynamic system 区 + 只读 Cache-Safe F
     }
   });
 
-  it("PRL-11：childEnvelope 识别 catalogTools/MCP 的 effectKind；cacheSafeFork 继承 prompt-submit 钩子改写后的静态 system，并仅在同根只读下传播 projectTrusted", async () => {
-    // 1) childEnvelope 识别 catalogTools：safe-read 放行，mutate-external 拒绝（SUBAGENT_ESCALATION）。
+  it("PRL-11：childEnvelope 识别 catalogTools/MCP 的 effectKind；cacheSafeFork 继承 prompt-submit 钩子改写后的静态 system，并仅在同根下传播 projectTrusted", async () => {
+    // 1) childEnvelope 识别 catalogTools：只读的放行，往外送的在只读分叉里滤掉（不报错）。
     const checkRuntime = await createRuntime({
       app: APP,
       host: createMemoryHost({}),
@@ -959,35 +961,38 @@ describe("子代理 heldStepNote 迁入 Dynamic system 区 + 只读 Cache-Safe F
         diagnosticCommands: [],
         availableToolNames: ["mcp-read", "mcp-write"],
       });
-      const catalogTools = [
-        { name: "mcp-read", effectKind: "read" as const },
-        { name: "mcp-write", effectKind: "external_send" as const },
-      ];
+      const toolEffects = new Map<string, string>([["mcp-read", "read"], ["mcp-write", "external_send"]]);
       const ok = childEnvelope({
+        parentTools: ["mcp-read", "mcp-write"],
         systemTools: checkRuntime.systemTools,
-        catalogTools,
+        toolEffects,
         frozen: parent,
-        appTools: ["mcp-read", "mcp-write"],
         roleTools: [],
         hasPlacement: true,
         request: { idempotencyKey: "cat-ok", instruction: "read via mcp", tools: ["mcp-read"], cacheSafeFork: true },
       });
       expect(ok.effective.tools).toEqual(["mcp-read"]);
-      let err: PrologueError | undefined;
-      try {
-        childEnvelope({
-          systemTools: checkRuntime.systemTools,
-          catalogTools,
-          frozen: parent,
-          appTools: ["mcp-read", "mcp-write"],
-          roleTools: [],
-          hasPlacement: true,
-          request: { idempotencyKey: "cat-bad", instruction: "write via mcp", tools: ["mcp-write"], cacheSafeFork: true },
-        });
-      } catch (caught) {
-        err = caught as PrologueError;
-      }
-      expect(err?.code).toBe("SUBAGENT_ESCALATION");
+      const left = childEnvelope({
+        parentTools: ["mcp-read", "mcp-write"],
+        systemTools: checkRuntime.systemTools,
+        toolEffects,
+        frozen: parent,
+        roleTools: [],
+        hasPlacement: true,
+        request: { idempotencyKey: "cat-bad", instruction: "write via mcp", tools: ["mcp-write"], cacheSafeFork: true },
+      });
+      expect(left.effective.tools).toEqual([]);
+      // 普通子代理不点名工具：承接父亲的全部，插件 / MCP 工具也在内。
+      const plain = childEnvelope({
+        parentTools: ["mcp-read", "mcp-write"],
+        systemTools: checkRuntime.systemTools,
+        toolEffects,
+        frozen: parent,
+        roleTools: [],
+        hasPlacement: false,
+        request: { idempotencyKey: "cat-all", instruction: "work via mcp" },
+      });
+      expect(plain.effective.tools).toEqual(["mcp-read", "mcp-write"]);
     } finally {
       await checkRuntime.shutdown();
     }

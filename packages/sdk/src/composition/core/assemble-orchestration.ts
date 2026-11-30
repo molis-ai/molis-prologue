@@ -5,7 +5,7 @@ import { subagentResultMaterial } from "../../orchestration/core/index.js";
  * 这几张表只记这台 Runtime 的进程内事实，互相之间有依赖，所以顺序固定。
  */
 
-import { admitEnvelopeScope } from "../../orchestration/core/index.js";
+import { admitEnvelopeScope, sameSubagentTree } from "../../orchestration/core/index.js";
 import type { RuntimeScope } from "./runtime-scope.js";
 import { isRuntimeReady } from "./runtime-support.js";
 import { createSessionLifecycle, createSessionChildAccess } from "../../session/core/index.js";
@@ -359,8 +359,9 @@ export function assembleDeliveryAndWaits(
     // 这台 Runtime 上建过或打开过的 Session 才收得到信。
     // **一个从没见过的引用不该收信**——那要么是打错了，要么是别的应用的。
     canReceive: (session) => knownSessions.has(session.id) || (scope.sessionLifecycle.ephemeral(session.id) !== undefined && scope.sessionLifecycle.ephemeral(session.id) !== "purged"),
-    // agents 受众的信只在任务图上相邻的步骤之间走；位置不合规矩的信不入队。
-    admitScope: (request, original) => admitEnvelopeScope(boards, request, original),
+    // agents 受众的信只在同一作用域里走（同一棵会话树，或同在一张图上持有步骤）；带了说不准的位置也不入队。
+    admitScope: (request, original) => admitEnvelopeScope(boards, request, original,
+      (a, b) => sameSubagentTree(a, b, subagentRegistry.list())),
     limits: runtimeConfig.delivery,
   });
   const clockMs = async (): Promise<number> => (await input.host.readClock()).wallTimeMs;

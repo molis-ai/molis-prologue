@@ -348,7 +348,8 @@ export function freezeAgentRecipe(
       : freezeSubagentWorkspaces({
           workspaces: subagentOptions.workspaces ?? [],
           requireWorkspace: subagentOptions.requireWorkspace === true,
-          parentReads: subagentOptions.parentReads === true,
+          // 默认看得见孩子们的目录（只读）：那是父亲派出去的活。App 显式给 false 才只看自己的根。
+          parentReads: subagentOptions.parentReads !== false,
           parentRootRef: rootRef,
           lookup: (ref) => workspace.get(ref),
         });
