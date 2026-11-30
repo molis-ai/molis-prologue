@@ -44,13 +44,14 @@ describe("run-command：Host 的命令时限跟这次调用的期限走", () => 
     for (const dir of [project, store]) rmSync(dir, { recursive: true, force: true });
   });
 
-  async function bench(maxTimeoutMs: number) {
+  /** `hostLimitMs` 给了：真 Host 按这个数掐（看它掐了之后这一笔怎么收），`asked` 仍记下交给它的那个数。 */
+  async function bench(maxTimeoutMs: number, hostLimitMs?: number) {
     const host = createNodeHost({ storageRoot: store });
     const asked: number[] = [];
     const runCommand = host.runCommand.bind(host);
     host.runCommand = async (request) => {
       asked.push(request.timeoutMs);
-      return runCommand(request);
+      return runCommand(hostLimitMs === undefined ? request : { ...request, timeoutMs: hostLimitMs });
     };
     const runtime = await createRuntime({ app: APP, host, preset: "local-agent", network: { model: true },
       posture: { sandbox: "workspace-write" }, rules: ALLOW, config: { tool: { maxTimeoutMs } } });
@@ -67,14 +68,24 @@ describe("run-command：Host 的命令时限跟这次调用的期限走", () => 
     } finally { await runtime.shutdown(); }
   });
 
-  it("命令比调用期限活得久：Host 先掐，交回 timed-out 的回执，不是工具超时", async () => {
-    const { runtime, asked, run } = await bench(4_000);
+  it("Host 到点先掐：交回的是 timed-out 的回执，照常成观察，不是工具超时", async () => {
+    // 调用期限很宽，真 Host 按很短的时限掐：看的是「Host 自己到点」这一笔怎么收，不靠抢那一点余量。
+    const { runtime, asked, run } = await bench(600_000, 200);
     try {
       const text = await invoke(runtime, run, "run-command", { executable: "node", argv: ["-e", "setTimeout(() => {}, 60000)"] });
       expect(text).toMatch(/^exit timed-out/);
-      expect(asked).toEqual([3_600]);
+      expect(asked).toEqual([599_000]);
     } finally { await runtime.shutdown(); }
-  }, 15_000);
+  });
+
+  it("天花板配得过了 JS 定时器上限（当成「不设上限」）：命令照常跑完，不在起来时就被当超时掐掉", async () => {
+    const { runtime, asked, run } = await bench(Number.MAX_SAFE_INTEGER);
+    try {
+      const text = await invoke(runtime, run, "run-command", { executable: "node", argv: ["-e", "setTimeout(() => {}, 100)"] });
+      expect(text).toMatch(/^exit 0/);
+      expect(asked).toEqual([Number.MAX_SAFE_INTEGER - 1_000]);
+    } finally { await runtime.shutdown(); }
+  });
 });
 
 describe("等待不比自己的调用期限活得久", () => {
