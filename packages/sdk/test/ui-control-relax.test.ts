@@ -2,7 +2,9 @@ import { crc32, deflateSync, inflateSync } from "node:zlib";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createRuntime,
+  createSurfaceRefusal,
   DEFAULT_UI_LIMITS,
+  surfaceRefusalOf,
   type ClockReading,
   type Effect,
   type ObservationKind,
@@ -124,6 +126,72 @@ describe("规则对这一眼说「问」时照常问人", () => {
     // 这一眼是一笔照实走完的只读：完成，派出一次，不进对账。
     expect(runtime.effects.get(asked[0]!.ref)?.state).toBe("completed");
     expect(new TextDecoder().decode(runtime.resources.read(seen.body, 0).bytes)).toContain("orders");
+    await runtime.shutdown();
+  });
+
+  /** 一台身份、scope、驱动答话都由测试拨的页面：等人那一段里改它们。 */
+  function movable() {
+    const at = { origin: "https://example.com", path: "/orders?page=1", refuse: undefined as unknown };
+    const looks: string[] = [];
+    const surface: UiSurface = {
+      kind: "browser",
+      identity: async () => { if (at.refuse !== undefined) throw at.refuse; return `${at.origin}${at.path}`; },
+      scope: async () => at.origin,
+      observe: async () => { looks.push(`${at.origin}${at.path}`); return new TextEncoder().encode("page"); },
+      perform: async () => undefined,
+      close: async () => undefined,
+    };
+    return { at, looks, surface };
+  }
+
+  /** 问一次，在人想的那一段里先 `during()`，再批准。 */
+  function approvingGate(runtime: Awaited<ReturnType<typeof kit>>["runtime"], during: () => void) {
+    const asked: Effect[] = [];
+    const gate: { restrict?: "deny"; awaitApproval: (effect: Effect, at: ClockReading) => Promise<Effect> } = {
+      awaitApproval: async (effect, at) => {
+        asked.push(effect);
+        during();
+        await runtime.effects.pendings.answer(effect.pending!.ref, { kind: "effect-approval", answer: "allow" }, at);
+        return runtime.effects.whenSettled(effect.ref, at);
+      },
+    };
+    return { gate, asked };
+  }
+
+  it("**同一家里，人想的那段页面翻了一页：批了也不看，零字节，这一笔不派出**", async () => {
+    const page = movable();
+    const { runtime, control, now } = await kit({ rules: ASK_LOOK });
+    const target = control.attach(page.surface);
+    const { gate, asked } = approvingGate(runtime, () => { page.at.path = "/orders?page=2"; });
+    const error = await failure(() => control.observe({ targetRef: target.ref, kind: "dom", nowMs: 0, now, gate }));
+    expect(error.code).toBe("UI_OBSERVATION_DENIED");
+    expect(page.looks).toEqual([]);
+    expect(runtime.effects.get(asked[0]!.ref)?.state).toBe("failed");
+    await runtime.shutdown();
+  });
+
+  it("**同一家、同一页，人想的那段外层收紧成拒：批了也不看，零字节，这一笔不派出**", async () => {
+    const page = movable();
+    const { runtime, control, now } = await kit({ rules: ASK_LOOK });
+    const target = control.attach(page.surface);
+    const { gate, asked } = approvingGate(runtime, () => { gate.restrict = "deny"; });
+    const error = await failure(() => control.observe({ targetRef: target.ref, kind: "dom", nowMs: 0, now, gate }));
+    expect(error.code).toBe("UI_OBSERVATION_DENIED");
+    expect(page.looks).toEqual([]);
+    expect(runtime.effects.get(asked[0]!.ref)?.state).toBe("failed");
+    await runtime.shutdown();
+  });
+
+  it("**人想的那段锁了屏：再问时驱动说的理由照原样报，零字节**", async () => {
+    const page = movable();
+    const { runtime, control, now } = await kit({ rules: ASK_LOOK });
+    const target = control.attach(page.surface);
+    const { gate, asked } = approvingGate(runtime, () => { page.at.refuse = createSurfaceRefusal("screen-locked"); });
+    const error = await failure(() => control.observe({ targetRef: target.ref, kind: "dom", nowMs: 0, now, gate }));
+    expect(error.code).toBe("UI_SURFACE_REFUSED");
+    expect(surfaceRefusalOf(error)?.reason).toBe("screen-locked");
+    expect(page.looks).toEqual([]);
+    expect(runtime.effects.get(asked[0]!.ref)?.state).toBe("failed");
     await runtime.shutdown();
   });
 
@@ -369,17 +437,23 @@ describe("超界截图整张缩小，不再整份丢掉（D-46）", () => {
   /** 数一数开过几次解压流、从解压流里读出了多少字节：防护在不在，看的就是这两个数。 */
   function watchInflation() {
     const Real = globalThis.DecompressionStream;
-    const seen = { opened: 0, inflated: 0 };
+    const seen = { opened: 0, inflated: 0, cancelled: 0 };
     // 用 `new` 调一个回对象的函数，拿到的就是那个对象：同一对读写口，读的那一侧多过一道计数。
     function Watched(format: "deflate") {
       seen.opened += 1;
       const inner = new Real(format);
-      return {
-        writable: inner.writable,
-        readable: inner.readable.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
-          transform(chunk, controller) { seen.inflated += chunk.byteLength; controller.enqueue(chunk); },
-        })),
-      };
+      const readable = inner.readable.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, controller) { seen.inflated += chunk.byteLength; controller.enqueue(chunk); },
+      }));
+      const open = readable.getReader.bind(readable);
+      // 读的人主动停下（`cancel`）也记一笔：炸弹是被叫停的，不是自己读完的。
+      readable.getReader = (() => {
+        const reader = open();
+        const stop = reader.cancel.bind(reader);
+        reader.cancel = (reason?: unknown) => { seen.cancelled += 1; return stop(reason); };
+        return reader;
+      }) as typeof readable.getReader;
+      return { writable: inner.writable, readable };
     }
     vi.stubGlobal("DecompressionStream", Watched);
     return seen;
@@ -408,6 +482,7 @@ describe("超界截图整张缩小，不再整份丢掉（D-46）", () => {
     expect(seen.opened).toBe(1);
     expect(seen.inflated).toBeGreaterThan(0);
     expect(seen.inflated).toBeLessThan(1024 * 1024);
+    expect(seen.cancelled).toBe(1);
     await runtime.shutdown();
   });
 

@@ -42,3 +42,10 @@
 
 - 候选决定流程（accept / promote / settleInto / close）每一步仍各问 App 一次（#183 之外）。
 - 投递终态信封的有界保留（#176 去掉了淘汰）：要另行设计，同时保住幂等键和回复目标。
+
+## 界面控制与测试替身（R4-18 之外）
+
+- **模型那条路的观察问人**：`surface-observe` 在调用器里走不造 Effect 的只读路径，手里没有等人的门，规则对看这一眼说「问」时模型那边仍当场拒。要做的：只读路径给有主人的读递一道带 `awaitApproval`（等人时停表）的门，并给 `surface-observe` 登记 `subjectOf`。在 `tool/core/invoke.ts`。
+- **`createMemorySurface` 不核 `UiExpectedTarget`**：替身的 `observe` / `perform` 不拿交进来的原身份比对，也不在每次注入前调 `assertCurrent()`；真驱动有这条义务，替身比它宽。
+- **`assess()` 判不出来按收不回办**（`PL-34`「抖动不无故升级」）：README 把它列为不可配掉的一条，本刀没动，待定。
+- **JPEG / WebP 截图超界不缩**：没有解码器，仍整份失败。

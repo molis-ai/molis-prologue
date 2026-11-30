@@ -149,6 +149,8 @@ export async function observeSurface(state: SurfaceState, deps: UiControlDeps, {
      * 身份得还是那一页，并按此刻的 scope 再过一次规则（这期间写下的「别看」照样拦得住）。对不上就不看，这一笔不派出。
      */
     let moved = false;
+    // 再问的时候驱动直接说了为什么（锁屏、人接手）：照这个理由报，和不带门那条路一样。
+    let refusedWith: SurfaceRefusalReason | undefined;
     const stillThere = async (): Promise<boolean> => {
       try {
         assertCurrent(target, epoch);
@@ -162,7 +164,8 @@ export async function observeSurface(state: SurfaceState, deps: UiControlDeps, {
           return false;
         }
         return true;
-      } catch {
+      } catch (error) {
+        refusedWith = surfaceRefusalOf(error)?.reason;
         return false;
       }
     };
@@ -170,6 +173,7 @@ export async function observeSurface(state: SurfaceState, deps: UiControlDeps, {
       await deps.chain.dispatch(answered.ref, { recheck: stillThere, run: async () => { bytes = await capture(); } });
     } catch (error) {
       assertCurrent(target, epoch);
+      if (refusedWith !== undefined) throw createSurfaceRefusal(refusedWith);
       if (moved) {
         throw createPrologueError(
           "UI_OBSERVATION_DENIED",
@@ -428,7 +432,7 @@ export async function performSurface(state: SurfaceState, deps: UiControlDeps, {
           return false;
         }
         try {
-          // 锚点跳转、追踪参数不算换了一页（`sameIdentity`）；别的差别照原文比。
+          // 只放过追踪参数（`sameIdentity`）；片段和别的差别照原文比。
           if (!sameIdentity(held.seen.target.surface.kind, held.seen.identity, await held.seen.target.surface.identity())) {
             return false;
           }
