@@ -137,6 +137,9 @@ export function assembleSubagents(
       const result = await originalReconcile(ref, proof);
       subagentRegistry.refreshCurrentProjection();
       if (result.state !== "reconcile-required") effectTreePause.settled(result);
+      // 审计分得清「Host 回执」「已知没发生」「人确认已经发生」：哪一种证明、收成了什么。
+      recordAudit({ kind: "effect-reconciled", seq: 0,
+        detail: `effect ${result.ref.id}: ${proof.kind} -> ${result.state}${result.confirmedBy === undefined ? "" : " (confirmed by person)"}` });
       return result;
     },
   });

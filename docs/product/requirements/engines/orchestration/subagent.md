@@ -76,7 +76,7 @@
 - 取消：取消子运行和等待。迟到的子结果不能写进已经结束的父亲或错误的节点。
 - 恢复：父子关系可恢复。未知副作用的子运行不得自动接着跑。
 - 结果未知只标那个孩子（113-7 `OM-C15`）：登记表上那个孩子是 `reconcile-required`，父 Run 不被连坐、照常跑完；孩子收场那一刻子树里有未知写时，它的回报另带 `reconcileRequired`（说给模型的那几行带 `EFFECT_RECONCILE_REQUIRED`），它自己的收场原因照旧——这是收场那一刻的快照。同一会话的下一次开跑仍要先对账，不自动重做。
-- 一笔未知，整棵树停写（113-7 H1）：一棵会话树（按树根认：那条会话、它的祖先、祖先派出的其他孩子）里有一笔结果未知的写（派出去了、没有结果；明确失败、执行前被拒的不算）时，树里每条会话的改写类调用（`read` 之外）与新派出都停在门口，报 `EFFECT_PAUSED_FOR_RECONCILE`：执行器零调用、不吃工具次数、不把 Run 推进失败或对账态，重复撞上只得到常规的重复提醒；读、提问、回信与给人的最后一段话照常。出现时往树里每一条正在跑的 Run 发 `effect-unknown`（`effectRef`、`session`、`rootSession`、`effectKind`、`summary`）。App 经 `runtime.effects.reconcile` 收口之后同一跑里当场恢复，不重启、不重派；别的会话树不受影响。同键重派仍回原孩子。收口证明见 [副作用链](../../kernel/effect-policy/chain.md) 第 8 步。
+- 一笔未知，整棵树停写（113-7 H1）：一棵会话树（按树根认：那条会话、它的祖先、祖先派出的其他孩子）里有一笔结果未知的写（派出去了、没有结果；明确失败、执行前被拒的不算；只认效果链上真正结果未知的那几笔（`reconcile-required`，重启时按 Host 派出栅栏重新分类）；一个崩掉、没有回报却也没有未知写的孩子不让树停）时，树里每条会话的改写类调用（`read` 之外）与新派出都停在门口，报 `EFFECT_PAUSED_FOR_RECONCILE`：执行器零调用、不吃工具次数、不把 Run 推进失败或对账态，重复撞上只得到常规的重复提醒；读、提问、会话之间的投递（`session-send` 的回信 / 通知 / 请求与 `session-inject`：只写进投递队列，不是外部写）与给人的最后一段话照常。出现时往树里每一条正在跑的 Run 发 `effect-unknown`（`effectRef`、`session`、`rootSession`、`effectKind`、`summary`）；没有 Run 在跑时没人收到它，App 按 `effects.readRecovery()` 看。人批完、派出之前再查一次，那时树已停写的那一笔撤成 `cancelled`、什么都不派。说给模型的话只带工具名（或动作类别）与副作用档，不带参数或命令行。App 经 `runtime.effects.reconcile` 收口之后同一跑里当场恢复，不重启、不重派；别的会话树不受影响。同键重派仍回原孩子。收口证明见 [副作用链](../../kernel/effect-policy/chain.md) 第 8 步。
 
 ## 对照旧版与参考
 

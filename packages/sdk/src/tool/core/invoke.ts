@@ -358,10 +358,11 @@ export function createToolInvoker(input: {
    */
   readonly precheck?: (name: string, args: Readonly<Record<string, unknown>>) => void;
   /**
-   * 这一跑所在的会话树此刻是不是暂停着改写：暂停着就回一句说给模型的话，否则 `undefined`。改写类（`read` 之外）的
-   * 调用在任何过门之前就停住，执行器调用次数为零。不给就是不暂停（App 自己直调的调用器）。
+   * 这一跑所在的会话树此刻是不是暂停着这个改写类（`read` 之外）工具：暂停着就回一句说给模型的话，否则 `undefined`。
+   * 名字交给装配根判（内部投递那几样不算外部写，不停）。在任何过门之前停一次，人批完、派出之前再查一次——停住的
+   * 那一笔撤掉（已批未派 → `cancelled`），执行器调用次数为零。不给就是不暂停（App 自己直调的调用器）。
    */
-  readonly paused?: () => string | undefined;
+  readonly paused?: (name: string) => string | undefined;
 }): ToolInvoker {
   let closed = false;
 
@@ -551,7 +552,8 @@ export function createToolInvoker(input: {
       throw createPrologueError("TOOL_OBSERVATION_LATE", "This run already finished; the observation is late.");
     }
     const { registration, isSystem } = resolve(given);
-    const pause = registration.effectKind === "read" ? undefined : input.paused?.();
+    const pausedNow = (): string | undefined => (registration.effectKind === "read" ? undefined : input.paused?.(registration.name));
+    const pause = pausedNow();
     if (pause !== undefined) throw createPrologueError("EFFECT_PAUSED_FOR_RECONCILE", pause);
     // From here on every step (policy, hooks, replay, the executor) sees the checked, stripped arguments.
     const request: ToolCallRequest = { ...given, args: checkArgs(registration, given.args, isSystem) };
@@ -769,11 +771,23 @@ export function createToolInvoker(input: {
        */
       onAwaiting?.(waiting);
       deadline.pause();
+      let settled: Effect;
       try {
-        return await input.effects.whenSettled(waiting.ref, at, signal);
+        settled = await input.effects.whenSettled(waiting.ref, at, signal);
       } finally {
         deadline.resume();
       }
+      // 等人的那一段里树可能停了写（别处出了一笔结果未知的写）：批了也不派。
+      await refuseIfPaused(settled);
+      return settled;
+    };
+    /** 派出之前再查一次树停没停：停了就把这一笔撤掉（已批未派 → `cancelled`），什么都不派。 */
+    const refuseIfPaused = async (effect: Effect): Promise<void> => {
+      if (effect.state !== "authorized") return;
+      const paused = pausedNow();
+      if (paused === undefined) return;
+      await input.effects.cancel(effect.ref).catch(() => undefined);
+      throw createPrologueError("EFFECT_PAUSED_FOR_RECONCILE", paused);
     };
 
     let body: ToolProduct = "";
@@ -802,6 +816,7 @@ export function createToolInvoker(input: {
         if (effect.state === "awaiting-approval" && onAwaiting !== undefined) {
           effect = await waitForApproval(effect, now);
         }
+        await refuseIfPaused(effect);
         await input.effects.dispatch(effect.ref, {
           recheck,
           run: async () => {
@@ -855,7 +870,7 @@ export function createToolInvoker(input: {
       const system = input.allowed.find((entry) => entry.name === name);
       const registration = input.catalog.get(name) ?? (system?.available ? system.registration : undefined);
       if (registration === undefined || registration.effectKind === "read") return undefined;
-      const pause = input.paused?.();
+      const pause = input.paused?.(registration.name);
       return pause === undefined ? undefined : createPrologueError("EFFECT_PAUSED_FOR_RECONCILE", pause);
     },
 

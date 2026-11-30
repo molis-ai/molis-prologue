@@ -4,7 +4,7 @@
 
 ## A. 必须改
 
-- 对 `AuditKind` 做穷举 `switch` 的：多了 `hook-detached-failed`。
+- 对 `AuditKind` 做穷举 `switch` 的：多了 `hook-detached-failed` 与 `effect-reconciled`（每次 `reconcile` 记一笔：哪一笔、哪种证明、收成了什么，人确认的标 `(confirmed by person)`）。
 - 自己实现 `SubagentRegistry` 的：`claim` 的第一个参数删掉 `onParentUncertain`，接口删掉 `notifyUncertainAncestors`（孩子结果未知不再沿父链去标祖先）。
 - 自己实现 `Session.startRun` 的：`options` 多一个可选 `onCarried?: (taken) => void`（装配根靠它知道真正带走了哪几条排队输入；不实现时，途中被撤回的那一条会照旧按开跑时那份进开场）。
 
@@ -14,8 +14,8 @@
 2. **`await-subagents` 分页读回报**（`OM-C09`）：同一个孩子的同一次终态尝试，这一跑里只回放一次，后面的页直接读；`reportOffset` 大于等于全文长度时回空页（`text: ""`、`nextReportOffset: null`、`reportComplete: true`），原来报 `TOOL_ARGUMENTS_INVALID`。负数、非整数仍报 `TOOL_ARGUMENTS_INVALID`。
 3. **权限快照**（`OM-C14`）：同一指纹在本进程只落一次盘，后面的 Run 零读零写；临时会话（`sessions.create({ ephemeral: true })`）的快照不落盘，本进程里 `loadPolicySnapshot` 照样取得回，重启后取不到（会话本身也不跨重启）。
 4. **孩子结果未知不再连坐父 Run**（`OM-C15`）：以前一个孩子留下未知副作用时，父 Run 被标 `reconcile-required` 并以 `failed EFFECT_RECONCILE_REQUIRED` 收场、同一批后面的派出也不再派；现在只把那个孩子标成 `reconcile-required`（`runtime.subagents.get/list` 可见），父 Run 照常跑完。孩子收场那一刻子树里（含孙辈）还有结果未知的写，它的回报另带 `reconcileRequired: true`（说给模型的那几行带 `EFFECT_RECONCILE_REQUIRED`），它自己的 `state` / `error` 照旧；这只是收场那一刻的快照。**同一会话的下一次 `startAgentRun` 仍报 `EFFECT_RECONCILE_REQUIRED`**，要先对账；什么都不自动重做。
-   - **一笔未知，整棵树停写**（113-7 H1，方案 A）：一棵会话树（按树根认：那条会话、它的祖先、祖先派出的其他孩子）里有一笔结果未知的写（派出去了、没有结果；明确失败、执行前被拒的不算）时，树里每条会话的改写类调用（`read` 之外）与新派出都停在门口，报 `EFFECT_PAUSED_FOR_RECONCILE`：执行器零调用、不吃工具次数、不把 Run 推进失败或对账态，重复撞上只得到常规的重复提醒；读、提问、回信与给人的最后一段话照常。出现时往树里每一条正在跑的 Run 发 `effect-unknown`（`effectRef`、`session`、`rootSession`、`effectKind`、`summary`）。App 经 `runtime.effects.reconcile` 收口之后同一跑里当场恢复，不重启、不重派；别的会话树不受影响。换个幂等键再派同一件事同样被停住（同键重派仍回原来那个孩子）。
-   - **三种收口证明**（`runtime.effects.reconcile(ref, proof)`，都只收口、不再做）：`host-receipt`（Host 回执）；`known-not-happened`（带理由，这一笔收成 `failed`）；`person-confirmed-happened`（新增，人确认已经发生，`why` 可选，收成 `completed`、没有 Host 回执，`Effect.confirmedBy` 记 `{ by: "person", why? }`；树里正在跑的 Run 在下一个模型边界读到「人确认已经做完，别再做」）。SDK 不核是不是真人，由 App 担保；模型与工具够不着这个入口。
+   - **一笔未知，整棵树停写**（113-7 H1，方案 A）：一棵会话树（按树根认：那条会话、它的祖先、祖先派出的其他孩子）里有一笔结果未知的写（派出去了、没有结果；明确失败、执行前被拒的不算；只认效果链上真正结果未知的那几笔（`reconcile-required`，重启时按 Host 派出栅栏重新分类）；一个崩掉、没有回报却也没有未知写的孩子不让树停）时，树里每条会话的改写类调用（`read` 之外）与新派出都停在门口，报 `EFFECT_PAUSED_FOR_RECONCILE`：执行器零调用、不吃工具次数、不把 Run 推进失败或对账态，重复撞上只得到常规的重复提醒；读、提问、会话之间的投递（`session-send` 的回信 / 通知 / 请求与 `session-inject`：只写进投递队列，不是外部写）与给人的最后一段话照常。出现时往树里每一条正在跑的 Run 发 `effect-unknown`（`effectRef`、`session`、`rootSession`、`effectKind`、`summary`）；没有 Run 在跑时没人收到它，App 按 `effects.readRecovery()` 看。人批完、派出之前再查一次，那时树已停写的那一笔撤成 `cancelled`、什么都不派。说给模型的话只带工具名（或动作类别）与副作用档，不带参数或命令行。App 经 `runtime.effects.reconcile` 收口之后同一跑里当场恢复，不重启、不重派；别的会话树不受影响。换个幂等键再派同一件事同样被停住（同键重派仍回原来那个孩子）。
+   - **三种收口证明**（`runtime.effects.reconcile(ref, proof)`，都只收口、不再做）：`host-receipt`（Host 回执）；`known-not-happened`（带理由，这一笔收成 `failed`）；`person-confirmed-happened`（新增，人确认已经发生，`why` 可选，收成 `completed`、没有 Host 回执，`Effect.confirmedBy` 记 `{ by: "person", why? }`（只在这份证明真把它收了口时才记；Host 那边没有这一行时也照人说的收成 `completed`）；树里正在跑的 Run 在下一次工具结果后面读到一句确定性提醒「人确认已经做完，别再做」）。SDK 不核是不是真人，由 App 担保；模型与工具够不着这个入口。
 5. **孩子并发 / 深度上限按这一跑的配置链生效**（`OM-C15`）：场景包配的 `orchestration.subagent.maxDepth` / `maxConcurrent` 不再和 Runtime 那份取小；仍是 App 显式 config › 场景包 › 模块默认。
 6. **批准时核原 Review**（`OM-C16`）：每次只查元数据，整份按块读通只在本进程第一次，读通的引用不再重读；读不通的仍判不可用、拒批准。
 7. **模型寄信 / 注入不必先 `open()` 收件会话**（`OM-C16`）：`session-send` / `session-inject` 发给本进程还没打开、但盘上在（没清除）的会话时照常入队（原 `DELIVERY_RECIPIENT_INVALID`）。别的应用的、不存在的、已清除的照旧收不到；被拒的那次不会把收件会话留在本进程的名单里。注意：模型经 `session-create` / `session-fork` 建出来的会话不在子任务那棵会话树里，`session-inject` / `session-send` 发给它们报 `DELIVERY_SCOPE_REFUSED`，除非双方在同一张图上持有步骤。App 直接调 `runtime.delivery.send` 的规则不变。
@@ -32,7 +32,7 @@
 - `DispatchProof` 多一种 `{ kind: "person-confirmed-happened"; why?: string }`；`Effect.confirmedBy?: EffectConfirmation`（`{ by: "person"; why?: string }`），类型 `EffectConfirmation`。三台 Host（Node / 内存 / Tauri，Rust `DispatchProof::PersonConfirmedHappened`）把这一笔的派出栅栏收成「已派出、成功、无回执 id」。
 - 事件 `effect-unknown`（`effectRef`、`session`、`rootSession`、`effectKind`、`summary`），发到那棵会话树里每一条正在跑的 Run。
 - 错误码 `EFFECT_PAUSED_FOR_RECONCILE`（改写类调用 / 新派出因树里有未知写而停住；不是失败、不推进对账态）。
-- `ToolInvoker.pausedFor?(name)`（自己实现调用器的可以不给；不给就是不停）。
+- `ToolInvoker.pausedFor?(name)`：循环在记工具次数之前问它。自己实现 `ToolInvoker` 的可以不实现它，那样暂停的调用照样在 `invoke` 里被停住（报同一个码、执行器零调用），只是会先记一次工具次数。
 - `AuditEntry.count?: number`：`hook-detached-failed` 第 1、2、4、8……次各记一条（各自新的 `seq`），`count` 是到这一次为止的次数。
 
 ## D. 注意事项

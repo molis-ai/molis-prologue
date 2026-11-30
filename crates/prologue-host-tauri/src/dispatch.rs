@@ -290,7 +290,53 @@ pub fn settle(
 
 #[cfg(test)]
 mod tests {
-    use super::DispatchProof;
+    use super::{DispatchProof, inspect, open, settle};
+    use crate::storage::Storage;
+
+    /// A fresh store under the temp directory. Dispatch rows are metadata only, so the keychain is never touched.
+    fn store(name: &str) -> (Storage, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!(
+            "prologue-dispatch-{name}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        (Storage::new(dir.clone()), dir)
+    }
+
+    #[test]
+    fn person_confirmation_settles_an_unknown_dispatch_as_done_without_a_receipt() {
+        let (store, dir) = store("person");
+        open(&store, "fp-person", "policy-1", 60_000.0, 0.0, 1).expect("open");
+        assert_eq!(
+            inspect(&store, "fp-person").expect("inspect").state,
+            "unknown"
+        );
+        let settled = settle(
+            &store,
+            "fp-person",
+            &DispatchProof::PersonConfirmedHappened { why: None },
+        )
+        .expect("settle");
+        assert_eq!(settled.state, "dispatched");
+        assert_eq!(settled.ok, Some(true));
+        assert_eq!(settled.receipt_id, None);
+        // It stays settled: a second proof does not reopen or flip it.
+        let again = settle(
+            &store,
+            "fp-person",
+            &DispatchProof::KnownNotHappened {
+                why: "late".to_string(),
+            },
+        )
+        .expect("settle again");
+        assert_eq!(again.state, "dispatched");
+        assert_eq!(again.ok, Some(true));
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn person_confirmed_proof_reads_with_or_without_a_reason() {

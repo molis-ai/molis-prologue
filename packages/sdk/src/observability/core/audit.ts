@@ -90,6 +90,11 @@ export type AuditKind =
    * 业务结果不变（`D-52`）。
    */
   | "hook-detached-failed"
+  /**
+   * App 给一笔结果未知的写收了口（`runtime.effects.reconcile`）：哪一笔、用的哪一种证明、收成了什么；人确认已经发生的
+   * 标明来源。证明无效、还停在对账的也记一笔。
+   */
+  | "effect-reconciled"
   /** exporter 自己炸了。只记，不再导出这一条——不然一条坏出口会把自己的失败无限送出去。 */
   | "exporter-failed"
   /** 开发期诊断：开始输入或角色档案点了这台 Runtime 没有的工具名，已滤掉、照常开跑。业务结果不变。 */

@@ -113,14 +113,10 @@ export async function driveAgentRun(
   parentIntent.isCancelled = () => ctx.isCancelled();
   parentIntent.onCancel = (listener) => ctx.onCancelRequest(listener);
   /*
-   * 这一跑在它那棵会话树上登记：树里出现结果未知的写时往这一跑发 `effect-unknown`；人确认某一笔已经发生时，在下一个
-   * 模型边界给模型留一句（应用的话，以数据入模）。
+   * 这一跑在它那棵会话树上登记：树里出现结果未知的写时往这一跑发 `effect-unknown`；人确认某一笔已经发生时留给它的
+   * 那句提醒，跟着下一次工具结果交给模型（见下面 `reminders.background`）。
    */
-  const unwatchTree = scope.effectTreePause.watchRun(ctx.runRef.id, {
-    session: session.ref.id,
-    emit: ctx.emit,
-    note: (text) => { void control.steer({ text, source: "app" }).catch(() => undefined); },
-  });
+  const unwatchTree = scope.effectTreePause.watchRun(ctx.runRef.id, { session: session.ref.id, emit: ctx.emit });
   const stopParentChildren = ctx.onCancelRequest(() => {
     network.close();
     void subagentRegistry.cancelAll({ session: session.ref, run: ctx.runRef }).catch(() => undefined);
@@ -293,6 +289,8 @@ export async function driveAgentRun(
               return [
                 // The wait on this run's step is over while it still runs: what it brought, taken now.
                 ...(runCells.currentRunId === undefined ? [] : scope.continuations.take(runCells.currentRunId)),
+                // A write in this session tree that the person confirmed already happened: do not redo it.
+                ...(runCells.currentRunId === undefined ? [] : scope.effectTreePause.takeNotes(runCells.currentRunId)),
                 // 带完整回报：终态、摘要、可续跑引用——不只是一句「结束了」。
                 ...ended.map((one) => `Background command ${one.id} (${one.summary}) ${one.state}${one.exitCode === undefined ? "" : ` with exit ${String(one.exitCode)}`}.`),
               ];

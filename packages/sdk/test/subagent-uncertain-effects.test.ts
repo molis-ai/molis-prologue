@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { createRuntime, createPrologueError, isTerminalEventType, type ModelEvent, type PrologueHost, type SubagentHandle, type SubagentReport } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { createSubagentRegistry } from "../src/orchestration/core/index.js";
+import { createEffectTreePause } from "../src/composition/core/effect-tree-pause.js";
+import type { Effect } from "../src/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
 import { bound } from "./support/bound.js";
 
@@ -55,7 +57,7 @@ describe("uncertain child effects", () => {
       expect(t.started.control.state).not.toBe("reconcile-required");
       expect(t.result("first")?.text).toContain("EFFECT_RECONCILE_REQUIRED");
       expect(t.result("retry")).toMatchObject({ outcome: "failed", errorCode: "EFFECT_PAUSED_FOR_RECONCILE" });
-      expect(t.result("retry")?.text).toContain("Writes in this session tree are paused");
+      expect(t.result("retry")?.text).toContain("Writes and new subagents in this session tree are paused");
       expect(t.commands()).toBe(1);
       // The child alone is marked.
       expect(t.runtime.subagents.list()).toHaveLength(1);
@@ -111,6 +113,10 @@ async function pausedTree(input: {
   readonly hold?: (who: Who, nth: number) => Promise<void> | undefined;
   /** Which command files dispatch without a reliable receipt. */
   readonly unknown: readonly string[];
+  /** Commands wait for a person's approval instead of being allowed by rule. */
+  readonly askCommands?: boolean;
+  /** Placeholders in scripted frames, filled when the frame is served (ids known only at run time). */
+  readonly fill?: () => Readonly<Record<string, string>>;
 }) {
   const inner = createMemoryHost({ network: { model: true }, files: { "a.ts": "export const a = 1;\n" } });
   const counters: Record<Who, number> = { parent: 0, a: 0, b: 0, other: 0 };
@@ -143,7 +149,8 @@ async function pausedTree(input: {
       await input.hold?.(who, nth);
       const frames = input.script[who][nth];
       if (frames === undefined) throw createPrologueError("MODEL_NETWORK_FAILED", `no scripted turn ${nth} for ${who}`);
-      for (const frame of frames) exec.onFrame(frame);
+      const filled = input.fill?.() ?? {};
+      for (const frame of frames) exec.onFrame(Object.entries(filled).reduce((text, [key, value]) => text.replaceAll(key, value), frame));
       return "completed";
     },
     async cancelModelNetwork() { return; },
@@ -154,14 +161,19 @@ async function pausedTree(input: {
       return { exitCode: 0, stdout: `ran ${file}`, stderr: "", truncated: false, timedOut: false, cancelled: false };
     },
   };
-  const runtime = await createRuntime({ app: { appId: "paused-tree", appVersion: "1.0.0" }, host, preset: "local-agent",
-    network: { model: true }, posture: { sandbox: "workspace-write" }, rules: [
-      { source: "user", effect: "allow", match: { what: "command" } },
-      { source: "user", effect: "allow", match: { what: "tool" } },
-    ] });
-  const credential = await runtime.credentials.write({ label: "fixture", secret: { plaintext: new TextEncoder().encode("fixture") } });
-  const root = await runtime.workspace.authorize({ path: "/project" });
-  const startIn = async (session: Awaited<ReturnType<typeof runtime.sessions.create>>, task: string, key: string) => {
+  const boot = async () => {
+    const runtime = await createRuntime({ app: { appId: "paused-tree", appVersion: "1.0.0" }, host, preset: "local-agent",
+      network: { model: true }, posture: { sandbox: "workspace-write" }, rules: [
+        ...(input.askCommands === true ? [] : [{ source: "user" as const, effect: "allow" as const, match: { what: "command" as const } }]),
+        { source: "user", effect: "allow", match: { what: "tool" } },
+      ] });
+    const credential = await runtime.credentials.write({ label: "fixture", secret: { plaintext: new TextEncoder().encode("fixture") } });
+    const root = await runtime.workspace.authorize({ path: "/project" });
+    return { runtime, credential, root };
+  };
+  let live = await boot();
+  const startIn = async (session: Awaited<ReturnType<Awaited<ReturnType<typeof boot>>["runtime"]["sessions"]["create"]>>, task: string, key: string) => {
+    const { runtime, root, credential } = live;
     const started = await runtime.startAgentRun({ ...(await bound(runtime, session)), rootRef: root.ref, agent: { idempotencyKey: key, mode: "build", budget: { maxTurns: 20 } },
       start: { protocol: "openai-compatible", endpoint: "https://example.com/v1/chat/completions", model: "fixture", credentialRef: credential.ref,
         messages: [{ role: "user", text: task }] } });
@@ -169,7 +181,12 @@ async function pausedTree(input: {
     const ended = new Promise<ModelEvent>((resolve) => started.run.subscribe((event) => { events.push(event); if (isTerminalEventType(event.type)) resolve(event); }));
     return { ...started, events, ended };
   };
-  return { runtime, ran, bodies, startIn };
+  return {
+    get runtime() { return live.runtime; },
+    ran, bodies, startIn,
+    /** Shut this Runtime down and open a new one on the same Host store (a restart). */
+    async restart() { await live.runtime.shutdown(); live = await boot(); },
+  };
 }
 
 const resultOf = (events: readonly ModelEvent[], callId: string) =>
@@ -297,8 +314,142 @@ describe("one unknown write pauses writes in its whole session tree (H1, option 
       // The parent's model was told, as app data, that the step was confirmed and must not be redone.
       const lastParentBody = t.bodies.filter((one) => one.who === "parent").at(-1)?.body ?? "";
       expect(lastParentBody).toContain("was confirmed completed by the person; do not redo it");
-      // After a restart the Host fence agrees: the write reads back as done, not as unknown.
+      // The Host fence agrees: the write reads back as done, not as unknown (restart: effect-reconcile.test.ts).
       expect((await t.runtime.effects.inspectDispatch(unknown.ref)).state).toBe("dispatched");
+    } finally { await t.runtime.shutdown(); }
+  }, 20_000);
+});
+
+describe("tree pause: approval, messages and what counts as unknown (H1 review)", () => {
+  it("a write the person approves after the tree paused is not dispatched: it is cancelled and reported paused", async () => {
+    const t = await pausedTree({
+      unknown: ["a.mjs"],
+      askCommands: true,
+      script: {
+        parent: [
+          callFrames("dispatch-a", "dispatch-subagent", { instruction: "CHILD-A: execute once", tools: ["run-command"], idempotencyKey: "a", background: true, maxTurns: 2 }),
+          callFrames("parent-write", "run-command", commandArgs("parent.mjs")),
+          sayFrames("Parent: the child's step is uncertain"),
+        ],
+        a: [callFrames("a-write", "run-command", commandArgs("a.mjs"))],
+        b: [],
+        other: [],
+      },
+    });
+    try {
+      const parentSession = await t.runtime.sessions.create();
+      const parent = await t.startIn(parentSession, "PARENT-TASK: delegate", "parent");
+      const pendingOf = (session: string) => t.runtime.effects.pendings.openOf(session)[0];
+      await until(() => t.runtime.subagents.list().length === 1 && pendingOf(t.runtime.subagents.list()[0]!.session.id) !== undefined
+        && pendingOf(parentSession.ref.id) !== undefined);
+      const childSession = t.runtime.subagents.list()[0]!.session.id;
+      // The child's write is approved first and comes back unknown.
+      await t.runtime.effects.pendings.answer(pendingOf(childSession)!.ref, { kind: "effect-approval", answer: "allow" }, await t.runtime.readClock());
+      await until(() => t.runtime.effects.openEffects().length === 1);
+      // Then the person approves the parent's write, which was waiting all along.
+      const parentPending = pendingOf(parentSession.ref.id)!;
+      await t.runtime.effects.pendings.answer(parentPending.ref, { kind: "effect-approval", answer: "allow" }, await t.runtime.readClock());
+      expect((await parent.ended).type).toBe("completed");
+      expect(resultOf(parent.events, "parent-write")).toMatchObject({ outcome: "failed", errorCode: "EFFECT_PAUSED_FOR_RECONCILE" });
+      expect(t.ran).toEqual(["a.mjs"]);
+      expect(t.runtime.effects.get(parentPending.effectRef!)?.state).toBe("cancelled");
+    } finally { await t.runtime.shutdown(); }
+  }, 20_000);
+
+  it("a paused child can still message its parent: deliveries are not external writes, its own write stays paused", async () => {
+    let parentId = "";
+    const afterA = gate();
+    const t = await pausedTree({
+      unknown: ["a.mjs"],
+      fill: () => ({ PARENT_SESSION_ID: parentId }),
+      hold: (who, nth) => (who === "b" && nth === 0 ? afterA.opened : undefined),
+      script: {
+        parent: [
+          callFrames("dispatch-b", "dispatch-subagent", { instruction: "CHILD-B: report back", tools: ["run-command", "session-send"], idempotencyKey: "b", background: true, maxTurns: 4 }),
+          callFrames("dispatch-a", "dispatch-subagent", { instruction: "CHILD-A: execute once", tools: ["run-command"], idempotencyKey: "a", maxTurns: 2 }),
+          sayFrames("Parent done"),
+        ],
+        a: [callFrames("a-write", "run-command", commandArgs("a.mjs"))],
+        b: [
+          callFrames("b-write", "run-command", commandArgs("b.mjs")),
+          callFrames("b-reply", "session-send", { to: "PARENT_SESSION_ID", kind: "notice", body: "B cannot write until it is reconciled", idempotencyKey: "b-note" }),
+          sayFrames("B done"),
+        ],
+        other: [],
+      },
+    });
+    try {
+      const parentSession = await t.runtime.sessions.create();
+      parentId = parentSession.ref.id;
+      const parent = await t.startIn(parentSession, "PARENT-TASK: delegate", "parent");
+      await until(() => t.runtime.effects.openEffects().length === 1);
+      afterA.open();
+      await parent.ended;
+      const b = t.runtime.subagents.list().find((one) => one.key.endsWith("b"))!;
+      await until(async () => (await (await t.runtime.sessions.open(b.session))!.terminalRuns()).some((one) => one.id === b.run.id));
+      const bEvents = await (await t.runtime.sessions.open(b.session))!.replay(b.run);
+      expect(resultOf(bEvents, "b-write")).toMatchObject({ errorCode: "EFFECT_PAUSED_FOR_RECONCILE" });
+      expect(resultOf(bEvents, "b-reply")).toMatchObject({ outcome: "returned" });
+      expect(t.runtime.delivery.list({ to: parentSession.ref }).some((one) => one.kind === "notice" && one.body === "B cannot write until it is reconciled")).toBe(true);
+      expect(t.ran).toEqual(["a.mjs"]);
+    } finally { await t.runtime.shutdown(); }
+  }, 20_000);
+
+  it("only a true unknown write pauses the tree: a child with no reliable terminal but no unknown effect does not", () => {
+    const registry = createSubagentRegistry({ newId: () => "new", now: async () => 0, sleep: async () => {}, sessionNeedsReconcile: () => false });
+    registry.restore({ handle: restored("crashed", "root", "reconcile-required") });
+    expect(registry.requiresReconciliation("root")).toBe(true);
+    const none = createEffectTreePause({ effects: { openEffects: () => [] }, registry });
+    expect(none.pausedNotice("root")).toBeUndefined();
+    expect(none.pausedNotice("crashed", "run-command")).toBeUndefined();
+    const unknown = { ref: mintRef("effect", "e1"), state: "reconcile-required", decision: { outcome: "allow", reason: "rule-allow" }, pending: undefined, preparedAtMs: 0,
+      proposal: { kind: "exec", subject: { what: "command", executable: "node" }, summary: "SECRET_ARGV node secret.mjs", inputFingerprint: "fp", origin: { session: "crashed" } } } as unknown as Effect;
+    const paused = createEffectTreePause({ effects: { openEffects: () => [unknown] }, registry });
+    // Siblings and the root are paused; delivery tools are not; the notice names the action and kind only.
+    expect(paused.pausedNotice("root", "run-command")).toContain("effect e1 (command, exec)");
+    expect(paused.pausedNotice("root", "run-command")).not.toContain("SECRET_ARGV");
+    expect(paused.pausedNotice("root", "session-send")).toBeUndefined();
+  });
+
+  it("after a restart an unknown write in the tree still pauses a sibling's writes; reconcile clears it in the same Run", async () => {
+    const reconciled = gate();
+    const t = await pausedTree({
+      unknown: ["a.mjs"],
+      hold: (who, nth) => (who === "b" && nth === 2 ? reconciled.opened : undefined),
+      script: {
+        parent: [
+          callFrames("dispatch-b", "dispatch-subagent", { instruction: "CHILD-B: look around", tools: ["run-command"], idempotencyKey: "b", maxTurns: 2 }),
+          callFrames("dispatch-a", "dispatch-subagent", { instruction: "CHILD-A: execute once", tools: ["run-command"], idempotencyKey: "a", maxTurns: 2 }),
+          sayFrames("Parent done"),
+        ],
+        a: [callFrames("a-write", "run-command", commandArgs("a.mjs"))],
+        b: [
+          sayFrames("B looked"),
+          callFrames("b-write", "run-command", commandArgs("b.mjs")),
+          callFrames("b-after", "run-command", commandArgs("b-after.mjs")),
+          sayFrames("B done"),
+        ],
+        other: [],
+      },
+    });
+    try {
+      const parentSession = await t.startIn(await t.runtime.sessions.create(), "PARENT-TASK: delegate", "parent");
+      await parentSession.ended;
+      const b = t.runtime.subagents.list().find((one) => one.key.endsWith("b"))!;
+      await t.restart();
+      // The effect ledger reclassified it on the way back: still unknown, listed for the App.
+      const recovery = await t.runtime.effects.readRecovery();
+      const unknown = recovery.effects.find((one) => one.state === "reconcile-required")!;
+      expect(unknown).toBeDefined();
+      const bSession = (await t.runtime.sessions.open(b.session))!;
+      const again = await t.startIn(bSession, "CHILD-B: try writing now", "b-again");
+      await until(() => resultOf(again.events, "b-write") !== undefined);
+      expect(resultOf(again.events, "b-write")).toMatchObject({ errorCode: "EFFECT_PAUSED_FOR_RECONCILE" });
+      await t.runtime.effects.reconcile(unknown.ref, { kind: "known-not-happened", why: "nothing changed on disk" });
+      reconciled.open();
+      expect((await again.ended).type).toBe("completed");
+      expect(resultOf(again.events, "b-after")).toMatchObject({ outcome: "returned" });
+      expect(t.ran).toEqual(["a.mjs", "b-after.mjs"]);
     } finally { await t.runtime.shutdown(); }
   }, 20_000);
 });
