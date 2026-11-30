@@ -628,6 +628,7 @@ MemoryPurgePreviewPage
 MemoryReadFallback
 MemoryReadMode
 MemoryReadOptions
+MemoryReadRestriction
 MemoryRecallAttempt
 MemoryRecallCost
 MemoryRecaller
@@ -6968,6 +6969,7 @@ memory/core/access.d.ts :: MemoryAuthorizationDecision
 export interface MemoryAuthorizationDecision {
     readonly allowed: boolean;
     readonly revoked?: AbortSignal;
+    readonly restrictions?: readonly MemoryReadRestriction[];
 }
 
 memory/core/access.d.ts :: MemoryAuthorizationRequest
@@ -8300,6 +8302,12 @@ export interface MemorySessionPurgeSelection {
     readonly kind: "session";
     readonly sessionRef: ExactRef<"session">;
     readonly operationId: string;
+}
+
+memory/core/read-restrictions.d.ts :: MemoryReadRestriction
+export interface MemoryReadRestriction extends MemoryClassFilter {
+    readonly sources?: readonly string[];
+    readonly read: "none" | "explicit";
 }
 
 memory/core/recaller.d.ts :: MemoryRecaller

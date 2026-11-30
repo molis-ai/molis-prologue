@@ -878,6 +878,7 @@ export type {
   MemoryAuthority,
   MemoryAuthorizationRequest,
   MemoryAuthorizationDecision,
+  MemoryReadRestriction,
   MemoryAuthorizationScope,
   MemoryRequestOrigin,
   MemoryAccessTarget,
