@@ -322,7 +322,7 @@ fn absolute_entries_outside_still_resolve_and_a_dot_before_them_is_dropped() {
 #[test]
 fn background_and_interactive_share_the_same_rule() {
     let dirs = dirs("background");
-    let processes = processes(&dirs.root, &[]);
+    let processes = Arc::new(processes(&dirs.root, &[]));
     let dropped = with_path(".", || {
         processes.start_background(
             "fakecheck",
@@ -352,7 +352,16 @@ fn background_and_interactive_share_the_same_rule() {
     });
     assert!(kept.is_ok(), "{kept:?}");
     // 等它真的结束（Host 那侧的条件变量），不按固定的几秒轮询：机器忙时一条小脚本也可能起得慢。
-    let receipt = processes.wait_background("kept").expect("wait");
+    // 外面再包一层很宽的上限，只为 Host 出毛病时用例报错而不是永远挂住——不是为了让它过。
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let waiting = Arc::clone(&processes);
+    std::thread::spawn(move || {
+        let _ = sender.send(waiting.wait_background("kept"));
+    });
+    let receipt = receiver
+        .recv_timeout(std::time::Duration::from_secs(60))
+        .expect("the background command never finished")
+        .expect("wait");
     assert_eq!(receipt.exit_code, Some(0));
     assert_eq!(receipt.stdout, "OUTSIDE\n");
 }
