@@ -3,8 +3,10 @@ import { createNodeHost } from "../../dist/node.js";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// Starts a background command that outlives its run, then exits without closing the Runtime (a service stopped).
-const [temp] = process.argv.slice(2);
+// Starts a background command that outlives its run, then ends without closing the Runtime (a service stopped):
+// `exit` calls process.exit; `signal` waits to be killed by a signal; `app-signal` waits too, with the App's own
+// SIGTERM listener (which ends the process itself).
+const [temp, how = "exit"] = process.argv.slice(2);
 const project = join(temp, "project");
 mkdirSync(project, { recursive: true });
 const runtime = await createRuntime({
@@ -24,4 +26,8 @@ await mutator.startBackground(plan, await runtime.readClock(), { outlive: true }
 // The wait has no cap of its own; the test's timeout bounds it.
 const written = () => { try { return /^\d+\n$/.test(readFileSync(join(project, "pid"), "utf8")); } catch { return false; } };
 while (!written()) await new Promise((resolve) => setTimeout(resolve, 20));
-process.exit(0);
+if (how === "exit") process.exit(0);
+if (how === "app-signal") process.on("SIGTERM", () => process.exit(7));
+// Keeps the event loop alive until the signal comes; the test sends it once this line is out.
+setInterval(() => {}, 1_000);
+process.stdout.write("ready\n");
