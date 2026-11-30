@@ -3,7 +3,8 @@ import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createNodeHost, verifyNodeStorageContents } from "../src/node.js";
+import { createNodeHost } from "../src/node.js";
+import { withoutObservations } from "./support/node-host.js";
 import {
   createRegistryStore,
   createPrologueError,
@@ -43,7 +44,7 @@ afterEach(() => {
 async function ready(
   app: typeof APP = APP,
 ): Promise<{ readonly runtime: Runtime; readonly rows: RegistryStore<Row>; readonly host: ReturnType<typeof createNodeHost> }> {
-  const host = createNodeHost({ storageRoot: root });
+  const host = withoutObservations(createNodeHost({ storageRoot: root }));
   const runtime = await createRuntime({ app, host });
   const rows = createRegistryStore<Row>({
     store: new ScopedStorage(host.storage, runtime.identity),
@@ -68,7 +69,7 @@ const failure = (go: () => Promise<unknown>): Promise<PrologueError> =>
 
 describe("登记表落盘", () => {
   it.each([true, false])("indexed Registry batch=%s preserves scoped order/cost and wipes later unconsumed bodies", async batch => {
-    const host = createNodeHost({ storageRoot: root, exclusiveOwner: true, memoryStorageFormat: "indexed-v1" });
+    const host = createNodeHost({ storageRoot: root });
     const runtime = await createRuntime({ app: APP, host });
     try {
       const rows = createRegistryStore<Row>({ store: new ScopedStorage(host.storage, runtime.identity), kind: "memories" });
@@ -126,7 +127,7 @@ describe("登记表落盘", () => {
   });
 
   it("indexed scoped list and an old reader return identical complete rows across overlapping empty pages", async () => {
-    const host = createNodeHost({ storageRoot: root, exclusiveOwner: true, memoryStorageFormat: "indexed-v1" });
+    const host = createNodeHost({ storageRoot: root });
     const runtime = await createRuntime({ app: APP, host });
     try {
       const rows = createRegistryStore<Row>({ store: new ScopedStorage(host.storage, runtime.identity), kind: "memories" });
@@ -183,7 +184,7 @@ describe("登记表落盘", () => {
   });
 
   it("a long owner prefix keeps ordinary list's old empty result through the full-page fallback", async () => {
-    const host = createNodeHost({ storageRoot: root, exclusiveOwner: true, memoryStorageFormat: "indexed-v1" });
+    const host = createNodeHost({ storageRoot: root });
     const runtime = await createRuntime({ app: APP, host });
     try {
       const rows = createRegistryStore<Row>({ store: new ScopedStorage(host.storage, runtime.identity), kind: "memories" });
@@ -201,7 +202,7 @@ describe("登记表落盘", () => {
   });
 
   it("authenticated list proofs carry ordered headers without retaining mutable Registry plaintext", async () => {
-    const host = createNodeHost({ storageRoot: root, exclusiveOwner: true, memoryStorageFormat: "indexed-v1" });
+    const host = createNodeHost({ storageRoot: root });
     const runtime = await createRuntime({ app: APP, host });
     try {
       const rows = createRegistryStore<Row>({ store: new ScopedStorage(host.storage, runtime.identity), kind: "memories" });
@@ -221,7 +222,7 @@ describe("登记表落盘", () => {
   });
 
   it("authenticated list decode failure wipes every delivered body, including later rows", async () => {
-    const host = createNodeHost({ storageRoot: root, exclusiveOwner: true, memoryStorageFormat: "indexed-v1" });
+    const host = createNodeHost({ storageRoot: root });
     const runtime = await createRuntime({ app: APP, host });
     try {
       const rows = createRegistryStore<Row>({ store: new ScopedStorage(host.storage, runtime.identity), kind: "memories" });
@@ -247,7 +248,7 @@ describe("登记表落盘", () => {
   });
 
   it("indexed prefix pages keep two Apps' same owner private and reject the other App's real cursor", async () => {
-    const host = createNodeHost({ storageRoot: root, exclusiveOwner: true, memoryStorageFormat: "indexed-v1" });
+    const host = createNodeHost({ storageRoot: root });
     const runtime = await createRuntime({ app: APP, host });
     let otherRuntime: Runtime | undefined;
     try {
@@ -281,7 +282,9 @@ describe("登记表落盘", () => {
       expect(first.cursor).toBeTypeOf("string");
       expect(first.observation.ids).toEqual([`${prefix}same.v1`]);
       expect(first.observation.records[0]).toMatchObject({ kind: "memories", id: `${prefix}same.v1`, metadata: { scope: "owner.user-same" } });
-      await expect(otherReader.pagePrefix!({ prefix, limit: 1, cursor: first.cursor! })).rejects.toMatchObject({ code: "STORAGE_KEY_INVALID" });
+      // A plain cursor carries no authority: in the other App's view it only continues that App's own rows.
+      const crossed = await otherReader.pagePrefix!({ prefix, limit: 1, cursor: first.cursor! });
+      expect(new TextDecoder().decode(crossed.observation.readSecure(`${prefix}tail.v1`))).toContain("App B private tail");
       expect(calls.at(-1)).toEqual({ kind: `${OTHER.appId}~memories`, prefix });
       const next = await ownReader.pagePrefix!({ prefix, limit: 1, cursor: first.cursor! });
       expect(next.observation.ids).toEqual([`${prefix}tail.v1`]);
@@ -296,7 +299,7 @@ describe("登记表落盘", () => {
   });
 
   it.each(["header", "ciphertext"] as const)("scoped ordinary list still rejects its target's damaged %s", async damage => {
-    const host = createNodeHost({ storageRoot: root, exclusiveOwner: true, memoryStorageFormat: "indexed-v1" });
+    const host = createNodeHost({ storageRoot: root });
     const runtime = await createRuntime({ app: APP, host });
     try {
       const rows = createRegistryStore<Row>({ store: new ScopedStorage(host.storage, runtime.identity), kind: "memories" });
@@ -314,8 +317,8 @@ describe("登记表落盘", () => {
     } finally { await runtime.shutdown(); await host.closeStorage(); }
   });
 
-  it("only ordinary scoped list excludes a physically foreign bad envelope; full validation still rejects it", async () => {
-    const host = createNodeHost({ storageRoot: root, exclusiveOwner: true, memoryStorageFormat: "indexed-v1" });
+  it("one unreadable envelope is skipped and named; every other row in the kind still lists", async () => {
+    const host = createNodeHost({ storageRoot: root });
     const runtime = await createRuntime({ app: APP, host });
     try {
       const rows = createRegistryStore<Row>({ store: new ScopedStorage(host.storage, runtime.identity), kind: "memories" });
@@ -325,10 +328,19 @@ describe("登记表落盘", () => {
       try { db.prepare("UPDATE records SET envelope=? WHERE kind=? AND id=?").run(Buffer.from("{}"), `${APP.appId}~memories`, "session.s2.broken.v1"); }
       finally { db.close(); }
       expect(await rows.list(S1)).toEqual([{ id: "target", at: 1, version: 1, state: "active", shape: 1, value: { title: "retained" } }]);
-      await expect(rows.list(S2)).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
-      await expect(rows.scanValidated(S1, { limit: 1000 })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+      expect(await rows.list(S2)).toEqual([]);
+      expect((await rows.scanValidated(S1, { limit: 1000 })).rows.map(row => row.id)).toEqual(["target"]);
+      const page = await host.storage.list({ kind: `${APP.appId}~memories` });
+      expect(page.records.map(record => record.id)).toEqual(["session.s1.target.v1"]);
+      expect(page.damaged).toEqual(["session.s2.broken.v1"]);
+      // The App-scoped view passes the same report through, without the App prefix on the kind.
+      const scoped = new ScopedStorage(host.storage, runtime.identity).observations("memories")!;
+      expect((await scoped.capture(["session.s1.target.v1", "session.s2.broken.v1"])).damaged).toEqual(["session.s2.broken.v1"]);
+      expect((await scoped.page({ limit: 10 })).observation.damaged).toEqual(["session.s2.broken.v1"]);
+      // The exact read stays loud; a write expecting version 0 replaces the bad row.
+      await expect(host.storage.get({ kind: `${APP.appId}~memories`, id: "session.s2.broken.v1" })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+      await expect(host.storage.commit({ kind: `${APP.appId}~memories`, id: "session.s2.broken.v1", expectedVersion: 0, metadata: {} })).resolves.toMatchObject({ version: 1 });
       await runtime.shutdown(); await host.closeStorage();
-      await expect(verifyNodeStorageContents({ storageRoot: root, keyRoot: root, assertCurrent() {} })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
     } finally { await runtime.shutdown(); await host.closeStorage(); }
   });
 
@@ -404,13 +416,13 @@ describe("登记表落盘", () => {
     expect(first.exhausted).toBe(false);
     expect(first.cost.bodyReads).toBe(0);
     expect(first.cost.metadataReads).toBe(1);
-    expect(first.cost.directoryEntries).toBe(2);
+    expect(first.cost.directoryEntries).toBe(0);
     const second = await rows[scan](S2, { limit: 1, cursor: first.cursor! });
     expect(second.rows.map((row) => row.value.title)).toEqual(["wanted"]);
     expect(second.cost.bodyReads).toBe(1);
     expect(second.cost.metadataReads).toBe(3);
     expect(second.exhausted).toBe(true);
-    expect(second.cost.directoryTraversal).toBe("full");
+    expect(second.cost.directoryTraversal).toBe("bounded");
     void host; void runtime;
   });
 

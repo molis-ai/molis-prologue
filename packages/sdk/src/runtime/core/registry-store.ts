@@ -164,6 +164,8 @@ export interface RegistryScanPage<T> {
   /** Actual consumed record slots, or the requested bound for a legacy Host with unknown cost. */
   readonly scanned: number;
   readonly cost: RegistryScanCost;
+  /** Stored ids on this page the Host could not read; they are not in `rows`, the scan goes on. */
+  readonly damaged?: readonly string[];
 }
 
 /** 落盘的那部分。正文进加密体，这里只有索引得着的事实。 */
@@ -420,7 +422,9 @@ async function scanRegistryRows<T>(input: { readonly store: ScopedStorageReader;
   const captured = observer === undefined ? undefined : await observer.page({ limit, ...(cursor === undefined ? {} : { cursor }) });
   const page = captured === undefined ? await input.store.list({ kind: input.kind, limit,
     ...(cursor === undefined ? {} : { cursor }) }) : { records: captured.observation.records.filter((r): r is StorageRecord => r !== undefined),
-      cost: captured.cost, ...(captured.cursor === undefined ? {} : { cursor: captured.cursor }) };
+      cost: captured.cost, ...(captured.cursor === undefined ? {} : { cursor: captured.cursor }),
+      ...(captured.damaged === undefined ? {} : { damaged: captured.damaged }) };
+  const damaged = page.damaged === undefined || page.damaged.length === 0 ? {} : { damaged: Object.freeze([...page.damaged]) };
   check();
   if (page.records.length > limit || (page.cursor !== undefined && page.cursor === cursor)
     || (page.cost !== undefined && (!Number.isSafeInteger(page.cost.scanned) || page.cost.scanned < page.records.length || page.cost.scanned > limit))) {
@@ -439,7 +443,7 @@ async function scanRegistryRows<T>(input: { readonly store: ScopedStorageReader;
   if (captured !== undefined) {
     const observation = registryObservation<T>(captured.observation, want, validate);
     check();
-    return Object.freeze({ rows: observation.rows, observation, exhausted: captured.cursor === undefined,
+    return Object.freeze({ rows: observation.rows, observation, exhausted: captured.cursor === undefined, ...damaged,
       ...(captured.cursor === undefined ? {} : { cursor: captured.cursor }), scanned: captured.cost.scanned,
       cost: Object.freeze({ ...captured.cost, bodyReads: observation.cost.bodyReads }) });
   }
@@ -461,7 +465,7 @@ async function scanRegistryRows<T>(input: { readonly store: ScopedStorageReader;
     check();
     if (row !== undefined) rows.push(row);
   }
-  return Object.freeze({ rows: Object.freeze(rows), exhausted: page.cursor === undefined,
+  return Object.freeze({ rows: Object.freeze(rows), exhausted: page.cursor === undefined, ...damaged,
     ...(page.cursor === undefined ? {} : { cursor: page.cursor }),
     scanned: page.cost?.scanned ?? limit,
     cost: Object.freeze({ directoryEntries: page.cost?.directoryEntries ?? "unknown",

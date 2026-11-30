@@ -10,11 +10,7 @@
 
 ## 离线恢复 inspection
 
-专用恢复 inspection 的 existing-only Node reader 复用普通存储读取/解密，仅打开既有目录与 key；缺 key、坏封套和遗留 CAS 明确失败。不开普通 Host，不 mkdir/新 key/清 claim；普通 NodeStorage 默认行为不变。App 自有 kind 在打开时固定，只给 get/list/readSecure，拒绝 SDK 保留 kind。 具体边界、四层与验收见[本片合同](../../../../docs/slices/memory-strategy.md#mem-40-离线恢复的只读-inspection)。
-
-## Node 离线全库密封认证
-
-`@prologue/sdk/node` 的 `verifyNodeStorageContents` 是单次只读 Host 操作，复用相同的记录投影和 AEAD，认证归档中所有 kind/页的密封正文后丢弃。App 已持离线独占 owner，并从可信 Home/registry 映射提供现存安全的 `storageRoot` 与原 `keyRoot` 绝对位置，同步当前性回调可进一步收紧；归档选择 UI 属 App。本操作没有可替换算法或新增槽，零写、认证和不交付敏感内容是硬边界。无密封记录时允许原 keyRoot 缺失，也不证明 key 或该缺失目录身份；任意密封记录仍要求原根与原 key，已有错误类型和链接仍拒绝。不要求 leases，不启动 Runtime 或恢复，认证专用对象持有自己的 key、生命周期和固定 kind/记录清单；描述符读取及最终目录/文件身份复核拒绝中途替换。普通 NodeStorage 不继承检查方法或状态，其加密游标/cost、读写和 Memory 权限保持现行语义。范围、错误、取消与验收见[原存储 slice 的增量合同](../../../../docs/slices/host-storage.md#node-离线全库密封认证c2-sdk-inspect)。
+专用恢复 inspection / maintenance 只认**已经存在**的落盘位置（`storage.key` 在）：缺 key 或位置不存在明确 `STORAGE_UNAVAILABLE`，不建目录、不铸新 key。inspection **只读打开**：写主人还活着（`-wal` 在）时像普通读者一样经 WAL 读，看得见它后来的提交；没有活着的写主人时，打开那一刻按 immutable 把库拷进一份私有的盘上副本（临时目录下 0700 目录里的 0600 文件，关闭时删掉；不占进程内存，大库也不会把进程撑爆），之后一直读这份副本——后来打开的写主人做检查点也改不了、弄不坏它；拷贝期间文件变了就再拷一次，再变就 `STORAGE_UNAVAILABLE`。不新建 `records.sqlite`/`-wal`/`-shm`、不切日志模式、不读也不动旧目录。maintenance 是写主人，照常打开。打开时一次性鉴权，之后每次调用只过 App 的同步当前性回调与取消，不做操作前后双轨复鉴。App 自有 kind 在打开时固定，只给 get/list/readSecure（maintenance 另有 commit），拒绝 SDK 保留 kind。离线全库密封取证（`verifyNodeStorageContents`）已删除：同进程信任下它是把 App 当敌对方的仪式（AGENTS §3.5.1、`HP-19`）。
 
 原生凭据消费边界：版本化钥匙串的解码归 Native credential 模块；网络只在 Host 内使用解码后的认证值，不把存储格式传到协议头。无新增公开读密钥口。合同见 [原生凭据到网络](../../../../docs/slices/host-credential-network.md)。
 
@@ -65,11 +61,12 @@ Model 预检可使用 Host 的纯回环主机判断窄口，但不能因此获�
 | `node-checkpoints.ts` | 检查点索引（落盘）、目录身份、列出与回退预览 |
 | `node-mutation.ts` | 补丁、删除 / 挪动、回退落盘；同一台 Host 的写入在这里串行 |
 | `node-processes.ts` | 前台 / 后台 / 交互命令、取消、进程退出时的清场 |
-| `node-workspace.ts`、`node-intake.ts`、`node-storage.ts`、`node-lease.ts`、`node-log.ts`、`node-outbound.ts` | 授权根与读、吸入、原子存储、租约、日志、代理与证书 |
+| `node-workspace.ts`、`node-intake.ts`、`node-lease.ts`、`node-log.ts`、`node-outbound.ts` | 授权根与读、吸入、租约、日志、代理与证书 |
+| `node-storage.ts`、`node-records.ts`、`node-storage-observations.ts` | 原子存储语义（CAS、加密、公开投影）、唯一 SQLite 引擎（连接、事务）、观察读与有界暖读证明 |
 
 **存储记录的形状读写**在 `core/storage-contract.ts`：`decodeMetadata`（读成某个形状，形状不对是 `STORAGE_RECONCILE_REQUIRED`）、`encodeMetadata`（写出去），以及 `isPlainRecord` / `isStringArray` 两个守卫起手式。各种记录的守卫写在各自的主人那里（会话的 `isPersisted`、登记表、幂等账、派出栅栏、血缘、权限快照、尝试账），只核读者要解引用的字段。规则见 [architecture.md §12](../../../../docs/product/architecture.md)。
 
-**两个真实装配**：`plugin/node.ts` 是桌面那台；`plugin/node-headless.ts` 是没有图形窗口的那台（第 18 段），包着同一台执行器，改的只有能力表（本机吸入 `absent`）、授权根入口（配置点名，不是人点）和凭证入口（环境注入，只进不出）。**少的是能力，不是门。**
+**一台 Node Host，两种用法**：桌面托管和没有图形窗口的 CI / 本机服务用的是同一个 `createNodeHost`（`HP-22`）。无界面时传 `detached: true`（握手照实报关窗口还在）、`allowedRoots`（只许授权这些目录及其子目录，没有人可点时名单就是那个人）和 `envCredentials`（标签 → 环境变量名；值进只写入口后只剩引用，没设的变量记 `missing`、不炸启动；命令环境永远拿不到这些变量）。本机吸入（授权目录 / 内存字节）照样在。**选项不同，门一道不少。**
 
 **出网那一段的正文有两条路。** 默认按 **UTF-8 文本**一块块交（`onFrame`）；传了 `onBytes` 就**原样交字节**，而且不再调 `onFrame`。第二条是给语音合成这类回二进制的调用用的——裸音频 UTF-8 解不出来，而一份解码过的音频不是一份坏掉的音频，它是一份别的东西，坏在哪要到播放那一刻才看得出来。**要不要字节跟着这一次的调用走**，不是准备那一步的一个开关：存两处就有两处会对不上，而对不上的那一次是静默的。原生那条 IPC 是 JSON 的，所以字节在那一侧 base64 编着过（数字数组是四倍体积）。
 
@@ -118,23 +115,17 @@ For optional network response metadata, supplying `onResponse` opts into status 
 
 Tauri 的网络完成必须等待正文通道的终止标记，不能把原生 invoke 返回当作所有回调已送达；现有公开 Port 不变。精确边界与验收见 [流完成合同](../../../../docs/slices/tauri-stream-completion.md)。
 
-原子存储的 CAS 在 Host 内覆盖读版本到落盘全段，Node/Native 用 exclusive-create 的逐记录写声明串住真实进程。批次先占全体记录；冲突在任何目标写入前失败。声明只在正常返回时释放，进程崩溃遗留明确冲突/需对账，不按 TTL 抢占未知写；已提交记录仍由原读口检查。App 担保独占（`createNodeHost({ exclusiveOwner: true })`，它握着落盘位置的 OS 锁）时，Host 开起来那一刻清掉上一个死掉的主人留下的声明，记录不动。
+原子存储在 Node 与 Native 两侧是**同一个引擎**：落盘位置下一个 `records.sqlite`（WAL、`synchronous=FULL`、`secure_delete`），一条长连接，所有 kind 一张表（`PS-09` / `HP-19` / `HP-29`）。CAS 的读版本到写入全段在一个 `BEGIN IMMEDIATE` 事务里，SQLite 的写锁串住真实进程；批次整批核对、加密、写入，任一条不成就整批回滚。进程死在事务中途由 SQLite 自己回滚——没有 `.json.cas` 写声明，也就没有要人清的遗留锁。错误码各说一件事：`STORAGE_CONFLICT` 只留给版本核对；锁等待（5 秒，L5 物理上限，写入再多等一轮）超时报 `STORAGE_UNAVAILABLE`，确定没写、可以再试；提交之前的任何失败都整批回滚，也是 `STORAGE_UNAVAILABLE`；只有 COMMIT 本身失败才是真未知（`STORAGE_RECONCILE_REQUIRED`）；磁盘满一律 `STORAGE_QUOTA_EXCEEDED`。列表游标是 `~` + 上一页最后一个 id（同进程信任，不加密封）；`~` 不会开头一个 id、也不在旧版密封游标里，升级前留下的游标报 `STORAGE_KEY_INVALID`、从头再列。读不出的坏行不拖垮整个 kind：列表跳过它、在 `damaged` 里点名、游标照常；精确读照样报对账；版本 0 的写覆盖它，`purge` 也删得掉。清除之后做一次 PASSIVE 检查点（不等锁、不卡事件循环），`-wal` 上限 16 MiB（L5 磁盘卫生），旧页面镜像不在盘上长留。开库失败只有 SQLite 自己认定的坏文件（NOTADB / CORRUPT）才说「库坏了、挪走它」；权限、路径之类报 `STORAGE_UNAVAILABLE`。新打开一个全新位置时几个进程同时切 WAL、建表会被 SQLite 当场报锁冲突（不走锁等待），开库在锁等待时长内重试。0.1.0-rc 之前的本机存储不迁移：旧的 `records/<kind>/<id>.json` 目录既不读也不动，新库照常建在旁边。库文件本身坏了，开库报 `STORAGE_RECONCILE_REQUIRED` 并说明是 `records.sqlite`，不改那个文件。Node 的 `storage.key` 先写临时文件并落稳再原子挂到位（崩在中间不留半把钥匙）；尺寸不对的钥匙文件只有从没封过任何正文时才换新，而且这个决定在库的写锁里做（再读一次钥匙、再查一次有没有封过的正文），两个进程不会互相盖掉刚封过正文的钥匙。Native 的主密钥第一次用到时从钥匙串取一次、缓存在 Rust 私有内存里，从不进 JavaScript；要封正文的批次在拿写锁**之前**取钥匙，铸新钥匙由一把按钥匙条目名的 OS 文件锁串住（`File::lock` 的有界 `try_lock`，等满锁等待时长仍拿不到就报 `STORAGE_ENCRYPTION_UNAVAILABLE`、请重试；进程退出即释放）。钥匙串条目对所有落盘位置共用，所以锁按用户放：Unix 上在临时目录下的 `prologue-<uid>`（必须是本人所有、权限 0700，否则拒绝并说明怎么做；打开锁文件不跟符号链接），Windows 上在本人的 `%TEMP%\prologue`。
 
 
 Node 的 beforeNetworkDispatch 可返回本次同步只读来源 fence，所有等待后与同 handle SDK fence/取消求交，实际 transport 调用前及 CONNECT 等待后再次核对。Host 在真正开始 fetch/request/CONNECT 时登记派发；未开始的拒绝保持 false，已发生 CONNECT/前一跳保持 true，不授新重试。App 注入检查、原 Host 可换，派发真实性不可配置，终端控制归 App。见 [同次派发合同](../../../../docs/slices/network-dispatch-authority.md#同次来源-fence-与真实派发事实2026-11-04)。
 
-## 显式 Memory 索引格式（隔离候选）
+## 观察读（所有 kind）
 
-Node 的 `memoryStorageFormat: "indexed-v1"` 只承接 Memory 装配声明的两个完整 App kind，默认及其它 kind 不变。库文件写明格式版本 `PRAGMA user_version=1`，其它值（含 0）一律 `STORAGE_RECONCILE_REQUIRED` 拒绝，不兼容、不迁移。当前完整字节、private 只读连接、DELETE/EXTRA/secure_delete、未知提交失效和可写重开就绪均为硬合同；没有额外业务恢复账。观察/事务/密钥归 Host，领域权限和 canonical 归原主人。见[本刀合同](../../../../docs/slices/memory-strategy.md#memory-v0-索引存储隔离候选2026-11-05已批准实施定向工程验证通过)。此处为候选合同，不是性能或采用结论。
+Node Host 对每个 kind 都提供 `observations(kind)`：一次捕获完整封套，正文从同一份字节认证，`refresh` 只认已签发身份并按完整当前字节比较。`readSecureMany(ids)` 只同步认证本次已签发的有界身份集合，顺序与重复身份保持输入语义。批内逐项校验地址、原完整封套与 AEAD；无等待或调用方回调。任一项或尾检失败都清零本批已解字节且不交付半份正文；成功字节由读取方 finally 全部清零。原单条读取和 refresh 的完整当前字节比较不变，不以计数器或文件时间代替；其它 Host 缺此能力沿原严格单条路径。硬检查不可配，用户控制归 App。
 
-原 `verifyNodeStorageContents` 在 App 离线 owner 窗口内以可信原 `keyRoot` 验证文件与索引材料，读取封套并认证，零写，不替 App 授予迁移或删除权限。热 journal、WAL、错误 schema 与格式版本不是 1 的库拒绝；可写恢复仅属于另行授权的维护或关闭重开主人。
+`NodeHost.closeStorage()` 只关闭该 Host 的存储连接（幂等），不是通用 Host 销毁或 `Runtime.shutdown`；其余 Host 服务照常。App 先停止所有共享 Runtime 和 App I/O 再关；关闭后的存储不再复用。
 
-索引冷恢复后继仅调整实际Memory访问的挂载时点和未知关闭资源的归属，不改变完整字节/权限/零写核验。NodeIndexedRecords保留未确认关闭的唯一原连接，显式close先封业务再实际重试，成功才丢引用；factory、handle.close及整库核验构造/已交接reader清理失败均以NodeRecoveryCloseFailure携非枚举close能力交回App，重试仅收尾同一资源。具体边界见[本刀合同](../../../../docs/slices/memory-strategy.md#mem-40-索引冷恢复采用前置2026-11-05独立后继本地合同)；不增加全局连接表或持久日志，原27文件包没有这些后继收尾能力。
+列表的有界暖读证明只归同一活 Host 的密钥保管期：每次真实读全封套，完整 kind/id/字节一致且此前成功认证才可复用。Host 不保存正文；字节变化、缺失、关闭或新实例让旧证明失效。**写只让写到的那一条 `(kind, id)` 失效**，同库其它条目保持命中（`B-22`）。容量只影响冷暖读取，不影响权限；Host 可不提供该可选能力，原严格路径保留。
 
-观察可选 `readSecureMany(ids)` 只同步认证本次已签发的有界身份集合，顺序与重复身份保持输入语义。Node 在批首、批末执行原 root/owner/DB/sidecar 围栏，批内逐项校验地址、原完整封套与 AEAD；无等待或调用方回调。任一项或尾检失败都清零本批已解字节且不交付半份正文；成功字节由读取方 finally 全部清零。原单条读取和 refresh 的完整当前字节比较不变，不以计数器或文件时间代替；其它 Host 缺此能力沿原严格单条路径。不新增槽、配置、缓存或连接寿命；硬检查不可配，用户控制归 App。见[同步批次合同](../../../../docs/slices/memory-strategy.md#同步读取批次安全合同2026-11-06用户批准本地实现)。
-
-createNodeHost返回的NodeHost专有closeStorage仅关闭该Host的原Node存储资源，不是通用Host销毁或Runtime.shutdown。App先停止所有共享Runtime和App I/O，再显式关闭；失败保留同一NodeRecoveryCloseFailure.close能力，确认成功才可提前归还原排他owner，已关闭indexed存储不再复用。默认文件I/O无持续native连接，本口不新增业务停止框架、其他Host服务生命周期或可调选项。原硬边界和Host可替换性不变，用户的退出/恢复决定仍归App；见[本刀增量](../../../../docs/slices/memory-strategy.md#i2-普通-node-host-存储收尾增量2026-11-05已核准)。
-
-普通 Memory list 的有界暖读证明只归同一活 Host 的实际密钥保管期：每次真实读全封套，完整 kind/id/字节一致且此前成功认证才可复用。Host 不保存正文；变更、缺失、坏字节、写入/purge、关闭或恢复新实例撤销旧证明，不按 mtime/version 猜测，不在错误后回旧值。容量只影响冷暖读取，不影响权限；Host 可不提供该可选能力，原严格路径保留。此为对前述单观察链合同的明确扩展，见[暖读短合同](../../../../docs/slices/memory-strategy.md#受限暖读复用与只读授权输入合同2026-11-07用户批准本地实现)。
-
-可选 NodeHostOptions.memoryObservationCache 由 Host 装配者设 maxEntries/maxBytes，默认 1024 条、16 MiB 完整封套字节；任一为 0 禁用保留，容量淘汰只转冷读，命中时提升至队尾按 LRU 淘汰（避免高频热条目被 FIFO 提前驱逐）。maxBytes 是保留序列化字节的预算，不声称等于 JavaScript 堆内存。现有恢复 access 不延长密钥保管期，仍走原严格读取；无新增 Runtime 槽或终端用户设置。
+可选 `NodeHostOptions.observationCache` 由 Host 装配者设 maxEntries/maxBytes，默认 1024 条、16 MiB 完整封套字节；任一为 0 禁用保留，容量淘汰只转冷读，命中时提升至队尾按 LRU 淘汰。maxBytes 是保留序列化字节的预算，不声称等于 JavaScript 堆内存。无新增 Runtime 槽或终端用户设置。

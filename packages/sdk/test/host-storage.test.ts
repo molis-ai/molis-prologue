@@ -127,7 +127,7 @@ describe("存储：先墓碑后清除", () => {
     });
     await store.discard({ kind: "notes", id: "a" });
     expect(await store.get({ kind: "notes", id: "a" })).toBeUndefined();
-    await store.discard({ kind: "notes", id: "a", syncDirectory: true });
+    await store.discard({ kind: "notes", id: "a" });
     await store.discard({ kind: "notes", id: "missing" });
     // remove 仍是墓碑。discard 没有把它换成直接删除。
     const made = await store.commit({ kind: "notes", id: "b", expectedVersion: 0, metadata: {} });

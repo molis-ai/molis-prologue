@@ -1252,23 +1252,17 @@ wrapHistoricalData
 [node.d.ts]
 CommandDispatchContext
 CommandDispatchGuard
-createHeadlessHost
 createNodeHost
-HeadlessHost
-HeadlessHostOptions
 NodeHost
 NodeHostOptions
-NodeRecoveryCloseFailure
 NodeRecoveryInspection
 NodeRecoveryInspectionInput
 NodeRecoveryMaintenance
 NodeRecoveryMaintenanceInput
-NodeStorageVerificationOptions
 openNodeRecoveryInspection
 openNodeRecoveryMaintenance
 SessionWaitInspectionInput
 SessionWaitPage
-verifyNodeStorageContents
 
 [tauri.d.ts]
 createTauriHost
@@ -3323,7 +3317,6 @@ export interface NodeRecoveryInspection {
 composition/plugin/node-recovery-inspection.d.ts :: NodeRecoveryInspectionInput
 export interface NodeRecoveryInspectionInput {
     readonly storageRoot: string;
-    readonly memoryStorageFormat?: "indexed-v1";
     readonly app: AppIdentity;
     readonly assertCurrent: () => void;
     readonly appStorageKind?: string;
@@ -3359,7 +3352,7 @@ export interface NodeRecoveryMaintenance {
         readonly operationId: string;
         readonly selection?: MemorySessionPurgeSelection;
     }): Promise<{
-        readonly storageFiles: readonly string[];
+        readonly status: "purged" | "already-absent";
     }>;
     purgeSession(input: {
         readonly ref: ExactRef<"session">;
@@ -3371,7 +3364,6 @@ export interface NodeRecoveryMaintenance {
 composition/plugin/node-recovery-maintenance.d.ts :: NodeRecoveryMaintenanceInput
 export interface NodeRecoveryMaintenanceInput {
     readonly storageRoot: string;
-    readonly memoryStorageFormat?: "indexed-v1";
     readonly app: AppIdentity;
     readonly memory: NodeRecoveryInspectionInput["memory"];
     readonly sessionPurges: readonly PurgePreview[];
@@ -5846,10 +5838,6 @@ export type ExpectedVersion = number;
 
 host/core/storage-contract.d.ts :: HostStorage
 export interface HostStorage {
-    mountMemory?(kinds: readonly [
-        string,
-        string
-    ]): void;
     observations?(kind: string): StorageObservationReader | undefined;
     get(input: {
         readonly kind: StorageKind;
@@ -5875,7 +5863,6 @@ export interface HostStorage {
     discard(input: {
         readonly kind: StorageKind;
         readonly id: string;
-        readonly syncDirectory?: boolean;
     }): Promise<void>;
     readSecure(input: {
         readonly kind: StorageKind;
@@ -5909,12 +5896,14 @@ export interface StorageListPage {
     readonly records: readonly StorageRecord[];
     readonly cursor?: string;
     readonly cost?: StorageListCost;
+    readonly damaged?: readonly string[];
 }
 
 host/core/storage-contract.d.ts :: StorageObservation
 export interface StorageObservation {
     readonly ids: readonly string[];
     readonly records: readonly (StorageRecord | undefined)[];
+    readonly damaged?: readonly string[];
     readonly cost: {
         readonly metadataReads: number;
     };
@@ -5942,6 +5931,7 @@ export interface StorageObservationReader {
         readonly observation: StorageObservation;
         readonly cursor?: string;
         readonly cost: StorageListCost;
+        readonly damaged?: readonly string[];
     }>;
     pagePrefix?(input: {
         readonly prefix: string;
@@ -5962,27 +5952,6 @@ export interface StorageRecord {
     readonly tombstoned: boolean;
 }
 
-host/plugin/node-headless.d.ts :: createHeadlessHost
-export declare function createHeadlessHost(options?: HeadlessHostOptions): Promise<HeadlessHost>;
-
-host/plugin/node-headless.d.ts :: HeadlessHost
-export interface HeadlessHost extends PrologueHost {
-    readonly credentialRefs: ReadonlyMap<string, ExactRef<"credential">>;
-}
-
-host/plugin/node-headless.d.ts :: HeadlessHostOptions
-export interface HeadlessHostOptions extends NodeHostOptions {
-    readonly roots?: readonly string[];
-    readonly env?: Readonly<Record<string, string | undefined>>;
-    readonly credentials?: Readonly<Record<string, string>>;
-}
-
-host/plugin/node-indexed-records.d.ts :: NodeRecoveryCloseFailure
-export interface NodeRecoveryCloseFailure extends PrologueError {
-    readonly code: "STORAGE_RECONCILE_REQUIRED";
-    close(): Promise<void>;
-}
-
 host/plugin/node-network.d.ts :: NetworkDispatchOptions
 export interface NetworkDispatchOptions {
     readonly beforeNetworkDispatch?: () => void | (() => void) | Promise<void | (() => void)>;
@@ -5999,17 +5968,6 @@ export interface NodeNetworkOptions {
     readonly extraCaFile?: string;
     readonly env?: Readonly<Record<string, string | undefined>>;
 }
-
-host/plugin/node-storage-verification.d.ts :: NodeStorageVerificationOptions
-export interface NodeStorageVerificationOptions {
-    readonly storageRoot: string;
-    readonly keyRoot: string;
-    readonly assertCurrent: () => void;
-    readonly signal?: AbortSignal;
-}
-
-host/plugin/node-storage-verification.d.ts :: verifyNodeStorageContents
-export declare function verifyNodeStorageContents(options: NodeStorageVerificationOptions): Promise<void>;
 
 host/plugin/node.d.ts :: CommandDispatchContext
 export interface CommandDispatchContext {
@@ -6034,21 +5992,24 @@ export interface NodeHost extends PrologueHost {
         readonly requireCanonical?: true;
     }): ReturnType<PrologueHost["authorizeRoot"]>;
     closeStorage(): Promise<void>;
+    readonly envCredentials: ReadonlyMap<string, ExactRef<"credential"> | "missing">;
 }
 
 host/plugin/node.d.ts :: NodeHostOptions
 export interface NodeHostOptions extends NetworkDispatchOptions {
     readonly beforeCommandDispatch?: CommandDispatchGuard;
-    readonly memoryStorageFormat?: "indexed-v1";
-    readonly memoryObservationCache?: {
+    readonly observationCache?: {
         readonly maxEntries: number;
         readonly maxBytes: number;
     };
+    readonly detached?: boolean;
+    readonly allowedRoots?: readonly string[];
+    readonly envCredentials?: Readonly<Record<string, string>>;
+    readonly env?: Readonly<Record<string, string | undefined>>;
     readonly storageRoot?: string;
     readonly resolveHost?: (hostname: string) => Promise<readonly string[]>;
     readonly network?: NodeNetworkOptions;
     readonly leaseWaitPollMs?: number;
-    readonly exclusiveOwner?: boolean;
 }
 
 host/plugin/tauri.d.ts :: createTauriHost
@@ -11892,6 +11853,7 @@ export interface RegistryScanPage<T> {
     readonly exhausted: boolean;
     readonly scanned: number;
     readonly cost: RegistryScanCost;
+    readonly damaged?: readonly string[];
 }
 
 runtime/core/registry-store.d.ts :: RegistryScope
@@ -12001,7 +11963,6 @@ export declare class ScopedStorage extends ScopedStorageView {
     private readonly writer;
     private readonly guard?;
     constructor(writer: HostStorage, identity: RuntimeIdentity, guard?: StorageGuard | undefined);
-    mountMemory(): void;
     private closed;
     close(): void;
     private assertOpen;
@@ -12020,7 +11981,6 @@ export declare class ScopedStorage extends ScopedStorageView {
     discard(input: {
         kind: StorageKind;
         id: string;
-        syncDirectory?: boolean;
     }): Promise<void>;
 }
 
@@ -13762,7 +13722,6 @@ export declare class MemoryStorage implements HostStorage {
     discard(input: {
         kind: string;
         id: string;
-        syncDirectory?: boolean;
     }): Promise<void>;
     readSecure(input: {
         kind: string;

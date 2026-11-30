@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { createHeadlessHost } from "../../packages/sdk/src/node.js";
+import { createNodeHost } from "../../packages/sdk/src/node.js";
 import { createRuntime, type ModelEvent } from "../../packages/sdk/src/index.js";
 
 const ENV_PATH = fileURLToPath(new URL("../../.env.local", import.meta.url));
@@ -65,11 +65,12 @@ function scratch(): { store: string; work: string } {
 describe.skipIf(KEY === undefined)("✅ 无界面 Host 上的一次真实 Run", { retry: 1 }, () => {
   it("**密钥从环境进去,Run 跑完,明文一次都没出来过**", async () => {
     const { store } = scratch();
-    const host = await createHeadlessHost({
+    const host = createNodeHost({
+      detached: true,
       storageRoot: store,
       // 环境注入：CI 里就是 `process.env`，这里点名喂进去好让用例确定。
       env: { MINIMAX_API_KEY: KEY as string },
-      credentials: { minimax: "MINIMAX_API_KEY" },
+      envCredentials: { minimax: "MINIMAX_API_KEY" },
     });
     const runtime = await createRuntime({
       app: APP,
@@ -79,12 +80,12 @@ describe.skipIf(KEY === undefined)("✅ 无界面 Host 上的一次真实 Run", 
       require: ["secrets", "network", "clock"],
     });
     try {
-      const ref = host.credentialRefs.get("minimax");
-      expect(ref).toBeDefined();
+      const ref = host.envCredentials.get("minimax");
+      if (ref === undefined || ref === "missing") throw new Error("expected a credential reference");
       const session = await runtime.sessions.create();
       const run = await session.startRun({
         ...MINIMAX,
-        credentialRef: ref!,
+        credentialRef: ref,
         messages: [{ role: "user", text: "Reply with exactly the word: pineapple" }],
       });
       let text = "";
@@ -99,7 +100,7 @@ describe.skipIf(KEY === undefined)("✅ 无界面 Host 上的一次真实 Run", 
       // **明文没顺着回执流出来。** 整串事件序列化一遍也找不到它。
       expect(JSON.stringify(end)).not.toContain(KEY as string);
       expect(
-        JSON.stringify(await host.inspectCredential({ ref: ref!, label: "minimax" })),
+        JSON.stringify(await host.inspectCredential({ ref, label: "minimax" })),
       ).not.toContain(KEY as string);
     } finally {
       await runtime.shutdown();

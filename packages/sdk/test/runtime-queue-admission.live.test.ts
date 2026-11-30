@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { createNodeHost } from "../src/node.js";
+import { withoutObservations } from "./support/node-host.js";
 import { createPrologueError, createRuntime, type PrologueHost, type Runtime, type StoredTask } from "../src/index.js";
 
 const app = { appId: "queue.admission.test", appVersion: "1.0.0" };
@@ -27,7 +28,7 @@ const queued = (request: Parameters<PrologueHost["storage"]["commit"]>[0]): Stor
 };
 
 it("pending admission is invisible to an existing real timer; concurrent callers share a final refusal and can retry with fresh control", async () => {
-  const host = createNodeHost({ storageRoot: directory }), fired = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const host = withoutObservations(createNodeHost({ storageRoot: directory })), fired = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const writes: string[] = [], ran: string[] = [];
   const runtime = await open({ ...host, storage: wrapStorage(host, { commit: async request => {
     const task = queued(request); if (task) writes.push(task.key); return host.storage.commit(request);
@@ -47,12 +48,12 @@ it("pending admission is invisible to an existing real timer; concurrent callers
   const accepted = await runtime.queue.enqueue(request, { beforeCommit: async () => { checks++; return () => {}; } });
   expect(accepted.state).toBe("queued"); expect(checks).toBe(2);
   await close(runtime);
-  const reopened = await open(createNodeHost({ storageRoot: directory }));
+  const reopened = await open(withoutObservations(createNodeHost({ storageRoot: directory })));
   expect(reopened.queue.list().filter(task => task.key === "new")).toHaveLength(1);
 });
 
 it("same-key admission shares one successful disk commit and preserves its first input", async () => {
-  const host = createNodeHost({ storageRoot: directory }), gate = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>();
+  const host = withoutObservations(createNodeHost({ storageRoot: directory })), gate = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>();
   let writes = 0;
   const runtime = await open({ ...host, storage: wrapStorage(host, { commit: async request => { if (queued(request)) writes++; return host.storage.commit(request); } }) });
   const session = await runtime.sessions.create(), request = input(session, "shared");
@@ -67,7 +68,7 @@ it("same-key admission shares one successful disk commit and preserves its first
 });
 
 it("a committed row with a lost acknowledgement is adopted once and keeps its original identity across restart", async () => {
-  const host = createNodeHost({ storageRoot: directory }); let initialWrites = 0, writtenId = "";
+  const host = withoutObservations(createNodeHost({ storageRoot: directory })); let initialWrites = 0, writtenId = "";
   const runtime = await open({ ...host, storage: wrapStorage(host, { commit: async request => {
     const task = queued(request); const result = await host.storage.commit(request);
     if (task?.state === "queued" && task.attempts === 0) { initialWrites++; writtenId = task.id; throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "Acknowledgement lost after commit."); }
@@ -76,13 +77,13 @@ it("a committed row with a lost acknowledgement is adopted once and keeps its or
   const session = await runtime.sessions.create(), request = input(session, "ack-lost");
   const accepted = await runtime.queue.enqueue(request); expect(accepted.ref.id).toBe(writtenId); expect(initialWrites).toBe(1);
   await close(runtime);
-  const reopened = await open(createNodeHost({ storageRoot: directory }));
+  const reopened = await open(withoutObservations(createNodeHost({ storageRoot: directory })));
   const again = await reopened.queue.enqueue(request);
   expect(again.ref.id).toBe(writtenId); expect(reopened.queue.list()).toHaveLength(1);
 });
 
 it("unreadable uncertain admission does not dispatch or rewrite; later confirmation uses the same original row", async () => {
-  const host = createNodeHost({ storageRoot: directory }); let unreadable = true, writes = 0, target: { kind: string; id: string } | undefined, originalId = "";
+  const host = withoutObservations(createNodeHost({ storageRoot: directory })); let unreadable = true, writes = 0, target: { kind: string; id: string } | undefined, originalId = "";
   let runs = 0;
   const runtime = await open({ ...host, storage: wrapStorage(host, {
     get: async request => { if (unreadable && target?.kind === request.kind && target.id === request.id) throw new Error("temporary read failure"); return host.storage.get(request); },
@@ -103,7 +104,7 @@ it("unreadable uncertain admission does not dispatch or rewrite; later confirmat
 });
 
 it.each(["done", "cancelled", "failed", "reconcile-required", "running"] as const)("uncertain admission adopts actual persisted %s without overwriting it as queued", async state => {
-  const host = createNodeHost({ storageRoot: directory }); let runs = 0;
+  const host = withoutObservations(createNodeHost({ storageRoot: directory })); let runs = 0;
   const runtime = await open({ ...host, storage: wrapStorage(host, { commit: async request => {
     const task = queued(request), saved = await host.storage.commit(request);
     if (task?.state === "queued" && task.attempts === 0) {
@@ -118,14 +119,14 @@ it.each(["done", "cancelled", "failed", "reconcile-required", "running"] as cons
   expect(accepted.state).toBe(state === "running" ? "reconcile-required" : state);
   await runtime.queue.tick(Number.MAX_SAFE_INTEGER); expect(runs).toBe(0);
   await close(runtime);
-  const reopened = await open(createNodeHost({ storageRoot: directory }), async () => { runs++; });
+  const reopened = await open(withoutObservations(createNodeHost({ storageRoot: directory })), async () => { runs++; });
   expect((await reopened.queue.enqueue(request)).state).toBe(accepted.state);
   await reopened.queue.tick(Number.MAX_SAFE_INTEGER); expect(runs).toBe(0);
 });
 
 
 it("a clock failure after commit keeps the original admission for reconciliation and never reuses its old permission", async () => {
-  const host = createNodeHost({ storageRoot: directory }); let committed = false, clockFailed = false, checks = 0, writes = 0, allowed = true, effects = 0;
+  const host = withoutObservations(createNodeHost({ storageRoot: directory })); let committed = false, clockFailed = false, checks = 0, writes = 0, allowed = true, effects = 0;
   const runtime = await open({ ...host,
     readClock: async () => { if (committed && !clockFailed) { clockFailed = true; throw new Error("clock unavailable"); } return host.readClock(); },
     storage: wrapStorage(host, { commit: async request => {
@@ -146,7 +147,7 @@ it("a clock failure after commit keeps the original admission for reconciliation
 
 
 it("a complete missing-row read permits fresh complete input and control under the same original identity", async () => {
-  const host = createNodeHost({ storageRoot: directory }); let writes = 0, originalId = "", checks = 0, runs = 0;
+  const host = withoutObservations(createNodeHost({ storageRoot: directory })); let writes = 0, originalId = "", checks = 0, runs = 0;
   const runtime = await open({ ...host, storage: wrapStorage(host, { commit: async request => {
     const task = queued(request);
     if (task) { writes++; originalId ||= task.id; expect(task.id).toBe(originalId); if (writes === 1) throw new Error("submission did not reach storage"); }
@@ -161,13 +162,13 @@ it("a complete missing-row read permits fresh complete input and control under t
   expect(accepted.dueAtMs).toBe(fresh.dueAtMs); expect(checks).toBe(2); expect(writes).toBe(2);
   await runtime.queue.tick(request.dueAtMs + 1); expect(runs).toBe(0);
   await close(runtime);
-  const reopened = await open(createNodeHost({ storageRoot: directory }));
+  const reopened = await open(withoutObservations(createNodeHost({ storageRoot: directory })));
   expect(reopened.queue.find("missing")).toEqual(accepted);
 });
 
 
 it("a row appearing after confirmed absence cannot replace the fresh admission's requested due time", async () => {
-  const host = createNodeHost({ storageRoot: directory }); let submissions = 0, originalDue = 0, runs = 0;
+  const host = withoutObservations(createNodeHost({ storageRoot: directory })); let submissions = 0, originalDue = 0, runs = 0;
   const runtime = await open({ ...host, storage: wrapStorage(host, { commit: async request => {
     const task = queued(request);
     if (task) {
@@ -183,12 +184,12 @@ it("a row appearing after confirmed absence cannot replace the fresh admission's
   await expect(runtime.queue.enqueue({ ...request, dueAtMs: request.dueAtMs + 60_000 })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
   expect(runtime.queue.find(request.key)).toBeUndefined(); await runtime.queue.tick(Number.MAX_SAFE_INTEGER); expect(runs).toBe(0);
   await close(runtime);
-  const reopened = await open(createNodeHost({ storageRoot: directory }));
+  const reopened = await open(withoutObservations(createNodeHost({ storageRoot: directory })));
   expect(reopened.queue.find(request.key)?.dueAtMs).toBe(originalDue);
 });
 
 it("uncertain admission preserves a real persisted retry's owner-updated due time without another submission", async () => {
-  const host = createNodeHost({ storageRoot: directory }); let submissions = 0;
+  const host = withoutObservations(createNodeHost({ storageRoot: directory })); let submissions = 0;
   const runtime = await open({ ...host, storage: wrapStorage(host, { commit: async request => {
     const task = queued(request), saved = await host.storage.commit(request);
     if (task) {
@@ -206,7 +207,7 @@ it("uncertain admission preserves a real persisted retry's owner-updated due tim
 
 
 it("an asynchronous final check cannot commit a real Node row or dispatch work", async () => {
-  const host = createNodeHost({ storageRoot: directory }); let writes = 0, runs = 0;
+  const host = withoutObservations(createNodeHost({ storageRoot: directory })); let writes = 0, runs = 0;
   const runtime = await open({ ...host, storage: wrapStorage(host, { commit: async request => {
     if (queued(request)) writes++; return host.storage.commit(request);
   } }) }, async () => { runs++; });
@@ -215,6 +216,6 @@ it("an asynchronous final check cannot commit a real Node row or dispatch work",
     .rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
   await runtime.queue.tick(Number.MAX_SAFE_INTEGER); expect(writes).toBe(0); expect(runs).toBe(0); expect(runtime.queue.list()).toEqual([]);
   await close(runtime);
-  const reopened = await open(createNodeHost({ storageRoot: directory }));
+  const reopened = await open(withoutObservations(createNodeHost({ storageRoot: directory })));
   expect(reopened.queue.find(request.key)).toBeUndefined();
 });

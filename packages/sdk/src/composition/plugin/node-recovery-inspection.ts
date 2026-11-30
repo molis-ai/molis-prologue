@@ -1,21 +1,17 @@
 import { inspectSessionWaits, type SessionWaitPage } from "../../orchestration/core/index.js";
 import { createPrologueError, stableStringify, validateExactRef, validateAppIdentity, type AppIdentity, type ExactRef } from "../../kernel/core/index.js";
 import { assertStorageSegment, OWNER_SEPARATOR, type HostStorage } from "../../host/core/index.js";
-import { NodeStorageReader } from "../../host/plugin/node-storage-reader.js";
-import { NodeExistingStorage } from "../../host/plugin/node-storage-existing.js";
-import { recoveryCloseFailure } from "../../host/plugin/node-indexed-records.js";
+import { NodeStorage } from "../../host/plugin/node-storage.js";
 import { nodeHostIdentity, readNodeClock } from "../../host/plugin/node.js";
 import { createScopedStorageReader, createRegistryReader } from "../../runtime/core/index.js";
 import { createSessionRecoveryInspection, snapshotPurgePreview, type PurgePreview, type SessionInspection, type SessionTerminationPage } from "../../session/core/index.js";
-import { compileMemoryPolicy, createMemoryAccess, createMemoryRecoveryInspection,
+import { assertSessionPurgeSelection, compileMemoryPolicy, createMemoryAccess, createMemoryRecoveryInspection,
   type MemoryAuthority, type MemoryCallerContext, type MemoryPolicyConfig, type MemoryScope,
   type MemoryRecoveryInput, type MemoryInspection, type MemoryPurgePreviewInput, type MemoryPurgePreviewPage,
-  type MemorySessionPurgeSelection } from "../../memory/core/index.js";
-import { recoveryPurgeAuthority } from "./node-recovery-purge-authority.js";
+  type MemorySessionPurgeSelection, type MemoryPurgeInspectionAuthorizationRequest } from "../../memory/core/index.js";
 
 export interface NodeRecoveryInspectionInput {
   readonly storageRoot: string;
-  readonly memoryStorageFormat?: "indexed-v1";
   readonly app: AppIdentity;
   /** Synchronous App barrier and current inspection authorization, including empty results. */
   readonly assertCurrent: () => void;
@@ -49,9 +45,42 @@ export interface NodeRecoveryInspection {
   close(): Promise<void>;
 }
 export async function closeFailedRecoveryInitialization(reason: unknown, close: () => Promise<void>): Promise<never> {
-  try { await close(); }
-  catch { throw recoveryCloseFailure(close); }
+  await close();
   throw reason;
+}
+
+/**
+ * Purge inspection stays inside the handle's fixed scopes and the App's original selections (only narrows, never widens).
+ * One check per request, then the App's own authority answers; no second pass after it.
+ */
+export function narrowPurgeInspection(supplied: MemoryAuthority,
+  scopes: readonly { readonly scope: MemoryScope; readonly owner: string }[],
+  input: readonly MemorySessionPurgeSelection[] | undefined, current: () => void):
+  Pick<MemoryAuthority, "authorizePurgeInspection" | "assertPurgeInspectionCurrent"> {
+  const refused = () => createPrologueError("MEMORY_SCOPE_DENIED", "That purge inspection is outside its fixed recovery permission.");
+  const selections = structuredClone(input ?? []);
+  if (!Array.isArray(selections)) throw refused();
+  for (const selection of selections) assertSessionPurgeSelection(selection);
+  const fixed = new Set(selections.map(selection => stableStringify(selection)));
+  const own = (identity: { readonly scope: MemoryScope; readonly owner: string }) => {
+    if (!scopes.some(scope => scope.scope === identity.scope && scope.owner === identity.owner)) throw refused();
+  };
+  const narrow = (request: MemoryPurgeInspectionAuthorizationRequest) => {
+    current();
+    if (!fixed.has(stableStringify(request.selection))) throw refused();
+    if (request.purpose === "session-purge") own(request.identity);
+  };
+  const authorize = supplied.authorizePurgeInspection?.bind(supplied);
+  const check = supplied.assertPurgeInspectionCurrent?.bind(supplied);
+  return {
+    ...(authorize === undefined ? {} : { async authorizePurgeInspection(request: MemoryPurgeInspectionAuthorizationRequest) {
+      narrow(request); return authorize(request);
+    } }),
+    ...(check === undefined ? {} : { assertPurgeInspectionCurrent(request: MemoryPurgeInspectionAuthorizationRequest) {
+      narrow(request); const result: unknown = check(request);
+      if (result !== undefined) { void Promise.resolve(result).catch(() => undefined); throw refused(); }
+    } }),
+  };
 }
 const denied = () => createPrologueError("MEMORY_SCOPE_DENIED", "That inspection is outside its fixed App-owned scope.");
 function snapshot<T extends { readonly signal?: AbortSignal }>(input: T): T {
@@ -61,9 +90,6 @@ function snapshot<T extends { readonly signal?: AbortSignal }>(input: T): T {
 
 /** Read-only composition: no Runtime, mutation owner, startup recovery or continuation. */
 export async function openNodeRecoveryInspection(input: NodeRecoveryInspectionInput): Promise<NodeRecoveryInspection> {
-  const memoryStorageFormat = input.memoryStorageFormat;
-  if (memoryStorageFormat !== undefined && memoryStorageFormat !== "indexed-v1")
-    throw createPrologueError("STORAGE_UNAVAILABLE", "That memory storage format is not supported.");
   if (typeof input.assertCurrent !== "function") throw denied();
   const appCurrent = input.assertCurrent, stop = new AbortController();
   const current = (signal = stop.signal) => {
@@ -91,7 +117,7 @@ export async function openNodeRecoveryInspection(input: NodeRecoveryInspectionIn
     ...(supplied.assertCurrent === undefined ? {} : { assertCurrent: supplied.assertCurrent.bind(supplied) }),
     ...(supplied.authorizeManagement === undefined ? {} : { authorizeManagement: supplied.authorizeManagement.bind(supplied) }),
     ...(supplied.authorizeAdoption === undefined ? {} : { authorizeAdoption: supplied.authorizeAdoption.bind(supplied) }),
-    ...recoveryPurgeAuthority(supplied, scopes, input.memory.purgeSelections, current),
+    ...narrowPurgeInspection(supplied, scopes, input.memory.purgeSelections, current),
   };
   const policy = compileMemoryPolicy(structuredClone(input.memory.policy), { appId: app.appId, recallAlgorithms: ["keyword"] });
   let sessions: ReturnType<typeof createSessionRecoveryInspection>;
@@ -99,52 +125,38 @@ export async function openNodeRecoveryInspection(input: NodeRecoveryInspectionIn
     sessionState: ref => sessions.state(ref) });
   const access = { ...baseAccess,
     async authorizeManagement(request: Parameters<typeof baseAccess.authorizeManagement>[0]) {
-      own(request); await baseAccess.authorizeAdoption({ scopes });
+      own(request);
       return baseAccess.authorizeManagement(request);
     },
   };
-  const authorize = async () => {
-    await access.authorizeAdoption({ scopes });
-    for (const one of scopes) await access.authorizeManagement({ ...one, filter: {} });
-  };
-  await authorize(); current();
-  const existing = new NodeExistingStorage(root), node = new NodeStorageReader(root, existing, memoryStorageFormat === undefined ? undefined : { writable: false });
+  // One authorization when the handle opens; each later call checks only the App's synchronous fence and cancellation.
+  await access.authorizeAdoption({ scopes });
+  for (const one of scopes) await access.authorizeManagement({ ...one, filter: {} });
+  current();
+  const node = new NodeStorage(root, { readOnly: true });
   const pending = new Set<Promise<unknown>>();
   let closing: Promise<void> | undefined;
   const close = (): Promise<void> => {
     if (!closing) {
       stop.abort();
-      closing = (async () => { await Promise.allSettled([...pending]); node.closeIndexed(); existing.close(); })()
-        .catch(() => { closing = undefined; throw recoveryCloseFailure(close); });
+      closing = (async () => { await Promise.allSettled([...pending]); node.close(); })();
     }
     return closing;
   };
   try {
-  const memoryKinds = [`${app.appId}~memories`, `${app.appId}~memory-candidates`] as const;
-  let memoryMounted = false;
-  const mountFor = (kind: string) => {
-    if (!memoryMounted && memoryKinds.some(value => value === kind)) {
-      node.mountMemory(memoryKinds); memoryMounted = true;
-    }
-  };
-  // Session facts belong to the original file owner even when Memory needs writable reconciliation.
-  const reader = {
-    get(request) { mountFor(request.kind); return node.get(request); },
-    list(request) { mountFor(request.kind); return node.list(request); },
-    readSecure(request) { mountFor(request.kind); return node.readSecure(request); },
-  } satisfies Pick<HostStorage, "get" | "list" | "readSecure">;
+  const reader: Pick<HostStorage, "get" | "list" | "readSecure" | "observations"> = node;
   const store = createScopedStorageReader(reader, { app, ...nodeHostIdentity(app.appId) });
   sessions = createSessionRecoveryInspection(store);
   const sessionWaits = createWaitInspection(sessions, createRegistryReader({ store, kind: "waits" }), current);
   const registries = { memory: createRegistryReader({ store, kind: "memories" }), candidates: createRegistryReader({ store, kind: "memory-candidates" }) };
   const memory = createMemoryRecoveryInspection({ appId: app.appId, access, ...registries });
-  const perform = <T>(signal: AbortSignal | undefined, work: (signal: AbortSignal) => Promise<T>, finalAuthorization = true, verify?: (value: T) => Promise<void>): Promise<T> => {
+  const perform = <T>(signal: AbortSignal | undefined, work: (signal: AbortSignal) => Promise<T>, verify?: (value: T) => Promise<void>): Promise<T> => {
     const combined = AbortSignal.any([stop.signal, ...(signal === undefined ? [] : [signal])]);
     const promise = (async () => {
       if (closing) throw createPrologueError("RUNTIME_NOT_READY", "This recovery inspection is closed.");
-      current(combined); await authorize(); current(combined);
+      current(combined);
       const value = await work(combined);
-      current(combined); if (finalAuthorization) await authorize(); current(combined);
+      current(combined);
       if (verify !== undefined) { await verify(value); current(combined); }
       return value;
     })();
@@ -159,12 +171,12 @@ export async function openNodeRecoveryInspection(input: NodeRecoveryInspectionIn
       async list(request) { const fixed = structuredClone(request); kind(fixed.kind); return perform(undefined, () => reader.list(fixed)); },
       async readSecure(request) { const fixed = structuredClone(request); kind(fixed.kind); return perform(undefined, () => reader.readSecure(fixed)); },
     } satisfies Pick<HostStorage, "get" | "list" | "readSecure">),
-    async sessionTerminations(request) { const fixed = snapshot(request); return (await perform(fixed.signal, signal => sessions.terminations({ ...fixed, signal }), true, result => result.verify())).value; },
-    async inspectSession(request) { const fixed = snapshot(request); return (await perform(fixed.signal, signal => sessions.inspect({ ...fixed, signal }), true, result => result.verify())).value; },
-    async inspectSessionWaits(request) { const fixed = snapshot(request); return (await perform(fixed.signal, signal => sessionWaits({ ...fixed, signal }), true, result => result.verify())).value; },
-    async inspectMemory(request) { const fixed = snapshot(request); own(fixed.identity); return perform(fixed.signal, signal => memory.inspect({ ...fixed, signal }), false); },
+    async sessionTerminations(request) { const fixed = snapshot(request); return (await perform(fixed.signal, signal => sessions.terminations({ ...fixed, signal }), result => result.verify())).value; },
+    async inspectSession(request) { const fixed = snapshot(request); return (await perform(fixed.signal, signal => sessions.inspect({ ...fixed, signal }), result => result.verify())).value; },
+    async inspectSessionWaits(request) { const fixed = snapshot(request); return (await perform(fixed.signal, signal => sessionWaits({ ...fixed, signal }), result => result.verify())).value; },
+    async inspectMemory(request) { const fixed = snapshot(request); own(fixed.identity); return perform(fixed.signal, signal => memory.inspect({ ...fixed, signal })); },
     async previewMemoryPurge(request) { const fixed = snapshot(request); if (!("selection" in fixed)) own(fixed);
-      return perform(fixed.signal, signal => memory.preview({ ...fixed, signal }), false); },
+      return perform(fixed.signal, signal => memory.preview({ ...fixed, signal })); },
     close,
   } satisfies NodeRecoveryInspection);
   } catch (error) { return closeFailedRecoveryInitialization(error, close); }

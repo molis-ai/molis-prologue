@@ -1,5 +1,7 @@
 # Slice：无界面 / 后台
 
+> **2026-11-29（113-7）：** 本页描述的`createHeadlessHost` 独立装配已被替换为`createNodeHost({ detached, allowedRoots, envCredentials })` 的三个选项（`intake` 保留）（见 [`slimming-batch-113.md`](./slimming-batch-113.md) `HP-22`）。下文保留原文作历史记录。
+
 > 状态：done（2026-09-30）
 > 需求：[无界面 / 后台](../product/requirements/scenarios/headless.md)
 > 队列位置：第 18 段最后一格

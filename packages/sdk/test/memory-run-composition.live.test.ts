@@ -9,6 +9,7 @@ import {
   type MemoryPolicyConfig, type ModelEvent, type Run,
 } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
+import { withoutObservations } from "./support/node-host.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 
 const APP = { appId: "prologue.memory-run-composition", appVersion: "1.0.0" };
@@ -57,7 +58,7 @@ async function fixture(options: { gate?: "grant" | "version" | "cancel"; appBudg
       { id: "task-only", selector: { kinds: ["task"] }, read: { modes: ["task"] }, budgets: options.taskLimits ?? {} },
     ] },
   };
-  const host = createNodeHost({ storageRoot: join(home, "store") });
+  const host = withoutObservations(createNodeHost({ storageRoot: join(home, "store") }));
   const prepare = host.prepareModelNetwork.bind(host);
   host.prepareModelNetwork = async (request) => { const result = await prepare(request); prepared = true; return result; };
   const runtime = await createRuntime({ app: APP, host, preset: "local-agent", network: { model: true, loopback: true },

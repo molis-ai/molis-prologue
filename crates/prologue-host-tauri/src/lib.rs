@@ -480,14 +480,9 @@ fn storage_purge(kind: String, id: String, state: State<'_, HostState>) -> Resul
 }
 
 #[tauri::command]
-fn storage_discard(
-    kind: String,
-    id: String,
-    sync_directory: bool,
-    state: State<'_, HostState>,
-) -> Result<(), HostError> {
+fn storage_discard(kind: String, id: String, state: State<'_, HostState>) -> Result<(), HostError> {
     reject_reserved_storage_kind(&kind)?;
-    with_store(&state, |store| store.discard(&kind, &id, sync_directory))
+    with_store(&state, |store| store.discard(&kind, &id))
 }
 
 #[tauri::command]

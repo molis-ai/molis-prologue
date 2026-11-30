@@ -33,7 +33,7 @@ runtime.resources.revoke / collectResources
 
 ## 包含 / 不包含
 
-- 包含：索引先墓碑；`discard({ kind, id, syncDirectory? })`；按文件名清残留块；回收走同一条 `destroy`。
+- 包含：索引先墓碑；`discard({ kind, id, syncDirectory? })`（2026-11-29 113-7：`syncDirectory` 已删除——两台 Host 的每次删除都是已落稳的 SQLite 提交）；按文件名清残留块；回收走同一条 `destroy`。
 - 不包含：改发布时的逐块 fsync；改血缘提交时机；把 `discard` 用到会话或 Effect；真实断电和真实 Tauri 窗口。
 
 ## 允许修改路径

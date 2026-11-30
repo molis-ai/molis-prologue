@@ -1,5 +1,7 @@
 # 记忆开场召回：App 给的任务语境与空常驻
 
+> **2026-11-29（113-7）：** 本页描述的`memoryStorageFormat: "indexed-v1"` 等 Node 存储选项已被替换为单一 SQLite 存储引擎（无格式开关）（见 [`slimming-batch-113.md`](./slimming-batch-113.md) `PS-09`）。下文保留原文作历史记录。
+
 状态：2026-11-14，前两项已实现并验证；「多范围公平取候选」试做后测得不成立，已撤回，记在下面。消费方是 Molis Work 记忆方案 P2-02（`specs/prologue-memory-strategy/spec.md` §15，第 62 批「请 Prologue 补的清单」第 1、2 项）。补强 [写入与召回](../product/requirements/modules/memory/write-recall.md) 分册里开场组合召回的既有合同（[S3-C2a](memory-strategy.md#s3-c2a同一-run-的开场读取组合)）；用户 2026-11-14 明确要求先做。
 
 ## 为什么现在做
