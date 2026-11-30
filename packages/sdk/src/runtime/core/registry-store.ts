@@ -772,8 +772,8 @@ export function createRegistryStore<T>(input: {
 }
 
 
-/** Read-only assembly reuses canonical registry decoding; no mutation owner is constructed. */
-export function createRegistryReader<T>(input: { readonly store: ScopedStorageReader; readonly kind: string }) {
+/** Canonical registry decoding without a mutation owner. */
+function createRegistryReader<T>(input: { readonly store: ScopedStorageReader; readonly kind: string }) {
   return {
     scanIdentities: (query: Parameters<typeof scanRegistryIdentities>[1]) => scanRegistryIdentities(input, query),
     get: (scope: RegistryScope, id: string, version: number) =>

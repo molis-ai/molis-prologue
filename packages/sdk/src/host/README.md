@@ -2,16 +2,6 @@
 
 范围查询后继：观察读口可选前缀分页仅缩小候选地址区间，游标绑定root/完整kind/前缀/用途，保留原页界与全部字节、owner和AEAD检查。原完整分页、capture/refresh及恢复不改；同一观察内复用已验证封套时，其内部引用不暴露给调用方，不保留解密明文或跨查询缓存。无新配置/连接/格式，Host不支持时继续原路径；见[范围与解码合同](../../../../docs/slices/memory-strategy.md#范围查询与观察内解码复用2026-11-06用户批准本地后继)。
 
-## 目标恢复维护
-
-现 NodeStorage 的内部 existing-only 打开使用同一严格 reader/key 与写入 CAS，不创建根/key、不清遗留 claim。只允许当前实例已经取得的 CAS claim 进入自己的原子写段；其它 claim 仍明确失败。普通 NodeHost/NodeStorage 默认行为不变；维护工厂不装网络或执行。见[本片合同](../../../../docs/slices/memory-strategy.md#mem-40-目标维护装配)。
-
-目标维护可固定一个 App 自有 kind，交原 App Index 主人 get/list/readSecure/commit；composition 负责请求快照、当前许可和私有正文清零，Host 仍独占 key、真实 CAS 与同步提交。没有 App kind 时读写拒绝，SDK kind 不能经此口访问；不增加 Host 协议或普通 NodeHost 分支。
-
-## 离线恢复 inspection
-
-专用恢复 inspection / maintenance 只认**已经存在**的落盘位置（`storage.key` 在）：缺 key 或位置不存在明确 `STORAGE_UNAVAILABLE`，不建目录、不铸新 key。inspection **只读打开**：写主人还活着（`-wal` 在）时像普通读者一样经 WAL 读，看得见它后来的提交；没有活着的写主人时，打开那一刻按 immutable 把库拷进一份私有的盘上副本（临时目录下 0700 目录里的 0600 文件，关闭时删掉；不占进程内存，大库也不会把进程撑爆），之后一直读这份副本——后来打开的写主人做检查点也改不了、弄不坏它；拷贝期间文件变了就再拷一次，再变就 `STORAGE_UNAVAILABLE`。不新建 `records.sqlite`/`-wal`/`-shm`、不切日志模式、不读也不动旧目录。maintenance 是写主人，照常打开。打开时一次性鉴权，之后每次调用只过 App 的同步当前性回调与取消，不做操作前后双轨复鉴。App 自有 kind 在打开时固定，只给 get/list/readSecure（maintenance 另有 commit），拒绝 SDK 保留 kind。离线全库密封取证（`verifyNodeStorageContents`）已删除：同进程信任下它是把 App 当敌对方的仪式（AGENTS §3.5.1、`HP-19`）。
-
 原生凭据消费边界：版本化钥匙串的解码归 Native credential 模块；网络只在 Host 内使用解码后的认证值，不把存储格式传到协议头。无新增公开读密钥口。合同见 [原生凭据到网络](../../../../docs/slices/host-credential-network.md)。
 
 > 层：模块层 · 终态分包的一员，不可增删改名

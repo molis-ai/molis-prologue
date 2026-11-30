@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { createRuntime, buildExport, isTerminalEventType } from '@prologue/sdk';
-import { createNodeHost, openNodeRecoveryInspection, openNodeRecoveryMaintenance } from '@prologue/sdk/node';
+import { createNodeHost } from '@prologue/sdk/node';
 const requests = [];
 const server = createServer(async (request, response) => {
   let raw = '';
@@ -696,7 +696,7 @@ async function checkInstalledPolicyPromotion() {
 
 async function checkInstalledSessionWaitRetention() {
   const app = { appId: 'quality.consumer', appVersion: '1.0.0' }, storageRoot = join(process.cwd(), 'session-wait-store');
-  let one = await createRuntime({ app, host: createNodeHost({ storageRoot }) }), source, maintenance;
+  let one = await createRuntime({ app, host: createNodeHost({ storageRoot }) });
   try {
     const session = await one.sessions.create(), neighbor = await one.sessions.create();
     const board = await one.boards.admit({ nodes: [
@@ -710,22 +710,15 @@ async function checkInstalledSessionWaitRetention() {
     } }, Date.now());
     const preview = await session.previewPurge();
     await one.shutdown(); one = undefined;
-    const options = { storageRoot, app, assertCurrent: () => {}, memory: { policy: memoryPolicy, scopes: [],
-      context: memoryAuthority.defaultContext, authority: memoryAuthority } };
-    source = await openNodeRecoveryInspection(options);
-    assert.deepEqual(await source.inspectSessionWaits({ ref: session.ref, preview }), { waits: [wait.ref], exhausted: true });
-    await source.close(); source = undefined;
-    maintenance = await openNodeRecoveryMaintenance({ ...options, sessionPurges: [preview] });
-    const receipt = await maintenance.purgeSession({ ref: session.ref });
-    assert.deepEqual(await maintenance.purgeSession({ ref: session.ref }), receipt);
-    await maintenance.close(); maintenance = undefined;
-    source = await openNodeRecoveryInspection(options);
-    assert.deepEqual(await source.inspectSessionWaits({ ref: session.ref, preview }), { waits: [], exhausted: true });
-    await source.close(); source = undefined;
+    one = await createRuntime({ app, host: createNodeHost({ storageRoot }) });
+    assert.equal(one.waits.get(wait.ref.id)?.reason, 'installed private wait');
+    const receipt = await one.sessions.purge(preview);
+    assert.deepEqual(await one.sessions.purge(preview), receipt);
+    await one.shutdown(); one = undefined;
     one = await createRuntime({ app, host: createNodeHost({ storageRoot }) });
     assert.equal(one.waits.get(wait.ref.id), undefined); assert.equal(await one.sessions.open(session.ref), undefined);
     assert.ok(await one.sessions.open(neighbor.ref));
-  } finally { await source?.close(); await maintenance?.close(); await one?.shutdown(); }
+  } finally { await one?.shutdown(); }
 }
 
 

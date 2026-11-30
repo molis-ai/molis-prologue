@@ -3,7 +3,6 @@ export { assertSlotReady, slotImpl } from "./slots.js";
 export { createSeededRandom, createSystemRandom } from "./random.js";
 export {
   ScopedStorage,
-  createScopedStorageReader,
   type ScopedStorageReader,
   type StorageGuard,
   type StorageWriteContext,
@@ -33,7 +32,6 @@ export {
 } from "./slots.js";
 export {
   createRegistryStore,
-  createRegistryReader,
   scopeKey,
   registryRecordId,
   type RegistryRow,

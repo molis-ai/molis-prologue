@@ -25,6 +25,3 @@ export {
   type McpOAuthCredentialPort,
   type NodeMcpAuthOptions,
 } from "./mcp/plugin/oauth-node.js";
-
-export { openNodeRecoveryInspection, type NodeRecoveryInspection, type NodeRecoveryInspectionInput, type SessionWaitInspectionInput, type SessionWaitPage } from "./composition/plugin/node-recovery-inspection.js";
-export { openNodeRecoveryMaintenance, type NodeRecoveryMaintenance, type NodeRecoveryMaintenanceInput } from "./composition/plugin/node-recovery-maintenance.js";

@@ -112,11 +112,6 @@ class ScopedStorageView {
 }
 
 
-/** Read projection shares the execution store's exact App namespace rules. */
-export function createScopedStorageReader(host: Pick<HostStorage, "get" | "list" | "readSecure" | "observations">, identity: RuntimeIdentity): ScopedStorageReader {
-  return new ScopedStorageView(host, identity);
-}
-
 export type StorageWriteOperation = "commit" | "commitBatch" | "remove" | "purge" | "discard";
 
 export interface StorageWriteEntry {

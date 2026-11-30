@@ -1274,14 +1274,6 @@ McpOAuthCredentialPort
 NodeHost
 NodeHostOptions
 NodeMcpAuthOptions
-NodeRecoveryInspection
-NodeRecoveryInspectionInput
-NodeRecoveryMaintenance
-NodeRecoveryMaintenanceInput
-openNodeRecoveryInspection
-openNodeRecoveryMaintenance
-SessionWaitInspectionInput
-SessionWaitPage
 
 [tauri.d.ts]
 createTauriHost
@@ -3347,85 +3339,6 @@ export type SlotInput = {
         readonly impl?: never;
     };
 };
-
-composition/plugin/node-recovery-inspection.d.ts :: NodeRecoveryInspection
-export interface NodeRecoveryInspection {
-    readonly storage: Pick<HostStorage, "get" | "list" | "readSecure">;
-    sessionTerminations(input: {
-        readonly limit?: number;
-        readonly cursor?: string;
-        readonly signal?: AbortSignal;
-    }): Promise<SessionTerminationPage>;
-    inspectSession(input: {
-        readonly ref: ExactRef<"session">;
-        readonly signal?: AbortSignal;
-    }): Promise<SessionInspection>;
-    inspectSessionWaits(input: SessionWaitInspectionInput): Promise<SessionWaitPage>;
-    inspectMemory(input: MemoryRecoveryInput): Promise<MemoryInspection>;
-    previewMemoryPurge(input: MemoryPurgePreviewInput): Promise<MemoryPurgePreviewPage>;
-    close(): Promise<void>;
-}
-
-composition/plugin/node-recovery-inspection.d.ts :: NodeRecoveryInspectionInput
-export interface NodeRecoveryInspectionInput {
-    readonly storageRoot: string;
-    readonly app: AppIdentity;
-    readonly assertCurrent: () => void;
-    readonly appStorageKind?: string;
-    readonly memory: {
-        readonly policy: MemoryPolicyConfig;
-        readonly context: MemoryCallerContext;
-        readonly authority: MemoryAuthority;
-        readonly scopes: readonly {
-            readonly scope: MemoryScope;
-            readonly owner: string;
-        }[];
-        readonly purgeSelections?: readonly MemorySessionPurgeSelection[];
-    };
-}
-
-composition/plugin/node-recovery-inspection.d.ts :: openNodeRecoveryInspection
-export declare function openNodeRecoveryInspection(input: NodeRecoveryInspectionInput): Promise<NodeRecoveryInspection>;
-
-composition/plugin/node-recovery-inspection.d.ts :: SessionWaitInspectionInput
-export interface SessionWaitInspectionInput {
-    readonly ref: ExactRef<"session">;
-    readonly preview: PurgePreview;
-    readonly limit?: number;
-    readonly cursor?: string;
-    readonly signal?: AbortSignal;
-}
-
-composition/plugin/node-recovery-maintenance.d.ts :: NodeRecoveryMaintenance
-export interface NodeRecoveryMaintenance {
-    readonly storage: Pick<HostStorage, "get" | "list" | "readSecure" | "commit">;
-    purgeMemory(input: MemoryRecoveryInput & {
-        readonly expectedVersion: number;
-        readonly operationId: string;
-        readonly selection?: MemorySessionPurgeSelection;
-    }): Promise<{
-        readonly status: "purged" | "already-absent";
-    }>;
-    purgeSession(input: {
-        readonly ref: ExactRef<"session">;
-        readonly signal?: AbortSignal;
-    }): Promise<SessionPurgeReceipt>;
-    close(): Promise<void>;
-}
-
-composition/plugin/node-recovery-maintenance.d.ts :: NodeRecoveryMaintenanceInput
-export interface NodeRecoveryMaintenanceInput {
-    readonly storageRoot: string;
-    readonly app: AppIdentity;
-    readonly memory: NodeRecoveryInspectionInput["memory"];
-    readonly sessionPurges: readonly PurgePreview[];
-    readonly assertCurrent: () => void;
-    readonly appStorageKind?: string;
-    readonly signal?: AbortSignal;
-}
-
-composition/plugin/node-recovery-maintenance.d.ts :: openNodeRecoveryMaintenance
-export declare function openNodeRecoveryMaintenance(input: NodeRecoveryMaintenanceInput): Promise<NodeRecoveryMaintenance>;
 
 context/core/budget.d.ts :: BudgetLedger
 export interface BudgetLedger {
@@ -8209,16 +8122,6 @@ export interface MemoryTaxonomy {
     })[];
 }
 
-memory/core/purge-preview.d.ts :: MemoryInspection
-export type MemoryInspection = {
-    readonly state: "present";
-    readonly target: MemoryPurgePreviewItem;
-} | {
-    readonly state: "cleared";
-} | {
-    readonly state: "absent";
-};
-
 memory/core/purge-preview.d.ts :: MemoryPurgePreviewInput
 export type MemoryPurgePreviewInput = MemoryScopedPurgePreviewInput | MemorySessionPurgePreviewInput;
 
@@ -8238,16 +8141,6 @@ export interface MemoryPurgePreviewPage {
     }[];
     readonly cursor?: string;
     readonly exhausted: boolean;
-}
-
-memory/core/purge-preview.d.ts :: MemoryRecoveryInput
-export interface MemoryRecoveryInput {
-    readonly ref: ExactRef<"memory">;
-    readonly identity: {
-        readonly scope: MemoryScope;
-        readonly owner: string;
-    };
-    readonly signal?: AbortSignal;
 }
 
 memory/core/purge-preview.d.ts :: MemoryScopedPurgePreviewInput
@@ -11225,13 +11118,6 @@ export type WaitSettlement = "satisfied" | "failed" | "expired" | "cancelled" | 
 orchestration/core/taskboard.d.ts :: createTaskBoardStore
 export declare function createTaskBoardStore(newId: () => string, store?: BoardRowStore): TaskBoardStore;
 
-orchestration/core/wait-retention.d.ts :: SessionWaitPage
-export interface SessionWaitPage {
-    readonly waits: readonly ExactRef<"wait">[];
-    readonly cursor?: string;
-    readonly exhausted: boolean;
-}
-
 orchestration/core/waits.d.ts :: CheckLane
 export interface CheckLane {
     enqueue(job: {
@@ -12831,32 +12717,6 @@ export interface SessionPurgeReceipt {
     readonly state: "purged";
     readonly preview: PurgePreview;
     readonly version: number;
-}
-
-session/core/recovery-inspection.d.ts :: SessionInspection
-export type SessionInspection = {
-    readonly state: "present";
-    readonly preview: PurgePreview;
-    readonly sessionState: "active" | "archived";
-} | {
-    readonly state: "purged";
-    readonly termination: SessionTermination;
-} | {
-    readonly state: "absent";
-};
-
-session/core/recovery-inspection.d.ts :: SessionTermination
-export interface SessionTermination {
-    readonly preview: PurgePreview;
-    readonly phase: "cleaning" | "complete";
-    readonly version: number;
-}
-
-session/core/recovery-inspection.d.ts :: SessionTerminationPage
-export interface SessionTerminationPage {
-    readonly items: readonly SessionTermination[];
-    readonly cursor?: string;
-    readonly exhausted: boolean;
 }
 
 session/core/recovery.d.ts :: InterruptedRun

@@ -1,8 +1,6 @@
 import { DatabaseSync, type StatementSync } from "node:sqlite";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { createPrologueError, isPrologueError, type PrologueError } from "../../kernel/core/index.js";
 import { isPlainRecord } from "../core/storage-contract.js";
 
@@ -108,60 +106,6 @@ function openWritable(root: string): DatabaseSync {
   }
 }
 
-function readOnlyUri(path: string): string {
-  const uri = pathToFileURL(path); uri.searchParams.set("mode", "ro");
-  // No `-wal` means every committed page is in the main file: read it as immutable so SQLite creates no `-wal`/`-shm`.
-  // With a `-wal` left behind (a writer that did not close), read through it; those files already exist.
-  if (!existsSync(`${path}-wal`)) uri.searchParams.set("immutable", "1");
-  return uri.href;
-}
-
-/** What could change under a copy: the main file and its `-wal`. */
-function fileState(path: string): string {
-  const one = (file: string) => { const held = statSync(file, { throwIfNoEntry: false }); return held === undefined ? "-" : `${held.size}:${held.mtimeMs}`; };
-  return `${one(path)}|${one(`${path}-wal`)}`;
-}
-
-/**
- * Read-only, nothing on disk changes. With a live writer (`-wal` present) read through WAL like any reader, so its
- * later commits stay visible and its checkpoints are safe; those files already exist. With none, copy the store into
- * a private in-memory database once, at open, reading the main file as immutable — so no `-wal`/`-shm` appears, and a
- * writer that opens later cannot checkpoint under a long-lived handle. If the files changed during the copy, copy once
- * more; a second change is `STORAGE_UNAVAILABLE`.
- */
-function openReadOnly(root: string): { db: DatabaseSync; scratch?: string } {
-  const path = join(root, "records.sqlite");
-  if (existsSync(`${path}-wal`)) return { db: new DatabaseSync(readOnlyUri(path), { readOnly: true, allowExtension: false, timeout: SQLITE_BUSY_TIMEOUT_MS }) };
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const before = fileState(path);
-    // A private copy on disk, not in memory: a large store must not exhaust the process. Its directory is 0700, the
-    // file 0600, and both are removed when the view closes.
-    const scratch = mkdtempSync(join(tmpdir(), "prologue-recovery-"));
-    let copy: DatabaseSync | undefined;
-    try {
-      chmodSync(scratch, 0o700);
-      copy = new DatabaseSync(join(scratch, "records.sqlite"), { allowExtension: false });
-      chmodSync(join(scratch, "records.sqlite"), 0o600);
-      copy.exec(`PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF; ${RECORDS_TABLE}`);
-      if (existsSync(path)) {
-        copy.prepare("ATTACH DATABASE ? AS disk").run(readOnlyUri(path));
-        copy.exec("INSERT INTO records SELECT kind,id,envelope FROM disk.records; DETACH DATABASE disk");
-      }
-      if (fileState(path) === before) return { db: copy, scratch };
-    } catch (error) {
-      discardScratch(copy, scratch);
-      throw error;
-    }
-    discardScratch(copy, scratch);
-  }
-  throw createPrologueError("STORAGE_UNAVAILABLE", "The local store changed while it was being read; try again.");
-}
-
-function discardScratch(copy: DatabaseSync | undefined, scratch: string): void {
-  try { if (copy?.isOpen === true) copy.close(); } catch { /* Removing the directory below is what matters. */ }
-  rmSync(scratch, { recursive: true, force: true });
-}
-
 /** Retry a step SQLite refused with an immediate busy/locked (no busy-handler wait), until the lock wait elapses. */
 function untilUnlocked<T>(step: () => T): T {
   const deadline = Date.now() + SQLITE_BUSY_TIMEOUT_MS;
@@ -197,29 +141,21 @@ function prepareStatements(db: DatabaseSync) {
 export class NodeRecords {
   private readonly db: DatabaseSync;
   private readonly statements: ReturnType<typeof prepareStatements>;
-  private readonly readOnly: boolean;
-  /** The private copy behind a recovery view, removed on close. */
-  private readonly scratch: string | undefined;
-
-  constructor(readonly root: string, options: { readonly readOnly?: boolean } = {}) {
-    let opened: { db: DatabaseSync; scratch?: string } | undefined;
+  constructor(readonly root: string) {
+    let db: DatabaseSync | undefined;
     try {
-      opened = options.readOnly === true ? openReadOnly(root) : { db: openWritable(root) };
-      this.statements = prepareStatements(opened.db);
+      db = openWritable(root);
+      this.statements = prepareStatements(db);
     } catch (error) {
-      if (opened?.scratch !== undefined) discardScratch(opened.db, opened.scratch);
-      else try { opened?.db.close(); } catch { /* Nothing was handed out. */ }
+      try { db?.close(); } catch { /* Nothing was handed out. */ }
       throw isPrologueError(error) ? error : storageFailure(error, "open");
     }
-    this.db = opened.db;
-    this.scratch = opened.scratch;
-    this.readOnly = options.readOnly === true;
+    this.db = db;
   }
 
   get isOpen(): boolean { return this.db.isOpen; }
 
   close(): void {
-    if (this.scratch !== undefined) { discardScratch(this.db, this.scratch); return; }
     try { if (this.db.isOpen) this.db.close(); }
     catch (error) { throw storageFailure(error, "write"); }
   }
@@ -280,7 +216,6 @@ export class NodeRecords {
    */
   transaction<T>(work: (tx: RecordsTransaction) => T): T {
     this.open();
-    if (this.readOnly) throw createPrologueError("STORAGE_UNAVAILABLE", "This recovery view of the Node store is read-only.");
     this.begin();
     const { get, put, remove } = this.statements;
     let result: T;
@@ -311,7 +246,6 @@ export class NodeRecords {
   /** Hold the store's write lock around `work` without writing anything (the key replacement decision). */
   exclusive<T>(work: () => T): T {
     this.open();
-    if (this.readOnly) throw createPrologueError("STORAGE_UNAVAILABLE", "This recovery view of the Node store is read-only.");
     this.begin();
     try { return work(); }
     finally { this.rollback(); }
