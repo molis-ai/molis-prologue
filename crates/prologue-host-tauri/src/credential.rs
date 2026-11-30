@@ -53,9 +53,11 @@ pub fn credential_write(
             ));
         }
 
-        entry.set_password(&encode_secret(1, key)).map_err(|_| {
-            HostError::new("CREDENTIAL_WRITE_FAILED", "Could not store credential.")
-        })?;
+        entry
+            .set_password(&encode_secret(1, &label, key)?)
+            .map_err(|_| {
+                HostError::new("CREDENTIAL_WRITE_FAILED", "Could not store credential.")
+            })?;
         Ok(CredentialSnapshot {
             credential_ref: ExactRef {
                 kind: "credential".to_string(),
@@ -71,21 +73,48 @@ pub fn credential_write(
     result
 }
 
-/// 钥匙串里存的是 `<版本>\n<明文>`。
+/// 钥匙串里存的是 `<版本> <标签 JSON>\n<明文>`。
 ///
 /// 版本必须和秘密**存在一起**：放进程内存里的话重启就没了，而 CAS 替换
-/// 恰恰是在多个进程 / 多次启动之间才有意义。认不出前缀的当第一版。
-fn encode_secret(version: u64, key: &str) -> String {
-    format!("{version}\n{key}")
+/// 恰恰是在多个进程 / 多次启动之间才有意义。标签同理：替换和清除要原样
+/// 交回写入时的标签（和 Node Host 一致），而钥匙串之外没有别处记它。
+/// 标签按 JSON 字符串写，换行被转义，所以首行只会是头。认不出的头当第一版、
+/// 无标签；只有版本的旧头（`<版本>\n<明文>`）读成无标签。
+fn encode_secret(version: u64, label: &str, key: &str) -> Result<String, HostError> {
+    let label = serde_json::to_string(label)
+        .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Label is not storable."))?;
+    Ok(format!("{version} {label}\n{key}"))
 }
 
-fn decode_secret(stored: &str) -> (u64, &str) {
-    match stored.split_once('\n') {
-        Some((v, rest)) => match v.parse::<u64>() {
-            Ok(n) => (n, rest),
-            Err(_) => (1, stored),
+struct Stored<'a> {
+    version: u64,
+    label: String,
+    secret: &'a str,
+}
+
+fn decode_secret(stored: &str) -> Stored<'_> {
+    let unknown = || Stored {
+        version: 1,
+        label: String::new(),
+        secret: stored,
+    };
+    let Some((head, secret)) = stored.split_once('\n') else {
+        return unknown();
+    };
+    let (version, label) = match head.split_once(' ') {
+        Some((version, label)) => match serde_json::from_str::<String>(label) {
+            Ok(label) => (version, label),
+            Err(_) => return unknown(),
         },
-        None => (1, stored),
+        None => (head, String::new()),
+    };
+    match version.parse::<u64>() {
+        Ok(version) => Stored {
+            version,
+            label,
+            secret,
+        },
+        Err(_) => unknown(),
     }
 }
 
@@ -100,7 +129,7 @@ pub(crate) fn read_secret(id: &str) -> Result<String, HostError> {
     let mut stored = entry
         .get_password()
         .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Credential is not available."))?;
-    let secret = decode_secret(&stored).1.to_owned();
+    let secret = decode_secret(&stored).secret.to_owned();
     stored.zeroize();
     Ok(secret)
 }
@@ -109,7 +138,7 @@ pub(crate) fn read_secret(id: &str) -> Result<String, HostError> {
 pub fn current_version(id: &str) -> u64 {
     match keyring::Entry::new(KEYRING_SERVICE, id) {
         Ok(entry) => match entry.get_password() {
-            Ok(stored) => decode_secret(&stored).0,
+            Ok(stored) => decode_secret(&stored).version,
             Err(_) => 0,
         },
         Err(_) => 0,
@@ -138,10 +167,12 @@ pub fn credential_replace(
     let result = (|| {
         let entry = keyring::Entry::new(KEYRING_SERVICE, &credential_ref.id)
             .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Keyring is unavailable."))?;
-        let stored = entry
+        let mut stored = entry
             .get_password()
             .map_err(|_| HostError::new("RUNTIME_OPTIONS_INVALID", "Unknown credential."))?;
-        let (version, _) = decode_secret(&stored);
+        // 只留版本和标签；存储原文里是旧密钥，用完就清。
+        let Stored { version, label, .. } = decode_secret(&stored);
+        stored.zeroize();
         if let Some(expected) = expected_version
             && expected != version
         {
@@ -161,17 +192,19 @@ pub fn credential_replace(
             })?;
             return Ok(CredentialSnapshot {
                 credential_ref: credential_ref.clone(),
-                label: String::new(),
+                label,
                 state: "missing".to_string(),
                 version: next,
             });
         }
-        entry.set_password(&encode_secret(next, key)).map_err(|_| {
-            HostError::new("CREDENTIAL_WRITE_FAILED", "Could not store credential.")
-        })?;
+        entry
+            .set_password(&encode_secret(next, &label, key)?)
+            .map_err(|_| {
+                HostError::new("CREDENTIAL_WRITE_FAILED", "Could not store credential.")
+            })?;
         Ok(CredentialSnapshot {
             credential_ref: credential_ref.clone(),
-            label: String::new(),
+            label,
             state: "ready".to_string(),
             version: next,
         })
@@ -205,5 +238,39 @@ pub fn credential_delete(
             "CREDENTIAL_WRITE_FAILED",
             "Could not destroy the key material.",
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{decode_secret, encode_secret};
+
+    /// 不碰钥匙串也要证明：标签读得回来，且不会和明文串位。
+    #[test]
+    fn the_stored_header_round_trips_the_label_without_touching_the_secret() {
+        let stored = encode_secret(4, "a \"key\"\nwith lines", "sk-x\ny z").expect("encode");
+        let read = decode_secret(&stored);
+        assert_eq!(read.version, 4);
+        assert_eq!(read.label, "a \"key\"\nwith lines");
+        assert_eq!(read.secret, "sk-x\ny z");
+    }
+
+    #[test]
+    fn a_version_only_header_reads_as_unlabelled_and_an_unknown_one_as_the_first_version() {
+        let old = decode_secret("3\nsk-old");
+        assert_eq!(
+            (old.version, old.label.as_str(), old.secret),
+            (3, "", "sk-old")
+        );
+        let bare = decode_secret("sk-bare");
+        assert_eq!(
+            (bare.version, bare.label.as_str(), bare.secret),
+            (1, "", "sk-bare")
+        );
+        let odd = decode_secret("x y\nsk-odd");
+        assert_eq!(
+            (odd.version, odd.label.as_str(), odd.secret),
+            (1, "", "x y\nsk-odd")
+        );
     }
 }
