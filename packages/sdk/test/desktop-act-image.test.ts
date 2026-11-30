@@ -23,6 +23,9 @@ const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 const TEXTEDIT = "com.apple.TextEdit";
 const ALLOW: readonly PolicyRule[] = [{ source: "user", effect: "allow", match: { what: "surface" } }];
 const PNG = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4]);
+const JPEG = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70, 0, 1]);
+const WEBP = Uint8Array.from([...new TextEncoder().encode("RIFF"), 4, 0, 0, 0, ...new TextEncoder().encode("WEBPVP8 ")]);
+const GIF = Uint8Array.from([...new TextEncoder().encode("GIF89a"), 1, 0, 1, 0]);
 
 const failure = (go: () => Promise<unknown>): Promise<PrologueError> =>
   go().then(
@@ -302,6 +305,46 @@ describe("树不够时的一张窗口图", () => {
     expect(plainSecond).not.toContain("PROLOGUE-ATTACHMENT-");
     expect(plainSecond).not.toContain('"type":"image"');
     await plain.runtime.shutdown();
+  });
+
+  it.each([
+    ["JPEG", JPEG, "image/jpeg"],
+    ["WebP", WEBP, "image/webp"],
+  ] as const)("%s 窗口图照样发：下一轮请求里的图片字段带上它自己的类型", async (_label, bytes, mediaType) => {
+    const pictured = await agentRun(bytes, { do: "pointer", node: "ax-7" });
+    expect(pictured.events.at(-1)?.type).toBe("completed");
+    const second = pictured.probe.bodies?.[1] ?? "";
+    expect(second.match(/PROLOGUE-ATTACHMENT-[A-Za-z0-9]+-\d+-END/g) ?? []).toHaveLength(1);
+    expect(second).toContain(`"media_type":"${mediaType}"`);
+    expect(second).not.toContain('"media_type":"image/png"');
+    await pictured.runtime.shutdown();
+  });
+
+  it("OpenAI 线上同样按图的类型写 data URL", () => {
+    const transcript: readonly WireMessage[] = [
+      { kind: "assistant-tools", text: "", calls: [{ id: "t1", name: "surface-act", input: { do: "pointer" } }] },
+      { kind: "tool-result", callId: "t1", name: "surface-act", text: "completed", image: { placeholder: "P-0-END", mediaType: "image/jpeg" } },
+    ];
+    const raw = JSON.stringify(decode(buildOpenAICompatibleBody({ model: "m", messages: [], transcript })));
+    expect(raw).toContain("data:image/jpeg;base64,P-0-END");
+  });
+
+  it.each([
+    ["认不出的类型（GIF）", GIF, "not a PNG, JPEG or WebP image"],
+    ["超过单图上限", Uint8Array.from([...PNG, ...new Uint8Array(4_000_000)]), "over the 4000000-byte limit for one picture"],
+  ] as const)("%s：这一轮不停，只发字，模型和事件账都看得见图没发、为什么", async (_label, bytes, why) => {
+    const run = await agentRun(bytes, { do: "pointer", node: "ax-7" });
+    expect(run.events.at(-1)?.type).toBe("completed");
+    const result = run.events.find((event) => event.type === "tool-result") as Extract<ModelEvent, { type: "tool-result" }>;
+    expect(result.outcome).toBe("returned");
+    expect(result.text).toMatch(/^\(window picture not sent: /);
+    expect(result.text).toContain(why);
+    expect(result.text).toContain("this step returns text only");
+    const second = run.probe.bodies?.[1] ?? "";
+    expect(second).toContain("window picture not sent");
+    expect(second).not.toContain("PROLOGUE-ATTACHMENT-");
+    expect(second).not.toContain('"type":"image"');
+    await run.runtime.shutdown();
   });
 
   it("Host 在派出时把占位串换成这一张图，而且只换一次", async () => {

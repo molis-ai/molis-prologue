@@ -32,7 +32,7 @@ import {
 import { DEFAULT_SOURCE_LIMITS, type SourceLimits } from "../../source/core/index.js";
 import { DEFAULT_MAX_SKILL_BODY_CHARS } from "../../skill/core/index.js";
 import { DEFAULT_BRANCH_SUMMARY_CHARS, DEFAULT_ENTRY_LIMITS, DEFAULT_INPUT_QUEUE_LIMITS, DEFAULT_OBJECTIVE_LIMITS } from "../../session/core/index.js";
-import { DEFAULT_QUICK_TOOL_TIMEOUT_MS, DEFAULT_SURFACE_TOOL_LIMITS, DEFAULT_TOOL_LIMITS, type SurfaceToolLimits } from "../../tool/core/index.js";
+import { DEFAULT_QUICK_TOOL_TIMEOUT_MS, DEFAULT_SURFACE_TOOL_LIMITS, DEFAULT_TOOL_LIMITS, toolPoolWidth, type SurfaceToolLimits } from "../../tool/core/index.js";
 import type { ModelParamDefaults, ModelProtocol, ReasoningEffort, SelectAdapter } from "../../model/core/index.js";
 import { createPrologueError } from "../../kernel/core/index.js";
 import { freezeReferenceKinds, isPendingQuestionType, PENDING_QUESTION_TYPES, type PendingQuestionType } from "../../effect-policy/core/index.js";
@@ -95,8 +95,16 @@ export interface ModuleConfig {
      * 记一条开发期诊断（`tool-timeout-clamped`）。
      */
     quickTimeoutMs?: number;
-    /** 一次工具观察回灌多少。看构建日志要 500 行，问一句 50 行就够。 */
+    /**
+     * 一次工具观察回灌多少。看构建日志要 500 行，问一句 50 行就够。超了留开头一半、结尾一半，中间一行省略说明，
+     * 全文进资源。
+     */
     observation?: Readonly<{ maxLines?: number; maxBytes?: number }>;
+    /**
+     * 同一轮里只读且幂等的工具调用最多几个同时飞（默认 `DEFAULT_TOOL_LIMITS.maxParallel`，4）。别的调用一律独占、
+     * 按原序。设 1 就是逐个跑。小于 1 或不是数按 1，记一条开发期诊断（`tool-timeout-clamped`）。
+     */
+    maxParallel?: number;
     /** 超过这个数就把闭集外的工具**只报名字**，形状等模型来取。 */
     deferToolSchemasBeyond?: number;
     /**
@@ -251,6 +259,11 @@ export interface ResolvedConfig {
     maxTimeoutMs: number;
     quickTimeoutMs: number;
     observation: Readonly<{ maxLines: number; maxBytes: number }>;
+    /**
+     * 同时在飞的只读且幂等调用最多几个。`resolveModuleConfig` 总会填上；自己拼一份不带它的配置时按
+     * `DEFAULT_TOOL_LIMITS.maxParallel` 算。
+     */
+    maxParallel?: number;
     /** 普通提问的存活时间。开跑冻结。`undefined` = 不设倒计时。 */
     inputWaitTtlMs: number | undefined;
     /** `ask-user` 能问的题型。`undefined` = App 没声明，用原来的参数。 */
@@ -365,6 +378,8 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
     maxTimeoutMs: DEFAULT_TOOL_LIMITS.maxTimeoutMs,
     quickTimeoutMs: DEFAULT_QUICK_TOOL_TIMEOUT_MS,
     observation: Object.freeze({ maxLines: 200, maxBytes: 32 * 1024 }),
+    // 归 `tool`：池宽只认 `DEFAULT_TOOL_LIMITS`。
+    maxParallel: DEFAULT_TOOL_LIMITS.maxParallel,
     // 默认不延后。见上面那段。
     deferToolSchemasBeyond: undefined,
     inputWaitTtlMs: undefined,
@@ -464,6 +479,7 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
       tool: Object.freeze({
         ...resolved.tool,
         ...toolTimeouts(resolved.tool, layer.tool),
+        maxParallel: layer.tool?.maxParallel === undefined ? resolved.tool.maxParallel ?? DEFAULT_TOOL_LIMITS.maxParallel : toolPoolWidth(layer.tool.maxParallel).width,
         ...strip({ deferToolSchemasBeyond: layer.tool?.deferToolSchemasBeyond }),
         inputWaitTtlMs: waitTtl(layer.tool?.inputWaitTtlMs, resolved.tool.inputWaitTtlMs),
         askUserQuestionTypes: questionTypes(layer.tool?.askUserQuestionTypes) ?? resolved.tool.askUserQuestionTypes,

@@ -244,7 +244,7 @@ export type PrologueErrorCode =
   | "CODE_MODE_INVALID"
   /** 脚本点了这次 Run 不开放的工具。**整段拒绝,零执行。** */
   | "CODE_MODE_TOOL_NOT_ALLOWED"
-  /** 交回去的那份太大。**走资源引用**，不截断。 */
+  /** 不再产生：结果过长现在头尾截断、照样成功（`CodeRun.resultTruncated`，113-7 `T-05`）。留着只为不改公开联合类型。 */
   | "CODE_MODE_RESULT_TOO_LARGE"
   | "SUBAGENT_NOT_FOUND"
   | "SUBAGENT_NOT_RUNNING"
@@ -421,6 +421,7 @@ export type PrologueErrorCode =
   | "CONTEXT_IGNORE_INVALID"
   | "CONTEXT_SOURCE_MISSING"
   | "TOOL_OBSERVATION_LATE"
+  /** 不再产生：超过池宽的调用分批跑完（113-7 `T-04`）。留着只为不改公开联合类型。 */
   | "TOOL_PARALLEL_LIMIT"
   /** A session already runs as many background commands as it may. */
   | "BACKGROUND_LIMIT"

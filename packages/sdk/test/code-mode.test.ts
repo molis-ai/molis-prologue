@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRuntime, type ModelEvent } from "../src/index.js";
-import { createMemoryHost } from "../src/testing/api/index.js";
+import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 import {
   DEFAULT_CODE_LIMITS,
   prepareCodeScript,
@@ -385,19 +385,20 @@ describe("有界", () => {
     expect(trace.seen.length).toBeLessThan(5);
   });
 
-  it("**交回去的那份太大 → 走资源引用,不截断**", async () => {
-    // 截断的看起来和完整的一样。
-    const error = await failure(() =>
-      runCodeScript({
-        script: { steps: [{ id: "one", call: "read", args: {} }] },
-        allowed: ["read"],
-        run: async () => "x".repeat(100),
-        now: clock(),
-        limits: { ...DEFAULT_CODE_LIMITS, maxResultChars: 10 },
-      }),
-    );
-    expect(error.code).toBe("CODE_MODE_RESULT_TOO_LARGE");
-    expect(error.message).toContain("resource reference");
+  it("**交回去的那份太大 → 头尾截断、照样成功，回执一条不少**", async () => {
+    // 抛错的话前面那几次真副作用的回执跟着丢掉，模型会照着「失败了」重做一遍。
+    const done = await runCodeScript({
+      script: { steps: [{ id: "one", call: "read", args: {} }, { id: "two", call: "read", args: {} }] },
+      allowed: ["read"],
+      run: async () => `${"a".repeat(50)}${"z".repeat(50)}`,
+      now: clock(),
+      limits: { ...DEFAULT_CODE_LIMITS, maxResultChars: 10 },
+    });
+    expect(done.state).toBe("succeeded");
+    expect(done.resultTruncated).toBe(true);
+    expect(done.calls.map((one) => [one.stepId, one.state])).toEqual([["one", "succeeded"], ["two", "succeeded"]]);
+    // 开头五个、省略说明、结尾五个：截过的看得出是截过的。
+    expect(done.result).toBe("aaaaa\n…(0 lines, 90 characters omitted)…\nzzzzz");
   });
 });
 
@@ -848,4 +849,66 @@ describe("内层一步在等人时，外层与 Run 的停止都管得住它", ()
     const { onDisk } = await waitThenAnswer("after-stop");
     expect(onDisk).toBeUndefined();
   }, 40_000);
+});
+
+describe("脚本结果过长（113-7 `T-05`）", () => {
+  it("**不抛错：照样成功，回执全留；进模型上下文的那一份仍是截过的，全文在资源里**", async () => {
+    const big = "R".repeat(60_000);
+    const probe: MemoryHostPrepareProbe = {};
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost({
+        script: {
+          turns: [
+            calls("run-script", {
+              steps: [{ id: "one", call: "read", args: { path: { literal: "a.ts" } } }, { id: "two", call: "read", args: { path: { literal: "b.ts" } } }],
+              result: { literal: big },
+            }),
+            says("收工"),
+          ],
+        },
+        files: { "a.ts": "一 TODO\n", "b.ts": "二\n" },
+      } as never, probe),
+      preset: "local-agent",
+      network: { model: true },
+      posture: { sandbox: "workspace-write" },
+      rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
+    });
+    const grant = await runtime.workspace.authorize({ path: "/project" });
+    const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+    const seen: ModelEvent[] = [];
+    const { run: started } = await runtime.startAgentRun({
+      session: await runtime.sessions.create(),
+      rootRef: grant.ref,
+      start: { protocol: "openai-compatible", endpoint: "https://api.example.com/v1/chat/completions", model: "m", credentialRef: cred.ref, messages: [{ role: "user", text: "跑脚本" }] },
+      agent: { idempotencyKey: `cm-big-${Math.random()}`.replace(".", "-"), mode: "build" },
+    });
+    await new Promise<void>((resolve) => {
+      started.subscribe((event) => {
+        seen.push(event);
+        if (["completed", "failed", "cancelled"].includes(event.type)) resolve();
+      });
+    });
+    expect(seen.at(-1)?.type).toBe("completed");
+    const result = seen.find((one): one is Extract<ModelEvent, { type: "tool-result" }> => one.type === "tool-result")!;
+    expect(result.outcome).toBe("returned");
+    expect(result.truncated).toBe(true);
+    // 开头是两条回执，结尾是结果的末尾和资源引用。
+    expect(result.text).toMatch(/^one \(read\): .*一 TODO/s);
+    expect(result.text).toContain("two (read): ");
+    expect(result.text).toMatch(/R\n…\(truncated; full output is in resource [^)]+\)$/);
+    expect(result.text).not.toContain("CODE_MODE_RESULT_TOO_LARGE");
+    expect(Buffer.byteLength(result.text)).toBeLessThanOrEqual(32 * 1024 + 512);
+    // 全文：回执一条不少，结果是代码模式那一层截过的（头尾各一半，中间说省了多少）。
+    const full = new TextDecoder().decode(runtime.resources.read(result.resourceRef!, 0).bytes);
+    expect(full).toContain("one (read): ");
+    expect(full).toContain("two (read): ");
+    expect(full).toContain(`result: ${"R".repeat(16_384)}\n…(0 lines, ${String(60_000 - 32_768)} characters omitted)…\n${"R".repeat(16_384)}`);
+    // 下一次模型请求里，这一条工具结果只有截过的那一份，没有整段结果（模型自己那条调用的参数照原样在）。
+    const next = JSON.parse(probe.bodies?.[1] ?? "{}") as { messages: { role: string; content: unknown }[] };
+    const toolMessage = JSON.stringify(next.messages.filter((one) => one.role === "tool").map((one) => one.content));
+    expect(toolMessage).toContain("two (read)");
+    expect(toolMessage.length).toBeLessThan(32 * 1024 + 2048);
+    await runtime.shutdown();
+  }, 20_000);
 });

@@ -123,32 +123,36 @@ describe("兄弟取消", () => {
     expect(observed[1]?.text).toContain("b did fine");
   });
 
-  it("后面几波一个都不发，但给占位说明", async () => {
+  it("一条失败不连坐：同一把锁的写按原序一个个跑完，各自交回自己的结果", async () => {
     const runtime = await ready();
     const invoker = runtime.createToolInvoker();
     const ran: string[] = [];
+    let flying = 0;
+    let most = 0;
     const observed = await invoker.invokeAll({
-      // 三个写同一个文件 → 三波。第一波挂了，后两波不该发。
+      // 三个写同一个文件：写是屏障，独占、按原序；第一个挂了，后两个照跑。
       requests: [
-        ask("writer", { path: "same" }),
-        ask("writer", { path: "same" }),
-        ask("writer", { path: "same" }),
+        ask("writer", { path: "same", n: 1 }),
+        ask("writer", { path: "same", n: 2 }),
+        ask("writer", { path: "same", n: 3 }),
       ],
       run: async ({ args }) => {
-        ran.push(String(args.path));
-        throw new Error("first wave failed");
+        flying += 1;
+        most = Math.max(most, flying);
+        ran.push(String(args.n));
+        await new Promise((resolve) => setTimeout(resolve, 2));
+        flying -= 1;
+        if (args.n === 1) throw new Error("first one failed");
+        return `wrote ${String(args.n)}`;
       },
       recheck: () => true,
       now: await runtime.readClock(),
     });
-    // **只跑了一次。**
-    expect(ran).toHaveLength(1);
-    expect(observed).toHaveLength(3);
-    expect(observed[0]?.text).toContain("first wave failed");
-    // 后两个有话说——不然续跑会对着两个悬空的工具请求说话。
-    expect(observed[1]?.text).toContain("TOOL_NOT_DISPATCHED");
-    expect(observed[2]?.text).toContain("TOOL_NOT_DISPATCHED");
-    expect(observed[1]?.text).toContain("Nothing ran");
+    expect(ran).toEqual(["1", "2", "3"]);
+    // 写从不并排飞：同一把锁的两笔写不会一起落盘。
+    expect(most).toBe(1);
+    expect(observed.map((one) => one.text)).toEqual([expect.stringContaining("first one failed"), "wrote 2", "wrote 3"]);
+    expect(observed.some((one) => one.text.includes("TOOL_NOT_DISPATCHED"))).toBe(false);
   });
 
   it("占位观察仍然是不可信数据", async () => {

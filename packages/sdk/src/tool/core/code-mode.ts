@@ -1,4 +1,5 @@
 import { createPrologueError } from "../../kernel/core/index.js";
+import { clipHeadTail } from "./head-tail.js";
 
 /**
  * 在一个**有界解释器**里跑一小段编排脚本。
@@ -56,7 +57,7 @@ export interface CodeLimits {
   readonly maxCalls: number;
   /** 墙钟。 */
   readonly maxMs: number;
-  /** 交回去的那份最多多少字。超了进资源引用。 */
+  /** 交回去的那份最多多少字。超了留开头一半、结尾一半，中间一行省略说明（`resultTruncated`）。 */
   readonly maxResultChars: number;
   /** 嵌套多深。**没有底的嵌套是另一种循环。** */
   readonly maxDepth: number;
@@ -85,6 +86,11 @@ export interface CodeRun {
   /** 停在哪一步。全部跑完时没有。 */
   readonly stoppedAt?: string;
   readonly why?: string;
+  /**
+   * 交回去的那份超过 `maxResultChars`，`result` 是截过的字（头 + 尾，中间一行省略说明）。没截过就没有这一项。
+   * 截过照样是 `succeeded`：前面的调用都真的发生过、回执一条不少，模型不该因为结果太长就当失败重做。
+   */
+  readonly resultTruncated?: boolean;
 }
 
 /** 脚本里点名了哪些工具。**求交靠它。** */
@@ -337,15 +343,18 @@ export async function runCodeScript(input: {
       ? last
       : resolve(input.script.result, results, undefined, "result");
   const text = typeof value === "string" ? value : JSON.stringify(value ?? null);
-  if (text.length > limits.maxResultChars) {
-    /*
-     * **超限进资源引用**，由调用方接。这一册不认识资源库，所以它
-     * 报出来而不是自己截断——截断的看起来和完整的一样。
-     */
-    throw createPrologueError(
-      "CODE_MODE_RESULT_TOO_LARGE",
-      `That script returned ${text.length} characters; anything over ${limits.maxResultChars} has to go through a resource reference.`,
-    );
+  /*
+   * **超限截字，不抛错。** 抛错的话前面那几次真副作用的回执跟着丢掉，模型看到「脚本失败了」会照着重做一遍。
+   * 截过就明说（省略那一行 + `resultTruncated`）：截过的看起来不能和完整的一样。
+   */
+  const clip = clipHeadTail(text, { maxLines: Number.POSITIVE_INFINITY, maxUnits: limits.maxResultChars, unit: "chars" });
+  if (clip !== undefined) {
+    return Object.freeze({
+      state: "succeeded" as const,
+      calls: Object.freeze(calls),
+      result: [...(clip.head === "" ? [] : [clip.head]), clip.omission, ...(clip.tail === "" ? [] : [clip.tail])].join("\n"),
+      resultTruncated: true,
+    });
   }
   return Object.freeze({ state: "succeeded" as const, calls: Object.freeze(calls), result: value });
 }
