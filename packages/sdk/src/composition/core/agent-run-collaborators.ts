@@ -71,6 +71,7 @@ export function wireRunCollaborators(
     | "boards"
     | "delivery"
     | "buildInvoker" | "sessionPacks" | "sessionDynamicTools" | "runtimeToolRunner"
+    | "runPermissions"
   >,
   launch: Pick<
     AgentLaunch,
@@ -339,6 +340,9 @@ export function wireRunCollaborators(
         now: async () => (await scope.runtime.readClock()).wallTimeMs,
       },
       parentCharacter: () => (isDefaultExecutor(runCells.character) ? undefined : runCells.character.ref),
+      ...(scope.runPermissions === undefined
+        ? {}
+        : { childIdentity: (child: { readonly kind: "subagent" | "fork"; readonly session: string }) => scope.runPermissions!.childIdentity(runCells.currentRunId, child) }),
     });
   };
 

@@ -42,6 +42,19 @@ export {
 } from "./rules.js";
 export { assertScope, DESKTOP_NO_APP_SCOPE } from "./surface-scope.js";
 export {
+  type PermissionAnswer,
+  type PermissionCandidate,
+  type PermissionCheck,
+  type PermissionCoverage,
+  type PermissionGrant,
+  type PermissionIdentity,
+  type PermissionIssue,
+  type PermissionPort,
+  type PermissionRevocation,
+  type PermissionTarget,
+  type PermissionWiring,
+} from "./permission-port.js";
+export {
   createPendingLedger,
   type ApprovalAnswer,
   type ApprovalReply,
