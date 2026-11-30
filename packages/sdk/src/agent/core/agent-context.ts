@@ -1,4 +1,4 @@
-import { createPrologueError, isPrologueError, type ClockReading } from "../../kernel/core/index.js";
+import { isPrologueError, type ClockReading } from "../../kernel/core/index.js";
 
 /** Context assembly slice needed from module configuration. */
 export interface AgentContextConfig {
@@ -95,7 +95,9 @@ export interface AgentContextOptions {
   readonly compactAboveTokens?: number;
   /**
    * An early compaction that fails does not end the run while what it has still fits the window: the run goes on with
-   * it and tries again once another `compactAboveTokens` has come in. Off by default: a failed compaction ends the run.
+   * it (the `compaction-failed` event is still emitted) and tries again once another `compactAboveTokens` has come in.
+   * On by default (113-7 `D-46`); `false` makes a failed early compaction end the run. A history that no longer fits
+   * the window fails either way.
    */
   readonly continueWhenCompactionFails?: boolean;
   /**
@@ -113,18 +115,17 @@ function toMessageContextItems(
     ...(dynamicInstructions ?? []).map((entry) =>
       contextItem({ source: "developer", origin: entry.origin, text: entry.text, zone: "dynamic", required: true }),
     ),
-    ...messages.map((message) => {
-      if (message.role !== "system" && message.zone !== undefined) {
-        throw createPrologueError("MODEL_REQUEST_INVALID", `Message zone is only valid on system messages, not "${message.role}".`);
-      }
-      return contextItem({
+    // `zone` only means something on a system message; on the caller's own `user` / `assistant` text it is ignored
+    // (113-7 `A-11`), so it can never lift that text into a system block.
+    ...messages.map((message) =>
+      contextItem({
         source: message.role === "system" ? "developer" : "user",
         origin: message.role === "system" ? (message.zone === "dynamic" ? "system:dynamic" : "system") : "user",
         text: message.text,
         ...(message.role === "system" && message.zone !== undefined ? { zone: message.zone } : {}),
         required: true,
-      });
-    }),
+      }),
+    ),
   ];
 }
 

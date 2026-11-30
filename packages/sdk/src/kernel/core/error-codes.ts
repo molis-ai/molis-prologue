@@ -66,8 +66,8 @@ export type PrologueErrorCode =
    * 一条护栏没能跑完（现在只有超时这一种）。
    *
    * **它到不了调用方手里。** 构造出来是给 `Promise.race` 当拒因，
-   * 紧接着就被同一个 `try` 接住，转成 `railFailed: true` 的 `tripped`
-   * 事件——App 看到的是那条事件，不是这个码。留着它是因为那句
+   * 紧接着就被同一个 `try` 接住，和护栏抛错一样按 `guardrailOnError` 走：默认转成
+   * `railFailed: true` 的 `tripped` 事件，`allow` 时跳过这一条——App 看到的是那条事件，不是这个码。留着它是因为那句
    * `safeMessage` 会跟着事件走。
    */
   | "GUARDRAIL_FAILED"
