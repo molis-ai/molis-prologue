@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { createMemoryHost } from "../src/testing/api/index.js";
 import {
+  createRuntime,
   createSourceRegistry,
   DEFAULT_EXTRACT_LIMITS,
   extractFromSource,
@@ -209,43 +211,157 @@ describe("抽不到就是抽不到", () => {
 });
 
 describe("有界", () => {
-  it("**抽出来超界就失败,不截断**", async () => {
-    // 截断的话，一句被切掉后半截的答案读起来仍然像一句完整的答案。
+  it("**PL-33：抽出来超界就截到上限、标 truncated**，不把花了钱的答案整份扔掉", async () => {
     const { registry, citation } = await ready();
-    const error = await failure(() =>
-      extractFromSource({
-        registry,
-        citation,
-        prompt: "x",
-        extract: tracker("x".repeat(DEFAULT_EXTRACT_LIMITS.maxChars + 1)).extract,
-        noteUsage: () => undefined,
-      }),
-    );
-    expect(error.code).toBe("SOURCE_EXTRACT_FAILED");
-    expect(error.message).toContain("the limit is");
+    const result = await extractFromSource({
+      registry,
+      citation,
+      prompt: "x",
+      extract: tracker("x".repeat(DEFAULT_EXTRACT_LIMITS.maxChars + 1)).extract,
+      noteUsage: () => undefined,
+    });
+    expect(result.text).toHaveLength(DEFAULT_EXTRACT_LIMITS.maxChars);
+    expect(result.truncated).toBe(true);
+    // 没超的不带这个标。
+    const fine = await extractFromSource({ registry, citation, prompt: "x", extract: tracker("Node 20").extract, noteUsage: () => undefined });
+    expect(fine.truncated).toBeUndefined();
   });
 
-  it("**原文超界也失败,不截一半喂过去**", async () => {
+  it("**PL-33：原文超过一次的窗口就按块分段抽**，不截一半、不整份拒；每段各记一次账", async () => {
     /*
      * 截一半抽出来的东西和整页抽的长得一模一样，而答案可能就在被
-     * 切掉的后半截——那时它会「抽不到」，人却以为这一页里真的没有。
+     * 切掉的后半截——分段抽，每一段都看得到。
      */
     const { registry, citation } = await ready();
-    const trace = tracker("x");
+    const sent: string[] = [];
+    const noted: UsageReceipt[] = [];
+    const result = await extractFromSource({
+      registry,
+      citation,
+      prompt: "最低 Node 版本",
+      extract: async ({ text }) => {
+        sent.push(text);
+        return { text: text.includes("Node 20") ? "Node 20" : "", usage: SPENT };
+      },
+      noteUsage: (receipt) => noted.push(receipt),
+      limits: { maxChars: 100, maxSourceChars: 400 },
+    });
+    // 三块约 350、13、350 字：按块边界装成两段（350+13 一段，350 一段），每段都不超窗口。
+    expect(sent).toHaveLength(2);
+    expect(sent.every((one) => one.length <= 400)).toBe(true);
+    expect(sent[0]).toContain("最低需要 Node 20");
+    expect(sent[1]).toContain("别的都无所谓");
+    // 空答案的那一段不拼进去。
+    expect(result.text).toBe("Node 20");
+    expect(noted).toHaveLength(2);
+    expect(result.usage.input).toEqual({ source: "reported", tokens: 1800 });
+    expect(result.usage.cost).toEqual({ source: "reported", amount: 0.004, currency: "USD" });
+  });
+
+  it("**PL-33：只点后面那一块也取得到**（以前按块数取最前面那几块，点后面的一块都筛不出来）", async () => {
+    const { registry, citation } = await ready();
+    const seen: string[] = [];
+    const result = await extractFromSource({
+      registry,
+      citation: { ...citation, chunkIds: [citation.chunkIds[1]!] },
+      prompt: "最低 Node 版本",
+      extract: async ({ text }) => {
+        seen.push(text);
+        return { text: "Node 20", usage: SPENT };
+      },
+      noteUsage: () => undefined,
+    });
+    expect(seen).toEqual(["最低需要 Node 20。"]);
+    expect(result.text).toBe("Node 20");
+  });
+
+  it("**分段抽时中途取消**：还没发的那几段不发", async () => {
+    const { registry, citation } = await ready();
+    let calls = 0;
     const error = await failure(() =>
       extractFromSource({
         registry,
         citation,
         prompt: "x",
-        extract: trace.extract,
+        extract: async () => {
+          calls += 1;
+          return { text: "", usage: SPENT };
+        },
         noteUsage: () => undefined,
-        limits: { maxChars: 100, maxSourceChars: 50 },
+        limits: { maxChars: 100, maxSourceChars: 400 },
+        cancelled: () => calls >= 1,
       }),
     );
     expect(error.code).toBe("SOURCE_EXTRACT_FAILED");
-    expect(error.message).toContain("nothing partial is sent");
-    // **一次模型调用都没发**。
-    expect(trace.calls).toEqual([]);
+    expect(calls).toBe(1);
+  });
+
+  it("**C-09：分段抽到一半源被清掉，后面的段一个字都不再发**", async () => {
+    const { registry, citation, ref } = await ready();
+    let calls = 0;
+    const error = await failure(() =>
+      extractFromSource({
+        registry,
+        citation,
+        prompt: "x",
+        extract: async () => {
+          calls += 1;
+          // 第一段在飞的时候，人把这个源删了。
+          if (calls === 1) await registry.purge(ref);
+          return { text: "", usage: SPENT };
+        },
+        noteUsage: () => undefined,
+        limits: { maxChars: 100, maxSourceChars: 200 },
+      }),
+    );
+    expect(error.code).toBe("SOURCE_REVISION_REVOKED");
+    expect(calls).toBe(1);
+  });
+
+  it("**预算在第一段之后耗尽：第二段不发、报预算错，已花的照样记账**", async () => {
+    const runtime = await createRuntime({
+      app: { appId: "prologue.harness", appVersion: "0.1.0" },
+      host: createMemoryHost(),
+      config: { model: { tokenBudget: 900 } },
+      extractor: async () => ({ text: "", usage: SPENT }),
+    });
+    const source = runtime.sources.register({ id: "docs", kind: "web-page", label: "the page" });
+    const receipt = await ingest({
+      registry: runtime.sources,
+      ref: source.ref,
+      items: [{ origin: "https://example.com/readme", read: async () => PAGE }],
+    });
+    const error = await failure(() =>
+      runtime.extractFromSource({
+        citation: { sourceRef: source.ref, revision: receipt.build.revision, chunkIds: receipt.build.chunks.map((one) => one.id) },
+        prompt: "最低 Node 版本",
+        limits: { maxChars: 100, maxSourceChars: 400 },
+      }),
+    );
+    expect(error.code).toBe("MODEL_BUDGET_EXCEEDED");
+    // 第一段那一次真的花了：930 个 token 记在账上，第二段没发。
+    expect(runtime.usage.spentTokens).toBe(930);
+    expect(runtime.usage.unknownCalls).toBe(0);
+    await runtime.shutdown();
+  });
+
+  it("**硬切不劈开一个字**：切口落在代理对中间时往前让一位", async () => {
+    const emoji = "😀".repeat(5);
+    const { registry, citation } = await ready(emoji);
+    const sent: string[] = [];
+    await extractFromSource({
+      registry,
+      citation,
+      prompt: "x",
+      extract: async ({ text }) => {
+        sent.push(text);
+        return { text: "y", usage: SPENT };
+      },
+      noteUsage: () => undefined,
+      limits: { maxChars: 100, maxSourceChars: 3 },
+    });
+    expect(sent.join("")).toBe(emoji);
+    expect(sent.every((one) => !/[\uD800-\uDBFF]$/.test(one) && !/^[\uDC00-\uDFFF]/.test(one))).toBe(true);
   });
 
   it("**没有提示就不是「按提示抽取」**", async () => {

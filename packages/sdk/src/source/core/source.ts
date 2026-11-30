@@ -35,14 +35,19 @@ export interface Chunk {
   readonly origin: string;
 }
 
-/** 一次索引构建。**全部成功才切就绪指针。** */
+/** 一次索引构建。**有一块好的就切就绪指针。** */
 export interface IndexBuild {
   readonly sourceRef: ExactRef<"source">;
   readonly revision: number;
   readonly chunks: readonly Chunk[];
-  /** 坏块。**隔离，不拖垮整源。** */
+  /** 坏块。**隔离，不拖垮整源**：其余好块照样进这一版、照样就绪。 */
   readonly quarantined: readonly { readonly id: string; readonly why: string }[];
   readonly ready: boolean;
+  /**
+   * 这一版**没装下全部内容**：块数到了 `maxChunks`，后面的没进来；或者网页长过这次抓取读的上限，
+   * 只索引了前面那一截。搜不到的东西可能就在没进来的那部分里。装全了时不出现。
+   */
+  readonly truncated?: boolean;
 }
 
 export interface SearchHit {
@@ -84,8 +89,9 @@ export interface SourceRegistry {
   /**
    * 建一版索引。
    *
-   * **全部成功才切就绪指针。** 建到一半失败时搜索仍打到旧的就绪版本；
-   * 取消的半成品**不是就绪**。
+   * **有一块好的就切就绪指针。** 坏块隔离、记进 `quarantined`，不拖住其余好块；一块好的都没有
+   * 时不切，搜索仍打到旧的就绪版本。块数超过 `maxChunks` 时只收前面那么多、标 `truncated`。
+   * 取消的半成品**不是就绪**（它根本不建版本，见摄入）。
    */
   build(input: {
     readonly ref: ExactRef<"source">;
@@ -94,7 +100,12 @@ export interface SourceRegistry {
   }): IndexBuild;
   /** 取消一次构建。**半成品不得标为就绪。** */
   abandon(ref: ExactRef<"source">, revision: number): void;
-  /** 在**就绪版本**上搜。没有就绪版本就明确失败。 */
+  /**
+   * 在**就绪版本**上搜。没有就绪版本就明确失败。
+   *
+   * 查询按空白分成几个词，一块里出现的词越多分越高，按分排序（同分保持块的原顺序）。
+   * 空查询命中全部块。`limit` 缺省 10；不是正整数的按 1 起、取整，`Infinity` 即全部。
+   */
   search(input: {
     readonly ref: ExactRef<"source">;
     readonly query: string;
@@ -122,10 +133,10 @@ export interface SourceRegistry {
     readonly ref: ExactRef<"source">;
   }): readonly SourceCitation[];
   /**
-   * 真删。**先撤，再按密钥作废。**
+   * 真删。**先撤，再按密钥作废**——没撤过的这里顺手先撤，调用方不用先调 `revoke`。
    *
-   * 撤过的才删得掉：一个还在被搜、被引的源突然消失，正在用它的那一
-   * 次会拿到一个说不清的失败。所以顺序是「先让它引不了，再清掉」。
+   * 顺序仍是「先让它引不了，再清掉」：撤的那一刻起搜索和引用都失败（`SOURCE_REVISION_REVOKED`
+   * 在出网前），之后才清块。
    */
   purge(ref: ExactRef<"source">): Promise<void>;
   /**
@@ -150,6 +161,30 @@ interface Held {
   readyRevision: number | undefined;
   nextRevision: number;
   revoked: boolean;
+}
+
+/**
+ * 一块对一句查询的分。查询按空白分成几个词，分数是这块里出现了几成的词（0 到 1）；
+ * 空查询给每一块 1 分。整句原样连着出现的，词都在，自然是满分。
+ */
+function scoreOf(text: string, query: string): number {
+  const terms = [...new Set(query.toLowerCase().split(/\s+/).filter((one) => one.length > 0))];
+  if (terms.length === 0) {
+    return 1;
+  }
+  const haystack = text.toLowerCase();
+  return terms.filter((term) => haystack.includes(term)).length / terms.length;
+}
+
+/**
+ * 一页几条。**夹紧，不拒**：缺省 10；不是数的按缺省；小于 1 的按 1（给 0 会回一页空的、
+ * 游标原地不动，调用方翻页就转不出去）；小数取整；`Infinity` 即全部。
+ */
+function pageSize(limit: number | undefined): number {
+  if (limit === undefined || Number.isNaN(limit)) {
+    return 10;
+  }
+  return limit === Number.POSITIVE_INFINITY ? limit : Math.max(1, Math.floor(limit));
 }
 
 export function createSourceRegistry(
@@ -219,12 +254,7 @@ export function createSourceRegistry(
         throw createPrologueError("SOURCE_NOT_FOUND", "That source was revoked.");
       }
       const limits = request.limits ?? DEFAULT_SOURCE_LIMITS;
-      if (request.chunks.length > limits.maxChunks) {
-        throw createPrologueError(
-          "SOURCE_INGEST_DENIED",
-          `That build has ${request.chunks.length} chunks, over the limit of ${limits.maxChunks}.`,
-        );
-      }
+      let truncated = false;
 
       const revision: Revision = {
         revision: entry.nextRevision,
@@ -235,6 +265,11 @@ export function createSourceRegistry(
       entry.nextRevision += 1;
 
       for (const chunk of request.chunks) {
+        if (revision.chunks.size >= limits.maxChunks) {
+          // **超了只收前面那么多**，标出来：后面的没进这一版，搜不到它们的人得知道。
+          truncated = true;
+          break;
+        }
         // **坏块隔离。** 一块坏了不该让整个来源消失。
         if (chunk.text.length > limits.maxChunkChars) {
           revision.quarantined.push({ id: chunk.id, why: "chunk is over the size limit" });
@@ -253,8 +288,12 @@ export function createSourceRegistry(
 
       entry.revisions.set(revision.revision, revision);
 
-      // **全部成功才切。** 有坏块就不切——旧的就绪版本继续服务。
-      if (revision.quarantined.length === 0 && revision.chunks.size > 0) {
+      /*
+       * **有一块好的就切。** 坏块已经隔离在名单里、人看得见；为了它们让整版不就绪，
+       * 等于让一个坏文件把整个来源永远卡在「还没有可搜的版本」。一块好的都没有才不切
+       * ——旧的就绪版本继续服务。
+       */
+      if (revision.chunks.size > 0) {
         revision.ready = true;
         entry.readyRevision = revision.revision;
       }
@@ -265,6 +304,7 @@ export function createSourceRegistry(
         chunks: [...revision.chunks.values()],
         quarantined: [...revision.quarantined],
         ready: revision.ready,
+        ...(truncated ? { truncated: true } : {}),
       };
     },
 
@@ -307,14 +347,12 @@ export function createSourceRegistry(
         from = Number.parseInt(request.cursor.slice(at + 1), 10);
       }
 
-      const needle = request.query.toLowerCase();
       const all = [...revision.chunks.values()]
-        .map((chunk) => ({
-          chunk,
-          score: chunk.text.toLowerCase().includes(needle) ? 1 : 0,
-        }))
-        .filter((hit) => hit.score > 0);
-      const limit = request.limit ?? 10;
+        .map((chunk) => ({ chunk, score: scoreOf(chunk.text, request.query) }))
+        .filter((hit) => hit.score > 0)
+        // 稳定排序：同分的保持块的原顺序，翻页才对得上。
+        .sort((a, b) => b.score - a.score);
+      const limit = pageSize(request.limit);
       const page = all.slice(from, from + limit);
       const next = from + page.length;
 
@@ -350,18 +388,12 @@ export function createSourceRegistry(
         // 已经不在了。**再删一次不是错误。**
         return;
       }
-      if (!entry.revoked) {
-        /*
-         * **没撤过的删不掉。**
-         *
-         * 一个还在被搜、被引的源突然消失，正在用它的那一次会拿到一个
-         * 说不清的失败。先撤是让「引不了」这件事先成立。
-         */
-        throw createPrologueError(
-          "SOURCE_NOT_FOUND",
-          `Source "${entry.input.id}" is still live; revoke it first — purging a source that is still being cited fails the runs using it.`,
-        );
-      }
+      /*
+       * **先撤。** 撤的那一刻起它引不了、搜不到：正在用它的那一次在出网前拿到
+       * `SOURCE_REVISION_REVOKED`，而不是一个说不清的失败。没撤过的这里顺手撤掉。
+       */
+      entry.revoked = true;
+      entry.readyRevision = undefined;
       // **按密钥作废**那一步在存储那一侧；这里先把块从内存里清掉。
       for (const revision of entry.revisions.values()) {
         revision.chunks.clear();
