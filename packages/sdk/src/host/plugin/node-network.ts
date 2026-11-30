@@ -328,6 +328,29 @@ async function authorizeDispatch(options: NetworkDispatchOptions, channel: strin
   };
 }
 
+/**
+ * 改图下载的下一跳：来源可以换（没有钥匙和头可泄），但和第一跳同一条规矩——**https**，明文只许回到
+ * 准备时核过的那一个回环来源（`allowanceFor`）；App 点名的局域网主机照常放行，也只走 https。
+ */
+function imageRedirectTarget(
+  location: string,
+  previous: CheckedTarget,
+  allowanceFor: (origin: string) => NetworkAllowance,
+  privateHosts: readonly string[],
+): CheckedTarget {
+  let next: URL;
+  try {
+    next = new URL(location, previous.url);
+  } catch {
+    throw createPrologueError("NETWORK_TARGET_DENIED", "The redirect target was not a usable URL.");
+  }
+  const allowance = allowanceFor(next.origin);
+  if (next.protocol !== "https:" && allowance.loopback !== true) {
+    throw createPrologueError("NETWORK_TARGET_DENIED", "An image download hop must use https unless it returns to the original loopback model origin.");
+  }
+  return checkNetworkTarget(next.toString(), allowance, privateHosts);
+}
+
 /** Host-only request headers: the caller's content type and this permit's authentication value. */
 function requestHeaders(extraHeaders: Readonly<Record<string, string>>, authScheme: string, secret: string): Headers {
   const headers = new Headers();
@@ -579,6 +602,11 @@ export class NodeNetwork {
 
       connectTimer.arm();
       const signal = AbortSignal.any([record.abort.signal, connectDeadline.signal]);
+      // 每一跳的地址闸口径。改图下载只许回到准备时核过的那一个回环来源（原模型来源，见 `prepare`），
+      // **按来源判，不按名字**：同一台机器上别的端口、解析到 127.0.0.1 的别的名字都不是它。
+      const imageLoopback = record.imageDownload && this.allowance.loopback === true && isLoopbackHost(new URL(record.credentialOrigin).hostname);
+      const allowanceFor = (origin: string): NetworkAllowance =>
+        record.imageDownload ? { ...this.allowance, loopback: imageLoopback && origin === record.credentialOrigin } : channelAllowance(this.allowance, record.channel);
       let target: CheckedTarget = { url: record.endpoint, origin: record.credentialOrigin };
       let response: Response | undefined;
       for (let hop = 0; ; hop += 1) {
@@ -589,7 +617,7 @@ export class NodeNetwork {
         let assertCurrent: () => void;
         let resolvedAddresses: readonly string[] | undefined;
         try {
-          resolvedAddresses = await assertTargetResolves(target.url, channelAllowance(this.allowance, record.channel), this.deps.resolveHost, this.privateHosts);
+          resolvedAddresses = await assertTargetResolves(target.url, allowanceFor(target.origin), this.deps.resolveHost, this.privateHosts);
           assertCurrent = await authorizeDispatch(this.options, record.channel, input.beforeDispatch, signal);
           assertCurrent();
         } catch (error) {
@@ -641,10 +669,6 @@ export class NodeNetwork {
         if (response.status < 300 || response.status >= 400) {
           break;
         }
-        if (record.imageDownload) {
-          await response.body?.cancel();
-          throw createPrologueError("NETWORK_TARGET_DENIED", "Image downloads cannot follow redirects.");
-        }
         if (hop >= MAX_REDIRECTS) {
           setStatus("failed");
           throw createPrologueError(
@@ -661,7 +685,10 @@ export class NodeNetwork {
           );
         }
         // 换来源就在这里失败，认证头不会送到新来源去；下一跳开头的 assertTargetResolves 会复核并钉死解析 IP。
-        target = checkRedirectTarget(location, target, record.credentialOrigin, channelAllowance(this.allowance, record.channel), this.privateHosts);
+        // 改图下载一个头都不带，可以换到图床，但每一跳照样过地址闸（一个 302 不能把它引到元数据地址）。
+        target = record.imageDownload
+          ? imageRedirectTarget(location, target, allowanceFor, this.privateHosts)
+          : checkRedirectTarget(location, target, record.credentialOrigin, channelAllowance(this.allowance, record.channel), this.privateHosts);
       }
       // 最终响应头到手：连接表到此为止，后面归空闲表。
       connectTimer.clear();
@@ -720,7 +747,8 @@ export class NodeNetwork {
         }
         // 收了头、一个字节都没到就断（不是空闲表或取消掐的）：默认可重发，次数归「没回答」那一档的小上限。
         // **收到过字节的绝不重发**——新的回答会接在残段后面，拼成一个看着完整、其实是两段的回答。
-        if (receivedBytes === 0 && record.channel === "model" && !record.abort.signal.aborted) {
+        // 只有对方答的是 2xx 才算「回答还没开始」；拒绝的正文断了不是没回答。
+        if (receivedBytes === 0 && record.channel === "model" && response.ok && !record.abort.signal.aborted) {
           throw unansweredDrop(record, "The connection dropped before the answer started; the same request can be sent again.");
         }
         setStatus("failed");

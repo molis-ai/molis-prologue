@@ -24,7 +24,7 @@
 - MCP 无 `rootRef` 的独立启动口、事件驱动替换 10ms 轮询、HTTP connect+idle 超时、自定义鉴权头（`HP-15` / `HP-16`）。
 - 读不到进程环境的 Host（如 Tauri WebView）上，MCP 代理变量的值检查（#177）：现在缺省名单里的代理变量在那种 Host 上一律不传。
 - Tauri 去 `.no_proxy()` 与 Tauri 的 `allowedPrivateHosts`（`D-19`）：需要先做钉地址的 CONNECT。
-- HP-24 写队列按根分片、二进制安全检查点、惰性加载；HP-21 图片重定向逐跳（#179）。
+- HP-24 写队列按根分片、二进制安全检查点、惰性加载。
 
 ## 模型与 agent 循环
 

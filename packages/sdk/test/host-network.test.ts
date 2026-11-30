@@ -322,3 +322,43 @@ describe("Node Host：网页与 MCP 可以 GET（HP-21）", () => {
     expect((await failure(() => host.prepareModelNetwork({ ...base, channel: "model" }))).code).toBe("MODEL_REQUEST_INVALID");
   });
 });
+
+describe("Node Host：钩子通道过同一道地址闸（XC-P27）", () => {
+  const hook = (endpoint: string) => ({
+    channel: "hook" as const, endpoint, body: new TextEncoder().encode("{}"), timeoutMs: 1000, authScheme: "none" as const,
+  });
+
+  it("没放行钩子：一条也出不去，放行了网页也不算", async () => {
+    const host = createNodeHost({ storageRoot: mkdtempSync(join(tmpdir(), "hook-host-")), resolveHost: async () => ["93.184.216.34"] });
+    await host.allowNetwork({ web: true, mcp: true, loopback: true });
+    expect((await failure(() => host.prepareModelNetwork(hook("https://hooks.example.com/")))).code).toBe("NETWORK_CHANNEL_DENIED");
+  });
+
+  it("放行了钩子：没放行回环就到不了回环，私网、云元数据一律拒，包括公网名字解析进去的那一类", async () => {
+    let resolved = ["93.184.216.34"];
+    const host = createNodeHost({ storageRoot: mkdtempSync(join(tmpdir(), "hook-host-")), resolveHost: async () => resolved });
+    await host.allowNetwork({ hook: true });
+    for (const endpoint of [
+      "http://127.0.0.1:9/", "https://localhost/", "https://[::1]/", "https://10.0.0.5/", "https://192.168.1.8/",
+      "https://169.254.169.254/latest/meta-data", "https://[::ffff:169.254.169.254]/", "http://hooks.example.com/",
+    ]) {
+      expect((await failure(() => host.prepareModelNetwork(hook(endpoint)))).code, endpoint).toBe("NETWORK_TARGET_DENIED");
+    }
+    for (const address of ["127.0.0.1", "10.1.2.3", "169.254.169.254"]) {
+      resolved = [address];
+      expect((await failure(() => host.prepareModelNetwork(hook("https://hooks.example.com/")))).code, address).toBe("NETWORK_TARGET_DENIED");
+    }
+    resolved = ["93.184.216.34"];
+    await expect(host.prepareModelNetwork(hook("https://hooks.example.com/"))).resolves.toBeDefined();
+  });
+});
+
+describe("Node Host：本机模型不带钥匙只许回环和点了名的局域网主机", () => {
+  it("不是回环、也没点名的模型调用不带钥匙：准备就拒", async () => {
+    const host = createNodeHost({ storageRoot: mkdtempSync(join(tmpdir(), "keyless-host-")), resolveHost: async () => ["93.184.216.34"] });
+    await host.allowNetwork({ model: true, loopback: true });
+    const keyless = { channel: "model" as const, body: new TextEncoder().encode("{}"), timeoutMs: 1000, authScheme: "none" as const };
+    expect((await failure(() => host.prepareModelNetwork({ ...keyless, endpoint: "https://api.example.com/v1" }))).code).toBe("MODEL_NETWORK_FAILED");
+    await expect(host.prepareModelNetwork({ ...keyless, endpoint: "http://127.0.0.1:11434/v1" })).resolves.toBeDefined();
+  });
+});

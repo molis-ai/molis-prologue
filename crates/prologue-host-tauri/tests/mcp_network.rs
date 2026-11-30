@@ -1,5 +1,5 @@
-//! Native 命令层 + 本机 TCP：无认证 MCP 出网、元数据、UTF-8、取消、DELETE。
-//! 不读钥匙串、不写凭据。Channel 观察走 MockRuntime 的 interceptor。
+//! Native 命令层 + 本机 TCP：无认证出网（MCP、钩子、回环上的本机模型）、元数据、UTF-8、取消、DELETE、
+//! 重试字段、拒绝归类、连接 / 空闲计时、改图下载。不读钥匙串、不写凭据。Channel 观察走 MockRuntime 的 interceptor。
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -110,7 +110,7 @@ fn ready(window: &tauri::WebviewWindow<tauri::test::MockRuntime>) {
     invoke(
         window,
         "network_allow",
-        json!({ "model": true, "web": true, "mcp": true, "loopback": true }),
+        json!({ "model": true, "web": true, "mcp": true, "hook": false, "loopback": true }),
     )
     .expect("allow");
 }
@@ -118,7 +118,7 @@ fn ready(window: &tauri::WebviewWindow<tauri::test::MockRuntime>) {
 #[derive(Clone, Debug)]
 struct SeenRequest {
     method: String,
-    _path: String,
+    path: String,
     authorization: Option<String>,
 }
 
@@ -167,7 +167,7 @@ fn read_request(stream: &mut TcpStream) -> Option<(SeenRequest, Vec<u8>)> {
             return Some((
                 SeenRequest {
                     method,
-                    _path: path,
+                    path,
                     authorization: headers.get("authorization").cloned(),
                 },
                 body,
@@ -281,15 +281,15 @@ fn prepare_mcp(
     let raw = invoke(
         window,
         "model_network_prepare",
-        json!({
+        json!({ "request": {
             "channel": "mcp",
             "endpoint": format!("http://127.0.0.1:{port}/"),
-            "body": [],
+            "body": "",
             "timeoutMs": 3000,
             "authScheme": "none",
             "extraHeaders": { "accept": "application/json, text/event-stream" },
             "method": method
-        }),
+        } }),
     )
     .expect("prepare");
     raw["id"].as_str().expect("id").to_string()
@@ -539,15 +539,15 @@ fn delete_is_mcp_only() {
     let denied = invoke(
         &window,
         "model_network_prepare",
-        json!({
+        json!({ "request": {
             "channel": "model",
             "endpoint": format!("http://127.0.0.1:{port}/"),
-            "body": [],
+            "body": "",
             "timeoutMs": 1000,
             "authScheme": "none",
             "extraHeaders": {},
             "method": "DELETE"
-        }),
+        } }),
     )
     .expect_err("model delete");
     assert_eq!(denied["code"], "MODEL_NETWORK_FAILED");
@@ -556,16 +556,16 @@ fn delete_is_mcp_only() {
     let none_model = invoke(
         &window,
         "model_network_prepare",
-        json!({
+        json!({ "request": {
             "channel": "model",
             "endpoint": format!("http://127.0.0.1:{port}/"),
-            "body": [],
+            "body": "",
             "timeoutMs": 1000,
             "authScheme": "none",
             "extraHeaders": {},
             "method": "POST",
             "credentialRef": { "kind": "credential", "id": "cred-fabricated", "revision": 1 }
-        }),
+        } }),
     )
     .expect_err("model none");
     assert_eq!(none_model["code"], "MODEL_NETWORK_FAILED");
@@ -681,7 +681,7 @@ fn sys16_native_dispatch_refuses_private_dns_and_redirects() {
     invoke(
         &window,
         "network_allow",
-        json!({"model":false,"web":false,"mcp":true,"loopback":false}),
+        json!({"model":false,"web":false,"mcp":true,"hook":false,"loopback":false}),
     )
     .unwrap();
     for endpoint in [
@@ -690,10 +690,10 @@ fn sys16_native_dispatch_refuses_private_dns_and_redirects() {
         "https://[::ffff:10.0.0.1]",
         "https://[::ffff:127.0.0.1]",
     ] {
-        assert_eq!(invoke(&window, "model_network_prepare", json!({"channel":"mcp","endpoint":endpoint,"body":[],"timeoutMs":3000,"authScheme":"none","extraHeaders":{}})).unwrap_err()["code"], "NETWORK_TARGET_DENIED");
+        assert_eq!(invoke(&window, "model_network_prepare", json!({ "request": {"channel":"mcp","endpoint":endpoint,"body":"","timeoutMs":3000,"authScheme":"none","extraHeaders":{}} })).unwrap_err()["code"], "NETWORK_TARGET_DENIED");
     }
     // The trailing dot is a DNS name, not an IP or a localhost-name shortcut.
-    let handle = invoke(&window, "model_network_prepare", json!({"channel":"mcp","endpoint":format!("https://localhost.:{port}/"),"body":[],"timeoutMs":3000,"authScheme":"none","extraHeaders":{}})).unwrap();
+    let handle = invoke(&window, "model_network_prepare", json!({ "request": {"channel":"mcp","endpoint":format!("https://localhost.:{port}/"),"body":"","timeoutMs":3000,"authScheme":"none","extraHeaders":{}} })).unwrap();
     assert_eq!(
         execute_mcp(&window, handle["id"].as_str().unwrap()).unwrap_err()["code"],
         "NETWORK_TARGET_DENIED"
@@ -704,7 +704,7 @@ fn sys16_native_dispatch_refuses_private_dns_and_redirects() {
     invoke(
         &window,
         "network_allow",
-        json!({"model":false,"web":false,"mcp":true,"loopback":true}),
+        json!({"model":false,"web":false,"mcp":true,"hook":false,"loopback":true}),
     )
     .unwrap();
     let id = prepare_mcp(&window, port, "POST");
@@ -714,6 +714,499 @@ fn sys16_native_dispatch_refuses_private_dns_and_redirects() {
     );
     assert_eq!(seen.lock().unwrap().len(), 1);
     stop.store(true, Ordering::SeqCst);
+}
+
+fn allow(window: &tauri::WebviewWindow<tauri::test::MockRuntime>, allowance: serde_json::Value) {
+    let mut full =
+        json!({ "model": false, "web": false, "mcp": false, "hook": false, "loopback": false });
+    for (key, value) in allowance.as_object().expect("allowance") {
+        full[key] = value.clone();
+    }
+    invoke(window, "network_allow", full).expect("allow");
+}
+
+/// 回环上的一次不带钥匙的模型调用（无密码 Ollama / LM Studio）。
+fn prepare_keyless_model(
+    window: &tauri::WebviewWindow<tauri::test::MockRuntime>,
+    endpoint: &str,
+    extra: serde_json::Value,
+) -> Result<serde_json::Value, serde_json::Value> {
+    let mut request = json!({
+        "channel": "model",
+        "endpoint": endpoint,
+        "body": "e30=",
+        "timeoutMs": 3000,
+        "authScheme": "none"
+    });
+    for (key, value) in extra.as_object().expect("extra") {
+        request[key] = value.clone();
+    }
+    invoke(
+        window,
+        "model_network_prepare",
+        json!({ "request": request }),
+    )
+}
+
+fn inspect(window: &tauri::WebviewWindow<tauri::test::MockRuntime>, id: &str) -> serde_json::Value {
+    invoke(
+        window,
+        "model_network_inspect",
+        json!({ "handle": { "id": id } }),
+    )
+    .expect("inspect")
+}
+
+#[test]
+fn hook_channel_passes_the_same_address_gate() {
+    let (app, _events) = harness();
+    let window = window(&app);
+    ready(&window);
+    let hook = |endpoint: &str| {
+        invoke(
+            &window,
+            "model_network_prepare",
+            json!({ "request": {
+                "channel": "hook",
+                "endpoint": endpoint,
+                "body": "e30=",
+                "timeoutMs": 1000,
+                "authScheme": "none"
+            } }),
+        )
+    };
+    // 没放行钩子：一条也出不去。
+    allow(
+        &window,
+        json!({ "web": true, "mcp": true, "loopback": true }),
+    );
+    assert_eq!(
+        hook("https://hooks.example.com/").unwrap_err()["code"],
+        "NETWORK_CHANNEL_DENIED"
+    );
+    // 放行了钩子，地址闸照旧：没放行回环就到不了回环；私网、云元数据一律到不了。
+    allow(&window, json!({ "hook": true }));
+    for endpoint in [
+        "http://127.0.0.1:9/",
+        "https://localhost/",
+        "https://[::1]/",
+        "https://10.0.0.5/",
+        "https://192.168.1.8/",
+        "https://169.254.169.254/latest/meta-data",
+        "https://[::ffff:169.254.169.254]/",
+        "http://hooks.example.com/",
+    ] {
+        assert_eq!(
+            hook(endpoint).unwrap_err()["code"],
+            "NETWORK_TARGET_DENIED",
+            "{endpoint}"
+        );
+    }
+    // 名字是公网写法、解析到回环的那一类：准备过得去，派出前按解析出的地址拒，一个字节不发。
+    let (port, seen, stop) = start_loopback(|_, stream| {
+        write_http(stream, 200, &[], b"{}");
+    });
+    let handle = hook(&format!("https://localhost.:{port}/")).expect("prepare");
+    let id = handle["id"].as_str().unwrap();
+    assert_eq!(
+        execute_mcp(&window, id).unwrap_err()["code"],
+        "NETWORK_TARGET_DENIED"
+    );
+    assert_eq!(inspect(&window, id)["dispatched"], false);
+    stop.store(true, Ordering::SeqCst);
+    assert!(seen.lock().unwrap().is_empty());
+}
+
+#[test]
+fn keyless_model_reaches_loopback_only() {
+    let (port, seen, stop) = start_loopback(|_, stream| {
+        write_http(
+            stream,
+            200,
+            &[("Content-Type", "text/plain")],
+            b"local answer",
+        );
+    });
+    let (app, events) = harness();
+    let window = window(&app);
+    ready(&window);
+    allow(&window, json!({ "model": true, "loopback": true }));
+    let handle = prepare_keyless_model(&window, &format!("http://127.0.0.1:{port}/v1"), json!({}))
+        .expect("keyless loopback model");
+    let outcome = execute_network(&window, handle["id"].as_str().unwrap(), false).expect("execute");
+    assert_eq!(outcome, "completed");
+    assert_eq!(frames_of(&events), "local answer");
+    assert!(
+        seen.lock()
+            .unwrap()
+            .iter()
+            .all(|one| one.authorization.is_none())
+    );
+    stop.store(true, Ordering::SeqCst);
+
+    // 不是回环的模型调用不带钥匙：准备就拒，出网次数为零。
+    for endpoint in ["https://api.example.com/v1", "https://192.168.1.20/v1"] {
+        assert_eq!(
+            prepare_keyless_model(&window, endpoint, json!({})).unwrap_err()["code"],
+            "MODEL_NETWORK_FAILED",
+            "{endpoint}"
+        );
+    }
+    // 回环没放行时也不行。
+    allow(&window, json!({ "model": true }));
+    assert!(
+        prepare_keyless_model(&window, &format!("http://127.0.0.1:{port}/v1"), json!({})).is_err()
+    );
+}
+
+#[test]
+fn provider_retry_answers_are_recorded_for_inspect() {
+    let (port, _seen, stop) = start_loopback(|request, stream| {
+        if request.path == "/busy" {
+            write_http(stream, 503, &[("Retry-After", "7")], b"busy");
+        } else {
+            write_http(stream, 401, &[("Retry-After", "7")], b"no");
+        }
+    });
+    let (app, _events) = harness();
+    let window = window(&app);
+    ready(&window);
+    allow(&window, json!({ "model": true, "loopback": true }));
+    let busy = prepare_keyless_model(&window, &format!("http://127.0.0.1:{port}/busy"), json!({}))
+        .unwrap();
+    let busy_id = busy["id"].as_str().unwrap();
+    let error = execute_network(&window, busy_id, false).unwrap_err();
+    assert_eq!(error["code"], "MODEL_HTTP_ERROR");
+    assert_eq!(error["status"], 503);
+    let inspected = inspect(&window, busy_id);
+    assert_eq!(inspected["status"], "failed");
+    assert_eq!(inspected["retryable"], true);
+    assert_eq!(inspected["retryAfterMs"], 7000.0);
+    // 401 是请求本身不对：不许重发，也不读 Retry-After。
+    let denied = prepare_keyless_model(
+        &window,
+        &format!("http://127.0.0.1:{port}/denied"),
+        json!({}),
+    )
+    .unwrap();
+    let denied_id = denied["id"].as_str().unwrap();
+    execute_network(&window, denied_id, false).unwrap_err();
+    let inspected = inspect(&window, denied_id);
+    assert_eq!(inspected["retryable"], false);
+    assert!(inspected["retryAfterMs"].is_null());
+    stop.store(true, Ordering::SeqCst);
+}
+
+#[test]
+fn provider_reason_is_a_closed_label_never_the_raw_text() {
+    let raw = "This model's maximum context length is 8192 tokens; secret-provider-detail-91ab";
+    let (port, _seen, stop) = start_loopback(move |_, stream| {
+        let body =
+            format!("{{\"error\":{{\"code\":\"context_length_exceeded\",\"message\":\"{raw}\"}}}}");
+        write_http(
+            stream,
+            400,
+            &[("Content-Type", "application/json")],
+            body.as_bytes(),
+        );
+    });
+    let (app, _events) = harness();
+    let window = window(&app);
+    ready(&window);
+    allow(&window, json!({ "model": true, "loopback": true }));
+    let handle =
+        prepare_keyless_model(&window, &format!("http://127.0.0.1:{port}/v1"), json!({})).unwrap();
+    let error = execute_network(&window, handle["id"].as_str().unwrap(), false).unwrap_err();
+    stop.store(true, Ordering::SeqCst);
+    assert_eq!(error["code"], "MODEL_HTTP_ERROR");
+    assert_eq!(error["status"], 400);
+    assert_eq!(error["providerReason"], "context-overflow");
+    let text = error.to_string();
+    assert!(!text.contains("secret-provider-detail"), "{text}");
+    assert!(!text.contains("maximum context length"), "{text}");
+}
+
+#[test]
+fn a_drop_before_the_first_answer_byte_is_unanswered_and_retryable() {
+    let (port, _seen, stop) = start_loopback(|request, stream| {
+        if request.path == "/partial" {
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nhalf")
+                .ok();
+        } else if request.path == "/rejected" {
+            stream
+                .write_all(b"HTTP/1.1 400 ERR\r\nContent-Length: 100\r\n\r\n")
+                .ok();
+        } else {
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n")
+                .ok();
+        }
+        stream.flush().ok();
+        // 关掉连接：头到了，正文没到齐。
+    });
+    let (app, _events) = harness();
+    let window = window(&app);
+    ready(&window);
+    allow(&window, json!({ "model": true, "loopback": true }));
+    let empty = prepare_keyless_model(
+        &window,
+        &format!("http://127.0.0.1:{port}/empty"),
+        json!({}),
+    )
+    .unwrap();
+    let empty_id = empty["id"].as_str().unwrap();
+    let error = execute_network(&window, empty_id, false).unwrap_err();
+    assert_eq!(error["code"], "MODEL_NETWORK_FAILED");
+    assert_eq!(error["retryable"], true);
+    let inspected = inspect(&window, empty_id);
+    assert_eq!(inspected["retryable"], true);
+    assert_eq!(inspected["unanswered"], true);
+    assert_eq!(inspected["dispatched"], true);
+    // 吐出过字节的：**绝不重发**，否则新回答会接在残段后面。
+    let partial = prepare_keyless_model(
+        &window,
+        &format!("http://127.0.0.1:{port}/partial"),
+        json!({}),
+    )
+    .unwrap();
+    let partial_id = partial["id"].as_str().unwrap();
+    let error = execute_network(&window, partial_id, false).unwrap_err();
+    assert!(error.get("retryable").is_none());
+    let inspected = inspect(&window, partial_id);
+    assert_eq!(inspected["retryable"], false);
+    assert!(inspected.get("unanswered").is_none());
+    // 对方答的是拒绝（非 2xx）、拒绝的正文断了：不是「回答还没开始」，不许重发。
+    let rejected = prepare_keyless_model(
+        &window,
+        &format!("http://127.0.0.1:{port}/rejected"),
+        json!({}),
+    )
+    .unwrap();
+    let rejected_id = rejected["id"].as_str().unwrap();
+    let error = execute_network(&window, rejected_id, true).unwrap_err();
+    assert!(error.get("retryable").is_none());
+    let inspected = inspect(&window, rejected_id);
+    assert_eq!(inspected["retryable"], false);
+    assert!(inspected.get("unanswered").is_none());
+    stop.store(true, Ordering::SeqCst);
+}
+
+/// 先回头，再隔 `gap` 吐一块，一共 `chunks` 块（chunked 编码）。
+fn slow_stream(stream: &mut TcpStream, chunks: usize, gap: Duration) {
+    stream
+        .write_all(
+            b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nTransfer-Encoding: chunked\r\n\r\n",
+        )
+        .ok();
+    stream.flush().ok();
+    for _ in 0..chunks {
+        thread::sleep(gap);
+        stream.write_all(b"1\r\nx\r\n").ok();
+        stream.flush().ok();
+    }
+    stream.write_all(b"0\r\n\r\n").ok();
+    stream.flush().ok();
+}
+
+#[test]
+fn connect_timer_stops_at_the_headers_and_idle_times_the_gaps() {
+    let (port, _seen, stop) = start_loopback(|request, stream| {
+        if request.path == "/quiet" {
+            slow_stream(stream, 1, Duration::from_millis(600));
+        } else {
+            slow_stream(stream, 5, Duration::from_millis(100));
+        }
+    });
+    let (app, events) = harness();
+    let window = window(&app);
+    ready(&window);
+    allow(&window, json!({ "model": true, "loopback": true }));
+    // 一条一直在吐字的长流：总时长远超连接表，不被掐掉。
+    let steady = prepare_keyless_model(
+        &window,
+        &format!("http://127.0.0.1:{port}/steady"),
+        json!({ "connectTimeoutMs": 150, "idleTimeoutMs": 400 }),
+    )
+    .unwrap();
+    let outcome = execute_network(&window, steady["id"].as_str().unwrap(), false).expect("steady");
+    assert_eq!(outcome, "completed");
+    assert_eq!(frames_of(&events), "xxxxx");
+    // 停了才算挂了。
+    let quiet = prepare_keyless_model(
+        &window,
+        &format!("http://127.0.0.1:{port}/quiet"),
+        json!({ "connectTimeoutMs": 150, "idleTimeoutMs": 200 }),
+    )
+    .unwrap();
+    let error = execute_network(&window, quiet["id"].as_str().unwrap(), false).unwrap_err();
+    assert_eq!(error["code"], "MODEL_NETWORK_FAILED");
+    assert!(error["message"].as_str().unwrap().contains("went quiet"));
+    stop.store(true, Ordering::SeqCst);
+}
+
+#[test]
+fn response_byte_bound_is_enforced_at_the_host() {
+    let (port, _seen, stop) = start_loopback(|_, stream| {
+        write_http(stream, 200, &[("Content-Type", "text/plain")], &[b'z'; 64]);
+    });
+    let (app, _events) = harness();
+    let window = window(&app);
+    ready(&window);
+    allow(&window, json!({ "model": true, "loopback": true }));
+    let handle = prepare_keyless_model(
+        &window,
+        &format!("http://127.0.0.1:{port}/v1"),
+        json!({ "maxResponseBytes": 16 }),
+    )
+    .unwrap();
+    let error = execute_network(&window, handle["id"].as_str().unwrap(), false).unwrap_err();
+    assert_eq!(error["code"], "MODEL_RESPONSE_INVALID");
+    assert_eq!(
+        prepare_keyless_model(
+            &window,
+            &format!("http://127.0.0.1:{port}/v1"),
+            json!({ "maxResponseBytes": 0 })
+        )
+        .unwrap_err()["code"],
+        "MODEL_REQUEST_INVALID"
+    );
+    stop.store(true, Ordering::SeqCst);
+}
+
+#[test]
+fn image_download_redirects_are_rechecked_every_hop() {
+    let (port, seen, stop) = start_loopback(|request, stream| match request.path.as_str() {
+        "/v1" => write_http(stream, 200, &[("Content-Type", "application/json")], b"{}"),
+        "/img" => write_http(stream, 200, &[("Content-Type", "image/png")], b"\x89PNG"),
+        "/meta" => write_http(
+            stream,
+            302,
+            &[("Location", "https://169.254.169.254/latest/meta-data")],
+            b"",
+        ),
+        _ => write_http(stream, 302, &[("Location", "/img")], b""),
+    });
+    let (app, events) = harness();
+    let window = window(&app);
+    ready(&window);
+    allow(&window, json!({ "model": true, "loopback": true }));
+    let model =
+        prepare_keyless_model(&window, &format!("http://127.0.0.1:{port}/v1"), json!({})).unwrap();
+    let model_id = model["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        execute_network(&window, &model_id, false).unwrap(),
+        "completed"
+    );
+    let download = |path: &str| {
+        invoke(
+            &window,
+            "model_network_prepare",
+            json!({ "request": {
+                "channel": "model",
+                "method": "GET",
+                "endpoint": format!("http://127.0.0.1:{port}{path}"),
+                "body": "",
+                "timeoutMs": 3000,
+                "authScheme": "none",
+                "maxResponseBytes": 1024,
+                "imageDownloadOf": { "id": model_id }
+            } }),
+        )
+    };
+    // 同一个回环来源上的跳转：每一跳过闸后照常拿到图。
+    let hop = download("/hop").expect("prepare download");
+    assert_eq!(
+        execute_network(&window, hop["id"].as_str().unwrap(), false).expect("download"),
+        "completed"
+    );
+    assert!(frames_of(&events).ends_with("PNG"));
+    // 跳到云元数据地址：在那一跳拒，一个字节都不发过去。
+    let meta = download("/meta").expect("prepare download");
+    assert_eq!(
+        execute_network(&window, meta["id"].as_str().unwrap(), false).unwrap_err()["code"],
+        "NETWORK_TARGET_DENIED"
+    );
+    assert!(
+        seen.lock()
+            .unwrap()
+            .iter()
+            .all(|one| one.path != "/latest/meta-data")
+    );
+    // 父调用必须是一次完成了的模型调用；下载不能带正文。
+    assert_eq!(
+        invoke(
+            &window,
+            "model_network_prepare",
+            json!({ "request": {
+                "channel": "model", "method": "GET", "endpoint": format!("http://127.0.0.1:{port}/img"),
+                "body": "e30=", "timeoutMs": 3000, "authScheme": "none", "maxResponseBytes": 1024,
+                "imageDownloadOf": { "id": model_id }
+            } }),
+        )
+        .unwrap_err()["code"],
+        "MODEL_REQUEST_INVALID"
+    );
+    stop.store(true, Ordering::SeqCst);
+}
+
+#[test]
+fn image_download_may_not_hop_onto_another_loopback_port() {
+    // 另一个回环服务：同一台机器、别的端口。改图下载一个字节都不该送到它那儿。
+    let (other, other_seen, stop_other) = start_loopback(|_, stream| {
+        write_http(stream, 200, &[("Content-Type", "image/png")], b"\x89PNG");
+    });
+    let (port, _seen, stop) = start_loopback(move |request, stream| match request.path.as_str() {
+        "/v1" => write_http(stream, 200, &[("Content-Type", "application/json")], b"{}"),
+        "/by-address" => write_http(
+            stream,
+            302,
+            &[("Location", &format!("http://127.0.0.1:{other}/a.png"))],
+            b"",
+        ),
+        _ => write_http(
+            stream,
+            302,
+            &[("Location", &format!("http://localhost:{other}/a.png"))],
+            b"",
+        ),
+    });
+    let (app, _events) = harness();
+    let window = window(&app);
+    ready(&window);
+    allow(&window, json!({ "model": true, "loopback": true }));
+    let model =
+        prepare_keyless_model(&window, &format!("http://127.0.0.1:{port}/v1"), json!({})).unwrap();
+    let model_id = model["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        execute_network(&window, &model_id, false).unwrap(),
+        "completed"
+    );
+    for path in ["/by-address", "/by-name"] {
+        let download = invoke(
+            &window,
+            "model_network_prepare",
+            json!({ "request": {
+                "channel": "model",
+                "method": "GET",
+                "endpoint": format!("http://127.0.0.1:{port}{path}"),
+                "body": "",
+                "timeoutMs": 3000,
+                "authScheme": "none",
+                "maxResponseBytes": 1024,
+                "imageDownloadOf": { "id": model_id }
+            } }),
+        )
+        .expect("prepare download");
+        assert_eq!(
+            execute_network(&window, download["id"].as_str().unwrap(), false).unwrap_err()["code"],
+            "NETWORK_TARGET_DENIED",
+            "{path}"
+        );
+    }
+    assert!(other_seen.lock().unwrap().is_empty());
+    stop.store(true, Ordering::SeqCst);
+    stop_other.store(true, Ordering::SeqCst);
 }
 
 /// 网页通道不吃 Runtime 级回环开关（113-7 R4-01）：在命令层守住，`allows` / `for_channel` 之后怎么改写都不能
@@ -733,7 +1226,7 @@ fn web_channel_prepare_to_loopback_is_refused_even_with_loopback_allowed() {
         let refused = invoke(
             &window,
             "model_network_prepare",
-            json!({"channel":"web","endpoint":endpoint,"body":[],"timeoutMs":3000,"authScheme":"none","extraHeaders":{},"method":"GET"}),
+            json!({ "request": {"channel":"web","endpoint":endpoint,"body":"","timeoutMs":3000,"authScheme":"none","extraHeaders":{},"method":"GET"} }),
         )
         .unwrap_err();
         assert_eq!(refused["code"], "NETWORK_TARGET_DENIED", "{endpoint}");

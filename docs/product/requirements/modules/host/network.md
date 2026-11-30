@@ -95,6 +95,6 @@
 - **同一条门。** 通道分类、地址闸、解析核对、每一跳重核、密钥来源核对，走不走代理都一样——指向元数据地址的请求在派出前就被拒，代理一次都看不见。
 - **明文目标**把绝对 URL 交给代理；**加密目标**先 CONNECT 开隧道，TLS 在隧道里由我们这边核证书（额外 CA 加在内置根之上，不替换）。`noProxy` 里的主机直连。
 - **不支持的形态不静默降级。** `https://` 代理、SOCKS、读不到的 CA 文件：建 Host 时就失败，不让人以为流量走了代理。
-- **握手清单多一项 `enterpriseNetwork`**：`proxy` 是 `none` / `configured`（显式）/ `system`（Node 从环境读到的，或桌面 Host 跟系统代理），`trust` 是 `bundled` / `bundled+extra` / `system`。老 Host 不报就是 `undefined`，读的一侧不猜。桌面 Host 那侧照 reqwest 的真实行为报 `system` / `bundled`（跟系统代理、只认 webpki 内置根、不认操作系统信任库里加装的 CA）——它没有新的代理 / CA 配置口，这一点写在清单里而不是藏起来。
+- **握手清单多一项 `enterpriseNetwork`**：`proxy` 是 `none` / `configured`（显式）/ `system`（Node 从环境读到的，或桌面 Host 跟系统代理），`trust` 是 `bundled` / `bundled+extra` / `system`。两台 Host 都由自己报（桌面那一份由原生侧在握手里给，JS 不替它写）；读不出来就是 `undefined`，读的一侧不猜。桌面 Host 显式不走代理（交给代理会让代理再解析一遍目标名，钉住的地址就不算数了）、只认 webpki 内置根，所以报 `none` / `bundled`——它没有代理 / CA 配置口，这一点写在清单里而不是藏起来。
 
 证据：`host-enterprise-network.live.test.ts` 7 条（真实本机代理、真实 HTTPS、openssl 现签证书）：明文走代理且目标收到带密钥的原请求、加密目标只在代理上留下一次 CONNECT、额外 CA 连得上而不给连不上、`noProxy` 直连、地址闸不因代理放松、清单照实报、不支持的形态建 Host 就拒；`BLIND-17` 补 7 条：环境 `HTTPS_PROXY` 隧道 + `NODE_EXTRA_CA_CERTS`、`SSL_CERT_FILE` 与小写 `https_proxy`、`NO_PROXY` 与回环直连、显式盖过环境、环境代理下元数据地址（字面与解析进去的名字）派出前被拒且代理零请求、环境里不认的形态不拖垮建 Host。四处关键实现各做过变异测试。合同见 [企业网络切片](../../../../slices/host-enterprise-network.md)。
