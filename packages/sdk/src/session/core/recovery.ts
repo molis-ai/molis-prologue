@@ -4,7 +4,7 @@ import type { ModelEvent } from "../../model/core/index.js";
 import type { ScopedStorage } from "../../runtime/core/index.js";
 import { deserializeEvents, serializeEvents } from "./export.js";
 import { RUN_KIND, SESSION_KIND, isPersisted, runRecordId, secureBodyFor } from "./records.js";
-import { isUnfinishedRun, listSessionRunRecords, readPersistedRun } from "./run-journal.js";
+import { discardRunBlockRange, isUnfinishedRun, listSessionRunRecords, readPersistedRun, readUnfinishedRun, runBlockFence, type RunGapReport } from "./run-journal.js";
 import { isTerminalEventType } from "./run.js";
 import { DEFAULT_INPUT_QUEUE_LIMITS, inputBookCommit, queueParkedAnswer, readInputBook, settleRunInputs, type InputQueueLimits, type InputRecord } from "./input-queue.js";
 
@@ -65,9 +65,9 @@ export async function interruptedRuns(store: ScopedStorage, session: ExactRef<"s
   return result;
 }
 
-/** A closed run keeps no parking marker: it waits on nothing any more. */
+/** A closed run keeps no parking marker (it waits on nothing any more) and no progress watermark (it has no blocks). */
 const withoutParked = (metadata: Readonly<Record<string, unknown>>): Record<string, unknown> => {
-  const { parked: _parked, ...rest } = metadata;
+  const { parked: _parked, through: _through, nextBlock: _nextBlock, ...rest } = metadata;
   return rest;
 };
 
@@ -87,6 +87,8 @@ export async function closeInterruptedRun(input: {
   readonly answered?: { readonly pending: string; readonly text: string };
   /** 会话排队的上限。不给用模块默认。 */
   readonly inputLimits?: InputQueueLimits;
+  /** 已存的过程块读到断口时报一次（只有起止号）。收口照样按读到的前缀做。 */
+  readonly onGap?: RunGapReport;
 }): Promise<void> {
   const session = await activeSession(input.store, input.session);
   if (input.run.kind !== "run" || input.run.revision !== 1) throw createPrologueError("RUN_NOT_REPLAYABLE", "The run reference does not match this recovery.");
@@ -96,17 +98,23 @@ export async function closeInterruptedRun(input: {
   if (!record || record.tombstoned || !held || held.sessionId !== input.session.id || held.runId !== input.run.id) {
     throw createPrologueError("RUN_NOT_REPLAYABLE", "The interrupted run does not belong to this session.");
   }
-  const bytes = await input.store.readSecure({ kind: RUN_KIND, id });
-  const opening = deserializeEvents(new TextDecoder().decode(bytes));
+  if (!isUnfinishedRun(held)) {
+    // 已终态的只解记录正文，不碰块：收口提交后、删块前崩溃留下的旧块不是断口。
+    const bytes = await input.store.readSecure({ kind: RUN_KIND, id });
+    let closed: readonly ModelEvent[];
+    try { closed = deserializeEvents(new TextDecoder().decode(bytes)); } finally { bytes.fill(0); }
+    if (closed.some(event => event.type === "run-recovered")) return;
+    throw createPrologueError("RUN_NOT_REPLAYABLE", "A terminal run cannot be changed by recovery.");
+  }
+  // 未收场的这一跑：记录正文接上已存的过程块，并回这一条一起收口。
+  const read = await readUnfinishedRun(input.store, input.session.id, input.run.id, input.onGap);
+  if (read === undefined) throw createPrologueError("SESSION_HISTORY_UNAVAILABLE", "The run changed after inspection; inspect it again.");
+  const opening = read.events;
   const limits = input.inputLimits ?? DEFAULT_INPUT_QUEUE_LIMITS;
   const withAnswer = (records: readonly InputRecord[]) => input.answered === undefined ? undefined : queueParkedAnswer(records, {
     inputId: `answer.${input.answered.pending}`, pendingId: input.answered.pending, runId: input.run.id, text: input.answered.text, atMs: input.atMs,
   }, limits);
-  if (!isUnfinishedRun(held)) {
-    if (opening.some(event => event.type === "run-recovered")) return;
-    throw createPrologueError("RUN_NOT_REPLAYABLE", "A terminal run cannot be changed by recovery.");
-  }
-  if (record.version !== input.expectedVersion || opening.some(event => isTerminalEventType(event.type))) {
+  if (read.record.version !== input.expectedVersion || opening.some(event => isTerminalEventType(event.type))) {
     throw createPrologueError("SESSION_HISTORY_UNAVAILABLE", "The run changed after inspection; inspect it again.");
   }
   if (input.operations.some(operation => operation.outcome === "unknown")) {
@@ -127,9 +135,14 @@ export async function closeInterruptedRun(input: {
   const settled = withAnswer(unread ?? inputs.records) ?? unread;
   const queue = settled === undefined ? [] : [inputBookCommit(input.session.id, inputs, { carry: inputs.carry, records: settled })];
   const closing = [
-    { kind: RUN_KIND, id, expectedVersion: record.version, metadata: { ...withoutParked(record.metadata), state: "failed" }, secureBody: new TextEncoder().encode(serializeEvents(events)) },
+    { kind: RUN_KIND, id, expectedVersion: read.record.version, metadata: { ...withoutParked(read.record.metadata), state: "failed" }, secureBody: new TextEncoder().encode(serializeEvents(events)) },
     { kind: SESSION_KIND, id: session.id, expectedVersion: session.version, metadata: { ...session.metadata, runs }, secureBody: secureBodyFor(session.id) },
+    // 栅栏：占住下一块的块号，别处还在写的那一跑落不下下一块（会话层没有跨进程租约，这是收口这一侧能守的）。读到断口时不放：
+    // 那个号可能正被接不上的坏块占着（CAS 新建只会一直冲突、永远收不了口），这时栅栏本来也挡不住写者；照读到的前缀收口。
+    ...(read.gap ? [] : [runBlockFence(input.session.id, input.run.id, read.nextBlock)]),
   ];
   // Always persist queued unread inputs / handed-over answers before closing the run so a crash between batch items never loses them.
   await input.store.commitBatch([...queue, ...closing]);
+  // 收口那一份已带全部事件；按块号删块（放了栅栏就留着它，断口处的坏块照删），删不掉的留给清除会话，读终态账时看不见它们。
+  await discardRunBlockRange(input.store, input.session.id, input.run.id, read.nextBlock, read.gap ? undefined : read.nextBlock);
 }

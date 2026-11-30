@@ -2,9 +2,7 @@ import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/i
 import type {
   ModelEvent
 } from "../../model/core/index.js";
-import {
-  persistRunProgress
-} from "./run-journal.js";
+import { RunBlockJournal } from "./run-journal.js";
 import {
   startRun,
   type TerminalRunState
@@ -21,14 +19,16 @@ export function sessionRunJournal(input: {
   readonly recordTerminal: (id: string, events: readonly ModelEvent[], state: TerminalRunState, mode: 'update' | 'adopt') => Promise<void>;
 }): Pick<Parameters<typeof startRun>[0], 'onTerminalPending' | 'onSealable' | 'onProgress' | 'onTerminal'> {
   const { seed, runRef, deps, pendingCommits, progressCommits, recordTerminal, isPurged } = input;
+  // 并块第一次失败和事件账落不下去同一个出口记一条（只有错误码），并块本身不算写失败。
+  const blocks = seed.ephemeral ? undefined : new RunBlockJournal(deps.store, seed.id, runRef.id, (error) => deps.onLedgerFailure?.(runRef, error));
   return {
     onTerminalPending: (settlement) => { pendingCommits.set(runRef.id, settlement); },
     ...(seed.ephemeral || deps.sealable === undefined ? {} : { onSealable: (seal: () => Promise<void>) => deps.sealable!(runRef.id, seal) }),
-    onProgress: (runId: string, events: readonly ModelEvent[]) => {
+    onProgress: (_runId, block) => {
         const commit = input.serialize(async () => {
           if (isPurged()) throw createPrologueError("SESSION_NOT_ACTIVE", "A purged session cannot publish more progress.");
-          const consumeInjection = await input.consumeInjected(events);
-          if (!seed.ephemeral) await persistRunProgress({ store: deps.store, sessionId: seed.id, runId, events, ...(consumeInjection === undefined ? {} : { consumeInjection }) });
+          const consumeInjection = await input.consumeInjected(block.events);
+          await blocks?.append(block, consumeInjection);
         });
         progressCommits.add(commit);
         void commit.then(() => progressCommits.delete(commit), () => progressCommits.delete(commit));
@@ -40,7 +40,8 @@ export function sessionRunJournal(input: {
       //
       // **先记下这份提交再发终态给订阅者**：下一轮若立刻读历史，
       // 必须能等到这一份，而不是看见终态就当已经落盘。
-      const commit = recordTerminal(runId, events, runState, "update");
+      // 整本账落下之后这一跑的过程块就都是旧的了：删完再发终态，删不掉的不影响终态（留给清除会话）。
+      const commit = recordTerminal(runId, events, runState, "update").then(() => blocks?.settle());
       void commit.then(
         () => {
           /*

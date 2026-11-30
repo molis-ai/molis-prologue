@@ -141,6 +141,7 @@ export function runtimeSessions(scope: Pick<
       sessionState: async (ref) => (await openSession(sessionDeps(), ref))?.state,
       captureSession: sessionDeps().lifecycle.capture,
       parked: scope.parkedRuns, boards: scope.boards, ledgerFailures: scope.ledgerFailures,
+      onLedgerFailure: (run, error) => sessionDeps().onLedgerFailure?.(run, error),
       inputLimits: { maxQueued: runtimeConfig.session.maxQueuedInputs, maxRecords: runtimeConfig.session.maxInputRecords },
       refreshClosedRuns: async session => {
         await refreshClosedSubagentRuns({ rows: (await subagentStore.list({ kind: "global" })).map(row => row.value),

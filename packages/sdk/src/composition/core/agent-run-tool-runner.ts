@@ -589,6 +589,8 @@ export function wireToolRunner(
   const packed = {
     ...startWithoutRoot,
     ...(rootRef === undefined ? {} : { rootRef }),
+    // 模型超时的默认档：按次给的盖它。
+    ...(start.timeoutMs === undefined && config.model.timeoutMs !== undefined ? { timeoutMs: config.model.timeoutMs } : {}),
     // 显式盖默认；推理力度与输出上限的默认档只在起始协议认它时带（includeUsage 在循环内按每个实际命中的 target 协议判定）。
     params: withParamDefaults(
       (({ reasoningEffort, maxOutputTokens }) => ({ reasoningEffort, maxOutputTokens }))(

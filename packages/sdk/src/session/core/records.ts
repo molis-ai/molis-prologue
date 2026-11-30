@@ -20,6 +20,11 @@ export const SESSION_KIND = "sessions";
  */
 export const RUN_KIND = "runs";
 /**
+ * 一跑还没收场时的过程块。**只追加**：每块一行、CAS 新建，正文加密；明文只有会话、跑和起止号。
+ * 停放、终态、恢复时并回 Run 记录（跑的中途累计到一定量也并一次）并删掉；已终态的 Run 没有块。
+ */
+export const RUN_BLOCK_KIND = "run-blocks";
+/**
  * App 自有条目的记录。**一条会话一份**，正文进加密体——它是 App 的数据，
  * 不比对话正文更该躺在明文里。元数据只留身份和条数。
  */
@@ -31,6 +36,12 @@ export interface PersistedRun {
   readonly runId: string;
   readonly startedAtMs?: number;
   readonly state: string;
+  /**
+   * 正文里装了几条事件：过程块从这个号接着往下接。旧记录没有就按正文条数算。
+   */
+  readonly through?: number;
+  /** 下一块过程块的块号：从这一块起往下接。没有就是 0（还没并过块）。 */
+  readonly nextBlock?: number;
   /**
    * 正常关机时这一跑只在等人回答这一道题，就停放在它上面：进程走了，题还开着，回答后经恢复交给下一跑。
    * 记题号，和这一跑当时绑着的板上一步（板、节点、代次）。谁能回答、这一步还归不归它，都在回答那一刻按当时的事实现查；

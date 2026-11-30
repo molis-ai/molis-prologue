@@ -407,7 +407,7 @@ describe("Run 终态回放", () => {
 });
 
 describe("Run 事件发布", () => {
-  it("过程写入挂起时不发布，连续片段合并且终态不能越过过程账", async () => {
+  it("过程写入挂起时流式文字已推、边界事件不推；已存的是已推的前缀，连续片段合成一块，终态回放等于已推", async () => {
     const { runtime, host, credentialRef } = await ready();
     const session = await runtime.sessions.create();
     let enter!: () => void;
@@ -419,7 +419,7 @@ describe("Run 事件发布", () => {
     let concurrent = 0;
     let maxConcurrent = 0;
     host.storage.commit = async input => {
-      if (input.metadata.state !== "running") return commit(input);
+      if (!input.kind.endsWith("~run-blocks")) return commit(input);
       snapshots += 1;
       maxConcurrent = Math.max(maxConcurrent, ++concurrent);
       try { enter(); await held; return await commit(input); }
@@ -427,6 +427,8 @@ describe("Run 事件发布", () => {
     };
     const run = await session.startRun(start(credentialRef), async ({ emit, flushProgress }) => {
       for (let i = 0; i < 100; i += 1) emit({ type: "text-delta", text: `${i} ` });
+      emit({ type: "tool-call", call: { id: "c1", name: "read", input: {} } });
+      for (let i = 0; i < 5; i += 1) emit({ type: "reasoning-delta", text: `after ${i}` });
       await flushProgress();
       emit({ type: "completed" });
     });
@@ -434,16 +436,19 @@ describe("Run 事件发布", () => {
     run.subscribe(event => seen.push(event));
     try {
       await entered;
-      expect(seen.map(event => event.type)).toEqual(["prompt"]);
-      expect(await session.readRunProgress(run.ref)).toEqual(seen);
+      // 写着的这一块里有一条边界事件：它和排在它后面的流式文字都等这一块存下。
+      expect(seen.map(event => event.type)).toEqual(["prompt", ...Array<string>(100).fill("text-delta")]);
+      const saved = await session.readRunProgress(run.ref);
+      expect(seen.slice(0, saved.length)).toEqual(saved);
+      expect(saved.map(event => event.type)).toEqual(["prompt"]);
       expect(await session.terminalRuns()).toEqual([]);
       const ended = terminal(run);
       release();
       await ended;
-      expect(seen.filter(event => event.type === "text-delta")).toHaveLength(100);
-      expect(seen.at(-1)?.type).toBe("completed");
+      expect(seen.map(event => event.type).slice(100)).toEqual(["text-delta", "tool-call", ...Array<string>(5).fill("reasoning-delta"), "completed"]);
       expect(await session.replay(run.ref)).toEqual(seen);
       expect({ snapshots, maxConcurrent }).toEqual({ snapshots: 1, maxConcurrent: 1 });
+      expect((await runtime.store.list({ kind: "run-blocks" })).records).toEqual([]);
     } finally { release(); await runtime.shutdown(); }
   });
 
@@ -452,7 +457,7 @@ describe("Run 事件发布", () => {
     const session = await runtime.sessions.create();
     const commit = host.storage.commit.bind(host.storage);
     host.storage.commit = async input => {
-      if (input.metadata.state === "running") throw new Error("disk full");
+      if (input.kind.endsWith("~run-blocks")) throw new Error("disk full");
       return commit(input);
     };
     let nextStep = 0;
@@ -482,7 +487,7 @@ describe("Run 事件发布", () => {
     const held = new Promise<void>(resolve => { release = resolve; });
     const commit = host.storage.commit.bind(host.storage);
     host.storage.commit = async input => {
-      if (input.metadata.state === "running") { enter(); await held; }
+      if (input.kind.endsWith("~run-blocks")) { enter(); await held; }
       return commit(input);
     };
     const run = await session.startRun(start(credentialRef), async ({ emit, flushProgress }) => {
@@ -500,6 +505,7 @@ describe("Run 事件发布", () => {
       await run.cancel();
       expect(await runtime.sessions.open(session.ref)).toBeUndefined();
       expect((await runtime.store.list({ kind: "runs" })).records.filter(record => !record.tombstoned)).toEqual([]);
+      expect((await runtime.store.list({ kind: "run-blocks" })).records).toEqual([]);
     } finally { release(); await runtime.shutdown(); }
   });
 

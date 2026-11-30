@@ -155,7 +155,7 @@ describe("打断：同 Run 继续，取消优先", () => {
     const entered = Promise.withResolvers<void>();
     const commit = inner.storage.commit.bind(inner.storage);
     inner.storage.commit = async input => {
-      if (input.metadata.state === "running") { entered.resolve(); await gate.promise; }
+      if (input.kind.endsWith("~run-blocks")) { entered.resolve(); await gate.promise; }
       return commit(input);
     };
     let accepted = false;
@@ -181,7 +181,7 @@ describe("打断：同 Run 继续，取消优先", () => {
     await waitUntil("provider active", () => (probe.prepareCount ?? 0) > 0);
     const commit = inner.storage.commit.bind(inner.storage);
     inner.storage.commit = async input => {
-      if (input.metadata.state === "running") throw new Error("disk full");
+      if (input.kind.endsWith("~run-blocks")) throw new Error("disk full");
       return commit(input);
     };
     try {

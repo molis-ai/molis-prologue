@@ -1,5 +1,5 @@
 import { DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY, DEFAULT_MEMORY_MODEL_ORIGIN, DEFAULT_MEMORY_PRESET, type MemoryModelOrigin, type MemoryPolicyConfig } from "../../memory/core/index.js";
-import { DEFAULT_INPUT_ORIGINAL_CHARS, DEFAULT_IMAGE_LIMITS, DEFAULT_PROBE_MAX_TOKENS, type ImageLimits } from "../../model/core/index.js";
+import { DEFAULT_INPUT_ORIGINAL_CHARS, DEFAULT_IMAGE_LIMITS, DEFAULT_MODEL_TIMEOUT_MS, DEFAULT_PROBE_MAX_TOKENS, type ImageLimits } from "../../model/core/index.js";
 import {
   boundedTurns,
   DEFAULT_REPEAT_NOTICE_LIMITS,
@@ -232,6 +232,12 @@ export interface ModuleConfig {
      * 发 4096（它必填），OpenAI 兼容线不发。按次显式给的 `params.maxOutputTokens` 盖它；不是有限正数就当没配。
      */
     maxOutputTokens?: number;
+    /**
+     * 每次模型调用默认等多久（毫秒，默认 180 000，即 180 秒）：「连上」与「帧间静默」两张表的缺省，
+     * 不是整条流的总时长；Agent 循环里同一个目标自动重发也只在这段时间里开始。按次显式给的 `timeoutMs` 盖它；
+     * 不是有限正数就当没配（取整）。
+     */
+    timeoutMs?: number;
   }>;
 }
 
@@ -349,6 +355,8 @@ export interface ResolvedConfig {
     maxStructuredResponseBytes: number;
     probeMaxTokens: number;
     maxOutputTokens: number | undefined;
+    /** 解析后总有值；可选只是为了不给自己拼这份对象的调用方加必填字段。 */
+    timeoutMs?: number;
   }>;
 }
 
@@ -461,6 +469,7 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
     maxStructuredResponseBytes: 4 * 1024 * 1024,
     probeMaxTokens: DEFAULT_PROBE_MAX_TOKENS,
     maxOutputTokens: undefined,
+    timeoutMs: DEFAULT_MODEL_TIMEOUT_MS,
   }),
 });
 
@@ -560,6 +569,8 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
           layer.model.probeMaxTokens >= 1 ? Math.floor(layer.model.probeMaxTokens) : resolved.model.probeMaxTokens,
         maxOutputTokens: typeof layer.model?.maxOutputTokens === "number" && Number.isFinite(layer.model.maxOutputTokens) &&
           layer.model.maxOutputTokens >= 1 ? Math.floor(layer.model.maxOutputTokens) : resolved.model.maxOutputTokens,
+        timeoutMs: typeof layer.model?.timeoutMs === "number" && Number.isFinite(layer.model.timeoutMs) && layer.model.timeoutMs >= 1
+          ? Math.floor(layer.model.timeoutMs) : resolved.model.timeoutMs ?? DEFAULT_MODEL_TIMEOUT_MS,
       }),
     });
   }

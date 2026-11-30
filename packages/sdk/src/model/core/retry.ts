@@ -17,6 +17,13 @@ export interface RetryPolicy {
   readonly maxUnansweredAttempts?: number;
 }
 
+/**
+ * 一次模型调用没给 `timeoutMs`、App 也没配 `config.model.timeoutMs` 时的默认（180 秒）。它是 Host 的
+ * 「连上」（发出到拿到响应头）和「帧间静默」两张表的缺省，不是整条流的总时长；也是 Agent 循环里同一个目标
+ * 自动重发的墙钟预算（重发只在还剩时间时才开始）。单次 Run 和 Agent 循环两处缺省都取它。
+ */
+export const DEFAULT_MODEL_TIMEOUT_MS = 180_000;
+
 /** 「没回答就断了」那一类默认一共发两次：自动补发一次。 */
 export const DEFAULT_MAX_UNANSWERED_ATTEMPTS = 2;
 

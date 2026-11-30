@@ -414,14 +414,14 @@ describe("限流与重试：Agent 循环这条路", () => {
           frames: ANSWER,
           fail: { code: "MODEL_HTTP_ERROR", message: "429" },
           failTimes: 1,
-          // 对方说等一分钟，而这次调用的墙钟远不到一分钟。
-          failSignal: { dispatched: true, retryable: true, retryAfterMs: 120_000 },
+          // 对方说等 200 秒，而这次调用的默认墙钟预算只有 180 秒。
+          failSignal: { dispatched: true, retryable: true, retryAfterMs: 200_000 },
         },
       },
       { maxAttempts: 5 },
     );
     expect(seen.at(-1)?.type).toBe("failed");
-    // 等不起就**一次都不补发**，而不是等完一分钟再发现来不及。
+    // 等不起就**一次都不补发**，而不是等完 200 秒再发现来不及。
     expect(probe.prepareCount).toBe(1);
     expect(seen.filter((one) => one.type === "text-delta")).toHaveLength(0);
   });

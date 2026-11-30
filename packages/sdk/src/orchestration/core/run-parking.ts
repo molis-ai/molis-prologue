@@ -145,7 +145,10 @@ export async function parkWaitingRuns(input: {
     const held = input.boards.attemptOf(run.ref);
     const step = held === undefined ? undefined : { board: held.board.id, node: held.node, generation: held.generation };
     try {
-      if (!(await parkRunRecord(input.store, origin.session, run.ref.id, only.ref.id, step))) continue;
+      // 已存的过程块读到断口：和事件账落不下去同一种记录（只有起止号），停放照样按读到的前缀做。
+      const gap = (error: unknown) => input.ledgerFailures.push({ seq: input.ledgerFailures.length + 1, kind: "ledger-write-failed",
+        detail: `run ${run.ref.id}`, ...(isPrologueError(error) ? { code: error.code } : {}) });
+      if (!(await parkRunRecord(input.store, origin.session, run.ref.id, only.ref.id, step, gap))) continue;
     } catch (error) {
       input.ledgerFailures.push({
         seq: input.ledgerFailures.length + 1,
