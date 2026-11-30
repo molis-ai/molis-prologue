@@ -5,10 +5,13 @@
  * 调色板、16 位、隔行、坏文件）不猜，回 `undefined`，调用方照原来整份失败。缩法是按整数倍取块平均：图上一个点
  * 对应界面上 `factor × factor` 那一块，坐标乘 `factor` 就回到界面坐标系，调用方把这个倍数交给模型。
  *
- * 物理底线（`L5`）：解开之后的像素字节超过 `MAX_DECODED_BYTES` 就不解；解压时多出声明尺寸的数据当场停（压缩炸弹）。
+ * 物理底线（`L5`）：按声明尺寸算出的解压字节（每行连过滤字节）超过 `MAX_DECODED_BYTES` 就不解，连解压流都不开；
+ * 解压直接写进按声明尺寸预先分好的那一块，多出一个字节就当场停（压缩炸弹）。
+ *
+ * 带透明度的图按透明度加权取平均：一块里全透明的点不把颜色拉向它那个看不见的底色。
  */
 
-/** 解开之后最多这么多像素字节（约 8K 的 RGBA 两张）。防的是一张声明了十万乘十万的图把进程撑爆，不是业务上限。 */
+/** 解开之后最多这么多字节（约 8K 的 RGBA 两张）。防的是一张声明了十万乘十万的图把进程撑爆，不是业务上限。 */
 const MAX_DECODED_BYTES = 256 * 1024 * 1024;
 
 const SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10] as const;
@@ -65,7 +68,7 @@ async function decodePng(bytes: Uint8Array): Promise<Pixels | undefined> {
       const [depth, colorType, compression, filter, interlace] = [data[8]!, data[9]!, data[10]!, data[11]!, data[12]!];
       const channels = CHANNELS[colorType];
       if (channels === undefined || depth !== 8 || compression !== 0 || filter !== 0 || interlace !== 0) return undefined;
-      if (width === 0 || height === 0 || width * height * channels > MAX_DECODED_BYTES) return undefined;
+      if (width === 0 || height === 0 || height * (width * channels + 1) > MAX_DECODED_BYTES) return undefined;
       header = { width, height, colorType, channels };
     } else if (type === "IDAT") {
       if (header === undefined) return undefined;
@@ -77,26 +80,53 @@ async function decodePng(bytes: Uint8Array): Promise<Pixels | undefined> {
   }
   if (header === undefined || compressed.length === 0) return undefined;
   const stride = header.width * header.channels;
-  const raw = await transform(new DecompressionStream("deflate"), compressed, header.height * (stride + 1));
-  if (raw === undefined || raw.byteLength !== header.height * (stride + 1)) return undefined;
+  const raw = await inflateInto(compressed, header.height * (stride + 1));
+  if (raw === undefined) return undefined;
   const data = unfilter(raw, stride, header.height, header.channels);
   return data === undefined ? undefined : { ...header, data };
 }
 
-/**
- * 喂进去、读出来。读和写同时走，免得背压互相等死。`limit` 给了就是读出来最多这么多：多一个字节就停下、回
- * `undefined`——一张声明了小尺寸、解开却没完没了的图在这里止住。
- */
-async function transform(
-  stream: CompressionStream | DecompressionStream,
-  parts: readonly Uint8Array[],
-  limit?: number,
-): Promise<Uint8Array | undefined> {
+/** 喂进去、读出来：读和写同时走，免得背压互相等死。写的一侧出的错由读的一侧报。 */
+function feed(stream: CompressionStream | DecompressionStream, parts: readonly Uint8Array[]): Promise<void> {
   const writer = stream.writable.getWriter();
-  const written = (async () => {
+  return (async () => {
     for (const part of parts) await writer.write(part as Uint8Array<ArrayBuffer>);
     await writer.close();
   })().catch(() => undefined);
+}
+
+/**
+ * 解压进按声明尺寸预先分好的一块。多出一个字节就停下、回 `undefined`——一张声明了小尺寸、解开却没完没了的图
+ * 在这里止住；少了也回 `undefined`。坏的压缩流认不出，不猜。
+ */
+async function inflateInto(parts: readonly Uint8Array[], size: number): Promise<Uint8Array | undefined> {
+  const stream = new DecompressionStream("deflate");
+  const written = feed(stream, parts);
+  const reader = stream.readable.getReader();
+  const out = new Uint8Array(size);
+  let filled = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (filled + value.byteLength > size) {
+        await reader.cancel().catch(() => undefined);
+        return undefined;
+      }
+      out.set(value, filled);
+      filled += value.byteLength;
+    }
+  } catch {
+    return undefined;
+  } finally {
+    await written;
+  }
+  return filled === size ? out : undefined;
+}
+
+async function deflate(data: Uint8Array): Promise<Uint8Array | undefined> {
+  const stream = new CompressionStream("deflate");
+  const written = feed(stream, [data]);
   const reader = stream.readable.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -104,15 +134,10 @@ async function transform(
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
-      total += value.byteLength;
-      if (limit !== undefined && total > limit) {
-        await reader.cancel().catch(() => undefined);
-        return undefined;
-      }
       chunks.push(value);
+      total += value.byteLength;
     }
   } catch {
-    // 坏的压缩流：认不出，不猜。
     return undefined;
   } finally {
     await written;
@@ -156,12 +181,14 @@ function unfilter(raw: Uint8Array, stride: number, height: number, bpp: number):
   return out;
 }
 
-/** 按 `factor × factor` 一块取平均。边上不满一块的按实际那几个点平均。 */
+/** 按 `factor × factor` 一块取平均（带透明度的按透明度加权）。边上不满一块的按实际那几个点平均。 */
 function shrink(image: Pixels, factor: number): Pixels {
   const { width, height, channels, data } = image;
   const outWidth = Math.ceil(width / factor), outHeight = Math.ceil(height / factor);
   const out = new Uint8Array(outWidth * outHeight * channels);
   const sums = new Float64Array(outWidth * channels);
+  // 带透明度的两种（灰加透明、RGBA）透明度在最后一格。
+  const alpha = channels === 2 || channels === 4 ? channels - 1 : undefined;
   for (let oy = 0; oy < outHeight; oy += 1) {
     sums.fill(0);
     const top = oy * factor, bottom = Math.min(height, top + factor);
@@ -169,14 +196,26 @@ function shrink(image: Pixels, factor: number): Pixels {
       const row = y * width * channels;
       for (let x = 0; x < width; x += 1) {
         const target = Math.floor(x / factor) * channels, from = row + x * channels;
-        for (let k = 0; k < channels; k += 1) sums[target + k]! += data[from + k]!;
+        if (alpha === undefined) {
+          for (let k = 0; k < channels; k += 1) sums[target + k]! += data[from + k]!;
+          continue;
+        }
+        const a = data[from + alpha]!;
+        for (let k = 0; k < alpha; k += 1) sums[target + k]! += data[from + k]! * a;
+        sums[target + alpha]! += a;
       }
     }
     for (let ox = 0; ox < outWidth; ox += 1) {
       const count = (Math.min(width, (ox + 1) * factor) - ox * factor) * (bottom - top);
-      for (let k = 0; k < channels; k += 1) {
-        out[(oy * outWidth + ox) * channels + k] = Math.round(sums[ox * channels + k]! / count);
+      const at = ox * channels, to = (oy * outWidth + ox) * channels;
+      if (alpha === undefined) {
+        for (let k = 0; k < channels; k += 1) out[to + k] = Math.round(sums[at + k]! / count);
+        continue;
       }
+      // 颜色那几格攒的是「颜色 × 透明度」：除以透明度之和就是按透明度加权的平均；一块全透明就是全零。
+      const weight = sums[at + alpha]!;
+      for (let k = 0; k < alpha; k += 1) out[to + k] = weight === 0 ? 0 : Math.round(sums[at + k]! / weight);
+      out[to + alpha] = Math.round(weight / count);
     }
   }
   return { ...image, width: outWidth, height: outHeight, data: out };
@@ -227,7 +266,7 @@ async function encodePng(image: Pixels): Promise<Uint8Array | undefined> {
   view.setUint32(0, width);
   view.setUint32(4, height);
   header.set([8, colorType, 0, 0, 0], 8);
-  const compressed = await transform(new CompressionStream("deflate"), [filtered]);
+  const compressed = await deflate(filtered);
   if (compressed === undefined) return undefined;
   const parts = [Uint8Array.from(SIGNATURE), chunk("IHDR", header), chunk("IDAT", compressed), chunk("IEND", new Uint8Array())];
   const out = new Uint8Array(parts.reduce((sum, part) => sum + part.byteLength, 0));

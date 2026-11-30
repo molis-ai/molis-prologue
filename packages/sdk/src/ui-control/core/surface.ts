@@ -199,9 +199,9 @@ export function surfaceRefusalOf(error: unknown): SurfaceRefusal | undefined {
 const TRACKING_PARAM = /^(?:utm_[a-z0-9_]+|gclid|gbraid|wbraid|dclid|fbclid|msclkid|yclid|twclid|igshid|mc_cid|mc_eid|_ga|_gl)$/i;
 
 /**
- * 浏览器上那一刻的页面身份**只用来比**，比的时候放过两样不换页的差别：一段只是锚点的片段（`#section-2`；
- * `#/inbox`、`#!/inbox` 这种哈希路由照样算换了一页），和追踪参数（`utm_*`、`gclid`……）。别的照原文比——
- * `?page=1` 和 `?page=2` 仍是两页。身份不是 http(s) 地址（驱动拿标签页 id 之类当身份）、或者是桌面，一律原文比。
+ * 浏览器上那一刻的页面身份**只用来比**，比的时候只放过追踪参数（`utm_*`、`gclid`……）：它们只说「从哪儿点进来的」。
+ * 别的照原文比——`?page=1` 和 `?page=2` 是两页，片段（`#…`）也一律照原文：单页应用常拿它当路由（`#inbox`、`#/sent`），
+ * 认不出哪段只是锚点。身份不是 http(s) 地址（驱动拿标签页 id 之类当身份）、或者是桌面，一律原文比。
  * 只在这一册自己比的时候用；交给驱动的 `UiExpectedTarget.identity` 仍是原文。
  */
 export function sameIdentity(surface: SurfaceKind, seen: string, now: string): boolean {
@@ -211,7 +211,6 @@ export function sameIdentity(surface: SurfaceKind, seen: string, now: string): b
     if (!URL.canParse(raw)) return undefined;
     const url = new URL(raw);
     if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
-    if (!/^#[/!]/.test(url.hash)) url.hash = "";
     if (url.search !== "") {
       // 两边同一种写法重排一遍：只删了一边的参数时，剩下那几个的编码不会因此对不上。
       url.search = new URLSearchParams([...url.searchParams].filter(([name]) => !TRACKING_PARAM.test(name))).toString();
@@ -416,6 +415,9 @@ export interface UiControlDeps {
    * 截图脱敏器。**App 或插件提供**——SDK 认不出屏幕上哪一块是密码框。
    *
    * 策略是 `redact` 而这个没装：截图**明确不可用**，不是悄悄给原图。
+   *
+   * **遮罩必须是不透明的覆盖**（把那几个点的颜色换掉、透明度拉满），不能只把透明度调成零：超界截图在脱敏之后
+   * 会被缩小，一张只靠透明藏住的底色在别的读法里照样看得见。
    */
   readonly redactScreenshot?: (bytes: Uint8Array) => Promise<Uint8Array>;
 }

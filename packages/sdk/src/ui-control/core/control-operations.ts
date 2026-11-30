@@ -144,13 +144,38 @@ export async function observeSurface(state: SurfaceState, deps: UiControlDeps, {
       if (left?.state === "awaiting-approval" || left?.state === "authorized") await deps.chain.cancel(asked.ref).catch(() => undefined);
       throw error;
     }
+    /*
+     * **人想的那一段里页面可能换了一家。** 批的是「看那一家」：派出前把身份和 scope 再问一遍，scope 得原样相等、
+     * 身份得还是那一页，并按此刻的 scope 再过一次规则（这期间写下的「别看」照样拦得住）。对不上就不看，这一笔不派出。
+     */
+    let moved = false;
+    const stillThere = async (): Promise<boolean> => {
+      try {
+        assertCurrent(target, epoch);
+        const nowIdentity = await target.surface.identity();
+        assertCurrent(target, epoch);
+        const nowScope = await target.surface.scope();
+        assertCurrent(target, epoch);
+        if (nowScope !== scope || !sameIdentity(target.surface.kind, identity, nowIdentity)) { moved = true; return false; }
+        if (stricter(deps.chain.evaluate({ ...proposal, inputFingerprint: `ui-observe:${scope}:${kind}` }).outcome, gate.restrict) === "deny") {
+          moved = true;
+          return false;
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    };
     try {
-      await deps.chain.dispatch(answered.ref, {
-        recheck: () => { try { assertCurrent(target, epoch); return true; } catch { return false; } },
-        run: async () => { bytes = await capture(); },
-      });
+      await deps.chain.dispatch(answered.ref, { recheck: stillThere, run: async () => { bytes = await capture(); } });
     } catch (error) {
       assertCurrent(target, epoch);
+      if (moved) {
+        throw createPrologueError(
+          "UI_OBSERVATION_DENIED",
+          "This surface moved to another page or site, or a rule now forbids looking, while the person decided; nothing was captured. Observe again.",
+        );
+      }
       throw error;
     }
   } else {

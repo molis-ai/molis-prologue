@@ -474,7 +474,8 @@ export function createMemoryHost(
        * 「这一次已完成的模型调用回的图片地址」，不带钥匙、不带正文、必须给回包上限，只打公网 HTTPS 或原来那个回环模型源。
        */
       const method = input.method ?? "POST";
-      if (method === "DELETE" && input.channel !== "mcp") {
+      // 认不出的方法和 Node Host 的 `readNetworkMethod` 同一个码。
+      if ((method !== "GET" && method !== "POST" && method !== "DELETE") || (method === "DELETE" && input.channel !== "mcp")) {
         throw createPrologueError("MODEL_NETWORK_FAILED", "That HTTP method is not allowed on this network channel.");
       }
       if (input.maxResponseBytes !== undefined && (!Number.isSafeInteger(input.maxResponseBytes) || input.maxResponseBytes < 1)) {

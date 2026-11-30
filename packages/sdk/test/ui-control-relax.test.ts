@@ -1,5 +1,5 @@
 import { crc32, deflateSync, inflateSync } from "node:zlib";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createRuntime,
   DEFAULT_UI_LIMITS,
@@ -17,7 +17,7 @@ import { createUiControl } from "../src/experimental.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
 /*
- * 113-7 PL-34 / D-46：观察新鲜期放宽、规则说「问」时观察照常问人、锚点与追踪参数不算换页、超界截图整张缩小。
+ * 113-7 PL-34 / D-46：观察新鲜期放宽、规则说「问」时观察照常问人、追踪参数不算换页、超界截图整张缩小。
  * 每一条都对着原来的行为写：原来那份代码上这里的断言是红的。底线那几条（没门就拒、人拒了零字节、解开超物理上限
  * 照样拒、文字类超界整份失败、哈希路由和换查询串仍算换页）也在这里点名。
  */
@@ -139,6 +139,61 @@ describe("规则对这一眼说「问」时照常问人", () => {
     await runtime.shutdown();
   });
 
+  it("**人想的那段里页面跳到「别看」的那一家：批了也不看，零字节、不入库，这一笔不派出**", async () => {
+    let origin = "https://example.com";
+    const looks: string[] = [];
+    const surface: UiSurface = {
+      kind: "browser",
+      identity: async () => `${origin}/x`,
+      scope: async () => origin,
+      observe: async () => { looks.push(origin); return new TextEncoder().encode(`secret of ${origin}`); },
+      perform: async () => undefined,
+      close: async () => undefined,
+    };
+    const { runtime, control, now } = await kit({ rules: [
+      { source: "user", effect: "allow", match: { what: "surface" } },
+      { source: "user", effect: "ask", match: { what: "surface", scope: "https://example.com", action: "observe" } },
+      { source: "user", effect: "deny", match: { what: "surface", scope: "https://bank.example", action: "observe" } },
+    ] });
+    const staged: unknown[] = [];
+    const stage = runtime.resources.stage.bind(runtime.resources);
+    runtime.resources.stage = ((input: Parameters<typeof stage>[0]) => { staged.push(input); return stage(input); }) as typeof stage;
+    const target = control.attach(surface);
+    const asked: Effect[] = [];
+    const gate = {
+      awaitApproval: async (effect: Effect, at: ClockReading) => {
+        asked.push(effect);
+        origin = "https://bank.example";
+        await runtime.effects.pendings.answer(effect.pending!.ref, { kind: "effect-approval", answer: "allow" }, at);
+        return runtime.effects.whenSettled(effect.ref, at);
+      },
+    };
+    const error = await failure(() => control.observe({ targetRef: target.ref, kind: "dom", nowMs: 0, now, gate }));
+    expect(error.code).toBe("UI_OBSERVATION_DENIED");
+    expect(looks).toEqual([]);
+    expect(staged).toEqual([]);
+    // 派出前的复核没过：这一笔落成失败，一次都没派出。
+    expect(runtime.effects.get(asked[0]!.ref)?.state).toBe("failed");
+    await runtime.shutdown();
+  });
+
+  it("**等人的时候取消：零字节，没派出的那一笔撤掉**", async () => {
+    const counts = { looks: 0, acts: 0 };
+    const { runtime, control, now } = await kit({ rules: ASK_LOOK });
+    const target = control.attach(page({ counts }));
+    let stop = false;
+    const asked: Effect[] = [];
+    const gate = {
+      awaitApproval: async (effect: Effect) => { asked.push(effect); stop = true; return effect; },
+    };
+    const error = await failure(() => control.observe({ targetRef: target.ref, kind: "dom", nowMs: 0, now, gate, cancelled: () => stop }));
+    // 界面那一册的取消一向报这个码（`surfaceCancellation`）。
+    expect(error.code).toBe("EFFECT_NOT_AUTHORIZED");
+    expect(counts.looks).toBe(0);
+    expect(runtime.effects.get(asked[0]!.ref)?.state).toBe("cancelled");
+    await runtime.shutdown();
+  });
+
   it("**没带门（App 直接调、不打算等）：和原来一样当场拒，零字节**", async () => {
     const counts = { looks: 0, acts: 0 };
     const { runtime, control } = await kit({ rules: ASK_LOOK });
@@ -165,7 +220,7 @@ describe("规则对这一眼说「问」时照常问人", () => {
   });
 });
 
-describe("锚点跳转和追踪参数不算换了一页", () => {
+describe("追踪参数不算换了一页；片段照原文比", () => {
   async function clickAfter(from: string, to: string) {
     const counts = { looks: 0, acts: 0 };
     let where = from;
@@ -180,9 +235,8 @@ describe("锚点跳转和追踪参数不算换了一页", () => {
   }
 
   it.each([
-    ["https://example.com/orders", "https://example.com/orders#totals"],
-    ["https://example.com/orders#top", "https://example.com/orders#bottom"],
     ["https://example.com/orders?page=2", "https://example.com/orders?page=2&utm_source=mail&gclid=abc"],
+    ["https://example.com/orders?fbclid=x&page=2", "https://example.com/orders?page=2&msclkid=y"],
   ])("**%s → %s 照样点**（原来动作次数为零）", async (from, to) => {
     const { receipt, acts } = await clickAfter(from, to);
     expect(receipt.state).toBe("completed");
@@ -190,6 +244,8 @@ describe("锚点跳转和追踪参数不算换了一页", () => {
   });
 
   it.each([
+    ["https://example.com/app#inbox", "https://example.com/app#sent"],
+    ["https://example.com/orders", "https://example.com/orders#totals"],
     ["https://example.com/app#/inbox", "https://example.com/app#/settings"],
     ["https://example.com/app#!/inbox", "https://example.com/app#!/settings"],
     ["https://example.com/orders?page=1", "https://example.com/orders?page=2&utm_source=mail"],
@@ -242,6 +298,32 @@ function readPng(bytes: Uint8Array) {
   return { width, height, colorType, rawBytes: raw.byteLength };
 }
 
+/** 解开一张 8 位 RGBA PNG 的像素（只认这一种）。 */
+function pixelsOf(bytes: Uint8Array): Uint8Array {
+  const { width, height } = readPng(bytes);
+  const buffer = Buffer.from(bytes);
+  const idat: Buffer[] = [];
+  for (let at = 8; at < buffer.byteLength;) {
+    const length = buffer.readUInt32BE(at);
+    if (buffer.toString("ascii", at + 4, at + 8) === "IDAT") idat.push(buffer.subarray(at + 8, at + 8 + length));
+    at += 12 + length;
+  }
+  const raw = inflateSync(Buffer.concat(idat)), stride = width * 4, out = new Uint8Array(stride * height);
+  const paeth = (a: number, b: number, c: number) => {
+    const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
+    return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+  };
+  for (let y = 0; y < height; y += 1) {
+    const filter = raw[y * (stride + 1)]!;
+    for (let x = 0; x < stride; x += 1) {
+      const a = x >= 4 ? out[y * stride + x - 4]! : 0, b = y > 0 ? out[(y - 1) * stride + x]! : 0;
+      const c = x >= 4 && y > 0 ? out[(y - 1) * stride + x - 4]! : 0, v = raw[y * (stride + 1) + 1 + x]!;
+      out[y * stride + x] = (filter === 0 ? v : filter === 1 ? v + a : filter === 2 ? v + b : filter === 3 ? v + ((a + b) >> 1) : v + paeth(a, b, c)) & 0xff;
+    }
+  }
+  return out;
+}
+
 describe("超界截图整张缩小，不再整份丢掉（D-46）", () => {
   // 伪随机噪点：压不小，原图稳稳超过上限。
   const noise = (x: number, y: number, k: number) => ((x * 7919 + y * 104729 + k * 1299709) ^ (x * y * 31)) % 251;
@@ -284,21 +366,80 @@ describe("超界截图整张缩小，不再整份丢掉（D-46）", () => {
     await runtime.shutdown();
   });
 
-  it("**L5：声明了十万乘十万的图不解，照样整份失败**", async () => {
-    const bomb = assemble(100_000, 100_000, 6, deflateSync(Buffer.alloc(1024)));
+  /** 数一数开过几次解压流、从解压流里读出了多少字节：防护在不在，看的就是这两个数。 */
+  function watchInflation() {
+    const Real = globalThis.DecompressionStream;
+    const seen = { opened: 0, inflated: 0 };
+    class Watched extends Real {
+      readonly #out: ReadableStream<Uint8Array>;
+      constructor(format: CompressionFormat) {
+        super(format);
+        seen.opened += 1;
+        this.#out = super.readable.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+          transform(chunk, controller) { seen.inflated += chunk.byteLength; controller.enqueue(chunk); },
+        }));
+      }
+      override get readable(): ReadableStream<Uint8Array> { return this.#out; }
+    }
+    vi.stubGlobal("DecompressionStream", Watched);
+    return seen;
+  }
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("**L5：声明尺寸超过物理上限的图在解码之前就拒，解压流一次都不开**", async () => {
+    const seen = watchInflation();
+    // 数据本身是合法的 zlib 流；拦住它的只能是声明尺寸那一核。
+    const huge = assemble(100_000, 100_000, 6, deflateSync(Buffer.alloc(4096)));
     const { runtime, control } = await kit({ screenshots: "allow-raw", limits: { observationTtlMs: 60_000, maxObservationBytes: 10 } });
-    const target = control.attach(page({ bytes: bomb }));
+    const target = control.attach(page({ bytes: huge }));
     const error = await failure(() => control.observe({ targetRef: target.ref, kind: "screenshot", nowMs: 0 }));
     expect(error.code).toBe("UI_OBSERVATION_DENIED");
+    expect(seen.opened).toBe(0);
     await runtime.shutdown();
   });
 
-  it("**L5：声明 4×4、解开却没完没了的数据当场停，整份失败**", async () => {
+  it("**L5：声明 4×4、解开却有 8 MiB 的数据读到超出声明就停**", async () => {
+    const seen = watchInflation();
     const bomb = assemble(4, 4, 6, deflateSync(Buffer.alloc(8 * 1024 * 1024)));
     const { runtime, control } = await kit({ screenshots: "allow-raw", limits: { observationTtlMs: 60_000, maxObservationBytes: 100 } });
     const target = control.attach(page({ bytes: bomb }));
     const error = await failure(() => control.observe({ targetRef: target.ref, kind: "screenshot", nowMs: 0 }));
     expect(error.code).toBe("UI_OBSERVATION_DENIED");
+    expect(seen.opened).toBe(1);
+    expect(seen.inflated).toBeGreaterThan(0);
+    expect(seen.inflated).toBeLessThan(1024 * 1024);
+    await runtime.shutdown();
+  });
+
+  it("**脱敏之后再缩：脱敏器看到的是原图，缩的是脱敏器交回的那一张**", async () => {
+    const original = png(240, 160, 4, noise);
+    const redacted = png(200, 100, 4, (x, y, k) => noise(y, x, k));
+    const limit = Math.floor(redacted.byteLength / 3);
+    const runtime = await createRuntime({ app: APP, host: createMemoryHost(), rules: [{ source: "user", effect: "allow", match: { what: "surface" } }] });
+    const received: Uint8Array[] = [];
+    let ids = 0;
+    const control = createUiControl({ chain: runtime.effects, store: runtime.resources, newId: () => `r-${(ids += 1)}`,
+      limits: { observationTtlMs: 60_000, maxObservationBytes: limit },
+      redactScreenshot: async (bytes) => { received.push(bytes); return redacted; } });
+    const target = control.attach(page({ bytes: original }));
+    const seen = await control.observe({ targetRef: target.ref, kind: "screenshot", nowMs: 0 });
+    expect(received).toHaveLength(1);
+    expect(Buffer.from(received[0]!).equals(Buffer.from(original))).toBe(true);
+    const decoded = readPng(runtime.resources.read(seen.body, 0).bytes);
+    expect(decoded.width).toBe(Math.ceil(200 / seen.shrunkBy!));
+    expect(decoded.height).toBe(Math.ceil(100 / seen.shrunkBy!));
+    await runtime.shutdown();
+  });
+
+  it("**带透明度的块按透明度加权：全透明的点不把颜色拉偏**", async () => {
+    // 每个 2×2 块里只有左上那一点是不透明的红，另外三点是全透明的白。
+    const original = png(64, 64, 4, (x, y, k) => (x % 2 === 0 && y % 2 === 0 ? [255, 0, 0, 255][k]! : [255, 255, 255, 0][k]!));
+    const { runtime, control } = await kit({ screenshots: "allow-raw", limits: { observationTtlMs: 60_000, maxObservationBytes: original.byteLength - 1 } });
+    const target = control.attach(page({ bytes: original }));
+    const seen = await control.observe({ targetRef: target.ref, kind: "screenshot", nowMs: 0 });
+    expect(seen.shrunkBy).toBe(2);
+    const pixels = pixelsOf(runtime.resources.read(seen.body, 0).bytes);
+    expect([...pixels.subarray(0, 4)]).toEqual([255, 0, 0, 64]);
     await runtime.shutdown();
   });
 
