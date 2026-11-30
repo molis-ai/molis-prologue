@@ -191,6 +191,7 @@ export function assembleSessionState(
     | "random"
     | "receipt"
     | "store" | "sessionPacks" | "sessionDynamicTools" | "subagentLineage"
+    | "runtimeConfig"
   >,
 ): Pick<
   RuntimeScope,
@@ -240,10 +241,11 @@ export function assembleSessionState(
   const goals = createGoalRegistry(
     createRegistryStore<StoredGoal>({ store, kind: "goals" }),
   );
-  /** 任务图落盘。**跨进程还在**是这一册的完成门，理由同 Goal。 */
+  /** 任务图落盘。**跨进程还在**是这一册的完成门，理由同 Goal。上界是 `config.orchestration.board`：App 直接调板也按它。 */
   const boards = createTaskBoardStore(
     domainId,
     createRegistryStore<StoredBoard>({ store, kind: "taskboards" }),
+    scope.runtimeConfig.orchestration.board,
   );
   /**
    * 进程还在时按节奏续上原会话。

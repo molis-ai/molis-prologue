@@ -76,6 +76,21 @@ describe("输入引用挂在任务图的节点与进展上，只指向、不复�
     expect(after.nodes.map((one) => one.id)).toEqual(["a"]);
   });
 
+  it("上限可配（BoardLimits.maxInputRefs，默认就是 MAX_BOARD_INPUT_REFS）：放宽后多收、收窄后照样整次拒绝", async () => {
+    let n = 0;
+    const wide = createTaskBoardStore(() => `w${String(++n)}`, undefined, { maxInputRefs: 12 });
+    const board = await wide.admit({ standing: { keepFinished: 2 }, nodes: [{ id: "a", title: "a", ...NODE, origins: many(12) }] });
+    expect(board.nodes[0]?.origins).toHaveLength(12);
+    const reported = await wide.report({ ref: board.ref, expectedVersion: board.version, nodeId: "a", by: undefined, note: "n", atMs: 1, inputs: many(10) });
+    expect(reported.nodes[0]?.reports[0]?.inputs).toHaveLength(10);
+    await expect(wide.addNode({ ref: board.ref, expectedVersion: reported.version, node: { id: "b", title: "b", ...NODE, origins: many(13) } }))
+      .rejects.toMatchObject({ code: "TASKBOARD_PROPOSAL_INVALID", message: expect.stringMatching(/over the limit of 12/) });
+    // 单次调用带的上界盖过表上的。
+    await expect(wide.rewire({ ref: board.ref, expectedVersion: reported.version, nodeId: "a", dependsOn: [], limits: { maxNodes: 200, maxReportsPerNode: 20, maxReportChars: 4_000, maxAttemptsPerNode: 10, maxInputRefs: 12 }, origins: [ref(99)] }))
+      .rejects.toMatchObject({ code: "TASKBOARD_PROPOSAL_INVALID", message: expect.stringMatching(/over the limit of 12/) });
+    expect(wide.get(board.ref).version).toBe(reported.version);
+  });
+
   it("重复的不占数：同一条写 12 遍还是 1 条", async () => {
     const boards = store();
     const board = await boards.admit({ nodes: [{ id: "a", title: "a", ...NODE, origins: Array.from({ length: 12 }, () => ref(1)) }] });
