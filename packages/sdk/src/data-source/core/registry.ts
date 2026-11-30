@@ -179,9 +179,10 @@ export interface DataSourceDriver {
    * 回值只有两种：`done`（改了几行），和 `rejected`（库明确拒了，
    * **一行没动**，而且驱动确知这一点）。
    *
-   * **其余一切都得抛。** 抛出来的只有库确知一行没动的那几类语句错才当「明确
-   * 拒了」（Postgres 的 SQLSTATE `22` / `23` / `42`，MySQL 的 `42`，见
-   * `isDefiniteStatementError`）；别的（断线、超时、SQLite 和 MySQL 执行中的约束
+   * **其余一切都得抛。** 抛出来的只有改行那一档语句（写动词领头、`WITH` 写）报出
+   * 库确知一行没动的那几类错才当「明确拒了」（Postgres 的 SQLSTATE `22` / `23` /
+   * `42`，MySQL 的 `42`，见 `isDefiniteStatementError`）；分不出档的（`EXECUTE` 等，
+   * 可能先提交了一半）抛什么都是结果未知；别的（断线、超时、SQLite 和 MySQL 执行中的约束
    * 错、认不出的错）一律当「结果未知」进对账，不当失败——把断线判成「没做成」
    * 的话，下一个人会重试，而那一次可能是第二遍。驱动确知没动（比如语句在
    * `prepare` 那一步就失败了）就明说 `rejected`。

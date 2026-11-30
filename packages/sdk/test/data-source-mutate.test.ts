@@ -765,6 +765,25 @@ describe("执行一次：成功、失败、结果未知", () => {
     expect(await outcome("sqlite", coded("read ECONNRESET", { code: "ECONNRESET" }))).toBe("reconcile-required");
   });
 
+  it("**过程调用抛 23 类也不算「一行没动」**：`CALL` 到不了驱动，分不出档的 `EXECUTE` 抛什么都进对账、不重放", async () => {
+    const coded = Object.assign(new Error("duplicate key value violates unique constraint"), { code: "23505" });
+    const run = async (statement: string) => {
+      const book: Book = { runs: 0, explains: 0, seen: [] };
+      const kit = await ready({ dialect: "postgres", driver: driver({ caps: { dialect: "postgres" }, mutateThrows: coded, book }) });
+      const proposal = await prepareMutation(kit.deps, { ref: kit.source.ref, fingerprint: kit.fingerprint, statement, params: [7], maxRows: 10 }, kit.now);
+      await allow(kit.chain, proposal.effect.ref, kit.now);
+      const first = await runMutation(kit.deps, proposal.effect.ref);
+      await runMutation(kit.deps, proposal.effect.ref);
+      return { shape: proposal.preview.shape, state: first.state, runs: book.runs };
+    };
+    // 存储过程可能先提交了前半段再报 23：库不是确知一行没动。CALL 归破坏性那一档，地板拒，驱动一次没叫。
+    expect(await run("CALL archive_order($1)")).toEqual({ shape: "destructive", state: expect.not.stringMatching(/^completed$/), runs: 0 });
+    // EXECUTE 分不出档：照样抛 23，也是结果未知、进对账，再派一次不重放。
+    expect(await run("EXECUTE archive_order($1)")).toEqual({ shape: "unknown", state: "reconcile-required", runs: 1 });
+    // 同一个错码出在单纯的改行语句上才是失败。
+    expect((await run("UPDATE orders SET state = 'x' WHERE id = $1")).state).toBe("failed");
+  });
+
   it("**结果未知那一笔自动重放为零**", async () => {
     const book: Book = { runs: 0, explains: 0, seen: [] };
     const kit = await ready({ driver: driver({ mutateThrows: new Error("connection reset"), book }) });
