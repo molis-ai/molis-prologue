@@ -277,13 +277,13 @@ describe("打断：同 Run 继续，取消优先", () => {
 });
 
 describe("未知副作用：同批止步，同 Session 续跑时写停住", () => {
-  it("EFFECT_RECONCILE_REQUIRED 失败收口，余下工具不跑，不可重试", async () => {
+  it("读抛 EFFECT_RECONCILE_REQUIRED 不算未知副作用：照普通失败交回模型、原码照给，这一跑照常跑完、不进对账（R4-06，底线 #3；写的未知止步见 node 版）", async () => {
     const probe: MemoryHostPrepareProbe = {};
     const names: string[] = [];
     const runtime = await createRuntime({
       app: APP,
       host: createMemoryHost(
-        { script: { turns: [TOOL_CALL, says("should not request again")] }, files: { "a.ts": "1\n" } },
+        { script: { turns: [TOOL_CALL, says("both reads failed")] }, files: { "a.ts": "1\n" } },
         probe,
       ),
       preset: "local-agent",
@@ -315,26 +315,16 @@ describe("未知副作用：同批止步，同 Session 续跑时写停住", () =
       },
     });
     const terminal = await waitTerminal(run, seen);
-    expect(terminal.type).toBe("failed");
-    expect((terminal as Extract<ModelEvent, { type: "failed" }>).error.code).toBe(
-      "EFFECT_RECONCILE_REQUIRED",
-    );
-    expect(run.state).toBe("failed");
-    expect(control.state).toBe("reconcile-required");
-    expect(control.canRetry).toBe(false);
-    /*
-     * 两条都是只读的，流里一收完整就都提前开跑了：第二条可能在第一条报「结果
-     * 未知」之前已经跑过，**但结果丢弃**——账上是占位，不是回执。改世界的工具
-     * 不会提前跑；未知副作用之后再没有任何一笔派出（下面的 prepareCount 也钉着）。
-     */
-    expect(names.length).toBeGreaterThanOrEqual(1);
-    expect(names.every((one) => one === "read")).toBe(true);
-    expect(seen.some((one) => one.type === "tool-result" && one.text.includes("EFFECT_RECONCILE_REQUIRED"))).toBe(
-      true,
-    );
-    expect(seen.some((one) => one.type === "tool-result" && one.outcome === "returned")).toBe(false);
-    expect(seen.filter((one) => one.type === "tool-result" && one.errorCode === "TOOL_INTERRUPTED")).toHaveLength(1);
-    expect(probe.prepareCount).toBe(1);
+    expect(terminal.type).toBe("completed");
+    expect(control.state).not.toBe("reconcile-required");
+    // 两条读都跑了，各自回失败、带原码；模型拿到结果后被再问了一次。
+    expect(names).toEqual(["read", "read"]);
+    expect(
+      seen.filter((one) => one.type === "tool-result").map((one) => (one as Extract<ModelEvent, { type: "tool-result" }>).errorCode),
+    ).toEqual(["EFFECT_RECONCILE_REQUIRED", "EFFECT_RECONCILE_REQUIRED"]);
+    expect(seen.some((one) => one.type === "tool-result" && one.errorCode === "TOOL_INTERRUPTED")).toBe(false);
+    expect(probe.prepareCount).toBe(2);
+    expect(runtime.effects.openEffects()).toEqual([]);
     await runtime.shutdown();
   }, 20_000);
 
