@@ -367,10 +367,10 @@ describe("调用归属：待批记着是哪次调用、哪次模型调用、哪�
     await runtime.shutdown();
   }, 20_000);
 
-  /** 归属里编号（toolCall、modelCall）最长 256 个字符（`ORIGIN_STAMP_CHARS`，K2）。 */
+  /** 归属里编号（toolCall、modelCall）最多留 256 个字符（`ORIGIN_STAMP_CHARS`，K2）；超长的截到这么长（E-06）。 */
   const AT_LIMIT = 256;
 
-  it("BL162-16 **服务商给的 tool call id 超长（K2）**：这一项不盖，其余照盖，调用照常完成；正好等于上限的照盖", async () => {
+  it("BL162-16 **服务商给的 tool call id 超长（K2 / E-06）**：截到上限照盖，调用照常完成；正好等于上限的原样盖", async () => {
     const tooLong = "x".repeat(AT_LIMIT + 1);
     const atLimit = "y".repeat(AT_LIMIT);
     const { runtime, session, seen, origins, end } = await approving({
@@ -388,9 +388,8 @@ describe("调用归属：待批记着是哪次调用、哪次模型调用、哪�
     const calls = usageCalls(seen);
     expect(origins).toHaveLength(2);
     const first = origins[0]?.pending as Record<string, unknown>;
-    // 超长的那一项没有（不是被截断），别的照记。
-    expect("toolCall" in first).toBe(false);
-    expect(first).toStrictEqual({ session: session.ref.id, run: expect.any(String), modelCall: calls[0] });
+    // 超长的那一项截到上限照记，别的照记。
+    expect(first).toStrictEqual({ session: session.ref.id, run: expect.any(String), toolCall: "x".repeat(AT_LIMIT), modelCall: calls[0] });
     expect(origins[0]?.effect).toStrictEqual(origins[0]?.pending);
     // 等于上限的整个原样记下。
     expect(origins[1]?.pending).toStrictEqual({
@@ -402,7 +401,7 @@ describe("调用归属：待批记着是哪次调用、哪次模型调用、哪�
     await runtime.shutdown();
   }, 20_000);
 
-  it("BL162-17 **Host 给的模型调用编号超长（K2）**：modelCall 不盖，toolCall 照盖，调用照常完成；正好等于上限的照盖", async () => {
+  it("BL162-17 **Host 给的模型调用编号超长（K2 / E-06）**：modelCall 截到上限照盖，toolCall 照盖，调用照常完成；正好等于上限的原样盖", async () => {
     // 模型调用的编号是 Host 句柄的 id，Host 想给多长就多长。包一层 Host，让第 1 次调用的句柄 id 长一个字符、第 2 次正好等于上限。
     let issued = 0;
     // 对外给的是补长了的 id；回到 Host 手里的仍是它自己发的那一个。
@@ -434,12 +433,11 @@ describe("调用归属：待批记着是哪次调用、哪次模型调用、哪�
     const results = seen.filter((event) => event.type === "tool-result");
     expect(results.map((event) => event.outcome)).toEqual(["returned", "returned"]);
     const calls = usageCalls(seen);
-    // 句柄 id 是真的那么长（事件上的 `usage-recorded.callId` 不受影响），归属上第一笔没有 modelCall。
+    // 句柄 id 是真的那么长（事件上的 `usage-recorded.callId` 不受影响），归属上第一笔记的是截到上限的那一段。
     expect(calls.map((id) => id.length).slice(0, 2)).toEqual([AT_LIMIT + 1, AT_LIMIT]);
     expect(origins).toHaveLength(2);
     const first = origins[0]?.pending as Record<string, unknown>;
-    expect("modelCall" in first).toBe(false);
-    expect(first).toStrictEqual({ session: session.ref.id, run: expect.any(String), toolCall: "w1" });
+    expect(first).toStrictEqual({ session: session.ref.id, run: expect.any(String), toolCall: "w1", modelCall: calls[0]!.slice(0, AT_LIMIT) });
     expect(origins[1]?.pending).toStrictEqual({
       session: session.ref.id,
       run: expect.any(String),
@@ -450,8 +448,8 @@ describe("调用归属：待批记着是哪次调用、哪次模型调用、哪�
   }, 20_000);
 
   it("BL162-18 **绑定过的步骤一定收得下（K2）**：板与节点编号的绑定上限不超过归属编号的上限，上面写死的 256 就是那个上限", () => {
-    // `step` 由 `runningStepOf` 直接盖上，不经 `isOriginStamp`：绑定上限一旦比归属上限宽，绑在长编号节点上的跑每次过门都会被
-    // `freezeOrigin` 拒成 `EFFECT_ORIGIN_INVALID`，一笔写也过不了门。
+    // `step` 由 `runningStepOf` 直接盖上：绑定上限一旦比归属上限宽，绑在长编号节点上的跑记下的板与节点编号就是截过的，
+    // 和任务图上的对不上。
     expect(COLLABORATION_ID_CHARS).toBeLessThanOrEqual(ORIGIN_STAMP_CHARS);
     expect(ORIGIN_STAMP_CHARS).toBe(AT_LIMIT);
   });

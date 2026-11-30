@@ -186,6 +186,11 @@ export interface ElicitPendingQuestion {
   readonly index: number;
   readonly prompt: string;
   readonly options: readonly { readonly index: number; readonly label: string }[];
+  /**
+   * 选择题：收不收「其他」。枚举与是 / 否转出的题总是 `false`：对方要的是封闭集合里的一个值，「其他」回不过去，
+   * 收下就是悄悄丢掉人的回答（等人账本的选择题默认收「其他」）。
+   */
+  readonly allowOther?: boolean;
   /** 不写就是选择题。 */
   readonly type?: "text" | "number";
   readonly required: boolean;
@@ -221,7 +226,7 @@ export function elicitToPending(request: ElicitRequest, ttlMs?: number): {
 function pendingQuestionOf(field: ElicitField, at: number): ElicitPendingQuestion {
   const base = { index: at, prompt: `${field.name}: ${field.prompt}`, required: field.required };
   if (field.type === "choice" || field.type === "boolean") {
-    return { ...base, options: Object.freeze(field.options.map((label, index) => ({ index, label }))) };
+    return { ...base, options: Object.freeze(field.options.map((label, index) => ({ index, label }))), allowOther: false };
   }
   if (field.type === "text") {
     return {

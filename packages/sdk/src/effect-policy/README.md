@@ -20,6 +20,8 @@
 
 问卷这一段（题型、冻结、上界、逐题校验与取值）在 `core/questionnaire.ts`：带类型的题（文本、数字、日期、日期时间、对象引用）、必填、预填、选项说明与推荐，以及公开的纯函数 `validateQuestionnaireAnswer`——App 提交前用它逐题标错，`answer` 用同一把尺做最终判定。合同见 [AskUser 带类型的题](../../../../docs/slices/ask-user-fields.md)。
 
+问卷宽容收题（113-7 `E-01`）：题的 `id` 是一段字母、数字、`_`、`-`（`QUESTION_ID_PATTERN`，`dueDate`、`yaml-lib` 都收，同组唯一）；选择题「其他」**默认开**，只有显式 `allowOther: false` 才关，冻住的选择题总带着 `allowOther`（没写的冻成 `true`）；别的题型的字段（文本题上的 `min`、数字题上的 `allowOther`、非选择题的 `options`……）和交不上的预填冻结时丢掉，不拒整组；选填题（`required: false`）不答就是留空，取值（`picked`）按题序给、没答的在自己的位置上补成空选 / `null`；日期时间题收不带时区偏移的本地时刻（`2026-03-01T09:30`，浏览器 `datetime-local` 的写法）：两边都带偏移才按真实时刻比，有一边不带就按写出来的墙钟比、不管偏移，和机器时区无关。MCP 征求的枚举与是 / 否转出的选择题冻成 `allowOther: false`（对方要的是封闭集合）。仍当场拒的：界颠倒、对象题没说种类、重复或不成形的 `id`、超过 `QUESTIONNAIRE_LIMITS` 的题数 / 选项数 / 字数。
+
 `PendingLedger.read(ref)` 只读原作用域内的精确问题记录（包含已结束问题），不安装现役等待、不授予回答资格或重放执行；活问题恢复与期限仍由原 `restore` / `sweep` 负责。
 
 `PendingLedger.readByOrigin({ session, run })` 按同一来源读取全部问题记录，包含已取消和过期项；读取失败明确报错，不当作没有问题。它不恢复等待、不重新判断期限，也不产生回答资格。消费 App 可用原引用展示已结束问题与自己的未提交草稿；草稿不能变成已收到的回答。
@@ -83,7 +85,7 @@ The Runtime may bind trusted App tool/root grants privately to one Session/Run/a
 
 ### 归属上的三项关联（BL-162）
 
-`EffectOrigin` 在 `session / run / character` 之外有三项**可选的**：`toolCall`（模型回复里的 tool call id）、`modelCall`（产生这次调用的那一次模型调用，值就是同一跑里的 `usage-recorded.callId`）、`step`（`{ board, node, generation }`：准备那一刻这一跑绑着的那一步——**只认绑定节点**，它在 `running`、代次还是这一跑开尝试时的那一代才有；后代不看，子任务那一步由子 Run 自己盖）。引擎那几条路由引擎盖：来自循环手里的事实（请求上的 `callId`、这一轮的模型调用编号、任务图此刻的状态），不读工具参数、不按时间先后推；App 经 `effects.prepare` 和 `gate.origin` 给的原样收（在 `freezeOrigin` 的判据之内）。**三项只作关联，不作授权**，也都**不进指纹**，所以同一指纹的第二次提案拿到已有的那笔、归属仍是第一个提案人的。收和读同一个判据（`freezeOrigin`）：在却不合规的栏进门就拒（`EFFECT_ORIGIN_INVALID`，零写入）；落盘跟着等待和效果走，读回来这一栏在、却读不成，整条记录算损坏，不在才是没有。**编号有长度上限**：`toolCall`、`modelCall`、`step.board`、`step.node` 各自非空、最长 `ORIGIN_STAMP_CHARS`（256，和 SDK 里引用 id 的上限一致）个字符，是同一个判据的一部分——服务商或 Host 给的 id 不归我们管，却会原样写进每笔副作用的账；引擎盖章用同一个 `isOriginStamp`，id 超长就不盖那一项（调用照常），App 经 `effects.prepare`、`gate.origin` 给的超长值当场拒。读板时只认「板不在」（`TASKBOARD_NOT_FOUND`）：那种情况只是不盖 `step`，别的错误照常抛出，不吞。子 Run 的写带子 Run 自己的编号，不映射回父亲；脚本、配方里的步骤没有 `callId`，也就没有这三项。详见 [`docs/slices/call-attribution.md`](../../../../docs/slices/call-attribution.md)。
+`EffectOrigin` 在 `session / run / character` 之外有三项**可选的**：`toolCall`（模型回复里的 tool call id）、`modelCall`（产生这次调用的那一次模型调用，值就是同一跑里的 `usage-recorded.callId`）、`step`（`{ board, node, generation }`：准备那一刻这一跑绑着的那一步——**只认绑定节点**，它在 `running`、代次还是这一跑开尝试时的那一代才有；后代不看，子任务那一步由子 Run 自己盖）。引擎那几条路由引擎盖：来自循环手里的事实（请求上的 `callId`、这一轮的模型调用编号、任务图此刻的状态），不读工具参数、不按时间先后推；App 经 `effects.prepare` 和 `gate.origin` 给的照收（在 `freezeOrigin` 的判据之内）。**三项只作关联，不作授权**，也都**不进指纹**，所以同一指纹的第二次提案拿到已有的那笔、归属仍是第一个提案人的。收和读同一个判据（`freezeOrigin`）：在却不合规的栏进门就拒（`EFFECT_ORIGIN_INVALID`，零写入）；落盘跟着等待和效果走，读回来这一栏在、却读不成，整条记录算损坏，不在才是没有。**编号超长截断**：`toolCall`、`modelCall`、`step.board`、`step.node` 各自非空，超过 `ORIGIN_STAMP_CHARS`（256，和 SDK 里引用 id 的上限一致）个字符的截到那么长再收（不劈开代理对），是同一个取法（`originStamp`）的一部分——服务商或 Host 给的 id 不归我们管，却会写进每笔副作用的账；引擎盖章、App 经 `effects.prepare` / `gate.origin` 给的、从盘上读回的都走它，超长不拒、不挡工具（113-7 `E-06`）。空串、不是字符串的仍按不合规拒。读板时只认「板不在」（`TASKBOARD_NOT_FOUND`）：那种情况只是不盖 `step`，别的错误照常抛出，不吞。子 Run 的写带子 Run 自己的编号，不映射回父亲；脚本、配方里的步骤没有 `callId`，也就没有这三项。详见 [`docs/slices/call-attribution.md`](../../../../docs/slices/call-attribution.md)。
 
 ### 种类、规则与结论的词汇（2026-11-29，五档）
 
@@ -94,4 +96,4 @@ The Runtime may bind trusted App tool/root grants privately to one Session/Run/a
 - 一笔动作只准备一次：登记带 `subjectOf(args)` 的工具（写文件、跑命令、界面动作这几样）由副作用的主人（工作区、界面）送进链，工具那一层只递加严、归属和「该问人时怎么等」；不再有 `OWNER_TOOL_ASK` 那条私下的标记链。
 - 交互进程开起来时那一道门也盖住之后往这个会话里写：开进程成功后链上记一条只属于这一跑、只认这一个会话（`stdin` + 会话号）的人批过的允许；地板与显式拒绝照样盖得过它。
 
-副作用链保留唯一状态和持久化入口；`remembered-rules.ts` 管批准规则的 Run 生命周期，`pending-effects.ts` 管关联 Pending 与 Effect 的原子结算，`dispatch.ts` 管 Host 派出、回执和对账，`surface-scope.ts` 管界面 scope 的形状核与归一化（驱动报的、插件清单声明的、规则里写的三处共用）。拆分不增加派出入口或独立写链。
+副作用链保留唯一状态和持久化入口；`remembered-rules.ts` 管批准规则的 Run 生命周期，`pending-effects.ts` 管关联 Pending 与 Effect 的原子结算，`dispatch.ts` 管 Host 派出、回执和对账（派出许可的有效期跟着 `dispatch({ timeoutMs })` 走、再加 30 秒缓冲，不给按一分钟，只是给 Host 的提示——Host 收口不看过期；派出之后**已知的结果**——做完、明确失败——落盘写不下去就再写一次（第一次撞上 `STORAGE_CONFLICT` 先重读一次盘上那一笔：仍是本进程写下的 `dispatching`、派出次数相同才按新版本重写，别的 Runtime 已收口或记录已删就不覆盖、不重建），仍不行就经装配根记一笔 `ledger-write-failed`，内存里照样是那个结果、不伪造成对账，抛出的是这一下自己的错而不是存储错；盘上留着 `dispatching`，重启时按 Host 派出栅栏重新分类。结果真未知的写照旧进对账，113-7 `E-03`；**读不进对账**：`read` 种类的一笔在开派出、收口、落盘出错或重启后停在 `dispatching` 说不出结果时一律收成 `failed`，并在 Host 那边收口成失败、那一行不停在 `unknown`——底线 #3「纯只读绝不推进对账态」），`surface-scope.ts` 管界面 scope 的形状核与归一化（驱动报的、插件清单声明的、规则里写的三处共用）。拆分不增加派出入口或独立写链。

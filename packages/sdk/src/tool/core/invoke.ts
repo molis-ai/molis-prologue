@@ -19,7 +19,7 @@ import {
   type EffectGate,
   type EffectOrigin,
   type EffectProposal,
-  isOriginStamp,
+  originStamp,
   type HostRecheck,
   type PolicyDecision,
   type PolicyOutcome,
@@ -274,7 +274,7 @@ export interface ToolInvoker {
    * 同一轮调多个，按 `runsConcurrently` 分段：连着的只读且幂等的调用同时飞（最多 `maxParallel` 个），其余每一条
    * 都是屏障，独占、按原序。结果按请求的顺序交回，与谁先完成无关；一条失败只是那一条的失败观察，别的照跑。
    * 取消（`signal`）之后不再开新的；在飞的只读结果丢掉（换成一条说明），在飞的写等它自己的回执。一笔结果未知
-   * （`EFFECT_RECONCILE_REQUIRED`）之后不再开新的屏障，没开的回「需要对账、什么都没跑」。
+   * （`EFFECT_RECONCILE_REQUIRED`）之后不再开新的屏障，没开的回「需要对账、什么都没跑」；读（`read`）抛这个码不算。
    */
   invokeAll(input: {
     readonly requests: readonly ToolCallRequest[];
@@ -554,8 +554,8 @@ export function createToolInvoker(input: {
    *
    * 两个编号从请求上来，请求是循环按自己手里的事实填的，不读工具参数。没有归属底座（`input.origin` 没接线
    * 或此刻没有 Run）就整个不记：只有两个编号、没有 Run 的归属认不出是谁的。
-   * 编号不合 `isOriginStamp`（空串，或长过 `ORIGIN_STAMP_CHARS`：服务商给的 id 不归我们管）就不盖那一项，调用照常往下走。
-   * 链收归属用的是同一个判据，所以引擎自己盖出来的归属不会被自己拒绝，也不会让一次工具调用因此失败。
+   * 编号按 `originStamp` 收：空串不盖那一项，长过 `ORIGIN_STAMP_CHARS` 的（服务商给的 id 不归我们管）截到那么长再盖，
+   * 调用照常往下走。链收归属用的是同一个取法，所以引擎自己盖出来的归属不会被自己拒绝，也不会让一次工具调用因此失败。
    *
    * 钩子、策略求值、提问和副作用链各自调一次 `originNow()`：**用的是同一个取法，不是同一份快照**。每次现取——
    * `step` 是现看板的，板在这几次之间变了（例如这一跑刚把自己的那一步报成 `blocked`），几处看到的 `step` 可能不同；
@@ -564,8 +564,8 @@ export function createToolInvoker(input: {
   const originOf = (request: ToolCallRequest): EffectOrigin | undefined => {
     const base = input.origin?.();
     if (base === undefined) return undefined;
-    const toolCall = isOriginStamp(request.callId) ? request.callId : undefined;
-    const modelCall = isOriginStamp(request.modelCallId) ? request.modelCallId : undefined;
+    const toolCall = originStamp(request.callId);
+    const modelCall = originStamp(request.modelCallId);
     return toolCall === undefined && modelCall === undefined
       ? base
       : {
@@ -848,6 +848,7 @@ export function createToolInvoker(input: {
         }
         await input.effects.dispatch(effect.ref, {
           recheck,
+          timeoutMs: registration.timeoutMs,
           run: async () => {
             body = await deadline.race(runOnce({ registration, args, abort, waitForInput, afterDispatch, ...(effect.proposal.origin === undefined ? {} : { origin: effect.proposal.origin }), ...(request.callId === undefined ? {} : { callId: request.callId }),
               ...(signal === undefined ? {} : { signal }) })); // 归属只作关联（leave-plan 的等待由此认得出哪一跑）
@@ -914,7 +915,7 @@ export function createToolInvoker(input: {
       const segments = concurrencySegments(requests, (request) => runsConcurrently(registrationOf(request.name)));
       /**
        * 一笔结果未知（`EFFECT_RECONCILE_REQUIRED`）之后不再开新的屏障——和 Agent 循环停在对账同一个道理：真未知不自动往下做
-       * （底线 #3）。只读且幂等的照常（不改世界）。普通失败仍不连坐。
+       * （底线 #3）。只读且幂等的照常（不改世界）。普通失败仍不连坐。读不进效果链的对账，读（`read`）抛这个码照普通失败处理。
        */
       let reconcile = false;
       for (const segment of segments) {
@@ -942,7 +943,7 @@ export function createToolInvoker(input: {
                 ? interruptedObservation(item, "TOOL_INTERRUPTED: this call was cancelled; the read-only tool had already started and its result was discarded. Nothing changed.")
                 : value;
             } catch (error) {
-              if (errorFromUnknown(error).code === "EFFECT_RECONCILE_REQUIRED") reconcile = true;
+              if (errorFromUnknown(error).code === "EFFECT_RECONCILE_REQUIRED" && registrationOf(item.name)?.effectKind !== "read") reconcile = true;
               observed[index] = failedObservation(item, error);
             }
           }

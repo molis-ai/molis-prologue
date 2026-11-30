@@ -161,10 +161,31 @@ describe("结构化多选题", () => {
     expect(error.message).toContain("answered twice");
   });
 
-  it("没开「其他」的题不接开放输入", async () => {
+  it("E-01 「其他」默认开：没写 allowOther 的选择题接开放输入，冻住的题明写着 true", async () => {
     const { pendings, now } = await ledger();
     const opened = await pendings.open(
       { kind: "questionnaire", why: "w", questions: QUESTIONS, ttlMs: 60_000 },
+      now,
+    );
+    expect(opened.questions.map((one) => one.allowOther)).toEqual([true, true]);
+    const settled = await pendings.answer(
+      opened.ref,
+      {
+        kind: "questionnaire",
+        answers: [
+          { question: 1, indexes: [], other: "something else" },
+          { question: 2, indexes: [1] },
+        ],
+      },
+      now,
+    );
+    expect(settled.picked?.[0]).toEqual({ question: 1, labels: [], other: "something else" });
+  });
+
+  it("显式关了「其他」的题不接开放输入", async () => {
+    const { pendings, now } = await ledger();
+    const opened = await pendings.open(
+      { kind: "questionnaire", why: "w", questions: [{ ...QUESTIONS[0]!, allowOther: false }, QUESTIONS[1]!], ttlMs: 60_000 },
       now,
     );
     const error = await failure(() =>
@@ -180,7 +201,7 @@ describe("结构化多选题", () => {
         now,
       ),
     );
-    // 开放输入要显式开。**没开就是没开**，不因为人填了就接受。
+    // **关了就是关了**，不因为人填了就接受。
     expect(error.message).toContain('does not accept an "other"');
   });
 

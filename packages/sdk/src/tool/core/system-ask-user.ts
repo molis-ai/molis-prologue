@@ -15,7 +15,7 @@ const QUESTION_TYPE_HINTS: Readonly<Record<PendingQuestionType, string>> = Objec
   text: "text: a short or multiline answer",
   number: "number: a number within min/max",
   date: "date: YYYY-MM-DD",
-  datetime: "datetime: ISO 8601 with a time zone offset",
+  datetime: "datetime: ISO 8601, with or without a time zone offset",
   reference: "reference: the person picks objects of the kinds in refKinds from the app; never list candidates or ids yourself",
 });
 
@@ -58,7 +58,7 @@ export function typedAskUserParameters(types: readonly PendingQuestionType[], ki
     // The pattern is the one the questionnaire check uses, so what the model is told is what is accepted.
     id: {
       type: "string",
-      description: `A short stable name to read the answer by, like "deadline" or "repeat_count". It must match ${QUESTION_ID_PATTERN.source}, and no two questions may share one.`,
+      description: `A short stable name to read the answer by, like "deadline", "dueDate" or "repeat-count". It must match ${QUESTION_ID_PATTERN.source}, and no two questions may share one.`,
     },
     type: { type: "string", enum: [...types], description: types.map((type) => QUESTION_TYPE_HINTS[type]).join("; ") + "." },
     required: { type: "boolean", description: "Default true. Set false when the person may leave it empty." },
@@ -78,7 +78,7 @@ export function typedAskUserParameters(types: readonly PendingQuestionType[], ki
       },
     },
     multiple: { type: "boolean", description: "Allow more than one choice" + (has("reference") ? " or object" : "") + ". Default false." },
-    allowOther: { type: "boolean", description: "choice only. Allow a free-text other. Default false." },
+    allowOther: { type: "boolean", description: "choice only. Allow a free-text other. Default true; set false to offer only the choices." },
   };
   if (has("text") || has("number") || has("date") || has("datetime")) {
     properties.default = { type: "string", description: "Prefill for text, number, date or datetime questions. Not an answer." };

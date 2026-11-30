@@ -275,6 +275,40 @@ describe("读不成就整份拒绝,读得成的不设人工上限", () => {
     }
   }, 30_000);
 
+  it("**枚举与是 / 否转出的题不收「其他」**：冻住的题写着 `allowOther: false`，答「其他」在回答那一步就拒、等待照样开着（R4-06 M1）", async () => {
+    const runtime = await ready();
+    try {
+      const request = readElicitRequest({
+        message: "Pick",
+        requestedSchema: {
+          properties: { ok: { type: "boolean" }, env: { enum: ["staging", "production"] }, note: { type: "string" } },
+          required: ["ok", "env"],
+        },
+      });
+      const pending = await runtime.effects.pendings.open(elicitToPending(request, 60_000), await runtime.readClock());
+      expect(pending.questions.map((one) => one.allowOther)).toEqual([false, false, undefined]);
+      for (const answers of [
+        [{ question: 0, indexes: [], other: "maybe" }, { question: 1, indexes: [0] }],
+        [{ question: 0, indexes: [0] }, { question: 1, indexes: [], other: "qa" }],
+      ]) {
+        const refused = await runtime.effects.pendings
+          .answer(pending.ref, { kind: "questionnaire", answers }, await runtime.readClock())
+          .then(() => undefined, (error: unknown) => error as PrologueError);
+        expect(refused?.code).toBe("PENDING_KIND_MISMATCH");
+        expect(refused?.message).toContain('does not accept an "other"');
+        expect(runtime.effects.pendings.get(pending.ref)?.state).toBe("open");
+      }
+      const outcome = await runtime.effects.pendings.answer(
+        pending.ref,
+        { kind: "questionnaire", answers: [{ question: 0, indexes: [0] }, { question: 1, indexes: [1] }] },
+        await runtime.readClock(),
+      );
+      expect(elicitReplyFrom(request, outcome.picked ?? [])).toEqual({ action: "accept", content: { ok: true, env: "production" } });
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 30_000);
+
   it("**值的形状对不上就不成一份回复**", () => {
     const request = readElicitRequest({
       message: "hi",

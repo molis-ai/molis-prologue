@@ -71,4 +71,10 @@ export interface StoredPolicy {
    * 损坏报 STORAGE_RECONCILE_REQUIRED，源不可用报 STORAGE_UNAVAILABLE。
    */
   readPending(id: string): Promise<HeldPending | undefined>;
+  /**
+   * 重读一笔 Effect 在盘上的版本，只给派出之后已知结果的重试用：第一次写撞上 `STORAGE_CONFLICT`（记着的版本过时了）时
+   * 调。盘上那一笔**仍是 `dispatching`、派出次数也是 `dispatches`** 才采用新版本、回 `true`（下一次 `commit` 按它写）；
+   * 别的 Runtime 已经收了口、记录没了或已删，回 `false`、什么都不改——不覆盖别人的结论，也不归零重建。不改盘上的内容。
+   */
+  refreshEffectVersion?(id: string, dispatches: number): Promise<boolean>;
 }

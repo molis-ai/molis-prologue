@@ -812,6 +812,18 @@ export function createStoredPolicy(
       });
     },
 
+    refreshEffectVersion(id, dispatches) {
+      return queued(async () => {
+        const record = await storage.get({ kind: EFFECT_KIND, id });
+        const meta = record?.metadata as Record<string, unknown> | undefined;
+        if (record === undefined || record.tombstoned || meta?.state !== "dispatching" || meta.dispatches !== dispatches) {
+          return false;
+        }
+        effectVersions.set(id, record.version);
+        return true;
+      });
+    },
+
     loadAll() {
       return queued(async () => {
         const load = async (
