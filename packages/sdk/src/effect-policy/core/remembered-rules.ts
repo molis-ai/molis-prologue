@@ -4,6 +4,7 @@ import {
 } from "../../kernel/core/index.js";
 import type { SandboxGrants } from "../../host/core/index.js";
 import type { EffectChain, EffectProposal, Held } from './chain.js';
+import { coverageOf, type PermissionWiring } from "./permission-port.js";
 import {
   narrowestMatch,
   normalizeRule,
@@ -22,12 +23,17 @@ function frozenGrants(grants: SandboxGrants): SandboxGrants {
 function canonicalMatcher(match: RuleMatcher): Record<string, unknown> {
   return Object.fromEntries(Object.entries(match as Record<string, unknown>).filter(([, value]) => value !== undefined).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
 }
-/** Owns remembered approvals and their Run lifetime; no effect dispatch or storage. */
+/**
+ * Owns remembered approvals and their Run lifetime; no effect dispatch or storage.
+ *
+ * With the App's permission port attached, a person's "allow and remember" is handed to the App (`recordGrant`) and
+ * nothing is kept here: long-term grants live in one place. Run-bound rules stay here either way.
+ */
 export class RememberedRules {
   private readonly learned: PolicyRule[] = [];
   private readonly boundToRun = new Map<string, PolicyRule[]>();
   private readonly releasedRuns = new Set<string>();
-  constructor(private readonly base: readonly PolicyRule[]) { }
+  constructor(private readonly base: readonly PolicyRule[], private readonly permissions?: PermissionWiring) { }
   inForce = (proposal: EffectProposal, scoped: readonly PolicyRule[]): readonly PolicyRule[] => {
     /*
      * **只认这一轮的提案。** 来源是引擎在过门那一刻记的；没有来源的提案（App 直接准备的那
@@ -39,13 +45,50 @@ export class RememberedRules {
       ? this.base
       : [...this.base, ...this.learned, ...thisRun, ...scoped];
   };
+  /**
+   * 人点了「允许（长期有效）」。没挂权限口：记进这台 Runtime；挂了：同一条覆盖范围交给 App 记，交回的编号经
+   * `granted` 记在这一笔上。App 记不上（抛错或 reject）只记一条诊断：这一笔照做，不重试。
+   */
   applyRemember = (
     entry: Held,
     remember: Readonly<{ scope: RuleScope; match?: RuleMatcher }> | undefined,
+    atMs: number,
+    granted: (grantId: string) => void,
   ): void => {
     if (remember === undefined) {
       return;
     }
+    const rule = this.rememberedRule(entry, remember);
+    const wiring = this.permissions;
+    if (wiring === undefined) {
+      this.learned.push(rule);
+      return;
+    }
+    const note = (why: string): void => wiring.onIssue("permission-record-failed", `This grant was not recorded: ${why}`);
+    const failed = (error: unknown): void => note((error as Error | undefined)?.message ?? "the App gave no reason");
+    const { identity, target } = wiring.locate(entry.proposal);
+    if (target === undefined) {
+      note("this kind of action has no permission target");
+      return;
+    }
+    try {
+      void Promise.resolve(wiring.port.recordGrant({
+        identity,
+        target,
+        kind: entry.proposal.kind,
+        origin: "explicit_grant",
+        coverage: coverageOf(rule),
+        why: rule.why ?? "",
+        at: atMs,
+      })).then((recorded) => {
+        if (typeof recorded?.grantId === "string") granted(recorded.grantId);
+      }, failed);
+    } catch (error) {
+      failed(error);
+    }
+  };
+  /** 一次「记住」写成的那条规则：人点名的匹配器盖得住就用它，否则最窄那条（连同类别），带上批的沙箱能力。 */
+  private rememberedRule(entry: Held, remember: Readonly<{ scope: RuleScope; match?: RuleMatcher }>): PolicyRule {
     /*
      * 人点名给的匹配器得**真的盖得住这一笔**，否则它记下的是一条和这次批准无关的规则；
      * 盖不住就退回最窄的那条（连同类别）。
@@ -53,7 +96,7 @@ export class RememberedRules {
     const own = remember.match !== undefined && subjectMatches(remember.match, entry.proposal.subject)
       ? remember.match
       : undefined;
-    this.learned.push({
+    return {
       source: remember.scope === "session" ? "runtime" : remember.scope,
       effect: "allow",
       standing: true,
@@ -72,8 +115,8 @@ export class RememberedRules {
       ...(entry.proposal.escalation === true ? { escalation: true } : {}),
       ...(entry.proposal.grants === undefined ? {} : { grants: frozenGrants(entry.proposal.grants) }),
       why: "A person allowed this and asked to be remembered.",
-    });
-  };
+    };
+  }
   remember: EffectChain['remember'] = (given: PolicyRule, options?: { readonly run?: ExactRef<"run"> }) => {
     const rule = normalizeRule(given);
     if (rule.effect !== "allow" || rule.standing !== true) {

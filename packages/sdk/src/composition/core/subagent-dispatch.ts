@@ -17,6 +17,7 @@ import {
 } from "../../orchestration/core/index.js";
 import { type Session } from "../../session/core/index.js";
 import type { SystemToolAvailability } from "../../tool/core/index.js";
+import type { PermissionIdentity } from "../../effect-policy/core/index.js";
 import { settleCollaborationAttempt, type CollaborationCell } from "../../orchestration/core/index.js";
 import type { ResolvedConfig } from "./config.js";
 import type { Runtime } from "./runtime.js";
@@ -217,6 +218,8 @@ export function subagentDispatcher(deps: {
   };
   /** The parent's character, when it has one: steps assigned to it are the parent's to hand over too. */
   readonly parentCharacter?: () => ExactRef<"character"> | undefined;
+  /** Who the child is in the App's permission port (derived from this parent's). Absent when no port is attached. */
+  readonly childIdentity?: (child: { readonly kind: "subagent" | "fork"; readonly session: string }) => PermissionIdentity;
 } & ChildWaitLifecycle): NonNullable<
   Parameters<typeof createSystemToolRunner>[0]["dispatchSubagent"]
 > {
@@ -454,6 +457,9 @@ export function subagentDispatcher(deps: {
           }), ...(childBudget === undefined ? {} : { budget: childBudget }) };
           const childRun = await runtime.startAgentRun({
             session: child,
+            ...(deps.childIdentity === undefined
+              ? {}
+              : { identity: deps.childIdentity({ kind: request.cacheSafeFork === true ? "fork" : "subagent", session: child.ref.id }) }),
             ...(childRootRef === undefined ? { workspace: "app" as const } : { rootRef: childRootRef }),
             // The child is bound to its own step: it holds it, reports on it, and its attempt is recorded there.
             collaboration: { board: plan.ref.id, node: step.node },

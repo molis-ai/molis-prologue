@@ -121,6 +121,7 @@ export {
   type Runtime,
   type RuntimeState,
   type ShutdownReceipt,
+  type RuntimePermissions,
 } from "./composition/api/index.js";
 /**
  * 根入口是 **host-agnostic** 的：它不含任何 Host 实现。
@@ -366,6 +367,15 @@ export type {
   RuleEffect,
   RuleSource,
   SandboxPosture,
+  PermissionAnswer,
+  PermissionCandidate,
+  PermissionCheck,
+  PermissionCoverage,
+  PermissionGrant,
+  PermissionIdentity,
+  PermissionPort,
+  PermissionRevocation,
+  PermissionTarget,
 } from "./effect-policy/api/index.js";
 export {
   createToolCatalog,

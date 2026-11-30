@@ -5,6 +5,7 @@ import type { Posture } from "./posture.js";
 import { DEFAULT_APPROVAL, type ApprovalStance } from "./approval-policy.js";
 import { basename, globMatches, isDestructiveCommand, pathSegments as normalizePathSegments } from "./match-helpers.js";
 import { normalizeRuleScope, standingCoversUpload, surfaceRememberMatch } from "./surface-scope.js";
+import { candidateRule, type PermissionAnswer } from "./permission-port.js";
 
 /**
  * 规则来源分层。**地板只能加严**：组织和项目下发的拒绝，
@@ -204,13 +205,14 @@ export const OUTCOME_SEVERITY: Readonly<Record<PolicyOutcome, number>> = {
 };
 
 /**
- * 这一笔为什么放行。和 Molis Work `PermissionDecision.via` 同名的那几样。
+ * 这一笔为什么放行。和权限口（`PermissionPort`）里的 `via` 同一套名字。
  *
  * - `scope_default`：同一作用域里读和本机写默认放行。
  * - `tier_default`：审批档定的（`ask-all` 问本机写，`auto` 放命令）。
  * - `persistent_grant`：人批过、记住了的。
+ * - `action_as_grant`：App 说人的自然动作本身就是授权（选目录、装插件……）。
  */
-export type DecisionVia = "scope_default" | "tier_default" | "persistent_grant";
+export type DecisionVia = "action_as_grant" | "persistent_grant" | "scope_default" | "tier_default";
 
 export interface PolicyDecision {
   readonly outcome: PolicyOutcome;
@@ -247,6 +249,10 @@ export interface PolicyDecision {
    * 硬编码的分类表和默认那几档不属于任何来源，是 `undefined`。
    */
   readonly source?: RuleSource | undefined;
+  /** 放行用的是 App 的哪一条授权（权限口交回的候选里盖得住的那一条）。 */
+  readonly grantId?: string | undefined;
+  /** App 拒绝时带的不透明载荷，原样带回。不落盘。 */
+  readonly detail?: unknown;
 }
 
 const DECISION_REASONS: ReadonlySet<string> = new Set<PolicyDecision["reason"]>([
@@ -260,7 +266,7 @@ export function decisionReasonOf(raw: unknown): PolicyDecision["reason"] | undef
 
 /** 认不得的 `via` 不算损坏：它只是一句说明，丢掉照样读得回这笔结论。 */
 export function decisionViaOf(raw: unknown): DecisionVia | undefined {
-  return raw === "scope_default" || raw === "tier_default" || raw === "persistent_grant" ? raw : undefined;
+  return raw === "scope_default" || raw === "tier_default" || raw === "persistent_grant" || raw === "action_as_grant" ? raw : undefined;
 }
 
 /**
@@ -491,6 +497,10 @@ function approvalCovers(rule: PolicyRule, target: PolicyTarget, extra: SandboxGr
  *
  * `neverPrompt` 把任何一句「问」变成拒绝——它关不掉拒绝，也变不出允许。
  *
+ * `app` 是 App 权限口对这一笔的回答（过了第一档才问一次）。它在各自那一档生效：`deny` 在第二档，`candidates`
+ * 在第三档（逐条当人批过的判，盖不住就往下落），`ask` / `allow` 在第五档；第一档谁也盖不过。App 的直接 `allow`
+ * 盖不住逃出沙箱、档位外的点名和上传（`surface` 的 `upload`）——那几样只认盖得住的候选。回 `undefined` 就是没意见。
+ *
  * 这个顺序本身是硬边界。任何来源的 `allow` 都盖不过硬拒绝——包括
  * 钩子（钩子返回允许只是一个 `runtime` 来源的 allow，落在允许那一档）。
  */
@@ -499,6 +509,7 @@ export function evaluate(
   target: PolicyTarget,
   posture: Posture,
   approval: ApprovalStance = DEFAULT_APPROVAL,
+  app?: () => PermissionAnswer | undefined,
 ): PolicyDecision {
   assertValidToolNamePrefixes(rules);
   const asked = (decision: PolicyDecision): PolicyDecision =>
@@ -524,6 +535,10 @@ export function evaluate(
   if (deny !== undefined) {
     return { outcome: "deny", reason: "rule-deny", why: deny.why, source: deny.source };
   }
+  const said = app?.();
+  if (said?.outcome === "deny") {
+    return { outcome: "deny", reason: "rule-deny", why: said.why, ...(said.detail === undefined ? {} : { detail: said.detail }) };
+  }
 
   /*
    * 三、人批过的（已有授权）。
@@ -543,6 +558,16 @@ export function evaluate(
     : rules.find((rule) => rule.effect === "allow" && rule.standing === true && matches(rule, target) && approvalCovers(rule, target, extra));
   if (standing !== undefined) {
     return { outcome: "allow", reason: "standing-approval", via: "persistent_grant", why: standing.why, source: standing.source };
+  }
+  // App 交回的候选：逐条当人批过的判，同一道 `approvalCovers`；第一条盖得住的放行。
+  const granted = floorAsks || said?.outcome !== "candidates"
+    ? undefined
+    : said.candidates.find((one) => {
+      const rule = candidateRule(one);
+      return matches(rule, target) && approvalCovers(rule, target, extra);
+    });
+  if (granted !== undefined) {
+    return { outcome: "allow", reason: "standing-approval", via: granted.via, grantId: granted.grantId };
   }
 
   /*
@@ -572,10 +597,18 @@ export function evaluate(
   if (ask !== undefined) {
     return asked({ outcome: "ask", reason: "rule-ask", why: ask.why, source: ask.source });
   }
+  if (said?.outcome === "ask") {
+    return asked({ outcome: "ask", reason: "rule-ask", why: said.why });
+  }
   // 人批过的那几条只在第三档作数：盖不住这一笔（上传、逃出沙箱……）的批准不能在这里当成普通允许混过去。
   const allow = rules.find((rule) => rule.effect === "allow" && rule.standing !== true && matches(rule, target));
   if (allow !== undefined) {
     return { outcome: "allow", reason: "rule-allow", why: allow.why, source: allow.source };
+  }
+  // App 的直接允许盖不住上传：把本机文件送出去只认点名了上传的那条批准，落到默认档去问。
+  const upload = target.subject.what === "surface" && target.subject.action === "upload";
+  if (said?.outcome === "allow" && !upload) {
+    return { outcome: "allow", reason: "rule-allow", via: said.via };
   }
 
   // 六、没有任何规则提到它。
