@@ -473,7 +473,7 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 
 | 缺什么 | 归哪 |
 |---|---|
-| ~~凭证的钥匙串往返~~ | ✅ **已补**。`credential_*` 从 `#[tauri::command]` 抽成 `credential.rs`（命令层只剩三行转发），`crates/prologue-host-tauri/tests/credential.rs` 在**真实钥匙串**上验了写 / 按版本换 / 删 / 空字节不静默清除；四个变异全杀（含老那个「空字节当成清除」的空转） |
+| ~~凭证的钥匙串往返~~ | ✅ **已补**。`credential_*` 从 `#[tauri::command]` 抽成 `credential.rs`（命令层只剩三行转发），`crates/prologue-host-tauri/tests/credential.rs` 在**真实钥匙串**上验了写 / 按版本换 / 删 / 空字节不静默清除；四个变异全杀（含老那个「空字节当成清除」的空转）。现状：测试条目落在测试服务名 `prologue.test.credential`、用完即删，钥匙串开不出来测试失败、不跳过 |
 | Runtime 握手、能力回执、身份隔离在**真的桌面 App 里**跑一遍 | 第 15 段 · 工作台。消费 App 那侧现在**没有 tests 目录** |
 | 审计投影在桌面上的脱敏输出 | 同上 |
 

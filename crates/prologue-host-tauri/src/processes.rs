@@ -109,6 +109,8 @@ fn process_failed() -> HostError {
     HostError::new("COMMAND_FAILED", "The process state could not be updated.")
 }
 impl Processes {
+    /// 只给集成测试的便捷入口（`testing` 特性）。
+    #[cfg(feature = "testing")]
     pub fn new() -> Self {
         Self::default()
     }

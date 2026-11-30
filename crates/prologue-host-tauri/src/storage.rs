@@ -24,7 +24,12 @@ use rusqlite::{
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroize;
 
-const KEYRING_SERVICE: &str = "prologue.storage";
+/// 产品存储密钥所在的钥匙串服务名。
+pub(crate) const SERVICE: &str = "prologue.storage";
+/// 测试写真钥匙串时的服务名，一眼看得出是测试，不和产品条目混在一起。
+/// 只有两个取值，都是常量，**不是配置项**：产品装配只用 [`SERVICE`]。
+#[cfg(feature = "testing")]
+pub const TEST_SERVICE: &str = "prologue.test.storage";
 const KEY_ID: &str = "record-key-v1";
 /// 和 Node Host 同名同列的一张表。加密正文的形状不同（这里 `tag` 接在 `body` 尾部，Node 单独存），
 /// 两台 Host 从不共用一个落盘位置。不锁格式版本。
@@ -316,6 +321,8 @@ fn write_in(
 
 pub struct Storage {
     root: PathBuf,
+    /// 钥匙串服务名：产品装配是 [`SERVICE`]，测试是 [`TEST_SERVICE`]。
+    service: &'static str,
     /// 钥匙串条目名。生产里永远是 `KEY_ID`；测试用自己的一次性名字。
     key_id: String,
     /// Where the per-user key-mint lock directory lives (the user's temp directory).
@@ -327,17 +334,24 @@ pub struct Storage {
 }
 
 impl Storage {
-    pub fn new(root: PathBuf) -> Self {
-        Self::with_key_id(root, KEY_ID)
+    /// 装配用：固定条目名，服务名由装配给（产品是 [`SERVICE`]）。
+    pub(crate) fn new(root: PathBuf, service: &'static str) -> Self {
+        Self::in_keychain(root, service, KEY_ID.to_string())
     }
 
-    /// 换一个钥匙串条目名。**只给测试用**：每次跑用一个新名字，
-    /// 条目由本次进程亲手建、亲手读，macOS 就不会弹访问授权框。
+    /// 换一个钥匙串条目名，并且**只落在测试服务名下**。只给测试用：每次跑用
+    /// 一个新名字，条目由本次进程亲手建、亲手读，macOS 就不会弹访问授权框。
+    #[cfg(feature = "testing")]
     #[doc(hidden)]
     pub fn with_key_id(root: PathBuf, key_id: impl Into<String>) -> Self {
+        Self::in_keychain(root, TEST_SERVICE, key_id.into())
+    }
+
+    fn in_keychain(root: PathBuf, service: &'static str, key_id: String) -> Self {
         Self {
             root,
-            key_id: key_id.into(),
+            service,
+            key_id,
             lock_base: std::env::temp_dir(),
             connection: RefCell::new(None),
             cipher: RefCell::new(None),
@@ -345,6 +359,7 @@ impl Storage {
     }
 
     /// Put the key-mint lock directory under `base` instead of the temp directory. **Tests only.**
+    #[cfg(feature = "testing")]
     #[doc(hidden)]
     pub fn with_key_lock_base(mut self, base: PathBuf) -> Self {
         self.lock_base = base;
@@ -352,9 +367,10 @@ impl Storage {
     }
 
     /// 删掉本实例用的钥匙串条目。测试收尾用，别在生产里叫。
+    #[cfg(feature = "testing")]
     #[doc(hidden)]
     pub fn forget_key(&self) {
-        if let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, &self.key_id) {
+        if let Ok(entry) = keyring::Entry::new(self.service, &self.key_id) {
             let _ = entry.delete_credential();
         }
         self.cipher.borrow_mut().take();
@@ -372,7 +388,7 @@ impl Storage {
         let mut held = self.cipher.borrow_mut();
         if held.is_none() {
             let entry =
-                keyring::Entry::new(KEYRING_SERVICE, &self.key_id).map_err(|_| unavailable())?;
+                keyring::Entry::new(self.service, &self.key_id).map_err(|_| unavailable())?;
             let mut raw = match entry.get_password() {
                 Ok(text) => BASE64.decode(text).map_err(|_| unavailable())?,
                 Err(keyring::Error::NoEntry) => {
