@@ -131,20 +131,12 @@ describe("Node recovery maintenance uses only the selected original owners", () 
     expect(bytes(f.root)).toEqual(before);
   });
 
-  it("does not repair an unfinished candidate acceptance, but may delete its candidate", async () => {
+  it("lists a pending candidate as an ordinary original and may delete it", async () => {
     const f = await ready(), candidate = await f.runtime.memoryCandidates.propose({ ...OWNER, text: "Original candidate", origin: "person" }, { expectedVersion: 0, operationId: "propose" });
-    const commit = f.host.storage.commit.bind(f.host.storage);
-    f.host.storage.commit = async request => {
-      if (request.kind.endsWith("~memory-candidates") && request.expectedVersion >= 2) throw new Error("interrupted candidate completion");
-      return commit(request);
-    };
-    await expect(f.runtime.memoryCandidates.accept(candidate.ref, { expectedVersion: 1, operationId: "accept" })).rejects.toThrow("interrupted candidate completion");
-    f.host.storage.commit = commit;
     const original = f.runtime.bindMemory(f.options.memory.context), beforeOriginal = bytes(f.root);
-    expect(await original.previewPurge({ kind: "memory-candidate", ...OWNER })).toMatchObject({ outcome: "completed", items: [{ ref: candidate.ref }], issues: [] });
+    expect(await original.previewPurge({ ...OWNER })).toMatchObject({ outcome: "completed", items: [{ ref: candidate.ref }], issues: [] });
     expect(bytes(f.root)).toEqual(beforeOriginal);
     await f.stop(); const before = bytes(f.root), writer = await open(f.options);
-    // A half-made decision no longer blocks deletion of its candidate.
     await expect(writer.purgeMemory({ ref: candidate.ref, identity: OWNER, expectedVersion: 1, operationId: "remove" })).resolves.toEqual({ status: "purged" });
     await writer.close(); expect(bytes(f.root)).not.toEqual(before);
   });

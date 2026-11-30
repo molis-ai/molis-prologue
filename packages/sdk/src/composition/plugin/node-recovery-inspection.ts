@@ -129,8 +129,7 @@ export async function openNodeRecoveryInspection(input: NodeRecoveryInspectionIn
   const store = createScopedStorageReader(reader, { app, ...nodeHostIdentity(app.appId) });
   sessions = createSessionRecoveryInspection(store);
   const sessionWaits = createWaitInspection(sessions, createRegistryReader({ store, kind: "waits" }), current);
-  const registries = { memory: createRegistryReader({ store, kind: "memories" }), candidates: createRegistryReader({ store, kind: "memory-candidates" }) };
-  const memory = createMemoryRecoveryInspection({ appId: app.appId, access, ...registries });
+  const memory = createMemoryRecoveryInspection({ access, memory: createRegistryReader({ store, kind: "memories" }) });
   const perform = <T>(signal: AbortSignal | undefined, work: (signal: AbortSignal) => Promise<T>, verify?: (value: T) => Promise<void>): Promise<T> => {
     const combined = AbortSignal.any([stop.signal, ...(signal === undefined ? [] : [signal])]);
     const promise = (async () => {

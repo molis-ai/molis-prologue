@@ -1303,7 +1303,7 @@ export interface CreateRuntimeInput {
   readonly conditionCheckers?: ConditionCheckers;
   /**
    * Trusted App write fence and logical write observer on Runtime storage. Receives logical `kind` names
-   * (`"sessions"`, `"memories"`, `"memory-candidates"`, etc.) without coupling to internal owner prefixes.
+   * (`"sessions"`, `"memories"`, etc.) without coupling to internal owner prefixes.
    * Never bypasses Runtime closed state or Host storage guarantees.
    */
   readonly storageGuard?: StorageGuard;

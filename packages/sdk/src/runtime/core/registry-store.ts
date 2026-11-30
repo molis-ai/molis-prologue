@@ -1,5 +1,5 @@
 import { createPrologueError, isPrologueError, stableStringify } from "../../kernel/core/index.js";
-import { assertStorageSegment, decodeMetadata, encodeMetadata, isPlainRecord, OWNER_SEPARATOR, type StorageRecord, type StorageObservation } from "../../host/core/index.js";
+import { assertStorageSegment, decodeMetadata, encodeMetadata, isPlainRecord, OWNER_SEPARATOR, type StorageCommitInput, type StorageRecord, type StorageObservation } from "../../host/core/index.js";
 import type { ScopedStorage, ScopedStorageReader } from "./scope.js";
 
 /**
@@ -106,6 +106,18 @@ export interface RegistryStore<T> {
     /** 领域提供的当前授权检查；异步准备之后、Host 提交派发之前执行。 */
     readonly beforeCommit?: () => Promise<void | (() => void)>;
   }): Promise<RegistryWriteReceipt>;
+  /**
+   * Several rows of this kind in one all-or-nothing Host commit (`commitBatch`), each compare-and-set on its own
+   * expected storage version. The one fence runs before the single dispatch; a refusal or any stale row writes nothing.
+   */
+  putBatch(rows: readonly {
+    readonly scope: RegistryScope;
+    readonly id: string;
+    readonly version: number;
+    readonly shape: number;
+    readonly value: T;
+    readonly expectedAt: number;
+  }[], options?: { readonly signal?: AbortSignal; readonly beforeCommit?: () => Promise<void | (() => void)> }): Promise<readonly RegistryWriteReceipt[]>;
   get(scope: RegistryScope, id: string, version: number): Promise<RegistryRow<T> | undefined>;
   /** Internal single-identity proof; never reads secure content or enumerates records. */
   identity(scope: RegistryScope, id: string, version: number): Promise<{ readonly at: number; readonly tombstoned: boolean } | undefined>;
@@ -637,51 +649,62 @@ export function createRegistryStore<T>(input: {
   readonly kind: string;
 }): RegistryStore<T> {
   const encode = (value: T): Uint8Array => new TextEncoder().encode(JSON.stringify(value));
+  /** One row's Host commit, after the identity, shape and retirement checks every write shares. */
+  const prepare = async ({ scope, id, version, shape, value, expectedAt }: {
+    readonly scope: RegistryScope; readonly id: string; readonly version: number; readonly shape: number; readonly value: T; readonly expectedAt?: number;
+  }): Promise<StorageCommitInput> => {
+    const recordKey = registryRecordId(scope, id, version);
+    const current = await input.store.get({ kind: input.kind, id: recordKey });
+    if (current?.tombstoned && expectedAt !== current.version) {
+      // 清除之后的写默认挡住（迟到的写不能把删掉的东西写回来）；要按原身份
+      // 重建，就点名墓碑那一版（`identity()` 读得到），这是明确的出口。
+      throw createPrologueError(
+        "STORAGE_CONFLICT",
+        "This registry identity was cleared; rebuild it by naming the cleared version as expectedAt.",
+      );
+    }
+    const wantScope = scopeKey(scope);
+    const held = current === undefined || current.tombstoned ? undefined : decodeMetadata(current, isPersistedRow, "registry row");
+    if (held !== undefined) {
+      assertRowMatchesIdentity(held, wantScope, id, version);
+    }
+    if (held !== undefined && held.shape > shape) {
+      throw createPrologueError("REGISTRY_SHAPE_AHEAD", "A newer registry shape cannot be overwritten by an older writer.");
+    }
+    if (held?.state === "retired") {
+      throw createPrologueError(
+        "REGISTRY_VERSION_RETIRED",
+        `Version ${version} of "${id}" was retired; publish a new version instead of reusing that number.`,
+      );
+    }
+    return {
+      kind: input.kind,
+      id: recordKey,
+      expectedVersion: expectedAt ?? current?.version ?? 0,
+      metadata: encodeMetadata({ scope: wantScope, rowId: id, version, state: "active", shape } satisfies Persisted),
+      secureBody: encode(value),
+    };
+  };
 
   return {
     ...(input.store.observations(input.kind) === undefined ? {} : { assertReadable: () => input.store.observations(input.kind)!.assertCurrent(), observations: (scope: RegistryScope) => ({ list: (reuse?: ReadonlyMap<string, object>) => observeRegistryList<T>(input, scope, reuse) }) }),
     async put({ scope, id, version, shape, value, expectedAt, signal, beforeCommit }): Promise<RegistryWriteReceipt> {
-      const recordKey = registryRecordId(scope, id, version);
-      const current = await input.store.get({ kind: input.kind, id: recordKey });
-      if (current?.tombstoned && expectedAt !== current.version) {
-        // 清除之后的写默认挡住（迟到的写不能把删掉的东西写回来）；要按原身份
-        // 重建，就点名墓碑那一版（`identity()` 读得到），这是明确的出口。
-        throw createPrologueError(
-          "STORAGE_CONFLICT",
-          "This registry identity was cleared; rebuild it by naming the cleared version as expectedAt.",
-        );
-      }
-      const wantScope = scopeKey(scope);
-      const held = current === undefined || current.tombstoned ? undefined : decodeMetadata(current, isPersistedRow, "registry row");
-      if (held !== undefined) {
-        assertRowMatchesIdentity(held, wantScope, id, version);
-      }
-      if (held !== undefined && held.shape > shape) {
-        throw createPrologueError("REGISTRY_SHAPE_AHEAD", "A newer registry shape cannot be overwritten by an older writer.");
-      }
-      if (held?.state === "retired") {
-        throw createPrologueError(
-          "REGISTRY_VERSION_RETIRED",
-          `Version ${version} of "${id}" was retired; publish a new version instead of reusing that number.`,
-        );
-      }
+      const commit = await prepare({ scope, id, version, shape, value, ...(expectedAt === undefined ? {} : { expectedAt }) });
       const assertCurrent = await beforeCommit?.();
       assertCurrent?.();
       if (signal?.aborted) throw createPrologueError("CANCELLED", "That registry write was cancelled before commit dispatch.");
-      const committed = await input.store.commit({
-        kind: input.kind,
-        id: recordKey,
-        expectedVersion: expectedAt ?? current?.version ?? 0,
-        metadata: encodeMetadata({
-          scope: wantScope,
-          rowId: id,
-          version,
-          state: "active",
-          shape,
-        } satisfies Persisted),
-        secureBody: encode(value),
-      });
+      const committed = await input.store.commit(commit);
       return { id, version, at: committed.version };
+    },
+
+    async putBatch(rows, options = {}): Promise<readonly RegistryWriteReceipt[]> {
+      const commits = [];
+      for (const row of rows) commits.push(await prepare(row));
+      const assertCurrent = await options.beforeCommit?.();
+      assertCurrent?.();
+      if (options.signal?.aborted) throw createPrologueError("CANCELLED", "That registry write was cancelled before commit dispatch.");
+      const committed = await input.store.commitBatch(commits);
+      return rows.map((row, at) => ({ id: row.id, version: row.version, at: committed[at]!.version }));
     },
 
     async get(scope, id, version): Promise<RegistryRow<T> | undefined> {

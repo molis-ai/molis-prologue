@@ -100,7 +100,6 @@ try {
   assert.deepEqual(await restored.entries(), []);
   assert.ok(JSON.stringify(await restored.conversation()).includes('packaged answer'));
   await runtime.memory.hydrate([owner]);
-  await runtime.memoryCandidates.hydrate([owner]);
   assert.equal((await runtime.memoryCandidates.settleInto(candidate.ref, target, { by: 'person' }, decision)).version, 2);
   assert.equal((await runtime.memory.get(memory.ref)).text, 'after');
   assert.deepEqual((await runtime.memory.get(memory.ref)).meta.classification, { scenes: ['review'], lifecycle: 'durable' });
@@ -178,14 +177,14 @@ try {
   }
   assert.deepEqual(seen.sort(), [keyed.ref.id, first.ref.id, second.ref.id].sort());
   const preview = await runtime.memory.preview({ ...owner, items: [
-    { ref: first.ref, expectedVersion: first.version, operationId: 'pause-first', mutation: { kind: 'pause', reason: 'person paused' } },
+    { ref: first.ref, expectedVersion: first.version, operationId: 'pause-first', mutation: { kind: 'disable', reason: 'person paused' } },
     { ref: second.ref, expectedVersion: second.version, operationId: 'remove-second', mutation: { kind: 'remove' } },
   ] });
   await runtime.shutdown();
   runtime = await open();
   const batch = await runtime.memory.mutateBatch({ preview: JSON.parse(JSON.stringify(preview)) });
   assert.deepEqual(batch.results.map(item => item.status), ['completed', 'completed']);
-  const paused = await runtime.memory.page({ ...owner, filter: { states: ['paused'] }, limit: 10, scanLimit: 10 });
+  const paused = await runtime.memory.page({ ...owner, filter: { states: ['disabled'] }, limit: 10, scanLimit: 10 });
   assert.deepEqual(paused.items.map(entry => entry.ref.id), [first.ref.id]);
   assert.deepEqual(paused.total, { kind: 'exact', value: 1 });
   const remaining = await runtime.memory.page({ ...owner, limit: 10, scanLimit: 10 });
@@ -193,7 +192,7 @@ try {
   const disabled = await runtime.memory.disable(first.ref, 'person opted out', {
     expectedVersion: paused.items[0].version, operationId: 'installed-disable',
   });
-  assert.equal(disabled.paused, undefined);
+  assert.equal(disabled.status, 'disabled');
   const edited = await runtime.memory.update(first.ref, { text: 'edited' }, {
     expectedVersion: disabled.version, operationId: 'installed-disabled-edit',
   });
@@ -216,7 +215,7 @@ try {
     host: expiryHost, memoryAuthority, config: { memory: memoryPolicy } });
   let expiryRuntime = await openExpiry();
   try {
-    const expiring = await Promise.all(['pause', 'disable'].map(action => expiryRuntime.memory.write({
+    const expiring = await Promise.all(['disable'].map(action => expiryRuntime.memory.write({
       ...owner, text: `expired ${action}`, origin: 'person', meta: { expiresAtMs: 2000 },
     })));
     const late = await expiryRuntime.memoryCandidates.propose({ ...owner, text: 'late', origin: 'person', meta: { expiresAtMs: 2000 } },
@@ -230,15 +229,15 @@ try {
     await assert.rejects(expiryRuntime.memoryCandidates.accept(late.ref,
       { operationId: 'installed-expiry-rejected', expectedVersion: late.version }, { meta: lasting }),
       { code: 'MEMORY_CANDIDATE_EXPIRED' });
-    assert.equal((await expiryRuntime.memoryCandidates.get(late.ref)).state, 'pending');
+    assert.equal((await expiryRuntime.memoryCandidates.get(late.ref)).status, 'candidate');
     assert.deepEqual(await expiryRuntime.memoryCandidates.accept(done.ref, decision), accepted);
-    assert.equal((await expiryRuntime.memory.list(owner)).length, 3);
+    assert.equal((await expiryRuntime.memory.list(owner)).length, 2);
     const stopped = [];
-    for (const [at, action] of ['pause', 'disable'].entries()) stopped.push(await expiryRuntime.memory[action](
+    for (const [at, action] of ['disable'].entries()) stopped.push(await expiryRuntime.memory[action](
       expiring[at].ref, 'expired', { expectedVersion: expiring[at].version, operationId: `installed-expired-${action}` }));
     await expiryRuntime.shutdown(); expiryRuntime = await openExpiry();
     await expiryRuntime.memory.hydrate([owner]);
-    for (const [at, action] of ['pause', 'disable'].entries()) {
+    for (const [at, action] of ['disable'].entries()) {
       const entry = stopped[at];
       assert.deepEqual(await expiryRuntime.memory.get(entry.ref), entry);
       assert.equal(entry.meta.expiresAtMs, 2000);
@@ -305,7 +304,7 @@ async function checkInstalledFormation() {
     assert.deepEqual((await formed.memory.list(owner)).map(entry => entry.text), ['Use npm']);
     const candidates = await formed.memoryCandidates.list(owner);
     assert.equal(candidates.length, 2);
-    assert.ok(candidates.every(candidate => candidate.state === 'pending' && candidate.meta.approvedBy === undefined));
+    assert.ok(candidates.every(candidate => candidate.status === 'candidate' && candidate.meta.approvedBy === undefined));
     await formed.shutdown(); formed = await openFormation();
     const replay = await formed.memoryCandidates.form(command);
     assert.deepEqual(replay.items.map(item => item.outcome), ['replayed', 'replayed']);
@@ -321,7 +320,8 @@ async function checkInstalledFormation() {
     current = false;
     assert.equal((await formed.memoryCandidates.form({ ...command, operationId: 'withdrawn-source' })).outcome, 'failed');
     assert.equal(calls, 2);
-    assert.equal((await formed.memoryCandidates.list(owner)).length, 2);
+    // The settled candidate was consumed; the other one is still pending.
+    assert.equal((await formed.memoryCandidates.list(owner)).length, 1);
   } finally { await formed.shutdown(); }
 }
 
@@ -354,13 +354,12 @@ async function checkInstalledCandidateSources() {
     writeFileSync(marker, 'true');
     await sourceRuntime.shutdown();
     sourceRuntime = await reopen();
-    await sourceRuntime.memoryCandidates.hydrate([owner]);
+    await sourceRuntime.memory.hydrate([owner]);
     assert.deepEqual(await sourceRuntime.memoryCandidates.accept(candidate.ref, decision), entry);
-    const accepted = await sourceRuntime.memoryCandidates.get(candidate.ref);
-    assert.deepEqual(accepted.sources, [identity]);
-    assert.deepEqual(accepted.entry, entry.ref);
+    // One record: the accepted candidate is the active memory and keeps its source identities.
+    assert.deepEqual(entry.ref, candidate.ref);
+    assert.deepEqual(entry.sources, [identity]);
     await sourceRuntime.memory.purge(entry.ref, { expectedVersion: entry.version, operationId: 'installed-source-forget' });
-    await sourceRuntime.memoryCandidates.purge(candidate.ref, { expectedVersion: accepted.version, operationId: 'installed-source-purge' });
     await assert.rejects(sourceRuntime.memoryCandidates.propose(input, creation), { code: 'MEMORY_NOT_ACCEPTED' });
     await assert.rejects(sourceRuntime.memoryCandidates.propose(input, { ...creation, operationId: 'installed-source-other-job' }),
       { code: 'MEMORY_NOT_ACCEPTED' });
@@ -374,34 +373,28 @@ async function checkInstalledCandidateReconciliation() {
   const ref = { eventId: 'reconciliation-input', version: '1' };
   const source = { ...ref, speaker: { kind: 'person', id: 'installed-person' }, derivation: 'original', occurredAtMs: 1000 };
   const memorySources = { resolve: async () => [{ ...source, text: 'Use pnpm' }], check: async () => current };
-  const reopen = async (withdrawOnReservation = false) => {
+  const reopen = async () => {
     const host = createNodeHost({ storageRoot: join(process.cwd(), 'decision-store') });
-    if (withdrawOnReservation) {
-      const commit = host.storage.commit.bind(host.storage);
-      host.storage.commit = async input => {
-        const receipt = await commit(input);
-        if (input.kind.endsWith('~memory-candidates') && JSON.parse(new TextDecoder().decode(input.secureBody)).decision) current = false;
-        return receipt;
-      };
-    }
     return createRuntime({ app: { appId: 'quality.consumer', appVersion: '1.0.0' }, host,
       memoryAuthority, memorySources, config: { memory: memoryPolicy } });
   };
-  let one = await reopen(true);
+  let one = await reopen();
   try {
     const input = { ...owner, text: 'Use pnpm', origin: 'person', sources: [ref] };
     const creation = { expectedVersion: 0, operationId: 'installed-decision-create' };
     const candidate = await one.memoryCandidates.propose(input, creation);
+    // The source is withdrawn before the decision: the approval is refused and nothing becomes active.
+    current = false;
     await assert.rejects(one.memoryCandidates.accept(candidate.ref,
       { expectedVersion: 1, operationId: 'installed-decision-accept' }), { code: 'MEMORY_NOT_ACCEPTED' });
-    // A half-made decision closes directly; discarding is idempotent across a restart.
+    // An undecided candidate is simply removed; the removal is idempotent across a restart.
     const cancel = { expectedVersion: 1, operationId: 'installed-decision-cancel' };
-    const discarded = await one.memoryCandidates.discard(candidate.ref, cancel);
-    assert.equal(discarded.state, 'discarded');
+    const discarded = await one.memory.remove(candidate.ref, cancel);
+    assert.equal(discarded.tombstoned, true);
     await one.shutdown(); one = await reopen();
-    await one.memoryCandidates.hydrate([owner]);
-    assert.deepEqual(await one.memoryCandidates.discard(candidate.ref, cancel), discarded);
-    await one.memoryCandidates.purge(candidate.ref, { expectedVersion: discarded.version, operationId: 'installed-decision-purge' });
+    await one.memory.hydrate([owner]);
+    assert.deepEqual(await one.memory.remove(candidate.ref, cancel), discarded);
+    await one.memory.purge(candidate.ref, { expectedVersion: discarded.version, operationId: 'installed-decision-purge' });
     current = true;
     await assert.rejects(one.memoryCandidates.propose(input, creation), { code: 'STORAGE_CONFLICT' });
     assert.deepEqual(await one.memory.list(owner), []);
@@ -683,17 +676,17 @@ async function checkInstalledPolicyPromotion() {
     callbackFailure = undefined;
     // One atomic candidate -> active commit; a failing after-the-fact hook never changes it.
     const entry = await promoted.memoryCandidates.promote(candidate.ref, policy, condition);
-    assert.equal(calls, 2); assert.equal(entry.version, 1); assert.equal(entry.owner, owner.owner);
+    assert.equal(calls, 2); assert.equal(entry.version, 2); assert.equal(entry.status, 'active'); assert.deepEqual(entry.ref, candidate.ref); assert.equal(entry.owner, owner.owner);
     assert.deepEqual(entry.meta.approvedBy, { by: 'policy', ...policy });
     await new Promise(resolve => setTimeout(resolve, 0));
-    assert.deepEqual(promotedEvents.map(event => event.entry), [{ ref: entry.ref, version: 1 }]);
+    assert.deepEqual(promotedEvents.map(event => event.entry), [{ ref: entry.ref, version: 2 }]);
     await promoted.shutdown(); current = false; promoted = await openPromotion();
-    await promoted.memoryCandidates.hydrate([owner]);
+    await promoted.memory.hydrate([owner]);
     assert.deepEqual(await promoted.memoryCandidates.promote(candidate.ref, policy, condition), entry);
     assert.equal(calls, 2);
     const rows = (await promoted.store.list({ kind: 'memories' })).records;
     assert.equal(rows.length, 1); assert.ok(rows[0].id.length <= 128);
-    assert.equal((await promoted.memoryCandidates.get(candidate.ref)).state, 'promoted');
+    assert.equal(await promoted.memoryCandidates.get(candidate.ref), undefined);
     await promoted.memory.remove(entry.ref, { expectedVersion: entry.version, operationId: 'installed-undo' });
     await promoted.shutdown(); promoted = await openPromotion(); await promoted.memory.hydrate([owner]);
     assert.equal(await promoted.memory.get(entry.ref), undefined);

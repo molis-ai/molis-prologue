@@ -4,13 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { createRuntime, isTerminalEventType, type AgentMemoryControl, type AgentMemoryExpansionReceipt,
-  type AgentStartInput, type MemoryAuthorizationRequest, type MemoryEntry, type ModelEvent, type Run, type ScenarioPack, type ToolRunner } from "../src/index.js";
+  type AgentStartInput, type MemoryAuthorizationRequest, type MemoryRecord, type ModelEvent, type Run, type ScenarioPack, type ToolRunner } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 
 const APP = { appId: "prologue.memory-expand", appVersion: "1.0.0" };
 const OWNER = { scope: "app", owner: APP.appId } as const;
-const reference = (entry: MemoryEntry) => ({ ...OWNER, ref: entry.ref, version: entry.version });
+const reference = (entry: MemoryRecord) => ({ ...OWNER, ref: entry.ref, version: entry.version });
 function barrier() { let release!: () => void; return { wait: new Promise<void>((resolve) => { release = resolve; }), release }; }
 function terminal(run: Run) {
   const events: ModelEvent[] = [];

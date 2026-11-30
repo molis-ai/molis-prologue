@@ -116,8 +116,8 @@ describe("an App decision's read restrictions narrow one operation", () => {
     state.restrictions = [{ kinds: ["health"], read: "none" }];
     // A management read is the App's choice: told so, the person's own list hides health too.
     expect(ids(await runtime.memory.list({ ...A }))).toEqual(ids([habit, imported]));
-    // Writes and their own pre-reads are not narrowed: pause, resume, edit and remove the restricted entry.
-    const paused = await runtime.memory.pause(health.ref, "user paused", { expectedVersion: health.version, operationId: "pause-health" });
+    // Writes and their own pre-reads are not narrowed: disable, resume, edit and remove the restricted entry.
+    const paused = await runtime.memory.disable(health.ref, "user paused", { expectedVersion: health.version, operationId: "pause-health" });
     const resumed = await runtime.memory.resume(health.ref, { expectedVersion: paused.version, operationId: "resume-health" });
     const edited = await runtime.memory.update(health.ref, { text: "prefers no sugar" }, { expectedVersion: resumed.version, operationId: "edit-health" });
     expect(edited.text).toBe("prefers no sugar");
@@ -140,7 +140,7 @@ describe("an App decision's read restrictions narrow one operation", () => {
         // Only the management read carries a preference; the named explicit read carries none.
         return { allowed: true, ...(request.operation === "manage-read" ? { restrictions: [{ kinds: ["health"], read: "none" as const }] } : {}) };
       } } });
-    const target = (id: string, kind: string) => ({ ref: { kind: "memory" as const, id, revision: 1 as const }, version: 1, ...A, kind,
+    const target = (id: string, kind: string) => ({ ref: { kind: "memory" as const, id, revision: 1 as const }, version: 1, status: "active" as const, ...A, kind,
       classification: { scenes: ["coding"], lifecycle: "lasting" }, createdAtMs: 1, identityKnown: true });
     const policies = await access.checkMany([{ action: "read", target: target("health-1", "health"), readMode: "explicit" },
       { action: "manage-read", target: target("habit-1", "habit") }]);

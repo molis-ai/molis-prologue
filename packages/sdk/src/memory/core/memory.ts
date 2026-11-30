@@ -5,10 +5,12 @@ import {
 createPrologueError,
 type ExactRef
 } from "../../kernel/core/index.js";
+import { bindCandidates, freezeMemoryPromotion, type CandidateBox, type MemoryPromotionPolicy } from "./candidates.js";
+import type { MemorySourcePort } from "./candidate-sources.js";
+import type { MemoryExtractor } from "./formation.js";
 import { MemoryMutations } from "./memory-mutations.js";
 import { MemoryReads, type MemoryReadSnapshot } from "./memory-read.js";
 import { MemoryRecords } from "./memory-storage.js";
-import { sealDecisionTarget, type MemoryDecisionTarget } from "./decision-seal.js";
 import { memoryDataFields, snapshotMemoryContent } from "./content.js";
 import { MemoryManagement, type MemoryPageQuery, type MemoryPage, type MemoryPreviewInput,
   type MemoryBatchPreview, type MemoryBatchResult } from "./management.js";
@@ -16,18 +18,18 @@ import { MemoryManagement, type MemoryPageQuery, type MemoryPage, type MemoryPre
 import {
 checkMemoryCancellation,
 decodeMemoryRow,
-restoreMemoryEntry,
-type MemoryChange,type MemoryEntry,type MemoryHistory,type MemoryInput,type MemoryMeta,type MemoryMutationOptions,type MemoryPurgeOptions,
+restoreMemoryRecord,
+type MemoryChange,type MemoryRecord,type MemoryHistory,type MemoryInput,type MemoryMeta,type MemoryMutationOptions,type MemoryPurgeOptions,
 type MemoryRestoreOptions,type MemoryRowStore,type MemoryScope
 } from "./memory-record.js";
 export {
-appendMemoryRevision,assertMemoryMeta,assertMemoryMutation,checkMemoryCancellation,historyFromHeld,revisionFromEntry,
-type MemoryApproval,type MemoryChange,type MemoryEntry,type MemoryHistory,type MemoryInput,type MemoryMeta,
+appendMemoryRevision,assertMemoryMeta,assertMemoryMutation,checkMemoryCancellation,historyFromHeld,revisionFromRecord,
+type MemoryApproval,type MemoryChange,type MemoryRecord,type MemoryStatus,type MemoryHistory,type MemoryInput,type MemoryMeta,
 type MemoryMutationOptions,type MemoryObjectRef,type MemoryPurgeOptions,type MemoryRestoreOptions,type MemoryRevision,type MemoryRowStore,type MemoryScope,type MemoryStoredRow,type StoredMemory,
 type MemoryBusinessKey,type MemoryAppendInput,type MemoryKeyCreateInput,type MemoryKeyReplaceInput
 } from "./memory-record.js";
 
-import { CLOSED_MEMORY_ACCESS,createMemoryAccess,memoryAccessTarget,type MemoryAccess,type MemoryAccessRequest,type MemoryAccessTarget,type MemoryAuthority,type MemoryCallerContext,type MemorySessionState } from "./access.js";
+import { CLOSED_MEMORY_ACCESS,createMemoryAccess,memoryAccessTarget,type MemoryAccess,type MemoryAuthority,type MemoryCallerContext,type MemorySessionState } from "./access.js";
 import { compileMemoryPolicy,DEFAULT_MEMORY_MAX_KEYWORDS,type MemoryPolicyConfig,type MemoryReadMode } from "./policy.js";
 
 export interface MemoryReadOptions { readonly readMode?: MemoryReadMode }
@@ -79,7 +81,7 @@ export function memoryKeywords(text: string, maxKeywords = DEFAULT_MEMORY_MAX_KE
 }
 
 /** 可选的向量后端。缺省策略使用关键词；显式 vector 未装配时不可用，不静默回退。 */
-export type VectorBackend = (query: RecallQuery, entries: readonly MemoryEntry[]) => readonly RecallHit[];
+export type VectorBackend = (query: RecallQuery, entries: readonly MemoryRecord[]) => readonly RecallHit[];
 
 export interface ScopePreview {
   readonly scope: MemoryScope;
@@ -108,27 +110,25 @@ export interface MemoryStore {
    * 发生过的。不给存储就是不落盘——那时它是个纯内存表。
    */
   hydrate(scopes: readonly { readonly scope: MemoryScope; readonly owner: string }[]): Promise<void>;
-  write(input: MemoryInput): Promise<MemoryEntry>;
-  get(ref: ExactRef<"memory">, options?: MemoryReadOptions): Promise<MemoryEntry | undefined>;
+  write(input: MemoryInput): Promise<MemoryRecord>;
+  get(ref: ExactRef<"memory">, options?: MemoryReadOptions): Promise<MemoryRecord | undefined>;
   history(ref: ExactRef<"memory">, options?: MemoryHistoryOptions): Promise<MemoryHistory | undefined>;
-  getMany(refs: readonly ExactRef<"memory">[], options?: MemoryReadOptions): Promise<readonly MemoryEntry[]>;
-  list(query: { readonly scope: MemoryScope; readonly owner: string } & MemoryReadOptions): Promise<readonly MemoryEntry[]>;
+  getMany(refs: readonly ExactRef<"memory">[], options?: MemoryReadOptions): Promise<readonly MemoryRecord[]>;
+  list(query: { readonly scope: MemoryScope; readonly owner: string } & MemoryReadOptions): Promise<readonly MemoryRecord[]>;
   /** Read complete granted collections in one call; final authorization covers the whole returned set. */
-  listScopes(input: MemoryListScopesInput): Promise<readonly MemoryEntry[]>;
-  update(ref: ExactRef<"memory">, change: MemoryChange, options: MemoryMutationOptions): Promise<MemoryEntry>;
+  listScopes(input: MemoryListScopesInput): Promise<readonly MemoryRecord[]>;
+  update(ref: ExactRef<"memory">, change: MemoryChange, options: MemoryMutationOptions): Promise<MemoryRecord>;
   /** 恢复到保留窗口内的指定历史版本并推进领域版本；已裁剪版本明确报 MEMORY_REVISION_PRUNED。 */
-  restore(ref: ExactRef<"memory">, options: MemoryRestoreOptions): Promise<MemoryEntry>;
+  restore(ref: ExactRef<"memory">, options: MemoryRestoreOptions): Promise<MemoryRecord>;
   /** 换掉结构化信息，同样推进领域版本。 */
-  setMeta(ref: ExactRef<"memory">, meta: MemoryMeta, options: MemoryMutationOptions): Promise<MemoryEntry>;
-  /** 暂停：还在，不召回。 */
-  pause(ref: ExactRef<"memory">, reason: string, options: MemoryMutationOptions): Promise<MemoryEntry>;
-  /** 显式停用；只有 resume 可以重新启用，编辑和改类不改变停用状态。 */
-  disable(ref: ExactRef<"memory">, reason: string, options: MemoryMutationOptions): Promise<MemoryEntry>;
-  resume(ref: ExactRef<"memory">, options: MemoryMutationOptions): Promise<MemoryEntry>;
+  setMeta(ref: ExactRef<"memory">, meta: MemoryMeta, options: MemoryMutationOptions): Promise<MemoryRecord>;
+  /** 停用：还在、列得出来，但不召回；只有 resume 可以重新启用，编辑和改类不改变停用状态。 */
+  disable(ref: ExactRef<"memory">, reason: string, options: MemoryMutationOptions): Promise<MemoryRecord>;
+  resume(ref: ExactRef<"memory">, options: MemoryMutationOptions): Promise<MemoryRecord>;
   /** Explicitly renew an expired formal entry without changing its raw state or identity. */
-  renew(ref: ExactRef<"memory">, expiresAtMs: number, options: MemoryMutationOptions): Promise<MemoryEntry>;
+  renew(ref: ExactRef<"memory">, expiresAtMs: number, options: MemoryMutationOptions): Promise<MemoryRecord>;
   /** 先墓碑。**不是只在列表里藏起来**——召回也不再命中。 */
-  remove(ref: ExactRef<"memory">, options: MemoryMutationOptions): Promise<MemoryEntry>;
+  remove(ref: ExactRef<"memory">, options: MemoryMutationOptions): Promise<MemoryRecord>;
   /** 过保留窗口之后物理清除。**按密钥作废。** */
   purge(ref: ExactRef<"memory">, options: MemoryPurgeOptions): Promise<void>;
   recall(query: RecallQuery): Promise<RecallResult>;
@@ -161,10 +161,6 @@ export interface MemoryStore {
 }
 
 export interface MemoryStoreOwner {
-  /** Canonical replacement identity for proposal authorization, without exposing its body. */
-  candidateRequest(target: MemoryAccessTarget, replacement?: { readonly ref: ExactRef<"memory">; readonly expectedVersion: number }): Promise<MemoryAccessRequest>;
-  /** Seal an unfinished decision's formal target so a late commit from another Runtime cannot land. */
-  sealDecision(access: MemoryAccess, input: MemoryDecisionTarget): Promise<void>;
   previewPurge(input: MemoryPurgePreviewInput, access: MemoryAccess): Promise<MemoryPurgePreviewPage>;
   /** Synchronous final fence over this owner's already-observed canonical versions. */
   assertCurrent(entries: readonly { readonly id: string; readonly version: number }[]): void;
@@ -172,9 +168,9 @@ export interface MemoryStoreOwner {
   captureReads(entries: Parameters<MemoryStoreOwner["checkReads"]>[1]): readonly MemoryReadSnapshot[];
   refreshReads(access: MemoryAccess, snapshots: readonly MemoryReadSnapshot[], signal?: AbortSignal): Promise<readonly MemoryReadSnapshot[]>;
   contextItems(access: MemoryAccess, entries: Parameters<MemoryStoreOwner["checkReads"]>[1], budgetChars: number): Promise<readonly MemoryContextItem[]>;
-  checkWrite(input: MemoryInput, access: MemoryAccess, action: "accept" | "promote", creationId?: string): Promise<void>;
-  checkUpdate(ref: ExactRef<"memory">, change: MemoryChange, options: MemoryMutationOptions, access: MemoryAccess, action: "accept" | "promote"): Promise<void>;
-  bind(access?: MemoryAccess, action?: "accept" | "promote", candidate?: { readonly beforeNewCommit: (request: MemoryAccessRequest, transition: { readonly before?: MemoryEntry; readonly after: MemoryEntry }) => Promise<void | (() => void)>; readonly creationId?: string }): MemoryStore;
+  bind(access?: MemoryAccess): MemoryStore;
+  /** Candidate verbs over the same records, queue and write owner. */
+  bindCandidates(access?: MemoryAccess): CandidateBox;
 }
 
 export interface MemoryStoreInput {
@@ -190,6 +186,14 @@ export interface MemoryStoreInput {
   readonly recaller?: MemoryRecaller;
   /** 落盘。**不给就是不落盘**——那时它是个纯内存表，和以前一样。 */
   readonly store?: MemoryRowStore;
+  /** The App identity candidate addresses and source requests are bound to. */
+  readonly appId?: string;
+  /** Optional one-shot candidate drafting; without it formation reports unavailable. */
+  readonly extractor?: MemoryExtractor;
+  /** The App's registered promotion policy; without it `promote` is unavailable. */
+  readonly promotion?: MemoryPromotionPolicy;
+  /** App-owned source originals and their current validity. */
+  readonly sources?: MemorySourcePort;
 }
 
 export function createMemoryStore(input: MemoryStoreInput & { readonly binding?: MemoryStandaloneBinding }): MemoryStore {
@@ -200,37 +204,26 @@ export function createMemoryStore(input: MemoryStoreInput & { readonly binding?:
   const { policy: _policy, ...identity } = binding ?? {};
   const access = binding === undefined ? CLOSED_MEMORY_ACCESS : createMemoryAccess({ ...identity, appId: binding.appId,
     ...(policy === undefined ? {} : { policy }), now: input.now ?? (async () => 0) });
-  return createMemoryStoreOwner(input).bind(access);
+  return createMemoryStoreOwner({ ...input, appId: input.appId ?? binding?.appId ?? "" }).bind(access);
 }
 
 export function createMemoryStoreOwner(input: MemoryStoreInput): MemoryStoreOwner {
-  const recaller = freezeMemoryRecaller(input.recaller);
-  const records = new MemoryRecords({ ...input, ...(recaller === undefined ? {} : { recaller }) });
+  const recaller = freezeMemoryRecaller(input.recaller), promotion = freezeMemoryPromotion(input.promotion);
+  const records = new MemoryRecords({ ...input, ...(recaller === undefined ? {} : { recaller }), ...(promotion === undefined ? {} : { promotion }) });
   return {
-    sealDecision: (access, input) => sealDecisionTarget(records, access, input),
-    candidateRequest: async (target, replacement) => {
-      if (replacement === undefined) return { action: "propose", target };
-      const { held } = await records.readScoped(replacement.ref, target);
-      if (held === undefined || held.entry.tombstoned || held.entry.version !== replacement.expectedVersion) {
-        throw createPrologueError("STORAGE_CONFLICT", "That replacement memory changed before its candidate was authorized.");
-      }
-      const before = memoryAccessTarget(held.entry);
-      return { action: "propose", target: { ...target, ...(before.key === undefined ? {} : { key: before.key }) }, before };
-    },
+    bindCandidates: (access = CLOSED_MEMORY_ACCESS) => bindCandidates(records, access),
     previewPurge: (request, access) => new MemoryPurgePreview(input.store, access, (row, scope) => {
       const value = decodeMemoryRow(row, scope);
-      return { value, target: memoryAccessTarget(restoreMemoryEntry(value), value.deletedIdentity) };
-    }).run(request, records.enqueueCreation),
+      return { value, target: memoryAccessTarget(restoreMemoryRecord(value), value.deletedIdentity) };
+    }).run(request, records.enqueueWrite),
     assertCurrent: records.assertCurrent,
     checkReads: (access, entries) => new MemoryReads(records, access).checkReads(entries),
     captureReads: (entries) => new MemoryReads(records, CLOSED_MEMORY_ACCESS).captureReads(entries),
     refreshReads: (access, snapshots, signal) => new MemoryReads(records, access).refreshReads(snapshots, signal),
     contextItems: (access, entries, budgetChars) => new MemoryReads(records, access).contextItems(entries, budgetChars),
-    checkWrite: (request, access, action, creationId) => new MemoryMutations(records, access, action, creationId === undefined ? undefined : { creationId, beforeNewCommit: async () => undefined }).checkWrite(request),
-    checkUpdate: (ref, change, options, access, action) => new MemoryMutations(records, access, action).checkUpdate(ref, change, options),
-    bind(access = CLOSED_MEMORY_ACCESS, action, candidate): MemoryStore {
+    bind(access = CLOSED_MEMORY_ACCESS): MemoryStore {
     const reads = new MemoryReads(records, access);
-    const writes = new MemoryMutations(records, access, action ?? "save", candidate);
+    const writes = new MemoryMutations(records, access, "save");
     const management = new MemoryManagement(records, access, writes);
     const store: MemoryStore = {
       page: async (query) => management.page(query),
@@ -253,7 +246,6 @@ export function createMemoryStoreOwner(input: MemoryStoreInput): MemoryStoreOwne
         }, fixed);
       },
       setMeta: async (ref, meta, options) => writes.enqueue(ref, { kind: "setMeta", meta }, options),
-      pause: async (ref, reason, options) => writes.enqueue(ref, { kind: "pause", reason }, options),
       disable: async (ref, reason, options) => writes.enqueue(ref, { kind: "disable", reason }, options),
       resume: async (ref, options) => writes.enqueue(ref, { kind: "resume" }, options),
       renew: async (ref, expiresAtMs, options) => writes.enqueue(ref, { kind: "renew", expiresAtMs }, options),
