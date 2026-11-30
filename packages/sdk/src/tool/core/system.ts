@@ -915,8 +915,8 @@ const BLUEPRINTS: readonly Blueprint[] = [
         note: {
           type: "string",
           description:
-            "One bounded note: what you did, what you found, what is left. Too long is an error, not " +
-            "a silent trim — keep the long form out of the board and summarize here.",
+            "One bounded note: what you did, what you found, what is left. Past the limit it is cut short and " +
+            "ends with …, so keep the long form out of the board and summarize here.",
         },
         state: {
           type: "string",

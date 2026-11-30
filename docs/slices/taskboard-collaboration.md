@@ -32,7 +32,7 @@
 ```text
 App（受信）建工作：admit 常驻板 + 根节点（第一跑之前）
 App 开跑：startAgentRun({ collaboration: { board, node } })
-  → 编排：节点存在、未终态、负责人是这个会话 → 按当前代次追加尝试（dispatching，请求键）→ 首个 Provider 请求前 running + Run 引用
+  → 编排：节点存在、未终态、负责人是这个会话（没定负责人的同一次写入认领给它）→ 按当前代次追加尝试（dispatching，请求键）→ 首个 Provider 请求前 running + Run 引用（同一次写入）
 跑里派子任务 dispatch-subagent（可点名 node；不点名就在调用者节点下自动建子节点）
   ① 编排写板：子节点（若自动建）+ 尝试 dispatching（请求键 = f(board, node, 子键)）——等落盘
   ② App 协作口 admitDispatch：身份、角色、目录、模型、预算预留 → 拒绝：尝试 refused，零派出
@@ -145,7 +145,7 @@ type NodeResultRef = ExactRef<"resource"> | { readonly kind: "app"; readonly typ
 ### 绑定、自动建节点与派出
 
 - **板先于第一跑。** App 建工作（例如一个编码会话、一项助理工作）时就 admit 常驻板和根节点；第一跑开跑时绑定根节点。
-- `startAgentRun({ collaboration?: { board: string; node: string } })`：App 开跑时给（受信装配，不从模型参数读）。核对：节点存在、未终态、负责人是这个会话（或交给这个会话的角色）。通过后按当前代次追加尝试。
+- `startAgentRun({ collaboration?: { board: string; node: string } })`：App 开跑时给（受信装配，不从模型参数读）。核对：节点存在、未终态、负责人是这个会话（或交给这个会话的角色）；写着别人是 `TASKBOARD_NOT_ASSIGNED`。没定负责人的放行，开尝试那一次写入里认领给这个会话（113-7 `OM-O12`：换代、进展留一条交接）。`collaboration` 只取 `board` 与 `node`，别的键不看。通过后按当前代次追加尝试。
 - **板跟着工作走，不跟着会话走。** 一个会话被别的工作派出来干活，它的跑绑在派出方那块板的子节点上，它自己再分的步骤也落在这个子节点下面。
 - 没有 `collaboration` 的跑：`dispatch-subagent`、agents 受众的 `session-send`、`board-plan`、`board-revise`、`board-report`、`board-wait` 都不进这一跑的工具名单；绕过名单直接调用报 `TASKBOARD_NOT_BOUND`，零派出、零投递、零等待。`board-read` 仍可读。（和 `collaboration` 槽没装配时的 `TOOL_UNAVAILABLE` 是两回事：槽没装是这台 Runtime 没有协作，`TASKBOARD_NOT_BOUND` 是这一跑没绑节点。）
 - `dispatch-subagent` 点名 `node` 时，节点必须是调用者节点的后代、`not-started` 或 `ready`、没有别人持有；不点名时，Runtime 在调用者节点下建一个子节点（标题取指令开头，有界），失败策略取 App 配置（缺省 `block-for-human`）。
@@ -300,8 +300,8 @@ interface CollaborationHost {
 
 ### 重试
 
-- 只对明确 `failed` 的节点；结果未知的先核对，不能直接重试。
-- 由人或 App 经同一入口发起：`failed → ready`，代次 +1，保留前一次尝试；之后的派出照常走 `admitDispatch`，不自动得到额外预算。
+- 只对没做成的节点：`failed`，以及卡住等人的 `blocked`、被取消的 `cancelled`（113-7 `OM-O05`）；结果未知的先核对，不能直接重试。
+- 由人或 App 经同一入口发起：回到 `not-started`（依赖满足即 `ready`），代次 +1，保留前一次尝试；之后的派出照常走 `admitDispatch`，不自动得到额外预算。
 - 新尝试用原节点身份；新的输入请求沿输入回执的键，不改写旧 Run。
 
 ### 输入、问题、App 对象怎样挂到图上（跨线，X1–X3）
@@ -312,7 +312,7 @@ interface CollaborationHost {
 | 待答问题 | `{ id, revision }`；Effect-policy 拥有 | 只在等待条件里（`kind: "pending"`） | 题目、回答、过期、重开——由 Pending 主人结算；`pending.about?: InputRef` 归输入回执第四刀 |
 | App 对象（操作卡、成果、作业） | App 自己的键；App 拥有 | 不进图；结果可以作为 `results` 里的 `{ kind: "app" }` 引用（经 App 的引用解析器认过） | 卡的状态、执行、撤销、失效 |
 
-- **输入引用的上限。** `origins` 与一次报告的 `inputs` 各最多 8 条（同一节点累计的 `origins` 也是 8 条）；超出时整次拒绝（`TASKBOARD_PROPOSAL_INVALID`），图零变化，不截断、不挑前几条。数字是硬上限，不进配置。
+- **输入引用的上限。** `origins` 与一次报告的 `inputs` 各最多 `config.orchestration.board.maxInputRefs` 条（默认 `MAX_BOARD_INPUT_REFS` = 8；同一节点累计的 `origins` 同一上限，113-7 `OM-O05` 进配置）；超出时整次拒绝（`TASKBOARD_PROPOSAL_INVALID`），图零变化，不截断、不挑前几条。
 - **推出来的关系：** 任何带 Run 的东西（问题的 `origin.run`、App 记下的操作卡所属 Run、动作调用编号）都能经「这个 Run 是哪个节点的哪次尝试」挂回节点。Runtime 给 `boards.attemptOf(run)` → `{ board, node, attempt, generation } | undefined`，读的是编排维护的 Run → 尝试索引（不随尝试列表裁剪丢失，跟节点同生命周期）。App 用它投影，不在图上另存一份。
 - 操作卡不是等待条件：一个节点需要人做决定，用 `ask-user`（待答问题），不用卡来阻塞；卡执行不给任何节点或 Run 加权限。
 - 本刀冻结 `InputRef` 的形状和 `origins` / `report.inputs` 两个字段；谁把它们写进去（`board-plan` / `board-revise` / `addNode` 的 `forInputs`、`board-report` 的 `inputs`、`acknowledge-inputs` 的 `board-node` / `todo` / `pending` 目标、`pending.about`）是 [输入回执](input-handling.md) 第四刀，沿这里的形状实现。
@@ -539,7 +539,7 @@ interface CollaborationHost {
 | T5 | 操作卡等 App 对象不进图，经 `attemptOf(run)` 推出关系 | 单一写主人：卡的状态归 App；图只存协作事实（同 X2） |
 | T6 | 输入身份用 `steerId` / `inputId`，不用 App 的键 | App 的键只是幂等键；图上要的是 Runtime 的输入身份（同 X1） |
 | T7 | 等待的 `pending` 条件只接待答问题；审批（`effect-approval`）不是等待条件；不为「稍后」重开加去向链接 | 「稍后」只有审批有，且旧引用上没有指向新问题的链接；审批挡的是自己那一笔副作用，不需要别人再等它；少一个口就少一份要维护的事实（回执线 S4 的 I15 提出，采用线核对） |
-| T8 | 绑定要求节点此刻是 `ready` / `running` / `waiting`、负责人是这个会话（或交给这个会话的角色，需有同一角色），没有负责人也拒绝；绑定后 Runtime 把节点带到 `running` | 合同只写了「负责人是这个会话」；没有负责人的节点任何人都能报，绑定不应靠运气；`blocked` / `needs-reconciliation` 要先由人或 App 处理，`not-started` 依赖没满足，都不该起跑 |
+| T8 | 绑定要求节点此刻是 `ready` / `running` / `waiting`、负责人是这个会话（或交给这个会话的角色，需有同一角色）；~~没有负责人也拒绝~~（113-7 `OM-O12`：没有负责人的开尝试时一步认领给这个会话）；绑定后 Runtime 把节点带到 `running` | 合同只写了「负责人是这个会话」；没有负责人的节点任何人都能报，绑定不应靠运气；`blocked` / `needs-reconciliation` 要先由人或 App 处理，`not-started` 依赖没满足，都不该起跑 |
 | T9 | 开始键即尝试的请求键（`start:<键>`），一个键只开一次尝试；回来的尝试必须还是 `dispatching` 且在节点现在这一代，否则拒绝 | 同一个键开两跑是重放不是新工作；断在「开了尝试、没绑上 Run」之后重试同一个键，能接着用那次 `dispatching` 的尝试（重启恢复的前提），但不能接旧一代的 |
 | T10 | 点名派出的步骤必须是 `ready`（合同原写「`not-started` 或 `ready`」） | 一跑只绑得上可开跑的节点（T8）；`not-started` 是依赖没满足，绑不上，孩子起不来 |
 | T11 | 孩子的开始键由「板 + 孩子的步骤」点名，不再是「父开始键.子键」 | 步骤在板上唯一，所以不会撞；拼接串在两个父的键文本凑巧相同时共用一个开始键，而开始指纹现在含绑定，共用就成了幂等冲突 |

@@ -1,6 +1,6 @@
 import { BoardAttempts } from './taskboard-attempts.js';
 import { BoardContinuations } from './taskboard-continuations.js';
-import type { BoardRowStore, TaskBoardStore } from './taskboard-contract.js';
+import { DEFAULT_BOARD_LIMITS, type BoardLimits, type BoardRowStore, type TaskBoardStore } from './taskboard-contract.js';
 import { BoardEditing } from './taskboard-editing.js';
 import { BoardOwnership } from './taskboard-ownership.js';
 import { BoardProgress } from './taskboard-progress.js';
@@ -10,8 +10,12 @@ import { BoardWaits } from './taskboard-waits.js';
 export { DEFAULT_BOARD_LIMITS, describeAssignee, MAX_BOARD_INPUT_REFS, MAX_BOARD_PAGE, reportsFor } from './taskboard-contract.js';
 export type { AgentCollaboration, AttemptState, BoardAssignee, BoardEvent, BoardLimits, BoardProposal, BoardReporter, BoardScope, Continuation, ContinuationClaim, ContinuationState, FailurePolicy, HumanPrincipal, NodeAttempt, NodeProposal, NodeReport, NodeState, RunBinding, RunEntry, StoredBoard, TaskBoard, TaskBoardStore, TaskNode, WaitSettlement } from './taskboard-contract.js';
 
-export function createTaskBoardStore(newId: () => string, store?: BoardRowStore): TaskBoardStore {
-  const repository = new BoardRepository(newId, store);
+/**
+ * `limits`：这张表上每一次改图默认用的上界（装配根给的是 `config.orchestration.board`）；没给的栏用 `DEFAULT_BOARD_LIMITS`。
+ * 单次调用带的 `limits` 盖过它。
+ */
+export function createTaskBoardStore(newId: () => string, store?: BoardRowStore, limits?: Partial<BoardLimits>): TaskBoardStore {
+  const repository = new BoardRepository(newId, store, { ...DEFAULT_BOARD_LIMITS, ...limits });
   const editing = new BoardEditing(repository);
   const ownership = new BoardOwnership(repository);
   const progress = new BoardProgress(repository);

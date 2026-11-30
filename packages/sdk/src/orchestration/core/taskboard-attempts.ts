@@ -2,20 +2,21 @@ import { isTerminal } from "./taskboard-contract.js";
 import {
   createPrologueError
 } from "../../kernel/core/index.js";
-import { ATTEMPT_KEY_CHARS, DEFAULT_BOARD_LIMITS, describeAssignee, type NodeAttempt, type TaskBoardStore } from './taskboard-contract.js';
-import { checkScope, indexRun, view } from './taskboard-graph.js';
+import { ATTEMPT_KEY_CHARS, describeAssignee, type NodeAttempt, type NodeReport, type TaskBoardStore, type TaskNode } from './taskboard-contract.js';
+import { checkScope, handedOff, indexRun, moveTo, view } from './taskboard-graph.js';
 import type { BoardRepository } from './taskboard-repository.js';
 export class BoardAttempts {
-  constructor(private readonly repository: Pick<BoardRepository, 'newId' | 'serially' | 'guard' | 'scope' | 'runOwner' | 'save' | 'announce'>) { }
+  constructor(private readonly repository: Pick<BoardRepository, 'newId' | 'serially' | 'guard' | 'scope' | 'runOwner' | 'save' | 'announce' | 'limitsOf'>) { }
   beginAttempt: TaskBoardStore['beginAttempt'] = async (input) => {
-    const { serially, guard, runOwner, save, announce } = this.repository;
+    const { serially, guard, runOwner, save, announce, limitsOf } = this.repository;
     return serially(input.ref.id, async () => {
       const held = guard(input.ref, input.expectedVersion, [input.nodeId]);
       checkScope(held, input.scope);
-      const node = held.nodes.get(input.nodeId);
-      if (node === undefined) {
+      const found = held.nodes.get(input.nodeId);
+      if (found === undefined) {
         throw createPrologueError("TASKBOARD_NOT_FOUND", `This board has no node "${input.nodeId}".`);
       }
+      let node: TaskNode = found;
       const { session, run, origin, requestKey, reservation } = input.attempt;
       if (requestKey.length < 1 || requestKey.length > ATTEMPT_KEY_CHARS) {
         throw createPrologueError("TASKBOARD_PROPOSAL_INVALID", `An attempt needs a request key of 1 to ${String(ATTEMPT_KEY_CHARS)} characters; nothing changed.`);
@@ -44,7 +45,16 @@ export class BoardAttempts {
       if (run !== undefined && runOwner.has(run.id)) {
         throw createPrologueError("TASKBOARD_CONFLICT", `Run ${run.id} is already an attempt on a board; nothing changed.`);
       }
-      const limits = input.limits ?? DEFAULT_BOARD_LIMITS;
+      const limits = limitsOf(input.limits);
+      /*
+       * **一步认领**：没定负责人的节点在同一次写入里交给开尝试的会话——换代、进展里留一条从「没有人」交给它的记录。
+       * 不另开一次交接：两次写之间别人插进来，就会有一个尝试开在没有人负责的节点上。
+       */
+      const claimed = input.claim === true && node.assignee === undefined;
+      if (claimed) {
+        const entry: NodeReport = { by: undefined, session, handover: { from: undefined, to: session }, note: "", atMs: input.atMs };
+        node = { ...handedOff(node), assignee: session, reports: [...node.reports, entry].slice(-limits.maxReportsPerNode) };
+      }
       const attempt: NodeAttempt = {
         id: this.repository.newId(),
         generation: node.generation,
@@ -63,6 +73,7 @@ export class BoardAttempts {
       if (run !== undefined) indexRun(held, run, node.id, attempt);
       held.version += 1;
       await save(held);
+      if (claimed) announce(held, { type: "handed-over", nodeId: node.id });
       announce(held, { type: "attempt", nodeId: node.id, attempt: attempt.id, state: attempt.state });
       return view(held);
     });
@@ -79,21 +90,35 @@ export class BoardAttempts {
       if (attempt === undefined) {
         throw createPrologueError("TASKBOARD_NOT_FOUND", `"${node.id}" has no attempt "${input.attemptId}".`);
       }
-      if (attempt.state === "running" && attempt.run?.id === input.run.id) {
+      // 节点在开尝试之后换了代（交接、改派、取消、重试），这一跑不再是它的执行者：不带它开跑。
+      if (input.start === true && node.generation !== attempt.generation) {
+        throw createPrologueError(
+          "TASKBOARD_STALE_GENERATION",
+          `That attempt was opened on generation ${String(attempt.generation)}; "${node.id}" is on ${String(node.generation)} now. Nothing changed.`,
+        );
+      }
+      const starts = input.start === true && node.state !== "running";
+      const again = attempt.state === "running" && attempt.run?.id === input.run.id;
+      if (again && !starts) {
         return view(held);
       }
-      if (attempt.state !== "dispatching") {
-        throw createPrologueError("TASKBOARD_CONFLICT", `That attempt is ${attempt.state}; a run can only be bound to a dispatching one.`);
+      if (!again) {
+        if (attempt.state !== "dispatching") {
+          throw createPrologueError("TASKBOARD_CONFLICT", `That attempt is ${attempt.state}; a run can only be bound to a dispatching one.`);
+        }
+        if (runOwner.has(input.run.id)) {
+          throw createPrologueError("TASKBOARD_CONFLICT", `Run ${input.run.id} is already an attempt on a board; nothing changed.`);
+        }
+        const bound: NodeAttempt = { ...attempt, run: input.run, state: "running" };
+        held.nodes.set(node.id, { ...node, attempts: node.attempts.map((one) => (one.id === attempt.id ? bound : one)) });
+        indexRun(held, input.run, node.id, bound);
       }
-      if (runOwner.has(input.run.id)) {
-        throw createPrologueError("TASKBOARD_CONFLICT", `Run ${input.run.id} is already an attempt on a board; nothing changed.`);
-      }
-      const bound: NodeAttempt = { ...attempt, run: input.run, state: "running" };
-      held.nodes.set(node.id, { ...node, attempts: node.attempts.map((one) => (one.id === attempt.id ? bound : one)) });
-      indexRun(held, input.run, node.id, bound);
+      // 绑上与把节点带到 `running` 是同一次写入：带不过去整次不落，尝试仍是 `dispatching`。
+      if (starts) moveTo(held, node.id, "running");
       held.version += 1;
       await save(held);
-      announce(held, { type: "attempt", nodeId: node.id, attempt: attempt.id, state: "running" });
+      if (!again) announce(held, { type: "attempt", nodeId: node.id, attempt: attempt.id, state: "running" });
+      if (starts) announce(held, { type: "node-state", nodeId: node.id, to: "running" });
       return view(held);
     });
   };

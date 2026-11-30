@@ -26,8 +26,8 @@ App 自己的等待可以了结它挂着的步骤（`afterwards: "end-step"`）�
 
 - **槽（可换执行逻辑）：** `collaboration`——多单元怎么协作、怎么派活。
   - **可用性：** `collaboration` ✅ 已建（`slots.collaboration.impl` 收一份 `SessionControlSurface`）。窄口是把 `startAgentRun` 里那三个回调抽出来才有的——见 [composition/README](../composition/README.md)。**别读成「今天就能换」**——判据和整张表见 [AGENTS.md §3.7.1](../../../../AGENTS.md)。
-- **可配（`config.<模块>`）：** `config.orchestration.subagent`（深度与并发）、`config.orchestration.board`（节点上界、一个节点留多少条进展、一条进展多长）、`config.orchestration.maxReportSummaryChars`（默认 2000）。**换个场景这几个数会变**：写代码的一张图十几个节点，客服排班能上百；进展写一句话够，写复盘不够。
-- **不可配（硬边界）：** 派出深度与并发上限，超限稳定失败。板上**谁报的由引擎填**（模型点不到那个字段，所以它冒充不了别人）；**只报得了自己名下的**；**已经开工的不换负责人也不换依赖**；写板过副作用链。
+- **可配（`config.<模块>`）：** `config.orchestration.subagent`（深度与并发）、`config.orchestration.board`（节点上界 `maxNodes` 默认 200、一个节点留多少条进展、一条进展多长 `maxReportChars` 默认 4000、输入引用条数 `maxInputRefs` 默认 `MAX_BOARD_INPUT_REFS` 8；装配根交给 Runtime 的那块板，App 直接调 `runtime.boards` 也按它，单次调用带的 `limits` 盖过它）、`config.orchestration.maxReportSummaryChars`（默认 2000）。`driveBoard` 的并发与派出上限（`ScheduleLimits`）由调用方每次传入——它不由 Runtime 驱动，没有对应的配置项。**换个场景这几个数会变**：写代码的一张图十几个节点，客服排班能上百；进展写一句话够，写复盘不够。
+- **不可配（硬边界）：** 派出深度与并发上限，超限稳定失败。板上**谁报的由引擎填**（模型点不到那个字段，所以它冒充不了别人）；**只报得了自己名下的**；节点写着别人时开跑、报进展都是 `TASKBOARD_NOT_ASSIGNED`（没定负责人的，开跑那一步认领给开跑的会话）；**有人在干的（在跑、在等、待核对）不换负责人也不换依赖**；结果未知的不重试；换代后旧那一跑的迟到写被拒（`TASKBOARD_STALE_GENERATION`）；写板过副作用链。
 
 判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**
 
@@ -38,7 +38,8 @@ App 自己的等待可以了结它挂着的步骤（`afterwards: "end-step"`）�
 **已开工。** 现役文件按真实职责落在下面的落点里。
 
 - `core/goal.ts` — 长期 Goal。**节点全绿 ≠ Goal 满足**：`accept` 只收「验收怎么说」，不收「图跑完了没有」——后者根本不是判据。计划器**只出提案**（`propose` 落到 `draft`，而它没有能力碰图、Run 或 Agent）。没有验收条件的 Goal 直接拒：那样唯一的判定依据就只剩「图跑完了」。任务绑到**已确认的叶子**上，分支和草案都不行。摘要只给身份和状态，**原始目标正文不进普通错误**。
-- `core/taskboard.ts` — 任务图。**整张成功或整张为零**：环、悬空依赖、重复边、超预算、缺失败策略，一个节点都不写、版本号不变。失败策略**进图时冻住**。改节点要带当前版本，**后写赢会静默丢掉一次转换**。终态图拒绝新的改图；依赖没满足不得调度；`block-for-human` 不连带——它既没成功也没失败。**这块板是共用的**：模型经闭集那四个工具提案，App 和人走同一个写入口，所以「谁负责这个节点」和「这个节点上有哪几条进展」都在图上而不在某一次 Run 里。**已经开工的不换负责人**——它已经在干了，副作用也已经在外面，事后写上另一个名字等于说这活是那个人干的。进展和状态是**同一次改动**，状态挪不动就连那句话一起不留。
+- `core/taskboard.ts` — 任务图。**整张成功或整张为零**：环、悬空依赖、超预算、缺失败策略，一个节点都不写、版本号不变；重复列的依赖只算一条（进图、加节点、改依赖都去重）。失败策略**进图时冻住**。改节点要带当前版本，**后写赢会静默丢掉一次转换**。终态图拒绝新的改图；依赖没满足不得调度；`block-for-human` 不连带——它既没成功也没失败。**这块板是共用的**：模型经闭集那四个工具提案，App 和人走同一个写入口，所以「谁负责这个节点」和「这个节点上有哪几条进展」都在图上而不在某一次 Run 里。**有人在干的不换负责人**——它已经在干了，副作用也已经在外面，事后写上另一个名字等于说这活是那个人干的（那种换手走 `handOver`，进展里留下谁交给谁）；卡住等人（`blocked`）、被取消（`cancelled`）的没有人在干，可以改派、换依赖（换依赖回到「还没开工」重新算），也可以和失败的一样 `retry`，都换代。进展和状态是**同一次改动**，状态挪不动就连那句话一起不留。一条说明（进展、交接、重试）可以是空串，超过 `maxReportChars` 截断、以 `…` 收尾，不整条拒。
+- `core/schedule.ts` — `driveBoard`：一个并发池，不是一批一批。在跑的不到 `maxInFlight` 个、又有可开工的就补一个，一个慢节点不挡住别的；派出前读最新的图并带版本，撞上冲突就重读再挑；记结果只认派出的那一轮（同一代、还在 `running`、派出之后状态没动过），写是节点级的条件写（核的那一刻的版本加派出那一代）——那一跑自己已经把节点报成别的状态、节点被转去核对、换了代、或同一代里已经起了新的一轮，哪怕那次写还没落盘，图上的就是结论，迟到的结果不写回（列在 `discarded`）。叫停、撞上派出上限后不再派新的，已经派出去的跑完记回图上再返回。
 - `core/heartbeat.ts` — 运行中心跳（第 18 段）。**只保证进程还在**：Runtime 一关，心跳次数为零，表也停——它不能冒充后台队列。三个口都窄：活没活着由装配根答、「还有几笔结果未知」问同一条副作用链、定时器由环境给。一次迟到之后**下一次从这一刻起再隔一个节奏**，不在旧点上加（那样会看不出来地把欠的补完）。
 - `core/queue.ts` — 本机后台队列（第 18 段）。**跨重启还在**，所以它落盘、用墙钟（单调钟一重启就从头，「今晚三点」会变成「开机三小时后」）。**能不能说「关窗口仍在跑」问的是握手回执里的 `detached`**，不是这一册猜的。一条任务只跑一次；只有明确失败才有限次重试（指数退避，默认 1s → 4s → 16s …、封顶 15 分钟；自建队列经 `QueueDeps.retry` 换，Runtime 自带的那条用默认），结果未知的永远不自动再派；上一个进程死在半路的那一条读回来是待对账。同一轮到点的并发执行，一条等外部条件的不堵后面的；定时器跨过 24.85 天时分段挂接（`armBoundedTimeout`），不提前触发。
 - `core/subagent.ts` — 求交、上限、回报。**有效权限 = 父亲 ∩ 请求 ∩ Host ∩ 策略，只收窄**；多要的部分直接不给而不是报错（子任务本来就不知道父亲有什么）；**空名单的意思是「什么都不要」，不是「都给我」**——写成「为空就继承父亲」正好是泄漏；深度与并发超限稳定失败；回报只有摘要和引用，超长就是把全文搬回来，拒。**终态 ≠ 做对了 ≠ Goal 已满足**，三件事分开。
@@ -61,12 +62,12 @@ App 自己的等待可以了结它挂着的步骤（`afterwards: "end-step"`）�
 - 依赖是 DAG，dag-reduce 算出谁能跑。失败策略：连带失败、连带取消、或堵住依赖者。
 - plan-ingest 把某次 run/turn 的计划图灌进板，带哈希和幂等，避免同一份计划灌两次。
 - 节点有执行代次 `generation` 与有界的 `attempts`（P2b）：代次只在权威换手时加（交接 / 改派 / 取消 / 重试），来自执行的改图带 `scope: { node, generation }`，对不上报 `TASKBOARD_STALE_GENERATION`；`attemptOf(run)` 从 Run 找回节点与尝试；`waiting` / `needs-reconciliation` 两个新状态；明确失败的节点可 `retry`。
-- 一跑可以绑在一个节点上（P2c，`startAgentRun({ collaboration })`）：开跑前核节点与负责人，开尝试、Run 绑上、终态收场由 `composition/core/agent-run-collaboration.ts` 编排，板只提供 `beginAttempt` / `bindAttempt` / `settleAttempt` / `assertScope`；绑定的跑每次改图都带它那一代（`RunBinding`）。
+- 一跑可以绑在一个节点上（P2c，`startAgentRun({ collaboration })`）：开跑前核节点与负责人，开尝试、Run 绑上、终态收场由 `core/run-collaboration.ts` 编排，板只提供 `beginAttempt` / `bindAttempt` / `settleAttempt` / `assertScope`；绑定的跑每次改图都带它那一代（`RunBinding`）。`collaboration` 只取 `board` 与 `node`，别的键不看。没定负责人的节点，开尝试那一次写入就认领给开跑的会话（`beginAttempt({ claim: true })`：换代、进展里留一条交接）；开尝试前在同一个同步段里再核一遍负责人并按当时的代次写，准入之后被改派给别人就零写入、零绑定；绑 Run 与把节点带到 `running` 是同一次写入（`bindAttempt({ start: true })`）。后台子代理多于等待条件上限时，已经结束却还没告诉这一跑的排在前面挂上。
 - 没绑的跑里 `dispatch-subagent` 与 `board-plan` / `board-revise` / `board-report` 不进名单、直调报 `TASKBOARD_NOT_BOUND`（P2d）；派子任务给孩子一个步骤（`node` 点名，或在自己的步骤底下新建），孩子绑它，没做完的在孩子结束时回到父亲。
 - 派出是有序的四步（P2e）：意图（孩子的步骤 + `dispatching` 的尝试）先上板，再问 App 协作口 `admitDispatch`，再起孩子的 Run（同一个开始键，接过那次尝试），Run 绑上去之后才有首个请求；App 拒绝（或抛错、答复不合规矩）就把步骤原样退回、尝试记 `refused`、零派出。
 - 重启后（P2f）板上没收场的尝试对账：被截断的 Run → 尝试与节点进 `needs-reconciliation` 等人裁定；Run 其实已结束 → `settled`；绑定之前就断了的 `dispatching` → `refused` 并把孩子的步骤交还派出方；读不清就不动、留一条痕。只关账，不替节点定成败。
 - 同一作用域里的会话之间默认互通（113-7 `OM-O06`）：作用域按结构说——同一棵会话树（`sameSessionTree`：同一个顶层会话和它底下的全部子任务，以及这棵树里的模型经 `session-create` / `session-fork` 建出来的会话，113-7 R5），或同在一张任务图上持有步骤（不要求相邻）；交接只认后者。投递箱的 `admitScope` 对 agents 受众的 request / notice / reply / handoff（App 与模型两条路）都核这一条，不在作用域里 `DELIVERY_SCOPE_REFUSED`、零入队。信在任务图上的位置是可选的追踪标签。`session-send` / `session-inject` 仍要求绑定，位置从绑定和收件会话派生（收件会话持有几步就取最近活跃的那一步；一步都没有时只有同一棵会话树里的会话收得到、不带位置）；带了位置的信由投递箱的 `admitScope` 核它说得准（板与步骤在、收件人是那一步的负责人、回信反向、撤回同向），不准就 `DELIVERY_SCOPE_REFUSED`、零入队；交接必须点名自己的未完成步骤。 模型的 `session-archive` / `session-fork` 点名的那条会话也过同一个判据（`modelReaches`：同一棵会话树或同在一张图上持有步骤，113-7 R5，C-11）：够不着就 `DELIVERY_SCOPE_REFUSED`，在打开那条会话之前拒，不归档、不分叉；`session-wait` 只读得到自己是一端、或有一端够得着的信。这一跑或被分叉那条会话所在的树停着写（有开着的未知写）时，`session-fork` 按新派出算，报 `EFFECT_PAUSED_FOR_RECONCILE`、不分叉。App 直接调的入口不受此限。
-- 节点的 `origins` 与进展的 `inputs`（P2a，[统一协作合同](../../../../docs/slices/taskboard-collaboration.md)）：只指向输入（`InputRef`，归 Session），各最多 `MAX_BOARD_INPUT_REFS`（8）条，修订时累计、重复的不占数，超出整次拒绝、不截断；不存输入的状态。
+- 节点的 `origins` 与进展的 `inputs`（P2a，[统一协作合同](../../../../docs/slices/taskboard-collaboration.md)）：只指向输入（`InputRef`，归 Session），各最多 `config.orchestration.board.maxInputRefs` 条（默认 `MAX_BOARD_INPUT_REFS`，8），修订时累计、重复的不占数，超出整次拒绝、不截断；不存输入的状态。
 
 **后台调度**
 - missed-run-policy：skip / run_latest / catch_up_bounded。

@@ -12,6 +12,7 @@ import {
   type RunBinding,
 } from "../src/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
+import { armBackgroundWake, checkCollaboration, createTaskBoardStore, openCollaborationAttempt } from "../src/orchestration/core/index.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
@@ -101,7 +102,7 @@ async function untilSettled(runtime: Runtime, board: ReturnType<Runtime["boards"
 }
 
 describe("COLLAB-01 开跑前核对：核不过这一次起不来，不出网、不动图、不消耗开始键", () => {
-  it("形状不对、板或节点不在、节点已结束或还没就绪、负责人不是这个会话，各自报各自的码", async () => {
+  it("形状不对、板或节点不在、节点已结束或还没就绪、负责人是别人，各自报各自的码", async () => {
     const { runtime, probe, start } = await harness([say("unused")]);
     try {
       const session = await runtime.sessions.create();
@@ -121,7 +122,6 @@ describe("COLLAB-01 开跑前核对：核不过这一次起不来，不出网、
         expect(error.code, JSON.stringify(collaboration)).toBe(code);
       };
       await refuse({ board: id }, "AGENT_START_INVALID");
-      await refuse({ board: id, node: "mine", generation: 1 }, "AGENT_START_INVALID");
       await refuse({ board: "", node: "mine" }, "AGENT_START_INVALID");
       await refuse("mine", "AGENT_START_INVALID");
       await refuse(["mine"], "AGENT_START_INVALID");
@@ -130,7 +130,6 @@ describe("COLLAB-01 开跑前核对：核不过这一次起不来，不出网、
       await refuse({ board: id, node: "done" }, "TASKBOARD_CONFLICT");
       await refuse({ board: id, node: "later" }, "TASKBOARD_CONFLICT");
       await refuse({ board: id, node: "theirs" }, "TASKBOARD_NOT_ASSIGNED");
-      await refuse({ board: id, node: "open" }, "TASKBOARD_NOT_ASSIGNED");
 
       held = runtime.boards.get(board.ref);
       expect(held.nodes.every((node) => node.attempts.length === 0)).toBe(true);
@@ -138,6 +137,50 @@ describe("COLLAB-01 开跑前核对：核不过这一次起不来，不出网、
       // 一个都没消耗开始键：同一个键随后带着对的绑定照常起得来。
       const ok = await start(session, "k-check", { board: id, node: "mine" });
       expect((await finished(ok.run)).at(-1)?.type).toBe("completed");
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+});
+
+describe("COLLAB-01b 没定负责人的节点：开跑一步认领", () => {
+  it("开跑时节点还没定负责人：同一次写入认领给这个会话（代次加一、进展留一条交接），尝试开在新的一代；多余的键不看", async () => {
+    const { runtime, probe, start } = await harness([say("done")]);
+    try {
+      const session = await runtime.sessions.create();
+      const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [{ id: "open", title: "nobody's", ...NODE }] });
+      const seen: string[] = [];
+      runtime.boards.subscribe((event) => { if (event.board === board.ref.id) seen.push(event.type); });
+      // 代次不是 App 给的：带了也不用，不拒。
+      const { run } = await start(session, "k-claim", { board: board.ref.id, node: "open", generation: 9, extra: true });
+      expect((await finished(run)).at(-1)?.type).toBe("completed");
+      await untilSettled(runtime, board.ref);
+      const node = runtime.boards.get(board.ref).nodes[0]!;
+      expect(node).toMatchObject({ state: "running", generation: 2, assignee: { kind: "session", id: session.ref.id } });
+      expect(node.attempts).toHaveLength(1);
+      expect(node.attempts[0]).toMatchObject({ generation: 2, state: "settled", run: { id: run.ref.id } });
+      expect(node.reports).toHaveLength(1);
+      expect(node.reports[0]?.handover).toEqual({ from: undefined, to: session.ref });
+      // 认领与开尝试是一次写入；绑 Run 与带到 running 是一次写入。
+      expect(seen.slice(0, 4)).toEqual(["handed-over", "attempt", "attempt", "node-state"]);
+      expect((probe.bodies ?? []).length).toBe(1);
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it("别的会话已经认领了：这一跑起不来（TASKBOARD_NOT_ASSIGNED），不出网，图不动", async () => {
+    const { runtime, probe, start } = await harness([say("unused")]);
+    try {
+      const first = await runtime.sessions.create();
+      const second = await runtime.sessions.create();
+      const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [{ id: "open", title: "nobody's", ...NODE }] });
+      const claimed = await runtime.boards.beginAttempt({ ref: board.ref, nodeId: "open", attempt: { session: first.ref, requestKey: "first" }, atMs: 1, claim: true });
+      expect(claimed.nodes[0]?.assignee).toEqual(first.ref);
+      const error = await failure(() => start(second, "k-late", { board: board.ref.id, node: "open" }));
+      expect(error.code).toBe("TASKBOARD_NOT_ASSIGNED");
+      expect(runtime.boards.get(board.ref)).toEqual(claimed);
+      expect(probe.bodies ?? []).toEqual([]);
     } finally {
       await runtime.shutdown();
     }
@@ -1211,5 +1254,73 @@ describe("COLLAB-16 模型归档 / 分叉的会话也要在同一作用域里（
     } finally {
       await h.runtime.shutdown();
     }
+  });
+});
+
+describe("COLLAB-wake 父步骤等后台子代理：超过条件上限时已结束未告知的先挂上（OM-O12）", () => {
+  it("8 个还在跑、第 9 个已经结束却没告诉这一跑：第 9 个排在前面，不被上限挤掉", async () => {
+    let n = 0;
+    const boards = createTaskBoardStore(() => `w${String(++n)}`);
+    const parentSession = mintRef("session", "parent");
+    const parentRun = mintRef("run", "parent-run");
+    const ids = Array.from({ length: 9 }, (_, at) => `c${String(at)}`);
+    let board = await boards.admit({ standing: { keepFinished: 5 }, nodes: [
+      { id: "step", title: "step", ...NODE, assignee: parentSession },
+      ...ids.map((id) => ({ id, title: id, ...NODE, parent: "step" })),
+    ] });
+    board = await boards.beginAttempt({ ref: board.ref, nodeId: "step", attempt: { session: parentSession, run: parentRun, requestKey: "p" }, atMs: 1 });
+    board = await boards.transition({ ref: board.ref, nodeId: "step", to: "running" });
+    for (const id of ids) {
+      board = await boards.beginAttempt({ ref: board.ref, nodeId: id, attempt: { session: mintRef("session", `s-${id}`), run: mintRef("run", `r-${id}`), requestKey: id }, atMs: 1 });
+      board = await boards.transition({ ref: board.ref, nodeId: id, to: "running" });
+    }
+    const children = ids.map((id, at) => ({
+      ref: mintRef("subagent", `sub-${id}`), run: mintRef("run", `r-${id}`), parentRun, parentSession, character: undefined,
+      state: at < 8 ? "running" : "completed",
+    }));
+    let armed: { arrangement: { on: readonly { node: string }[] } } | undefined;
+    const waits = { list: () => [], arm: async (input: typeof armed) => { armed = input; } };
+    await armBackgroundWake({
+      boards, waits: waits as never, subagents: { list: () => children as never }, session: parentSession, run: parentRun,
+      binding: { board: board.ref.id, node: "step", generation: 1 }, nowMs: 10, reminded: new Set(),
+      limits: { maxDeadlineMs: 1_000, maxConditions: 8, maxReasonChars: 2_000, autoContinue: true },
+    });
+    const on = armed?.arrangement.on.map((one) => one.node) ?? [];
+    expect(on).toHaveLength(8);
+    expect(on[0]).toBe("c8");
+  });
+});
+
+describe("COLLAB-01c 准入之后、开尝试之前改派给别的角色：拒，零绑定（C-11）", () => {
+  const setup = async () => {
+    let n = 0;
+    const boards = createTaskBoardStore(() => `m${String(++n)}`);
+    const session = mintRef("session", "s-me");
+    const mine = mintRef("character", "c-me");
+    const board = await boards.admit({ standing: { keepFinished: 5 }, nodes: [{ id: "step", title: "step", ...NODE, assignee: mine }] });
+    const who = { session, character: mine };
+    const collaboration = { board: board.ref.id, node: "step" };
+    checkCollaboration(boards, collaboration, who);
+    return { boards, board, who, collaboration };
+  };
+
+  it("改派已经落下：开尝试时再核负责人，TASKBOARD_NOT_ASSIGNED，节点不转 running、没有尝试", async () => {
+    const { boards, board, who, collaboration } = await setup();
+    await boards.reassign({ ref: board.ref, expectedVersion: board.version, nodeId: "step", assignee: mintRef("character", "c-other") });
+    const error = await failure(() => openCollaborationAttempt(boards, collaboration, who, "k-1", 1));
+    expect(error.code).toBe("TASKBOARD_NOT_ASSIGNED");
+    const node = boards.get(board.ref).nodes[0]!;
+    expect(node).toMatchObject({ state: "ready", attempts: [] });
+    expect(boards.attemptOf(mintRef("run", "r-1"))).toBeUndefined();
+  });
+
+  it("改派排在开尝试的写前面、还没落下：写入时按代次核，TASKBOARD_STALE_GENERATION，零写入", async () => {
+    const { boards, board, who, collaboration } = await setup();
+    const reassigned = boards.reassign({ ref: board.ref, expectedVersion: board.version, nodeId: "step", assignee: mintRef("character", "c-other") });
+    const error = await failure(() => openCollaborationAttempt(boards, collaboration, who, "k-2", 1));
+    expect(error.code).toBe("TASKBOARD_STALE_GENERATION");
+    const after = await reassigned;
+    expect(boards.get(board.ref)).toEqual(after);
+    expect(after.nodes[0]).toMatchObject({ state: "ready", attempts: [], generation: 2, assignee: { kind: "character", id: "c-other" } });
   });
 });

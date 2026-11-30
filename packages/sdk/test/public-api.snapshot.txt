@@ -10256,6 +10256,7 @@ export interface ScheduleRun {
     readonly board: TaskBoard;
     readonly dispatched: number;
     readonly stoppedBecause: "settled" | "budget" | "cancelled";
+    readonly discarded?: readonly string[];
 }
 
 orchestration/core/subagent-input.d.ts :: SubagentAuthority
@@ -10650,6 +10651,7 @@ export interface BoardLimits {
     readonly maxReportsPerNode: number;
     readonly maxReportChars: number;
     readonly maxAttemptsPerNode: number;
+    readonly maxInputRefs?: number;
 }
 
 orchestration/core/taskboard-contract.d.ts :: BoardProposal
@@ -10843,6 +10845,7 @@ export interface TaskBoardStore {
         readonly expectedVersion: number;
         readonly node: NodeProposal;
         readonly scope?: BoardScope;
+        readonly limits?: BoardLimits;
     }): Promise<TaskBoard>;
     rewire(input: {
         readonly ref: ExactRef<"task-board">;
@@ -10851,6 +10854,7 @@ export interface TaskBoardStore {
         readonly dependsOn: readonly string[];
         readonly origins?: readonly InputRef[];
         readonly scope?: BoardScope;
+        readonly limits?: BoardLimits;
     }): Promise<TaskBoard>;
     reassign(input: {
         readonly ref: ExactRef<"task-board">;
@@ -10859,6 +10863,7 @@ export interface TaskBoardStore {
         readonly assignee: BoardAssignee | undefined;
         readonly origins?: readonly InputRef[];
         readonly scope?: BoardScope;
+        readonly limits?: BoardLimits;
     }): Promise<TaskBoard>;
     handOver(input: {
         readonly ref: ExactRef<"task-board">;
@@ -10908,6 +10913,7 @@ export interface TaskBoardStore {
         };
         readonly atMs: number;
         readonly limits?: BoardLimits;
+        readonly claim?: true;
     }): Promise<TaskBoard>;
     bindAttempt(input: {
         readonly ref: ExactRef<"task-board">;
@@ -10915,6 +10921,7 @@ export interface TaskBoardStore {
         readonly nodeId: string;
         readonly attemptId: string;
         readonly run: ExactRef<"run">;
+        readonly start?: true;
     }): Promise<TaskBoard>;
     settleAttempt(input: {
         readonly ref: ExactRef<"task-board">;
@@ -11032,7 +11039,7 @@ orchestration/core/taskboard-contract.d.ts :: WaitSettlement
 export type WaitSettlement = "satisfied" | "failed" | "expired" | "cancelled" | "needs-reconciliation" | "result-first" | "continued";
 
 orchestration/core/taskboard.d.ts :: createTaskBoardStore
-export declare function createTaskBoardStore(newId: () => string, store?: BoardRowStore): TaskBoardStore;
+export declare function createTaskBoardStore(newId: () => string, store?: BoardRowStore, limits?: Partial<BoardLimits>): TaskBoardStore;
 
 orchestration/core/waits.d.ts :: CheckLane
 export interface CheckLane {
