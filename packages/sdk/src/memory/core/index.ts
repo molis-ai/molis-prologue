@@ -59,6 +59,7 @@ export type { MemorySourceRef, MemorySourceIdentity, MemorySourceSnapshot, Memor
 export { createMemoryAccess, createLocalMemoryAuthority, isLocalMemoryAuthority, freezeMemoryFacts, LOCAL_MEMORY_CONSUMER, type MemoryAccess, type MemoryCallerContext, type MemoryAuthority,
   type MemoryAuthorizationRequest, type MemoryAuthorizationDecision, type MemoryAuthorizationScope, type MemoryRequestOrigin, type MemoryAccessTarget, type MemorySessionState } from "./access.js";
 export * from "./policy.js";
+export type { MemoryReadRestriction } from "./read-restrictions.js";
 export { type MemoryManagementFilter, type MemoryPageQuery, type MemoryPage, type MemoryScanCost,
   type MemoryBatchMutation, type MemoryBatchItem, type MemoryPreviewInput, type MemoryBatchPreview,
   type MemoryBatchItemResult, type MemoryBatchResult } from "./management.js";

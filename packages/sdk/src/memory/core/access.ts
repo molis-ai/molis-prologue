@@ -6,6 +6,7 @@ import type { CompiledMemoryPolicy, MemoryClassification, MemoryOperation, Memor
 import { DEFAULT_MEMORY_POLICY_LIMITS, policyActionOf } from "./policy.js";
 import type { MemoryRecallFilter } from "./memory-recall.js";
 import type { MemorySessionPurgeSelection } from "./purge-selection.js";
+import { checkReadRestrictions, freezeReadRestrictions, type MemoryReadRestriction } from "./read-restrictions.js";
 
 /** Runtime binds these facts; query and model arguments cannot replace them. */
 export interface MemoryCallerContext {
@@ -133,6 +134,12 @@ export interface MemoryAuthorizationDecision {
    * and commit of the operation, so a revoke stops it with zero writes.
    */
   readonly revoked?: AbortSignal;
+  /**
+   * Optional, narrowing only: the App's current read preferences for this one operation (for example a class read
+   * only when named, or never). The SDK applies them to each entry on top of its own policy matrix and never lets
+   * them allow more. Malformed restrictions refuse the operation.
+   */
+  readonly restrictions?: readonly MemoryReadRestriction[];
 }
 /** The App's memory permission port: one callback. The App's unified permission service can sit behind it. */
 export interface MemoryAuthority {
@@ -174,6 +181,8 @@ export interface MemoryGrant {
   readonly scopes: readonly MemoryAuthorizationScope[];
   readonly refs?: ReadonlySet<string>;
   readonly purgeSelection?: MemorySessionPurgeSelection;
+  /** The decision's read restrictions, frozen for this operation. */
+  readonly restrictions?: readonly MemoryReadRestriction[];
   /** Synchronous: MEMORY_SCOPE_DENIED once the App revoked the decision. */
   readonly assertCurrent: () => void;
 }
@@ -359,6 +368,13 @@ function coverGrant(grant: MemoryGrant, requests: readonly MemoryAccessRequest[]
   }
 }
 
+/** The App's restrictions for this operation narrow each read further; a write is not a read and is not narrowed. */
+function restrictRead(grant: MemoryGrant, request: MemoryAccessRequest): void {
+  if (request.action !== "read" && request.action !== "manage-read") return;
+  checkReadRestrictions(grant.restrictions, { action: request.action, named: grant.refs?.has(request.target.ref.id) === true,
+    ...(request.readMode === undefined ? {} : { readMode: request.readMode }) }, request.target);
+}
+
 /** The operation's scopes and refs, in first-seen order. */
 function operationOf(operation: MemoryOperation, requests: readonly MemoryAccessRequest[]): MemoryOperationRequest {
   const scopes: MemoryAuthorizationScope[] = [], refs = new Map<string, ExactRef<"memory"> | ExactRef<"memory-candidate">>();
@@ -439,12 +455,14 @@ export function createMemoryAccess(input: {
       scopes, ...(refs === undefined ? {} : { refs }), ...(request.purgeSelection === undefined ? {} : { purgeSelection: request.purgeSelection }) };
     const decision = await authority!.authorize(Object.freeze(question));
     if (decision?.allowed !== true) denied();
+    const restrictions = freezeReadRestrictions(decision.restrictions);
     const revoked = decision.revoked;
     const assertCurrent = (): void => { if (revoked?.aborted === true) denied(); };
     assertCurrent();
     return Object.freeze({ operation: request.operation, scopes,
       ...(refs === undefined ? {} : { refs: new Set(refs.map((ref) => ref.id)) }),
-      ...(request.purgeSelection === undefined ? {} : { purgeSelection: request.purgeSelection }), assertCurrent });
+      ...(request.purgeSelection === undefined ? {} : { purgeSelection: request.purgeSelection }),
+      ...(restrictions === undefined ? {} : { restrictions }), assertCurrent });
   };
   /** One App call per distinct operation in the batch (almost always exactly one); none for an empty batch. */
   const grantsFor = async (requests: readonly MemoryAccessRequest[]): Promise<readonly MemoryGrant[]> => {
@@ -467,7 +485,7 @@ export function createMemoryAccess(input: {
     }
     for (const [at, request] of requests.entries()) checkLifecycleAt(context!, request, request.target, policies[at], committed, now, retiring, deactivating, renewing);
   };
-  /** SDK rules first, then the one App decision (held or asked once), then lifetimes at one clock instant. */
+  /** SDK rules first, then the one App decision (held or asked once) and its read restrictions, then lifetimes at one clock instant. */
   const checkMany = async (requests: readonly MemoryAccessRequest[], options: { readonly committed?: boolean; readonly candidateExpiry?: number;
     readonly retiring?: boolean; readonly deactivating?: boolean; readonly renewing?: boolean; readonly grant?: MemoryGrant } = {}) => {
     assertAvailable();
@@ -480,6 +498,7 @@ export function createMemoryAccess(input: {
     let grants: readonly MemoryGrant[];
     if (options.grant !== undefined) { coverGrant(options.grant, requests); grants = [options.grant]; }
     else grants = await grantsFor(requests);
+    for (const request of requests) for (const grant of grants) restrictRead(grant, request);
     await checkLifecycles(requests, policies, committed, options.candidateExpiry, retiring, deactivating, renewing);
     const current = (): void => { for (const grant of grants) grant.assertCurrent(); assertSessions(); };
     current();
@@ -550,6 +569,7 @@ export function createMemoryAccess(input: {
         try {
           coverGrant(grant, [request]);
           const policy = perRow(() => localMemoryPolicy(input.policy, context!, request, readPolicies));
+          restrictRead(grant, request);
           const proof = captureSessionProofs([request], input.captureSession);
           proof();
           if (request.action !== "delete") await checkSessionStates([request]);

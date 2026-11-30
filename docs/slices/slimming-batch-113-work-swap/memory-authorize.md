@@ -22,14 +22,27 @@
 7. **已完成的 Session 删除用另一个子 `operationId` 重试**，答 `already-absent`（App 看不到子 `operationId`）。
 8. **读一次。** 返回前不再重读盘去发现别的进程刚做的修改，以读出那一刻为准；同进程的并发修改仍由内存规范缓存拦下（`STORAGE_CONFLICT` / `MEMORY_NOT_ACCEPTED`）。
 9. **坏行单条跳过。** 整范围读取（list、page、recall 扫描、hydrate、候选 hydrate）遇到读不了或形状坏的单行跳过、不改写，也不用该行的旧缓存正文顶替；点名读取同一行仍报错。不再逐行重算业务 key 摘要、候选创建 ID，也不再逐行校验 meta / lastOperation / 创建意图；修订历史在 `history` / `restore` 时才校验。历史上 `sessionRef` 不规范的行按 Session id 匹配。
+10. **App 的决定可以带只收窄的读限制 `restrictions`。** 用户在 App 里随时改的记忆偏好（某类「只在点名时读」或「不读」、某来源不读）由 App 在当次 `authorize` 的回答里带上，SDK 逐条施加在自己的策略矩阵之上，只作用于这一次操作。范围读跳过被限制的条目，点名读被限制的条目报 `MEMORY_SCOPE_DENIED`；不带 `restrictions` 时行为与以前相同。
 
 ## C. 新增
 
 - `createLocalMemoryAuthority(defaultContext?)`：可选的单用户本机授权。显式传 `memoryAuthority: createLocalMemoryAuthority()` 才生效；不给 `config.memory.taxonomy` 时只在这时套用 `DEFAULT_MEMORY_TAXONOMY`（默认配方读 explicit + task），调用上下文默认 `{ consumer: LOCAL_MEMORY_CONSUMER, currentScene: 分类默认场景, purpose: "management" }`。
 - `LOCAL_MEMORY_CONSUMER`、`DEFAULT_MEMORY_TAXONOMY`。
 - 类型 `MemoryAuthorizationDecision`、`MemoryAuthorizationScope`、`MemoryRequestOrigin`。
+- `MemoryAuthorizationDecision.restrictions?: readonly MemoryReadRestriction[]` 与类型 `MemoryReadRestriction`：
+
+  ```ts
+  interface MemoryReadRestriction extends MemoryClassFilter { // scenes? / kinds? / lifecycles? / extra?
+    readonly sources?: readonly string[]; // MemoryMeta.source
+    readonly read: "none" | "explicit";   // 不读 / 只在点名时读
+  }
+  ```
+
+  只收窄：取「不带限制」与 SDK 自己策略矩阵两者更严的一边，给不出矩阵没给的读法；未知键丢掉（只会圈住更多条目）；形状坏按拒绝处理（这次操作 `MEMORY_SCOPE_DENIED`）。只作用于读（`read` / `manage-read`）。模型来源的批准、正式写入、删除与管理读仍在问 App 之前被拒（底线 #5），与限制无关。
 
 ## D. 注意事项
 
 - `revoked` 只认 `AbortSignal`；返回别的值会被忽略。
 - Work 的统一权限服务挂在 `authorize` 后面时，按 `(scopes, operation, origin, purgeSelection)` 映射能力；SDK 不依赖 Work 的名字。
+- **范围读被拒现在抛 `MEMORY_SCOPE_DENIED`**（见 B2）。调用方必须把它当作「没能读」，绝不能当作「没有记忆」：捕获后不要按空列表继续、不要据此新建一条「补上」的记忆，也不要告诉用户「没有相关偏好」。
+- 用户的记忆偏好（某类只在点名时读 / 不读、某插件能读哪几类）放进当次回答的 `restrictions`，按 `request.context`（`consumer`、`facts.plugins` 等）与 `operation` 挑出该给的那几条；类别用 Work 在 `config.memory.taxonomy` 里登记的 id。
