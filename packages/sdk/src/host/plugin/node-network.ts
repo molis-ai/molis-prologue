@@ -233,8 +233,9 @@ async function assertTargetResolves(
   try {
     addresses = await resolveHost(bare);
   } catch {
+    // 解析失败不是地址闸的拒绝：DNS 一时不通时可以再试、可以换备选（`NETWORK_RESOLVE_FAILED`）。
     throw createPrologueError(
-      "NETWORK_TARGET_DENIED",
+      "NETWORK_RESOLVE_FAILED",
       "That host could not be resolved; nothing was sent.",
     );
   }

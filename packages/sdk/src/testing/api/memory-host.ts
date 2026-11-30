@@ -452,8 +452,10 @@ export function createMemoryHost(
       commandCount += 1;
       if (input.imageDownloadOf || input.method === "GET") throw createPrologueError("HOST_CAPABILITY_MISSING", "Memory Host image download requires a real Node Host test.");
       // 不带钥匙只许打 App 放行的回环，或 App 点了名的主机（和 Node Host 同一条）。
+      const endpointHost = URL.canParse(input.endpoint) ? new URL(input.endpoint).hostname : undefined;
+      if (endpointHost === undefined) throw createPrologueError("NETWORK_TARGET_DENIED", "The request target was not a usable URL.");
       const localNoAuth = input.authScheme === "none" && input.credentialRef === undefined
-        && ((allowance.loopback === true && isLoopbackHost(new URL(input.endpoint).hostname)) || isNamedHost(input.endpoint, privateHosts));
+        && ((allowance.loopback === true && isLoopbackHost(endpointHost)) || isNamedHost(input.endpoint, privateHosts));
       if (!isChannelAllowed(allowance, input.channel)) {
         throw createPrologueError(
           "NETWORK_CHANNEL_DENIED",

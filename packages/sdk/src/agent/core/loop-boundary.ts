@@ -11,10 +11,15 @@ import { openingToHistory, steerRecord, type AgentHistoryRecord } from "./compac
 import type { AgentLoopInput } from "./loop-contract.js";
 import type { RepeatWatch } from "./repeat-notice.js";
 
-/** 一个地址的来源（协议 + 主机 + 端口，规范写法）。认不出来就是 `undefined`，不和任何来源相等。 */
+/**
+ * 一个地址的来源（协议 + 主机 + 端口，规范写法；默认端口省略，`https://a:443` 与 `https://a` 相同）。认不出来，或协议
+ * 没有来源（非 http(s) 的 URL 来源是字符串 `"null"`）就是 `undefined`，不和任何来源相等。`localhost` 与 `127.0.0.1`
+ * 是两个不同的来源。
+ */
 function originOf(endpoint: string): string | undefined {
   try {
-    return new URL(endpoint).origin;
+    const origin = new URL(endpoint).origin;
+    return origin === "null" ? undefined : origin;
   } catch {
     return undefined;
   }

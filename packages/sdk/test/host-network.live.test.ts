@@ -270,7 +270,8 @@ describe("真实 Node Host 的出网闸", () => {
         authScheme: "x-api-key",
       }),
     );
-    expect(error.code).toBe("NETWORK_TARGET_DENIED");
+    // 解析失败有自己的码（可以再试），不和地址闸按策略的拒绝混在一起（113-7 R4-01）。
+    expect(error.code).toBe("NETWORK_RESOLVE_FAILED");
     expect(error.safeMessage).toMatch(/resolved/i);
   });
 

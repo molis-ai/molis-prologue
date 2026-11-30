@@ -1251,9 +1251,12 @@ fn web_channel_execute_resolving_to_loopback_is_refused_even_with_loopback_allow
     )
     .expect("a DNS name passes the prepare-time gate");
     let id = handle["id"].as_str().expect("id").to_string();
-    assert_eq!(
-        execute_network(&window, &id, false).unwrap_err()["code"],
-        "NETWORK_TARGET_DENIED"
+    let refused = execute_network(&window, &id, false).unwrap_err();
+    // 地址闸按策略拒（解析出来是回环），不是解析失败（`NETWORK_RESOLVE_FAILED`）。
+    assert_eq!(refused["code"], "NETWORK_TARGET_DENIED", "{refused}");
+    assert!(
+        refused.to_string().contains("Loopback egress is off"),
+        "{refused}"
     );
     let inspected = invoke(
         &window,

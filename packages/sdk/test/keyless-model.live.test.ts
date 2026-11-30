@@ -41,10 +41,12 @@ async function localModel(refuse: readonly string[] = []): Promise<{ port: numbe
   return { port: (server.address() as { port: number }).port, seen, models };
 }
 
-async function runtimeWith(over: Partial<CreateRuntimeInput>, allowedPrivateHosts: readonly string[] = []) {
+async function runtimeWith(over: Partial<CreateRuntimeInput>, allowedPrivateHosts: readonly string[] = [],
+  resolveHost?: (hostname: string) => Promise<readonly string[]>) {
   const storageRoot = mkdtempSync(join(tmpdir(), "keyless-"));
   dirs.push(storageRoot);
-  return createRuntime({ app: APP, host: createNodeHost({ storageRoot, network: { allowedPrivateHosts } }), preset: "local-agent", ...over });
+  return createRuntime({ app: APP, host: createNodeHost({ storageRoot, network: { allowedPrivateHosts }, ...(resolveHost === undefined ? {} : { resolveHost }) }),
+    preset: "local-agent", ...over });
 }
 
 function terminal(run: Run): Promise<ModelEvent> {
@@ -139,18 +141,20 @@ describe("不带钥匙的模型调用（Agent 跑、会话跑、探测）", () =
     const runtime = await runtimeWith({ network: { model: true }, defaults: { retry: { maxAttempts: 3, baseDelayMs: 1, maxDelayMs: 2 } } }, [`127.0.0.1:${primary.port}`]);
     try {
       const credentialRef = (await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-primary-only") } })).ref;
-      const { run } = await runtime.startAgentRun({ session: await runtime.sessions.create(),
+      const session = await runtime.sessions.create();
+      const { run } = await runtime.startAgentRun({ session,
         start: { ...start(`http://127.0.0.1:${primary.port}/v1/chat/completions`), model: "primary", credentialRef,
           fallback: [{ protocol: "openai-compatible", endpoint: `http://127.0.0.1:${other.port}/v1/chat/completions`, model: "backup" }] },
         agent: { toolNames: [] } });
-      const events: ModelEvent[] = [];
-      run.subscribe((event) => events.push(event));
       const ended = await terminal(run);
       expect(ended.type).toBe("failed");
       expect(ended.type === "failed" ? ended.error.safeMessage : "").toContain("this run's key is only sent to the endpoint it started with");
       expect(other.seen).toHaveLength(0);
-      // 那一次拒绝不会变：没有为它等待重试。
-      expect(events.filter((event) => event.type === "retry-waiting" && (event as { model?: string }).model === "backup")).toHaveLength(0);
+      // 按账看（不靠订阅时机）：主目标的 503 等过重试，那一次拒绝不会变、没有为它等待重试。
+      const ledger = await session.replay(run.ref);
+      const waits = ledger.filter((event) => event.type === "retry-waiting") as unknown as { model?: string }[];
+      expect(waits.some((one) => one.model === "primary")).toBe(true);
+      expect(waits.filter((one) => one.model === "backup")).toHaveLength(0);
     } finally {
       await runtime.shutdown();
     }
@@ -167,6 +171,29 @@ describe("不带钥匙的模型调用（Agent 跑、会话跑、探测）", () =
       expect((await terminal(run)).type).toBe("completed");
       expect(server.models).toEqual(["primary", "backup"]);
       expect(server.seen.every((headers) => headers.authorization === "Bearer sk-same-origin")).toBe(true);
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it("解析一时失败是可以再试的（NETWORK_RESOLVE_FAILED，照常等待重试）；地址闸的拒绝不会变，不重试", async () => {
+    let lookups = 0;
+    const runtime = await runtimeWith({ network: { model: true }, defaults: { retry: { maxAttempts: 3, baseDelayMs: 1, maxDelayMs: 2 } } }, [],
+      async () => { lookups += 1; throw new Error("temporary resolver failure"); });
+    try {
+      const credentialRef = (await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-dns") } })).ref;
+      const session = await runtime.sessions.create();
+      const flaky = await runtime.startAgentRun({ session, start: { ...start("https://model.example/v1/chat/completions"), credentialRef }, agent: { toolNames: [] } });
+      const flakyEnd = await terminal(flaky.run);
+      // 跑的终态照旧归成出网失败（`MODEL_NETWORK_FAILED`），原因写着解析不出来。
+      expect(flakyEnd.type === "failed" ? flakyEnd.error.safeMessage : "").toContain("could not be resolved");
+      expect(lookups).toBe(3);
+      expect((await session.replay(flaky.run.ref)).filter((event) => event.type === "retry-waiting")).toHaveLength(2);
+      const policySession = await runtime.sessions.create();
+      const policy = await runtime.startAgentRun({ session: policySession, start: { ...start("https://10.0.0.5/v1/chat/completions"), credentialRef }, agent: { toolNames: [] } });
+      const policyEnd = await terminal(policy.run);
+      expect(policyEnd.type === "failed" ? policyEnd.error.safeMessage : "").toContain("private or link-local");
+      expect((await policySession.replay(policy.run.ref)).filter((event) => event.type === "retry-waiting")).toHaveLength(0);
     } finally {
       await runtime.shutdown();
     }

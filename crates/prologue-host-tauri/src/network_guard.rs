@@ -158,7 +158,13 @@ pub async fn resolve_target(
         Host::Ipv6(ip) => vec![SocketAddr::new(ip.into(), port)],
         Host::Domain(host) => tokio::net::lookup_host((host, port))
             .await
-            .map_err(|_| denied("The request target could not be resolved."))?
+            // 解析失败不是地址闸的拒绝：可以再试、可以换备选（与 Node 侧同一个码）。
+            .map_err(|_| {
+                HostError::new(
+                    "NETWORK_RESOLVE_FAILED",
+                    "The request target could not be resolved.",
+                )
+            })?
             .collect(),
     };
     checked_addresses(addresses, allowance, target.url.scheme() == "http")

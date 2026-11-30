@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { keyFor } from "../src/agent/core/loop-boundary.js";
 import {
   createRuntime,
   isTerminalEventType,
@@ -151,6 +152,18 @@ describe("中途换模型：下一个模型边界起发往新目标", () => {
     await runtime.shutdown();
   }, 20_000);
 
+  it("换到另一个来源、没给钥匙：开始时那把不送过去（C-02），那个目标不收不带钥匙的调用，跑失败并说清原因，零准备", async () => {
+    const { runtime, probe, control, ended } = await pausedAfterFirstTool([READ_A, says("done")]);
+    await control.switchModel(B);
+    control.resume();
+    const end = await ended;
+    expect(end.type).toBe("failed");
+    expect(end.type === "failed" ? end.error.safeMessage : "").toContain("this run's key is only sent to the endpoint it started with");
+    // B 那一次在准备时就被拒：准备次数还是第一次那一次。
+    expect(probe.prepareCount).toBe(1);
+    await runtime.shutdown();
+  }, 20_000);
+
   it("边界之前换两次：后一次盖前一次，账上仍只有一条", async () => {
     const { runtime, probe, control, seen, ended, cred } = await pausedAfterFirstTool([READ_A, says("done")]);
     await control.switchModel({ ...B, model: "m2", credentialRef: cred.ref });
@@ -210,4 +223,26 @@ describe("中途换模型：下一个模型边界起发往新目标", () => {
     expect(seen.some((one) => one.type === "model-switched")).toBe(false);
     await runtime.shutdown();
   }, 20_000);
+});
+
+describe("钥匙按来源走（keyFor，C-02）", () => {
+  const key = { kind: "credential" as const, id: "k", revision: 1 };
+  const start = { endpoint: "https://api.example.com/v1/chat", credentialRef: key };
+  it("目标自己的钥匙优先；同一来源（默认端口写不写都一样）沿用开始那把；换路径、换模型名不影响", () => {
+    const own = { kind: "credential" as const, id: "own", revision: 1 };
+    expect(keyFor({ endpoint: "https://other.example/v1", credentialRef: own }, start)).toEqual({ credentialRef: own, withheld: false });
+    expect(keyFor({ endpoint: "https://api.example.com:443/v2/other" }, start)).toEqual({ credentialRef: key, withheld: false });
+    expect(keyFor({ endpoint: "https://API.example.com/v1/chat" }, start)).toEqual({ credentialRef: key, withheld: false });
+  });
+  it("来源不同（主机、端口、http 对 https、localhost 对 127.0.0.1）、地址不合法、没有来源的协议：都不送", () => {
+    for (const endpoint of ["https://other.example/v1/chat", "https://api.example.com:8443/v1/chat", "http://api.example.com/v1/chat", "not a url", "data:text/plain,hi"]) {
+      expect(keyFor({ endpoint }, start), endpoint).toEqual({ credentialRef: undefined, withheld: true });
+    }
+    const local = { endpoint: "http://localhost:11434/v1", credentialRef: key };
+    expect(keyFor({ endpoint: "http://127.0.0.1:11434/v1" }, local)).toEqual({ credentialRef: undefined, withheld: true });
+    // 开始时没给钥匙：没有可送的，不算「扣下」。
+    expect(keyFor({ endpoint: "https://other.example/v1" }, { endpoint: start.endpoint })).toEqual({ credentialRef: undefined, withheld: false });
+    // 开始地址自己不合法时也不送（没有可比的来源）。
+    expect(keyFor({ endpoint: "not a url" }, { endpoint: "not a url", credentialRef: key })).toEqual({ credentialRef: undefined, withheld: true });
+  });
 });

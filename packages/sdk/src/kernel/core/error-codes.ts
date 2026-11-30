@@ -36,6 +36,11 @@ export type PrologueErrorCode =
   | "MODEL_NETWORK_FAILED"
   | "NETWORK_TARGET_DENIED"
   | "NETWORK_CHANNEL_DENIED"
+  /**
+   * 目标主机名这一次没解析出来（DNS 一时不通，或没有这个名字）。**不是地址闸的拒绝**：一个字节都没发，可以再试、
+   * 也可以换备选。地址闸按策略拒的仍是 `NETWORK_TARGET_DENIED`。
+   */
+  | "NETWORK_RESOLVE_FAILED"
   | "NETWORK_CREDENTIAL_ORIGIN_MISMATCH"
   | "STORAGE_KEY_INVALID"
   | "STORAGE_CONFLICT"
@@ -455,6 +460,7 @@ export const CODES: ReadonlySet<string> = new Set([
   "MODEL_NETWORK_FAILED",
   "NETWORK_TARGET_DENIED",
   "NETWORK_CHANNEL_DENIED",
+  "NETWORK_RESOLVE_FAILED",
   "NETWORK_CREDENTIAL_ORIGIN_MISMATCH",
   "STORAGE_KEY_INVALID",
   "STORAGE_CONFLICT",
