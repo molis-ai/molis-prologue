@@ -14,8 +14,6 @@ use prologue_host_contract::HostError;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-const MAX_RESOURCE_BYTES: usize = 1024;
-const MAX_STEM_BYTES: usize = 240;
 const MAX_LEASE_ID_BYTES: usize = 128;
 const MIN_TTL_MS: f64 = 1.0;
 const MAX_TTL_MS: f64 = 86_400_000.0;
@@ -333,31 +331,14 @@ fn to_lease(held: &OnDisk) -> Lease {
     }
 }
 
+/// 资源名当文件名用：**取 SHA-256 的十六进制**，恒定 64 字节（`HP-25`）。原来逐字节转义，一条八十来个
+/// 字符的路径就撑过了文件名上限，租约当场拿不到。摘要不会让两个不同的资源撞成同一个文件；资源名本身
+/// 写在文件里，列出来时照原样读回。
 fn encode_stem(resource: &str) -> Result<String, HostError> {
-    if resource.is_empty() || resource.len() > MAX_RESOURCE_BYTES || resource.contains('\0') {
+    if resource.is_empty() || resource.contains('\0') {
         return Err(invalid_resource());
     }
-    // 小写 ASCII 原样留下，其余每个 UTF-8 字节都是 `~` + 两位小写十六进制。
-    // 输出只有一种大小写，macOS 大小写不敏感的卷上也分得开；定长转义
-    // 不会让 `:a` 和 U+03AA 撞成同一个文件名。
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut out = String::new();
-    for byte in resource.as_bytes() {
-        if byte.is_ascii_lowercase() {
-            out.push(char::from(*byte));
-        } else {
-            out.push('~');
-            out.push(char::from(HEX[(*byte >> 4) as usize]));
-            out.push(char::from(HEX[(*byte & 0x0f) as usize]));
-        }
-        if out.len() > MAX_STEM_BYTES {
-            return Err(invalid_resource());
-        }
-    }
-    if out.is_empty() {
-        return Err(invalid_resource());
-    }
-    Ok(out)
+    Ok(crate::workspace::hex_digest(resource.as_bytes()))
 }
 
 fn parse_ttl(ttl_ms: f64) -> Result<u64, HostError> {

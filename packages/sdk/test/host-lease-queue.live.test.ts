@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -40,7 +41,7 @@ const waitersDir = (resource: string) =>
   join(
     store,
     "leases",
-    `${[...resource].map((one) => (/[A-Za-z0-9._-]/.test(one) ? one : `~${one.charCodeAt(0).toString(16)}`)).join("")}.waiters`,
+    `${createHash("sha256").update(resource).digest("hex")}.waiters`,
   );
 const ticketsOf = (resource: string): string[] =>
   existsSync(waitersDir(resource)) ? readdirSync(waitersDir(resource)).filter((one) => one.endsWith(".wait")) : [];

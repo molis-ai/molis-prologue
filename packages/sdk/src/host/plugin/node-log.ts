@@ -1,13 +1,5 @@
-import {
-  appendFileSync,
-  closeSync,
-  existsSync,
-  fsyncSync,
-  mkdirSync,
-  openSync,
-  readSync,
-  statSync,
-} from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readSync, statSync } from "node:fs";
+import { open } from "node:fs/promises";
 import { join } from "node:path";
 import { createPrologueError } from "../../kernel/core/index.js";
 import type { LogAppendReceipt, LogHandle, LogSlice } from "../core/index.js";
@@ -47,16 +39,65 @@ export function openNodeLog(input: {
 
   let closed = false;
   /**
-   * 同一段日志的追加**串行**。
-   *
-   * 两笔同时追加，回出去的起始偏移会互相错开——而偏移一旦发出去
-   * 就再也改不了。
+   * 还没落盘的追加，按到达顺序。**一批一次写、一次 fsync**（`HP-25`）：原来每条记录各自同步写盘再
+   * 同步 fsync，一串并发追加就是一串 fsync，事件循环也跟着卡住。现在同一时刻排着的几条一起写进去、
+   * 一起落盘，再一起回执——「回执发出去了就一定读得回来」不变，偏移也照到达顺序连续发。
    */
-  let queue: Promise<unknown> = Promise.resolve();
+  const pending: {
+    readonly line: Uint8Array;
+    readonly resolve: (receipt: LogAppendReceipt) => void;
+    readonly reject: (error: unknown) => void;
+  }[] = [];
+  let flushing = false;
 
   const assertOpen = (): void => {
     if (closed) {
       throw createPrologueError("STORAGE_UNAVAILABLE", "That log handle is closed.");
+    }
+  };
+
+  const flush = async (): Promise<void> => {
+    flushing = true;
+    try {
+      while (pending.length > 0) {
+        const batch = pending.splice(0);
+        if (closed) {
+          const error = createPrologueError("STORAGE_UNAVAILABLE", "That log handle is closed.");
+          for (const one of batch) one.reject(error);
+          continue;
+        }
+        try {
+          const at = sizeOf();
+          const handle = await open(path, "a");
+          try {
+            await handle.write(Buffer.concat(batch.map((one) => one.line)));
+            /*
+             * **落到盘上再回执。**
+             *
+             * 不 fsync 的话，「追加成功」只是「进了页缓存」——而恢复要靠
+             * 的正是「回执发出去了就一定读得回来」。磁盘满和配额在这里
+             * 抛出来，是**稳定错误**，不是静默成功。
+             */
+            await handle.sync();
+          } finally {
+            await handle.close();
+          }
+          let next = at;
+          for (const one of batch) {
+            one.resolve({ at: next, end: next + one.line.byteLength });
+            next += one.line.byteLength;
+          }
+        } catch (error) {
+          const code =
+            typeof error === "object" && error !== null && typeof (error as { code?: unknown }).code === "string"
+              ? ` (${(error as { code: string }).code})`
+              : "";
+          const failed = createPrologueError("STORAGE_UNAVAILABLE", `That log record could not be written${code}.`);
+          for (const one of batch) one.reject(failed);
+        }
+      }
+    } finally {
+      flushing = false;
     }
   };
 
@@ -73,41 +114,14 @@ export function openNodeLog(input: {
           `A log record may not exceed ${MAX_RECORD_BYTES} bytes.`,
         );
       }
-      const next = queue.then(async () => {
-        assertOpen();
-        const at = sizeOf();
-        const line = new Uint8Array(bytes.byteLength + 1);
-        line.set(bytes, 0);
-        line[bytes.byteLength] = RECORD_END;
-        try {
-          appendFileSync(path, line);
-          /*
-           * **落到盘上再回执。**
-           *
-           * 不 fsync 的话，「追加成功」只是「进了页缓存」——而恢复要靠
-           * 的正是「回执发出去了就一定读得回来」。磁盘满和配额在这里
-           * 抛出来，是**稳定错误**，不是静默成功。
-           */
-          const fd = openSync(path, "r");
-          try {
-            fsyncSync(fd);
-          } finally {
-            closeSync(fd);
-          }
-        } catch (error) {
-          const code =
-            typeof error === "object" && error !== null && typeof (error as { code?: unknown }).code === "string"
-              ? ` (${(error as { code: string }).code})`
-              : "";
-          throw createPrologueError(
-            "STORAGE_UNAVAILABLE",
-            `That log record could not be written${code}.`,
-          );
-        }
-        return { at, end: at + line.byteLength };
+      const line = new Uint8Array(bytes.byteLength + 1);
+      line.set(bytes, 0);
+      line[bytes.byteLength] = RECORD_END;
+      const receipt = new Promise<LogAppendReceipt>((resolve, reject) => {
+        pending.push({ line, resolve, reject });
       });
-      queue = next.catch(() => undefined);
-      return next;
+      if (!flushing) void flush();
+      return receipt;
     },
 
     async read({ at, maxBytes }): Promise<LogSlice> {

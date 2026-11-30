@@ -1,9 +1,19 @@
-import { mkdtempSync, writeFileSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, writeFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { expect, it } from "vitest";
 import { createRuntime, type Runtime, type ModuleConfig } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
+
+/** 这台 Host 的暂存在 `intake/<pid>-<随机>/<kind>` 下（`HP-25`）；一份都还没有时目录也还没有。 */
+function intakeFiles(store: string, kind: "staged" | "published"): string[] {
+  const base = join(store, "intake");
+  if (!existsSync(base)) return [];
+  return readdirSync(base).flatMap((name) => {
+    const dir = join(base, name, kind);
+    return existsSync(dir) ? readdirSync(dir) : [];
+  });
+}
 
 async function fixture(config: ModuleConfig, run: (f: {
   runtime: Runtime; root: Parameters<Runtime["beginIntake"]>[0]; directory: string; store: string;
@@ -57,7 +67,7 @@ it("concurrent batches recheck shared capacity after real Host publication and c
   await latch.entered; await other.publish(); latch.release(); await rejected;
   expect(first.state).toBe("cancelled"); expect(f.runtime.resources.publishedBytes).toBe(4);
   expect(f.runtime.resources.inspect(a.ref)).toBeUndefined(); expect(f.runtime.resources.inspect(b.ref)).toBeUndefined();
-  expect(readdirSync(join(f.store, "intake", "published"))).toHaveLength(1);
+  expect(intakeFiles(f.store, "published")).toHaveLength(1);
   await f.runtime.resources.revoke(c.ref); expect(f.runtime.resources.publishedBytes).toBe(0);
 }));
 
@@ -67,7 +77,7 @@ it("a revoked item cannot cause a partly published batch", async () => fixture({
   const rejected = expect(pending).rejects.toBeDefined();
   await latch.entered; await f.runtime.resources.revoke(b.ref); latch.release(); await rejected;
   expect(f.runtime.resources.inspect(a.ref)).toBeUndefined(); expect(f.runtime.resources.publishedBytes).toBe(0);
-  expect(readdirSync(join(f.store, "intake", "published"))).toHaveLength(0);
+  expect(intakeFiles(f.store, "published")).toHaveLength(0);
 }));
 
 for (const boundary of ["stage", "publish"] as const) it(`cancel during ${boundary} waits for real I/O and never revives a batch`, async () => fixture({}, async f => {
@@ -78,8 +88,8 @@ for (const boundary of ["stage", "publish"] as const) it(`cancel during ${bounda
   await expect(batch.add("a.txt")).rejects.toMatchObject({ code: "RESOURCE_BATCH_FAILED" });
   const cancelled = batch.cancel(); latch.release(); await Promise.all([rejected, cancelled]);
   expect(batch.state).toBe("cancelled"); expect(f.runtime.resources.publishedBytes).toBe(0);
-  expect(readdirSync(join(f.store, "intake", "staged"))).toEqual([]);
-  expect(readdirSync(join(f.store, "intake", "published"))).toEqual([]);
+  expect(intakeFiles(f.store, "staged")).toEqual([]);
+  expect(intakeFiles(f.store, "published")).toEqual([]);
   for (const item of batch.items) await expect(f.runtime.resources.readChunk(item.ref, 0)).rejects.toBeDefined();
 }));
 

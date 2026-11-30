@@ -1,5 +1,5 @@
 import { createNodeHost } from "../src/node.js";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -25,6 +25,12 @@ async function failure(run: () => Promise<unknown>): Promise<PrologueError> {
     return error as PrologueError;
   }
   throw new Error("Expected this to fail.");
+}
+
+/** 这台 Host 的暂存在 `intake/<pid>-<随机>/<kind>` 下。 */
+function intakeDirs(store: string, kind: "staged" | "published"): string[] {
+  const base = join(store, "intake");
+  return existsSync(base) ? readdirSync(base).map((name) => join(base, name, kind)) : [];
 }
 
 describe("真实本机吸入", () => {
@@ -136,12 +142,24 @@ describe("真实本机吸入", () => {
     await tight.shutdown();
   });
 
+  it("HP-25：启动时清掉已经不在的进程留下的暂存（密钥随进程没了，解不开），活着的进程的不碰", async () => {
+    const dead = join(store, "intake", "2147483646-dead", "published");
+    const live = join(store, "intake", `${String(process.pid)}-beef`, "published");
+    for (const dir of [dead, live]) {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "left-over"), "ciphertext");
+    }
+    createNodeHost({ storageRoot: store });
+    expect(existsSync(join(store, "intake", "2147483646-dead"))).toBe(false);
+    expect(existsSync(join(live, "left-over"))).toBe(true);
+  });
+
   it("发布中途一份不见了，整批一个都不发", async () => {
     const batch = runtime.beginIntake(rootRef);
     await batch.add("photos/p0.png");
     const second = await batch.add("photos/p1.png");
     // 把 Host 暂存里的一份抹掉，模拟发布时它已经不在了。
-    rmSync(join(store, "intake", "staged"), { recursive: true, force: true });
+    for (const dir of intakeDirs(store, "staged")) rmSync(dir, { recursive: true, force: true });
 
     expect((await failure(() => batch.publish())).code).toBe("RESOURCE_BATCH_FAILED");
     // 关键：**没有发一半**——另一份也读不出来。
@@ -165,7 +183,7 @@ describe("真实本机吸入", () => {
     await batch.publish();
 
     // 把 intake 目录整个翻一遍，一个字节一个字节地找那串标记。
-    const roots = [join(store, "intake", "staged"), join(store, "intake", "published")];
+    const roots = [...intakeDirs(store, "staged"), ...intakeDirs(store, "published")];
     let looked = 0;
     for (const dir of roots) {
       let names: string[] = [];
