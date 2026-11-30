@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_PROBE_MAX_TOKENS, PROBE_PROMPT, createRuntime, type ExactRef } from "../src/index.js";
+import { DEFAULT_PROBE_MAX_TOKENS, createRuntime, type ExactRef } from "../src/index.js";
+import { PROBE_PROMPT } from "../src/model/core/index.js";
 
 /** 一个格式对、但目录里没有的引用。 */
 const STRANGER = { kind: "model", id: "never-registered" } as ExactRef<"model">;

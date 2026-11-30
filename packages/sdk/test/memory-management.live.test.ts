@@ -167,6 +167,28 @@ describe("bounded memory management", () => {
     expect((await runtime.memory.page(scope)).items).toHaveLength(2);
   });
 
+  it("disables without a reason, directly and in a batch; the state reads back after a restart and a blank reason records none", async () => {
+    const first = await ready();
+    const a = await first.runtime.memory.write(input("A")), b = await first.runtime.memory.write(input("B")), c = await first.runtime.memory.write(input("C"));
+    const direct = await first.runtime.memory.disable(a.ref, undefined, { expectedVersion: 1, operationId: "bare" });
+    expect(direct).toMatchObject({ status: "disabled", disabled: { atMs: expect.any(Number) } });
+    expect(direct.disabled?.reason).toBeUndefined();
+    const blank = await first.runtime.memory.disable(c.ref, " ".repeat(300), { expectedVersion: 1, operationId: "blank" });
+    expect(blank.disabled?.reason).toBeUndefined();
+    const preview = await first.runtime.memory.preview({ ...scope, items: [item(b, { kind: "disable" })] });
+    expect((await first.runtime.memory.mutateBatch({ preview })).results).toMatchObject([{ status: "completed", version: 2 }]);
+    await expect(first.runtime.memory.disable(b.ref, "x".repeat(201), { expectedVersion: 2, operationId: "too-long" }))
+      .rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+    await first.runtime.shutdown();
+    const again = await ready({ root: first.root });
+    const page = await again.runtime.memory.page({ ...scope, filter: { states: ["disabled"] } });
+    expect(page.items.map((one) => one.ref.id).sort()).toEqual([a.ref.id, b.ref.id, c.ref.id].sort());
+    expect(page.items.every((one) => one.disabled !== undefined && one.disabled.reason === undefined)).toBe(true);
+    const history = await again.runtime.memory.history(a.ref);
+    expect(history?.revisions.at(-1)).toMatchObject({ status: "disabled" });
+    expect((await again.runtime.memory.resume(a.ref, { expectedVersion: 2, operationId: "resume" })).status).toBe("active");
+  });
+
   it("rejects a page the App refuses, and cannot expose task management", async () => {
     let rejectGroup = false;
     const { runtime } = await ready({ authorize: (request) => !rejectGroup || request.operation !== "manage-read" });

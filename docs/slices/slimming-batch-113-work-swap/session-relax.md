@@ -27,7 +27,7 @@
 7. **分叉摘要（S-06）**：调用方给的或摘要器生成的摘要超过 `config.session.branchSummaryChars` 时截断到上限，不再报 `SESSION_FORK_INVALID`（调用方给的）、也不再扔成「没有摘要」（生成的）。交给摘要器的 `older` 里，同一轮连续的正文增量合成一条 assistant 记录。
 8. **目标（S-07）**：描述超长截断到 `config.session.maxObjectiveChars`（默认 500），不再拒；条件超过 `maxObjectiveConditions`（默认 8）仍报 `SESSION_OBJECTIVE_INVALID`。`checks-passed` 的 `argv` 改为逐个参数比较：以前 `["a b"]` 与 `["a", "b"]` 会被当成同一条命令，现在不算。
 9. **输入记录坏行隔离（S-08）**：会话输入记录里单独坏掉的一行不再让 `inputQueue()`、`queueInput()`、开跑带走等整份报 `STORAGE_RECONCILE_REQUIRED`；坏行被跳过（不排队、不参与去重），写回时原样保留。整份读不出来仍报原错。
-10. **离线恢复检查（S-08）**：`NodeRecoveryInspection.sessionTerminations` 的最后复核重读本页、只比其中的终止记录；同页其他会话在检查期间被写，不再报 `STORAGE_CONFLICT`（终止记录变了、或期间有会话在本页上被清除，仍报）。
+10. **（已被 [errors-exports](./errors-exports.md) A2 取代：离线恢复句柄已删除。）离线恢复检查（S-08）**：`NodeRecoveryInspection.sessionTerminations` 的最后复核重读本页、只比其中的终止记录；同页其他会话在检查期间被写，不再报 `STORAGE_CONFLICT`（终止记录变了、或期间有会话在本页上被清除，仍报）。
 11. **上限夹紧**：`config.session.maxEntries` / `maxEntryBytes` / `branchSummaryChars` / `maxObjectiveChars` / `maxObjectiveConditions` 给 0 或负数时按 1 算、小数取整，`NaN` 回落到模块默认，`Infinity` 即不设上限。
 
 ## C. 新增

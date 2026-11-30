@@ -1,17 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { afterEach, describe, expect, it, type TestContext } from "vitest";
-import {
-  assertScope,
-  createRuntime,
-  DESKTOP_NO_APP_SCOPE,
-  surfaceRefusalOf,
-  type PolicyRule,
-  type PrologueError,
-  type Runtime,
-  type UiReadiness,
-  type ExactRef,
-  type ObservationKind,
-} from "../../packages/sdk/src/index.js";
+import { createRuntime, DESKTOP_NO_APP_SCOPE, surfaceRefusalOf, type PolicyRule, type PrologueError, type Runtime, type UiReadiness, type ExactRef, type ObservationKind } from "../../packages/sdk/src/index.js";
+import { assertScope } from "../../packages/sdk/src/ui-control/core/index.js";
 import { createMemoryHost } from "../../packages/sdk/src/testing/api/index.js";
 import {
   appProbe,

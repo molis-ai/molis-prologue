@@ -2,10 +2,6 @@
 
 范围查询后继：普通观察list可请求Host候选地址前缀分页；ScopedStorage仍绑定App kind并校验输入，Registry仍逐条核exact scope/header/地址与正文。不支持时沿原全量筛选；scan/scanValidated、管理分页与恢复不变。前缀不是权限，也不出具范围外健康证明；无新App/用户选项，见[范围与解码合同](../../../../docs/slices/memory-strategy.md#范围查询与观察内解码复用2026-11-06用户批准本地后继)。
 
-## 离线恢复 inspection
-
-恢复 inspection 复用 ScopedStorage 的 App 身份绑定和 Registry 只读 Port，不实例化 Runtime。精确 registry inspection 核 header/地址/墓碑无正文与正整数版本；普通get的undefined仍不改成删除证明。Session/Memory业务终止状态归各自主人。 具体边界、四层与验收见[本片合同](../../../../docs/slices/memory-strategy.md#mem-40-离线恢复的只读-inspection)。
-
 > 层：内核层 · 终态分包的一员，不可增删改名
 > 需求主人：[`docs/product/requirements/kernel/runtime/`](../../../../docs/product/requirements/kernel/runtime.md)
 > 进入队列：第 2 段
@@ -14,7 +10,7 @@
 
 Runtime 自己的事实：状态、能力表、应用身份与幂等键。回答「这个 Runtime 能干什么」。
 
-幂等键先由 Host CAS 占用，再执行回调，最后保存完成结果。回调抛错时键自动放开（抛的是 `*_RECONCILE_REQUIRED` 时不放）；占用但没有完成结果（结果没存上、进程崩在中途、回调报了需对账）时明确需对账，不自动重放，App 确认后用 `releaseIdempotent` 放开——每个能锁住的状态都有出口。本 Runtime 里还在跑的键放不开；别的进程里还在不在跑由 App 判断。`agent-start` 是 SDK 自己的命令账，App 经公开入口不能写，也不能抹掉已完成的解析；卡在 `pending` 或读不出时可以放开（那是它唯一的出口）。命令/键用无歧义地址保存身份，对不上就需对账。见 [身份合同](../../../../docs/product/requirements/kernel/runtime/identity.md)。
+幂等键先由 Host CAS 占用，再执行回调，最后保存完成结果。回调抛错时键自动放开（抛的是 `outcomeUnknown(...)` 或 SDK 自己的 `*_RECONCILE_REQUIRED` 时不放）；占用但没有完成结果（结果没存上、进程崩在中途、回调报了需对账）时明确需对账，不自动重放，App 确认后用 `releaseIdempotent` 放开——每个能锁住的状态都有出口。本 Runtime 里还在跑的键放不开；别的进程里还在不在跑由 App 判断。`agent-start` 是 SDK 自己的命令账，App 经公开入口不能写，也不能抹掉已完成的解析；卡在 `pending` 或读不出时可以放开（那是它唯一的出口）。命令/键用无歧义地址保存身份，对不上就需对账。见 [身份合同](../../../../docs/product/requirements/kernel/runtime/identity.md)。
 
 Registry 的 `put` 遇到清除留下的墓碑时默认拒写（迟到的写不能把删掉的东西写回来）；点名墓碑那一版（`expectedAt` = `identity()` 读到的 `at`）就按原身份重建。只许新建的写（`expectedAt: 0`）照旧被墓碑挡住。
 
@@ -55,8 +51,6 @@ Registry 的有界 `scan` 按已知 scope 返回行，无法归属的索引不�
 关闭先执行既有 Run/Pending 结算，再封闭作用域存储的新写派出。旧句柄不能在关闭后新增提交；已交给 Host 的 I/O 不能撤回，也不因一个挂起的 Host 调用无限拖住 shutdown。
 
 Memory 的 exact-Session 发现复用既有 scanIdentities；它不是公开全局记录导出。实际删除的 cleared 证明复用 RegistryReader 的严格 inspectIdentity，并由原 RegistryStore 暴露同一内部窄能力。Host 协议和旧 scoped scan/get/identity 行为不变。
-
-Node 冷 inspection 的 RegistryReader 同样暴露原 scanIdentities，依赖仅为 ScopedStorageReader；不构造 writer、不复制 scanner。领域选择、固定范围和专用当前授权仍由 Memory 与 Node 装配负责，见[冷恢复接线合同](../../../../docs/slices/memory-strategy.md#mem-40-冷恢复的归属覆盖与固定-session-选择)。
 
 scanIdentities 的内部返回值携带本次有界页的 verify：在最终授权等待后按同一输入范围重读 metadata，比较全部记录身份、版本、header 及续页有无，覆盖 cleared/损坏/空页。opaque cursor 密文不参与等值比较；不读 secure body，不返原始页，不承诺跨记录或跨页原子性，也不自动循环重试。变化报 STORAGE_CONFLICT；新 Memory 两个扫描入口使用此能力后再同步检查当前授权与取消。
 

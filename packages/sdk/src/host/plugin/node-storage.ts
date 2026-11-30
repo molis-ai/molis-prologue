@@ -11,10 +11,6 @@ const KEY_FILE = "storage.key";
 const KEY_BYTES = 32;
 
 export interface NodeStorageOptions {
-  /** Recovery handles open only a store that already exists; they never mint a key or a fresh store. */
-  readonly existingOnly?: boolean;
-  /** Recovery inspection: nothing in the store changes — no new file, WAL, journal-mode switch or key. */
-  readonly readOnly?: boolean;
   /** Authenticated-body reuse across list pages. Either zero disables reuse. */
   readonly observationCache?: NodeObservationCacheOptions;
 }
@@ -29,14 +25,10 @@ export class NodeStorage implements HostStorage {
   private readonly records: NodeRecords;
   private readonly cache: AuthenticatedEnvelopes;
   private key: Buffer | undefined;
-  private readonly readOnly: boolean;
 
   constructor(private readonly root: string, options: NodeStorageOptions = {}) {
-    this.readOnly = options.readOnly === true;
-    if ((options.existingOnly === true || this.readOnly) && !existsSync(join(root, KEY_FILE)))
-      throw createPrologueError("STORAGE_UNAVAILABLE", "There is no existing Node store at that location.");
     this.cache = new AuthenticatedEnvelopes({ ...(options.observationCache ?? DEFAULT_OBSERVATION_CACHE) });
-    this.records = new NodeRecords(root, { readOnly: this.readOnly });
+    this.records = new NodeRecords(root);
   }
 
   /** Idempotent. Stop every sharing Runtime and App I/O first; a closed store cannot be reopened. */
@@ -178,7 +170,6 @@ export class NodeStorage implements HostStorage {
       const held = existsSync(path) ? readFileSync(path) : undefined;
       if (held?.byteLength === KEY_BYTES) return this.key = held;
       held?.fill(0);
-      if (this.readOnly) throw new Error("no usable key");
       if (held === undefined) return this.key = mintKey(path, false);
       // Replacing a wrong-size key is decided under the store's write lock: look again, and only replace a key that
       // never sealed anything — two processes cannot both replace it, nor replace one another's freshly sealed key.

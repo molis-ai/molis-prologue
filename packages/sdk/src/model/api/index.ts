@@ -24,7 +24,7 @@ export type {
   ModelResolution,
 } from "../core/index.js";
 // 连通探测的固定内容。公开出去，好让消费者能核「探测确实没自定义提示」。
-export { DEFAULT_PROBE_MAX_TOKENS, PROBE_PROMPT } from "../core/index.js";
+export { DEFAULT_PROBE_MAX_TOKENS } from "../core/index.js";
 // 退避决策公开出去：App 想自己算「还该不该再发一次」，用同一份判据。
 export { canSendAgain, decideRetry } from "../core/index.js";
 export type { RetryDecision, RetryPolicy, RetrySignal } from "../core/index.js";
@@ -41,7 +41,6 @@ export type {
 // 协议缝的公开面：消费者可以自带 adapter，也可以只是核一下旋钮支不支持。
 export {
   ALL_KNOBS,
-  assertParamsSupported,
   REASONING_EFFORTS,
   createAdapterRegistry,
   prepareWire,
@@ -71,8 +70,6 @@ export type {
 } from "../core/index.js";
 export { repairArguments } from "../core/index.js";
 export {
-  assertSchemaSupported,
-  assertStructuredSupported,
   checkLocalStructure,
   decodeJsonOutput,
   type JsonOutput,
@@ -83,7 +80,7 @@ export {
   type StructuredRequest,
 } from "../core/index.js";
 export { readReportedUsage } from "../core/index.js";
-export { MAX_USAGE_ENTRIES, type UsageEntry } from "../core/index.js";
+export type { UsageEntry } from "../core/index.js";
 export {
   createImageAdapterRegistry,
   type ImageAdapter,
@@ -95,7 +92,6 @@ export {
 } from "../core/index.js";
 export { OPENAI_IMAGES } from "../plugin/openai-images.js";
 export {
-  assertSpeechRequest,
   createSpeechAdapterRegistry,
   createTranscriptAdapterRegistry,
   type AudioPayload,

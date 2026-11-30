@@ -5,6 +5,7 @@ export {
   createSeededRandom,
   createSystemRandom,
   HARD_BOUNDARIES,
+  outcomeUnknown,
   ScopedStorage,
 } from "../core/index.js";
 export type {

@@ -1,22 +1,6 @@
 # composition
 
-## 冷恢复的覆盖与原选择
-
-Node inspection/maintenance 不再提供 owner coverage 页；inspection 的 scoped/Session preview 和 maintenance 的 selected purge 共用原 Memory 主人。新选择在打开时固定；Session 删除向 App 问的那一次 `authorize`（带 `purgeSelection`）由句柄收在原选择与固定 scopes 内，与实例生命周期共同求交。未知归属不交身份也不当空。没有普通Runtime构造、新扫描器或持久状态。App提供可信范围/原决定/当前许可与原分页配置，硬权限和CAS不可配，确认归App。见[短合同](../../../../docs/slices/memory-strategy.md#mem-40-冷恢复的归属覆盖与固定-session-选择)。
-
-## 目标恢复维护
-
-openNodeRecoveryMaintenance 只装现 Memory 记录 owner（候选同表） 与固定 Session purge 原决定；普通 Runtime 复用同一 Memory owners 接线，不改变恢复。required 同步 assertCurrent、固定 scopes/Session previews 和 close 写口由本装配收束；App 仍拥有独占锁/adopting/发布。无模型、执行恢复或普通 shutdown。见[本片合同](../../../../docs/slices/memory-strategy.md#mem-40-目标维护装配)。
-
-inspection 只读打开存储（盘上什么都不变，见 [host README](../host/README.md)），maintenance 是写主人。两者打开时向 App 的 `authorize` 问一次固定 scopes 的管理读（没有 scopes 就不问）；之后每次调用只过 App 的同步 `assertCurrent` 与取消，不做操作前后双轨复鉴（`OM-C18`）。Memory owner 对每次检视或删除仍向原 authority 要一次许可，句柄（`narrowRecoveryAuthority`）只把它收在固定 scopes、App 原始 selection 与 maintenance 的 `manage-read` / `delete` 动作内（只收窄、不扩权）；Session 删除决定由句柄补上固定 scopes。`purgeMemory` 幂等：目标已不在答 `{ status: "already-absent" }`，完成答 `{ status: "purged" }`。
-
-close 一旦开始就封住业务调用，先等待在途收敛，再关闭存储连接并清零 key；幂等。装配失败先关闭已获得的资源，再抛原初始化错误。
-
-维护入口可由 App 固定一个非 SDK `appStorageKind`，仅把同一 existing-only 存储的 get/list/readSecure/commit 交给原 App Index 主人；未装或跨 kind 拒绝，没有通用删除或 registry 口。每次请求快照，写入前同步 current 再进原 CAS；私有正文副本在提交结束后清零，调用者 bytes 不变。Index 语义仍归 App，不因此启动 Runtime 恢复。
-
-## 离线恢复 inspection
-
-openNodeRecoveryInspection 是专用Node只读装配，固定app、root、management authority/scopes和可选App kind，仅接Host读取、Session/Memory投影以及原采用清理预览；必填同步assertCurrent在open和读取最后等待后与取消/close一起核对，空结果或清除证明也不能越过撤权，异步或非void返回拒绝。previewAdoptionCleanup 复用原纯读类，仅选 missing/purged Session 绑定，不替换成全范围删除预览。不调用createRuntime、restoreDurableState或continuation。普通Runtime启动行为不由该入口修改。具体边界、四层与验收见[本片合同](../../../../docs/slices/memory-strategy.md#mem-40-离线恢复的只读-inspection)。
+离线取证句柄（`openNodeRecoveryInspection` / `openNodeRecoveryMaintenance`）已删除（113-7 `HP-32`）：中断的会话删除用同一 Runtime 的 `sessions.purge(preview)` 按原决定重试续完，记忆删除用 `memory.purge` 同 `operationId` 重试确认。
 
 > 层：内核层 · 终态分包的一员，不可增删改名
 > 需求主人：[`docs/product/requirements/kernel/runtime/`](../../../../docs/product/requirements/kernel/runtime.md)
@@ -33,8 +17,6 @@ openNodeRecoveryInspection 是专用Node只读装配，固定app、root、manage
 ## 可配与可换
 
 可信子输入与继续沿原 Session 输入/Runtime 幂等/投递主人；精确父子、预期 Run、SDK 签发的任务代次及未知结果不重放是硬边界。无新槽或阈值；App 提供已授权用户输入及请求键，终端用户交互仍归 App。见[本片合同](../../../../docs/slices/subagent-user-input.md)。
-
-恢复维护的可选 App kind 由 App 在打开时固定，不是新槽或模块阈值。当前许可、kind 隔离、CAS 与零自动恢复不可配置；Index 处理和终端用户确认归消费 App，SDK 只装配原 Host 窄口。
 
 - **槽（可换执行逻辑）：** 装配根本身不是槽。
 - **可配（`config.<模块>`）：** 预设、姿态、规则、权限模式、按模块分组的 `config`。
@@ -109,8 +91,6 @@ Skill 调用从普通工具的当前可见集合取得父权限，包含当前 S
 `board-wait` 仍须绑定当前持有节点的顶层 Run；未绑定时隐藏并拒绝执行。**一次 Run 的等待（`by: "agent"`，含后台叫醒）只能落在自己会话、它的上级与它派出的全部子任务的东西上**（`WaitSources.related`，由 `assemble-orchestration.ts` 按子任务登记表算），以及自己那块板上的步骤；别的会话的后台命令、请求、问题、别的板上别人持有的步骤一律按「不存在」报 `WAIT_CONDITION_INVALID`，登记时就拒、一次都不看（C-11）。App 自己调 `runtime.waits.arm` 不受此限。外部检查器的只读复核、持久化、取消与接续归现有编排主人，不授予工作目录或 shell 能力。见[业务等待合同](../../../../docs/slices/app-tools-waits.md)。
 
 子任务装配在 `core/subagent-dispatch.ts` 连接原登记、启动屏障和取消；终态订阅、回报和交还在 `subagent-completion.ts`。任务图放置规则通过 orchestration 的窄口调用，装配不持有第二份任务图。
-
-只读恢复的Memory索引按首次实际Memory访问挂载；格式仍在open首个等待前固定。Session/Wait只读不因无权限访问的Memory sidecar先行失败，不查询Memory、不触发可写恢复；实际Memory访问仍按原索引围栏拒绝未恢复材料，完整归档verifier仍检查全库。后继合同与初始化失败的资源交接提案见[MEM-40索引冷恢复采用前置](../../../../docs/slices/memory-strategy.md#mem-40-索引冷恢复采用前置2026-11-05独立后继本地合同)。
 
 停放子问题的答案交付与原子任务终态投影同步，恢复补做不自启 Run；只读取原终态，迟到恢复不得覆盖新尝试。合同与验收见[子用户输入](../../../../docs/slices/subagent-user-input.md#停放的子问题回答后可继续2026-11-17实施中)。
 

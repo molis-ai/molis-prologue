@@ -130,6 +130,5 @@ export {
 } from "./entries.js";
 export { collectRun, type RunCompletion } from "./collect-run.js";
 
-export { createSessionRecoveryInspection, type SessionInspection, type SessionTermination, type SessionTerminationPage } from "./recovery-inspection.js";
 
 export { createSessionChildAccess } from "./child-access.js";

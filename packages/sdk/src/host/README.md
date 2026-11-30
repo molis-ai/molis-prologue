@@ -2,16 +2,6 @@
 
 范围查询后继：观察读口可选前缀分页仅缩小候选地址区间，游标绑定root/完整kind/前缀/用途，保留原页界与全部字节、owner和AEAD检查。原完整分页、capture/refresh及恢复不改；同一观察内复用已验证封套时，其内部引用不暴露给调用方，不保留解密明文或跨查询缓存。无新配置/连接/格式，Host不支持时继续原路径；见[范围与解码合同](../../../../docs/slices/memory-strategy.md#范围查询与观察内解码复用2026-11-06用户批准本地后继)。
 
-## 目标恢复维护
-
-现 NodeStorage 的内部 existing-only 打开使用同一严格 reader/key 与写入 CAS，不创建根/key、不清遗留 claim。只允许当前实例已经取得的 CAS claim 进入自己的原子写段；其它 claim 仍明确失败。普通 NodeHost/NodeStorage 默认行为不变；维护工厂不装网络或执行。见[本片合同](../../../../docs/slices/memory-strategy.md#mem-40-目标维护装配)。
-
-目标维护可固定一个 App 自有 kind，交原 App Index 主人 get/list/readSecure/commit；composition 负责请求快照、当前许可和私有正文清零，Host 仍独占 key、真实 CAS 与同步提交。没有 App kind 时读写拒绝，SDK kind 不能经此口访问；不增加 Host 协议或普通 NodeHost 分支。
-
-## 离线恢复 inspection
-
-专用恢复 inspection / maintenance 只认**已经存在**的落盘位置（`storage.key` 在）：缺 key 或位置不存在明确 `STORAGE_UNAVAILABLE`，不建目录、不铸新 key。inspection **只读打开**：写主人还活着（`-wal` 在）时像普通读者一样经 WAL 读，看得见它后来的提交；没有活着的写主人时，打开那一刻按 immutable 把库拷进一份私有的盘上副本（临时目录下 0700 目录里的 0600 文件，关闭时删掉；不占进程内存，大库也不会把进程撑爆），之后一直读这份副本——后来打开的写主人做检查点也改不了、弄不坏它；拷贝期间文件变了就再拷一次，再变就 `STORAGE_UNAVAILABLE`。不新建 `records.sqlite`/`-wal`/`-shm`、不切日志模式、不读也不动旧目录。maintenance 是写主人，照常打开。打开时一次性鉴权，之后每次调用只过 App 的同步当前性回调与取消，不做操作前后双轨复鉴。App 自有 kind 在打开时固定，只给 get/list/readSecure（maintenance 另有 commit），拒绝 SDK 保留 kind。离线全库密封取证（`verifyNodeStorageContents`）已删除：同进程信任下它是把 App 当敌对方的仪式（AGENTS §3.5.1、`HP-19`）。
-
 原生凭据消费边界：版本化钥匙串的解码归 Native credential 模块；网络只在 Host 内使用解码后的认证值，不把存储格式传到协议头。无新增公开读密钥口。合同见 [原生凭据到网络](../../../../docs/slices/host-credential-network.md)。
 
 > 层：模块层 · 终态分包的一员，不可增删改名
@@ -79,7 +69,7 @@ Model 预检可使用 Host 的纯回环主机判断窄口，但不能因此获�
 - **握手回执。** JS 交出 App 身份和需要的能力，Host 回 ownerSubjectId、runtimeInstanceId、能力清单、时钟基线。**owner 只能来自这份回执，JS 不能自己编一个用户。**
 - **能力清单。** manifest 列这台 Host 会哪些命令：原子存储、日志、租约、schema 迁移、secure-content、读文件、准备/提交补丁、授权根、dispatch-fence、跑程序、沙箱、模型发网、权限快照、policy-receipt。**缺的能力在装配时就是 unavailable，不是跑到一半才发现。**
 - **密钥只进不出。** secure-content 写入 SecretIngress，授权使用只拿 use token 和过期时间，可销毁。没有「读回明文」的口。stage / publish 把敏感正文分两步落稳。
-- **崩了能对账。** recovery-inspection 给原子提交、secure stage/publish、schema 留可检查指纹，重启后问 Host「做到哪了」，不靠 JS 内存猜。
+- **崩了能对账。** 旧实现的 recovery-inspection（现役不保留这个名字，也没有离线取证句柄；对应的是 `inspectDispatch` 与存储 CAS 版本）给原子提交、secure stage/publish、schema 留可检查指纹，重启后问 Host「做到哪了」，不靠 JS 内存猜。
 - **原子存储三件套。** atomic-store 按 owner + kind 读写，commit 必须对上期望版本和 input fingerprint，支持 batch。journal-store 按流追加、按 offset 读，有条数和字节上限。lease-store acquire / renew / release 带 fence——别人占着是 `LEASE_HELD`，自己丢了是 `LEASE_LOST`。
 - **schema 迁移**按目录一步步从 fromVersion 升到 toVersion，每步有 verified 回执；租约丢了或步失败就停，**不跳步**。
 

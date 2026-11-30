@@ -2,7 +2,7 @@ import { appendFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createPrologueError, createRuntime, type PrologueHost, type Runtime } from "../src/index.js";
+import { createPrologueError, createRuntime, outcomeUnknown, type PrologueHost, type Runtime } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 
 const APP = { appId: "prologue.idempotency.live", appVersion: "0.1.0" };
@@ -132,6 +132,19 @@ describe("执行前占用幂等键：真实磁盘", () => {
     await expect(runtime.idempotent(args, async () => "again")).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
     await runtime.releaseIdempotent(args);
     expect(await runtime.idempotent(args, async () => "again")).toEqual({ value: "again", replayed: false });
+  });
+
+  it("回调抛 outcomeUnknown（App 的具名出口）时键留在 pending；App 自己的同名 code 不算", async () => {
+    const runtime = await ready(home());
+    const unknown = outcomeUnknown("the reply was lost after sending");
+    expect(unknown).toMatchObject({ name: "PrologueError", code: "EFFECT_RECONCILE_REQUIRED", safeMessage: "the reply was lost after sending" });
+    await expect(runtime.idempotent(args, async () => { throw unknown; })).rejects.toBe(unknown);
+    expect(await runtime.inspectIdempotent(args)).toEqual({ state: "pending" });
+    await expect(runtime.idempotent(args, async () => "again")).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+    await runtime.releaseIdempotent(args);
+    const own = { ...args, key: "app-shaped" };
+    await expect(runtime.idempotent(own, async () => { throw Object.assign(new Error("app"), { code: "APP_RECONCILE_REQUIRED" }); })).rejects.toThrow("app");
+    expect(await runtime.inspectIdempotent(own)).toEqual({ state: "absent" });
   });
 
   it("本 Runtime 里还在跑的键放不开；跑完之后才能放", async () => {

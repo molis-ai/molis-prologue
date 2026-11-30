@@ -1,15 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  createTaskBoardStore,
-  driveBoard,
-  MAX_BOARD_PAGE,
-  readyNodes,
-  type BoardEvent,
-  type BoardProposal,
-  type PrologueError,
-  type TaskBoardStore,
-  type TaskNode,
-} from "../src/index.js";
+import { createTaskBoardStore, driveBoard, readyNodes, type BoardEvent, type BoardProposal, type PrologueError, type TaskBoardStore, type TaskNode } from "../src/index.js";
+import { MAX_BOARD_PAGE } from "../src/orchestration/core/index.js";
 
 /** 「读 → 改 → 测」，一条链。 */
 const CHAIN: BoardProposal = {

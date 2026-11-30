@@ -52,8 +52,6 @@ export {
  * 它们是跨模块的窄口（装配根用），从 `core/index.js` 那道门走。
  */
 export {
-  assertSnapshotLive,
-  assertSupports,
   checkPromptArguments,
   DEFAULT_RESOURCE_READ_LIMITS,
   readCapabilities,
@@ -83,7 +81,6 @@ export {
   type ElicitRequest,
 } from "../core/index.js";
 export {
-  assertLoopbackRedirect,
   createMcpAuthStore,
   DEFAULT_CALLBACK_TIMEOUT_MS,
   readCallback,

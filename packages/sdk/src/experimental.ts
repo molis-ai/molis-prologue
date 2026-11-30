@@ -11,7 +11,6 @@ export {
 } from "./agent/api/index.js";
 export {
   EXPORT_SCHEMA_VERSION,
-  MAX_EXPORT_ROWS,
   exportCollection,
   importCollection,
 } from "./app-data/api/index.js";
@@ -42,7 +41,6 @@ export {
 } from "./effect-policy/api/index.js";
 export {
   DEFAULT_HOOK_TIMEOUT_MS,
-  MAX_HOOK_OUTPUT_CHARS,
   OBSERVE_ONLY_EVENTS,
   commandHook,
   httpHook,
@@ -53,7 +51,6 @@ export {
   DEFAULT_MCP_HTTP_TIMEOUT_MS,
   DEFAULT_RESOURCE_READ_LIMITS,
   assertMayElicit,
-  assertSnapshotLive,
   callOverStdio,
   createMcpAuthStore,
   httpHandshake,
@@ -69,7 +66,6 @@ export {
   addCounts,
 } from "./model/api/index.js";
 export {
-  MAX_CARD_PAYLOAD_CHARS,
   acceptAction,
   assertFixtureUsable,
   checkReplay,
@@ -95,7 +91,6 @@ export {
 export {
   EXPORT_FORMAT_VERSION,
   REDACTED_PATH,
-  SESSION_SEARCH_MAX_HITS,
   SESSION_SEARCH_MAX_SESSIONS,
 } from "./session/api/index.js";
 export {
@@ -105,8 +100,3 @@ export {
 export {
   createUiControl,
 } from "./ui-control/api/index.js";
-export {
-  HUNK_CONTEXT,
-  MAX_HUNKS,
-  MAX_HUNK_LINES,
-} from "./workspace/api/index.js";

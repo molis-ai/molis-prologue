@@ -1,12 +1,12 @@
 # 记忆策略首期：分类矩阵、持久候选与有界召回
 
-> **2026-11-29（113-7）：** 本页描述的`memoryStorageFormat: "indexed-v1"`、`mountMemory()`、`NodeRecoveryCloseFailure` 与恢复句柄的前后双轨复鉴已被替换为所有 kind 共用的单一 SQLite 引擎、幂等的 `closeStorage()` 与打开时一次性鉴权（inspection 只读打开）（见 [`slimming-batch-113.md`](./slimming-batch-113.md) `PS-09` / `OM-C18`）。下文保留原文作历史记录。
+> **2026-11-29（113-7）：** 本页描述的`memoryStorageFormat: "indexed-v1"`、`mountMemory()`、`NodeRecoveryCloseFailure` 与恢复句柄的前后双轨复鉴已被替换为所有 kind 共用的单一 SQLite 引擎、幂等的 `closeStorage()` （见 [`slimming-batch-113.md`](./slimming-batch-113.md) `PS-09` / `OM-C18`）。**2026-11-30（113-7 `HP-32`）：** 下文的 Node 离线恢复入口（`openNodeRecoveryInspection` / `openNodeRecoveryMaintenance`，即 inspection 与 maintenance 句柄）已整体删除，替代见 [errors-exports 换包清单](./slimming-batch-113-work-swap/errors-exports.md) A2。下文保留原文作历史记录。
 
 ## 2026-11-29 第 113-7 批瘦身更正（优先于下文旧条款）
 
 [瘦身合同](./slimming-batch-113.md)（`PS-11`、`OM-M03`/`M04`/`M08`/`M09`/`M10`/`M14`/`M16`、`XC-P21`）已在本模块落地以下变化；下文历史短合同中与之冲突的句子失效，不再逐段改写：
 
-- **决定对账删除**：`memoryCandidates.reconcileDecision`、取消回执与 `cancelled` 候选态已删除；待决候选（含半途占用的决定）可直接 `discard` / `expire` / `purge`，在线/离线删除预览把它列为普通可清除项。关闭一条已占用决定的候选时，先用正式写主人自己的 CAS 封住该决定的正式目标（创建地址留无正文墓碑，未动过的替换目标前进一版），另一 Runtime 迟到的提交因此失败、不留正式条目（底线 #4）；已提交的正式条目保留由 App 决定。封存只在这条候选自己已获准、可撤权中止的删除检查下提交，不再向 App 为正式条目另要一次 `delete`（正式条目并未被删除）。替换封存保留正文、元数据与 `updatedAtMs`，只把领域版本前进一版：仍持有旧版本的读者/编辑者下一次修改会得到 `STORAGE_CONFLICT`，该条历史（含导出）多一条与当前相同的修订。创建封存的无正文墓碑不带 `sessionRef`，不会出现在 Session 删除预览里，且保留的身份照样挡住 `expectedAt: 0` 的迟到创建。恢复的策略晋升若被重跑的策略 hold 或拒绝，占用在未提交时 CAS 释放回无决定的 pending，人仍可接受。旧 `cancelled` 候选按 `discarded` 读出，正式记录上旧的取消屏障操作被忽略。
+- **决定对账删除**：`memoryCandidates.reconcileDecision`、取消回执与 `cancelled` 候选态已删除；待决候选（含半途占用的决定）可直接 `discard` / `expire` / `purge`，删除预览把它列为普通可清除项。关闭一条已占用决定的候选时，先用正式写主人自己的 CAS 封住该决定的正式目标（创建地址留无正文墓碑，未动过的替换目标前进一版），另一 Runtime 迟到的提交因此失败、不留正式条目（底线 #4）；已提交的正式条目保留由 App 决定。封存只在这条候选自己已获准、可撤权中止的删除检查下提交，不再向 App 为正式条目另要一次 `delete`（正式条目并未被删除）。替换封存保留正文、元数据与 `updatedAtMs`，只把领域版本前进一版：仍持有旧版本的读者/编辑者下一次修改会得到 `STORAGE_CONFLICT`，该条历史（含导出）多一条与当前相同的修订。创建封存的无正文墓碑不带 `sessionRef`，不会出现在 Session 删除预览里，且保留的身份照样挡住 `expectedAt: 0` 的迟到创建。恢复的策略晋升若被重跑的策略 hold 或拒绝，占用在未提交时 CAS 释放回无决定的 pending，人仍可接受。旧 `cancelled` 候选按 `discarded` 读出，正式记录上旧的取消屏障操作被忽略。
 - **owner coverage 删除**：`verifyPurgeCoverage` 已删除。清除时只有在调用方点名的身份上保留了已清除墓碑才幂等返回 `already-absent`；点名身份上什么都没有（含点错 scope/owner）报 `STORAGE_NOT_FOUND`，不报成功。Session 选择清除只做一次 purge-inspection 授权，同步当前检查仍随每次删除派发。
 - **策略晋升改原子**：`memoryPromotion` 为 `{ policy, version, decide, onPromoted? }`，删除 `undo.prepare` / `undo.record` 与 `MEMORY_PROMOTION_RECORD_PENDING`；推断或无来源候选能否晋升由 App `decide` 判断。恢复一条已占用的策略晋升时，正式写主人在新提交前重跑已登记策略（名称、版本与 `decide`），崩溃后改了策略不会提交旧批准。
 - **策略动作 7 → 3**：`read | write | approve`；删除不受矩阵拦截。授权请求另带细粒度 `operation`（`save`/`propose`/`accept`/`promote`/`read`/`manage-read`/`delete`），App authority 可据此只拒删除。`manual` 预设因 `write` 涵盖提议而允许 propose；`deniedActions: ["read"]` 同时关掉管理读。`read.unclassifiedModes` 删除，缺分类条目按同配方 explicit/task 模式可读。

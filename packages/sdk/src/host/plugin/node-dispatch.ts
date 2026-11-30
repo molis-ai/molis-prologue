@@ -166,7 +166,7 @@ export class NodeDispatchFence {
       return { fingerprint: input.fingerprint, state: held.state, receiptId: held.receiptId, ok: held.ok };
     }
     /*
-     * **能收这一口的只有「已知没发生」，而且要给出理由。**
+     * **能收这一口的只有 App 给的「已知没发生」或「人确认已经发生」**（理由都可省）。
      *
      * `host-receipt` 证明在这里永远对不上：回执只在 `close` 时发，而 `close` 同时把状态写成
      * `dispatched`——还停在 `unknown` 的这一笔手里没有回执可对。无效就还是 `unknown`，
@@ -177,7 +177,7 @@ export class NodeDispatchFence {
       await this.write(input.fingerprint, found.version, { ...held, state: "dispatched", ok: true });
       return { fingerprint: input.fingerprint, state: "dispatched", receiptId: undefined, ok: true };
     }
-    if (input.proof.kind === "host-receipt" || input.proof.why.trim().length < 1) {
+    if (input.proof.kind !== "known-not-happened") {
       return { fingerprint: input.fingerprint, state: "unknown", receiptId: held.receiptId, ok: undefined };
     }
     await this.write(input.fingerprint, found.version, { ...held, state: "not-dispatched", ok: false });

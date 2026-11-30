@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { assertInvariantsHeld, classifyTerminal, contextItem, createConservativeCounter, createRuntime, createUsageLedger, decidePromptCache, packContext, UNKNOWN_COUNT, unknownUsage, type CompactionInvariants, type Fixture, type PrologueError, type TokenCount } from "../src/index.js";
+import { classifyTerminal, contextItem, createConservativeCounter, createRuntime, createUsageLedger, decidePromptCache, packContext, UNKNOWN_COUNT, unknownUsage, type CompactionInvariants, type Fixture, type PrologueError, type TokenCount } from "../src/index.js";
+import { assertInvariantsHeld } from "../src/context/core/index.js";
 import { addCounts, assertFixtureUsable, checkReplay, compact } from "../src/experimental.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 

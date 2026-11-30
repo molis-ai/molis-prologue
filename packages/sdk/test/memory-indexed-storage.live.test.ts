@@ -8,8 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRuntime, createMemoryStore, createRegistryStore, type StoredMemory,
   type Runtime, type MemoryAuthority, type MemoryAuthorizationRequest, type MemoryRecord } from "../src/index.js";
 import { ScopedStorage, type RegistryObservation } from "../src/runtime/core/index.js";
-import { createNodeHost, openNodeRecoveryInspection, openNodeRecoveryMaintenance } from "../src/node.js";
-import { storeSnapshot } from "./support/node-host.js";
+import { createNodeHost } from "../src/node.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 
 const APP = { appId: "indexed.memory", appVersion: "1.0.0" };
@@ -29,9 +28,12 @@ async function setup(observationCache?: { readonly maxEntries: number; readonly 
     ...(observationCache === undefined ? {} : { observationCache }) });
   const runtime = await createRuntime({ app: APP, host, config, memoryAuthority: authority }); runtimes.add(runtime);
   const memory = runtime.bindMemory({ consumer: "test-agent", currentScene: "coding", purpose: "task" }).memory;
-  const options = { storageRoot: root, app: APP, assertCurrent: () => {}, sessionPurges: [],
-    memory: { policy: config.memory, context: fixture.binding.context, authority, scopes: [OWNER, FOREIGN] } };
-  return { root, host, runtime, memory, control, options };
+  /** A fresh Runtime over the same store: the cold path after a restart. */
+  const reopen = async () => {
+    const again = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }), config, memoryAuthority: authority });
+    runtimes.add(again); return again;
+  };
+  return { root, host, runtime, memory, control, reopen };
 }
 const write = (f: Awaited<ReturnType<typeof setup>>, text: string) => f.runtime.memory.write({ ...OWNER, text, origin: "person" });
 const isRead = (request: MemoryAuthorizationRequest) => request.context.purpose === "task" && request.action === "read";
@@ -333,45 +335,26 @@ describe("indexed public Memory: existing authorization, rounds, budget and cold
     expect(pages).toEqual([]); expect(captureIds).toEqual([]);
   }, 30_000);
 
-  it("cold maintenance purges idempotently: a repeat answers already-absent and a missing target is not found", async () => {
-    const f = await setup(), a = await write(f, "erase"), candidate = await f.runtime.memoryCandidates.propose({ ...OWNER, text: "candidate", origin: "person" }, { expectedVersion: 0, operationId: "candidate-create" });
+  it("after a restart a repeated purge with the same operation confirms, and a missing target is not found", async () => {
+    const f = await setup(), a = await write(f, "erase");
     await f.runtime.shutdown();
-    const maintenance = await openNodeRecoveryMaintenance(f.options);
-    try {
-      const target = { ref: a.ref, identity: OWNER, expectedVersion: 1, operationId: "erase-original" };
-      expect(await maintenance.purgeMemory(target)).toEqual({ status: "purged" });
-      expect(await maintenance.purgeMemory(target)).toEqual({ status: "already-absent" });
-      expect(await maintenance.purgeMemory({ ref: candidate.ref, identity: OWNER, expectedVersion: 1, operationId: "erase-candidate" })).toEqual({ status: "purged" });
-      await expect(maintenance.purgeMemory({ ...target, ref: { ...a.ref, id: "missing" } })).rejects.toMatchObject({ code: "STORAGE_NOT_FOUND" });
-    } finally { await maintenance.close(); }
-    const inspection = await openNodeRecoveryInspection(f.options);
-    try { expect((await inspection.inspectMemory({ ref: a.ref, identity: OWNER })).state).toBe("cleared"); }
-    finally { await inspection.close(); }
+    const runtime = await f.reopen(), target = { expectedVersion: 1, operationId: "erase-original", identity: OWNER };
+    await runtime.memory.purge(a.ref, target);
+    await expect(runtime.memory.purge(a.ref, target)).resolves.toBeUndefined();
+    await expect(runtime.memory.purge({ ...a.ref, id: "missing" }, { ...target, operationId: "erase-missing" })).rejects.toMatchObject({ code: "STORAGE_NOT_FOUND" });
+    expect(await runtime.memory.get(a.ref)).toBeUndefined();
   });
 
-  it("a deletion whose commit answer is lost reports reconcile, and maintenance completes the same decision", async () => {
+  it("a deletion whose commit answer is lost reports reconcile, and the same decision after a restart completes it", async () => {
     const f = await setup(), a = await write(f, "erase");
     const real = DatabaseSync.prototype.exec;
     vi.spyOn(DatabaseSync.prototype, "exec").mockImplementation(function (this: DatabaseSync, sql: string) { real.call(this, sql); if (sql === "COMMIT") throw new Error("lost"); });
     await expect(f.runtime.memory.purge(a.ref, { expectedVersion: 1, operationId: "unknown-delete", identity: OWNER })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
     vi.restoreAllMocks();
     await f.runtime.shutdown();
-    const maintenance = await openNodeRecoveryMaintenance(f.options);
-    try { expect(await maintenance.purgeMemory({ ref: a.ref, identity: OWNER, expectedVersion: 1, operationId: "unknown-delete" })).toEqual({ status: "already-absent" }); }
-    finally { await maintenance.close(); }
+    const runtime = await f.reopen();
+    await expect(runtime.memory.purge(a.ref, { expectedVersion: 1, operationId: "unknown-delete", identity: OWNER })).resolves.toBeUndefined();
+    expect(await runtime.memory.get(a.ref)).toBeUndefined();
     expect(readFileSync(join(f.root, "records.sqlite")).length).toBeGreaterThan(0);
-  });
-
-  it("MEM-40-I1: Session-only inspection leaves Memory untouched and Memory stays readable", async () => {
-    const f = await setup(), entry = await write(f, "original");
-    const session = await f.runtime.sessions.create(); await session.purge(await session.previewPurge()); await f.runtime.shutdown();
-    const before = storeSnapshot(f.root);
-    const inspection = await openNodeRecoveryInspection(f.options);
-    try {
-      const page = await inspection.sessionTerminations({ limit: 40 });
-      expect(page.items.map(item => item.preview.sessionRef)).toEqual([session.ref]);
-      expect((await inspection.inspectMemory({ ref: entry.ref, identity: OWNER })).state).toBe("present");
-      expect(storeSnapshot(f.root)).toEqual(before);
-    } finally { await inspection.close(); }
   });
 });

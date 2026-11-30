@@ -44,8 +44,6 @@ export {
   type SessionExport,
 } from "../core/index.js";
 export {
-  SESSION_SEARCH_MAX_EXCERPT_CHARS,
-  SESSION_SEARCH_MAX_HITS,
   SESSION_SEARCH_MAX_SESSIONS,
   type SessionSearchHit,
   type SessionSearchQuery,
@@ -53,9 +51,6 @@ export {
   type SessionSearchRole,
 } from "../core/index.js";
 export {
-  MAX_TAG_CHARS,
-  MAX_TAGS,
-  MAX_TITLE_CHARS,
   type SessionMetadata,
   type SessionMetadataPatch,
 } from "../core/index.js";

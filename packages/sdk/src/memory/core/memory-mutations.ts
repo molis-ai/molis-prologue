@@ -62,7 +62,7 @@ function applyRestoredRevision(found: Held, next: MemoryRecord, version: number)
 
 export type ImportIntendedState =
   | { readonly status: "active" }
-  | { readonly status: "disabled"; readonly reason: string };
+  | { readonly status: "disabled"; readonly reason?: string };
 
 /**
  * What a candidate decision adds to the one mutation of its record: the candidate's own fence (sources, its identity
@@ -215,7 +215,8 @@ export class MemoryMutations {
     else if (command.kind === "setMeta") next = { ...next, meta: Object.freeze({ ...command.meta }) };
     else if (command.kind === "renew") next = { ...next, meta: Object.freeze({ ...next.meta, expiresAtMs: command.expiresAtMs }) };
     else if (command.kind === "restore") next = applyRestoredRevision(found, next, command.version);
-    else if (command.kind === "disable") next = { ...next, status: "disabled", disabled: { reason: command.reason, atMs: at } };
+    else if (command.kind === "disable") next = { ...next, status: "disabled",
+      disabled: command.reason?.trim() ? { reason: command.reason.trim(), atMs: at } : { atMs: at } };
     else if (command.kind === "resume") { const { disabled: _disabled, ...rest } = next; next = { ...rest, status: "active" }; }
     else if (command.kind === "approve") {
       const { approvedBy: _ignored, ...approvedMeta } = command.change.meta ?? found.entry.meta;

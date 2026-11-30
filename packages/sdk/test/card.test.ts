@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { CARD_SCHEMA_VERSION, MAX_CARD_ITEMS, type Card, type CardItem, type PrologueError } from "../src/index.js";
+import { CARD_SCHEMA_VERSION, type Card, type CardItem, type PrologueError } from "../src/index.js";
+import { MAX_CARD_ITEMS } from "../src/observability/core/index.js";
 import { acceptAction, emitCard, readCard } from "../src/experimental.js";
 import { mintRef } from "../src/kernel/core/index.js";
 

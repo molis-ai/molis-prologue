@@ -3,11 +3,8 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import {
-  assembleAgentContext, createRuntime, isTerminalEventType, MEMORY_TASK_TEXT_MAX_CHARS,
-  type AgentStartInput, type MemoryAuthorizationRequest, type MemoryRecord,
-  type MemoryPolicyConfig, type ModelEvent, type Run,
-} from "../src/index.js";
+import { assembleAgentContext, createRuntime, isTerminalEventType, type AgentStartInput, type MemoryAuthorizationRequest, type MemoryRecord, type MemoryPolicyConfig, type ModelEvent, type Run } from "../src/index.js";
+import { MEMORY_TASK_TEXT_MAX_CHARS } from "../src/agent/api/index.js";
 import { createNodeHost } from "../src/node.js";
 import { withoutObservations } from "./support/node-host.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
