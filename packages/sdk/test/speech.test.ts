@@ -420,6 +420,50 @@ describe("听写", () => {
   });
 });
 
+describe("不收 maxResponseBytes 的 Host 上也念得出", () => {
+  /** 像 Tauri Host 那样：给了 `maxResponseBytes` 就拒。 */
+  async function strictHost(frames: readonly MemoryHostFrame[], config?: Record<string, unknown>) {
+    const base = createMemoryHost({ network: { model: true }, script: { frames } });
+    let sawBound = false;
+    const host: typeof base = Object.assign(Object.create(Object.getPrototypeOf(base)) as typeof base, base, {
+      prepareModelNetwork: (input: Parameters<typeof base.prepareModelNetwork>[0]) => {
+        if (input.maxResponseBytes !== undefined) {
+          sawBound = true;
+          return Promise.reject(Object.assign(new Error("no"), { name: "PrologueError", code: "HOST_CAPABILITY_MISSING", safeMessage: "no" }));
+        }
+        return base.prepareModelNetwork(input);
+      },
+    });
+    const runtime: Runtime = await createRuntime({ app: APP, host, network: { model: true }, ...(config === undefined ? {} : { config }) });
+    const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+    return { runtime, cred, sawBound: () => sawBound };
+  }
+
+  it("合成照常完成，Host 没收到 maxResponseBytes", async () => {
+    const kit = await strictHost([MP3]);
+    const made = await kit.runtime.speech.speak({ ...say(), credentialRef: kit.cred.ref });
+    expect(made.byteLength).toBe(MP3.byteLength);
+    expect(kit.sawBound()).toBe(false);
+    await kit.runtime.shutdown();
+  });
+
+  it("超过资源库单份上限的音频在 JS 这边截住：明确失败、不落资源", async () => {
+    const kit = await strictHost([MP3], { resource: { publish: { maxBytes: 4 } } });
+    const failed = await failure(() => kit.runtime.speech.speak({ ...say(), credentialRef: kit.cred.ref }));
+    expect(failed.code).toBe("RESOURCE_LIMIT_EXCEEDED");
+    expect(kit.runtime.resources.publishedBytes).toBe(0);
+    await kit.runtime.shutdown();
+  });
+
+  it("对方回了、解不出音频也记一笔账", async () => {
+    const kit = await strictHost([Uint8Array.from([])]);
+    const before = kit.runtime.usageEntries().length;
+    expect((await failure(() => kit.runtime.speech.speak({ ...say(), credentialRef: kit.cred.ref }))).code).toBe("MODEL_RESPONSE_INVALID");
+    expect(kit.runtime.usageEntries().length).toBe(before + 1);
+    await kit.runtime.shutdown();
+  });
+});
+
 describe("两张表各自独立", () => {
   it("**只接了听写的构建，说话仍是明确不可用**", async () => {
     /*
@@ -589,4 +633,29 @@ describe("闭集里的那两个按钮", () => {
     expect(results.join("\n")).toContain("speech defaults");
     await kit.runtime.shutdown();
   }, 30_000);
+});
+
+describe("出网口上的 HTTP 拒绝", () => {
+  it("非 2xx 读一小截正文归进闭集 providerReason，对方原话不进消息", async () => {
+    const { createModelResponses } = await import("../src/model/core/index.js");
+    const host = {
+      prepareModelNetwork: async () => ({ id: "h1" }),
+      cancelModelNetwork: async () => undefined,
+      executeModelNetwork: async (input: {
+        onResponse?: (info: { status: number; contentType?: string }) => void;
+        onBytes?: (chunk: Uint8Array) => void;
+      }) => {
+        input.onResponse?.({ status: 401, contentType: "application/json" });
+        input.onBytes?.(new TextEncoder().encode('{"error":{"code":"invalid_api_key","message":"Incorrect API key sk-abc"}}'));
+        return "completed" as const;
+      },
+    };
+    const responses = createModelResponses(host as never);
+    const failed = await responses
+      .request({ channel: "model", endpoint: "https://api.openai.com/v1/audio/transcriptions", authScheme: "bearer", body: new Uint8Array(), timeoutMs: 1000 })
+      .then(() => undefined, (error: unknown) => error as PrologueError);
+    expect(failed).toMatchObject({ code: "MODEL_HTTP_ERROR", status: 401, providerReason: "auth-invalid" });
+    expect(failed?.message).not.toContain("sk-abc");
+    await responses.close();
+  });
 });

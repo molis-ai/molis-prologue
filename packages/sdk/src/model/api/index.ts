@@ -128,6 +128,7 @@ export type {
   SpeechDefaults,
   SpeechReceipt,
   SpeechSurface,
+  SpeechTarget,
   TranscribeInput,
   TranscriptDefaults,
   TranscriptReceipt,

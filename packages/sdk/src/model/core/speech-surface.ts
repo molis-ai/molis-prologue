@@ -49,7 +49,7 @@ export interface TranscriptReceipt {
  * 往哪发、用哪把钥匙。`auth: "none"` 只给本机回环上不要钥匙的服务（Ollama 一类），那时不给 `credentialRef`；
  * 地址和放行由 Host 核。`signal` 取消这一次：出网中的请求由 Host 取消，之后不落资源、不记账。
  */
-interface SpeechTarget {
+export interface SpeechTarget {
   readonly protocol: string;
   readonly endpoint: string;
   readonly credentialRef?: ExactRef<"credential">;
@@ -124,7 +124,8 @@ export function createSpeechSurface(deps: {
   readonly defaultTimeoutMs: number;
   /**
    * 合成回来的音频最多收多大。音频要整段落进资源库，所以就是资源库单份的上限（`config.resource.publish.maxBytes`），
-   * Host 按它截住响应，不另立一个数。
+   * 不另立一个数。在 JS 这边按收到的字节截（超了 `RESOURCE_LIMIT_EXCEEDED`、出网被取消）：不是每个 Host 都收
+   * `maxResponseBytes`，而合成原来在那些 Host 上是能用的。
    */
   readonly maxAudioBytes: number;
 }): SpeechSurface {
@@ -136,7 +137,7 @@ export function createSpeechSurface(deps: {
     adapter: { readonly authScheme: import("./types.js").ModelAuthScheme; extraHeaders(): Readonly<Record<string, string>> },
     body: { readonly bytes: Uint8Array; readonly contentType?: string },
     signal: AbortSignal,
-    maxResponseBytes?: number,
+    localMaxBytes?: number,
   ) =>
     deps.responses.request({
       channel: "model",
@@ -145,12 +146,21 @@ export function createSpeechSurface(deps: {
       authScheme: input.auth ?? adapter.authScheme,
       body: body.bytes,
       timeoutMs: input.timeoutMs ?? deps.defaultTimeoutMs,
-      ...(maxResponseBytes === undefined ? {} : { maxResponseBytes }),
       extraHeaders: {
         ...adapter.extraHeaders(),
         ...(body.contentType === undefined ? {} : { "content-type": body.contentType }),
       },
-    }, signal);
+    }, signal, localMaxBytes);
+  /** 对方回了就记账，哪怕解不出或刚好被取消：一次计了费的调用不能不在账上。 */
+  const settle = <T extends { readonly spend: SpeechSpend }>(read: () => T): T => {
+    let outcome: T | undefined;
+    try {
+      outcome = read();
+      return outcome;
+    } finally {
+      deps.usage.record({ ...unknownUsage(), ...(outcome === undefined ? {} : reportedCost(outcome.spend)) });
+    }
+  };
 
   return {
     useSpeechDefaults(next): void {
@@ -171,9 +181,8 @@ export function createSpeechSurface(deps: {
         // **校验在出网之前。** 空文本几家会回一段零长度的音频，而它在调用方那边看起来就是「合成成功了」。
         assertSpeechRequest(input);
         const response = await send(input, adapter, adapter.buildBody({ request: input }), signal, deps.maxAudioBytes);
-        const outcome = adapter.readOutcome({ bytes: response.bytes, contentType: response.contentType });
+        const outcome = settle(() => adapter.readOutcome({ bytes: response.bytes, contentType: response.contentType }));
         signal.throwIfAborted();
-        deps.usage.record({ ...unknownUsage(), ...reportedCost(outcome.spend) });
 
         /*
          * 字节落进资源库，回执里只带引用。**这不是为语音新立的规矩**——
@@ -217,9 +226,8 @@ export function createSpeechSurface(deps: {
           audio: { bytes, mediaType: held.mediaType },
         });
         const response = await send(input, adapter, body, signal);
-        const outcome = adapter.readOutcome(new TextDecoder().decode(response.bytes), response.contentType);
+        const outcome = settle(() => adapter.readOutcome(new TextDecoder().decode(response.bytes)));
         signal.throwIfAborted();
-        deps.usage.record({ ...unknownUsage(), ...reportedCost(outcome.spend) });
 
         /*
          * 转出来的文字是**派生资源**，父亲是那段音频。和 OCR 那条一样：

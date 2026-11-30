@@ -1021,6 +1021,7 @@ SpeechReceipt
 SpeechRequest
 SpeechSpend
 SpeechSurface
+SpeechTarget
 splitDeferredTools
 SqlDialect
 StartRunInput
@@ -2840,6 +2841,7 @@ export interface ModuleConfig {
         reasoningEffort?: ReasoningEffort;
         includeUsage?: boolean;
         probeMaxTokens?: number;
+        maxOutputTokens?: number;
     }>;
 }
 
@@ -2918,6 +2920,7 @@ export interface ResolvedConfig {
         images: ImageLimits;
         maxStructuredResponseBytes: number;
         probeMaxTokens: number;
+        maxOutputTokens: number | undefined;
     }>;
 }
 
@@ -8537,7 +8540,7 @@ export interface SpeechSurface {
 }
 
 model/core/speech-surface.d.ts :: SpeechTarget
-interface SpeechTarget {
+export interface SpeechTarget {
     readonly protocol: string;
     readonly endpoint: string;
     readonly credentialRef?: ExactRef<"credential">;
@@ -8647,7 +8650,7 @@ export interface TranscriptAdapter {
         readonly request: TranscriptRequest;
         readonly audio: AudioPayload;
     }): SpeechBody;
-    readOutcome(body: string, contentType?: string): TranscriptOutcome;
+    readOutcome(body: string): TranscriptOutcome;
 }
 
 model/core/speech.d.ts :: TranscriptFormat

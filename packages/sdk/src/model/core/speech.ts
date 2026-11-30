@@ -160,11 +160,8 @@ export interface TranscriptAdapter {
     readonly request: TranscriptRequest;
     readonly audio: AudioPayload;
   }): SpeechBody;
-  /**
-   * 从响应正文里解出文本。**解不出来要抛**；对方明说的空串（静音）照收。`contentType` 是对方响应头说的，
-   * 认不出就是 `undefined`。
-   */
-  readOutcome(body: string, contentType?: string): TranscriptOutcome;
+  /** 从响应正文里解出文本。**解不出来要抛**；对方明说的空串（静音）照收。 */
+  readOutcome(body: string): TranscriptOutcome;
 }
 
 export type SelectSpeechAdapter = (protocol: string) => SpeechAdapter;
