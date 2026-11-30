@@ -660,9 +660,12 @@ it("命令已执行但附带的命令记录没存下：结果照常交回、说�
   expect(seen.find(event => event.type === "completed")).toBeDefined();
   const result = seen.find((event): event is Extract<ModelEvent, { type: "tool-result" }> => event.type === "tool-result" && event.callId === "save-failed");
   expect(result?.outcome).not.toBe("failed");
+  // The note leads the observation: a truncated observation keeps only its head.
+  expect(result?.text).toMatch(/^receipt: not saved .*do not run it again/);
   expect(result?.text).toContain("exit 0");
-  expect(result?.text).toContain("receipt: not saved");
-  expect(result?.text).toContain("do not run it again");
+  // The App hears about the record that did not land.
+  expect(runtime.ledgerFailures.filter(entry => entry.kind === "ledger-write-failed").map(entry => entry.detail))
+    .toEqual([expect.stringContaining("(call save-failed) was not saved; the command ran")]);
   expect(seen.filter(event => event.type === "command-receipt")).toEqual([]);
   expect(host.dispatches).toHaveLength(1);
   expect(readFileSync(join(project, "ran.txt"), "utf8")).toBe("x");

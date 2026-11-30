@@ -55,12 +55,26 @@ it("system tools come in two timeout tiers: long-running ones follow the ceiling
       // The quick tier never sits above the ceiling.
       expect(timeoutOf(lowered)(name), name).toBe(10_000);
     }
-    // A quickTimeoutMs that is not a positive whole number is ignored, not fatal.
-    expect(resolveModuleConfig({ tool: { quickTimeoutMs: -1 } }).tool.quickTimeoutMs).toBe(30_000);
+    // Lowering the ceiling alone is not a clamp of anything the App asked for.
     expect(lowered.ledgerFailures.filter((one) => one.kind === "tool-timeout-clamped")).toEqual([]);
   } finally {
     await Promise.all([plain.shutdown(), tuned.shutdown(), lowered.shutdown()]);
   }
+});
+
+it("quickTimeoutMs is validated like maxTimeoutMs and clamped to the ceiling in the resolved config, with a diagnostic", async () => {
+  expect(() => resolveModuleConfig({ tool: { quickTimeoutMs: -1 } })).toThrow("tool.quickTimeoutMs");
+  expect(() => resolveModuleConfig({ tool: { quickTimeoutMs: 1.5 } })).toThrow("tool.quickTimeoutMs");
+  // Clamped in the config itself, whichever layer lowered the ceiling.
+  expect(resolveModuleConfig({ tool: { quickTimeoutMs: 45_000, maxTimeoutMs: 10_000 } }).tool.quickTimeoutMs).toBe(10_000);
+  expect(resolveModuleConfig({ tool: { quickTimeoutMs: 45_000 } }, { tool: { maxTimeoutMs: 10_000 } }).tool).toMatchObject({ quickTimeoutMs: 10_000, maxTimeoutMs: 10_000 });
+  const runtime = await createRuntime({ app: APP, host: createMemoryHost(), preset: "local-agent",
+    config: { tool: { maxTimeoutMs: 10_000, quickTimeoutMs: 45_000 } } });
+  try {
+    expect(runtime.systemTools.find((one) => one.name === "read")?.registration.timeoutMs).toBe(10_000);
+    expect(runtime.ledgerFailures.filter((one) => one.kind === "tool-timeout-clamped").map((one) => one.detail))
+      .toEqual(["config.tool.quickTimeoutMs asked for a 45000 ms timeout; it runs with the Runtime ceiling of 10000 ms."]);
+  } finally { await runtime.shutdown(); }
 });
 
 /** 场景包给一层，App 再给一层。**App 是最终装配者，压得住包。** */

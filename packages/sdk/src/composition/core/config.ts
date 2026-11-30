@@ -86,7 +86,10 @@ export interface ModuleConfig {
      * 就用它；登记高过它的工具按它登记，记一条开发期诊断（`tool-timeout-clamped`），不拒。
      */
     maxTimeoutMs?: number;
-    /** 系统工具里跑得快的那一档（列、读、写、改、问人、任务图、会话操作……）的超时。高过天花板时按天花板算。 */
+    /**
+     * 系统工具里跑得快的那一档（列、读、写、改、问人、任务图、会话操作……）的超时。高过天花板时按天花板算，
+     * 记一条开发期诊断（`tool-timeout-clamped`）。
+     */
     quickTimeoutMs?: number;
     /** 一次工具观察回灌多少。看构建日志要 500 行，问一句 50 行就够。 */
     observation?: Readonly<{ maxLines?: number; maxBytes?: number }>;
@@ -444,10 +447,7 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
       }),
       tool: Object.freeze({
         ...resolved.tool,
-        maxTimeoutMs: toolTimeout(layer.tool?.maxTimeoutMs) ?? resolved.tool.maxTimeoutMs,
-        // 不是正整数就当没配，留着下面一层的数：一处笔误不该让整台 Runtime 起不来。
-        quickTimeoutMs: Number.isSafeInteger(layer.tool?.quickTimeoutMs) && layer.tool!.quickTimeoutMs! > 0
-          ? layer.tool!.quickTimeoutMs! : resolved.tool.quickTimeoutMs,
+        ...toolTimeouts(resolved.tool, layer.tool),
         ...strip({ deferToolSchemasBeyond: layer.tool?.deferToolSchemasBeyond }),
         inputWaitTtlMs: waitTtl(layer.tool?.inputWaitTtlMs, resolved.tool.inputWaitTtlMs),
         askUserQuestionTypes: questionTypes(layer.tool?.askUserQuestionTypes) ?? resolved.tool.askUserQuestionTypes,
@@ -557,9 +557,19 @@ function strip<T extends object>(layer: T | undefined): Partial<T> {
   ) as Partial<T>;
 }
 
-function toolTimeout(value: number | undefined): number | undefined {
-  if (value !== undefined && (!Number.isSafeInteger(value) || value <= 0)) throw new RangeError("tool.maxTimeoutMs must be a positive integer");
+function toolTimeout(value: number | undefined, name: string): number | undefined {
+  if (value !== undefined && (!Number.isSafeInteger(value) || value <= 0)) throw new RangeError(`tool.${name} must be a positive integer`);
   return value;
+}
+
+/** 两档工具超时：这一层给了就用这一层的；快的那一档不高过天花板（装配根照它记 `tool-timeout-clamped`）。 */
+function toolTimeouts(
+  below: ResolvedConfig["tool"],
+  layer: NonNullable<ModuleConfig["tool"]> | undefined,
+): Pick<ResolvedConfig["tool"], "maxTimeoutMs" | "quickTimeoutMs"> {
+  const maxTimeoutMs = toolTimeout(layer?.maxTimeoutMs, "maxTimeoutMs") ?? below.maxTimeoutMs;
+  const quickTimeoutMs = toolTimeout(layer?.quickTimeoutMs, "quickTimeoutMs") ?? below.quickTimeoutMs;
+  return { maxTimeoutMs, quickTimeoutMs: Math.min(quickTimeoutMs, maxTimeoutMs) };
 }
 
 function memoryModelOrigin(value: unknown): MemoryModelOrigin {

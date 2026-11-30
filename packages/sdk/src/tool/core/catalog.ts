@@ -177,20 +177,25 @@ function validateToolEntry(given: ToolRegistration, limits: ToolCatalogLimits): 
       `"${entry.name}" is a reserved system tool name and cannot be shadowed in the tool catalog.`,
     );
   }
-  return Object.freeze({ ...entry, timeoutMs: boundedTimeout(entry, limits), parameters: Object.freeze({ ...entry.parameters }) });
+  const timeoutMs = boundedTimeout(entry, limits);
+  noteClamped([{ tool: entry.name, askedMs: entry.timeoutMs, appliedMs: timeoutMs }], limits);
+  return Object.freeze({ ...entry, timeoutMs, parameters: Object.freeze({ ...entry.parameters }) });
 }
 
 /**
  * 登记的超时，按天花板夹紧。**不是正整数照旧拒**：那是写错了，猜一个数替它跑不如当场说清。
- * 高过天花板不拒：按天花板登记，记一条开发期诊断。
+ * 高过天花板不拒：按天花板登记（诊断由 `noteClamped` 在整份核完之后记）。
  */
 function boundedTimeout(entry: ToolRegistration, limits: ToolCatalogLimits): number {
   if (!Number.isInteger(entry.timeoutMs) || entry.timeoutMs < 1) {
     throw createPrologueError("TOOL_REGISTRATION_INVALID", "A tool needs a positive timeout.");
   }
-  if (entry.timeoutMs <= limits.maxTimeoutMs) return entry.timeoutMs;
-  limits.onTimeoutClamped?.({ tool: entry.name, askedMs: entry.timeoutMs, appliedMs: limits.maxTimeoutMs });
-  return limits.maxTimeoutMs;
+  return Math.min(entry.timeoutMs, limits.maxTimeoutMs);
+}
+
+/** 真被夹过的那几条，各记一条开发期诊断。**只在整份都登记得进去之后调**：被拒的那一份不留诊断。 */
+function noteClamped(entries: readonly { tool: string; askedMs: number; appliedMs: number }[], limits: ToolCatalogLimits): void {
+  for (const one of entries) if (one.askedMs !== one.appliedMs) limits.onTimeoutClamped?.(one);
 }
 
 export function validateDynamicToolRegistrations(
@@ -220,6 +225,7 @@ export function validateDynamicToolRegistrations(
     seen.add(entry.name);
     validated.push(Object.freeze({ ...entry, timeoutMs, parameters: Object.freeze(structuredClone(entry.parameters)) }));
   }
+  noteClamped(entries.map((one, index) => ({ tool: one.name, askedMs: one.timeoutMs, appliedMs: validated[index]!.timeoutMs })), limits);
   return Object.freeze(validated);
 }
 

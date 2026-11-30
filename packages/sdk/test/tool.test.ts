@@ -9,6 +9,7 @@ import {
   type ToolRegistration,
 } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
+import { validateDynamicToolRegistrations } from "../src/tool/core/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 
@@ -89,6 +90,17 @@ describe("工具目录：目录不含 execute", () => {
     expect(catalog.update({ ...ENTRY, timeoutMs: 999 }).timeoutMs).toBe(999);
     expect(clamped).toHaveLength(1);
     expect(failure(() => catalog.update({ ...ENTRY, timeoutMs: 0 })).code).toBe("TOOL_REGISTRATION_INVALID");
+  });
+
+  it("一批动态工具里有一样登记不进去：整批拒，被夹过的那几样也不留诊断", () => {
+    const clamped: unknown[] = [];
+    const limits = { maxTimeoutMs: 1000, maxParallel: 2, onTimeoutClamped: (notice: unknown) => clamped.push(notice) };
+    const long = { ...ENTRY, name: "long", timeoutMs: 5000 };
+    expect(failure(() => validateDynamicToolRegistrations([long, { ...ENTRY, name: "broken", timeoutMs: 0 }], limits)).code)
+      .toBe("TOOL_REGISTRATION_INVALID");
+    expect(clamped).toEqual([]);
+    expect(validateDynamicToolRegistrations([long, { ...ENTRY, name: "short", timeoutMs: 10 }], limits).map((one) => one.timeoutMs)).toEqual([1000, 10]);
+    expect(clamped).toEqual([{ tool: "long", askedMs: 5000, appliedMs: 1000 }]);
   });
 
   it("登记项冻住，拿到之后改不动", () => {

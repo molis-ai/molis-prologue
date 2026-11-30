@@ -11,7 +11,7 @@ import { WORKSPACE_COMMAND_RECEIPT_KIND, type WorkspaceMutator } from "../../wor
 import type { SandboxGrants } from "../../host/core/index.js";
 import { describeWait, type BackgroundTask, type WaitCondition } from "../../orchestration/core/index.js";
 import { isCommandAllowed } from "./modes.js";
-import { boundedWait, mergeAbort, type ToolCall, type ToolContext } from "./system-tools-context.js";
+import { boundedWait, mergeAbort, withinCallDeadline, type ToolCall, type ToolContext } from "./system-tools-context.js";
 import { afterWriteCheckOperationKey, checkAfterWrite } from "./after-write-check.js";
 import { exitOutcome } from "./command-outcome.js";
 
@@ -204,7 +204,8 @@ export function workspaceTools(tool: ToolContext) {
       const plan = await mutatorOf().preparePatch({ path, nextText });
       return applyFilePatch("edit", plan, call);
     },
-    async runCommand({ args, callId, gate, abort }: ToolCall): Promise<string> {
+    async runCommand(call: ToolCall): Promise<string> {
+      const { args, callId, gate, abort } = call;
       const executable = text(args.executable, "executable");
       const argv = Array.isArray(args.argv) ? args.argv.map(String) : [];
       /*
@@ -229,6 +230,11 @@ export function workspaceTools(tool: ToolContext) {
         // 原样递给准备入口——那里是这份声明的第一道边界，形状在那儿核。
         ...(args.grants === undefined ? {} : { grants: args.grants as SandboxGrants }),
         operationKey: `run-command:${commandInvocations}`,
+        /*
+         * Host 掐命令的时限跟这次调用的期限走（长的那一档就是天花板），只留一点余量：Host 先到点，交回的是一张
+         * `timed-out` 的回执——已知的结局；不让调用的期限先掐成一次工具超时。
+         */
+        timeoutMs: Math.max(1, withinCallDeadline(call)),
       });
       let running: ReturnType<WorkspaceMutator["runCommand"]> | undefined;
       let opened!: () => void;
@@ -236,7 +242,7 @@ export function workspaceTools(tool: ToolContext) {
         opened = resolve;
       });
       let recorded: Promise<string> | undefined;
-      /** 记下这条命令的事实。回的是要补在观察末尾的一句（回执没存下时说一声），存好了就是空串。 */
+      /** 记下这条命令的事实。回的是要放在观察开头的一句（回执没存下时说一声），存好了就是空串。 */
       const record = (receipt: Awaited<ReturnType<WorkspaceMutator["runCommand"]>>): Promise<string> => {
         if (recorded) return recorded;
         recorded = (async () => {
@@ -258,7 +264,7 @@ export function workspaceTools(tool: ToolContext) {
              * 命令跑完了，结果就在手上：这不是「不知道发生了没有」，不进对账。副作用链上那一笔有它自己的回执；
              * 没存下的只是这份附带的命令记录。照实说一句，并说清不要再跑一遍。
              */
-            return "\nreceipt: not saved (the command ran and its result is above; its record could not be stored — do not run it again for that)";
+            return "receipt: not saved (the command ran and its result is below; its record could not be stored — do not run it again for that)\n";
           }
         })();
         return recorded;
@@ -283,13 +289,14 @@ export function workspaceTools(tool: ToolContext) {
         opened();
         const receipt = await running;
         const unsaved = await record(receipt);
-        return [
+        // 那一句放开头：观察过长被截时只留开头，「别重跑」不能被截掉。
+        return unsaved + [
           `exit ${exitOutcome(receipt)}`,
           receipt.stdout && `stdout:\n${receipt.stdout}`,
           receipt.stderr && `stderr:\n${receipt.stderr}`,
         ]
           .filter(Boolean)
-          .join("\n") + unsaved;
+          .join("\n");
       } finally {
         opened();
         stop?.();

@@ -361,9 +361,17 @@ export function assembleCatalogs(
 > {
   const { input, assembled, runtimeConfig, assembly, cells, report, random, resources, ledgerFailures } = scope;
 
+  const clamped = (what: string, askedMs: number, appliedMs: number): void => {
+    ledgerFailures.push({ seq: ledgerFailures.length + 1, kind: "tool-timeout-clamped",
+      detail: `${what} asked for a ${String(askedMs)} ms timeout; it runs with the Runtime ceiling of ${String(appliedMs)} ms.` });
+  };
+  // App 自己把快的那一档配得高过天花板：配置里已按天花板算，这里告诉它一声。
+  const askedQuick = input.config?.tool?.quickTimeoutMs;
+  if (askedQuick !== undefined && askedQuick > runtimeConfig.tool.quickTimeoutMs) {
+    clamped("config.tool.quickTimeoutMs", askedQuick, runtimeConfig.tool.quickTimeoutMs);
+  }
   const tools = createToolCatalog({ ...DEFAULT_TOOL_LIMITS, maxTimeoutMs: runtimeConfig.tool.maxTimeoutMs,
-    onTimeoutClamped: ({ tool, askedMs, appliedMs }) => ledgerFailures.push({ seq: ledgerFailures.length + 1, kind: "tool-timeout-clamped",
-      detail: `Tool "${tool}" asked for a ${String(askedMs)} ms timeout; it runs with the Runtime ceiling of ${String(appliedMs)} ms.` }) });
+    onTimeoutClamped: ({ tool, askedMs, appliedMs }) => clamped(`Tool "${tool}"`, askedMs, appliedMs) });
   const systemTools = resolveSystemTools({
     assembled,
     timeouts: { maxTimeoutMs: runtimeConfig.tool.maxTimeoutMs, quickTimeoutMs: runtimeConfig.tool.quickTimeoutMs },
