@@ -38,10 +38,10 @@ const toolCall = (id: string, name: string, args: Readonly<Record<string, unknow
   ],
 });
 const writeCall = toolCall("c1", "write", { path: "src/new.ts", text: WRITTEN });
-const ALLOW_ALL: readonly PolicyRule[] = [{ source: "user", effect: "allow", kinds: ["mutate-local", "mutate-external"] }];
+const ALLOW_ALL: readonly PolicyRule[] = [{ source: "user", effect: "allow", kinds: ["local_write", "exec", "external_send"] }];
 const ASK_COMMANDS: readonly PolicyRule[] = [
-  { source: "user", effect: "allow", kinds: ["mutate-local"] },
-  { source: "user", effect: "ask", kinds: ["mutate-external"] },
+  { source: "user", effect: "allow", kinds: ["local_write"] },
+  { source: "user", effect: "ask", kinds: ["exec", "external_send"] },
 ];
 const NODE = "node";
 const NODE_CHECK = { command: { executable: NODE, argv: ["--check", "src/new.ts"] } };
@@ -264,7 +264,7 @@ describe("写后检查：执行器只解析，SDK 核过再经命令审查去跑
     // 一次写入一张检查回执，挂在写入那次调用的 id 上。
     expect(receipts().map((one) => one.callId)).toEqual(["c1:diagnostics"]);
     const effect = runtime.effects.get(receipts()[0]!.effectRef);
-    expect(effect?.proposal.kind).toBe("mutate-external");
+    expect(effect?.proposal.kind).toBe("exec");
     expect(effect?.proposal.summary).toBe(`${NODE} --check src/new.ts`);
     expect(evidence.changesSoFar().map((one) => one.path)).toEqual(["src/new.ts"]);
     await runtime.shutdown();
@@ -526,14 +526,14 @@ describe("写后检查：执行器只解析，SDK 核过再经命令审查去跑
         pendings: runtime.effects.pendings,
         ignore: createIgnoreRules(),
         now: () => runtime.readClock(),
-        limits: resolveModeLimits({ mode: "debug", posture: { sandbox: "workspace-write", network: false, approval: "untrusted" }, assembled: { workspace: true }, diagnosticCommands }),
+        limits: resolveModeLimits({ mode: "read-only", posture: { sandbox: "workspace-write", network: false }, assembled: { workspace: true }, diagnosticCommands }),
         afterWrite: { resolve: async () => JSON.stringify(NODE_CHECK), answerWithinMs: 30_000, runSignal: () => undefined, maxTimeoutMs: 60_000 },
       });
       const write = runtime.systemTools.find((one) => one.name === "write")?.registration;
       const text = await runner({ registration: write!, args: { path: "src/new.ts", text: WRITTEN } });
       expect(typeof text === "string" ? text : text.text).toMatch(/^wrote src\/new\.ts/);
       expect(processes).toHaveLength(ran);
-      if (ran === 0) expect(text).toContain('not checked: the "debug" mode runs only named diagnostics');
+      if (ran === 0) expect(text).toContain('not checked: the "read-only" mode runs only named diagnostics');
       await runtime.shutdown();
     }
   });
@@ -577,7 +577,7 @@ describe("写后检查：执行器只解析，SDK 核过再经命令审查去跑
   it("这一样在包里是只读分析，标了写后检查，执行器缺了只是不查", () => {
     const tool = OFFICIAL_CODING_PACK.tools?.find((one) => one.registration.name === "coding.diagnose-after-write");
     expect(tool?.afterWriteCheck).toBe(true);
-    expect(tool?.registration.effectKind).toBe("safe-read");
+    expect(tool?.registration.effectKind).toBe("read");
     expect(tool?.executor).toBe(CODING_EXECUTORS.diagnostics);
   });
 

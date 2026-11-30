@@ -21,7 +21,7 @@ const ENTRY: ToolRegistration = {
     required: ["q"],
     additionalProperties: false,
   },
-  effectKind: "safe-read",
+  effectKind: "read",
   timeoutMs: 5000,
   idempotent: true,
 };
@@ -173,8 +173,8 @@ describe("工具调用：核对不过则零调用", () => {
   });
 
   it("闭合 schema 的 App 工具只收到声明了的键；开放的照收多给的", async () => {
-    const { runtime, now } = await ready({ rules: [{ source: "user", effect: "allow", kinds: ["mutate-external"] }] });
-    const send = { name: "send-mail", description: "send", effectKind: "mutate-external" as const, timeoutMs: 5000 };
+    const { runtime, now } = await ready({ rules: [{ source: "user", effect: "allow", kinds: ["external_send"] }] });
+    const send = { name: "send-mail", description: "send", effectKind: "external_send" as const, timeoutMs: 5000 };
     runtime.tools.register({ ...send, parameters: { type: "object", properties: { to: { type: "string" }, body: { type: "string" } }, required: ["to"] } });
     runtime.tools.register({ ...send, name: "send-open", parameters: { type: "object", properties: { to: { type: "string" } }, additionalProperties: true } });
     runtime.tools.register({ ...send, name: "send-schema", parameters: { type: "object", properties: { to: { type: "string" } }, additionalProperties: { type: "string" } } });
@@ -213,10 +213,12 @@ describe("工具调用：核对不过则零调用", () => {
     await runtime.shutdown();
   });
 
-  it("安全只读不必过门；会改外界的一律过门", async () => {
-    const { runtime, now } = await ready();
+  it("只读不必过门；会改世界的一律过门，被拦就零执行", async () => {
+    const { runtime, now } = await ready({
+      rules: [{ source: "user", effect: "deny", match: { what: "tool" as const, name: "write" } }],
+    });
     const invoker = runtime.createToolInvoker();
-    // read 是 safe-read：直接跑。
+    // read 是只读：直接跑。
     const observed = await invoker.invoke({
       request: { name: "read", args: { path: "a.ts" } },
       run: async () => "file body",
@@ -225,7 +227,7 @@ describe("工具调用：核对不过则零调用", () => {
     });
     expect(observed.text).toBe("file body");
 
-    // write 是 mutate-local：没有规则放行 → 默认拒绝 → 零执行。
+    // write 是本机写：它过门，门上那条拒绝拦住它 → 零执行。
     let ran = 0;
     const error = await asyncFailure(() =>
       invoker.invoke({

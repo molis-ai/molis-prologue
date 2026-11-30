@@ -13,12 +13,15 @@ import {
   type StorageCommitInput,
   type StorageRecord,
 } from "../../host/core/index.js";
-import type {
-  EffectKind,
-  PolicyDecision,
-  PolicyOutcome,
-  PolicySubject,
-  RuleSource,
+import {
+  decisionReasonOf,
+  decisionViaOf,
+  effectKindOf,
+  type EffectKind,
+  type PolicyDecision,
+  type PolicyOutcome,
+  type PolicySubject,
+  type RuleSource,
 } from "./rules.js";
 import type { EffectOrigin } from "./pending-state.js";
 import {
@@ -47,13 +50,6 @@ const EFFECT_KIND = "effects";
 const PENDING_KIND = "pendings";
 const FORMAT = 1;
 
-const EFFECT_KINDS: readonly EffectKind[] = [
-  "safe-read",
-  "mutate-local",
-  "mutate-external",
-  "user-visible",
-  "unknown",
-];
 const EFFECT_STATES: readonly StoredEffectState[] = [
   "prepared",
   "awaiting-approval",
@@ -66,20 +62,7 @@ const EFFECT_STATES: readonly StoredEffectState[] = [
   "reconcile-required",
 ];
 const OUTCOMES: readonly PolicyOutcome[] = ["allow", "ask", "deny"];
-const DECISION_REASONS: readonly PolicyDecision["reason"][] = [
-  "hard-deny",
-  "floor-deny",
-  "rule-deny",
-  "rule-ask",
-  "rule-allow",
-  "posture-never-denies",
-  "unknown-kind",
-  "standing-approval",
-  "sandbox-escalation",
-  "sandbox-grant",
-  "hook-restricted",
-  "default-deny",
-];
+
 const RULE_SOURCES: readonly RuleSource[] = ["org", "project", "user", "runtime"];
 
 const encoder = new TextEncoder();
@@ -224,9 +207,7 @@ function parseReviewRef(value: unknown): ExactRef<"resource"> | undefined {
 }
 
 function parseEffectKind(value: unknown): EffectKind | undefined {
-  return typeof value === "string" && (EFFECT_KINDS as readonly string[]).includes(value)
-    ? (value as EffectKind)
-    : undefined;
+  return typeof value === "string" ? effectKindOf(value) : undefined;
 }
 
 function parseEffectState(value: unknown): StoredEffectState | undefined {
@@ -238,16 +219,11 @@ function parseEffectState(value: unknown): StoredEffectState | undefined {
 function parseDecision(value: unknown): PolicyDecision | undefined {
   const row = asRecord(value);
   const outcome = asString(row?.outcome);
-  const reason = asString(row?.reason);
-  if (
-    row === undefined ||
-    outcome === undefined ||
-    reason === undefined ||
-    !(OUTCOMES as readonly string[]).includes(outcome) ||
-    !(DECISION_REASONS as readonly string[]).includes(reason)
-  ) {
+  const reason = decisionReasonOf(row?.reason);
+  if (row === undefined || outcome === undefined || reason === undefined || !(OUTCOMES as readonly string[]).includes(outcome)) {
     return undefined;
   }
+  const via = decisionViaOf(row.via);
   const why = row.why === undefined ? undefined : asString(row.why);
   const source = row.source === undefined ? undefined : asString(row.source);
   if (row.why !== undefined && why === undefined) {
@@ -261,7 +237,8 @@ function parseDecision(value: unknown): PolicyDecision | undefined {
   }
   return {
     outcome: outcome as PolicyOutcome,
-    reason: reason as PolicyDecision["reason"],
+    reason,
+    ...(via === undefined ? {} : { via }),
     ...(why === undefined ? {} : { why }),
     ...(source === undefined ? {} : { source: source as RuleSource }),
   };

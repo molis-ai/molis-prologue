@@ -40,8 +40,9 @@ function say(text: string): { readonly frames: readonly string[] } {
 
 /** 「工具这一类放行」。**没有它就是一条规则都没有**，于是撞默认拒绝。 */
 const ALLOW_TOOLS = { source: "user", effect: "allow", match: { what: "tool" } } as const;
-/** 「本地改动不许」。板的写归这一类，读不归。 */
-const DENY_LOCAL = { source: "user", effect: "deny", kinds: ["mutate-local"] } as const;
+/** 「这两样写板工具不许」。 */
+const DENY_BOARD_REPORT = { source: "user", effect: "deny", match: { what: "tool", name: "board-report" } } as const;
+const DENY_BOARD_PLAN = { source: "user", effect: "deny", match: { what: "tool", name: "board-plan" } } as const;
 
 interface Bench {
   readonly runtime: Runtime;
@@ -394,7 +395,7 @@ describe("模型手上那块任务图", () => {
     await it_.runtime.shutdown();
   });
 
-  it("**一条规则都没有时写板是默认拒绝**，而且板上零进展", async () => {
+  it("**一条规则都没有时写板照常做**：板工具归只读那一档，不造 Effect、不弹审批", async () => {
     const it_ = await bench([]);
     /*
      * 板由 App 这边先摆好——这一条要问的是「模型那条路过不过门」，
@@ -412,28 +413,23 @@ describe("模型手上那块任务图", () => {
       }),
       say("tried"),
     ]);
-    const denied = (await it_.run()).join("\n");
+    const done = (await it_.run()).join("\n");
     /*
-     * 写板落盘，所以它**和改文件同一档**：说它只读的话，一套「本地
-     * 改动要问我」的规则会绕过这块板生效，而这块板正是别的角色照着
-     * 干活的依据。
+     * 板工具只改这台 Runtime 自己的协作状态，不碰盘外、不出网（`T-02`）。谁能改板归 App 的权限层：
+     * 要拦就写显式拒绝（下一条）。
      */
-    expect(denied).toContain("EFFECT_NOT_AUTHORIZED");
+    expect(done).not.toContain("EFFECT_NOT_AUTHORIZED");
     const after = it_.runtime.boards.get(held.ref);
-    expect(after.nodes[0]?.reports).toHaveLength(0);
-    expect(after.version).toBe(1);
+    expect(after.nodes[0]?.reports).toHaveLength(1);
+    expect(after.version).toBe(2);
     await it_.runtime.shutdown();
   });
 
-  it("**「本地改动不许」拦得住写板，拦不住读板**", async () => {
+  it("**显式拒绝写板工具拦得住写板，拦不住读板**", async () => {
     /*
-     * 写板落盘，所以它归 `mutate-local`——**和改文件同一档**。
-     *
-     * 说它只读的话，这条规则会从板上绕过去：一套「本地改动要问我」的
-     * 装配以为自己管住了所有落盘的东西，而这块板正是别的角色照着干活
-     * 的依据，谁都能往里写。读不归这一类：读一眼图改不了任何东西。
+     * 板工具归只读那一档，但显式拒绝照样拦得住它们：App 写一条「这两样不许」，模型那条路就零写入。
      */
-    const it_ = await bench([ALLOW_TOOLS, DENY_LOCAL]);
+    const it_ = await bench([ALLOW_TOOLS, DENY_BOARD_REPORT, DENY_BOARD_PLAN]);
     const held = await it_.runtime.boards.admit({
       nodes: [{ id: "read", title: "read the auth code", dependsOn: [], onFailure: "fail-dependents" }],
     });

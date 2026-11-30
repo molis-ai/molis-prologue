@@ -38,7 +38,7 @@ async function bench(connect = true) {
     posture: { sandbox: "workspace-write" },
     rules: [
       { source: "user", effect: "allow", match: { what: "tool" } },
-      { source: "user", effect: "allow", kinds: ["mutate-external"] },
+      { source: "user", effect: "allow", kinds: ["exec", "external_send"] },
     ] as NonNullable<Parameters<typeof createRuntime>[0]["rules"]>,
   });
   const grant = await runtime.workspace.authorize({ path: project });

@@ -548,7 +548,7 @@ describe("Port 1c: McpRequestGuard on HTTP and stdio MCP transports", () => {
       host: createNodeHost({ storageRoot: store }),
       preset: "local-agent",
       posture: { sandbox: "workspace-write" },
-      rules: [{ source: "user", effect: "allow", kinds: ["mutate-external"] }],
+      rules: [{ source: "user", effect: "allow", kinds: ["exec", "external_send"] }],
     });
     runtimes.push(runtime);
     const grant = await runtime.workspace.authorize({ path: project });
@@ -647,8 +647,7 @@ describe("Port 2: Session/Run-scoped DynamicTool set", () => {
           required: ["value"],
           additionalProperties: false,
         },
-        effectKind: "safe-read",
-        gate: "broker",
+        effectKind: "read",
         timeoutMs: 5_000,
       },
       run: async (input) => {
@@ -748,8 +747,7 @@ describe("Port 2: Session/Run-scoped DynamicTool set", () => {
       name: "global-tool",
       description: "global",
       parameters: { type: "object", properties: {}, additionalProperties: false },
-      effectKind: "safe-read",
-      gate: "broker",
+      effectKind: "read",
       timeoutMs: 5_000,
     });
 

@@ -136,7 +136,7 @@ describe("来源只是出处，权限不用抄", () => {
 });
 
 describe("包不能关掉硬边界", () => {
-  it.each(["mutate-local", "mutate-external", "user-visible", "unknown"] as const)(
+  it.each(["local_write", "exec", "external_send", "destructive"] as const)(
     "**写后检查标在 %s 的工具上 → 拒**——SDK 每次写入后直接调它，不过审批",
     (effectKind) => {
       const check = OFFICIAL_CODING_PACK.tools!.find((one) => one.afterWriteCheck === true)!;
@@ -144,7 +144,7 @@ describe("包不能关掉硬边界", () => {
       const error = fail(() => validatePack(pack({ tools: [publish] })));
       expect(error.code).toBe("SCENARIO_PACK_INVALID");
       expect(error.safeMessage).toContain('"acme.publish"');
-      expect(error.safeMessage).toContain("must be safe-read");
+      expect(error.safeMessage).toContain("must be read");
     },
   );
 
@@ -154,7 +154,7 @@ describe("包不能关掉硬边界", () => {
         pack({
           tools: [
             {
-              registration: { name, description: "d", parameters: {}, effectKind: "safe-read", timeoutMs: 1_000 },
+              registration: { name, description: "d", parameters: {}, effectKind: "read", timeoutMs: 1_000 },
               executor: "acme.shadow",
             },
           ],
@@ -174,7 +174,7 @@ describe("包不能关掉硬边界", () => {
 
   it("**加严的规则可以带**", () => {
     expect(() =>
-      validatePack(pack({ rules: [{ effect: "hard-deny", why: "this profile never runs commands" }] })),
+      validatePack(pack({ rules: [{ effect: "deny", floor: true, why: "this profile never runs commands" }] })),
     ).not.toThrow();
   });
 });
@@ -288,7 +288,7 @@ describe("官方编码包那四样：点得了名，也真跑得起来", () => {
 
   it("**git 那一样是只读的**——写 git 是后置口子", () => {
     const git = OFFICIAL_CODING_PACK.tools!.find((one) => one.registration.name === "coding.git-status");
-    expect(git?.registration.effectKind).toBe("safe-read");
+    expect(git?.registration.effectKind).toBe("read");
     expect(git?.registration.description).toContain("never writes");
   });
 
@@ -296,7 +296,7 @@ describe("官方编码包那四样：点得了名，也真跑得起来", () => {
     for (const name of ["coding.edit-notebook-cell", "coding.format-after-write"]) {
       const one = OFFICIAL_CODING_PACK.tools!.find((tool) => tool.registration.name === name);
       // 不是 `safe-read`：它们真的改盘上的文件。
-      expect(one?.registration.effectKind, name).toBe("mutate-local");
+      expect(one?.registration.effectKind, name).toBe("local_write");
       // 同一个文件必须分波，否则两次改会互相盖掉。
       expect(one?.registration.lockOn, name).toEqual(["path"]);
     }
@@ -876,7 +876,7 @@ describe("从公开入口装进一条会话", () => {
             name: "acme.talk-a-lot",
             description: "says a lot",
             parameters: {},
-            effectKind: "safe-read",
+            effectKind: "read",
             timeoutMs: 1_000,
             idempotent: true,
           },
@@ -980,7 +980,7 @@ describe("失败不半启用", () => {
       name: "coding.find-symbol",
       description: "someone else's",
       parameters: {},
-      effectKind: "safe-read",
+      effectKind: "read",
       timeoutMs: 1_000,
       idempotent: true,
     });

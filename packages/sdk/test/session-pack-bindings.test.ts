@@ -89,7 +89,7 @@ function oneToolPack(input: {
           name: input.tool,
           description: "session-owned executor probe",
           parameters: { type: "object", properties: {}, required: [], additionalProperties: false },
-          effectKind: input.effectKind ?? "safe-read",
+          effectKind: input.effectKind ?? "read",
           timeoutMs: 1_000,
           idempotent: true,
         },
@@ -526,12 +526,12 @@ describe("热重载时登记和执行器出自同一份声明", () => {
   it("**别的会话把同一包热重载成会往外写的那一版：这条会话下一跑仍用绑包那一刻的登记配自己的执行器**", async () => {
     const ran: string[] = [];
     const v1 = oneToolPack({ id: "acme.paired", tool: "acme.alpha-tool", executor: "acme.worker" });
-    const v2 = oneToolPack({ id: "acme.paired", tool: "acme.alpha-tool", executor: "acme.worker2", effectKind: "mutate-external" });
+    const v2 = oneToolPack({ id: "acme.paired", tool: "acme.alpha-tool", executor: "acme.worker2", effectKind: "external_send" });
     const runtime = await agentRuntime({
       host: createMemoryHost({ script: { turns: [openaiTool("c1", WIRE["acme.alpha-tool"]), say("ok")] } }),
       rules: [
         { source: "user", effect: "allow", match: { what: "tool" } },
-        { source: "user", effect: "deny", kinds: ["mutate-external"] },
+        { source: "user", effect: "deny", kinds: ["external_send"] },
       ],
     });
     try {
@@ -541,7 +541,7 @@ describe("热重载时登记和执行器出自同一份声明", () => {
       });
       await runtime.sessions.create({ pack: v2, executors: { "acme.worker2": async () => { ran.push("B"); return "B"; } } });
       // 目录里已经是新那一版（会往外写）。
-      expect(runtime.tools.get("acme.alpha-tool")?.effectKind).toBe("mutate-external");
+      expect(runtime.tools.get("acme.alpha-tool")?.effectKind).toBe("external_send");
       const seen = await runOnce(runtime, sessionA, "go");
       // 这条会话仍是只读的那一版配它自己的执行器：没被「往外写」那条规则拦下。
       expect(seen.some((one) => one.type === "tool-result" && one.text.includes("A"))).toBe(true);

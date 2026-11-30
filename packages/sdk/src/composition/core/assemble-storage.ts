@@ -106,6 +106,47 @@ async function originalReviewBytesReadable(
   }
 }
 
+/** 权限快照落盘。**跨重启还在，能按引用取回**——审计正是事后的事。 */
+function policySnapshotStore(store: ScopedStorage): PolicySnapshotStore {
+  return {
+    async save(snapshot) {
+      const key = { kind: "policy-snapshot" as const, id: snapshot.ref.id };
+      const held = await store.get(key);
+      if (held !== undefined && !held.tombstoned) {
+        // 同一份内容同一个引用，已经写过就不用再写。
+        return;
+      }
+      try {
+        await store.commit({
+          ...key,
+          expectedVersion: 0,
+          metadata: encodeMetadata(snapshot),
+        });
+      } catch (error) {
+        /*
+         * 两个同引用的 Run 都看见缺失时，第二次条件写会撞上已经
+         * 成功的那一条。只承认这一次冲突，并且重读必须真的拿到
+         * 同一引用的非墓碑记录——读失败、别的存储故障、仍缺失
+         * 都不能当成已经保存。
+         */
+        if (!isPrologueError(error) || error.code !== "STORAGE_CONFLICT") {
+          throw error;
+        }
+        const confirmed = await store.get(key);
+        if (confirmed === undefined || confirmed.tombstoned) {
+          throw error;
+        }
+      }
+    },
+    async load(id) {
+      const held = await store.get({ kind: "policy-snapshot", id });
+      return held === undefined || held.tombstoned
+        ? undefined
+        : decodeMetadata(held, isPolicySnapshot, "policy snapshot");
+    },
+  };
+}
+
 /**
  * 存储、资源库、副作用链和工作区。
  *
@@ -120,6 +161,7 @@ export function assembleStorage(
     | "identity"
     | "input"
     | "posture"
+    | "approval"
     | "rules"
     | "runtimeConfig"
   >,
@@ -137,7 +179,7 @@ export function assembleStorage(
   | "effects"
   | "workspace"
 > {
-  const { input, posture, runtimeConfig, rules, assembly, identity, cells } = scope;
+  const { input, posture, approval, runtimeConfig, rules, assembly, identity, cells } = scope;
 
   // 没人接的事件账失败。**至少留在这里问得出来**，不彻底消失。
   const ledgerFailures: AuditEntry[] = [];
@@ -188,46 +230,7 @@ export function assembleStorage(
   const compactorImpl = slotImpl<ContextCompactor>(assembly, input.slots, "context-compaction");
   const documentParsers =
     slotImpl<readonly DocumentParser[]>(assembly, input.slots, "document-parser") ?? [];
-  /**
-   * 权限快照落盘。**跨重启还在，能按引用取回**——审计正是事后的事。
-   */
-  const policySnapshots: PolicySnapshotStore = {
-    async save(snapshot) {
-      const key = { kind: "policy-snapshot" as const, id: snapshot.ref.id };
-      const held = await store.get(key);
-      if (held !== undefined && !held.tombstoned) {
-        // 同一份内容同一个引用，已经写过就不用再写。
-        return;
-      }
-      try {
-        await store.commit({
-          ...key,
-          expectedVersion: 0,
-          metadata: encodeMetadata(snapshot),
-        });
-      } catch (error) {
-        /*
-         * 两个同引用的 Run 都看见缺失时，第二次条件写会撞上已经
-         * 成功的那一条。只承认这一次冲突，并且重读必须真的拿到
-         * 同一引用的非墓碑记录——读失败、别的存储故障、仍缺失
-         * 都不能当成已经保存。
-         */
-        if (!isPrologueError(error) || error.code !== "STORAGE_CONFLICT") {
-          throw error;
-        }
-        const confirmed = await store.get(key);
-        if (confirmed === undefined || confirmed.tombstoned) {
-          throw error;
-        }
-      }
-    },
-    async load(id) {
-      const held = await store.get({ kind: "policy-snapshot", id });
-      return held === undefined || held.tombstoned
-        ? undefined
-        : decodeMetadata(held, isPolicySnapshot, "policy snapshot");
-    },
-  };
+  const policySnapshots = policySnapshotStore(store);
   const policyStore = createStoredPolicy(store);
   const effectScopes = new WeakMap<object, import("../../effect-policy/core/index.js").EffectScopeAuthority>();
   const effects = createEffectChain({
@@ -241,6 +244,7 @@ export function assembleStorage(
     },
     rules,
     posture,
+    approval,
     reviewAvailable: (ref) => originalReviewBytesReadable(resources, ref),
   });
   /*

@@ -21,8 +21,8 @@ const open = () => createRuntime({
   host: createNodeHost({ storageRoot }),
   preset: "local-agent",
   network: { model: true, loopback: true },
-  posture: { sandbox: "workspace-write", approval: "untrusted" },
-  permissionMode: { mode: "ask-always" },
+  posture: { sandbox: "workspace-write" },
+  approvalPolicy: { tier: "ask-all" },
 });
 const codeOf = async (promise) => { try { await promise; } catch (error) { return error.code; } return undefined; };
 const NODE = { dependsOn: [], onFailure: "block-for-human" };

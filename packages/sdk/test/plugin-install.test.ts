@@ -10,7 +10,7 @@ const MANIFEST: PluginManifest = {
   name: "Notes",
   skills: [{ name: "summarise" }],
   tools: [{
-    registration: { name: "notes.search", description: "search notes", parameters: { type: "object", properties: {} }, effectKind: "safe-read", timeoutMs: 1000 },
+    registration: { name: "notes.search", description: "search notes", parameters: { type: "object", properties: {} }, effectKind: "read", timeoutMs: 1000 },
     executor: "acme.engine",
   }],
 };
@@ -407,7 +407,7 @@ describe("停用与卸载：贡献必须消失", () => {
     const kit = bench({ registrars: [registrar({ ledger: skill })] });
     // 人在 App 里给过的长期授权：权限层不是一域，安装器够不着它。
     const runtime = await createRuntime({ app: { appId: "prologue.harness", appVersion: "0.1.0" }, host: createMemoryHost() });
-    const grant: PolicyRule = { source: "user", effect: "approved", match: { what: "tool", name: "notes.search" } };
+    const grant: PolicyRule = { source: "user", effect: "allow", standing: true, match: { what: "tool", name: "notes.search" } };
     runtime.effects.remember(grant);
     try {
       await kit.installer.install({ source: SOURCE });
@@ -517,7 +517,7 @@ describe("贡献真的出现在各模块（不是只叫了一次登记口）", (
             name,
             description: `contributed by ${bound.manifest.id}`,
             parameters: { type: "object", properties: {}, additionalProperties: false },
-            effectKind: "safe-read",
+            effectKind: "read",
             timeoutMs: 5_000,
             idempotent: true,
           });

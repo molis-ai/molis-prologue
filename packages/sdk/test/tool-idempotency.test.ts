@@ -7,7 +7,7 @@ const BASE: ToolRegistration = {
   name: "t",
   description: "does a thing",
   parameters: { type: "object", properties: {}, additionalProperties: true },
-  effectKind: "mutate-local",
+  effectKind: "local_write",
   timeoutMs: 1000,
 };
 

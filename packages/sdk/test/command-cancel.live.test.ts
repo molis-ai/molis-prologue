@@ -28,7 +28,7 @@ async function ready(): Promise<{
     network: { model: true },
     posture: { sandbox: "workspace-write" },
     rules: [
-      { source: "user" as const, effect: "allow" as const, kinds: ["mutate-external" as const] },
+      { source: "user" as const, effect: "allow" as const, kinds: ["exec" as const, "external_send" as const] },
     ],
   });
   const grant = await runtime.workspace.authorize({ path: project });

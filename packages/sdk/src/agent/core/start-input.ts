@@ -6,7 +6,7 @@ import { freezeReferenceKinds, type Posture, type SandboxPosture } from "../../e
 import type { ResourceBinding } from "../../model/core/index.js";
 import { freezeMemoryFacts, type MemoryCallerContext, type MemoryScope, type MemoryRecallReference } from "../../memory/core/index.js";
 import {
-  assertModeAvailable,
+  readAgentMode,
   resolveModeLimits,
   type AgentMode,
   type ModeCapabilities,
@@ -463,13 +463,13 @@ export function freezeStart(input: {
    * 写代码要得多，问一句要得少——所以它是配置。
    */
   readonly defaultMaxTurns: number;
-  /** `debug` 认哪几条诊断命令。装配根按 `config.agent.diagnosticCommands` 发下来。 */
+  /** `read-only` 认哪几条只读命令。装配根按 `config.agent.diagnosticCommands` 发下来。 */
   readonly diagnosticCommands?: readonly string[];
   /** 这台 Runtime 开没开对象引用题（`config.tool.askUserQuestionTypes` 含 `reference`）。 */
   readonly referenceQuestions?: boolean;
   /**
    * 没点名模式时用哪一档。**这条会话装的那个包说了算**
-   * （`planning.planFirst` 为假时是 `build`）。不给就是 `plan`。
+   * （`planning.planFirst` 为假时是 `build`）。不给就是 `read-only`。
    */
   readonly defaultMode?: AgentMode;
   /**
@@ -536,18 +536,17 @@ export function freezeStart(input: {
    * 没点名就用默认那一档。
    *
    * `defaultMode` 是**这条会话装的那个包**说了算的那一项：包的
-   * `planning.planFirst` 为假时它是 `build`。不给就还是 `plan`——
+   * `planning.planFirst` 为假时它是 `build`。不给就还是 `read-only`——
    * 「先想清楚再动手」是这台 Runtime 的默认，一个不说话的包改不动它。
    *
    * 点了名的照点的算：包配的是**默认**，不是天花板。收窄仍归模式、
    * 姿态和档案那三层求交。
    */
-  const mode: AgentMode = assertModeAvailable(
-    start.mode ?? input.defaultMode ?? "plan",
-    input.assembled,
-  );
+  const read = readAgentMode(start.mode ?? input.defaultMode ?? "read-only");
+  const mode: AgentMode = read.mode;
   const limits = resolveModeLimits({
     mode,
+    ...(read.approvalTier === undefined ? {} : { approvalTier: read.approvalTier }),
     posture: input.posture,
     assembled: input.assembled,
     ...(input.diagnosticCommands === undefined

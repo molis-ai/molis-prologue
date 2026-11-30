@@ -136,7 +136,7 @@ export function attachPatchMutations(
       );
       const effect = await gated(
         {
-          kind: "mutate-local",
+          kind: "local_write",
           subject: { what: "path", segments: pathSegments(plan.path) },
           summary: `${plan.preview.hunks.length} hunk(s) in ${plan.path}`,
           inputFingerprint: plan.fingerprint,
@@ -231,7 +231,7 @@ async function changePathMutation(
   const origin = boundOrigin(options?.gate);
   const effect = await gated(
     {
-      kind: "mutate-local",
+      kind: "local_write",
       subject: { what: "path", segments: pathSegments(path) },
       summary: to === undefined ? `delete ${path}` : `move ${path} to ${to}`,
       inputFingerprint: fingerprintJson({ kind: "change-path", path, to }),

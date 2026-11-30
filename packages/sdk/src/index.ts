@@ -314,19 +314,22 @@ export type {
 } from "./resource/api/index.js";
 export {
   DESTRUCTIVE_DATA_SOURCE_LABEL,
-  expandPermissionMode,
+  effectKindOf,
   freezeRules,
   narrowestMatch,
   pathSegments,
 } from "./effect-policy/api/index.js";
 export {
   DEFAULT_POSTURE,
-  expandPosturePreset,
+  resolveApprovalPolicy,
   resolvePosture,
 } from "./effect-policy/api/index.js";
 export type {
   ApprovalAnswer,
-  ApprovalPosture,
+  ApprovalPolicy,
+  ApprovalStance,
+  ApprovalTier,
+  DecisionVia,
   Effect,
   DispatchAuthority,
   EffectChain,
@@ -353,15 +356,12 @@ export type {
   PolicyDecision,
   PolicyOutcome,
   PolicyRule,
-  PermissionMode,
   RuleScope,
   PolicySubject,
   PolicyTarget,
   RuleMatcher,
   Posture,
   PostureInput,
-  PosturePreset,
-  PosturePresetName,
   RuleEffect,
   RuleSource,
   SandboxPosture,
@@ -445,7 +445,7 @@ export type {
   TokenCounter,
 } from "./context/api/index.js";
 export {
-  assertModeAvailable,
+  readAgentMode,
   isCommandAllowed,
   DEFAULT_DIAGNOSTIC_COMMANDS,
   createAgentControl,

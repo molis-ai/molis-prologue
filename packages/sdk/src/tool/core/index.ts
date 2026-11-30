@@ -15,13 +15,13 @@ export { askUserParametersForKinds } from "./system-ask-user.js";
 export {
   resolveSystemTools,
   BOARD_TOOL_NAMES,
-  OWNER_GATED_TOOLS,
   BOUND_ONLY_TOOL_NAMES,
   SYSTEM_TOOL_NAMES,
   type SystemToolAvailability,
   type CheckerParams,
   type SystemToolName,
 } from "./system.js";
+export { gatedByBroker } from "./system-effects.js";
 export { stripUndeclaredArgs } from "./args-schema.js";
 export {
   createToolInvoker,

@@ -14,7 +14,7 @@ const ENTRY: ToolRegistration = {
   name: "custom",
   description: "a custom tool",
   parameters: { type: "object", properties: {}, additionalProperties: false },
-  effectKind: "safe-read",
+  effectKind: "read",
   timeoutMs: 1000,
   idempotent: true,
 };
@@ -135,7 +135,7 @@ describe("注销释放名字，同名热重载", () => {
     for (const changed of [
       { description: "different" },
       { timeoutMs: 999 },
-      { effectKind: "mutate-local" as const },
+      { effectKind: "local_write" as const },
       { parameters: { type: "object", properties: { x: { type: "string" } } } },
     ]) {
       expect(catalog.update({ ...ENTRY, ...changed })).toMatchObject(changed);
@@ -201,7 +201,7 @@ describe("Run 用的是冻住那一份", () => {
       posture: { sandbox: "workspace-write" },
       rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
     });
-    runtime.tools.register({ ...ENTRY, name: "app-tool", effectKind: "mutate-local" });
+    runtime.tools.register({ ...ENTRY, name: "app-tool", effectKind: "local_write" });
 
     const invoker = runtime.createToolInvoker();
     // 建好之后再停用。拿活目录的话，下面这一调就会说「没这个工具」。
@@ -295,7 +295,7 @@ describe("持久授权按稳定的工具名认", () => {
         now: await runtime.readClock(),
       });
     const { idempotent: _replayable, ...writeEntry } = ENTRY;
-    const WRITE: ToolRegistration = { ...writeEntry, name: "app-write", effectKind: "mutate-local" };
+    const WRITE: ToolRegistration = { ...writeEntry, name: "app-write", effectKind: "local_write" };
     runtime.tools.register(WRITE);
     expect((await call()).text).toContain("ran");
     // 同名换形状：多了一个可选参数。没有版本号，也就没有什么让那条放行作废。
@@ -313,7 +313,7 @@ describe("一次 Run 的目录视野", () => {
   it("**这一跑看不见的目录登记答不了调用**：同名的系统工具照常由系统登记答、过它自己的门", () => {
     const catalog = createToolCatalog();
     // 目录里有一条盖住 `fetch-page` 的登记（比系统那份更严，目录收得下）——当它是别的会话的包贡献的。
-    catalog.register({ ...ENTRY, name: "fetch-page", effectKind: "unknown" });
+    catalog.register({ ...ENTRY, name: "fetch-page", effectKind: "destructive" });
     const system = resolveSystemTools({ assembled: resolvePreset("local-agent", []) });
     const make = (visible?: (name: string) => boolean) =>
       createToolInvoker({
@@ -324,10 +324,10 @@ describe("一次 Run 的目录视野", () => {
         observation: { maxLines: 10, maxBytes: 1_000 },
         newNonce: () => "n",
       });
-    expect(make().registrationOf!("fetch-page")?.effectKind).toBe("unknown");
+    expect(make().registrationOf!("fetch-page")?.effectKind).toBe("destructive");
     // 看不见：这一跑的 `fetch-page` 是系统那一份。
     const own = make((name) => name !== "fetch-page").registrationOf!("fetch-page");
-    expect(own?.effectKind).toBe("mutate-external");
+    expect(own?.effectKind).toBe("read");
     expect(own?.description).not.toBe(ENTRY.description);
   });
 
@@ -344,7 +344,7 @@ describe("一次 Run 的目录视野", () => {
 
   it("**自己会话包里的登记钉在绑包那一刻那一份**：目录热重载过，这一跑仍拿钉住的那份配自己的执行器", () => {
     const catalog = createToolCatalog();
-    catalog.register({ ...ENTRY, name: "pack-tool", description: "reloaded elsewhere", effectKind: "mutate-external" });
+    catalog.register({ ...ENTRY, name: "pack-tool", description: "reloaded elsewhere", effectKind: "external_send" });
     catalog.register({ ...ENTRY, name: "gone-off" });
     catalog.setDisabled("gone-off", true);
     const pinned = scopeFrozenToolCatalog(catalog.freeze(), {
@@ -356,7 +356,7 @@ describe("一次 Run 的目录视野", () => {
       ],
     });
     expect(pinned.get("pack-tool")?.description).toBe("as bound");
-    expect(pinned.get("pack-tool")?.effectKind).toBe("safe-read");
+    expect(pinned.get("pack-tool")?.effectKind).toBe("read");
     expect(pinned.get("gone-off")).toBeUndefined();
     expect(pinned.unavailable("gone-off")).toContain("disabled");
     expect(pinned.get("removed")).toBeUndefined();

@@ -236,7 +236,7 @@ describe("重启时读回来的几样：坏了就明确失败，不当成「没�
     const snapshot = {
       ref: { kind: "policy-snapshot", id: "abc12345", revision: 1 },
       rules: [],
-      posture: { sandbox: "workspace-write", approval: "untrusted", network: false },
+      posture: { sandbox: "workspace-write", network: false },
       fingerprint: "abc12345",
       takenAtMs: 1,
     };

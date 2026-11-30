@@ -188,7 +188,7 @@ describe("真实 Node Host 上的命令审查、身份、取消与输出", () =>
       preset: "local-agent",
       network: { model: true },
       posture: { sandbox: "workspace-write" },
-      rules: [{ source: "user", effect: "ask", kinds: ["mutate-external"] }],
+      rules: [{ source: "user", effect: "ask", kinds: ["exec", "external_send"] }],
     });
     const cred = await runtime.credentials.write({
       label: "k",
@@ -243,7 +243,7 @@ describe("真实 Node Host 上的命令审查、身份、取消与输出", () =>
       host,
       preset: "local-agent",
       posture: { sandbox: "workspace-write" },
-      rules: [{ source: "user", effect: "allow", kinds: ["mutate-external"] }],
+      rules: [{ source: "user", effect: "allow", kinds: ["exec", "external_send"] }],
     });
     const grant = await runtime.workspace.authorize({ path: project });
     const otherDir = mkdtempSync(join(tmpdir(), "cmd-ctl-root2-"));
@@ -305,7 +305,7 @@ writeFileSync('after-cancel.txt', '1');
       preset: "local-agent",
       network: { model: true },
       posture: { sandbox: "workspace-write" },
-      rules: [{ source: "user", effect: "allow", kinds: ["mutate-external"] }],
+      rules: [{ source: "user", effect: "allow", kinds: ["exec", "external_send"] }],
     });
     const cred = await runtime.credentials.write({
       label: "k",
@@ -366,7 +366,7 @@ writeFileSync('after-stop.txt', '1');
       preset: "local-agent",
       network: { model: true },
       posture: { sandbox: "workspace-write" },
-      rules: [{ source: "user", effect: "allow", kinds: ["mutate-external"] }],
+      rules: [{ source: "user", effect: "allow", kinds: ["exec", "external_send"] }],
     });
     const cred = await runtime.credentials.write({
       label: "k",
@@ -419,7 +419,7 @@ writeFileSync('late.txt', '1');
       host: createNodeHost({ storageRoot: store }),
       preset: "local-agent",
       posture: { sandbox: "workspace-write" },
-      rules: [{ source: "user", effect: "allow", kinds: ["mutate-external"] }],
+      rules: [{ source: "user", effect: "allow", kinds: ["exec", "external_send"] }],
     });
     const grant = await runtime.workspace.authorize({ path: project });
     const mutator = runtime.createMutator({ rootRef: grant.ref, mode: "build" });
@@ -432,16 +432,15 @@ writeFileSync('late.txt', '1');
         required: ["executable"],
         additionalProperties: false,
       },
-      effectKind: "mutate-external",
+      effectKind: "external_send",
       timeoutMs: 200,
-      gate: "owner",
+      subjectOf: () => undefined,
     });
     const invoker = runtime.createToolInvoker();
     let stopped:
       | { cancelled: boolean; timedOut: boolean; stopReason?: "cancelled" | "timed-out" }
       | undefined;
-    const runner = Object.assign(
-      async ({
+    const runner = async ({
         args,
         gate,
         abort,
@@ -469,9 +468,7 @@ writeFileSync('late.txt', '1');
         } finally {
           stop?.();
         }
-      },
-      { ownedTools: ["slow-run"] },
-    );
+      };
     const now = await runtime.readClock();
     const error = await failure(() =>
       invoker.invoke({
@@ -581,7 +578,7 @@ describe("命令实际回执的公开持久消费", () => {
       callTool("receipt-call", "run-command", { executable: "node", argv: ["receipt.mjs"] }), say("done"),
     ]);
     const runtime = await createRuntime({ app: APP, host, preset: "local-agent", network: { model: true },
-      posture: { sandbox: "workspace-write" }, rules: [{ source: "user", effect: "allow", kinds: ["mutate-external"] }] });
+      posture: { sandbox: "workspace-write" }, rules: [{ source: "user", effect: "allow", kinds: ["exec", "external_send"] }] });
     const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
     const grant = await runtime.workspace.authorize({ path: project });
     const session = await runtime.sessions.create();
@@ -643,7 +640,7 @@ it("命令已执行但持久回执保存失败：停止对账，不能进入下�
   } });
   const host = withScriptedModel({ ...base, storage }, [callTool("save-failed", "run-command", { executable: "node", argv: ["-e", "require('fs').appendFileSync('ran.txt','x')"] })]);
   const runtime = await createRuntime({ app: APP, host, preset: "local-agent", network: { model: true },
-    posture: { sandbox: "workspace-write" }, rules: [{ source: "user", effect: "allow", kinds: ["mutate-external"] }] });
+    posture: { sandbox: "workspace-write" }, rules: [{ source: "user", effect: "allow", kinds: ["exec", "external_send"] }] });
   const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
   const root = await runtime.workspace.authorize({ path: project });
   const { run, control } = await runtime.startAgentRun({ session: await runtime.sessions.create(), rootRef: root.ref,

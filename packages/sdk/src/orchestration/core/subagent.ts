@@ -45,7 +45,7 @@ export interface SubagentRequest {
   readonly workspace?: string;
   /** Step owned by this subagent while running (returns to dispatcher if unfinished). Omitted: adds a new step. */
   readonly node?: string;
-  /** Read-only KV-cache-safe fork (`safe-read` tools only, `mode: "plan"`, `sandbox: "read-only"`, `network.web: false`). */
+  /** Read-only KV-cache-safe fork (`read` tools only, `mode: "plan"`, `sandbox: "read-only"`, `network.web: false`). */
   readonly cacheSafeFork?: true;
 }
 

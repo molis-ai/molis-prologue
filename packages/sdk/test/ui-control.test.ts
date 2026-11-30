@@ -352,9 +352,13 @@ describe("观察旧了就不得再点", () => {
 });
 
 describe("过门：动作仍然是副作用", () => {
-  it("**默认拒绝的策略下动作次数为零**", async () => {
+  it("**拒绝界面动作的策略下动作次数为零**", async () => {
     const seen = screen();
-    const runtime = await createRuntime({ app: APP, host: createMemoryHost() });
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost(),
+      rules: [{ source: "user", effect: "deny", kinds: ["external_send"], match: { what: "surface" } }],
+    });
     let ids = 0;
     const control = createUiControl({
       chain: runtime.effects,
@@ -377,8 +381,12 @@ describe("过门：动作仍然是副作用", () => {
     await runtime.shutdown();
   });
 
-  it("**等一下也过门**——不留一个能绕行的动作种类", async () => {
-    const runtime = await createRuntime({ app: APP, host: createMemoryHost() });
+  it("**等一下也过门**——显式规则拦得住它，不留一个能绕行的动作种类", async () => {
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost(),
+      rules: [{ source: "user", effect: "deny", match: { what: "surface", action: "wait" } }],
+    });
     let ids = 0;
     const control = createUiControl({
       chain: runtime.effects,
@@ -393,7 +401,7 @@ describe("过门：动作仍然是副作用", () => {
       now: await runtime.readClock(),
       nowMs: 0,
     });
-    expect(proposal.decision.outcome).not.toBe("allow");
+    expect(proposal.decision).toMatchObject({ outcome: "deny", reason: "rule-deny" });
     await runtime.shutdown();
   });
 
@@ -401,13 +409,15 @@ describe("过门：动作仍然是副作用", () => {
     /*
      * 「让它随便看」是一条很常见的规则。动作要是被归成只读，那条规则
      * 就顺手把点击也放过去了——而写规则的人从没打算允许这件事。
+     * `ask-all` 档下本机改动默认要问，只读那条规则替它免不掉。
      */
     const seen = screen();
     const runtime = await createRuntime({
       app: APP,
       host: createMemoryHost(),
+      approvalPolicy: { tier: "ask-all" },
       rules: [
-        { source: "user", effect: "allow", kinds: ["safe-read"], match: { what: "surface" } },
+        { source: "user", effect: "allow", kinds: ["read"], match: { what: "surface" } },
       ],
     });
     let ids = 0;
@@ -418,7 +428,7 @@ describe("过门：动作仍然是副作用", () => {
     });
     const target = control.attach(surface({ screen: seen }));
     const observation = await control.observe({ targetRef: target.ref, kind: "dom", nowMs: 0 });
-    for (const action of [CLICK, { what: "wait", ms: 5 } as UiAction]) {
+    for (const action of [CLICK, { what: "key", keys: ["Enter"] } as UiAction]) {
       const proposal = await control.prepare({
         observationRef: observation.ref,
         action,
@@ -666,7 +676,7 @@ describe("动作本身不成立就不准备", () => {
     const kit = await ready();
     const stray = await kit.runtime.effects.prepare(
       {
-        kind: "mutate-local",
+        kind: "local_write",
         subject: { what: "other", label: "ui:browser:pointer" },
         summary: "not through this control",
         inputFingerprint: "stray",
@@ -782,7 +792,7 @@ describe("崩溃且结果未知不自动重放", () => {
  * 写不出「可以点浏览器，但别碰网银」。而后者才是人真正想说的那句。
  */
 describe("按这一家、按这个应用挑目标", () => {
-  /** 只放行指定 scope 的那一条规则；其余落到默认拒绝。 */
+  /** 只放行指定 scope 的那一条规则；`ask-all` 档下其余本机改动落到默认询问。 */
   async function withRules(
     rules: Parameters<typeof createRuntime>[0]["rules"],
     over: Parameters<typeof surface>[0] = {},
@@ -791,6 +801,7 @@ describe("按这一家、按这个应用挑目标", () => {
     const runtime = await createRuntime({
       app: APP,
       host: createMemoryHost(),
+      approvalPolicy: { tier: "ask-all" },
       rules: rules as NonNullable<Parameters<typeof createRuntime>[0]["rules"]>,
     });
     let ids = 0;
@@ -823,10 +834,10 @@ describe("按这一家、按这个应用挑目标", () => {
     return proposal.decision.outcome;
   }
 
-  it("**放行的是这一家，别家落到默认拒绝**", async () => {
+  it("**放行的是这一家，别家落到默认询问**", async () => {
     const match = { what: "surface", scope: "https://github.com" } as const;
     expect(await outcomeOn("https://github.com", match)).toBe("allow");
-    expect(await outcomeOn("https://bank.example", match)).toBe("deny");
+    expect(await outcomeOn("https://bank.example", match)).toBe("ask");
   });
 
   it("**`https://bank.example` 的规则吃不进 `bank.example.evil.com`**", async () => {
@@ -838,21 +849,21 @@ describe("按这一家、按这个应用挑目标", () => {
      */
     const match = { what: "surface", scope: "https://bank.example" } as const;
     expect(await outcomeOn("https://bank.example", match)).toBe("allow");
-    expect(await outcomeOn("https://bank.example.evil.com", match)).toBe("deny");
+    expect(await outcomeOn("https://bank.example.evil.com", match)).toBe("ask");
   });
 
   it("**桌面按应用身份挑，`com.acme.Notes` 吃不进 `com.acme.NotesEvil`**", async () => {
     const match = { what: "surface", surface: "desktop", scope: "com.acme.Notes" } as const;
     const desktop = { kind: "desktop" } as const;
     expect(await outcomeOn("com.acme.Notes", match, desktop)).toBe("allow");
-    expect(await outcomeOn("com.acme.NotesEvil", match, desktop)).toBe("deny");
-    expect(await outcomeOn("com.acme.Vault", match, desktop)).toBe("deny");
+    expect(await outcomeOn("com.acme.NotesEvil", match, desktop)).toBe("ask");
+    expect(await outcomeOn("com.acme.Vault", match, desktop)).toBe("ask");
   });
 
   it("**挑界面种类的规则不会认错另一种**", async () => {
     const match = { what: "surface", surface: "browser" } as const;
     expect(await outcomeOn("https://example.com", match)).toBe("allow");
-    expect(await outcomeOn("com.example.Notes", match, { kind: "desktop" })).toBe("deny");
+    expect(await outcomeOn("com.example.Notes", match, { kind: "desktop" })).toBe("ask");
   });
 
   it("**一条只挑动作的规则管所有目标**——「哪儿都不许往外传文件」写得出来", async () => {
@@ -905,14 +916,109 @@ describe("按这一家、按这个应用挑目标", () => {
     await kit.runtime.shutdown();
   });
 
-  it("**批过一次不等于把这一家都批了**", async () => {
+  it("**批过一次是批了「在这一家操作」，不是把上传也批了**", async () => {
     /*
-     * `narrowestMatch` 从这一笔推出来的规则**三项全给**。省掉 `action`
-     * 的话，人点头「在这一家点一下」就顺带把上传也批了。
+     * `narrowestMatch` 从一次界面动作推出来的规则记**这一家**（哪一台、哪个 origin），不锁动作：
+     * 点过一次之后打字、跳页不再问。上传把本机文件送出去，仍按动作记。
      */
     expect(
       narrowestMatch({ what: "surface", surface: "browser", scope: "https://github.com", action: "pointer" }),
-    ).toEqual({ what: "surface", surface: "browser", scope: "https://github.com", action: "pointer" });
+    ).toEqual({ what: "surface", surface: "browser", scope: "https://github.com" });
+    expect(
+      narrowestMatch({ what: "surface", surface: "browser", scope: "https://github.com", action: "upload" }),
+    ).toEqual({ what: "surface", surface: "browser", scope: "https://github.com", action: "upload" });
+  });
+
+  it("**每一家问一次**：第一次点要问，记住之后同一家的点击、打字不再问，换一家照样问；悬停、滚动从来不问", async () => {
+    const runtime = await createRuntime({ app: APP, host: createMemoryHost() });
+    let ids = 0;
+    const control = createUiControl({ chain: runtime.effects, store: runtime.resources, newId: () => `site-${(ids += 1)}` });
+    let origin = "https://github.com";
+    const target = control.attach(surface({ identity: () => origin, scope: () => origin }));
+    const act = async (action: UiAction) => {
+      const observation = await control.observe({ targetRef: target.ref, kind: "dom", nowMs: 0 });
+      return control.prepare({ observationRef: observation.ref, action, now: await runtime.readClock(), nowMs: 0 });
+    };
+    const first = await act(CLICK);
+    expect(first.decision).toMatchObject({ outcome: "ask", reason: "external-default" });
+    expect((await act({ what: "hover", x: 1, y: 1 })).decision.outcome).toBe("allow");
+    expect((await act({ what: "scroll", x: 1, y: 1, dx: 0, dy: 40 })).decision.outcome).toBe("allow");
+    await runtime.effects.pendings.answer(
+      first.effect.pending!.ref,
+      { kind: "effect-approval", answer: "allow", remember: { scope: "session" } },
+      await runtime.readClock(),
+    );
+    expect((await act(CLICK)).decision).toMatchObject({ outcome: "allow", reason: "standing-approval" });
+    const typed = new TextEncoder().encode("hi");
+    const stage = runtime.resources.stage({ mediaKind: "text", byteLength: typed.byteLength, label: "typed text" });
+    stage.write(typed);
+    expect((await act({ what: "text", body: stage.publish().ref })).decision.reason).toBe("standing-approval");
+    expect((await act({ what: "key", keys: ["Enter"] })).decision.reason).toBe("standing-approval");
+    origin = "https://bank.example";
+    expect((await act(CLICK)).decision).toMatchObject({ outcome: "ask", reason: "external-default" });
+    await runtime.shutdown();
+  });
+
+  /** 一台挂好的浏览器界面：`act` 每次现看一眼再准备，`allow` 点允许并记在这一会话。 */
+  async function siteKit(start: string) {
+    const runtime = await createRuntime({ app: APP, host: createMemoryHost() });
+    let ids = 0;
+    const control = createUiControl({ chain: runtime.effects, store: runtime.resources, newId: () => `kit-${(ids += 1)}` });
+    let origin = start;
+    const target = control.attach(surface({ identity: () => origin, scope: () => origin }));
+    const act = async (action: UiAction) => {
+      const observation = await control.observe({ targetRef: target.ref, kind: "dom", nowMs: 0 });
+      return control.prepare({ observationRef: observation.ref, action, now: await runtime.readClock(), nowMs: 0 });
+    };
+    const allow = async (proposal: Awaited<ReturnType<typeof act>>) =>
+      runtime.effects.pendings.answer(proposal.effect.pending!.ref, { kind: "effect-approval", answer: "allow", remember: { scope: "session" } }, await runtime.readClock());
+    return { runtime, act, allow, move: (next: string) => { origin = next; } };
+  }
+
+  it("**记住了这一家的点击，上传照样问**：整家的批准不替人批「把本机文件传出去」", async () => {
+    const kit = await siteKit("https://github.com");
+    await kit.allow(await kit.act(CLICK));
+    expect((await kit.act(CLICK)).decision.reason).toBe("standing-approval");
+    const upload = await kit.act({ what: "upload", from: ["work", "notes.txt"] });
+    expect(upload.decision).toMatchObject({ outcome: "ask", reason: "external-default" });
+    await kit.runtime.shutdown();
+  });
+
+  it("**同源跳页盖得住，跨源跳页按目的地问**：记住后目的地那一家不再问", async () => {
+    const kit = await siteKit("https://github.com");
+    await kit.allow(await kit.act(CLICK));
+    const same = await kit.act({ what: "navigate", url: "https://github.com/settings" });
+    expect(same.decision.reason).toBe("standing-approval");
+    const away = await kit.act({ what: "navigate", url: "https://evil.example/?leak=1" });
+    expect(away.decision).toMatchObject({ outcome: "ask", reason: "external-default" });
+    expect(away.effect.proposal.subject).toMatchObject({ scope: "https://evil.example", action: "navigate" });
+    await kit.allow(away);
+    expect((await kit.act({ what: "navigate", url: "https://evil.example/other" })).decision.reason).toBe("standing-approval");
+    await kit.runtime.shutdown();
+  });
+
+  it("**跳页目的地和规则同一个归一化**：`https://bank.example./` 躲不过写给 `https://bank.example` 的拒绝", async () => {
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost(),
+      rules: [{ source: "user", effect: "deny", match: { what: "surface", surface: "browser", scope: "https://bank.example" } }],
+    });
+    let ids = 0;
+    const control = createUiControl({ chain: runtime.effects, store: runtime.resources, newId: () => `dot-${(ids += 1)}` });
+    const target = control.attach(surface({ identity: () => "https://github.com", scope: () => "https://github.com" }));
+    const observation = await control.observe({ targetRef: target.ref, kind: "dom", nowMs: 0 });
+    const proposal = await control.prepare({ observationRef: observation.ref, action: { what: "navigate", url: "https://bank.example./login" }, now: await runtime.readClock(), nowMs: 0 });
+    expect(proposal.decision).toMatchObject({ outcome: "deny", reason: "rule-deny" });
+    expect(proposal.effect.proposal.subject).toMatchObject({ scope: "https://bank.example" });
+    await runtime.shutdown();
+  });
+
+  it("**占位页上的批准只记这一个动作**：`about:blank` 不是哪一家，记成整家等于记成到处都行", async () => {
+    const kit = await siteKit("about:blank");
+    await kit.allow(await kit.act(CLICK));
+    expect((await kit.act(CLICK)).decision.reason).toBe("standing-approval");
+    expect((await kit.act({ what: "key", keys: ["Enter"] })).decision.outcome).toBe("ask");
+    await kit.runtime.shutdown();
   });
 });
 
@@ -994,12 +1100,12 @@ describe("驱动报的 scope 得是粗粒度的那一个", () => {
 });
 
 describe("往外传文件是一种说得出口的动作", () => {
-  it("**上传归 `mutate-external`，一条「本机随便改」的规则放不过去**", async () => {
+  it("**上传归 `external_send`，一条「本机随便改」的规则放不过去**", async () => {
     const seen = screen();
     const runtime = await createRuntime({
       app: APP,
       host: createMemoryHost(),
-      rules: [{ source: "user", effect: "allow", kinds: ["mutate-local"], match: { what: "surface" } }],
+      rules: [{ source: "user", effect: "allow", match: { what: "surface", action: "pointer" } }],
     });
     let ids = 0;
     const control = createUiControl({
@@ -1018,8 +1124,8 @@ describe("往外传文件是一种说得出口的动作", () => {
       nowMs: 0,
     });
     expect(click.decision.outcome).toBe("allow");
-    // **不是 `mutate-local`。** 上传是把本机的字节送出这台机器。
-    expect(send.decision.outcome).toBe("deny");
+    // 放行点击的规则盖不住上传：上传把本机的字节送出这台机器，落到往外送的默认询问。
+    expect(send.decision).toMatchObject({ outcome: "ask", reason: "external-default" });
     expect(seen.acts).toBe(0);
     await runtime.shutdown();
   });
@@ -1115,13 +1221,13 @@ describe("判过之后这一家就不许再换", () => {
 });
 
 describe("跨源导航收紧：不让已批站点给未授权目标免审批放行", () => {
-  it("同源直放、about:blank 仍需审批、未授权或显式 ask 目标必须待批、deny 目标直接拒绝", async () => {
+  it("同源直放、从空白页跳走照样过它那边的询问规则、未授权或显式 ask 目标必须待批、deny 目标直接拒绝", async () => {
     const runtime = await createRuntime({
       app: APP,
       host: createMemoryHost(),
-      posture: { sandbox: "workspace-write", approval: "on-request" },
+      posture: { sandbox: "workspace-write" },
       rules: [
-        { source: "user", effect: "approved", match: { what: "surface", surface: "browser", scope: "https://trusted.example" } },
+        { source: "user", effect: "allow", standing: true, match: { what: "surface", surface: "browser", scope: "https://trusted.example" } },
         { source: "user", effect: "ask", match: { what: "surface", surface: "browser", action: "navigate" } },
         { source: "user", effect: "ask", match: { what: "surface", surface: "browser", scope: "https://review.example" } },
         { source: "user", effect: "deny", match: { what: "surface", surface: "browser", scope: "https://evil.example" } },
@@ -1162,9 +1268,10 @@ describe("跨源导航收紧：不让已批站点给未授权目标免审批放�
         now,
         nowMs: 1,
       });
+      // 跨源跳页这一笔对的是目的地；离开空白页时，它那边「跳页都要问」的显式规则照样递进来。
       expect(fromBlank.effect.state).toBe("awaiting-approval");
       expect(fromBlank.effect.pending).toBeDefined();
-      expect(fromBlank.effect.proposal.subject).toMatchObject({ what: "surface", scope: "about:blank", action: "navigate" });
+      expect(fromBlank.effect.proposal.subject).toMatchObject({ what: "surface", scope: "https://trusted.example", action: "navigate" });
 
       // ③ 已批准站点 -> 未授权（命中兜底 ask）或显式 ask 目标源必须进入 awaiting-approval；gate.restrict="allow" 也不能削弱。
       const toUnapproved = await control.prepare({
@@ -1199,11 +1306,11 @@ describe("跨源导航收紧：不让已批站点给未授权目标免审批放�
     }
   });
 
-  it("无兜底 ask 规则时，default-deny 源站导航至 ask 目标源必须保持 denied（绝不降级为 awaiting-approval）", async () => {
+  it("没人批过的源站导航到显式要问的目标源：照样要问，不被任何一边放行带过去", async () => {
     const runtime = await createRuntime({
       app: APP,
       host: createMemoryHost(),
-      posture: { sandbox: "workspace-write", approval: "on-request" },
+      posture: { sandbox: "workspace-write" },
       rules: [
         { source: "user", effect: "ask", match: { what: "surface", surface: "browser", scope: "https://review.example" } },
       ],
@@ -1231,9 +1338,10 @@ describe("跨源导航收紧：不让已批站点给未授权目标免审批放�
           now,
           nowMs: 0,
         });
-        expect(prepared.effect.state, `${label} 不得被目标 ask 降级为 awaiting-approval`).toBe("denied");
-        expect(prepared.decision).toMatchObject({ outcome: "deny", reason: "default-deny" });
-        expect(prepared.effect.pending).toBeUndefined();
+        expect(prepared.effect.state, `${label} 导航到要问的目标源不得被源站的默认放行带过去`).toBe("awaiting-approval");
+        // 动手本身就归往外送、默认要问；目标那边的显式询问也递进来，结论只会更严。
+        expect(prepared.decision.outcome).toBe("ask");
+        expect(prepared.effect.pending).toBeDefined();
       }
     } finally {
       await runtime.shutdown();

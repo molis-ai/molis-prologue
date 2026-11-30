@@ -22,7 +22,7 @@ async function boot(host: ReturnType<typeof createMemoryHost>, extraRules: reado
 
 function propose(fingerprint: string) {
   return {
-    kind: "mutate-local" as const,
+    kind: "local_write" as const,
     subject: SUBJECT,
     summary: "write a.ts",
     inputFingerprint: fingerprint,
@@ -297,7 +297,7 @@ describe("等待跨重启：界面动作", () => {
     const first = await bootUi(host);
     const opened = await first.effects.prepare(
       {
-        kind: "mutate-local",
+        kind: "local_write",
         subject: ON_BANK,
         summary: "On this browser: click (1×left) at 10,20.",
         inputFingerprint: "ui-fp-1",

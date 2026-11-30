@@ -27,6 +27,7 @@
 | #161 | `assertShapeUnchanged`；两处类型上的 `shapeFingerprint` |
 | #166 | `MemoryPromotionLatch` → `MemoryPromotionPolicy`（`{ policy, version, decide, onPromoted? }`，删 `undo`）；删 `MemoryPromotionPreparation`、`MemoryPromotionApplied`、`MemoryPromotionReceipt`、`MemoryPromotionPendingError`；删 `CandidateDecisionReceipt`、`CandidateBox.reconcileDecision`、候选态 `"cancelled"`；删 `verifyPurgeCoverage`（`bindMemory()`、`NodeRecoveryInspection`、`NodeRecoveryMaintenance` 三处）与 `MemoryPurgeCoverageInput` / `MemoryPurgeCoveragePage`；`MemoryPolicyAction` 改为 `"read" \| "write" \| "approve"`（矩阵 `actions` / `deniedActions` 要改写）；`MemoryAuthorizationRequest.action` 随之为三值；删矩阵 `read.unclassifiedModes`；`memoryKeywords(text, maxKeywords?)` |
 | #167 | `PackSource` → `PackageSource`（`{ kind: "inline" \| "directory" \| "git", … }`，git 用 `ref`）；`ToolContribution` → `ContributedTool`（`{ registration: ToolRegistration, executor }`）；`ScanVerdict` 与 `InstallDeps.scan`；`ToolIdempotency` → `ToolRegistration.idempotent?: boolean`；`ToolRegistration.version`、`ToolCallRequest.version`、`ToolCatalog.get(name, version)` 的第二参、`ToolCatalog.tombstone`；`PluginManifest.version`、`ScenarioPack.version`、`InstalledPlugin.version`、`InstalledPack.version`；`PackNeeds.executors`、`PackTool.optional`；`McpToolSpec.shapeFingerprint`、`fingerprintShape`；`permissionUnion` 返回 `PermissionSummary`（多 `contributedTools`）；`PackRoster.plannedBy` 可能为 `undefined` |
+| #168 | `PermissionMode`、`expandPermissionMode`、`PosturePreset`、`PosturePresetName`、`expandPosturePreset`、`ApprovalPosture`、`isPlanPosture`（experimental）、`assertModeAvailable` → `readAgentMode`；`createRuntime({ posturePreset, permissionMode })` → `createRuntime({ approvalPolicy })`；`Posture.approval` / `PostureInput.approval` 删除（`Posture` 只剩 `{ sandbox, network }`）；`ToolRegistration.gate` → `subjectOf?(args)`；`ToolRunner.ownedTools` / `asksUser` 删除 |
 | 本 PR | `@prologue/sdk/node`：`verifyNodeStorageContents`、`NodeStorageVerificationOptions`（离线取证删除，无替代）；`NodeRecoveryCloseFailure`（`close()` 幂等，失败是普通 `STORAGE_*` 错误）；`createHeadlessHost` / `HeadlessHost` / `HeadlessHostOptions` → `createNodeHost({ detached: true, allowedRoots, envCredentials, env })`，`credentialRefs` → `NodeHost.envCredentials`（引用或 `"missing"`）。`NodeHostOptions.memoryStorageFormat`、`exclusiveOwner` 删除；`memoryObservationCache` → `observationCache`；`NodeRecoveryInspectionInput` / `NodeRecoveryMaintenanceInput` 的 `memoryStorageFormat` 删除。`HostStorage.mountMemory`、`ScopedStorage.mountMemory()` 删除；`HostStorage.discard` 不再收 `syncDirectory`。`NodeRecoveryMaintenance.purgeMemory` 返回 `{ storageFiles }` → `{ status: "purged" \| "already-absent" }` |
 | #162 | `CharacterState`、`CharacterRegistry.publish`、`MAX_SKILL_BODY_CHARS`（改为可配 `maxBodyChars?`）、`assertIndexFrozen`、`assertPinnedSource` → `assertSkillSource`；`freeze` / `prepareHandoff` 不再收 `knownTools`；Skill / Character 及其引用上的 `version`，角色的 `state` / `memoryPolicy`，Skill 的 `autoSelectable` / `shape` / `fingerprint` / `forAutoSelection`；`SkillResource.kind` 改为任意字符串；`persona` 改为可选 |
 
@@ -42,6 +43,7 @@ App 若按错误码分支，要改：
 | #155 | `AGENT_LEAVE_PLAN_STALE` |
 | #161 | `MCP_SHAPE_DRIFTED` |
 | #166 | `MEMORY_PROMOTION_RECORD_PENDING` |
+| #168 | `POSTURE_COMBINATION_INVALID`（`neverPrompt` 现在可以配在可写沙箱上） |
 | #162 | `SKILL_VERSION_REQUIRED`、`SKILL_PERMISSION_ESCALATION`、`SKILL_DISCOVERY_INVALID`、`SKILL_SCAN_REJECTED`、`CHARACTER_ESCALATION`、`CHARACTER_BINDING_UNAVAILABLE`；`SKILL_SOURCE_NOT_PINNED` → `SKILL_SOURCE_INVALID` |
 
 ### 新增的必填参数
@@ -50,6 +52,15 @@ App 若按错误码分支，要改：
   - `loopback` 传给 Host 的那个 `network.loopback` 开关。
   - `resolveHost` 传 Host 用的那份域名解析（Node 上就是系统 DNS）。
 
+### 改了取值或形状的类型（效应 5 档，#168）
+
+- `EffectKind`：`safe-read | mutate-local | mutate-external | user-visible | unknown` → `read | local_write | exec | external_send | destructive`（和 Work 的 `EffectClass` 一致）。读到旧值时按 `effectKindOf` 映回（`safe-read` → `read`，`mutate-local` → `local_write`，其余 → `external_send`）。
+- `RuleEffect`：`hard-deny | deny | approved | ask | allow` → `deny | allow | ask`；`PolicyRule` 新增 `floor?: true`（原 `hard-deny`）和 `standing?: true`（原 `approved`）。旧值经 `normalizeRule`（`freezeRules` / `remember` 都走它）读回。
+- `PolicyDecision.reason`：删 `default-deny` / `unknown-kind` / `posture-never-denies`，新增 `scope-default` / `tier-default` / `external-default`；新增 `via?: "scope_default" | "tier_default" | "persistent_grant"`。落盘的旧理由读回时映到新理由。
+- `AgentMode`：`plan | build | ask | debug` → `read-only | build`；`KNOWN_MODE_NAMES` 为 `["read-only", "plan", "build"]`（`plan` 是别名）。退役的 `debug` 读成 `read-only`，`ask` 读成 `build` 加这一跑 `ask-all` 审批档；`ModeLimits.approvalTier?` 新增。
+- `createMutator({ mode })` 收 `"read-only" | "plan" | "build"`，不给是 `read-only`。
+- `dryRun(rules, target, posture, approval?)` 多一个可选参数；`PolicySnapshot` 多 `approval`。
+- 插件清单 / 场景包 `rules[].effect` 为 `deny | ask` + `floor?`（JSON 里旧的 `"hard-deny"` 照收）。
 ## B. 行为变了
 
 ### 审批与权限
@@ -149,27 +160,49 @@ App 若按错误码分支，要改：
     - 只有叫到执行器之后的结局才记成回执；被拒、被取消、还在等人的不回放。
 34. **MCP（#167）**：服务端已不再提供的工具调用前报 `TOOL_UNAVAILABLE`，零外发；目录登记没有版本号。
 
+### 审批默认与界面（效应 5 档，#168）
+
+35. **没有规则时不再一律拒绝**：读和本机写同域默认放行（`via: "scope_default"`），跑命令按审批档（默认 `ask-external` 下问，`auto` 下放），往外送和破坏默认问。地板（硬拒绝表、组织 / 项目拒绝）和显式拒绝照旧在前。
+36. **闭集工具按真实副作用定级**：抓网页、联网搜索、转写、停命令、提问、编排壳（派子 Agent、跑脚本、调 Skill、接管、转向）、建会话 / 分叉、任务图几样、离开计划都归 `read`，不再弹审批；跑命令、`start-command`、`command-input`、`bounded-script` 归 `exec`；MCP 工具归 `external_send`。抓网页、联网搜索、转写算读、不问，SSRF 地址闸与只读模式的出网开关照旧（用户 2026-11-29 裁决）。
+37. **只读（计划）模式能跑只读命令**（`git status` / `git diff` / `git log` 等点名名单），文件仍不许改。名单不收 `env`；`node --version` 只认整条；git 查看命令拒 `--output*` / `--ext-diff` / `--textconv`，`git diff` / `log` / `show` 交给 Host 前补上 `--no-ext-diff --no-textconv`。
+38. **交互进程**：开进程时那一次批准也盖住这一跑里往它 stdin 写的内容。
+39. **界面操作按站点问一次**：点、打字、跳页、按键、拖动、菜单、切应用归 `external_send`，主体是那一家（origin / 应用身份）；批准并记住后同一家不再问，换一家照样问。悬停、滚动、等待归 `read`，不问。上传、收不回的动作（现为 `destructive`）、占位页（`about:blank`、`desktop:no-app`）上的批准只记那一个动作；整家的批准盖不住上传。收不回的动作批准并记住后，同一家以后同类的收不回动作不再问；只点批准、没记住的，每次照问（用户 2026-11-29 裁决）。跨源跳页按目的地判（没批过就问一次）。
+40. **升级后的一次性重问**：旧版存下的界面批准是按动作记的、种类也变了，升级后各再问一次；记住后即按站点生效。
+
+### 用户能感到的询问变化（效应 5 档）
+
+- 少问：没有规则时，本机写文件不再被拒（同域默认放行）。
+- 少问：读文件、抓网页、联网搜索、转写、停命令、提问、派子 Agent、跑脚本、调 Skill、接管、建会话 / 分叉、任务图、离开计划都不再弹审批。
+- 少问：编排壳（脚本 / 配方 / 子 Agent）外层不再弹窗，里面每一步真正动手的各过一次门。
+- 少问：同一网站 / 应用批准并记住一次后，之后的点击、打字、同源跳页不再问。
+- 少问：交互进程开起来之后，往里写不再逐行问。
+- 少问：只读模式下 `git status` / `diff` / `log` 等只读命令照跑。
+- 多问：没有规则时，跑命令和往外送（MCP、上传、生成图片、朗读）会问一次，而不是直接被拒。
+- 多问：跨源跳页按目的地问一次（目的地已批过则不问）。
+- 多问：收不回的界面动作、上传各自单独批准；升级后旧的界面批准各再问一次。
+- 不变：硬拒绝表、组织 / 项目地板、显式拒绝、出沙箱 / 额外授权的再问、`neverPrompt` 把询问变拒绝。
+
 ### 存储（本 PR）
 
-35. **单一 SQLite 存储，旧存储不迁移。**
+41. **单一 SQLite 存储，旧存储不迁移。**
     - Node 与 Tauri 都是落盘位置下一个 `records.sqlite`（WAL），所有 kind 一张表。
     - 0.1.0-rc 之前的本机存储不迁移：旧的 `records/<kind>/<id>.json` 目录既不读也不动，文件原样留在盘上；新库照常建在旁边。
     - App 若要保留旧开发数据，需自己重建（Molis Work 的开发 Home 直接重建即可）。
-36. **错误码的意思变了。**
+42. **错误码的意思变了。**
     - `STORAGE_CONFLICT` 只表示版本冲突。
     - 锁等待超时、提交之前的失败都报 `STORAGE_UNAVAILABLE`：确定没写，可以再试。
     - 只有提交本身失败才报 `STORAGE_RECONCILE_REQUIRED`。
     - 磁盘满或配额用尽报 `STORAGE_QUOTA_EXCEEDED`。
     - 开库时只有 SQLite 认定的坏文件才报「库坏了」（`STORAGE_RECONCILE_REQUIRED`）；权限、路径问题报 `STORAGE_UNAVAILABLE`。
-37. **坏行不拖垮整个 kind。**
+43. **坏行不拖垮整个 kind。**
     - 列表和批量观察跳过读不出的那一行，在 `damaged` 里点名，游标照常。
     - 精确 `get` 仍报 `STORAGE_RECONCILE_REQUIRED`；按版本 0 写可以覆盖它，`purge` 能删掉它。
-38. **列表游标格式变了**：现在是 `~<id>`；升级前保存的游标报 `STORAGE_KEY_INVALID`，从头再列即可。
-39. **恢复句柄**：
+44. **列表游标格式变了**：现在是 `~<id>`；升级前保存的游标报 `STORAGE_KEY_INVALID`，从头再列即可。
+45. **恢复句柄**：
     - inspection 只读打开，盘上什么都不变（不建库、不建 `-wal`/`-shm`、不切日志模式）。
     - inspection / maintenance 打开时鉴权一次，之后每次调用只过 App 的同步 `assertCurrent` 与取消。
     - `purgeMemory`：已完成的清除（点名身份上留着已清除墓碑）答 `already-absent`；点名身份上什么都没有报 `STORAGE_NOT_FOUND`（与记忆一节的口径相同）。
-40. **观察读**：Node Host 对所有 kind 都提供 `observations(kind)`。App 若自己包了 `host.storage.get` / `list` 做计数或注入，读路径可能已经不经过它们。
+46. **观察读**：Node Host 对所有 kind 都提供 `observations(kind)`。App 若自己包了 `host.storage.get` / `list` 做计数或注入，读路径可能已经不经过它们。
 
 ## C. 新增（可选）
 
@@ -183,6 +216,7 @@ App 若按错误码分支，要改：
 - `SkillReceipt.contentFingerprint`、Skill 安装结果 `warnings`、`maxBodyChars?`。
 - 记忆（#166）：`MemoryOperation`、`MemoryAuthorizationRequest.operation`、`MemoryPromoted`、`MemoryPromotionPolicy.onPromoted?`、`MemoryPolicyLimits.maxKeywords`。
 - 插件 / 场景包 / 工具（#167）：`createRuntime({ packResolver })`、`PackResolver`、`PackResolution`；`AuditKind "pack-restore-failed"`；`PermissionSummary.contributedTools`（贡献的工具及各自副作用种类，给安装征求同意用）；`PluginManifest.name?` / `official?`、`ScenarioPack.name?` / `official?` / `source?: PackageSource`；`PluginSource.digest?`。
+- 效应 5 档（#168）：`ApprovalPolicy`、`ApprovalTier`、`ApprovalStance`、`resolveApprovalPolicy`、`Runtime.approval`；`DecisionVia`、`effectKindOf`；`readAgentMode`、`ReadMode`、`KnownModeName`；`ToolRegistration.subjectOf?`。
 - 本 PR：`StorageListPage.damaged?`、`StorageObservation.damaged?`、观察分页结果的 `damaged?`、`RegistryScanPage.damaged?`；`NodeHostOptions.detached?` / `allowedRoots?` / `envCredentials?` / `env?` / `observationCache?`；`NodeHost.envCredentials`。
 
 ## D. 注意事项
@@ -198,7 +232,4 @@ App 若按错误码分支，要改：
 
 ## 未合入分支（合入后并入上面各节）
 
-- **效应 5 档**：
-  - `EffectKind` 为 `read | local_write | exec | external_send | destructive`。
-  - `AgentMode` 收为 2 态；删 `PermissionMode` / `PosturePreset*` / `ApprovalPosture`，新增 `ApprovalPolicy` 等。
-  - 界面操作按站点问一次；升级后旧的界面批准会各再问一次。
+（目前没有。）

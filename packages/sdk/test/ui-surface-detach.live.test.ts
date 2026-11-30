@@ -410,7 +410,7 @@ describe("UID-02 / UID-04: real Node commit fence and recovery", () => {
     const kit = await nodeRig();
     const commit = vi.spyOn(kit.host.storage, "commitBatch");
     let current = true;
-    const proposal: EffectProposal = { kind: "user-visible", subject: { what: "surface", surface: "browser", scope: "https://example.com", action: "pointer" }, summary: "Click orders", inputFingerprint: "revoked-before-host" };
+    const proposal: EffectProposal = { kind: "local_write", subject: { what: "surface", surface: "browser", scope: "https://example.com", action: "pointer" }, summary: "Click orders", inputFingerprint: "revoked-before-host" };
     await expect(kit.runtime.effects.prepare(proposal, kit.now, undefined, () => {
       if (!current) throw createPrologueError("UI_TARGET_UNAVAILABLE", "The original target ended.");
       queueMicrotask(() => { current = false; });
@@ -427,7 +427,7 @@ describe("UID-02 / UID-04: real Node commit fence and recovery", () => {
     const kit = await rig();
     const failure = new Error("Host connection lost.");
     vi.spyOn(kit.host.storage, "commitBatch").mockRejectedValue(failure);
-    const proposal: EffectProposal = { kind: "user-visible", subject: { what: "surface", surface: "browser", scope: "https://example.com", action: "pointer" }, summary: "Click orders", inputFingerprint: "three-argument-prepare" };
+    const proposal: EffectProposal = { kind: "local_write", subject: { what: "surface", surface: "browser", scope: "https://example.com", action: "pointer" }, summary: "Click orders", inputFingerprint: "three-argument-prepare" };
     await expect(kit.runtime.effects.prepare(proposal, kit.now)).rejects.toBe(failure);
     await expect(kit.runtime.effects.prepare({ ...proposal, inputFingerprint: "guarded-prepare" }, kit.now, undefined, () => undefined)).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
     expect(kit.runtime.effects.find(proposal.inputFingerprint)).toBeUndefined();
@@ -446,7 +446,7 @@ describe("UID-02 / UID-04: real Node commit fence and recovery", () => {
       await resume.wait;
       return commit(records);
     });
-    const original = kit.runtime.effects.prepare({ kind: "user-visible", subject: { what: "surface", surface: "browser", scope: "https://example.com", action: "pointer" }, summary: "An independent accepted request", inputFingerprint: "original-unrelated-request" }, kit.now);
+    const original = kit.runtime.effects.prepare({ kind: "local_write", subject: { what: "surface", surface: "browser", scope: "https://example.com", action: "pointer" }, summary: "An independent accepted request", inputFingerprint: "original-unrelated-request" }, kit.now);
     await entered.wait;
     const queued = latch();
     const prepare = kit.runtime.effects.prepare.bind(kit.runtime.effects);

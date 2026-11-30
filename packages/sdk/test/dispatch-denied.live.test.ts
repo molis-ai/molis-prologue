@@ -30,7 +30,7 @@ async function fixture(guard: () => Promise<void>) {
   const address = server.address(); if (!address || typeof address === "string") throw new Error("missing endpoint");
   const host = createNodeHost({ storageRoot: join(home, "store"), beforeModelDispatch: guard });
   const runtime = await createRuntime({ app: { appId: "prologue.dispatch-denied", appVersion: "1.0.0" }, host, preset: "local-agent",
-    network: { model: true, loopback: true }, posture: { sandbox: "workspace-write" }, permissionMode: { mode: "ask-always" } });
+    network: { model: true, loopback: true }, posture: { sandbox: "workspace-write" }, approvalPolicy: { tier: "ask-all" } });
   const credentialRef = (await runtime.credentials.write({ label: "test", secret: { plaintext: new TextEncoder().encode("synthetic") } })).ref;
   const target = (model: string) => ({ protocol: "openai-compatible" as const, endpoint: `http://127.0.0.1:${address.port}/chat`, credentialRef, model });
   return { runtime, requests, target, async close() { await runtime.shutdown(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); rmSync(home, { recursive: true, force: true }); } };

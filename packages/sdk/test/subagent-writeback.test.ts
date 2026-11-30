@@ -125,7 +125,7 @@ async function boot(host: PrologueHost, extra: { readonly collaborationHost?: Co
     network: { model: true },
     posture: { sandbox: "workspace-write" },
     rules: allowTools === true ? [{ source: "user", effect: "allow", match: { what: "tool" as const } }]
-      : [{ source: "user", effect: "allow", kinds: ["mutate-local", "mutate-external"] }],
+      : [{ source: "user", effect: "allow", kinds: ["local_write", "exec", "external_send"] }],
   });
   const grant = await runtime.workspace.authorize({ path: "/project" });
   const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });

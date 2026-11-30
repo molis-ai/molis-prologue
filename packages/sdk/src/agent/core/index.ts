@@ -31,7 +31,7 @@ export {
   type RunSpend,
 } from "./budget.js";
 export {
-  assertModeAvailable,
+  readAgentMode,
   isCommandAllowed,
   DEFAULT_DIAGNOSTIC_COMMANDS,
   KNOWN_MODE_NAMES,
@@ -39,6 +39,7 @@ export {
   resolveModeLimits,
   type AgentMode,
   type KnownModeName,
+  type ReadMode,
   type ModeCapabilities,
   type ModeLimits,
 } from "./modes.js";

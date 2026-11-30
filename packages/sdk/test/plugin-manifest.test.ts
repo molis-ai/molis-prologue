@@ -20,7 +20,7 @@ function tool(name: string, executor: string): ContributedTool {
       name,
       description: name,
       parameters: { type: "object", properties: {} },
-      effectKind: "safe-read",
+      effectKind: "read",
       timeoutMs: 1000,
     },
     executor,
@@ -82,7 +82,7 @@ describe("包不能关掉硬边界", () => {
         manifest({
           rules: [
             { effect: "deny", why: "this package never writes outside its own folder" },
-            { effect: "hard-deny", why: "never touch the keychain" },
+            { effect: "deny", floor: true, why: "never touch the keychain" },
             { effect: "ask", why: "ask before posting" },
           ],
         }),
@@ -167,7 +167,7 @@ describe("权限并集查得出来", () => {
   });
 
   it("**贡献的工具（连同副作用种类）、Skill 用到的工具、MCP 出网目标自动并进摘要**", () => {
-    const send: ContributedTool = { ...tool("notes.send", "acme.net"), registration: { ...tool("notes.send", "acme.net").registration, effectKind: "mutate-external" } };
+    const send: ContributedTool = { ...tool("notes.send", "acme.net"), registration: { ...tool("notes.send", "acme.net").registration, effectKind: "external_send" } };
     const three = manifest({
       id: "acme.sync",
       tools: [tool("notes.sync", "acme.net"), send],
@@ -178,8 +178,8 @@ describe("权限并集查得出来", () => {
     expect(permissionUnion([three])).toEqual({
       // 征求同意时说得出哪一样会往外写。
       contributedTools: [
-        { name: "notes.send", effectKind: "mutate-external" },
-        { name: "notes.sync", effectKind: "safe-read" },
+        { name: "notes.send", effectKind: "external_send" },
+        { name: "notes.sync", effectKind: "read" },
       ],
       tools: ["notes.send", "notes.sync", "read"],
       network: ["https://api.acme.com", "https://mcp.acme.com"],

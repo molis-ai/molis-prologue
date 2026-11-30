@@ -583,7 +583,7 @@ async function checkInstalledRunComposition() {
       needs: { hostCapabilities: [] }, permissions: { tools: ['expand-approved'], network: [], paths: [] },
       memory: { scope: 'session', write: 'deny' }, roster: [{ role: 'assistant', skills: [], writes: false }], planning: { plannedBy: 'assistant', planFirst: false }, config: {},
       tools: [{ executor: 'approved', registration: { name: 'expand-approved', description: 'Read App-approved references',
-        effectKind: 'safe-read', gate: 'broker', timeoutMs: 10000, startsEarly: false,
+        effectKind: 'read', timeoutMs: 10000, startsEarly: false,
         parameters: { type: 'object', properties: {}, additionalProperties: false } } }] };
     const session = await composed.sessions.create({ pack, executors: { approved: async () => {
       await ready.promise;

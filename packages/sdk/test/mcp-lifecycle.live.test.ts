@@ -122,7 +122,7 @@ async function readyRuntime(host?: PrologueHost): Promise<{
     network: { model: true, mcp: true, loopback: true },
     posture: { sandbox: "workspace-write" },
     rules: [
-      { source: "user" as const, effect: "allow" as const, kinds: ["mutate-external" as const] },
+      { source: "user" as const, effect: "allow" as const, kinds: ["exec" as const, "external_send" as const] },
     ],
   });
   runtimes.push(runtime);
@@ -549,7 +549,7 @@ describe("MCP 连接与请求生命周期", () => {
       name: "mcp:life/slow",
       description: spec!.description,
       parameters: spec!.inputShape,
-      effectKind: "mutate-external",
+      effectKind: "external_send",
       timeoutMs: 8_000,
     });
     const cred = await runtime.credentials.write({
@@ -601,7 +601,7 @@ describe("MCP 连接与请求生命周期", () => {
     const recovery = await runtime.effects.readRecovery();
     const unknown = recovery.effects.filter((one) => one.state === "reconcile-required");
     expect(unknown.length).toBeGreaterThan(0);
-    expect(unknown[0]?.proposal.kind).toBe("mutate-external");
+    expect(unknown[0]?.proposal.kind).toBe("external_send");
   }, 40_000);
 
   it("同一连接上取消一个请求不取消另一个", async () => {
@@ -617,7 +617,7 @@ describe("MCP 连接与请求生命周期", () => {
       name: "mcp:pair/slow",
       description: slow.description,
       parameters: slow.inputShape,
-      effectKind: "mutate-external",
+      effectKind: "external_send",
       timeoutMs: 8_000,
     });
     const invoker = runtime.createToolInvoker();
@@ -684,14 +684,14 @@ describe("MCP 连接与请求生命周期", () => {
       name: "mcp:time/slow",
       description: slow.description,
       parameters: slow.inputShape,
-      effectKind: "mutate-external",
+      effectKind: "external_send",
       timeoutMs: 50,
     });
     runtime.tools.register({
       name: "mcp:time/echo",
       description: echo.description,
       parameters: echo.inputShape,
-      effectKind: "mutate-external",
+      effectKind: "external_send",
       timeoutMs: 8_000,
     });
     const invoker = runtime.createToolInvoker();
@@ -712,7 +712,7 @@ describe("MCP 连接与请求生命周期", () => {
     const unknown = recovery.effects.filter((one) => one.state === "reconcile-required");
     expect(unknown).toHaveLength(1);
     expect(unknown[0]?.state).toBe("reconcile-required");
-    expect(unknown[0]?.proposal.kind).toBe("mutate-external");
+    expect(unknown[0]?.proposal.kind).toBe("external_send");
     const later = await invoker.invoke({
       request: { name: "mcp:time/echo", args: { text: "still-ok" } },
       run: runner,
@@ -823,7 +823,7 @@ describe("MCP 连接与请求生命周期", () => {
       name: "mcp:http-life/slow",
       description: spec.description,
       parameters: spec.inputShape,
-      effectKind: "mutate-external",
+      effectKind: "external_send",
       timeoutMs: 60,
     });
     const failed = await failure(async () =>
@@ -992,14 +992,14 @@ describe("MCP 连接与请求生命周期", () => {
       name: "mcp:reqt/slow",
       description: slow.description,
       parameters: slow.inputShape,
-      effectKind: "mutate-external",
+      effectKind: "external_send",
       timeoutMs: 8_000,
     });
     runtime.tools.register({
       name: "mcp:reqt/echo",
       description: echo.description,
       parameters: echo.inputShape,
-      effectKind: "mutate-external",
+      effectKind: "external_send",
       timeoutMs: 8_000,
     });
     const invoker = runtime.createToolInvoker();
@@ -1023,7 +1023,7 @@ describe("MCP 连接与请求生命周期", () => {
     const recovery = await runtime.effects.readRecovery();
     const unknown = recovery.effects.filter((one) => one.state === "reconcile-required");
     expect(unknown).toHaveLength(1);
-    expect(unknown[0]?.proposal.kind).toBe("mutate-external");
+    expect(unknown[0]?.proposal.kind).toBe("external_send");
     const later = await invoker.invoke({
       request: { name: "mcp:reqt/echo", args: { text: "still-ok" } },
       run: runner,
@@ -1115,7 +1115,7 @@ describe("MCP 连接与请求生命周期", () => {
       name: "mcp:http-drop/drop",
       description: spec.description,
       parameters: spec.inputShape,
-      effectKind: "mutate-external",
+      effectKind: "external_send",
       timeoutMs: 8_000,
     });
     const failed = await failure(async () =>
@@ -1134,7 +1134,7 @@ describe("MCP 连接与请求生命周期", () => {
     expect(recovery.effects.some((one) => one.state === "reconcile-required")).toBe(true);
     expect(
       recovery.effects.find((one) => one.state === "reconcile-required")?.proposal.kind,
-    ).toBe("mutate-external");
+    ).toBe("external_send");
   }, 40_000);
 
   it("HTTP 200 带无关 id 再 EOF，已派出没有最终答复是未知", async () => {
@@ -1219,7 +1219,7 @@ describe("MCP 连接与请求生命周期", () => {
       name: "mcp:http-silent/silent",
       description: spec.description,
       parameters: spec.inputShape,
-      effectKind: "mutate-external",
+      effectKind: "external_send",
       timeoutMs: 8_000,
     });
     const failed = await failure(async () =>
@@ -1333,7 +1333,7 @@ describe("MCP 连接与请求生命周期", () => {
       name: "mcp:http-inspect/drop",
       description: spec.description,
       parameters: spec.inputShape,
-      effectKind: "mutate-external",
+      effectKind: "external_send",
       timeoutMs: 8_000,
     });
     const failed = await failure(async () =>
@@ -1385,14 +1385,14 @@ describe("MCP 连接与请求生命周期", () => {
       name: "mcp:cwrite/slow",
       description: slow.description,
       parameters: slow.inputShape,
-      effectKind: "mutate-external",
+      effectKind: "external_send",
       timeoutMs: 8_000,
     });
     runtime.tools.register({
       name: "mcp:cwrite/echo",
       description: echo.description,
       parameters: echo.inputShape,
-      effectKind: "mutate-external",
+      effectKind: "external_send",
       timeoutMs: 8_000,
     });
     const invoker = runtime.createToolInvoker();

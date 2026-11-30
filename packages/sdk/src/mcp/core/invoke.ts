@@ -71,7 +71,7 @@ export function redactMcpError(raw: unknown): string {
  * 和闭集里的没有区别——它们的名字带 `mcp:` 前缀只是为了看得出出处，
  * 不是为了走另一条路。
  *
- * `effectKind` 一律是 `mutate-external`：对方那边会发生什么我们不知道，
+ * `effectKind` 一律是 `external_send`：对方那边会发生什么我们不知道，
  * **按最坏的算**。声明成安全只读等于替一个外部服务打包票。
  */
 /**
@@ -89,7 +89,7 @@ export function toolRegistrationsFrom(
   readonly name: string;
   readonly description: string;
   readonly parameters: Readonly<Record<string, unknown>>;
-  readonly effectKind: "mutate-external";
+  readonly effectKind: "external_send";
   readonly timeoutMs: number;
 }[] {
   return snapshot.tools.map((tool) => ({
@@ -97,7 +97,7 @@ export function toolRegistrationsFrom(
     description: tool.description,
     // 对方声明的 schema 原样进目录（含 `default` 与注解）：模型照它填，宽容透传。
     parameters: tool.inputShape,
-    effectKind: "mutate-external" as const,
+    effectKind: "external_send" as const,
     // 对方幂等不幂等我们不知道，所以不声明 `idempotent`。
     // **未知不能当成幂等**——当成幂等就会在结果未知时自动重放，
     // 而那一次可能已经在对方那边生效了。

@@ -359,7 +359,7 @@ describe("未知副作用：同批止步，同 Session 续跑前置", () => {
     const now = await runtime.readClock();
     const effect = await runtime.effects.prepare(
       {
-        kind: "mutate-local",
+        kind: "local_write",
         subject: { what: "path", segments: ["src", "a.ts"] },
         summary: "write a.ts",
         inputFingerprint: "fp-session-preflight",

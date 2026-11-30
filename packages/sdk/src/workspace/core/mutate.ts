@@ -23,6 +23,7 @@ export type {
   WorkspaceMutatorInput,
 } from "./mutate-contract.js";
 export type { RewindReview, WorkspaceRewindReceipt } from "./checkpoint.js";
+export { isNamedCommand } from "./mutate-contract.js";
 
 export function createWorkspaceMutator(input: WorkspaceMutatorInput): WorkspaceMutator {
   const context = createMutatorContext(input);

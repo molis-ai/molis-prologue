@@ -1,4 +1,4 @@
-import { OWNER_GATED_TOOLS, type ToolRunner } from "../../tool/core/index.js";
+import type { ToolRunner } from "../../tool/core/index.js";
 import { createToolContext, type SystemToolInput } from "./system-tools-context.js";
 import { workspaceTools } from "./system-tools-workspace.js";
 import { agentTools } from "./system-tools-agent.js";
@@ -121,9 +121,8 @@ export function createSystemToolRunner(input: SystemToolInput): ToolRunner {
   };
 
   /*
-   * **写文件、改文件、跑命令这三样交给工作区**，所以门也在那儿：它送
-   * 进链的是路径和 `executable + argv`，而那才是硬拒绝名单和路径规则
-   * 比得上的形状。别的名字仍由经纪人按工具名过门。
+   * **写文件、改文件、跑命令这几样交给工作区**，所以门也在那儿：它送进链的是路径和 `executable + argv`，
+   * 而那才是硬拒绝名单和路径规则比得上的形状。门落在哪儿由登记的 `subjectOf` 说，不由执行器说。
    */
-  return Object.assign(run, { ownedTools: OWNER_GATED_TOOLS, asksUser: true as const });
+  return run;
 }

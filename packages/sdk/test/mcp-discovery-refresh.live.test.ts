@@ -15,7 +15,7 @@ const after = { tools: [shape("echo", "message"), shape("added"), shape("slow")]
 async function ready(home: string) {
   const runtime = await createRuntime({ app: { appId: "prologue.refresh", appVersion: "0.1.0" }, host: createNodeHost({ storageRoot: join(home, "store") }),
     preset: "local-agent", network: { mcp: true, loopback: true }, posture: { sandbox: "workspace-write" },
-    rules: [{ source: "user", effect: "allow", kinds: ["mutate-external"] }] });
+    rules: [{ source: "user", effect: "allow", kinds: ["exec", "external_send"] }] });
   const root = await runtime.workspace.authorize({ path: home });
   return { runtime, root };
 }

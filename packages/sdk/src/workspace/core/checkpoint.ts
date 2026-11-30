@@ -201,7 +201,7 @@ export function attachCheckpointMutations(input: {
       let pathOutcome: PolicyOutcome | undefined;
       for (const file of files) {
         const decision = input.effects.evaluate({
-          kind: "mutate-local",
+          kind: "local_write",
           subject: { what: "path", segments: pathSegments(file.path) },
           summary,
           inputFingerprint,
@@ -231,7 +231,7 @@ export function attachCheckpointMutations(input: {
             };
       const effect = await input.gated(
         {
-          kind: "mutate-local",
+          kind: "local_write",
           subject: { what: "path", segments: pathSegments(subjectPath) },
           summary,
           inputFingerprint,

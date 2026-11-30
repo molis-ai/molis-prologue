@@ -71,7 +71,7 @@ export interface PackTool extends ContributedTool {
    * - 回 JSON：`{ "command": { executable, argv, cwd?, timeoutMs? } }`（`executable` 是裸名，`cwd` 在授权根里，
    *   `timeoutMs` 不超过 `config.tool.maxTimeoutMs`，不许带 `grants` / `escalate`），或 `{ "unchecked": "<原因>" }`。
    *   只解析，不执行：命令由 SDK 核过，再经命令审查去跑；在登记的 `timeoutMs` 里没答，就记成没查。
-   * - 只能是 `effectKind: "safe-read"`：SDK 这一问不过工具那道门（没有策略、审批、Effect、钩子），过审查的只有回来的命令。
+   * - 只能是 `effectKind: "read"`：SDK 这一问不过工具那道门（没有策略、审批、Effect、钩子），过审查的只有回来的命令。
    * - 执行器缺了就是不查。
    *
    * 名字由包定。一个包至多标一样；值只有 `true`，别的工具不写这一栏。
@@ -121,7 +121,7 @@ export interface ScenarioPack {
    * 和 Plugin 清单那一册同一条立场：想把一条硬拒绝变成放行的，校验直接
    * 失败——那不是「这个包权限大」，那是这个包想把地板拆了。
    */
-  readonly rules?: readonly { readonly effect: "deny" | "hard-deny" | "ask"; readonly why: string }[];
+  readonly rules?: readonly { readonly effect: "deny" | "ask"; readonly floor?: true; readonly why: string }[];
 }
 
 export interface InstalledPack {
@@ -208,7 +208,7 @@ export function validatePack(pack: ScenarioPack): void {
         `"${tool.registration.name}" is a system tool; a pack contributes tools but cannot take that name.`,
       );
     }
-    if (tool.afterWriteCheck === true && tool.registration.effectKind !== "safe-read") {
+    if (tool.afterWriteCheck === true && tool.registration.effectKind !== "read") {
       /*
        * **写后检查只能是只读的那一样。**
        *
@@ -217,12 +217,14 @@ export function validatePack(pack: ScenarioPack): void {
        */
       throw createPrologueError(
         "SCENARIO_PACK_INVALID",
-        `The tool "${tool.registration.name}" is marked as the after-write check but is ${tool.registration.effectKind}; the after-write check must be safe-read.`,
+        `The tool "${tool.registration.name}" is marked as the after-write check but is ${tool.registration.effectKind}; the after-write check must be read.`,
       );
     }
   }
   for (const rule of pack.rules ?? []) {
-    if (rule.effect !== "deny" && rule.effect !== "hard-deny" && rule.effect !== "ask") {
+    // 旧包里的 `hard-deny` 是带地板的拒绝，照收。
+    const effect: string = rule.effect;
+    if (effect !== "deny" && effect !== "ask" && effect !== "hard-deny") {
       throw createPrologueError(
         "SCENARIO_PACK_INVALID",
         "A pack may only contribute rules that tighten policy; it cannot contribute an allow.",

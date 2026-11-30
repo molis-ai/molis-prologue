@@ -255,7 +255,7 @@ function reviewProposal(
   extra?: { readonly session?: string; readonly approvalTtlMs?: number },
 ) {
   return {
-    kind: "mutate-local" as const,
+    kind: "local_write" as const,
     subject: { what: "path" as const, segments: ["synthetic.txt"] },
     summary: "Synthetic review proposal",
     inputFingerprint: fingerprint,

@@ -53,7 +53,7 @@ async function ready(options: {
       {
         source: "user" as const,
         effect: "allow" as const,
-        kinds: ["mutate-local" as const, "mutate-external" as const],
+        kinds: ["local_write" as const, "exec" as const, "external_send" as const],
       },
     ],
     ...(options.aboveTokens === undefined

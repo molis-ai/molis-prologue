@@ -12,15 +12,15 @@ const BASE: ToolRegistration = {
   name: "writer",
   description: "writes",
   parameters: { type: "object", properties: {}, additionalProperties: true },
-  effectKind: "mutate-local",
+  effectKind: "local_write",
   timeoutMs: 1000,
   lockOn: ["path"],
 };
 
 const CATALOG = new Map<string, ToolRegistration>([
   ["writer", BASE],
-  ["reader", { ...BASE, name: "reader", effectKind: "safe-read", idempotent: true, lockOn: [] }],
-  ["runner", { ...BASE, name: "runner", effectKind: "mutate-external", lockOn: ["*"] }],
+  ["reader", { ...BASE, name: "reader", effectKind: "read", idempotent: true, lockOn: [] }],
+  ["runner", { ...BASE, name: "runner", effectKind: "external_send", lockOn: ["*"] }],
 ]);
 const lookup = (name: string) => CATALOG.get(name);
 

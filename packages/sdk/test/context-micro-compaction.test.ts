@@ -176,7 +176,7 @@ async function saveThenReads() {
     roster: [{ role: "assistant", skills: [], writes: true }], planning: { plannedBy: "assistant", planFirst: false }, config: {},
     tools: [{ executor: "save", registration: { name: "save", description: "save a record",
       parameters: { type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false },
-      effectKind: "mutate-external" as const, gate: "broker" as const, timeoutMs: 5000 } }] };
+      effectKind: "external_send" as const, timeoutMs: 5000 } }] };
   const turns = [callTool("s1", "save", JSON.stringify({ id: "r-42" })), ...Array.from({ length: 7 }, (_, i) => readCall(`c${i + 1}`)), says("done")];
   const runtime = await createRuntime({
     app: APP,
