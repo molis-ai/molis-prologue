@@ -50,6 +50,9 @@ it("REFRESH-01 REFRESH-02: stdio discovery changes all control planes without re
     // An invoker frozen before the refresh is not refused locally: its arguments pass through and the server decides.
     expect(JSON.stringify(await invoke(old, "echo", { text: "stale" }))).toContain("stale");
     expect(events().filter(event => event.method === "tools/call")).toHaveLength(2);
+    // The server no longer offers it: refused locally with nothing sent.
+    await expect(invoke(old, "obsolete", { text: "removed" })).rejects.toMatchObject({ code: "TOOL_UNAVAILABLE" });
+    expect(events().filter(event => event.method === "tools/call")).toHaveLength(2);
     rmSync(hold); expect(JSON.stringify(await pending)).toContain("in-flight");
     runtime.adoptMcpTools(connection.ref);
     expect(JSON.stringify(await invoke(runtime.createToolInvoker(), "echo", { message: "fresh" }))).toContain("fresh");

@@ -91,10 +91,9 @@ async function fixture(options: { budget?: number; maxItems?: number; maxChars?:
     atTool.release(); await continueTool.wait; return "App action completed";
   };
   const execute: ToolRunner = async (call) => { await ready.wait; return onTool((call.args as { turn: number }).turn, call.args as { memoryId?: string }); };
-  const pack: ScenarioPack = { id: "approved-memory", version: "1.0.0", source: { kind: "app-embedded" },
-    needs: { hostCapabilities: [], executors: ["approved-memory"] }, permissions: { tools: ["recall-approved"], network: [], paths: [] },
+  const pack: ScenarioPack = { id: "approved-memory", needs: { hostCapabilities: [] }, permissions: { tools: ["recall-approved"], network: [], paths: [] },
     memory: { scope: "session", write: "deny" }, roster: [{ role: "assistant", skills: [], writes: false }], planning: { plannedBy: "assistant", planFirst: false }, config: {},
-    tools: [{ executor: "approved-memory", registration: { name: "recall-approved", version: "1", description: "Ask the App for approved memory references", effectKind: "safe-read", gate: "broker", timeoutMs: 10_000, idempotency: "none", startsEarly: false,
+    tools: [{ executor: "approved-memory", registration: { name: "recall-approved", description: "Ask the App for approved memory references", effectKind: "safe-read", gate: "broker", timeoutMs: 10_000, startsEarly: false,
       parameters: { type: "object", properties: { turn: { type: "integer" }, memoryId: { type: "string" } }, required: ["turn"], additionalProperties: false } } }] };
   const session = await runtime.sessions.create({ pack, executors: { "approved-memory": execute } });
   const reader = runtime.characters.create({ id: "reader", name: "Reader", role: "Use approved context", tools: ["recall-approved"], memoryPolicy: { recall: options.recall ?? true, write: false } });

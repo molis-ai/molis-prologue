@@ -8,8 +8,8 @@ import type { PackTool, ScenarioPack } from "../core/index.js";
  * 落在 `plugin/`，而且它们**只声明**：每一个工具都指着一个插件缝的名字，
  * SDK 自己一个执行器都不带。
  *
- * 少了执行器，工具**留在目录里但报不可用**——闭集语义不因为「这个包没
- * 装」而变。
+ * 少了执行器，那一样工具**留在目录里但报不可用**，整包照常——闭集语义不因为
+ * 「这个执行器没给」而变。它们只是普通的预设数据：`official` 是展示标签，零行为差异。
  */
 
 /** 编码包那四样的执行器缝名。**App 或插件按这几个名字提供实现。** */
@@ -18,7 +18,7 @@ export const CODING_EXECUTORS = {
   symbols: "coding.symbol-index",
   notebook: "coding.notebook-edit",
   formatter: "coding.formatter",
-  /** 写后诊断。**可选缝**：缺了只是这一样标不可用，整包照常。 */
+  /** 写后诊断。缺了就是不查。 */
   diagnostics: "coding.diagnostics",
 } as const;
 
@@ -29,20 +29,17 @@ function tool(input: {
   readonly effectKind: PackTool["registration"]["effectKind"];
   readonly executor: string;
   readonly lockOn?: readonly string[];
-  readonly optional?: boolean;
   readonly afterWriteCheck?: true;
 }): PackTool {
   return {
-    ...(input.optional === true ? { optional: true } : {}),
     ...(input.afterWriteCheck === true ? { afterWriteCheck: true } : {}),
     registration: {
       name: input.name,
-      version: "1",
       description: input.description,
       parameters: input.parameters,
       effectKind: input.effectKind,
       timeoutMs: 30_000,
-      idempotency: input.effectKind === "safe-read" ? "pure" : "caller-key",
+      ...(input.effectKind === "safe-read" ? { idempotent: true } : {}),
       ...(input.lockOn === undefined ? {} : { lockOn: input.lockOn }),
     },
     executor: input.executor,
@@ -59,25 +56,14 @@ const OBJECT = (properties: Readonly<Record<string, unknown>>, required: readonl
 /**
  * 官方编码包。
  *
- * 四样贡献，各自一个工具，**执行器都是插件**；缺了包就是不完整。
+ * 几样贡献，各自一个工具，**执行器都是插件**；缺哪一个执行器，只是那一样不可用。
  */
 export const OFFICIAL_CODING_PACK: ScenarioPack = {
   id: "prologue.coding",
-  version: "1.0.0",
-  // SDK 自己带的，不是从哪儿取来的。
-  source: { kind: "app-embedded" },
-  permissions: {
-    tools: [
-      "coding.git-status",
-      "coding.find-symbol",
-      "coding.edit-notebook-cell",
-      "coding.format-after-write",
-      "coding.diagnose-after-write",
-    ],
-    // 这几样都在本机干活，一个 origin 都不要。
-    network: [],
-    paths: [],
-  },
+  name: "Coding",
+  // SDK 自己带的样例：只是一个展示标签，和别的包同一道门。
+  official: true,
+  // 贡献的工具会自动进安装摘要；这几样都在本机干活，一个 origin 都不要，所以不另写权限。
   /*
    * **这个包不写记忆。**
    *
@@ -86,14 +72,8 @@ export const OFFICIAL_CODING_PACK: ScenarioPack = {
    */
   memory: { scope: "session", write: "deny" },
   needs: {
-    // 读文件、写补丁、跑格式化——三样都要，缺一样整包不可用。
+    // 读文件、写补丁、跑格式化——三样都要，缺一样整包不可用。哪一样工具的执行器缺了，只是那一样不可用。
     hostCapabilities: ["workspace.read", "workspace.write", "workspace.command"],
-    executors: [
-      CODING_EXECUTORS.git,
-      CODING_EXECUTORS.symbols,
-      CODING_EXECUTORS.notebook,
-      CODING_EXECUTORS.formatter,
-    ],
   },
   roster: [
     { role: "planner", skills: ["decompose"], writes: false },
@@ -185,7 +165,7 @@ export const OFFICIAL_CODING_PACK: ScenarioPack = {
      * 拿到写入的路径，回 JSON 的 `{ "command": { executable, argv, cwd?, timeoutMs? } }`（`executable` 是裸名，Host 按 PATH 找）或
      * `{ "unchecked": "<原因>" }`。它是标了 `afterWriteCheck` 的那一样：会话给了执行器，每次 write / edit 落盘后 SDK 核过这条命令，
      * 再经命令审查去跑，事实拼进这次写入的观察（`composition/core/after-write-check.ts`）。
-     * **可选缝**：不在 `needs.executors` 里，缺了就是不查。
+     * 执行器缺了就是不查。
      */
     tool({
       name: "coding.diagnose-after-write",
@@ -195,7 +175,6 @@ export const OFFICIAL_CODING_PACK: ScenarioPack = {
       parameters: OBJECT({ path: { type: "string" } }, ["path"]),
       effectKind: "safe-read",
       executor: CODING_EXECUTORS.diagnostics,
-      optional: true,
       afterWriteCheck: true,
     }),
   ],
@@ -213,20 +192,15 @@ export const RESEARCH_EXECUTORS = { extract: "research.page-extract" } as const;
  */
 export const OFFICIAL_RESEARCH_PACK: ScenarioPack = {
   id: "prologue.research",
-  version: "1.0.0",
-  source: { kind: "app-embedded" },
-  permissions: {
-    tools: ["research.extract-page"],
-    // 抽取要出网，但**出到哪由 App 的资料源决定**，不由这个包点名。
-    network: [],
-    paths: [],
-  },
+  name: "Research",
+  official: true,
+  // 抽取要出网，但**出到哪由 App 的资料源决定**，不由这个包点名，所以不另写权限。
   /*
    * 研究剖面**明写才记**：一次调研里读到的东西默认不进长期记忆——
    * 那些是别人写的字，而记下来之后它们会以「我们知道」的身份回来。
    */
   memory: { scope: "session", write: "explicit-only" },
-  needs: { hostCapabilities: ["network"], executors: [RESEARCH_EXECUTORS.extract] },
+  needs: { hostCapabilities: ["network"] },
   roster: [
     { role: "planner", skills: ["decompose"], writes: false },
     // 探索者带搜索技能集。

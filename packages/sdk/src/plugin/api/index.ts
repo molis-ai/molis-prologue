@@ -7,9 +7,10 @@ export {
   type McpContribution,
   type PluginManifest,
   type PluginPermissions,
+  type PermissionSummary,
   type PolicyContribution,
   type SkillContribution,
-  type ToolContribution,
+  type ContributedTool,
   type ValidatedManifest,
 } from "../core/index.js";
 export {
@@ -22,5 +23,4 @@ export {
   type InstalledPlugin,
   type PluginInstaller,
   type PluginSource,
-  type ScanVerdict,
 } from "../core/index.js";

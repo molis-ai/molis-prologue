@@ -14,7 +14,6 @@ const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 
 const ENTRY: ToolRegistration = {
   name: "custom",
-  version: "1",
   description: "a custom tool",
   parameters: {
     type: "object",
@@ -24,7 +23,7 @@ const ENTRY: ToolRegistration = {
   },
   effectKind: "safe-read",
   timeoutMs: 5000,
-  idempotency: "pure",
+  idempotent: true,
 };
 
 function failure(run: () => unknown): PrologueError {
@@ -58,19 +57,13 @@ async function ready(options: { rules?: readonly PolicyRule[]; preset?: "model-o
 }
 
 describe("工具目录：目录不含 execute", () => {
-  it("登记、列出、按精确版本取", () => {
+  it("登记、列出、按名字取", () => {
     const catalog = createToolCatalog();
     catalog.register(ENTRY);
     expect(catalog.list().map((e) => e.name)).toEqual(["custom"]);
-    expect(catalog.get("custom", "1")?.description).toBe("a custom tool");
+    expect(catalog.get("custom")?.description).toBe("a custom tool");
     // 列出来的东西里没有可执行实现——只有形状。
     expect(Object.keys(catalog.list()[0] as object)).not.toContain("run");
-  });
-
-  it("版本对不上就是没有，不给「差不多那个」", () => {
-    const catalog = createToolCatalog();
-    catalog.register(ENTRY);
-    expect(catalog.get("custom", "2")).toBeUndefined();
   });
 
   it("未知名字在目录里就是没有", () => {
@@ -81,18 +74,8 @@ describe("工具目录：目录不含 execute", () => {
     const catalog = createToolCatalog();
     catalog.register(ENTRY);
     expect(failure(() => catalog.register(ENTRY)).code).toBe("TOOL_REGISTRATION_INVALID");
-    /*
-     * **改形状要升版本号。**
-     *
-     * 同一个版本号指向两套形状之后，模型历史里那条「我调过 custom@1」
-     * 就指不回任何确定的形状——回放和审计都成了猜。
-     */
-    expect(failure(() => catalog.update({ ...ENTRY, description: "changed" })).code).toBe(
-      "TOOL_REGISTRATION_INVALID",
-    );
-    expect(
-      catalog.update({ ...ENTRY, version: "2", description: "changed" }).description,
-    ).toBe("changed");
+    // 没有版本号：同名就是同一样工具，改形状直接 update（热重载）。
+    expect(catalog.update({ ...ENTRY, description: "changed" }).description).toBe("changed");
     expect(failure(() => catalog.update({ ...ENTRY, name: "other" })).code).toBe("TOOL_UNKNOWN");
   });
 
@@ -191,7 +174,7 @@ describe("工具调用：核对不过则零调用", () => {
 
   it("闭合 schema 的 App 工具只收到声明了的键；开放的照收多给的", async () => {
     const { runtime, now } = await ready({ rules: [{ source: "user", effect: "allow", kinds: ["mutate-external"] }] });
-    const send = { name: "send-mail", version: "1", description: "send", effectKind: "mutate-external" as const, timeoutMs: 5000, idempotency: "none" as const };
+    const send = { name: "send-mail", description: "send", effectKind: "mutate-external" as const, timeoutMs: 5000 };
     runtime.tools.register({ ...send, parameters: { type: "object", properties: { to: { type: "string" }, body: { type: "string" } }, required: ["to"] } });
     runtime.tools.register({ ...send, name: "send-open", parameters: { type: "object", properties: { to: { type: "string" } }, additionalProperties: true } });
     runtime.tools.register({ ...send, name: "send-schema", parameters: { type: "object", properties: { to: { type: "string" } }, additionalProperties: { type: "string" } } });

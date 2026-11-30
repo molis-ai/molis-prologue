@@ -54,11 +54,7 @@ type Exec = (input: ExecInput) => Promise<string>;
 const PACK_WITHOUT_CHECK: ScenarioPack = {
   ...OFFICIAL_CODING_PACK,
   id: "test.coding-without-check",
-  permissions: {
-    ...OFFICIAL_CODING_PACK.permissions,
-    tools: OFFICIAL_CODING_PACK.permissions.tools.filter((name) => name !== "coding.diagnose-after-write"),
-  },
-  tools: OFFICIAL_CODING_PACK.tools.filter((one) => one.registration.name !== "coding.diagnose-after-write"),
+  tools: (OFFICIAL_CODING_PACK.tools ?? []).filter((one) => one.registration.name !== "coding.diagnose-after-write"),
 };
 
 async function startWrite(input: {
@@ -578,19 +574,18 @@ describe("写后检查：执行器只解析，SDK 核过再经命令审查去跑
     await runtime.shutdown();
   });
 
-  it("这一样在包里是可选缝、只读分析，标了写后检查", () => {
-    const tool = OFFICIAL_CODING_PACK.tools.find((one) => one.registration.name === "coding.diagnose-after-write");
-    expect(tool?.optional).toBe(true);
+  it("这一样在包里是只读分析，标了写后检查，执行器缺了只是不查", () => {
+    const tool = OFFICIAL_CODING_PACK.tools?.find((one) => one.registration.name === "coding.diagnose-after-write");
     expect(tool?.afterWriteCheck).toBe(true);
     expect(tool?.registration.effectKind).toBe("safe-read");
-    expect(OFFICIAL_CODING_PACK.needs.executors).not.toContain(CODING_EXECUTORS.diagnostics);
+    expect(tool?.executor).toBe(CODING_EXECUTORS.diagnostics);
   });
 
   it("按标记认，不按名字认：包里叫 coding.diagnose-after-write、没标写后检查的那一样，零调用、观察不变", async () => {
     const unmarked: ScenarioPack = {
       ...OFFICIAL_CODING_PACK,
       id: "test.coding-unmarked-check",
-      tools: OFFICIAL_CODING_PACK.tools.map(({ afterWriteCheck: _marked, ...one }) => one),
+      tools: (OFFICIAL_CODING_PACK.tools ?? []).map(({ afterWriteCheck: _marked, ...one }) => one),
     };
     const { runtime, end, inputs, processes, observation } = await runWrite({ pack: unmarked });
     expect(end.type).toBe("completed");
@@ -601,13 +596,12 @@ describe("写后检查：执行器只解析，SDK 核过再经命令审查去跑
   });
 
   it("一个包标了两样写后检查：执行器给齐了，建会话照样失败，两样都没登记、会话没建出来", async () => {
-    const check = OFFICIAL_CODING_PACK.tools.find((one) => one.afterWriteCheck === true)!;
+    const check = OFFICIAL_CODING_PACK.tools!.find((one) => one.afterWriteCheck === true)!;
     const names = ["test.check-a", "test.check-b"];
     const twice: ScenarioPack = {
       ...OFFICIAL_CODING_PACK,
       id: "test.coding-two-checks",
-      needs: { hostCapabilities: [], executors: [] },
-      permissions: { tools: names, network: [], paths: [] },
+      needs: { hostCapabilities: [] },
       tools: names.map((name) => ({ ...check, registration: { ...check.registration, name }, executor: name })),
     };
     const runtime = await createRuntime({ app: APP, host: createMemoryHost(), preset: "local-agent" });
@@ -621,12 +615,11 @@ describe("写后检查：执行器只解析，SDK 核过再经命令审查去跑
 
   it("同一台 Runtime 里两个包各带一样写后检查（名字不同）：两条会话先都装上再依次跑，各问各的执行器", async () => {
     // 目录里一个名字只有一个包占得住：两个包要各带一样，名字就得不同，SDK 按标记认出它们。
-    const check = OFFICIAL_CODING_PACK.tools.find((one) => one.afterWriteCheck === true)!;
+    const check = OFFICIAL_CODING_PACK.tools!.find((one) => one.afterWriteCheck === true)!;
     const packWith = (id: string, name: string): ScenarioPack => ({
       ...OFFICIAL_CODING_PACK,
       id,
-      needs: { hostCapabilities: [], executors: [] },
-      permissions: { tools: [name], network: [], paths: [] },
+      needs: { hostCapabilities: [] },
       tools: [{ ...check, registration: { ...check.registration, name }, executor: `${id}.check` }],
     });
     const host = createMemoryHost({

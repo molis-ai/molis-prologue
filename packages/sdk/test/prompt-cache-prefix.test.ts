@@ -233,11 +233,9 @@ describe("多轮追加保持缓存有效，工具清单或微压缩变更触发�
       const grant = await runtime.workspace.authorize({ path: "/project" });
       const pack: ScenarioPack = {
         id: "cache-deferred-pack",
-        version: "1.0.0",
-        source: { kind: "app-embedded" },
         permissions: { tools: ["acme-lookup"], network: [], paths: [] },
         memory: { scope: "session", write: "deny" },
-        needs: { hostCapabilities: [], executors: ["lookup"] },
+        needs: { hostCapabilities: [] },
         roster: [{ role: "planner", skills: [], writes: false }],
         planning: { plannedBy: "planner", planFirst: true },
         config: {},
@@ -245,12 +243,11 @@ describe("多轮追加保持缓存有效，工具清单或微压缩变更触发�
           {
             registration: {
               name: "acme-lookup",
-              version: "1",
               description: "Lookup an order record",
               parameters: { type: "object", properties: { id: { type: "string" } }, additionalProperties: false },
               effectKind: "safe-read",
               timeoutMs: 1_000,
-              idempotency: "pure",
+              idempotent: true,
             },
             executor: "lookup",
           },

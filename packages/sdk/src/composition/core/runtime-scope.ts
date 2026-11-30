@@ -81,6 +81,7 @@ import type { Workspace, WorkspaceMutator, SecretScanner } from "../../workspace
 import type { Guardrail } from "../../agent/core/index.js";
 import type {
   DynamicTool,
+  FrozenToolView,
   ToolCatalog,
   SystemToolAvailability,
   ToolRegistration,
@@ -320,7 +321,7 @@ export interface RuntimeScope {
   readonly buildInvoker: (observation?: Readonly<{
       maxLines: number;
       maxBytes: number;
-    }>, origin?: () => EffectOrigin | undefined, scopedEffects?: EffectChain, dynamicTools?: readonly ToolRegistration[]) => ToolInvoker;
+    }>, origin?: () => EffectOrigin | undefined, scopedEffects?: EffectChain, dynamicTools?: readonly ToolRegistration[], runTools?: FrozenToolView) => ToolInvoker;
 
   // ── assembleMutation
   readonly rewindMutator: (rootRef: ExactRef<"authorized-root">, sessionId: string) => RewindWorkspacePort;

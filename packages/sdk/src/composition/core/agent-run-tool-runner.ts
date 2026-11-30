@@ -131,7 +131,7 @@ export function wireToolRunner(
   const innerStep = innerStepRunner({ invoker, executor: () => executor, control, runSignal,
     emit: (event) => runCells.emitToRun?.(event), now: () => scope.runtime.readClock() });
   const dynamicChecker = dynamicTools.find((one) => one.afterWriteCheck === true);
-  const declaredChecker = installed?.pack.tools.find((one) => one.afterWriteCheck === true);
+  const declaredChecker = installed?.pack.tools?.find((one) => one.afterWriteCheck === true);
   const checkerReg = dynamicChecker?.registration ?? (declaredChecker !== undefined && !noWorkspace &&
     (!appMode && (runTool !== undefined || runtimeToolRunner !== undefined) || installed?.executors.has(declaredChecker.executor) === true)
     ? declaredChecker.registration : undefined);
@@ -519,7 +519,7 @@ export function wireToolRunner(
     if (!appMode && runtimeToolRunner !== undefined) return runtimeToolRunner(callInput);
     const dynamic = dynamicByName.get(callInput.registration.name);
     if (dynamic !== undefined) return dynamic.run(callInput);
-    const contributed = installed?.pack.tools.find(
+    const contributed = installed?.pack.tools?.find(
       (one) => one.registration.name === callInput.registration.name,
     );
     if (installed === undefined || contributed === undefined) {

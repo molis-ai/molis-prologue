@@ -1,9 +1,4 @@
-import {
-  createPrologueError,
-  fingerprintText,
-  stableStringify,
-  type ExactRef,
-} from "../../kernel/core/index.js";
+import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import type { McpSnapshot } from "./connection.js";
 
 /**
@@ -17,11 +12,6 @@ export interface McpCallProposal {
   readonly connectionRef: ExactRef<"mcp-connection">;
   readonly toolName: string;
   readonly arguments: Readonly<Record<string, unknown>>;
-}
-
-/** 参数形状的指纹。**对方改了参数形状，这个值就变。** */
-export function fingerprintShape(shape: unknown): string {
-  return fingerprintText(stableStringify(shape));
 }
 
 /**
@@ -42,8 +32,7 @@ export function prepareMcpCall(input: {
       `"${input.toolName}" is not among the MCP tools selected for this run.`,
     );
   }
-  const spec = input.snapshot.tools.find((tool) => tool.name === input.toolName);
-  if (spec === undefined) {
+  if (!input.snapshot.tools.some((tool) => tool.name === input.toolName)) {
     throw createPrologueError(
       "TOOL_UNKNOWN",
       `"${input.toolName}" is not in this connection's frozen snapshot.`,
@@ -98,25 +87,20 @@ export function toolRegistrationsFrom(
   limits: { readonly timeoutMs: number },
 ): readonly {
   readonly name: string;
-  readonly version: string;
   readonly description: string;
   readonly parameters: Readonly<Record<string, unknown>>;
   readonly effectKind: "mutate-external";
   readonly timeoutMs: number;
-  readonly idempotency: "none";
 }[] {
   return snapshot.tools.map((tool) => ({
     name: `${MCP_TOOL_PREFIX}${snapshot.connectionRef.id}/${tool.name}`,
-    // 目录登记还要一个版本键；调用时不再拿它复验形状——对方的参数原样透传，由对方判。
-    version: fingerprintShape(tool.inputShape),
     description: tool.description,
     // 对方声明的 schema 原样进目录（含 `default` 与注解）：模型照它填，宽容透传。
     parameters: tool.inputShape,
     effectKind: "mutate-external" as const,
-    timeoutMs: limits.timeoutMs,
-    // 对方幂等不幂等我们不知道，所以声明「没有保证」。
+    // 对方幂等不幂等我们不知道，所以不声明 `idempotent`。
     // **未知不能当成幂等**——当成幂等就会在结果未知时自动重放，
     // 而那一次可能已经在对方那边生效了。
-    idempotency: "none" as const,
+    timeoutMs: limits.timeoutMs,
   }));
 }

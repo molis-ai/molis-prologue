@@ -6,7 +6,6 @@ export {
   type PackDeps,
   type PackMemory,
   type PackNeeds,
-  type PackSource,
   type PackRegistry,
   type PackState,
   type PackTool,

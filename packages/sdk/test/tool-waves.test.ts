@@ -10,18 +10,16 @@ import { createMemoryHost } from "../src/testing/api/index.js";
 
 const BASE: ToolRegistration = {
   name: "writer",
-  version: "1",
   description: "writes",
   parameters: { type: "object", properties: {}, additionalProperties: true },
   effectKind: "mutate-local",
   timeoutMs: 1000,
-  idempotency: "none",
   lockOn: ["path"],
 };
 
 const CATALOG = new Map<string, ToolRegistration>([
   ["writer", BASE],
-  ["reader", { ...BASE, name: "reader", effectKind: "safe-read", idempotency: "pure", lockOn: [] }],
+  ["reader", { ...BASE, name: "reader", effectKind: "safe-read", idempotent: true, lockOn: [] }],
   ["runner", { ...BASE, name: "runner", effectKind: "mutate-external", lockOn: ["*"] }],
 ]);
 const lookup = (name: string) => CATALOG.get(name);

@@ -32,7 +32,7 @@ export {
   runGuardrails,
 } from "./agent/api/index.js";
 export type { SlotImplementations, SlotInput } from "./composition/api/index.js";
-export type { PackParameterBranches, PackRoster } from "./scenario-pack/api/index.js";
+export type { PackParameterBranches, PackResolution, PackResolver, PackRoster } from "./scenario-pack/api/index.js";
 export type { ImageDefaults, ImageGenerateInput, ImageReceipt, ImageSurface } from "./model/api/index.js";
 export type {
   WebSearchDefaults,
@@ -261,6 +261,7 @@ export type {
   ClockReading,
   ExactRef,
   OwnerScope,
+  PackageSource,
   PrologueError,
   PrologueErrorCode,
   ProviderReason,
@@ -606,7 +607,6 @@ export type {
 } from "./skill/api/index.js";
 export {
   createMcpRegistry,
-  fingerprintShape,
   redactMcpError,
 } from "./mcp/api/index.js";
 export type {
@@ -657,7 +657,6 @@ export type {
   PackMemory,
   PackNeeds,
   PackRegistry,
-  PackSource,
   PackState,
   PackTool,
   PlanningProfile,
@@ -678,14 +677,14 @@ export type {
   InstalledPlugin,
   PluginInstaller,
   PluginSource,
-  ScanVerdict,
+  ContributedTool,
   HookContribution,
   McpContribution,
   PluginManifest,
   PluginPermissions,
+  PermissionSummary,
   PolicyContribution,
   SkillContribution,
-  ToolContribution,
   ValidatedManifest,
 } from "./plugin/api/index.js";
 export {

@@ -404,7 +404,7 @@ describe("Agent 固定文本资料", () => {
     const session = await ctx.runtime.sessions.create({
       pack: {
         ...OFFICIAL_CODING_PACK,
-        needs: { hostCapabilities: [], executors: [] },
+        needs: { hostCapabilities: [] },
         tools: [],
         config: { ...OFFICIAL_CODING_PACK.config, resource: { intake: { maxItemsPerBatch: 40 } } },
       },

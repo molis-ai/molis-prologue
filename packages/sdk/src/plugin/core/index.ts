@@ -7,12 +7,14 @@ export {
   type McpContribution,
   type PluginManifest,
   type PluginPermissions,
+  type PermissionSummary,
   type PolicyContribution,
   type SkillContribution,
-  type ToolContribution,
+  type ContributedTool,
   type ValidatedManifest,
 } from "./manifest.js";
 export {
+  assertPackageSource,
   createPluginInstaller,
   type DomainRegistrar,
   type FetchedPlugin,
@@ -22,5 +24,4 @@ export {
   type InstalledPlugin,
   type PluginInstaller,
   type PluginSource,
-  type ScanVerdict,
 } from "./install.js";

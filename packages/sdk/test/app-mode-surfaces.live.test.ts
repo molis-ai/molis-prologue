@@ -36,7 +36,7 @@ const say = (response: ServerResponse, text = "done") => sse(response, { content
 const call = (response: ServerResponse, name: string, args: object, id = "c1") =>
   sse(response, { tool_calls: [{ index: 0, id, type: "function", function: { name, arguments: JSON.stringify(args) } }] });
 
-const pack: ScenarioPack = { id: "business-actions", version: "1.0.0", source: { kind: "app-embedded" }, needs: { hostCapabilities: [], executors: [] },
+const pack: ScenarioPack = { id: "business-actions", needs: { hostCapabilities: [] },
   permissions: { tools: [], network: [], paths: [] }, memory: { scope: "session", write: "deny" },
   roster: [{ role: "assistant", skills: [], writes: true }], planning: { plannedBy: "assistant", planFirst: false }, config: {}, tools: [] };
 

@@ -165,6 +165,7 @@ ContinuationClaim
 ContinuationStartAnswer
 ContinuationStartRequest
 ContinuationState
+ContributedTool
 ConversationFact
 ConversationHistoryMessage
 ConversationHistorySource
@@ -340,7 +341,6 @@ FetchedPackage
 FetchedPlugin
 fillSkillBody
 findDeferredTools
-fingerprintShape
 fitMemoryItems
 Fixture
 ForkInput
@@ -724,14 +724,16 @@ OpenWorkKind
 OpenWorkReport
 OpenWorkSources
 OwnerScope
+PackageSource
 packContext
 PackDeps
 PackMemory
 PackNeeds
 PackParameterBranches
 PackRegistry
+PackResolution
+PackResolver
 PackRoster
-PackSource
 PackState
 PackTool
 ParsedDocument
@@ -751,6 +753,7 @@ PendingReference
 PendingSettlement
 PendingState
 PermissionMode
+PermissionSummary
 pickParser
 PlanLimits
 PlanningProfile
@@ -928,7 +931,6 @@ SandboxPathGrant
 SandboxPosture
 ScanFinding
 scanPackage
-ScanVerdict
 ScenarioPack
 ScheduleLimits
 ScheduleRun
@@ -1089,7 +1091,6 @@ ToolAbort
 ToolCall
 ToolCallRequest
 ToolCatalog
-ToolContribution
 ToolInvoker
 ToolObservation
 ToolRegistration
@@ -2978,6 +2979,7 @@ export interface CreateRuntimeInput {
     readonly onModelRequest?: ModelRequestObserver;
     readonly onQueuedWork?: (task: QueuedTask) => Promise<void>;
     readonly vectorRecall?: VectorBackend;
+    readonly packResolver?: PackResolver;
     readonly contextTokenCounter?: TokenCounter;
     readonly memoryPromotion?: MemoryPromotionPolicy;
     readonly memoryAuthority?: MemoryAuthority;
@@ -6111,6 +6113,19 @@ export interface OwnerScope {
     readonly ownerSubjectId: string;
 }
 
+kernel/core/identity.d.ts :: PackageSource
+export type PackageSource = {
+    readonly kind: "inline";
+} | {
+    readonly kind: "directory";
+    readonly path: string;
+} | {
+    readonly kind: "git";
+    readonly repository: string;
+    readonly ref: string;
+    readonly subdirectory?: string;
+};
+
 kernel/core/identity.d.ts :: RuntimeIdentity
 export interface RuntimeIdentity {
     readonly app: AppIdentity;
@@ -6362,9 +6377,6 @@ export declare function isElicitRequest(frame: unknown): frame is JsonRpcRequest
 
 mcp/core/elicit.d.ts :: readElicitRequest
 export declare function readElicitRequest(params: unknown): ElicitRequest;
-
-mcp/core/invoke.d.ts :: fingerprintShape
-export declare function fingerprintShape(shape: unknown): string;
 
 mcp/core/invoke.d.ts :: McpCallProposal
 export interface McpCallProposal {
@@ -9331,7 +9343,7 @@ export interface AuditExporter {
 }
 
 observability/core/audit.d.ts :: AuditKind
-export type AuditKind = "run-started" | "model-dispatched" | "prompt" | "text" | "tool-activity" | "run-completed" | "run-failed" | "run-cancelled" | "ledger-write-failed" | "notify-failed" | "pending-store-failed" | "subagent-writeback-failed" | "collaboration-attempt-failed" | "continuation-failed" | "memory-promotion-failed" | "run-park-failed" | "run-park-delivery-failed" | "exporter-failed" | "tool-names-ignored" | "unknown";
+export type AuditKind = "run-started" | "model-dispatched" | "prompt" | "text" | "tool-activity" | "run-completed" | "run-failed" | "run-cancelled" | "ledger-write-failed" | "notify-failed" | "pending-store-failed" | "subagent-writeback-failed" | "collaboration-attempt-failed" | "continuation-failed" | "memory-promotion-failed" | "run-park-failed" | "run-park-delivery-failed" | "pack-restore-failed" | "exporter-failed" | "tool-names-ignored" | "unknown";
 
 observability/core/audit.d.ts :: AuditSink
 export interface AuditSink {
@@ -11331,21 +11343,19 @@ export interface DomainRegistrar {
 
 plugin/core/install.d.ts :: FetchedPlugin
 export interface FetchedPlugin {
-    readonly digest: string;
+    readonly digest?: string;
     readonly manifest: PluginManifest;
 }
 
 plugin/core/install.d.ts :: InstallDeps
 export interface InstallDeps {
     readonly fetch: (source: PluginSource) => Promise<FetchedPlugin>;
-    readonly scan?: (fetched: FetchedPlugin) => Promise<ScanVerdict>;
     readonly registrars: readonly DomainRegistrar[];
 }
 
 plugin/core/install.d.ts :: InstalledPlugin
 export interface InstalledPlugin {
     readonly id: string;
-    readonly version: string;
     readonly source: PluginSource;
     readonly state: InstallState;
     readonly bound: BoundPlugin | undefined;
@@ -11381,14 +11391,8 @@ export interface PluginInstaller {
 
 plugin/core/install.d.ts :: PluginSource
 export interface PluginSource {
-    readonly from: SkillSource;
-    readonly digest: string;
-}
-
-plugin/core/install.d.ts :: ScanVerdict
-export interface ScanVerdict {
-    readonly safe: boolean;
-    readonly why: string;
+    readonly from: PackageSource;
+    readonly digest?: string;
 }
 
 plugin/core/manifest.d.ts :: bindManifest
@@ -11399,6 +11403,12 @@ export interface BoundPlugin {
     readonly manifest: PluginManifest;
     readonly tools: readonly string[];
     readonly unavailable: readonly string[];
+}
+
+plugin/core/manifest.d.ts :: ContributedTool
+export interface ContributedTool {
+    readonly registration: ToolRegistration;
+    readonly executor: string;
 }
 
 plugin/core/manifest.d.ts :: HookContribution
@@ -11413,26 +11423,35 @@ export interface McpContribution {
     readonly origin: string;
 }
 
+plugin/core/manifest.d.ts :: PermissionSummary
+export interface PermissionSummary extends Required<PluginPermissions> {
+    readonly contributedTools: readonly {
+        readonly name: string;
+        readonly effectKind: EffectKind;
+    }[];
+}
+
 plugin/core/manifest.d.ts :: permissionUnion
-export declare function permissionUnion(manifests: readonly PluginManifest[]): PluginPermissions;
+export declare function permissionUnion(manifests: readonly PluginManifest[]): PermissionSummary;
 
 plugin/core/manifest.d.ts :: PluginManifest
 export interface PluginManifest {
     readonly id: string;
-    readonly version: string;
+    readonly name?: string;
+    readonly official?: boolean;
     readonly skills?: readonly SkillContribution[];
     readonly hooks?: readonly HookContribution[];
-    readonly tools?: readonly ToolContribution[];
+    readonly tools?: readonly ContributedTool[];
     readonly mcp?: readonly McpContribution[];
     readonly rules?: readonly PolicyContribution[];
-    readonly permissions: PluginPermissions;
+    readonly permissions?: PluginPermissions;
 }
 
 plugin/core/manifest.d.ts :: PluginPermissions
 export interface PluginPermissions {
-    readonly tools: readonly string[];
-    readonly network: readonly string[];
-    readonly paths: readonly (readonly string[])[];
+    readonly tools?: readonly string[];
+    readonly network?: readonly string[];
+    readonly paths?: readonly (readonly string[])[];
     readonly surfaces?: readonly {
         readonly surface: SurfaceKind;
         readonly scope: string;
@@ -11449,13 +11468,6 @@ plugin/core/manifest.d.ts :: SkillContribution
 export interface SkillContribution {
     readonly name: string;
     readonly tools?: readonly string[];
-}
-
-plugin/core/manifest.d.ts :: ToolContribution
-export interface ToolContribution {
-    readonly name: string;
-    readonly executor: string;
-    readonly network?: readonly string[];
 }
 
 plugin/core/manifest.d.ts :: ValidatedManifest
@@ -12126,7 +12138,6 @@ export declare function createPackRegistry(deps: PackDeps): PackRegistry;
 scenario-pack/core/pack.d.ts :: InstalledPack
 export interface InstalledPack {
     readonly id: string;
-    readonly version: string;
     readonly state: PackState;
     readonly tools: readonly string[];
     readonly unavailable: readonly string[];
@@ -12149,7 +12160,6 @@ export interface PackMemory {
 scenario-pack/core/pack.d.ts :: PackNeeds
 export interface PackNeeds {
     readonly hostCapabilities: readonly string[];
-    readonly executors: readonly string[];
 }
 
 scenario-pack/core/pack.d.ts :: PackRegistry
@@ -12165,29 +12175,18 @@ export interface PackRegistry {
     packConfig(): Readonly<Record<string, Readonly<Record<string, unknown>>>>;
 }
 
-scenario-pack/core/pack.d.ts :: PackSource
-export type PackSource = Readonly<{
-    kind: "app-embedded";
-}> | Readonly<{
-    kind: "pinned";
-    at: SkillSource;
-}>;
-
 scenario-pack/core/pack.d.ts :: PackState
 export type PackState = "prepared" | "enabled" | "disabled" | "uninstalled";
 
 scenario-pack/core/pack.d.ts :: PackTool
-export interface PackTool {
-    readonly registration: ToolRegistration;
-    readonly executor: string;
-    readonly optional?: boolean;
+export interface PackTool extends ContributedTool {
     readonly afterWriteCheck?: true;
 }
 
 scenario-pack/core/pack.d.ts :: PlanningProfile
 export interface PlanningProfile {
-    readonly plannedBy: string;
-    readonly planFirst: boolean;
+    readonly plannedBy?: string;
+    readonly planFirst?: boolean;
 }
 
 scenario-pack/core/pack.d.ts :: resolvePackConfig
@@ -12208,15 +12207,16 @@ export interface RosterSlot {
 scenario-pack/core/pack.d.ts :: ScenarioPack
 export interface ScenarioPack {
     readonly id: string;
-    readonly version: string;
-    readonly source: PackSource;
-    readonly needs: PackNeeds;
-    readonly permissions: PluginPermissions;
-    readonly memory: PackMemory;
-    readonly roster: readonly RosterSlot[];
-    readonly planning: PlanningProfile;
-    readonly config: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
-    readonly tools: readonly PackTool[];
+    readonly name?: string;
+    readonly official?: boolean;
+    readonly source?: PackageSource;
+    readonly needs?: PackNeeds;
+    readonly permissions?: PluginPermissions;
+    readonly memory?: PackMemory;
+    readonly roster?: readonly RosterSlot[];
+    readonly planning?: PlanningProfile;
+    readonly config?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+    readonly tools?: readonly PackTool[];
     readonly skills?: readonly string[];
     readonly rules?: readonly {
         readonly effect: "deny" | "hard-deny" | "ask";
@@ -12230,10 +12230,20 @@ export declare function validatePack(pack: ScenarioPack): void;
 scenario-pack/core/session-bindings.d.ts :: PackParameterBranches
 export type PackParameterBranches = (tool: string) => Readonly<Record<string, readonly Readonly<Record<string, unknown>>[]>> | undefined;
 
+scenario-pack/core/session-bindings.d.ts :: PackResolution
+export interface PackResolution {
+    readonly pack: ScenarioPack;
+    readonly executors?: Readonly<Record<string, ToolRunner>>;
+    readonly parameterBranches?: PackParameterBranches;
+}
+
+scenario-pack/core/session-bindings.d.ts :: PackResolver
+export type PackResolver = (packId: string) => PackResolution | undefined | Promise<PackResolution | undefined>;
+
 scenario-pack/core/session-bindings.d.ts :: PackRoster
 export interface PackRoster {
     readonly byRole: ReadonlyMap<string, ExactRef<"character">>;
-    readonly plannedBy: ExactRef<"character">;
+    readonly plannedBy: ExactRef<"character"> | undefined;
     readonly planFirst: boolean;
     readonly missingSkills: ReadonlyMap<string, readonly string[]>;
 }
@@ -13812,7 +13822,7 @@ DEFAULT_TOOL_LIMITS: ToolCatalogLimits
 tool/core/catalog.d.ts :: FrozenToolCatalog
 export interface FrozenToolCatalog {
     list(): readonly ToolRegistration[];
-    get(name: string, version?: string): ToolRegistration | undefined;
+    get(name: string): ToolRegistration | undefined;
     unavailable(name: string): string | undefined;
     readonly limits: ToolCatalogLimits;
     readonly fingerprint: string;
@@ -13826,9 +13836,8 @@ export interface ToolCatalog {
     list(): readonly ToolRegistration[];
     listWithState(): readonly ToolListing[];
     setDisabled(name: string, disabled: boolean): void;
-    tombstone(name: string): void;
     freeze(): FrozenToolCatalog;
-    get(name: string, version?: string): ToolRegistration | undefined;
+    get(name: string): ToolRegistration | undefined;
     readonly limits: ToolCatalogLimits;
 }
 
@@ -13837,9 +13846,6 @@ export interface ToolCatalogLimits {
     readonly maxTimeoutMs: number;
     readonly maxParallel: number;
 }
-
-tool/core/catalog.d.ts :: ToolIdempotency
-export type ToolIdempotency = "pure" | "caller-key" | "none";
 
 tool/core/catalog.d.ts :: ToolListing
 interface ToolListing {
@@ -13850,19 +13856,18 @@ interface ToolListing {
 tool/core/catalog.d.ts :: ToolRegistration
 export interface ToolRegistration {
     readonly name: string;
-    readonly version: string;
     readonly description: string;
     readonly parameters: Readonly<Record<string, unknown>>;
     readonly effectKind: EffectKind;
     readonly gate?: "broker" | "owner";
     readonly timeoutMs: number;
-    readonly idempotency: ToolIdempotency;
+    readonly idempotent?: boolean;
     readonly lockOn?: readonly string[];
     readonly startsEarly?: false;
 }
 
 tool/core/catalog.d.ts :: ToolState
-type ToolState = "active" | "disabled" | "tombstoned";
+type ToolState = "active" | "disabled";
 
 tool/core/code-mode.d.ts :: CodeCallReceipt
 export interface CodeCallReceipt {
@@ -14022,7 +14027,6 @@ export interface ToolCallRequest {
     readonly callId?: string;
     readonly modelCallId?: string;
     readonly name: string;
-    readonly version?: string;
     readonly args: Readonly<Record<string, unknown>>;
     readonly idempotencyKey?: string;
 }
