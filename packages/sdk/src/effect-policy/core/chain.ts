@@ -744,7 +744,7 @@ export function createEffectChain(input: {
   const dispatching = new EffectDispatch({ load, view, held, enqueue, persist, assertScope,
     holdReason: (id, entry) => input.dispatchHold?.(view(id, entry)),
     storeFailed: (id, error) => input.onDispatchStoreFailure?.(id, error),
-    refreshStored: async (id) => { await input.store?.refreshEffectVersion?.(id); },
+    refreshStored: async (id, dispatches) => (await input.store?.refreshEffectVersion?.(id, dispatches)) === true,
     assertGranted: (entry) => {
       if (entry.grantId !== undefined && revoked.has(entry.grantId)) {
         throw createPrologueError("EFFECT_NOT_AUTHORIZED", "The App revoked the grant this effect relied on; nothing was executed.");

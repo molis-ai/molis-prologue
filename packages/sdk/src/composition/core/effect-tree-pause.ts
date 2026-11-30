@@ -86,7 +86,8 @@ export function createEffectTreePause(input: {
 
   const rootOf = (session: string): string => sessionTreeRoot(session, input.edges());
   const treeOf = (root: string): ReadonlySet<string> => sessionTreeDescendants(root, input.edges());
-  // 只认改外界的未知写：读（`read`）不会进对账（效果链把它收成 `failed`），这里再滤一道兜底——一笔读不让整棵树停写。
+  // 只认改外界的未知写。**这是兜底**：效果链本来就把读（`read`）的说不清收成 `failed`、不进对账；万一哪条路漏了，
+  // 一笔读也不让整棵树停写。
   const unknownWrites = (): readonly Effect[] => input.effects.openEffects().filter((one) => one.proposal.kind !== "read");
   const unknownIn = (tree: ReadonlySet<string>): readonly Effect[] =>
     unknownWrites().filter((one) => one.proposal.origin?.session !== undefined && tree.has(one.proposal.origin.session));

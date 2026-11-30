@@ -245,6 +245,18 @@ describe("带类型的题：一份问卷里问到完成一件事所需的信息"
     expect(reasons("2026-03-01T17:00+08:00")).toEqual([]);
   });
 
+  it("E-01 两个界偏移不一样、按墙钟颠倒（不带偏移的答案哪个都交不上）：开题就按界颠倒拒（R4-06 L3）", async () => {
+    const { pendings, now } = await ledger();
+    const refused = await failure(() => pendings.open({
+      kind: "questionnaire",
+      why: "?",
+      // 按真实时刻是 01:00Z 到 08:00Z，没颠倒；按墙钟是 09:00 到 08:00，颠倒了。
+      questions: [{ index: 0, type: "datetime", prompt: "几点？", options: [], min: "2026-03-01T09:00+08:00", max: "2026-03-01T08:00+00:00" }],
+      ttlMs: 1_000,
+    }, now));
+    expect(refused.message).toContain("min is above its max");
+  });
+
   it("数字题的单位只用来显示：只有数字题收，一行、有界；答案仍是不带单位的数", async () => {
     const { pendings, now } = await ledger();
     const open = (questions: readonly PendingQuestion[]) =>

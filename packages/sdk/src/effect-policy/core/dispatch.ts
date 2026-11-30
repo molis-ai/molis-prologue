@@ -41,8 +41,11 @@ interface DispatchState {
   holdReason(id: string, entry: Held): string | undefined;
   /** 已知的结果（重试过一次）仍没落上盘：报出去，不吞。 */
   storeFailed(id: string, error: unknown): void;
-  /** 第一次写撞上 `STORAGE_CONFLICT`：重试前重读一次这一笔在盘上的版本。 */
-  refreshStored(id: string): Promise<void>;
+  /**
+   * 第一次写撞上 `STORAGE_CONFLICT`：重读一次这一笔在盘上的版本。盘上仍是本进程写下的 `dispatching`（派出次数相同）
+   * 才回 `true`、可以重写；别的 Runtime 已收口或记录没了回 `false`，不重写。
+   */
+  refreshStored(id: string, dispatches: number): Promise<boolean>;
 }
 /** The only dispatch/reconciliation path; state commits still use the chain's write lane. */
 export class EffectDispatch {
@@ -150,8 +153,9 @@ export class EffectDispatch {
           await persist({ effects: [{ id, entry: written }] });
         } catch (first) {
           try {
-            if (isPrologueError(first) && first.code === "STORAGE_CONFLICT") {
-              await this.state.refreshStored(id);
+            // 版本冲突：盘上那一笔还是我们写的 `dispatching` 才按新版本重写；别人已收口（或记录没了）就不覆盖，报一笔。
+            if (isPrologueError(first) && first.code === "STORAGE_CONFLICT" && !(await this.state.refreshStored(id, written.dispatches))) {
+              throw first;
             }
             await persist({ effects: [{ id, entry: written }] });
           } catch (error) {
@@ -182,7 +186,8 @@ export class EffectDispatch {
       const code = (error as { code?: unknown } | undefined)?.code;
       const unknown = code === "EFFECT_RECONCILE_REQUIRED";
       await rememberResult(unknown ? unknownOutcome(entry) : "failed");
-      if (permit !== undefined && !unknown) {
+      // 收成 `failed` 的（含读的「结果未知」）都在 Host 那边收口成失败，那一行不停在 `unknown`；真未知的写不收，留给对账。
+      if (permit !== undefined && (!unknown || unknownOutcome(entry) === "failed")) {
         await this.authority?.closeDispatch({ permit, ok: false }).catch(() => undefined);
       }
       throw error;

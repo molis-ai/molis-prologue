@@ -606,7 +606,8 @@ function assertConstraints(question: PendingQuestion, type: PendingQuestionType)
   if (type === "date" || type === "datetime") {
     const min = momentOf(type, question.min);
     const max = momentOf(type, question.max);
-    if (min !== undefined && max !== undefined && momentOrder(min, max) > 0) {
+    // 两个界的偏移不一样时，按真实时刻没颠倒、按墙钟却颠倒了：不带偏移的答案按墙钟比，哪个都交不上，也算颠倒。
+    if (min !== undefined && max !== undefined && (momentOrder(min, max) > 0 || min.wall > max.wall)) {
       malformed(`Question ${question.index}'s min is above its max.`);
     }
   }

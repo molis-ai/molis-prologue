@@ -812,11 +812,15 @@ export function createStoredPolicy(
       });
     },
 
-    refreshEffectVersion(id) {
+    refreshEffectVersion(id, dispatches) {
       return queued(async () => {
         const record = await storage.get({ kind: EFFECT_KIND, id });
-        if (record === undefined) effectVersions.delete(id);
-        else effectVersions.set(id, record.version);
+        const meta = record?.metadata as Record<string, unknown> | undefined;
+        if (record === undefined || record.tombstoned || meta?.state !== "dispatching" || meta.dispatches !== dispatches) {
+          return false;
+        }
+        effectVersions.set(id, record.version);
+        return true;
       });
     },
 

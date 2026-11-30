@@ -530,6 +530,46 @@ describe("派出租约与已知结果的落盘（E-03）", () => {
 });
 
 describe("派出之后的落盘：版本冲突重读一次再写（R4-06 L1）", () => {
+  it("别的 Runtime 已经收了口（盘上不再是 dispatching）：不覆盖，记一笔 ledger-write-failed", async () => {
+    const { host, runtime, now } = await ready();
+    const effect = await runtime.effects.prepare(propose("fp-done-closed-elsewhere"), now);
+    const kind = `${APP.appId}~effects`;
+    const receipt = await runtime.effects.dispatch(effect.ref, {
+      recheck: () => true,
+      run: async () => {
+        const record = await host.storage.get({ kind, id: effect.ref.id });
+        await host.storage.commit({
+          kind,
+          id: effect.ref.id,
+          expectedVersion: record!.version,
+          metadata: { ...record!.metadata, state: "failed" },
+          secureBody: await host.storage.readSecure({ kind, id: effect.ref.id }),
+        });
+      },
+    });
+    expect(receipt.state).toBe("completed");
+    expect((await host.storage.get({ kind, id: effect.ref.id }))?.metadata.state).toBe("failed");
+    expect(runtime.ledgerFailures.filter((one) => one.kind === "ledger-write-failed").map((one) => one.detail))
+      .toEqual([expect.stringContaining(`effect ${effect.ref.id}`)]);
+    await runtime.shutdown();
+  });
+
+  it("盘上的记录已经删了：不归零重建，记一笔 ledger-write-failed", async () => {
+    const { host, runtime, now } = await ready();
+    const effect = await runtime.effects.prepare(propose("fp-done-removed"), now);
+    const kind = `${APP.appId}~effects`;
+    await runtime.effects.dispatch(effect.ref, {
+      recheck: () => true,
+      run: async () => {
+        const record = await host.storage.get({ kind, id: effect.ref.id });
+        await host.storage.remove({ kind, id: effect.ref.id, expectedVersion: record!.version });
+      },
+    });
+    expect((await host.storage.get({ kind, id: effect.ref.id }))?.tombstoned).toBe(true);
+    expect(runtime.ledgerFailures.some((one) => one.kind === "ledger-write-failed")).toBe(true);
+    await runtime.shutdown();
+  });
+
   it("别处把这一笔的版本写新了：第一次写撞 STORAGE_CONFLICT，重读版本再写成功，不记失败；重启读回 completed", async () => {
     const { host, runtime, now } = await ready();
     const effect = await runtime.effects.prepare(propose("fp-done-conflict"), now);
@@ -646,6 +686,8 @@ describe("读不进对账（R4-06 追加）", () => {
       expect(ran).toBe(1);
       expect(runtime.effects.get(read.ref)?.state).toBe("failed");
       expect(runtime.effects.openEffects()).toEqual([]);
+      // Host 那一行也收成失败，不停在 unknown（R4-06 L2）。
+      expect(await runtime.effects.inspectDispatch(read.ref)).toMatchObject({ state: "dispatched", ok: false });
       // 没有要收口的：对它 reconcile 是「不在对账上」。
       await expect(runtime.effects.reconcile(read.ref, { kind: "known-not-happened" }))
         .rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
@@ -659,6 +701,7 @@ describe("读不进对账（R4-06 追加）", () => {
       await expect(runtime.effects.dispatch(write.ref, { recheck: () => true, run: async () => { throw uncertain(); } }))
         .rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
       expect(runtime.effects.get(write.ref)?.state).toBe("reconcile-required");
+      expect((await runtime.effects.inspectDispatch(write.ref)).state).toBe("unknown");
       expect(pause.pausedNotice("s-read", { name: "write", kind: "local_write" })).toContain(write.ref.id);
     } finally {
       await runtime.shutdown();
