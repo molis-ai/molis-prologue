@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { openMcpStdio, type McpProcessPort, type McpStdioDiagnostic, type PrologueError } from "../src/index.js";
 import { callOverStdio } from "../src/experimental.js";
 import { mintRef } from "../src/kernel/core/index.js";
@@ -484,5 +484,71 @@ describe("资源与提示清单按 nextCursor 拉完", () => {
     });
     expect(listed.prompts.map((one) => one.name)).toEqual(["p1", "p2"]);
     expect(calls).toBe(2);
+  });
+});
+
+describe("共享的那一次读不拖过各自的期限", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /**
+   * 一台认 `waitMs` 的假 Host：有新输出就回，否则等到 `waitMs` 再空手回。对方一笔都不答。
+   * `wakeEmpty()` 让正在等的那一次读提前空手回来（窗口偶尔当场就回的那一种），等着的几笔于是各自歇一下再读。
+   */
+  const waitingPort = () => {
+    const base = fakeServer({ tools: TOOLS, answer: () => undefined });
+    const wakers = new Set<() => void>();
+    const reads: { readonly at: number; readonly waitMs: number | undefined }[] = [];
+    const port: McpProcessPort = {
+      ...base,
+      async readInteractive(input) {
+        const first = await base.readInteractive(input);
+        if (first.stdout.length > 0) return first;
+        reads.push({ at: Date.now(), waitMs: input.waitMs });
+        await new Promise<void>((resolve) => {
+          const done = (): void => { wakers.delete(done); clearTimeout(timer); resolve(); };
+          const timer = setTimeout(done, input.waitMs ?? 0);
+          wakers.add(done);
+        });
+        return base.readInteractive(input);
+      },
+    };
+    const wakeEmpty = (): void => { for (const wake of [...wakers]) wake(); };
+    return { port, wakeEmpty, reads };
+  };
+
+  it("**剩得少的那一笔搭上别人起的长读，仍在自己的期限那一刻结束**（写类进对账），不等那次读回来", async () => {
+    const { port, wakeEmpty, reads } = waitingPort();
+    const session = await open(port, { spec: { ...SPEC, requestTimeoutMs: 1_000 } });
+    try {
+      vi.useFakeTimers({ now: 0 });
+      /** 每一笔结束那一刻的码和（假）钟点；还没结束就是 `undefined`。 */
+      const ended = (go: Promise<unknown>) => {
+        const held: { result?: { readonly code: string; readonly at: number } } = {};
+        void go.then(
+          () => { held.result = { code: "OK", at: Date.now() }; },
+          (error: unknown) => { held.result = { code: (error as PrologueError).code, at: Date.now() }; },
+        );
+        return held;
+      };
+      // A 在 0 开始（期限 1000），起了一次等 1000 的读。
+      const a = ended(callOverStdio(session, "write", { which: "A" }));
+      await vi.advanceTimersByTimeAsync(395);
+      // 那次读在 395 空手回来，A 歇 10ms；这当中 B 在 400 开始（期限 1400），起了一次等 1000 的读；A 醒来搭上它。
+      wakeEmpty();
+      await vi.advanceTimersByTimeAsync(5);
+      const b = ended(callOverStdio(session, "write", { which: "B" }));
+      await vi.advanceTimersByTimeAsync(10);
+      expect(reads.slice(-2)).toEqual([{ at: 0, waitMs: 1_000 }, { at: 400, waitMs: 1_000 }]);
+      await vi.advanceTimersByTimeAsync(590);
+      // 对方一直不吭声：A 在它自己的期限（1000）结束，不是等到那次读回来（1400）。
+      expect(a.result).toEqual({ code: "EFFECT_RECONCILE_REQUIRED", at: 1_000 });
+      await vi.advanceTimersByTimeAsync(400);
+      expect(b.result).toEqual({ code: "EFFECT_RECONCILE_REQUIRED", at: 1_400 });
+    } finally {
+      vi.useRealTimers();
+      await session.close();
+    }
   });
 });

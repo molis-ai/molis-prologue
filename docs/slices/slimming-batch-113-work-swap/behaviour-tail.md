@@ -1,4 +1,4 @@
-# behaviour-tail（R5：树停写之后开跑照常；模型归档 / 分叉 / 等信过作用域一关；停写时模型不分叉）
+# behaviour-tail（R5：树停写之后开跑照常；模型归档 / 分叉 / 等信过作用域一关；停写时模型不分叉；MCP stdio 各按自己的期限结束）
 
 合同条目见 [slimming-batch-113.md](../slimming-batch-113.md)；承接 [composition-misc](./composition-misc.md) 的「一笔未知，整棵树停写」。
 
@@ -15,6 +15,7 @@
 2. **模型的 `session-archive` / `session-fork` 只够得着同一作用域里的会话**（C-11）：点名的那条会话要和这一跑的会话同在一棵会话树，或同在一张任务图上持有步骤（与模型寄信同一个判据）；别处的报 `DELIVERY_SCOPE_REFUSED`（`nothing was archived` / `nothing was forked`），在打开那条会话之前就拒，不归档、不分叉。原来模型能点名这台 Runtime 盘上任何一条会话。App 直接调的会话入口（`session.archive()`、`session.fork()`）不变。
 3. **会话树停写时模型不分叉**：这一跑所在的会话树、或被分叉的那条会话所在的树里有一笔开着的未知写时，模型的 `session-fork` 按新派出算，报 `EFFECT_PAUSED_FOR_RECONCILE`，什么都不分叉（原来照分：分出去的那条会话不在那棵树里，在它里面再做一遍就绕开了停写）；`runtime.effects.reconcile` 收口之后照常分叉。App 直接调的 `session.fork()` 不变。
 4. **模型的 `session-wait` 只看得到够得着的信**（C-11）：这一跑的会话是那封信的一端，或两端里有一条和它同一棵会话树 / 同一张任务图；别处两条会话之间的信报 `DELIVERY_SCOPE_REFUSED`（`nothing was read`），读不到状态。原来模型给任何一封信的编号都能读到它的状态。
+5. **MCP stdio 请求在自己的期限那一刻结束**：几笔请求共用同一次读时，剩得少的那一笔搭上别人起的一次更长的读，对方又一直不吭声，原来要等那次读回来才发现自己到期（最多晚将近一整个 `requestTimeoutMs`）；现在各自拿自己剩下的时间和那次读赛跑，到点就结束——写类 `tools/call` 照旧 `EFFECT_RECONCILE_REQUIRED`（进对账、发 `notifications/cancelled`），其余照旧 `MCP_CALL_FAILED`。控制面上的取消不变。
 
 ## C. 新增
 
