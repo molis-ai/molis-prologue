@@ -20,8 +20,11 @@ import { assertValidTranscriptZones, attachWireImages, providerToolSchema, strea
 
 const TEXT_ENCODER = new TextEncoder();
 const ANTHROPIC_VERSION = "2023-06-01";
-/** 调用方没给 `maxOutputTokens` 时的 `max_tokens`（Messages API 必填）。给小了长回答和大段工具参数会被截。 */
-const DEFAULT_MAX_TOKENS = 16_384;
+/**
+ * 调用方和 `config.model.maxOutputTokens` 都没给时的 `max_tokens`（Messages API 必填）。取小：输出上限小的
+ * 模型或网关收到更大的数会直接 400；要长回答由 App 配 `config.model.maxOutputTokens` 或按次给。
+ */
+const DEFAULT_MAX_TOKENS = 4096;
 /** Messages API 对 `thinking.budget_tokens` 的下限（协议事实，不是业务限额）。 */
 const MIN_THINKING_BUDGET_TOKENS = 1024;
 const MAX_CACHE_BREAKPOINTS = 4;

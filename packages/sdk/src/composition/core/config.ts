@@ -190,6 +190,11 @@ export interface ModuleConfig {
     includeUsage?: boolean;
     /** `probeModel` 那次请求的输出上限。默认 `DEFAULT_PROBE_MAX_TOKENS`；推理模型要更多就调大。 */
     probeMaxTokens?: number;
+    /**
+     * 每次模型调用默认的输出上限（发成 `max_tokens` / `max_completion_tokens`）。不给就各协议照旧：Anthropic 线
+     * 发 4096（它必填），OpenAI 兼容线不发。按次显式给的 `params.maxOutputTokens` 盖它；不是有限正数就当没配。
+     */
+    maxOutputTokens?: number;
   }>;
 }
 
@@ -287,6 +292,7 @@ export interface ResolvedConfig {
     images: ImageLimits;
     maxStructuredResponseBytes: number;
     probeMaxTokens: number;
+    maxOutputTokens: number | undefined;
   }>;
 }
 
@@ -388,6 +394,7 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
     images: DEFAULT_IMAGE_LIMITS,
     maxStructuredResponseBytes: 4 * 1024 * 1024,
     probeMaxTokens: DEFAULT_PROBE_MAX_TOKENS,
+    maxOutputTokens: undefined,
   }),
 });
 
@@ -471,6 +478,8 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
         // 不是有限正数就按下层的值（取整），不为一个写坏的探测上限拒装配。
         probeMaxTokens: typeof layer.model?.probeMaxTokens === "number" && Number.isFinite(layer.model.probeMaxTokens) &&
           layer.model.probeMaxTokens >= 1 ? Math.floor(layer.model.probeMaxTokens) : resolved.model.probeMaxTokens,
+        maxOutputTokens: typeof layer.model?.maxOutputTokens === "number" && Number.isFinite(layer.model.maxOutputTokens) &&
+          layer.model.maxOutputTokens >= 1 ? Math.floor(layer.model.maxOutputTokens) : resolved.model.maxOutputTokens,
       }),
     });
   }
@@ -574,7 +583,7 @@ function microCompaction(base: MicroCompactionLimits, layer: Partial<MicroCompac
 }
 
 /**
- * 这一协议下的模型参数**默认档**（`config.model.reasoningEffort` / `includeUsage`）。
+ * 这一协议下的模型参数**默认档**（`config.model.reasoningEffort` / `maxOutputTokens` / `includeUsage`）。
  *
  * 默认档只带给支持它的协议：换到一条不认这个旋钮的协议，默认值不带过去，不为一个默认值挂掉整次调用。
  * 调用方这一次**显式**给的旋钮不经这里，照旧走发出前的预检（不支持就失败，不静默删）。
@@ -584,7 +593,7 @@ export function modelDefaultsFor(
   selectAdapter: SelectAdapter,
   protocol?: ModelProtocol,
 ): ModelParamDefaults {
-  const supports = (knob: "includeUsage" | "reasoningEffort"): boolean => {
+  const supports = (knob: "includeUsage" | "reasoningEffort" | "maxOutputTokens"): boolean => {
     if (protocol === undefined) return true;
     try {
       return selectAdapter(protocol).supports.includes(knob);
@@ -594,6 +603,7 @@ export function modelDefaultsFor(
   };
   return {
     ...(model.reasoningEffort !== undefined && supports("reasoningEffort") ? { reasoningEffort: model.reasoningEffort } : {}),
+    ...(model.maxOutputTokens !== undefined && supports("maxOutputTokens") ? { maxOutputTokens: model.maxOutputTokens } : {}),
     ...(model.includeUsage !== undefined && supports("includeUsage") ? { includeUsage: model.includeUsage } : {}),
   };
 }

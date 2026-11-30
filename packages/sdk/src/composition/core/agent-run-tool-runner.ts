@@ -543,9 +543,11 @@ export function wireToolRunner(
   const packed = {
     ...start,
     ...(rootRef === undefined ? {} : { rootRef }),
-    // 显式盖默认；推理力度默认档只在起始协议认它时带（includeUsage 在循环内按每个实际命中的 target 协议判定）。
+    // 显式盖默认；推理力度与输出上限的默认档只在起始协议认它时带（includeUsage 在循环内按每个实际命中的 target 协议判定）。
     params: withParamDefaults(
-      { reasoningEffort: modelDefaultsFor(config.model, scope.selectAdapter, start.protocol).reasoningEffort },
+      (({ reasoningEffort, maxOutputTokens }) => ({ reasoningEffort, maxOutputTokens }))(
+        modelDefaultsFor(config.model, scope.selectAdapter, start.protocol),
+      ),
       start.params,
     ),
     // 循环仍收原已装配 recipe；Session 的开场记账由 start-agent-run 另交 caller 输入。

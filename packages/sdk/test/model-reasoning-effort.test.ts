@@ -42,7 +42,7 @@ const ANTHROPIC_FRAMES = [
 async function startWith(
   params: ModelParams | undefined,
   protocol: "anthropic-compatible" | "openai-compatible",
-  config?: { readonly model?: { readonly reasoningEffort?: (typeof REASONING_EFFORTS)[number] } },
+  config?: { readonly model?: { readonly reasoningEffort?: (typeof REASONING_EFFORTS)[number]; readonly maxOutputTokens?: number } },
 ) {
   const probe: MemoryHostPrepareProbe = {};
   const host = createMemoryHost({ network: { model: true } }, probe);
@@ -71,7 +71,7 @@ async function startWith(
 async function bodyOf(
   params: ModelParams | undefined,
   protocol: "anthropic-compatible" | "openai-compatible",
-  config?: { readonly model?: { readonly reasoningEffort?: (typeof REASONING_EFFORTS)[number] } },
+  config?: { readonly model?: { readonly reasoningEffort?: (typeof REASONING_EFFORTS)[number]; readonly maxOutputTokens?: number } },
 ): Promise<Record<string, unknown>> {
   const { runtime, session, start, probe } = await startWith(params, protocol, config);
   const run = await session.startRun(start);
@@ -147,6 +147,14 @@ describe("推理力度：默认档在 config.model，显式盖默认", () => {
   it("Runtime 配了默认档，没显式给的调用就带上它", async () => {
     const body = await bodyOf(undefined, "openai-compatible", { model: { reasoningEffort: "medium" } });
     expect(body.reasoning_effort).toBe("medium");
+  });
+
+  it("config.model.maxOutputTokens 是输出上限的默认档：Anthropic 线发它，按次显式给的盖它，写坏的当没配", async () => {
+    expect((await bodyOf(undefined, "anthropic-compatible", { model: { maxOutputTokens: 8192 } })).max_tokens).toBe(8192);
+    expect((await bodyOf({ maxOutputTokens: 1000 }, "anthropic-compatible", { model: { maxOutputTokens: 8192 } })).max_tokens).toBe(1000);
+    expect((await bodyOf(undefined, "anthropic-compatible", { model: { maxOutputTokens: 0 } })).max_tokens).toBe(4096);
+    expect((await bodyOf(undefined, "openai-compatible", { model: { maxOutputTokens: 2048 } })).max_tokens).toBe(2048);
+    expect("max_tokens" in (await bodyOf(undefined, "openai-compatible"))).toBe(false);
   });
 
   it("显式给的盖过默认档", async () => {

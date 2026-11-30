@@ -73,7 +73,7 @@
 1. **没给就不发这个字段。** 省略不是默认某一档，也不替调用方写一个。
 2. **adapter 自己声明支不支持。** 没声明就是不支持，设置后发出前失败、出网为零；闭集外的值同样发出前失败，错误说得出是哪个旋钮。
 3. **SDK 不按模型名猜哪一档合法。** 对方不认的档位（OpenAI 本家没有 `max`）由对方拒，这边照实报，不删字段、不换一档再发。
-4. **默认档是配置，不是笼子。** `config.model.reasoningEffort` 是 Runtime 默认，场景包的 `config.model.reasoningEffort` 作一层（App 压得住包），每次调用显式给的盖过两者。默认档只带给认它的协议：目标协议不支持这个旋钮时默认档不带过去（换模型、换协议不为一个默认值挂掉整次调用）；**显式**给的仍走同一条预检，不支持就发出前失败，不静默丢掉。Agent 循环中途按备选链或 `switchModel` 换到不认它的协议，这一刀还没覆盖（循环内按命中目标判默认档待 Agent 侧接上）。
+4. **默认档是配置，不是笼子。** `config.model.reasoningEffort` 是 Runtime 默认，场景包的 `config.model.reasoningEffort` 作一层（App 压得住包），每次调用显式给的盖过两者。默认档只带给认它的协议：目标协议不支持这个旋钮时默认档不带过去（换模型、换协议不为一个默认值挂掉整次调用）；**显式**给的仍走同一条预检，不支持就发出前失败，不静默丢掉。Agent 循环中途按备选链或 `switchModel` 换到不认它的协议，这一刀还没覆盖（循环内按命中目标判默认档待 Agent 侧接上）。输出上限同理：`config.model.maxOutputTokens` 是默认档，按次给的盖它；都没给时 Anthropic 线发 4096（协议必填，取小以免输出上限小的模型或网关 400），OpenAI 兼容线不发。
 5. **思考预算是 `thinking` 的一档。** `{ type: "enabled", budgetTokens }` 进 `thinking` 闭集（Claude 3.7 / 4 与多数 Anthropic 兼容网关只认这一形）；`anthropic-compatible` 发 `budget_tokens` 并与 `max_tokens` 自动协调（预算不低于协议下限 1024；给了 `maxOutputTokens` 就不越过它——预算不够小就压到上限 - 1，只有上限本身不超过 1024 时 `max_tokens` 提到 1025；没给上限就是预算 + 默认上限），开了思考剥掉对方不认的 `temperature`。
 6. **OpenAI 推理族的协议参数。** `o1` / `o3` / `o4` / `gpt-5*` 的输出上限发成 `max_completion_tokens`；推理族开了力度剥掉 `temperature`。推理增量另读网关的 `delta.reasoning_details`。
 
