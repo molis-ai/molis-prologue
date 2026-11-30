@@ -141,7 +141,7 @@ describe("回收之后", () => {
     expect(store.publishedBytes).toBe(0);
   });
 
-  it("清掉之后血缘也断了，孩子不能装成还有来源", async () => {
+  it("PL-24：原件回收之后血缘断了、标 originDeleted；孩子照样当派生用，装不成原件", async () => {
     let n = 0;
     const store = createResourceStore(() => `r${(n += 1)}`);
     const parent = store.stage({ mediaKind: "text", byteLength: 1, label: "orig" });
@@ -159,11 +159,14 @@ describe("回收之后", () => {
     store.expireAt(original.ref, 10);
     await store.collect(20);
 
-    // 原件被回收 → 链断了 → 预览绑不出去。
-    expect(store.lineageOf(preview.ref).rootedInOriginal).toBe(false);
-    expect(sync(() => store.assertUsableAs(preview.ref, "derived")).code).toBe(
-      "RESOURCE_LINEAGE_BROKEN",
-    );
+    // 原件被回收 → 链断了、看得出是原件没了；原件自己读不出，预览本身照样当派生用。
+    const walk = store.lineageOf(preview.ref);
+    expect(walk.rootedInOriginal).toBe(false);
+    expect(walk.originDeleted).toBe(true);
+    expect(() => store.assertUsableAs(preview.ref, "derived")).not.toThrow();
+    expect(sync(() => store.assertUsableAs(preview.ref, "original")).code).toBe("RESOURCE_LINEAGE_MISMATCH");
+    expect(sync(() => store.assertUsableAs(original.ref, "original")).code).toBe("RESOURCE_LINEAGE_BROKEN");
+    expect(store.inspect(original.ref)).toBeUndefined();
   });
 
   it("销毁失败不能报已经清掉，资源仍可读", async () => {
