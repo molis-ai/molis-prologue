@@ -44,6 +44,11 @@ export interface ScheduleRun {
     | "budget"
     /** 有人叫停。 */
     | "cancelled";
+  /**
+   * 派出去、回来时结果没写回的节点：那一跑自己已经把它报成别的状态，或者它这期间换了代（交接、改派、取消、重试）、
+   * 被转去核对。图上的就是结论。没有就不带这一栏。
+   */
+  readonly discarded?: readonly string[];
 }
 
 /** 这一刻可以开工的那几个。**依赖没满足的不在里面。** */
@@ -61,9 +66,10 @@ function inFlight(board: TaskBoard): number {
  * **一个池子，不是一批一批。** 在跑的不到 `maxInFlight` 个、又有可开工的，就补一个上去；一个慢节点不挡住别的可开工节点
  * （不队头阻塞）。图上别人在跑的节点也占位子。
  *
- * **每一次改图都读最新的图。** 派出时带当前版本：两个调度者同时驱动同一张图时，后写赢会静默丢掉一次转换。记结果时按
- * 派出那一代核：跑着的那一跑自己已经把节点报成别的状态（成功、卡住、在等……），或者节点这期间换了代（交接、改派、
- * 取消、重试），图上的就是结论，迟到的结果不改写它。
+ * **每一次改图都读最新的图。** 派出时带当前版本：两个调度者同时驱动同一张图时，后写赢会静默丢掉一次转换；撞上
+ * 冲突就重读再挑。记结果是一次节点级的条件写：带着读到「它还是派出那一代的 `running`」那一刻的版本和代次去写，这一步
+ * 在那之后被谁改过（那一跑自己报成了别的状态、被转去核对、换了代……）就写不进去，重读后图上的就是结论，迟到的结果
+ * 不改写它（记进 `discarded`）。
  *
  * 停下之前，已经派出去的都等它跑完、记回图上：不留一个 `running` 却没人记的节点。
  */
@@ -80,6 +86,9 @@ export async function driveBoard(input: {
   let dispatched = 0;
   let stop: ScheduleRun["stoppedBecause"] | undefined;
   let failure: { readonly error: unknown } | undefined;
+  const discarded: string[] = [];
+  /** 上一次派出时撞上的冲突：同一步、图一个字节没动又撞上，就不是「被别人改过」，照实报。 */
+  let clash: { readonly node: string; readonly version: number; readonly error: unknown } | undefined;
   /** 这一次驱动派出去、还没记回图上的：节点编号 → 跑完并记回的那一步。 */
   const flying = new Map<string, Promise<void>>();
 
@@ -101,20 +110,27 @@ export async function driveBoard(input: {
   };
 
   /**
-   * 记回图上：只在节点还是派出那一代、还在 `running` 时。按这一代核（`scope`），不比整张板的版本——别的节点随时在动。
-   * 核与写之间被别人改了（冲突、换代），再读一次：节点已经不是那一代的 `running`，结论就是图上的；否则照实报错。
+   * 记回图上：只在节点还是派出那一代、还在 `running` 时。核与写是**同一次写**：带着核的那一刻的版本（按节点判冲突，
+   * 别的节点动了不算）和代次去写。写不进去（`TASKBOARD_CONFLICT` / `TASKBOARD_STALE_GENERATION`）就重读：已经不是
+   * 那一代的 `running`，结论就是图上的、丢掉这次结果；还是，就带新版本再写。其它错误照实报。
    */
   const settle = async (node: TaskNode, to: NodeState): Promise<void> => {
-    const ours = (): boolean => {
-      const now = boards.get(ref).nodes.find((one) => one.id === node.id);
-      return now !== undefined && now.state === "running" && now.generation === node.generation;
-    };
-    if (!ours()) return;
-    try {
-      await boards.transition({ ref, nodeId: node.id, to, scope: { node: node.id, generation: node.generation } });
-    } catch (error) {
-      if (isPrologueError(error) && (error.code === "TASKBOARD_CONFLICT" || error.code === "TASKBOARD_STALE_GENERATION") && !ours()) return;
-      throw error;
+    let tried: number | undefined;
+    for (;;) {
+      const board = boards.get(ref);
+      const now = board.nodes.find((one) => one.id === node.id);
+      if (now === undefined || now.state !== "running" || now.generation !== node.generation) {
+        discarded.push(node.id);
+        return;
+      }
+      try {
+        await boards.transition({ ref, expectedVersion: board.version, nodeId: node.id, to, scope: { node: node.id, generation: node.generation } });
+        return;
+      } catch (error) {
+        // 图一个字节没动又写不进去，就不是「被别人改过」：照实报。
+        if (!(isPrologueError(error) && (error.code === "TASKBOARD_CONFLICT" || error.code === "TASKBOARD_STALE_GENERATION")) || tried === board.version) throw error;
+        tried = board.version;
+      }
     }
   };
 
@@ -132,7 +148,9 @@ export async function driveBoard(input: {
         const board = boards.get(ref);
         const next = readyNodes(board).find((one) => !flying.has(one.id));
         const room = limits.maxInFlight - Math.max(flying.size, inFlight(board));
-        if (next !== undefined && room > 0) {
+        if (next !== undefined && room > 0 && clash?.node === next.id && clash.version === board.version) {
+          failure = { error: clash.error };
+        } else if (next !== undefined && room > 0) {
           if (dispatched >= limits.maxDispatches) {
             stop = "budget";
           } else {
@@ -143,7 +161,12 @@ export async function driveBoard(input: {
              * 另一个调度者看见它，会把同一个节点再派一次。
              */
             const started = await boards.transition({ ref, expectedVersion: board.version, nodeId: next.id, to: "running" })
-              .catch((error: unknown) => { failure = { error }; return undefined; });
+              .catch((error: unknown) => {
+                // 读与写之间这一步被别人改过（另一个调度者先派了它、有人改了它）：重读再挑，不整次报错。
+                if (isPrologueError(error) && error.code === "TASKBOARD_CONFLICT") clash = { node: next.id, version: board.version, error };
+                else failure = { error };
+                return undefined;
+              });
             if (started !== undefined) {
               const node = started.nodes.find((one) => one.id === next.id) as TaskNode;
               dispatched += 1;
@@ -165,7 +188,7 @@ export async function driveBoard(input: {
        * **这不一定是做完了**——可能全卡在 `blocked` 上等人，或者别人还有节点在跑。图自己会说它到没到终态，
        * 这里只说「我推不动了」。
        */
-      return { board: boards.get(ref), dispatched, stoppedBecause: stop ?? "settled" };
+      return { board: boards.get(ref), dispatched, stoppedBecause: stop ?? "settled", ...(discarded.length === 0 ? {} : { discarded }) };
     }
     // 等任何一个跑完、记回图上，再看有没有能补上的。
     await Promise.race(flying.values());
