@@ -24,4 +24,4 @@
 ## D. 注意事项
 
 - Work 若靠「开跑被拒（`EFFECT_RECONCILE_REQUIRED`）」来提示对账：改看 `effect-unknown` 事件（`rootSession`）或 `effects.readRecovery()`。开跑不再替 App 拦着；树没收口之前，那棵树里的写一直停着（读照常）。
-- 模型经 `session-create` / `session-fork` 建出来的会话不在这一跑的会话树里（按设计）：之后再让模型归档 / 分叉它们、寄信给它们，都报 `DELIVERY_SCOPE_REFUSED`，除非双方在同一张图上持有步骤。自己的会话和模型派出的孩子（同一棵树）照常。
+- ~~模型经 `session-create` / `session-fork` 建出来的会话不在这一跑的会话树里~~：已由 [model-session-tree](./model-session-tree.md) 改为挂进建它的那棵树。

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { createSubagentRegistry, subagentSessionDescendants, type StoredSubagent, type SubagentHandle, type SubagentReport } from "../src/orchestration/core/index.js";
+import { createSubagentRegistry, sessionTreeDescendants, type StoredSubagent, type SubagentHandle, type SubagentReport } from "../src/orchestration/core/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
 import type { Session } from "../src/session/core/index.js";
 import { parkWaitingRuns } from "../src/orchestration/core/run-parking.js";
@@ -48,7 +48,7 @@ it("SAI-08/10: delayed recovered replay cannot replace a new attempt; unavailabl
 it("SAI-10: a running grandchild behind a completed direct child prevents parking", async () => {
   const completed = { ...child, state: "completed" as const };
   const grandchild = { ...child, ref: mintRef("subagent", "grand"), parentSession: child.session, session: mintRef("session", "grand"), state: "running" as const };
-  const ids = subagentSessionDescendants("parent", [grandchild, completed]);
+  const ids = sessionTreeDescendants("parent", [grandchild, completed]);
   expect([...ids]).toEqual(["parent", "child", "grand"]);
   let seals = 0;
   const parked = await parkWaitingRuns({ live: new Set([{ ref: child.parentRun, state: "running" }]),

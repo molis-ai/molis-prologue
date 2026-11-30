@@ -3,7 +3,7 @@ import { createRuntime, type ModelEvent } from "../src/index.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 import { bound } from "./support/bound.js";
-import { sameSubagentTree, type SubagentHandle } from "../src/orchestration/core/index.js";
+import { sameSessionTree, type SessionTreeEdge } from "../src/orchestration/core/index.js";
 import { childEnvelope } from "../src/composition/core/subagent-dispatch-parts.js";
 import { freezeStart } from "../src/agent/core/index.js";
 
@@ -162,19 +162,18 @@ describe("挂载：孩子照父亲这一跑冻住的那份，不是「登记的�
 
 describe("会话树（信的作用域）", () => {
   const ref = <K extends string>(kind: K, id: string) => ({ kind, id, revision: 1 });
-  const child = (session: string, parent: string) =>
-    ({ session: ref("session", session), parentSession: ref("session", parent) }) as unknown as SubagentHandle;
+  const child = (session: string, parent: string): SessionTreeEdge => ({ session: ref("session", session), parentSession: ref("session", parent) });
 
   it("同一个顶层会话底下的上级、下级与兄弟同树；另一棵树、互相派出成环也不越界", () => {
     const handles = [child("c1", "root"), child("c2", "root"), child("g1", "c1"), child("o1", "other")];
-    expect(sameSubagentTree("root", "g1", handles)).toBe(true);
-    expect(sameSubagentTree("g1", "c2", handles)).toBe(true);
-    expect(sameSubagentTree("c1", "c1", handles)).toBe(true);
-    expect(sameSubagentTree("g1", "o1", handles)).toBe(false);
-    expect(sameSubagentTree("root", "other", handles)).toBe(false);
-    expect(sameSubagentTree("loose", "root", handles)).toBe(false);
+    expect(sameSessionTree("root", "g1", handles)).toBe(true);
+    expect(sameSessionTree("g1", "c2", handles)).toBe(true);
+    expect(sameSessionTree("c1", "c1", handles)).toBe(true);
+    expect(sameSessionTree("g1", "o1", handles)).toBe(false);
+    expect(sameSessionTree("root", "other", handles)).toBe(false);
+    expect(sameSessionTree("loose", "root", handles)).toBe(false);
     const cyclic = [child("a", "b"), child("b", "a")];
-    expect(sameSubagentTree("a", "x", cyclic)).toBe(false);
+    expect(sameSessionTree("a", "x", cyclic)).toBe(false);
   });
 });
 

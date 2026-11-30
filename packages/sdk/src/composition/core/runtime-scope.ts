@@ -103,7 +103,7 @@ import type {
 } from "../../effect-policy/core/index.js";
 import type { RunPermissions } from "./runtime-permissions.js";
 import type { PackRegistry } from "../../scenario-pack/core/index.js";
-import type { ChildStartBarrier } from "../../orchestration/core/index.js";
+import type { ChildStartBarrier, SessionCreatorLinks, SessionTreeEdge } from "../../orchestration/core/index.js";
 
 /**
  * `sharedSystemToolDeps` 要的那一次 Run 的上下文。
@@ -274,6 +274,10 @@ export interface RuntimeScope {
   readonly subagentStore: RegistryStore<StoredSubagent>;
   readonly childStartBarrier: ChildStartBarrier;
   readonly subagentRegistry: SubagentRegistry;
+  /** 模型经 `session-create` / `session-fork` 建出来的会话挂在建它的会话底下（落盘，重启读回）。 */
+  readonly sessionLinks: SessionCreatorLinks;
+  /** 会话树的全部边：子任务派出 + 模型新建。每次现取；同一作用域、停写、`effect-unknown.rootSession` 都按它认。 */
+  readonly sessionTreeEdges: () => readonly SessionTreeEdge[];
   /** 一棵会话树里有结果未知的写时整棵树暂停改写与新派出（`effect-tree-pause.ts`）。 */
   readonly effectTreePause: EffectTreePause;
 
