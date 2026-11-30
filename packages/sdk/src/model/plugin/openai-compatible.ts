@@ -7,7 +7,7 @@ import type {
   ModelEvent, ModelMessage, ToolSpec, WireMessage ,
   StopReason,
 } from "../core/types.js";
-import { assertValidTranscriptZones, attachWireImages, providerToolSchema, streamErrorFrame, textTranscript } from "./wire-shared.js";
+import { attachWireImages, providerToolSchema, streamErrorFrame, textTranscript } from "./wire-shared.js";
 
 const TEXT_ENCODER = new TextEncoder();
 
@@ -28,7 +28,6 @@ export function buildOpenAICompatibleBody(input: {
 }): Uint8Array {
   const params = input.params ?? {};
   const transcript = input.transcript ?? textTranscript(input.messages);
-  assertValidTranscriptZones(transcript);
   const { messages, attachIndex } = openaiMessages(transcript);
   const payload: Record<string, unknown> = {
     model: input.model,

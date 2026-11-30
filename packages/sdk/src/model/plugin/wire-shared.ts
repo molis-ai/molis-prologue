@@ -1,26 +1,19 @@
 import { classifyProviderRejection } from "../../host/core/index.js";
 import { createPrologueError, type PrologueError } from "../../kernel/core/index.js";
-import { assertValidMessageZone } from "../core/adapter.js";
+import { systemZoneOf } from "../core/adapter.js";
 import type { ModelMessage, WireMessage } from "../core/types.js";
 
-/** Lift simple `ModelMessage[]` into `WireMessage[]`, validating and preserving Two-Zone `zone`. */
+/** Lift simple `ModelMessage[]` into `WireMessage[]`, keeping a system message's Two-Zone `zone` and ignoring it elsewhere. */
 export function textTranscript(messages: readonly ModelMessage[]): WireMessage[] {
   return messages.map((message) => {
-    assertValidMessageZone(message.role, message.zone);
+    const zone = systemZoneOf(message.role, message.zone);
     return {
       kind: "text",
       role: message.role,
       text: message.text,
-      ...(message.zone === undefined ? {} : { zone: message.zone }),
+      ...(zone === undefined ? {} : { zone }),
     };
   });
-}
-
-/** Validate Two-Zone `zone` values on every text entry of a wire transcript. */
-export function assertValidTranscriptZones(transcript: readonly WireMessage[]): void {
-  for (const message of transcript) {
-    if (message.kind === "text") assertValidMessageZone(message.role, message.zone);
-  }
 }
 
 /**

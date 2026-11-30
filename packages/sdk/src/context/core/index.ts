@@ -1,4 +1,5 @@
 export {
+  inboundHoldSpans,
   screenInbound,
   type InboundScreening,
   type ScreeningReason,

@@ -183,7 +183,7 @@ export interface AgentLoopInput {
     readonly refreshMemory?: (messages: readonly MemoryMessageProjection[], signal?: AbortSignal) => Promise<readonly ContextMemoryReference[]>;
     /** 估出来的 token 数过了这个就先压一次。 */
     readonly compactAboveTokens?: number;
-    /** 提前压失败时，窗口还放得下就接着跑，再攒一个 `compactAboveTokens` 后再压；不给就失败。 */
+    /** 提前压失败时，窗口还放得下就接着跑，再攒一个 `compactAboveTokens` 后再压（默认）；`false` 时当场失败。 */
     readonly continueWhenCompactionFails?: boolean;
     /**
      * 每次请求前的窗口硬上限。真实 Runtime 从 `AgentContextOptions.windowTokens`

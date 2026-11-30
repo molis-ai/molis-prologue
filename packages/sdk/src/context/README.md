@@ -74,5 +74,5 @@ canonical `ContextMemoryReference.modelIdentity?: { scope }` 由 Runtime 从授�
 
 ## Two-Zone `system` 与阶梯微压缩（窗口 B）
 
-- **硬边界**：`ContextItem.zone: "dynamic"` 仅作用于系统指令（`trust === "instruction" && source !== "user"`），不改变 `trust` 也不绕过入站注入筛查；认不出的 `zone` 在 `contextItem` 里按静态读、不报错（开跑入口与协议线路仍由 `assertValidMessageZone` 拒绝，见 [Agent README](../agent/README.md)）；打包排序为静态 `developer` → 静态 `project-instructions` → 动态 `system` → `user` → `data`。`microCompactObservations` 在切点收起旧工具观察时同步过期并剥离旧 `imageRef`，防止历史截图每轮重发。
+- **硬边界**：`ContextItem.zone: "dynamic"` 仅作用于系统指令（`trust === "instruction" && source !== "user"`），不改变 `trust` 也不绕过入站注入筛查；认不出的 `zone` 在 `contextItem` 里按静态读、不报错，开跑入口与协议线路同一口径（`user` / `assistant` 上的 `zone` 忽略，见 [Agent README](../agent/README.md)）；打包排序为静态 `developer` → 静态 `project-instructions` → 动态 `system` → `user` → `data`。`microCompactObservations` 在切点收起旧工具观察时同步过期并剥离旧 `imageRef`，防止历史截图每轮重发。
 - **App 可配置**：`config.context.microCompaction` 新增 `stepTurns`（`DEFAULT_MICRO_COMPACTION.stepTurns = 4`，按批推进切点保 KV-Cache 前缀稳定；设 `1` 恢复逐轮滚动）；`AgentContextOptions.dynamicInstructions` 供 App 显式注入动态系统区指令。详见 [Harness 优化计划](../../../../docs/slices/harness-optimization-plan.md)。

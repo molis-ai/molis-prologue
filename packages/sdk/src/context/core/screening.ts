@@ -73,6 +73,22 @@ function excerptAround(text: string, at: number): string {
 }
 
 /**
+ * 整段文字里每一处可疑形状在哪（每条规则的**全部**命中，`[start, end)`）。
+ *
+ * 给要把一段长文切成几条的人用：先对整段筛，再把切点挪开，让每处命中整个落在同一条里——
+ * 那一条照样被 `screenInbound` 标出来，不会因为正好切在一句话中间而两边都漏掉。
+ */
+export function inboundHoldSpans(text: string): readonly { readonly start: number; readonly end: number }[] {
+  const spans: { readonly start: number; readonly end: number }[] = [];
+  for (const { pattern } of RULES) {
+    for (const hit of text.matchAll(new RegExp(pattern.source, `${pattern.flags}g`))) {
+      if (hit[0].length > 0) spans.push({ start: hit.index, end: hit.index + hit[0].length });
+    }
+  }
+  return spans;
+}
+
+/**
  * 筛一段外来文字。
  *
  * 每条规则**各报各的**——第一条命中就返回的话，回执里只剩一个理由，
