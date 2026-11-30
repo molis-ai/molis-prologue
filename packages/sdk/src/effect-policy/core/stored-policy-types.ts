@@ -71,4 +71,9 @@ export interface StoredPolicy {
    * 损坏报 STORAGE_RECONCILE_REQUIRED，源不可用报 STORAGE_UNAVAILABLE。
    */
   readPending(id: string): Promise<HeldPending | undefined>;
+  /**
+   * 重读一笔 Effect 在盘上的版本，下一次 `commit` 按它写。只给派出之后已知结果的重试用：第一次写撞上
+   * `STORAGE_CONFLICT`（记着的版本过时了）时重读一次再写，不改盘上的内容。
+   */
+  refreshEffectVersion?(id: string): Promise<void>;
 }

@@ -1,6 +1,7 @@
 import type { DispatchPermit, DispatchProof, DispatchReceipt } from "../../host/core/index.js";
 import {
   createPrologueError,
+  isPrologueError,
   type ExactRef
 } from "../../kernel/core/index.js";
 import type { DispatchAuthority, Effect, EffectChain, Held } from './chain.js';
@@ -18,6 +19,15 @@ function dispatchTtl(timeoutMs: number | undefined): number {
     : DISPATCH_TTL_MS;
 }
 
+/**
+ * 结果说不清时落在哪儿。**只有改外界的那几档才进对账**：一笔读（`read`）没有要对的账——基础设施失败（开派出、
+ * 收口、落盘出错，或重启后停在 `dispatching` 说不出结果）一律收成 `failed`，再读一次就是了（底线 #3：纯只读
+ * 绝不推进对账态）。
+ */
+function unknownOutcome(entry: Held): "failed" | "reconcile-required" {
+  return entry.proposal.kind === "read" ? "failed" : "reconcile-required";
+}
+
 interface DispatchState {
   load(ref: ExactRef<'effect'>): { id: string; entry: Held };
   view(id: string, entry: Held): Effect;
@@ -31,6 +41,8 @@ interface DispatchState {
   holdReason(id: string, entry: Held): string | undefined;
   /** 已知的结果（重试过一次）仍没落上盘：报出去，不吞。 */
   storeFailed(id: string, error: unknown): void;
+  /** 第一次写撞上 `STORAGE_CONFLICT`：重试前重读一次这一笔在盘上的版本。 */
+  refreshStored(id: string): Promise<void>;
 }
 /** The only dispatch/reconciliation path; state commits still use the chain's write lane. */
 export class EffectDispatch {
@@ -67,7 +79,7 @@ export class EffectDispatch {
   };
   classifyDispatched = async (entry: Held): Promise<Held> => {
     if (this.authority === undefined) {
-      return { ...entry, state: "reconcile-required" };
+      return { ...entry, state: unknownOutcome(entry) };
     }
     let receipt: DispatchReceipt;
     try {
@@ -75,13 +87,13 @@ export class EffectDispatch {
         fingerprint: entry.proposal.inputFingerprint,
       });
     } catch {
-      return { ...entry, state: "reconcile-required" };
+      return { ...entry, state: unknownOutcome(entry) };
     }
     if (receipt.state === "not-dispatched") {
       return { ...entry, state: "failed" };
     }
     if (receipt.state === "unknown") {
-      return { ...entry, state: "reconcile-required" };
+      return { ...entry, state: unknownOutcome(entry) };
     }
     return {
       ...entry,
@@ -136,8 +148,11 @@ export class EffectDispatch {
         const written: Held = { ...load(ref).entry, state };
         try {
           await persist({ effects: [{ id, entry: written }] });
-        } catch {
+        } catch (first) {
           try {
+            if (isPrologueError(first) && first.code === "STORAGE_CONFLICT") {
+              await this.state.refreshStored(id);
+            }
             await persist({ effects: [{ id, entry: written }] });
           } catch (error) {
             this.state.storeFailed(id, error);
@@ -156,7 +171,7 @@ export class EffectDispatch {
       });
     } catch (error) {
       const knownClear = await this.hostKnowsNotDispatched(load(ref).entry);
-      await rememberResult(knownClear ? "failed" : "reconcile-required");
+      await rememberResult(knownClear ? "failed" : unknownOutcome(entry));
       throw error;
     }
     try {
@@ -166,7 +181,7 @@ export class EffectDispatch {
     } catch (error) {
       const code = (error as { code?: unknown } | undefined)?.code;
       const unknown = code === "EFFECT_RECONCILE_REQUIRED";
-      await rememberResult(unknown ? "reconcile-required" : "failed");
+      await rememberResult(unknown ? unknownOutcome(entry) : "failed");
       if (permit !== undefined && !unknown) {
         await this.authority?.closeDispatch({ permit, ok: false }).catch(() => undefined);
       }
@@ -177,7 +192,7 @@ export class EffectDispatch {
         await this.authority?.closeDispatch({ permit, ok: true });
       }
     } catch (error) {
-      await rememberResult("reconcile-required");
+      await rememberResult(unknownOutcome(entry));
       throw error;
     }
     await rememberResult("completed");

@@ -41,9 +41,9 @@
 - `text`：字符串，去掉首尾空白后必填题非空，长度 ≤ `maxLength`；
 - `number`：有限数，`integer` 时为整数，在 `[min, max]` 内；
 - `date`：`YYYY-MM-DD`，是真实日期，在界内；
-- `datetime`：ISO 8601 日期时间，时区偏移（或 `Z`）可省——不带偏移的是本地时刻（浏览器 `datetime-local` 的写法，2026-11-30 起）；在界内（带偏移的按时刻比较，不带偏移的按 UTC 读成可比较的键，和机器时区无关）；
+- `datetime`：ISO 8601 日期时间，时区偏移（或 `Z`）可省——不带偏移的是本地时刻（浏览器 `datetime-local` 的写法，2026-11-30 起）；在界内（答案与界两边都带偏移才按真实时刻比较；有一边不带就按写出来的墙钟比、不管偏移，和机器时区无关）；
 - `reference`：`[{ kind, id, label }]`，`kind` 在 `refKinds` 里、不重复，个数 ≥ 1（必填）且 ≤ `multiple ? maxCount : 1`；
-- 选填题可答 `value: null`，也可以不答（2026-11-30 起）：不答就是留空，取值时选择题给空选、其他题给 `null`。
+- 选填题可答 `value: null`，也可以不答（2026-11-30 起）：不答就是留空，取值（`picked`）按题序给，没答的在自己的位置上补成选择题空选、其他题 `null`。
 
 `QuestionnairePick` 加 `id?`、`type?`、`value?`；选择题的 `labels` 照旧从冻结选项取。工具结果仍是 `{"kind":"questionnaire","picked":[…]}`（输入回执第四刀起多带问题编号，2026-10-19 起键叫 `answered`：见 [输入回执（四）](./input-board-refs.md) I12、I17）。
 

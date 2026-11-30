@@ -6369,6 +6369,7 @@ export interface ElicitPendingQuestion {
         readonly index: number;
         readonly label: string;
     }[];
+    readonly allowOther?: boolean;
     readonly type?: "text" | "number";
     readonly required: boolean;
     readonly maxLength?: number;

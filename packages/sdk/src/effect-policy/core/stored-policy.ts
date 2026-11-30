@@ -812,6 +812,14 @@ export function createStoredPolicy(
       });
     },
 
+    refreshEffectVersion(id) {
+      return queued(async () => {
+        const record = await storage.get({ kind: EFFECT_KIND, id });
+        if (record === undefined) effectVersions.delete(id);
+        else effectVersions.set(id, record.version);
+      });
+    },
+
     loadAll() {
       return queued(async () => {
         const load = async (

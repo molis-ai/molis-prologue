@@ -527,3 +527,136 @@ describe("派出租约与已知结果的落盘（E-03）", () => {
     }
   });
 });
+
+describe("派出之后的落盘：版本冲突重读一次再写（R4-06 L1）", () => {
+  it("别处把这一笔的版本写新了：第一次写撞 STORAGE_CONFLICT，重读版本再写成功，不记失败；重启读回 completed", async () => {
+    const { host, runtime, now } = await ready();
+    const effect = await runtime.effects.prepare(propose("fp-done-conflict"), now);
+    const kind = `${APP.appId}~effects`;
+    const receipt = await runtime.effects.dispatch(effect.ref, {
+      recheck: () => true,
+      run: async () => {
+        // 盘上这一笔被别处原样重写一次：版本往前走了，链记着的那个版本过时了。
+        const record = await host.storage.get({ kind, id: effect.ref.id });
+        expect(record).toBeDefined();
+        await host.storage.commit({
+          kind,
+          id: effect.ref.id,
+          expectedVersion: record!.version,
+          metadata: record!.metadata,
+          secureBody: await host.storage.readSecure({ kind, id: effect.ref.id }),
+        });
+      },
+    });
+    expect(receipt.state).toBe("completed");
+    expect(runtime.ledgerFailures.some((one) => one.kind === "ledger-write-failed")).toBe(false);
+    await runtime.shutdown();
+    const reopened = await createRuntime({ app: APP, host });
+    try {
+      expect(reopened.effects.get(effect.ref)?.state).toBe("completed");
+    } finally {
+      await reopened.shutdown();
+    }
+  });
+});
+
+/**
+ * 底线 #3：纯只读绝不推进对账态。一笔读的基础设施失败（收口失败、开派出失败且问不出、重启后停在 dispatching）收成
+ * `failed`，不进对账；写在同样的场景照旧 `reconcile-required`。
+ */
+describe("读不进对账（R4-06 追加）", () => {
+  function readOf(fingerprint: string) {
+    return { kind: "read" as const, subject: SUBJECT, summary: "read a.ts", inputFingerprint: fingerprint };
+  }
+
+  async function withHost(override: (inner: ReturnType<typeof createMemoryHost>) => Partial<ReturnType<typeof createMemoryHost>>, inner = createMemoryHost()) {
+    const host = { ...inner, ...override(inner) };
+    const runtime = await createRuntime({
+      app: APP,
+      host,
+      rules: [{ source: "user", effect: "allow", match: { what: "path" as const, under: ["src"] } }],
+      posture: { sandbox: "workspace-write" },
+    });
+    return { inner, runtime, now: await runtime.readClock() };
+  }
+
+  const closeFails = (inner: ReturnType<typeof createMemoryHost>) => ({
+    closeDispatch: async (input: Parameters<typeof inner.closeDispatch>[0]) => {
+      void input;
+      throw Object.assign(new Error("closeDispatch failed"), { code: "STORAGE_UNAVAILABLE" });
+    },
+  });
+
+  it("收口失败：读收成 failed、不在 openEffects 里；写照旧 reconcile-required", async () => {
+    const { runtime, now } = await withHost(closeFails);
+    try {
+      const read = await runtime.effects.prepare(readOf("fp-read-close"), now);
+      await expect(runtime.effects.dispatch(read.ref, { recheck: () => true, run: async () => undefined }))
+        .rejects.toMatchObject({ code: "STORAGE_UNAVAILABLE" });
+      expect(runtime.effects.get(read.ref)?.state).toBe("failed");
+      expect(runtime.effects.openEffects().map((one) => one.ref.id)).not.toContain(read.ref.id);
+
+      const write = await runtime.effects.prepare(propose("fp-write-close"), now);
+      await expect(runtime.effects.dispatch(write.ref, { recheck: () => true, run: async () => undefined }))
+        .rejects.toMatchObject({ code: "STORAGE_UNAVAILABLE" });
+      expect(runtime.effects.get(write.ref)?.state).toBe("reconcile-required");
+      expect(runtime.effects.openEffects().map((one) => one.ref.id)).toEqual([write.ref.id]);
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it("开派出失败、Host 也问不出：读收成 failed，写照旧 reconcile-required", async () => {
+    const { runtime, now } = await withHost((inner) => ({
+      openDispatch: async (input: Parameters<typeof inner.openDispatch>[0]) => {
+        await inner.openDispatch(input);
+        throw Object.assign(new Error("openDispatch failed"), { code: "STORAGE_UNAVAILABLE" });
+      },
+      inspectDispatch: async () => {
+        throw Object.assign(new Error("inspectDispatch failed"), { code: "STORAGE_UNAVAILABLE" });
+      },
+    }));
+    try {
+      const read = await runtime.effects.prepare(readOf("fp-read-open"), now);
+      await expect(runtime.effects.dispatch(read.ref, { recheck: () => true, run: async () => undefined })).rejects.toBeDefined();
+      expect(runtime.effects.get(read.ref)?.state).toBe("failed");
+      const write = await runtime.effects.prepare(propose("fp-write-open"), now);
+      await expect(runtime.effects.dispatch(write.ref, { recheck: () => true, run: async () => undefined })).rejects.toBeDefined();
+      expect(runtime.effects.get(write.ref)?.state).toBe("reconcile-required");
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it("重启后停在 dispatching、Host 那一行仍是 unknown：读收成 failed，写收成 reconcile-required", async () => {
+    const inner = createMemoryHost();
+    const first = await withHost(closeFails, inner);
+    const commit = inner.storage.commitBatch.bind(inner.storage);
+    let failing = false;
+    const spy = vi.spyOn(inner.storage, "commitBatch").mockImplementation(async (input) => {
+      if (failing) throw Object.assign(new Error("effect state write failed"), { code: "STORAGE_UNAVAILABLE" });
+      return commit(input);
+    });
+    const read = await first.runtime.effects.prepare(readOf("fp-read-crash"), first.now);
+    const write = await first.runtime.effects.prepare(propose("fp-write-crash"), first.now);
+    try {
+      // 收口失败、结果也落不上盘：盘上两笔都停在 dispatching，Host 那一行停在 unknown。
+      for (const ref of [read.ref, write.ref]) {
+        await expect(first.runtime.effects.dispatch(ref, { recheck: () => true, run: async () => void (failing = true) })).rejects.toBeDefined();
+        failing = false;
+      }
+    } finally {
+      spy.mockRestore();
+      await first.runtime.shutdown();
+    }
+    expect((await inner.inspectDispatch({ fingerprint: "fp-read-crash" })).state).toBe("unknown");
+    const second = await createRuntime({ app: APP, host: inner });
+    try {
+      expect(second.effects.get(read.ref)?.state).toBe("failed");
+      expect(second.effects.get(write.ref)?.state).toBe("reconcile-required");
+      expect(second.effects.openEffects().map((one) => one.ref.id)).toEqual([write.ref.id]);
+    } finally {
+      await second.shutdown();
+    }
+  });
+});

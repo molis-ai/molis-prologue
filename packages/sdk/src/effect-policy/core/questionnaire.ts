@@ -185,7 +185,7 @@ type Flaw = Readonly<{ reason: QuestionnaireProblemReason; message: string }>;
 export const QUESTION_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 /** 时区偏移可省：浏览器 `datetime-local` 交上来的就是不带偏移的本地时刻。 */
-const DATETIME_PATTERN = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})?$/;
+const DATETIME_PATTERN = /^((\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?)(Z|[+-]\d{2}:\d{2})?$/;
 
 /** 不写 `type` 就是选择题。 */
 function questionType(question: PendingQuestion): PendingQuestionType {
@@ -206,21 +206,46 @@ function isRealDate(text: string): boolean {
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
 
-/** 日期题的值换成可比较的键；格式不对给 `undefined`。 */
-function momentKey(type: "date" | "datetime", text: unknown): number | string | undefined {
+/**
+ * 日期题的值换成可比较的样子；格式不对给 `undefined`。`wall` 是写出来的墙钟（日期题就是那串日期，日期时间题是去掉
+ * 偏移、按 UTC 读成的毫秒数，和机器所在时区无关）；`at` 只在带偏移（或 `Z`）时有，是真实时刻。
+ */
+interface Moment {
+  readonly wall: number | string;
+  readonly at?: number;
+}
+
+function momentOf(type: "date" | "datetime", text: unknown): Moment | undefined {
   if (typeof text !== "string") {
     return undefined;
   }
   if (type === "date") {
-    return isRealDate(text) ? text : undefined;
+    return isRealDate(text) ? { wall: text } : undefined;
   }
   const match = DATETIME_PATTERN.exec(text);
-  if (match === null || !isRealDate(match[1] ?? "")) {
+  if (match === null || !isRealDate(match[2] ?? "")) {
     return undefined;
   }
-  // 不带偏移的本地时刻按 UTC 读成可比较的键：和机器所在时区无关，同一份输入在哪儿都比出同一个结果。
-  const at = Date.parse(match[2] === undefined ? `${text}Z` : text);
-  return Number.isFinite(at) ? at : undefined;
+  const wall = Date.parse(`${match[1] ?? ""}Z`);
+  if (!Number.isFinite(wall)) {
+    return undefined;
+  }
+  if (match[3] === undefined) {
+    return { wall };
+  }
+  const at = Date.parse(text);
+  return Number.isFinite(at) ? { wall, at } : undefined;
+}
+
+/**
+ * 两个日期 / 日期时间谁先。两边都带偏移才按真实时刻比；有一边不带（本地时刻）就按写出来的墙钟比、不管偏移——
+ * 不带偏移的那一边说不出是哪个时区，按墙钟比才不会因为一边是东八区就把 17:00 判成越界。
+ */
+function momentOrder(a: Moment, b: Moment): number {
+  if (a.at !== undefined && b.at !== undefined) {
+    return a.at - b.at;
+  }
+  return a.wall < b.wall ? -1 : a.wall > b.wall ? 1 : 0;
 }
 
 function textLimit(question: PendingQuestion): number {
@@ -258,7 +283,7 @@ function valueFlaw(question: PendingQuestion, value: QuestionnaireValue | undefi
     return undefined;
   }
   if (type === "date" || type === "datetime") {
-    const key = momentKey(type, value);
+    const key = momentOf(type, value);
     if (key === undefined) {
       return {
         reason: "bad-date",
@@ -267,12 +292,12 @@ function valueFlaw(question: PendingQuestion, value: QuestionnaireValue | undefi
           : `Question ${question.index} takes an ISO 8601 date and time, like 2026-03-01T09:30 or 2026-03-01T09:30+08:00.`,
       };
     }
-    const min = momentKey(type, question.min);
-    const max = momentKey(type, question.max);
-    if (min !== undefined && key < min) {
+    const min = momentOf(type, question.min);
+    const max = momentOf(type, question.max);
+    if (min !== undefined && momentOrder(key, min) < 0) {
       return { reason: "too-early", message: `Question ${question.index} takes nothing before ${String(question.min)}.` };
     }
-    if (max !== undefined && key > max) {
+    if (max !== undefined && momentOrder(key, max) > 0) {
       return { reason: "too-late", message: `Question ${question.index} takes nothing after ${String(question.max)}.` };
     }
     return undefined;
@@ -424,13 +449,14 @@ export function pickAnswers(
   if (first !== undefined) {
     throw createPrologueError("PENDING_KIND_MISMATCH", first.message);
   }
-  const skipped = questions
-    .filter((question) => !answers.some((answer) => answer.question === question.index))
-    .map((question): Answer => questionType(question) === "choice"
-      ? { question: question.index, indexes: [] }
-      : { question: question.index, value: null });
+  // 按题序给：选填题没答的那几道，在各自的位置上补成空选 / `null`。
+  const inOrder = questions.map((question): Answer =>
+    answers.find((answer) => answer.question === question.index)
+      ?? (questionType(question) === "choice"
+        ? { question: question.index, indexes: [] }
+        : { question: question.index, value: null }));
   return Object.freeze(
-    [...answers, ...skipped].map((answer) => {
+    inOrder.map((answer) => {
       const question = questions.find((each) => each.index === answer.question) as PendingQuestion;
       const id = question.id === undefined ? {} : { id: question.id };
       if (questionType(question) === "choice") {
@@ -569,15 +595,18 @@ function assertConstraints(question: PendingQuestion, type: PendingQuestionType)
   }
   if (type === "date" || type === "datetime") {
     for (const bound of [question.min, question.max]) {
-      if (bound !== undefined && momentKey(type, bound) === undefined) {
+      if (bound !== undefined && momentOf(type, bound) === undefined) {
         malformed(`Question ${question.index}'s bounds must be written like its answers.`);
       }
     }
   }
-  if (type === "number" || type === "date" || type === "datetime") {
-    const min = type === "number" ? question.min : momentKey(type, question.min);
-    const max = type === "number" ? question.max : momentKey(type, question.max);
-    if (min !== undefined && max !== undefined && min > max) {
+  if (type === "number" && typeof question.min === "number" && typeof question.max === "number" && question.min > question.max) {
+    malformed(`Question ${question.index}'s min is above its max.`);
+  }
+  if (type === "date" || type === "datetime") {
+    const min = momentOf(type, question.min);
+    const max = momentOf(type, question.max);
+    if (min !== undefined && max !== undefined && momentOrder(min, max) > 0) {
       malformed(`Question ${question.index}'s min is above its max.`);
     }
   }

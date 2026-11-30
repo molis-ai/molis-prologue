@@ -203,6 +203,48 @@ describe("带类型的题：一份问卷里问到完成一件事所需的信息"
     expect(validateQuestionnaireAnswer(opened.questions, []).map((p) => [p.question, p.reason])).toEqual([[0, "unanswered"]]);
   });
 
+  it("E-01 选填题没答的补在自己的题号位置上：picked 按题序给", async () => {
+    const { pendings, now } = await ledger();
+    const opened = await pendings.open({
+      kind: "questionnaire",
+      why: "?",
+      questions: [
+        { index: 0, type: "text", prompt: "a", options: [] },
+        { index: 1, type: "text", prompt: "b", options: [], required: false },
+        { index: 2, prompt: "c", options: [{ index: 0, label: "x" }] },
+      ],
+      ttlMs: 60_000,
+    }, now);
+    const settled = await pendings.answer(opened.ref, {
+      kind: "questionnaire",
+      answers: [{ question: 2, indexes: [0] }, { question: 0, value: "one" }],
+    }, now);
+    expect(settled.picked?.map((one) => [one.question, one.labels, one.value])).toEqual([
+      [0, [], "one"],
+      [1, [], null],
+      [2, ["x"], undefined],
+    ]);
+  });
+
+  it("E-01 日期时间一边带偏移一边不带：按墙钟比、不管偏移；两边都带才按真实时刻比（R4-06 M2）", async () => {
+    const { pendings, now } = await ledger();
+    const opened = await pendings.open({
+      kind: "questionnaire",
+      why: "?",
+      questions: [{ index: 0, type: "datetime", prompt: "几点？", options: [], min: "2026-03-01T09:00+08:00", max: "2026-03-01T18:00+08:00" }],
+      ttlMs: 60_000,
+    }, now);
+    const reasons = (value: string) => validateQuestionnaireAnswer(opened.questions, [{ question: 0, value }]).map((p) => p.reason);
+    // 不带偏移：按墙钟比，东八区的 17:00 在 09:00–18:00 里。
+    expect(reasons("2026-03-01T17:00")).toEqual([]);
+    expect(reasons("2026-03-01T03:00")).toEqual(["too-early"]);
+    expect(reasons("2026-03-01T18:30")).toEqual(["too-late"]);
+    // 两边都带偏移：按真实时刻比。UTC 09:00 是东八区 17:00；UTC 10:30 是东八区 18:30。
+    expect(reasons("2026-03-01T09:00Z")).toEqual([]);
+    expect(reasons("2026-03-01T10:30Z")).toEqual(["too-late"]);
+    expect(reasons("2026-03-01T17:00+08:00")).toEqual([]);
+  });
+
   it("数字题的单位只用来显示：只有数字题收，一行、有界；答案仍是不带单位的数", async () => {
     const { pendings, now } = await ledger();
     const open = (questions: readonly PendingQuestion[]) =>
