@@ -1,7 +1,7 @@
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
-import type { PrologueHost } from "../../host/core/index.js";
-import { assertSpeechRequest, type SelectSpeechAdapter, type SelectTranscriptAdapter, type SpeechRequest, type SpeechSpend, type TranscriptRequest, type TranscriptSegment } from "./speech.js";
+import { assertSpeechRequest, type SelectSpeechAdapter, type SelectTranscriptAdapter, type SpeechRequest, type SpeechSpend, type TranscriptFormat, type TranscriptRequest, type TranscriptSegment } from "./speech.js";
 import { unknownUsage, type UsageLedger } from "./usage.js";
+import type { ModelResponses } from "./model-response.js";
 
 /** Narrow resource port needed by speech synthesis and transcription (keeps `model` independent of `resource`). */
 export interface SpeechResourceStage {
@@ -45,26 +45,30 @@ export interface TranscriptReceipt {
   readonly segments: readonly TranscriptSegment[];
 }
 
-export interface SpeakInput extends SpeechRequest {
+/**
+ * 往哪发、用哪把钥匙。`auth: "none"` 只给本机回环上不要钥匙的服务（Ollama 一类），那时不给 `credentialRef`；
+ * 地址和放行由 Host 核。`signal` 取消这一次：出网中的请求由 Host 取消，之后不落资源、不记账。
+ */
+interface SpeechTarget {
   readonly protocol: string;
   readonly endpoint: string;
-  readonly credentialRef: ExactRef<"credential">;
+  readonly credentialRef?: ExactRef<"credential">;
+  readonly auth?: "none";
   readonly timeoutMs?: number;
+  readonly signal?: AbortSignal;
 }
 
-export interface TranscribeInput extends TranscriptRequest {
-  readonly protocol: string;
-  readonly endpoint: string;
-  readonly credentialRef: ExactRef<"credential">;
-  readonly timeoutMs?: number;
-}
+export interface SpeakInput extends SpeechRequest, SpeechTarget {}
+
+export interface TranscribeInput extends TranscriptRequest, SpeechTarget {}
 
 /** 模型那条路用哪一份配置。**模型说不出这几样，也不该说得出。** */
 export interface SpeechDefaults {
   readonly protocol: string;
   readonly endpoint: string;
   readonly model: string;
-  readonly credentialRef: ExactRef<"credential">;
+  readonly credentialRef?: ExactRef<"credential">;
+  readonly auth?: "none";
   readonly voice?: string;
   readonly timeoutMs?: number;
 }
@@ -73,7 +77,9 @@ export interface TranscriptDefaults {
   readonly protocol: string;
   readonly endpoint: string;
   readonly model: string;
-  readonly credentialRef: ExactRef<"credential">;
+  readonly credentialRef?: ExactRef<"credential">;
+  readonly auth?: "none";
+  readonly responseFormat?: TranscriptFormat;
   readonly timeoutMs?: number;
 }
 
@@ -92,14 +98,6 @@ export interface SpeechSurface {
   transcriptDefaults(): TranscriptDefaults | undefined;
 }
 
-/**
- * 合成回来的音频最多收多大。
- *
- * **比资源库那道存储上限（单份 8MB）严一档是有意的**：这一段要整个在
- * 内存里攒齐才写得进库，而一个够不着的上限和没有上限是同一件事。
- */
-const MAX_SPEECH_BYTES = 6 * 1024 * 1024;
-
 function reportedCost(spend: SpeechSpend): Record<string, unknown> {
   /*
    * **token 那几项留空，不补零。** 按字符或者按秒计费的调用报 0 token，
@@ -117,16 +115,42 @@ function reportedCost(spend: SpeechSpend): Record<string, unknown> {
 }
 
 export function createSpeechSurface(deps: {
-  readonly host: PrologueHost;
+  readonly responses: ModelResponses;
   readonly resources: SpeechResourcePort;
   readonly usage: UsageLedger;
   readonly selectSpeech: SelectSpeechAdapter;
   readonly selectTranscript: SelectTranscriptAdapter;
   readonly assertReady: () => void;
   readonly defaultTimeoutMs: number;
+  /**
+   * 合成回来的音频最多收多大。音频要整段落进资源库，所以就是资源库单份的上限（`config.resource.publish.maxBytes`），
+   * Host 按它截住响应，不另立一个数。
+   */
+  readonly maxAudioBytes: number;
 }): SpeechSurface {
   let speechDefaults: SpeechDefaults | undefined;
   let transcriptDefaults: TranscriptDefaults | undefined;
+  /** 同一条出网口：模型通道、钥匙或 `none`、超时、取消都由 `ModelResponses` 与 Host 管。 */
+  const send = (
+    input: SpeechTarget,
+    adapter: { readonly authScheme: import("./types.js").ModelAuthScheme; extraHeaders(): Readonly<Record<string, string>> },
+    body: { readonly bytes: Uint8Array; readonly contentType?: string },
+    signal: AbortSignal,
+    maxResponseBytes?: number,
+  ) =>
+    deps.responses.request({
+      channel: "model",
+      endpoint: input.endpoint,
+      ...(input.credentialRef === undefined ? {} : { credentialRef: input.credentialRef }),
+      authScheme: input.auth ?? adapter.authScheme,
+      body: body.bytes,
+      timeoutMs: input.timeoutMs ?? deps.defaultTimeoutMs,
+      ...(maxResponseBytes === undefined ? {} : { maxResponseBytes }),
+      extraHeaders: {
+        ...adapter.extraHeaders(),
+        ...(body.contentType === undefined ? {} : { "content-type": body.contentType }),
+      },
+    }, signal);
 
   return {
     useSpeechDefaults(next): void {
@@ -140,147 +164,85 @@ export function createSpeechSurface(deps: {
     speechDefaults: () => speechDefaults,
     transcriptDefaults: () => transcriptDefaults,
 
-    async speak(input): Promise<SpeechReceipt> {
-      deps.assertReady();
-      const adapter = deps.selectSpeech(input.protocol);
-      // **校验在出网之前。** 有几家是截到上限就合成，那时调用方拿到的是
-      // 一段只念了前半句的音频，而它听起来完全正常。
-      assertSpeechRequest(input, adapter);
+    speak(input): Promise<SpeechReceipt> {
+      return deps.responses.run(input.signal, async (signal) => {
+        deps.assertReady();
+        const adapter = deps.selectSpeech(input.protocol);
+        // **校验在出网之前。** 空文本几家会回一段零长度的音频，而它在调用方那边看起来就是「合成成功了」。
+        assertSpeechRequest(input);
+        const response = await send(input, adapter, adapter.buildBody({ request: input }), signal, deps.maxAudioBytes);
+        const outcome = adapter.readOutcome({ bytes: response.bytes, contentType: response.contentType });
+        signal.throwIfAborted();
+        deps.usage.record({ ...unknownUsage(), ...reportedCost(outcome.spend) });
 
-      const body = adapter.buildBody({ request: input });
-      const handle = await deps.host.prepareModelNetwork({
-        channel: "model",
-        endpoint: input.endpoint,
-        credentialRef: input.credentialRef,
-        body: body.bytes,
-        timeoutMs: input.timeoutMs ?? deps.defaultTimeoutMs,
-        authScheme: adapter.authScheme,
-        extraHeaders: {
-          ...adapter.extraHeaders(),
-          ...(body.contentType === undefined ? {} : { "content-type": body.contentType }),
-        },
-      });
-
-      const chunks: Uint8Array[] = [];
-      let total = 0;
-      let contentType: string | undefined;
-      await deps.host.executeModelNetwork({
-        handle,
-        // 传了 `onBytes` 之后这一个不会响。**留着是因为合同要它**——
-        // 一个真的调了它的 Host 就是坏了，让它当场炸掉好过静默丢字节。
-        onFrame: () => {
-          throw createPrologueError(
-            "MODEL_RESPONSE_INVALID",
-            "The host sent decoded text for a request that asked for raw audio bytes.",
-          );
-        },
-        onResponse: (info) => {
-          contentType = info.contentType;
-        },
-        onBytes: (chunk) => {
-          total += chunk.byteLength;
-          if (total > MAX_SPEECH_BYTES) {
-            throw createPrologueError(
-              "RESOURCE_LIMIT_EXCEEDED",
-              `That synthesis is over the ${String(MAX_SPEECH_BYTES)}-byte ceiling; nothing was published.`,
-            );
-          }
-          chunks.push(chunk);
-        },
-      });
-
-      const bytes = new Uint8Array(total);
-      let at = 0;
-      for (const chunk of chunks) {
-        bytes.set(chunk, at);
-        at += chunk.byteLength;
-      }
-      const outcome = adapter.readOutcome({ bytes, contentType });
-      deps.usage.record({ ...unknownUsage(), ...reportedCost(outcome.spend) });
-
-      /*
-       * 字节落进资源库，回执里只带引用。**这不是为语音新立的规矩**——
-       * 「大正文只给引用」这一册本来就有。
-       */
-      const stage = deps.resources.stage({
-        mediaKind: "binary",
-        byteLength: outcome.bytes.byteLength,
-        label: `speech: ${input.text.slice(0, 40)}`,
-      });
-      stage.write(outcome.bytes);
-      return Object.freeze({
-        audio: stage.publish().ref,
-        byteLength: outcome.bytes.byteLength,
-        mediaType: outcome.mediaType,
+        /*
+         * 字节落进资源库，回执里只带引用。**这不是为语音新立的规矩**——
+         * 「大正文只给引用」这一册本来就有。
+         */
+        const stage = deps.resources.stage({
+          mediaKind: "binary",
+          byteLength: outcome.bytes.byteLength,
+          label: `speech: ${input.text.slice(0, 40)}`,
+        });
+        stage.write(outcome.bytes);
+        return Object.freeze({
+          audio: stage.publish().ref,
+          byteLength: outcome.bytes.byteLength,
+          mediaType: outcome.mediaType,
+        });
       });
     },
 
-    async transcribe(input): Promise<TranscriptReceipt> {
-      deps.assertReady();
-      const adapter = deps.selectTranscript(input.protocol);
-      const held = deps.resources.inspect(input.audio);
-      if (held === undefined) {
-        throw createPrologueError(
-          "RESOURCE_NOT_PUBLISHED",
-          "That audio is not published; nothing was transcribed.",
+    transcribe(input): Promise<TranscriptReceipt> {
+      return deps.responses.run(input.signal, async (signal) => {
+        deps.assertReady();
+        const adapter = deps.selectTranscript(input.protocol);
+        const held = deps.resources.inspect(input.audio);
+        if (held === undefined) {
+          throw createPrologueError(
+            "RESOURCE_NOT_PUBLISHED",
+            "That audio is not published; nothing was transcribed.",
+          );
+        }
+        /*
+         * **上限在读之前，而且用的是 adapter 说的那个数。**
+         *
+         * 发出去再被拒已经花了一次往返，而那一次往返是要把整段音频推上去
+         * 的——这里超界的代价比别处大。
+         */
+        const bytes = await deps.resources.readAllBytes(input.audio, adapter.maxAudioBytes);
+        const body = adapter.buildBody({
+          request: input,
+          // 类型**按字节嗅出来的那个**，不按登记的时候说的。
+          audio: { bytes, mediaType: held.mediaType },
+        });
+        const response = await send(input, adapter, body, signal);
+        const outcome = adapter.readOutcome(new TextDecoder().decode(response.bytes), response.contentType);
+        signal.throwIfAborted();
+        deps.usage.record({ ...unknownUsage(), ...reportedCost(outcome.spend) });
+
+        /*
+         * 转出来的文字是**派生资源**，父亲是那段音频。和 OCR 那条一样：
+         * 事后查得到「这段字是从哪段声音来的」。
+         *
+         * `output` 不是 `preview`——它是一份新东西，不是那段音频的缩略版。
+         */
+        const stage = deps.resources.stageDerived(
+          {
+            mediaKind: "text",
+            byteLength: new TextEncoder().encode(outcome.text).byteLength,
+            label: `transcript of ${held.label}`,
+          },
+          { parent: input.audio, kind: "output" },
         );
-      }
-      /*
-       * **上限在读之前，而且用的是 adapter 说的那个数。**
-       *
-       * 发出去再被拒已经花了一次往返，而那一次往返是要把整段音频推上去
-       * 的——这里超界的代价比别处大。
-       */
-      const bytes = await deps.resources.readAllBytes(input.audio, adapter.maxAudioBytes);
-      const body = adapter.buildBody({
-        request: input,
-        // 类型**按字节嗅出来的那个**，不按登记的时候说的。
-        audio: { bytes, mediaType: held.mediaType },
-      });
-
-      const handle = await deps.host.prepareModelNetwork({
-        channel: "model",
-        endpoint: input.endpoint,
-        credentialRef: input.credentialRef,
-        body: body.bytes,
-        timeoutMs: input.timeoutMs ?? deps.defaultTimeoutMs,
-        authScheme: adapter.authScheme,
-        extraHeaders: {
-          ...adapter.extraHeaders(),
-          ...(body.contentType === undefined ? {} : { "content-type": body.contentType }),
-        },
-      });
-      let raw = "";
-      await deps.host.executeModelNetwork({
-        handle,
-        onFrame: (chunk) => {
-          raw += chunk;
-        },
-      });
-      const outcome = adapter.readOutcome(raw);
-      deps.usage.record({ ...unknownUsage(), ...reportedCost(outcome.spend) });
-
-      /*
-       * 转出来的文字是**派生资源**，父亲是那段音频。和 OCR 那条一样：
-       * 事后查得到「这段字是从哪段声音来的」。
-       *
-       * `output` 不是 `preview`——它是一份新东西，不是那段音频的缩略版。
-       */
-      const stage = deps.resources.stageDerived(
-        {
-          mediaKind: "text",
-          byteLength: new TextEncoder().encode(outcome.text).byteLength,
-          label: `transcript of ${held.label}`,
-        },
-        { parent: input.audio, kind: "output" },
-      );
-      stage.write(new TextEncoder().encode(outcome.text));
-      return Object.freeze({
-        text: outcome.text,
-        ref: stage.publish().ref,
-        language: outcome.language,
-        durationSeconds: outcome.durationSeconds,
-        segments: outcome.segments,
+        stage.write(new TextEncoder().encode(outcome.text));
+        return Object.freeze({
+          text: outcome.text,
+          ref: stage.publish().ref,
+          language: outcome.language,
+          durationSeconds: outcome.durationSeconds,
+          segments: outcome.segments,
+        });
       });
     },
   };

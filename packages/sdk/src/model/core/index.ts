@@ -118,6 +118,7 @@ export {
   type SpeechAdapter,
   type SpeechBody,
   type SpeechFormat,
+  type TranscriptFormat,
   type SpeechOutcome,
   type SpeechRequest,
   type SpeechSpend,

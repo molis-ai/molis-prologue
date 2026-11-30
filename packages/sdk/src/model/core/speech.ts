@@ -82,7 +82,15 @@ export interface TranscriptRequest {
   readonly language?: string;
   /** 专名提示（人名、术语、缩写）。对方支持才有意义。 */
   readonly hint?: string;
+  /**
+   * 要对方回哪一种 JSON。不给由 adapter 定（OpenAI 那份默认 `verbose_json`，带分段）；只认 `json` 的模型
+   * （如 `gpt-4o-transcribe`）传 `json`，那时没有分段。
+   */
+  readonly responseFormat?: TranscriptFormat;
 }
+
+/** 听写回哪一种 JSON。两种都只解 `text`；`verbose_json` 多带语言、时长和分段。 */
+export type TranscriptFormat = "json" | "verbose_json";
 
 /** 一段带时间的转写。**对方给了才有。** */
 export interface TranscriptSegment {
@@ -118,13 +126,6 @@ export interface AudioPayload {
 export interface SpeechAdapter {
   readonly protocol: string;
   readonly authScheme: ModelAuthScheme;
-  /**
-   * 一次最多念多少字。**要多了在出网之前失败。**
-   *
-   * 不让对方拒，是因为有几家是**截到上限就合成**——那时调用方拿到一段
-   * 只念了前半句的音频，而它听起来完全正常。
-   */
-  readonly maxCharsPerCall: number;
   extraHeaders(): Readonly<Record<string, string>>;
   buildBody(input: { readonly request: SpeechRequest }): SpeechBody;
   /**
@@ -159,8 +160,11 @@ export interface TranscriptAdapter {
     readonly request: TranscriptRequest;
     readonly audio: AudioPayload;
   }): SpeechBody;
-  /** 从响应正文里解出文本。**解不出来要抛**，不回一个空串。 */
-  readOutcome(body: string): TranscriptOutcome;
+  /**
+   * 从响应正文里解出文本。**解不出来要抛**；对方明说的空串（静音）照收。`contentType` 是对方响应头说的，
+   * 认不出就是 `undefined`。
+   */
+  readOutcome(body: string, contentType?: string): TranscriptOutcome;
 }
 
 export type SelectSpeechAdapter = (protocol: string) => SpeechAdapter;
@@ -213,19 +217,13 @@ export function createTranscriptAdapterRegistry(
  * 这一次要念的东西成不成立。**在出网之前判。**
  *
  * 空文本是重点：几家会回一段零长度的音频而不是报错，而一段零长度的音频
- * 在调用方那边看起来就是「合成成功了」。
+ * 在调用方那边看起来就是「合成成功了」。一次念多长不在这边卡：上限是对方的事，超了由对方拒。
  */
-export function assertSpeechRequest(request: SpeechRequest, adapter: SpeechAdapter): void {
+export function assertSpeechRequest(request: SpeechRequest): void {
   if (request.text.trim().length === 0) {
     throw createPrologueError(
       "MODEL_REQUEST_INVALID",
       "Speech needs something to say; this text is empty.",
-    );
-  }
-  if (request.text.length > adapter.maxCharsPerCall) {
-    throw createPrologueError(
-      "MODEL_REQUEST_INVALID",
-      `This adapter says at most ${String(adapter.maxCharsPerCall)} character(s) per call; ${String(request.text.length)} were given.`,
     );
   }
   if (request.speed !== undefined && !(request.speed > 0)) {
