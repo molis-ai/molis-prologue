@@ -314,3 +314,62 @@ describe("对账凭证明收口", () => {
     await runtime.shutdown();
   });
 });
+
+describe("人确认已经发生（person-confirmed-happened）", () => {
+  it("只收口不再做：收成 completed，记下人确认的来源；重启之后照样读得回，Host 栅栏也认它做完了", async () => {
+    const recorded: { kind: string; detail?: string }[] = [];
+    const host = createMemoryHost();
+    const boot = () => createRuntime({ app: APP, host, posture: { sandbox: "workspace-write" },
+      rules: [{ source: "user", effect: "allow", match: { what: "path", under: ["src"] } }], audit: { record: (entry) => { recorded.push(entry); } } });
+    const first = await boot();
+    const effect = await first.effects.prepare(propose("fp-person"), await first.readClock());
+    let ran = 0;
+    await first.effects.dispatch(effect.ref, { recheck: () => true, run: async () => { ran += 1; throw uncertain(); } }).catch(() => undefined);
+    const settled = await first.effects.reconcile(effect.ref, { kind: "person-confirmed-happened", why: " I saw the file change " });
+    expect(settled).toMatchObject({ state: "completed", confirmedBy: { by: "person", why: "I saw the file change" } });
+    expect(ran).toBe(1);
+    // The audit says which proof closed it.
+    expect(recorded.find((one) => one.kind === "effect-reconciled")?.detail).toBe(`effect ${effect.ref.id}: person-confirmed-happened -> completed (confirmed by person)`);
+    await first.shutdown();
+    const second = await boot();
+    expect(second.effects.get(effect.ref)).toMatchObject({ state: "completed", confirmedBy: { by: "person", why: "I saw the file change" } });
+    expect((await second.effects.inspectDispatch(effect.ref)).state).toBe("dispatched");
+    expect(second.effects.openEffects()).toEqual([]);
+    await second.shutdown();
+  });
+
+  it("Host 那边没有这一行时照人说的收成 completed，不悄悄记成失败；另两种证明不盖人确认的章", async () => {
+    const host = createMemoryHost();
+    const runtime = await createRuntime({ app: APP, host, posture: { sandbox: "workspace-write" },
+      rules: [{ source: "user", effect: "allow", match: { what: "path", under: ["src"] } }] });
+    const lost = await runtime.effects.prepare(propose("fp-no-row"), await runtime.readClock());
+    await runtime.effects.dispatch(lost.ref, { recheck: () => true, run: async () => { throw uncertain(); } }).catch(() => undefined);
+    expect(runtime.effects.get(lost.ref)?.state).toBe("reconcile-required");
+    // The Host's fence row is gone (a wiped Host store): it answers as a Host that never saw this fingerprint.
+    const realSettle = host.settleDispatch.bind(host);
+    host.settleDispatch = async (input) => ({ fingerprint: input.fingerprint, state: "not-dispatched", receiptId: undefined, ok: undefined });
+    expect(await runtime.effects.reconcile(lost.ref, { kind: "person-confirmed-happened" })).toMatchObject({ state: "completed", confirmedBy: { by: "person" } });
+    host.settleDispatch = realSettle;
+    const other = await runtime.effects.prepare(propose("fp-not-happened"), await runtime.readClock());
+    await runtime.effects.dispatch(other.ref, { recheck: () => true, run: async () => { throw uncertain(); } }).catch(() => undefined);
+    const failed = await runtime.effects.reconcile(other.ref, { kind: "known-not-happened", why: "old bytes are still there" });
+    expect(failed.state).toBe("failed");
+    expect(failed.confirmedBy).toBeUndefined();
+    await runtime.shutdown();
+  });
+});
+
+describe("对账审计", () => {
+  it("收口被拒（这一笔不在对账上）也记一笔 effect-reconciled，带码", async () => {
+    const recorded: { kind: string; detail?: string; code?: string }[] = [];
+    const runtime = await createRuntime({ app: APP, host: createMemoryHost(), posture: { sandbox: "workspace-write" },
+      rules: [{ source: "user", effect: "allow", match: { what: "path", under: ["src"] } }], audit: { record: (entry) => { recorded.push(entry); } } });
+    const done = await runtime.effects.prepare(propose("fp-done"), await runtime.readClock());
+    await runtime.effects.dispatch(done.ref, { recheck: () => true, run: async () => undefined });
+    await expect(runtime.effects.reconcile(done.ref, { kind: "person-confirmed-happened" })).rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
+    expect(recorded.filter((one) => one.kind === "effect-reconciled")).toEqual([
+      { kind: "effect-reconciled", seq: 0, detail: `effect ${done.ref.id}: person-confirmed-happened -> refused`, code: "EFFECT_RECONCILE_REQUIRED" },
+    ]);
+    await runtime.shutdown();
+  });
+});

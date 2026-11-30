@@ -79,6 +79,7 @@ const payloads = {
   "usage-recorded": fields({ callId: text, receipt: usage }),
   "turn-changes": fields({ turn: natural, changes: list(fields({ path: text, byteLength: natural, digest: text, checkpointId: text })) }),
   "handed-off": fields({ from: text, to: text, dropped: strings }, { why: text }),
+  "effect-unknown": fields({ effectRef: ref("effect"), session: ref("session"), rootSession: ref("session"), effectKind: text, summary: text }),
   "subagent-started": fields({ ...subagent, key: text }, { character: text, workspace: text }),
   "subagent-ended": fields({ ...subagent, state: oneOf("completed", "failed", "cancelled") }, { workspace: text }),
   "agent-control": fields({ state: oneOf("running", "pausing", "paused", "sleeping") }, { untilMs: number }),

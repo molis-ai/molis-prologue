@@ -29,7 +29,7 @@
 
 - `core/bus.ts` — 登记与触发。**按登记顺序执行**（无序并行会让「谁先改写」变成不确定的）；`allow` 只是最后一档的允许，**盖不过硬拒绝**，硬拒绝时连钩子都不跑；`rewrite` 一定作废旧批准，且支持「一边改输入一边仍要求询问」；`later` 单独是一种状态，**不是允许**，但已被拒的不能被它拖成待定；**超时和出错按失败算，不按放行算**——一个挂掉的钩子把拒绝变成允许，是这块最不能有的行为；未装配时次数为零、地板原样返回。
 
-  **事后那几个点默认不等、不挡**（`tool-after`、`tool-failed`、`session-start`、`session-end`、`subagent-end`，`D-52`）：没写 `blocking` 的登记在后台按登记顺序跑，`fire` 不等它们，回执里记成 `detached`；它们挂了、超时了、说了什么都不改这一次的处置，也不拖慢业务。明写 `blocking: true` 的照旧等、失败按挡住算。门前那几个点照旧默认挡。先筛（`forSession`、`toolFilter`）再拷输入：没被叫到的不拷，一条都没有就零拷贝。
+  **事后那几个点默认不等、不挡**（`tool-after`、`tool-failed`、`session-start`、`session-end`、`subagent-end`，`D-52`）：没写 `blocking` 的登记在后台按登记顺序跑，`fire` 不等它们，回执里记成 `detached`；它们挂了、超时了、说了什么都不改这一次的处置，也不拖慢业务。挂了、超时了或说了 `deny` 的，`createHookBus({ onDetachedTrouble })` 叫一声（只带钩子 id、触发点、结果码，不带输入和理由）；Runtime 内置的那条总线把它记成审计 `hook-detached-failed`（进 `ledgerFailures` 与 audit sink / exporter），App 自带的总线自己管。明写 `blocking: true` 的照旧等、失败按挡住算。门前那几个点照旧默认挡。先筛（`forSession`、`toolFilter`）再拷输入：没被叫到的不拷，一条都没有就零拷贝。
 
   **递归护栏按会话计**（`PL-19`）：同步重入最多 8 层；同一条会话同时在跑的门前触发最多 64 个，满了这一次按失败挡住。别的会话忙不影响这一条会话；说不出会话的那几次共用一格。
 

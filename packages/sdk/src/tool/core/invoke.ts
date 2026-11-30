@@ -103,7 +103,7 @@ export interface ToolCallRequest {
   readonly idempotencyKey?: string;
 }
 
-/** 一次工具调用的超时通知。 */
+/** 一次工具调用该停了的通知：登记的期限到了，或这一跑被取消（含撤权停跑）。 */
 export interface ToolAbort {
   readonly requested: () => boolean;
   subscribe(listener: () => void | Promise<void>): () => void;
@@ -157,7 +157,7 @@ export interface ToolRunner {
     readonly onQuestion?: (question: InputQuestion) => void;
     /** 问题落定后、把结果交回模型之前（回答、过期、取消都算）。 */
     readonly onQuestionClosed?: (closed: InputQuestionClosed) => void;
-    /** Run / 公开调用的取消。等人时结束这笔等待。 */
+    /** Run / 公开调用的取消。等人时结束这笔等待；执行中触发时 `abort` 也同时响。 */
     readonly signal?: AbortSignal;
     /**
      * **只在 SDK 为一次写后检查问执行器时才有**：这一次检查是谁，含会话与 Run。由 SDK 填，不来自模型的参数。
@@ -269,6 +269,11 @@ export interface ToolInvoker {
    * 「不改世界的那一档」能不能在流还没结束时就开跑。没有就是 `undefined`。
    */
   registrationOf?(name: string): ToolRegistration | undefined;
+  /**
+   * 这一跑所在的会话树此刻暂停着改写（树里有结果未知的写），而这个名字是改写类（`read` 之外）的工具：回那条
+   * `EFFECT_PAUSED_FOR_RECONCILE`，否则 `undefined`。循环在记工具次数之前问它——暂停的那一下不吃次数、不进执行器。
+   */
+  pausedFor?(name: string): Error | undefined;
 }
 
 /**
@@ -352,6 +357,12 @@ export function createToolInvoker(input: {
    * before any review: otherwise the person approves a call that can only fail afterwards.
    */
   readonly precheck?: (name: string, args: Readonly<Record<string, unknown>>) => void;
+  /**
+   * 这一跑所在的会话树此刻是不是暂停着这个改写类（`read` 之外）工具：暂停着就回一句说给模型的话，否则 `undefined`。
+   * 名字交给装配根判（内部投递那几样不算外部写，不停）。这里只是提前停（不进执行器、不吃次数）；权威的那一道在效果链
+   * 派出前（`dispatchHold`），人批完、钩子跑完、排队等完之后停住的那一笔在那里撤成 `cancelled`。不给就是不提前停。
+   */
+  readonly paused?: (action: { readonly name: string; readonly kind: string; readonly system: boolean }) => string | undefined;
 }): ToolInvoker {
   let closed = false;
 
@@ -541,6 +552,9 @@ export function createToolInvoker(input: {
       throw createPrologueError("TOOL_OBSERVATION_LATE", "This run already finished; the observation is late.");
     }
     const { registration, isSystem } = resolve(given);
+    const pause = registration.effectKind === "read" ? undefined
+      : input.paused?.({ name: registration.name, kind: registration.effectKind, system: isSystem });
+    if (pause !== undefined) throw createPrologueError("EFFECT_PAUSED_FOR_RECONCILE", pause);
     // From here on every step (policy, hooks, replay, the executor) sees the checked, stripped arguments.
     const request: ToolCallRequest = { ...given, args: checkArgs(registration, given.args, isSystem) };
     input.precheck?.(registration.name, request.args);
@@ -730,6 +744,13 @@ export function createToolInvoker(input: {
      */
     const abort = createToolAbort();
     const deadline = toolDeadline(registration.timeoutMs, registration.name, () => abort.fire());
+    /*
+     * **这一跑被取消（含撤权停跑）时同样通知真正动手的那一位**，不等期限到了才知道：App 自带的执行器靠 `abort`
+     * 或传进去的 `signal` 自己停下。停不停、怎么停仍归它；迟到的结果照旧进不了已结束的 Run。
+     */
+    const onRunAbort = (): void => { void abort.fire(); };
+    signal?.addEventListener("abort", onRunAbort, { once: true });
+    if (signal?.aborted === true) onRunAbort();
     const waitForInput = async <T>(work: Promise<T>): Promise<T> => {
       deadline.pause();
       try {
@@ -750,11 +771,14 @@ export function createToolInvoker(input: {
        */
       onAwaiting?.(waiting);
       deadline.pause();
+      let settled: Effect;
       try {
-        return await input.effects.whenSettled(waiting.ref, at, signal);
+        settled = await input.effects.whenSettled(waiting.ref, at, signal);
       } finally {
         deadline.resume();
       }
+      // 等人的那一段里树可能停了写：批了也不派——派出那一刻效果链自己的 `dispatchHold` 撤掉它。
+      return settled;
     };
 
     let body: ToolProduct = "";
@@ -776,7 +800,8 @@ export function createToolInvoker(input: {
           ...(origin === undefined ? {} : { origin }),
           ...(onAwaiting === undefined ? {} : { awaitApproval: waitForApproval }),
         };
-        body = await deadline.race(runOnce({ registration, args, gate, abort, waitForInput, afterDispatch, ...(request.callId === undefined ? {} : { callId: request.callId }) }));
+        body = await deadline.race(runOnce({ registration, args, gate, abort, waitForInput, afterDispatch, ...(request.callId === undefined ? {} : { callId: request.callId }),
+          ...(signal === undefined ? {} : { signal }) }));
       } else {
         let effect = await input.effects.prepare(proposalFor(args), now, restrict);
         if (effect.state === "awaiting-approval" && onAwaiting !== undefined) {
@@ -785,7 +810,8 @@ export function createToolInvoker(input: {
         await input.effects.dispatch(effect.ref, {
           recheck,
           run: async () => {
-            body = await deadline.race(runOnce({ registration, args, abort, waitForInput, afterDispatch, ...(effect.proposal.origin === undefined ? {} : { origin: effect.proposal.origin }), ...(request.callId === undefined ? {} : { callId: request.callId }) })); // 归属只作关联（leave-plan 的等待由此认得出哪一跑）
+            body = await deadline.race(runOnce({ registration, args, abort, waitForInput, afterDispatch, ...(effect.proposal.origin === undefined ? {} : { origin: effect.proposal.origin }), ...(request.callId === undefined ? {} : { callId: request.callId }),
+              ...(signal === undefined ? {} : { signal }) })); // 归属只作关联（leave-plan 的等待由此认得出哪一跑）
           },
         });
       }
@@ -809,6 +835,7 @@ export function createToolInvoker(input: {
       throw error;
     } finally {
       deadline.clear();
+      signal?.removeEventListener("abort", onRunAbort);
     }
     const observed = await finishObservation(registration, body);
     if (replayKey !== undefined) {
@@ -827,6 +854,15 @@ export function createToolInvoker(input: {
       // 和 `resolve` 同一条找法：目录里的先，闭集里的后；闭集里不可用的不算。
       const system = input.allowed.find((entry) => entry.name === name);
       return input.catalog.get(name) ?? (system?.available ? system.registration : undefined);
+    },
+
+    pausedFor(name: string): Error | undefined {
+      const system = input.allowed.find((entry) => entry.name === name);
+      const catalogued = input.catalog.get(name);
+      const registration = catalogued ?? (system?.available ? system.registration : undefined);
+      if (registration === undefined || registration.effectKind === "read") return undefined;
+      const pause = input.paused?.({ name: registration.name, kind: registration.effectKind, system: catalogued === undefined });
+      return pause === undefined ? undefined : createPrologueError("EFFECT_PAUSED_FOR_RECONCILE", pause);
     },
 
     async invokeAll({ requests, run, recheck, recheckInput, now }): Promise<readonly ToolObservation[]> {

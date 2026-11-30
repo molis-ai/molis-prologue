@@ -111,6 +111,17 @@ export interface Effect {
    * 只在挂了权限口时才有；随这一笔落盘，App 撤销这一条（`onRevoked`）时据此找到它。
    */
   readonly grantId?: string;
+  /**
+   * 这一笔是**人确认已经发生**才收成 `completed` 的（`person-confirmed-happened`），没有 Host 回执。审计据此分得清
+   * 「Host 说做成了」和「人说做成了」。`why` 是给出它的 App 带的话。
+   */
+  readonly confirmedBy?: EffectConfirmation;
+}
+
+/** 一笔结果未知的写由人确认已经发生。由给出它的 App 担保，SDK 不核是不是真人。 */
+export interface EffectConfirmation {
+  readonly by: "person";
+  readonly why?: string;
 }
 
 /**
@@ -266,6 +277,13 @@ export interface Held {
   readonly permission?: EffectPermission;
   /** 这一笔靠的 App 授权（见 `Effect.grantId`）。 */
   readonly grantId?: string;
+  /** 见 `Effect.confirmedBy`。 */
+  readonly confirmedBy?: EffectConfirmation;
+  /**
+   * 派出前被 `dispatchHold` 撤掉的（会话树停写）。人或 App 撤掉的那一笔同一指纹不复活；这一种不算人撤的，收口之后
+   * 同一件事再来是新的一笔。只在本进程里有意义（按指纹复用只在同一跑里），不落盘。
+   */
+  readonly heldBack?: true;
 }
 
 /** 收下一份提案：归属过 `freezeOrigin` 的判据（不合规就 `EFFECT_ORIGIN_INVALID`），空归属不留。 */
@@ -413,6 +431,12 @@ export function createEffectChain(input: {
   readonly reviewAvailable?: (ref: ExactRef<"resource">) => boolean | Promise<boolean>;
   /** App 的统一权限服务。不给就是原来的样子：长期批准记在这台 Runtime 里。 */
   readonly permissions?: PermissionWiring;
+  /**
+   * 派出前最后一道「现在不许派」：装配根给（一棵会话树里有结果未知的写时，那棵树里的改写都先停着）。回一句原因就是
+   * 现在不派——这一笔撤成 `cancelled`、Host 那边一行都不开、抛 `EFFECT_PAUSED_FOR_RECONCILE`。每一次派出（普通的、
+   * 主人自己派的、排队等租约之后的）都过这里。不给就是不停。
+   */
+  readonly dispatchHold?: (effect: Effect) => string | undefined;
 }): EffectChain {
   const remembered = new RememberedRules(input.rules, input.permissions);
   /**
@@ -529,6 +553,7 @@ export function createEffectChain(input: {
       pending: entry.pendingRef === undefined ? undefined : book.public.get(entry.pendingRef),
       preparedAtMs: entry.preparedAtMs,
       ...(grantId === undefined ? {} : { grantId }),
+      ...(entry.confirmedBy === undefined ? {} : { confirmedBy: entry.confirmedBy }),
     };
   };
 
@@ -543,6 +568,7 @@ export function createEffectChain(input: {
     preparedAtMs: entry.preparedAtMs,
     permission: entry.permission,
     grantId: entry.grantId,
+    confirmedBy: entry.confirmedBy,
   });
 
   const persist = createEffectPersistence({ store: input.store, snapshot, notifyFailure: (id, error) => book.notifyFailure(id, error) });
@@ -703,6 +729,7 @@ export function createEffectChain(input: {
   const pendingEffects = new PendingEffects({ held, book, persist, load, view, wake, rejectIfReviewUnavailable, remembered,
     noteGrant: bindGrant }, input.newId);
   const dispatching = new EffectDispatch({ load, view, held, enqueue, persist, assertScope,
+    holdReason: (id, entry) => input.dispatchHold?.(view(id, entry)),
     assertGranted: (entry) => {
       if (entry.grantId !== undefined && revoked.has(entry.grantId)) {
         throw createPrologueError("EFFECT_NOT_AUTHORIZED", "The App revoked the grant this effect relied on; nothing was executed.");
@@ -852,6 +879,7 @@ export function createEffectChain(input: {
         preparedAtMs: record.preparedAtMs,
         ...(record.permission === undefined ? {} : { permission: record.permission }),
         ...(record.grantId === undefined ? {} : { grantId: record.grantId }),
+        ...(record.confirmedBy === undefined ? {} : { confirmedBy: record.confirmedBy }),
       };
       // 已批未派的保持已批：重启不收回批准（那一跑结束或 App `cancel` 才收）。
       if (record.state === "dispatching" || record.state === "reconcile-required") {
@@ -971,8 +999,10 @@ export function createEffectChain(input: {
         const existing = byFingerprint.get(proposal.inputFingerprint);
         const cached = existing === undefined ? undefined : held.get(existing);
         // 按指纹复用只在同一会话、同一跑里；别处拿同一指纹来照常过门。此刻规则说拒就拒，旧批准不再算数。
+        // 会话树停写时在派出前被撤的那一笔不复用：收口之后同一件事再来，是新的一笔。人或 App 撤掉的照旧不复活。
         const reusable = existing !== undefined && cached !== undefined
-          && cached.proposal.origin?.session === isolated.origin?.session && cached.proposal.origin?.run === isolated.origin?.run;
+          && cached.proposal.origin?.session === isolated.origin?.session && cached.proposal.origin?.run === isolated.origin?.run
+          && cached.heldBack !== true;
         // 身份与根在准备那一刻定下：复用的那一笔用它自己落下的那一份，新的一笔现查。
         const permission = reusable ? cached.permission : located(isolated);
         const decision = resolvePreparedDecision(decide(proposal, permission), effectiveSaid);

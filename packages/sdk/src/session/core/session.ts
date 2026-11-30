@@ -32,6 +32,7 @@ import {
   carriedOpening,
   inputBookCommit,
   settleRunInputs,
+  stillQueued,
   takeQueued,
   type InputQueueLimits,
   type SessionInputs,
@@ -158,10 +159,11 @@ export interface Session extends SessionInputs {
   /** 临时 Session 不落盘，**不承诺跨进程**。 */
   readonly ephemeral: boolean;
   /**
-   * 开一跑。`options.carry` 是装配根用的：把会话排队里的这几条带进这一跑——再核一次它们都还排着，
-   * 开始记录与「已带走」同一笔提交；有一条已经不在了，整次 `STORAGE_CONFLICT`，什么都没派出去。
+   * 开一跑。`options.carry` 是装配根用的：把会话排队里的这几条带进这一跑——在写链里只带走此刻**还排着**的那几条，
+   * 开始记录与「已带走」同一笔提交；已经撤回或被别的一跑带走的那几条不带、也不让这一次起不来。真正带走了哪几条，
+   * 在 Run 起来之前经 `options.onCarried` 交回（驱动器开跑前就知道），调用方照它定这一跑发给模型的内容。
    */
-  startRun(input: StartRunInput, drive?: RunDriver, options?: { readonly carry?: readonly string[]; readonly injections?: readonly string[]; readonly allowQueuedOpening?: true; readonly assertBeforeAccept?: () => void }): Promise<Run>;
+  startRun(input: StartRunInput, drive?: RunDriver, options?: { readonly carry?: readonly string[]; readonly onCarried?: (taken: readonly string[]) => void; readonly injections?: readonly string[]; readonly allowQueuedOpening?: true; readonly assertBeforeAccept?: () => void }): Promise<Run>;
   /**
    * 已终态的 Run 按精确引用回放。**Provider 调用次数为零**——
    * 回放读的是事件账，不是再打一次模型。
@@ -692,9 +694,10 @@ function makeSession(
           // 启动及检查点共用 Host 时刻。
           const startedAtMs = (await deps.host.readClock()).wallTimeMs;
           const runRef = mintRef("run", deps.newId());
-          // 在写链中确认点名的输入都仍排着，实际接受前不消费。
-          const carryIds = options?.carry ?? [];
-          const inputs = carryIds.length > 0 ? await queued.readInputs() : undefined;
+          // 在写链中只取点名里此刻仍排着的那几条（撤回、已被别处带走的不带），实际接受前不消费。
+          const named = options?.carry ?? [];
+          const inputs = named.length > 0 ? await queued.readInputs() : undefined;
+          const carryIds = inputs === undefined ? [] : stillQueued(inputs.records, named);
           const took = inputs === undefined ? undefined : takeQueued(inputs.records, carryIds, runRef.id, startedAtMs, queued.inputLimits);
           const opening = [
             ...openingEvents(withInjections.messages, startedAtMs, carried),
@@ -727,8 +730,9 @@ function makeSession(
           } else if (carried.length > 0 || took !== undefined) {
             /*
              * **开始记录落下之后再带走**，带走时再核一次都还在：注入在会话记录里、排着的输入在输入记录里，
-             * 两样同一批提交。另一跑先带走了（或刚被撤回）就是 `STORAGE_CONFLICT`，撤掉这一跑的开始记录，
-             * 什么都没派出去。崩在开始记录与带走之间：盘上是一跑未结束的、输入仍排着；收口时它们留在队列里。
+             * 两样同一批提交。排着的输入在上面已按此刻的队列挑过（撤回、已被别处带走的不带），撤回也走这条写链，
+             * 两次之间变不了；注入被另一跑先带走了就是 `STORAGE_CONFLICT`，撤掉这一跑的开始记录，什么都没派出去。
+             * 崩在开始记录与带走之间：盘上是一跑未结束的、输入仍排着；收口时它们留在队列里。
              */
             try {
               const consume = carried.length > 0 ? await injectionConsumption({ store: deps.store, session: seed.id, secureBody: secureBodyFor(seed.id), carried }) : undefined;
@@ -753,6 +757,7 @@ function makeSession(
           }
           runCount += 1;
           startedRunIds.add(runRef.id);
+          if (inputs !== undefined) options?.onCarried?.(carryIds);
           const run = startRun({
             startedAtMs,
             host: deps.host,

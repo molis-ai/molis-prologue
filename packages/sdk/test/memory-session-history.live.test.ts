@@ -133,14 +133,17 @@ it.each(["system", "assistant"] as const)("a standalone %s-only opening keeps it
   } finally { await f.close(); }
 }, 30_000);
 
-it("a custom loop still receives the packed recipe while the Session records only original caller messages", async () => {
+it("a custom loop with memory on receives the packed recipe while the Session records only original caller messages", async () => {
   let recipe: readonly ModelMessage[] | undefined;
-  const f = await fixture(async loop => { recipe = loop.recipe.start.messages; loop.run.emit({ type: "completed" }); });
+  let opening: unknown;
+  const f = await fixture(async loop => { recipe = loop.recipe.start.messages; opening = loop.recipe.opening; loop.run.emit({ type: "completed" }); });
   try {
+    const entry = await f.runtime.memory.write({ ...OWNER, text: MEMORY, origin: "custom loop source" });
     const session = await f.runtime.sessions.create();
-    // Memory deliberately requires the built-in loop; the automatically packed persona proves this separate recipe contract.
-    const result = await terminal((await f.start(session, [{ role: "user", text: FIRST }], { recall: false })).run);
+    // A replaced agent-loop may carry memory (OM-C02): the pinned entry reaches the loop as wrapped context data.
+    const result = await terminal((await f.start(session, [{ role: "user", text: FIRST }], { pinned: [entry.ref] })).run);
     expect(result.terminal.type, JSON.stringify(result.terminal)).toBe("completed"); expect(f.requests).toHaveLength(0);
+    expect(JSON.stringify([recipe, opening])).toContain(MEMORY);
     expect(JSON.stringify(recipe)).toContain("Use the provided context"); expect(JSON.stringify(recipe)).toContain(FIRST);
     expect(recipe!.length).toBeGreaterThan(1);
     expect(result.events.filter(event => event.type === "prompt").map(event => event.text)).toEqual([FIRST]);

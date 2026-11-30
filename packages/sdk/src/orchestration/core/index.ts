@@ -188,7 +188,7 @@ export { SubagentPlacement, finishedStep, passSteps } from "./subagent-placement
 export { createWaitRetention, inspectSessionWaits, type SessionWaitPage } from "./wait-retention.js";
 
 export { subagentReportKey } from "./subagent-report.js";
-export { subagentSessionDescendants, sameSubagentTree, assertSubagentAuthority, requireSubagentTarget, type SubagentAuthority, type SubagentTarget, type SubagentUserMessage, type SubagentInputReceipt } from "./subagent-input.js";
+export { subagentSessionDescendants, subagentTreeRoot, sameSubagentTree, assertSubagentAuthority, requireSubagentTarget, type SubagentAuthority, type SubagentTarget, type SubagentUserMessage, type SubagentInputReceipt } from "./subagent-input.js";
 export * from "./continuations.js";
 export * from "./run-collaboration.js";
 export * from "./attempt-recovery.js";

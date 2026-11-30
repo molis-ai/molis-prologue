@@ -25,7 +25,7 @@ import {
   type McpConnection,
   type McpResourcePort,
 } from "../../mcp/core/index.js";
-import { createHookBus, unavailableHookBus, type HookBus } from "../../hooks/core/index.js";
+import { createHookBus, unavailableHookBus, type DetachedHookTrouble, type HookBus } from "../../hooks/core/index.js";
 import { createUsageLedger } from "../../model/core/index.js";
 import { readAllBytes } from "../../resource/core/index.js";
 import { redactAuditEntry, type AuditEntry, type AuditExporter } from "../../observability/core/index.js";
@@ -115,6 +115,29 @@ export function assembleAudit(
 }
 
 /**
+ * 后台钩子没好好收场时记进审计（只有 id、触发点和结果码），业务结果不变。App 自带的总线自己管这件事。
+ *
+ * **按（钩子、触发点、结果）抽样**：一条每次工具调用都挂的钩子不该把失败记录撑到无限长。第 1、2、4、8……次各记一条
+ * （新的 `seq`，`count` 是到这一次为止的次数），其余只计数——N 次失败只留下约 log₂N 条。
+ */
+function detachedHookTrouble(
+  ledgerFailures: AuditEntry[],
+  recordAudit: (entry: AuditEntry) => void,
+): (trouble: DetachedHookTrouble) => void {
+  const counts = new Map<string, number>();
+  return ({ id, event, outcome, code }) => {
+    const key = JSON.stringify([id, event, outcome]);
+    const count = (counts.get(key) ?? 0) + 1;
+    counts.set(key, count);
+    if ((count & (count - 1)) !== 0) return;
+    const entry: AuditEntry = { seq: ledgerFailures.length + 1, kind: "hook-detached-failed",
+      detail: `background hook "${id}" on ${event}: ${outcome}`, count, ...(code === undefined ? {} : { code }) };
+    ledgerFailures.push(entry);
+    recordAudit(entry);
+  };
+}
+
+/**
  * 钩子总线和 MCP 的登记表与会话口。
  *
  * 钩子**一条总线，接在工具那道门上**，关掉那一槽时不回落到内置——给一条封住的总线。
@@ -125,6 +148,8 @@ export function assembleHooksAndMcp(
     RuntimeScope,
     | "assembly"
     | "input"
+    | "ledgerFailures"
+    | "recordAudit"
   >,
 ): Pick<
   RuntimeScope,
@@ -140,7 +165,7 @@ export function assembleHooksAndMcp(
   | "mcpResourcePort"
   | "callMcpTool"
 > {
-  const { input, assembly } = scope;
+  const { input, assembly, ledgerFailures, recordAudit } = scope;
 
   /**
    * 钩子总线。**一条总线，接在工具那道门上**——不另开一条写文件的链。
@@ -154,7 +179,7 @@ export function assembleHooksAndMcp(
    */
   const hooks =
     assembly.slots["hook-transport"].state === "ready"
-      ? (slotImpl<HookBus>(assembly, input.slots, "hook-transport") ?? createHookBus())
+      ? (slotImpl<HookBus>(assembly, input.slots, "hook-transport") ?? createHookBus({ onDetachedTrouble: detachedHookTrouble(ledgerFailures, recordAudit) }))
       : unavailableHookBus(assembly.slots["hook-transport"].state);
   const skills = createSkillRegistry();
   const mcpLifecycle = createMcpLifecycle();

@@ -40,7 +40,7 @@ export function admitAgentStart(
     | "systemTools"
     | "sessionPacks"
     | "sessionDynamicTools"
-    | "subagentRegistry"
+    | "effectTreePause"
     | "recoveringSessions"
     | "boards"
   >,
@@ -67,7 +67,7 @@ export function admitAgentStart(
 > {
   const {
     assembled, assembly, cells, effects, workspace, tools, systemTools, sessionPacks, sessionDynamicTools,
-    subagentRegistry, recoveringSessions, boards,
+    recoveringSessions, boards, effectTreePause,
   } = scope;
   const { startInput } = launch;
   const {
@@ -115,7 +115,7 @@ export function admitAgentStart(
       "This session's side-effect ledger could not be recovered; reconcile before continuing.",
     );
   }
-  if (subagentRegistry.requiresReconciliation(session.ref.id)) {
+  if (effectTreePause.unknownBelow(session.ref.id).length > 0) {
     throw createPrologueError(
       "EFFECT_RECONCILE_REQUIRED",
       "This session has an unsettled side effect; reconcile it before starting another agent run.",

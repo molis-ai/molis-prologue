@@ -20,6 +20,7 @@ import type { AfterWriteCheckAbout } from "../../agent/core/index.js";
 import { awaitingEventsTo, packToMessages, type AgentControl, type InnerCallScope } from "../../agent/core/index.js";
 import { type ToolInvoker, type ToolRunner, FIND_TOOLS_MAX, findDeferredTools, runCodeScript } from "../../tool/core/index.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
+import { readSessionState } from "../../session/core/index.js";
 
 /**
  * **接线二：这一轮谁来跑工具。**
@@ -55,6 +56,8 @@ export function wireToolRunner(
     | "characters"
     | "sessionDeps"
     | "sharedSystemToolDeps"
+    | "store"
+    | "sessionLifecycle"
     | "ledgerFailures"
   >,
   launch: Pick<
@@ -99,6 +102,8 @@ export function wireToolRunner(
     evidence, todo, invoker, dispatchChild,
   } = launch;
   const dynamicByName = new Map(dynamicTools.map((one) => [one.registration.name, one]));
+  /** Children's final reports this run already replayed, by terminal attempt (`run@revision`). Lives as long as the run. */
+  const finalReports = new Map<string, string>();
   /** This session's lineage: the sessions above it (`lineageOf`) and the subagents below it. */
   const sameLineage = (id: string): ReadonlySet<string> =>
     new Set([...lineageOf(id), ...subagentSessionDescendants(id, subagentRegistry.list())]);
@@ -280,7 +285,7 @@ export function wireToolRunner(
       }),
       // 自节奏休眠落到这一跑的控制面；上限和形状在那儿核。
       sleep: (ms) => control.sleep(ms),
-      inputsRead: { session: session.ref.id, has: (steerId) => control.hasRead(steerId) },
+      inputsRead: { session: session.ref.id, has: (steerId) => control.hasRead(steerId) && !runCells.carryDropped.has(steerId) },
       findTools: (query) => {
         const { all, split } = splitSpecs();
         if (split.deferred.length === 0) {
@@ -307,17 +312,24 @@ export function wireToolRunner(
             parent: { session: session.ref, run: mintRef("run", runCells.currentRunId) } });
           const child = found.settled[0]?.handle;
           if (!child) throw createPrologueError("TOOL_ARGUMENTS_INVALID", "The child has no confirmed terminal report yet.");
-          const childSession = await scope.runtime.sessions.open(child.session);
-          const terminal = childSession && (await childSession.terminalRuns()).find(run => run.id === child.run.id && run.revision === child.run.revision);
-          if (!childSession || !terminal) throw createPrologueError("TOOL_UNAVAILABLE", "The original terminal child record is unavailable.");
-          // Only the final assistant segment is a report: prior conversation,
-          // thought and tool output do not become parent context through this port.
-          let report = "";
-          for (const event of await childSession.replay(terminal)) {
-            if (event.type === "tool-call") report = "";
-            else if (event.type === "text-delta") report += event.text;
+          // A terminal attempt never changes: replay it once per parent run, later pages read the held text (OM-C09).
+          const attempt = `${child.run.id}@${child.run.revision}`;
+          let report = finalReports.get(attempt);
+          if (report === undefined) {
+            const childSession = await scope.runtime.sessions.open(child.session);
+            const terminal = childSession && (await childSession.terminalRuns()).find(run => run.id === child.run.id && run.revision === child.run.revision);
+            if (!childSession || !terminal) throw createPrologueError("TOOL_UNAVAILABLE", "The original terminal child record is unavailable.");
+            // Only the final assistant segment is a report: prior conversation,
+            // thought and tool output do not become parent context through this port.
+            report = "";
+            for (const event of await childSession.replay(terminal)) {
+              if (event.type === "tool-call") report = "";
+              else if (event.type === "text-delta") report += event.text;
+            }
+            finalReports.set(attempt, report);
           }
-          if (offset > report.length) throw createPrologueError("TOOL_ARGUMENTS_INVALID", "Report offset is beyond the terminal result.");
+          // Reading past the end is the end of the report, not a mistake.
+          if (offset >= report.length) return { text: "", offset, total: report.length, nextOffset: null, state: child.state };
           const end = Math.min(report.length, offset + Math.max(1, config.orchestration.maxReportSummaryChars));
           return { text: report.slice(offset, end), offset, total: report.length, nextOffset: end < report.length ? end : null, state: child.state };
         },
@@ -380,6 +392,15 @@ export function wireToolRunner(
               ) ??
               sessionControlSurface({
                 knownSessions,
+                // 模型给的引用可能根本不是一个合法键：认不出来就是收不到，不把存储的报错递给模型。
+                recipientPresent: async (id) => {
+                  try {
+                    const state = scope.sessionLifecycle.ephemeral(id) ?? await readSessionState(scope.store, mintRef("session", id));
+                    return state !== undefined && state !== "purged";
+                  } catch {
+                    return false;
+                  }
+                },
                 sessionDeps,
                 runtime: scope.runtime,
                 delivery,

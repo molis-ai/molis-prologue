@@ -331,6 +331,7 @@ export type {
   ApprovalTier,
   DecisionVia,
   Effect,
+  EffectConfirmation,
   DispatchAuthority,
   EffectChain,
   EffectKind,
@@ -580,7 +581,9 @@ export {
 export type { Fixture, ReplayOutcome, TerminalClass } from "./observability/api/index.js";
 export { createHookBus } from "./hooks/api/index.js";
 export type {
+  DetachedHookTrouble,
   HookBus,
+  HookBusOptions,
   HookContext,
   HookEvent,
   HookHandler,
