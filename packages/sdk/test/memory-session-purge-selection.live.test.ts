@@ -25,9 +25,9 @@ async function ready(options: { authorize?: (request: MemoryAuthorizationRequest
 }
 const value = (text: string) => ({ ...CHARACTER, text, origin: "person" });
 async function selection(runtime: Runtime) { const session = await runtime.sessions.create(); return { session, selected: { kind: "session", sessionRef: session.ref, operationId: "parent-original" } as const }; }
-async function preview(view: ReturnType<Runtime["bindMemory"]>, selected: MemorySessionPurgeSelection, kind: "memory" | "memory-candidate") {
+async function preview(view: ReturnType<Runtime["bindMemory"]>, selected: MemorySessionPurgeSelection) {
   const items: MemoryPurgePreviewItem[] = []; let cursor: string | undefined;
-  do { const page = await view.previewPurge({ kind, selection: selected, limit: 1, ...(cursor ? { cursor } : {}) }); expect(page.outcome).toBe("completed"); items.push(...page.items); cursor = page.cursor; } while (cursor);
+  do { const page = await view.previewPurge({ selection: selected, limit: 1, ...(cursor ? { cursor } : {}) }); expect(page.outcome).toBe("completed"); items.push(...page.items); cursor = page.cursor; } while (cursor);
   return items;
 }
 
@@ -45,13 +45,14 @@ describe("exact Session purge selection", () => {
 
   it.each(["memory", "memory-candidate", "tombstone"] as const)("finds a historical %s with a noncanonical binding by its Session id, without rewriting it", async kind => {
     const f = await ready(), { selected } = await selection(f.runtime);
-    const key = { kind: kind === "memory-candidate" ? "memory-candidates" : "memories", id: "owner.character-historic.hash.owner.legacy.v1" };
+    const key = { kind: "memories", id: "owner.character-historic.hash.owner.legacy.v1" };
     const bad = { sessionRef: { kind: "session", id: selected.sessionRef.id } };
     const row = { id: "legacy", ...value("Private legacy"), tags: [], version: 1, createdAtMs: 1,
-      ...(kind === "memory-candidate" ? { state: "pending", meta: bad } : kind === "tombstone" ? { tombstoned: true, deletedIdentity: bad } : { tombstoned: false, meta: bad }) };
-    await f.runtime.store.commit({ ...key, expectedVersion: 0, metadata: { scope: "owner.character-historic.hash.owner", rowId: "legacy", version: 1, state: "active", shape: 1 }, secureBody: new TextEncoder().encode(JSON.stringify(row)) });
+      status: kind === "memory-candidate" ? "candidate" : "active",
+      ...(kind === "tombstone" ? { tombstoned: true, deletedIdentity: bad } : { tombstoned: false, meta: bad }) };
+    await f.runtime.store.commit({ ...key, expectedVersion: 0, metadata: { scope: "owner.character-historic.hash.owner", rowId: "legacy", version: 1, state: "active", shape: 2 }, secureBody: new TextEncoder().encode(JSON.stringify(row)) });
     const before = await f.runtime.store.get(key), body = await f.runtime.store.readSecure(key);
-    const page = await f.view.previewPurge({ kind: kind === "memory-candidate" ? kind : "memory", selection: selected });
+    const page = await f.view.previewPurge({ selection: selected });
     // Reads are tolerant (the Host store owns the bytes): the binding is matched by its Session id.
     expect(page).toMatchObject({ outcome: "completed", issues: [] });
     expect(page.items.map(item => item.ref.id)).toEqual(["legacy"]);
@@ -68,15 +69,15 @@ describe("exact Session purge selection", () => {
     const survivor = await f.runtime.memory.write({ ...value("Keep evidence only"), meta: { evidence: [{ kind: "session", ref: session.ref.id }] } });
     const sourceOnly = await f.runtime.memoryCandidates.propose({ ...value("Keep source only"), sources: [{ eventId: session.ref.id, version: "1" }] }, { expectedVersion: 0, operationId: "source-only" });
     await session.purge(await session.previewPurge()); maintenance = true;
-    const items = [...await preview(f.view, selected, "memory"), ...await preview(f.view, selected, "memory-candidate")];
+    const items = await preview(f.view, selected);
     expect(items.map(item => item.ref.id).sort()).toEqual([formal.ref.id, candidate.ref.id].sort());
     expect(JSON.stringify(items)).not.toMatch(/Private|text|origin/);
     const plan = new Map(items.map(item => [item.ref.id, item]));
     for (const item of items) {
       const options = { identity: item.identity, expectedVersion: item.expectedVersion, operationId: `child-${item.ref.id}`, selection: selected };
-      if (item.kind === "memory") await f.view.memory.purge(item.ref, options); else await f.view.candidates.purge(item.ref, options);
+      await f.view.memory.purge(item.ref, options);
     }
-    expect(await preview(f.view, selected, "memory")).toEqual([]); expect(await preview(f.view, selected, "memory-candidate")).toEqual([]);
+    expect(await preview(f.view, selected)).toEqual([]);
     await f.runtime.shutdown();
     // The App answers a Session deletion from its own decision: the original parent, a planned original at its identity.
     const reopened = await ready({ authorize: request => request.purgeSelection === undefined || (() => {
@@ -86,15 +87,13 @@ describe("exact Session purge selection", () => {
     })() }, f.root);
     for (const item of items) {
       const options = { identity: item.identity, expectedVersion: item.expectedVersion, operationId: `child-${item.ref.id}`, selection: selected };
-      if (item.kind === "memory") await reopened.view.memory.purge(item.ref, options); else await reopened.view.candidates.purge(item.ref, options);
+      await reopened.view.memory.purge(item.ref, options);
       // Already deleted: any later child of the same parent is idempotent.
-      if (item.kind === "memory") await expect(reopened.view.memory.purge(item.ref, { ...options, operationId: "another" })).resolves.toBeUndefined();
-      else await expect(reopened.view.candidates.purge(item.ref, { ...options, expectedVersion: 2 })).resolves.toBeUndefined();
+      await expect(reopened.view.memory.purge(item.ref, { ...options, operationId: "another" })).resolves.toBeUndefined();
       const otherParent = { ...options, selection: { ...selected, operationId: "another-parent" } };
-      if (item.kind === "memory") await expect(reopened.view.memory.purge(item.ref, otherParent)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
-      else await expect(reopened.view.candidates.purge(item.ref, otherParent)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+      await expect(reopened.view.memory.purge(item.ref, otherParent)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
     }
-    await reopened.runtime.memory.hydrate([CHARACTER]); await reopened.runtime.memoryCandidates.hydrate([CHARACTER]);
+    await reopened.runtime.memory.hydrate([CHARACTER]); await reopened.runtime.memory.hydrate([CHARACTER]);
     expect((await reopened.runtime.memory.get(survivor.ref))?.text).toBe("Keep evidence only");
     expect((await reopened.runtime.memoryCandidates.get(sourceOnly.ref))?.text).toBe("Keep source only");
   });
@@ -111,31 +110,30 @@ describe("exact Session purge selection", () => {
       return page;
     };
     const abort = new AbortController(); armed = true;
-    await expect(f.view.previewPurge({ kind: "memory-candidate", selection: selected, signal: abort.signal })).rejects.toMatchObject({ code: mode.endsWith("cancel") ? "CANCELLED" : "MEMORY_SCOPE_DENIED" });
+    await expect(f.view.previewPurge({ selection: selected, signal: abort.signal })).rejects.toMatchObject({ code: mode.endsWith("cancel") ? "CANCELLED" : "MEMORY_SCOPE_DENIED" });
     expect(calls).toBe(2);
   });
 
   it("binds continuations to full decisions and rejects mixed scope/selection", async () => {
     const f = await ready(), { selected } = await selection(f.runtime);
     await f.runtime.memory.write(value("One")); await f.runtime.memory.write(value("Two"));
-    const first = await f.view.previewPurge({ kind: "memory", selection: selected, limit: 1 }); expect(first.cursor).toBeDefined();
-    await expect(f.view.previewPurge({ kind: "memory", selection: { ...selected, operationId: "other" }, cursor: first.cursor! })).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
-    await expect(f.view.previewPurge({ kind: "memory", selection: selected, ...CHARACTER } as never)).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+    const first = await f.view.previewPurge({ selection: selected, limit: 1 }); expect(first.cursor).toBeDefined();
+    await expect(f.view.previewPurge({ selection: { ...selected, operationId: "other" }, cursor: first.cursor! })).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+    await expect(f.view.previewPurge({ selection: selected, ...CHARACTER } as never)).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
   });
 
   it("deletes a legacy canonical binding even when no Session or App Index exists; a cleared one is already-absent, nothing at the identity is not-found", async () => {
     const f = await ready(), sessionRef = { kind: "session" as const, id: "missing-session", revision: 1 };
     const selected = { kind: "session" as const, sessionRef, operationId: "original-delete" };
-    const row = { id: "legacy", ...CHARACTER, text: "Private legacy", origin: "person", tags: [], version: 4, tombstoned: false, meta: { kind: "convention", sessionRef }, createdAtMs: 1, updatedAtMs: 2 };
+    const row = { id: "legacy", ...CHARACTER, text: "Private legacy", origin: "person", tags: [], version: 4, status: "active", tombstoned: false, meta: { kind: "convention", sessionRef }, createdAtMs: 1, updatedAtMs: 2 };
     await f.runtime.store.commit({ kind: "memories", id: "owner.character-historic.hash.owner.legacy.v1", expectedVersion: 0,
-      metadata: { scope: "owner.character-historic.hash.owner", rowId: "legacy", version: 1, state: "active", shape: 1 }, secureBody: new TextEncoder().encode(JSON.stringify(row)) });
-    const items = await preview(f.view, selected, "memory"); expect(items).toHaveLength(1); expect(items[0]?.expectedVersion).toBe(4);
+      metadata: { scope: "owner.character-historic.hash.owner", rowId: "legacy", version: 1, state: "active", shape: 2 }, secureBody: new TextEncoder().encode(JSON.stringify(row)) });
+    const items = await preview(f.view, selected); expect(items).toHaveLength(1); expect(items[0]?.expectedVersion).toBe(4);
     const ref = { kind: "memory" as const, id: "legacy", revision: 1 }, options = { identity: CHARACTER, selection: selected, expectedVersion: 4, operationId: "child" };
     await expect(f.view.memory.purge(ref, { ...options, expectedVersion: 3 })).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
     await f.view.memory.purge(ref, options);
     await expect(f.view.memory.purge(ref, options)).resolves.toBeUndefined();
     await expect(f.view.memory.purge({ ...ref, id: "missing" }, options)).rejects.toMatchObject({ code: "STORAGE_NOT_FOUND" });
-    await expect(f.view.candidates.purge({ kind: "memory-candidate", id: "missing", revision: 1 }, options)).rejects.toMatchObject({ code: "STORAGE_NOT_FOUND" });
     await expect(f.view.memory.purge(ref, { selection: selected, expectedVersion: 4, operationId: "child" })).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
   });
 
@@ -143,17 +141,17 @@ describe("exact Session purge selection", () => {
     const f = await ready(), { selected } = await selection(f.runtime);
     const key = { kind: "memories", id: "owner.character-historic.hash.owner.broken.v1" };
     const row = { id: "broken", ...(damage === "address" ? PROJECT : CHARACTER), text: "Private corrupted", origin: "person", tags: [], version: 1,
-      tombstoned: false, meta: { kind: "convention", sessionRef: selected.sessionRef }, createdAtMs: 1, updatedAtMs: 1 };
+      status: "active", tombstoned: false, meta: { kind: "convention", sessionRef: selected.sessionRef }, createdAtMs: 1, updatedAtMs: 1 };
     await f.runtime.store.commit({ ...key, expectedVersion: 0, metadata: { scope: damage === "header" ? "owner.project-other" : "owner.character-historic.hash.owner",
-      rowId: "broken", version: 1, state: "active", shape: damage === "shape" ? 999 : 1 }, secureBody: new TextEncoder().encode(JSON.stringify(row)) });
-    const page = await f.view.previewPurge({ kind: "memory", selection: selected }); expect(page.outcome).toBe("partial"); expect(page.items).toEqual([]);
+      rowId: "broken", version: 1, state: "active", shape: damage === "shape" ? 999 : 2 }, secureBody: new TextEncoder().encode(JSON.stringify(row)) });
+    const page = await f.view.previewPurge({ selection: selected }); expect(page.outcome).toBe("partial"); expect(page.items).toEqual([]);
     expect(JSON.stringify(page)).not.toContain("Private corrupted");
   });
 
   it("rechecks a changed canonical binding instead of accepting the old preview tuple", async () => {
     const f = await ready(), { session, selected } = await selection(f.runtime), bound = f.runtime.bindMemory({ ...context, sessionRef: session.ref });
     const entry = await bound.memory.write({ ...value("Original binding"), meta: { sessionRef: session.ref } });
-    expect((await preview(f.view, selected, "memory"))[0]?.ref).toEqual(entry.ref);
+    expect((await preview(f.view, selected))[0]?.ref).toEqual(entry.ref);
     await bound.memory.setMeta(entry.ref, { kind: "convention", classification: { scenes: ["coding"], lifecycle: "long-term" } }, { expectedVersion: 1, operationId: "unbind" });
     await expect(f.view.memory.purge(entry.ref, { identity: CHARACTER, selection: selected, expectedVersion: 1, operationId: "original-child" })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
     expect((await f.runtime.memory.get(entry.ref))?.text).toBe("Original binding");
@@ -182,23 +180,6 @@ describe("exact Session purge selection", () => {
     expect(await bound.memory.get(entry.ref)).toMatchObject({ version: action === "version" ? 2 : 1, text: action === "version" ? "Successor survives" : "Retain original" });
   });
 
-  it("purges a candidate whose acceptance was left unfinished", async () => {
-    const f = await ready(), { session, selected } = await selection(f.runtime), bound = f.runtime.bindMemory({ ...context, sessionRef: session.ref });
-    const candidate = await bound.candidates.propose({ ...value("Pending decision"), meta: { sessionRef: session.ref } }, { expectedVersion: 0, operationId: "propose" });
-    const commit = f.host.storage.commit.bind(f.host.storage);
-    f.host.storage.commit = async request => {
-      if (request.kind.endsWith("~memory-candidates") && request.expectedVersion >= 2) throw new Error("interrupted candidate completion");
-      return commit(request);
-    };
-    await expect(bound.candidates.accept(candidate.ref, { expectedVersion: 1, operationId: "accept" })).rejects.toThrow("interrupted candidate completion");
-    f.host.storage.commit = commit;
-    const page = await f.view.previewPurge({ kind: "memory-candidate", selection: selected });
-    expect(page).toMatchObject({ outcome: "completed", items: [{ ref: candidate.ref }], issues: [] });
-    // A half-made decision no longer blocks deletion of its candidate.
-    await expect(f.view.candidates.purge(candidate.ref, { selection: selected, identity: CHARACTER, expectedVersion: 1, operationId: "child" })).resolves.toBeUndefined();
-  });
-
-
   it.each(["memory", "memory-candidate"] as const)("rechecks current after the actual %s removal await and preserves retry proof", async kind => {
     const f = await ready();
     const { session, selected } = await selection(f.runtime), bound = f.runtime.bindMemory({ ...context, sessionRef: session.ref });
@@ -207,10 +188,10 @@ describe("exact Session purge selection", () => {
     const remove = f.host.storage.remove.bind(f.host.storage); let removals = 0;
     f.host.storage.remove = async request => { const result = await remove(request); removals++; f.revoke(); return result; };
     const options = { identity: CHARACTER, selection: selected, expectedVersion: 1, operationId: "original-child" };
-    const purge = () => entry.ref.kind === "memory" ? f.view.memory.purge(entry.ref, options) : f.view.candidates.purge(entry.ref, options);
+    const purge = () => f.view.memory.purge(entry.ref, options);
     await expect(purge()).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" }); expect(removals).toBe(1);
     f.restore(); f.host.storage.remove = remove;
-    expect(await preview(f.view, selected, kind)).toEqual([]);
+    expect(await preview(f.view, selected)).toEqual([]);
     await purge(); expect(removals).toBe(1);
   });
 

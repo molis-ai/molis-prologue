@@ -1,7 +1,7 @@
 import { createPrologueError,fingerprintText,validateExactRef,type ExactRef } from "../../kernel/core/index.js";
 import { memoryAccessTarget,type MemoryAccess,type MemoryAccessTarget } from "./access.js";
 import {
-type MemoryEntry,
+type MemoryRecord,
 type MemoryHistory,
 type MemoryScope,checkMemoryCancellation,freezeMemoryValue,historyFromHeld
 } from "./memory-record.js";
@@ -10,6 +10,9 @@ import type { MemoryContextItem,MemoryHistoryOptions,MemoryListScopesInput,Memor
 import { memoryDataFields, snapshotMemoryContent } from "./content.js";
 import type { MemoryReadMode } from "./policy.js";
 import { MemoryRecall, type MemoryContextSelection } from "./memory-recall.js";
+
+/** Memory reads serve approved records only (active or disabled); candidates are read through the candidate view. */
+export const isFormal = (entry: MemoryRecord): boolean => !entry.tombstoned && entry.status !== "candidate";
 
 /** Internal snapshot of an already authorized canonical read; never supplied by the App. */
 export interface MemoryReadSnapshot {
@@ -38,28 +41,28 @@ function parseHistoryReadOptions(
 export class MemoryReads {
   constructor(private readonly records: MemoryRecords, private readonly access: MemoryAccess) {}
 
-  private request(entry: MemoryEntry, readMode: MemoryReadMode, action: "read" | "manage-read" = this.access.readAction) {
+  private request(entry: MemoryRecord, readMode: MemoryReadMode, action: "read" | "manage-read" = this.access.readAction) {
     return { action, target: memoryAccessTarget(entry), readMode };
   }
 
   /** Each known entry once from storage; removed or never-observed ones are skipped. */
-  private async current(refs: readonly ExactRef<"memory">[]): Promise<MemoryEntry[]> {
-    const entries: MemoryEntry[] = [];
+  private async current(refs: readonly ExactRef<"memory">[]): Promise<MemoryRecord[]> {
+    const entries: MemoryRecord[] = [];
     for (const ref of new Map(refs.map((one) => [one.id, one])).values()) {
       const found = await this.records.reread(ref);
-      if (found !== undefined && !found.entry.tombstoned) entries.push(found.entry);
+      if (found !== undefined && isFormal(found.entry)) entries.push(found.entry);
     }
     return entries;
   }
 
-  async get(ref: ExactRef<"memory">, options: MemoryReadOptions = {}): Promise<MemoryEntry | undefined> {
+  async get(ref: ExactRef<"memory">, options: MemoryReadOptions = {}): Promise<MemoryRecord | undefined> {
     this.access.assertAvailable();
     const [entry] = await this.current([ref]);
     if (entry === undefined) return undefined;
     await this.access.check(this.request(entry, options.readMode ?? "task"));
     // Fence on this owner's canonical cache (no second storage read): never return a body changed or removed meanwhile.
     const current = this.records.held.get(ref.id)?.entry;
-    if (current === undefined || current.tombstoned) return undefined;
+    if (current === undefined || !isFormal(current)) return undefined;
     if (current.version !== entry.version) throw createPrologueError("STORAGE_CONFLICT", "That memory changed while its read was authorized.");
     return entry;
   }
@@ -71,7 +74,7 @@ export class MemoryReads {
     const found = parsed.fixed.scope !== undefined && parsed.fixed.owner !== undefined
       ? (await this.records.readScoped(parsed.ref, { scope: parsed.fixed.scope, owner: parsed.fixed.owner }, parsed.fixed.signal === undefined ? {} : { signal: parsed.fixed.signal })).held
       : await this.records.reread(parsed.ref);
-    if (found === undefined || found.entry.tombstoned) return undefined;
+    if (found === undefined || !isFormal(found.entry)) return undefined;
     await this.access.check({ action: "manage-read", target: memoryAccessTarget(found.entry) });
     return historyFromHeld(found);
   }
@@ -79,7 +82,7 @@ export class MemoryReads {
   /** Internal Run use: one current grant decision for every carried read intent. */
   async checkReads(requests: readonly { readonly ref: ExactRef<"memory">; readonly version: number; readonly readMode: MemoryReadMode }[]): Promise<() => void> {
     this.access.assertAvailable();
-    const current: { entry: MemoryEntry; readMode: MemoryReadMode }[] = [];
+    const current: { entry: MemoryRecord; readMode: MemoryReadMode }[] = [];
     for (const request of requests) {
       const [entry] = await this.current([request.ref]);
       if (entry === undefined) throw createPrologueError("MEMORY_NOT_ACCEPTED", "Memory carried by this model request is no longer current or authorized.");
@@ -122,7 +125,7 @@ export class MemoryReads {
         owners.push(at);
       }
       if (found === undefined || found.entry.tombstoned || found.entry.version !== target.version
-        || found.entry.paused !== undefined || found.entry.disabled !== undefined) stale.add(at);
+        || found.entry.status !== "active") stale.add(at);
       else unchanged.set(at, { id: target.ref.id, version: target.version });
     }
     // A user's newly narrowed read preference retires that memory from the running Run; it does not fail the Run.
@@ -132,7 +135,7 @@ export class MemoryReads {
     return Object.freeze(snapshots.filter((_, at) => stale.has(at)));
   }
 
-  async getMany(refs: readonly ExactRef<"memory">[], options: MemoryReadOptions = {}): Promise<readonly MemoryEntry[]> {
+  async getMany(refs: readonly ExactRef<"memory">[], options: MemoryReadOptions = {}): Promise<readonly MemoryRecord[]> {
     this.access.assertAvailable();
     const entries = await this.current(refs);
     await this.access.checkMany(entries.map((entry) => this.request(entry, options.readMode ?? "task")));
@@ -142,14 +145,15 @@ export class MemoryReads {
 
   /** One App decision for the scopes, then each stored entry once; SDK rules drop a refused entry alone. */
   private async readScopes(scopes: readonly { readonly scope: MemoryScope; readonly owner: string }[], readMode: MemoryReadMode,
-    signal?: AbortSignal, onBehalfOfWrite = false): Promise<readonly MemoryEntry[]> {
+    signal?: AbortSignal, onBehalfOfWrite = false, withCandidates = false): Promise<readonly MemoryRecord[]> {
     const grant = await this.access.authorize({ operation: this.access.readAction, scopes });
     checkMemoryCancellation(signal);
-    const entries: MemoryEntry[] = [];
+    const entries: MemoryRecord[] = [];
+    const live = withCandidates ? (entry: MemoryRecord) => !entry.tombstoned : isFormal;
     for (const scope of scopes) {
       const batches = await this.records.captureList(scope);
-      if (batches !== undefined) entries.push(...batches.flatMap((batch) => [...batch.held.values()].map((one) => one.entry).filter((entry) => !entry.tombstoned)));
-      else { await this.records.hydrate([scope]); entries.push(...this.records.entriesFor(scope.scope, scope.owner)); }
+      if (batches !== undefined) entries.push(...batches.flatMap((batch) => [...batch.held.values()].map((one) => one.entry).filter(live)));
+      else { await this.records.hydrate([scope]); entries.push(...this.records.recordsFor(scope.scope, scope.owner).filter(live)); }
       checkMemoryCancellation(signal);
     }
     const allowed = await this.access.checkEach(entries.map((entry) => ({ ...this.request(entry, readMode), ...(onBehalfOfWrite ? { onBehalfOfWrite } : {}) })), grant);
@@ -157,13 +161,13 @@ export class MemoryReads {
     return Object.freeze(entries.filter((_, at) => allowed[at] !== undefined));
   }
 
-  async list(query: { readonly scope: MemoryScope; readonly owner: string } & MemoryReadOptions): Promise<readonly MemoryEntry[]> {
+  async list(query: { readonly scope: MemoryScope; readonly owner: string } & MemoryReadOptions): Promise<readonly MemoryRecord[]> {
     this.access.assertAvailable();
     if (query.readMode === "resident") throw createPrologueError("MEMORY_NOT_ACCEPTED", "Resident reads require explicit memory references.");
     return this.readScopes([{ scope: query.scope, owner: query.owner }], query.readMode ?? "task");
   }
 
-  async listScopes(query: MemoryListScopesInput): Promise<readonly MemoryEntry[]> {
+  async listScopes(query: MemoryListScopesInput): Promise<readonly MemoryRecord[]> {
     this.access.assertAvailable();
     const fixed = snapshotMemoryContent(memoryDataFields(query, this.access.contentLimits.maxContentNodes), this.access.contentLimits, { signal: true, scanSecrets: false }) as {
       readonly scopes?: unknown; readonly signal?: AbortSignal; readonly readMode?: MemoryReadMode;
@@ -188,8 +192,9 @@ export class MemoryReads {
 
   async previewScope({ scope, owner }: { readonly scope: MemoryScope; readonly owner: string }): Promise<ScopePreview> {
     this.access.assertManagement();
-    // A deletion preview is the first step of a scope removal: read restrictions never hide what it will remove.
-    const entries = await this.readScopes([{ scope, owner }], "task", undefined, true);
+    // A deletion preview is the first step of a scope removal: read restrictions never hide what it will remove, and it
+    // covers pending candidates too, so clearing a scope leaves nothing behind.
+    const entries = await this.readScopes([{ scope, owner }], "task", undefined, true, true);
     /*
      * 指纹认的是**这一刻范围里有哪几条**。
      *
@@ -217,7 +222,7 @@ export class MemoryReads {
   async contextItems(requests: readonly { readonly ref: ExactRef<"memory">; readonly version: number; readonly readMode: MemoryReadMode }[], budgetChars: number): Promise<readonly MemoryContextItem[]> {
     this.access.assertAvailable();
     if (!Number.isSafeInteger(budgetChars) || budgetChars < 0) throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory context budget must be a nonnegative integer.");
-    const currentEntries = new Map<string, { entry: MemoryEntry; readMode: MemoryReadMode; version: number }>();
+    const currentEntries = new Map<string, { entry: MemoryRecord; readMode: MemoryReadMode; version: number }>();
     for (const request of requests) {
       const previous = currentEntries.get(request.ref.id);
       if (previous !== undefined) {

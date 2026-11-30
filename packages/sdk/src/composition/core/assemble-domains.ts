@@ -1,5 +1,5 @@
 import { assertReady } from "./runtime-support.js";
-import { assembleMemoryOwners } from "../../memory/core/index.js";
+import { assembleMemoryOwner } from "../../memory/core/index.js";
 /**
  * **领域注册表：角色、记忆、资产、资料来源、函数引擎，以及 Session 层的依赖包。**
  */
@@ -16,7 +16,6 @@ import {
   DEFAULT_MEMORY_TAXONOMY,
   LOCAL_MEMORY_CONSUMER,
   freezeMemoryRecaller,
-  freezeMemoryPromotion,
   type MemoryRecaller,
   type MemoryExtractor,
   type MemoryCallerContext,
@@ -67,7 +66,6 @@ async function loadAllFunctionAttempts(store: RuntimeScope["store"]): Promise<re
 type MemoryDomainScope = Pick<RuntimeScope, "input" | "identity" | "runtimeConfig" | "domainId" | "store" | "runtime" | "assembly" | "cells" | "report">;
 function assembleMemory(scope: MemoryDomainScope, lifecycle: ReturnType<typeof createSessionLifecycle>) {
   const { input, identity, runtimeConfig, domainId, store } = scope;
-  const promotion = freezeMemoryPromotion(input.memoryPromotion);
   const now = async () => (await input.host.readClock()).wallTimeMs;
   const recaller = freezeMemoryRecaller(slotImpl<MemoryRecaller>(scope.assembly, input.slots, "memory-recaller"));
   const suppliedExtractor = slotImpl<MemoryExtractor>(scope.assembly, input.slots, "memory-extractor");
@@ -75,15 +73,12 @@ function assembleMemory(scope: MemoryDomainScope, lifecycle: ReturnType<typeof c
     throw createPrologueError("RUNTIME_OPTIONS_INVALID", "A memory extractor needs an extraction implementation.");
   }
   const extractor = suppliedExtractor === undefined ? undefined : Object.freeze({ extract: suppliedExtractor.extract.bind(suppliedExtractor) });
-  const { memoryOwner, candidateOwner } = assembleMemoryOwners({ appId: identity.app.appId, store, memory: {
+  const memoryOwner = assembleMemoryOwner({ appId: identity.app.appId, store, memory: {
     ...(recaller === undefined ? {} : { recaller }),
     newId: domainId, now, monotonicNow: async () => (await input.host.readClock()).monotonicMs,
     ...(input.vectorRecall === undefined ? {} : { vector: input.vectorRecall }),
-  }, candidates: {
-    now,
-    monotonicNow: async () => (await input.host.readClock()).monotonicMs,
     ...(extractor === undefined ? {} : { extractor }),
-    ...(promotion === undefined ? {} : { promotion }),
+    ...(input.memoryPromotion === undefined ? {} : { promotion: input.memoryPromotion }),
     ...(input.memorySources === undefined ? {} : { sources: input.memorySources }),
   } });
   // Without an App authority memory stays unavailable. Only the opt-in local authority (createLocalMemoryAuthority)
@@ -121,7 +116,7 @@ function assembleMemory(scope: MemoryDomainScope, lifecycle: ReturnType<typeof c
         return readSessionState(store, ref);
       },
     });
-    return Object.freeze({ memory: memoryOwner.bind(access), candidates: candidateOwner.bind(access), access });
+    return Object.freeze({ memory: memoryOwner.bind(access), candidates: memoryOwner.bindCandidates(access), access });
   };
   // The opt-in local user manages their own memory in the taxonomy's first default scene unless it named a context.
   const scenes = local ? compile(runtimeConfig.memory)!.taxonomy.scenes : undefined;
@@ -131,9 +126,7 @@ function assembleMemory(scope: MemoryDomainScope, lifecycle: ReturnType<typeof c
   const bindMemory = (context: MemoryCallerContext) => {
     const { memory, candidates, access } = bind(context, runtimeConfig.memory);
     return Object.freeze({ memory, candidates,
-      previewPurge: (request: MemoryPurgePreviewInput) => request !== null && typeof request === "object"
-        && Object.getOwnPropertyDescriptor(request, "kind")?.value === "memory"
-        ? memoryOwner.previewPurge(request, access) : candidateOwner.previewPurge(request, access),
+      previewPurge: (request: MemoryPurgePreviewInput) => memoryOwner.previewPurge(request, access),
     });
   };
   const bindRunMemory = (context: MemoryCallerContext, config: typeof runtimeConfig.memory, sessionLineage?: readonly string[]) => {

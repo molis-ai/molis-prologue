@@ -1,12 +1,11 @@
-import { createPrologueError, isPrologueError, stableStringify } from "../../kernel/core/index.js";
-import { memoryAccessTarget, type MemoryAccess, type MemoryAccessRequest } from "./access.js";
-import { CandidateRecords, candidateView, assertCandidateIntent, type StoredCandidate } from "./candidate-records.js";
-import { CandidateProposals } from "./candidate-proposals.js";
+import { createPrologueError, isPrologueError, mintRef, stableStringify } from "../../kernel/core/index.js";
+import { memoryAccessTarget, type MemoryAccess, type MemoryAccessRequest, type MemoryAccessTarget } from "./access.js";
 import { CandidateSources, assertMemorySourceRefs, candidateCreationId, type MemorySourceSnapshot } from "./candidate-sources.js";
 import { snapshotMemoryContent } from "./content.js";
-import { assertMemoryMeta, freezeMemoryValue, MEMORY_META_LIMITS } from "./memory-record.js";
+import { assertCandidateIntent, assertMemoryMeta, freezeMemoryValue, MEMORY_META_LIMITS, type MemoryMutationOptions, type MemoryRecord } from "./memory-record.js";
+import type { MemoryRecords } from "./memory-storage.js";
 import { RecallWindow } from "./recall-reader.js";
-import type { CandidateBox } from "./candidates.js";
+import type { CandidateBox, ProposalResult } from "./candidates.js";
 import type { MemoryExtractionDraft, MemoryExtractionUsage, MemoryFormationInput, MemoryFormationItem, MemoryFormationResult } from "./formation.js";
 
 function invalid(): never { throw createPrologueError("MEMORY_NOT_ACCEPTED", "That formation request or draft is invalid or cannot be supported by its sources."); }
@@ -107,17 +106,23 @@ function prepareDrafts(value: unknown, input: MemoryFormationInput, materials: r
 }
 
 /** One optional extraction followed by the existing per-candidate conditional creation owner. */
+/** The candidate owner's own proposal path and request builder; formation never writes on its own. */
+export interface FormationProposals {
+  propose(input: PreparedDraft["input"], options: MemoryMutationOptions): Promise<ProposalResult>;
+  request(target: MemoryAccessTarget, replacement?: MemoryRecord["replacement"]): Promise<MemoryAccessRequest>;
+}
+
 export class CandidateFormation {
-  constructor(private readonly records: CandidateRecords, private readonly access: MemoryAccess, private readonly sources: CandidateSources) {}
+  constructor(private readonly records: MemoryRecords, private readonly access: MemoryAccess, private readonly sources: CandidateSources,
+    private readonly proposals: FormationProposals) {}
 
   private targets = async (input: MemoryFormationInput): Promise<readonly MemoryAccessRequest[]> => {
     const at = await this.records.clock();
     return Promise.all(input.slots!.map(async (slot) => {
-      const id = await candidateCreationId({ appId: this.records.input.appId, scope: slot.scope, owner: slot.owner,
+      const id = await candidateCreationId({ appId: this.records.input.appId ?? "", scope: slot.scope, owner: slot.owner,
         operationId: proposalOperation(input.operationId, slot.id) });
-      const row: StoredCandidate = { id, version: 1, scope: slot.scope, owner: slot.owner, text: "", origin: slot.origin,
-        tags: [], meta: slot.meta, state: "pending", createdAtMs: at };
-      return this.records.input.memory.candidateRequest(memoryAccessTarget(candidateView(row)), slot.replacement);
+      return this.proposals.request(memoryAccessTarget({ ref: mintRef("memory", id), version: 1, scope: slot.scope, owner: slot.owner,
+        meta: slot.meta, status: "candidate", createdAtMs: at }), slot.replacement);
     }));
   };
   private authorize = async (input: MemoryFormationInput, targets: readonly MemoryAccessRequest[]): Promise<void> => {
@@ -178,12 +183,11 @@ export class CandidateFormation {
       plain(output, ["drafts", "usage"]); usage = extractionUsage(output.usage);
       const drafts = prepareDrafts(output.drafts, input, materials, this.access);
       for (const draft of drafts) if ("code" in draft) items.push({ slotId: draft.slotId, outcome: "rejected", code: draft.code });
-      const proposals = new CandidateProposals(this.records, this.access, this.sources);
       for (const draft of drafts) {
         if ("code" in draft) continue;
         window.assertOpen();
         try {
-          const proposal = await window.run(() => proposals.proposeResult(draft.input, {
+          const proposal = await window.run(() => this.proposals.propose(draft.input, {
             expectedVersion: 0, operationId: proposalOperation(input.operationId, draft.slotId), signal: window.signal,
           }));
           items.push({ slotId: draft.slotId, outcome: proposal.outcome, candidate: { ref: proposal.candidate.ref, version: proposal.candidate.version } });

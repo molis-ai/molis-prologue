@@ -5,7 +5,6 @@ import type { MemoryAccess } from "./access.js";
 
 /** Bounded scope scanning; callers own their distinct online or offline authorization. */
 export interface MemoryScopeScanInput {
-  readonly kind: "memory" | "memory-candidate";
   readonly scope: MemoryScope;
   readonly owner: string;
   readonly limit?: number;
@@ -15,16 +14,16 @@ export interface MemoryScopeScanInput {
 const invalid = (): never => { throw createPrologueError("MEMORY_NOT_ACCEPTED", "That memory scope scan request is invalid."); };
 export function normalizeMemoryScan(request: MemoryScopeScanInput, access: MemoryAccess) {
   access.assertManagement();
-  const input = snapshotMemoryContent(memoryDataFields(request, 7), access.contentLimits, { signal: true });
-  if (Object.keys(input).some((key) => !["kind", "scope", "owner", "limit", "cursor", "signal", "sessionRef"].includes(key))
-    || !["memory", "memory-candidate"].includes(input.kind) || !["user", "app", "project", "session", "character"].includes(input.scope)
+  const input = snapshotMemoryContent(memoryDataFields(request, 6), access.contentLimits, { signal: true });
+  if (Object.keys(input).some((key) => !["scope", "owner", "limit", "cursor", "signal", "sessionRef"].includes(key))
+    || !["user", "app", "project", "session", "character"].includes(input.scope)
     || typeof input.owner !== "string" || !input.owner.trim()) invalid();
   const selected = (input as MemoryScopeScanInput & { sessionRef?: ExactRef<"session"> }).sessionRef;
   const sessionRef = selected === undefined ? undefined : validateExactRef(selected, "session");
   if (selected !== undefined && Object.keys(selected).some(key => !["kind", "id", "revision"].includes(key))) invalid();
   const limit = input.limit ?? access.management.limits.maxPageItems;
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > access.management.limits.maxPageItems) invalid();
-  const query = stableStringify({ kind: input.kind, scope: input.scope, owner: input.owner, binding: access.management.binding,
+  const query = stableStringify({ scope: input.scope, owner: input.owner, binding: access.management.binding,
     operation: "purge-preview", version: 2, ...(sessionRef === undefined ? {} : { sessionRef }) });
   let cursor: string | undefined;
   if (input.cursor !== undefined) {
