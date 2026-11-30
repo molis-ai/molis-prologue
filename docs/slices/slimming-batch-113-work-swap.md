@@ -29,6 +29,7 @@
 | #167 | `PackSource` → `PackageSource`（`{ kind: "inline" \| "directory" \| "git", … }`，git 用 `ref`）；`ToolContribution` → `ContributedTool`（`{ registration: ToolRegistration, executor }`）；`ScanVerdict` 与 `InstallDeps.scan`；`ToolIdempotency` → `ToolRegistration.idempotent?: boolean`；`ToolRegistration.version`、`ToolCallRequest.version`、`ToolCatalog.get(name, version)` 的第二参、`ToolCatalog.tombstone`；`PluginManifest.version`、`ScenarioPack.version`、`InstalledPlugin.version`、`InstalledPack.version`；`PackNeeds.executors`、`PackTool.optional`；`McpToolSpec.shapeFingerprint`、`fingerprintShape`；`permissionUnion` 返回 `PermissionSummary`（多 `contributedTools`）；`PackRoster.plannedBy` 可能为 `undefined` |
 | #168 | `PermissionMode`、`expandPermissionMode`、`PosturePreset`、`PosturePresetName`、`expandPosturePreset`、`ApprovalPosture`、`isPlanPosture`（experimental）、`assertModeAvailable` → `readAgentMode`；`createRuntime({ posturePreset, permissionMode })` → `createRuntime({ approvalPolicy })`；`Posture.approval` / `PostureInput.approval` 删除（`Posture` 只剩 `{ sandbox, network }`）；`ToolRegistration.gate` → `subjectOf?(args)`；`ToolRunner.ownedTools` / `asksUser` 删除 |
 | #170 | `@prologue/sdk/node`：`verifyNodeStorageContents`、`NodeStorageVerificationOptions`（离线取证删除，无替代）；`NodeRecoveryCloseFailure`（`close()` 幂等，失败是普通 `STORAGE_*` 错误）；`createHeadlessHost` / `HeadlessHost` / `HeadlessHostOptions` → `createNodeHost({ detached: true, allowedRoots, envCredentials, env })`，`credentialRefs` → `NodeHost.envCredentials`（引用或 `"missing"`）。`NodeHostOptions.memoryStorageFormat`、`exclusiveOwner` 删除；`memoryObservationCache` → `observationCache`；`NodeRecoveryInspectionInput` / `NodeRecoveryMaintenanceInput` 的 `memoryStorageFormat` 删除。`HostStorage.mountMemory`、`ScopedStorage.mountMemory()` 删除；`HostStorage.discard` 不再收 `syncDirectory`。`NodeRecoveryMaintenance.purgeMemory` 返回 `{ storageFiles }` → `{ status: "purged" \| "already-absent" }` |
+| 本 PR（数据模块） | `QueryCursor.fingerprint`；`QueryFailure` 去掉 `"row-limit"` / `"byte-limit"`；`artifacts.promote(ref, authorized)` → `promote(ref)`（幂等）；`readQueryBlock(deps)` 只收 `{ store }` |
 | #162 | `CharacterState`、`CharacterRegistry.publish`、`MAX_SKILL_BODY_CHARS`（改为可配 `maxBodyChars?`）、`assertIndexFrozen`、`assertPinnedSource` → `assertSkillSource`；`freeze` / `prepareHandoff` 不再收 `knownTools`；Skill / Character 及其引用上的 `version`，角色的 `state` / `memoryPolicy`，Skill 的 `autoSelectable` / `shape` / `fingerprint` / `forAutoSelection`；`SkillResource.kind` 改为任意字符串；`persona` 改为可选 |
 
 ### 删除或改名的错误码
@@ -44,6 +45,7 @@ App 若按错误码分支，要改：
 | #161 | `MCP_SHAPE_DRIFTED` |
 | #166 | `MEMORY_PROMOTION_RECORD_PENDING` |
 | #168 | `POSTURE_COMBINATION_INVALID`（`neverPrompt` 现在可以配在可写沙箱上） |
+| 本 PR（数据模块） | `APPDATA_PAGE_STALE`、`APPDATA_SHAPE_STALE` |
 | #162 | `SKILL_VERSION_REQUIRED`、`SKILL_PERMISSION_ESCALATION`、`SKILL_DISCOVERY_INVALID`、`SKILL_SCAN_REJECTED`、`CHARACTER_ESCALATION`、`CHARACTER_BINDING_UNAVAILABLE`；`SKILL_SOURCE_NOT_PINNED` → `SKILL_SOURCE_INVALID` |
 
 ### 新增的必填参数
@@ -62,7 +64,7 @@ App 若按错误码分支，要改：
 - `dryRun(rules, target, posture, approval?)` 多一个可选参数；`PolicySnapshot` 多 `approval`。
 - 插件清单 / 场景包 `rules[].effect` 为 `deny | ask` + `floor?`；旧的 `"hard-deny"` 报 `PLUGIN_MANIFEST_INVALID` / `SCENARIO_PACK_INVALID`（#172）。
 
-### 权限口带来的形状变化（本 PR）
+### 权限口带来的形状变化（#173）
 
 - `DecisionVia` 新增 `"action_as_grant"`，现为 `action_as_grant | persistent_grant | scope_default | tier_default`。Work 对 `via` 做穷举 switch 的地方要补一支。
 - `AuditKind` 新增 `"permission-check-failed"`、`"permission-record-failed"`。
@@ -218,11 +220,18 @@ App 若按错误码分支，要改：
     - `purgeMemory`：已完成的清除（点名身份上留着已清除墓碑）答 `already-absent`；点名身份上什么都没有报 `STORAGE_NOT_FOUND`（与记忆一节的口径相同）。
 46. **观察读**：Node Host 对所有 kind 都提供 `observations(kind)`。App 若自己包了 `host.storage.get` / `list` 做计数或注入，读路径可能已经不经过它们。
 
-### 权限口（本 PR）
+### 权限口（#173）
 
 47. **挂了权限口，长期授权只存 App 一处。** 人「允许（长期有效）」后 SDK 调 `recordGrant`，交回的 `grantId` 记在这笔 Effect 上；`effects.remembered()` 不再含人记住的批准，Work 不要再从这里读来落盘。「仅允许本次」和只活一轮的批准留在 SDK 内存、不经 Port，审批结果 `PendingOutcome.lifespan` 写明 `permanent` / `once`，供 Work 进工作记录。
 48. **求值顺序里 App 的回答各在其位。** 硬拒表与组织 / 项目地板永远在前，App 盖不过。App 的 `deny` 在显式拒绝那一档，`detail` 原样回到 `PolicyDecision.detail`（不落盘）。候选授权在「已有授权」那一档逐条用 SDK 的 `approvalCovers` 判，第一条盖得住的放行（带 `grantId` 和 `via`）；组织 / 项目要问的照样免不掉。App 的直接 `allow` 落在普通允许那一档，盖不住逃出沙箱、沙箱内点名多要和上传。回 `undefined` 与没挂一样。
 49. **失败不放行。** `check` 抛错按「问」处理（`neverPrompt` 下即拒），记 `permission-check-failed`；`recordGrant` 失败时这一笔照做、下次再问，记 `permission-record-failed`。都不重试。
+
+### 数据模块（本 PR）
+
+59. **app-data。** 列表游标按键翻页，翻页中途写入不再报错（升级前保存的游标报 `STORAGE_KEY_INVALID`，从头再列即可）；旧形状的行可以直接按当前形状覆写；迁移器可以跳版本（`n → n+k`）。
+60. **artifact。** 新增一步到位的 `update({ ref, title?, bodyRef?, expectedVersion? })`，保留上一版供回退；同一件 artifact 的改动串行执行，`expectedVersion` 对不上时零写入并报 `ARTIFACT_PREVIEW_STALE`。同名 `registerType` 再登记取新定义，不再报错。
+61. **投递（delivery）。** 默认上限放宽（正文 16000 / 跳数 8 / 扇出 32 / TTL 24 小时 / 给人正文 64000），都可经 `config.delivery` 改；`maxHops` 仍是防环。排队中就能直接答复或完成；`cancel()` 幂等。终态信封仍全部保留。
+62. **数据源。** 查询不再必须先 `inspect()`（`QueryRequest.fingerprint` 可选），已发布的查询结果在表结构变化后仍读得回；超行 / 超字节返回 `{ state: "completed", truncated: true }`，而不是失败；新增幂等的 `unregister(ref)`，之前准备好的改写零执行。改写报错时只有 Postgres SQLSTATE 22/23/42 与 MySQL 42 记为失败，其余（含 SQLite、MySQL 执行中的约束错）仍进对账；准备阶段的失败由驱动返回 `rejected`。
 
 ## C. 新增（可选）
 
@@ -238,15 +247,16 @@ App 若按错误码分支，要改：
 - 插件 / 场景包 / 工具（#167）：`createRuntime({ packResolver })`、`PackResolver`、`PackResolution`；`AuditKind "pack-restore-failed"`；`PermissionSummary.contributedTools`（贡献的工具及各自副作用种类，给安装征求同意用）；`PluginManifest.name?` / `official?`、`ScenarioPack.name?` / `official?` / `source?: PackageSource`；`PluginSource.digest?`。
 - 效应 5 档（#168）：`ApprovalPolicy`、`ApprovalTier`、`ApprovalStance`、`resolveApprovalPolicy`、`Runtime.approval`；`DecisionVia`、`effectKindOf`；`readAgentMode`（#172 起直接返回 `AgentMode`）、`KnownModeName`；`ToolRegistration.subjectOf?`。
 - Host 存储（#170）：`StorageListPage.damaged?`、`StorageObservation.damaged?`、观察分页结果的 `damaged?`、`RegistryScanPage.damaged?`；`NodeHostOptions.detached?` / `allowedRoots?` / `envCredentials?` / `env?` / `observationCache?`；`NodeHost.envCredentials`。
-- 权限口（本 PR）：`createRuntime({ permissions: { port, identity, deriveIdentity? } })`、`startAgentRun({ identity? })`；类型 `PermissionPort`、`PermissionIdentity`、`PermissionTarget`、`PermissionCheck`、`PermissionAnswer`、`PermissionCandidate`、`PermissionCoverage`、`PermissionGrant`、`PermissionRevocation`、`RuntimePermissions`；`PolicyDecision.grantId?` / `detail?`、`Effect.grantId?`、`PendingOutcome.lifespan?`。
+- 权限口（#173）：`createRuntime({ permissions: { port, identity, deriveIdentity? } })`、`startAgentRun({ identity? })`；类型 `PermissionPort`、`PermissionIdentity`、`PermissionTarget`、`PermissionCheck`、`PermissionAnswer`、`PermissionCandidate`、`PermissionCoverage`、`PermissionGrant`、`PermissionRevocation`、`RuntimePermissions`；`PolicyDecision.grantId?` / `detail?`、`Effect.grantId?`、`PendingOutcome.lifespan?`。
+- 数据模块（本 PR）：`artifacts.update(...)`、`DataSourceRegistry.unregister(ref)`、查询结果的 `truncated?: true`；`config.delivery` 新默认值。
 
 ## D. 注意事项
 
-- **权限口的几处边界（本 PR）。**
+- **权限口的几处边界（#173）。**
   - `scope` 与 `principal` 是 App 给的不透明值，SDK 原样带回；子代理 / 分叉用 `deriveIdentity`，不给就沿用父级身份。
   - 路径目标的 `rootId` 是这一跑授权根的 id；App 直接准备、不在任何一跑里的路径提案为空串（稳定 rootId 另一刀做）。
   - 数据源改写没有对应的目标种类：`check` 不会被问到，「记住」它退化为只批这一次，并记一条 `permission-record-failed`。
-  - `onRevoked` 本 PR 还没订阅（下一刀接撤销与中止）。
+  - `onRevoked` #173 还没订阅（下一刀接撤销与中止）。
 - **`kernel.versionedKey` 刻意保留（#167）**：函数契约与目标仍带版本，还在用它拼 `id@version`；插件、场景包、Skill、角色、工具已不再用。
 - **App 的登记器自己区分同名插件工具（#167）**：`DomainRegistrar.admit` 收到的 `BoundPlugin.manifest.id` 是任意非空字符串，App 若拿它当文件名或存储键，要自己编码或拒掉 `/`、`\`、`..`、NUL 与绝对路径。
 
