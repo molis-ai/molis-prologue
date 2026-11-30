@@ -2,12 +2,13 @@ import { alwaysDenies, assertScope, isUncertainPolicyCommit, stricter, tightenin
 import { createPrologueError, mintRef } from "../../kernel/core/index.js";
 import {
   actPicture, assertActionShape, assessmentOf, createSurfaceRefusal, DEFAULT_UI_LIMITS,
-  kindOf, labelOf, readinessOf, redactSurfaceError, surfaceRefusalOf,
+  kindOf, labelOf, readinessOf, redactSurfaceError, sameIdentity, surfaceRefusalOf,
   type Observation, type SurfaceKind, type SurfaceRefusalReason, type UiAction, type UiControl, type UiControlDeps, type UiProposal, type UiReceipt,
 } from "./surface.js";
 import { surfaceCancellation, type SurfaceState } from "./control-state.js";
+import { fitScreenshot } from "./screenshot-fit.js";
 
-export async function observeSurface(state: SurfaceState, deps: UiControlDeps, { targetRef, kind, nowMs, cancelled }: Parameters<UiControl["observe"]>[0]): Promise<Observation> {
+export async function observeSurface(state: SurfaceState, deps: UiControlDeps, { targetRef, kind, nowMs, cancelled, gate, now, clockMs }: Parameters<UiControl["observe"]>[0]): Promise<Observation> {
   const { targetOf, observations } = state;
   const assertNotCancelled = surfaceCancellation(cancelled);
   const assertCurrent = (target: Parameters<SurfaceState["assertCurrent"]>[0], epoch: number) => {
@@ -41,22 +42,28 @@ export async function observeSurface(state: SurfaceState, deps: UiControlDeps, {
   const scope = assertScope(target.surface.kind, reported);
   const expected = state.expected(target, epoch, identity, scope, assertNotCancelled);
   // **看也要过规则——「看得见」和「动得了」是两根轴。**
-  const ruled = deps.chain.evaluate({
-    kind: "read",
-    subject: { what: "surface", surface: target.surface.kind, scope, action: "observe" },
+  const proposal = {
+    kind: "read" as const,
+    subject: { what: "surface" as const, surface: target.surface.kind, scope, action: "observe" },
     summary: `Look at this ${target.surface.kind}.`,
-    inputFingerprint: `ui-observe:${scope}:${kind}`,
-  });
-  if (ruled.outcome !== "allow") {
+  };
+  // 外层（工具名那一层的规则、钩子）想收多紧也算进来——只能加严。
+  const outcome = stricter(deps.chain.evaluate({ ...proposal, inputFingerprint: `ui-observe:${scope}:${kind}` }).outcome, gate?.restrict) ?? "allow";
+  /*
+   * 规则说「问」：带着等人那道门来的，就照常问一次（下面那一笔 `read`）；没带门的（App 直接调、不打算等）当场拒，
+   * 和原来一样——这一眼没有别的路去问人。
+   */
+  const asking = outcome === "ask" && gate?.awaitApproval !== undefined && now !== undefined;
+  if (outcome !== "allow" && !asking) {
     throw createPrologueError(
       "UI_OBSERVATION_DENIED",
-      ruled.outcome === "ask"
-        ? "A rule asks before looking at this surface, but observing raises no approval; allow it outright or leave it alone."
+      outcome === "ask"
+        ? "A rule asks before looking at this surface, and this call cannot wait for an answer; allow it outright or observe through a gate that waits."
         : "A rule forbids looking at this surface; nothing was captured.",
     );
   }
   // **规则过完了才真的看。**
-  // **没脱敏器就连截都不截。**
+  // **没脱敏器就连截都不截。**——也不去问人：问完了也拍不了。
   const redact = kind === "screenshot" && policy === "redact" ? deps.redactScreenshot : undefined;
   if (kind === "screenshot" && policy === "redact" && redact === undefined) {
     throw createPrologueError(
@@ -64,37 +71,92 @@ export async function observeSurface(state: SurfaceState, deps: UiControlDeps, {
       "Screenshots are set to be redacted but no redactor is installed; nothing was captured.",
     );
   }
-  // **驱动现在能用吗——不能用就一个字节都不拿。**
-  const ready = await readinessOf(target.surface);
-  assertCurrent(target, epoch);
-  if (ready !== "ready") {
-    throw createSurfaceRefusal(ready);
-  }
-  let bytes: Uint8Array;
-  try {
-    bytes = await target.surface.observe(kind, expected);
+  let shrunkBy: number | undefined;
+  const capture = async (): Promise<Uint8Array> => {
+    // **驱动现在能用吗——不能用就一个字节都不拿。**
+    const ready = await readinessOf(target.surface);
     assertCurrent(target, epoch);
-  } catch (error) {
-    /*
-     * 驱动拍到一半发现锁屏了、人接手了：**照原理由报，但用这一册自己的话**——驱动的原话
-     * 里可能有窗口标题和路径。不是拒绝的错误照原样往上走，和原来一样。
-     */
-    const refusal = surfaceRefusalOf(error);
-    if (refusal !== undefined) throw createSurfaceRefusal(refusal.reason);
-    throw error;
-  }
-  if (redact !== undefined) {
-    bytes = await redact(bytes);
-  }
-  assertCurrent(target, epoch);
-  if (bytes.byteLength > limits.maxObservationBytes) {
-    // 超界**整份失败**，不给半份。
-    throw createPrologueError(
-      "UI_OBSERVATION_DENIED",
-      `That observation is ${String(bytes.byteLength)} bytes, over the ${String(limits.maxObservationBytes)}-byte ceiling; nothing was kept.`,
-    );
-  }
+    if (ready !== "ready") {
+      throw createSurfaceRefusal(ready);
+    }
+    let bytes: Uint8Array;
+    try {
+      bytes = await target.surface.observe(kind, expected);
+      assertCurrent(target, epoch);
+    } catch (error) {
+      /*
+       * 驱动拍到一半发现锁屏了、人接手了：**照原理由报，但用这一册自己的话**——驱动的原话
+       * 里可能有窗口标题和路径。不是拒绝的错误照原样往上走，和原来一样。
+       */
+      const refusal = surfaceRefusalOf(error);
+      if (refusal !== undefined) throw createSurfaceRefusal(refusal.reason);
+      throw error;
+    }
+    if (redact !== undefined) {
+      bytes = await redact(bytes);
+    }
+    assertCurrent(target, epoch);
+    if (bytes.byteLength > limits.maxObservationBytes) {
+      /*
+       * 截图超界**整张缩小**（脱敏之后再缩：盖住的那块缩完还是盖住的）；文字类和缩不下的截图**整份失败**，不给
+       * 半份——半棵 DOM 看起来像一棵完整的 DOM。
+       */
+      const fitted = kind === "screenshot" ? await fitScreenshot(bytes, limits.maxObservationBytes) : undefined;
+      assertCurrent(target, epoch);
+      if (fitted === undefined) {
+        throw createPrologueError(
+          "UI_OBSERVATION_DENIED",
+          `That observation is ${String(bytes.byteLength)} bytes, over the ${String(limits.maxObservationBytes)}-byte ceiling${kind === "screenshot" ? ", and it could not be shrunk to fit" : ""}; nothing was kept.`,
+        );
+      }
+      bytes = fitted.bytes;
+      shrunkBy = fitted.factor;
+    }
+    return bytes;
+  };
   const ref = mintRef("observation", deps.newId());
+  let bytes: Uint8Array | undefined;
+  let takenAtMs = nowMs;
+  if (asking) {
+    /*
+     * **问人走同一条副作用链**：这一眼成一笔 `read`，人批了才派出，派出那一下就是拿字节。人拒、撤、取消，一个字节
+     * 都不拿；拿的时候出了错，这一笔照实记失败（只读，不进对账）。指纹里带这一次观察，两次问是两笔。
+     */
+    const asked = await deps.chain.prepare(
+      { ...proposal, inputFingerprint: `ui-observe:${ref.id}`, ...(gate.origin === undefined ? {} : { origin: gate.origin }),
+        ...(gate.approvalTtlMs === undefined ? {} : { approvalTtlMs: gate.approvalTtlMs }) },
+      now, gate.restrict, () => assertCurrent(target, epoch),
+    );
+    let answered = asked;
+    try {
+      if (asked.state === "awaiting-approval") answered = await gate.awaitApproval!(asked, now);
+      assertCurrent(target, epoch);
+      if (answered.state !== "authorized") {
+        throw createPrologueError("UI_OBSERVATION_DENIED", "Looking at this surface was not allowed; nothing was captured.");
+      }
+      if (clockMs !== undefined) {
+        takenAtMs = await clockMs();
+        assertCurrent(target, epoch);
+      }
+    } catch (error) {
+      // 没派出的那一笔收掉，不留一笔「批过但没看」挂着。
+      const left = deps.chain.get(asked.ref);
+      if (left?.state === "awaiting-approval" || left?.state === "authorized") await deps.chain.cancel(asked.ref).catch(() => undefined);
+      throw error;
+    }
+    try {
+      await deps.chain.dispatch(answered.ref, {
+        recheck: () => { try { assertCurrent(target, epoch); return true; } catch { return false; } },
+        run: async () => { bytes = await capture(); },
+      });
+    } catch (error) {
+      assertCurrent(target, epoch);
+      throw error;
+    }
+  } else {
+    bytes = await capture();
+  }
+  if (bytes === undefined) throw createPrologueError("UI_OBSERVATION_DENIED", "Nothing was captured.");
   assertCurrent(target, epoch);
   const stage = deps.store.stage({
     mediaKind: kind === "screenshot" ? "binary" : "text",
@@ -107,7 +169,8 @@ export async function observeSurface(state: SurfaceState, deps: UiControlDeps, {
     body = stage.publish().ref;
   } catch (error) { stage.discard(); throw error; }
   const observation: Observation = {
-    ref, targetRef: target.ref, kind, body, takenAtMs: nowMs, expiresAtMs: nowMs + limits.observationTtlMs,
+    ref, targetRef: target.ref, kind, body, takenAtMs, expiresAtMs: takenAtMs + limits.observationTtlMs,
+    ...(shrunkBy === undefined ? {} : { shrunkBy }),
   };
   // 身份原文进内部册子，**不进上面那份记录**。
   observations.set(observation.ref.id, { observation, target, identity, scope, epoch });
@@ -340,7 +403,8 @@ export async function performSurface(state: SurfaceState, deps: UiControlDeps, {
           return false;
         }
         try {
-          if ((await held.seen.target.surface.identity()) !== held.seen.identity) {
+          // 锚点跳转、追踪参数不算换了一页（`sameIdentity`）；别的差别照原文比。
+          if (!sameIdentity(held.seen.target.surface.kind, held.seen.identity, await held.seen.target.surface.identity())) {
             return false;
           }
           if (!current()) return false;

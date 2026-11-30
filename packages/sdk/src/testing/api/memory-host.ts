@@ -458,26 +458,50 @@ export function createMemoryHost(
     },
     async prepareModelNetwork(input): Promise<ModelNetworkHandle> {
       commandCount += 1;
-      if (input.imageDownloadOf || input.method === "GET") throw createPrologueError("HOST_CAPABILITY_MISSING", "Memory Host image download requires a real Node Host test.");
       // 不带钥匙只许打 App 放行的回环，或 App 点了名的主机（和 Node Host 同一条）。
-      const endpointHost = URL.canParse(input.endpoint) ? new URL(input.endpoint).hostname : undefined;
-      if (endpointHost === undefined) throw createPrologueError("NETWORK_TARGET_DENIED", "The request target was not a usable URL.");
+      const wanted = URL.canParse(input.endpoint) ? new URL(input.endpoint) : undefined;
+      if (wanted === undefined) throw createPrologueError("NETWORK_TARGET_DENIED", "The request target was not a usable URL.");
       const localNoAuth = input.authScheme === "none" && input.credentialRef === undefined
-        && ((allowance.loopback === true && isLoopbackHost(endpointHost)) || isNamedHost(input.endpoint, privateHosts));
+        && ((allowance.loopback === true && isLoopbackHost(wanted.hostname)) || isNamedHost(input.endpoint, privateHosts));
       if (!isChannelAllowed(allowance, input.channel)) {
         throw createPrologueError(
           "NETWORK_CHANNEL_DENIED",
           `Egress on the "${input.channel}" channel was never allowed for this Runtime.`,
         );
       }
-      // 不带钥匙、又不是放行的回环或点了名的主机：和 Node Host 同一个码、同一个先后（先于地址闸）。
-      if (input.credentialRef === undefined && CHANNELS_NEEDING_CREDENTIAL.includes(input.channel) && !localNoAuth) {
+      /*
+       * 方法与改图下载：和 Node Host 同一份判据、同一个先后（`PL-35`）。网页、MCP 读一页是 GET；模型通道的 GET 只给
+       * 「这一次已完成的模型调用回的图片地址」，不带钥匙、不带正文、必须给回包上限，只打公网 HTTPS 或原来那个回环模型源。
+       */
+      const method = input.method ?? "POST";
+      if (method === "DELETE" && input.channel !== "mcp") {
+        throw createPrologueError("MODEL_NETWORK_FAILED", "That HTTP method is not allowed on this network channel.");
+      }
+      if (input.maxResponseBytes !== undefined && (!Number.isSafeInteger(input.maxResponseBytes) || input.maxResponseBytes < 1)) {
+        throw createPrologueError("MODEL_REQUEST_INVALID", "A response bound must be a positive byte count.");
+      }
+      const parent = input.imageDownloadOf === undefined ? undefined : calls.get(input.imageDownloadOf.id);
+      if (input.imageDownloadOf !== undefined && (input.channel !== "model" || method !== "GET" || parent === undefined || parent.channel !== "model"
+        || parent.status !== "completed" || parent.imageDownload === true || input.authScheme !== "none" || input.credentialRef !== undefined
+        || input.body.byteLength !== 0 || Object.keys(input.extraHeaders ?? {}).length > 0 || (input.attachments?.length ?? 0) > 0 || input.maxResponseBytes === undefined)) {
+        throw createPrologueError("MODEL_REQUEST_INVALID", "Image downloads require a completed model call and no credentials or request content.");
+      }
+      if (method === "GET" && parent === undefined && input.channel === "model") {
+        throw createPrologueError("MODEL_REQUEST_INVALID", "GET on the model channel is reserved for image downloads.");
+      }
+      const sameLoopback = parent !== undefined && localNoAuth && allowance.loopback === true && isLoopbackHost(wanted.hostname) && wanted.origin === parent.origin;
+      if (parent !== undefined && (wanted.username !== "" || wanted.password !== "" || (wanted.protocol !== "https:" && !sameLoopback)
+        || (isLoopbackHost(wanted.hostname) && wanted.origin !== parent.origin))) {
+        throw createPrologueError("NETWORK_TARGET_DENIED", "An image download needs public HTTPS or its original loopback model origin.");
+      }
+      // 不带钥匙、又不是放行的回环或点了名的主机：和 Node Host 同一个码、同一个先后（先于地址闸）。改图下载本来就不带钥匙。
+      if (parent === undefined && input.credentialRef === undefined && CHANNELS_NEEDING_CREDENTIAL.includes(input.channel) && !localNoAuth) {
         throw createPrologueError(
           "MODEL_NETWORK_FAILED",
           `Egress on the "${input.channel}" channel needs a credential.`,
         );
       }
-      checkNetworkTarget(input.endpoint, channelAllowance(allowance, input.channel), privateHosts);
+      checkNetworkTarget(input.endpoint, parent === undefined ? channelAllowance(allowance, input.channel) : { ...allowance, loopback: sameLoopback }, privateHosts);
       probe.authScheme = input.authScheme;
       if (input.extraHeaders !== undefined) {
         probe.extraHeaders = input.extraHeaders;
@@ -530,6 +554,10 @@ export function createMemoryHost(
         abort: undefined,
         timeoutMs: input.connectTimeoutMs ?? input.timeoutMs,
         useTokenId,
+        channel: input.channel,
+        origin: wanted.origin,
+        imageDownload: parent !== undefined,
+        ...(input.maxResponseBytes === undefined ? {} : { maxResponseBytes: input.maxResponseBytes }),
       });
       return { id };
     },
@@ -565,9 +593,15 @@ export function createMemoryHost(
       }
       const frames = nextFrames(script, nextTurn);
       nextTurn += 1;
+      let received = 0;
       for (const frame of frames) {
         if (cancelled(record)) {
           return "cancelled";
+        }
+        received += typeof frame === "string" ? new TextEncoder().encode(frame).byteLength : frame.byteLength;
+        if (record.maxResponseBytes !== undefined && received > record.maxResponseBytes) {
+          record.status = "failed";
+          throw createPrologueError("MODEL_RESPONSE_INVALID", "The model response exceeded its byte limit.");
         }
         deliver(input, frame);
       }

@@ -14099,6 +14099,7 @@ export interface Observation {
     readonly body: ExactRef<"resource">;
     readonly takenAtMs: number;
     readonly expiresAtMs: number;
+    readonly shrunkBy?: number;
 }
 
 ui-control/core/surface.d.ts :: ObservationKind
@@ -14198,6 +14199,9 @@ export interface UiControl {
         readonly kind: ObservationKind;
         readonly nowMs: number;
         readonly cancelled?: () => boolean;
+        readonly gate?: EffectGate;
+        readonly now?: ClockReading;
+        readonly clockMs?: () => Promise<number>;
     }): Promise<Observation>;
     prepare(input: {
         readonly observationRef: ExactRef<"observation">;
