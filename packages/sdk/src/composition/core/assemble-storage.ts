@@ -334,6 +334,7 @@ export function assembleCatalogs(
     | "assembly"
     | "cells"
     | "input"
+    | "ledgerFailures"
     | "random"
     | "report"
     | "resources"
@@ -358,11 +359,14 @@ export function assembleCatalogs(
   | "fetchPageHere"
   | "bindAttachmentsHere"
 > {
-  const { input, assembled, runtimeConfig, assembly, cells, report, random, resources } = scope;
+  const { input, assembled, runtimeConfig, assembly, cells, report, random, resources, ledgerFailures } = scope;
 
-  const tools = createToolCatalog({ ...DEFAULT_TOOL_LIMITS, maxTimeoutMs: runtimeConfig.tool.maxTimeoutMs });
+  const tools = createToolCatalog({ ...DEFAULT_TOOL_LIMITS, maxTimeoutMs: runtimeConfig.tool.maxTimeoutMs,
+    onTimeoutClamped: ({ tool, askedMs, appliedMs }) => ledgerFailures.push({ seq: ledgerFailures.length + 1, kind: "tool-timeout-clamped",
+      detail: `Tool "${tool}" asked for a ${String(askedMs)} ms timeout; it runs with the Runtime ceiling of ${String(appliedMs)} ms.` }) });
   const systemTools = resolveSystemTools({
     assembled,
+    timeouts: { maxTimeoutMs: runtimeConfig.tool.maxTimeoutMs, quickTimeoutMs: runtimeConfig.tool.quickTimeoutMs },
     ...(runtimeConfig.tool.askUserQuestionTypes === undefined ? {} : { askUserQuestionTypes: runtimeConfig.tool.askUserQuestionTypes }),
     ...(runtimeConfig.tool.askUserReferenceKinds === undefined ? {} : { askUserReferenceKinds: runtimeConfig.tool.askUserReferenceKinds }),
     // 检查器各收什么参数：`board-wait` 的 `params` 照它们写类型。

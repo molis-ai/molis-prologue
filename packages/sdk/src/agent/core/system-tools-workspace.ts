@@ -235,8 +235,9 @@ export function workspaceTools(tool: ToolContext) {
       const ready = new Promise<void>((resolve) => {
         opened = resolve;
       });
-      let recorded: Promise<void> | undefined;
-      const record = (receipt: Awaited<ReturnType<WorkspaceMutator["runCommand"]>>): Promise<void> => {
+      let recorded: Promise<string> | undefined;
+      /** 记下这条命令的事实。回的是要补在观察末尾的一句（回执没存下时说一声），存好了就是空串。 */
+      const record = (receipt: Awaited<ReturnType<WorkspaceMutator["runCommand"]>>): Promise<string> => {
         if (recorded) return recorded;
         recorded = (async () => {
           // 退出码是执行事实。**不在这里下「测试通过」的结论。**
@@ -247,16 +248,17 @@ export function workspaceTools(tool: ToolContext) {
             commandId: receipt.commandId,
             effectRef: receipt.effectRef,
           });
-          if (callId !== undefined && input.onCommandReceipt !== undefined) {
-            try {
-              await input.onCommandReceipt(callId, { kind: WORKSPACE_COMMAND_RECEIPT_KIND, version: 1,
-                rootRef: input.rootRef!, executable, argv, receipt });
-            } catch {
-              // The process already ran. A storage failure must not invite
-              // a new command; preserve the existing effect for reconciliation.
-              throw createPrologueError("EFFECT_RECONCILE_REQUIRED",
-                "The command executed, but its durable receipt could not be saved. Do not repeat it; inspect the existing effect.");
-            }
+          if (callId === undefined || input.onCommandReceipt === undefined) return "";
+          try {
+            await input.onCommandReceipt(callId, { kind: WORKSPACE_COMMAND_RECEIPT_KIND, version: 1,
+              rootRef: input.rootRef!, executable, argv, receipt });
+            return "";
+          } catch {
+            /*
+             * 命令跑完了，结果就在手上：这不是「不知道发生了没有」，不进对账。副作用链上那一笔有它自己的回执；
+             * 没存下的只是这份附带的命令记录。照实说一句，并说清不要再跑一遍。
+             */
+            return "\nreceipt: not saved (the command ran and its result is above; its record could not be stored — do not run it again for that)";
           }
         })();
         return recorded;
@@ -280,14 +282,14 @@ export function workspaceTools(tool: ToolContext) {
         running = mutatorOf().runCommand(plan, await input.now(), gate);
         opened();
         const receipt = await running;
-        await record(receipt);
+        const unsaved = await record(receipt);
         return [
           `exit ${exitOutcome(receipt)}`,
           receipt.stdout && `stdout:\n${receipt.stdout}`,
           receipt.stderr && `stderr:\n${receipt.stderr}`,
         ]
           .filter(Boolean)
-          .join("\n");
+          .join("\n") + unsaved;
       } finally {
         opened();
         stop?.();

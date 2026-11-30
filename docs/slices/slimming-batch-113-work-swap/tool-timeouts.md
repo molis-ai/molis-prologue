@@ -1,0 +1,31 @@
+# tool-timeouts（R4-03：`T-01`、`A-09` 余项、`D-51` 删桩）
+
+合同条目见 [slimming-batch-113.md](../slimming-batch-113.md)。
+
+## A. 必须改
+
+- **Work 要从工具名单里去掉 `bounded-script`。** 它已从系统工具闭集 `SYSTEM_TOOL_NAMES`（及类型 `SystemToolName`）里删掉，`runtime.systemTools` 里不再有这一项，执行器里也没有它的分支。Work 的工具目录（`run-script`、`invoke-skill` 旁边那一条）不能只靠 SDK 过滤，要把这个名字从名单里删掉；角色档案、授权名单、场景包里写着它的也一并删掉（留着不会拒跑，只会被当成这台 Runtime 没有的名字滤掉，记一条 `tool-names-ignored`）。
+- 对 `AuditKind` 做穷举 `switch` 的：多了 `tool-timeout-clamped`。
+- 自己实现 `ResolvedConfig`（而不是从 `resolveModuleConfig` 拿）的：`tool` 多一个必填字段 `quickTimeoutMs: number`。
+
+## B. 行为变了
+
+1. **工具超时天花板默认 60 秒 → 180 秒**（`DEFAULT_TOOL_LIMITS.maxTimeoutMs` / `config.tool.maxTimeoutMs` 默认值）。
+2. **系统工具不再统一 30 秒，分两档**（`T-01`）：
+   - 跟天花板（`config.tool.maxTimeoutMs`）走：`run-command`、`await-commands`、`await-subagents`、`invoke-skill`、`run-script`、`fetch-page`、`web-search`、`generate-image`、`speak`、`transcribe`、`surface-act`、`list-mcp-resources`、`read-mcp-resource`。
+   - 其余用快的那一档 `config.tool.quickTimeoutMs`（默认 30 秒，和原来一样；高过天花板时按天花板算）。
+   - 等人的那一段两档都不计时（不变）。Work 若给 `config.tool.maxTimeoutMs` 配了很大的数，跑命令等那一档现在真的能跑那么久；轮次、预算和墙钟上限不变。
+3. **工具登记的超时高过天花板：按天花板登记，不再拒**。Runtime 目录（`runtime.tools.register` / `update`）、场景包工具、会话与这一跑的动态工具都一样；`register` 交回的登记就是夹过的那个数，同时在 `runtime.ledgerFailures` 记一条开发期诊断 `tool-timeout-clamped`（说哪样工具、要了多久、按多久跑）。原来这种情况抛 `TOOL_REGISTRATION_INVALID`（"A tool timeout may not exceed the Runtime limit…"）。超时不是正整数仍抛 `TOOL_REGISTRATION_INVALID`。
+4. **`run-command` 跑完了、附带的命令记录没存下（`command-receipt` 资源发布失败）：不再锁对账**（`A-09`）。原来这一跑以 `EFFECT_RECONCILE_REQUIRED` 失败、停在 `reconcile-required`；现在照常交回命令结果，观察末尾补一句 `receipt: not saved (… do not run it again for that)`，这一跑继续。这种情况下没有 `command-receipt` 事件。副作用链上那一笔的回执、真未知（派出后结果丢了）仍走对账，不变。
+
+## C. 新增
+
+- `config.tool.quickTimeoutMs?: number`：系统工具快的那一档的超时。不是正整数时当没配（不报错）。
+- `ToolCatalogLimits.onTimeoutClamped?(notice: { tool, askedMs, appliedMs })`：自己用 `createToolCatalog` 建目录时，夹紧发生就叫它。Runtime 里的目录已接到 `ledgerFailures`。
+- `AuditKind` 新值 `tool-timeout-clamped`。
+
+## D. 注意事项
+
+- `await-commands` 不传 `timeoutMs` 时仍默认在工具里等 600 秒，`await-subagents` 的 `timeoutMs` 仍不设上限；它们现在受天花板（默认 180 秒）而不是 30 秒约束。等得比天花板久的那一次，到天花板时报的是工具超时，不是「还在跑」的正常回答。要等得更久，用 `park`，或把天花板配大。这一刀没改等待本身。
+- 写后检查（`afterWriteCheck`）执行器答的命令 `timeoutMs` 高过天花板时仍当「没查成」，没改成夹紧（不在这一刀的文件范围里）。
+- MCP 工具登记时的超时仍取 `DEFAULT_TOOL_LIMITS.maxTimeoutMs`（现为 180 秒），不读 `config.tool.maxTimeoutMs`（归 `OM-C10`）。Work 若把天花板配得比 180 秒低，每样 MCP 工具会按天花板登记并各记一条 `tool-timeout-clamped`，原来是登记失败。

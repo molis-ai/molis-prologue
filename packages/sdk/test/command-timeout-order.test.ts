@@ -197,6 +197,8 @@ writeFileSync('late.txt', '1');
       network: { model: true },
       posture: { sandbox: "workspace-write" },
       rules: [{ source: "user", effect: "allow", kinds: ["exec", "external_send"] }],
+      // run-command follows the Runtime ceiling: a short one makes the call deadline end the slow command here.
+      config: { tool: { maxTimeoutMs: 3_000 } },
     });
     const cred = await runtime.credentials.write({
       label: "k",
