@@ -4,7 +4,7 @@ import type { ModelEvent } from "../../model/core/index.js";
 import type { ScopedStorage } from "../../runtime/core/index.js";
 import { serializeEvents } from "./export.js";
 import { RUN_KIND, SESSION_KIND, isPersisted, runRecordId, secureBodyFor } from "./records.js";
-import { discardRunBlocks, isUnfinishedRun, listSessionRunRecords, readPersistedRun, readRunEvents } from "./run-journal.js";
+import { discardRunBlocks, isUnfinishedRun, listSessionRunRecords, readPersistedRun, readRunEvents, type RunGapReport } from "./run-journal.js";
 import { isTerminalEventType } from "./run.js";
 import { DEFAULT_INPUT_QUEUE_LIMITS, inputBookCommit, queueParkedAnswer, readInputBook, settleRunInputs, type InputQueueLimits, type InputRecord } from "./input-queue.js";
 
@@ -67,7 +67,7 @@ export async function interruptedRuns(store: ScopedStorage, session: ExactRef<"s
 
 /** A closed run keeps no parking marker (it waits on nothing any more) and no progress watermark (it has no blocks). */
 const withoutParked = (metadata: Readonly<Record<string, unknown>>): Record<string, unknown> => {
-  const { parked: _parked, through: _through, ...rest } = metadata;
+  const { parked: _parked, through: _through, nextBlock: _nextBlock, ...rest } = metadata;
   return rest;
 };
 
@@ -87,6 +87,8 @@ export async function closeInterruptedRun(input: {
   readonly answered?: { readonly pending: string; readonly text: string };
   /** 会话排队的上限。不给用模块默认。 */
   readonly inputLimits?: InputQueueLimits;
+  /** 已存的过程块读到断口时报一次（只有起止号）。收口照样按读到的前缀做。 */
+  readonly onGap?: RunGapReport;
 }): Promise<void> {
   const session = await activeSession(input.store, input.session);
   if (input.run.kind !== "run" || input.run.revision !== 1) throw createPrologueError("RUN_NOT_REPLAYABLE", "The run reference does not match this recovery.");
@@ -97,7 +99,7 @@ export async function closeInterruptedRun(input: {
     throw createPrologueError("RUN_NOT_REPLAYABLE", "The interrupted run does not belong to this session.");
   }
   // 未收场的这一跑：记录正文接上已存的过程块，并回这一条一起收口。
-  const opening = await readRunEvents(input.store, input.session.id, input.run.id, held);
+  const { events: opening } = await readRunEvents(input.store, input.session.id, input.run.id, held, input.onGap);
   const limits = input.inputLimits ?? DEFAULT_INPUT_QUEUE_LIMITS;
   const withAnswer = (records: readonly InputRecord[]) => input.answered === undefined ? undefined : queueParkedAnswer(records, {
     inputId: `answer.${input.answered.pending}`, pendingId: input.answered.pending, runId: input.run.id, text: input.answered.text, atMs: input.atMs,

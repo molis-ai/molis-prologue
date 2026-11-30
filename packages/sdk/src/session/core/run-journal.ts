@@ -1,4 +1,4 @@
-import { createPrologueError, isPrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, isPrologueError, type PrologueError } from "../../kernel/core/index.js";
 import type { ModelEvent } from "../../model/core/index.js";
 import type { ScopedStorage, ScopedStorageReader } from "../../runtime/core/index.js";
 import type { StorageRecord, StorageCommitInput } from "../../host/core/index.js";
@@ -43,6 +43,7 @@ export function readPersistedRun(metadata: unknown): PersistedRun | undefined {
     state: storedRunState(held.state),
     ...(typeof held.startedAtMs === "number" ? { startedAtMs: held.startedAtMs } : {}),
     ...(Number.isSafeInteger(held.through) && (held.through as number) >= 0 ? { through: held.through as number } : {}),
+    ...(Number.isSafeInteger(held.nextBlock) && (held.nextBlock as number) >= 0 ? { nextBlock: held.nextBlock as number } : {}),
     ...(parkedOf(held.parked) === undefined ? {} : { parked: parkedOf(held.parked)! }),
   };
 }
@@ -59,6 +60,7 @@ function asMetadata(held: PersistedRun): Record<string, unknown> {
     state: held.state,
     ...(held.startedAtMs === undefined ? {} : { startedAtMs: held.startedAtMs }),
     ...(held.through === undefined ? {} : { through: held.through }),
+    ...(held.nextBlock === undefined ? {} : { nextBlock: held.nextBlock }),
     ...(held.parked === undefined ? {} : { parked: { pending: held.parked.pending, ...(held.parked.step === undefined ? {} : { step: { ...held.parked.step } }) } }),
   };
 }
@@ -155,9 +157,12 @@ export interface RunProgressBlock {
   readonly prefix: () => readonly ModelEvent[];
 }
 
-/** 块的身份：会话、跑、起始号。起止号首尾相接，读的时候从 Run 记录的 `through` 起一块接一块往下找。 */
-function runBlockId(sessionId: string, runId: string, from: number): string {
-  return `${sessionId}.${runId}.${from}`;
+/**
+ * 块的身份：会话、跑、块号（这一跑写的第几块，从 0 起）。读的时候从 Run 记录的 `nextBlock` 起按块号往下找，
+ * 起止号首尾相接；块号连续，所以中间少一块时，后面那块仍能按号拿到、看得出接不上。
+ */
+function runBlockId(sessionId: string, runId: string, seq: number): string {
+  return `${sessionId}.${runId}.${seq}`;
 }
 
 interface BlockMetadata { readonly sessionId: string; readonly runId: string; readonly from: number; readonly to: number }
@@ -170,22 +175,40 @@ function blockOf(record: StorageRecord | undefined): BlockMetadata | undefined {
     ? { sessionId, runId, from: from as number, to: to as number } : undefined;
 }
 
+/** 读到断口时交出的诊断：只有起止号，不带正文。 */
+export type RunGapReport = (error: PrologueError) => void;
+
 /**
- * 一跑已存下的全部事件：Run 记录的正文，接上它后面首尾相接的过程块。**接不上就读到那儿为止**——只可能少最后几块，
- * 不会读出重复或跳号的账；已并回记录的旧块起始号在 `through` 之前，从这里读不到。
+ * 一跑已存下的全部事件：Run 记录的正文，接上它后面首尾相接的过程块。**接不上就读到那儿为止**，不会读出重复或跳号的账；
+ * 已并回记录的旧块块号在 `nextBlock` 之前，从这里读不到。
+ *
+ * 断口要让人知道，不悄悄少字：手上这一块的起始号接不上前一块的末尾，或者该有的那一块不在、而下一块号却在，就经
+ * `onGap` 报一次（`STORAGE_RECONCILE_REQUIRED`，只说断在第几条）。只多看下一块号这一条，不整种列块。
  */
-export async function readRunEvents(store: ScopedStorageReader, sessionId: string, runId: string, held: PersistedRun): Promise<ModelEvent[]> {
+export async function readRunEvents(store: ScopedStorageReader, sessionId: string, runId: string, held: PersistedRun,
+  onGap?: RunGapReport): Promise<{ readonly events: ModelEvent[]; readonly nextBlock: number }> {
   const events = await decryptEvents(store, RUN_KIND, runRecordId(sessionId, runId));
   let at = held.through ?? events.length;
   if (at !== events.length) {
     throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "A stored run record does not match its own event count.");
   }
-  for (;;) {
-    const id = runBlockId(sessionId, runId, at);
-    const block = blockOf(await store.get({ kind: RUN_BLOCK_KIND, id }));
-    if (block === undefined || block.sessionId !== sessionId || block.runId !== runId || block.from !== at) return events;
-    const more = await decryptEvents(store, RUN_BLOCK_KIND, id);
-    if (more.length !== block.to - block.from) return events;
+  const blockAt = async (seq: number) => {
+    const block = blockOf(await store.get({ kind: RUN_BLOCK_KIND, id: runBlockId(sessionId, runId, seq) }));
+    return block !== undefined && block.sessionId === sessionId && block.runId === runId ? block : undefined;
+  };
+  const gap = (): void => onGap?.(createPrologueError("STORAGE_RECONCILE_REQUIRED",
+    `This run's saved progress breaks after event ${at}; it was read up to there and the rest is missing.`));
+  for (let seq = held.nextBlock ?? 0; ; seq += 1) {
+    const block = await blockAt(seq);
+    if (block === undefined) {
+      if (await blockAt(seq + 1) !== undefined) gap();
+      return { events, nextBlock: seq };
+    }
+    const more = block.from === at ? await decryptEvents(store, RUN_BLOCK_KIND, runBlockId(sessionId, runId, seq)) : undefined;
+    if (more === undefined || more.length !== block.to - block.from) {
+      gap();
+      return { events, nextBlock: seq };
+    }
     events.push(...more);
     at = block.to;
   }
@@ -198,14 +221,16 @@ const MAX_UNMERGED_BLOCKS = 32;
  * 一跑的过程追加写。**只在会话写链里调用**：「这一跑还没收场、会话没被清除」的检查和这一笔写之间没有别的写。
  *
  * 每块一行、CAS 新建，和「消费注入」同一笔提交。没并的块数到 `MAX_UNMERGED_BLOCKS`，或没并的字节追上了 Run 记录本身
- * （按倍增并，总写量随账长线性），就从内存里的账并回 Run 记录（整份一次写，带上 `through`），再删掉并过的块。
- * 删不掉的留着：起始号在 `through` 之前，读不到；收场后再删，清除会话时一并清。
+ * （按倍增并，总写量随账长线性），就从内存里的账并回 Run 记录（整份一次写，带上 `through` 与 `nextBlock`），再删掉并过的块。
+ * 删不掉的留着：块号在 `nextBlock` 之前，读不到；收场后再删，清除会话时一并清。
  */
 export class RunBlockJournal {
   private unmerged: string[] = [];
   private unmergedBytes = 0;
   private headBytes: number | undefined;
   private readonly stale = new Set<string>();
+  /** 下一块的块号。开始记录没有块，从 0 起。 */
+  private nextSeq = 0;
 
   constructor(
     private readonly store: ScopedStorage,
@@ -217,7 +242,8 @@ export class RunBlockJournal {
     if (await unfinishedHead(this.store, this.sessionId, this.runId) === undefined) {
       throw createPrologueError("SESSION_LEDGER_COMMIT_FAILED", "The active Run record is no longer writable; progress was not published.");
     }
-    const id = runBlockId(this.sessionId, this.runId, block.from);
+    // 块号写不写得上都往前走：一个说不清的号不再复用。
+    const id = runBlockId(this.sessionId, this.runId, this.nextSeq++);
     const secureBody = encodeEvents(block.events);
     const write: StorageCommitInput = { kind: RUN_BLOCK_KIND, id, expectedVersion: 0,
       metadata: { sessionId: this.sessionId, runId: this.runId, from: block.from, to: block.from + block.events.length }, secureBody };
@@ -243,7 +269,7 @@ export class RunBlockJournal {
     const secureBody = encodeEvents(prefix);
     try {
       await this.store.commit({ kind: RUN_KIND, id: head.record.id, expectedVersion: head.record.version,
-        metadata: asMetadata({ ...head.held, state: "running", through: prefix.length }), secureBody });
+        metadata: asMetadata({ ...head.held, state: "running", through: prefix.length, nextBlock: this.nextSeq }), secureBody });
     } catch {
       return;
     }
@@ -294,12 +320,13 @@ export async function discardRunBlocks(store: ScopedStorage, sessionId: string, 
  * 正常关机时把这一跑停放在一道题上：已存的块并回同一条记录，只多一个标记。执行者此前已封口——封口时已把推过的都存下——
  * 不会再有进度写入。记录已不是未结束的就什么都不写：那一跑在封口前已经收场了。
  */
-export async function parkRunRecord(store: ScopedStorage, sessionId: string, runId: string, pending: string, step?: ParkedStep): Promise<boolean> {
+export async function parkRunRecord(store: ScopedStorage, sessionId: string, runId: string, pending: string, step?: ParkedStep,
+  onGap?: RunGapReport): Promise<boolean> {
   const head = await unfinishedHead(store, sessionId, runId);
   if (head === undefined) return false;
-  const events = await readRunEvents(store, sessionId, runId, head.held);
+  const { events, nextBlock } = await readRunEvents(store, sessionId, runId, head.held, onGap);
   await store.commit({ kind: RUN_KIND, id: head.record.id, expectedVersion: head.record.version,
-    metadata: asMetadata({ ...head.held, through: events.length, parked: { pending, ...(step === undefined ? {} : { step }) } }),
+    metadata: asMetadata({ ...head.held, through: events.length, nextBlock, parked: { pending, ...(step === undefined ? {} : { step }) } }),
     secureBody: encodeEvents(events) });
   // 并过的块读不到了；删不掉的留给清除会话。
   await discardRunBlocks(store, sessionId, runId).catch(() => undefined);
@@ -307,12 +334,12 @@ export async function parkRunRecord(store: ScopedStorage, sessionId: string, run
 }
 
 /** Incomplete stored prefix, never a terminal replay or a restarted executor. */
-export async function readRunProgress(store: ScopedStorage, sessionId: string, runId: string): Promise<readonly ModelEvent[]> {
+export async function readRunProgress(store: ScopedStorage, sessionId: string, runId: string, onGap?: RunGapReport): Promise<readonly ModelEvent[]> {
   const head = await unfinishedHead(store, sessionId, runId);
   if (head === undefined) {
     throw createPrologueError("RUN_NOT_REPLAYABLE", "Only this session's unfinished Run has a readable progress prefix.");
   }
-  return readRunEvents(store, sessionId, runId, head.held);
+  return (await readRunEvents(store, sessionId, runId, head.held, onGap)).events;
 }
 
 /**

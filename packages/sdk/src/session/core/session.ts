@@ -878,7 +878,8 @@ function makeSession(
         if (seed.ephemeral || runRef.kind !== "run" || runRef.revision !== 1) {
           throw createPrologueError("RUN_NOT_REPLAYABLE", "This Run has no persisted progress prefix.");
         }
-        return readRunProgress(deps.store, seed.id, runRef.id);
+        // 读到断口照实报一次（只有起止号），不悄悄少字。
+        return readRunProgress(deps.store, seed.id, runRef.id, (error) => deps.onLedgerFailure?.(runRef, error));
       });
     },
 

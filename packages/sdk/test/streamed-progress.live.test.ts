@@ -246,4 +246,43 @@ describe("流式文字先推后存", () => {
       expect(written / terminalBytes).toBeLessThanOrEqual(5);
     } finally { await runtime.shutdown(); }
   });
+
+  it("中间少一块：readRunProgress 停在断口前，经账失败口报一次，只有起止号不带正文", async () => {
+    const { runtime, start } = await ready();
+    const session = await runtime.sessions.create();
+    // 开场够大，几块小块既不到并块的字节也不到块数：五块都留在盘上。
+    const big = { ...start, messages: [{ role: "user" as const, text: `opening ${"o".repeat(100_000)}` }] };
+    const step = Promise.withResolvers<void>();
+    const run = await session.startRun(big, async ({ emit, flushProgress }) => {
+      for (let i = 0; i < 5; i += 1) {
+        emit({ type: "text-delta", text: `part-${i} ` });
+        await flushProgress();
+      }
+      await step.promise;
+      emit({ type: "completed" });
+    });
+    const seen: ModelEvent[] = [];
+    run.subscribe((event) => seen.push(event));
+    try {
+      for (let i = 0; i < 200 && seen.filter(isStreamed).length < 5; i += 1) await new Promise((r) => setTimeout(r, 5));
+      await new Promise((r) => setTimeout(r, 20));
+      const blocks = [...(await runtime.store.list({ kind: "run-blocks" })).records]
+        .sort((a, b) => (a.metadata.from as number) - (b.metadata.from as number));
+      expect(blocks).toHaveLength(5);
+      expect(await session.readRunProgress(run.ref)).toEqual(seen);
+      expect(runtime.ledgerFailures).toEqual([]);
+      await runtime.store.discard({ kind: "run-blocks", id: blocks[2]!.id });
+      const saved = await session.readRunProgress(run.ref);
+      expect(saved).toEqual(seen.slice(0, 3));
+      const reported = runtime.ledgerFailures.filter((entry) => entry.kind === "ledger-write-failed");
+      expect(reported).toHaveLength(1);
+      expect(reported[0]).toMatchObject({ detail: `run ${run.ref.id}`, code: "STORAGE_RECONCILE_REQUIRED" });
+      expect(JSON.stringify(reported)).not.toContain("part-");
+      expect(JSON.stringify(reported)).not.toContain(SECRET);
+      step.resolve();
+      await settled(run);
+      // 终态整本账来自内存：断口不影响收场后的回放。
+      expect(await session.replay(run.ref)).toEqual(seen);
+    } finally { step.resolve(); await runtime.shutdown(); }
+  });
 });

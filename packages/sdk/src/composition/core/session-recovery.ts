@@ -64,6 +64,8 @@ export function sessionRecovery(input: {
   /** 停放的跑绑着步骤时：回答前核这一步还归它，交出时收掉那次尝试。 */
   readonly boards: TaskBoardStore;
   readonly ledgerFailures: AuditEntry[];
+  /** 收口时已存的过程块读到断口：和事件账落不下去同一个出口报（只有起止号）。 */
+  readonly onLedgerFailure?: (run: ExactRef<"run">, error: unknown) => void;
   /** 收口那一笔里没读到的补充进会话排队，按同一份上限。 */
   readonly inputLimits?: { readonly maxQueued: number; readonly maxRecords: number };
 }) {
@@ -111,6 +113,7 @@ export function sessionRecovery(input: {
     if (question === undefined) throw createPrologueError("PENDING_ALREADY_SETTLED", "The parked question cannot be read; nothing was handed over.");
     const atMs = (await input.readClock()).wallTimeMs;
     await closeInterruptedRun({ store: input.store, session, run: view.ref, expectedVersion: view.version,
+      onGap: (error) => input.onLedgerFailure?.(view.ref, error),
       ...(input.inputLimits === undefined ? {} : { inputLimits: input.inputLimits }),
       atMs, operations: view.operations, questions: view.questions,
       answered: { pending: settled.pending.ref.id, text: answerInput(question, settled) } });
@@ -193,6 +196,7 @@ export function sessionRecovery(input: {
         const checked = (await report(session)).runs.find(item => item.ref.id === run.id);
         if (checked && (!checked.canClose || checked.waiting || input.liveSession(session.id))) throw createPrologueError("EFFECT_RECONCILE_REQUIRED", "The run still has unresolved work; it was not closed.");
         await closeInterruptedRun({ store: input.store, session, run, expectedVersion,
+          onGap: (error) => input.onLedgerFailure?.(run, error),
           ...(input.inputLimits === undefined ? {} : { inputLimits: input.inputLimits }),
           atMs: (await input.readClock()).wallTimeMs, operations: checked?.operations ?? [], questions: before?.questions ?? [] });
         // Closed without its answer, a parked run ends as a crash orphan does: the step it held waits for a person.
