@@ -36,7 +36,8 @@ function strings(value: unknown): readonly string[] {
 export function freezeReadRestrictions(value: unknown): readonly MemoryReadRestriction[] | undefined {
   if (value === undefined) return undefined;
   if (!Array.isArray(value)) denied();
-  return Object.freeze((value as readonly unknown[]).map((item): MemoryReadRestriction => {
+  // Array.from visits holes as undefined, so a sparse array is malformed rather than silently shorter.
+  return Object.freeze(Array.from(value as readonly unknown[], (item): MemoryReadRestriction => {
     if (!plainObject(item) || (item.read !== "none" && item.read !== "explicit")) denied();
     const one = item as Readonly<Record<string, unknown>>;
     const list = (key: "scenes" | "kinds" | "lifecycles" | "sources") => one[key] === undefined ? {} : { [key]: strings(one[key]) };
@@ -66,14 +67,11 @@ function covers(restriction: MemoryReadRestriction, target: MemoryRestrictionTar
 }
 
 /**
- * Applies the operation's restrictions to one read of one entry, on top of the SDK's own rules (which have already
- * passed): MEMORY_SCOPE_DENIED when any covering restriction refuses it. `named` means the operation names this entry.
+ * Whether the operation's restrictions still let this one read of this entry through, on top of the SDK's own rules
+ * (which have already passed). `named` means the operation names this entry.
  */
-export function checkReadRestrictions(restrictions: readonly MemoryReadRestriction[] | undefined,
-  read: { readonly action: "read" | "manage-read"; readonly readMode?: string; readonly named: boolean }, target: MemoryRestrictionTarget): void {
-  for (const restriction of restrictions ?? []) {
-    if (!covers(restriction, target)) continue;
-    if (restriction.read === "none") denied();
-    if (!read.named || (read.action === "read" && read.readMode !== "explicit")) denied();
-  }
+export function readRestrictionsAllow(restrictions: readonly MemoryReadRestriction[] | undefined,
+  read: { readonly action: "read" | "manage-read"; readonly readMode?: string; readonly named: boolean }, target: MemoryRestrictionTarget): boolean {
+  return (restrictions ?? []).every((restriction) => !covers(restriction, target)
+    || (restriction.read === "explicit" && read.named && (read.action !== "read" || read.readMode === "explicit")));
 }

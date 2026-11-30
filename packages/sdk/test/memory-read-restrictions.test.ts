@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createRuntime, type MemoryAuthority, type MemoryAuthorizationRequest, type MemoryPolicyConfig,
   type MemoryReadMode, type MemoryReadRestriction, type Runtime } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
+import { createMemoryAccess } from "../src/memory/core/access.js";
+import { compileMemoryPolicy } from "../src/memory/core/policy.js";
 
 const A = { scope: "user" as const, owner: "alice" };
 const roots: string[] = [], runtimes: Runtime[] = [];
@@ -23,18 +25,21 @@ function policy(modes: readonly MemoryReadMode[] = ["task", "explicit"]): Memory
     rows: [{ id: "health-named-only", selector: { kinds: ["health"] }, read: { modes: ["explicit"] } }] } };
 }
 
-/** The App answers each task read with its current, user-set preferences; management is never restricted here. */
+/**
+ * The App answers each task read with its current, user-set preferences. With `everywhere` it also attaches them to
+ * every management answer, writes and deletes included, which the SDK must ignore for anything but a user-facing read.
+ */
 async function setup(options: { policy?: MemoryPolicyConfig } = {}) {
   const root = mkdtempSync(join(tmpdir(), "prologue-read-restrictions-"));
   roots.push(root);
-  const state: { restrictions?: unknown } = {};
+  const state: { restrictions?: unknown; everywhere?: boolean } = {};
   const asked: MemoryAuthorizationRequest[] = [];
   const authority: MemoryAuthority = {
     defaultContext: { consumer: "person", currentScene: "coding", purpose: "management" },
     async authorize(request) {
       asked.push(request);
-      const task = request.context.purpose === "task";
-      return { allowed: true, ...(task && state.restrictions !== undefined ? { restrictions: state.restrictions as readonly MemoryReadRestriction[] } : {}) };
+      const applies = state.everywhere === true || request.context.purpose === "task";
+      return { allowed: true, ...(applies && state.restrictions !== undefined ? { restrictions: state.restrictions as readonly MemoryReadRestriction[] } : {}) };
     },
   };
   const runtime = await createRuntime({ app: { appId: "test.read-restrictions", appVersion: "0.1.0" },
@@ -94,13 +99,55 @@ describe("an App decision's read restrictions narrow one operation", () => {
 
   it("refuses the whole operation when the restrictions are malformed, without asking twice or crashing", async () => {
     const { task, state, asked } = await setup();
+    const sparse: unknown[] = [];
+    sparse[1] = { kinds: ["health"], read: "none" };
     for (const malformed of [{ kinds: ["health"], read: "none" }, [{ kinds: ["health"], read: "task" }], [{ read: "none", kinds: "health" }],
-      [null], [{ read: "explicit", extra: ["x"] }]]) {
+      [null], [{ read: "explicit", extra: ["x"] }], sparse]) {
       state.restrictions = malformed;
       const before = asked.length;
       await expect(task().list({ ...A })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
       expect(asked.length - before).toBe(1);
     }
+  });
+
+  it("never narrows a write, delete or scope removal, even when the App attaches restrictions to every answer", async () => {
+    const { runtime, state, habit, imported, health } = await setup();
+    state.everywhere = true;
+    state.restrictions = [{ kinds: ["health"], read: "none" }];
+    // A management read is the App's choice: told so, the person's own list hides health too.
+    expect(ids(await runtime.memory.list({ ...A }))).toEqual(ids([habit, imported]));
+    // Writes and their own pre-reads are not narrowed: pause, resume, edit and remove the restricted entry.
+    const paused = await runtime.memory.pause(health.ref, "user paused", { expectedVersion: health.version, operationId: "pause-health" });
+    const resumed = await runtime.memory.resume(health.ref, { expectedVersion: paused.version, operationId: "resume-health" });
+    const edited = await runtime.memory.update(health.ref, { text: "prefers no sugar" }, { expectedVersion: resumed.version, operationId: "edit-health" });
+    expect(edited.text).toBe("prefers no sugar");
+    // A scope removal previews and removes every entry, the restricted one included.
+    const preview = await runtime.memory.previewScope({ ...A });
+    expect(preview.count).toBe(3);
+    expect(await runtime.memory.removeScope({ ...A, fingerprint: preview.fingerprint, operationId: "clear-alice" })).toHaveLength(3);
+    state.restrictions = undefined;
+    expect(await runtime.memory.list({ ...A })).toEqual([]);
+    expect(await runtime.memory.get(health.ref)).toBeUndefined();
+  });
+
+  it("applies each operation's restrictions only to its own requests in a mixed batch", async () => {
+    const appId = "test.read-restrictions";
+    const asked: string[] = [];
+    const access = createMemoryAccess({ appId, policy: compileMemoryPolicy(policy(), { appId, recallAlgorithms: ["keyword"] }), now: async () => 10,
+      context: { consumer: "person", currentScene: "coding", purpose: "management" },
+      authority: { authorize: async (request) => {
+        asked.push(request.operation);
+        // Only the management read carries a preference; the named explicit read carries none.
+        return { allowed: true, ...(request.operation === "manage-read" ? { restrictions: [{ kinds: ["health"], read: "none" as const }] } : {}) };
+      } } });
+    const target = (id: string, kind: string) => ({ ref: { kind: "memory" as const, id, revision: 1 as const }, version: 1, ...A, kind,
+      classification: { scenes: ["coding"], lifecycle: "lasting" }, createdAtMs: 1, identityKnown: true });
+    const policies = await access.checkMany([{ action: "read", target: target("health-1", "health"), readMode: "explicit" },
+      { action: "manage-read", target: target("habit-1", "habit") }]);
+    expect(policies).toHaveLength(2);
+    expect(asked.sort()).toEqual(["manage-read", "read"]);
+    await expect(access.checkMany([{ action: "read", target: target("habit-2", "habit"), readMode: "explicit" },
+      { action: "manage-read", target: target("health-2", "health") }])).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
   });
 
   it("keeps floor #5: a model's formal write or approval is refused before the App is asked", async () => {

@@ -14,12 +14,14 @@ const end = (run: Run) => new Promise<ModelEvent>((resolve) => {
 });
 
 /** Real Node disk and HTTP dispatch; the local server scripts protocol, not model quality. */
-async function fixture(stage: "allowed" | "pack" | "later" | "version" | "grant" | "failed-recall") {
+async function fixture(stage: "allowed" | "pack" | "later" | "restricted" | "version" | "grant" | "failed-recall") {
   const home = mkdtempSync(join(tmpdir(), "memory-run-access-"));
   mkdirSync(join(home, "project"));
   writeFileSync(join(home, "project", "a.txt"), "tool observation");
   const requests: string[] = [];
   let allowed = true;
+  // The user narrows a read preference mid-Run: every later task read answer says "do not read any entry".
+  let restricted = false;
   let revokedId: string | undefined;
   let firstId: string | undefined;
   let secondId: string | undefined;
@@ -33,10 +35,11 @@ async function fixture(stage: "allowed" | "pack" | "later" | "version" | "grant"
     let raw = "";
     for await (const chunk of request) raw += chunk;
     requests.push(raw);
-    const delta = stage === "later" && requests.length === 1
+    const delta = (stage === "later" || stage === "restricted") && requests.length === 1
       ? { tool_calls: [{ index: 0, id: "read-1", type: "function", function: { name: "read", arguments: JSON.stringify({ path: "a.txt" }) } }] }
       : { content: "finished" };
     if (stage === "later") allowed = false;
+    if (stage === "restricted") restricted = true;
     response.writeHead(200, { "content-type": "text/event-stream" });
     response.end(`data: ${JSON.stringify({ choices: [{ delta }] })}\n\ndata: [DONE]\n\n`);
   });
@@ -69,7 +72,8 @@ async function fixture(stage: "allowed" | "pack" | "later" | "version" | "grant"
           await barrier;
         }
         return { allowed: allowed && !(request.refs ?? []).some((ref) => ref.id === revokedId)
-          && (await configured.memoryAuthority.authorize(request)).allowed };
+          && (await configured.memoryAuthority.authorize(request)).allowed,
+        ...(restricted && request.context.purpose === "task" ? { restrictions: [{ read: "none" as const }] } : {}) };
       },
     },
     rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
@@ -163,6 +167,19 @@ it("revocation after a completed model request prevents reusing its memory on th
   } finally { await f.close(); }
 }, 20_000);
 
+it("a read preference narrowed mid-Run drops that memory from the next turn instead of failing the Run", async () => {
+  const f = await fixture("restricted");
+  try {
+    const { run } = await f.start();
+    const events: ModelEvent[] = [];
+    run.subscribe((event) => events.push(event));
+    expect((await end(run)).type).toBe("completed");
+    expect(f.requests).toHaveLength(2);
+    expect(f.requests[0]).toContain(TEXT);
+    expect(f.requests[1]).not.toContain(TEXT);
+    expect(events.some((event) => event.type === "memory-recalled" && (event as { unavailable?: readonly string[] }).unavailable?.length === 1)).toBe(true);
+  } finally { await f.close(); }
+}, 20_000);
 
 it("a carried version changed while authorizing another memory cannot reach the Provider", async () => {
   const f = await fixture("version");
