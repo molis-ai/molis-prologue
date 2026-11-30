@@ -23,7 +23,7 @@
 ## B. 行为变了
 
 1. **一条记录一个写主人。** 候选与正式记忆共用同一缓存、同一写队列、同一 Host CAS；同一 Runtime 内候选写与正式写串行。
-2. **`candidate → active` 是同一记录上的一次 CAS。** `accept`（人）与 `promote`（App 策略 `decide` 返回 `"promote"` 后）各是一次 Host 提交；没有跨表的预占、补交关联或决定封存。全部检查（来源、权限、候选期限、撤权、取消）都在这一次提交之前，提交之后不再有会报错的步骤：报 `CANCELLED` / `MEMORY_SCOPE_DENIED` 就是零写入。回执丢失时同 `operationId` 重试只确认原提交；另一操作在提交后再来得到 `MEMORY_NOT_ACCEPTED`（不再待定）；跨 Runtime 两个决定同时提交时后到的得到 `STORAGE_CONFLICT`，不会覆盖。
+2. **`candidate → active` 是同一记录上的一次 CAS。** `accept`（人）与 `promote`（App 策略 `decide` 返回 `"promote"` 后）各是一次 Host 提交；没有跨表的预占、补交关联或决定封存。全部检查（来源、权限、候选期限、撤权、取消）都在这一次提交之前，提交之后没有取消 / 撤权 / 权限检查：报 `CANCELLED` / `MEMORY_SCOPE_DENIED` 就是零写入。提交之后仍可能报 `STORAGE_CONFLICT`（本地登记回执时发现这条已被另一处删掉或改到更新的版本）；那时提交可能已经落地，以 `memory.get` 读到的为准，同 `operationId` 重试只确认。回执丢失时同 `operationId` 重试只确认原提交；另一操作在提交后再来得到 `MEMORY_NOT_ACCEPTED`（不再待定）；跨 Runtime 两个决定同时提交时后到的得到 `STORAGE_CONFLICT`，不会覆盖。
 3. **底线 #5 不变且更直接。** 模型 / 提炼器只能 `propose`（产生 `candidate`）；`accept` / `promote` 只允许管理用途。`update` / `setMeta` / `disable` / `resume` / `restore` / `renew` 对候选一律 `MEMORY_NOT_ACCEPTED`——只有批准或删除能改变候选。
 4. **`settleInto` 是一次原子提交。** 目标记录的修改（版本 +1、写上批准者）与候选的消费（无正文墓碑）放进同一个 Host `commitBatch`，两行各自对观察到的存储版本 CAS，前面只有一道检查：要么两行都落地，要么都不落地。另一 Runtime 同时接受、删除或修改了这条候选或目标时整批 `STORAGE_CONFLICT`、零写入，候选不会被应用两次；取消或撤权只可能发生在提交之前，零写入；崩溃不会留下「目标已改、候选仍待定」。回执丢失时同操作重试只确认，不再改目标版本。目标已改版本时 `STORAGE_CONFLICT`，候选保持待定。
 5. **`memory.get` / `getMany` / `list` / `listScopes` / `recall` / `page`（默认）不返回候选**；`page({ filter: { states: ["candidate"] } })` 可以按页列候选。`previewScope` / `removeScope` 包含该范围的待定候选：清空一个范围后什么都不剩。
@@ -43,5 +43,5 @@
 
 ## D. 注意事项
 
-- `expectedVersion` / `operationId` 仍然必填、`disable` 原因仍然必填（`OM-M06` 里「改可选」一项未做，见报告）。
+- `expectedVersion` / `operationId` 仍然必填。`disable` 原因在后一刀改为可省，见 [errors-exports](./errors-exports.md) B。
 - 旧本机数据不迁移：缺 `status` 的行在整范围读取中按坏行跳过、点名读取报错。
