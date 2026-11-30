@@ -32,7 +32,8 @@ import { DEFAULT_MODEL_TIMEOUT_MS } from "../../model/core/index.js";
 import type { RunProgressBlock } from "./run-journal.js";
 
 /**
- * 流式文字：**先推后存**，最多晚一块存下。其余事件都是边界事件——App 可能据它行动或记账——存下才推。
+ * 流式文字：**先推后存**——已推未存的是正在写的那一块，加它之后攒下的流式文字（不加背压）。其余事件都是边界事件
+ * ——App 可能据它行动或记账——存下才推。
  */
 export function isStreamedEvent(event: ModelEvent): event is Extract<ModelEvent, { type: "text-delta" | "reasoning-delta" }> {
   return event.type === "text-delta" || event.type === "reasoning-delta";
@@ -40,7 +41,7 @@ export function isStreamedEvent(event: ModelEvent): event is Extract<ModelEvent,
 
 /**
  * 只有流式文字待存时，攒到这么多字才写一块。边界事件、`flushProgress`、封口立刻写；终态整本写。
- * 这是写放大的界，不是业务上限：崩溃最多丢这么多已推过的文字，丢了以 `readRunProgress` / `replay` 为准。
+ * 这是写放大的界，不是业务上限：崩溃丢的是这一段加正在写的那一块，丢了以 `readRunProgress` / `replay` 为准。
  */
 const STREAMED_BLOCK_CHARS = 8 * 1024;
 
@@ -186,7 +187,7 @@ interface RunStartInput {
     state: TerminalRunState,
   ) => void | Promise<void>;
   /**
-   * Session 存下一块过程（账上 `[from, from + events.length)`）。边界事件存下才发布；流式文字先发布，最多晚一块存下。
+   * Session 存下一块过程（账上 `[from, from + events.length)`）。边界事件存下才发布；流式文字先发布，晚于它存下。
    */
   onProgress?: (runId: string, block: RunProgressBlock) => Promise<void>;
   /** Register terminal settlement before waiting for the preceding progress write. */

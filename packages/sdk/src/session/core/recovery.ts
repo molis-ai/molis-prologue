@@ -2,9 +2,9 @@ import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/i
 import { decodeMetadata } from "../../host/core/index.js";
 import type { ModelEvent } from "../../model/core/index.js";
 import type { ScopedStorage } from "../../runtime/core/index.js";
-import { serializeEvents } from "./export.js";
+import { deserializeEvents, serializeEvents } from "./export.js";
 import { RUN_KIND, SESSION_KIND, isPersisted, runRecordId, secureBodyFor } from "./records.js";
-import { discardRunBlocks, isUnfinishedRun, listSessionRunRecords, readPersistedRun, readRunEvents, type RunGapReport } from "./run-journal.js";
+import { discardRunBlockRange, isUnfinishedRun, listSessionRunRecords, readPersistedRun, readUnfinishedRun, type RunGapReport } from "./run-journal.js";
 import { isTerminalEventType } from "./run.js";
 import { DEFAULT_INPUT_QUEUE_LIMITS, inputBookCommit, queueParkedAnswer, readInputBook, settleRunInputs, type InputQueueLimits, type InputRecord } from "./input-queue.js";
 
@@ -98,17 +98,23 @@ export async function closeInterruptedRun(input: {
   if (!record || record.tombstoned || !held || held.sessionId !== input.session.id || held.runId !== input.run.id) {
     throw createPrologueError("RUN_NOT_REPLAYABLE", "The interrupted run does not belong to this session.");
   }
+  if (!isUnfinishedRun(held)) {
+    // 已终态的只解记录正文，不碰块：收口提交后、删块前崩溃留下的旧块不是断口。
+    const bytes = await input.store.readSecure({ kind: RUN_KIND, id });
+    let closed: readonly ModelEvent[];
+    try { closed = deserializeEvents(new TextDecoder().decode(bytes)); } finally { bytes.fill(0); }
+    if (closed.some(event => event.type === "run-recovered")) return;
+    throw createPrologueError("RUN_NOT_REPLAYABLE", "A terminal run cannot be changed by recovery.");
+  }
   // 未收场的这一跑：记录正文接上已存的过程块，并回这一条一起收口。
-  const { events: opening } = await readRunEvents(input.store, input.session.id, input.run.id, held, input.onGap);
+  const read = await readUnfinishedRun(input.store, input.session.id, input.run.id, input.onGap);
+  if (read === undefined) throw createPrologueError("SESSION_HISTORY_UNAVAILABLE", "The run changed after inspection; inspect it again.");
+  const opening = read.events;
   const limits = input.inputLimits ?? DEFAULT_INPUT_QUEUE_LIMITS;
   const withAnswer = (records: readonly InputRecord[]) => input.answered === undefined ? undefined : queueParkedAnswer(records, {
     inputId: `answer.${input.answered.pending}`, pendingId: input.answered.pending, runId: input.run.id, text: input.answered.text, atMs: input.atMs,
   }, limits);
-  if (!isUnfinishedRun(held)) {
-    if (opening.some(event => event.type === "run-recovered")) return;
-    throw createPrologueError("RUN_NOT_REPLAYABLE", "A terminal run cannot be changed by recovery.");
-  }
-  if (record.version !== input.expectedVersion || opening.some(event => isTerminalEventType(event.type))) {
+  if (read.record.version !== input.expectedVersion || opening.some(event => isTerminalEventType(event.type))) {
     throw createPrologueError("SESSION_HISTORY_UNAVAILABLE", "The run changed after inspection; inspect it again.");
   }
   if (input.operations.some(operation => operation.outcome === "unknown")) {
@@ -129,11 +135,11 @@ export async function closeInterruptedRun(input: {
   const settled = withAnswer(unread ?? inputs.records) ?? unread;
   const queue = settled === undefined ? [] : [inputBookCommit(input.session.id, inputs, { carry: inputs.carry, records: settled })];
   const closing = [
-    { kind: RUN_KIND, id, expectedVersion: record.version, metadata: { ...withoutParked(record.metadata), state: "failed" }, secureBody: new TextEncoder().encode(serializeEvents(events)) },
+    { kind: RUN_KIND, id, expectedVersion: read.record.version, metadata: { ...withoutParked(read.record.metadata), state: "failed" }, secureBody: new TextEncoder().encode(serializeEvents(events)) },
     { kind: SESSION_KIND, id: session.id, expectedVersion: session.version, metadata: { ...session.metadata, runs }, secureBody: secureBodyFor(session.id) },
   ];
   // Always persist queued unread inputs / handed-over answers before closing the run so a crash between batch items never loses them.
   await input.store.commitBatch([...queue, ...closing]);
-  // 收口那一份已带全部事件；块（含崩在「已并、未删」之间的）删不掉的留给清除会话，读终态账时看不见它们。
-  await discardRunBlocks(input.store, input.session.id, input.run.id).catch(() => undefined);
+  // 收口那一份已带全部事件；按块号删块，删不掉的留给清除会话，读终态账时看不见它们。
+  await discardRunBlockRange(input.store, input.session.id, input.run.id, read.nextBlock);
 }

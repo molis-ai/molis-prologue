@@ -285,4 +285,130 @@ describe("流式文字先推后存", () => {
       expect(await session.replay(run.ref)).toEqual(seen);
     } finally { step.resolve(); await runtime.shutdown(); }
   });
+
+  it("并块与读交错：每次读到的不少于读之前已推的边界事件，不抛错、不误报断口", async () => {
+    const { runtime, start } = await ready();
+    const session = await runtime.sessions.create();
+    const done = Promise.withResolvers<void>();
+    const run = await session.startRun(start, async ({ emit, flushProgress }) => {
+      for (let i = 0; i < 400; i += 1) {
+        emit({ type: "text-delta", text: `t${i} ` });
+        emit({ type: "tool-call", call: { id: `c${i}`, name: "read", input: {} } });
+        await flushProgress();
+      }
+      await done.promise;
+      emit({ type: "completed" });
+    });
+    const seen: ModelEvent[] = [];
+    run.subscribe((event) => seen.push(event));
+    const boundaries = () => seen.filter((event) => !isStreamed(event)).length;
+    let reads = 0;
+    try {
+      while (seen.filter((event) => event.type === "tool-call").length < 400) {
+        const before = boundaries();
+        const saved = await session.readRunProgress(run.ref);
+        reads += 1;
+        expect(saved.filter((event) => !isStreamed(event)).length).toBeGreaterThanOrEqual(before);
+        const common = Math.min(saved.length, seen.length);
+        expect(saved.slice(0, common)).toEqual(seen.slice(0, common));
+      }
+      expect(reads).toBeGreaterThan(10);
+      expect(runtime.ledgerFailures).toEqual([]);
+      done.resolve();
+      await settled(run);
+      expect((await runtime.store.list({ kind: "run-blocks" })).records).toEqual([]);
+    } finally { done.resolve(); await runtime.shutdown(); }
+  });
+
+  it("全是边界事件、上千块：写量仍随账长线性（确定性计数）", async () => {
+    const { runtime, host, start } = await ready();
+    const session = await runtime.sessions.create();
+    let written = 0;
+    let terminalBytes = 0;
+    let blocks = 0;
+    const commit = host.storage.commit.bind(host.storage);
+    const batch = host.storage.commitBatch.bind(host.storage);
+    const count = (inputs: readonly StorageCommitInput[]) => {
+      for (const input of inputs) {
+        if (input.kind.endsWith("~run-blocks")) blocks += 1;
+        if (!input.kind.endsWith("~runs") && !input.kind.endsWith("~run-blocks")) continue;
+        written += input.secureBody?.byteLength ?? 0;
+        if (input.metadata.state === "completed") terminalBytes = input.secureBody?.byteLength ?? 0;
+      }
+    };
+    host.storage.commit = async (input) => { count([input]); return commit(input); };
+    host.storage.commitBatch = async (inputs) => { count(inputs); return batch(inputs); };
+    const run = await session.startRun(start, async ({ emit, flushProgress }) => {
+      for (let i = 0; i < 1500; i += 1) {
+        emit({ type: "tool-call", call: { id: `call-${i}`, name: "read", input: { path: `f${i}.txt` } } });
+        await flushProgress();
+      }
+      emit({ type: "completed" });
+    });
+    try {
+      await settled(run);
+      expect(blocks).toBe(1500);
+      // 块各写一次（1×）+ 并块：门随已并条数长（每次并让记录至少长 1/8），整份重写合起来 ≤ 约 9×；终态一次（1×）。
+      // 实测约 9.9 倍。原来每 32 块整账重写一次，倍数随块数平方长（1000 块约 17.7 倍）。
+      expect(written / terminalBytes).toBeLessThanOrEqual(12);
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("并块失败不算写失败：块已存下，Run 照常收场，不报账失败", async () => {
+    const { runtime, host, start } = await ready();
+    const session = await runtime.sessions.create();
+    const commit = host.storage.commit.bind(host.storage);
+    let refused = 0;
+    host.storage.commit = async (input) => {
+      if (input.kind.endsWith("~runs") && input.metadata.nextBlock !== undefined && input.metadata.state === "running") {
+        refused += 1;
+        throw new Error("disk hiccup while folding");
+      }
+      return commit(input);
+    };
+    const run = await session.startRun(start, async ({ emit, flushProgress }) => {
+      for (let i = 0; i < 40; i += 1) {
+        emit({ type: "text-delta", text: `part ${i} ${"y".repeat(200)} ` });
+        await flushProgress();
+      }
+      emit({ type: "completed" });
+    });
+    const seen: ModelEvent[] = [];
+    run.subscribe((event) => seen.push(event));
+    try {
+      expect(await settled(run)).toMatchObject({ type: "completed" });
+      expect(refused).toBeGreaterThan(0);
+      expect(await session.replay(run.ref)).toEqual(seen);
+      expect(seen.filter(isStreamed)).toHaveLength(40);
+      expect(runtime.ledgerFailures).toEqual([]);
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("已终态的 Run 再收口：只解记录正文，残留的 0 号块不算断口", async () => {
+    const { runtime, start } = await ready();
+    const session = await runtime.sessions.create();
+    const asked = Promise.withResolvers<void>();
+    const run = await session.startRun(start, async ({ emit, flushProgress, onCancelRequest }) => {
+      emit({ type: "text-delta", text: "before crash " });
+      emit({ type: "tool-call", call: { id: "c", name: "read", input: {} } });
+      await flushProgress();
+      asked.resolve();
+      await new Promise<void>((resolve) => onCancelRequest(resolve));
+    });
+    await asked.promise;
+    const closeInterruptedRun = (await import("../src/session/core/recovery.js")).closeInterruptedRun;
+    const gaps: unknown[] = [];
+    try {
+      const close = (version: number) => closeInterruptedRun({ store: runtime.store, session: session.ref, run: run.ref,
+        expectedVersion: version, atMs: 1, operations: [], onGap: (error) => gaps.push(error) });
+      const head = (await runtime.store.list({ kind: "runs" })).records.find((record) => record.id.endsWith(run.ref.id))!;
+      await close(head.version);
+      // 收口提交后、删块前崩溃：0 号块还在。
+      const leftover = { kind: "run-blocks", id: `${session.ref.id}.${run.ref.id}.0`, expectedVersion: 0,
+        metadata: { sessionId: session.ref.id, runId: run.ref.id, from: 1, to: 3 }, secureBody: new TextEncoder().encode("{}") };
+      await runtime.store.commit(leftover);
+      await close(head.version);
+      expect(gaps).toEqual([]);
+    } finally { await runtime.shutdown(); }
+  });
 });
