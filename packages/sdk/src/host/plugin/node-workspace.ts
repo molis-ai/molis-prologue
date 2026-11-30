@@ -20,7 +20,6 @@ import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "..
 import { isSkippedDir, normalizeRelativePath, protectedPathError, protectedSegmentOf, type PathAccess } from "../core/workspace-path.js";
 import type { WorkspaceEntry, WorkspaceGrant, WorkspaceMatch } from "../core/contract.js";
 
-const MAX_LIST = 256;
 const MAX_SEARCH = 50;
 // 一次搜索最多走过的文件数。原来 1024：中等仓库（几千个文件）搜到一半就停，还答成「没找到」。
 const MAX_WALK = 20_000;
@@ -83,11 +82,9 @@ export class NodeWorkspace {
        * 的话，App 配的忽略规则永远轮不上，而模型看到的清单是哪来的
        * 也说不清。
        *
-       * 条数上界留着——那是一次 `readdir` 的自我保护，不是策略。
+       * **条数也不封顶**（`HP-24`）：原来只给前 256 条、不说没给全，模型据此断定文件不存在。
+       * 条数交给工具观察那一层按配置收口（它会说清截了多少）。
        */
-      if (entries.length >= MAX_LIST) {
-        continue;
-      }
       const full = join(target, name);
       let kind: "file" | "dir" = "file";
       try {
@@ -98,6 +95,8 @@ export class NodeWorkspace {
       }
       entries.push({ path: posixRel(root, full), kind });
     }
+    // 按名字排序：同一目录每次列出来一样。
+    entries.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
     return { entries };
   }
 

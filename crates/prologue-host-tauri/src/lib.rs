@@ -21,7 +21,8 @@ pub mod testing {
     pub use crate::storage::Storage;
     /// 读取侧也要有行为证据：**摘要是这里算的**，命令层只是转发。
     pub use crate::workspace::{
-        WorkspaceFile, WorkspaceGrant, authorize, read_bytes, read_text, read_text_up_to, search,
+        WorkspaceFile, WorkspaceGrant, authorize, list, read_bytes, read_text, read_text_up_to,
+        search,
     };
 }
 

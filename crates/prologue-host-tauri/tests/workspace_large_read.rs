@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::sync::Mutex;
 
-use prologue_host_tauri::testing::{authorize, read_bytes, read_text, read_text_up_to};
+use prologue_host_tauri::testing::{authorize, list, read_bytes, read_text, read_text_up_to};
 
 #[test]
 fn a_large_file_reads_only_when_a_larger_limit_is_asked_for() {
@@ -109,5 +109,27 @@ fn node_modules_and_git_head_are_readable_but_the_rest_of_git_is_not() {
         };
         assert_eq!(error.code(), "ROOT_PATH_PROTECTED", "{path}");
     }
+    fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn listing_is_not_capped_hides_nothing_and_is_sorted() {
+    // `HP-24` / `HP-17`：原来只给前 256 条、还悄悄藏掉 `node_modules`。
+    let dir = std::env::temp_dir().join(format!("prologue-rs-list-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(dir.join("node_modules")).expect("node_modules");
+    for index in (0..300).rev() {
+        fs::write(dir.join(format!("f-{index:03}.txt")), "").expect("file");
+    }
+    let roots = Mutex::new(HashMap::new());
+    let grant = authorize(dir.to_string_lossy().into_owned(), &roots).expect("authorize");
+    let listed: Vec<String> = list(grant.root_ref, ".".into(), &roots)
+        .expect("list")
+        .entries
+        .into_iter()
+        .map(|one| one.path)
+        .collect();
+    assert_eq!(listed.len(), 301);
+    assert_eq!(listed[0], "f-000.txt");
+    assert!(listed.contains(&"node_modules".to_string()));
     fs::remove_dir_all(&dir).ok();
 }

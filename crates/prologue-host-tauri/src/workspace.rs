@@ -11,7 +11,6 @@ use uuid::Uuid;
 /// 受保护的元数据目录闭集。必须和 JS 侧 `workspace-path.ts` 一致。
 const PROTECTED_SEGMENTS: [&str; 3] = [".git", "node_modules", ".prologue"];
 
-const MAX_LIST: usize = 256;
 const MAX_SEARCH: usize = 50;
 // A search walks at most this many files. 1024 stopped halfway through a mid-sized repository and still said "no matches".
 const MAX_WALK: usize = 20_000;
@@ -183,20 +182,15 @@ pub fn list(
     let target = resolve_path(&root, &path, Access::Read)?;
     let read = fs::read_dir(&target)
         .map_err(|_| HostError::new("ROOT_NOT_FOUND", "Directory was not found."))?;
+    // **列举不封顶也不替域层跳过目录**（`HP-24` / `HP-17`，和 Node 侧同一条）：原来只给前 256 条、
+    // 还悄悄藏掉 `node_modules`，模型据此断定文件不存在。条数交给工具观察那一层按配置收口；
+    // 搜索为了不炸仍跳过那几个目录。按名字排序，同一目录每次列出来一样。
     let mut entries = Vec::new();
     for item in read {
-        if entries.len() >= MAX_LIST {
-            break;
-        }
         let item = match item {
             Ok(value) => value,
             Err(_) => continue,
         };
-        let name = item.file_name();
-        let name = name.to_string_lossy();
-        if skipped(&name) {
-            continue;
-        }
         let kind = match item.file_type() {
             Ok(kind) if kind.is_dir() => "dir",
             Ok(_) => "file",
@@ -208,6 +202,7 @@ pub fn list(
             kind: kind.to_string(),
         });
     }
+    entries.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(WorkspaceList { entries })
 }
 

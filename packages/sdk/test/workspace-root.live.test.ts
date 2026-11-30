@@ -165,6 +165,17 @@ describe("真实 Host 上的授权根", () => {
     expect((await host.readBytes({ rootRef: root.ref, path: "photo.png", offset: 0, length: big.length * 2 })).bytes.byteLength).toBe(big.length);
   });
 
+  it("HP-24：列举不封顶 256 条、不悄悄少给，按名字排好", async () => {
+    mkdirSync(join(a, "many"));
+    for (let index = 299; index >= 0; index -= 1) writeFileSync(join(a, "many", `f-${String(index).padStart(3, "0")}.txt`), "");
+    const host = createNodeHost({ storageRoot: join(b, "storage") });
+    const root = await host.authorizeRoot({ path: a });
+    const listed = (await host.listDir({ rootRef: root.ref, path: "many" })).entries.map((one) => one.path);
+    expect(listed).toHaveLength(300);
+    expect(listed[0]).toBe("many/f-000.txt");
+    expect(listed.at(-1)).toBe("many/f-299.txt");
+  });
+
   it("换工作目录不扩大授权范围", async () => {
     const runtime = await ready();
     const root = await runtime.workspace.authorize({ path: a });
