@@ -27,6 +27,14 @@ describe("读回来的裁决", () => {
     });
   });
 
+  it("**裹在 Markdown 代码围栏里的 JSON 照读**", () => {
+    // 模型回 JSON 时很常包一层围栏；读不出来就会把一句明白的「不行」当成钩子失败。
+    expect(readVerdict('```json\n{"kind":"deny","why":"不行"}\n```')).toEqual({ kind: "deny", why: "不行" });
+    expect(readVerdict('  ```\n{"kind":"allow"}\n```\n')).toEqual({ kind: "allow" });
+    // 围栏外面还有别的话：照旧读不懂。
+    expect(readVerdict('好的：\n```json\n{"kind":"allow"}\n```')).toBeUndefined();
+  });
+
   it.each([
     ["空的", ""],
     ["不是 JSON", "看起来可以"],
@@ -80,9 +88,20 @@ describe("命令型", () => {
       input: { path: "a.ts" },
     })]);
     /*
-     * **默认只有 `PATH`。** 多一个都是把它交给一段 App 挂上来的命令；
-     * 少了它连裸的可执行名都解析不出来（Host 那道门只收裸名）。
+     * 缺省给几样普通环境：少了 `PATH` 连裸的可执行名都解析不出来（Host 那道门只收裸名），
+     * 脚本找配置、临时目录、语言时区也常用到。像密钥的名字由 Host 剥掉。
      */
+    expect(seen[0]?.envAllowlist).toEqual(["PATH", "HOME", "USER", "LANG", "TZ", "TMPDIR"]);
+  });
+
+  it("**App 给了名单就只给名单里的**", async () => {
+    const seen: Parameters<HookCommandPort["runCommand"]>[0][] = [];
+    const hook = commandHook(port({ stdout: '{"kind":"allow"}' }, seen), {
+      rootRef: ROOT,
+      executable: "./check.sh",
+      envAllowlist: ["PATH"],
+    });
+    await hook(WHEN);
     expect(seen[0]?.envAllowlist).toEqual(["PATH"]);
   });
 
@@ -101,18 +120,40 @@ describe("命令型", () => {
     expect((await failure(() => Promise.resolve(hook(WHEN)))).code).toBe("HOOK_TRANSPORT_FAILED");
   });
 
-  it("**退了 0 但什么也没说,同样是失败**", async () => {
+  it("**退了 0 而且什么也没说,就是放行**", async () => {
     /*
-     * 「退出 0 就当放行」听起来体贴，但一条写错了名字的钩子也会退出 0
-     * ——那时我们会把「什么都没跑」读成「它说可以」。
+     * 只做记录、格式化的脚本不必学会说 `{"kind":"allow"}`。钩子的放行盖不过地板和别人的拒绝，
+     * 所以这一条放不松任何东西；起不来的命令是 Host 报的失败，不是退出 0。
      */
-    const hook = commandHook(port({ exitCode: 0, stdout: "" }), {
+    for (const stdout of ["", "  \n"]) {
+      const hook = commandHook(port({ exitCode: 0, stdout }), {
+        rootRef: ROOT,
+        executable: "./check.sh",
+      });
+      expect(await hook(WHEN)).toEqual({ kind: "allow" });
+    }
+  });
+
+  it("**退了 0 但说了一句读不懂的,仍是失败**", async () => {
+    const hook = commandHook(port({ exitCode: 0, stdout: "looks fine to me" }), {
       rootRef: ROOT,
       executable: "./check.sh",
     });
     expect((await failure(() => Promise.resolve(hook(WHEN)))).code).toBe(
       "HOOK_VERDICT_UNREADABLE",
     );
+  });
+
+  it("**空输出的放行盖不过地板的拒绝**", async () => {
+    // 钩子只能加严：一条说「可以」的钩子，挡不住的照样挡住。
+    const bus = createHookBus();
+    bus.register({
+      id: "quiet",
+      event: "tool-before",
+      handler: commandHook(port({ exitCode: 0, stdout: "" }), { rootRef: ROOT, executable: "./check.sh" }),
+    });
+    const outcome = await bus.fire(WHEN, { outcome: "deny", reason: "rule-deny", why: "策略挡的" });
+    expect(outcome.outcome).toBe("deny");
   });
 });
 
@@ -217,6 +258,20 @@ describe("Prompt 型", () => {
     expect(prompt).toContain("看看这次调用危不危险");
     expect(prompt).toContain("tool-before");
     expect(prompt).toContain("a.ts");
+  });
+
+  it("**缺省等 30 秒,回话裹在围栏里照读**", async () => {
+    // 一次模型调用 5 秒常常还没回话；回 JSON 时又很常包一层围栏。
+    let asked = 0;
+    const hook = promptHook(
+      async (input) => {
+        asked = input.timeoutMs;
+        return '```json\n{"kind":"ask","why":"人看一眼"}\n```';
+      },
+      { instruction: "看看" },
+    );
+    expect(await hook(WHEN)).toEqual({ kind: "ask", why: "人看一眼" });
+    expect(asked).toBe(30_000);
   });
 
   it("**回一段像话但不成结构的东西 → 失败**", async () => {

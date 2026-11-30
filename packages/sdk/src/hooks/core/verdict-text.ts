@@ -15,9 +15,23 @@ const KINDS = ["allow", "ask", "deny", "rewrite", "later"] as const;
 /** 一段回复最长读多少。**有界**——对面可以往回灌任意长的东西。 */
 export const MAX_VERDICT_CHARS = 8_192;
 
+/**
+ * 整段裹在一对 Markdown 代码围栏里（```json … ``` 或 ``` … ```）就剥掉围栏。
+ *
+ * 模型回 JSON 时很常这么包一层。只认「整段就是一个围栏块」：围栏外面还有别的话，照旧读不懂。
+ */
+function unfence(text: string): string {
+  const fenced = /^```[A-Za-z0-9_-]*[ \t]*\r?\n([\s\S]*?)\r?\n?```$/.exec(text);
+  return fenced === null ? text : (fenced[1] ?? "").trim();
+}
+
 export function readVerdict(text: string): HookVerdict | undefined {
-  const trimmed = text.trim();
-  if (trimmed.length === 0 || trimmed.length > MAX_VERDICT_CHARS) {
+  const whole = text.trim();
+  if (whole.length > MAX_VERDICT_CHARS) {
+    return undefined;
+  }
+  const trimmed = unfence(whole);
+  if (trimmed.length === 0) {
     return undefined;
   }
   let parsed: unknown;

@@ -224,6 +224,60 @@ describe("审计投影", () => {
     expect(entry?.kind).toBe("unknown");
     expect(entry?.detail).toContain("something-new");
   });
+
+  it("**现代 Run 事件各有归类,不再落成 unknown,而且不抄正文**", () => {
+    const seen: AuditEntry[] = [];
+    const projection = createAuditProjection({ record: (entry) => seen.push(entry) });
+    const ref = <K extends string>(kind: K, id: string) => ({ kind, id, revision: 1 }) as never;
+    const events = [
+      { type: "awaiting-approval", effectRef: ref("effect", "e1"), pendingRef: ref("pending", "p1"), why: "写 /Users/alice/.env" },
+      { type: "awaiting-input", pendingRef: ref("pending", "p2"), kind: "text", why: "你想要哪个？" },
+      { type: "pending-settled", pendingRef: ref("pending", "p2") },
+      { type: "agent-control", state: "paused" },
+      { type: "subagent-ended", ref: ref("subagent", "s1"), state: "failed", session: ref("session", "c"), run: ref("run", "r"), parentSession: ref("session", "p"), parentRun: ref("run", "q") },
+      { type: "compaction-failed", error: { name: "PrologueError", code: "CONTEXT_OVERFLOW", message: "m", safeMessage: "m" } },
+      { type: "tool-result", outcome: "failed", errorCode: "TOOL_TIMEOUT", callId: "c1", name: "run-command", text: "secret body sk-proj-AbCdEf1234567890" },
+      { type: "reasoning-delta", text: "我在想密码是 hunter2" },
+      { type: "usage-recorded", callId: "m1", receipt: {} },
+      { type: "inbound-flagged", kind: "web", origin: "https://example.com/x", rules: ["ignore-instructions"] },
+      { type: "tripped", stage: "output", rail: "pii", why: "有手机号", railFailed: false },
+    ];
+    for (const event of events) projection.observe(event as never);
+    expect(seen.map((one) => one.kind)).toEqual([
+      "waiting",
+      "waiting",
+      "waiting",
+      "control",
+      "subagent",
+      "context",
+      "tool-activity",
+      "text",
+      "model-dispatched",
+      "inbound-flagged",
+      "run-tripped",
+    ]);
+    expect(seen.find((one) => one.kind === "context")?.code).toBe("CONTEXT_OVERFLOW");
+    expect(seen.find((one) => one.kind === "tool-activity")?.code).toBe("TOOL_TIMEOUT");
+    const text = JSON.stringify(seen);
+    for (const leaked of ["/Users/alice", "你想要哪个", "secret body", "sk-proj-", "hunter2", "有手机号"]) {
+      expect(text).not.toContain(leaked);
+    }
+  });
+
+  it("**少了字段的旧事件记成 unknown,投影不炸**", () => {
+    const projection = createAuditProjection({ record: () => {} });
+    expect(() => projection.observe({ type: "inbound-flagged", kind: "web" } as never)).not.toThrow();
+    expect(projection.entries.at(-1)).toMatchObject({ kind: "unknown", detail: "inbound-flagged" });
+  });
+
+  it("**投影手上只留最近一窗,每一条照样交给 sink**", () => {
+    const seen: AuditEntry[] = [];
+    const projection = createAuditProjection({ record: (entry) => seen.push(entry) }, { maxEntries: 3 });
+    projection.start();
+    for (let n = 0; n < 9; n += 1) projection.observe({ type: "text-delta", text: "x" });
+    expect(seen).toHaveLength(10);
+    expect(projection.entries.map((one) => one.seq)).toEqual([8, 9, 10]);
+  });
 });
 
 describe("公开错误的清洁判据", () => {

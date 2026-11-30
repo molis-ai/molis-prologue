@@ -17,6 +17,7 @@
 - **槽（可换执行逻辑）：** `exporter`——审计投影往外送（每跑的脱敏时间线 + Runtime 自身失败记录，成批、送前再脱敏、炸了只记 `exporter-failed`）。内置 `plugin/line-exporter.ts` 只做 JSONL 序列化，I/O 由 App 的 `emit` 出。`audit` sink 仍是一个**注入口**，不是槽——两者并存。
   - **可用性：** `exporter` ✅ 已建（`slots.exporter.impl` 收一份 `AuditExporter`）；没挂就报 `unavailable`，调用次数为零。
 - **可配（`config.<模块>`）：** 隐私开关、指标分轨。
+- **可配（调用处给）：** 事件账订阅缓冲 `createEventLog({ maxBuffer })`（缺省 4 096）；卡片手上带多少 `emitCard({ limits })`（缺省 50 条、8 192 字，超了全量进引用、留预览）；审计投影内存窗 `createAuditProjection(sink, { maxEntries })`（缺省 1 000，每条照样交给 sink）。卡片类型开放，App 和插件可发自己的类型。
 - **不可配（硬边界）：** 出门前脱敏。
 
 判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**

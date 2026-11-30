@@ -158,7 +158,7 @@ describe("真跑一轮：归属真的填上了", () => {
     ],
   });
 
-  it("**`tool-before` 上带着这条会话和这一次 Run**", async () => {
+  it.each(["tool-before", "tool-after"] as const)("**`%s` 上带着这条会话和这一次 Run**", async (event) => {
     const turns: { readonly frames: readonly string[] }[] = [];
     const host = createMemoryHost({ network: { model: true }, script: { turns } });
     const runtime = await createRuntime({
@@ -177,7 +177,7 @@ describe("真跑一轮：归属真的填上了", () => {
     const seen: (HookContext | undefined)[] = [];
     runtime.hooks.register({
       id: "watch",
-      event: "tool-before",
+      event,
       handler: (context: HookContext): HookVerdict => {
         seen.push(context);
         return { kind: "allow" };

@@ -586,6 +586,7 @@ export type {
   HookHandler,
   HookOutcome,
   HookRegistration,
+  HookRegisterOptions,
   HookVerdict,
 } from "./hooks/api/index.js";
 export {
@@ -1240,7 +1241,6 @@ export {
   type RedactionNote,
 } from "./memory/api/index.js";
 export {
-  CARD_KINDS,
   CARD_SCHEMA_VERSION,
   MAX_CARD_ITEMS,
   type Card,
@@ -1248,6 +1248,7 @@ export {
   type CardInput,
   type CardItem,
   type CardKind,
+  type CardLimits,
   type CardRead,
   type CardSink,
 } from "./observability/api/index.js";
