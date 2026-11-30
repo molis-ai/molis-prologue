@@ -283,12 +283,13 @@ describe("接线：Run 里模型真的调得到这两件工具", () => {
     await runtime.shutdown();
   });
 
-  it("模型调 dispatch-subagent 且省略工具名单：失败，省略不等于继承", async () => {
+  it("模型调 dispatch-subagent 且省略工具名单：派得出去，孩子承接这一跑的工具（113-7 XC-P03）", async () => {
     const { runtime, events } = await runWith(
       callThen("dispatch-subagent", { instruction: "find the tests", idempotencyKey: "k1" }),
     );
-    // 闭集蓝图把 tools 标成必填，所以这一层就拦住了。
-    expect(events.join("\n")).toContain("tools");
+    expect(events.join("\n")).toContain("subagent completed");
+    const child = runtime.subagents.list()[0];
+    expect(child?.tools?.length ?? 0).toBeGreaterThan(0);
     await runtime.shutdown();
   });
 

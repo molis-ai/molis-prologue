@@ -1,5 +1,4 @@
 export {
-  assertNoImplicitInheritance,
   assertReportIsBounded,
   createSubagentTracker,
   DEFAULT_SUBAGENT_LIMITS,

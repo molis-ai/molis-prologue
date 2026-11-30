@@ -91,6 +91,27 @@ export function subagentSessionDescendants(rootSessionId: string, children: read
   return ids;
 }
 
+/** The top-level session a session's subagent lineage starts from (itself when nothing dispatched it). */
+function subagentTreeRoot(sessionId: string, children: readonly SubagentHandle[]): string {
+  const seen = new Set([sessionId]);
+  let id = sessionId;
+  let parent = children.find((one) => one.session.id === id)?.parentSession.id;
+  while (parent !== undefined && !seen.has(parent)) {
+    seen.add(parent);
+    id = parent;
+    parent = children.find((one) => one.session.id === id)?.parentSession.id;
+  }
+  return id;
+}
+
+/**
+ * Whether two sessions are in the same session tree: one top-level session and every subagent below it (ancestors,
+ * descendants and siblings alike). Sessions carry no project field; this tree is the structural scope.
+ */
+export function sameSubagentTree(a: string, b: string, children: readonly SubagentHandle[]): boolean {
+  return a === b || subagentTreeRoot(a, children) === subagentTreeRoot(b, children);
+}
+
 /** Exact identity only; recovery preserves all other facts from the current handle. */
 export function sameSubagentAttempt(a: SubagentHandle, b: SubagentHandle): boolean {
   const original = [a.ref, a.session, a.run, a.parentSession, a.parentRun], current = [b.ref, b.session, b.run, b.parentSession, b.parentRun];

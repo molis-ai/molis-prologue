@@ -167,9 +167,9 @@ export class MemoryManagement {
     return { action: "manage-read" as const, target: memoryAccessTarget(held.entry, held.deletedIdentity) };
   }
 
-  /** One management decision for the scope: asked here once, or the operation's own grant. */
+  /** A batch preview's read prepares a write: read restrictions never narrow it. */
   private async authorize(entries: readonly Held[], grant: MemoryGrant): Promise<void> {
-    await this.access.checkMany(entries.map((held) => this.request(held)), grant);
+    await this.access.checkMany(entries.map((held) => ({ ...this.request(held), onBehalfOfWrite: true })), grant);
   }
 
   async page(input: MemoryPageQuery): Promise<MemoryPage> {

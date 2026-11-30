@@ -1845,8 +1845,8 @@ describe("父任务只读子目录（parentReads）", () => {
         },
         agent: { idempotencyKey: "parent-reads", mode: "build", budget: { maxTurns: 12 } },
         subagents: {
+          // parentReads defaults to on: the parent reads its children's workspaces without asking for it.
           requireWorkspace: true,
-          parentReads: true,
           workspaces: [{ id: "writer-a", rootRef: writerA.ref }],
           onStarted: async ({ run }) => {
             run.subscribe((event) => {
@@ -1907,7 +1907,7 @@ describe("父任务只读子目录（parentReads）", () => {
           messages: [{ role: "user", text: "parent-task" }],
         },
         agent: { idempotencyKey: "no-parent-reads", mode: "build" },
-        subagents: { requireWorkspace: true, workspaces: [{ id: "writer-a", rootRef: writerA.ref }] },
+        subagents: { requireWorkspace: true, parentReads: false, workspaces: [{ id: "writer-a", rootRef: writerA.ref }] },
       });
       const { toolResults } = await terminalOf(started.run);
       expect(toolResults[0]).toContain("reads only its own workspace");

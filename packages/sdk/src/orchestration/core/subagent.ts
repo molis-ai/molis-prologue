@@ -21,17 +21,19 @@ export interface SubagentRequest {
   /** 幂等键。**同一键同一请求只产生一个子运行。** */
   readonly idempotencyKey: string;
   readonly instruction: string;
-  /** 想要的工具。**求交之后可能更少**，多要不会多给。 */
-  readonly tools: readonly string[];
+  /**
+   * 想要的工具。**不给就承接父亲这一跑授权的全部工具**（系统、插件、场景包、动态、MCP）；给了就只收窄到这几样。
+   * 求交之后可能更少，多要不会多给——永远不比父亲宽。
+   */
+  readonly tools?: readonly string[];
   /**
    * 让哪个角色去干。不给就是默认执行者。
    *
    * **档案只提供默认包，不是权限来源**：它在求交之后再收一次，
-   * 声明了父亲没有的工具只会被收窄——而 `tools` 里明确要父亲没有的
-   * 是派出失败。前者是一份能复用的档案在这个场景被收紧，后者是模型
-   * 这一次的假设错了，得让它知道。
+   * 声明了父亲没有的工具只会被收窄。
    */
   readonly characterRef?: ExactRef<"character">;
+  /** 出网。不给就承接父亲的；只能关，父亲没开的开不了。 */
   readonly network?: { readonly model?: boolean; readonly web?: boolean };
   /** 历史怎么带。正在跑的批准、密钥和授权根能力**不跟着复制**。 */
   readonly inheritance?: ContextInheritance;
@@ -45,7 +47,10 @@ export interface SubagentRequest {
   readonly workspace?: string;
   /** Step owned by this subagent while running (returns to dispatcher if unfinished). Omitted: adds a new step. */
   readonly node?: string;
-  /** Read-only KV-cache-safe fork (`read` tools only, `mode: "plan"`, `sandbox: "read-only"`, `network.web: false`). */
+  /**
+   * Read-only KV-cache-safe fork: the tools are narrowed to the `read` ones (others are left out, not refused),
+   * `mode: "plan"`, `sandbox: "read-only"`; web stays as the parent has it (reading the web is a read).
+   */
   readonly cacheSafeFork?: true;
 }
 
@@ -92,7 +97,8 @@ export type { SubagentEvent, SubagentListener, SubagentReport, SubagentState, Su
  *
  * 四个来源都只能收窄。**多要的部分直接不给，而不是报错**——
  * 请求想要一件父亲没有的工具，是很正常的事（子任务不知道父亲有什么），
- * 但它不能因此拿到。
+ * 但它不能因此拿到。请求不点名工具就是要父亲这一跑授权的全部（C-11：仍不比父亲宽）；
+ * 出网不点名同样承接父亲的，点了 `false` 就关。
  */
 export function intersectPermissions(input: {
   readonly parent: EffectivePermissions;
@@ -103,33 +109,17 @@ export function intersectPermissions(input: {
   const parentTools = new Set(input.parent.tools);
   const host = new Set(input.host);
   const policy = new Set(input.policyAllowed);
-  const tools = input.requested.tools.filter(
+  const tools = (input.requested.tools ?? input.parent.tools).filter(
     (name) => parentTools.has(name) && host.has(name) && policy.has(name),
   );
   return {
-    tools,
+    tools: [...new Set(tools)],
     network: {
-      // 父亲没开的，子的请求开不了。
+      // 父亲没开的，子的请求开不了；父亲开着的，不说就承接。
       model: input.parent.network.model && input.requested.network?.model !== false,
-      web: input.parent.network.web && input.requested.network?.web === true,
+      web: input.parent.network.web && input.requested.network?.web !== false,
     },
   };
-}
-
-/**
- * 显式给出工具名单时，**父亲已经批准过的集合不自动泄漏给子 Agent**。
- *
- * 这条容易被写成「子的名单为空就继承父亲的」——那正好是泄漏。
- * 空名单的意思是「什么都不要」，不是「都给我」。
- */
-export function assertNoImplicitInheritance(request: SubagentRequest): void {
-  if (!Array.isArray(request.tools)) {
-    throw createPrologueError(
-      "SUBAGENT_ESCALATION",
-      "A subagent request must state its tool list explicitly; an omitted list is not " +
-        "an inheritance of the parent's approved set.",
-    );
-  }
 }
 
 export interface SubagentTracker {
@@ -219,7 +209,16 @@ export interface SubagentEnvelope {
   readonly mode: string;
   readonly sandbox?: string;
   readonly askUserReferenceKinds?: readonly Readonly<{ kind: string; title: string }>[];
+  /**
+   * The memory recipe the child was dispatched with (plain data: `recall`, `write` and the read recipe). A continuation
+   * without memory keeps exactly this; an explicit one may only narrow it. Absent on rows from before it was recorded:
+   * read as no memory.
+   */
+  readonly memory?: SubagentMemoryRecipe;
 }
+
+/** A dispatched child's memory recipe, as recorded. A subagent never writes memory. */
+export type SubagentMemoryRecipe = Readonly<{ recall: boolean; write: false }> & Readonly<Record<string, unknown>>;
 
 export interface SubagentHandle {
   readonly authority?: SubagentAuthority;
