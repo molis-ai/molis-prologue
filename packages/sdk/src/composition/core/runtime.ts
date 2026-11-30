@@ -165,7 +165,9 @@ import type {
   PostureInput,
   SandboxPosture,
   PolicySnapshot,
+  PermissionIdentity,
 } from "../../effect-policy/core/index.js";
+import type { RuntimePermissions } from "./runtime-permissions.js";
 export { APP_MODE_SURFACE_TOOLS, APP_MODE_SYSTEM_TOOLS } from "./runtime-support.js";
 
 export type RuntimeState = "starting" | "ready" | "failed" | "stopped";
@@ -754,6 +756,10 @@ export interface Runtime {
     readonly session: Session;
     /** Trusted App grants, frozen for this exact Session/Run/root; never global or inherited. */
     readonly grants?: AgentRunGrants;
+    /**
+     * 这一跑在 App 权限口里是谁。只在 `createRuntime({ permissions })` 挂了口时有用；不给就用 Runtime 级那一份。
+     */
+    readonly identity?: PermissionIdentity;
     readonly start: StartRunInput;
     readonly agent: AgentStartInput;
     readonly runTool?: ToolRunner;
@@ -1181,6 +1187,13 @@ export interface CreateRuntimeInput {
    * 的地板照样盖得住它。
    */
   readonly approvalPolicy?: ApprovalPolicy;
+  /**
+   * App 的统一权限服务。挂了它，人「允许并记住」的长期授权只存 App（`recordGrant`），求值时同步问 App（`check`），
+   * App 的回答在求值顺序里各自那一档生效，盖不过硬拒绝、地板与组织 / 项目的拒绝；SDK 不再自己记长期批准。
+   * `identity` 是 Runtime 级身份；每一跑可用 `startAgentRun({ identity })` 覆盖；子代理 / 分叉用 `deriveIdentity`
+   * 派生，不给就沿用父级。不给这一项就是原来的样子。
+   */
+  readonly permissions?: RuntimePermissions;
   /**
    * 按模块分组的配置。**这是 App 的显式配置**，盖得住场景包和模块默认。
    *

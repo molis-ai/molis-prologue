@@ -58,6 +58,7 @@ import {
 import { decodeMetadata, encodeMetadata } from "../../host/core/index.js";
 import type { ConditionCheckers } from "../../orchestration/core/index.js";
 import type { CheckerParams } from "../../tool/core/index.js";
+import { createRunPermissions } from "./runtime-permissions.js";
 
 /**
  * 原 Review 是否仍能经 Resource 公开分块读口完整读出。
@@ -177,6 +178,7 @@ export function assembleStorage(
   | "policySnapshots"
   | "effectScopes"
   | "effects"
+  | "runPermissions"
   | "workspace"
 > {
   const { input, posture, approval, runtimeConfig, rules, assembly, identity, cells } = scope;
@@ -233,6 +235,7 @@ export function assembleStorage(
   const policySnapshots = policySnapshotStore(store);
   const policyStore = createStoredPolicy(store);
   const effectScopes = new WeakMap<object, import("../../effect-policy/core/index.js").EffectScopeAuthority>();
+  const runPermissions = createRunPermissions(input.permissions, ledgerFailures);
   const effects = createEffectChain({
     store: policyStore,
     scopeAuthority: effectScopes,
@@ -246,6 +249,7 @@ export function assembleStorage(
     posture,
     approval,
     reviewAvailable: (ref) => originalReviewBytesReadable(resources, ref),
+    ...(runPermissions === undefined ? {} : { permissions: runPermissions.wiring }),
   });
   /*
    * 落盘失败报到事件账失败那一处去。**不吞**——吞了就等于重启之后
@@ -274,6 +278,7 @@ export function assembleStorage(
     policySnapshots,
     effectScopes,
     effects,
+    runPermissions,
     workspace,
   };
 }
