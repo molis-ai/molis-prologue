@@ -51,7 +51,7 @@ type HistoryFact =
       readonly steerId?: string;
       /** 不是人说的：应用通知或同伴会话交来的话。缺省是人。 */
       readonly source?: "app" | "peer";
-      /** 那一跑里没被读到。入模时正文不给，只留一条说明。 */
+      /** 那一跑里没被读到。入模时正文不给，只留一条事实。 */
       readonly unread?: true;
       /** 开跑时从会话排队里带进来的。 */
       readonly carried?: { readonly from?: string };
@@ -135,8 +135,7 @@ export function historyFromTurns(turns: readonly HistoryTurn[]): readonly Conver
            * 否则任何一次续聊（包括子任务完成后 SDK 叫醒的那一跑）都会替人消费掉它。
            */
           quiet.add(entry.steerId);
-          out.push(dataMessage(origin, "runtime", { kind: "input-unread", steerId: entry.steerId,
-            note: "An input arrived during this run but was not read before the run ended. Its text is withheld: it is not an instruction for this conversation unless the app carries it into a later run. Do not guess its content or act on it." }));
+          out.push(dataMessage(origin, "runtime", { kind: "input-unread", steerId: entry.steerId }));
           continue;
         }
         out.push(entry.source === undefined
@@ -144,18 +143,15 @@ export function historyFromTurns(turns: readonly HistoryTurn[]): readonly Conver
           : dataMessage(origin, "context-data", { kind: "input-note", source: entry.source, text: entry.text }));
         if (entry.steerId !== undefined && entry.carried !== undefined) {
           quiet.add(entry.steerId);
-          out.push(dataMessage(origin, "runtime", { kind: "input-carried", steerId: entry.steerId,
-            note: "The preceding input was queued earlier and carried into this run at the app's request. It is not an answer to a pending question." }));
+          out.push(dataMessage(origin, "runtime", { kind: "input-carried", steerId: entry.steerId }));
         } else if (entry.steerId !== undefined) {
-          out.push(dataMessage(origin, "runtime", { kind: "steer-received", steerId: entry.steerId,
-            note: "The preceding user instruction was received during this run. Receipt alone does not prove application. It is not an answer to a pending question." }));
+          out.push(dataMessage(origin, "runtime", { kind: "steer-received", steerId: entry.steerId }));
         }
         continue;
       }
       if (entry.kind === "steer-applied") {
         if (quiet.has(entry.steerId)) continue;
-        out.push(dataMessage(origin, "runtime", { kind: "steer-applied", steerId: entry.steerId,
-          note: "Added to subsequent model context; this does not prove compliance, task completion, or reversal of earlier operations." }));
+        out.push(dataMessage(origin, "runtime", { kind: "steer-applied", steerId: entry.steerId }));
         continue;
       }
       if (entry.kind === "assistant") {

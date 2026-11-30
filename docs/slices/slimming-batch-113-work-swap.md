@@ -30,6 +30,7 @@
 | #168 | `PermissionMode`、`expandPermissionMode`、`PosturePreset`、`PosturePresetName`、`expandPosturePreset`、`ApprovalPosture`、`isPlanPosture`（experimental）、`assertModeAvailable` → `readAgentMode`；`createRuntime({ posturePreset, permissionMode })` → `createRuntime({ approvalPolicy })`；`Posture.approval` / `PostureInput.approval` 删除（`Posture` 只剩 `{ sandbox, network }`）；`ToolRegistration.gate` → `subjectOf?(args)`；`ToolRunner.ownedTools` / `asksUser` 删除 |
 | #170 | `@prologue/sdk/node`：`verifyNodeStorageContents`、`NodeStorageVerificationOptions`（离线取证删除，无替代）；`NodeRecoveryCloseFailure`（`close()` 幂等，失败是普通 `STORAGE_*` 错误）；`createHeadlessHost` / `HeadlessHost` / `HeadlessHostOptions` → `createNodeHost({ detached: true, allowedRoots, envCredentials, env })`，`credentialRefs` → `NodeHost.envCredentials`（引用或 `"missing"`）。`NodeHostOptions.memoryStorageFormat`、`exclusiveOwner` 删除；`memoryObservationCache` → `observationCache`；`NodeRecoveryInspectionInput` / `NodeRecoveryMaintenanceInput` 的 `memoryStorageFormat` 删除。`HostStorage.mountMemory`、`ScopedStorage.mountMemory()` 删除；`HostStorage.discard` 不再收 `syncDirectory`。`NodeRecoveryMaintenance.purgeMemory` 返回 `{ storageFiles }` → `{ status: "purged" \| "already-absent" }` |
 | #174 | `MAX_REQUEST_BYTES`；`PROBE_MAX_TOKENS` → `DEFAULT_PROBE_MAX_TOKENS`（16）；自带的 `SpeechAdapter` 删 `maxCharsPerCall`、`ImageAdapter` 删 `maxPerCall`；`assertSpeechRequest(request)` 只收一个参数；`TranscriptAdapter.readOutcome(body)` 只收正文；`createSpeechSurface` 的依赖 `host` 改为 `responses` + `maxAudioBytes` |
+| #175 | `CompactionInvariants.systemToolNames`（删掉这个字段即可，不用换成别的） |
 | 本 PR（MCP） | `ELICIT_LIMITS`；`McpAuthPort.awaitLoopbackCallback` → `listenLoopbackCallback`（返回 `{ redirectUri, callback, close }`），并新增 `randomToken()`、`sha256Base64Url()`；`McpAuthStore.authorize` 入参改为 `{ request, tokenEndpoint, open, callbackTimeoutMs }`；`McpAuthStore.logout(connectionId, ref?)`（进程重启后要带上当初存下的 `holding.ref`，否则报 `MCP_AUTH_FAILED`）；`ElicitReply.content` 的值可能是 number / boolean；`elicitReplyFrom` 第二个参数为 `ElicitPick[]`；`HttpServerSpec.onElicit(request, { signal })` |
 | #162 | `CharacterState`、`CharacterRegistry.publish`、`MAX_SKILL_BODY_CHARS`（改为可配 `maxBodyChars?`）、`assertIndexFrozen`、`assertPinnedSource` → `assertSkillSource`；`freeze` / `prepareHandoff` 不再收 `knownTools`；Skill / Character 及其引用上的 `version`，角色的 `state` / `memoryPolicy`，Skill 的 `autoSelectable` / `shape` / `fingerprint` / `forAutoSelection`；`SkillResource.kind` 改为任意字符串；`persona` 改为可选 |
 
@@ -235,12 +236,19 @@ App 若按错误码分支，要改：
 53. **默认档只给支持它的协议。** 配置里的 `reasoningEffort` 默认值不再带给不支持的协议；流里的忙 / 限流错误带 `retryable: true`；按用途解析模型时跳过已停用的。
 54. **探测更像真调用。** `probeModel` 的请求体由该协议的 adapter 组装，`max_tokens` 默认 16（`config.model.probeMaxTokens`）；探测成功会清掉之前记下的失败。Anthropic 默认 `max_tokens` 仍是 4096，可用 `config.model.maxOutputTokens` 改。
 
+### Context（#175）
+
+55. **压缩摘录宽容。** 摘录先逐字找，找不到再按空白归一找，存进去的永远是原记录里的原文；坏的那条跳过，好的照收；交了摘录却一条都对不上时整次拒绝，旧段不动。压缩不再要求摘要里写全系统工具名。
+56. **压缩出处保留相对路径与中文名。** 绝对路径、`~`、盘符、`..` 和破坏格式的字符仍会让整条出处被省略。
+57. **指令文件。** 按相对路径的整段后缀匹配（`.prologue/instructions.md` 不再误认 `src/instructions.md`）。默认上限 `MAX_INSTRUCTION_CHARS` 放宽到 100000，可用 `config.context.maxInstructionChars` 改。超过 Host 整份读上限的文件改读开头一段并留截断标记，不再悄悄消失。
+58. **不再因小偏差报错。** 规则里一个坏的通配只跳过它自己（`skipped[].why` 写明）；Context 打包时认不出的 `zone` 按静态处理（开跑入口与协议线路仍拒，另一刀做）。续聊里的运行时事实只留 `{ kind, steerId }`，不再带 `note` 文字：Work 若解析过这段文字要删掉。
+
 ### MCP（本 PR）
 
 63. **协议版本按集合协商。** 握手报 2025-11-25，接受 2025-06-18 / 2025-03-26 / 2024-11-05（HTTP 不收 2024-11-05）；集合外的报 `MCP_PROTOCOL_UNSUPPORTED`。
 64. **只读请求不进对账。** 清单、`resources/read`、`prompts/get`、`ping` 超时或取消报普通的 `MCP_CALL_FAILED` / `CANCELLED`。`tools/call` 结果未知时默认仍进对账；只有 App 对那台服务器设了 `trustReadOnlyHint: true`，标了 `readOnlyHint` 的工具才按普通失败报（用户 2026-11-29 裁决：SDK 默认不信）。
 65. **征求（elicitation）。** 支持文字、数、整数、是 / 否、枚举全题型；删掉 10 字段 / 20 选项 / 500 字的上限（等人账本自己的题数上限仍在，另一刀改成配置）；JSON-RPC id 认字符串。HTTP 也能转发征求；在 Node Host 上等人答的那段不计入请求超时，`onElicit` 拿到取消信号，调用结束后迟到的答复不再送出。
-66. **OAuth 与环境。** 先起回环端口再拼 `redirect_uri`（`:0` 可用）；令牌端点有超时、不跟重定向；`client_secret` 可选；登出幂等，并且只报 Host 确认过的销毁。MCP 子进程多拿到 `TMPDIR`、`USER`、`XDG_*`、代理变量（`SSH_AUTH_SOCK` 仍拦）。资源和提示清单自动分页，最多 `maxListPages` 页（默认 100），拉不完的在快照里标 `truncated`；资源内联阈值 32768 字。
+66. **OAuth 与环境。** 先起回环端口再拼 `redirect_uri`（`:0` 可用）；令牌端点有超时、不跟重定向；`client_secret` 可选；登出幂等，并且只报 Host 确认过的销毁。MCP 子进程多拿到 `TMPDIR`、`USER`、`XDG_*`、代理变量（`SSH_AUTH_SOCK` 仍拦）；走缺省名单时，代理变量的值带账号密码的那一个不传，并经 `onDiagnostic` 报一条不含值的诊断；读不到进程环境的 Host（如 Tauri WebView）缺省名单里的代理变量一律不传；App 在服务器自己的 `envAllowlist` 里点名的照传。资源和提示清单自动分页，最多 `maxListPages` 页（默认 100），拉不完的在快照里标 `truncated`；资源内联阈值 32768 字。
 
 ## C. 新增（可选）
 
@@ -258,9 +266,10 @@ App 若按错误码分支，要改：
 - Host 存储（#170）：`StorageListPage.damaged?`、`StorageObservation.damaged?`、观察分页结果的 `damaged?`、`RegistryScanPage.damaged?`；`NodeHostOptions.detached?` / `allowedRoots?` / `envCredentials?` / `env?` / `observationCache?`；`NodeHost.envCredentials`。
 - 权限口（#173）：`createRuntime({ permissions: { port, identity, deriveIdentity? } })`、`startAgentRun({ identity? })`；类型 `PermissionPort`、`PermissionIdentity`、`PermissionTarget`、`PermissionCheck`、`PermissionAnswer`、`PermissionCandidate`、`PermissionCoverage`、`PermissionGrant`、`PermissionRevocation`、`RuntimePermissions`；`PolicyDecision.grantId?` / `detail?`、`Effect.grantId?`、`PendingOutcome.lifespan?`。
 - 模型（#174）：`config.model.maxOutputTokens`、`config.model.probeMaxTokens`；转写 `responseFormat`（`TranscriptFormat`：`json` / `verbose_json`）；语音、转写、TypeSafe 支持 `auth: "none"`（本机无密钥）与 `signal`；导出 `SpeechTarget`。
+- Context（#175）：`InstructionFile.truncated?`。
 
 ## D. 注意事项
-- MCP（本 PR）：服务器配置 `trustReadOnlyHint?`、`maxListPages?`；`McpToolSpec.readOnly?`；`McpSnapshot.truncated?`、`McpListName`；`@prologue/sdk/node` 的 `createNodeMcpAuthPort`（`clientSecretOf`、`requestTimeoutMs`）、`McpOAuthCredentialPort`、`NodeMcpAuthOptions`；`ElicitPick`、`ElicitPendingQuestion`。
+- MCP（本 PR）：服务器配置 `trustReadOnlyHint?`、`maxListPages?`、stdio 的 `onDiagnostic?`（`McpStdioDiagnostic`）；`McpToolSpec.readOnly?`；`McpSnapshot.truncated?`、`McpListName`；`@prologue/sdk/node` 的 `createNodeMcpAuthPort`（`clientSecretOf`、`requestTimeoutMs`）、`McpOAuthCredentialPort`、`NodeMcpAuthOptions`；`ElicitPick`、`ElicitPendingQuestion`。
 
 ## D. 注意事项
 

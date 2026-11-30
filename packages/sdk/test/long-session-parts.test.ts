@@ -33,7 +33,6 @@ describe("压缩", () => {
     postureItems: [posture],
     pendingItems: [pending],
     requiredItems: [required],
-    systemToolNames: ["read", "write", "ask-user"],
   };
   const toolAtoms = contextItem({
     source: "developer",
@@ -99,23 +98,21 @@ describe("压缩", () => {
     expect(error.message).toContain("still in force");
   });
 
-  it("系统工具从清单里消失就失败——消失和「从来没有」是一回事", () => {
-    const error = sync(() =>
-      compact(
-        {
-          // 没把工具清单条目带进来。
-          items: [...history],
-          firstKept: 5,
-          summary: "a summary",
-          windowTokens: 100_000,
-          counter,
-        },
-        invariants,
-        previous(),
-      ),
+  it("摘要里没写系统工具名照样压——工具清单走请求的工具定义，不靠扫摘要正文", () => {
+    const receipt = compact(
+      {
+        // 没有任何一条提到 read / write / ask-user。
+        items: [...history],
+        firstKept: 5,
+        summary: "we fixed the login test",
+        windowTokens: 100_000,
+        counter,
+      },
+      invariants,
+      previous(),
     );
-    expect(error.code).toBe("CONTEXT_COMPACTION_INVALID");
-    expect(error.message).toContain("not vanish");
+    expect(receipt.replaced).toBe(5);
+    expect(receipt.pack.items.map((item) => item.text)).toContain("we fixed the login test");
   });
 
   it("空摘要不是压缩，是丢历史", () => {
