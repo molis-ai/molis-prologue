@@ -222,12 +222,11 @@ export function validatePack(pack: ScenarioPack): void {
     }
   }
   for (const rule of pack.rules ?? []) {
-    // 旧包里的 `hard-deny` 是带地板的拒绝，照收。
     const effect: string = rule.effect;
-    if (effect !== "deny" && effect !== "ask" && effect !== "hard-deny") {
+    if (effect !== "deny" && effect !== "ask") {
       throw createPrologueError(
         "SCENARIO_PACK_INVALID",
-        "A pack may only contribute rules that tighten policy; it cannot contribute an allow.",
+        `A pack may only contribute rules that tighten policy: effect must be "deny" (with floor: true for a hard floor) or "ask", not ${JSON.stringify(effect)}.`,
       );
     }
   }

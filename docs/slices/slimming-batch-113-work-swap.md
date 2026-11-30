@@ -28,7 +28,7 @@
 | #166 | `MemoryPromotionLatch` → `MemoryPromotionPolicy`（`{ policy, version, decide, onPromoted? }`，删 `undo`）；删 `MemoryPromotionPreparation`、`MemoryPromotionApplied`、`MemoryPromotionReceipt`、`MemoryPromotionPendingError`；删 `CandidateDecisionReceipt`、`CandidateBox.reconcileDecision`、候选态 `"cancelled"`；删 `verifyPurgeCoverage`（`bindMemory()`、`NodeRecoveryInspection`、`NodeRecoveryMaintenance` 三处）与 `MemoryPurgeCoverageInput` / `MemoryPurgeCoveragePage`；`MemoryPolicyAction` 改为 `"read" \| "write" \| "approve"`（矩阵 `actions` / `deniedActions` 要改写）；`MemoryAuthorizationRequest.action` 随之为三值；删矩阵 `read.unclassifiedModes`；`memoryKeywords(text, maxKeywords?)` |
 | #167 | `PackSource` → `PackageSource`（`{ kind: "inline" \| "directory" \| "git", … }`，git 用 `ref`）；`ToolContribution` → `ContributedTool`（`{ registration: ToolRegistration, executor }`）；`ScanVerdict` 与 `InstallDeps.scan`；`ToolIdempotency` → `ToolRegistration.idempotent?: boolean`；`ToolRegistration.version`、`ToolCallRequest.version`、`ToolCatalog.get(name, version)` 的第二参、`ToolCatalog.tombstone`；`PluginManifest.version`、`ScenarioPack.version`、`InstalledPlugin.version`、`InstalledPack.version`；`PackNeeds.executors`、`PackTool.optional`；`McpToolSpec.shapeFingerprint`、`fingerprintShape`；`permissionUnion` 返回 `PermissionSummary`（多 `contributedTools`）；`PackRoster.plannedBy` 可能为 `undefined` |
 | #168 | `PermissionMode`、`expandPermissionMode`、`PosturePreset`、`PosturePresetName`、`expandPosturePreset`、`ApprovalPosture`、`isPlanPosture`（experimental）、`assertModeAvailable` → `readAgentMode`；`createRuntime({ posturePreset, permissionMode })` → `createRuntime({ approvalPolicy })`；`Posture.approval` / `PostureInput.approval` 删除（`Posture` 只剩 `{ sandbox, network }`）；`ToolRegistration.gate` → `subjectOf?(args)`；`ToolRunner.ownedTools` / `asksUser` 删除 |
-| 本 PR | `@prologue/sdk/node`：`verifyNodeStorageContents`、`NodeStorageVerificationOptions`（离线取证删除，无替代）；`NodeRecoveryCloseFailure`（`close()` 幂等，失败是普通 `STORAGE_*` 错误）；`createHeadlessHost` / `HeadlessHost` / `HeadlessHostOptions` → `createNodeHost({ detached: true, allowedRoots, envCredentials, env })`，`credentialRefs` → `NodeHost.envCredentials`（引用或 `"missing"`）。`NodeHostOptions.memoryStorageFormat`、`exclusiveOwner` 删除；`memoryObservationCache` → `observationCache`；`NodeRecoveryInspectionInput` / `NodeRecoveryMaintenanceInput` 的 `memoryStorageFormat` 删除。`HostStorage.mountMemory`、`ScopedStorage.mountMemory()` 删除；`HostStorage.discard` 不再收 `syncDirectory`。`NodeRecoveryMaintenance.purgeMemory` 返回 `{ storageFiles }` → `{ status: "purged" \| "already-absent" }` |
+| #170 | `@prologue/sdk/node`：`verifyNodeStorageContents`、`NodeStorageVerificationOptions`（离线取证删除，无替代）；`NodeRecoveryCloseFailure`（`close()` 幂等，失败是普通 `STORAGE_*` 错误）；`createHeadlessHost` / `HeadlessHost` / `HeadlessHostOptions` → `createNodeHost({ detached: true, allowedRoots, envCredentials, env })`，`credentialRefs` → `NodeHost.envCredentials`（引用或 `"missing"`）。`NodeHostOptions.memoryStorageFormat`、`exclusiveOwner` 删除；`memoryObservationCache` → `observationCache`；`NodeRecoveryInspectionInput` / `NodeRecoveryMaintenanceInput` 的 `memoryStorageFormat` 删除。`HostStorage.mountMemory`、`ScopedStorage.mountMemory()` 删除；`HostStorage.discard` 不再收 `syncDirectory`。`NodeRecoveryMaintenance.purgeMemory` 返回 `{ storageFiles }` → `{ status: "purged" \| "already-absent" }` |
 | #162 | `CharacterState`、`CharacterRegistry.publish`、`MAX_SKILL_BODY_CHARS`（改为可配 `maxBodyChars?`）、`assertIndexFrozen`、`assertPinnedSource` → `assertSkillSource`；`freeze` / `prepareHandoff` 不再收 `knownTools`；Skill / Character 及其引用上的 `version`，角色的 `state` / `memoryPolicy`，Skill 的 `autoSelectable` / `shape` / `fingerprint` / `forAutoSelection`；`SkillResource.kind` 改为任意字符串；`persona` 改为可选 |
 
 ### 删除或改名的错误码
@@ -54,13 +54,22 @@ App 若按错误码分支，要改：
 
 ### 改了取值或形状的类型（效应 5 档，#168）
 
-- `EffectKind`：`safe-read | mutate-local | mutate-external | user-visible | unknown` → `read | local_write | exec | external_send | destructive`（和 Work 的 `EffectClass` 一致）。读到旧值时按 `effectKindOf` 映回（`safe-read` → `read`，`mutate-local` → `local_write`，其余 → `external_send`）。
-- `RuleEffect`：`hard-deny | deny | approved | ask | allow` → `deny | allow | ask`；`PolicyRule` 新增 `floor?: true`（原 `hard-deny`）和 `standing?: true`（原 `approved`）。旧值经 `normalizeRule`（`freezeRules` / `remember` 都走它）读回。
-- `PolicyDecision.reason`：删 `default-deny` / `unknown-kind` / `posture-never-denies`，新增 `scope-default` / `tier-default` / `external-default`；新增 `via?: "scope_default" | "tier_default" | "persistent_grant"`。落盘的旧理由读回时映到新理由。
-- `AgentMode`：`plan | build | ask | debug` → `read-only | build`；`KNOWN_MODE_NAMES` 为 `["read-only", "plan", "build"]`（`plan` 是别名）。退役的 `debug` 读成 `read-only`，`ask` 读成 `build` 加这一跑 `ask-all` 审批档；`ModeLimits.approvalTier?` 新增。
+- `EffectKind`：`safe-read | mutate-local | mutate-external | user-visible | unknown` → `read | local_write | exec | external_send | destructive`（和 Work 的 `EffectClass` 一致）。认不得的值（含旧名字）按 `external_send` 算（本 PR 起旧名字不再映射）。
+- `RuleEffect`：`hard-deny | deny | approved | ask | allow` → `deny | allow | ask`；`PolicyRule` 新增 `floor?: true`（原 `hard-deny`）和 `standing?: true`（原 `approved`）。认不得的结论（含旧的 `hard-deny` / `approved`）按 `deny` 算（本 PR 起不再映射）。
+- `PolicyDecision.reason`：删 `default-deny` / `unknown-kind` / `posture-never-denies`，新增 `scope-default` / `tier-default` / `external-default`；新增 `via?: "scope_default" | "tier_default" | "persistent_grant"`。落盘的旧理由认不得，按损坏处理（本 PR 起不再映射）。
+- `AgentMode`：`plan | build | ask | debug` → `read-only | build`；`KNOWN_MODE_NAMES` 为 `["read-only", "plan", "build"]`（`plan` 是别名）。退役的 `ask` / `debug` 报 `AGENT_MODE_UNKNOWN`（本 PR）。
 - `createMutator({ mode })` 收 `"read-only" | "plan" | "build"`，不给是 `read-only`。
 - `dryRun(rules, target, posture, approval?)` 多一个可选参数；`PolicySnapshot` 多 `approval`。
-- 插件清单 / 场景包 `rules[].effect` 为 `deny | ask` + `floor?`（JSON 里旧的 `"hard-deny"` 照收）。
+- 插件清单 / 场景包 `rules[].effect` 为 `deny | ask` + `floor?`；旧的 `"hard-deny"` 报 `PLUGIN_MANIFEST_INVALID` / `SCENARIO_PACK_INVALID`（本 PR）。
+
+### 旧词汇不再读回（本 PR，零迁移）
+
+0.1.0-rc 之前的写法不再映射。Work 换包时把下面这些改成现在的取值：
+- **模式名**：`mode: "ask"` 改为 `build`，并把 Runtime 的 `approvalPolicy.tier` 设成 `ask-all`；`mode: "debug"` 改为 `read-only`。原样传旧名会报 `AGENT_MODE_UNKNOWN`。
+- **规则 `effect`**：`"hard-deny"` 改为 `effect: "deny", floor: true`；`"approved"` 改为 `effect: "allow", standing: true`。旧值不再报错，而是按最严的 `deny` 算（不带地板、不算人批过），所以记住的批准会失效、硬地板会变成普通拒绝。插件清单、场景包里写旧的 `"hard-deny"` 直接被拒。
+- **`EffectKind`**：`safe-read` → `read`，`mutate-local` → `local_write`，`mutate-external` / `user-visible` / `unknown` → `external_send`（或按真实副作用选 `exec` / `destructive`）。认不得的值一律按 `external_send` 算：读会被当成往外送去问。
+- **导出**：删 `ReadMode`；`readAgentMode(name)` 直接返回 `AgentMode`；删 `ModeLimits.approvalTier`。
+
 ## B. 行为变了
 
 ### 审批与权限
@@ -182,7 +191,7 @@ App 若按错误码分支，要改：
 - 多问：收不回的界面动作、上传各自单独批准；升级后旧的界面批准各再问一次。
 - 不变：硬拒绝表、组织 / 项目地板、显式拒绝、出沙箱 / 额外授权的再问、`neverPrompt` 把询问变拒绝。
 
-### 存储（本 PR）
+### 存储（#170）
 
 41. **单一 SQLite 存储，旧存储不迁移。**
     - Node 与 Tauri 都是落盘位置下一个 `records.sqlite`（WAL），所有 kind 一张表。
@@ -216,8 +225,8 @@ App 若按错误码分支，要改：
 - `SkillReceipt.contentFingerprint`、Skill 安装结果 `warnings`、`maxBodyChars?`。
 - 记忆（#166）：`MemoryOperation`、`MemoryAuthorizationRequest.operation`、`MemoryPromoted`、`MemoryPromotionPolicy.onPromoted?`、`MemoryPolicyLimits.maxKeywords`。
 - 插件 / 场景包 / 工具（#167）：`createRuntime({ packResolver })`、`PackResolver`、`PackResolution`；`AuditKind "pack-restore-failed"`；`PermissionSummary.contributedTools`（贡献的工具及各自副作用种类，给安装征求同意用）；`PluginManifest.name?` / `official?`、`ScenarioPack.name?` / `official?` / `source?: PackageSource`；`PluginSource.digest?`。
-- 效应 5 档（#168）：`ApprovalPolicy`、`ApprovalTier`、`ApprovalStance`、`resolveApprovalPolicy`、`Runtime.approval`；`DecisionVia`、`effectKindOf`；`readAgentMode`、`ReadMode`、`KnownModeName`；`ToolRegistration.subjectOf?`。
-- 本 PR：`StorageListPage.damaged?`、`StorageObservation.damaged?`、观察分页结果的 `damaged?`、`RegistryScanPage.damaged?`；`NodeHostOptions.detached?` / `allowedRoots?` / `envCredentials?` / `env?` / `observationCache?`；`NodeHost.envCredentials`。
+- 效应 5 档（#168）：`ApprovalPolicy`、`ApprovalTier`、`ApprovalStance`、`resolveApprovalPolicy`、`Runtime.approval`；`DecisionVia`、`effectKindOf`；`readAgentMode`（本 PR 起直接返回 `AgentMode`）、`KnownModeName`；`ToolRegistration.subjectOf?`。
+- Host 存储（#170）：`StorageListPage.damaged?`、`StorageObservation.damaged?`、观察分页结果的 `damaged?`、`RegistryScanPage.damaged?`；`NodeHostOptions.detached?` / `allowedRoots?` / `envCredentials?` / `env?` / `observationCache?`；`NodeHost.envCredentials`。
 
 ## D. 注意事项
 

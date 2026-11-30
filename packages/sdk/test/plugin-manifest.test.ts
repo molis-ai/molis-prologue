@@ -76,6 +76,12 @@ describe("包不能关掉硬边界", () => {
     expect(error.safeMessage).toContain("tighten");
   });
 
+  it("**旧写法 `hard-deny` 不再读回 → 拒，并说清该怎么写**", () => {
+    const error = fail(() => validateManifest(manifest({ rules: [{ effect: "hard-deny" as never, why: "old" }] })));
+    expect(error.code).toBe("PLUGIN_MANIFEST_INVALID");
+    expect(error.safeMessage).toContain("floor: true");
+  });
+
   it("**加严的规则可以带**", () => {
     expect(
       validateManifest(

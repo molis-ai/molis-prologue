@@ -542,11 +542,9 @@ export function freezeStart(input: {
    * 点了名的照点的算：包配的是**默认**，不是天花板。收窄仍归模式、
    * 姿态和档案那三层求交。
    */
-  const read = readAgentMode(start.mode ?? input.defaultMode ?? "read-only");
-  const mode: AgentMode = read.mode;
+  const mode: AgentMode = readAgentMode(start.mode ?? input.defaultMode ?? "read-only");
   const limits = resolveModeLimits({
     mode,
-    ...(read.approvalTier === undefined ? {} : { approvalTier: read.approvalTier }),
     posture: input.posture,
     assembled: input.assembled,
     ...(input.diagnosticCommands === undefined

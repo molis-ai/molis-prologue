@@ -41,12 +41,6 @@ export function resolveApprovalPolicy(input: ApprovalPolicy = {}): ApprovalStanc
   return Object.freeze({ tier, neverPrompt: input.neverPrompt === true });
 }
 
-/** 这一跑盖掉审批档时用的那一份（旧的 `ask` 模式读回来是 `ask-all`）；不盖就是 Runtime 那一份。 */
-export function stanceForRun(runtime: ApprovalStance | undefined, runTier: ApprovalTier | undefined): ApprovalStance {
-  const base = runtime ?? DEFAULT_APPROVAL;
-  return runTier === undefined ? base : Object.freeze({ ...base, tier: runTier });
-}
-
 /** 把名单展开成规则，交给同一个求值器。不另开一套优先级。 */
 export function approvalPolicyRules(input: ApprovalPolicy = {}): readonly PolicyRule[] {
   return Object.freeze([

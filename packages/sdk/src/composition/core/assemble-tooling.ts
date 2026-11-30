@@ -490,7 +490,7 @@ export function assembleMutation(
           : narrowerSandbox(sandboxCeiling, root.posture);
       // 档位来自模式 ∩ Runtime 姿态 ∩ 装配——三者求交，只会更窄。
       const limits = resolveModeLimits({
-        mode: readAgentMode(mode ?? "read-only").mode,
+        mode: readAgentMode(mode ?? "read-only"),
         posture: { ...posture, sandbox },
         assembled,
       });

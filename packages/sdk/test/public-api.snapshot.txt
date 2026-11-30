@@ -1792,17 +1792,10 @@ export interface ModeLimits {
     readonly sandbox: SandboxPosture;
     readonly mayLeavePlan: boolean;
     readonly diagnosticCommands: readonly string[] | undefined;
-    readonly approvalTier?: "ask-all";
 }
 
 agent/core/modes.d.ts :: readAgentMode
-export declare function readAgentMode(name: string): ReadMode;
-
-agent/core/modes.d.ts :: ReadMode
-export interface ReadMode {
-    readonly mode: AgentMode;
-    readonly approvalTier?: "ask-all";
-}
+export declare function readAgentMode(name: string): AgentMode;
 
 agent/core/modes.d.ts :: resolveModeLimits
 export declare function resolveModeLimits(input: {
@@ -1810,7 +1803,6 @@ export declare function resolveModeLimits(input: {
     readonly posture: Posture;
     readonly assembled: ModeCapabilities;
     readonly diagnosticCommands?: readonly string[];
-    readonly approvalTier?: "ask-all";
 }): ModeLimits;
 
 agent/core/repair.d.ts :: liftToolCalls

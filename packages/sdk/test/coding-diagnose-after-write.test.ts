@@ -72,7 +72,7 @@ async function startWrite(input: {
   readonly holdsWrite?: boolean;
   /** 执行器答完之后，下一次读钟时停这一跑（执行器答完到命令起来之间的那一段）。 */
   readonly stopsAfterAnswer?: boolean;
-  readonly mode?: "build" | "debug";
+  readonly mode?: "build" | "read-only";
   /** 模型的几轮；不给就是写一次、再说一句完。 */
   readonly turns?: readonly { readonly frames: readonly string[] }[];
 }) {
@@ -498,8 +498,8 @@ describe("写后检查：执行器只解析，SDK 核过再经命令审查去跑
     }
   });
 
-  it("debug 模式的一跑：写入本身被拒，执行器零调用、零进程", async () => {
-    const { runtime, end, asked, processes, observation, onDisk } = await runWrite({ mode: "debug" });
+  it("read-only 模式的一跑：写入本身被拒，执行器零调用、零进程", async () => {
+    const { runtime, end, asked, processes, observation, onDisk } = await runWrite({ mode: "read-only" });
     expect(end.type).toBe("completed");
     expect(asked).toEqual([]);
     expect(processes).toEqual([]);

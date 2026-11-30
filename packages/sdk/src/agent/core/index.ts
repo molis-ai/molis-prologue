@@ -39,7 +39,6 @@ export {
   resolveModeLimits,
   type AgentMode,
   type KnownModeName,
-  type ReadMode,
   type ModeCapabilities,
   type ModeLimits,
 } from "./modes.js";

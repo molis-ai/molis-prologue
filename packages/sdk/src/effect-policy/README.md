@@ -84,7 +84,7 @@ The Runtime may bind trusted App tool/root grants privately to one Session/Run/a
 - `EffectKind` 五档，和 Molis Work 的 `EffectClass` 一致：`read | local_write | exec | external_send | destructive`。归不了类的按 `external_send` 算。
 - `RuleEffect` 三种：`deny | allow | ask`；`floor: true` 是地板（拒绝谁也盖不过，询问人记住的批准免不掉），`standing: true`（只对 `allow`）是人批过、以后别再问的那一条。组织和项目来源的规则天生是地板。
 - `PolicyDecision.via`：`scope_default` / `tier_default` / `persistent_grant`，和 Work `PermissionDecision.via` 同名。`tightening` 把放行与默认那几档都算「没意见」：外层的「按档该问」不递给里层，里层人记住的批准才命中得了。
-- **旧词汇读得回来，一处映射、不留开关**：`effectKindOf` 把 `safe-read` 读成 `read`、`mutate-local` 读成 `local_write`，`mutate-external` / `user-visible` / `unknown` 和认不得的读成 `external_send`；`normalizeRule`（`freezeRules` 和 `remember` 都走它）把旧的 `hard-deny` 读成带地板的拒绝、`approved` 读成人批过的允许；落盘的旧结论理由（`default-deny` / `unknown-kind` / `posture-never-denies`）读成现在的说法，不把整笔记录当损坏。
+- **只留两样安全默认，不读旧词汇**（零迁移）：`effectKindOf` 把认不得的种类读成 `external_send`（归不了类的不能当只读放行），`normalizeRule`（`freezeRules` 和 `remember` 都走它）把认不得的规则结论读成 `deny`（一条坏规则不能变成放行）。0.1.0-rc 之前的 `safe-read` / `mutate-local` / `hard-deny` / `approved` 等旧词汇不再映射，同样落进这两样默认；落盘的旧结论理由认不得，按损坏处理。插件清单与场景包的 `rules[].effect` 只收 `deny`（硬地板加 `floor: true`）与 `ask`。
 - 一笔动作只准备一次：登记带 `subjectOf(args)` 的工具（写文件、跑命令、界面动作这几样）由副作用的主人（工作区、界面）送进链，工具那一层只递加严、归属和「该问人时怎么等」；不再有 `OWNER_TOOL_ASK` 那条私下的标记链。
 - 交互进程开起来时那一道门也盖住之后往这个会话里写：开进程成功后链上记一条只属于这一跑、只认这一个会话（`stdin` + 会话号）的人批过的允许；地板与显式拒绝照样盖得过它。
 
