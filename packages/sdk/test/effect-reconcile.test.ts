@@ -377,3 +377,153 @@ describe("对账审计", () => {
     await runtime.shutdown();
   });
 });
+
+/**
+ * E-03：派出许可跟着这一下的期限走；结果已经明确时，落盘失败不伪造成「结果未知」。
+ */
+describe("派出租约与已知结果的落盘（E-03）", () => {
+  const storageDown = () => Object.assign(new Error("effect state write failed"), { code: "STORAGE_UNAVAILABLE" });
+
+  /** 让 Host 存储从某一刻起写不下去（`failing`），或只失败下一次（`failOnce`）。 */
+  function flakyStorage(host: ReturnType<typeof createMemoryHost>) {
+    const commit = host.storage.commitBatch.bind(host.storage);
+    const state = { failing: false, failOnce: false };
+    const spy = vi.spyOn(host.storage, "commitBatch").mockImplementation(async (input) => {
+      if (state.failOnce) {
+        state.failOnce = false;
+        throw storageDown();
+      }
+      if (state.failing) throw storageDown();
+      return commit(input);
+    });
+    return { state, restore: () => spy.mockRestore() };
+  }
+
+  it("派出许可的有效期跟着 timeoutMs 走（再加缓冲）；不给按一分钟", async () => {
+    const inner = createMemoryHost();
+    const asked: number[] = [];
+    const host = {
+      ...inner,
+      openDispatch: (input: Parameters<typeof inner.openDispatch>[0]) => {
+        asked.push(input.ttlMs);
+        return inner.openDispatch(input);
+      },
+    };
+    const runtime = await createRuntime({
+      app: APP,
+      host,
+      rules: [{ source: "user", effect: "allow", match: { what: "path" as const, under: ["src"] } }],
+      posture: { sandbox: "workspace-write" },
+    });
+    const now = await runtime.readClock();
+    const slow = await runtime.effects.prepare(propose("fp-lease-slow"), now);
+    await runtime.effects.dispatch(slow.ref, { recheck: () => true, timeoutMs: 600_000, run: async () => undefined });
+    const plain = await runtime.effects.prepare(propose("fp-lease-plain"), now);
+    await runtime.effects.dispatch(plain.ref, { recheck: () => true, run: async () => undefined });
+    expect(asked[0]).toBeGreaterThan(600_000);
+    expect(asked[1]).toBe(60_000);
+    await runtime.shutdown();
+  });
+
+  it("做完了、落盘却两次写不下去：记成 completed、不进对账、不抛存储错，记一笔 ledger-write-failed；重启按 Host 栅栏收成 completed", async () => {
+    const { host, runtime, now } = await ready();
+    const effect = await runtime.effects.prepare(propose("fp-done-unstored"), now);
+    let ran = 0;
+    const storage = flakyStorage(host);
+    try {
+      const receipt = await runtime.effects.dispatch(effect.ref, {
+        recheck: () => true,
+        run: async () => {
+          ran += 1;
+          storage.state.failing = true;
+        },
+      });
+      expect(receipt.state).toBe("completed");
+      expect(runtime.effects.get(effect.ref)?.state).toBe("completed");
+      expect(runtime.effects.openEffects().some((one) => one.ref.id === effect.ref.id)).toBe(false);
+      expect(runtime.ledgerFailures.filter((one) => one.kind === "ledger-write-failed").map((one) => one.detail))
+        .toEqual([expect.stringContaining(`effect ${effect.ref.id}`)]);
+    } finally {
+      storage.restore();
+      await runtime.shutdown();
+    }
+    expect(ran).toBe(1);
+    const reopened = await createRuntime({ app: APP, host });
+    try {
+      expect(reopened.effects.get(effect.ref)?.state).toBe("completed");
+    } finally {
+      await reopened.shutdown();
+    }
+  });
+
+  it("落盘第一次失败、重试写下去了：照常 completed，不记失败", async () => {
+    const { host, runtime, now } = await ready();
+    const effect = await runtime.effects.prepare(propose("fp-done-retry"), now);
+    const storage = flakyStorage(host);
+    try {
+      const receipt = await runtime.effects.dispatch(effect.ref, { recheck: () => true, run: async () => void (storage.state.failOnce = true) });
+      expect(receipt.state).toBe("completed");
+      expect(runtime.ledgerFailures.some((one) => one.kind === "ledger-write-failed")).toBe(false);
+    } finally {
+      storage.restore();
+      await runtime.shutdown();
+    }
+    const reopened = await createRuntime({ app: APP, host });
+    try {
+      expect(reopened.effects.get(effect.ref)?.state).toBe("completed");
+    } finally {
+      await reopened.shutdown();
+    }
+  });
+
+  it("明确失败、落盘写不下去：记成 failed，抛的是这一下自己的错，不是存储的错，也不进对账", async () => {
+    const { host, runtime, now } = await ready();
+    const effect = await runtime.effects.prepare(propose("fp-failed-unstored"), now);
+    const storage = flakyStorage(host);
+    try {
+      await expect(runtime.effects.dispatch(effect.ref, {
+        recheck: () => true,
+        run: async () => {
+          storage.state.failing = true;
+          throw Object.assign(new Error("the write was refused"), { code: "COMMAND_FAILED" });
+        },
+      })).rejects.toMatchObject({ code: "COMMAND_FAILED" });
+      expect(runtime.effects.get(effect.ref)?.state).toBe("failed");
+      expect(runtime.effects.openEffects().some((one) => one.ref.id === effect.ref.id)).toBe(false);
+    } finally {
+      storage.restore();
+      await runtime.shutdown();
+    }
+  });
+
+  it("结果真未知、落盘也写不下去：照旧进对账、不自动重放（底线 #3）；重启后仍在对账", async () => {
+    const { host, runtime, now } = await ready();
+    const effect = await runtime.effects.prepare(propose("fp-unknown-unstored"), now);
+    let ran = 0;
+    const storage = flakyStorage(host);
+    try {
+      await expect(runtime.effects.dispatch(effect.ref, {
+        recheck: () => true,
+        run: async () => {
+          ran += 1;
+          storage.state.failing = true;
+          throw uncertain();
+        },
+      })).rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
+      expect(runtime.effects.get(effect.ref)?.state).toBe("reconcile-required");
+      storage.state.failing = false;
+      await expect(runtime.effects.dispatch(effect.ref, { recheck: () => true, run: async () => void (ran += 1) }))
+        .rejects.toMatchObject({ code: "EFFECT_ALREADY_DISPATCHED" });
+      expect(ran).toBe(1);
+    } finally {
+      storage.restore();
+      await runtime.shutdown();
+    }
+    const reopened = await createRuntime({ app: APP, host });
+    try {
+      expect(reopened.effects.get(effect.ref)?.state).toBe("reconcile-required");
+    } finally {
+      await reopened.shutdown();
+    }
+  });
+});

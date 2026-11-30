@@ -11,7 +11,7 @@
 - App 拿到一笔待批或一份效果，不用再靠「时间上大概是哪一轮」去猜：`modelCall` 能对回 `usage-recorded`（用量、模型、轮次），`toolCall` 能对回 `tool-call` 事件，`step` 能对回任务图。
 - 提问（`ask-user`）的 `awaiting-input` 事件上的 `origin` 带同样三项。
 - 三项跟着落盘：重启读回来还在；写坏了的（有这一栏但读不成）整条记录按「库里的账不可信」拒绝，不悄悄当成没有。收的时候用同一个判据：读不回来的值在 `effects.prepare`、开等待和工作区的 `gate.origin` 进门那一刻就拒（`EFFECT_ORIGIN_INVALID`，零写入），SDK 不收一个重启后自己读不回来的归属。
-- 编号有长度上限：`toolCall`、`modelCall`、`step.board`、`step.node` 各自最长 256 个字符（`ORIGIN_STAMP_CHARS`），也是上面那个共用判据的一部分，所以进门超长的当场拒，读回时超长的也拒。服务商（或 Host）给的 id 超长时，引擎不盖这一项，调用照常完成。
+- 编号有长度上限：`toolCall`、`modelCall`、`step.board`、`step.node` 各自最多留 256 个字符（`ORIGIN_STAMP_CHARS`），也是上面那个共用取法（`originStamp`）的一部分：超长的截到 256 再收（不劈开代理对），进门、读回、引擎盖章都一样，调用照常完成。（2026-11-30 起，113-7 `E-06`；原来进门超长当场拒、引擎不盖那一项。下文落地记录里「超长拒 / 不盖」的描述是当时的行为。）
 
 ## 当前问题与证据
 
@@ -36,7 +36,7 @@
 模型回复（一次模型调用，Host 句柄 id = usage-recorded.callId）
   → loop-tools：invokeCall(call, now, turnState.callId)                      // 提前开跑的读：startEarly 同步取 state.liveHandle.id
   → loop-state.invokeCall：ToolCallRequest { callId: call.id, modelCallId }
-  → tool/core/invoke.ts one()：originNow() = input.origin() + { toolCall: request.callId, modelCall: request.modelCallId }   // 编号过 isOriginStamp 才盖：非空、不超 256
+  → tool/core/invoke.ts one()：originNow() = input.origin() + { toolCall: request.callId, modelCall: request.modelCallId }   // 编号过 originStamp：非空才盖，超 256 截断（E-06）
         input.origin() 由 agent-run-collaborators 的归属闭包给：{ session, run, character?, step? }   // step = runningStepOf(boards, binding)
   → 六处取归属（safe-read 求值与钩子、proposalFor、hookOrigin、ask-user、owner gate）各调一次 originNow()：同一个取法，每次现取、不是同一份快照
   → 非 owner：effects.prepare(proposalFor(args))；owner（工作区）：gate.origin → mutate-context.boundOrigin(gate) → prepare

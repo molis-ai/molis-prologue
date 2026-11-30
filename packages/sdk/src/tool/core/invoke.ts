@@ -18,7 +18,7 @@ import {
   type EffectGate,
   type EffectOrigin,
   type EffectProposal,
-  isOriginStamp,
+  originStamp,
   type HostRecheck,
   type PolicyDecision,
   type PolicyOutcome,
@@ -515,8 +515,8 @@ export function createToolInvoker(input: {
    *
    * 两个编号从请求上来，请求是循环按自己手里的事实填的，不读工具参数。没有归属底座（`input.origin` 没接线
    * 或此刻没有 Run）就整个不记：只有两个编号、没有 Run 的归属认不出是谁的。
-   * 编号不合 `isOriginStamp`（空串，或长过 `ORIGIN_STAMP_CHARS`：服务商给的 id 不归我们管）就不盖那一项，调用照常往下走。
-   * 链收归属用的是同一个判据，所以引擎自己盖出来的归属不会被自己拒绝，也不会让一次工具调用因此失败。
+   * 编号按 `originStamp` 收：空串不盖那一项，长过 `ORIGIN_STAMP_CHARS` 的（服务商给的 id 不归我们管）截到那么长再盖，
+   * 调用照常往下走。链收归属用的是同一个取法，所以引擎自己盖出来的归属不会被自己拒绝，也不会让一次工具调用因此失败。
    *
    * 钩子、策略求值、提问和副作用链各自调一次 `originNow()`：**用的是同一个取法，不是同一份快照**。每次现取——
    * `step` 是现看板的，板在这几次之间变了（例如这一跑刚把自己的那一步报成 `blocked`），几处看到的 `step` 可能不同；
@@ -525,8 +525,8 @@ export function createToolInvoker(input: {
   const originOf = (request: ToolCallRequest): EffectOrigin | undefined => {
     const base = input.origin?.();
     if (base === undefined) return undefined;
-    const toolCall = isOriginStamp(request.callId) ? request.callId : undefined;
-    const modelCall = isOriginStamp(request.modelCallId) ? request.modelCallId : undefined;
+    const toolCall = originStamp(request.callId);
+    const modelCall = originStamp(request.modelCallId);
     return toolCall === undefined && modelCall === undefined
       ? base
       : {
@@ -809,6 +809,7 @@ export function createToolInvoker(input: {
         }
         await input.effects.dispatch(effect.ref, {
           recheck,
+          timeoutMs: registration.timeoutMs,
           run: async () => {
             body = await deadline.race(runOnce({ registration, args, abort, waitForInput, afterDispatch, ...(effect.proposal.origin === undefined ? {} : { origin: effect.proposal.origin }), ...(request.callId === undefined ? {} : { callId: request.callId }),
               ...(signal === undefined ? {} : { signal }) })); // 归属只作关联（leave-plan 的等待由此认得出哪一跑）

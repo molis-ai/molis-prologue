@@ -196,7 +196,15 @@ export interface EffectChain {
   /** 派出。Host 先复核，回来后重核，再同步占名额，最多执行一次。 */
   dispatch(
     ref: ExactRef<"effect">,
-    input: { readonly recheck: HostRecheck; readonly run: EffectRun },
+    input: {
+      readonly recheck: HostRecheck;
+      readonly run: EffectRun;
+      /**
+       * 这一下最多跑多久（毫秒）。派出许可的有效期跟着它走（再加一段缓冲）；不给按一分钟。只是给 Host 的提示：
+       * 跑得比它久的照样收得了口。
+       */
+      readonly timeoutMs?: number;
+    },
   ): Promise<EffectReceipt>;
   /** 取消尚未派出的。**已派出的不能用取消冒充没执行。** */
   cancel(ref: ExactRef<"effect">): Promise<Effect>;
@@ -437,6 +445,11 @@ export function createEffectChain(input: {
    * 主人自己派的、排队等租约之后的）都过这里。不给就是不停。
    */
   readonly dispatchHold?: (effect: Effect) => string | undefined;
+  /**
+   * 派出之后已知的结果（做完、明确失败）重试一次仍没落上盘：报给装配根记一笔。内存里照样是那个结果，不进对账；
+   * 盘上留着 `dispatching`，重启时按 Host 派出栅栏重新分类。不给就只是不报。
+   */
+  readonly onDispatchStoreFailure?: (id: string, error: unknown) => void;
 }): EffectChain {
   const remembered = new RememberedRules(input.rules, input.permissions);
   /**
@@ -730,6 +743,7 @@ export function createEffectChain(input: {
     noteGrant: bindGrant }, input.newId);
   const dispatching = new EffectDispatch({ load, view, held, enqueue, persist, assertScope,
     holdReason: (id, entry) => input.dispatchHold?.(view(id, entry)),
+    storeFailed: (id, error) => input.onDispatchStoreFailure?.(id, error),
     assertGranted: (entry) => {
       if (entry.grantId !== undefined && revoked.has(entry.grantId)) {
         throw createPrologueError("EFFECT_NOT_AUTHORIZED", "The App revoked the grant this effect relied on; nothing was executed.");

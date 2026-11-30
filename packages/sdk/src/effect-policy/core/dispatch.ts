@@ -4,7 +4,20 @@ import {
   type ExactRef
 } from "../../kernel/core/index.js";
 import type { DispatchAuthority, Effect, EffectChain, Held } from './chain.js';
+/**
+ * 派出许可的有效期：这一下自己说要跑多久（`timeoutMs`）再加一段缓冲；没说的按一分钟。
+ *
+ * 只是给开闸方看的提示，不是上限：Host 收口不看过期（`HP-20`），跑得比许可久的那一笔照样收得了口。
+ */
 const DISPATCH_TTL_MS = 60_000;
+const DISPATCH_TTL_GRACE_MS = 30_000;
+
+function dispatchTtl(timeoutMs: number | undefined): number {
+  return timeoutMs !== undefined && Number.isFinite(timeoutMs) && timeoutMs > 0
+    ? timeoutMs + DISPATCH_TTL_GRACE_MS
+    : DISPATCH_TTL_MS;
+}
+
 interface DispatchState {
   load(ref: ExactRef<'effect'>): { id: string; entry: Held };
   view(id: string, entry: Held): Effect;
@@ -16,6 +29,8 @@ interface DispatchState {
   assertGranted(entry: Held): void;
   /** 现在不许派的原因（装配根给的 `dispatchHold`）；`undefined` 就是可以派。 */
   holdReason(id: string, entry: Held): string | undefined;
+  /** 已知的结果（重试过一次）仍没落上盘：报出去，不吞。 */
+  storeFailed(id: string, error: unknown): void;
 }
 /** The only dispatch/reconciliation path; state commits still use the chain's write lane. */
 export class EffectDispatch {
@@ -75,7 +90,7 @@ export class EffectDispatch {
   };
   dispatch: EffectChain['dispatch'] = async (ref, request) => {
     const { load, view, held, enqueue, persist, assertScope } = this.state;
-    const { recheck, run } = request;
+    const { recheck, run, timeoutMs } = request;
     const loaded = load(ref);
     assertScope(loaded.id, request);
     this.rejectUnlessDispatchable(loaded.entry);
@@ -110,19 +125,25 @@ export class EffectDispatch {
     });
 
     const { id, entry } = load(ref);
-    const rememberResult = async (next: Held, required: boolean): Promise<void> => {
+    /*
+     * 派出之后的结果落盘。**结果是什么由 Host 和这一下自己说了算，落盘只是记下来**：写不下去就再写一次，仍写不下去
+     * 就报一笔（`storeFailed`），内存里照样记成已知的那个结果——不把一笔做完了的、明确失败了的伪造成「结果未知」去锁
+     * 对账，也不拿存储的错盖掉这一下自己的结果。盘上留着 `dispatching`，重启时按 Host 派出栅栏重新分类（有回执就是
+     * 那个结果）。
+     */
+    const rememberResult = async (state: Held["state"]): Promise<void> => {
       await enqueue(async () => {
-        const live = load(ref).entry;
-        const written: Held = { ...live, state: next.state };
+        const written: Held = { ...load(ref).entry, state };
         try {
           await persist({ effects: [{ id, entry: written }] });
-          held.set(id, written);
-        } catch (error) {
-          held.set(id, { ...live, state: "reconcile-required" });
-          if (required) {
-            throw error;
+        } catch {
+          try {
+            await persist({ effects: [{ id, entry: written }] });
+          } catch (error) {
+            this.state.storeFailed(id, error);
           }
         }
+        held.set(id, written);
       });
     };
 
@@ -131,11 +152,11 @@ export class EffectDispatch {
       permit = await this.authority?.openDispatch({
         fingerprint: entry.proposal.inputFingerprint,
         policyReceipt: id,
-        ttlMs: DISPATCH_TTL_MS,
+        ttlMs: dispatchTtl(timeoutMs),
       });
     } catch (error) {
       const knownClear = await this.hostKnowsNotDispatched(load(ref).entry);
-      await rememberResult({ ...load(ref).entry, state: knownClear ? "failed" : "reconcile-required" }, false);
+      await rememberResult(knownClear ? "failed" : "reconcile-required");
       throw error;
     }
     try {
@@ -145,10 +166,7 @@ export class EffectDispatch {
     } catch (error) {
       const code = (error as { code?: unknown } | undefined)?.code;
       const unknown = code === "EFFECT_RECONCILE_REQUIRED";
-      await rememberResult(
-        { ...load(ref).entry, state: unknown ? "reconcile-required" : "failed" },
-        true,
-      );
+      await rememberResult(unknown ? "reconcile-required" : "failed");
       if (permit !== undefined && !unknown) {
         await this.authority?.closeDispatch({ permit, ok: false }).catch(() => undefined);
       }
@@ -159,15 +177,10 @@ export class EffectDispatch {
         await this.authority?.closeDispatch({ permit, ok: true });
       }
     } catch (error) {
-      await rememberResult({ ...load(ref).entry, state: "reconcile-required" }, false);
+      await rememberResult("reconcile-required");
       throw error;
     }
-    try {
-      await rememberResult({ ...load(ref).entry, state: "completed" }, true);
-    } catch (error) {
-      await rememberResult({ ...load(ref).entry, state: "reconcile-required" }, false);
-      throw error;
-    }
+    await rememberResult("completed");
     const done = load(ref).entry;
     return { ref, state: done.state, dispatches: done.dispatches };
   };

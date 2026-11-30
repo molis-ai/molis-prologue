@@ -4429,6 +4429,7 @@ export interface EffectChain {
     dispatch(ref: ExactRef<"effect">, input: {
         readonly recheck: HostRecheck;
         readonly run: EffectRun;
+        readonly timeoutMs?: number;
     }): Promise<EffectReceipt>;
     cancel(ref: ExactRef<"effect">): Promise<Effect>;
     inspectDispatch(ref: ExactRef<"effect">): Promise<DispatchReceipt>;

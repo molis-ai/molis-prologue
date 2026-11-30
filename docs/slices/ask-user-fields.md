@@ -19,7 +19,7 @@
 
 | 字段 | 含义 | 约束 |
 | --- | --- | --- |
-| `id` | 题的稳定名字，模型用它对答案 | `^[a-z][a-z0-9_]{0,31}$`，同一组内唯一；`ask-user` 的 `id` 说明写出的是校验用的同一个常量（`QUESTION_ID_PATTERN`，2026-10-18 加：只写「像 "deadline"」时，模型写出 `yaml-lib` 这样的 id 会被拒） |
+| `id` | 题的稳定名字，模型用它对答案 | `^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`（2026-11-30 起收 camelCase / kebab-case，113-7 `E-01`；原来是 `^[a-z][a-z0-9_]{0,31}$`），同一组内唯一；`ask-user` 的 `id` 说明写出的是校验用的同一个常量（`QUESTION_ID_PATTERN`，2026-10-18 加：只写「像 "deadline"」时，模型写出 `yaml-lib` 这样的 id 会被拒） |
 | `type` | `choice`（缺省）、`text`、`number`、`date`、`datetime`、`reference` | 缺省即现在的选择题，旧记录与旧调用不变 |
 | `required` | 缺省 `true` | `false` 的题可以答空 |
 | `help` | 这道题的说明 | ≤ 500 字 |
@@ -32,6 +32,8 @@
 
 `options` 只属于选择题；非选择题的 `options` 为空、不带 `allowOther`。上界沿用 `QUESTIONNAIRE_LIMITS`，新增的上界加进同一个冻结对象。
 
+**宽容收题（2026-11-30，113-7 `E-01`）：** 选择题的 `allowOther` 缺省为 `true`（只有显式 `false` 才关），冻住的选择题总带着这一栏；不属于该题型的字段（上表「约束」一栏写着「只在 X 题」的那些，以及非选择题的 `options`）冻结时丢掉、不拒整组；交不上的预填（选项号不存在、超长、越界、对象引用题的预填）冻结时丢掉、不拒整组。
+
 ### 答案（`QuestionnaireAnswer`）
 
 仍是「每题恰好答一次」。选择题 `{ question, indexes, other? }`，选填题允许 `indexes: []`；其他题 `{ question, value }`：
@@ -39,9 +41,9 @@
 - `text`：字符串，去掉首尾空白后必填题非空，长度 ≤ `maxLength`；
 - `number`：有限数，`integer` 时为整数，在 `[min, max]` 内；
 - `date`：`YYYY-MM-DD`，是真实日期，在界内；
-- `datetime`：带时区偏移或 `Z` 的 ISO 8601，在界内（按时刻比较）；
+- `datetime`：ISO 8601 日期时间，时区偏移（或 `Z`）可省——不带偏移的是本地时刻（浏览器 `datetime-local` 的写法，2026-11-30 起）；在界内（带偏移的按时刻比较，不带偏移的按 UTC 读成可比较的键，和机器时区无关）；
 - `reference`：`[{ kind, id, label }]`，`kind` 在 `refKinds` 里、不重复，个数 ≥ 1（必填）且 ≤ `multiple ? maxCount : 1`；
-- 选填题可答 `value: null`。
+- 选填题可答 `value: null`，也可以不答（2026-11-30 起）：不答就是留空，取值时选择题给空选、其他题给 `null`。
 
 `QuestionnairePick` 加 `id?`、`type?`、`value?`；选择题的 `labels` 照旧从冻结选项取。工具结果仍是 `{"kind":"questionnaire","picked":[…]}`（输入回执第四刀起多带问题编号，2026-10-19 起键叫 `answered`：见 [输入回执（四）](./input-board-refs.md) I12、I17）。
 

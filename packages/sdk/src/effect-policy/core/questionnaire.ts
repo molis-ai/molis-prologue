@@ -57,7 +57,10 @@ export interface PendingQuestion {
   readonly options: readonly PendingOption[];
   /** 选择题与对象引用题：可以多选吗。**默认单选。** */
   readonly multiple?: boolean;
-  /** 选择题：允许填「其他」。**默认不允许**——开放输入要显式开。 */
+  /**
+   * 选择题：允许填「其他」。**默认允许**——人想说的不在选项里时有地方说；只有显式写 `false` 才关。
+   * 冻住的选择题总带着这一栏（没写的冻成 `true`），App 照它画「其他」那一栏即可。
+   */
   readonly allowOther?: boolean;
   /** 题的稳定名字，提问的一方用它对答案。同一组内唯一。 */
   readonly id?: string;
@@ -174,10 +177,15 @@ export interface QuestionnaireProblem {
 type Answer = QuestionnaireAnswer["answers"][number];
 type Flaw = Readonly<{ reason: QuestionnaireProblemReason; message: string }>;
 
-/** What a question's id must look like. The ask-user tool states this same pattern to the model, so the two cannot drift. */
-export const QUESTION_ID_PATTERN = /^[a-z][a-z0-9_]{0,31}$/;
+/**
+ * What a question's id must look like: one token of letters, digits, `_` or `-` (so `deadline`, `repeat_count`,
+ * `dueDate` and `yaml-lib` all fit), at most 64 characters. The ask-user tool states this same pattern to the model,
+ * so the two cannot drift.
+ */
+export const QUESTION_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
-const DATETIME_PATTERN = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+/** 时区偏移可省：浏览器 `datetime-local` 交上来的就是不带偏移的本地时刻。 */
+const DATETIME_PATTERN = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})?$/;
 
 /** 不写 `type` 就是选择题。 */
 function questionType(question: PendingQuestion): PendingQuestionType {
@@ -210,7 +218,8 @@ function momentKey(type: "date" | "datetime", text: unknown): number | string | 
   if (match === null || !isRealDate(match[1] ?? "")) {
     return undefined;
   }
-  const at = Date.parse(text);
+  // 不带偏移的本地时刻按 UTC 读成可比较的键：和机器所在时区无关，同一份输入在哪儿都比出同一个结果。
+  const at = Date.parse(match[2] === undefined ? `${text}Z` : text);
   return Number.isFinite(at) ? at : undefined;
 }
 
@@ -255,7 +264,7 @@ function valueFlaw(question: PendingQuestion, value: QuestionnaireValue | undefi
         reason: "bad-date",
         message: type === "date"
           ? `Question ${question.index} takes a date written YYYY-MM-DD.`
-          : `Question ${question.index} takes an ISO 8601 date and time with a time zone offset.`,
+          : `Question ${question.index} takes an ISO 8601 date and time, like 2026-03-01T09:30 or 2026-03-01T09:30+08:00.`,
       };
     }
     const min = momentKey(type, question.min);
@@ -324,7 +333,7 @@ function choiceFlaw(question: PendingQuestion, answer: Answer): Flaw | undefined
     }
   }
   if (answer.other !== undefined) {
-    if (question.allowOther !== true) {
+    if (question.allowOther === false) {
       return { reason: "other-not-allowed", message: `Question ${question.index} does not accept an "other" answer.` };
     }
     if (answer.other.length > QUESTIONNAIRE_LIMITS.maxOtherChars) {
@@ -389,7 +398,8 @@ export function validateQuestionnaireAnswer(
     }
   }
   for (const question of questions) {
-    if (!answered.has(question.index)) {
+    // 选填题没答就是留空（取值时给 `null` / 空选），只有必填题漏答才交不上。
+    if (!answered.has(question.index) && question.required !== false) {
       raise(question, question.index, {
         reason: "unanswered",
         message: `This questionnaire has ${questions.length} questions; the answer covered ${answers.length} and left out question ${question.index}.`,
@@ -414,8 +424,13 @@ export function pickAnswers(
   if (first !== undefined) {
     throw createPrologueError("PENDING_KIND_MISMATCH", first.message);
   }
+  const skipped = questions
+    .filter((question) => !answers.some((answer) => answer.question === question.index))
+    .map((question): Answer => questionType(question) === "choice"
+      ? { question: question.index, indexes: [] }
+      : { question: question.index, value: null });
   return Object.freeze(
-    answers.map((answer) => {
+    [...answers, ...skipped].map((answer) => {
       const question = questions.find((each) => each.index === answer.question) as PendingQuestion;
       const id = question.id === undefined ? {} : { id: question.id };
       if (questionType(question) === "choice") {
@@ -446,16 +461,24 @@ function freezeValue(value: QuestionnaireValue): QuestionnaireValue {
   );
 }
 
+/**
+ * 冻住一组题。**只留这道题的题型用得上的字段**：别的题型的字段（文本题上的 `min`、数字题上的 `allowOther`……）
+ * 丢掉，不拒整组；预填交不上的也丢掉，不拒整组——预填只是界面的起点，丢了人照样能答。选择题没写 `allowOther`
+ * 的冻成 `true`（默认允许「其他」）。
+ */
 export function freezeQuestions(
   questions: readonly PendingQuestion[] | undefined,
 ): readonly PendingQuestion[] {
   return Object.freeze(
-    (questions ?? []).map((one) =>
-      Object.freeze({
+    (questions ?? []).map((one) => {
+      const type = questionType(one);
+      const own = <K extends OwnField>(field: K): Partial<Pick<PendingQuestion, K>> =>
+        one[field] === undefined || !fieldApplies(field, type) ? {} : ({ [field]: one[field] } as Partial<Pick<PendingQuestion, K>>);
+      return Object.freeze({
         index: one.index,
         prompt: one.prompt,
         options: Object.freeze(
-          one.options.map((option) =>
+          (type === "choice" ? one.options : []).map((option) =>
             Object.freeze({
               index: option.index,
               label: option.label,
@@ -464,25 +487,25 @@ export function freezeQuestions(
             }),
           ),
         ),
-        ...(one.multiple === undefined ? {} : { multiple: one.multiple }),
-        ...(one.allowOther === undefined ? {} : { allowOther: one.allowOther }),
+        ...own("multiple"),
+        ...(type === "choice" ? { allowOther: one.allowOther !== false } : {}),
         ...(one.id === undefined ? {} : { id: one.id }),
         ...(one.type === undefined ? {} : { type: one.type }),
         ...(one.required === undefined ? {} : { required: one.required }),
         ...(one.help === undefined ? {} : { help: one.help }),
-        ...(one.default === undefined
+        ...(one.default === undefined || !defaultFits(one, type)
           ? {}
           : { default: Array.isArray(one.default) ? Object.freeze([...one.default]) : one.default }),
-        ...(one.multiline === undefined ? {} : { multiline: one.multiline }),
-        ...(one.maxLength === undefined ? {} : { maxLength: one.maxLength }),
-        ...(one.min === undefined ? {} : { min: one.min }),
-        ...(one.max === undefined ? {} : { max: one.max }),
-        ...(one.integer === undefined ? {} : { integer: one.integer }),
-        ...(one.unit === undefined ? {} : { unit: one.unit }),
-        ...(one.refKinds === undefined ? {} : { refKinds: Object.freeze([...one.refKinds]) }),
-        ...(one.maxCount === undefined ? {} : { maxCount: one.maxCount }),
-      }),
-    ),
+        ...own("multiline"),
+        ...own("maxLength"),
+        ...own("min"),
+        ...own("max"),
+        ...own("integer"),
+        ...own("unit"),
+        ...(one.refKinds === undefined || !fieldApplies("refKinds", type) ? {} : { refKinds: Object.freeze([...one.refKinds]) }),
+        ...own("maxCount"),
+      });
+    }),
   );
 }
 
@@ -490,8 +513,8 @@ function malformed(message: string): never {
   throw createPrologueError("PENDING_KIND_MISMATCH", message);
 }
 
-/** 只属于某几种题型的字段，出现在别的题型上就是写错了题，不静默丢掉。 */
-const OWN_FIELDS: Readonly<Record<string, readonly PendingQuestionType[]>> = Object.freeze({
+/** 只属于某几种题型的字段。出现在别的题型上的，冻结时丢掉（模型常顺手多写几栏），不拒整组。 */
+const OWN_FIELDS = Object.freeze({
   allowOther: ["choice"],
   multiple: ["choice", "reference"],
   multiline: ["text"],
@@ -502,13 +525,17 @@ const OWN_FIELDS: Readonly<Record<string, readonly PendingQuestionType[]>> = Obj
   max: ["number", "date", "datetime"],
   refKinds: ["reference"],
   maxCount: ["reference"],
-});
+} satisfies Record<string, readonly PendingQuestionType[]>);
+
+type OwnField = keyof typeof OWN_FIELDS;
+
+function fieldApplies(field: OwnField, type: PendingQuestionType): boolean {
+  return (OWN_FIELDS[field] as readonly PendingQuestionType[]).includes(type);
+}
 
 function assertOptions(question: PendingQuestion, type: PendingQuestionType): void {
+  // 别的题型带来的选项冻结时丢掉，和别的跨题型字段一样。
   if (type !== "choice") {
-    if (question.options.length > 0) {
-      malformed(`Question ${question.index} is a ${type} question; only choice questions carry options.`);
-    }
     return;
   }
   if (question.options.length < 1) {
@@ -567,25 +594,17 @@ function assertConstraints(question: PendingQuestion, type: PendingQuestionType)
   }
 }
 
-/** 预填值用答案的那把尺量：预填一个交不上的值，界面就会教人交错。 */
-function assertDefault(question: PendingQuestion, type: PendingQuestionType): void {
+/** 预填值用答案的那把尺量：交不上的预填冻结时丢掉——留着它，界面就会教人交错。 */
+function defaultFits(question: PendingQuestion, type: PendingQuestionType): boolean {
   const value = question.default;
-  if (value === undefined) {
-    return;
-  }
-  if (type === "reference") {
-    malformed(`Question ${question.index} is a reference question; the person picks the object, nothing is prefilled.`);
+  if (value === undefined || type === "reference") {
+    return false;
   }
   if (type === "choice") {
     const flaw = Array.isArray(value) ? choiceFlaw(question, { question: question.index, indexes: value }) : undefined;
-    if (!Array.isArray(value) || (flaw !== undefined && flaw.reason !== "required")) {
-      malformed(`Question ${question.index}'s default must be valid option numbers.`);
-    }
-    return;
+    return Array.isArray(value) && (flaw === undefined || flaw.reason === "required");
   }
-  if (Array.isArray(value) || valueFlaw(question, value as QuestionnaireValue) !== undefined) {
-    malformed(`Question ${question.index}'s default does not fit the question.`);
-  }
+  return !Array.isArray(value) && valueFlaw(question, value as QuestionnaireValue) === undefined;
 }
 
 /** 一组题必须有界，题号、选项号、题型与约束都要自洽。 */
@@ -609,25 +628,15 @@ export function assertQuestionsAreBounded(questions: readonly PendingQuestion[] 
     const type = questionType(one);
     if (one.id !== undefined) {
       if (!QUESTION_ID_PATTERN.test(one.id) || ids.has(one.id)) {
-        malformed(`Question ${one.index}'s id must be unique and look like "deadline" or "repeat_count".`);
+        malformed(`Question ${one.index}'s id must be unique and match ${QUESTION_ID_PATTERN.source} (like "deadline", "dueDate" or "repeat-count").`);
       }
       ids.add(one.id);
     }
     if ((one.help?.length ?? 0) > QUESTIONNAIRE_LIMITS.maxHelpChars) {
       malformed(`A question's help may not exceed ${QUESTIONNAIRE_LIMITS.maxHelpChars} characters.`);
     }
-    const present: Readonly<Record<string, unknown>> = {
-      allowOther: one.allowOther, multiple: one.multiple, multiline: one.multiline, maxLength: one.maxLength,
-      integer: one.integer, unit: one.unit, min: one.min, max: one.max, refKinds: one.refKinds, maxCount: one.maxCount,
-    };
-    for (const [field, owners] of Object.entries(OWN_FIELDS)) {
-      if (present[field] !== undefined && !owners.includes(type)) {
-        malformed(`Question ${one.index} is a ${type} question; "${field}" does not apply to it.`);
-      }
-    }
     assertOptions(one, type);
     assertConstraints(one, type);
-    assertDefault(one, type);
   }
 }
 
