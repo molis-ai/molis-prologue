@@ -157,19 +157,62 @@ describe("摄入是一次有界动作", () => {
     expect(receipt.read).toBe(1);
   });
 
-  it("**超界就整份不索引,不静默丢后面的**", async () => {
-    // 静默丢掉的话，搜不到的东西看起来只是「没有」——而它明明在源里。
+  it("**PL-32：超界只收前面那么多、标 truncated**，不整份拒，也不静默丢", async () => {
+    // 整份拒的话大目录永远建不出可搜的一版；静默丢的话，搜不到的东西看起来只是「没有」。
     const { registry, ref } = ready();
-    const error = await failure(() =>
-      ingest({
-        registry,
-        ref,
-        items: Array.from({ length: 20 }, (_, at) => file(`f${at}.md`, `第 ${at} 份`)),
-        limits: { maxChunkChars: 100, maxChunks: 5 },
-      }),
-    );
-    expect(error.code).toBe("SOURCE_LIMIT_EXCEEDED");
-    expect(error.message).toContain("nothing was indexed");
+    const reads: string[] = [];
+    const receipt = await ingest({
+      registry,
+      ref,
+      items: Array.from({ length: 20 }, (_, at) => ({
+        origin: `f${at}.md`,
+        read: async () => {
+          reads.push(`f${at}.md`);
+          return `第 ${at} 份`;
+        },
+      })),
+      limits: { maxChunkChars: 100, maxChunks: 5 },
+    });
+    expect(receipt.truncated).toBe(true);
+    expect(receipt.build.truncated).toBe(true);
+    expect(receipt.build.ready).toBe(true);
+    expect(receipt.build.chunks.map((one) => one.origin)).toEqual(["f0.md", "f1.md", "f2.md", "f3.md", "f4.md"]);
+    // 装满之后后面那几份不再读。
+    expect(reads.length).toBeLessThan(20);
+    expect(registry.search({ ref, query: "第 4 份" }).hits[0]?.chunk.origin).toBe("f4.md");
+  });
+
+  it("**PL-32：有坏块也切就绪**——好的那几块照样搜得到，坏的进隔离名单", () => {
+    const { registry, ref } = ready();
+    const build = registry.build({
+      ref,
+      chunks: [
+        { id: "a#0", text: "好的内容", origin: "a.md" },
+        { id: "b#0", text: "x".repeat(50), origin: "b.md" },
+        { id: "c#0", text: "没出处", origin: " " },
+      ],
+      limits: { maxChunkChars: 10, maxChunks: 10 },
+    });
+    expect(build.ready).toBe(true);
+    expect(build.quarantined.map((one) => one.id)).toEqual(["b#0", "c#0"]);
+    expect(registry.get(ref).readyRevision).toBe(build.revision);
+    expect(registry.search({ ref, query: "好的" }).hits).toHaveLength(1);
+    // 一块好的都没有才不切：上一版继续服务。
+    const empty = registry.build({ ref, chunks: [{ id: "b#0", text: "x".repeat(50), origin: "b.md" }], limits: { maxChunkChars: 10, maxChunks: 10 } });
+    expect(empty.ready).toBe(false);
+    expect(registry.get(ref).readyRevision).toBe(build.revision);
+  });
+
+  it("**PL-32：块数超界在建索引那一步同样截断**", () => {
+    const { registry, ref } = ready();
+    const build = registry.build({
+      ref,
+      chunks: Array.from({ length: 4 }, (_, at) => ({ id: `c${at}`, text: `块 ${at}`, origin: "a.md" })),
+      limits: { maxChunkChars: 100, maxChunks: 2 },
+    });
+    expect(build.ready).toBe(true);
+    expect(build.truncated).toBe(true);
+    expect(build.chunks.map((one) => one.id)).toEqual(["c0", "c1"]);
   });
 });
 
@@ -215,22 +258,21 @@ describe("公开网页摄入", () => {
     expect(hits).toBe(1);
   });
 
-  it("**截断的那一份不进索引**", async () => {
-    /*
-     * 半页内容建出来的索引和整页的长得一模一样，而搜的人会以为
-     * 「这一页里没有」——它可能就在被切掉的后半截里。
-     */
+  it("**PL-32：长网页照样进索引，标 truncated**", async () => {
+    // 整页拒的话，一篇长文档永远搜不了；标出来，搜的人知道后半截没进来。
     const { registry } = ready();
     const source = registry.register({ id: "spec", kind: "web-page", label: "x" });
     const receipt = await ingestWebPage({
       registry,
       ref: source.ref,
       url: "https://example.com/big",
-      fetch: async () => ({ text: "前半页", truncated: true }),
+      fetch: async () => ({ text: "前半页讲登录", truncated: true }),
     });
-    // 抓失败按坏块算：这一份进隔离名单，而不是建出一版残索引。
-    expect(receipt.quarantined).toBe(1);
-    expect(receipt.build.quarantined[0]?.why).toContain("not indexed");
+    expect(receipt.quarantined).toBe(0);
+    expect(receipt.truncated).toBe(true);
+    expect(receipt.build.truncated).toBe(true);
+    expect(receipt.build.ready).toBe(true);
+    expect(registry.search({ ref: source.ref, query: "登录" }).hits).toHaveLength(1);
   });
 
   it("**和本地走同一道门**：都交给同一个 `build`", async () => {
@@ -276,17 +318,20 @@ describe("从上下文拿掉 ≠ 删除源", () => {
     expect(registry.list()).toHaveLength(before);
   });
 
-  it("**真删要先撤**", async () => {
-    /*
-     * 一个还在被搜、被引的源突然消失，正在用它的那一次会拿到一个
-     * 说不清的失败。
-     */
-    const { registry, ref } = ready();
-    await ingest({ registry, ref, items: [file("a.md", "内容")] });
-    const error = await failure(() => registry.purge(ref));
-    expect(error.code).toBe("SOURCE_NOT_FOUND");
-    expect(error.message).toContain("revoke it first");
-    expect(registry.list()).toHaveLength(1);
+  it("**PL-32：没撤过也能直接真删**——先撤再清，旧引用在出网前失败", async () => {
+    const purged: string[] = [];
+    const registry = createSourceRegistry(async (one) => {
+      purged.push(one.id);
+    });
+    const source = registry.register({ id: "docs", kind: "local-directory", label: "x", rootRef: mintRef("authorized-root", "r1") });
+    const receipt = await ingest({ registry, ref: source.ref, items: [file("a.md", "内容")] });
+    const citation = { sourceRef: source.ref, revision: receipt.build.revision, chunkIds: ["a.md#0"] };
+    await registry.purge(source.ref);
+    expect(registry.list()).toEqual([]);
+    expect(purged).toEqual([source.ref.id]);
+    // 撤权之后零读：引用用不了、搜不到。
+    expect(() => registry.assertCitationUsable(citation)).toThrowError(expect.objectContaining({ code: "SOURCE_REVISION_REVOKED" }));
+    expect((await failure(async () => registry.search({ ref: source.ref, query: "内容" }))).code).toBe("SOURCE_NOT_FOUND");
   });
 
   it("**撤过之后才删得掉,而且叫得动按密钥作废**", async () => {
@@ -321,5 +366,33 @@ describe("从上下文拿掉 ≠ 删除源", () => {
     registry.revoke(ref);
     await registry.purge(ref);
     await expect(registry.purge(ref)).resolves.toBeUndefined();
+  });
+});
+
+describe("PL-32：多词搜索与条数夹紧", () => {
+  it("**分词打分**：词不必连着出现，出现得多的排前面", async () => {
+    const { registry, ref } = ready();
+    await ingest({
+      registry,
+      ref,
+      items: [file("a.md", "token refresh happens here"), file("b.md", "login flow and token refresh"), file("c.md", "nothing related")],
+    });
+    const hits = registry.search({ ref, query: "login token" }).hits;
+    // 旧算法要整句连着出现才算命中，这里一条都搜不到。
+    expect(hits.map((one) => one.chunk.origin)).toEqual(["b.md", "a.md"]);
+    expect(hits[0]?.score).toBe(1);
+    expect(hits[1]?.score).toBe(0.5);
+  });
+
+  it("**limit 夹紧，不拒、不原地转圈**", async () => {
+    const { registry, ref } = ready();
+    await ingest({ registry, ref, items: [file("a.md", "一\n\n一\n\n一")] });
+    // 0 按 1：游标会往前走，翻页转得出去。
+    const first = registry.search({ ref, query: "一", limit: 0 });
+    expect(first.hits).toHaveLength(1);
+    expect(first.cursor).toBeDefined();
+    expect(registry.search({ ref, query: "一", limit: 1.7 }).hits).toHaveLength(1);
+    expect(registry.search({ ref, query: "一", limit: Number.POSITIVE_INFINITY }).hits).toHaveLength(3);
+    expect(registry.search({ ref, query: "一", limit: Number.NaN }).hits).toHaveLength(3);
   });
 });

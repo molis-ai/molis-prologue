@@ -81,12 +81,16 @@ export function createWebSearchSurface(deps: {
     async search(input): Promise<WebSearchReceipt> {
       deps.assertReady();
       const adapter = deps.selectAdapter(input.protocol);
-      // **两道校验都在出网之前。** 发出去再被拒已经花了一次往返，而有几家
-      // 是截到上限就返回——那时调用方以为自己拿到的是全部。
+      // **都在出网之前。** 空查询拒；条数夹到这家一次给得出的那么多，发出去的就是夹过的数
+      // ——有几家是截到上限就静默返回，原样递过去调用方会以为自己拿到的是全部。
       assertWebSearchRequest(input);
-      assertWebSearchLimit(input, adapter);
+      const limit = assertWebSearchLimit(input, adapter);
+      const { limit: _asked, ...rest } = input;
+      const request: WebSearchRequest = limit === undefined ? rest : { ...rest, limit };
 
-      const body = adapter.buildBody({ request: input });
+      const body = adapter.buildBody({ request });
+      const get = adapter.method === "GET";
+      const query = get && body.query !== undefined ? new URLSearchParams(body.query).toString() : "";
       const handle = await deps.host.prepareModelNetwork({
         /*
          * **`web`，不是 `model`。**
@@ -95,14 +99,16 @@ export function createWebSearchSurface(deps: {
          * 那句话和往模型发的那句话是两次不同的外泄，而且去的是两家。
          */
         channel: "web",
-        endpoint: input.endpoint,
+        ...(get ? { method: "GET" as const } : {}),
+        // GET 的参数接在地址后面；地址照样过 Host 那道网页地址闸。
+        endpoint: query.length === 0 ? input.endpoint : `${input.endpoint}${input.endpoint.includes("?") ? "&" : "?"}${query}`,
         ...(input.credentialRef === undefined ? {} : { credentialRef: input.credentialRef }),
-        body: body.bytes,
+        body: get ? new Uint8Array(0) : body.bytes,
         timeoutMs: input.timeoutMs ?? deps.defaultTimeoutMs,
         authScheme: adapter.authScheme,
         extraHeaders: {
           ...adapter.extraHeaders(),
-          ...(body.contentType === undefined ? {} : { "content-type": body.contentType }),
+          ...(get || body.contentType === undefined ? {} : { "content-type": body.contentType }),
         },
       });
       let raw = "";

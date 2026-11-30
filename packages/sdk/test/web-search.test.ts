@@ -147,30 +147,55 @@ describe("出网之前就该拦下的几样", () => {
     await runtime.shutdown();
   });
 
-  it("**要的条数超过这家说的上限：出网次数为零**", async () => {
-    // 有几家是截到上限就返回——那时调用方以为自己拿到的是全部。
-    const { runtime, host, cred } = await ready(answer({ results: [hit()] }));
-    const before = host.commandCount();
-    expect(
-      (
-        await failure(() =>
-          runtime.webSearch.search({ ...shot({ limit: 21 }), credentialRef: cred.ref }),
-        )
-      ).code,
-    ).toBe("SOURCE_SEARCH_INVALID");
-    expect(host.commandCount()).toBe(before);
+  it("**PL-33：要的条数超过这家说的上限，夹到上限照常搜**——发出去的就是夹过的数", async () => {
+    const probe: MemoryHostPrepareProbe = {};
+    const { runtime, cred } = await ready(answer({ results: [hit()] }), { probe });
+    const found = await runtime.webSearch.search({ ...shot({ limit: 50 }), credentialRef: cred.ref });
+    expect(found.hits).toHaveLength(1);
+    expect(JSON.parse(probe.bodyText ?? "{}")).toMatchObject({ max_results: 20 });
     await runtime.shutdown();
   });
 
-  it("条数不是整数也拦", async () => {
-    const { runtime, cred } = await ready(answer({ results: [hit()] }));
-    expect(
-      (
-        await failure(() =>
-          runtime.webSearch.search({ ...shot({ limit: 2.5 }), credentialRef: cred.ref }),
-        )
-      ).code,
-    ).toBe("SOURCE_SEARCH_INVALID");
+  it("PL-33：条数不是整数取整、小于 1 按 1，不拦", async () => {
+    const probe: MemoryHostPrepareProbe = {};
+    const { runtime, cred } = await ready(answer({ results: [hit()] }), { probe });
+    await runtime.webSearch.search({ ...shot({ limit: 2.5 }), credentialRef: cred.ref });
+    expect(JSON.parse(probe.bodyText ?? "{}")).toMatchObject({ max_results: 2 });
+    await runtime.webSearch.search({ ...shot({ limit: 0 }), credentialRef: cred.ref });
+    expect(JSON.parse(probe.bodyText ?? "{}")).toMatchObject({ max_results: 1 });
+    await runtime.shutdown();
+  });
+
+  it("PL-33：只认 GET 的那家，查询拼进地址、请求不带体", async () => {
+    const getAdapter: WebSearchAdapter = {
+      protocol: "get-search",
+      method: "GET",
+      authScheme: "none",
+      maxPerCall: 10,
+      extraHeaders: () => ({}),
+      buildBody: ({ request }) => ({
+        bytes: new Uint8Array(0),
+        query: { q: request.query, ...(request.limit === undefined ? {} : { count: String(request.limit) }) },
+      }),
+      readOutcome: TAVILY.readOutcome,
+    };
+    const { runtime, host } = await ready(answer({ results: [hit()] }), { adapters: [getAdapter] });
+    // 内存 Host 不放 GET（那是真 Host 的事）：在它前面记下这一次发了什么，再按 POST 交给它回脚本。
+    const seen: { method?: string; endpoint: string; body: number }[] = [];
+    const prepare = host.prepareModelNetwork.bind(host);
+    host.prepareModelNetwork = (input) => {
+      seen.push({ ...(input.method === undefined ? {} : { method: input.method }), endpoint: input.endpoint, body: input.body.byteLength });
+      const { method: _method, ...rest } = input;
+      return prepare(rest);
+    };
+    const found = await runtime.webSearch.search({
+      protocol: "get-search",
+      endpoint: "https://search.example/api?lang=en",
+      query: "tide & moon",
+      limit: 99,
+    });
+    expect(found.hits).toHaveLength(1);
+    expect(seen).toEqual([{ method: "GET", endpoint: "https://search.example/api?lang=en&q=tide+%26+moon&count=10", body: 0 }]);
     await runtime.shutdown();
   });
 
@@ -314,14 +339,13 @@ describe("对方回的东西解不出来就是失败", () => {
     await runtime.shutdown();
   });
 
-  it("**有一条没有网址：整次失败，不悄悄丢掉那条**", async () => {
-    // 丢掉它是静默走样：调用方会以为剩下的就是对方给的全部。
+  it("**PL-33：有一条没有网址，跳过那一条**，别的照常交回", async () => {
+    // 为一条坏结果让整次搜索失败，另外几条好的也一起没了。
     const { runtime, cred } = await ready(
-      answer({ results: [hit(), { title: "no link", content: "…" }] }),
+      answer({ results: [hit(), { title: "no link", content: "…" }, null, hit({ url: "https://example.org/moon" })] }),
     );
-    expect(
-      (await failure(() => runtime.webSearch.search({ ...shot(), credentialRef: cred.ref }))).code,
-    ).toBe("SOURCE_SEARCH_FAILED");
+    const found = await runtime.webSearch.search({ ...shot(), credentialRef: cred.ref });
+    expect(found.hits.map((one) => one.url)).toEqual(["https://example.org/tides", "https://example.org/moon"]);
     await runtime.shutdown();
   });
 });

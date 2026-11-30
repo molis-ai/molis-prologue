@@ -320,15 +320,18 @@ export type PrologueErrorCode =
   | "SOURCE_INDEX_NOT_READY"
   | "SOURCE_REVISION_REVOKED"
   | "SOURCE_CURSOR_STALE"
-  /** 一份来源切出来的块超界。**整份不索引**，不静默丢后面的。 */
+  /**
+   * SDK 已不再报这一条：块数超界改为只收前面那么多、回执标 `truncated`（R4-16）。码留着只为不改
+   * App 那一侧的类型，下一次允许改 App 接口时连根删。
+   */
   | "SOURCE_LIMIT_EXCEEDED"
-  /** 抽取没做成：引用不能用、没提示、原文超界、抽出来超界。 */
+  /** 抽取没做成：引用不能用、没提示、一块都没点、没装抽取器、取消。 */
   | "SOURCE_EXTRACT_FAILED"
   /** 抽不到。**明确失败**，不回落成整页注入。 */
   | "SOURCE_EXTRACT_EMPTY"
   /** 这台构建上没有这家搜索服务。**不静默换一家**——账会记在另一家。 */
   | "SOURCE_SEARCH_UNSUPPORTED"
-  /** 这一次搜的东西不成立：空查询、条数不是整数或超了这家的上限。 */
+  /** 这一次搜的东西不成立：空查询。条数不对不报这一条，按这家的上限夹紧。 */
   | "SOURCE_SEARCH_INVALID"
   /** 对方回了，但回的东西解不出结果。**不当成「没搜到」。** */
   | "SOURCE_SEARCH_FAILED"
