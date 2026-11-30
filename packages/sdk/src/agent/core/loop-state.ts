@@ -145,6 +145,10 @@ export interface TurnState {
    * 准备请求时填上；一次都没准备过就是空的。模型点的名字不在这里面，这一轮就不跑它（见 {@link mayRunCall}）。
    */
   offered: ReadonlySet<string>;
+  /** 同时飞过的调用各在第几个并发段（这一轮里从 1 数）。独自跑的不在里面。见 `loop-concurrency.ts`。 */
+  groups: Map<string, number>;
+  /** 这一轮已经编到第几个并发段。 */
+  groupCount: number;
 }
 
 /**
@@ -180,7 +184,10 @@ export interface LoopScope {
    * 压缩**整段换掉它的内容**（`length = 0` 再填），所以引用不变、内容会变。
    */
   readonly history: AgentHistoryRecord[];
-  /** 这一轮里在流还没结束时就开跑的那几条只读调用，按调用 id 记着它们的结果。每轮清空。 */
+  /**
+   * 这一轮里**没轮到就先开跑**的那几条只读且幂等的调用（流里提前开跑的，和池里先开的），按调用 id 记着它们的结果。
+   * 每轮清空。见 `loop-concurrency.ts`。
+   */
   readonly earlyStarts: Map<string, Promise<ToolObservation>>;
   /** 有后代动作需要对账：这一跑不能继续。 */
   readonly needsReconcile: () => boolean;
@@ -228,6 +235,8 @@ export function openTurnState(): TurnState {
     usedTarget: undefined,
     callId: undefined,
     offered: new Set(),
+    groups: new Map(),
+    groupCount: 0,
   };
 }
 
@@ -316,9 +325,9 @@ export function createLoopScope(
   const runCancelled = (): boolean =>
     input.run.isCancelled() || input.guards.control.shouldStop();
   /**
-   * 这一轮里**在流还没结束时就开跑**的那几条，按调用 id 记着它们的结果。
+   * 这一轮里**没轮到就先开跑**的那几条（流里提前开跑的，和流后池里先开的），按调用 id 记着它们的结果。
    *
-   * 只有不改世界的那一档、且只有这一批的前缀会进来（见 `startEarly`）。
+   * 只有只读且幂等的、连着的一段会进来，同时最多池宽那么多条（见 `loop-concurrency.ts`）。
    * 每轮清空：上一轮攥着的结果不会漏到下一轮。
    */
   const earlyStarts = new Map<string, Promise<ToolObservation>>();

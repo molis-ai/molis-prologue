@@ -278,6 +278,9 @@ export function surfaceTools(tool: ToolContext) {
           `observation ${seen.ref.id} (${seen.kind})`,
           `body: resource ${seen.body.id}`,
           `fresh until ${String(seen.expiresAtMs)}ms; observe again after that`,
+          ...(seen.shrunkBy === undefined ? [] : [
+            `this screenshot was shrunk ${String(seen.shrunkBy)}x to fit; multiply coordinates read off it by ${String(seen.shrunkBy)} before acting`,
+          ]),
         ];
         /*
          * **文字观察把正文交给模型，但标明是页面自己说的话。** 那一页上写着什么都可能——

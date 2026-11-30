@@ -1,4 +1,6 @@
-export { intoWaves } from "./invoke.js";
+export { intoWaves, windowPictureMediaType, type WindowPictureMediaType } from "./invoke.js";
+export { runsConcurrently, toolPoolWidth } from "./concurrency.js";
+export { clipHeadTail } from "./head-tail.js";
 export {
   createToolCatalog,
   DEFAULT_SURFACE_TOOL_LIMITS,

@@ -2795,6 +2795,7 @@ export interface ModuleConfig {
             maxLines?: number;
             maxBytes?: number;
         }>;
+        maxParallel?: number;
         deferToolSchemasBeyond?: number;
         inputWaitTtlMs?: number;
         askUserQuestionTypes?: readonly PendingQuestionType[];
@@ -2883,6 +2884,7 @@ export interface ResolvedConfig {
             maxLines: number;
             maxBytes: number;
         }>;
+        maxParallel?: number;
         inputWaitTtlMs: number | undefined;
         askUserQuestionTypes: readonly PendingQuestionType[] | undefined;
         askUserReferenceKinds: readonly AskUserReferenceKind[] | undefined;
@@ -8797,6 +8799,8 @@ export type ModelEvent = Readonly<{
     name: string;
     text: string;
     resourceRef?: import("../../kernel/core/index.js").ExactRef<"resource">;
+    truncated?: boolean;
+    group?: number;
 }> | Readonly<{
     type: "unknown";
     frame: string;
@@ -9157,7 +9161,7 @@ export type WireMessage = Readonly<{
     text: string;
     image?: {
         readonly placeholder: string;
-        readonly mediaType: "image/png";
+        readonly mediaType: "image/png" | "image/jpeg" | "image/webp";
     };
 }>;
 
@@ -13832,6 +13836,7 @@ export interface CodeRun {
     readonly result: unknown;
     readonly stoppedAt?: string;
     readonly why?: string;
+    readonly resultTruncated?: boolean;
 }
 
 tool/core/code-mode.d.ts :: CodeScript
@@ -13990,7 +13995,12 @@ export interface ToolInvoker {
         readonly recheck: HostRecheck;
         readonly recheckInput?: () => boolean | Promise<boolean>;
         readonly now: ClockReading;
+        readonly signal?: AbortSignal;
+        readonly onAwaiting?: (effect: Effect) => void;
+        readonly onAwaitingInput?: (question: InputQuestion) => void;
+        readonly onAwaitingInputClosed?: (closed: InputQuestionClosed) => void;
     }): Promise<readonly ToolObservation[]>;
+    readonly maxParallel?: number;
     close(): void;
     registrationOf?(name: string): ToolRegistration | undefined;
     pausedFor?(name: string): Error | undefined;
@@ -14112,6 +14122,7 @@ export interface Observation {
     readonly body: ExactRef<"resource">;
     readonly takenAtMs: number;
     readonly expiresAtMs: number;
+    readonly shrunkBy?: number;
 }
 
 ui-control/core/surface.d.ts :: ObservationKind
@@ -14211,6 +14222,9 @@ export interface UiControl {
         readonly kind: ObservationKind;
         readonly nowMs: number;
         readonly cancelled?: () => boolean;
+        readonly gate?: EffectGate;
+        readonly now?: ClockReading;
+        readonly clockMs?: () => Promise<number>;
     }): Promise<Observation>;
     prepare(input: {
         readonly observationRef: ExactRef<"observation">;

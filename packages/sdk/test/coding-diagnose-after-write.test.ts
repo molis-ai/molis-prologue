@@ -446,15 +446,17 @@ describe("写后检查：执行器只解析，SDK 核过再经命令审查去跑
     await runtime.shutdown();
   });
 
-  it("检查的输出和写入的观察过同一道截断：超长时只留开头，全文进资源", async () => {
+  it("检查的输出和写入的观察过同一道截断：超长时留开头和结尾，全文进资源", async () => {
     const long = Array.from({ length: 400 }, (_, index) => `line ${index + 1}`).join("\n");
     const { runtime, end, observation } = await runWrite({ commands: { [NODE]: { exitCode: 0, stdout: long } } });
     expect(end.type).toBe("completed");
     const text = observation();
     expect(text).toMatch(/^wrote src\/new\.ts/);
     expect(text).toContain(`command: ${NODE} --check src/new.ts\nexit 0\nstdout:\nline 1\n`);
-    expect(text).not.toContain("line 400");
-    expect(text).toMatch(/…\(truncated; full output is in resource [^)]+\)$/);
+    // 中间省略，末尾那几行（报错常在这里）留着。
+    expect(text).toMatch(/\n…\(\d+ lines?, \d+ bytes? omitted\)…\n/);
+    expect(text).not.toContain("\nline 200\n");
+    expect(text).toMatch(/\nline 400\n…\(truncated; full output is in resource [^)]+\)$/);
     await runtime.shutdown();
   });
 

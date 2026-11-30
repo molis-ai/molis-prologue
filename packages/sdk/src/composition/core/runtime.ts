@@ -1253,6 +1253,8 @@ export interface CreateRuntimeInput {
      * 截图脱敏器。SDK 认不出屏幕上哪一块是密码框，所以它不假装认得。
      *
      * 策略是 `redact` 而这个没装：截图**明确不可用**，不是悄悄给原图。
+     *
+     * **遮罩必须是不透明覆盖**（换掉颜色、透明度拉满）：超界截图在脱敏之后会被缩小，只靠透明藏住的底色缩完照样在。
      */
     readonly redactScreenshot?: (bytes: Uint8Array) => Promise<Uint8Array>;
     /** 观察的新鲜期与单次字节上限。 */
