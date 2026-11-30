@@ -226,7 +226,6 @@ describe("出网：每一跳复核", () => {
 
 describe("Node Host：App 点名的局域网模型服务（D-19）", () => {
   const options = (allowedPrivateHosts?: readonly string[]) => ({
-    storageRoot: mkdtempSync(join(tmpdir(), "lan-host-")),
     resolveHost: async () => ["10.0.0.7"],
     ...(allowedPrivateHosts === undefined ? {} : { network: { allowedPrivateHosts, env: {} } }),
   });
@@ -239,13 +238,13 @@ describe("Node Host：App 点名的局域网模型服务（D-19）", () => {
   };
 
   it("点了名的主机：解析到局域网段、明文、不带钥匙都能准备", async () => {
-    const host = createNodeHost(options(["ollama.lan"]));
+    const host = createNodeHost({ storageRoot: mkdtempSync(join(tmpdir(), "lan-host-")), ...options(["ollama.lan"]) });
     await host.allowNetwork({ model: true });
     await expect(host.prepareModelNetwork(request)).resolves.toBeDefined();
   });
 
   it("没点名：私网照旧拒（带着钥匙也一样），一个字节都不发", async () => {
-    const host = createNodeHost(options());
+    const host = createNodeHost({ storageRoot: mkdtempSync(join(tmpdir(), "lan-host-")), ...options() });
     await host.allowNetwork({ model: true });
     const written = await host.writeCredential({ label: "k", secret: ingress("sk-x") });
     const keyed = { ...request, credentialRef: written.ref, authScheme: "bearer" as const };
