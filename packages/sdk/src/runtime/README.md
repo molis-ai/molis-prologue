@@ -14,7 +14,9 @@
 
 Runtime 自己的事实：状态、能力表、应用身份与幂等键。回答「这个 Runtime 能干什么」。
 
-幂等键先由 Host CAS 占用，再执行回调，最后保存完成结果。占用但没有完成结果时明确需对账，不自动重放；命令/键用无歧义地址保存身份；无歧义的旧格式完成结果仍可回放，缺身份且地址有歧义的旧记录需对账。见 [身份合同](../../../../docs/product/requirements/kernel/runtime/identity.md)。
+幂等键先由 Host CAS 占用，再执行回调，最后保存完成结果。回调抛错时键自动放开；占用但没有完成结果（结果没存上、进程崩在中途）时明确需对账，不自动重放，App 确认后用 `releaseIdempotent` 放开——每个能锁住的状态都有出口。命令/键用无歧义地址保存身份；无歧义的旧格式完成结果仍可回放，缺身份且地址有歧义的旧记录需对账。见 [身份合同](../../../../docs/product/requirements/kernel/runtime/identity.md)。
+
+Registry 的 `put` 遇到清除留下的墓碑时默认拒写（迟到的写不能把删掉的东西写回来）；点名墓碑那一版（`expectedAt` = `identity()` 读到的 `at`）就按原身份重建。只许新建的写（`expectedAt: 0`）照旧被墓碑挡住。
 
 ## 不拥有
 
@@ -30,7 +32,7 @@ Registry 的有界 `scan` 按已知 scope 返回行，无法归属的索引不�
 
 - **槽（可换执行逻辑）：** 槽的**闭集与状态**归本模块；实现归各自模块。
 - **可配（`config.<模块>`）：** `defaults`、`slots` 声明。
-- **不可配（硬边界）：** `HARD_BOUNDARIES` 不是槽，关不掉。
+- **不可配（硬边界）：** `HARD_BOUNDARIES`（副作用链、等人、Host 强制、单一写主人）不是槽，拿它当槽名装配当场失败。Host 由 `createRuntime({ host })` 注入，不在 `SLOT_NAMES` 里。
 
 判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**
 

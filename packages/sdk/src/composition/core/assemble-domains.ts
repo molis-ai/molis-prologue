@@ -226,11 +226,7 @@ export function assembleDomains(
    */
   const functionEngine = createFunctionEngine({
     registry: functions,
-    /**
-     * 尝试账落盘。**崩溃之后要问得出「准备没准备、派出没派出」**——
-     * 只记「成功了没有」的话，崩在派出和回执之间的那一次看起来像
-     * 从没发生过，而它可能已经花了钱。
-     */
+    /** 带键成功的结果落盘，重启之后同键同内容照样回放、不再打模型。 */
     attempts: {
       load: () => loadAllFunctionAttempts(store),
       async save(attempt) {
@@ -246,7 +242,6 @@ export function assembleDomains(
         });
       },
     },
-    now: async () => (await scope.runtime.readClock()).wallTimeMs,
     call: async (call) => {
       const session = await createSession(sessionDeps(), { ephemeral: true });
       const run = await session.startRun({

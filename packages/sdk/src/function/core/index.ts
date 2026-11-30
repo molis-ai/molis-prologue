@@ -17,5 +17,4 @@ export {
 export type {
   FunctionAttempt,
   FunctionAttemptStore,
-  FunctionPhase,
 } from "./execute.js";

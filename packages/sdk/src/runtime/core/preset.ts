@@ -48,14 +48,15 @@ export interface AssembledModules {
 
 /**
  * 硬边界不是槽。这几样不能被关掉，也不能换成另一套实现——
- * 它们是笼子本身，不是笼子里的摆设。
+ * 它们是笼子本身，不是笼子里的摆设。槽名撞上它们，装配当场失败。
+ *
+ * 系统工具名单不在这里：它是可装配清单，不是笼子（AGENTS.md §3.7.4）。
  */
 export const HARD_BOUNDARIES = [
   "effect-chain",
   "pending-approval",
   "host-enforcement",
   "single-writer",
-  "system-tool-atoms",
 ] as const;
 
 export type HardBoundary = (typeof HARD_BOUNDARIES)[number];
@@ -66,21 +67,8 @@ const PRESETS: Readonly<Record<RuntimePreset, AssembledModules>> = {
   "local-agent": { model: true, typedFunction: true, agent: true, workspace: true },
 };
 
-/**
- * 解析预设并冻住。想关硬边界就在这里失败——创建失败，
- * 而不是先建出一个少了笼子的 Runtime。
- */
-export function resolvePreset(
-  preset: RuntimePreset,
-  disable: readonly string[] = [],
-): AssembledModules {
-  const locked = disable.filter((name) => (HARD_BOUNDARIES as readonly string[]).includes(name));
-  if (locked.length > 0) {
-    throw createPrologueError(
-      "RUNTIME_HARD_BOUNDARY_LOCKED",
-      `These are hard boundaries, not slots, and cannot be turned off: ${locked.join(", ")}.`,
-    );
-  }
+/** 解析预设并冻住。不认识的预设创建失败，Host 命令为零。 */
+export function resolvePreset(preset: RuntimePreset): AssembledModules {
   const assembled = PRESETS[preset];
   if (assembled === undefined) {
     throw createPrologueError("RUNTIME_OPTIONS_INVALID", `Unknown runtime preset "${preset}".`);

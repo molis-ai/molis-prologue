@@ -147,9 +147,7 @@ describe("引擎该叫的东西，装配层真的叫得到", () => {
      * 上还写着 app-supplied。
      */
     const slots = readFileSync(join(SRC, "runtime/core/slots.ts"), "utf8");
-    const names = [...slots.matchAll(/^\s+"([a-z-]+)",$/gm)].map((one) => one[1]);
-    // `host` 是装配根自己填的那一槽，App 填不了（见 ASSEMBLED_ONLY_SLOTS）。
-    const appSettable = names.filter((one) => one !== "host");
+    const appSettable = [...slots.matchAll(/^\s+"([a-z-]+)",$/gm)].map((one) => one[1]);
     expect(appSettable.length).toBeGreaterThan(5);
     for (const slot of appSettable) {
       expect(engine.includes(`"${slot}"`), `槽 ${slot} 装配层没读`).toBe(true);
@@ -162,9 +160,7 @@ describe("引擎该叫的东西，装配层真的叫得到", () => {
       .map((one) => readFileSync(one, "utf8"))
       .join("\n");
     const slots = readFileSync(join(SRC, "runtime/core/slots.ts"), "utf8");
-    const names = [...slots.matchAll(/^\s+"([a-z-]+)",$/gm)]
-      .map((one) => one[1] as string)
-      .filter((one) => one !== "host");
+    const names = [...slots.matchAll(/^\s+"([a-z-]+)",$/gm)].map((one) => one[1] as string);
     for (const slot of names) {
       const quoted = tests.includes(`"${slot}"`);
       // 对象键可以不带引号写。

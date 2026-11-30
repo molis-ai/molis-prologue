@@ -13,18 +13,25 @@ export interface FunctionReceipt {
   readonly contractRef: ExactRef<"function-contract">;
   /** 冻住的约定版本。回放时对不上就失败，不改快照去迁就新定义。 */
   readonly contractVersion: number;
-  readonly idempotencyKey: string;
+  /** 只有带了键的那一次才有。 */
+  readonly idempotencyKey?: string;
   /** 通过校验的类型化结果。 */
   readonly output: unknown;
-  /** 这次是不是从幂等账里恢复的。**恢复时 Provider 次数为零。** */
+  /** 这次是不是从结果缓存里恢复的。**恢复时 Provider 次数为零。** */
   readonly replayed: boolean;
 }
 
 export interface FunctionRunInput {
   readonly contractRef: ExactRef<"function-contract">;
   readonly input: unknown;
-  /** 必填。没有幂等键就没法说「同一次」是哪一次。 */
-  readonly idempotencyKey: string;
+  /**
+   * 可选。**只在想复用结果时给**：同键同内容回原回执、不再打模型，
+   * 同键不同内容冲突。不给就是一次普通调用，每次都真跑。
+   *
+   * 函数调用不改外界，所以失败（超时、不是 JSON、校验不过、模型报错）
+   * 不占这把键——同一个键直接重试就是。
+   */
+  readonly idempotencyKey?: string;
   readonly protocol: ModelProtocol;
   readonly endpoint: string;
   readonly model: string;
@@ -50,49 +57,32 @@ export type FunctionCaller = (input: {
 }) => Promise<{ readonly runRef: ExactRef<"run">; readonly text: string; readonly terminal: ModelEvent }>;
 
 /**
- * 一次类型化调用走到哪一步了。
+ * 结果缓存里的一条：带键跑成功的那一次。
  *
- * **崩溃之后要问得出来。** 只记「成功了没有」的话，一次崩在派出和
- * 回执之间的调用会看起来像从没发生过——而它可能已经花了钱、已经
- * 在对方那边留下了记录。
+ * **只记成功。** 函数调用不改外界，没跑完的那一次不需要对账——
+ * 同一个键再跑一次就是。
  */
-export type FunctionPhase =
-  /** 合同和输入已经冻住、截止已经设好，**还没派出**。 */
-  | "prepared"
-  /** 已经派出，结果未知。**这一档不许当成功，也不许自动重试。** */
-  | "dispatched"
-  /** 拿到通过校验的结果。 */
-  | "settled";
-
 export interface FunctionAttempt {
   readonly idempotencyKey: string;
-  readonly phase: FunctionPhase;
   readonly contractVersion: number;
   /** 冻住的输入指纹。同键不同内容是冲突。 */
   readonly inputFingerprint: string;
-  /** 这次的截止。**派出之前就设好**，不然一次挂住的调用没人收得了。 */
-  readonly deadlineAtMs: number | undefined;
-  /** 只有 `settled` 才有。 */
+  /** 通过校验的回执。读回来没有它的条目当作没跑过。 */
   readonly receipt?: FunctionReceipt;
 }
 
-/** 读回来的尝试账是不是这个形状。阶段必须是三种之一——**认不出的阶段不能当成「没发生过」**。 */
+/** 读回来的缓存条目是不是这个形状。没有回执的条目（例如旧的未结算记录）读得回来，只是不算数。 */
 export function isFunctionAttempt(value: unknown): value is FunctionAttempt {
   return (
     isPlainRecord(value) &&
     typeof value.idempotencyKey === "string" &&
-    (value.phase === "prepared" || value.phase === "dispatched" || value.phase === "settled") &&
     typeof value.contractVersion === "number" &&
     typeof value.inputFingerprint === "string" &&
-    (value.deadlineAtMs === undefined || typeof value.deadlineAtMs === "number") &&
     (value.receipt === undefined || isPlainRecord(value.receipt))
   );
 }
 
-/**
- * 尝试账落在哪。**不给就是不落盘**——那时崩溃之后什么也问不出来，
- * 而这一册的完成门要求问得出来。
- */
+/** 结果缓存落在哪。**不给就只在进程内**，重启之后同一个键会真跑一次。 */
 export interface FunctionAttemptStore {
   load(): Promise<readonly FunctionAttempt[]>;
   save(attempt: FunctionAttempt): Promise<void>;
@@ -100,14 +90,9 @@ export interface FunctionAttemptStore {
 
 export interface FunctionEngine {
   run(input: FunctionRunInput): Promise<FunctionReceipt>;
-  /**
-   * 这把钥匙走到哪一步了。**崩溃之后按它问**：准备没准备、派出
-   * 没派出。查不到就是没准备过。
-   */
-  inspect(idempotencyKey: string): Promise<FunctionAttempt | undefined>;
-  /** 把落盘的尝试账读回来。重启后先调它。 */
+  /** 把落盘的结果缓存读回来。重启后先调它。 */
   hydrate(): Promise<void>;
-  /** 按幂等键回放已终态的结果。**不再打模型。** */
+  /** 按键回放已成功的结果。**不再打模型。** */
   replay(idempotencyKey: string): Promise<FunctionReceipt>;
 }
 
@@ -141,42 +126,19 @@ function parseOutput(text: string): unknown {
   );
 }
 
-async function executeFreshFunctionAttempt(
-  deps: {
-    readonly call: FunctionCaller;
-    readonly now?: () => Promise<number>;
-    readonly remember: (attempt: FunctionAttempt) => Promise<void>;
-    readonly recordSettled: (key: string, entry: LedgerEntry) => void;
-  },
+/** 打一次模型、按这次的输入验输出。成功才有回执；任何失败都只是抛出，什么也不留。 */
+async function callOnce(
+  call: FunctionCaller,
   input: FunctionRunInput,
   contractVersion: number,
   validators: ReturnType<FunctionRegistry["validatorsOf"]>,
-  fingerprint: string,
 ): Promise<FunctionReceipt> {
-  const startedAtMs = (await deps.now?.()) ?? 0;
-  const deadlineAtMs = input.timeoutMs === undefined ? undefined : startedAtMs + input.timeoutMs;
-  await deps.remember({
-    idempotencyKey: input.idempotencyKey,
-    phase: "prepared",
-    contractVersion,
-    inputFingerprint: fingerprint,
-    deadlineAtMs,
-  });
-
-  const text = (input.prompt ?? defaultPrompt)(input.input);
-  await deps.remember({
-    idempotencyKey: input.idempotencyKey,
-    phase: "dispatched",
-    contractVersion,
-    inputFingerprint: fingerprint,
-    deadlineAtMs,
-  });
-  const called = await deps.call({
+  const called = await call({
     protocol: input.protocol,
     endpoint: input.endpoint,
     model: input.model,
     credentialRef: input.credentialRef,
-    text,
+    text: (input.prompt ?? defaultPrompt)(input.input),
     ...(input.params === undefined ? {} : { params: input.params }),
     ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
   });
@@ -197,47 +159,26 @@ async function executeFreshFunctionAttempt(
     );
   }
 
-  const receipt: FunctionReceipt = {
+  return {
     runRef: called.runRef,
     contractRef: input.contractRef,
     contractVersion,
-    idempotencyKey: input.idempotencyKey,
+    ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
     output,
     replayed: false,
   };
-  await deps.remember({
-    idempotencyKey: input.idempotencyKey,
-    phase: "settled",
-    contractVersion,
-    inputFingerprint: fingerprint,
-    deadlineAtMs,
-    receipt,
-  });
-  deps.recordSettled(input.idempotencyKey, {
-    receipt,
-    inputFingerprint: fingerprint,
-    contractVersion,
-  });
-  return receipt;
 }
 
 export function createFunctionEngine(deps: {
   readonly registry: FunctionRegistry;
   readonly call: FunctionCaller;
   readonly attempts?: FunctionAttemptStore;
-  readonly now?: () => Promise<number>;
 }): FunctionEngine {
   const ledger = new Map<string, LedgerEntry>();
-  const phases = new Map<string, FunctionAttempt>();
   const inFlight = new Map<
     string,
     { readonly fingerprint: string; readonly contractVersion: number; readonly work: Promise<FunctionReceipt> }
   >();
-
-  const remember = async (attempt: FunctionAttempt): Promise<void> => {
-    await deps.attempts?.save(attempt);
-    phases.set(attempt.idempotencyKey, attempt);
-  };
 
   const replayFrom = (entry: LedgerEntry, contractVersion: number): FunctionReceipt => {
     if (entry.contractVersion !== contractVersion) {
@@ -250,50 +191,52 @@ export function createFunctionEngine(deps: {
     return { ...entry.receipt, replayed: true };
   };
 
+  /** 带键的成功结果先进进程内缓存，再落盘：落盘失败时错照报，但这一次付过钱的结果不丢。 */
+  const settle = async (key: string, fingerprint: string, receipt: FunctionReceipt): Promise<FunctionReceipt> => {
+    ledger.set(key, { receipt, inputFingerprint: fingerprint, contractVersion: receipt.contractVersion });
+    await deps.attempts?.save({
+      idempotencyKey: key,
+      contractVersion: receipt.contractVersion,
+      inputFingerprint: fingerprint,
+      receipt,
+    });
+    return receipt;
+  };
+
   return {
     async run(input): Promise<FunctionReceipt> {
-      if (typeof input.idempotencyKey !== "string" || input.idempotencyKey.length < 1) {
-        throw createPrologueError("RUNTIME_OPTIONS_INVALID", "A function run needs an idempotency key.");
-      }
       const contract = deps.registry.resolve(input.contractRef);
       const validators = deps.registry.validatorsOf(input.contractRef);
+      const key = input.idempotencyKey;
       const fingerprint = stableStringify(input.input);
-      const held = ledger.get(input.idempotencyKey);
-      if (held !== undefined) {
-        if (held.inputFingerprint !== fingerprint) {
-          throw createPrologueError(
-            "FUNCTION_IDEMPOTENCY_CONFLICT",
-            "That idempotency key was already used with different input.",
-          );
+      if (key !== undefined) {
+        const held = ledger.get(key);
+        if (held !== undefined) {
+          if (held.inputFingerprint !== fingerprint) {
+            throw createPrologueError(
+              "FUNCTION_IDEMPOTENCY_CONFLICT",
+              "That idempotency key was already used with different input.",
+            );
+          }
+          return replayFrom(held, contract.version);
         }
-        return replayFrom(held, contract.version);
-      }
-
-      const active = inFlight.get(input.idempotencyKey);
-      if (active !== undefined) {
-        if (active.fingerprint !== fingerprint) {
-          throw createPrologueError(
-            "FUNCTION_IDEMPOTENCY_CONFLICT",
-            "That idempotency key is already running with different input.",
-          );
+        const active = inFlight.get(key);
+        if (active !== undefined) {
+          if (active.fingerprint !== fingerprint) {
+            throw createPrologueError(
+              "FUNCTION_IDEMPOTENCY_CONFLICT",
+              "That idempotency key is already running with different input.",
+            );
+          }
+          if (active.contractVersion !== contract.version) {
+            throw createPrologueError(
+              "FUNCTION_CONTRACT_CONFLICT",
+              `That idempotency key is already running under contract version ${active.contractVersion}.`,
+            );
+          }
+          const receipt = await active.work;
+          return { ...receipt, replayed: true };
         }
-        if (active.contractVersion !== contract.version) {
-          throw createPrologueError(
-            "FUNCTION_CONTRACT_CONFLICT",
-            `That idempotency key is already running under contract version ${active.contractVersion}.`,
-          );
-        }
-        const receipt = await active.work;
-        return { ...receipt, replayed: true };
-      }
-
-      const seen = phases.get(input.idempotencyKey);
-      if (seen?.phase === "dispatched") {
-        throw createPrologueError(
-          "FUNCTION_RUN_FAILED",
-          "That idempotency key was dispatched but never settled; its outcome is unknown. " +
-            "Reconcile it before running it again.",
-        );
       }
 
       const inputCheck = validators.validateInput(input.input);
@@ -304,42 +247,28 @@ export function createFunctionEngine(deps: {
         );
       }
 
-      const work = executeFreshFunctionAttempt(
-        {
-          call: deps.call,
-          ...(deps.now === undefined ? {} : { now: deps.now }),
-          remember,
-          recordSettled: (key, entry) => { ledger.set(key, entry); },
-        },
-        input,
-        contract.version,
-        validators,
-        fingerprint,
-      );
-      inFlight.set(input.idempotencyKey, { fingerprint, contractVersion: contract.version, work });
+      if (key === undefined) return callOnce(deps.call, input, contract.version, validators);
+
+      const work = callOnce(deps.call, input, contract.version, validators)
+        .then((receipt) => settle(key, fingerprint, receipt));
+      inFlight.set(key, { fingerprint, contractVersion: contract.version, work });
       try {
         return await work;
       } finally {
-        if (inFlight.get(input.idempotencyKey)?.work === work) {
-          inFlight.delete(input.idempotencyKey);
+        if (inFlight.get(key)?.work === work) {
+          inFlight.delete(key);
         }
       }
     },
 
-    async inspect(idempotencyKey): Promise<FunctionAttempt | undefined> {
-      return phases.get(idempotencyKey);
-    },
-
     async hydrate(): Promise<void> {
       for (const attempt of (await deps.attempts?.load()) ?? []) {
-        phases.set(attempt.idempotencyKey, attempt);
-        if (attempt.phase === "settled" && attempt.receipt !== undefined) {
-          ledger.set(attempt.idempotencyKey, {
-            receipt: attempt.receipt,
-            inputFingerprint: attempt.inputFingerprint,
-            contractVersion: attempt.contractVersion,
-          });
-        }
+        if (attempt.receipt === undefined) continue;
+        ledger.set(attempt.idempotencyKey, {
+          receipt: attempt.receipt,
+          inputFingerprint: attempt.inputFingerprint,
+          contractVersion: attempt.contractVersion,
+        });
       }
     },
 
@@ -348,7 +277,7 @@ export function createFunctionEngine(deps: {
       if (held === undefined) {
         throw createPrologueError(
           "FUNCTION_RUN_NOT_REPLAYABLE",
-          "No terminal function result is held under that idempotency key.",
+          "No successful function result is held under that idempotency key.",
         );
       }
       const current = deps.registry.resolve(held.receipt.contractRef);

@@ -14,5 +14,4 @@ export {
 export type {
   FunctionAttempt,
   FunctionAttemptStore,
-  FunctionPhase,
 } from "../core/index.js";

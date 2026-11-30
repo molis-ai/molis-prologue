@@ -984,7 +984,6 @@ export {
 export type {
   FunctionAttempt,
   FunctionAttemptStore,
-  FunctionPhase,
 } from "./function/api/index.js";
 export {
   type CollectionExport,

@@ -11,6 +11,11 @@ const LEDGER_KIND = "idempotency";
  * 同一键同一内容再来一次：不新长一份，回上次的结果。
  * 同一键**不同**内容：冲突，不覆盖。分册说得很清楚，
  * 「同一键不同内容冲突」是这一块的完成门之一。
+ *
+ * **占住了就一定有出口。** 回调抛错时键自动放开，下一次照常重跑；
+ * 进程崩在回调中途留下的占位（`pending`）由 App 调 `releaseIdempotent`
+ * 放开。回调里真正改外界的动作各自走副作用链和它自己的对账，不靠这本账
+ * 把整条命令永久锁住。
  */
 export interface IdempotentOutcome<T> {
   readonly value: T;
@@ -41,7 +46,8 @@ function completedOutcome(entry: LedgerEntry): unknown {
   if (entry.state === "claimed") {
     throw createPrologueError(
       "STORAGE_RECONCILE_REQUIRED",
-      "This command key is already claimed but has no committed result; it was not executed again.",
+      "This command key is already claimed but has no committed result; it was not executed again. " +
+        "Release the key once the earlier attempt is known to be over.",
     );
   }
   return entry.outcome;
@@ -89,14 +95,22 @@ export async function runIdempotent<T>(
     return { value: completedOutcome(entry) as T, replayed: true };
   }
 
-  // 先占位再跑；失败不释放键，因为回调可能已经改变了外界。
+  // 先占位再跑：同一键并发只让一个回调进门。
   const claim = await store.commit({
     kind: LEDGER_KIND,
     id,
     expectedVersion: held?.version ?? 0,
     metadata: encodeMetadata({ command: input.command, key: input.key, fingerprint: input.fingerprint, state: "claimed" } satisfies LedgerEntry),
   });
-  const value = await run();
+  let value: T;
+  try {
+    value = await run();
+  } catch (error) {
+    // 回调自己说了「没成」：放开这把键，下一次照常重跑。放不开（存储也坏了）
+    // 就照原样交回原错，键留在 pending，由 `releaseIdempotent` 收口。
+    await store.remove({ kind: LEDGER_KIND, id, expectedVersion: claim.version }).catch(() => undefined);
+    throw error;
+  }
   await store.commit({
     kind: LEDGER_KIND,
     id,
@@ -131,4 +145,21 @@ export async function inspectIdempotent<T>(
   if (entry === undefined) return { state: "absent" };
   if (entry.state === "claimed") return { state: "pending" };
   return { state: "completed", value: entry.outcome as T };
+}
+
+/**
+ * 放开一把键：之后同一键当作从没用过，下一次照常执行。
+ *
+ * 这是 `pending`（进程崩在回调中途）和读不出的坏条目的**出口**，由 App
+ * 在确认上一次已经结束后调用；放开已完成的键等于让下一次重新执行。
+ * 键不在也算成功——放开是幂等的。
+ */
+export async function releaseIdempotent(
+  store: ScopedStorage,
+  input: { readonly command: string; readonly key: string },
+): Promise<void> {
+  const id = entryId(input.command, input.key);
+  const held = await store.get({ kind: LEDGER_KIND, id });
+  if (held === undefined || held.tombstoned) return;
+  await store.remove({ kind: LEDGER_KIND, id, expectedVersion: held.version });
 }
