@@ -39,7 +39,7 @@ import {
   type SkillRegistry,
 } from "../../skill/core/index.js";
 import type { ResolvedConfig } from "./config.js";
-import { assertModelEnvelopeReach, deriveEnvelopeScope } from "../../orchestration/core/index.js";
+import { assertModelEnvelopeReach, deriveEnvelopeScope, modelReaches } from "../../orchestration/core/index.js";
 import type { Runtime } from "./runtime.js";
 import type { InnerCallScope, SessionControlSurface, TaskBoardSurface } from "../../agent/core/index.js";
 import { createSystemToolRunner } from "../../agent/core/index.js";
@@ -63,6 +63,11 @@ export function sessionControlSurface(deps: {
   readonly boards?: TaskBoardStore;
   /** 收件会话是否和这一条同在一棵会话树里（不在同一张图上时，只有它们收得到）。 */
   readonly sameTree: (to: string) => boolean;
+  /**
+   * 这条会话所在的树此刻停着写（树里有结果未知的写）就回一句说给模型的话（`effect-tree-pause.ts` 的 `pausedNotice`，
+   * 不给动作），否则 `undefined`。分叉按新派出算：从停着的树里分出去再做一遍，就是绕开停写。不给就是不停。
+   */
+  readonly paused?: (session: string) => string | undefined;
 }): SessionControlSurface {
   const { knownSessions, sessionDeps, runtime, delivery, session } = deps;
   /**
@@ -81,6 +86,14 @@ export function sessionControlSurface(deps: {
       if (added) knownSessions.delete(to);
       throw error;
     }
+  };
+  /**
+   * 模型归档 / 分叉的那条会话也要够得着（C-11）：同一棵会话树或同一张图，和寄信同一个判据；够不着就
+   * `DELIVERY_SCOPE_REFUSED`，在打开那条会话之前拒，什么都不动。
+   */
+  const reach = (target: string, what: "archived" | "forked"): void => {
+    if (modelReaches(deps.boards, session.ref, mintRef("session", target), (_from, other) => deps.sameTree(other))) return;
+    throw createPrologueError("DELIVERY_SCOPE_REFUSED", `That session is neither in this session tree nor on a task board with it; nothing was ${what}.`);
   };
   /** 同一个同步段里：核发送方的代次，再派生位置。紧挨着 `delivery.send` 调。 */
   const placed = (to: string, kind: string, inReplyTo?: string): { readonly scope?: EnvelopeScope } => {
@@ -102,6 +115,10 @@ export function sessionControlSurface(deps: {
       return created.ref.id;
     },
     async forkSession(request) {
+      reach(request.session, "forked");
+      // 这一跑所在的树或被分叉的那条会话所在的树停着写：不分叉（同派新的孩子）。收口之后照常。
+      const paused = deps.paused?.(session.ref.id) ?? deps.paused?.(request.session);
+      if (paused !== undefined) throw createPrologueError("EFFECT_PAUSED_FOR_RECONCILE", paused);
       const parent = await openSession(
         sessionDeps(),
         mintRef("session", request.session),
@@ -141,10 +158,16 @@ export function sessionControlSurface(deps: {
       return { id: envelope.ref.id, state: envelope.state };
     },
     async waitOn(envelope) {
-      // **游标仍在 Session。** 这里只读一眼投递的状态。
-      return { state: delivery.get(mintRef("envelope", envelope)).state };
+      // **游标仍在 Session。** 这里只读一眼投递的状态。只看得到自己是一端、或两端里有一条够得着（C-11）的那封。
+      const held = delivery.get(mintRef("envelope", envelope));
+      const sees = (end: ExactRef<"session">): boolean => modelReaches(deps.boards, session.ref, end, (_from, other) => deps.sameTree(other));
+      if (!sees(held.from) && !sees(held.to)) {
+        throw createPrologueError("DELIVERY_SCOPE_REFUSED", "That envelope went between sessions neither in this session tree nor on a task board with it; nothing was read.");
+      }
+      return { state: held.state };
     },
     async archiveSession(target) {
+      reach(target, "archived");
       const held = await openSession(sessionDeps(), mintRef("session", target));
       if (held === undefined) {
         throw createPrologueError(

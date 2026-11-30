@@ -1,4 +1,4 @@
-import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import { armBoundedTimeout, createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import { carriesUserinfo, type BackgroundOutput } from "../../host/core/index.js";
 import type { McpConnection, McpHandshake, McpToolSpec } from "../core/index.js";
 import {
@@ -412,6 +412,24 @@ export async function openMcpStdio(input: {
     try { return await job; } finally { if (pumping === job) pumping = undefined; }
   };
 
+  /**
+   * 这一笔等这一次读，**最多等到它自己的期限**：读是共享的，等多久由发起那次读的那一笔定，剩得少的这一笔搭上一次
+   * 长的读，对方一直不吭声时就要等到那次读回来才发现自己早到期了。所以各自拿自己剩下的时间和那次读赛跑：
+   * 读先回来照常（`true` 读到了东西 / `false` 空手而回），自己的期限先到就回 `"due"`，那次读留给别的等着的那几笔。
+   */
+  const pumpUntil = (remaining: number): Promise<boolean | "due"> =>
+    new Promise((resolve, reject) => {
+      const disarm = armBoundedTimeout(remaining, () => resolve("due"), { keepAlive: true });
+      pump(remaining).then(
+        (got) => { disarm(); resolve(got); },
+        (error: unknown) => { disarm(); reject(error); },
+      );
+    });
+
+  /** 空手而回之后歇一下（见 `EMPTY_READ_BACKOFF_MS`）。 */
+  const backOff = (ms: number): Promise<void> =>
+    new Promise((resolve) => { armBoundedTimeout(ms, resolve, { keepAlive: true }); });
+
   const handshakeLost = (method: string): ReturnType<typeof createPrologueError> =>
     method === "initialize" || !ready
       ? cancelledBeforeSend(method)
@@ -549,7 +567,7 @@ export async function openMcpStdio(input: {
             });
             break;
           }
-          if ((await input.now()) > deadline) {
+          if ((await input.now()) >= deadline) {
             await abortThis(
               sent && ready && built.method !== "initialize"
                 ? unknownMcpResult(
@@ -566,9 +584,10 @@ export async function openMcpStdio(input: {
             break;
           }
           const remaining = Math.max(1, deadline - (await input.now()));
-          if (!(await pump(remaining))) {
+          const got = await pumpUntil(remaining);
+          if (got === false) {
             // 空手而回：到点了，或者这个窗口不认 `waitMs`、当场就回。后者不能变成一圈不让出的空转。
-            await new Promise<void>((resolve) => setTimeout(resolve, Math.min(remaining, EMPTY_READ_BACKOFF_MS)));
+            await backOff(Math.min(remaining, EMPTY_READ_BACKOFF_MS));
           }
         }
       } catch (error) {

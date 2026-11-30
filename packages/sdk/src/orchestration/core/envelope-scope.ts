@@ -123,8 +123,21 @@ export function assertModelEnvelopeReach(
         : "A reply goes back to the session that sent the envelope it answers (or the one now holding its step)");
     }
   }
-  if (sameTree(from.id, to.id) || (boards !== undefined && shareBoard(boards, from, to))) return;
+  if (modelReaches(boards, from, to, sameTree)) return;
   refused("That session is neither in this session tree nor on a task board with it");
+}
+
+/**
+ * 模型在一跑里点名另一条会话（寄信、归档、分叉）够不够得着：同一棵会话树，或同在一张任务图上持有步骤（C-11）。
+ * App 直接调的入口不走这里——那是受信的调用方。
+ */
+export function modelReaches(
+  boards: TaskBoardStore | undefined,
+  from: ExactRef<"session">,
+  to: ExactRef<"session">,
+  sameTree: (a: string, b: string) => boolean,
+): boolean {
+  return sameTree(from.id, to.id) || (boards !== undefined && shareBoard(boards, from, to));
 }
 
 const ENDED: readonly string[] = ["succeeded", "failed", "cancelled"];
