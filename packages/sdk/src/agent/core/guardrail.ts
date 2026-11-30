@@ -1,4 +1,4 @@
-import { errorFromUnknown } from "../../kernel/core/index.js";
+import { createPrologueError, errorFromUnknown } from "../../kernel/core/index.js";
 
 /**
  * 一条护栏的判定。
@@ -22,8 +22,8 @@ export interface Guardrail {
   readonly name: string;
   /**
    * 这条护栏自己的超时。**护栏不能把 Run 拖死。**
-   * 不给就用 `DEFAULT_GUARDRAIL_TIMEOUT_MS`。到点没答：跳过这一条、接着核下一条（不绊停，`D-46`）。
-   * 一条「答不出就必须拦」的护栏，在自己的期限里答 `tripped`，并把这里设得比它长。
+   * 不给就用 `DEFAULT_GUARDRAIL_TIMEOUT_MS`（30 秒）。到点没答和抛错一样按 `guardrailOnError` 算：
+   * 默认绊停，App 配成 `allow` 才跳过这一条、接着核下一条。
    */
   readonly timeoutMs?: number;
   check(input: {
@@ -36,6 +36,7 @@ export interface Guardrail {
 /** 护栏自己出错时按哪边算。**默认保守：算绊停。** */
 export type GuardrailErrorPolicy = "trip" | "allow";
 
+/** 一条护栏默认等多久（`D-46`：从 5 秒放宽，偶尔慢一点的审核服务不至于被当成挂了）。 */
 export const DEFAULT_GUARDRAIL_TIMEOUT_MS = 30_000;
 
 /** 一次护栏跑下来的结果。 */
@@ -59,16 +60,22 @@ export async function runGuardrails(input: {
   readonly onError: GuardrailErrorPolicy;
   /** 取消了就按未通过算——见分册「取消」。 */
   readonly isCancelled: () => boolean;
+  /** 这一跑的取消信号。给了的话，一条还没答的护栏不拖住取消：信号一到就按未通过收，不等它的表。 */
+  readonly signal?: AbortSignal;
 }): Promise<GuardrailOutcome> {
+  const cancelledAt = (rail: string): GuardrailOutcome =>
+    ({ kind: "tripped", rail, why: "This run was cancelled while guardrails ran." });
   for (const rail of input.rails) {
-    if (input.isCancelled()) {
-      return { kind: "tripped", rail: rail.name, why: "This run was cancelled while guardrails ran." };
+    if (input.isCancelled() || input.signal?.aborted === true) {
+      return cancelledAt(rail.name);
     }
-    let verdict: GuardrailVerdict | typeof TIMED_OUT;
+    let verdict: GuardrailVerdict | typeof CANCELLED;
     try {
       verdict = await withTimeout(
         rail.check({ stage: input.stage, text: input.text }),
         rail.timeoutMs ?? DEFAULT_GUARDRAIL_TIMEOUT_MS,
+        rail.name,
+        input.signal,
       );
     } catch (error) {
       /*
@@ -83,12 +90,8 @@ export async function runGuardrails(input: {
       }
       return { kind: "failed", rail: rail.name, why };
     }
-    /*
-     * 到点没答：**跳过这一条，接着核下一条**（`D-46`）。慢不是判定，也不是挂了——一次网络抖动不该让整跑绊停。
-     * 取消仍在下一条之前、以及护栏跑完之后由循环判。
-     */
-    if (verdict === TIMED_OUT) {
-      continue;
+    if (verdict === CANCELLED) {
+      return cancelledAt(rail.name);
     }
     if (verdict.tripped) {
       return {
@@ -101,22 +104,36 @@ export async function runGuardrails(input: {
   return { kind: "passed" };
 }
 
-const TIMED_OUT = Symbol("guardrail-timed-out");
+const CANCELLED = Symbol("guardrail-cancelled");
 
-/** 给一条护栏套上它自己的表。到点交回 `TIMED_OUT`，不抛：超时不算它挂了。 */
-async function withTimeout<T>(work: Promise<T>, ms: number): Promise<T | typeof TIMED_OUT> {
+/**
+ * 给一条护栏套上它自己的表。
+ *
+ * 超时**算这条护栏挂了**，不算它放行——和抛错一样交给 `guardrailOnError`。这一跑被取消时不等表：交回 `CANCELLED`。
+ */
+async function withTimeout<T>(work: Promise<T>, ms: number, name: string, signal: AbortSignal | undefined): Promise<T | typeof CANCELLED> {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let onAbort: (() => void) | undefined;
   try {
     return await Promise.race([
       work,
-      new Promise<typeof TIMED_OUT>((resolve) => {
-        timer = setTimeout(() => resolve(TIMED_OUT), ms);
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(createPrologueError("GUARDRAIL_FAILED", `The guardrail "${name}" did not finish within ${ms}ms.`)),
+          ms,
+        );
         timer.unref?.();
+      }),
+      new Promise<typeof CANCELLED>((resolve) => {
+        if (signal === undefined) return;
+        onAbort = () => resolve(CANCELLED);
+        signal.addEventListener("abort", onAbort, { once: true });
       }),
     ]);
   } finally {
     if (timer !== undefined) {
       clearTimeout(timer);
     }
+    if (onAbort !== undefined) signal?.removeEventListener("abort", onAbort);
   }
 }

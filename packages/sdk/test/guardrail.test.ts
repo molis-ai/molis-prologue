@@ -3,6 +3,7 @@ import {
   createRuntime,
   isTerminalEventType,
   type Guardrail,
+  type Runtime,
   type ModelEvent,
   type SlotInput,
 } from "../src/index.js";
@@ -46,6 +47,8 @@ async function agentRun(input: {
   readonly rails: readonly Guardrail[];
   readonly ask?: string;
   readonly onError?: "trip" | "allow";
+  /** 跑起来之后、终态之前做点什么（比如取消）。 */
+  readonly whileRunning?: (run: Awaited<ReturnType<Runtime["startAgentRun"]>>["run"]) => Promise<void>;
 }) {
   const probe: MemoryHostPrepareProbe = {};
   const host = createMemoryHost(
@@ -84,7 +87,7 @@ async function agentRun(input: {
     },
     agent: { idempotencyKey: `gr-${Math.random()}`, mode: "plan" },
   });
-  await new Promise<void>((resolve) => {
+  const ended = new Promise<void>((resolve) => {
     run.subscribe((event) => {
       seen.push(event);
       if (isTerminalEventType(event.type)) {
@@ -92,6 +95,8 @@ async function agentRun(input: {
       }
     });
   });
+  await input.whileRunning?.(run);
+  await ended;
   return { seen, probe, run, runtime };
 }
 
@@ -148,23 +153,48 @@ describe("护栏自己出错和判定绊停分得开", () => {
     expect(run.state).toBe("tripped");
   });
 
-  it("单次超时不绊停：跳过那一条接着跑（D-46），默认 `trip` 档也一样", async () => {
+  it("超时也算它挂了，不算它放行：默认绊停，零模型调用", async () => {
     const { seen, probe, run } = await agentRun({ rails: [hangs] });
-    expect(tripped(seen)).toBeUndefined();
-    expect(seen.at(-1)?.type).toBe("completed");
-    expect(run.state).toBe("completed");
-    expect(probe.prepareCount).toBe(1);
-  });
-
-  it("超时只跳过它自己：后面那条照样核、照样能拦", async () => {
-    const { seen, run } = await agentRun({ rails: [hangs, forbids("42", "output")] });
-    expect(tripped(seen)?.rail).toBe("no-42");
-    expect(tripped(seen)?.railFailed).toBe(false);
+    const trip = tripped(seen);
+    expect(trip?.railFailed).toBe(true);
+    expect(trip?.why).toContain("30ms");
     expect(run.state).toBe("tripped");
+    expect(probe.prepareCount).toBeUndefined();
   });
 
-  it("默认单条期限是 30 秒", () => {
+  it("配成 `allow` 时超时和抛错一样跳过那一条，后面那条照样核、照样能拦", async () => {
+    const passes = await agentRun({ rails: [hangs], onError: "allow" });
+    expect(tripped(passes.seen)).toBeUndefined();
+    expect(passes.seen.at(-1)?.type).toBe("completed");
+    const next = await agentRun({ rails: [hangs, forbids("42", "output")], onError: "allow" });
+    expect(tripped(next.seen)?.rail).toBe("no-42");
+    expect(tripped(next.seen)?.railFailed).toBe(false);
+  });
+
+  it("默认单条期限是 30 秒（D-46）", () => {
     expect(DEFAULT_GUARDRAIL_TIMEOUT_MS).toBe(30_000);
+  });
+
+  it.each(["input", "output"] as const)("%s 护栏还没答时取消：立刻收成取消，不等 30 秒的表、不写成绊停", async (stage) => {
+    let entered: () => void = () => undefined;
+    const inside = new Promise<void>((resolve) => { entered = resolve; });
+    const stuck: Guardrail = {
+      name: "stuck",
+      check: async (input) => {
+        if (input.stage !== stage) return { tripped: false, why: undefined };
+        entered();
+        return new Promise<never>(() => {});
+      },
+    };
+    const startedAt = Date.now();
+    const { seen, run } = await agentRun({
+      rails: [stuck],
+      whileRunning: async (live) => { await inside; await live.cancel(); },
+    });
+    expect(Date.now() - startedAt).toBeLessThan(5_000);
+    expect(seen.at(-1)?.type).toBe("cancelled");
+    expect(tripped(seen)).toBeUndefined();
+    expect(run.state).toBe("cancelled");
   });
 
   it("配成 `allow` 才放行——保守档不会被偷偷降级", async () => {

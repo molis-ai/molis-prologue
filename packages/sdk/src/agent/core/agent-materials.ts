@@ -1,5 +1,5 @@
 import { createPrologueError, type ClockReading } from "../../kernel/core/index.js";
-import { MAX_UNTRUSTED_CHARS, type ContextPack } from "../../context/core/index.js";
+import { inboundHoldSpans, MAX_UNTRUSTED_CHARS, type ContextPack } from "../../context/core/index.js";
 import type { ResourceBinding } from "../../model/core/index.js";
 import { readAllBytes, type ResourceStore } from "../../resource/core/index.js";
 
@@ -11,14 +11,26 @@ function textMaterialOrigin(ref: { readonly id: string; readonly revision: numbe
  * 一份挂载文本切成几段进包。**不截、不拒**：每段不超过单条不可信内容的上限（`MAX_UNTRUSTED_CHARS`），
  * 放不放得下由窗口说了算（必需项放不下整包失败、零出网）。一段放得下就一段、出处不变；
  * 多段时出处是 `resource:<id>@<rev>#<第几段>/<共几段>`。不劈开代理对。
+ *
+ * 切之前先对整段做入站筛选（`inboundHoldSpans`），切点挪到命中之前：一句可疑的话不会被切成两半、两边都漏筛。
  */
 function textMaterialParts(text: string, origin: string): readonly { readonly text: string; readonly origin: string }[] {
   if (text.length <= MAX_UNTRUSTED_CHARS) return [{ text, origin }];
+  const holds = inboundHoldSpans(text);
   const parts: string[] = [];
   for (let start = 0; start < text.length;) {
     let end = Math.min(text.length, start + MAX_UNTRUSTED_CHARS);
     const last = text.charCodeAt(end - 1);
     if (end < text.length && last >= 0xd800 && last <= 0xdbff) end -= 1;
+    for (let moved = true; moved;) {
+      moved = false;
+      for (const hold of holds) {
+        if (hold.start > start && hold.start < end && hold.end > end) {
+          end = hold.start;
+          moved = true;
+        }
+      }
+    }
     parts.push(text.slice(start, end));
     start = end;
   }

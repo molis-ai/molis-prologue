@@ -233,6 +233,31 @@ describe("Two-Zone system（Static 缓存区 + Dynamic 非缓存区，同保留 
     for (const bad of [badSystem, badUser, badAssistant]) {
       expect(() => prepareWire(ant, { model: "m", messages: bad, params: {} }, () => {})).not.toThrow();
     }
+    // App 自带的 adapter 也只看得见规整过的 zone：按 zone 分支的写法拿不到被忽略的那一个。
+    const seenByApp: { messages: readonly { role: string; zone?: string }[]; transcript?: readonly { kind: string; role?: string; zone?: string }[] }[] = [];
+    const appAdapter: typeof ant = {
+      ...ant,
+      buildBody: (input) => {
+        seenByApp.push({ messages: input.messages, ...(input.transcript === undefined ? {} : { transcript: input.transcript }) });
+        const dynamic = input.messages.filter((one) => one.zone === "dynamic").map((one) => one.text);
+        return new TextEncoder().encode(JSON.stringify({ dynamic }));
+      },
+    };
+    const wired = prepareWire(appAdapter, {
+      model: "m",
+      messages: badUser,
+      transcript: [
+        { kind: "text", role: "system", text: "SYS", zone: "bogus" as "static" },
+        { kind: "text", role: "user", text: "USER-TEXT", zone: "dynamic" as unknown as never, attachHere: true },
+      ],
+      params: {},
+    }, () => {});
+    expect(JSON.parse(new TextDecoder().decode(wired.body))).toEqual({ dynamic: [] });
+    expect(seenByApp[0]?.messages).toEqual([{ role: "system", text: "SYS" }, { role: "user", text: "USER-TEXT" }]);
+    expect(seenByApp[0]?.transcript).toEqual([
+      { kind: "text", role: "system", text: "SYS", zone: "static" },
+      { kind: "text", role: "user", text: "USER-TEXT", attachHere: true },
+    ]);
     // 带 zone 的人话不会被搬进 system 块：Anthropic 的 system 只有真 system，OpenAI 里它仍是 user 消息。
     const antBody = JSON.parse(new TextDecoder().decode(buildAnthropicCompatibleBody({ model: "m", messages: badUser }))) as {
       system?: readonly { text: string }[];

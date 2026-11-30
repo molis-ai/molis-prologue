@@ -76,6 +76,7 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
         .join("\n"),
       onError: input.guards.guardrailOnError,
       isCancelled: input.run.isCancelled,
+      ...(input.run.signal === undefined ? {} : { signal: input.run.signal }),
     });
     if (input.run.isCancelled() || input.guards.control.shouldStop()) {
       input.guards.control.settle(input.guards.control.state === "stopped" ? "stopped" : "cancelled");

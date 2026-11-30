@@ -254,6 +254,27 @@ export function systemZoneOf(role: string, zone: unknown): SystemZone | undefine
   return zone === "dynamic" ? "dynamic" : "static";
 }
 
+/** One message as every adapter (built-in or App-supplied) sees it: `zone` only on `system`, unknown values as static. */
+function zonedMessage(message: ModelMessage): ModelMessage {
+  const zone = systemZoneOf(message.role, message.zone);
+  if (zone === message.zone) return message;
+  return { role: message.role, text: message.text, ...(zone === undefined ? {} : { zone }) };
+}
+
+/** The same rule on a wire transcript's text entries; tool and native entries pass through. */
+function zonedWireMessage(message: WireMessage): WireMessage {
+  if (message.kind !== "text") return message;
+  const zone = systemZoneOf(message.role, message.zone);
+  if (zone === message.zone) return message;
+  return {
+    kind: "text",
+    role: message.role,
+    text: message.text,
+    ...(zone === undefined ? {} : { zone }),
+    ...(message.attachHere === true ? { attachHere: true as const } : {}),
+  };
+}
+
 function withAdapterUsageSemantics(
   emit: (event: ModelEvent) => void,
   promptIncludesCache: boolean | undefined,
@@ -401,17 +422,23 @@ export function prepareWire(
   emit: (event: ModelEvent) => void,
 ): WireRequest {
   assertParamsSupported(adapter, input.params);
-  const names = collectToolNames(input.tools, input.transcript, input.listedTools);
+  // `zone` is normalised here, once, so an App-supplied adapter never branches on a zone the SDK ignores (113-7 `A-11`).
+  const zoned = {
+    ...input,
+    messages: input.messages.map(zonedMessage),
+    ...(input.transcript === undefined ? {} : { transcript: input.transcript.map(zonedWireMessage) }),
+  };
+  const names = collectToolNames(zoned.tools, zoned.transcript, zoned.listedTools);
   const mapping = adapter.mapToolNames?.(names);
   const wired =
     mapping === undefined
-      ? input
+      ? zoned
       : {
-          ...input,
-          ...(input.tools === undefined ? {} : { tools: rewriteTools(input.tools, mapping) }),
-          ...(input.transcript === undefined
+          ...zoned,
+          ...(zoned.tools === undefined ? {} : { tools: rewriteTools(zoned.tools, mapping) }),
+          ...(zoned.transcript === undefined
             ? {}
-            : { transcript: rewriteTranscript(input.transcript, mapping) }),
+            : { transcript: rewriteTranscript(zoned.transcript, mapping) }),
         };
   const sendable =
     wired.transcript === undefined
