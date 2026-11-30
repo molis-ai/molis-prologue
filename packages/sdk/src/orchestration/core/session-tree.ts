@@ -12,7 +12,7 @@
  * 也一起停写（`composition/core/effect-tree-pause.ts`）。
  *
  * 模型新建那一种边随子任务登记一起落在同一个 Host 存储里，重启后读回来。没有这条边的会话（包括这一刀之前建的）就是
- * 自己一棵树的根，不做旧行映射。边只在这台 Runtime 里记：建它的会话是这一跑自己的，新会话也是这台 Runtime 刚建的，
+ * 自己一棵树的根，不做旧行映射。会话被清除时，它两头的边都删掉（`purge`），盘上不留。边只在这台 Runtime 里记：建它的会话是这一跑自己的，新会话也是这台 Runtime 刚建的，
  * 所以一条边永远连不到别的应用、别的账户或别的空间的会话（C-11）。
  */
 
@@ -59,7 +59,7 @@ export interface StoredSessionLink {
   readonly creator: string;
 }
 
-/** 这张表落盘要用到的那两件事（装配根把真的那一份传进来；从这里 import `runtime/` 会成环）。 */
+/** 这张表落盘要用到的那三件事（装配根把真的那一份传进来；从这里 import `runtime/` 会成环）。 */
 export interface SessionLinkRowStore {
   put(input: {
     readonly scope: { readonly kind: "global" };
@@ -69,9 +69,13 @@ export interface SessionLinkRowStore {
     readonly value: StoredSessionLink;
   }): Promise<unknown>;
   list(scope: { readonly kind: "global" }): Promise<readonly { readonly value: StoredSessionLink }[]>;
+  /** 删掉这一行（不留墓碑）；没有这一行时什么都不做。 */
+  purge(scope: { readonly kind: "global" }, id: string, version: number, options?: {
+    readonly beforeCommit?: () => Promise<void | (() => void)>;
+  }): Promise<void>;
 }
 
-/** 模型新建的那一种边：记下、读回、交给树。 */
+/** 模型新建的那一种边：记下、读回、交给树、随会话清除一起删。 */
 export interface SessionCreatorLinks {
   /**
    * 记下「`creator` 里的模型建了 `session`」。先进本进程（树当场就认它），再落盘；落盘失败把错交回去——模型这时
@@ -82,31 +86,56 @@ export interface SessionCreatorLinks {
   edges(): readonly SessionTreeEdge[];
   /** 重启时读回来。读到形状不对的那一行跳过（只少一条边，那条会话自成一棵树）。 */
   hydrate(): Promise<void>;
+  /**
+   * 这条会话被清除：它作为「被建的」和作为「建它的」那几行都删掉，盘上和本进程里都不留。它建过的会话从此各自
+   * 一棵树。可重入：清除中途失败重来时，已经删掉的那几行什么都不做。`current` 是清除那一道的现查（Runtime 关了就停）。
+   */
+  purge(session: string, current: () => void): Promise<void>;
 }
 
 const SCOPE = { kind: "global" } as const;
+const ROW_VERSION = 1;
+const ROW_SHAPE = 1;
+const wellFormed = (value: StoredSessionLink | undefined): value is StoredSessionLink =>
+  typeof value?.session === "string" && value.session.length > 0 && typeof value.creator === "string" && value.creator.length > 0;
 
 export function createSessionCreatorLinks(input: { readonly store?: SessionLinkRowStore }): SessionCreatorLinks {
   const creators = new Map<string, string>();
   let edges: readonly SessionTreeEdge[] = [];
+  const rebuild = (): void => {
+    edges = Object.freeze([...creators].map(([session, creator]) =>
+      Object.freeze({ session: Object.freeze({ id: session }), parentSession: Object.freeze({ id: creator }) })));
+  };
   const set = (session: string, creator: string): void => {
     if (session === creator || creators.has(session)) return;
     creators.set(session, creator);
-    edges = Object.freeze([...edges, Object.freeze({ session: Object.freeze({ id: session }), parentSession: Object.freeze({ id: creator }) })]);
+    rebuild();
   };
   return {
     async record(session, creator) {
       set(session, creator);
-      await input.store?.put({ scope: SCOPE, id: session, version: 1, shape: 1, value: { session, creator } });
+      await input.store?.put({ scope: SCOPE, id: session, version: ROW_VERSION, shape: ROW_SHAPE, value: { session, creator } });
     },
     edges: () => edges,
     async hydrate() {
       if (input.store === undefined) return;
-      for (const { value } of await input.store.list(SCOPE)) {
-        if (typeof value?.session === "string" && value.session.length > 0 && typeof value.creator === "string" && value.creator.length > 0) {
-          set(value.session, value.creator);
-        }
+      for (const { value } of await input.store.list(SCOPE)) if (wellFormed(value)) set(value.session, value.creator);
+    },
+    async purge(session, current) {
+      // 盘上的为准：本进程没读到的那几行（比如另一个进程写下的）也一起删。
+      const rows = new Set([session]);
+      if (input.store !== undefined) {
+        current();
+        for (const { value } of await input.store.list(SCOPE)) if (wellFormed(value) && value.creator === session) rows.add(value.session);
       }
+      for (const [made, creator] of creators) if (creator === session) rows.add(made);
+      for (const id of rows) {
+        current();
+        await input.store?.purge(SCOPE, id, ROW_VERSION, { beforeCommit: async () => { current(); return current; } });
+      }
+      current();
+      for (const id of rows) creators.delete(id);
+      rebuild();
     },
   };
 }

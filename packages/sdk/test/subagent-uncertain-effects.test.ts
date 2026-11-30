@@ -725,6 +725,73 @@ describe("sessions the model creates hang under their creator's tree (113-7 R5, 
   }, 20_000);
 });
 
+describe("purging a session deletes its session-tree links (113-7 R5)", () => {
+  const linkRows = async (runtime: { readonly store: { list(input: { kind: string }): Promise<{ readonly records: readonly unknown[] }> } }) =>
+    (await runtime.store.list({ kind: "session-links" })).records.length;
+
+  it("purging the creator deletes the link rows of the sessions it made: after a restart they are their own trees", async () => {
+    const t = await pausedTree({
+      unknown: ["a.mjs"],
+      script: {
+        parent: [
+          callFrames("dispatch-b", "dispatch-subagent", { instruction: "CHILD-B: make a session", tools: ["session-create"], idempotencyKey: "b", maxTurns: 3 }),
+          sayFrames("Parent done"),
+          callFrames("parent-write", "run-command", commandArgs("parent.mjs")),
+          sayFrames("Parent wrote"),
+        ],
+        a: [callFrames("a-write", "run-command", commandArgs("a.mjs"))],
+        b: [callFrames("create", "session-create", {}), sayFrames("B made one")],
+        other: [],
+      },
+    });
+    try {
+      const parentSession = await t.runtime.sessions.create();
+      const parent = await t.startIn(parentSession, "PARENT-TASK: delegate", "parent");
+      expect((await parent.ended).type).toBe("completed");
+      // The subagent made a session: one link row, hanging it under the subagent (and so under the parent's tree).
+      const b = t.runtime.subagents.list().find((one) => one.key.endsWith("b"))!;
+      const bEvents = await (await t.runtime.sessions.open(b.session))!.replay(b.run);
+      const made = /^session (\S+)$/u.exec(resultOf(bEvents, "create")?.text ?? "")?.[1];
+      expect(made, resultOf(bEvents, "create")?.text).toEqual(expect.any(String));
+      expect(await linkRows(t.runtime)).toBe(1);
+      // The App purges the subagent's session (the creator): its link rows go too, nothing is left behind.
+      const creator = (await t.runtime.sessions.open(b.session))!;
+      await creator.purge(await creator.previewPurge());
+      expect(await linkRows(t.runtime)).toBe(0);
+      await t.restart();
+      expect(await linkRows(t.runtime)).toBe(0);
+      // The made session is its own tree now: its unknown write does not pause the parent's tree.
+      const child = await t.startIn((await t.runtime.sessions.open(mintRef("session", made!)))!, "CHILD-A: execute once", "made");
+      expect((await child.ended).type).toBe("failed");
+      expect(t.runtime.effects.openEffects()).toHaveLength(1);
+      const next = await t.startIn((await t.runtime.sessions.open(parentSession.ref))!, "PARENT-TASK: write", "next");
+      expect((await next.ended).type).toBe("completed");
+      expect(resultOf(next.events, "parent-write")).toMatchObject({ outcome: "returned" });
+      expect(t.ran).toEqual(["a.mjs", "parent.mjs"]);
+    } finally { await t.runtime.shutdown(); }
+  }, 20_000);
+
+  it("purging a made session deletes its own link row and leaves its siblings' rows", async () => {
+    const t = await pausedTree({
+      unknown: [],
+      script: {
+        parent: [callFrames("create-1", "session-create", {}), callFrames("create-2", "session-create", {}), sayFrames("Made two")],
+        a: [], b: [], other: [],
+      },
+    });
+    try {
+      const parent = await t.startIn(await t.runtime.sessions.create(), "PARENT-TASK: make two", "parent");
+      expect((await parent.ended).type).toBe("completed");
+      expect(await linkRows(t.runtime)).toBe(2);
+      const first = (await t.runtime.sessions.open(mintRef("session", /^session (\S+)$/u.exec(resultOf(parent.events, "create-1")?.text ?? "")![1]!)))!;
+      await first.purge(await first.previewPurge());
+      expect(await linkRows(t.runtime)).toBe(1);
+      await t.restart();
+      expect(await linkRows(t.runtime)).toBe(1);
+    } finally { await t.runtime.shutdown(); }
+  }, 20_000);
+});
+
 describe("the chain's own dispatch hold covers every route to dispatch (H1 verify)", () => {
   it("an auto-allowed owner-gated write held by a slow tool-before hook while the tree pauses is cancelled, never dispatched", async () => {
     let parentId = "";

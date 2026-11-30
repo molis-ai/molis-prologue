@@ -110,7 +110,7 @@ Session 主人每 Runtime 共享按 id 的 generation 与在途转换计数，�
 
 ## 永久清除的 Orchestration 子正文
 
-Session 接纳原 preview 后经内部 `purgeSessionWaits(ref, current)` 窄口要求 Orchestration 清同 Session wait；Runtime 与 Node maintenance 接同一主人。旧 complete 也沿原 preview 对账并重核清理，不能代表旧版本已清 wait。失败保留原决定，资源 close 仍归原工厂；不新增阶段或第二删除核。wait 与 continuation 的实际写/派出复用原 Session lifecycle 和持久屏障；外部回调不在持 Session lane 时等待。临时 Session 的只读状态仍由原 Session 主人提供，missing 不授可用权。硬门不可配置，归档不清等待，业务记录仍归 App。范围及验收见[短合同](../../../../docs/slices/memory-strategy.md#session-永久清除的等待正文与恢复派出2026-10-26)。
+Session 接纳原 preview 后经内部 `purgeOrchestrationRecords(ref, current)` 窄口要求 Orchestration 清同 Session wait 与它在会话树里挂靠的那几行（作为被建的、作为建它的，113-7 R5）；Runtime 与 Node maintenance 接同一主人。旧 complete 也沿原 preview 对账并重核清理，不能代表旧版本已清 wait。失败保留原决定，资源 close 仍归原工厂；不新增阶段或第二删除核。wait 与 continuation 的实际写/派出复用原 Session lifecycle 和持久屏障；外部回调不在持 Session lane 时等待。临时 Session 的只读状态仍由原 Session 主人提供，missing 不授可用权。硬门不可配置，归档不清等待，业务记录仍归 App。范围及验收见[短合同](../../../../docs/slices/memory-strategy.md#session-永久清除的等待正文与恢复派出2026-10-26)。
 
 旧 wait 的 continuation material 将投递写段交同一 Session lane，并在释放前 drain 原 delivery.flush；acceptInjected 自身写口与 App 回调在 lane 外等待。已 purged 后不得新写派生正文；此前合法交付 envelope 不在本清理范围。异步持久失败不重放，见上述短合同的独审补正。
 

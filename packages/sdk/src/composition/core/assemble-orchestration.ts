@@ -343,6 +343,7 @@ export function assembleDeliveryAndWaits(
     | "store"
     | "subagentRegistry"
     | "sessionTreeEdges"
+    | "sessionLinks"
     | "ledgerFailures"
     | "runtime"
     | "receipt"
@@ -356,7 +357,7 @@ export function assembleDeliveryAndWaits(
   | "delivery"
   | "clockMs"
   | "background"
-  | "purgeSessionWaits"
+  | "purgeOrchestrationRecords"
   | "waits"
   | "lineageOf"
   | "toldTasks"
@@ -549,9 +550,14 @@ export function assembleDeliveryAndWaits(
     }
   }));
   const detachSubscriptions = (): void => { for (const off of unsubs.splice(0)) off(); };
+  /** 一条会话被清除：编排这边记着它的都删——它的等待，以及它在会话树里挂靠的那几行（作为被建的、作为建它的）。 */
+  const purgeOrchestrationRecords: RuntimeScope["purgeOrchestrationRecords"] = async (ref, current) => {
+    await waitOwner.purgeSession(ref, current);
+    await scope.sessionLinks.purge(ref.id, current);
+  };
   return {
     checkLane, notifier, delivery, clockMs, background,
-    waits, purgeSessionWaits: waitOwner.purgeSession, lineageOf, toldTasks, continuations, detachSubscriptions,
+    waits, purgeOrchestrationRecords, lineageOf, toldTasks, continuations, detachSubscriptions,
   };
 }
 

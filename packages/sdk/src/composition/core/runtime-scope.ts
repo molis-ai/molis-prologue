@@ -316,7 +316,7 @@ export interface RuntimeScope {
   readonly background: BackgroundRegistry;
   readonly waits: WaitRegistry;
   readonly sessionLifecycle: ReturnType<typeof createSessionLifecycle>;
-  readonly purgeSessionWaits: NonNullable<Parameters<typeof createSession>[0]["purgeSessionWaits"]>;
+  readonly purgeOrchestrationRecords: NonNullable<Parameters<typeof createSession>[0]["purgeOrchestrationRecords"]>;
   readonly lineageOf: (sessionId: string) => Set<string>;
   readonly toldTasks: Set<string>;
   readonly continuations: ContinuationDriver;

@@ -69,7 +69,7 @@ export async function previewSessionPurge(store: ScopedStorageReader, id: string
   return snapshotPurgePreview({ sessionRef: mintRef("session", id), runs, resources, destroysKey: true, atVersion: after.version });
 }
 
-type PurgeDeps = Pick<SessionDeps, "store" | "lifecycle" | "assertMutable" | "purgeSessionWaits" | "onPurge">;
+type PurgeDeps = Pick<SessionDeps, "store" | "lifecycle" | "assertMutable" | "purgeOrchestrationRecords" | "onPurge">;
 
 /** Session owns the original decision, irreversible barrier, child cleanup and terminal receipt. */
 export async function purgeSession(deps: PurgeDeps, submitted: PurgePreview): Promise<SessionPurgeReceipt> {
@@ -130,7 +130,7 @@ async function runPurge(deps: PurgeDeps, submitted: PurgePreview, onlyIfEmpty: b
           await deps.store.purge({ kind, id });
         }
       }
-      await deps.purgeSessionWaits?.(preview.sessionRef, () => deps.assertMutable?.());
+      await deps.purgeOrchestrationRecords?.(preview.sessionRef, () => deps.assertMutable?.());
       deps.assertMutable?.();
       if (decision.phase === "cleaning") {
         record = await deps.store.commit({ kind: SESSION_KIND, id, expectedVersion: record.version,
@@ -144,7 +144,7 @@ async function runPurge(deps: PurgeDeps, submitted: PurgePreview, onlyIfEmpty: b
 
 
 /** Ephemeral state stays with its original Session handle; only its child effects share the existing lane. */
-export async function purgeEphemeralSession(deps: Pick<SessionDeps, "lifecycle" | "assertMutable" | "purgeSessionWaits" | "onPurge">,
+export async function purgeEphemeralSession(deps: Pick<SessionDeps, "lifecycle" | "assertMutable" | "purgeOrchestrationRecords" | "onPurge">,
   preview: PurgePreview, version: number, markPurged: () => void, admit?: () => boolean): Promise<boolean> {
   // As above: a conditional purge begins its transition only after its condition holds, inside the lane.
   let finish = admit === undefined ? deps.lifecycle.begin(preview.sessionRef.id) : undefined;
@@ -154,7 +154,7 @@ export async function purgeEphemeralSession(deps: Pick<SessionDeps, "lifecycle" 
       if (admit !== undefined && !admit()) return false;
       finish ??= deps.lifecycle.begin(preview.sessionRef.id);
       deps.assertMutable?.(); markPurged();
-      await deps.purgeSessionWaits?.(preview.sessionRef, () => deps.assertMutable?.());
+      await deps.purgeOrchestrationRecords?.(preview.sessionRef, () => deps.assertMutable?.());
       deps.onPurge?.(preview.sessionRef.id);
       return true;
     });
