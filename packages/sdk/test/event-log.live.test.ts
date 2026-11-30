@@ -226,6 +226,23 @@ describe("按游标订阅（subscribe after）", () => {
     expect((await log.readFrom({ after: 0, limit: 3 })).map((one) => one.seq)).toEqual([1, 2, 3]);
   });
 
+  it("**还没 hydrate 就按游标订:不报错,读回落盘那份再补**", async () => {
+    const first = await open();
+    for (let n = 1; n <= 3; n += 1) await first.append({ n });
+    // 新实例还没读回落盘那份：内存里的序号是 0，但游标 1 是个好游标。
+    const host = createNodeHost({ storageRoot: store });
+    const fresh = createEventLog({ log: await host.openLog({ name: "events" }) });
+    const sub = fresh.subscribe({ after: 1 });
+    await sub.ready;
+    expect(sub.next().map((one) => one.seq)).toEqual([2, 3]);
+    expect(fresh.lastSeq).toBe(3);
+    // 读回来之后游标仍在末尾之后：从那时开始收，不报错。
+    const another = createEventLog({ log: await host.openLog({ name: "events" }) });
+    const ahead = another.subscribe({ after: 9 });
+    await ahead.ready;
+    expect(ahead.next()).toEqual([]);
+  });
+
   it("**游标就在末尾:从现在开始收;越界或不是序号:明确报错**", async () => {
     const log = await open();
     await log.append({ n: 1 });

@@ -13,9 +13,10 @@
 
 ## B. 行为变了
 
-1. **事后观测钩子默认不等、不挡**（`D-52`）：`tool-after`、`tool-failed`、`session-start`、`session-end`、`subagent-end` 上没写 `blocking` 的登记在后台按登记顺序跑，`fire` 立刻返回；回执里这几条记成 `{ id, kind: "detached" }`、计入 `ran`；它们挂了、超时、回 `deny` 都不改这一次的处置。要它等、失败按挡住算，明写 `blocking: true`。门前那几个点（`tool-before`、`prompt-submit`、`compaction-before`……）照旧默认挡。
+1. **事后观测钩子默认不等、不挡**（`D-52`）：`tool-after`、`tool-failed`、`session-start`、`session-end`、`subagent-end` 上没写 `blocking` 的登记排进后台，`fire` 立刻返回；回执里这几条记成 `{ id, kind: "detached" }`、计入 `ran`；它们挂了、超时、回 `deny` 都不改这一次的处置。要它等、失败按挡住算，明写 `blocking: true`。门前那几个点（`tool-before`、`prompt-submit`、`compaction-before`……）照旧默认挡。后台按「每条钩子 × 每条会话」一条队：同一条钩子按发生顺序看事件，不同钩子互不等。每条会话最多积压 256 个；事后钩子在一跑之外又去调工具时按代截，到 8 代不再排。排不进的在回执里记 `{ id, kind: "skipped", why }`。
+   - `tool-after` 现在带 `origin`（和 `tool-before` 同一个取法）。
 2. **没写 `timeoutMs` 的钩子等 30 秒**（原 5 秒）。真挂住的仍被掐掉、按失败算。超过 JS 定时器上限的夹到上限。
-3. **忙时不再对别的会话说不**（`PL-19`）：递归护栏从全 Runtime 64 个在途改为每条会话 64 个；别的会话满了，这条会话的工具照常过钩子。说不出会话的那几次（如 `tool-after` 没带 `origin`）共用一格。
+3. **忙时不再对别的会话说不**（`PL-19`）：门前递归护栏从全 Runtime 64 个在途改为每条会话 64 个；别的会话满了，这条会话的工具照常过钩子。说不出会话的那几次（一跑之外的调用）共用一格。后台积压另行计数，不挡门前的调用。
 4. **命令型钩子退出 0 且 stdout 为空 → 放行**（原为 `HOOK_VERDICT_UNREADABLE`）。stdout 说了话却读不懂、非零退出、超时仍是失败。钩子的放行盖不过地板和别的钩子的拒绝。
 5. **命令型钩子缺省环境名单**从 `["PATH"]` 放宽为 `PATH`、`HOME`、`USER`、`LANG`、`TZ`、`TMPDIR`；给了 `envAllowlist` 就只给名单里的。名字像密钥的、改写加载的注入变量仍由 Host 剥掉。事件正文仍从**最后一个参数**递进去（改走 stdin 未做，见 D）。
 6. **Prompt 型钩子缺省等 30 秒**（原 5 秒）；回话整段裹在 Markdown 代码围栏里（```` ```json … ``` ````）时照读。`readVerdict` 对三种执行器同样容忍围栏。
@@ -30,7 +31,9 @@
 
 - `HookRegistration.toolFilter?: readonly string[]`：只给点名的工具使；说不出工具名的那几次不叫它。
 - `HookBus.register(registration, { replace: true })` 与类型 `HookRegisterOptions`：热替换同 id 那一条（同一个点上留在原位）。
-- `EventSubscription.ready`：补读完成的信号。
+- `HookBus.close?({ waitMs })`：不再排新的后台钩子，丢掉排着的，掐掉在跑那几条的 `HookContext.signal`，最多等 `waitMs`（缺省 5 秒）。
+- `HookContext.signal?: AbortSignal`：后台钩子才有；内置命令型 / HTTP 型 / Prompt 型执行器见它已掐就报 `CANCELLED`、不再起外部的活。
+- `EventSubscription.ready`：补读完成的信号。还没 `hydrate` 就按游标订也不报错：先读回落盘那份再补。
 - `emitCard({ limits })` 与类型 `CardLimits`：卡片手上带多少条 / 多少字。
 - `createAuditProjection(sink, { maxEntries })`。
 
@@ -38,3 +41,5 @@
 
 - 命令型钩子的事件正文**仍在最后一个参数里**。改走 stdin 需要 Host 的命令请求（`CommandRequest`，含 Tauri 侧）先能带一段标准输入，不在这一刀的文件范围里；钩子脚本暂不用改读法。
 - 写在事后观测点上、靠「失败就挡住」做护栏的钩子（以前默认会挡），现在要明写 `blocking: true`。
+- 在一跑之外连续直调工具、又挂着一条一直没跑完的慢事后钩子时，那条钩子可能被当成一层套一层而跳过（回执里有 `skipped`），调用本身不受影响。
+- Runtime 关机时还没有调用 `hooks.close()`（接线在装配根，不在这一刀范围）；自己装的总线可以在关机前自己调它。

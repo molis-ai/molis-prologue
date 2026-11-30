@@ -45,7 +45,7 @@ describe("事后观测点默认不等、不挡（D-52）", () => {
     },
   );
 
-  it("**后台那几条按登记顺序一个接一个跑,而且每一条都拿到自己那份输入**", async () => {
+  it("**后台那几条按登记顺序起跑,而且每一条都拿到自己那份输入**", async () => {
     const bus = createHookBus();
     const order: string[] = [];
     const original = { path: "a.ts", ok: true };

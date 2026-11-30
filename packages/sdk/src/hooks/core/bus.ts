@@ -129,6 +129,11 @@ export interface HookContext {
    * 没点名角色就没有 `character`。**不编。**
    */
   readonly origin?: EffectOrigin;
+  /**
+   * 后台跑的那几条（事后观测点上不等的）才有：总线关闭（`close`）时它被掐掉。拿它去停自己起的外部活——内置的
+   * 命令型 / HTTP 型 / Prompt 型执行器见它已掐就不再起。
+   */
+  readonly signal?: AbortSignal;
 }
 
 /** 一个钩子实现。**进程内回调**是最基本那种。 */
@@ -195,9 +200,12 @@ export interface HookOutcome {
    * **改写一定作废**——批的是旧内容，不是新内容。
    */
   readonly invalidatesApproval: boolean;
-  /** 叫了几个钩子（含放到后台、不等回话的那几个）。**未装配时是 0**。 */
+  /** 叫了几个钩子（含排进后台、不等回话的那几个）。**未装配时是 0**。 */
   readonly ran: number;
-  /** 每一个的说明，按执行顺序。放到后台的那几个记成 `detached`，没有裁决。 */
+  /**
+   * 每一个的说明，按执行顺序。排进后台的那几个记成 `detached`，没有裁决；该排却没排的记成 `skipped` 并说明为什么
+   * （后台积压满了、事后钩子一层套一层到了上限、总线已关闭）——不静默丢。
+   */
   readonly notes: readonly { readonly id: string; readonly kind: string; readonly why?: string }[];
 }
 
@@ -212,6 +220,11 @@ export interface HookBus {
    * 硬拒绝谁也盖不过，`deny` 不会因为某个钩子说 `allow` 而变成放行。
    */
   fire(context: HookContext, floor: PolicyDecision): Promise<HookOutcome>;
+  /**
+   * 关掉后台那一侧：不再排新的后台钩子，排着没跑的丢掉，在跑的掐掉 `signal`，再等它们收尾，最多等 `waitMs`
+   * （缺省 5 秒）。门前那几个点照常。**关过再关不是错误。**
+   */
+  close?(options?: { readonly waitMs?: number }): Promise<void>;
 }
 
 /**
@@ -237,6 +250,13 @@ const MAX_REENTRANCY_DEPTH = 8;
  * 条链截住。按会话计——别的会话忙不该让这一条会话的工具被挡（`PL-19`）。说不出会话的那几次共用一格。
  */
 const MAX_INFLIGHT_FIRES_PER_SESSION = 64;
+/**
+ * **同一条会话**排在后台（排着 + 在跑）的事后钩子最多几个。防 OOM：一条慢钩子跟不上工具调用的速度时，积压不
+ * 能无限长。满了这一次不排、在回执里记 `skipped`；和递归护栏分开计，**积压再多也不挡任何门前的调用**。
+ */
+const MAX_DETACHED_BACKLOG_PER_SESSION = 256;
+/** `close` 缺省等后台钩子收尾多久。 */
+const DEFAULT_CLOSE_WAIT_MS = 5_000;
 
 function cloneForHook<T>(value: T): T {
   try {
@@ -383,22 +403,86 @@ export function createHookBus(): HookBus {
     return raw;
   };
 
-  /**
-   * 后台跑那几条不等的。**按登记顺序一个接一个**，每一条照样有超时；它们说什么、挂没挂都不回到这一次的处置里。
-   * 跑完之前这条会话的在途计数不放：一个在事后钩子里又去调工具的处理器，照样被递归护栏截得住。
+  /*
+   * 后台那一侧。
+   *
+   * **每条钩子在每条会话上一条队**（`lanes`）：同一条钩子看到的事件按发生顺序一个接一个，记日志、记审计的钩子不会
+   * 先看到第二次调用再看到第一次；不同钩子、不同会话互不等。每一条照样有超时；说什么、挂没挂都不回到处置里。
+   *
+   * **积压按会话计**（`backlog`），和门前那道递归护栏（`inFlight`）分开：后台再忙也不挡任何门前的调用。
+   *
+   * **一层套一层的链也要截得住。** 一条事后钩子在自己里面又去调工具（经公开的调用器，不在任何一跑里），那一下的
+   * 事后点又会叫到它——总线不等后台，原来靠「每层都占着一格」的截法在这里失效。这里按**代**截：一次说不出属于
+   * 哪一跑的触发，若此刻后台正有钩子在跑，就记成那里最深一代的下一代；到了 `MAX_REENTRANCY_DEPTH` 代就不再排，
+   * 回执里记 `skipped`。一跑里模型发起的调用不按这条算（它们的轮数归 Agent 的上限管）；代数会在后台空下来时
+   * 归零。代价是：App 在一跑之外连续直调工具、又正好撞上一条一直没跑完的慢钩子时，也可能被算成一层套一层而跳过
+   * 那条钩子——记在回执里，不挡调用本身。
    */
-  const runDetached = async (registrations: readonly HookRegistration[], context: HookContext, key: string): Promise<void> => {
-    try {
-      for (const registration of registrations) {
-        try {
-          await runOne(registration, context, context.input);
-        } catch {
-          // 事已经发生了：一条只来看一眼的钩子挂了，只是它自己挂了。
+  interface DetachedJob {
+    readonly registration: HookRegistration;
+    readonly context: HookContext;
+    readonly bucket: string;
+    readonly generation: number;
+  }
+  interface Lane {
+    readonly pending: DetachedJob[];
+    draining: Promise<void> | undefined;
+  }
+  const lanes = new Map<string, Lane>();
+  const backlog = new Map<string, number>();
+  const runningJobs = new Set<DetachedJob>();
+  const closing = new AbortController();
+
+  const settleJob = (job: DetachedJob): void => {
+    const left = (backlog.get(job.bucket) ?? 1) - 1;
+    if (left <= 0) backlog.delete(job.bucket);
+    else backlog.set(job.bucket, left);
+  };
+
+  const drain = async (key: string, lane: Lane): Promise<void> => {
+    for (let job = lane.pending.shift(); job !== undefined; job = lane.pending.shift()) {
+      runningJobs.add(job);
+      try {
+        if (!closing.signal.aborted) {
+          await runOne(job.registration, { ...job.context, signal: closing.signal }, job.context.input);
         }
+      } catch {
+        // 事已经发生了：一条只来看一眼的钩子挂了，只是它自己挂了。
+      } finally {
+        runningJobs.delete(job);
+        settleJob(job);
       }
-    } finally {
-      release(key);
     }
+    lane.draining = undefined;
+    lanes.delete(key);
+  };
+
+  /** 这一次触发若排进后台，算第几代。见上面那一段。 */
+  const generationOf = (context: HookContext): number => {
+    if (context.origin?.run !== undefined) return 0;
+    let deepest = -1;
+    for (const job of runningJobs) deepest = Math.max(deepest, job.generation);
+    return deepest + 1;
+  };
+
+  /** 排一条进后台。排不进就回为什么。 */
+  const enqueue = (registration: HookRegistration, context: HookContext, generation: number): string | undefined => {
+    if (closing.signal.aborted) return "The hook bus is closed; no new background hooks start.";
+    if (generation >= MAX_REENTRANCY_DEPTH) {
+      return "Background hooks kept triggering themselves; the chain was cut at the depth limit.";
+    }
+    const bucket = context.origin?.session ?? "";
+    const queued = backlog.get(bucket) ?? 0;
+    if (queued >= MAX_DETACHED_BACKLOG_PER_SESSION) {
+      return "Too many background hooks are queued for this session; this one was skipped.";
+    }
+    backlog.set(bucket, queued + 1);
+    const key = `${registration.id}\u0000${bucket}`;
+    const lane = lanes.get(key) ?? { pending: [], draining: undefined };
+    lanes.set(key, lane);
+    lane.pending.push({ registration, context, bucket, generation });
+    if (lane.draining === undefined) lane.draining = drain(key, lane);
+    return undefined;
   };
 
   return {
@@ -460,25 +544,38 @@ export function createHookBus(): HookBus {
         };
       }
 
+      const detachable = DETACHED_BY_DEFAULT.includes(context.event);
+      const detached = detachable ? registrations.filter((one) => one.blocking !== true) : [];
+      const inline = detachable ? registrations.filter((one) => one.blocking === true) : registrations;
+
+      let ran = 0;
+      if (detached.length > 0) {
+        // 排队那一刻拷一份：调用方之后再改它手里那份，后台看到的仍是发生时的样子。
+        const snapshot: HookContext = { ...context, input: cloneForHook(context.input) };
+        const generation = generationOf(context);
+        for (const one of detached) {
+          const skipped = enqueue(one, snapshot, generation);
+          if (skipped === undefined) {
+            ran += 1;
+            notes.push({ id: one.id, kind: "detached" });
+          } else {
+            notes.push({ id: one.id, kind: "skipped", why: skipped });
+          }
+        }
+      }
+      if (inline.length === 0) {
+        return { outcome: floor.outcome, rewritten: undefined, invalidatesApproval: false, ran, notes };
+      }
+
       const key = context.origin?.session ?? "";
       if (syncDepth >= MAX_REENTRANCY_DEPTH || (inFlight.get(key) ?? 0) >= MAX_INFLIGHT_FIRES_PER_SESSION) {
         return {
           outcome: "deny",
           rewritten: undefined,
           invalidatesApproval: false,
-          ran: 0,
-          notes: [{ id: "hook-bus", kind: "failed", why: "Hook reentrancy limit exceeded for this session." }],
+          ran,
+          notes: [...notes, { id: "hook-bus", kind: "failed", why: "Hook reentrancy limit exceeded for this session." }],
         };
-      }
-
-      const detachable = DETACHED_BY_DEFAULT.includes(context.event);
-      const detached = detachable ? registrations.filter((one) => one.blocking !== true) : [];
-      const inline = detachable ? registrations.filter((one) => one.blocking === true) : registrations;
-
-      if (detached.length > 0) {
-        hold(key);
-        for (const one of detached) notes.push({ id: one.id, kind: "detached" });
-        void runDetached(detached, context, key);
       }
 
       const state: FoldState = {
@@ -488,39 +585,36 @@ export function createHookBus(): HookBus {
         later: false,
         input: context.input,
       };
-      let ran = detached.length;
-      if (inline.length > 0) {
-        hold(key);
-        try {
-          for (const registration of inline) {
-            ran += 1;
-            let verdict: HookVerdict;
-            try {
-              verdict = await runOne(registration, context, state.input);
-            } catch (error) {
-              // **超时或出错按失败算，不按放行算。** 一个挂掉的钩子把拒绝
-              // 变成允许，是这块最不能有的行为。
-              notes.push({
-                id: registration.id,
-                kind: "failed",
-                why: errorWhy(error),
-              });
-              if (registration.blocking !== false) {
-                state.outcome = stricter(state.outcome, "deny");
-              }
-              continue;
-            }
-
+      hold(key);
+      try {
+        for (const registration of inline) {
+          ran += 1;
+          let verdict: HookVerdict;
+          try {
+            verdict = await runOne(registration, context, state.input);
+          } catch (error) {
+            // **超时或出错按失败算，不按放行算。** 一个挂掉的钩子把拒绝
+            // 变成允许，是这块最不能有的行为。
             notes.push({
               id: registration.id,
-              kind: verdict.kind,
-              ...(verdict.kind === "deny" || verdict.why !== undefined ? { why: verdict.why } : {}),
+              kind: "failed",
+              why: errorWhy(error),
             });
-            applyVerdict(context.event, verdict, state);
+            if (registration.blocking !== false) {
+              state.outcome = stricter(state.outcome, "deny");
+            }
+            continue;
           }
-        } finally {
-          release(key);
+
+          notes.push({
+            id: registration.id,
+            kind: verdict.kind,
+            ...(verdict.kind === "deny" || verdict.why !== undefined ? { why: verdict.why } : {}),
+          });
+          applyVerdict(context.event, verdict, state);
         }
+      } finally {
+        release(key);
       }
 
       return {
@@ -532,6 +626,30 @@ export function createHookBus(): HookBus {
         ran,
         notes,
       };
+    },
+
+    async close(options): Promise<void> {
+      if (!closing.signal.aborted) {
+        closing.abort();
+        // 排着没跑的不再跑；在跑的拿到已掐的 `signal`。
+        for (const lane of lanes.values()) {
+          for (const job of lane.pending.splice(0)) settleJob(job);
+        }
+      }
+      const draining = [...lanes.values()].map((lane) => lane.draining).filter((one) => one !== undefined);
+      if (draining.length === 0) return;
+      const waitMs = Math.min(Math.max(0, options?.waitMs ?? DEFAULT_CLOSE_WAIT_MS), MAX_TIMER_MS);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          Promise.all(draining),
+          new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, waitMs);
+          }),
+        ]);
+      } finally {
+        if (timer !== undefined) clearTimeout(timer);
+      }
     },
   };
 }

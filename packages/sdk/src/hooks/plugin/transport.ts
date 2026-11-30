@@ -59,6 +59,13 @@ function must(text: string, what: string): HookVerdict {
   return verdict;
 }
 
+/** 总线已经关了（后台钩子的 `signal` 已掐）就不再起外部的活：关机之后不该再冒出一个进程或一记请求。 */
+function notCancelled(context: HookContext): void {
+  if (context.signal?.aborted === true) {
+    throw createPrologueError("CANCELLED", "The hook bus closed before this hook started; nothing was run.");
+  }
+}
+
 /** 命令型要 Host 的哪一件事。**只要跑命令这一个方法。** */
 export interface HookCommandPort {
   runCommand(request: {
@@ -104,6 +111,7 @@ export interface CommandHookSpec {
  */
 export function commandHook(port: HookCommandPort, spec: CommandHookSpec): HookHandler {
   return async (context) => {
+    notCancelled(context);
     const receipt = await port.runCommand({
       rootRef: spec.rootRef,
       executable: spec.executable,
@@ -195,6 +203,7 @@ export function httpHook(
     );
   }
   return async (context) => {
+    notCancelled(context);
     const handle = await port.prepareModelNetwork({
       channel: "hook",
       endpoint: target.endpoint,
@@ -240,6 +249,7 @@ export function promptHook(
   spec: { readonly instruction: string; readonly timeoutMs?: number },
 ): HookHandler {
   return async (context) => {
+    notCancelled(context);
     const text = await port({
       prompt: `${spec.instruction}\n\n${toPayload(context)}`,
       timeoutMs: spec.timeoutMs ?? DEFAULT_PROMPT_HOOK_TIMEOUT_MS,

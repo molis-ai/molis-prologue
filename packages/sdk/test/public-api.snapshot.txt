@@ -5265,6 +5265,9 @@ export interface HookBus {
     unregister(id: string): void;
     listeners(event: HookEvent): readonly string[];
     fire(context: HookContext, floor: PolicyDecision): Promise<HookOutcome>;
+    close?(options?: {
+        readonly waitMs?: number;
+    }): Promise<void>;
 }
 
 hooks/core/bus.d.ts :: HookContext
@@ -5273,6 +5276,7 @@ export interface HookContext {
     readonly toolName?: string;
     readonly input?: unknown;
     readonly origin?: EffectOrigin;
+    readonly signal?: AbortSignal;
 }
 
 hooks/core/bus.d.ts :: HookEvent

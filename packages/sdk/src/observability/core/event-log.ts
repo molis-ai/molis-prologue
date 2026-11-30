@@ -231,22 +231,27 @@ export function createEventLog(input: {
     held.backfilling = false;
   };
 
+  /** 落盘那份读回来过没有。没读过的时候 `lastSeq` 还不是真相，游标不能拿它判越界。 */
+  let hydrated = false;
+  const hydrate = async (): Promise<void> => {
+    /*
+     * **落盘那份是真相。** 重启后序号从它接着往下排——内存里那个
+     * 计数器一重启就归零，接着用它会让新事件顶掉旧序号。顺手记下跳点，之后翻页不再从头扫。
+     */
+    await scan(0, (one, at) => {
+      lastSeq = Math.max(lastSeq, one.seq);
+      noteOffset(one.seq, at);
+      return true;
+    });
+    hydrated = true;
+  };
+
   return {
     get lastSeq() {
       return lastSeq;
     },
 
-    async hydrate(): Promise<void> {
-      /*
-       * **落盘那份是真相。** 重启后序号从它接着往下排——内存里那个
-       * 计数器一重启就归零，接着用它会让新事件顶掉旧序号。顺手记下跳点，之后翻页不再从头扫。
-       */
-      await scan(0, (one, at) => {
-        lastSeq = Math.max(lastSeq, one.seq);
-        noteOffset(one.seq, at);
-        return true;
-      });
-    },
+    hydrate,
 
     async append(payload): Promise<number> {
       /*
@@ -280,11 +285,29 @@ export function createEventLog(input: {
 
     subscribe(request): EventSubscription {
       const after = request?.after;
-      if (after !== undefined) assertCursor(after);
-      const upTo = lastSeq;
-      const held: Subscriber = { buffer: [], gaps: [], closed: false, backfilling: after !== undefined && after < upTo };
+      let ready: Promise<void>;
+      let held: Subscriber;
+      if (after !== undefined && !hydrated) {
+        /*
+         * **还没 `hydrate` 就按游标订**：先把落盘那份读回来，再判游标、补历史——这时的 `lastSeq` 还不是真相，拿它判
+         * 越界会把一个好游标当成坏的。读回来之后游标仍在末尾之后，就从那时开始收；读回失败就从现在开始收。
+         */
+        if (!Number.isInteger(after) || after < 0) assertCursor(after);
+        held = { buffer: [], gaps: [], closed: false, backfilling: true };
+        const pending = held;
+        ready = hydrate().then(
+          () => (after < lastSeq ? backfill(pending, after, lastSeq) : undefined),
+          () => undefined,
+        ).finally(() => {
+          pending.backfilling = false;
+        });
+      } else {
+        if (after !== undefined) assertCursor(after);
+        const upTo = lastSeq;
+        held = { buffer: [], gaps: [], closed: false, backfilling: after !== undefined && after < upTo };
+        ready = held.backfilling ? backfill(held, after ?? upTo, upTo) : Promise.resolve();
+      }
       subscribers.add(held);
-      const ready = held.backfilling ? backfill(held, after ?? upTo, upTo) : Promise.resolve();
       return {
         next(): readonly LoggedEvent[] {
           if (held.backfilling) return Object.freeze([]);

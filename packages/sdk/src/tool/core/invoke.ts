@@ -478,18 +478,21 @@ export function createToolInvoker(input: {
    *
    * 它的处置**不改结果**：这一下已经做完了，钩子这时候说「不许」也
    * 收不回来。所以只投递，不看它回什么。
+   *
+   * 带上和门前那一下同一个取法的归属：总线按会话分格排队、截递归，说不出是谁的就全挤进一格。
    */
   const fireAfter = async (
     registration: ToolRegistration,
     args: Readonly<Record<string, unknown>>,
     ok: boolean,
+    origin: EffectOrigin | undefined,
   ): Promise<void> => {
     if (input.hooks === undefined) {
       return;
     }
     await input.hooks
       .fire(
-        { event: "tool-after", toolName: registration.name, input: { ...args, ok } },
+        { event: "tool-after", toolName: registration.name, input: { ...args, ok }, ...(origin === undefined ? {} : { origin }) },
         { outcome: "allow", reason: "rule-allow" },
       )
       // 钩子自己挂了不改这一下的结果——它已经做完了。
@@ -802,7 +805,7 @@ export function createToolInvoker(input: {
       }
       // **成功或失败之后钩子必响。** 只在成功那条路上响，等于让
       // 「记一笔审计」这类钩子在出错时静默丢掉。
-      await fireAfter(registration, args, false);
+      await fireAfter(registration, args, false, originNow());
       throw error;
     } finally {
       deadline.clear();
@@ -811,7 +814,7 @@ export function createToolInvoker(input: {
     if (replayKey !== undefined) {
       replayed.set(replayKey, observed);
     }
-    await fireAfter(registration, args, true);
+    await fireAfter(registration, args, true, originNow());
     return observed;
   };
 
