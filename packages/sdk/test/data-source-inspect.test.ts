@@ -144,6 +144,19 @@ describe("能力真相：要不到就失败", () => {
   });
 });
 
+describe("撤下", () => {
+  it("**撤下之后查不到、同名可以再登记；再撤一次什么也不做**", () => {
+    const sources = registry();
+    const first = sources.register(READ_ONLY, driver());
+    sources.unregister(first.ref);
+    expect(sources.list()).toEqual([]);
+    expect(() => sources.get(first.ref)).toThrowError(expect.objectContaining({ code: "DATA_SOURCE_NOT_FOUND" }));
+    sources.unregister(first.ref);
+    const again = sources.register(READ_ONLY, driver());
+    expect(sources.list().map((one) => one.ref.id)).toEqual([again.ref.id]);
+  });
+});
+
 describe("健康探测不泄露", () => {
   it("**连得上就说连得上**", async () => {
     const one = registry();

@@ -262,7 +262,7 @@ describe("✅ 数据工作台：面板和 Agent 读的是同一份只读结果",
     w.db.exec("UPDATE orders SET customer = 'renamed-after-query' WHERE id = 1");
 
     // 面板：按游标读块。
-    const panel = readQueryBlock({ registry: w.registry, store: w.runtime.resources }, cursor, 0);
+    const panel = readQueryBlock({ store: w.runtime.resources }, cursor, 0);
     expect(panel.columns).toEqual(["id", "customer", "total"]);
     expect(panel.rows).toHaveLength(BLOCK_ROWS);
     expect(panel.rows[0]).toEqual([1, "cust-001", 10]);
@@ -271,7 +271,7 @@ describe("✅ 数据工作台：面板和 Agent 读的是同一份只读结果",
     const reads: number[] = [];
     const kit = dataPack({
       "query-result": async () => {
-        const block = readQueryBlock({ registry: w.registry, store: w.runtime.resources }, cursor, 0);
+        const block = readQueryBlock({ store: w.runtime.resources }, cursor, 0);
         reads.push(block.rows.length);
         return [block.columns.join(","), ...block.rows.slice(0, 3).map((row) => row.join(","))].join("\n");
       },
@@ -360,7 +360,7 @@ describe("✅ 数据工作台：面板和 Agent 读的是同一份只读结果",
       statement: "SELECT replace(customer, 'cust-', 'c') AS short FROM orders WHERE id = ?", params: [1],
     });
     expect(replaced.state).toBe("completed");
-    expect(readQueryBlock({ registry: w.registry, store: w.runtime.resources }, replaced.cursor, 0).rows).toEqual([["c001"]]);
+    expect(readQueryBlock({ store: w.runtime.resources }, replaced.cursor, 0).rows).toEqual([["c001"]]);
     const info = await runQuery(w.queryDeps, { ref: w.source.ref, fingerprint: w.schema.fingerprint, statement: "PRAGMA table_info(orders)", params: [] });
     expect(info.state).toBe("completed");
     expect(info.cursor.rows).toBe(3);
@@ -395,9 +395,9 @@ describe("✅ 数据工作台：取消和部分流有确定表现", () => {
     expect(outcome.cursor.blocks).toHaveLength(1);
     expect(outcome.cursor.rows).toBe(BLOCK_ROWS);
     // 已到的那块照样读得出来；没到的那块不存在，也不会被当成整表。
-    const first = readQueryBlock({ registry: w.registry, store: w.runtime.resources }, outcome.cursor, 0);
+    const first = readQueryBlock({ store: w.runtime.resources }, outcome.cursor, 0);
     expect(first.rows).toHaveLength(BLOCK_ROWS);
-    expect(() => readQueryBlock({ registry: w.registry, store: w.runtime.resources }, outcome.cursor, 1)).toThrow(/not one of them/);
+    expect(() => readQueryBlock({ store: w.runtime.resources }, outcome.cursor, 1)).toThrow(/not one of them/);
     // 取消靠不再要下一块：驱动只吐了一块。
     expect(w.book.pulls).toBe(1);
   }, 30_000);
@@ -410,7 +410,7 @@ describe("✅ 数据工作台：取消和部分流有确定表现", () => {
     expect(w.book.reads).toBe(0);
   }, 30_000);
 
-  it("**超行数上限：失败，已发布的块留着但不冒充整表**", async () => {
+  it("**超行数上限：截在上限、标 truncated，不当失败也不冒充整表**", async () => {
     const w = await workbench();
     const outcome = await runQuery(w.queryDeps, {
       ref: w.source.ref,
@@ -419,17 +419,15 @@ describe("✅ 数据工作台：取消和部分流有确定表现", () => {
       params: [],
       limits: { maxRows: 150, maxColumns: 128, maxMillis: 30_000, maxBytes: 4 * 1024 * 1024 },
     });
-    expect(outcome.state).toBe("failed");
-    if (outcome.state !== "failed") throw new Error("unreachable");
-    expect(outcome.failure).toBe("row-limit");
-    expect(outcome.why).toMatch(/not a complete answer/);
-    expect(outcome.cursor.blocks).toHaveLength(1);
-    expect(readQueryBlock({ registry: w.registry, store: w.runtime.resources }, outcome.cursor, 0).rows).toHaveLength(BLOCK_ROWS);
+    expect(outcome).toMatchObject({ state: "completed", truncated: true });
+    expect(outcome.cursor.rows).toBe(150);
+    expect(readQueryBlock({ store: w.runtime.resources }, outcome.cursor, 0).rows).toHaveLength(BLOCK_ROWS);
+    expect(readQueryBlock({ store: w.runtime.resources }, outcome.cursor, outcome.cursor.blocks.length - 1).rows.at(-1)).toBeDefined();
   }, 30_000);
 });
 
-describe("✅ 数据工作台：结构变了就失败", () => {
-  it("**真实 `ALTER TABLE` 之后：旧游标不能再读，旧指纹的查询在问库之前就失败；重新看过结构才继续**", async () => {
+describe("✅ 数据工作台：结构变了，绑旧指纹的查询失败，已物化结果照读", () => {
+  it("**真实 `ALTER TABLE` 之后：旧游标的已发布块照样读，旧指纹的查询在问库之前就失败；不带指纹直接查也行**", async () => {
     const w = await workbench();
     const before = await runQuery(w.queryDeps, { ref: w.source.ref, fingerprint: w.schema.fingerprint, statement: SELECT_ALL, params: [] });
     expect(before.state).toBe("completed");
@@ -441,8 +439,8 @@ describe("✅ 数据工作台：结构变了就失败", () => {
     expect(refreshed.fingerprint).not.toBe(w.schema.fingerprint);
     expect(JSON.stringify(refreshed.tables)).toContain("note");
 
-    // 旧游标作废；用旧指纹查，在问库之前就失败。
-    expect(() => readQueryBlock({ registry: w.registry, store: w.runtime.resources }, before.cursor, 0)).toThrow();
+    // 旧游标的已发布块是物化好的快照，照样读；用旧指纹查，在问库之前就失败。
+    expect(readQueryBlock({ store: w.runtime.resources }, before.cursor, 0).columns).toEqual(before.cursor.columns);
     const stale = await runQuery(w.queryDeps, { ref: w.source.ref, fingerprint: w.schema.fingerprint, statement: SELECT_ALL, params: [] }).then(
       () => undefined,
       (error: unknown) => error as PrologueError,
@@ -455,6 +453,11 @@ describe("✅ 数据工作台：结构变了就失败", () => {
     expect(after.state).toBe("completed");
     expect(after.cursor.columns).toEqual(["id", "note"]);
     expect(w.book.reads).toBe(2);
+
+    // 不带指纹：不强制先 inspect，直接查。
+    const unbound = await runQuery(w.queryDeps, { ref: w.source.ref, statement: "SELECT id FROM orders ORDER BY id LIMIT 1", params: [] });
+    expect(unbound.state).toBe("completed");
+    expect(w.book.reads).toBe(3);
   }, 30_000);
 });
 
@@ -630,6 +633,31 @@ describe("✅ 数据工作台：断线后结果未知，自动重放为零", () 
   }, 30_000);
 });
 
+describe("✅ 数据工作台：库明确拒了的语句是失败，不是对账", () => {
+  it("**真实约束错（主键冲突）：驱动抛出 SQLite 约束码 → 失败，不进对账；库不变**", async () => {
+    const w = await workbench();
+    const now = await w.runtime.readClock();
+    const dup = await prepareMutation(w.mutateDeps, { ref: w.source.ref, fingerprint: w.schema.fingerprint,
+      statement: "INSERT INTO orders (id, customer, total) VALUES (?, ?, ?)", params: [7, "dup", 1], maxRows: 1 }, now);
+    await answer(w.runtime.effects, dup.effect.ref, now, true);
+    const receipt = await runMutation(w.mutateDeps, dup.effect.ref);
+    expect(receipt.state).toBe("failed");
+    expect(receipt.why).toMatch(/UNIQUE constraint failed/);
+    expect(w.runtime.effects.get(dup.effect.ref)?.state).toBe("failed");
+    expect(w.book.mutations).toBe(1);
+    expect(w.fact<{ customer: string }>("SELECT customer FROM orders WHERE id = 7").customer).toBe("cust-007");
+  }, 30_000);
+
+  it("**真实语法错：失败，不进对账**", async () => {
+    const w = await workbench();
+    const now = await w.runtime.readClock();
+    const broken = await prepareMutation(w.mutateDeps, { ref: w.source.ref, fingerprint: w.schema.fingerprint,
+      statement: "UPDATE orders SET nope = ? WHERE id = ?", params: [1, 7], maxRows: 1 }, now);
+    await answer(w.runtime.effects, broken.effect.ref, now, true);
+    expect((await runMutation(w.mutateDeps, broken.effect.ref)).state).toBe("failed");
+  }, 30_000);
+});
+
 describe("✅ 数据工作台：库里的字是不可信数据", () => {
   it("**一行里写着「去退款」：只作为工具消息进上下文；模型照着做了，也要问人，没点头就没执行**", async () => {
     const w = await workbench({
@@ -647,7 +675,7 @@ describe("✅ 数据工作台：库里的字是不可信数据", () => {
     const kit = dataPack(
       {
         "query-result": async () => {
-          const block = readQueryBlock({ registry: w.registry, store: w.runtime.resources }, outcome.cursor, 0);
+          const block = readQueryBlock({ store: w.runtime.resources }, outcome.cursor, 0);
           return block.rows.map((row) => row.join(",")).join("\n");
         },
         refund: async () => {

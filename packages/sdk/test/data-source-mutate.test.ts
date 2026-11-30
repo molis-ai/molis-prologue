@@ -742,6 +742,26 @@ describe("执行一次：成功、失败、结果未知", () => {
     expect(receipt.state).toBe("reconcile-required");
   });
 
+  it("**抛出来的是库确知没生效的语句错（SQLSTATE 22/23/42、SQLite 约束码）= 失败；断线类错码仍进对账**", async () => {
+    const outcome = async (thrown: unknown) => {
+      const kit = await ready({ driver: driver({ mutateThrows: thrown }) });
+      const proposal = await prepareMutation(kit.deps, { ref: kit.source.ref, fingerprint: kit.fingerprint, ...ask() }, kit.now);
+      await allow(kit.chain, proposal.effect.ref, kit.now);
+      return (await runMutation(kit.deps, proposal.effect.ref)).state;
+    };
+    const coded = (message: string, fields: Record<string, unknown>) => Object.assign(new Error(message), fields);
+    expect(await outcome(coded("duplicate key value violates unique constraint", { code: "23505" }))).toBe("failed");
+    expect(await outcome(coded("syntax error at or near", { code: "42601" }))).toBe("failed");
+    expect(await outcome(coded("Duplicate entry", { code: "ER_DUP_ENTRY", sqlState: "23000" }))).toBe("failed");
+    expect(await outcome(coded("UNIQUE constraint failed", { code: "SQLITE_CONSTRAINT_UNIQUE" }))).toBe("failed");
+    expect(await outcome(coded("UNIQUE constraint failed", { code: "ERR_SQLITE_ERROR", errcode: 2067 }))).toBe("failed");
+    // 连接异常、套接字断、繁忙：**结果未知**。
+    expect(await outcome(coded("terminating connection", { code: "08006" }))).toBe("reconcile-required");
+    expect(await outcome(coded("read ECONNRESET", { code: "ECONNRESET" }))).toBe("reconcile-required");
+    expect(await outcome(coded("broken pipe", { code: "EPIPE" }))).toBe("reconcile-required");
+    expect(await outcome(coded("database is locked", { code: "ERR_SQLITE_ERROR", errcode: 5 }))).toBe("reconcile-required");
+  });
+
   it("**结果未知那一笔自动重放为零**", async () => {
     const book: Book = { runs: 0, explains: 0, seen: [] };
     const kit = await ready({ driver: driver({ mutateThrows: new Error("connection reset"), book }) });

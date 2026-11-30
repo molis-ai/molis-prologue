@@ -453,10 +453,10 @@ describe("参数化：出库之前就判", () => {
   });
 });
 
-describe("上限：超了在继续拉之前就失败", () => {
+describe("上限：行和字节到顶就截断，列和时间超了失败", () => {
   const tight = (over: Partial<QueryLimits>): QueryLimits => ({ ...DEFAULT_QUERY_LIMITS, ...over });
 
-  it("**行超限 → 失败,不把超的那部分当整表成功**", async () => {
+  it("**行超限 → 截在上限、标 truncated,不当失败也不冒充整表**", async () => {
     const spy: Spy = { reads: 0, pulls: 0, seen: [] };
     const kit = await ready({ driver: driver({ blocks: blocksOf(4, 3, ["id", "total"]), spy }) });
     const out = await runQuery(kit.deps, {
@@ -464,12 +464,12 @@ describe("上限：超了在继续拉之前就失败", () => {
       fingerprint: kit.schema.fingerprint,
       ...ask({ limits: tight({ maxRows: 7 }) }),
     });
-    expect(out.state).toBe("failed");
-    expect(out.state === "failed" ? out.failure : undefined).toBe("row-limit");
-    // 前两块发布了（六行），第三块会把总数推到九——**它不发布**。
-    expect(out.cursor.rows).toBe(6);
-    expect(out.cursor.blocks).toHaveLength(2);
-    // 判超限的那一块拉过了，**第四块没有**。
+    expect(out).toMatchObject({ state: "completed", truncated: true });
+    // 前两块整块发布（六行），第三块只发布塞得下的那一行。
+    expect(out.cursor.rows).toBe(7);
+    expect(out.cursor.blocks).toHaveLength(3);
+    expect(readQueryBlock(kit, out.cursor, 2).rows).toEqual([[6, "x"]]);
+    // 截断那一块拉过了，**第四块没有**。
     expect(spy.pulls).toBe(3);
   });
 
@@ -486,7 +486,7 @@ describe("上限：超了在继续拉之前就失败", () => {
     expect(out.cursor.blocks).toHaveLength(0);
   });
 
-  it("**字节超限 → 失败,已发布的块留着**", async () => {
+  it("**字节超限 → 截到塞得下的行、标 truncated,已发布的块留着**", async () => {
     const kit = await ready({ driver: driver({ blocks: blocksOf(3, 2, ["id", "total"]) }) });
     const one = await runQuery(kit.deps, {
       ref: kit.source.ref,
@@ -502,10 +502,12 @@ describe("上限：超了在继续拉之前就失败", () => {
       fingerprint: kit2.schema.fingerprint,
       ...ask({ limits: tight({ maxBytes: 60 }) }),
     });
-    expect(out.state).toBe("failed");
-    expect(out.state === "failed" ? out.failure : undefined).toBe("byte-limit");
-    expect(out.cursor.blocks.length).toBeGreaterThan(0);
-    expect(out.cursor.blocks.length).toBeLessThan(3);
+    expect(out).toMatchObject({ state: "completed", truncated: true });
+    expect(out.cursor.rows).toBeGreaterThan(0);
+    expect(out.cursor.rows).toBeLessThan(6);
+    // 截出来的那几块加起来不超字节上限。
+    const published = out.cursor.blocks.map((_ref, at) => JSON.stringify(readQueryBlock(kit2, out.cursor, at)).length);
+    expect(published.reduce((sum, one) => sum + one, 0)).toBeLessThanOrEqual(60);
   });
 
   it("**超时 → 在向驱动要下一块之前失败**", async () => {
@@ -535,6 +537,7 @@ describe("上限：超了在继续拉之前就失败", () => {
       ...ask({ limits: tight({ maxRows: 6 }) }),
     });
     expect(out.state).toBe("completed");
+    expect(out.state === "completed" ? out.truncated : "?").toBeUndefined();
     expect(out.cursor.rows).toBe(6);
   });
 
@@ -681,8 +684,20 @@ describe("结果落进资源：界面只拿引用和游标", () => {
   });
 });
 
-describe("结构漂移：旧游标失效", () => {
-  it("**没看过结构就查 → 失败**", async () => {
+describe("结构：不强制先看，绑了指纹才核；已物化的游标不作废", () => {
+  it("**没看过结构也能直接查**——不带指纹就不核结构", async () => {
+    const spy: Spy = { reads: 0, pulls: 0, seen: [] };
+    const kit = bench();
+    const source = kit.registry.register(
+      { id: "shop", driver: "notes-sqlite", dialect: "sqlite", wants: { read: true, write: false } },
+      driver({ spy }),
+    );
+    const out = await runQuery(kit.deps, { ref: source.ref, ...ask() });
+    expect(out.state).toBe("completed");
+    expect(spy.reads).toBe(1);
+  });
+
+  it("**带了指纹而没看过结构 → 失败**", async () => {
     const kit = bench();
     const source = kit.registry.register(
       { id: "shop", driver: "notes-sqlite", dialect: "sqlite", wants: { read: true, write: false } },
@@ -704,7 +719,7 @@ describe("结构漂移：旧游标失效", () => {
     expect(spy.reads).toBe(0);
   });
 
-  it("**结构变了,旧游标读不了已发布的块**", async () => {
+  it("**结构变了,已发布的块照样读得出来**——那是物化好的快照", async () => {
     let tables: readonly TableShape[] = TABLES;
     const kit = bench();
     const source = kit.registry.register(
@@ -718,7 +733,7 @@ describe("结构漂移：旧游标失效", () => {
     // 有人加了一列。
     tables = [{ name: "orders", columns: [...TABLES[0]!.columns, { name: "note", type: "TEXT", nullable: true }] }];
     await kit.registry.inspect({ ref: source.ref });
-    expect(fail(() => readQueryBlock(kit, out.cursor, 0)).code).toBe("DATA_SOURCE_SCHEMA_DRIFTED");
+    expect(readQueryBlock(kit, out.cursor, 0).columns).toEqual(["id", "total"]);
   });
 });
 

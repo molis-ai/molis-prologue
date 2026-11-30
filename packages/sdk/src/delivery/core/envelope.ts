@@ -142,6 +142,8 @@ export interface EnvelopeRowStore {
     readonly value: StoredEnvelope;
   }): Promise<unknown>;
   list(scope: { readonly kind: "global" }): Promise<readonly { readonly value: StoredEnvelope }[]>;
+  /** Drop a row for good: used when an ended envelope is evicted. Not given, evicted rows stay on disk and are dropped again on the next hydrate. */
+  purge?(scope: { readonly kind: "global" }, id: string, version: number): Promise<void>;
 }
 
 export interface StoredEnvelope {
@@ -164,6 +166,7 @@ export interface StoredEnvelope {
 
 export interface DeliveryLimits {
   readonly maxBodyChars: number;
+  /** 防循环：一封信最多转几手。**放宽可以，但别关掉**——两个 Session 来回弹就靠它停。 */
   readonly maxHops: number;
   /** 一个 Session 一次最多寄给几个人。 */
   readonly maxFanOut: number;
@@ -176,15 +179,25 @@ export interface DeliveryLimits {
   readonly notify: "off" | "failures" | "always";
   /** A body for people (a delegated task) may be longer than one between agents. */
   readonly maxPeopleBodyChars?: number;
+  /**
+   * How many ended envelopes (completed, rejected, expired, cancelled) are kept; past it the ones that ended earliest
+   * are dropped, from memory and from the store. Open envelopes are never dropped.
+   */
+  readonly maxEndedEnvelopes?: number;
 }
 
+const DEFAULT_PEOPLE_BODY_CHARS = 64_000;
+const DEFAULT_ENDED_ENVELOPES = 1000;
+
 export const DEFAULT_DELIVERY_LIMITS: DeliveryLimits = {
-  maxBodyChars: 4000,
-  maxHops: 4,
-  maxFanOut: 8,
-  defaultTtlMs: 30 * 60 * 1000,
+  maxBodyChars: 16_000,
+  maxHops: 8,
+  maxFanOut: 32,
+  defaultTtlMs: 24 * 60 * 60 * 1000,
   // **默认关**：不问就不发，这一册最要紧的一条。
   notify: "off",
+  maxPeopleBodyChars: DEFAULT_PEOPLE_BODY_CHARS,
+  maxEndedEnvelopes: DEFAULT_ENDED_ENVELOPES,
 };
 
 /**
@@ -201,10 +214,11 @@ export interface DeliveryBox {
   receiveInjection(input: Omit<EnvelopeInput, "kind">, nowMs: number): Envelope;
   /** 标记送到。**送达不是接受。** */
   markDelivered(ref: ExactRef<"envelope">, nowMs: number, detail?: EnvelopeDetail): Envelope;
-  /** 对方接受或拒绝。**接受不是完成。** */
+  /** 对方接受或拒绝（排队中或已送达都可以直接答）。**接受不是完成。** */
   respond(ref: ExactRef<"envelope">, accepted: boolean, nowMs: number, detail?: EnvelopeDetail): Envelope;
-  /** 事情真的做完了。 */
+  /** 事情真的做完了。排队中、已送达、已接受都可以直接完成；已终态的不行。 */
   complete(ref: ExactRef<"envelope">, nowMs: number, detail?: EnvelopeDetail): Envelope;
+  /** 取消。**幂等**：已终态的原样返回，不记、不改。 */
   cancel(ref: ExactRef<"envelope">, detail?: EnvelopeDetail, nowMs?: number): Envelope;
   /**
    * Note something on an envelope's history without moving it (work started on it, say). After it ended, the entry is
@@ -272,8 +286,12 @@ function checkAttachments(attachments: readonly EnvelopeAttachment[]): readonly 
   }));
 }
 
+function peopleBodyLimit(limits: DeliveryLimits): number {
+  return Math.max(limits.maxBodyChars, limits.maxPeopleBodyChars ?? DEFAULT_PEOPLE_BODY_CHARS);
+}
+
 function admitSummaries(attachments: readonly EnvelopeAttachment[], limits: DeliveryLimits, audience?: "people" | "agents"): void {
-  const people = audience === "people", max = people ? Math.max(limits.maxBodyChars, limits.maxPeopleBodyChars ?? 20_000) : limits.maxBodyChars;
+  const max = audience === "people" ? peopleBodyLimit(limits) : limits.maxBodyChars;
   let chars = 0;
   for (const one of attachments) {
     chars += one.summary?.length ?? 0;
@@ -329,10 +347,33 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
       try { listener(event); } catch { /* a listener's failure is its own */ }
     }
   };
+  /**
+   * Ended envelopes are kept up to a bound; past it the ones that ended earliest go, from memory and the store. The one
+   * that just ended is the latest, so it is never the one dropped while someone is still reacting to it.
+   */
+  const evictEnded = (): void => {
+    const cap = Math.max(1, limits.maxEndedEnvelopes ?? DEFAULT_ENDED_ENVELOPES);
+    const ended = [...held.values()].filter((entry) => TERMINAL.includes(entry.state));
+    if (ended.length <= cap) return;
+    const endedAt = (entry: Held): number => entry.history.at(-1)?.atMs ?? entry.sentAtMs;
+    for (const entry of ended.sort((a, b) => endedAt(a) - endedAt(b)).slice(0, ended.length - cap)) {
+      held.delete(entry.ref.id);
+      if (byKey.get(entry.input.idempotencyKey) === entry.ref.id) byKey.delete(entry.input.idempotencyKey);
+      const store = input.store;
+      if (store?.purge !== undefined) {
+        const id = entry.ref.id;
+        writes = writes.then(() => store.purge?.(scope, id, 1)).then(
+          () => undefined,
+          (error: unknown) => { failed ??= error; },
+        );
+      }
+    }
+  };
   /** Keep and tell of a state change. */
   const moved = (entry: Held, envelope: Envelope): Envelope => {
     keep(entry);
     announce({ type: "state", envelope });
+    if (TERMINAL.includes(entry.state)) evictEnded();
     return envelope;
   };
 
@@ -416,7 +457,7 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
       });
       // 三、体积与跳数。
       const forPeople = request.audience === "people";
-      const maxBody = forPeople ? Math.max(limits.maxBodyChars, limits.maxPeopleBodyChars ?? 20_000) : limits.maxBodyChars;
+      const maxBody = forPeople ? peopleBodyLimit(limits) : limits.maxBodyChars;
       if (request.body.length > maxBody) {
         throw createPrologueError(
           "DELIVERY_LIMIT_EXCEEDED",
@@ -490,7 +531,8 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
     respond(ref, accepted, nowMs, detail): Envelope {
       const entry = entryOf(ref);
       const current = view(entry, nowMs);
-      if (current.state !== "delivered") {
+      // A recipient may answer straight from the queue: being told it arrived is not a step it has to wait for.
+      if (current.state !== "queued" && current.state !== "delivered") {
         throw createPrologueError(
           "DELIVERY_CONFLICT",
           `That envelope is ${current.state}; the recipient cannot answer it now.`,
@@ -504,10 +546,11 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
     complete(ref, nowMs, detail): Envelope {
       const entry = entryOf(ref);
       const current = view(entry, nowMs);
-      if (current.state !== "accepted") {
+      // Work can be done before anyone marked it delivered or accepted; only an ended envelope cannot complete.
+      if (TERMINAL.includes(current.state)) {
         throw createPrologueError(
           "DELIVERY_CONFLICT",
-          `That envelope is ${current.state}; only an accepted envelope can complete.`,
+          `That envelope is already ${current.state}; it cannot complete.`,
         );
       }
       note(entry, detail?.event ?? "completed", nowMs, detail, undefined, "completed");
@@ -516,12 +559,8 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
 
     cancel(ref, detail, nowMs): Envelope {
       const entry = entryOf(ref);
-      if (TERMINAL.includes(entry.state)) {
-        throw createPrologueError(
-          "DELIVERY_CONFLICT",
-          `That envelope is already ${entry.state}; cancelling would not undo it.`,
-        );
-      }
+      // Idempotent: an envelope that already ended is given back as it is, nothing noted and nothing undone.
+      if (TERMINAL.includes(entry.state)) return view(entry);
       note(entry, detail?.event ?? "cancelled", nowMs ?? entry.history.at(-1)?.atMs ?? entry.sentAtMs, detail, undefined, "cancelled");
       return moved(entry, view(entry));
     },
@@ -574,6 +613,7 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
         held.set(value.id, restoredEnvelope(value));
         byKey.set(value.input.idempotencyKey, value.id);
       }
+      evictEnded();
     },
 
     async flush(): Promise<void> {

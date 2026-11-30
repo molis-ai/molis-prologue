@@ -192,6 +192,32 @@ describe("信封落盘（跨会话请求与等待）", () => {
       attachments: [{ kind: "result", id: "new", summary: "x".repeat(100) }] }, 6)).toThrowError(expect.objectContaining({ code: "DELIVERY_LIMIT_EXCEEDED" }));
   });
 
+  it("终态信封有界：超过上限先丢最早结束的那几封，内存和盘上一起丢；开着的信不丢", async () => {
+    const rows = new Map<string, unknown>();
+    const purged: string[] = [];
+    const store: EnvelopeRowStore = {
+      put: async (row) => { rows.set(row.id, row.value); },
+      list: async () => [...rows.values()].map((value) => ({ value: value as StoredEnvelope })),
+      purge: async (_scope, id) => { purged.push(id); rows.delete(id); },
+    };
+    const a = mintRef("session", "a"), b = mintRef("session", "b");
+    let n = 0;
+    const limits = { ...DEFAULT_DELIVERY_LIMITS, maxEndedEnvelopes: 2 };
+    const box = createDeliveryBox({ newId: () => `t${String(++n)}`, canReceive: () => true, store, limits });
+    const open = box.send({ from: a, to: b, kind: "request", body: "还开着", idempotencyKey: "open" }, 1);
+    const ended = [1, 2, 3].map((at) => box.send({ from: a, to: b, kind: "notice", body: `第${String(at)}封`, idempotencyKey: `k${String(at)}` }, 10 + at));
+    ended.forEach((one, at) => box.complete(one.ref, 20 + at));
+    await box.flush();
+    // 最早结束的那封走了；开着的、后结束的两封还在。
+    expect(() => box.get(ended[0]!.ref)).toThrowError(expect.objectContaining({ code: "DELIVERY_NOT_FOUND" }));
+    expect([box.get(open.ref).state, box.get(ended[1]!.ref).state, box.get(ended[2]!.ref).state]).toEqual(["queued", "completed", "completed"]);
+    expect(purged).toEqual([ended[0]!.ref.id]);
+    // 重开读回的就是剩下那几封。
+    const again = createDeliveryBox({ newId: () => `u${String(++n)}`, canReceive: () => true, store, limits });
+    await again.hydrate();
+    expect(again.list().map((one) => one.ref.id).sort()).toEqual([open.ref.id, ended[1]!.ref.id, ended[2]!.ref.id].sort());
+  });
+
   it("写盘失败在 flush 时说出来", async () => {
     const box = createDeliveryBox({ newId: () => "x", canReceive: () => true, store: {
       put: async () => { throw new Error("disk full"); }, list: async () => [] } as never });

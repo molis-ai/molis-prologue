@@ -19,7 +19,10 @@ import { assertParameterised, assertReadOnlyStatement } from "./statement.js";
  * 还是好的。
  */
 
-/** 一次查询的上限。**行、列、时间、字节都有界。** */
+/**
+ * 一次查询的上限。**行、列、时间、字节都有界。**
+ * 行和字节到顶是截断（`truncated: true`），不是失败；列和时间到顶是失败。
+ */
 export interface QueryLimits {
   readonly maxRows: number;
   readonly maxColumns: number;
@@ -37,15 +40,13 @@ export const DEFAULT_QUERY_LIMITS: QueryLimits = {
 /**
  * 一条游标。**是数据，不是活句柄。**
  *
- * 里面没有连接、没有驱动迭代器，只有「哪次查询、绑哪份结构、已发布
- * 的块在哪」。重启之后它照样能用——照样能读的是**已发布的那几块**，
- * 不是接着往下拉。
+ * 里面没有连接、没有驱动迭代器，只有「哪次查询、已发布的块在哪」。
+ * 已发布的块是物化好的快照：重启之后、库结构变了之后照样读得出来——
+ * 读的是**已发布的那几块**，不是接着往下拉。
  */
 export interface QueryCursor {
   readonly queryId: string;
   readonly sourceRef: ExactRef<"data-source">;
-  /** 绑这次的结构指纹。**结构变了这条游标就死了。** */
-  readonly fingerprint: string;
   /** 整个结果的列名。 */
   readonly columns: readonly string[];
   /** 已发布的块，按到达顺序。**一块一份资源引用。** */
@@ -58,16 +59,17 @@ export interface QueryCursor {
  * 没跑完是因为什么。**分档不分字符串**——上层要按它决定「还能不能
  * 再来一次」，而按报错文本分档的代码活不过下一次改文案。
  */
-export type QueryFailure = "row-limit" | "column-limit" | "byte-limit" | "time-limit" | "driver";
+export type QueryFailure = "column-limit" | "time-limit" | "driver";
 
 /**
  * 一次查询的终态。
  *
  * 三个状态都带游标：**取消和失败都不代表已经到的块读不出来**。
- * 但也只有 `completed` 是成功——半份结果不许冒充整表。
+ * `completed` 带 `truncated: true` 时说的是「行或字节到了上限，后面还有，
+ * 只给到这儿」——是一份说清了的部分结果，不冒充整表。
  */
 export type QueryOutcome =
-  | { readonly state: "completed"; readonly cursor: QueryCursor }
+  | { readonly state: "completed"; readonly cursor: QueryCursor; readonly truncated?: true }
   | { readonly state: "cancelled"; readonly cursor: QueryCursor }
   | {
       readonly state: "failed";
@@ -87,12 +89,10 @@ export interface QueryDeps {
 export interface QueryRequest {
   readonly ref: ExactRef<"data-source">;
   /**
-   * 这次查询绑哪份结构。
-   *
-   * **要先看过结构才能查**：拿不出指纹就说明没看过，而没看过就没有
-   * 「结构变了」这个判断的基准。
+   * 可选：这次查询绑哪份结构。给了就先核它还是当前那一份（对不上不问驱动）；
+   * 不给就直接查——**不强制先 `inspect`**。
    */
-  readonly fingerprint: string;
+  readonly fingerprint?: string;
   /** 带占位符的语句。**这一侧从头到尾不往里填东西。** */
   readonly statement: string;
   readonly params: readonly QueryValue[];
@@ -154,13 +154,25 @@ export function readResultBlock(store: ResourceStore, ref: ExactRef<"resource">)
   return { columns: body.columns, rows: body.rows };
 }
 
+/** 这一块里最多前几行塞得进剩下的字节。 */
+function fitBytes(columns: readonly string[], rows: readonly (readonly QueryValue[])[], room: number): number {
+  let low = 0;
+  let high = rows.length;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (encodeBlock({ columns, rows: rows.slice(0, mid), done: false }).byteLength <= room) low = mid;
+    else high = mid - 1;
+  }
+  return low;
+}
+
 /**
  * 跑一次有界的参数化只读查询。
  *
- * 先核能力、再核语句、再核结构，**这三关一关没过就一次都不问驱动**
+ * 先核能力、再核语句（给了指纹再核结构），**一关没过就一次都不问驱动**
  * ——分册那句「查询次数为零」说的就是它。过了之后每收一块就当场落进
- * Resource：取消或超限时，**已经落下去的块照样读得出来，但这一趟不叫
- * 成功**。
+ * Resource：行或字节到顶就截在那儿、标 `truncated`；取消或列、时间超限时，
+ * **已经落下去的块照样读得出来，但这一趟不叫成功**。
  */
 export async function runQuery(deps: QueryDeps, request: QueryRequest): Promise<QueryOutcome> {
   const source = deps.registry.get(request.ref);
@@ -179,8 +191,8 @@ export async function runQuery(deps: QueryDeps, request: QueryRequest): Promise<
   }
   const skeleton = assertParameterised({ statement: request.statement, params: request.params, dialect: source.dialect });
   assertReadOnlyStatement(skeleton);
-  // 结构对不上就没必要跑：按一份过期的形状取出来的列，装到面板上是错位的。
-  deps.registry.assertFresh(request.ref, request.fingerprint);
+  // 调用方绑了结构就先核：按一份过期的形状取出来的列，装到面板上是错位的。
+  if (request.fingerprint !== undefined) deps.registry.assertFresh(request.ref, request.fingerprint);
 
   const limits = request.limits ?? DEFAULT_QUERY_LIMITS;
   const queryId = deps.newId();
@@ -191,7 +203,6 @@ export async function runQuery(deps: QueryDeps, request: QueryRequest): Promise<
   const cursorOf = (): QueryCursor => ({
     queryId,
     sourceRef: request.ref,
-    fingerprint: request.fingerprint,
     columns: Object.freeze([...columns]),
     blocks: Object.freeze([...blocks]),
     rows,
@@ -241,34 +252,29 @@ export async function runQuery(deps: QueryDeps, request: QueryRequest): Promise<
         };
         break;
       }
-      if (rows + block.rows.length > limits.maxRows) {
-        settled = {
-          state: "failed",
-          cursor: cursorOf(),
-          failure: "row-limit",
-          why: `That result passed the ${String(limits.maxRows)}-row ceiling; the rows already published are not a complete answer.`,
-        };
-        break;
-      }
-      const encoded = encodeBlock(block);
+      // 行和字节到顶：**截在那儿**，塞得下的那几行照样发布，然后停——不再向驱动要下一块。
+      let take = block.rows.slice(0, Math.max(0, limits.maxRows - rows));
+      let encoded = encodeBlock({ ...block, rows: take });
       if (bytes + encoded.byteLength > limits.maxBytes) {
-        settled = {
-          state: "failed",
-          cursor: cursorOf(),
-          failure: "byte-limit",
-          why: `That result passed the ${String(limits.maxBytes)}-byte ceiling; the blocks already published are not a complete answer.`,
-        };
+        take = take.slice(0, fitBytes(block.columns, take, limits.maxBytes - bytes));
+        encoded = encodeBlock({ ...block, rows: take });
+      }
+      const truncated = take.length < block.rows.length;
+      if (take.length > 0) {
+        const stage = deps.store.stage({
+          mediaKind: "json",
+          byteLength: encoded.byteLength,
+          label: `query ${queryId} block ${String(blocks.length)}`,
+        });
+        stage.write(encoded);
+        blocks.push(stage.publish().ref);
+        rows += take.length;
+        bytes += encoded.byteLength;
+      }
+      if (truncated) {
+        settled = { state: "completed", cursor: cursorOf(), truncated: true };
         break;
       }
-      const stage = deps.store.stage({
-        mediaKind: "json",
-        byteLength: encoded.byteLength,
-        label: `query ${queryId} block ${String(blocks.length)}`,
-      });
-      stage.write(encoded);
-      blocks.push(stage.publish().ref);
-      rows += block.rows.length;
-      bytes += encoded.byteLength;
       if (block.done) {
         break;
       }
@@ -307,16 +313,14 @@ export async function runQuery(deps: QueryDeps, request: QueryRequest): Promise<
 /**
  * 按游标读回已发布的一块。
  *
- * **这是游标唯一能用的地方**，也就是「结构变了旧游标失效」唯一落得
- * 到实处的地方：绕开它直接按资源引用去读，读到的是一份没人核对过
- * 结构的旧结果。
+ * 已发布的块是物化好的快照，**不因库里结构后来变了而作废**——读的是
+ * 当时那份结果，列名就是游标上那一份。
  */
 export function readQueryBlock(
-  deps: { readonly registry: DataSourceRegistry; readonly store: ResourceStore },
+  deps: { readonly store: ResourceStore },
   cursor: QueryCursor,
   at: number,
 ): QueryBlockView {
-  deps.registry.assertFresh(cursor.sourceRef, cursor.fingerprint);
   const ref = cursor.blocks[at];
   if (ref === undefined) {
     throw createPrologueError(

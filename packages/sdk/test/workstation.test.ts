@@ -10,6 +10,7 @@ import {
   createSourceRegistry,
   createTaskBoardStore,
   DEFAULT_BOARD_LIMITS,
+  DEFAULT_DELIVERY_LIMITS,
   defaultExecutor,
   type PrologueError,
 } from "../src/index.js";
@@ -329,13 +330,27 @@ describe("投递", () => {
     expect(envelope.state).toBe("completed");
   });
 
-  it("状态机不许跳级", async () => {
+  it("排队中可以直接答或直接完成；终态之后不再动", async () => {
     const delivery = box();
-    const envelope = delivery.send({ to, from, kind: "notice", body: "hi", idempotencyKey: "k1" }, 0);
-    // 还没送到就想接受。
-    expect(sync(() => delivery.respond(envelope.ref, true, 1)).code).toBe("DELIVERY_CONFLICT");
-    // 还没接受就想完成。
-    expect(sync(() => delivery.complete(envelope.ref, 1)).code).toBe("DELIVERY_CONFLICT");
+    const answered = delivery.send({ to, from, kind: "request", body: "hi", idempotencyKey: "k1" }, 0);
+    expect(delivery.respond(answered.ref, true, 1).state).toBe("accepted");
+    const done = delivery.send({ to, from, kind: "notice", body: "hi", idempotencyKey: "k2" }, 0);
+    expect(delivery.complete(done.ref, 1).state).toBe("completed");
+    const delivered = delivery.markDelivered(delivery.send({ to, from, kind: "notice", body: "x", idempotencyKey: "k3" }, 0).ref, 1);
+    expect(delivery.complete(delivered.ref, 2).state).toBe("completed");
+    // 终态之后答复和完成都不再改它。
+    expect(sync(() => delivery.respond(done.ref, true, 2)).code).toBe("DELIVERY_CONFLICT");
+    expect(sync(() => delivery.complete(done.ref, 2)).code).toBe("DELIVERY_CONFLICT");
+  });
+
+  it("取消幂等：再取消一次原样返回，已完成的信取消也不改", async () => {
+    const delivery = box();
+    const envelope = delivery.send({ to, from, kind: "request", body: "go", idempotencyKey: "k1" }, 0);
+    const once = delivery.cancel(envelope.ref, undefined, 1);
+    expect(delivery.cancel(envelope.ref, { note: "again" }, 2)).toEqual(once);
+    const done = delivery.send({ to, from, kind: "notice", body: "x", idempotencyKey: "k2" }, 0);
+    delivery.complete(done.ref, 1);
+    expect(delivery.cancel(done.ref, undefined, 2).state).toBe("completed");
   });
 
   it("收件人不存在时发出前拒绝，不入队再退", async () => {
@@ -401,9 +416,10 @@ describe("投递", () => {
   it("跳数上限挡住来回弹", async () => {
     const delivery = box();
     expect(
-      sync(() => delivery.send({ to, from, kind: "handoff", body: "a", idempotencyKey: "k1", hops: 4 }, 0))
+      sync(() => delivery.send({ to, from, kind: "handoff", body: "a", idempotencyKey: "k1", hops: DEFAULT_DELIVERY_LIMITS.maxHops }, 0))
         .code,
     ).toBe("DELIVERY_LIMIT_EXCEEDED");
+    expect(delivery.send({ to, from, kind: "handoff", body: "a", idempotencyKey: "k2", hops: DEFAULT_DELIVERY_LIMITS.maxHops - 1 }, 0).state).toBe("queued");
   });
 });
 
@@ -621,7 +637,7 @@ describe("Artifact", () => {
     expect((await artifacts.create({ type: "note", title: "x", index })).index).toEqual(index);
   });
 
-  it("收获默认停在候选，Agent 自己不能标成已发布", async () => {
+  it("收获默认停在候选；App 晋升一步成已发布，再晋升一次原样返回", async () => {
     const artifacts = registry();
     const candidate = await artifacts.harvest({
       type: "knowledge",
@@ -629,11 +645,30 @@ describe("Artifact", () => {
       origin: "run r1",
     });
     expect(candidate.state).toBe("candidate");
-    // 没过权限就不动。
-    expect((await asyncFail(() => artifacts.promote(candidate.ref, false))).message).toContain(
-      "still a candidate",
-    );
-    expect((await artifacts.promote(candidate.ref, true)).state).toBe("published");
+    const published = await artifacts.promote(candidate.ref);
+    expect(published).toMatchObject({ state: "published", version: 2 });
+    // 幂等：不报「不是候选」，也不再推版本。
+    expect(await artifacts.promote(candidate.ref)).toEqual(published);
+    // 指不到的才是「不存在」。
+    expect((await asyncFail(() => artifacts.promote(mintRef("artifact", "missing")))).code).toBe("ARTIFACT_NOT_FOUND");
+  });
+
+  it("一步改标题：不必先预览；带上期望版本就做条件写", async () => {
+    const artifacts = registry();
+    const artifact = await artifacts.create({ type: "note", title: "before" });
+    const renamed = await artifacts.update({ ref: artifact.ref, title: "after" });
+    expect(renamed).toMatchObject({ title: "after", version: 2 });
+    const stale = await asyncFail(() => artifacts.update({ ref: artifact.ref, title: "late", expectedVersion: 1 }));
+    expect(stale.code).toBe("ARTIFACT_PREVIEW_STALE");
+    expect(artifacts.get(artifact.ref)?.title).toBe("after");
+    expect((await artifacts.revert(artifact.ref)).title).toBe("before");
+  });
+
+  it("登记类型幂等：同名再登记以新的一份为准，不报冲突", async () => {
+    const artifacts = registry();
+    artifacts.registerType({ name: "audit-record", revertible: true });
+    expect(artifacts.registerType({ name: "audit-record", revertible: false })).toEqual({ name: "audit-record", revertible: false });
+    expect(artifacts.types().filter((type) => type.name === "audit-record")).toEqual([{ name: "audit-record", revertible: false }]);
   });
 
   it("丢弃候选不影响正式资产", async () => {
