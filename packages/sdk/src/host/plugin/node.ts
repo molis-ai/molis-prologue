@@ -288,7 +288,8 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
   const workspace = new NodeWorkspace();
   const { storageRoot, storage, closeStorage } = createHostStorage(options);
   const intake = new NodeIntake(workspace, storageRoot);
-  const network = new NodeNetwork({ outbound, resolveHost, credentials, intake, clock: readNodeClock }, options);
+  const privateHosts = (options.network?.allowedPrivateHosts ?? []).map((host) => host.trim().replace(/^\[|\]$/g, "").toLowerCase());
+  const network = new NodeNetwork({ outbound, resolveHost, credentials, intake, clock: readNodeClock, privateHosts }, options);
   /**
    * 租约。**持有者写成「这个进程」**——崩溃之后列出来时看得出是谁，
    * 而 pid 在进程没了之后仍然是个能对上号的名字。

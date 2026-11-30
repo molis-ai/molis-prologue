@@ -994,6 +994,8 @@ fn model_network_prepare(
     let method = match method.as_deref() {
         None | Some("POST") => "POST".to_string(),
         Some("DELETE") if channel == "mcp" => "DELETE".to_string(),
+        // 网页与 MCP 读一页就是 GET（`HP-21`，和 Node 侧同一条）。
+        Some("GET") if channel == "web" || channel == "mcp" => "GET".to_string(),
         _ => {
             return Err(HostError::new(
                 "MODEL_NETWORK_FAILED",
@@ -1185,10 +1187,10 @@ async fn model_network_execute(
             headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
         }
 
-        let http_method = if method == "DELETE" {
-            Method::DELETE
-        } else {
-            Method::POST
+        let http_method = match method.as_str() {
+            "DELETE" => Method::DELETE,
+            "GET" => Method::GET,
+            _ => Method::POST,
         };
 
         // 关掉自动重定向。自动跟随会把认证头一路带过去——一个 302 就能

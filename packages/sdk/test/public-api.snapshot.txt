@@ -5967,6 +5967,7 @@ export interface NodeNetworkOptions {
     }>;
     readonly extraCaFile?: string;
     readonly env?: Readonly<Record<string, string | undefined>>;
+    readonly allowedPrivateHosts?: readonly string[];
 }
 
 host/plugin/node.d.ts :: CommandDispatchContext

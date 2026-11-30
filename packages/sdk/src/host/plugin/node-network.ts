@@ -95,6 +95,8 @@ interface NodeNetworkDeps {
   /** 派出那一刻把附件替进体里。 */
   readonly intake: NodeIntake;
   readonly clock: () => ClockReading;
+  /** App 点名、允许落在局域网段的主机（已小写、去方括号）。见 `NodeNetworkOptions.allowedPrivateHosts`。 */
+  readonly privateHosts?: readonly string[];
 }
 
 function readNetworkMethod(value: string | undefined): ModelNetworkMethod {
@@ -157,7 +159,7 @@ const NEVER_LEFT: ReadonlySet<string> = new Set([
 ]);
 
 /** 对方明说可以再来一次的状态码。**不猜幂等**，只认这几个。 */
-const PROVIDER_SAYS_RETRY: ReadonlySet<number> = new Set([408, 429, 502, 503, 504]);
+const PROVIDER_SAYS_RETRY: ReadonlySet<number> = new Set([408, 429, 500, 502, 503, 504, 529]);
 
 /**
  * 连接断时一个回答字节都没收到：记成可重发、`unanswered`（重试策略按小上限算），交回带 `retryable` 的错误——
@@ -217,6 +219,7 @@ async function assertTargetResolves(
   rawUrl: string,
   allowance: NetworkAllowance,
   resolveHost: (hostname: string) => Promise<readonly string[]>,
+  privateHosts: readonly string[],
 ): Promise<readonly string[] | undefined> {
   const url = new URL(rawUrl);
   const bare = url.hostname.startsWith("[") ? url.hostname.slice(1, -1) : url.hostname;
@@ -238,6 +241,7 @@ async function assertTargetResolves(
     addresses,
     allowance,
     url.protocol === "http:",
+    privateHosts,
   );
   return addresses;
 }
@@ -375,10 +379,14 @@ export class NodeNetwork {
   private allowance: NetworkAllowance = DENY_ALL;
   private nextCall = 1;
 
+  private readonly privateHosts: readonly string[];
+
   constructor(
     private readonly deps: NodeNetworkDeps,
     private readonly options: NetworkDispatchOptions,
-  ) {}
+  ) {
+    this.privateHosts = deps.privateHosts ?? [];
+  }
 
   async allow(next: NetworkAllowance): Promise<void> {
     // JS 只能收紧：声明了通道，地址闸照样过。
@@ -403,11 +411,14 @@ export class NodeNetwork {
     const download = input.imageDownloadOf === undefined ? undefined : this.calls.parent(input.imageDownloadOf.id);
     if (input.maxResponseBytes !== undefined && (!Number.isSafeInteger(input.maxResponseBytes) || input.maxResponseBytes < 1)) throw createPrologueError("MODEL_REQUEST_INVALID", "A response bound must be a positive byte count.");
     if (input.imageDownloadOf !== undefined && (input.channel !== "model" || method !== "GET" || !download || download.channel !== "model" || download.status !== "completed" || download.imageDownload || input.authScheme !== "none" || input.credentialRef !== undefined || input.body.byteLength !== 0 || Object.keys(input.extraHeaders ?? {}).length || input.attachments?.length || input.maxResponseBytes === undefined)) throw createPrologueError("MODEL_REQUEST_INVALID", "Image downloads require a completed model call and no credentials or request content.");
-    if (method === "GET" && !download) throw createPrologueError("MODEL_REQUEST_INVALID", "GET is reserved for model image downloads.");
+    // 网页与 MCP 读一页就是 GET（`HP-21`）；模型通道的 GET 只留给改图下载。
+    if (method === "GET" && !download && input.channel === "model") throw createPrologueError("MODEL_REQUEST_INVALID", "GET on the model channel is reserved for image downloads.");
     const wanted = parseEndpointUrl(input.endpoint);
     const localNoAuth = this.allowance.loopback === true && isLoopbackHost(wanted.hostname) && input.credentialRef === undefined;
     if (download && (wanted.username || wanted.password || wanted.protocol !== "https:" && !(localNoAuth && wanted.origin === download.origin) || isLoopbackHost(wanted.hostname) && wanted.origin !== download.origin)) throw createPrologueError("NETWORK_TARGET_DENIED", "An image download needs public HTTPS or its original loopback model origin.");
-    if (input.channel === "model" && input.authScheme === "none" && !download && !localNoAuth) {
+    // 自建在局域网里的模型服务（App 点了名的主机）和本机回环一样，可以不带钥匙。
+    const lanNoAuth = input.credentialRef === undefined && this.privateHosts.includes(wanted.hostname.replace(/^\[|\]$/g, "").toLowerCase());
+    if (input.channel === "model" && input.authScheme === "none" && !download && !localNoAuth && !lanNoAuth) {
       throw createPrologueError(
         "MODEL_NETWORK_FAILED",
         `Egress on the "${input.channel}" channel needs a credential.`,
@@ -415,14 +426,14 @@ export class NodeNetwork {
     }
     // 地址闸在准备阶段就过一次：不放行的目标出网次数为零。
     const targetAllowance = download ? { ...this.allowance, loopback: localNoAuth && wanted.origin === download.origin } : this.allowance;
-    const target = checkNetworkTarget(input.endpoint, targetAllowance);
+    const target = checkNetworkTarget(input.endpoint, targetAllowance, this.privateHosts);
     /*
      * 名字过了闸还不够——**把它真的解析一遍，逐个地址核**。
      *
      * `evil.example.com` 是个公网名字，A 记录却可以指向
      * `169.254.169.254`。只看名字的话这一枪就打进元数据服务了。
      */
-    await assertTargetResolves(target.url, targetAllowance, this.deps.resolveHost);
+    await assertTargetResolves(target.url, targetAllowance, this.deps.resolveHost, this.privateHosts);
     /*
      * **有几条通道必须带钥匙**，名单在 `CHANNELS_NEEDING_CREDENTIAL`。
      *
@@ -431,7 +442,7 @@ export class NodeNetwork {
      * 的事，不该由一个否定式替它决定。
      */
     if (input.credentialRef === undefined) {
-      if (CHANNELS_NEEDING_CREDENTIAL.includes(input.channel) && !(input.authScheme === "none" && (download || localNoAuth))) {
+      if (CHANNELS_NEEDING_CREDENTIAL.includes(input.channel) && !(input.authScheme === "none" && (download || localNoAuth || lanNoAuth))) {
         throw createPrologueError(
           "MODEL_NETWORK_FAILED",
           `Egress on the "${input.channel}" channel needs a credential.`,
@@ -575,7 +586,7 @@ export class NodeNetwork {
         let assertCurrent: () => void;
         let resolvedAddresses: readonly string[] | undefined;
         try {
-          resolvedAddresses = await assertTargetResolves(target.url, this.allowance, this.deps.resolveHost);
+          resolvedAddresses = await assertTargetResolves(target.url, this.allowance, this.deps.resolveHost, this.privateHosts);
           assertCurrent = await authorizeDispatch(this.options, record.channel, input.beforeDispatch, signal);
           assertCurrent();
         } catch (error) {
@@ -647,7 +658,7 @@ export class NodeNetwork {
           );
         }
         // 换来源就在这里失败，认证头不会送到新来源去；下一跳开头的 assertTargetResolves 会复核并钉死解析 IP。
-        target = checkRedirectTarget(location, target, record.credentialOrigin, this.allowance);
+        target = checkRedirectTarget(location, target, record.credentialOrigin, this.allowance, this.privateHosts);
       }
       // 最终响应头到手：连接表到此为止，后面归空闲表。
       connectTimer.clear();

@@ -41,6 +41,13 @@ export interface NodeNetworkOptions {
    * 握手清单照实报 `none` / `bundled`。
    */
   readonly env?: Readonly<Record<string, string | undefined>>;
+  /**
+   * 允许落在局域网段的主机（主机名或 IP 字面量，精确匹配）：自建的 Ollama / vLLM / 内网网关（`D-19`）。
+   * 默认空——私网照旧一律拒。点了名的主机解析到 RFC 1918 / CGNAT / IPv6 唯一本地段时放行，也可以走
+   * 明文 HTTP；**云元数据 `169.254.169.254` 与其它链路本地、未指定、组播地址永远拒**，回环仍归
+   * `allowNetwork({ loopback })`。重定向逐跳照核：跳到没点名的主机，私网照旧拒。
+   */
+  readonly allowedPrivateHosts?: readonly string[];
 }
 
 interface OutboundInit {
