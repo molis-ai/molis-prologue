@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_INSTALL_LIMITS, installSkill, scanPackage, type FetchedPackage, type PrologueError, type SkillSource } from "../src/index.js";
-import { assertSkillSource } from "../src/skill/api/index.js";
+import { assertSkillSource } from "../src/skill/core/index.js";
 
 const SHA = "a".repeat(40);
 const GIT: SkillSource = { kind: "git", repository: "https://example.com/r.git", commit: SHA };

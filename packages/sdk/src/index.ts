@@ -1,4 +1,4 @@
-export { sliceLines } from "./workspace/api/index.js";
+export { MAX_READ_LINES, sliceLines } from "./workspace/api/index.js";
 export type { LineWindow, WorkspaceRead } from "./workspace/api/index.js";
 export { createSystemToolRunner } from "./agent/api/index.js";
 export { afterWriteCheckReceiptKey, isAfterWriteCheckOperationKey } from "./agent/api/index.js";
@@ -103,7 +103,7 @@ export type {
   SubagentWorkspaceGrant,
 } from "./agent/api/index.js";
 export type { RandomSource } from "./kernel/api/index.js";
-export { PENDING_QUESTION_TYPES, validateQuestionnaireAnswer } from "./effect-policy/api/index.js";
+export { PENDING_QUESTION_TYPES, QUESTIONNAIRE_LIMITS, validateQuestionnaireAnswer } from "./effect-policy/api/index.js";
 export {
   DEFAULT_MODULE_CONFIG,
   resolveModuleConfig,
@@ -462,6 +462,7 @@ export {
   isToolAllowed,
   KNOWN_MODE_NAMES,
   leavePlan,
+  MEMORY_TASK_TEXT_MAX_CHARS,
   resolveModeLimits,
 } from "./agent/api/index.js";
 export type {
@@ -540,6 +541,7 @@ export type {
   SessionEntryAbout,
   SessionEntryInput,
 } from "./session/api/index.js";
+export { MAX_ENTRY_KEY_CHARS } from "./session/api/index.js";
 export { applyRewind, planRewind } from "./session/api/index.js";
 export {
   DEFAULT_MAX_STALLED_TURNS,
@@ -837,7 +839,7 @@ export type {
   CharacterRegistry,
   FrozenCharacter,
 } from "./character/api/index.js";
-export { createMemoryStore, DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY, MEMORY_ROW_SHAPE, memoryKeywords } from "./memory/api/index.js";
+export { createMemoryStore, DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY, MEMORY_META_LIMITS, MEMORY_ROW_SHAPE, memoryKeywords } from "./memory/api/index.js";
 export type {
   CandidateBox,
   MemorySourceRef,
@@ -990,6 +992,7 @@ export {
   wrapRetainedExcerpt,
   utf8ByteLength,
   DEFAULT_CONTEXT_WINDOW_TOKENS,
+  MAX_COMPACTION_SUMMARY_BYTES,
   type ContextCompactor,
   type ContextCompactionExcerpt,
   type ContextCompactionRecord,
@@ -1020,6 +1023,7 @@ export {
 } from "./effect-policy/api/index.js";
 export {
   createSubagentRegistry,
+  MAX_STEER_CHARS,
 } from "./orchestration/api/index.js";
 export type {
   SubagentControls,
@@ -1037,6 +1041,7 @@ export type {
 } from "./orchestration/api/index.js";
 export { fillSkillBody } from "./skill/api/index.js";
 export {
+  MAX_RECIPE_STEPS,
   precheckRecipe,
   runRecipe,
   type Recipe,
@@ -1087,7 +1092,7 @@ export type {
   RegistryScanPage,
   RegistryScanCost,
 } from "./runtime/api/index.js";
-export { readVerdict } from "./hooks/api/index.js";
+export { MAX_VERDICT_CHARS, readVerdict } from "./hooks/api/index.js";
 export {
   type CommandHookSpec,
   type HookCommandPort,
@@ -1158,6 +1163,7 @@ export {
 } from "./context/api/index.js";
 export {
   driveBoard,
+  MAX_BOARD_INPUT_REFS,
   readyNodes,
   type BoardEvent,
   type NodeDispatcher,

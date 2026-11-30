@@ -18,8 +18,6 @@
 
 可信子输入与继续沿原 Session 输入/Runtime 幂等/投递主人；精确父子、预期 Run、SDK 签发的任务代次及未知结果不重放是硬边界。无新槽或阈值；App 提供已授权用户输入及请求键，终端用户交互仍归 App。见[本片合同](../../../../docs/slices/subagent-user-input.md)。
 
-恢复维护的可选 App kind 由 App 在打开时固定，不是新槽或模块阈值。当前许可、kind 隔离、CAS 与零自动恢复不可配置；Index 处理和终端用户确认归消费 App，SDK 只装配原 Host 窄口。
-
 - **槽（可换执行逻辑）：** 装配根本身不是槽。
 - **可配（`config.<模块>`）：** 预设、姿态、规则、权限模式、按模块分组的 `config`。
 - **不可配（硬边界）：** 硬边界名单 `HARD_BOUNDARIES` 不能当槽名传进来。
@@ -93,8 +91,6 @@ Skill 调用从普通工具的当前可见集合取得父权限，包含当前 S
 `board-wait` 仍须绑定当前持有节点的顶层 Run；未绑定时隐藏并拒绝执行。**一次 Run 的等待（`by: "agent"`，含后台叫醒）只能落在自己会话、它的上级与它派出的全部子任务的东西上**（`WaitSources.related`，由 `assemble-orchestration.ts` 按子任务登记表算），以及自己那块板上的步骤；别的会话的后台命令、请求、问题、别的板上别人持有的步骤一律按「不存在」报 `WAIT_CONDITION_INVALID`，登记时就拒、一次都不看（C-11）。App 自己调 `runtime.waits.arm` 不受此限。外部检查器的只读复核、持久化、取消与接续归现有编排主人，不授予工作目录或 shell 能力。见[业务等待合同](../../../../docs/slices/app-tools-waits.md)。
 
 子任务装配在 `core/subagent-dispatch.ts` 连接原登记、启动屏障和取消；终态订阅、回报和交还在 `subagent-completion.ts`。任务图放置规则通过 orchestration 的窄口调用，装配不持有第二份任务图。
-
-只读恢复的Memory索引按首次实际Memory访问挂载；格式仍在open首个等待前固定。Session/Wait只读不因无权限访问的Memory sidecar先行失败，不查询Memory、不触发可写恢复；实际Memory访问仍按原索引围栏拒绝未恢复材料，完整归档verifier仍检查全库。后继合同与初始化失败的资源交接提案见[MEM-40索引冷恢复采用前置](../../../../docs/slices/memory-strategy.md#mem-40-索引冷恢复采用前置2026-11-05独立后继本地合同)。
 
 停放子问题的答案交付与原子任务终态投影同步，恢复补做不自启 Run；只读取原终态，迟到恢复不得覆盖新尝试。合同与验收见[子用户输入](../../../../docs/slices/subagent-user-input.md#停放的子问题回答后可继续2026-11-17实施中)。
 

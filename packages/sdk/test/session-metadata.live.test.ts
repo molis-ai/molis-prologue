@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createNodeHost } from "../src/node.js";
 import { createRuntime, type ModelEvent, type PrologueError, type Runtime } from "../src/index.js";
-import { MAX_TAGS, MAX_TAG_CHARS, MAX_TITLE_CHARS } from "../src/session/api/index.js";
+import { MAX_TAGS, MAX_TAG_CHARS, MAX_TITLE_CHARS } from "../src/session/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };

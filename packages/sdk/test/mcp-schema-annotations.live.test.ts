@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 import { createRuntime, type Runtime } from "../src/index.js";
-import { assertSchemaSupported } from "../src/model/api/index.js";
+import { assertSchemaSupported } from "../src/model/core/index.js";
 import { createNodeHost } from "../src/node.js";
 
 const shape = (header = "owner") => ({ type: "object", additionalProperties: false,

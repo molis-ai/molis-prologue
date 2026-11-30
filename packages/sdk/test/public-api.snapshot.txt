@@ -485,7 +485,14 @@ loadPolicySnapshot
 LOCAL_MEMORY_CONSUMER
 LocalQueue
 LoggedEvent
+MAX_BOARD_INPUT_REFS
+MAX_COMPACTION_SUMMARY_BYTES
+MAX_ENTRY_KEY_CHARS
 MAX_INSTRUCTION_CHARS
+MAX_READ_LINES
+MAX_RECIPE_STEPS
+MAX_STEER_CHARS
+MAX_VERDICT_CHARS
 McpAbort
 McpAuthHolding
 McpAuthPort
@@ -520,7 +527,9 @@ McpToolSpec
 McpTransport
 measureMemoryMessages
 MEMORY_EXPORT_VERSION
+MEMORY_META_LIMITS
 MEMORY_ROW_SHAPE
+MEMORY_TASK_TEXT_MAX_CHARS
 MemoryAccessTarget
 MemoryAppendInput
 MemoryApproval
@@ -780,6 +789,7 @@ QueryOutcome
 QueryRead
 QueryRequest
 QueryValue
+QUESTIONNAIRE_LIMITS
 QuestionnaireAnswer
 QuestionnairePick
 QuestionnaireProblem
@@ -1214,6 +1224,7 @@ REDACTED_PATH
 resolvePackConfig
 ROW_DATA_SOURCE_LABEL
 runMutation
+SESSION_SEARCH_MAX_SESSIONS
 shouldCompact
 startAuthorization
 stdioHandshake
@@ -1963,6 +1974,9 @@ export interface FrozenStart {
 
 agent/core/start-input.d.ts :: isToolAllowed
 export declare function isToolAllowed(frozen: FrozenStart, name: string): boolean;
+
+agent/core/start-input.d.ts :: MEMORY_TASK_TEXT_MAX_CHARS
+MEMORY_TASK_TEXT_MAX_CHARS = 2000
 
 agent/core/subagent-workspaces.d.ts :: SubagentRunOptions
 export interface SubagentRunOptions {
@@ -3410,6 +3424,9 @@ export declare function isContextOverflow(error: {
     readonly status?: number;
 }): boolean;
 
+context/core/compaction.d.ts :: MAX_COMPACTION_SUMMARY_BYTES
+MAX_COMPACTION_SUMMARY_BYTES: number
+
 context/core/compaction.d.ts :: MicroCompactible
 export interface MicroCompactible {
     readonly kind: string;
@@ -4800,6 +4817,23 @@ export interface PendingReference {
     readonly label: string;
 }
 
+effect-policy/core/questionnaire.d.ts :: QUESTIONNAIRE_LIMITS
+QUESTIONNAIRE_LIMITS: Readonly<{
+    maxQuestions: 10;
+    maxOptionsPerQuestion: 20;
+    maxOtherChars: 500;
+    maxTextChars: 2000;
+    maxHelpChars: 500;
+    maxOptionDescriptionChars: 300;
+    maxRefKinds: 10;
+    maxRefKindChars: 64;
+    maxReferences: 20;
+    maxUnitChars: 24;
+    maxAppRefKinds: 100;
+    maxRefKindTitleChars: 64;
+    maxReferenceChars: 200;
+}>
+
 effect-policy/core/questionnaire.d.ts :: QuestionnaireAnswer
 export interface QuestionnaireAnswer {
     readonly kind: "questionnaire";
@@ -5195,6 +5229,9 @@ export type HookVerdict = {
 
 hooks/core/bus.d.ts :: OBSERVE_ONLY_EVENTS
 OBSERVE_ONLY_EVENTS: readonly HookEvent[]
+
+hooks/core/verdict-text.d.ts :: MAX_VERDICT_CHARS
+MAX_VERDICT_CHARS = 8192
 
 hooks/core/verdict-text.d.ts :: readVerdict
 export declare function readVerdict(text: string): HookVerdict | undefined;
@@ -7367,6 +7404,15 @@ export interface RecallResult {
     readonly stopped: "end" | "algorithm-stop" | "scan-limit" | "candidate-limit" | "item-limit" | "char-limit" | "not-started" | "interrupted";
     readonly errorCode?: string;
 }
+
+memory/core/memory-record.d.ts :: MEMORY_META_LIMITS
+MEMORY_META_LIMITS: Readonly<{
+    maxJsonChars: 4096;
+    maxEvidence: 6;
+    maxEvidenceText: 200;
+    maxListItems: 20;
+    maxShortText: 200;
+}>
 
 memory/core/memory-record.d.ts :: MEMORY_ROW_SHAPE
 MEMORY_ROW_SHAPE = 2
@@ -10369,6 +10415,9 @@ export declare function intersectPermissions(input: {
     readonly policyAllowed: readonly string[];
 }): EffectivePermissions;
 
+orchestration/core/subagent.d.ts :: MAX_STEER_CHARS
+MAX_STEER_CHARS = 2000
+
 orchestration/core/subagent.d.ts :: SubagentConcurrentSlot
 export interface SubagentConcurrentSlot {
     running: number;
@@ -10673,6 +10722,9 @@ export interface HumanPrincipal {
     readonly kind: "human";
     readonly id: string;
 }
+
+orchestration/core/taskboard-contract.d.ts :: MAX_BOARD_INPUT_REFS
+MAX_BOARD_INPUT_REFS = 8
 
 orchestration/core/taskboard-contract.d.ts :: NodeAttempt
 export interface NodeAttempt {
@@ -12272,6 +12324,9 @@ export type EntryValue = string | number | boolean | null | readonly EntryValue[
     readonly [key: string]: EntryValue;
 };
 
+session/core/entries.d.ts :: MAX_ENTRY_KEY_CHARS
+MAX_ENTRY_KEY_CHARS = 64
+
 session/core/entries.d.ts :: SessionEntry
 export interface SessionEntry {
     readonly seq: number;
@@ -12710,6 +12765,9 @@ TERMINAL_RUN_STATES: readonly [
 session/core/run.d.ts :: TerminalRunState
 export type TerminalRunState = (typeof TERMINAL_RUN_STATES)[number];
 
+session/core/search.d.ts :: SESSION_SEARCH_MAX_SESSIONS
+SESSION_SEARCH_MAX_SESSIONS = 500
+
 session/core/search.d.ts :: SessionSearchHit
 export interface SessionSearchHit {
     readonly session: ExactRef<"session">;
@@ -13138,6 +13196,9 @@ export interface SkillReceipt {
     readonly summary: string;
     readonly refs: readonly ExactRef<"resource">[];
 }
+
+skill/core/recipe.d.ts :: MAX_RECIPE_STEPS
+MAX_RECIPE_STEPS = 64
 
 skill/core/recipe.d.ts :: precheckRecipe
 export declare function precheckRecipe(input: {
@@ -14440,6 +14501,9 @@ export interface LineWindow {
     readonly skip?: number;
     readonly take: number;
 }
+
+workspace/core/root.d.ts :: MAX_READ_LINES
+MAX_READ_LINES = 2000
 
 workspace/core/root.d.ts :: READ_ONLY_METADATA
 READ_ONLY_METADATA: readonly [

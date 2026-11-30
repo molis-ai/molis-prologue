@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { collectRun, validateAgainst, unknownUsage, type ModelEvent, type Run, type JsonSchema } from "../src/index.js";
-import { assertSchemaSupported } from "../src/model/api/index.js";
+import { assertSchemaSupported } from "../src/model/core/index.js";
 
 function replay(events: ModelEvent[]) {
   let detached = 0, cancelled = 0;

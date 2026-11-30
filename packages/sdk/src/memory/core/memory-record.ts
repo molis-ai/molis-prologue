@@ -371,7 +371,7 @@ export function assertMemoryCommand(command: MemoryCommand, renewalAllowed: bool
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "Restore needs a positive target version and a management save.");
   }
   if (command.kind === "update" || command.kind === "replace") assertMemoryChange(command.change);
-  if (command.kind === "disable" && command.reason !== undefined && (typeof command.reason !== "string" || command.reason.length > 200)) {
+  if (command.kind === "disable" && command.reason !== undefined && (typeof command.reason !== "string" || command.reason.trim().length > 200)) {
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "A disable reason, when given, is text of at most 200 characters.");
   }
   if (command.kind === "approve") {

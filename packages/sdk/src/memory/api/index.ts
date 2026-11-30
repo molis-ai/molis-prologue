@@ -1,6 +1,5 @@
 export {
   createMemoryStore,
-  assertMemoryMeta,
   memoryKeywords,
   MEMORY_META_LIMITS,
   MEMORY_ROW_SHAPE,
@@ -40,7 +39,6 @@ export {
   type VectorBackend,
 } from "../core/index.js";
 export {
-  assertPackageUsable,
   exportMemories,
   importMemories,
   MEMORY_EXPORT_VERSION,

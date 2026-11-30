@@ -91,6 +91,7 @@ export {
 export {
   EXPORT_FORMAT_VERSION,
   REDACTED_PATH,
+  SESSION_SEARCH_MAX_SESSIONS,
 } from "./session/api/index.js";
 export {
   DEFAULT_DANGER_PATTERNS,

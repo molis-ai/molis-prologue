@@ -16,7 +16,6 @@ export {
 export {
   assertSinkTyped,
   createNotifier,
-  MAX_NOTIFY_REASON_CHARS,
   type Notification,
   type Notifier,
   type NotifierInput,

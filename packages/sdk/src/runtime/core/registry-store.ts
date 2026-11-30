@@ -729,7 +729,7 @@ export function createRegistryStore<T>(input: {
     scan: (scope, query) => scanRegistryRows<T>(input, scope, query),
     scanValidated: (scope, query) => scanRegistryRows<T>(input, scope, query, true),
     scanIdentities: (query) => scanRegistryIdentities(input, query),
-    inspectIdentity: createRegistryReader<T>(input).inspectIdentity,
+    inspectIdentity: (scope, id, version) => inspectRegistryIdentity(input, scope, id, version),
     list: (scope) => listRegistryRows<T>(input, scope),
     retire: (scope, id, version) => retireRegistryRow(input, scope, id, version),
     purge: (scope, id, version, options) => purgeRegistryRow(input, scope, id, version, options),
@@ -772,22 +772,13 @@ export function createRegistryStore<T>(input: {
 }
 
 
-/** Canonical registry decoding without a mutation owner. */
-function createRegistryReader<T>(input: { readonly store: ScopedStorageReader; readonly kind: string }) {
-  return {
-    scanIdentities: (query: Parameters<typeof scanRegistryIdentities>[1]) => scanRegistryIdentities(input, query),
-    get: (scope: RegistryScope, id: string, version: number) =>
-      readRegistryRow<T>(input.store, input.kind, registryRecordId(scope, id, version), scopeKey(scope)),
-    scanValidated: (scope: RegistryScope, query: { readonly limit: number; readonly cursor?: string; readonly signal?: AbortSignal }) =>
-      scanRegistryRows<T>(input, scope, query, true),
-    async inspectIdentity(scope: RegistryScope, id: string, version: number) {
-      const key = registryRecordId(scope, id, version);
-      const record = await input.store.get({ kind: input.kind, id: key });
-      if (record === undefined) return undefined;
-      const checked = registryIdentity(record);
-      if (!checked.valid || !checked.cleared && (checked.scope !== scopeKey(scope) || checked.id !== id || checked.version !== version))
-        throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "That registry identity cannot be verified.");
-      return { at: record.version, tombstoned: checked.cleared };
-    },
-  };
+/** Strict identity check of one exact registry address: header, scope, id and version must all agree. */
+async function inspectRegistryIdentity(input: { readonly store: ScopedStorageReader; readonly kind: string }, scope: RegistryScope, id: string, version: number) {
+  const key = registryRecordId(scope, id, version);
+  const record = await input.store.get({ kind: input.kind, id: key });
+  if (record === undefined) return undefined;
+  const checked = registryIdentity(record);
+  if (!checked.valid || !checked.cleared && (checked.scope !== scopeKey(scope) || checked.id !== id || checked.version !== version))
+    throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "That registry identity cannot be verified.");
+  return { at: record.version, tombstoned: checked.cleared };
 }

@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { createRuntime, type DynamicTool, type ModelEvent, type PolicyRule, type Runtime } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { precheckRecipe, runRecipe, type PrologueError, type Recipe, type RecipeStep } from "../src/index.js";
-import { assertRecipeMayNotDispatch, MAX_RECIPE_STEPS, assertRecipeShape } from "../src/skill/api/index.js";
+import { MAX_RECIPE_STEPS } from "../src/skill/api/index.js";
+import { assertRecipeMayNotDispatch, assertRecipeShape } from "../src/skill/core/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
 
 /** 「把这个目录下的图片批量转成 WebP」：三步，每步一个已知工具。 */

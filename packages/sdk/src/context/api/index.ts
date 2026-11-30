@@ -2,7 +2,6 @@ export {
   contextItem,
   trustFor,
   screenInbound,
-  MAX_UNTRUSTED_CHARS,
   type InboundScreening,
   type ScreeningReason,
   type ContextItem,
@@ -45,7 +44,6 @@ export {
 } from "../core/index.js";
 export type { ConversationHistoryMessage, ConversationHistorySource } from "../core/index.js";
 export {
-  assertInvariantsHeld,
   compact,
   type CompactionInput,
   type CompactionInvariants,

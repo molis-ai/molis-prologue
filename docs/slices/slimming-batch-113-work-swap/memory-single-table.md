@@ -5,7 +5,7 @@
 - 改名：`MemoryEntry` → `MemoryRecord`（所有返回记忆条目的入口：`write` / `get` / `getMany` / `list` / `listScopes` / `update` / `setMeta` / `disable` / `resume` / `renew` / `restore` / `remove`、`page().items`、`RecallHit.entry` 等）。新增必有字段 `status: MemoryStatus`。
 - 新增类型 `MemoryStatus = "candidate" | "active" | "disabled"`。
 - 删除导出：`ScopedCandidate`、`StoredCandidate`、`CandidateRowStore`。候选就是 `status: "candidate"` 的 `MemoryRecord`。
-- 候选引用种类改为 `ExactRef<"memory">`（原 `ExactRef<"memory-candidate">` 不再存在）。`accept` / `promote` 返回的就是**同一个** ref，版本 +1、`status: "active"`；`MemoryFormationItem.candidate.ref`、`MemoryPromotionIdentity.candidate.ref`、`MemoryRecoveryInput.ref`、`MemoryAuthorizationRequest.refs`、`MemoryAccessTarget.ref` 同理只剩 `"memory"`。
+- 候选引用种类改为 `ExactRef<"memory">`（原 `ExactRef<"memory-candidate">` 不再存在）。`accept` / `promote` 返回的就是**同一个** ref，版本 +1、`status: "active"`；`MemoryFormationItem.candidate.ref`、`MemoryPromotionIdentity.candidate.ref`、`MemoryRecoveryInput.ref`（该类型随离线恢复句柄删除，见 [errors-exports](./errors-exports.md) A2）、`MemoryAuthorizationRequest.refs`、`MemoryAccessTarget.ref` 同理只剩 `"memory"`。
 - `MemoryRecord` 去掉 `paused` 字段；停用只有 `disabled: { reason, atMs }`，在 `status === "disabled"` 时出现。`MemoryStore.pause` 删除，改用 `disable`（同签名）；`MemoryManagementFilter.states` 取值改为 `MemoryStatus[]`；批量 `mutation.kind: "pause"` 删除。
 - `MemoryRevision`：`paused` 删除，新增 `status`。
 - `ExportedMemoryState`：`status: "paused"` 删除，只剩 `"active"` 与 `"disabled"`（含 `"paused"` 的包整包按非法项拒绝，不做映射）。

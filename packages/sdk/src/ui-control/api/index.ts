@@ -1,5 +1,4 @@
 export {
-  assertScope,
   createSurfaceRefusal,
   createUiControl,
   redactSurfaceError,

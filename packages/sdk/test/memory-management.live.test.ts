@@ -173,7 +173,7 @@ describe("bounded memory management", () => {
     const direct = await first.runtime.memory.disable(a.ref, undefined, { expectedVersion: 1, operationId: "bare" });
     expect(direct).toMatchObject({ status: "disabled", disabled: { atMs: expect.any(Number) } });
     expect(direct.disabled?.reason).toBeUndefined();
-    const blank = await first.runtime.memory.disable(c.ref, "   ", { expectedVersion: 1, operationId: "blank" });
+    const blank = await first.runtime.memory.disable(c.ref, " ".repeat(300), { expectedVersion: 1, operationId: "blank" });
     expect(blank.disabled?.reason).toBeUndefined();
     const preview = await first.runtime.memory.preview({ ...scope, items: [item(b, { kind: "disable" })] });
     expect((await first.runtime.memory.mutateBatch({ preview })).results).toMatchObject([{ status: "completed", version: 2 }]);

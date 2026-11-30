@@ -22,7 +22,6 @@ export {
   type SkillCandidate,
 } from "../core/index.js";
 export {
-  assertIntentUnchanged,
   prepareSkillIntent,
   type PrepareInput,
   type SkillIntent,
@@ -32,7 +31,6 @@ export {
 } from "../core/index.js";
 export { fillSkillBody } from "../core/index.js";
 export {
-  assertSkillSource,
   DEFAULT_DANGER_PATTERNS,
   DEFAULT_INSTALL_LIMITS,
   installSkill,
@@ -47,8 +45,6 @@ export {
   type SkillSource,
 } from "../core/index.js";
 export {
-  assertRecipeMayNotDispatch,
-  assertRecipeShape,
   MAX_RECIPE_STEPS,
   precheckRecipe,
   runRecipe,

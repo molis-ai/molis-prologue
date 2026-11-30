@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createNodeHost, createNodeMcpAuthPort, type NodeMcpAuthOptions } from "../src/node.js";
 import { randomToken, sha256Base64Url } from "../src/mcp/plugin/oauth-node.js";
 import { createRuntime, readCallback, type PrologueError, type Runtime } from "../src/index.js";
-import { assertLoopbackRedirect } from "../src/mcp/api/index.js";
+import { assertLoopbackRedirect } from "../src/mcp/core/index.js";
 import { createMcpAuthStore, startAuthorization } from "../src/experimental.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
