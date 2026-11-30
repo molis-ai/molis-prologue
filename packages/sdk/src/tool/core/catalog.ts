@@ -66,7 +66,10 @@ export interface ToolRegistration {
 export interface ToolCatalogLimits {
   /** Runtime 的超时天花板。登记高过它的按它算。 */
   readonly maxTimeoutMs: number;
-  /** 同一轮最多并行几个。 */
+  /**
+   * 同一轮里只读且幂等的调用最多几个同时在飞（池宽，见 `concurrency.ts`）。超过的分批跑，不报错。
+   * Runtime 里按 `config.tool.maxParallel` 发给调用器；这里是不经配置建目录时的默认。
+   */
   readonly maxParallel: number;
   /**
    * 一条登记（Runtime 目录、场景包、会话或这一跑的动态工具）声明的超时高过天花板、已按天花板登记时，记一条

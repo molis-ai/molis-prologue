@@ -375,6 +375,46 @@ describe("one unknown write pauses writes in its whole session tree (H1, option 
     } finally { await t.runtime.shutdown(); }
   }, 20_000);
 
+  it("a batch in a paused tree: the reads run together and come back in order, the write between them is held with zero executor calls (T-04)", async () => {
+    const batchFrames = (calls: readonly (readonly [string, string, object])[]) => [
+      `data: ${JSON.stringify({ choices: [{ index: 0, delta: { tool_calls: calls.map(([id, name, args], index) => ({ ...tool(id, name, args), index })) } }] })}\n`,
+      "data: [DONE]\n",
+    ];
+    const t = await pausedTree({
+      unknown: ["a.mjs"],
+      script: {
+        parent: [
+          callFrames("own-write", "run-command", commandArgs("a.mjs")),
+          batchFrames([
+            ["r1", "read", { path: "a.ts" }],
+            ["r2", "read", { path: "a.ts", offset: 1 }],
+            ["held", "run-command", commandArgs("b.mjs")],
+            ["r3", "read", { path: "a.ts" }],
+          ]),
+          sayFrames("Writes are held until the earlier command is reconciled."),
+        ],
+        a: [],
+        b: [],
+        other: [],
+      },
+    });
+    try {
+      const session = await t.runtime.sessions.create();
+      const first = await t.startIn(session, "PARENT-TASK: run it", "batch-first");
+      expect(await first.ended).toMatchObject({ type: "failed", error: { code: "EFFECT_RECONCILE_REQUIRED" } });
+      const next = await t.startIn(session, "PARENT-TASK: look and try again", "batch-next");
+      expect((await next.ended).type).toBe("completed");
+      const results = next.events.filter((event): event is ToolResult => event.type === "tool-result");
+      expect(results.map((one) => [one.callId, one.outcome, one.errorCode, one.group])).toEqual([
+        ["r1", "returned", undefined, 1],
+        ["r2", "returned", undefined, 1],
+        ["held", "failed", "EFFECT_PAUSED_FOR_RECONCILE", undefined],
+        ["r3", "returned", undefined, undefined],
+      ]);
+      expect(t.ran).toEqual(["a.mjs"]);
+    } finally { await t.runtime.shutdown(); }
+  }, 20_000);
+
   it("a model fork of a session in a paused tree is refused like a new dispatch, nothing forked; after reconcile it forks", async () => {
     const reconciled = gate();
     let parentId = "";

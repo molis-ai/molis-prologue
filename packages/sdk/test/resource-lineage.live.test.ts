@@ -50,19 +50,39 @@ describe("血缘图", () => {
     expect(walk.brokenAt).toBeUndefined();
   });
 
-  it("父母被撤之后，孩子不能装成还有来源", () => {
+  it("PL-24：原件被撤之后，派生照样能当派生用（标 originDeleted），但永远装不成原件", () => {
     const graph = createLineageGraph();
     const original = mintRef("resource", "orig");
     const preview = mintRef("resource", "prev");
     graph.recordOriginal(original);
     graph.recordDerived({ child: preview, parent: original, kind: "preview" });
+    expect(graph.walk(preview).originDeleted).toBeUndefined();
 
     graph.revoke(original);
     const walk = graph.walk(preview);
     // 断得看得见：链停在被撤的那一个上，而且不是「走到头了」。
     expect(walk.rootedInOriginal).toBe(false);
     expect(walk.brokenAt?.id).toBe("orig");
+    expect(walk.originDeleted).toBe(true);
+    // 缩略图本身完好：原图删了不连带它用不了。
+    expect(() => graph.assertUsableAs(preview, "derived")).not.toThrow();
+    // 身份核对照旧：它不能冒充原件，被撤的原件自己也用不了。
+    expect(sync(() => graph.assertUsableAs(preview, "original")).code).toBe("RESOURCE_LINEAGE_MISMATCH");
+    expect(sync(() => graph.assertUsableAs(original, "original")).code).toBe("RESOURCE_LINEAGE_BROKEN");
+    // 派生自己被撤，就是它自己用不了了。
+    graph.revoke(preview);
     expect(sync(() => graph.assertUsableAs(preview, "derived")).code).toBe("RESOURCE_LINEAGE_BROKEN");
+  });
+
+  it("成环的派生走不出来，照旧拦", () => {
+    const graph = createLineageGraph();
+    const a = mintRef("resource", "a");
+    const b = mintRef("resource", "b");
+    graph.recordOriginal(a);
+    graph.recordDerived({ child: b, parent: a, kind: "preview" });
+    graph.recordDerived({ child: a, parent: b, kind: "preview" });
+    expect(graph.walk(b).originDeleted).toBeUndefined();
+    expect(sync(() => graph.assertUsableAs(b, "derived")).code).toBe("RESOURCE_LINEAGE_BROKEN");
   });
 
   it("两个方向的越权都挡", () => {
@@ -206,7 +226,7 @@ describe("真实吸入之后的血缘与派出", () => {
     expect(terminal.error?.code).toBe("RESOURCE_EXPIRED");
   });
 
-  it("父母被撤之后，派生结果不能再出网", async () => {
+  it("PL-24：原件被撤之后，派生仍是派生——冒充原件在派出前失败、出网为零", async () => {
     const original = await intakeOne();
     // 从原件派生一份预览，走 store 的派生入口——**血缘边只有这一个写入口**。
     const preview = runtime.resources.stageDerived(
@@ -219,7 +239,12 @@ describe("真实吸入之后的血缘与派出", () => {
 
     // 原件被撤（密钥作废 / 过期 / 删除都走这条）。
     await runtime.resources.revoke(original.ref);
-    expect(runtime.resources.lineageOf(published.ref).brokenAt?.id).toBe(original.ref.id);
+    const walk = runtime.resources.lineageOf(published.ref);
+    expect(walk.brokenAt?.id).toBe(original.ref.id);
+    expect(walk.originDeleted).toBe(true);
+    // 预览本身照样能当派生用；原件那一份读不出来了（撤销零读）。
+    expect(() => runtime.resources.assertUsableAs(published.ref, "derived")).not.toThrow();
+    await expect(runtime.resources.readChunk(original.ref, 0)).rejects.toMatchObject({ code: "RESOURCE_NOT_PUBLISHED" });
 
     const session = await runtime.sessions.create();
     const credential = await runtime.credentials.write({
@@ -233,11 +258,12 @@ describe("真实吸入之后的血缘与派出", () => {
         model: "m",
         credentialRef: credential.ref,
         messages: [{ role: "user", text: "what is this?" }],
-        attachments: [{ ref: published.ref, as: "derived" }],
+        attachments: [{ ref: published.ref, as: "original" }],
       }),
     );
-    // 孩子不能装成还有来源。**出网前失败。**
-    expect(error.code).toBe("RESOURCE_LINEAGE_BROKEN");
+    // 孩子不能装成原件。**出网前失败。**
+    expect(error.code).toBe("RESOURCE_LINEAGE_MISMATCH");
+    expect(error.message).toContain("was not sent");
   });
 
   it("身份对得上时，请求体里放的是占位串——整图不在 JSON 里", async () => {
@@ -336,5 +362,89 @@ describe("血缘跨重启", () => {
 
     await second.shutdown();
     for (const dir of [store, project]) rmSync(dir, { recursive: true, force: true });
+  }, 60_000);
+
+  it("PL-24：原件撤掉再重开，派生照样当派生用，走出来是 originDeleted", async () => {
+    const store = mkdtempSync(join(tmpdir(), "prologue-lin-orphan-"));
+    const project = mkdtempSync(join(tmpdir(), "prologue-lin-orphan-proj-"));
+    writeFileSync(join(project, "a.png"), PNG);
+    const open = () =>
+      createRuntime({ app: APP, host: createNodeHost({ storageRoot: store }), preset: "local-agent", require: ["resource.intake"] });
+
+    const first = await open();
+    const batch = first.beginIntake((await first.workspace.authorize({ path: project })).ref);
+    const original = await batch.add("a.png");
+    await batch.publish();
+    const stage = first.resources.stageDerived(
+      { mediaKind: "binary", byteLength: 2, label: "preview" },
+      { parent: original.ref, kind: "preview" },
+    );
+    stage.write(new Uint8Array([1, 2]));
+    const preview = stage.publish();
+    await first.resources.revoke(original.ref);
+    await first.shutdown();
+
+    const second = await open();
+    const walk = second.resources.lineageOf(preview.ref);
+    expect(walk.chain.map((n) => n.ref.id)).toEqual([preview.ref.id]);
+    expect(walk.brokenAt?.id).toBe(original.ref.id);
+    expect(walk.originDeleted).toBe(true);
+    expect(() => second.resources.assertUsableAs(preview.ref, "derived")).not.toThrow();
+    expect(sync(() => second.resources.assertUsableAs(preview.ref, "original")).code).toBe("RESOURCE_LINEAGE_MISMATCH");
+    // 这是正常状态，不是坏记录：不报跳过。
+    expect(second.ledgerFailures.filter((one) => one.kind === "stored-row-skipped")).toEqual([]);
+    await second.shutdown();
+    for (const dir of [store, project]) rmSync(dir, { recursive: true, force: true });
+  }, 60_000);
+
+  it("PL-24：盘上血缘有坏边、孤立边、成环的边，建 Runtime 照常成功；坏的单独跳过、记诊断、清掉", async () => {
+    const store = mkdtempSync(join(tmpdir(), "prologue-lin-bad-"));
+    const open = () => createRuntime({ app: APP, host: createNodeHost({ storageRoot: store }) });
+    const ref = (id: string) => ({ kind: "resource", id, revision: 1 });
+    const first = await open();
+    const held = await first.store.get({ kind: "lineage", id: "graph" });
+    await first.store.commit({
+      kind: "lineage",
+      id: "graph",
+      expectedVersion: held?.version ?? 0,
+      metadata: {
+        originals: ["o1", 5],
+        edges: [
+          // 孙子排在儿子前面：一轮一轮记，顺序不要紧。
+          { child: ref("g1"), parent: ref("c1"), kind: "preview" },
+          { child: ref("c1"), parent: ref("o1"), kind: "preview" },
+          // 父母哪儿都找不到：孩子照样当派生用。
+          { child: ref("c2"), parent: ref("ghost"), kind: "output" },
+          // 自己指自己、坏形状、两条互指成环：这四条单独跳过。
+          { child: ref("c3"), parent: ref("c3"), kind: "preview" },
+          { child: "not-a-ref" },
+          { child: ref("c4"), parent: ref("c5"), kind: "preview" },
+          { child: ref("c5"), parent: ref("c4"), kind: "preview" },
+        ],
+        expiries: [{ id: "o1", atMs: 8_000_000_000_000 }, { id: 7 }],
+      },
+    });
+    await first.shutdown();
+
+    const second = await open();
+    const skipped = second.ledgerFailures.filter((one) => one.kind === "stored-row-skipped");
+    // 一个坏原件、一条坏形状、一条自指、两条成环、一个坏保留窗口；诊断里不带 id。
+    expect(skipped).toHaveLength(6);
+    expect(JSON.stringify(skipped)).not.toMatch(/c3|c4|c5|ghost|not-a-ref/);
+    const grandchild = second.resources.lineageOf(ref("g1") as never);
+    expect(grandchild.rootedInOriginal).toBe(true);
+    expect(grandchild.chain.map((n) => n.ref.id)).toEqual(["g1", "c1", "o1"]);
+    expect(second.resources.lineageOf(ref("c2") as never).originDeleted).toBe(true);
+    expect(() => second.resources.assertUsableAs(ref("c2") as never, "derived")).not.toThrow();
+    expect(sync(() => second.resources.assertUsableAs(ref("c4") as never, "derived")).code).toBe("RESOURCE_LINEAGE_BROKEN");
+    await second.shutdown();
+
+    // 清理过的那份已经落盘：再开一次没有要跳过的了，好的那几条都还在。
+    const third = await open();
+    expect(third.ledgerFailures.filter((one) => one.kind === "stored-row-skipped")).toEqual([]);
+    expect(third.resources.lineageOf(ref("g1") as never).rootedInOriginal).toBe(true);
+    expect(third.resources.lineageOf(ref("c2") as never).originDeleted).toBe(true);
+    await third.shutdown();
+    rmSync(store, { recursive: true, force: true });
   }, 60_000);
 });

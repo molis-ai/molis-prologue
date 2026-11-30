@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { testNodeHost } from "./support/node-host.js";
 import { createIgnoreRules, createRuntime, DEFAULT_MODULE_CONFIG, globToRegExp, type PrologueError } from "../src/index.js";
-import { assertPatternIsSafe, MAX_FIND } from "../src/workspace/core/index.js";
+import { assertPatternIsSafe } from "../src/workspace/core/index.js";
 
 function project(): string {
   const at = mkdtempSync(join(tmpdir(), "find-"));
@@ -86,25 +86,31 @@ describe("按名字找文件", () => {
     expect((await read.find({ glob: "**.ts" })).truncated).toBe(false);
   });
 
-  it("到了条数上界就报截断——**不假装这就是全部**", async () => {
+  it("到了条数上界就报截断——**不假装这就是全部**；上界读 `config.workspace.read`（W-07）", async () => {
     const at = mkdtempSync(join(tmpdir(), "many-"));
-    // 比上界多一个。
-    for (let i = 0; i < MAX_FIND + 1; i += 1) {
+    for (let i = 0; i < 201; i += 1) {
       writeFileSync(join(at, `f${i}.ts`), "x\n");
     }
-    const runtime = await createRuntime({
-      app: { appId: "prologue.harness", appVersion: "0.1.0" },
-      host: testNodeHost(),
-      preset: "local-agent",
-      network: { model: true },
-      posture: { sandbox: "workspace-write" },
-    });
-    const grant = await runtime.workspace.authorize({ path: at });
-    const read = runtime.workspace.reader(grant.ref, createIgnoreRules());
-    const found = await read.find({ glob: "**.ts" });
-    expect(found.paths).toHaveLength(MAX_FIND);
+    const open = async (maxFindPaths?: number) => {
+      const runtime = await createRuntime({
+        app: { appId: "prologue.harness", appVersion: "0.1.0" },
+        host: testNodeHost(),
+        preset: "local-agent",
+        network: { model: true },
+        posture: { sandbox: "workspace-write" },
+        ...(maxFindPaths === undefined ? {} : { config: { workspace: { read: { maxFindPaths } } } }),
+      });
+      const grant = await runtime.workspace.authorize({ path: at });
+      return runtime.workspace.reader(grant.ref, createIgnoreRules());
+    };
+    // 默认上界放宽：201 份不再被 200 截住。
+    const all = await (await open()).find({ glob: "**.ts" });
+    expect(all.paths).toHaveLength(201);
+    expect(all.truncated).toBe(false);
+    const capped = await (await open(20)).find({ glob: "**.ts" });
+    expect(capped.paths).toHaveLength(20);
     // 不报的话，模型会按「一共就这么多」往下推。
-    expect(found.truncated).toBe(true);
+    expect(capped.truncated).toBe(true);
   });
 
   it("通配只认星号,别的元字符按字面算", () => {
@@ -211,5 +217,42 @@ describe("内容正则检索", () => {
     for (const fine of ["a+b", "\\d{1,3}", "(foo|bar)+", "^\\s*const\\s+\\w+"]) {
       expect(() => assertPatternIsSafe(fine)).not.toThrow();
     }
+  });
+
+  /*
+   * 评审过的几种刁钻写法：判据要么拒，要么很快判完、不抛未处理异常。断言写的是判据现在（与 main 逐字一致）的实际行为。
+   */
+  it("刁钻写法：拒或放都很快、不挂死、不抛未处理异常", () => {
+    const refused = [
+      "(\\p{1,})+x",
+      "(\\u{1,})+x",
+      "\\p{(a+)+x}",
+      "[^](a+)+]",
+      "x[^](a+)+$",
+      "(aa?)+b",
+      "(\\w?\\w)+$",
+      "(a?a){1,40}b",
+      "(\\w{1,10}_){10}$",
+      "(.{1,9}a){30}x",
+      "(a+){0000000000000000000000001,}x",
+    ];
+    const allowed = ["\\p{", "x\\u{", "a\\u{12", "[](]x)"];
+    const started = Date.now();
+    for (const pattern of refused) {
+      expect(failure(() => assertPatternIsSafe(pattern)).code, pattern).toBe("RUNTIME_OPTIONS_INVALID");
+    }
+    for (const pattern of allowed) {
+      expect(() => assertPatternIsSafe(pattern), pattern).not.toThrow();
+    }
+    // 宽松上限：只防挂死，不比机器快慢。
+    expect(Date.now() - started).toBeLessThan(5_000);
+  });
+
+  it("十万字符的普通输入很快判完", () => {
+    const started = Date.now();
+    expect(() => assertPatternIsSafe("a".repeat(100_000))).not.toThrow();
+    expect(() => assertPatternIsSafe("(?:a)".repeat(20_000))).not.toThrow();
+    expect(failure(() => assertPatternIsSafe(`${"(?:a)".repeat(20_000)}(a+)+b`)).code).toBe("RUNTIME_OPTIONS_INVALID");
+    expect(Date.now() - started).toBeLessThan(5_000);
   });
 });

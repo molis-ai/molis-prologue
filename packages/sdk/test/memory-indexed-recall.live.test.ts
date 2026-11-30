@@ -228,8 +228,8 @@ it("carries combined indexed cost and fallback attempts through the real Context
   const f = await fixture({ agent: true, recaller: { algorithm: "custom-query", async recall({ reader }) { await reader.next({ limit: 2 }); return failed(); } } });
   const small = await f.write("amber preference: use the concise review format.");
   const large = await f.write("amber preference large " + "x".repeat(600)); f.reset();
-  mkdirSync(join(f.root, "project"));
-  const root = await f.runtime.workspace.authorize({ path: join(f.root, "project"), posture: "read-only" });
+  const project = mkdtempSync(join(tmpdir(), "prologue-indexed-fallback-project-"));
+  const root = await f.runtime.workspace.authorize({ path: project, posture: "read-only" });
   const credentialRef = (await f.runtime.credentials.write({ label: "synthetic", secret: { plaintext: new TextEncoder().encode("synthetic") } })).ref;
   const character = f.runtime.characters.create({ id: "reader", name: "Reader", role: "Recall saved conventions", tools: [], memoryPolicy: { recall: true, write: false } });
   const session = await f.runtime.sessions.create(), budget = 350;

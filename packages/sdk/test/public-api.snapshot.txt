@@ -2795,6 +2795,7 @@ export interface ModuleConfig {
             maxLines?: number;
             maxBytes?: number;
         }>;
+        maxParallel?: number;
         deferToolSchemasBeyond?: number;
         inputWaitTtlMs?: number;
         askUserQuestionTypes?: readonly PendingQuestionType[];
@@ -2842,6 +2843,8 @@ export interface ModuleConfig {
     readonly workspace?: Readonly<{
         secretPatterns?: readonly string[];
         leaseWaitMs?: number;
+        commandTimeoutMs?: number;
+        read?: Partial<WorkspaceReadLimits>;
     }>;
     readonly model?: Readonly<{
         images?: Partial<ImageLimits>;
@@ -2881,6 +2884,7 @@ export interface ResolvedConfig {
             maxLines: number;
             maxBytes: number;
         }>;
+        maxParallel?: number;
         inputWaitTtlMs: number | undefined;
         askUserQuestionTypes: readonly PendingQuestionType[] | undefined;
         askUserReferenceKinds: readonly AskUserReferenceKind[] | undefined;
@@ -2926,6 +2930,8 @@ export interface ResolvedConfig {
     readonly workspace: Readonly<{
         secretPatterns: readonly string[];
         leaseWaitMs: number;
+        commandTimeoutMs?: number;
+        read?: WorkspaceReadLimits;
     }>;
     readonly model: Readonly<{
         tokenBudget: number | undefined;
@@ -3574,25 +3580,6 @@ export declare function createIgnoreRules(input?: {
     readonly explicitlyAllowed?: readonly string[];
     readonly ignored?: readonly string[];
 }): IgnoreRules;
-
-context/core/ignore.d.ts :: HARD_SENSITIVE
-HARD_SENSITIVE: readonly [
-    ".env",
-    ".npmrc",
-    ".netrc",
-    ".git-credentials",
-    ".pypirc",
-    ".pgpass",
-    "id_rsa",
-    "id_ed25519",
-    "id_ecdsa",
-    "id_dsa",
-    ".pem",
-    ".p12",
-    ".pfx",
-    ".aws",
-    ".ssh"
-]
 
 context/core/ignore.d.ts :: IgnoreRules
 export interface IgnoreRules {
@@ -6117,6 +6104,25 @@ export type ProviderReason = "context-overflow" | "quota-exceeded" | "model-not-
 
 kernel/core/glob.d.ts :: globToRegExp
 export declare function globToRegExp(glob: string): RegExp;
+
+kernel/core/hard-sensitive.d.ts :: HARD_SENSITIVE
+HARD_SENSITIVE: readonly [
+    ".env",
+    ".npmrc",
+    ".netrc",
+    ".git-credentials",
+    ".pypirc",
+    ".pgpass",
+    "id_rsa",
+    "id_ed25519",
+    "id_ecdsa",
+    "id_dsa",
+    ".pem",
+    ".p12",
+    ".pfx",
+    ".aws",
+    ".ssh"
+]
 
 kernel/core/identity.d.ts :: AppIdentity
 export interface AppIdentity {
@@ -8795,6 +8801,8 @@ export type ModelEvent = Readonly<{
     name: string;
     text: string;
     resourceRef?: import("../../kernel/core/index.js").ExactRef<"resource">;
+    truncated?: boolean;
+    group?: number;
 }> | Readonly<{
     type: "unknown";
     frame: string;
@@ -9155,7 +9163,7 @@ export type WireMessage = Readonly<{
     text: string;
     image?: {
         readonly placeholder: string;
-        readonly mediaType: "image/png";
+        readonly mediaType: "image/png" | "image/jpeg" | "image/webp";
     };
 }>;
 
@@ -10250,6 +10258,7 @@ export interface ScheduleRun {
     readonly board: TaskBoard;
     readonly dispatched: number;
     readonly stoppedBecause: "settled" | "budget" | "cancelled";
+    readonly discarded?: readonly string[];
 }
 
 orchestration/core/subagent-input.d.ts :: SubagentAuthority
@@ -10644,6 +10653,7 @@ export interface BoardLimits {
     readonly maxReportsPerNode: number;
     readonly maxReportChars: number;
     readonly maxAttemptsPerNode: number;
+    readonly maxInputRefs?: number;
 }
 
 orchestration/core/taskboard-contract.d.ts :: BoardProposal
@@ -10837,6 +10847,7 @@ export interface TaskBoardStore {
         readonly expectedVersion: number;
         readonly node: NodeProposal;
         readonly scope?: BoardScope;
+        readonly limits?: BoardLimits;
     }): Promise<TaskBoard>;
     rewire(input: {
         readonly ref: ExactRef<"task-board">;
@@ -10845,6 +10856,7 @@ export interface TaskBoardStore {
         readonly dependsOn: readonly string[];
         readonly origins?: readonly InputRef[];
         readonly scope?: BoardScope;
+        readonly limits?: BoardLimits;
     }): Promise<TaskBoard>;
     reassign(input: {
         readonly ref: ExactRef<"task-board">;
@@ -10853,6 +10865,7 @@ export interface TaskBoardStore {
         readonly assignee: BoardAssignee | undefined;
         readonly origins?: readonly InputRef[];
         readonly scope?: BoardScope;
+        readonly limits?: BoardLimits;
     }): Promise<TaskBoard>;
     handOver(input: {
         readonly ref: ExactRef<"task-board">;
@@ -10902,6 +10915,7 @@ export interface TaskBoardStore {
         };
         readonly atMs: number;
         readonly limits?: BoardLimits;
+        readonly claim?: true;
     }): Promise<TaskBoard>;
     bindAttempt(input: {
         readonly ref: ExactRef<"task-board">;
@@ -10909,6 +10923,7 @@ export interface TaskBoardStore {
         readonly nodeId: string;
         readonly attemptId: string;
         readonly run: ExactRef<"run">;
+        readonly start?: true;
     }): Promise<TaskBoard>;
     settleAttempt(input: {
         readonly ref: ExactRef<"task-board">;
@@ -11026,7 +11041,7 @@ orchestration/core/taskboard-contract.d.ts :: WaitSettlement
 export type WaitSettlement = "satisfied" | "failed" | "expired" | "cancelled" | "needs-reconciliation" | "result-first" | "continued";
 
 orchestration/core/taskboard.d.ts :: createTaskBoardStore
-export declare function createTaskBoardStore(newId: () => string, store?: BoardRowStore): TaskBoardStore;
+export declare function createTaskBoardStore(newId: () => string, store?: BoardRowStore, limits?: Partial<BoardLimits>): TaskBoardStore;
 
 orchestration/core/waits.d.ts :: CheckLane
 export interface CheckLane {
@@ -11560,6 +11575,7 @@ export interface LineageWalk {
     readonly chain: readonly LineageNode[];
     readonly rootedInOriginal: boolean;
     readonly brokenAt: ExactRef<"resource"> | undefined;
+    readonly originDeleted?: boolean;
 }
 
 resource/core/lineage.d.ts :: ResourceRole
@@ -11646,7 +11662,7 @@ export interface ResourceChunk {
 resource/core/publish.d.ts :: ResourceDeclaration
 export interface ResourceDeclaration {
     readonly mediaKind: ResourceMediaKind;
-    readonly byteLength: number;
+    readonly byteLength?: number;
     readonly label: string;
 }
 
@@ -11674,6 +11690,7 @@ resource/core/publish.d.ts :: ResourcePersistence
 interface ResourcePersistence {
     load(): Promise<LineageSnapshot | undefined>;
     save(state: LineageSnapshot): Promise<void>;
+    onSkipped?(detail: string): void;
 }
 
 resource/core/publish.d.ts :: ResourceStage
@@ -13310,6 +13327,7 @@ export declare function extractFromSource(input: {
     readonly noteUsage: (receipt: UsageReceipt) => void;
     readonly limits?: ExtractLimits;
     readonly cancelled?: () => boolean;
+    readonly beforeWindow?: () => void;
 }): Promise<Extraction>;
 
 source/core/extract.d.ts :: Extraction
@@ -13317,6 +13335,7 @@ export interface Extraction {
     readonly text: string;
     readonly citation: SourceCitation;
     readonly usage: UsageReceipt;
+    readonly truncated?: boolean;
 }
 
 source/core/extract.d.ts :: ExtractLimits
@@ -13375,6 +13394,7 @@ export interface IngestReceipt {
     readonly read: number;
     readonly quarantined: number;
     readonly cancelled: boolean;
+    readonly truncated?: boolean;
 }
 
 source/core/ingest.d.ts :: ingestWebPage
@@ -13428,6 +13448,7 @@ export type SelectWebSearchAdapter = (protocol: string) => WebSearchAdapter;
 source/core/search.d.ts :: WebSearchAdapter
 export interface WebSearchAdapter {
     readonly protocol: string;
+    readonly method?: "POST" | "GET";
     readonly authScheme: ModelAuthScheme;
     readonly maxPerCall: number;
     extraHeaders(): Readonly<Record<string, string>>;
@@ -13441,6 +13462,7 @@ source/core/search.d.ts :: WebSearchBody
 export interface WebSearchBody {
     readonly bytes: Uint8Array;
     readonly contentType?: string;
+    readonly query?: Readonly<Record<string, string>>;
 }
 
 source/core/search.d.ts :: WebSearchHit
@@ -13498,6 +13520,7 @@ export interface IndexBuild {
         readonly why: string;
     }[];
     readonly ready: boolean;
+    readonly truncated?: boolean;
 }
 
 source/core/source.d.ts :: SearchHit
@@ -13822,6 +13845,7 @@ export interface CodeRun {
     readonly result: unknown;
     readonly stoppedAt?: string;
     readonly why?: string;
+    readonly resultTruncated?: boolean;
 }
 
 tool/core/code-mode.d.ts :: CodeScript
@@ -13980,7 +14004,12 @@ export interface ToolInvoker {
         readonly recheck: HostRecheck;
         readonly recheckInput?: () => boolean | Promise<boolean>;
         readonly now: ClockReading;
+        readonly signal?: AbortSignal;
+        readonly onAwaiting?: (effect: Effect) => void;
+        readonly onAwaitingInput?: (question: InputQuestion) => void;
+        readonly onAwaitingInputClosed?: (closed: InputQuestionClosed) => void;
     }): Promise<readonly ToolObservation[]>;
+    readonly maxParallel?: number;
     close(): void;
     registrationOf?(name: string): ToolRegistration | undefined;
     pausedFor?(name: string): Error | undefined;
@@ -14102,6 +14131,7 @@ export interface Observation {
     readonly body: ExactRef<"resource">;
     readonly takenAtMs: number;
     readonly expiresAtMs: number;
+    readonly shrunkBy?: number;
 }
 
 ui-control/core/surface.d.ts :: ObservationKind
@@ -14201,6 +14231,9 @@ export interface UiControl {
         readonly kind: ObservationKind;
         readonly nowMs: number;
         readonly cancelled?: () => boolean;
+        readonly gate?: EffectGate;
+        readonly now?: ClockReading;
+        readonly clockMs?: () => Promise<number>;
     }): Promise<Observation>;
     prepare(input: {
         readonly observationRef: ExactRef<"observation">;
@@ -14511,9 +14544,6 @@ MAX_READ_LINES = 2000
 workspace/core/root.d.ts :: READ_ONLY_METADATA
 READ_ONLY_METADATA: readonly [
     ".git",
-    ".prologue",
-    ".claude",
-    ".husky",
     "node_modules"
 ]
 
@@ -14530,10 +14560,12 @@ export interface Workspace {
         readonly path: string;
         readonly posture?: SandboxPosture;
         readonly copyOf?: ExactRef<"authorized-root">;
+        readonly trusted?: boolean;
     }): Promise<AuthorizedRoot>;
     adopt(grant: WorkspaceGrant, options?: {
         readonly posture?: SandboxPosture;
         readonly copyOf?: ExactRef<"authorized-root">;
+        readonly trusted?: boolean;
     }): Promise<AuthorizedRoot>;
     copiesOf(ref: ExactRef<"authorized-root">): readonly AuthorizedRoot[];
     ignoreFor(ref: ExactRef<"authorized-root">): IgnoreRules;
@@ -14570,6 +14602,7 @@ workspace/core/root.d.ts :: WorkspaceReader
 export interface WorkspaceReader {
     list(input: {
         readonly path?: string;
+        readonly includeIgnored?: boolean;
     }): Promise<{
         readonly entries: readonly WorkspaceEntry[];
     }>;
@@ -14577,6 +14610,7 @@ export interface WorkspaceReader {
         readonly query: string;
         readonly path?: string;
         readonly regex?: boolean;
+        readonly includeIgnored?: boolean;
     }): Promise<{
         readonly matches: readonly WorkspaceMatch[];
         readonly truncated?: boolean;
@@ -14584,6 +14618,7 @@ export interface WorkspaceReader {
     find(input: {
         readonly glob: string;
         readonly path?: string;
+        readonly includeIgnored?: boolean;
     }): Promise<{
         readonly paths: readonly string[];
         readonly truncated: boolean;
@@ -14594,6 +14629,15 @@ export interface WorkspaceReader {
         readonly fromRoot?: boolean;
         readonly forEdit?: boolean;
     }): Promise<WorkspaceRead>;
+}
+
+workspace/core/root.d.ts :: WorkspaceReadLimits
+export interface WorkspaceReadLimits {
+    readonly maxFindPaths: number;
+    readonly maxFindDirs: number;
+    readonly maxSearchFiles: number;
+    readonly maxSearchMatches: number;
+    readonly wholeReadBytes: number;
 }
 
 workspace/core/secrets.d.ts :: HARD_SECRET_PATTERNS

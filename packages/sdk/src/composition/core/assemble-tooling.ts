@@ -314,7 +314,7 @@ export function assembleToolDeps(
   };
 
   /**
-   * @param observation 观察上限。**不给就用 Runtime 那份。**
+   * @param tool 观察上限与池宽（`config.tool.observation` / `maxParallel`）。**不给就用 Runtime 那份。**
    *
    * 一次 Run 要能传自己那份：这条会话装的场景包配得动它（`tool` 那一
    * 组），而这里冻的时候只看得见 Runtime 级的——不收这个参数的话，包
@@ -322,7 +322,7 @@ export function assembleToolDeps(
    * @param runSystemTools 这一跑看到的闭集（没有根时工作区那几样标不可用）。**不给就用 Runtime 那份。**
    */
   const buildInvoker = (
-    observation: typeof runtimeConfig.tool.observation = runtimeConfig.tool.observation,
+    tool: Pick<typeof runtimeConfig.tool, "observation" | "maxParallel"> = runtimeConfig.tool,
     origin?: () => EffectOrigin | undefined,
     scopedEffects: EffectChain = effects,
     dynamicTools?: readonly ToolRegistration[],
@@ -362,7 +362,8 @@ export function assembleToolDeps(
       catalog: overlayFrozenToolCatalog(scopeFrozenToolCatalog(tools.freeze(), runTools), dynamicTools ?? []),
       effects: scopedEffects,
       resources,
-      observation,
+      observation: tool.observation,
+      ...(tool.maxParallel === undefined ? {} : { maxParallel: tool.maxParallel }),
       allowed: byOwner ? runSystemTools : gatedByBroker(runSystemTools),
       hooks,
       /*
@@ -375,7 +376,7 @@ export function assembleToolDeps(
         cells.nextId += 1;
         return `${cells.nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
       },
-      holdWindowPicture: (bytes) => holdWindowPictureBytes(scope, bytes),
+      holdWindowPicture: (bytes, mediaType) => holdWindowPictureBytes(scope, bytes, mediaType),
     });
   return {
     sharedSystemToolDeps,
@@ -386,6 +387,8 @@ export function assembleToolDeps(
 async function holdWindowPictureBytes(
   scope: Pick<RuntimeScope, "input" | "cells" | "random" | "resources">,
   bytes: Uint8Array,
+  /** 调用器按头几个字节认出来的类型（PNG / JPEG / WebP）。Host 暂存那条路由 Host 自己再认一遍。 */
+  mediaType: string,
 ): Promise<ExactRef<"resource">> {
   scope.cells.nextId += 1;
   const stageId = `window-${scope.cells.nextId.toString(36)}-${scope.random.nextBelow(0xffffff).toString(36)}`;
@@ -412,7 +415,7 @@ async function holdWindowPictureBytes(
     }
   }
   const ref = scope.resources.adoptHostBytes(
-    { stageId, byteLength: bytes.byteLength, digest: "window", label: "target window", mediaType: "image/png" },
+    { stageId, byteLength: bytes.byteLength, digest: "window", label: "target window", mediaType },
     async (offset, length) => {
       const slice = bytes.subarray(offset, Math.min(bytes.byteLength, offset + length));
       return { bytes: slice, done: offset + slice.byteLength >= bytes.byteLength };
@@ -517,6 +520,7 @@ export function assembleMutation(
         reviewMaxBytes: runtimeConfig.resource.publish.maxBytes,
         secrets: secretScanner,
         leaseWaitMs: runtimeConfig.workspace.leaseWaitMs,
+        ...(runtimeConfig.workspace.commandTimeoutMs === undefined ? {} : { commandTimeoutMs: runtimeConfig.workspace.commandTimeoutMs }),
         publishReview: async (review: PatchReview | CommandReview | RewindReview) => {
           const bytes = new TextEncoder().encode(JSON.stringify(review));
           const stage = resources.stage({

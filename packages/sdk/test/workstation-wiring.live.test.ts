@@ -678,6 +678,26 @@ describe("接线：Skill 发现与资料摄入都从真实授权根读", () => {
     expect(build.chunks.map((chunk) => chunk.id).sort()).toEqual(["docs/login.md", "docs/logout.md"]);
     expect(build.ready).toBe(true);
   });
+
+  it("超过整份读上限的文件：摄入照旧跳过，不把前段当整份进索引", async () => {
+    writeFileSync(join(project, "docs", "huge.md"), `${"filler line\n".repeat(7000)}the tail of the huge file\n`);
+    const root = await runtime.workspace.authorize({ path: project });
+    const source = runtime.sources.register({ id: "docs", kind: "local-directory", label: "l", rootRef: root.ref });
+    const build = await runtime.ingestSourceFrom({ sourceRef: source.ref, rootRef: root.ref, dir: "docs" });
+    expect(build.chunks.map((chunk) => chunk.id).sort()).toEqual(["docs/login.md", "docs/logout.md"]);
+    expect(build.ready).toBe(true);
+  });
+
+  it("超过整份读上限的 SKILL.md 读整份，同一目录里的别的 Skill 不跟着消失", async () => {
+    mkdirSync(join(project, "skills", "big"), { recursive: true });
+    writeFileSync(join(project, "skills", "big", "SKILL.md"), `# A big skill\n\n${"body line\n".repeat(9000)}`);
+    const root = await runtime.workspace.authorize({ path: project });
+    const index = await runtime.discoverSkillsIn(root.ref, { dirs: ["skills"] });
+    expect(index.candidates.map((candidate) => [candidate.name, candidate.summary])).toEqual([
+      ["big", "A big skill"],
+      ["commit", "Write a commit message"],
+    ]);
+  });
 });
 
 describe("接线：子循环真的跑起来", () => {

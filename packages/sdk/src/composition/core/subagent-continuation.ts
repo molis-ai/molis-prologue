@@ -15,7 +15,6 @@ import { assertReportIsBounded, type SubagentEnvelope, type SubagentHandle, type
 import { subagentReportStateFromEvent, type ChildStartBarrier } from "../../orchestration/core/index.js";
 import type { Run, SessionOpeningReader } from "../../session/core/index.js";
 import { assertSubagentAuthority, requireSubagentTarget, type SubagentTarget } from "../../orchestration/core/index.js";
-import { claimUnusedWorkspaceRoot } from "../../workspace/core/index.js";
 
 const SANDBOX_RANK: Readonly<Record<string, number>> = { "read-only": 0, "workspace-write": 1, "danger-full-access": 2 };
 const sandboxRank = (value: string | undefined) => value !== undefined && Object.hasOwn(SANDBOX_RANK, value) ? SANDBOX_RANK[value] : undefined;
@@ -207,9 +206,6 @@ export async function continueSubagent(input: {
       }
     };
     assertDispatch?.();
-    if (renewed !== undefined && !claimUnusedWorkspaceRoot(renewed)) {
-      throw createPrologueError("SUBAGENT_ESCALATION", "A renewed workspace grant must be unused by other attempts.");
-    }
     input.barrier?.hold(handle.session.id);
     const started = await (input.startRun ?? input.runtime.startAgentRun)({
       session,

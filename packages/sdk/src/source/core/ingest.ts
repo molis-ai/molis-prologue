@@ -1,11 +1,11 @@
-import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import type { ExactRef } from "../../kernel/core/index.js";
 import type { Chunk, IndexBuild, SourceRegistry } from "./source.js";
 
 /**
  * 把一份来源**摄进来**，变成可检索的资料版本。
  *
  * 本地目录和公开网页**走同一道门**：都在这一册里切块、都交给同一个
- * `build`、都要「全部成功才切就绪指针」。分两条路的话，两边的坏块
+ * `build`、都按「有一块好的就切就绪指针」。分两条路的话，两边的坏块
  * 隔离、上界、取消迟早会长得不一样。
  *
  * 不拥有：索引和搜索本身（那在 `source`）、出网闸、Host 的读文件。
@@ -15,7 +15,7 @@ import type { Chunk, IndexBuild, SourceRegistry } from "./source.js";
 export interface IngestLimits {
   /** 一块最多多少字。 */
   readonly maxChunkChars: number;
-  /** 一份来源最多切几块。**超了就是超了**，不静默丢后面的。 */
+  /** 一份来源最多切几块。超了只收前面那么多，回执标 `truncated`——**不静默丢，也不整份拒**。 */
   readonly maxChunks: number;
 }
 
@@ -80,13 +80,18 @@ export interface IngestReceipt {
   readonly quarantined: number;
   /** 被取消了吗。**取消的半成品不是就绪。** */
   readonly cancelled: boolean;
+  /**
+   * 没装下全部内容：块数到了上限、后面那几份没再读；或者网页长过这次抓取读的上限、
+   * 只索引了前面那一截。`build.truncated` 同样标着。装全了时不出现。
+   */
+  readonly truncated?: boolean;
 }
 
 /**
  * 摄入一批东西，建一版索引。
  *
- * **一次有界动作**：有进度、可取消、坏块隔离、失败不切就绪指针。
- * 最后那一条靠 `build`——它只在整份都成的时候才切。
+ * **一次有界动作**：有进度、可取消、坏块隔离、一块好的都没有就不切就绪指针。
+ * 最后那一条靠 `build`。块数到了上限就不再往下读，已经切好的照样建成一版、标 `truncated`。
  */
 export async function ingest(input: {
   readonly registry: SourceRegistry;
@@ -101,8 +106,13 @@ export async function ingest(input: {
   const chunks: Chunk[] = [];
   const bad: { readonly id: string; readonly why: string }[] = [];
   let read = 0;
+  let truncated = false;
 
   for (const [at, item] of input.items.entries()) {
+    if (truncated) {
+      // 装满了。后面那几份不再读——读了也进不来。
+      break;
+    }
     if (input.cancelled?.() === true) {
       /*
        * **取消了就不建版本。**
@@ -144,15 +154,13 @@ export async function ingest(input: {
     for (const chunk of chunkText(text, item.origin, limits)) {
       if (chunks.length >= limits.maxChunks) {
         /*
-         * **超了就是超了。**
+         * **超了只收前面那么多，并且说出来。**
          *
-         * 静默丢掉后面的话，搜不到的东西看起来只是「没有」——而它
-         * 明明在源里。
+         * 整份拒的话，一个大目录永远建不出可搜的一版；静默丢的话，搜不到的东西
+         * 看起来只是「没有」。标 `truncated`，人知道后面还有没进来的。
          */
-        throw createPrologueError(
-          "SOURCE_LIMIT_EXCEEDED",
-          `That source produced more than ${limits.maxChunks} chunks; nothing was indexed.`,
-        );
+        truncated = true;
+        break;
       }
       chunks.push(chunk);
     }
@@ -164,12 +172,18 @@ export async function ingest(input: {
     chunks,
     limits: { maxChunkChars: limits.maxChunkChars, maxChunks: limits.maxChunks },
   });
+  const short = truncated || build.truncated === true;
   return {
     // 隔离名单要合上：`build` 只知道它自己判出来的那些。
-    build: { ...build, quarantined: Object.freeze([...build.quarantined, ...bad]) },
+    build: {
+      ...build,
+      quarantined: Object.freeze([...build.quarantined, ...bad]),
+      ...(short ? { truncated: true } : {}),
+    },
     read,
     quarantined: bad.length,
     cancelled: false,
+    ...(short ? { truncated: true } : {}),
   };
 }
 
@@ -191,7 +205,8 @@ export async function ingestWebPage(input: {
   readonly limits?: IngestLimits;
   readonly onProgress?: (progress: IngestProgress) => void;
 }): Promise<IngestReceipt> {
-  return ingest({
+  let pageTruncated = false;
+  const receipt = await ingest({
     registry: input.registry,
     ref: input.ref,
     items: [
@@ -199,18 +214,11 @@ export async function ingestWebPage(input: {
         origin: input.url,
         read: async () => {
           const page = await input.fetch(input.url);
-          if (page.truncated) {
-            /*
-             * **截断的那一份不进索引。**
-             *
-             * 半页内容建出来的索引和整页的长得一模一样，而搜的人会
-             * 以为「这一页里没有」——它可能就在被切掉的后半截里。
-             */
-            throw createPrologueError(
-              "SOURCE_LIMIT_EXCEEDED",
-              `That page was longer than this build will read; it was not indexed.`,
-            );
-          }
+          /*
+           * **长网页照样进索引，只是说出来。** 整页拒的话，一篇长文档永远搜不了；
+           * 前面那一截照样建成一版，回执标 `truncated`——搜的人知道后半截没进来。
+           */
+          pageTruncated = page.truncated;
           return page.text;
         },
       },
@@ -218,4 +226,7 @@ export async function ingestWebPage(input: {
     ...(input.limits === undefined ? {} : { limits: input.limits }),
     ...(input.onProgress === undefined ? {} : { onProgress: input.onProgress }),
   });
+  return pageTruncated && receipt.truncated !== true
+    ? { ...receipt, build: { ...receipt.build, truncated: true }, truncated: true }
+    : receipt;
 }

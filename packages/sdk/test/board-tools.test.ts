@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   createRuntime,
+  DEFAULT_BOARD_LIMITS,
   type ExactRef,
   type ModelEvent,
   type PolicyRule,
@@ -482,7 +483,7 @@ describe("模型手上那块任务图", () => {
     await it_.runtime.shutdown();
   });
 
-  it("**一条进展超长是失败，不是悄悄截半句**", async () => {
+  it("**一条进展超长截断、以 … 收尾**，进展和顺带的状态照样落下", async () => {
     const it_ = await bench();
     it_.stage([
       call("c1", "board-plan", { nodes: twoSteps("worker"), idempotencyKey: "p" }),
@@ -490,13 +491,17 @@ describe("模型手上那块任务图", () => {
     ]);
     const board = boardIdIn((await it_.run(it_.characters.planner)).join("\n"));
     it_.stage([
-      call("c2", "board-report", { board, version: 1, node: "read", note: "x".repeat(501) }),
+      call("c2", "board-report", { board, version: 1, node: "read", note: "x".repeat(DEFAULT_BOARD_LIMITS.maxReportChars + 1), state: "running" }),
       say("tried"),
     ]);
-    const denied = (await it_.run(it_.characters.worker)).join("\n");
-    expect(denied).toContain("over the limit of 500");
+    const said = (await it_.run(it_.characters.worker)).join("\n");
+    expect(said).not.toContain("TASKBOARD_PROPOSAL_INVALID");
     const held = it_.runtime.boards.get(mintRef("task-board", board));
-    expect(held.nodes.find((node) => node.id === "read")?.reports).toHaveLength(0);
+    const read = held.nodes.find((node) => node.id === "read");
+    expect(read?.state).toBe("running");
+    expect(read?.reports).toHaveLength(1);
+    expect(read?.reports[0]?.note).toHaveLength(DEFAULT_BOARD_LIMITS.maxReportChars);
+    expect(read?.reports[0]?.note.endsWith("…")).toBe(true);
     await it_.runtime.shutdown();
   });
 

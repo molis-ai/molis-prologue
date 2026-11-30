@@ -292,8 +292,9 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
   const credentials = new NodeCredentials();
   const env = adoptEnvCredentials(credentials, options);
   const assertAllowedRoot = allowedRootsOf(options.allowedRoots);
-  const workspace = new NodeWorkspace();
   const { storageRoot, storage, closeStorage } = createHostStorage(options);
+  // Host 自己的存储（会话、检查点、租约、日志）只有 Host 一个写主人：工作区经任何一份根都碰不到它。
+  const workspace = new NodeWorkspace([storageRoot]);
   const intake = new NodeIntake(workspace, storageRoot);
   // 名单条目在地址闸里解析（主机名 / IP 字面量，可带端口，IPv6 带方括号），这里只去空白、统一小写。
   const privateHosts = (options.network?.allowedPrivateHosts ?? []).map((host) => host.trim().toLowerCase());
@@ -308,8 +309,8 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
     now: () => Date.now(),
     ...(options.leaseWaitPollMs === undefined ? {} : { pollMs: options.leaseWaitPollMs }),
   });
-  const resolveForWrite = (rootId: string, relativePath: string): string =>
-    workspace.resolveForWrite(rootId, relativePath);
+  const resolveForWrite = (rootId: string, relativePath: string, options?: { readonly removal?: boolean }): string =>
+    workspace.resolveForWrite(rootId, relativePath, options);
   // 检查点索引和别的落盘放一起。**重启之后还在**。
   const checkpoints = new NodeCheckpoints(resolveForWrite, join(storageRoot, "checkpoints"));
   const processes = new NodeProcesses(
@@ -426,6 +427,7 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
       return watchRoot({
         absolute: workspace.absolutePathOf(input.rootRef),
         onChange: input.onChange,
+        hostDirs: [storageRoot],
       });
     },
     openInteractive: (request) => commands.interactive(request),

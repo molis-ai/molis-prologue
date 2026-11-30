@@ -2,15 +2,15 @@ import { isTerminal } from "./taskboard-contract.js";
 import {
   createPrologueError
 } from "../../kernel/core/index.js";
-import { DEFAULT_BOARD_LIMITS, describeAssignee, inputRefs, reportsFor, type NodeReport, type NodeState, type TaskBoardStore, type TaskNode } from './taskboard-contract.js';
+import { boundedNote, describeAssignee, inputRefs, reportsFor, type NodeReport, type NodeState, type TaskBoardStore, type TaskNode } from './taskboard-contract.js';
 import { checkScope, draftOf, moveTo, staleness, view } from './taskboard-graph.js';
 import type { BoardRepository } from './taskboard-repository.js';
 export class BoardProgress {
-  constructor(private readonly repository: Pick<BoardRepository, 'serially' | 'guard' | 'scope' | 'save' | 'announce' | 'heldOf'>) { }
+  constructor(private readonly repository: Pick<BoardRepository, 'serially' | 'guard' | 'scope' | 'save' | 'announce' | 'heldOf' | 'limitsOf'>) { }
   report: TaskBoardStore['report'] = async (input) => {
-    const { serially, guard, save, announce } = this.repository;
+    const { serially, guard, save, announce, limitsOf } = this.repository;
     return serially(input.ref.id, async () => {
-      const limits = input.limits ?? DEFAULT_BOARD_LIMITS;
+      const limits = limitsOf(input.limits);
       const held = guard(input.ref, input.expectedVersion, [input.nodeId]);
       checkScope(held, input.scope);
       const node = held.nodes.get(input.nodeId);
@@ -39,21 +39,14 @@ export class BoardProgress {
           `"${node.id}" is assigned to ${describeAssignee(node.assignee)}; only its assignee reports on it.`,
         );
       }
-      if (input.note.length < 1) {
-        throw createPrologueError("TASKBOARD_PROPOSAL_INVALID", "A progress note needs some text.");
-      }
-      if (input.note.length > limits.maxReportChars) {
-        // **超了是失败，不是截断。** 图上留半句话，读的人不知道后面还有。
-        throw createPrologueError(
-          "TASKBOARD_PROPOSAL_INVALID",
-          `That note is ${input.note.length} characters, over the limit of ${limits.maxReportChars}; ` +
-          "shorten it, or put the long form behind a resource reference.",
-        );
-      }
-      const inputs = inputRefs(input.inputs, `A report on "${node.id}"`);
+      const inputs = inputRefs(input.inputs, `A report on "${node.id}"`, [], limits.maxInputRefs);
+      /*
+       * **超长截断，以 `…` 收尾**：读的人看得出后面还有；不因为话多就把整条进展连同顺带的状态转换拒掉。
+       * 空说明也收（只挪状态时不必凑一句话）。
+       */
       const report: NodeReport = {
         by: input.by, ...(input.session === undefined ? {} : { session: input.session }),
-        ...(input.human === undefined ? {} : { human: input.human }), note: input.note, atMs: input.atMs,
+        ...(input.human === undefined ? {} : { human: input.human }), note: boundedNote(input.note, limits.maxReportChars), atMs: input.atMs,
         ...(inputs.length === 0 ? {} : { inputs })
       };
       // 满了丢最早的那条。**不是拒绝**——正在干活的那个不该因为

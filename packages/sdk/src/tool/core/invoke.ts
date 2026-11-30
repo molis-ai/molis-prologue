@@ -1,6 +1,7 @@
 import {
   createPrologueError,
   errorFromUnknown,
+  sniffMediaType,
   type ClockReading,
   type ExactRef,
 } from "../../kernel/core/index.js";
@@ -27,22 +28,37 @@ import type { HookBus } from "../../hooks/core/index.js";
 import type { ResourceStore } from "../../resource/core/index.js";
 import { validateDynamicToolRegistrations, type FrozenToolCatalog, type ToolCatalogLimits, type ToolRegistration } from "./catalog.js";
 import { WORKSPACE_TOOL_NAMES, type SystemToolAvailability } from "./system.js";
+import { concurrencySegments, runsConcurrently, toolPoolWidth } from "./concurrency.js";
+import { clipHeadTail } from "./head-tail.js";
 
-const PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
-const MAX_WINDOW_PNG_BYTES = 4_000_000;
+/** 一张窗口图最多多大（L5：单图上限，防一张图撑爆请求）。超了不发图，这一步只交字。 */
+const MAX_WINDOW_PICTURE_BYTES = 4_000_000;
 
-/** 一张目标窗口的 PNG。不是就停在这一步，不把别的字节送进模型。 */
-function assertWindowPng(bytes: Uint8Array): void {
-  if (
-    bytes.byteLength < PNG_SIGNATURE.length ||
-    bytes.byteLength > MAX_WINDOW_PNG_BYTES ||
-    PNG_SIGNATURE.some((byte, index) => bytes[index] !== byte)
-  ) {
-    throw createPrologueError(
-      "RESOURCE_PARSE_FAILED",
-      "This step's window picture is not one PNG, so it was not sent and the turn stops here.",
-    );
+/** 窗口图认得的三种类型。模型请求里的 `image.mediaType` 就是这三个之一。 */
+export type WindowPictureMediaType = "image/png" | "image/jpeg" | "image/webp";
+
+const WINDOW_PICTURE_TYPES: readonly WindowPictureMediaType[] = ["image/png", "image/jpeg", "image/webp"];
+
+/** 字符串是不是窗口图认得的类型。Agent 投影历史时用它收窄资源上记的类型。 */
+export function windowPictureMediaType(mediaType: string | undefined): WindowPictureMediaType | undefined {
+  return WINDOW_PICTURE_TYPES.find((one) => one === mediaType);
+}
+
+/**
+ * 这一张窗口图能不能发：按头几个字节认（PNG / JPEG / WebP），不超过单图上限。
+ * 不能发时回一句说给模型和事件账看的话（原因，不带字节）；这一步照常交字，不停这一轮。
+ */
+function windowPicture(bytes: Uint8Array): { readonly mediaType: WindowPictureMediaType } | { readonly dropped: string } {
+  const mediaType = windowPictureMediaType(sniffMediaType(bytes.subarray(0, 16)));
+  if (mediaType === undefined) {
+    return { dropped: "(window picture not sent: it is not a PNG, JPEG or WebP image; this step returns text only)" };
   }
+  if (bytes.byteLength > MAX_WINDOW_PICTURE_BYTES) {
+    return {
+      dropped: `(window picture not sent: it is ${String(bytes.byteLength)} bytes, over the ${String(MAX_WINDOW_PICTURE_BYTES)}-byte limit for one picture; this step returns text only)`,
+    };
+  }
+  return { mediaType };
 }
 
 /** 观察上限。装配根按 `config.tool.observation` 发下来。 */
@@ -254,14 +270,28 @@ export interface ToolInvoker {
     /** 这一次 Run 的取消信号。等人时停住原链。 */
     readonly signal?: AbortSignal;
   }): Promise<ToolObservation>;
-  /** 同一轮并行调多个。超上限失败。 */
+  /**
+   * 同一轮调多个，按 `runsConcurrently` 分段：连着的只读且幂等的调用同时飞（最多 `maxParallel` 个），其余每一条
+   * 都是屏障，独占、按原序。结果按请求的顺序交回，与谁先完成无关；一条失败只是那一条的失败观察，别的照跑。
+   * 取消（`signal`）之后不再开新的；在飞的只读结果丢掉（换成一条说明），在飞的写等它自己的回执。一笔结果未知
+   * （`EFFECT_RECONCILE_REQUIRED`）之后不再开新的屏障，没开的回「需要对账、什么都没跑」。
+   */
   invokeAll(input: {
     readonly requests: readonly ToolCallRequest[];
     readonly run: ToolRunner;
     readonly recheck: HostRecheck;
     readonly recheckInput?: () => boolean | Promise<boolean>;
     readonly now: ClockReading;
+    readonly signal?: AbortSignal;
+    readonly onAwaiting?: (effect: Effect) => void;
+    readonly onAwaitingInput?: (question: InputQuestion) => void;
+    readonly onAwaitingInputClosed?: (closed: InputQuestionClosed) => void;
   }): Promise<readonly ToolObservation[]>;
+  /**
+   * 同时在飞的可并发调用最多几个（`config.tool.maxParallel`，默认 `DEFAULT_TOOL_LIMITS.maxParallel`）。
+   * Agent 循环和 `invokeAll` 用同一个数。不给就是默认。
+   */
+  readonly maxParallel?: number;
   /** Run 结束之后迟到的观察不写进来。 */
   close(): void;
   /**
@@ -344,7 +374,7 @@ export function createToolInvoker(input: {
    * 把这一步的窗口图交给 Host 暂存，回一个能绑上模型调用的引用。
    * 不给的话，带图的那一步停住，不改成每一步都发图。
    */
-  readonly holdWindowPicture?: (bytes: Uint8Array) => Promise<ExactRef<"resource">>;
+  readonly holdWindowPicture?: (bytes: Uint8Array, mediaType: WindowPictureMediaType) => Promise<ExactRef<"resource">>;
   /**
    * 这一笔是谁提的。**每次过门现取**，不在构造时冻住——同一条 Run 里
    * 接管之后就换人了，冻住的话之后每一笔待批都记着上一个角色的名字。
@@ -363,6 +393,8 @@ export function createToolInvoker(input: {
    * 派出前（`dispatchHold`），人批完、钩子跑完、排队等完之后停住的那一笔在那里撤成 `cancelled`。不给就是不提前停。
    */
   readonly paused?: (action: { readonly name: string; readonly kind: string; readonly system: boolean }) => string | undefined;
+  /** 同时在飞的可并发调用最多几个。不给用目录上限里的 `maxParallel`；小于 1 按 1。 */
+  readonly maxParallel?: number;
 }): ToolInvoker {
   let closed = false;
 
@@ -423,13 +455,13 @@ export function createToolInvoker(input: {
     return args;
   };
 
-  /** 超限的部分发布成资源，事件里只留引用。 */
+  /**
+   * 超限的部分发布成资源，事件里只留引用。内联的那一份是**头 + 尾**（`clipHeadTail`）：开头一截、一行省略说明、
+   * 结尾一截，最后一行仍是资源引用——构建日志末尾的报错模型看得见。
+   */
   const observe = (registration: ToolRegistration, body: string): ToolObservation => {
-    const lines = body.split("\n");
-    const tooManyLines = lines.length > input.observation.maxLines;
-    const bytes = new TextEncoder().encode(body);
-    const tooBig = bytes.byteLength > input.observation.maxBytes;
-    if (!tooManyLines && !tooBig) {
+    const clip = clipHeadTail(body, { maxLines: input.observation.maxLines, maxUnits: input.observation.maxBytes, unit: "bytes" });
+    if (clip === undefined) {
       return {
         toolName: registration.name,
         text: body,
@@ -439,6 +471,7 @@ export function createToolInvoker(input: {
       };
     }
 
+    const bytes = new TextEncoder().encode(body);
     const stage = input.resources.stage({
       mediaKind: "text",
       byteLength: bytes.byteLength,
@@ -447,30 +480,36 @@ export function createToolInvoker(input: {
     stage.write(bytes);
     const handle = stage.publish();
 
-    const head = tooManyLines ? lines.slice(0, input.observation.maxLines).join("\n") : body;
-    const clipped = new TextDecoder().decode(
-      new TextEncoder().encode(head).subarray(0, input.observation.maxBytes),
-    );
     return {
       toolName: registration.name,
       // 明说截断过了。不标就等于骗消费方这是全部。
-      text: `${clipped}\n…(truncated; full output is in resource ${handle.ref.id})`,
+      text: [
+        ...(clip.head === "" ? [] : [clip.head]),
+        clip.omission,
+        ...(clip.tail === "" ? [] : [clip.tail]),
+        `…(truncated; full output is in resource ${handle.ref.id})`,
+      ].join("\n"),
       truncated: true,
       resourceRef: handle.ref,
       untrusted: true,
     };
   };
 
-  /** 工具回的是字，或字加一张窗口图。图不是 PNG、或放不进资源，这一步就停，不改成每步都发图。 */
+  /**
+   * 工具回的是字，或字加一张窗口图。图认不出（不是 PNG / JPEG / WebP）或超过单图上限：**不停这一轮**，
+   * 这一步只交字，观察第一行明说图没发、为什么——模型和事件账都看得见，不悄悄降级。
+   * 能发的图交给 Host 暂存；没接暂存的装配仍停在这一步，不改成每步都发图。
+   */
   const finishObservation = async (
     registration: ToolRegistration,
     produced: ToolProduct,
   ): Promise<ToolObservation> => {
     const text = typeof produced === "string" ? produced : produced.text;
     const image = typeof produced === "string" ? undefined : produced.image;
+    if (image === undefined) return observe(registration, text);
+    const picture = windowPicture(image);
+    if ("dropped" in picture) return observe(registration, `${picture.dropped}\n${text}`);
     const observed = observe(registration, text);
-    if (image === undefined) return observed;
-    assertWindowPng(image);
     const hold = input.holdWindowPicture;
     if (hold === undefined) {
       throw createPrologueError(
@@ -478,7 +517,7 @@ export function createToolInvoker(input: {
         "This step's window picture could not be attached, so the turn stops without sending a picture on every step.",
       );
     }
-    return { ...observed, imageRef: await hold(image) };
+    return { ...observed, imageRef: await hold(image, picture.mediaType) };
   };
 
   /** 终态回执按回放键记着。**回放只回原回执，不重跑。** */
@@ -846,16 +885,21 @@ export function createToolInvoker(input: {
     return observed;
   };
 
+  /** 和 `resolve` 同一条找法：目录里的先，闭集里的后；闭集里不可用的不算。 */
+  const registrationOf = (name: string): ToolRegistration | undefined => {
+    const system = input.allowed.find((entry) => entry.name === name);
+    return input.catalog.get(name) ?? (system?.available ? system.registration : undefined);
+  };
+  const width = toolPoolWidth(input.maxParallel ?? input.catalog.limits.maxParallel).width;
+
   return {
+    maxParallel: width,
+
     async invoke({ request, run, recheck, recheckInput, now, onAwaiting, onAwaitingInput, onAwaitingInputClosed, signal }): Promise<ToolObservation> {
       return one(request, run, recheck, now, onAwaiting, onAwaitingInput, signal, recheckInput, onAwaitingInputClosed);
     },
 
-    registrationOf(name: string): ToolRegistration | undefined {
-      // 和 `resolve` 同一条找法：目录里的先，闭集里的后；闭集里不可用的不算。
-      const system = input.allowed.find((entry) => entry.name === name);
-      return input.catalog.get(name) ?? (system?.available ? system.registration : undefined);
-    },
+    registrationOf,
 
     pausedFor(name: string): Error | undefined {
       const system = input.allowed.find((entry) => entry.name === name);
@@ -866,45 +910,45 @@ export function createToolInvoker(input: {
       return pause === undefined ? undefined : createPrologueError("EFFECT_PAUSED_FOR_RECONCILE", pause);
     },
 
-    async invokeAll({ requests, run, recheck, recheckInput, now }): Promise<readonly ToolObservation[]> {
-      if (requests.length > input.catalog.limits.maxParallel) {
-        throw createPrologueError(
-          "TOOL_PARALLEL_LIMIT",
-          `A turn may request at most ${input.catalog.limits.maxParallel} tools in parallel.`,
-        );
-      }
-      const waves = intoWaves(requests, (name) => input.catalog.get(name));
-      const observed: ToolObservation[] = [];
-      for (const [index, wave] of waves.entries()) {
-        /*
-         * **一波之内并行，波与波之间串行。**
-         *
-         * 同一把锁的两个调用排在不同波，所以「写同一个文件」不会两个
-         * 一起飞——单一写主人是笼子，不是调度器的偏好。
-         */
-        const settled = await Promise.allSettled(
-          wave.map((request) => one(request, run, recheck, now, undefined, undefined, undefined, recheckInput)),
-        );
-        for (const [k, result] of settled.entries()) {
-          observed.push(
-            result.status === "fulfilled"
-              ? result.value
-              : failedObservation(wave[k] as ToolCallRequest, result.reason),
-          );
+    async invokeAll({ requests, run, recheck, recheckInput, now, signal, onAwaiting, onAwaitingInput, onAwaitingInputClosed }): Promise<readonly ToolObservation[]> {
+      const observed: ToolObservation[] = new Array<ToolObservation>(requests.length);
+      const segments = concurrencySegments(requests, (request) => runsConcurrently(registrationOf(request.name)));
+      /**
+       * 一笔结果未知（`EFFECT_RECONCILE_REQUIRED`）之后不再开新的屏障——和 Agent 循环停在对账同一个道理：真未知不自动往下做
+       * （底线 #3）。只读且幂等的照常（不改世界）。普通失败仍不连坐。
+       */
+      let reconcile = false;
+      for (const segment of segments) {
+        const concurrent = segment.length > 1 || runsConcurrently(registrationOf(segment[0]!.item.name));
+        if (reconcile && !concurrent) {
+          const { item, index } = segment[0]!;
+          observed[index] = interruptedObservation(item, "TOOL_INTERRUPTED: this run stopped because an earlier action needs reconciliation. Nothing ran.");
+          continue;
         }
-        if (settled.some((result) => result.status === "rejected")) {
-          /*
-           * **一个失败只取消还没派出的兄弟。**
-           *
-           * 这一波里已经飞出去的照常收口（它们的结果在上面），后面几波
-           * 一个都不发——给它们一条「没派出」的占位，好让模型不对着一
-           * 个悬空的工具请求说话。
-           */
-          for (const later of waves.slice(index + 1).flat()) {
-            observed.push(neverDispatched(later));
+        let next = 0;
+        const aborted = (): boolean => signal?.aborted === true;
+        /** 一个池位：按原序取下一条，取消之后不再开新的。 */
+        const lane = async (): Promise<void> => {
+          while (next < segment.length) {
+            const { item, index } = segment[next]!;
+            next += 1;
+            if (aborted()) {
+              observed[index] = interruptedObservation(item, "TOOL_INTERRUPTED: this call was cancelled before the tool ran. Nothing ran.");
+              continue;
+            }
+            try {
+              const value = await one(item, run, recheck, now, onAwaiting, onAwaitingInput, signal, recheckInput, onAwaitingInputClosed);
+              // 在飞的只读，取消之后回来的结果丢掉；写的回执照收（它已经发生了）。
+              observed[index] = concurrent && aborted()
+                ? interruptedObservation(item, "TOOL_INTERRUPTED: this call was cancelled; the read-only tool had already started and its result was discarded. Nothing changed.")
+                : value;
+            } catch (error) {
+              if (errorFromUnknown(error).code === "EFFECT_RECONCILE_REQUIRED") reconcile = true;
+              observed[index] = failedObservation(item, error);
+            }
           }
-          break;
-        }
+        };
+        await Promise.all(Array.from({ length: Math.min(width, segment.length) }, lane));
       }
       return observed;
     },
@@ -932,6 +976,12 @@ function lockKeyOf(
   return `${request.name}:${JSON.stringify(on.map((key) => request.args[key] ?? null))}`;
 }
 
+/**
+ * 按登记的 `lockOn` 把一批调用切成锁波：同一把锁的两条不同波，`*` 独占一波。纯函数，留给自己排批的 App 用。
+ *
+ * 内置调用器（`invokeAll`、Agent 循环）**不按它排**：它们只让只读且幂等的调用同时飞，写一律是独占的屏障
+ * （`runsConcurrently`），所以同一把锁的两笔写本来就不会一起飞。
+ */
 export function intoWaves(
   requests: readonly ToolCallRequest[],
   lookup: (name: string) => ToolRegistration | undefined,
@@ -979,18 +1029,11 @@ function failedObservation(request: ToolCallRequest, error: unknown): ToolObserv
   });
 }
 
-/**
- * 这一次**压根没派出**。
- *
- * 兄弟里有人挂了，后面几波就不发了。但不能什么都不说——续跑会对着
- * 一个悬空的工具请求说话，而模型分不出「没做」和「做了没回话」。
- */
-function neverDispatched(request: ToolCallRequest): ToolObservation {
+/** 这一次没有交回结果：取消前没开跑，或取消后在飞的只读结果被丢掉。 */
+function interruptedObservation(request: ToolCallRequest, text: string): ToolObservation {
   return Object.freeze({
     toolName: request.name,
-    text:
-      "TOOL_NOT_DISPATCHED: a sibling tool in this turn failed, so this one was never dispatched. " +
-      "Nothing ran.",
+    text,
     truncated: false,
     resourceRef: undefined,
     untrusted: true,

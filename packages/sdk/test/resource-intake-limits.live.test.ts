@@ -45,19 +45,49 @@ async function fixture(config: ModuleConfig, run: (f: {
   } finally { await runtime.shutdown(); rmSync(directory, { recursive: true, force: true }); }
 }
 
-it("intake follows configured publish limits above and below the module default", async () => {
+it("PL-23: intake follows its own per-item limit, not the in-memory publish limit", async () => {
   await fixture({ resource: { publish: { maxBytes: 9 * 1024 * 1024 }, intake: { maxItemBytes: 10 * 1024 * 1024 } } }, async f => {
     writeFileSync(join(f.directory, "large.bin"), new Uint8Array(9 * 1024 * 1024));
     const batch = f.runtime.beginIntake(f.root), item = await batch.add("large.bin");
     await batch.publish(); expect(f.runtime.resources.inspect(item.ref)?.byteLength).toBe(9 * 1024 * 1024);
     await f.runtime.resources.revoke(item.ref);
   });
+  // The in-memory publish limit no longer squeezes intake: bytes never enter JS.
   await fixture({ resource: { publish: { maxBytes: 3 }, intake: { maxItemBytes: 10 } } }, async f => {
+    const batch = f.runtime.beginIntake(f.root), item = await batch.add("a.txt");
+    const [handle] = await batch.publish(); expect(handle?.byteLength).toBe(4);
+    await f.runtime.resources.revoke(item.ref);
+  });
+  // The intake limit itself is still a floor checked by the Host before a byte is read.
+  await fixture({ resource: { intake: { maxItemBytes: 3 } } }, async f => {
     const batch = f.runtime.beginIntake(f.root);
     await expect(batch.add("a.txt")).rejects.toMatchObject({ code: "RESOURCE_LIMIT_EXCEEDED" });
-    expect(batch.items).toEqual([]); await batch.cancel();
+    expect(batch.items).toEqual([]); expect(intakeFiles(f.store, "staged")).toEqual([]); await batch.cancel();
   });
 });
+
+it("PL-23: a file that fails to stage only fails its own add; the items already added still publish", async () => fixture({}, async f => {
+  const batch = f.runtime.beginIntake(f.root), a = await batch.add("a.txt");
+  const latch = f.hold("stage"), pending = batch.add("b.txt");
+  const rejected = expect(pending).rejects.toMatchObject({ code: "RESOURCE_INTAKE_DENIED" });
+  // The file changes between being opened and being staged: the Host refuses that one item.
+  await latch.entered; writeFileSync(join(f.directory, "b.txt"), "changed"); latch.release(); await rejected;
+  expect(batch.state).toBe("open"); expect(batch.items.map(item => item.ref.id)).toEqual([a.ref.id]);
+  const c = await batch.add("a.txt");
+  const handles = await batch.publish();
+  expect(handles.map(handle => handle.ref.id)).toEqual([a.ref.id, c.ref.id]);
+  expect(intakeFiles(f.store, "published")).toHaveLength(2); expect(intakeFiles(f.store, "staged")).toEqual([]);
+  for (const item of [a, c]) await f.runtime.resources.revoke(item.ref);
+}));
+
+it("PL-23: adds called together run one after another instead of refusing as busy", async () => fixture({}, async f => {
+  const batch = f.runtime.beginIntake(f.root);
+  const [a, b, missing] = await Promise.allSettled([batch.add("a.txt"), batch.add("b.txt"), batch.add("nope.txt")]);
+  expect(a.status).toBe("fulfilled"); expect(b.status).toBe("fulfilled"); expect(missing.status).toBe("rejected");
+  expect(batch.items.map(item => item.label)).toEqual(["a.txt", "b.txt"]);
+  const handles = await batch.publish(); expect(handles).toHaveLength(2);
+  for (const item of batch.items) await f.runtime.resources.revoke(item.ref);
+}));
 
 it("concurrent batches recheck shared capacity after real Host publication and cannot partly publish", async () => fixture({ resource: { publish: { maxBytes: 16, maxTotalBytes: 8 } } }, async f => {
   const first = f.runtime.beginIntake(f.root); const a = await first.add("a.txt"), b = await first.add("b.txt");
@@ -85,8 +115,9 @@ for (const boundary of ["stage", "publish"] as const) it(`cancel during ${bounda
   const latch = f.hold(boundary), pending = boundary === "stage" ? batch.add("b.txt") : batch.publish();
   const rejected = expect(pending).rejects.toMatchObject({ code: "RESOURCE_BATCH_FAILED" });
   await latch.entered;
-  await expect(batch.add("a.txt")).rejects.toMatchObject({ code: "RESOURCE_BATCH_FAILED" });
-  const cancelled = batch.cancel(); latch.release(); await Promise.all([rejected, cancelled]);
+  // A call made while one is in flight queues behind it; cancelled before its turn, it never runs.
+  const queued = expect(batch.add("a.txt")).rejects.toMatchObject({ code: "RESOURCE_BATCH_FAILED" });
+  const cancelled = batch.cancel(); latch.release(); await Promise.all([rejected, queued, cancelled]);
   expect(batch.state).toBe("cancelled"); expect(f.runtime.resources.publishedBytes).toBe(0);
   expect(intakeFiles(f.store, "staged")).toEqual([]);
   expect(intakeFiles(f.store, "published")).toEqual([]);

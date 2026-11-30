@@ -48,6 +48,7 @@ import {
   type DynamicTool,
   type ToolRunner,
   DEFAULT_TOOL_LIMITS,
+  toolPoolWidth,
 } from "../../tool/core/index.js";
 import {
   createEffectChain,
@@ -256,6 +257,10 @@ export function assembleStorage(
           metadata: encodeMetadata(state),
         });
       },
+      // 血缘里一条读不了的记录单独跳过、Runtime 照常建起来；跳过要看得见（不带 id）。
+      onSkipped(detail) {
+        ledgerFailures.push({ seq: ledgerFailures.length + 1, kind: "stored-row-skipped", detail });
+      },
     },
     createStoredPublishedResources(store, runtimeConfig.resource.publish.maxChunkBytes),
   );
@@ -314,6 +319,7 @@ export function assembleStorage(
     host: input.host,
     defaultPosture: posture.sandbox,
     defaultIgnored: runtimeConfig.context.ignored,
+    ...(runtimeConfig.workspace.read === undefined ? {} : { readLimits: runtimeConfig.workspace.read }),
   });
   return {
     ledgerFailures,
@@ -418,6 +424,12 @@ export function assembleCatalogs(
   const askedQuick = input.config?.tool?.quickTimeoutMs;
   if (askedQuick !== undefined && askedQuick > runtimeConfig.tool.quickTimeoutMs) {
     clamped("config.tool.quickTimeoutMs", askedQuick, runtimeConfig.tool.quickTimeoutMs);
+  }
+  // 池宽写坏了（小于 1、不是数）：配置里已按 1 算，这里告诉 App 一声。
+  const askedPool = input.config?.tool?.maxParallel;
+  if (askedPool !== undefined && toolPoolWidth(askedPool).clamped) {
+    ledgerFailures.push({ seq: ledgerFailures.length + 1, kind: "tool-timeout-clamped",
+      detail: `config.tool.maxParallel asked for ${String(askedPool)}; read-only tool calls run one at a time (pool width 1).` });
   }
   const tools = createToolCatalog({ ...DEFAULT_TOOL_LIMITS, maxTimeoutMs: runtimeConfig.tool.maxTimeoutMs,
     onTimeoutClamped: ({ tool, askedMs, appliedMs }) => clamped(`Tool "${tool}"`, askedMs, appliedMs) });

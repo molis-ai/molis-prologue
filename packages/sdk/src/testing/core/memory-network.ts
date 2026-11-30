@@ -13,6 +13,12 @@ export interface CallRecord {
   dispatchWait?: { readonly deadlineMs: number; readonly reject: (error: unknown) => void };
   /** 一次性许可的 id，不是长期密钥的 id。 */
   useTokenId: string;
+  /** 走的哪条通道、打到哪个 origin、是不是一次改图下载：改图下载认父调用时要核这三样（和真 Host 同一条）。 */
+  readonly channel?: string;
+  readonly origin?: string;
+  readonly imageDownload?: boolean;
+  /** 回来的正文最多多少字节；超了和真 Host 一样报 `MODEL_RESPONSE_INVALID`。 */
+  readonly maxResponseBytes?: number;
 }
 
 export interface UseToken {

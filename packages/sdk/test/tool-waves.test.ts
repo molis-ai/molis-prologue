@@ -83,11 +83,12 @@ describe("按锁键切波", () => {
 });
 
 /**
- * **一个失败只取消还没派出的兄弟。**
+ * **`invokeAll` 一条失败不连坐**（113-7 `T-04`）。
  *
- * 已经飞出去的照常收口——它们的副作用已经发生了，装作没发生比失败更糟。
+ * 写是独占的屏障、按原序一个个跑；一条普通失败只是那一条的失败观察，后面的照跑。
+ * 结果未知（要对账）之后才不再开新的写——见 `tool-concurrency.test.ts`。
  */
-describe("兄弟取消", () => {
+describe("一条失败不连坐", () => {
   async function ready() {
     const runtime = await createRuntime({
       app: { appId: "prologue.harness", appVersion: "0.1.0" },
@@ -123,35 +124,39 @@ describe("兄弟取消", () => {
     expect(observed[1]?.text).toContain("b did fine");
   });
 
-  it("后面几波一个都不发，但给占位说明", async () => {
+  it("一条失败不连坐：同一把锁的写按原序一个个跑完，各自交回自己的结果", async () => {
     const runtime = await ready();
     const invoker = runtime.createToolInvoker();
     const ran: string[] = [];
+    let flying = 0;
+    let most = 0;
     const observed = await invoker.invokeAll({
-      // 三个写同一个文件 → 三波。第一波挂了，后两波不该发。
+      // 三个写同一个文件：写是屏障，独占、按原序；第一个挂了，后两个照跑。
       requests: [
-        ask("writer", { path: "same" }),
-        ask("writer", { path: "same" }),
-        ask("writer", { path: "same" }),
+        ask("writer", { path: "same", n: 1 }),
+        ask("writer", { path: "same", n: 2 }),
+        ask("writer", { path: "same", n: 3 }),
       ],
       run: async ({ args }) => {
-        ran.push(String(args.path));
-        throw new Error("first wave failed");
+        flying += 1;
+        most = Math.max(most, flying);
+        ran.push(String(args.n));
+        await new Promise((resolve) => setTimeout(resolve, 2));
+        flying -= 1;
+        if (args.n === 1) throw new Error("first one failed");
+        return `wrote ${String(args.n)}`;
       },
       recheck: () => true,
       now: await runtime.readClock(),
     });
-    // **只跑了一次。**
-    expect(ran).toHaveLength(1);
-    expect(observed).toHaveLength(3);
-    expect(observed[0]?.text).toContain("first wave failed");
-    // 后两个有话说——不然续跑会对着两个悬空的工具请求说话。
-    expect(observed[1]?.text).toContain("TOOL_NOT_DISPATCHED");
-    expect(observed[2]?.text).toContain("TOOL_NOT_DISPATCHED");
-    expect(observed[1]?.text).toContain("Nothing ran");
+    expect(ran).toEqual(["1", "2", "3"]);
+    // 写从不并排飞：同一把锁的两笔写不会一起落盘。
+    expect(most).toBe(1);
+    expect(observed.map((one) => one.text)).toEqual([expect.stringContaining("first one failed"), "wrote 2", "wrote 3"]);
+    expect(observed.some((one) => one.text.includes("TOOL_NOT_DISPATCHED"))).toBe(false);
   });
 
-  it("占位观察仍然是不可信数据", async () => {
+  it("失败观察仍然是不可信数据，也不标截断", async () => {
     const runtime = await ready();
     const invoker = runtime.createToolInvoker();
     const observed = await invoker.invokeAll({
@@ -162,12 +167,13 @@ describe("兄弟取消", () => {
       recheck: () => true,
       now: await runtime.readClock(),
     });
-    // 截断标记和不可信标记都要在——占位不是「系统消息」。
+    // 第二笔照跑、照样失败：失败观察仍带不可信标记，也不标截断——它不是「系统消息」。
+    expect(observed[1]?.text).toContain("nope");
     expect(observed[1]?.untrusted).toBe(true);
     expect(observed[1]?.truncated).toBe(false);
   });
 
-  it("都成功时一个占位都没有", async () => {
+  it("都成功时各回各的结果", async () => {
     const runtime = await ready();
     const invoker = runtime.createToolInvoker();
     const observed = await invoker.invokeAll({

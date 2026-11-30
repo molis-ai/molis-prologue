@@ -29,6 +29,7 @@ export {
 export { takeSecretBytes, zeroize, type SecretIngress } from "./secret.js";
 export { armBoundedTimeout } from "./timer.js";
 export { globToRegExp, assertGlobIsUsable } from "./glob.js";
+export { HARD_SENSITIVE, hitsHardSensitive } from "./hard-sensitive.js";
 export { fingerprintJson, fingerprintText, stableStringify } from "./fingerprint.js";
 export { sniffMediaType } from "./media-type.js";
 export { bytesToLatin1, decodeBase64 } from "./base64.js";

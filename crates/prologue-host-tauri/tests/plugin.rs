@@ -38,6 +38,7 @@ fn app() -> tauri::App<tauri::test::MockRuntime> {
                 "workspace_run_command",
                 "sandbox_declare",
                 "workspace_change_path",
+                "workspace_read_bytes",
                 "workspace_start_background",
                 "workspace_open_interactive",
                 "workspace_write_interactive",
@@ -449,6 +450,248 @@ fn patches_and_commands_round_trip_through_the_command_layer() {
     .expect("run");
     assert_eq!(ran["exitCode"], 0);
     assert_eq!(ran["stdout"].as_str().unwrap().trim(), "hello");
+
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// `W-02`：`.prologue` 是项目自己的配置，能读能写；`.git` 照旧连写都拒（`C-03`）。和 Node Host 同一条规则。
+#[test]
+fn project_config_dirs_are_writable_but_git_is_not() {
+    let dir = std::env::temp_dir().join(format!("prologue-plugin-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(dir.join(".prologue")).unwrap();
+    std::fs::create_dir_all(dir.join(".git/hooks")).unwrap();
+    std::fs::write(dir.join(".prologue/instructions.md"), "old\n").unwrap();
+    std::fs::write(dir.join(".git/config"), "[core]\n").unwrap();
+
+    let app = app();
+    let window = window(&app);
+    invoke(
+        &window,
+        "sandbox_declare",
+        json!({"posture":"workspace-write"}),
+    )
+    .expect("declare writes");
+    invoke(
+        &window,
+        "handshake",
+        json!({ "app": { "appId": "prologue.harness", "appVersion": "0.1.0" } }),
+    )
+    .expect("handshake");
+    let grant = invoke(
+        &window,
+        "workspace_authorize",
+        json!({ "path": dir.to_string_lossy() }),
+    )
+    .expect("authorize");
+    let root_ref = grant["ref"].clone();
+
+    let read = invoke(
+        &window,
+        "workspace_read",
+        json!({ "rootRef": root_ref, "path": ".prologue/instructions.md" }),
+    )
+    .expect("read .prologue");
+    assert_eq!(read["text"], "old\n");
+    invoke(
+        &window,
+        "workspace_apply_patch",
+        json!({
+            "rootRef": root_ref,
+            "path": ".prologue/instructions.md",
+            "baseExists": true,
+            "baseText": "old\n",
+            "nextText": "new\n"
+        }),
+    )
+    .expect("write .prologue");
+    assert_eq!(
+        std::fs::read_to_string(dir.join(".prologue/instructions.md")).unwrap(),
+        "new\n"
+    );
+
+    for (path, base_exists, base) in [
+        (".git/config", true, "[core]\n"),
+        (".git/hooks/pre-commit", false, ""),
+    ] {
+        let refused = invoke(
+            &window,
+            "workspace_apply_patch",
+            json!({
+                "rootRef": root_ref,
+                "path": path,
+                "baseExists": base_exists,
+                "baseText": base,
+                "nextText": "pwned\n"
+            }),
+        )
+        .expect_err("git stays protected");
+        assert_eq!(refused["code"], "ROOT_PATH_PROTECTED", "{path}");
+    }
+    assert_eq!(
+        std::fs::read_to_string(dir.join(".git/config")).unwrap(),
+        "[core]\n"
+    );
+    assert!(!dir.join(".git/hooks/pre-commit").exists());
+
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// 单一写主人：根里装着 Host 自己的存储（App 私有数据目录下的 `store`）时，读、写、授权都进不去；
+/// 旁边的照常。和 Node Host 同一条规则（按真实路径，与目录名无关）。
+#[test]
+fn the_host_store_is_unreachable_through_a_root_that_contains_it() {
+    let app = app();
+    let window = window(&app);
+    invoke(
+        &window,
+        "sandbox_declare",
+        json!({"posture":"workspace-write"}),
+    )
+    .expect("declare writes");
+    invoke(
+        &window,
+        "handshake",
+        json!({ "app": { "appId": "prologue.harness", "appVersion": "0.1.0" } }),
+    )
+    .expect("handshake");
+    let data = app.path().app_data_dir().expect("app data dir");
+    std::fs::create_dir_all(data.join("store")).unwrap();
+    std::fs::write(data.join("store/probe.txt"), "STORE_ONLY_TOKEN\n").unwrap();
+    std::fs::write(data.join("other.txt"), "sibling\n").unwrap();
+    let grant = invoke(
+        &window,
+        "workspace_authorize",
+        json!({ "path": data.to_string_lossy() }),
+    )
+    .expect("authorize the data dir");
+    let root_ref = grant["ref"].clone();
+
+    for (command, args) in [
+        (
+            "workspace_read",
+            json!({ "rootRef": root_ref, "path": "store/probe.txt" }),
+        ),
+        (
+            "workspace_read",
+            json!({ "rootRef": root_ref, "path": "store/missing.txt" }),
+        ),
+        (
+            "workspace_list",
+            json!({ "rootRef": root_ref, "path": "store" }),
+        ),
+        (
+            "workspace_apply_patch",
+            json!({ "rootRef": root_ref, "path": "store/new.txt", "baseExists": false, "baseText": "", "nextText": "x" }),
+        ),
+        (
+            "workspace_apply_patch",
+            json!({ "rootRef": root_ref, "path": "store/probe.txt", "baseExists": true, "baseText": "STORE_ONLY_TOKEN\n", "nextText": "x" }),
+        ),
+        (
+            "workspace_read_bytes",
+            json!({ "rootRef": root_ref, "path": "store/probe.txt", "offset": 0, "length": 4 }),
+        ),
+        (
+            "workspace_change_path",
+            json!({ "rootRef": root_ref, "path": "other.txt", "to": "store/moved.txt" }),
+        ),
+        (
+            "workspace_authorize",
+            json!({ "path": data.join("store").to_string_lossy() }),
+        ),
+    ] {
+        let refused = invoke(&window, command, args).expect_err("the store stays the Host's");
+        assert_eq!(refused["code"], "ROOT_PATH_PROTECTED", "{command}");
+    }
+    assert_eq!(
+        std::fs::read_to_string(data.join("store/probe.txt")).unwrap(),
+        "STORE_ONLY_TOKEN\n"
+    );
+    assert!(!data.join("store/new.txt").exists());
+    let sibling = invoke(
+        &window,
+        "workspace_read",
+        json!({ "rootRef": root_ref, "path": "other.txt" }),
+    )
+    .expect("a sibling of the store reads");
+    assert_eq!(sibling["text"], "sibling\n");
+    // 存储目录还没建出来（这里删掉它来模拟）时，往它里面写照样拒：按完整路径判，不靠它先存在。
+    std::fs::remove_dir_all(data.join("store")).unwrap();
+    let early = invoke(
+        &window,
+        "workspace_apply_patch",
+        json!({ "rootRef": root_ref, "path": "store/x/new.txt", "baseExists": false, "baseText": "", "nextText": "x" }),
+    )
+    .expect_err("writing into a store that is not there yet");
+    assert_eq!(early["code"], "ROOT_PATH_PROTECTED");
+    assert!(!data.join("store").exists());
+    cleanup_app_data(&app);
+}
+
+/// `C-03`：点名一条链到真凭据的路径（`dist/cfg -> ../.env`）也读不到、写不进——按真实路径再判。
+/// 模板（`.env.example`）不是凭据，链过去照读。和 Node Host 同一条规则。
+#[test]
+fn a_symlink_to_a_credential_file_is_refused_by_its_real_path() {
+    let dir = std::env::temp_dir().join(format!("prologue-plugin-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(dir.join("dist")).unwrap();
+    std::fs::write(dir.join(".env"), "SECRET_TOKEN=must-not-be-seen\n").unwrap();
+    std::fs::write(dir.join(".env.example"), "API_KEY=\n").unwrap();
+    std::os::unix::fs::symlink(dir.join(".env"), dir.join("dist/cfg")).unwrap();
+    std::os::unix::fs::symlink(dir.join(".env.example"), dir.join("dist/example")).unwrap();
+
+    let app = app();
+    let window = window(&app);
+    invoke(
+        &window,
+        "sandbox_declare",
+        json!({"posture":"workspace-write"}),
+    )
+    .expect("declare writes");
+    invoke(
+        &window,
+        "handshake",
+        json!({ "app": { "appId": "prologue.harness", "appVersion": "0.1.0" } }),
+    )
+    .expect("handshake");
+    let grant = invoke(
+        &window,
+        "workspace_authorize",
+        json!({ "path": dir.to_string_lossy() }),
+    )
+    .expect("authorize");
+    let root_ref = grant["ref"].clone();
+
+    let read = invoke(
+        &window,
+        "workspace_read",
+        json!({ "rootRef": root_ref, "path": "dist/cfg" }),
+    )
+    .expect_err("credential via symlink");
+    assert_eq!(read["code"], "ROOT_PATH_PROTECTED");
+    let write = invoke(
+        &window,
+        "workspace_apply_patch",
+        json!({
+            "rootRef": root_ref,
+            "path": "dist/cfg",
+            "baseExists": true,
+            "baseText": "SECRET_TOKEN=must-not-be-seen\n",
+            "nextText": "pwned\n"
+        }),
+    )
+    .expect_err("credential via symlink");
+    assert_eq!(write["code"], "ROOT_PATH_PROTECTED");
+    assert_eq!(
+        std::fs::read_to_string(dir.join(".env")).unwrap(),
+        "SECRET_TOKEN=must-not-be-seen\n"
+    );
+    let template = invoke(
+        &window,
+        "workspace_read",
+        json!({ "rootRef": root_ref, "path": "dist/example" }),
+    )
+    .expect("a template reads");
+    assert_eq!(template["text"], "API_KEY=\n");
 
     std::fs::remove_dir_all(&dir).ok();
 }

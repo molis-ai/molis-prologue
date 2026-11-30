@@ -21,7 +21,11 @@ function grantsSuffix(grants: SandboxGrants | undefined): string {
 }
 
 const DEFAULT_ENV_ALLOWLIST = ["PATH", "HOME", "LANG", "TZ"] as const;
-const DEFAULT_COMMAND_TIMEOUT_MS = 30_000;
+/**
+ * 调用方不给 `timeoutMs` 时一条命令跑多久（`config.workspace.commandTimeoutMs` 的默认值）。构建、装依赖、跑测试
+ * 常常过一分钟，所以默认两分钟（`W-05`）；模型的 `run-command` 不走这里，它跟这次调用的期限。
+ */
+export const DEFAULT_COMMAND_TIMEOUT_MS = 120_000;
 
 /**
  * **命令与进程：准备 → 过门 → 派出，前台、后台、交互进程，以及取消和收场。**
@@ -129,15 +133,13 @@ export function attachCommandMutations(
           "A command must be a bare executable name plus argv, not a shell string.",
         );
       }
-      if (escalate === true && grants !== undefined) {
-        // 「别管我了」和「多给我这几样」是两句话，一笔只能说一句。
-        throw createPrologueError(
-          "COMMAND_DENIED",
-          "A command either runs outside the sandbox (escalate) or names extra grants inside it, not both.",
-        );
-      }
-      // 第一道边界：App 或模型给的原始输入在这里核形状、正规化。
-      const named = grants === undefined ? undefined : normalizeSandboxGrants(grants);
+      /*
+       * 出沙箱（`escalate`）已经盖住「沙箱内多要这几样」：两句一起说时按出沙箱那一笔算，点名的那几样不再单列
+       * （`W-05`）。出沙箱照样单独过门、照样再问。
+       * 第一道边界：App 或模型给的原始输入在这里核形状、正规化——一起给时形状照样核。
+       */
+      const normalized = grants === undefined ? undefined : normalizeSandboxGrants(grants);
+      const named = escalate === true ? undefined : normalized;
       const trustedKey =
         typeof operationKey === "string" && operationKey.trim() !== "" ? operationKey : undefined;
       const plan = {
@@ -145,7 +147,7 @@ export function attachCommandMutations(
         argv: Object.freeze([...(argv ?? [])]),
         cwd: cwd ?? input.root.workingDirectory,
         envAllowlist: Object.freeze([...(envAllowlist ?? DEFAULT_ENV_ALLOWLIST)]),
-        timeoutMs: timeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS,
+        timeoutMs: timeoutMs ?? input.commandTimeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS,
         // 进指纹：沙箱内外是**两笔**，不是同一笔换了个开关。
         ...(escalate === true ? { escalate: true as const } : {}),
         // 同理：点了名的也是另一笔——人批的是「外加这几样」。
