@@ -6,7 +6,6 @@ import { createNodeHost } from "../src/node.js";
 import {
   createRuntime,
   DEFAULT_MAX_STALLED_TURNS,
-  MAX_OBJECTIVE_CHARS,
   type ModelEvent,
   type ObjectiveCondition,
   type PrologueError,
@@ -366,16 +365,6 @@ describe("会话目标", () => {
     );
     expect(
       (await failure(() => session.setObjective({ description: "  ", conditions: [CHANGED] }))).code,
-    ).toBe("SESSION_OBJECTIVE_INVALID");
-    expect(
-      (
-        await failure(() =>
-          session.setObjective({
-            description: "长".repeat(MAX_OBJECTIVE_CHARS + 1),
-            conditions: [CHANGED],
-          }),
-        )
-      ).code,
     ).toBe("SESSION_OBJECTIVE_INVALID");
     expect(
       (

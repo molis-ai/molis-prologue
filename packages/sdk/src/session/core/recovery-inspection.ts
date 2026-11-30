@@ -1,4 +1,4 @@
-import { createPrologueError, stableStringify, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
 import type { StorageRecord } from "../../host/core/index.js";
 import type { ScopedStorageReader } from "../../runtime/core/index.js";
 import { SESSION_KIND, readPersisted } from "./records.js";
@@ -77,18 +77,23 @@ export function createSessionRecoveryInspection(store: ScopedStorageReader) {
         return page;
       };
       const page = await readPage();
-      const observedPage = stableStringify({ records: page.records, exhausted: page.cursor === undefined });
       const items: SessionTermination[] = [];
       for (const record of page.records) {
+        // Only the terminations handed back are remembered and rechecked; other Sessions on the page may change freely.
+        if (state(record) !== "purged") continue;
         remember(record.id, record.version);
-        if (state(record) === "purged") items.push(Object.freeze({ ...readPurgeDecision(record), version: record.version }));
+        items.push(Object.freeze({ ...readPurgeDecision(record), version: record.version }));
       }
       const value = Object.freeze({ items: Object.freeze(items), exhausted: page.cursor === undefined,
         ...(page.cursor === undefined ? {} : { cursor: page.cursor }) });
       return Object.freeze({ value, async verify() {
-        const current = await readPage();
-        if (stableStringify({ records: current.records, exhausted: current.cursor === undefined }) !== observedPage)
-          throw createPrologueError("STORAGE_CONFLICT", "A Session metadata page changed during inspection.");
+        for (const item of items) {
+          check(input.signal);
+          const current = await store.get({ kind: SESSION_KIND, id: item.preview.sessionRef.id });
+          check(input.signal);
+          if (current === undefined || current.version !== item.version || state(current) !== "purged")
+            throw createPrologueError("STORAGE_CONFLICT", "A Session termination changed during inspection.");
+        }
       } });
     },
   };

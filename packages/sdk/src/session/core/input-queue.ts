@@ -163,6 +163,8 @@ export interface InputBook {
   readonly carry: QueuedInputCarry;
   readonly records: readonly InputRecord[];
   readonly version: number | undefined;
+  /** 读不懂的那几行，原样留着：不参与排队与去重，写回时照抄，不因为别的一行坏了丢掉。 */
+  readonly unreadable?: readonly unknown[];
 }
 
 export const EMPTY_INPUT_BOOK: InputBook = Object.freeze({ carry: "ask", records: Object.freeze([]), version: undefined });
@@ -207,7 +209,10 @@ function isRecord(value: unknown): value is InputRecord {
 const isInputsMetadata = (value: unknown): value is { readonly sessionId: string; readonly carry: QueuedInputCarry } =>
   isPlainRecord(value) && typeof value.sessionId === "string" && (value.carry === "ask" || value.carry === "auto");
 
-/** 读一条会话的输入记录。没有就是空的那一份；有而读不出来是**损坏**，明确失败。 */
+/**
+ * 读一条会话的输入记录。没有就是空的那一份。整份读不出来是**损坏**，明确失败；单独坏了的几行隔离开，
+ * 其余照常排队、去重、带走。
+ */
 export async function readInputBook(store: ScopedStorage, sessionId: string): Promise<InputBook> {
   const record = await store.get({ kind: INPUTS_KIND, id: sessionId });
   if (record === undefined || record.tombstoned) {
@@ -221,28 +226,34 @@ export async function readInputBook(store: ScopedStorage, sessionId: string): Pr
   } finally {
     bytes.fill(0);
   }
-  const records = isPlainRecord(parsed) ? parsed.inputRecords : undefined;
-  if (!Array.isArray(records) || !records.every(isRecord)) {
+  const rows = isPlainRecord(parsed) ? parsed.inputRecords : undefined;
+  if (!Array.isArray(rows)) {
     throw createPrologueError(
       "STORAGE_RECONCILE_REQUIRED",
       "A stored session input record is damaged and cannot be read as one; it needs to be reconciled by hand.",
     );
   }
-  return { carry: meta.carry, records: records as readonly InputRecord[], version: record.version };
+  const records: InputRecord[] = [];
+  const unreadable: unknown[] = [];
+  for (const row of rows as unknown[]) {
+    if (isRecord(row)) records.push(row);
+    else unreadable.push(row);
+  }
+  return { carry: meta.carry, records, version: record.version, ...(unreadable.length === 0 ? {} : { unreadable }) };
 }
 
-/** 整份写回，按读到时的版本 CAS。明文只有身份、设置和条数。 */
+/** 整份写回，按读到时（`read`）的版本 CAS；读不懂的行照抄回去。明文只有身份、设置和条数。 */
 export function inputBookCommit(
   sessionId: string,
+  read: Pick<InputBook, "version" | "unreadable">,
   next: { readonly carry: QueuedInputCarry; readonly records: readonly InputRecord[] },
-  expectedVersion: number | undefined,
 ): StorageCommitInput {
   return {
     kind: INPUTS_KIND,
     id: sessionId,
-    expectedVersion: expectedVersion ?? 0,
+    expectedVersion: read.version ?? 0,
     metadata: { sessionId, carry: next.carry, queued: next.records.filter((one) => one.state === "queued").length },
-    secureBody: new TextEncoder().encode(JSON.stringify({ formatVersion: 2, inputRecords: next.records })),
+    secureBody: new TextEncoder().encode(JSON.stringify({ formatVersion: 2, inputRecords: [...next.records, ...(read.unreadable ?? [])] })),
   };
 }
 
@@ -360,6 +371,9 @@ function settledFrom(held: Queued, outcome: "carried" | "withdrawn", settledAtMs
 
 /**
  * 把这几条带进 `runId` 这一跑。任何一条已经不在队列里——刚被别处撤回或带走——整次失败，什么都不改。
+ *
+ * 撤回的不能悄悄跳过：调用方（装配根）在这之前已经按这几条打好了这一跑的上下文，跳过一条就成了
+ * 「账上没带、模型却看见了一句人已经撤回的话」。
  */
 export function takeQueued(
   records: readonly InputRecord[],

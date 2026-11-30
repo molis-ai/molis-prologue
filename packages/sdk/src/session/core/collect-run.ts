@@ -2,14 +2,25 @@ import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import type { ModelEvent, UsageReceipt } from "../../model/core/index.js";
 import { isTerminalEventType, type Run, type TerminalRunState } from "./run.js";
 
-export interface RunCompletion {
+interface RunCollected {
   readonly ref: ExactRef<"run">;
-  readonly state: TerminalRunState;
-  readonly terminal: Extract<ModelEvent, { type: TerminalRunState }>;
+  /** Collected text; when `truncated`, cut at the caller's `maxTextChars`. */
   readonly text: string;
   readonly reportedModels: readonly string[];
   readonly usage: readonly UsageReceipt[];
 }
+
+/**
+ * What one observation of a Run saw. `truncated: true` means the caller's bounds were reached first:
+ * collection stopped there, while the Run itself kept running toward its own terminal.
+ */
+export type RunCompletion =
+  | (RunCollected & {
+    readonly state: TerminalRunState;
+    readonly terminal: Extract<ModelEvent, { type: TerminalRunState }>;
+    readonly truncated?: undefined;
+  })
+  | (RunCollected & { readonly truncated: true; readonly state?: undefined; readonly terminal?: undefined });
 
 /** Observe one original Run, including committed replay. Does not start, retry or bill a model call. */
 export function collectRun(run: Run, options: {
@@ -36,12 +47,19 @@ export function collectRun(run: Run, options: {
     const abort = () => stop(options.signal.reason);
     options.signal.addEventListener("abort", abort, { once: true });
     if (options.signal.aborted) { abort(); return; }
+    // Reaching the caller's bounds only ends this observation; the Run is not cancelled.
+    const truncate = () => {
+      cleanup();
+      resolve({ ref: run.ref, text, reportedModels: [...models], usage, truncated: true });
+    };
     try {
       detach = run.subscribe(event => {
         if (settled) return;
         try {
-          if (++count > options.maxEvents || event.type === "text-delta" && text.length + event.text.length > options.maxTextChars) {
-            stop(createPrologueError("MODEL_RESPONSE_INVALID", "Run result exceeds the caller's collection bounds."));
+          if (++count > options.maxEvents) { truncate(); return; }
+          if (event.type === "text-delta" && text.length + event.text.length > options.maxTextChars) {
+            text += event.text.slice(0, options.maxTextChars - text.length);
+            truncate();
             return;
           }
           if (event.type === "text-delta") text += event.text;
@@ -52,7 +70,7 @@ export function collectRun(run: Run, options: {
           if (settled) return;
           if (isTerminalEventType(event.type)) {
             cleanup();
-            resolve({ ref: run.ref, state: event.type, terminal: event as RunCompletion["terminal"], text,
+            resolve({ ref: run.ref, state: event.type, terminal: event as Extract<ModelEvent, { type: TerminalRunState }>, text,
               reportedModels: [...models], usage });
           }
         } catch (error) { stop(error); }

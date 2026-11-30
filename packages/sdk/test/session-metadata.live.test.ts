@@ -119,26 +119,22 @@ describe("标签与隐私", () => {
     expect(held.title).toBe("留着");
   });
 
-  it("非法标签拒绝：空白、带换行、太长、太多", async () => {
+  it("标签与标题收拢而不拒：空白丢掉、换行收成空格、太长截断、太多留前面的", async () => {
     const runtime = await node();
     const session = await runtime.sessions.create();
-    for (const tags of [
-      [" "],
-      // 带换行的标签在任何按行画的界面里都能装成两行。
-      ["工作\n紧急"],
-      ["长".repeat(MAX_TAG_CHARS + 1)],
-      Array.from({ length: MAX_TAGS + 1 }, (_, i) => `t${i}`),
-    ]) {
-      expect((await failure(() => session.updateMetadata({ tags }))).code).toBe(
-        "SESSION_METADATA_INVALID",
-      );
-    }
-    expect(
-      (await failure(() => session.updateMetadata({ title: "标".repeat(MAX_TITLE_CHARS + 1) })))
-        .code,
-    ).toBe("SESSION_METADATA_INVALID");
-    // 拒绝之后一样都没写进去。
-    expect((await session.metadata()).tags).toEqual([]);
+    const held = await session.updateMetadata({
+      // 带换行的标签在任何按行画的界面里都能装成两行，所以收成一行。
+      tags: [" ", "工作\n紧急", "长".repeat(MAX_TAG_CHARS + 1), "😀".repeat(MAX_TAG_CHARS + 1), ...Array.from({ length: MAX_TAGS + 1 }, (_, i) => `t${i}`)],
+      title: `第一行\r\n${"标".repeat(MAX_TITLE_CHARS + 1)}`,
+    });
+    expect(held.tags).toHaveLength(MAX_TAGS);
+    expect(held.tags.slice(0, 3)).toEqual(["工作 紧急", "长".repeat(MAX_TAG_CHARS), "😀".repeat(MAX_TAG_CHARS)]);
+    expect(held.title).toBe(`第一行 ${"标".repeat(MAX_TITLE_CHARS - 4)}`);
+    expect(Array.from(held.title!)).toHaveLength(MAX_TITLE_CHARS);
+    expect((await session.updateMetadata({ title: " \n\t " })).title).toBeUndefined();
+    // 落盘的和回给调用方的是同一份。
+    expect(await session.metadata()).toEqual(await session.updateMetadata({}));
+    expect((await failure(() => session.updateMetadata({ tags: [1 as never] }))).code).toBe("SESSION_METADATA_INVALID");
   });
 
   it("同一个标签打两遍是一遍；中文标签合法", async () => {

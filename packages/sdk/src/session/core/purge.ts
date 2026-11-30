@@ -69,8 +69,38 @@ export async function previewSessionPurge(store: ScopedStorageReader, id: string
   return snapshotPurgePreview({ sessionRef: mintRef("session", id), runs, resources, destroysKey: true, atVersion: after.version });
 }
 
+type PurgeDeps = Pick<SessionDeps, "store" | "lifecycle" | "assertMutable" | "purgeSessionWaits" | "onPurge">;
+
 /** Session owns the original decision, irreversible barrier, child cleanup and terminal receipt. */
-export async function purgeSession(deps: Pick<SessionDeps, "store" | "lifecycle" | "assertMutable" | "purgeSessionWaits" | "onPurge">, submitted: PurgePreview): Promise<SessionPurgeReceipt> {
+export async function purgeSession(deps: PurgeDeps, submitted: PurgePreview): Promise<SessionPurgeReceipt> {
+  return (await runPurge(deps, submitted, false))!;
+}
+
+/**
+ * Purge a Session that holds nothing yet, in one step and without an App-held preview. Emptiness is checked
+ * inside the Session lane, right before the irreversible barrier: no Run in any state, no pending injection,
+ * no App entry and no input record. Anything there, or any write since `preview`, leaves it untouched (`undefined`).
+ */
+export async function purgeSessionIfEmpty(deps: PurgeDeps, preview: PurgePreview): Promise<SessionPurgeReceipt | undefined> {
+  // A plain look first, so a Session that clearly holds something never starts a lifecycle transition.
+  const record = await deps.store.get({ kind: SESSION_KIND, id: preview.sessionRef.id });
+  if (record && !record.tombstoned && readPersisted(record)?.state !== "purged"
+    && (record.version !== preview.atVersion || !await holdsNothing(deps.store, record))) return undefined;
+  return runPurge(deps, preview, true);
+}
+
+async function holdsNothing(store: ScopedStorageReader, record: StorageRecord): Promise<boolean> {
+  const held = readPersisted(record);
+  if ((held?.runs?.length ?? 0) > 0 || (held?.injected?.length ?? 0) > 0) return false;
+  if ((await listSessionRunRecords(store, record.id)).some(one => !one.tombstoned)) return false;
+  for (const kind of [ENTRIES_KIND, INPUTS_KIND]) {
+    const child = await store.get({ kind, id: record.id });
+    if (child && !child.tombstoned) return false;
+  }
+  return true;
+}
+
+async function runPurge(deps: PurgeDeps, submitted: PurgePreview, onlyIfEmpty: boolean): Promise<SessionPurgeReceipt | undefined> {
   const preview = snapshotPurgePreview(submitted), id = preview.sessionRef.id;
   if (!preview.destroysKey || preview.atVersion < 1) throw stale();
   deps.assertMutable?.();
@@ -81,6 +111,7 @@ export async function purgeSession(deps: Pick<SessionDeps, "store" | "lifecycle"
       let record = await deps.store.get({ kind: SESSION_KIND, id });
       if (!record || record.tombstoned) throw reconcile();
       if (readPersisted(record)?.state !== "purged") {
+        if (onlyIfEmpty && (record.version !== preview.atVersion || !await holdsNothing(deps.store, record))) return undefined;
         if (record.version !== preview.atVersion) throw stale();
         deps.assertMutable?.();
         record = await deps.store.commit({ kind: SESSION_KIND, id, expectedVersion: preview.atVersion,
@@ -114,14 +145,17 @@ export async function purgeSession(deps: Pick<SessionDeps, "store" | "lifecycle"
 
 /** Ephemeral state stays with its original Session handle; only its child effects share the existing lane. */
 export async function purgeEphemeralSession(deps: Pick<SessionDeps, "lifecycle" | "assertMutable" | "purgeSessionWaits" | "onPurge">,
-  preview: PurgePreview, version: number, markPurged: () => void): Promise<void> {
+  preview: PurgePreview, version: number, markPurged: () => void, admit: () => boolean = () => true): Promise<boolean> {
   const finish = deps.lifecycle.begin(preview.sessionRef.id);
   try {
     if (preview.atVersion !== version || preview.destroysKey) throw stale();
-    await deps.lifecycle.serialize(preview.sessionRef.id, async () => {
+    return await deps.lifecycle.serialize(preview.sessionRef.id, async () => {
+      // Checked inside the lane, so an emptiness condition sees every earlier write on this Session.
+      if (!admit()) return false;
       deps.assertMutable?.(); markPurged();
       await deps.purgeSessionWaits?.(preview.sessionRef, () => deps.assertMutable?.());
       deps.onPurge?.(preview.sessionRef.id);
+      return true;
     });
   } finally { finish(); }
 }

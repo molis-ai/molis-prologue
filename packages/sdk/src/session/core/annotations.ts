@@ -2,7 +2,9 @@ import { type PrologueHost } from "../../host/core/index.js";
 import { createPrologueError } from "../../kernel/core/index.js";
 import { type ScopedStorage } from "../../runtime/core/index.js";
 import {
-  assertEntryInput,
+  entryData,
+  nextEntrySeq,
+  retainEntries,
   type EntryLimits,
   type SessionEntry,
   type SessionEntryInput,
@@ -47,6 +49,8 @@ export class SessionAnnotations {
   ) { this.meta = seed.meta; }
   get privacy(): boolean { return this.meta.privacy; }
   clear(): void { this.ephemeralEntries.length = 0; }
+  /** Ephemeral Sessions only; persisted entries are checked on their record. */
+  get isEmpty(): boolean { return this.ephemeralEntries.length === 0; }
   entries: Session["entries"] = async (query) => {
     this.assertNotPurged("read");
     const held = this.seed.ephemeral ? this.ephemeralEntries : (await readEntries(this.deps.store, this.seed.id)).entries;
@@ -66,7 +70,7 @@ export class SessionAnnotations {
     const current = this.seed.ephemeral
       ? { entries: this.ephemeralEntries, version: undefined }
       : await readEntries(this.deps.store, this.seed.id);
-    assertEntryInput(input, this.deps.entryLimits, current.entries.length);
+    const data = entryData(input, this.deps.entryLimits);
     if (input.about !== undefined && !this.knowsRun(input.about.run.id)) {
       throw createPrologueError(
         "SESSION_ENTRY_INVALID",
@@ -77,16 +81,18 @@ export class SessionAnnotations {
     const atMs = (await this.deps.host.readClock()).wallTimeMs;
     this.deps.assertMutable?.();
     const entry: SessionEntry = Object.freeze({
-      seq: current.entries.length + 1,
+      seq: nextEntrySeq(current.entries),
       atMs,
       key: input.key,
-      data: input.data,
+      data,
       ...(input.about === undefined ? {} : { about: Object.freeze({ ...input.about }) }),
     });
+    // 满了先进先出：丢最老的，不拒新的。
+    const next = retainEntries([...current.entries, entry], this.deps.entryLimits);
     if (this.seed.ephemeral) {
-      this.ephemeralEntries.push(entry);
+      this.ephemeralEntries.splice(0, this.ephemeralEntries.length, ...next);
     } else {
-      await writeEntries(this.deps.store, this.seed.id, [...current.entries, entry], current.version);
+      await writeEntries(this.deps.store, this.seed.id, next, current.version);
     }
     return entry;
   };
@@ -97,17 +103,18 @@ export class SessionAnnotations {
     const current = this.seed.ephemeral
       ? { entries: this.ephemeralEntries, version: undefined }
       : await readEntries(this.deps.store, this.seed.id);
-    const next = [...current.entries];
+    const adopted = [...current.entries];
     for (const one of entries) {
-      assertEntryInput(one, this.deps.entryLimits, next.length);
+      const data = entryData(one, this.deps.entryLimits);
       if (one.about !== undefined && !this.knowsRun(one.about.run.id)) {
         throw createPrologueError(
           "SESSION_ENTRY_INVALID",
           "That entry points at a run this session does not have; nothing was adopted.",
         );
       }
-      next.push(Object.freeze({ ...one, seq: next.length + 1 }));
+      adopted.push(Object.freeze({ ...one, data, seq: nextEntrySeq(adopted) }));
     }
+    const next = retainEntries(adopted, this.deps.entryLimits);
     this.deps.assertMutable?.();
     if (this.seed.ephemeral) {
       this.ephemeralEntries.splice(0, this.ephemeralEntries.length, ...next);

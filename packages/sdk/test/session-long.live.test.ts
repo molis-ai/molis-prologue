@@ -226,13 +226,10 @@ describe("分叉", () => {
     expect(JSON.stringify(events)).not.toContain(pending.ref.id);
   });
 
-  it("摘要有上限——父线全文不能以摘要的名义整段搬过来", async () => {
+  it("摘要有上限——超了截断到上限，分叉照常进行，父线全文不会整段搬过来", async () => {
     const parent = await runtime.sessions.create();
-    const error = await failure(() =>
-      parent.fork({ inheritance: "none", summary: "x".repeat(2001) }),
-    );
-    expect(error.code).toBe("SESSION_FORK_INVALID");
-    expect(error.message).toContain("not a summary");
+    const { receipt } = await parent.fork({ inheritance: "none", summary: "x".repeat(2001) });
+    expect(receipt.summary).toBe("x".repeat(2000));
   });
 });
 
@@ -288,22 +285,23 @@ describe("导出与导入", () => {
     expect((await imported.replay(runs[0] as never)).length).toBeGreaterThan(0);
   });
 
-  it("包被改过就不导入", async () => {
+  it("重新格式化的包照常导入；账缺了终态才不导入", async () => {
     const session = await runtime.sessions.create();
     await runOnce(runtime, session, "hello");
     const packaged = await session.exportPackage();
 
-    const tampered = { ...packaged, sessionId: "someone-elses-session" };
-    const error = await failure(() => runtime.sessions.import(tampered));
-    expect(error.code).toBe("SESSION_EXPORT_INVALID");
-    expect(error.message).toContain("digest");
+    const reformatted = JSON.parse(JSON.stringify({ runs: packaged.runs, sessionId: packaged.sessionId }, null, 4));
+    const imported = await runtime.sessions.import(reformatted);
+    expect(await imported.terminalRuns()).toHaveLength(1);
+
+    const cut = { ...packaged, runs: packaged.runs.map(run => ({ ...run, events: run.events.slice(0, -1) })) };
+    expect((await failure(() => runtime.sessions.import(cut))).code).toBe("SESSION_EXPORT_INVALID");
   });
 
-  it("认不出的格式版本不导入", async () => {
-    const error = await failure(() =>
-      runtime.sessions.import({ formatVersion: 99, sessionId: "s", runs: [], digest: "x" }),
-    );
-    expect(error.code).toBe("SESSION_EXPORT_INVALID");
+  it("认不得的格式戳照常导入；缺核心内容才不导入", async () => {
+    const imported = await runtime.sessions.import({ formatVersion: 99, sessionId: "s", runs: [] });
+    expect(await imported.terminalRuns()).toEqual([]);
+    expect((await failure(() => runtime.sessions.import({ formatVersion: 99, sessionId: "s" }))).code).toBe("SESSION_EXPORT_INVALID");
   });
 
   it("SDK 只给包，不自己往外送", async () => {

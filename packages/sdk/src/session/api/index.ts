@@ -29,7 +29,7 @@ export type {
   SessionConversation,
 } from "../core/conversation.js";
 export {
-  assertSummaryIsBounded,
+  boundSummary,
   buildExport,
   EXPORT_FORMAT_VERSION,
   readExport,
@@ -65,14 +65,15 @@ export {
   type LedgerSlice,
   type RewindPlan,
   type RewindReceipt,
+  type RewindScope,
   type RewindTarget,
   type RewindWorkspacePort,
   type SessionRewind,
 } from "../core/index.js";
 export {
   DEFAULT_MAX_STALLED_TURNS,
-  MAX_OBJECTIVE_CHARS,
-  MAX_OBJECTIVE_CONDITIONS,
+  DEFAULT_OBJECTIVE_LIMITS,
+  type ObjectiveLimits,
   type ObjectiveCondition,
   type ObjectiveInput,
   type ObjectiveState,

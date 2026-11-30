@@ -40,7 +40,7 @@ export class SessionInputQueue {
       this.ephemeralInputs = { ...next, version: undefined };
       return;
     }
-    await this.deps.store.commit(inputBookCommit(this.seed.id, next, book.version));
+    await this.deps.store.commit(inputBookCommit(this.seed.id, book, next));
   };
   readonly surface: SessionInputs = {
     queueInput: async (submitted: QueuedInputRequest) => {

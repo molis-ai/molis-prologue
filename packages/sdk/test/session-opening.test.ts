@@ -53,33 +53,38 @@ it.each(["equal", "not-applicable"] as const)("%s keeps the existing projection 
 });
 
 it.each([
-  { name: "unavailable", texts: ["caller"], reader: async () => ({ status: "unavailable" as const }) },
-  { name: "error", texts: ["caller"], reader: async () => { throw new Error("PRIVATE ORIGINAL BODY"); } },
-  { name: "missing caller", texts: ["unknown"], reader: original },
-  { name: "ambiguous duplicate", texts: ["caller", "extra", "caller"], reader: original },
-  { name: "invalid original", texts: ["caller"], reader: async () => ({ status: "original" as const, user: [undefined] }) },
-])("$name refuses continuation before dispatch or start-key consumption", async ({ texts, reader }) => {
-  let invoked = 0;
+  { name: "unavailable", texts: ["caller"], reader: async () => ({ status: "unavailable" as const }), omitted: 0 },
+  { name: "error", texts: ["caller"], reader: async () => { throw new Error("PRIVATE ORIGINAL BODY"); }, omitted: 0 },
+  { name: "missing caller", texts: ["unknown"], reader: original, omitted: 0 },
+  { name: "invalid original", texts: ["caller"], reader: async () => ({ status: "original" as const, user: [undefined] }), omitted: 0 },
+  // Sending the same words twice is ordinary: the earliest matching opening is the caller's, the rest are unattributed.
+  { name: "repeated text", texts: ["caller", "extra", "caller"], reader: original, omitted: 2 },
+])("$name continues from the persisted ledger instead of refusing the session", async ({ texts, reader, omitted }) => {
+  let recipe = "";
   const runtime = await createRuntime({ app: APP, host: createMemoryHost(), preset: "local-agent",
-    slots: { "agent-loop": { version: "1", impl: async loop => { invoked++; loop.run.emit({ type: "completed" }); } } } });
+    slots: { "agent-loop": { version: "1", impl: async loop => { recipe = JSON.stringify(loop.recipe); loop.run.emit({ type: "completed" }); } } } });
   try {
     const session = await runtime.sessions.create();
     const events = [...texts.map(text => prompt(text)), { type: "completed" } as const];
     await session.adoptRun(runRef, events);
     const credential = await runtime.credentials.write({ label: "fixture", secret: { plaintext: new TextEncoder().encode("fixture") } });
-    const input = { session, workspace: "none" as const, history: "session" as const,
+    const handle = await runtime.startAgentRun({ session, workspace: "none" as const, history: "session" as const,
       readOpening: reader as SessionOpeningReader,
       start: { protocol: "openai-compatible", endpoint: "https://example.com", credentialRef: credential.ref, model: "fixture", messages: [{ role: "user" as const, text: "continue" }] },
-      agent: { idempotencyKey: "opening-key", mode: "plan" as const, toolNames: [], memory: { recall: false } } };
-    await expect(runtime.startAgentRun(input)).rejects.toMatchObject({ code: "SESSION_HISTORY_UNAVAILABLE", safeMessage: expect.not.stringContaining("PRIVATE") });
-    expect(invoked).toBe(0); expect(await session.terminalRuns()).toEqual([runRef]);
-    expect(await session.replay(runRef)).toEqual(events);
-    // A corrected retry can use the same key: the failed history read did not consume it.
-    input.readOpening = async () => ({ status: "not-applicable" });
-    const handle = await runtime.startAgentRun(input);
+      agent: { idempotencyKey: "opening-key", mode: "plan" as const, toolNames: [], memory: { recall: false } } });
     const ended = await new Promise<ModelEvent>(resolve => handle.run.subscribe(event => { if (event.type === "completed" || event.type === "failed") resolve(event); }));
     expect(ended.type).toBe("completed");
-    expect(invoked).toBe(1);
+    expect(recipe).not.toContain("PRIVATE");
+    expect(await session.replay(runRef)).toEqual(events);
+    const notices = (await session.replay(handle.run.ref)).filter(event => event.type === "history-projected");
+    if (omitted === 0) {
+      expect(notices).toEqual([]);
+      for (const text of texts) expect(recipe).toContain(text);
+    } else {
+      expect(notices).toEqual([{ type: "history-projected", sourceRun: runRef, omitted, reason: "unattributed-opening" }]);
+      expect(recipe).not.toContain("extra");
+      expect(recipe.match(/caller/g)).toHaveLength(1);
+    }
   } finally { await runtime.shutdown(); }
 });
 
