@@ -26,9 +26,9 @@
 ## C. 新增
 
 - `LineageWalk.originDeleted?: boolean`：链断在上游一份已经没了的资源上。
-- `ResourceDeclaration.byteLength` 改为可选：不给就是流式暂存，每一笔写按 `maxBytes` 与总容量判，发布按实际长度记。
+- `ResourceDeclaration.byteLength` 改为可选：不给就是流式暂存，每一笔写按 `maxBytes` 与总容量判（总容量算上已发布的和所有还没发布的暂存已写进来的字节，几份同时开着的流式暂存合起来也不能超），发布按实际长度记。
 - `IndexBuild.truncated?: boolean`、`IngestReceipt.truncated?: boolean`、`Extraction.truncated?: boolean`。
-- `WebSearchAdapter.method?: "POST" | "GET"`、`WebSearchBody.query?: Record<string, string>`：只认 GET 的搜索服务声明 `method: "GET"`，查询参数放 `query`（接在 `endpoint` 后面），请求不带体、不带 `content-type`。
+- `WebSearchAdapter.method?: "POST" | "GET"`、`WebSearchBody.query?: Record<string, string>`：只认 GET 的搜索服务声明 `method: "GET"`，查询参数放 `query`（按 URL 解析后追加进 `endpoint` 的查询串，地址带 `#…` 片段也不丢），请求不带体、不带 `content-type`。
 
 ## D. 注意事项
 

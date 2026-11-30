@@ -59,6 +59,21 @@ export interface WebSearchSurface {
   defaults(): WebSearchDefaults | undefined;
 }
 
+/**
+ * 把 GET 的查询参数接到地址上。**按 URL 解析再加**：手拼字符串会把参数接到 `#…` 片段后面，
+ * 对方根本收不到。地址解析不了就原样交给 Host，由那道网页地址闸照实拒。
+ */
+function withQuery(endpoint: string, query: Readonly<Record<string, string>>): string {
+  let url: URL;
+  try {
+    url = new URL(endpoint);
+  } catch {
+    return endpoint;
+  }
+  for (const [key, value] of Object.entries(query)) url.searchParams.append(key, value);
+  return url.toString();
+}
+
 export function createWebSearchSurface(deps: {
   readonly host: PrologueHost;
   readonly usage: UsageLedger;
@@ -90,7 +105,7 @@ export function createWebSearchSurface(deps: {
 
       const body = adapter.buildBody({ request });
       const get = adapter.method === "GET";
-      const query = get && body.query !== undefined ? new URLSearchParams(body.query).toString() : "";
+      const endpoint = get && body.query !== undefined ? withQuery(input.endpoint, body.query) : input.endpoint;
       const handle = await deps.host.prepareModelNetwork({
         /*
          * **`web`，不是 `model`。**
@@ -101,7 +116,7 @@ export function createWebSearchSurface(deps: {
         channel: "web",
         ...(get ? { method: "GET" as const } : {}),
         // GET 的参数接在地址后面；地址照样过 Host 那道网页地址闸。
-        endpoint: query.length === 0 ? input.endpoint : `${input.endpoint}${input.endpoint.includes("?") ? "&" : "?"}${query}`,
+        endpoint,
         ...(input.credentialRef === undefined ? {} : { credentialRef: input.credentialRef }),
         body: get ? new Uint8Array(0) : body.bytes,
         timeoutMs: input.timeoutMs ?? deps.defaultTimeoutMs,

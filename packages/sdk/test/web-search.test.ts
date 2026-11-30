@@ -196,6 +196,10 @@ describe("出网之前就该拦下的几样", () => {
     });
     expect(found.hits).toHaveLength(1);
     expect(seen).toEqual([{ method: "GET", endpoint: "https://search.example/api?lang=en&q=tide+%26+moon&count=10", body: 0 }]);
+    // 地址带 `#…` 片段时，参数接在查询串里，不接到片段后面（那样对方收不到）。
+    await runtime.webSearch.search({ protocol: "get-search", endpoint: "https://search.example/api#top", query: "moon" });
+    expect(seen[1]?.endpoint).toBe("https://search.example/api?q=moon#top");
+    expect(new URL(seen[1]?.endpoint ?? "").searchParams.get("q")).toBe("moon");
     await runtime.shutdown();
   });
 

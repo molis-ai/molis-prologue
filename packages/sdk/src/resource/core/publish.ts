@@ -395,6 +395,15 @@ export function createResourceStore(
   const pendingParent = new Map<string, { parent: ExactRef<"resource">; kind: DerivationKind }>();
   let publishedBytes = 0;
 
+  /** 除 `except` 之外、还没发布的暂存里已经写进来的字节数。 */
+  const openStagedBytes = (except: Staged): number => {
+    let sum = 0;
+    for (const one of staged.values()) {
+      if (one !== except && !one.published) sum += one.filled;
+    }
+    return sum;
+  };
+
   const assembleBytes = (entry: Staged): Uint8Array => {
     if (entry.declaration.byteLength !== undefined && entry.filled !== entry.declaration.byteLength) {
       throw createPrologueError(
@@ -529,7 +538,11 @@ export function createResourceStore(
               `A single resource may not exceed ${limits.maxBytes} bytes.`,
             );
           }
-          if (declared === undefined && publishedBytes + after > limits.maxTotalBytes) {
+          /*
+           * 总容量算上**所有还没发布的暂存已经写进来的字节**：只看已发布的话，几份同时开着的
+           * 流式暂存各自都没超，合起来却能把内存撑过 `maxTotalBytes`。
+           */
+          if (declared === undefined && publishedBytes + openStagedBytes(entry) + after > limits.maxTotalBytes) {
             throw createPrologueError(
               "RESOURCE_LIMIT_EXCEEDED",
               "Publishing this resource would pass the total capacity limit.",

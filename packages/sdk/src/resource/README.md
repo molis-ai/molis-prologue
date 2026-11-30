@@ -19,7 +19,7 @@
 - **可配（`config.<模块>`）：** `config.resource.publish`（条数、体积、暂存块）、`config.resource.intake`（一批的数量与体积）。
 - **不可配（硬边界）：** 未发布的暂存块读不成正式资源；单份 / 一批 / 总容量上限在搬字节、分配之前判（L5）；撤销后那一份零读。
 - 本机吸入的单份上限只看 `config.resource.intake.maxItemBytes`（字节不进 JS，`publish.maxBytes` 管的是内存暂存，不再压低它）；共享总容量在整批发布前和 Host 等待后复核，取消不会被晚发布复活。同批的 `add` / `publish` 可以同时调，按调用顺序一件一件做；一份加不进来只让它自己那次 `add` 失败，已经加进来的照样整批发布。取消时排着的不再做，正在做的那一件收口后一并清理。见 [消费修复合同](../../../../docs/slices/resource-intake-limits.md)。
-- 暂存可以不预先给 `byteLength`（流式）：每一笔写按 `maxBytes` 与总容量判，发布按实际长度记。缺省同时打开的暂存 64 个（`maxOpenStages`）。
+- 暂存可以不预先给 `byteLength`（流式）：每一笔写按 `maxBytes` 与总容量判（总容量算上已发布的和所有还没发布的暂存已写进来的字节），发布按实际长度记。缺省同时打开的暂存 64 个（`maxOpenStages`）。
 - 血缘：原件撤掉 / 过期 / 回收后，派生**照样能当派生用**（`lineageOf` 报 `originDeleted`），永远装不成原件；重启后同样。读回血缘时坏形状、自指、成环的单条跳过（`ledgerFailures` 记 `stored-row-skipped`，不带 id），读完把清理过的账落盘；整份读不出仍报 `STORAGE_RECONCILE_REQUIRED`。
 - 持久发布（`publishDurable`）连发布时嗅出的 `mediaType` 一起落盘，重开后句柄上还在。
 

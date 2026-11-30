@@ -142,6 +142,21 @@ describe("大结果引用：容量在分配前就判", () => {
     expect(failure(() => declared.publish()).code).toBe("RESOURCE_DECLARATION_INVALID");
   });
 
+  it("PL-25：同时开着的几份流式暂存合起来也不能写过总容量；丢掉的那份不再占", () => {
+    const s = store({ maxBytes: 8, maxChunkBytes: 8, maxOpenStages: 4, maxTotalBytes: 10 });
+    const a = s.stage({ mediaKind: "text", label: "a" });
+    const b = s.stage({ mediaKind: "text", label: "b" });
+    a.write(bytes("123456"));
+    b.write(bytes("1234"));
+    // 各自都没超 8，但 6 + 4 + 1 已经过了 10。
+    expect(failure(() => b.write(bytes("5"))).code).toBe("RESOURCE_LIMIT_EXCEEDED");
+    expect(failure(() => a.write(bytes("7"))).code).toBe("RESOURCE_LIMIT_EXCEEDED");
+    // 丢掉 a 之后它写的那 6 个字节不再算。
+    a.discard();
+    b.write(bytes("5678"));
+    expect(b.publish().byteLength).toBe(8);
+  });
+
   it("一次读不超过分块上限——不把整份返回", () => {
     const s = store({ maxBytes: 1000, maxChunkBytes: 16, maxOpenStages: 4, maxTotalBytes: 10000 });
     const stage = s.stage({ mediaKind: "text", byteLength: 100, label: "x" });
