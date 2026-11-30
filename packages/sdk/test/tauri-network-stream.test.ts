@@ -127,41 +127,73 @@ describe("Tauri 网络流：单通道双门完成", () => {
     expect(invoke).not.toHaveBeenCalled();
   });
 
-  it("prepareModelNetwork forwards x-goog-api-key to Rust IPC and still rejects unsupported bounded options", async () => {
+  it("prepareModelNetwork sends one request struct with a base64 body and every bounded option to Rust", async () => {
     invoke.mockResolvedValueOnce({ id: "call-gemini" });
     const host = createTauriHost();
     const handle = await host.prepareModelNetwork({
       channel: "model",
       endpoint: "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent",
       credentialRef: { kind: "credential", id: "cred-gemini", revision: 1 },
-      body: new TextEncoder().encode('{"contents":[]}'),
+      body: new Uint8Array([0x7b, 0xff, 0x00, 0x7d]),
       timeoutMs: 10_000,
+      connectTimeoutMs: 2_000,
+      idleTimeoutMs: 30_000,
+      maxResponseBytes: 1024,
       authScheme: "x-goog-api-key",
     });
     expect(handle).toEqual({ id: "call-gemini" });
-    expect(invoke).toHaveBeenCalledWith(
-      `${PLUGIN}|model_network_prepare`,
-      expect.objectContaining({
+    expect(invoke).toHaveBeenCalledWith(`${PLUGIN}|model_network_prepare`, {
+      request: expect.objectContaining({
         channel: "model",
         authScheme: "x-goog-api-key",
         method: "POST",
+        // 字节走 base64，不是数字数组。
+        body: "e/8AfQ==",
+        connectTimeoutMs: 2_000,
+        idleTimeoutMs: 30_000,
+        maxResponseBytes: 1024,
       }),
-    );
+    });
 
+    // 本机模型不带钥匙、改图下载：都交给 Rust 判，不在 JS 这一侧先拒。
     invoke.mockReset();
-    for (const unsupported of [
-      { channel: "model" as const, authScheme: "none" as const },
-      { channel: "model" as const, authScheme: "x-goog-api-key" as const, maxResponseBytes: 1024 },
-      { channel: "web" as const, authScheme: "none" as const, imageDownloadOf: { id: "call-1" } },
-    ]) {
-      await expect(host.prepareModelNetwork({
-        endpoint: "https://example.com/v1",
-        body: new Uint8Array(),
-        timeoutMs: 5_000,
-        ...unsupported,
-      })).rejects.toMatchObject({ code: "HOST_CAPABILITY_MISSING" });
-    }
-    expect(invoke).not.toHaveBeenCalled();
+    invoke.mockResolvedValue({ id: "call-local" });
+    await host.prepareModelNetwork({
+      channel: "model", endpoint: "http://127.0.0.1:11434/v1/chat/completions", body: new Uint8Array(), timeoutMs: 5_000, authScheme: "none",
+    });
+    await host.prepareModelNetwork({
+      channel: "model", method: "GET", endpoint: "https://images.example.com/a.png", body: new Uint8Array(), timeoutMs: 5_000,
+      authScheme: "none", imageDownloadOf: { id: "call-1" }, maxResponseBytes: 2048,
+    });
+    expect(invoke.mock.calls.map(([, args]) => (args as { request: Record<string, unknown> }).request)).toMatchObject([
+      { authScheme: "none", body: "" },
+      { method: "GET", imageDownloadOf: { id: "call-1" }, maxResponseBytes: 2048 },
+    ]);
+  });
+
+  it("inspect and Host errors carry the bounded retry and rejection fields from the wire", async () => {
+    const host = createTauriHost();
+    invoke.mockResolvedValueOnce({ status: "failed", dispatched: true, retryable: true, retryAfterMs: 7000, unanswered: true });
+    await expect(host.inspectModelNetwork({ id: "call-1" })).resolves.toEqual({
+      status: "failed", dispatched: true, retryable: true, retryAfterMs: 7000, unanswered: true,
+    });
+    invoke.mockRejectedValueOnce({
+      code: "MODEL_HTTP_ERROR", message: "The model provider rejected the request (400, context-overflow).",
+      status: 400, providerReason: "context-overflow", retryable: true,
+      // 认不出的键一概不读。
+      providerText: "maximum context length is 8192 tokens",
+    });
+    const error = await failure(() => host.prepareModelNetwork({
+      channel: "model", endpoint: "https://api.example.com/v1", credentialRef: { kind: "credential", id: "c", revision: 1 },
+      body: new Uint8Array(), timeoutMs: 1_000, authScheme: "bearer",
+    }));
+    expect(error).toMatchObject({ code: "MODEL_HTTP_ERROR", status: 400, providerReason: "context-overflow", retryable: true });
+    expect(leakText(error)).not.toContain("maximum context length");
+    invoke.mockRejectedValueOnce({ code: "MODEL_HTTP_ERROR", message: "x", status: 200, providerReason: "made-up" });
+    const odd = await failure(() => host.inspectModelNetwork({ id: "call-1" }));
+    expect(odd.status).toBeUndefined();
+    expect(odd.providerReason).toBeUndefined();
+    expect(odd.retryable).toBeUndefined();
   });
 
   async function start(input?: {

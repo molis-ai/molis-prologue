@@ -69,7 +69,24 @@ export function isPrologueError(value: unknown): value is PrologueError {
   );
 }
 
-function extractCoded(value: unknown): { readonly code: PrologueErrorCode; readonly message: string } | undefined {
+type ErrorDetail = NonNullable<Parameters<typeof createPrologueError>[2]>;
+
+/**
+ * Host 错误信封上除了码和消息**只认**这三样（按白名单读，别的键一概不看）：有界的状态码、闭集标签、
+ * 「可以再发」。对方原文从来不在这里——`createPrologueError` 还会再按范围和闭集核一遍。
+ */
+function extractDetail(value: object): ErrorDetail {
+  const held = value as { status?: unknown; providerReason?: unknown; retryable?: unknown };
+  return {
+    ...(typeof held.status === "number" ? { status: held.status } : {}),
+    ...(isProviderReason(held.providerReason) ? { providerReason: held.providerReason } : {}),
+    ...(held.retryable === true ? { retryable: true } : {}),
+  };
+}
+
+function extractCoded(
+  value: unknown,
+): { readonly code: PrologueErrorCode; readonly message: string; readonly detail: ErrorDetail } | undefined {
   if (typeof value !== "object" || value === null || !("code" in value)) {
     return undefined;
   }
@@ -79,7 +96,7 @@ function extractCoded(value: unknown): { readonly code: PrologueErrorCode; reado
   }
   const rawMessage = value instanceof Error ? value.message : (value as { message?: unknown }).message;
   const message = typeof rawMessage === "string" ? rawMessage : code;
-  return { code: code as PrologueErrorCode, message };
+  return { code: code as PrologueErrorCode, message, detail: extractDetail(value) };
 }
 
 export function errorFromUnknown(value: unknown): PrologueError {
@@ -88,7 +105,7 @@ export function errorFromUnknown(value: unknown): PrologueError {
   }
   const coded = extractCoded(value);
   if (coded !== undefined) {
-    return createPrologueError(coded.code, publicMessage(redactPublicText(coded.message)));
+    return createPrologueError(coded.code, publicMessage(redactPublicText(coded.message)), coded.detail);
   }
   return createPrologueError("HOST_RESPONSE_INVALID", describeUnknown(value));
 }

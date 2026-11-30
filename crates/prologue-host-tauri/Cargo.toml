@@ -11,6 +11,7 @@ name = "prologue_host_tauri"
 path = "src/lib.rs"
 
 [build-dependencies]
+prologue-host-contract = { path = "../prologue-host-contract" }
 tauri-plugin = { workspace = true, features = ["build"] }
 
 [dependencies]

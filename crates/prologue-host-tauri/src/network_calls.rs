@@ -5,7 +5,9 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use prologue_host_contract::{HostError, ModelNetworkInspect};
+use prologue_host_contract::{
+    HostError, ModelAuthScheme, ModelNetworkInspect, ModelNetworkMethod, NetworkChannel,
+};
 use tokio::sync::watch;
 
 pub(crate) const MAX_SETTLED_CALLS: usize = 1024;
@@ -17,17 +19,122 @@ pub(crate) struct PreparedCall {
     /// 一次性许可的 id，不是长期密钥的 id。用过即废。
     pub use_token_id: String,
     pub body: Vec<u8>,
-    pub timeout_ms: u64,
-    pub auth_scheme: String,
+    /// 发出到拿到最终响应头的上限。拿到头就撤。
+    pub connect_timeout_ms: u64,
+    /// 拿到头之后两块正文之间最长静默多久。
+    pub idle_timeout_ms: u64,
+    pub auth_scheme: ModelAuthScheme,
     pub extra_headers: HashMap<String, String>,
-    pub method: String,
-    pub channel: String,
+    pub method: ModelNetworkMethod,
+    pub channel: NetworkChannel,
+    /// 声明的和收到的正文字节上限。
+    pub max_response_bytes: Option<u64>,
+    /// 改图下载：不带钥匙，重定向逐跳复核地址但不要求同源。
+    pub image_download: bool,
+    /// 这一次允不允许落到回环（改图下载只许回到原模型来源那个回环）。
+    pub loopback_allowed: bool,
     pub status: String,
     /// 确定没上线才是 false；其余保守 true。
     pub dispatched: bool,
+    /// 见 `ModelNetworkInspect`。**默认是不许重发的那一边。**
+    pub retry: RetryVerdict,
     /// `execute` 已经进来过。之后的取消只打断它，收尾归 `execute`。
     pub executing: bool,
     pub cancel: watch::Sender<bool>,
+}
+
+/// 对方说能不能再发一次。默认不许。
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) struct RetryVerdict {
+    pub retryable: bool,
+    pub retry_after_ms: Option<f64>,
+    /// 断时一个回答字节都没收到。
+    pub unanswered: bool,
+}
+
+/// 对方明说可以再来一次的状态码。**不猜幂等**，只认这几个（与 Node Host 同一张表）。
+const PROVIDER_SAYS_RETRY: [u16; 7] = [408, 429, 500, 502, 503, 504, 529];
+
+impl RetryVerdict {
+    /// 非 2xx 的答复：只认对方自己说的。`Retry-After` 只在可以重发时才读。
+    pub(crate) fn from_response(status: u16, retry_after: Option<&str>) -> Self {
+        let retryable = PROVIDER_SAYS_RETRY.contains(&status);
+        Self {
+            retryable,
+            retry_after_ms: if retryable {
+                retry_after.and_then(parse_retry_after)
+            } else {
+                None
+            },
+            unanswered: false,
+        }
+    }
+
+    /// 收了头、一个回答字节都没到就断。对方可能已收下并计费：重试按小上限算。
+    pub(crate) fn unanswered() -> Self {
+        Self {
+            retryable: true,
+            retry_after_ms: None,
+            unanswered: true,
+        }
+    }
+}
+
+/// `Retry-After` 可以是秒数，也可以是 HTTP 日期。两种都读，读不动就当没给——
+/// **读错一个数比没有更糟**，会让引擎等一个凭空来的时长。
+fn parse_retry_after(header: &str) -> Option<f64> {
+    let text = header.trim();
+    if let Ok(seconds) = text.parse::<f64>() {
+        return seconds.is_finite().then(|| {
+            if seconds > 0.0 {
+                (seconds * 1000.0).round()
+            } else {
+                0.0
+            }
+        });
+    }
+    let at = http_date_ms(text)?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_millis() as f64;
+    Some((at - now).max(0.0))
+}
+
+/// IMF-fixdate（`Sun, 06 Nov 1994 08:49:37 GMT`）→ 纪元毫秒。别的写法读不动就是 `None`。
+fn http_date_ms(text: &str) -> Option<f64> {
+    let (_, rest) = text.split_once(", ")?;
+    let parts: Vec<&str> = rest.split(' ').collect();
+    let [day, month, year, clock, "GMT"] = parts.as_slice() else {
+        return None;
+    };
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let month = MONTHS.iter().position(|one| one == month)? as i64 + 1;
+    let day: i64 = day.parse().ok()?;
+    let year: i64 = year.parse().ok()?;
+    let mut hms = clock.split(':').map(|one| one.parse::<i64>().ok());
+    let (hour, minute, second) = (hms.next()??, hms.next()??, hms.next()??);
+    if !(1..=31).contains(&day) || hour > 23 || minute > 59 || second > 60 {
+        return None;
+    }
+    // 公历日期 → 自 1970-01-01 的天数（Howard Hinnant 的 days_from_civil）。
+    let shifted = if month <= 2 { year - 1 } else { year };
+    let era = shifted.div_euclid(400);
+    let year_of_era = shifted - era * 400;
+    let day_of_year = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    let days = era * 146_097 + day_of_era - 719_468;
+    Some(((days * 86_400 + hour * 3_600 + minute * 60 + second) * 1000) as f64)
+}
+
+/// 改图下载回看的父调用：它到头之后留下的那三样。
+pub(crate) struct ParentCall {
+    pub status: String,
+    pub channel: NetworkChannel,
+    pub image_download: bool,
+    pub origin: String,
 }
 
 /// 出网前签发的一次性许可。消费或取消即删，不能存成可重放的密钥。
@@ -40,6 +147,10 @@ pub(crate) struct UseToken {
 struct SettledCall {
     status: String,
     dispatched: bool,
+    retry: RetryVerdict,
+    channel: NetworkChannel,
+    image_download: bool,
+    origin: String,
     executed: bool,
     expired: bool,
 }
@@ -49,11 +160,15 @@ pub(crate) struct StartedLiveCall {
     pub credential_origin: String,
     pub credential_id: String,
     pub body: Vec<u8>,
-    pub timeout_ms: u64,
-    pub auth_scheme: String,
+    pub connect_timeout_ms: u64,
+    pub idle_timeout_ms: u64,
+    pub auth_scheme: ModelAuthScheme,
     pub extra_headers: HashMap<String, String>,
-    pub method: String,
-    pub channel: String,
+    pub method: ModelNetworkMethod,
+    pub channel: NetworkChannel,
+    pub max_response_bytes: Option<u64>,
+    pub image_download: bool,
+    pub loopback_allowed: bool,
     pub cancel_rx: watch::Receiver<bool>,
 }
 
@@ -169,11 +284,15 @@ impl NetworkCalls {
                 credential_origin: call.credential_origin.clone(),
                 credential_id: token.credential_id,
                 body,
-                timeout_ms: call.timeout_ms,
-                auth_scheme: call.auth_scheme.clone(),
+                connect_timeout_ms: call.connect_timeout_ms,
+                idle_timeout_ms: call.idle_timeout_ms,
+                auth_scheme: call.auth_scheme,
                 extra_headers: call.extra_headers.clone(),
-                method: call.method.clone(),
-                channel: call.channel.clone(),
+                method: call.method,
+                channel: call.channel,
+                max_response_bytes: call.max_response_bytes,
+                image_download: call.image_download,
+                loopback_allowed: call.loopback_allowed,
                 cancel_rx: call.cancel.subscribe(),
             })));
         }
@@ -202,6 +321,23 @@ impl NetworkCalls {
         }
     }
 
+    /// 记下对方说的能不能再发。只有在途的才记——到头的终态不改写。
+    pub(crate) fn set_retry(&mut self, id: &str, retry: RetryVerdict) {
+        if let Some(call) = self.live.get_mut(id) {
+            call.retry = retry;
+        }
+    }
+
+    /// 改图下载要回看的父调用。父调用必须已完成，所以只可能在到头的那本里。
+    pub(crate) fn parent(&self, id: &str) -> Option<ParentCall> {
+        self.settled.get(id).map(|settled| ParentCall {
+            status: settled.status.clone(),
+            channel: settled.channel,
+            image_download: settled.image_download,
+            origin: settled.origin.clone(),
+        })
+    }
+
     pub(crate) fn mark_dispatched(&mut self, id: &str) {
         if let Some(call) = self.live.get_mut(id) {
             call.dispatched = true;
@@ -227,6 +363,10 @@ impl NetworkCalls {
                 SettledCall {
                     status,
                     dispatched: call.dispatched,
+                    retry: call.retry,
+                    channel: call.channel,
+                    image_download: call.image_download,
+                    origin: call.credential_origin,
                     executed: call.executing,
                     expired,
                 },
@@ -261,28 +401,21 @@ impl NetworkCalls {
     }
 
     pub(crate) fn inspect(&self, id: &str) -> ModelNetworkInspect {
+        let answer = |status: &str, dispatched: bool, retry: RetryVerdict| ModelNetworkInspect {
+            status: status.to_string(),
+            dispatched,
+            retryable: retry.retryable,
+            retry_after_ms: retry.retry_after_ms,
+            unanswered: retry.unanswered.then_some(true),
+        };
         if let Some(call) = self.live.get(id) {
-            return ModelNetworkInspect {
-                status: call.status.clone(),
-                dispatched: call.dispatched,
-                retryable: false,
-                retry_after_ms: None,
-            };
+            return answer(&call.status, call.dispatched, call.retry);
         }
         if let Some(settled) = self.settled.get(id) {
-            return ModelNetworkInspect {
-                status: settled.status.clone(),
-                dispatched: settled.dispatched,
-                retryable: false,
-                retry_after_ms: None,
-            };
+            return answer(&settled.status, settled.dispatched, settled.retry);
         }
-        ModelNetworkInspect {
-            status: "failed".to_string(),
-            dispatched: true,
-            retryable: false,
-            retry_after_ms: None,
-        }
+        // 连这次调用都不认得（或它早已被忘掉），就更说不出它有没有出去过。按不许重发算。
+        answer("failed", true, RetryVerdict::default())
     }
 }
 
@@ -297,13 +430,18 @@ mod tests {
             credential_origin: "https://api.example.com".to_string(),
             use_token_id: use_token_id.to_string(),
             body: vec![b'x'; body_len],
-            timeout_ms: 5_000,
-            auth_scheme: "bearer".to_string(),
+            connect_timeout_ms: 5_000,
+            idle_timeout_ms: 5_000,
+            auth_scheme: ModelAuthScheme::Bearer,
             extra_headers: HashMap::new(),
-            method: "POST".to_string(),
-            channel: "model".to_string(),
+            method: ModelNetworkMethod::Post,
+            channel: NetworkChannel::Model,
+            max_response_bytes: None,
+            image_download: false,
+            loopback_allowed: false,
             status: "prepared".to_string(),
             dispatched: false,
+            retry: RetryVerdict::default(),
             executing: false,
             cancel,
         }
@@ -443,5 +581,60 @@ mod tests {
             .err()
             .expect("expired start fails");
         assert_eq!(err.code(), "CREDENTIAL_USE_TOKEN_EXPIRED");
+    }
+
+    #[test]
+    fn retry_verdict_outlives_settlement_and_parents_keep_their_origin() {
+        let mut calls = NetworkCalls::new();
+        calls.prepare(
+            "c1".to_string(),
+            sample_call("u1", 8),
+            "u1".to_string(),
+            sample_token(60_000.0),
+            0.0,
+        );
+        let _ = calls.start("c1", 1.0).expect("start");
+        calls.set_retry("c1", RetryVerdict::from_response(429, Some("2")));
+        calls.set_status("c1", "failed");
+        calls.settle("c1");
+        let inspected = calls.inspect("c1");
+        assert!(inspected.retryable);
+        assert_eq!(inspected.retry_after_ms, Some(2000.0));
+        assert_eq!(inspected.unanswered, None);
+        // 到头之后再记不改写终态。
+        calls.set_retry("c1", RetryVerdict::unanswered());
+        assert_eq!(calls.inspect("c1").unanswered, None);
+        let parent = calls.parent("c1").expect("settled parent");
+        assert_eq!(parent.origin, "https://api.example.com");
+        assert_eq!(parent.channel, NetworkChannel::Model);
+        assert!(calls.parent("never").is_none());
+    }
+
+    #[test]
+    fn only_the_providers_own_retry_answers_count() {
+        for status in [408, 429, 500, 502, 503, 504, 529] {
+            assert!(
+                RetryVerdict::from_response(status, None).retryable,
+                "{status}"
+            );
+        }
+        for status in [400, 401, 403, 404, 413, 422, 501] {
+            let verdict = RetryVerdict::from_response(status, Some("5"));
+            assert!(!verdict.retryable, "{status}");
+            assert_eq!(verdict.retry_after_ms, None);
+        }
+        assert_eq!(parse_retry_after("0"), Some(0.0));
+        assert_eq!(parse_retry_after(" 1.5 "), Some(1500.0));
+        assert_eq!(parse_retry_after("soon"), None);
+        // 过去的日期就是不用等。
+        assert_eq!(
+            parse_retry_after("Sun, 06 Nov 1994 08:49:37 GMT"),
+            Some(0.0)
+        );
+        assert_eq!(
+            http_date_ms("Sun, 06 Nov 1994 08:49:37 GMT"),
+            Some(784_111_777_000.0)
+        );
+        assert_eq!(http_date_ms("Sunday, 06-Nov-94 08:49:37 GMT"), None);
     }
 }

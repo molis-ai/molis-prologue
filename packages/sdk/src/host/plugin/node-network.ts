@@ -325,6 +325,29 @@ async function authorizeDispatch(options: NetworkDispatchOptions, channel: strin
   };
 }
 
+/**
+ * 改图下载的下一跳：地址闸照过，来源可以换（没有钥匙和头可泄），但不许换到原模型来源之外的回环。
+ */
+function imageRedirectTarget(
+  location: string,
+  previous: CheckedTarget,
+  startOrigin: string,
+  allowance: NetworkAllowance,
+  privateHosts: readonly string[],
+): CheckedTarget {
+  let resolved: string;
+  try {
+    resolved = new URL(location, previous.url).toString();
+  } catch {
+    throw createPrologueError("NETWORK_TARGET_DENIED", "The redirect target was not a usable URL.");
+  }
+  const next = checkNetworkTarget(resolved, allowance, privateHosts);
+  if (isLoopbackHost(new URL(next.url).hostname) && next.origin !== startOrigin) {
+    throw createPrologueError("NETWORK_TARGET_DENIED", "An image download may not redirect onto another loopback service.");
+  }
+  return next;
+}
+
 /** Host-only request headers: the caller's content type and this permit's authentication value. */
 function requestHeaders(extraHeaders: Readonly<Record<string, string>>, authScheme: string, secret: string): Headers {
   const headers = new Headers();
@@ -576,6 +599,10 @@ export class NodeNetwork {
 
       connectTimer.arm();
       const signal = AbortSignal.any([record.abort.signal, connectDeadline.signal]);
+      // 改图下载按准备时核过的口径走：只有原模型来源本身是回环时才许落到回环（`NodeNetwork.prepare`）。
+      const hopAllowance: NetworkAllowance = record.imageDownload
+        ? { ...this.allowance, loopback: this.allowance.loopback === true && isLoopbackHost(new URL(record.credentialOrigin).hostname) }
+        : this.allowance;
       let target: CheckedTarget = { url: record.endpoint, origin: record.credentialOrigin };
       let response: Response | undefined;
       for (let hop = 0; ; hop += 1) {
@@ -586,7 +613,7 @@ export class NodeNetwork {
         let assertCurrent: () => void;
         let resolvedAddresses: readonly string[] | undefined;
         try {
-          resolvedAddresses = await assertTargetResolves(target.url, this.allowance, this.deps.resolveHost, this.privateHosts);
+          resolvedAddresses = await assertTargetResolves(target.url, hopAllowance, this.deps.resolveHost, this.privateHosts);
           assertCurrent = await authorizeDispatch(this.options, record.channel, input.beforeDispatch, signal);
           assertCurrent();
         } catch (error) {
@@ -638,10 +665,6 @@ export class NodeNetwork {
         if (response.status < 300 || response.status >= 400) {
           break;
         }
-        if (record.imageDownload) {
-          await response.body?.cancel();
-          throw createPrologueError("NETWORK_TARGET_DENIED", "Image downloads cannot follow redirects.");
-        }
         if (hop >= MAX_REDIRECTS) {
           setStatus("failed");
           throw createPrologueError(
@@ -658,7 +681,10 @@ export class NodeNetwork {
           );
         }
         // 换来源就在这里失败，认证头不会送到新来源去；下一跳开头的 assertTargetResolves 会复核并钉死解析 IP。
-        target = checkRedirectTarget(location, target, record.credentialOrigin, this.allowance, this.privateHosts);
+        // 改图下载一个头都不带，可以换到图床，但每一跳照样过地址闸（一个 302 不能把它引到元数据地址）。
+        target = record.imageDownload
+          ? imageRedirectTarget(location, target, record.credentialOrigin, hopAllowance, this.privateHosts)
+          : checkRedirectTarget(location, target, record.credentialOrigin, this.allowance, this.privateHosts);
       }
       // 最终响应头到手：连接表到此为止，后面归空闲表。
       connectTimer.clear();

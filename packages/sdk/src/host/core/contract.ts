@@ -32,9 +32,14 @@ export interface HostHandshakeRequest {
   readonly app: AppIdentity;
 }
 
-/** 本协议版本。Host 报的 major 对不上就失败，不降级成「先用着」。 */
+/**
+ * 本协议版本。Host 报的 major 对不上就失败，不降级成「先用着」。**和 Rust `prologue-host-contract` 同一对数。**
+ *
+ * minor 1：握手带 `detached` 与 `enterpriseNetwork`；`hook` 通道；准备请求是一份结构；正文与字节走 base64；
+ * 错误信封带有界的 `status` / `providerReason` / `retryable`。两端一起发布，不读旧形状。
+ */
 export const HOST_PROTOCOL_MAJOR = 1;
-export const HOST_PROTOCOL_MINOR = 0;
+export const HOST_PROTOCOL_MINOR = 1;
 
 /**
  * Host 能力闭集。每一项对应一份需求分册，新增能力要先有分册。
@@ -84,7 +89,7 @@ export interface HostCapabilityManifest {
   readonly platform: "macos" | "windows" | "linux" | "unknown";
   readonly capabilities: HostCapabilityTable;
   /**
-   * 企业网络：代理与信任。**老 Host 不报就是 `undefined`**，读的一侧不猜。
+   * 企业网络：代理与信任。两台 Host 都照实报；**读不出来就是 `undefined`**，读的一侧不猜。
    * 证书字节和代理口令永远不在这里——这里只说「走不走、信谁」。
    */
   readonly enterpriseNetwork?: EnterpriseNetworkDeclaration;
@@ -165,9 +170,11 @@ export interface CredentialDestruction {
 export type HostSandboxPosture = "read-only" | "workspace-write" | "danger-full-access";
 
 /**
- * 钥匙怎么放进请求。`none` 表示**这一次没有钥匙**——公开网页或公开 MCP 那一类。
+ * 钥匙怎么放进请求。`none` 表示**这一次没有钥匙**——公开网页、公开 MCP、钩子，以及本机模型。
  *
- * `none` 只在 `web` / `mcp` 通道上合法：模型调用不带钥匙是 bug 不是功能。
+ * 模型通道上的 `none` 只许打回环（显式放行了回环）和 App 点名的局域网主机（Node Host 的
+ * `allowedPrivateHosts`）：无密码的 Ollama / LM Studio / vLLM。别的模型调用不带钥匙，Host 在准备时就拒。
+ * 模型模块用的是同一个类型（`model/core/types.ts` 转出这一份）。
  */
 export type ModelAuthScheme = "bearer" | "x-api-key" | "x-goog-api-key" | "none";
 
@@ -217,17 +224,17 @@ export interface ModelNetworkPrepareInput {
   readonly channel: NetworkChannel;
   readonly endpoint: string;
   /**
-   * 这一次用哪把钥匙。**`web` / `mcp` 通道可以不给**——公开网页和本机
+   * 这一次用哪把钥匙。**`web` / `mcp` / `hook` 通道可以不给**——公开网页和本机
    * MCP 服务常常没有钥匙。
    *
-   * `model` 通道**必须给**：一次没有钥匙的模型调用是 bug 不是功能，
-   * Host 那边会拒。
+   * `model` 通道不给时 `authScheme` 必须是 `none`，而且只许打回环或 App 点名的局域网主机
+   * （本机模型）；别处 Host 在准备时就拒。
    */
   readonly credentialRef?: ExactRef<"credential">;
   /**
    * 这一次用哪一种 HTTP 方法。不给就是 POST。
    *
-   * Host **只允许 mcp 通道 DELETE**；model / web 和任意其他方法在派出前拒绝。
+   * DELETE **只给 mcp 通道**；GET 给 web / mcp 和模型通道的改图下载；别的组合 Host 在准备时拒绝。
    */
   readonly method?: ModelNetworkMethod;
   readonly body: Uint8Array;
@@ -242,7 +249,7 @@ export interface ModelNetworkPrepareInput {
   /**
    * 「帧与帧之间」的上限。不给就用 `timeoutMs`。
    *
-   * 不设总时长表：总超时会掐掉还在吐字的长流，拿到头后只看静默（Tauri 仍按整次请求计时，待对齐）。
+   * 不设总时长表：总超时会掐掉还在吐字的长流，拿到头后只看静默（两台 Host 同一口径）。
    */
   readonly idleTimeoutMs?: number;
   readonly authScheme: ModelAuthScheme;
@@ -250,6 +257,8 @@ export interface ModelNetworkPrepareInput {
   /**
    * 派出前要替进体里的附件。**Host 侧替换**——把整图 base64 进 JS
    * 再拼进 body，就等于「界面进程不持有整图」那条从没成立过。
+   *
+   * 只有报了 `resource.intake: present` 的 Host 才有暂存可替（桌面 Tauri Host 还没有）。
    */
   readonly attachments?: readonly AttachmentSubstitution[];
 }

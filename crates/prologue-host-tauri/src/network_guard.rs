@@ -1,7 +1,7 @@
 //! 出网的最后一道闸。判据必须和 JS 侧 `host/core/network-guard.ts` 一致：
 //! 两边都挡，不是一边挡一边信另一边。
 
-use prologue_host_contract::HostError;
+use prologue_host_contract::{HostError, NetworkChannel};
 use std::net::{IpAddr, SocketAddr};
 use url::{Host, Url};
 
@@ -14,20 +14,21 @@ pub struct NetworkAllowance {
     /// ——前者是读一页公开内容，后者是让一个外部服务往这台机器上挂
     /// 一批能被模型点名的工具。
     pub mcp: bool,
+    /// 让钩子往外发。**和上面几条都分开**：放行了网页不等于放行了把这台机器上
+    /// 正在发生的事（哪个工具、什么输入）送出去。地址闸和别的通道同一道。
+    pub hook: bool,
     /// 本机回环要显式打开。开了才允许 loopback 地址，也才允许对回环用明文。
     pub loopback: bool,
 }
 
 impl NetworkAllowance {
-    pub fn allows(&self, channel: &str) -> bool {
+    /// 通道是闭集（线上解不出来的通道名在反序列化时就失败），每一条都要显式放行。
+    pub fn allows(&self, channel: NetworkChannel) -> bool {
         match channel {
-            "model" => self.model,
-            "web" => self.web,
-            "mcp" => self.mcp,
-            // 认不出来的通道一律拒。**不给一个「默认放行」的兜底**——
-            // 那样新加一条通道会在这一侧自动开着，而它该不该开是要当场
-            // 想清楚的事。
-            _ => false,
+            NetworkChannel::Model => self.model,
+            NetworkChannel::Web => self.web,
+            NetworkChannel::Mcp => self.mcp,
+            NetworkChannel::Hook => self.hook,
         }
     }
 }
@@ -93,6 +94,16 @@ fn check_ip(ip: IpAddr, allowance: &NetworkAllowance) -> Result<(), HostError> {
 
 fn loopback_name(host: &str) -> bool {
     host == "localhost" || host.ends_with(".localhost")
+}
+
+/// 这个地址写出来就是本机回环（名字或字面 IP）。纯分类，不放行任何东西。
+pub fn is_loopback_url(url: &Url) -> bool {
+    match url.host() {
+        Some(Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(Host::Ipv6(ip)) => normalized(ip.into()).is_loopback(),
+        Some(Host::Domain(host)) => loopback_name(host),
+        None => false,
+    }
 }
 
 fn checked_addresses(
@@ -183,10 +194,13 @@ pub fn check_target(raw: &str, allowance: &NetworkAllowance) -> Result<CheckedTa
 
 /// 重定向之后的目标要重新过闸，而且**来源必须和签发许可时一致**。
 /// 换了来源就不能把认证头带过去——那等于把密钥送给另一个主机。
+///
+/// `credential_origin` 是 `None` 只给改图下载：那一次一个头都不带，换来源（图床、CDN）
+/// 没有东西可泄，但每一跳照样过地址闸——一个 302 不能把它引到元数据地址。
 pub fn check_redirect(
     location: &str,
     previous: &CheckedTarget,
-    credential_origin: &str,
+    credential_origin: Option<&str>,
     allowance: &NetworkAllowance,
 ) -> Result<CheckedTarget, HostError> {
     let resolved = previous
@@ -194,6 +208,9 @@ pub fn check_redirect(
         .join(location)
         .map_err(|_| denied("The redirect target was not a usable URL."))?;
     let next = check_target(resolved.as_str(), allowance)?;
+    let Some(credential_origin) = credential_origin else {
+        return Ok(next);
+    };
     if next.origin != credential_origin {
         return Err(HostError::new(
             "NETWORK_CREDENTIAL_ORIGIN_MISMATCH",
@@ -298,5 +315,53 @@ mod tests {
         ] {
             assert!(check_target(url, &allowance).is_err(), "{url}");
         }
+    }
+
+    #[test]
+    fn every_channel_needs_its_own_allowance() {
+        let only_web = NetworkAllowance {
+            web: true,
+            ..Default::default()
+        };
+        assert!(only_web.allows(NetworkChannel::Web));
+        assert!(!only_web.allows(NetworkChannel::Hook));
+        assert!(!only_web.allows(NetworkChannel::Mcp));
+        let hook = NetworkAllowance {
+            hook: true,
+            ..Default::default()
+        };
+        assert!(hook.allows(NetworkChannel::Hook));
+        assert!(!hook.allows(NetworkChannel::Model));
+    }
+
+    #[test]
+    fn credential_free_redirects_still_pass_the_address_gate() {
+        let allowance = NetworkAllowance::default();
+        let first = check_target("https://images.example.com/a.png", &allowance).unwrap();
+        // 换来源可以（没有头可泄），换到元数据地址不行。
+        assert!(check_redirect("https://cdn.example.net/a.png", &first, None, &allowance).is_ok());
+        for bad in [
+            "https://169.254.169.254/latest/meta-data",
+            "http://cdn.example.net/a.png",
+            "https://127.0.0.1/a.png",
+            "https://10.0.0.8/a.png",
+        ] {
+            assert!(
+                check_redirect(bad, &first, None, &allowance).is_err(),
+                "{bad}"
+            );
+        }
+        // 带钥匙的那一次换来源照旧失败。
+        assert_eq!(
+            check_redirect(
+                "https://cdn.example.net/a.png",
+                &first,
+                Some(&first.origin),
+                &allowance
+            )
+            .unwrap_err()
+            .code(),
+            "NETWORK_CREDENTIAL_ORIGIN_MISMATCH"
+        );
     }
 }

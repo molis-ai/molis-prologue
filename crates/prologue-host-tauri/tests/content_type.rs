@@ -156,21 +156,21 @@ fn sent_with(extra: serde_json::Value) -> String {
     invoke(
         &window,
         "network_allow",
-        json!({ "model": true, "web": true, "mcp": true, "loopback": true }),
+        json!({ "model": true, "web": true, "mcp": true, "hook": false, "loopback": true }),
     )
     .expect("allow");
     // `mcp` 通道不要钥匙——这一条测的是内容类型，不是凭据那条路。
     let prepared = invoke(
         &window,
         "model_network_prepare",
-        json!({
+        json!({ "request": {
             "channel": "mcp",
             "endpoint": format!("http://127.0.0.1:{port}/thing"),
-            "body": [104, 105],
+            "body": "aGk=",
             "timeoutMs": 20000,
             "authScheme": "none",
             "extraHeaders": extra,
-        }),
+        } }),
     )
     .expect("prepare");
     let id = prepared["id"].as_str().expect("id").to_string();

@@ -64,19 +64,31 @@ it("URL results are downloaded by Host without model credentials; local unauthen
   } finally { await f.close(); }
 });
 
-it("image URL redirects and another loopback origin cannot receive downloads", async () => {
-  let origin = "", target = "redirect";
+it("image URL redirects are re-checked every hop; metadata and another loopback origin never receive downloads", async () => {
+  let origin = "", target = "/to-metadata";
   const f = await fixture((request, response) => {
-    if (request.url === "/redirect") { response.writeHead(302, { location: origin + "/secret" }); response.end(); }
-    else json(response, { data: [{ url: target === "redirect" ? origin + "/redirect" : "http://127.0.0.1:1/file" }] });
+    if (request.url === "/to-metadata") { response.writeHead(302, { location: "https://169.254.169.254/latest/meta-data" }); response.end(); }
+    else if (request.url === "/to-other-loopback") { response.writeHead(302, { location: "http://127.0.0.1:1/file" }); response.end(); }
+    else if (request.url === "/to-file") { response.writeHead(302, { location: origin + "/file" }); response.end(); }
+    else if (request.url === "/file") { response.writeHead(200, { "content-type": "image/png" }); response.end(png); }
+    else json(response, { data: [{ url: target === "other" ? "http://127.0.0.1:1/file" : origin + target }] });
   }); origin = f.origin;
   try {
     const request = { protocol: "openai-images", endpoint: f.origin + "/generate", model: "image", prompt: "draw", credentialRef: f.credentialRef };
+    // 一个 302 把下载引到云元数据地址：在那一跳拒，一个字节都不发过去。
     await expect(f.runtime.images.generate(request)).rejects.toMatchObject({ code: "NETWORK_TARGET_DENIED" });
-    expect(f.seen.map(row => row.url)).toEqual(["/generate", "/redirect"]);
+    expect(f.seen.map(row => row.url)).toEqual(["/generate", "/to-metadata"]);
+    target = "/to-other-loopback";
+    await expect(f.runtime.images.generate(request)).rejects.toMatchObject({ code: "NETWORK_TARGET_DENIED" });
     target = "other";
     await expect(f.runtime.images.generate(request)).rejects.toMatchObject({ code: "NETWORK_TARGET_DENIED" });
     expect(f.runtime.resources.publishedBytes).toBe(0);
+    // 同一个来源上的跳转：每一跳过闸后照常下载，仍然不带钥匙。
+    target = "/to-file";
+    const receipt = await f.runtime.images.generate(request);
+    expect(receipt.images).toHaveLength(1);
+    const file = f.seen.find(row => row.url === "/file");
+    expect(file?.headers.authorization).toBeUndefined();
   } finally { await f.close(); }
 });
 
