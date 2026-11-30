@@ -64,7 +64,7 @@ Model 预检可使用 Host 的纯回环主机判断窄口，但不能因此获�
 | `node-dispatch.ts` | 派出栅栏：同一指纹只放行一次，落盘 |
 | `node-checkpoints.ts` | 检查点索引（落盘）、目录身份、列出与回退预览 |
 | `node-mutation.ts` | 补丁、删除 / 挪动、回退落盘；同一台 Host 的写入在这里串行 |
-| `node-processes.ts` | 前台 / 后台 / 交互命令、取消、进程退出时的清场 |
+| `node-processes.ts` | 前台 / 后台 / 交互命令、取消、进程退出或被终止信号杀掉时的清场（没人接这个信号时先停命令、再按原信号结束；App 接了就归 App） |
 | `node-workspace.ts`、`node-intake.ts`、`node-storage.ts`、`node-lease.ts`、`node-log.ts`、`node-outbound.ts` | 授权根与读、吸入、原子存储、租约、日志、代理与证书 |
 
 **存储记录的形状读写**在 `core/storage-contract.ts`：`decodeMetadata`（读成某个形状，形状不对是 `STORAGE_RECONCILE_REQUIRED`）、`encodeMetadata`（写出去），以及 `isPlainRecord` / `isStringArray` 两个守卫起手式。各种记录的守卫写在各自的主人那里（会话的 `isPersisted`、登记表、幂等账、派出栅栏、血缘、权限快照、尝试账），只核读者要解引用的字段。规则见 [architecture.md §12](../../../../docs/product/architecture.md)。
