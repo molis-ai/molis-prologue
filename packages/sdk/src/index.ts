@@ -128,6 +128,8 @@ export {
 export { HOST_CAPABILITIES } from "./host/api/index.js";
 export { createSeededRandom, createSystemRandom } from "./runtime/api/index.js";
 export { HARD_BOUNDARIES, resolveSlots, SLOT_NAMES } from "./runtime/api/index.js";
+/** `runtime.idempotent` 回调里报「结果未知、别放开这把键」的具名出口。 */
+export { outcomeUnknown } from "./runtime/api/index.js";
 export type {
   AssemblyReceipt,
   ResolvedSlot,

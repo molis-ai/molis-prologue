@@ -1,4 +1,4 @@
-import { createPrologueError, isPrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, isPrologueError, type PrologueError } from "../../kernel/core/index.js";
 import { decodeMetadata, encodeMetadata, isPlainRecord, type StorageRecord } from "../../host/core/index.js";
 import type { ScopedStorage } from "./scope.js";
 
@@ -13,8 +13,8 @@ const LEDGER_KIND = "idempotency";
  * 「同一键不同内容冲突」是这一块的完成门之一。
  *
  * **占住了就一定有出口。** 回调抛错时键自动放开，下一次照常重跑——
- * 除非它抛的是「需对账」（`*_RECONCILE_REQUIRED`）：那说明结果真的未知，
- * 键留在 `pending`。`pending` 由 App 在确认上一次已经结束后调
+ * 除非它报「结果未知」：回调抛 `outcomeUnknown(...)`（App 的具名出口），或者 SDK 自己的
+ * 「需对账」码（`*_RECONCILE_REQUIRED`）从回调里冒出来。那说明结果真的未知，键留在 `pending`。`pending` 由 App 在确认上一次已经结束后调
  * `releaseIdempotent` 放开；本 Runtime 里正在跑的键放不开。回调里真正改
  * 外界的动作各自走副作用链和它自己的对账，不靠这本账把整条命令永久锁住。
  */
@@ -76,7 +76,22 @@ function markRunning(store: ScopedStorage, id: string): () => void {
   };
 }
 
-/** 回调自己报「结果未知、需对账」时不放开键：那正是 `pending` 该表达的状态。 */
+/**
+ * 「这一次的结果不知道，别放开这把幂等键」——`runtime.idempotent` 回调里的具名出口。
+ *
+ * 回调做了一件改外界的事、却拿不到它成没成（连接断在回执之前、对方超时），就 `throw outcomeUnknown("…")`：
+ * 原错照样交回，键留在 `pending`，同键再来报 `STORAGE_RECONCILE_REQUIRED`、不自动重做；App 核实之后用
+ * `releaseIdempotent` 放开。错误码是 `EFFECT_RECONCILE_REQUIRED`（结果未知、需对账）。`message` 进 `safeMessage`，
+ * 不要放密钥或正文。
+ */
+export function outcomeUnknown(message: string): PrologueError {
+  return createPrologueError("EFFECT_RECONCILE_REQUIRED", message);
+}
+
+/**
+ * 回调报「结果未知」时不放开键：那正是 `pending` 该表达的状态。认的是 SDK 自己的码（`isPrologueError` 只认闭集），
+ * 即 `outcomeUnknown` 造的那个与 SDK 内部冒出来的 `*_RECONCILE_REQUIRED`；App 自己的错误对象带同名 `code` 不算。
+ */
 function leavesOutcomeUnknown(error: unknown): boolean {
   return isPrologueError(error) && error.code.endsWith("_RECONCILE_REQUIRED");
 }

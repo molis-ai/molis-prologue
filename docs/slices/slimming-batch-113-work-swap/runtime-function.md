@@ -2,7 +2,7 @@
 
 ## A. 必须改
 
-- **App 用 `runtime.idempotent` 包一条命令、并用抛错表示结果未知的，必须改抛 `_RECONCILE_REQUIRED` 结尾的 Prologue 错误，否则键会被放开、同键再来会重跑。**
+- **App 用 `runtime.idempotent` 包一条命令、并用抛错表示结果未知的，必须改抛 `outcomeUnknown(message)`（根入口导出，见 [errors-exports](./errors-exports.md)），否则键会被放开、同键再来会重跑。**
 - `createRuntime` 删除入参 `disable`。传了会被类型挡住；这个开关原本只会在点到硬边界时报错，别的名字什么也不做。
 - 删除错误码 `RUNTIME_HARD_BOUNDARY_LOCKED`（只有 `disable` 抛它）。
 - `SLOT_NAMES` / `SlotName` 去掉 `"host"`；`runtime.assembly.slots` 不再有 `host` 这一行，读 `assembly.slots.host` 的代码要删掉。Host 仍只经 `createRuntime({ host })` 传入。删除导出 `ASSEMBLED_ONLY_SLOTS`、类型 `AssembledOnlySlot`。
@@ -14,7 +14,7 @@
 
 ## B. 行为变了
 
-1. **`runtime.idempotent` 回调抛错时自动放开键**，原错照样交回，下一次（含重开后）照常执行。原来一次失败就把键永久锁在 `pending`，此后同键一律 `STORAGE_RECONCILE_REQUIRED`。回调里真正改外界的动作各走副作用链与它自己的对账。结果没存上（回调成功但完成记录提交失败）或进程崩在回调中途，仍是 `pending` / `STORAGE_RECONCILE_REQUIRED`、不自动重放，出口见 C。`agent-start` 那一笔（开跑解析）卡在 `pending` 时（结果没存上、崩在中途），同键再开跑和 `findAgentStart` 都报 `STORAGE_RECONCILE_REQUIRED`，出口同样是 `releaseIdempotent`（见 B4）。**例外**：回调抛的是「需对账」（错误码以 `_RECONCILE_REQUIRED` 结尾）时不放开，键留在 `pending`——那是结果真的未知。自动放开只对 `runtime.idempotent` 的回调；`agent-start` 那一笔的回调不会抛错。
+1. **`runtime.idempotent` 回调抛错时自动放开键**，原错照样交回，下一次（含重开后）照常执行。原来一次失败就把键永久锁在 `pending`，此后同键一律 `STORAGE_RECONCILE_REQUIRED`。回调里真正改外界的动作各走副作用链与它自己的对账。结果没存上（回调成功但完成记录提交失败）或进程崩在回调中途，仍是 `pending` / `STORAGE_RECONCILE_REQUIRED`、不自动重放，出口见 C。`agent-start` 那一笔（开跑解析）卡在 `pending` 时（结果没存上、崩在中途），同键再开跑和 `findAgentStart` 都报 `STORAGE_RECONCILE_REQUIRED`，出口同样是 `releaseIdempotent`（见 B4）。**例外**：回调抛 `outcomeUnknown(...)`，或 SDK 自己的「需对账」码（以 `_RECONCILE_REQUIRED` 结尾）从回调里冒出来时不放开，键留在 `pending`——那是结果真的未知。自动放开只对 `runtime.idempotent` 的回调；`agent-start` 那一笔的回调不会抛错。
 2. **函数执行不再强制幂等键**：不带键就是一次普通调用，每次都真跑、不进缓存。带键时只缓存成功结果：同键同内容回原回执、不打模型（跨重启），同键不同内容仍 `FUNCTION_IDEMPOTENCY_CONFLICT`。失败（超时、模型报错、不是 JSON、输出校验不过）什么也不留，同一个键直接重试。原来派出后失败的键永远停在 `dispatched`，再跑报 `FUNCTION_RUN_FAILED`（「Reconcile it before running it again」），没有任何出口。
 3. **同一 `id` 同一 `version` 的函数约定再登记就地覆盖**（热重载）：引用不变，`label` 换新；带了校验器就换上，没带就留着原来的。原来报 `FUNCTION_CONTRACT_CONFLICT`。改形状仍应发新版本；结果回放照旧按版本号核对。带着校验器登记时，校验器不全（缺 `validateInput` 或 `validateOutput`）当场报 `RUNTIME_OPTIONS_INVALID`。
    - 缓存的结果回放时，挂着校验器就要过**现在这份**输出校验：`replayFunction(key)` 过不了报 `FUNCTION_OUTPUT_INVALID`；没挂校验器就原样交回（产出时已经验过），不新增拒绝。同键同内容再 `runFunction` 时过不了就丢掉这条缓存、真跑一次。

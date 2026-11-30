@@ -693,6 +693,7 @@ OpenWorkItem
 OpenWorkKind
 OpenWorkReport
 OpenWorkSources
+outcomeUnknown
 OwnerScope
 PackageSource
 packContext
@@ -11703,6 +11704,9 @@ export interface IdempotentOutcome<T> {
     readonly value: T;
     readonly replayed: boolean;
 }
+
+runtime/core/idempotency.d.ts :: outcomeUnknown
+export declare function outcomeUnknown(message: string): PrologueError;
 
 runtime/core/preset.d.ts :: AssembledModules
 export interface AssembledModules {
