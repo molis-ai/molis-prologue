@@ -55,7 +55,8 @@ fn app() -> tauri::App<tauri::test::MockRuntime> {
                 "lease_renew",
                 "lease_release",
                 "lease_list",
-            ]),
+            ])
+            .chain(["credential_delete"]),
     )
 }
 
@@ -89,10 +90,27 @@ fn app_allowing(
         },
     );
 
+    // 测试装配：同一套命令，凭据和存储密钥只落在测试服务名下。
     mock_builder()
-        .plugin(prologue_host_tauri::init())
+        .plugin(prologue_host_tauri::testing::init())
         .build(context)
         .expect("build mock app")
+}
+
+/// 经命令层写下的那一把：测试怎么结束（断言失败也算），都经命令层删掉。
+struct WrittenOverIpc<'a> {
+    window: &'a tauri::WebviewWindow<tauri::test::MockRuntime>,
+    credential_ref: serde_json::Value,
+}
+
+impl Drop for WrittenOverIpc<'_> {
+    fn drop(&mut self) {
+        let _ = invoke(
+            self.window,
+            "credential_delete",
+            json!({ "credentialRef": self.credential_ref }),
+        );
+    }
 }
 
 /// 经真实命令分发调一次插件命令。
@@ -222,13 +240,23 @@ fn egress_is_denied_until_it_is_allowed() {
     )
     .expect("handshake");
 
-    /*
-     * 两道闸都在准备阶段、碰钥匙串之前就拦，所以引用不必真有一把钥匙。
-     * 命令层这里不写真钥匙串：它走产品服务名，写了就会在这台机器上留条目。
-     * 凭据往返的真钥匙串证据在 `tests/credential.rs`（测试服务名、用完即删）。
-     */
-    let credential =
-        json!({ "ref": { "kind": "credential", "id": "cred-never-written", "revision": 1 } });
+    // 经命令层写一把真钥匙串（测试服务名）。钥匙串开不出来就失败，不跳过。
+    let credential = invoke(
+        &window,
+        "credential_write",
+        json!({ "label": "probe", "secret": b"sk-probe".to_vec() }),
+    )
+    .expect("credential_write through the command layer");
+    let _written = WrittenOverIpc {
+        window: &window,
+        credential_ref: credential["ref"].clone(),
+    };
+    // C-02：过了 IPC 边界的回执里也没有明文。
+    assert!(
+        !serde_json::to_string(&credential)
+            .unwrap()
+            .contains("sk-probe")
+    );
 
     // 还没放行：出网准备必须被拒。
     let denied = invoke(

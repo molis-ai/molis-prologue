@@ -5,6 +5,10 @@
 //! 文件是两条独立实现——没有证据的那一条迟早各说各话。
 //!
 //! 串行化的锁由调用方给：命令层拿 `HostState` 那把，测试自己给一把。
+//!
+//! 钥匙串服务名由装配时定（`HostState` 带着），这里每个入口都收它。
+//! 只有两个取值，都是常量：产品名和测试名。**不是配置项**——产品
+//! 装配（`init*`）只用产品名，测试名只经 `testing` 和单元测试用。
 
 use std::sync::Mutex;
 
@@ -14,40 +18,11 @@ use zeroize::Zeroize;
 
 use crate::{CredentialDestruction, CredentialSnapshot, ExactRef, HostError};
 
-/// 产品凭据所在的钥匙串服务名。本 crate 的单元测试编出来的是测试名，
-/// 所以单元测试写的真钥匙串条目不会和产品条目混在一起。
-#[cfg(not(test))]
+/// 产品凭据所在的钥匙串服务名。
 pub(crate) const SERVICE: &str = "prologue.credential";
-#[cfg(test)]
-pub(crate) const SERVICE: &str = TEST_SERVICE;
 
-/// 测试写真钥匙串时的服务名，一眼看得出是测试。**不是配置项**：产品
-/// 服务名没有入口可改，测试名只在单元测试和 [`test_keychain`] 里用。
-const TEST_SERVICE: &str = "prologue.test.credential";
-
-pub(crate) fn credential_write(
-    label: String,
-    secret: Vec<u8>,
-    lock: &Mutex<()>,
-) -> Result<CredentialSnapshot, HostError> {
-    write_in(SERVICE, label, secret, lock)
-}
-
-pub(crate) fn credential_replace(
-    credential_ref: ExactRef,
-    secret: Vec<u8>,
-    expected_version: Option<u64>,
-    lock: &Mutex<()>,
-) -> Result<CredentialSnapshot, HostError> {
-    replace_in(SERVICE, credential_ref, secret, expected_version, lock)
-}
-
-pub(crate) fn credential_delete(
-    credential_ref: ExactRef,
-    lock: &Mutex<()>,
-) -> Result<CredentialDestruction, HostError> {
-    delete_in(SERVICE, credential_ref, lock)
-}
+/// 测试写真钥匙串时的服务名，一眼看得出是测试，不和产品条目混在一起。
+pub(crate) const TEST_SERVICE: &str = "prologue.test.credential";
 
 /// 集成测试经 `testing` 用的入口：同一套实现，只落在测试服务名下。
 /// 产品服务名不从这里经过。
@@ -61,7 +36,7 @@ pub mod test_keychain {
         secret: Vec<u8>,
         lock: &Mutex<()>,
     ) -> Result<CredentialSnapshot, HostError> {
-        super::write_in(super::TEST_SERVICE, label, secret, lock)
+        super::credential_write(super::TEST_SERVICE, label, secret, lock)
     }
 
     pub fn credential_replace(
@@ -70,7 +45,7 @@ pub mod test_keychain {
         expected_version: Option<u64>,
         lock: &Mutex<()>,
     ) -> Result<CredentialSnapshot, HostError> {
-        super::replace_in(
+        super::credential_replace(
             super::TEST_SERVICE,
             credential_ref,
             secret,
@@ -83,11 +58,11 @@ pub mod test_keychain {
         credential_ref: ExactRef,
         lock: &Mutex<()>,
     ) -> Result<CredentialDestruction, HostError> {
-        super::delete_in(super::TEST_SERVICE, credential_ref, lock)
+        super::credential_delete(super::TEST_SERVICE, credential_ref, lock)
     }
 }
 
-fn write_in(
+pub(crate) fn credential_write(
     service: &str,
     label: String,
     secret: Vec<u8>,
@@ -191,8 +166,8 @@ fn decode_secret(stored: &str) -> Option<Stored<'_>> {
 ///
 /// crate 内部窄口，不进公开命令或 testing 导出。存储原文用后清掉；
 /// 解码结果交给调用方，调用方用完同样清。不是这一格式的条目读失败。
-pub(crate) fn read_secret(id: &str) -> Result<String, HostError> {
-    let entry = keyring::Entry::new(SERVICE, id)
+pub(crate) fn read_secret(service: &str, id: &str) -> Result<String, HostError> {
+    let entry = keyring::Entry::new(service, id)
         .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Keyring is unavailable."))?;
     let mut stored = entry
         .get_password()
@@ -203,8 +178,8 @@ pub(crate) fn read_secret(id: &str) -> Result<String, HostError> {
 }
 
 /// 读出这一把现在的版本；读不到（不存在或格式不对）就是 0。
-pub(crate) fn current_version(id: &str) -> u64 {
-    match keyring::Entry::new(SERVICE, id) {
+pub(crate) fn current_version(service: &str, id: &str) -> u64 {
+    match keyring::Entry::new(service, id) {
         Ok(entry) => match entry.get_password() {
             Ok(mut stored) => {
                 let version = decode_secret(&stored).map_or(0, |read| read.version);
@@ -217,7 +192,7 @@ pub(crate) fn current_version(id: &str) -> u64 {
     }
 }
 
-fn replace_in(
+pub(crate) fn credential_replace(
     service: &str,
     credential_ref: ExactRef,
     secret: Vec<u8>,
@@ -293,7 +268,7 @@ fn replace_in(
     result
 }
 
-fn delete_in(
+pub(crate) fn credential_delete(
     service: &str,
     credential_ref: ExactRef,
     lock: &Mutex<()>,

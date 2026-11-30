@@ -18,4 +18,4 @@
 
 ## D. 注意事项
 
-- Rust 测试写的真钥匙串条目改落测试专用服务名 `prologue.test.credential`，每把在测试结束时删掉（断言失败也删）；命令层测试不再写真钥匙串。产品服务名 `prologue.credential` 不可配，没有新增配置入口。
+- Rust 测试写的真钥匙串条目改落测试专用服务名 `prologue.test.credential`（凭据）和 `prologue.test.storage`（存储密钥），每条在测试结束时删掉（断言失败也删）；命令层测试经 `testing::init()` 装配，同样落在测试服务名下。产品服务名 `prologue.credential` / `prologue.storage` 不可配，`init` / `init_with_grants` 行为不变，没有新增配置入口。

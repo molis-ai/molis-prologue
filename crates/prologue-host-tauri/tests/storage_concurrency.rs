@@ -1,4 +1,7 @@
 //! 独立 OS 进程直接调用生产 Storage，版本检查不能靠单进程 Mutex。
+//!
+//! 存储实例只从 `Storage::with_key_id` 建：密钥条目落在测试服务名下，
+//! 每个测试一个一次性条目名，由 [`Key`] 在测试结束时删掉（断言失败也删）。
 use prologue_host_tauri::testing::Storage;
 use std::fs;
 use std::path::PathBuf;
@@ -20,6 +23,18 @@ impl Drop for Temp {
         let _ = fs::remove_dir_all(&self.0);
     }
 }
+/// 这个测试的一次性钥匙串条目名。drop 时删掉它（没建出来也无妨）。
+struct Key(String);
+impl Key {
+    fn new(prefix: &str) -> Self {
+        Self(format!("{prefix}-{}", uuid::Uuid::new_v4()))
+    }
+}
+impl Drop for Key {
+    fn drop(&mut self) {
+        Storage::with_key_id(PathBuf::new(), self.0.clone()).forget_key();
+    }
+}
 
 #[test]
 fn storage_worker() {
@@ -28,7 +43,9 @@ fn storage_worker() {
     };
     let root = PathBuf::from(root);
     let id = std::env::var("PROLOGUE_STORAGE_CAS_WORKER").unwrap();
-    let store = Storage::new(root.join("store"));
+    // 条目名由父进程给、父进程删：几个 worker 共用一把。
+    let key = std::env::var("PROLOGUE_STORAGE_CAS_KEY").unwrap();
+    let store = Storage::with_key_id(root.join("store"), key);
     fs::write(root.join(format!("ready-{id}")), "ready").unwrap();
     let until = Instant::now() + Duration::from_secs(5);
     while !root.join("go").exists() {
@@ -60,6 +77,7 @@ fn only_one_process_can_commit_the_same_storage_version() {
     let root =
         Temp(std::env::temp_dir().join(format!("prologue-native-cas-{}", uuid::Uuid::new_v4())));
     fs::create_dir_all(&root.0).unwrap();
+    let key = Key::new("cas");
     let mut workers = Workers(Vec::new());
     for id in 0..4 {
         workers.0.push(
@@ -67,6 +85,7 @@ fn only_one_process_can_commit_the_same_storage_version() {
                 .args(["--exact", "storage_worker"])
                 .env("PROLOGUE_STORAGE_CAS_ROOT", &root.0)
                 .env("PROLOGUE_STORAGE_CAS_WORKER", id.to_string())
+                .env("PROLOGUE_STORAGE_CAS_KEY", &key.0)
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()
@@ -101,7 +120,7 @@ fn only_one_process_can_commit_the_same_storage_version() {
         "{results:?}"
     );
     assert_eq!(
-        Storage::new(root.0.join("store"))
+        Storage::with_key_id(root.0.join("store"), key.0.clone())
             .get("race", "one")
             .unwrap()
             .unwrap()
@@ -114,7 +133,8 @@ fn only_one_process_can_commit_the_same_storage_version() {
 fn a_conflicting_batch_writes_nothing_and_leaves_no_lock_behind() {
     let root =
         Temp(std::env::temp_dir().join(format!("prologue-native-held-{}", uuid::Uuid::new_v4())));
-    let store = Storage::new(root.0.clone());
+    let key = Key::new("held");
+    let store = Storage::with_key_id(root.0.clone(), key.0.clone());
     store
         .commit("race", "one", 0, serde_json::json!({"original":true}), None)
         .unwrap();
