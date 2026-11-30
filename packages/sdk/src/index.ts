@@ -625,6 +625,7 @@ export type {
   McpConnectionInput,
   McpHandshake,
   McpHealth,
+  McpListName,
   McpOutboundRequest,
   McpRegistry,
   McpRequestGuard,

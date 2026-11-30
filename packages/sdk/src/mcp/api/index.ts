@@ -4,6 +4,7 @@ export {
   type McpConnectionInput,
   type McpHandshake,
   type McpHealth,
+  type McpListName,
   type McpRegistry,
   type McpRegistryHooks,
   type McpSnapshot,
