@@ -77,6 +77,51 @@ fn replacing_bumps_the_version_and_refuses_a_stale_expectation() {
     credential_delete(first.credential_ref, &guard).expect("清除应当成功");
 }
 
+/// 替换和清除都原样交回写入时的标签（和 Node Host 一致），回执里永远没有明文。
+#[test]
+fn replacing_and_clearing_keep_the_label_and_never_return_the_secret() {
+    let guard = lock();
+    let label = "work key\nsecond line";
+    let first = credential_write(label.to_string(), ingress("sk-label-first"), &guard)
+        .expect("写入应当成功或明确失败");
+    if skip_if_unavailable(&first.state) {
+        return;
+    }
+
+    let replaced = credential_replace(
+        first.credential_ref.clone(),
+        ingress("sk-label-second"),
+        Some(1),
+        &guard,
+    )
+    .expect("按对版本换钥匙应当成功");
+    assert_eq!(replaced.label, label);
+    assert_eq!(replaced.state, "ready");
+    let shown = format!("{replaced:?}");
+    assert!(
+        !shown.contains("sk-label-first") && !shown.contains("sk-label-second"),
+        "回执里漏出了明文：{shown}"
+    );
+
+    // 再换一次：标签跟着钥匙走，不是只活一轮。
+    let again = credential_replace(
+        first.credential_ref.clone(),
+        ingress("sk-label-third"),
+        Some(2),
+        &guard,
+    )
+    .expect("按对版本换钥匙应当成功");
+    assert_eq!(again.label, label);
+    assert_eq!(again.version, 3);
+
+    let cleared = credential_replace(first.credential_ref.clone(), Vec::new(), Some(3), &guard)
+        .expect("空字节清除这一把应当成功");
+    assert_eq!(cleared.state, "missing");
+    assert_eq!(cleared.label, label);
+
+    credential_delete(first.credential_ref, &guard).expect("清除应当成功");
+}
+
 #[test]
 fn empty_bytes_never_create_a_key_and_never_silently_clear_one() {
     let guard = lock();
