@@ -362,3 +362,18 @@ describe("Node Host：本机模型不带钥匙只许回环和点了名的局域�
     await expect(host.prepareModelNetwork({ ...keyless, endpoint: "http://127.0.0.1:11434/v1" })).resolves.toBeDefined();
   });
 });
+
+describe("Memory Host：不带钥匙的模型调用和 Node 同一条（113-7 R4-01）", () => {
+  const keyless = (host: ReturnType<typeof createMemoryHost>, endpoint: string) =>
+    host.prepareModelNetwork({ channel: "model", endpoint, body: new Uint8Array(0), timeoutMs: 1000, authScheme: "none" });
+
+  it("没放行回环、没点名：准备时拒；放行回环或连同端口点名就收", async () => {
+    const closed = createMemoryHost({ network: { model: true } });
+    await expect(keyless(closed, "http://127.0.0.1:11434/v1/chat/completions")).rejects.toMatchObject({ code: expect.stringMatching(/^(MODEL_NETWORK_FAILED|NETWORK_TARGET_DENIED)$/) });
+    await expect(keyless(closed, "https://api.example.com/v1/chat/completions")).rejects.toMatchObject({ code: expect.stringMatching(/^(MODEL_NETWORK_FAILED|NETWORK_TARGET_DENIED)$/) });
+    await expect(keyless(createMemoryHost({ network: { model: true, loopback: true } }), "http://127.0.0.1:11434/v1/chat/completions")).resolves.toBeDefined();
+    const named = createMemoryHost({ network: { model: true }, allowedPrivateHosts: ["127.0.0.1:11434"] });
+    await expect(keyless(named, "http://127.0.0.1:11434/v1/chat/completions")).resolves.toBeDefined();
+    await expect(keyless(named, "http://127.0.0.1:11435/v1/chat/completions")).rejects.toMatchObject({ code: expect.stringMatching(/^(MODEL_NETWORK_FAILED|NETWORK_TARGET_DENIED)$/) });
+  });
+});

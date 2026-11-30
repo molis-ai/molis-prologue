@@ -13,6 +13,7 @@
 - `SystemToolInput.surfaces` 多了可选 `limits?: SurfaceToolLimits`；`handOff` 窄口的结果多了 `unchanged?: true`；`sleep` 窄口的结果多了 `ms`。只有自己接系统工具执行器的才受影响。
 - `runtime.findAgentStart("")` 现在报 `AGENT_START_INVALID`（键先规整，空串不是键）。
 - 新错误码 `GUARDRAIL_NOT_FOUND`：开始输入点名了没装的护栏（原来是 `AGENT_START_WIDENS_ACCESS`）。
+- `StartRunInput.credentialRef`（`startAgentRun({ start })`、`session.startRun`）与 `runtime.probeModel({ credentialRef })` 变为可选。直接读 `start.credentialRef` 的代码要处理 `undefined`。
 
 ## B. 行为变了
 
@@ -35,6 +36,8 @@
 12. **`find-skills` 命中一个词也列**，按命中词数排序，理由里写「n of m words」。原来要每个词都命中。
 13. **写后检查（`after-write-check`）**：执行器回答里多出来的键（顶层、`command` 里的 `grants` / `escalate` / `envAllowlist` 等）忽略、一样都不带过去；`timeoutMs` 超过 `config.tool.maxTimeoutMs` 夹到上限（非正整数照旧「没跑」）。原来多余键与超时都写成「not checked」。
 
+14. **不带钥匙的模型调用**：`start.credentialRef` / `probeModel` 的 `credentialRef` 不给，就按 `authScheme: "none"` 发，只许打 App 放行的回环（`network.loopback`）或在 Host 配置里点了名的主机（Node / Memory 的 `allowedPrivateHosts`，回环要连同端口；Tauri 只认回环）。别的目标在准备时就拒（`MODEL_NETWORK_FAILED` / `NETWORK_TARGET_DENIED`），出网零次。原来这两处必填。中途换模型、备选目标没给钥匙时沿用开始时那把；那把也没有就同样不带钥匙。
+
 ## C. 新增
 
 - `AgentStartInput.mount.sources` / `mount.artifacts` 可以给 `"all"`：开跑那一刻这台 Runtime 上登记的全部（资料源只算有就绪索引、没撤销的）。不给仍是一样都不挂。开始指纹记 `"all"` 本身，同一个键重发按账上那份名单挂、不冲突（账上的资料源之后撤销了就滤掉，记 `mount-sources-dropped`，不让重发失败）。子任务照父亲冻住的那份名单挂。
@@ -54,3 +57,4 @@
 - 幂等键里原来为满足 ASCII 片段规则做的转义 / 哈希可以删掉，直接传原文；`findAgentStart` / `inspectIdempotent` / `releaseIdempotent`（`agent-start`）查询用同一串原文。要能重发、要能 `findAgentStart` 的跑**必须给键**——不给键的跑不进账。
 - 依赖「超过 20 条待办报错」「同时只有一条进行中」的界面逻辑要改：可能同时几条进行中、做完的可能重开。
 - **自建的本机搜索（SearXNG）、本机文档服务、局域网服务**：网页搜索、App 的网页摄入与 `fetch-page` 都受同一条规则。要用就在 Node Host 的 `allowedPrivateHosts` 里点名——本机的连同端口写（`"127.0.0.1:8888"`），局域网的写主机名或 IP。只开 `network.loopback` 不够（它只给模型 / MCP）。Tauri Host 上暂时没有这个口子。
+- 本机模型（无密码 Ollama / LM Studio）不用再填假钥匙：`startAgentRun({ start: { …无 credentialRef } })` 并放行回环，或在 Node Host 的 `allowedPrivateHosts` 里连同端口点名。

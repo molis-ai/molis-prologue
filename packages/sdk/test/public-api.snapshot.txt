@@ -3048,7 +3048,7 @@ export interface Runtime {
     readonly models: ModelCatalog;
     probeModel(input: {
         readonly ref: ExactRef<"model">;
-        readonly credentialRef: ExactRef<"credential">;
+        readonly credentialRef?: ExactRef<"credential">;
     }): Promise<{
         readonly ref: ExactRef<"model">;
         readonly reachable: boolean;
@@ -9230,7 +9230,7 @@ export interface StartRunInput {
     readonly protocol: ModelProtocol;
     readonly endpoint: string;
     readonly model: string;
-    readonly credentialRef: ExactRef<"credential">;
+    readonly credentialRef?: ExactRef<"credential">;
     readonly messages: readonly ModelMessage[];
     readonly rootRef?: ExactRef<"authorized-root">;
     readonly fallback?: readonly ModelTarget[];

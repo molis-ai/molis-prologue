@@ -14,6 +14,7 @@ import { authorizeMemoryDispatch, cancelled, expireMemoryDispatches, type CallRe
 import {
   channelAllowance,
   checkNetworkTarget,
+  isNamedHost,
   DENY_ALL,
   HOST_PROTOCOL_MAJOR,
   HOST_PROTOCOL_MINOR,
@@ -450,7 +451,9 @@ export function createMemoryHost(
     async prepareModelNetwork(input): Promise<ModelNetworkHandle> {
       commandCount += 1;
       if (input.imageDownloadOf || input.method === "GET") throw createPrologueError("HOST_CAPABILITY_MISSING", "Memory Host image download requires a real Node Host test.");
-      const localNoAuth = input.authScheme === "none" && input.credentialRef === undefined && allowance.loopback === true && isLoopbackHost(new URL(input.endpoint).hostname);
+      // 不带钥匙只许打 App 放行的回环，或 App 点了名的主机（和 Node Host 同一条）。
+      const localNoAuth = input.authScheme === "none" && input.credentialRef === undefined
+        && ((allowance.loopback === true && isLoopbackHost(new URL(input.endpoint).hostname)) || isNamedHost(input.endpoint, privateHosts));
       if (!isChannelAllowed(allowance, input.channel)) {
         throw createPrologueError(
           "NETWORK_CHANNEL_DENIED",

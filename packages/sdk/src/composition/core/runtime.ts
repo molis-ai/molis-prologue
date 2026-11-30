@@ -238,8 +238,11 @@ export interface Runtime {
    */
   probeModel(input: {
     readonly ref: ExactRef<"model">;
-    /** 用哪把钥匙探。**探测不凭空造凭证**——那是另一条不受管的出网。 */
-    readonly credentialRef: ExactRef<"credential">;
+    /**
+     * 用哪把钥匙探。**探测不凭空造凭证**——那是另一条不受管的出网。不给就不带钥匙探（`authScheme: "none"`）：
+     * 只有 App 放行的回环或在 Host 配置里点了名的主机收，别的在准备时就拒。
+     */
+    readonly credentialRef?: ExactRef<"credential">;
   }): Promise<{
     readonly ref: ExactRef<"model">;
     readonly reachable: boolean;

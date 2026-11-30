@@ -458,18 +458,20 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
         budget.record(receipt);
         input.run.emit({ type: "usage-recorded", callId: handle.id, receipt });
       };
+      // 不带钥匙（开始输入和这个目标都没给）就按 `none` 发：只有 App 放行的回环或点了名的主机收，别的 Host 在准备时就拒。
+      const credentialRef = target.credentialRef ?? input.recipe.start.credentialRef;
       try {
         handle = await input.wire.host.prepareModelNetwork({
           channel: "model",
           endpoint: target.endpoint,
-          credentialRef: target.credentialRef ?? input.recipe.start.credentialRef,
+          ...(credentialRef === undefined ? {} : { credentialRef }),
           body: ready.body,
           attachments:
             windowSubstitutions.length === 0
               ? bound.substitutions
               : [...bound.substitutions, ...windowSubstitutions],
           timeoutMs: callTimeoutMs,
-          authScheme: ready.authScheme,
+          authScheme: credentialRef === undefined ? "none" : ready.authScheme,
           extraHeaders: ready.extraHeaders,
         }, { messages, target: { protocol: target.protocol, model: target.model }, observation });
         state.liveHandle = handle;

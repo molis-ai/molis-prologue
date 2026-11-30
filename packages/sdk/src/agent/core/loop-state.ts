@@ -252,7 +252,7 @@ function initialLoopState(input: AgentLoopInput): LoopState {
       protocol: input.recipe.start.protocol,
       endpoint: input.recipe.start.endpoint,
       model: input.recipe.start.model,
-      credentialRef: input.recipe.start.credentialRef,
+      ...(input.recipe.start.credentialRef === undefined ? {} : { credentialRef: input.recipe.start.credentialRef }),
     },
     liveHandle: undefined,
     generationInterrupted: false,

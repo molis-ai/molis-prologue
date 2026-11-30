@@ -605,7 +605,12 @@ export interface StartRunInput {
   readonly protocol: ModelProtocol;
   readonly endpoint: string;
   readonly model: string;
-  readonly credentialRef: ExactRef<"credential">;
+  /**
+   * 用哪把钥匙。**不给就是不带钥匙**（`authScheme: "none"`）：只许打 App 放行了的回环（`network.loopback`）或
+   * App 在 Host 配置里点了名的主机（Node `allowedPrivateHosts`；Tauri 只认回环）——无密码的本机 Ollama /
+   * LM Studio、自建的局域网模型服务。别的目标在准备时就拒，出网零次。
+   */
+  readonly credentialRef?: ExactRef<"credential">;
   readonly messages: readonly ModelMessage[];
   readonly rootRef?: ExactRef<"authorized-root">;
   /**

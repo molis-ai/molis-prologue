@@ -89,11 +89,12 @@ export function createModelBoundary(parts: {
           from: { protocol: state.currentTarget.protocol, model: state.currentTarget.model },
           to: { protocol: switched.protocol, model: switched.model },
         });
+        const credentialRef = switched.credentialRef ?? input.recipe.start.credentialRef;
         state.currentTarget = {
           protocol: switched.protocol,
           endpoint: switched.endpoint,
           model: switched.model,
-          credentialRef: switched.credentialRef ?? input.recipe.start.credentialRef,
+          ...(credentialRef === undefined ? {} : { credentialRef }),
         };
       }
       // Clear interrupt BEFORE final flushProgress so an interrupt/steer/pause arriving during flush is preserved.

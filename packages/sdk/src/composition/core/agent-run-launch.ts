@@ -186,7 +186,7 @@ export interface AgentLaunch {
     protocol: ModelProtocol;
     endpoint: string;
     model: string;
-    credentialRef: ExactRef<"credential">;
+    credentialRef?: ExactRef<"credential">;
     fallback?: readonly ModelTarget[];
     timeoutMs?: number;
     attachments?: readonly ResourceBinding[];

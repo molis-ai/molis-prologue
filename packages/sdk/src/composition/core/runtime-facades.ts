@@ -231,7 +231,8 @@ export async function runtimeProbeModel(
   scope: Pick<RuntimeScope, "input" | "assembly" | "cells" | "models" | "selectAdapter" | "runtimeConfig">,
   probeInput: {
       readonly ref: ExactRef<"model">;
-      readonly credentialRef: ExactRef<"credential">;
+      /** 不给就不带钥匙探（`authScheme: "none"`）：只有 App 放行的回环或点了名的主机收。 */
+      readonly credentialRef?: ExactRef<"credential">;
     },
 ) {
   const { input, assembly, cells, models, selectAdapter, runtimeConfig } = scope;
@@ -263,7 +264,7 @@ export async function runtimeProbeModel(
     const handle = await input.host.prepareModelNetwork({
       channel: "model",
       endpoint: resolved.endpoint,
-      credentialRef: probeInput.credentialRef,
+      ...(probeInput.credentialRef === undefined ? {} : { credentialRef: probeInput.credentialRef }),
       body: adapter.buildBody({
         model: resolved.model,
         messages: [{ role: "user", text: PROBE_PROMPT }],
@@ -271,7 +272,7 @@ export async function runtimeProbeModel(
       }),
       timeoutMs: 10_000,
       connectTimeoutMs: 5_000,
-      authScheme: adapter.authScheme,
+      authScheme: probeInput.credentialRef === undefined ? "none" : adapter.authScheme,
       extraHeaders: adapter.extraHeaders(),
     });
     // 收到第一帧就算连得上——**探测不读内容**。
