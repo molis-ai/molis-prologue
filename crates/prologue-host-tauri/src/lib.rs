@@ -32,6 +32,11 @@ pub mod testing {
         search,
     };
 
+    /// 登记一个 Host 自己的目录（装配时对 App 私有数据目录下的 `store` 做的同一件事），让测试能把它放进临时根里。
+    pub fn guard_host_dir(dir: std::path::PathBuf) {
+        crate::workspace::guard_host_dir(dir);
+    }
+
     use crate::HostPlugin;
     use tauri::Runtime;
 
@@ -664,12 +669,13 @@ fn workspace_change_path(
     run_id: Option<String>,
     state: State<'_, HostState>,
 ) -> Result<PathChangeReceipt, HostError> {
-    let absolute = crate::workspace::resolve_for_write(&root_ref, &path, &state.roots)?;
+    // 删、挪的两头都按「会删会挪」解析：Host 自己的存储在它下面也拒。
+    let absolute = crate::workspace::resolve_for_removal(&root_ref, &path, &state.roots)?;
     // 挪过去那一头**也走同一道解析**：只核来源的话，一次移动就成了
     // 往授权根外面写东西的办法。
     let target = match to.as_deref() {
         Some(one) => Some((
-            crate::workspace::resolve_for_write(&root_ref, one, &state.roots)?,
+            crate::workspace::resolve_for_removal(&root_ref, one, &state.roots)?,
             one,
         )),
         None => None,

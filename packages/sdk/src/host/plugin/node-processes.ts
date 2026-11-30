@@ -321,7 +321,7 @@ export class NodeProcesses {
 
   constructor(
     /** 写侧的根内解析（`cwd`、`rm` 的操作数）：越根、受保护元数据都在这里拒。 */
-    private readonly resolve: (rootId: string, relativePath: string) => string,
+    private readonly resolve: (rootId: string, relativePath: string, options?: { readonly removal?: boolean }) => string,
     /** 读侧的根内解析：本地脚本（`./scripts/test.sh`、`node_modules/.bin/tsc`）按它找、必须已存在。 */
     private readonly resolveScript: (rootId: string, relativePath: string) => string,
     /** 后台 / 交互输出每一路留多少字节（已夹紧，见 `clampProcessOutputWindow`）。 */
@@ -387,7 +387,8 @@ export class NodeProcesses {
     if (ROOT_BOUND.includes(stem)) {
       for (const operand of pathOperands(stem, request.argv)) {
         try {
-          this.resolve(request.rootRef.id, insideRoot(operand));
+          // 操作数会被删、被改权限：Host 自己的存储在它下面也拒。
+          this.resolve(request.rootRef.id, insideRoot(operand), { removal: true });
         } catch (error) {
           throw createPrologueError(
             "COMMAND_DENIED",

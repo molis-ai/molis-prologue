@@ -59,8 +59,10 @@ fn hits_hard_sensitive(parts: &[&str]) -> bool {
 /// 和 Node 侧 `NodeWorkspace` 的 `hostDirs` 同一条规则。
 static HOST_DIRS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
-/// 登记一个 Host 自己的目录。目录还没建出来也行：用的时候按真实路径比，建出来之前按字面比。
+/// 登记一个 Host 自己的目录：先建出来再取真实路径存下（建不出来就按字面存，用的时候再按真实路径比）。
 pub(crate) fn guard_host_dir(dir: PathBuf) {
+    let _ = fs::create_dir_all(&dir);
+    let dir = fs::canonicalize(&dir).unwrap_or(dir);
     if let Ok(mut dirs) = HOST_DIRS.lock()
         && !dirs.contains(&dir)
     {
@@ -68,15 +70,54 @@ pub(crate) fn guard_host_dir(dir: PathBuf) {
     }
 }
 
-fn inside_host_dir(canonical: &Path) -> bool {
+/// 比较用的路径键：最近一个存在的上级取真实路径，没建出来的那几段原样接上；整串按小写比——和 `.git`、
+/// 硬敏感名单一样不认大小写（大小写不敏感的盘上 `.Prologue/Store` 就是 `.prologue/store`）。和 Node 侧
+/// `comparableKey` 同一条规则。
+fn comparable_key(path: &Path) -> String {
+    let mut probe = path.to_path_buf();
+    let mut rest: Vec<std::ffi::OsString> = Vec::new();
+    loop {
+        if let Ok(real) = fs::canonicalize(&probe) {
+            let mut joined = real;
+            for part in rest.iter().rev() {
+                joined.push(part);
+            }
+            return joined.to_string_lossy().to_lowercase();
+        }
+        let (Some(parent), Some(name)) = (probe.parent(), probe.file_name()) else {
+            let mut joined = probe.clone();
+            for part in rest.iter().rev() {
+                joined.push(part);
+            }
+            return joined.to_string_lossy().to_lowercase();
+        };
+        rest.push(name.to_os_string());
+        probe = parent.to_path_buf();
+    }
+}
+
+fn key_inside(outer: &str, inner: &str) -> bool {
+    inner == outer || inner.starts_with(&format!("{}/", outer.trim_end_matches('/')))
+}
+
+/// 这条路径落在 Host 自己的目录里吗。锁坏了说不清：朝关着的方向错。
+fn inside_host_dir(path: &Path) -> bool {
     let Ok(dirs) = HOST_DIRS.lock() else {
-        // 锁坏了说不清：朝关着的方向错。
         return true;
     };
-    dirs.iter().any(|dir| {
-        let real = fs::canonicalize(dir).unwrap_or_else(|_| dir.clone());
-        inside(&real, canonical)
-    })
+    let key = comparable_key(path);
+    dirs.iter()
+        .any(|dir| key_inside(&comparable_key(dir), &key))
+}
+
+/// Host 自己的目录落在这条路径里面吗（这条路径是它的上级）。只给会删、会挪、会改权限的入口用。
+fn holds_host_dir(path: &Path) -> bool {
+    let Ok(dirs) = HOST_DIRS.lock() else {
+        return true;
+    };
+    let key = comparable_key(path);
+    dirs.iter()
+        .any(|dir| key_inside(&key, &comparable_key(dir)))
 }
 
 fn assert_not_host_dir(canonical: &Path) -> Result<(), HostError> {
@@ -535,6 +576,29 @@ pub fn resolve_for_write(
     roots: &Mutex<HashMap<String, PathBuf>>,
 ) -> Result<PathBuf, HostError> {
     resolve_inside_for_write(&root_path(root_ref, roots)?, path)
+}
+
+/// 会删、会挪、会改权限的写（`change_path` 的两头，`rm` / `rmdir` / `chmod` 的操作数）：除了
+/// [`resolve_for_write`] 那一套，目标是 Host 自己目录的**上级**时也拒——删掉 `.prologue` 就删掉了里面整个
+/// Host 存储。和 Node 侧 `resolveForWrite(…, { removal: true })` 同一条规则。
+pub fn resolve_for_removal(
+    root_ref: &ExactRef,
+    path: &str,
+    roots: &Mutex<HashMap<String, PathBuf>>,
+) -> Result<PathBuf, HostError> {
+    resolve_inside_for_removal(&root_path(root_ref, roots)?, path)
+}
+
+/// 同 [`resolve_for_removal`]，根已经在手里（命令的路径操作数按它核）。
+pub(crate) fn resolve_inside_for_removal(root: &Path, path: &str) -> Result<PathBuf, HostError> {
+    let target = resolve_inside_for_write(root, path)?;
+    if holds_host_dir(&target) {
+        return Err(HostError::new(
+            "ROOT_PATH_PROTECTED",
+            "That path holds this Host's own store; removing or moving it through the workspace is refused.",
+        ));
+    }
+    Ok(target)
 }
 
 /// 同 [`resolve_for_write`]，根已经在手里（命令的路径操作数按它核）。

@@ -1,4 +1,5 @@
-export { assertPatternIsSafe, DEFAULT_WORKSPACE_READ_LIMITS, type WorkspaceReadLimits } from "./root.js";
+export { DEFAULT_WORKSPACE_READ_LIMITS, type WorkspaceReadLimits } from "./root.js";
+export { assertPatternIsSafe } from "./pattern.js";
 export { DEFAULT_COMMAND_TIMEOUT_MS } from "./mutate-command.js";
 export { MAX_READ_LINES, sliceLines } from "./root.js";
 export type { LineWindow, WorkspaceRead } from "./root.js";

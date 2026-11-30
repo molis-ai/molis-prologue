@@ -1,9 +1,9 @@
 import { createIgnoreRules } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 import { createHash } from "node:crypto";
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   createRuntime,
@@ -187,14 +187,19 @@ describe("真实 Host 上的授权根", () => {
     const root = await host.authorizeRoot({ path: a });
     const refused = async (run: () => Promise<unknown>, what: string) =>
       expect((await failure(run)).code, what).toBe("ROOT_PATH_PROTECTED");
-
+    try {
     await refused(() => host.readFile({ rootRef: root.ref, path: "appdata/store/probe.txt" }), "read");
+    await refused(() => host.readBytes({ rootRef: root.ref, path: "appdata/store/probe.txt", offset: 0, length: 4 }), "readBytes");
     await refused(() => host.readFile({ rootRef: root.ref, path: "store-link/probe.txt" }), "read via symlink");
     await refused(() => host.readFile({ rootRef: root.ref, path: "appdata/store/missing.txt" }), "read missing");
     await refused(() => host.listDir({ rootRef: root.ref, path: "appdata/store" }), "list");
     await refused(() => host.applyPatch({ rootRef: root.ref, path: "appdata/store/new.txt", baseText: "", baseExists: false, nextText: "x" }), "create");
     await refused(() => host.applyPatch({ rootRef: root.ref, path: "appdata/store/probe.txt", baseText: "STORE_ONLY_TOKEN\n", baseExists: true, nextText: "x" }), "overwrite");
     await refused(() => host.changePath({ rootRef: root.ref, path: "appdata/store/probe.txt" }), "delete");
+    await refused(() => host.changePath({ rootRef: root.ref, path: "appdata/other.txt", to: "appdata/store/moved.txt" }), "rename into");
+    // 存储的上级：删、挪、`rm -r -f` 都会带走整个存储（M1）。
+    await refused(() => host.changePath({ rootRef: root.ref, path: "appdata", to: "elsewhere" }), "move an ancestor");
+    expect((await failure(() => host.runCommand({ rootRef: root.ref, executable: "rm", argv: ["-r", "-f", "appdata"], cwd: ".", envAllowlist: ["PATH"], timeoutMs: 5_000 }))).code).toBe("COMMAND_DENIED");
     await refused(() => host.runCommand({ rootRef: root.ref, executable: "ls", argv: [], cwd: "appdata/store", envAllowlist: ["PATH"], timeoutMs: 5_000 }), "cwd");
     await refused(() => host.authorizeRoot({ path: store }), "authorize the store");
     await refused(() => host.authorizeRoot({ path: join(store, "..", "store") }), "authorize the store by another spelling");
@@ -206,6 +211,38 @@ describe("真实 Host 上的授权根", () => {
     expect((await host.readFile({ rootRef: root.ref, path: "appdata/other.txt" })).text).toBe("sibling\n");
     await host.applyPatch({ rootRef: root.ref, path: ".prologue/instructions.md", baseText: "", baseExists: false, nextText: "mine\n" });
     expect(readFileSync(join(a, ".prologue", "instructions.md"), "utf8")).toBe("mine\n");
+    expect(readFileSync(join(a, "appdata", "other.txt"), "utf8")).toBe("sibling\n");
+    } finally {
+      await host.closeStorage();
+    }
+  });
+
+  it("单一写主人：大小写变体（`.Prologue/Store`）绕不过；用大小写变体授权的根照样进不去；祖先 `rm -r -f .prologue` 被拒", async () => {
+    const store = join(a, ".prologue", "store", "node");
+    const host = createNodeHost({ storageRoot: store });
+    await host.declareSandbox({ posture: "workspace-write" });
+    try {
+      mkdirSync(store, { recursive: true });
+      writeFileSync(join(store, "probe.txt"), "STORE_ONLY_TOKEN\n");
+      const refused = async (run: () => Promise<unknown>, what: string) =>
+        expect((await failure(run)).code, what).toBe("ROOT_PATH_PROTECTED");
+      const caseInsensitive = existsSync(join(a, ".PROLOGUE"));
+      // 大小写不敏感的盘（macOS 默认）上才有变体可试；敏感的盘上变体是另一条（还不存在的）路径，照样按小写比拒。
+      const variant = caseInsensitive ? ".Prologue/Store/Node" : ".prologue/store/node";
+      for (const root of [await host.authorizeRoot({ path: a }), ...(caseInsensitive ? [await host.authorizeRoot({ path: join(a, "..", basename(a).toUpperCase()) })] : [])]) {
+        await refused(() => host.readFile({ rootRef: root.ref, path: `${variant}/probe.txt` }), "read");
+        await refused(() => host.listDir({ rootRef: root.ref, path: variant }), "list");
+        await refused(() => host.applyPatch({ rootRef: root.ref, path: `${variant}/new.txt`, baseText: "", baseExists: false, nextText: "x" }), "write");
+        await refused(() => host.applyPatch({ rootRef: root.ref, path: `${variant}/probe.txt`, baseText: "STORE_ONLY_TOKEN\n", baseExists: true, nextText: "x" }), "overwrite");
+        expect((await failure(() => host.runCommand({ rootRef: root.ref, executable: "rm", argv: ["-r", "-f", ".prologue"], cwd: ".", envAllowlist: ["PATH"], timeoutMs: 5_000 }))).code).toBe("COMMAND_DENIED");
+        expect((await failure(() => host.runCommand({ rootRef: root.ref, executable: "rm", argv: ["-r", "-f", caseInsensitive ? ".Prologue" : ".prologue/store"], cwd: ".", envAllowlist: ["PATH"], timeoutMs: 5_000 }))).code).toBe("COMMAND_DENIED");
+      }
+      await refused(() => host.authorizeRoot({ path: join(a, variant) }), "authorize a case variant of the store");
+      expect(readFileSync(join(store, "probe.txt"), "utf8")).toBe("STORE_ONLY_TOKEN\n");
+      expect(existsSync(join(store, "new.txt"))).toBe(false);
+    } finally {
+      await host.closeStorage();
+    }
   });
 
   it("C-03：点名一条链到真凭据的路径（`dist/cfg -> ../.env`）也读不到、写不进——Host 按真实路径再判", async () => {

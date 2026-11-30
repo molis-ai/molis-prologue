@@ -309,8 +309,8 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
     now: () => Date.now(),
     ...(options.leaseWaitPollMs === undefined ? {} : { pollMs: options.leaseWaitPollMs }),
   });
-  const resolveForWrite = (rootId: string, relativePath: string): string =>
-    workspace.resolveForWrite(rootId, relativePath);
+  const resolveForWrite = (rootId: string, relativePath: string, options?: { readonly removal?: boolean }): string =>
+    workspace.resolveForWrite(rootId, relativePath, options);
   // 检查点索引和别的落盘放一起。**重启之后还在**。
   const checkpoints = new NodeCheckpoints(resolveForWrite, join(storageRoot, "checkpoints"));
   const processes = new NodeProcesses(
@@ -427,6 +427,7 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
       return watchRoot({
         absolute: workspace.absolutePathOf(input.rootRef),
         onChange: input.onChange,
+        hostDirs: [storageRoot],
       });
     },
     openInteractive: (request) => commands.interactive(request),

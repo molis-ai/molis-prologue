@@ -38,6 +38,7 @@ fn app() -> tauri::App<tauri::test::MockRuntime> {
                 "workspace_run_command",
                 "sandbox_declare",
                 "workspace_change_path",
+                "workspace_read_bytes",
                 "workspace_start_background",
                 "workspace_open_interactive",
                 "workspace_write_interactive",
@@ -585,6 +586,14 @@ fn the_host_store_is_unreachable_through_a_root_that_contains_it() {
         (
             "workspace_apply_patch",
             json!({ "rootRef": root_ref, "path": "store/probe.txt", "baseExists": true, "baseText": "STORE_ONLY_TOKEN\n", "nextText": "x" }),
+        ),
+        (
+            "workspace_read_bytes",
+            json!({ "rootRef": root_ref, "path": "store/probe.txt", "offset": 0, "length": 4 }),
+        ),
+        (
+            "workspace_change_path",
+            json!({ "rootRef": root_ref, "path": "other.txt", "to": "store/moved.txt" }),
         ),
         (
             "workspace_authorize",

@@ -37,7 +37,7 @@ export class NodeMutation {
   private queue: Promise<unknown> = Promise.resolve();
 
   constructor(
-    private readonly resolve: (rootId: string, relativePath: string) => string,
+    private readonly resolve: (rootId: string, relativePath: string, options?: { readonly removal?: boolean }) => string,
     private readonly checkpoints: NodeCheckpoints,
   ) {}
 
@@ -153,7 +153,8 @@ export class NodeMutation {
     runId?: string;
   }): Promise<PathChangeReceipt> {
     return this.serialize(async () => {
-      const absolute = this.resolve(input.rootRef.id, input.path);
+      // 删、挪的两头都按「会删会挪」解析：Host 自己的存储在它下面也拒。
+      const absolute = this.resolve(input.rootRef.id, input.path, { removal: true });
       const current = this.read(absolute);
       if (current === undefined) {
         throw createPrologueError(
@@ -165,7 +166,7 @@ export class NodeMutation {
       const before = new Map<string, string | undefined>([[input.path, current]]);
       if (input.to !== undefined) {
         // 目标位置**也进检查点**：它原来是空的，回退就该把它清掉。
-        before.set(input.to, this.read(this.resolve(input.rootRef.id, input.to)));
+        before.set(input.to, this.read(this.resolve(input.rootRef.id, input.to, { removal: true })));
       }
       this.checkpoints.remember({
         id,
@@ -180,7 +181,7 @@ export class NodeMutation {
       });
 
       if (input.to !== undefined) {
-        const target = this.resolve(input.rootRef.id, input.to);
+        const target = this.resolve(input.rootRef.id, input.to, { removal: true });
         mkdirSync(dirname(target), { recursive: true });
         renameSync(absolute, target);
       } else {
