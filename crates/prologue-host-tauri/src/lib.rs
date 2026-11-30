@@ -1060,6 +1060,8 @@ fn model_network_prepare(
             ),
         ));
     }
+    // 网页通道不吃回环开关（113-7 R4-01）：地址闸按关着算。
+    let allowance = allowance.for_channel(channel);
     let method = method.unwrap_or(ModelNetworkMethod::Post);
     match (method, channel) {
         (ModelNetworkMethod::Post, _) | (ModelNetworkMethod::Delete, NetworkChannel::Mcp) => {}
@@ -1355,6 +1357,8 @@ async fn model_network_execute(
                 ),
             ));
         }
+        // 网页通道不吃回环开关（113-7 R4-01）：每一跳的地址闸都按关着算。
+        let current = current.for_channel(channel);
         // 每一跳的地址闸口径。改图下载只许回到准备时核过的那一个回环来源（原模型来源），
         // **按来源判，不按名字**：同一台机器上别的端口、解析到 127.0.0.1 的别的名字都不是它。
         let allowance_for = |origin: &str| {

@@ -67,4 +67,4 @@ Provider-compatible names are translated only at the selected protocol boundary.
 
 支持思考续接的协议须保留已结束响应的 thinking/text/tool_use 原生块顺序与签名，经 Model 窄口用于同一 Run 的后续工具轮次；不得通过普通正文或 unknown 事件搬运签名。换目标时旧思考不作为新协议原生内容。该需求与公开 reasoning-delta 呈现分开，跨 Run 不声称恢复未保存的签名。见 [补充合同](../../../../slices/model-native-continuation.md)。
 
-工具名还原**一条到了就核**：名字能还原成本次声明的规范名，这一条立刻按规范名发出（循环因此能让不改世界的读在流还没结束时就开跑）；碰到第一条还原不了的，整批以 `MODEL_TOOL_NOT_DECLARED` 拒绝，之后这一批的调用和 `completed` 都不再发，与其他 `MODEL_RESPONSE_INVALID` 区分。它保证的是**该批没有一笔改世界的调用进入执行**：拒绝之前已发出的那几条由 Agent 循环补占位、不进历史；不改世界的读可能已经开跑，结果丢弃。安全错误不包含原始名或参数。单次 Model 调用仍失败；Agent 是否在后续轮次请求纠正由 [Agent 循环](../../engines/agent/loop.md) 决定。
+工具名还原**一条到了就翻**：名字能还原成规范名（本次声明的、历史里出现过的、只列了名字的），这一条立刻按规范名发出（循环因此能让不改世界的读在流还没结束时就开跑）；还原不了的照原名发出。**这里不拦**（2026-11-29，113-7 `HP-03`）：这一次请求摆没摆出这个名字由 [Agent 循环](../../engines/agent/loop.md) 判，不在的只回一条失败的工具结果，同一批里合法的照跑。单次 Model 调用把模型点的名字原样交给调用方。

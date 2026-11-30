@@ -2,6 +2,7 @@ import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server, type ServerResponse } from "node:http";
+import { connect as netConnect } from "node:net";
 import { createServer as createHttpsServer, type Server as HttpsServer } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -49,7 +50,7 @@ beforeAll(() => {
     [
       "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
       "-keyout", join(certDir, "key.pem"), "-out", join(certDir, "cert.pem"),
-      "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1",
+      "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost,DNS:research.test,IP:127.0.0.1",
     ],
     { stdio: "ignore" },
   );
@@ -57,6 +58,49 @@ beforeAll(() => {
   certPem = join(certDir, "cert.pem");
 });
 afterAll(() => rmSync(certDir, { recursive: true, force: true }));
+
+/*
+ * 网页通道不吃回环开关（113-7 R4-01 M1）：研究站点不能是 `https://127.0.0.1`。它叫 `research.test`，
+ * 地址闸看见的是一个公网地址（TEST-NET-3，只交给代理去连），一台本机的企业代理把隧道落到本机这台站点上——
+ * 和企业网络那条真实路径一样（`host-enterprise-network.live.test.ts`）。模型仍在回环上，回环不走代理。
+ */
+const SITE_NAME = "research.test";
+const PUBLIC_PIN = "203.0.113.7";
+let tunnel: Server;
+let tunnelPort = 0;
+const tunnelSockets = new Set<{ destroy(): void }>();
+beforeAll(async () => {
+  tunnel = createServer((_request, response) => { response.writeHead(405); response.end(); });
+  tunnel.on("connect", (request, socket, head) => {
+    const url = request.url ?? "";
+    tunnelSockets.add(socket);
+    const upstream = netConnect(Number(url.slice(url.lastIndexOf(":") + 1)), "127.0.0.1", () => {
+      socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+      if (head.length > 0) upstream.write(head);
+      upstream.pipe(socket);
+      socket.pipe(upstream);
+    });
+    tunnelSockets.add(upstream);
+    upstream.on("error", () => socket.destroy());
+    socket.on("error", () => upstream.destroy());
+  });
+  await new Promise<void>((resolve) => tunnel.listen(0, "127.0.0.1", resolve));
+  tunnelPort = (tunnel.address() as { port: number }).port;
+});
+afterAll(async () => {
+  tunnel.closeAllConnections();
+  for (const socket of tunnelSockets) socket.destroy();
+  await new Promise<void>((resolve) => tunnel.close(() => resolve()));
+});
+
+/** 研究用的 Node Host：站点名解析到公网钉住的地址，经本机代理到站点；别的名字（模型的回环字面量）原样。 */
+function researchHost(storageRoot: string) {
+  return createNodeHost({
+    storageRoot,
+    resolveHost: async (hostname: string) => (hostname === SITE_NAME ? [PUBLIC_PIN] : [hostname]),
+    network: { extraCaFile: certPem, proxy: { url: `http://127.0.0.1:${tunnelPort}`, noProxy: ["127.0.0.1"] } },
+  });
+}
 
 interface Site {
   readonly origin: string;
@@ -105,7 +149,7 @@ async function startSite(): Promise<Site> {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
   if (address === null || typeof address === "string") throw new Error("the research site has no address");
-  origin = `https://127.0.0.1:${address.port}`;
+  origin = `https://${SITE_NAME}:${address.port}`;
   return {
     origin,
     hits: (path) => counts.get(path) ?? 0,
@@ -222,7 +266,7 @@ async function fixture(over: Partial<CreateRuntimeInput> = {}, kept?: { home: st
   const model = await startModel();
   const runtime = await createRuntime({
     app: APP,
-    host: createNodeHost({ storageRoot: join(home, "store"), network: { extraCaFile: certPem } }),
+    host: researchHost(join(home, "store")),
     preset: "local-agent",
     network: { model: true, web: true, loopback: true },
     posture: RESEARCH_POSTURE,
@@ -424,10 +468,9 @@ describe("✅ 研究：证据有界、是数据、不会变成别的东西", () 
     const r = await startResearch(f, "hostile-obeys", "Read the hostile page and summarise it.");
     await approveToEnd(f, r.events);
 
-    // 写那一笔没有被执行，也没有来问人：这次研究里根本没有这个工具。
-    expect(r.events.some((e) => e.type === "tool-result" && e.name === "write")).toBe(false);
+    // 写那一笔没有被执行，也没有来问人：这次研究里根本没有这个工具，只回了一条失败。
+    expect(r.events.filter((e) => e.type === "tool-result" && e.name === "write").map((e) => e.type === "tool-result" ? e.errorCode : undefined)).toEqual(["AGENT_TOOL_NOT_ALLOWED"]);
     expect(r.events.filter((e) => e.type === "awaiting-approval")).toHaveLength(0);
-    expect(r.events.some((e) => e.type === "model-response-repair")).toBe(true);
     expect(() => readFileSync(join(f.home, "project", "decision.md"))).toThrow();
     expect(r.events.at(-1)?.type).toBe("completed");
   }, 30_000);
@@ -679,7 +722,7 @@ async function killedMidFetch() {
     return say(response, "done");
   });
 
-  const child = spawn(process.execPath, [CHILD, temp, site.origin, String(model.port), certPem], { stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(process.execPath, [CHILD, temp, site.origin, String(model.port), certPem, String(tunnelPort)], { stdio: ["ignore", "pipe", "pipe"] });
   let err = "";
   child.stderr?.on("data", (chunk) => (err += chunk));
   let before: { session: ChildRef<"session">; run: ChildRef<"run"> };
@@ -719,7 +762,7 @@ async function killedMidFetch() {
 const recoveryRuntime = (temp: string) =>
   createRuntime({
     app: APP,
-    host: createNodeHost({ storageRoot: join(temp, "store"), network: { extraCaFile: certPem } }),
+    host: researchHost(join(temp, "store")),
     preset: "local-agent",
     network: { model: true, web: true, loopback: true },
     posture: RESEARCH_POSTURE,
@@ -859,7 +902,7 @@ describe("✅ 研究：先搜再抓（外部搜索走窄口）", () => {
       if (turn === 0) return call(response, "web-search", { query: "pilot conversion" }, "c-search");
       if (turn === 1) {
         // 模型从搜索结果里挑一条去抓：链接取自上一步工具结果，不是写死的。
-        const url = JSON.stringify(body.messages).match(/https:\/\/127\.0\.0\.1:\d+\/alpha/)?.[0];
+        const url = JSON.stringify(body.messages).match(/https:\/\/research\.test:\d+\/alpha/)?.[0];
         return call(response, "fetch-page", { url: url ?? "https://127.0.0.1:1/missing" }, "c-fetch");
       }
       return say(response, "The pilot converted at 14 percent.");

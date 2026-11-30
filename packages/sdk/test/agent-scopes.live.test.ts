@@ -116,7 +116,8 @@ it("a Builder grants only its own concurrent Session/root; Coding still awaits a
   try {
     const builder = await f.runtime.sessions.create(), coding = await f.runtime.sessions.create();
     const a = await f.root("builder"), b = await f.root("coding");
-    for (const path of ["nested", "../escape", "/absolute"]) {
+    // A subdirectory is a fine grant (113-7 A-05); only what is not a relative path inside the root is refused.
+    for (const path of ["../escape", "/absolute", "nested/../../escape", "a\\b", "C:/x"]) {
       await expect(f.runtime.startAgentRun({ session: builder, rootRef: a.grant.ref, grants: { toolNames: ["write"], paths: [path] }, start: f.start("invalid-path"), agent: { idempotencyKey: "invalid-path", mode: "build", toolNames: ["write"] } })).rejects.toMatchObject({ code: "AGENT_START_INVALID" });
     }
     const grants = { toolNames: ["read", "write"], paths: ["."] };
@@ -136,6 +137,22 @@ it("a Builder grants only its own concurrent Session/root; Coding still awaits a
     await expect(f.runtime.effects.dispatch(scoped.ref, { recheck: () => true, run: async () => { throw new Error("must not dispatch"); } })).rejects.toMatchObject({ code: "EFFECT_NOT_AUTHORIZED" });
     expect(f.runtime.effects.evaluate({ ...scoped.proposal, inputFingerprint: "origin-spoof" }).outcome).not.toBe("allow");
     await startedB.run.cancel(); await bEnd;
+  } finally { await f.close(); }
+});
+
+it("a subdirectory path grant pre-approves writes under it only; a write elsewhere still waits for approval (113-7 A-05)", async () => {
+  const f = await fixture((_body, response, turn) => turn === 0 ? call(response, "write", { path: "src/app/a.txt", text: "granted" })
+    : turn === 1 ? call(response, "read", { path: "draft.txt" }) : turn === 2 ? call(response, "write", { path: "draft.txt", text: "after" }) : say(response));
+  try {
+    const session = await f.runtime.sessions.create(); const root = await f.root("builder"); mkdirSync(join(root.path, "src", "app"), { recursive: true });
+    const started = await f.runtime.startAgentRun({ session, rootRef: root.grant.ref, grants: { toolNames: ["read"], paths: ["./src//app/"] }, start: f.start("subdir"), agent: { idempotencyKey: "subdir", mode: "build", toolNames: ["read", "write"] } });
+    const asked = new Promise<void>(resolve => started.run.subscribe(event => { if (event.type === "awaiting-approval") resolve(); }));
+    const ended = end(started.run);
+    await asked;
+    expect(readFileSync(join(root.path, "src", "app", "a.txt"), "utf8")).toBe("granted");
+    expect(readFileSync(join(root.path, "draft.txt"), "utf8")).toBe("before");
+    await started.run.cancel(); await ended;
+    expect(readFileSync(join(root.path, "draft.txt"), "utf8")).toBe("before");
   } finally { await f.close(); }
 });
 

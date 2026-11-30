@@ -30,7 +30,6 @@ import {
 } from "../../model/core/index.js";
 import { isContextOverflow, type MemoryMessageProjection } from "../../context/core/index.js";
 import type { BoundAttachments } from "../../resource/core/index.js";
-import { isToolCallable } from "./start-input.js";
 import {
   assertWindowFits,
   historyToRequest,
@@ -38,11 +37,11 @@ import {
   type AgentHistoryRecord,
 } from "./compaction-history.js";
 import { repeatNoticeText } from "./repeat-notice.js";
-import { sentHistoryOf, type LoopScope, type TurnState, type TurnStep } from "./loop-state.js";
+import { mayRunCall, sentHistoryOf, type LoopScope, type TurnState, type TurnStep } from "./loop-state.js";
 import type { ModelRequestObservationContext } from "./loop-contract.js";
 import type { AgentControl } from "./control.js";
 
-import { refreshMemoryHistory } from "./loop-boundary.js";
+import { keyFor, refreshMemoryHistory } from "./loop-boundary.js";
 
 const MAX_OVERFLOW_COMPACTIONS = 2;
 
@@ -168,7 +167,7 @@ function createParserEmit(scope: LoopScope, turnState: TurnState): (event: Model
     // 登记明说不提前的不提前：它依赖「这段回复已被留下」（例如要核读到），流还没结束时这一条还没成立。
     if (registration.startsEarly === false) return;
     if (turnState.pending.some((one) => one.id !== call.id && !earlyStarts.has(one.id))) return;
-    if (!isToolCallable(input.recipe, call.name)) return;
+    if (!mayRunCall(input, turnState, call.name)) return;
     if (runCancelled() || input.guards.control.shouldInterrupt()) return;
     try {
       budget.toolCallStarted();
@@ -281,12 +280,15 @@ function prepareTargetRequest(
   images: ReadonlyMap<string, string>,
   bound: BoundAttachments,
   emit: (event: ModelEvent) => void,
+  turnState: TurnState,
 ) {
   const { input, state } = scope;
   const adapter = input.wire.selectAdapter(target.protocol);
   const prompt = input.recipe.prompt();
   const tools = input.recipe.toolSpecs();
   const listedTools = input.recipe.listedToolNames?.() ?? [];
+  // 这一次摆给模型的名字：回复里点的名字只认这一份（`mayRunCall`）。
+  turnState.offered = new Set([...tools.map((tool) => tool.name), ...listedTools]);
   const toolsFingerprint = fingerprintText(stableStringify([tools, listedTools]));
   const staticSystem = prompt.messages
     .filter((message) => message.role === "system" && message.zone !== "dynamic")
@@ -427,7 +429,7 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
       // 备选是另一笔调用；前一个目标已记账时，仍须在派出前服从预算。
       input.run.usage.assertCanDispatch();
       budget.assertCanDispatch(await input.run.now());
-      const prepared = prepareTargetRequest(scope, target, sentHistory, windowPlaceholders, bound, parserEmit);
+      const prepared = prepareTargetRequest(scope, target, sentHistory, windowPlaceholders, bound, parserEmit, turnState);
       turnState.wired = prepared.wired;
       messages = prepared.messages; observation = prepared.observation; preparedSending = prepared.sending;
     } catch (error) {
@@ -456,18 +458,23 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
         budget.record(receipt);
         input.run.emit({ type: "usage-recorded", callId: handle.id, receipt });
       };
+      /*
+       * 这个目标用哪把钥匙（C-02）：自己的；没有就只在和开始那个目标同一来源时沿用开始那把；来源不同就不带钥匙，
+       * 按 `none` 发——只有 App 放行的回环或点了名的主机收，别的 Host 在准备时就拒、出网零次。
+       */
+      const { credentialRef, withheld } = keyFor(target, input.recipe.start);
       try {
         handle = await input.wire.host.prepareModelNetwork({
           channel: "model",
           endpoint: target.endpoint,
-          credentialRef: target.credentialRef ?? input.recipe.start.credentialRef,
+          ...(credentialRef === undefined ? {} : { credentialRef }),
           body: ready.body,
           attachments:
             windowSubstitutions.length === 0
               ? bound.substitutions
               : [...bound.substitutions, ...windowSubstitutions],
           timeoutMs: callTimeoutMs,
-          authScheme: ready.authScheme,
+          authScheme: credentialRef === undefined ? "none" : ready.authScheme,
           extraHeaders: ready.extraHeaders,
         }, { messages, target: { protocol: target.protocol, model: target.model }, observation });
         state.liveHandle = handle;
@@ -522,14 +529,32 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
           turnState.interrupted = true;
           break targets;
         }
+        /*
+         * 准备阶段就被拒、不带钥匙的那一种（Host 只收放行的回环或点了名的主机）：钥匙是这一跑**没送过去**的
+         * （C-02，来源不同），照实说为什么，不让它看起来像一次说不清的出网失败。别的码原样交回。
+         */
+        const prepareRefusal = handle === undefined ? errorFromUnknown(error) : undefined;
+        const keylessRefused = prepareRefusal !== undefined && credentialRef === undefined && prepareRefusal.code === "MODEL_NETWORK_FAILED";
+        if (keylessRefused && withheld) {
+          error = createPrologueError(
+            "MODEL_NETWORK_FAILED",
+            `"${target.model}" has no key of its own, and this run's key is only sent to the endpoint it started with; ` +
+              "this target does not take keyless calls, so nothing was sent. Give this target its own credentialRef.",
+          );
+        }
         const refused = errorFromUnknown(error);
         if (isLocalModelRejection(refused.code)) {
           if (signal?.dispatched) await recordUsage();
           done({ type: "failed", error: refused });
           return "end";
         }
+        /*
+         * 准备时就被拒、再发一次也不会变的（地址闸、通道没放行、不带钥匙又不是放行的目标）：不等不重试，直接换备选或收尾。
+         */
+        const cannotChange = keylessRefused
+          || (prepareRefusal !== undefined && (prepareRefusal.code === "NETWORK_TARGET_DENIED" || prepareRefusal.code === "NETWORK_CHANNEL_DENIED"));
         const waitMs =
-          signal === undefined
+          signal === undefined || cannotChange
             ? undefined
             : planWait({
                 attempt,

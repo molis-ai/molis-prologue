@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { DEFAULT_MODULE_CONFIG } from "../src/composition/core/config.js";
 import {
   afterWriteCheckReceiptKey,
   CODING_EXECUTORS,
@@ -279,16 +280,25 @@ describe("写后检查：执行器只解析，SDK 核过再经命令审查去跑
     await runtime.shutdown();
   });
 
+  it("多余的键忽略、一样都不带过去；时限超过上界夹到上界（113-7 A-10）", async () => {
+    const { runtime, processes, receipts } = await runWrite({
+      answer: { note: "extra top-level key", command: { executable: NODE, argv: ["--check", "src/new.ts"], grants: { network: true }, escalate: true, envAllowlist: ["EXTRA_CHECK_VAR"], timeoutMs: 10_000_000 } },
+    });
+    expect(processes).toHaveLength(1);
+    expect(processes[0]).toMatchObject({ executable: NODE, argv: ["--check", "src/new.ts"], timeoutMs: DEFAULT_MODULE_CONFIG.tool.maxTimeoutMs });
+    for (const key of ["grants", "escalate"]) expect(Object.keys(processes[0] ?? {})).not.toContain(key);
+    expect((processes[0] as { envAllowlist?: readonly string[] }).envAllowlist ?? []).not.toContain("EXTRA_CHECK_VAR");
+    expect(receipts()).toHaveLength(1);
+    await runtime.shutdown();
+  });
+
   const REFUSED: readonly { readonly why: string; readonly command: Readonly<Record<string, unknown>>; readonly says: string }[] = [
     { why: "shell 字符串", command: { executable: `${NODE}; rm -rf .`, argv: [] }, says: "COMMAND_DENIED" },
     { why: "目录出了授权根（..）", command: { executable: NODE, argv: [], cwd: "../outside" }, says: "outside the authorized root" },
     { why: "目录是绝对路径", command: { executable: NODE, argv: [], cwd: "/etc" }, says: "outside the authorized root" },
     { why: "相对路径的可执行文件", command: { executable: "./node_modules/.bin/tsc", argv: [] }, says: "bare executable" },
     { why: "绝对路径的可执行文件（Host 不跑带路径的）", command: { executable: "/usr/local/bin/node", argv: [] }, says: "bare executable" },
-    { why: "带 grants", command: { executable: NODE, argv: [], grants: { network: true } }, says: '"grants"' },
-    { why: "带 escalate", command: { executable: NODE, argv: [], escalate: true }, says: '"escalate"' },
     { why: "argv 里有不是字符串的", command: { executable: NODE, argv: ["--check", 1] }, says: "argv" },
-    { why: "时限超过上界", command: { executable: NODE, argv: [], timeoutMs: 180_001 }, says: "timeoutMs" },
     { why: "时限不是整数", command: { executable: NODE, argv: [], timeoutMs: 1.5 }, says: "timeoutMs" },
   ];
   for (const one of REFUSED) {

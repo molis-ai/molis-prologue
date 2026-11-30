@@ -315,9 +315,14 @@ export function agentTools(tool: ToolContext) {
           ...(typeof one["nodeRef"] === "string" ? { nodeRef: one["nodeRef"] } : {}),
           ...(one["id"] === undefined ? {} : { id: one["id"] as string }),
         }));
-        input.todo.replace(entries);
-        // 回编号：模型才能按编号改状态。
-        return [`todo: ${entries.length} item(s) recorded`, ...input.todo.items.map((one) => `${one.id}: ${one.text}`)].join("\n");
+        const trim = input.todo.replace(entries);
+        // 回编号：模型才能按编号改状态。截过就明说，不让模型以为整份都记下了。
+        return [
+          `todo: ${input.todo.items.length} item(s) recorded`,
+          ...(trim.droppedItems > 0 ? [`(${String(trim.droppedItems)} item(s) past this run's limit were left out)`] : []),
+          ...(trim.shortenedItems > 0 ? [`(${String(trim.shortenedItems)} item(s) were cut to this run's length limit)`] : []),
+          ...input.todo.items.map((one) => `${one.id}: ${one.text}`),
+        ].join("\n");
       }
       input.todo.setState(text(args["id"], "id"), text(args["state"], "state") as TodoState);
       const one = input.todo.items.find((item) => item.id === args["id"]);
@@ -386,6 +391,7 @@ export function agentTools(tool: ToolContext) {
        * 模型下一轮要知道自己已经不是刚才那个角色了；只回一句「好」
        * 的话，它会接着按旧角色的假设干活。
        */
+      if (done.unchanged === true) return `${done.to} is already the current character; nothing changed`;
       return [
         `handed off to ${done.to}`,
         done.dropped.length > 0
@@ -435,9 +441,9 @@ export function agentTools(tool: ToolContext) {
         );
       }
       const ms = typeof args.ms === "number" ? args.ms : Number.NaN;
-      // 上限与形状在控制面核：超了当场失败，不截短。
-      const { untilMs } = await input.sleep(ms);
-      return `sleeping ${String(ms)} ms (until ${String(untilMs)}); this batch finishes first and the run continues on its own when the time is up`;
+      // 形状在控制面核；超上限夹到上限，回执说实际睡多久。
+      const slept = await input.sleep(ms);
+      return `sleeping ${String(slept.ms)} ms (until ${String(slept.untilMs)})${slept.ms < ms ? ` — ${String(ms)} ms was asked, which is over this run's ceiling` : ""}; this batch finishes first and the run continues on its own when the time is up`;
     },
     async contextRemaining(): Promise<string> {
       if (input.contextRemaining === undefined) {

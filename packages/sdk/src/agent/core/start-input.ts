@@ -1,4 +1,4 @@
-import { fingerprintJson, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
+import { fingerprintJson, fingerprintText, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
 import { createPrologueError } from "../../kernel/core/index.js";
 import { boundedTurns } from "./budget.js";
 import type { NetworkAllowance } from "../../host/core/index.js";
@@ -16,12 +16,18 @@ import {
 /**
  * 一次 Agent 开始的输入。
  *
- * **必带幂等键**：同一键同一内容只产生一次 Run，同一键不同内容冲突。
+ * **幂等键**：同一键同一内容只产生一次 Run，同一键不同内容冲突。
  * 其余字段都是「可以更窄」的方向——**任一层都不能突破父亲 ∩ Host ∩ 策略**。
  */
 export interface AgentStartInput {
-  readonly idempotencyKey: string;
-  /** 不给就用 `plan`——默认不改世界。 */
+  /**
+   * 任意非空文字。内部规整成一个寻址片段（{@link agentStartKey}）；`findAgentStart` 给同一串就找得回来。
+   * 不给由装配根现铸一个——那样这一次就没有「重发同一个请求」可言。
+   */
+  readonly idempotencyKey?: string;
+  /**
+   * 不给：会话装的包要先计划（`planning.planFirst`）就 `read-only`；否则冻住的沙箱可写就 `build`，只读就 `read-only`。
+   */
   readonly mode?: string;
   /** 本轮工具名单。**不给表示不限制到更窄**，给了就只有这些能调。 */
   readonly toolNames?: readonly string[];
@@ -65,7 +71,7 @@ export interface AgentStartInput {
    * 这一次的沙箱档。**只能更严**——一次开跑要不到 Runtime 没给的档位。
    */
   readonly sandbox?: SandboxPosture;
-  /** 本轮 Skill 名单。不给表示不额外收窄。 */
+  /** 本轮 Skill 名单。不给表示不额外收窄。点了这一跑没有的名字：滤掉照跑，装配根记一条 `tool-names-ignored` 开发期诊断。 */
   readonly skillNames?: readonly string[];
   /** 本轮认哪几个 MCP 连接。不给表示不额外收窄。 */
   readonly mcpConnections?: readonly string[];
@@ -77,12 +83,14 @@ export interface AgentStartInput {
    */
   readonly askUserReferenceKinds?: readonly Readonly<{ kind: string; title: string }>[];
   /**
-   * 挂上资料源和资产。**挂了才看得见**——没挂的资料源这一轮搜不到，
-   * 也不会有命中进包。
+   * 挂上资料源和资产。**挂了才看得见**——不给就一样都不挂。给名单只能是这台 Runtime 上登记过的
+   * （点了没登记的是 `AGENT_START_WIDENS_ACCESS`）；给 `"all"` 就是开跑那一刻登记的全部（资料源只算搜得了的：
+   * 有就绪索引、没撤销）。一台 Runtime 托管几个空间的 App 不该用 `"all"`：它会挂上别的空间的东西。
+   * 子任务照父亲这一跑冻住的那份名单挂。
    */
   readonly mount?: {
-    readonly sources?: readonly string[];
-    readonly artifacts?: readonly string[];
+    readonly sources?: readonly string[] | "all";
+    readonly artifacts?: readonly string[] | "all";
     /**
      * 本 Runtime 已发布的文本资源。**精确引用，不是路径。**
      *
@@ -128,8 +136,8 @@ export interface AgentStartInput {
     readonly budgetTokens?: number;
   };
   /** 这一轮跑哪几条护栏。不给就是全跑。**给了只能是子集**——关掉一条
-   * 护栏是收紧还是放松，取决于护栏本身，所以名单只做交集，点不存在的
-   * 名字直接失败。 */
+   * 护栏是收紧还是放松，取决于护栏本身，所以名单只做交集。点了没装的
+   * 名字直接失败（`GUARDRAIL_NOT_FOUND`）：App 以为在核的一条检查其实不在。 */
   readonly guardrailNames?: readonly string[];
 }
 
@@ -266,6 +274,7 @@ function narrowNames(
   wanted: readonly string[] | undefined,
   ceiling: readonly string[],
   what: string,
+  code: "AGENT_START_WIDENS_ACCESS" | "GUARDRAIL_NOT_FOUND" = "AGENT_START_WIDENS_ACCESS",
 ): readonly string[] | undefined {
   if (wanted === undefined) {
     return undefined;
@@ -273,11 +282,30 @@ function narrowNames(
   const missing = wanted.filter((name) => !ceiling.includes(name));
   if (missing.length > 0) {
     throw createPrologueError(
-      "AGENT_START_WIDENS_ACCESS",
+      code,
       `Start input asked for ${what} this run never had: ${missing.sort().join(", ")}.`,
     );
   }
   return Object.freeze([...wanted]);
+}
+
+/** 本来就当得了寻址片段的键：落盘层认它。 */
+const ADDRESSABLE_KEY = /^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$/;
+
+/**
+ * App 给的开始键规整成一个寻址片段：本来就合法的原样用，别的（中文、空格、斜杠、超长……）换成
+ * `h-` 加 128 位摘要。同一串文字永远规整成同一个键，所以重发同一个请求、`findAgentStart` 都找得回来。
+ * 摘要不是密码学的：键由同进程可信的 App 给，这里只防偶然撞车。空串报 `AGENT_START_INVALID`。
+ */
+export function agentStartKey(raw: string): string {
+  if (typeof raw !== "string" || raw.length < 1) {
+    throw createPrologueError(
+      "AGENT_START_INVALID",
+      "An Agent start key is non-empty text; leave it out to have one assigned.",
+    );
+  }
+  if (ADDRESSABLE_KEY.test(raw)) return raw;
+  return `h-${["a", "b", "c", "d"].map((salt) => fingerprintText(`${salt}|${raw}`)).join("")}`;
 }
 
 /** 冻住的这一轮配方。转向和续跑都改不了它。 */
@@ -466,10 +494,10 @@ export function freezeStart(input: {
   /** 这台 Runtime 开没开对象引用题（`config.tool.askUserQuestionTypes` 含 `reference`）。 */
   readonly referenceQuestions?: boolean;
   /**
-   * 没点名模式时用哪一档。**这条会话装的那个包说了算**
-   * （`planning.planFirst` 为假时是 `build`）。不给就是 `read-only`。
+   * 这条会话装的那个包要不要先计划（`planning.planFirst`）。要的话没点名模式时用 `read-only`；
+   * 不要（或没装包）时按冻住的沙箱：可写就 `build`，只读就 `read-only`。
    */
-  readonly defaultMode?: AgentMode;
+  readonly planFirst?: boolean;
   /**
    * 没点名墙钟时用多久。装配根按 `config.agent.maxWallClockMs` 发下来。
    *
@@ -485,6 +513,11 @@ export function freezeStart(input: {
     readonly mcpConnections?: readonly string[];
     readonly guardrailNames?: readonly string[];
     readonly sources?: readonly string[];
+    /**
+     * `mount.sources: "all"` 挂哪几个：登记了、而且现在搜得了的（有就绪索引、没撤销）。不给就是 `sources` 那一份。
+     * 还没建好索引的不算进「全部」——挂上了搜它会让整次开跑失败。
+     */
+    readonly searchableSources?: readonly string[];
     readonly artifacts?: readonly string[];
   };
   /**
@@ -513,42 +546,15 @@ export function freezeStart(input: {
   readonly collaboration?: { readonly board: string; readonly node: string };
 }): FrozenStart {
   const { start } = input;
-  if (typeof start.idempotencyKey !== "string" || start.idempotencyKey.length < 1) {
+  // 装配根在没给时已经铸了一个；直接调用这里的得自己给。
+  if (start.idempotencyKey === undefined) {
     throw createPrologueError(
       "AGENT_START_INVALID",
-      "An Agent start needs an idempotency key so the same request cannot become two runs.",
+      "freezeStart needs an idempotency key; startAgentRun assigns one when the App leaves it out.",
     );
   }
-  // 键要**当得了寻址片段**：这次解析按它落盘，崩溃之后也按它找回来。
-  // 在这里拒，报的是「键不合法」；放过去的话，人看到的是落盘层
-  // 深处冒出来的一句 `STORAGE_KEY_INVALID`，查半天才知道问题在键上。
-  if (!/^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$/.test(start.idempotencyKey)) {
-    throw createPrologueError(
-      "AGENT_START_INVALID",
-      `An idempotency key must be one addressable segment (letters, digits, and ".", "_", "~", "-"); ` +
-        `"${start.idempotencyKey}" is not.`,
-    );
-  }
+  const idempotencyKey = agentStartKey(start.idempotencyKey);
 
-  /*
-   * 没点名就用默认那一档。
-   *
-   * `defaultMode` 是**这条会话装的那个包**说了算的那一项：包的
-   * `planning.planFirst` 为假时它是 `build`。不给就还是 `read-only`——
-   * 「先想清楚再动手」是这台 Runtime 的默认，一个不说话的包改不动它。
-   *
-   * 点了名的照点的算：包配的是**默认**，不是天花板。收窄仍归模式、
-   * 姿态和档案那三层求交。
-   */
-  const mode: AgentMode = readAgentMode(start.mode ?? input.defaultMode ?? "read-only");
-  const limits = resolveModeLimits({
-    mode,
-    posture: input.posture,
-    assembled: input.assembled,
-    ...(input.diagnosticCommands === undefined
-      ? {}
-      : { diagnosticCommands: input.diagnosticCommands }),
-  });
   const network = intersectNetwork(start.network, input.networkCeiling);
 
   /*
@@ -595,6 +601,20 @@ export function freezeStart(input: {
   const sandbox = start.sandbox ?? ceilingSandbox;
 
   /*
+   * 没点名就用默认那一档：包要先计划就 `read-only`；否则看冻住的沙箱——可写就 `build`（这一跑本来就许写，
+   * 默认只读等于叫每个 App 都点一次名），只读就 `read-only`。点了名的照点的算：收窄仍归模式、姿态和档案三层求交。
+   */
+  const mode: AgentMode = readAgentMode(start.mode ?? (input.planFirst === true || sandbox === "read-only" ? "read-only" : "build"));
+  const limits = resolveModeLimits({
+    mode,
+    posture: input.posture,
+    assembled: input.assembled,
+    ...(input.diagnosticCommands === undefined
+      ? {}
+      : { diagnosticCommands: input.diagnosticCommands }),
+  });
+
+  /*
    * 记忆**只能关不能开**：档案说不读、这一次说读是扩权。上限来自档案（`memoryPolicyOf`：
    * 没写偏好时装了记忆就读）；不绑档案时没有 `profile`，上限是不读。
    */
@@ -620,15 +640,20 @@ export function freezeStart(input: {
     : input.referenceQuestions !== true
       ? (() => { throw createPrologueError("AGENT_START_INVALID", 'askUserReferenceKinds needs this Runtime to ask "reference" questions (config.tool.askUserQuestionTypes).'); })()
       : freezeReferenceKinds(start.askUserReferenceKinds, (detail) => createPrologueError("AGENT_START_INVALID", `askUserReferenceKinds ${detail}`));
+  // 不给就一样都不挂；给名单只能是登记过的；`"all"` 是开跑那一刻登记的全部。
+  const mounted = (wanted: readonly string[] | "all" | undefined, ceiling: readonly string[], all: readonly string[], what: string): readonly string[] =>
+    wanted === "all" ? Object.freeze([...all]) : narrowNames(wanted, ceiling, what) ?? [];
   const mount = Object.freeze({
-    sources: narrowNames(start.mount?.sources, available.sources ?? [], "sources") ?? [],
-    artifacts: narrowNames(start.mount?.artifacts, available.artifacts ?? [], "artifacts") ?? [],
+    sources: mounted(start.mount?.sources, available.sources ?? [], available.searchableSources ?? available.sources ?? [], "sources"),
+    artifacts: mounted(start.mount?.artifacts, available.artifacts ?? [], available.artifacts ?? [], "artifacts"),
     ...(textResources === undefined ? {} : { textResources }),
   });
 
   const frozen = {
     sandbox,
-    skillNames: narrowNames(start.skillNames, available.skillNames ?? [], "skills"),
+    // 点了这一跑没有的 Skill：滤掉照跑（和工具名单同一条），开发期诊断由装配根记。
+    skillNames: start.skillNames === undefined ? undefined
+      : Object.freeze(start.skillNames.filter((name) => (available.skillNames ?? []).includes(name))),
     mcpConnections: narrowNames(
       start.mcpConnections,
       available.mcpConnections ?? [],
@@ -645,8 +670,9 @@ export function freezeStart(input: {
       start.guardrailNames,
       available.guardrailNames ?? [],
       "guardrails",
+      "GUARDRAIL_NOT_FOUND",
     ),
-    idempotencyKey: start.idempotencyKey,
+    idempotencyKey,
     limits,
     toolNames,
     characterName: start.characterName,
@@ -662,7 +688,15 @@ export function freezeStart(input: {
       : { subagentWorkspaces: input.subagentWorkspaces }),
     ...(input.collaboration === undefined ? {} : { collaboration: input.collaboration }),
   };
-  return Object.freeze({ ...frozen, fingerprint: fingerprintJson(frozen) });
+  /*
+   * 指纹里点了 `"all"` 的那一项记 `"all"` 本身，不记展开的名单：同一个键重发时，之后多登记了资料源或资产
+   * 不该让它变成「同键不同内容」的冲突（重发按账上那份名单走）。没点 `"all"` 时形状与原来逐字相同。
+   */
+  const fingerprinted = start.mount?.sources !== "all" && start.mount?.artifacts !== "all" ? frozen : {
+    ...frozen,
+    mount: { ...mount, ...(start.mount?.sources === "all" ? { sources: "all" } : {}), ...(start.mount?.artifacts === "all" ? { artifacts: "all" } : {}) },
+  };
+  return Object.freeze({ ...frozen, fingerprint: fingerprintJson(fingerprinted) });
 }
 
 /**

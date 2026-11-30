@@ -288,7 +288,8 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
   const workspace = new NodeWorkspace();
   const { storageRoot, storage, closeStorage } = createHostStorage(options);
   const intake = new NodeIntake(workspace, storageRoot);
-  const privateHosts = (options.network?.allowedPrivateHosts ?? []).map((host) => host.trim().replace(/^\[|\]$/g, "").toLowerCase());
+  // 名单条目在地址闸里解析（主机名 / IP 字面量，可带端口，IPv6 带方括号），这里只去空白、统一小写。
+  const privateHosts = (options.network?.allowedPrivateHosts ?? []).map((host) => host.trim().toLowerCase());
   const network = new NodeNetwork({ outbound, resolveHost, credentials, intake, clock: readNodeClock, privateHosts }, options);
   /**
    * 租约。**持有者写成「这个进程」**——崩溃之后列出来时看得出是谁，

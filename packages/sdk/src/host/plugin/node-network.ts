@@ -17,8 +17,10 @@ import {
 import {
   assertResolvedAddressesArePublic,
   CHANNELS_NEEDING_CREDENTIAL,
+  channelAllowance,
   checkNetworkTarget,
   checkRedirectTarget,
+  isNamedHost,
   DENY_ALL,
   isChannelAllowed,
   isLoopbackHost,
@@ -231,8 +233,9 @@ async function assertTargetResolves(
   try {
     addresses = await resolveHost(bare);
   } catch {
+    // 解析失败不是地址闸的拒绝：DNS 一时不通时可以再试、可以换备选（`NETWORK_RESOLVE_FAILED`）。
     throw createPrologueError(
-      "NETWORK_TARGET_DENIED",
+      "NETWORK_RESOLVE_FAILED",
       "That host could not be resolved; nothing was sent.",
     );
   }
@@ -242,6 +245,7 @@ async function assertTargetResolves(
     allowance,
     url.protocol === "http:",
     privateHosts,
+    url.port !== "" ? url.port : url.protocol === "https:" ? "443" : "80",
   );
   return addresses;
 }
@@ -440,7 +444,7 @@ export class NodeNetwork {
     const localNoAuth = this.allowance.loopback === true && isLoopbackHost(wanted.hostname) && input.credentialRef === undefined;
     if (download && (wanted.username || wanted.password || wanted.protocol !== "https:" && !(localNoAuth && wanted.origin === download.origin) || isLoopbackHost(wanted.hostname) && wanted.origin !== download.origin)) throw createPrologueError("NETWORK_TARGET_DENIED", "An image download needs public HTTPS or its original loopback model origin.");
     // 自建在局域网里的模型服务（App 点了名的主机）和本机回环一样，可以不带钥匙。
-    const lanNoAuth = input.credentialRef === undefined && this.privateHosts.includes(wanted.hostname.replace(/^\[|\]$/g, "").toLowerCase());
+    const lanNoAuth = input.credentialRef === undefined && isNamedHost(input.endpoint, this.privateHosts);
     if (input.channel === "model" && input.authScheme === "none" && !download && !localNoAuth && !lanNoAuth) {
       throw createPrologueError(
         "MODEL_NETWORK_FAILED",
@@ -448,7 +452,7 @@ export class NodeNetwork {
       );
     }
     // 地址闸在准备阶段就过一次：不放行的目标出网次数为零。
-    const targetAllowance = download ? { ...this.allowance, loopback: localNoAuth && wanted.origin === download.origin } : this.allowance;
+    const targetAllowance = download ? { ...this.allowance, loopback: localNoAuth && wanted.origin === download.origin } : channelAllowance(this.allowance, input.channel);
     const target = checkNetworkTarget(input.endpoint, targetAllowance, this.privateHosts);
     /*
      * 名字过了闸还不够——**把它真的解析一遍，逐个地址核**。
@@ -603,7 +607,7 @@ export class NodeNetwork {
       // **按来源判，不按名字**：同一台机器上别的端口、解析到 127.0.0.1 的别的名字都不是它。
       const imageLoopback = record.imageDownload && this.allowance.loopback === true && isLoopbackHost(new URL(record.credentialOrigin).hostname);
       const allowanceFor = (origin: string): NetworkAllowance =>
-        record.imageDownload ? { ...this.allowance, loopback: imageLoopback && origin === record.credentialOrigin } : this.allowance;
+        record.imageDownload ? { ...this.allowance, loopback: imageLoopback && origin === record.credentialOrigin } : channelAllowance(this.allowance, record.channel);
       let target: CheckedTarget = { url: record.endpoint, origin: record.credentialOrigin };
       let response: Response | undefined;
       for (let hop = 0; ; hop += 1) {
@@ -685,7 +689,7 @@ export class NodeNetwork {
         // 改图下载一个头都不带，可以换到图床，但每一跳照样过地址闸（一个 302 不能把它引到元数据地址）。
         target = record.imageDownload
           ? imageRedirectTarget(location, target, allowanceFor, this.privateHosts)
-          : checkRedirectTarget(location, target, record.credentialOrigin, this.allowance, this.privateHosts);
+          : checkRedirectTarget(location, target, record.credentialOrigin, channelAllowance(this.allowance, record.channel), this.privateHosts);
       }
       // 最终响应头到手：连接表到此为止，后面归空闲表。
       connectTimer.clear();

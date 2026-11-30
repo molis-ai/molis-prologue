@@ -11,6 +11,35 @@ import { openingToHistory, steerRecord, type AgentHistoryRecord } from "./compac
 import type { AgentLoopInput } from "./loop-contract.js";
 import type { RepeatWatch } from "./repeat-notice.js";
 
+/**
+ * 一个地址的来源（协议 + 主机 + 端口，规范写法；默认端口省略，`https://a:443` 与 `https://a` 相同）。认不出来，或协议
+ * 没有来源（非 http(s) 的 URL 来源是字符串 `"null"`）就是 `undefined`，不和任何来源相等。`localhost` 与 `127.0.0.1`
+ * 是两个不同的来源。
+ */
+function originOf(endpoint: string): string | undefined {
+  try {
+    const origin = new URL(endpoint).origin;
+    return origin === "null" ? undefined : origin;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * 这个目标用哪把钥匙（C-02：钥匙只送给它绑着的那个来源）。目标自己给了就用它的；没给时**只有和开始那个目标同一个
+ * 来源**（协议 + 主机 + 端口，不看模型名）才沿用开始时那把；来源不同就不带钥匙——那样只有 App 放行的回环或点了名的
+ * 主机收，别的 Host 在准备时就拒。`withheld` 说的是「开始时那把钥匙有，但没送给这个来源」，好让失败说得清原因。
+ */
+export function keyFor(
+  target: Pick<ModelTarget, "endpoint" | "credentialRef">,
+  start: { readonly endpoint: string; readonly credentialRef?: ModelTarget["credentialRef"] },
+): { readonly credentialRef: ModelTarget["credentialRef"]; readonly withheld: boolean } {
+  if (target.credentialRef !== undefined) return { credentialRef: target.credentialRef, withheld: false };
+  if (start.credentialRef === undefined) return { credentialRef: undefined, withheld: false };
+  const same = originOf(target.endpoint) !== undefined && originOf(target.endpoint) === originOf(start.endpoint);
+  return same ? { credentialRef: start.credentialRef, withheld: false } : { credentialRef: undefined, withheld: true };
+}
+
 /** 造出模型边界那一步：回 `false` 表示该收尾了（已取消、已停止，或暂停期间被取消）。 */
 export function createModelBoundary(parts: {
   readonly input: AgentLoopInput;
@@ -89,11 +118,13 @@ export function createModelBoundary(parts: {
           from: { protocol: state.currentTarget.protocol, model: state.currentTarget.model },
           to: { protocol: switched.protocol, model: switched.model },
         });
+        // 换过去的目标没给钥匙：同一个来源才沿用开始时那把（C-02，见 `keyFor`）。
+        const { credentialRef } = keyFor(switched, input.recipe.start);
         state.currentTarget = {
           protocol: switched.protocol,
           endpoint: switched.endpoint,
           model: switched.model,
-          credentialRef: switched.credentialRef ?? input.recipe.start.credentialRef,
+          ...(credentialRef === undefined ? {} : { credentialRef }),
         };
       }
       // Clear interrupt BEFORE final flushProgress so an interrupt/steer/pause arriving during flush is preserved.
@@ -112,6 +143,7 @@ export function createModelBoundary(parts: {
       return true;
     }
   };
+
 
   return applyModelBoundary;
 }

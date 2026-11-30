@@ -247,7 +247,7 @@ describe("闭集里的三样界面工具", () => {
     readonly run: () => Promise<readonly string[]>;
   }
 
-  async function bench(rules: readonly unknown[]): Promise<Bench> {
+  async function bench(rules: readonly unknown[], config?: NonNullable<Parameters<typeof createRuntime>[0]["config"]>): Promise<Bench> {
     const turns: { readonly frames: readonly string[] }[] = [];
     const host = createMemoryHost({ network: { model: true }, script: { turns } });
     const runtime = await createRuntime({
@@ -257,6 +257,7 @@ describe("闭集里的三样界面工具", () => {
       preset: "local-agent",
       posture: { sandbox: "workspace-write" },
       rules: rules as NonNullable<Parameters<typeof createRuntime>[0]["rules"]>,
+      ...(config === undefined ? {} : { config }),
     });
     const cred = await runtime.credentials.write({
       label: "k",
@@ -387,6 +388,25 @@ describe("闭集里的三样界面工具", () => {
     expect(typed?.what).toBe("text");
     // 动作里带的是**引用**，不是那一整段。
     expect(JSON.stringify(typed)).not.toContain("hello there");
+    await kit.runtime.shutdown();
+  });
+
+  it("**一次打字的上限归 `config.tool.surface`**：超了当场失败、零动作（113-7 A-10）", async () => {
+    const seen = screen();
+    const kit = await bench([...ALLOW], { tool: { surface: { maxTextChars: 5 } } });
+    const target = kit.runtime.surfaces.attach(surface({ screen: seen }));
+    const seenRef = await kit.runtime.surfaces.observe({
+      targetRef: target.ref,
+      kind: "dom",
+      nowMs: (await kit.runtime.readClock()).wallTimeMs,
+    });
+    kit.stage([
+      call("t1", "surface-act", { observation: seenRef.ref.id, do: "text", text: "hello there" }),
+      say("too long"),
+    ]);
+    const results = await kit.run();
+    expect(results.join("\n")).toContain('"text" must be 1 to 5 characters');
+    expect(seen.acts).toBe(0);
     await kit.runtime.shutdown();
   });
 

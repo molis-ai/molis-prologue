@@ -570,8 +570,8 @@ export type ModelEvent =
       /** `sleeping` 才有：睡到什么时候（墙钟毫秒）。 */
       untilMs?: number;
     }>
-  /** 整批工具未执行，已请求模型纠正；不代表纠正成功，不含原始工具名或参数。 */
-  | Readonly<{ type: "model-response-repair"; reason: "tool-not-declared" | "output-truncated" | "stop-held" }>
+  /** 回复被截断要接着写，或收工钩子挡下要接着跑；不含原始正文。 */
+  | Readonly<{ type: "model-response-repair"; reason: "output-truncated" | "stop-held" }>
   /**
    * `find-tools` handed the model these deferred tools' shapes. This run's later requests declare them, and so does a run that
    * goes on from this one's history: the record is here, so a restart or a replay declares the same tools.
@@ -608,7 +608,8 @@ export type ModelEvent =
 export const UNKNOWN_FRAME_LIMIT = 512;
 
 /**
- * 一个可以发过去的模型目标。凭证不给就沿用主目标那把。
+ * 一个可以发过去的模型目标。凭证不给时**只有和主目标同一个来源**（协议 + 主机 + 端口）才沿用主目标那把；来源不同就
+ * 不带钥匙发（C-02：钥匙只送给它绑着的那个来源），那样只有 App 放行的回环或点了名的主机收，别的在准备时就拒。
  */
 export interface ModelTarget {
   readonly protocol: ModelProtocol;
@@ -621,7 +622,12 @@ export interface StartRunInput {
   readonly protocol: ModelProtocol;
   readonly endpoint: string;
   readonly model: string;
-  readonly credentialRef: ExactRef<"credential">;
+  /**
+   * 用哪把钥匙。**不给就是不带钥匙**（`authScheme: "none"`）：只许打 App 放行了的回环（`network.loopback`）或
+   * App 在 Host 配置里点了名的主机（Node `allowedPrivateHosts`；Tauri 只认回环）——无密码的本机 Ollama /
+   * LM Studio、自建的局域网模型服务。别的目标在准备时就拒，出网零次。
+   */
+  readonly credentialRef?: ExactRef<"credential">;
   readonly messages: readonly ModelMessage[];
   readonly rootRef?: ExactRef<"authorized-root">;
   /**

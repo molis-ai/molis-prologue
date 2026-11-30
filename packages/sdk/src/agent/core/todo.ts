@@ -31,25 +31,35 @@ export interface TodoEvent {
   readonly items: readonly TodoItem[];
 }
 
-/** 一份清单最多几条。**有界**——一份三十步的清单没人看得完。 */
-export const MAX_TODO_ITEMS = 20;
-/** 一条最多多长。 */
-export const MAX_TODO_CHARS = 200;
-/** 模型自己给的编号：简短、不含空白与控制字符。 */
-const TODO_ID = /^[A-Za-z0-9._-]{1,40}$/;
+/**
+ * 清单的界：最多几条、一条最多多长。**超了截断并在工具结果里说清**，不拒——一份长清单是模型写多了，不是错。
+ * 装配根按 `config.agent.todo` 发下来。
+ */
+export interface TodoLimits {
+  readonly maxItems: number;
+  readonly maxChars: number;
+}
+
+export const DEFAULT_TODO_LIMITS: TodoLimits = Object.freeze({ maxItems: 100, maxChars: 1000 });
+
+/** 一次 `replace` 截掉了什么：多出来的条数、被截短的条数。都是 0 就是没截。 */
+export interface TodoTrim {
+  readonly droppedItems: number;
+  readonly shortenedItems: number;
+}
 
 /**
- * 合法的状态转换。
- *
- * `done` 和 `abandoned` 是终态：一条做完了又变回「进行中」，界面上
- * 的进度就会倒着走，而人看到那种画面只会以为界面坏了。
+ * 截到至多 `max` 个 UTF-16 单元，不把一个代理对劈成两半（劈开的那半个字符在界面上是乱码）。上限小到连第一个字符
+ * 都放不下（`max` 为 1、第一个字符在辅助平面）时留下整个第一个字符：截成空串就不是一条待办了。
  */
-const NEXT: Readonly<Record<TodoState, readonly TodoState[]>> = {
-  pending: ["in-progress", "done", "abandoned"],
-  "in-progress": ["done", "abandoned", "pending"],
-  done: [],
-  abandoned: [],
-};
+function cutAt(text: string, max: number): string {
+  const code = text.charCodeAt(max - 1);
+  if (!(code >= 0xd800 && code <= 0xdbff)) return text.slice(0, max);
+  return text.slice(0, max === 1 ? 2 : max - 1);
+}
+
+/** 四种状态。之间都能来回改：清单没有权威，重开一条只是模型改了主意。 */
+const TODO_STATES: readonly TodoState[] = ["pending", "in-progress", "done", "abandoned"];
 
 export interface TodoList {
   readonly items: readonly TodoItem[];
@@ -58,8 +68,11 @@ export interface TodoList {
    * 条目可以带模型自己给的 `id`：新清单里同一个 `id` 就是同一条，**保留它原来的状态**（文字可以改），
    * 按编号改状态不会因为重排而失效；不带 `id` 就由引擎铸，铸的编号避开这一批和旧清单里已有的。
    */
-  replace(entries: readonly { readonly text: string; readonly nodeRef?: string; readonly id?: string }[]): void;
-  /** 改一条的状态。非法转换直接拒。 */
+  replace(entries: readonly { readonly text: string; readonly nodeRef?: string; readonly id?: string }[]): TodoTrim;
+  /**
+   * 改一条的状态。四种状态之间都能来回改（做完的、放弃的可以重开），可以同时有几条在进行中。
+   * 没有这一条才拒。
+   */
   setState(id: string, state: TodoState): void;
   /** Run 结束。**未完成的不改写成完成。** */
   finish(): void;
@@ -71,7 +84,10 @@ export function createTodoList(input: {
   readonly emit: (event: TodoEvent) => void;
   /** 造 id。由调用方给，域代码不自己摸随机源。 */
   readonly newId: () => string;
+  /** 不给用 {@link DEFAULT_TODO_LIMITS}。 */
+  readonly limits?: TodoLimits;
 }): TodoList {
+  const limits = input.limits ?? DEFAULT_TODO_LIMITS;
   let items: readonly TodoItem[] = Object.freeze([]);
   let closed = false;
 
@@ -96,34 +112,28 @@ export function createTodoList(input: {
       return closed;
     },
 
-    replace(entries): void {
+    replace(entries): TodoTrim {
       assertOpen();
-      if (entries.length > MAX_TODO_ITEMS) {
-        throw createPrologueError(
-          "AGENT_CONTROL_INVALID",
-          `A todo list holds at most ${MAX_TODO_ITEMS} items; that one had ${entries.length}.`,
-        );
-      }
       for (const entry of entries) {
         if (typeof entry.text !== "string" || entry.text.trim() === "") {
           throw createPrologueError("AGENT_CONTROL_INVALID", "A todo item needs something to say.");
         }
-        if (entry.text.length > MAX_TODO_CHARS) {
-          throw createPrologueError(
-            "AGENT_CONTROL_INVALID",
-            `A todo item is at most ${MAX_TODO_CHARS} characters.`,
-          );
+        if (entry.id !== undefined && (typeof entry.id !== "string" || entry.id.trim() === "")) {
+          throw createPrologueError("AGENT_CONTROL_INVALID", "A todo id, when given, is non-empty text.");
         }
       }
+      // 多出来的条数丢掉，太长的截短：都在回执里说清。
+      const kept = entries.slice(0, limits.maxItems);
+      const droppedItems = entries.length - kept.length;
+      let shortenedItems = 0;
+      const trimmed = kept.map((entry) => {
+        if (entry.text.length <= limits.maxChars) return entry;
+        shortenedItems += 1;
+        return { ...entry, text: cutAt(entry.text, limits.maxChars) };
+      });
       const given = new Set<string>();
-      for (const entry of entries) {
+      for (const entry of trimmed) {
         if (entry.id === undefined) continue;
-        if (typeof entry.id !== "string" || !TODO_ID.test(entry.id)) {
-          throw createPrologueError(
-            "AGENT_CONTROL_INVALID",
-            "A todo id is 1-40 characters of letters, digits, '.', '_' or '-'.",
-          );
-        }
         if (given.has(entry.id)) {
           throw createPrologueError("AGENT_CONTROL_INVALID", `The todo id "${entry.id}" appears twice in one list.`);
         }
@@ -139,7 +149,7 @@ export function createTodoList(input: {
         return id;
       };
       items = Object.freeze(
-        entries.map((entry) => {
+        trimmed.map((entry) => {
           const id = entry.id ?? mint();
           // 同一个编号是同一条：状态跟着走（做完的不会因为重排倒回去）。
           const state = before.get(id)?.state ?? "pending";
@@ -152,6 +162,7 @@ export function createTodoList(input: {
         }),
       );
       changed();
+      return { droppedItems, shortenedItems };
     },
 
     setState(id, state): void {
@@ -164,26 +175,8 @@ export function createTodoList(input: {
       if (held.state === state) {
         return;
       }
-      if (!(NEXT[held.state] ?? []).includes(state)) {
-        throw createPrologueError(
-          "AGENT_CONTROL_INVALID",
-          `A todo item cannot go from ${held.state} to ${state}.`,
-        );
-      }
-      /*
-       * **同时只允许一条进行中。**
-       *
-       * 挡的是「模型声称在并行推进三件事」而实际上什么都没干——一份
-       * 三条都亮着的清单，看的人分不出它是真的在并行还是忘了改状态。
-       */
-      if (state === "in-progress") {
-        const busy = items.find((one) => one.state === "in-progress" && one.id !== id);
-        if (busy !== undefined) {
-          throw createPrologueError(
-            "AGENT_CONTROL_INVALID",
-            `"${busy.text}" is already in progress; finish or drop it before starting another.`,
-          );
-        }
+      if (!TODO_STATES.includes(state)) {
+        throw createPrologueError("AGENT_CONTROL_INVALID", `"${String(state)}" is not a todo state; use pending, in-progress, done or abandoned.`);
       }
       items = Object.freeze(
         items.map((one, index) => (index === at ? Object.freeze({ ...one, state }) : one)),

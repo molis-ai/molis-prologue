@@ -29,7 +29,7 @@ import {
 import { migrateCollection, type MigrateReceipt } from "../../app-data/core/index.js";
 import { type IntakeBatch, type CollectReceipt, beginIntake } from "../../resource/core/index.js";
 import type { WorkspaceMutator } from "../../workspace/core/index.js";
-import type { FrozenStart } from "../../agent/core/index.js";
+import { agentStartKey, type FrozenStart } from "../../agent/core/index.js";
 import type { ToolInvoker } from "../../tool/core/index.js";
 import { loadPolicySnapshot, type PolicySnapshot } from "../../effect-policy/core/index.js";
 
@@ -312,9 +312,10 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
     },
 
     async findAgentStart(key: string): Promise<FrozenStart | undefined> {
+      // 和开跑时同一条规整：给开跑时那一串就找得回来。
       return findIdempotent<FrozenStart>(store, {
         command: "agent-start",
-        key,
+        key: agentStartKey(key),
       });
     },
     async idempotent<T>(
@@ -333,13 +334,14 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
     async inspectIdempotent<T>(input: { readonly command: string; readonly key: string }) {
       assertReady(cells);
       assertCapability(report, "storage", "Idempotency keys");
-      return inspectIdempotent<T>(store, input);
+      return inspectIdempotent<T>(store, agentStartKeyed(input));
     },
     async releaseIdempotent(input: { readonly command: string; readonly key: string }) {
       assertReady(cells);
       assertCapability(report, "storage", "Idempotency keys");
       // SDK 自己的命令账（agent-start）：卡住的可以放，已完成的解析不让 App 抹掉。
-      await releaseIdempotent(store, input, { keepCompleted: isSdkCommand(input.command) });
+      // `agent-start` 的键按开跑时同一条规整：App 给开跑时那一串原文就放得开。
+      await releaseIdempotent(store, agentStartKeyed(input), { keepCompleted: isSdkCommand(input.command) });
     },
     async readClock(): Promise<ClockReading> {
       assertReady(cells);
@@ -367,4 +369,9 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
     shutdown: () => runtimeShutdown(scope),
   };
   return runtime;
+}
+
+/** `agent-start` 账上的键是规整过的（`agentStartKey`）；App 拿开跑时那一串原文来查、来放，也按同一条规整。 */
+function agentStartKeyed<I extends { readonly command: string; readonly key: string }>(input: I): I {
+  return input.command === "agent-start" ? { ...input, key: agentStartKey(input.key) } : input;
 }

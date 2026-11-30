@@ -263,6 +263,7 @@ DEFAULT_REMINDER_LIMITS
 DEFAULT_RESOURCE_LIMITS
 DEFAULT_SOURCE_LIMITS
 DEFAULT_SUBAGENT_LIMITS
+DEFAULT_TODO_LIMITS
 DEFAULT_TOOL_LIMITS
 DEFAULT_UI_LIMITS
 DEFAULT_WAIT_LIMITS
@@ -516,7 +517,6 @@ MAX_SUBSCRIBER_BUFFER
 MAX_TAG_CHARS
 MAX_TAGS
 MAX_TITLE_CHARS
-MAX_TODO_ITEMS
 MAX_UNTRUSTED_CHARS
 MAX_USAGE_ENTRIES
 MAX_VERDICT_CHARS
@@ -1012,6 +1012,7 @@ SkillSelection
 SkillShape
 SkillSource
 SkippedRule
+SleepReceipt
 sliceLines
 SLOT_NAMES
 SlotDescriptor
@@ -1043,6 +1044,7 @@ StdioServerSpec
 SteerInput
 SteerReceipt
 SteerSource
+SteerWithdrawal
 StepOutcome
 StepRunner
 StorageGuard
@@ -1096,8 +1098,10 @@ TerminalRunState
 ThinkingBudget
 TodoEvent
 TodoItem
+TodoLimits
 TodoList
 TodoState
+TodoTrim
 TokenCount
 TokenCounter
 ToolAbort
@@ -1240,7 +1244,6 @@ MAX_EXPORT_ROWS
 MAX_HOOK_OUTPUT_CHARS
 MAX_HUNK_LINES
 MAX_HUNKS
-MAX_TODO_CHARS
 OBSERVE_ONLY_EVENTS
 OFFICIAL_RESEARCH_PACK
 permissionUnion
@@ -1459,15 +1462,13 @@ export interface AgentControl {
     takeYield(): readonly ExactRef<"subagent">[];
     pause(): void;
     resume(): void;
-    sleep(ms: number): Promise<{
-        readonly untilMs: number;
-    }>;
+    sleep(ms: number): Promise<SleepReceipt>;
     readonly sleepUntilMs: number | undefined;
     subscribe(listener: () => void): () => void;
     waitAtBoundary(): Promise<boolean>;
     shouldStop(): boolean;
     steer(input: SteerInput): Promise<SteerReceipt>;
-    withdrawSteer(steerId: string): Promise<void>;
+    withdrawSteer(steerId: string): Promise<SteerWithdrawal>;
     switchModel(target: ModelTarget, acceptance?: {
         readonly beforeAccept: () => void;
     }): Promise<void>;
@@ -1513,6 +1514,12 @@ export declare function createAgentControl(frozen: FrozenStart, hooks?: {
     }>;
 }): AgentControl;
 
+agent/core/control.d.ts :: SleepReceipt
+export interface SleepReceipt {
+    readonly untilMs: number;
+    readonly ms: number;
+}
+
 agent/core/control.d.ts :: SteerInput
 export interface SteerInput {
     readonly text: string;
@@ -1527,6 +1534,12 @@ agent/core/control.d.ts :: SteerReceipt
 export interface SteerReceipt {
     readonly steerId: string;
     readonly replayed: boolean;
+}
+
+agent/core/control.d.ts :: SteerWithdrawal
+export interface SteerWithdrawal {
+    readonly steerId: string;
+    readonly outcome: "withdrawn" | "already-applied" | "not-found";
 }
 
 agent/core/control.d.ts :: TakenSteer
@@ -1834,7 +1847,7 @@ export interface RepeatNoticeLimits {
 
 agent/core/start-input.d.ts :: AgentStartInput
 export interface AgentStartInput {
-    readonly idempotencyKey: string;
+    readonly idempotencyKey?: string;
     readonly mode?: string;
     readonly toolNames?: readonly string[];
     readonly grantedTools?: readonly string[];
@@ -1860,8 +1873,8 @@ export interface AgentStartInput {
         title: string;
     }>[];
     readonly mount?: {
-        readonly sources?: readonly string[];
-        readonly artifacts?: readonly string[];
+        readonly sources?: readonly string[] | "all";
+        readonly artifacts?: readonly string[] | "all";
         readonly textResources?: readonly ResourceBinding[];
     };
     readonly memory?: {
@@ -1896,7 +1909,7 @@ export declare function freezeStart(input: {
     readonly defaultMaxTurns: number;
     readonly diagnosticCommands?: readonly string[];
     readonly referenceQuestions?: boolean;
-    readonly defaultMode?: AgentMode;
+    readonly planFirst?: boolean;
     readonly defaultWallClockMs?: number;
     readonly availableToolNames: readonly string[];
     readonly available?: {
@@ -1904,6 +1917,7 @@ export declare function freezeStart(input: {
         readonly mcpConnections?: readonly string[];
         readonly guardrailNames?: readonly string[];
         readonly sources?: readonly string[];
+        readonly searchableSources?: readonly string[];
         readonly artifacts?: readonly string[];
     };
     readonly profile?: {
@@ -2103,6 +2117,7 @@ export interface SystemToolInput {
             readonly text: string;
             readonly truncated: boolean;
         }>;
+        readonly limits?: SurfaceToolLimits;
     };
     readonly generateImage?: (input: {
         readonly prompt?: string;
@@ -2212,6 +2227,7 @@ export interface SystemToolInput {
     }) => Promise<{
         readonly to: string;
         readonly dropped: readonly string[];
+        readonly unchanged?: true;
     }>;
     readonly runScript?: (input: {
         readonly script: CodeScript;
@@ -2294,6 +2310,7 @@ export interface SystemToolInput {
     };
     readonly sleep?: (ms: number) => Promise<{
         readonly untilMs: number;
+        readonly ms: number;
     }>;
     readonly collaboration?: () => RunBinding | undefined;
     readonly inputsRead?: {
@@ -2377,18 +2394,22 @@ agent/core/todo.d.ts :: createTodoList
 export declare function createTodoList(input: {
     readonly emit: (event: TodoEvent) => void;
     readonly newId: () => string;
+    readonly limits?: TodoLimits;
 }): TodoList;
 
-agent/core/todo.d.ts :: MAX_TODO_CHARS
-MAX_TODO_CHARS = 200
-
-agent/core/todo.d.ts :: MAX_TODO_ITEMS
-MAX_TODO_ITEMS = 20
+agent/core/todo.d.ts :: DEFAULT_TODO_LIMITS
+DEFAULT_TODO_LIMITS: TodoLimits
 
 agent/core/todo.d.ts :: TodoEvent
 export interface TodoEvent {
     readonly type: "todo-changed";
     readonly items: readonly TodoItem[];
+}
+
+agent/core/todo.d.ts :: TodoLimits
+export interface TodoLimits {
+    readonly maxItems: number;
+    readonly maxChars: number;
 }
 
 agent/core/todo.d.ts :: TodoList
@@ -2398,10 +2419,16 @@ export interface TodoList {
         readonly text: string;
         readonly nodeRef?: string;
         readonly id?: string;
-    }[]): void;
+    }[]): TodoTrim;
     setState(id: string, state: TodoState): void;
     finish(): void;
     readonly closed: boolean;
+}
+
+agent/core/todo.d.ts :: TodoTrim
+export interface TodoTrim {
+    readonly droppedItems: number;
+    readonly shortenedItems: number;
 }
 
 app-data/core/collection.d.ts :: AppDataCollection
@@ -2793,6 +2820,7 @@ export interface ModuleConfig {
         sleep?: Readonly<{
             maxMs?: number;
         }>;
+        todo?: Partial<TodoLimits>;
     }>;
     readonly context?: Readonly<{
         instructionNames?: readonly string[];
@@ -2812,6 +2840,7 @@ export interface ModuleConfig {
         inputWaitTtlMs?: number;
         askUserQuestionTypes?: readonly PendingQuestionType[];
         askUserReferenceKinds?: readonly AskUserReferenceKind[];
+        surface?: Partial<SurfaceToolLimits>;
     }>;
     readonly skill?: Readonly<{
         autoSelect?: boolean;
@@ -2877,6 +2906,7 @@ export interface ResolvedConfig {
         sleep: Readonly<{
             maxMs: number;
         }>;
+        todo: TodoLimits;
     }>;
     readonly context: Readonly<{
         instructionNames: readonly string[];
@@ -2896,6 +2926,7 @@ export interface ResolvedConfig {
         askUserQuestionTypes: readonly PendingQuestionType[] | undefined;
         askUserReferenceKinds: readonly AskUserReferenceKind[] | undefined;
         deferToolSchemasBeyond: number | undefined;
+        surface: SurfaceToolLimits;
     }>;
     readonly skill: Readonly<{
         maxSummaryChars: number;
@@ -3020,7 +3051,7 @@ export interface Runtime {
     readonly models: ModelCatalog;
     probeModel(input: {
         readonly ref: ExactRef<"model">;
-        readonly credentialRef: ExactRef<"credential">;
+        readonly credentialRef?: ExactRef<"credential">;
     }): Promise<{
         readonly ref: ExactRef<"model">;
         readonly reachable: boolean;
@@ -6183,7 +6214,7 @@ export interface ClockReading {
 }
 
 kernel/core/error-codes.d.ts :: PrologueErrorCode
-export type PrologueErrorCode = "RUNTIME_OPTIONS_INVALID" | "RUNTIME_NOT_READY" | "RUNTIME_IDEMPOTENCY_CONFLICT" | "RUNTIME_MODULE_UNAVAILABLE" | "HOST_TRANSPORT_UNAVAILABLE" | "HOST_RESPONSE_INVALID" | "HOST_PROTOCOL_MISMATCH" | "HOST_CAPABILITY_MISSING" | "CREDENTIAL_WRITE_FAILED" | "CREDENTIAL_USE_TOKEN_SPENT" | "CREDENTIAL_USE_TOKEN_EXPIRED" | "MODEL_PROTOCOL_UNSUPPORTED" | "MODEL_PARAM_UNSUPPORTED" | "MODEL_REQUEST_INVALID" | "MODEL_RESPONSE_INVALID" | "MODEL_TOOL_NOT_DECLARED" | "MODEL_PURPOSE_AMBIGUOUS" | "MODEL_NOT_FOUND" | "MODEL_REFUSED" | "MODEL_OUTPUT_TRUNCATED" | "MODEL_STRUCTURED_INVALID" | "MODEL_STRUCTURED_UNSUPPORTED" | "MODEL_HTTP_ERROR" | "MODEL_NETWORK_FAILED" | "NETWORK_TARGET_DENIED" | "NETWORK_CHANNEL_DENIED" | "NETWORK_CREDENTIAL_ORIGIN_MISMATCH" | "STORAGE_KEY_INVALID" | "STORAGE_CONFLICT" | "STORAGE_ENCRYPTION_UNAVAILABLE" | "STORAGE_QUOTA_EXCEEDED" | "STORAGE_RECONCILE_REQUIRED" | "LEASE_HELD" | "LEASE_LOST" | "LEASE_WAIT_TIMEOUT" | "STORAGE_UNAVAILABLE" | "REGISTRY_VERSION_RETIRED" | "REGISTRY_SHAPE_AHEAD" | "STORAGE_NOT_FOUND" | "RUN_NOT_RUNNING" | "AGENT_BUDGET_EXCEEDED" | "GUARDRAIL_FAILED" | "AGENT_CONTROL_INVALID" | "AGENT_STEER_NOT_FOUND" | "AGENT_STEER_ALREADY_APPLIED" | "AGENT_INPUT_NOT_READ" | "AGENT_TOOL_NOT_ALLOWED" | "AGENT_START_WIDENS_ACCESS" | "AGENT_START_INVALID" | "AGENT_MODE_UNAVAILABLE" | "AGENT_MODE_UNKNOWN" | "SESSION_NOT_ACTIVE" | "SESSION_METADATA_INVALID" | "SESSION_ENTRY_INVALID" | "SESSION_INPUT_INVALID" | "SESSION_INPUT_NOT_QUEUED" | "SESSION_INPUT_QUEUE_FULL" | "QUEUE_KIND_RESERVED" | "SESSION_OBJECTIVE_INVALID" | "SESSION_OBJECTIVE_STALLED" | "SESSION_REWIND_TARGET_INVALID" | "SESSION_SEARCH_QUERY_INVALID" | "SESSION_PURGE_PREVIEW_STALE" | "SESSION_LEDGER_COMMIT_FAILED" | "SESSION_HISTORY_UNAVAILABLE" | "SESSION_RUN_PARKED" | "SESSION_RECOVERY_BUSY" | "SESSION_RUN_ACTIVE" | "RUN_INTERRUPTED" | "RUN_NOT_REPLAYABLE" | "RESOURCE_DECLARATION_INVALID" | "EFFECT_RECONCILE_REQUIRED" | "EFFECT_PAUSED_FOR_RECONCILE" | "EFFECT_ALREADY_DISPATCHED" | "EFFECT_NOT_AUTHORIZED" | "EFFECT_ORIGIN_INVALID" | "PENDING_EXPIRED" | "PENDING_ALREADY_SETTLED" | "PENDING_KIND_MISMATCH" | "POLICY_SNAPSHOT_NOT_FOUND" | "POLICY_DENIED" | "POLICY_RULE_INVALID" | "RESOURCE_PARSER_UNAVAILABLE" | "RESOURCE_PARSE_FAILED" | "RESOURCE_LIMIT_EXCEEDED" | "RESOURCE_NOT_PUBLISHED" | "RESOURCE_INTAKE_DENIED" | "RESOURCE_BATCH_FAILED" | "RESOURCE_HOST_BACKED" | "RESOURCE_LINEAGE_MISMATCH" | "RESOURCE_LINEAGE_BROKEN" | "RESOURCE_EXPIRED" | "FUNCTION_CONTRACT_NOT_FOUND" | "FUNCTION_CONTRACT_NOT_ATTACHED" | "FUNCTION_CONTRACT_CONFLICT" | "FUNCTION_INPUT_INVALID" | "FUNCTION_OUTPUT_INVALID" | "FUNCTION_IDEMPOTENCY_CONFLICT" | "FUNCTION_RUN_FAILED" | "FUNCTION_RUN_NOT_REPLAYABLE" | "OBSERVABILITY_CURSOR_INVALID" | "APPDATA_COLLECTION_NOT_FOUND" | "APPDATA_COLLECTION_CONFLICT" | "APPDATA_HEADER_UNSAFE" | "APPDATA_ROW_UNREADABLE" | "APPDATA_SHAPE_UNKNOWN" | "APPDATA_IMPORT_UNSUPPORTED" | "APPDATA_MIGRATION_INVALID" | "SESSION_FORK_INVALID" | "SESSION_EXPORT_INVALID" | "CONTEXT_COMPACTION_INVALID" | "MODEL_PROMPT_CACHE_UNAVAILABLE" | "MODEL_BUDGET_EXCEEDED" | "FIXTURE_NOT_USABLE" | "HOOK_REGISTRATION_CONFLICT" | "HOOK_TIMED_OUT" | "HOOK_DEFERRED" | "SKILL_NOT_FOUND" | "SKILL_BODY_MISSING" | "SKILL_MANIFEST_INVALID" | "SKILL_RESOURCE_PATH_INVALID" | "SKILL_RESOURCE_NOT_FOUND" | "SKILL_PARAMETERS_INVALID" | "SKILL_FINGERPRINT_CHANGED" | "SKILL_CREDENTIAL_MISSING" | "SKILL_SOURCE_INVALID" | "SKILL_ALREADY_INSTALLED" | "SKILL_PACKAGE_TOO_LARGE" | "SKILL_FETCH_FAILED" | "RECIPE_INVALID" | "RECIPE_TOOL_NOT_ALLOWED" | "RECIPE_NO_EXPANSION" | "HOOK_TRANSPORT_FAILED" | "HOOK_VERDICT_UNREADABLE" | "HOOK_DESTINATION_UNKNOWN" | "MCP_CALL_FAILED" | "MCP_NOT_CONNECTED" | "MCP_PROTOCOL_UNSUPPORTED" | "MCP_NOT_REATTACHED" | "MCP_CAPABILITY_UNSUPPORTED" | "MCP_RESOURCE_TOO_LARGE" | "MCP_PROMPT_ARGUMENTS_INVALID" | "MCP_ELICIT_INVALID" | "MCP_ELICIT_UNSUPPORTED" | "MCP_AUTH_REDIRECT_DENIED" | "MCP_AUTH_STATE_MISMATCH" | "MCP_AUTH_FAILED" | "CODE_MODE_INVALID" | "CODE_MODE_TOOL_NOT_ALLOWED" | "CODE_MODE_RESULT_TOO_LARGE" | "SUBAGENT_NOT_FOUND" | "SUBAGENT_NOT_RUNNING" | "SUBAGENT_STILL_RUNNING" | "SUBAGENT_LIMIT_EXCEEDED" | "SUBAGENT_ESCALATION" | "SUBAGENT_ROOT_OCCUPIED" | "GOAL_NOT_FOUND" | "GOAL_INVALID" | "PLAN_INVALID" | "PLAN_NOT_CONFIRMED" | "HANDOFF_TARGET_UNAVAILABLE" | "HANDOFF_FILTER_INVALID" | "CARD_NOT_FOUND" | "NOTIFY_SINK_UNTYPED" | "GOAL_NOT_EXECUTABLE" | "TASKBOARD_NOT_FOUND" | "TASKBOARD_PROPOSAL_INVALID" | "TASKBOARD_STALE_GENERATION" | "TASKBOARD_CONTINUATION_CONFLICT" | "TASKBOARD_NOT_BOUND" | "TASKBOARD_DISPATCH_REFUSED" | "TASKBOARD_CONFLICT" | "TASKBOARD_TERMINAL" | "TASKBOARD_NOT_ASSIGNED" | "DELIVERY_NOT_FOUND" | "DELIVERY_SCOPE_REFUSED" | "DELIVERY_RECIPIENT_INVALID" | "DELIVERY_CONFLICT" | "DELIVERY_LIMIT_EXCEEDED" | "CHARACTER_NOT_FOUND" | "MEMORY_NOT_FOUND" | "MEMORY_SCOPE_CHANGED" | "MEMORY_META_INVALID" | "MEMORY_EXPORT_TOO_LARGE" | "MEMORY_PACKAGE_UNREADABLE" | "MEMORY_SCOPE_DENIED" | "MEMORY_NOT_ACCEPTED" | "MEMORY_CANDIDATE_EXPIRED" | "MEMORY_PROMOTION_HELD" | "MEMORY_REVISION_PRUNED" | "ARTIFACT_TYPE_UNKNOWN" | "ARTIFACT_NOT_FOUND" | "ARTIFACT_PREVIEW_STALE" | "ARTIFACT_NOT_REVERTIBLE" | "SOURCE_NOT_FOUND" | "SOURCE_INGEST_DENIED" | "SOURCE_INDEX_NOT_READY" | "SOURCE_REVISION_REVOKED" | "SOURCE_CURSOR_STALE" | "SOURCE_LIMIT_EXCEEDED" | "SOURCE_EXTRACT_FAILED" | "SOURCE_EXTRACT_EMPTY" | "SOURCE_SEARCH_UNSUPPORTED" | "SOURCE_SEARCH_INVALID" | "SOURCE_SEARCH_FAILED" | "DATA_SOURCE_NOT_FOUND" | "DATA_SOURCE_CAPABILITY_MISSING" | "DATA_SOURCE_INSPECT_FAILED" | "DATA_SOURCE_SCHEMA_DRIFTED" | "DATA_SOURCE_STATEMENT_INVALID" | "DATA_SOURCE_CURSOR_INVALID" | "DATA_SOURCE_MUTATE_FAILED" | "UI_TARGET_UNAVAILABLE" | "UI_OBSERVATION_STALE" | "UI_OBSERVATION_DENIED" | "UI_ACTION_INVALID" | "UI_SCOPE_INVALID" | "UI_ACTION_DENIED" | "UI_SURFACE_REFUSED" | "PLUGIN_MANIFEST_INVALID" | "PLUGIN_INSTALL_FAILED" | "SCENARIO_PACK_INVALID" | "CANCELLED" | "ROOT_PATH_DENIED" | "ROOT_PATH_PROTECTED" | "ROOT_COPY_INVALID" | "ROOT_NOT_FOUND" | "WORKSPACE_IS_DIRECTORY" | "WORKSPACE_TOO_LARGE" | "WORKSPACE_NOT_TRUSTED" | "WORKSPACE_NOT_OBSERVED" | "WORKSPACE_NOT_TEXT" | "WORKSPACE_PATH_HIDDEN" | "WORKSPACE_WATCH_UNAVAILABLE" | "WORKSPACE_READ_FAILED" | "WORKSPACE_SECRET_DETECTED" | "CHECKPOINT_STALE" | "CHECKPOINT_NOT_FOUND" | "COMMAND_FAILED" | "COMMAND_DENIED" | "PATCH_APPLY_FAILED" | "PATCH_BASE_CHANGED" | "TOOL_UNKNOWN" | "CONTEXT_PROJECT_UNTRUSTED" | "CONTEXT_BUDGET_EXCEEDED" | "CONTEXT_IGNORE_INVALID" | "CONTEXT_SOURCE_MISSING" | "TOOL_OBSERVATION_LATE" | "TOOL_PARALLEL_LIMIT" | "BACKGROUND_LIMIT" | "WAIT_CYCLE" | "WAIT_ALREADY_ARMED" | "WAIT_CONDITION_INVALID" | "WAIT_CHECKER_UNKNOWN" | "TOOL_ARGUMENTS_INVALID" | "TOOL_TIMEOUT" | "TOOL_UNAVAILABLE" | "TOOL_REGISTRATION_INVALID" | "TOOL_FAILED";
+export type PrologueErrorCode = "RUNTIME_OPTIONS_INVALID" | "RUNTIME_NOT_READY" | "RUNTIME_IDEMPOTENCY_CONFLICT" | "RUNTIME_MODULE_UNAVAILABLE" | "HOST_TRANSPORT_UNAVAILABLE" | "HOST_RESPONSE_INVALID" | "HOST_PROTOCOL_MISMATCH" | "HOST_CAPABILITY_MISSING" | "CREDENTIAL_WRITE_FAILED" | "CREDENTIAL_USE_TOKEN_SPENT" | "CREDENTIAL_USE_TOKEN_EXPIRED" | "MODEL_PROTOCOL_UNSUPPORTED" | "MODEL_PARAM_UNSUPPORTED" | "MODEL_REQUEST_INVALID" | "MODEL_RESPONSE_INVALID" | "MODEL_PURPOSE_AMBIGUOUS" | "MODEL_NOT_FOUND" | "MODEL_REFUSED" | "MODEL_OUTPUT_TRUNCATED" | "MODEL_STRUCTURED_INVALID" | "MODEL_STRUCTURED_UNSUPPORTED" | "MODEL_HTTP_ERROR" | "MODEL_NETWORK_FAILED" | "NETWORK_TARGET_DENIED" | "NETWORK_CHANNEL_DENIED" | "NETWORK_RESOLVE_FAILED" | "NETWORK_CREDENTIAL_ORIGIN_MISMATCH" | "STORAGE_KEY_INVALID" | "STORAGE_CONFLICT" | "STORAGE_ENCRYPTION_UNAVAILABLE" | "STORAGE_QUOTA_EXCEEDED" | "STORAGE_RECONCILE_REQUIRED" | "LEASE_HELD" | "LEASE_LOST" | "LEASE_WAIT_TIMEOUT" | "STORAGE_UNAVAILABLE" | "REGISTRY_VERSION_RETIRED" | "REGISTRY_SHAPE_AHEAD" | "STORAGE_NOT_FOUND" | "RUN_NOT_RUNNING" | "AGENT_BUDGET_EXCEEDED" | "GUARDRAIL_FAILED" | "GUARDRAIL_NOT_FOUND" | "AGENT_CONTROL_INVALID" | "AGENT_INPUT_NOT_READ" | "AGENT_TOOL_NOT_ALLOWED" | "AGENT_START_WIDENS_ACCESS" | "AGENT_START_INVALID" | "AGENT_MODE_UNAVAILABLE" | "AGENT_MODE_UNKNOWN" | "SESSION_NOT_ACTIVE" | "SESSION_METADATA_INVALID" | "SESSION_ENTRY_INVALID" | "SESSION_INPUT_INVALID" | "SESSION_INPUT_NOT_QUEUED" | "SESSION_INPUT_QUEUE_FULL" | "QUEUE_KIND_RESERVED" | "SESSION_OBJECTIVE_INVALID" | "SESSION_OBJECTIVE_STALLED" | "SESSION_REWIND_TARGET_INVALID" | "SESSION_SEARCH_QUERY_INVALID" | "SESSION_PURGE_PREVIEW_STALE" | "SESSION_LEDGER_COMMIT_FAILED" | "SESSION_HISTORY_UNAVAILABLE" | "SESSION_RUN_PARKED" | "SESSION_RECOVERY_BUSY" | "SESSION_RUN_ACTIVE" | "RUN_INTERRUPTED" | "RUN_NOT_REPLAYABLE" | "RESOURCE_DECLARATION_INVALID" | "EFFECT_RECONCILE_REQUIRED" | "EFFECT_PAUSED_FOR_RECONCILE" | "EFFECT_ALREADY_DISPATCHED" | "EFFECT_NOT_AUTHORIZED" | "EFFECT_ORIGIN_INVALID" | "PENDING_EXPIRED" | "PENDING_ALREADY_SETTLED" | "PENDING_KIND_MISMATCH" | "POLICY_SNAPSHOT_NOT_FOUND" | "POLICY_DENIED" | "POLICY_RULE_INVALID" | "RESOURCE_PARSER_UNAVAILABLE" | "RESOURCE_PARSE_FAILED" | "RESOURCE_LIMIT_EXCEEDED" | "RESOURCE_NOT_PUBLISHED" | "RESOURCE_INTAKE_DENIED" | "RESOURCE_BATCH_FAILED" | "RESOURCE_HOST_BACKED" | "RESOURCE_LINEAGE_MISMATCH" | "RESOURCE_LINEAGE_BROKEN" | "RESOURCE_EXPIRED" | "FUNCTION_CONTRACT_NOT_FOUND" | "FUNCTION_CONTRACT_NOT_ATTACHED" | "FUNCTION_CONTRACT_CONFLICT" | "FUNCTION_INPUT_INVALID" | "FUNCTION_OUTPUT_INVALID" | "FUNCTION_IDEMPOTENCY_CONFLICT" | "FUNCTION_RUN_FAILED" | "FUNCTION_RUN_NOT_REPLAYABLE" | "OBSERVABILITY_CURSOR_INVALID" | "APPDATA_COLLECTION_NOT_FOUND" | "APPDATA_COLLECTION_CONFLICT" | "APPDATA_HEADER_UNSAFE" | "APPDATA_ROW_UNREADABLE" | "APPDATA_SHAPE_UNKNOWN" | "APPDATA_IMPORT_UNSUPPORTED" | "APPDATA_MIGRATION_INVALID" | "SESSION_FORK_INVALID" | "SESSION_EXPORT_INVALID" | "CONTEXT_COMPACTION_INVALID" | "MODEL_PROMPT_CACHE_UNAVAILABLE" | "MODEL_BUDGET_EXCEEDED" | "FIXTURE_NOT_USABLE" | "HOOK_REGISTRATION_CONFLICT" | "HOOK_TIMED_OUT" | "HOOK_DEFERRED" | "SKILL_NOT_FOUND" | "SKILL_BODY_MISSING" | "SKILL_MANIFEST_INVALID" | "SKILL_RESOURCE_PATH_INVALID" | "SKILL_RESOURCE_NOT_FOUND" | "SKILL_PARAMETERS_INVALID" | "SKILL_FINGERPRINT_CHANGED" | "SKILL_CREDENTIAL_MISSING" | "SKILL_SOURCE_INVALID" | "SKILL_ALREADY_INSTALLED" | "SKILL_PACKAGE_TOO_LARGE" | "SKILL_FETCH_FAILED" | "RECIPE_INVALID" | "RECIPE_TOOL_NOT_ALLOWED" | "RECIPE_NO_EXPANSION" | "HOOK_TRANSPORT_FAILED" | "HOOK_VERDICT_UNREADABLE" | "HOOK_DESTINATION_UNKNOWN" | "MCP_CALL_FAILED" | "MCP_NOT_CONNECTED" | "MCP_PROTOCOL_UNSUPPORTED" | "MCP_NOT_REATTACHED" | "MCP_CAPABILITY_UNSUPPORTED" | "MCP_RESOURCE_TOO_LARGE" | "MCP_PROMPT_ARGUMENTS_INVALID" | "MCP_ELICIT_INVALID" | "MCP_ELICIT_UNSUPPORTED" | "MCP_AUTH_REDIRECT_DENIED" | "MCP_AUTH_STATE_MISMATCH" | "MCP_AUTH_FAILED" | "CODE_MODE_INVALID" | "CODE_MODE_TOOL_NOT_ALLOWED" | "CODE_MODE_RESULT_TOO_LARGE" | "SUBAGENT_NOT_FOUND" | "SUBAGENT_NOT_RUNNING" | "SUBAGENT_STILL_RUNNING" | "SUBAGENT_LIMIT_EXCEEDED" | "SUBAGENT_ESCALATION" | "SUBAGENT_ROOT_OCCUPIED" | "GOAL_NOT_FOUND" | "GOAL_INVALID" | "PLAN_INVALID" | "PLAN_NOT_CONFIRMED" | "HANDOFF_TARGET_UNAVAILABLE" | "HANDOFF_FILTER_INVALID" | "CARD_NOT_FOUND" | "NOTIFY_SINK_UNTYPED" | "GOAL_NOT_EXECUTABLE" | "TASKBOARD_NOT_FOUND" | "TASKBOARD_PROPOSAL_INVALID" | "TASKBOARD_STALE_GENERATION" | "TASKBOARD_CONTINUATION_CONFLICT" | "TASKBOARD_NOT_BOUND" | "TASKBOARD_DISPATCH_REFUSED" | "TASKBOARD_CONFLICT" | "TASKBOARD_TERMINAL" | "TASKBOARD_NOT_ASSIGNED" | "DELIVERY_NOT_FOUND" | "DELIVERY_SCOPE_REFUSED" | "DELIVERY_RECIPIENT_INVALID" | "DELIVERY_CONFLICT" | "DELIVERY_LIMIT_EXCEEDED" | "CHARACTER_NOT_FOUND" | "MEMORY_NOT_FOUND" | "MEMORY_SCOPE_CHANGED" | "MEMORY_META_INVALID" | "MEMORY_EXPORT_TOO_LARGE" | "MEMORY_PACKAGE_UNREADABLE" | "MEMORY_SCOPE_DENIED" | "MEMORY_NOT_ACCEPTED" | "MEMORY_CANDIDATE_EXPIRED" | "MEMORY_PROMOTION_HELD" | "MEMORY_REVISION_PRUNED" | "ARTIFACT_TYPE_UNKNOWN" | "ARTIFACT_NOT_FOUND" | "ARTIFACT_PREVIEW_STALE" | "ARTIFACT_NOT_REVERTIBLE" | "SOURCE_NOT_FOUND" | "SOURCE_INGEST_DENIED" | "SOURCE_INDEX_NOT_READY" | "SOURCE_REVISION_REVOKED" | "SOURCE_CURSOR_STALE" | "SOURCE_LIMIT_EXCEEDED" | "SOURCE_EXTRACT_FAILED" | "SOURCE_EXTRACT_EMPTY" | "SOURCE_SEARCH_UNSUPPORTED" | "SOURCE_SEARCH_INVALID" | "SOURCE_SEARCH_FAILED" | "DATA_SOURCE_NOT_FOUND" | "DATA_SOURCE_CAPABILITY_MISSING" | "DATA_SOURCE_INSPECT_FAILED" | "DATA_SOURCE_SCHEMA_DRIFTED" | "DATA_SOURCE_STATEMENT_INVALID" | "DATA_SOURCE_CURSOR_INVALID" | "DATA_SOURCE_MUTATE_FAILED" | "UI_TARGET_UNAVAILABLE" | "UI_OBSERVATION_STALE" | "UI_OBSERVATION_DENIED" | "UI_ACTION_INVALID" | "UI_SCOPE_INVALID" | "UI_ACTION_DENIED" | "UI_SURFACE_REFUSED" | "PLUGIN_MANIFEST_INVALID" | "PLUGIN_INSTALL_FAILED" | "SCENARIO_PACK_INVALID" | "CANCELLED" | "ROOT_PATH_DENIED" | "ROOT_PATH_PROTECTED" | "ROOT_COPY_INVALID" | "ROOT_NOT_FOUND" | "WORKSPACE_IS_DIRECTORY" | "WORKSPACE_TOO_LARGE" | "WORKSPACE_NOT_TRUSTED" | "WORKSPACE_NOT_OBSERVED" | "WORKSPACE_NOT_TEXT" | "WORKSPACE_PATH_HIDDEN" | "WORKSPACE_WATCH_UNAVAILABLE" | "WORKSPACE_READ_FAILED" | "WORKSPACE_SECRET_DETECTED" | "CHECKPOINT_STALE" | "CHECKPOINT_NOT_FOUND" | "COMMAND_FAILED" | "COMMAND_DENIED" | "PATCH_APPLY_FAILED" | "PATCH_BASE_CHANGED" | "TOOL_UNKNOWN" | "CONTEXT_PROJECT_UNTRUSTED" | "CONTEXT_BUDGET_EXCEEDED" | "CONTEXT_IGNORE_INVALID" | "CONTEXT_SOURCE_MISSING" | "TOOL_OBSERVATION_LATE" | "TOOL_PARALLEL_LIMIT" | "BACKGROUND_LIMIT" | "WAIT_CYCLE" | "WAIT_ALREADY_ARMED" | "WAIT_CONDITION_INVALID" | "WAIT_CHECKER_UNKNOWN" | "TOOL_ARGUMENTS_INVALID" | "TOOL_TIMEOUT" | "TOOL_UNAVAILABLE" | "TOOL_REGISTRATION_INVALID" | "TOOL_FAILED";
 
 kernel/core/error.d.ts :: createPrologueError
 export declare function createPrologueError(code: PrologueErrorCode, safeMessage: string, detail?: {
@@ -9136,7 +9167,7 @@ export type ModelEvent = Readonly<{
     untilMs?: number;
 }> | Readonly<{
     type: "model-response-repair";
-    reason: "tool-not-declared" | "output-truncated" | "stop-held";
+    reason: "output-truncated" | "stop-held";
 }> | Readonly<{
     type: "tools-found";
     names: readonly string[];
@@ -9232,7 +9263,7 @@ export interface StartRunInput {
     readonly protocol: ModelProtocol;
     readonly endpoint: string;
     readonly model: string;
-    readonly credentialRef: ExactRef<"credential">;
+    readonly credentialRef?: ExactRef<"credential">;
     readonly messages: readonly ModelMessage[];
     readonly rootRef?: ExactRef<"authorized-root">;
     readonly fallback?: readonly ModelTarget[];
@@ -9448,7 +9479,7 @@ export interface AuditExporter {
 }
 
 observability/core/audit.d.ts :: AuditKind
-export type AuditKind = "run-started" | "model-dispatched" | "prompt" | "text" | "tool-activity" | "model-activity" | "waiting" | "control" | "subagent" | "context" | "inbound-flagged" | "run-completed" | "run-failed" | "run-cancelled" | "run-tripped" | "ledger-write-failed" | "notify-failed" | "pending-store-failed" | "subagent-writeback-failed" | "collaboration-attempt-failed" | "continuation-failed" | "memory-promotion-failed" | "run-park-failed" | "run-park-delivery-failed" | "pack-restore-failed" | "hook-detached-failed" | "effect-reconciled" | "stored-row-skipped" | "exporter-failed" | "tool-names-ignored" | "tool-timeout-clamped" | "permission-check-failed" | "permission-record-failed" | "permission-revoke-failed" | "unknown";
+export type AuditKind = "run-started" | "model-dispatched" | "prompt" | "text" | "tool-activity" | "model-activity" | "waiting" | "control" | "subagent" | "context" | "inbound-flagged" | "run-completed" | "run-failed" | "run-cancelled" | "run-tripped" | "ledger-write-failed" | "notify-failed" | "pending-store-failed" | "subagent-writeback-failed" | "collaboration-attempt-failed" | "continuation-failed" | "memory-promotion-failed" | "run-park-failed" | "run-park-delivery-failed" | "pack-restore-failed" | "hook-detached-failed" | "effect-reconciled" | "stored-row-skipped" | "exporter-failed" | "tool-names-ignored" | "tool-timeout-clamped" | "mount-sources-dropped" | "permission-check-failed" | "permission-record-failed" | "permission-revoke-failed" | "unknown";
 
 observability/core/audit.d.ts :: AuditSink
 export interface AuditSink {
@@ -13830,6 +13861,7 @@ export interface MemoryHostOptions {
     readonly detached?: boolean;
     readonly startWallTimeMs?: number;
     readonly network?: NetworkAllowance;
+    readonly allowedPrivateHosts?: readonly string[];
     readonly commands?: Readonly<Record<string, Partial<CommandReceipt>>>;
 }
 
@@ -13967,6 +13999,12 @@ export interface FrozenToolCatalog {
     unavailable(name: string): string | undefined;
     readonly limits: ToolCatalogLimits;
     readonly fingerprint: string;
+}
+
+tool/core/catalog.d.ts :: SurfaceToolLimits
+export interface SurfaceToolLimits {
+    readonly maxTextChars: number;
+    readonly maxPathChars: number;
 }
 
 tool/core/catalog.d.ts :: ToolCatalog

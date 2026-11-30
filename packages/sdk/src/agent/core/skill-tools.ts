@@ -24,11 +24,14 @@ export function skillFinder(input: {
     const limit = Math.min(32, Math.max(1, Math.trunc(request.limit ?? 8)));
     const query = request.query?.trim().toLowerCase();
     const words = query === undefined ? [] : query.split(/\s+/).filter((word) => word.length > 0);
-    const found: SkillFound[] = [];
+    // 命中几个词就排多前；一个都没命中的不列。同分保持目录顺序。
+    const found: (SkillFound & { readonly score: number })[] = [];
     for (const entry of onList) {
-      const reason = listingReason(entry, words, request.query);
-      if (reason === undefined) continue;
+      const listed = listingReason(entry, words, request.query);
+      if (listed === undefined) continue;
+      const { reason, score } = listed;
       found.push({
+        score,
         id: entry.id, label: entry.label,
         ...(entry.description === undefined ? {} : { description: entry.description }),
         ...(entry.whenToUse === undefined ? {} : { whenToUse: entry.whenToUse }),
@@ -38,23 +41,25 @@ export function skillFinder(input: {
         reason,
       });
     }
-    return found.slice(0, limit);
+    return found.sort((one, two) => two.score - one.score).slice(0, limit).map(({ score: _score, ...one }) => one);
   };
 }
 
-/** 为什么列这一份；`undefined` = 查询词没命中，不列。 */
+/** 为什么列这一份、命中了几个查询词；`undefined` = 一个词都没命中，不列。 */
 function listingReason(
   entry: { readonly id: string; readonly label: string; readonly description?: string; readonly whenToUse?: readonly string[]; readonly appliesTo?: readonly string[] },
   words: readonly string[],
   query: string | undefined,
-): string | undefined {
-  if (words.length === 0) return "no query: every skill this run may use";
+): { readonly reason: string; readonly score: number } | undefined {
+  if (words.length === 0) return { reason: "no query: every skill this run may use", score: 0 };
   const haystack = [entry.id, entry.label, entry.description ?? "", ...(entry.whenToUse ?? []), ...(entry.appliesTo ?? [])]
     .join(" ").toLowerCase();
-  if (!words.every((word) => haystack.includes(word))) return undefined;
+  const score = words.filter((word) => haystack.includes(word)).length;
+  if (score === 0) return undefined;
   const conditions = [...(entry.whenToUse ?? []), ...(entry.appliesTo ?? [])]
     .filter((condition) => words.some((word) => condition.toLowerCase().includes(word)));
-  return conditions.length === 0 ? `matches "${query ?? ""}"` : `matches ${conditions.map((one) => `"${one}"`).join(", ")}`;
+  const reason = conditions.length === 0 ? `matches "${query ?? ""}"` : `matches ${conditions.map((one) => `"${one}"`).join(", ")}`;
+  return { reason: score < words.length ? `${reason} (${String(score)} of ${String(words.length)} words)` : reason, score };
 }
 
 /** `read-skill`：正文或某一份参考／脚本，按 `id` 读当前那一份。 */

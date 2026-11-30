@@ -42,10 +42,13 @@ export interface NodeNetworkOptions {
    */
   readonly env?: Readonly<Record<string, string | undefined>>;
   /**
-   * 允许落在局域网段的主机（主机名或 IP 字面量，精确匹配）：自建的 Ollama / vLLM / 内网网关（`D-19`）。
+   * App 点名的主机（主机名或 IP 字面量，精确匹配，可带端口：`nas.lan`、`[fd00::1]`、`localhost:8888`、
+   * `[::1]:8888`）：自建的 Ollama / vLLM / 内网网关（`D-19`），本机的 SearXNG / 文档服务（113-7 R4-01）。
    * 默认空——私网照旧一律拒。点了名的主机解析到 RFC 1918 / CGNAT / IPv6 唯一本地段时放行，也可以走
-   * 明文 HTTP；**云元数据 `169.254.169.254` 与其它链路本地、未指定、组播地址永远拒**，回环仍归
-   * `allowNetwork({ loopback })`。重定向逐跳照核：跳到没点名的主机，私网照旧拒。
+   * 明文 HTTP。**回环只认连同端口点名的条目**（不带端口的回环条目不算「任何端口」，同一台主机上没点名的端口
+   * 照旧拒）；点了名的回环主机在网页通道上也放（网页通道不吃 `allowNetwork({ loopback })`）。
+   * **云元数据 `169.254.169.254` 与其它链路本地、未指定、组播地址永远拒**。重定向逐跳照核：跳到没点名的
+   * 主机或端口照旧拒。名单只来自这里——模型、工具参数、网页内容里出现的名字一概不算。
    */
   readonly allowedPrivateHosts?: readonly string[];
 }

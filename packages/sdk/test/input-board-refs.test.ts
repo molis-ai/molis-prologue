@@ -471,10 +471,10 @@ describe("待办：模型给的编号", () => {
     expect(todo.items[0]?.id).not.toBe("keep");
   });
 
-  it("编号形状不对或同一批重复：AGENT_CONTROL_INVALID，清单不变", () => {
+  it("编号是空的或同一批重复：AGENT_CONTROL_INVALID，清单不变（任意非空文字都收，113-7 A-02）", () => {
     const todo = list();
     todo.replace([{ text: "a", id: "a" }]);
-    for (const id of ["", "has space", "x".repeat(41), "路径"]) {
+    for (const id of ["", "  "]) {
       expect(() => todo.replace([{ text: "z", id }])).toThrowError(expect.objectContaining({ code: "AGENT_CONTROL_INVALID" }));
     }
     expect(() => todo.replace([{ text: "p", id: "dup" }, { text: "q", id: "dup" }])).toThrowError(expect.objectContaining({ code: "AGENT_CONTROL_INVALID" }));

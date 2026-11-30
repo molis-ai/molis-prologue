@@ -31,6 +31,6 @@
 
 ## D. 注意事项
 
-- **本机模型（回环 / 点名局域网）不用再填假钥匙**：两台 Host 都放行不带钥匙的模型调用（Node 另认 `allowedPrivateHosts` 点名的局域网主机，Tauri 只认回环）。带 `auth` 选项的入口（出图、语音、TypeSafe）传 `auth: "none"` 即可。**但 `startAgentRun` / 会话跑的 `start.credentialRef` 这一刀仍是必填**——改成可选要动 agent / session / composition 几处，排在后续；在那之前 Agent 跑接本机模型仍要给一把钥匙引用。
+- **本机模型（回环 / 点名局域网）不用再填假钥匙**：两台 Host 都放行不带钥匙的模型调用（Node 另认 `allowedPrivateHosts` 点名的局域网主机，Tauri 只认回环）。带 `auth` 选项的入口（出图、语音、TypeSafe）传 `auth: "none"` 即可。`startAgentRun` / 会话跑的 `start.credentialRef` 与 `probeModel` 的 `credentialRef` 也已可省（见 [agent-args.md](./agent-args.md) A / B），Agent 跑接本机模型不用再给钥匙引用。
 - Work 若在 Node Host 外层自己挡了「图片下载不跟重定向」，可以删掉；Host 已逐跳复核。
 - 桌面嵌入方：Tauri 仍显式不走代理、只认内置根，也没有点名局域网主机（`D-19` 余项）。
