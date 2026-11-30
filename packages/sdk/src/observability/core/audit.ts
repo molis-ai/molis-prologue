@@ -74,8 +74,13 @@ export type AuditKind =
   | "tool-names-ignored"
   /** App 的权限口 `check` 抛错了。那一笔按「问人」处理（`neverPrompt` 下即拒），绝不放行。 */
   | "permission-check-failed"
-  /** 人「允许并记住」的授权没交给 App 记上（`recordGrant` 抛错或 reject）。那一笔照做，不重试。 */
+  /**
+   * 人「允许并记住」的授权没交给 App 记上（`recordGrant` 抛错或 reject；说不出是谁、没有稳定根、这类动作没有目标时退化为只批
+   * 一次），或 App 交回的编号没随那一笔落上盘。那一笔照做，不重试。
+   */
   | "permission-record-failed"
+  /** App 撤了一条授权，靠它的那笔「已拒」没落上盘。本进程里照样拒、零执行；重启后要等 App 的 `check` 不再交回它。 */
+  | "permission-revoke-failed"
   | "unknown";
 
 export interface AuditEntry {

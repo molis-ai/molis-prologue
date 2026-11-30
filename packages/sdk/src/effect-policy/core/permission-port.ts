@@ -19,7 +19,8 @@ export interface PermissionIdentity {
  * 「对什么做」：按种类给结构化字段。
  *
  * - `command.argv`：可执行文件在前，后面是这一次的参数。
- * - `path.rootId`：这一笔所在授权根的 id；提案不在任何一跑里（App 直接准备）、或那一跑没有根时是空串。
+ * - `path.rootId`：这一笔所在授权根的 id；提案不在任何一跑里（App 直接准备）、或那一跑没有根时**不给**。没有稳定根的
+ *   路径不进长期授权：SDK 不为它调 `recordGrant`，App 交回的候选也盖不住它；App 仍可回 `deny` / `ask`。
  *   `segments` 是根内的相对路径段。
  * - `surface.site`：浏览器上是 origin，桌面上是应用身份；`action` 只在上传与收不回的那一下（`destructive`）给。
  */
@@ -27,7 +28,7 @@ export type PermissionTarget =
   | { readonly what: "tool"; readonly name: string }
   | { readonly what: "mcp-tool"; readonly serverId: string; readonly toolName: string }
   | { readonly what: "command"; readonly argv: readonly string[] }
-  | { readonly what: "path"; readonly rootId: string; readonly segments: readonly string[] }
+  | { readonly what: "path"; readonly rootId?: string; readonly segments: readonly string[] }
   | { readonly what: "network"; readonly origin: { readonly scheme: string; readonly host: string; readonly port?: number } }
   | { readonly what: "surface"; readonly surface: "browser" | "desktop"; readonly site: string; readonly action?: string };
 
@@ -82,22 +83,47 @@ export interface PermissionPort {
   onRevoked(listener: (revoked: PermissionRevocation) => void): () => void;
 }
 
-/** 两条诊断：问 App 炸了（按「问人」处理）、交给 App 记没记上（这一笔照做）。都不重试。 */
-export type PermissionIssue = "permission-check-failed" | "permission-record-failed";
+/**
+ * 三条诊断：问 App 炸了（按「问人」处理）、交给 App 记没记上（这一笔照做）、撤销后「这一笔不再算批准」没落上盘
+ * （本进程里照样拒，重启后要等 App 再撤一次）。都不重试。
+ */
+export type PermissionIssue = "permission-check-failed" | "permission-record-failed" | "permission-revoke-failed";
 
 /**
- * 链收的那一份接线（装配根给）：口本身、这一笔是谁对什么做、诊断往哪儿记。
- *
- * `locate` 回的 `target` 为 `undefined` 时这一类动作没有对应的目标（数据源改写这种），App 对它没有意见。
+ * 一笔提案**准备那一刻**定下的「谁、在哪个授权根上」，随这一笔落盘；之后问 App（`check`）和交给 App 记（`recordGrant`）
+ * 只读它，不再按那一跑现在的登记去查（那一跑可能已经结束，进程也可能换过）。
+ */
+export interface EffectPermission {
+  readonly identity: PermissionIdentity;
+  /** 这一跑的授权根。不在任何一跑里、或那一跑没有根时没有。 */
+  readonly rootId?: string;
+}
+
+/**
+ * 链收的那一份接线（装配根给）：口本身、这一笔是谁对什么做、诊断往哪儿记、撤销从哪儿进来。
  */
 export interface PermissionWiring {
   readonly port: PermissionPort;
-  readonly locate: (proposal: {
-    readonly subject: PolicySubject;
-    readonly kind: EffectKind;
-    readonly origin?: { readonly session?: string; readonly run?: string };
-  }) => { readonly identity: PermissionIdentity; readonly target: PermissionTarget | undefined };
+  /**
+   * 一笔提案是谁、在哪个根上。没有 `origin.run` 的（App 直接准备）用 Runtime 级身份；属于某一跑的按装配根登记的那一跑查，
+   * 查不到是 `undefined`——**不拿 Runtime 级身份顶替**：那一笔问 App 时按「问人」处理，「记住」退化为只批这一次。
+   */
+  readonly locate: (origin: { readonly run?: string } | undefined) => EffectPermission | undefined;
+  /** 策略主体到权限目标。`undefined`：这一类动作没有对应的目标（数据源改写这种），App 对它没有意见。 */
+  readonly target: (subject: PolicySubject, rootId: string | undefined, kind: EffectKind) => PermissionTarget | undefined;
   readonly onIssue: (kind: PermissionIssue, detail: string) => void;
+  /**
+   * 撤销从这里进来：装配根在 `createRuntime` 时订阅 App 的 `onRevoked` 一次（`shutdown` 退订），把每一条的 `grantId`
+   * 交给链。只有这一个口触发撤销。
+   */
+  readonly onRevoked: (listener: (grantId: string) => void) => void;
+  /** 撤销时有一笔正在执行、靠那条授权放行：装配根按原有取消路径停下它所在的那一跑。 */
+  readonly abortRun: (run: string) => void;
+}
+
+/** 没有稳定根的路径：不进长期授权（不记、候选不盖）。 */
+export function isRootlessPath(target: PermissionTarget): boolean {
+  return target.what === "path" && target.rootId === undefined;
 }
 
 /**

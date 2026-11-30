@@ -18,7 +18,7 @@ import { recoverAttempts } from "../../orchestration/core/index.js";
  * **不读就等于每次重启都是空的**。这一相是异步的，而且**顺序有意义**：后台命令要先于
  * 等待读回，等待检查要在读回之后，子任务恢复要在 Session 依赖就位之后。
  */
-export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" | "background" | "boards" | "cells" | "clockMs" | "delivery" | "effects" | "functionEngine" | "goals" | "input" | "ledgerFailures" | "queue" | "resources" | "runtimeConfig" | "sessionDeps" | "store" | "subagentRegistry" | "subagentStore" | "subagentLineage" | "knownSessions" | "waits" | "continuations" | "checkLane" | "parkedRuns">): Promise<void> {
+export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" | "background" | "boards" | "cells" | "clockMs" | "delivery" | "effects" | "functionEngine" | "goals" | "input" | "ledgerFailures" | "queue" | "resources" | "runtimeConfig" | "sessionDeps" | "store" | "subagentRegistry" | "subagentStore" | "subagentLineage" | "knownSessions" | "waits" | "continuations" | "checkLane" | "parkedRuns" | "runPermissions">): Promise<void> {
   const {
     input, runtimeConfig, cells, store, resources, effects, subagentStore, subagentRegistry, goals,
     boards, queue, delivery, clockMs, background, waits, artifacts, functionEngine, sessionDeps, ledgerFailures, continuations, checkLane, parkedRuns,
@@ -45,6 +45,8 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
    * 排在盘上的那几条会安静地永远不跑，而 App 那边显示它们还排着。
    */
   await queue.hydrate();
+  // 派出过的孩子会话在 App 权限口里是谁：续跑与恢复按它认，重启不改成 Runtime 级身份。
+  await scope.runPermissions?.hydrate();
   await effects.hydrate(
     assertClockAdvanced(cells.lastClock, (cells.lastClock = await input.host.readClock())),
   );

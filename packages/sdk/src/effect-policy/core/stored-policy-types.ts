@@ -2,6 +2,7 @@ import type { ExactRef } from "../../kernel/core/index.js";
 import type { SandboxGrants } from "../../host/core/index.js";
 import type { EffectKind, PolicyDecision, PolicySubject } from "./rules.js";
 import type { EffectOrigin, HeldPending } from "./pending-state.js";
+import type { EffectPermission } from "./permission-port.js";
 
 /**
  * 有界 Effect 快照。存储层只认这一份已经校验的形状，不接受任意对象。
@@ -37,6 +38,10 @@ export interface StoredEffectRecord {
   readonly pendingId: string | undefined;
   readonly dispatches: number;
   readonly preparedAtMs: number;
+  /** 准备那一刻定下的身份与根（挂了 App 权限口才有）。 */
+  readonly permission: EffectPermission | undefined;
+  /** 这一笔靠的 App 授权编号，撤销时据此找到它。 */
+  readonly grantId: string | undefined;
 }
 
 export interface StoredPendingRecord {
