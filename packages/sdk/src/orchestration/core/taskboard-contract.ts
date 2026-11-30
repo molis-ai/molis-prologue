@@ -379,11 +379,16 @@ export const DEFAULT_BOARD_LIMITS: BoardLimits = {
   maxInputRefs: MAX_BOARD_INPUT_REFS,
 };
 /**
- * 一条说明收进图里的样子：超过 `maxChars` 的留前面那段、以 `…` 收尾（总长不超过上限）。
+ * 一条说明收进图里的样子：超过 `maxChars` 的留前面那段、以 `…` 收尾（总长不超过上限）。截断点落在一对代理字符中间时
+ * 往前退一位，不留半个字符。
  */
 export function boundedNote(note: string, maxChars: number): string {
   if (note.length <= maxChars) return note;
-  return maxChars < 1 ? "" : `${note.slice(0, maxChars - 1)}…`;
+  if (maxChars < 1) return "";
+  let end = maxChars - 1;
+  const last = note.charCodeAt(end - 1);
+  if (end > 0 && last >= 0xd800 && last <= 0xdbff) end -= 1;
+  return `${note.slice(0, end)}…`;
 }
 /**
  * 这张表落盘要用到的那两件事。**只要这两样**——完整合同在 `runtime/`，

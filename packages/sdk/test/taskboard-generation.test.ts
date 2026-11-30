@@ -165,6 +165,19 @@ describe("节点的执行代次：只在权威换手时加一（P2b）", () => {
     expect(boards.get(board.ref)).toEqual(board);
   });
 
+  it("截断不劈开代理对：截断点落在一个字的两半之间就往前退一位", async () => {
+    let n = 0;
+    const boards = createTaskBoardStore(() => `s${String(++n)}`, undefined, { maxReportChars: 5 });
+    const board = await standing(boards);
+    const held = await boards.report({ ref: board.ref, expectedVersion: board.version, nodeId: "a", by: undefined, note: "abc😀😀", atMs: 1 });
+    const note = held.nodes[0]?.reports[0]?.note;
+    expect(note).toBe("abc…");
+    expect(note?.isWellFormed()).toBe(true);
+    // 落在两个字之间就不退。
+    const next = await boards.report({ ref: board.ref, expectedVersion: held.version, nodeId: "a", by: undefined, note: "ab😀cd", atMs: 2 });
+    expect(next.nodes[0]?.reports[1]?.note).toBe("ab😀…");
+  });
+
   it("卡住的节点重来之后，原来那一跑的迟到写被拒（代次换了）", async () => {
     const boards = store();
     let board = await standing(boards);

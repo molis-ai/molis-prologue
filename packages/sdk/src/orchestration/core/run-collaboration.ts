@@ -75,6 +75,11 @@ export function checkCollaboration(boards: TaskBoardStore, collaboration: AgentC
       `"${node.id}" is ${node.state}; a run binds only to a ${BINDABLE.join(", ")} node.`,
     );
   }
+  assertHolder(node, who);
+}
+
+/** 负责人是这一跑（这个会话，或交给这个会话的角色）或者还没定；写着别人就是 `TASKBOARD_NOT_ASSIGNED`。 */
+function assertHolder(node: TaskNode, who: CollaborationWho): void {
   const holder = node.assignee;
   if (holder === undefined) return;
   const mine =
@@ -96,7 +101,11 @@ export interface CollaborationCell {
 
 /**
  * 开一次尝试（`dispatching`），请求键是这个开始键：同一个开始键回的是同一次尝试。还没定负责人的节点在同一次写入里
- * 认领给这个会话（`beginAttempt` 的 `claim`）；这期间别人先认领了，就是 `TASKBOARD_NOT_ASSIGNED`。
+ * 认领给这个会话（`beginAttempt` 的 `claim`）。
+ *
+ * 开之前在同一个同步段里再核一遍负责人（会话或角色，同 `checkCollaboration`），并记下此刻节点的代次，交给写入核
+ * （`scope`）：准入之后改派给了别人，这里就是 `TASKBOARD_NOT_ASSIGNED`；核完到写入之间改派、交接、认领了（代次变了），
+ * 写入时是 `TASKBOARD_STALE_GENERATION`。两种都零写入、零绑定。
  *
  * 回的尝试要还是 `dispatching` 且开在节点现在这一代上才用——已经 `running` / 收场的是这个键早先开过的一跑，
  * 开在旧一代的是旧权威的：一律拒绝，不「接着用」。
@@ -112,9 +121,15 @@ export async function openCollaborationAttempt(
 ): Promise<CollaborationCell> {
   const ref = mintRef("task-board", collaboration.board);
   const requestKey = `start:${idempotencyKey}`;
+  const seen = boards.get(ref).nodes.find((one) => one.id === collaboration.node);
+  if (seen === undefined) {
+    throw createPrologueError("TASKBOARD_NOT_FOUND", `Board ${collaboration.board} has no node "${collaboration.node}".`);
+  }
+  assertHolder(seen, who);
   const after = await boards.beginAttempt({
     ref,
     nodeId: collaboration.node,
+    scope: { node: seen.id, generation: seen.generation },
     attempt: { session: who.session, requestKey, ...(origin === undefined ? {} : { origin }) },
     atMs: nowMs,
     claim: true,

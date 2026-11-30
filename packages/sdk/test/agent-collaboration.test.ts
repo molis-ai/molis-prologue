@@ -12,7 +12,7 @@ import {
   type RunBinding,
 } from "../src/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
-import { armBackgroundWake, createTaskBoardStore } from "../src/orchestration/core/index.js";
+import { armBackgroundWake, checkCollaboration, createTaskBoardStore, openCollaborationAttempt } from "../src/orchestration/core/index.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
@@ -1288,5 +1288,39 @@ describe("COLLAB-wake 父步骤等后台子代理：超过条件上限时已结�
     const on = armed?.arrangement.on.map((one) => one.node) ?? [];
     expect(on).toHaveLength(8);
     expect(on[0]).toBe("c8");
+  });
+});
+
+describe("COLLAB-01c 准入之后、开尝试之前改派给别的角色：拒，零绑定（C-11）", () => {
+  const setup = async () => {
+    let n = 0;
+    const boards = createTaskBoardStore(() => `m${String(++n)}`);
+    const session = mintRef("session", "s-me");
+    const mine = mintRef("character", "c-me");
+    const board = await boards.admit({ standing: { keepFinished: 5 }, nodes: [{ id: "step", title: "step", ...NODE, assignee: mine }] });
+    const who = { session, character: mine };
+    const collaboration = { board: board.ref.id, node: "step" };
+    checkCollaboration(boards, collaboration, who);
+    return { boards, board, who, collaboration };
+  };
+
+  it("改派已经落下：开尝试时再核负责人，TASKBOARD_NOT_ASSIGNED，节点不转 running、没有尝试", async () => {
+    const { boards, board, who, collaboration } = await setup();
+    await boards.reassign({ ref: board.ref, expectedVersion: board.version, nodeId: "step", assignee: mintRef("character", "c-other") });
+    const error = await failure(() => openCollaborationAttempt(boards, collaboration, who, "k-1", 1));
+    expect(error.code).toBe("TASKBOARD_NOT_ASSIGNED");
+    const node = boards.get(board.ref).nodes[0]!;
+    expect(node).toMatchObject({ state: "ready", attempts: [] });
+    expect(boards.attemptOf(mintRef("run", "r-1"))).toBeUndefined();
+  });
+
+  it("改派排在开尝试的写前面、还没落下：写入时按代次核，TASKBOARD_STALE_GENERATION，零写入", async () => {
+    const { boards, board, who, collaboration } = await setup();
+    const reassigned = boards.reassign({ ref: board.ref, expectedVersion: board.version, nodeId: "step", assignee: mintRef("character", "c-other") });
+    const error = await failure(() => openCollaborationAttempt(boards, collaboration, who, "k-2", 1));
+    expect(error.code).toBe("TASKBOARD_STALE_GENERATION");
+    const after = await reassigned;
+    expect(boards.get(board.ref)).toEqual(after);
+    expect(after.nodes[0]).toMatchObject({ state: "ready", attempts: [], generation: 2, assignee: { kind: "character", id: "c-other" } });
   });
 });
