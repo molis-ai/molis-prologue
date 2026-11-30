@@ -43,6 +43,8 @@
 
 - 错误码 `TOOL_PARALLEL_LIMIT`、`CODE_MODE_RESULT_TOO_LARGE` 仍在 `PrologueErrorCode` 联合类型里，SDK 不再产生；`TOOL_NOT_DISPATCHED` 这串前缀的占位观察也不再产生。按它们分支的代码不会编译红，只是那一支再也走不到。
 - `intoWaves` 与 `ToolRegistration.lockOn` 仍公开、照旧可用（按锁键切波的纯函数），但内置调度（`invokeAll` 与 Agent 循环）不再按它排：只读且幂等的才同飞，写一律独占。
+- **留待下一批接口窗口**：`intoWaves`、`ToolRegistration.lockOn`、错误码 `TOOL_PARALLEL_LIMIT` 与 `CODE_MODE_RESULT_TOO_LARGE` 这一刀只是不再使用 / 不再产生，没有删（#199 之后不改接口）；下一次允许改接口的换包再连根删掉，Work 届时去掉对它们的引用与分支。
+- 池宽夹紧的诊断复用 `tool-timeout-clamped`，不另起新种类：`AuditKind` 是封闭的字面量联合，新增成员会让按它穷举 `switch` 的代码编译失败（此前各刀新增种类都列在 A），而 #199 之后不改接口。`detail` 里写明 `config.tool.maxParallel`，App 要区分就看它。下一批接口窗口可改成单独的种类（如 `tool-parallel-clamped`）。
 - 池宽数的是「已开跑、还没按顺序交回」的调用：结果按原序消费，排在前面的一条慢，后面已完成的也占着位，直到前面那条交回。
 - 池宽写坏的诊断只在 Runtime 装配时看 App 的 `config.tool.maxParallel`；场景包配置里写坏的照样按 1 跑，但不另记诊断。
 - 窗口图在内存暂存那条路上按 SDK 认出的类型记；接了 Host 暂存（`intake.holdBytes`）的由 Host 自己再认一遍记类型（三种都认得）。窗口图降级只走观察正文和 `tool-result` 事件，不新增审计种类。
