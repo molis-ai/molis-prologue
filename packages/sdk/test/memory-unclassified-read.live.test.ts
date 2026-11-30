@@ -35,13 +35,9 @@ async function ready(options: Options = {}) {
     && (one.purpose === "management" ? one.consumer === "person" : one.consumer === "agent");
   const authority: MemoryAuthority = {
     defaultContext: MANAGER,
-    authorizeManagement: async (r) => ({ allowed: r.appId === APP.appId && caller(r.context) && r.context.purpose === "management" && inScope(r) }),
-    authorizeAdoption: async (r) => r.appId === APP.appId && caller(r.context) && r.scopes.every(inScope),
-    authorizeRecall: async (r) => ({ allowed: state.allow && r.appId === APP.appId && caller(r.context) && r.scopes.every(inScope) }),
-    authorize: async (requests: readonly MemoryAuthorizationRequest[]) => {
-      if (requests.some((r) => r.action === "read")) { state.reads++; await state.onRead?.(); }
-      return state.allow && requests.every((r) => r.appId === APP.appId && caller(r.context) && inScope(r.target)
-        && (r.action !== "read" || (r.target.namespace === undefined && r.target.source === "said")));
+    authorize: async (r: MemoryAuthorizationRequest) => {
+      if (r.action === "read") { state.reads++; await state.onRead?.(); }
+      return { allowed: state.allow && r.appId === APP.appId && caller(r.context) && r.scopes.every(inScope) };
     },
   };
   const host = createNodeHost({ storageRoot: join(root, "sdk") }), clock = host.readClock.bind(host);
@@ -114,14 +110,14 @@ it.each([undefined, "unknown", "retired"])("missing, unknown or disabled kind %s
   expect(await a.runtime.memory.get(ref())).toBeDefined();
 });
 
-it("keeps raw expiry, appliesWhen, source, namespace and inactive-state boundaries", async () => {
+it("keeps raw expiry, appliesWhen and inactive-state boundaries", async () => {
   const a = await adopted([
     old("expired", { expiresAtMs: 999 }),
     old("applicable", { appliesWhen: { plugins: ["coding-plugin"], objectKinds: ["document"], goals: ["goal-1"] } }),
-    old("source", { source: "external" }), old("namespace", { namespace: "plugin.other" }), old("future", { appliesWhen: { fromMs: 2000 } }),
+    old("future", { appliesWhen: { fromMs: 2000 } }),
     old("paused", {}, { paused: { reason: "pending", atMs: 500 } }),
   ]);
-  for (const id of ["expired", "applicable", "source", "namespace", "future", "paused"]) {
+  for (const id of ["expired", "applicable", "future", "paused"]) {
     await expect(a.reader.get(ref(id))).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
   }
   const scoped = a.runtime.bindMemory({ ...READER, facts: { plugins: ["coding-plugin"], objectKinds: ["document"], goals: ["goal-1"] } }).memory;
@@ -131,7 +127,7 @@ it("keeps raw expiry, appliesWhen, source, namespace and inactive-state boundari
 
 it.each(["expiry", "grant"])("final %s change during asynchronous permission still rejects old body", async (reason) => {
   const a = await adopted([old("old", { expiresAtMs: 2000 })]);
-  a.state.onRead = () => { if (a.state.reads === 2) { if (reason === "expiry") a.state.now = 2000; else a.state.allow = false; } };
+  a.state.onRead = () => { if (a.state.reads === 1) { if (reason === "expiry") a.state.now = 2000; else a.state.allow = false; } };
   await expect(a.reader.get(ref())).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
 });
 

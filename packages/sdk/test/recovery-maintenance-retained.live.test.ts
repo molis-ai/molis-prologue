@@ -16,7 +16,7 @@ function options(root: string, appId: string, sessionPurges: readonly PurgePrevi
   const fixture = memoryFixture(appId, [OWNER], ["read", "write"]);
   return { storageRoot: root, app: { appId, appVersion: "0.1.0" }, sessionPurges, assertCurrent: () => {},
     memory: { policy: fixture.config.memory, context: fixture.binding.context, scopes: [OWNER],
-      authority: { ...fixture.memoryAuthority, authorizeAdoption: async () => true } } };
+      authority: fixture.memoryAuthority } };
 }
 async function selected(runtime: Runtime) {
   const session = await runtime.sessions.create(); await session.appendEntry({ key: "selected", data: "Explicitly selected private data" });

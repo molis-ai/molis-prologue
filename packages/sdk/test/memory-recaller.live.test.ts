@@ -23,19 +23,18 @@ function policy(): MemoryPolicyConfig {
 }
 async function setup(recaller: MemoryRecaller, config = policy()) {
   const root = mkdtempSync(join(tmpdir(), "prologue-custom-recall-")); roots.push(root);
-  const host = withoutObservations(createNodeHost({ storageRoot: root })), denied = new Set<string>();
+  const host = withoutObservations(createNodeHost({ storageRoot: root })), revocation = new AbortController();
   let queryAllowed = true, storage = 0;
   const runtime = await createRuntime({ app: { appId: "test.custom-recall", appVersion: "1.0.0" }, host,
     slots: { "memory-recaller": { impl: recaller } }, config: { memory: config }, memoryAuthority: {
       defaultContext: { consumer: "person", currentScene: "coding", purpose: "management" },
-      authorize: async requests => requests.every(request => !denied.has(request.target.ref.id)),
-      authorizeRecall: async () => ({ allowed: queryAllowed }),
+      authorize: async () => ({ allowed: queryAllowed, revoked: revocation.signal }),
     } });
   runtimes.push(runtime);
   const get = host.storage.get.bind(host.storage), list = host.storage.list.bind(host.storage);
   host.storage.get = async request => { storage++; return get(request); };
   host.storage.list = async request => { storage++; return list(request); };
-  return { runtime, host, denied, revokeQuery: () => { queryAllowed = false; }, storage: () => storage,
+  return { runtime, host, revokeQuery: () => { queryAllowed = false; revocation.abort(); }, storage: () => storage,
     reader: runtime.bindMemory({ consumer: "agent", currentScene: "coding", purpose: "task" }).memory,
     write: (text: string) => runtime.memory.write({ ...owner, text, origin: "person" }) };
 }
@@ -58,11 +57,11 @@ describe("custom memory recaller through Runtime and real Node storage", () => {
       return { hits: page.entries.map(hit), usage: { inputTokens: 7, outputTokens: 2 } };
     } });
     const secret = await fixture.write("private"), visible = await fixture.write("visible");
-    fixture.denied.add(secret.ref.id);
+    await fixture.runtime.memory.pause(secret.ref, "hidden", { expectedVersion: secret.version, operationId: "hide" });
     const result = await fixture.reader.recall(query());
     expect(calls).toBe(1);
     expect(result.hits.map(one => [one.entry.ref, one.by])).toEqual([[visible.ref, "custom"]]);
-    expect(result.cost).toMatchObject({ recallerCalls: 1, recallerUsage: { inputTokens: 7, outputTokens: 2 }, bodyReads: "unknown" });
+    expect(result.cost).toMatchObject({ recallerCalls: 1, recallerUsage: { inputTokens: 7, outputTokens: 2 } });
     const before = fixture.storage();
     await expect(savedReader!.next({ limit: 1 })).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
     expect(fixture.storage()).toBe(before);
@@ -137,7 +136,7 @@ describe("custom memory recaller through Runtime and real Node storage", () => {
     let fixture: Awaited<ReturnType<typeof setup>>;
     fixture = await setup({ algorithm: "custom-query", async recall({ reader }) {
       const page = await reader.next({ limit: 1 });
-      fixture.denied.add(page.entries[0]!.ref.id);
+      fixture.revokeQuery();
       return { hits: page.entries.map(hit) };
     } });
     await fixture.write("revoke");
@@ -306,7 +305,7 @@ describe("explicit custom to keyword fallback on the same bounded reader", () =>
     } }, fallbackPolicy());
     await f.write("tool preference");
     const pending = f.reader.recall(query()); await gate.entered;
-    if (change === "revoke") f.denied.add(issued!.ref.id);
+    if (change === "revoke") f.revokeQuery();
     else if (change === "change") await f.runtime.memory.update(issued!.ref, { text: "changed" }, { expectedVersion: issued!.version, operationId: "fallback-change" });
     else await f.runtime.memory.remove(issued!.ref, { expectedVersion: issued!.version, operationId: "fallback-delete" });
     gate.release();
@@ -417,7 +416,7 @@ it("keeps known custom usage while another class falls back from vector", async 
     slots: { "memory-recaller": { impl: { algorithm: "custom-query", async recall({ reader }) {
       const page = await reader.next({ limit: 10 }); return { hits: page.entries.map(hit), usage: { inputTokens: 9, outputTokens: 2 } };
     } } } }, memoryAuthority: { defaultContext: { consumer: "person", currentScene: "coding", purpose: "management" },
-      authorize: async () => true, authorizeRecall: async () => ({ allowed: true, storageCost: "visible" }) } });
+      authorize: async () => ({ allowed: true }) } });
   runtimes.push(runtime);
   await runtime.memory.write({ ...owner, text: "tool preference custom", origin: "person" });
   await runtime.memory.write({ ...owner, text: "tool preference native", origin: "person", meta: { kind: "habit" } });

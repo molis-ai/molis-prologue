@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createRuntime, createPrologueError, type MemoryAuthority, type MemoryPurgePreviewItem, type MemorySessionPurgeSelection, type Runtime } from "../src/index.js";
+import { createRuntime, type MemoryAuthority, type MemoryAuthorizationRequest, type MemoryPurgePreviewItem, type MemorySessionPurgeSelection, type Runtime } from "../src/index.js";
 import { createNodeHost, openNodeRecoveryInspection, openNodeRecoveryMaintenance, type NodeRecoveryInspection, type NodeRecoveryMaintenance } from "../src/node.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 import { storeSnapshot as bytes } from "./support/node-host.js";
@@ -12,19 +12,21 @@ const roots: string[] = [], runtimes = new Set<Runtime>(), handles: { close(): P
 afterEach(async () => { for (const handle of handles.splice(0)) await handle.close();
   for (const runtime of runtimes) await runtime.shutdown(); runtimes.clear();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
-async function ready(overrides: Partial<MemoryAuthority> = {}) {
+// `revoke()` aborts every decision already handed out, as an App's manual revoke would.
+async function ready(grant: { authorize?: (request: MemoryAuthorizationRequest) => boolean | Promise<boolean> } = {}) {
   const root = mkdtempSync(join(tmpdir(), "prologue-cold-purge-")); roots.push(root);
   const host = createNodeHost({ storageRoot: root });
   const fixture = memoryFixture(APP.appId, [OWNER, OTHER], ["write", "approve", "read"]);
-  const authority: MemoryAuthority = { ...fixture.memoryAuthority, authorizeAdoption: async () => true,
-    authorizePurgeInspection: async () => true, assertPurgeInspectionCurrent: () => {}, ...overrides };
+  const revocation = new AbortController();
+  const authority: MemoryAuthority = { ...fixture.memoryAuthority, authorize: async request => ({ revoked: revocation.signal,
+    allowed: (await fixture.memoryAuthority.authorize(request)).allowed && (await grant.authorize?.(request) ?? true) }) };
   const runtime = await createRuntime({ app: APP, host, config: fixture.config, memoryAuthority: authority }); runtimes.add(runtime);
   const session = await runtime.sessions.create(), selected = { kind: "session" as const, sessionRef: session.ref, operationId: "original-parent" };
   const options = { storageRoot: root, app: APP, assertCurrent: () => {}, memory: { policy: fixture.config.memory,
     context: fixture.binding.context, authority, scopes: [OWNER, OTHER], purgeSelections: [selected] } };
   const bound = runtime.bindMemory({ ...fixture.binding.context, sessionRef: session.ref });
   const stop = async () => { await runtime.shutdown(); runtimes.delete(runtime); };
-  return { root, runtime, host, session, selected, options, bound, stop };
+  return { root, runtime, host, session, selected, options, bound, stop, revoke: () => revocation.abort() };
 }
 async function reader(options: Parameters<typeof openNodeRecoveryInspection>[0]) {
   const value = await openNodeRecoveryInspection(options); handles.push(value); return value;
@@ -32,7 +34,6 @@ async function reader(options: Parameters<typeof openNodeRecoveryInspection>[0])
 async function writer(options: Parameters<typeof openNodeRecoveryInspection>[0]) {
   const value = await openNodeRecoveryMaintenance({ ...options, sessionPurges: [] }); handles.push(value); return value;
 }
-const denied = () => { throw createPrologueError("MEMORY_SCOPE_DENIED", "The original inspection grant was revoked."); };
 async function allPreview(handle: NodeRecoveryInspection, selection: MemorySessionPurgeSelection,
   kind: "memory" | "memory-candidate") {
   let cursor: string | undefined; const items: MemoryPurgePreviewItem[] = [];
@@ -44,7 +45,8 @@ async function allPreview(handle: NodeRecoveryInspection, selection: MemorySessi
 describe("cold canonical Session selection and independent metadata coverage", () => {
   it.each(["active", "archived", "purged"] as const)("reads %s exact canonical bindings without writes or source-link expansion", async state => {
     let cold = false;
-    const f = await ready({ authorize: async requests => requests.every(request => !cold || request.action !== "write" || request.purgeSelection?.operationId === "original-parent") });
+    // Cold, every Session deletion must carry the original parent decision.
+    const f = await ready({ authorize: request => !cold || request.purgeSelection === undefined || request.purgeSelection.operationId === "original-parent" });
     const formal = await f.bound.memory.write({ ...OTHER, text: "Private selected", origin: "person", meta: { sessionRef: f.session.ref } });
     const candidate = await f.bound.candidates.propose({ ...OWNER, text: "Private candidate", origin: "person", meta: { sessionRef: f.session.ref } }, { expectedVersion: 0, operationId: "candidate" });
     const survivor = await f.runtime.memory.write({ ...OTHER, text: "Retain evidence", origin: "person", meta: { evidence: [{ kind: "session", ref: f.session.ref.id }] } });
@@ -63,17 +65,6 @@ describe("cold canonical Session selection and independent metadata coverage", (
     for (const item of selected) expect(await reopened.inspectMemory({ ref: item.ref, identity: item.identity })).toEqual({ state: "cleared" });
     cold = false; expect(await reopened.inspectMemory({ ref: survivor.ref, identity: OTHER })).toMatchObject({ state: "present", target: { ref: survivor.ref, expectedVersion: 1 } });
     expect(await allPreview(reopened, f.selected, "memory")).toEqual([]);
-  });
-
-  it.each(["authorize", "current"] as const)("does not exchange adoption permission for missing %s inspection permission", async missing => {
-    const f = await ready(missing === "authorize" ? { authorizePurgeInspection: undefined } as unknown as Partial<MemoryAuthority>
-      : { assertPurgeInspectionCurrent: undefined } as unknown as Partial<MemoryAuthority>);
-    await f.runtime.memory.write({ ...OWNER, text: "Retained original", origin: "person" }); await f.stop();
-    const before = bytes(f.root), source = await reader(f.options), maintenance = await writer(f.options);
-    await maintenance.close();
-    await expect(source.previewMemoryPurge({ kind: "memory", selection: f.selected })).rejects.toMatchObject({ code: "RUNTIME_MODULE_UNAVAILABLE" });
-    expect((await source.previewMemoryPurge({ kind: "memory", ...OWNER })).items).toHaveLength(1);
-    expect(bytes(f.root)).toEqual(before);
   });
 
   it("purges a candidate whose acceptance was left unfinished", async () => {
@@ -116,32 +107,21 @@ describe("cold canonical Session selection and independent metadata coverage", (
     await expect(source.previewMemoryPurge({ kind: "memory", selection: original, ...OWNER } as never)).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
   });
 
-  it("reopens only the durable original full tuple; nothing at the identity is not-found", async () => {
+  it("reopens only the durable original decision; a repeat is already-absent and nothing at the identity is not-found", async () => {
     let original: { ref: MemoryPurgePreviewItem["ref"]; expectedVersion: number } | undefined;
-    const f = await ready({ authorizePurgeInspection: async request => request.purpose !== "session-purge" || request.ref.id === original?.ref.id
-      && request.expectedVersion === original.expectedVersion && request.operationId === "child-original"
-      && request.identity.scope === OWNER.scope && request.identity.owner === OWNER.owner });
+    const f = await ready({ authorize: request => request.purgeSelection === undefined || request.scopes.length === 0
+      || request.refs?.[0]?.id === original?.ref.id && request.scopes.every(scope => scope.scope === OWNER.scope && scope.owner === OWNER.owner) });
     const entry = await f.bound.memory.write({ ...OWNER, text: "Selected", origin: "person", meta: { sessionRef: f.session.ref } }); original = { ref: entry.ref, expectedVersion: 1 };
     await f.stop(); const fixed = { ref: entry.ref, identity: OWNER, expectedVersion: 1, operationId: "child-original", selection: f.selected };
     const first = await writer(f.options); expect(await first.purgeMemory(fixed)).toEqual({ status: "purged" }); await first.close(); const before = bytes(f.root);
     const second = await writer(f.options); expect(await second.purgeMemory(fixed)).toEqual({ status: "already-absent" }); expect(bytes(f.root)).toEqual(before);
-    for (const changed of [{ ...fixed, expectedVersion: 2 }, { ...fixed, operationId: "new-child" }, { ...fixed, selection: { ...f.selected, operationId: "new-parent" } }])
-      await expect(second.purgeMemory(changed)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
-    const other = await writer({ ...f.options, memory: { ...f.options.memory, authority: { ...f.options.memory.authority, authorizePurgeInspection: async () => true } } });
+    for (const repeated of [{ ...fixed, expectedVersion: 2 }, { ...fixed, operationId: "new-child" }])
+      expect(await second.purgeMemory(repeated)).toEqual({ status: "already-absent" });
+    // A decision outside the handle's original selections is refused before any read.
+    await expect(second.purgeMemory({ ...fixed, selection: { ...f.selected, operationId: "new-parent" } })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    const other = await writer({ ...f.options, memory: { ...f.options.memory, authority: { authorize: async () => ({ allowed: true }) } } });
     await expect(other.purgeMemory({ ...fixed, ref: { ...entry.ref, id: "missing" } })).rejects.toMatchObject({ code: "STORAGE_NOT_FOUND" });
     expect(bytes(f.root)).toEqual(before);
-  });
-
-  it.each(["preview-empty", "preview-unselected"] as const)("rejects %s changed during final authorization", async mode => {
-    let armed = false, calls = 0, mutate = async () => {};
-    const f = await ready({ authorizePurgeInspection: async () => { if (armed && ++calls === 2) await mutate(); return true; } });
-    const entry = await f.runtime.memory.write({ ...OWNER, text: "Unselected original", origin: "person" });
-    const source = await reader(f.options);
-    if (mode === "preview-empty") mutate = async () => { await f.runtime.memoryCandidates.propose({ ...OWNER, text: "New candidate", origin: "person" }, { expectedVersion: 0, operationId: "insert" }); };
-    else mutate = async () => { await f.runtime.memory.update(entry.ref, { text: "Successor" }, { expectedVersion: 1, operationId: "update" }); };
-    armed = true;
-    await expect(source.previewMemoryPurge({ kind: mode === "preview-empty" ? "memory-candidate" : "memory", selection: f.selected })).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
-    expect(calls).toBe(2);
   });
 
   it("uses the canonical legacy binding without a Session or App Index and retains CAS", async () => {
@@ -164,46 +144,24 @@ describe("cold canonical Session selection and independent metadata coverage", (
     expect(await source.inspectMemory({ ref: item.ref, identity: OTHER })).toEqual({ state: "cleared" });
   });
 
-  it("rechecks the independent deletion permission after the post-purge exact read", async () => {
-    let armed = false, allowed = true;
-    const f = await ready({ assertPurgeInspectionCurrent: () => { if (!allowed) denied(); }, authorizeManagement: async () => {
-      if (armed) queueMicrotask(() => { allowed = false; }); return { allowed: true };
-    } });
+  it("a revoke right after the Session deletion decision stops it before any write, even for a cleared original", async () => {
+    let revokeAfterDecision = false;
+    const f = await ready({ authorize: request => { if (revokeAfterDecision && request.purgeSelection !== undefined) queueMicrotask(() => f.revoke()); return true; } });
     const entry = await f.bound.memory.write({ ...OWNER, text: "Selected", origin: "person", meta: { sessionRef: f.session.ref } });
     await f.bound.memory.purge(entry.ref, { expectedVersion: 1, operationId: "existing-clear" }); await f.stop();
-    // A retry may observe an already cleared tuple; a later scope check must not launder revoked dedicated authority.
-    const authority: MemoryAuthority = { ...f.options.memory.authority, authorizeManagement: async () => ({ allowed: true }),
-      authorizePurgeInspection: async request => { if (request.purpose === "session-purge") armed = true; return true; } };
-    let management = 0;
-    authority.authorizeManagement = async () => { if (armed && ++management === 1) allowed = false; return { allowed: true }; };
-    const maintenance = await writer({ ...f.options, memory: { ...f.options.memory, authority } });
-    const before = bytes(f.root);
+    const maintenance = await writer(f.options);
+    const before = bytes(f.root); revokeAfterDecision = true;
     await expect(maintenance.purgeMemory({ ref: entry.ref, identity: OWNER, expectedVersion: 1, operationId: "child", selection: f.selected }))
       .rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
-    expect(management).toBeGreaterThan(0); expect(bytes(f.root)).toEqual(before);
-  });
-
-  it("does not expose the handle's fixed caller context to a current checker", async () => {
-    const f = await ready({ authorizeAdoption: async request => request.context.consumer === "test-person",
-      assertPurgeInspectionCurrent: request => { Reflect.set(request.context, "consumer", "mutated"); } });
-    const entry = await f.bound.memory.write({ ...OWNER, text: "Selected", origin: "person", meta: { sessionRef: f.session.ref } });
-    await f.stop(); const maintenance = await writer(f.options);
-    const input = { ref: entry.ref, identity: OWNER, expectedVersion: 1, operationId: "child", selection: f.selected };
-    await maintenance.purgeMemory(input); const before = bytes(f.root);
-    await maintenance.purgeMemory(input);
     expect(bytes(f.root)).toEqual(before);
   });
 
-  it.each(["revoke", "cancel", "close", "nonvoid", "thenable"] as const)("does not deliver an empty page after %s at final permission", async action => {
-    let armed = false, calls = 0, allowed = true, closed: Promise<void> | undefined;
+  it.each(["revoke", "cancel", "close"] as const)("does not deliver an empty page after %s during its decision", async action => {
+    let armed = false, closed: Promise<void> | undefined;
     const abort = new AbortController(); let source: NodeRecoveryInspection;
-    const f = await ready({ authorizePurgeInspection: async () => { if (armed && ++calls === 2) {
-      if (["revoke", "nonvoid", "thenable"].includes(action)) allowed = false; else if (action === "cancel") abort.abort(); else closed = source.close();
-    } return true; }, assertPurgeInspectionCurrent: () => { if (!allowed) {
-      if (action === "nonvoid") return true as never;
-      if (action === "thenable") return Promise.reject(new Error("Async checker refused")) as never;
-      denied();
-    } } });
+    const f = await ready({ authorize: request => { if (armed && request.purgeSelection !== undefined) { armed = false;
+      if (action === "revoke") f.revoke(); else if (action === "cancel") abort.abort(); else closed = source.close();
+    } return true; } });
     await f.stop(); source = await reader(f.options); const before = bytes(f.root); armed = true;
     await expect(source.previewMemoryPurge({ kind: "memory-candidate", selection: f.selected, signal: abort.signal })).rejects.toMatchObject({ code: ["cancel", "close"].includes(action) ? "CANCELLED" : "MEMORY_SCOPE_DENIED" });
     await closed; expect(bytes(f.root)).toEqual(before);

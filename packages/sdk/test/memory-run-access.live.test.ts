@@ -57,20 +57,19 @@ async function fixture(stage: "allowed" | "pack" | "later" | "version" | "grant"
     config: configured.config,
     memoryAuthority: {
       defaultContext: configured.memoryAuthority.defaultContext!,
-      authorizeRecall: async (request) => {
-        if (stage === "failed-recall") throw new Error("Recall authority temporarily unavailable");
-        const grant = await configured.memoryAuthority.authorizeRecall!(request);
-        return { ...grant, allowed: allowed && grant.allowed };
-      },
-      authorize: async (requests) => {
+      authorize: async (request) => {
+        // A Run's scope-wide recall names no refs; the carried-context checks name every entry they carry.
+        if (stage === "failed-recall" && request.action === "read" && request.context.purpose === "task" && request.refs === undefined) {
+          throw new Error("Recall authority temporarily unavailable");
+        }
         if (dispatchPhase && armed && (stage === "version" || stage === "grant")
-          && requests.some((request) => request.action === "read" && request.target.ref.id === secondId)) {
+          && request.action === "read" && (request.refs ?? []).some((ref) => ref.id === secondId)) {
           armed = false;
           reached();
           await barrier;
         }
-        return allowed && requests.every((request) => request.target.ref.id !== revokedId)
-          && configured.memoryAuthority.authorize(requests);
+        return { allowed: allowed && !(request.refs ?? []).some((ref) => ref.id === revokedId)
+          && (await configured.memoryAuthority.authorize(request)).allowed };
       },
     },
     rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],

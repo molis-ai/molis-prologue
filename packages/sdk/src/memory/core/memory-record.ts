@@ -1,7 +1,6 @@
 import { DEFAULT_MEMORY_CONTENT_LIMITS, snapshotMemoryContent } from "./content.js";
-import { createPrologueError, mintRef, validateExactRef, type ExactRef, type PrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, isPrologueError, mintRef, validateExactRef, type ExactRef, type PrologueError } from "../../kernel/core/index.js";
 import type { MemoryClassification } from "./policy.js";
-import { assertStoredBusinessIdentity } from "./business-key.js";
 
 /** 记忆记录的输入、持久形状和恢复证明；不拥有存储或写入队列。 */
 export const MEMORY_ROW_SHAPE = 1;
@@ -317,7 +316,7 @@ export function freezeMemoryValue<T>(value: T): T {
 }
 
 /** Internal only: the caller must already own a detached plain-data snapshot. */
-export function freezeOwnedMemoryValue<T>(value: T): T {
+function freezeOwnedMemoryValue<T>(value: T): T {
   const freeze = (item: unknown): void => {
     if (item === null || typeof item !== "object") return;
     for (const child of Object.values(item)) freeze(child);
@@ -484,7 +483,12 @@ export function encodeMemoryOwner(text: string): string {
   return out;
 }
 
-export async function decodeMemoryRow(stored: MemoryStoredRow, expected: { readonly scope: MemoryScope; readonly owner: string; readonly id?: string }): Promise<StoredMemory> {
+/**
+ * Decode one persisted row. The Host's single SQLite store is the authenticated owner of these bytes, so this checks only
+ * what the read itself relies on: the row shape, that the row is the one asked for (identity, scope and owner) and the
+ * fields every reader touches. Revision history is checked when it is read (history, restore), not on every read.
+ */
+export function decodeMemoryRow(stored: MemoryStoredRow, expected: { readonly scope: MemoryScope; readonly owner: string; readonly id?: string }): StoredMemory {
   if (!Number.isSafeInteger(stored.shape) || stored.shape !== MEMORY_ROW_SHAPE) {
     throw createPrologueError("REGISTRY_SHAPE_AHEAD", "That memory shape is not supported by this writer.");
   }
@@ -493,64 +497,20 @@ export async function decodeMemoryRow(stored: MemoryStoredRow, expected: { reado
     || typeof row.id !== "string" || row.id !== stored.id || row.scope !== expected.scope || row.owner !== expected.owner
     || (expected.id !== undefined && row.id !== expected.id)
     || typeof row.text !== "string" || typeof row.origin !== "string" || !Array.isArray(row.tags)
-    || row.tags.some((tag) => typeof tag !== "string") || !Number.isSafeInteger(row.version) || row.version < 1
-    || typeof row.tombstoned !== "boolean"
-    || (row.creationInput !== undefined && typeof row.creationInput !== "string")
-    || (row.createdAtMs !== undefined && !Number.isFinite(row.createdAtMs))
-    || (row.updatedAtMs !== undefined && !Number.isFinite(row.updatedAtMs))
-    || (row.disabled !== undefined && row.paused !== undefined)
-    || (row.tombstoned && (row.paused !== undefined || row.disabled !== undefined || row.revisions !== undefined || row.prunedThroughVersion !== undefined || row.note !== undefined))
-    || (row.note !== undefined && (typeof row.note !== "string" || !row.note.trim() || row.note.length > MEMORY_META_LIMITS.maxShortText))
-    || [row.paused, row.disabled].some((state) => state !== undefined && (typeof state?.reason !== "string"
-      || !state.reason.trim() || state.reason.length > 200 || !Number.isFinite(state.atMs)))) {
+    || !Number.isSafeInteger(row.version) || row.version < 1 || typeof row.tombstoned !== "boolean") {
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "That stored memory does not match its identity or shape.");
-  }
-  if (row.meta !== undefined) assertMemoryMeta(row.meta);
-  assertStoredRevisions(row);
-  if (row.deletedIdentity !== undefined) {
-    if (!row.tombstoned || Object.keys(row.deletedIdentity).some((key) => !["namespace", "kind", "classification", "sessionRef"].includes(key))) {
-      throw createPrologueError("MEMORY_NOT_ACCEPTED", "That memory has an invalid deleted identity.");
-    }
-    assertMemoryMeta(row.deletedIdentity);
   }
   if ((row.lastOperation?.kind as string | undefined) === "cancelCandidate") {
     // A retired decision-cancellation barrier carries no body; the row reads as its plain state.
     const { lastOperation: _retired, ...plain } = row;
-    return decodeMemoryRow({ ...stored, value: plain }, expected);
+    return plain;
   }
-  const op = row.lastOperation;
-  if (op !== undefined && (typeof op?.id !== "string" || !op.id.trim() || !Number.isSafeInteger(op.expectedVersion)
-    || op.expectedVersion < (op.kind === "create" ? 0 : 1) || op.expectedVersion + 1 !== row.version || typeof op.input !== "string"
-    || !["create", "replace", "update", "setMeta", "pause", "disable", "resume", "renew", "restore", "remove", "purge"].includes(op.kind)
-    || (op.kind === "renew" && row.tombstoned)
-    || (op.kind === "restore" && row.tombstoned)
-    || (op.kind === "create" && (op.expectedVersion !== 0 || row.key === undefined))
-    || (op.before !== undefined && (!["pause", "disable"].includes(op.kind) || op.before === null || typeof op.before !== "object"
-      || Object.keys(op.before).sort().join() !== "disabled,paused" || typeof op.before.paused !== "boolean" || typeof op.before.disabled !== "boolean"
-      || (op.before.disabled && (op.kind === "pause" || op.before.paused)))))) {
-    throw createPrologueError("MEMORY_NOT_ACCEPTED", "That stored memory has an invalid last operation.");
-  }
-  if (op?.kind === "renew") {
-    let command: { kind?: unknown; expiresAtMs?: unknown } | null;
-    try { command = JSON.parse(op.input); } catch { command = null; }
-    if (command === null || typeof command !== "object" || Object.keys(command).some(key => !["kind", "expiresAtMs"].includes(key))
-      || command.kind !== "renew" || !Number.isSafeInteger(command.expiresAtMs) || (command.expiresAtMs as number) < 0
-      || command.expiresAtMs !== row.meta?.expiresAtMs) {
-      throw createPrologueError("MEMORY_NOT_ACCEPTED", "That stored renewal does not match its expiry.");
-    }
-  }
-  if (op?.kind === "restore") {
-    let command: { kind?: unknown; version?: unknown; note?: unknown } | null;
-    try { command = JSON.parse(op.input); } catch { command = null; }
-    if (command === null || typeof command !== "object" || Object.keys(command).some(key => !["kind", "version", "note"].includes(key))
-      || command.kind !== "restore" || !Number.isSafeInteger(command.version) || (command.version as number) < 1
-      || (command.version as number) >= row.version
-      || (command.note !== undefined && (typeof command.note !== "string" || !command.note.trim() || command.note.length > MEMORY_META_LIMITS.maxShortText))) {
-      throw createPrologueError("MEMORY_NOT_ACCEPTED", "That stored restore operation is invalid.");
-    }
-  }
-  await assertStoredBusinessIdentity(row);
   return row;
+}
+
+/** A row that cannot be read is skipped alone by scans and lists; it never fails the rest. */
+export function isBadMemoryRow(error: unknown): boolean {
+  return isPrologueError(error) && ["MEMORY_NOT_ACCEPTED", "MEMORY_META_INVALID", "REGISTRY_SHAPE_AHEAD"].includes(error.code);
 }
 
 export function restoreMemoryEntry(row: StoredMemory): MemoryEntry {
@@ -597,7 +557,7 @@ export function serializeMemoryEntry(entry: MemoryEntry, condition: MemoryRecord
   };
 }
 
-function assertStoredRevisions(row: StoredMemory): void {
+function assertStoredRevisions(row: { readonly version: number; readonly revisions?: readonly MemoryRevision[] | undefined; readonly prunedThroughVersion?: number | undefined }): void {
   const invalid = (): never => {
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "That stored memory has an invalid revision history.");
   };
@@ -683,6 +643,7 @@ export function historyFromHeld(held: {
   readonly prunedThroughVersion?: number;
   readonly note?: string;
 }): MemoryHistory {
+  assertStoredRevisions({ version: held.entry.version, revisions: held.revisions, prunedThroughVersion: held.prunedThroughVersion });
   const prior = held.revisions ?? [];
   const prunedThroughVersion = held.prunedThroughVersion
     ?? (prior[0] !== undefined ? prior[0].version - 1 : held.entry.version - 1);

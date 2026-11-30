@@ -184,9 +184,15 @@ export const DEFAULT_MEMORY_POLICY_LIMITS: MemoryPolicyLimits = Object.freeze({
   maxPageItems: 100, maxScanRecords: 1000, maxBatchItems: 100, maxRevisionsPerEntry: DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY, maxKeywords: DEFAULT_MEMORY_MAX_KEYWORDS,
 });
 export const DEFAULT_MEMORY_PRESET: MemoryPreset = "manual";
-/** An App must still supply its own taxonomy and explicit matrix grants. */
 export const DEFAULT_MEMORY_POLICY_CONFIG = Object.freeze({
   preset: DEFAULT_MEMORY_PRESET, budgets: DEFAULT_MEMORY_POLICY_BUDGETS, limits: DEFAULT_MEMORY_POLICY_LIMITS,
+});
+/** Out-of-the-box taxonomy for an App that brings none: one scene, one kind and one persistent lifecycle. */
+export const DEFAULT_MEMORY_TAXONOMY: MemoryTaxonomy = Object.freeze({
+  version: 1,
+  scenes: Object.freeze({ values: Object.freeze([Object.freeze({ id: "general", label: "General" })]), default: Object.freeze(["general"]) }),
+  kinds: Object.freeze({ values: Object.freeze([Object.freeze({ id: "note", label: "Note" })]), default: "note" }),
+  lifecycles: Object.freeze({ values: Object.freeze([Object.freeze({ id: "long-term", label: "Long term", retention: "persistent" as const })]), default: "long-term" }),
 });
 
 export function resolveMemoryPolicyConfig(input: MemoryPolicyConfig): MemoryPolicyConfig & Required<Pick<MemoryPolicyConfig, "preset" | "budgets" | "limits">> {

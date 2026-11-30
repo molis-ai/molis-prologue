@@ -24,7 +24,7 @@ async function fixture(extra: Partial<Parameters<typeof createRuntime>[0]> = {})
   const root = mkdtempSync(join(tmpdir(), "prologue-wait-purge-")); roots.push(root);
   const host = createNodeHost({ storageRoot: root });
   const memory = memoryFixture(APP.appId, [], ["read", "write"]);
-  const authority: MemoryAuthority = { ...memory.memoryAuthority, authorizeAdoption: async () => true };
+  const authority: MemoryAuthority = memory.memoryAuthority;
   const runtime = await createRuntime({ app: APP, host, config: memory.config, memoryAuthority: authority, ...extra }); runtimes.add(runtime);
   const options = { storageRoot: root, app: APP, assertCurrent: () => {}, memory: { policy: memory.config.memory, context: memory.binding.context, authority, scopes: [] } };
   return { root, host, runtime, options, async stop() { await runtime.shutdown(); runtimes.delete(runtime); } };

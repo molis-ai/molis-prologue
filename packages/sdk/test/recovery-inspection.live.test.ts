@@ -24,8 +24,7 @@ function directory() { const root = mkdtempSync(join(tmpdir(), "prologue-inspect
 async function ready() {
   const root = directory(), host = createNodeHost({ storageRoot: root });
   const fixture = memoryFixture(APP.appId, [OWNER, OTHER], ["write", "approve", "read"]);
-  const authority: MemoryAuthority = { ...fixture.memoryAuthority, authorizeAdoption: async request => request.appId === APP.appId
-    && request.scopes.every(one => [OWNER, OTHER].some(allowed => one.scope === allowed.scope && one.owner === allowed.owner)) };
+  const authority: MemoryAuthority = fixture.memoryAuthority;
   const runtime = await createRuntime({ app: APP, host, config: fixture.config, memoryAuthority: authority });
   runtimes.add(runtime);
   const options = { storageRoot: root, app: APP, appStorageKind: INDEX, assertCurrent: () => {},
@@ -117,9 +116,8 @@ describe("offline recovery inspection through public Node entry points", () => {
   it("rechecks the captured App barrier after the final open authorization", async () => {
     const f = await ready(); await f.stop(); const before = bytes(f.root);
     let allowed = true;
-    const authority: MemoryAuthority = { ...f.options.memory.authority, authorizeManagement: async () => {
-      queueMicrotask(() => { allowed = false; }); return { allowed: true };
-    } };
+    const supplied = f.options.memory.authority;
+    const authority: MemoryAuthority = { authorize: async request => { queueMicrotask(() => { allowed = false; }); return supplied.authorize(request); } };
     await expect(open({ ...f.options, memory: { ...f.options.memory, scopes: [OWNER], authority },
       assertCurrent: () => { if (!allowed) throw createPrologueError("MEMORY_SCOPE_DENIED", "The open grant was revoked."); } }))
       .rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
@@ -146,7 +144,8 @@ describe("offline recovery inspection through public Node entry points", () => {
     await f.host.storage.commit({ kind: INDEX, id: "index", expectedVersion: 0, metadata: { schema: 1 }, secureBody: new TextEncoder().encode("Private App index") });
     await f.stop(); const before = bytes(f.root);
     let allowed = true, managementCalls = 0;
-    const authority: MemoryAuthority = { ...f.options.memory.authority, authorizeManagement: async () => { managementCalls++; return { allowed: true }; } };
+    const supplied = f.options.memory.authority;
+    const authority: MemoryAuthority = { authorize: async request => { if (request.operation === "manage-read") managementCalls++; return supplied.authorize(request); } };
     const source = await open({ ...f.options, memory: { ...f.options.memory, scopes: [OWNER], authority },
       assertCurrent: () => { if (!allowed) throw createPrologueError("MEMORY_SCOPE_DENIED", "The original grant was revoked."); } });
     const opened = managementCalls;
@@ -209,7 +208,7 @@ describe("offline recovery inspection through public Node entry points", () => {
     expect(found.sort()).toEqual(terminated.sort()); expect(empty).toBeGreaterThan(0);
     // A plain continuation carries no authority: another App's view of the same store sees only its own (no) Sessions.
     const foreign = await open({ ...f.options, app: { ...APP, appId: "other.app" }, memory: { ...f.options.memory,
-      authority: { authorize: async () => true, authorizeManagement: async () => ({ allowed: true }), authorizeAdoption: async () => true } } });
+      authority: { authorize: async () => ({ allowed: true }) } } });
     expect((await foreign.sessionTerminations({ cursor: first! })).items).toEqual([]);
     expect(await foreign.sessionTerminations({})).toEqual({ items: [], exhausted: true });
     expect(bytes(f.root)).toEqual(before);
@@ -305,18 +304,18 @@ describe("offline recovery inspection through public Node entry points", () => {
     expect(bytes(f.root)).toEqual(before);
   });
 
-  it.each(["denied", "revoked"] as const)("requires the original per-entry delete authority when %s", async mode => {
+  it.each(["denied", "revoked"] as const)("requires the App's deletion decision when %s", async mode => {
     const f = await ready(), entry = await f.runtime.memory.write({ ...OWNER, text: "Original", origin: "person" }); await f.stop();
-    let sawDelete = false, revoked = false;
-    const authority: MemoryAuthority = { ...f.options.memory.authority,
-      authorize: async requests => { if (requests.some(request => request.action === "write")) { sawDelete = true; return mode !== "denied"; } return true; },
-      authorizeManagement: async () => { if (sawDelete) revoked = true; return { allowed: true }; },
-      assertCurrent: requests => { if (revoked && requests.some(request => request.action === "write"))
-        throw createPrologueError("MEMORY_SCOPE_DENIED", "The original grant was revoked."); },
-    };
+    let revocation = new AbortController();
+    // Revoked: the App allows the deletion question, then revokes it while the inspection reads.
+    const authority: MemoryAuthority = { authorize: async request => {
+      if (request.action !== "write") return { allowed: true };
+      if (mode === "denied") return { allowed: false };
+      const signal = revocation.signal; queueMicrotask(() => revocation.abort()); return { allowed: true, revoked: signal };
+    } };
     const before = bytes(f.root), source = await open({ ...f.options, memory: { ...f.options.memory, authority } });
     await expect(source.inspectMemory({ ref: entry.ref, identity: OWNER })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
-    sawDelete = false; revoked = false;
+    revocation = new AbortController();
     await expect(source.previewMemoryPurge({ kind: "memory", ...OWNER })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
     expect(bytes(f.root)).toEqual(before);
   });
@@ -326,7 +325,7 @@ describe("offline recovery inspection through public Node entry points", () => {
     let held = false, allowed = true; const gate = barrier(), abort = new AbortController();
     const supplied = f.options.memory.authority;
     const authority: MemoryAuthority = { ...supplied,
-      authorize: async requests => { if (held) { gate.enter(); await gate.held; } return allowed && supplied.authorize(requests); } };
+      authorize: async request => { if (held) { gate.enter(); await gate.held; } return { allowed: allowed && (await supplied.authorize(request)).allowed }; } };
     const source = await open({ ...f.options, memory: { ...f.options.memory, authority } }), before = bytes(f.root);
     held = true;
     const promise = method === "exact" ? source.inspectMemory({ ref: entry.ref, identity: OWNER, signal: abort.signal })

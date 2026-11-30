@@ -22,19 +22,12 @@ let memoryAllowed = true;
 const owner = { scope: 'user', owner: 'installed-consumer' };
 const memoryAuthority = {
   defaultContext: { consumer: 'person', currentScene: 'review', purpose: 'management' },
-  authorizeManagement: async request => ({ allowed: memoryAllowed && request.appId === 'quality.consumer'
-    && request.scope === owner.scope && request.owner === owner.owner && request.filter.namespace === undefined
-    && request.context.currentScene === 'review' && request.context.purpose === 'management' && request.context.consumer === 'person',
-    storageCost: 'visible' }),
-  authorizeRecall: async request => ({ allowed: memoryAllowed && request.appId === 'quality.consumer'
+  // The one memory permission callback: a closed request per operation (scopes, refs, action, origin).
+  authorize: async request => ({ allowed: memoryAllowed && request.appId === 'quality.consumer'
     && request.scopes.every(scope => scope.scope === owner.scope && scope.owner === owner.owner)
-    && request.filter.namespace === undefined && request.context.currentScene === 'review'
-    && (request.context.purpose === 'management' ? request.context.consumer === 'person' : request.context.consumer === 'reader') }),
-  authorize: async requests => memoryAllowed && requests.every(request => request.appId === 'quality.consumer'
-    && request.target.scope === owner.scope && request.target.owner === owner.owner
-    && request.target.namespace === undefined && request.context.currentScene === 'review'
+    && request.context.currentScene === 'review'
     && (request.context.purpose === 'management' ? request.context.consumer === 'person'
-      : request.context.consumer === 'reader' && request.action === 'read')),
+      : request.context.consumer === 'reader' && request.action === 'read') }),
 };
 const memoryPolicy = {
   version: 1, preset: 'manual', keyDomains: ['preference'],
@@ -497,7 +490,7 @@ async function checkInstalledRecaller() {
 
 async function checkInstalledRunComposition() {
   let dispatchWait;
-  const denied = new Set();
+  const denied = new Set(), revocation = new AbortController();
   let currentChecks = 0;
   const host = createNodeHost({ storageRoot: join(process.cwd(), 'composition-store'), beforeModelDispatch: async () => {
     if (dispatchWait) { dispatchWait.entered.resolve(); await dispatchWait.release.promise; }
@@ -512,8 +505,10 @@ async function checkInstalledRunComposition() {
   };
   const composed = await createRuntime({ app: { appId: 'quality.consumer', appVersion: '1.0.0' }, host,
     preset: 'local-agent', network: { model: true, loopback: true }, memoryAuthority: { ...memoryAuthority,
-      authorize: async batch => batch.every(request => !denied.has(request.target.ref.id)) && memoryAuthority.authorize(batch),
-      assertCurrent: batch => { currentChecks++; assert.ok(batch.every(request => !denied.has(request.target.ref.id)), 'the exact memory permission was revoked'); },
+      authorize: async request => {
+        if (request.refs !== undefined && request.context.purpose === 'task') currentChecks++;
+        return { revoked: revocation.signal, allowed: !(request.refs ?? []).some(ref => denied.has(ref.id)) && (await memoryAuthority.authorize(request)).allowed };
+      },
     }, config: { memory: policy },
     rules: [{ source: 'user', effect: 'allow', match: { what: 'tool' } }],
     contextTokenCounter: { basis: 'conservative-estimate', count: text => ({ tokens: text.length, basis: 'conservative-estimate' }) } });
@@ -634,7 +629,7 @@ async function checkInstalledRunComposition() {
     assert.equal(retiredEvents.filter(event => event.type === 'memory-context').at(-1).tokens, 0);
     assert.equal((await composed.memory.get(task.ref)).disabled.reason, 'person opted out');
     // The installed package must keep the owner's check after a real asynchronous Host guard.
-    assert.ok(currentChecks > 0, 'the public synchronous authority is actually called');
+    assert.ok(currentChecks > 0, 'the public authority is asked about the exact carried memory');
     dispatchWait = { entered: Promise.withResolvers(), release: Promise.withResolvers() };
     const beforeDeniedDispatch = requests.length;
     const blocked = await composed.startAgentRun({ session: await composed.sessions.create(), rootRef: root.ref,
@@ -646,7 +641,7 @@ async function checkInstalledRunComposition() {
     const terminal = new Promise(resolve => blocked.run.subscribe(event => { blockedEvents.push(event); if (isTerminalEventType(event.type)) resolve(); }));
     try {
       await dispatchWait.entered.promise;
-      denied.add(resident.ref.id);
+      denied.add(resident.ref.id); revocation.abort();
     } finally { dispatchWait.release.resolve(); }
     await terminal;
     assert.equal(blocked.run.state, 'failed');
@@ -658,10 +653,9 @@ async function checkInstalledRunComposition() {
 
 async function checkInstalledPolicyPromotion() {
   const owner = { scope: 'project', owner: 'project-onboarding-9bf55a12-a25f-4ba7-ad25-8cda541f178b' };
-  const promotionAuthority = { ...memoryAuthority, authorize: async requests => memoryAllowed && requests.every(request =>
-    request.appId === 'quality.consumer' && request.target.scope === owner.scope && request.target.owner === owner.owner
-    && request.target.namespace === undefined && request.context.currentScene === 'review'
-    && request.context.purpose === 'management' && request.context.consumer === 'person') };
+  const promotionAuthority = { ...memoryAuthority, authorize: async request => ({ allowed: memoryAllowed
+    && request.appId === 'quality.consumer' && request.scopes.every(scope => scope.scope === owner.scope && scope.owner === owner.owner)
+    && request.context.currentScene === 'review' && request.context.purpose === 'management' && request.context.consumer === 'person' }) };
   const original = { eventId: 'installed-person', version: '1', speaker: { kind: 'person', id: owner.owner },
     derivation: 'original', occurredAtMs: 1, text: 'For this project I prefer pnpm.' };
   let current = true, calls = 0, callbackFailure; const promotedEvents = [];
@@ -724,7 +718,7 @@ async function checkInstalledSessionWaitRetention() {
     const preview = await session.previewPurge();
     await one.shutdown(); one = undefined;
     const options = { storageRoot, app, assertCurrent: () => {}, memory: { policy: memoryPolicy, scopes: [],
-      context: memoryAuthority.defaultContext, authority: { ...memoryAuthority, authorizeAdoption: async () => true } } };
+      context: memoryAuthority.defaultContext, authority: memoryAuthority } };
     source = await openNodeRecoveryInspection(options);
     assert.deepEqual(await source.inspectSessionWaits({ ref: session.ref, preview }), { waits: [wait.ref], exhausted: true });
     await source.close(); source = undefined;

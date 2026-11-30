@@ -1,5 +1,5 @@
 import { createPrologueError, stableStringify } from "../../kernel/core/index.js";
-import type { MemoryBusinessKey, MemoryInput, MemoryScope, StoredMemory } from "./memory-record.js";
+import type { MemoryBusinessKey, MemoryInput, MemoryScope } from "./memory-record.js";
 
 /** Business identity is immutable; its digest addresses one row, never authorizes it. */
 export function assertBusinessKey(key: MemoryBusinessKey): void {
@@ -39,24 +39,5 @@ export function assertMemoryWriteMode(input: MemoryInput): void {
     || (input.mode === "replace" && (input.ref?.kind !== "memory" || typeof input.ref.id !== "string"
       || input.ref.revision !== 1 || !Array.isArray(input.tags) || input.meta === undefined))) {
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "A keyed write needs its fixed operation, observed version and complete replacement.");
-  }
-}
-
-export async function assertStoredBusinessIdentity(row: StoredMemory): Promise<void> {
-  if (row.key === undefined) {
-    if (row.id.startsWith("key1.") || row.supersedes !== undefined) {
-      throw createPrologueError("MEMORY_NOT_ACCEPTED", "That memory is missing its business identity.");
-    }
-    return;
-  }
-  const namespace = row.tombstoned ? row.deletedIdentity?.namespace : row.meta?.namespace;
-  if (row.id !== await businessMemoryId({ scope: row.scope, owner: row.owner, key: row.key,
-    ...(namespace === undefined ? {} : { namespace }) })) {
-    throw createPrologueError("MEMORY_NOT_ACCEPTED", "That memory does not match its canonical business identity.");
-  }
-  const supersedes = row.supersedes;
-  if (supersedes !== undefined && (row.tombstoned || supersedes.ref?.kind !== "memory" || supersedes.ref.id !== row.id
-    || supersedes.ref.revision !== 1 || !Number.isSafeInteger(supersedes.version) || supersedes.version < 1 || supersedes.version >= row.version)) {
-    throw createPrologueError("MEMORY_NOT_ACCEPTED", "That memory has an invalid replacement relationship.");
   }
 }

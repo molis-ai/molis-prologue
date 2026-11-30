@@ -20,16 +20,9 @@ afterEach(async () => { vi.restoreAllMocks(); syncBuiltinESMExports(); for (cons
 async function setup(observationCache?: { readonly maxEntries: number; readonly maxBytes: number }) {
   const root = mkdtempSync(join(tmpdir(), "prologue-indexed-memory-synthetic-"));
   const fixture = memoryFixture(APP.appId, [OWNER, FOREIGN], ["write", "read", "approve"]);
-  const control = { grant: async (_requests: readonly MemoryAuthorizationRequest[]) => true,
-    current: (_requests: readonly MemoryAuthorizationRequest[]): void => {},
-    purge: async () => true };
+  const control = { grant: async (_request: MemoryAuthorizationRequest) => true };
   const authority: MemoryAuthority = { ...fixture.memoryAuthority,
-    authorize: requests => control.grant(requests),
-    assertCurrent: requests => control.current(requests),
-    authorizeRecall: async () => ({ allowed: true, storageCost: "visible" }),
-    authorizeAdoption: async () => true,
-    authorizePurgeInspection: async () => control.purge(),
-    assertPurgeInspectionCurrent: () => {},
+    authorize: async request => ({ allowed: await control.grant(request) }),
   };
   const config = { memory: { ...fixture.config.memory, budgets: { maxScanned: 200, maxCandidates: 200, maxItems: 8, maxChars: 10000, timeoutMs: 10000 } } };
   const host = createNodeHost({ storageRoot: root,
@@ -41,7 +34,7 @@ async function setup(observationCache?: { readonly maxEntries: number; readonly 
   return { root, host, runtime, memory, control, options };
 }
 const write = (f: Awaited<ReturnType<typeof setup>>, text: string) => f.runtime.memory.write({ ...OWNER, text, origin: "person" });
-const isRead = (batch: readonly MemoryAuthorizationRequest[]) => batch.length > 0 && batch.every(item => item.context.purpose === "task" && item.action === "read");
+const isRead = (request: MemoryAuthorizationRequest) => request.context.purpose === "task" && request.action === "read";
 function disk(root: string): Record<string, string> {
   const files: Record<string, string> = {};
   const visit = (relative: string) => { for (const entry of readdirSync(join(root, relative), { withFileTypes: true })) {
@@ -52,18 +45,18 @@ function disk(root: string): Record<string, string> {
 }
 
 describe("indexed public Memory: existing authorization, rounds, budget and cold owner", () => {
-  it("warm lists retain only the existing immutable canonical while all grants run again", async () => {
+  it("warm lists retain the existing immutable canonical; the App decides again, once, on every list", async () => {
     const f = await setup(); await write(f, "first private"); await write(f, "second private");
-    const first = await f.memory.list(OWNER), before = disk(f.root), grants: string[][] = [];
-    f.control.grant = async batch => { if (isRead(batch)) grants.push(batch.map(one => one.target.ref.id)); return true; };
+    const first = await f.memory.list(OWNER), before = disk(f.root), grants: MemoryAuthorizationRequest[] = [];
+    f.control.grant = async request => { if (isRead(request)) grants.push(request); return true; };
     const warm = await f.memory.list(OWNER);
     expect(warm).toEqual(first); expect(warm.every((entry, index) => entry === first[index])).toBe(true);
-    expect(grants).toEqual(Array.from({ length: 3 }, () => first.map(entry => entry.ref.id)));
+    expect(grants).toHaveLength(1); expect(grants[0]).toMatchObject({ scopes: [OWNER] }); expect(grants[0]!.refs).toBeUndefined();
     expect(disk(f.root)).toEqual(before);
     let checks = 0;
-    f.control.grant = async batch => !isRead(batch) || ++checks < 3;
+    f.control.grant = async request => !isRead(request) || ++checks > 1;
     await expect(f.memory.list(OWNER)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
-    expect(checks).toBe(3); expect(disk(f.root)).toEqual(before);
+    expect(checks).toBe(1); expect(disk(f.root)).toEqual(before);
   });
 
   it("capacity eviction mixes cold and retained canonical entries without changing list order or values", async () => {
@@ -168,7 +161,7 @@ describe("indexed public Memory: existing authorization, rounds, budget and cold
     expect(arrived).toBe(true); expect(result).toEqual(first); expect(result[0]).toBe(first[0]);
   });
 
-  it.each(["list", "refresh"] as const)("an in-flight %s keeps its submitted Held/proof pair when eviction reauthenticates the same value", async phase => {
+  it.each(["list"] as const)("an in-flight %s keeps its submitted Held/proof pair when eviction reauthenticates the same value", async phase => {
     const f = await setup({ maxEntries: 1, maxBytes: 65536 });
     await write(f, "same value across proof rotation");
     await f.runtime.memory.write({ ...FOREIGN, text: "evicts the other owner's proof", origin: "person" });
@@ -191,10 +184,7 @@ describe("indexed public Memory: existing authorization, rounds, budget and cold
         const wrap = (source: RegistryObservation<StoredMemory>): RegistryObservation<StoredMemory> => ({ ...source,
           refresh: async ids => {
             const current = await source.refresh(ids);
-            if (scope.kind === "owner" && scope.id === "user-alice") {
-              newest = current.authenticated?.[0]?.proof;
-              if (phase === "refresh") await interleave(current);
-            }
+            if (scope.kind === "owner" && scope.id === "user-alice") newest = current.authenticated?.[0]?.proof;
             return wrap(current);
           } });
         return { list: async reuse => {
@@ -232,18 +222,18 @@ describe("indexed public Memory: existing authorization, rounds, budget and cold
     expect(await f.runtime.memory.get(written.ref)).toBeUndefined();
   });
 
-  it("a warmed entry that expires during the final grant is still rejected", async () => {
+  it("a warmed entry that expires during the App decision is dropped by the SDK lifecycle rule", async () => {
     const f = await setup(); let now = 1_000_000;
     const clock = await f.host.readClock(); f.host.readClock = async () => ({ ...clock, wallTimeMs: now });
     const written = await f.runtime.memory.write({ ...OWNER, text: "expires while warm", origin: "person", meta: { expiresAtMs: 1_001_000 } });
     expect((await f.memory.list(OWNER)).map(entry => entry.ref)).toEqual([written.ref]);
     let checks = 0;
-    f.control.grant = async batch => { if (isRead(batch) && ++checks === 3) { await Promise.resolve(); now = 1_001_001; } return true; };
-    await expect(f.memory.list(OWNER)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
-    expect(checks).toBe(3); expect(await f.memory.list(OWNER)).toEqual([]);
+    f.control.grant = async request => { if (isRead(request) && ++checks === 1) { await Promise.resolve(); now = 1_001_001; } return true; };
+    expect(await f.memory.list(OWNER)).toEqual([]);
+    expect(checks).toBe(1);
   });
 
-  it("prefix and old-reader fallback return every exact owner's complete entry with all three authority rounds", async () => {
+  it("prefix and old-reader fallback return every exact owner's complete entry after one App decision", async () => {
     const f = await setup();
     try {
       const entries: MemoryEntry[] = [];
@@ -254,13 +244,9 @@ describe("indexed public Memory: existing authorization, rounds, budget and cold
       for (const owner of ["alice.branch", "alice0", "Alice", "alice-_branch"])
         await f.runtime.memory.write({ ...OWNER, owner, text: `private ${owner}`, origin: "person" });
       const expected = entries.toSorted((a, b) => a.ref.id < b.ref.id ? -1 : a.ref.id > b.ref.id ? 1 : 0);
-      const identities = expected.map(entry => ({ ref: entry.ref, version: entry.version, scope: entry.scope, owner: entry.owner }));
       const observe = f.host.storage.observations!.bind(f.host.storage);
       const read = async (prefix: boolean) => {
-        const capture = (batch: readonly MemoryAuthorizationRequest[]) => batch.map(({ target }) => ({
-          ref: target.ref, version: target.version, scope: target.scope, owner: target.owner,
-        }));
-        const grants: Array<ReturnType<typeof capture>> = [], current: Array<ReturnType<typeof capture>> = [], prefixes: string[] = [];
+        const grants: MemoryAuthorizationRequest["scopes"][] = [], prefixes: string[] = [];
         let fullPages = 0;
         f.host.storage.observations = kind => {
           const reader = observe(kind); if (reader === undefined) return undefined;
@@ -272,12 +258,10 @@ describe("indexed public Memory: existing authorization, rounds, budget and cold
             } } : {}),
           };
         };
-        f.control.grant = async batch => { if (isRead(batch)) grants.push(capture(batch)); return true; };
-        f.control.current = batch => { if (isRead(batch)) current.push(capture(batch)); };
+        f.control.grant = async request => { if (isRead(request)) grants.push(request.scopes); return true; };
         const result = await f.memory.list(OWNER);
         expect(result).toEqual(expected);
-        expect(grants).toEqual([identities, identities, identities]);
-        expect(current).toEqual([identities, identities, identities]);
+        expect(grants).toEqual([[OWNER]]);
         expect(prefixes).toEqual(prefix ? ["owner.user-alice."] : []);
         expect(fullPages).toBe(prefix ? 0 : 1);
         // A legitimate long owner could never produce a <=128-character storage address.
@@ -294,96 +278,22 @@ describe("indexed public Memory: existing authorization, rounds, budget and cold
     } finally { await f.runtime.shutdown(); runtimes.delete(f.runtime); await f.host.closeStorage(); }
   });
 
-  it("first-round change gets exactly one fresh second round; two changing rounds conflict", async () => {
+  it("a change made while the App decides is what the single read returns", async () => {
     const f = await setup(), a = await write(f, "before"); let readCalls = 0;
-    const checked: MemoryAuthorizationRequest[] = [];
-    f.control.current = batch => { if (isRead(batch)) checked.push(...batch); };
-    f.control.grant = async batch => {
-      if (isRead(batch) && ++readCalls === 1) await f.runtime.memory.update(a.ref, { text: "after" }, { expectedVersion: 1, operationId: "edit-on-first-grant" });
+    f.control.grant = async request => {
+      if (isRead(request) && ++readCalls === 1) await f.runtime.memory.update(a.ref, { text: "after" }, { expectedVersion: 1, operationId: "edit-on-grant" });
       return true;
     };
     expect((await f.memory.list(OWNER)).map(entry => [entry.text, entry.version])).toEqual([["after", 2]]);
-    expect(readCalls).toBe(4); // first found; second-round found/current; final entire result.
-    expect(checked.map(one => one.target.version)).toEqual([1, 2, 2, 2]);
-    expect(checked[0]!.target).not.toBe(checked[1]!.target);
-    // The second round strictly rereads the new version; equivalent decoded
-    // contents keep its canonical owner, without carrying the old version's target.
-    expect(checked[1]!.target).toBe(checked[2]!.target);
-    expect(checked[2]!.target).toBe(checked[3]!.target);
-    readCalls = 0;
-    f.control.grant = async batch => {
-      if (isRead(batch) && ++readCalls <= 2) await f.runtime.memory.update(a.ref, { text: `change-${readCalls}` }, { expectedVersion: 1 + readCalls, operationId: `second-race-${readCalls}` });
-      return true;
-    };
-    await expect(f.memory.list(OWNER)).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
-    expect(readCalls).toBe(2);
+    expect(readCalls).toBe(1);
   });
 
-  it("list shares only canonical snapshots; each authority gets independent deep mutable data", async () => {
-    const f = await setup();
-    const original = await f.runtime.memory.write({ ...OWNER, text: "canonical", origin: "person", meta: {
-      classification: { scenes: ["coding"], lifecycle: "long-term" },
-      appliesWhen: { plugins: ["editor"] }, expiresAtMs: Date.now() + 60_000,
-    } });
-    const memory = f.runtime.bindMemory({ consumer: "test-agent", currentScene: "coding", purpose: "task",
-      facts: { plugins: ["editor"] } }).memory;
-    const external: MemoryAuthorizationRequest[] = [], checked: MemoryAuthorizationRequest[] = [];
-    f.control.grant = async batch => {
-      if (!isRead(batch)) return true;
-      const request = batch[0]!;
-      expect(request.target).toMatchObject({ ref: original.ref, version: 1,
-        classification: original.meta.classification, appliesWhen: { plugins: ["editor"] }, expiresAtMs: original.meta.expiresAtMs });
-      expect(request.context).toMatchObject({ currentScene: "coding", facts: { plugins: ["editor"] } });
-      for (const previous of external) {
-        expect(request.target).not.toBe(previous.target);
-        expect(request.target.classification!.scenes).not.toBe(previous.target.classification!.scenes);
-        expect(request.context.facts!.plugins).not.toBe(previous.context.facts!.plugins);
-      }
-      external.push(request);
-      await Promise.resolve();
-      // All of these are authority-owned copies, including the nested arrays.
-      Object.assign(request.target.ref, { id: "changed-by-authority" });
-      (request.target.classification!.scenes as string[])[0] = "other-scene";
-      (request.target.appliesWhen!.plugins as string[]).push("other-plugin");
-      (request.context.facts!.plugins as string[])[0] = "other-plugin";
-      Object.assign(request.target, { expiresAtMs: 0 });
-      Object.assign(request.context, { currentScene: "other-scene" });
-      return true;
-    };
-    f.control.current = batch => {
-      if (!isRead(batch)) return;
-      const request = batch[0]!;
-      checked.push(request);
-      expect(request.target).toMatchObject({ ref: original.ref, version: 1,
-        classification: original.meta.classification, appliesWhen: { plugins: ["editor"] }, expiresAtMs: original.meta.expiresAtMs });
-      expect(request.context.facts!.plugins).toEqual(["editor"]);
-      expect(Object.isFrozen(request.target.classification!.scenes)).toBe(true);
-      expect(Object.isFrozen(request.target.appliesWhen!.plugins)).toBe(true);
-      expect(Object.isFrozen(request.context.facts!.plugins)).toBe(true);
-    };
-    const returned = await memory.list(OWNER);
-    expect(external).toHaveLength(3);
-    expect(checked).toHaveLength(3);
-    expect(checked[0]!.target).toBe(checked[1]!.target);
-    expect(checked[1]!.target).toBe(checked[2]!.target);
-    expect(returned).toEqual([original]);
-    expect((await f.runtime.memory.get(original.ref))?.meta).toEqual(original.meta);
-    const previousTarget = checked[0]!.target;
-    checked.length = 0;
-    expect(await memory.list(OWNER)).toEqual([original]);
-    expect(checked[0]!.target).not.toBe(previousTarget);
-  });
-
-  it("batch denial filters each item; final whole-result denial never falls back", async () => {
-    const f = await setup(), a = await write(f, "allowed"), b = await write(f, "denied");
-    const calls: string[][] = [];
-    f.control.grant = async batch => { if (!isRead(batch)) return true; calls.push(batch.map(one => one.target.ref.id)); return batch.every(one => one.target.ref.id !== b.ref.id); };
-    expect((await f.memory.list(OWNER)).map(entry => entry.ref.id)).toEqual([a.ref.id]);
-    expect(calls[0]).toHaveLength(2); expect(calls.some(ids => ids.length === 1 && ids[0] === b.ref.id)).toBe(true);
+  it("an App refusal refuses the whole list once and never falls back to per-entry reads", async () => {
+    const f = await setup(); await write(f, "allowed"); await write(f, "other");
     let readCalls = 0;
-    f.control.grant = async batch => !isRead(batch) || ++readCalls < 3;
+    f.control.grant = async request => { if (!isRead(request)) return true; readCalls++; return false; };
     await expect(f.memory.list(OWNER)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
-    expect(readCalls).toBe(3);
+    expect(readCalls).toBe(1);
   });
 
   it("foreign ciphertext is never authenticated; equal bytes reuse only this query's canonical", async () => {
@@ -409,30 +319,19 @@ describe("indexed public Memory: existing authorization, rounds, budget and cold
         page: async query => { pages.push(query.limit); const result = await reader.page(query); return { ...result, observation: wrap(result.observation) }; } };
     };
     const one = await f.memory.recall({ receiptId: "one", scopes: [OWNER], text: "alpha", limits: { maxScanned: 1 } });
-    expect(one).toMatchObject({ outcome: "ready", cost: { recordsScanned: 1, metadataReads: 2, bodyReads: 1, complete: true } });
-    expect(pages).toEqual([1]); expect(captureIds.map(ids => ids.length)).toEqual([1]);
+    // Read once: no second canonical refresh of the selected entries.
+    expect(one).toMatchObject({ outcome: "ready", cost: { recordsScanned: 1, metadataReads: 1, bodyReads: 1, complete: true } });
+    expect(pages).toEqual([1]); expect(captureIds).toEqual([]);
     pages.length = 0; captureIds.length = 0;
     const full = await f.memory.recall({ receiptId: "two-hundred", scopes: [OWNER], text: "alpha" });
-    expect(full).toMatchObject({ outcome: "ready", cost: { recordsScanned: 200, metadataReads: 208, bodyReads: 200, complete: true } });
-    expect(full.hits).toHaveLength(8); expect(pages).toEqual([200]); expect(captureIds.map(ids => ids.length)).toEqual([8]);
+    expect(full).toMatchObject({ outcome: "ready", cost: { recordsScanned: 200, metadataReads: 200, bodyReads: 200, complete: true } });
+    expect(full.hits).toHaveLength(8); expect(pages).toEqual([200]); expect(captureIds).toEqual([]);
     pages.length = 0; captureIds.length = 0;
-    f.control.grant = async batch => !isRead(batch);
-    const denied = await f.memory.recall({ receiptId: "denied-one", scopes: [OWNER], text: "alpha", limits: { maxScanned: 1 } });
-    expect(denied).toMatchObject({ outcome: "none", cost: { recordsScanned: 1, metadataReads: 1, bodyReads: 1 } });
-    expect(pages).toEqual([1]); expect(captureIds).toEqual([]);
+    f.control.grant = async request => !isRead(request);
+    await expect(f.memory.recall({ receiptId: "denied-one", scopes: [OWNER], text: "alpha", limits: { maxScanned: 1 } }))
+      .rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    expect(pages).toEqual([]); expect(captureIds).toEqual([]);
   }, 30_000);
-
-  it("fixed task canonical conflicts on selected version change and does not discover a replacement", async () => {
-    const f = await setup(), original = await write(f, "alpha"); let once = false;
-    // A second Memory owner shares the one Host writer; only persistent current changes in the reader.
-    const writer = await createRuntime({ app: APP, host: f.host, config: { memory: f.options.memory.policy }, memoryAuthority: f.options.memory.authority });
-    runtimes.add(writer); await writer.memory.list(OWNER);
-    f.control.grant = async batch => {
-      if (!once && isRead(batch)) { once = true; await writer.memory.update(original.ref, { text: "beta" }, { expectedVersion: 1, operationId: "race-selected" }); await write(f, "alpha replacement"); }
-      return true;
-    };
-    await expect(f.memory.recall({ receiptId: "selected", scopes: [OWNER], text: "alpha", limits: { maxScanned: 1 } })).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
-  });
 
   it("cold maintenance purges idempotently: a repeat answers already-absent and a missing target is not found", async () => {
     const f = await setup(), a = await write(f, "erase"), candidate = await f.runtime.memoryCandidates.propose({ ...OWNER, text: "candidate", origin: "person" }, { expectedVersion: 0, operationId: "candidate-create" });

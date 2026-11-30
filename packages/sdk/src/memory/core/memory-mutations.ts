@@ -1,6 +1,6 @@
 import { checkEncodedMemoryContent, snapshotMemoryContent } from "./content.js";
 import { createPrologueError,isPrologueError,mintRef,stableStringify,validateExactRef,type ExactRef } from "../../kernel/core/index.js";
-import { memoryAccessTarget,type MemoryAccess,type MemoryAccessRequest } from "./access.js";
+import { memoryAccessTarget,type MemoryAccess,type MemoryAccessRequest,type MemoryGrant } from "./access.js";
 import {
 appendMemoryRevision,assertMemoryCommand,assertMemoryMeta,assertMemoryMutation,checkMemoryCancellation,freezeMemoryValue,
 historyFromHeld,isUncommittedMemoryMutation,memoryMutationConflict,
@@ -110,10 +110,10 @@ async function resolveKeyCreationResult(
 export class MemoryMutations {
   constructor(private readonly records: MemoryRecords, private readonly access: MemoryAccess, private readonly action: "save" | "accept" | "promote",
     private readonly candidate?: { readonly beforeNewCommit: (request: MemoryAccessRequest, transition: { readonly before?: MemoryEntry; readonly after: MemoryEntry }) => Promise<void | (() => void)>; readonly creationId?: string }) {}
-  private checkCommitted = async (request: MemoryAccessRequest, kind?: MemoryCommand["kind"]): Promise<void> => {
+  private checkCommitted = async (request: MemoryAccessRequest, kind?: MemoryCommand["kind"], grant?: MemoryGrant): Promise<void> => {
     const editing = this.candidate === undefined && this.action === "save" && (kind === "setMeta" || kind === "update" || kind === "restore");
-    if (editing || this.candidate !== undefined && (this.action === "accept" || this.action === "promote")) await this.access.checkCommitted(request);
-    else await this.access.check(request);
+    if (editing || this.candidate !== undefined && (this.action === "accept" || this.action === "promote")) await this.access.checkCommitted(request, grant);
+    else await this.access.check(request, grant);
   };
   private beforeCommit = (guard: () => Promise<void | (() => void)>, request: MemoryAccessRequest, transition: { readonly before?: MemoryEntry; readonly after: MemoryEntry }): (() => Promise<void | (() => void)>) => async () => {
     if (this.candidate !== undefined) return this.candidate.beforeNewCommit(request, transition);
@@ -141,6 +141,8 @@ export class MemoryMutations {
     const found = await this.records.reread(ref);
     if (found === undefined) throw createPrologueError("MEMORY_NOT_FOUND", "That memory entry is not available.");
     const action = command.kind === "remove" || command.kind === "purge" ? "delete" : this.action;
+    // The operation's one App decision; every check below, including the commit fence, reuses it.
+    const grant = await this.access.authorize({ operation: action, scopes: [{ scope: found.entry.scope, owner: found.entry.owner }], refs: [ref] });
     const deactivating = command.kind === "pause" || command.kind === "disable";
     const before = memoryAccessTarget(found.entry, found.deletedIdentity);
     const writeMode = found.entry.key !== undefined && ["update", "replace", "setMeta", "renew", "restore"].includes(command.kind) ? "replace" as const : undefined;
@@ -151,12 +153,12 @@ export class MemoryMutations {
       const earlier = deactivating ? found.lastOperation?.before : undefined;
       const replayed = earlier === undefined ? {} : { before: { ...before, version: options.expectedVersion, ...earlier } };
       const request: MemoryAccessRequest = { action, target: before, ...replayed, ...(writeMode === undefined ? {} : { writeMode }) };
-      if (deactivating) await this.access.checkDeactivation(request); else await this.checkCommitted(request, command.kind);
+      if (deactivating) await this.access.checkDeactivation(request, grant); else await this.checkCommitted(request, command.kind, grant);
       if (this.action === "save" && (command.kind === "setMeta" || command.kind === "update" || command.kind === "restore"))
         this.records.assertCurrent([{ id: ref.id, version: found.entry.version }]);
       return { replayed: found.entry } as const;
     }
-    await this.access.check({ action: action === "delete" ? "delete" : "manage-read", target: before });
+    await this.access.check({ action: action === "delete" ? "delete" : "manage-read", target: before }, grant);
     if (found.entry.version !== options.expectedVersion) {
       throw memoryMutationConflict(found.entry, found.lastOperation, options);
     }
@@ -195,12 +197,12 @@ export class MemoryMutations {
     const note = command.kind === "restore" ? command.note ?? options.note : action === "delete" ? undefined : options.note;
     const deletedIdentity = next.tombstoned ? found.deletedIdentity ?? Object.fromEntries(Object.entries(found.entry.meta).filter(([key]) => ["namespace", "kind", "classification", "sessionRef"].includes(key))) as MemoryDeletedIdentity : undefined;
     const authorization: MemoryAccessRequest = { action, target: memoryAccessTarget(next, deletedIdentity), before, ...(writeMode === undefined ? {} : { writeMode }) };
-    const guard = () => this.access.checkCurrent([authorization], { deactivating, renewing: command.kind === "renew" });
+    const guard = () => this.access.checkCurrent([authorization], { deactivating, renewing: command.kind === "renew", grant });
     await guard();
     const lastOperation: NonNullable<StoredMemory["lastOperation"]> = { id: options.operationId, expectedVersion: options.expectedVersion, kind: command.kind, input: normalized,
       ...(deactivating ? { before: { paused: before.paused === true, disabled: before.disabled === true } } : {}) };
     checkMemoryCancellation(options.signal);
-    return { found, next, matches, guard, lastOperation, deletedIdentity, action, authorization, note } as const;
+    return { found, next, matches, guard, grant, lastOperation, deletedIdentity, action, authorization, note } as const;
   };
 
   mutate = async (ref: ExactRef<"memory">, command: MemoryCommand, options: MemoryMutationOptions): Promise<MemoryEntry> => {
@@ -224,7 +226,7 @@ export class MemoryMutations {
       if (current !== undefined && matches(current)) {
         if (this.candidate !== undefined || command.kind === "setMeta" || command.kind === "update" || command.kind === "restore") await this.checkCommitted({ action: prepared.action,
           target: memoryAccessTarget(current.entry, current.deletedIdentity),
-          ...(current.entry.key === undefined ? {} : { writeMode: "replace" as const }) }, command.kind);
+          ...(current.entry.key === undefined ? {} : { writeMode: "replace" as const }) }, command.kind, prepared.grant);
         else await guard();
         if (this.action === "save" && (command.kind === "setMeta" || command.kind === "update" || command.kind === "restore"))
           this.records.assertCurrent([{ id: ref.id, version: current.entry.version }]);
@@ -321,7 +323,9 @@ export class MemoryMutations {
           createdAtMs: at,
           updatedAtMs: at,
         });
-        const guard = () => this.access.checkCurrent([{ action: this.action, target: memoryAccessTarget(entry), writeMode: request.mode ?? "append" }]);
+        // The creation's one App decision; the commit fence reuses it.
+        const grant = await this.access.authorize({ operation: this.action, scopes: [{ scope: request.scope, owner: request.owner }], refs: [entry.ref] });
+        const guard = () => this.access.checkCurrent([{ action: this.action, target: memoryAccessTarget(entry), writeMode: request.mode ?? "append" }], { grant });
         await guard();
         if (lastOperation !== undefined) {
           const existing = await resolveKeyCreationResult(this.records, this.access, this.action, id, request, lastOperation, creationInput);

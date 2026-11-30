@@ -16,28 +16,14 @@ export function memoryFixture(
   const authorizations: MemoryAuthorizationRequest[] = [];
   const memoryAuthority: MemoryAuthority = {
     defaultContext: context,
-    async authorizeManagement(request) {
+    async authorize(request) {
+      authorizations.push(request);
       return { allowed: request.appId === appId && request.context.currentScene === "coding"
-        && request.context.purpose === "management" && request.context.consumer === "test-person"
-        && request.filter.namespace === undefined && actions.includes("read")
-        && scopes.some((scope) => scope.scope === request.scope && scope.owner === request.owner) };
-    },
-    async authorizeRecall(request) {
-      return { allowed: request.appId === appId && request.context.currentScene === "coding"
-        && (request.context.purpose === "management" ? request.context.consumer === "test-person" : request.context.consumer === "test-agent")
-        && request.filter.namespace === undefined && actions.includes("read")
-        && request.scopes.every((target) => scopes.some((scope) => scope.scope === target.scope && scope.owner === target.owner)) };
-    },
-    async authorize(requests) {
-      authorizations.push(...requests);
-      return requests.every((request) => request.appId === appId
-        && request.context.currentScene === "coding"
         && (request.context.purpose === "management"
           ? request.context.consumer === "test-person"
           : request.context.consumer === "test-agent" && request.action === "read")
-        && request.target.namespace === undefined
-        && scopes.some((scope) => scope.scope === request.target.scope && scope.owner === request.target.owner)
-        && actions.includes(request.action));
+        && request.scopes.every((target) => scopes.some((scope) => scope.scope === target.scope && scope.owner === target.owner))
+        && actions.includes(request.action) };
     },
   };
   const policy: MemoryPolicyConfig = {

@@ -21,34 +21,28 @@ function policy(): MemoryPolicyConfig {
   }, budgets: { maxScanned: 100, maxCandidates: 20, maxItems: 10, maxChars: 1000, timeoutMs: 5000 },
   matrix: { default: { actions: ["write", "read"], formation: [], read: { modes: ["task", "explicit"], algorithm: "keyword" } } } };
 }
-async function setup(options: { root?: string; policy?: MemoryPolicyConfig; queryAuthority?: false; vector?: VectorBackend;
-  beforeQuery?: () => Promise<void>; beforeGrant?: () => Promise<void> } = {}) {
+async function setup(options: { root?: string; policy?: MemoryPolicyConfig; vector?: VectorBackend;
+  beforeQuery?: () => Promise<void> } = {}) {
   const root = options.root ?? mkdtempSync(join(tmpdir(), "prologue-bounded-recall-"));
   if (!roots.includes(root)) roots.push(root);
-  const host = withoutObservations(createNodeHost({ storageRoot: root })), grants = { query: true, entries: true, visibleCost: true, denied: [] as string[] };
-  const queryScopes: RecallQuery["scopes"][] = [], entryIds: string[] = [];
+  const host = withoutObservations(createNodeHost({ storageRoot: root })), grants = { query: true }, revocation = new AbortController();
+  // Scopes of each task-side App question (one per recall).
+  const queryScopes: RecallQuery["scopes"][] = [];
   const authority: MemoryAuthority = {
     defaultContext: { consumer: "person", currentScene: "coding", purpose: "management" },
-    async authorize(batch) {
-      entryIds.push(...batch.map((one) => one.target.ref.id));
-      await options.beforeGrant?.();
-      return batch.every((one) => grants.entries && !grants.denied.includes(one.target.ref.id)
-        && [A, B].some((identity) => identity.scope === one.target.scope && identity.owner === one.target.owner)
-        && (one.context.purpose === "management" ? one.context.consumer === "person" : one.context.consumer === "agent" && one.action === "read"));
+    async authorize(request) {
+      if (request.context.purpose === "task") { queryScopes.push(request.scopes); await options.beforeQuery?.(); }
+      return { revoked: revocation.signal, allowed: grants.query
+        && request.scopes.every((one) => [A, B].some((identity) => identity.scope === one.scope && identity.owner === one.owner))
+        && (request.context.purpose === "management" ? request.context.consumer === "person" : request.context.consumer === "agent" && request.action === "read") };
     },
-    ...(options.queryAuthority === false ? {} : { async authorizeRecall(request) {
-      queryScopes.push(request.scopes);
-      await options.beforeQuery?.();
-      return { allowed: grants.query && request.scopes.every((one) => [A, B].some((identity) => identity.scope === one.scope && identity.owner === one.owner)),
-        ...(grants.visibleCost ? { storageCost: "visible" as const } : {}) };
-    } } satisfies Pick<MemoryAuthority, "authorizeRecall">),
   };
   const runtime = await createRuntime({ app: { appId: "test.bounded-recall", appVersion: "0.1.0" }, host,
     config: { memory: options.policy ?? policy() }, memoryAuthority: authority,
     ...(options.vector === undefined ? {} : { vectorRecall: options.vector }) });
   runtimes.push(runtime);
   const task = (facts?: MemoryCallerContext["facts"]) => runtime.bindMemory({ consumer: "agent", currentScene: "coding", purpose: "task", ...(facts === undefined ? {} : { facts }) }).memory;
-  return { runtime, host, root, grants, queryScopes, entryIds, task };
+  return { runtime, host, root, grants, queryScopes, task, revoke: () => revocation.abort() };
 }
 const query = (changes: Partial<RecallQuery> = {}): RecallQuery => ({ receiptId: "recall-1", scopes: [A], ...changes });
 function barrier() {
@@ -65,41 +59,36 @@ describe("bounded public Runtime memory recall on real Node storage", () => {
     const result = await task().recall(query({ scopes: [A, B], limits: { maxScanned: 5 } }));
     expect(result).toMatchObject({ receiptId: "recall-1", policyVersion: 4, taxonomyVersion: 2, stopped: "scan-limit" });
     expect(result.cost).toMatchObject({ directoryEntries: 0, directoryEnumerations: 0, directoryTraversal: "bounded", recordsScanned: 5, complete: true });
-    expect(result.cost.bodyReads).toBeGreaterThanOrEqual(result.hits.length * 2);
+    // Each returned body is read from storage once: no second canonical read before return.
+    expect(result.cost.bodyReads).toBeGreaterThanOrEqual(result.hits.length);
     expect(result.cost.metadataReads).toBeGreaterThanOrEqual(5);
     expect(limits).toEqual([5]);
     expect(result.hits.every((hit) => hit.entry.owner === A.owner)).toBe(true);
   });
 
-  it("authorizes query before any scan, and missing query authority never falls back to hydrate", async () => {
-    for (const missing of [true, false]) {
-      const fixture = await setup({ ...(missing ? { queryAuthority: false as const } : {}) });
-      await fixture.runtime.memory.write({ ...A, text: "private fact", origin: "person" });
-      let reads = 0;
-      const list = fixture.host.storage.list.bind(fixture.host.storage), get = fixture.host.storage.get.bind(fixture.host.storage);
-      fixture.host.storage.list = async (request) => { reads += 1; return list(request); };
-      fixture.host.storage.get = async (request) => { reads += 1; return get(request); };
-      if (missing) expect(await fixture.task().recall(query())).toMatchObject({ outcome: "unavailable", hits: [] });
-      else {
-        fixture.grants.query = false;
-        await expect(fixture.task().recall(query())).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
-      }
-      expect(reads).toBe(0);
-    }
+  it("asks the App once before any scan; a refusal reads nothing and never falls back to hydrate", async () => {
+    const fixture = await setup();
+    await fixture.runtime.memory.write({ ...A, text: "private fact", origin: "person" });
+    let reads = 0;
+    const list = fixture.host.storage.list.bind(fixture.host.storage), get = fixture.host.storage.get.bind(fixture.host.storage);
+    fixture.host.storage.list = async (request) => { reads += 1; return list(request); };
+    fixture.host.storage.get = async (request) => { reads += 1; return get(request); };
+    fixture.grants.query = false;
+    await expect(fixture.task().recall(query())).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    expect(reads).toBe(0);
+    expect(fixture.queryScopes).toEqual([[A]]);
   });
 
-  it("redacts physical counts while exposing only authorized candidates", async () => {
+  it("reports physical counts and exposes only eligible candidates", async () => {
     const fixture = await setup();
     await fixture.runtime.memory.write({ ...A, text: "permitted", origin: "person" });
-    const denied = await fixture.runtime.memory.write({ ...A, text: "private", origin: "person" });
-    fixture.grants.denied.push(denied.ref.id); fixture.grants.visibleCost = false;
+    const hidden = await fixture.runtime.memory.write({ ...A, text: "private", origin: "person" });
+    await fixture.runtime.memory.pause(hidden.ref, "hidden", { expectedVersion: 1, operationId: "hide" });
     const result = await fixture.task().recall(query());
     expect(result.hits.map((hit) => hit.entry.text)).toEqual(["permitted"]);
-    expect(result.cost).toMatchObject({ recordsScanned: "unknown", directoryEntries: "unknown", directoryEnumerations: "unknown",
-      metadataReads: "unknown", bodyReads: "unknown", candidatesExposed: 1, complete: true });
-    expect(result.stopped).toBe("unknown");
-    expect((await fixture.task().recall(query({ limits: { maxScanned: 1 } }))).stopped).toBe("unknown");
-    expect(JSON.stringify(result)).not.toContain(denied.ref.id);
+    expect(result.cost).toMatchObject({ recordsScanned: 2, directoryTraversal: "bounded", candidatesExposed: 1, complete: true });
+    expect(result.stopped).toBe("end");
+    expect(JSON.stringify(result)).not.toContain(hidden.ref.id);
   });
 
   it("returns distinct skip and empty receipts, while explicit recall cannot be swallowed", async () => {
@@ -151,7 +140,7 @@ describe("bounded public Runtime memory recall on real Node storage", () => {
     const result = await pending;
     expect(result).toMatchObject({ outcome: reason, hits: [], cost: { complete: false, candidatesExposed: 0, bodyReads: "unknown", recordsScanned: "unknown" } });
     gate.release(); await new Promise<void>((resolve) => setImmediate(resolve));
-    expect(reads).toBe(1); expect(reader.entryIds).toEqual([]);
+    expect(reads).toBe(1); expect(reader.queryScopes).toEqual([[A]]);
     expect(await reader.runtime.memory.get(entry.ref)).toBeUndefined();
   });
 
@@ -164,18 +153,7 @@ describe("bounded public Runtime memory recall on real Node storage", () => {
     const pending = fixture.task().recall(mutable); await gate.entered;
     mutable.scopes[0]!.owner = "outsider"; mutable.filter.kinds[0] = "habit"; gate.release();
     expect((await pending).hits.map((hit) => hit.entry.text)).toEqual(["alice fact"]);
-    expect(fixture.queryScopes).toEqual([[A], [A]]);
-  });
-
-  it("rejects final query revocation and stale canonical versions after ranking", async () => {
-    const gate = barrier(); let queries = 0;
-    const fixture = await setup({ beforeQuery: async () => { queries += 1; if (queries === 2) { gate.enter(); await gate.wait; } } });
-    const entry = await fixture.runtime.memory.write({ ...A, text: "before", origin: "person" });
-    const pending = fixture.task().recall(query()); await gate.entered;
-    await fixture.runtime.memory.update(entry.ref, { text: "after" }, { expectedVersion: 1, operationId: "edit-during-final-grant" });
-    gate.release(); await expect(pending).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
-    fixture.grants.query = false;
-    await expect(fixture.task().recall(query())).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    expect(fixture.queryScopes).toEqual([[A]]);
   });
 
   it("does not expose forged ranker bodies and rejects unissued versions without fallback", async () => {
@@ -209,62 +187,21 @@ describe("bounded public Runtime memory recall on real Node storage", () => {
     expect(await fixture.task().recall(query())).toMatchObject({ outcome: "timeout", hits: [], cost: { complete: false } });
   });
 
-  it("rechecks the final scope grant and can revoke cost visibility without exposing its old decision", async () => {
-    let fixture!: Awaited<ReturnType<typeof setup>>, calls = 0, revoke = false;
-    fixture = await setup({ beforeQuery: async () => { calls += 1; if (calls % 2 === 0) {
-      if (revoke) fixture.grants.query = false; else fixture.grants.visibleCost = false;
-    } } });
+  it("a revoke during the scan stops the recall before any body is returned", async () => {
+    const fixture = await setup();
     await fixture.runtime.memory.write({ ...A, text: "permitted", origin: "person" });
-    expect((await fixture.task().recall(query())).cost.bodyReads).toBe("unknown");
-    revoke = true;
+    const list = fixture.host.storage.list.bind(fixture.host.storage);
+    fixture.host.storage.list = async (request) => { const page = await list(request); fixture.revoke(); return page; };
     await expect(fixture.task().recall(query())).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
   });
 
-  it("does not add Host I/O after the final grant and lifecycle check", async () => {
-    let finalGrant = false, clocksAfterFinalGrant = 0;
-    const fixture = await setup({ beforeGrant: async () => {
-      if (fixture.queryScopes.length === 2) finalGrant = true;
-    } });
-    const clock = fixture.host.readClock.bind(fixture.host);
-    fixture.host.readClock = async () => ({ ...await clock(),
-      wallTimeMs: finalGrant && ++clocksAfterFinalGrant >= 2 ? 2000 : 1000 });
-    await fixture.runtime.memory.write({ ...A, text: "temporary fact", origin: "person", meta: { expiresAtMs: 1500 } });
-    const result = await fixture.task().recall(query());
-    expect(result.outcome).toBe("ready");
-    expect(clocksAfterFinalGrant).toBe(1);
-  });
-
-  it.each(["failed", "cancelled", "timeout"] as const)("redacts physical cost on %s without waiting for another diagnostic grant", async (outcome) => {
-    const cfg = policy(), gate = barrier(), controller = new AbortController();
-    let fixture!: Awaited<ReturnType<typeof setup>>;
-    fixture = await setup({ policy: { ...cfg, matrix: { default: { ...cfg.matrix.default, read: { modes: ["task"], algorithm: "vector" } } } },
-      beforeQuery: async () => {
-        if (fixture.queryScopes.length === 2) { gate.enter(); await gate.wait; }
-      },
-      vector: (_query, entries) => {
-        fixture.grants.visibleCost = false;
-        if (outcome === "failed") throw new Error("ranking unavailable");
-        return entries.map((entry) => ({ entry, score: 1, by: "vector" }));
-      } });
-    await fixture.runtime.memory.write({ ...A, text: "visible before failure", origin: "person" });
-    const pending = fixture.task().recall(query({ signal: controller.signal, limits: { timeoutMs: outcome === "timeout" ? 30 : 5000 } }));
-    if (outcome !== "failed") { await gate.entered; if (outcome === "cancelled") controller.abort(); }
-    const result = await pending;
-    expect(result).toMatchObject({ outcome, hits: [], cost: { directoryEntries: "unknown", metadataReads: "unknown",
-      recordsScanned: "unknown", bodyReads: "unknown", candidatesExposed: 1 } });
-    expect(fixture.queryScopes).toHaveLength(outcome === "failed" ? 1 : 2);
-    gate.release();
-  });
-
-  it.each(["cancelled", "timeout"] as const)("keeps %s active during the final batch grant", async (outcome) => {
+  it.each(["cancelled", "timeout"] as const)("keeps %s active during the App decision", async (outcome) => {
     const gate = barrier(), controller = new AbortController();
-    const fixture = await setup({ beforeGrant: async () => {
-      if (fixture.queryScopes.length === 2) { gate.enter(); await gate.wait; }
-    } });
+    const fixture = await setup({ beforeQuery: async () => { gate.enter(); await gate.wait; } });
     await fixture.runtime.memory.write({ ...A, text: "waiting for current grant", origin: "person" });
     const pending = fixture.task().recall(query({ signal: controller.signal, limits: { timeoutMs: outcome === "timeout" ? 30 : 5000 } }));
     await gate.entered; if (outcome === "cancelled") controller.abort();
-    expect(await pending).toMatchObject({ outcome, hits: [], cost: { recordsScanned: "unknown" } });
+    expect(await pending).toMatchObject({ outcome, hits: [] });
     gate.release();
   });
 });

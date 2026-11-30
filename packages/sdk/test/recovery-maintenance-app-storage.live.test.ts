@@ -26,7 +26,7 @@ async function ready() {
   const root = mkdtempSync(join(tmpdir(), "prologue-maintenance-index-")); roots.push(root);
   const host = createNodeHost({ storageRoot: root });
   const fixture = memoryFixture(APP.appId, [OWNER], ["write", "read"]);
-  const authority: MemoryAuthority = { ...fixture.memoryAuthority, authorizeAdoption: async () => true };
+  const authority: MemoryAuthority = fixture.memoryAuthority;
   const runtime = await createRuntime({ app: APP, host, config: fixture.config, memoryAuthority: authority });
   try {
     const session = await runtime.sessions.create(); await session.appendEntry({ key: "retained", data: "Original Session body" });

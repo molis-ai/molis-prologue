@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createRuntime, createPrologueError, type MemoryAuthority, type MemoryMeta, type Runtime } from "../src/index.js";
+import { createRuntime, type MemoryAuthority, type MemoryMeta, type Runtime } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 
@@ -41,8 +41,7 @@ function barrier() {
 
 describe("online body-free purge preview on real Node storage", () => {
   it("finds raw Session originals after purge without granting ordinary reads or offline maintenance", async () => {
-    let adoption = 0;
-    const f = await ready({ authority: { authorizeAdoption: async () => { adoption++; return false; } } });
+    const f = await ready();
     const session = await f.runtime.sessions.create(), bound = f.runtime.bindMemory({ ...context, sessionRef: session.ref });
     const meta = { classification: { scenes: ["coding"], lifecycle: "conversation" } };
     const original = await bound.memory.write(input("Private formal body", meta));
@@ -60,7 +59,7 @@ describe("online body-free purge preview on real Node storage", () => {
     expect(candidates.items).toEqual([{ kind: "memory-candidate", ref: candidate.ref, expectedVersion: 1, identity: OWNER,
       state: "pending", sessionRef: session.ref, sources: [{ eventId: "event", version: "3" }] }]);
     expect(JSON.stringify([page, candidates])).not.toMatch(/Private|origin|meta|text|speaker/);
-    expect(writes).toBe(0); expect(adoption).toBe(0);
+    expect(writes).toBe(0);
     await expect(f.view.memory.get(original.ref)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
     await expect(f.view.memory.purge(original.ref, { identity: OWNER, expectedVersion: 2, operationId: "wrong" })).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
     await f.view.memory.purge(original.ref, { identity: OWNER, expectedVersion: 1, operationId: "fixed-original" });
@@ -72,18 +71,15 @@ describe("online body-free purge preview on real Node storage", () => {
     expect((await reopened.runtime.memory.get(other.ref))?.text).toBe("Keep other owner");
   });
 
-  it("uses delete independently from manage-read, but scope denial performs no storage reads", async () => {
-    let read = true, remove = true, scope = true;
+  it("a preview needs the App's deletion decision, independent of reads; a refusal performs no storage reads", async () => {
+    let read = true, remove = true;
     const f = await ready({ authority: {
-      authorize: async requests => requests.every(request => request.action === "read" ? read : request.action === "write" ? remove : true),
-      authorizeManagement: async () => ({ allowed: scope }),
+      authorize: async request => ({ allowed: request.action === "read" ? read : request.action === "write" ? remove : true }),
     } });
     const entry = await f.runtime.memory.write(input("Not disclosed")); read = false;
     expect((await f.view.previewPurge({ ...OWNER, kind: "memory" })).items[0]?.ref).toEqual(entry.ref);
     await expect(f.runtime.memory.get(entry.ref)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
-    read = true; remove = false;
-    await expect(f.view.previewPurge({ ...OWNER, kind: "memory" })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
-    scope = false; let scans = 0, bodies = 0;
+    read = true; remove = false; let scans = 0, bodies = 0;
     const list = f.host.storage.list.bind(f.host.storage), secure = f.host.storage.readSecure.bind(f.host.storage);
     f.host.storage.list = async request => { scans++; return list(request); };
     f.host.storage.readSecure = async request => { bodies++; return secure(request); };
@@ -142,15 +138,14 @@ describe("online body-free purge preview on real Node storage", () => {
     expect((await f.runtime.memory.list(OWNER))).toHaveLength(1);
   });
 
-  it.each(["version", "session-aba", "cancel", "revoke", "scope-revoke"] as const)("does not refresh or disclose the page after %s at its final gate", async change => {
-    const gate = barrier(), abort = new AbortController(); let checks = 0, granted = true, scopeGranted = true;
+  it.each(["version", "session-aba", "cancel", "revoke"] as const)("reads once after the App decides: %s during the decision", async change => {
+    const gate = barrier(), abort = new AbortController(); let armed = false, granted = true;
     const f = await ready({ authority: {
-      authorizeManagement: async () => { if (++checks === 2) { gate.enter(); await gate.held; } return { allowed: scopeGranted }; },
-      authorize: async () => granted,
-      assertCurrent: () => { if (!granted) throw createPrologueError("MEMORY_SCOPE_DENIED", "Revoked"); },
+      authorize: async request => { if (armed && request.action === "write") { armed = false; gate.enter(); await gate.held; } return { allowed: granted }; },
     } });
     const session = await f.runtime.sessions.create(), bound = f.runtime.bindMemory({ ...context, sessionRef: session.ref });
     const original = await bound.memory.write(input("Original body", { classification: { scenes: ["coding"], lifecycle: "conversation" } }));
+    armed = true;
     const promise = f.view.previewPurge({ ...OWNER, kind: "memory", signal: abort.signal });
     await gate.entered;
     if (change === "session-aba") { await session.archive(); await session.restore(); }
@@ -160,11 +155,15 @@ describe("online body-free purge preview on real Node storage", () => {
     }
     if (change === "cancel") abort.abort();
     if (change === "revoke") granted = false;
-    if (change === "scope-revoke") scopeGranted = false;
     gate.release();
     if (change === "cancel") expect(await promise).toEqual({ outcome: "cancelled", exhausted: false, items: [], issues: [] });
-    else await expect(promise).rejects.toMatchObject({ code: change === "version" ? "STORAGE_CONFLICT" : "MEMORY_SCOPE_DENIED" });
-    granted = true; scopeGranted = true;
+    else if (change === "revoke") await expect(promise).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    else {
+      const page = await promise;
+      expect(page.items.map(item => item.expectedVersion)).toEqual([change === "version" ? 2 : 1]);
+      expect(JSON.stringify(page)).not.toMatch(/Original body|Successor body/);
+    }
+    granted = true;
     const after = await f.view.previewPurge({ ...OWNER, kind: "memory" });
     expect(after.items[0]?.expectedVersion).toBe(change === "version" ? 2 : 1);
   });
@@ -231,7 +230,7 @@ describe("online body-free purge preview on real Node storage", () => {
 
   it("cancels a continuation at its original cursor before scanning and freezes input while scope authorization waits", async () => {
     const gate = barrier(); let hold = false;
-    const f = await ready({ authority: { authorizeManagement: async () => { if (hold) { hold = false; gate.enter(); await gate.held; } return { allowed: true }; } } });
+    const f = await ready({ authority: { authorize: async () => { if (hold) { hold = false; gate.enter(); await gate.held; } return { allowed: true }; } } });
     await f.runtime.memory.write(input("one")); await f.runtime.memory.write(input("two"));
     const first = await f.view.previewPurge({ ...OWNER, kind: "memory", limit: 1 }); expect(first.cursor).toBeDefined();
     const abort = new AbortController(); abort.abort();
@@ -244,13 +243,13 @@ describe("online body-free purge preview on real Node storage", () => {
   });
 
   it("selects only a fixed canonical personal Session without requiring unrelated delete grants or following evidence links", async () => {
-    let selected = "", armed = false; const checked: string[] = [];
+    let armed = false; const checked: string[] = [];
     // With read/write/approve, a deletion is a write: arm the check only once the setup writes are done.
-    const f = await ready({ authority: { authorize: async requests => requests.every(request => {
-      if (!armed || request.action !== "write") return true;
-      checked.push(request.target.ref.id); return request.target.sessionRef?.id === selected;
-    }) } });
-    const session = await f.runtime.sessions.create(), unrelated = await f.runtime.sessions.create(); selected = session.ref.id;
+    const f = await ready({ authority: { authorize: async request => {
+      if (armed && request.action === "write") checked.push(...(request.refs ?? []).map(ref => ref.id));
+      return { allowed: true };
+    } } });
+    const session = await f.runtime.sessions.create(), unrelated = await f.runtime.sessions.create();
     const bound = f.runtime.bindMemory({ ...context, sessionRef: session.ref }), kept = f.runtime.bindMemory({ ...context, sessionRef: unrelated.ref });
     const meta = { classification: { scenes: ["coding"], lifecycle: "conversation" } };
     const target = await bound.memory.write({ ...PERSONAL, text: "Target", origin: "person", meta });

@@ -1,9 +1,8 @@
 import { createPrologueError, stableStringify, mintRef, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
-import { assertMemoryMeta, assertMemoryMutation, checkMemoryCancellation,
+import { assertMemoryMutation, checkMemoryCancellation,
   type MemoryEntry, type MemoryMeta, type MemoryMutationOptions, type MemoryScope, type MemoryStoreOwner, type MemoryStoredRow } from "./memory.js";
 import { freezeMemoryValue, MEMORY_REGISTRY_VERSION, memoryRegistryScope } from "./memory-record.js";
-import { assertMemorySourceIdentities, assertMemorySourceRefs, candidateCreationId,
-  type MemorySourceIdentity, type MemorySourcePort, type MemorySourceRef } from "./candidate-sources.js";
+import type { MemorySourceIdentity, MemorySourcePort } from "./candidate-sources.js";
 import type { MemoryPromotionPolicy } from "./promotion.js";
 import type { MemoryExtractor } from "./formation.js";
 import type { ScopedCandidate } from "./candidates.js";
@@ -81,7 +80,8 @@ export function assertCandidateIntent(value: Pick<ScopedCandidate, "replacement"
   } catch { throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate replacement or basis suggestion is invalid."); }
 }
 
-export async function decodeCandidateRow(stored: MemoryStoredRow, expected: { readonly appId: string; readonly scope: MemoryScope; readonly owner: string; readonly id?: string }): Promise<StoredCandidate> {
+/** Decode one persisted candidate: shape, identity and the fields readers touch; the Host store owns the bytes. */
+export function decodeCandidateRow(stored: MemoryStoredRow, expected: { readonly appId: string; readonly scope: MemoryScope; readonly owner: string; readonly id?: string }): StoredCandidate {
   if (!Number.isSafeInteger(stored.shape) || stored.shape !== CANDIDATE_ROW_SHAPE) {
     throw createPrologueError("REGISTRY_SHAPE_AHEAD", "That candidate shape is not supported by this writer.");
   }
@@ -90,53 +90,10 @@ export async function decodeCandidateRow(stored: MemoryStoredRow, expected: { re
   if (!Number.isSafeInteger(stored.at) || stored.at < 1 || raw === null || typeof raw !== "object"
     || typeof raw.id !== "string" || raw.id !== stored.id || raw.scope !== expected.scope || raw.owner !== expected.owner
     || (expected.id !== undefined && raw.id !== expected.id) || typeof raw.text !== "string" || typeof raw.origin !== "string"
-    || !Array.isArray(raw.tags) || raw.tags.some((tag) => typeof tag !== "string") || !Number.isSafeInteger(version) || version! < 1
-    || !["pending", "accepted", "promoted", "discarded", "expired", "cancelled"].includes(raw.state as string)
-    || !Number.isFinite(raw.createdAtMs) || (raw.settledAtMs !== undefined && !Number.isFinite(raw.settledAtMs))
-    || (raw.entryId !== undefined && typeof raw.entryId !== "string")
-    || (raw.entryVersion !== undefined && (!Number.isSafeInteger(raw.entryVersion) || raw.entryVersion < 1))) {
+    || !Array.isArray(raw.tags) || !Number.isSafeInteger(version) || version! < 1
+    || raw.meta === null || typeof raw.meta !== "object"
+    || !["pending", "accepted", "promoted", "discarded", "expired", "cancelled"].includes(raw.state as string)) {
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "That stored candidate does not match its identity or shape.");
-  }
-  assertMemoryMeta(raw.meta);
-  assertCandidateIntent(raw);
-  if ((raw.replacement !== undefined || raw.suggestedBasis !== undefined) && raw.creation === undefined) {
-    throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate shape cannot carry a formation intent.");
-  }
-  if (raw.decision !== undefined && (typeof raw.decision?.input !== "string" || typeof raw.decision.operationId !== "string"
-    || !raw.decision.operationId.trim() || !Number.isSafeInteger(raw.decision.expectedVersion) || raw.decision.expectedVersion < 1)) {
-    throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate decision cannot be resumed by this writer.");
-  }
-  if (raw.creation !== undefined) {
-    if (raw.creation === null || typeof raw.creation !== "object" || typeof raw.creation.input !== "string"
-      || typeof raw.creation.operationId !== "string" || !raw.creation.operationId.trim()
-      || raw.id !== await candidateCreationId({ appId: expected.appId, scope: raw.scope, owner: raw.owner, operationId: raw.creation.operationId })) {
-      throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate creation does not match its persistent identity.");
-    }
-  } else if (raw.id.startsWith("proposal1.")) {
-    throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate is missing its persistent creation identity.");
-  }
-  if (raw.sources !== undefined) {
-    if (raw.creation === undefined) throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate shape cannot carry source identities.");
-    assertMemorySourceIdentities(raw.sources);
-  }
-  if (raw.creation !== undefined) {
-    let original: Pick<ScopedCandidate, "replacement" | "suggestedBasis"> & { readonly sources?: readonly MemorySourceRef[] };
-    try {
-      original = JSON.parse(raw.creation.input) as typeof original;
-      if (original === null || typeof original !== "object" || Array.isArray(original)) throw new Error();
-    } catch {
-      throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate creation input cannot be read.");
-    }
-    if (original.sources !== undefined) assertMemorySourceRefs(original.sources);
-    assertCandidateIntent(original);
-    if (stableStringify(original.replacement ?? null) !== stableStringify(raw.replacement ?? null)
-      || original.suggestedBasis !== raw.suggestedBasis) {
-      throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate formation intent no longer matches its creation.");
-    }
-    const identities = raw.sources?.map(({ eventId, version }) => ({ eventId, version }));
-    if (stableStringify(original.sources ?? null) !== stableStringify(identities ?? null)) {
-      throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate source identity no longer matches its creation.");
-    }
   }
   // A retired cancellation closed the candidate; it reads as discarded and keeps no receipt.
   const { resolution: _retired, ...current } = raw as StoredCandidate & { readonly resolution?: unknown };
@@ -215,7 +172,7 @@ export class CandidateRecords {
         if (known !== row) throw createPrologueError("STORAGE_CONFLICT", "That candidate changed while its persisted value was being read.");
         this.held.delete(ref.id); this.versions.delete(ref.id); row = undefined;
       } else {
-        const decoded = await decodeCandidateRow(current, { ...row, id: ref.id, appId: this.input.appId });
+        const decoded = decodeCandidateRow(current, { ...row, id: ref.id, appId: this.input.appId });
         if ((this.versions.get(ref.id) ?? 0) > current.at || known.version > decoded.version) {
           throw createPrologueError("STORAGE_CONFLICT", "That candidate changed while its persisted value was being read.");
         }
@@ -240,7 +197,7 @@ export class CandidateRecords {
       if (this.held.get(ref.id) !== known) throw createPrologueError("STORAGE_CONFLICT", "That candidate changed while its persisted value was being read.");
       this.held.delete(ref.id); this.versions.delete(ref.id); return undefined;
     }
-    const decoded = await decodeCandidateRow(stored, { ...location, id: ref.id, appId: this.input.appId });
+    const decoded = decodeCandidateRow(stored, { ...location, id: ref.id, appId: this.input.appId });
     if ((this.versions.get(ref.id) ?? 0) > stored.at || (this.held.get(ref.id)?.version ?? 0) > decoded.version) {
       throw createPrologueError("STORAGE_CONFLICT", "That candidate changed while its persisted value was being read.");
     }
@@ -256,7 +213,7 @@ export class CandidateRecords {
       if (this.held.get(id) !== known || this.versions.get(id) !== at) throw createPrologueError("STORAGE_CONFLICT", "That candidate changed while it was read.");
       this.held.delete(id); this.versions.delete(id); return undefined;
     }
-    const row = await decodeCandidateRow(stored, { appId: this.input.appId, scope, owner, id });
+    const row = decodeCandidateRow(stored, { appId: this.input.appId, scope, owner, id });
     if ((this.versions.get(id) ?? 0) > stored.at || (this.held.get(id)?.version ?? 0) > row.version) {
       throw createPrologueError("STORAGE_CONFLICT", "That candidate changed while it was read.");
     }

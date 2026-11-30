@@ -1,6 +1,5 @@
 import { mkdtempSync, mkdirSync, existsSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -39,23 +38,23 @@ async function fixture(options: {
   const root = mkdtempSync(join(tmpdir(), "prologue-indexed-fallback-synthetic-"));
   const host = createNodeHost({ storageRoot: root });
   const io = { pages: [] as { limit: number; cursor?: string }[], captures: [] as string[][], refreshes: [] as string[][] };
-  const control = { query: true, denied: new Set<string>(), failRefresh: false,
-    afterRefresh: undefined as (() => Promise<void>) | undefined };
+  const revocation = new AbortController();
+  const control = { query: true, denied: new Set<string>(), failPage: false, revoke: () => revocation.abort(),
+    afterPage: undefined as (() => Promise<void>) | undefined };
   const observations = host.storage.observations!.bind(host.storage);
   host.storage.observations = kind => {
     const reader = observations(kind); if (reader === undefined) return undefined;
     const wrap = (source: Awaited<ReturnType<typeof reader.capture>>): typeof source => ({ ...source,
-      async refresh(ids) {
-        io.refreshes.push([...ids]);
-        const current = await source.refresh(ids);
-        await control.afterRefresh?.();
-        if (control.failRefresh) throw createPrologueError("HOST_RESPONSE_INVALID", "Synthetic indexed refresh failure.");
-        return wrap(current);
-      },
+      async refresh(ids) { io.refreshes.push([...ids]); return wrap(await source.refresh(ids)); },
     });
     return { ...reader,
       async capture(ids) { io.captures.push([...ids]); return wrap(await reader.capture(ids)); },
-      async page(input) { io.pages.push({ ...input }); const page = await reader.page(input); return { ...page, observation: wrap(page.observation) }; },
+      async page(input) {
+        io.pages.push({ ...input }); const page = await reader.page(input);
+        await control.afterPage?.();
+        if (control.failPage) throw createPrologueError("HOST_RESPONSE_INVALID", "Synthetic indexed page failure.");
+        return { ...page, observation: wrap(page.observation) };
+      },
     };
   };
   const runtime = await createRuntime({ app: APP, host,
@@ -72,8 +71,8 @@ async function fixture(options: {
         fallback: { algorithm: "keyword", on: ["failed", "unavailable"] }, ...options.read } }, ...(options.rows === undefined ? {} : { rows: options.rows }) } } },
     memoryAuthority: {
       defaultContext: { consumer: "person", currentScene: "coding", purpose: "management" },
-      authorize: async batch => batch.every(item => !control.denied.has(item.target.ref.id)),
-      authorizeRecall: async () => ({ allowed: control.query, storageCost: "visible" }),
+      authorize: async request => ({ revoked: revocation.signal,
+        allowed: control.query && !(request.refs ?? []).some(ref => control.denied.has(ref.id)) }),
     },
   });
   runtimes.push(runtime);
@@ -86,7 +85,7 @@ async function fixture(options: {
 const operations = (io: Awaited<ReturnType<typeof fixture>>["io"]) => io.pages.length + io.captures.length + io.refreshes.length;
 
 describe("indexed recall and explicit keyword fallback share one reader", () => {
-  it("keeps an exposed first page, original cursor, remaining discovery allowance and real refresh cost", async () => {
+  it("keeps an exposed first page, original cursor and remaining discovery allowance, reading each body once", async () => {
     let old: MemoryRecallReader | undefined, first: MemoryEntry | undefined;
     const f = await fixture({ recaller: { algorithm: "custom-query", async recall({ reader }) {
       old = reader; first = (await reader.next({ limit: 1 })).entries[0]; return failed();
@@ -99,9 +98,10 @@ describe("indexed recall and explicit keyword fallback share one reader", () => 
     expect(result.hits.every(hit => hit.by === "keyword" && hit.algorithm === undefined)).toBe(true);
     expect(f.io.pages.map(page => page.limit)).toEqual([1, 1]);
     expect(f.io.pages[0]!.cursor).toBeUndefined(); expect(f.io.pages[1]!.cursor).toBeDefined();
-    expect(f.io.captures).toEqual([]); expect(f.io.refreshes.map(ids => ids.length)).toEqual([1, 1, 1]);
+    // No canonical refresh: each page row is read once.
+    expect(f.io.captures).toEqual([]); expect(f.io.refreshes).toEqual([]);
     expect(result.cost).toMatchObject({ recallerCalls: 1, recordsScanned: 2, candidatesExposed: 2,
-      metadataReads: 5, bodyReads: 2, complete: false });
+      metadataReads: 2, bodyReads: 2, complete: false });
     expect(result.cost.recallerUsage).toBeUndefined();
     expect(result.attempts.map(attempt => [attempt.algorithm, attempt.outcome])).toEqual([["custom-query", "failed"], ["keyword", "ready"]]);
     const before = operations(f.io);
@@ -110,13 +110,13 @@ describe("indexed recall and explicit keyword fallback share one reader", () => 
     expect(operations(f.io)).toBe(before);
   });
 
-  it("runs missing-vector fallback through indexed canonical refresh while default and unknown custom remain closed", async () => {
+  it("runs missing-vector fallback over the one indexed read while default and unknown custom remain closed", async () => {
     const f = await fixture(); const entry = await f.write("amber preference"); f.reset();
     const result = await f.task.recall(query());
-    expect(result).toMatchObject({ outcome: "ready", vectorised: false, cost: { recordsScanned: 1, metadataReads: 2, bodyReads: 1, complete: true } });
+    expect(result).toMatchObject({ outcome: "ready", vectorised: false, cost: { recordsScanned: 1, metadataReads: 1, bodyReads: 1, complete: true } });
     expect(result.hits.map(hit => [hit.entry.ref, hit.by])).toEqual([[entry.ref, "keyword"]]);
     expect(result.attempts.map(attempt => [attempt.algorithm, attempt.outcome])).toEqual([["vector", "unavailable"], ["keyword", "ready"]]);
-    expect(f.io.pages.map(page => page.limit)).toEqual([8]); expect(f.io.refreshes.map(ids => ids.length)).toEqual([1]);
+    expect(f.io.pages.map(page => page.limit)).toEqual([8]); expect(f.io.refreshes).toEqual([]);
     for (const read of [{ algorithm: "vector", fallback: false as const }, { algorithm: "unknown-custom" }]) {
       await expect(fixture({ read })).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
     }
@@ -143,7 +143,7 @@ describe("indexed recall and explicit keyword fallback share one reader", () => 
       expect(result.hits.map(hit => hit.entry.ref.id)).toEqual([target.ref.id]);
       expect(result.stopped).toBe("algorithm-stop"); expect(f.io.pages).toEqual([]);
       expect(f.io.captures.every(ids => ids.length === 1 && ids[0]!.includes(target.ref.id))).toBe(true);
-      expect(f.io.captures).toHaveLength(3); // fixed found/expose/final checks, with no new identity.
+      expect(f.io.captures).toHaveLength(1); // the one exact read; expose and return reuse it.
     }
   });
 
@@ -151,7 +151,7 @@ describe("indexed recall and explicit keyword fallback share one reader", () => 
     const gate = barrier();
     const f = await fixture({ recaller: { algorithm: "custom-query", async recall() { gate.enter(); await gate.wait; return failed(); } } });
     await f.write("amber preference"); f.reset();
-    const pending = f.task.recall(query()); await gate.entered; f.control.query = false; gate.release();
+    const pending = f.task.recall(query()); await gate.entered; f.control.revoke(); gate.release();
     await expect(pending).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
     expect(operations(f.io)).toBe(0);
   });
@@ -163,7 +163,7 @@ describe("indexed recall and explicit keyword fallback share one reader", () => 
     } } });
     await f.write("amber preference"); f.reset();
     const pending = f.task.recall({ ...query(), limits: { maxScanned: 1 } }); await gate.entered;
-    if (change === "revoke-entry") f.control.denied.add(issued!.ref.id);
+    if (change === "revoke-entry") f.control.revoke();
     else if (change === "change") await f.runtime.memory.update(issued!.ref, { text: "changed" }, { expectedVersion: issued!.version, operationId: "indexed-fallback-change" });
     else await f.runtime.memory.remove(issued!.ref, { expectedVersion: issued!.version, operationId: "indexed-fallback-remove" });
     gate.release();
@@ -171,60 +171,36 @@ describe("indexed recall and explicit keyword fallback share one reader", () => 
     expect(f.io.pages).toHaveLength(1);
   });
 
-  it("does not erase an actual indexed refresh failure swallowed by the plugin", async () => {
+  it("does not erase an actual indexed page failure swallowed by the plugin", async () => {
     const f = await fixture({ recaller: { algorithm: "custom-query", async recall({ reader }) {
       try { await reader.next({ limit: 1 }); } catch { /* reader retains its own failure */ }
       return failed();
     } } });
-    await f.write("amber preference"); f.reset(); f.control.failRefresh = true;
+    await f.write("amber preference"); f.reset(); f.control.failPage = true;
     const result = await f.task.recall(query());
     expect(result).toMatchObject({ outcome: "failed", hits: [], errorCode: "HOST_RESPONSE_INVALID", cost: { complete: false, recallerCalls: 1 } });
-    expect(result.attempts).toHaveLength(1); expect(f.io.pages).toHaveLength(1); expect(f.io.refreshes).toHaveLength(1);
+    expect(result.attempts).toHaveLength(1); expect(f.io.pages).toHaveLength(1);
   });
 
-  it("fails closed when same-version indexed ciphertext changes before fallback canonical refresh", async () => {
-    const gate = barrier(); let selected: MemoryEntry;
-    const f = await fixture({ recaller: { algorithm: "custom-query", async recall({ reader }) {
-      selected = (await reader.next({ limit: 1 })).entries[0]!; gate.enter(); await gate.wait; return failed();
-    } } });
-    await f.write("amber preference authenticated original"); f.reset();
-    const pending = f.task.recall({ ...query(), limits: { maxScanned: 1 } });
-    void pending.catch(() => undefined); await gate.entered;
-    const db = new DatabaseSync(join(f.root, "records.sqlite"));
-    try {
-      const kind = APP.appId + "~memories";
-      const row = db.prepare("SELECT id,envelope FROM records WHERE kind=? AND id LIKE ?").get(kind, `%${selected!.ref.id}.v1`)!;
-      const original = Buffer.from(row.envelope as Uint8Array);
-      const envelope = JSON.parse(original.toString()) as { secure: { body: string } };
-      const body = envelope.secure.body;
-      envelope.secure.body = (body[0] === "A" ? "B" : "A") + body.slice(1);
-      const changed = Buffer.from(JSON.stringify(envelope)); expect(changed.length).toBe(original.length);
-      db.prepare("UPDATE records SET envelope=? WHERE kind=? AND id=?").run(changed, kind, row.id as string);
-    } finally { db.close(); gate.release(); }
-    const result = await pending;
-    expect(result).toMatchObject({ outcome: "failed", errorCode: "STORAGE_ENCRYPTION_UNAVAILABLE", hits: [], cost: { complete: false } });
-    expect(f.io.pages).toHaveLength(1); expect(f.io.refreshes).toHaveLength(2);
-  });
-
-  it("refuses fallback while a real indexed refresh is still pending", async () => {
+  it("refuses fallback while a real indexed page read is still pending", async () => {
     const gate = barrier(); let read: Promise<unknown> | undefined;
     const f = await fixture({ recaller: { algorithm: "custom-query", async recall({ reader }) {
       read = reader.next({ limit: 1 }); void read.catch(() => undefined); await gate.entered; return failed();
     } } });
     await f.write("amber preference"); f.reset();
-    f.control.afterRefresh = async () => { gate.enter(); await gate.wait; };
+    f.control.afterPage = async () => { gate.enter(); await gate.wait; };
     await expect(f.task.recall(query())).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
     const before = operations(f.io); gate.release(); await read!.catch(() => undefined);
     expect(operations(f.io)).toBe(before); expect(f.io.pages).toHaveLength(1);
   });
 
-  it.each(["cancelled", "timeout"] as const)("closes %s during indexed refresh without late discovery or injection", async outcome => {
+  it.each(["cancelled", "timeout"] as const)("closes %s during an indexed page read without late discovery or injection", async outcome => {
     const gate = barrier(); let old: MemoryRecallReader | undefined;
     const f = await fixture({ recaller: { algorithm: "custom-query", async recall({ reader }) {
       old = reader; await reader.next({ limit: 1 }); return failed();
     } } });
     await f.write("amber preference"); f.reset();
-    f.control.afterRefresh = async () => { gate.enter(); await gate.wait; };
+    f.control.afterPage = async () => { gate.enter(); await gate.wait; };
     const controller = new AbortController();
     const pending = f.task.recall({ ...query(), signal: controller.signal, limits: { timeoutMs: outcome === "timeout" ? 50 : 5000 } });
     await gate.entered; if (outcome === "cancelled") controller.abort();
@@ -281,6 +257,6 @@ it("carries combined indexed cost and fallback attempts through the real Context
   const final = result.events.filter((event): event is Extract<ModelEvent, { type: "memory-context" }> => event.type === "memory-context").at(-1);
   expect(final).toMatchObject({ status: "response-observed", tokens: actualTokens, budgetTokens: budget,
     references: [{ receiptId: choice!.retrieval!.receiptId, id: small.ref.id, version: small.version }] });
-  expect(f.io.pages.length).toBeGreaterThan(0); expect(f.io.refreshes.length).toBeGreaterThan(0);
+  expect(f.io.pages.length).toBeGreaterThan(0); expect(f.io.refreshes).toEqual([]);
   expect(existsSync(join(f.root, "records.sqlite"))).toBe(true);
 }, 20_000);

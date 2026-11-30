@@ -31,7 +31,7 @@ async function fixture(options: { budget?: number; maxItems?: number; maxChars?:
   const compactorInputs: string[] = [];
   const atTool = barrier(), continueTool = barrier(), inGrant = barrier(), continueGrant = barrier();
   let allowExplicit = true, holdGrant = false, grantHeld = false, reads = 0;
-  let onAuthorization: (batch: readonly MemoryAuthorizationRequest[]) => Promise<void> = async () => undefined;
+  let onAuthorization: (request: MemoryAuthorizationRequest) => Promise<void> = async () => undefined;
   const denied = new Set<string>();
   const inPrepare = barrier(), continuePrepare = barrier();
   let firstPrepare = true;
@@ -70,14 +70,15 @@ async function fixture(options: { budget?: number; maxItems?: number; maxChars?:
       maxItems: options.maxItems ?? 20, maxChars: options.maxChars ?? 2000 },
       matrix: { default: { ...configured.config.memory.matrix.default, read: { modes: ["resident", "task", "explicit"] } },
         ...(options.omittedRace ? { rows: [{ id: "hidden", selector: { kinds: ["hidden"] }, read: { modes: [] } }] } : {}) } } },
+    // A Run's reads that name exact entries (expansion, carried context) are the explicit ones; the App may refuse them per entry.
     memoryAuthority: { ...configured.memoryAuthority,
-      async authorizeRecall(request) {
-        if (request.readMode === "explicit" && holdGrant) { grantHeld = true; inGrant.release(); await continueGrant.wait; }
-        const result = await configured.memoryAuthority.authorizeRecall!(request);
-        return { ...result, allowed: result.allowed && (request.readMode !== "explicit" || allowExplicit) };
+      async authorize(request) {
+        const named = request.action === "read" && request.context.purpose === "task" && request.refs !== undefined;
+        if (named && request.operation === "read" && holdGrant && !grantHeld) { grantHeld = true; inGrant.release(); await continueGrant.wait; }
+        await onAuthorization(request);
+        return { allowed: (!named || (allowExplicit && !request.refs!.some((ref) => denied.has(ref.id))))
+          && (await configured.memoryAuthority.authorize(request)).allowed };
       },
-      async authorize(requests) { await onAuthorization(requests); return requests.every((one) => one.action !== "read" || (!denied.has(one.target.ref.id)
-        && (one.readMode !== "explicit" || allowExplicit))) && configured.memoryAuthority.authorize(requests); },
     },
     contextTokenCounter: { basis: "conservative-estimate", count: (text) => { onCount(text); return { tokens: text.length, basis: "conservative-estimate" }; } },
     rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
@@ -397,19 +398,15 @@ it.each(["resident", "task"] as const)("canonical %s and expanded identity share
 it.each(["unchanged", "remove", "class-off"] as const)("budget-omitted A stays out of the complete next payload while valid B dispatches after %s during B authorization", async (action) => {
   const f = await fixture({ omittedRace: true });
   const inB = barrier(), continueB = barrier();
-  let recalledBoth = false, authorizedA = 0, held = false;
+  let recalledBoth = false, held = false;
   try {
     const [a, b] = f.entries;
-    f.setAuthorizationObserver(async batch => {
-      const reads = batch.filter(one => one.action === "read" && one.readMode === "explicit");
-      if (reads.length === 2 && reads.some(one => one.target.ref.id === a!.ref.id) && reads.some(one => one.target.ref.id === b!.ref.id)) recalledBoth = true;
-      if (!recalledBoth || reads.length !== 1) return;
-      if (reads[0]!.target.ref.id === a!.ref.id) authorizedA++;
-      // After the recall's final joint authorization, A completes its canonical
-      // read (two current grants and the payload-policy grant); B then waits.
-      if (!held && authorizedA >= 3 && reads[0]!.target.ref.id === b!.ref.id) {
-        held = true; inB.release(); await continueB.wait;
-      }
+    // Hold the first App question that names B alone: A was already handled (omitted by budget).
+    f.setAuthorizationObserver(async request => {
+      const refs = request.refs ?? [];
+      if (request.action !== "read" || request.context.purpose !== "task") return;
+      if (refs.some(ref => ref.id === a!.ref.id) && refs.some(ref => ref.id === b!.ref.id)) recalledBoth = true;
+      if (!held && recalledBoth && refs.length === 1 && refs[0]!.id === b!.ref.id) { held = true; inB.release(); await continueB.wait; }
     });
     f.setTool(async (_turn, memory) => {
       const expanded = await memory.expand({ references: [reference(a!), reference(b!)] });
@@ -418,7 +415,6 @@ it.each(["unchanged", "remove", "class-off"] as const)("budget-omitted A stays o
     });
     const started = await f.start({ skip: true, addressable: true, budgetChars: 100 }), done = terminal(started.run);
     await inB.wait;
-    expect(authorizedA).toBe(3);
     if (action === "remove") await f.runtime.memory.remove(a!.ref, { expectedVersion: 1, operationId: "remove-budget-omitted" });
     if (action === "class-off") await f.runtime.memory.setMeta(a!.ref, { ...a!.meta, kind: "hidden" }, { expectedVersion: 1, operationId: "hide-budget-omitted" });
     continueB.release();

@@ -1,7 +1,7 @@
 import { createPrologueError, stableStringify, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
-import { checkMemoryCancellation, freezeMemoryValue, memoryRegistryScope, type MemoryPurgeOptions, type MemoryRowStore, type MemoryScope } from "./memory-record.js";
+import { checkMemoryCancellation, memoryRegistryScope, type MemoryPurgeOptions, type MemoryRowStore } from "./memory-record.js";
 import { memoryDataFields, snapshotMemoryContent } from "./content.js";
-import type { MemoryAccess, MemoryAccessRequest, MemoryCallerContext } from "./access.js";
+import type { MemoryAccess, MemoryAccessRequest, MemoryGrant } from "./access.js";
 
 export interface MemorySessionPurgeSelection {
   readonly kind: "session";
@@ -9,15 +9,6 @@ export interface MemorySessionPurgeSelection {
   /** Parent App deletion decision, retained across all pages and retries. */
   readonly operationId: string;
 }
-export type MemoryPurgeInspection =
-  | { readonly purpose: "session-preview"; readonly kind: "memory" | "memory-candidate"; readonly selection: MemorySessionPurgeSelection }
-  | { readonly purpose: "session-purge"; readonly selection: MemorySessionPurgeSelection;
-      readonly ref: ExactRef<"memory"> | ExactRef<"memory-candidate">;
-      readonly identity: { readonly scope: MemoryScope; readonly owner: string };
-      readonly expectedVersion: number; readonly operationId: string };
-export type MemoryPurgeInspectionAuthorizationRequest = MemoryPurgeInspection & {
-  readonly appId: string; readonly context: MemoryCallerContext;
-};
 export interface MemorySessionPurgePreviewInput {
   readonly kind: "memory" | "memory-candidate";
   readonly selection: MemorySessionPurgeSelection;
@@ -54,27 +45,25 @@ export function normalizePurgePage<T extends { readonly cursor?: string; readonl
     continuation: (next: string) => stableStringify({ query, cursor: next }) };
 }
 
-/** Only delete requests for the already selected canonical binding may carry the grant. */
-export function sessionPurgeAccess(access: MemoryAccess, selection: MemorySessionPurgeSelection, current: () => void): MemoryAccess {
+/** Only delete requests for the already selected canonical binding ride on the Session deletion's one grant. */
+export function sessionPurgeAccess(access: MemoryAccess, selection: MemorySessionPurgeSelection, grant: MemoryGrant): MemoryAccess {
   const selected = (request: MemoryAccessRequest): MemoryAccessRequest => {
-    if (request.action !== "delete" || stableStringify(request.target.sessionRef) !== stableStringify(selection.sessionRef)
-      || request.before !== undefined && stableStringify(request.before.sessionRef) !== stableStringify(selection.sessionRef))
+    if (request.action !== "delete" || request.target.sessionRef?.id !== selection.sessionRef.id
+      || request.before !== undefined && request.before.sessionRef?.id !== selection.sessionRef.id)
       throw createPrologueError("MEMORY_SCOPE_DENIED", "That original is outside the fixed Session deletion.");
     return { ...request, purgeSelection: selection };
   };
-  // The selection grant's synchronous current check rides on every delete fence: a revoke stops the commit.
+  // The selection's grant (and its revoke signal) rides on every delete fence: a revoke stops the commit.
   return { ...access,
-    async check(request) { current(); const value = await access.check(selected(request)); current(); return value; },
-    async checkCurrent(requests, options) {
-      const entries = await access.checkCurrent(requests.map(selected), options);
-      const check = () => { entries(); current(); }; check(); return check;
-    },
+    authorize: async (request) => request.operation === "delete" ? grant : access.authorize(request),
+    check: (request, held) => access.check(selected(request), held ?? grant),
+    checkCurrent: (requests, options) => access.checkCurrent(requests.map(selected), { ...options, grant: options?.grant ?? grant }),
   };
 }
 
 /**
- * One purge-inspection authorization for a selected Session deletion. Only a retained cleared identity at
- * exactly the caller's scope/owner proves already-absent; nothing at that identity is a not-found error.
+ * One App decision for a selected Session deletion. Only a retained cleared identity at exactly the caller's
+ * scope/owner proves already-absent; nothing at that identity is a not-found error.
  */
 export async function prepareSessionPurge(access: MemoryAccess, store: Pick<MemoryRowStore, "inspectIdentity"> | undefined,
   ref: ExactRef<"memory"> | ExactRef<"memory-candidate">, options: MemoryPurgeOptions) {
@@ -82,12 +71,12 @@ export async function prepareSessionPurge(access: MemoryAccess, store: Pick<Memo
   assertSessionPurgeSelection(options.selection);
   if (options.identity === undefined) invalidPurgeSelection();
   checkMemoryCancellation(options.signal);
-  const current = await access.authorizePurgeInspection(freezeMemoryValue({ purpose: "session-purge" as const, selection: options.selection, ref,
-    identity: options.identity!, expectedVersion: options.expectedVersion, operationId: options.operationId }));
+  const grant = await access.authorize({ operation: "delete", scopes: [{ scope: options.identity!.scope, owner: options.identity!.owner }],
+    refs: [ref], purgeSelection: options.selection });
   if (store?.inspectIdentity === undefined) throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", "Session purge requires canonical identity inspection.");
   const identity = await store.inspectIdentity(memoryRegistryScope(options.identity!.scope, options.identity!.owner), ref.id, 1);
-  current(); checkMemoryCancellation(options.signal);
+  grant.assertCurrent(); checkMemoryCancellation(options.signal);
   if (identity === undefined) throw createPrologueError("STORAGE_NOT_FOUND", "No original exists at that identity.");
-  const assertCurrent = () => { current(); checkMemoryCancellation(options.signal); };
-  return { access: sessionPurgeAccess(access, options.selection, assertCurrent), absent: identity.tombstoned, assertCurrent };
+  const assertCurrent = () => { grant.assertCurrent(); checkMemoryCancellation(options.signal); };
+  return { access: sessionPurgeAccess(access, options.selection, grant), absent: identity.tombstoned, assertCurrent };
 }

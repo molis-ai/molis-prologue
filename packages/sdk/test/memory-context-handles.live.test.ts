@@ -40,7 +40,7 @@ async function fixture(dispatch: Pick<NodeHostOptions, "beforeModelDispatch" | "
   const host = createNodeHost({ storageRoot: join(home, "store"), ...dispatch });
   const runtime = await createRuntime({ app: APP, host, network: { model: true, loopback: true },
     config: configured.config, memoryAuthority: { ...configured.memoryAuthority,
-      authorize: async (requests) => requests.every((request) => !denied.has(request.target.ref.id)) && configured.memoryAuthority.authorize(requests),
+      authorize: async (request) => ({ allowed: !(request.refs ?? []).some((ref) => denied.has(ref.id)) && (await configured.memoryAuthority.authorize(request)).allowed }),
     },
   });
   const entries = await Promise.all(["alpha saved convention", "bravo saved preference"].map((text) =>
