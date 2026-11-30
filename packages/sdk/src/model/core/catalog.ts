@@ -68,14 +68,18 @@ export interface ModelReadinessReport {
   readonly alternatives: readonly ExactRef<"model">[];
 }
 
-/** 连通探测的固定内容。**不接受自定义提示**，也不消耗推理预算。 */
+/** 连通探测的固定内容。**不接受自定义提示**，也不计入业务 token 预算。 */
 export const PROBE_PROMPT = "ping";
-export const PROBE_MAX_TOKENS = 1;
+/**
+ * 探测请求的输出上限默认值（`config.model.probeMaxTokens` 盖它）。给 1 会击穿推理模型（思考也算在上限里，
+ * 对方直接拒），所以给一个小而够用的数；探测只看连不连得上，不读内容。
+ */
+export const DEFAULT_PROBE_MAX_TOKENS = 16;
 
 export interface ModelCatalog {
   register(input: ModelEntryInput): ModelEntry;
   list(): readonly ModelEntry[];
-  /** 按精确引用或用途解析。**歧义就失败**，不猜「同名最新」。 */
+  /** 按精确引用或用途解析。按用途时先剔除停用的登记；**歧义就失败**，不猜「同名最新」。 */
   resolve(
     target: { readonly ref: ExactRef<"model"> } | { readonly purpose: string },
   ): ModelResolution;
@@ -85,7 +89,7 @@ export interface ModelCatalog {
   readinessOf(ref: ExactRef<"model">): ModelReadinessReport;
   /** 停用 / 启用一个登记。停用之后 `readinessOf` 报 `disabled`。 */
   setDisabled(ref: ExactRef<"model">, disabled: boolean): void;
-  /** 记下「用它失败了」。之后 `readinessOf` 报 `error` 并给出可换目标。
+  /** 记下「用它失败了」。之后 `readinessOf` 报 `error` 并给出可换目标，直到一次成功的探测或 `clearFailure`。
    *
    * **记下不等于自动换。** 换要人确认再解析。
    */
@@ -262,7 +266,8 @@ export function createModelCatalog(
         }
         return freeze(held, "reference");
       }
-      const matches = [...entries.values()].filter((entry) => entry.purposes.includes(target.purpose));
+      // 停用的不参加按用途解析：停掉一台同用途的，另一台就该是唯一答案，而不是一次「歧义」。
+      const matches = [...entries.values()].filter((entry) => !disabled.has(entry.ref.id) && entry.purposes.includes(target.purpose));
       if (matches.length === 0) {
         throw createPrologueError(
           "MODEL_NOT_FOUND",

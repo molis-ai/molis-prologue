@@ -57,6 +57,7 @@ export type {
   SpeechDefaults,
   SpeechReceipt,
   SpeechSurface,
+  SpeechTarget,
   TranscribeInput,
   TranscriptDefaults,
   TranscriptReceipt,
@@ -75,6 +76,7 @@ export {
   type SpeechAdapter,
   type SpeechBody,
   type SpeechFormat,
+  type TranscriptFormat,
   type SpeechOutcome,
   type SpeechRequest,
   type SpeechSpend,
@@ -239,7 +241,6 @@ export {
   isSupportedProtocol,
   listBuiltInProtocols,
   REASONING_EFFORTS,
-  MAX_REQUEST_BYTES,
   prepareWire,
 } from "./model/api/index.js";
 export {
@@ -557,7 +558,7 @@ export {
   UNKNOWN_COUNT,
   unknownUsage,
 } from "./model/api/index.js";
-export { PROBE_MAX_TOKENS, PROBE_PROMPT, canSendAgain, decideRetry } from "./model/api/index.js";
+export { DEFAULT_PROBE_MAX_TOKENS, PROBE_PROMPT, canSendAgain, decideRetry } from "./model/api/index.js";
 export type { RetryDecision, RetryPolicy, RetrySignal } from "./model/api/index.js";
 export type {
   PromptCacheDecision,

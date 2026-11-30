@@ -25,6 +25,7 @@ function overflowFrom(
   fromExecute: number,
   only = false,
   labelled = false,
+  tooLarge = false,
 ): ReturnType<typeof createMemoryHost> {
   let executes = 0;
   const overflowed = new Set<string>();
@@ -36,6 +37,10 @@ function overflowFrom(
       executes += 1;
       if (executes >= fromExecute && (!only || executes === fromExecute)) {
         overflowed.add(input.handle.id);
+        if (tooLarge) {
+          // 网关回的 413：正文是一页 HTML，归不进任何闭集标签，只有状态码。
+          throw createPrologueError("MODEL_HTTP_ERROR", "The model provider rejected the request (413).", { status: 413 });
+        }
         if (labelled) {
           // 真实 Host 的形状：消息里只有状态码，原因是 Host 本机归好的闭集标签。
           throw createPrologueError("MODEL_HTTP_ERROR", "The model provider rejected the request (400).", {
@@ -98,6 +103,8 @@ async function run(options: {
   readonly overflowOnly?: boolean;
   /** 溢出报成 Host 归好的 `providerReason` 标签，消息里不带任何对方原话。 */
   readonly overflowLabelled?: boolean;
+  /** 溢出报成网关的 413（只有状态码，没有标签、没有原话）。 */
+  readonly overflowTooLarge?: boolean;
   readonly script?: unknown;
   readonly messages?: readonly { readonly role: "user"; readonly text: string }[];
   /** 项目自己那份 `AGENTS.md`。给了就一并信任——用来核压缩压不到配方。 */
@@ -125,7 +132,7 @@ async function run(options: {
     options.probe,
   );
   if (options.overflowFrom !== undefined) {
-    host = overflowFrom(host, options.overflowFrom, options.overflowOnly === true, options.overflowLabelled === true);
+    host = overflowFrom(host, options.overflowFrom, options.overflowOnly === true, options.overflowLabelled === true, options.overflowTooLarge === true);
   }
   const runtime = await createRuntime({
     app: APP,
@@ -395,6 +402,25 @@ describe("溢出后压一次再试同一轮", () => {
       overflowFrom: SEED + 1,
       overflowOnly: true,
       overflowLabelled: true,
+      compactor: async () => {
+        asked += 1;
+        return "the earlier part, summarised";
+      },
+      aboveTokens: 10_000_000,
+    });
+    expect(asked).toBe(1);
+    expect(seen.some((one) => one.type === "compacted")).toBe(true);
+    expect(seen.at(-1)?.type).toBe("completed");
+  }, 20_000);
+
+  it("对方回 413（请求过大）、没有任何标签时：当成溢出压一次再续，不原样重发", async () => {
+    let asked = 0;
+    const seen = await run({
+      turns: [says("recovered")],
+      seed: SEED,
+      overflowFrom: SEED + 1,
+      overflowOnly: true,
+      overflowTooLarge: true,
       compactor: async () => {
         asked += 1;
         return "the earlier part, summarised";

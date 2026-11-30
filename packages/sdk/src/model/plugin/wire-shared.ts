@@ -1,4 +1,5 @@
-import { createPrologueError } from "../../kernel/core/index.js";
+import { classifyProviderRejection } from "../../host/core/index.js";
+import { createPrologueError, type PrologueError } from "../../kernel/core/index.js";
 import { assertValidMessageZone } from "../core/adapter.js";
 import type { ModelMessage, WireMessage } from "../core/types.js";
 
@@ -73,4 +74,26 @@ export function providerToolSchema(schema: Readonly<Record<string, unknown>>): R
     return out;
   };
   return clean(schema, 0) as Readonly<Record<string, unknown>>;
+}
+
+/**
+ * 流里的错误帧（两条协议线同一套）：只交闭集 `providerReason`，帧原文不进消息。对方报的错误类型是「忙 / 限流」
+ * （`overloaded_error`、`rate_limit_error` 一类）时标 `retryable: true`——这次请求可以由人再发一次（可能重复计费），
+ * 自动重试仍归重试策略，不在这里发生。
+ */
+export function streamErrorFrame(parsed: unknown, frame: string): PrologueError {
+  const providerReason = classifyProviderRejection(frame);
+  const error = typeof parsed === "object" && parsed !== null ? (parsed as { error?: unknown }).error : undefined;
+  const said = typeof error === "object" && error !== null
+    ? [(error as { type?: unknown }).type, (error as { code?: unknown }).code].filter((one): one is string => typeof one === "string")
+    : [];
+  const transient = said.some((one) => /overload|rate_limit/i.test(one));
+  return createPrologueError(
+    "MODEL_HTTP_ERROR",
+    `The model provider rejected the request${providerReason === undefined ? "" : ` (${providerReason})`}.`,
+    {
+      ...(providerReason === undefined ? {} : { providerReason }),
+      ...(transient ? { retryable: true } : {}),
+    },
+  );
 }

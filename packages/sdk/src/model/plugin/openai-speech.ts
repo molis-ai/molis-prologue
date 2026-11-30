@@ -1,4 +1,5 @@
-import { createPrologueError, redactPublicText, sniffMediaType } from "../../kernel/core/index.js";
+import { classifyProviderRejection } from "../../host/core/index.js";
+import { createPrologueError, sniffMediaType, type PrologueError } from "../../kernel/core/index.js";
 import { buildMultipart } from "./multipart.js";
 import type {
   SpeechAdapter,
@@ -17,16 +18,37 @@ import type {
  * 登记：一台只接了听写的构建，合成那一项就是明确不可用。
  */
 
-/** 一次最多念多少字。OpenAI 说的是 4096。 */
-const MAX_CHARS = 4096;
-
 /** 一段音频最多多大。OpenAI 说的是 25MB。 */
 const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
+
+const isJsonType = (contentType: string | undefined): boolean =>
+  contentType !== undefined && /^application\/(?:[\w.+-]*\+)?json\b/i.test(contentType.trim());
+
+const isAudioType = (contentType: string | undefined): boolean =>
+  contentType !== undefined && /^audio\//i.test(contentType.trim());
+
+/** 解得出是一个对象、并且带 `error` 才算错误 JSON；`error` 原文不进消息，只交闭集归类。 */
+function providerErrorOf(text: string, what: string): PrologueError | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed) || !("error" in parsed)) return undefined;
+  const error = (parsed as { error?: unknown }).error;
+  if (error === undefined || error === null || error === false) return undefined;
+  const providerReason = classifyProviderRejection(text);
+  return createPrologueError(
+    "MODEL_RESPONSE_INVALID",
+    `The ${what} endpoint returned an error${providerReason === undefined ? "" : ` (${providerReason})`}; nothing was ${what === "speech" ? "synthesised" : "transcribed"}.`,
+    providerReason === undefined ? undefined : { providerReason },
+  );
+}
 
 export const OPENAI_SPEECH: SpeechAdapter = {
   protocol: "openai-speech",
   authScheme: "bearer",
-  maxCharsPerCall: MAX_CHARS,
   extraHeaders: () => Object.freeze({}),
   buildBody({ request }): SpeechBody {
     return {
@@ -54,28 +76,20 @@ export const OPENAI_SPEECH: SpeechAdapter = {
         "The speech endpoint returned no audio; nothing was synthesised.",
       );
     }
-    if (bytes[0] === 0x7b) {
-      let reason: string | undefined;
-      try {
-        const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes.subarray(0, 4096)));
-        const message =
-          typeof parsed === "object" &&
-          parsed !== null &&
-          typeof (parsed as { error?: { message?: unknown } }).error?.message === "string"
-            ? (parsed as { error: { message: string } }).error.message
-            : undefined;
-        if (message !== undefined && message.trim().length > 0) {
-          reason = redactPublicText(message.trim()).slice(0, 160);
-        }
-      } catch {
-        reason = undefined;
+    /*
+     * 是不是一份错误 JSON：**先听响应头，再真解一遍**。头说是音频就是音频（首字节碰巧是 `{` 的音频不误判）；
+     * 头说是 JSON、或者没说而整段解得出一个带 `error` 的对象，才是错误。不按首字节猜。
+     */
+    if (!isAudioType(contentType)) {
+      const text = new TextDecoder().decode(bytes);
+      const failed = providerErrorOf(text, "speech");
+      if (failed !== undefined) throw failed;
+      if (isJsonType(contentType)) {
+        throw createPrologueError(
+          "MODEL_RESPONSE_INVALID",
+          "The speech endpoint returned JSON instead of audio; nothing was synthesised.",
+        );
       }
-      throw createPrologueError(
-        "MODEL_RESPONSE_INVALID",
-        reason === undefined
-          ? "The speech endpoint returned JSON instead of audio; nothing was synthesised."
-          : `The speech endpoint returned an error instead of audio: ${reason}`,
-      );
     }
     return Object.freeze({
       bytes,
@@ -92,30 +106,26 @@ export const OPENAI_SPEECH: SpeechAdapter = {
   },
 };
 
+/**
+ * 分段。一段缺时间就**整份不给分段**（回空数组：「它没说」），文本照留——留下剩下几段会让调用方以为那就是全部，
+ * 然后按它们去切音频；为一段缺时间赔掉整次听写也不值。
+ */
 function readSegments(raw: unknown): TranscriptSegment[] {
   if (!Array.isArray(raw)) {
     // 对方没给分段。**空数组不是「整段只有一句」**，是「它没说」。
     return [];
   }
   const segments: TranscriptSegment[] = [];
-  for (const one of raw as readonly Record<string, unknown>[]) {
-    if (
-      typeof one["start"] !== "number" ||
-      typeof one["end"] !== "number" ||
-      typeof one["text"] !== "string"
-    ) {
-      // 缺了时间的一段对不上音频。**丢掉它是静默走样**——调用方会以为
-      // 剩下的那几段就是全部，然后按它们去切音频。
-      throw createPrologueError(
-        "MODEL_RESPONSE_INVALID",
-        "The transcription endpoint returned a segment with no timing; nothing was transcribed.",
-      );
+  for (const one of raw as readonly unknown[]) {
+    const row = typeof one === "object" && one !== null ? (one as Record<string, unknown>) : {};
+    if (typeof row["start"] !== "number" || typeof row["end"] !== "number" || typeof row["text"] !== "string") {
+      return [];
     }
     segments.push(
       Object.freeze({
-        startSeconds: one["start"],
-        endSeconds: one["end"],
-        text: one["text"],
+        startSeconds: row["start"],
+        endSeconds: row["end"],
+        text: row["text"],
       }),
     );
   }
@@ -140,8 +150,8 @@ export const OPENAI_TRANSCRIPTIONS: TranscriptAdapter = {
       { name: "model", value: request.model },
       ...(request.language === undefined ? [] : [{ name: "language", value: request.language }]),
       ...(request.hint === undefined ? [] : [{ name: "prompt", value: request.hint }]),
-      // 要分段就得要 `verbose_json`：默认那份只有一整段文本。
-      { name: "response_format", value: "verbose_json" },
+      // 默认要 `verbose_json`（带分段）；只认 `json` 的模型由调用方说。
+      { name: "response_format", value: request.responseFormat ?? "verbose_json" },
       {
         name: "file",
         value: {
@@ -153,31 +163,30 @@ export const OPENAI_TRANSCRIPTIONS: TranscriptAdapter = {
     ]);
   },
   readOutcome(raw): TranscriptOutcome {
-    let parsed: Record<string, unknown>;
+    let parsed: unknown;
     try {
-      parsed = JSON.parse(raw) as Record<string, unknown>;
+      parsed = JSON.parse(raw);
     } catch {
       throw createPrologueError(
         "MODEL_RESPONSE_INVALID",
         "The transcription endpoint's answer was not JSON; nothing was transcribed.",
       );
     }
-    if (typeof parsed["text"] !== "string") {
+    const body = typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
+    if (typeof body["text"] !== "string") {
       /*
-       * **没有文本是失败，不是「这段里没人说话」。**
-       *
-       * 回一个空串的话，调用方会一本正经地说这段录音是静音的。
+       * **没有文本是失败，不是「这段里没人说话」。** 对方明说的空串才是静音，照收。
        */
-      throw createPrologueError(
+      throw providerErrorOf(raw, "transcription") ?? createPrologueError(
         "MODEL_RESPONSE_INVALID",
         "The transcription endpoint returned no text; nothing was transcribed.",
       );
     }
     return Object.freeze({
-      text: parsed["text"],
-      language: typeof parsed["language"] === "string" ? parsed["language"] : undefined,
-      durationSeconds: typeof parsed["duration"] === "number" ? parsed["duration"] : undefined,
-      segments: Object.freeze(readSegments(parsed["segments"])),
+      text: body["text"],
+      language: typeof body["language"] === "string" ? body["language"] : undefined,
+      durationSeconds: typeof body["duration"] === "number" ? body["duration"] : undefined,
+      segments: Object.freeze(readSegments(body["segments"])),
       // 听写那份 JSON 里**没有账**。不知道就是不知道，不补零。
       spend: Object.freeze({ amount: undefined, currency: undefined, characters: undefined }),
     });
