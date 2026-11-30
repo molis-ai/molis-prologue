@@ -32,12 +32,12 @@ interface AnthropicWireMessage {
   content: unknown;
 }
 
+/**
+ * 收完整（`content_block_stop` 到了）的块，参数空串就是 `{}`——零参数工具本来就这样收尾；
+ * 只有非空且修不动的 JSON 才算坏。没收到结束帧的块由调用方另判截断。
+ */
 function isUnparseableToolJson(raw: string): boolean {
   return raw.trim().length > 0 && repairArguments(raw) === undefined;
-}
-
-function isEmptyOrUnparseableTool(tool: CollectedAnthropicTool): boolean {
-  return !tool.hasExplicitArgs || tool.json.trim().length < 1 || isUnparseableToolJson(tool.json);
 }
 
 function hasTruncatedAnthropicTools(
@@ -47,7 +47,7 @@ function hasTruncatedAnthropicTools(
   for (let at = emittedTools; at < tools.length; at += 1) {
     const tool = tools[at]!;
     if (tool.name.length < 1) continue;
-    if (!tool.stopped || isEmptyOrUnparseableTool(tool)) return true;
+    if (!tool.stopped || isUnparseableToolJson(tool.json)) return true;
   }
   return false;
 }
@@ -224,15 +224,15 @@ export function createAnthropicCompatibleParser(
   let emittedTools = 0;
 
   /**
-   * 把收完整的工具调用发出去。**流还没结束时也发**：有非空合法参数的 `tool_use` 块到了
-   * `content_block_stop` 就先发，空参数或未可解析的留到 `message_delta` / `finish` 再判是否截断。
+   * 把收完整的工具调用发出去。**流还没结束时也发**：`tool_use` 块到了 `content_block_stop`、参数为空
+   * （零参数工具，按 `{}`）或可解析就先发；非空修不动的留到 `message_delta` / `finish` 再判是否截断。
    * 只发前缀：中间有一块没收完，后面的等它，顺序不能乱。
    */
   function emitReadyTools(all: boolean): void {
     const tools = collector.tools();
     for (let at = emittedTools; at < tools.length; at += 1) {
       const tool = tools[at] as (typeof tools)[number];
-      if (!all && (!tool.stopped || isEmptyOrUnparseableTool(tool))) return;
+      if (!all && (!tool.stopped || isUnparseableToolJson(tool.json))) return;
       emittedTools = at + 1;
       if (tool.name.length < 1) continue;
       const call = {

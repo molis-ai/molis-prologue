@@ -232,13 +232,14 @@ export function createOpenAICompatibleParser(
   const content = createContentSplitter(emit);
 
   /**
-   * 下标小于 `below` 且具备非空可解析参数的调用按序先发；空参数或坏 JSON 留到 `finish` 再判是否截断。
+   * 下标小于 `below` 的调用已经收完整（后一条开始了）：按序先发。参数空串是零参数工具，按 `{}` 发；
+   * 非空修不动的 JSON 留到 `finish` 再判是否截断，它后面的等它，顺序不乱。
    */
   function emitToolsBelow(below: number): void {
     const ordered = [...toolAcc.entries()].filter(([index]) => index < below).sort((a, b) => a[0] - b[0]);
     for (const [index, acc] of ordered) {
       if (emittedIndexes.has(index)) continue;
-      if (acc.name.length < 1 || acc.args.trim().length < 1 || repairArguments(acc.args) === undefined) break;
+      if (acc.name.length < 1 || isUnparseableArgs(acc.args)) break;
       emittedIndexes.add(index);
       emit({ type: "tool-call", call: { id: acc.id.length > 0 ? acc.id : acc.name, name: acc.name, input: parseArgs(acc.args) } });
     }
@@ -569,13 +570,22 @@ function accumulateTools(
   return highest >= 0 ? highest : undefined;
 }
 
+function isUnparseableArgs(raw: string): boolean {
+  return raw.trim().length > 0 && repairArguments(raw) === undefined;
+}
+
+/**
+ * `max-tokens` 收尾时有没有被截断的工具调用：非空修不动的 JSON 算；**最后一条**（这条线没有逐条结束帧，
+ * 后面再没有一条开始，它就没收完整）参数还是空串也算。前面那些空参数的已按零参数发过了。
+ */
 function hasTruncatedToolArgs(
   toolAcc: Map<number, { id: string; name: string; args: string }>,
   emitted: ReadonlySet<number>,
 ): boolean {
+  const last = Math.max(-1, ...toolAcc.keys());
   for (const [index, acc] of toolAcc.entries()) {
     if (acc.name.length < 1 || emitted.has(index)) continue;
-    if (acc.args.trim().length < 1 || repairArguments(acc.args) === undefined) {
+    if (isUnparseableArgs(acc.args) || (index === last && acc.args.trim().length < 1)) {
       return true;
     }
   }

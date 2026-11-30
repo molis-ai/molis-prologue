@@ -215,6 +215,22 @@ describe("Phase B Harness Hardening Regression Suite", () => {
     expect(multiFailed?.type === "failed" && multiFailed.error.code).toBe("MODEL_OUTPUT_TRUNCATED");
   });
 
+  it("HP-01: OpenAI zero-arg tool_call closed by a later one is emitted as {} at once, not held or judged truncated", () => {
+    const events: ModelEvent[] = [];
+    const parser = createOpenAICompatibleParser((event) => events.push(event));
+    parser.push('data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c0","function":{"name":"list_roots","arguments":""}}]}}]}\n');
+    parser.push('data: {"choices":[{"delta":{"tool_calls":[{"index":1,"id":"c1","function":{"name":"read","arguments":"{\\"path\\":\\"b.ts\\"}"}}]}}]}\n');
+    // index 0 goes out as soon as index 1 starts, before the stream ends.
+    expect(events.filter((e) => e.type === "tool-call")).toEqual([
+      { type: "tool-call", call: { id: "c0", name: "list_roots", input: {} } },
+    ]);
+    parser.push('data: {"choices":[{"delta":{},"finish_reason":"length"}]}\n');
+    parser.push("data: [DONE]\n");
+    parser.finish("completed");
+    expect(events.filter((e) => e.type === "tool-call").map((e) => e.type === "tool-call" && e.call.id)).toEqual(["c0", "c1"]);
+    expect(events.at(-1)).toEqual({ type: "completed", stopReason: "max-tokens" });
+  });
+
   it("B2: session export structurally redacts secrets & paths without JSON syntax crash on quotes", async () => {
     const runtime = await createRuntime({ app: APP, host: createMemoryHost() });
     try {
