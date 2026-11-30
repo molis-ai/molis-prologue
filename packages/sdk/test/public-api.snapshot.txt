@@ -1511,7 +1511,7 @@ export interface TakenSteer {
 }
 
 agent/core/guardrail.d.ts :: DEFAULT_GUARDRAIL_TIMEOUT_MS
-DEFAULT_GUARDRAIL_TIMEOUT_MS = 5000
+DEFAULT_GUARDRAIL_TIMEOUT_MS = 30000
 
 agent/core/guardrail.d.ts :: Guardrail
 export interface Guardrail {
@@ -1555,6 +1555,7 @@ export declare function runGuardrails(input: {
     readonly text: string;
     readonly onError: GuardrailErrorPolicy;
     readonly isCancelled: () => boolean;
+    readonly signal?: AbortSignal;
 }): Promise<GuardrailOutcome>;
 
 agent/core/handoff.d.ts :: filterHistory

@@ -16,7 +16,7 @@ import {
   nativeBlockToAnthropic,
   type CollectedAnthropicTool,
 } from "./anthropic-content.js";
-import { assertValidTranscriptZones, attachWireImages, providerToolSchema, streamErrorFrame, textTranscript } from "./wire-shared.js";
+import { attachWireImages, providerToolSchema, streamErrorFrame, textTranscript } from "./wire-shared.js";
 
 const TEXT_ENCODER = new TextEncoder();
 const ANTHROPIC_VERSION = "2023-06-01";
@@ -106,7 +106,6 @@ export function buildAnthropicCompatibleBody(input: {
 }): Uint8Array {
   const params = input.params ?? {};
   const transcript = input.transcript ?? textTranscript(input.messages);
-  assertValidTranscriptZones(transcript);
   const staticSystem = transcript
     .filter((message) => message.kind === "text" && message.role === "system" && message.zone !== "dynamic")
     .map((message) => message.text)

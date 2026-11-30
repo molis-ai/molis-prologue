@@ -397,7 +397,8 @@ describe("压缩保留：原文摘录", () => {
         compactor: one.impl,
       });
       const terminal = await waitTerminal(run, seen);
-      expect(terminal.type, one.label).toBe("failed");
+      // 摘要无效只是摘要坏了：不提交，旧前缀放得下就接着跑（D-46 默认）。
+      expect(terminal.type, one.label).toBe("completed");
       expect(
         seen.some((event) => event.type === "compaction-failed"),
         one.label,
@@ -884,7 +885,8 @@ describe("压缩保留：并发、取消与预算", () => {
       },
     });
     const terminal = await waitTerminal(run, seen);
-    expect(terminal.type).toBe("failed");
+    // 过大的摘录不提交；旧前缀放得下就接着跑（D-46 默认）。
+    expect(terminal.type).toBe("completed");
     expect(seen.some((event) => event.type === "compacted")).toBe(false);
     expect(asked).toBeGreaterThan(0);
     const replayed = await session.replay(run.ref);

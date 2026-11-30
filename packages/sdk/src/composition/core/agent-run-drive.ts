@@ -319,7 +319,7 @@ export async function driveAgentRun(
            */
           ...(heldCompactor === undefined ? {} : { compactor: heldCompactor }),
           compactAboveTokens,
-          ...(continueWhenCompactionFails ? { continueWhenCompactionFails } : {}),
+          continueWhenCompactionFails,
           windowTokens,
           objective: { check: judgeAgainstObjective },
           // 这一轮真的改了哪些文件：从证据账取一次，发成 `turn-changes`。
