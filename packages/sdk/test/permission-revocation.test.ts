@@ -193,6 +193,96 @@ describe("App permission port: revocation", () => {
   });
 });
 
+describe("App permission port: a revoked grant authorises nothing afterwards", () => {
+  it("a revoked candidate the App's cache still returns does not cover a new effect", async () => {
+    const app = fakePort(() => covering("g-1", GIT));
+    const runtime = await runtimeWith(createMemoryHost(), app.port, ASK_GIT);
+    app.revoke("g-1");
+    await runtime.effects.pendings.sweep(await runtime.readClock()); // the revocation is applied in the write lane
+    const effect = await runtime.effects.prepare(propose("exec", GIT_PUSH), await runtime.readClock());
+    expect(effect.state).toBe("awaiting-approval");
+    expect(effect.grantId).toBeUndefined();
+    await runtime.shutdown();
+  });
+
+  it("after a restart, re-preparing an effect whose grant the App revoked while nothing was listening re-gates it", async () => {
+    const host = createMemoryHost();
+    const first = await runtimeWith(host, fakePort(() => covering("g-1", GIT)).port, ASK_GIT);
+    const proposal = propose("exec", GIT_PUSH);
+    const effect = await first.effects.prepare(proposal, await first.readClock());
+    expect(effect).toMatchObject({ state: "authorized", grantId: "g-1" });
+
+    // The App revoked g-1 while no Runtime was subscribed: it simply stops returning it.
+    const second = await runtimeWith(host, fakePort().port, ASK_GIT);
+    await second.restorePendings();
+    const again = await second.effects.prepare(proposal, await second.readClock());
+    expect(again.ref.id).toBe(effect.ref.id);
+    expect(again.state).toBe("awaiting-approval");
+    expect(again.grantId).toBeUndefined();
+    expect(await dispatchCounting(second, effect.ref)).toEqual({ runs: 0, code: "EFFECT_NOT_AUTHORIZED" });
+    await second.shutdown();
+    await first.shutdown();
+  });
+
+  it("a revocation landing while the Host opens the dispatch is refused right before running: zero runs", async () => {
+    const memory = createMemoryHost();
+    let opening!: () => void;
+    let open!: () => void;
+    const opened = new Promise<void>((resolve) => { opening = resolve; });
+    const gate = new Promise<void>((resolve) => { open = resolve; });
+    const host = { ...memory, openDispatch: async (input: Parameters<typeof memory.openDispatch>[0]) => {
+      opening();
+      await gate;
+      return memory.openDispatch(input);
+    } };
+    const app = fakePort(() => covering("g-1", GIT));
+    const runtime = await createRuntime({ app: APP, host, posture: { sandbox: "workspace-write" }, permissions: { port: app.port, identity: WHO } });
+    const effect = await runtime.effects.prepare(propose("exec", GIT_PUSH), await runtime.readClock());
+    let runs = 0;
+    const dispatched = runtime.effects.dispatch(effect.ref, { recheck: () => true, run: async () => { runs += 1; } })
+      .then(() => undefined, (failure: { readonly code?: string }) => failure.code);
+    await opened;
+    app.revoke("g-1");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    open();
+    expect(await dispatched).toBe("EFFECT_NOT_AUTHORIZED");
+    expect(runs).toBe(0);
+    await runtime.shutdown();
+  });
+
+  it("an executing effect the App dispatched outside any run cannot be stopped: that is recorded", async () => {
+    const app = fakePort(() => covering("g-1", GIT));
+    const runtime = await runtimeWith(createMemoryHost(), app.port);
+    const effect = await runtime.effects.prepare(propose("exec", GIT_PUSH), await runtime.readClock());
+    let entered!: () => void;
+    let release!: () => void;
+    const running = new Promise<void>((resolve) => { entered = resolve; });
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const dispatched = runtime.effects.dispatch(effect.ref, { recheck: () => true, run: async () => { entered(); await held; } });
+    await running;
+    app.revoke("g-1");
+    await vi.waitFor(() => expect(runtime.ledgerFailures.some((one) => one.kind === "permission-revoke-failed")).toBe(true));
+    release();
+    await dispatched;
+    await runtime.shutdown();
+  });
+
+  it("an effect stored before the App's port was attached carries no identity: 'remember' is approve-once", async () => {
+    const host = createMemoryHost();
+    const before = await createRuntime({ app: APP, host, posture: { sandbox: "workspace-write" }, rules: ASK_GIT });
+    const effect = await before.effects.prepare(propose("exec", GIT_PUSH), await before.readClock());
+    const app = fakePort();
+    const after = await runtimeWith(host, app.port, ASK_GIT);
+    await after.restorePendings();
+    const outcome = await after.effects.pendings.answer(effect.pending!.ref, { kind: "effect-approval", answer: "allow", remember: { scope: "user" } }, await after.readClock());
+    expect(outcome).toMatchObject({ authorized: true, lifespan: "once" });
+    expect(app.grants).toHaveLength(0);
+    expect(after.ledgerFailures.some((one) => one.kind === "permission-record-failed")).toBe(true);
+    await after.shutdown();
+    await before.shutdown();
+  });
+});
+
 describe("App permission port: a path with no stable root is not granted for the long term", () => {
   const askSrc: PolicyRule[] = [{ source: "user", effect: "ask", match: { what: "path", under: ["src"] } }];
 
@@ -262,5 +352,40 @@ describe("App permission port: a proposal of a run keeps that run's identity and
     await vi.waitFor(() => expect(second.effects.get(back.effectRef!)?.grantId).toBe("grant-1"));
     await second.shutdown();
     await first.shutdown();
+  }, 30_000);
+
+  it("a subagent continued after its parent ended and the Runtime restarted keeps the identity it was dispatched with", async () => {
+    const say = (text: string) => ({ frames: [`data: ${JSON.stringify({ type: "content_block_delta", delta: { type: "text_delta", text } })}\n`, 'data: {"type":"message_stop"}\n'] });
+    const host = createMemoryHost({ network: { model: true }, files: { "note.txt": "hello\n" }, script: { turns: [
+      toolUse("dispatch-subagent", { instruction: "read note.txt", tools: ["read"], idempotencyKey: "child" }),
+      toolUse("read", { path: "note.txt" }), say("child read it"), say("parent done"),
+      toolUse("read", { path: "note.txt" }), say("child read it again"),
+    ] } });
+    const parent: PermissionIdentity = { scope: "space-1", principal: "agent-parent" };
+    const deriveIdentity = (from: PermissionIdentity, child: { readonly kind: string; readonly session: string }) =>
+      ({ scope: from.scope, principal: `${from.principal}/${child.kind}:${child.session}` });
+    const options = { app: APP, host, preset: "local-agent" as const, network: { model: true }, posture: { sandbox: "workspace-write" as const } };
+    const first = await createRuntime({ ...options, permissions: { port: fakePort().port, identity: WHO, deriveIdentity } });
+    const credential = await first.credentials.write({ label: "fixture", secret: { plaintext: new TextEncoder().encode("test-only") } });
+    const root = await first.workspace.authorize({ path: "/project" });
+    const started = await first.startAgentRun({ ...(await bound(first)), rootRef: root.ref, identity: parent,
+      start: { ...START, credentialRef: credential.ref, messages: [{ role: "user", text: "delegate" }] },
+      agent: { mode: "build", idempotencyKey: `revocation-continue-${Math.random()}` } });
+    await vi.waitFor(() => expect(started.run.state).toBe("completed"), { timeout: 10_000, interval: 20 });
+    const child = first.subagents.list()[0]!;
+    await first.shutdown();
+
+    const app = fakePort();
+    const second = await createRuntime({ ...options, permissions: { port: app.port, identity: WHO, deriveIdentity } });
+    // The App hands the same Host-issued root grant to the new Runtime.
+    await second.workspace.adopt({ ref: root.ref, displayName: "project" });
+    const continued = await second.subagents.continue({ child: child.ref,
+      start: { ...START, credentialRef: credential.ref, messages: [{ role: "user", text: "read it again" }] },
+      agent: { idempotencyKey: `revocation-continue-again-${Math.random()}`, mode: "build", toolNames: ["read"] } });
+    await vi.waitFor(() => expect(continued.run.state).toBe("completed"), { timeout: 10_000, interval: 20 });
+    const ofChild = app.checks.filter((one) => one.origin?.run === continued.run.ref.id);
+    expect(ofChild.length).toBeGreaterThan(0);
+    expect(ofChild.every((one) => one.identity.principal === `agent-parent/subagent:${child.session.id}`)).toBe(true);
+    await second.shutdown();
   }, 30_000);
 });

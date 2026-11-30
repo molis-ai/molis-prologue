@@ -444,7 +444,12 @@ export function createEffectChain(input: {
         wiring.onIssue("permission-check-failed", `The App's permission check failed: ${(error as Error | undefined)?.message ?? "unknown reason"}`);
         return { outcome: "ask", why: "The App's permission check failed, so this needs an answer." };
       }
-      return answer?.outcome === "candidates" && isRootlessPath(target) ? { outcome: "candidates", candidates: [] } : answer;
+      if (answer?.outcome !== "candidates") return answer;
+      // 候选在 SDK 一侧再筛一道：没有稳定根的路径谁也盖不住；App 撤过的那几条（它的缓存可能还没跟上）不再算数。
+      return {
+        outcome: "candidates",
+        candidates: isRootlessPath(target) ? [] : answer.candidates.filter((one) => !revoked.has(one.grantId)),
+      };
     };
   };
   /** 一笔提案按这一刻的规则怎么判：记住的、这一跑作用域里的规则、App 的权限口，加上 Runtime 的审批档。 */
@@ -600,7 +605,13 @@ export function createEffectChain(input: {
     fireHolds(id);
     if (entry.state === "dispatching") {
       const run = entry.proposal.origin?.run;
-      if (run !== undefined) input.permissions?.abortRun(run);
+      if (run !== undefined) {
+        input.permissions?.abortRun(run);
+      } else {
+        // App 自己派出的那一笔没有可以取消的一跑：还没动手的在动手前被拒（`dispatch` 里那道复核），已经在跑的停不下来。
+        input.permissions?.onIssue("permission-revoke-failed",
+          "An effect the App dispatched outside any run relied on a revoked grant and may already be executing; it could not be stopped (what was registered with stopOnRevoke was).");
+      }
       return undefined;
     }
     return entry.state === "authorized" && entry.dispatches === 0 ? { ...entry, state: "denied", decision: REVOKED } : undefined;
@@ -618,6 +629,41 @@ export function createEffectChain(input: {
       held.set(one.id, one.entry);
       wake(one.id, view(one.id, one.entry));
     }
+  };
+
+  /** 给一笔要问人的 Effect 开那道审批题（还没落盘）。 */
+  const openApproval = (effectId: string, proposal: EffectProposal, decision: PolicyDecision, now: ClockReading): { id: string; held: HeldPending } => ({
+    id: input.newId(),
+    held: createHeldPending(
+      {
+        kind: "effect-approval",
+        why: decision.why ?? proposal.summary,
+        ...(proposal.approvalTtlMs === undefined ? {} : { ttlMs: proposal.approvalTtlMs }),
+        effectRef: mintRef("effect", effectId),
+        ...(proposal.origin === undefined ? {} : { origin: proposal.origin }),
+      },
+      now,
+    ),
+  });
+
+  /**
+   * 复用的那一笔靠一条 App 授权批下、还没派出，可此刻的求值不再落在同一条授权上（例如 App 在 SDK 没在跑时撤了它，或撤销后
+   * 「已拒」没落上盘）：旧批准不再算数，按此刻的结论重新过门——要问就开题等人，放行就换成此刻的依据。
+   */
+  const regate = async (id: string, entry: Held, decision: PolicyDecision, now: ClockReading): Promise<Held> => {
+    const { grantId: _stale, ...rest } = entry;
+    const pending = decision.outcome === "ask" ? openApproval(id, entry.proposal, decision, now) : undefined;
+    const next: Held = {
+      ...rest,
+      decision,
+      state: decision.outcome === "ask" ? "awaiting-approval" : "authorized",
+      pendingRef: pending === undefined ? entry.pendingRef : mintRef("pending", pending.id),
+      ...(decision.grantId === undefined ? {} : { grantId: decision.grantId }),
+    };
+    await persist({ effects: [{ id, entry: next }], pendings: pending === undefined ? [] : [pending] });
+    if (pending !== undefined) book.install(pending.id, pending.held);
+    held.set(id, next);
+    return next;
   };
 
   /** 只由 App 的 `onRevoked` 触发。和派出、回答走同一条写入道，所以「先撤后派」与「先派后撤」各自只有一种结局。 */
@@ -656,7 +702,12 @@ export function createEffectChain(input: {
 
   const pendingEffects = new PendingEffects({ held, book, persist, load, view, wake, rejectIfReviewUnavailable, remembered,
     noteGrant: bindGrant }, input.newId);
-  const dispatching = new EffectDispatch({ load, view, held, enqueue, persist, assertScope }, input.authority);
+  const dispatching = new EffectDispatch({ load, view, held, enqueue, persist, assertScope,
+    assertGranted: (entry) => {
+      if (entry.grantId !== undefined && revoked.has(entry.grantId)) {
+        throw createPrologueError("EFFECT_NOT_AUTHORIZED", "The App revoked the grant this effect relied on; nothing was executed.");
+      }
+    } }, input.authority);
   const pendings: PendingLedger = {
     open(request, now) {
       return enqueue(async () => {
@@ -932,6 +983,9 @@ export function createEffectChain(input: {
               && (reused.state === "authorized" || reused.state === "awaiting-approval")) {
             return view(existing, await pendingEffects.denyCached(existing, reused, decision));
           }
+          if (reused.state === "authorized" && reused.dispatches === 0 && reused.grantId !== undefined && decision.grantId !== reused.grantId) {
+            return view(existing, await regate(existing, reused, decision, now));
+          }
           return view(existing, reused);
         }
 
@@ -953,24 +1007,8 @@ export function createEffectChain(input: {
           ...(decision.grantId === undefined ? {} : { grantId: decision.grantId }),
         };
 
-        let pending: { id: string; held: HeldPending } | undefined;
-        if (decision.outcome === "ask") {
-          const pendingId = input.newId();
-          pending = {
-            id: pendingId,
-            held: createHeldPending(
-              {
-                kind: "effect-approval",
-                why: decision.why ?? proposal.summary,
-                ...(isolated.approvalTtlMs === undefined ? {} : { ttlMs: isolated.approvalTtlMs }),
-                effectRef: mintRef("effect", id),
-                ...(isolated.origin === undefined ? {} : { origin: isolated.origin }),
-              },
-              now,
-            ),
-          };
-          entry.pendingRef = mintRef("pending", pendingId);
-        }
+        const pending = decision.outcome === "ask" ? openApproval(id, isolated, decision, now) : undefined;
+        if (pending !== undefined) entry.pendingRef = mintRef("pending", pending.id);
 
         await persist({
           effects: [{ id, entry }],

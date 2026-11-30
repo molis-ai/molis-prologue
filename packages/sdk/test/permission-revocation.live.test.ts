@@ -44,4 +44,35 @@ describe("App permission port: revoking a grant stops what is still running unde
       await runtime.shutdown();
     }
   }, 30_000);
+
+  it("a command cancelled by hand drops its stop-on-revoke registration, outliving its run or not", async () => {
+    const port: PermissionPort = {
+      check: () => ({ outcome: "candidates", candidates: [{ grantId: "g-sleep", via: "persistent_grant", coverage: { match: { what: "command", executable: "sleep" } } }] }),
+      recordGrant: () => ({ grantId: "unused" }),
+      onRevoked: () => () => undefined,
+    };
+    const runtime = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: temp("revoke-store-") }), preset: "local-agent",
+      posture: { sandbox: "workspace-write" }, permissions: { port, identity: { scope: "space-1", principal: "person-1" } } });
+    try {
+      let active = 0;
+      const register = runtime.effects.stopOnRevoke.bind(runtime.effects);
+      runtime.effects.stopOnRevoke = (ref, stop) => {
+        active += 1;
+        const off = register(ref, stop);
+        let done = false;
+        return () => { if (!done) { done = true; active -= 1; } off(); };
+      };
+      const root = await runtime.workspace.authorize({ path: temp("revoke-project-") });
+      const mutator = runtime.createMutator({ rootRef: root.ref, mode: "build" });
+      const now = await runtime.readClock();
+      const outliving = await mutator.startBackground(mutator.prepareCommand({ executable: "sleep", argv: ["30"] }), now, { outlive: true });
+      const owned = await mutator.startBackground(mutator.prepareCommand({ executable: "sleep", argv: ["31"] }), now);
+      expect(active).toBe(2);
+      await mutator.cancelCommand(outliving.commandId);
+      await mutator.cancelCommand(owned.commandId);
+      expect(active).toBe(0);
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 30_000);
 });

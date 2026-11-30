@@ -95,6 +95,7 @@ export function attachCommandMutations(
   ): Promise<boolean> => {
     rememberStop(commandId, reason);
     started.delete(commandId);
+    releaseHold(commandId);
     return input.host.cancelCommand(commandId);
   };
   const stoppedBeforeDispatch = (commandId: string): boolean =>

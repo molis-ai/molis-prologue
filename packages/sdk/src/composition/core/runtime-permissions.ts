@@ -8,6 +8,7 @@
  */
 import type { AuditEntry } from "../../observability/core/index.js";
 import type { Run } from "../../session/core/index.js";
+import type { ScopedStorage } from "../../runtime/core/index.js";
 import { MCP_TOOL_PREFIX } from "../../mcp/core/index.js";
 import type {
   PermissionIdentity,
@@ -30,15 +31,32 @@ export interface RuntimePermissions {
   ) => PermissionIdentity;
 }
 
-/** 装配根私下记的那张表：哪一跑是谁、在哪个授权根上。 */
+/** 孩子会话的身份存在这张表里，按孩子会话的 id 记一条（派出时写，重启时读回）。 */
+const CHILD_IDENTITY_KIND = "permission-child-identities";
+
+/** 装配根私下记的那张表：哪一跑是谁、在哪个授权根上；哪条孩子会话是谁。 */
 export interface RunPermissions {
   readonly wiring: PermissionWiring;
-  /** 这一跑开始驱动时登记一次。 */
-  bind(run: string, identity: PermissionIdentity | undefined, rootId: string | undefined): void;
+  /**
+   * 这一跑开始驱动时登记一次。身份按这个顺序定：开跑时显式给的；这条会话是派出过的孩子时，派出时记下的那一份；孩子会话却
+   * 没有记录（旧记录、父跑当时就说不出是谁）就**说不出是谁**——这一跑的提案按「问人」处理，「记住」只批一次，绝不拿
+   * Runtime 级身份顶替；都不是才用 Runtime 级身份。
+   */
+  bind(run: string, start: {
+    readonly identity: PermissionIdentity | undefined;
+    readonly rootId: string | undefined;
+    readonly session: string;
+    readonly child: boolean;
+  }): void;
   /** 这一跑到终态时扔掉。 */
   release(run: string): void;
-  /** 一个父跑派出的孩子用哪个身份：有 `deriveIdentity` 就用它的返回值，没有就是父级那一份。 */
-  childIdentity(parentRun: string | undefined, child: { readonly kind: "subagent" | "fork"; readonly session: string }): PermissionIdentity;
+  /**
+   * 一个父跑派出孩子：定下孩子会话的身份（有 `deriveIdentity` 就用它的返回值，没有就是父级那一份），**落盘后**才回来，
+   * 之后续跑、重启后的恢复都按孩子会话认它。父跑自己说不出是谁时孩子也说不出（回 `undefined`，不落盘）。
+   */
+  rememberChild(parentRun: string | undefined, child: { readonly kind: "subagent" | "fork"; readonly session: string }): Promise<PermissionIdentity | undefined>;
+  /** 重启后把孩子会话的身份读回来（`createRuntime` 读回落盘状态时一次）。读不成的那一条当没有。 */
+  hydrate(): Promise<void>;
   /** `shutdown` 时退订 App 的撤销（订阅在链收下接线时发生，即 `createRuntime` 时一次）。 */
   close(): void;
 }
@@ -47,12 +65,14 @@ export function createRunPermissions(
   given: RuntimePermissions | undefined,
   ledger: AuditEntry[],
   live: ReadonlySet<Run>,
+  store: ScopedStorage,
 ): RunPermissions | undefined {
   if (given === undefined) return undefined;
   const runtimeIdentity = frozenIdentity(given.identity);
-  const runs = new Map<string, { readonly identity: PermissionIdentity; readonly rootId: string | undefined }>();
-  const identityOf = (run: string | undefined): PermissionIdentity =>
-    (run === undefined ? undefined : runs.get(run)?.identity) ?? runtimeIdentity;
+  /** 一跑 → 它的身份（`undefined`：说不出是谁）与根。 */
+  const runs = new Map<string, { readonly identity: PermissionIdentity | undefined; readonly rootId: string | undefined }>();
+  /** 孩子会话 → 派出时定下的身份（`undefined`：父跑当时就说不出是谁）。 */
+  const children = new Map<string, PermissionIdentity | undefined>();
   let unsubscribe: (() => void) | undefined;
   return {
     wiring: {
@@ -61,7 +81,7 @@ export function createRunPermissions(
         const run = origin?.run;
         if (run === undefined) return { identity: runtimeIdentity };
         const held = runs.get(run);
-        return held === undefined ? undefined : { identity: held.identity, ...(held.rootId === undefined ? {} : { rootId: held.rootId }) };
+        return held?.identity === undefined ? undefined : { identity: held.identity, ...(held.rootId === undefined ? {} : { rootId: held.rootId }) };
       },
       target: (subject, rootId, kind) => permissionTargetOf(subject, rootId, kind === "destructive"),
       onIssue: (kind, detail) => {
@@ -83,15 +103,50 @@ export function createRunPermissions(
         }
       },
     },
-    bind: (run, identity, rootId) => {
-      runs.set(run, { identity: identity === undefined ? runtimeIdentity : frozenIdentity(identity), rootId });
+    bind: (run, start) => {
+      const identity = start.identity !== undefined
+        ? frozenIdentity(start.identity)
+        : children.has(start.session) || start.child ? children.get(start.session) : runtimeIdentity;
+      runs.set(run, { identity, rootId: start.rootId });
     },
     release: (run) => {
       runs.delete(run);
     },
-    childIdentity: (parentRun, child) => {
-      const parent = identityOf(parentRun);
-      return given.deriveIdentity === undefined ? parent : frozenIdentity(given.deriveIdentity(parent, child));
+    rememberChild: async (parentRun, child) => {
+      const parent = parentRun === undefined ? undefined : runs.get(parentRun)?.identity;
+      const identity = parent === undefined
+        ? undefined
+        : given.deriveIdentity === undefined ? parent : frozenIdentity(given.deriveIdentity(parent, child));
+      children.set(child.session, identity);
+      if (identity !== undefined) {
+        try {
+          const current = await store.get({ kind: CHILD_IDENTITY_KIND, id: child.session });
+          await store.commit({
+            kind: CHILD_IDENTITY_KIND,
+            id: child.session,
+            expectedVersion: current?.version ?? 0,
+            metadata: { scope: identity.scope, principal: identity.principal },
+          });
+        } catch (error) {
+          // 本进程里照样认它；重启后这条孩子会话说不出是谁（按「问人」），不会拿 Runtime 级身份顶替。
+          ledger.push({ seq: ledger.length + 1, kind: "permission-record-failed",
+            detail: `The identity of child session ${child.session} could not be stored: ${(error as Error | undefined)?.message ?? "unknown reason"}` });
+        }
+      }
+      return identity;
+    },
+    hydrate: async () => {
+      let cursor: string | undefined;
+      do {
+        const page = await store.list({ kind: CHILD_IDENTITY_KIND, ...(cursor === undefined ? {} : { cursor }) });
+        for (const record of page.records) {
+          const { scope, principal } = record.metadata;
+          if (!record.tombstoned && typeof scope === "string" && typeof principal === "string") {
+            children.set(record.id, frozenIdentity({ scope, principal }));
+          }
+        }
+        cursor = page.cursor;
+      } while (cursor !== undefined);
     },
     close: () => {
       unsubscribe?.();

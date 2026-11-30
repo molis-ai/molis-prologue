@@ -618,8 +618,9 @@ async function startAgentRunHere(
     run = await session.startRun(
       { ...packed, messages: history === "session" ? promptMessages.filter((message) => message.role === "user") : promptMessages },
       (ctx) => {
-        // 这一跑在 App 权限口里是谁、在哪个根上：开始驱动时登记，终态时由 `track` 扔掉。
-        scope.runPermissions?.bind(ctx.runRef.id, startInput.identity, launch.rootRef?.id);
+        // 这一跑在 App 权限口里是谁、在哪个根上：开始驱动时登记，终态时由 `track` 扔掉。孩子会话认派出时记下的那一份。
+        scope.runPermissions?.bind(ctx.runRef.id, { identity: startInput.identity, rootId: launch.rootRef?.id, session: session.ref.id,
+          child: scope.subagentRegistry.list().some((one) => one.session.id === session.ref.id) });
         return driveAgentRun(scope, launch, runCells, ctx);
       },
       { carry: carried.map((one) => one.inputId), injections: injectedSnapshot.map(one => one.envelope.id),
