@@ -3,7 +3,7 @@
 //! 栅栏和回执都落在本机存储上，所以 WebView 重载、进程重启之后按指纹
 //! 还问得出来。JavaScript 侧的计数器不算——那是那个进程的记忆。
 //!
-//! 收口只认两种证明：这一笔自己的回执，或者「已知没发生」的断言。
+//! 收口只认「已知没发生」的断言（还停在 `unknown` 的一笔手里没有回执可对）。
 //! **证明无效就还是 `unknown`**，继续对账，不许自动重做。
 
 use serde::{Deserialize, Serialize};
@@ -46,13 +46,14 @@ pub enum DispatchProof {
     },
 }
 
+/// 落盘的栅栏记录。**不落单调钟**（`HP-20`）：单调钟只在这一个进程里有意义，重启之后是另一条
+/// 时间线；许可上的 `expires_at_ms` 只给开闸前的调用方看，收口不再按它拒。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Row {
     state: String,
     permit_id: String,
     policy_receipt: String,
-    expires_at_ms: f64,
     receipt_id: Option<String>,
     ok: Option<bool>,
 }
@@ -135,7 +136,6 @@ pub fn open(
             state: "unknown".to_string(),
             permit_id: permit.id.clone(),
             policy_receipt: policy_receipt.to_string(),
-            expires_at_ms: permit.expires_at_ms,
             receipt_id: None,
             ok: None,
         },
@@ -158,7 +158,6 @@ pub fn close(
     store: &Storage,
     permit: &DispatchPermit,
     ok: bool,
-    now_ms: f64,
     next_id: u64,
 ) -> Result<DispatchReceipt, HostError> {
     let (version, held) = read(store, &permit.fingerprint)?.ok_or_else(|| {
@@ -174,12 +173,8 @@ pub fn close(
             "That dispatch permit is not the open one for this fingerprint.",
         ));
     }
-    if now_ms > held.expires_at_ms {
-        return Err(HostError::new(
-            "CREDENTIAL_USE_TOKEN_EXPIRED",
-            "That dispatch permit expired.",
-        ));
-    }
+    // **收口不看过期。** 工具跑得比许可的 `ttl_ms` 久是常事；原来在这里拒，做完的一笔
+    // 永远卡在 `unknown`，只能去对账（`HP-20`）。
     let receipt_id = format!("receipt-{next_id}-{}", uuid::Uuid::new_v4().simple());
     write(
         store,
@@ -240,29 +235,9 @@ pub fn settle(
         ok: None,
     };
     match proof {
-        DispatchProof::HostReceipt { receipt_id } => {
-            // 回执**要真的是这一笔的**。别人的回执不算证明。
-            if held.receipt_id.as_deref() != Some(receipt_id.as_str()) {
-                return Ok(unresolved);
-            }
-            let ok = held.ok;
-            let id = held.receipt_id.clone();
-            write(
-                store,
-                fingerprint,
-                version,
-                &Row {
-                    state: "dispatched".to_string(),
-                    ..held
-                },
-            )?;
-            Ok(DispatchReceipt {
-                fingerprint: fingerprint.to_string(),
-                state: "dispatched".to_string(),
-                receipt_id: id,
-                ok,
-            })
-        }
+        // 回执只在 `close` 时发，而 `close` 同时把状态写成 `dispatched`——还停在 `unknown`
+        // 的这一笔手里没有回执可对，这份证明在这里永远无效。
+        DispatchProof::HostReceipt { .. } => Ok(unresolved),
         DispatchProof::KnownNotHappened { why } => {
             // 空理由不是证明。
             if why.trim().is_empty() {

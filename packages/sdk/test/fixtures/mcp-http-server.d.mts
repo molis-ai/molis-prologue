@@ -10,6 +10,7 @@ export type McpHttpServerOptions = {
   readonly serverName?: string;
   readonly slowMs?: number;
   readonly notifyFirst?: boolean;
+  readonly protocolVersion?: string;
 };
 
 export type McpHttpServerSeen = {
@@ -25,6 +26,8 @@ export type McpHttpServerSeen = {
   deleteVersion: string | string[] | undefined;
   deleteRejected: boolean;
   readonly issuedSessions: string[];
+  readonly elicitReplies: Array<{ readonly id: unknown; readonly result: unknown }>;
+  readonly initializeParams: Array<Record<string, unknown>>;
 };
 
 export function startMcpHttpServer(options?: McpHttpServerOptions): Promise<{

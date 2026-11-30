@@ -1,4 +1,6 @@
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { createNodeHost } from "../src/node.js";
@@ -119,6 +121,16 @@ for (const { name, make } of HOSTS) {
       expect(given.ok).toBe(false);
     });
 
+    it("工具跑得比许可久，收口照样成（HP-20：替身和真实 Host 同一条）", async () => {
+      const host = make();
+      const fp = fingerprint();
+      // 负的 ttl：开出来那一刻就已经过了期限。
+      const permit = await host.openDispatch({ fingerprint: fp, policyReceipt: "p", ttlMs: -1 });
+      const closed = await host.closeDispatch({ permit, ok: true });
+      expect(closed.state).toBe("dispatched");
+      expect((await host.inspectDispatch({ fingerprint: fp })).ok).toBe(true);
+    });
+
     it("收过口的不重收", async () => {
       const host = make();
       const fp = fingerprint();
@@ -156,3 +168,63 @@ describe("派出权威 · 只有落盘的 Host 才验得动的那一条", () => 
     ).rejects.toMatchObject({ code: "EFFECT_ALREADY_DISPATCHED" });
   });
 });
+
+/** 替身的读规则和真实 Host 一致（`HP-17`）：`node_modules/` 与 `.git/HEAD` 可读，`.git` 里别的不行。 */
+describe("工作区读规则 · memory（测试替身）", () => {
+  it("node_modules 与 .git/HEAD 读得到，.git/config 照旧受保护", async () => {
+    const host = createMemoryHost({
+      files: {
+        "node_modules/pkg/index.d.ts": "export {};\n",
+        ".git/HEAD": "ref: refs/heads/main\n",
+        ".git/config": "[core]\n",
+      },
+    });
+    const root = await host.authorizeRoot({ path: "/fixture" });
+    expect((await host.readFile({ rootRef: root.ref, path: "node_modules/pkg/index.d.ts" })).text).toBe("export {};\n");
+    expect((await host.readFile({ rootRef: root.ref, path: ".git/HEAD" })).text).toBe("ref: refs/heads/main\n");
+    await expect(host.readFile({ rootRef: root.ref, path: ".git/config" })).rejects.toMatchObject({ code: "ROOT_PATH_PROTECTED" });
+  });
+});
+
+/**
+ * 交互进程的收尾（`HP-23`）：**关掉就结束了，关掉之后再读拿得到最后那一段和 `done`，不抛**；
+ * 交出 `done` 的那一次读之后这一条不再留着——之后再读同一个 id 就是没有这一条。关两次不是错。
+ */
+const INTERACTIVE_HOSTS: readonly { readonly name: string; readonly make: () => Promise<{ host: PrologueHost; rootRef: Awaited<ReturnType<PrologueHost["authorizeRoot"]>>["ref"] }> }[] = [
+  {
+    name: "node（真实进程）",
+    make: async () => {
+      const host = createNodeHost({ storageRoot: mkdtempSync(join(tmpdir(), "interactive-store-")) });
+      await host.declareSandbox({ posture: "workspace-write" });
+      return { host, rootRef: (await host.authorizeRoot({ path: mkdtempSync(join(tmpdir(), "interactive-root-")) })).ref };
+    },
+  },
+  {
+    name: "memory（测试替身）",
+    make: async () => {
+      const host = createMemoryHost();
+      return { host, rootRef: (await host.authorizeRoot({ path: "/fixture" })).ref };
+    },
+  },
+];
+
+for (const { name, make } of INTERACTIVE_HOSTS) {
+  describe(`交互进程收尾合同 · ${name}`, () => {
+    it("关掉 → 读到 done（不抛）→ 读到 done 之后这一条不再留着；关两次不是错", async () => {
+      const { host, rootRef } = await make();
+      const { sessionId } = await host.openInteractive({
+        rootRef,
+        executable: "cat",
+        argv: [],
+        cwd: ".",
+        envAllowlist: ["PATH"],
+        timeoutMs: 5_000,
+      });
+      await host.closeInteractive(sessionId);
+      await host.closeInteractive(sessionId);
+      const last = await host.readInteractive({ sessionId, cursor: 0 });
+      expect(last.done).toBe(true);
+      await expect(host.readInteractive({ sessionId, cursor: last.cursor })).rejects.toMatchObject({ code: "COMMAND_FAILED" });
+    });
+  });
+}

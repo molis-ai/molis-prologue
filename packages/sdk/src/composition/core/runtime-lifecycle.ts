@@ -41,6 +41,8 @@ export async function runtimeShutdown(
     | "boards"
     | "flushExports"
     | "detachSubscriptions"
+    | "runPermissions"
+    | "hooks"
   >,
 ): Promise<ShutdownReceipt> {
   const {
@@ -60,6 +62,10 @@ export async function runtimeShutdown(
         boards: scope.boards, store: scope.store, parked: scope.parkedRuns, ledgerFailures: scope.ledgerFailures,
       });
       waits.close();
+      // 后台钩子：不再起新的，排着的丢掉，在跑的发取消并限时等完——关机之后不该再有钩子去起进程或出网。
+      await scope.hooks.close?.();
+      // 关机之后 App 的撤销不再进来：进程里已经没有还会执行的东西，下次启动按 App 届时的回答求值。
+      scope.runPermissions?.close();
       for (const id of background.close(await clockMs())) await input.host.cancelCommand(id).catch(() => false);
       await modelResponses.close();
       await effects.pendings.endLiveWaits({ park: parked });

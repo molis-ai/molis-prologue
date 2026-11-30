@@ -8,8 +8,10 @@
  */
 
 import { spawn, type ChildProcess } from "node:child_process";
+import { realpathSync } from "node:fs";
 import { randomBytes } from "node:crypto";
-import { createPrologueError } from "../../kernel/core/index.js";
+import { basename, isAbsolute, relative, resolve, sep } from "node:path";
+import { createPrologueError, isPrologueError } from "../../kernel/core/index.js";
 import { commandEnv } from "./node-command-env.js";
 import {
   normalizeSandboxGrants,
@@ -20,6 +22,9 @@ import {
 
 /** 命令输出上限。超了截断并标明，不把整份日志塞回内存。按**字节**计。 */
 const MAX_OUTPUT_BYTES = 64 * 1024;
+
+/** 直系进程退出后，等它留下的子孙放开管道的宽限。是收口的步子，不是业务上限。 */
+const EXIT_GRACE_MS = 1_000;
 
 function groupAlive(pid: number): boolean {
   try {
@@ -48,46 +53,96 @@ function capDecodedUtf8(text: string): { text: string; cut: boolean } {
   return { text: encoded.subarray(0, end).toString("utf8"), cut: true };
 }
 
+/** 留头留尾时中间那行「丢了多少字节」的说明占的位子。 */
+const OMISSION_ROOM = 64;
+
+/** 去掉末尾不完整的那个 UTF-8 字符后的长度。 */
+function completeEnd(bytes: Buffer): number {
+  for (let index = bytes.length - 1; index >= Math.max(0, bytes.length - 4); index -= 1) {
+    const lead = bytes[index] as number;
+    if ((lead & 0xc0) === 0x80) continue;
+    const need = lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : lead >= 0xc0 ? 2 : 1;
+    return index + need <= bytes.length ? bytes.length : index;
+  }
+  return bytes.length;
+}
+
+/**
+ * 前台命令的输出：**留头也留尾**（`D-20` / `T-05`）。
+ *
+ * 构建和测试的错误多半在最后几行；原来只留前 64 KiB，超长时恰好把要看的那段丢了。现在前一半
+ * 留开头、后一半留最近的输出，中间丢掉的字节数写进正文，两头都切在完整字符上。
+ */
 function createBoundedOutput(): {
   push(chunk: Buffer): void;
   decode(): { text: string; truncated: boolean };
 } {
-  const parts: Buffer[] = [];
-  let stored = 0;
-  let truncated = false;
+  // 两半各一份，中间那行说明的位子先留出来：整份仍不过上限。
+  const half = (MAX_OUTPUT_BYTES - OMISSION_ROOM) / 2;
+  const head: Buffer[] = [];
+  let headBytes = 0;
+  const tail: Buffer[] = [];
+  let tailBytes = 0;
+  let omitted = 0;
   return {
     push(chunk) {
-      if (stored >= MAX_OUTPUT_BYTES) {
-        truncated = true;
-        return;
+      let rest = chunk;
+      if (headBytes < half) {
+        const take = Math.min(half - headBytes, rest.length);
+        head.push(rest.subarray(0, take));
+        headBytes += take;
+        rest = rest.subarray(take);
       }
-      if (stored + chunk.length > MAX_OUTPUT_BYTES) {
-        truncated = true;
-        const take = MAX_OUTPUT_BYTES - stored;
-        if (take > 0) {
-          parts.push(chunk.subarray(0, take));
-          stored += take;
-        }
-        return;
+      if (rest.length === 0) return;
+      tail.push(rest);
+      tailBytes += rest.length;
+      while (tailBytes > half) {
+        const first = tail[0] as Buffer;
+        const cut = Math.min(first.length, tailBytes - half);
+        omitted += cut;
+        tailBytes -= cut;
+        if (cut === first.length) tail.shift();
+        else tail[0] = first.subarray(cut);
       }
-      parts.push(chunk);
-      stored += chunk.length;
     },
     decode() {
-      const bytes = stored === 0 ? Buffer.alloc(0) : Buffer.concat(parts, stored);
-      const { text, cut } = capDecodedUtf8(bytes.toString("utf8"));
-      return { text, truncated: truncated || cut };
+      const front = Buffer.concat(head, headBytes);
+      const back = Buffer.concat(tail, tailBytes);
+      if (omitted === 0) {
+        const { text, cut } = capDecodedUtf8(Buffer.concat([front, back]).toString("utf8"));
+        return { text, truncated: cut };
+      }
+      // 头切在字符开头之前，尾从下一个字符开头起：中间那半个字符算进丢掉的字节。
+      const frontEnd = completeEnd(front);
+      let backStart = 0;
+      while (backStart < back.length && ((back[backStart] as number) & 0xc0) === 0x80) backStart += 1;
+      const dropped = omitted + (front.length - frontEnd) + backStart;
+      return {
+        text: `${front.subarray(0, frontEnd).toString("utf8")}\n…[${String(dropped)} bytes of output omitted]…\n${back.subarray(backStart).toString("utf8")}`,
+        truncated: true,
+      };
     },
   };
 }
 
 /** 在所有姿态下都拒的可执行文件。危险档也关不掉。 */
-const NEVER_RUN = ["rm", "rmdir", "mkfs", "dd", "shutdown", "reboot", "sudo", "su", "chown", "chmod"];
+const NEVER_RUN = ["mkfs", "dd", "shutdown", "reboot", "sudo", "su", "chown"];
+
+/**
+ * 只动**授权根里**的路径才放行的那几个（`D-20`）：每一个路径操作数都得落在根里、不是根本身、
+ * 不碰受保护的元数据。越界删照旧拒——这是工作区里的 `rm`，不是整台机器的。
+ */
+const ROOT_BOUND = ["rm", "rmdir", "chmod"];
+
+/** `chmod` 的模式写法（`755`、`u+x`、`go-w,a+r`）。绝对路径和 `..` 永远对不上它。 */
+const CHMOD_MODE = /^(?:[0-7]{1,4}|[ugoa]*(?:[-+=][rwxXstugo]*)+(?:,[ugoa]*(?:[-+=][rwxXstugo]*)+)*)$/;
+
+const stemOf = (executable: string): string => executable.replace(/\.(?:exe|cmd|bat)$/i, "").toLowerCase();
 
 /**
  * 硬拒绝：任何一条起进程的路径都先过这里。
  *
- * 前台、后台、交互共用同一个 `spawnFor`，所以判据只写一份。之前这两道
+ * 前台、后台、交互共用同一个 `commandTarget`，所以判据只写一份。之前这两道
  * 只在 `runCommand` 里，后台和交互直接 `spawn`——同一台 Host 对同一条
  * 危险命令给出两种答案。
  */
@@ -95,20 +150,46 @@ function assertRunnable(executable: string): void {
   if (typeof executable !== "string" || executable.trim() === "") {
     throw createPrologueError("COMMAND_DENIED", "A command needs a bare executable name.");
   }
-  if (executable.includes("/") || executable.includes("\\")) {
+  if (executable.includes("\\") || executable.startsWith("/")) {
     throw createPrologueError(
       "COMMAND_DENIED",
-      "A command must be a bare executable name, not a path.",
+      "A command is a bare executable name, or a script path relative to its working directory inside the authorized root.",
     );
   }
-  const stem = executable.replace(/\.(?:exe|cmd|bat)$/i, "").toLowerCase();
-  if (NEVER_RUN.includes(stem)) {
+  // 按文件名认：`./tools/sudo` 和 `sudo` 是同一个东西。
+  if (NEVER_RUN.includes(stemOf(basename(executable)))) {
     // 硬拒绝：危险档也关不掉。
     throw createPrologueError(
       "COMMAND_DENIED",
       `Running "${executable}" is denied in every posture.`,
     );
   }
+}
+
+/**
+ * 路径操作数：跳过开关，`--` 之后都算操作数。
+ *
+ * `chmod` 照 GNU 的读法找模式：第一个长得像模式的（含 `-w`、`+x`、`=r` 这种以符号开头的）才是模式，
+ * 其后再像模式的一律当路径核——`chmod -w u+x` 里 `u+x` 是文件。`--reference=…` 给了就没有模式。
+ * 拿不准的都当路径核：多核一个无害，漏核一个就越界了。
+ */
+function pathOperands(stem: string, argv: readonly string[]): string[] {
+  const operands: string[] = [];
+  let flags = true;
+  let modeSeen = stem !== "chmod" || argv.some((arg) => arg.startsWith("--reference"));
+  for (const arg of argv) {
+    if (flags && arg === "--") {
+      flags = false;
+      continue;
+    }
+    if (!modeSeen && CHMOD_MODE.test(arg)) {
+      modeSeen = true;
+      continue;
+    }
+    if (flags && arg.startsWith("-") && arg !== "-" && !CHMOD_MODE.test(arg)) continue;
+    operands.push(arg);
+  }
+  return operands;
 }
 
 interface Background {
@@ -120,6 +201,10 @@ interface Background {
   exitCode: number | undefined;
   truncated: boolean;
   cancelled: boolean;
+  /** 交互进程：调用方已经关掉它了。 */
+  closed?: boolean;
+  /** 交互进程：已经有一次读交出了 `done`。 */
+  doneSeen?: boolean;
   /** 在等它结束的那些。结束时一次叫醒。 */
   readonly waiters: (() => void)[];
 }
@@ -177,9 +262,10 @@ export class NodeProcesses {
   private readonly interactive = new Map<string, { stdin: ChildProcess["stdin"]; stdout: ChildProcess["stdout"] }>();
 
   constructor(
+    /** 写侧的根内解析（`cwd`、`rm` 的操作数）：越根、受保护元数据都在这里拒。 */
     private readonly resolve: (rootId: string, relativePath: string) => string,
-    /** 已授权的所有根（真实路径）。`PATH` 里指进其中任何一个的项都丢掉：模型写得进每一个。 */
-    private readonly roots: () => readonly string[],
+    /** 读侧的根内解析：本地脚本（`./scripts/test.sh`、`node_modules/.bin/tsc`）按它找、必须已存在。 */
+    private readonly resolveScript: (rootId: string, relativePath: string) => string,
   ) {
     LIVE_PROCESSES.add(this);
     if (!stopsOnExit) {
@@ -195,6 +281,62 @@ export class NodeProcesses {
       if (run.pid === undefined) continue;
       try { process.kill(-run.pid, "SIGTERM"); } catch { /* already gone */ }
     }
+  }
+
+  /**
+   * 这一笔真正要起的东西：可执行文件和工作目录。**三条起进程的路径共用这一处**。
+   *
+   * 本地脚本按工作目录在根里解析成真实路径再起（指到根外的符号链接在这里就拒）；
+   * `rm` / `rmdir` / `chmod` 的每一个路径操作数都得落在根里（`D-20`）。
+   */
+  private commandTarget(request: CommandRequest): { executable: string; cwd: string } {
+    assertRunnable(request.executable);
+    const cwd = this.resolve(request.rootRef.id, request.cwd);
+    const root = this.resolve(request.rootRef.id, ".");
+    // 操作数按**真实的**工作目录解析：工作目录里有一段是链回根（或更浅处）的符号链接时，
+    // 字面上的 `..` 和内核走的 `..` 不是同一个地方。
+    let here: string;
+    try {
+      here = realpathSync(cwd);
+    } catch {
+      throw createPrologueError("ROOT_NOT_FOUND", "The working directory does not exist.");
+    }
+    const insideRoot = (path: string): string => {
+      /*
+       * **带 `..` 段的一律拒。** 字面上消掉 `..` 和内核走的不是一回事：`shared` 是链到根外的符号链接时，
+       * `shared/../important` 字面上是根里的 `important`，内核却先跟链接再退一级，删到根外去。
+       */
+      if (path.split(/[\\/]/).includes("..")) {
+        throw createPrologueError("ROOT_PATH_DENIED", "A path with a \"..\" segment is not accepted here.");
+      }
+      const rel = relative(root, resolve(here, path));
+      if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+        throw createPrologueError("ROOT_PATH_DENIED", "Path is outside the authorized root.");
+      }
+      return rel.split(sep).join("/");
+    };
+    let executable = request.executable;
+    if (executable.includes("/")) {
+      executable = this.resolveScript(request.rootRef.id, insideRoot(executable));
+    }
+    const stem = stemOf(basename(executable));
+    // 解析出来的真实文件也按名字认一遍：`./x` 链到根里的 `sudo` 一样拒。
+    if (NEVER_RUN.includes(stem)) {
+      throw createPrologueError("COMMAND_DENIED", `Running "${request.executable}" is denied in every posture.`);
+    }
+    if (ROOT_BOUND.includes(stem)) {
+      for (const operand of pathOperands(stem, request.argv)) {
+        try {
+          this.resolve(request.rootRef.id, insideRoot(operand));
+        } catch (error) {
+          throw createPrologueError(
+            "COMMAND_DENIED",
+            `"${request.executable}" may only touch paths inside the authorized root, other than the root itself (${isPrologueError(error) ? error.code : "unresolvable path"}).`,
+          );
+        }
+      }
+    }
+    return { executable, cwd };
   }
 
   /**
@@ -215,12 +357,11 @@ export class NodeProcesses {
       readonly onChild?: (child: ChildProcess) => void;
     },
   ): number | undefined {
-    assertRunnable(request.executable);
-    const cwd = this.resolve(request.rootRef.id, request.cwd);
-    const env = commandEnv(request.envAllowlist, this.roots());
+    const { executable, cwd } = this.commandTarget(request);
+    const env = commandEnv(request.envAllowlist);
     let child;
     try {
-      child = spawn(request.executable, [...request.argv], {
+      child = spawn(executable, [...request.argv], {
         cwd,
         env,
         shell: false,
@@ -316,8 +457,17 @@ export class NodeProcesses {
         held.stdoutBase = cursor;
       }
       if (Buffer.byteLength(held.stdout, "utf8") < MAX_OUTPUT_BYTES) this.interactive.get(commandId)?.stdout?.resume();
-      return { stdout: held.stdout, stderr: held.stderr, cursor: held.stdoutBase + held.stdout.length,
+      const slice = { stdout: held.stdout, stderr: held.stderr, cursor: held.stdoutBase + held.stdout.length,
         done: held.done, exitCode: held.exitCode, truncated: missed || held.truncated };
+      /*
+       * **关掉之后交出 `done` 的这一次读就是最后一次**（`HP-23`）：最后一段交出去了，这一条不再留着——
+       * 原来关掉的交互进程永远留在表里，开关一次漏一份。没关的、自己退出的照旧读得到（游标核对仍在）。
+       */
+      if (held.done) {
+        held.doneSeen = true;
+        if (held.closed === true) this.background.delete(commandId);
+      }
+      return slice;
     }
     return {
       stdout: held.stdout.slice(cursor),
@@ -431,6 +581,7 @@ export class NodeProcesses {
       }
       this.running.delete(sessionId);
     }
+    this.interactive.get(sessionId)?.stdin?.destroy();
     this.interactive.delete(sessionId);
     const held = this.background.get(sessionId);
     if (held !== undefined) {
@@ -438,6 +589,11 @@ export class NodeProcesses {
       for (const waiter of held.waiters.splice(0)) {
         waiter();
       }
+    }
+    if (held !== undefined) {
+      held.closed = true;
+      // 最后一段早已交出去过（读到过 `done`）就不再留着；否则留到关掉之后那一次读（见 `readBackground`）。
+      if (held.doneSeen === true) this.background.delete(sessionId);
     }
   }
 
@@ -473,7 +629,7 @@ export class NodeProcesses {
   }
 
   async runCommand(request: CommandRequest): Promise<CommandReceipt> {
-    assertRunnable(request.executable);
+    const { executable, cwd } = this.commandTarget(request);
     if (request.grants !== undefined) {
       /*
        * 沙箱内点名多要的，Host 这一道再核一遍形状——绕开 JS 直接打这里的
@@ -483,8 +639,7 @@ export class NodeProcesses {
        */
       normalizeSandboxGrants(request.grants);
     }
-    const cwd = this.resolve(request.rootRef.id, request.cwd);
-    const env = commandEnv(request.envAllowlist, this.roots());
+    const env = commandEnv(request.envAllowlist);
 
     const commandId = request.commandId;
     const entry: RunningCommand = { pid: undefined, cancelled: false, timedOut: false };
@@ -507,7 +662,10 @@ export class NodeProcesses {
 
     return new Promise<CommandReceipt>((resolve, reject) => {
       let settled = false;
-      let childExited = false;
+      /** 管道全关了（`close`）。 */
+      let childClosed = false;
+      /** 直系进程什么时候退的（`exit`）。 */
+      let exitedAtMs: number | undefined;
       let exitCode: number | undefined;
       let killWaitStarted = 0;
       const stdout = createBoundedOutput();
@@ -536,7 +694,7 @@ export class NodeProcesses {
       // 不经 shell：argv 直接交给内核，没有字符串再被解释一次的机会。
       const child = (() => {
         try {
-          return spawn(request.executable, [...request.argv], {
+          return spawn(executable, [...request.argv], {
             cwd,
             env,
             shell: false,
@@ -607,13 +765,19 @@ export class NodeProcesses {
           }
           return;
         }
-        // 直系进程退了不算完：继承了管道的子孙可能还在写。组空了才收口。
-        if (childExited && !groupAlive(pgid)) {
-          finish({
-            exitCode,
-            timedOut: false,
-            cancelled: false,
-          });
+        // 直系进程退了不算完：继承了管道的子孙可能还在写。组空了、管道也关了才收口。
+        if (childClosed && !groupAlive(pgid)) {
+          finish({ exitCode, timedOut: false, cancelled: false });
+          return;
+        }
+        /*
+         * **直系进程退了，给一小段宽限就交退出码**（`HP-23`）。原来要等整个组空——直系进程拉起的
+         * 一个常驻子孙（监视器、开发服务器）占着管道不放，一条早已跑完的命令就一直挂到超时。
+         * 宽限过了，留下的子孙随这一笔一起清掉：前台命令不在背后留进程。
+         */
+        if (exitedAtMs !== undefined && Date.now() - exitedAtMs > EXIT_GRACE_MS) {
+          killTree();
+          finish({ exitCode, timedOut: false, cancelled: false });
         }
       };
 
@@ -631,11 +795,17 @@ export class NodeProcesses {
       poll.unref?.();
 
       child.on("error", () => {
-        childExited = true;
+        childClosed = true;
+        consider();
+      });
+      child.on("exit", (code) => {
+        exitedAtMs ??= Date.now();
+        exitCode = code ?? undefined;
         consider();
       });
       child.on("close", (code) => {
-        childExited = true;
+        childClosed = true;
+        exitedAtMs ??= Date.now();
         exitCode = code ?? undefined;
         consider();
       });

@@ -255,7 +255,7 @@ export interface SubagentHandle {
   readonly workspace?: SubagentWorkspaceBinding;
   /** 求交之后的工具名单：续跑按它收窄，不比原来宽。旧行没有这一段，不能续跑。 */
   readonly tools?: readonly string[];
-  /** 最新尝试使用的授权根；没有就是 App 模式。显式派发的目录归属仍在 workspace。 */
+  /** 最新尝试使用的授权根；没有就是这一跑没有根。显式派发的目录归属仍在 workspace。 */
   readonly root?: ExactRef<"authorized-root">;
   /** 跑过的每一跑，第一项是派出那一次：续跑记成同一子任务的新尝试，旧结果不覆盖。 */
   readonly attempts?: readonly ExactRef<"run">[];
@@ -383,7 +383,7 @@ export interface SubagentRegistry {
       readonly workspace?: SubagentWorkspaceBinding;
       /** 求交之后的工具名单，随这一条登记落下；续跑按它收窄。 */
       readonly tools?: readonly string[];
-      /** 它工作的目录根；不给就是 App 模式。续跑按它起。 */
+      /** 它工作的目录根；不给就是没有根。续跑按它起。 */
       readonly root?: ExactRef<"authorized-root">;
       /** 派出时冻住的收窄面；续跑按它求交。 */
       readonly envelope?: SubagentEnvelope;

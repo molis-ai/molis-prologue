@@ -169,17 +169,17 @@ export function subagentDispatcher(deps: {
   readonly frozen: ReturnType<typeof freezeStart>;
   readonly config: ResolvedConfig;
   /**
-   * This run's authorized root. Absent for an App-tools run (`workspace: "app"`): its children are App-tools rounds too
-   * and no workspace, file or command tool exists there in the first place.
+   * This run's authorized root. Absent for a run without a root: its children have no root either, so their file and
+   * command tools are unavailable just like the parent's.
    */
   readonly rootRef?: ExactRef<"authorized-root">;
   /**
-   * Bind the dispatching Session's capability pack to a fresh child Session. Given for a rootless (App-tools) parent: the
-   * child keeps the App's own tools, which is what "bounded subagents" means for an Agent that works without a directory.
+   * Bind the dispatching Session's capability pack to a fresh child Session. For a parent without a root the child keeps
+   * the App's own tools, which is what "bounded subagents" means for an Agent that works without a directory.
    */
   readonly bindChildPack?: (childSessionId: string) => void;
   /**
-   * The dispatching Session's own pack tools, for an App-tools run. They are this App's business tools: what a child
+   * The dispatching Session's own pack tools, for a run without a root. They are this App's business tools: what a child
    * handed a sub-task is meant to work with. Workspace rounds leave this out — a child there is a narrower worker over a
    * directory, not a second holder of the round's capability tools.
    */
@@ -218,8 +218,12 @@ export function subagentDispatcher(deps: {
   };
   /** The parent's character, when it has one: steps assigned to it are the parent's to hand over too. */
   readonly parentCharacter?: () => ExactRef<"character"> | undefined;
-  /** Who the child is in the App's permission port (derived from this parent's). Absent when no port is attached. */
-  readonly childIdentity?: (child: { readonly kind: "subagent" | "fork"; readonly session: string }) => PermissionIdentity;
+  /**
+   * Who the child is in the App's permission port (derived from this parent's), stored against the child session before it
+   * starts so continuations and recovery after a restart see the same one. `undefined` when the parent itself cannot be told.
+   * Absent when no port is attached.
+   */
+  readonly rememberChild?: (child: { readonly kind: "subagent" | "fork"; readonly session: string }) => Promise<PermissionIdentity | undefined>;
 } & ChildWaitLifecycle): NonNullable<
   Parameters<typeof createSystemToolRunner>[0]["dispatchSubagent"]
 > {
@@ -455,12 +459,11 @@ export function subagentDispatcher(deps: {
             ...(request.characterRef === undefined ? {} : { characterRef: request.characterRef }),
             ...(childSandbox === undefined ? {} : { sandbox: childSandbox }),
           }), ...(childBudget === undefined ? {} : { budget: childBudget }) };
+          const childIdentity = await deps.rememberChild?.({ kind: request.cacheSafeFork === true ? "fork" : "subagent", session: child.ref.id });
           const childRun = await runtime.startAgentRun({
             session: child,
-            ...(deps.childIdentity === undefined
-              ? {}
-              : { identity: deps.childIdentity({ kind: request.cacheSafeFork === true ? "fork" : "subagent", session: child.ref.id }) }),
-            ...(childRootRef === undefined ? { workspace: "app" as const } : { rootRef: childRootRef }),
+            ...(childIdentity === undefined ? {} : { identity: childIdentity }),
+            ...(childRootRef === undefined ? {} : { rootRef: childRootRef }),
             // The child is bound to its own step: it holds it, reports on it, and its attempt is recorded there.
             collaboration: { board: plan.ref.id, node: step.node },
             start: {

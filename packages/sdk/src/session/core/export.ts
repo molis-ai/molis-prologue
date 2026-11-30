@@ -1,6 +1,5 @@
 import {
   createPrologueError,
-  fingerprintText,
   isPrologueError,
   isProviderReason,
   mintRef,
@@ -10,7 +9,7 @@ import {
 import { assertStorageSegment } from "../../host/core/index.js";
 import { currentEvents, isModelEvent, type ModelEvent } from "../../model/core/index.js";
 import { isTerminalEventType } from "./run.js";
-import { assertEntryInput, type EntryLimits, type SessionEntry } from "./entries.js";
+import { entryData, type EntryLimits, type SessionEntry } from "./entries.js";
 
 /** 写包和事件账时盖的格式戳。读回来不按它拒：核心内容缺失或损坏才拒。 */
 export const EXPORT_FORMAT_VERSION = 2;
@@ -24,8 +23,6 @@ export interface SessionExport {
    * 旧包没有这一项——照常读，就是一条都没有。
    */
   readonly entries?: readonly SessionEntry[];
-  /** 校验用。导入时对不上就是包坏了。 */
-  readonly digest: string;
 }
 
 export const REDACTED = "[redacted]";
@@ -173,11 +170,6 @@ function safeErrorFlags(held: object): { providerReason?: string; retryable?: tr
   };
 }
 
-/** 一个稳定的摘要。**不是加密**——它只回答「这包有没有被改过」。 */
-function digestOf(value: unknown): string {
-  return fingerprintText(JSON.stringify(value));
-}
-
 export function buildExport(input: {
   readonly sessionId: string;
   readonly runs: readonly { readonly runId: string; readonly events: readonly ModelEvent[] }[];
@@ -187,20 +179,19 @@ export function buildExport(input: {
     runId: run.runId,
     events: run.events.map(event => redactEvent(withoutMeasuredTime(event))),
   }));
-  const body = {
+  return {
     formatVersion: EXPORT_FORMAT_VERSION,
     sessionId: input.sessionId,
     runs,
     ...(input.entries === undefined ? {} : { entries: input.entries.map(redactEntry) }),
   };
-  return { ...body, digest: digestOf(body) };
 }
 
 /**
  * 读一个包。
  *
- * 不按格式戳拒，认不得的键忽略；缺核心内容、对不上的摘要才是**失败**——
- * 半懂不懂地导进去，会让人以为拿回了一份完整的会话。
+ * 不按格式戳拒，认不得的键忽略（旧包上的 `digest` 也一样）；缺核心内容、账不以唯一终态结尾才是**失败**——
+ * 半懂不懂地导进去，会让人以为拿回了一份完整的会话。重排键序、重新格式化的包照常读。
  */
 export function readExport(value: unknown, limits: EntryLimits = { maxEntries: Number.MAX_SAFE_INTEGER, maxEntryBytes: Number.MAX_SAFE_INTEGER }): SessionExport {
   try {
@@ -221,19 +212,6 @@ function validateExport(value: unknown, limits: EntryLimits): SessionExport {
   }
   if (held.entries !== undefined && !Array.isArray(held.entries)) {
     throw createPrologueError("SESSION_EXPORT_INVALID", "That export package's entries are not a list.");
-  }
-  // 摘要按包里原有的字段算：带格式戳的包连戳一起算，不带的不算。
-  const body = {
-    ...(held.formatVersion === undefined ? {} : { formatVersion: held.formatVersion }),
-    sessionId: held.sessionId,
-    runs: held.runs,
-    ...(held.entries === undefined ? {} : { entries: held.entries }),
-  };
-  if (held.digest !== digestOf(body)) {
-    throw createPrologueError(
-      "SESSION_EXPORT_INVALID",
-      "That export package's digest does not match its contents; it was not imported.",
-    );
   }
   const ids = new Set<string>();
   mintRef("session", held.sessionId);
@@ -267,10 +245,10 @@ function validateExport(value: unknown, limits: EntryLimits): SessionExport {
       );
     }
   }
-  for (const [index, entry] of (held.entries ?? []).entries()) {
+  for (const entry of held.entries ?? []) {
     if (entry === null || typeof entry !== "object" || !Number.isInteger(entry.seq) || entry.seq < 1 ||
       !Number.isFinite(entry.atMs)) throw createPrologueError("SESSION_EXPORT_INVALID", "Invalid entry identity or time.");
-    assertEntryInput(entry, limits, index);
+    entryData(entry, limits);
     if (entry.about !== undefined && !ids.has(entry.about.run.id)) {
       throw createPrologueError("SESSION_EXPORT_INVALID", "An entry refers to a run outside this package.");
     }

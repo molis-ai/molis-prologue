@@ -431,7 +431,7 @@ export function assembleDeliveryAndWaits(
         if (child !== undefined) await subagentRegistry.cancel(child.ref).catch(() => undefined);
       },
     },
-    sources: waitSources(background, delivery, boards, effects),
+    sources: waitSources(background, delivery, boards, effects, subagentRegistry),
   }, { access: sessionAccess, retention: createWaitRetention(waitStore) });
   const waits = waitOwner.registry;
   const recheckWaits = (): void => { void clockMs().then((at) => waits.check(at)).catch(() => undefined); };
@@ -498,8 +498,20 @@ export function assembleDeliveryAndWaits(
 
 /** Where the wait registry looks at what it waits on: each owner's own read, nothing copied. */
 function waitSources(background: RuntimeScope["background"], delivery: RuntimeScope["delivery"], boards: RuntimeScope["boards"],
-  effects: RuntimeScope["effects"]): WaitSources {
+  effects: RuntimeScope["effects"], subagentRegistry: RuntimeScope["subagentRegistry"]): WaitSources {
   return {
+    // A run's wait reaches its own session, the ones it descends from, and every subagent below it.
+    related: (session) => {
+      const children = subagentRegistry.list();
+      const below = new Set([session]);
+      for (let grew = true; grew; ) {
+        grew = false;
+        for (const child of children) {
+          if (below.has(child.parentSession.id) && !below.has(child.session.id)) { below.add(child.session.id); grew = true; }
+        }
+      }
+      return new Set([...sessionLineage(subagentRegistry, session), ...below]);
+    },
     command: (id) => background.get(id),
     commandOutput: (id, cursor, match) => background.peek(id, cursor, match),
     envelope: (id) => {
@@ -535,7 +547,8 @@ function waitSources(background: RuntimeScope["background"], delivery: RuntimeSc
     pending: (id) => {
       let question;
       try { question = effects.pendings.get(mintRef("pending", id)); } catch { return undefined; }
-      return question === undefined ? undefined : { kind: question.kind, state: question.state };
+      return question === undefined ? undefined
+        : { kind: question.kind, state: question.state, ...(question.origin?.session === undefined ? {} : { session: question.origin.session }) };
     },
     node: (board, node) => {
       try {

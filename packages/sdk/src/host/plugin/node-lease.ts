@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdirSync, openSync, closeSync, readdirSync, readFileSync, rmSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { createPrologueError } from "../../kernel/core/index.js";
@@ -44,11 +45,13 @@ const DEFAULT_LEASE_WAIT_POLL_MS = 50;
  */
 let ticketSequence = 0;
 
-/** 资源名当文件名用，所以要能当得了一个安全片段。 */
+/**
+ * 资源名当文件名用：**取 SHA-256 的十六进制**，恒定 64 字节（`HP-25`）。原来逐字转义，一条八十来个字符的
+ * 路径（`patch:/abs/path`）就撑过了文件名上限，租约当场拿不到。摘要不会让两个不同的资源撞成同一个文件；
+ * 资源名本身写在文件里，列出来时照原样读回。
+ */
 function stemFor(resource: string): string {
-  // 资源名里常有 `/`（`patch:/abs/path`）。**不是截断**——截断会让
-  // 两个不同的资源名撞成同一个文件，那就成了假的独占。
-  return [...resource].map((one) => (/[A-Za-z0-9._-]/.test(one) ? one : `~${one.charCodeAt(0).toString(16)}`)).join("");
+  return createHash("sha256").update(resource).digest("hex");
 }
 
 function ticketBefore(a: Ticket, b: Ticket): boolean {

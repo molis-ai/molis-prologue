@@ -40,7 +40,7 @@ async function pausedChild(ephemeral = false, atInitialClaim?: (runtime: Runtime
   const model = { protocol: "anthropic-compatible" as const, endpoint: "https://api.anthropic.com/v1/messages", model: "test", credentialRef: credential.ref };
   const parent = await bound(runtime, { ephemeral });
   let observed!: Parameters<SubagentStartedObserver>[0];
-  const start = await runtime.startAgentRun({ ...parent, workspace: "app", start: { ...model, messages: [{ role: "user", text: "parent task" }] },
+  const start = await runtime.startAgentRun({ ...parent, start: { ...model, messages: [{ role: "user", text: "parent task" }] },
     agent: { idempotencyKey: "parent", mode: "build", toolNames: ["dispatch-subagent"] },
     subagents: { onStarted: child => { observed = child; child.control.pause(); } },
   });
@@ -96,7 +96,7 @@ it("SAI-07: ephemeral parents receive child input and completion through their o
   ctx.observed.control.resume();
   await finished(ctx.observed.run);
   await vi.waitFor(async () => expect(await ctx.parent.session.pendingInjections()).toHaveLength(2));
-  const next = await ctx.runtime.startAgentRun({ ...ctx.parent, workspace: "app", history: "session",
+  const next = await ctx.runtime.startAgentRun({ ...ctx.parent, history: "session",
     start: { ...ctx.model, messages: [{ role: "user", text: "read the child update" }] },
     agent: { idempotencyKey: "ephemeral-parent-next", mode: "build", toolNames: [] },
   });

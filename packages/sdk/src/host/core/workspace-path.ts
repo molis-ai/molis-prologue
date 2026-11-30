@@ -3,12 +3,41 @@ import { createPrologueError } from "../../kernel/core/index.js";
 /** 受保护的元数据目录闭集。和 `workspace/` 的只读清单是同一件事的两端。 */
 export const PROTECTED_SEGMENTS: readonly string[] = [".git", "node_modules", ".prologue"];
 
-export function isProtectedSegment(segment: string): boolean {
-  const lower = segment.toLowerCase();
-  return PROTECTED_SEGMENTS.includes(lower);
+/** 这一次是读还是写。写的规则最严；读另放开两处只读的位置。 */
+export type PathAccess = "read" | "write";
+
+/**
+ * 路径里第一段被保护的元数据；没有就是 `undefined`。
+ *
+ * **写**：三样一律不碰——能改它们就等于能改执行本身。
+ * **读**另放开两处：`node_modules/` 里的东西（`.d.ts`、`package.json`，看依赖的真实签名要它），
+ * 和 `.git/HEAD`（当前分支）。`.git` 里别的（`config` 可能带凭证、`objects/` 是对象库）和
+ * `.prologue/` 照旧连读也不行（`HP-17`）。
+ */
+export function protectedSegmentOf(parts: readonly string[], access: PathAccess): string | undefined {
+  for (let index = 0; index < parts.length; index += 1) {
+    const segment = parts[index] as string;
+    const lower = segment.toLowerCase();
+    if (!PROTECTED_SEGMENTS.includes(lower)) continue;
+    if (access === "read") {
+      if (lower === "node_modules") continue;
+      if (lower === ".git" && index === parts.length - 2 && parts[index + 1] === "HEAD") continue;
+    }
+    return segment;
+  }
+  return undefined;
 }
 
-export function normalizeRelativePath(relative: string | undefined): string {
+export function protectedPathError(segment: string, access: PathAccess) {
+  return createPrologueError(
+    "ROOT_PATH_PROTECTED",
+    access === "read"
+      ? `"${segment}" holds engine or VCS metadata and is not readable through the workspace.`
+      : `"${segment}" holds engine or VCS metadata and is not writable through the workspace.`,
+  );
+}
+
+export function normalizeRelativePath(relative: string | undefined, access: PathAccess = "write"): string {
   const raw = (relative ?? ".").trim() === "" ? "." : (relative ?? ".").trim();
   if (raw.startsWith("/") || raw.startsWith("\\") || (raw.length >= 2 && raw[1] === ":")) {
     throw createPrologueError("ROOT_PATH_DENIED", "Path is outside the authorized root.");
@@ -21,17 +50,11 @@ export function normalizeRelativePath(relative: string | undefined): string {
     if (segment === "..") {
       throw createPrologueError("ROOT_PATH_DENIED", "Path is outside the authorized root.");
     }
-    // 受保护的元数据：能改它们就等于能改执行本身，而 `.git/config`
-    // 这类文件还可能带凭证。所以连读也不放行——但**理由要诚实**：
-    // 这条路径在根里，它是被保护的，不是「越根」。
-    if (isProtectedSegment(segment)) {
-      throw createPrologueError(
-        "ROOT_PATH_PROTECTED",
-        `"${segment}" holds engine or VCS metadata and is not readable or writable through the workspace.`,
-      );
-    }
     parts.push(segment);
   }
+  // 受保护的元数据（见 `protectedSegmentOf`）。**理由要诚实**：这条路径在根里，它是被保护的，不是「越根」。
+  const held = protectedSegmentOf(parts, access);
+  if (held !== undefined) throw protectedPathError(held, access);
   return parts.length === 0 ? "." : parts.join("/");
 }
 

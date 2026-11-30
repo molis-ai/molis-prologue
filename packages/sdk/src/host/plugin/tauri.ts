@@ -626,11 +626,11 @@ function readManifest(raw: unknown): HostHandshakeReceipt["manifest"] {
     platform,
     capabilities: readCapabilityTable(value.capabilities),
     /*
-     * 原生那侧走 reqwest（rustls，webpki 内置根）：默认跟系统 / 进程环境里的
-     * 代理设置，不认操作系统信任库里加装的 CA。**照它真实的样子报**，
-     * 而不是留空让上层猜。
+     * 原生那侧走 reqwest（rustls，webpki 内置根），**显式不走代理**（`no_proxy`）：交给代理的话，
+     * 代理会自己再解析一遍目标名，钉住的地址就不算数了，SSRF 的逐址核验在那条路上钉不住。不认
+     * 操作系统信任库里加装的 CA。**照它真实的样子报**（`D-19`：原来这里报 `system`，和原生那侧对不上）。
      */
-    enterpriseNetwork: { proxy: "system", trust: "bundled" },
+    enterpriseNetwork: { proxy: "none", trust: "bundled" },
     /*
      * **只有原生那边明说 `true` 才算 true。**
      *

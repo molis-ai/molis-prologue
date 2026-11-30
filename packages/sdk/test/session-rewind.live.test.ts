@@ -404,4 +404,42 @@ describe("按消息回退", () => {
     expect(text).toContain("第一轮：改成二");
     expect(text).not.toContain("走错方向了");
   }, 40_000);
+  it("`conversation-only` 只把视野拿回去，工作区不碰、不要根；回退照样记下", async () => {
+    const { runtime, rootRef, session } = await ready([
+      reads("a.ts"),
+      writes("a.ts", "二\n"),
+      says("改好了"),
+      says("第二轮"),
+    ]);
+    await turn(runtime, session, rootRef, "第一轮：改成二");
+    await turn(runtime, session, rootRef, "第二轮：随便聊");
+    const to = await firstPrompt(session);
+    const plan = await runtime.sessions.previewRewind({ session, to, scope: "conversation-only" });
+    expect(plan).toMatchObject({ scope: "conversation-only", droppedRuns: 1, files: [], checkpoints: [] });
+    const receipt = await runtime.sessions.rewind({ session, plan });
+    expect(receipt.restored).toEqual([]);
+    expect(receipt.view).toEqual([{ role: "user", text: "第一轮：改成二" }]);
+    expect(await onDisk(runtime, rootRef, "a.ts")).toBe("二\n");
+    expect(await session.rewinds()).toMatchObject([{ runId: to.run.id, restored: [] }]);
+  }, 40_000);
+
+  it("预览之后文件又被改过：缺省报 CHECKPOINT_STALE 零写入；显式 `force` 才照样回", async () => {
+    const { runtime, rootRef, session } = await ready([
+      reads("a.ts"),
+      writes("a.ts", "二\n"),
+      says("好"),
+    ]);
+    await turn(runtime, session, rootRef, "第一轮：改成二");
+    const to = await firstPrompt(session);
+    const plan = await runtime.sessions.previewRewind({ session, rootRef, to });
+    const byHand = runtime.createMutator({ rootRef, mode: "build", sessionId: session.ref.id });
+    const later = await byHand.preparePatch({ path: "a.ts", nextText: "预览之后改的\n" });
+    await byHand.applyPatch(later, await runtime.readClock());
+    expect((await failure(() => runtime.sessions.rewind({ session, rootRef, plan }))).code).toBe("CHECKPOINT_STALE");
+    expect(await onDisk(runtime, rootRef, "a.ts")).toBe("预览之后改的\n");
+    expect(await session.rewinds()).toEqual([]);
+    const receipt = await runtime.sessions.rewind({ session, rootRef, plan, force: true });
+    expect(receipt.restored).toEqual(["a.ts"]);
+    expect(await onDisk(runtime, rootRef, "a.ts")).toBe("一\n");
+  }, 40_000);
 });

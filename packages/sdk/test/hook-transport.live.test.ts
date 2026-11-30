@@ -75,11 +75,10 @@ describe("命令型钩子：真的起一个进程", () => {
     }
   }, 40_000);
 
-  it("**它同样过命令那道门**：带路径的可执行名过不去", async () => {
+  it("**它同样过命令那道门**：根外的绝对路径和硬拒绝名单都过不去", async () => {
     /*
-     * 钩子不是绕过策略的后门。Host 那道门要求「裸的可执行名，不是一
-     * 条路径」——挂在钩子上的命令一样要过它，不然 App 挂一条钩子就
-     * 等于开了一条不过门的执行路径。
+     * 钩子不是绕过策略的后门。Host 那道门只认裸名或根里的本地脚本——挂在钩子上的命令
+     * 一样要过它，不然 App 挂一条钩子就等于开了一条不过门的执行路径。
      */
     const host = createNodeHost({ storageRoot: store });
     const runtime = await createRuntime({
@@ -90,13 +89,13 @@ describe("命令型钩子：真的起一个进程", () => {
     });
     try {
       const grant = await runtime.workspace.authorize({ path: project });
-      const hook = commandHook(host, { rootRef: grant.ref, executable: "./mine.sh" });
+      const hook = commandHook(host, { rootRef: grant.ref, executable: "/bin/sh" });
       expect((await failure(() => Promise.resolve(hook({ event: "tool-before" })))).code).toBe(
         "COMMAND_DENIED",
       );
       // 硬拒绝那份名单也拦得住。
-      const rm = commandHook(host, { rootRef: grant.ref, executable: "rm" });
-      expect((await failure(() => Promise.resolve(rm({ event: "tool-before" })))).code).toBe(
+      const sudo = commandHook(host, { rootRef: grant.ref, executable: "sudo" });
+      expect((await failure(() => Promise.resolve(sudo({ event: "tool-before" })))).code).toBe(
         "COMMAND_DENIED",
       );
     } finally {
@@ -104,12 +103,8 @@ describe("命令型钩子：真的起一个进程", () => {
     }
   }, 40_000);
 
-  it("**一个环境变量都拿不到**", async () => {
-    /*
-     * 名单里放什么都等于把那个变量交给一段 App 挂上来的命令。这里让
-     * 钩子把它看见的环境打出来，再看我们的密钥在不在里面。
-     */
-    process.env.PROLOGUE_HOOK_SECRET = "sk-must-not-leak";
+  it("**退出 0 而且什么也没说 → 放行**", async () => {
+    // 只做记录、格式化的脚本不必学会说 `{"kind":"allow"}`。
     const host = createNodeHost({ storageRoot: store });
     const runtime = await createRuntime({
       app: APP,
@@ -119,20 +114,53 @@ describe("命令型钩子：真的起一个进程", () => {
     });
     try {
       const grant = await runtime.workspace.authorize({ path: project });
-      const hook = commandHook(host, {
-        rootRef: grant.ref,
-        executable: "node",
-        argv: [
-          "-e",
-          `require("node:fs").writeFileSync("seen.txt", JSON.stringify(process.env));` +
-            `console.log(JSON.stringify({ kind: "allow" }))`,
-        ],
-      });
+      const hook = commandHook(host, { rootRef: grant.ref, executable: "node", argv: ["-e", ""] });
+      expect(await hook({ event: "tool-after", toolName: "write" })).toEqual({ kind: "allow" });
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 40_000);
+
+  it("**名单外的变量拿不到,密钥样子的点了名也拿不到**", async () => {
+    /*
+     * 缺省名单只给几样普通环境。这里让钩子把它看见的环境打出来，
+     * 再看我们的密钥在不在里面。
+     */
+    process.env.PROLOGUE_HOOK_SECRET = "sk-must-not-leak";
+    process.env.PROLOGUE_HOOK_API_KEY = "sk-named-but-still-secret";
+    const host = createNodeHost({ storageRoot: store });
+    const runtime = await createRuntime({
+      app: APP,
+      host,
+      preset: "local-agent",
+      posture: { sandbox: "workspace-write" },
+    });
+    try {
+      const grant = await runtime.workspace.authorize({ path: project });
+      const dump =
+        `require("node:fs").writeFileSync("seen.txt", JSON.stringify(process.env));` +
+        `console.log(JSON.stringify({ kind: "allow" }))`;
+      const hook = commandHook(host, { rootRef: grant.ref, executable: "node", argv: ["-e", dump] });
       expect(await hook({ event: "tool-before" })).toEqual({ kind: "allow" });
       const { readFileSync } = await import("node:fs");
-      expect(readFileSync(join(project, "seen.txt"), "utf8")).not.toContain("sk-must-not-leak");
+      const seen = JSON.parse(readFileSync(join(project, "seen.txt"), "utf8")) as Record<string, string>;
+      expect(JSON.stringify(seen)).not.toContain("sk-must-not-leak");
+      expect(JSON.stringify(seen)).not.toContain("sk-named-but-still-secret");
+      // 普通环境给了：脚本找得到用户目录。
+      expect(seen["HOME"]).toBe(process.env.HOME);
+
+      // 点了名的密钥样子的变量，Host 拼环境时照样剥掉。
+      const named = commandHook(host, {
+        rootRef: grant.ref,
+        executable: "node",
+        argv: ["-e", dump],
+        envAllowlist: ["PATH", "PROLOGUE_HOOK_API_KEY"],
+      });
+      expect(await named({ event: "tool-before" })).toEqual({ kind: "allow" });
+      expect(readFileSync(join(project, "seen.txt"), "utf8")).not.toContain("sk-named-but-still-secret");
     } finally {
       delete process.env.PROLOGUE_HOOK_SECRET;
+      delete process.env.PROLOGUE_HOOK_API_KEY;
       await runtime.shutdown();
     }
   }, 40_000);

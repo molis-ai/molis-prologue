@@ -1,4 +1,5 @@
 import { createPrologueError } from "../../kernel/core/index.js";
+import { boundLimit } from "./entries.js";
 
 /**
  * 在会话上登记一个「**干到做成为止**」的目标。
@@ -25,7 +26,16 @@ export type ObjectiveCondition =
    * 「所有测试通过」就是这一条：模型跑完一轮说完成了，但证据里没有
    * 命令回执，循环就不收，继续下一轮。
    */
-  | Readonly<{ kind: "checks-passed"; executable: string; argv?: readonly string[] }>;
+  | Readonly<{
+    kind: "checks-passed";
+    executable: string;
+    argv?: readonly string[];
+    /**
+     * `true` 时 `argv` 是前缀：跑过的命令以这几个参数开头即可（例如 `["test"]` 认 `test --run`）。
+     * 缺省逐个参数完全相等。
+     */
+    argvPrefix?: boolean;
+  }>;
 
 export type ObjectiveState =
   /** 还活着，循环不许自然收工。 */
@@ -53,8 +63,15 @@ export interface SessionObjective {
   readonly maxStalledTurns: number;
 }
 
-export const MAX_OBJECTIVE_CHARS = 500;
-export const MAX_OBJECTIVE_CONDITIONS = 8;
+/** 目标的描述与条件上限。装配根按 `config.session` 发下来——换一个场景这两个数会变。 */
+export interface ObjectiveLimits {
+  /** 描述最长多少字；超了截断。 */
+  readonly maxChars: number;
+  /** 最多几条关闭条件；超了拒——丢掉一条条件等于让目标更容易「做完」。 */
+  readonly maxConditions: number;
+}
+
+export const DEFAULT_OBJECTIVE_LIMITS: ObjectiveLimits = Object.freeze({ maxChars: 500, maxConditions: 8 });
 /** 默认卡到几轮就交给人。**不能无限烧预算。** */
 export const DEFAULT_MAX_STALLED_TURNS = 3;
 
@@ -64,20 +81,19 @@ export interface ObjectiveInput {
   readonly maxStalledTurns?: number;
 }
 
-export function assertObjective(input: ObjectiveInput): SessionObjective {
-  const description = input.description.trim();
-  if (description.length === 0) {
+export function assertObjective(input: ObjectiveInput, limits: ObjectiveLimits = DEFAULT_OBJECTIVE_LIMITS): SessionObjective {
+  const trimmed = input.description.trim();
+  if (trimmed.length === 0) {
     throw createPrologueError(
       "SESSION_OBJECTIVE_INVALID",
       "An objective needs a description a person can read.",
     );
   }
-  if (description.length > MAX_OBJECTIVE_CHARS) {
-    throw createPrologueError(
-      "SESSION_OBJECTIVE_INVALID",
-      `An objective description may not exceed ${MAX_OBJECTIVE_CHARS} characters.`,
-    );
-  }
+  // 描述是给人看的，超长截断（不拆代理对），不拒登记。
+  const maxChars = boundLimit(limits.maxChars, DEFAULT_OBJECTIVE_LIMITS.maxChars);
+  const maxConditions = boundLimit(limits.maxConditions, DEFAULT_OBJECTIVE_LIMITS.maxConditions);
+  const chars = Array.from(trimmed);
+  const description = chars.length > maxChars ? chars.slice(0, maxChars).join("").trimEnd() : trimmed;
   if (input.conditions.length === 0) {
     /*
      * **没有关闭条件的目标是关不掉的。**
@@ -90,10 +106,10 @@ export function assertObjective(input: ObjectiveInput): SessionObjective {
       "An objective needs at least one condition; otherwise nothing can ever close it.",
     );
   }
-  if (input.conditions.length > MAX_OBJECTIVE_CONDITIONS) {
+  if (input.conditions.length > maxConditions) {
     throw createPrologueError(
       "SESSION_OBJECTIVE_INVALID",
-      `An objective may not carry more than ${MAX_OBJECTIVE_CONDITIONS} conditions.`,
+      `An objective may not carry more than ${maxConditions} conditions.`,
     );
   }
   const maxStalledTurns = input.maxStalledTurns ?? DEFAULT_MAX_STALLED_TURNS;
@@ -128,6 +144,14 @@ export interface ObjectiveEvidence {
   }[];
 }
 
+/** 逐个参数比，不拼成一行再比（`["a b"]` 和 `["a", "b"]` 是两条命令）。 */
+function argvMatches(condition: Extract<ObjectiveCondition, { kind: "checks-passed" }>, argv: readonly string[]): boolean {
+  const expected = condition.argv;
+  if (expected === undefined) return true;
+  if (condition.argvPrefix === true ? argv.length < expected.length : argv.length !== expected.length) return false;
+  return expected.every((one, index) => argv[index] === one);
+}
+
 /** 一条条件成没成立。**只看证据。** */
 function conditionMet(condition: ObjectiveCondition, evidence: ObjectiveEvidence): boolean {
   if (condition.kind === "changed-files") {
@@ -140,7 +164,7 @@ function conditionMet(condition: ObjectiveCondition, evidence: ObjectiveEvidence
   return evidence.checks.some(
     (one) =>
       one.executable === condition.executable &&
-      (condition.argv === undefined || one.argv.join(" ") === condition.argv.join(" ")) &&
+      argvMatches(condition, one.argv) &&
       // **跑过不等于过了。** 超时和非零退出都不算。
       !one.timedOut &&
       one.exitCode === 0,
@@ -164,7 +188,8 @@ export function describeCondition(condition: ObjectiveCondition): string {
     return `a real write receipt for ${condition.minimum ?? 1} of: ${where}`;
   }
   const argv = condition.argv === undefined ? "" : ` ${condition.argv.join(" ")}`;
-  return `a real command receipt for "${condition.executable}${argv}" exiting 0`;
+  const more = condition.argvPrefix === true && condition.argv !== undefined ? " (or more arguments)" : "";
+  return `a real command receipt for "${condition.executable}${argv}"${more} exiting 0`;
 }
 
 /**

@@ -22,8 +22,15 @@ export interface RewindTarget {
   readonly seq: number;
 }
 
+/**
+ * 回退回到哪一层。`conversation-and-files`（缺省）：对话视野和工作区一起回；`conversation-only`：只把对话
+ * 视野拿回那一刻，工作区不碰——人自己决定文件留着现在的样子。
+ */
+export type RewindScope = "conversation-only" | "conversation-and-files";
+
 export interface RewindPlan {
   readonly target: RewindTarget;
+  readonly scope: RewindScope;
   /** 那一刻，按 Host 的钟。检查点按它挑。 */
   readonly atMs: number;
   /** 会从视野里拿掉几条消息。 */
@@ -110,8 +117,12 @@ export async function planRewind(input: {
   readonly ledgers: readonly LedgerSlice[];
   readonly sessionId: string;
   readonly target: RewindTarget;
-  readonly workspace: RewindWorkspacePort;
+  /** 缺省 `conversation-and-files`。 */
+  readonly scope?: RewindScope;
+  /** `conversation-and-files` 时必须给；`conversation-only` 不碰工作区。 */
+  readonly workspace?: RewindWorkspacePort;
 }): Promise<RewindPlan> {
+  const scope = input.scope ?? "conversation-and-files";
   const at = input.ledgers.findIndex((one) => one.run.id === input.target.run.id);
   if (at < 0) {
     throw createPrologueError(
@@ -166,8 +177,24 @@ export async function planRewind(input: {
    * 不属于任何一次 Run 的检查点（App 自己改的文件）**不碰**：它们不是
    * 这场对话的一部分，把人手工改的东西一起推掉是另一回事。
    */
+  if (scope === "conversation-only") {
+    return Object.freeze({
+      target: input.target,
+      scope,
+      atMs: anchor.atMs,
+      droppedMessages,
+      droppedRuns: input.ledgers.length - at - 1,
+      files: Object.freeze([]),
+      checkpoints: Object.freeze([]),
+      view: Object.freeze(view),
+    });
+  }
+  const workspace = input.workspace;
+  if (workspace === undefined) {
+    throw createPrologueError("ROOT_NOT_FOUND", "Rewinding files needs an authorized workspace root.");
+  }
   const after = new Set(input.ledgers.slice(at).map((one) => one.run.id));
-  const listed = await input.workspace.checkpoints(input.sessionId);
+  const listed = await workspace.checkpoints(input.sessionId);
   // 合同说 `listCheckpoints` 早的在前，所以倒过来就是新的在前。
   const since = listed.filter((one) => one.runId !== undefined && after.has(one.runId)).reverse();
 
@@ -178,10 +205,10 @@ export async function planRewind(input: {
     /*
      * 预览取不到就是**整体失败**。
      *
-     * 不做「只回对话不回文件」——那会让模型对着不存在的代码说话，
-     * 而它自己完全看不出这件事。
+     * 不悄悄退成「只回对话不回文件」——那会让模型对着不存在的代码说话，
+     * 而它自己完全看不出这件事。只回对话要人显式选 `conversation-only`。
      */
-    const preview = await input.workspace.previewRewind(one.checkpointId);
+    const preview = await workspace.previewRewind(one.checkpointId);
     checkpoints.push({ checkpointId: one.checkpointId, fingerprint: preview.fingerprint });
     for (const file of preview.files) {
       const held = restored.get(file.path);
@@ -196,6 +223,7 @@ export async function planRewind(input: {
 
   return Object.freeze({
     target: input.target,
+    scope,
     atMs: anchor.atMs,
     droppedMessages,
     droppedRuns: input.ledgers.length - at - 1,
@@ -222,35 +250,48 @@ export async function planRewind(input: {
  */
 export async function applyRewind(input: {
   readonly plan: RewindPlan;
-  readonly workspace: RewindWorkspacePort;
+  /** 计划里有检查点时必须给。 */
+  readonly workspace?: RewindWorkspacePort;
   readonly now: ClockReading;
-}): Promise<RewindReceipt> {
-  /*
-   * **先把所有指纹核一遍，再动第一个字节。**
-   *
-   * 人是照着那份预览按的确认；预览之后外面又改过的话，这次确认针对的
-   * 是一份已经不存在的现状，按下去会把别人的改动悄悄盖掉。
-   *
-   * 核在前面而不是逐个带 `expectPreview` 下去：这一串回退**自己就在
-   * 改盘**，第一个应用完，后面那几个的指纹必然对不上——那时报「外面
-   * 改过了」纯属自己吓自己，而且会停在一个回了一半的工作区上。
+  /**
+   * 显式可选：预览之后文件又被改过也照样回退（不报 `CHECKPOINT_STALE`）。会盖掉预览之后的那些改动，
+   * 所以只给人看过并选了「仍然回退」的那一次用；缺省不开。
    */
-  for (const one of input.plan.checkpoints) {
-    const now = await input.workspace.previewRewind(one.checkpointId);
-    if (now.fingerprint !== one.fingerprint) {
-      throw createPrologueError(
-        "CHECKPOINT_STALE",
-        "The files changed since that rewind was previewed; nothing was written. Preview again.",
-      );
-    }
-  }
-
+  readonly force?: boolean;
+}): Promise<RewindReceipt> {
   const restored: string[] = [];
-  for (const one of input.plan.checkpoints) {
-    const receipt = await input.workspace.rewind(one.checkpointId, input.now);
-    for (const path of receipt.restored) {
-      if (!restored.includes(path)) {
-        restored.push(path);
+  if (input.plan.checkpoints.length > 0) {
+    const workspace = input.workspace;
+    if (workspace === undefined) {
+      throw createPrologueError("ROOT_NOT_FOUND", "Rewinding files needs an authorized workspace root.");
+    }
+    /*
+     * **先把所有指纹核一遍，再动第一个字节。**
+     *
+     * 人是照着那份预览按的确认；预览之后外面又改过的话，这次确认针对的
+     * 是一份已经不存在的现状，按下去会把别人的改动悄悄盖掉。
+     *
+     * 核在前面而不是逐个带 `expectPreview` 下去：这一串回退**自己就在
+     * 改盘**，第一个应用完，后面那几个的指纹必然对不上——那时报「外面
+     * 改过了」纯属自己吓自己，而且会停在一个回了一半的工作区上。
+     */
+    if (input.force !== true) {
+      for (const one of input.plan.checkpoints) {
+        const now = await workspace.previewRewind(one.checkpointId);
+        if (now.fingerprint !== one.fingerprint) {
+          throw createPrologueError(
+            "CHECKPOINT_STALE",
+            "The files changed since that rewind was previewed; nothing was written. Preview again.",
+          );
+        }
+      }
+    }
+    for (const one of input.plan.checkpoints) {
+      const receipt = await workspace.rewind(one.checkpointId, input.now);
+      for (const path of receipt.restored) {
+        if (!restored.includes(path)) {
+          restored.push(path);
+        }
       }
     }
   }

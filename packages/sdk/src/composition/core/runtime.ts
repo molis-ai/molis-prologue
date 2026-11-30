@@ -168,7 +168,6 @@ import type {
   PermissionIdentity,
 } from "../../effect-policy/core/index.js";
 import type { RuntimePermissions } from "./runtime-permissions.js";
-export { APP_MODE_SURFACE_TOOLS, APP_MODE_SYSTEM_TOOLS } from "./runtime-support.js";
 
 export type RuntimeState = "starting" | "ready" | "failed" | "stopped";
 
@@ -737,24 +736,19 @@ export interface Runtime {
    * `runTool` 是**插件缝**：不给就用这台 Runtime 的默认系统工具执行器，
    * App 可以整个换成自己的。换不掉的是它下游那条副作用链。
    */
-  startAgentRun(input: ({
-    readonly workspace?: "required";
-    readonly rootRef: ExactRef<"authorized-root">;
-  } | {
-    /** Pure inference on this Session: no workspace capability or tools. */
-    readonly workspace: "none";
-    readonly rootRef?: never;
-  } | {
+  startAgentRun(input: {
     /**
-     * No authorized root, but the App's own tools: the Session pack's tools and the system tools that touch no
-     * workspace (`APP_MODE_SYSTEM_TOOLS`). File and command tools are never available. The App's business
-     * authority is separate from a code directory; this is where it runs.
+     * 这一跑的授权根。**给了就有本机工作区**：文件与命令工具落在这个根上，照样过 Host 路径笼和副作用链。
+     *
+     * 不给就是没有工作区：只有工作区文件 / 命令那几样在这一跑不可用（不进模型名单，直调报 `TOOL_UNAVAILABLE`，
+     * 零副作用）；技能、MCP、资料、资产、场景包、动态工具、`runTool`、子任务和界面能力照常可用。
      */
-    readonly workspace: "app";
-    readonly rootRef?: never;
-  }) & {
+    readonly rootRef?: ExactRef<"authorized-root">;
     readonly session: Session;
-    /** Trusted App grants, frozen for this exact Session/Run/root; never global or inherited. */
+    /**
+     * Trusted App grants, frozen for this exact Session/Run (and its root, when it has one); never global or inherited.
+     * A path grant needs the run's own root.
+     */
     readonly grants?: AgentRunGrants;
     /**
      * 这一跑在 App 权限口里是谁。只在 `createRuntime({ permissions })` 挂了口时有用；不给就用 Runtime 级那一份。
@@ -1032,14 +1026,13 @@ export interface Runtime {
      * 排一次回退：**只看，不动任何东西**。
      *
      * 先说清将从视野里拿掉几轮、工作区将恢复哪些文件——人是照着这一
-     * 份按的确认。检查点已经不在就在这一步整体失败，**不做「只回对话
-     * 不回文件」**。
+     * 份按的确认。检查点已经不在就在这一步整体失败，**不悄悄退成「只回
+     * 对话不回文件」**；只回对话要显式 `scope: "conversation-only"`，那时不碰工作区、不要根。
      */
-    previewRewind(input: {
-      readonly session: Session;
-      readonly rootRef: ExactRef<"authorized-root">;
-      readonly to: RewindTarget;
-    }): Promise<RewindPlan>;
+    previewRewind(input:
+      | { readonly session: Session; readonly to: RewindTarget; readonly scope?: "conversation-and-files"; readonly rootRef: ExactRef<"authorized-root"> }
+      | { readonly session: Session; readonly to: RewindTarget; readonly scope: "conversation-only"; readonly rootRef?: ExactRef<"authorized-root"> }
+    ): Promise<RewindPlan>;
     /**
      * 真回退：工作区按检查点还原，**走同一条副作用链**（预览 → 批准
      * → 回执）。回执带回**回退之后模型该看到的那段历史**，调用方拿它
@@ -1050,8 +1043,11 @@ export interface Runtime {
      */
     rewind(input: {
       readonly session: Session;
-      readonly rootRef: ExactRef<"authorized-root">;
+      /** 计划里有要回的文件时必须给。 */
+      readonly rootRef?: ExactRef<"authorized-root">;
       readonly plan: RewindPlan;
+      /** 显式可选：预览之后文件又改过也照样回（不报 `CHECKPOINT_STALE`），会盖掉那些改动。缺省不开。 */
+      readonly force?: boolean;
     }): Promise<RewindReceipt>;
   };
   /**

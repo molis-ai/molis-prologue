@@ -18,8 +18,8 @@
 
 1. **创建。** 默认加密。临时 Session 显式声明，不承诺跨进程。归属当前 Runtime 应用身份。
 2. **活跃。** 可开 Run。同一 Runtime 可多 Session，事件不得写错对象。同一 Session 里改世界的写路径默认串行；**并行模型调用不设上限**，要限制由 App 自己串行发起（子 Agent 另有深度与并发上限，归 [orchestration](../../engines/orchestration.md) 的 `config.orchestration.subagent`）。取消传到进行中的尝试。
-3. **归档。** 墓碑。可以再恢复成活跃。保留窗口未到，不得说已经不可恢复地删掉。稳定归档时，`terminalRuns`、`replay`、`readRunProgress` 可只读同一 Session 的原事实；未结束前缀不当终态。读取不取消归档、不执行工作；开 Run、接纳注入和分叉仍要求活跃。永久结束与读取期间生命周期变化仍拒绝，跨 App/Session 不可读。
-4. **清除。** 按密钥作废。清除前可预览将删什么；过期预览不能拿来真删。
+3. **归档。** 墓碑。可以再恢复成活跃。保留窗口未到，不得说已经不可恢复地删掉。稳定归档时，`terminalRuns`、`replay`、`readRunProgress`、`conversation` 与 `exportPackage` 可只读同一 Session 的原事实；未结束前缀不当终态。读取不取消归档、不执行工作；开 Run、接纳注入和分叉仍要求活跃。永久结束与读取期间生命周期变化仍拒绝，跨 App/Session 不可读。
+4. **清除。** 按密钥作废。清除前可预览将删什么；过期预览不能拿来真删。还没有任何内容（Run、待收注入、App 条目、输入记录）的会话可 `deleteIfEmpty()` 一步清除、免预览；有内容就什么都不动。
 5. **隐私。** 可关掉推理等调试细节。列表可按标签、收藏过滤。
 
 ## 正常、失败、取消、恢复

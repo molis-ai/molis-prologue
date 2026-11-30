@@ -115,8 +115,6 @@ export {
 } from "./composition/api/index.js";
 export {
   createRuntime,
-  APP_MODE_SYSTEM_TOOLS,
-  APP_MODE_SURFACE_TOOLS,
   type CreateRuntimeInput,
   type Runtime,
   type RuntimeState,
@@ -528,6 +526,7 @@ export type {
   LedgerSlice,
   RewindPlan,
   RewindReceipt,
+  RewindScope,
   RewindTarget,
   RewindWorkspacePort,
   ObjectiveCondition,
@@ -544,7 +543,8 @@ export { MAX_ENTRY_KEY_CHARS } from "./session/api/index.js";
 export { applyRewind, planRewind } from "./session/api/index.js";
 export {
   DEFAULT_MAX_STALLED_TURNS,
-  MAX_OBJECTIVE_CHARS,
+  DEFAULT_OBJECTIVE_LIMITS,
+  type ObjectiveLimits,
 } from "./session/api/index.js";
 export {
   MAX_TAG_CHARS,
@@ -586,6 +586,7 @@ export type {
   HookHandler,
   HookOutcome,
   HookRegistration,
+  HookRegisterOptions,
   HookVerdict,
 } from "./hooks/api/index.js";
 export {
@@ -626,6 +627,7 @@ export type {
   McpConnectionInput,
   McpHandshake,
   McpHealth,
+  McpListName,
   McpOutboundRequest,
   McpRegistry,
   McpRequestGuard,
@@ -1087,6 +1089,7 @@ export type {
   McpLiveSession,
   McpProcessPort,
   McpRequestControl,
+  McpStdioDiagnostic,
   McpStdioSession,
   StdioServerSpec,
 } from "./mcp/api/index.js";
@@ -1129,13 +1132,14 @@ export {
   type ResourceSink,
 } from "./mcp/api/index.js";
 export {
-  ELICIT_LIMITS,
   elicitReplyFrom,
   elicitResponse,
   elicitToPending,
   isElicitRequest,
   readElicitRequest,
   type ElicitField,
+  type ElicitPendingQuestion,
+  type ElicitPick,
   type ElicitReply,
   type ElicitRequest,
 } from "./mcp/api/index.js";
@@ -1236,7 +1240,6 @@ export {
   type RedactionNote,
 } from "./memory/api/index.js";
 export {
-  CARD_KINDS,
   CARD_SCHEMA_VERSION,
   MAX_CARD_ITEMS,
   type Card,
@@ -1244,6 +1247,7 @@ export {
   type CardInput,
   type CardItem,
   type CardKind,
+  type CardLimits,
   type CardRead,
   type CardSink,
 } from "./observability/api/index.js";

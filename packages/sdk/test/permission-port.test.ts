@@ -181,7 +181,7 @@ describe("App permission port: asks, failures and defaults", () => {
     const { port, checks } = fakePort();
     const runtime = await runtimeWith(port);
     const now = await runtime.readClock();
-    await runtime.effects.prepare(propose("external_send", { what: "tool", name: "mcp:conn-1/search", input: "{}" }, { origin: { session: "s-1", run: "r-unknown" } }), now);
+    await runtime.effects.prepare(propose("external_send", { what: "tool", name: "mcp:conn-1/search", input: "{}" }), now);
     await runtime.effects.prepare(propose("exec", GIT_PUSH), now);
     await runtime.effects.prepare(propose("external_send", { what: "network", origin: "https://api.example:8443" }), now);
     await runtime.effects.prepare(propose("local_write", A_TS), now);
@@ -192,40 +192,47 @@ describe("App permission port: asks, failures and defaults", () => {
       { what: "mcp-tool", serverId: "conn-1", toolName: "search" },
       { what: "command", argv: ["git", "push"] },
       { what: "network", origin: { scheme: "https", host: "api.example", port: 8443 } },
-      { what: "path", rootId: "", segments: ["src", "a.ts"] },
+      { what: "path", segments: ["src", "a.ts"] },
       { what: "surface", surface: "browser", site: "https://a.example" },
       { what: "surface", surface: "desktop", site: "com.example.Mail", action: "send" },
     ]);
-    expect(checks[0]!.origin).toEqual({ session: "s-1", run: "r-unknown" });
+  });
+
+  it("a proposal of a run this Runtime does not know is not checked as the Runtime identity: it is asked about", async () => {
+    const { port, checks } = fakePort(() => allowAll());
+    const runtime = await runtimeWith(port);
+    const effect = await runtime.effects.prepare(propose("read", A_TS, { origin: { session: "s-1", run: "r-unknown" } }), await runtime.readClock());
+    expect(effect.decision).toMatchObject({ outcome: "ask", reason: "rule-ask" });
+    expect(checks).toHaveLength(0);
   });
 });
 
 describe("App permission port: remembering lives in the App", () => {
-  const asking: PolicyRule[] = [{ source: "user", effect: "ask", match: { what: "path", under: ["src"] } }];
+  const asking: PolicyRule[] = [{ source: "user", effect: "ask", match: { what: "command", executable: "git" } }];
 
   it("approve and remember records the same coverage the SDK would have kept, and keeps nothing itself", async () => {
     const reference = await runtimeWith(undefined, { rules: asking });
-    const first = await reference.effects.prepare(propose("local_write", A_TS, { escalation: true }), await reference.readClock());
+    const first = await reference.effects.prepare(propose("exec", GIT_PUSH, { escalation: true }), await reference.readClock());
     await reference.effects.pendings.answer(first.pending!.ref, { kind: "effect-approval", answer: "allow", remember: { scope: "user" } }, await reference.readClock());
     const kept = reference.effects.remembered()[0]!;
 
     const { port, grants } = fakePort();
     const runtime = await runtimeWith(port, { rules: asking });
     const now = await runtime.readClock();
-    const effect = await runtime.effects.prepare(propose("local_write", A_TS, { escalation: true }), now);
+    const effect = await runtime.effects.prepare(propose("exec", GIT_PUSH, { escalation: true }), now);
     const outcome = await runtime.effects.pendings.answer(effect.pending!.ref, { kind: "effect-approval", answer: "allow", remember: { scope: "user" } }, now);
     expect(outcome.lifespan).toBe("permanent");
     expect(grants).toHaveLength(1);
     expect(grants[0]).toMatchObject({
       identity: WHO,
-      target: { what: "path", rootId: "", segments: ["src", "a.ts"] },
-      kind: "local_write",
+      target: { what: "command", argv: ["git", "push"] },
+      kind: "exec",
       origin: "explicit_grant",
       coverage: { match: kept.match, kinds: kept.kinds, escalation: true },
       at: now.wallTimeMs,
     });
     expect(runtime.effects.remembered()).toEqual([]);
-    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(runtime.effects.get(effect.ref)?.grantId).toBe("grant-1");
   });
 
@@ -233,7 +240,7 @@ describe("App permission port: remembering lives in the App", () => {
     const { port, grants } = fakePort();
     const runtime = await runtimeWith(port, { rules: asking });
     const now = await runtime.readClock();
-    const effect = await runtime.effects.prepare(propose("local_write", A_TS), now);
+    const effect = await runtime.effects.prepare(propose("exec", GIT_PUSH), now);
     const outcome = await runtime.effects.pendings.answer(effect.pending!.ref, { kind: "effect-approval", answer: "allow" }, now);
     expect(outcome).toMatchObject({ authorized: true, lifespan: "once" });
     expect(grants).toHaveLength(0);
@@ -254,7 +261,7 @@ describe("App permission port: remembering lives in the App", () => {
     const { port, grants } = fakePort(undefined, () => Promise.reject(new Error("service down")));
     const runtime = await runtimeWith(port, { rules: asking });
     const now = await runtime.readClock();
-    const effect = await runtime.effects.prepare(propose("local_write", A_TS), now);
+    const effect = await runtime.effects.prepare(propose("exec", GIT_PUSH), now);
     const outcome = await runtime.effects.pendings.answer(effect.pending!.ref, { kind: "effect-approval", answer: "allow", remember: { scope: "user" } }, now);
     expect(outcome.authorized).toBe(true);
     expect(runtime.effects.get(effect.ref)?.state).toBe("authorized");

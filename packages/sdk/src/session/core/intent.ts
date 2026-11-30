@@ -2,6 +2,7 @@ import { type ScopedStorage } from "../../runtime/core/index.js";
 import {
   assertObjective,
   type ObjectiveInput,
+  type ObjectiveLimits,
   type SessionObjective,
 } from "./objective.js";
 import {
@@ -15,7 +16,7 @@ export class SessionIntent {
   private readonly ephemeralRewinds: SessionRewind[] = [];
   private ephemeralObjective: SessionObjective | undefined;
   constructor(private readonly seed: { id: string; ephemeral: boolean },
-    private readonly deps: { store: ScopedStorage; assertMutable?: () => void },
+    private readonly deps: { store: ScopedStorage; assertMutable?: () => void; objectiveLimits?: ObjectiveLimits },
     private readonly assertActive: () => void,
     private readonly commitPersisted: (patch: Partial<Persisted>) => Promise<void>) { }
   rewinds: Session["rewinds"] = async () => {
@@ -51,7 +52,7 @@ export class SessionIntent {
 
   setObjective: Session["setObjective"] = async (objectiveInput: ObjectiveInput) => {
     this.assertActive();
-    const next = assertObjective(objectiveInput);
+    const next = assertObjective(objectiveInput, this.deps.objectiveLimits);
     await this.noteObjective(next);
     return next;
   };

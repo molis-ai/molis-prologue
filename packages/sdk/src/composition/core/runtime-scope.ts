@@ -106,7 +106,7 @@ import type { ChildStartBarrier } from "../../orchestration/core/index.js";
  * `sharedSystemToolDeps` 要的那一次 Run 的上下文。
  */
 export interface SharedToolScope {
-  /** Absent for an App-tools run: its file and command tools then fail as unavailable. */
+  /** Absent for a run without a root: its file and command tools then fail as unavailable. */
   readonly rootRef?: ExactRef<"authorized-root"> | undefined;
   readonly ignore: IgnoreRules;
   /**
@@ -326,12 +326,14 @@ export interface RuntimeScope {
   /**
    * 每次 Run 建一个调用器。`origin`：这一笔是谁提的——一次 Run 之外没有归属（那时既没有 Run，也没有「现在谁在跑」），
    * 所以不给。`byOwner`：这一跑的工具真由内置执行器去做时，闭集里有主人的那几样才交给主人过门；不给（App 自带执行器、
-   * 公开的 `createToolInvoker`）就去掉 `subjectOf`，门留在调用器这一层（见 `gatedByBroker`）。
+   * 公开的 `createToolInvoker`）就去掉 `subjectOf`，门留在调用器这一层（见 `gatedByBroker`）。`runSystemTools`：这一跑
+   * 看到的闭集（没有根时工作区那几样标不可用），不给就是 Runtime 那份。
    */
   readonly buildInvoker: (observation?: Readonly<{
       maxLines: number;
       maxBytes: number;
-    }>, origin?: () => EffectOrigin | undefined, scopedEffects?: EffectChain, dynamicTools?: readonly ToolRegistration[], byOwner?: boolean, runTools?: FrozenToolView) => ToolInvoker;
+    }>, origin?: () => EffectOrigin | undefined, scopedEffects?: EffectChain, dynamicTools?: readonly ToolRegistration[], byOwner?: boolean, runTools?: FrozenToolView,
+    runSystemTools?: readonly SystemToolAvailability[]) => ToolInvoker;
 
   // ── assembleMutation
   readonly rewindMutator: (rootRef: ExactRef<"authorized-root">, sessionId: string) => RewindWorkspacePort;

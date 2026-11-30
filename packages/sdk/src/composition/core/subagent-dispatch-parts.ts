@@ -37,7 +37,7 @@ import {
 } from "../../agent/core/index.js";
 import type { SubagentWorkspaceBinding } from "../../orchestration/core/index.js";
 
-/** 孩子落在哪：父根、这个名字的授权根，或（App 模式）没有根。 */
+/** 孩子落在哪：父根、这个名字的授权根，或（父亲没有根时）没有根。 */
 export function childPlacement(input: {
   readonly rootRef: ExactRef<"authorized-root"> | undefined;
   readonly requested: string | undefined;
@@ -55,7 +55,7 @@ export function childPlacement(input: {
    * child would have to work in a directory this run was never granted.
    */
   if (input.rootRef === undefined && input.requested !== undefined) {
-    throw createPrologueError("SUBAGENT_ESCALATION", "This App-tools run holds no workspace; a subagent workspace cannot be chosen for it.");
+    throw createPrologueError("SUBAGENT_ESCALATION", "This run holds no workspace root; a subagent workspace cannot be chosen for it.");
   }
   const selected = input.rootRef === undefined
     ? undefined
@@ -74,7 +74,7 @@ export function childPlacement(input: {
 }
 
 /**
- * 孩子能拿到的工具：父亲的冻结名单（系统工具，App 模式再加上这个 App 自己的包工具）
+ * 孩子能拿到的工具：父亲的冻结名单（系统工具，父亲没有根时再加上这个 App 自己的包工具）
  * 与请求、Host、策略求交，只收窄。
  */
 export function childEnvelope(input: {

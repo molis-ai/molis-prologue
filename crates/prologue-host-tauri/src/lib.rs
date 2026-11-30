@@ -21,7 +21,8 @@ pub mod testing {
     pub use crate::storage::Storage;
     /// 读取侧也要有行为证据：**摘要是这里算的**，命令层只是转发。
     pub use crate::workspace::{
-        WorkspaceFile, WorkspaceGrant, authorize, read_text, read_text_up_to, search,
+        WorkspaceFile, WorkspaceGrant, authorize, list, read_bytes, read_text, read_text_up_to,
+        search,
     };
 }
 
@@ -883,8 +884,7 @@ fn dispatch_close(
     state: State<'_, HostState>,
 ) -> Result<dispatch::DispatchReceipt, HostError> {
     let id = next_dispatch(&state)?;
-    let now = state.started_at.elapsed().as_secs_f64() * 1000.0;
-    dispatch::close(&*store_of(&state)?, &permit, ok, now, id)
+    dispatch::close(&*store_of(&state)?, &permit, ok, id)
 }
 
 #[tauri::command]
@@ -995,6 +995,8 @@ fn model_network_prepare(
     let method = match method.as_deref() {
         None | Some("POST") => "POST".to_string(),
         Some("DELETE") if channel == "mcp" => "DELETE".to_string(),
+        // 网页与 MCP 读一页就是 GET（`HP-21`，和 Node 侧同一条）。
+        Some("GET") if channel == "web" || channel == "mcp" => "GET".to_string(),
         _ => {
             return Err(HostError::new(
                 "MODEL_NETWORK_FAILED",
@@ -1186,10 +1188,10 @@ async fn model_network_execute(
             headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
         }
 
-        let http_method = if method == "DELETE" {
-            Method::DELETE
-        } else {
-            Method::POST
+        let http_method = match method.as_str() {
+            "DELETE" => Method::DELETE,
+            "GET" => Method::GET,
+            _ => Method::POST,
         };
 
         // 关掉自动重定向。自动跟随会把认证头一路带过去——一个 302 就能

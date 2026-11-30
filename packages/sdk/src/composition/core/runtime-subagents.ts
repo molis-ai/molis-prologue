@@ -28,17 +28,12 @@ export function runtimeSubagents(scope: RuntimeScope): Runtime["subagents"] {
         throw createPrologueError("SUBAGENT_ESCALATION", "A child acceptance guard needs the exact parent and attempt.");
       }
       const acceptance = input.expected === undefined ? undefined : { assertBeforeAccept };
-      const { runPermissions } = scope;
-      const parentRun = registry.get(input.child)?.parentRun.id;
       return continueSubagent({
         ...input, runtime: scope.runtime, registry,
         maxReportSummaryChars: scope.runtimeConfig.orchestration.maxReportSummaryChars,
-        // A continuation is the same child: its identity derives from the parent run's while that run is registered, else
-        // from the Runtime's (only with the App's permission port attached; nothing changes without one).
-        startRun: (start, assertCurrent) => runtimeStartAgentRun(scope, runPermissions === undefined ? start : {
-          ...start,
-          identity: runPermissions.childIdentity(parentRun, { kind: "subagent", session: start.session.ref.id }),
-        }, assertCurrent, acceptance),
+        // A continuation is the same child: with the App's permission port attached, its run is bound to the identity stored
+        // against the child session when it was dispatched (see `RunPermissions.bind`), across the parent's end and restarts.
+        startRun: (start, assertCurrent) => runtimeStartAgentRun(scope, start, assertCurrent, acceptance),
         barrier: scope.childStartBarrier,
         onSettled: (handle, report) => { void subagentWriteback(scope, handle.parentSession).onChildSettled(handle, report); },
         onInput: (handle, inputId) => subagentWriteback(scope, handle.parentSession).onUserInput(handle, inputId),

@@ -59,7 +59,7 @@ describe("mixed input originals (public Runtime, real Node and HTTP)", () => {
     const sessionRef = session.ref;
     const start = async (key: string, hold: boolean, carry = false) => {
       const reached = peer.next();
-      const result = await opened.runtime.startAgentRun({ session, workspace: "none", ...(carry ? { queued: "carry" as const } : {}),
+      const result = await opened.runtime.startAgentRun({ session, ...(carry ? { queued: "carry" as const } : {}),
         start: { protocol: "openai-compatible", endpoint: peer.endpoint, credentialRef: opened.credentialRef, model: hold ? "hold" : "complete", messages: [{ role: "user", text: "continue" }] },
         agent: { idempotencyKey: key, toolNames: [] } });
       const ended = terminal(result.run);
@@ -113,7 +113,7 @@ describe("mixed input originals (public Runtime, real Node and HTTP)", () => {
   it("rejects invalid, peer and over-limit originals before any input write; extension keys are ignored", async () => {
     const rig = await disk(), peer = await model(), { runtime, host, credentialRef } = await rig.open(20);
     const session = await runtime.sessions.create(), reached = peer.next();
-    const run = await runtime.startAgentRun({ session, workspace: "none",
+    const run = await runtime.startAgentRun({ session,
       start: { protocol: "openai-compatible", endpoint: peer.endpoint, credentialRef, model: "hold", messages: [{ role: "user", text: "begin" }] },
       agent: { idempotencyKey: "invalid", toolNames: [] } });
     const ended = terminal(run.run); await reached;

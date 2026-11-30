@@ -56,7 +56,6 @@ it.each([
   { name: "unavailable", texts: ["caller"], reader: async () => ({ status: "unavailable" as const }) },
   { name: "error", texts: ["caller"], reader: async () => { throw new Error("PRIVATE ORIGINAL BODY"); } },
   { name: "missing caller", texts: ["unknown"], reader: original },
-  { name: "ambiguous duplicate", texts: ["caller", "extra", "caller"], reader: original },
   { name: "invalid original", texts: ["caller"], reader: async () => ({ status: "original" as const, user: [undefined] }) },
 ])("$name refuses continuation before dispatch or start-key consumption", async ({ texts, reader }) => {
   let invoked = 0;
@@ -67,7 +66,7 @@ it.each([
     const events = [...texts.map(text => prompt(text)), { type: "completed" } as const];
     await session.adoptRun(runRef, events);
     const credential = await runtime.credentials.write({ label: "fixture", secret: { plaintext: new TextEncoder().encode("fixture") } });
-    const input = { session, workspace: "none" as const, history: "session" as const,
+    const input = { session, history: "session" as const,
       readOpening: reader as SessionOpeningReader,
       start: { protocol: "openai-compatible", endpoint: "https://example.com", credentialRef: credential.ref, model: "fixture", messages: [{ role: "user" as const, text: "continue" }] },
       agent: { idempotencyKey: "opening-key", mode: "plan" as const, toolNames: [], memory: { recall: false } } };
@@ -80,6 +79,28 @@ it.each([
     const ended = await new Promise<ModelEvent>(resolve => handle.run.subscribe(event => { if (event.type === "completed" || event.type === "failed") resolve(event); }));
     expect(ended.type).toBe("completed");
     expect(invoked).toBe(1);
+  } finally { await runtime.shutdown(); }
+});
+
+it("sending the same words twice is not ambiguous: the earliest matching opening is the caller's, the rest are left out", async () => {
+  let recipe = "";
+  const runtime = await createRuntime({ app: APP, host: createMemoryHost(), preset: "local-agent",
+    slots: { "agent-loop": { version: "1", impl: async loop => { recipe = JSON.stringify(loop.recipe); loop.run.emit({ type: "completed" }); } } } });
+  try {
+    const session = await runtime.sessions.create();
+    const events = [prompt("caller"), prompt("extra"), prompt("caller"), { type: "completed" } as const];
+    await session.adoptRun(runRef, events);
+    const credential = await runtime.credentials.write({ label: "fixture", secret: { plaintext: new TextEncoder().encode("fixture") } });
+    const handle = await runtime.startAgentRun({ session, history: "session" as const, readOpening: original,
+      start: { protocol: "openai-compatible", endpoint: "https://example.com", credentialRef: credential.ref, model: "fixture", messages: [{ role: "user" as const, text: "continue" }] },
+      agent: { idempotencyKey: "opening-repeat", mode: "plan" as const, toolNames: [], memory: { recall: false } } });
+    const ended = await new Promise<ModelEvent>(resolve => handle.run.subscribe(event => { if (event.type === "completed" || event.type === "failed") resolve(event); }));
+    expect(ended.type).toBe("completed");
+    expect(await session.replay(runRef)).toEqual(events);
+    expect((await session.replay(handle.run.ref)).filter(event => event.type === "history-projected"))
+      .toEqual([{ type: "history-projected", sourceRun: runRef, omitted: 2, reason: "unattributed-opening" }]);
+    expect(recipe).not.toContain("extra");
+    expect(recipe.match(/caller/g)).toHaveLength(1);
   } finally { await runtime.shutdown(); }
 });
 
@@ -97,7 +118,7 @@ it("freezes this invocation's reader and keeps the custom loop's packed history 
   try {
     await session.adoptRun(runRef, [prompt("unknown old addition"), prompt("caller"), { type: "completed" }]);
     const credential = await runtime.credentials.write({ label: "fixture", secret: { plaintext: new TextEncoder().encode("fixture") } });
-    const input = { session, workspace: "none" as const, history: "session" as const, readOpening: original,
+    const input = { session, history: "session" as const, readOpening: original,
       start: { protocol: "openai-compatible", endpoint: "https://example.com", credentialRef: credential.ref, model: "fixture", messages: [{ role: "user" as const, text: "continue" }] },
       agent: { idempotencyKey: "frozen-reader", mode: "plan" as const, toolNames: [], memory: { recall: false } } };
     const pending = runtime.startAgentRun(input);
@@ -138,7 +159,7 @@ it.each(["replace-reader", "remove-reader", "remove-history", "remove-history-an
         { id: "root", title: "Continue the real step", dependsOn: [], onFailure: "block-for-human", assignee: session.ref },
       ] });
       const credential = await runtime.credentials.write({ label: "fixture", secret: { plaintext: new TextEncoder().encode("fixture") } });
-      const input = { session, workspace: "none" as const, history: "session" as const, readOpening: original,
+      const input = { session, history: "session" as const, readOpening: original,
         collaboration: { board: board.ref.id, node: "root" },
         start: { protocol: "openai-compatible", endpoint: "https://example.com", credentialRef: credential.ref, model: "fixture", messages: [{ role: "user" as const, text: "continue the step" }] },
         agent: { idempotencyKey: "collaboration-opening", mode: "plan" as const, toolNames: [], memory: { recall: false } } };

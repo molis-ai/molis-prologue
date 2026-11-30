@@ -24,15 +24,13 @@ export interface Fixture {
 }
 
 /**
- * 一份夹具能不能用。
+ * 一份夹具能不能用。测试和 CI 在装夹具时调它（开发期检查，不是运行期门）。
  *
- * 录制的夹具**没有许可标记就不能用**，而且默认不进 CI——需求把「把真实
- * 用户正文当默认夹具」直接算成失败。这条不是提醒，是拦截。
+ * 合成的直接能用；录制的**带上脱敏许可标记就能用**，不必再另开一道开关。没有许可标记的录制夹具不能用——需求
+ * 把「把真实用户正文当默认夹具」直接算成失败。默认回放集里放哪些、录制的要不要进默认 CI，归测试与 CI 的指引
+ * （见需求分册「回放夹具」）。
  */
-export function assertFixtureUsable(
-  fixture: Fixture,
-  options: { readonly allowRecorded?: boolean } = {},
-): void {
+export function assertFixtureUsable(fixture: Fixture): void {
   if (fixture.origin === "synthetic") {
     return;
   }
@@ -40,13 +38,6 @@ export function assertFixtureUsable(
     throw createPrologueError(
       "FIXTURE_NOT_USABLE",
       `Fixture "${fixture.id}" is recorded traffic with no consent marker; it cannot be used.`,
-    );
-  }
-  if (options.allowRecorded !== true) {
-    // CI 默认只用合成的。要用录的得显式打开，而且打开的人知道自己在干什么。
-    throw createPrologueError(
-      "FIXTURE_NOT_USABLE",
-      `Fixture "${fixture.id}" is recorded traffic; enable recorded fixtures explicitly to use it.`,
     );
   }
 }

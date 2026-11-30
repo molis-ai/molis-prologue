@@ -115,10 +115,12 @@ export class PendingEffects {
     if (answered.reopened !== undefined) {
       book.install(answered.reopened.id, answered.reopened.held);
     }
+    // 「记住」没记成（说不出是谁、没有稳定根、这类动作没有目标）就只批这一次：审批结果照实说 `once`。
+    let lifespan = answered.outcome.lifespan;
     if (linked !== undefined && nextEffect !== undefined) {
       held.set(linked.id, nextEffect);
       if (answered.outcome.authorized) {
-        remembered.applyRemember(nextEffect, answered.outcome.remember, now.wallTimeMs, (grantId) => noteGrant(linked.id, grantId));
+        lifespan = remembered.applyRemember(nextEffect, answered.outcome.remember, now.wallTimeMs, (grantId) => noteGrant(linked.id, grantId));
       }
       if (answered.reopened === undefined) {
         wake(linked.id, view(linked.id, nextEffect));
@@ -127,6 +129,7 @@ export class PendingEffects {
     return {
       pending: viewPending(ref.id, answered.held),
       ...answered.outcome,
+      ...(lifespan === undefined ? {} : { lifespan }),
       ...(answered.reopened === undefined
         ? {}
         : { reopened: viewPending(answered.reopened.id, answered.reopened.held) }),

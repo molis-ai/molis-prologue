@@ -64,7 +64,7 @@ describe("original input identity and Host time (real Node + HTTP)", () => {
       const sessionRef = session.ref;
       const start = async (key: string, model: string, carry = false) => {
         reached = Promise.withResolvers<void>();
-        const launched = await opened.runtime.startAgentRun({ session, workspace: "none",
+        const launched = await opened.runtime.startAgentRun({ session,
           start: { protocol: "openai-compatible", endpoint, credentialRef: opened.credentialRef, model, messages: [{ role: "user", text: "continue" }] },
           agent: { idempotencyKey: key, toolNames: [] }, ...(carry ? { queued: "carry" as const } : {}) });
         const ended = terminal(launched.run);
@@ -183,7 +183,7 @@ describe("original input identity and Host time (real Node + HTTP)", () => {
     await first.host.storage.commit({ ...inputKey, expectedVersion: row.version, metadata: row.metadata, secureBody: new TextEncoder().encode(JSON.stringify(body)) });
     rig.clock(2000); const second = await rig.open(); const reopened = (await second.runtime.sessions.open(session.ref))!;
     expect((await reopened.inputQueue()).queued[0]!.acceptedAtMs).toBe(returned ? undefined : 1000);
-    const started = await second.runtime.startAgentRun({ session: reopened, workspace: "none", queued: "carry",
+    const started = await second.runtime.startAgentRun({ session: reopened, queued: "carry",
       start: { protocol: "openai-compatible", endpoint, credentialRef: second.credentialRef, model: "hold", messages: [{ role: "user", text: "continue" }] },
       agent: { idempotencyKey: "old-carry", toolNames: [] } });
     const ended = terminal(started.run); await reached.promise; started.control.stop("cancelled");

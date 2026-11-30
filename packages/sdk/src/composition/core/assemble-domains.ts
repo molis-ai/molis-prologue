@@ -470,6 +470,7 @@ function sessionLimits(config: ResolvedConfig["session"]) {
   return {
     branchSummaryChars: config.branchSummaryChars,
     entryLimits: { maxEntries: config.maxEntries, maxEntryBytes: config.maxEntryBytes },
+    objectiveLimits: { maxChars: config.maxObjectiveChars, maxConditions: config.maxObjectiveConditions },
     inputLimits: {
       maxQueued: config.maxQueuedInputs,
       maxRecords: config.maxInputRecords,

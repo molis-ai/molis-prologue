@@ -144,13 +144,12 @@ function toMessageContextItems(
 export type AssembleAgentContext = typeof assembleAgentContext;
 
 export async function assembleAgentContext(input: ({
-  readonly workspace?: "required";
+  /** 这一跑的根上的读口。没有根的跑不给：项目指令与嵌套规则于是没有出处，其余照装。 */
   readonly reader: WorkspaceReader;
   readonly workingDirectory: string;
 } | {
-  readonly workspace: "none";
-  readonly reader?: never;
-  readonly workingDirectory?: never;
+  readonly reader?: undefined;
+  readonly workingDirectory?: undefined;
 }) & {
   readonly messages: readonly ModelMessage[];
   readonly options: AgentContextOptions;
@@ -242,7 +241,7 @@ export async function assembleAgentContext(input: ({
   // ——不编一份。只读根上那份的话，monorepo 里最具体的那一份规矩永远
   // 不生效，而那恰恰是最该生效的一份。
   const repository: InstructionFile[] = [];
-  if (input.workspace !== "none" && options.projectTrusted === true) {
+  if (input.reader !== undefined && options.projectTrusted === true) {
     for (const layer of instructionLayers(input.workingDirectory)) {
       for (const name of input.config.instructionNames) {
         const path = layer === "." ? name : `${layer}/${name}`;
@@ -262,7 +261,7 @@ export async function assembleAgentContext(input: ({
     maxChars: input.config.maxInstructionChars,
   });
 
-  const nested = input.workspace === "none" ? { items: [] } : resolveNestedRules({
+  const nested = input.reader === undefined ? { items: [] } : resolveNestedRules({
     rules: options.nestedRules ?? [],
     ...(options.rulePaths === undefined ? {} : { paths: options.rulePaths }),
     ...(options.namedRules === undefined ? {} : { named: options.namedRules }),

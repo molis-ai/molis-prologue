@@ -16,14 +16,31 @@ import {
  */
 export type AuditKind =
   | "run-started"
+  /** 一次模型调用记进了用量账（`usage-recorded`）。 */
   | "model-dispatched"
-  /** 人说了一句。**只记发生了，不记说的什么。** */
+  /** 人说了一句，或补充要求放进 / 读到 / 撤回。**只记发生了，不记说的什么。** */
   | "prompt"
+  /** 模型出了字或推理。**不抄正文。** */
   | "text"
+  /** 工具调用、工具结果（失败带机器码）、命令回执。 */
   | "tool-activity"
+  /** 模型那一侧的事：报了哪个模型、换目标、等重试、人换模型、用量、回复纠正、找到延后的工具、历史投影。 */
+  | "model-activity"
+  /** 在等人：等批准、等输入，以及那道题落定（回答 / 过期 / 取消）。只记种类，不记题目和回答。 */
+  | "waiting"
+  /** 控制面：暂停 / 继续 / 睡、换角色、重复提醒、恢复中断的跑。 */
+  | "control"
+  /** 子 Agent 起停。 */
+  | "subagent"
+  /** 上下文那一侧：压缩、记忆召回与注入、待办变化、这一轮写过的文件数。只记数，不记正文。 */
+  | "context"
+  /** 一条外来内容被入站筛选报了可疑。只记种类和响了哪几条规则。 */
+  | "inbound-flagged"
   | "run-completed"
   | "run-failed"
   | "run-cancelled"
+  /** 被护栏拦下收工（终态）。 */
+  | "run-tripped"
   /**
    * 已终态事件账没落下去。
    *
@@ -74,8 +91,13 @@ export type AuditKind =
   | "tool-names-ignored"
   /** App 的权限口 `check` 抛错了。那一笔按「问人」处理（`neverPrompt` 下即拒），绝不放行。 */
   | "permission-check-failed"
-  /** 人「允许并记住」的授权没交给 App 记上（`recordGrant` 抛错或 reject）。那一笔照做，不重试。 */
+  /**
+   * 人「允许并记住」的授权没交给 App 记上（`recordGrant` 抛错或 reject；说不出是谁、没有稳定根、这类动作没有目标时退化为只批
+   * 一次），或 App 交回的编号没随那一笔落上盘。那一笔照做，不重试。
+   */
   | "permission-record-failed"
+  /** App 撤了一条授权，靠它的那笔「已拒」没落上盘。本进程里照样拒、零执行；重启后要等 App 的 `check` 不再交回它。 */
+  | "permission-revoke-failed"
   | "unknown";
 
 export interface AuditEntry {
@@ -123,22 +145,94 @@ function bounded(text: string, max = 200): string {
   return text.length <= max ? text : `${text.slice(0, max)}…(truncated)`;
 }
 
+/**
+ * 一条 Run 事件投影成一条审计。**只留种类、名字、计数和机器码**：正文、题目、回答、参数、路径一样都不抄。
+ * 认不得的事件种类标成 `unknown`，不丢弃，也不当成成功。
+ */
 function project(event: ModelEvent, seq: number): AuditEntry {
   switch (event.type) {
     case "prompt":
-      // 同上：只记有人说了话，不把正文抄进审计。
+      // 只记有人说了话，不把正文抄进审计。
       return { kind: "prompt", seq };
+    case "steer-applied":
+    case "steer-read":
+    case "steer-withdrawn":
+      return { kind: "prompt", seq, detail: event.type };
     case "text-delta":
       // 只记有没有字出来，不把模型正文抄进审计。
       return { kind: "text", seq };
+    case "reasoning-delta":
+      return { kind: "text", seq, detail: "reasoning" };
     case "tool-call":
       return { kind: "tool-activity", seq, detail: bounded(event.call.name) };
     case "tool-result":
-      return { kind: "tool-activity", seq, detail: "result" };
+      return {
+        kind: "tool-activity",
+        seq,
+        detail: bounded(`result:${event.name}${event.outcome === "failed" ? ":failed" : ""}`),
+        ...(event.errorCode === undefined ? {} : { code: event.errorCode }),
+      };
+    case "command-receipt":
+      return { kind: "tool-activity", seq, detail: "command-receipt" };
+    case "usage-recorded":
+      return { kind: "model-dispatched", seq };
+    case "model-reported":
+      return { kind: "model-activity", seq, detail: bounded(`model:${event.model}`) };
+    case "fallback":
+      return { kind: "model-activity", seq, detail: bounded(`fallback:${event.from}->${event.to}`) };
+    case "retry-waiting":
+      return { kind: "model-activity", seq, detail: bounded(`retry-waiting:${event.reason}:attempt-${event.attempt}`) };
+    case "model-switched":
+      return { kind: "model-activity", seq, detail: bounded(`switched:${event.from.model}->${event.to.model}`) };
+    case "usage":
+    case "compaction-usage-recorded":
+    case "history-projected":
+      return { kind: "model-activity", seq, detail: event.type };
+    case "model-response-repair":
+      return { kind: "model-activity", seq, detail: `repair:${event.reason}` };
+    case "tools-found":
+      return { kind: "model-activity", seq, detail: `tools-found:${event.names.length}` };
+    case "awaiting-approval":
+      return { kind: "waiting", seq, detail: "approval" };
+    case "awaiting-input":
+      return { kind: "waiting", seq, detail: `input:${event.kind}` };
+    case "pending-settled":
+    case "pending-expired":
+    case "pending-cancelled":
+      return { kind: "waiting", seq, detail: event.type };
+    case "agent-control":
+      return { kind: "control", seq, detail: `agent:${event.state}` };
+    case "handed-off":
+      return { kind: "control", seq, detail: bounded(`handed-off:${event.from}->${event.to}`) };
+    case "repeat-noticed":
+      return { kind: "control", seq, detail: `repeat:${event.kind}:${event.count}` };
+    case "run-recovered":
+      return { kind: "control", seq, detail: `recovered:${event.operations.length}` };
+    case "subagent-started":
+      return { kind: "subagent", seq, detail: "started" };
+    case "subagent-ended":
+      return { kind: "subagent", seq, detail: `ended:${event.state}` };
+    case "compaction-started":
+    case "compaction-skipped":
+    case "compaction-cancelled":
+    case "compacted":
+    case "todo-changed":
+    case "memory-context":
+      return { kind: "context", seq, detail: event.type };
+    case "compaction-failed":
+      return { kind: "context", seq, detail: event.type, code: event.error.code };
+    case "memory-recalled":
+      return { kind: "context", seq, detail: `memory-recalled:${event.method}:${event.injected.length}` };
+    case "turn-changes":
+      return { kind: "context", seq, detail: `turn-changes:${event.changes.length}` };
+    case "inbound-flagged":
+      return { kind: "inbound-flagged", seq, detail: bounded(`${event.kind}:${event.rules.join(",")}`) };
     case "completed":
       return { kind: "run-completed", seq };
     case "cancelled":
       return { kind: "run-cancelled", seq };
+    case "tripped":
+      return { kind: "run-tripped", seq, detail: bounded(`${event.stage}:${event.rail}${event.railFailed ? ":rail-failed" : ""}`) };
     case "failed":
       return { kind: "run-failed", seq, code: event.error.code, detail: bounded(event.error.safeMessage) };
     default:
@@ -147,22 +241,33 @@ function project(event: ModelEvent, seq: number): AuditEntry {
   }
 }
 
+/** 投影自己手上缺省留多少条（最新的那些）。每一条照样都交给 sink；这只是内存里的那一窗。 */
+const DEFAULT_AUDIT_WINDOW = 1_000;
+
 /**
  * 把一次 Run 的事件投影成脱敏时间线。
  *
  * sink 抛出来一律吞掉：分册说得很清楚，普通指标失败**不得改变业务结果**。
  * 投影自己坏了，执行照跑。
+ *
+ * `entries` 是**有界的最近一窗**（缺省最近 1000 条，`maxEntries` 可改）：一次跑了几个小时、出了几万段字的 Run 不该
+ * 在内存里攒下等长的一份。每一条都已经交给 sink，要全量的从那一侧拿。
  */
-export function createAuditProjection(sink: AuditSink): {
+export function createAuditProjection(
+  sink: AuditSink,
+  options: { readonly maxEntries?: number } = {},
+): {
   readonly entries: readonly AuditEntry[];
   observe(event: ModelEvent): void;
   start(): void;
 } {
+  const window = Math.max(1, Math.floor(options.maxEntries ?? DEFAULT_AUDIT_WINDOW));
   const entries: AuditEntry[] = [];
   let seq = 0;
   const push = (entry: AuditEntry): void => {
     const clean = redactAuditEntry(entry);
     entries.push(clean);
+    if (entries.length > window) entries.shift();
     try {
       sink.record(clean);
     } catch {
@@ -177,7 +282,14 @@ export function createAuditProjection(sink: AuditSink): {
     },
     observe(event: ModelEvent): void {
       seq += 1;
-      push(project(event, seq));
+      let entry: AuditEntry;
+      try {
+        entry = project(event, seq);
+      } catch {
+        // 一条少了字段的旧事件投影不出来：记成认不得，不让投影炸到执行那一侧。
+        entry = { kind: "unknown", seq, detail: bounded(String((event as { type?: unknown }).type)) };
+      }
+      push(entry);
     },
   };
 }

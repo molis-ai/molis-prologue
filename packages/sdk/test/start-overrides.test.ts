@@ -146,6 +146,15 @@ describe("幂等提交", () => {
     expect(failed.code).toBe("RUNTIME_IDEMPOTENCY_CONFLICT");
   });
 
+  it("同键同内容，有根和没根是两次不同的开始，必须冲突", async () => {
+    const ctx = await ready();
+    await start(ctx, { idempotencyKey: "rooted-then-not", mode: "plan" });
+    const failed = await failure(() =>
+      start({ ...ctx, rootRef: undefined as never }, { idempotencyKey: "rooted-then-not", mode: "plan" }),
+    );
+    expect(failed.code).toBe("RUNTIME_IDEMPOTENCY_CONFLICT");
+  });
+
   it("崩溃重启后，按同一个键还找得回那次解析", async () => {
     // 落盘的是**解析结果**：Run 活在内存里，重启复活不了；而「这个键
     // 当初解析成了什么」是该落盘的。

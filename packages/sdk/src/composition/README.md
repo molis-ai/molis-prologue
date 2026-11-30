@@ -102,9 +102,11 @@ Skill 调用从普通工具的当前可见集合取得父权限，包含当前 S
 
 内置 run-command 的真实回执通过窄回调交给装配根，先存原 Resource 再发原 Session 事件；没有另建执行账。取消/超时与正常返回等待同一保存 Promise，资源发布失败不能导致命令自动重跑。
 
-## 业务 Agent 等待
+## 有根与没有根的 Agent 运行
 
-App-tools 模式允许 `board-wait`，仅接 App 登记的只读外部检查器，仍须绑定当前持有节点的顶层 Run；未绑定时隐藏并拒绝执行。命令、信封、节点与待答问题条件在此模式拒绝，不能由新等待入口旁读其他执行内容。只读检查、持久化、取消与接续归现有编排主人，不授予工作目录或 shell 能力。见[业务等待合同](../../../../docs/slices/app-tools-waits.md)。
+`startAgentRun` 只有一个可选的 `rootRef`（113-7 `PS-08` / `OM-C01`，没有 `workspace` 模式）。准入（`agent-run-admission.ts`）只核：给了根就得是这台 Runtime 上可用的授权根（否则 `ROOT_NOT_FOUND`）；没有根时路径授权（`grants.paths`）和子任务目录（`subagents.workspaces` / `requireWorkspace` / `parentReads`）这两样本来落在根上的东西照实拒（`AGENT_START_INVALID`）。开始输入、Character 或授权（`grants.toolNames`）点到的工作区工具、需要它们的 Skill（`requiresCapabilities`）不拒：和工具名单同一条宽容规则，滤掉照常开跑，记 `tool-names-ignored` 开发期诊断（授了也什么都不放）。开始指纹总记上有没有根（不记哪一个：重开后同一目录重新授权会换根 id），同一个幂等键有根没根各开一次就冲突。没有根的跑由 `applyRootReadiness`（`system-tool-readiness.ts`）把工作区文件 / 命令那几样（`WORKSPACE_TOOL_NAMES`）在这一跑的闭集里标不可用：不进模型名单，调用器门口报 `TOOL_UNAVAILABLE`，交不到任何执行器（含 Runtime 级执行器）手上，一次 Host 调用都没有。其余——会话包与动态工具、四级执行器让位（`runTool` → Runtime → 包 → 内置）、工具授权、技能、MCP、资料与资产、子任务、界面控制、`board-wait` 与后台叫醒——和有根时同一条路。显式 `toolNames: []` 是纯推理，不需要工具执行器槽。
+
+`board-wait` 仍须绑定当前持有节点的顶层 Run；未绑定时隐藏并拒绝执行。**一次 Run 的等待（`by: "agent"`，含后台叫醒）只能落在自己会话、它的上级与它派出的全部子任务的东西上**（`WaitSources.related`，由 `assemble-orchestration.ts` 按子任务登记表算），以及自己那块板上的步骤；别的会话的后台命令、请求、问题、别的板上别人持有的步骤一律按「不存在」报 `WAIT_CONDITION_INVALID`，登记时就拒、一次都不看（C-11）。App 自己调 `runtime.waits.arm` 不受此限。外部检查器的只读复核、持久化、取消与接续归现有编排主人，不授予工作目录或 shell 能力。见[业务等待合同](../../../../docs/slices/app-tools-waits.md)。
 
 子任务装配在 `core/subagent-dispatch.ts` 连接原登记、启动屏障和取消；终态订阅、回报和交还在 `subagent-completion.ts`。任务图放置规则通过 orchestration 的窄口调用，装配不持有第二份任务图。
 
@@ -118,6 +120,6 @@ App-tools 模式允许 `board-wait`，仅接 App 登记的只读外部检查器�
 
 ## 窗口 A/B 装配边界（`dynamicInstructions`、`includeUsage` 与 `cacheSafeFork`）
 
-- **全模式 `dynamicInstructions`**：`context.dynamicInstructions` 在带授权根、`workspace: "none"` 与 `workspace: "app"` 三种运行模式下统一进入 Dynamic `system` 区（保留 `trust: "instruction"`）。
+- **有根没根都一样的 `dynamicInstructions`**：`context.dynamicInstructions` 不论这一跑有没有 `rootRef` 都进入 Dynamic `system` 区（保留 `trust: "instruction"`）。
 - **按目标协议解析 `config.model.includeUsage`**：单次 Run 通过 `modelDefaultsFor` 按协议能力下发；Agent 循环在每次目标请求前按当前命中的 target 协议判定，支持跨协议 fallback 与中途 `switchModel` 而不误发或漏发。
 - **`cacheSafeFork` 跨续跑硬锁定**：以 `cacheSafeFork: true` 派出的只读子代理会持久化派生权限信封（`envelope`：`mode: "plan"`、`sandbox: "read-only"`、`network: { model, web: false }`）与原只读工具上界（含系统工具、目录/MCP 工具及会话工具的 `effectKind` 核验），`Runtime.subagents.continue` 继续该子代理时按同一持久化 `envelope` 强制收窄、不得在续跑中提权放宽；子代理与父级共享同一精确 `rootRef` 且处于 `sandbox: "read-only"` 时，继承父级经 `prompt-submit` 钩子后的冻结静态 `system` 消息及 `projectTrusted`/`homeInstructions`/`nestedRules` 上下文标记以共享 KV-Cache 前缀。详见 [Harness 优化计划](../../../../docs/slices/harness-optimization-plan.md)。

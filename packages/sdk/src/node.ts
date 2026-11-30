@@ -16,5 +16,15 @@ export {
   type NodeHostOptions,
 } from "./host/plugin/node.js";
 
+/**
+ * MCP OAuth 在 Node 上的口：回环回调、换 / 刷令牌直接进 Host 凭证入口。令牌明文不出这一层。
+ * 交给 `createMcpAuthStore` 用。
+ */
+export {
+  createNodeMcpAuthPort,
+  type McpOAuthCredentialPort,
+  type NodeMcpAuthOptions,
+} from "./mcp/plugin/oauth-node.js";
+
 export { openNodeRecoveryInspection, type NodeRecoveryInspection, type NodeRecoveryInspectionInput, type SessionWaitInspectionInput, type SessionWaitPage } from "./composition/plugin/node-recovery-inspection.js";
 export { openNodeRecoveryMaintenance, type NodeRecoveryMaintenance, type NodeRecoveryMaintenanceInput } from "./composition/plugin/node-recovery-maintenance.js";

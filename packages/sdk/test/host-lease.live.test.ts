@@ -37,6 +37,16 @@ describe("跨进程租约", () => {
     expect(failed.message).toContain("pid-");
   });
 
+  it("HP-25：很长的资源名（八十多个字符的路径）照样拿得到，列出来是原样的名字", async () => {
+    const first = createNodeHost({ storageRoot: store });
+    const second = createNodeHost({ storageRoot: store });
+    const resource = `patch:/Users/Someone/Projects/${"Deep/Path".repeat(40)}/Index.TS`;
+    const held = await first.acquireLease({ resource, ttlMs: 60_000 });
+    expect(held.resource).toBe(resource);
+    expect((await failure(() => second.acquireLease({ resource, ttlMs: 60_000 }))).code).toBe("LEASE_HELD");
+    expect((await second.listLeases()).some((one) => one.resource === resource)).toBe(true);
+  });
+
   it("**持有者过期之后另一个才拿得到**", async () => {
     const first = createNodeHost({ storageRoot: store });
     const second = createNodeHost({ storageRoot: store });

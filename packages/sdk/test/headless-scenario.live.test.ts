@@ -313,7 +313,6 @@ describe("✅ 无界面：心跳只在进程活着的时候续跑，不冒充队
         const turn = beats;
         const started = await runtime.startAgentRun({
           session: one,
-          workspace: "none",
           start: { protocol: "openai-compatible", endpoint: `http://127.0.0.1:${model.port}/chat`, credentialRef, model: "scripted", messages: [{ role: "user", text: `beat ${String(turn)}` }] },
           agent: { idempotencyKey: `beat-${String(turn)}`, toolNames: [] },
           history: "session",

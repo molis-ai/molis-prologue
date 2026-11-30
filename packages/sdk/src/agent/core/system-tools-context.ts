@@ -148,7 +148,7 @@ export interface TaskBoardSurface {
 export interface SystemToolInput {
   readonly workspace: Workspace;
   /**
-   * The run's authorized root. Absent for an App-tools run (`workspace: "app"`): every file and command tool then
+   * The run's authorized root. Absent for a run started without `rootRef`: every file and command tool then
    * fails as unavailable, and the tools that touch no workspace (asking the person, the todo list, …) still work.
    */
   readonly rootRef?: ExactRef<"authorized-root"> | undefined;

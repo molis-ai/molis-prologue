@@ -2,14 +2,25 @@ import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import type { ModelEvent, UsageReceipt } from "../../model/core/index.js";
 import { isTerminalEventType, type Run, type TerminalRunState } from "./run.js";
 
-export interface RunCompletion {
+interface RunCollected {
   readonly ref: ExactRef<"run">;
-  readonly state: TerminalRunState;
-  readonly terminal: Extract<ModelEvent, { type: TerminalRunState }>;
+  /** Collected text; when `truncated`, cut at the caller's `maxTextChars`. */
   readonly text: string;
   readonly reportedModels: readonly string[];
   readonly usage: readonly UsageReceipt[];
 }
+
+/**
+ * What one observation of a Run saw. `truncated: true` means the caller's bounds were reached first:
+ * collection stopped there, while the Run itself kept running toward its own terminal.
+ */
+export type RunCompletion =
+  | (RunCollected & {
+    readonly state: TerminalRunState;
+    readonly terminal: Extract<ModelEvent, { type: TerminalRunState }>;
+    readonly truncated?: undefined;
+  })
+  | (RunCollected & { readonly truncated: true; readonly state?: undefined; readonly terminal?: undefined });
 
 /** Observe one original Run, including committed replay. Does not start, retry or bill a model call. */
 export function collectRun(run: Run, options: {
@@ -24,24 +35,39 @@ export function collectRun(run: Run, options: {
     }
   }
   return new Promise((resolve, reject) => {
-    let settled = false, detach: (() => void) | undefined, text = "", count = 0;
+    // collecting → (truncated →) done. After truncation the caller's signal still cancels the Run until it ends.
+    let phase: "collecting" | "truncated" | "done" = "collecting";
+    let detach: (() => void) | undefined, text = "", count = 0;
     const models = new Set<string>(), usage: UsageReceipt[] = [];
-    const cleanup = () => { settled = true; options.signal.removeEventListener("abort", abort); detach?.(); };
+    const release = () => { phase = "done"; options.signal.removeEventListener("abort", abort); detach?.(); };
     const stop = (error: unknown) => {
-      if (settled) return;
-      cleanup();
+      if (phase === "done") return;
+      const collecting = phase === "collecting";
+      release();
       void run.cancel().catch(() => undefined);
-      reject(error);
+      if (collecting) reject(error);
     };
     const abort = () => stop(options.signal.reason);
     options.signal.addEventListener("abort", abort, { once: true });
     if (options.signal.aborted) { abort(); return; }
+    // Reaching the caller's bounds only ends collection; the Run is not cancelled.
+    const truncate = () => {
+      phase = "truncated";
+      resolve({ ref: run.ref, text, reportedModels: [...models], usage, truncated: true });
+    };
     try {
       detach = run.subscribe(event => {
-        if (settled) return;
+        if (phase === "done") return;
+        if (phase === "truncated") {
+          // Keep watching only to release the signal once the Run reaches its own terminal.
+          if (isTerminalEventType(event.type)) release();
+          return;
+        }
         try {
-          if (++count > options.maxEvents || event.type === "text-delta" && text.length + event.text.length > options.maxTextChars) {
-            stop(createPrologueError("MODEL_RESPONSE_INVALID", "Run result exceeds the caller's collection bounds."));
+          if (++count > options.maxEvents) { truncate(); return; }
+          if (event.type === "text-delta" && text.length + event.text.length > options.maxTextChars) {
+            text += event.text.slice(0, options.maxTextChars - text.length);
+            truncate();
             return;
           }
           if (event.type === "text-delta") text += event.text;
@@ -49,16 +75,16 @@ export function collectRun(run: Run, options: {
           if (event.type === "usage-recorded") usage.push(event.receipt);
           options.onEvent?.(event);
           // The observer may synchronously abort; never turn that cancellation into completion.
-          if (settled) return;
+          if (phase !== "collecting") return;
           if (isTerminalEventType(event.type)) {
-            cleanup();
-            resolve({ ref: run.ref, state: event.type, terminal: event as RunCompletion["terminal"], text,
+            release();
+            resolve({ ref: run.ref, state: event.type, terminal: event as Extract<ModelEvent, { type: TerminalRunState }>, text,
               reportedModels: [...models], usage });
           }
         } catch (error) { stop(error); }
       });
-      // subscribe may synchronously replay a terminal event before returning its disposer.
-      if (settled) detach();
+      // subscribe may synchronously replay a terminal event before returning its disposer (the listener moved `phase`).
+      if ((phase as typeof phase | "done") === "done") detach();
     } catch (error) { stop(error); }
   });
 }

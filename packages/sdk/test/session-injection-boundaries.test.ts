@@ -22,7 +22,7 @@ async function held(ephemeral = false) {
   const model = { protocol: "anthropic-compatible" as const, endpoint: "https://api.anthropic.com/v1/messages", model: "fixture",
     credentialRef: (await runtime.credentials.write({ label: "test", secret: { plaintext: new TextEncoder().encode("synthetic") } })).ref };
   const target = await bound(runtime, { ephemeral }), from = await runtime.sessions.create();
-  const start = (key: string) => runtime.startAgentRun({ ...target, workspace: "app", history: "session", start: { ...model, messages: [{ role: "user", text: key }] },
+  const start = (key: string) => runtime.startAgentRun({ ...target, history: "session", start: { ...model, messages: [{ role: "user", text: key }] },
     agent: { idempotencyKey: key, mode: "build", toolNames: ["board-read"] } });
   const active = await start("first"); await entered.promise;
   const receive = async (key: string) => {
