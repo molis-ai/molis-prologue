@@ -624,6 +624,30 @@ describe("登记表落盘", () => {
     }
   });
 
+  it("**清理过的行点名墓碑那一版就能按原身份重建**；没点名的迟到写仍被墓碑挡住", async () => {
+    const host = createNodeHost({ storageRoot: root });
+    const runtime = await createRuntime({ app: APP, host });
+    try {
+      const scoped = new ScopedStorage(host.storage, runtime.identity);
+      const rows = createRegistryStore<Row>({ store: scoped, kind: "testrows" });
+      await rows.put({ scope: GLOBAL, id: "x", version: 1, shape: 1, value: { title: "旧的" } });
+      await rows.purge(GLOBAL, "x", 1, { retainIdentity: true });
+      expect(await rows.get(GLOBAL, "x", 1)).toBeUndefined();
+
+      await expect(rows.put({ scope: GLOBAL, id: "x", version: 1, shape: 1, value: { title: "迟到" } }))
+        .rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
+      await expect(rows.put({ scope: GLOBAL, id: "x", version: 1, shape: 1, value: { title: "迟到" }, expectedAt: 0 }))
+        .rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
+      const cleared = await rows.identity(GLOBAL, "x", 1);
+      expect(cleared?.tombstoned).toBe(true);
+      await rows.put({ scope: GLOBAL, id: "x", version: 1, shape: 1, value: { title: "新的" }, expectedAt: cleared!.at });
+      expect((await rows.get(GLOBAL, "x", 1))?.value).toEqual({ title: "新的" });
+      expect((await rows.list(GLOBAL)).map((one) => one.value.title)).toEqual(["新的"]);
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
   it("**形状升级一步一步走,每步有回执**", async () => {
     const { runtime, rows } = await ready();
     try {

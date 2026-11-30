@@ -232,6 +232,9 @@ describe("幂等提交", () => {
     expect(two.pack.fingerprint).toBe(one.pack.fingerprint);
     const held = await ctx.runtime.findAgentStart("a/b 第一次");
     expect(held?.idempotencyKey).toMatch(/^h-[0-9a-f]{32}$/);
+    // 查账、放键也认开跑时那一串原文（R4-14 的 agent-start 账）：已完成的解析在、而且不让放。
+    expect((await ctx.runtime.inspectIdempotent({ command: "agent-start", key: "a/b 第一次" })).state).toBe("completed");
+    expect((await failure(() => ctx.runtime.releaseIdempotent({ command: "agent-start", key: "a/b 第一次" }))).code).toBe("RUNTIME_OPTIONS_INVALID");
     const failed = await failure(() => start(ctx, { idempotencyKey: "a/b 第一次", mode: "build", sandbox: "read-only" }));
     expect(failed.code).toBe("RUNTIME_IDEMPOTENCY_CONFLICT");
     expect((await failure(() => start(ctx, { idempotencyKey: "", mode: "plan" }))).code).toBe("AGENT_START_INVALID");
@@ -309,6 +312,40 @@ describe("三层回落链", () => {
       memory: { recall: false, consumer: "agent", currentScene: "coding" },
     });
     expect(off.pack.items.some((one) => one.source === "memory-recall")).toBe(false);
+  });
+});
+
+describe("开跑解析卡在 pending 的出口", () => {
+  it("完成记录没写上：同键开跑和找回都要对账；放开之后同键再开跑成功；已完成的不能放", async () => {
+    const host = createMemoryHost({ script: { turns: [SAYS_OK.turns[0]!, SAYS_OK.turns[0]!] }, files: { "a.ts": "export const a = 1;\n" } });
+    let failed = false;
+    const commit = host.storage.commit.bind(host.storage);
+    host.storage.commit = async (input) => {
+      if (!failed && input.kind.endsWith("~idempotency") && input.expectedVersion > 0) {
+        failed = true;
+        throw new Error("completed commit failed");
+      }
+      return commit(input);
+    };
+    const runtime = await createRuntime({
+      app: APP, host, preset: "local-agent", network: { model: true }, posture: { sandbox: "workspace-write" },
+    });
+    const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+    const grant = await runtime.workspace.authorize({ path: "/project" });
+    const ctx = { runtime, credentialRef: cred.ref, rootRef: grant.ref };
+    const agent = { idempotencyKey: "stuck", mode: "plan" as const };
+    const key = { command: "agent-start", key: "stuck" };
+
+    await expect(start(ctx, agent)).rejects.toThrow("completed commit failed");
+    expect(await runtime.inspectIdempotent(key)).toEqual({ state: "pending" });
+    expect((await failure(() => start(ctx, agent))).code).toBe("STORAGE_RECONCILE_REQUIRED");
+    expect((await failure(() => runtime.findAgentStart("stuck"))).code).toBe("STORAGE_RECONCILE_REQUIRED");
+
+    await runtime.releaseIdempotent(key);
+    await start(ctx, agent);
+    expect((await runtime.findAgentStart("stuck"))?.idempotencyKey).toBe("stuck");
+    expect((await failure(() => runtime.releaseIdempotent(key))).code).toBe("RUNTIME_OPTIONS_INVALID");
+    expect((await runtime.findAgentStart("stuck"))?.idempotencyKey).toBe("stuck");
   });
 });
 

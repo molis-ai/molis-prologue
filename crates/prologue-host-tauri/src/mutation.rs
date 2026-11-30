@@ -218,6 +218,8 @@ impl Mutation {
         Ok(out)
     }
 
+    /// 只给集成测试的便捷入口（`testing` 特性）。
+    #[cfg(feature = "testing")]
     pub fn preview_rewind(
         &self,
         root: &Path,
@@ -514,6 +516,8 @@ impl Mutation {
         })
     }
 
+    /// 只给集成测试的便捷入口（`testing` 特性）。
+    #[cfg(feature = "testing")]
     pub fn rewind(
         &self,
         root: &Path,

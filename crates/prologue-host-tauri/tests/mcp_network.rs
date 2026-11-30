@@ -61,7 +61,7 @@ fn harness() -> (tauri::App<tauri::test::MockRuntime>, ChannelLog) {
             sink.lock().expect("events").push((callback.0, text));
             true
         })
-        .plugin(prologue_host_tauri::init())
+        .plugin(prologue_host_tauri::testing::init())
         .build(context)
         .expect("build mock app");
     (app, events)

@@ -15,6 +15,7 @@ import { createNodeHost } from "../src/node.js";
 import { createRuntime, type PrologueError, type RegistryScope, type Runtime } from "../src/index.js";
 import {
   createRegistryStore,
+  registryRecordId,
   findIdempotent,
   runIdempotent,
   ScopedStorage,
@@ -172,14 +173,14 @@ describe("登记表", () => {
     expect((await rows.list(GLOBAL)).map((one) => one.id).sort()).toEqual(["a", "b"]);
 
     // b 说它属于 global，但别的字段坏了：属于这个作用域而形状坏了，要明确失败。
-    await overwrite(runtime.store, "testrows", "global.b.v1", { scope: "global", rowId: "b", version: "1", state: "active", shape: 1 });
+    await overwrite(runtime.store, "testrows", registryRecordId(GLOBAL, "b", 1), { scope: "global", rowId: "b", version: "1", state: "active", shape: 1 });
     expect((await failure(() => rows.get(GLOBAL, "b", 1))).code).toBe(RECONCILE);
     expect((await failure(() => rows.list(GLOBAL))).code).toBe(RECONCILE);
     expect((await failure(() => rows.retire(GLOBAL, "b", 1))).code).toBe(RECONCILE);
     expect((await failure(() => rows.put({ scope: GLOBAL, id: "b", version: 1, shape: 1, value: { title: "B2" } }))).code).toBe(RECONCILE);
 
     // b 连作用域都说不清：它不属于别的作用域的任何一个读者，别的作用域照常。
-    await overwrite(runtime.store, "testrows", "global.b.v1", { junk: true });
+    await overwrite(runtime.store, "testrows", registryRecordId(GLOBAL, "b", 1), { junk: true });
     await rows.put({ scope: SESSION, id: "c", version: 1, shape: 1, value: { title: "C" } });
     expect((await rows.list(SESSION)).map((one) => one.id)).toEqual(["c"]);
     expect((await rows.list(GLOBAL)).map((one) => one.id)).toEqual(["a"]);
@@ -213,12 +214,13 @@ describe("派出栅栏（Node Host）", () => {
 });
 
 describe("重启时读回来的几样：坏了就明确失败，不当成「没有」", () => {
-  it("尝试账里有坏记录：建 Runtime 失败（派出过没有答不出，就不能装作没发生过）", async () => {
+  it("函数结果缓存里有坏记录：只跳过那一条，建 Runtime 照常（它只是缓存）", async () => {
     const { runtime } = await ready();
     await runtime.store.commit({ kind: "function-attempt", id: "k-1", expectedVersion: 0, metadata: { idempotencyKey: "k-1", phase: "half-way" } });
-    const error = await failure(() => createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) }));
-    expect(error.code).toBe(RECONCILE);
-    safe(error, "k-1");
+    const reopened = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }), preset: "typed-function" });
+    expect(reopened.state).toBe("ready");
+    expect((await failure(() => reopened.replayFunction("k-1"))).code).toBe("FUNCTION_RUN_NOT_REPLAYABLE");
+    await reopened.shutdown();
   }, 30_000);
 
   it("血缘图坏了：建 Runtime 失败，说的是「血缘图损坏」而不是一个 TypeError", async () => {

@@ -314,7 +314,7 @@ describe("一次 Run 的目录视野", () => {
     const catalog = createToolCatalog();
     // 目录里有一条盖住 `fetch-page` 的登记（比系统那份更严，目录收得下）——当它是别的会话的包贡献的。
     catalog.register({ ...ENTRY, name: "fetch-page", effectKind: "destructive" });
-    const system = resolveSystemTools({ assembled: resolvePreset("local-agent", []) });
+    const system = resolveSystemTools({ assembled: resolvePreset("local-agent") });
     const make = (visible?: (name: string) => boolean) =>
       createToolInvoker({
         catalog: scopeFrozenToolCatalog(catalog.freeze(), visible === undefined ? {} : { visible }),

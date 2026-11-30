@@ -7,7 +7,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use prologue_host_tauri::testing::Storage;
+use prologue_host_tauri::testing::{STORAGE_TEST_SERVICE, Storage};
 
 const SECRET: &str = "TOP-SECRET-BODY-MUST-NOT-BE-ON-DISK";
 
@@ -37,16 +37,44 @@ fn all_bytes(dir: &PathBuf) -> String {
 /// 每次跑用一个新的钥匙串条目名。**条目由本进程亲手建、亲手读**，
 /// macOS 就不弹访问授权框——否则每个重新编译出来的测试二进制都会卡在
 /// 一个没人点的对话框上。
-fn test_storage(dir: &std::path::Path) -> Storage {
-    let unique = format!(
-        "test-{}-{:?}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0)
-    );
-    Storage::with_key_id(dir.to_path_buf(), unique)
+///
+/// 条目落在测试服务名下（`with_key_id` 只能建那种），由 [`Key`] 在测试结束时
+/// 删掉，断言失败也删。
+fn test_storage(dir: &std::path::Path) -> TestStore {
+    let key = Key::new("test");
+    TestStore {
+        store: Storage::with_key_id(dir.to_path_buf(), key.0.clone()),
+        _key: key,
+    }
+}
+
+/// 一次性钥匙串条目名。drop 时删掉它（没建出来也无妨）。
+struct Key(String);
+
+impl Key {
+    fn new(prefix: &str) -> Self {
+        Self(format!("{prefix}-{}", uuid::Uuid::new_v4()))
+    }
+}
+
+impl Drop for Key {
+    fn drop(&mut self) {
+        Storage::with_key_id(PathBuf::new(), self.0.clone()).forget_key();
+    }
+}
+
+/// 存储连同它的条目名。字段按声明顺序 drop：先关存储，再删条目。
+struct TestStore {
+    store: Storage,
+    _key: Key,
+}
+
+impl std::ops::Deref for TestStore {
+    type Target = Storage;
+
+    fn deref(&self) -> &Storage {
+        &self.store
+    }
 }
 
 #[test]
@@ -75,8 +103,6 @@ fn commits_with_cas_and_refuses_to_overwrite_on_conflict() {
     assert_eq!(held.metadata["who"], "first");
     assert!(!all_bytes(&dir).contains("second"));
 
-    // 不留钥匙串垃圾：这次用的一次性条目跑完就删。
-    store.forget_key();
     fs::remove_dir_all(&dir).ok();
 }
 
@@ -528,7 +554,8 @@ fn an_old_json_tree_is_ignored_and_left_byte_identical() {
 #[test]
 fn minting_waits_on_the_user_wide_lock_and_never_overwrites_another_roots_key() {
     use std::sync::mpsc;
-    let key_id = format!("mint-race-{}", uuid::Uuid::new_v4());
+    let key = Key::new("mint-race");
+    let key_id = key.0.clone();
     let base = temp_dir("mint-lock-base");
     let lock = hold_key_lock(&base, &key_id);
     // "The other process" (another store root) is in the middle of minting.
@@ -539,7 +566,11 @@ fn minting_waits_on_the_user_wide_lock_and_never_overwrites_another_roots_key() 
     let mine_root = root.clone();
     let mine_key = key_id.clone();
     let mine_base = base.clone();
-    let writer = std::thread::spawn(move || {
+    let mut writer = Writer {
+        lock: Some(lock),
+        thread: None,
+    };
+    writer.thread = Some(std::thread::spawn(move || {
         let store = Storage::with_key_id(mine_root, mine_key).with_key_lock_base(mine_base);
         let result = store.commit(
             "notes",
@@ -550,7 +581,7 @@ fn minting_waits_on_the_user_wide_lock_and_never_overwrites_another_roots_key() 
         );
         done_tx.send(()).unwrap();
         result.map(|_| ())
-    });
+    }));
     // While the lock is held, this root cannot mint.
     assert!(
         done_rx
@@ -560,7 +591,7 @@ fn minting_waits_on_the_user_wide_lock_and_never_overwrites_another_roots_key() 
     );
     // The other process finishes: it writes its key and seals a body with it, then lets go.
     let other = Storage::with_key_id(other_root.clone(), key_id.clone());
-    let entry = keyring::Entry::new("prologue.storage", &key_id).unwrap();
+    let entry = keyring::Entry::new(STORAGE_TEST_SERVICE, &key_id).unwrap();
     use base64::Engine;
     entry
         .set_password(&base64::engine::general_purpose::STANDARD.encode([7u8; 32]))
@@ -574,8 +605,7 @@ fn minting_waits_on_the_user_wide_lock_and_never_overwrites_another_roots_key() 
             Some(b"their body".to_vec()),
         )
         .unwrap();
-    lock.unlock().unwrap();
-    writer.join().unwrap().unwrap();
+    writer.release_and_join().unwrap();
     // Both bodies decrypt with the one key in the keychain.
     let fresh_mine = Storage::with_key_id(root.clone(), key_id.clone());
     let fresh_other = Storage::with_key_id(other_root.clone(), key_id.clone());
@@ -584,10 +614,43 @@ fn minting_waits_on_the_user_wide_lock_and_never_overwrites_another_roots_key() 
         fresh_other.read_secure("notes", "theirs").unwrap(),
         b"their body"
     );
-    fresh_mine.forget_key();
     fs::remove_dir_all(root).unwrap();
     fs::remove_dir_all(other_root).unwrap();
     fs::remove_dir_all(base).unwrap();
+}
+
+/// The minting thread of the race test, holding the lock "the other process" took. However the test ends (a failed
+/// assertion included) it lets the lock go and then waits for the thread, so the thread cannot mint after `Key` has
+/// deleted the entry. Declared after `Key`, so it is dropped first.
+struct Writer {
+    lock: Option<fs::File>,
+    thread: Option<std::thread::JoinHandle<Result<(), prologue_host_contract::HostError>>>,
+}
+
+impl Writer {
+    fn release(&mut self) {
+        if let Some(lock) = self.lock.take() {
+            let _ = lock.unlock();
+        }
+    }
+
+    fn release_and_join(&mut self) -> Result<(), prologue_host_contract::HostError> {
+        self.release();
+        self.thread
+            .take()
+            .expect("the writer thread was started")
+            .join()
+            .expect("the writer thread did not panic")
+    }
+}
+
+impl Drop for Writer {
+    fn drop(&mut self) {
+        self.release();
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
 }
 
 /// The per-user key lock directory, as the Host computes it under `base`.
@@ -625,7 +688,8 @@ fn hold_key_lock(base: &std::path::Path, key_id: &str) -> fs::File {
 /// A lock held longer than the lock wait fails the mint with an actionable error instead of hanging.
 #[test]
 fn a_key_lock_held_past_the_lock_wait_fails_instead_of_hanging() {
-    let key_id = format!("mint-held-{}", uuid::Uuid::new_v4());
+    let key = Key::new("mint-held");
+    let key_id = key.0.clone();
     let base = temp_dir("mint-held-base");
     let root = temp_dir("mint-held");
     let _held = hold_key_lock(&base, &key_id);
@@ -654,7 +718,8 @@ fn a_shared_or_loose_key_lock_directory_is_refused() {
     fs::create_dir_all(&dir).unwrap();
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
     let root = temp_dir("mint-loose");
-    let error = Storage::with_key_id(root.clone(), format!("mint-loose-{}", uuid::Uuid::new_v4()))
+    let loose = Key::new("mint-loose");
+    let error = Storage::with_key_id(root.clone(), loose.0.clone())
         .with_key_lock_base(base.clone())
         .commit("notes", "a", 0, serde_json::json!({}), Some(b"x".to_vec()))
         .unwrap_err();
@@ -664,7 +729,8 @@ fn a_shared_or_loose_key_lock_directory_is_refused() {
     fs::remove_dir_all(&dir).unwrap();
     let elsewhere = temp_dir("mint-loose-target");
     std::os::unix::fs::symlink(&elsewhere, &dir).unwrap();
-    let error = Storage::with_key_id(root.clone(), format!("mint-link-{}", uuid::Uuid::new_v4()))
+    let link = Key::new("mint-link");
+    let error = Storage::with_key_id(root.clone(), link.0.clone())
         .with_key_lock_base(base.clone())
         .commit("notes", "b", 0, serde_json::json!({}), Some(b"x".to_vec()))
         .unwrap_err();

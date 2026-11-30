@@ -15,7 +15,6 @@ import {
 import {
   buildCapabilityReport,
   resolvePreset,
-  assertAppMaySetSlots,
   resolveSlots,
   slotImpl,
   DEFAULT_RUNTIME_DEFAULTS,
@@ -167,7 +166,6 @@ function resolveAssemblyPhase(
     declared: {
       // 现役真的装了的那几槽。没装的照实报 unavailable——这正是这份
       // 回执的意义：**它说的是现在到底装了什么**，不是「应该装什么」。
-      host: { implementation: "assembled-host", version: "1" },
       /*
        * `collaboration` 和 `hook-transport` 也真的装了——声明在下面那张
        * 算好的表里：子任务走 `subagents` 那套派出与深度计数，钩子总线
@@ -309,11 +307,8 @@ export async function assembleOpening(
 
   // 握手是这条链上唯一先发的命令。它之后的每一次检查失败都必须
   // 让后续 Host 命令次数为零——所以先全部核完，再交出 Runtime。
-  // 预设与档位先解析：想关硬边界，在**握手之前**失败，Host 命令次数为零。
-  const assembled = resolvePreset(
-    input.preset ?? "model-only",
-    input.disable ?? [],
-  );
+  // 预设与档位先解析：不认识的预设在**握手之前**失败，Host 命令次数为零。
+  const assembled = resolvePreset(input.preset ?? "model-only");
   /*
    * 判据这一相：沙箱档位、审批档、按模块分组的配置、规则。**全在碰 Host 之前算完。**
    */
@@ -324,7 +319,6 @@ export async function assembleOpening(
    * 或会灾难性回溯的让建 Runtime 失败，不留到写盘那一刻。
    */
   const secretScanner = createSecretScanner(runtimeConfig.workspace.secretPatterns);
-  assertAppMaySetSlots(input.slots);
   if (!Number.isFinite(runtimeConfig.workspace.leaseWaitMs) || runtimeConfig.workspace.leaseWaitMs < 0) {
     throw createPrologueError(
       "RUNTIME_OPTIONS_INVALID",

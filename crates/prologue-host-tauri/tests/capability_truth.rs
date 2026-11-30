@@ -36,7 +36,7 @@ fn app_with(grants: HostGrants) -> tauri::App<tauri::test::MockRuntime> {
         },
     );
     mock_builder()
-        .plugin(prologue_host_tauri::init_with_grants(grants))
+        .plugin(prologue_host_tauri::testing::init_with_grants(grants))
         .build(context)
         .expect("build mock app")
 }
@@ -128,7 +128,7 @@ fn plain_init_is_the_default_set() {
         },
     );
     let app = mock_builder()
-        .plugin(prologue_host_tauri::init())
+        .plugin(prologue_host_tauri::testing::init())
         .build(context)
         .expect("build mock app");
     let receipt = shake(&app);
