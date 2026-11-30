@@ -966,3 +966,37 @@ describe("COLLAB-14 被拒的寄信不把盘上的会话认进本进程（OM-C16
     }
   });
 });
+
+describe("COLLAB-15 父步骤换手之后，孩子的回信由新持有者收到（模型寄信那条路）", () => {
+  it("回给原发件人被拒（它已不持有那一步），回给那一步现在的持有者照常入队", async () => {
+    const turns: Frames[] = [];
+    const h = await harness(turns);
+    try {
+      const parent = await h.runtime.sessions.create();
+      const child = await h.runtime.sessions.create();
+      const successor = await h.runtime.sessions.create();
+      const board = await h.runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+        { id: "p", title: "p", ...NODE, assignee: parent.ref },
+        { id: "k", title: "k", ...NODE, parent: "p", assignee: child.ref },
+      ] });
+      const asked = h.runtime.delivery.send({ to: child.ref, from: parent.ref, kind: "request", body: "look", idempotencyKey: "ask",
+        scope: { board: board.ref.id, from: "p", to: "k" } }, 0);
+      await h.runtime.boards.handOver({ ref: board.ref, expectedVersion: h.runtime.boards.get(board.ref).version, nodeId: "p",
+        from: parent.ref, to: successor.ref, note: "taken over", atMs: 1 });
+      turns.push(
+        call("r1", "session-send", { to: parent.ref.id, kind: "reply", body: "done", idempotencyKey: "to-old", inReplyTo: asked.ref.id }),
+        call("r2", "session-send", { to: successor.ref.id, kind: "reply", body: "done", idempotencyKey: "to-new", inReplyTo: asked.ref.id }),
+        say("done"),
+      );
+      const results: string[] = [];
+      const { run } = await h.start(child, "reply-after-handover", { board: board.ref.id, node: "k" });
+      const events = await finished(run, (event) => { if (event.type === "tool-result") results.push(event.text); });
+      expect(events.at(-1)?.type, JSON.stringify(results)).toBe("completed");
+      expect(results[0]).toMatch(/DELIVERY_SCOPE_REFUSED/);
+      expect(results[1]).toMatch(/envelope .* is queued/);
+      expect(h.runtime.delivery.list({ to: successor.ref })).toEqual([expect.objectContaining({ kind: "reply", scope: { board: board.ref.id, from: "k", to: "p" } })]);
+    } finally {
+      await h.runtime.shutdown();
+    }
+  });
+});

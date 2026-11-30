@@ -83,7 +83,9 @@ describe("uncertain child effects", () => {
     try {
       expect(t.events.at(-1)).toMatchObject({ type: "completed" });
       // The middle child completed on its own, but its subtree holds an unknown write: the grandparent hears that.
-      expect(t.result("middle")?.text).toContain("EFFECT_RECONCILE_REQUIRED");
+      // Its own outcome stays "completed"; the subtree's unknown write rides along as a separate flag.
+      expect(t.result("middle")?.text).toMatch(/subagent completed: /u);
+      expect(t.result("middle")?.text).toContain("reconcile-required: a write in this subagent's tree has an unknown outcome (EFFECT_RECONCILE_REQUIRED)");
       expect(t.result("again")).toMatchObject({ outcome: "failed", errorCode: "AGENT_CONTROL_INVALID" });
       expect(t.commands()).toBe(1);
       const states = new Map(t.runtime.subagents.list().map(one => [one.key.split(".").at(-1), one.state]));

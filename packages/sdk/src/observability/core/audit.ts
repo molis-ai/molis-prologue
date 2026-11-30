@@ -113,6 +113,8 @@ export interface AuditEntry {
   readonly detail?: string;
   /** 失败时的稳定机器码。 */
   readonly code?: string;
+  /** 同一种记录并起来时，到这一条为止一共发生了几次（目前只有 `hook-detached-failed` 带）。 */
+  readonly count?: number;
 }
 
 /**

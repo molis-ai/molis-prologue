@@ -9427,6 +9427,7 @@ export interface AuditEntry {
     readonly seq: number;
     readonly detail?: string;
     readonly code?: string;
+    readonly count?: number;
 }
 
 observability/core/audit.d.ts :: AuditExporter
@@ -10523,6 +10524,7 @@ export interface SubagentReport {
     readonly error?: {
         readonly code: PrologueErrorCode;
     };
+    readonly reconcileRequired?: true;
 }
 
 orchestration/core/subagent-report.d.ts :: SubagentState

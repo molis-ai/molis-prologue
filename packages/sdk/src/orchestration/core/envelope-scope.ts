@@ -96,17 +96,31 @@ export function assertModelEnvelopeReach(
   from: ExactRef<"session">,
   to: ExactRef<"session">,
   sameTree: (a: string, b: string) => boolean,
-  replyTo?: Pick<Envelope, "from" | "to">,
+  replyTo?: Pick<Envelope, "from" | "to" | "scope">,
   kind?: string,
 ): void {
   if (replyTo !== undefined) {
+    /*
+     * 带位置的原信：一步换了手，那一步现在的持有者就是它的一端（父步骤换手之后孩子仍能回给父步骤，由新持有者收到；
+     * 新持有者也能接着答或撤回）。方向由 `admitEnvelopeScope` 照旧核。没带位置的原信只认原来那两条会话。
+     */
+    const holds = (step: string | undefined): string | undefined => {
+      if (boards === undefined || replyTo.scope === undefined || step === undefined) return undefined;
+      try {
+        const node = boards.get(mintRef("task-board", replyTo.scope.board)).nodes.find((one) => one.id === step);
+        return node?.assignee?.kind === "session" ? node.assignee.id : undefined;
+      } catch {
+        return undefined;
+      }
+    };
+    const is = (session: string, original: string, step: string | undefined): boolean => session === original || session === holds(step);
     const answers = kind === "cancel-request"
-      ? replyTo.from.id === from.id && replyTo.to.id === to.id
-      : replyTo.to.id === from.id && replyTo.from.id === to.id;
+      ? is(from.id, replyTo.from.id, replyTo.scope?.from) && is(to.id, replyTo.to.id, replyTo.scope?.to)
+      : is(from.id, replyTo.to.id, replyTo.scope?.to) && is(to.id, replyTo.from.id, replyTo.scope?.from);
     if (!answers) {
       refused(kind === "cancel-request"
-        ? "Only the session that sent a request can withdraw it, and only from the session it went to"
-        : "A reply goes back to the session that sent the envelope it answers");
+        ? "Only the session that sent a request (or now holds its step) can withdraw it, and only from where it went"
+        : "A reply goes back to the session that sent the envelope it answers (or the one now holding its step)");
     }
   }
   if (sameTree(from.id, to.id) || (boards !== undefined && shareBoard(boards, from, to))) return;

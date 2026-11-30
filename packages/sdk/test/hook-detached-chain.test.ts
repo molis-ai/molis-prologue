@@ -256,7 +256,7 @@ describe("关闭时收尾后台钩子（L3）", () => {
 
 describe("后台钩子出事记进审计（不改业务结果）", () => {
   it("**挂了的事后钩子在 Runtime 上记一条 hook-detached-failed，调用照常成功**", async () => {
-    const recorded: { kind: string; detail?: string; code?: string }[] = [];
+    const recorded: { kind: string; detail?: string; code?: string; count?: number }[] = [];
     const runtime = await createRuntime({
       app: { appId: "prologue.harness", appVersion: "0.1.0" },
       host: createMemoryHost(),
@@ -285,11 +285,13 @@ describe("后台钩子出事记进审计（不改业务结果）", () => {
         await runtime.createToolInvoker().invoke({ request: { name: "t", args: {} }, run: async () => "done", recheck: () => true, now: await runtime.readClock() });
       }
       const hooked = () => runtime.ledgerFailures.filter((one) => one.kind === "hook-detached-failed");
-      for (let tries = 0; tries < 100 && hooked()[0]?.detail?.endsWith("(10 times)") !== true; tries += 1) await pause(5);
-      expect(hooked()).toHaveLength(1);
-      expect(hooked()[0]?.detail).toBe('background hook "audit-mirror" on tool-after: failed (10 times)');
-      // The sink hears the first one and then at 2, 4, 8 times.
-      expect(recorded.filter((one) => one.kind === "hook-detached-failed")).toHaveLength(4);
+      for (let tries = 0; tries < 100 && hooked().length < 4; tries += 1) await pause(5);
+      await pause(20);
+      // Sampled at the 1st, 2nd, 4th and 8th time: each its own record with a fresh seq and a numeric count.
+      expect(hooked().map((one) => one.count)).toEqual([1, 2, 4, 8]);
+      expect(new Set(hooked().map((one) => one.seq)).size).toBe(4);
+      expect(hooked().every((one) => one.detail === 'background hook "audit-mirror" on tool-after: failed')).toBe(true);
+      expect(recorded.filter((one) => one.kind === "hook-detached-failed").map((one) => one.count)).toEqual([1, 2, 4, 8]);
     } finally {
       await runtime.shutdown();
     }

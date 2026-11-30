@@ -54,14 +54,14 @@ export function attachChildReport(input: {
      * 成功那一支叫的话，一个挂掉的子任务在钩子看来等于从没结束。
      */
     void deps.fireSubagent?.("end", childKey);
+    const error =
+      event.type === "failed" ? { code: event.error.code } : undefined;
     /*
-     * 这个孩子的子树里还有结果未知的写（它自己的，或它派出的孩子的）：回报带上 `EFFECT_RECONCILE_REQUIRED`，
-     * 不管它自己怎么收的场——父亲（和更上面的祖先）读到的不能是一句普通的「完成了」（OM-C15）。父 Run 照常往下走，
-     * 只是这一棵树在对账之前派不出新的孩子（`assertParentMayDispatch`）。
+     * 这个孩子的子树里还有结果未知的写（它自己的，或它派出的孩子的）：回报另带一个 `reconcileRequired`，它自己的收场原因
+     * 照旧——父亲（和更上面的祖先）读到的不能是一句普通的「完成了」（OM-C15）。这只是收场那一刻的快照，挡住重做的是
+     * 执行与派出时现查的那道门。
      */
-    const error = deps.registry.requiresReconciliation(child.ref.id)
-      ? { code: "EFFECT_RECONCILE_REQUIRED" as const }
-      : event.type === "failed" ? { code: event.error.code } : undefined;
+    const uncertain = deps.registry.requiresReconciliation(child.ref.id);
     /**
      * **只回摘要。** 子对话原文、推理过程、大工具输出都不进
      * 父亲的消息——父亲的窗口不是子任务的日志。这里截断，
@@ -81,6 +81,7 @@ export function attachChildReport(input: {
         refs: [],
         terminal: true,
         ...(error === undefined ? {} : { error }),
+        ...(uncertain ? { reconcileRequired: true as const } : {}),
       },
       summaryChars,
     );

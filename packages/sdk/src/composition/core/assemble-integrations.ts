@@ -117,24 +117,23 @@ export function assembleAudit(
 /**
  * 后台钩子没好好收场时记进审计（只有 id、触发点和结果码），业务结果不变。App 自带的总线自己管这件事。
  *
- * **按（钩子、触发点、结果）并成一条带次数的记录**：一条每次工具调用都挂的钩子不该把失败记录撑到无限长。`ledgerFailures`
- * 里每种只留一条、次数原地更新；交给 audit sink / exporter 的是第一次和次数到 2、4、8……的那几次。
+ * **按（钩子、触发点、结果）抽样**：一条每次工具调用都挂的钩子不该把失败记录撑到无限长。第 1、2、4、8……次各记一条
+ * （新的 `seq`，`count` 是到这一次为止的次数），其余只计数——N 次失败只留下约 log₂N 条。
  */
 function detachedHookTrouble(
   ledgerFailures: AuditEntry[],
   recordAudit: (entry: AuditEntry) => void,
 ): (trouble: DetachedHookTrouble) => void {
-  const seen = new Map<string, { index: number; count: number }>();
+  const counts = new Map<string, number>();
   return ({ id, event, outcome, code }) => {
     const key = JSON.stringify([id, event, outcome]);
-    const held = seen.get(key);
-    const count = (held?.count ?? 0) + 1;
-    const index = held?.index ?? ledgerFailures.length;
-    const entry: AuditEntry = { seq: held === undefined ? ledgerFailures.length + 1 : ledgerFailures[index]!.seq, kind: "hook-detached-failed",
-      detail: `background hook "${id}" on ${event}: ${outcome}${count > 1 ? ` (${count} times)` : ""}`, ...(code === undefined ? {} : { code }) };
-    ledgerFailures[index] = entry;
-    seen.set(key, { index, count });
-    if ((count & (count - 1)) === 0) recordAudit(entry);
+    const count = (counts.get(key) ?? 0) + 1;
+    counts.set(key, count);
+    if ((count & (count - 1)) !== 0) return;
+    const entry: AuditEntry = { seq: ledgerFailures.length + 1, kind: "hook-detached-failed",
+      detail: `background hook "${id}" on ${event}: ${outcome}`, count, ...(code === undefined ? {} : { code }) };
+    ledgerFailures.push(entry);
+    recordAudit(entry);
   };
 }
 

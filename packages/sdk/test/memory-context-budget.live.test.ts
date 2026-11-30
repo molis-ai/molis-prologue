@@ -271,12 +271,19 @@ it("a custom agent-loop slot gets only SDK-recalled, budget-capped, restriction-
     expect(recalled.length).toBeGreaterThan(0);
     expect(JSON.stringify(result.events)).not.toContain(RESTRICTED);
     expect(f.requests).toEqual([]);
+    // With recall off the custom loop still runs, and gets no memory and no memory receipts.
+    const off = await settled((await f.start({ recall: false })).run);
+    expect(off.terminal.type).toBe("completed");
+    expect(f.loopCalls()).toBe(2);
+    expect(f.loopSaw()).not.toContain(SMALL);
+    expect(f.loopSaw()).not.toContain("memory-recall");
+    expect(receipts(off.events)).toEqual([]);
     // Once the App revokes the read, a custom-loop run carries no memory: it fails before the loop runs.
     f.revoke();
     const denied = await f.start({ pins: false, budgetTokens: budget })
       .then(async (started) => (await settled(started.run)).terminal, (error: unknown) => error);
     expect(JSON.stringify(denied)).toContain("MEMORY_SCOPE_DENIED");
-    expect(f.loopCalls()).toBe(1);
+    expect(f.loopCalls()).toBe(2);
     expect(f.requests).toEqual([]);
   } finally { await f.close(); }
 }, 20_000);
