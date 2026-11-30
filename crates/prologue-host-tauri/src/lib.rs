@@ -992,6 +992,7 @@ fn model_network_prepare(
             format!("Egress on the \"{channel}\" channel was never allowed for this Runtime."),
         ));
     }
+    let allowance = allowance.for_channel(&channel);
     let method = match method.as_deref() {
         None | Some("POST") => "POST".to_string(),
         Some("DELETE") if channel == "mcp" => "DELETE".to_string(),
@@ -1207,6 +1208,7 @@ async fn model_network_execute(
                 format!("Egress on the \"{channel}\" channel is not allowed for this Runtime."),
             ));
         }
+        let allowance = allowance.for_channel(&channel);
 
         let started = Instant::now();
         let mut target: CheckedTarget = check_target(&endpoint, &allowance)?;

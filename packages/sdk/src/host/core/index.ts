@@ -71,6 +71,7 @@ export {
   DENY_ALL,
   PROVIDER_REJECTION_READ_BYTES,
   CHANNELS_NEEDING_CREDENTIAL,
+  channelAllowance,
   isChannelAllowed,
   isLoopbackHost,
   MAX_REDIRECTS,

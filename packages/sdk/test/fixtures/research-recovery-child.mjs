@@ -5,12 +5,17 @@ import { join } from "node:path";
 /**
  * 研究恢复的生产者：真实进程里起一次研究 Run，两次抓取，然后被父进程强杀。
  *
- * 用法：node research-recovery-child.mjs <临时目录> <站点 origin> <模型端口> <CA 证书>
+ * 用法：node research-recovery-child.mjs <临时目录> <站点 origin> <模型端口> <CA 证书> <代理端口>
  * 起跑之后立刻在 stdout 上打一行 JSON（Session 和 Run 的精确引用），之后一直跑到被杀。
  * 点头那一层在别处验过；这里的规则一律放行工具，专心看**杀进程之后**的事。
  */
-const [temp, , modelPort, certPem] = process.argv.slice(2);
-const host = createNodeHost({ storageRoot: join(temp, "store"), network: { extraCaFile: certPem } });
+const [temp, , modelPort, certPem, tunnelPort] = process.argv.slice(2);
+// 和父进程同一条路：站点名钉到公网地址，经本机代理到站点（网页通道不吃回环开关）。
+const host = createNodeHost({
+  storageRoot: join(temp, "store"),
+  resolveHost: async (hostname) => (hostname === "research.test" ? ["203.0.113.7"] : [hostname]),
+  network: { extraCaFile: certPem, proxy: { url: `http://127.0.0.1:${tunnelPort}`, noProxy: ["127.0.0.1"] } },
+});
 setInterval(() => {}, 1000);
 const runtime = await createRuntime({
   app: { appId: "prologue.research.live", appVersion: "0.1.0" },

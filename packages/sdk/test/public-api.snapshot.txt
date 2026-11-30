@@ -1873,8 +1873,8 @@ export interface AgentStartInput {
         title: string;
     }>[];
     readonly mount?: {
-        readonly sources?: readonly string[];
-        readonly artifacts?: readonly string[];
+        readonly sources?: readonly string[] | "all";
+        readonly artifacts?: readonly string[] | "all";
         readonly textResources?: readonly ResourceBinding[];
     };
     readonly memory?: {
@@ -2386,12 +2386,6 @@ export interface TaskBoardSurface {
 
 agent/core/system-tools-context.d.ts :: ToolCall
 export type ToolCall = Parameters<ToolRunner>[0];
-
-agent/core/system-tools-surface.d.ts :: SurfaceToolLimits
-export interface SurfaceToolLimits {
-    readonly maxTextChars: number;
-    readonly maxPathChars: number;
-}
 
 agent/core/system-tools.d.ts :: createSystemToolRunner
 export declare function createSystemToolRunner(input: SystemToolInput): ToolRunner;
@@ -14054,6 +14048,12 @@ export interface FrozenToolCatalog {
     unavailable(name: string): string | undefined;
     readonly limits: ToolCatalogLimits;
     readonly fingerprint: string;
+}
+
+tool/core/catalog.d.ts :: SurfaceToolLimits
+export interface SurfaceToolLimits {
+    readonly maxTextChars: number;
+    readonly maxPathChars: number;
 }
 
 tool/core/catalog.d.ts :: ToolCatalog

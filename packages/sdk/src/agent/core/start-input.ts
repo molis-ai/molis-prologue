@@ -83,14 +83,14 @@ export interface AgentStartInput {
    */
   readonly askUserReferenceKinds?: readonly Readonly<{ kind: string; title: string }>[];
   /**
-   * 挂上资料源和资产。**不给 `sources` / `artifacts` 就是这台 Runtime 上登记的全部**（资料源只算现在搜得了的：
-   * 有就绪索引、没撤销）；给了只能是其中的几个
-   * （点了没登记的是 `AGENT_START_WIDENS_ACCESS`）。一样都不要就给空数组：`{ sources: [], artifacts: [] }`。
-   * 子任务不按这条：它照父亲这一跑冻住的那份挂。
+   * 挂上资料源和资产。**挂了才看得见**——不给就一样都不挂。给名单只能是这台 Runtime 上登记过的
+   * （点了没登记的是 `AGENT_START_WIDENS_ACCESS`）；给 `"all"` 就是开跑那一刻登记的全部（资料源只算搜得了的：
+   * 有就绪索引、没撤销）。一台 Runtime 托管几个空间的 App 不该用 `"all"`：它会挂上别的空间的东西。
+   * 子任务照父亲这一跑冻住的那份名单挂。
    */
   readonly mount?: {
-    readonly sources?: readonly string[];
-    readonly artifacts?: readonly string[];
+    readonly sources?: readonly string[] | "all";
+    readonly artifacts?: readonly string[] | "all";
     /**
      * 本 Runtime 已发布的文本资源。**精确引用，不是路径。**
      *
@@ -514,8 +514,8 @@ export function freezeStart(input: {
     readonly guardrailNames?: readonly string[];
     readonly sources?: readonly string[];
     /**
-     * 不给 `mount.sources` 时挂哪几个：登记了、而且现在搜得了的（有就绪索引、没撤销）。不给就是 `sources` 那一份。
-     * 还没建好索引的不默认挂上——挂上了搜它会让整次开跑失败。
+     * `mount.sources: "all"` 挂哪几个：登记了、而且现在搜得了的（有就绪索引、没撤销）。不给就是 `sources` 那一份。
+     * 还没建好索引的不算进「全部」——挂上了搜它会让整次开跑失败。
      */
     readonly searchableSources?: readonly string[];
     readonly artifacts?: readonly string[];
@@ -546,8 +546,14 @@ export function freezeStart(input: {
   readonly collaboration?: { readonly board: string; readonly node: string };
 }): FrozenStart {
   const { start } = input;
-  // 装配根在没给时已经铸了一个；直接调用这里的也得给。
-  const idempotencyKey = agentStartKey(start.idempotencyKey as string);
+  // 装配根在没给时已经铸了一个；直接调用这里的得自己给。
+  if (start.idempotencyKey === undefined) {
+    throw createPrologueError(
+      "AGENT_START_INVALID",
+      "freezeStart needs an idempotency key; startAgentRun assigns one when the App leaves it out.",
+    );
+  }
+  const idempotencyKey = agentStartKey(start.idempotencyKey);
 
   const network = intersectNetwork(start.network, input.networkCeiling);
 
@@ -634,10 +640,12 @@ export function freezeStart(input: {
     : input.referenceQuestions !== true
       ? (() => { throw createPrologueError("AGENT_START_INVALID", 'askUserReferenceKinds needs this Runtime to ask "reference" questions (config.tool.askUserQuestionTypes).'); })()
       : freezeReferenceKinds(start.askUserReferenceKinds, (detail) => createPrologueError("AGENT_START_INVALID", `askUserReferenceKinds ${detail}`));
-  // 不给就是这台 Runtime 上登记的全部；给了只能是其中的几个。
+  // 不给就一样都不挂；给名单只能是登记过的；`"all"` 是开跑那一刻登记的全部。
+  const mounted = (wanted: readonly string[] | "all" | undefined, ceiling: readonly string[], all: readonly string[], what: string): readonly string[] =>
+    wanted === "all" ? Object.freeze([...all]) : narrowNames(wanted, ceiling, what) ?? [];
   const mount = Object.freeze({
-    sources: narrowNames(start.mount?.sources, available.sources ?? [], "sources") ?? Object.freeze([...(available.searchableSources ?? available.sources ?? [])]),
-    artifacts: narrowNames(start.mount?.artifacts, available.artifacts ?? [], "artifacts") ?? Object.freeze([...(available.artifacts ?? [])]),
+    sources: mounted(start.mount?.sources, available.sources ?? [], available.searchableSources ?? available.sources ?? [], "sources"),
+    artifacts: mounted(start.mount?.artifacts, available.artifacts ?? [], available.artifacts ?? [], "artifacts"),
     ...(textResources === undefined ? {} : { textResources }),
   });
 
@@ -680,7 +688,15 @@ export function freezeStart(input: {
       : { subagentWorkspaces: input.subagentWorkspaces }),
     ...(input.collaboration === undefined ? {} : { collaboration: input.collaboration }),
   };
-  return Object.freeze({ ...frozen, fingerprint: fingerprintJson(frozen) });
+  /*
+   * 指纹里点了 `"all"` 的那一项记 `"all"` 本身，不记展开的名单：同一个键重发时，之后多登记了资料源或资产
+   * 不该让它变成「同键不同内容」的冲突（重发按账上那份名单走）。没点 `"all"` 时形状与原来逐字相同。
+   */
+  const fingerprinted = start.mount?.sources !== "all" && start.mount?.artifacts !== "all" ? frozen : {
+    ...frozen,
+    mount: { ...mount, ...(start.mount?.sources === "all" ? { sources: "all" } : {}), ...(start.mount?.artifacts === "all" ? { artifacts: "all" } : {}) },
+  };
+  return Object.freeze({ ...frozen, fingerprint: fingerprintJson(fingerprinted) });
 }
 
 /**

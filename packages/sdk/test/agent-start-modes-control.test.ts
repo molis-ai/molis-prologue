@@ -191,6 +191,10 @@ describe("开始时指定", () => {
     expect(odd).toMatch(/^h-[0-9a-f]{32}$/);
     expect(frozen({ idempotencyKey: "任务 / 第一次" }).idempotencyKey).toBe(odd);
     expect(frozen({ idempotencyKey: "任务 / 第二次" }).idempotencyKey).not.toBe(odd);
+    // 直接调 freezeStart 不给键：说清是谁该给。
+    const missing = failure(() => frozen({}));
+    expect(missing.code).toBe("AGENT_START_INVALID");
+    expect(missing.safeMessage).toContain("freezeStart needs an idempotency key");
   });
 
   it("同键同内容指纹相同，同键不同内容指纹不同", () => {

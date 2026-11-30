@@ -88,6 +88,10 @@ describe("待办清单", () => {
     expect(trim).toEqual({ droppedItems: 1, shortenedItems: 1 });
     expect(todo.items.map((one) => one.text)).toEqual(["first", "b"]);
     expect(todo.replace([{ text: "ok" }])).toEqual({ droppedItems: 0, shortenedItems: 0 });
+    // 截在代理对中间时少截一个单元，不留半个字符。
+    const short = createTodoList({ emit: () => undefined, newId: () => "s1", limits: { maxItems: 5, maxChars: 2 } });
+    short.replace([{ text: "a😀b" }]);
+    expect(short.items[0]?.text).toBe("a");
     // 空话仍然不是一条。
     expect(failure(() => todo.replace([{ text: "  " }])).code).toBe("AGENT_CONTROL_INVALID");
   });

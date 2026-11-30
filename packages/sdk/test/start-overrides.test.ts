@@ -128,19 +128,36 @@ describe("开始时的精确覆盖", () => {
     expect(said).toContain("nope");
   });
 
-  it("不给 mount 就挂这台 Runtime 上登记的全部资料源（搜得了的）与资产；给空数组就一样都不挂（113-7 A-04）", async () => {
+  it("不给 mount 一样都不挂；`\"all\"` 挂开跑那一刻登记的全部（资料源只算有就绪索引、没撤销的）；两项各管各的（113-7 A-04）", async () => {
     const ctx = await ready();
     const notes = ctx.runtime.sources.register({ id: "notes", kind: "web-page", label: "Notes" });
     ctx.runtime.sources.build({ ref: notes.ref, chunks: [{ id: "c1", text: "hi there", origin: "notes#1" }] });
-    // 还没建索引的不默认挂：挂上了搜它会让整次开跑失败。
+    // 还没建索引的、撤销了的不算进「全部」：挂上了搜它会让整次开跑失败。
     ctx.runtime.sources.register({ id: "pending", kind: "web-page", label: "Pending" });
+    const gone = ctx.runtime.sources.register({ id: "gone", kind: "web-page", label: "Gone" });
+    ctx.runtime.sources.build({ ref: gone.ref, chunks: [{ id: "g1", text: "old", origin: "gone#1" }] });
+    ctx.runtime.sources.revoke(gone.ref);
     const artifact = await ctx.runtime.artifacts.create({ type: "note", title: "Shelf" });
-    await start(ctx, { idempotencyKey: "all", mode: "plan" });
+    await start(ctx, { idempotencyKey: "omitted", mode: "plan" });
+    expect((await ctx.runtime.findAgentStart("omitted"))?.mount).toEqual({ sources: [], artifacts: [] });
+    await start(ctx, { idempotencyKey: "all", mode: "plan", mount: { sources: "all", artifacts: "all" } });
     expect((await ctx.runtime.findAgentStart("all"))?.mount).toEqual({ sources: ["notes"], artifacts: [artifact.ref.id] });
-    await start(ctx, { idempotencyKey: "none", mode: "plan", mount: { sources: [], artifacts: [] } });
-    expect((await ctx.runtime.findAgentStart("none"))?.mount).toEqual({ sources: [], artifacts: [] });
-    await start(ctx, { idempotencyKey: "some", mode: "plan", mount: { artifacts: [] } });
+    await start(ctx, { idempotencyKey: "some", mode: "plan", mount: { sources: "all", artifacts: [] } });
     expect((await ctx.runtime.findAgentStart("some"))?.mount).toEqual({ sources: ["notes"], artifacts: [] });
+  });
+
+  it("同一个键重发 `\"all\"`：之后多登记了资料源和资产也是重放、不冲突，挂的仍是第一次那份（113-7 R4-01 M3）", async () => {
+    const ctx = await ready();
+    const notes = ctx.runtime.sources.register({ id: "notes", kind: "web-page", label: "Notes" });
+    ctx.runtime.sources.build({ ref: notes.ref, chunks: [{ id: "c1", text: "hi there", origin: "notes#1" }] });
+    const first = await start(ctx, { idempotencyKey: "k-all", mode: "plan", mount: { sources: "all", artifacts: "all" } });
+    expect(first.control.frozen.mount).toEqual({ sources: ["notes"], artifacts: [] });
+    const later = ctx.runtime.sources.register({ id: "later", kind: "web-page", label: "Later" });
+    ctx.runtime.sources.build({ ref: later.ref, chunks: [{ id: "l1", text: "later", origin: "later#1" }] });
+    await ctx.runtime.artifacts.create({ type: "note", title: "Later" });
+    const again = await start(ctx, { idempotencyKey: "k-all", mode: "plan", mount: { sources: "all", artifacts: "all" } });
+    expect(again.control.frozen.mount).toEqual({ sources: ["notes"], artifacts: [] });
+    expect(again.control.frozen.fingerprint).toBe(first.control.frozen.fingerprint);
   });
 
   it("什么都不写就不额外收窄", async () => {
@@ -220,12 +237,14 @@ describe("幂等提交", () => {
     expect((await failure(() => start(ctx, { idempotencyKey: "", mode: "plan" }))).code).toBe("AGENT_START_INVALID");
   });
 
-  it("不给键由装配根现铸一个：两次各是一跑，不冲突", async () => {
+  it("不给键就不进幂等账（113-7 R4-01 M2）：两次各是一跑、不冲突，findAgentStart 什么都找不到", async () => {
     const ctx = await ready();
     const one = await start(ctx, { mode: "plan" });
     const two = await start(ctx, { mode: "build", sandbox: "read-only" });
     expect(one.control.frozen.idempotencyKey).not.toBe(two.control.frozen.idempotencyKey);
-    expect(await ctx.runtime.findAgentStart(one.control.frozen.idempotencyKey)).toBeDefined();
+    expect(one.control.frozen.idempotencyKey).toMatch(/^auto-/);
+    expect(await ctx.runtime.findAgentStart(one.control.frozen.idempotencyKey)).toBeUndefined();
+    expect(await ctx.runtime.findAgentStart(two.control.frozen.idempotencyKey)).toBeUndefined();
   });
 });
 

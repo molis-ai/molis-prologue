@@ -14,6 +14,7 @@ import {
   type UiAction,
 } from "../../ui-control/core/index.js";
 import type { ToolCall, ToolContext } from "./system-tools-context.js";
+import { DEFAULT_SURFACE_TOOL_LIMITS, type SurfaceToolLimits } from "../../tool/core/index.js";
 
 /** 模型给的那个观察种类。**闭集**——认不出来就失败，不挑一个替它。 */
 function observationKind(raw: unknown): ObservationKind {
@@ -26,16 +27,6 @@ function observationKind(raw: unknown): ObservationKind {
   );
 }
 
-/**
- * 界面动作参数的界：一次打字最多多少字（长文不该从工具参数里走）、上传 / 下载那条路径最长多少字
- * （进摘要和规则的东西不该是一整篇）。装配根按 `config.tool.surface` 发下来。
- */
-export interface SurfaceToolLimits {
-  readonly maxTextChars: number;
-  readonly maxPathChars: number;
-}
-
-export const DEFAULT_SURFACE_TOOL_LIMITS: SurfaceToolLimits = Object.freeze({ maxTextChars: 8192, maxPathChars: 1024 });
 
 /** 应用身份最多这么长——和策略那一侧 scope 的上限同一个数。 */
 const MAX_SURFACE_APP_CHARS = 200;

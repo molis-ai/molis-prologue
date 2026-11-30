@@ -137,22 +137,25 @@ describe("网页只读抓取", () => {
     expect(await fetch("https://example.com/page")).toContain("hello");
   });
 
-  it("收 http://，明文放不放交 Host 出网闸（113-7 A-10）：公网明文、回环、私网、云元数据都被 Host 拒；显式开了回环才抓得到", async () => {
-    const { fetch } = await ready();
-    for (const url of ["http://example.com/page", "http://127.0.0.1:8080/page", "http://localhost/page", "http://10.0.0.5/page", "http://192.168.1.2/page", "http://169.254.169.254/latest/meta-data", "https://169.254.169.254/latest/meta-data"]) {
-      let failure: PrologueError | undefined;
-      await fetch(url).catch((caught) => {
-        failure = caught as PrologueError;
-      });
-      expect(failure?.code, url).toBe("NETWORK_TARGET_DENIED");
+  it("http 与 https 过同一道网页地址闸（113-7 A-10 / R4-01 M1）：公网明文、回环、私网、云元数据都拒——App 为本机模型开了回环也一样", async () => {
+    for (const network of [{ model: true, web: true }, { model: true, web: true, loopback: true }]) {
+      const { fetch } = await ready(network);
+      for (const url of [
+        "http://example.com/page", "http://127.0.0.1:8080/page", "https://127.0.0.1:8080/page", "http://localhost/page", "https://localhost/page",
+        "http://10.0.0.5/page", "https://10.0.0.5/page", "http://192.168.1.2/page", "http://169.254.169.254/latest/meta-data", "https://169.254.169.254/latest/meta-data",
+      ]) {
+        let failure: PrologueError | undefined;
+        await fetch(url).catch((caught) => {
+          failure = caught as PrologueError;
+        });
+        expect(failure?.code, `${url} ${JSON.stringify(network)}`).toBe("NETWORK_TARGET_DENIED");
+      }
     }
     // 不是网址的照旧在工具这一层拒。
+    const { fetch } = await ready();
     let bad: PrologueError | undefined;
     await fetch("ftp://example.com/x").catch((caught) => { bad = caught as PrologueError; });
     expect(bad?.code).toBe("TOOL_ARGUMENTS_INVALID");
-    // App 显式开了回环（本机服务），明文回环才放。
-    const loopback = await ready({ model: true, web: true, loopback: true });
-    expect(await loopback.fetch("http://127.0.0.1:8080/page")).toContain("hello");
   });
 
   it("出网放行没开 `web` 就发不出去——**它不蹭模型那条通道**", async () => {

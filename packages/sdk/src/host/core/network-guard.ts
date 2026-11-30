@@ -48,6 +48,16 @@ export function isChannelAllowed(allowance: NetworkAllowance, channel: NetworkCh
   return allowance[channel] === true;
 }
 
+/**
+ * 这一条通道的地址闸按哪份放行算。**网页通道不吃回环开关**：App 为本机模型 / MCP 服务开的 `loopback` 是整台
+ * Runtime 的，网页抓取（`fetch-page`、网页摄入、网页搜索）是模型能点名任意网址的那条路——吃了这个开关，一页被
+ * 注入的网页就能让模型去 GET 本机服务。网页通道上回环、私网、链路本地、云元数据一律拒，http 与 https 同一道闸；
+ * 唯一例外是 App 点了名的局域网主机（`allowedPrivateHosts`）。
+ */
+export function channelAllowance(allowance: NetworkAllowance, channel: string): NetworkAllowance {
+  return channel === "web" ? { ...allowance, loopback: false } : allowance;
+}
+
 /** 去掉 URL 给 IPv6 加的那对方括号，统一小写。 */
 function bareHost(host: string): string {
   const lower = host.toLowerCase();

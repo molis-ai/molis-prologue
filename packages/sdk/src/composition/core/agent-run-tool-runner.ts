@@ -12,7 +12,7 @@ import { withParamDefaults, type ModelEvent } from "../../model/core/index.js";
 import { modelDefaultsFor } from "./config.js";
 import { type ClockReading, type ExactRef, createPrologueError, mintRef } from "../../kernel/core/index.js";
 import { slotImpl } from "../../runtime/core/index.js";
-import { prepareHandoff } from "../../agent/core/index.js";
+import { HISTORY_FILTER_KINDS, prepareHandoff } from "../../agent/core/index.js";
 import { sessionControlSurface, skillInvoker } from "./surfaces.js";
 import { skillToolsPorts } from "../../agent/core/index.js";
 import { createSystemToolRunner } from "../../agent/core/index.js";
@@ -413,8 +413,17 @@ export function wireToolRunner(
             "A handoff target must name a character by its id.",
           );
         }
-        // 交给现在这个角色：什么都不变，不发 `handed-off`（账上不出现一次没发生的换人）。
-        if (to.id === runCells.character.ref.id) return { to: to.id, dropped: [], unchanged: true };
+        /*
+         * 交给现在这个角色：什么都不变，不发 `handed-off`（账上不出现一次没发生的换人）。`drop` 照样核闭集
+         * （写错的类名和真接管一样报错），但不丢任何东西：没有换人，就没有「给新角色看的那份历史」。
+         */
+        if (to.id === runCells.character.ref.id) {
+          const unknown = drop.filter((kind) => !(HISTORY_FILTER_KINDS as readonly string[]).includes(kind));
+          if (unknown.length > 0) {
+            throw createPrologueError("HANDOFF_FILTER_INVALID", `A handoff cannot drop ${unknown.map((one) => `"${one}"`).join(", ")}; history filters come from a closed set.`);
+          }
+          return { to: to.id, dropped: [], unchanged: true };
+        }
         const receipt = prepareHandoff({
           from: runCells.character.ref,
           to,

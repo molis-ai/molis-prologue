@@ -12,6 +12,7 @@ import type { HostSandboxPosture } from "../../host/core/index.js";
 import { MemoryStorage } from "./memory-storage.js";
 import { authorizeMemoryDispatch, cancelled, expireMemoryDispatches, type CallRecord, type UseToken } from "../core/memory-network.js";
 import {
+  channelAllowance,
   checkNetworkTarget,
   DENY_ALL,
   HOST_PROTOCOL_MAJOR,
@@ -453,7 +454,7 @@ export function createMemoryHost(
           `Egress on the "${input.channel}" channel was never allowed for this Runtime.`,
         );
       }
-      checkNetworkTarget(input.endpoint, allowance);
+      checkNetworkTarget(input.endpoint, channelAllowance(allowance, input.channel));
       probe.authScheme = input.authScheme;
       if (input.extraHeaders !== undefined) {
         probe.extraHeaders = input.extraHeaders;

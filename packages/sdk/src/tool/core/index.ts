@@ -1,6 +1,7 @@
 export { intoWaves } from "./invoke.js";
 export {
   createToolCatalog,
+  DEFAULT_SURFACE_TOOL_LIMITS,
   DEFAULT_TOOL_LIMITS,
   overlayFrozenToolCatalog,
   scopeFrozenToolCatalog,
@@ -10,6 +11,7 @@ export {
   type ToolCatalog,
   type ToolCatalogLimits,
   type ToolRegistration,
+  type SurfaceToolLimits,
 } from "./catalog.js";
 export { askUserParametersForKinds } from "./system-ask-user.js";
 export {

@@ -180,7 +180,7 @@ export async function ingest(input: {
  * 就再摄一次——而那是人的决定。
  *
  * 出网走的是**同一条 `web` 通道**（`fetch` 这个 Port 背后就是那道
- * 闸）：地址闸、只认 https、重定向换来源要拒，那几条判据只有一份。
+ * 闸）：网页地址闸（不吃回环开关、明文只给点了名的局域网主机）、重定向逐跳复核，那几条判据只有一份。
  */
 export async function ingestWebPage(input: {
   readonly registry: SourceRegistry;

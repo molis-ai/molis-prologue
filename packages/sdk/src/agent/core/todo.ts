@@ -48,6 +48,12 @@ export interface TodoTrim {
   readonly shortenedItems: number;
 }
 
+/** 截到至多 `max` 个 UTF-16 单元，不把一个代理对劈成两半（劈开的那半个字符在界面上是乱码）。 */
+function cutAt(text: string, max: number): string {
+  const code = text.charCodeAt(max - 1);
+  return text.slice(0, code >= 0xd800 && code <= 0xdbff ? max - 1 : max);
+}
+
 /** 四种状态。之间都能来回改：清单没有权威，重开一条只是模型改了主意。 */
 const TODO_STATES: readonly TodoState[] = ["pending", "in-progress", "done", "abandoned"];
 
@@ -119,7 +125,7 @@ export function createTodoList(input: {
       const trimmed = kept.map((entry) => {
         if (entry.text.length <= limits.maxChars) return entry;
         shortenedItems += 1;
-        return { ...entry, text: entry.text.slice(0, limits.maxChars) };
+        return { ...entry, text: cutAt(entry.text, limits.maxChars) };
       });
       const given = new Set<string>();
       for (const entry of trimmed) {

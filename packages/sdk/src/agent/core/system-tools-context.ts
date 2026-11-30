@@ -31,7 +31,7 @@ import type {
 } from "../../orchestration/core/index.js";
 import type { IgnoreRules } from "../../context/core/index.js";
 import type { ModeLimits } from "./modes.js";
-import type { SurfaceToolLimits } from "./system-tools-surface.js";
+import type { SurfaceToolLimits } from "../../tool/core/index.js";
 import type { TodoList } from "./todo.js";
 import type { InputPointer } from "../../model/core/index.js";
 import { parseCharacterRef } from "../../character/core/index.js";

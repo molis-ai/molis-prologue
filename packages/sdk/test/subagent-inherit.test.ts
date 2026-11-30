@@ -130,7 +130,7 @@ describe("子代理默认承接父亲授权的全部", () => {
 });
 
 describe("挂载：孩子照父亲这一跑冻住的那份，不是「登记的全部」（113-7 A-04）", () => {
-  it("父亲不给 mount 就挂开跑那一刻登记的全部；之后才登记的资料源，孩子不点名也拿不到", { timeout: 30_000 }, async () => {
+  it("父亲点 `\"all\"` 挂开跑那一刻登记的全部；之后才登记的资料源，孩子不点名也拿不到", { timeout: 30_000 }, async () => {
     const { runtime, root, start } = await setup([dispatch({ instruction: "look", idempotencyKey: "kid" }), says("child done"), says("parent done")]);
     try {
       const early = runtime.sources.register({ id: "early", kind: "web-page", label: "Early" });
@@ -147,7 +147,7 @@ describe("挂载：孩子照父亲这一跑冻住的那份，不是「登记的�
       } });
       const childMounts: unknown[] = [];
       const { run, control } = await runtime.startAgentRun({ session, rootRef: root.ref, collaboration, start,
-        agent: { idempotencyKey: "parent", mode: "build", toolNames: ["read", "dispatch-subagent"] },
+        agent: { idempotencyKey: "parent", mode: "build", toolNames: ["read", "dispatch-subagent"], mount: { sources: "all", artifacts: "all" } },
         subagents: { onStarted: ({ control: child }) => { childMounts.push(child.frozen.mount); } } });
       expect(control.frozen.mount).toEqual({ sources: ["early"], artifacts: [] });
       expect((await terminal(run)).type).toBe("completed");

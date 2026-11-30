@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createRuntime, type PrologueError } from "../src/index.js";
-import { assertResolvedAddressesArePublic, checkNetworkTarget, checkRedirectTarget } from "../src/host/core/index.js";
+import { assertResolvedAddressesArePublic, channelAllowance, checkNetworkTarget, checkRedirectTarget } from "../src/host/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { createNodeHost } from "../src/node.js";
 import { mkdtempSync } from "node:fs";
@@ -211,6 +211,22 @@ describe("出网：每一跳复核", () => {
   it("同来源的重定向可以跟", () => {
     const next = checkRedirectTarget("/v2", from, from.origin, MODEL);
     expect(next.url).toBe("https://api.example.com/v2");
+  });
+
+  it("网页通道不吃回环开关：地址闸、重定向与解析出来的地址都按关着算；别的通道照旧（113-7 R4-01 M1）", () => {
+    const withLoopback = { model: true, web: true, loopback: true };
+    expect(channelAllowance(withLoopback, "model")).toEqual(withLoopback);
+    const web = channelAllowance(withLoopback, "web");
+    expect(web.loopback).toBe(false);
+    expect(() => checkNetworkTarget("http://127.0.0.1:8080/", withLoopback)).not.toThrow();
+    for (const url of ["http://127.0.0.1:8080/", "https://127.0.0.1/", "https://localhost/", "https://[::1]/"]) {
+      expect(() => checkNetworkTarget(url, web), url).toThrowError();
+    }
+    const page = checkNetworkTarget("https://example.com/", web);
+    expect(() => checkRedirectTarget("https://127.0.0.1/", page, page.origin, web)).toThrowError();
+    expect(() => assertResolvedAddressesArePublic("rebind.test", ["127.0.0.1"], web)).toThrowError();
+    // App 点了名的局域网主机仍是网页通道唯一能走明文、能到私网的路。
+    expect(() => checkNetworkTarget("http://nas.lan/", web, ["nas.lan"])).not.toThrow();
   });
 
   it("重定向到私网失败——不能只看用户填的主机名", () => {

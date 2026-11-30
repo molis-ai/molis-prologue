@@ -5,9 +5,7 @@ import {
   DEFAULT_REPEAT_NOTICE_LIMITS,
   type RepeatNoticeLimits,
   DEFAULT_DIAGNOSTIC_COMMANDS,
-  DEFAULT_SURFACE_TOOL_LIMITS,
   DEFAULT_TODO_LIMITS,
-  type SurfaceToolLimits,
   type TodoLimits,
 } from "../../agent/core/index.js";
 import { DEFAULT_MICRO_COMPACTION, MAX_INSTRUCTION_CHARS, type MicroCompactionLimits } from "../../context/core/index.js";
@@ -34,7 +32,7 @@ import {
 import { DEFAULT_SOURCE_LIMITS, type SourceLimits } from "../../source/core/index.js";
 import { DEFAULT_MAX_SKILL_BODY_CHARS } from "../../skill/core/index.js";
 import { DEFAULT_BRANCH_SUMMARY_CHARS, DEFAULT_ENTRY_LIMITS, DEFAULT_INPUT_QUEUE_LIMITS, DEFAULT_OBJECTIVE_LIMITS } from "../../session/core/index.js";
-import { DEFAULT_TOOL_LIMITS } from "../../tool/core/index.js";
+import { DEFAULT_SURFACE_TOOL_LIMITS, DEFAULT_TOOL_LIMITS, type SurfaceToolLimits } from "../../tool/core/index.js";
 import type { ModelParamDefaults, ModelProtocol, ReasoningEffort, SelectAdapter } from "../../model/core/index.js";
 import { createPrologueError } from "../../kernel/core/index.js";
 import { freezeReferenceKinds, isPendingQuestionType, PENDING_QUESTION_TYPES, type PendingQuestionType } from "../../effect-policy/core/index.js";

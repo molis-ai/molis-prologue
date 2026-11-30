@@ -239,7 +239,8 @@ export function assembleToolDeps(
     now: () => scope.runtime.readClock(),
     /*
      * 抓一页公开网页。**走的是同一条出网路径**，只是通道标成 `web`
-     * ——地址闸、只认 https、重定向换来源要拒，这几条判据在出网那一侧
+     * ——网页地址闸（回环、私网、链路本地、云元数据一律拒，不吃回环开关；
+     * 明文只给 App 点了名的局域网主机）、重定向逐跳复核，这几条判据在出网那一侧
      * 只有一份，不在这儿再写一遍。
      *
      * 出网放行没开 `web` 的话，`prepareModelNetwork` 自己就拒了。

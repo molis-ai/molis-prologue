@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createNodeHost } from "../src/node.js";
-import { createServer, type Server } from "node:http";
+import { createServer, request as httpRequest, type Server } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   createRuntime,
@@ -306,6 +306,27 @@ describe("Host 网络合同增量：方法、元数据、取消、UTF-8", () => 
     const port = (server.address() as { port: number }).port;
     return { server, port, hits };
   }
+  /**
+   * App 点了名的局域网主机 `lan.test`：名字钉到一个局域网地址（只交给代理去连），一台本机正向代理把明文请求
+   * 落到本机目标服务上。网页通道上这是唯一能走明文、能到私网的路（113-7 R4-01 M1）。
+   */
+  async function lanHost(network: Record<string, unknown> = {}) {
+    const proxy = createServer((request, response) => {
+      const target = new URL(request.url ?? "");
+      const upstream = httpRequest({ host: "127.0.0.1", port: Number(target.port), method: request.method, path: `${target.pathname}${target.search}`, headers: request.headers },
+        (res) => { response.writeHead(res.statusCode ?? 502, res.headers); res.pipe(response); });
+      upstream.on("error", () => { response.writeHead(502); response.end(); });
+      request.pipe(upstream);
+    });
+    await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", () => resolve()));
+    const proxyPort = (proxy.address() as { port: number }).port;
+    const host = nodeHost({
+      resolveHost: async (hostname: string) => (hostname === "lan.test" ? ["10.9.8.7"] : hostname === "rebind.test" ? ["127.0.0.1"] : [hostname]),
+      network: { allowedPrivateHosts: ["lan.test"], proxy: { url: `http://127.0.0.1:${proxyPort}`, noProxy: ["127.0.0.1"] }, ...network },
+    });
+    return { host, close: () => { proxy.closeAllConnections(); proxy.close(); } };
+  }
+
 
   it("DELETE 只允许 mcp 通道，model/web 派出前拒绝且零外发", async () => {
     const { server, port, hits } = await loopbackServer((_request, response) => {
@@ -553,17 +574,19 @@ describe("Host 网络合同增量：方法、元数据、取消、UTF-8", () => 
       });
       response.end("ok");
     });
+    const lan = await lanHost();
     try {
-      const host = nodeHost();
+      const host = lan.host;
       await createRuntime({
         app: APP,
         host,
         require: ["network"],
         network: { web: true, mcp: true, loopback: true },
       });
+      // 网页通道不吃回环开关：走 App 点了名的局域网主机（113-7 R4-01 M1）。
       const omitted = await host.prepareModelNetwork({
         channel: "web",
-        endpoint: `http://127.0.0.1:${port}/`,
+        endpoint: `http://lan.test:${port}/`,
         body: new Uint8Array(0),
         timeoutMs: 2000,
         authScheme: "none",
@@ -573,7 +596,7 @@ describe("Host 网络合同增量：方法、元数据、取消、UTF-8", () => 
 
       const web = await host.prepareModelNetwork({
         channel: "web",
-        endpoint: `http://127.0.0.1:${port}/`,
+        endpoint: `http://lan.test:${port}/`,
         body: new Uint8Array(0),
         timeoutMs: 2000,
         authScheme: "none",
@@ -588,7 +611,57 @@ describe("Host 网络合同增量：方法、元数据、取消、UTF-8", () => 
       });
       expect(info?.mcpSessionId).toBeUndefined();
     } finally {
+      lan.close();
       server.close();
+    }
+  });
+
+  it("网页通道不吃回环开关（113-7 R4-01 M1）：http 与 https 到回环、私网、链路本地 / 云元数据、解析到回环的名字都被拒，零请求；App 点了名的局域网主机照通", async () => {
+    const { server, port, hits } = await loopbackServer((_request, response) => { response.writeHead(200, { "content-type": "text/plain" }); response.end("reached"); });
+    const lan = await lanHost();
+    try {
+      const host = lan.host;
+      // 模型在本机：App 为它开了回环。这个开关不该让网页通道到回环。
+      await createRuntime({ app: APP, host, require: ["network"], network: { model: true, web: true, loopback: true } });
+      for (const endpoint of [
+        `http://127.0.0.1:${port}/`, `https://127.0.0.1:${port}/`, `http://localhost:${port}/`, `https://localhost:${port}/`,
+        "http://10.0.0.5/", "https://10.0.0.5/", "https://192.168.1.2/", "http://169.254.169.254/latest/meta-data", "https://169.254.169.254/latest/meta-data",
+        `https://rebind.test:${port}/`,
+      ]) {
+        const refused = await failure(() => host.prepareModelNetwork({ channel: "web", endpoint, body: new Uint8Array(0), timeoutMs: 2000, authScheme: "none" }));
+        expect(refused.code, endpoint).toBe("NETWORK_TARGET_DENIED");
+      }
+      expect(hits).toHaveLength(0);
+      // App 点了名的局域网主机：网页通道照通（明文也行）。
+      const named = await host.prepareModelNetwork({ channel: "web", method: "GET", endpoint: `http://lan.test:${port}/`, body: new Uint8Array(0), timeoutMs: 2000, authScheme: "none" });
+      const frames: string[] = [];
+      expect(await host.executeModelNetwork({ handle: named, onFrame: (frame) => frames.push(frame) })).toBe("completed");
+      expect(frames.join("")).toContain("reached");
+      expect(hits).toHaveLength(1);
+    } finally {
+      lan.close();
+      server.close();
+    }
+  });
+
+  it("网页通道上一跳重定向到回环被拒，回环那台一次请求都没收到（113-7 R4-01 M1）", async () => {
+    const inner = await loopbackServer((_request, response) => { response.writeHead(200); response.end("secret"); });
+    const outer = await loopbackServer((_request, response) => { response.writeHead(302, { location: `http://127.0.0.1:${inner.port}/` }); response.end(); });
+    const lan = await lanHost();
+    try {
+      const host = lan.host;
+      await createRuntime({ app: APP, host, require: ["network"], network: { model: true, web: true, loopback: true } });
+      const handle = await host.prepareModelNetwork({ channel: "web", method: "GET", endpoint: `http://lan.test:${outer.port}/`, body: new Uint8Array(0), timeoutMs: 2000, authScheme: "none" });
+      const frames: string[] = [];
+      const ran = await host.executeModelNetwork({ handle, onFrame: (frame) => frames.push(frame) }).then((state) => state, (error: PrologueError) => error.code);
+      expect(ran).not.toBe("completed");
+      expect(frames.join("")).not.toContain("secret");
+      expect(outer.hits).toHaveLength(1);
+      expect(inner.hits).toHaveLength(0);
+    } finally {
+      lan.close();
+      inner.server.close();
+      outer.server.close();
     }
   });
 

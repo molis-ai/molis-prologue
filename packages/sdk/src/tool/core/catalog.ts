@@ -77,6 +77,17 @@ export const DEFAULT_TOOL_LIMITS: ToolCatalogLimits = {
 };
 
 /**
+ * 界面动作参数的界（`config.tool.surface`）：一次打字最多多少字（长文不该从工具参数里走）、上传 / 下载那条路径
+ * 最长多少字（进摘要和规则的东西不该是一整篇）。内置执行器在 `agent` 的 `system-tools-surface.ts`。
+ */
+export interface SurfaceToolLimits {
+  readonly maxTextChars: number;
+  readonly maxPathChars: number;
+}
+
+export const DEFAULT_SURFACE_TOOL_LIMITS: SurfaceToolLimits = Object.freeze({ maxTextChars: 8192, maxPathChars: 1024 });
+
+/**
  * 一条登记现在**能不能调**。两态，没有第三档。
  *
  * - `active`：能。

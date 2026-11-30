@@ -17,6 +17,7 @@ import {
 import {
   assertResolvedAddressesArePublic,
   CHANNELS_NEEDING_CREDENTIAL,
+  channelAllowance,
   checkNetworkTarget,
   checkRedirectTarget,
   DENY_ALL,
@@ -425,7 +426,7 @@ export class NodeNetwork {
       );
     }
     // 地址闸在准备阶段就过一次：不放行的目标出网次数为零。
-    const targetAllowance = download ? { ...this.allowance, loopback: localNoAuth && wanted.origin === download.origin } : this.allowance;
+    const targetAllowance = download ? { ...this.allowance, loopback: localNoAuth && wanted.origin === download.origin } : channelAllowance(this.allowance, input.channel);
     const target = checkNetworkTarget(input.endpoint, targetAllowance, this.privateHosts);
     /*
      * 名字过了闸还不够——**把它真的解析一遍，逐个地址核**。
@@ -586,7 +587,7 @@ export class NodeNetwork {
         let assertCurrent: () => void;
         let resolvedAddresses: readonly string[] | undefined;
         try {
-          resolvedAddresses = await assertTargetResolves(target.url, this.allowance, this.deps.resolveHost, this.privateHosts);
+          resolvedAddresses = await assertTargetResolves(target.url, channelAllowance(this.allowance, record.channel), this.deps.resolveHost, this.privateHosts);
           assertCurrent = await authorizeDispatch(this.options, record.channel, input.beforeDispatch, signal);
           assertCurrent();
         } catch (error) {
@@ -658,7 +659,7 @@ export class NodeNetwork {
           );
         }
         // 换来源就在这里失败，认证头不会送到新来源去；下一跳开头的 assertTargetResolves 会复核并钉死解析 IP。
-        target = checkRedirectTarget(location, target, record.credentialOrigin, this.allowance, this.privateHosts);
+        target = checkRedirectTarget(location, target, record.credentialOrigin, channelAllowance(this.allowance, record.channel), this.privateHosts);
       }
       // 最终响应头到手：连接表到此为止，后面归空闲表。
       connectTimer.clear();

@@ -90,7 +90,8 @@ describe("模型点了这一次没摆出来的工具（C-11 / HP-03）", () => {
 
   it("接管之后，点只有旧角色才有的工具被拒；接管给现在这个角色是空操作、不发 handed-off", async () => {
     const ctx = await boot([
-      calls({ id: "same", name: "hand-off", input: { character: "builder" } }),
+      calls({ id: "same", name: "hand-off", input: { character: "builder", drop: ["reasoning"] } }),
+      calls({ id: "bogus", name: "hand-off", input: { character: "builder", drop: ["everything"] } }),
       calls({ id: "h", name: "hand-off", input: { character: "reader" } }),
       calls({ id: "w", name: "write", input: { path: "a.ts", text: "changed" } }),
       answer,
@@ -98,6 +99,8 @@ describe("模型点了这一次没摆出来的工具（C-11 / HP-03）", () => {
     try {
       expect((await terminal(ctx.run)).type).toBe("completed");
       expect(resultOf(ctx.events, "same")?.text).toContain("already the current character");
+      // 接管给自己也照样核 drop 的闭集：写错的类名和真接管一样报错。
+      expect(resultOf(ctx.events, "bogus")).toMatchObject({ outcome: "failed", errorCode: "HANDOFF_FILTER_INVALID" });
       const handed = ctx.events.filter(e => e.type === "handed-off");
       expect(handed).toHaveLength(1);
       expect(handed[0]).toMatchObject({ from: "builder", to: "reader" });

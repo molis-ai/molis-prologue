@@ -271,7 +271,7 @@ export function freezeAgentRecipe(
     RuntimeScope,
     | "input" | "assembled" | "posture" | "guardrails" | "compactorImpl" | "workspace" | "tools"
     | "images" | "webSearch" | "speech" | "packs" | "skills" | "mcp" | "characters"
-    | "artifacts" | "sources" | "configWith" | "bindRunMemory" | "lineageOf" | "ledgerFailures" | "domainId"
+    | "artifacts" | "sources" | "configWith" | "bindRunMemory" | "lineageOf" | "ledgerFailures" | "random"
   >,
   launch: Pick<
     AgentLaunch,
@@ -349,8 +349,14 @@ export function freezeAgentRecipe(
    */
   const skillSnapshot = skills.snapshot();
   screenSkillNames(agent, rootRef, skillSnapshot, available, scope.ledgerFailures);
-  // 没给开始键就现铸一个：这一次没有「重发同一个请求」可言。
-  const startAgent = agent.idempotencyKey === undefined ? { ...agent, idempotencyKey: `run-${scope.domainId()}` } : agent;
+  /*
+   * 没给开始键：这一次没有「重发同一个请求」可言，**不进幂等账**（不提交、`findAgentStart` 找不到，见开跑那一笔）。
+   * 冻住的配方仍要一个只在这一跑里用的身份（任务图尝试、子任务展示键）：取 128 位随机数，不用会随进程重启
+   * 从头数的编号——那样会撞上之前几次启动留下的记录。
+   */
+  const startAgent = agent.idempotencyKey === undefined
+    ? { ...agent, idempotencyKey: `auto-${[0, 1, 2, 3].map(() => scope.random.nextBelow(0x7fffffff).toString(36)).join("-")}` }
+    : agent;
   const frozenWorkspaces =
     subagentOptions === undefined || rootRef === undefined
       ? undefined
