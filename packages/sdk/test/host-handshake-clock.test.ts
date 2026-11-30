@@ -15,15 +15,17 @@ async function failure(run: () => Promise<unknown>): Promise<PrologueError> {
 
 describe("握手：协议版本", () => {
   it("major 对不上就失败，且不再发任何 Host 命令", async () => {
-    // 上一代线协议（1.x）：结构不一样，不能当「先用着」。
-    const host = createMemoryHost({ protocol: { major: 1, minor: 0 } });
-    const error = await failure(() => createRuntime({ app: APP, host }));
-    expect(error.code).toBe("HOST_PROTOCOL_MISMATCH");
-    expect(host.commandCount()).toBe(0);
+    // 上一代线协议：结构不一样，不能当「先用着」。2.x 的壳会悄悄丢掉 `stdin` / `envWithoutUserinfo`。
+    for (const major of [1, 2]) {
+      const host = createMemoryHost({ protocol: { major, minor: 0 } });
+      const error = await failure(() => createRuntime({ app: APP, host }));
+      expect(error.code).toBe("HOST_PROTOCOL_MISMATCH");
+      expect(host.commandCount()).toBe(0);
+    }
   });
 
   it("minor 往前走仍然可用——那正是 minor 的用处", async () => {
-    const host = createMemoryHost({ protocol: { major: 2, minor: 7 } });
+    const host = createMemoryHost({ protocol: { major: 3, minor: 7 } });
     const runtime = await createRuntime({ app: APP, host });
     expect(runtime.state).toBe("ready");
   });
