@@ -277,6 +277,7 @@ DerivationKind
 describeAssignee
 DESKTOP_NO_APP_SCOPE
 DESTRUCTIVE_DATA_SOURCE_LABEL
+DetachedHookTrouble
 DirectoryReader
 discoverSkills
 DiscoveryIndex
@@ -398,6 +399,7 @@ HistoryFilterKind
 historyFromTurns
 historyToOpening
 HookBus
+HookBusOptions
 HookCommandPort
 HookContext
 HookContribution
@@ -5233,7 +5235,15 @@ export interface FunctionRunInput {
 }
 
 hooks/core/bus.d.ts :: createHookBus
-export declare function createHookBus(): HookBus;
+export declare function createHookBus(options?: HookBusOptions): HookBus;
+
+hooks/core/bus.d.ts :: DetachedHookTrouble
+export interface DetachedHookTrouble {
+    readonly id: string;
+    readonly event: HookEvent;
+    readonly outcome: "failed" | "timed-out" | "denied";
+    readonly code?: string;
+}
 
 hooks/core/bus.d.ts :: HookBus
 export interface HookBus {
@@ -5244,6 +5254,11 @@ export interface HookBus {
     close?(options?: {
         readonly waitMs?: number;
     }): Promise<void>;
+}
+
+hooks/core/bus.d.ts :: HookBusOptions
+export interface HookBusOptions {
+    readonly onDetachedTrouble?: (trouble: DetachedHookTrouble) => void;
 }
 
 hooks/core/bus.d.ts :: HookContext
@@ -9491,7 +9506,7 @@ export interface AuditExporter {
 }
 
 observability/core/audit.d.ts :: AuditKind
-export type AuditKind = "run-started" | "model-dispatched" | "prompt" | "text" | "tool-activity" | "model-activity" | "waiting" | "control" | "subagent" | "context" | "inbound-flagged" | "run-completed" | "run-failed" | "run-cancelled" | "run-tripped" | "ledger-write-failed" | "notify-failed" | "pending-store-failed" | "subagent-writeback-failed" | "collaboration-attempt-failed" | "continuation-failed" | "memory-promotion-failed" | "run-park-failed" | "run-park-delivery-failed" | "pack-restore-failed" | "exporter-failed" | "tool-names-ignored" | "permission-check-failed" | "permission-record-failed" | "permission-revoke-failed" | "unknown";
+export type AuditKind = "run-started" | "model-dispatched" | "prompt" | "text" | "tool-activity" | "model-activity" | "waiting" | "control" | "subagent" | "context" | "inbound-flagged" | "run-completed" | "run-failed" | "run-cancelled" | "run-tripped" | "ledger-write-failed" | "notify-failed" | "pending-store-failed" | "subagent-writeback-failed" | "collaboration-attempt-failed" | "continuation-failed" | "memory-promotion-failed" | "run-park-failed" | "run-park-delivery-failed" | "pack-restore-failed" | "hook-detached-failed" | "exporter-failed" | "tool-names-ignored" | "permission-check-failed" | "permission-record-failed" | "permission-revoke-failed" | "unknown";
 
 observability/core/audit.d.ts :: AuditSink
 export interface AuditSink {
@@ -10706,7 +10721,6 @@ export interface SubagentRegistry {
         readonly tools?: readonly string[];
         readonly root?: ExactRef<"authorized-root">;
         readonly envelope?: SubagentEnvelope;
-        readonly onParentUncertain?: () => void;
     }, make: () => Promise<{
         readonly session: ExactRef<"session">;
         readonly run: ExactRef<"run">;
@@ -10744,7 +10758,6 @@ export interface SubagentRegistry {
     }): Promise<WaitOutcome>;
     refreshCurrentProjection(): void;
     requiresReconciliation(sessionId: string): boolean;
-    notifyUncertainAncestors(sessionId: string): void;
 }
 
 orchestration/core/subagent.d.ts :: SubagentRequest
@@ -13091,6 +13104,7 @@ export interface Session extends SessionInputs {
     readonly ephemeral: boolean;
     startRun(input: StartRunInput, drive?: RunDriver, options?: {
         readonly carry?: readonly string[];
+        readonly onCarried?: (taken: readonly string[]) => void;
         readonly injections?: readonly string[];
         readonly allowQueuedOpening?: true;
         readonly assertBeforeAccept?: () => void;

@@ -856,3 +856,44 @@ describe("COLLAB-11 模型寄信：位置从这一跑的绑定派生，不是模
     }
   });
 });
+
+describe("COLLAB-12 收件会话不必先在本进程打开（OM-C16）", () => {
+  it("重启后没 open() 过、但盘上在的会话照样收得到模型寄的信", async () => {
+    const turns: Frames[] = [];
+    const host = createMemoryHost({ network: { model: true }, script: { turns }, files: { "src/a.ts": "a\n" } });
+    const boot = () => createRuntime({ app: APP, host, network: { model: true }, preset: "local-agent", posture: { sandbox: "workspace-write" },
+      rules: [{ source: "user", effect: "allow", match: { what: "tool" as const } }] });
+    const first = await boot();
+    const session = await first.sessions.create();
+    const other = await first.sessions.create();
+    const board = await first.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+      { id: "root", title: "root", ...NODE, assignee: session.ref },
+      { id: "kid", title: "kid", ...NODE, parent: "root", assignee: other.ref },
+    ] });
+    await first.shutdown();
+    const runtime = await boot();
+    try {
+      const reopened = await runtime.sessions.open(session.ref);
+      if (reopened === undefined) throw new Error("the session should reopen");
+      turns.push(
+        call("s1", "session-send", { to: other.ref.id, kind: "request", body: "please look", idempotencyKey: "after-restart" }),
+        say("done"),
+      );
+      const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+      const { run } = await runtime.startAgentRun({
+        session: reopened,
+        start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "primary", credentialRef: cred.ref,
+          messages: [{ role: "user", text: "tell the other step" }] },
+        agent: { idempotencyKey: "send-after-restart", mode: "build" },
+        collaboration: { board: board.ref.id, node: "root" },
+      });
+      const results: string[] = [];
+      const events = await finished(run, (event) => { if (event.type === "tool-result") results.push(event.text); });
+      expect(events.at(-1)?.type, JSON.stringify(results)).toBe("completed");
+      expect(results[0]).toMatch(/envelope .* is queued/);
+      expect(runtime.delivery.list({ to: other.ref })).toHaveLength(1);
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+});

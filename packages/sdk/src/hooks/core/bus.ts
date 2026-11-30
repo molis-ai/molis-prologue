@@ -1,4 +1,4 @@
-import { createPrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, isPrologueError } from "../../kernel/core/index.js";
 import type { EffectOrigin, PolicyDecision, PolicyOutcome } from "../../effect-policy/core/index.js";
 
 /**
@@ -351,7 +351,27 @@ function timeoutOf(registration: HookRegistration): number {
   return Number.isFinite(asked) ? Math.min(Math.max(1, Math.floor(asked)), MAX_TIMER_MS) : MAX_TIMER_MS;
 }
 
-export function createHookBus(): HookBus {
+/**
+ * 一条后台钩子没好好收场：挂了、超时了、或说了 `deny`（后台那一侧说 `deny` 挡不住任何东西，但 App 该知道它说过）。
+ *
+ * **只带钩子 id、触发点和结果码**，不带它看到的输入、也不带它给的理由——那些可能是正文或密钥。
+ */
+export interface DetachedHookTrouble {
+  readonly id: string;
+  readonly event: HookEvent;
+  readonly outcome: "failed" | "timed-out" | "denied";
+  /** 有稳定码时带上（超时是 `HOOK_TIMED_OUT`）。 */
+  readonly code?: string;
+}
+
+export interface HookBusOptions {
+  /**
+   * 后台钩子没好好收场时叫一声（装配根把它记进审计）。**它自己抛错不影响任何东西**；总线关闭之后的不再报。
+   */
+  readonly onDetachedTrouble?: (trouble: DetachedHookTrouble) => void;
+}
+
+export function createHookBus(options: HookBusOptions = {}): HookBus {
   const byEvent = new Map<HookEvent, HookRegistration[]>();
   const byId = new Map<string, HookRegistration>();
   let syncDepth = 0;
@@ -439,15 +459,27 @@ export function createHookBus(): HookBus {
     else backlog.set(job.bucket, left);
   };
 
+  const report = (job: DetachedJob, outcome: DetachedHookTrouble["outcome"], code?: string): void => {
+    if (closing.signal.aborted || options.onDetachedTrouble === undefined) return;
+    try {
+      options.onDetachedTrouble({ id: job.registration.id, event: job.context.event, outcome, ...(code === undefined ? {} : { code }) });
+    } catch {
+      // 记账的那一位坏了，不是钩子的事，更不是业务的事。
+    }
+  };
+
   const drain = async (key: string, lane: Lane): Promise<void> => {
     for (let job = lane.pending.shift(); job !== undefined; job = lane.pending.shift()) {
       runningJobs.add(job);
       try {
         if (!closing.signal.aborted) {
-          await runOne(job.registration, { ...job.context, signal: closing.signal }, job.context.input);
+          const verdict = await runOne(job.registration, { ...job.context, signal: closing.signal }, job.context.input);
+          if (verdict.kind === "deny") report(job, "denied");
         }
-      } catch {
-        // 事已经发生了：一条只来看一眼的钩子挂了，只是它自己挂了。
+      } catch (error) {
+        // 事已经发生了：一条只来看一眼的钩子挂了，只是它自己挂了——不改业务结果，只记一笔。
+        const code = isPrologueError(error) ? error.code : undefined;
+        report(job, code === "HOOK_TIMED_OUT" ? "timed-out" : "failed", code);
       } finally {
         runningJobs.delete(job);
         settleJob(job);

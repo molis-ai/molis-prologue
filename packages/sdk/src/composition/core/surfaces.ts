@@ -46,6 +46,11 @@ import { createSystemToolRunner } from "../../agent/core/index.js";
 
 export function sessionControlSurface(deps: {
   readonly knownSessions: Set<string>;
+  /**
+   * 这台 Runtime 的盘上有没有这条会话（没清除）。收件会话本进程里还没打开过时按它认（OM-C16）：落盘的会话不必先
+   * `open()` 才收得到信；别的应用的、打错的、已清除的照旧收不到。
+   */
+  readonly recipientPresent: (session: string) => Promise<boolean>;
   readonly sessionDeps: () => Parameters<typeof createSession>[0];
   readonly runtime: Runtime;
   readonly delivery: ReturnType<typeof createDeliveryBox>;
@@ -60,6 +65,10 @@ export function sessionControlSurface(deps: {
   readonly sameTree: (to: string) => boolean;
 }): SessionControlSurface {
   const { knownSessions, sessionDeps, runtime, delivery, session } = deps;
+  /** 收件会话本进程里还不认得、盘上却在：先认下它，投递那一侧照旧只看认得的那一本。 */
+  const admitRecipient = async (to: string): Promise<void> => {
+    if (!knownSessions.has(to) && await deps.recipientPresent(to)) knownSessions.add(to);
+  };
   /** 同一个同步段里：核发送方的代次，再派生位置。紧挨着 `delivery.send` 调。 */
   const placed = (to: string, kind: string, inReplyTo?: string): { readonly scope?: EnvelopeScope } => {
     const bound = deps.collaboration?.();
@@ -100,6 +109,7 @@ export function sessionControlSurface(deps: {
       return child.ref.id;
     },
     async send(request) {
+      await admitRecipient(request.to);
       const nowMs = (await runtime.readClock()).wallTimeMs;
       const envelope = delivery.send(
         {
@@ -135,6 +145,7 @@ export function sessionControlSurface(deps: {
     async inject(request) {
       // 注入**走投递**，由收件 Session 自己的写入口接进去——
       // 不直写它的事件账本。
+      await admitRecipient(request.session);
       const nowMs = (await runtime.readClock()).wallTimeMs;
       const envelope = delivery.send(
         {

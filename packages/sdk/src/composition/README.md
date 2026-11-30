@@ -123,4 +123,13 @@ Skill 调用从普通工具的当前可见集合取得父权限，包含当前 S
 - **有根没根都一样的 `dynamicInstructions`**：`context.dynamicInstructions` 不论这一跑有没有 `rootRef` 都进入 Dynamic `system` 区（保留 `trust: "instruction"`）。
 - **按目标协议解析 `config.model.includeUsage`**：单次 Run 通过 `modelDefaultsFor` 按协议能力下发；Agent 循环在每次目标请求前按当前命中的 target 协议判定，支持跨协议 fallback 与中途 `switchModel` 而不误发或漏发。
 - **`cacheSafeFork` 跨续跑锁定**：以 `cacheSafeFork: true` 派出的只读子代理会持久化派生权限信封（`envelope`：`mode: "plan"`、`sandbox: "read-only"`、出网跟父亲）与只读工具上界（候选按系统工具、目录 / MCP 工具及会话工具的 `effectKind` 只留 `read` 的），`Runtime.subagents.continue` 继续该子代理时按同一持久化 `envelope` 收窄、不得在续跑中提权放宽；只读分叉继承父级经 `prompt-submit` 钩子后的冻结静态 `system` 消息以共享 KV-Cache 前缀。
+- **一跑里的装配杂项（113-7 R4-13）**：
+  - 换了 `agent-loop` 槽的循环也能带记忆（`OM-C02`）：开 Run 时不再因「记忆 + 自定义循环」拒跑，召回的记忆照样以数据进它拿到的配方。
+  - `await-subagents` 分页读孩子的完整回报（`OM-C09`）：同一个终态尝试在这一跑里只回放一次，之后的页直接读已取出的那段；`reportOffset` 读过结尾回空页（`reportComplete: true`），负数仍拒。
+  - 权限快照（`OM-C14`）：同一指纹本进程只落一次盘，之后零读零写；临时会话的快照不落盘、本进程里 `loadPolicySnapshot` 照样取得回。首字前其余几次串行写与 `onSteer` 刷盘归流式落盘那一刀（R4-20）。
+  - 子代理结果未知（`OM-C15`）：只把那个孩子标成 `reconcile-required` 并把它的回报（`failed EFFECT_RECONCILE_REQUIRED`）交给父模型，父 Run 照常跑完；同一会话的下一次开跑仍要先对账，什么都不自动重做。孩子并发 / 深度上限按这一跑的配置链（App › 场景包 › 模块默认）生效，不再和 Runtime 那份取小。
+  - 批准时核原 Review（`OM-C16`）：每次只查元数据，整份按块读通只在本进程第一次，读通的引用记下不再重读；读不通的照旧拒批准。模型寄信 / 注入到本进程还没打开、但盘上在（没清除）的会话时，先按盘上状态认下它，不必先 `open()`；别的应用的、打错的、已清除的照旧收不到。事件一来复查等待：没有在等的就不查，一阵事件只排一次。
+  - 开跑带排队输入：Session 只带走此刻还排着的那几条并在驱动器开跑前交回（`onCarried`），开场按真正带走的那几条打；途中被撤回的那一句不进模型、不算读到，开跑也不再失败。
+  - 取消一跑（含撤权停跑）时，正在执行的那一下工具的 `abort` 立刻响，`signal` 也一起交给执行器——App 的 `runTool` 不必等到期限才知道；停不停归执行器，终态之后交回的结果照旧进不了 Run。
+  - 后台钩子（`D-52`）挂了、超时了或说了 `deny`，Runtime 内置总线记一条 `hook-detached-failed` 进 `ledgerFailures` 与 audit sink / exporter（只有钩子 id、触发点和结果码），业务结果不变。
 - **子代理默认承接（113-7 `XC-P01`～`XC-P08`）**：`subagent-dispatch-parts.ts` 的 `childEnvelope` 以父亲这一跑授权的全部工具（`splitSpecs().all`：系统、插件、场景包、动态、MCP，含延后的）为上界；请求不点名就全拿，点名只收窄。`subagent-dispatch.ts` 再把父亲冻住的资料与资产挂载（固定文本资料不带）、技能 / MCP / 护栏名单、执行器覆盖（`runTool`）与受信授权（`grants`：工具以孩子那份为限，路径授权只在同一个根上）交给孩子；同一个根的孩子（含普通子代理）承接 `projectTrusted` / `homeInstructions` / `nestedRules`。场景包与动态工具无论父亲有没有根都绑到孩子会话上。`board-plan` / `board-revise` 留在派发者手里；只读分叉再去掉标了 `read` 却会改状态的几样（停命令、写板、建会话 / 分叉、派子任务、转向、接管、离开计划）。孩子的记忆配方显式定下并记进登记（`envelope.memory`）。续跑（`subagent-continuation.ts`）可以为新一跑重设预算与挂载；记忆不给就照派出时那份、给了只能收窄（孩子不写记忆）；工具 / 出网 / 模式 / 沙箱 / 问题种类仍只收窄；续租目录不再因根标了受信而拒。详见 [Harness 优化计划](../../../../docs/slices/harness-optimization-plan.md)。

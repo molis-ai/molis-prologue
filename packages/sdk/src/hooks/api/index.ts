@@ -1,6 +1,8 @@
 export {
   createHookBus,
+  type DetachedHookTrouble,
   type HookBus,
+  type HookBusOptions,
   type HookContext,
   type HookEvent,
   type HookHandler,

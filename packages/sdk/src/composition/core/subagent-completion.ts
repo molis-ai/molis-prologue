@@ -35,7 +35,7 @@ export function attachChildReport(input: {
   readonly plan: ReturnType<SubagentPlacement['planStep']>; readonly step: { node: string; generation: number };
   readonly summaryChars: number; readonly childKey: string; readonly settleReport: (report: SubagentReport) => void;
   readonly onHandback: (generation: number) => void;
-  readonly deps: Pick<DispatchDeps, 'subagents' | 'registry' | 'fireSubagent' | 'descendantNeedsReconcile' | 'notifyParentUncertain'>;
+  readonly deps: Pick<DispatchDeps, 'subagents' | 'fireSubagent'>;
 }): void {
   const { child, childRun, parentSession, plan, step, summaryChars, childKey, settleReport, deps } = input;
   const { subagents } = deps;
@@ -61,10 +61,6 @@ export function attachChildReport(input: {
      * 父亲的消息——父亲的窗口不是子任务的日志。这里截断，
      * 而 `assertReportIsBounded` 是第二道。
      */
-    if (deps.descendantNeedsReconcile?.(child.ref.id) === true) {
-      deps.notifyParentUncertain?.();
-      deps.registry.notifyUncertainAncestors(parentSession.id);
-    }
     const report = assertReportIsBounded(
       {
         sessionRef: child.ref,

@@ -9,21 +9,17 @@ const tool = (id: string, name: string, args: object) => ({ index: 0, id, functi
 const turn = (delta: object) => ({ frames: [`data: ${JSON.stringify({ choices: [{ index: 0, delta }] })}\n`, "data: [DONE]\n"] });
 
 describe("uncertain child effects", () => {
-  it.each([false, true])("halts before a second child in the same batch (stop already requested: %s)", async (stopFirst) => {
-    const dispatch = (id: string) => tool(id, "dispatch-subagent", { instruction: "Execute once", tools: ["run-command"], idempotencyKey: id, maxTurns: 2 });
+  it("marks only the uncertain child; the parent keeps running, hears the report and starts nothing new on the session (OM-C15)", async () => {
     const inner = createMemoryHost({ script: { turns: [
-      turn({ tool_calls: [dispatch("first"), { ...dispatch("second"), index: 1 }] }),
+      turn({ tool_calls: [tool("first", "dispatch-subagent", { instruction: "Execute once", tools: ["run-command"], idempotencyKey: "first", maxTurns: 2 })] }),
       turn({ tool_calls: [tool("command", "run-command", { executable: "node", argv: ["check.mjs"] })] }),
-      turn({ content: "Unexpected continuation" }),
+      turn({ content: "Parent read the child's report" }),
     ] } });
     let commands = 0;
-    let stopObserved = false;
-    let requestStop: (() => void) | undefined;
     const runtime = await createRuntime({ app: { appId: "uncertain-child", appVersion: "1.0.0" }, host: {
       ...inner,
       runCommand: async () => {
         commands += 1;
-        if (stopFirst) requestStop?.();
         throw createPrologueError("EFFECT_RECONCILE_REQUIRED", "The command dispatched without a reliable receipt.");
       },
     }, preset: "local-agent", network: { model: true }, posture: { sandbox: "workspace-write" }, rules: [
@@ -36,21 +32,22 @@ describe("uncertain child effects", () => {
       const session = await runtime.sessions.create();
       const start = { protocol: "openai-compatible" as const, endpoint: "https://example.com/v1/chat/completions", model: "fixture", credentialRef: credential.ref, messages: [{ role: "user" as const, text: "Do once" }] };
       const started = await runtime.startAgentRun({ ...(await bound(runtime, session)), rootRef: root.ref, start, agent: { idempotencyKey: "parent", mode: "build" } });
-      requestStop = () => { stopObserved = true; started.control.stop("stopped"); };
       const events: ModelEvent[] = [];
       await new Promise<void>(resolve => started.run.subscribe(event => { events.push(event); if (isTerminalEventType(event.type)) resolve(); }));
-      expect(events.at(-1)).toMatchObject({ type: "failed", error: { code: "EFFECT_RECONCILE_REQUIRED" } });
-      expect(started.control.state).toBe("reconcile-required");
-      expect(started.control.canRetry).toBe(false);
+      // The parent is not dragged into reconciliation by its child.
+      expect(events.at(-1)).toMatchObject({ type: "completed" });
+      expect(started.control.state).not.toBe("reconcile-required");
       expect(commands).toBe(1);
-      expect(stopObserved).toBe(stopFirst);
+      // The child alone is marked, and the parent model was told why it failed.
       expect(runtime.subagents.list()).toHaveLength(1);
       expect(runtime.subagents.list()[0]?.state).toBe("reconcile-required");
-      expect(events.filter(event => event.type === "tool-result")).toEqual(expect.arrayContaining([expect.objectContaining({ callId: "second" })]));
+      const dispatched = events.find((event): event is Extract<ModelEvent, { type: "tool-result" }> => event.type === "tool-result" && event.callId === "first");
+      expect(dispatched?.text).toContain("EFFECT_RECONCILE_REQUIRED");
       const recovery = await runtime.effects.readRecovery();
       expect(recovery.effects.filter(effect => effect.state === "reconcile-required")).toHaveLength(1);
       // 派子 Agent 是编排壳（只读那一档）：父亲这边不另造一笔 Effect，账上只有孩子那一笔结果未知的命令。
       expect(recovery.effects.some(effect => effect.proposal.subject.what === "tool" && effect.proposal.subject.name === "dispatch-subagent")).toBe(false);
+      // Unknown effect in the tree: the next run on this session still waits for reconciliation, nothing is replayed.
       await expect(runtime.startAgentRun({ ...(await bound(runtime, session)), rootRef: root.ref, start, agent: { idempotencyKey: "new-key", mode: "build" } })).rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
       expect(commands).toBe(1);
     } finally { await runtime.shutdown(); }

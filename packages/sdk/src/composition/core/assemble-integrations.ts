@@ -125,6 +125,8 @@ export function assembleHooksAndMcp(
     RuntimeScope,
     | "assembly"
     | "input"
+    | "ledgerFailures"
+    | "recordAudit"
   >,
 ): Pick<
   RuntimeScope,
@@ -140,7 +142,7 @@ export function assembleHooksAndMcp(
   | "mcpResourcePort"
   | "callMcpTool"
 > {
-  const { input, assembly } = scope;
+  const { input, assembly, ledgerFailures, recordAudit } = scope;
 
   /**
    * 钩子总线。**一条总线，接在工具那道门上**——不另开一条写文件的链。
@@ -154,7 +156,15 @@ export function assembleHooksAndMcp(
    */
   const hooks =
     assembly.slots["hook-transport"].state === "ready"
-      ? (slotImpl<HookBus>(assembly, input.slots, "hook-transport") ?? createHookBus())
+      ? (slotImpl<HookBus>(assembly, input.slots, "hook-transport") ?? createHookBus({
+        // 后台钩子没好好收场：记进审计（只有 id、触发点和结果码），业务结果不变。App 自带的总线自己管这件事。
+        onDetachedTrouble: ({ id, event, outcome, code }) => {
+          const entry: AuditEntry = { seq: ledgerFailures.length + 1, kind: "hook-detached-failed",
+            detail: `background hook "${id}" on ${event}: ${outcome}`, ...(code === undefined ? {} : { code }) };
+          ledgerFailures.push(entry);
+          recordAudit(entry);
+        },
+      }))
       : unavailableHookBus(assembly.slots["hook-transport"].state);
   const skills = createSkillRegistry();
   const mcpLifecycle = createMcpLifecycle();

@@ -327,6 +327,38 @@ describe("获准才带", () => {
     }
   });
 
+  it("开跑途中被撤回的那一条不带、不进模型，开跑照常（不再 STORAGE_CONFLICT）；没撤回的照带", async () => {
+    const probe: MemoryHostPrepareProbe = {};
+    const host = createMemoryHost({ script: { turns: [says("done")] } }, probe);
+    const { runtime, session, start } = await boot(host);
+    try {
+      const kept = await session.queueInput({ text: "KEPT-INPUT" });
+      const pulled = await session.queueInput({ text: "PULLED-INPUT" });
+      // The run has already read the queue when the prompt hook fires; the person withdraws one input right then.
+      runtime.hooks.register({ id: "withdraw-mid-start", event: "prompt-submit", handler: async () => {
+        await session.withdrawQueuedInput(pulled.inputId);
+        return { kind: "allow" };
+      } });
+      const one = await start("go", { queued: [kept.inputId, pulled.inputId] });
+      expect((await one.ended).type).toBe("completed");
+      const contents = contentsOf(probe.bodies![0]).join("\n");
+      expect(contents).toContain("KEPT-INPUT");
+      expect(contents).not.toContain("PULLED-INPUT");
+      // The run's own ledger carries only what it took; the withdrawn input is not reported as read.
+      const receipts = projectInputReceipts(one.seen);
+      expect(receipts.map((one) => one.steerId)).toEqual([kept.inputId]);
+      expect(one.seen.some((event) => event.type === "steer-read" && event.steerIds.includes(pulled.inputId))).toBe(false);
+      const view = await session.inputQueue();
+      expect(view.queued).toEqual([]);
+      expect(view.settled.map((row) => [row.inputId, row.outcome])).toEqual(expect.arrayContaining([
+        [pulled.inputId, "withdrawn"],
+        [kept.inputId, "carried"],
+      ]));
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
   it("会话设成 auto：App 开的跑默认全带；设回 ask 就不带；App 明说 leave 盖过 auto", async () => {
     const probe: MemoryHostPrepareProbe = {};
     const host = createMemoryHost({ script: { turns: [says("a"), says("b"), says("c")] } }, probe);

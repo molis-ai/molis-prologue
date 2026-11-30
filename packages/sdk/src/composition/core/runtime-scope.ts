@@ -93,6 +93,7 @@ import type {
   Posture,
   ApprovalStance,
   PolicyRule,
+  PolicySnapshot,
   PolicySnapshotStore,
   EffectChain,
   EffectOrigin,
@@ -151,6 +152,11 @@ export type SharedToolDeps = Pick<
   | "readImage"
 >;
 
+/** 权限快照这台 Runtime 的那一本：落盘那一份之外，临时会话的快照只 `hold` 在本进程（OM-C14）。 */
+export interface RuntimePolicySnapshots extends PolicySnapshotStore {
+  hold(snapshot: PolicySnapshot): void;
+}
+
 /**
  * 装配的**环境**：每一相读它、往里放自己造出来的东西，`createRuntime` 最后把它交给句柄。
  *
@@ -196,7 +202,7 @@ export interface RuntimeScope {
   readonly resources: ResourceStore;
   readonly compactorImpl: ContextCompactor | undefined;
   readonly documentParsers: readonly DocumentParser[];
-  readonly policySnapshots: PolicySnapshotStore;
+  readonly policySnapshots: RuntimePolicySnapshots;
   readonly effectScopes: WeakMap<object, EffectScopeAuthority>;
   readonly effects: EffectChain;
   /** App 权限口的接线：每一跑的身份登记。没挂口就没有。 */

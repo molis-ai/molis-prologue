@@ -4,6 +4,7 @@ import {
   type Effect,
   type PrologueError,
   type ToolRegistration,
+  type ModelEvent,
   type ToolRunner,
 } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
@@ -465,4 +466,84 @@ describe("安全读取也经过 App 范围 hook", () => {
     expect((await invoke()).text).toBe("scoped content");valid=false;
     await expect(invoke()).rejects.toHaveProperty("code", "TOOL_ARGUMENTS_INVALID");expect(reads).toBe(1);await runtime.shutdown();
   });
+});
+
+describe("取消一跑时通知 App 自带的执行器（不等期限）", () => {
+  it("调用器：调用方的 signal 一掐，正在执行的那一下的 abort 和 signal 都响", async () => {
+    const runtime = await ready({ timeoutMs: 60_000 });
+    const stop = new AbortController();
+    let notified = 0;
+    let signalSeen: AbortSignal | undefined;
+    const observed = runtime.createToolInvoker().invoke({
+      request: { name: "t", args: {} },
+      run: async ({ abort, signal }) => {
+        signalSeen = signal;
+        return new Promise<string>((resolve) => {
+          abort?.subscribe(() => { notified += 1; resolve("stopped by the executor"); });
+          setTimeout(() => stop.abort(), 0);
+        });
+      },
+      recheck: () => true,
+      now: await runtime.readClock(),
+      signal: stop.signal,
+    });
+    expect((await observed).text).toBe("stopped by the executor");
+    expect(notified).toBe(1);
+    expect(signalSeen?.aborted).toBe(true);
+    await runtime.shutdown();
+  });
+
+  it("Agent 跑：取消这一跑时 App 的 runTool 立刻收到 abort（不等期限）；它停下后这一跑以取消收场，不再出网", async () => {
+    const toolCall = { frames: [
+      "data: " + JSON.stringify({ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: "call-t", function: { name: "t", arguments: "{}" } }] } }] }) + "\n",
+      "data: [DONE]\n",
+    ] };
+    const says = { frames: ['data: {"choices":[{"index":0,"delta":{"content":"never"}}]}\n', "data: [DONE]\n"] };
+    const runtime = await createRuntime({
+      app: { appId: "prologue.harness", appVersion: "0.1.0" },
+      host: createMemoryHost({ network: { model: true }, script: { turns: [toolCall, says] } }),
+      preset: "local-agent",
+      network: { model: true },
+      posture: { sandbox: "workspace-write" },
+      rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
+    });
+    try {
+      runtime.tools.register({ ...BASE, timeoutMs: 60_000 });
+      const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+      let entered!: () => void;
+      const inside = new Promise<void>((resolve) => { entered = resolve; });
+      let aborted = false;
+      // The executor owns stopping: told to stop, it stops and hands back what it had.
+      const runTool: ToolRunner = async ({ abort }) => new Promise<string>((resolve) => {
+        abort?.subscribe(() => { aborted = true; setTimeout(() => resolve("stopped part-way"), 0); });
+        entered();
+      });
+      const started = await runtime.startAgentRun({
+        session: await runtime.sessions.create(),
+        start: { protocol: "openai-compatible", endpoint: "https://api.example.com/v1/chat/completions", model: "m", credentialRef: cred.ref,
+          messages: [{ role: "user", text: "go" }] },
+        agent: { idempotencyKey: "cancel-run-tool", mode: "build", toolNames: ["t"] },
+        runTool,
+      });
+      const events: ModelEvent[] = [];
+      const ended = new Promise<string>((resolve) => started.run.subscribe((event) => {
+        events.push(event);
+        if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") resolve(event.type);
+      }));
+      await inside;
+      const cancelledAt = Date.now();
+      await started.run.cancel();
+      expect(await ended).toBe("cancelled");
+      // Heard right away, not at its 60s deadline.
+      expect(aborted).toBe(true);
+      expect(Date.now() - cancelledAt).toBeLessThan(5_000);
+      // What it did before stopping is kept as its receipt; nothing goes back to the model and the run stays cancelled.
+      expect(events.map((event) => event.type).slice(-2)).toEqual(["tool-result", "cancelled"]);
+      expect(events.some((event) => event.type === "text-delta")).toBe(false);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(started.run.state).toBe("cancelled");
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 15_000);
 });

@@ -5,7 +5,7 @@ import { receiveAcceptedInjections } from "./subagent-injections.js";
 
 import type { RuntimeScope } from "./runtime-scope.js";
 import { createAuditProjection } from "../../observability/core/index.js";
-import { armBoundedTimeout, isPrologueError, createPrologueError } from "../../kernel/core/index.js";
+import { armBoundedTimeout, isPrologueError } from "../../kernel/core/index.js";
 import { slotImpl } from "../../runtime/core/index.js";
 import { createAgentNetworkBoundary } from "../../agent/core/index.js";
 import { isTerminalEventType, type RunDriver } from "../../session/core/index.js";
@@ -63,7 +63,8 @@ export async function driveAgentRun(
     | "listedToolNames"
     | "memoryContext"
     | "tokenCounter"
-    | "opening"
+    | "openingWith"
+    | "carried"
     | "control"
     | "evidence"
     | "judgeAgainstObjective"
@@ -87,7 +88,7 @@ export async function driveAgentRun(
   const {
     session, config, heldCompactor, compactAboveTokens, windowTokens,
     continueWhenCompactionFails, skillSnapshot, frozen, lineageDepth, mutator, toolSpecs, listedToolNames,
-    memoryContext, tokenCounter, opening, control, evidence, judgeAgainstObjective, invoker, remindedSkills,
+    memoryContext, tokenCounter, openingWith, carried, control, evidence, judgeAgainstObjective, invoker, remindedSkills,
     parentIntent, runSignal, executor, packed,
   } = launch;
   const began = await scope.runtime.readClock();
@@ -190,7 +191,7 @@ export async function driveAgentRun(
       void mutator?.abortForeground();
     });
     try {
-      const loop = selectAgentLoop(scope, frozen.memory.recall);
+      const loop = selectAgentLoop(scope);
       const work = loop({
         wire: {
           host: network.port,
@@ -211,7 +212,8 @@ export async function driveAgentRun(
            */
           prompt: () => runCells.currentPrompt,
           // 人说的那句话、已提交的双方文本、召回的材料进历史，长了让位给摘要。
-          opening, takeMemory: () => memoryContext.admission.take(),
+          opening: openingWith(carried.filter((one) => !runCells.carryDropped.has(one.inputId))),
+          takeMemory: () => memoryContext.admission.take(),
           receiveInjections: () => receiveAcceptedInjections(scope, launch, runCells),
         },
         work: {
@@ -510,15 +512,8 @@ export function watchAgentRun(
  * 这一轮交给哪份循环跑：装配时 `agent-loop` 槽换的那一份，没换就是内置那份。
  * 开 Run 这一刻取一次，之后这一轮就认它。
  */
-function selectAgentLoop(
-  scope: Pick<RuntimeScope, "assembly" | "input">,
-  memoryEnabled: boolean,
-): typeof runAgentLoop {
-  const loop = slotImpl<typeof runAgentLoop>(scope.assembly, scope.input.slots, "agent-loop") ?? runAgentLoop;
-  if (memoryEnabled && loop !== runAgentLoop) {
-    throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Memory use requires the built-in loop with a verifiable final message projection.");
-  }
-  return loop;
+function selectAgentLoop(scope: Pick<RuntimeScope, "assembly" | "input">): typeof runAgentLoop {
+  return slotImpl<typeof runAgentLoop>(scope.assembly, scope.input.slots, "agent-loop") ?? runAgentLoop;
 }
 
 /** Publish this Run's context references; omission facts must be durable before model dispatch. */

@@ -138,7 +138,9 @@ export function wireRunCollaborators(
       await runCells.flushRunProgress();
     },
     onSteerRead: (steerIds, callId) => {
-      runCells.emitToRun?.({ type: "steer-read", steerIds, callId });
+      // 没真正带进来的排队输入不算被读到。
+      const read = steerIds.filter((id) => !runCells.carryDropped.has(id));
+      if (read.length > 0) runCells.emitToRun?.({ type: "steer-read", steerIds: read, callId });
     },
     /*
      * 换模型先核两样：协议装了没有、这一跑冻住的 params 新协议支不支持。
@@ -234,14 +236,9 @@ export function wireRunCollaborators(
   const writeback = subagentWriteback(scope, session.ref, session);
   const runSubagents = createSubagentTracker(
     {
-      maxDepth: Math.min(
-        runtimeConfig.orchestration.subagent.maxDepth,
-        config.orchestration.subagent.maxDepth,
-      ),
-      maxConcurrent: Math.min(
-        runtimeConfig.orchestration.subagent.maxConcurrent,
-        config.orchestration.subagent.maxConcurrent,
-      ),
+      // 这一跑那份配置链（App › 场景包 › 模块默认）说了算，不再和 Runtime 那份取小（OM-C15）。
+      maxDepth: config.orchestration.subagent.maxDepth,
+      maxConcurrent: config.orchestration.subagent.maxConcurrent,
     },
     lineageDepth,
     subagentConcurrent,
@@ -274,13 +271,6 @@ export function wireRunCollaborators(
         }
         return mintRef("run", runCells.currentRunId);
       },
-      notifyParentUncertain: () => {
-        const held = parentRunObject();
-        if (held !== undefined && isTerminalRunState(held.state)) {
-          return;
-        }
-        control.markReconcileRequired();
-      },
       assertParentMayDispatch: () => {
         const held = parentRunObject();
         if (held !== undefined && isTerminalRunState(held.state)) {
@@ -296,7 +286,6 @@ export function wireRunCollaborators(
           );
         }
       },
-      descendantNeedsReconcile: (sessionId) => subagentRegistry.requiresReconciliation(sessionId),
       noteChildDepth: (sessionId) => {
         subagentLineage.set(sessionId, lineageDepth + 1);
       },

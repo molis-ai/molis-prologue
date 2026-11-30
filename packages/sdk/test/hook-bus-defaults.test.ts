@@ -118,6 +118,26 @@ describe("事后观测点默认不等、不挡（D-52）", () => {
     expect(outcome.ran).toBe(0);
     expect(called).toBe(0);
   });
+
+  it("**后台钩子挂了、超时了、说了 deny 都叫一声，只带 id、触发点和结果码**", async () => {
+    vi.useFakeTimers();
+    const troubles: unknown[] = [];
+    const bus = createHookBus({ onDetachedTrouble: (one) => troubles.push(one) });
+    bus.register({ id: "broken", event: "tool-after", handler: () => { throw new Error("SECRET_IN_MESSAGE"); } });
+    bus.register({ id: "slow", event: "tool-after", timeoutMs: 50, handler: () => never() });
+    bus.register({ id: "nope", event: "tool-after", handler: () => ({ kind: "deny", why: "SECRET_IN_WHY" }) });
+    bus.register({ id: "fine", event: "tool-after", handler: () => ({ kind: "allow" }) });
+    const outcome = await bus.fire(AFTER, ALLOW);
+    expect(outcome.outcome).toBe("allow");
+    await vi.advanceTimersByTimeAsync(100);
+    expect(troubles).toEqual(expect.arrayContaining([
+      { id: "broken", event: "tool-after", outcome: "failed" },
+      { id: "slow", event: "tool-after", outcome: "timed-out", code: "HOOK_TIMED_OUT" },
+      { id: "nope", event: "tool-after", outcome: "denied" },
+    ]));
+    expect(troubles).toHaveLength(3);
+    expect(JSON.stringify(troubles)).not.toMatch(/SECRET_IN_|a\.ts/u);
+  });
 });
 
 describe("钩子只能加严", () => {

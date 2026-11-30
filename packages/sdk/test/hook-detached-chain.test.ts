@@ -253,3 +253,35 @@ describe("关闭时收尾后台钩子（L3）", () => {
     expect(Date.now() - started).toBeLessThan(1_000);
   });
 });
+
+describe("后台钩子出事记进审计（不改业务结果）", () => {
+  it("**挂了的事后钩子在 Runtime 上记一条 hook-detached-failed，调用照常成功**", async () => {
+    const recorded: { kind: string; detail?: string; code?: string }[] = [];
+    const runtime = await createRuntime({
+      app: { appId: "prologue.harness", appVersion: "0.1.0" },
+      host: createMemoryHost(),
+      preset: "local-agent",
+      posture: { sandbox: "workspace-write" },
+      rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
+      audit: { record: (entry) => { recorded.push(entry); } },
+    });
+    try {
+      runtime.tools.register(TOOL);
+      runtime.hooks.register({ id: "audit-mirror", event: "tool-after", handler: () => { throw new Error("PAYLOAD_TEXT_LEAK"); } });
+      const observed = await runtime.createToolInvoker().invoke({
+        request: { name: "t", args: { note: "PAYLOAD_TEXT_LEAK" } },
+        run: async () => "done",
+        recheck: () => true,
+        now: await runtime.readClock(),
+      });
+      expect(observed.text).toBe("done");
+      for (let tries = 0; tries < 100 && !runtime.ledgerFailures.some((one) => one.kind === "hook-detached-failed"); tries += 1) await pause(5);
+      const entry = runtime.ledgerFailures.find((one) => one.kind === "hook-detached-failed");
+      expect(entry?.detail).toBe('background hook "audit-mirror" on tool-after: failed');
+      expect(recorded.some((one) => one.kind === "hook-detached-failed")).toBe(true);
+      expect(JSON.stringify([runtime.ledgerFailures, recorded])).not.toContain("PAYLOAD_TEXT_LEAK");
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+});

@@ -53,8 +53,9 @@ import {
   createEffectChain,
   createStoredPolicy,
   isPolicySnapshot,
-  type PolicySnapshotStore,
+  type PolicySnapshot,
 } from "../../effect-policy/core/index.js";
+import type { RuntimePolicySnapshots } from "./runtime-scope.js";
 import { decodeMetadata, encodeMetadata } from "../../host/core/index.js";
 import type { ConditionCheckers } from "../../orchestration/core/index.js";
 import type { CheckerParams } from "../../tool/core/index.js";
@@ -107,14 +108,45 @@ async function originalReviewBytesReadable(
   }
 }
 
-/** 权限快照落盘。**跨重启还在，能按引用取回**——审计正是事后的事。 */
-function policySnapshotStore(store: ScopedStorage): PolicySnapshotStore {
+/**
+ * 批准时核原 Review 还在不在（OM-C16）：每次只查元数据（引用、修订、长度）；整份按块读通**只在本进程第一次**，
+ * 读通过的引用记下——同一引用同一修订就是同一份字节，不在每次批准时整份重读。读不通的不记，下次照样再核。
+ */
+function reviewAvailability(
+  resources: Pick<ResourceStore, "inspect" | "readChunk">,
+): (ref: ExactRef<"resource">) => Promise<boolean> {
+  const readable = new Set<string>();
+  return async (ref) => {
+    const handle = resources.inspect(ref);
+    if (handle === undefined || handle.ref.id !== ref.id || handle.ref.revision !== ref.revision) return false;
+    const key = `${ref.id}@${ref.revision}`;
+    if (readable.has(key)) return true;
+    const ok = await originalReviewBytesReadable(resources, ref);
+    if (ok) readable.add(key);
+    return ok;
+  };
+}
+
+/**
+ * 权限快照落盘。**跨重启还在，能按引用取回**——审计正是事后的事。
+ *
+ * 引用就是指纹：本进程里落过（或确认已在盘上）的那一份记在 `known`，同一份再来零读零写（OM-C14）。临时会话的
+ * 那一份只 `hold` 在本进程、不落盘——会话本身就不跨重启。
+ */
+function policySnapshotStore(store: ScopedStorage): RuntimePolicySnapshots {
+  const known = new Map<string, PolicySnapshot>();
+  const durable = new Set<string>();
   return {
+    hold(snapshot) {
+      if (!known.has(snapshot.ref.id)) known.set(snapshot.ref.id, snapshot);
+    },
     async save(snapshot) {
+      if (durable.has(snapshot.ref.id)) return;
       const key = { kind: "policy-snapshot" as const, id: snapshot.ref.id };
       const held = await store.get(key);
       if (held !== undefined && !held.tombstoned) {
         // 同一份内容同一个引用，已经写过就不用再写。
+        durable.add(snapshot.ref.id);
         return;
       }
       try {
@@ -138,8 +170,12 @@ function policySnapshotStore(store: ScopedStorage): PolicySnapshotStore {
           throw error;
         }
       }
+      durable.add(snapshot.ref.id);
+      known.set(snapshot.ref.id, snapshot);
     },
     async load(id) {
+      const remembered = known.get(id);
+      if (remembered !== undefined) return remembered;
       const held = await store.get({ kind: "policy-snapshot", id });
       return held === undefined || held.tombstoned
         ? undefined
@@ -248,7 +284,7 @@ export function assembleStorage(
     rules,
     posture,
     approval,
-    reviewAvailable: (ref) => originalReviewBytesReadable(resources, ref),
+    reviewAvailable: reviewAvailability(resources),
     ...(runPermissions === undefined ? {} : { permissions: runPermissions.wiring }),
   });
   /*

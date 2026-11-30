@@ -103,7 +103,7 @@ export interface ToolCallRequest {
   readonly idempotencyKey?: string;
 }
 
-/** 一次工具调用的超时通知。 */
+/** 一次工具调用该停了的通知：登记的期限到了，或这一跑被取消（含撤权停跑）。 */
 export interface ToolAbort {
   readonly requested: () => boolean;
   subscribe(listener: () => void | Promise<void>): () => void;
@@ -157,7 +157,7 @@ export interface ToolRunner {
     readonly onQuestion?: (question: InputQuestion) => void;
     /** 问题落定后、把结果交回模型之前（回答、过期、取消都算）。 */
     readonly onQuestionClosed?: (closed: InputQuestionClosed) => void;
-    /** Run / 公开调用的取消。等人时结束这笔等待。 */
+    /** Run / 公开调用的取消。等人时结束这笔等待；执行中触发时 `abort` 也同时响。 */
     readonly signal?: AbortSignal;
     /**
      * **只在 SDK 为一次写后检查问执行器时才有**：这一次检查是谁，含会话与 Run。由 SDK 填，不来自模型的参数。
@@ -730,6 +730,13 @@ export function createToolInvoker(input: {
      */
     const abort = createToolAbort();
     const deadline = toolDeadline(registration.timeoutMs, registration.name, () => abort.fire());
+    /*
+     * **这一跑被取消（含撤权停跑）时同样通知真正动手的那一位**，不等期限到了才知道：App 自带的执行器靠 `abort`
+     * 或传进去的 `signal` 自己停下。停不停、怎么停仍归它；迟到的结果照旧进不了已结束的 Run。
+     */
+    const onRunAbort = (): void => { void abort.fire(); };
+    signal?.addEventListener("abort", onRunAbort, { once: true });
+    if (signal?.aborted === true) onRunAbort();
     const waitForInput = async <T>(work: Promise<T>): Promise<T> => {
       deadline.pause();
       try {
@@ -776,7 +783,8 @@ export function createToolInvoker(input: {
           ...(origin === undefined ? {} : { origin }),
           ...(onAwaiting === undefined ? {} : { awaitApproval: waitForApproval }),
         };
-        body = await deadline.race(runOnce({ registration, args, gate, abort, waitForInput, afterDispatch, ...(request.callId === undefined ? {} : { callId: request.callId }) }));
+        body = await deadline.race(runOnce({ registration, args, gate, abort, waitForInput, afterDispatch, ...(request.callId === undefined ? {} : { callId: request.callId }),
+          ...(signal === undefined ? {} : { signal }) }));
       } else {
         let effect = await input.effects.prepare(proposalFor(args), now, restrict);
         if (effect.state === "awaiting-approval" && onAwaiting !== undefined) {
@@ -785,7 +793,8 @@ export function createToolInvoker(input: {
         await input.effects.dispatch(effect.ref, {
           recheck,
           run: async () => {
-            body = await deadline.race(runOnce({ registration, args, abort, waitForInput, afterDispatch, ...(effect.proposal.origin === undefined ? {} : { origin: effect.proposal.origin }), ...(request.callId === undefined ? {} : { callId: request.callId }) })); // 归属只作关联（leave-plan 的等待由此认得出哪一跑）
+            body = await deadline.race(runOnce({ registration, args, abort, waitForInput, afterDispatch, ...(effect.proposal.origin === undefined ? {} : { origin: effect.proposal.origin }), ...(request.callId === undefined ? {} : { callId: request.callId }),
+              ...(signal === undefined ? {} : { signal }) })); // 归属只作关联（leave-plan 的等待由此认得出哪一跑）
           },
         });
       }
@@ -809,6 +818,7 @@ export function createToolInvoker(input: {
       throw error;
     } finally {
       deadline.clear();
+      signal?.removeEventListener("abort", onRunAbort);
     }
     const observed = await finishObservation(registration, body);
     if (replayKey !== undefined) {
