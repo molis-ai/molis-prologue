@@ -134,6 +134,25 @@ describe("网页只读抓取", () => {
     expect(bad?.code).toBe("TOOL_ARGUMENTS_INVALID");
   });
 
+  it("App 连同端口点名的回环主机 fetch-page 到得了；同一台主机没点名的端口照旧拒（113-7 R4-01，Memory Host 同一条规则）", async () => {
+    const runtime = await createRuntime({
+      app: { appId: "prologue.harness", appVersion: "0.1.0" },
+      host: createMemoryHost({ script: { frames: ["<html>hello</html>"] }, allowedPrivateHosts: ["127.0.0.1:8888"] }),
+      preset: "local-agent",
+      network: { model: true, web: true },
+      posture: { sandbox: "workspace-write" },
+      rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
+    });
+    const grant = await runtime.workspace.authorize({ path: "/project" });
+    const runner = runtime.createSystemToolRunner(grant.ref);
+    const registration = runtime.systemTools.find((one) => one.name === "fetch-page")!.registration;
+    expect(await runner({ registration, args: { url: "http://127.0.0.1:8888/page" } })).toContain("hello");
+    let failure: PrologueError | undefined;
+    await runner({ registration, args: { url: "http://127.0.0.1:8889/page" } }).catch((caught) => { failure = caught as PrologueError; });
+    expect(failure?.code).toBe("NETWORK_TARGET_DENIED");
+    await runtime.shutdown();
+  });
+
   it("出网放行没开 `web` 就发不出去——**它不蹭模型那条通道**", async () => {
     const { fetch } = await ready({ model: true });
     let failure: PrologueError | undefined;

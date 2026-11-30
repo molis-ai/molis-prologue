@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   createRuntime,
   type PrologueError,
+  type WebSearchAdapter,
 } from "../src/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
@@ -641,6 +642,56 @@ describe("Host 网络合同增量：方法、元数据、取消、UTF-8", () => 
     } finally {
       lan.close();
       server.close();
+    }
+  });
+
+  it("App 连同端口点名的回环主机：网页搜索与 fetch-page 都到得了；同一台主机没点名的端口、重定向到没点名的端口都拒（113-7 R4-01）", async () => {
+    const search = await loopbackServer((request, response) => {
+      if ((request.url ?? "").startsWith("/hop")) {
+        response.writeHead(302, { location: `http://127.0.0.1:${unnamed.port}/` });
+        response.end();
+        return;
+      }
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ results: [{ title: "Local", url: "https://example.com/a", snippet: "LOCAL-HIT" }] }));
+    });
+    const unnamed = await loopbackServer((_request, response) => { response.writeHead(200); response.end("unnamed"); });
+    const adapter: WebSearchAdapter = {
+      protocol: "local-search", authScheme: "none", maxPerCall: 10, extraHeaders: () => ({}),
+      buildBody: ({ request }) => ({ bytes: new TextEncoder().encode(JSON.stringify({ q: request.query })) }),
+      readOutcome: (body) => ({
+        hits: (JSON.parse(body) as { results: { title: string; url: string; snippet: string }[] }).results
+          .map((one) => ({ ...one, publishedAt: undefined, score: undefined })),
+        answer: undefined, spend: { amount: undefined, currency: undefined },
+      }),
+    };
+    try {
+      // 名单只来自 App 配置：连同端口点名。
+      const host = nodeHost({ network: { allowedPrivateHosts: [`127.0.0.1:${search.port}`] } });
+      const runtime = await createRuntime({ app: APP, host, preset: "local-agent", network: { model: true, web: true, loopback: true },
+        rules: [{ source: "user", effect: "allow", match: { what: "tool" } }], webSearchAdapters: [adapter] });
+      const found = await runtime.webSearch.search({ protocol: "local-search", endpoint: `http://127.0.0.1:${search.port}/search`, query: "local" });
+      expect(found.hits.map((one) => one.snippet)).toEqual(["LOCAL-HIT"]);
+      // 同一台主机上没点名的端口：拒，零请求。
+      const refused = await failure(() => runtime.webSearch.search({ protocol: "local-search", endpoint: `http://127.0.0.1:${unnamed.port}/search`, query: "local" }));
+      expect(refused.code).toBe("NETWORK_TARGET_DENIED");
+      expect(unnamed.hits).toHaveLength(0);
+      // fetch-page 同一条规则。
+      const grant = await runtime.workspace.authorize({ path: mkdtempSync(join(tmpdir(), "hn-root-")) });
+      const runner = runtime.createSystemToolRunner(grant.ref);
+      const fetchPage = runtime.systemTools.find((one) => one.name === "fetch-page")!.registration;
+      const page = await runner({ registration: fetchPage, args: { url: `http://127.0.0.1:${search.port}/page` } });
+      expect(typeof page === "string" ? page : page.text).toContain("LOCAL-HIT");
+      const unnamedPage = await failure(() => runner({ registration: fetchPage, args: { url: `http://127.0.0.1:${unnamed.port}/page` } }));
+      expect(unnamedPage.code).toBe("NETWORK_TARGET_DENIED");
+      // 点名的那个端口一跳重定向到没点名的端口：拒，没点名的那台一次请求都没收到。
+      const hopped = await failure(() => runner({ registration: fetchPage, args: { url: `http://127.0.0.1:${search.port}/hop` } }));
+      expect(hopped.code).toBe("NETWORK_TARGET_DENIED");
+      expect(unnamed.hits).toHaveLength(0);
+      await runtime.shutdown();
+    } finally {
+      search.server.close();
+      unnamed.server.close();
     }
   });
 

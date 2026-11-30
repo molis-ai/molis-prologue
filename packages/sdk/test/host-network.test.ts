@@ -213,6 +213,22 @@ describe("出网：每一跳复核", () => {
     expect(next.url).toBe("https://api.example.com/v2");
   });
 
+  it("App 连同端口点名的回环主机在网页通道上放行；没带端口的回环条目、没点名的端口、重定向到没点名的端口都拒（113-7 R4-01）", () => {
+    const web = channelAllowance({ web: true, loopback: true }, "web");
+    const named = ["127.0.0.1:8888", "localhost:8889", "[::1]:8890", "searx.local:8891", "127.0.0.2"];
+    expect(() => checkNetworkTarget("http://127.0.0.1:8888/search", web, named)).not.toThrow();
+    expect(() => checkNetworkTarget("http://localhost:8889/", web, named)).not.toThrow();
+    expect(() => checkNetworkTarget("http://[::1]:8890/", web, named)).not.toThrow();
+    for (const url of ["http://127.0.0.1:8889/", "http://127.0.0.1/", "https://127.0.0.1/", "http://localhost:8888/", "http://127.0.0.2:8888/"]) {
+      expect(() => checkNetworkTarget(url, web, named), url).toThrowError();
+    }
+    // 一个名字解析到回环：只有连同端口点了名才放。
+    expect(() => assertResolvedAddressesArePublic("searx.local", ["127.0.0.1"], web, true, named, "8891")).not.toThrow();
+    expect(() => assertResolvedAddressesArePublic("searx.local", ["127.0.0.1"], web, true, named, "8892")).toThrowError();
+    const page = checkNetworkTarget("http://127.0.0.1:8888/search", web, named);
+    expect(() => checkRedirectTarget("http://127.0.0.1:9999/", page, page.origin, web, named)).toThrowError();
+  });
+
   it("网页通道不吃回环开关：地址闸、重定向与解析出来的地址都按关着算；别的通道照旧（113-7 R4-01 M1）", () => {
     const withLoopback = { model: true, web: true, loopback: true };
     expect(channelAllowance(withLoopback, "model")).toEqual(withLoopback);

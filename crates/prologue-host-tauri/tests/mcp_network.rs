@@ -715,3 +715,30 @@ fn sys16_native_dispatch_refuses_private_dns_and_redirects() {
     assert_eq!(seen.lock().unwrap().len(), 1);
     stop.store(true, Ordering::SeqCst);
 }
+
+/// 网页通道不吃 Runtime 级回环开关（113-7 R4-01）：在命令层守住，`allows` / `for_channel` 之后怎么改写都不能
+/// 让 `model_network_prepare` 的 `web` 通道到回环；同一个回环端点走 `mcp` 通道照旧能准备。
+#[test]
+fn web_channel_prepare_to_loopback_is_refused_even_with_loopback_allowed() {
+    let (port, seen, stop) = start_loopback(|_, stream| write_http(stream, 200, &[], b"reached"));
+    let (app, _) = harness();
+    let window = window(&app);
+    ready(&window);
+    for endpoint in [
+        format!("http://127.0.0.1:{port}/"),
+        format!("https://127.0.0.1:{port}/"),
+        format!("http://localhost:{port}/"),
+        format!("https://[::1]:{port}/"),
+    ] {
+        let refused = invoke(
+            &window,
+            "model_network_prepare",
+            json!({"channel":"web","endpoint":endpoint,"body":[],"timeoutMs":3000,"authScheme":"none","extraHeaders":{},"method":"GET"}),
+        )
+        .unwrap_err();
+        assert_eq!(refused["code"], "NETWORK_TARGET_DENIED", "{endpoint}");
+    }
+    assert!(!prepare_mcp(&window, port, "POST").is_empty());
+    assert_eq!(seen.lock().unwrap().len(), 0);
+    stop.store(true, Ordering::SeqCst);
+}

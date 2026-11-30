@@ -34,7 +34,7 @@ import { admitAgentStart } from "./agent-run-admission.js";
 import { chooseMemory, createRunMemoryContext, type RunMemoryBinding, type SelectedRunMemory } from "../../agent/core/index.js";
 import type { MemoryModelOrigin } from "../../memory/core/index.js";
 import { parkedRunCheck } from "../../orchestration/core/index.js";
-import { bindAgentTools, freezeAgentRecipe } from "./agent-run-recipe.js";
+import { bindAgentTools, freezeAgentRecipe, replayedMount } from "./agent-run-recipe.js";
 import { wireRunCollaborators } from "./agent-run-collaborators.js";
 import { wireToolRunner } from "./agent-run-tool-runner.js";
 import { driveAgentRun, watchAgentRun } from "./agent-run-drive.js";
@@ -399,7 +399,8 @@ async function startAgentRunHere(
     },
     async () => resolved,
   );
-  const frozen = committed?.replayed === true ? { ...resolved, mount: committed.value.mount } : resolved;
+  const frozen = committed?.replayed === true
+    ? { ...resolved, mount: replayedMount(committed.value.mount, scope.sources, scope.ledgerFailures) } : resolved;
   const frozenRecipe = Object.assign(recipe, { historyMessages, omittedOpenings: conversation?.omittedOpenings ?? [], textMounted, frozen, carried, knownKeys });
 
   // 二、这一轮的工具面：谁能写、能用哪些工具、由谁干活。

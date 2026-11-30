@@ -93,6 +93,8 @@ export interface MemoryHostOptions {
   readonly startWallTimeMs?: number;
   /** 预置出网放行，省掉每个测试都先调 allowNetwork。默认全拒。 */
   readonly network?: NetworkAllowance;
+  /** App 点名的主机（同 Node Host 的 `network.allowedPrivateHosts`：局域网主机，或连同端口点名的回环主机）。 */
+  readonly allowedPrivateHosts?: readonly string[];
   /** 脚本化命令结果。没脚本的可执行文件回 127。 */
   readonly commands?: Readonly<Record<string, Partial<CommandReceipt>>>;
 }
@@ -243,6 +245,7 @@ export function createMemoryHost(
   let nextToken = 1;
   // 与真实 Host 同一默认：不声明就全拒。
   let allowance: NetworkAllowance = options.network ?? DENY_ALL;
+  const privateHosts = (options.allowedPrivateHosts ?? []).map((host) => host.trim().toLowerCase());
   const logs = new Map<string, Uint8Array[]>();
   const leases = new Map<
     string,
@@ -454,7 +457,7 @@ export function createMemoryHost(
           `Egress on the "${input.channel}" channel was never allowed for this Runtime.`,
         );
       }
-      checkNetworkTarget(input.endpoint, channelAllowance(allowance, input.channel));
+      checkNetworkTarget(input.endpoint, channelAllowance(allowance, input.channel), privateHosts);
       probe.authScheme = input.authScheme;
       if (input.extraHeaders !== undefined) {
         probe.extraHeaders = input.extraHeaders;

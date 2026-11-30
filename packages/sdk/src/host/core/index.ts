@@ -73,6 +73,7 @@ export {
   CHANNELS_NEEDING_CREDENTIAL,
   channelAllowance,
   isChannelAllowed,
+  isNamedHost,
   isLoopbackHost,
   MAX_REDIRECTS,
   type CheckedTarget,

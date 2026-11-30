@@ -31,24 +31,26 @@
 8. **`control.resume()` 对正在跑的是空操作**（原来 `AGENT_CONTROL_INVALID`）；已结束的报 `RUN_NOT_RUNNING`（原来 `AGENT_CONTROL_INVALID`）。
 9. **`hand-off` 点名现在这个角色**：回 `{ to, dropped: [], unchanged: true }`，工具结果写「already the current character; nothing changed」，**不发 `handed-off` 事件**；`drop` 里写错的类名照样 `HANDOFF_FILTER_INVALID`，写对的不丢任何东西。原来 `HANDOFF_TARGET_UNAVAILABLE`。公开的 `prepareHandoff` 本身不变（交给自己仍拒）。
 10. **模型点了这一次请求没摆出来的工具名**（编的、名单里有但角色没给的、接管前旧角色的、只在历史里出现的）：那一条**不执行**，回一条失败的 `tool-result`（`errorCode: "AGENT_TOOL_NOT_ALLOWED"`）进历史，不算工具次数；同一批里合法的照跑，下一轮照常。原来 Model 层整批以 `MODEL_TOOL_NOT_DECLARED` 拒、发 `model-response-repair`（`tool-not-declared`）、只纠正一次、再错整跑失败。单次模型调用（非 Agent 路径）现在把模型点的名字原样交给调用方（线上名能翻回规范名就翻），不再失败。
-11. **网页通道（`fetch-page`、网页摄入、网页搜索）不吃回环开关。** `network.loopback` 是整台 Runtime 的（为本机模型 / MCP 开），网页通道上 http 与 https 到回环、私网、链路本地、云元数据一律 `NETWORK_TARGET_DENIED`，重定向逐跳照核；唯一例外是 App 点了名的局域网主机（Node `allowedPrivateHosts`，明文也行）。Node、Memory、Tauri 三个 Host 同义。原来开了 `loopback` 时网页通道能到 `https://127.0.0.1`。`fetch-page` 工具这一层也收 `http://`（原来只收 `https://`，`TOOL_ARGUMENTS_INVALID`）——公网明文照旧被 Host 拒，实际多出来的只有点了名的局域网主机的明文。
+11. **网页通道（`fetch-page`、App 调的网页摄入 `ingestWebPage`、网页搜索 `webSearch` 与模型的 `web-search`）不吃回环开关。** `network.loopback` 是整台 Runtime 的（为本机模型 / MCP 开），网页通道上 http 与 https 到回环、私网、链路本地、云元数据一律 `NETWORK_TARGET_DENIED`，重定向逐跳照核；唯一例外是 App 在 Host 配置里点了名的主机（Node `createNodeHost({ network: { allowedPrivateHosts } })`，明文也行）：局域网主机，或**连同端口**点名的回环主机（`"127.0.0.1:8888"`、`"localhost:8888"`、`"[::1]:8888"`；不带端口的回环条目不算，同一台主机上没点名的端口、重定向到没点名的端口照旧拒）。Node、Memory 同义；Tauri Host 还没有点名名单（`D-19`），网页通道到回环与局域网一律拒。原来开了 `loopback` 时网页通道能到 `https://127.0.0.1`。`fetch-page` 工具这一层也收 `http://`（原来只收 `https://`，`TOOL_ARGUMENTS_INVALID`）——公网明文照旧被 Host 拒，实际多出来的只有点了名的局域网主机的明文。
 12. **`find-skills` 命中一个词也列**，按命中词数排序，理由里写「n of m words」。原来要每个词都命中。
 13. **写后检查（`after-write-check`）**：执行器回答里多出来的键（顶层、`command` 里的 `grants` / `escalate` / `envAllowlist` 等）忽略、一样都不带过去；`timeoutMs` 超过 `config.tool.maxTimeoutMs` 夹到上限（非正整数照旧「没跑」）。原来多余键与超时都写成「not checked」。
 
 ## C. 新增
 
-- `AgentStartInput.mount.sources` / `mount.artifacts` 可以给 `"all"`：开跑那一刻这台 Runtime 上登记的全部（资料源只算有就绪索引、没撤销的）。不给仍是一样都不挂。开始指纹记 `"all"` 本身，同一个键重发按账上那份名单挂、不冲突。子任务照父亲冻住的那份名单挂。
+- `AgentStartInput.mount.sources` / `mount.artifacts` 可以给 `"all"`：开跑那一刻这台 Runtime 上登记的全部（资料源只算有就绪索引、没撤销的）。不给仍是一样都不挂。开始指纹记 `"all"` 本身，同一个键重发按账上那份名单挂、不冲突（账上的资料源之后撤销了就滤掉，记 `mount-sources-dropped`，不让重发失败）。子任务照父亲冻住的那份名单挂。
 - `config.agent.todo?: { maxItems?: number; maxChars?: number }`（默认 100 / 1000）。
 - `config.tool.surface?: { maxTextChars?: number; maxPathChars?: number }`（`surface-act` 一次打字 / 上传下载路径的上限，默认 8192 / 1024；类型 `SurfaceToolLimits`，默认值在 `tool` 模块）。数值写坏的夹到至少一，不拒装配。
 - 导出：`DEFAULT_TODO_LIMITS`、类型 `TodoLimits`、`TodoTrim`、`SteerWithdrawal`、`SleepReceipt`。
 - 错误码 `GUARDRAIL_NOT_FOUND`。
+- Node Host `network.allowedPrivateHosts` 的条目可以带端口（`"127.0.0.1:8888"`、`"[::1]:8888"`）；带端口的只认那一个端口，回环主机只认带端口的条目。`createMemoryHost` 新增同名入参 `allowedPrivateHosts`。
+- 审计种类 `mount-sources-dropped`（`runtime.ledgerFailures`）：同一个开始键重发时，账上那份挂载里已撤销或搜不了的资料源被滤掉，照常开跑。
 
 ## D. 注意事项
 
 - 一台 Runtime 上托管多个空间的 App **不该用 `mount: { sources: "all", artifacts: "all" }`**：它会挂上别的空间登记的资料源与资产（跨空间，C-11）。照旧逐项点名。`mount` 的形状是 `{ sources?: readonly string[] | "all"; artifacts?: readonly string[] | "all"; textResources?: readonly ResourceBinding[] }`，三项各管各的。
 - **没点名 `mode` 的跑行为变了**（见 B3）：可写沙箱上默认 `build`。原来只读的跑现在可能开始写文件、跑命令，从而**带来原来没有的审批提示**。要保持只读就点名 `mode: "read-only"` 或给 `sandbox: "read-only"`。
-- Work 的 `withdrawSteer` 调用方原来按 `AGENT_STEER_ALREADY_APPLIED` / `AGENT_STEER_NOT_FOUND` / `RUN_NOT_RUNNING` 分支，换成读 `outcome`：`withdrawn` = 撤成了；`already-applied` = 已进上下文、撤不回；`not-found` = 去撤会话排队里那一条（跑已结束时也是这个结果，不再抛 `RUN_NOT_RUNNING`）。
-- Work 把 `model-response-repair`（`reason: "tool-not-declared"`）投影成一条活动行，并在测试与时间线正则里断言 `MODEL_TOOL_NOT_DECLARED`：这个 reason 与这个码都没了。点了没摆出来的工具，现在就是一次普通的失败工具调用（`tool-result`，`errorCode: "AGENT_TOOL_NOT_ALLOWED"`）。删掉那条投影，从断言与正则里去掉这个码。
-- 幂等键里原来为满足 ASCII 片段规则做的转义 / 哈希可以删掉，直接传原文；`findAgentStart` 查询用同一串原文。要能重发、要能 `findAgentStart` 的跑**必须给键**——不给键的跑不进账。
+- 按 `AGENT_STEER_ALREADY_APPLIED` / `AGENT_STEER_NOT_FOUND` / `RUN_NOT_RUNNING` 分支的 `withdrawSteer` 调用方，换成读 `outcome`：`withdrawn` = 撤成了；`already-applied` = 已进上下文、撤不回；`not-found` = 去撤会话排队里那一条（跑已结束时也是这个结果，不再抛 `RUN_NOT_RUNNING`）。
+- 展示或断言 `model-response-repair`（`reason: "tool-not-declared"`）或 `MODEL_TOOL_NOT_DECLARED` 的代码：这个 reason 与这个码都没了。点了没摆出来的工具，现在就是一次普通的失败工具调用（`tool-result`，`errorCode: "AGENT_TOOL_NOT_ALLOWED"`），按普通工具失败展示即可。
+- 幂等键里原来为满足 ASCII 片段规则做的转义 / 哈希可以删掉，直接传原文；`findAgentStart` / `inspectIdempotent` / `releaseIdempotent`（`agent-start`）查询用同一串原文。要能重发、要能 `findAgentStart` 的跑**必须给键**——不给键的跑不进账。
 - 依赖「超过 20 条待办报错」「同时只有一条进行中」的界面逻辑要改：可能同时几条进行中、做完的可能重开。
-- 网页抓取若要到本机或局域网服务：本机的走不通（回环开关只给模型 / MCP）；局域网的要在 Node Host 的 `allowedPrivateHosts` 里点名。
+- **自建的本机搜索（SearXNG）、本机文档服务、局域网服务**：网页搜索、App 的网页摄入与 `fetch-page` 都受同一条规则。要用就在 Node Host 的 `allowedPrivateHosts` 里点名——本机的连同端口写（`"127.0.0.1:8888"`），局域网的写主机名或 IP。只开 `network.loopback` 不够（它只给模型 / MCP）。Tauri Host 上暂时没有这个口子。

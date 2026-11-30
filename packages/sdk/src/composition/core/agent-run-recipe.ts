@@ -11,6 +11,7 @@ import { DEFAULT_CONTEXT_WINDOW_TOKENS } from "../../context/core/index.js";
 import { MCP_TOOL_PREFIX } from "../../mcp/core/index.js";
 import { createPrologueError, fingerprintText } from "../../kernel/core/index.js";
 import type { AuditEntry } from "../../observability/core/index.js";
+import type { SourceRegistry } from "../../source/core/index.js";
 import { DENY_ALL } from "../../host/core/index.js";
 import { freezeStart, isToolAllowed, type AgentRunGrants } from "../../agent/core/index.js";
 import { freezeSubagentWorkspaces, subagentWorkspaceFact } from "../../agent/core/index.js";
@@ -73,6 +74,23 @@ function screenSkillNames(agent: AgentLaunch["agent"], rootRef: AgentLaunch["roo
   if (unknown.length > 0) {
     ledger.push({ seq: ledger.length + 1, kind: "tool-names-ignored", detail: `Skills this run cannot use were left out: ${[...unknown].sort().join(", ")}.` });
   }
+}
+
+/**
+ * 同一个键重发时按账上那份挂载走，但资料源要再和**现在搜得了的**求一次交：账上那一份是第一次开跑时冻的，之后撤销了
+ * 或没了的资料源一搜就失败，会让每一次同键重发都起不来。滤掉的记一条开发期诊断（`mount-sources-dropped`）。
+ */
+export function replayedMount<M extends { readonly sources: readonly string[] }>(
+  stored: M,
+  sources: Pick<SourceRegistry, "list">,
+  ledger: AuditEntry[],
+): M {
+  const searchable = new Set(sources.list().filter((one) => !one.revoked && one.readyRevision !== undefined).map((one) => one.ref.id));
+  const kept = stored.sources.filter((id) => searchable.has(id));
+  if (kept.length === stored.sources.length) return stored;
+  const dropped = stored.sources.filter((id) => !searchable.has(id));
+  ledger.push({ seq: ledger.length + 1, kind: "mount-sources-dropped", detail: `Mounted sources that can no longer be searched were left out: ${[...dropped].sort().join(", ")}.` });
+  return { ...stored, sources: Object.freeze(kept) };
 }
 
 /** 这台 Runtime 上存在的工具名：系统闭集、目录里的登记、这一跑的动态工具。不在这里的名字是「根本没有」，不是「没给」。 */

@@ -92,6 +92,10 @@ describe("待办清单", () => {
     const short = createTodoList({ emit: () => undefined, newId: () => "s1", limits: { maxItems: 5, maxChars: 2 } });
     short.replace([{ text: "a😀b" }]);
     expect(short.items[0]?.text).toBe("a");
+    // 上限只有一个单元、第一个字符在辅助平面：留下整个字符，不截成空的一条。
+    const tiny = createTodoList({ emit: () => undefined, newId: () => "t1", limits: { maxItems: 5, maxChars: 1 } });
+    tiny.replace([{ text: "😀 wave" }]);
+    expect(tiny.items[0]?.text).toBe("😀");
     // 空话仍然不是一条。
     expect(failure(() => todo.replace([{ text: "  " }])).code).toBe("AGENT_CONTROL_INVALID");
   });

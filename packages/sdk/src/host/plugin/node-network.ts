@@ -20,6 +20,7 @@ import {
   channelAllowance,
   checkNetworkTarget,
   checkRedirectTarget,
+  isNamedHost,
   DENY_ALL,
   isChannelAllowed,
   isLoopbackHost,
@@ -243,6 +244,7 @@ async function assertTargetResolves(
     allowance,
     url.protocol === "http:",
     privateHosts,
+    url.port !== "" ? url.port : url.protocol === "https:" ? "443" : "80",
   );
   return addresses;
 }
@@ -418,7 +420,7 @@ export class NodeNetwork {
     const localNoAuth = this.allowance.loopback === true && isLoopbackHost(wanted.hostname) && input.credentialRef === undefined;
     if (download && (wanted.username || wanted.password || wanted.protocol !== "https:" && !(localNoAuth && wanted.origin === download.origin) || isLoopbackHost(wanted.hostname) && wanted.origin !== download.origin)) throw createPrologueError("NETWORK_TARGET_DENIED", "An image download needs public HTTPS or its original loopback model origin.");
     // 自建在局域网里的模型服务（App 点了名的主机）和本机回环一样，可以不带钥匙。
-    const lanNoAuth = input.credentialRef === undefined && this.privateHosts.includes(wanted.hostname.replace(/^\[|\]$/g, "").toLowerCase());
+    const lanNoAuth = input.credentialRef === undefined && isNamedHost(input.endpoint, this.privateHosts);
     if (input.channel === "model" && input.authScheme === "none" && !download && !localNoAuth && !lanNoAuth) {
       throw createPrologueError(
         "MODEL_NETWORK_FAILED",

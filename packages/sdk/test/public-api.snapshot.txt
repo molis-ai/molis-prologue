@@ -9448,7 +9448,7 @@ export interface AuditExporter {
 }
 
 observability/core/audit.d.ts :: AuditKind
-export type AuditKind = "run-started" | "model-dispatched" | "prompt" | "text" | "tool-activity" | "model-activity" | "waiting" | "control" | "subagent" | "context" | "inbound-flagged" | "run-completed" | "run-failed" | "run-cancelled" | "run-tripped" | "ledger-write-failed" | "notify-failed" | "pending-store-failed" | "subagent-writeback-failed" | "collaboration-attempt-failed" | "continuation-failed" | "memory-promotion-failed" | "run-park-failed" | "run-park-delivery-failed" | "pack-restore-failed" | "stored-row-skipped" | "exporter-failed" | "tool-names-ignored" | "tool-timeout-clamped" | "permission-check-failed" | "permission-record-failed" | "permission-revoke-failed" | "unknown";
+export type AuditKind = "run-started" | "model-dispatched" | "prompt" | "text" | "tool-activity" | "model-activity" | "waiting" | "control" | "subagent" | "context" | "inbound-flagged" | "run-completed" | "run-failed" | "run-cancelled" | "run-tripped" | "ledger-write-failed" | "notify-failed" | "pending-store-failed" | "subagent-writeback-failed" | "collaboration-attempt-failed" | "continuation-failed" | "memory-promotion-failed" | "run-park-failed" | "run-park-delivery-failed" | "pack-restore-failed" | "stored-row-skipped" | "exporter-failed" | "tool-names-ignored" | "tool-timeout-clamped" | "mount-sources-dropped" | "permission-check-failed" | "permission-record-failed" | "permission-revoke-failed" | "unknown";
 
 observability/core/audit.d.ts :: AuditSink
 export interface AuditSink {
@@ -13830,6 +13830,7 @@ export interface MemoryHostOptions {
     readonly detached?: boolean;
     readonly startWallTimeMs?: number;
     readonly network?: NetworkAllowance;
+    readonly allowedPrivateHosts?: readonly string[];
     readonly commands?: Readonly<Record<string, Partial<CommandReceipt>>>;
 }
 

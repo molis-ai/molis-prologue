@@ -160,6 +160,20 @@ describe("开始时的精确覆盖", () => {
     expect(again.control.frozen.fingerprint).toBe(first.control.frozen.fingerprint);
   });
 
+  it("同一个键重发时账上挂着的资料源已撤销：滤掉照常开跑、记一条诊断，不让每次重发都失败", async () => {
+    const ctx = await ready();
+    const notes = ctx.runtime.sources.register({ id: "notes", kind: "web-page", label: "Notes" });
+    ctx.runtime.sources.build({ ref: notes.ref, chunks: [{ id: "c1", text: "hi there", origin: "notes#1" }] });
+    const keep = ctx.runtime.sources.register({ id: "keep", kind: "web-page", label: "Keep" });
+    ctx.runtime.sources.build({ ref: keep.ref, chunks: [{ id: "k1", text: "hi again", origin: "keep#1" }] });
+    await start(ctx, { idempotencyKey: "k-revoked", mode: "plan", mount: { sources: ["notes", "keep"] } });
+    ctx.runtime.sources.revoke(notes.ref);
+    const again = await start(ctx, { idempotencyKey: "k-revoked", mode: "plan", mount: { sources: ["notes", "keep"] } });
+    expect(again.control.frozen.mount.sources).toEqual(["keep"]);
+    const said = ctx.runtime.ledgerFailures.filter((one) => one.kind === "mount-sources-dropped").map((one) => one.detail).join("\n");
+    expect(said).toContain("notes");
+  });
+
   it("什么都不写就不额外收窄", async () => {
     const ctx = await ready();
     const { pack } = await start(ctx, { idempotencyKey: "d1", mode: "plan" });
