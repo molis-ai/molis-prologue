@@ -248,6 +248,7 @@ type AgentStartScope = Pick<
     | "policySnapshots"
     | "effectScopes"
     | "effects"
+    | "runPermissions"
     | "workspace"
     | "tools"
     | "systemTools" | "images" | "webSearch" | "speech"
@@ -616,7 +617,11 @@ async function startAgentRunHere(
     assertCurrent?.();
     run = await session.startRun(
       { ...packed, messages: history === "session" ? promptMessages.filter((message) => message.role === "user") : promptMessages },
-      (ctx) => driveAgentRun(scope, launch, runCells, ctx),
+      (ctx) => {
+        // 这一跑在 App 权限口里是谁、在哪个根上：开始驱动时登记，终态时由 `track` 扔掉。
+        scope.runPermissions?.bind(ctx.runRef.id, startInput.identity, launch.rootRef?.id);
+        return driveAgentRun(scope, launch, runCells, ctx);
+      },
       { carry: carried.map((one) => one.inputId), injections: injectedSnapshot.map(one => one.envelope.id),
         ...(childContinuation !== undefined && history === "session" ? { allowQueuedOpening: true } : {}),
         ...(acceptanceCheck === undefined ? {} : { assertBeforeAccept: () => { assertCurrent?.(); return acceptanceCheck(); } }),

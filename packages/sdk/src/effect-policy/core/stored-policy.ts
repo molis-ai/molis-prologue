@@ -224,6 +224,8 @@ function parseDecision(value: unknown): PolicyDecision | undefined {
     return undefined;
   }
   const via = decisionViaOf(row.via);
+  // App 的授权编号只是一句关联：读不成就丢掉，照样读得回这笔结论。
+  const grantId = asString(row.grantId);
   const why = row.why === undefined ? undefined : asString(row.why);
   const source = row.source === undefined ? undefined : asString(row.source);
   if (row.why !== undefined && why === undefined) {
@@ -241,6 +243,7 @@ function parseDecision(value: unknown): PolicyDecision | undefined {
     ...(via === undefined ? {} : { via }),
     ...(why === undefined ? {} : { why }),
     ...(source === undefined ? {} : { source: source as RuleSource }),
+    ...(grantId === undefined ? {} : { grantId }),
   };
 }
 
