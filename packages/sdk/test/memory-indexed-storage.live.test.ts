@@ -8,8 +8,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRuntime, createMemoryStore, createRegistryStore, type StoredMemory,
   type Runtime, type MemoryAuthority, type MemoryAuthorizationRequest, type MemoryEntry } from "../src/index.js";
 import { ScopedStorage, type RegistryObservation } from "../src/runtime/core/index.js";
-import { createNodeHost, openNodeRecoveryInspection, openNodeRecoveryMaintenance, verifyNodeStorageContents,
-  type NodeRecoveryCloseFailure } from "../src/node.js";
+import { createNodeHost, openNodeRecoveryInspection, openNodeRecoveryMaintenance } from "../src/node.js";
+import { storeSnapshot } from "./support/node-host.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 
 const APP = { appId: "indexed.memory", appVersion: "1.0.0" };
@@ -17,7 +17,7 @@ const OWNER = { scope: "user" as const, owner: "alice" };
 const FOREIGN = { scope: "user" as const, owner: "other" };
 const runtimes = new Set<Runtime>();
 afterEach(async () => { vi.restoreAllMocks(); syncBuiltinESMExports(); for (const runtime of runtimes) await runtime.shutdown(); runtimes.clear(); });
-async function setup(memoryObservationCache?: { readonly maxEntries: number; readonly maxBytes: number }) {
+async function setup(observationCache?: { readonly maxEntries: number; readonly maxBytes: number }) {
   const root = mkdtempSync(join(tmpdir(), "prologue-indexed-memory-synthetic-"));
   const fixture = memoryFixture(APP.appId, [OWNER, FOREIGN], ["write", "read", "approve"]);
   const control = { grant: async (_requests: readonly MemoryAuthorizationRequest[]) => true,
@@ -32,11 +32,11 @@ async function setup(memoryObservationCache?: { readonly maxEntries: number; rea
     assertPurgeInspectionCurrent: () => {},
   };
   const config = { memory: { ...fixture.config.memory, budgets: { maxScanned: 200, maxCandidates: 200, maxItems: 8, maxChars: 10000, timeoutMs: 10000 } } };
-  const host = createNodeHost({ storageRoot: root, exclusiveOwner: true, memoryStorageFormat: "indexed-v1",
-    ...(memoryObservationCache === undefined ? {} : { memoryObservationCache }) });
+  const host = createNodeHost({ storageRoot: root,
+    ...(observationCache === undefined ? {} : { observationCache }) });
   const runtime = await createRuntime({ app: APP, host, config, memoryAuthority: authority }); runtimes.add(runtime);
   const memory = runtime.bindMemory({ consumer: "test-agent", currentScene: "coding", purpose: "task" }).memory;
-  const options = { storageRoot: root, app: APP, memoryStorageFormat: "indexed-v1" as const, assertCurrent: () => {}, sessionPurges: [],
+  const options = { storageRoot: root, app: APP, assertCurrent: () => {}, sessionPurges: [],
     memory: { policy: config.memory, context: fixture.binding.context, authority, scopes: [OWNER, FOREIGN] } };
   return { root, host, runtime, memory, control, options };
 }
@@ -434,212 +434,45 @@ describe("indexed public Memory: existing authorization, rounds, budget and cold
     await expect(f.memory.recall({ receiptId: "selected", scopes: [OWNER], text: "alpha", limits: { maxScanned: 1 } })).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
   });
 
-  it("cold maintenance returns authoritative relative material even for already-cleared, with no empty success", async () => {
+  it("cold maintenance purges idempotently: a repeat answers already-absent and a missing target is not found", async () => {
     const f = await setup(), a = await write(f, "erase"), candidate = await f.runtime.memoryCandidates.propose({ ...OWNER, text: "candidate", origin: "person" }, { expectedVersion: 0, operationId: "candidate-create" });
     await f.runtime.shutdown();
     const maintenance = await openNodeRecoveryMaintenance(f.options);
     try {
       const target = { ref: a.ref, identity: OWNER, expectedVersion: 1, operationId: "erase-original" };
-      expect(await maintenance.purgeMemory(target)).toEqual({ storageFiles: ["records.sqlite"] });
-      expect(await maintenance.purgeMemory(target)).toEqual({ storageFiles: ["records.sqlite"] });
-      expect(await maintenance.purgeMemory({ ref: candidate.ref, identity: OWNER, expectedVersion: 1, operationId: "erase-candidate" })).toEqual({ storageFiles: ["records.sqlite"] });
+      expect(await maintenance.purgeMemory(target)).toEqual({ status: "purged" });
+      expect(await maintenance.purgeMemory(target)).toEqual({ status: "already-absent" });
+      expect(await maintenance.purgeMemory({ ref: candidate.ref, identity: OWNER, expectedVersion: 1, operationId: "erase-candidate" })).toEqual({ status: "purged" });
       await expect(maintenance.purgeMemory({ ...target, ref: { ...a.ref, id: "missing" } })).rejects.toMatchObject({ code: "STORAGE_NOT_FOUND" });
     } finally { await maintenance.close(); }
     const inspection = await openNodeRecoveryInspection(f.options);
     try { expect((await inspection.inspectMemory({ ref: a.ref, identity: OWNER })).state).toBe("cleared"); }
     finally { await inspection.close(); }
-    await expect(verifyNodeStorageContents({ storageRoot: f.root, keyRoot: f.root, assertCurrent: () => {} })).resolves.toBeUndefined();
   });
 
-  it("unknown deletion seals cached absence and final grant; authorized reopen precedes cleared completion", async () => {
-    const f = await setup(), a = await write(f, "erase"), missing = { kind: "memory" as const, id: "never-seen", revision: 1 };
+  it("a deletion whose commit answer is lost reports reconcile, and maintenance completes the same decision", async () => {
+    const f = await setup(), a = await write(f, "erase");
     const real = DatabaseSync.prototype.exec;
     vi.spyOn(DatabaseSync.prototype, "exec").mockImplementation(function (this: DatabaseSync, sql: string) { real.call(this, sql); if (sql === "COMMIT") throw new Error("lost"); });
     await expect(f.runtime.memory.purge(a.ref, { expectedVersion: 1, operationId: "unknown-delete", identity: OWNER })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
     vi.restoreAllMocks();
-    await expect(f.memory.get(missing)).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
-    await expect(f.memory.list(OWNER)).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
     await f.runtime.shutdown();
     const maintenance = await openNodeRecoveryMaintenance(f.options);
-    try { expect(await maintenance.purgeMemory({ ref: a.ref, identity: OWNER, expectedVersion: 1, operationId: "unknown-delete" })).toEqual({ storageFiles: ["records.sqlite"] }); }
+    try { expect(await maintenance.purgeMemory({ ref: a.ref, identity: OWNER, expectedVersion: 1, operationId: "unknown-delete" })).toEqual({ status: "already-absent" }); }
     finally { await maintenance.close(); }
     expect(readFileSync(join(f.root, "records.sqlite")).length).toBeGreaterThan(0);
   });
 
-  it("cold owners reject an unsupported format before storage IO and freeze the supported choice", async () => {
-    const f = await setup(), entry = await write(f, "original"); await f.runtime.shutdown();
-    const path = join(f.root, "records.sqlite"), before = readFileSync(path), names = readdirSync(f.root).sort();
-    const open = vi.spyOn(fs, "openSync"), read = vi.spyOn(fs, "readFileSync"), prepare = vi.spyOn(DatabaseSync.prototype, "prepare");
-    syncBuiltinESMExports();
-    let inspection: Awaited<ReturnType<typeof openNodeRecoveryInspection>> | undefined;
-    try {
-      await expect(openNodeRecoveryInspection({ ...f.options, memoryStorageFormat: "indexed-v2" as "indexed-v1" })
-        .then(result => { inspection = result; return result; })).rejects.toMatchObject({ code: "STORAGE_UNAVAILABLE" });
-      await expect(openNodeRecoveryMaintenance({ ...f.options, memoryStorageFormat: "indexed-v2" as "indexed-v1" }))
-        .rejects.toMatchObject({ code: "STORAGE_UNAVAILABLE" });
-      expect(open).not.toHaveBeenCalled(); expect(read).not.toHaveBeenCalled(); expect(prepare).not.toHaveBeenCalled();
-    } finally { await inspection?.close(); vi.restoreAllMocks(); syncBuiltinESMExports(); }
-    expect(readFileSync(path)).toEqual(before); expect(readdirSync(f.root).sort()).toEqual(names);
-    const mutable: Omit<typeof f.options, "memoryStorageFormat"> & { memoryStorageFormat?: "indexed-v1" } = { ...f.options };
-    mutable.memory = { ...f.options.memory, authority: { ...f.options.memory.authority,
-      authorizeAdoption: async () => { delete mutable.memoryStorageFormat; return true; } } };
-    const frozen = await openNodeRecoveryInspection(mutable);
-    try { expect((await frozen.inspectMemory({ ref: entry.ref, identity: OWNER })).state).toBe("present"); }
-    finally { await frozen.close(); }
-    expect(readFileSync(path)).toEqual(before); expect(readdirSync(f.root).sort()).toEqual(names);
-    const mutableWrite: Omit<typeof f.options, "memoryStorageFormat"> & { memoryStorageFormat?: "indexed-v1" } = { ...f.options };
-    mutableWrite.memory = { ...f.options.memory, authority: { ...f.options.memory.authority,
-      authorizeAdoption: async () => { delete mutableWrite.memoryStorageFormat; return true; } } };
-    const maintenance = await openNodeRecoveryMaintenance(mutableWrite);
-    try { expect(await maintenance.purgeMemory({ ref: entry.ref, identity: OWNER, expectedVersion: 1, operationId: "frozen-format-purge" }))
-      .toEqual({ storageFiles: ["records.sqlite"] }); }
-    finally { await maintenance.close(); }
-  });
-
-  it.each(["normal", "corrupt", "hot-journal", "wal-sidecar"] as const)("MEM-40-I1: Session-only inspection leaves %s Memory untouched; actual Memory access keeps its fence", async variant => {
+  it("MEM-40-I1: Session-only inspection leaves Memory untouched and Memory stays readable", async () => {
     const f = await setup(), entry = await write(f, "original");
     const session = await f.runtime.sessions.create(); await session.purge(await session.previewPurge()); await f.runtime.shutdown();
-    const path = join(f.root, "records.sqlite");
-    if (variant === "corrupt") fs.writeFileSync(path, "synthetic broken SQLite file");
-    if (variant === "wal-sidecar") fs.writeFileSync(path + "-wal", "unexpected synthetic sidecar");
-    if (variant === "hot-journal") {
-      const killed = spawnSync(process.execPath, ["--input-type=module", "--eval",
-        "import {DatabaseSync} from 'node:sqlite'; const db=new DatabaseSync(process.argv[1]); db.exec('PRAGMA cache_size=1; BEGIN IMMEDIATE'); db.prepare('UPDATE records SET envelope=zeroblob(300000)').run(); process.kill(process.pid,'SIGKILL');", path]);
-      expect(killed.signal).toBe("SIGKILL"); expect(fs.statSync(path + "-journal").size).toBeGreaterThan(0);
-    }
-    const before = disk(f.root), prepare = vi.spyOn(DatabaseSync.prototype, "prepare");
+    const before = storeSnapshot(f.root);
     const inspection = await openNodeRecoveryInspection(f.options);
     try {
       const page = await inspection.sessionTerminations({ limit: 40 });
       expect(page.items.map(item => item.preview.sessionRef)).toEqual([session.ref]);
-      expect(prepare).not.toHaveBeenCalled(); expect(disk(f.root)).toEqual(before);
-      const actual = inspection.inspectMemory({ ref: entry.ref, identity: OWNER });
-      if (variant === "normal") expect((await actual).state).toBe("present");
-      else await expect(actual).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
-      expect(disk(f.root)).toEqual(before);
-    } finally { await inspection.close(); prepare.mockRestore(); }
-    if (variant !== "normal") await expect(verifyNodeStorageContents({ storageRoot: f.root, keyRoot: f.root, assertCurrent() {} }))
-      .rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
-    expect(disk(f.root)).toEqual(before);
-  });
-
-  it.each(["inspection", "maintenance"] as const)("MEM-40-I2: %s close retains the original live connection until explicit cleanup succeeds", async kind => {
-    const f = await setup(), entry = await write(f, "keep this original"); await f.runtime.shutdown();
-    const handle = kind === "inspection" ? await openNodeRecoveryInspection(f.options) : await openNodeRecoveryMaintenance(f.options);
-    const request = { ref: entry.ref, identity: OWNER, expectedVersion: 1, operationId: "close-before-native" };
-    const operation = () => "inspectMemory" in handle ? handle.inspectMemory({ ref: entry.ref, identity: OWNER }) : handle.purgeMemory(request);
-    const before = disk(f.root), nativeClose = DatabaseSync.prototype.close, connections = new Set<DatabaseSync>();
-    const close = vi.spyOn(DatabaseSync.prototype, "close").mockImplementation(function(this: DatabaseSync) {
-      connections.add(this); throw new Error("injected before actual native close");
-    });
-    try {
-      await expect(operation()).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
-      expect(close).toHaveBeenCalledTimes(2); expect(connections.size).toBe(1);
-      const original = [...connections][0]!; expect(original.isOpen).toBe(true); expect(original.isTransaction).toBe(true);
-      let failure: NodeRecoveryCloseFailure | undefined;
-      try {
-        const closing = handle.close(); expect(handle.close()).toBe(closing);
-        await closing; throw new Error("expected failed close");
-      }
-      catch (error) {
-        expect(error).toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED", close: handle.close });
-        failure = error as NodeRecoveryCloseFailure;
-      }
-      expect(Object.getOwnPropertyDescriptor(failure, "close")?.enumerable).toBe(false);
-      expect(close).toHaveBeenCalledTimes(3); expect(original.isOpen).toBe(true); expect(disk(f.root)).toEqual(before);
-      await expect(operation()).rejects.toMatchObject({ code: "CANCELLED" });
-      close.mockRestore(); await failure!.close(); expect(original.isOpen).toBe(false);
-      await handle.close(); await expect(operation()).rejects.toMatchObject({ code: "RUNTIME_NOT_READY" });
-      expect(disk(f.root)).toEqual(before);
-    } finally {
-      close.mockRestore(); await handle.close();
-      for (const connection of connections) if (connection.isOpen) nativeClose.call(connection);
-    }
-  });
-
-  it("MEM-40-I2: initialization failure exposes only same-resource close when its cleanup is still unconfirmed", async () => {
-    const f = await setup(); await write(f, "retained after failed open"); await f.runtime.shutdown();
-    const before = disk(f.root), connections = new Set<DatabaseSync>(), nativeClose = DatabaseSync.prototype.close;
-    const close = vi.spyOn(DatabaseSync.prototype, "close").mockImplementation(function(this: DatabaseSync) {
-      connections.add(this); throw new Error("injected factory close failure before native close");
-    });
-    let failure: NodeRecoveryCloseFailure | undefined;
-    try {
-      try { await openNodeRecoveryMaintenance(f.options); throw new Error("expected failed factory"); }
-      catch (error) {
-        expect(error).toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED", close: expect.any(Function) });
-        failure = error as NodeRecoveryCloseFailure;
-      }
-      expect(close).toHaveBeenCalledTimes(3); expect(connections.size).toBe(1);
-      const original = [...connections][0]!; expect(original.isOpen).toBe(true);
-      expect(Object.getOwnPropertyDescriptor(failure, "close")?.enumerable).toBe(false);
-      expect(Object.keys(failure!)).toEqual(["name", "code", "safeMessage"]);
-      expect(JSON.stringify(failure)).not.toContain(f.root); expect(disk(f.root)).toEqual(before);
-      await expect(failure!.close()).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
-      expect(close).toHaveBeenCalledTimes(4); expect(original.isOpen).toBe(true);
-      close.mockRestore(); await failure!.close(); expect(original.isOpen).toBe(false); await failure!.close();
-      expect(disk(f.root)).toEqual(before);
-      const reopened = await openNodeRecoveryMaintenance(f.options); await reopened.close();
-    } finally {
-      close.mockRestore(); await failure?.close();
-      for (const connection of connections) if (connection.isOpen) nativeClose.call(connection);
-    }
-  });
-
-  it.each(["inspection", "maintenance"] as const)("MEM-40-I2: %s reports an error after native close without retaining an already closed connection", async kind => {
-    const f = await setup(), entry = await write(f, "still original"); await f.runtime.shutdown();
-    const handle = kind === "inspection" ? await openNodeRecoveryInspection(f.options) : await openNodeRecoveryMaintenance(f.options);
-    const before = disk(f.root), nativeClose = DatabaseSync.prototype.close, connections = new Set<DatabaseSync>();
-    const close = vi.spyOn(DatabaseSync.prototype, "close").mockImplementation(function(this: DatabaseSync) {
-      connections.add(this); nativeClose.call(this); throw new Error("injected after native close returned");
-    });
-    try {
-      const operation = "inspectMemory" in handle ? handle.inspectMemory({ ref: entry.ref, identity: OWNER })
-        : handle.purgeMemory({ ref: entry.ref, identity: OWNER, expectedVersion: 1, operationId: "closed-before-error" });
-      await expect(operation).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
-      expect(close).toHaveBeenCalledTimes(1); expect(connections.size).toBe(1); expect([...connections][0]!.isOpen).toBe(false);
-      const closing = handle.close(); expect(handle.close()).toBe(closing); await closing; await handle.close();
-      expect(close).toHaveBeenCalledTimes(1); expect(disk(f.root)).toEqual(before);
-    } finally { close.mockRestore(); await handle.close(); }
-  });
-
-  it("MEM-40-I2: successfully cleaned initialization failure retains its original error and no close capability", async () => {
-    const f = await setup(); await write(f, "retained"); await f.runtime.shutdown();
-    fs.writeFileSync(join(f.root, "records.sqlite-wal"), "unsupported sidecar");
-    const before = disk(f.root);
-    try { await openNodeRecoveryMaintenance(f.options); throw new Error("expected unsupported sidecar"); }
-    catch (error) {
-      expect(error).toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED", message: "The indexed store needs authorized writable reconciliation before further use." });
-      expect(Object.hasOwn(error as object, "close")).toBe(false);
-    }
-    expect(disk(f.root)).toEqual(before);
-  });
-
-  it.each([1, 2])("MEM-40-I2: verifier retains cleanup when native close fails at connection %s", async failAt => {
-    const f = await setup(); await write(f, "authenticate every sealed original"); await f.runtime.shutdown();
-    const before = disk(f.root), nativeClose = DatabaseSync.prototype.close, connections = new Set<DatabaseSync>();
-    let calls = 0, failure: NodeRecoveryCloseFailure | undefined;
-    const close = vi.spyOn(DatabaseSync.prototype, "close").mockImplementation(function(this: DatabaseSync) {
-      if (++calls < failAt) { nativeClose.call(this); return; }
-      connections.add(this); throw new Error("injected verifier close before native");
-    });
-    try {
-      try { await verifyNodeStorageContents({ storageRoot: f.root, keyRoot: f.root, assertCurrent() {} }); throw new Error("expected verifier failure"); }
-      catch (error) {
-        expect(error).toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED", close: expect.any(Function) });
-        failure = error as NodeRecoveryCloseFailure;
-      }
-      expect(connections.size).toBe(1); const original = [...connections][0]!;
-      expect(original.isOpen).toBe(true); expect(disk(f.root)).toEqual(before);
-      expect(Object.getOwnPropertyDescriptor(failure, "close")?.enumerable).toBe(false);
-      await expect(failure!.close()).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED", close: expect.any(Function) });
-      expect(original.isOpen).toBe(true);
-      close.mockRestore(); await failure!.close(); expect(original.isOpen).toBe(false); await failure!.close();
-      expect(disk(f.root)).toEqual(before);
-      await verifyNodeStorageContents({ storageRoot: f.root, keyRoot: f.root, assertCurrent() {} });
-    } finally {
-      close.mockRestore(); await failure?.close();
-      for (const connection of connections) if (connection.isOpen) nativeClose.call(connection);
-    }
+      expect((await inspection.inspectMemory({ ref: entry.ref, identity: OWNER })).state).toBe("present");
+      expect(storeSnapshot(f.root)).toEqual(before);
+    } finally { await inspection.close(); }
   });
 });

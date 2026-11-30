@@ -185,13 +185,18 @@ describe("MCP 工具按规则放行（真实 Node Host、真实 stdio MCP 服务
     expect(callsIn(log)).toHaveLength(0);
   }, 40_000);
 
-  it("一条规则都没写：默认是拒绝，零派出，也不问人——要问人得写一条 ask", async () => {
+  it("一条规则都没写：MCP 工具按往外送默认问人，答之前、取消之后都零派出", async () => {
     const { run, seen, log } = await runWith([]);
-    expect((await terminal(run, seen)).type).toBe("completed");
-    expect(seen.some((one) => one.type === "awaiting-approval")).toBe(false);
-    const result = seen.find((one) => one.type === "tool-result") as Extract<ModelEvent, { type: "tool-result" }>;
-    expect(result.outcome).toBe("failed");
-    expect(result.errorCode).toBe("EFFECT_NOT_AUTHORIZED");
+    const asked = new Promise<void>((resolve) => {
+      run.subscribe((event) => {
+        if (event.type === "awaiting-approval") resolve();
+      });
+    });
+    const ended = terminal(run, seen);
+    await asked;
+    expect(callsIn(log)).toHaveLength(0);
+    await run.cancel();
+    expect((await ended).type).toBe("cancelled");
     expect(callsIn(log)).toHaveLength(0);
   }, 40_000);
 });

@@ -49,7 +49,8 @@ describe("uncertain child effects", () => {
       expect(events.filter(event => event.type === "tool-result")).toEqual(expect.arrayContaining([expect.objectContaining({ callId: "second" })]));
       const recovery = await runtime.effects.readRecovery();
       expect(recovery.effects.filter(effect => effect.state === "reconcile-required")).toHaveLength(1);
-      expect(recovery.effects.some(effect => effect.proposal.origin?.session === session.ref.id && effect.state === "completed")).toBe(true);
+      // 派子 Agent 是编排壳（只读那一档）：父亲这边不另造一笔 Effect，账上只有孩子那一笔结果未知的命令。
+      expect(recovery.effects.some(effect => effect.proposal.subject.what === "tool" && effect.proposal.subject.name === "dispatch-subagent")).toBe(false);
       await expect(runtime.startAgentRun({ ...(await bound(runtime, session)), rootRef: root.ref, start, agent: { idempotencyKey: "new-key", mode: "build" } })).rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
       expect(commands).toBe(1);
     } finally { await runtime.shutdown(); }

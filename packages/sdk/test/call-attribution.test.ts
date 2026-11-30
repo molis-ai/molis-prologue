@@ -293,7 +293,7 @@ describe("调用归属：待批记着是哪次调用、哪次模型调用、哪�
       name: "t",
       description: "does a thing",
       parameters: { type: "object", properties: {}, additionalProperties: true },
-      effectKind: "mutate-local",
+      effectKind: "local_write",
       timeoutMs: 1000,
       idempotent: true,
     };
@@ -531,7 +531,7 @@ describe("调用归属：提前开跑的读也带着自己那一次的 modelCall
       preset: "local-agent",
       network: { model: true },
       posture: { sandbox: "workspace-write" },
-      rules: [{ source: "user", effect: "allow", kinds: ["mutate-local"] }],
+      rules: [{ source: "user", effect: "allow", kinds: ["local_write"] }],
     });
     const heard: HookContext[] = [];
     runtime.hooks.register({

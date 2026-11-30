@@ -1,5 +1,5 @@
 import { createPrologueError } from "../../kernel/core/index.js";
-import type { PolicyRule, SurfaceKind } from "./rules.js";
+import type { EffectKind, PolicyRule, PolicySubject, RuleMatcher, SurfaceKind } from "./rules.js";
 
 /*
  * 界面 scope 的**形状核与归一化**。策略主体 `{ what: "surface", scope }` 那一项只有一个
@@ -154,4 +154,32 @@ export function normalizeRuleScope(rule: PolicyRule): PolicyRule {
   }
   const scope = assertScope("browser", match.scope);
   return scope === match.scope ? rule : { ...rule, match: { ...match, scope } };
+}
+
+type SurfaceSubject = Extract<PolicySubject, { what: "surface" }>;
+
+/**
+ * 从一次界面动作推出来的「以后别再问」记到多宽。
+ *
+ * 默认记**这一家**（哪一台、哪个 origin / 应用身份），不锁动作：人批的是「AI 可以在这一家上操作」，点过一次之后
+ * 打字、跳页不该再问（和 Molis Work 的 `operate:surface` 同一个意思）。三种仍按动作记：
+ *
+ * - **上传**：它把本机的一个文件送出去，批过「在这一家操作」不等于批过这个；
+ * - **收不回的那一下**（`destructive`）：批过一次「发送」不等于批过这一家所有收不回的动作；
+ * - **占位 scope**（`about:blank`、`desktop:no-app`）：那不是哪一家，记成整家等于记成「到处都行」。
+ *
+ * 嵌在页面里的 iframe 算顶层那一家：scope 是驱动报的顶层 origin。
+ */
+export function surfaceRememberMatch(subject: SurfaceSubject, kind: EffectKind | undefined): RuleMatcher {
+  const perAction = subject.action === "upload" || kind === "destructive" ||
+    subject.scope === BLANK_BROWSER_SCOPE || subject.scope === DESKTOP_NO_APP_SCOPE;
+  return perAction
+    ? { what: "surface", surface: subject.surface, scope: subject.scope, action: subject.action }
+    : { what: "surface", surface: subject.surface, scope: subject.scope };
+}
+
+/** 一条人批过的规则盖不盖得住这一笔：上传只认点名了上传的那一条——整家的批准不替人批「把本机文件传出去」。 */
+export function standingCoversUpload(rule: PolicyRule, subject: PolicySubject): boolean {
+  if (subject.what !== "surface" || subject.action !== "upload") return true;
+  return rule.match?.what === "surface" && rule.match.action === "upload";
 }

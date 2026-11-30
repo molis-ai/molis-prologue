@@ -49,7 +49,7 @@ async function advanceRuntimeClock(
  */
 export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
   const {
-    input, assembled, posture, runtimeConfig, receipt, assembly, defaults, identity, cells, report,
+    input, assembled, posture, approval, runtimeConfig, receipt, assembly, defaults, identity, cells, report,
     ledgerFailures, store, random, resources, policySnapshots, effects, workspace, tools,
     systemTools, models, fetchPageHere, usage, hooks, skills, mcpLifecycle, mcp,
     goals, boards, queue, typesafe, images, webSearch, speech, surfaces, delivery,
@@ -289,9 +289,9 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
       return speech;
     },
     heartbeats: runtimeHeartbeats(scope),
-    get posture() {
-      return posture;
-    },
+    // 两根轴开跑前就冻住了，不会再变：直接给值。
+    posture,
+    approval,
     get tools() {
       return tools;
     },

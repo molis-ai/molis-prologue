@@ -15,7 +15,7 @@ const runtime = await createRuntime({
   preset: "local-agent",
   network: { model: true },
   posture: { sandbox: "workspace-write" },
-  rules: [{ source: "user", effect: "allow", kinds: ["mutate-external"] }],
+  rules: [{ source: "user", effect: "allow", kinds: ["exec", "external_send"] }],
 });
 const grant = await runtime.workspace.authorize({ path: project });
 const mutator = runtime.createMutator({ rootRef: grant.ref, mode: "build" });

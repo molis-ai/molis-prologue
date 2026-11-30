@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -69,39 +69,34 @@ async function race(mode: "storage" | "runtime") {
 
 describe("真实多进程存储 CAS 与幂等副作用", () => {
   it.each(["storage", "runtime"] as const)("%s 同一版本只有一个写主人", async (mode) => { await race(mode); }, 20_000);
-  it("写进程真实崩溃后不抢占遗留声明，读取仍可对账", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "prologue-storage-claim-"));
+  it("写进程死在事务中途：SQLite 自己回滚，已提交的那一版原样，之后照常按版本写——没有要人清的遗留锁", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "prologue-storage-crash-"));
     let child: ReturnType<typeof spawn> | undefined;
     try {
       const host = createNodeHost({ storageRoot: dir });
       await host.storage.commit({ kind: "held", id: "one", expectedVersion: 0, metadata: { done: true } });
+      // 真实生产写入口：在 SQLite 写锁里、提交之前把进程挂住，再从外面强杀。
       const worker = `import {createNodeHost} from ${JSON.stringify(nodeSdk)};
         const host=createNodeHost({storageRoot:process.argv[1]});
-        // 在真实生产写入口持有声明后注入崩溃；没有替换 CAS。
-        host.storage.write=()=>{process.send('claimed');Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0)};
+        const proto=Object.getPrototypeOf(host.storage);
+        const envelopeFor=proto.envelopeFor;
+        proto.envelopeFor=function(...args){const out=envelopeFor.apply(this,args);process.send('locked');Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0);return out;};
         await host.storage.commit({kind:'held',id:'one',expectedVersion:1,metadata:{done:false}});`;
       child = spawn(process.execPath, ["--input-type=module", "-e", worker, dir], { stdio: ["ignore", "ignore", "pipe", "ipc"] });
       const held = child;
       await new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error("writer did not acquire the claim")), 5000);
+        const timer = setTimeout(() => reject(new Error("writer did not take the write lock")), 5000);
         held.once("message", () => { clearTimeout(timer); resolve(); });
         held.once("error", (error) => { clearTimeout(timer); reject(error); });
-        held.once("exit", () => { clearTimeout(timer); reject(new Error("writer exited before its claim")); });
+        held.once("exit", () => { clearTimeout(timer); reject(new Error("writer exited before taking the lock")); });
       });
       const exited = new Promise<void>((resolve) => held.once("exit", () => resolve()));
       held.kill("SIGKILL");
       await exited;
-      await expect(host.storage.commit({ kind: "held", id: "one", expectedVersion: 1, metadata: {} })).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
       expect((await host.storage.get({ kind: "held", id: "one" }))?.metadata).toEqual({ done: true });
-      expect(existsSync(join(dir, "records", "held", "one.json.cas"))).toBe(true);
-      // 另开一台不带担保的 Host：仍然冲突，不替谁对账。
-      await expect(createNodeHost({ storageRoot: dir }).storage.commit({ kind: "held", id: "one", expectedVersion: 1, metadata: {} }))
-        .rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
-      // App 担保独占（它握着这个位置的 OS 锁）后重开：死掉的主人留下的声明清掉，已提交的那一版原样，之后照常按版本写。
-      const owner = createNodeHost({ storageRoot: dir, exclusiveOwner: true });
-      expect(existsSync(join(dir, "records", "held", "one.json.cas"))).toBe(false);
-      expect((await owner.storage.get({ kind: "held", id: "one" }))?.metadata).toEqual({ done: true });
-      await expect(owner.storage.commit({ kind: "held", id: "one", expectedVersion: 1, metadata: { done: "again" } })).resolves.toMatchObject({ version: 2 });
+      await expect(host.storage.commit({ kind: "held", id: "one", expectedVersion: 1, metadata: { done: "again" } })).resolves.toMatchObject({ version: 2 });
+      await expect(createNodeHost({ storageRoot: dir }).storage.commit({ kind: "held", id: "one", expectedVersion: 2, metadata: {} }))
+        .resolves.toMatchObject({ version: 3 });
     } finally {
       if (child && child.exitCode === null && child.signalCode === null) {
         const exited = new Promise<void>((resolve) => child!.once("exit", () => resolve()));
@@ -112,18 +107,19 @@ describe("真实多进程存储 CAS 与幂等副作用", () => {
     }
   });
 
-  it("批次先取得全部写权，冲突时没有部分写入并释放已取得的声明", async () => {
+  it("批次里任一条版本不对就整批不写，之后照常可写", async () => {
     const dir = mkdtempSync(join(tmpdir(), "prologue-storage-batch-"));
     try {
       const host = createNodeHost({ storageRoot: dir });
       await host.storage.commit({ kind: "batch", id: "z", expectedVersion: 0, metadata: { original: true } });
-      writeFileSync(join(dir, "records", "batch", "z.json.cas"), "");
       await expect(host.storage.commitBatch([
         { kind: "batch", id: "a", expectedVersion: 0, metadata: { created: true } },
-        { kind: "batch", id: "z", expectedVersion: 1, metadata: { original: false } },
+        { kind: "batch", id: "z", expectedVersion: 7, metadata: { original: false } },
       ])).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
       expect(await host.storage.get({ kind: "batch", id: "a" })).toBeUndefined();
       expect((await host.storage.get({ kind: "batch", id: "z" }))?.metadata).toEqual({ original: true });
+      await expect(host.storage.commitBatch([{ kind: "batch", id: "a", expectedVersion: 0, metadata: {} }, { kind: "batch", id: "a", expectedVersion: 0, metadata: {} }]))
+        .rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
       await expect(host.storage.commit({ kind: "batch", id: "a", expectedVersion: 0, metadata: {} })).resolves.toMatchObject({ version: 1 });
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });

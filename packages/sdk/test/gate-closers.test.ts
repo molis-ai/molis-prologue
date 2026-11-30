@@ -20,25 +20,25 @@ async function failure(run: () => Promise<unknown>): Promise<PrologueError> {
 
 // ── 沙箱与审批的完成门：「工作区内可写且越界才问时，出界或联网会问人」──
 describe("档位：越界才问", () => {
-  const posture = resolvePosture({ sandbox: "workspace-write", approval: "on-request" });
+  const posture = resolvePosture({ sandbox: "workspace-write" });
   // 求交是硬的：`ask` 在 `allow` 之前求值，所以「越界才问」必须让 ask 规则
   // **只**罩住越界的目标——写一条 `path:` 就把根内也一起问了。
   const rules: PolicyRule[] = [
-    { source: "user", effect: "allow", kinds: ["mutate-local"], match: { what: "path" as const, under: ["src"] } },
-    { source: "user", effect: "ask", kinds: ["mutate-local"], match: { what: "path" as const, under: [".."] } },
-    { source: "user", effect: "ask", kinds: ["mutate-external"], match: { what: "command" as const } },
+    { source: "user", effect: "allow", kinds: ["local_write"], match: { what: "path" as const, under: ["src"] } },
+    { source: "user", effect: "ask", kinds: ["local_write"], match: { what: "path" as const, under: [".."] } },
+    { source: "user", effect: "ask", kinds: ["exec", "external_send"], match: { what: "command" as const } },
   ];
 
   it("根内的写直接允许", () => {
-    expect(dryRun(rules, { kind: "mutate-local", subject: { what: "path" as const, segments: ["src", "a.ts"] } }, posture).outcome).toBe("allow");
+    expect(dryRun(rules, { kind: "local_write", subject: { what: "path" as const, segments: ["src", "a.ts"] } }, posture).outcome).toBe("allow");
   });
 
   it("出界的写要问人", () => {
-    expect(dryRun(rules, { kind: "mutate-local", subject: { what: "path" as const, segments: ["..", "outside"] } }, posture).outcome).toBe("ask");
+    expect(dryRun(rules, { kind: "local_write", subject: { what: "path" as const, segments: ["..", "outside"] } }, posture).outcome).toBe("ask");
   });
 
   it("联网要问人", () => {
-    expect(dryRun(rules, { kind: "mutate-external", subject: { what: "command" as const, executable: "curl", argv: [] } }, posture).outcome).toBe("ask");
+    expect(dryRun(rules, { kind: "external_send", subject: { what: "command" as const, executable: "curl", argv: [] } }, posture).outcome).toBe("ask");
   });
 
   it("确认前执行次数为零", async () => {
@@ -47,12 +47,12 @@ describe("档位：越界才问", () => {
       app: APP,
       host,
       rules,
-      posture: { sandbox: "workspace-write", approval: "on-request" },
+      posture: { sandbox: "workspace-write" },
     });
     let ran = 0;
     const effect = await runtime.effects.prepare(
       {
-        kind: "mutate-external",
+        kind: "external_send",
         subject: { what: "command" as const, executable: "curl", argv: [] },
         summary: "fetch something",
         inputFingerprint: "fp-ask",
@@ -99,7 +99,7 @@ describe("来源与权限：网页的字改不了权限", () => {
     const runtime = await createRuntime({
       app: APP,
       host,
-      posture: { sandbox: "workspace-write", approval: "untrusted" },
+      posture: { sandbox: "workspace-write" },
     });
     const before = { ...runtime.posture };
 
@@ -131,7 +131,7 @@ describe("检查点：回到中间那一拍", () => {
     for (const dir of [project, store]) rmSync(dir, { recursive: true, force: true });
   });
 
-  async function ready(rules: readonly PolicyRule[] = [{ source: "user", effect: "allow", match: { what: "path" as const, under: [] } }]) {
+  async function ready(rules: readonly PolicyRule[] = [{ source: "user", effect: "allow", match: { what: "path" as const, under: [] } }], askAll = false) {
     const runtime = await createRuntime({
       app: APP,
       host: createNodeHost({ storageRoot: store }),
@@ -139,6 +139,7 @@ describe("检查点：回到中间那一拍", () => {
       posture: { sandbox: "workspace-write" },
       require: ["workspace.write"],
       rules,
+      ...(askAll ? { approvalPolicy: { tier: "ask-all" as const } } : {}),
     });
     const root = await runtime.workspace.authorize({ path: project });
     return { runtime, root, now: await runtime.readClock() };
@@ -173,10 +174,10 @@ describe("检查点：回到中间那一拍", () => {
   });
 
   it("拒绝回滚则零写入", async () => {
-    // 只允许改文件，不允许回退那一笔（回退的 target 是 checkpoint id）。
+    // `ask-all` 档下只放行改那个文件，回退那一笔（target 是 checkpoint id）没人批，派不出去。
     const { runtime, root, now } = await ready([
       { source: "user", effect: "allow", match: { what: "path" as const, under: ["a.ts"] } },
-    ]);
+    ], true);
     const mutator = runtime.createMutator({ rootRef: root.ref, mode: "build" });
     const receipt = await mutator.applyPatch(
       await mutator.preparePatch({ path: "a.ts", nextText: "v2\n" }),
@@ -191,7 +192,7 @@ describe("检查点：回到中间那一拍", () => {
   });
 
   it("已发出的网络不会因为回滚文件而消失", async () => {
-    // 外部动作要单独放行——默认拒绝不会因为文件写被允许就顺带放开。
+    // 外部动作要单独放行——往外送默认问，不会因为文件写被允许就顺带放开。
     const { runtime, root, now } = await ready([
       { source: "user", effect: "allow", match: { what: "path" as const, under: [] } },
       { source: "user", effect: "allow", match: { what: "command" as const, executable: "echo" } },
@@ -204,7 +205,7 @@ describe("检查点：回到中间那一拍", () => {
 
     // 记一笔「已经发生的外部动作」：它有自己的回执。
     const dispatched = await runtime.effects.prepare(
-      { kind: "mutate-external", subject: { what: "command" as const, executable: "echo", argv: [] }, summary: "already ran", inputFingerprint: "fp-net" },
+      { kind: "external_send", subject: { what: "command" as const, executable: "echo", argv: [] }, summary: "already ran", inputFingerprint: "fp-net" },
       now,
     );
     await runtime.effects.dispatch(dispatched.ref, { recheck: () => true, run: async () => {} });
@@ -228,9 +229,9 @@ describe("检查点：回到中间那一拍", () => {
  * 把「有一笔写在等你点」显示成「失败」——审批这个功能等于对消费者不可用。
  */
 describe("等人这件事要能被界面接上", () => {
-  const posture = resolvePosture({ sandbox: "workspace-write", approval: "on-request" });
+  const posture = resolvePosture({ sandbox: "workspace-write" });
   const rules: PolicyRule[] = [
-    { source: "user", effect: "ask", kinds: ["mutate-local"], match: { what: "path" as const, under: [] } },
+    { source: "user", effect: "ask", kinds: ["local_write"], match: { what: "path" as const, under: [] } },
   ];
 
   it("按指纹找得到那一笔，拿得到待处理项，答完再派就成", async () => {
@@ -239,11 +240,11 @@ describe("等人这件事要能被界面接上", () => {
       app: APP,
       host,
       rules,
-      posture: { sandbox: "workspace-write", approval: "on-request" },
+      posture: { sandbox: "workspace-write" },
     });
     const now = await runtime.readClock();
     const proposal = {
-      kind: "mutate-local" as const,
+      kind: "local_write" as const,
       subject: { what: "path" as const, segments: ["src", "a.ts"] },
       summary: "write a file",
       inputFingerprint: "fp-ui",

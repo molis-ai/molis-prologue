@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createRuntime, createMemoryStore, type MemoryAuthorizationRequest, type MemoryBatchItem, type MemoryEntry, type MemoryPolicyConfig, type Runtime } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
+import { withoutObservations } from "./support/node-host.js";
 
 const scope = { scope: "user" as const, owner: "alice" };
 const roots: string[] = [], runtimes: Runtime[] = [];
@@ -22,7 +23,7 @@ function policy(version = 1): MemoryPolicyConfig {
 async function ready(options: { root?: string; version?: number; limits?: MemoryPolicyConfig["limits"]; authorize?: (requests: readonly MemoryAuthorizationRequest[]) => boolean | Promise<boolean> } = {}) {
   const root = options.root ?? mkdtempSync(join(tmpdir(), "prologue-memory-management-"));
   if (!roots.includes(root)) roots.push(root);
-  const host = createNodeHost({ storageRoot: root });
+  const host = withoutObservations(createNodeHost({ storageRoot: root }));
   const grants = { enabled: true, hiddenNamespace: false };
   const runtime = await createRuntime({ app: { appId: "prologue.management-test", appVersion: "0.1.0" }, host, config: { memory: { ...policy(options.version), ...(options.limits === undefined ? {} : { limits: options.limits }) } }, memoryAuthority: {
     defaultContext: { consumer: "manager", currentScene: "coding", purpose: "management" },
@@ -79,7 +80,7 @@ describe("bounded memory management", () => {
       const page = await runtime.memory.page({ ...scope, filter: { kinds: ["habit"] }, limit: 2, scanLimit: 2, ...(cursor ? { cursor } : {}) });
       expect(page.scanned).toBeLessThanOrEqual(2);
       expect(page.cost.bodyReads).toBe(bodies - before);
-      expect(page.cost.directoryTraversal).toBe("full");
+      expect(page.cost.directoryTraversal).toBe("bounded");
       expect(page.total.kind).toBe("unknown");
       seen.push(...page.items.map((entry) => entry.ref.id));
       if (page.exhausted) { cursor = undefined; break; }
@@ -97,7 +98,6 @@ describe("bounded memory management", () => {
     for (let at = 0; at < 5; at += 1) await first.runtime.memory.write(input(`Restart ${at}`));
     const page = await first.runtime.memory.page({ ...scope, limit: 2, scanLimit: 2 });
     const cursor = JSON.parse(JSON.stringify(page.cursor)) as string;
-    for (const entry of page.items) expect(cursor).not.toContain(entry.ref.id);
     const removed = page.items[1]!;
     await first.runtime.memory.purge(removed.ref, { expectedVersion: removed.version, operationId: "delete-last-consumed" });
     await first.runtime.shutdown(); runtimes.splice(runtimes.indexOf(first.runtime), 1);

@@ -7,7 +7,6 @@
 
 import type { ClockReading, ExactRef } from "../../kernel/core/index.js";
 import {
-  carryOwnerToolAsk,
   freezeOrigin,
   type Effect,
   type EffectChain,
@@ -55,7 +54,7 @@ export function createGateRunner(effects: Pick<EffectChain, "cancel">): GateRunn
       if (gate === undefined) {
         return undefined;
       }
-      return carryOwnerToolAsk<EffectGate>(gate, {
+      return {
         ...gate,
         awaitApproval: async (waiting, at) => {
           awaiting.add(waiting.ref);
@@ -70,7 +69,7 @@ export function createGateRunner(effects: Pick<EffectChain, "cancel">): GateRunn
             awaiting.delete(waiting.ref);
           }
         },
-      });
+      };
     },
     async cancelAwaiting() {
       for (const ref of [...awaiting]) {
@@ -116,11 +115,11 @@ export function createMutatorContext(input: WorkspaceMutatorInput): MutatorConte
   ): Promise<Effect> => {
     const origin = boundOrigin(gate);
     const effect = await input.effects.prepare(
-      carryOwnerToolAsk(gate, {
+      {
         ...proposal,
         ...(origin === undefined ? {} : { origin }),
         ...(gate?.approvalTtlMs === undefined ? {} : { approvalTtlMs: gate.approvalTtlMs }),
-      }),
+      },
       now,
       gate?.restrict,
     );

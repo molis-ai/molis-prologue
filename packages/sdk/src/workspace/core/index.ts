@@ -11,6 +11,7 @@ export {
 } from "./root.js";
 export {
   createWorkspaceMutator,
+  isNamedCommand,
   type CommandPlan,
   type CommandReview,
   type MutationLimits,

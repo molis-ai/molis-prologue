@@ -256,19 +256,8 @@ export function createStoredPublishedResources(
           }
         }
       }
-      if (chunkIds.length === 0) {
-        // 没有块可删也要把目录 fsync 一次：上一次可能已经 unlink，死在目录落稳之前。
-        // 约定的第 0 块此时不在（扫过，或这份资源本来就没有块），缺文件算成功。
-        await storage.discard({ kind: CHUNK_KIND, id: chunkId(id, 0), syncDirectory: true });
-        return;
-      }
-      for (const [index, chunk] of chunkIds.entries()) {
-        await storage.discard({
-          kind: CHUNK_KIND,
-          id: chunk,
-          syncDirectory: index === chunkIds.length - 1,
-        });
-      }
+      // 每次 discard 返回时那一块的删除已经落稳；没有块就没有要删的。
+      for (const chunk of chunkIds) await storage.discard({ kind: CHUNK_KIND, id: chunk });
     },
   };
 }

@@ -16,7 +16,7 @@ async function asking() {
 }
 
 function propose(subject: PolicySubject, fingerprint: string) {
-  return { kind: "mutate-local" as const, subject, summary: "write", inputFingerprint: fingerprint };
+  return { kind: "local_write" as const, subject, summary: "write", inputFingerprint: fingerprint };
 }
 
 describe("批准写回", () => {
@@ -120,7 +120,7 @@ describe("批准写回", () => {
     // 就算硬塞一条写回进去，地板照样赢——人能免掉的只是被问，不是被拦。
     runtime.effects.remember({
       source: "user",
-      effect: "approved",
+      effect: "allow", standing: true,
       match: { what: "path", under: ["src", "a.ts"] },
     });
     const after = await runtime.effects.prepare(propose(A_TS, "fp-2"), now);
@@ -129,11 +129,11 @@ describe("批准写回", () => {
 
   it("写回只写「人批过的」那一档，写拒绝或普通允许都要失败", async () => {
     const runtime = await asking();
-    for (const effect of ["deny", "ask", "allow", "hard-deny"] as const) {
+    for (const rule of [{ effect: "deny" }, { effect: "ask" }, { effect: "allow" }, { effect: "deny", floor: true }] as const) {
       expect(() =>
         runtime.effects.remember({
           source: "user",
-          effect,
+          ...rule,
           match: { what: "path", under: ["src"] },
         }),
       ).toThrowError(/Only a standing approval can be remembered/);
@@ -166,13 +166,13 @@ describe("记住的允许：工具按名字，命令按整条 argv 作前缀", (
     return createRuntime({
       app: APP,
       host: createMemoryHost(),
-      rules: [{ source: "user", effect: "ask", kinds: ["mutate-external"] }],
+      rules: [{ source: "user", effect: "ask", kinds: ["exec", "external_send"] }],
       posture: { sandbox: "workspace-write" },
     });
   }
 
   function external(subject: PolicySubject, fingerprint: string) {
-    return { kind: "mutate-external" as const, subject, summary: "run", inputFingerprint: fingerprint };
+    return { kind: "external_send" as const, subject, summary: "run", inputFingerprint: fingerprint };
   }
 
   async function rememberedFrom(runtime: Awaited<ReturnType<typeof askingExternal>>, subject: PolicySubject, fingerprint: string, match?: RuleMatcher) {
@@ -216,7 +216,7 @@ describe("记住的允许：工具按名字，命令按整条 argv 作前缀", (
     await rememberedFrom(runtime, commit, "fp-m1", { what: "command", executable: "rm" });
     const learned = runtime.effects.remembered()[0];
     expect(learned?.match).toEqual({ what: "command", executable: "git", argvPrefix: ["commit", "-m", "x"] });
-    expect(learned?.kinds).toEqual(["mutate-external"]);
+    expect(learned?.kinds).toEqual(["external_send"]);
     const now = await runtime.readClock();
     expect((await runtime.effects.prepare(external({ what: "command", executable: "rm", argv: ["-rf", "build"] }, "fp-m2"), now)).decision.outcome).toBe("ask");
     // 盖得住的照收：人自己说的范围。

@@ -35,10 +35,11 @@ import {
 import { createSecretScanner } from "../../workspace/core/index.js";
 import type { Guardrail } from "../../agent/core/index.js";
 import {
-  expandPermissionMode,
+  approvalPolicyRules,
   freezeRules,
-  expandPosturePreset,
+  resolveApprovalPolicy,
   resolvePosture,
+  type ApprovalStance,
   type PolicyRule,
   type Posture,
 } from "../../effect-policy/core/index.js";
@@ -56,6 +57,7 @@ interface AssemblyPhase {
 /** 判据这一相算出来的东西。**都是不可变的，而且不碰 Host。** */
 interface Judgement {
   readonly posture: Posture;
+  readonly approval: ApprovalStance;
   readonly config: ResolvedConfig;
   readonly rules: readonly PolicyRule[];
 }
@@ -124,35 +126,24 @@ function assertCapabilities(
 }
 
 /**
- * 把姿态、权限模式、配置、规则一次算出来。
+ * 把沙箱档位、审批档、配置、规则一次算出来。
  *
  * 这一相**只读 `input`**——不碰存储、不碰出网、不握手。抽出来是为了让
  * 装配根里「算判据」和「接线」分得开：它们的失败方式完全不同，判据
  * 算错是**创建就该失败**，接线错是跑起来才炸。
  */
 function resolveJudgement(input: CreateRuntimeInput): Judgement {
-  const preset =
-    input.posturePreset === undefined
-      ? undefined
-      : expandPosturePreset(input.posturePreset, input.posture ?? {});
-  const posture = resolvePosture(preset?.posture ?? input.posture ?? {});
-  /*
-   * 模式排在 App 规则**前面**。
-   *
-   * 求值器在同一档里取第一条命中的，所以模式的 ask 会先于 App 的 ask
-   * 被读到——两条都是 ask，谁先无所谓；而模式的 allow 排在前面时，
-   * App 那条更宽的 allow 也不会先被取走它的 `why`。
-   */
-  /** 显式给的模式盖掉预设展开出来的那一份。 */
-  const effectiveMode = input.permissionMode ?? preset?.permissionMode;
+  const posture = resolvePosture(input.posture ?? {});
+  const approval = resolveApprovalPolicy(input.approvalPolicy);
   // 一次解析，装配根往下发。模块不再各自留一份写死的默认。
   const config = resolveModuleConfig(input.config);
+  // 审批名单排在 App 规则前面：同一档里取第一条命中的，名单的 `why` 先被读到。
   const rules = freezeRules([
-    ...(effectiveMode === undefined ? [] : expandPermissionMode(effectiveMode)),
+    ...approvalPolicyRules(input.approvalPolicy),
     ...(input.rules ?? []),
   ]);
 
-  return Object.freeze({ posture, config, rules });
+  return Object.freeze({ posture, approval, config, rules });
 }
 
 /**
@@ -299,6 +290,7 @@ export async function assembleOpening(
   RuntimeScope,
   | "assembled"
   | "posture"
+  | "approval"
   | "runtimeConfig"
   | "rules"
   | "secretScanner"
@@ -317,21 +309,16 @@ export async function assembleOpening(
 
   // 握手是这条链上唯一先发的命令。它之后的每一次检查失败都必须
   // 让后续 Host 命令次数为零——所以先全部核完，再交出 Runtime。
-  // 预设与档位先解析：想关硬边界、或给出非法档位组合，都在**握手之前**
-  // 失败，Host 命令次数为零。
+  // 预设与档位先解析：想关硬边界，在**握手之前**失败，Host 命令次数为零。
   const assembled = resolvePreset(
     input.preset ?? "model-only",
     input.disable ?? [],
   );
   /*
-   * 判据这一相：姿态、权限模式、按模块分组的配置、规则。
-   *
-   * **全在碰 Host 之前算完。** 非法组合（例如「几乎不问」叠在只读沙箱
-   * 上）要在握手之前就失败——那样外部副作用是真的为零，而不是「握过
-   * 手之后才发现不该建」。
+   * 判据这一相：沙箱档位、审批档、按模块分组的配置、规则。**全在碰 Host 之前算完。**
    */
   const judgement = resolveJudgement(input);
-  const { posture, config: runtimeConfig, rules } = judgement;
+  const { posture, approval, config: runtimeConfig, rules } = judgement;
   /*
    * 写前扫密钥：内置名单 + App 配的额外模式。模式在**这里**核——不合法
    * 或会灾难性回溯的让建 Runtime 失败，不留到写盘那一刻。
@@ -400,6 +387,7 @@ export async function assembleOpening(
   return {
     assembled,
     posture,
+    approval,
     runtimeConfig,
     rules,
     secretScanner,

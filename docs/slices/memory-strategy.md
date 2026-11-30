@@ -1,5 +1,7 @@
 # 记忆策略首期：分类矩阵、持久候选与有界召回
 
+> **2026-11-29（113-7）：** 本页描述的`memoryStorageFormat: "indexed-v1"`、`mountMemory()`、`NodeRecoveryCloseFailure` 与恢复句柄的前后双轨复鉴已被替换为所有 kind 共用的单一 SQLite 引擎、幂等的 `closeStorage()` 与打开时一次性鉴权（inspection 只读打开）（见 [`slimming-batch-113.md`](./slimming-batch-113.md) `PS-09` / `OM-C18`）。下文保留原文作历史记录。
+
 ## 2026-11-29 第 113-7 批瘦身更正（优先于下文旧条款）
 
 [瘦身合同](./slimming-batch-113.md)（`PS-11`、`OM-M03`/`M04`/`M08`/`M09`/`M10`/`M14`/`M16`、`XC-P21`）已在本模块落地以下变化；下文历史短合同中与之冲突的句子失效，不再逐段改写：

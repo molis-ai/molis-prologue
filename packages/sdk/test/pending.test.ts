@@ -133,7 +133,7 @@ describe("等人：过期走 Host 时钟", () => {
     });
     const effect = await runtime.effects.prepare(
       {
-        kind: "mutate-local",
+        kind: "local_write",
         subject: { what: "path" as const, segments: ["src", "a.ts"] },
         summary: "write",
         inputFingerprint: "fp-x",
@@ -220,7 +220,7 @@ describe("等人：副作用审批四答", () => {
     });
     const now = await runtime.readClock();
     const effect = await runtime.effects.prepare(
-      { kind: "mutate-local", subject: { what: "path" as const, segments: ["src", "a.ts"] }, summary: "write", inputFingerprint: "fp-y" },
+      { kind: "local_write", subject: { what: "path" as const, segments: ["src", "a.ts"] }, summary: "write", inputFingerprint: "fp-y" },
       now,
     );
     // 程序代答「稍后」。

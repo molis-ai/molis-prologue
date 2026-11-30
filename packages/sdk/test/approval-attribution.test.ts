@@ -166,13 +166,11 @@ describe("一次审批说得出是谁在要", () => {
       },
     });
     expect(end?.type).toBe("completed");
+    // 接管本身不改世界（只读，不过审批），所以账上只有三笔写。
     expect(asked.map((one) => one.character)).toEqual([
       // Planner 写计划。
       "planner",
-      // **交出去这一笔仍是 Planner 要的**：换人在它之后。
-      "planner",
       // 换完了，接着写的是 Builder。
-      "builder",
       "builder",
       // 再换一次。
       "reviewer",

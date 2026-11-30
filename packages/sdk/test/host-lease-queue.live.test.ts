@@ -188,7 +188,7 @@ describe("补丁那一侧：等到即写，对方真改过不覆盖", () => {
       preset: "local-agent",
       network: { model: true },
       posture: { sandbox: "workspace-write" },
-      rules: [{ source: "user" as const, effect: "allow" as const, kinds: ["mutate-local" as const] }],
+      rules: [{ source: "user" as const, effect: "allow" as const, kinds: ["local_write" as const] }],
       config: { workspace: { leaseWaitMs } },
     });
     const grant = await runtime.workspace.authorize({ path: project });

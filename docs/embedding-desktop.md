@@ -24,6 +24,11 @@ tauri::Builder::default()
     .run(tauri::generate_context!())
 ```
 
+加密存储落在 App 数据目录下的一个 `records.sqlite`（WAL），和 Node Host 同一个模型；插件自带
+SQLite（`rusqlite` 的 `bundled`），不需要系统装库。存储主密钥在钥匙串里，插件第一次用到时取一次、
+缓存在 Rust 进程内存里，从不交给 WebView。0.1.0-rc 之前的本机存储不迁移：
+旧的 `records/<kind>/<id>.json` 目录既不读也不动。
+
 ## 二、在 capabilities 里放行
 
 **这一步不能省。** Tauri 的 ACL 是按命令放行的，没放行的命令在窗口里叫
@@ -68,8 +73,10 @@ const runtime = await createRuntime({
   preset: "local-agent",
   // 出网默认全关。**不声明就一次也出不去。**
   network: { model: true },
-  // 两轴正交：沙箱档 × 审批档。
-  posture: { sandbox: "workspace-write", approval: "untrusted" },
+  // 两轴正交：沙箱档（posture）× 审批档（approvalPolicy）。
+  posture: { sandbox: "workspace-write" },
+  // 读和本机写同域默认放行，跑命令问一声，往外送和破坏一律问。
+  approvalPolicy: { tier: "ask-external" },
   // 缺这些能力就创建失败，而不是先建出一个少了半截的 Runtime。
   require: ["secrets", "network", "storage", "workspace.read"],
 });

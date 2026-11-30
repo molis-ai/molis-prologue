@@ -103,4 +103,4 @@ enqueue(input, {signal, beforeCommit}) 的检查只作用本次接纳，不落�
 
 ## 只读 Cache-Safe Fork 与子代理动态区提示（窗口 B）
 
-- **硬边界**：子代理的 `heldStepNote` 落入 Dynamic `system` 区（保留 `role: "system"` 与 `trust: "instruction"`），避免每步唯一的 `{ board, node }` 污染静态系统缓存；`prepareCacheSafeFork` 与 `SubagentRequest.cacheSafeFork: true` 严格只允许 `effectKind === "safe-read"` 工具（任何写/命令工具在派发前以 `SUBAGENT_ESCALATION` 拒绝），强制 `mode: "plan"`、`sandbox: "read-only"`、`network.web: false` 与确定性工具排序，使同批只读分叉共享同一静态前缀缓存。详见 [Harness 优化计划](../../../../docs/slices/harness-optimization-plan.md)。
+- **硬边界**：子代理的 `heldStepNote` 落入 Dynamic `system` 区（保留 `role: "system"` 与 `trust: "instruction"`），避免每步唯一的 `{ board, node }` 污染静态系统缓存；`prepareCacheSafeFork` 与 `SubagentRequest.cacheSafeFork: true` 严格只允许 `effectKind === "read"` 工具（任何写/命令工具在派发前以 `SUBAGENT_ESCALATION` 拒绝），强制 `mode: "plan"`、`sandbox: "read-only"`、`network.web: false` 与确定性工具排序，使同批只读分叉共享同一静态前缀缓存。详见 [Harness 优化计划](../../../../docs/slices/harness-optimization-plan.md)。

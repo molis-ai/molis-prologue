@@ -103,7 +103,7 @@ describe("忽略规则真正参与", () => {
       preset: "local-agent",
       network: { model: true },
       posture: { sandbox: "workspace-write" },
-      rules: [{ source: "user", effect: "allow", kinds: ["mutate-local"] }],
+      rules: [{ source: "user", effect: "allow", kinds: ["local_write"] }],
     });
     try {
       const grant = await runtime.workspace.authorize({ path: at });

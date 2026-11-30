@@ -231,7 +231,7 @@ type AgentStartScope = Pick<
     | "domainId"
     | "input"
     | "assembled"
-    | "posture"
+    | "posture" | "approval"
     | "rules"
     | "runtimeConfig"
     | "guardrails"
@@ -406,7 +406,7 @@ async function startAgentRunHere(
   // 装上下文：召回的材料、已接受的注入、人的那段话（钩子可改可拦）、按预算打包、冻这一次的策略快照。
   // 这一段一半是 await、一半是同步，也留在编排里。
   const {
-    input, posture, assembly, identity, policySnapshots, workspace, fireObserved,
+    input, assembly, identity, workspace, fireObserved,
     artifacts, sources,
   } = scope;
   const { rootRef, start, input_context, rootless, skillSnapshot } = tools;
@@ -587,22 +587,7 @@ async function startAgentRunHere(
     fingerprint: assembledContext.pack.fingerprint,
   };
 
-  /*
-   * **这一次 Run 真正生效的权限，冻成一份可寻址的快照。**
-   *
-   * Run 开始时写一次，Run 期间不许改——中途改规则影响的是下一次
-   * Run。一次跑到一半权限被换掉的 Run，事后没有任何办法说清它
-   * 到底是按哪一份跑的。
-   *
-   * **写不下去就是这一次起不来**：不允许「先跑着，权限稍后补」。
-   */
-  const policySnapshot = freezePolicy({
-    rules: scope.rules,
-    posture: { ...posture, sandbox: frozen.sandbox },
-    takenAtMs: (await scope.runtime.readClock()).wallTimeMs,
-    mintRef: (id) => mintRef("policy-snapshot", id),
-  });
-  await policySnapshots.save(policySnapshot);
+  const policySnapshot = await snapshotRunPolicy(scope, frozen.sandbox);
   const context = Object.assign(tools, { promptMessages, packFor, assembledContext, memoryUsed, memoryContext, tokenCounter, splitPack, opening, policySnapshot });
 
   // 接线：控制面、证据账、待办、调用器、子任务写回和派出。
@@ -680,4 +665,25 @@ async function startAgentRunHere(
     evidence: launch.evidence,
     policy: policySnapshot,
   };
+}
+
+/**
+ * **这一次 Run 真正生效的权限，冻成一份可寻址的快照。**
+ *
+ * Run 开始时写一次，Run 期间不许改——中途改规则影响的是下一次 Run。一次跑到一半权限被换掉的 Run，事后没有任何
+ * 办法说清它到底是按哪一份跑的。**写不下去就是这一次起不来**：不允许「先跑着，权限稍后补」。
+ */
+async function snapshotRunPolicy(
+  scope: Pick<RuntimeScope, "rules" | "posture" | "approval" | "runtime" | "policySnapshots">,
+  sandbox: RuntimeScope["posture"]["sandbox"],
+): Promise<ReturnType<typeof freezePolicy>> {
+  const snapshot = freezePolicy({
+    rules: scope.rules,
+    posture: { ...scope.posture, sandbox },
+    approval: scope.approval,
+    takenAtMs: (await scope.runtime.readClock()).wallTimeMs,
+    mintRef: (id) => mintRef("policy-snapshot", id),
+  });
+  await scope.policySnapshots.save(snapshot);
+  return snapshot;
 }

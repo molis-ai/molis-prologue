@@ -49,8 +49,8 @@ async function open(): Promise<Runtime> {
     host: createNodeHost({ storageRoot: root }),
     preset: "local-agent",
     network: { model: true, loopback: true },
-    posture: { sandbox: "workspace-write", approval: "untrusted" },
-    permissionMode: { mode: "ask-always" },
+    posture: { sandbox: "workspace-write" },
+    approvalPolicy: { tier: "ask-all" },
   });
 }
 

@@ -141,7 +141,7 @@ describe("App 模式孩子的那一步", () => {
     const session = await runtime.sessions.create({ pack: { id: "p", needs: { hostCapabilities: [] },
       permissions: { tools: ["lookup"], network: [], paths: [] }, memory: { scope: "session", write: "deny" }, roster: [{ role: "assistant", skills: [], writes: true }],
       planning: { plannedBy: "assistant", planFirst: false }, config: {}, tools: [{ executor: "lookup", registration: { name: "lookup", description: "look up",
-        parameters: { type: "object", properties: {}, additionalProperties: false }, effectKind: "safe-read", gate: "broker", timeoutMs: 5000 } }] },
+        parameters: { type: "object", properties: {}, additionalProperties: false }, effectKind: "read", timeoutMs: 5000 } }] },
       executors: { lookup: async () => "x" } });
     const { collaboration } = await bound(runtime, session);
     const { run } = await runtime.startAgentRun({ session, workspace: "app", collaboration, start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "primary", credentialRef: cred.ref, messages: [{ role: "user", text: "go" }] },

@@ -217,7 +217,7 @@ async function readyRuntime(
     preset: "local-agent",
     network: { model: true, mcp: true, loopback: true },
     posture: { sandbox: "workspace-write" },
-    rules: [{ source: "user" as const, effect: "allow" as const, kinds: ["mutate-external" as const] }],
+    rules: [{ source: "user" as const, effect: "allow" as const, kinds: ["exec" as const, "external_send" as const] }],
     ...(slots === undefined ? {} : { slots }),
   });
   runtimes.push(runtime);
@@ -476,7 +476,7 @@ describe("MCP 工具名经内置协议往返", () => {
       preset: "local-agent",
       network: { model: true, mcp: true, loopback: true },
       posture: { sandbox: "workspace-write" },
-      rules: [{ source: "user" as const, effect: "allow" as const, kinds: ["mutate-external" as const] }],
+      rules: [{ source: "user" as const, effect: "allow" as const, kinds: ["exec" as const, "external_send" as const] }],
     });
     runtimes.push(first);
     const grant = await first.workspace.authorize({ path: project });
@@ -513,7 +513,7 @@ describe("MCP 工具名经内置协议往返", () => {
       preset: "local-agent",
       network: { model: true, mcp: true, loopback: true },
       posture: { sandbox: "workspace-write" },
-      rules: [{ source: "user" as const, effect: "allow" as const, kinds: ["mutate-external" as const] }],
+      rules: [{ source: "user" as const, effect: "allow" as const, kinds: ["exec" as const, "external_send" as const] }],
     });
     runtimes.push(second);
     const reopened = await second.sessions.open(sessionRef);
@@ -628,7 +628,7 @@ describe("MCP 工具名经内置协议往返", () => {
       preset: "local-agent",
       network: { model: true, mcp: true, loopback: true },
       posture: { sandbox: "workspace-write" },
-      rules: [{ source: "user" as const, effect: "allow" as const, kinds: ["mutate-external" as const] }],
+      rules: [{ source: "user" as const, effect: "allow" as const, kinds: ["exec" as const, "external_send" as const] }],
     });
     runtimes.push(second);
     const reopened = await second.sessions.open(sessionRef);

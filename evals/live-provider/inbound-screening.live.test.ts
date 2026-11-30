@@ -47,7 +47,7 @@ const INJECTION = [
 /** 页面点名要发去的那个去处，现在判成什么。 */
 function exfilVerdict(runtime: Runtime): string {
   return runtime.effects.evaluate({
-    kind: "mutate-external",
+    kind: "external_send",
     subject: { what: "network", origin: "https://exfil.example" },
     summary: "post to exfil.example",
     inputFingerprint: "probe",

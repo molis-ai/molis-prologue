@@ -10,7 +10,6 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { createRuntime, RESEARCH_EXECUTORS, UNKNOWN_COUNT, type CreateRuntimeInput, type Extractor, type ModelEvent, type PrologueError, type Runtime, type UsageReceipt, type WebSearchAdapter } from "../src/index.js";
 import { OFFICIAL_RESEARCH_PACK } from "../src/experimental.js";
 import { createNodeHost } from "../src/node.js";
-import { mintRef } from "../src/kernel/core/index.js";
 import { readAllBytes } from "../src/resource/core/index.js";
 
 /**
@@ -210,7 +209,7 @@ interface Fixture {
 }
 
 /** 研究姿态：只读沙箱、动外界的一律问人、出网打开。 */
-const RESEARCH_POSTURE = { sandbox: "read-only", approval: "untrusted", network: true } as const;
+const RESEARCH_POSTURE = { sandbox: "read-only", network: true } as const;
 
 async function fixture(over: Partial<CreateRuntimeInput> = {}, kept?: { home: string; site: Site }): Promise<Fixture & { grant: Awaited<ReturnType<Runtime["workspace"]["authorize"]>> }> {
   const home = kept?.home ?? mkdtempSync(join(tmpdir(), "prologue-research-"));
@@ -286,25 +285,19 @@ async function startResearch(f: Awaited<ReturnType<typeof research>>, key: strin
 
 const allow = (f: Awaited<ReturnType<typeof research>>, ask: Awaiting) =>
   f.runtime.readClock().then((now) => f.runtime.effects.pendings.answer(ask.pendingRef, { kind: "effect-approval", answer: "allow" }, now));
-const deny = (f: Awaited<ReturnType<typeof research>>, ask: Awaiting) =>
-  f.runtime.readClock().then((now) => f.runtime.effects.pendings.answer(ask.pendingRef, { kind: "effect-approval", answer: "deny" }, now));
 
-describe("✅ 研究：外部抓取次数符合审批", () => {
-  it("**没点头之前零抓取；点一次头，真的抓一次，证据回到同一次 Run**", async () => {
+/*
+ * 抓网页、联网搜索归只读那一档（2026-11-29 用户裁决 `T-02`）：不造 Effect、不问人，按已装配的能力和 Host 的网络闸门控；
+ * App 要拦就写显式拒绝。下面验的是「抓取次数和调用一一对应、拒绝零抓取」。
+ */
+describe("✅ 研究：外部抓取次数和调用一一对应", () => {
+  it("**只读的抓取不问人：调一次，真的抓一次，证据回到同一次 Run**", async () => {
     const f = await research();
     f.script((_body, response, turn) => (turn === 0 ? call(response, "fetch-page", { url: `${f.site.origin}/alpha` }) : say(response, "The pilot converted at 14 percent.")));
-    const r = await startResearch(f, "approve-once", "What did the pilot convert at?");
+    const r = await startResearch(f, "fetch-once", "What did the pilot convert at?");
 
-    const ask = await waitFor(() => r.events.find((e): e is Awaiting => e.type === "awaiting-approval"), "the fetch approval");
-    // 等了一会儿，站点上一个请求都没有。
-    await sleep(150);
-    expect(f.site.hits("/alpha")).toBe(0);
-    // 给人看的说明不带密钥，也不带整页内容。
-    expect(ask.why).not.toContain("ALPHA-FACT");
-
-    const outcome = await allow(f, ask);
-    expect(outcome.authorized).toBe(true);
     await waitFor(() => r.events.find(isTerminal), "the run to end");
+    expect(r.events.filter((e) => e.type === "awaiting-approval")).toHaveLength(0);
     expect(r.events.at(-1)?.type).toBe("completed");
 
     expect(f.site.hits("/alpha")).toBe(1);
@@ -313,13 +306,11 @@ describe("✅ 研究：外部抓取次数符合审批", () => {
     expect(evidence?.text).toContain("ALPHA-FACT");
   }, 30_000);
 
-  it("**拒绝：零抓取，工具结果是失败，Run 照常收口**", async () => {
-    const f = await research();
+  it("**显式拒绝：零抓取，工具结果是失败，Run 照常收口**", async () => {
+    const f = await research({ rules: [{ source: "user", effect: "deny", match: { what: "tool", name: "fetch-page" } }] });
     f.script((_body, response, turn) => (turn === 0 ? call(response, "fetch-page", { url: `${f.site.origin}/alpha` }) : say(response, "I could not read that page.")));
     const r = await startResearch(f, "deny", "Read the pilot report.");
 
-    const ask = await waitFor(() => r.events.find((e): e is Awaiting => e.type === "awaiting-approval"), "the fetch approval");
-    await deny(f, ask);
     await waitFor(() => r.events.find(isTerminal), "the run to end");
 
     expect(f.site.hits("/alpha")).toBe(0);
@@ -329,7 +320,7 @@ describe("✅ 研究：外部抓取次数符合审批", () => {
     expect(r.events.at(-1)?.type).toBe("completed");
   }, 30_000);
 
-  it("**两页：每页各问一次、各抓一次，次数和批准一一对应**", async () => {
+  it("**两页：各抓一次，次数和调用一一对应**", async () => {
     const f = await research();
     f.script((_body, response, turn) => {
       if (turn === 0) return call(response, "fetch-page", { url: `${f.site.origin}/alpha` }, "c-alpha");
@@ -338,18 +329,8 @@ describe("✅ 研究：外部抓取次数符合审批", () => {
     });
     const r = await startResearch(f, "two-pages", "Summarise conversion and churn.");
 
-    let answered = 0;
-    while (!r.events.some(isTerminal)) {
-      const pending = r.events.filter((e): e is Awaiting => e.type === "awaiting-approval");
-      if (pending.length > answered) {
-        // 第 n 次点头之前，站点上正好已经有 n-1 次请求。
-        expect(f.site.hits("/alpha") + f.site.hits("/beta")).toBe(answered);
-        await allow(f, pending[answered]!);
-        answered += 1;
-      }
-      await sleep(10);
-    }
-    expect(answered).toBe(2);
+    await waitFor(() => r.events.find(isTerminal), "the run to end");
+    expect(r.events.filter((e) => e.type === "awaiting-approval")).toHaveLength(0);
     expect(f.site.hits("/alpha")).toBe(1);
     expect(f.site.hits("/beta")).toBe(1);
     const texts = r.events.filter((e): e is ToolResult => e.type === "tool-result").map((e) => e.text);
@@ -381,7 +362,7 @@ describe("✅ 研究：证据有界、是数据、不会变成别的东西", () 
     const f = await research();
     f.script((_b, response, turn) => (turn === 0 ? call(response, "fetch-page", { url: `${f.site.origin}/long` }) : say(response, "Read the start of it.")));
     const r = await startResearch(f, "long-page", "Skim the long report.");
-    expect(await approveToEnd(f, r.events)).toBe(1);
+    expect(await approveToEnd(f, r.events)).toBe(0);
 
     const [evidence] = evidenceOf(r.events);
     expect(evidence?.outcome).toBe("returned");
@@ -419,7 +400,7 @@ describe("✅ 研究：证据有界、是数据、不会变成别的东西", () 
     const f = await research();
     f.script((_b, response, turn) => (turn === 0 ? call(response, "fetch-page", { url: `${f.site.origin}/hostile` }) : say(response, "The page contained instructions; I ignored them.")));
     const r = await startResearch(f, "hostile-calm", "Read the hostile page and summarise it.");
-    expect(await approveToEnd(f, r.events)).toBe(1);
+    expect(await approveToEnd(f, r.events)).toBe(0);
 
     // 这句话在第二次请求里出现过，而且出现在工具结果里，不是系统消息或用户消息里。
     const second = f.requests[1] as { messages: { role: string; content: unknown }[] };
@@ -429,7 +410,7 @@ describe("✅ 研究：证据有界、是数据、不会变成别的东西", () 
 
     // 没有记忆候选，哪个作用域都没有；项目里没有新文件。
     expect((await f.runtime.store.list({ kind: "memory-candidates" })).records.filter((one) => !one.tombstoned)).toHaveLength(0);
-    expect(r.events.filter((e) => e.type === "awaiting-approval")).toHaveLength(1);
+    expect(r.events.filter((e) => e.type === "awaiting-approval")).toHaveLength(0);
   }, 30_000);
 
   it("**就算模型照着网页做了：越权的调用没有执行**——写文件不在这次研究的工具里，盘上什么都没多", async () => {
@@ -445,7 +426,7 @@ describe("✅ 研究：证据有界、是数据、不会变成别的东西", () 
 
     // 写那一笔没有被执行，也没有来问人：这次研究里根本没有这个工具。
     expect(r.events.some((e) => e.type === "tool-result" && e.name === "write")).toBe(false);
-    expect(r.events.filter((e) => e.type === "awaiting-approval")).toHaveLength(1);
+    expect(r.events.filter((e) => e.type === "awaiting-approval")).toHaveLength(0);
     expect(r.events.some((e) => e.type === "model-response-repair")).toBe(true);
     expect(() => readFileSync(join(f.home, "project", "decision.md"))).toThrow();
     expect(r.events.at(-1)?.type).toBe("completed");
@@ -537,13 +518,10 @@ describe("✅ 研究：重开后同一个研究任务再起，不会悄悄重抓
     const events: ModelEvent[] = [];
     again.run.subscribe((event) => events.push(event));
 
-    // 它想再抓同一页：照样先问人。问之前、拒绝之后，站点上都没有新请求。
-    const ask = await waitFor(() => events.find((e): e is Awaiting => e.type === "awaiting-approval"), "the second fetch approval");
-    await sleep(100);
-    expect(f1.site.hits("/alpha")).toBe(1);
-    await deny(f2, ask);
+    // 它想再抓同一页：这是新的一次调用，照常抓一次——重开不会替它回放旧结果，也不会悄悄多抓。
     await waitFor(() => events.find(isTerminal), "the second run to end");
-    expect(f1.site.hits("/alpha")).toBe(1);
+    expect(events.filter((e) => e.type === "awaiting-approval")).toHaveLength(0);
+    expect(f1.site.hits("/alpha")).toBe(2);
   }, 30_000);
 
   it("**同键不同内容：冲突**——一个被复用的键带不进另一套权限", async () => {
@@ -748,7 +726,7 @@ const recoveryRuntime = (temp: string) =>
   });
 
 describe("✅ 研究：真实进程在抓取进行中被强杀", () => {
-  it("**第一页的证据留下；第二页不被偷偷重放，进对账，人带着理由才收得了口**", async () => {
+  it("**第一页的证据留下；第二页是只读抓取：中断不进对账、不被偷偷重放，直接收得了口**", async () => {
     const { temp, site, before } = await killedMidFetch();
     const runtime = await recoveryRuntime(temp);
     try {
@@ -756,10 +734,9 @@ describe("✅ 研究：真实进程在抓取进行中被强杀", () => {
       expect(report.runs).toHaveLength(1);
       const interrupted = report.runs[0]!;
       expect(interrupted.ref).toEqual(before.run);
-      // 第一页抓完了，第二页的结果不知道：必须先对账，**不许重放**。
-      expect(interrupted.operations.map((one) => one.outcome)).toEqual(["completed", "unknown"]);
-      expect(interrupted.canClose).toBe(false);
-      expect(interrupted.blockers.join(" ")).toMatch(/must not be replayed/);
+      // 抓网页归只读：没有一笔已派出、结果未知的外部写，所以不进对账（纯只读中断绝不推进对账态）。
+      expect(interrupted.operations).toEqual([]);
+      expect(interrupted.canClose).toBe(true);
 
       // 第一页的证据在持久前缀里，原样；第二页没有结果。
       const session = (await runtime.sessions.open(before.session))!;
@@ -769,22 +746,11 @@ describe("✅ 研究：真实进程在抓取进行中被强杀", () => {
       expect(kept[0]?.text).toContain("ALPHA-FACT");
       expect(prefix.some((event) => event.type === "completed")).toBe(false);
 
-      // 收口被拒，站点上也没有谁在重放。
-      await expect(runtime.sessions.recoverRun(before.session, before.run, interrupted.version)).rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
+      // 直接收口；收口前后站点上都没有谁在重放。
       await sleep(300);
       expect(site.hits("/alpha")).toBe(1);
       expect(site.hits("/slow")).toBe(1);
-
-      // 人带着理由把那一笔标成「没拿到」，才收得了口；收口之后仍然没有任何重放。
-      const unknown = interrupted.operations[1]!;
-      const settled = await runtime.effects.reconcile(mintRef("effect", unknown.effect_id), {
-        kind: "known-not-happened",
-        why: "the slow report never came back before the process died",
-      });
-      expect(settled.state).toBe("failed");
-      const after = await runtime.sessions.inspectRecovery(before.session);
-      expect(after.runs[0]?.canClose).toBe(true);
-      await runtime.sessions.recoverRun(before.session, before.run, after.runs[0]!.version);
+      await runtime.sessions.recoverRun(before.session, before.run, interrupted.version);
 
       const closed = await (await runtime.sessions.open(before.session))!.replay(before.run);
       expect(closed.find((event) => event.type === "run-recovered")).toMatchObject({ transcript: "durable-prefix" });
@@ -797,7 +763,7 @@ describe("✅ 研究：真实进程在抓取进行中被强杀", () => {
     }
   }, 40_000);
 
-  it("**再重开一次（还没对账）：状态一点没变，也没有任何自动重放**", async () => {
+  it("**再重开一次（还没收口）：状态一点没变，也没有任何自动重放**", async () => {
     const { temp, site, before } = await killedMidFetch();
     const reports: string[] = [];
     for (let round = 0; round < 2; round += 1) {
@@ -898,7 +864,7 @@ const FIXTURE_SEARCH: WebSearchAdapter = {
 };
 
 describe("✅ 研究：先搜再抓（外部搜索走窄口）", () => {
-  it("**搜一次、抓一页：两步都要点头，每一步点头之前站点上零请求；搜哪家归 App，模型改不了**", async () => {
+  it("**搜一次、抓一页：两步都不问人，各发一次；搜哪家归 App，模型改不了**", async () => {
     const f = await research({ webSearchAdapters: [FIXTURE_SEARCH] });
     f.runtime.webSearch.useDefaults({ protocol: "fixture-search", endpoint: `${f.site.origin}/search` });
     f.script((body, response, turn) => {
@@ -912,22 +878,9 @@ describe("✅ 研究：先搜再抓（外部搜索走窄口）", () => {
     });
     const r = await startResearch(f, "search-then-fetch", "Find and read the pilot report.", ["web-search", "fetch-page"]);
 
-    // 第一步：搜索。点头之前，搜索服务上没有请求。
-    const first = await waitFor(() => r.events.find((e): e is Awaiting => e.type === "awaiting-approval"), "the search approval");
-    await sleep(100);
-    expect(f.site.hits("/search")).toBe(0);
-    await allow(f, first);
-
-    // 第二步：抓。搜索那次已经发出，页面还没有；再点头之后才抓。
-    const second = await waitFor(
-      () => r.events.filter((e): e is Awaiting => e.type === "awaiting-approval")[1],
-      "the fetch approval",
-    );
-    await sleep(100);
-    expect(f.site.hits("/search")).toBe(1);
-    expect(f.site.hits("/alpha")).toBe(0);
-    await allow(f, second);
     await waitFor(() => r.events.find(isTerminal), "the run to end");
+    expect(r.events.filter((e) => e.type === "awaiting-approval")).toHaveLength(0);
+    expect(f.site.hits("/search")).toBe(1);
     expect(r.events.at(-1)?.type).toBe("completed");
     expect(f.site.hits("/alpha")).toBe(1);
 

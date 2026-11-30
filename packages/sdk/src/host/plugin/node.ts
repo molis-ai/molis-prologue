@@ -5,18 +5,21 @@ import {
   type AppIdentity,
   type ClockReading,
   type ExactRef,
+  zeroize,
 } from "../../kernel/core/index.js";
 import {
   HOST_PROTOCOL_MAJOR,
   HOST_PROTOCOL_MINOR,
   type CommandRequest,
+  type CredentialSnapshot,
   type HostHandshakeReceipt,
   type HostSandboxPosture,
   type HostStorage,
   type PrologueHost,
 } from "../core/index.js";
+import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, relative, resolve, isAbsolute, sep } from "node:path";
 import { NodeCheckpoints } from "./node-checkpoints.js";
 import { NodeCredentials } from "./node-credentials.js";
 import { NodeDispatchFence } from "./node-dispatch.js";
@@ -24,7 +27,6 @@ import { NodeMutation } from "./node-mutation.js";
 import { NodeNetwork, type NetworkDispatchOptions } from "./node-network.js";
 import { NodeProcesses } from "./node-processes.js";
 import { NodeStorage } from "./node-storage.js";
-import { recoveryCloseFailure } from "./node-indexed-records.js";
 import { NodeIntake } from "./node-intake.js";
 import { NodeWorkspace, watchRoot } from "./node-workspace.js";
 import { openNodeLog } from "./node-log.js";
@@ -59,11 +61,26 @@ export type CommandDispatchGuard = (
 export interface NodeHostOptions extends NetworkDispatchOptions {
   /** Trusted App revocation check before spawning a foreground, background, or interactive process. */
   readonly beforeCommandDispatch?: CommandDispatchGuard;
-  /** Opt-in physical format for the two Memory kinds declared by Runtime assembly. No migration. */
-  readonly memoryStorageFormat?: "indexed-v1";
-  /** Ordinary Memory list ciphertext proofs only. Either zero disables reuse.
+  /** Authenticated-body reuse across storage list pages. Either zero disables reuse.
    * Defaults: 1024 entries / 16 MiB of complete serialized envelope bytes. */
-  readonly memoryObservationCache?: { readonly maxEntries: number; readonly maxBytes: number };
+  readonly observationCache?: { readonly maxEntries: number; readonly maxBytes: number };
+  /**
+   * 这台 Host 没有前台窗口（CI、本机服务）：关窗口它还在。握手照实报 `detached`，
+   * 后台队列拿它决定能不能说「关窗口仍在跑」。默认 `false`——拿不准就报小。
+   */
+  readonly detached?: boolean;
+  /**
+   * 只许授权这些目录**及其子目录**。不给就不限（桌面上由人亲手选目录）。
+   * 没有窗口可点时，名单就是那个人；名单外的路径 `ROOT_PATH_DENIED`。点名的目录必须存在。
+   */
+  readonly allowedRoots?: readonly string[];
+  /**
+   * 从环境变量注入的凭据：**标签 → 环境变量名**。值在建 Host 那一刻交给只写入口，之后只剩引用
+   * （`NodeHost.envCredentials`）。没设的变量记 `missing`，不炸启动；命令环境永远拿不到这些变量。
+   */
+  readonly envCredentials?: Readonly<Record<string, string>>;
+  /** Where `envCredentials` are read from. Defaults to `process.env`. */
+  readonly env?: Readonly<Record<string, string | undefined>>;
   /**
    * 落盘根目录。不给就用本机默认位置。**这是 Host 的内部事实**，
    * 只在这里出现一次，不会顺着回执流到 App。
@@ -90,21 +107,16 @@ export interface NodeHostOptions extends NetworkDispatchOptions {
    * 立刻叫醒，不经这个间隔。跑批的 CI 可以拉长，交互式窗口保持默认。
    */
   readonly leaseWaitPollMs?: number;
-  /**
-   * App 担保：在这个进程整个生命里，它握着 `storageRoot` 的 OS 级独占锁，没有别的进程会写这里；
-   * 或先停完所有共用此 Host 的 Runtime 和 App I/O，再成功 closeStorage，之后才提前归还原锁。
-   * 有这份担保，开起来时清掉上一个崩溃的主人遗留的写声明（见 `NodeStorage`）；没有就照旧——
-   * 遗留声明让那条记录明确冲突、等人对账。默认没有。
-   */
-  readonly exclusiveOwner?: boolean;
 }
 
 export interface NodeHost extends PrologueHost {
   /** With requireCanonical, issue a grant only if this exact path is still canonical at authorization. */
   authorizeRoot(input: { readonly path: string; readonly requireCanonical?: true }): ReturnType<PrologueHost["authorizeRoot"]>;
-  /** Stop every sharing Runtime and App I/O first. Success closes only this Host's original Node storage resources;
-   * it neither completes recovery nor destroys other Host services. Closed indexed storage cannot be reused. */
+  /** Stop every sharing Runtime and App I/O first. Closes only this Host's storage connection (idempotent);
+   * other Host services keep working. A closed store cannot be reused. */
   closeStorage(): Promise<void>;
+  /** `envCredentials` by label: a credential reference, or `"missing"` when the variable was not set. Never a value. */
+  readonly envCredentials: ReadonlyMap<string, ExactRef<"credential"> | "missing">;
 }
 
 /** The Node Host owns the same identity derivation for execution and offline inspection. */
@@ -112,16 +124,59 @@ export function nodeHostIdentity(appId: string) {
   return { ownerSubjectId: process.env.USER ?? "node-user", runtimeInstanceId: `runtime-${appId}-${process.pid}` };
 }
 
-/** Node storage and its same-resource cleanup have one lifetime inside this Host. */
+/** Node storage has one lifetime inside this Host. */
 function createHostStorage(options: NodeHostOptions) {
   const storageRoot = options.storageRoot ?? join(homedir(), ".prologue", "store", `${process.platform}-node`);
-  const storage = new NodeStorage(storageRoot, { exclusiveOwner: options.exclusiveOwner === true,
-    ...(options.memoryStorageFormat === undefined ? {} : { memoryStorageFormat: options.memoryStorageFormat }),
-    ...(options.memoryObservationCache === undefined ? {} : { memoryObservationCache: options.memoryObservationCache }) });
-  let storageClosing: Promise<void> | undefined;
-  const closeStorage = (): Promise<void> => storageClosing ??= (async () => { storage.closeIndexed(); })()
-    .catch(() => { storageClosing = undefined; throw recoveryCloseFailure(closeStorage); });
+  const storage = new NodeStorage(storageRoot, options.observationCache === undefined ? {} : { observationCache: options.observationCache });
+  const closeStorage = async (): Promise<void> => { storage.close(); };
   return { storageRoot, storage, closeStorage };
+}
+
+/**
+ * Configured roots, canonicalized once with the OS's own spelling (`realpathSync.native`): `/tmp` and `/private/tmp`
+ * are the same place on macOS, and a case-insensitive disk spells a folder one way only.
+ * Returns the canonical path that was checked; the caller authorizes exactly that path, requiring it to still be canonical,
+ * so a symlink swapped in between cannot widen the grant.
+ */
+function allowedRootsOf(roots: readonly string[] | undefined): ((path: string) => string) | undefined {
+  if (roots === undefined) return undefined;
+  const named = roots.map((one) => {
+    try { return realpathSync.native(resolve(one)); }
+    catch { throw createPrologueError("ROOT_NOT_FOUND", "A configured authorized root does not exist; nothing was authorized."); }
+  });
+  return (path) => {
+    let canonical: string;
+    try { canonical = realpathSync.native(resolve(path)); }
+    catch { throw createPrologueError("ROOT_NOT_FOUND", "The folder does not exist."); }
+    const inside = named.some((root) => {
+      const rest = relative(root, canonical);
+      return rest === "" || (rest !== ".." && !rest.startsWith(`..${sep}`) && !isAbsolute(rest));
+    });
+    if (!inside) throw createPrologueError("ROOT_PATH_DENIED", "That folder is outside this Host's configured roots; nothing was authorized.");
+    return canonical;
+  };
+}
+
+/** Environment credentials go straight into the write-only store; this side keeps no copy of a value. */
+function adoptEnvCredentials(credentials: NodeCredentials, options: NodeHostOptions) {
+  const env = options.env ?? process.env;
+  const refs = new Map<string, ExactRef<"credential"> | "missing">();
+  for (const [label, variable] of Object.entries(options.envCredentials ?? {})) {
+    const raw = env[variable];
+    if (raw === undefined || raw.length === 0) { refs.set(label, "missing"); continue; }
+    const bytes = new TextEncoder().encode(raw);
+    try {
+      const snapshot: CredentialSnapshot = credentials.writeNow({ label, secret: { plaintext: bytes } });
+      refs.set(label, snapshot.ref);
+    } finally {
+      zeroize(bytes);
+    }
+  }
+  const variables = new Set(Object.values(options.envCredentials ?? {}).map((name) => name.toUpperCase()));
+  /** A command never inherits a credential variable, even when the request names it. */
+  const strip = (request: CommandRequest): CommandRequest => variables.size === 0 ? request
+    : { ...request, envAllowlist: request.envAllowlist.filter((name) => !variables.has(name.toUpperCase())) };
+  return { refs, strip };
 }
 
 /** Gate foreground, background, and interactive spawns behind posture + optional App sync fence. */
@@ -129,6 +184,7 @@ function createCommandDispatcher(
   processes: NodeProcesses,
   assertCommandAllowed: () => void,
   guard: CommandDispatchGuard | undefined,
+  strip: (request: CommandRequest) => CommandRequest,
 ) {
   const preparing = new Map<string, { cancelled: boolean }>();
   const invokeSync = (fence: () => void): void => {
@@ -174,9 +230,9 @@ function createCommandDispatcher(
     }
   };
   return {
-    run: (request: CommandRequest) => dispatch("run", request, () => processes.runCommand(request)),
-    background: (request: CommandRequest) => dispatch("background", request, () => processes.startBackground(request)),
-    interactive: (request: CommandRequest) => dispatch("interactive", request, () => processes.openInteractive(request)),
+    run: (request: CommandRequest) => dispatch("run", request, () => processes.runCommand(strip(request))),
+    background: (request: CommandRequest) => dispatch("background", request, () => processes.startBackground(strip(request))),
+    interactive: (request: CommandRequest) => dispatch("interactive", request, () => processes.openInteractive(strip(request))),
     async cancel(commandId: string): Promise<boolean> {
       const pending = preparing.get(commandId);
       if (pending !== undefined) {
@@ -227,6 +283,8 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
     (async (hostname: string): Promise<readonly string[]> =>
       (await dnsLookup(hostname, { all: true })).map((one) => one.address));
   const credentials = new NodeCredentials();
+  const env = adoptEnvCredentials(credentials, options);
+  const assertAllowedRoot = allowedRootsOf(options.allowedRoots);
   const workspace = new NodeWorkspace();
   const { storageRoot, storage, closeStorage } = createHostStorage(options);
   const intake = new NodeIntake(workspace, storageRoot);
@@ -246,13 +304,14 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
   // 检查点索引和别的落盘放一起。**重启之后还在**。
   const checkpoints = new NodeCheckpoints(resolveForWrite, join(storageRoot, "checkpoints"));
   const processes = new NodeProcesses(resolveForWrite, () => workspace.rootPaths());
-  const commands = createCommandDispatcher(processes, () => assertPostureAllows("command"), options.beforeCommandDispatch);
+  const commands = createCommandDispatcher(processes, () => assertPostureAllows("command"), options.beforeCommandDispatch, env.strip);
   const mutation = new NodeMutation(resolveForWrite, checkpoints);
   const dispatch = new NodeDispatchFence(dispatchStorageOf(storage), readNodeClock);
 
   return {
     storage: guardPublicNodeStorage(storage),
     closeStorage,
+    envCredentials: env.refs,
     async handshake(input: { app: AppIdentity }): Promise<HostHandshakeReceipt> {
       const hostInstanceId = `host-node-${process.pid}`;
       return {
@@ -279,15 +338,8 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
           },
           // 出网走不走代理、信谁签的证书：照实报，字节和口令不在这里。
           enterpriseNetwork: outbound.declaration,
-          /*
-           * **报 false，即使这个进程其实没有窗口。**
-           *
-           * 这台执行器最常见的落点是桌面壳托管——窗口一关它就没了。
-           * 拿不准就报小：说小了只是不能吹「关窗口还在跑」，说大了是
-           * 让人关掉窗口去睡觉，而那件事根本没在跑。真要脱离前台，
-           * 装的是无界面那一台（`node-headless.ts`）。
-           */
-          detached: false,
+          // 默认报小：说小了只是不能吹「关窗口还在跑」，说大了是让人关掉窗口去睡觉。
+          detached: options.detached === true,
         },
         clockBaseline: readNodeClock(),
       };
@@ -315,7 +367,8 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
     inspectDispatch: (input) => dispatch.inspect(input),
     settleDispatch: (input) => dispatch.settle(input),
     async authorizeRoot(input) {
-      return workspace.authorize(input.path, input.requireCanonical === true);
+      if (assertAllowedRoot === undefined) return workspace.authorize(input.path, input.requireCanonical === true);
+      return workspace.authorize(assertAllowedRoot(input.path), true);
     },
     async listDir(input) {
       return workspace.list(input.rootRef, input.path);
@@ -429,7 +482,6 @@ const PUBLIC_STORAGE_METHODS = new Set<PropertyKey>([
   ...SINGLE_KIND_METHODS,
   ...BATCH_KIND_METHODS,
   "observations",
-  "mountMemory",
 ]);
 
 function dispatchStorageOf(storage: NodeStorage): Pick<HostStorage, "get" | "commit"> {
@@ -457,15 +509,9 @@ function guardPublicNodeStorage(inner: NodeStorage): HostStorage {
           return value.call(target, inputs, ...rest);
         };
       }
-      if (prop === "observations") {
-        return (kind: string) => {
-          rejectReservedStorageKind(kind);
-          return value.call(target, kind);
-        };
-      }
-      return (kinds: readonly string[]) => {
-        for (const kind of kinds) rejectReservedStorageKind(kind);
-        return value.call(target, kinds);
+      return (kind: string) => {
+        rejectReservedStorageKind(kind);
+        return value.call(target, kind);
       };
     },
   });

@@ -20,7 +20,7 @@ export interface CacheSafeForkInput {
   readonly instruction: string;
   /**
    * Candidate tools for the fork with their declared `effectKind`.
-   * Every tool MUST be `"safe-read"`; any mutating or non-read tool fails synchronously with `SUBAGENT_ESCALATION`.
+   * Every tool MUST be `"read"`; any mutating or non-read tool fails synchronously with `SUBAGENT_ESCALATION`.
    */
   readonly tools: readonly { readonly name: string; readonly effectKind: string }[];
   /** Optional parent tool allowlist to intersect against (only narrows). */
@@ -39,19 +39,19 @@ export interface CacheSafeForkPlan {
 }
 
 /**
- * Hard boundary for read-only cache-safe forks: every requested tool must be `"safe-read"`.
+ * Hard boundary for read-only cache-safe forks: every requested tool must be `"read"`.
  * Throws `SUBAGENT_ESCALATION` synchronously with zero side effects if any tool can mutate state.
  */
 export function assertCacheSafeForkTools(
   tools: readonly { readonly name: string; readonly effectKind: string }[],
 ): void {
   const disallowed = tools
-    .filter((tool) => tool.effectKind !== "safe-read")
+    .filter((tool) => tool.effectKind !== "read")
     .map((tool) => `${tool.name} (${tool.effectKind})`);
   if (disallowed.length > 0) {
     throw createPrologueError(
       "SUBAGENT_ESCALATION",
-      `A cache-safe fork is strictly read-only; non-safe-read tools are forbidden: ${disallowed.join(", ")}.`,
+      `A cache-safe fork is strictly read-only; non-read tools are forbidden: ${disallowed.join(", ")}.`,
     );
   }
 }
@@ -60,7 +60,7 @@ export function assertCacheSafeForkTools(
  * Prepare a strictly read-only, KV-cache-safe fork plan.
  *
  * Guarantees:
- * - Zero mutating tools (`effectKind === "safe-read"` only), `mode: "plan"`, `sandbox: "read-only"`, `network.web: false`.
+ * - Zero mutating tools (`effectKind === "read"` only), `mode: "plan"`, `sandbox: "read-only"`, `network.web: false`.
  * - Deterministic `toolNames` ordering and byte-identical Static `system` prefix across parallel sibling forks.
  * - Fork-specific system notes are placed in `zone: "dynamic"` (`trust: "instruction"`), never busting the Static cache block.
  */

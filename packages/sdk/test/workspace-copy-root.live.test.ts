@@ -37,7 +37,7 @@ describe("隔离副本（真实 Node Host、真目录）", () => {
       host: createNodeHost({ storageRoot: temp("copy-store-") }),
       preset: "local-agent",
       posture: { sandbox: "workspace-write" },
-      rules: [{ source: "user", effect: "allow", kinds: ["mutate-local"] }],
+      rules: [{ source: "user", effect: "allow", kinds: ["local_write"] }],
     });
     runtimes.push(runtime);
     const root = await runtime.workspace.authorize({ path: origin });

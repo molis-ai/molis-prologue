@@ -1,6 +1,7 @@
 import { createPrologueError, fingerprintJson, type ExactRef } from "../../kernel/core/index.js";
 import { isPlainRecord } from "../../host/core/index.js";
 import type { Posture } from "./posture.js";
+import type { ApprovalStance } from "./approval-policy.js";
 import type { PolicyRule } from "./rules.js";
 
 /**
@@ -17,8 +18,10 @@ export interface PolicySnapshot {
   readonly ref: ExactRef<"policy-snapshot">;
   /** 求交之后真正生效的那几条，按顺序。 */
   readonly rules: readonly PolicyRule[];
-  /** 这一次冻住的两轴档位。 */
+  /** 这一次冻住的沙箱档位。 */
   readonly posture: Posture;
+  /** 这一次冻住的审批档。 */
+  readonly approval: ApprovalStance;
   /**
    * 内容指纹。**同样的规则同样的档位给同样的指纹**——两次 Run 批的
    * 是不是同一份，比一下就知道。
@@ -59,18 +62,21 @@ export interface PolicySnapshotStore {
 export function freezePolicy(input: {
   readonly rules: readonly PolicyRule[];
   readonly posture: Posture;
+  readonly approval: ApprovalStance;
   readonly takenAtMs: number;
   readonly mintRef: (id: string) => ExactRef<"policy-snapshot">;
 }): PolicySnapshot {
   const rules = Object.freeze(input.rules.map((one) => Object.freeze({ ...one })));
   const posture = Object.freeze({ ...input.posture });
-  const fingerprint = fingerprintJson({ rules, posture });
+  const approval = Object.freeze({ ...input.approval });
+  const fingerprint = fingerprintJson({ rules, posture, approval });
   return Object.freeze({
     // 引用**就是指纹**：同一份内容在哪儿冻都是同一个引用，
     // 而两次 Run 批的是不是同一份，看一眼引用就知道。
     ref: input.mintRef(fingerprint),
     rules,
     posture,
+    approval,
     fingerprint,
     takenAtMs: input.takenAtMs,
   });

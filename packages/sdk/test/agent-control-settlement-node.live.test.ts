@@ -89,7 +89,7 @@ async function fixture(plan: Plan, hostWrap: (host: ReturnType<typeof createNode
     preset: "local-agent",
     network: { model: true, loopback: true },
     posture: { sandbox: "workspace-write" },
-    rules: [{ source: "user", effect: "allow", kinds: ["mutate-external"] }],
+    rules: [{ source: "user", effect: "allow", kinds: ["exec", "external_send"] }],
   });
   closers.push(() => runtime.shutdown().then(() => undefined));
   const credentialRef = (await runtime.credentials.write({ label: "scripted", secret: { plaintext: new TextEncoder().encode("synthetic") } })).ref;

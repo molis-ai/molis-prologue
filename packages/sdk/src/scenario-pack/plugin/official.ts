@@ -39,7 +39,7 @@ function tool(input: {
       parameters: input.parameters,
       effectKind: input.effectKind,
       timeoutMs: 30_000,
-      ...(input.effectKind === "safe-read" ? { idempotent: true } : {}),
+      ...(input.effectKind === "read" ? { idempotent: true } : {}),
       ...(input.lockOn === undefined ? {} : { lockOn: input.lockOn }),
     },
     executor: input.executor,
@@ -98,7 +98,7 @@ export const OFFICIAL_CODING_PACK: ScenarioPack = {
        */
       description: "Read the current git branch and whether the tree is dirty. Read-only; it never writes.",
       parameters: OBJECT({}, []),
-      effectKind: "safe-read",
+      effectKind: "read",
       executor: CODING_EXECUTORS.git,
     }),
     tool({
@@ -116,7 +116,7 @@ export const OFFICIAL_CODING_PACK: ScenarioPack = {
         },
         [],
       ),
-      effectKind: "safe-read",
+      effectKind: "read",
       executor: CODING_EXECUTORS.symbols,
     }),
     tool({
@@ -140,7 +140,7 @@ export const OFFICIAL_CODING_PACK: ScenarioPack = {
         },
         ["path", "cellId", "source"],
       ),
-      effectKind: "mutate-local",
+      effectKind: "local_write",
       executor: CODING_EXECUTORS.notebook,
       // 同一个文件必须分波：两个单元格改在同一波会互相盖掉。
       lockOn: ["path"],
@@ -156,7 +156,7 @@ export const OFFICIAL_CODING_PACK: ScenarioPack = {
       description:
         "Run the local formatter for a file that was just written. Part of that write, on the same effect chain.",
       parameters: OBJECT({ path: { type: "string" } }, ["path"]),
-      effectKind: "mutate-local",
+      effectKind: "local_write",
       executor: CODING_EXECUTORS.formatter,
       lockOn: ["path"],
     }),
@@ -173,7 +173,7 @@ export const OFFICIAL_CODING_PACK: ScenarioPack = {
         "Resolve the App's check command for a file that was just written. The SDK reviews and runs that command after " +
         "each write or edit; calling this directly only returns the command, and nothing runs.",
       parameters: OBJECT({ path: { type: "string" } }, ["path"]),
-      effectKind: "safe-read",
+      effectKind: "read",
       executor: CODING_EXECUTORS.diagnostics,
       afterWriteCheck: true,
     }),
@@ -224,7 +224,7 @@ export const OFFICIAL_RESEARCH_PACK: ScenarioPack = {
         "sourceId",
         "prompt",
       ]),
-      effectKind: "safe-read",
+      effectKind: "read",
       executor: RESEARCH_EXECUTORS.extract,
     }),
   ],

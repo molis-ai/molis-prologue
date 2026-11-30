@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createRuntime, type MemoryAuthority, type Runtime } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
+import { withoutObservations } from "./support/node-host.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 
 const appId = "prologue.management-authorization", alice = { scope: "user" as const, owner: "alice" };
@@ -36,7 +37,7 @@ async function ready(options: { root?: string; missing?: boolean; off?: boolean 
       && request.scope === "user" && (request.owner === "alice" || grants.bob && request.owner === "bob"),
       ...(grants.cost === undefined ? {} : { storageCost: grants.cost }) };
   };
-  const host = createNodeHost({ storageRoot: root });
+  const host = withoutObservations(createNodeHost({ storageRoot: root }));
   const runtime = await createRuntime({ app: { appId, appVersion: "1.0.0" }, host, memoryAuthority: authority,
     config: options.off ? { memory: { ...fixture.config.memory, preset: "off", matrix: { default: { formation: [] } } } } : fixture.config });
   runtimes.push(runtime);
@@ -106,7 +107,7 @@ describe("management query authorization on real Node storage", () => {
     await write(runtime); await write(runtime, "bob"); grants.bob = false; grants.cost = "visible";
     const bodyBefore = io.body;
     const page = await runtime.memory.page(alice);
-    expect(page.scanned).toBe(2); expect(page.cost.directoryEntries).toBeGreaterThanOrEqual(2);
+    expect(page.scanned).toBe(2); expect(page.cost.directoryTraversal).toBe("bounded");
     expect(page.cost.bodyReads).toBe(io.body - bodyBefore); expect(page.stopped).toBe("end");
     expect(grants.calls).toBe(2);
   });

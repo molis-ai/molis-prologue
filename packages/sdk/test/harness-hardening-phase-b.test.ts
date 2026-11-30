@@ -250,7 +250,7 @@ describe("Phase B Harness Hardening Regression Suite", () => {
           count: { type: "integer" },
         },
       },
-      effectKind: "safe-read",
+      effectKind: "read",
       timeoutMs: 5_000,
       lockOn,
     });
@@ -321,18 +321,19 @@ describe("Phase B Harness Hardening Regression Suite", () => {
     expect(alwaysDenies({ what: "command", executable: "rm", argv: ["-r", "-f", "/"] })).toBe(true);
     expect(alwaysDenies({ what: "command", executable: "rm", argv: ["-rf", "/*"] })).toBe(true);
     expect(alwaysDenies({ what: "command", executable: "/sbin/mkfs.ext4", argv: ["/dev/sda1"] })).toBe(true);
-    const wildcard = freezeRules([{ source: "user", effect: "approved", why: "wildcard" }]);
+    const wildcard = freezeRules([{ source: "user", effect: "allow", standing: true, why: "wildcard" }]);
     expect(
-      evaluate(wildcard, { kind: "mutate-external", subject: { what: "command", executable: "rm", argv: ["-r", "-f", "/"] } }, resolvePosture({})),
+      evaluate(wildcard, { kind: "external_send", subject: { what: "command", executable: "rm", argv: ["-r", "-f", "/"] } }, resolvePosture({})),
     ).toMatchObject({ outcome: "deny", reason: "hard-deny" });
 
     const t0 = performance.now();
     const decision = evaluate(
       [{ source: "user", effect: "allow", match: { what: "tool", name: "t", inputGlob: "*a*a*a*a*a*a*a*a*a*a*a*a*b" } }],
-      { kind: "mutate-local", subject: { what: "tool", name: "t", input: "a".repeat(60) } },
+      { kind: "external_send", subject: { what: "tool", name: "t", input: "a".repeat(60) } },
       resolvePosture({}),
     );
-    expect(decision.outcome).toBe("deny");
+    // 通配没配上：落到往外送的默认询问，不是规则放行。
+    expect(decision).toMatchObject({ outcome: "ask", reason: "external-default" });
     expect(performance.now() - t0).toBeLessThan(50);
   });
 
@@ -340,7 +341,7 @@ describe("Phase B Harness Hardening Regression Suite", () => {
     const runtime = await createRuntime({
       app: APP,
       host: createMemoryHost(),
-      posture: { sandbox: "workspace-write", approval: "on-request" },
+      posture: { sandbox: "workspace-write" },
       rules: [
         { source: "user", effect: "ask", match: { what: "surface", surface: "browser", action: "navigate" } },
         { source: "user", effect: "allow", match: { what: "surface", surface: "browser", scope: "https://trusted.example" } },
@@ -406,7 +407,8 @@ describe("Phase B Harness Hardening Regression Suite", () => {
         nowMs: 1,
       });
       expect(leavingBlank.effect.state).toBe("awaiting-approval");
-      expect(leavingBlank.effect.proposal.subject).toMatchObject({ what: "surface", scope: "about:blank", action: "navigate" });
+      // 跨源跳页这一笔对的是目的地；空白页那边「跳页都要问」的规则照样递进来，所以仍待批。
+      expect(leavingBlank.effect.proposal.subject).toMatchObject({ what: "surface", scope: "https://trusted.example", action: "navigate" });
     } finally {
       await runtime.shutdown();
     }

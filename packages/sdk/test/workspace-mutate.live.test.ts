@@ -229,9 +229,12 @@ describe("真实 Host 上的补丁", () => {
   });
 
   it("拒绝时零写入", async () => {
-    // 只允许命令，不允许改路径——补丁应该被默认拒绝挡住。
+    // 只允许命令，改这条路径被一条拒绝挡住。
     const { runtime, root, now } = await ready({
-      rules: [{ source: "user", effect: "allow", match: { what: "command" as const } }],
+      rules: [
+        { source: "user", effect: "allow", match: { what: "command" as const } },
+        { source: "user", effect: "deny", match: { what: "path" as const, under: ["a.ts"] } },
+      ],
     });
     const mutator = runtime.createMutator({ rootRef: root.ref, mode: "build" });
     const plan = await mutator.preparePatch({ path: "a.ts", nextText: "changed\n" });
@@ -392,7 +395,7 @@ describe("真实 Host 上的命令", () => {
     await runtime.shutdown();
   });
 
-  it("plan 模式下命令次数为零", async () => {
+  it("read-only（plan）模式下没点名的命令次数为零", async () => {
     const { runtime, root } = await ready();
     const mutator = runtime.createMutator({ rootRef: root.ref, mode: "plan" });
     const error = (() => {

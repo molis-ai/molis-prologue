@@ -388,7 +388,7 @@ describe("接在装配好的 Runtime 上", () => {
          */
         const effect = await runtime.effects.prepare(
           {
-            kind: "mutate-external",
+            kind: "external_send",
             subject: { what: "other", label: "heartbeat:probe" },
             summary: "something the heartbeat wants to do",
             inputFingerprint: "hb-probe",

@@ -427,6 +427,14 @@ async function checkInstalledReferenceRecall() {
     const get = host.storage.get.bind(host.storage), list = host.storage.list.bind(host.storage);
     host.storage.get = async (...args) => { gets++; return get(...args); };
     host.storage.list = async (...args) => { lists++; return list(...args); };
+    // The Node Host observes every kind: exact reads and pages arrive here, not through get/list.
+    const observe = host.storage.observations.bind(host.storage);
+    host.storage.observations = kind => {
+      const reader = observe(kind);
+      return { ...reader, capture: async ids => { gets++; return reader.capture(ids); },
+        page: async input => { lists++; return reader.page(input); },
+        pagePrefix: async input => { lists++; return reader.pagePrefix(input); } };
+    };
     return createRuntime({ app: { appId: 'quality.consumer', appVersion: '1.0.0' }, host,
       memoryAuthority, config: { memory: policy } });
   };
@@ -520,6 +528,14 @@ async function checkInstalledRunComposition() {
     const get = host.storage.get.bind(host.storage), list = host.storage.list.bind(host.storage);
     host.storage.get = async request => { if (request.kind.endsWith('~memories')) reads++; return get(request); };
     host.storage.list = async request => { if (request.kind.endsWith('~memories')) reads++; return list(request); };
+    const observe = host.storage.observations.bind(host.storage);
+    host.storage.observations = kind => {
+      const reader = observe(kind);
+      if (!kind.endsWith('~memories')) return reader;
+      return { ...reader, capture: async ids => { reads++; return reader.capture(ids); },
+        page: async input => { reads++; return reader.page(input); },
+        pagePrefix: async input => { reads++; return reader.pagePrefix(input); } };
+    };
     const recipe = { resident: [{ ...owner, ref: resident.ref, version: resident.version }], task: true };
     const run = async memory => {
       const started = await composed.startAgentRun({ session: await composed.sessions.create(), rootRef: root.ref,
@@ -567,7 +583,7 @@ async function checkInstalledRunComposition() {
       needs: { hostCapabilities: [] }, permissions: { tools: ['expand-approved'], network: [], paths: [] },
       memory: { scope: 'session', write: 'deny' }, roster: [{ role: 'assistant', skills: [], writes: false }], planning: { plannedBy: 'assistant', planFirst: false }, config: {},
       tools: [{ executor: 'approved', registration: { name: 'expand-approved', description: 'Read App-approved references',
-        effectKind: 'safe-read', gate: 'broker', timeoutMs: 10000, startsEarly: false,
+        effectKind: 'read', timeoutMs: 10000, startsEarly: false,
         parameters: { type: 'object', properties: {}, additionalProperties: false } } }] };
     const session = await composed.sessions.create({ pack, executors: { approved: async () => {
       await ready.promise;

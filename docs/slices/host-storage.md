@@ -1,5 +1,7 @@
 # Slice：原子存储的条件提交与加密体
 
+> **2026-11-29（113-7）：** 本页描述的目录 + 原子改名存储、加密游标与 `verifyNodeStorageContents` 离线取证已被替换为单一 SQLite（WAL）存储引擎、明文 `~id` 游标，离线取证已删除（见 [`slimming-batch-113.md`](./slimming-batch-113.md) `HP-19` / `HP-29` / `PS-09`）。下文保留原文作历史记录。
+
 > 状态：done
 > 完成等级：按完成门验收（追加与租约延后；桌面 smoke 未跑）
 > 队列位置：第 1 段 ·「[原子存储](../product/requirements/modules/host/storage.md)」

@@ -66,6 +66,7 @@ class ScopedStorageView {
         return oldIndex !== undefined && oldIndex >= 0 ? previous!.view.records[oldIndex] : this.strip(record);
       });
       const view: StorageObservation = { ids: source.ids, records, cost: source.cost,
+        ...(source.damaged === undefined ? {} : { damaged: source.damaged }),
         readSecure: id => source.readSecure(this.own(id, "id")),
         ...(source.readSecureMany === undefined ? {} : {
           readSecureMany: (ids: readonly string[]) => source.readSecureMany!(ids.map(id => this.own(id, "id"))),
@@ -162,7 +163,6 @@ export class ScopedStorage extends ScopedStorageView {
   ) {
     super(writer, identity);
   }
-  mountMemory(): void { this.writer.mountMemory?.([this.scoped("memories"), this.scoped("memory-candidates")]); }
   private closed = false;
   /** Fence new dispatches after Runtime settlement; an already dispatched Host call cannot be revoked here. */
   close(): void {
@@ -285,16 +285,10 @@ export class ScopedStorage extends ScopedStorageView {
     );
   }
 
-  async discard(input: { kind: StorageKind; id: string; syncDirectory?: boolean }): Promise<void> {
+  async discard(input: { kind: StorageKind; id: string }): Promise<void> {
     const kind = this.scoped(input.kind);
     const id = this.own(input.id, "id");
-    await this.write("discard", [{ kind: input.kind, id }], () =>
-      this.writer.discard({
-        kind,
-        id,
-        ...(input.syncDirectory === undefined ? {} : { syncDirectory: input.syncDirectory }),
-      }),
-    );
+    await this.write("discard", [{ kind: input.kind, id }], () => this.writer.discard({ kind, id }));
   }
 
 }

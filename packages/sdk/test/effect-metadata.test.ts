@@ -6,7 +6,7 @@ import { createRuntime, type PolicyRule } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 
 const APP = { appId: "prologue.metadata", appVersion: "0.1.0" };
-const ALLOW_EXTERNAL: PolicyRule[] = [{ source: "user", effect: "allow", kinds: ["mutate-external"] }];
+const ALLOW_EXTERNAL: PolicyRule[] = [{ source: "user", effect: "allow", kinds: ["exec", "external_send"] }];
 
 let store: string;
 
@@ -36,7 +36,7 @@ describe("effect metadata 不保存参数原文", () => {
     });
     try {
       const effect = await runtime.effects.prepare({
-        kind: "mutate-external",
+        kind: "external_send",
         subject: { what: "tool", name: "deliver", input: '{"body":"TOPSECRET-VALUE"}' },
         summary: "deliver a message",
         inputFingerprint: 'deliver@1:[["body","TOPSECRET-VALUE"]]',
