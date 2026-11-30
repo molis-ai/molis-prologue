@@ -640,7 +640,6 @@ describe("Port 2: Session/Run-scoped DynamicTool set", () => {
     return {
       registration: {
         name,
-        version: "1",
         description: `dynamic tool ${name} (${tag})`,
         parameters: {
           type: "object",
@@ -650,7 +649,6 @@ describe("Port 2: Session/Run-scoped DynamicTool set", () => {
         },
         effectKind: "read",
         timeoutMs: 5_000,
-        idempotency: "none",
       },
       run: async (input) => {
         seen.push({ tag, args: input.args });
@@ -747,12 +745,10 @@ describe("Port 2: Session/Run-scoped DynamicTool set", () => {
 
     runtime.tools.register({
       name: "global-tool",
-      version: "1",
       description: "global",
       parameters: { type: "object", properties: {}, additionalProperties: false },
       effectKind: "read",
       timeoutMs: 5_000,
-      idempotency: "none",
     });
 
     const shadowTool = makeTool("read", "shadow", []);

@@ -61,10 +61,9 @@ async function fixture(options: { rounds?: number; compact?: boolean; expires?: 
   });
   const entries = await Promise.all([TEXT, "Another independent saved convention."].map((text) => runtime.memory.write({ ...OWNER, text, origin: "person", ...(options.expires ? { meta: { expiresAtMs: wallTime + 1000 } } : {}) })));
   let memory!: AgentMemoryControl;
-  const pack: ScenarioPack = { id: "current-memory", version: "1.0.0", source: { kind: "app-embedded" },
-    needs: { hostCapabilities: [], executors: ["app"] }, permissions: { tools: ["edit-memory"], network: [], paths: [] },
+  const pack: ScenarioPack = { id: "current-memory", needs: { hostCapabilities: [] }, permissions: { tools: ["edit-memory"], network: [], paths: [] },
     memory: { scope: "session", write: "deny" }, roster: [{ role: "assistant", skills: [], writes: false }], planning: { plannedBy: "assistant", planFirst: false }, config: {},
-    tools: [{ executor: "app", registration: { name: "edit-memory", version: "1", description: "Perform a trusted App memory action", effectKind: "read", timeoutMs: 10_000, idempotency: "none", startsEarly: false,
+    tools: [{ executor: "app", registration: { name: "edit-memory", description: "Perform a trusted App memory action", effectKind: "read", timeoutMs: 10_000, startsEarly: false,
       parameters: { type: "object", properties: { turn: { type: "integer" } }, required: ["turn"], additionalProperties: false } } }] };
   const session = await runtime.sessions.create({ pack, executors: { app: async (call) => { await ready.wait; return onTool((call.args as { turn: number }).turn, memory); } } });
   const reader = runtime.characters.create({ id: "reader", name: "Reader", role: "Use approved context", tools: ["edit-memory"], memoryPolicy: { recall: true, write: false } });

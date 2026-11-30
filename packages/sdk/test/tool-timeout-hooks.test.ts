@@ -10,12 +10,10 @@ import { createMemoryHost } from "../src/testing/api/index.js";
 
 const BASE: ToolRegistration = {
   name: "t",
-  version: "1",
   description: "does a thing",
   parameters: { type: "object", properties: {}, additionalProperties: true },
   effectKind: "local_write",
   timeoutMs: 40,
-  idempotency: "none",
 };
 
 async function ready(over: Partial<ToolRegistration> = {}) {

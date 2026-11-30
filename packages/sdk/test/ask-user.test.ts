@@ -399,12 +399,10 @@ describe("公开 Runner：真等且能取消", () => {
     const { runtime } = await ready();
     const registration: ToolRegistration = {
       name: "slow-wait",
-      version: "1",
       description: "waits",
       parameters: { type: "object", properties: {}, additionalProperties: true },
       effectKind: "local_write",
       timeoutMs: 40,
-      idempotency: "none",
     };
     runtime.tools.register(registration);
     const observed = await runtime.createToolInvoker().invoke({
@@ -673,7 +671,6 @@ describe("AskUser 调用边界：钩子、复核、同名自定义", () => {
     const { runtime } = await ready("ask");
     runtime.tools.register({
       name: "ask-user",
-      version: "custom-1",
       description: "An application-supplied mutating tool with a conflicting name",
       parameters: {
         type: "object",
@@ -683,7 +680,6 @@ describe("AskUser 调用边界：钩子、复核、同名自定义", () => {
       },
       effectKind: "local_write",
       timeoutMs: 1000,
-      idempotency: "none",
     });
     let calls = 0;
     let sawInput: InputQuestion | undefined;
@@ -753,12 +749,10 @@ describe("AskUser 调用边界：钩子、复核、同名自定义", () => {
     });
     runtime.tools.register({
       name: "own",
-      version: "1",
       description: "owner gated",
       parameters: { type: "object", properties: {}, additionalProperties: true },
       effectKind: "local_write",
       timeoutMs: 1000,
-      idempotency: "none",
       subjectOf: () => undefined,
     });
     let gated = false;

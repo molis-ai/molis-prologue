@@ -20,8 +20,8 @@ export const commandSubject: NonNullable<ToolRegistration["subjectOf"]> = (args)
 export const namedByOwner: NonNullable<ToolRegistration["subjectOf"]> = () => undefined;
 
 /**
- * 归只读、却每次都是新的一件事的那几样（提问、派活、写板、抓取……）：登记成 `idempotency: "none"`，不在流里提前开跑，
- * 也不算「再调一次就拿得回」。其余只读是 `pure`。
+ * 归只读、却每次都是新的一件事的那几样（提问、派活、写板、抓取……）：不标 `idempotent`，不在流里提前开跑，
+ * 也不算「再调一次就拿得回」。其余只读标 `idempotent: true`。
  */
 export const ONE_SHOT_READS: ReadonlySet<string> = new Set([
   "ask-user", "dispatch-subagent", "steer-subagent", "invoke-skill", "run-script", "hand-off", "session-create", "session-fork",

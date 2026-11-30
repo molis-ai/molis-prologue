@@ -440,12 +440,11 @@ describe("有限配方真的跑起来", () => {
     const lookup: DynamicTool = {
       registration: {
         name: "lookup-order",
-        version: "1",
         description: "Look up one order.",
         parameters: { type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false },
         effectKind: "read",
         timeoutMs: 5_000,
-        idempotency: "pure",
+        idempotent: true,
       },
       run: async () => {
         looked += 1;

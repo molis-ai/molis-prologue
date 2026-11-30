@@ -164,7 +164,7 @@ function createParserEmit(scope: LoopScope, turnState: TurnState): (event: Model
   const startEarly = (call: ToolCall): void => {
     const registration = input.work.invoker.registrationOf?.(call.name);
     // 只有同参同果的只读才提前：提问、派活这类不改世界、却每次都是新的一件事，回复被打断就成了作废回复里做的事。
-    if (registration?.effectKind !== "read" || registration.idempotency !== "pure") return;
+    if (registration?.effectKind !== "read" || registration.idempotent !== true) return;
     // 登记明说不提前的不提前：它依赖「这段回复已被留下」（例如要核读到），流还没结束时这一条还没成立。
     if (registration.startsEarly === false) return;
     if (turnState.pending.some((one) => one.id !== call.id && !earlyStarts.has(one.id))) return;

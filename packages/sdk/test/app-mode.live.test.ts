@@ -30,9 +30,9 @@ function call(response: ServerResponse, name: string, args: object) {
 
 /** A pack like an App's business actions: one read and one write, each with its own executor. */
 function businessPack(executors: { lookup: ToolRunner; save: ToolRunner }): { pack: ScenarioPack; executors: Record<string, ToolRunner> } {
-  const tool = (name: string, effectKind: "read" | "external_send") => ({ executor: name, registration: { name, version: "1", description: `${name} a business record`,
-    parameters: { type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false }, effectKind, timeoutMs: 5000, idempotency: "none" as const } });
-  return { executors, pack: { id: "business-actions", version: "1.0.0", source: { kind: "app-embedded" }, needs: { hostCapabilities: [], executors: ["lookup", "save"] },
+  const tool = (name: string, effectKind: "read" | "external_send") => ({ executor: name, registration: { name, description: `${name} a business record`,
+    parameters: { type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false }, effectKind, timeoutMs: 5000 } });
+  return { executors, pack: { id: "business-actions", needs: { hostCapabilities: [] },
     permissions: { tools: ["lookup", "save"], network: [], paths: [] }, memory: { scope: "session", write: "deny" },
     roster: [{ role: "assistant", skills: [], writes: true }], planning: { plannedBy: "assistant", planFirst: false }, config: {},
     tools: [tool("lookup", "read"), tool("save", "external_send")] } };

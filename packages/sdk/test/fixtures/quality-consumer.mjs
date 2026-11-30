@@ -563,11 +563,11 @@ async function checkInstalledRunComposition() {
     // Installed public API: the tool receives only a receipt; canonical text reaches the next real HTTP request.
     const ready = Promise.withResolvers();
     let memory, expansion;
-    const pack = { id: 'installed-expand', version: '1.0.0', source: { kind: 'app-embedded' },
-      needs: { hostCapabilities: [], executors: ['approved'] }, permissions: { tools: ['expand-approved'], network: [], paths: [] },
+    const pack = { id: 'installed-expand',
+      needs: { hostCapabilities: [] }, permissions: { tools: ['expand-approved'], network: [], paths: [] },
       memory: { scope: 'session', write: 'deny' }, roster: [{ role: 'assistant', skills: [], writes: false }], planning: { plannedBy: 'assistant', planFirst: false }, config: {},
-      tools: [{ executor: 'approved', registration: { name: 'expand-approved', version: '1', description: 'Read App-approved references',
-        effectKind: 'read', timeoutMs: 10000, idempotency: 'none', startsEarly: false,
+      tools: [{ executor: 'approved', registration: { name: 'expand-approved', description: 'Read App-approved references',
+        effectKind: 'read', timeoutMs: 10000, startsEarly: false,
         parameters: { type: 'object', properties: {}, additionalProperties: false } } }] };
     const session = await composed.sessions.create({ pack, executors: { approved: async () => {
       await ready.promise;

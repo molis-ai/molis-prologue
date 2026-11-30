@@ -48,7 +48,6 @@ async function bench(deferBeyond?: number) {
   for (const one of EXTRA) {
     runtime.tools.register({
       name: one.name,
-      version: "1",
       description: one.description,
       parameters: {
         type: "object",
@@ -58,7 +57,7 @@ async function bench(deferBeyond?: number) {
       },
       effectKind: "read",
       timeoutMs: 10_000,
-      idempotency: "pure",
+      idempotent: true,
     });
   }
   const cred = await runtime.credentials.write({
@@ -161,11 +160,15 @@ describe("那个搜索入口", () => {
     await kit.runtime.shutdown();
   }, 30_000);
 
-  it("查询里**每一个词都要命中**", async () => {
+  it("查询**按得分排**：每个词各自打分，命中在名字上的、命中多的排前面，一个词没命中的不至于一样都找不到", async () => {
     const kit = await bench(10);
-    kit.turns.push(call("t1", "find-tools", { query: "calendar invoice" }), done);
+    kit.turns.push(call("t1", "find-tools", { query: "calendar list" }), done);
     const { results } = await runOnceCapturing(kit);
-    expect(results[0]).toContain("No deferred tool matches");
+    const text = results[0] ?? "";
+    // 两个词都在名字里的排第一，只命中一个词的也回来，排在后面。
+    expect(text.indexOf("calendar-list-events")).toBeGreaterThanOrEqual(0);
+    expect(text.indexOf("calendar-create-event")).toBeGreaterThan(text.indexOf("calendar-list-events"));
+    expect(text).not.toContain("payroll-run");
     await kit.runtime.shutdown();
   }, 30_000);
 
@@ -241,7 +244,7 @@ describe("找到过的工具", () => {
     // 过了 Model 那道门：没有「没声明」的纠正，调用进了工具链（没有执行器，所以结果是一条「没有实现」）。
     expect(events.filter((event) => event.startsWith("model-response-repair:"))).toEqual([]);
     expect(results).toHaveLength(2);
-    expect(events.filter((event) => event.startsWith("tools-found:"))).toEqual([expect.stringContaining('"names":["calendar-list-events"]')]);
+    expect(events.filter((event) => event.startsWith("tools-found:"))).toEqual([expect.stringContaining('"names":["calendar-list-events"')]);
     await kit.runtime.shutdown();
   }, 30_000);
 

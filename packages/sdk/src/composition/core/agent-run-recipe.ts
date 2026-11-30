@@ -112,7 +112,7 @@ function visibleToolSpecs(input: {
    *
    * 和系统闭集分两份传进来，是因为两者的「在不在场」不是同一回事：
    * 系统工具永远列着、按 `available` 标可不可用（装配缺了也不消失）；
-   * 目录里的东西是登记进来的，停用和墓碑在 `list()` 那一层就没了。
+   * 目录里的东西是登记进来的，停用的在 `list()` 那一层就没了。
    */
   readonly catalogTools: readonly ToolRegistration[];
   readonly frozen: ReturnType<typeof freezeStart>;
@@ -179,7 +179,7 @@ function buildBranchResolver(
   installed: AgentLaunch["installed"],
   dynamicTools: AgentLaunch["dynamicTools"],
 ): ((name: string) => ReturnType<PackParameterBranches>) | undefined {
-  const own = new Set(installed?.pack.tools.map((one) => one.registration.name) ?? []);
+  const own = new Set(installed?.pack.tools?.map((one) => one.registration.name) ?? []);
   const dynamicBranches = new Map(
     dynamicTools.filter((one) => one.parameterBranches !== undefined).map((one) => [one.registration.name, one.parameterBranches!]),
   );
@@ -229,6 +229,12 @@ function freezeAgentMemory(
  * 子任务工作区，全部求交冻成一份 `resolved`——工具名单、模式、出网、工作目录都在里面。
  * 之后这一轮只认这一份。同步：读历史、读文本资料和提交幂等键是后面的事（那些要 await，留在编排里）。
  */
+/** 自己会话包里的登记换成绑包那一刻那一份（和这条会话的执行器同一份声明），见 `FrozenToolView.pinned`。 */
+function pinnedTo(installed: AgentLaunch["installed"]): (one: ToolRegistration) => ToolRegistration {
+  const pinned = new Map((installed?.pack.tools ?? []).map((tool) => [tool.registration.name, tool.registration] as const));
+  return (one) => pinned.get(one.name) ?? one;
+}
+
 export function freezeAgentRecipe(
   scope: Pick<
     RuntimeScope,
@@ -315,7 +321,7 @@ export function freezeAgentRecipe(
   }
   if (appMode) {
     const own = new Set([
-      ...(installed?.pack.tools.map((one) => one.registration.name) ?? []),
+      ...(installed?.pack.tools?.map((one) => one.registration.name) ?? []),
       ...dynamicTools.map((one) => one.registration.name),
     ]);
     if ((profile?.input.skills?.length ?? 0) > 0 || (profile?.input.mcp?.length ?? 0) > 0 ||
@@ -475,14 +481,14 @@ export function bindAgentTools(
   /**
    * 这一轮目录里**这条会话看得见**的那些登记。
    *
-   * `list()` 本身已经排除了停用和墓碑；`visibleHere` 再筛掉别的包
+   * `list()` 本身已经排除了停用的；`visibleHere` 再筛掉别的包
    * 贡献的名字。场景包的工具就是从这里进天花板和模型名单的——
    * 少了这一份，包装上了、工具也登记了，而模型从头到尾不知道
    * 它存在。
    */
   const dynamicRegs = dynamicTools.map((one) => one.registration);
   const visibleCatalog = (): readonly ToolRegistration[] =>
-    [...tools.list().filter((one) => visibleHere(one.name)), ...dynamicRegs];
+    [...tools.list().filter((one) => visibleHere(one.name)).map(pinnedTo(installed)), ...dynamicRegs];
   const ceilingTools = [
     ...systemTools
       .filter((tool) => tool.available && isToolAllowed(frozen, tool.name))

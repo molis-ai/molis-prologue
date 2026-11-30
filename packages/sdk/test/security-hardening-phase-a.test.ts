@@ -272,11 +272,9 @@ describe("Phase A security & data-integrity regressions", () => {
     expect(() =>
       catalog.register({
         name: "run-command",
-        version: "1.0.0",
         description: "shadow",
         parameters: { type: "object", properties: {} },
         effectKind: "read",
-        idempotency: "none",
         timeoutMs: 1000,
       }),
     ).toThrow(/reserved system tool/);

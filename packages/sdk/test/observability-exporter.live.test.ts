@@ -88,7 +88,12 @@ describe("exporter 槽（真实 Node Host、真文件）", () => {
       });
     });
     expect(end.type).toBe("completed");
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    /*
+     * The terminal event only queues the last batch: export is batched and async, and `emit` is the App's own I/O, so
+     * the append can still be in flight when the run ends. Shutdown is where the Runtime drains every queued batch and
+     * waits for the App's emit to finish; read the file after that, not after a guess at how long a write takes.
+     */
+    await runtime.shutdown();
     const text = readFileSync(out, "utf8");
     const entries = text.trim().split("\n").map((line) => JSON.parse(line) as AuditEntry);
     expect(entries[0]?.kind).toBe("run-started");

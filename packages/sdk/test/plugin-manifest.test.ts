@@ -1,13 +1,29 @@
 import { describe, expect, it } from "vitest";
-import { bindManifest, validateManifest, type PluginManifest, type PrologueError } from "../src/index.js";
+import {
+  bindManifest,
+  validateManifest,
+  type ContributedTool,
+  type PluginManifest,
+  type PrologueError,
+} from "../src/index.js";
 import { permissionUnion } from "../src/experimental.js";
 
+const PLUGIN_ID = "8f3c9a52-6d1e-4b7a-9c2f-1e5d7a0b3c44";
+
 function manifest(over: Partial<PluginManifest> = {}): PluginManifest {
+  return { id: PLUGIN_ID, ...over };
+}
+
+function tool(name: string, executor: string): ContributedTool {
   return {
-    id: "acme.notes",
-    version: "1.2.0",
-    permissions: { tools: [], network: [], paths: [] },
-    ...over,
+    registration: {
+      name,
+      description: name,
+      parameters: { type: "object", properties: {} },
+      effectKind: "read",
+      timeoutMs: 1000,
+    },
+    executor,
   };
 }
 
@@ -20,110 +36,34 @@ const fail = (go: () => unknown): PrologueError => {
   throw new Error("expected a failure");
 };
 
-describe("清单形状", () => {
-  it("**一份最小的清单过得去**", () => {
-    expect(validateManifest(manifest()).manifest.id).toBe("acme.notes");
+describe("清单身份：唯一 id，没有版本号", () => {
+  it("**一份最小的清单过得去**：只要一个非空 id", () => {
+    expect(validateManifest(manifest()).manifest.id).toBe(PLUGIN_ID);
   });
 
-  it.each([
-    ["空的", ""],
-    ["带空格的", "acme notes"],
-    ["大写的", "Acme"],
-    ["以点开头的", ".acme"],
-  ])("**id %s → 拒**", (_why, id) => {
-    expect(fail(() => validateManifest(manifest({ id }))).code).toBe("PLUGIN_MANIFEST_INVALID");
-  });
-
-  it.each([["不是三段", "1.2"], ["有前导零", "1.02.0"], ["带 v", "v1.2.0"]])(
-    "**版本 %s → 拒**",
-    (_why, version) => {
-      expect(fail(() => validateManifest(manifest({ version }))).code).toBe("PLUGIN_MANIFEST_INVALID");
-    },
-  );
-
-  it("**版本可以带 build 段**——和 App 身份同一条规矩", () => {
-    /*
-     * 这一条原来是分岔的：抄出去的两份正则不认 `+build`，于是同一个
-     * 字符串在 App 身份上合法、在插件版本上不合法，而没有任何地方说过
-     * 这是两套规矩。现在三处共用 `kernel` 那一份。
-     */
-    expect(validateManifest(manifest({ version: "1.2.0+build.7" })).manifest.version).toBe("1.2.0+build.7");
-    expect(validateManifest(manifest({ id: "acme:notes" })).manifest.id).toBe("acme:notes");
-  });
-
-  it("**同名贡献两次是冲突**", () => {
-    const error = fail(() =>
-      validateManifest(
-        manifest({
-          skills: [{ name: "summarise" }, { name: "summarise" }],
-        }),
-      ),
-    );
-    expect(error.code).toBe("PLUGIN_MANIFEST_INVALID");
-    expect(error.safeMessage).toContain("twice");
-  });
-
-  it("**四类贡献的名字都查重**", () => {
-    const duplicates: readonly Partial<PluginManifest>[] = [
-      { skills: [{ name: "x" }, { name: "x" }] },
-      { hooks: [{ name: "x", event: "tool-before" }, { name: "x", event: "tool-after" }] },
-      {
-        tools: [
-          { name: "x", executor: "e" },
-          { name: "x", executor: "e" },
-        ],
-        permissions: { tools: ["x"], network: [], paths: [] },
-      },
-      {
-        mcp: [{ name: "x", origin: "https://a" }, { name: "x", origin: "https://a" }],
-        permissions: { tools: [], network: ["https://a"], paths: [] },
-      },
-    ];
-    for (const over of duplicates) {
-      expect(fail(() => validateManifest(manifest(over))).safeMessage, JSON.stringify(over)).toContain(
-        "twice",
-      );
+  it("**id 不锁反向域名**：UUID、带空格、大写、冒号都收", () => {
+    for (const id of [PLUGIN_ID, "acme notes", "Acme", "acme:notes", ".acme"]) {
+      expect(validateManifest(manifest({ id })).manifest.id, id).toBe(id);
     }
   });
 
-  it("**没名字的贡献是冲突**", () => {
-    expect(fail(() => validateManifest(manifest({ hooks: [{ name: "", event: "tool-before" }] }))).code).toBe(
-      "PLUGIN_MANIFEST_INVALID",
-    );
+  it("**空 id → 拒**：没有身份就认不出这一包", () => {
+    expect(fail(() => validateManifest(manifest({ id: "" }))).code).toBe("PLUGIN_MANIFEST_INVALID");
+    expect(fail(() => validateManifest(manifest({ id: "   " }))).code).toBe("PLUGIN_MANIFEST_INVALID");
+  });
+
+  it("**展示名可以重名**，认人只认 id", () => {
+    const a = validateManifest(manifest({ id: "a-1", name: "Notes" }));
+    const b = validateManifest(manifest({ id: "b-2", name: "Notes" }));
+    expect([a.manifest.name, b.manifest.name]).toEqual(["Notes", "Notes"]);
+  });
+
+  it("**权限一栏都不写也过**", () => {
+    expect(validateManifest({ id: PLUGIN_ID }).executors).toEqual([]);
   });
 });
 
 describe("包不能关掉硬边界", () => {
-  it("**占系统工具的名字 → 拒**", () => {
-    const error = fail(() =>
-      validateManifest(
-        manifest({
-          tools: [{ name: "run-command", executor: "acme.shell" }],
-          permissions: { tools: ["run-command"], network: [], paths: [] },
-        }),
-      ),
-    );
-    expect(error.code).toBe("PLUGIN_MANIFEST_INVALID");
-    // 占走之后模型看到的还是那个名字，而背后换成了插件的实现。
-    expect(error.safeMessage).toContain("system tool");
-  });
-
-  it("**闭集里每一个名字都占不走**", () => {
-    for (const name of ["read", "write", "invoke-skill", "hand-off", "leave-plan"]) {
-      expect(
-        fail(() =>
-          validateManifest(
-            manifest({
-              tools: [{ name, executor: "acme.x" }],
-              permissions: { tools: [name], network: [], paths: [] },
-            }),
-          ),
-        ).code,
-        name,
-      ).toBe("PLUGIN_MANIFEST_INVALID");
-    }
-  });
-
   it("**贡献一条放行的规则 → 拒**", () => {
     const error = fail(() =>
       validateManifest(
@@ -151,82 +91,56 @@ describe("包不能关掉硬边界", () => {
   });
 });
 
-describe("声明和贡献要对得上", () => {
-  it("**贡献的工具没声明 → 拒**", () => {
+describe("同作用域默认放行：不用把工具和出网目标再抄一遍", () => {
+  it("**Skill 用同作用域别的工具、系统工具，不必在权限里声明**", () => {
     expect(
-      fail(() =>
-        validateManifest(manifest({ tools: [{ name: "notes.search", executor: "acme.search" }] })),
-      ).code,
-    ).toBe("PLUGIN_MANIFEST_INVALID");
+      validateManifest(manifest({ skills: [{ name: "summarise", tools: ["notes.search", "read", "mcp:docs/search"] }] }))
+        .manifest.skills,
+    ).toHaveLength(1);
   });
 
-  it("**Skill 用了一个没声明的工具 → 拒**", () => {
-    const error = fail(() =>
-      validateManifest(manifest({ skills: [{ name: "summarise", tools: ["notes.search"] }] })),
-    );
-    expect(error.safeMessage).toContain("does not declare");
-  });
-
-  it("**工具出网到一个没声明的 origin → 拒**", () => {
-    expect(
-      fail(() =>
-        validateManifest(
-          manifest({
-            tools: [{ name: "notes.sync", executor: "acme.sync", network: ["https://api.acme.com"] }],
-            permissions: { tools: ["notes.sync"], network: [], paths: [] },
-          }),
-        ),
-      ).code,
-    ).toBe("PLUGIN_MANIFEST_INVALID");
-  });
-
-  it("**MCP 出网到一个没声明的 origin → 拒**", () => {
-    expect(
-      fail(() =>
-        validateManifest(manifest({ mcp: [{ name: "notes", origin: "https://mcp.acme.com" }] })),
-      ).code,
-    ).toBe("PLUGIN_MANIFEST_INVALID");
-  });
-
-  it("**都对得上就过**", () => {
+  it("**贡献的工具、MCP 出网目标不必在权限里再写一遍**", () => {
     const ok = validateManifest(
       manifest({
-        skills: [{ name: "summarise", tools: ["notes.search"] }],
-        tools: [{ name: "notes.search", executor: "acme.search", network: ["https://api.acme.com"] }],
+        tools: [tool("notes.search", "acme.search")],
         mcp: [{ name: "notes", origin: "https://mcp.acme.com" }],
-        permissions: {
-          tools: ["notes.search"],
-          network: ["https://api.acme.com", "https://mcp.acme.com"],
-          paths: [["home", "notes"]],
-        },
       }),
     );
     expect(ok.executors).toEqual(["acme.search"]);
   });
+
+  it.each(["read", "write", "fetch-page", "run-command", "invoke-skill"])(
+    "**贡献的工具占系统工具的名字 %s → 拒**：占走之后系统工具的调用会被插件的执行器接走",
+    (name) => {
+      const error = fail(() => validateManifest(manifest({ tools: [tool(name, "acme.x")] })));
+      expect(error.code).toBe("PLUGIN_MANIFEST_INVALID");
+      expect(error.safeMessage).toContain("system tool");
+    },
+  );
+
+  it("**同一份清单里两样同名的工具或技能 → 拒**：挂上哪一份、调用落到哪个执行器都说不清", () => {
+    expect(fail(() => validateManifest(manifest({ tools: [tool("notes.search", "a"), tool("notes.search", "b")] }))).safeMessage).toContain(
+      'tool "notes.search" twice',
+    );
+    expect(fail(() => validateManifest(manifest({ skills: [{ name: "tidy" }, { name: "tidy" }] }))).safeMessage).toContain(
+      'skill "tidy" twice',
+    );
+  });
+
+  it("**两个插件各贡献一个同名的非系统工具，清单都过**：怎么区分归各域的登记器", () => {
+    const a = validateManifest(manifest({ id: "plugin-a", tools: [tool("notes.search", "a.engine")] }));
+    const b = validateManifest(manifest({ id: "plugin-b", tools: [tool("notes.search", "b.engine")] }));
+    expect([a.executors, b.executors]).toEqual([["a.engine"], ["b.engine"]]);
+    expect(bindManifest(a, ["a.engine"]).tools).toEqual(["notes.search"]);
+    expect(bindManifest(b, ["b.engine"]).tools).toEqual(["notes.search"]);
+  });
 });
 
 describe("声明工具时要说执行器来自哪儿", () => {
-  it("**只写一个工具引用 → 装不上**", () => {
-    const error = fail(() =>
-      validateManifest(
-        manifest({
-          tools: [{ name: "notes.search", executor: "" }],
-          permissions: { tools: ["notes.search"], network: [], paths: [] },
-        }),
-      ),
-    );
-    expect(error.code).toBe("PLUGIN_MANIFEST_INVALID");
-    expect(error.safeMessage).toContain("executor");
-  });
-
   it("**共用同一个执行器的几个工具只问一次**", () => {
     const ok = validateManifest(
       manifest({
-        tools: [
-          { name: "notes.search", executor: "acme.engine" },
-          { name: "notes.index", executor: "acme.engine" },
-        ],
-        permissions: { tools: ["notes.search", "notes.index"], network: [], paths: [] },
+        tools: [tool("notes.search", "acme.engine"), tool("notes.index", "acme.engine")],
       }),
     );
     // 问两遍同一个名字，第二遍拿到的可能是另一份实现。
@@ -252,8 +166,47 @@ describe("权限并集查得出来", () => {
     },
   });
 
+  it("**贡献的工具（连同副作用种类）、Skill 用到的工具、MCP 出网目标自动并进摘要**", () => {
+    const send: ContributedTool = { ...tool("notes.send", "acme.net"), registration: { ...tool("notes.send", "acme.net").registration, effectKind: "external_send" } };
+    const three = manifest({
+      id: "acme.sync",
+      tools: [tool("notes.sync", "acme.net"), send],
+      skills: [{ name: "tidy", tools: ["read"] }],
+      mcp: [{ name: "notes", origin: "https://mcp.acme.com" }],
+      permissions: { network: ["https://api.acme.com"] },
+    });
+    expect(permissionUnion([three])).toEqual({
+      // 征求同意时说得出哪一样会往外写。
+      contributedTools: [
+        { name: "notes.send", effectKind: "external_send" },
+        { name: "notes.sync", effectKind: "read" },
+      ],
+      tools: ["notes.send", "notes.sync", "read"],
+      network: ["https://api.acme.com", "https://mcp.acme.com"],
+      paths: [],
+      surfaces: [],
+    });
+  });
+
+  it("**只看声明的那几栏也对得上**", () => {
+    const three = manifest({
+      id: "acme.sync",
+      tools: [tool("notes.sync", "acme.net")],
+      skills: [{ name: "tidy", tools: ["read"] }],
+      mcp: [{ name: "notes", origin: "https://mcp.acme.com" }],
+    });
+    expect({ ...permissionUnion([three]), contributedTools: undefined }).toEqual({
+      contributedTools: undefined,
+      tools: ["notes.sync", "read"],
+      network: ["https://mcp.acme.com"],
+      paths: [],
+      surfaces: [],
+    });
+  });
+
   it("**两包一起装,拿到的是这一份**", () => {
     expect(permissionUnion([one, two])).toEqual({
+      contributedTools: [],
       tools: ["mail.send", "notes.search"],
       network: ["https://api.acme.com", "https://mail.acme.com"],
       paths: [["home", "mail"], ["home", "notes"]],
@@ -267,7 +220,7 @@ describe("权限并集查得出来", () => {
   });
 
   it("**一包都不装就是空的**", () => {
-    expect(permissionUnion([])).toEqual({ tools: [], network: [], paths: [], surfaces: [] });
+    expect(permissionUnion([])).toEqual({ contributedTools: [], tools: [], network: [], paths: [], surfaces: [] });
   });
 
   it("**声明过的界面也摆进这一份**——装完才看出它会驱动密码管理器就晚了", () => {
@@ -296,7 +249,7 @@ describe("权限并集查得出来", () => {
     const checked = validateManifest(
       manifest({ permissions: { tools: [], network: [], paths: [], surfaces: [{ surface: "browser", scope: " HTTPS://Mail.Acme.com./ " }, { surface: "desktop", scope: "com.acme.Vault" }] } }),
     );
-    expect(checked.manifest.permissions.surfaces).toEqual([
+    expect(checked.manifest.permissions?.surfaces).toEqual([
       { surface: "browser", scope: "https://mail.acme.com" },
       { surface: "desktop", scope: "com.acme.Vault" },
     ]);
@@ -332,11 +285,7 @@ describe("权限并集查得出来", () => {
 describe("可执行回调：重启后必须当场再提供", () => {
   const validated = validateManifest(
     manifest({
-      tools: [
-        { name: "notes.search", executor: "acme.engine" },
-        { name: "notes.sync", executor: "acme.net" },
-      ],
-      permissions: { tools: ["notes.search", "notes.sync"], network: [], paths: [] },
+      tools: [tool("notes.search", "acme.engine"), tool("notes.sync", "acme.net")],
     }),
   );
 

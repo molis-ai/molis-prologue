@@ -75,7 +75,7 @@ export interface ToolObservation {
 
 export interface ToolCallRequest {
   /**
-   * Correlation only; never permission or an idempotency key.
+   * Correlation, and the default replay key for a non-idempotent tool (with `modelCallId`); never permission.
    *
    * 它会被盖到这一笔副作用的归属上（`EffectOrigin.toolCall`），所以只能是模型回复里的 tool call id，
    * 不能从工具参数里读。
@@ -92,12 +92,11 @@ export interface ToolCallRequest {
    */
   readonly modelCallId?: string;
   readonly name: string;
-  readonly version?: string;
   readonly args: Readonly<Record<string, unknown>>;
   /**
-   * 幂等钥匙。**只有声明 `caller-key` 的工具认它。**
+   * 幂等钥匙。**非幂等工具（`idempotent` 不为 `true`）认它**；不给就按这次工具调用的编号认。
    *
-   * 同一把钥匙同一输入再来一次，回的是**原回执**——不重跑，也不报
+   * 同一把钥匙再来一次，回的是**原回执**——不重跑，也不报
    * 「已经派出过了」。那句报错是给「同一笔被重试」用的，不是给
    * 「调用方明说这是同一次」用的。
    */
@@ -323,10 +322,10 @@ export function createToolInvoker(input: {
    */
   readonly observation: ObservationLimits;
   /**
-   * 每次调用的一次性号。**`none` 档的工具靠它区分两次调用。**
+   * 每次调用的一次性号。**没有钥匙的非幂等调用靠它区分两次调用。**
    *
-   * 不给的话，两个参数一样的 `none` 工具会算出同一个指纹，于是第二次
-   * 撞上派出栅栏——而 `none` 的意思恰恰是「每次都是新的一笔」。
+   * 不给的话，两个参数一样的非幂等调用会算出同一个指纹，于是第二次
+   * 撞上派出栅栏——而非幂等的意思恰恰是「每次都是新的一笔」。
    */
   readonly newNonce: () => string;
   /**
@@ -366,7 +365,7 @@ export function createToolInvoker(input: {
         `The "${request.name}" tool exists but is unavailable: ${system.unavailableBecause}.`,
       );
     }
-    const catalogEntry = input.catalog.get(request.name, request.version);
+    const catalogEntry = input.catalog.get(request.name);
     const systemReg = system?.available ? system.registration : undefined;
     const useCatalog =
       catalogEntry !== undefined &&
@@ -381,9 +380,6 @@ export function createToolInvoker(input: {
         );
       }
       throw createPrologueError("TOOL_UNKNOWN", `There is no tool named "${request.name}".`);
-    }
-    if (request.version !== undefined && registration.version !== request.version) {
-      throw createPrologueError("TOOL_UNKNOWN", `No "${request.name}" tool at version ${request.version}.`);
     }
     return { registration, isSystem: !useCatalog };
   };
@@ -589,17 +585,12 @@ export function createToolInvoker(input: {
     }
 
     /*
-     * 幂等回放**按声明的档位**分：
-     *
-     * - `pure`：同参数同结果，回放是白拿的。
-     * - `caller-key`：调用方明说「这是同一次」，按那把钥匙回放。
-     * - `none`：**每次都是新的一笔**，不回放。
-     *
-     * 三档混成一个的话，`none` 的工具连第二次都调不了：两次参数一样
-     * 就算出同一个指纹，于是第二次撞派出栅栏——而那正是 `none` 不该
-     * 有的行为。
+     * 幂等回放**按声明**分（见 `replayKeyFor`）。只按参数认的话，非幂等的工具连第二次都调不了：
+     * 两次参数一样就算出同一个指纹，于是第二次撞派出栅栏。
      */
-    const replayKey = replayKeyFor(registration, request);
+    const runId = input.origin?.()?.run;
+    const replayKey = replayKeyFor(registration, request, runId);
+    const runOnce = trackedRunner(run);
     if (replayKey !== undefined) {
       const held = replayed.get(replayKey);
       if (held !== undefined) {
@@ -625,29 +616,25 @@ export function createToolInvoker(input: {
         /*
          * 指纹要和回放键**说同一件事**。
          *
-         * - `pure`：参数就是身份，不加东西。
-         * - `caller-key`：加上那把钥匙；**没给钥匙就是每次都新**（加一次性号）。
-         * - `none`：每次都新，加一次性号。
+         * - `idempotent: true`：参数就是身份，不加东西。
+         * - 其余：加上那把钥匙（调用方给的，或这次调用的编号）；**两样都没有就是每次都新**（加一次性号）。
          *
-         * 两层说不一样的话，`caller-key` 换了钥匙的第二次会撞上派出栅栏
+         * 两层说不一样的话，换了钥匙的第二次会撞上派出栅栏
          * ——回放说「这是另一笔」，栅栏说「这是同一笔」。
          *
          * **归属不进来。** 同一笔动作换个角色提仍是同一笔，而这里答的
          * 是「这是不是同一笔」。
          */
         inputFingerprint:
-          `${registration.name}@${registration.version}:${JSON.stringify(Object.entries(args).sort())}` +
+          `${registration.name}:${JSON.stringify(Object.entries(args).sort())}` +
           discriminator,
       };
     };
 
     /** 指纹里那一截「这是不是同一笔」。见下面 `inputFingerprint`。 */
+    const callKey = idempotencyKeyOf(request, runId);
     const discriminator =
-      registration.idempotency === "pure"
-        ? ""
-        : registration.idempotency === "caller-key" && request.idempotencyKey !== undefined
-          ? `:key:${request.idempotencyKey}`
-          : `:${input.newNonce()}`;
+      registration.idempotent === true ? "" : callKey !== undefined ? `:key:${callKey}` : `:${input.newNonce()}`;
     /*
      * 登记带 `subjectOf`：**副作用的主人自己送进链**，本块不另起一笔。两层各准备一笔的话，人批的就不是
      * 执行的那笔——一层看到的是「叫 write 的工具」，另一层看到的是「notes.md 这条路径」。
@@ -786,7 +773,7 @@ export function createToolInvoker(input: {
           ...(origin === undefined ? {} : { origin }),
           ...(onAwaiting === undefined ? {} : { awaitApproval: waitForApproval }),
         };
-        body = await deadline.race(run({ registration, args, gate, abort, waitForInput, afterDispatch, ...(request.callId === undefined ? {} : { callId: request.callId }) }));
+        body = await deadline.race(runOnce({ registration, args, gate, abort, waitForInput, afterDispatch, ...(request.callId === undefined ? {} : { callId: request.callId }) }));
       } else {
         let effect = await input.effects.prepare(proposalFor(args), now, restrict);
         if (effect.state === "awaiting-approval" && onAwaiting !== undefined) {
@@ -795,7 +782,7 @@ export function createToolInvoker(input: {
         await input.effects.dispatch(effect.ref, {
           recheck,
           run: async () => {
-            body = await deadline.race(run({ registration, args, abort, waitForInput, afterDispatch, ...(effect.proposal.origin === undefined ? {} : { origin: effect.proposal.origin }), ...(request.callId === undefined ? {} : { callId: request.callId }) })); // 归属只作关联（leave-plan 的等待由此认得出哪一跑）
+            body = await deadline.race(runOnce({ registration, args, abort, waitForInput, afterDispatch, ...(effect.proposal.origin === undefined ? {} : { origin: effect.proposal.origin }), ...(request.callId === undefined ? {} : { callId: request.callId }) })); // 归属只作关联（leave-plan 的等待由此认得出哪一跑）
           },
         });
       }
@@ -807,12 +794,10 @@ export function createToolInvoker(input: {
       }
     } catch (error) {
       /*
-       * 失败也是终态，也要记。
-       *
-       * 不记的话，同一把钥匙再来一次会真的再跑一遍——而调用方明说
-       * 的是「这是同一次」，不是「再来一次」。
+       * 叫到执行器之后的失败也是终态，也要记：不记的话，同一把钥匙再来一次会真的再跑一遍——而调用方
+       * 明说的是「这是同一次」。派出之前的失败（被拒、复核不过、取消）不记，同一笔再来照常重新过门。
        */
-      if (replayKey !== undefined) {
+      if (replayKey !== undefined && runOnce.reached()) {
         replayed.set(replayKey, failedObservation(request, error));
       }
       // **成功或失败之后钩子必响。** 只在成功那条路上响，等于让
@@ -973,23 +958,36 @@ function neverDispatched(request: ToolCallRequest): ToolObservation {
 }
 
 /**
- * 这次调用的回放键。`undefined` = **不回放**。
- *
- * `pure` 按参数：同参数同结果，回放是白拿的。
- * `caller-key` 按调用方给的钥匙：他明说了「这是同一次」。
- * `none` 不回放：每次都是新的一笔。
+ * 非幂等调用的钥匙：调用方给的 `idempotencyKey`，没给就是这一跑 + 模型调用编号 + 工具调用编号（后者跨跑、甚至同一跑里会重）。
+ * 少了哪一样就没有钥匙、每次都是新的一笔；一次 Run 之外的调用器（没有归属）因此从不推钥匙。
+ */
+function idempotencyKeyOf(request: ToolCallRequest, run: string | undefined): string | undefined {
+  if (request.idempotencyKey !== undefined) return request.idempotencyKey;
+  if (!request.callId || !request.modelCallId || run === undefined) return undefined;
+  return `call:${run}:${request.modelCallId}:${request.callId}`;
+}
+
+/**
+ * 这次调用的回放键（`undefined` = 不回放）：`idempotent: true` 按参数；其余按钥匙，同一次调用重来回原回执。
+ * 失败只在叫到执行器之后才记成回执（`trackedRunner`）：被拒、被取消、还在等人的不回放，幂等的也一样——重跑它是白拿的。
  */
 function replayKeyFor(
   registration: ToolRegistration,
   request: ToolCallRequest,
+  run: string | undefined,
 ): string | undefined {
-  const stamp = `${registration.name}@${registration.version}`;
-  if (registration.idempotency === "pure") {
-    return `${stamp}:${JSON.stringify(Object.entries(request.args).sort())}`;
+  if (registration.idempotent === true) {
+    return `${registration.name}:${JSON.stringify(Object.entries(request.args).sort())}`;
   }
-  if (registration.idempotency === "caller-key") {
-    // 声明了要钥匙却没给，就没有回放这回事——**不拿参数替他编一把**。
-    return request.idempotencyKey === undefined ? undefined : `${stamp}:key:${request.idempotencyKey}`;
-  }
-  return undefined;
+  const key = idempotencyKeyOf(request, run);
+  return key === undefined ? undefined : `${registration.name}:key:${key}`;
+}
+
+/** 包一层执行器，记下它到底被叫到了没有。 */
+function trackedRunner(run: ToolRunner): ToolRunner & { readonly reached: () => boolean } {
+  let reached = false;
+  return Object.assign((callInput: Parameters<ToolRunner>[0]) => {
+    reached = true;
+    return run(callInput);
+  }, { reached: () => reached });
 }

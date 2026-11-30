@@ -340,12 +340,11 @@ describe("确定性键序序列化与 dynamicTools 确定性排序", () => {
     const mkTool = (name: string): DynamicTool => ({
       registration: {
         name,
-        version: "1",
         description: `Tool ${name}`,
         parameters: { type: "object", properties: { q: { type: "string" } }, additionalProperties: false },
         effectKind: "read",
         timeoutMs: 1_000,
-        idempotency: "pure",
+        idempotent: true,
       },
       run: async () => ({ text: "ok" }),
     });
@@ -766,24 +765,21 @@ describe("子代理 heldStepNote 迁入 Dynamic system 区 + 只读 Cache-Safe F
       {
         registration: {
           name: "lookup-doc",
-          version: "1",
           description: "Read a document",
           parameters: { type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false },
           effectKind: "read",
           timeoutMs: 5_000,
-          idempotency: "pure",
+          idempotent: true,
         },
         run: async () => { readCalls += 1; return { text: "doc-content" }; },
       },
       {
         registration: {
           name: "delete-doc",
-          version: "1",
           description: "Delete a document",
           parameters: { type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false },
           effectKind: "external_send",
           timeoutMs: 5_000,
-          idempotency: "none",
         },
         run: async () => { mutateCalls += 1; return { text: "deleted" }; },
       },

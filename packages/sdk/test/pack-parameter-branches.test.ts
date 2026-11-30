@@ -49,11 +49,9 @@ const ORDER_BRANCH = {
 function pack(id = "acme-gateway"): ScenarioPack {
   return {
     id,
-    version: "1.0.0",
-    source: { kind: "app-embedded" },
     permissions: { tools: ["acme-lookup"], network: [], paths: [] },
     memory: { scope: "session", write: "deny" },
-    needs: { hostCapabilities: [], executors: ["acme.lookup"] },
+    needs: { hostCapabilities: [] },
     roster: [{ role: "planner", skills: [], writes: false }],
     planning: { plannedBy: "planner", planFirst: true },
     config: {},
@@ -61,12 +59,11 @@ function pack(id = "acme-gateway"): ScenarioPack {
       {
         registration: {
           name: "acme-lookup",
-          version: "1",
           description: "Look one thing up by its id.",
           parameters: LOOKUP_PARAMETERS,
           effectKind: "read",
           timeoutMs: 1_000,
-          idempotency: "pure",
+          idempotent: true,
         },
         executor: "acme.lookup",
       },
@@ -206,12 +203,11 @@ describe("会话给自己包里的工具参数加分支", () => {
     kit.turns.push(done, done);
     kit.runtime.tools.register({
       name: "calendar-list-events",
-      version: "1",
       description: "List events on the calendar.",
       parameters: { type: "object", properties: { who: { type: "string" } }, required: ["who"], additionalProperties: false },
       effectKind: "read",
       timeoutMs: 1_000,
-      idempotency: "pure",
+      idempotent: true,
     });
     const asked: string[] = [];
     const session = await kit.runtime.sessions.create({

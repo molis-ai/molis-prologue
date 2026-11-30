@@ -18,6 +18,7 @@ import { type AgentContextOptions, type SteerInput, createAgentControl, createTo
 import { objectiveJudge, subagentDispatcher } from "./surfaces.js";
 import { subagentWriteback } from "./runtime-subagents.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
+import type { FrozenToolView } from "../../tool/core/index.js";
 import { runningStepOf } from "../../orchestration/core/index.js";
 
 function snapshotParentForSubagent(
@@ -45,6 +46,11 @@ function snapshotParentForSubagent(
  * 它们都只是**定义**，开跑之前一次也不调用；彼此靠 `runCells` 和 `launch` 里晚一点才有的引用（`run`、
  * `packed`）连起来，所以那些读都放在闭包里，调用的时候它们早就有了。
  */
+/** 这一跑看目录的视野：别的会话的包贡献的名字看不见，自己会话包里的登记钉在绑包那一刻那一份（见 `FrozenToolView`）。 */
+function runToolView(launch: Pick<AgentLaunch, "visibleHere" | "installed">): FrozenToolView {
+  return { visible: launch.visibleHere, pinned: launch.installed?.pack.tools?.map((one) => one.registration) ?? [] };
+}
+
 export function wireRunCollaborators(
   scope: Pick<
     RuntimeScope,
@@ -70,7 +76,7 @@ export function wireRunCollaborators(
     AgentLaunch,
     | "startInput" | "rootRef" | "session" | "start" | "promptMessages" | "input_context" | "agent" | "subagentOptions"
     | "config" | "heldCompactor" | "compactAboveTokens" | "windowTokens" | "continueWhenCompactionFails"
-    | "frozenWorkspaces" | "frozen" | "lineageDepth" | "runEffects" | "packed" | "run"
+    | "frozenWorkspaces" | "frozen" | "lineageDepth" | "runEffects" | "packed" | "run" | "visibleHere"
     | "carried" | "knownKeys" | "installed" | "dynamicTools" | "runTool" | "rootless"
   >,
   runCells: RunCells,
@@ -209,7 +215,7 @@ export function wireRunCollaborators(
       ...(isDefaultExecutor(runCells.character) ? {} : { character: runCells.character.ref.id }),
       ...(step === undefined ? {} : { step }),
     };
-  }, runEffects, launch.dynamicTools.map((one) => one.registration), builtinAnswers(launch, scope.runtimeToolRunner));
+  }, runEffects, launch.dynamicTools.map((one) => one.registration), builtinAnswers(launch, scope.runtimeToolRunner), runToolView(launch));
   /*
    * 报过的不再报。**按这一次 Run 记**——一次新的 Run 该重新看见
    * 当前有哪些 Skill，而不是继承上一次的「已经说过了」。
@@ -393,7 +399,7 @@ function childPackSharing(
       if (dynamic.length > 0) sessionDynamicTools.set(childSessionId, dynamic);
     },
     tools: () => [
-      ...(held()?.pack.tools.map((tool) => tool.registration.name) ?? []),
+      ...(held()?.pack.tools?.map((tool) => tool.registration.name) ?? []),
       ...heldDynamic().map((tool) => tool.registration.name),
     ],
     toolEffects: () => {

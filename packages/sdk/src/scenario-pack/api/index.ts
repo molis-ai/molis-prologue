@@ -6,7 +6,6 @@ export {
   type PackDeps,
   type PackMemory,
   type PackNeeds,
-  type PackSource,
   type PackRegistry,
   type PackState,
   type PackTool,
@@ -14,6 +13,8 @@ export {
   type RosterSlot,
   type ScenarioPack,
   type PackParameterBranches,
+  type PackResolution,
+  type PackResolver,
   type PackRoster,
 } from "../core/index.js";
 export {

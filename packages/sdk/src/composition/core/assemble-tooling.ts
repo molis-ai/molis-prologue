@@ -25,7 +25,7 @@ import {
 import { readAgentMode, resolveModeLimits } from "../../agent/core/index.js";
 import { taskBoardSurface } from "./surfaces.js";
 import { narrowerSandbox } from "../../agent/core/index.js";
-import { type ToolInvoker, type ToolRegistration, createToolInvoker, gatedByBroker, overlayFrozenToolCatalog } from "../../tool/core/index.js";
+import { type FrozenToolView, type ToolInvoker, type ToolRegistration, createToolInvoker, gatedByBroker, overlayFrozenToolCatalog, scopeFrozenToolCatalog } from "../../tool/core/index.js";
 import type { EffectChain, EffectOrigin } from "../../effect-policy/core/index.js";
 
 /**
@@ -324,6 +324,7 @@ export function assembleToolDeps(
     scopedEffects: EffectChain = effects,
     dynamicTools?: readonly ToolRegistration[],
     byOwner = false,
+    runTools: FrozenToolView = {},
   ): ToolInvoker =>
     createToolInvoker({
       ...(origin === undefined ? {} : { origin }),
@@ -348,19 +349,17 @@ export function assembleToolDeps(
        * 每次建调用器都拍一份新快照，所以一次 Run 从头到尾用的是它开跑
        * 那一刻的定义；登记表后来怎么改，都改不动正在跑的这一次。
        */
-      catalog: dynamicTools !== undefined && dynamicTools.length > 0
-        ? overlayFrozenToolCatalog(tools.freeze(), dynamicTools)
-        : tools.freeze(),
+      catalog: overlayFrozenToolCatalog(scopeFrozenToolCatalog(tools.freeze(), runTools), dynamicTools ?? []),
       effects: scopedEffects,
       resources,
       observation,
       allowed: byOwner ? systemTools : gatedByBroker(systemTools),
       hooks,
       /*
-       * `none` 档的工具靠它区分两次调用。
+       * 没有钥匙的非幂等调用靠它区分两次调用。
        *
-       * 不给的话，两个参数一样的 `none` 工具会算出同一个指纹，第二次
-       * 撞上派出栅栏——而 `none` 的意思恰恰是「每次都是新的一笔」。
+       * 不给的话，两个参数一样的非幂等调用会算出同一个指纹，第二次
+       * 撞上派出栅栏——而非幂等的意思恰恰是「每次都是新的一笔」。
        */
       newNonce: () => {
         cells.nextId += 1;

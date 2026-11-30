@@ -43,7 +43,7 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
    */
   const rereadable = (name: string): boolean | undefined => {
     const registration = input.work.invoker.registrationOf?.(name);
-    return registration === undefined ? undefined : registration.effectKind === "read" && registration.idempotency === "pure";
+    return registration === undefined ? undefined : registration.effectKind === "read" && registration.idempotent === true;
   };
   // 带工具调用的这一段回复留进了历史：它读到了此前放进上下文的补充。
   input.guards.control.noteReplyKept(turnState.callId);

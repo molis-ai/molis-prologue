@@ -138,10 +138,10 @@ describe("App 模式孩子的那一步", () => {
       rules: [{ source: "user", effect: "allow", match: { what: "tool" as const } }],
     });
     const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
-    const session = await runtime.sessions.create({ pack: { id: "p", version: "1.0.0", source: { kind: "app-embedded" }, needs: { hostCapabilities: [], executors: ["lookup"] },
+    const session = await runtime.sessions.create({ pack: { id: "p", needs: { hostCapabilities: [] },
       permissions: { tools: ["lookup"], network: [], paths: [] }, memory: { scope: "session", write: "deny" }, roster: [{ role: "assistant", skills: [], writes: true }],
-      planning: { plannedBy: "assistant", planFirst: false }, config: {}, tools: [{ executor: "lookup", registration: { name: "lookup", version: "1", description: "look up",
-        parameters: { type: "object", properties: {}, additionalProperties: false }, effectKind: "read", timeoutMs: 5000, idempotency: "none" } }] },
+      planning: { plannedBy: "assistant", planFirst: false }, config: {}, tools: [{ executor: "lookup", registration: { name: "lookup", description: "look up",
+        parameters: { type: "object", properties: {}, additionalProperties: false }, effectKind: "read", timeoutMs: 5000 } }] },
       executors: { lookup: async () => "x" } });
     const { collaboration } = await bound(runtime, session);
     const { run } = await runtime.startAgentRun({ session, workspace: "app", collaboration, start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "primary", credentialRef: cred.ref, messages: [{ role: "user", text: "go" }] },

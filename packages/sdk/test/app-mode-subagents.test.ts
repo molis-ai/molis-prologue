@@ -37,16 +37,15 @@ function businessPack(looked: unknown[]): { pack: ScenarioPack; executors: Recor
   return {
     executors: { lookup },
     pack: {
-      id: "business-actions", version: "1.0.0", source: { kind: "app-embedded" },
-      needs: { hostCapabilities: [], executors: ["lookup"] },
+      id: "business-actions", needs: { hostCapabilities: [] },
       permissions: { tools: ["lookup"], network: [], paths: [] }, memory: { scope: "session", write: "deny" },
       roster: [{ role: "assistant", skills: [], writes: true }], planning: { plannedBy: "assistant", planFirst: false }, config: {},
       tools: [{
         executor: "lookup",
         registration: {
-          name: "lookup", version: "1", description: "look up a business record",
+          name: "lookup", description: "look up a business record",
           parameters: { type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false },
-          effectKind: "read", timeoutMs: 5000, idempotency: "none",
+          effectKind: "read", timeoutMs: 5000,
         },
       }],
     },
