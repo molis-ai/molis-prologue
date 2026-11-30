@@ -32,6 +32,7 @@
 | #174 | `MAX_REQUEST_BYTES`；`PROBE_MAX_TOKENS` → `DEFAULT_PROBE_MAX_TOKENS`（16）；自带的 `SpeechAdapter` 删 `maxCharsPerCall`、`ImageAdapter` 删 `maxPerCall`；`assertSpeechRequest(request)` 只收一个参数；`TranscriptAdapter.readOutcome(body)` 只收正文；`createSpeechSurface` 的依赖 `host` 改为 `responses` + `maxAudioBytes` |
 | #175 | `CompactionInvariants.systemToolNames`（删掉这个字段即可，不用换成别的） |
 | #176 | `QueryCursor.fingerprint`；`QueryFailure` 去掉 `"row-limit"` / `"byte-limit"`；`artifacts.promote(ref, authorized)` → `promote(ref)`（幂等）；`readQueryBlock(deps)` 只收 `{ store }` |
+| #177 | `ELICIT_LIMITS`；`McpAuthPort.awaitLoopbackCallback` → `listenLoopbackCallback`（返回 `{ redirectUri, callback, close }`），并新增 `randomToken()`、`sha256Base64Url()`；`McpAuthStore.authorize` 入参改为 `{ request, tokenEndpoint, open, callbackTimeoutMs }`；`McpAuthStore.logout(connectionId, ref?)`（进程重启后要带上当初存下的 `holding.ref`，否则报 `MCP_AUTH_FAILED`）；`ElicitReply.content` 的值可能是 number / boolean；`elicitReplyFrom` 第二个参数为 `ElicitPick[]`；`HttpServerSpec.onElicit(request, { signal })` |
 | #162 | `CharacterState`、`CharacterRegistry.publish`、`MAX_SKILL_BODY_CHARS`（改为可配 `maxBodyChars?`）、`assertIndexFrozen`、`assertPinnedSource` → `assertSkillSource`；`freeze` / `prepareHandoff` 不再收 `knownTools`；Skill / Character 及其引用上的 `version`，角色的 `state` / `memoryPolicy`，Skill 的 `autoSelectable` / `shape` / `fingerprint` / `forAutoSelection`；`SkillResource.kind` 改为任意字符串；`persona` 改为可选 |
 
 ### 删除或改名的错误码
@@ -251,6 +252,13 @@ App 若按错误码分支，要改：
 61. **投递（delivery）。** 默认上限放宽（正文 16000 / 跳数 8 / 扇出 32 / TTL 24 小时 / 给人正文 64000），都可经 `config.delivery` 改；`maxHops` 仍是防环。排队中就能直接答复或完成；`cancel()` 幂等。终态信封仍全部保留。
 62. **数据源。** 查询不再必须先 `inspect()`（`QueryRequest.fingerprint` 可选），已发布的查询结果在表结构变化后仍读得回；超行 / 超字节返回 `{ state: "completed", truncated: true }`，而不是失败；新增幂等的 `unregister(ref)`，之前准备好的改写零执行。改写报错时只有 Postgres SQLSTATE 22/23/42 与 MySQL 42 记为失败，其余（含 SQLite、MySQL 执行中的约束错）仍进对账；准备阶段的失败由驱动返回 `rejected`。
 
+### MCP（#177）
+
+63. **协议版本按集合协商。** 握手报 2025-11-25，接受 2025-06-18 / 2025-03-26 / 2024-11-05（HTTP 不收 2024-11-05）；集合外的报 `MCP_PROTOCOL_UNSUPPORTED`。
+64. **只读请求不进对账。** 清单、`resources/read`、`prompts/get`、`ping` 超时或取消报普通的 `MCP_CALL_FAILED` / `CANCELLED`。`tools/call` 结果未知时默认仍进对账；只有 App 对那台服务器设了 `trustReadOnlyHint: true`，标了 `readOnlyHint` 的工具才按普通失败报（用户 2026-11-29 裁决：SDK 默认不信）。
+65. **征求（elicitation）。** 支持文字、数、整数、是 / 否、枚举全题型；删掉 10 字段 / 20 选项 / 500 字的上限（等人账本自己的题数上限仍在，另一刀改成配置）；JSON-RPC id 认字符串。HTTP 也能转发征求；在 Node Host 上等人答的那段不计入请求超时，`onElicit` 拿到取消信号，调用结束后迟到的答复不再送出。
+66. **OAuth 与环境。** 先起回环端口再拼 `redirect_uri`（`:0` 可用）；令牌端点有超时、不跟重定向；`client_secret` 可选；登出幂等，并且只报 Host 确认过的销毁。MCP 子进程多拿到 `TMPDIR`、`USER`、`XDG_*`、代理变量（`SSH_AUTH_SOCK` 仍拦）；走缺省名单时，代理变量的值带账号密码的那一个不传，并经 `onDiagnostic` 报一条不含值的诊断；读不到进程环境的 Host（如 Tauri WebView）缺省名单里的代理变量一律不传；App 在服务器自己的 `envAllowlist` 里点名的照传。资源和提示清单自动分页，最多 `maxListPages` 页（默认 100），拉不完的在快照里标 `truncated`；资源内联阈值 32768 字。
+
 ### Host（本 PR）
 
 67. **只读打开 `node_modules/` 与 `.git/HEAD`。** 写照旧拒；`.git` 其余（`config`、对象库）与 `.prologue` 连读也拒；在路径原样和真实路径上各核一次，符号链接绕不过去。桌面端列目录也能看到 `node_modules` / `.git`。
@@ -280,13 +288,19 @@ App 若按错误码分支，要改：
 - 数据模块（#176）：`artifacts.update(...)`、`DataSourceRegistry.unregister(ref)`、查询结果的 `truncated?: true`；`config.delivery` 新默认值。
 
 ## D. 注意事项
+- MCP（#177）：服务器配置 `trustReadOnlyHint?`、`maxListPages?`、stdio 的 `onDiagnostic?`（`McpStdioDiagnostic`）；`McpToolSpec.readOnly?`；`McpSnapshot.truncated?`、`McpListName`；`@prologue/sdk/node` 的 `createNodeMcpAuthPort`（`clientSecretOf`、`requestTimeoutMs`）、`McpOAuthCredentialPort`、`NodeMcpAuthOptions`；`ElicitPick`、`ElicitPendingQuestion`。
+
+## D. 注意事项
+
+- **App 的 MCP guard 按方法白名单放行时（#177）**：HTTP 回给征求的那一笔请求的 method 是 `elicitation/create`，要加进白名单。
+
+## D. 注意事项
 
 - **Host 行为变化后 Work 要改的断言（本 PR）**：
   - 断言 `closeDispatch` 过期报 `CREDENTIAL_USE_TOKEN_EXPIRED` 的地方：现在过期也能收口。
   - 依赖「只能跑裸名」「rm / chmod 一律拒」「PATH 去掉根内绝对项」的断言。
   - 对前台命令输出做精确全文比对的：要容忍中间那行省略说明。
   - 直接读 `<storageRoot>/intake/staged|published` 的：改成 `intake/<pid>-<随机>/…`。
-
 - **权限口的几处边界（#173）。**
   - `scope` 与 `principal` 是 App 给的不透明值，SDK 原样带回；子代理 / 分叉用 `deriveIdentity`，不给就沿用父级身份。
   - 路径目标的 `rootId` 是这一跑授权根的 id；App 直接准备、不在任何一跑里的路径提案为空串（稳定 rootId 另一刀做）。
