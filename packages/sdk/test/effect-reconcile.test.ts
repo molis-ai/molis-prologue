@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createRuntime, type PolicySubject, type PrologueError } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
+import { createEffectTreePause } from "../src/composition/core/effect-tree-pause.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 const SUBJECT: PolicySubject = { what: "path", segments: ["src", "a.ts"] };
@@ -623,6 +624,42 @@ describe("读不进对账（R4-06 追加）", () => {
       const write = await runtime.effects.prepare(propose("fp-write-open"), now);
       await expect(runtime.effects.dispatch(write.ref, { recheck: () => true, run: async () => undefined })).rejects.toBeDefined();
       expect(runtime.effects.get(write.ref)?.state).toBe("reconcile-required");
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it("读的执行器抛 EFFECT_RECONCILE_REQUIRED：状态 failed、原码照抛、不在 openEffects、不用 reconcile、会话树不停写；写同样抛时停写", async () => {
+    const { runtime, now } = await ready();
+    try {
+      const pause = createEffectTreePause({ effects: runtime.effects, edges: () => [] });
+      const origin = { session: "s-read", run: "r-read" };
+      const read = await runtime.effects.prepare({ ...readOf("fp-read-uncertain"), origin }, now);
+      let ran = 0;
+      await expect(runtime.effects.dispatch(read.ref, {
+        recheck: () => true,
+        run: async () => {
+          ran += 1;
+          throw uncertain();
+        },
+      })).rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
+      expect(ran).toBe(1);
+      expect(runtime.effects.get(read.ref)?.state).toBe("failed");
+      expect(runtime.effects.openEffects()).toEqual([]);
+      // 没有要收口的：对它 reconcile 是「不在对账上」。
+      await expect(runtime.effects.reconcile(read.ref, { kind: "known-not-happened" }))
+        .rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
+      expect(runtime.effects.get(read.ref)?.state).toBe("failed");
+      // 这条会话的写照常过门。
+      expect(pause.pausedNotice("s-read", { name: "write", kind: "local_write" })).toBeUndefined();
+      expect(pause.pausedNotice("s-read", { name: "run-command", kind: "exec" })).toBeUndefined();
+
+      // 对照：写在同样的场景进对账、让树停写。
+      const write = await runtime.effects.prepare({ ...propose("fp-write-uncertain"), origin }, now);
+      await expect(runtime.effects.dispatch(write.ref, { recheck: () => true, run: async () => { throw uncertain(); } }))
+        .rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
+      expect(runtime.effects.get(write.ref)?.state).toBe("reconcile-required");
+      expect(pause.pausedNotice("s-read", { name: "write", kind: "local_write" })).toContain(write.ref.id);
     } finally {
       await runtime.shutdown();
     }
