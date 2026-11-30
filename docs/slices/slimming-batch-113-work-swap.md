@@ -29,6 +29,7 @@
 | #167 | `PackSource` → `PackageSource`（`{ kind: "inline" \| "directory" \| "git", … }`，git 用 `ref`）；`ToolContribution` → `ContributedTool`（`{ registration: ToolRegistration, executor }`）；`ScanVerdict` 与 `InstallDeps.scan`；`ToolIdempotency` → `ToolRegistration.idempotent?: boolean`；`ToolRegistration.version`、`ToolCallRequest.version`、`ToolCatalog.get(name, version)` 的第二参、`ToolCatalog.tombstone`；`PluginManifest.version`、`ScenarioPack.version`、`InstalledPlugin.version`、`InstalledPack.version`；`PackNeeds.executors`、`PackTool.optional`；`McpToolSpec.shapeFingerprint`、`fingerprintShape`；`permissionUnion` 返回 `PermissionSummary`（多 `contributedTools`）；`PackRoster.plannedBy` 可能为 `undefined` |
 | #168 | `PermissionMode`、`expandPermissionMode`、`PosturePreset`、`PosturePresetName`、`expandPosturePreset`、`ApprovalPosture`、`isPlanPosture`（experimental）、`assertModeAvailable` → `readAgentMode`；`createRuntime({ posturePreset, permissionMode })` → `createRuntime({ approvalPolicy })`；`Posture.approval` / `PostureInput.approval` 删除（`Posture` 只剩 `{ sandbox, network }`）；`ToolRegistration.gate` → `subjectOf?(args)`；`ToolRunner.ownedTools` / `asksUser` 删除 |
 | #170 | `@prologue/sdk/node`：`verifyNodeStorageContents`、`NodeStorageVerificationOptions`（离线取证删除，无替代）；`NodeRecoveryCloseFailure`（`close()` 幂等，失败是普通 `STORAGE_*` 错误）；`createHeadlessHost` / `HeadlessHost` / `HeadlessHostOptions` → `createNodeHost({ detached: true, allowedRoots, envCredentials, env })`，`credentialRefs` → `NodeHost.envCredentials`（引用或 `"missing"`）。`NodeHostOptions.memoryStorageFormat`、`exclusiveOwner` 删除；`memoryObservationCache` → `observationCache`；`NodeRecoveryInspectionInput` / `NodeRecoveryMaintenanceInput` 的 `memoryStorageFormat` 删除。`HostStorage.mountMemory`、`ScopedStorage.mountMemory()` 删除；`HostStorage.discard` 不再收 `syncDirectory`。`NodeRecoveryMaintenance.purgeMemory` 返回 `{ storageFiles }` → `{ status: "purged" \| "already-absent" }` |
+| 本 PR（MCP） | `ELICIT_LIMITS`；`McpAuthPort.awaitLoopbackCallback` → `listenLoopbackCallback`（返回 `{ redirectUri, callback, close }`），并新增 `randomToken()`、`sha256Base64Url()`；`McpAuthStore.authorize` 入参改为 `{ request, tokenEndpoint, open, callbackTimeoutMs }`；`McpAuthStore.logout(connectionId, ref?)`（进程重启后要带上当初存下的 `holding.ref`，否则报 `MCP_AUTH_FAILED`）；`ElicitReply.content` 的值可能是 number / boolean；`elicitReplyFrom` 第二个参数为 `ElicitPick[]`；`HttpServerSpec.onElicit(request, { signal })` |
 | #162 | `CharacterState`、`CharacterRegistry.publish`、`MAX_SKILL_BODY_CHARS`（改为可配 `maxBodyChars?`）、`assertIndexFrozen`、`assertPinnedSource` → `assertSkillSource`；`freeze` / `prepareHandoff` 不再收 `knownTools`；Skill / Character 及其引用上的 `version`，角色的 `state` / `memoryPolicy`，Skill 的 `autoSelectable` / `shape` / `fingerprint` / `forAutoSelection`；`SkillResource.kind` 改为任意字符串；`persona` 改为可选 |
 
 ### 删除或改名的错误码
@@ -62,7 +63,7 @@ App 若按错误码分支，要改：
 - `dryRun(rules, target, posture, approval?)` 多一个可选参数；`PolicySnapshot` 多 `approval`。
 - 插件清单 / 场景包 `rules[].effect` 为 `deny | ask` + `floor?`；旧的 `"hard-deny"` 报 `PLUGIN_MANIFEST_INVALID` / `SCENARIO_PACK_INVALID`（#172）。
 
-### 权限口带来的形状变化（本 PR）
+### 权限口带来的形状变化（#173）
 
 - `DecisionVia` 新增 `"action_as_grant"`，现为 `action_as_grant | persistent_grant | scope_default | tier_default`。Work 对 `via` 做穷举 switch 的地方要补一支。
 - `AuditKind` 新增 `"permission-check-failed"`、`"permission-record-failed"`。
@@ -218,11 +219,18 @@ App 若按错误码分支，要改：
     - `purgeMemory`：已完成的清除（点名身份上留着已清除墓碑）答 `already-absent`；点名身份上什么都没有报 `STORAGE_NOT_FOUND`（与记忆一节的口径相同）。
 46. **观察读**：Node Host 对所有 kind 都提供 `observations(kind)`。App 若自己包了 `host.storage.get` / `list` 做计数或注入，读路径可能已经不经过它们。
 
-### 权限口（本 PR）
+### 权限口（#173）
 
 47. **挂了权限口，长期授权只存 App 一处。** 人「允许（长期有效）」后 SDK 调 `recordGrant`，交回的 `grantId` 记在这笔 Effect 上；`effects.remembered()` 不再含人记住的批准，Work 不要再从这里读来落盘。「仅允许本次」和只活一轮的批准留在 SDK 内存、不经 Port，审批结果 `PendingOutcome.lifespan` 写明 `permanent` / `once`，供 Work 进工作记录。
 48. **求值顺序里 App 的回答各在其位。** 硬拒表与组织 / 项目地板永远在前，App 盖不过。App 的 `deny` 在显式拒绝那一档，`detail` 原样回到 `PolicyDecision.detail`（不落盘）。候选授权在「已有授权」那一档逐条用 SDK 的 `approvalCovers` 判，第一条盖得住的放行（带 `grantId` 和 `via`）；组织 / 项目要问的照样免不掉。App 的直接 `allow` 落在普通允许那一档，盖不住逃出沙箱、沙箱内点名多要和上传。回 `undefined` 与没挂一样。
 49. **失败不放行。** `check` 抛错按「问」处理（`neverPrompt` 下即拒），记 `permission-check-failed`；`recordGrant` 失败时这一笔照做、下次再问，记 `permission-record-failed`。都不重试。
+
+### MCP（本 PR）
+
+63. **协议版本按集合协商。** 握手报 2025-11-25，接受 2025-06-18 / 2025-03-26 / 2024-11-05（HTTP 不收 2024-11-05）；集合外的报 `MCP_PROTOCOL_UNSUPPORTED`。
+64. **只读请求不进对账。** 清单、`resources/read`、`prompts/get`、`ping` 超时或取消报普通的 `MCP_CALL_FAILED` / `CANCELLED`。`tools/call` 结果未知时默认仍进对账；只有 App 对那台服务器设了 `trustReadOnlyHint: true`，标了 `readOnlyHint` 的工具才按普通失败报（用户 2026-11-29 裁决：SDK 默认不信）。
+65. **征求（elicitation）。** 支持文字、数、整数、是 / 否、枚举全题型；删掉 10 字段 / 20 选项 / 500 字的上限（等人账本自己的题数上限仍在，另一刀改成配置）；JSON-RPC id 认字符串。HTTP 也能转发征求；在 Node Host 上等人答的那段不计入请求超时，`onElicit` 拿到取消信号，调用结束后迟到的答复不再送出。
+66. **OAuth 与环境。** 先起回环端口再拼 `redirect_uri`（`:0` 可用）；令牌端点有超时、不跟重定向；`client_secret` 可选；登出幂等，并且只报 Host 确认过的销毁。MCP 子进程多拿到 `TMPDIR`、`USER`、`XDG_*`、代理变量（`SSH_AUTH_SOCK` 仍拦）。资源和提示清单自动分页，最多 `maxListPages` 页（默认 100），拉不完的在快照里标 `truncated`；资源内联阈值 32768 字。
 
 ## C. 新增（可选）
 
@@ -238,15 +246,18 @@ App 若按错误码分支，要改：
 - 插件 / 场景包 / 工具（#167）：`createRuntime({ packResolver })`、`PackResolver`、`PackResolution`；`AuditKind "pack-restore-failed"`；`PermissionSummary.contributedTools`（贡献的工具及各自副作用种类，给安装征求同意用）；`PluginManifest.name?` / `official?`、`ScenarioPack.name?` / `official?` / `source?: PackageSource`；`PluginSource.digest?`。
 - 效应 5 档（#168）：`ApprovalPolicy`、`ApprovalTier`、`ApprovalStance`、`resolveApprovalPolicy`、`Runtime.approval`；`DecisionVia`、`effectKindOf`；`readAgentMode`（#172 起直接返回 `AgentMode`）、`KnownModeName`；`ToolRegistration.subjectOf?`。
 - Host 存储（#170）：`StorageListPage.damaged?`、`StorageObservation.damaged?`、观察分页结果的 `damaged?`、`RegistryScanPage.damaged?`；`NodeHostOptions.detached?` / `allowedRoots?` / `envCredentials?` / `env?` / `observationCache?`；`NodeHost.envCredentials`。
-- 权限口（本 PR）：`createRuntime({ permissions: { port, identity, deriveIdentity? } })`、`startAgentRun({ identity? })`；类型 `PermissionPort`、`PermissionIdentity`、`PermissionTarget`、`PermissionCheck`、`PermissionAnswer`、`PermissionCandidate`、`PermissionCoverage`、`PermissionGrant`、`PermissionRevocation`、`RuntimePermissions`；`PolicyDecision.grantId?` / `detail?`、`Effect.grantId?`、`PendingOutcome.lifespan?`。
+- 权限口（#173）：`createRuntime({ permissions: { port, identity, deriveIdentity? } })`、`startAgentRun({ identity? })`；类型 `PermissionPort`、`PermissionIdentity`、`PermissionTarget`、`PermissionCheck`、`PermissionAnswer`、`PermissionCandidate`、`PermissionCoverage`、`PermissionGrant`、`PermissionRevocation`、`RuntimePermissions`；`PolicyDecision.grantId?` / `detail?`、`Effect.grantId?`、`PendingOutcome.lifespan?`。
+- MCP（本 PR）：服务器配置 `trustReadOnlyHint?`、`maxListPages?`；`McpToolSpec.readOnly?`；`McpSnapshot.truncated?`、`McpListName`；`@prologue/sdk/node` 的 `createNodeMcpAuthPort`（`clientSecretOf`、`requestTimeoutMs`）、`McpOAuthCredentialPort`、`NodeMcpAuthOptions`；`ElicitPick`、`ElicitPendingQuestion`。
 
 ## D. 注意事项
 
-- **权限口的几处边界（本 PR）。**
+- **App 的 MCP guard 按方法白名单放行时（本 PR）**：HTTP 回给征求的那一笔请求的 method 是 `elicitation/create`，要加进白名单。
+
+- **权限口的几处边界（#173）。**
   - `scope` 与 `principal` 是 App 给的不透明值，SDK 原样带回；子代理 / 分叉用 `deriveIdentity`，不给就沿用父级身份。
   - 路径目标的 `rootId` 是这一跑授权根的 id；App 直接准备、不在任何一跑里的路径提案为空串（稳定 rootId 另一刀做）。
   - 数据源改写没有对应的目标种类：`check` 不会被问到，「记住」它退化为只批这一次，并记一条 `permission-record-failed`。
-  - `onRevoked` 本 PR 还没订阅（下一刀接撤销与中止）。
+  - `onRevoked` #173 还没订阅（下一刀接撤销与中止）。
 - **`kernel.versionedKey` 刻意保留（#167）**：函数契约与目标仍带版本，还在用它拼 `id@version`；插件、场景包、Skill、角色、工具已不再用。
 - **App 的登记器自己区分同名插件工具（#167）**：`DomainRegistrar.admit` 收到的 `BoundPlugin.manifest.id` 是任意非空字符串，App 若拿它当文件名或存储键，要自己编码或拒掉 `/`、`\`、`..`、NUL 与绝对路径。
 
