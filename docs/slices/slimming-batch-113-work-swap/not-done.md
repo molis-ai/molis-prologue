@@ -20,26 +20,22 @@
   - 现状：写后检查的命令仍单独过一次审批。在那之前，App 可以给检查命令加一条 allow 规则。
   - 要做的：在 effect-policy / workspace 里定一个「App 声明的命令预先授权」的合同。
 
-## Host 合同（排进 Rust / Host 合同 1:1 那一刀）
+## Host 合同（排进 Rust / Host 合同 1:1 后续刀）
 
-- 命令型钩子的负载经 stdin 传（`HP`/#182 已知项）：现在仍走最后一个 argv。
 - MCP `refresh_token` 持久化进 Host 凭证库（`HP-13`）：现在只在进程内存里，重启要重新授权。
-- MCP 无 `rootRef` 的独立启动口、事件驱动替换 10ms 轮询、HTTP connect+idle 超时、自定义鉴权头（`HP-15` / `HP-16`）。
-- 读不到进程环境的 Host（如 Tauri WebView）上，MCP 代理变量的值检查（#177）：现在缺省名单里的代理变量在那种 Host 上一律不传。
+- MCP 无 `rootRef` 的独立启动口、HTTP connect+idle 超时、自定义鉴权头（`HP-15` / `HP-16` 余项；注：`readInteractive` 的 `waitMs` 事件驱动已落 `#197`，仅 `Mutator.readInteractive` 仍走 10 ms 退路）。
 - Tauri 去 `.no_proxy()` 与 Tauri 的 `allowedPrivateHosts`（`D-19`）：需要先做钉地址的 CONNECT。
 - HP-24 写队列按根分片、二进制安全检查点、惰性加载。
 
 ## 模型与 agent 循环
 
-- `HP-03` 模型点了不存在的工具名不杀整轮（排进 R4-01）。
-- `D-50` 余项：`cacheRead` 计价、`priceEstimator`、默认值夹紧（agent / tool 那几刀）。
+- `D-50` 余项：`cacheRead` 计价、`priceEstimator`、默认模型超时 60 秒 → 180 秒（工具超时夹紧与 180 秒上限已落 `#190`，`maxTurns` 默认 20 与护栏默认 30 秒已落 `#201`）。
 - 中途换到不支持 `reasoningEffort` 的协议仍会失败（agent 循环按目标套默认值）。
 
 ## Context
 
-- `C-03` 按窗口算的不可信数据上限、`C-05` 记忆超预算时省略而不报错（都要 agent 拼请求时配合）。
+- `C-03` 按窗口算的不可信数据上限（注：`mount.textResources` 超 2 万字自动分段已落 `#201`）、`C-05` 记忆超预算时省略而不报错（都要 agent 拼请求时配合）。
 - `C-04` 嵌套规则从根到叶叠加（统筹已定要做）；压缩出处 80 字符上限改为可配（统筹已定）。
-- 开跑入口与协议线路上认不得的 `zone` 仍拒（`C-03` 余项）。
 
 ## 记忆
 
@@ -51,7 +47,8 @@
 - **抽取允许空结果**（`PL-33` 余项）：一段都抽不到仍报 `SOURCE_EXTRACT_EMPTY`。改成回空正文要删这个错误码，属于 App 要跟着改的变化。
 - **跨 `original` / `derived` 复用**（`PL-24` 余项）：拿派生当原件、拿原件当派生仍报 `RESOURCE_LINEAGE_MISMATCH`。这是「只授权看预览」那道身份核对，放开要先问用户。
 - **批量发布按条部分成功**（`PL-23` 余项）：`publish()` 对已加进来的那几份仍全成或全不成；按条返回成败要改 `publish()` 的返回形状。
-- **删掉 `SOURCE_LIMIT_EXCEEDED`**：SDK 已不再抛，码留在 `PrologueErrorCode` 里，下一次允许改 App 接口时删。这是对 [AGENTS.md](../../../AGENTS.md) §6.12「零死代码」的**有意例外**：#199 之后本批不再改 App 要跟着适配的类型，删一个错误码就是那种改动。- **`config.source` 没接上**：装配根建资料源时没把 `config.source` 递进去，`ingestSourceFrom` 按模块缺省（单块 4000 字）建版本，一个文件整份当一块，超 4000 字的文件进隔离名单、搜不到（现在其余文件照样就绪）。要在装配根接上配置并按 `chunkText` 切块。
+- **删掉 `SOURCE_LIMIT_EXCEEDED`**：SDK 已不再抛，码留在 `PrologueErrorCode` 里，下一次允许改 App 接口时删。这是对 [AGENTS.md](../../../AGENTS.md) §6.12「零死代码」的**有意例外**：#199 之后本批不再改 App 要跟着适配的类型，删一个错误码就是那种改动。
+- **`config.source` 没接上**：装配根建资料源时没把 `config.source` 递进去，`ingestSourceFrom` 按模块缺省（单块 4000 字）建版本，一个文件整份当一块，超 4000 字的文件进隔离名单、搜不到（现在其余文件照样就绪）。要在装配根接上配置并按 `chunkText` 切块。
 
 ## 工具并发与截断（R4-04）
 
@@ -64,3 +61,10 @@
 - **`createMemorySurface` 不核 `UiExpectedTarget`**：替身的 `observe` / `perform` 不拿交进来的原身份比对，也不在每次注入前调 `assertCurrent()`；真驱动有这条义务，替身比它宽。
 - **`assess()` 判不出来按收不回办**（`PL-34`「抖动不无故升级」）：README 把它列为不可配掉的一条，本刀没动，待定。
 - **JPEG / WebP 截图超界不缩**：没有解码器，仍整份失败。
+
+## 已在后续刀清掉（供换包对照）
+
+- **工具超时夹紧与两档默认**（`D-50` 部分）：已落 `#190`（`tool-timeouts.md`）。
+- **`HP-03` 模型点了不存在的工具名不杀整轮**：已落 `#195`（`agent-args.md` B10）。
+- **命令型钩子负载经 stdin 传（`PL-18`）、`readInteractive` 事件驱动 `waitMs` 替换 10 ms 轮询（`HP-15` 部分）、读不到进程环境的 Host（Tauri）上 MCP 代理变量值检查（`envWithoutUserinfo`，`#177` 余项）**：已落 `#197`（`host-contract-b.md`）。
+- **开跑入口与协议线路上认不得的 `zone` 改为忽略/规整，不再拒跑（`C-03` 余项）**：已落 `#201`（`agent-loop-defaults.md` B5）。
