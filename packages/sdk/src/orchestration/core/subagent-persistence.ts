@@ -34,7 +34,7 @@ export interface StoredSubagent {
   readonly startedAtMs: number;
   /** 求交之后的工具名单（续跑按它收窄）。旧行没有这一段。 */
   readonly tools?: readonly string[];
-  /** 它工作的目录根；没有就是 App 模式。旧行没有这一段。 */
+  /** 它工作的目录根；没有就是这一跑没有根。旧行没有这一段。 */
   readonly rootId?: string;
   readonly rootRevision?: number;
   /** 同一子任务跑过的每一跑，第一项是派出那一次。旧行没有这一段。 */

@@ -36,7 +36,7 @@ it("SAI-07/10: Node HTTP consumes an ordinary Work notice live; a later notice s
   const target = await bound(runtime); board = target.collaboration.board;
   const from = await runtime.sessions.create(), credentialRef = (await runtime.credentials.write({ label: "synthetic", secret: { plaintext: new TextEncoder().encode("test-only") } })).ref;
   const model = { protocol: "openai-compatible" as const, endpoint: `http://127.0.0.1:${address.port}/chat`, model: "scripted", credentialRef };
-  const launched = await runtime.startAgentRun({ ...target, workspace: "app", start: { ...model, messages: [{ role: "user", text: "parent working" }] },
+  const launched = await runtime.startAgentRun({ ...target, start: { ...model, messages: [{ role: "user", text: "parent working" }] },
     agent: { idempotencyKey: "parent", mode: "build", toolNames: ["board-read"] } });
   await entered.promise;
   const receive = async (key: string) => {

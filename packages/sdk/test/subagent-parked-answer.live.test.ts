@@ -65,7 +65,7 @@ for (const failure of ["none", "delivery", "projection", "projection-held", "par
     await first.workspace.reader(originalRoot.ref, first.workspace.ignoreFor(originalRoot.ref)).read({ path: "current.txt" });
     expect(first.workspace.observedOn(originalRoot.ref).seen("current.txt")).toBeDefined();
   }
-  const launched = await first.startAgentRun({ ...parent, ...(originalRoot === undefined ? { workspace: "app" as const } : { rootRef: originalRoot.ref }),
+  const launched = await first.startAgentRun({ ...parent, ...(originalRoot === undefined ? {} : { rootRef: originalRoot.ref }),
     start: { ...start, messages: [{ role: "user", text: "Parent task" }] },
     agent: { idempotencyKey: "parent", mode: "build", toolNames: ["dispatch-subagent", "ask-user", ...(workspace === undefined ? [] : ["read"])] }, subagents: { onStarted: value => { observed = value; } } });
   if (! ["parent-waiting", "park-write"].includes(failure)) await ended(launched.run);
@@ -101,7 +101,7 @@ for (const failure of ["none", "delivery", "projection", "projection-held", "par
     await refreshing;
     const waitingSession = (await runtime.sessions.open(child.session))!;
     try {
-      await expect(runtime.startAgentRun({ session: waitingSession, workspace: "app", start: { ...start, messages: [{ role: "user", text: "Must not start during recovery" }] },
+      await expect(runtime.startAgentRun({ session: waitingSession, start: { ...start, messages: [{ role: "user", text: "Must not start during recovery" }] },
         agent: { idempotencyKey: "blocked-during-recovery", mode: "build", toolNames: [] } })).rejects.toMatchObject({ code: "SESSION_RECOVERY_BUSY" });
       expect(requests).toHaveLength(callsBefore);
     } finally { release(); }

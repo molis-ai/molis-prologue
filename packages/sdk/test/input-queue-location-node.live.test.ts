@@ -75,7 +75,7 @@ describe("exact Session input location (real Node + HTTP)", () => {
   it("locates completed keyed direct inputs after restart without reading any Run or writing", async () => {
     const rig = await disk(), peer = await model(), opened = await rig.open();
     const session = await opened.runtime.sessions.create();
-    const started = await opened.runtime.startAgentRun({ session, workspace: "none",
+    const started = await opened.runtime.startAgentRun({ session,
       start: { protocol: "openai-compatible", endpoint: peer.endpoint, credentialRef: opened.credentialRef, model: "probe", messages: [{ role: "user", text: "begin" }] },
       agent: { idempotencyKey: "direct", toolNames: [] } });
     const ended = terminal(started.run), response = await peer.reached;
@@ -124,7 +124,7 @@ describe("exact Session input location (real Node + HTTP)", () => {
     const queued = await session.queueInput({ text: "ORIGINAL_QUEUE", source: "app", key: "queued" });
     const original = (await session.inputQueue()).queued[0]!;
     expect(await session.locateInput(queued.inputId)).toEqual({ state: "queued", input: original });
-    const started = await opened.runtime.startAgentRun({ session, workspace: "none", queued: "carry",
+    const started = await opened.runtime.startAgentRun({ session, queued: "carry",
       start: { protocol: "openai-compatible", endpoint: peer.endpoint, credentialRef: opened.credentialRef, model: "probe", messages: [{ role: "user", text: "begin" }] },
       agent: { idempotencyKey: "carry", toolNames: [] } });
     const ended = terminal(started.run); await peer.reached;

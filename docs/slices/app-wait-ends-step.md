@@ -23,4 +23,4 @@
 - **AWE-06**：步骤被报成终态、或被交接（代次加一）后等待记 `cancelled`，迟到的结果不改图。
 - **AWE-07**：重开时，已落定却还挂在板上的等待结束它的步骤；盘上没有的只清引用。
 
-验证：`pnpm exec vitest run packages/sdk/test/app-wait-ends-step.live.test.ts packages/sdk/test/taskboard-waits.test.ts`；现行等待、外部检查、接续、协作与 App-tools 测试；`pnpm exec tsc -p tsconfig.typecheck.json --noEmit`；`pnpm build`；SDK 全量（不跑操作真人桌面的 live 用例）。
+验证：`pnpm exec vitest run packages/sdk/test/app-wait-ends-step.live.test.ts packages/sdk/test/taskboard-waits.test.ts`；现行等待、外部检查、接续、协作与 App-tools 测试（113-7 `PS-08` 起 App-tools 模式已删，相应测试并入 `optional-root.live.test.ts`）；`pnpm exec tsc -p tsconfig.typecheck.json --noEmit`；`pnpm build`；SDK 全量（不跑操作真人桌面的 live 用例）。

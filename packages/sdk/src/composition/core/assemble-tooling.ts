@@ -25,7 +25,7 @@ import {
 import { readAgentMode, resolveModeLimits } from "../../agent/core/index.js";
 import { taskBoardSurface } from "./surfaces.js";
 import { narrowerSandbox } from "../../agent/core/index.js";
-import { type FrozenToolView, type ToolInvoker, type ToolRegistration, createToolInvoker, gatedByBroker, overlayFrozenToolCatalog, scopeFrozenToolCatalog } from "../../tool/core/index.js";
+import { type FrozenToolView, type SystemToolAvailability, type ToolInvoker, type ToolRegistration, createToolInvoker, gatedByBroker, overlayFrozenToolCatalog, scopeFrozenToolCatalog } from "../../tool/core/index.js";
 import type { EffectChain, EffectOrigin } from "../../effect-policy/core/index.js";
 
 /**
@@ -317,6 +317,7 @@ export function assembleToolDeps(
    * 一次 Run 要能传自己那份：这条会话装的场景包配得动它（`tool` 那一
    * 组），而这里冻的时候只看得见 Runtime 级的——不收这个参数的话，包
    * 把上限调到 500 行，模型拿到的还是 200 行截断，而回执上写着 500。
+   * @param runSystemTools 这一跑看到的闭集（没有根时工作区那几样标不可用）。**不给就用 Runtime 那份。**
    */
   const buildInvoker = (
     observation: typeof runtimeConfig.tool.observation = runtimeConfig.tool.observation,
@@ -325,6 +326,7 @@ export function assembleToolDeps(
     dynamicTools?: readonly ToolRegistration[],
     byOwner = false,
     runTools: FrozenToolView = {},
+    runSystemTools: readonly SystemToolAvailability[] = systemTools,
   ): ToolInvoker =>
     createToolInvoker({
       ...(origin === undefined ? {} : { origin }),
@@ -353,7 +355,7 @@ export function assembleToolDeps(
       effects: scopedEffects,
       resources,
       observation,
-      allowed: byOwner ? systemTools : gatedByBroker(systemTools),
+      allowed: byOwner ? runSystemTools : gatedByBroker(runSystemTools),
       hooks,
       /*
        * 没有钥匙的非幂等调用靠它区分两次调用。

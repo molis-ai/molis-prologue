@@ -783,7 +783,7 @@ describe("✅ 研究：真实进程在抓取进行中被强杀", () => {
 });
 
 describe("✅ 研究：带研究场景包", () => {
-  it("**Agent 只有包里的抽取按钮，没有任意抓取口；抽出来的是带出处的有界一句**", async () => {
+  it("**App 只点包里的抽取按钮时，Agent 没有任意抓取口；抽出来的是带出处的有界一句**", async () => {
     const calls: string[] = [];
     const f = await research({ extractor: sentenceExtractor(calls), rules: [{ source: "user", effect: "allow", match: { what: "tool" } }] });
     // 这一页是 App 确认过的：它自己摄入。Agent 没有去抓网页的口子。
@@ -802,23 +802,11 @@ describe("✅ 研究：带研究场景包", () => {
       // 线上的名字：点号换成下划线（模型 API 的函数名里没有点）。
       turn === 0 ? call(response, "research_extract-page", { sourceId: "pilot-report", prompt: "pilot converted" }) : say(response, "The pilot converted at 14 percent."),
     );
-    // 想把任意抓取口也点进来：开跑就被拒，一次模型都没调，站点上也没有新请求。
-    for (const door of ["fetch-page", "web-search"]) {
-      await expect(
-        f.runtime.startAgentRun({
-          session,
-          workspace: "app",
-          start: f.start("What did the pilot convert at?"),
-          agent: { idempotencyKey: `door-${door}`, mode: "build", toolNames: ["research.extract-page", door] },
-        }),
-      ).rejects.toMatchObject({ code: "AGENT_START_INVALID" });
-    }
     expect(f.requests).toHaveLength(0);
     expect(f.site.hits("/alpha")).toBe(1);
 
     const started = await f.runtime.startAgentRun({
       session,
-      workspace: "app",
       start: f.start("What did the pilot convert at?"),
       agent: { idempotencyKey: "pack-run", mode: "build", toolNames: ["research.extract-page"] },
     });

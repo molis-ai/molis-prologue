@@ -111,10 +111,15 @@ export interface WaitSources {
   node(board: string, node: string): { readonly state: NodeState; readonly holder?: string; readonly endedAtMs?: number } | undefined;
   /** The latest open question (never an approval) asked by the session that holds a step, when one is open. */
   question?(board: string, node: string): { readonly id: string; readonly revision: number; readonly askedAtMs: number } | undefined;
-  /** A question's state; its kind decides whether a wait may rest on it. */
-  pending(id: string): { readonly kind: string; readonly state: "open" | "settled" | "expired" | "cancelled" } | undefined;
+  /** A question's state; its kind decides whether a wait may rest on it. `session`: the session that asked it, when one did. */
+  pending(id: string): { readonly kind: string; readonly state: "open" | "settled" | "expired" | "cancelled"; readonly session?: string } | undefined;
   /** Whether the step still holds this wait. A step that changed hands, or arms another, no longer does. */
   holds(board: string, node: string, wait: string): boolean;
+  /**
+   * The sessions a run's wait may rest on: its own, the ones it descends from, and the subagents it dispatched (directly
+   * or not). Without it a run's wait rests on its own session's work only. The App's own waits are not limited by it.
+   */
+  related?(session: string): ReadonlySet<string>;
 }
 
 /** The board's side of a wait: arming the step's continuation (or, for a wait that ends its step, only its reference), and settling it once the wait is over. */
@@ -351,7 +356,8 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
         const arrangement = request.arrangement;
         if (arrangement.on.length < 1) invalid("A wait names what it waits for.");
         if (arrangement.on.length > limits.maxConditions) invalid(`A step waits on at most ${String(limits.maxConditions)} things at once.`);
-        for (const condition of arrangement.on) validate(condition);
+        // A run's wait rests only on its own session's work and its lineage's; the App's own call (trusted) is not limited.
+        for (const condition of arrangement.on) validate(condition, request.by !== "agent" ? undefined : { session: request.session.id, board: arrangement.scope.board });
         if (!Number.isFinite(arrangement.deadlineMs) || arrangement.deadlineMs <= nowMs || arrangement.deadlineMs - nowMs > limits.maxDeadlineMs) {
           invalid(`A wait's deadline is in the future and at most ${String(limits.maxDeadlineMs)} ms away.`);
         }

@@ -169,17 +169,17 @@ export function subagentDispatcher(deps: {
   readonly frozen: ReturnType<typeof freezeStart>;
   readonly config: ResolvedConfig;
   /**
-   * This run's authorized root. Absent for an App-tools run (`workspace: "app"`): its children are App-tools rounds too
-   * and no workspace, file or command tool exists there in the first place.
+   * This run's authorized root. Absent for a run without a root: its children have no root either, so their file and
+   * command tools are unavailable just like the parent's.
    */
   readonly rootRef?: ExactRef<"authorized-root">;
   /**
-   * Bind the dispatching Session's capability pack to a fresh child Session. Given for a rootless (App-tools) parent: the
-   * child keeps the App's own tools, which is what "bounded subagents" means for an Agent that works without a directory.
+   * Bind the dispatching Session's capability pack to a fresh child Session. For a parent without a root the child keeps
+   * the App's own tools, which is what "bounded subagents" means for an Agent that works without a directory.
    */
   readonly bindChildPack?: (childSessionId: string) => void;
   /**
-   * The dispatching Session's own pack tools, for an App-tools run. They are this App's business tools: what a child
+   * The dispatching Session's own pack tools, for a run without a root. They are this App's business tools: what a child
    * handed a sub-task is meant to work with. Workspace rounds leave this out — a child there is a narrower worker over a
    * directory, not a second holder of the round's capability tools.
    */
@@ -463,7 +463,7 @@ export function subagentDispatcher(deps: {
           const childRun = await runtime.startAgentRun({
             session: child,
             ...(childIdentity === undefined ? {} : { identity: childIdentity }),
-            ...(childRootRef === undefined ? { workspace: "app" as const } : { rootRef: childRootRef }),
+            ...(childRootRef === undefined ? {} : { rootRef: childRootRef }),
             // The child is bound to its own step: it holds it, reports on it, and its attempt is recorded there.
             collaboration: { board: plan.ref.id, node: step.node },
             start: {

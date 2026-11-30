@@ -105,7 +105,6 @@ async function openRuntime(app: typeof APP, storageRoot: string): Promise<Runtim
 /** 无工作区的一跑：真实 HTTP 流，只说话。 */
 function plainStart(endpoint: string, credentialRef: ExactRef<"credential">, text: string) {
   return {
-    workspace: "none" as const,
     start: { protocol: "openai-compatible" as const, endpoint, credentialRef, model: "scripted", messages: [{ role: "user" as const, text }] },
   };
 }

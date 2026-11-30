@@ -276,7 +276,6 @@ type AgentStartScope = Pick<
     | "recoveringSessions"
     | "parkedRuns"
     | "boards"
-    | "surfaces"
     | "delivery"
     | "clockMs"
     | "background"
@@ -410,7 +409,7 @@ async function startAgentRunHere(
     input, assembly, identity, workspace, fireObserved,
     artifacts, sources,
   } = scope;
-  const { rootRef, start, input_context, rootless, skillSnapshot } = tools;
+  const { rootRef, start, input_context, skillSnapshot } = tools;
   // 召回的记忆、挂载资料和资产按数据进包，不改变指令或权限。
   const { mounted: searched, selected } = await gatherMaterial({
     frozen,
@@ -480,7 +479,7 @@ async function startAgentRunHere(
    * 还要再过一次本轮名单：开跑时点了 `skillNames`，目录里也只能有那几条；能力按这一跑授权的
    * 工具名（含延后的）算，和调用时求交的是同一份——否则模型看得见却调不动。
    */
-  const visibleSkills = !rootless && config.skill.autoSelect
+  const visibleSkills = config.skill.autoSelect
     ? skillSnapshot
         .catalog({ capabilities: tools.splitSpecs().all.map((one) => one.name) })
         .entries.filter(
@@ -515,7 +514,7 @@ async function startAgentRunHere(
   const packFor = async (who: FrozenCharacter) => {
     const assembled = await packContext({
       ...(rootRef === undefined
-        ? { workspace: "none" as const }
+        ? {}
         : { reader: workspace.reader(rootRef, workspace.ignoreFor(rootRef)), workingDirectory: joinInsideRoot(
             workspace.get(rootRef)?.workingDirectory ?? ".", frozen.workingDirectory,
           ) }),

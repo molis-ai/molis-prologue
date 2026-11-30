@@ -206,7 +206,6 @@ describe("Two-Zone system（Static 缓存区 + Dynamic 非缓存区，同保留 
 
   it("运行期认不出的 system zone 按静态读，不炸这一轮", async () => {
     const { pack } = await assembleAgentContext({
-      workspace: "none",
       messages: [
         { role: "system", zone: "bogus" as "static", text: "BAD-ZONE" },
         { role: "user", text: "hi" },
@@ -243,7 +242,6 @@ describe("Two-Zone system（Static 缓存区 + Dynamic 非缓存区，同保留 
     let ctxCode: string | undefined;
     try {
       await assembleAgentContext({
-        workspace: "none",
         messages: badUser,
         options: {},
         config: { ignored: [], instructionNames: [], maxInstructionChars: 32_768 },
@@ -361,7 +359,6 @@ describe("确定性键序序列化与 dynamicTools 确定性排序", () => {
         const session = await runtime.sessions.create();
         const { run } = await runtime.startAgentRun({
           session,
-          workspace: "app",
           tools: order,
           start: {
             protocol: "openai-compatible",
@@ -825,7 +822,6 @@ describe("子代理 heldStepNote 迁入 Dynamic system 区 + 只读 Cache-Safe F
       const events: ModelEvent[] = [];
       const { run } = await runtime.startAgentRun({
         session,
-        workspace: "app",
         tools: dynamicTools,
         collaboration: { board: board.ref.id, node: "root" },
         start: {

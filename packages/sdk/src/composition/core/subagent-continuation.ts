@@ -205,7 +205,7 @@ export async function continueSubagent(input: {
     input.barrier?.hold(handle.session.id);
     const started = await (input.startRun ?? input.runtime.startAgentRun)({
       session,
-      ...(root === undefined ? { workspace: "app" as const } : { rootRef: root }),
+      ...(root === undefined ? {} : { rootRef: root }),
       ...(input.history === undefined ? {} : { history: input.history }),
       ...(queued === undefined ? {} : { queued }),
       ...(input.readOpening === undefined ? {} : { readOpening: input.readOpening }),

@@ -46,7 +46,7 @@ async function fixture(handler: (body: any, response: ServerResponse, turn: numb
   return { runtime, home, workspaceCalls, requests, start, root, guardCalls: () => dispatchGuards, async close() { await runtime.shutdown(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); rmSync(home, { recursive: true, force: true }); } };
 }
 
-it("workspace:none preserves fixed Character, materials, history, model usage and durable Session with zero workspace calls", async () => {
+it("a run without rootRef preserves fixed Character, materials, history, model usage and durable Session with zero workspace calls", async () => {
   const f = await fixture((_body, response, turn) => say(response, turn === 0 ? "first answer" : "second answer"));
   try {
     const session = await f.runtime.sessions.create();
@@ -54,7 +54,7 @@ it("workspace:none preserves fixed Character, materials, history, model usage an
     const bytes = new TextEncoder().encode("FIXED MATERIAL");
     const stage = f.runtime.resources.stage({ mediaKind: "text", byteLength: bytes.length, label: "note" }); stage.write(bytes); const material = stage.publish().ref;
     for (const key of ["one", "two"]) {
-      const started = await f.runtime.startAgentRun({ session, workspace: "none", start: f.start("assistant"), history: "session",
+      const started = await f.runtime.startAgentRun({ session, start: f.start("assistant"), history: "session",
         agent: { idempotencyKey: key, toolNames: [], characterRef: character.ref, mount: { textResources: [{ ref: material, as: "original" }] } } });
       const events = await end(started.run); expect(events.at(-1)?.type).toBe("completed");
       expect(events.some(event => event.type === "usage-recorded")).toBe(true);
@@ -70,31 +70,42 @@ it("workspace:none preserves fixed Character, materials, history, model usage an
   } finally { await f.close(); }
 });
 
-it("workspace:none rejects tools, roots, workspace context, subagents and contributed Session pack before network", async () => {
+it("without rootRef only what lives on a root is refused before the network: path grants, subagent workspaces, an unknown root", async () => {
   const f = await fixture((_body, response) => say(response));
   try {
     const session = await f.runtime.sessions.create();
-    const base = { session, workspace: "none" as const, start: f.start("reject"), agent: { idempotencyKey: "reject", toolNames: [] } };
-    for (const change of [{ agent: { idempotencyKey: "missing" } }, { agent: { idempotencyKey: "tool", toolNames: ["read"] } },
-      { context: { projectTrusted: true } }, { subagents: {} }, { rootRef: { kind: "authorized-root", id: "fake", revision: 1 } },
-      { runTool: async () => "forbidden" }, { grants: { toolNames: [], paths: ["."] } },
-      { agent: { idempotencyKey: "directory", toolNames: [], workingDirectory: "." } }]) {
+    const base = { session, start: f.start("reject"), agent: { idempotencyKey: "reject", toolNames: [] } };
+    for (const change of [{ grants: { toolNames: [], paths: ["."] } },
+      { subagents: { workspaces: [{ id: "w", rootRef: { kind: "authorized-root", id: "r", revision: 1 } }] } },
+      { subagents: { requireWorkspace: true } }, { subagents: { parentReads: true } }]) {
       await expect(f.runtime.startAgentRun({ ...base, ...change } as never)).rejects.toMatchObject({ code: "AGENT_START_INVALID" });
     }
-    const packed = await f.runtime.sessions.create({ pack: OFFICIAL_CODING_PACK, executors: Object.fromEntries((OFFICIAL_CODING_PACK.tools ?? []).map(tool => [tool.executor, async () => "unused"])) });
-    await expect(f.runtime.startAgentRun({ ...base, session: packed })).rejects.toMatchObject({ code: "AGENT_START_INVALID" });
-    await expect(f.runtime.startAgentRun({ session, start: f.start("default"), agent: { idempotencyKey: "default" } } as never)).rejects.toMatchObject({ code: "ROOT_NOT_FOUND" });
+    await expect(f.runtime.startAgentRun({ ...base, rootRef: { kind: "authorized-root", id: "fake", revision: 1 } } as never)).rejects.toMatchObject({ code: "ROOT_NOT_FOUND" });
     expect(f.workspaceCalls).toEqual([]); expect(f.requests).toEqual([]);
   } finally { await f.close(); }
 });
 
-it("workspace:none keeps token budgets and cancellation on the same loop", async () => {
+it("without rootRef the official coding pack still starts: its file tools are unavailable and its own tools stay", async () => {
+  const f = await fixture((_body, response) => say(response));
+  try {
+    const packed = await f.runtime.sessions.create({ pack: OFFICIAL_CODING_PACK, executors: Object.fromEntries((OFFICIAL_CODING_PACK.tools ?? []).map(tool => [tool.executor, async () => "unused"])) });
+    const started = await f.runtime.startAgentRun({ session: packed, start: f.start("packed"), agent: { idempotencyKey: "packed", mode: "build" } });
+    expect((await end(started.run)).at(-1)?.type).toBe("completed");
+    const offered: string[] = (f.requests[0].tools ?? []).map((one: any) => one.function.name);
+    expect(offered).not.toContain("read");
+    expect(offered).not.toContain("run-command");
+    expect(offered.some(name => name.includes("git-status"))).toBe(true);
+    expect(f.workspaceCalls).toEqual([]);
+  } finally { await f.close(); }
+});
+
+it("a run without rootRef keeps token budgets and cancellation on the same loop", async () => {
   let arrived!: () => void; const entered = new Promise<void>(resolve => { arrived = resolve; });
   const f = await fixture((body, response) => { if (body.model === "hang") { response.writeHead(200, { "content-type": "text/event-stream" }); response.write(": waiting\n\n"); arrived(); } else call(response, "read", { path: "forbidden.txt" }); });
   try {
-    const budget = await f.runtime.startAgentRun({ session: await f.runtime.sessions.create(), workspace: "none", start: f.start("budget"), agent: { idempotencyKey: "budget", toolNames: [], budget: { maxTokens: 1 } } });
+    const budget = await f.runtime.startAgentRun({ session: await f.runtime.sessions.create(), start: f.start("budget"), agent: { idempotencyKey: "budget", toolNames: [], budget: { maxTokens: 1 } } });
     expect((await end(budget.run)).at(-1)).toMatchObject({ type: "failed", error: { code: "AGENT_BUDGET_EXCEEDED" } });
-    const hanging = await f.runtime.startAgentRun({ session: await f.runtime.sessions.create(), workspace: "none", start: f.start("hang"), agent: { idempotencyKey: "cancel", toolNames: [] } });
+    const hanging = await f.runtime.startAgentRun({ session: await f.runtime.sessions.create(), start: f.start("hang"), agent: { idempotencyKey: "cancel", toolNames: [] } });
     const ended = end(hanging.run); await entered; await hanging.run.cancel(); expect((await ended).at(-1)?.type).toBe("cancelled");
     expect(f.workspaceCalls).toEqual([]);
   } finally { await f.close(); }

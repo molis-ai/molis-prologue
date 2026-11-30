@@ -66,7 +66,7 @@ it.each([
     const events = [...texts.map(text => prompt(text)), { type: "completed" } as const];
     await session.adoptRun(runRef, events);
     const credential = await runtime.credentials.write({ label: "fixture", secret: { plaintext: new TextEncoder().encode("fixture") } });
-    const input = { session, workspace: "none" as const, history: "session" as const,
+    const input = { session, history: "session" as const,
       readOpening: reader as SessionOpeningReader,
       start: { protocol: "openai-compatible", endpoint: "https://example.com", credentialRef: credential.ref, model: "fixture", messages: [{ role: "user" as const, text: "continue" }] },
       agent: { idempotencyKey: "opening-key", mode: "plan" as const, toolNames: [], memory: { recall: false } } };
@@ -118,7 +118,7 @@ it("freezes this invocation's reader and keeps the custom loop's packed history 
   try {
     await session.adoptRun(runRef, [prompt("unknown old addition"), prompt("caller"), { type: "completed" }]);
     const credential = await runtime.credentials.write({ label: "fixture", secret: { plaintext: new TextEncoder().encode("fixture") } });
-    const input = { session, workspace: "none" as const, history: "session" as const, readOpening: original,
+    const input = { session, history: "session" as const, readOpening: original,
       start: { protocol: "openai-compatible", endpoint: "https://example.com", credentialRef: credential.ref, model: "fixture", messages: [{ role: "user" as const, text: "continue" }] },
       agent: { idempotencyKey: "frozen-reader", mode: "plan" as const, toolNames: [], memory: { recall: false } } };
     const pending = runtime.startAgentRun(input);
@@ -159,7 +159,7 @@ it.each(["replace-reader", "remove-reader", "remove-history", "remove-history-an
         { id: "root", title: "Continue the real step", dependsOn: [], onFailure: "block-for-human", assignee: session.ref },
       ] });
       const credential = await runtime.credentials.write({ label: "fixture", secret: { plaintext: new TextEncoder().encode("fixture") } });
-      const input = { session, workspace: "none" as const, history: "session" as const, readOpening: original,
+      const input = { session, history: "session" as const, readOpening: original,
         collaboration: { board: board.ref.id, node: "root" },
         start: { protocol: "openai-compatible", endpoint: "https://example.com", credentialRef: credential.ref, model: "fixture", messages: [{ role: "user" as const, text: "continue the step" }] },
         agent: { idempotencyKey: "collaboration-opening", mode: "plan" as const, toolNames: [], memory: { recall: false } } };
