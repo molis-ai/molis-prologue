@@ -186,8 +186,11 @@ export function createMemorySurface(script: MemorySurfaceScript = {}): MemorySur
        * 的测试：跳站之后身份还对得上，于是「观察旧了就不得再点」在假
        * 驱动上永远是绿的。要那种行为得明写 `identity`——那时它测的是
        * 「一台懒驱动」，而那正是 scope 要单独再核一遍的理由。
+       *
+       * 浏览器上换页记在查询串里（`?view=N`）：这一册比身份时只放过追踪参数、片段照原文比，查询串里的
+       * 换页和真浏览器翻页是同一种差别。
        */
-      return script.identity ?? `${scope}#${String(moves)}`;
+      return script.identity ?? `${scope}${kind === "browser" ? "/?view=" : "#"}${String(moves)}`;
     },
     async scope(): Promise<string> {
       return scope;

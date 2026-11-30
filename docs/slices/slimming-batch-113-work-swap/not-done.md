@@ -54,3 +54,10 @@
 
 - **§6.12 零死代码的有意例外，下一接口窗口删**：`intoWaves`、`ToolRegistration.lockOn`（内置调度不再按锁波排）与错误码 `TOOL_PARALLEL_LIMIT`、`CODE_MODE_RESULT_TOO_LARGE`（不再产生）仍公开——#199 之后不改接口，这一刀只停用、没删。
 - **池宽夹紧的诊断单独起名**：现在复用 `tool-timeout-clamped`（`AuditKind` 是封闭联合，新增成员会让穷举 `switch` 编译失败）；下一接口窗口可改成 `tool-parallel-clamped`。
+
+## 界面控制与测试替身（R4-18 之外）
+
+- **模型那条路的观察问人**：`surface-observe` 在调用器里走不造 Effect 的只读路径，手里没有等人的门，规则对看这一眼说「问」时模型那边仍当场拒。要做的：只读路径给有主人的读递一道带 `awaitApproval`（等人时停表）的门，并给 `surface-observe` 登记 `subjectOf`。在 `tool/core/invoke.ts`。
+- **`createMemorySurface` 不核 `UiExpectedTarget`**：替身的 `observe` / `perform` 不拿交进来的原身份比对，也不在每次注入前调 `assertCurrent()`；真驱动有这条义务，替身比它宽。
+- **`assess()` 判不出来按收不回办**（`PL-34`「抖动不无故升级」）：README 把它列为不可配掉的一条，本刀没动，待定。
+- **JPEG / WebP 截图超界不缩**：没有解码器，仍整份失败。

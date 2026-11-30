@@ -1,3 +1,4 @@
+import { crc32, deflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import {
   createRuntime,
@@ -66,6 +67,27 @@ function surface(
       }
     },
   };
+}
+
+/** 一张压不小的 8 位 RGB PNG，用来撑过字节上限。 */
+function noisyPng(width: number, height: number): Uint8Array {
+  const raw = Buffer.alloc(height * (width * 3 + 1));
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width * 3; x += 1) raw[y * (width * 3 + 1) + 1 + x] = (x * 7919 + y * 104729 + ((x * y) ^ 0x5a)) % 251;
+  }
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type, "ascii"), data]);
+    const out = Buffer.alloc(12 + data.byteLength);
+    out.writeUInt32BE(data.byteLength, 0);
+    body.copy(out, 4);
+    out.writeUInt32BE(crc32(body), 8 + data.byteLength);
+    return out;
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.set([8, 2, 0, 0, 0], 8);
+  return new Uint8Array(Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", header), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]));
 }
 
 const failure = (go: () => Promise<unknown>): Promise<PrologueError> =>
@@ -435,6 +457,36 @@ describe("闭集里的三样界面工具", () => {
     expect(names).toContain("surface-list");
     expect(names).toContain("surface-observe");
     expect(names).toContain("surface-act");
+    await runtime.shutdown();
+  });
+
+  it("**截图缩过：模型拿到倍数，知道坐标要乘回去**（113-7 D-46）", async () => {
+    const turns: { readonly frames: readonly string[] }[] = [];
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost({ network: { model: true }, script: { turns } }),
+      network: { model: true },
+      preset: "local-agent",
+      rules: [...ALLOW] as NonNullable<Parameters<typeof createRuntime>[0]["rules"]>,
+      surfaces: { screenshots: "allow-raw", limits: { observationTtlMs: 60_000, maxObservationBytes: 2_000 } },
+    });
+    const target = runtime.surfaces.attach({ ...surface(), observe: async () => noisyPng(64, 64) });
+    turns.push(call("t1", "surface-observe", { target: target.ref.id, kind: "screenshot" }), say("seen"));
+    const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+    const { run } = await runtime.startAgentRun({
+      session: await runtime.sessions.create(),
+      start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "primary",
+        credentialRef: cred.ref, messages: [{ role: "user", text: "look" }] },
+      agent: { idempotencyKey: "shrunk", mode: "build", toolNames: ["surface-observe"] },
+    });
+    const results: string[] = [];
+    await new Promise<void>((resolve) => {
+      run.subscribe((event: ModelEvent) => {
+        if (event.type === "tool-result") results.push(event.text);
+        if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") resolve();
+      });
+    });
+    expect(results[0]).toMatch(/shrunk \d+x to fit; multiply coordinates read off it by \d+/u);
     await runtime.shutdown();
   });
 
