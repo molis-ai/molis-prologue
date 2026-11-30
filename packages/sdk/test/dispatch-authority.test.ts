@@ -168,14 +168,14 @@ describe("许可是一次性的", () => {
     expect(denied.code).toBe("CREDENTIAL_USE_TOKEN_SPENT");
   });
 
-  it("过期的许可收不了口", async () => {
+  it("工具跑得比许可久，收口照样成——做完的一笔不卡在 `unknown`（HP-20）", async () => {
     const one = fresh();
-    const fingerprint = `expired-${Math.random()}`;
+    const fingerprint = `slow-${Math.random()}`;
     const permit = await one.openDispatch({ fingerprint, policyReceipt: "p", ttlMs: 0 });
     await new Promise<void>((resolve) => setTimeout(resolve, 5));
-    const denied = await failure(() => one.closeDispatch({ permit, ok: true }));
-    expect(denied.code).toBe("CREDENTIAL_USE_TOKEN_EXPIRED");
-    // 过期之后那一笔还是 `unknown`——**不许当成没发生**。
-    expect((await one.inspectDispatch({ fingerprint })).state).toBe("unknown");
+    const closed = await one.closeDispatch({ permit, ok: true });
+    expect(closed.state).toBe("dispatched");
+    // 重启之后照样答得出，不靠这个进程的单调钟。
+    expect((await host().inspectDispatch({ fingerprint })).state).toBe("dispatched");
   });
 });

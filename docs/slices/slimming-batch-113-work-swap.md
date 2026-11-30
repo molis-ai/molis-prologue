@@ -69,7 +69,7 @@ App 若按错误码分支，要改：
 - `dryRun(rules, target, posture, approval?)` 多一个可选参数；`PolicySnapshot` 多 `approval`。
 - 插件清单 / 场景包 `rules[].effect` 为 `deny | ask` + `floor?`；旧的 `"hard-deny"` 报 `PLUGIN_MANIFEST_INVALID` / `SCENARIO_PACK_INVALID`（#172）。
 
-### 权限口第二刀的形状变化（本 PR）
+### 权限口第二刀的形状变化（#178）
 
 - `PermissionTarget` 路径那一种的 `rootId` 改为可缺省：没有根时没有这个字段，不再是空串。
 - `EffectChain` 新增 `stopOnRevoke(ref, stop)`；`AuditKind` 新增 `"permission-revoke-failed"`。
@@ -265,11 +265,19 @@ App 若按错误码分支，要改：
 65. **征求（elicitation）。** 支持文字、数、整数、是 / 否、枚举全题型；删掉 10 字段 / 20 选项 / 500 字的上限（等人账本自己的题数上限仍在，另一刀改成配置）；JSON-RPC id 认字符串。HTTP 也能转发征求；在 Node Host 上等人答的那段不计入请求超时，`onElicit` 拿到取消信号，调用结束后迟到的答复不再送出。
 66. **OAuth 与环境。** 先起回环端口再拼 `redirect_uri`（`:0` 可用）；令牌端点有超时、不跟重定向；`client_secret` 可选；登出幂等，并且只报 Host 确认过的销毁。MCP 子进程多拿到 `TMPDIR`、`USER`、`XDG_*`、代理变量（`SSH_AUTH_SOCK` 仍拦）；走缺省名单时，代理变量的值带账号密码的那一个不传，并经 `onDiagnostic` 报一条不含值的诊断；读不到进程环境的 Host（如 Tauri WebView）缺省名单里的代理变量一律不传；App 在服务器自己的 `envAllowlist` 里点名的照传。资源和提示清单自动分页，最多 `maxListPages` 页（默认 100），拉不完的在快照里标 `truncated`；资源内联阈值 32768 字。
 
-### 权限口撤销（本 PR）
+### 权限口撤销（#178）
 
 72. **撤销即停。** SDK 在 `createRuntime` 时订阅一次 `onRevoked`，`shutdown` 时退订，只有它触发撤销。撤某个 `grantId` 时：已批未派的改为拒绝，派出时零执行（派出前最后一刻还会再核一次）；正在执行的经所在那一跑的取消停下，迟到结果不改写终态；靠它起的后台命令与交互进程停掉；App 自己直接派出、不在任何一跑里的那一笔停不了，记一条 `permission-revoke-failed`。放宽、重启、撤别的授权都不中断任何东西。App 的缓存若仍交回已撤的那条候选，SDK 一侧也不认。
 73. **`grantId` 随 Effect 落盘。** 重启后撤销照样命中；SDK 没在听时被撤的授权，重启后同一笔再准备会重新过门，不沿用旧的放行。
 74. **身份与根在准备那一刻定在这一笔上。** 随这一笔落盘，之后 `check` / `recordGrant` 只认它。只有不带 `origin.run` 的提案用 Runtime 级身份；带 `origin.run` 但查不到登记的（含旧记录）不问 `check`、按「问」处理，「记住」只批一次。子代理的身份在派出时按孩子会话落盘，续跑、重启后的恢复都认它；找不到记录的孩子会话同样按「问」处理，绝不用 Runtime 级身份。没有 `rootId` 的路径不调 `recordGrant`，App 交回的候选也盖不住它。
+
+### Host（本 PR）
+
+67. **只读打开 `node_modules/` 与 `.git/HEAD`。** 写照旧拒；`.git` 其余（`config`、对象库）与 `.prologue` 连读也拒；在路径原样和真实路径上各核一次，符号链接绕不过去。桌面端列目录也能看到 `node_modules` / `.git`。
+68. **读大文件。** `readBytes` 按调用方给的窗口分块读，摘要始终是整份文件的；读到打开时量出的大小为止（一直在追加的文件也读得完）。列目录不再截在 256 条，按名字排序返回全部。
+69. **命令。** 仍不经 shell。环境只拦注入类变量（`LD_*`、`DYLD_*`、`NODE_OPTIONS`、`RUBYOPT`、`PERL5OPT`）、名字像密钥的变量和 `SSH_AUTH_SOCK`，`PYTHONPATH`、`AWS_REGION`、`GITHUB_REF` 等研发变量照传。`PATH` 只去掉 `.`、空项和相对项。可以直接跑根里的本地脚本（按真实路径；指向根外的符号链接、受保护目录、绝对路径拒）；根内可 `rm` / `rmdir` / `chmod`：每个路径参数都要在根内、不是根本身、不是受保护元数据，带 `..` 的一律拒，`chmod` 的模式按 GNU 规则认。`sudo`、`mkfs`、`dd`、`chown`、`shutdown`、`reboot` 等永远拒（按文件名认，改名或符号链接也拒）。主进程退出 1 秒后返回退出码并清掉同组残留；关闭交互会话后再读一次返回 `done: true`，读到之后记录才回收；长输出保留头尾、中间一行写明省略了多少字节。
+70. **派出与网络。** 期限过了的派出许可也能正常收口（不再卡成 `unknown`）。web / mcp 通道可以 `GET`；Node Host 上 500 与 529 算「对方说重试」（Tauri 不变）。Tauri 握手里 `enterpriseNetwork.proxy` 如实报 `none`。
+71. **其他。** 长路径的租约能正常拿到（文件名改为哈希）；`holdBytes` 接受能认出的各种媒体类型；日志批量写入短写时整批不给回执、半截尾部截回。
 
 ## C. 新增（可选）
 
@@ -285,6 +293,7 @@ App 若按错误码分支，要改：
 - 插件 / 场景包 / 工具（#167）：`createRuntime({ packResolver })`、`PackResolver`、`PackResolution`；`AuditKind "pack-restore-failed"`；`PermissionSummary.contributedTools`（贡献的工具及各自副作用种类，给安装征求同意用）；`PluginManifest.name?` / `official?`、`ScenarioPack.name?` / `official?` / `source?: PackageSource`；`PluginSource.digest?`。
 - 效应 5 档（#168）：`ApprovalPolicy`、`ApprovalTier`、`ApprovalStance`、`resolveApprovalPolicy`、`Runtime.approval`；`DecisionVia`、`effectKindOf`；`readAgentMode`（#172 起直接返回 `AgentMode`）、`KnownModeName`；`ToolRegistration.subjectOf?`。
 - Host 存储（#170）：`StorageListPage.damaged?`、`StorageObservation.damaged?`、观察分页结果的 `damaged?`、`RegistryScanPage.damaged?`；`NodeHostOptions.detached?` / `allowedRoots?` / `envCredentials?` / `env?` / `observationCache?`；`NodeHost.envCredentials`。
+- Host（本 PR）：`createNodeHost({ network: { allowedPrivateHosts } })`，放行自建局域网服务：只在每个解析地址都在局域网段时才允许明文 HTTP，云元数据与链路本地地址点名也拒。
 - 权限口（#173）：`createRuntime({ permissions: { port, identity, deriveIdentity? } })`、`startAgentRun({ identity? })`；类型 `PermissionPort`、`PermissionIdentity`、`PermissionTarget`、`PermissionCheck`、`PermissionAnswer`、`PermissionCandidate`、`PermissionCoverage`、`PermissionGrant`、`PermissionRevocation`、`RuntimePermissions`；`PolicyDecision.grantId?` / `detail?`、`Effect.grantId?`、`PendingOutcome.lifespan?`。
 - 模型（#174）：`config.model.maxOutputTokens`、`config.model.probeMaxTokens`；转写 `responseFormat`（`TranscriptFormat`：`json` / `verbose_json`）；语音、转写、TypeSafe 支持 `auth: "none"`（本机无密钥）与 `signal`；导出 `SpeechTarget`。
 - Context（#175）：`InstructionFile.truncated?`。
@@ -299,12 +308,17 @@ App 若按错误码分支，要改：
 
 ## D. 注意事项
 
-- **App 自带的工具执行器要自己听取消信号（本 PR）**：撤销或取消一跑时，SDK 停得掉自己的命令、网络和子任务，但不会主动通知 App 的 `runTool` 执行器（它只在期限到时才知道）。Work 的 `runTool` 要监听传进去的取消信号自行停下。这是原有缺口，另行处理。
+- **App 自带的工具执行器要自己听取消信号（#178）**：撤销或取消一跑时，SDK 停得掉自己的命令、网络和子任务，但不会主动通知 App 的 `runTool` 执行器（它只在期限到时才知道）。Work 的 `runTool` 要监听传进去的取消信号自行停下。这是原有缺口，另行处理。
+- **Host 行为变化后 Work 要改的断言（本 PR）**：
+  - 断言 `closeDispatch` 过期报 `CREDENTIAL_USE_TOKEN_EXPIRED` 的地方：现在过期也能收口。
+  - 依赖「只能跑裸名」「rm / chmod 一律拒」「PATH 去掉根内绝对项」的断言。
+  - 对前台命令输出做精确全文比对的：要容忍中间那行省略说明。
+  - 直接读 `<storageRoot>/intake/staged|published` 的：改成 `intake/<pid>-<随机>/…`。
 - **权限口的几处边界（#173）。**
   - `scope` 与 `principal` 是 App 给的不透明值，SDK 原样带回；子代理 / 分叉用 `deriveIdentity`，不给就沿用父级身份。
-  - 路径目标的 `rootId` 是这一跑授权根的 id；没有根时**没有这个字段**（本 PR 起不再给空串），Work 不要按空串建键（稳定 rootId 另一刀做）。
+  - 路径目标的 `rootId` 是这一跑授权根的 id；没有根时**没有这个字段**（#178 起不再给空串），Work 不要按空串建键（稳定 rootId 另一刀做）。
   - 数据源改写没有对应的目标种类：`check` 不会被问到，「记住」它退化为只批这一次，并记一条 `permission-record-failed`。
-  - `onRevoked` 由本 PR 接上，见 B 节「权限口撤销」。
+  - `onRevoked` 由 #178 接上，见 B 节「权限口撤销」。
 - **`kernel.versionedKey` 刻意保留（#167）**：函数契约与目标仍带版本，还在用它拼 `id@version`；插件、场景包、Skill、角色、工具已不再用。
 - **App 的登记器自己区分同名插件工具（#167）**：`DomainRegistrar.admit` 收到的 `BoundPlugin.manifest.id` 是任意非空字符串，App 若拿它当文件名或存储键，要自己编码或拒掉 `/`、`\`、`..`、NUL 与绝对路径。
 

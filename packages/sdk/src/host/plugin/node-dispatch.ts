@@ -16,11 +16,14 @@ import {
   type PrologueHost,
 } from "../core/index.js";
 
+/**
+ * 落盘的栅栏记录。**不落单调钟**（`HP-20`）：单调钟只在这一个进程里有意义，重启之后
+ * 是另一条时间线；许可上的 `expiresAtMs` 只给开闸前的调用方看，收口不再按它拒。
+ */
 interface DispatchRow {
   state: "not-dispatched" | "dispatched" | "unknown";
   permitId: string;
   policyReceipt: string;
-  expiresAtMs: number;
   receiptId: string | undefined;
   ok: boolean | undefined;
 }
@@ -31,7 +34,6 @@ const isDispatchRow = (value: unknown): value is DispatchRow =>
   (value.state === "not-dispatched" || value.state === "dispatched" || value.state === "unknown") &&
   typeof value.permitId === "string" &&
   typeof value.policyReceipt === "string" &&
-  typeof value.expiresAtMs === "number" &&
   (value.receiptId === undefined || typeof value.receiptId === "string") &&
   (value.ok === undefined || typeof value.ok === "boolean");
 
@@ -97,7 +99,6 @@ export class NodeDispatchFence {
         state: "unknown",
         permitId: permit.id,
         policyReceipt: input.policyReceipt,
-        expiresAtMs: permit.expiresAtMs,
         receiptId: undefined,
         ok: undefined,
       });
@@ -126,9 +127,10 @@ export class NodeDispatchFence {
        */
       throw createPrologueError("CREDENTIAL_USE_TOKEN_SPENT", "That dispatch permit is not open.");
     }
-    if (this.clock().monotonicMs > held.expiresAtMs) {
-      throw createPrologueError("CREDENTIAL_USE_TOKEN_EXPIRED", "That dispatch permit expired.");
-    }
+    /*
+     * **收口不看过期。** 工具跑得比许可的 `ttlMs` 久是常事（慢构建、长等待）；原来在这里拒，
+     * 那一笔明明已经做完，却永远卡在 `unknown`，只能去对账（`HP-20`）。
+     */
     const receiptId = `receipt-${this.nextDispatch++}-${randomUUID()}`;
     await this.write(input.permit.fingerprint, found.version, {
       ...held,
@@ -164,19 +166,13 @@ export class NodeDispatchFence {
       return { fingerprint: input.fingerprint, state: held.state, receiptId: held.receiptId, ok: held.ok };
     }
     /*
-     * **只有两种证明收得了口。**
+     * **能收这一口的只有「已知没发生」，而且要给出理由。**
      *
-     * 回执要真的是这一笔的；「已知没发生」要给出理由。别的都无效，
-     * 无效就还是 `unknown`——继续对账，不许自动重做。
+     * `host-receipt` 证明在这里永远对不上：回执只在 `close` 时发，而 `close` 同时把状态写成
+     * `dispatched`——还停在 `unknown` 的这一笔手里没有回执可对。无效就还是 `unknown`，
+     * 继续对账，不许自动重做。
      */
-    if (input.proof.kind === "host-receipt") {
-      if (held.receiptId === undefined || held.receiptId !== input.proof.receiptId) {
-        return { fingerprint: input.fingerprint, state: "unknown", receiptId: held.receiptId, ok: undefined };
-      }
-      await this.write(input.fingerprint, found.version, { ...held, state: "dispatched" });
-      return { fingerprint: input.fingerprint, state: "dispatched", receiptId: held.receiptId, ok: held.ok };
-    }
-    if (input.proof.why.trim().length < 1) {
+    if (input.proof.kind === "host-receipt" || input.proof.why.trim().length < 1) {
       return { fingerprint: input.fingerprint, state: "unknown", receiptId: held.receiptId, ok: undefined };
     }
     await this.write(input.fingerprint, found.version, { ...held, state: "not-dispatched", ok: false });
