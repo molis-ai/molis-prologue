@@ -615,6 +615,16 @@ fn the_host_store_is_unreachable_through_a_root_that_contains_it() {
     )
     .expect("a sibling of the store reads");
     assert_eq!(sibling["text"], "sibling\n");
+    // 存储目录还没建出来（这里删掉它来模拟）时，往它里面写照样拒：按完整路径判，不靠它先存在。
+    std::fs::remove_dir_all(data.join("store")).unwrap();
+    let early = invoke(
+        &window,
+        "workspace_apply_patch",
+        json!({ "rootRef": root_ref, "path": "store/x/new.txt", "baseExists": false, "baseText": "", "nextText": "x" }),
+    )
+    .expect_err("writing into a store that is not there yet");
+    assert_eq!(early["code"], "ROOT_PATH_PROTECTED");
+    assert!(!data.join("store").exists());
     cleanup_app_data(&app);
 }
 

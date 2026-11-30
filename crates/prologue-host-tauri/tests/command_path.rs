@@ -278,11 +278,16 @@ fn removing_an_ancestor_of_the_host_store_is_refused() {
                 .map_err(|error| error.code().to_owned())
         })
     };
-    for argv in [
+    // 大小写不敏感的盘（macOS 默认）上 `.Prologue` 就是 `.prologue`；敏感的盘上它是另一条路径，不在这里试。
+    let case_insensitive = dirs.root.join(".PROLOGUE").exists();
+    let mut refused = vec![
         vec!["-r", "-f", ".prologue"],
         vec!["-r", "-f", ".prologue/store"],
-        vec!["-r", "-f", ".Prologue"],
-    ] {
+    ];
+    if case_insensitive {
+        refused.push(vec!["-r", "-f", ".Prologue"]);
+    }
+    for argv in refused {
         assert_eq!(
             rm(&argv).err().as_deref(),
             Some("COMMAND_DENIED"),
@@ -299,7 +304,7 @@ fn removing_an_ancestor_of_the_host_store_is_refused() {
         Some(0)
     );
     // 大小写不敏感的盘上，`.Prologue/Store` 就是存储。
-    let variant = if dirs.root.join(".PROLOGUE").exists() {
+    let variant = if case_insensitive {
         ".Prologue/Store/probe.txt"
     } else {
         ".prologue/store/probe.txt"

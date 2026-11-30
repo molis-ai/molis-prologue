@@ -1,5 +1,6 @@
 import { createIgnoreRules } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
+import { NodeWorkspace } from "../src/host/plugin/node-workspace.js";
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -243,6 +244,21 @@ describe("真实 Host 上的授权根", () => {
     } finally {
       await host.closeStorage();
     }
+  });
+
+  it("单一写主人：Host 的存储目录还没建出来时，往它里面写也拒（按完整路径判）", () => {
+    const workspace = new NodeWorkspace([join(a, ".prologue", "store", "node")]);
+    const grant = workspace.authorize(a);
+    expect(existsSync(join(a, ".prologue"))).toBe(false);
+    let refused: PrologueError | undefined;
+    try {
+      workspace.resolveForWrite(grant.ref.id, ".prologue/store/node/new.txt");
+    } catch (error) {
+      refused = error as PrologueError;
+    }
+    expect(refused?.code).toBe("ROOT_PATH_PROTECTED");
+    // 旁边的照常。
+    expect(workspace.resolveForWrite(grant.ref.id, ".prologue/instructions.md")).toBe(join(realpathSync(a), ".prologue", "instructions.md"));
   });
 
   it("C-03：点名一条链到真凭据的路径（`dist/cfg -> ../.env`）也读不到、写不进——Host 按真实路径再判", async () => {

@@ -421,7 +421,8 @@ export class NodeWorkspace {
     }
     const anchor = realpathSync(probe);
     assertInsideAndUnprotected(root, anchor, "write");
-    this.assertNotHostDir(anchor);
+    // 按完整路径判（还没建出来的那几段原样接上）：Host 的存储目录还没建出来时，往它里面写也拒。
+    this.assertNotHostDir(joined);
     return joined;
   }
 
@@ -788,20 +789,24 @@ export function watchRoot(input: {
  */
 const DEFAULT_COALESCE_MS = 60;
 
+/** 默认文件系统不区分大小写的平台。 */
+const CASE_INSENSITIVE = process.platform === "darwin" || process.platform === "win32";
+
 /**
  * 比较用的路径键：最近一个存在的上级取 `realpath.native`（磁盘上真正的大小写、符号链接解开），没建出来的
- * 那几段原样接上；整串按小写比——和 `.git`、硬敏感名单一样不认大小写，大小写不敏感的盘上
- * `.Prologue/Store` 就是 `.prologue/store`。
+ * 那几段原样接上。在大小写不敏感的平台（macOS、Windows）上整串按小写比——那里 `.Prologue/Store` 就是
+ * `.prologue/store`；Linux 上按原样比。
  */
 function comparableKey(path: string): string {
+  const fold = (key: string): string => (CASE_INSENSITIVE ? key.toLowerCase() : key);
   let probe = resolve(path);
   const rest: string[] = [];
   for (;;) {
     try {
-      return join(realpathSync.native(probe), ...rest).toLowerCase();
+      return fold(join(realpathSync.native(probe), ...rest));
     } catch {
       const up = dirname(probe);
-      if (up === probe) return join(probe, ...rest).toLowerCase();
+      if (up === probe) return fold(join(probe, ...rest));
       rest.unshift(basename(probe));
       probe = up;
     }

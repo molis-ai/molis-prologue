@@ -70,9 +70,9 @@ pub(crate) fn guard_host_dir(dir: PathBuf) {
     }
 }
 
-/// 比较用的路径键：最近一个存在的上级取真实路径，没建出来的那几段原样接上；整串按小写比——和 `.git`、
-/// 硬敏感名单一样不认大小写（大小写不敏感的盘上 `.Prologue/Store` 就是 `.prologue/store`）。和 Node 侧
-/// `comparableKey` 同一条规则。
+/// 比较用的路径键：最近一个存在的上级取真实路径，没建出来的那几段原样接上；在大小写不敏感的平台上整串按
+/// 小写比（macOS、Windows 上 `.Prologue/Store` 就是 `.prologue/store`；Linux 上按原样比）。
+/// 和 Node 侧 `comparableKey` 同一条规则。
 fn comparable_key(path: &Path) -> String {
     let mut probe = path.to_path_buf();
     let mut rest: Vec<std::ffi::OsString> = Vec::new();
@@ -82,17 +82,26 @@ fn comparable_key(path: &Path) -> String {
             for part in rest.iter().rev() {
                 joined.push(part);
             }
-            return joined.to_string_lossy().to_lowercase();
+            return fold_case(joined.to_string_lossy().into_owned());
         }
         let (Some(parent), Some(name)) = (probe.parent(), probe.file_name()) else {
             let mut joined = probe.clone();
             for part in rest.iter().rev() {
                 joined.push(part);
             }
-            return joined.to_string_lossy().to_lowercase();
+            return fold_case(joined.to_string_lossy().into_owned());
         };
         rest.push(name.to_os_string());
         probe = parent.to_path_buf();
+    }
+}
+
+/// 默认文件系统不区分大小写的平台（macOS、Windows）上按小写比；Linux 上按原样比。和 Node 侧同一条。
+fn fold_case(key: String) -> String {
+    if cfg!(any(target_os = "macos", target_os = "windows")) {
+        key.to_lowercase()
+    } else {
+        key
     }
 }
 
@@ -675,6 +684,8 @@ pub(crate) fn resolve_inside_for_write(root: &Path, path: &str) -> Result<PathBu
         ));
     }
     assert_canonical_unprotected(&root, &anchor, Access::Write)?;
+    // 按完整路径判（还没建出来的那几段原样接上）：Host 的存储目录还没建出来时，往它里面写也拒。
+    assert_not_host_dir(&joined)?;
     Ok(joined)
 }
 
