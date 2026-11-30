@@ -877,10 +877,9 @@ export type {
   MemoryCallerContext,
   MemoryAuthority,
   MemoryAuthorizationRequest,
-  MemoryRecallAuthorizationRequest,
-  MemoryRecallGrant,
-  MemoryManagementAuthorizationRequest,
-  MemoryManagementGrant,
+  MemoryAuthorizationDecision,
+  MemoryAuthorizationScope,
+  MemoryRequestOrigin,
   MemoryAccessTarget,
   MemorySessionState,
   MemoryPreset,
@@ -1313,9 +1312,9 @@ export type { TypeSafeInput, TypeSafeSurface } from "./model/api/index.js";
 
 export type { AgentRunGrants } from "./agent/api/index.js";
 
-export type { MemoryAdoptionAuthorizationRequest } from "./memory/api/index.js";
+export { createLocalMemoryAuthority, LOCAL_MEMORY_CONSUMER, DEFAULT_MEMORY_TAXONOMY } from "./memory/api/index.js";
 export { DEFAULT_MEMORY_FORMATION_LIMITS, type MemoryExtractor, type MemoryFormationSlot, type MemoryFormationLimits, type MemoryFormationInput, type MemoryFormationItem, type MemoryFormationResult, type MemoryExtractionDraft, type MemoryExtractionUsage } from "./memory/api/index.js";
 
 export type { MemoryPurgePreviewInput, MemoryScopedPurgePreviewInput, MemoryPurgePreviewItem, MemoryPurgePreviewPage } from "./memory/api/index.js";
 
-export type { MemorySessionPurgeSelection, MemorySessionPurgePreviewInput, MemoryPurgeInspection, MemoryPurgeInspectionAuthorizationRequest } from "./memory/api/index.js";
+export type { MemorySessionPurgeSelection, MemorySessionPurgePreviewInput } from "./memory/api/index.js";

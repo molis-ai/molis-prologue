@@ -18,7 +18,7 @@ afterEach(async () => {
   for (const runtime of runtimes.splice(0)) await runtime.shutdown();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
-async function ready(options: { root?: string; authorize?: (requests: readonly MemoryAuthorizationRequest[]) => Promise<void> } = {}) {
+async function ready(options: { root?: string; authorize?: (request: MemoryAuthorizationRequest) => Promise<void> } = {}) {
   const root = options.root ?? mkdtempSync(join(tmpdir(), "prologue-memory-session-purge-"));
   if (!roots.includes(root)) roots.push(root);
   const host = createNodeHost({ storageRoot: root });
@@ -29,7 +29,7 @@ async function ready(options: { root?: string; authorize?: (requests: readonly M
   } };
   const runtime = await createRuntime({ app: APP, host, config: { memory }, memoryAuthority: {
     ...fixture.memoryAuthority,
-    authorize: async requests => { await options.authorize?.(requests); return fixture.memoryAuthority.authorize(requests); },
+    authorize: async request => { await options.authorize?.(request); return fixture.memoryAuthority.authorize(request); },
   } });
   runtimes.push(runtime);
   return { runtime, host, root };
@@ -131,8 +131,8 @@ describe("Session permanent end at the Memory boundary", () => {
 
   it.each(["read", "write", "approve"] as const)("invalidates %s even when the last Session read observed active before purge", async action => {
     let arm = false, afterAuthorization = false;
-    const { runtime, host } = await ready({ authorize: async requests => {
-      if (arm && requests.some(request => request.action === action)) { arm = false; afterAuthorization = true; }
+    const { runtime, host } = await ready({ authorize: async request => {
+      if (arm && request.action === action) { arm = false; afterAuthorization = true; }
     } });
     const session = await runtime.sessions.create(), bound = manager(runtime, session.ref);
     const entry = await bound.memory.write({ ...input("Waiting formal body"), meta: sessionMeta });

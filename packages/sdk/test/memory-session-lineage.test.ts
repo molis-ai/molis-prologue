@@ -15,8 +15,8 @@ describe("Session memory across one subagent lineage", () => {
   const owner = createMemoryStoreOwner({ newId: () => "remembered", now: async () => 1000 });
   const access = (sessionRef: typeof parent, purpose: "management" | "task", sessionLineage?: readonly string[]) => createMemoryAccess({
     appId: APP, policy, now: async () => 1000, sessionState: async () => "active",
-    authority: { async authorize(requests) {
-      return requests.every((request) => request.appId === APP && (request.action === "read" || request.context.purpose === "management"));
+    authority: { async authorize(request) {
+      return { allowed: request.appId === APP && (request.action === "read" || request.context.purpose === "management") };
     } },
     context: { consumer: purpose === "task" ? "test-agent" : "test-person", currentScene: "coding", purpose, sessionRef },
     ...(sessionLineage === undefined ? {} : { sessionLineage }),

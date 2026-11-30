@@ -1,7 +1,6 @@
-import { createPrologueError, isPrologueError } from "../../kernel/core/index.js";
-import { memoryAccessTarget, type MemoryAccess } from "./access.js";
-import { decodeMemoryRow, type MemoryEntry, type MemoryRowStore } from "./memory-record.js";
-import { registryRecordId } from "../../runtime/core/index.js";
+import { createPrologueError } from "../../kernel/core/index.js";
+import { memoryAccessTarget, type MemoryAccess, type MemoryGrant } from "./access.js";
+import { decodeMemoryRow, isBadMemoryRow, type MemoryEntry, type MemoryRowStore } from "./memory-record.js";
 import type { MemoryRecords } from "./memory-storage.js";
 import type { MemoryRecallFilter, MemoryRecallLimits, MemoryRecallReference, RecallQuery, RecallResult } from "./memory-recall.js";
 import type { ResolvedMemoryReadPolicy } from "./policy.js";
@@ -22,7 +21,10 @@ function matchesFilter(entry: MemoryEntry, filter: MemoryRecallFilter): boolean 
 type ScanCost = Awaited<ReturnType<NonNullable<MemoryRowStore["scan"]>>>["cost"];
 export interface RecallCandidate { readonly entry: MemoryEntry; readonly policy: ResolvedMemoryReadPolicy }
 
-/** Controlled business reader. It never delegates to management or whole-store hydrate. */
+/**
+ * Controlled business reader. It never delegates to management or whole-store hydrate. The recall's one App grant
+ * covers every candidate; each entry still passes the SDK's own policy, lifecycle and Session rules.
+ */
 export class RecallReader {
   cost = emptyRecallCost();
   /** This query only; bounded by the same maxCandidates admission counter. */
@@ -39,7 +41,6 @@ export class RecallReader {
   private scanned = 0;
   private exposed = 0;
   private readonly seen = new Set<string>();
-  private readonly observations = new Map<string, Awaited<ReturnType<MemoryRecords["observation"]>>>();
   private scopeIndex = 0;
   private cursor: string | undefined;
   private memoryEntries: readonly MemoryEntry[] | undefined;
@@ -50,7 +51,8 @@ export class RecallReader {
         : this.scopeIndex >= this.query.scopes.length);
   }
   constructor(private readonly records: MemoryRecords, private readonly access: MemoryAccess,
-    private readonly query: RecallQuery, readonly limits: MemoryRecallLimits, readonly window: RecallWindow) {}
+    private readonly query: RecallQuery, readonly limits: MemoryRecallLimits, readonly window: RecallWindow,
+    private readonly grant: MemoryGrant) {}
 
   private addCost(cost: Pick<ScanCost, "metadataReads" | "bodyReads"> & Partial<ScanCost>): void {
     const add = (a: number | "unknown", b: number | "unknown" | undefined) => a === "unknown" || b === "unknown" ? "unknown" : a + (b ?? 0);
@@ -79,9 +81,6 @@ export class RecallReader {
       || !matchesFilter(entry, this.query.filter ?? {})
       || this.query.exclude?.some((one) => one.ref.id === entry.ref.id && one.version === entry.version));
   }
-  private request(entry: MemoryEntry) {
-    return { action: "read" as const, target: memoryAccessTarget(entry), readMode: this.query.readMode ?? "task" };
-  }
   private admit(entry: MemoryEntry, policy: ResolvedMemoryReadPolicy | undefined): RecallCandidate | undefined {
     if (policy === undefined) return undefined;
     if (!this.seen.has(entry.ref.id)) { this.seen.add(entry.ref.id); this.exposed += 1; }
@@ -90,35 +89,18 @@ export class RecallReader {
     this.obtained.set(entry.ref.id, candidate);
     return candidate;
   }
-  private async candidate(entry: MemoryEntry, repeat = false): Promise<RecallCandidate | undefined> {
-    if (!this.eligible(entry, repeat)) return undefined;
-    try {
-      return this.admit(entry, await this.window.authorize(() => this.access.check(this.request(entry))));
-    } catch (error) { if (isPrologueError(error) && error.code === "MEMORY_SCOPE_DENIED") return undefined; throw error; }
-  }
-  /**
-   * One scanned page, one Authority call: when the Authority answers each request on its own (`authorizeEach`), every
-   * entry still gets its own local, lifecycle and Authority decision and a refused entry is skipped alone; the grant
-   * keeps one synchronous recheck; if that recheck refuses, the page falls back to one decision per entry. Without it, or
-   * for a page with one eligible entry or a repeated identity, each entry is decided on its own exactly as before.
-   */
-  private async admitPage(entries: readonly MemoryEntry[]): Promise<readonly RecallCandidate[]> {
-    const eligible = entries.filter((entry) => this.eligible(entry));
-    const checkEach = this.access.checkEach;
-    let each: Awaited<ReturnType<NonNullable<MemoryAccess["checkEach"]>>> | undefined;
-    if (checkEach !== undefined && eligible.length > 1 && new Set(eligible.map((entry) => entry.ref.id)).size === eligible.length) {
-      try { each = await this.window.authorize(() => checkEach(eligible.map((entry) => this.request(entry)))); }
-      catch (error) { if (!isPrologueError(error) || error.code !== "MEMORY_SCOPE_DENIED") throw error; }
-    }
+  /** One page, one local check under the recall's grant; a refused entry is skipped alone. */
+  private async admitPage(entries: readonly MemoryEntry[], repeat = false): Promise<readonly RecallCandidate[]> {
+    const eligible = [...new Map(entries.filter((entry) => this.eligible(entry, repeat)).map((entry) => [entry.ref.id, entry])).values()];
+    if (eligible.length === 0) return [];
+    const readMode = this.query.readMode ?? "task";
+    const each = await this.window.authorize(() => this.access.checkEach(
+      eligible.map((entry) => ({ action: "read" as const, target: memoryAccessTarget(entry), readMode })), this.grant));
     const out: RecallCandidate[] = [];
-    if (each !== undefined) {
-      for (const [at, entry] of eligible.entries()) {
-        const candidate = each[at] === undefined ? undefined : this.admit(entry, each[at]!.policy);
-        if (candidate !== undefined) out.push(candidate);
-      }
-      return out;
+    for (const [at, entry] of eligible.entries()) {
+      const candidate = each[at] === undefined ? undefined : this.admit(entry, each[at]!.policy);
+      if (candidate !== undefined) out.push(candidate);
     }
-    for (const entry of entries) { const candidate = await this.candidate(entry); if (candidate !== undefined) out.push(candidate); }
     return out;
   }
   async collect(): Promise<readonly RecallCandidate[]> {
@@ -141,7 +123,7 @@ export class RecallReader {
         if (entry === undefined) break;
         this.scanned++; this.cost = { ...this.cost, recordsScanned: this.scanned };
         if (!this.query.scopes.some((one) => one.scope === entry.scope && one.owner === entry.owner)) continue;
-        const candidate = await this.candidate(entry); if (candidate !== undefined) out.push(candidate);
+        out.push(...await this.admitPage([entry]));
         continue;
       }
       const identity = this.query.scopes[this.scopeIndex]!;
@@ -157,14 +139,11 @@ export class RecallReader {
       this.scanned += page.scanned; this.cost = { ...this.cost, recordsScanned: this.scanned };
       this.cursor = page.cursor;
       if (page.exhausted) { this.scopeIndex++; this.cursor = undefined; }
-      const observed = page.observation === undefined ? undefined
-        : { source: page.observation, held: new Map<string, NonNullable<ReturnType<typeof this.records.held.get>>>(), cost: page.observation.cost };
       const restored: MemoryEntry[] = [];
       for (const row of page.rows) {
-        const decoded = await this.window.run(() => decodeMemoryRow(row, identity));
-        const entry = this.records.restore(decoded, row.at);
-        if (observed !== undefined) { observed.held.set(entry.ref.id, this.records.held.get(entry.ref.id)!); this.observations.set(entry.ref.id, observed); }
-        restored.push(entry);
+        // One unreadable row is skipped; it never fails the rest of the recall.
+        try { restored.push(this.records.restore(decodeMemoryRow(row, identity), row.at)); }
+        catch (error) { if (!isBadMemoryRow(error)) throw error; }
       }
       out.push(...await this.admitPage(restored));
     }
@@ -183,74 +162,47 @@ export class RecallReader {
     if (this.scanned >= this.limits.maxScanned) { this.stopped = "scan-limit"; return undefined; }
     if (this.exposed >= this.limits.maxCandidates && !this.seen.has(reference.ref.id)) { this.stopped = "candidate-limit"; return undefined; }
     this.scanned++; this.cost = { ...this.cost, recordsScanned: this.scanned };
+    const entry = await this.readOne(reference);
+    if (entry === undefined) return undefined;
+    return (await this.admitPage([entry], true))[0];
+  }
+  private async readOne(reference: MemoryRecallReference): Promise<MemoryEntry | undefined> {
     const known = this.records.held.get(reference.ref.id)?.entry;
     if (known !== undefined && (known.scope !== reference.scope || known.owner !== reference.owner)) return undefined;
     const store = this.records.input.store;
     if (store !== undefined && store.read === undefined) throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", "Measured memory reads are not installed.");
     const read = store === undefined ? await this.window.run(() => this.records.readScoped(reference.ref, reference))
       : await this.measured(() => this.records.readScoped(reference.ref, reference, { signal: this.window.signal }));
-    if (read.held === undefined) return undefined;
-    return this.candidate(read.held.entry, true);
+    return read.held?.entry;
   }
   async expose(candidates: readonly RecallCandidate[]): Promise<readonly MemoryEntry[]> {
-    return this.observe(() => this.exposeControlled(candidates));
-  }
-  private async exposeControlled(candidates: readonly RecallCandidate[]): Promise<readonly MemoryEntry[]> {
-    const current = await this.canonical(candidates.map((one) => one.entry));
-    await this.window.authorize(() => this.access.authorizeRecall({ scopes: this.query.scopes, filter: this.query.filter ?? {}, readMode: this.query.readMode ?? "task" }));
-    await this.window.authorize(() => this.access.checkMany(current.map((entry) => ({ action: "read", target: memoryAccessTarget(entry), readMode: this.query.readMode ?? "task" }))));
-    this.records.assertCurrent(current.map((entry) => ({ id: entry.ref.id, version: entry.version })));
-    return Object.freeze(current);
+    return this.observe(async () => this.canonical(candidates.map((one) => one.entry)));
   }
   private async collectReferences(references: readonly MemoryRecallReference[]): Promise<readonly RecallCandidate[]> {
-    const store = this.records.input.store, out: RecallCandidate[] = [];
-    if (references.length > 0 && store !== undefined && store.read === undefined) throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", "Measured memory reads are not installed.");
+    const out: RecallCandidate[] = [];
     for (const reference of references) {
       this.window.assertOpen();
       if (this.scanned >= this.limits.maxScanned) { this.stopped = "scan-limit"; break; }
       if (this.exposed >= this.limits.maxCandidates) { this.stopped = "candidate-limit"; break; }
       this.scanned += 1; this.cost = { ...this.cost, recordsScanned: this.scanned };
-      const known = this.records.held.get(reference.ref.id)?.entry;
-      if (known !== undefined && (known.scope !== reference.scope || known.owner !== reference.owner)) continue;
-      const read = store === undefined ? await this.window.run(() => this.records.readScoped(reference.ref, reference))
-        : await this.measured(() => this.records.readScoped(reference.ref, reference, { signal: this.window.signal }));
-      if (read.held === undefined) continue;
-      const candidate = await this.candidate(read.held.entry);
+      const entry = await this.readOne(reference);
+      if (entry === undefined) continue;
+      const [candidate] = await this.admitPage([entry]);
       if (candidate === undefined) continue;
       if (reference.version !== undefined && candidate.entry.version !== reference.version) throw createPrologueError("STORAGE_CONFLICT", "That referenced memory has changed.");
       out.push(candidate);
     }
     return Object.freeze(out);
   }
-  async canonical(entries: readonly MemoryEntry[]): Promise<readonly MemoryEntry[]> {
-    const current: MemoryEntry[] = [];
-    if (this.records.input.store === undefined) {
-      this.window.assertOpen();
-      this.records.assertCurrent(entries.map((entry) => ({ id: entry.ref.id, version: entry.version })));
-      return Object.freeze(entries.map((entry) => this.records.held.get(entry.ref.id)!.entry));
-    }
-    const refreshed = new Map<string, MemoryEntry | undefined>();
-    const groups = new Map<Awaited<ReturnType<MemoryRecords["observation"]>>, MemoryEntry[]>();
-    for (const entry of entries) {
-      const batch = this.observations.get(entry.ref.id);
-      if (batch !== undefined) { const group = groups.get(batch) ?? []; group.push(entry); groups.set(batch, group); }
-    }
-    for (const [batch, selected] of groups) {
-      const identity = selected[0]!;
-      const ids = selected.map(entry => registryRecordId(this.records.scopeOf(entry.scope, entry.owner), entry.ref.id, this.records.ROW_VERSION));
-      const known = new Map(this.records.held);
-      // Fixed selected identities do real work in this window but discover no new candidates.
-      const source = await this.measured(() => batch.source.refresh(ids));
-      const result = await this.window.run(() => this.records.observation(source, identity, batch, known));
-      for (const entry of selected) { refreshed.set(entry.ref.id, result.held.get(entry.ref.id)?.entry); this.observations.set(entry.ref.id, result); }
-    }
-    for (const previous of entries) {
-      const entry = refreshed.has(previous.ref.id) ? refreshed.get(previous.ref.id)
-        : (await this.measured(() => this.records.readScoped(previous.ref, previous, { signal: this.window.signal }))).held?.entry;
-      if (entry === undefined) throw createPrologueError("STORAGE_CONFLICT", "That recalled memory was removed before use.");
-      if (entry.version !== previous.version || !matchesFilter(entry, this.query.filter ?? {})) throw createPrologueError("STORAGE_CONFLICT", "That recalled memory changed before use.");
-      current.push(entry);
-    }
-    return Object.freeze(current);
+  /** The issued entries as this owner holds them now, under the still-current grant; no second storage read. */
+  canonical(entries: readonly MemoryEntry[]): readonly MemoryEntry[] {
+    this.window.assertOpen();
+    this.grant.assertCurrent();
+    return Object.freeze(entries.map((previous) => {
+      const entry = this.records.held.get(previous.ref.id)?.entry;
+      if (entry === undefined || entry.tombstoned) throw createPrologueError("STORAGE_CONFLICT", "That recalled memory was removed before use.");
+      if (entry.version !== previous.version) throw createPrologueError("STORAGE_CONFLICT", "That recalled memory changed before use.");
+      return entry;
+    }));
   }
 }

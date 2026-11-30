@@ -27,15 +27,11 @@ async function ready(options: { root?: string; modes?: readonly ("append" | "rej
   const requests: MemoryAuthorizationRequest[] = [];
   const runtime = await createRuntime({ app: APP, host, config: { memory: policy }, memoryAuthority: {
     defaultContext: fixture.memoryAuthority.defaultContext!,
-    async authorize(batch) {
-      requests.push(...batch);
-      for (const request of batch) {
-        if (request.appId !== APP.appId || request.target.scope !== OWNER.scope || request.target.owner !== OWNER.owner
-          || request.context.consumer !== "test-person" || request.context.purpose !== "management"
-          || ![undefined, "", "plugin"].includes(request.target.namespace)) return false;
-        if (options.authorize !== undefined && !await options.authorize(request)) return false;
-      }
-      return true;
+    async authorize(request) {
+      requests.push(request);
+      if (request.appId !== APP.appId || !request.scopes.every((one) => one.scope === OWNER.scope && one.owner === OWNER.owner)
+        || request.context.consumer !== "test-person" || request.context.purpose !== "management") return { allowed: false };
+      return { allowed: options.authorize === undefined || await options.authorize(request) };
     },
   } });
   runtimes.push(runtime);
@@ -206,6 +202,7 @@ describe("business-key conditional writes", () => {
     await expect(first.runtime.memory.write({ ...create(), text: "different command" })).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
   });
 
+  // A whole-scope load skips or tolerates the row; a keyed write that must use it still refuses it, with zero writes.
   it.each(["future-shape", "forged-key"] as const)("rejects %s without rewriting the stored row", async (variant) => {
     const first = await ready(), one = await first.runtime.memory.write(create());
     const record = (await first.runtime.store.list({ kind: "memories" })).records[0]!;
@@ -218,7 +215,7 @@ describe("business-key conditional writes", () => {
     const commit = reopened.host.storage.commit.bind(reopened.host.storage); let writes = 0;
     reopened.host.storage.commit = async (request) => { writes += 1; return commit(request); };
     const code = variant === "future-shape" ? "REGISTRY_SHAPE_AHEAD" : "MEMORY_NOT_ACCEPTED";
-    await expect(reopened.runtime.memory.hydrate([OWNER])).rejects.toMatchObject({ code });
+    await reopened.runtime.memory.hydrate([OWNER]);
     await expect(reopened.runtime.memory.write(create())).rejects.toMatchObject({ code });
     await expect(reopened.runtime.memory.write(replace(one))).rejects.toMatchObject({ code });
     expect(writes).toBe(0);
@@ -241,12 +238,14 @@ describe("business-key conditional writes", () => {
   });
 
   it("cancels in the final commit guard and keeps paused state across replacement", async () => {
-    const abort = new AbortController(); let guards = 0;
+    const abort = new AbortController(); let armed = false;
+    // Cancelled after the replacement's one App decision: only the final commit guard can still stop it.
     const { runtime, host } = await ready({ authorize: async (request) => {
-      if (request.action === "write" && request.target.version === 2 && ++guards === 2) abort.abort();
+      if (armed && request.action === "write") { armed = false; abort.abort(); }
       return true;
     } });
     const one = await runtime.memory.write(create());
+    armed = true;
     const commit = host.storage.commit.bind(host.storage); let writes = 0;
     host.storage.commit = async (request) => { writes += 1; return commit(request); };
     await expect(runtime.memory.write({ ...replace(one), signal: abort.signal })).rejects.toMatchObject({ code: "CANCELLED" });

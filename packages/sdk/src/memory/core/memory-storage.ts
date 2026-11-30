@@ -2,7 +2,7 @@ import { createPrologueError,isPrologueError,stableStringify,type ExactRef } fro
 import {
 MEMORY_ROW_SHAPE, MEMORY_REGISTRY_VERSION, memoryRegistryScope,
 checkMemoryCancellation,
-decodeMemoryRow,encodeMemoryOwner,
+decodeMemoryRow,encodeMemoryOwner,isBadMemoryRow,
 freezeMemoryValue,restoreMemoryEntry,serializeMemoryEntry,
 type MemoryDeletedIdentity,
 type MemoryBusinessKey,type MemoryEntry,type MemoryInput,
@@ -40,6 +40,11 @@ export async function appendCreationId(scope: MemoryScope, owner: string, key: s
 export class MemoryRecords {
   constructor(readonly input: MemoryStoreInput) {}
   readonly held = new Map<string, Held>();
+  /**
+   * Ids whose current stored row this writer cannot read. Range reads never serve their old cached body;
+   * a named read re-reads the row and reports the error. A later readable row clears the mark.
+   */
+  readonly unreadable = new Set<string>();
   /** Empty opaque tokens do not retain Host bytes or any additional canonical object. */
   private readonly authentication = new WeakMap<Held, object>();
   readonly creations = new Map<string, string | undefined>();
@@ -105,18 +110,9 @@ export class MemoryRecords {
     this.assertRestorable(row, at);
     const entry = restoreMemoryEntry(row);
     const current = this.held.get(row.id);
-    // A concurrent strict read still authenticates and decodes in full. If it
-    // confirms every owned field, keep the existing canonical owner rather than
+    // The same storage version is the same row: keep the existing canonical owner rather than
     // invalidating another read merely by allocating an equivalent Held.
-    if (current !== undefined && current.at === at
-      && stableStringify(current.entry) === stableStringify(entry)
-      && stableStringify(current.deletedIdentity) === stableStringify(row.deletedIdentity)
-      && stableStringify(current.lastOperation) === stableStringify(row.lastOperation)
-      && stableStringify(current.revisions) === stableStringify(row.revisions)
-      && current.prunedThroughVersion === row.prunedThroughVersion
-      && current.note === row.note
-      && this.creations.has(row.id) === (row.creationInput !== undefined)
-      && this.creations.get(row.id) === row.creationInput) return current.entry;
+    if (current !== undefined && current.at === at) { this.unreadable.delete(row.id); return current.entry; }
     if (expected !== undefined && current !== expected.held)
       throw createPrologueError("STORAGE_CONFLICT", "That memory changed while its persisted value was being read.");
     this.held.set(row.id, {
@@ -129,6 +125,7 @@ export class MemoryRecords {
     });
     if (row.creationInput !== undefined) this.creations.set(row.id, row.creationInput);
     else this.creations.delete(row.id);
+    this.unreadable.delete(row.id);
     return entry;
   };
 
@@ -138,7 +135,7 @@ export class MemoryRecords {
     }
     const persisted = await this.input.store?.get(this.scopeOf(request.scope, request.owner), id, this.ROW_VERSION);
     const entry = this.input.store === undefined ? this.held.get(id)?.entry : persisted === undefined ? undefined
-      : this.restore(await decodeMemoryRow(persisted, { ...request, id }), persisted.at);
+      : this.restore(decodeMemoryRow(persisted, { ...request, id }), persisted.at);
     if (entry === undefined) return undefined;
     if (entry.tombstoned || this.creations.get(id) !== creationInput) {
       throw createPrologueError("MEMORY_NOT_ACCEPTED", "This memory creation key belongs to different input or a removed record.");
@@ -168,7 +165,10 @@ export class MemoryRecords {
       if (known !== undefined) { this.held.delete(id); this.creations.set(id, undefined); }
       return { held: undefined, cost: read.cost };
     }
-    this.restore(await decodeMemoryRow(read.row, { scope, owner, id }), read.row.at);
+    let value: StoredMemory;
+    try { value = decodeMemoryRow(read.row, { scope, owner, id }); }
+    catch (error) { if (isBadMemoryRow(error)) this.unreadable.add(id); throw error; }
+    this.restore(value, read.row.at);
     return { held: this.held.get(id), cost: read.cost };
   };
 
@@ -190,10 +190,12 @@ export class MemoryRecords {
        * 一册的第一条规矩就是「同一主人下互不串」。
        */
       const before = new Map(this.held);
-      const rows: { value: StoredMemory; at: number }[] = [];
+      const rows: { value: StoredMemory; at: number }[] = [], unreadable = new Set<string>();
       for (const one of scopes) {
         for (const row of await this.input.store.list(this.scopeOf(one.scope, one.owner))) {
-          rows.push({ value: await decodeMemoryRow(row, one), at: row.at });
+          // One unreadable row is skipped (never served from an older cached body); it never fails the rest of the scope.
+          try { rows.push({ value: decodeMemoryRow(row, one), at: row.at }); }
+          catch (error) { if (!isBadMemoryRow(error)) throw error; unreadable.add(row.id); }
         }
       }
       // Validate the whole snapshot before installing it; a late list cannot
@@ -202,18 +204,19 @@ export class MemoryRecords {
       const returned = new Set(rows.map((row) => row.value.id));
       for (const one of scopes) for (const [id, previous] of before) {
         if (previous.entry.scope === one.scope && previous.entry.owner === one.owner
-          && !returned.has(id) && this.held.get(id) === previous) {
+          && !returned.has(id) && !unreadable.has(id) && this.held.get(id) === previous) {
           this.held.delete(id); this.creations.set(id, undefined);
         }
       }
       for (const row of rows) this.restore(row.value, row.at);
+      for (const id of unreadable) this.unreadable.add(id);
     }
   /** Consume current fixed rows through the same decoder/cache owner; no discovery happens here. */
   observation = async (source: RegistryObservation<unknown>, identity: { readonly scope: MemoryScope; readonly owner: string },
-    previous?: { source: RegistryObservation<unknown>; held: ReadonlyMap<string, Held> }, known = new Map(this.held),
+    known = new Map(this.held),
     submitted: ReadonlyMap<Held, object> = new Map()) => {
-    const decoded = new Map<string, Held>();
-    const previousRows = new Set(previous?.source.rows), observedIds = new Set(source.ids);
+    const decoded = new Map<string, Held>(), unreadable = new Set<string>();
+    const observedIds = new Set(source.ids);
     const items = source.authenticated ?? source.rows.map(row => ({ id: row.id, at: row.at, row, proof: undefined }));
     const authenticatedCurrent = (item: typeof items[number]): Held | undefined => {
       const current = this.held.get(item.id);
@@ -223,7 +226,7 @@ export class MemoryRecords {
     };
     for (const item of items) {
       const { row } = item;
-      const prior = authenticatedCurrent(item) ?? (row !== undefined && previousRows.has(row) ? previous!.held.get(row.id) : undefined);
+      const prior = authenticatedCurrent(item);
       if (row === undefined && prior === undefined)
         throw createPrologueError("STORAGE_CONFLICT", "That memory's authenticated canonical value changed during the read.");
       if (prior !== undefined && this.held.get(item.id) === prior) {
@@ -232,7 +235,10 @@ export class MemoryRecords {
         if (row === undefined) throw createPrologueError("HOST_RESPONSE_INVALID", "That memory read has neither a canonical proof nor a body.");
         if (row.id !== item.id) throw createPrologueError("HOST_RESPONSE_INVALID", "That memory row identity did not match its observed item.");
         const before = known.get(row.id);
-        const value = await decodeMemoryRow(row, { ...identity, id: row.id });
+        let value: StoredMemory;
+        // One unreadable row is skipped (never served from an older cached body); it never fails the rest of the list.
+        try { value = decodeMemoryRow(row, { ...identity, id: row.id }); }
+        catch (error) { if (!isBadMemoryRow(error)) throw error; unreadable.add(row.id); this.unreadable.add(row.id); continue; }
         const concurrent = authenticatedCurrent(item);
         if (concurrent !== undefined) {
           this.assertRestorable({ id: item.id, version: concurrent.entry.version }, item.at); decoded.set(item.id, concurrent);
@@ -251,12 +257,12 @@ export class MemoryRecords {
     for (const [id, held] of known) {
       if (held.entry.scope !== identity.scope || held.entry.owner !== identity.owner) continue;
       const address = registryRecordId(this.scopeOf(identity.scope, identity.owner), id, this.ROW_VERSION);
-      if (observedIds.has(address) && !decoded.has(id)) {
+      if (observedIds.has(address) && !decoded.has(id) && !unreadable.has(id)) {
         if (this.held.get(id) !== held) throw createPrologueError("STORAGE_CONFLICT", "That memory changed while its persisted value was being read.");
         this.held.delete(id); this.creations.set(id, undefined);
       }
     }
-    return { held: decoded, cost: source.cost, source };
+    return { held: decoded, unreadable, cost: source.cost, source };
   };
 
   async captureList(identity: { readonly scope: MemoryScope; readonly owner: string }) {
@@ -272,31 +278,17 @@ export class MemoryRecords {
     }
     const pages = await reader.list(reuse);
     const batches = [];
-    for (const page of pages) batches.push(await this.observation(page, identity, undefined, before, submitted));
-    const returned = new Set(batches.flatMap(batch => [...batch.held.keys()]));
+    for (const page of pages) batches.push(await this.observation(page, identity, before, submitted));
+    const returned = new Set(batches.flatMap(batch => [...batch.held.keys(), ...batch.unreadable]));
     for (const [id, held] of before) if (held.entry.scope === identity.scope && held.entry.owner === identity.owner
       && !returned.has(id) && this.held.get(id) === held) { this.held.delete(id); this.creations.set(id, undefined); }
     return batches;
   }
 
-  async refreshObservation(batch: Awaited<ReturnType<MemoryRecords["observation"]>>, entries: readonly MemoryEntry[],
-    identity: { readonly scope: MemoryScope; readonly owner: string }) {
-    const known = new Map(this.held), submitted = new Map<Held, object>();
-    // Registry refresh sends its previous observation's tokens, not the latest
-    // token installed by another query. Bind exactly those to their old owners.
-    for (const item of batch.source.authenticated ?? []) {
-      const held = batch.held.get(item.id);
-      if (held !== undefined && item.proof !== undefined) submitted.set(held, item.proof);
-    }
-    const ids = entries.map(entry => registryRecordId(this.scopeOf(entry.scope, entry.owner), entry.ref.id, this.ROW_VERSION));
-    const source = await batch.source.refresh(ids);
-    return this.observation(source, identity, batch, known, submitted);
-  }
-
   entriesFor = (scope: MemoryScope, owner: string): MemoryEntry[] =>
     [...this.held.values()]
       .map((entry) => entry.entry)
-      .filter((entry) => entry.scope === scope && entry.owner === owner && !entry.tombstoned);
+      .filter((entry) => entry.scope === scope && entry.owner === owner && !entry.tombstoned && !this.unreadable.has(entry.ref.id));
 
   /** A key supplies its scope before hydration; the canonical row remains authoritative. */
   readIdentity = async (id: string, identity: { readonly scope: MemoryScope; readonly owner: string; readonly namespace?: string | undefined; readonly key: MemoryBusinessKey }): Promise<Held | undefined> => {
@@ -315,7 +307,7 @@ export class MemoryRecords {
     if (this.input.store === undefined) return undefined;
     const row = await this.input.store.get(this.scopeOf(identity.scope, identity.owner), id, this.ROW_VERSION);
     if (row === undefined) return undefined;
-    const decoded = await decodeMemoryRow(row, { ...identity, id });
+    const decoded = decodeMemoryRow(row, { ...identity, id });
     check(decoded);
     this.restore(decoded, row.at);
     return this.held.get(id);

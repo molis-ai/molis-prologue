@@ -155,7 +155,7 @@ describe("记忆条件修改与最后操作恢复", () => {
     await expect(runtime.memory.update(entry.ref, { text: "no condition" }, undefined as never)).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
   });
 
-  it("较新 shape 的 hydrate、修改、幂等创建与 purge 均拒绝，原行未被降版", async () => {
+  it("较新 shape 的行在整范围读取中单独跳过；修改、幂等创建与 purge 均拒绝，原行未被降版", async () => {
     const first = await ready();
     const request = { ...OWNER, idempotencyKey: "future", text: "future data", origin: "conversation" };
     const entry = await first.runtime.memory.write(request);
@@ -163,8 +163,8 @@ describe("记忆条件修改与最后操作恢复", () => {
     await first.runtime.store.commit({ kind: "memories", id: record!.id, expectedVersion: record!.version,
       metadata: { ...record!.metadata, shape: 99 }, secureBody: new TextEncoder().encode(JSON.stringify(value)) });
     const fresh = await ready(first.root);
-    await expect(fresh.runtime.memory.hydrate([OWNER])).rejects.toMatchObject({ code: "REGISTRY_SHAPE_AHEAD" });
-    await expect(fresh.runtime.memory.list(OWNER)).rejects.toMatchObject({ code: "REGISTRY_SHAPE_AHEAD" });
+    await fresh.runtime.memory.hydrate([OWNER]);
+    expect(await fresh.runtime.memory.list(OWNER)).toEqual([]);
     await expect(first.runtime.memory.update(entry.ref, { text: "old writer" }, condition(1, "edit"))).rejects.toMatchObject({ code: "REGISTRY_SHAPE_AHEAD" });
     await expect(first.runtime.memory.write(request)).rejects.toMatchObject({ code: "REGISTRY_SHAPE_AHEAD" });
     await expect(first.runtime.memory.purge(entry.ref, condition(1, "purge"))).rejects.toMatchObject({ code: "REGISTRY_SHAPE_AHEAD" });
@@ -226,7 +226,7 @@ describe("记忆条件修改与最后操作恢复", () => {
       import {createNodeHost} from ${JSON.stringify(nodeSdk)};
       const runtime=await createRuntime({app:${JSON.stringify(APP)},host:createNodeHost({storageRoot:process.argv[1]}),
         config:${JSON.stringify(memoryFixture(APP.appId, [OWNER], ["write", "read"]).config)},
-        memoryAuthority:{defaultContext:{consumer:'test-person',currentScene:'coding',purpose:'management'},authorize:async rows=>rows.every(r=>r.appId===${JSON.stringify(APP.appId)}&&r.target.scope==='user'&&r.target.owner==='alice'&&r.target.namespace===undefined&&['write','read'].includes(r.action))}});
+        memoryAuthority:{defaultContext:{consumer:'test-person',currentScene:'coding',purpose:'management'},authorize:async r=>({allowed:r.appId===${JSON.stringify(APP.appId)}&&r.scopes.every(s=>s.scope==='user'&&s.owner==='alice')&&['write','read'].includes(r.action)})}});
       await runtime.memory.hydrate([${JSON.stringify(OWNER)}]);
       const entry=(await runtime.memory.list(${JSON.stringify(OWNER)}))[0];
       process.send({kind:'ready',version:entry.version});

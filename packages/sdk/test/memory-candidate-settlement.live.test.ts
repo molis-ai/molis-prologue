@@ -20,12 +20,7 @@ async function ready(dir = mkdtempSync(join(tmpdir(), "prologue-candidate-settle
   const fixture = memoryFixture(APP.appId, [OWNER], ["write", "approve", "read"]);
   const policy = { ...fixture.config.memory, taxonomy: { ...fixture.config.memory.taxonomy,
     kinds: { values: [{ id: "convention", label: "Convention" }, { id: "preference", label: "Preference" }], default: "convention" } } };
-  const runtime = await createRuntime({ app: APP, host, config: { memory: policy }, memoryAuthority: {
-    ...fixture.memoryAuthority, authorize: async (requests) => requests.filter((request) => request.target.namespace === "private").every((request) =>
-      request.appId === APP.appId && request.target.scope === OWNER.scope && request.target.owner === OWNER.owner
-        && request.context.consumer === "test-person" && ["write", "read", "approve"].includes(request.action))
-      && fixture.memoryAuthority.authorize(requests.filter((request) => request.target.namespace !== "private")),
-  } });
+  const runtime = await createRuntime({ app: APP, host, config: { memory: policy }, memoryAuthority: fixture.memoryAuthority });
   runtimes.push(runtime);
   return { dir, host, runtime };
 }
@@ -491,9 +486,10 @@ describe("候选决定与正式记忆的持久关联", () => {
       metadata: { ...record.metadata, shape: 99 }, secureBody });
     await expect(first.runtime.memoryCandidates.accept(candidate.ref, { expectedVersion: 1, operationId: "accept" }))
       .rejects.toMatchObject({ code: "REGISTRY_SHAPE_AHEAD" });
+    // A whole-scope read skips the unreadable row alone instead of failing.
     const fresh = await ready(first.dir);
-    await expect(fresh.runtime.memoryCandidates.hydrate([OWNER])).rejects.toMatchObject({ code: "REGISTRY_SHAPE_AHEAD" });
-    await expect(fresh.runtime.memoryCandidates.list(OWNER)).rejects.toMatchObject({ code: "REGISTRY_SHAPE_AHEAD" });
+    await fresh.runtime.memoryCandidates.hydrate([OWNER]);
+    expect(await fresh.runtime.memoryCandidates.list(OWNER)).toEqual([]);
     expect((await first.runtime.store.list({ kind: "memories" })).records).toEqual([]);
   });
 

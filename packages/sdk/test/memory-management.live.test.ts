@@ -20,21 +20,18 @@ function policy(version = 1): MemoryPolicyConfig {
   }, matrix: { default: { actions: ["write", "read"], formation: [], read: { modes: ["explicit", "task"] },
     write: { classes: { scenes: ["coding", "assistant"] } } } } };
 }
-async function ready(options: { root?: string; version?: number; limits?: MemoryPolicyConfig["limits"]; authorize?: (requests: readonly MemoryAuthorizationRequest[]) => boolean | Promise<boolean> } = {}) {
+async function ready(options: { root?: string; version?: number; limits?: MemoryPolicyConfig["limits"]; authorize?: (request: MemoryAuthorizationRequest) => boolean | Promise<boolean> } = {}) {
   const root = options.root ?? mkdtempSync(join(tmpdir(), "prologue-memory-management-"));
   if (!roots.includes(root)) roots.push(root);
   const host = withoutObservations(createNodeHost({ storageRoot: root }));
-  const grants = { enabled: true, hiddenNamespace: false };
+  const grants = { enabled: true };
   const runtime = await createRuntime({ app: { appId: "prologue.management-test", appVersion: "0.1.0" }, host, config: { memory: { ...policy(options.version), ...(options.limits === undefined ? {} : { limits: options.limits }) } }, memoryAuthority: {
     defaultContext: { consumer: "manager", currentScene: "coding", purpose: "management" },
-    authorizeManagement: async (request) => ({ allowed: grants.enabled && request.appId === "prologue.management-test"
+    authorize: async (request) => ({ allowed: grants.enabled && request.appId === "prologue.management-test"
       && ["manager", "other-manager"].includes(request.context.consumer) && request.context.purpose === "management"
-      && request.context.currentScene === "coding" && request.scope === "user" && ["alice", "bob"].includes(request.owner),
-      storageCost: "visible" }),
-    authorize: async (requests) => grants.enabled && requests.every((request) => request.appId === "prologue.management-test"
-      && ["manager", "other-manager"].includes(request.context.consumer) && request.context.purpose === "management"
-      && request.target.scope === "user" && ["alice", "bob"].includes(request.target.owner)
-      && (!grants.hiddenNamespace || request.target.namespace !== "hidden")) && (await options.authorize?.(requests) ?? true),
+      && request.context.currentScene === "coding"
+      && request.scopes.every((one) => one.scope === "user" && ["alice", "bob"].includes(one.owner))
+      && (await options.authorize?.(request) ?? true) }),
   } });
   runtimes.push(runtime);
   return { root, host, runtime, grants };
@@ -61,15 +58,13 @@ describe("bounded memory management", () => {
   });
 
   it("consumes bounded record slots, crosses empty filtered pages and reports real body reads", async () => {
-    const { runtime, host, grants } = await ready();
+    const { runtime, host } = await ready();
     const wanted: string[] = [];
     for (let at = 0; at < 8; at += 1) {
-      const entry = await runtime.memory.write({ ...input(`Record ${at}`), meta: { kind: at % 2 ? "fact" : "habit", source: "manual",
-        ...(at === 4 ? { namespace: "hidden" } : {}) } });
-      if (at % 2 === 0 && at !== 4) wanted.push(entry.ref.id);
+      const entry = await runtime.memory.write({ ...input(`Record ${at}`), meta: { kind: at % 2 ? "fact" : "habit", source: "manual" } });
+      if (at % 2 === 0) wanted.push(entry.ref.id);
     }
     await runtime.memory.write({ ...input("Another owner"), owner: "bob" });
-    grants.hiddenNamespace = true;
     const list = host.storage.list.bind(host.storage), secure = host.storage.readSecure.bind(host.storage);
     const sizes: number[] = []; let bodies = 0;
     host.storage.list = async (request) => { if (request.kind.endsWith("~memories")) sizes.push(request.limit!); return list(request); };
@@ -135,16 +130,18 @@ describe("bounded memory management", () => {
 
   it("uses one query-start Host clock for expiry filtering across internal pages", async () => {
     let armed = false, at = 0;
-    const { runtime, host } = await ready({ authorize: (requests) => {
-      if (armed && requests.some((request) => request.action === "read")) { armed = false; at += 2_000; }
-      return true;
-    } });
+    const { runtime, host } = await ready();
     const clock = host.readClock.bind(host); at = (await clock()).wallTimeMs;
     host.readClock = async () => ({ ...await clock(), wallTimeMs: at });
     const a = await runtime.memory.write({ ...input("Expires A"), meta: { expiresAtMs: at + 1_000 } });
     const b = await runtime.memory.write({ ...input("Expires B"), meta: { expiresAtMs: at + 1_000 } });
     const list = host.storage.list.bind(host.storage);
-    host.storage.list = (request) => list(request.kind.endsWith("~memories") ? { ...request, limit: 1 } : request);
+    // Time moves on while the query reads its first internal page; filtering keeps the query-start instant.
+    host.storage.list = async (request) => {
+      const page = await list(request.kind.endsWith("~memories") ? { ...request, limit: 1 } : request);
+      if (armed && request.kind.endsWith("~memories")) { armed = false; at += 2_000; }
+      return page;
+    };
     armed = true;
     const result = await runtime.memory.page({ ...scope, filter: { expired: false }, limit: 2, scanLimit: 2 });
     expect(result.items.map((entry) => entry.ref.id).sort()).toEqual([a.ref.id, b.ref.id].sort());
@@ -170,9 +167,9 @@ describe("bounded memory management", () => {
     expect((await runtime.memory.page(scope)).items).toHaveLength(2);
   });
 
-  it("rejects a page when its final group grant changes, and cannot expose task management", async () => {
+  it("rejects a page the App refuses, and cannot expose task management", async () => {
     let rejectGroup = false;
-    const { runtime } = await ready({ authorize: (requests) => !rejectGroup || requests.length < 2 });
+    const { runtime } = await ready({ authorize: (request) => !rejectGroup || request.operation !== "manage-read" });
     await runtime.memory.write(input("First")); await runtime.memory.write(input("Second"));
     rejectGroup = true;
     await expect(runtime.memory.page(scope)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
@@ -319,10 +316,10 @@ describe("bounded memory management", () => {
   });
 
 
-  it.each(["purge", "update"] as const)("rechecks a selected row after an initial grant waits for another Runtime to %s", async (change) => {
+  it.each(["purge", "update"] as const)("reads once after the App decides, so another Runtime's %s during the decision is what it sees", async (change) => {
     let effect: (() => Promise<void>) | undefined;
-    const first = await ready({ authorize: async (requests) => {
-      if (effect !== undefined && requests.some((request) => request.action === "read")) {
+    const first = await ready({ authorize: async (request) => {
+      if (effect !== undefined && request.action === "read") {
         const run = effect; effect = undefined; await run();
       }
       return true;
@@ -340,7 +337,7 @@ describe("bounded memory management", () => {
       expect(result.total).toEqual({ kind: "exact", value: 0 });
       expect(await first.runtime.memory.get(entry.ref)).toBeUndefined();
     } else {
-      await expect(first.runtime.memory.page(scope)).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
+      expect((await first.runtime.memory.page(scope)).items.map((one) => one.text)).toEqual(["Another person's newer body"]);
       expect((await first.runtime.memory.get(entry.ref))?.text).toBe("Another person's newer body");
     }
   });
@@ -403,10 +400,8 @@ describe("bounded memory management", () => {
       put: async () => { throw new Error("No write expected"); }, purge: async () => { throw new Error("No purge expected"); },
     }, binding: { appId: "prologue.management-test", context: { consumer: "manager", currentScene: "coding", purpose: "management" },
       policy: policy(), authority: {
-        authorizeManagement: async (request) => ({ allowed: request.appId === "prologue.management-test"
-          && request.scope === "user" && request.owner === "alice" && request.context.consumer === "manager"
-          && request.context.currentScene === "coding" && request.context.purpose === "management" }),
-        authorize: async (requests) => requests.every((request) => request.target.owner === "alice" && request.context.consumer === "manager") } } });
+        authorize: async (request) => ({ allowed: request.appId === "prologue.management-test"
+          && request.scopes.every((one) => one.scope === "user" && one.owner === "alice") && request.context.consumer === "manager" }) } } });
     await expect(memory.page(scope)).rejects.toMatchObject({ code: "RUNTIME_MODULE_UNAVAILABLE" });
     expect(lists).toBe(0);
     expect(scans).toBe(0);

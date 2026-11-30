@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createRuntime, type MemoryAuthority, type MemoryPromotionPolicy, type Runtime } from "../src/index.js";
+import { createRuntime, type MemoryAuthority, type MemoryAuthorizationRequest, type MemoryPromotionPolicy, type Runtime } from "../src/index.js";
 import { exportMemories } from "../src/memory/core/export.js";
 import { createNodeHost, openNodeRecoveryInspection } from "../src/node.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
@@ -14,12 +14,12 @@ const dirs: string[] = [], runtimes: Runtime[] = [];
 afterEach(async () => { for (const runtime of runtimes.splice(0)) await runtime.shutdown(); for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 const deferred = () => { let resolve!: () => void; const promise = new Promise<void>((done) => { resolve = done; }); return { promise, resolve }; };
 
-async function ready(dir?: string, options: { decide?: MemoryPromotionPolicy["decide"]; authorize?: MemoryAuthority["authorize"] } = {}) {
+async function ready(dir?: string, options: { decide?: MemoryPromotionPolicy["decide"]; authorize?: (request: MemoryAuthorizationRequest) => Promise<boolean> } = {}) {
   const root = dir ?? mkdtempSync(join(tmpdir(), "prologue-decision-race-")); if (!dirs.includes(root)) dirs.push(root);
   const fixture = memoryFixture(APP.appId, [OWNER, OTHER], ["write", "approve", "read"]);
   const host = createNodeHost({ storageRoot: root });
-  const memoryAuthority: MemoryAuthority = { ...fixture.memoryAuthority, authorizeAdoption: async () => true,
-    ...(options.authorize === undefined ? {} : { authorize: async (requests) => await options.authorize!(requests) && fixture.memoryAuthority.authorize(requests) }) };
+  const memoryAuthority: MemoryAuthority = { ...fixture.memoryAuthority,
+    ...(options.authorize === undefined ? {} : { authorize: async (request) => ({ allowed: await options.authorize!(request) && (await fixture.memoryAuthority.authorize(request)).allowed }) }) };
   const runtime = await createRuntime({ app: APP, host, memoryAuthority,
     config: { memory: { ...fixture.config.memory, preset: "assisted", matrix: { default: { ...fixture.config.memory.matrix.default!, write: { approval: "person-or-policy" } } } } },
     memoryPromotion: { ...POLICY, decide: options.decide ?? (() => "promote") } });
@@ -88,7 +88,7 @@ describe("a winning discard seals an unfinished decision against a late commit (
 
 describe("authority and identity edges", () => {
   it("the App authority sees the exact operation and can refuse deletes while allowing edits", async () => {
-    const { runtime } = await ready(undefined, { authorize: async (requests) => requests.every((request) => request.operation !== "delete") });
+    const { runtime } = await ready(undefined, { authorize: async (request) => request.operation !== "delete" });
     const entry = await runtime.memory.write({ ...OWNER, text: "Keep me", origin: "person" });
     const edited = await runtime.memory.update(entry.ref, { text: "Keep me, edited" }, { operationId: "edit", expectedVersion: 1 });
     expect(edited.version).toBe(2);
@@ -163,10 +163,9 @@ async function sessionReady(root?: string, refuseFormalDelete = false) {
   const fixture = memoryFixture(APP.appId, [CHARACTER], ["write", "approve", "read"]);
   const host = createNodeHost({ storageRoot: dir });
   const runtime = await createRuntime({ app: APP, host, config: fixture.config, memoryAuthority: { ...fixture.memoryAuthority,
-    authorizePurgeInspection: async () => true, assertPurgeInspectionCurrent: () => {},
     // An App may refuse deleting formal entries while still letting people discard suggestions.
-    authorize: async (requests) => requests.every((request) => !refuseFormalDelete || request.operation !== "delete" || request.target.ref.kind !== "memory")
-      && fixture.memoryAuthority.authorize(requests) } });
+    authorize: async (request) => ({ allowed: (!refuseFormalDelete || request.operation !== "delete" || !(request.refs ?? []).some((ref) => ref.kind === "memory"))
+      && (await fixture.memoryAuthority.authorize(request)).allowed }) } });
   runtimes.push(runtime);
   const session = await runtime.sessions.create();
   return { root: dir, host, runtime, session, view: runtime.bindMemory(MANAGER), bound: runtime.bindMemory({ ...MANAGER, sessionRef: session.ref }),

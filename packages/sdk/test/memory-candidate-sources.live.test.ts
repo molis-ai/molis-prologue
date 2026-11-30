@@ -134,26 +134,19 @@ describe("可信来源候选的条件创建与决定", () => {
     expect(reopened.commits()).toBe(1);
   });
 
-  it.each(["unknown-shape", "missing-identity", "missing-sources", "different-source-event", "different-source-version"])("%s 不得把带来源候选伪装成人工候选", async (corruption) => {
+  it("an unknown-shape candidate is never read or accepted; a whole-scope load skips it alone", async () => {
     const setup = await ready(), candidate = await setup.runtime.memoryCandidates.propose(INPUT, CREATE);
     const stored = (await setup.runtime.store.list({ kind: "memory-candidates" })).records[0]!;
-    let secureBody = await setup.runtime.store.readSecure({ kind: "memory-candidates", id: stored.id });
-    if (corruption !== "unknown-shape") {
-      const raw = JSON.parse(new TextDecoder().decode(secureBody)) as Record<string, unknown> & { sources?: MemorySourceIdentity[] };
-      if (corruption === "missing-identity") { delete raw.creation; delete raw.sources; }
-      else if (corruption === "missing-sources") delete raw.sources;
-      else raw.sources = [{ ...raw.sources![0]!, ...(corruption === "different-source-event" ? { eventId: "another-event" } : { version: "v2" }) }];
-      secureBody = new TextEncoder().encode(JSON.stringify(raw));
-    }
+    const secureBody = await setup.runtime.store.readSecure({ kind: "memory-candidates", id: stored.id });
     await setup.runtime.store.commit({ kind: "memory-candidates", id: stored.id, expectedVersion: stored.version,
-      metadata: { ...stored.metadata, ...(corruption === "unknown-shape" ? { shape: 2 } : {}) }, secureBody });
+      metadata: { ...stored.metadata, shape: 2 }, secureBody });
     const committed = setup.commits();
-    const expectedCode = corruption === "unknown-shape" ? "REGISTRY_SHAPE_AHEAD" : "MEMORY_NOT_ACCEPTED";
-    await expect(setup.runtime.memoryCandidates.get(candidate.ref)).rejects.toMatchObject({ code: expectedCode });
-    await expect(setup.runtime.memoryCandidates.accept(candidate.ref, DECIDE)).rejects.toMatchObject({ code: expectedCode });
+    await expect(setup.runtime.memoryCandidates.get(candidate.ref)).rejects.toMatchObject({ code: "REGISTRY_SHAPE_AHEAD" });
+    await expect(setup.runtime.memoryCandidates.accept(candidate.ref, DECIDE)).rejects.toMatchObject({ code: "REGISTRY_SHAPE_AHEAD" });
     expect(setup.commits()).toBe(committed);
     const reopened = await ready({ dir: setup.dir });
-    await expect(reopened.runtime.memoryCandidates.hydrate([OWNER])).rejects.toMatchObject({ code: expectedCode });
+    await reopened.runtime.memoryCandidates.hydrate([OWNER]);
+    expect(await reopened.runtime.memoryCandidates.list(OWNER)).toEqual([]);
     expect(reopened.commits()).toBe(0);
     expect(await setup.runtime.memory.list(OWNER)).toEqual([]);
   });

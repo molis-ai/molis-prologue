@@ -1,9 +1,8 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isDeepStrictEqual } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
-import { createRuntime, type MemoryAuthority, type MemoryAuthorizationRequest, type MemoryRecallAuthorizationRequest, type MemoryPolicyConfig, type Runtime, type VectorBackend } from "../src/index.js";
+import { createLocalMemoryAuthority, createRuntime, type MemoryAuthorizationRequest, type MemoryPolicyConfig, type Runtime, type VectorBackend } from "../src/index.js";
 import { exportMemories, importMemories } from "../src/experimental.js";
 import { createNodeHost } from "../src/node.js";
 import { withoutObservations } from "./support/node-host.js";
@@ -27,35 +26,28 @@ function policy(): MemoryPolicyConfig {
     read: { modes: ["explicit", "task"] }, write: { classes: { scenes: ["coding", "assistant"] } } } } };
 }
 async function ready(options: { indexed?: boolean; root?: string; appId?: string; policy?: MemoryPolicyConfig; noAuthority?: boolean; vector?: VectorBackend;
-  readInput?: MemoryAuthority["readInput"];
-  onAuthorizeBatch?: (requests: readonly MemoryAuthorizationRequest[]) => Promise<void>;
-  onAuthorize?: (request: MemoryAuthorizationRequest) => Promise<void>;
-  onCurrent?: (requests: readonly MemoryAuthorizationRequest[]) => void } = {}) {
+  onAuthorize?: (request: MemoryAuthorizationRequest) => Promise<void> } = {}) {
   const root = options.root ?? mkdtempSync(join(tmpdir(), "prologue-memory-access-"));
   if (!roots.includes(root)) roots.push(root);
   const appId = options.appId ?? "prologue.memory-access";
   const host = options.indexed ? createNodeHost({ storageRoot: root }) : withoutObservations(createNodeHost({ storageRoot: root }));
   if (options.indexed) indexedHosts.push(host);
-  const grants = { enabled: true, deniedIds: [] as string[], scenes: ["coding", "assistant"], namespaces: [undefined, "private"] as (string | undefined)[] };
+  // Turning `enabled` off revokes every decision already handed out (their `revoked` signal aborts).
+  let enabled = true, revocation = new AbortController();
+  const grants = { scenes: ["coding", "assistant"],
+    get enabled() { return enabled; },
+    set enabled(value: boolean) { if (!value) revocation.abort(); else if (!enabled) revocation = new AbortController(); enabled = value; } };
   const requests: MemoryAuthorizationRequest[] = [];
   const runtime = await createRuntime({ app: { appId, appVersion: "0.1.0" }, host, ...(options.vector === undefined ? {} : { vectorRecall: options.vector }), config: { memory: options.policy ?? policy() },
     ...(options.noAuthority ? {} : { memoryAuthority: {
       defaultContext: { consumer: "manager", currentScene: "coding", purpose: "management" as const },
-      ...(options.readInput === undefined ? {} : { readInput: options.readInput }),
-      ...(options.onCurrent === undefined ? {} : { assertCurrent: options.onCurrent }),
-      authorizeRecall: async (request: MemoryRecallAuthorizationRequest) => ({ allowed: grants.enabled && request.appId === appId
-        && grants.scenes.includes(request.context.currentScene)
-        && (request.context.purpose === "management" ? request.context.consumer === "manager" : request.context.consumer === "agent")
-        && (request.filter.namespace === undefined || grants.namespaces.includes(request.filter.namespace ?? undefined))
-        && request.scopes.every((target) => [OWNER, { scope: "project", owner: "alpha" }].some((scope) => scope.scope === target.scope && scope.owner === target.owner)) }),
-      authorize: async (batch: readonly MemoryAuthorizationRequest[]) => {
-        requests.push(...batch);
-        await options.onAuthorizeBatch?.(batch);
-        for (const request of batch) await options.onAuthorize?.(request);
-        return batch.every((request) => grants.enabled && !grants.deniedIds.includes(request.target.ref.id) && request.appId === appId && [OWNER, { scope: "project", owner: "alpha" }].some((scope) => scope.scope === request.target.scope && scope.owner === request.target.owner)
-          && grants.namespaces.includes(request.target.namespace)
-          && (request.target.classification?.scenes ?? []).every((scene) => grants.scenes.includes(scene))
-          && (request.context.purpose === "management" ? request.context.consumer === "manager" : request.context.consumer === "agent" && request.action === "read"));
+      authorize: async (request: MemoryAuthorizationRequest) => {
+        requests.push(request);
+        await options.onAuthorize?.(request);
+        return { revoked: revocation.signal, allowed: grants.enabled && request.appId === appId
+          && request.scopes.every((target) => [OWNER, { scope: "project", owner: "alpha" }].some((scope) => scope.scope === target.scope && scope.owner === target.owner))
+          && grants.scenes.includes(request.context.currentScene)
+          && (request.context.purpose === "management" ? request.context.consumer === "manager" : request.context.consumer === "agent" && request.action === "read") };
       },
     } }),
   });
@@ -83,7 +75,7 @@ describe("分类与统一记忆访问门", () => {
     expect((await first.runtime.memory.list(OWNER)).map((entry) => entry.meta.kind)).toEqual(["habit", "habit"]);
   });
 
-  it("同批同类仍逐身份检查；不同kind、scene和extra不借用前项许可，失败不污染下次读取", async () => {
+  it("一次 App 许可，同批同类仍逐身份走 SDK 规则；不同kind、scene和extra不借用前项许可，失败不污染下次读取", async () => {
     const base = policy();
     const configured: MemoryPolicyConfig = { ...base, taxonomy: { ...base.taxonomy,
       kinds: { values: [{ id: "habit", label: "Habit" }, { id: "fact", label: "Fact" }], default: "habit" },
@@ -92,7 +84,7 @@ describe("分类与统一记忆访问门", () => {
       { id: "west-read-off", selector: { extra: { region: ["west"] } }, read: { modes: [] } },
       { id: "fact-explicit", selector: { kinds: ["fact"] }, read: { modes: ["explicit"] } },
     ] } };
-    const { runtime, host, root, grants, requests } = await ready({ policy: configured, indexed: true });
+    const { runtime, host, root, requests } = await ready({ policy: configured, indexed: true });
     const observations = host.storage.observations!.bind(host.storage); let pages = 0;
     host.storage.observations = kind => {
       const reader = observations(kind);
@@ -110,12 +102,9 @@ describe("分类与统一记忆访问门", () => {
     requests.length = 0;
     expect((await reading.list(OWNER)).map(entry => entry.ref.id).sort()).toEqual(expected);
     expect(pages).toBeGreaterThan(0);
-    expect(requests.filter(request => request.action === "read")).toHaveLength(9);
-    const denied = originals[1]!;
-    grants.deniedIds = [denied.ref.id]; requests.length = 0;
-    expect((await reading.list(OWNER)).map(entry => entry.ref.id).sort()).toEqual(expected.filter(id => id !== denied.ref.id));
-    expect(requests.some(request => request.action === "read" && request.target.ref.id === denied.ref.id)).toBe(true);
-    grants.deniedIds = [];
+    // One decision for the whole list: no per-entry App call, no repeated rounds.
+    expect(requests).toEqual([expect.objectContaining({ action: "read", operation: "read", origin: "model", scopes: [OWNER] })]);
+    expect(requests[0]!.refs).toBeUndefined();
     // Use the actual indexed order: one differing final member must not borrow an earlier recipe.
     const target = originals.at(-1)!; let current = target;
     for (const [dimension, kind, region, scene] of [
@@ -145,13 +134,14 @@ describe("分类与统一记忆访问门", () => {
     }
   });
 
-  it("无 authority 为空读和候选也明确不可用；task 不能保存、批准或读候选", async () => {
+  it("无 authority 时记忆明确不可用、零写入；task 不能保存、批准或读候选", async () => {
     const closed = await ready({ noAuthority: true });
     const commit = closed.host.storage.commit.bind(closed.host.storage); let writes = 0;
     closed.host.storage.commit = async (request) => { writes += 1; return commit(request); };
     await expect(closed.runtime.memory.list(OWNER)).rejects.toMatchObject({ code: "RUNTIME_MODULE_UNAVAILABLE" });
     await expect(closed.runtime.memory.write(input("blocked"))).rejects.toMatchObject({ code: "RUNTIME_MODULE_UNAVAILABLE" });
     await expect(closed.runtime.memoryCandidates.propose(input("blocked"), { expectedVersion: 0, operationId: "propose-79" })).rejects.toMatchObject({ code: "RUNTIME_MODULE_UNAVAILABLE" });
+    await expect(task(closed.runtime, "coding").memory.recall({ receiptId: "closed", scopes: [OWNER] })).resolves.toMatchObject({ outcome: "unavailable" });
     expect(writes).toBe(0);
     const open = await ready();
     const candidate = await open.runtime.memoryCandidates.propose(input("Candidate"), { expectedVersion: 0, operationId: "propose-82" });
@@ -163,13 +153,71 @@ describe("分类与统一记忆访问门", () => {
     expect(await open.runtime.memory.list(OWNER)).toEqual([]);
   });
 
-  it("多场景保存需要全部当前授权；未知分类不写，错误不能留下候选", async () => {
+  it("App 显式传入 createLocalMemoryAuthority() 时，单用户本机记忆用默认分类开箱可用（读 explicit 与 task）", async () => {
+    const root = mkdtempSync(join(tmpdir(), "prologue-memory-local-")); roots.push(root);
+    const runtime = await createRuntime({ app: { appId: "prologue.memory-local", appVersion: "0.1.0" },
+      host: withoutObservations(createNodeHost({ storageRoot: root })), memoryAuthority: createLocalMemoryAuthority() });
+    runtimes.push(runtime);
+    const written = await runtime.memory.write(input("Local user memory"));
+    expect(written.meta).toMatchObject({ kind: "note", classification: { scenes: ["general"], lifecycle: "long-term" } });
+    expect((await runtime.memory.list(OWNER)).map((entry) => entry.ref.id)).toEqual([written.ref.id]);
+    const proposed = await runtime.memoryCandidates.propose(input("Local candidate"), { expectedVersion: 0, operationId: "local-propose" });
+    expect((await runtime.memoryCandidates.accept(proposed.ref, { expectedVersion: 1, operationId: "local-accept" })).text).toBe("Local candidate");
+    const reader = runtime.bindMemory({ consumer: "agent", currentScene: "general", purpose: "task" }).memory;
+    expect((await reader.get(written.ref))?.text).toBe("Local user memory");
+  });
+
+  it("App 自带 authority 但不给分类时照旧：管理读可用、写入不可用，不套用默认分类", async () => {
+    const root = mkdtempSync(join(tmpdir(), "prologue-memory-own-")); roots.push(root);
+    const runtime = await createRuntime({ app: { appId: "prologue.memory-own", appVersion: "0.1.0" },
+      host: withoutObservations(createNodeHost({ storageRoot: root })), memoryAuthority: {
+        defaultContext: { consumer: "manager", currentScene: "coding", purpose: "management" }, authorize: async () => ({ allowed: true }) } });
+    runtimes.push(runtime);
+    expect(await runtime.memory.list(OWNER)).toEqual([]);
+    await expect(runtime.memory.write(input("no taxonomy"))).rejects.toMatchObject({ code: "RUNTIME_MODULE_UNAVAILABLE" });
+  });
+
+  it("没有 observations 的 Host 上，读不了的新行不再用旧缓存正文出现在整范围读取里；点名读取报错", async () => {
+    const { runtime } = await ready();
+    const stale = await runtime.memory.write(input("Old cached body")), healthy = await runtime.memory.write(input("Healthy"));
+    expect((await runtime.memory.list(OWNER)).map((entry) => entry.ref.id).sort()).toEqual([stale.ref.id, healthy.ref.id].sort());
+    const record = (await runtime.store.list({ kind: "memories" })).records.find((one) => one.id.includes(stale.ref.id))!;
+    const body = await runtime.store.readSecure({ kind: "memories", id: record.id });
+    await runtime.store.commit({ kind: "memories", id: record.id, expectedVersion: record.version, metadata: { ...record.metadata, shape: 99 }, secureBody: body });
+    expect((await runtime.memory.list(OWNER)).map((entry) => entry.ref.id)).toEqual([healthy.ref.id]);
+    expect((await task(runtime, "coding").memory.listScopes({ scopes: [OWNER] })).map((entry) => entry.ref.id)).toEqual([healthy.ref.id]);
+    await expect(runtime.memory.get(stale.ref)).rejects.toMatchObject({ code: "REGISTRY_SHAPE_AHEAD" });
+  });
+
+  it("整范围读取里形状坏的单行（适用条件、候选关联）单独跳过；点名读取仍报错", async () => {
+    const { runtime } = await ready();
+    const bad = await runtime.memory.write({ ...input("Bad applicability"), meta: { appliesWhen: { plugins: ["editor"] } } });
+    const good = await runtime.memory.write(input("Good"));
+    const record = (await runtime.store.list({ kind: "memories" })).records.find((one) => one.id.includes(bad.ref.id))!;
+    const value = JSON.parse(new TextDecoder().decode(await runtime.store.readSecure({ kind: "memories", id: record.id })));
+    await runtime.store.commit({ kind: "memories", id: record.id, expectedVersion: record.version, metadata: record.metadata,
+      secureBody: new TextEncoder().encode(JSON.stringify({ ...value, meta: { ...value.meta, appliesWhen: { plugins: "editor" } } })) });
+    const reader = runtime.bindMemory({ consumer: "agent", currentScene: "coding", purpose: "task", facts: { plugins: ["editor"] } }).memory;
+    expect((await reader.list(OWNER)).map((entry) => entry.ref.id)).toEqual([good.ref.id]);
+    await expect(reader.get(bad.ref)).rejects.toBeInstanceOf(TypeError);
+    const broken = await runtime.memoryCandidates.propose(input("Broken candidate"), { expectedVersion: 0, operationId: "broken" });
+    const kept = await runtime.memoryCandidates.propose(input("Kept candidate"), { expectedVersion: 0, operationId: "kept" });
+    const row = (await runtime.store.list({ kind: "memory-candidates" })).records.find((one) => one.id.includes(broken.ref.id))!;
+    const raw = JSON.parse(new TextDecoder().decode(await runtime.store.readSecure({ kind: "memory-candidates", id: row.id })));
+    await runtime.store.commit({ kind: "memory-candidates", id: row.id, expectedVersion: row.version, metadata: row.metadata,
+      secureBody: new TextEncoder().encode(JSON.stringify({ ...raw, state: "accepted", entryId: "not a valid id!", entryVersion: 1 })) });
+    expect((await runtime.memoryCandidates.list(OWNER)).map((one) => one.ref.id)).toEqual([kept.ref.id]);
+    await expect(runtime.memoryCandidates.get(broken.ref)).rejects.toBeDefined();
+  });
+
+  it("保存需要当前 App 许可；未知分类不写，错误不能留下候选", async () => {
     const { runtime, host, grants } = await ready();
     const commit = host.storage.commit.bind(host.storage); let writes = 0;
     host.storage.commit = async (request) => { writes += 1; return commit(request); };
-    grants.scenes = ["coding"];
+    grants.enabled = false;
     await expect(runtime.memory.write({ ...input("Both"), meta: { classification: { scenes: ["coding", "assistant"], lifecycle: "lasting" } } }))
       .rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    grants.enabled = true;
     await expect(runtime.memoryCandidates.propose({ ...input("Unknown"), meta: { classification: { scenes: ["unknown"], lifecycle: "lasting" } } }, { expectedVersion: 0, operationId: "propose-98" }))
       .rejects.toMatchObject({ code: "MEMORY_META_INVALID" });
     expect(writes).toBe(0);
@@ -180,10 +228,10 @@ describe("分类与统一记忆访问门", () => {
     const entry = await runtime.memory.write(input("Before"));
     const recalled = await task(runtime, "coding").memory.recall({ receiptId: "memory-access-recall-1", scopes: [OWNER] });
     const get = host.storage.get.bind(host.storage), commit = host.storage.commit.bind(host.storage);
-    let reads = 0, writes = 0;
+    let armed = true, writes = 0;
     host.storage.get = async (request) => {
       const result = await get(request);
-      if (request.kind.endsWith("~memories") && ++reads === 3) grants.enabled = false;
+      if (armed && request.kind.endsWith("~memories")) { armed = false; grants.enabled = false; }
       return result;
     };
     host.storage.commit = async (request) => { writes += 1; return commit(request); };
@@ -231,21 +279,22 @@ describe("分类与统一记忆访问门", () => {
     expect(await runtime.memory.get(entry.ref)).toBeUndefined();
   });
 
-  it("删除墓碑保留分类命名空间授权，不保留正文；撤权后的物理清除被拒", async () => {
+  it("删除墓碑保留分类命名空间身份，不保留正文；撤权后的物理清除被拒", async () => {
     const { runtime, host, grants, requests } = await ready();
     const entry = await runtime.memory.write({ ...input("Private text"), meta: { namespace: "private", evidence: [{ kind: "said", text: "Private evidence" }] } });
     await runtime.memory.remove(entry.ref, { expectedVersion: 1, operationId: "remove" });
-    grants.namespaces = [undefined];
+    grants.enabled = false;
     const commit = host.storage.commit.bind(host.storage); let writes = 0;
     host.storage.commit = async (request) => { writes += 1; return commit(request); };
     await expect(runtime.memory.purge(entry.ref, { expectedVersion: 2, operationId: "purge" })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
     expect(writes).toBe(0);
-    expect(requests.at(-1)?.target).toMatchObject({ namespace: "private", kind: "habit", classification: { scenes: ["coding"], lifecycle: "lasting" } });
+    expect(requests.at(-1)).toMatchObject({ action: "write", operation: "delete", scopes: [OWNER], refs: [entry.ref] });
+    expect(JSON.stringify(requests.at(-1))).not.toContain("Private");
     const row = (await runtime.store.list({ kind: "memories" })).records[0]!;
     const body = new TextDecoder().decode(await runtime.store.readSecure({ kind: "memories", id: row.id }));
     expect(body).not.toContain("Private");
     expect(JSON.parse(body).deletedIdentity.namespace).toBe("private");
-    grants.namespaces.push("private");
+    grants.enabled = true;
     await runtime.memory.purge(entry.ref, { expectedVersion: 2, operationId: "purge" });
     await expect(runtime.store.readSecure({ kind: "memories", id: row.id })).rejects.toBeDefined();
   });
@@ -255,13 +304,14 @@ describe("分类与统一记忆访问门", () => {
     const candidate = await runtime.memoryCandidates.propose(input("Approved habit"), { expectedVersion: 0, operationId: "propose-180" });
     requests.length = 0;
     const accepted = await runtime.memoryCandidates.accept(candidate.ref, { expectedVersion: 1, operationId: "accept" });
-    expect(requests.filter((request) => request.action === "approve").map((request) => request.target.ref.kind)).toContain("memory");
-    expect(requests.filter((request) => request.action === "approve").map((request) => request.target.ref.kind)).toContain("memory-candidate");
+    const approvals = requests.filter((request) => request.action === "approve");
+    expect(approvals.flatMap((request) => request.refs ?? []).map((ref) => ref.kind)).toEqual(expect.arrayContaining(["memory", "memory-candidate"]));
+    expect(approvals.every((request) => request.operation === "accept" && request.origin === "app")).toBe(true);
     expect(requests.some((request) => request.action === "write")).toBe(false);
     const pack = await exportMemories({ store: runtime.memory, scopes: [OWNER], ownerMapping: {} });
     grants.enabled = false;
     await expect(runtime.memoryCandidates.accept(candidate.ref, { expectedVersion: 1, operationId: "accept" })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
-    expect((await exportMemories({ store: runtime.memory, scopes: [OWNER], ownerMapping: {} })).entries).toEqual([]);
+    await expect(exportMemories({ store: runtime.memory, scopes: [OWNER], ownerMapping: {} })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
     await expect(importMemories({ store: runtime.memory, pack: { ...pack, entries: [{ ...pack.entries[0]!, text: "Other" }] }, operationId: "import" })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
     grants.enabled = true;
     expect((await runtime.memory.list(OWNER)).map((entry) => entry.ref.id)).toEqual([accepted.ref.id]);
@@ -333,10 +383,10 @@ describe("分类与统一记忆访问门", () => {
   });
 
   it("异步许可等待内到期：读取拒绝，最终提交guard拒绝且正文和版本不变", async () => {
-    let now = 1_000_000, expireRead = false, writes = 0, saveChecks = 0;
+    let now = 1_000_000, expireRead = false, expireSave = false, writes = 0, saveChecks = 0;
     const { runtime, host } = await ready({ onAuthorize: async (request) => {
       if (request.action === "read" && expireRead) now = 1_001_001;
-      if (request.action === "write" && request.target.version === 2 && ++saveChecks === 2) now = 1_002_001;
+      if (request.action === "write" && expireSave) { saveChecks += 1; now = 1_002_001; }
     } });
     const clock = await host.readClock(); host.readClock = async () => ({ ...clock, wallTimeMs: now });
     const expiring = await runtime.memory.write({ ...input("Expires during authority"), meta: { classification: { scenes: ["coding"], lifecycle: "temporary" }, expiresAtMs: 1_001_000 } });
@@ -346,9 +396,12 @@ describe("分类与统一记忆访问门", () => {
     const updating = await runtime.memory.write({ ...input("Before"), meta: { classification: { scenes: ["coding"], lifecycle: "temporary" }, expiresAtMs: 1_002_000 } });
     const commit = host.storage.commit.bind(host.storage);
     host.storage.commit = async (request) => { if (request.kind.endsWith("~memories")) writes += 1; return commit(request); };
+    expireSave = true;
     await expect(runtime.memory.update(updating.ref, { text: "After" }, { expectedVersion: 1, operationId: "expire-during-save" }))
       .rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
-    expect(saveChecks).toBe(2); expect(writes).toBe(0);
+    expireSave = false;
+    // One App decision for the update; its commit fence reuses it and still sees the expiry.
+    expect(saveChecks).toBe(1); expect(writes).toBe(0);
     expect(await runtime.memory.get(updating.ref)).toMatchObject({ text: "Before", version: 1 });
   });
 
@@ -366,11 +419,11 @@ describe("分类与统一记忆访问门", () => {
     expect((await runtime.sessions.open(session.ref))?.state).toBe("archived");
   });
 
-  it("indexed list 的最终全集许可等待内到期或Session归档，复用快照仍拒绝交付", async () => {
-    for (const readInput of [undefined, "frozen"] as const) for (const mode of ["expiry", "session"] as const) {
+  it("indexed list 的唯一许可等待内到期或Session归档，该条按 SDK 规则单独剔除", async () => {
+    for (const mode of ["expiry", "session"] as const) {
       let change: (() => Promise<void>) | undefined, readChecks = 0, now = 1_000_000;
-      const { runtime, host } = await ready({ indexed: true, ...(readInput === undefined ? {} : { readInput }), onAuthorize: async request => {
-        if (request.action === "read" && ++readChecks === 3) await change!();
+      const { runtime, host } = await ready({ indexed: true, onAuthorize: async request => {
+        if (request.action === "read" && change !== undefined && ++readChecks === 1) await change();
       } });
       const clock = await host.readClock();
       host.readClock = async () => ({ ...clock, wallTimeMs: now });
@@ -382,148 +435,53 @@ describe("分类与统一记忆访问门", () => {
         expiresAtMs: 1_001_000,
       } });
       change = async () => { await Promise.resolve(); if (mode === "expiry") now = 1_001_001; else await session.archive(); };
-      await expect(reader.list(OWNER)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
-      expect(readChecks).toBe(3);
-      expect(await manager.get(entry.ref)).toEqual(entry);
       expect(await reader.list(OWNER)).toEqual([]);
+      expect(readChecks).toBe(1);
+      expect(await manager.get(entry.ref)).toEqual(entry);
       if (mode === "session") expect((await runtime.sessions.open(session.ref))?.state).toBe("archived");
     }
   });
 
-  it("indexed list 保留最终authority的普通嵌套context形状，外部副本突变不影响严格身份匹配", async () => {
-    for (const purpose of ["task", "management"] as const) {
-      let reading = false;
-      const external: MemoryAuthorizationRequest[] = [], checked: MemoryAuthorizationRequest[] = [];
-      const { runtime } = await ready({ indexed: true,
-        onAuthorize: async request => {
-          if (!reading) return;
-          external.push(request);
-          await Promise.resolve();
-          Object.assign(request.context.sessionRef!, { id: "authority-mutated-session" });
-          (request.context.facts!.plugins as string[]).push("authority-mutated-plugin");
-          (request.target.classification!.scenes as string[])[0] = "assistant";
-        },
-        onCurrent: requests => {
-          if (!reading) return;
-          for (const request of requests) {
-            checked.push(request);
-            expect(isDeepStrictEqual(request.context, expectedContext)).toBe(true);
-            expect(Object.getPrototypeOf(request.context.sessionRef)).toBe(Object.prototype);
-            expect(Object.getPrototypeOf(request.context.facts)).toBe(Object.prototype);
-            expect(Object.isFrozen(request.context.sessionRef)).toBe(true);
-            expect(Object.isFrozen(request.context.facts!.plugins)).toBe(true);
-            expect(request.target.classification!.scenes).toEqual(["coding"]);
-          }
-        },
-      });
-      const session = await runtime.sessions.create();
-      const expectedContext = { consumer: purpose === "management" ? "manager" : "agent", currentScene: "coding", purpose,
-        sessionRef: { kind: "session", id: session.ref.id, revision: 1 }, facts: { plugins: ["editor"] } } as const;
-      const manager = runtime.bindMemory({ consumer: "manager", currentScene: "coding", purpose: "management", sessionRef: session.ref }).memory;
-      const original = await manager.write({ ...input("Canonical Session body"), meta: {
-        classification: { scenes: ["coding"], lifecycle: "conversation" }, appliesWhen: { plugins: ["editor"] },
-      } });
-      const reader = runtime.bindMemory(expectedContext).memory;
-      reading = true;
-      expect(await reader.list(OWNER)).toEqual([original]);
-      expect(external).toHaveLength(3);
-      expect(checked).toHaveLength(3);
-      expect(checked[0]!.context).toBe(checked[2]!.context);
-      expect(isDeepStrictEqual(checked[2]!.context, expectedContext)).toBe(true);
-      for (const request of external) {
-        expect(Object.isFrozen(request)).toBe(false);
-        expect(Object.isFrozen(request.context.sessionRef)).toBe(false);
-        expect(request.context.sessionRef!.id).toBe("authority-mutated-session");
-        expect(request.context.facts!.plugins).toEqual(["editor", "authority-mutated-plugin"]);
-        expect(request.context).not.toBe(checked[0]!.context);
-      }
-      expect(new Set(external.map(request => request.context)).size).toBe(3);
-      reading = false;
-      expect(await manager.get(original.ref)).toEqual(original);
-    }
+  it("App 收到封闭只读请求：只有身份与上下文，没有正文、分类或证据", async () => {
+    const seen: MemoryAuthorizationRequest[] = [];
+    const { runtime } = await ready({ onAuthorize: async request => { seen.push(request); } });
+    const session = await runtime.sessions.create();
+    const manager = runtime.bindMemory({ consumer: "manager", currentScene: "coding", purpose: "management", sessionRef: session.ref }).memory;
+    const entry = await manager.write({ ...input("Secret body text"), meta: {
+      classification: { scenes: ["coding"], lifecycle: "conversation" }, appliesWhen: { plugins: ["editor"] }, evidence: [{ kind: "said", text: "Evidence text" }],
+    } });
+    const reader = runtime.bindMemory({ consumer: "agent", currentScene: "coding", purpose: "task", sessionRef: session.ref, facts: { plugins: ["editor"] } }).memory;
+    seen.length = 0;
+    expect(await reader.get(entry.ref)).toEqual(entry);
+    expect(seen).toHaveLength(1);
+    const [request] = seen;
+    expect(Object.keys(request!).sort()).toEqual(["action", "appId", "context", "operation", "origin", "refs", "scopes"]);
+    expect(request).toMatchObject({ action: "read", operation: "read", origin: "model", scopes: [OWNER], refs: [entry.ref],
+      context: { consumer: "agent", currentScene: "coding", purpose: "task", sessionRef: session.ref, facts: { plugins: ["editor"] } } });
+    expect(Object.isFrozen(request)).toBe(true);
+    expect(Object.isFrozen(request!.context.facts!.plugins)).toBe(true);
+    expect(JSON.stringify(request)).not.toMatch(/Secret|Evidence|conversation/);
   });
 
-  it("WARM-03 显式只读 list 输入深冻结且保留普通 prototype，最终 current 使用同批原件", async () => {
-    for (const purpose of ["task", "management"] as const) {
-      let reading = false, mutableChecks = 0;
-      const authorized: MemoryAuthorizationRequest[] = [], checked: MemoryAuthorizationRequest[] = [];
-      const deepFrozen = (value: unknown): void => {
-        if (value === null || typeof value !== "object") return;
-        expect(Object.isFrozen(value)).toBe(true);
-        for (const child of Object.values(value)) deepFrozen(child);
-      };
-      const { runtime } = await ready({ indexed: true, readInput: "frozen",
-        onAuthorizeBatch: async batch => {
-          if (reading) { deepFrozen(batch); await Promise.resolve(); }
-          else {
-            mutableChecks++;
-            expect(Object.isFrozen(batch)).toBe(false);
-            expect(Object.isFrozen(batch[0])).toBe(false);
-          }
-        },
-        onAuthorize: async request => {
-          if (!reading) return;
-          authorized.push(request);
-          expect(Object.getPrototypeOf(request)).toBe(Object.prototype);
-          expect(Object.getPrototypeOf(request.context.sessionRef)).toBe(Object.prototype);
-          expect(Object.getPrototypeOf(request.context.facts)).toBe(Object.prototype);
-          expect(Object.getPrototypeOf(request.target.classification)).toBe(Object.prototype);
-          expect(Reflect.set(request.context.sessionRef!, "id", "changed-session")).toBe(false);
-          expect(() => (request.context.facts!.plugins as string[]).push("changed-plugin")).toThrow();
-        },
-        onCurrent: batch => { if (reading) checked.push(...batch); },
-      });
-      const session = await runtime.sessions.create();
-      const manager = runtime.bindMemory({ consumer: "manager", currentScene: "coding", purpose: "management", sessionRef: session.ref }).memory;
-      const entry = await manager.write({ ...input("Read-only authority Session body"), meta: {
-        classification: { scenes: ["coding"], lifecycle: "conversation" }, appliesWhen: { plugins: ["editor"] },
-      } });
-      expect(mutableChecks).toBeGreaterThan(0);
-      const context = { consumer: purpose === "management" ? "manager" : "agent", currentScene: "coding", purpose,
-        sessionRef: { kind: "session", id: session.ref.id, revision: 1 }, facts: { plugins: ["editor"] } } as const;
-      reading = true;
-      expect(await runtime.bindMemory(context).memory.list(OWNER)).toEqual([entry]);
-      expect(authorized).toHaveLength(3); expect(checked).toHaveLength(3);
-      for (const [at, request] of authorized.entries()) {
-        expect(request).toBe(checked[at]); expect(isDeepStrictEqual(request.context, context)).toBe(true);
-        expect(request.action).toBe("read");
-      }
-      reading = false;
-      expect(await manager.get(entry.ref)).toEqual(entry);
-    }
-  });
-
-  it("WARM-03 只读策略异常不重试 mutable，后续调用重新授权而不缓存许可", async () => {
-    const failure = new TypeError("read-only authority failed");
-    let reading = false, fail = true, batches = 0, currents = 0;
-    const { runtime, grants } = await ready({ indexed: true, readInput: "frozen",
-      onAuthorizeBatch: async batch => {
-        if (!reading) return;
-        batches++; expect(Object.isFrozen(batch)).toBe(true);
-        await Promise.resolve(); if (fail) throw failure;
-      },
-      onCurrent: () => { if (reading) currents++; },
-    });
+  it("App 策略异常原样抛出，下一次调用重新询问而不缓存许可", async () => {
+    const failure = new TypeError("authority failed");
+    let fail = false, calls = 0;
+    const { runtime } = await ready({ onAuthorize: async () => { calls += 1; if (fail) throw failure; } });
     const entry = await runtime.memory.write(input("Authority exceptions are not grants"));
     const reader = task(runtime, "coding").memory;
-    reading = true;
+    fail = true; calls = 0;
     await expect(reader.list(OWNER)).rejects.toBe(failure);
-    expect(batches).toBe(1); expect(currents).toBe(0);
+    expect(calls).toBe(1);
     fail = false;
     expect(await reader.list(OWNER)).toEqual([entry]);
-    expect(batches).toBe(4); expect(currents).toBe(3);
-    grants.deniedIds.push(entry.ref.id);
-    expect(await reader.list(OWNER)).toEqual([]);
-    expect(batches).toBeGreaterThan(4);
-    grants.deniedIds.length = 0;
-    expect(await reader.list(OWNER)).toEqual([entry]);
+    expect(calls).toBe(2);
   });
 
   it("候选许可不能代替正式目标许可：创建或合并预检拒绝时零占用，仍可丢弃", async () => {
     let denyFormal = false;
     const { runtime, host, grants } = await ready({ onAuthorize: async (request) => {
       // A read-only permission service may answer differently for candidate and formal targets.
-      grants.enabled = !(denyFormal && request.action === "approve" && request.target.ref.kind === "memory");
+      grants.enabled = !(denyFormal && request.action === "approve" && (request.refs ?? []).some((ref) => ref.kind === "memory"));
     } });
     const target = await runtime.memory.write(input("Target"));
     const create = await runtime.memoryCandidates.propose(input("Candidate create"), { expectedVersion: 0, operationId: "propose-301" });
@@ -545,10 +503,10 @@ describe("分类与统一记忆访问门", () => {
   it("持久重读等待内撤权，不能返回首次许可时读到的正文", async () => {
     const { runtime, host, grants } = await ready();
     const entry = await runtime.memory.write(input("Restricted body"));
-    const get = host.storage.get.bind(host.storage); let reads = 0;
+    const get = host.storage.get.bind(host.storage); let armed = true;
     host.storage.get = async (request) => {
       const result = await get(request);
-      if (request.kind.endsWith("~memories") && ++reads === 3) grants.enabled = false;
+      if (armed && request.kind.endsWith("~memories")) { armed = false; grants.enabled = false; }
       return result;
     };
     await expect(task(runtime, "coding").memory.get(entry.ref)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
@@ -561,7 +519,7 @@ describe("分类与统一记忆访问门", () => {
       const started = new Promise<void>((resolve) => { entered = resolve; });
       const blocked = new Promise<void>((resolve) => { release = resolve; });
       const { runtime } = await ready({ onAuthorize: async (request) => {
-        if (armed && request.action === "read" && request.target.ref.kind === "memory-candidate") {
+        if (armed && request.action === "read" && (request.refs ?? []).some((ref) => ref.kind === "memory-candidate")) {
           armed = false; entered(); await blocked;
         }
       } });
@@ -602,12 +560,12 @@ describe("分类与统一记忆访问门", () => {
       let entered!: () => void, release!: () => void;
       const started = new Promise<void>((resolve) => { entered = resolve; });
       const blocked = new Promise<void>((resolve) => { release = resolve; });
-      const get = host.storage.get.bind(host.storage); let reads = 0;
+      const get = host.storage.get.bind(host.storage); let armed = true;
       host.storage.get = async (request) => {
         const value = await get(request);
         // The old metadata and secure body are already a consistent snapshot.
-        // Delay its final metadata response until the same owner commits v2.
-        if (request.kind.endsWith("~memories") && ++reads === 2) { entered(); await blocked; }
+        // Delay its response until the same owner commits v2.
+        if (armed && request.kind.endsWith("~memories")) { armed = false; entered(); await blocked; }
         return value;
       };
       const reading = mode === "hydrate-update" ? runtime.memory.hydrate([OWNER]) : runtime.memory.get(entry.ref);
@@ -623,13 +581,11 @@ describe("分类与统一记忆访问门", () => {
     }
   });
 
-  it("集合先逐条通过，检查后项时撤销前项：最终整批许可拒绝所有读取和跨范围导出", async () => {
+  it("集合读取的唯一许可等待内撤权：所有读取和跨范围导出拒绝", async () => {
     for (const mode of ["getMany", "list", "recall", "context", "candidate-list", "export"] as const) {
-      let armed = false, firstId: string | undefined;
+      let armed = false;
       const { runtime, grants } = await ready({ onAuthorize: async (request) => {
-        if (!armed || !["read"].includes(request.action)) return;
-        if (firstId === undefined) firstId = request.target.ref.id;
-        else if (request.target.ref.id !== firstId) grants.deniedIds = [firstId];
+        if (armed && request.action === "read") { armed = false; grants.enabled = false; }
       } });
       const first = await runtime.memory.write(input("First body"));
       const second = await runtime.memory.write({ ...input("Second body"), ...(mode === "export" ? { scope: "project", owner: "alpha" } : {}) });
@@ -645,14 +601,14 @@ describe("分类与统一记忆访问门", () => {
         : mode === "candidate-list" ? runtime.memoryCandidates.list(OWNER)
         : exportMemories({ store: runtime.memory, scopes: [OWNER, { scope: "project", owner: "alpha" }], ownerMapping: {} });
       await expect(reading).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
-      expect(grants.deniedIds).toHaveLength(1);
+      expect(grants.enabled).toBe(false);
     }
   });
 
   it("getMany 去重并省略缺失，授权等待内前项改变则整批失败", async () => {
     let change: (() => Promise<unknown>) | undefined, secondId: string | undefined;
     const { runtime } = await ready({ onAuthorize: async (request) => {
-      if (request.action === "read" && request.target.ref.id === secondId && change !== undefined) {
+      if (request.action === "read" && (request.refs ?? []).some((ref) => ref.id === secondId) && change !== undefined) {
         const work = change; change = undefined; await work();
       }
     } });
@@ -696,14 +652,12 @@ describe("分类与统一记忆访问门", () => {
     }
   });
 
-  it("授权callback修改安全投影不能延长内部canonical期限", async () => {
-    let now = 1000, readChecks = 0;
+  it("授权等待内到期由 SDK 在许可之后判定；App 收到的请求冻结，改不动 canonical 期限", async () => {
+    let now = 1000, readChecks = 0, frozen = false;
     const { runtime, host } = await ready({ onAuthorize: async (request) => {
-      if (request.action === "read" && ++readChecks === 2) {
+      if (request.action === "read" && request.context.purpose === "task" && ++readChecks === 1) {
         now = 2001;
-        // An App must not be able to change the SDK's canonical lifecycle facts
-        // by mutating the object it received from the read-only grant port.
-        Object.assign(request.target, { expiresAtMs: 9000 });
+        frozen = Object.isFrozen(request);
       }
     } });
     const clock = await host.readClock(); host.readClock = async () => ({ ...clock, wallTimeMs: now });
@@ -711,7 +665,7 @@ describe("分类与统一记忆访问门", () => {
       classification: { scenes: ["coding"], lifecycle: "temporary" }, expiresAtMs: 2000,
     } });
     await expect(task(runtime, "coding").memory.get(entry.ref)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
-    expect(readChecks).toBe(2);
+    expect(readChecks).toBe(1); expect(frozen).toBe(true);
     expect((await runtime.memory.get(entry.ref))?.meta.expiresAtMs).toBe(2000);
   });
 

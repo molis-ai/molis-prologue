@@ -191,6 +191,7 @@ createIgnoreRules
 createImageAdapterRegistry
 createLineageGraph
 createLineExporter
+createLocalMemoryAuthority
 createLocalQueue
 createMcpRegistry
 createMemoryStore
@@ -250,6 +251,7 @@ DEFAULT_MCP_REQUEST_TIMEOUT_MS
 DEFAULT_MEMORY_FORMATION_LIMITS
 DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY
 DEFAULT_MEMORY_MODEL_ORIGIN
+DEFAULT_MEMORY_TAXONOMY
 DEFAULT_MICRO_COMPACTION
 DEFAULT_MODULE_CONFIG
 DEFAULT_OBJECTIVE_LIMITS
@@ -495,6 +497,7 @@ listBuiltInProtocols
 listOpenWork
 ListPage
 loadPolicySnapshot
+LOCAL_MEMORY_CONSUMER
 LocalQueue
 LoggedEvent
 MAX_BOARD_INPUT_REFS
@@ -554,12 +557,13 @@ MEMORY_META_LIMITS
 MEMORY_ROW_SHAPE
 MEMORY_TASK_TEXT_MAX_CHARS
 MemoryAccessTarget
-MemoryAdoptionAuthorizationRequest
 MemoryAppendInput
 MemoryApproval
 MemoryApprovalRequirement
 MemoryAuthority
+MemoryAuthorizationDecision
 MemoryAuthorizationRequest
+MemoryAuthorizationScope
 MemoryBatchItem
 MemoryBatchItemResult
 MemoryBatchMutation
@@ -593,9 +597,7 @@ MemoryKeyCreateInput
 MemoryKeyReplaceInput
 memoryKeywords
 MemoryListScopesInput
-MemoryManagementAuthorizationRequest
 MemoryManagementFilter
-MemoryManagementGrant
 MemoryMessageMeasurement
 MemoryMessageProjection
 MemoryMeta
@@ -619,8 +621,6 @@ MemoryPromoted
 MemoryPromotionIdentity
 MemoryPromotionPolicy
 MemoryPromotionRequest
-MemoryPurgeInspection
-MemoryPurgeInspectionAuthorizationRequest
 MemoryPurgeOptions
 MemoryPurgePreviewInput
 MemoryPurgePreviewItem
@@ -629,16 +629,15 @@ MemoryReadFallback
 MemoryReadMode
 MemoryReadOptions
 MemoryRecallAttempt
-MemoryRecallAuthorizationRequest
 MemoryRecallCost
 MemoryRecaller
 MemoryRecallerResult
 MemoryRecallerUsage
 MemoryRecallFilter
-MemoryRecallGrant
 MemoryRecallLimits
 MemoryRecallReader
 MemoryRecallReference
+MemoryRequestOrigin
 MemoryRestoreOptions
 MemoryRetentionMode
 MemoryRevision
@@ -6930,15 +6929,11 @@ export interface StdioServerSpec {
     }) => void;
 }
 
-memory/core/access.d.ts :: MemoryAccessRequest
-export interface MemoryAccessRequest {
-    readonly action: MemoryOperation;
-    readonly target: MemoryAccessTarget;
-    readonly before?: MemoryAccessTarget;
-    readonly readMode?: MemoryReadMode;
-    readonly writeMode?: "append" | "reject" | "replace";
-    readonly purgeSelection?: MemorySessionPurgeSelection;
-}
+memory/core/access.d.ts :: createLocalMemoryAuthority
+export declare function createLocalMemoryAuthority(defaultContext?: MemoryCallerContext): MemoryAuthority;
+
+memory/core/access.d.ts :: LOCAL_MEMORY_CONSUMER
+LOCAL_MEMORY_CONSUMER = "local-user"
 
 memory/core/access.d.ts :: MemoryAccessTarget
 export interface MemoryAccessTarget {
@@ -6963,36 +6958,34 @@ export interface MemoryAccessTarget {
     readonly identityKnown: boolean;
 }
 
-memory/core/access.d.ts :: MemoryAdoptionAuthorizationRequest
-export interface MemoryAdoptionAuthorizationRequest {
-    readonly appId: string;
-    readonly context: MemoryCallerContext;
-    readonly scopes: readonly {
-        readonly scope: MemoryScope;
-        readonly owner: string;
-    }[];
-}
-
 memory/core/access.d.ts :: MemoryAuthority
 export interface MemoryAuthority {
     readonly defaultContext?: MemoryCallerContext;
-    readonly readInput?: "frozen";
-    authorize(requests: readonly MemoryAuthorizationRequest[]): Promise<boolean>;
-    assertCurrent?(requests: readonly MemoryAuthorizationRequest[]): void;
-    authorizeEach?(requests: readonly MemoryAuthorizationRequest[]): Promise<readonly boolean[]>;
-    authorizeRecall?(request: MemoryRecallAuthorizationRequest): Promise<MemoryRecallGrant>;
-    authorizeManagement?(request: MemoryManagementAuthorizationRequest): Promise<MemoryManagementGrant>;
-    authorizeAdoption?(request: MemoryAdoptionAuthorizationRequest): Promise<boolean>;
-    authorizePurgeInspection?(request: MemoryPurgeInspectionAuthorizationRequest): Promise<boolean>;
-    assertPurgeInspectionCurrent?(request: MemoryPurgeInspectionAuthorizationRequest): void;
+    authorize(request: MemoryAuthorizationRequest): Promise<MemoryAuthorizationDecision>;
+}
+
+memory/core/access.d.ts :: MemoryAuthorizationDecision
+export interface MemoryAuthorizationDecision {
+    readonly allowed: boolean;
+    readonly revoked?: AbortSignal;
 }
 
 memory/core/access.d.ts :: MemoryAuthorizationRequest
-export interface MemoryAuthorizationRequest extends Omit<MemoryAccessRequest, "action"> {
+export interface MemoryAuthorizationRequest {
+    readonly appId: string;
     readonly action: MemoryPolicyAction;
     readonly operation: MemoryOperation;
-    readonly appId: string;
+    readonly origin: MemoryRequestOrigin;
     readonly context: MemoryCallerContext;
+    readonly scopes: readonly MemoryAuthorizationScope[];
+    readonly refs?: readonly (ExactRef<"memory"> | ExactRef<"memory-candidate">)[];
+    readonly purgeSelection?: MemorySessionPurgeSelection;
+}
+
+memory/core/access.d.ts :: MemoryAuthorizationScope
+export interface MemoryAuthorizationScope {
+    readonly scope: MemoryScope;
+    readonly owner: string;
 }
 
 memory/core/access.d.ts :: MemoryCallerContext
@@ -7009,35 +7002,8 @@ export interface MemoryCallerContext {
     }>;
 }
 
-memory/core/access.d.ts :: MemoryManagementAuthorizationRequest
-export interface MemoryManagementAuthorizationRequest {
-    readonly appId: string;
-    readonly context: MemoryCallerContext;
-    readonly scope: MemoryScope;
-    readonly owner: string;
-    readonly filter: MemoryManagementFilter;
-}
-
-memory/core/access.d.ts :: MemoryManagementGrant
-export type MemoryManagementGrant = MemoryRecallGrant;
-
-memory/core/access.d.ts :: MemoryRecallAuthorizationRequest
-export interface MemoryRecallAuthorizationRequest {
-    readonly appId: string;
-    readonly context: MemoryCallerContext;
-    readonly scopes: readonly {
-        readonly scope: MemoryScope;
-        readonly owner: string;
-    }[];
-    readonly filter: MemoryRecallFilter;
-    readonly readMode: MemoryReadMode;
-}
-
-memory/core/access.d.ts :: MemoryRecallGrant
-export interface MemoryRecallGrant {
-    readonly allowed: boolean;
-    readonly storageCost?: "visible" | "redacted";
-}
+memory/core/access.d.ts :: MemoryRequestOrigin
+export type MemoryRequestOrigin = "model" | "app" | "policy";
 
 memory/core/access.d.ts :: MemorySessionState
 export type MemorySessionState = (ref: ExactRef<"session">) => Promise<"active" | "archived" | "purged" | undefined>;
@@ -7458,17 +7424,15 @@ export interface MemoryPage {
     readonly items: readonly MemoryEntry[];
     readonly cursor?: string;
     readonly exhausted: boolean;
-    readonly stopped: "end" | "limit" | "scan-limit" | "unknown";
+    readonly stopped: "end" | "limit" | "scan-limit";
     readonly total: {
         readonly kind: "exact";
         readonly value: number;
     } | {
         readonly kind: "unknown";
     };
-    readonly scanned: number | "unknown";
-    readonly cost: Readonly<Omit<MemoryScanCost, "bodyReads"> & {
-        bodyReads: number | "unknown";
-    }>;
+    readonly scanned: number;
+    readonly cost: Readonly<MemoryScanCost>;
 }
 
 memory/core/management.d.ts :: MemoryPageQuery
@@ -7582,7 +7546,7 @@ export interface RecallResult {
     readonly policyVersion?: number;
     readonly taxonomyVersion?: number;
     readonly cost: MemoryRecallCost;
-    readonly stopped: "end" | "algorithm-stop" | "scan-limit" | "candidate-limit" | "item-limit" | "char-limit" | "not-started" | "interrupted" | "unknown";
+    readonly stopped: "end" | "algorithm-stop" | "scan-limit" | "candidate-limit" | "item-limit" | "char-limit" | "not-started" | "interrupted";
     readonly errorCode?: string;
 }
 
@@ -8061,6 +8025,9 @@ export type VectorBackend = (query: RecallQuery, entries: readonly MemoryEntry[]
 memory/core/policy.d.ts :: DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY
 DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY = 20
 
+memory/core/policy.d.ts :: DEFAULT_MEMORY_TAXONOMY
+DEFAULT_MEMORY_TAXONOMY: MemoryTaxonomy
+
 memory/core/policy.d.ts :: MemoryApprovalRequirement
 export type MemoryApprovalRequirement = "person" | "person-or-policy";
 
@@ -8317,29 +8284,6 @@ type TargetIdentity = {
         readonly owner: string;
     };
     readonly sessionRef?: MemoryEntry["meta"]["sessionRef"];
-};
-
-memory/core/purge-selection.d.ts :: MemoryPurgeInspection
-export type MemoryPurgeInspection = {
-    readonly purpose: "session-preview";
-    readonly kind: "memory" | "memory-candidate";
-    readonly selection: MemorySessionPurgeSelection;
-} | {
-    readonly purpose: "session-purge";
-    readonly selection: MemorySessionPurgeSelection;
-    readonly ref: ExactRef<"memory"> | ExactRef<"memory-candidate">;
-    readonly identity: {
-        readonly scope: MemoryScope;
-        readonly owner: string;
-    };
-    readonly expectedVersion: number;
-    readonly operationId: string;
-};
-
-memory/core/purge-selection.d.ts :: MemoryPurgeInspectionAuthorizationRequest
-export type MemoryPurgeInspectionAuthorizationRequest = MemoryPurgeInspection & {
-    readonly appId: string;
-    readonly context: MemoryCallerContext;
 };
 
 memory/core/purge-selection.d.ts :: MemorySessionPurgePreviewInput

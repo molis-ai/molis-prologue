@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createPrologueError, createRuntime, type MemoryMeta, type Runtime } from "../src/index.js";
+import { createRuntime, type MemoryMeta, type Runtime } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 
@@ -18,17 +18,21 @@ afterEach(async () => {
 async function ready(root = mkdtempSync(join(tmpdir(), "prologue-edit-replay-")), at = START, restriction?: "kind" | "retention" | "key-mode") {
   if (!roots.includes(root)) roots.push(root);
   const host = createNodeHost({ storageRoot: root }), clock = host.readClock.bind(host);
-  const time = { now: at };
-  host.readClock = async () => ({ ...await clock(), wallTimeMs: time.now });
+  // `onClock` runs once at the next Host clock read: inside a local check, after its Session proof was captured.
+  const time = { now: at, onClock: undefined as (() => Promise<void>) | undefined };
+  host.readClock = async () => { const reading = await clock(), hook = time.onClock; time.onClock = undefined; await hook?.(); return { ...reading, wallTimeMs: time.now }; };
   const fixture = memoryFixture(APP.appId, [OWNER], ["write", "read"]);
-  const grants = { allowed: true, current: true, afterAuthorize: undefined as (() => Promise<void>) | undefined };
+  // Setting `current` false revokes every decision already handed out (their revoked signal aborts).
+  let revocation = new AbortController(), current = true;
+  const grants = { allowed: true, afterAuthorize: undefined as (() => Promise<void>) | undefined,
+    get current() { return current; },
+    set current(value: boolean) { if (!value) revocation.abort(); else if (!current) revocation = new AbortController(); current = value; } };
   const runtime = await createRuntime({ app: APP, host, memoryAuthority: { ...fixture.memoryAuthority,
-    async authorize(requests) {
-      const allowed = grants.allowed && await fixture.memoryAuthority.authorize(requests);
+    async authorize(request) {
+      const allowed = grants.allowed && (await fixture.memoryAuthority.authorize(request)).allowed, revoked = revocation.signal;
       await grants.afterAuthorize?.();
-      return allowed;
+      return { allowed: allowed && current, revoked };
     },
-    assertCurrent() { if (!grants.current) throw createPrologueError("MEMORY_SCOPE_DENIED", "The current grant was withdrawn."); },
   },
     config: { memory: { ...fixture.config.memory, keyDomains: ["preferences"],
       matrix: { default: { ...fixture.config.memory.matrix.default,
@@ -225,10 +229,11 @@ describe.each(["setMeta", "update"] as const)("committed %s replay on real Node 
         a.grants.afterAuthorize = blockAuthorization;
       } else {
         const commit = a.host.storage.commit.bind(a.host.storage);
+        // The lost receipt is reconciled under the operation's own decision: wait inside that local recheck.
         a.host.storage.commit = async input => {
           const result = await commit(input);
           if (input.kind.endsWith("~memories")) {
-            a.time.now = EXPIRY + 1; a.grants.afterAuthorize = blockAuthorization;
+            a.time.now = EXPIRY + 1; a.time.onClock = async () => { entered(); await held; };
             throw new Error("Host receipt lost before concurrent observation");
           }
           return result;
@@ -265,7 +270,7 @@ describe.each(["setMeta", "update"] as const)("committed %s replay on real Node 
     });
   });
 
-  it("keeps the Session proof across the final authorization wait", async () => {
+  it("keeps the Session proof across the waits of the final check", async () => {
     const { runtime, time, writes, grants } = await ready(), session = await runtime.sessions.create();
     const memory = runtime.bindMemory({ consumer: "test-person", currentScene: "coding", purpose: "management", sessionRef: session.ref }).memory;
     const request = await seed(memory, { sessionRef: session.ref });
@@ -273,7 +278,10 @@ describe.each(["setMeta", "update"] as const)("committed %s replay on real Node 
     time.now = EXPIRY + 1;
     const before = writes.memories;
     let transitioned = false;
-    grants.afterAuthorize = async () => { grants.afterAuthorize = undefined; await session.archive(); await session.restore(); transitioned = true; };
+    grants.afterAuthorize = async () => {
+      grants.afterAuthorize = undefined;
+      time.onClock = async () => { await session.archive(); await session.restore(); transitioned = true; };
+    };
     await expect(edit(memory, method, request)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
     expect(transitioned).toBe(true);
     expect(writes.memories).toBe(before);

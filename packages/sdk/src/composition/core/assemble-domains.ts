@@ -11,7 +11,10 @@ import type { TerminalOutcome } from "../../delivery/core/index.js";
 import {
   type MemoryPurgePreviewInput,
   createMemoryAccess,
+  isLocalMemoryAuthority,
   compileMemoryPolicy,
+  DEFAULT_MEMORY_TAXONOMY,
+  LOCAL_MEMORY_CONSUMER,
   freezeMemoryRecaller,
   freezeMemoryPromotion,
   type MemoryRecaller,
@@ -83,26 +86,34 @@ function assembleMemory(scope: MemoryDomainScope, lifecycle: ReturnType<typeof c
     ...(promotion === undefined ? {} : { promotion }),
     ...(input.memorySources === undefined ? {} : { sources: input.memorySources }),
   } });
-  const bind = (context: MemoryCallerContext | undefined, config: typeof runtimeConfig.memory, sessionLineage?: readonly string[]) => {
+  // Without an App authority memory stays unavailable. Only the opt-in local authority (createLocalMemoryAuthority)
+  // brings the default taxonomy and caller; an App's own authority without a taxonomy behaves as before.
+  const authority = input.memoryAuthority, local = isLocalMemoryAuthority(authority);
+  const compile = (config: typeof runtimeConfig.memory) => {
     const { modelOrigin: _modelOrigin, maxRevisionsPerEntry, ...policyConfig } = config;
     if (policyConfig.taxonomy === undefined && (policyConfig.version !== undefined || policyConfig.matrix !== undefined
       || policyConfig.budgets !== undefined || policyConfig.limits !== undefined || policyConfig.keyDomains !== undefined || policyConfig.formation !== undefined
       || (policyConfig.preset !== undefined && !["manual", "off"].includes(policyConfig.preset)))) {
       throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Memory policy needs an App taxonomy and versioned matrix.");
     }
-    const policy = policyConfig.taxonomy === undefined ? undefined : compileMemoryPolicy({
-      ...(policyConfig as MemoryPolicyConfig),
-      limits: { maxRevisionsPerEntry, ...policyConfig.limits },
-    }, {
+    if (policyConfig.taxonomy === undefined && !local) return undefined;
+    // The opt-in local default reads explicit and task memory (OM-M03); the manual preset itself is unchanged.
+    const recipe: MemoryPolicyConfig = policyConfig.taxonomy === undefined
+      ? { version: 1, taxonomy: DEFAULT_MEMORY_TAXONOMY, matrix: { default: { read: { modes: ["explicit", "task"] } } },
+        ...(policyConfig.preset === undefined ? {} : { preset: policyConfig.preset }) }
+      : policyConfig as MemoryPolicyConfig;
+    return compileMemoryPolicy({ ...recipe, limits: { maxRevisionsPerEntry, ...recipe.limits } }, {
       appId: identity.app.appId,
       recallAlgorithms: ["keyword", ...(input.vectorRecall === undefined ? [] : ["vector"]), ...(recaller === undefined ? [] : [recaller.algorithm])],
     });
+  };
+  const bind = (context: MemoryCallerContext | undefined, config: typeof runtimeConfig.memory, sessionLineage?: readonly string[]) => {
+    const policy = compile(config);
     const access = createMemoryAccess({
-      appId: identity.app.appId, now, maxRevisionsPerEntry,
+      appId: identity.app.appId, now, maxRevisionsPerEntry: config.maxRevisionsPerEntry,
       ...(context === undefined ? {} : { context }),
       ...(sessionLineage === undefined || sessionLineage.length === 0 ? {} : { sessionLineage }),
-      ...(input.memoryAuthority === undefined ? {} : { authority: input.memoryAuthority }),
-      ...(policy === undefined ? {} : { policy }),
+      ...(authority === undefined ? {} : { authority }), ...(policy === undefined ? {} : { policy }),
       captureSession: lifecycle.capture,
       sessionState: (ref) => {
         assertReady(scope.cells);
@@ -112,7 +123,11 @@ function assembleMemory(scope: MemoryDomainScope, lifecycle: ReturnType<typeof c
     });
     return Object.freeze({ memory: memoryOwner.bind(access), candidates: candidateOwner.bind(access), access });
   };
-  const { memory, candidates: memoryCandidates } = bind(input.memoryAuthority?.defaultContext, runtimeConfig.memory);
+  // The opt-in local user manages their own memory in the taxonomy's first default scene unless it named a context.
+  const scenes = local ? compile(runtimeConfig.memory)!.taxonomy.scenes : undefined;
+  const runtimeContext: MemoryCallerContext | undefined = authority?.defaultContext ?? (scenes === undefined ? undefined
+    : { consumer: LOCAL_MEMORY_CONSUMER, currentScene: scenes.default?.[0] ?? scenes.values[0]!.id, purpose: "management" });
+  const { memory, candidates: memoryCandidates } = bind(runtimeContext, runtimeConfig.memory);
   const bindMemory = (context: MemoryCallerContext) => {
     const { memory, candidates, access } = bind(context, runtimeConfig.memory);
     return Object.freeze({ memory, candidates,

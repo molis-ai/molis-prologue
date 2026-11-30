@@ -44,7 +44,7 @@ async function ready(options: { dir?: string; extractor?: MemoryExtractor | "non
     taxonomy: { ...policy.taxonomy, kinds: { ...policy.taxonomy.kinds, values: [...policy.taxonomy.kinds.values, { id: "preference", label: "Preference" }] } },
     matrix: { default: { ...policy.matrix.default!, formation: options.formation ?? (implementation === undefined ? [] : ["run-end"] as const) } } } };
   const runtime = await createRuntime({ app: APP, host, config,
-    memoryAuthority: { ...fixture.memoryAuthority, async authorize(requests) { return (options.allowed?.() ?? true) && fixture.memoryAuthority.authorize(requests); } },
+    memoryAuthority: { ...fixture.memoryAuthority, async authorize(request) { return { allowed: (options.allowed?.() ?? true) && (await fixture.memoryAuthority.authorize(request)).allowed }; } },
     ...(options.sources === "none" ? {} : { memorySources: sources }),
     ...(implementation === undefined ? {} : { slots: { "memory-extractor": { implementation: "scripted", version: "1", ...(options.disabled === true ? { disabled: true } : {}), impl: {
       async extract(input) { calls += 1; return implementation.extract(input); },

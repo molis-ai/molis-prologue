@@ -77,7 +77,7 @@ async function fixture(options: { summary?: string; revokeDuringCompaction?: boo
       network: { model: true, loopback: true }, posture: { sandbox: "read-only" },
       config: configured.config, contextTokenCounter: counter,
       memoryAuthority: { ...configured.memoryAuthority,
-        authorize: async (queries) => allowed && configured.memoryAuthority.authorize(queries),
+        authorize: async (request) => ({ allowed: allowed && (await configured.memoryAuthority.authorize(request)).allowed }),
       },
       rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
     });
