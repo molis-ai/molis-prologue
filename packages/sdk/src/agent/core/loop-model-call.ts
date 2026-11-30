@@ -104,9 +104,10 @@ export async function prepareModelCall(scope: LoopScope, turnState: TurnState): 
         if (stopIfHalted(turnState.pending, false)) {
           return;
         }
-        // 压是为了省窗口，不是窗口已经放不下：放得下、调用方又允许，就用原来的接着跑。
+        // 压是为了省窗口，不是窗口已经放不下：只是摘要坏了、原来的放得下，就用原来的接着跑（`compaction-failed` 已发），
+        // 再攒一个 `compactAboveTokens` 后再压。调用方明说 `false` 才当场失败；记忆复核被拒照旧失败（`C-09`）。
         let fits = false;
-        if (input.guards.continueWhenCompactionFails === true) {
+        if (compacted.summaryOnly && input.guards.continueWhenCompactionFails !== false) {
           try {
             const visible = sentHistoryOf(history, input.guards.microCompaction);
             assertWindowFits({ prefix: prefix(), history: visible, windowTokens, tools: input.recipe.toolSpecs(), counter: input.guards.tokenCounter });

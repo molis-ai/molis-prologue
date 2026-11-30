@@ -271,6 +271,8 @@ type AgentStartScope = Pick<
     | "subagentLineage"
     | "childStartBarrier"
     | "subagentRegistry"
+    | "sessionLinks"
+    | "sessionTreeEdges"
     | "knownSessions"
     | "sessionLifecycle"
     | "effectTreePause"

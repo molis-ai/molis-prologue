@@ -76,6 +76,7 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
         .join("\n"),
       onError: input.guards.guardrailOnError,
       isCancelled: input.run.isCancelled,
+      ...(input.run.signal === undefined ? {} : { signal: input.run.signal }),
     });
     if (input.run.isCancelled() || input.guards.control.shouldStop()) {
       input.guards.control.settle(input.guards.control.state === "stopped" ? "stopped" : "cancelled");
@@ -161,9 +162,14 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
         return;
       }
     }
+    // 轮次用完：说清用了几轮、怎么放宽。码仍是 `TOOL_FAILED`（改成预算码留待下一批接口变更）。
     done({
       type: "failed",
-      error: createPrologueError("TOOL_FAILED", "The agent stopped after too many tool turns."),
+      error: createPrologueError(
+        "TOOL_FAILED",
+        `This run used all ${String(input.recipe.frozen.maxTurns)} of its turns and stopped before another model call; ` +
+          "raise budget.maxTurns or config.agent.maxTurns to let it go further.",
+      ),
     });
   } finally {
     stopInterruptWatch();

@@ -336,7 +336,7 @@ export function wireRunCollaborators(
         : { onStarted: subagentOptions.onStarted }),
       ...(heldCompactor === undefined ? {} : { compactor: heldCompactor }),
       compactAboveTokens,
-      ...(continueWhenCompactionFails ? { continueWhenCompactionFails } : {}),
+      continueWhenCompactionFails,
       windowTokens,
       // 派出在这一跑绑的节点底下：孩子的步骤是它的后代。
       collaboration: () => runCells.collaboration?.binding,

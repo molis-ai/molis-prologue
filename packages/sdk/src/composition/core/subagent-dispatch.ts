@@ -133,7 +133,7 @@ function childContextForSubagent(input: {
   return {
     compactAboveTokens: input.compactAboveTokens,
     windowTokens: input.windowTokens,
-    ...(input.continueWhenCompactionFails === true ? { continueWhenCompactionFails: true } : {}),
+    ...(input.continueWhenCompactionFails === false ? { continueWhenCompactionFails: false } : {}),
     ...(inherited?.projectTrusted === true ? { projectTrusted: true } : {}),
     ...(inherited?.homeInstructions === undefined ? {} : { homeInstructions: inherited.homeInstructions }),
     ...(inherited?.nestedRules === undefined ? {} : { nestedRules: inherited.nestedRules }),

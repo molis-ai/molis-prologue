@@ -102,6 +102,11 @@ describe("按模块分组的配置：谁盖得住谁", () => {
     expect(resolveModuleConfig(undefined, undefined)).toEqual(DEFAULT_MODULE_CONFIG);
   });
 
+  it("没点名轮次时默认 20 轮（D-50 / A-08）", () => {
+    expect(DEFAULT_MODULE_CONFIG.agent.maxTurns).toBe(20);
+    expect(resolveModuleConfig().agent.maxTurns).toBe(20);
+  });
+
   it("场景包盖得住模块默认", () => {
     const resolved = resolveModuleConfig(PACK);
     expect(resolved.agent.maxTurns).toBe(30);
@@ -217,19 +222,23 @@ describe("配置真的到达执行那一段", () => {
         },
         agent: { idempotencyKey: `cfg-${maxTurns}`, mode: "plan" },
       });
-      await new Promise<void>((resolve) => {
+      const end = await new Promise<{ readonly type: string; readonly code?: string }>((resolve) => {
         run.subscribe((event) => {
-          if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") {
-            resolve();
-          }
+          if (event.type === "completed" || event.type === "cancelled") resolve({ type: event.type });
+          if (event.type === "failed") resolve({ type: event.type, code: event.error.code });
         });
       });
-      return probe.prepareCount;
+      return { requests: probe.prepareCount, end };
     }
 
     // 配 1 轮就只发一次；配 2 轮才走得到给答案那一轮。
-    expect(await turnsTaken(1)).toBe(1);
-    expect(await turnsTaken(2)).toBe(2);
+    const one = await turnsTaken(1);
+    expect(one.requests).toBe(1);
+    // 轮次用完：码仍是 `TOOL_FAILED`（改码留待下一批接口变更）。
+    expect(one.end).toEqual({ type: "failed", code: "TOOL_FAILED" });
+    const two = await turnsTaken(2);
+    expect(two.requests).toBe(2);
+    expect(two.end).toEqual({ type: "completed" });
   });
 
   it("`config.context.instructionNames` 决定去读哪几个指令文件", async () => {

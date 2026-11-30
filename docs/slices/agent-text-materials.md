@@ -51,3 +51,7 @@ Resource拥有原字节、精确引用、派生身份与生命周期；Agent拥�
 
 
 线路补验结果：6个精确生产/测试路径已正式集成，`/tmp/flyleaf-text-wire/integrated-paths.json`与accepted.diff列范围。54定向、typecheck/build通过；完整套件初次247文件通过，另有隔离副本缺docs/crates的3个suite加载失败、错误码扫描及浏览器启动时序失败。补齐原只读材料后5个失败文件42项全部通过，未改生产语义或放宽断言。最终干净npm安装包的真实Node/本机HTTPS验证：BOM/CRLF原文从JSON资料消息完整还原、双轮、关重建原Resource、调用中换ref、撤销后二次零请求、预算及自定义packer丢必需材料零请求均通过。正式SDK重建通过。没有把线路包装当作模型必然抗注入的证明。
+
+## 2026-11-30 更新（113-7 `A-06`）
+
+单份不再受「4 倍 `MAX_UNTRUSTED_CHARS` 字节 / `MAX_UNTRUSTED_CHARS` 字」的整份拒绝，只受 `config.resource.publish.maxBytes` 约束；超过单条不可信上限的正文按序切成几段必需 `source-hit` 数据（出处 `resource:<id>@<revision>#<第几段>/<共几段>`，不劈开代理对），拼起来与原正文逐字一致。放不放得下仍由窗口判：放不下整包失败、零模型请求。切之前先对整段做入站筛选（`inboundHoldSpans`），切点挪到可疑命中之前，一句可疑的话整句落在一段里、照样被标出。换掉的打包器只需让每段以必需数据出现（可分块、可摘要），不得丢段或提成指令（`assertRequiredTextMaterialsPacked`）。上文关于 `readFrozenTextMaterials` 的「单份字节 / 字数超限整份拒绝」、关于入包的「text 与原 UTF-8 正文逐字一致」以及验收里的「超限出网前拒绝」，以本节为准。
