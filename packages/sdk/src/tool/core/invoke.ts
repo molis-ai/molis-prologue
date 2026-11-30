@@ -915,8 +915,7 @@ export function createToolInvoker(input: {
       const segments = concurrencySegments(requests, (request) => runsConcurrently(registrationOf(request.name)));
       /**
        * 一笔结果未知（`EFFECT_RECONCILE_REQUIRED`）之后不再开新的屏障——和 Agent 循环停在对账同一个道理：真未知不自动往下做
-       * （底线 #3）。只读且幂等的照常（不改世界）。普通失败仍不连坐。读（`read`）抛这个码不算：效果链把读的说不清收成
-       * `failed`、不进对账，这里也当普通失败。
+       * （底线 #3）。只读且幂等的照常（不改世界）。普通失败仍不连坐。读不进效果链的对账，读（`read`）抛这个码照普通失败处理。
        */
       let reconcile = false;
       for (const segment of segments) {

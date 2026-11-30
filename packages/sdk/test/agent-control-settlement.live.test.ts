@@ -276,7 +276,7 @@ describe("打断：同 Run 继续，取消优先", () => {
   }, 20_000);
 });
 
-describe("未知副作用：同批止步，同 Session 续跑时写停住", () => {
+describe("未知副作用：读抛这个码照普通失败；写的未知让同 Session 续跑时写停住", () => {
   it("读抛 EFFECT_RECONCILE_REQUIRED 不算未知副作用：照普通失败交回模型、原码照给，这一跑照常跑完、不进对账（R4-06，底线 #3；写的未知止步见 node 版）", async () => {
     const probe: MemoryHostPrepareProbe = {};
     const names: string[] = [];
