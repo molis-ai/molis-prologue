@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  createRuntime,
-  QUESTIONNAIRE_LIMITS,
-  type PendingQuestion,
-  type PrologueError,
-} from "../src/index.js";
+import { createRuntime, type PendingQuestion, type PrologueError } from "../src/index.js";
+import { QUESTIONNAIRE_LIMITS } from "../src/effect-policy/api/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };

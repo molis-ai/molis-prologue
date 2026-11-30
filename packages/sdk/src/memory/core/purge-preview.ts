@@ -1,8 +1,7 @@
-import { createPrologueError, isPrologueError, stableStringify, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
-import { checkMemoryCancellation, freezeMemoryValue, memoryRegistryScope, MEMORY_REGISTRY_VERSION, type MemoryRecord, type MemoryRowStore, type MemoryScope, type MemoryStoredRow, type StoredMemory } from "./memory-record.js";
+import { createPrologueError, isPrologueError, stableStringify, type ExactRef } from "../../kernel/core/index.js";
+import { checkMemoryCancellation, freezeMemoryValue, memoryRegistryScope, type MemoryRecord, type MemoryRowStore, type MemoryScope, type MemoryStoredRow, type StoredMemory } from "./memory-record.js";
 import type { MemoryAccess, MemoryAccessRequest, MemoryAccessTarget, MemoryGrant } from "./access.js";
 import type { MemorySourceRef } from "./candidate-sources.js";
-import { memoryDataFields, snapshotMemoryContent } from "./content.js";
 import { normalizeMemoryScan, scanMemoryPage, type MemoryScopeScanInput } from "./scope-scan.js";
 
 import { assertSessionPurgeSelection, normalizePurgePage, type MemorySessionPurgePreviewInput, type MemorySessionPurgeSelection } from "./purge-selection.js";
@@ -36,19 +35,6 @@ export interface MemoryPurgePreviewPage {
   readonly cursor?: string;
   readonly exhausted: boolean;
 }
-export interface MemoryRecoveryInput {
-  readonly ref: ExactRef<"memory">;
-  readonly identity: { readonly scope: MemoryScope; readonly owner: string };
-  readonly signal?: AbortSignal;
-}
-export type MemoryInspection =
-  | { readonly state: "present"; readonly target: MemoryPurgePreviewItem }
-  | { readonly state: "cleared" }
-  | { readonly state: "absent" };
-export type MemoryRecoveryStore = Pick<MemoryRowStore, "get" | "scanValidated"> & {
-  inspectIdentity(scope: { readonly kind: "owner"; readonly id: string }, id: string, version: number):
-    Promise<{ readonly at: number; readonly tombstoned: boolean } | undefined>;
-};
 type Result = { readonly item: MemoryPurgePreviewItem; readonly assertSession: () => void };
 /** Online deletion identities; the existing owner retains the queue, authority and actual purge. */
 export class MemoryPurgePreview {
@@ -66,39 +52,6 @@ export class MemoryPurgePreview {
     }
     const fixed = normalizeMemoryScan(request as MemoryScopedPurgePreviewInput, this.access);
     return enqueue(() => this.preview(fixed));
-  }
-
-  /** Exact reads never turn an arbitrary missing id into a purge receipt. */
-  async inspectExact(request: MemoryRecoveryInput, store: MemoryRecoveryStore): Promise<MemoryInspection> {
-    this.access.assertManagement();
-    const held = snapshotMemoryContent(memoryDataFields(request, 3), this.access.contentLimits, { signal: true });
-    if (Object.keys(held).some(key => !["ref", "identity", "signal"].includes(key))
-      || held.identity === null || typeof held.identity !== "object"
-      || Object.keys(held.identity).some(key => !["scope", "owner"].includes(key)))
-      throw createPrologueError("MEMORY_NOT_ACCEPTED", "Recovery inspection requires an exact scope and owner.");
-    if (held.ref?.kind !== "memory") throw createPrologueError("MEMORY_NOT_ACCEPTED", "Recovery inspection requires an exact memory reference.");
-    const ref = validateExactRef(held.ref, "memory");
-    if (ref.revision !== 1) throw createPrologueError("MEMORY_NOT_ACCEPTED", "Recovery inspection requires the canonical reference revision.");
-    const fixed = normalizeMemoryScan({ ...held.identity, ...(held.signal === undefined ? {} : { signal: held.signal }) }, this.access);
-    const input = fixed.input;
-    // One decision: may this caller delete that exact original? Inspection is how a deletion is prepared.
-    const grant = await this.access.authorize({ operation: "delete", scopes: [{ scope: input.scope, owner: input.owner }], refs: [ref] });
-    checkMemoryCancellation(input.signal);
-    const scope = memoryRegistryScope(input.scope, input.owner), identity = await store.inspectIdentity(scope, ref.id, MEMORY_REGISTRY_VERSION);
-    checkMemoryCancellation(input.signal);
-    let result: Result | undefined;
-    if (identity !== undefined && !identity.tombstoned) {
-      const row = await store.get(scope, ref.id, MEMORY_REGISTRY_VERSION);
-      if (row === undefined || row.at !== identity.at) throw createPrologueError("STORAGE_CONFLICT", "The inspected memory changed.");
-      const decoded = this.decode(row, input);
-      // A half-made candidate decision is an ordinary purgeable original, not an unresolved identity.
-      if (decoded.target.ref.id !== ref.id)
-        throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "The inspected memory has an unresolved identity.");
-      result = await this.inspect(decoded, input, grant);
-    }
-    grant.assertCurrent(); result?.assertSession(); checkMemoryCancellation(input.signal);
-    return freezeMemoryValue(result !== undefined ? { state: "present", target: result.item }
-      : { state: identity === undefined ? "absent" : "cleared" });
   }
 
   private async inspect(decoded: DecodedPurgeRow, input: { readonly signal?: AbortSignal; readonly selection?: MemorySessionPurgeSelection }, grant: MemoryGrant): Promise<Result> {

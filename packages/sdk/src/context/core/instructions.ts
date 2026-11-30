@@ -127,13 +127,3 @@ export function selectInstructions(input: {
     overridden,
   };
 }
-
-/** 项目未信任却想拿仓库指令，是调用方的错，不是静默返回空。 */
-export function assertProjectTrusted(trusted: boolean | undefined): void {
-  if (trusted !== true) {
-    throw createPrologueError(
-      "CONTEXT_PROJECT_UNTRUSTED",
-      "This project is not trusted, so its instruction files will not be packed.",
-    );
-  }
-}

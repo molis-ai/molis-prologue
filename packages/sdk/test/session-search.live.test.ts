@@ -3,8 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createNodeHost } from "../src/node.js";
-import { createRuntime, SESSION_SEARCH_MAX_EXCERPT_CHARS, type ContextCompactor, type ModelEvent, type PrologueError, type Runtime, type Session } from "../src/index.js";
-import { SESSION_SEARCH_MAX_SESSIONS } from "../src/experimental.js";
+import { createRuntime, type ContextCompactor, type ModelEvent, type PrologueError, type Runtime, type Session } from "../src/index.js";
+import { SESSION_SEARCH_MAX_EXCERPT_CHARS } from "../src/session/core/index.js";
+import { SESSION_SEARCH_MAX_SESSIONS } from "../src/session/api/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };

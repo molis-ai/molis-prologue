@@ -3,15 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { testNodeHost } from "./support/node-host.js";
-import {
-  assertPatternIsSafe,
-  createIgnoreRules,
-  createRuntime,
-  DEFAULT_MODULE_CONFIG,
-  globToRegExp,
-  MAX_FIND,
-  type PrologueError,
-} from "../src/index.js";
+import { createIgnoreRules, createRuntime, DEFAULT_MODULE_CONFIG, globToRegExp, type PrologueError } from "../src/index.js";
+import { assertPatternIsSafe, MAX_FIND } from "../src/workspace/core/index.js";
 
 function project(): string {
   const at = mkdtempSync(join(tmpdir(), "find-"));

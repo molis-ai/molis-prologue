@@ -28,17 +28,9 @@ App 的记忆许可只有一个回调 `MemoryAuthority.authorize(request) → { 
 
 （owner coverage 与离线采用已删除，见下方各节与[瘦身更正](../../../../docs/slices/memory-strategy.md)。）`previewPurge({kind,selection:{kind:"session",sessionRef,operationId},limit?,cursor?,signal?})` 是与旧 scope/owner 输入互斥的可信维护模式。它在本 App 的原 Registry 内发现 canonical Session 绑定，包含旧无 App Index/缺失 Session 原件；source/evidence 不命中。这次删除准备向 App 问一次 `authorize({ operation: "delete", scopes: [], purgeSelection })`：决定覆盖绑定在该 Session 上、任意 scope 的原件（决定点名了 scopes 时只覆盖那些 scope）；普通管理或 entry 授权不隐含它。逐条只走 SDK 规则，删除请求带 `purgeSelection`。
 
-owner coverage 页（`verifyPurgeCoverage`）已删除。实际 purge 带同一 selection、精确 identity、原 expectedVersion、子 operationId；向 App 问一次 `authorize({ operation: "delete", scopes: [identity], refs: [ref], purgeSelection })`，之后墓碑、物理清除与决定封存都复用这次决定及其 `revoked` 信号（撤权即停、零写入），继续由原主人队列/CAS 处理。canonical Session 不符拒绝。目标已清除或已不存在时幂等返回 `already-absent`，不再报 `STORAGE_RECONCILE_REQUIRED`；半途未完成决定的候选也可直接删除。SDK 不从墓碑推 Session、operation 或 domain version。旧 scoped 查询/删除行为不变；Node 只有显式冻结 purgeSelections 后才可使用同一 Session 发现模式，句柄把 Session 删除决定限在其固定 scopes 内。硬边界、App 配置与验收见[短合同](../../../../docs/slices/memory-strategy.md#单-session-清除与-owner-归属覆盖)及[冷入口接线合同](../../../../docs/slices/memory-strategy.md#mem-40-冷恢复的归属覆盖与固定-session-选择)。
+owner coverage 页（`verifyPurgeCoverage`）已删除。实际 purge 带同一 selection、精确 identity、原 expectedVersion、子 operationId；向 App 问一次 `authorize({ operation: "delete", scopes: [identity], refs: [ref], purgeSelection })`，之后墓碑、物理清除与决定封存都复用这次决定及其 `revoked` 信号（撤权即停、零写入），继续由原主人队列/CAS 处理。canonical Session 不符拒绝。点名了 identity 而那个地址上什么都没有时报 `STORAGE_NOT_FOUND`；目标已清除（同地址留着墓碑），或没点名 identity 而目标已不在时，幂等返回 `already-absent`，不再报 `STORAGE_RECONCILE_REQUIRED`；半途未完成决定的候选也可直接删除。SDK 不从墓碑推 Session、operation 或 domain version。旧 scoped 查询/删除行为不变；硬边界、App 配置与验收见[短合同](../../../../docs/slices/memory-strategy.md#单-session-清除与-owner-归属覆盖)。
 
-## 目标恢复维护
-
-维护工厂只复用现 adopt/verify/cleanup/purge owner，不向 App 提供普通写入或候选形成；精确 scope/owner/id、domain version、原操作和 beforeCommit 授权沿原合同。可配范围/策略归 App，删除身份与当前授权不可关闭。见[本片合同](../../../../docs/slices/memory-strategy.md#mem-40-目标维护装配)。
-
-待决候选是普通原件：删除预览把它列为可清除项，维护清除可直接删除它。
-
-## 离线恢复 inspection
-
-恢复 inspection 按精确 ref.kind/id、scope/owner 读取 present/cleared/absent；present 返回当前无正文 purge identity/domain version，cleared 需同地址墓碑证明。声明范围与离线采用授权求交，present继续逐项delete检查；复用previewPurge找target绑定原件，另复用原 MemoryAdoptionCleanup 提供 previewAdoptionCleanup 的孤儿/墓碑预览，沿严格 Registry reader、不升级旧记录。不导出全局registry或正文。具体边界、四层与验收见[本片合同](../../../../docs/slices/memory-strategy.md#mem-40-离线恢复的只读-inspection)。
+待决候选是普通原件：删除预览把它列为可清除项，`purge` 可直接删除它。
 
 可信 App 可在 `startAgentRun` 返回后调用 `started.memory.expand({ references, signal? })`，把已授权 explicit 记忆排入下一模型边界。工具执行器只返回无正文回执，正文由 Runtime 私有待用集合进入原 history 和 compaction；工具名称不授予 explicit 许可。queued 不代表已发送，具体请求沿 memory-context 回执确认。初始与展开共用累计额度，摘要/删除不退款，终态后不再装入，详见 [按需展开短合同](../../../../docs/slices/memory-strategy.md#s3-c2b同一-run-的按需展开)。
 
@@ -114,7 +106,7 @@ Run 开场可将 resident 精确引用与 task 检索组合；全部候选先按
 
 有界召回由 [S3-A 短合同](../../../../docs/slices/memory-strategy.md#s3-a跨范围有界召回独立交付) 定义：跨 scopes 共用计算上限；扫描前向 App 按范围问一次（引用召回点名 refs），拒绝即 `MEMORY_SCOPE_DENIED` 且零存储读取，空 scopes 或空引用列表直接 none、不问。之后每个候选只走 SDK 规则，返回前用本次决定的撤权信号和内存规范缓存同步复核，不再二次读取存储。物理成本照实报告（中断的 I/O 仍为 unknown）；缺少有界 scan/read 或单调时钟不回退全库查询。结构化适用条件来自可信绑定，查询仅收窄。Agent 的 `memory-recalled.retrieval` 带 receiptId/outcome/安全错误码及有界 attempts 与 cost（其中实测耗时 `elapsedMs` 只在实时事件里，存下的 Run 和导出的 Session 不带）；事件发生在 Provider 请求前，旧 injected/omitted 不证明最终派发。最终包装 token 预算与逐请求使用回执由 S3-B 的 Runtime/Context/Agent 同一路径执行；既有 list/hydrate 不因本片而变成有界检索。
 
-停用与恢复沿现有修改主人：`disable` 记原因并转为 `status: "disabled"`，`resume` 回到 `active`（原 paused 已并入 disabled）。非 active 不参加任务读取，管理仍能查看和删除；编辑与改类不得暗中恢复。
+停用与恢复沿现有修改主人：`disable` 转为 `status: "disabled"`（原因可省；给了就记，空白当没给），`resume` 回到 `active`（原 paused 已并入 disabled）。非 active 不参加任务读取，管理仍能查看和删除；编辑与改类不得暗中恢复。
 
 过期正式条目仍可在获准 management 用途下 disable，沿原 save 授权和 CAS 只减少可用性，原期限保持不变。这个内部状态转换例外不适用于 resume、正文修改、改类或替换；Session、范围、命名空间和当前许可仍须成立，不能借管理停用续期或恢复召回。
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { MAX_BOARD_INPUT_REFS, createTaskBoardStore, type InputRef } from "../src/index.js";
+import { createTaskBoardStore, type InputRef } from "../src/index.js";
+import { MAX_BOARD_INPUT_REFS } from "../src/orchestration/api/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
 
 const ref = (n: number, session = "s-1"): InputRef => ({ session, input: `steer-${String(n)}` });

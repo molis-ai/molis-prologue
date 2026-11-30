@@ -43,7 +43,7 @@
 
 **未信任 = 一次都没读过。** 不是「读了再丢」：结果上一样，别处不一样——一个未信任的项目里，读这件事本身就是不该发生的。所以装配那侧先判信任再决定读不读，域函数那侧再判一次。两道都在，因为第一道是「别做无谓的 I/O」，第二道才是门。
 
-**正文有界。** 一份说明再长也不该把这一轮的窗口吃光。超了截断并在文字里留痕。默认上限 `MAX_INSTRUCTION_CHARS = 100_000` 字，给足一份长约定；App 用 `config.context.maxInstructionChars` 改（2026-11-29，`C-04`）。文件大过 Host 整份读的上限（Node Host 目前 64 KiB）时**不悄悄消失**：改按行窗读开头那一段（最多 `MAX_READ_LINES` 行，Host 大读上限内），再按字数上限截，没读全就在文字里留「larger than the Host read limit」的痕；连行窗也读不下时，进包的是一条只有路径和截断痕的说明。
+**正文有界。** 一份说明再长也不该把这一轮的窗口吃光。超了截断并在文字里留痕。默认上限 `MAX_INSTRUCTION_CHARS = 100_000` 字，给足一份长约定；App 用 `config.context.maxInstructionChars` 改（2026-11-29，`C-04`）。文件大过 Host 整份读的上限（Node Host 目前 64 KiB）时**不悄悄消失**：改按行窗读开头那一段（最多 `MAX_READ_LINES`（2000，根入口导出）行，Host 大读上限内），再按字数上限截，没读全就在文字里留「larger than the Host read limit」的痕；连行窗也读不下时，进包的是一条只有路径和截断痕的说明。
 
 **按相对路径后缀认文件名。** 配置里的名字按整段路径后缀比：`.prologue/instructions.md` 认 `packages/web/.prologue/instructions.md`，不认 `src/instructions.md`；家目录覆盖也按认中的那个名字算（2026-11-29，`C-04`）。
 

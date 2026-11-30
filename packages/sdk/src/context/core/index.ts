@@ -29,7 +29,6 @@ export {
   type IgnoreRules,
 } from "./ignore.js";
 export {
-  assertProjectTrusted,
   selectInstructions,
   instructionLayers,
   MAX_INSTRUCTION_CHARS,

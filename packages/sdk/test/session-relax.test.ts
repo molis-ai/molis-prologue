@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { createRuntime, type ContextCompactionRecord, type ModelEvent, type PrologueError } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { judgeObjective } from "../src/session/core/objective.js";
-import { createSessionRecoveryInspection } from "../src/session/core/recovery-inspection.js";
 
 /** 113-7 R4-05: Session reads and writes that used to refuse a whole operation over one small deviation. */
 
@@ -124,24 +123,6 @@ describe("deleteIfEmpty", () => {
   });
 });
 
-describe("recovery inspection", () => {
-  it("rechecks only the terminations it returned; other Sessions on the page may change meanwhile", async () => {
-    const runtime = await createRuntime({ app: APP, host: createMemoryHost() });
-    try {
-      const ended = await runtime.sessions.create();
-      const preview = await ended.previewPurge();
-      await ended.purge(preview);
-      const busy = await runtime.sessions.create();
-      const inspection = createSessionRecoveryInspection(runtime.store);
-      const page = await inspection.terminations({});
-      expect(page.value.items.map(one => one.preview.sessionRef.id)).toEqual([ended.ref.id]);
-      await busy.updateMetadata({ title: "changed during inspection" });
-      await busy.appendEntry({ key: "k", data: 1 });
-      await expect(page.verify()).resolves.toBeUndefined();
-    } finally { await runtime.shutdown(); }
-  });
-});
-
 describe("review follow-ups", () => {
   it("deleteIfEmpty on a non-empty Session does not invalidate a read already in flight", async () => {
     const runtime = await createRuntime({ app: APP, host: createMemoryHost() });
@@ -190,19 +171,6 @@ describe("review follow-ups", () => {
       expect(objective.description).toBe("目");
       const { receipt } = await session.fork({ inheritance: "none", summary: "summary" });
       expect(receipt.summary).toBe("s");
-    } finally { await runtime.shutdown(); }
-  });
-
-  it("offline inspection still notices a Session on the same page purged between scan and verify", async () => {
-    const runtime = await createRuntime({ app: APP, host: createMemoryHost() });
-    try {
-      const ended = await runtime.sessions.create();
-      await ended.purge(await ended.previewPurge());
-      const later = await runtime.sessions.create();
-      const page = await createSessionRecoveryInspection(runtime.store).terminations({});
-      expect(page.value.items).toHaveLength(1);
-      await later.purge(await later.previewPurge());
-      expect((await failure(() => page.verify())).code).toBe("STORAGE_CONFLICT");
     } finally { await runtime.shutdown(); }
   });
 });

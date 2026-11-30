@@ -70,8 +70,6 @@ export type { MemoryReadSnapshot } from "./memory-read.js";
 
 export type { MemoryPurgePreviewInput, MemoryScopedPurgePreviewInput, MemoryPurgePreviewItem, MemoryPurgePreviewPage } from "./purge-preview.js";
 
-export { createMemoryRecoveryInspection } from "./recovery-inspection.js";
-export type { MemoryRecoveryInput, MemoryInspection } from "./purge-preview.js";
 
 export type { MemorySessionPurgeSelection, MemorySessionPurgePreviewInput } from "./purge-selection.js";
 export { assertSessionPurgeSelection } from "./purge-selection.js";

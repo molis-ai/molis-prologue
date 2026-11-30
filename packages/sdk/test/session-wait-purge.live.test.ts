@@ -4,15 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRuntime, createRegistryStore, createWaitRegistry, type HeldWait, type Runtime, type Session, type PurgePreview, type MemoryAuthority } from "../src/index.js";
-import { createNodeHost, openNodeRecoveryInspection, openNodeRecoveryMaintenance, type NodeRecoveryInspection, type NodeRecoveryMaintenance } from "../src/node.js";
+import { createNodeHost } from "../src/node.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 
 const APP = { appId: "prologue.session-wait-purge", appVersion: "1.0.0" };
 const BODY = "private original wait reason";
-const roots: string[] = [], runtimes = new Set<Runtime>(), handles = new Set<NodeRecoveryInspection | NodeRecoveryMaintenance>();
+const roots: string[] = [], runtimes = new Set<Runtime>();
 afterEach(async () => {
   vi.restoreAllMocks();
-  for (const handle of handles) await handle.close(); handles.clear();
   for (const runtime of runtimes) await runtime.shutdown(); runtimes.clear();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
@@ -26,8 +25,7 @@ async function fixture(extra: Partial<Parameters<typeof createRuntime>[0]> = {})
   const memory = memoryFixture(APP.appId, [], ["read", "write"]);
   const authority: MemoryAuthority = memory.memoryAuthority;
   const runtime = await createRuntime({ app: APP, host, config: memory.config, memoryAuthority: authority, ...extra }); runtimes.add(runtime);
-  const options = { storageRoot: root, app: APP, assertCurrent: () => {}, memory: { policy: memory.config.memory, context: memory.binding.context, authority, scopes: [] } };
-  return { root, host, runtime, options, async stop() { await runtime.shutdown(); runtimes.delete(runtime); } };
+  return { root, host, runtime, async stop() { await runtime.shutdown(); runtimes.delete(runtime); } };
 }
 async function waiting(runtime: Runtime, session?: Session, external = false, submit?: (request: Parameters<typeof runtime.waits.arm>[0]) => ReturnType<typeof runtime.waits.arm>) {
   const owner = session ?? await runtime.sessions.create(), other = await runtime.sessions.create();
@@ -49,10 +47,8 @@ async function waiting(runtime: Runtime, session?: Session, external = false, su
   expect(row?.hasSecureBody).toBe(true);
   return { owner, board, wait: armed.wait, request, row: row!, preview: await owner.previewPurge() };
 }
-async function reader(options: Parameters<typeof openNodeRecoveryInspection>[0]) { const handle = await openNodeRecoveryInspection(options); handles.add(handle); return handle; }
-async function writer(options: Parameters<typeof openNodeRecoveryInspection>[0], preview: PurgePreview) {
-  const handle = await openNodeRecoveryMaintenance({ ...options, sessionPurges: [preview] }); handles.add(handle); return handle;
-}
+/** A fresh Runtime over the same store: the cold path after a restart. */
+async function reopen(root: string) { const runtime = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) }); runtimes.add(runtime); return runtime; }
 async function legacyComplete(runtime: Runtime, preview: PurgePreview) {
   for (const phase of ["cleaning", "complete"] as const) {
     const row = (await runtime.store.get({ kind: "sessions", id: preview.sessionRef.id }))!;
@@ -76,7 +72,7 @@ describe("Session purge owns real wait retention and late dispatch", () => {
     expect(await runtime.sessions.open(first.owner.ref)).toBeUndefined();
   });
 
-  it("inspects body-free original IDs before old complete retention, and never auto-dispatches its continuation", async () => {
+  it("an old complete purge left its wait behind: the same decision on a reopened Runtime clears it and never auto-dispatches", async () => {
     const f = await fixture(), one = await waiting(f.runtime);
     await f.runtime.waits.continueEarly(one.wait.ref.id, Date.now());
     expect(f.runtime.boards.get(one.board.ref).nodes[0]?.continuation?.state).toBe("eligible");
@@ -87,34 +83,12 @@ describe("Session purge owns real wait retention and late dispatch", () => {
     } }); runtimes.add(runtime);
     expect(starts).toBe(0); expect(runtime.waits.get(one.wait.ref.id)).toBeUndefined();
     expect((await runtime.store.get({ kind: "waits", id: one.row.id }))?.hasSecureBody).toBe(true);
-    await runtime.shutdown(); runtimes.delete(runtime);
-    const source = await reader(f.options), page = await source.inspectSessionWaits({ ref: one.owner.ref, preview: one.preview, limit: 1 });
-    expect(page).toEqual({ waits: [one.wait.ref], exhausted: true }); expect(JSON.stringify(page)).not.toContain(BODY);
-    await source.close();
-    const maintenance = await writer(f.options, one.preview);
     const receipt = { state: "purged", preview: one.preview, version: one.preview.atVersion + 2 };
-    expect(await maintenance.purgeSession({ ref: one.owner.ref })).toEqual(receipt);
-    expect(await maintenance.purgeSession({ ref: one.owner.ref })).toEqual(receipt);
-    await maintenance.close();
-    const proof = await reader(f.options);
-    expect(await proof.inspectSessionWaits({ ref: one.owner.ref, preview: one.preview })).toEqual({ waits: [], exhausted: true });
+    expect(await runtime.sessions.purge(one.preview)).toEqual(receipt);
+    expect(await runtime.sessions.purge(one.preview)).toEqual(receipt);
+    expect(await runtime.store.get({ kind: "waits", id: one.row.id })).toMatchObject({ tombstoned: true, hasSecureBody: false });
+    expect(starts).toBe(0);
   });
-
-  it("uses the global cursor only as scan continuation, rejects wrong preview and App, and copies input before await", async () => {
-    const f = await fixture(), one = await waiting(f.runtime), other = await waiting(f.runtime); await f.stop();
-    const source = await reader(f.options); const found: string[] = []; let cursor: string | undefined;
-    do {
-      const submitted = { ref: { ...one.owner.ref }, preview: structuredClone(one.preview), limit: 1, ...(cursor === undefined ? {} : { cursor }) };
-      const promise = source.inspectSessionWaits(submitted); submitted.ref.id = other.owner.ref.id; Reflect.set(submitted.preview, "atVersion", 99);
-      const page = await promise; found.push(...page.waits.map(ref => ref.id)); cursor = page.cursor;
-    } while (cursor !== undefined);
-    expect(found).toEqual([one.wait.ref.id]);
-    await expect(source.inspectSessionWaits({ ref: other.owner.ref, preview: one.preview })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
-    await expect(source.inspectSessionWaits({ ref: one.owner.ref, preview: { ...one.preview, resources: 99 } })).rejects.toMatchObject({ code: "SESSION_PURGE_PREVIEW_STALE" });
-    const foreign = await reader({ ...f.options, app: { ...APP, appId: "prologue.other" } });
-    await expect(foreign.inspectSessionWaits({ ref: one.owner.ref, preview: one.preview })).rejects.toMatchObject({ code: "SESSION_PURGE_PREVIEW_STALE" });
-  });
-
   it.each(["body-id", "body-session", "header-scope"] as const)("rejects %s corruption without clearing the original wait; original decision retries after repair", async fault => {
     const f = await fixture(), one = await waiting(f.runtime);
     const original = (await f.runtime.store.get({ kind: "waits", id: one.row.id }))!, bytes = await f.runtime.store.readSecure({ kind: "waits", id: one.row.id });
@@ -140,26 +114,9 @@ describe("Session purge owns real wait retention and late dispatch", () => {
     await expect(one.owner.purge(one.preview)).rejects.toThrow("wait removal lost"); expect(failed).toBe(true);
     expect(await f.runtime.sessions.open(one.owner.ref)).toBeUndefined();
     await f.stop();
-    const maintenance = await writer(f.options, one.preview);
-    expect(await maintenance.purgeSession({ ref: one.owner.ref })).toMatchObject({ version: one.preview.atVersion + 2 });
-    await maintenance.close();
-    const source = await reader(f.options);
-    expect((await source.inspectSessionWaits({ ref: one.owner.ref, preview: one.preview })).waits).toEqual([]);
-  });
-
-  it("revocation/cancellation prevent publication and deletion; a closed handle stops answering", async () => {
-    const f = await fixture(), one = await waiting(f.runtime); await f.stop(); let current = true;
-    const options = { ...f.options, assertCurrent: () => { if (!current) throw new Error("revoked"); } };
-    const source = await reader(options), maintenance = await writer(options, one.preview);
-    const signal = AbortSignal.abort();
-    await expect(source.inspectSessionWaits({ ref: one.owner.ref, preview: one.preview, signal })).rejects.toMatchObject({ code: "CANCELLED" });
-    await expect(maintenance.purgeSession({ ref: one.owner.ref, signal })).rejects.toMatchObject({ code: "CANCELLED" });
-    current = false;
-    await expect(source.inspectSessionWaits({ ref: one.owner.ref, preview: one.preview })).rejects.toThrow("revoked");
-    await expect(maintenance.purgeSession({ ref: one.owner.ref })).rejects.toThrow("revoked");
-    current = true; expect((await source.inspectSessionWaits({ ref: one.owner.ref, preview: one.preview })).waits).toEqual([one.wait.ref]);
-    await source.close(); await source.close(); await maintenance.close();
-    await expect(source.inspectSessionWaits({ ref: one.owner.ref, preview: one.preview })).rejects.toMatchObject({ code: "RUNTIME_NOT_READY" });
+    const runtime = await reopen(f.root);
+    expect(await runtime.sessions.purge(one.preview)).toMatchObject({ version: one.preview.atVersion + 2 });
+    expect(await runtime.store.get({ kind: "waits", id: one.row.id })).toMatchObject({ tombstoned: true, hasSecureBody: false });
   });
 
   it("purge does not wait for an in-flight checker and late results cannot write wait or board", async () => {

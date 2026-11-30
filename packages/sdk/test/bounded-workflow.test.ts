@@ -3,7 +3,9 @@ import { DEFAULT_MODULE_CONFIG } from "../src/index.js";
 /** 上限现在由装配根发下来，测试自己给一份。 */
 const LIMIT = DEFAULT_MODULE_CONFIG.orchestration.maxReportSummaryChars;
 import { describe, expect, it } from "vitest";
-import { assertIntentUnchanged, assertReportIsBounded, createHookBus, createMcpRegistry, createSkillRegistry, createSubagentTracker, discoverSkills, elicitToPending, readElicitRequest, intersectPermissions, prepareSkillIntent, redactMcpError, type EffectivePermissions, type McpHandshake, type PrologueError, type SkillIntent, type SubagentRequest } from "../src/index.js";
+import { createHookBus, createMcpRegistry, createSkillRegistry, createSubagentTracker, discoverSkills, elicitToPending, readElicitRequest, intersectPermissions, prepareSkillIntent, redactMcpError, type EffectivePermissions, type McpHandshake, type PrologueError, type SkillIntent, type SubagentRequest } from "../src/index.js";
+import { assertIntentUnchanged } from "../src/skill/core/index.js";
+import { assertReportIsBounded } from "../src/orchestration/core/index.js";
 import { prepareMcpCall } from "../src/experimental.js";
 
 function sync(run: () => unknown): PrologueError {

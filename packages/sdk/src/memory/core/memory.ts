@@ -122,8 +122,8 @@ export interface MemoryStore {
   restore(ref: ExactRef<"memory">, options: MemoryRestoreOptions): Promise<MemoryRecord>;
   /** 换掉结构化信息，同样推进领域版本。 */
   setMeta(ref: ExactRef<"memory">, meta: MemoryMeta, options: MemoryMutationOptions): Promise<MemoryRecord>;
-  /** 停用：还在、列得出来，但不召回；只有 resume 可以重新启用，编辑和改类不改变停用状态。 */
-  disable(ref: ExactRef<"memory">, reason: string, options: MemoryMutationOptions): Promise<MemoryRecord>;
+  /** 停用：还在、列得出来，但不召回；只有 resume 可以重新启用，编辑和改类不改变停用状态。原因可省（`undefined` 或空白即不记）。 */
+  disable(ref: ExactRef<"memory">, reason: string | undefined, options: MemoryMutationOptions): Promise<MemoryRecord>;
   resume(ref: ExactRef<"memory">, options: MemoryMutationOptions): Promise<MemoryRecord>;
   /** Explicitly renew an expired formal entry without changing its raw state or identity. */
   renew(ref: ExactRef<"memory">, expiresAtMs: number, options: MemoryMutationOptions): Promise<MemoryRecord>;
@@ -246,7 +246,7 @@ export function createMemoryStoreOwner(input: MemoryStoreInput): MemoryStoreOwne
         }, fixed);
       },
       setMeta: async (ref, meta, options) => writes.enqueue(ref, { kind: "setMeta", meta }, options),
-      disable: async (ref, reason, options) => writes.enqueue(ref, { kind: "disable", reason }, options),
+      disable: async (ref, reason, options) => writes.enqueue(ref, reason === undefined ? { kind: "disable" } : { kind: "disable", reason }, options),
       resume: async (ref, options) => writes.enqueue(ref, { kind: "resume" }, options),
       renew: async (ref, expiresAtMs, options) => writes.enqueue(ref, { kind: "renew", expiresAtMs }, options),
       remove: async (ref, options) => writes.enqueue(ref, { kind: "remove" }, options),

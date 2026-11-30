@@ -35,7 +35,7 @@ export type ExportedMemoryMeta = Omit<MemoryMeta, "sessionRef" | "appliesWhen"> 
 /** 导出的生命周期状态（停用原因同样经脱敏）。候选不导出。 */
 export type ExportedMemoryState =
   | { readonly status: "active" }
-  | { readonly status: "disabled"; readonly reason: string; readonly atMs: number };
+  | { readonly status: "disabled"; readonly reason?: string; readonly atMs: number };
 
 /** 一条导出的记忆。**没有引用、没有路径、没有密钥。** */
 export interface ExportedMemory {
@@ -191,6 +191,9 @@ function scrubState(entry: MemoryRecord): {
   readonly paths: number;
 } {
   if (entry.disabled !== undefined) {
+    if (entry.disabled.reason === undefined) {
+      return { state: Object.freeze({ status: "disabled", atMs: entry.disabled.atMs }), credentials: 0, paths: 0 };
+    }
     const clean = scrub(entry.disabled.reason);
     return {
       state: Object.freeze({ status: "disabled", reason: clean.text, atMs: entry.disabled.atMs }),
@@ -366,7 +369,7 @@ function entryReadable(one: ExportedMemory): boolean {
     if (one.state.status !== "disabled") return false;
     const state: { readonly reason?: unknown; readonly atMs?: unknown } = one.state;
     if (Object.keys(one.state).some((key) => !["status", "reason", "atMs"].includes(key))
-      || typeof state.reason !== "string" || !state.reason.trim() || state.reason.length > 200
+      || (state.reason !== undefined && (typeof state.reason !== "string" || !state.reason.trim() || state.reason.length > 200))
       || (state.atMs !== undefined && (typeof state.atMs !== "number" || !Number.isFinite(state.atMs)))) {
       return false;
     }
@@ -376,7 +379,7 @@ function entryReadable(one: ExportedMemory): boolean {
 
 function canonicalImportState(state: ExportedMemoryState | undefined): ImportIntendedState {
   if (state === undefined || state.status === "active") return { status: "active" };
-  return { status: state.status, reason: state.reason };
+  return state.reason === undefined ? { status: state.status } : { status: state.status, reason: state.reason };
 }
 
 async function applyImportedState(

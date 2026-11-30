@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createHookBus, MAX_VERDICT_CHARS, readVerdict, type HookCommandPort, type HookContext, type HookHttpPort, type PrologueError } from "../src/index.js";
+import { createHookBus, readVerdict, type HookCommandPort, type HookContext, type HookHttpPort, type PrologueError } from "../src/index.js";
+import { MAX_VERDICT_CHARS } from "../src/hooks/api/index.js";
 import { commandHook, httpHook, promptHook } from "../src/experimental.js";
 import { mintRef } from "../src/kernel/core/index.js";
 

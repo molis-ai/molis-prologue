@@ -1,6 +1,7 @@
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 import { describe, expect, it } from "vitest";
-import { assertPackageUsable, createMemoryStore, MEMORY_EXPORT_VERSION, type MemoryPackage, type MemoryStore, type MemoryRowStore, type PrologueError } from "../src/index.js";
+import { createMemoryStore, MEMORY_EXPORT_VERSION, type MemoryPackage, type MemoryStore, type MemoryRowStore, type PrologueError } from "../src/index.js";
+import { assertPackageUsable } from "../src/memory/core/index.js";
 import { exportMemories, importMemories } from "../src/experimental.js";
 
 let seq = 0;
@@ -385,6 +386,20 @@ describe("MEM-11: Export v2 结构化字段、状态、通用对象关联与有�
     expect(imported.meta.appliesWhen?.objects).toEqual([{ plugin: "molis.goals", kind: "goal", id: "goal-1" }]);
     expect(imported.meta.sessionRef).toBeUndefined();
     expect(imported.disabled?.reason).toBe("依据来自 [redacted path]");
+  });
+
+  it("停用不带原因也能导出、导入，导回来的仍是不带原因的停用", async () => {
+    const from = store(), into = store();
+    const first = await from.write({ ...MINE, text: "暂时不用", origin: "person" });
+    const off = await from.disable(first.ref, undefined, { expectedVersion: first.version, operationId: "disable-bare" });
+    expect(off.status).toBe("disabled");
+    expect(off.disabled).toEqual({ atMs: expect.any(Number) });
+    const pack = await exportMemories({ store: from, scopes: [MINE], ownerMapping: {} });
+    expect(pack.entries[0]?.state).toEqual({ status: "disabled", atMs: 0 });
+    expect(await importMemories({ operationId: "import-bare", store: into, pack })).toMatchObject({ written: 1, skipped: 0 });
+    const imported = (await into.list(MINE))[0]!;
+    expect(imported.status).toBe("disabled");
+    expect(imported.disabled?.reason).toBeUndefined();
   });
 
   it("导入在写前检查 App 给的条数上界（超界整批零写入）；带跨机禁带字段（sessionRef）的那条跳过、其余照导", async () => {

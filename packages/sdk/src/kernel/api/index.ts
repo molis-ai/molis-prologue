@@ -13,4 +13,4 @@ export {
   type RuntimeIdentity,
   type SecretIngress,
 } from "../core/index.js";
-export { globToRegExp, assertGlobIsUsable } from "../core/index.js";
+export { globToRegExp } from "../core/index.js";

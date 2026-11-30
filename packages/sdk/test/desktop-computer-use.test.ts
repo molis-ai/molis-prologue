@@ -1,22 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  assertScope,
-  createRuntime,
-  createSurfaceRefusal,
-  DESKTOP_NO_APP_SCOPE,
-  surfaceRefusalOf,
-  type EffectProposal,
-  type ModelEvent,
-  type ObservationKind,
-  type PolicyRule,
-  type PrologueError,
-  type Runtime,
-  type SurfaceRefusalReason,
-  type UiAction,
-  type UiAssessment,
-  type UiReadiness,
-  type UiSurface,
-} from "../src/index.js";
+import { createRuntime, createSurfaceRefusal, DESKTOP_NO_APP_SCOPE, surfaceRefusalOf, type EffectProposal, type ModelEvent, type ObservationKind, type PolicyRule, type PrologueError, type Runtime, type SurfaceRefusalReason, type UiAction, type UiAssessment, type UiReadiness, type UiSurface } from "../src/index.js";
+import { assertScope } from "../src/ui-control/core/index.js";
 import { createMemoryHost, createMemorySurface } from "../src/testing/api/index.js";
 import { fixtureSurfaceTarget } from "./fixtures/surface-target.js";
 

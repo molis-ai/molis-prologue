@@ -33,23 +33,6 @@ assembleAgentContext
 AssembleAgentContext
 AssembledModules
 AssemblyReceipt
-assertGlobIsUsable
-assertIntentUnchanged
-assertInvariantsHeld
-assertLoopbackRedirect
-assertMemoryMeta
-assertPackageUsable
-assertParamsSupported
-assertPatternIsSafe
-assertRecipeMayNotDispatch
-assertRecipeShape
-assertReportIsBounded
-assertSchemaSupported
-assertScope
-assertSkillSource
-assertSpeechRequest
-assertStructuredSupported
-assertSupports
 AttemptState
 AudioPayload
 AuditEntry
@@ -503,22 +486,12 @@ LOCAL_MEMORY_CONSUMER
 LocalQueue
 LoggedEvent
 MAX_BOARD_INPUT_REFS
-MAX_BOARD_PAGE
-MAX_CARD_ITEMS
 MAX_COMPACTION_SUMMARY_BYTES
 MAX_ENTRY_KEY_CHARS
-MAX_FIND
 MAX_INSTRUCTION_CHARS
-MAX_NOTIFY_REASON_CHARS
 MAX_READ_LINES
 MAX_RECIPE_STEPS
 MAX_STEER_CHARS
-MAX_SUBSCRIBER_BUFFER
-MAX_TAG_CHARS
-MAX_TAGS
-MAX_TITLE_CHARS
-MAX_UNTRUSTED_CHARS
-MAX_USAGE_ENTRIES
 MAX_VERDICT_CHARS
 McpAbort
 McpAuthHolding
@@ -665,6 +638,7 @@ microCompactObservations
 migrateCollection
 MigrateReceipt
 Migrator
+ModelAuthScheme
 ModelCapabilities
 ModelCatalog
 ModelEntry
@@ -728,6 +702,7 @@ OpenWorkItem
 OpenWorkKind
 OpenWorkReport
 OpenWorkSources
+outcomeUnknown
 OwnerScope
 PackageSource
 packContext
@@ -791,7 +766,6 @@ prepareCodeScript
 prepareHandoff
 prepareSkillIntent
 prepareWire
-PROBE_PROMPT
 projectInputReceipts
 projectMemoryItems
 PrologueError
@@ -965,7 +939,6 @@ SelectSpeechAdapter
 SelectTranscriptAdapter
 SelectWebSearchAdapter
 Session
-SESSION_SEARCH_MAX_EXCERPT_CHARS
 SessionControlSurface
 SessionConversation
 SessionEntry
@@ -1202,7 +1175,6 @@ addCounts
 assertFixtureUsable
 assertMayElicit
 assertSinkTyped
-assertSnapshotLive
 BUILT_IN_CHARACTERS
 callOverStdio
 checkReplay
@@ -1234,16 +1206,10 @@ filterHistory
 goalInputsFrom
 httpHandshake
 httpHook
-HUNK_CONTEXT
 importCollection
 importMemories
 isContextCompactionExcerptResult
 isPublicErrorClean
-MAX_CARD_PAYLOAD_CHARS
-MAX_EXPORT_ROWS
-MAX_HOOK_OUTPUT_CHARS
-MAX_HUNK_LINES
-MAX_HUNKS
 OBSERVE_ONLY_EVENTS
 OFFICIAL_RESEARCH_PACK
 permissionUnion
@@ -1258,7 +1224,6 @@ REDACTED_PATH
 resolvePackConfig
 ROW_DATA_SOURCE_LABEL
 runMutation
-SESSION_SEARCH_MAX_HITS
 SESSION_SEARCH_MAX_SESSIONS
 shouldCompact
 startAuthorization
@@ -1274,17 +1239,13 @@ McpOAuthCredentialPort
 NodeHost
 NodeHostOptions
 NodeMcpAuthOptions
-NodeRecoveryInspection
-NodeRecoveryInspectionInput
-NodeRecoveryMaintenance
-NodeRecoveryMaintenanceInput
-openNodeRecoveryInspection
-openNodeRecoveryMaintenance
-SessionWaitInspectionInput
-SessionWaitPage
 
 [tauri.d.ts]
 createTauriHost
+HostCapability
+HostCapabilityManifest
+ModelAuthScheme
+PrologueHost
 
 [testing/api/index.d.ts]
 createMemoryHost
@@ -2583,9 +2544,6 @@ export interface ImportReceipt {
     }[];
 }
 
-app-data/core/portability.d.ts :: MAX_EXPORT_ROWS
-MAX_EXPORT_ROWS = 10000
-
 artifact/core/artifact.d.ts :: Artifact
 export interface Artifact {
     readonly ref: ExactRef<"artifact">;
@@ -3348,85 +3306,6 @@ export type SlotInput = {
     };
 };
 
-composition/plugin/node-recovery-inspection.d.ts :: NodeRecoveryInspection
-export interface NodeRecoveryInspection {
-    readonly storage: Pick<HostStorage, "get" | "list" | "readSecure">;
-    sessionTerminations(input: {
-        readonly limit?: number;
-        readonly cursor?: string;
-        readonly signal?: AbortSignal;
-    }): Promise<SessionTerminationPage>;
-    inspectSession(input: {
-        readonly ref: ExactRef<"session">;
-        readonly signal?: AbortSignal;
-    }): Promise<SessionInspection>;
-    inspectSessionWaits(input: SessionWaitInspectionInput): Promise<SessionWaitPage>;
-    inspectMemory(input: MemoryRecoveryInput): Promise<MemoryInspection>;
-    previewMemoryPurge(input: MemoryPurgePreviewInput): Promise<MemoryPurgePreviewPage>;
-    close(): Promise<void>;
-}
-
-composition/plugin/node-recovery-inspection.d.ts :: NodeRecoveryInspectionInput
-export interface NodeRecoveryInspectionInput {
-    readonly storageRoot: string;
-    readonly app: AppIdentity;
-    readonly assertCurrent: () => void;
-    readonly appStorageKind?: string;
-    readonly memory: {
-        readonly policy: MemoryPolicyConfig;
-        readonly context: MemoryCallerContext;
-        readonly authority: MemoryAuthority;
-        readonly scopes: readonly {
-            readonly scope: MemoryScope;
-            readonly owner: string;
-        }[];
-        readonly purgeSelections?: readonly MemorySessionPurgeSelection[];
-    };
-}
-
-composition/plugin/node-recovery-inspection.d.ts :: openNodeRecoveryInspection
-export declare function openNodeRecoveryInspection(input: NodeRecoveryInspectionInput): Promise<NodeRecoveryInspection>;
-
-composition/plugin/node-recovery-inspection.d.ts :: SessionWaitInspectionInput
-export interface SessionWaitInspectionInput {
-    readonly ref: ExactRef<"session">;
-    readonly preview: PurgePreview;
-    readonly limit?: number;
-    readonly cursor?: string;
-    readonly signal?: AbortSignal;
-}
-
-composition/plugin/node-recovery-maintenance.d.ts :: NodeRecoveryMaintenance
-export interface NodeRecoveryMaintenance {
-    readonly storage: Pick<HostStorage, "get" | "list" | "readSecure" | "commit">;
-    purgeMemory(input: MemoryRecoveryInput & {
-        readonly expectedVersion: number;
-        readonly operationId: string;
-        readonly selection?: MemorySessionPurgeSelection;
-    }): Promise<{
-        readonly status: "purged" | "already-absent";
-    }>;
-    purgeSession(input: {
-        readonly ref: ExactRef<"session">;
-        readonly signal?: AbortSignal;
-    }): Promise<SessionPurgeReceipt>;
-    close(): Promise<void>;
-}
-
-composition/plugin/node-recovery-maintenance.d.ts :: NodeRecoveryMaintenanceInput
-export interface NodeRecoveryMaintenanceInput {
-    readonly storageRoot: string;
-    readonly app: AppIdentity;
-    readonly memory: NodeRecoveryInspectionInput["memory"];
-    readonly sessionPurges: readonly PurgePreview[];
-    readonly assertCurrent: () => void;
-    readonly appStorageKind?: string;
-    readonly signal?: AbortSignal;
-}
-
-composition/plugin/node-recovery-maintenance.d.ts :: openNodeRecoveryMaintenance
-export declare function openNodeRecoveryMaintenance(input: NodeRecoveryMaintenanceInput): Promise<NodeRecoveryMaintenance>;
-
 context/core/budget.d.ts :: BudgetLedger
 export interface BudgetLedger {
     readonly windowTokens: number;
@@ -3465,9 +3344,6 @@ export interface TokenCounter {
 
 context/core/compaction.d.ts :: asContextCompactionResult
 export declare function asContextCompactionResult(value: unknown): ContextCompactionResult | undefined;
-
-context/core/compaction.d.ts :: assertInvariantsHeld
-export declare function assertInvariantsHeld(pack: ContextPack, invariants: CompactionInvariants): void;
 
 context/core/compaction.d.ts :: compact
 export declare function compact(input: CompactionInput, invariants: CompactionInvariants, previous: ContextPack): CompactionReceipt;
@@ -3918,9 +3794,6 @@ export type ContextSource = "user" | "developer" | "project-instructions" | "too
 
 context/core/provenance.d.ts :: ContextTrust
 export type ContextTrust = "instruction" | "data";
-
-context/core/provenance.d.ts :: MAX_UNTRUSTED_CHARS
-MAX_UNTRUSTED_CHARS = 20000
 
 context/core/provenance.d.ts :: trustFor
 export declare function trustFor(source: ContextSource): ContextTrust;
@@ -4454,9 +4327,6 @@ export declare function assertSinkTyped(candidate: unknown): NotifySink;
 
 delivery/core/notify.d.ts :: createNotifier
 export declare function createNotifier(input?: NotifierInput): Notifier;
-
-delivery/core/notify.d.ts :: MAX_NOTIFY_REASON_CHARS
-MAX_NOTIFY_REASON_CHARS = 200
 
 delivery/core/notify.d.ts :: Notification
 export interface Notification {
@@ -5153,9 +5023,6 @@ export interface PolicySnapshotStore {
     load(id: string): Promise<PolicySnapshot | undefined>;
 }
 
-effect-policy/core/surface-scope.d.ts :: assertScope
-export declare function assertScope(kind: SurfaceKind, raw: string): string;
-
 effect-policy/core/surface-scope.d.ts :: DESKTOP_NO_APP_SCOPE
 DESKTOP_NO_APP_SCOPE = "desktop:no-app"
 
@@ -5443,9 +5310,6 @@ export declare function httpHook(port: HookHttpPort, input: {
     readonly timeoutMs?: number;
 }): HookHandler;
 
-hooks/plugin/transport.d.ts :: MAX_HOOK_OUTPUT_CHARS
-MAX_HOOK_OUTPUT_CHARS = 8192
-
 hooks/plugin/transport.d.ts :: promptHook
 export declare function promptHook(port: HookPromptPort, spec: {
     readonly instruction: string;
@@ -5546,7 +5410,7 @@ export type DispatchProof = {
     readonly receiptId: string;
 } | {
     readonly kind: "known-not-happened";
-    readonly why: string;
+    readonly why?: string;
 } | {
     readonly kind: "person-confirmed-happened";
     readonly why?: string;
@@ -6249,9 +6113,6 @@ export interface PrologueError extends Error {
 kernel/core/error.d.ts :: ProviderReason
 export type ProviderReason = "context-overflow" | "quota-exceeded" | "model-not-found" | "param-unsupported" | "auth-invalid";
 
-kernel/core/glob.d.ts :: assertGlobIsUsable
-export declare function assertGlobIsUsable(glob: string): void;
-
 kernel/core/glob.d.ts :: globToRegExp
 export declare function globToRegExp(glob: string): RegExp;
 
@@ -6304,9 +6165,6 @@ kernel/core/secret.d.ts :: SecretIngress
 export interface SecretIngress {
     plaintext: Uint8Array;
 }
-
-mcp/core/auth.d.ts :: assertLoopbackRedirect
-export declare function assertLoopbackRedirect(uri: string): URL;
 
 mcp/core/auth.d.ts :: AuthorizationAttempt
 export interface AuthorizationAttempt {
@@ -6680,15 +6538,6 @@ export interface McpResourceSpec {
 
 mcp/core/protocol.d.ts :: readCapabilities
 export declare function readCapabilities(result: Readonly<Record<string, unknown>>): McpCapabilities;
-
-mcp/core/resources.d.ts :: assertSnapshotLive
-export declare function assertSnapshotLive(connection: McpConnection): void;
-
-mcp/core/resources.d.ts :: assertSupports
-export declare function assertSupports(connection: McpConnection, what: "resources" | "prompts", capabilities: {
-    readonly resources: boolean;
-    readonly prompts: boolean;
-} | undefined): void;
 
 mcp/core/resources.d.ts :: checkPromptArguments
 export declare function checkPromptArguments(spec: McpPromptSpec, args: Readonly<Record<string, unknown>>): void;
@@ -7200,9 +7049,6 @@ export interface MemoryContentLimits {
     readonly maxContentNodes: number;
 }
 
-memory/core/export.d.ts :: assertPackageUsable
-export declare function assertPackageUsable(pack: MemoryPackage): void;
-
 memory/core/export.d.ts :: ExportedMemory
 export interface ExportedMemory {
     readonly scope: MemoryScope;
@@ -7225,7 +7071,7 @@ export type ExportedMemoryState = {
     readonly status: "active";
 } | {
     readonly status: "disabled";
-    readonly reason: string;
+    readonly reason?: string;
     readonly atMs: number;
 };
 
@@ -7559,9 +7405,6 @@ export interface RecallResult {
     readonly errorCode?: string;
 }
 
-memory/core/memory-record.d.ts :: assertMemoryMeta
-export declare function assertMemoryMeta(meta: MemoryMeta): void;
-
 memory/core/memory-record.d.ts :: MEMORY_META_LIMITS
 MEMORY_META_LIMITS: Readonly<{
     maxJsonChars: 4096;
@@ -7623,7 +7466,7 @@ export type MemoryCommand = {
     readonly note?: string;
 } | {
     readonly kind: "disable";
-    readonly reason: string;
+    readonly reason?: string;
 } | {
     readonly kind: "resume" | "remove" | "purge";
 } | {
@@ -7754,7 +7597,7 @@ export interface MemoryRecord {
     readonly tombstoned: boolean;
     readonly meta: MemoryMeta;
     readonly disabled?: {
-        readonly reason: string;
+        readonly reason?: string;
         readonly atMs: number;
     };
     readonly sources?: readonly MemorySourceIdentity[];
@@ -8010,7 +7853,7 @@ export interface MemoryStore {
     update(ref: ExactRef<"memory">, change: MemoryChange, options: MemoryMutationOptions): Promise<MemoryRecord>;
     restore(ref: ExactRef<"memory">, options: MemoryRestoreOptions): Promise<MemoryRecord>;
     setMeta(ref: ExactRef<"memory">, meta: MemoryMeta, options: MemoryMutationOptions): Promise<MemoryRecord>;
-    disable(ref: ExactRef<"memory">, reason: string, options: MemoryMutationOptions): Promise<MemoryRecord>;
+    disable(ref: ExactRef<"memory">, reason: string | undefined, options: MemoryMutationOptions): Promise<MemoryRecord>;
     resume(ref: ExactRef<"memory">, options: MemoryMutationOptions): Promise<MemoryRecord>;
     renew(ref: ExactRef<"memory">, expiresAtMs: number, options: MemoryMutationOptions): Promise<MemoryRecord>;
     remove(ref: ExactRef<"memory">, options: MemoryMutationOptions): Promise<MemoryRecord>;
@@ -8219,16 +8062,6 @@ export interface MemoryTaxonomy {
     })[];
 }
 
-memory/core/purge-preview.d.ts :: MemoryInspection
-export type MemoryInspection = {
-    readonly state: "present";
-    readonly target: MemoryPurgePreviewItem;
-} | {
-    readonly state: "cleared";
-} | {
-    readonly state: "absent";
-};
-
 memory/core/purge-preview.d.ts :: MemoryPurgePreviewInput
 export type MemoryPurgePreviewInput = MemoryScopedPurgePreviewInput | MemorySessionPurgePreviewInput;
 
@@ -8248,16 +8081,6 @@ export interface MemoryPurgePreviewPage {
     }[];
     readonly cursor?: string;
     readonly exhausted: boolean;
-}
-
-memory/core/purge-preview.d.ts :: MemoryRecoveryInput
-export interface MemoryRecoveryInput {
-    readonly ref: ExactRef<"memory">;
-    readonly identity: {
-        readonly scope: MemoryScope;
-        readonly owner: string;
-    };
-    readonly signal?: AbortSignal;
 }
 
 memory/core/purge-preview.d.ts :: MemoryScopedPurgePreviewInput
@@ -8345,9 +8168,6 @@ export interface MemoryScopeScanInput {
 
 model/core/adapter.d.ts :: ALL_KNOBS
 ALL_KNOBS: readonly ModelKnob[]
-
-model/core/adapter.d.ts :: assertParamsSupported
-export declare function assertParamsSupported(adapter: ProtocolAdapter, params: ModelParams): void;
 
 model/core/adapter.d.ts :: createAdapterRegistry
 export declare function createAdapterRegistry(adapters: readonly ProtocolAdapter[]): SelectAdapter;
@@ -8535,9 +8355,6 @@ export interface ModelResolution {
     readonly capabilities: ModelCapabilities;
     readonly resolvedBy: "reference" | "purpose";
 }
-
-model/core/catalog.d.ts :: PROBE_PROMPT
-PROBE_PROMPT = "ping"
 
 model/core/image-surface.d.ts :: ImageDefaults
 export interface ImageDefaults {
@@ -8745,9 +8562,6 @@ export interface TranscriptReceipt {
     readonly segments: readonly TranscriptSegment[];
 }
 
-model/core/speech.d.ts :: assertSpeechRequest
-export declare function assertSpeechRequest(request: SpeechRequest): void;
-
 model/core/speech.d.ts :: AudioPayload
 export interface AudioPayload {
     readonly bytes: Uint8Array;
@@ -8852,12 +8666,6 @@ export interface TranscriptSegment {
     readonly endSeconds: number;
     readonly text: string;
 }
-
-model/core/structured.d.ts :: assertSchemaSupported
-export declare function assertSchemaSupported(schema: JsonSchema, at?: string, depth?: number): void;
-
-model/core/structured.d.ts :: assertStructuredSupported
-export declare function assertStructuredSupported(request: StructuredRequest, supportsNative: boolean): void;
 
 model/core/structured.d.ts :: checkLocalStructure
 export declare function checkLocalStructure(text: string, schema: JsonSchema): {
@@ -9387,9 +9195,6 @@ export declare function addCounts(a: TokenCount, b: TokenCount): TokenCount;
 model/core/usage.d.ts :: createUsageLedger
 export declare function createUsageLedger(limitTokens?: number): UsageLedger;
 
-model/core/usage.d.ts :: MAX_USAGE_ENTRIES
-MAX_USAGE_ENTRIES = 500
-
 model/core/usage.d.ts :: readReportedUsage
 export declare function readReportedUsage(raw: unknown, options?: {
     readonly promptIncludesCache?: boolean;
@@ -9587,12 +9392,6 @@ export declare function emitCard(input: {
     readonly limits?: CardLimits;
 }): Card;
 
-observability/core/card.d.ts :: MAX_CARD_ITEMS
-MAX_CARD_ITEMS = 50
-
-observability/core/card.d.ts :: MAX_CARD_PAYLOAD_CHARS
-MAX_CARD_PAYLOAD_CHARS = 8192
-
 observability/core/card.d.ts :: readCard
 export declare function readCard(card: Card): CardRead;
 
@@ -9635,9 +9434,6 @@ export interface LoggedEvent {
     readonly seq: number;
     readonly payload: unknown;
 }
-
-observability/core/event-log.d.ts :: MAX_SUBSCRIBER_BUFFER
-MAX_SUBSCRIBER_BUFFER = 4096
 
 observability/core/evidence.d.ts :: ChangeEvidence
 export interface ChangeEvidence {
@@ -10586,9 +10382,6 @@ export type SubagentState = "running" | "reconcile-required" | SubagentTerminalS
 orchestration/core/subagent-report.d.ts :: SubagentTerminalState
 export type SubagentTerminalState = "completed" | "failed" | "cancelled";
 
-orchestration/core/subagent.d.ts :: assertReportIsBounded
-export declare function assertReportIsBounded(report: SubagentReport, maxChars: number): SubagentReport;
-
 orchestration/core/subagent.d.ts :: createSubagentRegistry
 export declare function createSubagentRegistry(input: {
     readonly newId: () => string;
@@ -10933,9 +10726,6 @@ export interface HumanPrincipal {
 orchestration/core/taskboard-contract.d.ts :: MAX_BOARD_INPUT_REFS
 MAX_BOARD_INPUT_REFS = 8
 
-orchestration/core/taskboard-contract.d.ts :: MAX_BOARD_PAGE
-MAX_BOARD_PAGE = 50
-
 orchestration/core/taskboard-contract.d.ts :: NodeAttempt
 export interface NodeAttempt {
     readonly id: string;
@@ -11234,13 +11024,6 @@ export type WaitSettlement = "satisfied" | "failed" | "expired" | "cancelled" | 
 
 orchestration/core/taskboard.d.ts :: createTaskBoardStore
 export declare function createTaskBoardStore(newId: () => string, store?: BoardRowStore): TaskBoardStore;
-
-orchestration/core/wait-retention.d.ts :: SessionWaitPage
-export interface SessionWaitPage {
-    readonly waits: readonly ExactRef<"wait">[];
-    readonly cursor?: string;
-    readonly exhausted: boolean;
-}
 
 orchestration/core/waits.d.ts :: CheckLane
 export interface CheckLane {
@@ -11973,6 +11756,9 @@ export interface IdempotentOutcome<T> {
     readonly value: T;
     readonly replayed: boolean;
 }
+
+runtime/core/idempotency.d.ts :: outcomeUnknown
+export declare function outcomeUnknown(message: string): PrologueError;
 
 runtime/core/preset.d.ts :: AssembledModules
 export interface AssembledModules {
@@ -12747,15 +12533,6 @@ export interface InputRef {
     readonly input: string;
 }
 
-session/core/metadata.d.ts :: MAX_TAG_CHARS
-MAX_TAG_CHARS = 64
-
-session/core/metadata.d.ts :: MAX_TAGS
-MAX_TAGS = 32
-
-session/core/metadata.d.ts :: MAX_TITLE_CHARS
-MAX_TITLE_CHARS = 200
-
 session/core/metadata.d.ts :: SessionMetadata
 export interface SessionMetadata {
     readonly tags: readonly string[];
@@ -12841,32 +12618,6 @@ export interface SessionPurgeReceipt {
     readonly state: "purged";
     readonly preview: PurgePreview;
     readonly version: number;
-}
-
-session/core/recovery-inspection.d.ts :: SessionInspection
-export type SessionInspection = {
-    readonly state: "present";
-    readonly preview: PurgePreview;
-    readonly sessionState: "active" | "archived";
-} | {
-    readonly state: "purged";
-    readonly termination: SessionTermination;
-} | {
-    readonly state: "absent";
-};
-
-session/core/recovery-inspection.d.ts :: SessionTermination
-export interface SessionTermination {
-    readonly preview: PurgePreview;
-    readonly phase: "cleaning" | "complete";
-    readonly version: number;
-}
-
-session/core/recovery-inspection.d.ts :: SessionTerminationPage
-export interface SessionTerminationPage {
-    readonly items: readonly SessionTermination[];
-    readonly cursor?: string;
-    readonly exhausted: boolean;
 }
 
 session/core/recovery.d.ts :: InterruptedRun
@@ -13013,12 +12764,6 @@ TERMINAL_RUN_STATES: readonly [
 
 session/core/run.d.ts :: TerminalRunState
 export type TerminalRunState = (typeof TERMINAL_RUN_STATES)[number];
-
-session/core/search.d.ts :: SESSION_SEARCH_MAX_EXCERPT_CHARS
-SESSION_SEARCH_MAX_EXCERPT_CHARS = 240
-
-session/core/search.d.ts :: SESSION_SEARCH_MAX_HITS
-SESSION_SEARCH_MAX_HITS = 100
 
 session/core/search.d.ts :: SESSION_SEARCH_MAX_SESSIONS
 SESSION_SEARCH_MAX_SESSIONS = 500
@@ -13320,9 +13065,6 @@ export interface SkillCandidate {
     readonly summary: string;
 }
 
-skill/core/install.d.ts :: assertSkillSource
-export declare function assertSkillSource(source: SkillSource): void;
-
 skill/core/install.d.ts :: DangerPattern
 export interface DangerPattern {
     readonly id: string;
@@ -13402,9 +13144,6 @@ export type SkillSource = {
     readonly path: string;
 };
 
-skill/core/invoke.d.ts :: assertIntentUnchanged
-export declare function assertIntentUnchanged(intent: SkillIntent): void;
-
 skill/core/invoke.d.ts :: fillSkillBody
 export declare function fillSkillBody(input: {
     readonly body: string;
@@ -13457,12 +13196,6 @@ export interface SkillReceipt {
     readonly summary: string;
     readonly refs: readonly ExactRef<"resource">[];
 }
-
-skill/core/recipe.d.ts :: assertRecipeMayNotDispatch
-export declare function assertRecipeMayNotDispatch(skillRef: ExactRef<"skill">): never;
-
-skill/core/recipe.d.ts :: assertRecipeShape
-export declare function assertRecipeShape(recipe: Recipe): void;
 
 skill/core/recipe.d.ts :: MAX_RECIPE_STEPS
 MAX_RECIPE_STEPS = 64
@@ -14718,15 +14451,6 @@ export interface Hunk {
     readonly lines: readonly string[];
 }
 
-workspace/core/patch.d.ts :: HUNK_CONTEXT
-HUNK_CONTEXT = 3
-
-workspace/core/patch.d.ts :: MAX_HUNK_LINES
-MAX_HUNK_LINES = 200
-
-workspace/core/patch.d.ts :: MAX_HUNKS
-MAX_HUNKS = 50
-
 workspace/core/patch.d.ts :: ObservationLog
 export interface ObservationLog {
     note(path: string, digest: string): void;
@@ -14757,9 +14481,6 @@ WORKSPACE_COMMAND_RECEIPT_KIND = "workspace-command-receipt"
 workspace/core/resource-kinds.d.ts :: WORKSPACE_REWIND_KIND
 WORKSPACE_REWIND_KIND = "workspace-rewind"
 
-workspace/core/root.d.ts :: assertPatternIsSafe
-export declare function assertPatternIsSafe(pattern: string): void;
-
 workspace/core/root.d.ts :: AuthorizedRoot
 export interface AuthorizedRoot {
     readonly ref: ExactRef<"authorized-root">;
@@ -14780,9 +14501,6 @@ export interface LineWindow {
     readonly skip?: number;
     readonly take: number;
 }
-
-workspace/core/root.d.ts :: MAX_FIND
-MAX_FIND = 200
 
 workspace/core/root.d.ts :: MAX_READ_LINES
 MAX_READ_LINES = 2000

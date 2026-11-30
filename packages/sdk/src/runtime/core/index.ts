@@ -3,14 +3,13 @@ export { assertSlotReady, slotImpl } from "./slots.js";
 export { createSeededRandom, createSystemRandom } from "./random.js";
 export {
   ScopedStorage,
-  createScopedStorageReader,
   type ScopedStorageReader,
   type StorageGuard,
   type StorageWriteContext,
   type StorageWriteEntry,
   type StorageWriteOperation,
 } from "./scope.js";
-export { runIdempotent, releaseIdempotent, assertAppCommand, isSdkCommand,
+export { runIdempotent, releaseIdempotent, assertAppCommand, isSdkCommand, outcomeUnknown,
   findIdempotent, inspectIdempotent, type IdempotentOutcome, type IdempotentInspection } from "./idempotency.js";
 export {
   assertAssembled,
@@ -33,7 +32,6 @@ export {
 } from "./slots.js";
 export {
   createRegistryStore,
-  createRegistryReader,
   scopeKey,
   registryRecordId,
   type RegistryRow,

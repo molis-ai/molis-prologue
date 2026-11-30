@@ -849,7 +849,7 @@ export interface Runtime {
   findAgentStart(key: string): Promise<FrozenStart | undefined>;
   /**
    * 幂等地跑一次命令。先 CAS 占用再执行，同键同内容回放完成结果，同键不同内容冲突。
-   * 回调抛错时键自动放开（抛的是 `*_RECONCILE_REQUIRED` 时不放，留 pending）；已占用而无完成结果时
+   * 回调抛错时键自动放开（抛的是 `outcomeUnknown(...)`，或 SDK 自己的 `*_RECONCILE_REQUIRED` 时不放，留 pending）；已占用而无完成结果时
    * STORAGE_RECONCILE_REQUIRED，不自动重执行，由 `releaseIdempotent` 收口。`agent-start` 是 SDK 自己的命令账，
    * App 不能经这里写（RUNTIME_OPTIONS_INVALID）。
    */

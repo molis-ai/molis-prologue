@@ -1,13 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  readReportedUsage,
-  createRuntime,
-  createUsageLedger,
-  prepareWire,
-  MAX_USAGE_ENTRIES,
-  type ModelEvent,
-  type ProtocolAdapter,
-} from "../src/index.js";
+import { readReportedUsage, createRuntime, createUsageLedger, prepareWire, type ModelEvent, type ProtocolAdapter } from "../src/index.js";
+import { MAX_USAGE_ENTRIES } from "../src/model/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };

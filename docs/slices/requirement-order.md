@@ -6,7 +6,7 @@
 
 2026-11-07 用户要求先提交现有 Memory V0 成果，将未完成事项转入 backlog，停止本轮继续实现与测量。[暖读组合](memory-strategy.md#受限暖读复用与只读授权输入合同2026-11-07用户批准本地实现)仅完成本地实现、定向工程验证与独审；第 15 段不标完成。跨仓剩余交付由 Molis Work `specs/BACKLOG.md` 的 BL-1054～BL-1060 统一承接：SDK 正式采用、原性能门、真实质量/成本、原生 CI、后续跨主人动线、最终产品/本人验收和历史执行事故核清。本次只授权双仓本地提交，不恢复推送、换包、Full、付费或真实 Home 操作；此处不另开待办清单。
 
-2026-10-25 MEM-40 的[离线恢复只读 inspection](memory-strategy.md#mem-40-离线恢复的只读-inspection)与[目标维护装配](memory-strategy.md#mem-40-目标维护装配)完成本地定向工程验证：专用 Node 入口只接现有 owner，不启动普通 Runtime 恢复，固定 Session 原决定与同步当前屏障；原采用清理预览也走纯读入口，未决候选沿同 decoder 阻断采用完成。无全局 registry 导出或第二账本。完整 quality、独立审查与 Molis 全主人接入尚未完成，Memory P0 状态不变。
+2026-10-25 MEM-40 的[离线恢复只读 inspection](memory-strategy.md#mem-40-离线恢复的只读-inspection)与[目标维护装配](memory-strategy.md#mem-40-目标维护装配)完成本地定向工程验证：专用 Node 入口只接现有 owner，不启动普通 Runtime 恢复，固定 Session 原决定与同步当前屏障；原采用清理预览也走纯读入口，未决候选沿同 decoder 阻断采用完成。无全局 registry 导出或第二账本。完整 quality、独立审查与 Molis 全主人接入尚未完成，Memory P0 状态不变。 2026-11-30（113-7 `HP-32`）：这两个 Node 离线入口已删除，中断的会话删除与记忆删除改由 Runtime 自己的 `sessions.purge` / `memory.purge` 重试收口，见 [errors-exports 换包清单](slimming-batch-113-work-swap/errors-exports.md)。
 
 2026-10-24 M1 采用消费前置按[无正文清理预览](memory-strategy.md#m1-离线采用的无正文清理预览)继续：在已知且获准 scope 中有界发现原 Session missing/purged 的固定 ref、版本与身份，用户确认后仍走现 delete-only 主人；不开放管理正文、不自动清理、不新增存储格式。SDK 定向与其余 Memory 共 42 文件 734 项通过；quality 唯一名称快照遗漏按现生成方式补齐并复核，其余既有有效结果保留，剩余 clean consumer / Rust 与独立安装类型、真实磁盘闭环通过，分次证据及首败见短合同；待独立交付，不据此推进 Memory P0 或 Molis 采用完成。依赖 Session 恢复已由 #98 合入 main `88a89637`，本次无正文发现是另片交付。
 

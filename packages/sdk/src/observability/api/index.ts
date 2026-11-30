@@ -27,7 +27,6 @@ export {
 } from "../core/index.js";
 export {
   createEventLog,
-  MAX_SUBSCRIBER_BUFFER,
   type EventGap,
   type EventLog,
   type EventSubscription,
@@ -44,8 +43,6 @@ export {
   acceptAction,
   CARD_SCHEMA_VERSION,
   emitCard,
-  MAX_CARD_ITEMS,
-  MAX_CARD_PAYLOAD_CHARS,
   readCard,
   type Card,
   type CardAction,
