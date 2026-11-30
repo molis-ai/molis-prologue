@@ -53,9 +53,41 @@ function authorizedDirectory(path: string, requireCanonical: boolean): string {
 
 export class NodeWorkspace {
   private readonly roots = new Map<string, string>();
+  /**
+   * Host 自己的目录（存储根：会话、检查点、租约、日志）。**单一写主人**：不管它叫什么、落在哪一份授权根里，
+   * 工作区的读、写、命令工作目录、检索都进不去，按真实路径判（符号链接绕不过）。授权它或它里面的目录也拒。
+   */
+  private readonly hostDirs: readonly string[];
+
+  constructor(hostDirs: readonly string[] = []) {
+    this.hostDirs = hostDirs.map((dir) => resolve(dir));
+  }
+
+  /** 这条真实路径落在 Host 自己的目录里吗。目录还没建出来时按字面比——建出来之后按真实路径。 */
+  private insideHostDir(canonical: string): boolean {
+    return this.hostDirs.some((dir) => {
+      let real = dir;
+      try {
+        real = realpathSync(dir);
+      } catch {
+        // 还没建出来：按字面路径比。
+      }
+      return inside(real, canonical);
+    });
+  }
+
+  private assertNotHostDir(canonical: string): void {
+    if (this.insideHostDir(canonical)) {
+      throw createPrologueError(
+        "ROOT_PATH_PROTECTED",
+        "That path is inside this Host's own store and is not reachable through the workspace.",
+      );
+    }
+  }
 
   authorize(path: string, requireCanonical = false): WorkspaceGrant {
     const canonical = authorizedDirectory(path, requireCanonical);
+    this.assertNotHostDir(canonical);
     const id = `root-${randomBytes(16).toString("hex")}`;
     this.roots.set(id, canonical);
     return {
@@ -349,6 +381,7 @@ export class NodeWorkspace {
     }
     if (canonical !== undefined) {
       assertInsideAndUnprotected(root, canonical, "write");
+      this.assertNotHostDir(canonical);
       return joined;
     }
     rejectDanglingSymlink(joined);
@@ -370,6 +403,7 @@ export class NodeWorkspace {
     }
     const anchor = realpathSync(probe);
     assertInsideAndUnprotected(root, anchor, "write");
+    this.assertNotHostDir(anchor);
     return joined;
   }
 
@@ -409,9 +443,11 @@ export class NodeWorkspace {
       if (anchor !== root && !inside(root, anchor)) {
         throw createPrologueError("ROOT_PATH_DENIED", "Path is outside the authorized root.");
       }
+      this.assertNotHostDir(anchor);
       throw createPrologueError("ROOT_NOT_FOUND", "Path was not found.");
     }
     assertInsideAndUnprotected(root, canonical, "read");
+    this.assertNotHostDir(canonical);
     return canonical;
   }
 
@@ -447,7 +483,7 @@ export class NodeWorkspace {
         } catch {
           continue;
         }
-        if (!inside(root, canonical)) {
+        if (!inside(root, canonical) || this.insideHostDir(canonical)) {
           continue;
         }
         seen = this.walk(root, canonical, seen, visit);

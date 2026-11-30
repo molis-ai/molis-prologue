@@ -11,6 +11,41 @@ use uuid::Uuid;
 /// 受保护的元数据目录闭集。必须和 JS 侧 `workspace-path.ts` 一致。
 const PROTECTED_SEGMENTS: [&str; 2] = [".git", "node_modules"];
 
+/// Host 自己的目录（存储根：会话、检查点、租约）。**单一写主人**：不管它落在哪一份授权根里，工作区的读、写、
+/// 命令工作目录、检索都进不去，按真实路径判；授权它或它里面的目录也拒。装配时登记（[`guard_host_dir`]）。
+/// 和 Node 侧 `NodeWorkspace` 的 `hostDirs` 同一条规则。
+static HOST_DIRS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+/// 登记一个 Host 自己的目录。目录还没建出来也行：用的时候按真实路径比，建出来之前按字面比。
+pub(crate) fn guard_host_dir(dir: PathBuf) {
+    if let Ok(mut dirs) = HOST_DIRS.lock()
+        && !dirs.contains(&dir)
+    {
+        dirs.push(dir);
+    }
+}
+
+fn inside_host_dir(canonical: &Path) -> bool {
+    let Ok(dirs) = HOST_DIRS.lock() else {
+        // 锁坏了说不清：朝关着的方向错。
+        return true;
+    };
+    dirs.iter().any(|dir| {
+        let real = fs::canonicalize(dir).unwrap_or_else(|_| dir.clone());
+        inside(&real, canonical)
+    })
+}
+
+fn assert_not_host_dir(canonical: &Path) -> Result<(), HostError> {
+    if inside_host_dir(canonical) {
+        return Err(HostError::new(
+            "ROOT_PATH_PROTECTED",
+            "That path is inside this Host's own store and is not reachable through the workspace.",
+        ));
+    }
+    Ok(())
+}
+
 const MAX_SEARCH: usize = 50;
 // A search walks at most this many files. 1024 stopped halfway through a mid-sized repository and still said "no matches".
 const MAX_WALK: usize = 20_000;
@@ -158,6 +193,7 @@ pub fn authorize(
             "path must be a directory.",
         ));
     }
+    assert_not_host_dir(&canonical)?;
     let id = format!("root-{}", Uuid::new_v4());
     let mut map = roots
         .lock()
@@ -612,10 +648,10 @@ fn assert_canonical_unprotected(
         })
         .collect();
     let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
-    match protected_segment_of(&parts, access) {
-        Some(segment) => Err(protected_error(&segment, access)),
-        None => Ok(()),
+    if let Some(segment) = protected_segment_of(&parts, access) {
+        return Err(protected_error(&segment, access));
     }
+    assert_not_host_dir(canonical)
 }
 
 fn resolve_path(root: &Path, relative: &str, access: Access) -> Result<PathBuf, HostError> {
@@ -639,12 +675,14 @@ fn resolve_path(root: &Path, relative: &str, access: Access) -> Result<PathBuf, 
         Err(_) => {
             if let Some(parent) = joined.parent()
                 && let Ok(parent_canon) = fs::canonicalize(parent)
-                && !inside(root, &parent_canon)
             {
-                return Err(HostError::new(
-                    "ROOT_PATH_DENIED",
-                    "Path is outside the authorized root.",
-                ));
+                if !inside(root, &parent_canon) {
+                    return Err(HostError::new(
+                        "ROOT_PATH_DENIED",
+                        "Path is outside the authorized root.",
+                    ));
+                }
+                assert_not_host_dir(&parent_canon)?;
             }
             Err(HostError::new("ROOT_NOT_FOUND", "Path was not found."))
         }
@@ -743,6 +781,7 @@ fn walk(root: &Path, dir: &Path, mut seen: usize, visit: &mut dyn FnMut(&Path) -
         if meta.is_dir() {
             if let Ok(canonical) = fs::canonicalize(&path)
                 && inside(root, &canonical)
+                && !inside_host_dir(&canonical)
             {
                 seen = walk(root, &canonical, seen, visit);
             }

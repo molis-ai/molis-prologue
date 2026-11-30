@@ -327,6 +327,8 @@ fn assemble<R: Runtime>(grants: GrantedTiers, keychain: Keychain) -> HostPlugin<
             );
             let roots = Arc::new(Mutex::new(HashMap::new()));
             let sandbox = Arc::new(Mutex::new("read-only".to_string()));
+            // 存储、检查点、租约都在这下面：只有 Host 一个写主人，工作区经任何一份根都碰不到。
+            workspace::guard_host_dir(store_root(app));
             app.manage(HostState {
                 grants,
                 host_instance_id: Uuid::new_v4().to_string(),

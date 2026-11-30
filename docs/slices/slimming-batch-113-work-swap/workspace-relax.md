@@ -20,6 +20,8 @@
 10. **授权根上的忽略文件坏行只跳过那一行**（`W-07`）。`.gitignore` / `.ignore` 里有指到根外的行（`../secrets`）时，`authorize` / `adopt` 原来报 `CONTEXT_IGNORE_INVALID`、不登记；现在跳过那一行，授权照常成立，`AuthorizedRoot.ignoreLines` 里没有那一行。App 配置 `config.context.ignored` 里写越根的仍报 `CONTEXT_IGNORE_INVALID`。
 11. **续跑子任务换新授权根不再要求「这份授权没被别的尝试用过」**（`W-07`，删 `unusedRoots`）。原来报 `SUBAGENT_ESCALATION`（"A renewed workspace grant must be unused by other attempts."）；其余核对（父任务与尝试对得上、档位不宽于原来）不变。
 
+12. **Host 自己的存储目录经工作区进不去**（单一写主人，补 `W-02` 放开 `.prologue` 之后的口子）。Node Host 的 `storageRoot`（默认 `~/.prologue/store/…`）、Tauri Host 的 App 私有数据目录下 `store` 落在某一份授权根里时，读、写、列举、检索、命令工作目录都报 `ROOT_PATH_PROTECTED`；授权这个目录或它里面的目录也报 `ROOT_PATH_PROTECTED`。按真实路径判、与名字无关；同一父目录里的别的文件照常。只有 App 把包含存储的目录（如家目录）整个授权成根时才碰得到。
+
 ## C. 新增
 
 - `workspace.authorize({ …, trusted?: boolean })`、`workspace.adopt(grant, { …, trusted?: boolean })`：App 在自己的界面问过人，就在授权这一刻直接信任这一份根。不给照旧不信任。
@@ -31,6 +33,6 @@
 ## D. 注意事项
 
 - `W-04` 的另两半没做：「只在要问人时才生成完整审查快照」要改副作用链的准备顺序（`reviewRef` 现在是提案的一部分、进账、进恢复核对），且 App 读已放行写入的 `reviewRef` 看差异的用法会断；「大文件 / 二进制检查点按摘要回退」要改 `RewindReview.files[].current/restored.text` 的形状。两样都会让 Work 改代码，按本刀「只改行为」的口径留下，记进 [未做清单](./not-done.md)。
-- `node_modules` 仍只读（合同 `W-02` 只点名 `.prologue` / `.claude` / `.husky`）。
-- Node Host 默认存储目录在 `~/.prologue/store/…`。`.prologue` 不再受保护后，若 App 把用户的家目录整个授权成工作区根，那份存储目录会落在可读可写的范围里（改写要过写链）；Tauri Host 的存储在 App 私有数据目录，原来就不靠这条保护。
+- `node_modules` 仍只读（合同 `W-02` 只点名 `.prologue` / `.claude` / `.husky`；统筹定为不放开）。
+- Host 存储目录的守卫只管工作区这条路（读写、命令工作目录、`rm` 等的操作数）；在工作目录是它上级时，一条命令自己在进程里改存储（`node -e …`）仍归沙箱档位管，和根里其他文件一样。
 - 递归检索为了不炸仍跳过 `.git` / `.prologue` / `node_modules` / `dist` / `target`（遍历自保，不是策略）；点名读、列举、`includeIgnored` 的正则检索不受它影响，Host 字面检索仍跳过。

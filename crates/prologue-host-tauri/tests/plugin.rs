@@ -535,6 +535,80 @@ fn project_config_dirs_are_writable_but_git_is_not() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// 单一写主人：根里装着 Host 自己的存储（App 私有数据目录下的 `store`）时，读、写、授权都进不去；
+/// 旁边的照常。和 Node Host 同一条规则（按真实路径，与目录名无关）。
+#[test]
+fn the_host_store_is_unreachable_through_a_root_that_contains_it() {
+    let app = app();
+    let window = window(&app);
+    invoke(
+        &window,
+        "sandbox_declare",
+        json!({"posture":"workspace-write"}),
+    )
+    .expect("declare writes");
+    invoke(
+        &window,
+        "handshake",
+        json!({ "app": { "appId": "prologue.harness", "appVersion": "0.1.0" } }),
+    )
+    .expect("handshake");
+    let data = app.path().app_data_dir().expect("app data dir");
+    std::fs::create_dir_all(data.join("store")).unwrap();
+    std::fs::write(data.join("store/probe.txt"), "STORE_ONLY_TOKEN\n").unwrap();
+    std::fs::write(data.join("other.txt"), "sibling\n").unwrap();
+    let grant = invoke(
+        &window,
+        "workspace_authorize",
+        json!({ "path": data.to_string_lossy() }),
+    )
+    .expect("authorize the data dir");
+    let root_ref = grant["ref"].clone();
+
+    for (command, args) in [
+        (
+            "workspace_read",
+            json!({ "rootRef": root_ref, "path": "store/probe.txt" }),
+        ),
+        (
+            "workspace_read",
+            json!({ "rootRef": root_ref, "path": "store/missing.txt" }),
+        ),
+        (
+            "workspace_list",
+            json!({ "rootRef": root_ref, "path": "store" }),
+        ),
+        (
+            "workspace_apply_patch",
+            json!({ "rootRef": root_ref, "path": "store/new.txt", "baseExists": false, "baseText": "", "nextText": "x" }),
+        ),
+        (
+            "workspace_apply_patch",
+            json!({ "rootRef": root_ref, "path": "store/probe.txt", "baseExists": true, "baseText": "STORE_ONLY_TOKEN\n", "nextText": "x" }),
+        ),
+        (
+            "workspace_authorize",
+            json!({ "path": data.join("store").to_string_lossy() }),
+        ),
+    ] {
+        let refused = invoke(&window, command, args).expect_err("the store stays the Host's");
+        assert_eq!(refused["code"], "ROOT_PATH_PROTECTED", "{command}");
+    }
+    assert_eq!(
+        std::fs::read_to_string(data.join("store/probe.txt")).unwrap(),
+        "STORE_ONLY_TOKEN\n"
+    );
+    assert!(!data.join("store/new.txt").exists());
+    let sibling = invoke(
+        &window,
+        "workspace_read",
+        json!({ "rootRef": root_ref, "path": "other.txt" }),
+    )
+    .expect("a sibling of the store reads");
+    assert_eq!(sibling["text"], "sibling\n");
+    cleanup_app_data(&app);
+}
+
 fn cleanup_app_data(app: &tauri::App<tauri::test::MockRuntime>) {
     if let Ok(dir) = app.path().app_data_dir() {
         let _ = std::fs::remove_dir_all(dir);

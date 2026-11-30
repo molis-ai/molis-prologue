@@ -174,6 +174,40 @@ describe("真实 Host 上的授权根", () => {
     }
   });
 
+  it("单一写主人：根里装着 Host 自己的存储时，读、写、检索、命令工作目录、授权都进不去（按真实路径，与名字无关）", async () => {
+    // a 当成一个「家目录」：存储不在 `.prologue` 下，证明判据是 Host 自己的存储路径，不是目录名。
+    const store = join(a, "appdata", "store");
+    const host = createNodeHost({ storageRoot: store });
+    await host.declareSandbox({ posture: "workspace-write" });
+    mkdirSync(store, { recursive: true });
+    writeFileSync(join(store, "probe.txt"), "STORE_ONLY_TOKEN\n");
+    writeFileSync(join(a, "appdata", "other.txt"), "sibling\n");
+    symlinkSync(store, join(a, "store-link"));
+    mkdirSync(join(a, ".prologue"));
+    const root = await host.authorizeRoot({ path: a });
+    const refused = async (run: () => Promise<unknown>, what: string) =>
+      expect((await failure(run)).code, what).toBe("ROOT_PATH_PROTECTED");
+
+    await refused(() => host.readFile({ rootRef: root.ref, path: "appdata/store/probe.txt" }), "read");
+    await refused(() => host.readFile({ rootRef: root.ref, path: "store-link/probe.txt" }), "read via symlink");
+    await refused(() => host.readFile({ rootRef: root.ref, path: "appdata/store/missing.txt" }), "read missing");
+    await refused(() => host.listDir({ rootRef: root.ref, path: "appdata/store" }), "list");
+    await refused(() => host.applyPatch({ rootRef: root.ref, path: "appdata/store/new.txt", baseText: "", baseExists: false, nextText: "x" }), "create");
+    await refused(() => host.applyPatch({ rootRef: root.ref, path: "appdata/store/probe.txt", baseText: "STORE_ONLY_TOKEN\n", baseExists: true, nextText: "x" }), "overwrite");
+    await refused(() => host.changePath({ rootRef: root.ref, path: "appdata/store/probe.txt" }), "delete");
+    await refused(() => host.runCommand({ rootRef: root.ref, executable: "ls", argv: [], cwd: "appdata/store", envAllowlist: ["PATH"], timeoutMs: 5_000 }), "cwd");
+    await refused(() => host.authorizeRoot({ path: store }), "authorize the store");
+    await refused(() => host.authorizeRoot({ path: join(store, "..", "store") }), "authorize the store by another spelling");
+    expect((await host.searchFiles({ rootRef: root.ref, query: "STORE_ONLY_TOKEN", path: "." })).matches).toEqual([]);
+    expect(readFileSync(join(store, "probe.txt"), "utf8")).toBe("STORE_ONLY_TOKEN\n");
+    expect(() => readFileSync(join(store, "new.txt"))).toThrow();
+
+    // 旁边的照常：同一个父目录里的别的文件、项目自己的 `.prologue`。
+    expect((await host.readFile({ rootRef: root.ref, path: "appdata/other.txt" })).text).toBe("sibling\n");
+    await host.applyPatch({ rootRef: root.ref, path: ".prologue/instructions.md", baseText: "", baseExists: false, nextText: "mine\n" });
+    expect(readFileSync(join(a, ".prologue", "instructions.md"), "utf8")).toBe("mine\n");
+  });
+
   it("HP-18：按字节读不再封顶 64 KiB——分块读得回整份，摘要始终是整份的", async () => {
     const big = Buffer.alloc(3 * 1024 * 1024 + 17);
     for (let index = 0; index < big.length; index += 1) big[index] = (index * 31) & 0xff;
