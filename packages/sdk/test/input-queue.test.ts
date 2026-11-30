@@ -255,8 +255,9 @@ describe("获准才带", () => {
       expect((await three.ended).type).toBe("completed");
       const third = probe.bodies!.at(-1);
       expect(contentsOf(third)).toContain("use the new fixture");
-      expect(runtimeFacts(third).filter((fact) => fact.kind === "input-carried").map((fact) => fact.steerId))
-        .toEqual([applied.steerId, queued.steerId]);
+      // 只留短事实（种类与编号），不再每条附一段英文免责说明。
+      expect(runtimeFacts(third).filter((fact) => fact.kind === "input-carried"))
+        .toEqual([{ kind: "input-carried", steerId: applied.steerId }, { kind: "input-carried", steerId: queued.steerId }]);
     } finally {
       await runtime.shutdown();
     }

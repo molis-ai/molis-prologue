@@ -11,6 +11,8 @@ export interface InstructionFile {
   /** 相对授权根的路径；家目录来源用 `~/` 前缀表示。 */
   readonly path: string;
   readonly text: string;
+  /** 读口已经只交出了开头那一段（整份超过 Host 的读取上限）。进包时照样留痕。 */
+  readonly truncated?: boolean;
 }
 
 /**
@@ -42,8 +44,11 @@ export function instructionLayers(workingDirectory: string): readonly string[] {
   return Object.freeze(layers);
 }
 
-/** 一份说明最多带多少字。超了截断并留痕——正文有界是这一册的要求。 */
-export const MAX_INSTRUCTION_CHARS = 20_000;
+/**
+ * 一份说明默认最多带多少字。超了截断并留痕——正文有界是这一册的要求。
+ * 默认给足一份长约定的量；App 按 `config.context.maxInstructionChars` 改。
+ */
+export const MAX_INSTRUCTION_CHARS = 100_000;
 
 export interface InstructionSelection {
   readonly items: readonly ContextItem[];
@@ -72,19 +77,26 @@ export function selectInstructions(input: {
   /** 一份说明最多带多少字。不给用 `MAX_INSTRUCTION_CHARS`。 */
   readonly maxChars?: number;
 }): InstructionSelection {
-  const names = input.names;
-  const basename = (path: string): string => path.replace(/^~\//, "").split("/").slice(-1)[0] ?? path;
-  const wanted = (file: InstructionFile): boolean =>
-    names.some((name) => file.path === name || basename(file.path) === basename(name));
+  // 按相对路径**后缀**比，以整段为界：`.prologue/instructions.md` 认
+  // `pkg/.prologue/instructions.md`，不认 `src/instructions.md`。
+  const relative = (path: string): string => path.replace(/^~\//, "").replace(/^\.\//, "");
+  const matchedName = (file: InstructionFile): string | undefined => {
+    const path = relative(file.path);
+    return input.names.find((name) => {
+      const wanted = relative(name);
+      return path === wanted || path.endsWith(`/${wanted}`);
+    });
+  };
+  const wanted = (file: InstructionFile): boolean => matchedName(file) !== undefined;
 
   const home = (input.home ?? []).filter(wanted);
   const repository = input.projectTrusted === true ? input.repository.filter(wanted) : [];
 
-  const homeNames = new Set(home.map((file) => basename(file.path)));
+  const homeNames = new Set(home.map(matchedName));
   const overridden: string[] = [];
   const kept: InstructionFile[] = [];
   for (const file of repository) {
-    if (homeNames.has(basename(file.path))) {
+    if (homeNames.has(matchedName(file))) {
       // 家目录的同名文件优先——仓库那份被覆盖，但留痕。
       overridden.push(file.path);
       continue;
@@ -93,10 +105,14 @@ export function selectInstructions(input: {
   }
 
   const limit = input.maxChars ?? MAX_INSTRUCTION_CHARS;
-  const bounded = (file: InstructionFile): string =>
-    file.text.length <= limit
-      ? file.text
-      : `${file.text.slice(0, limit)}\n…[truncated: this instruction file was cut at ${limit} characters]`;
+  const bounded = (file: InstructionFile): string => {
+    if (file.text.length > limit) {
+      return `${file.text.slice(0, limit)}\n…[truncated: this instruction file was cut at ${limit} characters]`;
+    }
+    return file.truncated === true
+      ? `${file.text}\n…[truncated: this instruction file is larger than the Host read limit and was cut]`
+      : file.text;
+  };
 
   return {
     items: [...home, ...kept].map((file) =>

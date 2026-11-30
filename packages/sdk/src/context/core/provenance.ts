@@ -129,7 +129,7 @@ export interface ContextItemInput {
   readonly text: string;
   readonly required?: boolean;
   readonly scopePath?: string;
-  /** Cache-stability zone for system instructions. Never alters `trust`. */
+  /** Cache-stability zone for system instructions. Never alters `trust`; anything but `"dynamic"` reads as static. */
   readonly zone?: "static" | "dynamic";
 }
 
@@ -156,9 +156,6 @@ export function contextItem(input: ContextItemInput): ContextItem {
 
   if (input.memory !== undefined && input.source !== "memory-recall") {
     throw createPrologueError("CONTEXT_SOURCE_MISSING", "Only memory data may carry a memory context association.");
-  }
-  if (input.zone !== undefined && input.zone !== "static" && input.zone !== "dynamic") {
-    throw createPrologueError("CONTEXT_SOURCE_MISSING", `Unknown context zone "${String(input.zone)}".`);
   }
   const memory = input.memory === undefined ? undefined : contextMemoryReference(input.memory);
   const trust = trustFor(input.source);

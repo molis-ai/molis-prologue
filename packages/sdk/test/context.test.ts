@@ -135,6 +135,31 @@ describe("项目指令", () => {
     expect(selected.overridden).toEqual(["AGENTS.md"]);
   });
 
+  it("按相对路径后缀认：带目录的名字只认那个目录下的，不认同名散文件", () => {
+    const selected = selectInstructions({
+      names: [".prologue/instructions.md"],
+      repository: [
+        { path: "src/instructions.md", text: "a stray file with the same basename" },
+        { path: "packages/web/.prologue/instructions.md", text: "web conventions" },
+        { path: ".prologue/instructions.md", text: "root conventions" },
+      ],
+      home: [{ path: "~/instructions.md", text: "not the configured name" }],
+      projectTrusted: true,
+    });
+    const texts = selected.items.map((item) => item.text);
+    expect(texts.join("\n")).not.toContain("stray file");
+    expect(texts.join("\n")).not.toContain("not the configured name");
+    expect(texts.some((text) => text.includes("web conventions"))).toBe(true);
+    expect(texts.some((text) => text.includes("root conventions"))).toBe(true);
+    expect(selected.overridden).toEqual([]);
+  });
+
+  it("默认上限给足一份长约定：五万字的说明整份进包", () => {
+    const long = "x".repeat(50_000);
+    const selected = selectInstructions({ names: NAMES, repository: [{ path: "AGENTS.md", text: long }], projectTrusted: true });
+    expect(selected.items[0]?.text).toBe(`AGENTS.md\n${long}`);
+  });
+
   it("不认识的文件名不进包", () => {
     const selected = selectInstructions({
       names: NAMES,
