@@ -849,7 +849,7 @@ Memory 在异步 Session 状态读取之前取得同一 proof，仍读取持久�
 
 真实缺口：原 Session purge 只清本体、Run、entries 与 inputs，Orchestration 的 waits 仍保存 reason、note 和观察；旧 eligible continuation 在重开后仍可能调用 App。此刀在原 Session 永久决定下，调用原 Orchestration 主人清同 canonical Session 的 wait 正文，并封住迟到写、checker 派出和恢复 continuation 派出。普通归档保留 wait；不扩大成删除整个 task board、queue、长久 Memory 或消费 App 业务副本。
 
-Session 的 `purgeSessionWaits(ref, current): Promise<void>` 是装配注入的内部窄口；Runtime 与 Node maintenance 复用同一 wait retention。Session 接纳原 preview 并建立持久 purged 屏障之后执行；包括旧 root 已 complete 的重试也必须重新核并清旧 wait，不能只凭 root complete 推断正文已清。清理失败保留原决定；不新增 phase、版本方案、registry、删除核或普通 Runtime 冷启动。wait 正文由现 Registry CAS 移除，保留其无正文身份，首次创建按 expectedAt=0 拒绝复用已清 ID。清理不等待 wait checking 整条链：在 Session 原 lane 内同步移除 live wait、abort 原 checker，再直接调用持久清理，避免与等待 Session lane 的 checker 互等。
+Session 的 `purgeOrchestrationRecords(ref, current): Promise<void>` 是装配注入的内部窄口；Runtime 与 Node maintenance 复用同一 wait retention。Session 接纳原 preview 并建立持久 purged 屏障之后执行；包括旧 root 已 complete 的重试也必须重新核并清旧 wait，不能只凭 root complete 推断正文已清。清理失败保留原决定；不新增 phase、版本方案、registry、删除核或普通 Runtime 冷启动。wait 正文由现 Registry CAS 移除，保留其无正文身份，首次创建按 expectedAt=0 拒绝复用已清 ID。清理不等待 wait checking 整条链：在 Session 原 lane 内同步移除 live wait、abort 原 checker，再直接调用持久清理，避免与等待 Session lane 的 checker 互等。
 
 wait 的登记身份在首次 await 前隔离，交付快照不能改变它。board/Registry/checkLane 的实际 wait effect 复用同一个 Session lifecycle lane、generation 和持久 nonpurged 校验；外部 checker 与 App startContinuation 不在持 lane 时等待，派出前与结果落地前分别核原捕获/current。hydrate 只恢复当前 nonpurged Session 的 wait；旧 queue job 可无业务副作用结束。eligible continuation 的原派出门核同屏障，不清整个图、不声称抹除已经交付给调用方的内容或取消已经发出的外部未知动作。临时 Session 仍只承诺本进程，由原 Session 状态主人供只读状态，不能把 missing 当可用。
 

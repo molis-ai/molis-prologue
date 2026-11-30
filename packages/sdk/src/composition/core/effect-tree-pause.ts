@@ -6,7 +6,9 @@
  * 新的孩子：换一个会话、换一个幂等键把同一件事再做一遍，就是底线 #3 说的「自动重做」。读、提问、给人的最后一段话、
  * 以及会话之间的投递（`session-send` 的回信 / 通知 / 请求、`session-inject`：只写进投递队列，不碰外部世界）照常。
  *
- * 树按**根会话**认（`subagentTreeRoot`），所以兄弟也在里面；别的会话树、同一台 Runtime 上的别的空间不受影响。
+ * 树按**根会话**认（`sessionTreeRoot`），所以兄弟也在里面；模型经 `session-create` / `session-fork` 建出来的会话挂在
+ * 建它的会话底下，同样在里面（113-7 R5）——它的未知写停建它那棵树，那棵树停着时它的写也停。App 自己建的会话、别的
+ * 会话树、同一台 Runtime 上的别的空间不受影响。
  * 暂停不落盘、不是一种状态：每次过门现查效果链上还开着的未知写（`openEffects`，重启时效果链自己按 Host 派出栅栏重新
  * 分类）。只认真正的未知写——一个崩掉、没有回报却也没有未知写的孩子不让整棵树停（那种没有收口入口，会永远停着）。
  * App 经 `runtime.effects.reconcile` 收口之后，下一次过门就放行——同一跑里当场恢复，不重启、不重派。
@@ -22,7 +24,7 @@
 import type { Effect, EffectChain } from "../../effect-policy/core/index.js";
 import { mintRef } from "../../kernel/core/index.js";
 import type { ModelEvent } from "../../model/core/index.js";
-import { subagentSessionDescendants, subagentTreeRoot, type SubagentRegistry } from "../../orchestration/core/index.js";
+import { sessionTreeDescendants, sessionTreeRoot, type SessionTreeEdge } from "../../orchestration/core/index.js";
 
 /**
  * 会话之间的投递只写进投递队列（Delivery 那本账），不碰外部世界：树停写时照常，回信、通知、注入都还送得出去。
@@ -75,14 +77,15 @@ function describe(effect: Effect): string {
 
 export function createEffectTreePause(input: {
   readonly effects: Pick<EffectChain, "openEffects">;
-  readonly registry: Pick<SubagentRegistry, "list">;
+  /** 会话树的全部边（子任务派出 + 模型新建，`orchestration/core/session-tree.ts`），每次现取。 */
+  readonly edges: () => readonly SessionTreeEdge[];
 }): EffectTreePause {
   const runs = new Map<string, WatchedRun>();
   const notes = new Map<string, string[]>();
   const announced = new Set<string>();
 
-  const rootOf = (session: string): string => subagentTreeRoot(session, input.registry.list());
-  const treeOf = (root: string): ReadonlySet<string> => subagentSessionDescendants(root, input.registry.list());
+  const rootOf = (session: string): string => sessionTreeRoot(session, input.edges());
+  const treeOf = (root: string): ReadonlySet<string> => sessionTreeDescendants(root, input.edges());
   const unknownIn = (tree: ReadonlySet<string>): readonly Effect[] =>
     input.effects.openEffects().filter((one) => one.proposal.origin?.session !== undefined && tree.has(one.proposal.origin.session));
   const liveIn = (tree: ReadonlySet<string>): readonly [string, WatchedRun][] => [...runs.entries()].filter(([, one]) => tree.has(one.session));

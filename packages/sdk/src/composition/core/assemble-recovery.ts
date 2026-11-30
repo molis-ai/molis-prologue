@@ -18,7 +18,7 @@ import { recoverAttempts } from "../../orchestration/core/index.js";
  * **不读就等于每次重启都是空的**。这一相是异步的，而且**顺序有意义**：后台命令要先于
  * 等待读回，等待检查要在读回之后，子任务恢复要在 Session 依赖就位之后。
  */
-export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" | "background" | "boards" | "cells" | "clockMs" | "delivery" | "effects" | "functionEngine" | "goals" | "input" | "ledgerFailures" | "queue" | "resources" | "runtimeConfig" | "sessionDeps" | "store" | "subagentRegistry" | "subagentStore" | "subagentLineage" | "knownSessions" | "waits" | "continuations" | "checkLane" | "parkedRuns" | "runPermissions">): Promise<void> {
+export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" | "background" | "boards" | "cells" | "clockMs" | "delivery" | "effects" | "functionEngine" | "goals" | "input" | "ledgerFailures" | "queue" | "resources" | "runtimeConfig" | "sessionDeps" | "store" | "subagentRegistry" | "subagentStore" | "sessionLinks" | "subagentLineage" | "knownSessions" | "waits" | "continuations" | "checkLane" | "parkedRuns" | "runPermissions">): Promise<void> {
   const {
     input, runtimeConfig, cells, store, resources, effects, subagentStore, subagentRegistry, goals,
     boards, queue, delivery, clockMs, background, waits, artifacts, functionEngine, sessionDeps, ledgerFailures, continuations, checkLane, parkedRuns,
@@ -92,6 +92,8 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
       if (state !== "open" && state !== "settled") parkedRuns.byRun.delete(runId);
     }
   }
+  // 模型新建的会话挂在谁底下：读回来之后，停写和同一作用域照旧按建它的那棵树认。
+  await scope.sessionLinks.hydrate();
   await recoverSubagents({
     rows: (await subagentStore.list({ kind: "global" })).map((row) => row.value),
     restore: (entry) => subagentRegistry.restore(entry),

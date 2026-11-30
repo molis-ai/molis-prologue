@@ -587,7 +587,11 @@ const BLUEPRINTS: readonly Blueprint[] = [
   },
   {
     name: "session-create",
-    description: "Create a sibling session. It starts with no inherited approvals, credentials or roots.",
+    description:
+      "Create a new session in your session tree: you and the rest of your tree can message it, inject into it, wait on " +
+      "its envelopes, archive it and fork it. While a write with an uncertain result pauses your tree its writes are " +
+      "paused too, and an uncertain write of its own pauses your whole tree. It starts with no inherited approvals, " +
+      "credentials or roots.",
     parameters: { type: "object", properties: {} },
     effectKind: "read",
     needs: "agent",
@@ -595,8 +599,9 @@ const BLUEPRINTS: readonly Blueprint[] = [
   {
     name: "session-fork",
     description:
-      "Fork a session from its committed history. Open approvals, credentials and authorized roots " +
-      "never come along.",
+      "Fork a session in your reach (your session tree, or a session holding a step on your task graph) from its " +
+      "committed history. The fork joins your session tree, like session-create. Open approvals, credentials and " +
+      "authorized roots never come along.",
     parameters: {
       type: "object",
       properties: {
@@ -613,7 +618,8 @@ const BLUEPRINTS: readonly Blueprint[] = [
     name: "session-send",
     description:
       "Send one envelope to another session in this app. The recipient must be in your session tree (the session that " +
-      "dispatched you, its other subagents, your own subagents) or hold a step on the task graph your run is bound to; " +
+      "dispatched you, its other subagents, your own subagents, and sessions your tree made with session-create or " +
+      "session-fork) or hold a step on the task graph your run is bound to; " +
       "a handoff only goes to a session holding a step on that graph. " +
       "Delivered is not accepted, and accepted is not completed. A handoff gives the recipient part of your work: name " +
       "in steps the unfinished steps assigned to you that it takes over, and say in the body how far you got. A notice " +

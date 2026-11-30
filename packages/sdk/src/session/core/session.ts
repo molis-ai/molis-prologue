@@ -288,7 +288,7 @@ export interface Session extends SessionInputs {
 
 export interface SessionDeps {
   readonly lifecycle: ReturnType<typeof createSessionLifecycle>;
-  readonly purgeSessionWaits?: (ref: ExactRef<"session">, current: () => void) => Promise<void>; readonly onPurge?: (sessionId: string) => void;
+  readonly purgeOrchestrationRecords?: (ref: ExactRef<"session">, current: () => void) => Promise<void>; readonly onPurge?: (sessionId: string) => void;
   /** Runtime lifecycle fence for caller-initiated mutations. Settlement has its own drain. */
   readonly assertMutable?: () => void;
   /** Runtime excludes recovery while the initial record is being committed. */

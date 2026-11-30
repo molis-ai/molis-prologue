@@ -538,12 +538,12 @@ describe("tree pause: approval, messages and what counts as unknown (H1 review)"
     const registry = createSubagentRegistry({ newId: () => "new", now: async () => 0, sleep: async () => {}, sessionNeedsReconcile: () => false });
     registry.restore({ handle: restored("crashed", "root", "reconcile-required") });
     expect(registry.requiresReconciliation("root")).toBe(true);
-    const none = createEffectTreePause({ effects: { openEffects: () => [] }, registry });
+    const none = createEffectTreePause({ effects: { openEffects: () => [] }, edges: () => registry.list() });
     expect(none.pausedNotice("root")).toBeUndefined();
     expect(none.pausedNotice("crashed", { name: "run-command", kind: "exec" })).toBeUndefined();
     const unknown = { ref: mintRef("effect", "e1"), state: "reconcile-required", decision: { outcome: "allow", reason: "rule-allow" }, pending: undefined, preparedAtMs: 0,
       proposal: { kind: "exec", subject: { what: "command", executable: "node" }, summary: "SECRET_ARGV node secret.mjs", inputFingerprint: "fp", origin: { session: "crashed" } } } as unknown as Effect;
-    const paused = createEffectTreePause({ effects: { openEffects: () => [unknown] }, registry });
+    const paused = createEffectTreePause({ effects: { openEffects: () => [unknown] }, edges: () => registry.list() });
     // Siblings and the root are paused; reads and the built-in delivery tools are not; the notice names the action and kind only.
     expect(paused.pausedNotice("root", { name: "run-command", kind: "exec" })).toContain("effect e1 (command, exec)");
     expect(paused.pausedNotice("root", { name: "run-command", kind: "exec" })).not.toContain("SECRET_ARGV");
@@ -593,6 +593,201 @@ describe("tree pause: approval, messages and what counts as unknown (H1 review)"
       expect((await again.ended).type).toBe("completed");
       expect(resultOf(again.events, "b-after")).toMatchObject({ outcome: "returned" });
       expect(t.ran).toEqual(["a.mjs", "b-after.mjs"]);
+    } finally { await t.runtime.shutdown(); }
+  }, 20_000);
+});
+
+describe("sessions the model creates hang under their creator's tree (113-7 R5, option A)", () => {
+  const createdBy = (events: readonly ModelEvent[], callId: string): string => {
+    const id = /^session (\S+)$/u.exec(resultOf(events, callId)?.text ?? "")?.[1];
+    if (id === undefined) throw new Error(`no session from ${callId}: ${resultOf(events, callId)?.text ?? "no result"}`);
+    return id;
+  };
+
+  it("while the creator's tree is paused, a model-created session's writes are paused too; an App-created session is not", async () => {
+    const t = await pausedTree({
+      unknown: ["a.mjs"],
+      script: {
+        parent: [
+          callFrames("dispatch-a", "dispatch-subagent", { instruction: "CHILD-A: execute once", tools: ["run-command"], idempotencyKey: "a", maxTurns: 2 }),
+          callFrames("create", "session-create", {}),
+          sayFrames("Parent done"),
+        ],
+        a: [callFrames("a-write", "run-command", commandArgs("a.mjs"))],
+        b: [callFrames("b-write", "run-command", commandArgs("b.mjs")), sayFrames("B: could not write yet"),
+          callFrames("b-after", "run-command", commandArgs("b-after.mjs")), sayFrames("B wrote")],
+        other: [callFrames("other-write", "run-command", commandArgs("other.mjs")), sayFrames("Other done")],
+      },
+    });
+    try {
+      const parent = await t.startIn(await t.runtime.sessions.create(), "PARENT-TASK: delegate", "parent");
+      expect((await parent.ended).type).toBe("completed");
+      const [unknown] = t.runtime.effects.openEffects();
+      expect(unknown).toBeDefined();
+      const made = (await t.runtime.sessions.open(mintRef("session", createdBy(parent.events, "create"))))!;
+      // The session the model made is in the paused tree: its write is held, zero executor calls (it used to run).
+      const held = await t.startIn(made, "CHILD-B: write now", "made");
+      expect((await held.ended).type).toBe("completed");
+      expect(resultOf(held.events, "b-write")).toMatchObject({ outcome: "failed", errorCode: "EFFECT_PAUSED_FOR_RECONCILE" });
+      expect(resultOf(held.events, "b-write")?.text).toContain(unknown!.ref.id);
+      // A session the App made is its own tree: not paused by another one.
+      const other = await t.startIn(await t.runtime.sessions.create(), "OTHER-TASK: unrelated", "other");
+      expect((await other.ended).type).toBe("completed");
+      expect(resultOf(other.events, "other-write")).toMatchObject({ outcome: "returned" });
+      expect(t.ran).toEqual(["a.mjs", "other.mjs"]);
+      await t.runtime.effects.reconcile(unknown!.ref, { kind: "known-not-happened", why: "the target shows no trace of it" });
+      const after = await t.startIn(made, "CHILD-B: write again", "made-after");
+      expect((await after.ended).type).toBe("completed");
+      expect(resultOf(after.events, "b-after")).toMatchObject({ outcome: "returned" });
+      expect(t.ran).toEqual(["a.mjs", "other.mjs", "b-after.mjs"]);
+    } finally { await t.runtime.shutdown(); }
+  }, 20_000);
+
+  it("an unknown write in a model-created session pauses its creator's tree, and effect-unknown names the creator's root", async () => {
+    const unknownSeen = gate();
+    const t = await pausedTree({
+      unknown: ["a.mjs"],
+      hold: (who, nth) => (who === "parent" && nth === 1 ? unknownSeen.opened : undefined),
+      script: {
+        parent: [
+          callFrames("create", "session-create", {}),
+          callFrames("parent-write", "run-command", commandArgs("parent.mjs")),
+          sayFrames("Parent: the session I made has an uncertain write"),
+        ],
+        a: [callFrames("a-write", "run-command", commandArgs("a.mjs"))],
+        b: [],
+        other: [callFrames("other-write", "run-command", commandArgs("other.mjs")), sayFrames("Other done")],
+      },
+    });
+    try {
+      const parentSession = await t.runtime.sessions.create();
+      const parent = await t.startIn(parentSession, "PARENT-TASK: make a session", "parent");
+      await until(() => resultOf(parent.events, "create") !== undefined);
+      const made = (await t.runtime.sessions.open(mintRef("session", createdBy(parent.events, "create"))))!;
+      const child = await t.startIn(made, "CHILD-A: execute once", "made");
+      expect(await child.ended).toMatchObject({ type: "failed", error: { code: "EFFECT_RECONCILE_REQUIRED" } });
+      const [unknown] = t.runtime.effects.openEffects();
+      expect(unknown?.proposal.origin?.session).toBe(made.ref.id);
+      unknownSeen.open();
+      expect((await parent.ended).type).toBe("completed");
+      // The creator's run heard about it at once, with its own tree root to hang the reconcile card on.
+      expect(parent.events.find((event) => event.type === "effect-unknown")).toMatchObject({
+        type: "effect-unknown", effectRef: unknown!.ref, session: { id: made.ref.id }, rootSession: { id: parentSession.ref.id }, effectKind: "exec",
+      });
+      expect(resultOf(parent.events, "parent-write")).toMatchObject({ outcome: "failed", errorCode: "EFFECT_PAUSED_FOR_RECONCILE" });
+      // Another tree writes freely.
+      const other = await t.startIn(await t.runtime.sessions.create(), "OTHER-TASK: unrelated", "other");
+      expect((await other.ended).type).toBe("completed");
+      expect(resultOf(other.events, "other-write")).toMatchObject({ outcome: "returned" });
+      expect(t.ran).toEqual(["a.mjs", "other.mjs"]);
+    } finally { await t.runtime.shutdown(); }
+  }, 20_000);
+
+  it("the link survives a restart: after it, the model-created session's unknown write still pauses its creator's writes", async () => {
+    const t = await pausedTree({
+      unknown: ["a.mjs"],
+      script: {
+        parent: [
+          callFrames("create", "session-create", {}),
+          sayFrames("Made one"),
+          callFrames("parent-write", "run-command", commandArgs("parent.mjs")),
+          sayFrames("Held"),
+          callFrames("parent-after", "run-command", commandArgs("parent-after.mjs")),
+          sayFrames("Wrote"),
+        ],
+        a: [callFrames("a-write", "run-command", commandArgs("a.mjs"))],
+        b: [],
+        other: [],
+      },
+    });
+    try {
+      const parentSession = await t.runtime.sessions.create();
+      const first = await t.startIn(parentSession, "PARENT-TASK: make a session", "first");
+      expect((await first.ended).type).toBe("completed");
+      const made = (await t.runtime.sessions.open(mintRef("session", createdBy(first.events, "create"))))!;
+      const child = await t.startIn(made, "CHILD-A: execute once", "made");
+      expect((await child.ended).type).toBe("failed");
+      await t.restart();
+      const unknown = (await t.runtime.effects.readRecovery()).effects.find((one) => one.state === "reconcile-required")!;
+      expect(unknown).toBeDefined();
+      const reopened = (await t.runtime.sessions.open(parentSession.ref))!;
+      const next = await t.startIn(reopened, "PARENT-TASK: try writing", "next");
+      expect((await next.ended).type).toBe("completed");
+      expect(resultOf(next.events, "parent-write")).toMatchObject({ outcome: "failed", errorCode: "EFFECT_PAUSED_FOR_RECONCILE" });
+      expect(resultOf(next.events, "parent-write")?.text).toContain(unknown.ref.id);
+      expect(t.ran).toEqual(["a.mjs"]);
+      await t.runtime.effects.reconcile(unknown.ref, { kind: "known-not-happened", why: "nothing changed" });
+      const after = await t.startIn(reopened, "PARENT-TASK: carry on", "after");
+      expect((await after.ended).type).toBe("completed");
+      expect(resultOf(after.events, "parent-after")).toMatchObject({ outcome: "returned" });
+      expect(t.ran).toEqual(["a.mjs", "parent-after.mjs"]);
+    } finally { await t.runtime.shutdown(); }
+  }, 20_000);
+});
+
+describe("purging a session deletes its session-tree links (113-7 R5)", () => {
+  const linkRows = async (runtime: { readonly store: { list(input: { kind: string }): Promise<{ readonly records: readonly unknown[] }> } }) =>
+    (await runtime.store.list({ kind: "session-links" })).records.length;
+
+  it("purging the creator deletes the link rows of the sessions it made: after a restart they are their own trees", async () => {
+    const t = await pausedTree({
+      unknown: ["a.mjs"],
+      script: {
+        parent: [
+          callFrames("dispatch-b", "dispatch-subagent", { instruction: "CHILD-B: make a session", tools: ["session-create"], idempotencyKey: "b", maxTurns: 3 }),
+          sayFrames("Parent done"),
+          callFrames("parent-write", "run-command", commandArgs("parent.mjs")),
+          sayFrames("Parent wrote"),
+        ],
+        a: [callFrames("a-write", "run-command", commandArgs("a.mjs"))],
+        b: [callFrames("create", "session-create", {}), sayFrames("B made one")],
+        other: [],
+      },
+    });
+    try {
+      const parentSession = await t.runtime.sessions.create();
+      const parent = await t.startIn(parentSession, "PARENT-TASK: delegate", "parent");
+      expect((await parent.ended).type).toBe("completed");
+      // The subagent made a session: one link row, hanging it under the subagent (and so under the parent's tree).
+      const b = t.runtime.subagents.list().find((one) => one.key.endsWith("b"))!;
+      const bEvents = await (await t.runtime.sessions.open(b.session))!.replay(b.run);
+      const made = /^session (\S+)$/u.exec(resultOf(bEvents, "create")?.text ?? "")?.[1];
+      expect(made, resultOf(bEvents, "create")?.text).toEqual(expect.any(String));
+      expect(await linkRows(t.runtime)).toBe(1);
+      // The App purges the subagent's session (the creator): its link rows go too, nothing is left behind.
+      const creator = (await t.runtime.sessions.open(b.session))!;
+      await creator.purge(await creator.previewPurge());
+      expect(await linkRows(t.runtime)).toBe(0);
+      await t.restart();
+      expect(await linkRows(t.runtime)).toBe(0);
+      // The made session is its own tree now: its unknown write does not pause the parent's tree.
+      const child = await t.startIn((await t.runtime.sessions.open(mintRef("session", made!)))!, "CHILD-A: execute once", "made");
+      expect((await child.ended).type).toBe("failed");
+      expect(t.runtime.effects.openEffects()).toHaveLength(1);
+      const next = await t.startIn((await t.runtime.sessions.open(parentSession.ref))!, "PARENT-TASK: write", "next");
+      expect((await next.ended).type).toBe("completed");
+      expect(resultOf(next.events, "parent-write")).toMatchObject({ outcome: "returned" });
+      expect(t.ran).toEqual(["a.mjs", "parent.mjs"]);
+    } finally { await t.runtime.shutdown(); }
+  }, 20_000);
+
+  it("purging a made session deletes its own link row and leaves its siblings' rows", async () => {
+    const t = await pausedTree({
+      unknown: [],
+      script: {
+        parent: [callFrames("create-1", "session-create", {}), callFrames("create-2", "session-create", {}), sayFrames("Made two")],
+        a: [], b: [], other: [],
+      },
+    });
+    try {
+      const parent = await t.startIn(await t.runtime.sessions.create(), "PARENT-TASK: make two", "parent");
+      expect((await parent.ended).type).toBe("completed");
+      expect(await linkRows(t.runtime)).toBe(2);
+      const first = (await t.runtime.sessions.open(mintRef("session", /^session (\S+)$/u.exec(resultOf(parent.events, "create-1")?.text ?? "")![1]!)))!;
+      await first.purge(await first.previewPurge());
+      expect(await linkRows(t.runtime)).toBe(1);
+      await t.restart();
+      expect(await linkRows(t.runtime)).toBe(1);
     } finally { await t.runtime.shutdown(); }
   }, 20_000);
 });

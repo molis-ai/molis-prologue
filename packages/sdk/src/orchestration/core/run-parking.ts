@@ -10,7 +10,7 @@
 import { createPrologueError, isPrologueError, mintRef, type ClockReading, type ExactRef } from "../../kernel/core/index.js";
 import type { AuditEntry } from "../../observability/core/index.js";
 import type { EffectChain } from "../../effect-policy/core/index.js";
-import { subagentSessionDescendants } from "./subagent-input.js";
+import { sessionTreeDescendants } from "./session-tree.js";
 import type { BackgroundRegistry } from "./background.js";
 import type { SubagentRegistry } from "./subagent.js";
 import type { TaskBoardStore } from "./taskboard.js";
@@ -131,7 +131,7 @@ export async function parkWaitingRuns(input: {
     const origin = input.liveRuns.get(run.ref.id);
     const seal = input.runSeals.get(run.ref.id);
     if (run.state !== "running" || origin === undefined || seal === undefined || unknownRuns.has(run.ref.id)) continue;
-    const descendants = subagentSessionDescendants(origin.session, children); descendants.delete(origin.session);
+    const descendants = sessionTreeDescendants(origin.session, children); descendants.delete(origin.session);
     if (children.some(one => descendants.has(one.session.id) && !["completed", "failed", "cancelled"].includes(one.state))) continue;
     if (input.background.list({ session: origin.session, running: true }).some((one) => one.run?.id === run.ref.id)) continue;
     const waits = (await input.effects.pendings.readByOrigin({ session: origin.session, run: run.ref.id }))
