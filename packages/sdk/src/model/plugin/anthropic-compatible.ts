@@ -1,4 +1,3 @@
-import { classifyProviderRejection } from "../../host/core/index.js";
 import { createPrologueError, stableStringify, type PrologueError } from "../../kernel/core/index.js";
 import type { ModelParams } from "../core/adapter.js";
 import { repairArguments } from "../core/repair.js";
@@ -17,7 +16,7 @@ import {
   nativeBlockToAnthropic,
   type CollectedAnthropicTool,
 } from "./anthropic-content.js";
-import { assertValidTranscriptZones, attachWireImages, providerToolSchema, textTranscript } from "./wire-shared.js";
+import { assertValidTranscriptZones, attachWireImages, providerToolSchema, streamErrorFrame, textTranscript } from "./wire-shared.js";
 
 const TEXT_ENCODER = new TextEncoder();
 const ANTHROPIC_VERSION = "2023-06-01";
@@ -326,7 +325,7 @@ export function createAnthropicCompatibleParser(
       emit({ type: "usage", receipt: usage });
     }
     if (isError(parsed)) {
-      fail(streamRejection(data));
+      fail(streamErrorFrame(parsed, data));
       return;
     }
     if (usage !== undefined || reason !== undefined) {
@@ -546,15 +545,6 @@ function parseArgs(raw: string): Record<string, unknown> {
 }
 
 /** 流里的错误帧和 HTTP 拒绝同一套归类：只交闭集标签，帧原文不进消息。 */
-function streamRejection(frame: string): PrologueError {
-  const providerReason = classifyProviderRejection(frame);
-  return createPrologueError(
-    "MODEL_HTTP_ERROR",
-    `The model provider rejected the request${providerReason === undefined ? "" : ` (${providerReason})`}.`,
-    providerReason === undefined ? undefined : { providerReason },
-  );
-}
-
 function isError(parsed: unknown): boolean {
   if (typeof parsed !== "object" || parsed === null) {
     return false;

@@ -1,4 +1,3 @@
-import { classifyProviderRejection } from "../../host/core/index.js";
 import { repairArguments } from "../core/repair.js";
 import { readReportedUsage } from "../core/usage.js";
 import { createPrologueError, stableStringify, type PrologueError } from "../../kernel/core/index.js";
@@ -8,7 +7,7 @@ import type {
   ModelEvent, ModelMessage, ToolSpec, WireMessage ,
   StopReason,
 } from "../core/types.js";
-import { assertValidTranscriptZones, attachWireImages, providerToolSchema, textTranscript } from "./wire-shared.js";
+import { assertValidTranscriptZones, attachWireImages, providerToolSchema, streamErrorFrame, textTranscript } from "./wire-shared.js";
 
 const TEXT_ENCODER = new TextEncoder();
 
@@ -110,7 +109,7 @@ function isOpenAIReasoningModel(model: string): boolean {
  * 原样透传的话，「模型说了什么」和「模型想了什么」就再也分不开了——
  * 一段只想了没答的回合，看起来像是答了一大段。所以在这里拆开。
  *
- * **只认开头那一个 `<think>`。** 正文中间出现的 `<think>` 按字面算：
+ * **只认开头那一个 `<think>`**（前导空白、换行跳过——有的服务先吐一个换行再开 `<think>`）。正文中间出现的 `<think>` 按字面算：
  * 一个在讲 HTML 的回答里出现这几个字是正常的，把它吞掉才是错的。推理
  * 只会在最前面，这条窄规则够用，而且不会误伤。
  *
@@ -149,15 +148,17 @@ function createContentSplitter(emit: (event: ModelEvent) => void): ContentSplitt
 
   function step(): void {
     if (mode === "start") {
-      if (carry.length < OPEN.length) {
-        // 还判不出是不是 `<think>`：是它的前缀就再等一帧，不是就当正文。
-        if (OPEN.startsWith(carry)) {
+      // 前导空白不算正文开头：跳过它再判。只有空白时接着等。
+      const rest = carry.trimStart();
+      if (rest.length < OPEN.length) {
+        // 还判不出是不是 `<think>`：是它的前缀就再等一帧，不是就当正文（空白原样留在正文里）。
+        if (OPEN.startsWith(rest)) {
           return;
         }
         mode = "text";
-      } else if (carry.startsWith(OPEN)) {
+      } else if (rest.startsWith(OPEN)) {
         mode = "thinking";
-        carry = carry.slice(OPEN.length);
+        carry = rest.slice(OPEN.length);
       } else {
         mode = "text";
       }
@@ -648,10 +649,5 @@ function providerError(parsed: unknown, frame: string): PrologueError | undefine
   if (error === undefined || error === null) {
     return undefined;
   }
-  const providerReason = classifyProviderRejection(frame);
-  return createPrologueError(
-    "MODEL_HTTP_ERROR",
-    `The model provider rejected the request${providerReason === undefined ? "" : ` (${providerReason})`}.`,
-    providerReason === undefined ? undefined : { providerReason },
-  );
+  return streamErrorFrame(parsed, frame);
 }

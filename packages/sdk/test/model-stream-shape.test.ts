@@ -451,4 +451,40 @@ describe("正文里的 `<think>`", () => {
     const { seen } = await stream("openai-compatible", [...say("<thi"), "data: [DONE]\n"]);
     expect(textOf(seen, "text-delta")).toBe("<thi");
   });
+
+  it("`<think>` 前的换行和空白跳过，照样拆出推理（哪怕空白单独一帧）", async () => {
+    const { seen } = await stream("openai-compatible", [
+      ...say("\n  ", "<think>pondering</think>", "the answer"),
+      "data: [DONE]\n",
+    ]);
+    expect(textOf(seen, "reasoning-delta")).toBe("pondering");
+    expect(textOf(seen, "text-delta")).toBe("the answer");
+  });
+
+  it("前导空白后面是正文：空白原样留在正文里", async () => {
+    const { seen } = await stream("openai-compatible", [...say("\n", "hello"), "data: [DONE]\n"]);
+    expect(textOf(seen, "text-delta")).toBe("\nhello");
+    expect(textOf(seen, "reasoning-delta")).toBe("");
+  });
+});
+
+describe("流里的错误帧", () => {
+  it.each([
+    ["anthropic-compatible", 'data: {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}\n'],
+    ["openai-compatible", 'data: {"error":{"type":"rate_limit_error","code":"rate_limit_exceeded","message":"slow down"}}\n'],
+  ] as const)("%s：忙 / 限流标 retryable，对方原话不进消息", async (protocol, frame) => {
+    const { seen } = await stream(protocol, [frame]);
+    const failed = seen.find((event): event is Extract<ModelEvent, { type: "failed" }> => event.type === "failed");
+    expect(failed?.error).toMatchObject({ code: "MODEL_HTTP_ERROR", retryable: true });
+    expect(failed?.error.message).not.toMatch(/Overloaded|slow down/);
+  });
+
+  it("别的错误类型不标 retryable", async () => {
+    const { seen } = await stream("anthropic-compatible", [
+      'data: {"type":"error","error":{"type":"invalid_request_error","message":"bad"}}\n',
+    ]);
+    const failed = seen.find((event): event is Extract<ModelEvent, { type: "failed" }> => event.type === "failed");
+    expect(failed?.error.code).toBe("MODEL_HTTP_ERROR");
+    expect(failed?.error.retryable).toBeUndefined();
+  });
 });

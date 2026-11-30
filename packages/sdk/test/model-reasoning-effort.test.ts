@@ -164,7 +164,7 @@ describe("推理力度：默认档在 config.model，显式盖默认", () => {
     expect(body.reasoning_effort).toBe("low");
   });
 
-  it("配了默认档而装的 adapter 不支持：第一次调用就失败，不静默丢掉", async () => {
+  it("配了默认档而目标协议不认这个旋钮：默认档不带过去，照常发出；显式给的仍发出前失败", async () => {
     const adapter: ProtocolAdapter = {
       protocol: "gemmy-native",
       authScheme: "bearer",
@@ -192,18 +192,20 @@ describe("推理力度：默认档在 config.model，显式盖默认", () => {
       secret: { plaintext: new TextEncoder().encode("secret-value") },
     });
     const session = await runtime.sessions.create();
-    const error = await failure(() =>
-      session.startRun({
-        protocol: "gemmy-native",
-        endpoint: "https://example.com/v1",
-        model: "m",
-        credentialRef: written.ref,
-        messages: [{ role: "user", text: "hi" }],
-      }),
-    );
+    const target = {
+      protocol: "gemmy-native",
+      endpoint: "https://example.com/v1",
+      model: "m",
+      credentialRef: written.ref,
+      messages: [{ role: "user" as const, text: "hi" }],
+    };
+    const run = await session.startRun(target);
+    await waitDone(run);
+    expect(probe.prepareCount).toBe(1);
+    const error = await failure(() => session.startRun({ ...target, params: { reasoningEffort: "high" } }));
     expect(error.code).toBe("MODEL_PARAM_UNSUPPORTED");
     expect(error.message).toContain("reasoningEffort");
-    expect(probe.prepareCount ?? 0).toBe(0);
+    expect(probe.prepareCount).toBe(1);
     await runtime.shutdown();
   });
 });

@@ -182,8 +182,8 @@ export interface ModuleConfig {
      * 推理力度的默认档。**不给就不发这个字段。**
      *
      * 写代码要 `xhigh`，客服问答要 `low`——换个场景这一档就变，所以它
-     * 是配置。每次调用显式给的盖它；配了一档而装的 adapter 不支持，
-     * 第一次调用就失败，不静默丢掉。
+     * 是配置。每次调用显式给的盖它；目标协议不认这个旋钮时默认档不带过去
+     * （显式给的仍在发出前失败）。
      */
     reasoningEffort?: ReasoningEffort;
     /** Opt-in streaming usage reporting for protocols that support it (e.g. OpenAI `stream_options.include_usage`). */
@@ -573,22 +573,27 @@ function microCompaction(base: MicroCompactionLimits, layer: Partial<MicroCompac
   return Object.freeze(next);
 }
 
-/** Resolve session-level model parameter defaults for a protocol without failing unrelated protocols on opt-in `includeUsage`. */
+/**
+ * 这一协议下的模型参数**默认档**（`config.model.reasoningEffort` / `includeUsage`）。
+ *
+ * 默认档只带给支持它的协议：换到一条不认这个旋钮的协议，默认值不带过去，不为一个默认值挂掉整次调用。
+ * 调用方这一次**显式**给的旋钮不经这里，照旧走发出前的预检（不支持就失败，不静默删）。
+ */
 export function modelDefaultsFor(
   model: ResolvedConfig["model"],
   selectAdapter: SelectAdapter,
   protocol?: ModelProtocol,
 ): ModelParamDefaults {
-  let supportsIncludeUsage = protocol === undefined;
-  if (protocol !== undefined && model.includeUsage !== undefined) {
+  const supports = (knob: "includeUsage" | "reasoningEffort"): boolean => {
+    if (protocol === undefined) return true;
     try {
-      supportsIncludeUsage = selectAdapter(protocol).supports.includes("includeUsage");
+      return selectAdapter(protocol).supports.includes(knob);
     } catch {
-      supportsIncludeUsage = false;
+      return false;
     }
-  }
+  };
   return {
-    reasoningEffort: model.reasoningEffort,
-    ...(model.includeUsage !== undefined && supportsIncludeUsage ? { includeUsage: model.includeUsage } : {}),
+    ...(model.reasoningEffort !== undefined && supports("reasoningEffort") ? { reasoningEffort: model.reasoningEffort } : {}),
+    ...(model.includeUsage !== undefined && supports("includeUsage") ? { includeUsage: model.includeUsage } : {}),
   };
 }
