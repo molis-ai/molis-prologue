@@ -158,7 +158,10 @@ export async function concludeAnswer(scope: LoopScope, turnState: TurnState): Pr
       text: answerText,
       onError: input.guards.guardrailOnError,
       isCancelled: input.run.isCancelled,
+      ...(input.run.signal === undefined ? {} : { signal: input.run.signal }),
     });
+    // 核的时候被取消了：收成取消，不写成绊停。
+    if (stopIfHalted([], false)) return "end";
     if (trip("output", verdict)) {
       return "end";
     }
