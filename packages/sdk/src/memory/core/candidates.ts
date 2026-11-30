@@ -7,7 +7,7 @@ import {
   type MemoryApproval, type MemoryChange, type MemoryEntry, type MemoryMeta,
   type MemoryMutationOptions, type MemoryPurgeOptions, type MemoryScope, type MemoryStoreOwner,
 } from "./memory.js";
-import { assertMemoryChange, assertMemoryPurge, isUncommittedMemoryMutation } from "./memory-record.js";
+import { assertMemoryChange, assertMemoryPurge, isBadMemoryRow, isUncommittedMemoryMutation } from "./memory-record.js";
 
 import { CandidateRecords, candidateView as view, assertCandidateDecision, decodeCandidateRow, type CandidateBoxInput, type StoredCandidate } from "./candidate-records.js";
 import { CandidatePromotion } from "./promotion.js";
@@ -260,7 +260,11 @@ class CandidateView implements CandidateBox {
       return this.records.enqueue(async () => {
         if (this.records.input.store === undefined) return;
         const rows: { row: StoredCandidate; at: number }[] = [];
-        for (const one of scopes) for (const stored of await this.records.input.store.list(this.records.scopeOf(one.scope, one.owner))) rows.push({ row: await decodeCandidateRow(stored, { ...one, appId: this.records.input.appId }), at: stored.at });
+        for (const one of scopes) for (const stored of await this.records.input.store.list(this.records.scopeOf(one.scope, one.owner))) {
+          // One unreadable row is skipped; it never fails the rest of the scope.
+          try { rows.push({ row: decodeCandidateRow(stored, { ...one, appId: this.records.input.appId }), at: stored.at }); }
+          catch (error) { if (!isBadMemoryRow(error)) throw error; }
+        }
         for (const one of scopes) for (const [id, row] of this.records.held) if (row.scope === one.scope && row.owner === one.owner) { this.records.held.delete(id); this.records.versions.delete(id); }
         for (const one of rows) this.records.remember(one.row, one.at);
       });
@@ -276,26 +280,22 @@ class CandidateView implements CandidateBox {
       this.access.assertManagement();
       const row = await this.records.reread(ref);
       if (row === undefined) return undefined;
-      await this.guardFor(row, "manage-read")();
-      const current = await this.records.reread(ref);
+      await this.access.check({ action: "manage-read", target: memoryAccessTarget(view(row)) });
+      // Fence on the canonical cache (no second storage read): a candidate changed or purged meanwhile is not returned.
+      const current = this.records.held.get(ref.id);
       if (current === undefined) return undefined;
       if (current.version !== row.version) throw createPrologueError("STORAGE_CONFLICT", "That candidate changed while its read was authorized.");
-      await this.guardFor(current, "manage-read")();
-      this.records.assertCurrent([current]);
-      return view(current);
+      return view(row);
     }
     async list(...args: Parameters<CandidateBox["list"]>): Promise<readonly ScopedCandidate[]> {
       const [query] = args;
       this.access.assertManagement();
+      // One App decision for the scope, one storage read; SDK rules drop a refused candidate alone.
+      const grant = await this.access.authorize({ operation: "manage-read", scopes: [{ scope: query.scope, owner: query.owner }] });
       await this.hydrate([query]);
-      const rows: ScopedCandidate[] = [];
-      for (const row of this.records.held.values()) if (row.scope === query.scope && row.owner === query.owner) {
-        try { const current = await this.get(mintRef("memory-candidate", row.id)); if (current !== undefined) rows.push(current); }
-        catch (error) { if (!(error instanceof Error && "code" in error && error.code === "MEMORY_SCOPE_DENIED")) throw error; }
-      }
-      await this.access.checkMany(rows.map((row) => ({ action: "manage-read", target: memoryAccessTarget(row) })));
-      this.records.assertCurrent(rows.map((row) => ({ ...row, id: row.ref.id })));
-      return Object.freeze(rows);
+      const rows = [...this.records.held.values()].filter((row) => row.scope === query.scope && row.owner === query.owner).map(view);
+      const allowed = await this.access.checkEach(rows.map((row) => ({ action: "manage-read" as const, target: memoryAccessTarget(row) })), grant);
+      return Object.freeze(rows.filter((_, at) => allowed[at] !== undefined));
     }
     async accept(...args: Parameters<CandidateBox["accept"]>): Promise<MemoryEntry> {
       let [ref, options, change = {}] = args;
@@ -433,8 +433,8 @@ export function createCandidateBoxOwner(input: CandidateBoxInput): CandidateBoxO
   const records = new CandidateRecords(input);
   return {
     bind: (access = CLOSED_MEMORY_ACCESS) => new CandidateView(records, access),
-    previewPurge: (request, access) => new MemoryPurgePreview(input.store, access, async (row, scope) => {
-      const value = await decodeCandidateRow(row, { ...scope, appId: input.appId });
+    previewPurge: (request, access) => new MemoryPurgePreview(input.store, access, (row, scope) => {
+      const value = decodeCandidateRow(row, { ...scope, appId: input.appId });
       return { value, target: memoryAccessTarget(view(value)) };
     }).run(request, records.enqueue),
   };

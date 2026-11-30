@@ -39,8 +39,7 @@ async function ready(): Promise<{
     config: { memory: MEMORY_POLICY },
     memoryAuthority: {
       defaultContext: { consumer: "manager", currentScene: "coding", purpose: "management" },
-      authorize: async () => true,
-      authorizeRecall: async () => ({ allowed: true }),
+      authorize: async () => ({ allowed: true }),
     },
   });
   const cred = await runtime.credentials.write({

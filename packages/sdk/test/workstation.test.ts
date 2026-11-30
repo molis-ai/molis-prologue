@@ -600,14 +600,16 @@ describe("Memory", () => {
 });
 
 describe("记忆候选箱权限边界", () => {
-  it("默认 Runtime 不再暴露内存 inbox；无 authority 的持久候选也不能读", async () => {
+  it("默认 Runtime 不再暴露内存 inbox；无 App authority 时由内置单用户本机授权开箱读写候选", async () => {
     const runtime = await createRuntime({
       app: { appId: "workstation.test", appVersion: "1.0.0" }, host: createMemoryHost(),
     });
     try {
       expect(runtime).not.toHaveProperty("memoryInbox");
-      await expect(runtime.memoryCandidates.list({ scope: "app", owner: "workstation.test" }))
-        .rejects.toMatchObject({ code: "RUNTIME_MODULE_UNAVAILABLE" });
+      const scope = { scope: "app" as const, owner: "workstation.test" };
+      expect(await runtime.memoryCandidates.list(scope)).toEqual([]);
+      const proposed = await runtime.memoryCandidates.propose({ ...scope, text: "Local note", origin: "person" }, { expectedVersion: 0, operationId: "local" });
+      expect((await runtime.memoryCandidates.list(scope)).map((one) => one.ref.id)).toEqual([proposed.ref.id]);
     } finally {
       await runtime.shutdown();
     }

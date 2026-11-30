@@ -54,7 +54,7 @@ export {
   type MemoryPackage,
   type RedactionNote,
 } from "../core/index.js";
-export { type MemoryCallerContext, type MemoryAuthority, type MemoryAuthorizationRequest, type MemoryRecallAuthorizationRequest, type MemoryRecallGrant, type MemoryManagementAuthorizationRequest, type MemoryManagementGrant, type MemoryAccessTarget,
+export { createLocalMemoryAuthority, LOCAL_MEMORY_CONSUMER, DEFAULT_MEMORY_TAXONOMY, type MemoryCallerContext, type MemoryAuthority, type MemoryAuthorizationRequest, type MemoryAuthorizationDecision, type MemoryAuthorizationScope, type MemoryRequestOrigin, type MemoryAccessTarget,
   type MemorySessionState, type MemoryPreset, type MemoryPolicyAction, type MemoryOperation, type MemoryReadMode,
   type MemoryFormationTrigger, type MemoryRetentionMode, type MemoryApprovalRequirement,
   type MemoryCategoryValue, type MemoryCategory, type MemoryTaxonomy, type MemoryClassification,
@@ -66,13 +66,12 @@ export { type MemoryManagementFilter, type MemoryPageQuery, type MemoryPage, typ
 
 export type { MemoryRecaller, MemoryRecallReader, MemoryRecallerResult, MemoryRecallerUsage } from "../core/recaller.js";
 
-export { type MemoryAdoptionAuthorizationRequest } from "../core/index.js";
 export { DEFAULT_MEMORY_FORMATION_LIMITS, type MemoryExtractor, type MemoryFormationSlot, type MemoryFormationLimits, type MemoryFormationInput, type MemoryFormationItem, type MemoryFormationResult, type MemoryExtractionDraft, type MemoryExtractionUsage } from "../core/formation.js";
 
 export { type MemoryPromotionPolicy, type MemoryPromotionIdentity, type MemoryPromotionRequest, type MemoryPromoted } from "../core/index.js";
 
 export type { MemoryPurgePreviewInput, MemoryScopedPurgePreviewInput, MemoryPurgePreviewItem, MemoryPurgePreviewPage } from "../core/index.js";
 
-export type { MemorySessionPurgeSelection, MemorySessionPurgePreviewInput, MemoryPurgeInspection, MemoryPurgeInspectionAuthorizationRequest } from "../core/index.js";
+export type { MemorySessionPurgeSelection, MemorySessionPurgePreviewInput } from "../core/index.js";
 
 export type { MemoryRecallAttempt } from "../core/index.js";

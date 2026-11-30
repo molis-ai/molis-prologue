@@ -66,10 +66,6 @@ export function normalizeRecall(input: RecallQuery): RecallQuery {
 export const emptyRecallCost = (): MemoryRecallCost => ({ recallerCalls: 0, directoryEntries: 0, directoryEnumerations: 0,
   directoryTraversal: "bounded", metadataReads: 0, bodyReads: 0, recordsScanned: 0,
   candidatesExposed: 0, elapsedMs: 0, complete: true });
-export function discloseRecallCost(cost: MemoryRecallCost, visible: boolean): MemoryRecallCost {
-  return visible ? Object.freeze({ ...cost }) : Object.freeze({ ...cost, directoryEntries: "unknown", directoryEnumerations: "unknown",
-    directoryTraversal: "unknown", metadataReads: "unknown", bodyReads: "unknown", recordsScanned: "unknown" });
-}
 
 /** A bounded read lifetime; no late callback can reopen it or start more I/O. */
 export class RecallWindow {

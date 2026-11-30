@@ -2,13 +2,13 @@
 
 ## 冷恢复的覆盖与原选择
 
-Node inspection/maintenance 不再提供 owner coverage 页；inspection 的 scoped/Session preview 和 maintenance 的 selected purge 共用原 Memory 主人。新选择在打开时固定，独立 authorizePurgeInspection/assertPurgeInspectionCurrent 与 scope、entry delete、实例生命周期共同求交；adoption许可不能代替它。未知归属不交身份也不当空，最终异步授权后仍复核原metadata页。没有普通Runtime构造、新扫描器或持久状态。App提供可信范围/原决定/当前许可与原分页配置，硬权限和CAS不可配，确认归App。见[短合同](../../../../docs/slices/memory-strategy.md#mem-40-冷恢复的归属覆盖与固定-session-选择)。
+Node inspection/maintenance 不再提供 owner coverage 页；inspection 的 scoped/Session preview 和 maintenance 的 selected purge 共用原 Memory 主人。新选择在打开时固定；Session 删除向 App 问的那一次 `authorize`（带 `purgeSelection`）由句柄收在原选择与固定 scopes 内，与实例生命周期共同求交。未知归属不交身份也不当空。没有普通Runtime构造、新扫描器或持久状态。App提供可信范围/原决定/当前许可与原分页配置，硬权限和CAS不可配，确认归App。见[短合同](../../../../docs/slices/memory-strategy.md#mem-40-冷恢复的归属覆盖与固定-session-选择)。
 
 ## 目标恢复维护
 
 openNodeRecoveryMaintenance 只装现 Memory/Candidate owners 与固定 Session purge 原决定；普通 Runtime 复用同一 Memory owners 接线，不改变恢复。required 同步 assertCurrent、固定 scopes/Session previews 和 close 写口由本装配收束；App 仍拥有独占锁/adopting/发布。无模型、执行恢复或普通 shutdown。见[本片合同](../../../../docs/slices/memory-strategy.md#mem-40-目标维护装配)。
 
-inspection 只读打开存储（盘上什么都不变，见 [host README](../host/README.md)），maintenance 是写主人。两者打开时一次性鉴权（采纳 + 各 scope 管理授权）；之后每次调用只过 App 的同步 `assertCurrent` 与取消，不做操作前后双轨复鉴（`OM-C18`）。Memory owner 对每次删除仍向原 authority 要一次许可，句柄只把它收在固定 scope 与 `manage-read` / `delete` 动作内（只收窄、不扩权）。purge 检视同样只在固定 scope 与 App 原始 selection 内，查一次即交给 App 的 authority。`purgeMemory` 幂等：目标已不在答 `{ status: "already-absent" }`，完成答 `{ status: "purged" }`。
+inspection 只读打开存储（盘上什么都不变，见 [host README](../host/README.md)），maintenance 是写主人。两者打开时向 App 的 `authorize` 问一次固定 scopes 的管理读（没有 scopes 就不问）；之后每次调用只过 App 的同步 `assertCurrent` 与取消，不做操作前后双轨复鉴（`OM-C18`）。Memory owner 对每次检视或删除仍向原 authority 要一次许可，句柄（`narrowRecoveryAuthority`）只把它收在固定 scopes、App 原始 selection 与 maintenance 的 `manage-read` / `delete` 动作内（只收窄、不扩权）；Session 删除决定由句柄补上固定 scopes。`purgeMemory` 幂等：目标已不在答 `{ status: "already-absent" }`，完成答 `{ status: "purged" }`。
 
 close 一旦开始就封住业务调用，先等待在途收敛，再关闭存储连接并清零 key；幂等。装配失败先关闭已获得的资源，再抛原初始化错误。
 

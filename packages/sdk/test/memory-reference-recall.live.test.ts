@@ -22,34 +22,29 @@ function policy(): MemoryPolicyConfig {
   matrix: { default: { actions: ["write", "read"], formation: [],
     read: { modes: ["task", "explicit", "resident"], algorithm: "keyword" } } } };
 }
-async function setup(options: { root?: string; config?: MemoryPolicyConfig; queryAuthority?: false; vector?: VectorBackend;
-  beforeQuery?: () => Promise<void>; beforeGrant?: () => Promise<void> } = {}) {
+async function setup(options: { root?: string; config?: MemoryPolicyConfig; vector?: VectorBackend;
+  beforeQuery?: () => Promise<void> } = {}) {
   const root = options.root ?? mkdtempSync(join(tmpdir(), "prologue-reference-recall-"));
   if (!roots.includes(root)) roots.push(root);
   const host = withoutObservations(createNodeHost({ storageRoot: root }));
-  const grants = { query: true, visibleCost: true, denied: new Set<string>() }, entryIds: string[] = [], queryModes: string[] = [];
+  const grants = { query: true, denied: new Set<string>() }, revocation = new AbortController();
+  // Each task-side App question, with the exact refs it names.
+  const queries: (readonly string[])[] = [];
   const authority: MemoryAuthority = {
     defaultContext: { consumer: "person", currentScene: "coding", purpose: "management" },
-    async authorize(batch) {
-      entryIds.push(...batch.map((one) => one.target.ref.id));
-      await options.beforeGrant?.();
-      return batch.every((one) => !grants.denied.has(one.target.ref.id)
-        && [A, B].some((identity) => identity.scope === one.target.scope && identity.owner === one.target.owner)
-        && (one.context.purpose === "management" || one.action === "read"));
+    async authorize(request) {
+      if (request.context.purpose === "task") { queries.push((request.refs ?? []).map((ref) => ref.id)); await options.beforeQuery?.(); }
+      return { revoked: revocation.signal, allowed: grants.query && !(request.refs ?? []).some((ref) => grants.denied.has(ref.id))
+        && request.scopes.every((one) => [A, B].some((scope) => scope.scope === one.scope && scope.owner === one.owner))
+        && (request.context.purpose === "management" || request.action === "read") };
     },
-    ...(options.queryAuthority === false ? {} : { async authorizeRecall(request) {
-      queryModes.push(request.readMode);
-      await options.beforeQuery?.();
-      return { allowed: grants.query && request.scopes.every((one) => [A, B].some((scope) => scope.scope === one.scope && scope.owner === one.owner)),
-        ...(grants.visibleCost ? { storageCost: "visible" as const } : {}) };
-    } } satisfies Pick<MemoryAuthority, "authorizeRecall">),
   };
   const runtime = await createRuntime({ app: { appId: "test.reference-recall", appVersion: "0.1.0" }, host,
     config: { memory: options.config ?? policy() }, memoryAuthority: authority,
     ...(options.vector === undefined ? {} : { vectorRecall: options.vector }) });
   runtimes.push(runtime);
   const memory = runtime.bindMemory({ consumer: "agent", currentScene: "coding", purpose: "task" }).memory;
-  return { runtime, memory, host, root, grants, entryIds, queryModes };
+  return { runtime, memory, host, root, grants, queries, revoke: () => revocation.abort() };
 }
 const reference = (entry: MemoryEntry): MemoryRecallReference => ({ scope: entry.scope, owner: entry.owner, ref: entry.ref, version: entry.version });
 const query = (references: readonly MemoryRecallReference[], changes: Partial<RecallQuery> = {}): RecallQuery =>
@@ -79,7 +74,8 @@ describe("bounded exact memory references through public Runtime and Node storag
     expect(result).toMatchObject({ outcome: "ready", readMode: "resident", vectorised: false,
       cost: { recordsScanned: 2, candidatesExposed: 2, directoryEntries: 0, directoryEnumerations: 0, directoryTraversal: "bounded", complete: true } });
     expect(result.hits.map((hit) => [hit.entry.text, hit.by])).toEqual([["bravo", "reference"], ["alpha", "reference"]]);
-    expect(reader.queryModes).toEqual(["resident", "resident"]);
+    // One App question naming both exact refs; nothing per entry.
+    expect(reader.queries).toEqual([[b.ref.id, a.ref.id]]);
     expect(rankings).toBe(0); expect(counts.list).toBe(0); expect(counts.get).toBeGreaterThan(0);
     expect((await reader.memory.toContextItems(result, 1000)).map((item) => item.text)).toEqual(["bravo", "alpha"]);
   });
@@ -106,38 +102,34 @@ describe("bounded exact memory references through public Runtime and Node storag
     ];
     for (const request of requests) await expect(fixture.memory.recall(request)).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
     await expect(fixture.memory.list({ ...A, readMode: "resident" })).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
-    expect(counts).toEqual({ get: 0, list: 0 }); expect(fixture.queryModes).toEqual([]);
+    expect(counts).toEqual({ get: 0, list: 0 }); expect(fixture.queries).toEqual([]);
   });
 
-  it("requires query permission before reading even a known reference", async () => {
-    for (const missing of [false, true]) {
-      const fixture = await setup(missing ? { queryAuthority: false } : {});
-      const entry = await fixture.runtime.memory.write({ ...A, text: "private", origin: "person" });
-      const counts = observeStorage(fixture); fixture.grants.query = false;
-      if (missing) expect(await fixture.memory.recall(query([reference(entry)]))).toMatchObject({ outcome: "unavailable", hits: [] });
-      else await expect(fixture.memory.recall(query([reference(entry)]))).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
-      expect(counts).toEqual({ get: 0, list: 0 });
-    }
+  it("requires the App decision before reading even a known reference", async () => {
+    const fixture = await setup();
+    const entry = await fixture.runtime.memory.write({ ...A, text: "private", origin: "person" });
+    const counts = observeStorage(fixture); fixture.grants.query = false;
+    await expect(fixture.memory.recall(query([reference(entry)]))).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    expect(counts).toEqual({ get: 0, list: 0 });
   });
 
   it("reports version conflict only for currently readable entries", async () => {
     const fixture = await setup(), original = await fixture.runtime.memory.write({ ...A, text: "before", origin: "person" });
     const current = await fixture.runtime.memory.update(original.ref, { text: "after" }, { expectedVersion: 1, operationId: "edit" });
     await expect(fixture.memory.recall(query([reference(original)]))).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
+    // A refused named ref refuses the operation before any read, so no conflict is disclosed.
     fixture.grants.denied.add(original.ref.id);
-    const denied = await fixture.memory.recall(query([reference(original)]));
-    expect(denied).toMatchObject({ outcome: "none", hits: [], cost: { recordsScanned: 1, candidatesExposed: 0 } });
-    expect(JSON.stringify(denied)).not.toContain(original.ref.id);
+    await expect(fixture.memory.recall(query([reference(original)]))).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
     fixture.grants.denied.clear();
     const { version: _version, ...unpinned } = reference(original);
     expect((await fixture.memory.recall(query([unpinned]))).hits[0]?.entry).toEqual(current);
   });
 
-  it("counts missing, refused and other-scope identities against one shared scan ceiling", async () => {
-    const fixture = await setup(), denied = await fixture.runtime.memory.write({ ...A, text: "private", origin: "person" });
+  it("counts missing, ineligible and other-scope identities against one shared scan ceiling", async () => {
+    const fixture = await setup(), written = await fixture.runtime.memory.write({ ...A, text: "private", origin: "person" });
     const a = await fixture.runtime.memory.write({ ...A, text: "alpha", origin: "person" });
     const b = await fixture.runtime.memory.write({ ...B, text: "bravo", origin: "person" });
-    fixture.grants.denied.add(denied.ref.id);
+    const denied = await fixture.runtime.memory.pause(written.ref, "hidden", { expectedVersion: 1, operationId: "hide" });
     const missing = { ...reference(a), ref: { ...a.ref, id: "missing-record" } };
     const result = await fixture.memory.recall(query([missing, reference(denied), reference(b), reference(a)], { limits: { maxScanned: 3 } }));
     expect(result).toMatchObject({ stopped: "scan-limit", cost: { recordsScanned: 3, candidatesExposed: 1 } });
@@ -181,13 +173,6 @@ describe("bounded exact memory references through public Runtime and Node storag
     expect(result).toMatchObject({ outcome: "none", hits: [], cost: { recordsScanned: 5, candidatesExposed: 0 } });
   });
 
-  it("redacts exact-read costs when diagnostic permission is absent", async () => {
-    const fixture = await setup(), entry = await fixture.runtime.memory.write({ ...A, text: "allowed", origin: "person" });
-    fixture.grants.visibleCost = false;
-    expect(await fixture.memory.recall(query([reference(entry)]))).toMatchObject({ outcome: "ready", stopped: "unknown",
-      cost: { recordsScanned: "unknown", metadataReads: "unknown", bodyReads: "unknown", directoryEntries: "unknown", candidatesExposed: 1 } });
-  });
-
   it.each(["cancelled", "timeout"] as const)("drops a late exact read after %s and starts no following read", async (outcome) => {
     const writer = await setup(), a = await writer.runtime.memory.write({ ...A, text: "late", origin: "person" });
     const b = await writer.runtime.memory.write({ ...B, text: "next", origin: "person" });
@@ -198,7 +183,7 @@ describe("bounded exact memory references through public Runtime and Node storag
     await gate.entered; if (outcome === "cancelled") controller.abort();
     expect(await pending).toMatchObject({ outcome, hits: [], cost: { complete: false, bodyReads: "unknown", recordsScanned: "unknown" } });
     gate.release(); await new Promise<void>((resolve) => setImmediate(resolve));
-    expect(reads).toBe(1); expect(reader.entryIds).toEqual([]);
+    expect(reads).toBe(1); expect(reader.queries).toEqual([[a.ref.id, b.ref.id]]);
     expect(await reader.runtime.memory.get(a.ref)).toBeUndefined();
   });
 
@@ -212,10 +197,10 @@ describe("bounded exact memory references through public Runtime and Node storag
     expect((await pending).hits.map((hit) => hit.entry.text)).toEqual(["fixed"]);
   });
 
-  it("re-reads the canonical version changed by another Runtime during entry authorization", async () => {
+  it("reads the canonical version changed by another Runtime during the App decision", async () => {
     const writer = await setup(), entry = await writer.runtime.memory.write({ ...A, text: "before", origin: "person" });
     let calls = 0;
-    const reader = await setup({ root: writer.root, beforeGrant: async () => {
+    const reader = await setup({ root: writer.root, beforeQuery: async () => {
       if (++calls === 1) await writer.runtime.memory.update(entry.ref, { text: "after" }, { expectedVersion: 1, operationId: "other-runtime-edit" });
     } });
     await expect(reader.memory.recall(query([reference(entry)]))).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
@@ -227,7 +212,7 @@ describe("bounded exact memory references through public Runtime and Node storag
     const b = await writer.runtime.memory.write({ ...B, text: "second", origin: "person" });
     const reader = await setup({ root: writer.root }), get = reader.host.storage.get.bind(reader.host.storage);
     reader.host.storage.get = async (request) => {
-      if (reader.entryIds.length > 0) throw new Error("private storage failure");
+      if (request.id.includes(b.ref.id)) throw new Error("private storage failure");
       return get(request);
     };
     const result = await reader.memory.recall(query([reference(a), reference(b)]));
@@ -235,13 +220,19 @@ describe("bounded exact memory references through public Runtime and Node storag
     expect(JSON.stringify(result)).not.toContain("private storage failure");
   });
 
-  it.each(["revoke", "change"] as const)("rejects %s while the final query grant is pending", async (action) => {
-    const gate = barrier(); let calls = 0;
-    const fixture = await setup({ beforeQuery: async () => { if (++calls === 2) { gate.enter(); await gate.wait; } } });
+  it.each(["revoke", "change"] as const)("rejects %s after the exact read and before the recall returns", async (action) => {
+    const fixture = await setup();
     const entry = await fixture.runtime.memory.write({ ...A, text: "selected", origin: "person" });
-    const pending = fixture.memory.recall(query([reference(entry)])); await gate.entered;
-    if (action === "revoke") fixture.grants.denied.add(entry.ref.id);
-    else await fixture.runtime.memory.update(entry.ref, { text: "new version" }, { expectedVersion: 1, operationId: "change-before-use" });
-    gate.release(); await expect(pending).rejects.toMatchObject({ code: action === "revoke" ? "MEMORY_SCOPE_DENIED" : "MEMORY_NOT_ACCEPTED" });
+    const get = fixture.host.storage.get.bind(fixture.host.storage); let armed = true;
+    fixture.host.storage.get = async (request) => {
+      const result = await get(request);
+      if (armed && request.kind.endsWith("~memories")) {
+        armed = false;
+        if (action === "revoke") fixture.revoke();
+        else await fixture.runtime.memory.update(entry.ref, { text: "new version" }, { expectedVersion: 1, operationId: "change-before-use" });
+      }
+      return result;
+    };
+    await expect(fixture.memory.recall(query([reference(entry)]))).rejects.toMatchObject({ code: action === "revoke" ? "MEMORY_SCOPE_DENIED" : "STORAGE_CONFLICT" });
   });
 });

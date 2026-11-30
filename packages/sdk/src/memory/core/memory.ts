@@ -217,8 +217,8 @@ export function createMemoryStoreOwner(input: MemoryStoreInput): MemoryStoreOwne
       const before = memoryAccessTarget(held.entry);
       return { action: "propose", target: { ...target, ...(before.key === undefined ? {} : { key: before.key }) }, before };
     },
-    previewPurge: (request, access) => new MemoryPurgePreview(input.store, access, async (row, scope) => {
-      const value = await decodeMemoryRow(row, scope);
+    previewPurge: (request, access) => new MemoryPurgePreview(input.store, access, (row, scope) => {
+      const value = decodeMemoryRow(row, scope);
       return { value, target: memoryAccessTarget(restoreMemoryEntry(value), value.deletedIdentity) };
     }).run(request, records.enqueueCreation),
     assertCurrent: records.assertCurrent,

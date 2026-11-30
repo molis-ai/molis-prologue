@@ -8,12 +8,12 @@ export function createMemoryRecoveryInspection(input: {
   readonly memory: MemoryRecoveryStore & Pick<MemoryRowStore, "scanIdentities">;
   readonly candidates: MemoryRecoveryStore & Pick<MemoryRowStore, "scanIdentities">;
 }) {
-  const memory = new MemoryPurgePreview(input.memory, input.access, async (row, scope) => {
-    const value = await decodeMemoryRow(row, scope);
+  const memory = new MemoryPurgePreview(input.memory, input.access, (row, scope) => {
+    const value = decodeMemoryRow(row, scope);
     return { value, target: memoryAccessTarget(restoreMemoryEntry(value), value.deletedIdentity) };
   });
-  const candidates = new MemoryPurgePreview(input.candidates, input.access, async (row, scope) => {
-    const value = await decodeCandidateRow(row, { ...scope, appId: input.appId });
+  const candidates = new MemoryPurgePreview(input.candidates, input.access, (row, scope) => {
+    const value = decodeCandidateRow(row, { ...scope, appId: input.appId });
     return { value, target: memoryAccessTarget(candidateView(value)) };
   });
   return {

@@ -7,10 +7,10 @@ import { ScopedStorage, createRegistryReader, createRegistryStore } from "../../
 import { createSessionLifecycle, createSessionRecoveryInspection, purgeSession, snapshotPurgePreview,
   type PurgePreview, type SessionPurgeReceipt } from "../../session/core/index.js";
 import { compileMemoryPolicy, createMemoryAccess, createMemoryRecoveryInspection,
-  type MemoryAccess, type MemoryAuthority, type MemoryRecoveryInput,
+  type MemoryAccess, type MemoryRecoveryInput,
   type MemorySessionPurgeSelection } from "../../memory/core/index.js";
 import { assembleMemoryOwners } from "../../memory/core/index.js";
-import { closeFailedRecoveryInitialization, narrowPurgeInspection, type NodeRecoveryInspectionInput } from "./node-recovery-inspection.js";
+import { closeFailedRecoveryInitialization, fixedRecoveryAccess, narrowRecoveryAuthority, type NodeRecoveryInspectionInput } from "./node-recovery-inspection.js";
 
 export interface NodeRecoveryMaintenanceInput {
   readonly storageRoot: string;
@@ -63,33 +63,18 @@ export async function openNodeRecoveryMaintenance(input: NodeRecoveryMaintenance
   const own = (identity: { readonly scope: string; readonly owner: string }) => {
     if (!identity || !scopes.some(one => one.scope === identity.scope && one.owner === identity.owner)) throw denied();
   };
-  const supplied = input.memory.authority;
-  const authority: MemoryAuthority = { authorize: supplied.authorize.bind(supplied),
-    ...(supplied.assertCurrent === undefined ? {} : { assertCurrent: supplied.assertCurrent.bind(supplied) }),
-    ...(supplied.authorizeManagement === undefined ? {} : { authorizeManagement: supplied.authorizeManagement.bind(supplied) }),
-    ...(supplied.authorizeAdoption === undefined ? {} : { authorizeAdoption: supplied.authorizeAdoption.bind(supplied) }),
-    ...narrowPurgeInspection(supplied, scopes, input.memory.purgeSelections, current) };
   const policy = compileMemoryPolicy(structuredClone(input.memory.policy), { appId: app.appId, recallAlgorithms: ["keyword"] });
   const lifecycle = createSessionLifecycle(), now = async () => readNodeClock().wallTimeMs;
   let store: ScopedStorage;
-  /** Memory owners still ask for each delete; the handle only keeps them inside its fixed scopes and actions. */
+  /** Memory owners still ask for each delete; the handle only keeps them inside its fixed scopes, selections and actions. */
   const accessFor = (signal?: AbortSignal) => {
-    const guard = () => current(signal), session = store === undefined ? undefined : createSessionRecoveryInspection(store);
-    const scoped: MemoryAuthority = { ...authority,
-      async authorize(requests) { guard(); for (const request of requests) { own(request.target); if (!["manage-read", "delete"].includes(request.operation)) throw denied(); }
-        return authority.authorize(requests); },
-      assertCurrent(requests) { guard(); const result: unknown = authority.assertCurrent?.(requests);
-        if (result !== undefined) { void Promise.resolve(result).catch(() => undefined); throw denied(); } },
-      async authorizeManagement(request) { guard(); own(request); return (await authority.authorizeManagement?.(request)) ?? { allowed: false }; },
-      async authorizeAdoption(request) { guard(); for (const one of request.scopes) own(one); return (await authority.authorizeAdoption?.(request)) === true; },
-    };
-    return createMemoryAccess({ appId: app.appId, context, authority: scoped, policy, now,
-      captureSession: lifecycle.capture, ...(session === undefined ? {} : { sessionState: session.state }) });
+    const session = store === undefined ? undefined : createSessionRecoveryInspection(store);
+    const authority = narrowRecoveryAuthority(input.memory.authority, scopes, input.memory.purgeSelections, () => current(signal), ["manage-read", "delete"]);
+    return fixedRecoveryAccess(createMemoryAccess({ appId: app.appId, context, authority, policy, now,
+      captureSession: lifecycle.capture, ...(session === undefined ? {} : { sessionState: session.state }) }), scopes);
   };
-  // One authorization when the handle opens; each later call checks only the App's synchronous fence and cancellation.
-  const opening = accessFor();
-  await opening.authorizeAdoption({ scopes });
-  for (const one of scopes) await opening.authorizeManagement({ ...one, filter: {} });
+  // One App decision when the handle opens: management reads over its fixed scopes (none to ask about without scopes).
+  if (scopes.length > 0) await accessFor().authorize({ operation: "manage-read", scopes });
   current();
   const node = new NodeStorage(root, { existingOnly: true });
   const pending = new Set<Promise<unknown>>(); let closing: Promise<void> | undefined;
@@ -156,8 +141,6 @@ export async function openNodeRecoveryMaintenance(input: NodeRecoveryMaintenance
         if (fixed.ref.kind === "memory") await owners.memoryOwner.bind(access).purge(fixed.ref, options);
         else await owners.candidateOwner.bind(access).purge(fixed.ref, options);
         if ((await inspector.inspect(exact)).state !== "cleared") throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "The maintenance deletion has no canonical completion.");
-        if (fixed.selection !== undefined) authority.assertPurgeInspectionCurrent?.(structuredClone({ appId: app.appId, context, purpose: "session-purge",
-          selection: fixed.selection, ref: fixed.ref, identity: fixed.identity, expectedVersion: fixed.expectedVersion, operationId: fixed.operationId }));
         // The owner's own answer: a selected deletion that had already completed wrote nothing.
         return Object.freeze({ status: writes === before ? "already-absent" as const : "purged" as const });
       }); },

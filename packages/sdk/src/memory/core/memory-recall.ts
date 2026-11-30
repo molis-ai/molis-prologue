@@ -2,13 +2,13 @@ import { createPrologueError, isPrologueError, type ExactRef } from "../../kerne
 import type { MemoryEntry, MemoryScope } from "./memory-record.js";
 import type { MemoryClassFilter, MemoryPolicyBudgets, MemoryReadMode } from "./policy.js";
 import { DEFAULT_MEMORY_POLICY_BUDGETS } from "./policy.js";
-import { memoryAccessTarget, type MemoryAccess } from "./access.js";
+import type { MemoryAccess } from "./access.js";
 import type { MemoryRecords } from "./memory-storage.js";
 import { memoryKeywords } from "./memory.js";
 import { runMemoryRecaller } from "./recall-plugin.js";
 import type { MemoryRecallerUsage } from "./recaller.js";
 import { RecallReader, type RecallCandidate } from "./recall-candidates.js";
-import { discloseRecallCost, emptyRecallCost, normalizeRecall, RecallWindow } from "./recall-reader.js";
+import { emptyRecallCost, normalizeRecall, RecallWindow } from "./recall-reader.js";
 
 /** Retrieval work only. Context owns the later shared token and injection budget. */
 export type MemoryRecallLimits = Pick<MemoryPolicyBudgets, "maxScanned" | "maxCandidates" | "maxItems" | "maxChars" | "timeoutMs">;
@@ -74,7 +74,7 @@ export interface RecallResult {
   readonly policyVersion?: number;
   readonly taxonomyVersion?: number;
   readonly cost: MemoryRecallCost;
-  readonly stopped: "end" | "algorithm-stop" | "scan-limit" | "candidate-limit" | "item-limit" | "char-limit" | "not-started" | "interrupted" | "unknown";
+  readonly stopped: "end" | "algorithm-stop" | "scan-limit" | "candidate-limit" | "item-limit" | "char-limit" | "not-started" | "interrupted";
   readonly errorCode?: string;
 }
 
@@ -104,8 +104,8 @@ export class MemoryRecall {
       const entries = members.map((one) => one.entry);
       if (entries.length === 0) continue;
       const canonical = new Map(entries.map((entry) => [entry.ref.id, entry]));
-      await window.authorize(() => this.access.checkMany(entries.map((entry) => ({ action: "read", target: memoryAccessTarget(entry), readMode: query.readMode ?? "task" }))));
-      this.records.assertCurrent(entries.map((entry) => ({ id: entry.ref.id, version: entry.version })));
+      // Bodies go to a ranker only while the recall's grant holds and each entry is still the issued version.
+      reader.canonical(entries);
       const beforeAttempt = attempts.length;
       try {
         let failure: { error: unknown; outcome: "unavailable" | "failed" } | undefined;
@@ -129,7 +129,7 @@ export class MemoryRecall {
         if (failure !== undefined) {
           attempts.push({ algorithm, outcome: failure.outcome, errorCode: isPrologueError(failure.error) ? failure.error.code : "MEMORY_RECALL_FAILED" });
           if (!this.canFallback(members, failure.outcome, reader)) throw failure.error;
-          await window.authorize(() => this.access.authorizeRecall({ scopes: query.scopes, filter: query.filter ?? {}, readMode: query.readMode ?? "task" }));
+          reader.canonical(entries);
           ranked = keywordHits(query, entries, this.access.management.limits.maxKeywords); actual = "keyword";
         }
         if (!Array.isArray(ranked)) throw createPrologueError("MEMORY_NOT_ACCEPTED", "The memory ranking result is invalid.");
@@ -171,16 +171,16 @@ export class MemoryRecall {
     const base = { receiptId: query.receiptId, readMode, vectorised: false,
       segmentation: query.keywords === undefined && query.text !== undefined ? "cjk-bigram" as const : "given" as const };
     let versions: { policyVersion?: number; taxonomyVersion?: number } = {};
-    let window: RecallWindow | undefined, reader: RecallReader | undefined, visible = false;
+    let window: RecallWindow | undefined, reader: RecallReader | undefined;
     let cost = emptyRecallCost();
     const attempts: MemoryRecallAttempt[] = [];
     const result = (outcome: RecallResult["outcome"], hits: readonly RecallHit[] = [], stopped: RecallResult["stopped"] = "not-started", errorCode?: string): RecallResult =>
       Object.freeze({ ...base, ...versions, outcome, attempts: Object.freeze(attempts.map(attempt => Object.freeze({ ...attempt }))), hits: Object.freeze(hits), vectorised: this.vectorised,
-        stopped: !visible && (stopped === "end" || stopped === "scan-limit") ? "unknown" : stopped,
-        cost: discloseRecallCost({ ...(reader?.cost ?? cost), elapsedMs: window?.elapsedMs ?? 0 }, visible), ...(errorCode === undefined ? {} : { errorCode }) });
+        stopped, cost: Object.freeze({ ...(reader?.cost ?? cost), elapsedMs: window?.elapsedMs ?? 0 }), ...(errorCode === undefined ? {} : { errorCode }) });
     try {
       this.access.assertAvailable();
-      if (query.scopes.length === 0) return result("none", [], "end");
+      // Nowhere to look (no scopes, or an empty reference list): none, with zero I/O and no App question.
+      if (query.scopes.length === 0 || query.references?.length === 0) return result("none", [], "end");
       const plan = this.access.readPlan(query.filter ?? {}, readMode);
       versions = { policyVersion: plan.policyVersion, taxonomyVersion: plan.taxonomyVersion };
       if (this.records.input.monotonicNow === undefined) return result("unavailable", [], "not-started", "RUNTIME_MODULE_UNAVAILABLE");
@@ -188,13 +188,13 @@ export class MemoryRecall {
       // Zero policy budgets mean a closed reader, not an immediate timeout for a denied recipe.
       window = new RecallWindow(this.records.input.monotonicNow, plan.available ? limits.timeoutMs : DEFAULT_MEMORY_POLICY_BUDGETS.timeoutMs, query.signal);
       await window.open();
-      const authorization = { scopes: query.scopes, filter: query.filter ?? {}, readMode };
-      const grant = await window.run(() => this.access.authorizeRecall(authorization));
-      visible = grant.storageCost === "visible";
+      // The recall's one App decision; every candidate below is checked locally under it.
+      const grant = await window.run(() => this.access.authorize({ operation: "read", scopes: query.scopes,
+        ...(query.references === undefined ? {} : { refs: query.references.map((one) => one.ref) }) }));
       if (query.skip) return result("skip");
       if (!plan.available) return result("none", [], "end");
       if (limits.maxItems === 0 || limits.maxChars === 0) return result("none", [], limits.maxItems === 0 ? "item-limit" : "char-limit");
-      reader = new RecallReader(this.records, this.access, query, limits, window);
+      reader = new RecallReader(this.records, this.access, query, limits, window, grant);
       const recaller = this.records.input.recaller;
       let ranked: readonly RecallHit[];
       if (query.references === undefined && recaller !== undefined && plan.algorithms.includes(recaller.algorithm)) {
@@ -216,7 +216,7 @@ export class MemoryRecall {
           // An unknown region cannot grant a scan; an already authorized prefix can still be ranked.
           if (!mayScan && obtained.length === 0) throw custom.failure.error;
           if (obtained.length > 0 && !this.canFallback(obtained, custom.failure.outcome, reader)) throw custom.failure.error;
-          await window.authorize(() => this.access.authorizeRecall(authorization));
+          reader.canonical([]);
           if (mayScan) await reader.collect();
           else { scansClosed = true; if (reader.stopped === "end") reader.stopped = "algorithm-stop"; }
           const members = reader.candidates.filter(belongs);
@@ -247,16 +247,9 @@ export class MemoryRecall {
         if (usedChars + hit.entry.text.length > limits.maxChars) { stopped = "char-limit"; continue; }
         usedChars += hit.entry.text.length; selected.push(hit);
       }
-      const canonical = await reader.canonical(selected.map((hit) => hit.entry));
-      const currentGrant = await window.run(() => this.access.authorizeRecall(authorization));
-      visible = visible && currentGrant.storageCost === "visible";
-      await window.authorize(() => this.access.checkMany(canonical.map((entry) => ({ action: "read", target: memoryAccessTarget(entry), readMode }))));
-      this.records.assertCurrent(canonical.map((entry) => ({ id: entry.ref.id, version: entry.version })));
+      const canonical = reader.canonical(selected.map((hit) => hit.entry));
       return result(canonical.length === 0 ? "none" : "ready", selected.map((hit, index) => ({ ...hit, entry: canonical[index]! })), stopped);
     } catch (error) {
-      // An interrupted path has no completed current diagnostic grant. Never wait
-      // beyond its closed window or disclose physical counts using an old grant.
-      visible = false;
       if (window?.stopped !== undefined) return result(window.stopped, [], "interrupted");
       if (isPrologueError(error)) {
         if (error.code === "RUNTIME_MODULE_UNAVAILABLE") return result("unavailable", [], "not-started", error.code);

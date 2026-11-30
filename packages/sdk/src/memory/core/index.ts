@@ -56,8 +56,8 @@ export {
 export { createMemoryStoreOwner, type MemoryStoreOwner } from "./memory.js";
 export { createCandidateBoxOwner, type CandidateBoxOwner } from "./candidates.js";
 export type { MemorySourceRef, MemorySourceIdentity, MemorySourceSnapshot, MemorySourceRequest, MemorySourcePort } from "./candidate-sources.js";
-export { createMemoryAccess, freezeMemoryFacts, type MemoryAccess, type MemoryCallerContext, type MemoryAuthority,
-  type MemoryAuthorizationRequest, type MemoryRecallAuthorizationRequest, type MemoryRecallGrant, type MemoryManagementAuthorizationRequest, type MemoryManagementGrant, type MemoryAccessTarget, type MemorySessionState } from "./access.js";
+export { createMemoryAccess, createLocalMemoryAuthority, freezeMemoryFacts, LOCAL_MEMORY_CONSUMER, type MemoryAccess, type MemoryCallerContext, type MemoryAuthority,
+  type MemoryAuthorizationRequest, type MemoryAuthorizationDecision, type MemoryAuthorizationScope, type MemoryRequestOrigin, type MemoryAccessTarget, type MemorySessionState } from "./access.js";
 export * from "./policy.js";
 export { type MemoryManagementFilter, type MemoryPageQuery, type MemoryPage, type MemoryScanCost,
   type MemoryBatchMutation, type MemoryBatchItem, type MemoryPreviewInput, type MemoryBatchPreview,
@@ -66,7 +66,6 @@ export { type MemoryManagementFilter, type MemoryPageQuery, type MemoryPage, typ
 export type { MemoryRecaller, MemoryRecallReader, MemoryRecallerResult, MemoryRecallerUsage } from "./recaller.js";
 export { freezeMemoryRecaller } from "./recall-plugin.js";
 
-export { type MemoryAdoptionAuthorizationRequest } from "./access.js";
 export { DEFAULT_MEMORY_FORMATION_LIMITS, type MemoryExtractor, type MemoryFormationSlot, type MemoryFormationLimits, type MemoryFormationInput, type MemoryFormationItem, type MemoryFormationResult, type MemoryExtractionDraft, type MemoryExtractionUsage } from "./formation.js";
 
 export { type MemoryPromotionPolicy, type MemoryPromotionIdentity, type MemoryPromotionRequest, type MemoryPromoted } from "./promotion.js";
@@ -79,7 +78,7 @@ export type { MemoryPurgePreviewInput, MemoryScopedPurgePreviewInput, MemoryPurg
 export { createMemoryRecoveryInspection } from "./recovery-inspection.js";
 export type { MemoryRecoveryInput, MemoryInspection } from "./purge-preview.js";
 
-export type { MemorySessionPurgeSelection, MemorySessionPurgePreviewInput, MemoryPurgeInspection, MemoryPurgeInspectionAuthorizationRequest } from "./purge-selection.js";
+export type { MemorySessionPurgeSelection, MemorySessionPurgePreviewInput } from "./purge-selection.js";
 export { assertSessionPurgeSelection } from "./purge-selection.js";
 
 export { memoryRegistryScope } from "./memory-record.js";

@@ -28,7 +28,7 @@ async function ready(input: { dir?: string; decide?: MemoryPromotionPolicy["deci
   const host = createNodeHost({ storageRoot: join(dir, "sdk") }), clock = host.readClock.bind(host);
   host.readClock = async () => ({ ...await clock(), wallTimeMs: state.time });
   const runtime = await createRuntime({ app: APP, host, config: { memory: policy }, memoryPromotion: promotion,
-    memoryAuthority: { ...fixture.memoryAuthority, authorize: async (requests) => state.grant && fixture.memoryAuthority.authorize(requests) },
+    memoryAuthority: { ...fixture.memoryAuthority, authorize: async (request) => ({ allowed: state.grant && (await fixture.memoryAuthority.authorize(request)).allowed }) },
     memorySources: {
       resolve: async () => state.source ? [SOURCE] : [],
       check: async (request) => state.source && request.identities.every((one) => one.eventId === SOURCE.eventId && one.version === SOURCE.version),

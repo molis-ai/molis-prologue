@@ -8,7 +8,7 @@ import { createSessionRecoveryInspection, snapshotPurgePreview, type PurgePrevie
 import { assertSessionPurgeSelection, compileMemoryPolicy, createMemoryAccess, createMemoryRecoveryInspection,
   type MemoryAuthority, type MemoryCallerContext, type MemoryPolicyConfig, type MemoryScope,
   type MemoryRecoveryInput, type MemoryInspection, type MemoryPurgePreviewInput, type MemoryPurgePreviewPage,
-  type MemorySessionPurgeSelection, type MemoryPurgeInspectionAuthorizationRequest } from "../../memory/core/index.js";
+  type MemorySessionPurgeSelection, type MemoryOperation, type MemoryAccess } from "../../memory/core/index.js";
 
 export interface NodeRecoveryInspectionInput {
   readonly storageRoot: string;
@@ -22,7 +22,7 @@ export interface NodeRecoveryInspectionInput {
     readonly context: MemoryCallerContext;
     readonly authority: MemoryAuthority;
     readonly scopes: readonly { readonly scope: MemoryScope; readonly owner: string }[];
-    /** Original App selections, frozen at open; independent purge-inspection authority is still required. */
+    /** Original App selections, frozen at open; the App authority still decides each Session deletion. */
     readonly purgeSelections?: readonly MemorySessionPurgeSelection[];
   };
 }
@@ -50,37 +50,32 @@ export async function closeFailedRecoveryInitialization(reason: unknown, close: 
 }
 
 /**
- * Purge inspection stays inside the handle's fixed scopes and the App's original selections (only narrows, never widens).
- * One check per request, then the App's own authority answers; no second pass after it.
+ * A recovery handle's App authority stays inside its fixed scopes, the App's original Session selections and (when given)
+ * its fixed operations: it only narrows, never widens. Each question passes the handle's fence, then the App answers.
  */
-export function narrowPurgeInspection(supplied: MemoryAuthority,
+export function narrowRecoveryAuthority(supplied: MemoryAuthority,
   scopes: readonly { readonly scope: MemoryScope; readonly owner: string }[],
-  input: readonly MemorySessionPurgeSelection[] | undefined, current: () => void):
-  Pick<MemoryAuthority, "authorizePurgeInspection" | "assertPurgeInspectionCurrent"> {
-  const refused = () => createPrologueError("MEMORY_SCOPE_DENIED", "That purge inspection is outside its fixed recovery permission.");
+  input: readonly MemorySessionPurgeSelection[] | undefined, current: () => void,
+  operations?: readonly MemoryOperation[]): MemoryAuthority {
+  const refused = () => createPrologueError("MEMORY_SCOPE_DENIED", "That memory operation is outside its fixed recovery permission.");
   const selections = structuredClone(input ?? []);
   if (!Array.isArray(selections)) throw refused();
   for (const selection of selections) assertSessionPurgeSelection(selection);
   const fixed = new Set(selections.map(selection => stableStringify(selection)));
-  const own = (identity: { readonly scope: MemoryScope; readonly owner: string }) => {
-    if (!scopes.some(scope => scope.scope === identity.scope && scope.owner === identity.owner)) throw refused();
-  };
-  const narrow = (request: MemoryPurgeInspectionAuthorizationRequest) => {
-    current();
-    if (!fixed.has(stableStringify(request.selection))) throw refused();
-    if (request.purpose === "session-purge") own(request.identity);
-  };
-  const authorize = supplied.authorizePurgeInspection?.bind(supplied);
-  const check = supplied.assertPurgeInspectionCurrent?.bind(supplied);
-  return {
-    ...(authorize === undefined ? {} : { async authorizePurgeInspection(request: MemoryPurgeInspectionAuthorizationRequest) {
-      narrow(request); return authorize(request);
-    } }),
-    ...(check === undefined ? {} : { assertPurgeInspectionCurrent(request: MemoryPurgeInspectionAuthorizationRequest) {
-      narrow(request); const result: unknown = check(request);
-      if (result !== undefined) { void Promise.resolve(result).catch(() => undefined); throw refused(); }
-    } }),
-  };
+  const authorize = supplied.authorize.bind(supplied);
+  return Object.freeze({
+    async authorize(request) {
+      current();
+      if (operations !== undefined && !operations.includes(request.operation)) throw refused();
+      if (request.purgeSelection !== undefined && !fixed.has(stableStringify(request.purgeSelection))) throw refused();
+      if (request.scopes.some(identity => !scopes.some(scope => scope.scope === identity.scope && scope.owner === identity.owner))) throw refused();
+      return authorize(request);
+    },
+  } satisfies MemoryAuthority);
+}
+/** A recovery handle's Session deletions cover only its fixed scopes: the one decision names them. */
+export function fixedRecoveryAccess(access: MemoryAccess, scopes: readonly { readonly scope: MemoryScope; readonly owner: string }[]): MemoryAccess {
+  return { ...access, authorize: request => access.authorize(request.purgeSelection !== undefined && request.scopes.length === 0 ? { ...request, scopes } : request) };
 }
 const denied = () => createPrologueError("MEMORY_SCOPE_DENIED", "That inspection is outside its fixed App-owned scope.");
 function snapshot<T extends { readonly signal?: AbortSignal }>(input: T): T {
@@ -107,31 +102,17 @@ export async function openNodeRecoveryInspection(input: NodeRecoveryInspectionIn
     || typeof one.owner !== "string" || !one.owner.trim())) throw denied();
   const context = structuredClone(input.memory.context);
   if (context?.purpose !== "management") throw denied();
-  const supplied = input.memory.authority;
   const own = (identity: { readonly scope: MemoryScope; readonly owner: string }) => {
     if (!identity || !scopes.some(one => one.scope === identity.scope && one.owner === identity.owner)) throw denied();
   };
-  const entryAuthorize = supplied.authorize.bind(supplied);
-  const authority: MemoryAuthority = {
-    authorize: async requests => { for (const request of requests) own(request.target); return entryAuthorize(requests); },
-    ...(supplied.assertCurrent === undefined ? {} : { assertCurrent: supplied.assertCurrent.bind(supplied) }),
-    ...(supplied.authorizeManagement === undefined ? {} : { authorizeManagement: supplied.authorizeManagement.bind(supplied) }),
-    ...(supplied.authorizeAdoption === undefined ? {} : { authorizeAdoption: supplied.authorizeAdoption.bind(supplied) }),
-    ...narrowPurgeInspection(supplied, scopes, input.memory.purgeSelections, current),
-  };
+  const authority = narrowRecoveryAuthority(input.memory.authority, scopes, input.memory.purgeSelections, current);
   const policy = compileMemoryPolicy(structuredClone(input.memory.policy), { appId: app.appId, recallAlgorithms: ["keyword"] });
   let sessions: ReturnType<typeof createSessionRecoveryInspection>;
-  const baseAccess = createMemoryAccess({ appId: app.appId, context, authority, policy, now: async () => readNodeClock().wallTimeMs,
-    sessionState: ref => sessions.state(ref) });
-  const access = { ...baseAccess,
-    async authorizeManagement(request: Parameters<typeof baseAccess.authorizeManagement>[0]) {
-      own(request);
-      return baseAccess.authorizeManagement(request);
-    },
-  };
-  // One authorization when the handle opens; each later call checks only the App's synchronous fence and cancellation.
-  await access.authorizeAdoption({ scopes });
-  for (const one of scopes) await access.authorizeManagement({ ...one, filter: {} });
+  const access = fixedRecoveryAccess(createMemoryAccess({ appId: app.appId, context, authority, policy, now: async () => readNodeClock().wallTimeMs,
+    sessionState: ref => sessions.state(ref) }), scopes);
+  // One App decision when the handle opens: management reads over its fixed scopes (none to ask about without scopes).
+  // Each inspection asks for its own operation.
+  if (scopes.length > 0) await access.authorize({ operation: "manage-read", scopes });
   current();
   const node = new NodeStorage(root, { readOnly: true });
   const pending = new Set<Promise<unknown>>();

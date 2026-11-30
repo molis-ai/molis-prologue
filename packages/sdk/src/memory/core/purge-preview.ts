@@ -1,6 +1,6 @@
 import { createPrologueError, isPrologueError, stableStringify, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
 import { checkMemoryCancellation, freezeMemoryValue, memoryRegistryScope, MEMORY_REGISTRY_VERSION, type MemoryEntry, type MemoryRowStore, type MemoryScope, type MemoryStoredRow, type StoredMemory } from "./memory-record.js";
-import type { MemoryAccess, MemoryAccessRequest, MemoryAccessTarget } from "./access.js";
+import type { MemoryAccess, MemoryAccessRequest, MemoryAccessTarget, MemoryGrant } from "./access.js";
 import type { ScopedCandidate } from "./candidates.js";
 import type { StoredCandidate } from "./candidate-records.js";
 import type { MemorySourceRef } from "./candidate-sources.js";
@@ -52,22 +52,21 @@ export type MemoryRecoveryStore = Pick<MemoryRowStore, "get" | "scanValidated"> 
   inspectIdentity(scope: { readonly kind: "owner"; readonly id: string }, id: string, version: number):
     Promise<{ readonly at: number; readonly tombstoned: boolean } | undefined>;
 };
-type Result = { readonly item: MemoryPurgePreviewItem; readonly request: MemoryAccessRequest;
-  readonly at: number; readonly sessionState?: "active" | "archived" | "purged"; readonly assertSession: () => void };
+type Result = { readonly item: MemoryPurgePreviewItem; readonly assertSession: () => void };
 type Value = StoredMemory | StoredCandidate;
 
 /** Online deletion identities; the existing owner retains the queue, authority and actual purge. */
 export class MemoryPurgePreview<T extends Value> {
   constructor(private readonly store: Pick<MemoryRowStore, "scanValidated" | "scanIdentities" | "inspectIdentity" | "get"> | undefined,
     private readonly access: MemoryAccess,
-    private readonly decode: (row: MemoryStoredRow, scope: { scope: MemoryScope; owner: string }) => Promise<DecodedPurgeRow<T>>) {}
+    private readonly decode: (row: MemoryStoredRow, scope: { scope: MemoryScope; owner: string }) => DecodedPurgeRow<T>) {}
 
   async run(request: MemoryPurgePreviewInput, enqueue: <V>(work: () => Promise<V>) => Promise<V>): Promise<MemoryPurgePreviewPage> {
     if (request !== null && typeof request === "object" && Object.prototype.hasOwnProperty.call(request, "selection")) {
       const fixed = normalizePurgePage(request as MemorySessionPurgePreviewInput, this.access, ["kind", "selection", "limit", "cursor", "signal"], input => {
         if (!["memory", "memory-candidate"].includes(input.kind)) invalidPurgeSelection();
         assertSessionPurgeSelection(input.selection);
-        return { purpose: "session-preview", kind: input.kind, selection: input.selection };
+        return { kind: input.kind, selection: input.selection };
       });
       return enqueue(() => this.previewSession(fixed));
     }
@@ -89,43 +88,35 @@ export class MemoryPurgePreview<T extends Value> {
     const ref = validateExactRef(held.ref, kind);
     if (ref.revision !== 1) throw createPrologueError("MEMORY_NOT_ACCEPTED", "Recovery inspection requires the canonical reference revision.");
     const fixed = normalizeMemoryScan({ kind, ...held.identity, ...(held.signal === undefined ? {} : { signal: held.signal }) }, this.access);
-    const input = fixed.input, permission = { scope: input.scope, owner: input.owner, filter: {} };
-    await this.access.authorizeManagement(permission); checkMemoryCancellation(input.signal);
+    const input = fixed.input;
+    // One decision: may this caller delete that exact original? Inspection is how a deletion is prepared.
+    const grant = await this.access.authorize({ operation: "delete", scopes: [{ scope: input.scope, owner: input.owner }], refs: [ref] });
+    checkMemoryCancellation(input.signal);
     const scope = memoryRegistryScope(input.scope, input.owner), identity = await store.inspectIdentity(scope, ref.id, MEMORY_REGISTRY_VERSION);
     checkMemoryCancellation(input.signal);
     let result: Result | undefined;
     if (identity !== undefined && !identity.tombstoned) {
       const row = await store.get(scope, ref.id, MEMORY_REGISTRY_VERSION);
       if (row === undefined || row.at !== identity.at) throw createPrologueError("STORAGE_CONFLICT", "The inspected memory changed.");
-      const decoded = await this.decode(row, input);
+      const decoded = this.decode(row, input);
       // A half-made candidate decision is an ordinary purgeable original, not an unresolved identity.
       if (decoded.target.ref.kind !== ref.kind || decoded.target.ref.id !== ref.id)
         throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "The inspected memory has an unresolved identity.");
-      result = await this.inspect(decoded, row, input);
+      result = await this.inspect(decoded, input, grant);
     }
-    const current = result === undefined ? undefined : await this.access.checkCurrent([result.request]);
-    await this.access.authorizeManagement(permission); checkMemoryCancellation(input.signal);
-    const after = await store.inspectIdentity(scope, ref.id, MEMORY_REGISTRY_VERSION);
-    if (identity?.at !== after?.at || identity?.tombstoned !== after?.tombstoned)
-      throw createPrologueError("STORAGE_CONFLICT", "The inspected memory changed before its result could be used.");
-    if (result?.item.sessionRef !== undefined) {
-      const session = await this.access.observeSession!(result.item.sessionRef);
-      if (session.state !== result.sessionState) throw createPrologueError("STORAGE_CONFLICT", "The inspected memory's Session changed.");
-      session.assertCurrent();
-    }
-    current?.(); result?.assertSession(); checkMemoryCancellation(input.signal);
+    grant.assertCurrent(); result?.assertSession(); checkMemoryCancellation(input.signal);
     return freezeMemoryValue(result !== undefined ? { state: "present", target: result.item }
       : { state: identity === undefined ? "absent" : "cleared" });
   }
 
-  private async inspect(decoded: DecodedPurgeRow<T>, row: MemoryStoredRow, input: { readonly signal?: AbortSignal; readonly selection?: MemorySessionPurgeSelection }): Promise<Result> {
+  private async inspect(decoded: DecodedPurgeRow<T>, input: { readonly signal?: AbortSignal; readonly selection?: MemorySessionPurgeSelection }, grant: MemoryGrant): Promise<Result> {
     const target = decoded.target, request: MemoryAccessRequest = { action: "delete" as const, target,
       ...(input.selection === undefined ? {} : { purgeSelection: input.selection }) };
     if (target.sessionRef !== undefined && this.access.observeSession === undefined)
       throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", "Purge preview requires canonical Session observation for a bound target.");
     const session = target.sessionRef === undefined ? undefined : await this.access.observeSession!(target.sessionRef);
     checkMemoryCancellation(input.signal);
-    await this.access.check(request);
+    await this.access.check(request, grant);
     checkMemoryCancellation(input.signal);
     const base = { expectedVersion: target.version, identity: { scope: target.scope, owner: target.owner },
       ...(target.sessionRef === undefined ? {} : { sessionRef: target.sessionRef }) };
@@ -138,22 +129,21 @@ export class MemoryPurgePreview<T extends Value> {
       item = { ...base, kind: "memory", ref: target.ref,
         state: value.tombstoned ? "tombstoned" : value.disabled ? "disabled" : value.paused ? "paused" : "active" };
     } else throw createPrologueError("MEMORY_NOT_ACCEPTED", "That purge preview has an unsupported identity.");
-    return { item, request, at: row.at, ...(session?.state === undefined ? {} : { sessionState: session.state }),
-      assertSession: session?.assertCurrent ?? (() => {}) };
+    return { item, assertSession: session?.assertCurrent ?? (() => {}) };
   }
 
   private async previewSession(fixed: ReturnType<typeof normalizePurgePage<MemorySessionPurgePreviewInput>>): Promise<MemoryPurgePreviewPage> {
     const { input, cursor, limit } = fixed;
-    const permission = { purpose: "session-preview" as const, kind: input.kind, selection: input.selection };
-    const current = await this.access.authorizePurgeInspection(permission);
+    // One decision for the Session deletion: it covers the originals bound to that Session, in any scope.
+    const grant = await this.access.authorize({ operation: "delete", scopes: [], purgeSelection: input.selection });
     checkMemoryCancellation(input.signal);
     if (this.store?.scanIdentities === undefined || this.store.inspectIdentity === undefined)
       throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", "Session purge preview requires canonical registry inspection.");
     const page = await this.store.scanIdentities({ limit, ...(cursor === undefined ? {} : { cursor }), ...(input.signal === undefined ? {} : { signal: input.signal }) });
-    current(); checkMemoryCancellation(input.signal);
+    checkMemoryCancellation(input.signal);
     const results: Result[] = [], issues: { code: string }[] = [];
     for (const identity of page.records) {
-      current(); checkMemoryCancellation(input.signal);
+      checkMemoryCancellation(input.signal);
       if (identity.valid && identity.cleared) continue;
       if (!identity.valid || identity.version !== 1 || identity.state !== "active" || !identity.scope.startsWith("owner.")) {
         issues.push({ code: "STORAGE_RECONCILE_REQUIRED" }); continue;
@@ -161,7 +151,7 @@ export class MemoryPurgePreview<T extends Value> {
       // This is the canonical registry address, not a guessed business owner or project.
       const address = { kind: "owner" as const, id: identity.scope.slice("owner.".length) };
       const row = await this.store.get(address, identity.id, 1);
-      current(); checkMemoryCancellation(input.signal);
+      checkMemoryCancellation(input.signal);
       if (row === undefined || row.at !== identity.at) throw createPrologueError("STORAGE_CONFLICT", "A Session purge scan changed.");
       let decoded: DecodedPurgeRow<T>;
       try {
@@ -169,81 +159,48 @@ export class MemoryPurgePreview<T extends Value> {
         if (!raw || !["user", "app", "project", "session", "character"].includes(raw.scope!) || typeof raw.owner !== "string" || !raw.owner.trim()
           || `owner.${memoryRegistryScope(raw.scope!, raw.owner).id}` !== identity.scope)
           throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "The canonical memory address and row identity disagree.");
-        decoded = await this.decode(row, { scope: raw.scope!, owner: raw.owner });
+        decoded = this.decode(row, { scope: raw.scope!, owner: raw.owner });
       } catch (error) {
         if (!isPrologueError(error) || !["MEMORY_NOT_ACCEPTED", "MEMORY_META_INVALID", "REGISTRY_SHAPE_AHEAD", "STORAGE_RECONCILE_REQUIRED"].includes(error.code)) throw error;
-        current(); checkMemoryCancellation(input.signal);
         issues.push({ code: error.code }); continue;
       }
-      current(); checkMemoryCancellation(input.signal);
-      if (stableStringify(decoded.target.sessionRef) !== stableStringify(input.selection.sessionRef)) continue;
-      results.push(await this.inspect(decoded, row, input));
-      current(); checkMemoryCancellation(input.signal);
+      if (decoded.target.sessionRef?.id !== input.selection.sessionRef.id) continue;
+      results.push(await this.inspect(decoded, input, grant));
     }
-    const entries = await this.access.checkCurrent(results.map(result => result.request));
-    for (const result of results) {
-      const identity = await this.store.inspectIdentity(memoryRegistryScope(result.item.identity.scope, result.item.identity.owner), result.item.ref.id, 1);
-      current(); checkMemoryCancellation(input.signal);
-      if (identity === undefined || identity.tombstoned || identity.at !== result.at)
-        throw createPrologueError("STORAGE_CONFLICT", "A Session purge target changed before delivery.");
-      result.assertSession();
-    }
-    const final = await this.access.authorizePurgeInspection(permission);
-    entries(); current(); final(); checkMemoryCancellation(input.signal);
     await page.verify();
-    entries(); current(); final(); for (const result of results) result.assertSession(); checkMemoryCancellation(input.signal);
+    grant.assertCurrent(); for (const result of results) result.assertSession(); checkMemoryCancellation(input.signal);
     return freezeMemoryValue({ outcome: issues.length ? "partial" : "completed", items: results.map(result => result.item), issues,
       exhausted: page.exhausted, ...(page.cursor === undefined ? {} : { cursor: fixed.continuation(page.cursor) }) });
   }
 
   private async preview(fixed: ReturnType<typeof normalizeMemoryScan>): Promise<MemoryPurgePreviewPage> {
-    const { input, cursor, query } = fixed, permission = { scope: input.scope, owner: input.owner, filter: {} };
-    await this.access.authorizeManagement(permission);
-    const cancelled = (): MemoryPurgePreviewPage => freezeMemoryValue({ outcome: "cancelled", items: [], issues: [], exhausted: false,
-      ...(cursor === undefined ? {} : { cursor: stableStringify({ query, cursor }) }) });
+    const { input, cursor, query } = fixed;
+    // One decision for the scope; every listed original is checked locally under it.
+    const grant = await this.access.authorize({ operation: "delete", scopes: [{ scope: input.scope, owner: input.owner }] });
     const results: Result[] = [], issues: { code: string }[] = [];
     try {
       checkMemoryCancellation(input.signal);
-      const { page, scope } = await scanMemoryPage({ scan: this.store?.scanValidated?.bind(this.store) }, fixed);
+      const { page } = await scanMemoryPage({ scan: this.store?.scanValidated?.bind(this.store) }, fixed);
       checkMemoryCancellation(input.signal);
       for (const row of page.rows) {
         let decoded: DecodedPurgeRow<T>;
-        try { decoded = await this.decode(row, input); } catch (error) {
+        try { decoded = this.decode(row, input); } catch (error) {
           if (isPrologueError(error) && ["MEMORY_NOT_ACCEPTED", "MEMORY_META_INVALID", "REGISTRY_SHAPE_AHEAD", "STORAGE_RECONCILE_REQUIRED"].includes(error.code)) {
             issues.push({ code: error.code }); continue;
           }
           throw error;
         }
         checkMemoryCancellation(input.signal);
-        if (fixed.sessionRef !== undefined && stableStringify(decoded.target.sessionRef) !== stableStringify(fixed.sessionRef)) continue;
-        results.push(await this.inspect(decoded, row, input));
+        if (fixed.sessionRef !== undefined && decoded.target.sessionRef?.id !== fixed.sessionRef.id) continue;
+        results.push(await this.inspect(decoded, input, grant));
       }
-      await this.access.authorizeManagement(permission);
-      const current = await this.access.checkCurrent(results.map(result => result.request));
-      checkMemoryCancellation(input.signal);
-      for (const result of results) {
-        const row = await this.store!.get(scope, result.item.ref.id, 1);
-        checkMemoryCancellation(input.signal);
-        if (row === undefined || row.at !== result.at)
-          throw createPrologueError("STORAGE_CONFLICT", "A purge target changed before its preview could be authorized.");
-        if (result.item.sessionRef !== undefined) {
-          const observed = await this.access.observeSession!(result.item.sessionRef);
-          if (observed.state !== result.sessionState)
-            throw createPrologueError("STORAGE_CONFLICT", "A Session changed before its purge targets could be authorized.");
-          observed.assertCurrent();
-        }
-        result.assertSession();
-      }
-      await this.access.authorizeManagement(permission);
-      current();
-      for (const result of results) result.assertSession();
-      checkMemoryCancellation(input.signal);
+      grant.assertCurrent(); for (const result of results) result.assertSession(); checkMemoryCancellation(input.signal);
       return freezeMemoryValue({ outcome: issues.length ? "partial" : "completed", items: results.map(result => result.item), issues,
         exhausted: page.exhausted, ...(page.cursor === undefined ? {} : { cursor: stableStringify({ query, cursor: page.cursor }) }) });
     } catch (error) {
       if (!isPrologueError(error) || error.code !== "CANCELLED") throw error;
-      await this.access.authorizeManagement(permission);
-      return cancelled();
+      return freezeMemoryValue({ outcome: "cancelled", items: [], issues: [], exhausted: false,
+        ...(cursor === undefined ? {} : { cursor: stableStringify({ query, cursor }) }) });
     }
   }
 }

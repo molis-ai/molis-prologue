@@ -273,7 +273,7 @@ it("a frozen custom agent-loop slot cannot bypass memory enforcement, but still 
     expect(choice?.retrieval).toMatchObject({ outcome: "ready", attempts: [
       { algorithm: "vector", outcome: "unavailable", errorCode: "RUNTIME_MODULE_UNAVAILABLE" },
       { algorithm: "keyword", outcome: "ready", fallbackFrom: "vector" },
-    ], cost: { recallerCalls: 0, directoryEntries: "unknown", bodyReads: "unknown", complete: true } });
+    ], cost: { recallerCalls: 0, complete: true } });
     const final = receipts(result.events).at(-1)!;
     expect(final).toMatchObject({ status: "response-observed", budgetTokens: budget });
     expect(final.tokens).toBe(actual.reduce((sum, one) => sum + one.text.length, 0));

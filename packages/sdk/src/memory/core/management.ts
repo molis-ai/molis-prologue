@@ -1,8 +1,8 @@
 import { memoryDataFields, snapshotMemoryContent } from "./content.js";
 import { createPrologueError, isPrologueError, stableStringify, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
-import { memoryAccessTarget, type MemoryAccess } from "./access.js";
+import { memoryAccessTarget, type MemoryAccess, type MemoryGrant } from "./access.js";
 import { MemoryMutations, type MemoryCommand } from "./memory-mutations.js";
-import { assertMemoryChange, assertMemoryMeta, assertMemoryMutation, checkMemoryCancellation, decodeMemoryRow,
+import { assertMemoryChange, assertMemoryMeta, assertMemoryMutation, checkMemoryCancellation, decodeMemoryRow, isBadMemoryRow,
   freezeMemoryValue, isUncommittedMemoryMutation, type MemoryEntry, type MemoryMeta, type MemoryScope } from "./memory-record.js";
 import { MemoryRecords, type Held } from "./memory-storage.js";
 import type { MemoryClassFilter } from "./policy.js";
@@ -37,11 +37,10 @@ export interface MemoryPage {
   readonly items: readonly MemoryEntry[];
   readonly cursor?: string;
   readonly exhausted: boolean;
-  readonly stopped: "end" | "limit" | "scan-limit" | "unknown";
+  readonly stopped: "end" | "limit" | "scan-limit";
   readonly total: { readonly kind: "exact"; readonly value: number } | { readonly kind: "unknown" };
-  /** Physical workload is hidden unless the App explicitly grants diagnostic permission. */
-  readonly scanned: number | "unknown";
-  readonly cost: Readonly<Omit<MemoryScanCost, "bodyReads"> & { bodyReads: number | "unknown" }>;
+  readonly scanned: number;
+  readonly cost: Readonly<MemoryScanCost>;
 }
 export type MemoryBatchMutation = Exclude<MemoryCommand, { readonly kind: "replace" | "renew" }>;
 export interface MemoryBatchItem {
@@ -163,15 +162,13 @@ export class MemoryManagement {
     });
   }
 
-  private async authorize(entries: readonly Held[]): Promise<void> {
-    await this.access.checkMany(entries.map((held) => ({ action: "manage-read" as const, target: memoryAccessTarget(held.entry, held.deletedIdentity) })));
-    // Includes tombstones, which the task-only assertCurrent deliberately rejects.
-    for (const held of entries) {
-      const current = this.records.held.get(held.entry.ref.id)?.entry;
-      if (current === undefined || current.version !== held.entry.version || current.tombstoned !== held.entry.tombstoned) {
-        throw createPrologueError("STORAGE_CONFLICT", "That memory changed while its management result was authorized.");
-      }
-    }
+  private request(held: Held) {
+    return { action: "manage-read" as const, target: memoryAccessTarget(held.entry, held.deletedIdentity) };
+  }
+
+  /** One management decision for the scope: asked here once, or the operation's own grant. */
+  private async authorize(entries: readonly Held[], grant: MemoryGrant): Promise<void> {
+    await this.access.checkMany(entries.map((held) => this.request(held)), grant);
   }
 
   async page(input: MemoryPageQuery): Promise<MemoryPage> {
@@ -195,8 +192,7 @@ export class MemoryManagement {
     const store = this.records.input.store;
     if (store?.scan === undefined || store.read === undefined) throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", "Bounded scans and measured memory reads are not installed.");
     checkMemoryCancellation(signal);
-    const queryPermission = { scope, owner: ownerId, filter };
-    const initialGrant = await this.access.authorizeManagement(queryPermission);
+    const grant = await this.access.authorize({ operation: "manage-read", scopes: [{ scope, owner: ownerId }] });
     checkMemoryCancellation(signal);
     const filterAtMs = await this.records.clock();
     checkMemoryCancellation(signal);
@@ -215,35 +211,23 @@ export class MemoryManagement {
         throw createPrologueError("HOST_RESPONSE_INVALID", "Memory storage returned a non-progressing or unbounded page.");
       }
       scanned += page.scanned; cost = addCost(cost, page.cost); cursor = page.cursor; exhausted = page.exhausted;
+      const matched: Held[] = [];
       for (const row of page.rows) {
         checkMemoryCancellation(signal);
-        this.records.restore(await decodeMemoryRow(row, { scope, owner: ownerId }), row.at);
+        // One unreadable row is skipped; it never fails the page.
+        try { this.records.restore(decodeMemoryRow(row, { scope, owner: ownerId }), row.at); }
+        catch (error) { if (isBadMemoryRow(error)) continue; throw error; }
         const held = this.records.held.get(row.id)!;
-        if (!this.matches(held, filter, filterAtMs)) continue;
-        try { await this.access.check({ action: "manage-read", target: memoryAccessTarget(held.entry, held.deletedIdentity) }); }
-        catch (error) { if (isPrologueError(error) && error.code === "MEMORY_SCOPE_DENIED") continue; throw error; }
-        selected.push(held);
+        if (this.matches(held, filter, filterAtMs)) matched.push(held);
       }
+      const allowed = await this.access.checkEach(matched.map((held) => this.request(held)), grant);
+      selected.push(...matched.filter((_, at) => allowed[at] !== undefined));
     }
     const stopped = exhausted ? "end" : selected.length >= limit ? "limit" : "scan-limit";
-    const canonical: Held[] = [];
-    for (const held of selected) {
-      const current = await this.records.readScoped(held.entry.ref, held.entry, signal === undefined ? {} : { signal });
-      if (current.cost === undefined) throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", "Measured memory reads are not installed.");
-      cost = addCost(cost, { ...zeroCost(), ...current.cost });
-      if (current.held === undefined) continue;
-      if (current.held.entry.version !== held.entry.version) throw createPrologueError("STORAGE_CONFLICT", "That memory changed during its management query.");
-      canonical.push(current.held);
-    }
-    const finalGrant = await this.access.authorizeManagement(queryPermission);
-    checkMemoryCancellation(signal);
-    await this.authorize(canonical);
-    checkMemoryCancellation(signal);
-    const visibleCost = initialGrant.storageCost === "visible" && finalGrant.storageCost === "visible";
-    return freezeMemoryValue({ items: canonical.map((held) => held.entry), exhausted, stopped: visibleCost || stopped === "limit" ? stopped : "unknown",
-      total: suppliedCursor === undefined && exhausted ? { kind: "exact", value: canonical.length } : { kind: "unknown" },
-      scanned: visibleCost ? scanned : "unknown", cost: visibleCost ? cost : { directoryEntries: "unknown", directoryEnumerations: "unknown",
-        directoryTraversal: "unknown", metadataReads: "unknown", bodyReads: "unknown" },
+    grant.assertCurrent();
+    return freezeMemoryValue({ items: selected.map((held) => held.entry), exhausted, stopped,
+      total: suppliedCursor === undefined && exhausted ? { kind: "exact", value: selected.length } : { kind: "unknown" },
+      scanned, cost,
       ...(exhausted ? {} : { cursor: stableStringify({ version: 1, binding: this.access.management.binding, query, cursor }) }) });
   }
 
@@ -278,6 +262,7 @@ export class MemoryManagement {
     plain(input, ["scope", "owner", "items", "signal"]);
     const { scope, owner: ownerId, signal } = input;
     const items = this.items(input), selected: Held[] = [];
+    const grant = await this.access.authorize({ operation: "manage-read", scopes: [{ scope, owner: ownerId }], refs: items.map((item) => item.ref) });
     for (const item of items) {
       checkMemoryCancellation(signal);
       const held = await this.load(scope, ownerId, item.ref, signal);
@@ -286,7 +271,7 @@ export class MemoryManagement {
         ...(signal === undefined ? {} : { signal }) });
       selected.push(held);
     }
-    await this.authorize(selected); checkMemoryCancellation(signal);
+    await this.authorize(selected, grant); checkMemoryCancellation(signal);
     return freezeMemoryValue({ version: 1, binding: this.access.management.binding, scope, owner: ownerId, items });
   }
 

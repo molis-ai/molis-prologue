@@ -37,7 +37,7 @@ async function fixture(options: { gate?: "grant" | "version" | "cancel"; appBudg
   appLimits?: PayloadLimits; residentLimits?: PayloadLimits; taskLimits?: PayloadLimits; hideFromPack?: boolean } = {}) {
   const home = mkdtempSync(join(tmpdir(), "memory-run-composition-"));
   mkdirSync(join(home, "project"));
-  const requests: Wire[] = [], queries: string[] = [], grantedBatches: MemoryAuthorizationRequest[][] = [];
+  const requests: Wire[] = [], queries: string[] = [], grantedBatches: MemoryAuthorizationRequest[] = [];
   const denied = new Set<string>(), held = barrier();
   let prepared = false, armed = true;
   const server = createServer(async (request, response) => {
@@ -65,15 +65,17 @@ async function fixture(options: { gate?: "grant" | "version" | "cancel"; appBudg
     config: { memory: policy }, posture: { sandbox: "read-only" },
     contextTokenCounter: { basis: "conservative-estimate", count: (text) => ({ tokens: text.length, basis: "conservative-estimate" }) },
     memoryAuthority: { ...configured.memoryAuthority,
-      async authorizeRecall(request) { queries.push(request.readMode); return configured.memoryAuthority.authorizeRecall!(request); },
-      async authorize(batch) {
+      // A Run's scope-wide recall asks with scopes only; reference recalls and carried-context checks name their refs.
+      async authorize(request) {
+        if (request.action === "read" && request.context.purpose === "task" && request.refs === undefined && !prepared) queries.push("task");
         if (prepared) {
-          grantedBatches.push([...batch]);
-          if (armed && options.gate !== undefined && batch.some((one) => one.action === "read" && one.target.kind === "task")) {
+          grantedBatches.push(request);
+          if (armed && options.gate !== undefined && request.action === "read" && request.refs !== undefined) {
             armed = false; held.enter(); await held.wait;
           }
         }
-        return batch.every((one) => one.action !== "read" || !denied.has(one.target.ref.id)) && configured.memoryAuthority.authorize(batch);
+        return { allowed: !(request.action === "read" && (request.refs ?? []).some((ref) => denied.has(ref.id)))
+          && (await configured.memoryAuthority.authorize(request)).allowed };
       },
     },
     ...(options.hideFromPack ? { slots: { "context-pack": { implementation: "verified-pack", version: "1", impl: async (input: Parameters<typeof assembleAgentContext>[0]) => {
@@ -115,7 +117,8 @@ it("combines distinct read modes with one duplicate-free actual request and real
     expect(choices[1]?.injected).toEqual([{ id: f.entries[1]!.ref.id, version: 1 }]);
     const use = result.events.findLast((event) => event.type === "memory-context");
     expect(use).toMatchObject({ status: "response-observed", tokens: memory.reduce((sum, one) => sum + one.wrapper.length, 0) });
-    expect(f.grantedBatches.at(-1)?.map((one) => [one.target.kind, one.readMode])).toEqual([["resident", "resident"], ["shared", "resident"], ["task", "task"]]);
+    // The final check before dispatch is one App question naming every carried entry.
+    expect(f.grantedBatches.at(-1)?.refs?.map((ref) => ref.id).sort()).toEqual(f.entries.slice(0, 3).map((entry) => entry.ref.id).sort());
   } finally { await f.close(); }
 }, 20_000);
 
@@ -234,7 +237,7 @@ it("an empty resident list reads and authorizes nothing, yet leaves its resident
     expect(result.terminal.type).toBe("completed");
     // Only the task retrieval asks the query authority; nothing is asked on behalf of an empty resident list.
     expect(f.queries.length).toBeGreaterThan(0);
-    expect(f.queries.every((mode) => mode === "task")).toBe(true);
+    expect(f.queries).toEqual(["task"]);
     const [resident, task] = result.events.filter((event) => event.type === "memory-recalled");
     expect(resident).toMatchObject({ retrieval: { outcome: "none" }, injected: [], omitted: [] });
     expect(resident?.retrieval?.receiptId.endsWith(":resident")).toBe(true);

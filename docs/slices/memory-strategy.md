@@ -13,8 +13,11 @@
 - **装配不再因可选件缺失失败**：提炼器、晋升策略未装配只在调用时 `unavailable`；任何配置的预算都执行（删除 `enforcedBudgets` 拒配）。
 - **形成与召回放宽**：草稿逐条独立校验，每条被拒草稿都是可见的 `rejected` 项（未声明槽按位置记 `#<序号>`），`maxDrafts` 默认 16（`config.memory.formation`）；来源按不同目标逐个解析，结果不一致即拒绝；引文按空白/全半角归一比对；关键词保留两字符技术词，上限 `config.memory.limits.maxKeywords`。
 - **同血缘子代理**：子代理 Run 可读（不可写）祖先 Session 的 `sessionRef` 记忆，其它 Session 仍关闭。
+- **App 权限口 8 → 1（`OM-M03` 授权部分）**：`MemoryAuthority` 只剩 `authorize(request) → { allowed, revoked? }`（及 `defaultContext`）。删除 `assertCurrent`、`authorizeEach`、`authorizeRecall`、`authorizeManagement`、`authorizeAdoption`、`authorizePurgeInspection`、`assertPurgeInspectionCurrent` 与 `readInput`。请求为封闭只读形状 `{ appId, action, operation, origin, context, scopes, refs?, purgeSelection? }`，不含正文、分类与证据；撤权用 `revoked: AbortSignal`，在返回与提交前同步检查。`origin: "model"` 的 `approve` 由 SDK 在问 App 前拒绝（底线 #5）。未传 authority 时用内置单用户本机授权与 `DEFAULT_MEMORY_TAXONOMY`，`manual` 预设读 explicit + task。
+- **读路径单次授权、单次读取（`OM-M01`）**：每次操作向 App 问一次；list/page/recall/预览在读存储前按范围问，之后逐条只走 SDK 规则；删除初次许可后的持久重读、第二次与最终全集许可、两轮恢复、canonical 二次刷新与 `stableStringify` 逐字段比较。`storageCost` 脱敏随回调一起删除，物理成本照实报告（`OM-M13` 的这一部分）。
+- **读路径法医删除（`OM-M05`）**：行解码只核对形状号、行身份/scope/owner 与读取用到的字段；不再重算业务 key 摘要与候选创建 ID、不再逐行校验 meta/lastOperation/创建意图，修订历史在 `history`/`restore` 时才校验。整范围读取遇到读不了的单行跳过且不改写。
 
-尚未落地、仍待后续刀的部分（单表 `MemoryRecord`、单一 `authorize(req)`、平铺 `AgentStartInput.memory`、读路径法医删除等）见瘦身合同原条款。
+尚未落地、仍待后续刀的部分（单表 `MemoryRecord`、平铺 `AgentStartInput.memory` 等）见瘦身合同原条款。下文凡提到上述已删除回调、二次复读或逐行法医校验的历史条款均失效。
 
 ## MEM-10 / MEM-11 / MEM-19：单条有界版本、恢复与版本化导出导入 v2（2026-11-14）
 
