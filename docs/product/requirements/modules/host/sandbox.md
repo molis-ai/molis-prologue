@@ -58,11 +58,15 @@
 
 调用方两个：App 经 `prepareCommand({ grants })`；模型经 `run-command` 的 `grants` 参数。同一条准备入口、同一道门。
 
-## 命令只按授权根之外的 PATH 找
+## 命令怎么找、能动什么、拿到什么环境
 
-两台 Host 都只跑裸名，裸名按子进程环境里的 `PATH` 找。拼这份环境时 **`PATH` 只留授权根之外的绝对项**：`.`、空项、相对项都相对子进程的目录，也就是授权根；落在任何一个已授权的根里的绝对项（根本身、`<根>/node_modules/.bin`、经符号链接指进去的）是模型写得进的地方。不丢的话，根里模型改过的同名文件会被当成那条命令跑。「落在根里」按照写法取到的真实路径判断，还不存在的目录也算。一个都不剩时不给 `PATH`（空串也是一个空项）。见 [`host-command-path`](../../../../slices/host-command-path.md)。
+- **可执行文件。** 裸名按子进程环境里的 `PATH` 找；带 `/` 的相对路径是工作目录下的本地脚本（`./scripts/test.sh`、`node_modules/.bin/tsc`），在授权根里按读的规则解析成真实路径再起——指到根外的符号链接、受保护目录（`.git/hooks`、`.prologue`）里的、根外的绝对路径都拒（`D-20`）。
+- **`PATH` 只丢 `.`、空项和相对项**：它们相对子进程的目录，也就是授权根。绝对项一律留下，`$HOME` 下的工具链和根里的 `.venv/bin` 不因为根恰好包着它们就被抹掉（`HP-23`）。一个都不剩时不给 `PATH`（空串也是一个空项）。
+- **硬拒绝名单**：`sudo` / `su` / `mkfs` / `dd` / `chown` / `shutdown` / `reboot` 在所有档位下拒。`rm` / `rmdir` / `chmod` 只在每一个路径操作数都落在授权根里、不是根本身、不碰受保护元数据时放行——越界删照旧拒（`D-20`）。
+- **环境**：名单里点了名的变量才给；其中注入类（`LD_*`、`DYLD_*`、`NODE_OPTIONS`、`RUBYOPT`、`PERL5OPT`）、看名字就是密钥的（`*_KEY`、`*_SECRET`、`*_TOKEN`、`*_PASSWORD`、`*_CREDENTIAL(S)`、`AWS_ACCESS_KEY_ID`）和 `SSH_AUTH_SOCK` 点了名也拿不到；`PYTHONPATH`、`AWS_REGION`、`GITHUB_REF`、`CARGO_HOME` 这类研发普通变量照给（`HP-23`）。仍然不经 shell。
+- **收口与输出**：直系进程退了，给一小段宽限（1 秒）就交退出码，留下占着管道的子孙随这一笔清掉；前台输出超长时留头也留尾，中间丢了多少写在正文里，两头切在完整字符上（`D-20`）。
 
 ## 怎样才算这块可用（补充）
 
-原有那几条之外：**Host 处在只读档时，绕开 JS 直接调写入口仍被它自己拒掉，且盘上一个字节没动**；**一次都不声明时停在最严的默认**；**点名扩权：一条放行的命令一旦点名要根外路径就问人，点头之后真进程真的读到了它，Host 收到的和人看到的一字不差；绕开 JS 直接给 Host 一份坏声明零进程**（`sandbox-grants.live.test.ts`）；**`PATH` 里有 `.`、空项、相对项，或指进授权根的绝对项（含经符号链接、换大小写、还不存在的目录）时，根里同名的可执行文件不会被跑到，根外的绝对项照常找**（`host-command-path.test.ts`、`crates/prologue-host-tauri/tests/command_path.rs`）。
+原有那几条之外：**Host 处在只读档时，绕开 JS 直接调写入口仍被它自己拒掉，且盘上一个字节没动**；**一次都不声明时停在最严的默认**；**点名扩权：一条放行的命令一旦点名要根外路径就问人，点头之后真进程真的读到了它，Host 收到的和人看到的一字不差；绕开 JS 直接给 Host 一份坏声明零进程**（`sandbox-grants.live.test.ts`）；**`PATH` 里有 `.`、空项、相对项时，根里同名的可执行文件不会被跑到，绝对项照常找；注入类、密钥类与 `SSH_AUTH_SOCK` 点了名也拿不到**（`host-command-path.test.ts`、`crates/prologue-host-tauri/tests/command_path.rs`）；**硬拒绝名单与越界删在前台、后台、交互三条路上都拒，文件留着；根里的 `rm` / 本地脚本照常跑**（`host-command-hard-deny.test.ts`、`crates/prologue-host-tauri/tests/command_path.rs`）。
 

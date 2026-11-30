@@ -60,7 +60,8 @@ Model 预检可使用 Host 的纯回环主机判断窄口，但不能因此获�
 | `node-dispatch.ts` | 派出栅栏：同一指纹只放行一次，落盘 |
 | `node-checkpoints.ts` | 检查点索引（落盘）、目录身份、列出与回退预览 |
 | `node-mutation.ts` | 补丁、删除 / 挪动、回退落盘；同一台 Host 的写入在这里串行 |
-| `node-processes.ts` | 前台 / 后台 / 交互命令、取消、进程退出或被终止信号杀掉时的清场（没人接这个信号时先停命令、再按原信号结束；App 接了就归 App） |
+| `node-processes.ts` | 前台 / 后台 / 交互命令、取消、进程退出或被终止信号杀掉时的清场（没人接这个信号时先停命令、再按原信号结束；App 接了就归 App）；本地脚本按根里真实路径起、`rm` / `rmdir` / `chmod` 只动根里的路径、前台输出留头留尾、直系进程退出后短宽限交退出码 |
+| `node-command-env.ts` | 子进程环境：只挡注入类与密钥类变量（含 `SSH_AUTH_SOCK`），`PATH` 只丢 `.`、空项与相对项 |
 | `node-workspace.ts`、`node-intake.ts`、`node-lease.ts`、`node-log.ts`、`node-outbound.ts` | 授权根与读、吸入、租约、日志、代理与证书 |
 | `node-storage.ts`、`node-records.ts`、`node-storage-observations.ts` | 原子存储语义（CAS、加密、公开投影）、唯一 SQLite 引擎（连接、事务）、观察读与有界暖读证明 |
 
@@ -107,6 +108,8 @@ For optional network response metadata, supplying `onResponse` opts into status 
 
 - **线路。** 显式 `network.proxy` / `network.extraCaFile` 各自盖过环境；没给时用建 Host 时读到的环境代理（https 目标 `https_proxy` / `HTTPS_PROXY`，http 目标**只认小写** `http_proxy`——大写 `HTTP_PROXY` 可被 httpoxy 注入，不认；`all_proxy` 兜底；`NO_PROXY` 逗号分隔、`*.corp` 当 `.corp`、IPv6 去方括号比）。环境代理（`system`）另有两条不接：回环目标（名字或地址闸解析出的地址是回环），和带认证头的明文请求（钥匙不交给环境变量指定的代理明文转手）；App 显式配的代理不受这两条限制。交给代理的是地址闸**钉住的地址**（CONNECT `ip:port`、明文绝对 URL 指向该地址），SNI、证书核对与 `Host` 头仍按目标名——代理不再自己解析目标名。**CA**：Node 自己已信任启动时的 `NODE_EXTRA_CA_CERTS`（以及 `--use-system-ca`），不为它换信任表；只有显式 `extraCaFile`、环境 `SSL_CERT_FILE`、或与进程启动时不同的 `network.env.NODE_EXTRA_CA_CERTS` 才建一张显式 `ca` 表，底子是 Node 默认信任库（`getCACertificates("default")`），只加不换。环境里不认的代理形态或读不到的 CA 文件按没配处理，握手清单照实报（显式 `configured` / 环境 `system` / `none`，`bundled+extra` / `bundled`）。**代理只是一条线路**：地址闸、DNS 逐址核验（含元数据 `169.254.169.254` 与私网硬拒）、逐跳重定向复核与跨源剥认证头都对目标本身做，走不走代理一样。
 - **已知限制（不改）**：只能经代理出网、本机 DNS 解析不出外部名字的企业网络里，请求会因地址闸「解析不出来」被拒——SSRF 的 DNS 逐址核验不为代理放过。
+- **局域网主机要 App 点名**（`D-19`）：`createNodeHost({ network: { allowedPrivateHosts } })` 里点了名的主机（主机名或 IP 字面量，精确匹配）可以解析到 RFC 1918 / CGNAT / IPv6 唯一本地段、可以走明文 HTTP，模型通道连它可以不带钥匙（自建 Ollama / vLLM）。默认空，私网一律拒。点了名也到不了云元数据 `169.254.169.254` 和其它链路本地、未指定、组播地址；回环仍归 `allowNetwork({ loopback })`；重定向逐跳照核，跳到没点名的主机私网照旧拒。Tauri 侧还没有这一项。
+- **方法**：`web` / `mcp` 通道可以 `GET`（Node 与 Tauri 同义）；模型通道的 `GET` 只留给改图下载。对方明说可以再发的状态码是 408 / 429 / 500 / 502 / 503 / 504 / 529。
 - **计时。** `connectTimeoutMs` 管发出到拿到最终响应头（含重定向各跳），**拿到头就撤**；之后只有 `idleTimeoutMs`（块与块之间的静默）。没有整条流的总时长表；`timeoutMs` 是两者的缺省值。连接表到点报 `MODEL_NETWORK_FAILED`，按已派出、不可重发算。
 - **首包前断流。** 模型通道收到响应头、一个字节都没到就被重置或提前收尾（且不是取消或空闲表掐的）：**默认** `retryable: true` 并标 `unanswered: true`，错误是带 `retryable: true` 的 `MODEL_NETWORK_FAILED`。响应头前断线仍要 `createNodeHost({ retryUnansweredModelCalls: true })` 才同样处理。两种都归重试策略里「没回答」那一档的小上限（`defaults.retry.maxUnansweredAttempts`，默认一共 2 次）；用完就停，失败照样带 `retryable` 让 App 给手动重试。对方可能已收下计费，每次补发都有双重计费风险。收到过字节的一律 `retryable: false`，不拼两段回答。
 - **拒绝归类。** 不传 `onResponse` 的非 2xx 一律 `cancel()` 正文；400 / 413 / 422 先读至多 4 KiB，在本机归进闭集 `providerReason`（`context-overflow` / `quota-exceeded` / `model-not-found` / `param-unsupported` / `auth-invalid`，归不上就没有），错误只带状态码和这个标签，对方原文不进 `safeMessage`、事件或日志。流里的错误帧由协议解析器用同一个归类（`classifyProviderRejection`）。Agent 循环凭 `providerReason: "context-overflow"` 触发溢出压缩。
@@ -114,6 +117,14 @@ For optional network response metadata, supplying `onResponse` opts into status 
 
 
 Tauri 的网络完成必须等待正文通道的终止标记，不能把原生 invoke 返回当作所有回调已送达；现有公开 Port 不变。精确边界与验收见 [流完成合同](../../../../docs/slices/tauri-stream-completion.md)。
+
+## 授权根上的读与派出栅栏（`HP-17` / `HP-18` / `HP-20` / `HP-24` / `HP-25`）
+
+- **受保护的元数据按读写分开判。** 写：`.git`、`node_modules`、`.prologue` 一律不碰。读另放开 `node_modules/` 里的东西（`.d.ts`、`package.json`）和 `.git/HEAD`；`.git` 里别的（`config`、对象库）和 `.prologue/` 连读也不行。判两次：按写法一次、按真实路径一次（`.git/HEAD` 链到 `.git/config` 照样拒）。递归搜索为了不炸仍跳过 `node_modules` / `.git` / `dist` / `target`；列举不跳、不封顶、按名字排序（条数归工具观察那一层的配置）。
+- **按字节读不封顶。** `readBytes` 从同一个句柄流式算整份摘要，只留 `[offset, offset+length)` 那一块；块多大由调用方的 `length` 说（它按自己的配置分块），Host 只夹到文件剩下的字节之内。整份读文本（`readFile`）仍是默认 64 KiB、最多 2 MiB。
+- **派出栅栏收口不看过期。** `closeDispatch` 不再因为许可的 `ttlMs` 过了就拒——工具跑得比许可久是常事，原来那一笔做完了却永远卡在 `unknown`。单调钟不再落盘（重启之后是另一条时间线）；还停在 `unknown` 的一笔手里没有回执可对，`host-receipt` 证明在那里永远无效，只有带理由的「已知没发生」收得了口。
+- **租约文件名是资源名的 SHA-256**（恒定 64 字节）：长路径不再撑过文件名上限；资源名写在文件里，列出来原样读回。
+- **吸入暂存**按 Host 实例分目录（`intake/<pid>-<随机>/`），启动时清掉已经不在的进程留下的（密钥随进程没了，解不开），活着的别的进程的不碰；`holdBytes` 认得出的媒体类型都收。日志同一时刻排着的几条一次写、一次 fsync，再一起回执。
 
 原子存储在 Node 与 Native 两侧是**同一个引擎**：落盘位置下一个 `records.sqlite`（WAL、`synchronous=FULL`、`secure_delete`），一条长连接，所有 kind 一张表（`PS-09` / `HP-19` / `HP-29`）。CAS 的读版本到写入全段在一个 `BEGIN IMMEDIATE` 事务里，SQLite 的写锁串住真实进程；批次整批核对、加密、写入，任一条不成就整批回滚。进程死在事务中途由 SQLite 自己回滚——没有 `.json.cas` 写声明，也就没有要人清的遗留锁。错误码各说一件事：`STORAGE_CONFLICT` 只留给版本核对；锁等待（5 秒，L5 物理上限，写入再多等一轮）超时报 `STORAGE_UNAVAILABLE`，确定没写、可以再试；提交之前的任何失败都整批回滚，也是 `STORAGE_UNAVAILABLE`；只有 COMMIT 本身失败才是真未知（`STORAGE_RECONCILE_REQUIRED`）；磁盘满一律 `STORAGE_QUOTA_EXCEEDED`。列表游标是 `~` + 上一页最后一个 id（同进程信任，不加密封）；`~` 不会开头一个 id、也不在旧版密封游标里，升级前留下的游标报 `STORAGE_KEY_INVALID`、从头再列。读不出的坏行不拖垮整个 kind：列表跳过它、在 `damaged` 里点名、游标照常；精确读照样报对账；版本 0 的写覆盖它，`purge` 也删得掉。清除之后做一次 PASSIVE 检查点（不等锁、不卡事件循环），`-wal` 上限 16 MiB（L5 磁盘卫生），旧页面镜像不在盘上长留。开库失败只有 SQLite 自己认定的坏文件（NOTADB / CORRUPT）才说「库坏了、挪走它」；权限、路径之类报 `STORAGE_UNAVAILABLE`。新打开一个全新位置时几个进程同时切 WAL、建表会被 SQLite 当场报锁冲突（不走锁等待），开库在锁等待时长内重试。0.1.0-rc 之前的本机存储不迁移：旧的 `records/<kind>/<id>.json` 目录既不读也不动，新库照常建在旁边。库文件本身坏了，开库报 `STORAGE_RECONCILE_REQUIRED` 并说明是 `records.sqlite`，不改那个文件。Node 的 `storage.key` 先写临时文件并落稳再原子挂到位（崩在中间不留半把钥匙）；尺寸不对的钥匙文件只有从没封过任何正文时才换新，而且这个决定在库的写锁里做（再读一次钥匙、再查一次有没有封过的正文），两个进程不会互相盖掉刚封过正文的钥匙。Native 的主密钥第一次用到时从钥匙串取一次、缓存在 Rust 私有内存里，从不进 JavaScript；要封正文的批次在拿写锁**之前**取钥匙，铸新钥匙由一把按钥匙条目名的 OS 文件锁串住（`File::lock` 的有界 `try_lock`，等满锁等待时长仍拿不到就报 `STORAGE_ENCRYPTION_UNAVAILABLE`、请重试；进程退出即释放）。钥匙串条目对所有落盘位置共用，所以锁按用户放：Unix 上在临时目录下的 `prologue-<uid>`（必须是本人所有、权限 0700，否则拒绝并说明怎么做；打开锁文件不跟符号链接），Windows 上在本人的 `%TEMP%\prologue`。
 
