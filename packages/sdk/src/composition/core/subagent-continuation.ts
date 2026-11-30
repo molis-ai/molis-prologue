@@ -75,10 +75,11 @@ function narrowKinds(recorded: readonly Readonly<{ kind: string; title: string }
 }
 
 /**
- * The new attempt's input, intersected with the dispatch envelope: tools, network, mode, sandbox and question kinds
- * only narrow, and a wider ask is refused rather than silently dropped. Budget, mounts and memory may be set for the new
- * attempt: the child's own start still clamps them (budget to the Runtime ceiling, mounts to what is enabled, memory
- * reads to its character — a subagent never writes memory). Guardrails and the working directory stay as dispatched.
+ * The new attempt's input, intersected with the dispatch envelope: tools, network, mode, sandbox, question kinds and
+ * memory only narrow, and a wider ask is refused rather than silently dropped. Without `memory` the attempt keeps exactly
+ * the recipe it was dispatched with (a row from before that was recorded reads none); an explicit one may turn recall
+ * off, never on, and never writes. Budget and mounts may be set for the new attempt (the App's call; the child's own start
+ * clamps mounts to what is enabled). Guardrails and the working directory stay as dispatched.
  */
 function narrowAgent(input: AgentStartInput, handle: { readonly tools?: readonly string[]; readonly envelope?: SubagentEnvelope; readonly character?: ExactRef<"character"> }): AgentStartInput {
   const envelope = handle.envelope;
@@ -114,14 +115,20 @@ function narrowAgent(input: AgentStartInput, handle: { readonly tools?: readonly
       throw createPrologueError("SUBAGENT_ESCALATION", "A continuation cannot widen the subagent's sandbox posture.");
     }
   }
+  const dispatched = envelope.memory ?? { recall: false, write: false };
+  if (input.memory !== undefined && ((input.memory.recall === true && !dispatched.recall) || input.memory.write === true)) {
+    throw createPrologueError("SUBAGENT_ESCALATION", "A continuation cannot read or write memory beyond what the dispatch did.");
+  }
   const kinds = input.askUserReferenceKinds;
   if (kinds !== undefined && !narrowKinds(envelope.askUserReferenceKinds, kinds)) {
     throw createPrologueError("SUBAGENT_ESCALATION", "A continuation cannot widen the kinds of objects this subagent may ask about.");
   }
   return {
     ...input,
-    // A subagent reads memory at most; it never writes it (same as at dispatch).
-    ...(input.memory === undefined ? {} : { memory: { ...input.memory, write: false } }),
+    // Kept as dispatched unless narrowed; a subagent never writes memory.
+    memory: input.memory === undefined
+      ? dispatched as NonNullable<AgentStartInput["memory"]>
+      : { ...input.memory, recall: dispatched.recall && input.memory.recall !== false, write: false },
     toolNames: [...asked],
     mode,
     network: network === undefined ? { ...envelope.network } : { model: envelope.network.model && network.model === true, web: envelope.network.web && network.web === true },

@@ -72,6 +72,18 @@ export function childPlacement(input: {
   };
 }
 
+/** Planning and revising the board stay with the dispatcher: no child gets these two. */
+const DISPATCHER_ONLY_TOOLS: readonly string[] = ["board-plan", "board-revise"];
+
+/**
+ * Declared `read` but they change state — stop a command, write the board, start sessions or subagents, steer another
+ * run, swap the role, leave plan mode. A read-only fork only observes, so it never gets them.
+ */
+const FORK_EXCLUDED_TOOLS: readonly string[] = [
+  "command-stop", "board-plan", "board-revise", "board-report", "board-wait", "session-create", "session-fork",
+  "steer-subagent", "dispatch-subagent", "hand-off", "leave-plan",
+];
+
 /**
  * 孩子能拿到的工具：父亲这一跑授权的全部工具（系统、插件、场景包、动态、MCP，含延后只列名字的）与请求求交，只收窄。
  * 请求不点名工具就承接父亲的全部；分叉只留其中只读的那些。永远不比父亲宽（C-11）。
@@ -89,7 +101,7 @@ export function childEnvelope(input: {
   readonly hasPlacement: boolean;
 }): { readonly request: SubagentRequest; readonly effective: EffectivePermissions; readonly childBoardTools: readonly string[] } {
   let request = input.request;
-  const parentTools = input.parentTools;
+  const parentTools = input.parentTools.filter((name) => !DISPATCHER_ONLY_TOOLS.includes(name));
   /*
    * A child bound to a step gets the two board tools for **that step**, from the dispatcher, even when the App's own
    * tool list does not name them: reading its step and reporting on it is how the step comes back, and neither tool
@@ -109,8 +121,8 @@ export function childEnvelope(input: {
     request = { ...request, tools: [...new Set([...parentTools, ...childBoardTools])] };
   }
   if (request.cacheSafeFork === true) {
-    // 分叉只读：候选里不是 `read` 的直接不给（不报错），其余照常求交。
-    const candidates = request.tools ?? parentTools;
+    // 分叉只看不动：候选里不是 `read` 的、以及标了 `read` 却会改状态的那几样，直接不给（不报错），其余照常求交。
+    const candidates = (request.tools ?? parentTools).filter((name) => !FORK_EXCLUDED_TOOLS.includes(name));
     request = { ...request, tools: readOnlyForkTools(candidates.map((name) => ({ name, effectKind: input.toolEffects.get(name) ?? "unknown" }))) };
   }
   // 父亲的有效名单 = 本 Run 真正开着的那些；孩子自己那一步的两件 board 工具由派发者给（父名单里没有也照样进交）。

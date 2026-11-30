@@ -56,6 +56,8 @@ export function sessionControlSurface(deps: {
    */
   readonly collaboration?: () => RunBinding | undefined;
   readonly boards?: TaskBoardStore;
+  /** 收件会话是否和这一条同在一棵会话树里（不在同一张图上时，只有它们收得到）。 */
+  readonly sameTree: (to: string) => boolean;
 }): SessionControlSurface {
   const { knownSessions, sessionDeps, runtime, delivery, session } = deps;
   /** 同一个同步段里：核发送方的代次，再派生位置。紧挨着 `delivery.send` 调。 */
@@ -64,7 +66,7 @@ export function sessionControlSurface(deps: {
     if (bound === undefined || deps.boards === undefined) return {};
     deps.boards.assertScope(mintRef("task-board", bound.board), bound);
     const replyTo = inReplyTo === undefined ? undefined : delivery.get(mintRef("envelope", inReplyTo));
-    const scope = deriveEnvelopeScope(deps.boards, bound, to, replyTo, kind);
+    const scope = deriveEnvelopeScope(deps.boards, bound, to, deps.sameTree, replyTo, kind);
     return scope === undefined ? {} : { scope };
   };
   return {

@@ -753,7 +753,7 @@ describe("COLLAB-11 模型寄信：位置从这一跑的绑定派生，不是模
     return { ...h, session, other, stranger, board, results, events };
   }
 
-  it("发给持有步骤的会话：信带着 { 板, 自己的步骤, 对方的步骤 }；发给图上没有步骤的同项目会话照发、不带位置；不存在的会话被拒", async () => {
+  it("发给持有步骤的会话：信带着 { 板, 自己的步骤, 对方的步骤 }；不在这棵会话树、也不在这张图上的会话被拒、信不入队", async () => {
     const d = await drive(({ other, stranger }) => [
       call("s1", "session-send", { to: other, kind: "request", body: "please look", idempotencyKey: "m1" }),
       call("s2", "session-send", { to: stranger, kind: "notice", body: "psst", idempotencyKey: "m2" }),
@@ -763,14 +763,12 @@ describe("COLLAB-11 模型寄信：位置从这一跑的绑定派生，不是模
     try {
       expect(d.events.at(-1)?.type, JSON.stringify(d.results)).toBe("completed");
       expect(d.results[0]).toMatch(/envelope .* is queued/);
-      expect(d.results[1]).toMatch(/envelope .* is queued/);
-      expect(d.results[2]).toMatch(/DELIVERY_RECIPIENT_INVALID/);
+      expect(d.results[1]).toMatch(/DELIVERY_SCOPE_REFUSED/);
+      expect(d.results[2]).toMatch(/DELIVERY_SCOPE_REFUSED/);
       const sent = d.runtime.delivery.list({ to: d.other.ref });
       expect(sent).toHaveLength(1);
       expect(sent[0]).toMatchObject({ kind: "request", scope: { board: d.board.ref.id, from: "root", to: "kid" } });
-      const told = d.runtime.delivery.list({ to: d.stranger.ref });
-      expect(told).toHaveLength(1);
-      expect(told[0]?.scope).toBeUndefined();
+      expect(d.runtime.delivery.list({ to: d.stranger.ref })).toHaveLength(0);
     } finally {
       await d.runtime.shutdown();
     }
@@ -809,6 +807,52 @@ describe("COLLAB-11 模型寄信：位置从这一跑的绑定派生，不是模
       expect(d.runtime.delivery.list({ to: d.other.ref }).map((one) => one.kind)).toEqual(["handoff"]);
     } finally {
       await d.runtime.shutdown();
+    }
+  });
+
+  it("跨树交接被拒（C-11）：收件会话不在这棵会话树、也不在这张图上——零入队、步骤不换手", async () => {
+    const d = await drive(({ stranger, board }) => [
+      call("x1", "session-send", { to: stranger, kind: "handoff", body: "take it", idempotencyKey: "x-hand", board, steps: ["mine"] }),
+      call("x2", "session-send", { to: stranger, kind: "request", body: "do it", idempotencyKey: "x-ask" }),
+      call("x3", "session-inject", { session: stranger, text: "psst", idempotencyKey: "x-inject" }),
+      say("done"),
+    ]);
+    try {
+      expect(d.events.at(-1)?.type, JSON.stringify(d.results)).toBe("completed");
+      expect(d.results[0]).toMatch(/DELIVERY_SCOPE_REFUSED/);
+      expect(d.results[1]).toMatch(/DELIVERY_SCOPE_REFUSED/);
+      expect(d.results[2]).toMatch(/DELIVERY_SCOPE_REFUSED/);
+      const mine = d.runtime.boards.get(d.board.ref).nodes.find((node) => node.id === "mine")!;
+      expect(mine.assignee).toEqual(d.session.ref);
+      expect(d.runtime.delivery.list({ to: d.stranger.ref })).toHaveLength(0);
+    } finally {
+      await d.runtime.shutdown();
+    }
+  });
+
+  it("App 那条路也只在同一作用域里投：同图（不相邻）放行，跨树又不同图的 request / handoff 被拒、零入队", async () => {
+    const h = await harness([]);
+    try {
+      const a = await h.runtime.sessions.create();
+      const far = await h.runtime.sessions.create();
+      const near = await h.runtime.sessions.create();
+      await h.runtime.boards.admit({ nodes: [
+        { id: "p", title: "p", ...NODE, assignee: a.ref },
+        { id: "k", title: "k", ...NODE, parent: "p" },
+        { id: "g", title: "g", ...NODE, parent: "k", assignee: near.ref },
+      ] });
+      await h.runtime.boards.admit({ nodes: [{ id: "x", title: "x", ...NODE, assignee: far.ref }] });
+      h.runtime.delivery.send({ to: near.ref, from: a.ref, kind: "request", body: "go", idempotencyKey: "near" }, 0);
+      for (const kind of ["request", "notice", "handoff"]) {
+        const error = await failure(async () => {
+          h.runtime.delivery.send({ to: far.ref, from: a.ref, kind, body: "go", idempotencyKey: `far-${kind}` } as never, 0);
+        });
+        expect(error.code, kind).toBe("DELIVERY_SCOPE_REFUSED");
+      }
+      expect(h.runtime.delivery.list({ to: near.ref })).toHaveLength(1);
+      expect(h.runtime.delivery.list({ to: far.ref })).toHaveLength(0);
+    } finally {
+      await h.runtime.shutdown();
     }
   });
 });

@@ -154,7 +154,7 @@ export type SystemToolName = (typeof SYSTEM_TOOL_NAMES)[number];
 /**
  * 只有绑定了任务图节点的跑才用得上的协作工具：没绑的跑里它们**不进这一跑的工具名单**，绕过名单直接调用报
  * `TASKBOARD_NOT_BOUND`，零派出、零改图（[统一协作合同](../../../../../docs/slices/taskboard-collaboration.md)「绑定」）。
- * `board-read` 不在内，谁都能读。`session-send` / `session-inject` 在内：agents 之间的信只在任务图相邻的步骤之间走。
+ * `board-read` 不在内，谁都能读。`session-send` / `session-inject` 在内：信的位置从绑定派生，收件会话只能在同一棵会话树里或同在这张图上。
  */
 export const BOUND_ONLY_TOOL_NAMES: readonly string[] = ["dispatch-subagent", "board-plan", "board-revise", "board-report", "board-wait", "session-send", "session-inject"];
 
@@ -613,8 +613,9 @@ const BLUEPRINTS: readonly Blueprint[] = [
   {
     name: "session-send",
     description:
-      "Send one envelope to another session in this app. It travels between steps of the task graph your run is bound " +
-      "to: the recipient must hold a step next to yours (its parent, a child, or a sibling under the same parent). " +
+      "Send one envelope to another session in this app. The recipient must be in your session tree (the session that " +
+      "dispatched you, its other subagents, your own subagents) or hold a step on the task graph your run is bound to; " +
+      "a handoff only goes to a session holding a step on that graph. " +
       "Delivered is not accepted, and accepted is not completed. A handoff gives the recipient part of your work: name " +
       "in steps the unfinished steps assigned to you that it takes over, and say in the body how far you got. A notice " +
       "can go to several sessions at once with recipients.",

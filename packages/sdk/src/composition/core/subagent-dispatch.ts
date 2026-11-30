@@ -12,6 +12,7 @@ import {
   type SubagentHandle,
   type SubagentRegistry,
   type SubagentReport,
+  type SubagentMemoryRecipe,
   type SubagentRequest,
   type TaskBoardStore
 } from "../../orchestration/core/index.js";
@@ -34,24 +35,33 @@ function childStartKey(board: string, step: string): string {
  * guardrails the parent runs with (never more — those are the parent's own narrowing), memory read-only as far as the
  * child's character reads, and the intersected tools and network.
  */
-function childStartInput(runtime: Runtime, parent: FrozenStart, input: {
+/**
+ * The child's memory recipe, always explicit: it reads only when the parent reads and its character does, with the
+ * parent's recipe; it never writes. Left out, the child's start would fall back to its character's own ceiling, which
+ * can be wider than the parent's.
+ */
+function childMemory(runtime: Runtime, parent: FrozenStart, characterRef: ExactRef<"character"> | undefined): SubagentMemoryRecipe {
+  const reads = parent.memory.recall && characterRef !== undefined
+    && memoryPolicyOf(runtime.characters.resolve(characterRef).input, hasMemoryScene(parent.memory)).recall;
+  return reads ? { ...parent.memory, recall: true, write: false } : {
+    ...(parent.memory.consumer === undefined ? {} : { consumer: parent.memory.consumer, currentScene: parent.memory.currentScene! }),
+    ...(parent.memory.facts === undefined ? {} : { facts: parent.memory.facts }),
+    recall: false, write: false,
+  };
+}
+function childStartInput(parent: FrozenStart, input: {
   readonly idempotencyKey: string;
   readonly characterRef?: ExactRef<"character">;
+  readonly memory: SubagentMemoryRecipe;
   readonly permissions: ReturnType<typeof intersectPermissions>;
   readonly sandbox?: AgentStartInput["sandbox"];
   readonly grantedTools: readonly string[];
   readonly cacheSafeFork?: true;
 }): AgentStartInput {
-  const reads = parent.memory.facts !== undefined && parent.memory.recall && input.characterRef !== undefined
-    && memoryPolicyOf(runtime.characters.resolve(input.characterRef).input, hasMemoryScene(parent.memory)).recall;
-  const memory = reads ? { ...parent.memory, write: false } : {
-    ...(parent.memory.consumer === undefined ? {} : { consumer: parent.memory.consumer, currentScene: parent.memory.currentScene! }),
-    facts: parent.memory.facts, recall: false, write: false,
-  };
   const sandbox = input.cacheSafeFork === true ? "read-only" : input.sandbox;
   return {
     idempotencyKey: input.idempotencyKey, mode: input.cacheSafeFork === true ? "plan" : parent.limits.mode, toolNames: input.permissions.tools,
-    ...(parent.memory.facts === undefined ? {} : { memory }),
+    memory: input.memory as NonNullable<AgentStartInput["memory"]>,
     // 资料与资产按父亲那份挂；固定文本资料（textResources）是 App 为这一跑点名带的正文，不自动扩到孩子。
     mount: { sources: parent.mount.sources, artifacts: parent.mount.artifacts },
     ...(parent.skillNames === undefined ? {} : { skillNames: parent.skillNames }),
@@ -327,6 +337,7 @@ export function subagentDispatcher(deps: {
     });
     request = envelope.request;
     const { effective, childBoardTools } = envelope;
+    const dispatchedMemory = childMemory(runtime, frozen, request.characterRef);
     if (!existing) {
       subagents.enter();
     }
@@ -386,6 +397,7 @@ export function subagentDispatcher(deps: {
           // The other narrowing axes: a continuation intersects with these instead of the Runtime's wider defaults.
           envelope: Object.freeze({
             network: { model: effective.network.model, web: effective.network.web },
+            memory: dispatchedMemory,
             mode: request.cacheSafeFork === true ? "plan" : frozen.limits.mode,
             ...(request.cacheSafeFork === true ? { sandbox: "read-only" } : childSandbox === undefined ? {} : { sandbox: childSandbox }),
             ...(frozen.askUserReferenceKinds === undefined ? {} : { askUserReferenceKinds: frozen.askUserReferenceKinds }),
@@ -475,8 +487,8 @@ export function subagentDispatcher(deps: {
               ? {}
               : { maxTurns: Math.min(boundedTurns(request.maxTurns, frozen.maxTurns), frozen.maxTurns) }),
           };
-          const childAgent: AgentStartInput = { ...childStartInput(runtime, frozen, {
-            idempotencyKey: startKey, permissions: effective, grantedTools: childBoardTools, ...(request.cacheSafeFork === true ? { cacheSafeFork: true as const } : {}),
+          const childAgent: AgentStartInput = { ...childStartInput(frozen, {
+            idempotencyKey: startKey, memory: dispatchedMemory, permissions: effective, grantedTools: childBoardTools, ...(request.cacheSafeFork === true ? { cacheSafeFork: true as const } : {}),
             ...(request.characterRef === undefined ? {} : { characterRef: request.characterRef }),
             ...(childSandbox === undefined ? {} : { sandbox: childSandbox }),
           }), ...(childBudget === undefined ? {} : { budget: childBudget }) };

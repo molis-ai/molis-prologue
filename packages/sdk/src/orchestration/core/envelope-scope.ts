@@ -1,8 +1,11 @@
 /**
- * **信在任务图上的位置：可选的追踪标签**（[统一协作合同](../../../../../docs/slices/taskboard-collaboration.md)「通信」）。
+ * **信走得到哪、在任务图上的位置**（[统一协作合同](../../../../../docs/slices/taskboard-collaboration.md)「通信」）。
  *
- * 同一项目里已授权的会话之间默认互通：信不必带位置，也不限于任务图上相邻的两步。带了位置就是一张标签，要说得准——
- * 板在、两步都在、收件会话正是 `to` 那一步的负责人、回信的位置正好是原信的反向。
+ * 同一作用域里的会话之间默认互通，作用域按结构说（会话没有项目字段）：同一棵会话树（同一个顶层会话和它底下派出的
+ * 全部子任务——上级、下级、兄弟都算），或同在一张任务图上持有步骤（不要求相邻）。别的会话收不到，`DELIVERY_SCOPE_REFUSED`、
+ * 零入队。交接（`handoff`）还要求收件会话在那些步骤所在的那张图上持有步骤。
+ *
+ * 位置是可选的追踪标签：带了就要说得准——板在、两步都在、收件会话正是 `to` 那一步的负责人、回信的位置正好是原信的反向。
  *
  * 两半：
  * - `deriveEnvelopeScope`：发送一侧，从这一跑**受信的绑定**和收件会话派生出信的位置——模型只说收件会话（回信还说回哪封），
@@ -13,7 +16,7 @@
  * 由父步骤的新持有者收到。
  */
 
-import { createPrologueError, mintRef } from "../../kernel/core/index.js";
+import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import type { Envelope, EnvelopeInput, EnvelopeScope } from "../../delivery/core/index.js";
 import type { RunBinding, TaskBoard, TaskBoardStore, TaskNode } from "./taskboard.js";
 
@@ -31,12 +34,33 @@ function boardOf(boards: TaskBoardStore, id: string): TaskBoard {
   }
 }
 
-/** 投递前的窄口。不带位置的信照常投；带了位置的任何信都要说得准。 */
+/** agents 之间要过作用域那一关的几种信。`inject` / `status` / `cancel-request` 跟着已有的往来走，由发送一侧核。 */
+const SCOPED_KINDS: readonly string[] = ["request", "notice", "reply", "handoff"];
+
+/** 两条会话是否同在某一张任务图上持有步骤。 */
+function shareBoard(boards: TaskBoardStore, a: ExactRef<"session">, b: ExactRef<"session">): boolean {
+  const mine = new Set(boards.assignedTo(a).map((one) => one.ref.id));
+  return boards.assignedTo(b).some((one) => mine.has(one.ref.id));
+}
+
+/**
+ * 投递前的窄口（App 与模型两条路都过）。agents 受众的 request / notice / reply / handoff 只在同一作用域里走：同一棵会话树，
+ * 或同在一张图上持有步骤；交接只认后者。带了位置的任何信都要说得准。
+ */
 export function admitEnvelopeScope(
   boards: TaskBoardStore,
   request: EnvelopeInput,
   original: (ref: Envelope["ref"]) => Envelope | undefined,
+  sameTree: (a: string, b: string) => boolean,
 ): void {
+  if (request.audience !== "people" && SCOPED_KINDS.includes(request.kind)) {
+    const onBoard = shareBoard(boards, request.from, request.to);
+    if (request.kind === "handoff" ? !onBoard : !onBoard && !sameTree(request.from.id, request.to.id)) {
+      return refused(request.kind === "handoff"
+        ? "A handoff goes to a session holding a step on the same task board"
+        : "That session is neither in this session tree nor on a task board with it");
+    }
+  }
   const scope = request.scope;
   if (scope === undefined) return;
   const board = boardOf(boards, scope.board);
@@ -65,14 +89,16 @@ export function admitEnvelopeScope(
 const ENDED: readonly string[] = ["succeeded", "failed", "cancelled"];
 
 /**
- * 发送一侧：这一跑（绑定在 `binding.node`）要给会话 `to` 发信，位置是什么。不带位置就回 `undefined`。
+ * 发送一侧：这一跑（绑定在 `binding.node`）要给会话 `to` 发信，走不走得到、位置是什么。不带位置就回 `undefined`。
  * 回信（`replyTo` 给了原信）的位置是原信的反向，并且只有原信收件的那一步能回；原信没带位置，回信也不带。
- * 新信在这张图上找 `to` 负责的步骤：没有就不带位置；有几步就取最近活跃的那一步（没结束的优先，再看最近一次改动）。
+ * 新信在这张图上找 `to` 负责的步骤：有几步就取最近活跃的那一步（没结束的优先，再看最近一次改动）；一步都没有时，
+ * 只有同一棵会话树里的会话（`related`）收得到、不带位置，交接则一律要求对方在这张图上，否则 `DELIVERY_SCOPE_REFUSED`。
  */
 export function deriveEnvelopeScope(
   boards: TaskBoardStore,
   binding: RunBinding,
   to: string,
+  related: (session: string) => boolean,
   replyTo?: Envelope,
   kind?: string,
 ): EnvelopeScope | undefined {
@@ -94,7 +120,11 @@ export function deriveEnvelopeScope(
   const from = board.nodes.find((one) => one.id === binding.node);
   if (from === undefined) return refused(`Board ${binding.board} no longer has the step "${binding.node}"`);
   const held = board.nodes.filter((one) => one.id !== from.id && holderIs(one, to));
-  if (held.length < 1) return undefined;
+  if (held.length < 1) {
+    if (kind === "handoff") return refused("A handoff goes to a session holding a step on the board this run is bound to");
+    if (!related(to)) return refused("That session is neither in this session tree nor holds a step on the board this run is bound to");
+    return undefined;
+  }
   const rank = (one: TaskNode): [number, number] => [ENDED.includes(one.state) ? 0 : 1, one.changedAt ?? 0];
   const latest = held.reduce((best, one) => {
     const [a, b] = rank(one), [c, d] = rank(best);

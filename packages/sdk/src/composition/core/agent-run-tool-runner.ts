@@ -6,7 +6,7 @@
  */
 
 import type { RuntimeScope } from "./runtime-scope.js";
-import { subagentSessionDescendants, type WaitCondition } from "../../orchestration/core/index.js";
+import { sameSubagentTree, subagentSessionDescendants, type WaitCondition } from "../../orchestration/core/index.js";
 import { isDefaultExecutor, parseCharacterRef } from "../../character/core/index.js";
 import { withParamDefaults, type ModelEvent } from "../../model/core/index.js";
 import { modelDefaultsFor } from "./config.js";
@@ -381,6 +381,7 @@ export function wireToolRunner(
                 session,
                 collaboration: () => runCells.collaboration?.binding,
                 boards: scope.boards,
+                sameTree: (to) => sameSubagentTree(session.ref.id, to, subagentRegistry.list()),
               }),
           }
         : {}),

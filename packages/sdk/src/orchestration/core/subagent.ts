@@ -209,7 +209,16 @@ export interface SubagentEnvelope {
   readonly mode: string;
   readonly sandbox?: string;
   readonly askUserReferenceKinds?: readonly Readonly<{ kind: string; title: string }>[];
+  /**
+   * The memory recipe the child was dispatched with (plain data: `recall`, `write` and the read recipe). A continuation
+   * without memory keeps exactly this; an explicit one may only narrow it. Absent on rows from before it was recorded:
+   * read as no memory.
+   */
+  readonly memory?: SubagentMemoryRecipe;
 }
+
+/** A dispatched child's memory recipe, as recorded. A subagent never writes memory. */
+export type SubagentMemoryRecipe = Readonly<{ recall: boolean; write: false }> & Readonly<Record<string, unknown>>;
 
 export interface SubagentHandle {
   readonly authority?: SubagentAuthority;

@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { createRuntime, type ModelEvent } from "../src/index.js";
-import { createMemoryHost } from "../src/testing/api/index.js";
+import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
+import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 import { bound } from "./support/bound.js";
+import { sameSubagentTree, type SubagentHandle } from "../src/orchestration/core/index.js";
+import { childEnvelope } from "../src/composition/core/subagent-dispatch-parts.js";
+import { freezeStart } from "../src/agent/core/index.js";
 
 /**
  * 113-7 XC-P01..P04：子代理不点名工具就承接父亲这一跑授权的全部（含场景包工具、出网、执行器覆盖与受信授权），
@@ -119,6 +123,107 @@ describe("子代理默认承接父亲授权的全部", () => {
       expect(lookups).toBe(1);
       const result = events.find((event) => event.type === "tool-result" && event.callId === "t-lookup");
       expect(result?.type === "tool-result" && result.text).toContain("found it");
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+});
+
+describe("会话树（信的作用域）", () => {
+  const ref = <K extends string>(kind: K, id: string) => ({ kind, id, revision: 1 });
+  const child = (session: string, parent: string) =>
+    ({ session: ref("session", session), parentSession: ref("session", parent) }) as unknown as SubagentHandle;
+
+  it("同一个顶层会话底下的上级、下级与兄弟同树；另一棵树、互相派出成环也不越界", () => {
+    const handles = [child("c1", "root"), child("c2", "root"), child("g1", "c1"), child("o1", "other")];
+    expect(sameSubagentTree("root", "g1", handles)).toBe(true);
+    expect(sameSubagentTree("g1", "c2", handles)).toBe(true);
+    expect(sameSubagentTree("c1", "c1", handles)).toBe(true);
+    expect(sameSubagentTree("g1", "o1", handles)).toBe(false);
+    expect(sameSubagentTree("root", "other", handles)).toBe(false);
+    expect(sameSubagentTree("loose", "root", handles)).toBe(false);
+    const cyclic = [child("a", "b"), child("b", "a")];
+    expect(sameSubagentTree("a", "x", cyclic)).toBe(false);
+  });
+});
+
+describe("续跑不比派出读得多（C-11）", () => {
+  it("父亲不读记忆、孩子的角色读：派出时孩子不读；续跑不给 memory 仍不读，点名要读被拒", { timeout: 30_000 }, async () => {
+    const MEM_APP = { appId: "prologue.subagent-inherit-memory", appVersion: "0.1.0" };
+    const fixture = memoryFixture(MEM_APP.appId, [{ scope: "app", owner: MEM_APP.appId }], ["write", "read"]);
+    const probe: MemoryHostPrepareProbe = {};
+    const runtime = await createRuntime({
+      app: MEM_APP,
+      host: createMemoryHost({ network: { model: true }, script: { turns: [
+        dispatch({ instruction: "pnpm corepack installs", idempotencyKey: "kid", tools: [], character: "reader" }),
+        says("child done"), says("parent done"), says("continued"),
+      ].map((one) => ({ frames: [...one.frames] })) } }, probe),
+      preset: "local-agent", network: { model: true },
+      config: fixture.config, memoryAuthority: fixture.memoryAuthority,
+    });
+    try {
+      await runtime.memory.write({ scope: "app", owner: MEM_APP.appId, text: "SECRET-RECALL pnpm corepack installs", origin: "user instruction" });
+      runtime.characters.create({ id: "reader", name: "reader", role: "recalls", memoryPolicy: { recall: true, write: true } });
+      const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+      const root = await runtime.workspace.authorize({ path: "/project" });
+      const { session, collaboration } = await bound(runtime);
+      const model = { protocol: "anthropic-compatible" as const, endpoint: "https://api.anthropic.com/v1/messages", model: "primary", credentialRef: cred.ref };
+      const { run } = await runtime.startAgentRun({ session, rootRef: root.ref, collaboration,
+        start: { ...model, messages: [{ role: "user", text: "pnpm corepack installs" }] },
+        agent: { idempotencyKey: "parent", mode: "build", toolNames: ["dispatch-subagent"],
+          memory: { recall: false, consumer: "test-agent", currentScene: "coding" } } });
+      expect((await terminal(run)).type).toBe("completed");
+      const child = await settledChild(runtime);
+      expect(child.state).toBe("completed");
+      expect(child.envelope?.memory).toMatchObject({ recall: false, write: false });
+      const recalledBefore = (probe.bodies ?? []).filter((body) => body.includes("SECRET-RECALL")).length;
+      expect(recalledBefore).toBe(0);
+
+      // Explicitly asking to read is wider than the dispatch: refused before anything starts.
+      await expect(runtime.subagents.continue({ child: child.ref, start: { ...model, messages: [{ role: "user", text: "pnpm corepack installs" }] },
+        agent: { idempotencyKey: "cont-read", mode: "build", memory: { recall: true, consumer: "test-agent", currentScene: "coding" } } }))
+        .rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
+      // Without memory the continuation keeps the dispatched recipe: still no recall, although the character reads.
+      const events: ModelEvent[] = [];
+      const cont = await runtime.subagents.continue({ child: child.ref, start: { ...model, messages: [{ role: "user", text: "pnpm corepack installs" }] },
+        agent: { idempotencyKey: "cont-plain", mode: "build" } });
+      cont.run.subscribe((event) => events.push(event));
+      expect((await terminal(cont.run)).type).toBe("completed");
+      expect((probe.bodies ?? []).filter((body) => body.includes("SECRET-RECALL"))).toHaveLength(0);
+      expect(events.some((event) => event.type === "memory-recalled" && event.injected.length > 0)).toBe(false);
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+});
+
+describe("只看不动的分叉、派发者自留的规划", () => {
+  const STATEFUL = ["command-stop", "board-plan", "board-revise", "board-report", "board-wait", "session-create", "session-fork",
+    "steer-subagent", "dispatch-subagent", "hand-off", "leave-plan"];
+  const OBSERVING = ["read", "search", "list", "board-read", "command-output", "session-list", "surface-observe"];
+
+  it("分叉拿不到标了 read 却会改状态的工具；普通孩子拿不到 board-plan / board-revise（不点名、点名都一样）", async () => {
+    const runtime = await createRuntime({ app: APP, host: createMemoryHost({}), preset: "local-agent", network: { model: true }, posture: { sandbox: "workspace-write" } });
+    try {
+      const parentTools = [...OBSERVING, ...STATEFUL, "write"];
+      const parent = freezeStart({
+        start: { idempotencyKey: "p", mode: "build", toolNames: parentTools },
+        posture: { sandbox: "workspace-write", network: true }, assembled: { workspace: true },
+        networkCeiling: { model: true, web: false, mcp: false, hook: false }, defaultMaxTurns: 8, diagnosticCommands: [],
+        availableToolNames: parentTools,
+      });
+      const toolEffects = new Map(runtime.systemTools.map((t) => [t.name, t.registration.effectKind] as [string, string]));
+      const base = { parentTools, systemTools: runtime.systemTools, toolEffects, frozen: parent, roleTools: [] };
+      const fork = childEnvelope({ ...base, hasPlacement: true, request: { idempotencyKey: "f", instruction: "look", cacheSafeFork: true } });
+      expect(fork.effective.tools).toEqual([...OBSERVING].sort());
+      const named = childEnvelope({ ...base, hasPlacement: true, request: { idempotencyKey: "f2", instruction: "look", tools: ["command-stop", "read"], cacheSafeFork: true } });
+      expect(named.effective.tools).toEqual(["read"]);
+      const plain = childEnvelope({ ...base, hasPlacement: true, request: { idempotencyKey: "c", instruction: "work" } });
+      expect(plain.effective.tools).not.toContain("board-plan");
+      expect(plain.effective.tools).not.toContain("board-revise");
+      expect(plain.effective.tools).toEqual(expect.arrayContaining(["board-report", "command-stop", "dispatch-subagent", "write"]));
+      const planner = childEnvelope({ ...base, hasPlacement: true, request: { idempotencyKey: "c2", instruction: "plan", tools: ["board-plan", "board-revise", "read"] } });
+      expect([...planner.effective.tools].sort()).toEqual(["board-read", "board-report", "read"]);
     } finally {
       await runtime.shutdown();
     }

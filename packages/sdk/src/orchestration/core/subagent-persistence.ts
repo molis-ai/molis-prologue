@@ -45,6 +45,7 @@ export interface StoredSubagent {
     readonly mode: string;
     readonly sandbox?: string;
     readonly askUserReferenceKinds?: readonly Readonly<{ kind: string; title: string }>[];
+    readonly memory?: Readonly<{ recall: boolean; write: false }> & Readonly<Record<string, unknown>>;
   };
   /**
    * 落盘时看到的状态。恢复时仍以原子 Run 的已提交事实为准；

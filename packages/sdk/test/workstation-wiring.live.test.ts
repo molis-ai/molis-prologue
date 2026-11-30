@@ -547,8 +547,8 @@ describe("工作台：模型可见的编排入口", () => {
         idempotencyKey: "e1",
       }),
     );
-    // 收件会话不存在 → **发出前拒绝**，信不入队。
-    expect(blob).toContain("DELIVERY_RECIPIENT_INVALID");
+    // 收件会话不在这一条的会话树里、也不在它的图上（这里干脆不存在）→ **发出前拒绝**，信不入队。
+    expect(blob).toContain("DELIVERY_SCOPE_REFUSED");
     await driven.shutdown();
   });
 

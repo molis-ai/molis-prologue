@@ -116,8 +116,9 @@ describe("续跑的收窄面", () => {
     const attempt = (agent: Record<string, unknown>) => ctx.runtime.subagents.continue({ child: child.ref, start: { ...model, messages: [{ role: "user", text: "x" }] }, agent: { mode: "build", ...agent } as never });
     await expect(attempt({ mode: "read-only" })).rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
     await expect(attempt({ mode: "build", sandbox: "danger-full-access" })).rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
-    // 记忆读取以孩子自己的上限为准：这个孩子没有角色、不读记忆，点名要读仍是扩权。
-    await expect(attempt({ idempotencyKey: "mem", mode: "build", memory: { recall: true, write: false } })).rejects.toMatchObject({ code: "AGENT_START_WIDENS_ACCESS" });
+    // 记忆不比派出时宽：派出时不读，续跑点名要读或要写都是扩权。
+    await expect(attempt({ idempotencyKey: "mem", mode: "build", memory: { recall: true, write: false } })).rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
+    await expect(attempt({ idempotencyKey: "mem-w", mode: "build", memory: { recall: false, write: true } })).rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
     // Guardrails and the working directory stay as dispatched.
     await expect(attempt({ mode: "build", guardrailNames: [] })).rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
     await expect(attempt({ mode: "build", workingDirectory: "src" })).rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });

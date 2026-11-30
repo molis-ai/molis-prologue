@@ -10579,6 +10579,10 @@ export interface StoredSubagent {
             kind: string;
             title: string;
         }>[];
+        readonly memory?: Readonly<{
+            recall: boolean;
+            write: false;
+        }> & Readonly<Record<string, unknown>>;
     };
     readonly state: "running" | "completed" | "failed" | "cancelled";
 }
@@ -10704,6 +10708,7 @@ export interface SubagentEnvelope {
         kind: string;
         title: string;
     }>[];
+    readonly memory?: SubagentMemoryRecipe;
 }
 
 orchestration/core/subagent.d.ts :: SubagentHandle
@@ -10731,6 +10736,12 @@ export interface SubagentLimits {
     readonly maxDepth: number;
     readonly maxConcurrent: number;
 }
+
+orchestration/core/subagent.d.ts :: SubagentMemoryRecipe
+export type SubagentMemoryRecipe = Readonly<{
+    recall: boolean;
+    write: false;
+}> & Readonly<Record<string, unknown>>;
 
 orchestration/core/subagent.d.ts :: SubagentParentIdentity
 export interface SubagentParentIdentity {
