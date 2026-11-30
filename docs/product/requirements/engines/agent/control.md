@@ -79,7 +79,7 @@
 
 当前没有未补的 `必须`。
 
-**真实 interrupt 与未知结果收口回归**（`必须`，**已补** 2026-09-30）：除内存 Host 上的 `agent-control-settlement.live.test.ts` 8 条外，`agent-control-settlement-node.live.test.ts` 在**真实 Node Host、本机回环的真实 HTTP 流、真实 `node` 子进程**上验：正文流到一半打断，连接真的被掐断、纠正进下一次请求、半句不回放、同一个 Run 跑到 completed；静默流上打断不等下一帧；取消优先于打断，一次终态、之后零请求；命令真的跑了一次而 Host 回执丢了，Run 以 `EFFECT_RECONCILE_REQUIRED` 收口、同批下一条命令没跑、不可重试、模型不再被问，同一条会话在对账之前新起 Run，无论传不传 history 都被拒。变异验证：打断当成普通排队、未知结果不止步、未对账也能新起 Run，各自让测试变红；取消那条由好几层共同保证，只去掉其中两处不变红（纵深，不算缺口）。修复合同见 [agent-control-settlement](../../../../slices/agent-control-settlement.md)。
+**真实 interrupt 与未知结果收口回归**（`必须`，**已补** 2026-09-30）：除内存 Host 上的 `agent-control-settlement.live.test.ts` 8 条外，`agent-control-settlement-node.live.test.ts` 在**真实 Node Host、本机回环的真实 HTTP 流、真实 `node` 子进程**上验：正文流到一半打断，连接真的被掐断、纠正进下一次请求、半句不回放、同一个 Run 跑到 completed；静默流上打断不等下一帧；取消优先于打断，一次终态、之后零请求；命令真的跑了一次而 Host 回执丢了，Run 以 `EFFECT_RECONCILE_REQUIRED` 收口、同批下一条命令没跑、不可重试、模型不再被问，同一条会话在对账之前新起 Run（传不传 history 都一样）照常起跑、模型再要那条命令停在门口（`EFFECT_PAUSED_FOR_RECONCILE`）、真实命令一次都没再跑，人确认已发生收口之后照常写（113-7 R5，原来新起 Run 被拒）。变异验证：打断当成普通排队、未知结果不止步、未对账时新的一跑能写，各自让测试变红；取消那条由好几层共同保证，只去掉其中两处不变红（纵深，不算缺口）。修复合同见 [agent-control-settlement](../../../../slices/agent-control-settlement.md)。
 
 **同 Run 自节奏休眠**（2026-09-30 落地，见「状态与转换」第 5 条）：证据 `agent-sleep.test.ts` / `agent-sleep.live.test.ts`——睡 200ms 后第二次模型调用真的晚了；睡着时取消即刻收尾、不等到点；超上限零变化；`resume` 提前叫醒后到点的定时器是空操作。
 

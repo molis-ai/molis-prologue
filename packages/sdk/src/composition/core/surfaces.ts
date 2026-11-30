@@ -39,7 +39,7 @@ import {
   type SkillRegistry,
 } from "../../skill/core/index.js";
 import type { ResolvedConfig } from "./config.js";
-import { assertModelEnvelopeReach, deriveEnvelopeScope } from "../../orchestration/core/index.js";
+import { assertModelEnvelopeReach, deriveEnvelopeScope, modelReaches } from "../../orchestration/core/index.js";
 import type { Runtime } from "./runtime.js";
 import type { InnerCallScope, SessionControlSurface, TaskBoardSurface } from "../../agent/core/index.js";
 import { createSystemToolRunner } from "../../agent/core/index.js";
@@ -82,6 +82,14 @@ export function sessionControlSurface(deps: {
       throw error;
     }
   };
+  /**
+   * 模型归档 / 分叉的那条会话也要够得着（C-11）：同一棵会话树或同一张图，和寄信同一个判据；够不着就
+   * `DELIVERY_SCOPE_REFUSED`，在打开那条会话之前拒，什么都不动。
+   */
+  const reach = (target: string, what: "archived" | "forked"): void => {
+    if (modelReaches(deps.boards, session.ref, mintRef("session", target), (_from, other) => deps.sameTree(other))) return;
+    throw createPrologueError("DELIVERY_SCOPE_REFUSED", `That session is neither in this session tree nor on a task board with it; nothing was ${what}.`);
+  };
   /** 同一个同步段里：核发送方的代次，再派生位置。紧挨着 `delivery.send` 调。 */
   const placed = (to: string, kind: string, inReplyTo?: string): { readonly scope?: EnvelopeScope } => {
     const bound = deps.collaboration?.();
@@ -102,6 +110,7 @@ export function sessionControlSurface(deps: {
       return created.ref.id;
     },
     async forkSession(request) {
+      reach(request.session, "forked");
       const parent = await openSession(
         sessionDeps(),
         mintRef("session", request.session),
@@ -145,6 +154,7 @@ export function sessionControlSurface(deps: {
       return { state: delivery.get(mintRef("envelope", envelope)).state };
     },
     async archiveSession(target) {
+      reach(target, "archived");
       const held = await openSession(sessionDeps(), mintRef("session", target));
       if (held === undefined) {
         throw createPrologueError(

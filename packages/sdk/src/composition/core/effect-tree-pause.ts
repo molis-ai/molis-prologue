@@ -56,11 +56,6 @@ export interface EffectTreePause {
    * 不给动作问的是「能不能派新的孩子」。
    */
   pausedNotice(session: string, action?: PausedAction): string | undefined;
-  /**
-   * 这条会话和它派出的孩子（往下整棵子树，不往上）里还开着的结果未知的写。开跑那一道门用它：有就先对账再开跑；
-   * 收口（`runtime.effects.reconcile`）之后它就空了。崩掉、没有回报却也没有未知写的孩子不算——那种没有收口入口。
-   */
-  unknownBelow(session: string): readonly Effect[];
   /** 一跑开始驱动时登记，终态时（回来的那个函数）去掉。 */
   watchRun(runId: string, run: WatchedRun): () => void;
   /** 效果链上可能出现了新的未知写：对还没报过的那几笔，往它们那棵树里正在跑的 Run 上发 `effect-unknown`。 */
@@ -100,10 +95,6 @@ export function createEffectTreePause(input: {
       return `Writes and new subagents in this session tree are paused until the App reconciles ${open.map(describe).join("; ")}. ` +
         "It was dispatched and its result is unknown: do not redo it or work around it. Reads, questions, messages to other " +
         "sessions (session-send, session-inject) and your final answer still work; tell the person what is uncertain. Nothing was run.";
-    },
-
-    unknownBelow(session) {
-      return unknownIn(treeOf(session));
     },
 
     watchRun(runId, run) {

@@ -3,7 +3,7 @@ import { createServer, type Server, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createRuntime, type ModelEvent, type PrologueError, type Runtime } from "../src/index.js";
+import { createRuntime, type ModelEvent, type Runtime } from "../src/index.js";
 import { createPrologueError } from "../src/kernel/core/index.js";
 import { createNodeHost } from "../src/node.js";
 
@@ -50,6 +50,12 @@ function twoCalls(response: ServerResponse, first: object, second: object): void
   const entry = (index: number, id: string, args: object) => ({ index, id, type: "function", function: { name: "run-command", arguments: JSON.stringify(args) } });
   response.writeHead(200, { "content-type": "text/event-stream" });
   response.end(`data: ${JSON.stringify({ usage: { prompt_tokens: 7, completion_tokens: 3 }, choices: [{ delta: { tool_calls: [entry(0, "c1", first), entry(1, "c2", second)] } }] })}\n\ndata: [DONE]\n\n`);
+}
+
+/** 一条回复里带一个工具调用。 */
+function oneCall(response: ServerResponse, args: object): void {
+  response.writeHead(200, { "content-type": "text/event-stream" });
+  response.end(`data: ${JSON.stringify({ usage: { prompt_tokens: 7, completion_tokens: 3 }, choices: [{ delta: { tool_calls: [{ index: 0, id: "c1", type: "function", function: { name: "run-command", arguments: JSON.stringify(args) } }] } }] })}\n\ndata: [DONE]\n\n`);
 }
 
 const closers: (() => Promise<void> | void)[] = [];
@@ -188,18 +194,24 @@ describe("✅ 打断：真实 HTTP 流上，同 Run 继续，取消优先", () =
   }, 30_000);
 });
 
-describe("✅ 未知副作用：真实跑过的命令，回执丢了，同批止步、不重复执行", () => {
-  it("**命令真的跑了一次、Host 回执丢了：Run 以 EFFECT_RECONCILE_REQUIRED 收口，同批下一条命令没跑，不可重试，模型不再被问**", async () => {
+describe("✅ 未知副作用：真实跑过的命令，回执丢了，同批止步、不重复执行、续跑时写停住", () => {
+  it("**命令真的跑了一次、Host 回执丢了：Run 以 EFFECT_RECONCILE_REQUIRED 收口，同批下一条命令没跑，不可重试，模型不再被问；同会话下一次照常起跑，写停住、不重做，对账后照常写**", async () => {
     const count = (home: string) => (existsSync(join(home, "project", "count.txt")) ? readFileSync(join(home, "project", "count.txt"), "utf8") : "");
     const bump = { executable: "node", argv: ["-e", "require('fs').appendFileSync('count.txt','x')"] };
+    let lost = 0;
     const f = await fixture(
-      (n, response) => (n === 0 ? twoCalls(response, bump, bump) : say(response, "should never be asked")),
+      (n, response) => {
+        if (n === 0) return twoCalls(response, bump, bump);
+        // 之后每一跑：先再试一次同一条命令，再回答。
+        return n % 2 === 1 ? oneCall(response, bump) : say(response, "the counter may or may not have been bumped");
+      },
       (host) => ({
         ...host,
-        // 命令真的跑完了，然后回执在回来的路上丢了。
+        // 第一次：命令真的跑完了，然后回执在回来的路上丢了。之后照常回。
         runCommand: async (request: Parameters<typeof host.runCommand>[0]) => {
-          await host.runCommand(request);
-          throw createPrologueError("EFFECT_RECONCILE_REQUIRED", "The command ran but its receipt was lost.");
+          const result = await host.runCommand(request);
+          if ((lost += 1) === 1) throw createPrologueError("EFFECT_RECONCILE_REQUIRED", "The command ran but its receipt was lost.");
+          return result;
         },
       }),
     );
@@ -227,23 +239,33 @@ describe("✅ 未知副作用：真实跑过的命令，回执丢了，同批止
     // 未知之后模型一次都没再被问。
     expect(f.requests).toHaveLength(1);
 
-    // 同一条会话在对账之前不能再起新的 Run，无论传不传 history。
+    const again = async (key: string, history?: "session") => {
+      const next = await f.runtime.startAgentRun({
+        session,
+        rootRef: grant.ref,
+        start: f.start("what happened? try again"),
+        agent: { idempotencyKey: key, mode: "build" },
+        ...(history === undefined ? {} : { history }),
+      });
+      const seen: ModelEvent[] = [];
+      next.run.subscribe((event) => seen.push(event));
+      return { end: await waitFor(() => seen.find(isTerminal), "the next run to end"), seen };
+    };
+    // 同一条会话在对账之前照常起跑（传不传 history 都一样）：模型再要那条命令，停在门口，真实命令一次都没再跑。
     for (const history of [undefined, "session" as const]) {
-      const refused = await f.runtime
-        .startAgentRun({
-          session,
-          rootRef: grant.ref,
-          start: f.start("try again"),
-          agent: { idempotencyKey: `again-${String(history)}`, mode: "build" },
-          ...(history === undefined ? {} : { history }),
-        })
-        .then(
-          () => undefined,
-          (error: unknown) => error as PrologueError,
-        );
-      expect(refused?.code).toBe("EFFECT_RECONCILE_REQUIRED");
+      const { end, seen } = await again(`again-${String(history)}`, history);
+      expect(end.type).toBe("completed");
+      expect(seen.find((e) => e.type === "tool-result")).toMatchObject({ outcome: "failed", errorCode: "EFFECT_PAUSED_FOR_RECONCILE" });
+      expect(count(f.home)).toBe("x");
     }
-    expect(count(f.home)).toBe("x");
-    expect(f.requests).toHaveLength(1);
+    expect(lost).toBe(1);
+
+    // 人确认那一次已经发生，收口；之后同一条会话照常写。
+    const [unknown] = f.runtime.effects.openEffects();
+    await f.runtime.effects.reconcile(unknown!.ref, { kind: "person-confirmed-happened" });
+    const { end, seen } = await again("after-reconcile");
+    expect(end.type).toBe("completed");
+    expect(seen.find((e) => e.type === "tool-result")).toMatchObject({ outcome: "returned" });
+    expect(count(f.home)).toBe("xx");
   }, 40_000);
 });
