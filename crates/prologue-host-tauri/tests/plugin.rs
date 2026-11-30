@@ -222,21 +222,13 @@ fn egress_is_denied_until_it_is_allowed() {
     )
     .expect("handshake");
 
-    let credential = invoke(
-        &window,
-        "credential_write",
-        json!({ "label": "probe", "secret": b"sk-probe".to_vec() }),
-    );
-    // 钥匙串可能不可用；那种情况下这条不成立，跳过后半段。
-    let Ok(credential) = credential else {
-        return;
-    };
-    // 回执里没有明文。
-    assert!(
-        !serde_json::to_string(&credential)
-            .unwrap()
-            .contains("sk-probe")
-    );
+    /*
+     * 两道闸都在准备阶段、碰钥匙串之前就拦，所以引用不必真有一把钥匙。
+     * 命令层这里不写真钥匙串：它走产品服务名，写了就会在这台机器上留条目。
+     * 凭据往返的真钥匙串证据在 `tests/credential.rs`（测试服务名、用完即删）。
+     */
+    let credential =
+        json!({ "ref": { "kind": "credential", "id": "cred-never-written", "revision": 1 } });
 
     // 还没放行：出网准备必须被拒。
     let denied = invoke(

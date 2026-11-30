@@ -8,7 +8,10 @@ mod sandbox;
 /// 只给同 crate 的集成测试用的窄入口。**不是公开 API**——
 /// JS 侧永远经 Tauri 命令，不碰这些类型。
 pub mod testing {
-    pub use crate::credential::{credential_delete, credential_replace, credential_write};
+    /// 凭据往返落在测试专用的钥匙串服务名下，不碰产品条目。
+    pub use crate::credential::test_keychain::{
+        credential_delete, credential_replace, credential_write,
+    };
     pub use crate::dispatch::{DispatchPermit, DispatchProof, close, inspect, open, settle};
     pub use crate::lease::{Lease, LeaseRecord, LeaseStore};
     pub use crate::mutation::{
@@ -66,8 +69,6 @@ use tokio::sync::watch;
 use uuid::Uuid;
 pub use workspace::WorkspaceGrant;
 use zeroize::Zeroize;
-
-const KEYRING_SERVICE: &str = "prologue.credential";
 
 struct HostState {
     /// 这次构建真的授予了哪几档。**握手照它报。**
@@ -947,7 +948,7 @@ fn credential_inspect(
             "credentialRef is invalid.",
         ));
     }
-    let state = match keyring::Entry::new(KEYRING_SERVICE, &credential_ref.id) {
+    let state = match keyring::Entry::new(credential::SERVICE, &credential_ref.id) {
         // 钥匙串本身开不出来：是 unavailable，不是 missing。
         // 两者对 App 的意思不同——一个该让用户重填，一个不该。
         Err(_) => "unavailable",

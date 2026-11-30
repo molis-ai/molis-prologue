@@ -12,9 +12,83 @@ use uuid::Uuid;
 
 use zeroize::Zeroize;
 
-use crate::{CredentialDestruction, CredentialSnapshot, ExactRef, HostError, KEYRING_SERVICE};
+use crate::{CredentialDestruction, CredentialSnapshot, ExactRef, HostError};
 
-pub fn credential_write(
+/// 产品凭据所在的钥匙串服务名。本 crate 的单元测试编出来的是测试名，
+/// 所以单元测试写的真钥匙串条目不会和产品条目混在一起。
+#[cfg(not(test))]
+pub(crate) const SERVICE: &str = "prologue.credential";
+#[cfg(test)]
+pub(crate) const SERVICE: &str = TEST_SERVICE;
+
+/// 测试写真钥匙串时的服务名，一眼看得出是测试。**不是配置项**：产品
+/// 服务名没有入口可改，测试名只在单元测试和 [`test_keychain`] 里用。
+const TEST_SERVICE: &str = "prologue.test.credential";
+
+pub(crate) fn credential_write(
+    label: String,
+    secret: Vec<u8>,
+    lock: &Mutex<()>,
+) -> Result<CredentialSnapshot, HostError> {
+    write_in(SERVICE, label, secret, lock)
+}
+
+pub(crate) fn credential_replace(
+    credential_ref: ExactRef,
+    secret: Vec<u8>,
+    expected_version: Option<u64>,
+    lock: &Mutex<()>,
+) -> Result<CredentialSnapshot, HostError> {
+    replace_in(SERVICE, credential_ref, secret, expected_version, lock)
+}
+
+pub(crate) fn credential_delete(
+    credential_ref: ExactRef,
+    lock: &Mutex<()>,
+) -> Result<CredentialDestruction, HostError> {
+    delete_in(SERVICE, credential_ref, lock)
+}
+
+/// 集成测试经 `testing` 用的入口：同一套实现，只落在测试服务名下。
+/// 产品服务名不从这里经过。
+pub mod test_keychain {
+    use std::sync::Mutex;
+
+    use crate::{CredentialDestruction, CredentialSnapshot, ExactRef, HostError};
+
+    pub fn credential_write(
+        label: String,
+        secret: Vec<u8>,
+        lock: &Mutex<()>,
+    ) -> Result<CredentialSnapshot, HostError> {
+        super::write_in(super::TEST_SERVICE, label, secret, lock)
+    }
+
+    pub fn credential_replace(
+        credential_ref: ExactRef,
+        secret: Vec<u8>,
+        expected_version: Option<u64>,
+        lock: &Mutex<()>,
+    ) -> Result<CredentialSnapshot, HostError> {
+        super::replace_in(
+            super::TEST_SERVICE,
+            credential_ref,
+            secret,
+            expected_version,
+            lock,
+        )
+    }
+
+    pub fn credential_delete(
+        credential_ref: ExactRef,
+        lock: &Mutex<()>,
+    ) -> Result<CredentialDestruction, HostError> {
+        super::delete_in(super::TEST_SERVICE, credential_ref, lock)
+    }
+}
+
+fn write_in(
+    service: &str,
     label: String,
     secret: Vec<u8>,
     lock: &Mutex<()>,
@@ -36,7 +110,7 @@ pub fn credential_write(
         let key = std::str::from_utf8(&secret)
             .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Secret must be UTF-8."))?;
         let id = format!("cred-{}", Uuid::new_v4());
-        let entry = keyring::Entry::new(KEYRING_SERVICE, &id)
+        let entry = keyring::Entry::new(service, &id)
             .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Keyring is unavailable."))?;
 
         /*
@@ -76,9 +150,8 @@ pub fn credential_write(
 /// 交回写入时的标签（和 Node Host 一致），而钥匙串之外没有别处记它。
 /// 标签按 JSON 字符串写，换行被转义，所以首行只会是头。
 ///
-/// 读的时候分三种：没有换行的是裸密钥（第一版、无标签）；只有版本的旧头
-/// （`<版本>\n<明文>`）读成无标签；头以 `<数字> ` 开头的就是本格式，版本或
-/// 标签读不出来时**读失败**，不把整段原文当密钥交出去。
+/// 只认这一种格式。别的样子（没有头、只有版本、头读不出）一律读失败，
+/// 不把整段原文当密钥交出去；上游没有更早格式的数据要读回。
 fn encode_secret(version: u64, label: &str, key: &str) -> Result<String, HostError> {
     let label = serde_json::to_string(label)
         .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Label is not storable."))?;
@@ -99,45 +172,27 @@ struct Stored<'a> {
     secret: &'a str,
 }
 
-/// 读不出的本格式头回 `None`，调用方按读失败处理。
+/// 不是 `<版本> <标签 JSON>\n<明文>` 就回 `None`，调用方按读失败处理。
 fn decode_secret(stored: &str) -> Option<Stored<'_>> {
-    let bare = Stored {
-        version: 1,
-        label: String::new(),
-        secret: stored,
-    };
-    let Some((head, secret)) = stored.split_once('\n') else {
-        return Some(bare);
-    };
-    match head.split_once(' ') {
-        Some((version, label))
-            if !version.is_empty() && version.bytes().all(|byte| byte.is_ascii_digit()) =>
-        {
-            Some(Stored {
-                version: version.parse().ok()?,
-                label: serde_json::from_str(label).ok()?,
-                secret,
-            })
-        }
-        Some(_) => Some(bare),
-        None => match head.parse::<u64>() {
-            Ok(version) => Some(Stored {
-                version,
-                label: String::new(),
-                secret,
-            }),
-            Err(_) => Some(bare),
-        },
+    let (head, secret) = stored.split_once('\n')?;
+    let (version, label) = head.split_once(' ')?;
+    // `parse::<u64>` 收 `+3`；格式只写纯数字，别的样子不认。
+    if version.is_empty() || !version.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
     }
+    Some(Stored {
+        version: version.parse().ok()?,
+        label: serde_json::from_str(label).ok()?,
+        secret,
+    })
 }
 
 /// 网络注入走这里：钥匙串里是 `<版本> <标签>\n<明文>`，解码后才是头要用的密钥。
 ///
 /// crate 内部窄口，不进公开命令或 testing 导出。存储原文用后清掉；
-/// 解码结果交给调用方，调用方用完同样清。既有无版本条目仍按
-/// `decode_secret` 原语义，不改密钥内容；头坏了的条目读失败。
+/// 解码结果交给调用方，调用方用完同样清。不是这一格式的条目读失败。
 pub(crate) fn read_secret(id: &str) -> Result<String, HostError> {
-    let entry = keyring::Entry::new(KEYRING_SERVICE, id)
+    let entry = keyring::Entry::new(SERVICE, id)
         .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Keyring is unavailable."))?;
     let mut stored = entry
         .get_password()
@@ -147,9 +202,9 @@ pub(crate) fn read_secret(id: &str) -> Result<String, HostError> {
     secret.ok_or_else(|| HostError::new("MODEL_NETWORK_FAILED", "Credential is unreadable."))
 }
 
-/// 读出这一把现在的版本；读不到（不存在或头坏了）就是 0。
-pub fn current_version(id: &str) -> u64 {
-    match keyring::Entry::new(KEYRING_SERVICE, id) {
+/// 读出这一把现在的版本；读不到（不存在或格式不对）就是 0。
+pub(crate) fn current_version(id: &str) -> u64 {
+    match keyring::Entry::new(SERVICE, id) {
         Ok(entry) => match entry.get_password() {
             Ok(mut stored) => {
                 let version = decode_secret(&stored).map_or(0, |read| read.version);
@@ -162,7 +217,8 @@ pub fn current_version(id: &str) -> u64 {
     }
 }
 
-pub fn credential_replace(
+fn replace_in(
+    service: &str,
     credential_ref: ExactRef,
     secret: Vec<u8>,
     expected_version: Option<u64>,
@@ -182,7 +238,7 @@ pub fn credential_replace(
 
     let mut secret = secret;
     let result = (|| {
-        let entry = keyring::Entry::new(KEYRING_SERVICE, &credential_ref.id)
+        let entry = keyring::Entry::new(service, &credential_ref.id)
             .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Keyring is unavailable."))?;
         let mut stored = entry
             .get_password()
@@ -237,7 +293,8 @@ pub fn credential_replace(
     result
 }
 
-pub fn credential_delete(
+fn delete_in(
+    service: &str,
     credential_ref: ExactRef,
     lock: &Mutex<()>,
 ) -> Result<CredentialDestruction, HostError> {
@@ -250,7 +307,7 @@ pub fn credential_delete(
     let _serial = lock
         .lock()
         .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Host state is poisoned."))?;
-    let entry = keyring::Entry::new(KEYRING_SERVICE, &credential_ref.id)
+    let entry = keyring::Entry::new(service, &credential_ref.id)
         .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Keyring is unavailable."))?;
     match entry.delete_credential() {
         // 本来就没有也算毁了——目标状态是「材料不在」，那已经成立。
@@ -288,18 +345,20 @@ mod tests {
         );
     }
 
+    /// 只认当前格式：裸密钥、只有版本的头、认不出的头都读失败，不当密钥交出去。
     #[test]
-    fn a_version_only_header_reads_as_unlabelled_and_an_unknown_one_as_the_first_version() {
-        assert_eq!(read("3\nsk-old"), (3, String::new(), "sk-old"));
-        assert_eq!(read("sk-bare"), (1, String::new(), "sk-bare"));
-        assert_eq!(read("x y\nsk-odd"), (1, String::new(), "x y\nsk-odd"));
-    }
-
-    /// 本格式的头坏了就读失败，不把整段原文（含头）当密钥交出去。
-    #[test]
-    fn a_broken_labelled_header_fails_instead_of_leaking_the_whole_blob() {
-        assert!(decode_secret("2 not-json\nsk-broken").is_none());
-        assert!(decode_secret("2 \"unterminated\nsk-broken").is_none());
-        assert!(decode_secret("99999999999999999999 \"k\"\nsk-broken").is_none());
+    fn anything_but_the_current_format_fails_instead_of_leaking_the_blob() {
+        for stored in [
+            "sk-bare",
+            "3\nsk-version-only",
+            "x y\nsk-odd",
+            "+3 \"k\"\nsk-signed",
+            " \"k\"\nsk-no-version",
+            "2 not-json\nsk-broken",
+            "2 \"unterminated\nsk-broken",
+            "99999999999999999999 \"k\"\nsk-broken",
+        ] {
+            assert!(decode_secret(stored).is_none(), "读成了密钥：{stored:?}");
+        }
     }
 }
