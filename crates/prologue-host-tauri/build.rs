@@ -75,7 +75,7 @@ fn main() {
     // 本 crate 自己的测试用 `init!()` 时读的那份：这里没有 `capabilities/`，所以只有默认档。
     let out = std::env::var_os("OUT_DIR").expect("OUT_DIR is set for build scripts");
     prologue_host_contract::grants::write_grants(
-        std::path::Path::new("./capabilities"),
+        std::path::Path::new("."),
         std::path::Path::new(&out),
     )
     .expect("write the default-tier grants for this crate's own tests");

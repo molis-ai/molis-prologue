@@ -35,11 +35,12 @@ export interface HostHandshakeRequest {
 /**
  * 本协议版本。Host 报的 major 对不上就失败，不降级成「先用着」。**和 Rust `prologue-host-contract` 同一对数。**
  *
- * minor 1：握手带 `detached` 与 `enterpriseNetwork`；`hook` 通道；准备请求是一份结构；正文与字节走 base64；
- * 错误信封带有界的 `status` / `providerReason` / `retryable`。两端一起发布，不读旧形状。
+ * 握手只看 major，所以**线形状变了就升 major**：minor 只给「多报几样、老的一侧照样读得懂」的变化。
+ * major 2：握手带 `detached` 与 `enterpriseNetwork`；`hook` 通道；准备请求是一份结构；正文与字节走 base64；
+ * 错误信封带有界的 `status` / `providerReason` / `retryable`。老的原生壳（1.x）在握手时就被拒，不会等到第一次出网才炸。
  */
-export const HOST_PROTOCOL_MAJOR = 1;
-export const HOST_PROTOCOL_MINOR = 1;
+export const HOST_PROTOCOL_MAJOR = 2;
+export const HOST_PROTOCOL_MINOR = 0;
 
 /**
  * Host 能力闭集。每一项对应一份需求分册，新增能力要先有分册。

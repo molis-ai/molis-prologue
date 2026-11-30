@@ -189,6 +189,13 @@ describe("Tauri 网络流：单通道双门完成", () => {
     }));
     expect(error).toMatchObject({ code: "MODEL_HTTP_ERROR", status: 400, providerReason: "context-overflow", retryable: true });
     expect(leakText(error)).not.toContain("maximum context length");
+    // 只有出网错误才读这几样：别的码（工具、存储……）保持它们自己的形状。
+    invoke.mockRejectedValueOnce({ code: "STORAGE_CONFLICT", message: "busy", status: 409, retryable: true, providerReason: "auth-invalid" });
+    const other = await failure(() => host.inspectModelNetwork({ id: "call-1" }));
+    expect(other.code).toBe("STORAGE_CONFLICT");
+    expect(other.status).toBeUndefined();
+    expect(other.retryable).toBeUndefined();
+    expect(other.providerReason).toBeUndefined();
     invoke.mockRejectedValueOnce({ code: "MODEL_HTTP_ERROR", message: "x", status: 200, providerReason: "made-up" });
     const odd = await failure(() => host.inspectModelNetwork({ id: "call-1" }));
     expect(odd.status).toBeUndefined();

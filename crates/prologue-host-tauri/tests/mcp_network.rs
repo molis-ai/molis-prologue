@@ -784,7 +784,7 @@ fn hook_channel_passes_the_same_address_gate() {
         hook("https://hooks.example.com/").unwrap_err()["code"],
         "NETWORK_CHANNEL_DENIED"
     );
-    // 放行了钩子，地址闸照旧：回环、私网、云元数据都过不去。
+    // 放行了钩子，地址闸照旧：没放行回环就到不了回环；私网、云元数据一律到不了。
     allow(&window, json!({ "hook": true }));
     for endpoint in [
         "http://127.0.0.1:9/",
@@ -933,6 +933,10 @@ fn a_drop_before_the_first_answer_byte_is_unanswered_and_retryable() {
             stream
                 .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nhalf")
                 .ok();
+        } else if request.path == "/rejected" {
+            stream
+                .write_all(b"HTTP/1.1 400 ERR\r\nContent-Length: 100\r\n\r\n")
+                .ok();
         } else {
             stream
                 .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n")
@@ -970,6 +974,19 @@ fn a_drop_before_the_first_answer_byte_is_unanswered_and_retryable() {
     let error = execute_network(&window, partial_id, false).unwrap_err();
     assert!(error.get("retryable").is_none());
     let inspected = inspect(&window, partial_id);
+    assert_eq!(inspected["retryable"], false);
+    assert!(inspected.get("unanswered").is_none());
+    // 对方答的是拒绝（非 2xx）、拒绝的正文断了：不是「回答还没开始」，不许重发。
+    let rejected = prepare_keyless_model(
+        &window,
+        &format!("http://127.0.0.1:{port}/rejected"),
+        json!({}),
+    )
+    .unwrap();
+    let rejected_id = rejected["id"].as_str().unwrap();
+    let error = execute_network(&window, rejected_id, true).unwrap_err();
+    assert!(error.get("retryable").is_none());
+    let inspected = inspect(&window, rejected_id);
     assert_eq!(inspected["retryable"], false);
     assert!(inspected.get("unanswered").is_none());
     stop.store(true, Ordering::SeqCst);
@@ -1131,4 +1148,63 @@ fn image_download_redirects_are_rechecked_every_hop() {
         "MODEL_REQUEST_INVALID"
     );
     stop.store(true, Ordering::SeqCst);
+}
+
+#[test]
+fn image_download_may_not_hop_onto_another_loopback_port() {
+    // 另一个回环服务：同一台机器、别的端口。改图下载一个字节都不该送到它那儿。
+    let (other, other_seen, stop_other) = start_loopback(|_, stream| {
+        write_http(stream, 200, &[("Content-Type", "image/png")], b"\x89PNG");
+    });
+    let (port, _seen, stop) = start_loopback(move |request, stream| match request.path.as_str() {
+        "/v1" => write_http(stream, 200, &[("Content-Type", "application/json")], b"{}"),
+        "/by-address" => write_http(
+            stream,
+            302,
+            &[("Location", &format!("http://127.0.0.1:{other}/a.png"))],
+            b"",
+        ),
+        _ => write_http(
+            stream,
+            302,
+            &[("Location", &format!("http://localhost:{other}/a.png"))],
+            b"",
+        ),
+    });
+    let (app, _events) = harness();
+    let window = window(&app);
+    ready(&window);
+    allow(&window, json!({ "model": true, "loopback": true }));
+    let model =
+        prepare_keyless_model(&window, &format!("http://127.0.0.1:{port}/v1"), json!({})).unwrap();
+    let model_id = model["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        execute_network(&window, &model_id, false).unwrap(),
+        "completed"
+    );
+    for path in ["/by-address", "/by-name"] {
+        let download = invoke(
+            &window,
+            "model_network_prepare",
+            json!({ "request": {
+                "channel": "model",
+                "method": "GET",
+                "endpoint": format!("http://127.0.0.1:{port}{path}"),
+                "body": "",
+                "timeoutMs": 3000,
+                "authScheme": "none",
+                "maxResponseBytes": 1024,
+                "imageDownloadOf": { "id": model_id }
+            } }),
+        )
+        .expect("prepare download");
+        assert_eq!(
+            execute_network(&window, download["id"].as_str().unwrap(), false).unwrap_err()["code"],
+            "NETWORK_TARGET_DENIED",
+            "{path}"
+        );
+    }
+    assert!(other_seen.lock().unwrap().is_empty());
+    stop.store(true, Ordering::SeqCst);
+    stop_other.store(true, Ordering::SeqCst);
 }

@@ -282,7 +282,7 @@ describe("Node Host：钩子通道过同一道地址闸（XC-P27）", () => {
     expect((await failure(() => host.prepareModelNetwork(hook("https://hooks.example.com/")))).code).toBe("NETWORK_CHANNEL_DENIED");
   });
 
-  it("放行了钩子：回环、私网、云元数据照旧拒，包括公网名字解析进去的那一类", async () => {
+  it("放行了钩子：没放行回环就到不了回环，私网、云元数据一律拒，包括公网名字解析进去的那一类", async () => {
     let resolved = ["93.184.216.34"];
     const host = createNodeHost({ storageRoot: mkdtempSync(join(tmpdir(), "hook-host-")), resolveHost: async () => resolved });
     await host.allowNetwork({ hook: true });

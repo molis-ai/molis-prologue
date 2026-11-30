@@ -65,9 +65,10 @@ it("URL results are downloaded by Host without model credentials; local unauthen
 });
 
 it("image URL redirects are re-checked every hop; metadata and another loopback origin never receive downloads", async () => {
-  let origin = "", target = "/to-metadata";
+  let origin = "", target = "/hop";
   const f = await fixture((request, response) => {
-    if (request.url === "/to-metadata") { response.writeHead(302, { location: "https://169.254.169.254/latest/meta-data" }); response.end(); }
+    if (request.url === "/hop") { response.writeHead(302, { location: origin + "/to-metadata" }); response.end(); }
+    else if (request.url === "/to-metadata") { response.writeHead(302, { location: "https://169.254.169.254/latest/meta-data" }); response.end(); }
     else if (request.url === "/to-other-loopback") { response.writeHead(302, { location: "http://127.0.0.1:1/file" }); response.end(); }
     else if (request.url === "/to-file") { response.writeHead(302, { location: origin + "/file" }); response.end(); }
     else if (request.url === "/file") { response.writeHead(200, { "content-type": "image/png" }); response.end(png); }
@@ -75,9 +76,10 @@ it("image URL redirects are re-checked every hop; metadata and another loopback 
   }); origin = f.origin;
   try {
     const request = { protocol: "openai-images", endpoint: f.origin + "/generate", model: "image", prompt: "draw", credentialRef: f.credentialRef };
-    // 一个 302 把下载引到云元数据地址：在那一跳拒，一个字节都不发过去。
+    // 第一跳（同一来源）照常跟过去；第二跳把下载引到云元数据地址：在那一跳拒，一个字节都不发过去。
+    // 「`/to-metadata` 被请求过」区分新旧行为：原来遇到第一个 3xx 就拒，根本走不到它。
     await expect(f.runtime.images.generate(request)).rejects.toMatchObject({ code: "NETWORK_TARGET_DENIED" });
-    expect(f.seen.map(row => row.url)).toEqual(["/generate", "/to-metadata"]);
+    expect(f.seen.map(row => row.url)).toEqual(["/generate", "/hop", "/to-metadata"]);
     target = "/to-other-loopback";
     await expect(f.runtime.images.generate(request)).rejects.toMatchObject({ code: "NETWORK_TARGET_DENIED" });
     target = "other";

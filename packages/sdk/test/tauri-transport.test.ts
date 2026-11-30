@@ -80,7 +80,7 @@ describe("Tauri adapter：线上的形状照原生那侧报的读", () => {
     clockBaseline: { wallTimeMs: 1, monotonicMs: 1 },
     manifest: {
       schemaVersion: 1,
-      protocol: { major: 1, minor: 1 },
+      protocol: { major: 2, minor: 0 },
       hostInstanceId: "h",
       platform: "macos",
       capabilities: Object.fromEntries(

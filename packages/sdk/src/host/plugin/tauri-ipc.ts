@@ -3,7 +3,7 @@
  *
  * Tauri Host 的各块（存储、模型请求、其余命令）都从这里过线，不各自去找全局对象。
  */
-import { createPrologueError, errorFromUnknown } from "../../kernel/core/index.js";
+import { createPrologueError, errorFromUnknown, isProviderReason, type PrologueError } from "../../kernel/core/index.js";
 
 export const PLUGIN = "plugin:prologue-host-tauri";
 
@@ -32,6 +32,26 @@ export async function call(name: string, args: Record<string, unknown>): Promise
     const api = await ipc();
     return await api.invoke(`${PLUGIN}|${name}`, args);
   } catch (error) {
-    throw errorFromUnknown(error);
+    throw hostError(error);
   }
+}
+
+/** 原生那侧只在出网错误上带细节（`HostErrorDetail`）。别的码一概不读这几个键。 */
+const NETWORK_ERROR_CODES: ReadonlySet<string> = new Set(["MODEL_HTTP_ERROR", "MODEL_NETWORK_FAILED"]);
+
+/**
+ * 原生 Host 的错误信封 → `PrologueError`。码和消息照 `errorFromUnknown` 归一；出网错误上另按白名单读三样有界的
+ * 细节：`status`（400–599）、闭集 `providerReason`、只认 `true` 的 `retryable`——对方原文从来不在信封上，
+ * 别的键一概不看。**只在这条线上读**：工具、插件抛的带码对象保持它们自己的形状。
+ */
+export function hostError(raw: unknown): PrologueError {
+  const base = errorFromUnknown(raw);
+  if (base === raw || typeof raw !== "object" || raw === null || !NETWORK_ERROR_CODES.has(base.code)) return base;
+  const held = raw as { status?: unknown; providerReason?: unknown; retryable?: unknown };
+  const detail = {
+    ...(typeof held.status === "number" ? { status: held.status } : {}),
+    ...(isProviderReason(held.providerReason) ? { providerReason: held.providerReason } : {}),
+    ...(held.retryable === true ? { retryable: true } : {}),
+  };
+  return Object.keys(detail).length === 0 ? base : createPrologueError(base.code, base.safeMessage, detail);
 }

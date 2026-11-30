@@ -9,3 +9,5 @@ license.workspace = true
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+# 构建期读 App 的 Tauri.toml / capability TOML，和插件自己的 permissions/default.toml。
+toml = "0.9"

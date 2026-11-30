@@ -111,10 +111,10 @@ For optional network response metadata, supplying `onResponse` opts into status 
 - **局域网主机要 App 点名**（`D-19`）：`createNodeHost({ network: { allowedPrivateHosts } })` 里点了名的主机（主机名或 IP 字面量，精确匹配）可以解析到 RFC 1918 / CGNAT / IPv6 唯一本地段、可以走明文 HTTP，模型通道连它可以不带钥匙（自建 Ollama / vLLM）。默认空，私网一律拒。点了名也到不了云元数据 `169.254.169.254` 和其它链路本地、未指定、组播地址；回环仍归 `allowNetwork({ loopback })`；重定向逐跳照核，跳到没点名的主机私网照旧拒。Tauri 侧还没有这一项（那边不带钥匙的模型调用只许打回环）。
 - **方法**：`web` / `mcp` 通道可以 `GET`（Node 与 Tauri 同义）；模型通道的 `GET` 只留给改图下载。对方明说可以再发的状态码是 408 / 429 / 500 / 502 / 503 / 504 / 529（两台 Host 同一张表，`Retry-After` 读秒数或 HTTP 日期）。点了名的主机只有解析出的**每个地址都在局域网段**时才走明文。
 - **计时。** `connectTimeoutMs` 管发出到拿到最终响应头（含重定向各跳），**拿到头就撤**；之后只有 `idleTimeoutMs`（块与块之间的静默）。没有整条流的总时长表；`timeoutMs` 是两者的缺省值。连接表到点报 `MODEL_NETWORK_FAILED`，按已派出、不可重发算。
-- **首包前断流。** 模型通道收到响应头、一个字节都没到就被重置或提前收尾（且不是取消或空闲表掐的）：**默认** `retryable: true` 并标 `unanswered: true`，错误是带 `retryable: true` 的 `MODEL_NETWORK_FAILED`。响应头前断线仍要 `createNodeHost({ retryUnansweredModelCalls: true })` 才同样处理。两种都归重试策略里「没回答」那一档的小上限（`defaults.retry.maxUnansweredAttempts`，默认一共 2 次）；用完就停，失败照样带 `retryable` 让 App 给手动重试。对方可能已收下计费，每次补发都有双重计费风险。收到过字节的一律 `retryable: false`，不拼两段回答。
+- **首包前断流。** 模型通道收到 2xx 响应头、一个字节都没到就被重置或提前收尾（拒绝的正文断了不算）（且不是取消或空闲表掐的）：**默认** `retryable: true` 并标 `unanswered: true`，错误是带 `retryable: true` 的 `MODEL_NETWORK_FAILED`。响应头前断线仍要 `createNodeHost({ retryUnansweredModelCalls: true })` 才同样处理。两种都归重试策略里「没回答」那一档的小上限（`defaults.retry.maxUnansweredAttempts`，默认一共 2 次）；用完就停，失败照样带 `retryable` 让 App 给手动重试。对方可能已收下计费，每次补发都有双重计费风险。收到过字节的一律 `retryable: false`，不拼两段回答。
 - **拒绝归类。** 不传 `onResponse` 的非 2xx 一律 `cancel()` 正文；400 / 413 / 422 先读至多 4 KiB，在本机归进闭集 `providerReason`（`context-overflow` / `quota-exceeded` / `model-not-found` / `param-unsupported` / `auth-invalid`，归不上就没有），错误只带状态码和这个标签，对方原文不进 `safeMessage`、事件或日志。流里的错误帧由协议解析器用同一个归类（`classifyProviderRejection`）。Agent 循环凭 `providerReason: "context-overflow"` 触发溢出压缩。
 - **Tauri 已对称**：连接表拿到头就撤、空闲表、首包前断流可重试、重试字段、拒绝归类（Rust 本机归类、错误信封只带有界标签）、`maxResponseBytes` / 改图下载、钩子通道。**仍不对称**：Tauri 显式不走代理、只认内置根（握手照实报 `none` / `bundled`），也没有点名局域网主机。
-- **改图下载的重定向**（两台 Host）：不带钥匙和头，可以换来源（图床、CDN），但每一跳过地址闸、DNS 逐址核验，跳到云元数据或原模型来源之外的回环一律拒。
+- **改图下载的重定向**（两台 Host）：不带钥匙和头，可以换来源（图床、CDN），但每一跳和第一跳过同一道地址闸、DNS 逐址核验：https；回环只许准备时核过的那一个原模型来源（**按来源判**，别的端口、解析到回环的别的名字都不行）；云元数据一律拒。App 点名的局域网主机在 Node 上照常（和别处同一条），Tauri 侧还没有点名这一项，一律拒。
 
 
 Tauri 的网络完成必须等待正文通道的终止标记，不能把原生 invoke 返回当作所有回调已送达；现有公开 Port 不变。精确边界与验收见 [流完成合同](../../../../docs/slices/tauri-stream-completion.md)。

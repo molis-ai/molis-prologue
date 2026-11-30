@@ -181,13 +181,18 @@ macro_rules! init {
     };
 }
 
-/// 只按默认那一档装。**改文件和跑命令报 `absent`**——App 授予了那两档就用 [`init!`]。
+/// 只按默认那一档装。**改文件和跑命令报 `absent`**——App 授予了那两档就用 [`init!`]
+/// 或 [`init_granted`]。
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
     init_granted(&[])
 }
 
-/// [`init!`] 展开到这里。参数是构建期生成的那份档名，不是给 App 手写的开关。
-#[doc(hidden)]
+/// 按给出的档名装：[`init!`] 展开到这里，传的是构建期从 capability 推出来的那份。
+///
+/// **App 也可以直接调它**——当它的 capability 不是 `emit_host_grants()` 读得到的那种
+/// （在别处拼出来、按环境挑选、写在扫不到的地方）。名字用
+/// `prologue_host_contract::grants::{WORKSPACE_WRITE, WORKSPACE_COMMAND}`，认不出的名字不算。
+/// 说的必须和 capability 里真的授予的一致：多说只会让 `require` 放行而 ACL 照样拒，少说就提前失败。
 pub fn init_granted<R: Runtime>(tiers: &[&str]) -> TauriPlugin<R> {
     let grants = GrantedTiers::from_names(tiers);
     Builder::new("prologue-host-tauri")
@@ -1258,10 +1263,10 @@ async fn model_network_execute(
     let executed = async {
         let mut headers = HeaderMap::new();
         if auth_scheme == ModelAuthScheme::None {
-            apply_auth_header(&mut headers, auth_scheme.as_str(), "")?;
+            apply_auth_header(&mut headers, auth_scheme, "")?;
         } else {
             let mut secret = credential::read_secret(&credential_id)?;
-            apply_auth_header(&mut headers, auth_scheme.as_str(), &secret)?;
+            apply_auth_header(&mut headers, auth_scheme, &secret)?;
             secret.zeroize();
         }
         apply_extra_headers(&mut headers, &extra_headers)?;
@@ -1301,14 +1306,17 @@ async fn model_network_execute(
                 ),
             ));
         }
-        // 改图下载按准备那一刻核过的回环口径走：只许回到原模型来源那个回环。
-        let allowance = if image_download {
-            NetworkAllowance {
-                loopback: loopback_allowed,
-                ..current
+        // 每一跳的地址闸口径。改图下载只许回到准备时核过的那一个回环来源（原模型来源），
+        // **按来源判，不按名字**：同一台机器上别的端口、解析到 127.0.0.1 的别的名字都不是它。
+        let allowance_for = |origin: &str| {
+            if image_download {
+                NetworkAllowance {
+                    loopback: loopback_allowed && origin == credential_origin,
+                    ..current
+                }
+            } else {
+                current
             }
-        } else {
-            current
         };
 
         /*
@@ -1331,13 +1339,15 @@ async fn model_network_execute(
                 .filter(|remaining| !remaining.is_zero())
                 .ok_or_else(connect_timeout),
         };
-        let mut target: CheckedTarget = check_target(&endpoint, &allowance)?;
+        let mut target: CheckedTarget =
+            check_target(&endpoint, &allowance_for(&credential_origin))?;
         let mut hop = 0usize;
         let response = loop {
             if *cancel_rx.borrow() {
                 set_status(&state, &handle.id, "cancelled")?;
                 return finish_network(&on_frame, "cancelled");
             }
+            let allowance = allowance_for(&target.origin);
             let addresses = tokio::select! {
                 _ = wait_cancel(&mut cancel_rx) => {
                     set_status(&state, &handle.id, "cancelled")?;
@@ -1396,19 +1406,18 @@ async fn model_network_execute(
                 })?
                 .to_string();
             // 带钥匙的那一次换来源就在这里失败，认证头不会送到新来源去。改图下载一个头都不带，
-            // 可以换到图床，但每一跳照样过地址闸，也不许落到原模型来源之外的回环。
+            // 可以换到图床，但每一跳照样过地址闸（https；回环只许原模型来源那一个）。
+            let next_origin = target
+                .url
+                .join(&location)
+                .map(|next| next.origin().ascii_serialization())
+                .unwrap_or_default();
             target = check_redirect(
                 &location,
                 &target,
                 (!image_download).then_some(credential_origin.as_str()),
-                &allowance,
+                &allowance_for(&next_origin),
             )?;
-            if image_download && is_loopback_url(&target.url) && target.origin != credential_origin {
-                return Err(HostError::new(
-                    "NETWORK_TARGET_DENIED",
-                    "An image download may not redirect onto another loopback service.",
-                ));
-            }
             hop += 1;
         };
         // 最终响应头到手：连接表到此为止，后面归空闲表。
@@ -1478,7 +1487,8 @@ async fn model_network_execute(
                 Ok(bytes) => bytes,
                 // 收了头、一个字节都没到就断：可重发，次数归「没回答」那一档的小上限。
                 // **收到过字节的绝不重发**——新的回答会接在残段后面，拼成一个看着完整、其实是两段的回答。
-                Err(_) if received == 0 && channel == NetworkChannel::Model => {
+                // 只有对方答的是 2xx 才算「回答还没开始」；拒绝的正文断了不是没回答。
+                Err(_) if received == 0 && channel == NetworkChannel::Model && status.is_success() => {
                     set_retry(&state, &handle.id, RetryVerdict::unanswered())?;
                     return Err(HostError::new(
                         "MODEL_NETWORK_FAILED",
@@ -1621,16 +1631,19 @@ fn model_network_inspect(
     Ok(calls.inspect(&handle.id))
 }
 
-fn apply_auth_header(headers: &mut HeaderMap, scheme: &str, secret: &str) -> Result<(), HostError> {
-    if scheme == "none" {
-        return Ok(());
-    }
-    if scheme == "x-api-key" || scheme == "x-goog-api-key" {
-        let name = if scheme == "x-api-key" {
-            HeaderName::from_static("x-api-key")
-        } else {
-            HeaderName::from_static("x-goog-api-key")
-        };
+fn apply_auth_header(
+    headers: &mut HeaderMap,
+    scheme: ModelAuthScheme,
+    secret: &str,
+) -> Result<(), HostError> {
+    let name = match scheme {
+        // `none`：**一个认证头都不加。**
+        ModelAuthScheme::None => return Ok(()),
+        ModelAuthScheme::XApiKey => Some(HeaderName::from_static("x-api-key")),
+        ModelAuthScheme::XGoogApiKey => Some(HeaderName::from_static("x-goog-api-key")),
+        ModelAuthScheme::Bearer => None,
+    };
+    if let Some(name) = name {
         let mut value = HeaderValue::from_str(secret)
             .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "API key header was invalid."))?;
         value.set_sensitive(true);
@@ -1930,7 +1943,8 @@ fn current_platform() -> &'static str {
 #[cfg(test)]
 mod credential_to_network {
     use super::{
-        AUTHORIZATION, ExactRef, HeaderMap, HeaderName, Mutex, Uuid, apply_auth_header, credential,
+        AUTHORIZATION, ExactRef, HeaderMap, HeaderName, ModelAuthScheme, Mutex, Uuid,
+        apply_auth_header, credential,
     };
     use zeroize::Zeroize;
 
@@ -1969,7 +1983,7 @@ mod credential_to_network {
                 .expect("synthetic credential_delete must succeed");
         }
 
-        fn network_headers(&self, scheme: &str) -> HeaderMap {
+        fn network_headers(&self, scheme: ModelAuthScheme) -> HeaderMap {
             let mut secret =
                 credential::read_secret(&self.credential_ref.id).expect("production read_secret");
             let mut headers = HeaderMap::new();
@@ -2012,10 +2026,10 @@ mod credential_to_network {
         let mut secret = format!("sk-test-{}", Uuid::new_v4());
         let held = SyntheticCredential::write(&secret);
 
-        let api_headers = held.network_headers("x-api-key");
+        let api_headers = held.network_headers(ModelAuthScheme::XApiKey);
         assert_header_matches(&api_headers, HeaderName::from_static("x-api-key"), &secret);
 
-        let bearer_headers = held.network_headers("bearer");
+        let bearer_headers = held.network_headers(ModelAuthScheme::Bearer);
         let mut bearer_expected = format!("Bearer {secret}");
         assert_header_matches(&bearer_headers, AUTHORIZATION, &bearer_expected);
         bearer_expected.zeroize();
@@ -2029,7 +2043,7 @@ mod credential_to_network {
         let held = SyntheticCredential::write(&first);
         held.replace(&second, 1);
 
-        let headers = held.network_headers("x-api-key");
+        let headers = held.network_headers(ModelAuthScheme::XApiKey);
         let mut got = header_text(&headers, HeaderName::from_static("x-api-key"));
         let used_old = got == first;
         let had_newline = got.contains('\n');

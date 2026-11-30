@@ -116,7 +116,13 @@ fn http_date_ms(text: &str) -> Option<f64> {
     let year: i64 = year.parse().ok()?;
     let mut hms = clock.split(':').map(|one| one.parse::<i64>().ok());
     let (hour, minute, second) = (hms.next()??, hms.next()??, hms.next()??);
-    if !(1..=31).contains(&day) || hour > 23 || minute > 59 || second > 60 {
+    // 年份夹在四位数里：下面的天数与毫秒都按 i64 算，这样不会溢出。
+    if !(1..=9999).contains(&year)
+        || !(1..=31).contains(&day)
+        || !(0..=23).contains(&hour)
+        || !(0..=59).contains(&minute)
+        || !(0..=60).contains(&second)
+    {
         return None;
     }
     // 公历日期 → 自 1970-01-01 的天数（Howard Hinnant 的 days_from_civil）。
@@ -636,5 +642,11 @@ mod tests {
             Some(784_111_777_000.0)
         );
         assert_eq!(http_date_ms("Sunday, 06-Nov-94 08:49:37 GMT"), None);
+        // 夸张的年份读不动，不溢出。
+        assert_eq!(
+            http_date_ms("Sun, 06 Nov 9223372036854775807 08:49:37 GMT"),
+            None
+        );
+        assert_eq!(parse_retry_after("Sun, 06 Nov 99999 08:49:37 GMT"), None);
     }
 }

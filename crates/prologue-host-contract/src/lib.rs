@@ -15,11 +15,13 @@ pub use provider_reason::{
     PROVIDER_REJECTION_READ_BYTES, ProviderReason, classify_provider_rejection,
 };
 
-/// 本协议版本。major 对不上就失败，不降级成「先用着」。
-pub const HOST_PROTOCOL_MAJOR: u32 = 1;
-/// 1：握手带上 `detached` 与 `enterpriseNetwork`；`hook` 通道；准备请求是一份结构；
+/// 本协议版本。major 对不上就失败，不降级成「先用着」。握手只看 major，所以**线形状变了就升 major**。
+///
+/// 2：握手带上 `detached` 与 `enterpriseNetwork`；`hook` 通道；准备请求是一份结构；
 /// 正文与字节走 base64；错误带有界的 `status` / `providerReason` / `retryable`。
-pub const HOST_PROTOCOL_MINOR: u32 = 1;
+pub const HOST_PROTOCOL_MAJOR: u32 = 2;
+/// minor 只给「多报几样、老的一侧照样读得懂」的变化。
+pub const HOST_PROTOCOL_MINOR: u32 = 0;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

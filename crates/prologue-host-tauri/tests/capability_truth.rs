@@ -2,49 +2,58 @@
 //!
 //! `permissions/default.toml` 里 `workspace-write` / `workspace-command` 是**要显式再加的
 //! 两档**。授予与否只写在 App 的 capability 文件里，插件运行时问不到（Tauri 的
-//! `RuntimeAuthority` 是 crate 私有的）。所以它在**构建期**从 App 的 `capabilities/` 推出来：
+//! `RuntimeAuthority` 是 crate 私有的）。所以它在**构建期**照 Tauri 的规则从 App 的配置推出来
+//! （`capabilities/`、`tauri.conf.json` 里内联的、`app.security.capabilities` 启用名单）：
 //! App 的 `build.rs` 调 `prologue_host_contract::grants::emit_host_grants()`，`init!()` 读进来。
-//! 这里走同一条链：契约 crate 的那个 helper 读一份真的 capability 目录，结果交给插件。
+//! 这里走同一条链：契约 crate 的那个 helper 读一份真的 App 目录，结果交给插件。
 
 use std::path::{Path, PathBuf};
 
-use prologue_host_contract::grants::{GENERATED_FILE, granted_tiers, write_grants};
+use prologue_host_contract::grants::{GENERATED_FILE, scan_grants, write_grants};
 use serde_json::json;
 use tauri::WebviewWindowBuilder;
 use tauri::test::{mock_builder, mock_context, noop_assets};
 
-/// 一个临时的 App `capabilities/` 目录，里面是一份按 Tauri 写法写的 capability。
+/// 一个临时的 App crate 目录：`capabilities/` 和（可选的）`tauri.conf.json` 按 Tauri 的写法放。
 struct Capabilities(PathBuf);
 
 impl Capabilities {
+    fn empty() -> Self {
+        let dir = std::env::temp_dir().join(format!("prologue-app-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join("capabilities")).expect("app dir");
+        Self(dir)
+    }
+
+    /// `capabilities/desktop/main.json` 里一份 capability。
     fn granting(permissions: &[&str]) -> Self {
-        let dir = std::env::temp_dir()
-            .join(format!("prologue-capabilities-{}", uuid::Uuid::new_v4()))
-            .join("capabilities");
-        std::fs::create_dir_all(dir.join("desktop")).expect("capabilities dir");
-        std::fs::write(
-            dir.join("desktop").join("main.json"),
-            serde_json::to_string_pretty(&json!({
+        let app = Self::empty();
+        app.file(
+            "capabilities/desktop/main.json",
+            &serde_json::to_string_pretty(&json!({
                 "identifier": "main",
                 "windows": ["main"],
                 "permissions": permissions,
             }))
             .unwrap(),
-        )
-        .expect("capability file");
-        Self(dir)
+        );
+        app
+    }
+
+    fn file(&self, relative: &str, text: &str) -> &Self {
+        let path = self.0.join(relative);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).expect("write app file");
+        self
     }
 
     fn tiers(&self) -> Vec<&'static str> {
-        granted_tiers(&self.0).expect("read capabilities")
+        scan_grants(&self.0).expect("read capabilities").tiers
     }
 }
 
 impl Drop for Capabilities {
     fn drop(&mut self) {
-        if let Some(parent) = self.0.parent() {
-            let _ = std::fs::remove_dir_all(parent);
-        }
+        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
@@ -173,7 +182,7 @@ fn build_output_is_the_expression_init_reads() {
         "prologue-host-tauri:workspace-command",
         "prologue-host-tauri:workspace-write",
     ]);
-    let out = capabilities.0.parent().expect("temp root").join("out");
+    let out = capabilities.0.join("out");
     std::fs::create_dir_all(&out).unwrap();
     write_grants(&capabilities.0, &out).expect("write grants");
     let generated = std::fs::read_to_string(out.join(GENERATED_FILE)).unwrap();
@@ -181,14 +190,107 @@ fn build_output_is_the_expression_init_reads() {
         generated.trim(),
         r#"&["workspace-write", "workspace-command"]"#
     );
-    // 没有 capabilities/ 目录的 App：只有默认档。
-    write_grants(Path::new("./no-such-capabilities"), &out).expect("write default");
+    // 没有 capabilities/ 也没有 tauri.conf.json 的 App：只有默认档。
+    write_grants(Path::new("./no-such-app"), &out).expect("write default");
     assert_eq!(
         std::fs::read_to_string(out.join(GENERATED_FILE))
             .unwrap()
             .trim(),
         "&[]"
     );
+}
+
+#[test]
+fn inline_capabilities_in_tauri_conf_count() {
+    let app = Capabilities::empty();
+    app.file(
+        "tauri.conf.json",
+        &json!({ "app": { "security": { "capabilities": [{
+            "identifier": "inline",
+            "windows": ["main"],
+            "permissions": ["prologue-host-tauri:default", "prologue-host-tauri:workspace-command"],
+        }] } } })
+        .to_string(),
+    );
+    assert_eq!(app.tiers(), vec!["workspace-command"]);
+    let receipt = shake(&app_granting(&app));
+    assert_eq!(capability(&receipt, "workspace.command"), "present");
+    assert_eq!(capability(&receipt, "workspace.write"), "absent");
+}
+
+#[test]
+fn only_the_capabilities_tauri_conf_enables_count() {
+    // `app.security.capabilities` 非空时，Tauri 只启用它点了名的那几份。
+    let app = Capabilities::empty();
+    app.file(
+        "capabilities/writer.json",
+        &json!({ "identifier": "writer", "permissions": ["prologue-host-tauri:workspace-write"] })
+            .to_string(),
+    )
+    .file(
+        "capabilities/runner.json",
+        &json!({ "identifier": "runner", "permissions": ["prologue-host-tauri:workspace-command"] })
+            .to_string(),
+    );
+    assert_eq!(app.tiers(), vec!["workspace-write", "workspace-command"]);
+    app.file(
+        "tauri.conf.json",
+        &json!({ "app": { "security": { "capabilities": ["writer"] } } }).to_string(),
+    );
+    assert_eq!(app.tiers(), vec!["workspace-write"]);
+    // 空名单就是全部启用（Tauri 的规则）。
+    app.file(
+        "tauri.conf.json",
+        &json!({ "app": { "security": { "capabilities": [] } } }).to_string(),
+    );
+    assert_eq!(app.tiers(), vec!["workspace-write", "workspace-command"]);
+}
+
+#[test]
+fn files_that_are_not_capabilities_do_not_count() {
+    let app = Capabilities::empty();
+    app.file(
+        "capabilities/README.md",
+        "Add \"prologue-host-tauri:workspace-write\" to grant writes.",
+    )
+    .file(
+        "capabilities/notes.json",
+        &json!({ "note": "prologue-host-tauri:workspace-command" }).to_string(),
+    )
+    .file(
+        "capabilities/main.json",
+        &json!({ "identifier": "main", "description": "prologue-host-tauri:workspace-write", "permissions": ["core:default"] })
+            .to_string(),
+    );
+    assert!(app.tiers().is_empty());
+    // 读不动的配置文件被点名（构建时给一条警告），按没授予算。
+    app.file("capabilities/broken.json", "{ \"permissions\": [");
+    let scan = scan_grants(&app.0).unwrap();
+    assert!(scan.tiers.is_empty());
+    assert_eq!(scan.unreadable.len(), 1);
+}
+
+#[test]
+fn json5_and_toml_capabilities_are_read_and_scoping_still_grants() {
+    let app = Capabilities::empty();
+    app.file(
+        "capabilities/main.json5",
+        r#"{
+  // 只在 Linux 的主窗口上——这一档在这次构建里照样算授予。
+  "identifier": "main",
+  "windows": ["main"],
+  "platforms": ["linux"],
+  "permissions": [
+    "prologue-host-tauri:default",
+    /* 改文件 */ "prologue-host-tauri:workspace-write",
+  ],
+}"#,
+    )
+    .file(
+        "capabilities/runner.toml",
+        "identifier = \"runner\"\nwindows = [\"tools\"]\npermissions = [{ identifier = \"prologue-host-tauri:workspace-command\" }]\n",
+    );
+    assert_eq!(app.tiers(), vec!["workspace-write", "workspace-command"]);
 }
 
 #[test]

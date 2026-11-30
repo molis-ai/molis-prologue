@@ -326,26 +326,22 @@ async function authorizeDispatch(options: NetworkDispatchOptions, channel: strin
 }
 
 /**
- * 改图下载的下一跳：地址闸照过，来源可以换（没有钥匙和头可泄），但不许换到原模型来源之外的回环。
+ * 改图下载的下一跳：来源可以换（没有钥匙和头可泄），但和第一跳过同一道地址闸——https，回环只许
+ * 准备时核过的那一个来源（`allowanceFor`），App 点名的局域网主机照常（和别处同一条）。
  */
 function imageRedirectTarget(
   location: string,
   previous: CheckedTarget,
-  startOrigin: string,
-  allowance: NetworkAllowance,
+  allowanceFor: (origin: string) => NetworkAllowance,
   privateHosts: readonly string[],
 ): CheckedTarget {
-  let resolved: string;
+  let next: URL;
   try {
-    resolved = new URL(location, previous.url).toString();
+    next = new URL(location, previous.url);
   } catch {
     throw createPrologueError("NETWORK_TARGET_DENIED", "The redirect target was not a usable URL.");
   }
-  const next = checkNetworkTarget(resolved, allowance, privateHosts);
-  if (isLoopbackHost(new URL(next.url).hostname) && next.origin !== startOrigin) {
-    throw createPrologueError("NETWORK_TARGET_DENIED", "An image download may not redirect onto another loopback service.");
-  }
-  return next;
+  return checkNetworkTarget(next.toString(), allowanceFor(next.origin), privateHosts);
 }
 
 /** Host-only request headers: the caller's content type and this permit's authentication value. */
@@ -599,10 +595,11 @@ export class NodeNetwork {
 
       connectTimer.arm();
       const signal = AbortSignal.any([record.abort.signal, connectDeadline.signal]);
-      // 改图下载按准备时核过的口径走：只有原模型来源本身是回环时才许落到回环（`NodeNetwork.prepare`）。
-      const hopAllowance: NetworkAllowance = record.imageDownload
-        ? { ...this.allowance, loopback: this.allowance.loopback === true && isLoopbackHost(new URL(record.credentialOrigin).hostname) }
-        : this.allowance;
+      // 每一跳的地址闸口径。改图下载只许回到准备时核过的那一个回环来源（原模型来源，见 `prepare`），
+      // **按来源判，不按名字**：同一台机器上别的端口、解析到 127.0.0.1 的别的名字都不是它。
+      const imageLoopback = record.imageDownload && this.allowance.loopback === true && isLoopbackHost(new URL(record.credentialOrigin).hostname);
+      const allowanceFor = (origin: string): NetworkAllowance =>
+        record.imageDownload ? { ...this.allowance, loopback: imageLoopback && origin === record.credentialOrigin } : this.allowance;
       let target: CheckedTarget = { url: record.endpoint, origin: record.credentialOrigin };
       let response: Response | undefined;
       for (let hop = 0; ; hop += 1) {
@@ -613,7 +610,7 @@ export class NodeNetwork {
         let assertCurrent: () => void;
         let resolvedAddresses: readonly string[] | undefined;
         try {
-          resolvedAddresses = await assertTargetResolves(target.url, hopAllowance, this.deps.resolveHost, this.privateHosts);
+          resolvedAddresses = await assertTargetResolves(target.url, allowanceFor(target.origin), this.deps.resolveHost, this.privateHosts);
           assertCurrent = await authorizeDispatch(this.options, record.channel, input.beforeDispatch, signal);
           assertCurrent();
         } catch (error) {
@@ -683,7 +680,7 @@ export class NodeNetwork {
         // 换来源就在这里失败，认证头不会送到新来源去；下一跳开头的 assertTargetResolves 会复核并钉死解析 IP。
         // 改图下载一个头都不带，可以换到图床，但每一跳照样过地址闸（一个 302 不能把它引到元数据地址）。
         target = record.imageDownload
-          ? imageRedirectTarget(location, target, record.credentialOrigin, hopAllowance, this.privateHosts)
+          ? imageRedirectTarget(location, target, allowanceFor, this.privateHosts)
           : checkRedirectTarget(location, target, record.credentialOrigin, this.allowance, this.privateHosts);
       }
       // 最终响应头到手：连接表到此为止，后面归空闲表。
@@ -743,7 +740,8 @@ export class NodeNetwork {
         }
         // 收了头、一个字节都没到就断（不是空闲表或取消掐的）：默认可重发，次数归「没回答」那一档的小上限。
         // **收到过字节的绝不重发**——新的回答会接在残段后面，拼成一个看着完整、其实是两段的回答。
-        if (receivedBytes === 0 && record.channel === "model" && !record.abort.signal.aborted) {
+        // 只有对方答的是 2xx 才算「回答还没开始」；拒绝的正文断了不是没回答。
+        if (receivedBytes === 0 && record.channel === "model" && response.ok && !record.abort.signal.aborted) {
           throw unansweredDrop(record, "The connection dropped before the answer started; the same request can be sent again.");
         }
         setStatus("failed");
