@@ -14,8 +14,8 @@ import type { SubagentWorkspaceBinding } from "../../orchestration/core/index.js
 import type { Session, Run } from "../../session/core/index.js";
 import type { AuthorizedRoot } from "../../workspace/core/index.js";
 
-/** 模型可点的目录 id：有界、非路径、稳定。 */
-const WORKSPACE_ID = /^[A-Za-z0-9][A-Za-z0-9._~-]{0,63}$/;
+/** 模型可点的目录 id：有界、非路径、稳定。字母和数字可以是任何文字的（中文目录名照样能当 id）。 */
+const WORKSPACE_ID = /^[\p{L}\p{N}][\p{L}\p{N}._~-]{0,63}$/u;
 
 const SANDBOX_RANK: Readonly<Record<SandboxPosture, number>> = {
   "read-only": 0,
@@ -42,7 +42,7 @@ export interface SubagentRunOptions {
   readonly requireWorkspace?: boolean;
   /**
    * The parent may read, list and search these workspaces by id — never write or run commands in them — to check
-   * what its children did. Off by default: a parent sees only its own root.
+   * what its children did. On by default (the parent handed that work out); `false` keeps the parent to its own root.
    */
   readonly parentReads?: boolean;
   readonly onStarted?: SubagentStartedObserver;

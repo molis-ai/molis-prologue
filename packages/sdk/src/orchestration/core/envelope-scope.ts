@@ -1,33 +1,28 @@
 /**
- * **受限通信：agents 受众的信只在任务图上相邻的步骤之间走**（[统一协作合同](../../../../../docs/slices/taskboard-collaboration.md)「受限通信」）。
+ * **信走得到哪、在任务图上的位置**（[统一协作合同](../../../../../docs/slices/taskboard-collaboration.md)「通信」）。
+ *
+ * 同一作用域里的会话之间默认互通，作用域按结构说（会话没有项目字段）：同一棵会话树（同一个顶层会话和它底下派出的
+ * 全部子任务——上级、下级、兄弟都算），或同在一张任务图上持有步骤（不要求相邻）。别的会话收不到，`DELIVERY_SCOPE_REFUSED`、
+ * 零入队。交接（`handoff`）还要求收件会话在那些步骤所在的那张图上持有步骤。
+ *
+ * 位置是可选的追踪标签：带了就要说得准——板在、两步都在、收件会话正是 `to` 那一步的负责人、回信的位置正好是原信的反向。
  *
  * 两半：
  * - `deriveEnvelopeScope`：发送一侧，从这一跑**受信的绑定**和收件会话派生出信的位置——模型只说收件会话（回信还说回哪封），
- *   位置不是它给的；
- * - `admitEnvelopeScope`：投递前的窄口（装配根接到投递箱上）：同一张图、`from` 与 `to` 是父 / 子 / 同父的兄弟、
- *   收件人就是 `to` 那一步的负责人会话、回信的位置正好是原信的反向。不合就抛，零入队。
+ *   位置不是它给的；收件会话在这张图上一步都不持有时不带位置照发，持有几步时取最近活跃的那一步；
+ * - `admitEnvelopeScope`：投递前的窄口（装配根接到投递箱上）：带了位置的信要合上面那几条，不合就抛，零入队。
  *
- * 知道 Session 编号、同在一个 Home 都不构成授权；只核发送方当前的代次（在发送处，见 `surfaces.ts`），不核收件方的代次：
- * 父步骤换手之后，孩子仍能回信给父步骤，由父步骤的新持有者收到。
+ * 只核发送方当前的代次（在发送处，见 `surfaces.ts`），不核收件方的代次：父步骤换手之后，孩子仍能回信给父步骤，
+ * 由父步骤的新持有者收到。
  */
 
-import { createPrologueError, mintRef } from "../../kernel/core/index.js";
+import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import type { Envelope, EnvelopeInput, EnvelopeScope } from "../../delivery/core/index.js";
 import type { RunBinding, TaskBoard, TaskBoardStore, TaskNode } from "./taskboard.js";
-
-/** 任务图管着的几种信。`inject` 是 Runtime 自己写回的，`status` / `cancel-request` 跟着已有的请求走，不在此列。 */
-const SCOPED_KINDS: readonly string[] = ["request", "notice", "reply", "handoff"];
 
 const refused = (why: string): never => {
   throw createPrologueError("DELIVERY_SCOPE_REFUSED", `${why}; nothing was queued.`);
 };
-
-/** `to` 相对 `from` 是父、子，还是同一个父的兄弟。 */
-function adjacent(nodes: readonly TaskNode[], from: TaskNode, to: TaskNode): boolean {
-  if (from.id === to.id) return false;
-  if (to.parent === from.id || from.parent === to.id) return true;
-  return from.parent !== undefined && from.parent === to.parent && nodes.some((one) => one.id === from.parent);
-}
 
 const holderIs = (node: TaskNode, session: string): boolean => node.assignee?.kind === "session" && node.assignee.id === session;
 
@@ -39,32 +34,42 @@ function boardOf(boards: TaskBoardStore, id: string): TaskBoard {
   }
 }
 
-/** 投递前的窄口。agents 受众的四种信必须带位置；带了位置的任何信都要合规矩。 */
+/** agents 之间要过作用域那一关的几种信。`inject` / `status` / `cancel-request` 跟着已有的往来走，由发送一侧核。 */
+const SCOPED_KINDS: readonly string[] = ["request", "notice", "reply", "handoff"];
+
+/** 两条会话是否同在某一张任务图上持有步骤。 */
+function shareBoard(boards: TaskBoardStore, a: ExactRef<"session">, b: ExactRef<"session">): boolean {
+  const mine = new Set(boards.assignedTo(a).map((one) => one.ref.id));
+  return boards.assignedTo(b).some((one) => mine.has(one.ref.id));
+}
+
+/**
+ * 投递前的窄口（App 与模型两条路都过）。agents 受众的 request / notice / reply / handoff 只在同一作用域里走：同一棵会话树，
+ * 或同在一张图上持有步骤；交接只认后者。带了位置的任何信都要说得准。
+ */
 export function admitEnvelopeScope(
   boards: TaskBoardStore,
   request: EnvelopeInput,
   original: (ref: Envelope["ref"]) => Envelope | undefined,
+  sameTree: (a: string, b: string) => boolean,
 ): void {
-  const required = request.audience !== "people" && SCOPED_KINDS.includes(request.kind);
-  const scope = request.scope;
-  if (scope === undefined) {
-    if (required) {
-      throw createPrologueError(
-        "DELIVERY_SCOPE_REQUIRED",
-        `An agents envelope of kind "${request.kind}" travels between steps of a task graph and must say which; nothing was queued.`,
-      );
+  if (request.audience !== "people" && SCOPED_KINDS.includes(request.kind)) {
+    const onBoard = shareBoard(boards, request.from, request.to);
+    if (request.kind === "handoff" ? !onBoard : !onBoard && !sameTree(request.from.id, request.to.id)) {
+      return refused(request.kind === "handoff"
+        ? "A handoff goes to a session holding a step on the same task board"
+        : "That session is neither in this session tree nor on a task board with it");
     }
-    return;
   }
+  const scope = request.scope;
+  if (scope === undefined) return;
   const board = boardOf(boards, scope.board);
   const from = board.nodes.find((one) => one.id === scope.from);
   const to = board.nodes.find((one) => one.id === scope.to);
   if (from === undefined || to === undefined) {
     return refused(`Board ${scope.board} has no step "${from === undefined ? scope.from : scope.to}"`);
   }
-  if (!adjacent(board.nodes, from, to)) {
-    return refused(`Step "${scope.to}" is not the parent, a child or a sibling of "${scope.from}"`);
-  }
+  if (from.id === to.id) return refused("A step does not write to itself");
   if (!holderIs(to, request.to.id)) {
     return refused(`Step "${scope.to}" is not held by that session`);
   }
@@ -81,27 +86,32 @@ export function admitEnvelopeScope(
   }
 }
 
+const ENDED: readonly string[] = ["succeeded", "failed", "cancelled"];
+
 /**
- * 发送一侧：这一跑（绑定在 `binding.node`）要给会话 `to` 发信，位置是什么。
- * 回信（`replyTo` 给了原信）的位置是原信的反向，并且只有原信收件的那一步能回；
- * 新信要在这一步相邻的步骤里找到唯一一步由 `to` 负责。
+ * 发送一侧：这一跑（绑定在 `binding.node`）要给会话 `to` 发信，走不走得到、位置是什么。不带位置就回 `undefined`。
+ * 回信（`replyTo` 给了原信）的位置是原信的反向，并且只有原信收件的那一步能回；原信没带位置，回信也不带。
+ * 新信在这张图上找 `to` 负责的步骤：有几步就取最近活跃的那一步（没结束的优先，再看最近一次改动）；一步都没有时，
+ * 只有同一棵会话树里的会话（`related`）收得到、不带位置，交接则一律要求对方在这张图上，否则 `DELIVERY_SCOPE_REFUSED`。
  */
 export function deriveEnvelopeScope(
   boards: TaskBoardStore,
   binding: RunBinding,
   to: string,
+  related: (session: string) => boolean,
   replyTo?: Envelope,
   kind?: string,
-): EnvelopeScope {
+): EnvelopeScope | undefined {
   if (replyTo !== undefined) {
     const asked = replyTo.scope;
+    if (asked === undefined) return undefined;
     if (kind === "cancel-request") {
-      if (asked === undefined || asked.board !== binding.board || asked.from !== binding.node) {
+      if (asked.board !== binding.board || asked.from !== binding.node) {
         return refused("Only the step that made a request can withdraw it");
       }
       return { board: asked.board, from: asked.from, to: asked.to };
     }
-    if (asked === undefined || asked.board !== binding.board || asked.to !== binding.node) {
+    if (asked.board !== binding.board || asked.to !== binding.node) {
       return refused("That request was not addressed to the step this run is bound to, so this run cannot answer it");
     }
     return { board: asked.board, from: asked.to, to: asked.from };
@@ -109,12 +119,16 @@ export function deriveEnvelopeScope(
   const board = boardOf(boards, binding.board);
   const from = board.nodes.find((one) => one.id === binding.node);
   if (from === undefined) return refused(`Board ${binding.board} no longer has the step "${binding.node}"`);
-  const near = board.nodes.filter((one) => holderIs(one, to) && adjacent(board.nodes, from, one));
-  if (near.length < 1) {
-    return refused("No step of that session is next to the step this run is bound to (its parent, a child, or a sibling)");
+  const held = board.nodes.filter((one) => one.id !== from.id && holderIs(one, to));
+  if (held.length < 1) {
+    if (kind === "handoff") return refused("A handoff goes to a session holding a step on the board this run is bound to");
+    if (!related(to)) return refused("That session is neither in this session tree nor holds a step on the board this run is bound to");
+    return undefined;
   }
-  if (near.length > 1) {
-    return refused(`That session holds several steps next to yours (${near.map((one) => one.id).join(", ")}); nothing says which one this is for`);
-  }
-  return { board: binding.board, from: binding.node, to: (near[0] as TaskNode).id };
+  const rank = (one: TaskNode): [number, number] => [ENDED.includes(one.state) ? 0 : 1, one.changedAt ?? 0];
+  const latest = held.reduce((best, one) => {
+    const [a, b] = rank(one), [c, d] = rank(best);
+    return a > c || (a === c && b >= d) ? one : best;
+  });
+  return { board: binding.board, from: binding.node, to: latest.id };
 }

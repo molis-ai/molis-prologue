@@ -12,7 +12,7 @@ import { createSubagentTracker } from "../../orchestration/core/index.js";
 import type { SessionPackBinding } from "../../scenario-pack/core/index.js";
 import { type ModelEvent, type ModelMessage, assertParamsSupported } from "../../model/core/index.js";
 import { createEvidenceLedger } from "../../observability/core/index.js";
-import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, mintRef } from "../../kernel/core/index.js";
 import { type Run, isTerminalRunState } from "../../session/core/index.js";
 import { type AgentContextOptions, type SteerInput, createAgentControl, createTodoList } from "../../agent/core/index.js";
 import { objectiveJudge, subagentDispatcher } from "./surfaces.js";
@@ -60,7 +60,6 @@ export function wireRunCollaborators(
     | "runtimeConfig"
     | "ledgerFailures"
     | "live"
-    | "tools"
     | "selectAdapter"
     | "fireObserved"
     | "subagentConcurrent"
@@ -79,6 +78,7 @@ export function wireRunCollaborators(
     | "config" | "heldCompactor" | "compactAboveTokens" | "windowTokens" | "continueWhenCompactionFails"
     | "frozenWorkspaces" | "frozen" | "lineageDepth" | "runEffects" | "packed" | "run" | "visibleHere"
     | "carried" | "knownKeys" | "installed" | "dynamicTools" | "runTool" | "runSystemTools"
+    | "splitSpecs" | "visibleCatalog" | "grants"
   >,
   runCells: RunCells,
 ): Pick<
@@ -317,10 +317,19 @@ export function wireRunCollaborators(
         void writeback.onChildSettled(handle, report);
       },
       onChildInput: (handle, inputId) => writeback.onUserInput(handle, inputId),
-      systemTools, catalogTools: scope.tools.list(),
+      systemTools,
+      // 孩子承接的是父亲这一跑授权的全部工具（含插件 / 场景包 / 动态 / MCP 与延后的），派出那一刻现取。
+      parentTools: () => launch.splitSpecs().all.map((one) => one.name),
+      toolEffects: () => new Map<string, string>([
+        ...launch.visibleCatalog().map((one): [string, string] => [one.name, one.effectKind]),
+        ...systemTools.map((one): [string, string] => [one.name, one.registration.effectKind]),
+      ]),
+      ...(launch.grants === undefined ? {} : { grants: launch.grants }),
+      ...(launch.runTool === undefined ? {} : { runTool: launch.runTool }),
       frozen,
       config,
-      ...childPackDeps(childPackSharing(scope.sessionPacks, scope.sessionDynamicTools, session.ref.id, launch.installed, launch.dynamicTools), rootRef),
+      bindChildPack: childPackSharing(scope.sessionPacks, scope.sessionDynamicTools, session.ref.id, launch.installed, launch.dynamicTools),
+      ...(rootRef === undefined ? {} : { rootRef }),
       runtime: scope.runtime,
       session,
       start, ...subagentParent,
@@ -362,26 +371,10 @@ function acceptedSteerPrompt(steerId: string, input: SteerInput, atMs: number): 
 }
 
 /**
- * A child keeps this Session's pack binding — same pack, same executors — so the after-write check the round declares
- * runs on the child's writes too (K-1/BL-302), and a child of a run without a root keeps the App's own tools. What a child
- * may call is still the intersection of tools; a bound pack adds no callable name to it. `tools` is for a parent without a
- * root, whose children work with these business tools rather than a directory.
+ * A child keeps this Session's pack binding and dynamic tools — same pack, same executors — so it can call the tools it
+ * inherits, and the after-write check the round declares runs on the child's writes too (K-1/BL-302). What a child may
+ * call is still the intersection of tools; a bound pack adds no callable name to it.
  */
-function childPackDeps(
-  sharing: ReturnType<typeof childPackSharing>,
-  rootRef: ExactRef<"authorized-root"> | undefined,
-): {
-  readonly bindChildPack: (childSessionId: string) => void;
-  readonly appTools?: readonly string[];
-  readonly appToolEffects?: ReadonlyMap<string, string>;
-  readonly rootRef?: ExactRef<"authorized-root">;
-} {
-  const appToolEffects = sharing.toolEffects();
-  return rootRef === undefined
-    ? { bindChildPack: sharing.bind, appTools: sharing.tools(), appToolEffects }
-    : { bindChildPack: sharing.bind, rootRef, appToolEffects };
-}
-
 function childPackSharing(
   sessionPacks: Pick<RuntimeScope, "sessionPacks">["sessionPacks"],
   sessionDynamicTools: Pick<RuntimeScope, "sessionDynamicTools">["sessionDynamicTools"],
@@ -389,30 +382,12 @@ function childPackSharing(
   /** The binding frozen when this Run was admitted; used instead of the live map, which a mid-run `sessions.open` replaces. */
   frozen?: SessionPackBinding,
   frozenDynamic?: readonly import("../../tool/core/index.js").DynamicTool[],
-): {
-  readonly bind: (childSessionId: string) => void;
-  readonly tools: () => readonly string[];
-  readonly toolEffects: () => ReadonlyMap<string, string>;
-} {
-  const held = () => frozen ?? sessionPacks.get(parentSessionId);
-  const heldDynamic = () => frozenDynamic ?? sessionDynamicTools.get(parentSessionId) ?? [];
-  return {
-    bind: (childSessionId) => {
-      const binding = held();
-      if (binding !== undefined) sessionPacks.set(childSessionId, binding);
-      const dynamic = heldDynamic();
-      if (dynamic.length > 0) sessionDynamicTools.set(childSessionId, dynamic);
-    },
-    tools: () => [
-      ...(held()?.pack.tools?.map((tool) => tool.registration.name) ?? []),
-      ...heldDynamic().map((tool) => tool.registration.name),
-    ],
-    toolEffects: () => {
-      const effects = new Map<string, string>();
-      for (const tool of held()?.pack.tools ?? []) effects.set(tool.registration.name, tool.registration.effectKind);
-      for (const tool of heldDynamic()) effects.set(tool.registration.name, tool.registration.effectKind);
-      return effects;
-    },
+): (childSessionId: string) => void {
+  return (childSessionId) => {
+    const binding = frozen ?? sessionPacks.get(parentSessionId);
+    if (binding !== undefined) sessionPacks.set(childSessionId, binding);
+    const dynamic = frozenDynamic ?? sessionDynamicTools.get(parentSessionId) ?? [];
+    if (dynamic.length > 0) sessionDynamicTools.set(childSessionId, dynamic);
   };
 }
 

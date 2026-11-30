@@ -109,19 +109,22 @@ describe("续跑的状态机与并发", () => {
 });
 
 describe("续跑的收窄面", () => {
-  it("**宽一维就拒**：模式、沙箱、记忆、挂载都不许比派出时宽", { timeout: 30_000 }, async () => {
-    const ctx = await setup([dispatch({ instruction: "read a", idempotencyKey: "c1", tools: ["read"] }), says("first")]);
+  it("**宽一维就拒**：模式、沙箱、记忆都不许比派出时宽；预算、挂载可为新一跑重设", { timeout: 30_000 }, async () => {
+    const ctx = await setup([dispatch({ instruction: "read a", idempotencyKey: "c1", tools: ["read"] }), says("first"), says("again")]);
     const child = await ctx.dispatchChild();
     const model = ctx.model;
     const attempt = (agent: Record<string, unknown>) => ctx.runtime.subagents.continue({ child: child.ref, start: { ...model, messages: [{ role: "user", text: "x" }] }, agent: { mode: "build", ...agent } as never });
     await expect(attempt({ mode: "read-only" })).rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
     await expect(attempt({ mode: "build", sandbox: "danger-full-access" })).rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
-    await expect(attempt({ mode: "build", memory: { recall: true, write: false } })).rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
-    await expect(attempt({ mode: "build", mount: { sources: [], artifacts: [] } })).rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
-    // Axes the dispatch did not record cannot be set by a continuation either: they would relax guardrails or cost limits.
+    // 记忆不比派出时宽：派出时不读，续跑点名要读或要写都是扩权。
+    await expect(attempt({ idempotencyKey: "mem", mode: "build", memory: { recall: true, write: false } })).rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
+    await expect(attempt({ idempotencyKey: "mem-w", mode: "build", memory: { recall: false, write: true } })).rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
+    // Guardrails and the working directory stay as dispatched.
     await expect(attempt({ mode: "build", guardrailNames: [] })).rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
-    await expect(attempt({ mode: "build", budget: { maxTurns: 999 } })).rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
     await expect(attempt({ mode: "build", workingDirectory: "src" })).rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
+    // Budget and mounts belong to the new attempt (App-trusted); its own start clamps them.
+    const renewed = await attempt({ idempotencyKey: "renewed", mode: "build", budget: { maxTurns: 3 }, mount: { sources: [], artifacts: [] } });
+    await finished(renewed.run);
     await ctx.runtime.shutdown();
   });
 });
