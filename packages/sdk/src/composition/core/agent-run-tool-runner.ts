@@ -6,7 +6,7 @@
  */
 
 import type { RuntimeScope } from "./runtime-scope.js";
-import { sameSubagentTree, subagentSessionDescendants, type WaitCondition } from "../../orchestration/core/index.js";
+import { sameSessionTree, sessionTreeDescendants, type WaitCondition } from "../../orchestration/core/index.js";
 import { isDefaultExecutor, parseCharacterRef } from "../../character/core/index.js";
 import { withParamDefaults, type ModelEvent } from "../../model/core/index.js";
 import { modelDefaultsFor } from "./config.js";
@@ -59,6 +59,8 @@ export function wireToolRunner(
     | "store"
     | "sessionLifecycle"
     | "effectTreePause"
+    | "sessionTreeEdges"
+    | "sessionLinks"
     | "ledgerFailures"
   >,
   launch: Pick<
@@ -107,7 +109,7 @@ export function wireToolRunner(
   const finalReports = new Map<string, string>();
   /** This session's lineage: the sessions above it (`lineageOf`) and the subagents below it. */
   const sameLineage = (id: string): ReadonlySet<string> =>
-    new Set([...lineageOf(id), ...subagentSessionDescendants(id, subagentRegistry.list())]);
+    new Set([...lineageOf(id), ...sessionTreeDescendants(id, subagentRegistry.list())]);
   /** 这一跑授权的全部工具名（`splitSpecs().all`：系统 + 插件 / 包 / MCP + 动态，含延后的），每轮现算；脚本和技能都认它。 */
   const authorizedToolNames = (): readonly string[] => splitSpecs().all.map((one) => one.name);
 
@@ -409,8 +411,9 @@ export function wireToolRunner(
                 session,
                 collaboration: () => runCells.collaboration?.binding,
                 boards: scope.boards,
-                sameTree: (to) => sameSubagentTree(session.ref.id, to, subagentRegistry.list()),
+                sameTree: (to) => sameSessionTree(session.ref.id, to, scope.sessionTreeEdges()),
                 paused: (id) => scope.effectTreePause.pausedNotice(id),
+                sessionLinks: scope.sessionLinks,
               }),
           }
         : {}),

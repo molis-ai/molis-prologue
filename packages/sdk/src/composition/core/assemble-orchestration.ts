@@ -6,7 +6,7 @@ import { subagentResultMaterial } from "../../orchestration/core/index.js";
  * 这几张表只记这台 Runtime 的进程内事实，互相之间有依赖，所以顺序固定。
  */
 
-import { admitEnvelopeScope, sameSubagentTree } from "../../orchestration/core/index.js";
+import { admitEnvelopeScope, createSessionCreatorLinks, sameSessionTree, type StoredSessionLink } from "../../orchestration/core/index.js";
 import type { RuntimeScope } from "./runtime-scope.js";
 import { isRuntimeReady } from "./runtime-support.js";
 import { createSessionLifecycle, createSessionChildAccess } from "../../session/core/index.js";
@@ -68,6 +68,8 @@ export function assembleSubagents(
   | "subagentStore"
   | "childStartBarrier"
   | "subagentRegistry"
+  | "sessionLinks"
+  | "sessionTreeEdges"
   | "effectTreePause"
 > {
   const { input, cells, ledgerFailures, store, random, effects, recordAudit } = scope;
@@ -114,10 +116,15 @@ export function assembleSubagents(
     },
   });
   /*
+   * 模型新建的会话挂在建它的会话底下，和子任务登记落在同一个 Host 存储里（重启读回）。会话树的边 = 派出 + 模型新建。
+   */
+  const sessionLinks = createSessionCreatorLinks({ store: createRegistryStore<StoredSessionLink>({ store, kind: "session-links" }) });
+  const sessionTreeEdges = () => [...subagentRegistry.list(), ...sessionLinks.edges()];
+  /*
    * 一棵会话树里有结果未知的写时整棵树暂停改写（`effect-tree-pause.ts`）。派出之后看一眼有没有新的未知写，有就当场
    * 告诉那棵树里正在跑的 Run；收口之后投影跟着刷新，人确认已经发生的告诉它们别再做。
    */
-  const effectTreePause = createEffectTreePause({ effects, registry: subagentRegistry });
+  const effectTreePause = createEffectTreePause({ effects, edges: sessionTreeEdges });
   // 派出前最后一道：这一笔所在的会话树里有结果未知的写就先停着（会话之间的投递照常，见 `pausedNotice`）。
   scope.dispatchHold.current = (effect) => {
     const session = effect.proposal.origin?.session;
@@ -164,6 +171,8 @@ export function assembleSubagents(
     subagentStore,
     childStartBarrier,
     subagentRegistry,
+    sessionLinks,
+    sessionTreeEdges,
     effectTreePause,
   };
 }
@@ -333,6 +342,8 @@ export function assembleDeliveryAndWaits(
     | "startingSessions"
     | "store"
     | "subagentRegistry"
+    | "sessionTreeEdges"
+    | "sessionLinks"
     | "ledgerFailures"
     | "runtime"
     | "receipt"
@@ -346,7 +357,7 @@ export function assembleDeliveryAndWaits(
   | "delivery"
   | "clockMs"
   | "background"
-  | "purgeSessionWaits"
+  | "purgeOrchestrationRecords"
   | "waits"
   | "lineageOf"
   | "toldTasks"
@@ -399,7 +410,7 @@ export function assembleDeliveryAndWaits(
     canReceive: (session) => knownSessions.has(session.id) || (scope.sessionLifecycle.ephemeral(session.id) !== undefined && scope.sessionLifecycle.ephemeral(session.id) !== "purged"),
     // agents 受众的信只在同一作用域里走（同一棵会话树，或同在一张图上持有步骤）；带了说不准的位置也不入队。
     admitScope: (request, original) => admitEnvelopeScope(boards, request, original,
-      (a, b) => sameSubagentTree(a, b, subagentRegistry.list())),
+      (a, b) => sameSessionTree(a, b, scope.sessionTreeEdges())),
     limits: runtimeConfig.delivery,
   });
   const clockMs = async (): Promise<number> => (await input.host.readClock()).wallTimeMs;
@@ -539,9 +550,14 @@ export function assembleDeliveryAndWaits(
     }
   }));
   const detachSubscriptions = (): void => { for (const off of unsubs.splice(0)) off(); };
+  /** 一条会话被清除：编排这边记着它的都删——它的等待，以及它在会话树里挂靠的那几行（作为被建的、作为建它的）。 */
+  const purgeOrchestrationRecords: RuntimeScope["purgeOrchestrationRecords"] = async (ref, current) => {
+    await waitOwner.purgeSession(ref, current);
+    await scope.sessionLinks.purge(ref.id, current);
+  };
   return {
     checkLane, notifier, delivery, clockMs, background,
-    waits, purgeSessionWaits: waitOwner.purgeSession, lineageOf, toldTasks, continuations, detachSubscriptions,
+    waits, purgeOrchestrationRecords, lineageOf, toldTasks, continuations, detachSubscriptions,
   };
 }
 
