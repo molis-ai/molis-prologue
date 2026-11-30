@@ -67,6 +67,7 @@ export function wireRunCollaborators(
     | "childStartBarrier"
     | "parkedRuns"
     | "subagentRegistry"
+    | "effectTreePause"
     | "boards"
     | "delivery"
     | "buildInvoker" | "sessionPacks" | "sessionDynamicTools" | "runtimeToolRunner"
@@ -286,15 +287,11 @@ export function wireRunCollaborators(
           );
         }
         /*
-         * 这条会话下面（含更深的孙辈）还有结果未知的写：先对账，不派新的孩子——换个幂等键再派一次同样的活，就是
-         * 把一笔可能已经发生的写再做一遍（底线 #3）。同键重派仍拿回原来那个孩子，不走这里。父 Run 照常往下走。
+         * 这棵会话树里（按树根认，兄弟也算）还有结果未知的写：先对账，不派新的孩子——换个幂等键再派一次同样的活，
+         * 就是把一笔可能已经发生的写再做一遍（底线 #3）。同键重派仍拿回原来那个孩子，不走这里。父 Run 照常往下走。
          */
-        if (subagentRegistry.requiresReconciliation(session.ref.id)) {
-          throw createPrologueError(
-            "AGENT_CONTROL_INVALID",
-            "A subagent in this session's tree has a write whose outcome is unknown; reconcile it before dispatching again. Nothing was dispatched.",
-          );
-        }
+        const paused = scope.effectTreePause.pausedNotice(session.ref.id);
+        if (paused !== undefined) throw createPrologueError("EFFECT_PAUSED_FOR_RECONCILE", paused);
       },
       noteChildDepth: (sessionId) => {
         subagentLineage.set(sessionId, lineageDepth + 1);

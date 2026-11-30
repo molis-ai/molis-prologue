@@ -331,6 +331,7 @@ export type {
   ApprovalTier,
   DecisionVia,
   Effect,
+  EffectConfirmation,
   DispatchAuthority,
   EffectChain,
   EffectKind,

@@ -195,9 +195,13 @@ export class EffectDispatch {
       if (current === undefined || current.state !== "reconcile-required") {
         return view(id, current ?? entry);
       }
+      const completed = settled.state === "dispatched" && settled.ok === true;
+      // 人确认已经发生的那一笔：记下来源，审计分得清这不是 Host 回执。
+      const confirmed = completed && proof.kind === "person-confirmed-happened";
       const next: Held = {
         ...current,
-        state: settled.state === "dispatched" && settled.ok === true ? "completed" : "failed",
+        state: completed ? "completed" : "failed",
+        ...(confirmed ? { confirmedBy: proof.why === undefined || proof.why.trim().length < 1 ? { by: "person" as const } : { by: "person" as const, why: proof.why } } : {}),
       };
       await persist({ effects: [{ id, entry: next }] });
       held.set(id, next);

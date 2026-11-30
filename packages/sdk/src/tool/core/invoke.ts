@@ -269,6 +269,11 @@ export interface ToolInvoker {
    * 「不改世界的那一档」能不能在流还没结束时就开跑。没有就是 `undefined`。
    */
   registrationOf?(name: string): ToolRegistration | undefined;
+  /**
+   * 这一跑所在的会话树此刻暂停着改写（树里有结果未知的写），而这个名字是改写类（`read` 之外）的工具：回那条
+   * `EFFECT_PAUSED_FOR_RECONCILE`，否则 `undefined`。循环在记工具次数之前问它——暂停的那一下不吃次数、不进执行器。
+   */
+  pausedFor?(name: string): Error | undefined;
 }
 
 /**
@@ -352,6 +357,11 @@ export function createToolInvoker(input: {
    * before any review: otherwise the person approves a call that can only fail afterwards.
    */
   readonly precheck?: (name: string, args: Readonly<Record<string, unknown>>) => void;
+  /**
+   * 这一跑所在的会话树此刻是不是暂停着改写：暂停着就回一句说给模型的话，否则 `undefined`。改写类（`read` 之外）的
+   * 调用在任何过门之前就停住，执行器调用次数为零。不给就是不暂停（App 自己直调的调用器）。
+   */
+  readonly paused?: () => string | undefined;
 }): ToolInvoker {
   let closed = false;
 
@@ -541,6 +551,8 @@ export function createToolInvoker(input: {
       throw createPrologueError("TOOL_OBSERVATION_LATE", "This run already finished; the observation is late.");
     }
     const { registration, isSystem } = resolve(given);
+    const pause = registration.effectKind === "read" ? undefined : input.paused?.();
+    if (pause !== undefined) throw createPrologueError("EFFECT_PAUSED_FOR_RECONCILE", pause);
     // From here on every step (policy, hooks, replay, the executor) sees the checked, stripped arguments.
     const request: ToolCallRequest = { ...given, args: checkArgs(registration, given.args, isSystem) };
     input.precheck?.(registration.name, request.args);
@@ -837,6 +849,14 @@ export function createToolInvoker(input: {
       // 和 `resolve` 同一条找法：目录里的先，闭集里的后；闭集里不可用的不算。
       const system = input.allowed.find((entry) => entry.name === name);
       return input.catalog.get(name) ?? (system?.available ? system.registration : undefined);
+    },
+
+    pausedFor(name: string): Error | undefined {
+      const system = input.allowed.find((entry) => entry.name === name);
+      const registration = input.catalog.get(name) ?? (system?.available ? system.registration : undefined);
+      if (registration === undefined || registration.effectKind === "read") return undefined;
+      const pause = input.paused?.();
+      return pause === undefined ? undefined : createPrologueError("EFFECT_PAUSED_FOR_RECONCILE", pause);
     },
 
     async invokeAll({ requests, run, recheck, recheckInput, now }): Promise<readonly ToolObservation[]> {

@@ -129,6 +129,11 @@ export type PrologueErrorCode =
   | "RUN_NOT_REPLAYABLE"
   | "RESOURCE_DECLARATION_INVALID"
   | "EFFECT_RECONCILE_REQUIRED"
+  /**
+   * 这一棵会话树里有一笔结果未知的写还没收口：改写类调用与新派出先停着，什么都没跑。读、提问、回信照常；App 经
+   * `runtime.effects.reconcile` 收口之后同一跑里当场恢复。**不是失败，也不把这一跑推进对账态。**
+   */
+  | "EFFECT_PAUSED_FOR_RECONCILE"
   | "EFFECT_ALREADY_DISPATCHED"
   | "EFFECT_NOT_AUTHORIZED"
   /**
@@ -509,6 +514,7 @@ export const CODES: ReadonlySet<string> = new Set([
   "RUN_NOT_REPLAYABLE",
   "RESOURCE_DECLARATION_INVALID",
   "EFFECT_RECONCILE_REQUIRED",
+  "EFFECT_PAUSED_FOR_RECONCILE",
   "EFFECT_ALREADY_DISPATCHED",
   "EFFECT_NOT_AUTHORIZED",
   "EFFECT_ORIGIN_INVALID",

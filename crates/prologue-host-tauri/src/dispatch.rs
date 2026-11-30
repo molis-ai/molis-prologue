@@ -44,6 +44,11 @@ pub enum DispatchProof {
     KnownNotHappened {
         why: String,
     },
+    /// 人确认那一笔已经发生：收成成功，没有回执 id。由 App 担保，只收口、不再做。
+    PersonConfirmedHappened {
+        #[serde(default)]
+        why: Option<String>,
+    },
 }
 
 /// 落盘的栅栏记录。**不落单调钟**（`HP-20`）：单调钟只在这一个进程里有意义，重启之后是另一条
@@ -238,6 +243,25 @@ pub fn settle(
         // 回执只在 `close` 时发，而 `close` 同时把状态写成 `dispatched`——还停在 `unknown`
         // 的这一笔手里没有回执可对，这份证明在这里永远无效。
         DispatchProof::HostReceipt { .. } => Ok(unresolved),
+        DispatchProof::PersonConfirmedHappened { .. } => {
+            write(
+                store,
+                fingerprint,
+                version,
+                &Row {
+                    state: "dispatched".to_string(),
+                    receipt_id: None,
+                    ok: Some(true),
+                    ..held
+                },
+            )?;
+            Ok(DispatchReceipt {
+                fingerprint: fingerprint.to_string(),
+                state: "dispatched".to_string(),
+                receipt_id: None,
+                ok: Some(true),
+            })
+        }
         DispatchProof::KnownNotHappened { why } => {
             // 空理由不是证明。
             if why.trim().is_empty() {
@@ -261,5 +285,28 @@ pub fn settle(
                 ok: Some(false),
             })
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DispatchProof;
+
+    #[test]
+    fn person_confirmed_proof_reads_with_or_without_a_reason() {
+        let bare: DispatchProof =
+            serde_json::from_str(r#"{"kind":"person-confirmed-happened"}"#).expect("bare proof");
+        assert!(matches!(
+            bare,
+            DispatchProof::PersonConfirmedHappened { why: None }
+        ));
+        let explained: DispatchProof = serde_json::from_str(
+            r#"{"kind":"person-confirmed-happened","why":"saw the mail go out"}"#,
+        )
+        .expect("proof with a reason");
+        assert!(matches!(
+            explained,
+            DispatchProof::PersonConfirmedHappened { why: Some(_) }
+        ));
     }
 }

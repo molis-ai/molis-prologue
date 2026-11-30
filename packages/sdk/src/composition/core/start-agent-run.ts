@@ -272,6 +272,7 @@ type AgentStartScope = Pick<
     | "subagentRegistry"
     | "knownSessions"
     | "sessionLifecycle"
+    | "effectTreePause"
     | "liveRuns"
     | "startingSessions"
     | "recoveringSessions"

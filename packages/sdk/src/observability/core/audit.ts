@@ -215,6 +215,8 @@ function project(event: ModelEvent, seq: number): AuditEntry {
       return { kind: "control", seq, detail: `repeat:${event.kind}:${event.count}` };
     case "run-recovered":
       return { kind: "control", seq, detail: `recovered:${event.operations.length}` };
+    case "effect-unknown":
+      return { kind: "waiting", seq, detail: bounded(`effect-unknown:${event.effectKind}:${event.effectRef.id}`) };
     case "subagent-started":
       return { kind: "subagent", seq, detail: "started" };
     case "subagent-ended":

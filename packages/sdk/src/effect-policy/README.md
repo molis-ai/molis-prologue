@@ -61,6 +61,10 @@
 
 The Runtime may bind trusted App tool/root grants privately to one Session/Run/authorized-root. They use this same effect ledger and evaluator, never caller-provided origin as authority. Cached effects and dispatch require the original live capability; expiry and restart do not recreate grants. Denies, escalation, hooks and Host restrictions remain stronger. A retired `ask` agent mode reads back as `build` plus an `ask-all` approval tier carried on this same scope for that one Run (`approvalTier`); remembered approvals and App allows still win, as under a Runtime-level `ask-all`. The bounded public API supports whole authorized roots only (`paths: ["."]`), not lexical child-directory isolation.
 
+### 收口证明（`reconcile`）
+
+`reconcile(ref, proof)` 只收口、不再做。`DispatchProof` 三种：`host-receipt`（Host 回执）、`known-not-happened`（带理由，收成 `failed`）、`person-confirmed-happened`（人确认已经发生，`why` 可选，收成 `completed`、没有 Host 回执，`Effect.confirmedBy: { by: "person", why? }` 记下来源并随这一笔落盘）。人是不是真人由给出它的 App 担保。模型与工具没有通向它的入口。装配根在收口之后刷新子任务投影、解开整棵会话树的停写（见 composition README「一跑里的装配杂项」）。
+
 ### 只活一轮的常驻批准（2026-10-09）
 
 `remember(rule, { run })` 把一条人批过的规则绑到一次 Run 上：只认 `origin.run` 正好是那一次的提案；不落盘、不进 `remembered()`；那一轮到终态由装配根 `releaseRun(run)` 扔掉（「只这一轮」本来就是这个意思；记住的长期批准不受结轮影响），对已经结束的 Run 它什么都不做；`forget` 照样收得回。

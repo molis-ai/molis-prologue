@@ -111,6 +111,17 @@ export interface Effect {
    * 只在挂了权限口时才有；随这一笔落盘，App 撤销这一条（`onRevoked`）时据此找到它。
    */
   readonly grantId?: string;
+  /**
+   * 这一笔是**人确认已经发生**才收成 `completed` 的（`person-confirmed-happened`），没有 Host 回执。审计据此分得清
+   * 「Host 说做成了」和「人说做成了」。`why` 是给出它的 App 带的话。
+   */
+  readonly confirmedBy?: EffectConfirmation;
+}
+
+/** 一笔结果未知的写由人确认已经发生。由给出它的 App 担保，SDK 不核是不是真人。 */
+export interface EffectConfirmation {
+  readonly by: "person";
+  readonly why?: string;
 }
 
 /**
@@ -266,6 +277,8 @@ export interface Held {
   readonly permission?: EffectPermission;
   /** 这一笔靠的 App 授权（见 `Effect.grantId`）。 */
   readonly grantId?: string;
+  /** 见 `Effect.confirmedBy`。 */
+  readonly confirmedBy?: EffectConfirmation;
 }
 
 /** 收下一份提案：归属过 `freezeOrigin` 的判据（不合规就 `EFFECT_ORIGIN_INVALID`），空归属不留。 */
@@ -529,6 +542,7 @@ export function createEffectChain(input: {
       pending: entry.pendingRef === undefined ? undefined : book.public.get(entry.pendingRef),
       preparedAtMs: entry.preparedAtMs,
       ...(grantId === undefined ? {} : { grantId }),
+      ...(entry.confirmedBy === undefined ? {} : { confirmedBy: entry.confirmedBy }),
     };
   };
 
@@ -543,6 +557,7 @@ export function createEffectChain(input: {
     preparedAtMs: entry.preparedAtMs,
     permission: entry.permission,
     grantId: entry.grantId,
+    confirmedBy: entry.confirmedBy,
   });
 
   const persist = createEffectPersistence({ store: input.store, snapshot, notifyFailure: (id, error) => book.notifyFailure(id, error) });
@@ -852,6 +867,7 @@ export function createEffectChain(input: {
         preparedAtMs: record.preparedAtMs,
         ...(record.permission === undefined ? {} : { permission: record.permission }),
         ...(record.grantId === undefined ? {} : { grantId: record.grantId }),
+        ...(record.confirmedBy === undefined ? {} : { confirmedBy: record.confirmedBy }),
       };
       // 已批未派的保持已批：重启不收回批准（那一跑结束或 App `cancel` 才收）。
       if (record.state === "dispatching" || record.state === "reconcile-required") {

@@ -42,6 +42,7 @@ export function assembleToolDeps(
     | "cells"
     | "characters"
     | "effects"
+    | "effectTreePause"
     | "fetchPageHere"
     | "hooks"
     | "images"
@@ -330,6 +331,11 @@ export function assembleToolDeps(
   ): ToolInvoker =>
     createToolInvoker({
       ...(origin === undefined ? {} : { origin }),
+      // 这一跑所在的会话树里有结果未知的写时，改写类调用停在门口（`effect-tree-pause.ts`）。
+      ...(origin === undefined ? {} : { paused: () => {
+        const session = origin()?.session;
+        return session === undefined ? undefined : scope.effectTreePause.pausedNotice(session);
+      } }),
       // A subagent's character is named by its id; one that does not exist fails before the dispatch is reviewed.
       precheck: (name, args) => {
         if (name !== "dispatch-subagent" || typeof args.character !== "string") return;

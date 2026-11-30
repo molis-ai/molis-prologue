@@ -94,6 +94,7 @@ export { freezeOrigin, isOriginStamp, ORIGIN_STAMP_CHARS } from "./pending-state
 export {
   createEffectChain,
   type Effect,
+  type EffectConfirmation,
   type DispatchAuthority,
   type EffectChain,
   type EffectGate,

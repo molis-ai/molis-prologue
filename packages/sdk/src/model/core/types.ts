@@ -504,6 +504,22 @@ export type ModelEvent =
       why?: string;
     }>
   /**
+   * 这一棵会话树里出现了一笔**结果未知的写**（派出去了、回执丢了）。整棵树（那条会话、它的祖先、祖先派出的其他孩子）
+   * 的改写类工具与新派出就此暂停，读照常；App 经 `runtime.effects.reconcile` 收口后整棵树当场恢复。
+   *
+   * 发到这棵树里每一条正在跑的 Run 上。`summary` 是这一笔提案自己的摘要（和待批事件同一份），不带密钥或裸路径。
+   */
+  | Readonly<{
+      type: "effect-unknown";
+      effectRef: import("../../kernel/core/index.js").ExactRef<"effect">;
+      /** 这一笔是哪条会话发出的。 */
+      session: import("../../kernel/core/index.js").ExactRef<"session">;
+      /** 这棵会话树的根：App 在这里挂对账卡。 */
+      rootSession: import("../../kernel/core/index.js").ExactRef<"session">;
+      effectKind: string;
+      summary: string;
+    }>
+  /**
    * 派出去了一个子 Agent。
    *
    * 和上面那条同一个理由：**不发的话，人回头查「这一段是谁跑的」只能

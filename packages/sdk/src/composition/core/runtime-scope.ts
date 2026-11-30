@@ -5,6 +5,7 @@
  * 具名装配相以后，那些局部变量就收在这里：一个成员固定、有类型的环境，各相通过返回值按顺序构造，入参只接已经装配的字段。
  */
 
+import type { EffectTreePause } from "./effect-tree-pause.js";
 import type { RunMemoryBinding } from "../../agent/core/index.js";
 import type { CreateRuntimeInput, Runtime, RuntimeState, ShutdownReceipt } from "./runtime.js";
 import type { ContinuationDriver } from "../../orchestration/core/index.js";
@@ -268,6 +269,8 @@ export interface RuntimeScope {
   readonly subagentStore: RegistryStore<StoredSubagent>;
   readonly childStartBarrier: ChildStartBarrier;
   readonly subagentRegistry: SubagentRegistry;
+  /** 一棵会话树里有结果未知的写时整棵树暂停改写与新派出（`effect-tree-pause.ts`）。 */
+  readonly effectTreePause: EffectTreePause;
 
   // ── assembleSessionState
   readonly knownSessions: Set<string>;

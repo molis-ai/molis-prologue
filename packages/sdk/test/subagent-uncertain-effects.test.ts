@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createRuntime, createPrologueError, isTerminalEventType, type ModelEvent, type SubagentHandle, type SubagentReport } from "../src/index.js";
+import { createRuntime, createPrologueError, isTerminalEventType, type ModelEvent, type PrologueHost, type SubagentHandle, type SubagentReport } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { createSubagentRegistry } from "../src/orchestration/core/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
@@ -54,8 +54,8 @@ describe("uncertain child effects", () => {
       expect(t.events.at(-1)).toMatchObject({ type: "completed" });
       expect(t.started.control.state).not.toBe("reconcile-required");
       expect(t.result("first")?.text).toContain("EFFECT_RECONCILE_REQUIRED");
-      expect(t.result("retry")).toMatchObject({ outcome: "failed", errorCode: "AGENT_CONTROL_INVALID" });
-      expect(t.result("retry")?.text).toContain("outcome is unknown");
+      expect(t.result("retry")).toMatchObject({ outcome: "failed", errorCode: "EFFECT_PAUSED_FOR_RECONCILE" });
+      expect(t.result("retry")?.text).toContain("Writes in this session tree are paused");
       expect(t.commands()).toBe(1);
       // The child alone is marked.
       expect(t.runtime.subagents.list()).toHaveLength(1);
@@ -86,7 +86,7 @@ describe("uncertain child effects", () => {
       // Its own outcome stays "completed"; the subtree's unknown write rides along as a separate flag.
       expect(t.result("middle")?.text).toMatch(/subagent completed: /u);
       expect(t.result("middle")?.text).toContain("reconcile-required: a write in this subagent's tree has an unknown outcome (EFFECT_RECONCILE_REQUIRED)");
-      expect(t.result("again")).toMatchObject({ outcome: "failed", errorCode: "AGENT_CONTROL_INVALID" });
+      expect(t.result("again")).toMatchObject({ outcome: "failed", errorCode: "EFFECT_PAUSED_FOR_RECONCILE" });
       expect(t.commands()).toBe(1);
       const states = new Map(t.runtime.subagents.list().map(one => [one.key.split(".").at(-1), one.state]));
       expect(states.get("middle")).toBe("reconcile-required");
@@ -94,6 +94,213 @@ describe("uncertain child effects", () => {
       expect(states.has("again")).toBe(false);
     } finally { await t.runtime.shutdown(); }
   });
+});
+
+type Who = "parent" | "a" | "b" | "other";
+const callFrames = (id: string, name: string, args: object) => [
+  `data: ${JSON.stringify({ choices: [{ index: 0, delta: { tool_calls: [tool(id, name, args)] } }] })}\n`, "data: [DONE]\n"];
+const sayFrames = (text: string) => [`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: text } }] })}\n`, "data: [DONE]\n"];
+const commandArgs = (file: string) => ({ executable: "node", argv: [file] });
+
+/**
+ * Scripts routed by the request body, not by call order: the parent, two children and an unrelated session share one
+ * line. A child's task carries `CHILD-A:` / `CHILD-B:`, the unrelated session's `OTHER-TASK`. `hold` pins who goes when.
+ */
+async function pausedTree(input: {
+  readonly script: Readonly<Record<Who, readonly (readonly string[])[]>>;
+  readonly hold?: (who: Who, nth: number) => Promise<void> | undefined;
+  /** Which command files dispatch without a reliable receipt. */
+  readonly unknown: readonly string[];
+}) {
+  const inner = createMemoryHost({ network: { model: true }, files: { "a.ts": "export const a = 1;\n" } });
+  const counters: Record<Who, number> = { parent: 0, a: 0, b: 0, other: 0 };
+  const bodies: { who: Who; body: string }[] = [];
+  const bodyOf = new Map<string, string>();
+  let next = 0;
+  const ran: string[] = [];
+  const classify = (body: string): Who => {
+    const parsed = JSON.parse(body) as { messages?: { role: string; content?: unknown }[] };
+    const users = (parsed.messages ?? []).filter((one) => one.role === "user").map((one) => JSON.stringify(one.content))
+      .filter((one) => !one.includes("[peer note, not the person's words]"));
+    if (users.some((one) => one.includes("OTHER-TASK"))) return "other";
+    if (users.some((one) => one.includes("CHILD-A:"))) return "a";
+    if (users.some((one) => one.includes("CHILD-B:"))) return "b";
+    return "parent";
+  };
+  const host: PrologueHost = {
+    ...inner,
+    async prepareModelNetwork(prepared) {
+      const id = `routed-${(next += 1)}`;
+      bodyOf.set(id, new TextDecoder().decode(prepared.body));
+      return { id };
+    },
+    async executeModelNetwork(exec) {
+      const body = bodyOf.get(exec.handle.id) ?? "";
+      const who = classify(body);
+      const nth = counters[who];
+      counters[who] += 1;
+      bodies.push({ who, body });
+      await input.hold?.(who, nth);
+      const frames = input.script[who][nth];
+      if (frames === undefined) throw createPrologueError("MODEL_NETWORK_FAILED", `no scripted turn ${nth} for ${who}`);
+      for (const frame of frames) exec.onFrame(frame);
+      return "completed";
+    },
+    async cancelModelNetwork() { return; },
+    runCommand: async (request) => {
+      const file = request.argv[0] ?? "";
+      ran.push(file);
+      if (input.unknown.includes(file)) throw createPrologueError("EFFECT_RECONCILE_REQUIRED", "The command dispatched without a reliable receipt.");
+      return { exitCode: 0, stdout: `ran ${file}`, stderr: "", truncated: false, timedOut: false, cancelled: false };
+    },
+  };
+  const runtime = await createRuntime({ app: { appId: "paused-tree", appVersion: "1.0.0" }, host, preset: "local-agent",
+    network: { model: true }, posture: { sandbox: "workspace-write" }, rules: [
+      { source: "user", effect: "allow", match: { what: "command" } },
+      { source: "user", effect: "allow", match: { what: "tool" } },
+    ] });
+  const credential = await runtime.credentials.write({ label: "fixture", secret: { plaintext: new TextEncoder().encode("fixture") } });
+  const root = await runtime.workspace.authorize({ path: "/project" });
+  const startIn = async (session: Awaited<ReturnType<typeof runtime.sessions.create>>, task: string, key: string) => {
+    const started = await runtime.startAgentRun({ ...(await bound(runtime, session)), rootRef: root.ref, agent: { idempotencyKey: key, mode: "build", budget: { maxTurns: 20 } },
+      start: { protocol: "openai-compatible", endpoint: "https://example.com/v1/chat/completions", model: "fixture", credentialRef: credential.ref,
+        messages: [{ role: "user", text: task }] } });
+    const events: ModelEvent[] = [];
+    const ended = new Promise<ModelEvent>((resolve) => started.run.subscribe((event) => { events.push(event); if (isTerminalEventType(event.type)) resolve(event); }));
+    return { ...started, events, ended };
+  };
+  return { runtime, ran, bodies, startIn };
+}
+
+const resultOf = (events: readonly ModelEvent[], callId: string) =>
+  events.find((event): event is Extract<ModelEvent, { type: "tool-result" }> => event.type === "tool-result" && event.callId === callId);
+
+function gate() {
+  let open!: () => void;
+  const opened = new Promise<void>((resolve) => { open = resolve; });
+  return { opened, open };
+}
+
+async function until(check: () => boolean | Promise<boolean>, ms = 4_000): Promise<void> {
+  const started = Date.now();
+  while (!(await check())) {
+    if (Date.now() - started > ms) throw new Error("timed out");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
+describe("one unknown write pauses writes in its whole session tree (H1, option A)", () => {
+  it("pauses the parent's own write and its sibling's write, keeps reads and other trees going, tells the App, and resumes in the same Run after reconcile", async () => {
+    const afterA = gate();
+    const reconciled = gate();
+    const t = await pausedTree({
+      unknown: ["a.mjs"],
+      hold: (who, nth) => {
+        if (who === "b" && nth === 0) return afterA.opened;
+        if (who === "parent" && nth === 7) return reconciled.opened;
+        return undefined;
+      },
+      script: {
+        parent: [
+          callFrames("dispatch-b", "dispatch-subagent", { instruction: "CHILD-B: write later", tools: ["run-command"], idempotencyKey: "b", background: true, maxTurns: 3 }),
+          callFrames("dispatch-a", "dispatch-subagent", { instruction: "CHILD-A: execute once", tools: ["run-command"], idempotencyKey: "a", maxTurns: 2 }),
+          // (c) Reads still work.
+          callFrames("parent-read", "read", { path: "a.ts" }),
+          // (a) The parent's own write is paused: no executor call, a failed result the model can read.
+          callFrames("parent-write", "run-command", commandArgs("parent.mjs")),
+          // Repeating the paused write only earns the usual neutral repeat notice.
+          callFrames("parent-write-2", "run-command", commandArgs("parent.mjs")),
+          callFrames("parent-write-3", "run-command", commandArgs("parent.mjs")),
+          callFrames("parent-write-4", "run-command", commandArgs("parent.mjs")),
+          // (d) Held here until the App reconciles; then the same Run writes again.
+          callFrames("parent-after", "run-command", commandArgs("parent-after.mjs")),
+          sayFrames("Parent: the CHILD-A step was uncertain until it was reconciled."),
+        ],
+        a: [callFrames("a-write", "run-command", commandArgs("a.mjs"))],
+        // (b) The sibling's write, after A's write went unknown, is paused too.
+        b: [callFrames("b-write", "run-command", commandArgs("b.mjs")), sayFrames("B: could not write yet")],
+        // (e) Another session tree in the same Runtime writes freely meanwhile.
+        other: [callFrames("other-write", "run-command", commandArgs("other.mjs")), sayFrames("Other done")],
+      },
+    });
+    try {
+      const parentSession = await t.runtime.sessions.create();
+      const parent = await t.startIn(parentSession, "PARENT-TASK: delegate", "parent");
+      await until(() => t.ran.includes("a.mjs") && t.runtime.effects.openEffects().length === 1);
+      const unknown = t.runtime.effects.openEffects()[0]!;
+      afterA.open();
+      await until(() => resultOf(parent.events, "parent-write-4") !== undefined);
+      // The App heard about it at once, on the parent's run, with the tree root to hang a reconcile card on.
+      expect(parent.events.find((event) => event.type === "effect-unknown")).toMatchObject({
+        type: "effect-unknown", effectRef: unknown.ref, session: { id: unknown.proposal.origin?.session }, rootSession: { id: parentSession.ref.id },
+        effectKind: "exec", summary: expect.any(String),
+      });
+      expect(resultOf(parent.events, "parent-write")).toMatchObject({ outcome: "failed", errorCode: "EFFECT_PAUSED_FOR_RECONCILE" });
+      expect(resultOf(parent.events, "parent-write")?.text).toContain(unknown.ref.id);
+      expect(resultOf(parent.events, "parent-read")).toMatchObject({ outcome: "returned" });
+      expect(resultOf(parent.events, "parent-read")?.text).toContain("export const a = 1;");
+      // The paused Run is neither failed nor in reconciliation.
+      expect(parent.control.state).not.toBe("reconcile-required");
+      // B's write was paused as well.
+      const b = t.runtime.subagents.list().find((one) => one.key.endsWith("b"))!;
+      await until(async () => (await (await t.runtime.sessions.open(b.session))!.terminalRuns()).some((one) => one.id === b.run.id));
+      const bEvents = await (await t.runtime.sessions.open(b.session))!.replay(b.run);
+      expect(resultOf(bEvents, "b-write")).toMatchObject({ outcome: "failed", errorCode: "EFFECT_PAUSED_FOR_RECONCILE" });
+      // Another tree is unaffected.
+      const other = await t.startIn(await t.runtime.sessions.create(), "OTHER-TASK: unrelated", "other");
+      expect((await other.ended).type).toBe("completed");
+      expect(resultOf(other.events, "other-write")).toMatchObject({ outcome: "returned" });
+      expect(t.ran).toEqual(["a.mjs", "other.mjs"]);
+      // The App reconciles; the parent's next write goes through in the same Run, and the unknown one is not redone.
+      await t.runtime.effects.reconcile(unknown.ref, { kind: "known-not-happened", why: "the target shows no trace of it" });
+      reconciled.open();
+      expect((await parent.ended).type).toBe("completed");
+      expect(resultOf(parent.events, "parent-after")).toMatchObject({ outcome: "returned" });
+      expect(t.ran).toEqual(["a.mjs", "other.mjs", "parent-after.mjs"]);
+      expect(parent.events.some((event) => event.type === "repeat-noticed" && event.kind === "repeated-calls")).toBe(true);
+    } finally { await t.runtime.shutdown(); }
+  }, 20_000);
+
+  it("a person's confirmation that the write happened closes it without redoing it: the tree resumes and the model is told not to redo it", async () => {
+    const reconciled = gate();
+    const t = await pausedTree({
+      unknown: ["a.mjs"],
+      hold: (who, nth) => (who === "parent" && nth === 2 ? reconciled.opened : undefined),
+      script: {
+        parent: [
+          callFrames("dispatch-a", "dispatch-subagent", { instruction: "CHILD-A: send once", tools: ["run-command"], idempotencyKey: "a", maxTurns: 2 }),
+          callFrames("parent-write", "run-command", commandArgs("parent.mjs")),
+          callFrames("parent-after", "run-command", commandArgs("parent-after.mjs")),
+          sayFrames("Parent done"),
+        ],
+        a: [callFrames("a-write", "run-command", commandArgs("a.mjs"))],
+        b: [],
+        other: [],
+      },
+    });
+    try {
+      const parent = await t.startIn(await t.runtime.sessions.create(), "PARENT-TASK: delegate", "parent");
+      await until(() => resultOf(parent.events, "parent-write") !== undefined);
+      expect(resultOf(parent.events, "parent-write")).toMatchObject({ errorCode: "EFFECT_PAUSED_FOR_RECONCILE" });
+      const unknown = t.runtime.effects.openEffects()[0]!;
+      // Nothing the model can call reaches this entry: no tool by that name exists, and the write stays open until the App acts.
+      expect(t.runtime.systemTools.some((one) => one.name.includes("reconcile"))).toBe(false);
+      expect(t.runtime.effects.get(unknown.ref)?.state).toBe("reconcile-required");
+      const settled = await t.runtime.effects.reconcile(unknown.ref, { kind: "person-confirmed-happened", why: "I saw it go out" });
+      expect(settled).toMatchObject({ state: "completed", confirmedBy: { by: "person", why: "I saw it go out" } });
+      expect(t.runtime.effects.openEffects()).toEqual([]);
+      reconciled.open();
+      expect((await parent.ended).type).toBe("completed");
+      // The tree writes again; the confirmed write itself was never sent again.
+      expect(resultOf(parent.events, "parent-after")).toMatchObject({ outcome: "returned" });
+      expect(t.ran).toEqual(["a.mjs", "parent-after.mjs"]);
+      // The parent's model was told, as app data, that the step was confirmed and must not be redone.
+      const lastParentBody = t.bodies.filter((one) => one.who === "parent").at(-1)?.body ?? "";
+      expect(lastParentBody).toContain("was confirmed completed by the person; do not redo it");
+      // After a restart the Host fence agrees: the write reads back as done, not as unknown.
+      expect((await t.runtime.effects.inspectDispatch(unknown.ref)).state).toBe("dispatched");
+    } finally { await t.runtime.shutdown(); }
+  }, 20_000);
 });
 
 function restored(id: string, parent: string, state: SubagentHandle["state"], workspace = false): SubagentHandle {

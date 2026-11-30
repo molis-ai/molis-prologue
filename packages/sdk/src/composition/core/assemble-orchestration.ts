@@ -1,3 +1,4 @@
+import { createEffectTreePause } from "./effect-tree-pause.js";
 import { subagentResultMaterial } from "../../orchestration/core/index.js";
 /**
  * **编排那一侧：子任务、会话簿记、投递与等待。**
@@ -66,6 +67,7 @@ export function assembleSubagents(
   | "subagentStore"
   | "childStartBarrier"
   | "subagentRegistry"
+  | "effectTreePause"
 > {
   const { input, cells, ledgerFailures, store, random, effects, recordAudit } = scope;
 
@@ -110,14 +112,31 @@ export function assembleSubagents(
       }
     },
   });
+  /*
+   * 一棵会话树里有结果未知的写时整棵树暂停改写（`effect-tree-pause.ts`）。派出之后看一眼有没有新的未知写，有就当场
+   * 告诉那棵树里正在跑的 Run；收口之后投影跟着刷新，人确认已经发生的告诉它们别再做。
+   */
+  const effectTreePause = createEffectTreePause({ effects, registry: subagentRegistry });
   const originalReconcile = effects.reconcile.bind(effects);
+  const originalDispatch = effects.dispatch.bind(effects);
   Object.assign(effects, {
+    dispatch: async (
+      ref: Parameters<EffectChain["dispatch"]>[0],
+      request: Parameters<EffectChain["dispatch"]>[1],
+    ) => {
+      try {
+        return await originalDispatch(ref, request);
+      } finally {
+        effectTreePause.announce();
+      }
+    },
     reconcile: async (
       ref: Parameters<EffectChain["reconcile"]>[0],
       proof: Parameters<EffectChain["reconcile"]>[1],
     ) => {
       const result = await originalReconcile(ref, proof);
       subagentRegistry.refreshCurrentProjection();
+      if (result.state !== "reconcile-required") effectTreePause.settled(result);
       return result;
     },
   });
@@ -127,6 +146,7 @@ export function assembleSubagents(
     subagentStore,
     childStartBarrier,
     subagentRegistry,
+    effectTreePause,
   };
 }
 

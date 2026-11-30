@@ -30,6 +30,7 @@ export async function driveAgentRun(
     | "runtime"
     | "input"
     | "guardrails"
+    | "effectTreePause"
     | "assembly"
     | "defaults"
     | "ledgerFailures"
@@ -111,6 +112,15 @@ export async function driveAgentRun(
   const contextPublication = publishAgentContext(launch, ctx);
   parentIntent.isCancelled = () => ctx.isCancelled();
   parentIntent.onCancel = (listener) => ctx.onCancelRequest(listener);
+  /*
+   * 这一跑在它那棵会话树上登记：树里出现结果未知的写时往这一跑发 `effect-unknown`；人确认某一笔已经发生时，在下一个
+   * 模型边界给模型留一句（应用的话，以数据入模）。
+   */
+  const unwatchTree = scope.effectTreePause.watchRun(ctx.runRef.id, {
+    session: session.ref.id,
+    emit: ctx.emit,
+    note: (text) => { void control.steer({ text, source: "app" }).catch(() => undefined); },
+  });
   const stopParentChildren = ctx.onCancelRequest(() => {
     network.close();
     void subagentRegistry.cancelAll({ session: session.ref, run: ctx.runRef }).catch(() => undefined);
@@ -371,6 +381,7 @@ export async function driveAgentRun(
     stopControl();
     stopParentChildren();
     stopSealed();
+    unwatchTree();
   }
 }
 
