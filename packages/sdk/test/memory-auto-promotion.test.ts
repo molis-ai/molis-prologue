@@ -90,15 +90,51 @@ describe("模型永不自批：只有人或 App 策略能把 candidate 变成 ac
         slots: [{ id: "s1", ...owner, origin: "turn.1", meta: { kind: "convention", classification: { scenes: ["coding"], lifecycle: "long-term" } } }] });
       expect(formed).toMatchObject({ outcome: "completed", items: [{ outcome: "created" }] });
       const [candidate] = await runtime.memoryCandidates.list(owner);
-      expect(candidate).toMatchObject({ state: "pending" });
+      expect(candidate).toMatchObject({ status: "candidate", version: 1 });
       expect(candidate!.meta.approvedBy).toBeUndefined();
       expect(await runtime.memory.list(owner)).toEqual([]);
+      expect(await runtime.memory.get(candidate!.ref)).toBeUndefined();
       expect(gate.calls).toBe(0);
       const entry = await runtime.memoryCandidates.promote(candidate!.ref, { policy: gate.policy, version: gate.version }, { operationId: "promote-1", expectedVersion: 1 });
+      // One record, one CAS: the same reference moves candidate → active and gains its approval.
+      expect(entry).toMatchObject({ ref: candidate!.ref, version: 2, status: "active" });
       expect(entry.meta.approvedBy).toEqual({ by: "policy", policy: gate.policy, version: gate.version });
       expect(gate.calls).toBe(1);
       expect(await runtime.memory.list(owner)).toEqual([entry]);
-      expect((await runtime.memoryCandidates.get(candidate!.ref))?.state).toBe("promoted");
+      expect(await runtime.memoryCandidates.get(candidate!.ref)).toBeUndefined();
+      // A committed promotion replays without asking the policy again.
+      expect(await runtime.memoryCandidates.promote(candidate!.ref, { policy: gate.policy, version: gate.version }, { operationId: "promote-1", expectedVersion: 1 })).toEqual(entry);
+      expect(gate.calls).toBe(1);
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("没有审批就没有 active：模型侧调用与普通编辑、恢复、停用都不能让 candidate 变成 active", async () => {
+    const owner = { scope: "app" as const, owner: APP.appId };
+    const fixture = memoryFixture(APP.appId, [owner], ["write", "approve", "read"]);
+    // The App says yes to everything: floor #5 is the SDK's own rule, not the App's answer.
+    const authority = { defaultContext: { consumer: "test-person", currentScene: "coding", purpose: "management" as const }, authorize: async () => ({ allowed: true }) };
+    const runtime = await createRuntime({ app: APP, host: createMemoryHost({}), config: fixture.config, memoryAuthority: authority });
+    try {
+      const model = runtime.bindMemory({ consumer: "test-agent", currentScene: "coding", purpose: "task" });
+      const candidate = await model.candidates.propose({ ...owner, text: "Prefer pnpm", origin: "turn.1",
+        meta: { kind: "convention", classification: { scenes: ["coding"], lifecycle: "long-term" }, approvedBy: { by: "person" } } },
+      { expectedVersion: 0, operationId: "model-propose" });
+      // A model may only propose; a claimed approval is stripped and the record stays a candidate.
+      expect(candidate).toMatchObject({ status: "candidate", version: 1 });
+      expect(candidate.meta.approvedBy).toBeUndefined();
+      await expect(model.candidates.accept(candidate.ref, { expectedVersion: 1, operationId: "model-accept" })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+      await expect(model.candidates.promote(candidate.ref, { policy: "p", version: 1 }, { expectedVersion: 1, operationId: "model-promote" })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+      await expect(model.memory.resume(candidate.ref, { expectedVersion: 1, operationId: "model-resume" })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+      // Even the App's management verbs other than an approval leave it a candidate.
+      const op = (id: string) => ({ expectedVersion: 1, operationId: id });
+      await expect(runtime.memory.resume(candidate.ref, op("resume"))).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+      await expect(runtime.memory.disable(candidate.ref, "no", op("disable"))).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+      await expect(runtime.memory.update(candidate.ref, { text: "Prefer pnpm!" }, op("update"))).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+      await expect(runtime.memory.setMeta(candidate.ref, { kind: "convention", approvedBy: { by: "person" } }, op("meta"))).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+      expect(await runtime.memoryCandidates.get(candidate.ref)).toMatchObject({ status: "candidate", version: 1 });
+      expect(await runtime.memory.list(owner)).toEqual([]);
+      // Only the person's approval moves it, on the same record.
+      expect(await runtime.memoryCandidates.accept(candidate.ref, op("accept"))).toMatchObject({ ref: candidate.ref, status: "active", version: 2, meta: { approvedBy: { by: "person" } } });
     } finally { await runtime.shutdown(); }
   });
 

@@ -53,9 +53,9 @@ describe("记忆条目的结构化信息、暂停与到期", () => {
     expect((await first.memory.recall({ receiptId: "memory-platform-recall-1", scopes: [user], text: "写周报" })).hits.map((hit) => hit.entry.text)).toEqual(["周报用要点列表"]);
     expect((await first.memory.list(user)).map((entry) => entry.ref.id)).toContain(expired.ref.id);
 
-    await first.memory.pause(kept.ref, "用户停用了", { expectedVersion: 1, operationId: "pause-40" });
+    await first.memory.disable(kept.ref, "用户停用了", { expectedVersion: 1, operationId: "pause-40" });
     expect((await first.memory.recall({ receiptId: "memory-platform-recall-2", scopes: [user], text: "写周报" })).hits).toEqual([]);
-    expect((await first.memory.get(kept.ref))?.paused?.reason).toBe("用户停用了");
+    expect(await first.memory.get(kept.ref)).toMatchObject({ status: "disabled", disabled: { reason: "用户停用了" } });
     const withMeta = await first.memory.setMeta(kept.ref, { ...kept.meta, kind: "convention" }, { expectedVersion: 2, operationId: "setMeta-43" });
     expect(withMeta.version).toBe(kept.version + 2);
     await first.shutdown();
@@ -65,7 +65,7 @@ describe("记忆条目的结构化信息、暂停与到期", () => {
       await second.memory.hydrate([user]);
       const back = (await second.memory.get(kept.ref))!;
       expect(back.meta.kind).toBe("convention");
-      expect(back.paused?.reason).toBe("用户停用了");
+      expect(back).toMatchObject({ status: "disabled", disabled: { reason: "用户停用了" } });
       await second.memory.resume(kept.ref, { expectedVersion: 3, operationId: "resume-53" });
       expect((await second.memory.recall({ receiptId: "memory-platform-recall-3", scopes: [user], text: "写周报", filter: { kinds: ["convention"] } })).hits.map((hit) => hit.entry.text)).toEqual(["周报用要点列表"]);
       expect((await second.memory.recall({ receiptId: "memory-platform-recall-4", scopes: [user], text: "写周报", filter: { kinds: ["fact"] } })).hits).toEqual([]);
@@ -110,18 +110,20 @@ describe("落盘的候选箱", () => {
 
     const second = await onDisk();
     try {
-      await second.memoryCandidates.hydrate([project]);
       await second.memory.hydrate([project]);
-      expect((await second.memoryCandidates.list(project)).map((item) => item.state)).toEqual(["pending", "pending", "pending"]);
+      await second.memory.hydrate([project]);
+      expect((await second.memoryCandidates.list(project)).map((item) => item.status)).toEqual(["candidate", "candidate", "candidate"]);
       await expect(second.memoryCandidates.promote(one.ref, { policy: "molis.write-gate", version: 1 }, { expectedVersion: 1, operationId: "promote" })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
-      expect((await second.memoryCandidates.get(one.ref))?.state).toBe("pending");
+      expect((await second.memoryCandidates.get(one.ref))?.status).toBe("candidate");
       const remembered = await second.memoryCandidates.accept(one.ref, { expectedVersion: 1, operationId: "remember" });
       expect(remembered.meta.approvedBy).toEqual({ by: "person" });
-      expect((await second.memoryCandidates.get(one.ref))?.entry?.id).toBe(remembered.ref.id);
+      // The same record became active; it is no longer a candidate.
+      expect(remembered).toMatchObject({ ref: one.ref, status: "active", version: 2 });
+      expect(await second.memoryCandidates.get(one.ref)).toBeUndefined();
       const accepted = await second.memoryCandidates.accept(sneaky.ref, { expectedVersion: 1, operationId: "accept" }, { text: "发布前先跑全量回归" });
       expect(accepted.meta.approvedBy).toEqual({ by: "person" });
       expect(accepted.text).toBe("发布前先跑全量回归");
-      await second.memoryCandidates.discard(other.ref, { expectedVersion: 1, operationId: "discard" });
+      await second.memory.remove(other.ref, { expectedVersion: 1, operationId: "discard" });
       expect((await failure(() => second.memoryCandidates.accept(other.ref, { expectedVersion: 1, operationId: "accept" }))).code).toBe("MEMORY_NOT_ACCEPTED");
       expect((await failure(() => second.memoryCandidates.accept(one.ref, { expectedVersion: 1, operationId: "different" }, { text: "different" }))).code).toBe("MEMORY_NOT_ACCEPTED");
     } finally {
@@ -153,7 +155,7 @@ describe("开跑时按引用注入记忆", () => {
     const style = await ctx.runtime.memory.write({ ...user, text: "回答用要点列表", origin: "你说的" });
     const long = await ctx.runtime.memory.write({ ...user, text: "很长的背景：" + "项目细节".repeat(80), origin: "你说的" });
     const paused = await ctx.runtime.memory.write({ ...user, text: "已经停用的偏好", origin: "你说的" });
-    await ctx.runtime.memory.pause(paused.ref, "停用", { expectedVersion: 1, operationId: "pause-135" });
+    await ctx.runtime.memory.disable(paused.ref, "停用", { expectedVersion: 1, operationId: "pause-135" });
     const gone = await ctx.runtime.memory.write({ ...user, text: "删掉的那条", origin: "你说的" });
     await ctx.runtime.memory.purge(gone.ref, { expectedVersion: 1, operationId: "purge-137" });
     const { pack, run } = await ctx.runtime.startAgentRun({
@@ -251,7 +253,8 @@ describe("候选进库时 App 写上出处；纠正型候选并入已有那一�
       const settled = await runtime.memoryCandidates.settleInto(fix.ref, { ref: old.ref, expectedVersion: 1, change: { text: "周报用要点列表" } }, { by: "person" }, { expectedVersion: 1, operationId: "settle" });
       expect(settled.ref.id).toBe(old.ref.id);
       expect(settled.meta.approvedBy).toEqual({ by: "person" });
-      expect((await runtime.memoryCandidates.get(fix.ref))?.state).toBe("accepted");
+      // The settled candidate is consumed; its target carries the change.
+      expect(await runtime.memoryCandidates.get(fix.ref)).toBeUndefined();
       expect((await runtime.memory.list(project)).length).toBe(2);
       const other = await runtime.memoryCandidates.propose({ ...project, text: "别处的", origin: "o" }, { expectedVersion: 0, operationId: "propose-255" });
       const elsewhere = await runtime.memory.write({ scope: "project", owner: "q", text: "别的项目", origin: "o" });

@@ -172,7 +172,7 @@ describe("offline recovery inspection through public Node entry points", () => {
     await f.host.storage.commit({ kind: INDEX, id: session.ref.id, expectedVersion: 0, metadata: { schema: 1 }, secureBody: new TextEncoder().encode("App owned private index") });
     const target = directory(); cpSync(f.root, target, { recursive: true });
     await bound.memory.purge(entry.ref, { expectedVersion: 2, operationId: "remove" });
-    await bound.candidates.purge(candidate.ref, { expectedVersion: 1, operationId: "candidate-remove" });
+    await bound.memory.purge(candidate.ref, { expectedVersion: 1, operationId: "candidate-remove" });
     const preview = await session.previewPurge(); await session.purge(preview); await f.stop();
     const before = bytes(f.root), targetBefore = bytes(target);
     const source = await open(f.options), restored = await open({ ...f.options, storageRoot: target });
@@ -180,12 +180,15 @@ describe("offline recovery inspection through public Node entry points", () => {
     expect(await source.inspectMemory({ ref: candidate.ref, identity: OWNER })).toEqual({ state: "cleared" });
     expect(await source.inspectMemory({ ref: entry.ref, identity: OTHER })).toEqual({ state: "absent" });
     expect(await restored.inspectMemory({ ref: entry.ref, identity: OWNER })).toMatchObject({ state: "present", target: { ref: entry.ref, expectedVersion: 2, identity: OWNER } });
-    expect(await restored.inspectMemory({ ref: candidate.ref, identity: OWNER })).toMatchObject({ state: "present", target: { ref: candidate.ref, expectedVersion: 1, sources: null } });
+    expect(await restored.inspectMemory({ ref: candidate.ref, identity: OWNER })).toMatchObject({ state: "present", target: { ref: candidate.ref, expectedVersion: 1, state: "candidate" } });
     expect(await source.inspectSession({ ref: session.ref })).toEqual({ state: "purged", termination: { preview, phase: "complete", version: preview.atVersion + 2 } });
     expect(await restored.inspectSession({ ref: session.ref })).toEqual({ state: "present", preview, sessionState: "active" });
     expect(await source.inspectSession({ ref: { kind: "session", id: "missing", revision: 1 } })).toEqual({ state: "absent" });
-    const page = await restored.previewMemoryPurge({ kind: "memory", ...OWNER, sessionRef: session.ref });
-    expect(page).toMatchObject({ outcome: "completed", exhausted: true, items: [{ ref: entry.ref, expectedVersion: 2, sessionRef: session.ref }] });
+    const page = await restored.previewMemoryPurge({ ...OWNER, sessionRef: session.ref });
+    // One registry: the Session-bound record and candidate are listed together.
+    expect(page).toMatchObject({ outcome: "completed", exhausted: true });
+    expect(page.items.find(item => item.ref.id === entry.ref.id)).toMatchObject({ expectedVersion: 2, sessionRef: session.ref, state: "active" });
+    expect(page.items.map(item => item.ref.id).sort()).toEqual([entry.ref.id, candidate.ref.id].sort());
     expect(JSON.stringify(page)).not.toMatch(/Private|origin|text|evidence/);
     expect((await source.storage.list({ kind: INDEX })).records).toHaveLength(1);
     expect((await source.storage.get({ kind: INDEX, id: session.ref.id }))?.hasSecureBody).toBe(true);
@@ -235,7 +238,7 @@ describe("offline recovery inspection through public Node entry points", () => {
     await f.stop(); writeFileSync(join(f.root, "storage.key"), Buffer.alloc(32, 17));
     const before = bytes(f.root), source = await open(f.options);
     await expect(source.inspectMemory({ ref: entry.ref, identity: OWNER })).rejects.toMatchObject({ code: "STORAGE_ENCRYPTION_UNAVAILABLE" });
-    await expect(source.previewMemoryPurge({ ...OWNER, kind: "memory" })).rejects.toMatchObject({ code: "STORAGE_ENCRYPTION_UNAVAILABLE" });
+    await expect(source.previewMemoryPurge({ ...OWNER })).rejects.toMatchObject({ code: "STORAGE_ENCRYPTION_UNAVAILABLE" });
     expect(bytes(f.root)).toEqual(before);
   });
 
@@ -264,7 +267,7 @@ describe("offline recovery inspection through public Node entry points", () => {
     await f.runtime.store.commit({ ...key, expectedVersion: record.version, metadata, secureBody: body }); await f.stop();
     const before = bytes(f.root), source = await open(f.options);
     await expect(source.inspectMemory({ ref: entry.ref, identity: OWNER })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
-    await expect(source.previewMemoryPurge({ ...OWNER, kind: "memory" })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+    await expect(source.previewMemoryPurge({ ...OWNER })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
     expect(bytes(f.root)).toEqual(before);
   });
 
@@ -278,26 +281,12 @@ describe("offline recovery inspection through public Node entry points", () => {
     expect((await source.sessionTerminations({})).items[0]?.phase).toBe("cleaning"); expect(bytes(f.root)).toEqual(before);
   });
 
-  it("inspects an unfinished candidate decision as a present original without repairing it", async () => {
-    const f = await ready(), candidate = await f.runtime.memoryCandidates.propose({ ...OWNER, text: "Candidate", origin: "person" }, { expectedVersion: 0, operationId: "propose" });
-    const commit = f.host.storage.commit.bind(f.host.storage);
-    f.host.storage.commit = async request => {
-      if (request.kind.endsWith("~memory-candidates") && request.expectedVersion >= 2) throw new Error("candidate completion failure");
-      return commit(request);
-    };
-    await expect(f.runtime.memoryCandidates.accept(candidate.ref, { expectedVersion: 1, operationId: "accept" })).rejects.toThrow("candidate completion failure");
-    f.host.storage.commit = commit; await f.stop(); const before = bytes(f.root), source = await open(f.options);
-    expect(await source.inspectMemory({ ref: candidate.ref, identity: OWNER })).toMatchObject({ state: "present" });
-    expect(await source.previewMemoryPurge({ kind: "memory-candidate", ...OWNER })).toMatchObject({ outcome: "completed", items: [{ ref: candidate.ref }], exhausted: true });
-    expect(bytes(f.root)).toEqual(before);
-  });
-
   it("holds fixed App kind and declared scopes and refuses raw SDK access", async () => {
     const f = await ready(); await f.runtime.memory.write({ ...OWNER, text: "Original", origin: "person" }); await f.stop();
     const before = bytes(f.root), source = await open(f.options);
     await expect(source.storage.list({ kind: `${APP.appId}~memories` })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
     await expect(source.storage.list({ kind: "different-index" })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
-    await expect(source.previewMemoryPurge({ kind: "memory", scope: "user", owner: "unknown" })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    await expect(source.previewMemoryPurge({ scope: "user", owner: "unknown" })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
     const { appStorageKind: _kind, ...without } = f.options, absent = await open(without);
     await expect(absent.storage.list({ kind: INDEX })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
     await expect(open({ ...f.options, appStorageKind: `${APP.appId}~sessions` })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
@@ -316,7 +305,7 @@ describe("offline recovery inspection through public Node entry points", () => {
     const before = bytes(f.root), source = await open({ ...f.options, memory: { ...f.options.memory, authority } });
     await expect(source.inspectMemory({ ref: entry.ref, identity: OWNER })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
     revocation = new AbortController();
-    await expect(source.previewMemoryPurge({ kind: "memory", ...OWNER })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    await expect(source.previewMemoryPurge({ ...OWNER })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
     expect(bytes(f.root)).toEqual(before);
   });
 
@@ -329,7 +318,7 @@ describe("offline recovery inspection through public Node entry points", () => {
     const source = await open({ ...f.options, memory: { ...f.options.memory, authority } }), before = bytes(f.root);
     held = true;
     const promise = method === "exact" ? source.inspectMemory({ ref: entry.ref, identity: OWNER, signal: abort.signal })
-      : source.previewMemoryPurge({ kind: "memory", ...OWNER, signal: abort.signal });
+      : source.previewMemoryPurge({ ...OWNER, signal: abort.signal });
     await gate.entered;
     let closed: Promise<void> | undefined;
     if (action === "cancel") abort.abort(); if (action === "revoke") allowed = false; if (action === "close") closed = source.close();

@@ -1,6 +1,6 @@
 import { createPrologueError, isPrologueError } from "../../kernel/core/index.js";
 import { snapshotMemoryContent, type MemoryContentLimits } from "./content.js";
-import { freezeMemoryValue, type MemoryEntry } from "./memory-record.js";
+import { freezeMemoryValue, type MemoryRecord } from "./memory-record.js";
 import type { MemoryRecaller, MemoryRecallerResult, MemoryRecallerUsage } from "./recaller.js";
 import type { RecallHit, RecallQuery } from "./memory-recall.js";
 import type { RecallCandidate, RecallReader } from "./recall-candidates.js";
@@ -33,7 +33,7 @@ export async function runMemoryRecaller(input: {
   readonly contentLimits: MemoryContentLimits;
 }): Promise<{ readonly hits: readonly RecallHit[]; readonly native: readonly RecallCandidate[]; readonly failure?: { readonly error: unknown; readonly outcome: "unavailable" | "failed" } }> {
   const { recaller, query, reader } = input;
-  const issued = new Map<string, MemoryEntry>(), native = new Map<string, RecallCandidate>();
+  const issued = new Map<string, MemoryRecord>(), native = new Map<string, RecallCandidate>();
   let open = true, pending = 0, invalidRead = false, queue = Promise.resolve();
   let invalidError: unknown;
   const inputValue = <T>(read: () => T): T => {

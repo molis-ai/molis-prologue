@@ -131,7 +131,7 @@ export interface StorageWriteContext {
 
 /**
  * Trusted App write fence and logical write observer on `ScopedStorage`.
- * Receives logical `kind` names (e.g. `"sessions"`, `"memories"`, `"memory-candidates"`) without exposing the
+ * Receives logical `kind` names (e.g. `"sessions"`, `"memories"`) without exposing the
  * Runtime's internal owner prefix. Can only tighten/observe; never bypasses Runtime closed state or Host checks.
  */
 export interface StorageGuard {

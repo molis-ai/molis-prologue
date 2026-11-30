@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { createRuntime, isTerminalEventType, type AgentMemoryControl, type AgentMemoryExpansionReceipt, type MemoryEntry, type ModelEvent, type Run, type ScenarioPack } from "../src/index.js";
+import { createRuntime, isTerminalEventType, type AgentMemoryControl, type AgentMemoryExpansionReceipt, type MemoryRecord, type ModelEvent, type Run, type ScenarioPack } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 
@@ -72,7 +72,7 @@ async function fixture(options: { rounds?: number; compact?: boolean; expires?: 
   return { runtime, entries, requests, compacted, inGrant, continueGrant,
     revoke() { allow = false; }, denyUpdated() { denyUpdated = true; }, expire() { wallTime += 1001; }, hold() { holdGrant = true; }, get grantHeld() { return grantHeld; },
     setTool(fn: typeof onTool) { onTool = fn; }, setPrepare(fn: typeof afterPrepare) { afterPrepare = fn; },
-    async start(pinned: readonly MemoryEntry[] = [entries[0]!]) {
+    async start(pinned: readonly MemoryRecord[] = [entries[0]!]) {
       const started = await runtime.startAgentRun({ session,
         start: { protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/chat`, credentialRef, model: "local", messages: [{ role: "user", text: "Perform the App action and continue answering." }] },
         agent: { idempotencyKey: "current-projection", mode: "build", characterRef: reader.ref, toolNames: ["edit-memory"], budget: { maxTurns: 10 },
@@ -89,14 +89,13 @@ async function fixture(options: { rounds?: number; compact?: boolean; expires?: 
   };
 }
 
-it.each(["disable", "pause", "edit", "remove", "purge"] as const)("a tool can %s consumed memory and the next real request continues without the old projection", async (action) => {
+it.each(["disable", "edit", "remove", "purge"] as const)("a tool can %s consumed memory and the next real request continues without the old projection", async (action) => {
   const f = await fixture();
   try {
     const entry = f.entries[0]!;
     f.setTool(async () => {
       const options = { expectedVersion: 1, operationId: `tool-${action}` };
       if (action === "disable") await f.runtime.memory.disable(entry.ref, "person opted out", options);
-      else if (action === "pause") await f.runtime.memory.pause(entry.ref, "person paused", options);
       else if (action === "edit") await f.runtime.memory.update(entry.ref, { text: UPDATED }, options);
       else await f.runtime.memory[action](entry.ref, options);
       return "App action completed; continue the user's work.";
@@ -113,7 +112,7 @@ it.each(["disable", "pause", "edit", "remove", "purge"] as const)("a tool can %s
     const persisted = await f.runtime.memory.get(entry.ref);
     if (action === "purge" || action === "remove") expect(persisted).toBeUndefined();
     else if (action === "edit") expect(persisted).toMatchObject({ version: 2, text: UPDATED });
-    else expect(persisted).toMatchObject({ version: 2, [action === "disable" ? "disabled" : "paused"]: { reason: expect.any(String) } });
+    else expect(persisted).toMatchObject({ version: 2, status: "disabled", disabled: { reason: expect.any(String) } });
   } finally { await f.close(); }
 }, 20_000);
 
