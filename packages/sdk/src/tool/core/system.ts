@@ -369,7 +369,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
                 description: "Frozen choices. The answer is taken from these labels.",
               },
               multiple: { type: "boolean", description: "Allow more than one choice. Default false." },
-              allowOther: { type: "boolean", description: "Allow a free-text other. Default false." },
+              allowOther: { type: "boolean", description: "Allow a free-text other. Default true; set false to offer only the choices." },
             },
             required: ["prompt", "options"],
           },

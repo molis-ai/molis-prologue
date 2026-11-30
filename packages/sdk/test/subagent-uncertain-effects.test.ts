@@ -594,6 +594,16 @@ describe("tree pause: approval, messages and what counts as unknown (H1 review)"
     expect(paused.pausedNotice("root", { name: "session-send", kind: "external_send" })).toBeDefined();
   });
 
+  it("an open read never pauses the tree: only non-read unknown effects count (R4-06, floor #3)", () => {
+    const registry = createSubagentRegistry({ newId: () => "new", now: async () => 0, sleep: async () => {}, sessionNeedsReconcile: () => false });
+    registry.restore({ handle: restored("crashed", "root", "reconcile-required") });
+    const read = { ref: mintRef("effect", "r1"), state: "reconcile-required", decision: { outcome: "allow", reason: "rule-allow" }, pending: undefined, preparedAtMs: 0,
+      proposal: { kind: "read", subject: { what: "path", segments: ["a.md"] }, summary: "read a.md", inputFingerprint: "fp-r", origin: { session: "crashed" } } } as unknown as Effect;
+    const pause = createEffectTreePause({ effects: { openEffects: () => [read] }, edges: () => registry.list() });
+    expect(pause.pausedNotice("root", { name: "run-command", kind: "exec" })).toBeUndefined();
+    expect(pause.pausedNotice("crashed", { name: "write", kind: "local_write" })).toBeUndefined();
+  });
+
   it("after a restart an unknown write in the tree still pauses a sibling's writes; reconcile clears it in the same Run", async () => {
     const reconciled = gate();
     const t = await pausedTree({

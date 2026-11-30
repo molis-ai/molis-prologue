@@ -136,20 +136,125 @@ describe("带类型的题：一份问卷里问到完成一件事所需的信息"
       .map((p) => [p.question, p.reason])).toEqual([[0, "answered-twice"], [7, "unknown-question"], [1, "unanswered"]]);
   });
 
-  it("写坏的题在打开前就被拒：不属于该题型的字段、坏预填、对象题预填、重复 id", async () => {
+  it("写坏的约束在打开前就被拒：界颠倒、对象题没说种类、重复 id", async () => {
     const { pendings, now } = await ledger();
     const open = (questions: readonly PendingQuestion[]) =>
       failure(() => pendings.open({ kind: "questionnaire", why: "?", questions, ttlMs: 1_000 }, now));
     const text = { index: 0, type: "text", prompt: "t", options: [] } as const;
-    expect((await open([{ ...text, integer: true }])).message).toContain('"integer" does not apply');
-    expect((await open([{ ...text, options: [{ index: 0, label: "x" }] }])).message).toContain("only choice questions carry options");
-    expect((await open([{ ...text, maxLength: 5, default: "too long" }])).message).toContain("default does not fit");
     expect((await open([{ index: 0, type: "number", prompt: "n", options: [], min: 5, max: 1 }])).message).toContain("min is above its max");
-    expect((await open([{ index: 0, type: "reference", prompt: "r", options: [], refKinds: ["goal"], default: "g-1" }])).message)
-      .toContain("nothing is prefilled");
     expect((await open([{ index: 0, type: "reference", prompt: "r", options: [] }])).message).toContain("distinct kinds");
     expect((await open([{ ...text, id: "a" }, { ...text, index: 1, id: "a" }])).message).toContain("must be unique");
-    expect((await open([{ index: 0, prompt: "c", options: [{ index: 0, label: "a" }], default: [3] }])).message).toContain("valid option numbers");
+  });
+
+  it("E-01 别的题型的字段与交不上的预填冻结时丢掉，题照常打开、照常答得了（原来整组拒）", async () => {
+    const { pendings, now } = await ledger();
+    const text = { index: 0, type: "text", prompt: "t", options: [] } as const;
+    const opened = await pendings.open({
+      kind: "questionnaire",
+      why: "?",
+      questions: [
+        { ...text, integer: true, unit: "分钟", allowOther: true, refKinds: ["goal"], options: [{ index: 0, label: "x" }] },
+        { ...text, index: 1, maxLength: 5, default: "too long" },
+        { index: 2, type: "reference", prompt: "r", options: [], refKinds: ["goal"], default: "g-1", multiline: true },
+        { index: 3, prompt: "c", options: [{ index: 0, label: "a" }], default: [3], maxLength: 9, min: 1 },
+      ],
+      ttlMs: 60_000,
+    }, now);
+    expect(opened.questions[0]).toEqual({ index: 0, type: "text", prompt: "t", options: [] });
+    expect(opened.questions[1]).toEqual({ index: 1, type: "text", prompt: "t", options: [], maxLength: 5 });
+    expect(opened.questions[2]).toEqual({ index: 2, type: "reference", prompt: "r", options: [], refKinds: ["goal"] });
+    expect(opened.questions[3]).toEqual({ index: 3, prompt: "c", options: [{ index: 0, label: "a" }], allowOther: true });
+    const answers = [
+      { question: 0, value: "ok" },
+      { question: 1, value: "short" },
+      { question: 2, value: [{ kind: "goal", id: "g-1", label: "目标" }] },
+      { question: 3, indexes: [0] },
+    ];
+    expect(validateQuestionnaireAnswer(opened.questions, answers)).toEqual([]);
+    const settled = await pendings.answer(opened.ref, { kind: "questionnaire", answers }, now);
+    expect(settled.picked?.map((one) => one.question)).toEqual([0, 1, 2, 3]);
+  });
+
+  it("E-01 题的 id 收 camelCase 与 kebab-case；日期时间题收不带时区的本地时刻；选填题不答就是留空", async () => {
+    const { pendings, now } = await ledger();
+    const opened = await pendings.open({
+      kind: "questionnaire",
+      why: "?",
+      questions: [
+        { index: 0, id: "dueDate", type: "datetime", prompt: "几点？", options: [], min: "2026-03-01T08:00", max: "2026-03-01T18:00+00:00" },
+        { index: 1, id: "yaml-lib", prompt: "用哪个？", options: [{ index: 0, label: "a" }], required: false },
+        { index: 2, id: "note", type: "text", prompt: "备注", options: [], required: false },
+      ],
+      ttlMs: 60_000,
+    }, now);
+    expect(opened.questions.map((one) => one.id)).toEqual(["dueDate", "yaml-lib", "note"]);
+    // 不带偏移的本地时刻收下；界按同一个读法比（和机器所在时区无关）。
+    expect(validateQuestionnaireAnswer(opened.questions, [{ question: 0, value: "2026-03-01T07:59" }]).map((p) => p.reason)).toEqual(["too-early"]);
+    expect(validateQuestionnaireAnswer(opened.questions, [{ question: 0, value: "2026-03-01T09:30" }])).toEqual([]);
+    expect(validateQuestionnaireAnswer(opened.questions, [{ question: 0, value: "2026-03-01 09:30" }]).map((p) => p.reason)).toEqual(["bad-date"]);
+    // 只答必填的那一道：选填的两道不算漏答，取值是空选与 `null`。
+    const settled = await pendings.answer(opened.ref, { kind: "questionnaire", answers: [{ question: 0, value: "2026-03-01T09:30" }] }, now);
+    expect(settled.picked).toEqual([
+      { question: 0, id: "dueDate", labels: [], other: undefined, type: "datetime", value: "2026-03-01T09:30" },
+      { question: 1, id: "yaml-lib", labels: [], other: undefined },
+      { question: 2, id: "note", labels: [], other: undefined, type: "text", value: null },
+    ]);
+    // 必填的那一道照旧不许漏。
+    expect(validateQuestionnaireAnswer(opened.questions, []).map((p) => [p.question, p.reason])).toEqual([[0, "unanswered"]]);
+  });
+
+  it("E-01 选填题没答的补在自己的题号位置上：picked 按题序给", async () => {
+    const { pendings, now } = await ledger();
+    const opened = await pendings.open({
+      kind: "questionnaire",
+      why: "?",
+      questions: [
+        { index: 0, type: "text", prompt: "a", options: [] },
+        { index: 1, type: "text", prompt: "b", options: [], required: false },
+        { index: 2, prompt: "c", options: [{ index: 0, label: "x" }] },
+      ],
+      ttlMs: 60_000,
+    }, now);
+    const settled = await pendings.answer(opened.ref, {
+      kind: "questionnaire",
+      answers: [{ question: 2, indexes: [0] }, { question: 0, value: "one" }],
+    }, now);
+    expect(settled.picked?.map((one) => [one.question, one.labels, one.value])).toEqual([
+      [0, [], "one"],
+      [1, [], null],
+      [2, ["x"], undefined],
+    ]);
+  });
+
+  it("E-01 日期时间一边带偏移一边不带：按墙钟比、不管偏移；两边都带才按真实时刻比（R4-06 M2）", async () => {
+    const { pendings, now } = await ledger();
+    const opened = await pendings.open({
+      kind: "questionnaire",
+      why: "?",
+      questions: [{ index: 0, type: "datetime", prompt: "几点？", options: [], min: "2026-03-01T09:00+08:00", max: "2026-03-01T18:00+08:00" }],
+      ttlMs: 60_000,
+    }, now);
+    const reasons = (value: string) => validateQuestionnaireAnswer(opened.questions, [{ question: 0, value }]).map((p) => p.reason);
+    // 不带偏移：按墙钟比，东八区的 17:00 在 09:00–18:00 里。
+    expect(reasons("2026-03-01T17:00")).toEqual([]);
+    expect(reasons("2026-03-01T03:00")).toEqual(["too-early"]);
+    expect(reasons("2026-03-01T18:30")).toEqual(["too-late"]);
+    // 两边都带偏移：按真实时刻比。UTC 09:00 是东八区 17:00；UTC 10:30 是东八区 18:30。
+    expect(reasons("2026-03-01T09:00Z")).toEqual([]);
+    expect(reasons("2026-03-01T10:30Z")).toEqual(["too-late"]);
+    expect(reasons("2026-03-01T17:00+08:00")).toEqual([]);
+  });
+
+  it("E-01 两个界偏移不一样、按墙钟颠倒（不带偏移的答案哪个都交不上）：开题就按界颠倒拒（R4-06 L3）", async () => {
+    const { pendings, now } = await ledger();
+    const refused = await failure(() => pendings.open({
+      kind: "questionnaire",
+      why: "?",
+      // 按真实时刻是 01:00Z 到 08:00Z，没颠倒；按墙钟是 09:00 到 08:00，颠倒了。
+      questions: [{ index: 0, type: "datetime", prompt: "几点？", options: [], min: "2026-03-01T09:00+08:00", max: "2026-03-01T08:00+00:00" }],
+      ttlMs: 1_000,
+    }, now));
+    expect(refused.message).toContain("min is above its max");
   });
 
   it("数字题的单位只用来显示：只有数字题收，一行、有界；答案仍是不带单位的数", async () => {
@@ -157,7 +262,6 @@ describe("带类型的题：一份问卷里问到完成一件事所需的信息"
     const open = (questions: readonly PendingQuestion[]) =>
       failure(() => pendings.open({ kind: "questionnaire", why: "?", questions, ttlMs: 1_000 }, now));
     const number = { index: 0, type: "number", prompt: "多久？", options: [], max: 240 } as const;
-    expect((await open([{ index: 0, type: "text", prompt: "t", options: [], unit: "分钟" }])).message).toContain('"unit" does not apply');
     for (const unit of ["", "  ", "分\n钟", "x".repeat(25)]) {
       expect((await open([{ ...number, unit }])).message).toContain("unit must be one line");
     }
@@ -439,8 +543,8 @@ describe("Agent 循环里的带类型的题", () => {
     const pattern = new RegExp(stated!);
     // The description's own examples, and ids either side of each part of the pattern.
     const examples = [...id.matchAll(/"([^"]+)"/g)].map((match) => match[1]!);
-    expect(examples).toEqual(["deadline", "repeat_count"]);
-    const ids = [...examples, "a", "x".repeat(32), "yaml-lib", "Deadline", "1st", "x".repeat(33), "repeat count", ""];
+    expect(examples).toEqual(["deadline", "dueDate", "repeat-count"]);
+    const ids = [...examples, "a", "x".repeat(64), "yaml-lib", "Deadline", "1st", "repeat_count", "x".repeat(65), "repeat count", "-x", ""];
     expect(ids.some((one) => pattern.test(one)) && ids.some((one) => !pattern.test(one))).toBe(true);
 
     for (const one of ids) {

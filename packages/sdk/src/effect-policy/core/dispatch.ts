@@ -1,10 +1,33 @@
 import type { DispatchPermit, DispatchProof, DispatchReceipt } from "../../host/core/index.js";
 import {
   createPrologueError,
+  isPrologueError,
   type ExactRef
 } from "../../kernel/core/index.js";
 import type { DispatchAuthority, Effect, EffectChain, Held } from './chain.js';
+/**
+ * 派出许可的有效期：这一下自己说要跑多久（`timeoutMs`）再加一段缓冲；没说的按一分钟。
+ *
+ * 只是给开闸方看的提示，不是上限：Host 收口不看过期（`HP-20`），跑得比许可久的那一笔照样收得了口。
+ */
 const DISPATCH_TTL_MS = 60_000;
+const DISPATCH_TTL_GRACE_MS = 30_000;
+
+function dispatchTtl(timeoutMs: number | undefined): number {
+  return timeoutMs !== undefined && Number.isFinite(timeoutMs) && timeoutMs > 0
+    ? timeoutMs + DISPATCH_TTL_GRACE_MS
+    : DISPATCH_TTL_MS;
+}
+
+/**
+ * 结果说不清时落在哪儿。**只有改外界的那几档才进对账**：一笔读（`read`）没有要对的账——基础设施失败（开派出、
+ * 收口、落盘出错，或重启后停在 `dispatching` 说不出结果）一律收成 `failed`，再读一次就是了（底线 #3：纯只读
+ * 绝不推进对账态）。
+ */
+function unknownOutcome(entry: Held): "failed" | "reconcile-required" {
+  return entry.proposal.kind === "read" ? "failed" : "reconcile-required";
+}
+
 interface DispatchState {
   load(ref: ExactRef<'effect'>): { id: string; entry: Held };
   view(id: string, entry: Held): Effect;
@@ -16,6 +39,13 @@ interface DispatchState {
   assertGranted(entry: Held): void;
   /** 现在不许派的原因（装配根给的 `dispatchHold`）；`undefined` 就是可以派。 */
   holdReason(id: string, entry: Held): string | undefined;
+  /** 已知的结果（重试过一次）仍没落上盘：报出去，不吞。 */
+  storeFailed(id: string, error: unknown): void;
+  /**
+   * 第一次写撞上 `STORAGE_CONFLICT`：重读一次这一笔在盘上的版本。盘上仍是本进程写下的 `dispatching`（派出次数相同）
+   * 才回 `true`、可以重写；别的 Runtime 已收口或记录没了回 `false`，不重写。
+   */
+  refreshStored(id: string, dispatches: number): Promise<boolean>;
 }
 /** The only dispatch/reconciliation path; state commits still use the chain's write lane. */
 export class EffectDispatch {
@@ -52,7 +82,7 @@ export class EffectDispatch {
   };
   classifyDispatched = async (entry: Held): Promise<Held> => {
     if (this.authority === undefined) {
-      return { ...entry, state: "reconcile-required" };
+      return { ...entry, state: unknownOutcome(entry) };
     }
     let receipt: DispatchReceipt;
     try {
@@ -60,13 +90,13 @@ export class EffectDispatch {
         fingerprint: entry.proposal.inputFingerprint,
       });
     } catch {
-      return { ...entry, state: "reconcile-required" };
+      return { ...entry, state: unknownOutcome(entry) };
     }
     if (receipt.state === "not-dispatched") {
       return { ...entry, state: "failed" };
     }
     if (receipt.state === "unknown") {
-      return { ...entry, state: "reconcile-required" };
+      return { ...entry, state: unknownOutcome(entry) };
     }
     return {
       ...entry,
@@ -75,7 +105,7 @@ export class EffectDispatch {
   };
   dispatch: EffectChain['dispatch'] = async (ref, request) => {
     const { load, view, held, enqueue, persist, assertScope } = this.state;
-    const { recheck, run } = request;
+    const { recheck, run, timeoutMs } = request;
     const loaded = load(ref);
     assertScope(loaded.id, request);
     this.rejectUnlessDispatchable(loaded.entry);
@@ -110,19 +140,29 @@ export class EffectDispatch {
     });
 
     const { id, entry } = load(ref);
-    const rememberResult = async (next: Held, required: boolean): Promise<void> => {
+    /*
+     * 派出之后的结果落盘。**结果是什么由 Host 和这一下自己说了算，落盘只是记下来**：写不下去就再写一次，仍写不下去
+     * 就报一笔（`storeFailed`），内存里照样记成已知的那个结果——不把一笔做完了的、明确失败了的伪造成「结果未知」去锁
+     * 对账，也不拿存储的错盖掉这一下自己的结果。盘上留着 `dispatching`，重启时按 Host 派出栅栏重新分类（有回执就是
+     * 那个结果）。
+     */
+    const rememberResult = async (state: Held["state"]): Promise<void> => {
       await enqueue(async () => {
-        const live = load(ref).entry;
-        const written: Held = { ...live, state: next.state };
+        const written: Held = { ...load(ref).entry, state };
         try {
           await persist({ effects: [{ id, entry: written }] });
-          held.set(id, written);
-        } catch (error) {
-          held.set(id, { ...live, state: "reconcile-required" });
-          if (required) {
-            throw error;
+        } catch (first) {
+          try {
+            // 版本冲突：盘上那一笔还是我们写的 `dispatching` 才按新版本重写；别人已收口（或记录没了）就不覆盖，报一笔。
+            if (isPrologueError(first) && first.code === "STORAGE_CONFLICT" && !(await this.state.refreshStored(id, written.dispatches))) {
+              throw first;
+            }
+            await persist({ effects: [{ id, entry: written }] });
+          } catch (error) {
+            this.state.storeFailed(id, error);
           }
         }
+        held.set(id, written);
       });
     };
 
@@ -131,11 +171,11 @@ export class EffectDispatch {
       permit = await this.authority?.openDispatch({
         fingerprint: entry.proposal.inputFingerprint,
         policyReceipt: id,
-        ttlMs: DISPATCH_TTL_MS,
+        ttlMs: dispatchTtl(timeoutMs),
       });
     } catch (error) {
       const knownClear = await this.hostKnowsNotDispatched(load(ref).entry);
-      await rememberResult({ ...load(ref).entry, state: knownClear ? "failed" : "reconcile-required" }, false);
+      await rememberResult(knownClear ? "failed" : unknownOutcome(entry));
       throw error;
     }
     try {
@@ -145,11 +185,9 @@ export class EffectDispatch {
     } catch (error) {
       const code = (error as { code?: unknown } | undefined)?.code;
       const unknown = code === "EFFECT_RECONCILE_REQUIRED";
-      await rememberResult(
-        { ...load(ref).entry, state: unknown ? "reconcile-required" : "failed" },
-        true,
-      );
-      if (permit !== undefined && !unknown) {
+      await rememberResult(unknown ? unknownOutcome(entry) : "failed");
+      // 收成 `failed` 的（含读的「结果未知」）都在 Host 那边收口成失败，那一行不停在 `unknown`；真未知的写不收，留给对账。
+      if (permit !== undefined && (!unknown || unknownOutcome(entry) === "failed")) {
         await this.authority?.closeDispatch({ permit, ok: false }).catch(() => undefined);
       }
       throw error;
@@ -159,15 +197,10 @@ export class EffectDispatch {
         await this.authority?.closeDispatch({ permit, ok: true });
       }
     } catch (error) {
-      await rememberResult({ ...load(ref).entry, state: "reconcile-required" }, false);
+      await rememberResult(unknownOutcome(entry));
       throw error;
     }
-    try {
-      await rememberResult({ ...load(ref).entry, state: "completed" }, true);
-    } catch (error) {
-      await rememberResult({ ...load(ref).entry, state: "reconcile-required" }, false);
-      throw error;
-    }
+    await rememberResult("completed");
     const done = load(ref).entry;
     return { ref, state: done.state, dispatches: done.dispatches };
   };

@@ -295,6 +295,14 @@ export function assembleStorage(
     ...(runPermissions === undefined ? {} : { permissions: runPermissions.wiring }),
     // 会话树停写的那一道在子任务登记建好之后才接上（`assembleSubagents`）；之前没有会话树，也就不停。
     dispatchHold: (effect) => dispatchHold.current?.(effect),
+    // 已知的派出结果没落上盘：记一笔，不吞（内存里仍是那个结果，重启时按 Host 栅栏重新分类）。
+    onDispatchStoreFailure: (id, error) => {
+      ledgerFailures.push({
+        seq: ledgerFailures.length + 1,
+        kind: "ledger-write-failed",
+        detail: `effect ${id}: ${(error as Error | undefined)?.message ?? "unknown reason"}`,
+      });
+    },
   });
   /*
    * 落盘失败报到事件账失败那一处去。**不吞**——吞了就等于重启之后

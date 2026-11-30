@@ -425,6 +425,7 @@ export function attachCommandMutations(
         let receipt: CommandReceipt | undefined;
         await input.effects.dispatch(effect.ref, {
           recheck: () => input.limits.mayRunCommands,
+          timeoutMs: plan.timeoutMs,
           run: async () => {
             if (stoppedBeforeDispatch(plan.commandId)) {
               throw notDispatchedError();

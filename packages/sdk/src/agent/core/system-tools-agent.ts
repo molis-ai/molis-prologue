@@ -63,7 +63,8 @@ function parseAskUserQuestions(
       prompt: row.prompt,
       options,
       ...(row.multiple === true ? { multiple: true } : {}),
-      ...(row.allowOther === true ? { allowOther: true } : {}),
+      // 「其他」默认开：只有模型明写 `false` 才关。
+      ...(row.allowOther === false ? { allowOther: false } : {}),
     };
   });
 }

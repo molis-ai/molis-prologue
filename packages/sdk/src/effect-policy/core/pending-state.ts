@@ -282,25 +282,30 @@ const ORIGIN_TEXT_FIELDS = ["session", "run", "character"] as const;
 const ORIGIN_STAMP_FIELDS = ["toolCall", "modelCall"] as const;
 
 /**
- * 归属里编号（`toolCall`、`modelCall`、`step.board`、`step.node`）最长多少字符。
+ * 归属里编号（`toolCall`、`modelCall`、`step.board`、`step.node`）最多留多少字符。
  *
  * 这几个编号是服务商或 Host 给的，会原样写进等待、效果和 `awaiting-input` 事件，Host 存储又不限一条记录的大小：
- * 一个会吐超长 id 的服务商，每笔副作用的账都跟着变大，所以进门和读回都有上限，超了就是不合规（`EFFECT_ORIGIN_INVALID`）。
- * 取 256，和 SDK 里引用 id 的上限一致（`kernel/core/identity.ts` 的 `ID`）；比任务图绑定时板与节点编号的上限
- * （`composition/core/agent-run-collaboration.ts` 的 `COLLABORATION_ID_CHARS`，200）宽，所以绑定过的步骤一定收得下。
- * 真实服务商的 tool call id 在几十个字符之内。`session` / `run` / `character` 是 SDK 自己造的引用 id，不在此列。
+ * 一个会吐超长 id 的服务商，每笔副作用的账都跟着变大，所以超长的编号**截到这么长**再记（不拒、不挡工具——三项只作
+ * 关联，截过的前缀照样认得出是哪一次）。取 256，和 SDK 里引用 id 的上限一致（`kernel/core/identity.ts` 的 `ID`）；
+ * 比任务图绑定时板与节点编号的上限（`orchestration/core/run-collaboration.ts` 的 `COLLABORATION_ID_CHARS`，200）宽，
+ * 所以绑定过的步骤原样收得下。`session` / `run` / `character` 是 SDK 自己造的引用 id，不在此列。
  */
 export const ORIGIN_STAMP_CHARS = 256;
 
 /**
- * 编号（tool call、model call、板、节点）：非空、不超 `ORIGIN_STAMP_CHARS` 的字符串。
- * **收、读和引擎盖章（`tool/core/invoke.ts` 的 `originNow`）用的是同一个判据**：引擎不会盖出这里自己要拒的值。
+ * 编号（tool call、model call、板、节点）收成什么样：非空字符串收下，超过 `ORIGIN_STAMP_CHARS` 的截到那么长（不劈开
+ * 代理对）；不是字符串或是空串给 `undefined`。**收、读和引擎盖章（`tool/core/invoke.ts` 的 `originOf`）用的是同一个
+ * 取法**：引擎盖出的值，链原样收得下、重启后原样读得回。
  */
-export function isOriginStamp(value: unknown): value is string {
-  return typeof value === "string" && value.length > 0 && value.length <= ORIGIN_STAMP_CHARS;
+export function originStamp(value: unknown): string | undefined {
+  if (typeof value !== "string" || value.length < 1) return undefined;
+  if (value.length <= ORIGIN_STAMP_CHARS) return value;
+  const cut = value.slice(0, ORIGIN_STAMP_CHARS);
+  const last = cut.charCodeAt(cut.length - 1);
+  return last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
 }
 
-const STAMP_EXPECTED = `a non-empty string of at most ${String(ORIGIN_STAMP_CHARS)} characters`;
+const STAMP_EXPECTED = "a non-empty string";
 
 /** 归属里有一栏在、却不合规：只报是哪一栏（和它该是什么样），不回显值。 */
 function originInvalid(field: string, expected?: string): never {
@@ -314,11 +319,11 @@ function freezeStep(value: unknown): NonNullable<EffectOrigin["step"]> {
   const step = typeof value === "object" && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : undefined;
-  const board = step?.board;
-  const node = step?.node;
+  const board = originStamp(step?.board);
+  const node = originStamp(step?.node);
   const generation = step?.generation;
   // 任务图的代次从 1 起。
-  if (!isOriginStamp(board) || !isOriginStamp(node) || typeof generation !== "number" || !Number.isInteger(generation)
+  if (board === undefined || node === undefined || typeof generation !== "number" || !Number.isInteger(generation)
       || generation < 1) {
     return originInvalid("step", `board and node: ${STAMP_EXPECTED}; generation: an integer from 1`);
   }
@@ -330,8 +335,8 @@ function freezeStep(value: unknown): NonNullable<EffectOrigin["step"]> {
  * 从存储读回来（`stored-policy.ts` 的 `parseOrigin`）也用它。所以 SDK 收下的归属，重启后一定读得回来。
  *
  * - `session` / `run` / `character`：在就得是字符串（空串也收，这三栏一直这样读）；
- * - `toolCall` / `modelCall`：在就得是非空、不超 `ORIGIN_STAMP_CHARS` 的字符串；
- * - `step`：在就得是 `{ board, node, generation }`，板与节点非空、不超 `ORIGIN_STAMP_CHARS`，代次是不小于 1 的整数。
+ * - `toolCall` / `modelCall`：在就得是非空字符串，超过 `ORIGIN_STAMP_CHARS` 的截到那么长（`originStamp`）；
+ * - `step`：在就得是 `{ board, node, generation }`，板与节点同上（非空、超长截断），代次是不小于 1 的整数。
  *
  * 在却不合规的栏当场拒绝（`EFFECT_ORIGIN_INVALID`，零写入），不收一个自己读不回来的值。值为 `undefined` 的栏
  * 当不在；不认识的键丢掉；一栏都没有就是没有归属（`undefined`），不留一个空对象。结果连同 `step` 都冻住。
@@ -352,9 +357,9 @@ export function freezeOrigin(origin: unknown): EffectOrigin | undefined {
     out[field] = value;
   }
   for (const field of ORIGIN_STAMP_FIELDS) {
-    const value = row[field];
-    if (value === undefined) continue;
-    if (!isOriginStamp(value)) originInvalid(field, STAMP_EXPECTED);
+    if (row[field] === undefined) continue;
+    const value = originStamp(row[field]);
+    if (value === undefined) originInvalid(field, STAMP_EXPECTED);
     out[field] = value;
   }
   if (row.step !== undefined) {

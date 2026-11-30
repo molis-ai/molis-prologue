@@ -11,7 +11,7 @@
 - App 拿到一笔待批或一份效果，不用再靠「时间上大概是哪一轮」去猜：`modelCall` 能对回 `usage-recorded`（用量、模型、轮次），`toolCall` 能对回 `tool-call` 事件，`step` 能对回任务图。
 - 提问（`ask-user`）的 `awaiting-input` 事件上的 `origin` 带同样三项。
 - 三项跟着落盘：重启读回来还在；写坏了的（有这一栏但读不成）整条记录按「库里的账不可信」拒绝，不悄悄当成没有。收的时候用同一个判据：读不回来的值在 `effects.prepare`、开等待和工作区的 `gate.origin` 进门那一刻就拒（`EFFECT_ORIGIN_INVALID`，零写入），SDK 不收一个重启后自己读不回来的归属。
-- 编号有长度上限：`toolCall`、`modelCall`、`step.board`、`step.node` 各自最长 256 个字符（`ORIGIN_STAMP_CHARS`），也是上面那个共用判据的一部分，所以进门超长的当场拒，读回时超长的也拒。服务商（或 Host）给的 id 超长时，引擎不盖这一项，调用照常完成。
+- 编号有长度上限：`toolCall`、`modelCall`、`step.board`、`step.node` 各自最多留 256 个字符（`ORIGIN_STAMP_CHARS`），也是上面那个共用取法（`originStamp`）的一部分：超长的截到 256 再收（不劈开代理对），进门、读回、引擎盖章都一样，调用照常完成。（2026-11-30 起，113-7 `E-06`；原来进门超长当场拒、引擎不盖那一项。下文落地记录里「超长拒 / 不盖」的描述是当时的行为。）
 
 ## 当前问题与证据
 
@@ -28,7 +28,7 @@
 - **`modelCall` 就是 `usage-recorded.callId`。** 一次工具调用批次来自哪一次模型调用，循环在 `loop-tools.ts` 里用这一轮的 `turnState.callId`。**提前开跑的读**（流式边收边跑，只有 `safe-read`）是在流还没结束时、从解析回调里起的：这时那一次模型调用的 Host 句柄就是 `state.liveHandle`，起的那一刻同步取它的 id。能这样取，是因为提前开跑只发生在已经收到过帧字节之后，而 `readRetrySignal` 在 `frameBytes > 0` 时不再给重试或换目标信号——这一次调用不会被丢掉重来，后面写进 `usage-recorded` 的就是同一个 id（失败收场也一样记账）。BL162-20 钉住：第 1 轮提前开跑的读和第 2 轮 `[写, 读]` 里的写、读，各自的 `modelCall` 是它所在那一轮的。
 - **`step` 只认绑定节点。** 绑定节点此刻在 `running`、代次还是这一跑开尝试时的那一代才盖；不在跑（例如这一跑已经用 `board-report` 把它报成 `blocked` 或 `succeeded`）或换了手（代次变了），这一跑此刻就不是哪一步的执行者，不盖。**后代不看**：子任务那一步由子 Run 自己绑、自己盖（`composition/core/surfaces.ts` 派子任务时给子 Run 的 `collaboration`），父 Run 的写经过的是父 Run 自己的门（每个 Run 一份），所以后代在跑既不盖后代，也不挡绑定节点——看后代只会把父 Run 的写记到子任务头上。板已经不在（`TASKBOARD_NOT_FOUND`）不抛，只是不盖：归属是附带的，不能让过门因它失败；**读板时别的错误照常抛出**（存储不可用、实现的缺陷），不当成「没有步骤」吞掉（BL162-47）。每次过门现看，不冻住。
 - **不进指纹。** 三项都不进 `inputFingerprint`：同一件事换一次调用要，仍是同一笔（见下面的「已知限度」第一条；BL162-15 钉住）。
-- **编号的长度上限是 256 个字符，一个常量、一个判据。** `toolCall` 是服务商回复里的 id，`modelCall` 是 Host 句柄的 id：都不归我们管，却会原样写进等待、效果和 `awaiting-input` 事件，Host 存储又不限一条记录的大小。接一个会吐超长 id 的服务商，每笔副作用的账都会跟着变大，所以和 `about` 的两段（200）、任务图的输入引用一样给一个有界的写法：`pending-state.ts` 的 `ORIGIN_STAMP_CHARS = 256` 与 `isOriginStamp`，`freezeOrigin` 收和读都用它。取 256，因为它是 SDK 里引用 id 的上限（`kernel/core/identity.ts` 的 `ID`），比任务图绑定时板与节点编号的 200（`COLLABORATION_ID_CHARS`）宽，绑定过的步骤一定收得下；真实服务商的 tool call id 在几十个字符之内。引擎盖章（`invoke.ts` 的 `originNow`）用**同一个** `isOriginStamp`：超长的编号不盖，不让整次工具调用失败；App 经 `effects.prepare` 和 `gate.origin` 给的超长值，按 `EFFECT_ORIGIN_INVALID` 当场拒（BL162-06、07）。BL162-16、17 钉住引擎那一路：超长的 tool call id 与超长的 Host 句柄 id 各自不盖那一项、调用照常完成，正好等于上限的照盖。`session` / `run` / `character` 是 SDK 自己造的引用 id，不在这个上限里。
+- **（E-06 前）编号的长度上限是 256 个字符，一个常量、一个判据。** `toolCall` 是服务商回复里的 id，`modelCall` 是 Host 句柄的 id：都不归我们管，却会原样写进等待、效果和 `awaiting-input` 事件，Host 存储又不限一条记录的大小。接一个会吐超长 id 的服务商，每笔副作用的账都会跟着变大，所以和 `about` 的两段（200）、任务图的输入引用一样给一个有界的写法：`pending-state.ts` 的 `ORIGIN_STAMP_CHARS = 256` 与 `isOriginStamp`，`freezeOrigin` 收和读都用它。取 256，因为它是 SDK 里引用 id 的上限（`kernel/core/identity.ts` 的 `ID`），比任务图绑定时板与节点编号的 200（`COLLABORATION_ID_CHARS`）宽，绑定过的步骤一定收得下；真实服务商的 tool call id 在几十个字符之内。引擎盖章（`invoke.ts` 的 `originNow`）用**同一个** `isOriginStamp`：超长的编号不盖，不让整次工具调用失败；App 经 `effects.prepare` 和 `gate.origin` 给的超长值，按 `EFFECT_ORIGIN_INVALID` 当场拒（BL162-06、07）。BL162-16、17 钉住引擎那一路：超长的 tool call id 与超长的 Host 句柄 id 各自不盖那一项、调用照常完成，正好等于上限的照盖。`session` / `run` / `character` 是 SDK 自己造的引用 id，不在这个上限里。
 
 ## 调用链与写主人
 
@@ -36,7 +36,7 @@
 模型回复（一次模型调用，Host 句柄 id = usage-recorded.callId）
   → loop-tools：invokeCall(call, now, turnState.callId)                      // 提前开跑的读：startEarly 同步取 state.liveHandle.id
   → loop-state.invokeCall：ToolCallRequest { callId: call.id, modelCallId }
-  → tool/core/invoke.ts one()：originNow() = input.origin() + { toolCall: request.callId, modelCall: request.modelCallId }   // 编号过 isOriginStamp 才盖：非空、不超 256
+  → tool/core/invoke.ts one()：originNow() = input.origin() + { toolCall: request.callId, modelCall: request.modelCallId }   // 编号过 originStamp：非空才盖，超 256 截断（E-06）
         input.origin() 由 agent-run-collaborators 的归属闭包给：{ session, run, character?, step? }   // step = runningStepOf(boards, binding)
   → 六处取归属（safe-read 求值与钩子、proposalFor、hookOrigin、ask-user、owner gate）各调一次 originNow()：同一个取法，每次现取、不是同一份快照
   → 非 owner：effects.prepare(proposalFor(args))；owner（工作区）：gate.origin → mutate-context.boundOrigin(gate) → prepare
@@ -101,7 +101,7 @@
 3. `pending.test.ts`（BL162-04、05）：归属冻住并复制，`readByOrigin` 不受新栏影响，未盖章的归属不多出键。`pending-survives-restart.test.ts`（BL162-01 至 03、06、07）：盖章的归属跨重启原样回来；没盖的原样回来；十五种读不回来的归属（含四种编号超长一个字符的），读时整笔算损坏（03），收时 `prepare` 和开等待当场拒绝、零写入，重启后账上干净、好的那笔照样报得出来（06）——两条用同一张表；编号有长度上限 256（07）：正好 256 个字符的 `toolCall`、`modelCall`、`step.board`、`step.node` 照收、重启后读得回来，多一个字符 `prepare` 和开等待都拒（`EFFECT_ORIGIN_INVALID`，信息点栏名、不回显值，零写入）。
 4. `workspace-mutate.live.test.ts`（BL162-50，真实 Node Host + 真磁盘）：写的待批带门给的三项，经 Host 存储读回来一项不少。
 5. `origin-mirror.typecheck.ts`（新，K4）：`awaiting-input.origin` 的内联镜像与 `EffectOrigin` 两个方向都能赋值，并且栏的名字（顶层和 `step` 里的）一一对应；任何一边多出一栏，`tsc -p tsconfig.typecheck.json` 就红，报错里的字面量类型是多出来那一栏的名字。
-6. `public-surface.test.ts`：快照只多 `type EffectOrigin` 一行（新错误码不在快照里；`isOriginStamp`、`ORIGIN_STAMP_CHARS` 只在包内部的 `effect-policy/core`，这一刀快照不变）。
+6. （E-06 前）`public-surface.test.ts`：快照只多 `type EffectOrigin` 一行（新错误码不在快照里；`isOriginStamp`、`ORIGIN_STAMP_CHARS` 只在包内部的 `effect-policy/core`，这一刀快照不变）。
 7. 变异：每组断言各对应一处改动，记红绿（落地记录）。
 
 ## 落地记录
@@ -119,7 +119,7 @@
   - 评审记下、另开一刀的（K1 至 K5，这一轮不改；下面「K1 至 K5」那一条补完）：`invoke.ts` 那句「同一份」应为「同一个取法」；`toolCall` 没有长度上限；调用编号在事件、`ToolCallRequest`、归属上是三套命名；`awaiting-input` 的内联镜像缺双向类型断言；`runningStepOf` 的 `catch` 只该认 `TASKBOARD_NOT_FOUND`。
 - 调用归属 K1–K5（2026-10-19，#54 合并后另开的一刀，补评审记下的五条）：
   - K1：`tool/core/invoke.ts` 的 `originNow` 注释「同一份」改成「同一个取法，不是同一份快照」，写明 `step` 是现看板的、几处看到的可能不同（`character` 以前就是这样）。只改注释。
-  - K2：`toolCall`、`modelCall`、`step.board`、`step.node` 各自非空、最长 `ORIGIN_STAMP_CHARS`（256）个字符，放进 `freezeOrigin` 的判据（`isOriginStamp`，`effect-policy/core/pending-state.ts`）：收（`prepare`、开等待、`gate.origin`、工作区的写）和读（`parseOrigin`）同一把尺，超长进门拒（`EFFECT_ORIGIN_INVALID`，信息点栏名与期望、不回显值，零写入）。引擎盖章（`originNow`）用同一个 `isOriginStamp`：服务商或 Host 给的 id 超长就不盖那一项、调用照常，不会让工具调用因归属失败。取 256 的理由：与 SDK 引用 id 的上限一致（`kernel/core/identity.ts`），比任务图绑定时板与节点编号的 200（`COLLABORATION_ID_CHARS`，现在导出、两处注释互指）宽，所以绑定过的步骤一定收得下——`step` 由 `runningStepOf` 直接盖上、不经 `isOriginStamp`，这条关系是承重的，BL162-18 钉住 `COLLABORATION_ID_CHARS <= ORIGIN_STAMP_CHARS`；`session` / `run` / `character` 是 SDK 自己造的引用 id，不在此列。取舍：已落盘的归属里若有超过 256 的编号，读时按损坏处理（`STORAGE_RECONCILE_REQUIRED`），不兜底——#54 之前没有调用方写这三栏，没有存量。
+  - K2（E-06 前）：`toolCall`、`modelCall`、`step.board`、`step.node` 各自非空、最长 `ORIGIN_STAMP_CHARS`（256）个字符，放进 `freezeOrigin` 的判据（`isOriginStamp`，`effect-policy/core/pending-state.ts`）：收（`prepare`、开等待、`gate.origin`、工作区的写）和读（`parseOrigin`）同一把尺，超长进门拒（`EFFECT_ORIGIN_INVALID`，信息点栏名与期望、不回显值，零写入）。引擎盖章（`originNow`）用同一个 `isOriginStamp`：服务商或 Host 给的 id 超长就不盖那一项、调用照常，不会让工具调用因归属失败。取 256 的理由：与 SDK 引用 id 的上限一致（`kernel/core/identity.ts`），比任务图绑定时板与节点编号的 200（`COLLABORATION_ID_CHARS`，现在导出、两处注释互指）宽，所以绑定过的步骤一定收得下——`step` 由 `runningStepOf` 直接盖上、不经 `isOriginStamp`，这条关系是承重的，BL162-18 钉住 `COLLABORATION_ID_CHARS <= ORIGIN_STAMP_CHARS`；`session` / `run` / `character` 是 SDK 自己造的引用 id，不在此列。取舍：已落盘的归属里若有超过 256 的编号，读时按损坏处理（`STORAGE_RECONCILE_REQUIRED`），不兜底——#54 之前没有调用方写这三栏，没有存量。
   - K3：不改名。`ToolCallRequest.callId` / `modelCallId`、`inputs-acknowledged.callId` / `toolCallId`、`awaiting-input.origin.toolCall` / `modelCall`、`EffectOrigin.toolCall` / `modelCall` 旁各加一句，写明是同一个值的不同叫法；命名统一留给以后的命名清理（「已知限度」第 6 条）。
   - K4：新增 `test/origin-mirror.typecheck.ts`（见「验证」第 5 条）。
   - K5：`runningStepOf`（`composition/core/agent-run-collaboration.ts`）的 `catch` 只认 `TASKBOARD_NOT_FOUND`，其余错误照常抛出；BL162-47。

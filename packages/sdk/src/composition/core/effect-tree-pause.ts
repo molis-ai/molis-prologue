@@ -86,8 +86,11 @@ export function createEffectTreePause(input: {
 
   const rootOf = (session: string): string => sessionTreeRoot(session, input.edges());
   const treeOf = (root: string): ReadonlySet<string> => sessionTreeDescendants(root, input.edges());
+  // 只认改外界的未知写。**这是兜底**：效果链本来就把读（`read`）的说不清收成 `failed`、不进对账；万一哪条路漏了，
+  // 一笔读也不让整棵树停写。
+  const unknownWrites = (): readonly Effect[] => input.effects.openEffects().filter((one) => one.proposal.kind !== "read");
   const unknownIn = (tree: ReadonlySet<string>): readonly Effect[] =>
-    input.effects.openEffects().filter((one) => one.proposal.origin?.session !== undefined && tree.has(one.proposal.origin.session));
+    unknownWrites().filter((one) => one.proposal.origin?.session !== undefined && tree.has(one.proposal.origin.session));
   const liveIn = (tree: ReadonlySet<string>): readonly [string, WatchedRun][] => [...runs.entries()].filter(([, one]) => tree.has(one.session));
 
   return {
@@ -111,7 +114,7 @@ export function createEffectTreePause(input: {
     },
 
     announce() {
-      const open = input.effects.openEffects();
+      const open = unknownWrites();
       const still = new Set(open.map((one) => one.ref.id));
       for (const id of [...announced]) if (!still.has(id)) announced.delete(id);
       for (const effect of open) {

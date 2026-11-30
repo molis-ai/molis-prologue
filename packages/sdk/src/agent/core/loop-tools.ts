@@ -101,7 +101,8 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
     } catch (error) {
       const mapped = errorFromUnknown(error);
       errorCode = mapped.code;
-      if (mapped.code === "EFFECT_RECONCILE_REQUIRED") {
+      // 读不进效果链的对账（底线 #3），读（`read`）抛这个码照普通失败处理：交回模型，这一跑不止步。
+      if (mapped.code === "EFFECT_RECONCILE_REQUIRED" && input.work.invoker.registrationOf?.(call.name)?.effectKind !== "read") {
         const held = `${mapped.code}: ${mapped.safeMessage}`;
         input.run.emit({ type: "tool-result", callId: call.id, name: call.name, text: held, outcome: "failed", errorCode: mapped.code });
         history.push(toolResultRecord({ callId: call.id, name: call.name, text: held, rereadable: false }));
