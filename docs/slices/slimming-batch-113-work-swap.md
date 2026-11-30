@@ -316,7 +316,7 @@ App 若按错误码分支，要改：
   - 直接读 `<storageRoot>/intake/staged|published` 的：改成 `intake/<pid>-<随机>/…`。
 - **权限口的几处边界（#173）。**
   - `scope` 与 `principal` 是 App 给的不透明值，SDK 原样带回；子代理 / 分叉用 `deriveIdentity`，不给就沿用父级身份。
-  - 路径目标的 `rootId` 是这一跑授权根的 id；没有根时**没有这个字段**（本 PR 起不再给空串），Work 不要按空串建键（稳定 rootId 另一刀做）。
+  - 路径目标的 `rootId` 是这一跑授权根的 id；没有根时**没有这个字段**（#178 起不再给空串），Work 不要按空串建键（稳定 rootId 另一刀做）。
   - 数据源改写没有对应的目标种类：`check` 不会被问到，「记住」它退化为只批这一次，并记一条 `permission-record-failed`。
   - `onRevoked` 由 #178 接上，见 B 节「权限口撤销」。
 - **`kernel.versionedKey` 刻意保留（#167）**：函数契约与目标仍带版本，还在用它拼 `id@version`；插件、场景包、Skill、角色、工具已不再用。
