@@ -72,7 +72,7 @@ async function fixture(options: { rounds?: number; compact?: boolean; expires?: 
     revoke() { allow = false; }, denyUpdated() { denyUpdated = true; }, expire() { wallTime += 1001; }, hold() { holdGrant = true; }, get grantHeld() { return grantHeld; },
     setTool(fn: typeof onTool) { onTool = fn; }, setPrepare(fn: typeof afterPrepare) { afterPrepare = fn; },
     async start(pinned: readonly MemoryEntry[] = [entries[0]!]) {
-      const started = await runtime.startAgentRun({ session, workspace: "app",
+      const started = await runtime.startAgentRun({ session,
         start: { protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/chat`, credentialRef, model: "local", messages: [{ role: "user", text: "Perform the App action and continue answering." }] },
         agent: { idempotencyKey: "current-projection", mode: "build", characterRef: reader.ref, toolNames: ["edit-memory"], budget: { maxTurns: 10 },
           memory: { recall: true, consumer: "test-agent", currentScene: "coding", readMode: "explicit", pinned: pinned.map((entry) => entry.ref), scopes: [OWNER], budgetChars: 2000, budgetTokens: 2000 } },

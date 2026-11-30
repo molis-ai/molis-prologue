@@ -1,6 +1,6 @@
 # 输入回执（三）：处理说明与有界提醒
 
-> **已裁撤（2026-11-29）**：随 [Prologue 第 113-7 批瘦身合同](./slimming-batch-113.md) `A-01` / `PS-14` / `OM-C07`，本刀交付的 `acknowledge-inputs` 系统工具、`unacknowledged-input` 提醒、`holdFinish` 收工前挡、保留到压缩之后的 `[input id]` 编号说明、说明账与 `inputs-acknowledged` 事件、`InputHandling` 投影、`config.agent.inputReminders` 与 `createRuntime({ appRefs })` 已整体删除。人的原话照旧入模，读到回执与会话级排队不变；板工具与 `ask-user` 点名输入的「读到」核对改由 Agent 控制面的读到记录承担。旧账里的 `inputs-acknowledged` 事件读回时丢弃。下文只留作历史对照，不拥有当前解释权。
+> **已裁撤（2026-11-29）**：随 [Prologue 第 113-7 批瘦身合同](./slimming-batch-113.md) `A-01` / `PS-14` / `OM-C07`，本刀交付的 `acknowledge-inputs` 系统工具、`unacknowledged-input` 提醒、`holdFinish` 收工前挡、保留到压缩之后的 `[input id]` 编号说明、说明账与 `inputs-acknowledged` 事件、`InputHandling` 投影、`config.agent.inputReminders` 与 `createRuntime({ appRefs })` 已整体删除。人的原话照旧入模，读到回执与会话级排队不变；板工具与 `ask-user` 点名输入的「读到」核对改由 Agent 控制面的读到记录承担。旧账里的 `inputs-acknowledged` 事件读回时丢弃。下文只留作历史对照，不拥有当前解释权。下文提到的 `workspace: "app"`、App-tools 模式、`APP_MODE_SYSTEM_TOOLS` 与 `app-mode.live.test.ts` 也已随 `PS-08` / `OM-C01` 删除：现在只有可选 `rootRef`，没有根的跑只缺工作区文件 / 命令工具（测试见 `optional-root.live.test.ts`）。
 
 > 状态：工程通过（2026-10-12；内存 Host 公开入口、真实 Node Host（含 SIGKILL）、干净包消费者与变异验证通过；真实 Provider、消费 App 生产入口、用户实操未跑；SDK 全量见验收记录）。队列项：[控制：停止、转向、排队](../product/requirements/engines/agent/control.md)「输入回执」第 4 条。前两刀 [补充有身份、读到有回执](steer-receipts.md)（S1）、[会话级持久排队](input-queue.md)（S2）是本刀的基础，不重复；第四刀（任务板与待办引用输入）另写一份合同。来源：消费 App Molis Work 输入回执需求书 §3.2 L2、§3.4、§3.6、§5.2、§6.1 第 5、6 项、§7「读到了但没说明，本轮结束」一行，以及用户 2026-10-09 的 D1（处理说明工具放 Prologue）、D8（必须说明，提醒有界，不挡收工）。
 

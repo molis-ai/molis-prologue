@@ -168,7 +168,6 @@ import type {
   PermissionIdentity,
 } from "../../effect-policy/core/index.js";
 import type { RuntimePermissions } from "./runtime-permissions.js";
-export { APP_MODE_SURFACE_TOOLS, APP_MODE_SYSTEM_TOOLS } from "./runtime-support.js";
 
 export type RuntimeState = "starting" | "ready" | "failed" | "stopped";
 
@@ -737,24 +736,19 @@ export interface Runtime {
    * `runTool` 是**插件缝**：不给就用这台 Runtime 的默认系统工具执行器，
    * App 可以整个换成自己的。换不掉的是它下游那条副作用链。
    */
-  startAgentRun(input: ({
-    readonly workspace?: "required";
-    readonly rootRef: ExactRef<"authorized-root">;
-  } | {
-    /** Pure inference on this Session: no workspace capability or tools. */
-    readonly workspace: "none";
-    readonly rootRef?: never;
-  } | {
+  startAgentRun(input: {
     /**
-     * No authorized root, but the App's own tools: the Session pack's tools and the system tools that touch no
-     * workspace (`APP_MODE_SYSTEM_TOOLS`). File and command tools are never available. The App's business
-     * authority is separate from a code directory; this is where it runs.
+     * 这一跑的授权根。**给了就有本机工作区**：文件与命令工具落在这个根上，照样过 Host 路径笼和副作用链。
+     *
+     * 不给就是没有工作区：只有工作区文件 / 命令那几样在这一跑不可用（不进模型名单，直调报 `TOOL_UNAVAILABLE`，
+     * 零副作用）；技能、MCP、资料、资产、场景包、动态工具、`runTool`、子任务和界面能力照常可用。
      */
-    readonly workspace: "app";
-    readonly rootRef?: never;
-  }) & {
+    readonly rootRef?: ExactRef<"authorized-root">;
     readonly session: Session;
-    /** Trusted App grants, frozen for this exact Session/Run/root; never global or inherited. */
+    /**
+     * Trusted App grants, frozen for this exact Session/Run (and its root, when it has one); never global or inherited.
+     * A path grant needs the run's own root.
+     */
     readonly grants?: AgentRunGrants;
     /**
      * 这一跑在 App 权限口里是谁。只在 `createRuntime({ permissions })` 挂了口时有用；不给就用 Runtime 级那一份。

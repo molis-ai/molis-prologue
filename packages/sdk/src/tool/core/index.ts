@@ -17,6 +17,7 @@ export {
   BOARD_TOOL_NAMES,
   BOUND_ONLY_TOOL_NAMES,
   SYSTEM_TOOL_NAMES,
+  WORKSPACE_TOOL_NAMES,
   type SystemToolAvailability,
   type CheckerParams,
   type SystemToolName,

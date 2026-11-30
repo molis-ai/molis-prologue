@@ -20,6 +20,8 @@
 
 App 自己的等待可以了结它挂着的步骤（`afterwards: "end-step"`）：不写接续，等待的终态就是步骤的终态，挂着时步骤上不开跑；用于没有人跑、只由 App 看着的作业。见[了结步骤的等待](../../../../docs/slices/app-wait-ends-step.md)。
 
+一次 Run 登记的等待（`by: "agent"`）只能落在自己会话、它的上级与它派出的子任务的东西上（`WaitSources.related`；不给就只认自己会话），以及自己那块板上的步骤：别的会话的后台命令、请求、问题与别的板上别人持有的步骤，登记时按「不存在」报 `WAIT_CONDITION_INVALID`，一次也不看（113-7 复核，C-11 跨作用域隔离）。App 自己的登记（`by` 为 `"app"` 或不给）不受此限。
+
 子报告默认回有界摘要；`await-subagents` 的 `reportOffset` 从原终态 Run 分页读取最后一段助手结果正文。页长沿用 `config.orchestration.maxReportSummaryChars`；精确父 Session/Run 归属不可放宽，无额外结果存储或执行循环，终端验收仍归消费 App。见[消费 App 分页合同](../../../../docs/slices/model-facing-gaps.md)。
 
 - **槽（可换执行逻辑）：** `collaboration`——多单元怎么协作、怎么派活。

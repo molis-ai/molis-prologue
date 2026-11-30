@@ -9,16 +9,28 @@ export function createWaitObservations(input: { readonly sources: WaitSources; r
   held: ReadonlyMap<string, HeldWait>, limits: WaitLimits) {
 
 
-  const validate = (condition: WaitCondition): void => {
+  /**
+   * `run`: the waiter when a run arms the wait (the App's own call passes none). A run's wait rests only on what belongs
+   * to its own session or its lineage (`sources.related`), and on steps of its own board: anything else answers exactly
+   * like something that does not exist, so arming it never reveals another session's command output, request or question.
+   */
+  const validate = (condition: WaitCondition, run?: { readonly session: string; readonly board: string }): void => {
+    const reach = run === undefined ? undefined : input.sources.related?.(run.session) ?? new Set([run.session]);
+    const mine = (session: string | undefined): boolean => reach === undefined || (session !== undefined && reach.has(session));
     if (condition.kind === "command") {
       if (typeof condition.task !== "string" || condition.task.length < 1) invalid("A wait on a command names its handle.");
       if (condition.until !== "exit" && condition.until !== "output") invalid('A wait on a command is until "exit" or "output".');
       if (condition.match !== undefined && pattern(condition.match) === undefined) invalid(`"${condition.match}" is not a valid regular expression.`);
-      if (input.sources.command(condition.task) === undefined) invalid(`There is no background command ${condition.task}.`);
+      const task = input.sources.command(condition.task);
+      if (task === undefined || !mine(task.session.id)) invalid(`There is no background command ${condition.task}.`);
     } else if (condition.kind === "envelope") {
-      if (input.sources.envelope(condition.envelope.id) === undefined) invalid(`There is no envelope ${condition.envelope.id}.`);
+      const envelope = input.sources.envelope(condition.envelope.id);
+      if (envelope === undefined || !mine(envelope.from) && !mine(envelope.to)) invalid(`There is no envelope ${condition.envelope.id}.`);
     } else if (condition.kind === "node") {
-      if (input.sources.node(condition.board, condition.node) === undefined) invalid(`There is no step ${condition.node} on board ${condition.board}.`);
+      const step = input.sources.node(condition.board, condition.node);
+      if (step === undefined || run !== undefined && condition.board !== run.board && !mine(step.holder)) {
+        invalid(`There is no step ${condition.node} on board ${condition.board}.`);
+      }
       const asks = condition.asks as unknown;
       if (asks !== undefined && (asks === null || typeof asks !== "object" || Array.isArray(asks)
         || Object.keys(asks).some((key) => key !== "since")
@@ -27,7 +39,7 @@ export function createWaitObservations(input: { readonly sources: WaitSources; r
       }
     } else if (condition.kind === "pending") {
       const question = input.sources.pending(condition.pending.id);
-      if (question === undefined) invalid(`There is no question ${condition.pending.id}.`);
+      if (question === undefined || !mine(question.session)) invalid(`There is no question ${condition.pending.id}.`);
       // An approval answered "later" settles itself and opens a new one with no link back: it is not something to wait on.
       if (question?.kind === "effect-approval") invalid(`${condition.pending.id} is an approval of an effect, not a question; a wait rests on questions only.`);
     } else if (condition.kind === "external") {

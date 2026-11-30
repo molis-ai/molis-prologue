@@ -10,7 +10,7 @@ const credentialRef = (await runtime.credentials.write({ label: "synthetic", sec
 const session = await runtime.sessions.create();
 const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [{ id: "root", title: "root", dependsOn: [], onFailure: "block-for-human", assignee: session.ref }] });
 let observed;
-const parent = await runtime.startAgentRun({ session, workspace: "app", collaboration: { board: board.ref.id, node: "root" },
+const parent = await runtime.startAgentRun({ session, collaboration: { board: board.ref.id, node: "root" },
   start: { protocol: "openai-compatible", endpoint, model: "scripted", credentialRef, messages: [{ role: "user", text: "parent task" }] },
   agent: { idempotencyKey: "parent", mode: "build", toolNames: ["dispatch-subagent"] },
   subagents: { onStarted: child => { observed = child; child.control.pause(); } },

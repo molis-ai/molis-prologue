@@ -36,7 +36,7 @@ try {
     protocol: "openai-compatible", endpoint: `http://127.0.0.1:${server.address().port}/chat`,
     credentialRef: credential.ref, model: "scripted", messages: [{ role: "user", text: "go" }],
   };
-  const { run, control } = await runtime.startAgentRun({ session, workspace: "none", start,
+  const { run, control } = await runtime.startAgentRun({ session, start,
     agent: { idempotencyKey: "first-run", toolNames: [] } });
   const events = [];
   let began;
