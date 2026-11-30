@@ -160,20 +160,19 @@ describe("规则求值", () => {
     expect(dryRun([], unknown, FULL, NEVER).outcome).toBe("deny");
   });
 
-  it("旧词汇读得回来：旧种类映到新档，旧的 hard-deny / approved 读成地板拒绝 / 人批过的允许", () => {
-    expect(effectKindOf("safe-read")).toBe("read");
-    expect(effectKindOf("mutate-local")).toBe("local_write");
-    expect(effectKindOf("mutate-external")).toBe("external_send");
-    expect(effectKindOf("user-visible")).toBe("external_send");
-    expect(effectKindOf("unknown")).toBe("external_send");
+  it("认不得的种类按往外送、认不得的结论按拒绝读（0.1.0-rc 之前的旧词汇也一样，不再映射）", () => {
+    for (const raw of ["safe-read", "mutate-local", "unknown", 7]) expect(effectKindOf(raw)).toBe("external_send");
     expect(effectKindOf("exec")).toBe("exec");
     const legacy = freezeRules([
+      { source: "user", effect: "approved" as never, kinds: ["safe-read" as never], match: { what: "path", under: ["src"] } },
       { source: "user", effect: "hard-deny" as never, match: { what: "path", under: ["vault"] } },
-      { source: "user", effect: "approved" as never, kinds: ["mutate-local" as never], match: { what: "path", under: ["src"] } },
     ]);
-    expect(legacy[0]).toMatchObject({ effect: "deny", floor: true });
-    expect(legacy[1]).toMatchObject({ effect: "allow", standing: true, kinds: ["local_write"] });
-    expect(dryRun(legacy, { kind: "local_write", subject: { what: "path", segments: ["vault", "a"] } }, ASKING).reason).toBe("hard-deny");
+    // 一条认不得结论的规则不能变成放行：旧的 `approved` 不再读成人批过的允许。
+    expect(legacy[0]).toMatchObject({ effect: "deny", kinds: ["external_send"] });
+    expect(legacy[0]).not.toHaveProperty("standing");
+    expect(legacy[1]).toMatchObject({ effect: "deny" });
+    expect(legacy[1]).not.toHaveProperty("floor");
+    expect(dryRun(legacy, { kind: "external_send", subject: { what: "path", segments: ["src", "a"] } }, ASKING).outcome).toBe("deny");
   });
 
   it("明确允许才允许", () => {

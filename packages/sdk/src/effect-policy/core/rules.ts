@@ -43,33 +43,22 @@ export type EffectKind = "read" | "local_write" | "exec" | "external_send" | "de
 export const EFFECT_KINDS: readonly EffectKind[] = Object.freeze(["read", "local_write", "exec", "external_send", "destructive"]);
 
 /**
- * 读回来的种类按这一张表认：新五档原样，旧名字映到新档，认不得的一律按往外送算。
+ * 读回来的种类：五档原样，认不得的一律按往外送算——归不了类的不能当只读放行。
  *
- * 落盘的记录、旧插件清单和老规则里还留着旧名字；它们**读得回来**，不因为换了词就整条作废。
+ * 这是安全默认，不是兼容：0.1.0-rc 之前的旧名字（`safe-read` 等）不再映射，同样按往外送算。
  */
 export function effectKindOf(raw: unknown): EffectKind {
-  if ((EFFECT_KINDS as readonly unknown[]).includes(raw)) return raw as EffectKind;
-  if (raw === "safe-read") return "read";
-  if (raw === "mutate-local") return "local_write";
-  return "external_send";
+  return (EFFECT_KINDS as readonly unknown[]).includes(raw) ? (raw as EffectKind) : "external_send";
 }
 
 /**
- * 一条规则按现在的词汇读：旧的 `hard-deny` 读成带地板的拒绝，旧的 `approved` 读成人批过的允许，
- * `kinds` 里的旧名字按 `effectKindOf` 映。只此一处，不留兼容开关。
+ * 一条规则进求值器前的样子：认不得的结论按最严的拒绝读（一条坏规则不能变成放行），`kinds` 按 `effectKindOf` 读。
+ * 0.1.0-rc 之前的 `hard-deny` / `approved` 不再映射，同样按拒绝读。
  */
 export function normalizeRule(rule: PolicyRule): PolicyRule {
   const effect = rule.effect as string;
   const kinds = rule.kinds?.map(effectKindOf);
-  const mapped: PolicyRule =
-    effect === "hard-deny"
-      ? { ...rule, effect: "deny", floor: true }
-      : effect === "approved"
-        ? { ...rule, effect: "allow", standing: true }
-        : effect === "deny" || effect === "allow" || effect === "ask"
-          ? rule
-          // 认不得的结论按最严的那个读：一条坏规则不能变成放行。
-          : { ...rule, effect: "deny" };
+  const mapped: PolicyRule = effect === "deny" || effect === "allow" || effect === "ask" ? rule : { ...rule, effect: "deny" };
   return kinds === undefined ? mapped : { ...mapped, kinds: Object.freeze(kinds) };
 }
 
@@ -264,18 +253,9 @@ const DECISION_REASONS: ReadonlySet<string> = new Set<PolicyDecision["reason"]>(
   "hard-deny", "floor-deny", "rule-deny", "rule-ask", "rule-allow", "standing-approval",
   "sandbox-escalation", "sandbox-grant", "hook-restricted", "scope-default", "tier-default", "external-default",
 ]);
-/** 旧版落盘的理由按现在的说法读：默认拒绝、归不了类读成往外送的默认询问，永不询问读成那句询问。 */
-const RETIRED_REASONS: Readonly<Record<string, PolicyDecision["reason"]>> = Object.freeze({
-  "default-deny": "external-default",
-  "unknown-kind": "external-default",
-  "posture-never-denies": "rule-ask",
-});
-
-/** 读回来的结论理由：现在的原样，旧的按 `RETIRED_REASONS` 映，认不得的是 `undefined`（由调用方当损坏处理）。 */
+/** 读回来的结论理由：现在的原样，认不得的是 `undefined`（由调用方当损坏处理）。 */
 export function decisionReasonOf(raw: unknown): PolicyDecision["reason"] | undefined {
-  if (typeof raw !== "string") return undefined;
-  const reason = RETIRED_REASONS[raw] ?? raw;
-  return DECISION_REASONS.has(reason) ? (reason as PolicyDecision["reason"]) : undefined;
+  return typeof raw === "string" && DECISION_REASONS.has(raw) ? (raw as PolicyDecision["reason"]) : undefined;
 }
 
 /** 认不得的 `via` 不算损坏：它只是一句说明，丢掉照样读得回这笔结论。 */

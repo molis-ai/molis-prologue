@@ -5,7 +5,7 @@
  */
 
 import type { RuntimeScope } from "./runtime-scope.js";
-import { bindRunScope } from "../../agent/core/index.js";
+import { bindAgentEffects } from "../../agent/core/index.js";
 import { defaultExecutor, hasMemoryScene, memoryPolicyOf } from "../../character/core/index.js";
 import { DEFAULT_CONTEXT_WINDOW_TOKENS } from "../../context/core/index.js";
 import { MCP_TOOL_PREFIX } from "../../mcp/core/index.js";
@@ -458,8 +458,8 @@ export function bindAgentTools(
    * 被记成父深度 + 1。并发名额仍是 Runtime 那一份。
    */
   const lineageDepth = subagentLineage.get(session.ref.id) ?? 0;
-  const scoped = rootRef === undefined ? undefined : bindRunScope({
-    effects, grants, approvalTier: frozen.limits.approvalTier, session: session.ref, root: Object.freeze({ ...rootRef }), runId: () => runCells.currentRunId, scopes: effectScopes,
+  const scoped = grants === undefined || rootRef === undefined ? undefined : bindAgentEffects({
+    effects, grants, session: session.ref, root: Object.freeze({ ...rootRef }), runId: () => runCells.currentRunId, scopes: effectScopes,
   });
   const runEffects = scoped?.effects ?? effects;
   const mutator = rootRef === undefined ? undefined : makeMutator({

@@ -119,7 +119,7 @@ async function approving(input: {
   };
 }
 
-describe("退役的 `ask` 模式读成这一跑的 `ask-all` 审批档", () => {
+describe("Runtime 的 `ask-all` 审批档：记住的批准和 App 的允许照样作数", () => {
   const twoWrites = [
     callTool("c1", "read", { path: "notes.md" }),
     callTool("c2", "write", { path: "notes.md", text: "one\n" }),
@@ -129,7 +129,7 @@ describe("退役的 `ask` 模式读成这一跑的 `ask-all` 审批档", () => {
   ];
 
   it("本机写要问；人批过并记住之后，同一路径再写不再问", async () => {
-    const it_ = await approving({ mode: "ask", remember: true, turns: twoWrites });
+    const it_ = await approving({ approvalPolicy: { tier: "ask-all" }, remember: true, turns: twoWrites });
     expect(it_.terminal?.type).toBe("completed");
     expect(it_.asked).toHaveLength(1);
     expect((await it_.onDisk("notes.md")).text).toBe("two\n");
@@ -137,7 +137,7 @@ describe("退役的 `ask` 模式读成这一跑的 `ask-all` 审批档", () => {
 
   it("App 的允许规则照样盖得住它：一次都不问", async () => {
     const it_ = await approving({
-      mode: "ask",
+      approvalPolicy: { tier: "ask-all" },
       rules: [{ source: "user", effect: "allow", match: { what: "path", under: ["notes.md"] } }],
       turns: twoWrites,
     });

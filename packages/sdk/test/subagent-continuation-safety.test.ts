@@ -114,7 +114,7 @@ describe("续跑的收窄面", () => {
     const child = await ctx.dispatchChild();
     const model = ctx.model;
     const attempt = (agent: Record<string, unknown>) => ctx.runtime.subagents.continue({ child: child.ref, start: { ...model, messages: [{ role: "user", text: "x" }] }, agent: { mode: "build", ...agent } as never });
-    await expect(attempt({ mode: "debug" })).rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
+    await expect(attempt({ mode: "read-only" })).rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
     await expect(attempt({ mode: "build", sandbox: "danger-full-access" })).rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
     await expect(attempt({ mode: "build", memory: { recall: true, write: false } })).rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
     await expect(attempt({ mode: "build", mount: { sources: [], artifacts: [] } })).rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });

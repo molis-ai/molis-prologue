@@ -325,7 +325,7 @@ describe("debug 模式在工具那一侧真的卡住", () => {
         credentialRef: cred.ref,
         messages: [{ role: "user", text: "look around" }],
       },
-      agent: { idempotencyKey: `dbg-${Math.random()}`.replace(".", "-"), mode: "debug" },
+      agent: { idempotencyKey: `dbg-${Math.random()}`.replace(".", "-"), mode: "read-only" },
     });
     await new Promise<void>((resolve) => {
       run.subscribe((event) => {

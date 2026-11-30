@@ -30,7 +30,6 @@ export type {
   FrozenStart,
   KnownModeName,
   ModeLimits,
-  ReadMode,
   SteerInput,
   SteerReceipt,
   TakenSteer,

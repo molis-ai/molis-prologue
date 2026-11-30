@@ -88,19 +88,17 @@ describe("执行模式", () => {
 
   it("两档加一个别名都认得；真不认识的名字才是 unknown", () => {
     expect(KNOWN_MODE_NAMES).toEqual(["read-only", "plan", "build"]);
-    expect(readAgentMode("read-only")).toEqual({ mode: "read-only" });
-    expect(readAgentMode("plan")).toEqual({ mode: "read-only" });
-    expect(readAgentMode("build")).toEqual({ mode: "build" });
+    expect(readAgentMode("read-only")).toBe("read-only");
+    expect(readAgentMode("plan")).toBe("read-only");
+    expect(readAgentMode("build")).toBe("build");
     expect(failure(() => readAgentMode("yolo")).code).toBe("AGENT_MODE_UNKNOWN");
   });
 
-  it("退役的两档按原意读回来，不拒跑：debug 读成 read-only，ask 读成 build 加这一跑 ask-all", () => {
-    expect(readAgentMode("debug")).toEqual({ mode: "read-only" });
-    expect(readAgentMode("ask")).toEqual({ mode: "build", approvalTier: "ask-all" });
-    const held = frozen({ idempotencyKey: "k", mode: "ask" });
-    expect(held.limits.mode).toBe("build");
-    expect(held.limits.approvalTier).toBe("ask-all");
-    expect(frozen({ idempotencyKey: "k", mode: "debug" }).limits.mode).toBe("read-only");
+  it("退役的 ask / debug 不再读回：和拼错的名字一样报 AGENT_MODE_UNKNOWN", () => {
+    for (const name of ["ask", "debug"]) {
+      expect(failure(() => readAgentMode(name)).code).toBe("AGENT_MODE_UNKNOWN");
+      expect(failure(() => frozen({ idempotencyKey: "k", mode: name })).code).toBe("AGENT_MODE_UNKNOWN");
+    }
   });
 
   it("read-only 的只读命令名单可换；点名的跑得了，带参数也算", () => {

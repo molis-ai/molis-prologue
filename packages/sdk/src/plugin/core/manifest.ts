@@ -149,13 +149,13 @@ export function validateManifest(input: PluginManifest): ValidatedManifest {
      * **只能加严。**
      *
      * 类型上就没有 `allow`——但一个把 `effect` 写成别的字符串的清单
-     * （比如从 JSON 读进来的）照样要在这里被拦下。旧清单里的 `hard-deny` 是带地板的拒绝，照收。
+     * （比如从 JSON 读进来的）照样要在这里被拦下。
      */
     const effect: string = rule.effect;
-    if (effect !== "deny" && effect !== "ask" && effect !== "hard-deny") {
+    if (effect !== "deny" && effect !== "ask") {
       throw createPrologueError(
         "PLUGIN_MANIFEST_INVALID",
-        "A plugin may only contribute rules that tighten policy; it cannot contribute an allow.",
+        `A plugin may only contribute rules that tighten policy: effect must be "deny" (with floor: true for a hard floor) or "ask", not ${JSON.stringify(effect)}.`,
       );
     }
   }

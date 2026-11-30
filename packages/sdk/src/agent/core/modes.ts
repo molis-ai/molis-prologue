@@ -65,32 +65,19 @@ export interface ModeLimits {
    * 沙箱管）。`read-only` 下是**点名的那几条只读命令**。
    */
   readonly diagnosticCommands: readonly string[] | undefined;
-  /** 这一跑的审批档盖成 `ask-all`：旧的 `ask` 模式读回来就是这样。不给 = 跟 Runtime 的审批档。 */
-  readonly approvalTier?: "ask-all";
-}
-
-/** 读回来的模式：新两档之一，外加这一跑要不要把审批档盖成 `ask-all`。 */
-export interface ReadMode {
-  readonly mode: AgentMode;
-  readonly approvalTier?: "ask-all";
 }
 
 /**
- * 读一个模式名。新两档原样；`plan` 是 `read-only` 的别名；退役的两档按原意读回来，不因换了词就拒跑：
- * `debug`（只读 + 点名诊断命令）读成 `read-only`，`ask`（每件事都问）读成 `build` 加这一跑 `ask-all`。
- *
- * 真不认得的名字（拼错了）才报 `AGENT_MODE_UNKNOWN`。
+ * 读一个模式名。两档原样；`plan` 是 `read-only` 的别名。别的名字（拼错了，或退役的 `ask` / `debug`）报
+ * `AGENT_MODE_UNKNOWN`：要每件事都问，把 Runtime 的 `approvalPolicy.tier` 设成 `ask-all`。
  */
-export function readAgentMode(name: string): ReadMode {
+export function readAgentMode(name: string): AgentMode {
   switch (name) {
     case "read-only":
     case "plan":
-    case "debug":
-      return { mode: "read-only" };
+      return "read-only";
     case "build":
-      return { mode: "build" };
-    case "ask":
-      return { mode: "build", approvalTier: "ask-all" };
+      return "build";
     default:
       throw createPrologueError("AGENT_MODE_UNKNOWN", `There is no execution mode named "${name}".`);
   }
@@ -108,10 +95,7 @@ export function resolveModeLimits(input: {
   readonly assembled: ModeCapabilities;
   /** `read-only` 认哪几条命令。不给用 `DEFAULT_DIAGNOSTIC_COMMANDS`。 */
   readonly diagnosticCommands?: readonly string[];
-  /** 这一跑盖成 `ask-all`（旧的 `ask` 模式）。 */
-  readonly approvalTier?: "ask-all";
 }): ModeLimits {
-  const tier = input.approvalTier === undefined ? {} : { approvalTier: input.approvalTier };
   if (input.mode === "read-only") {
     return Object.freeze({
       mode: "read-only",
@@ -122,7 +106,6 @@ export function resolveModeLimits(input: {
       sandbox: "read-only",
       mayLeavePlan: true,
       diagnosticCommands: Object.freeze([...(input.diagnosticCommands ?? DEFAULT_DIAGNOSTIC_COMMANDS)]),
-      ...tier,
     });
   }
 
@@ -135,7 +118,6 @@ export function resolveModeLimits(input: {
     mayRunCommands: sandbox !== "read-only" && input.assembled.workspace,
     mayToolEgress: input.posture.network,
     sandbox,
-    ...tier,
   });
 }
 

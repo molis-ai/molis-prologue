@@ -172,6 +172,12 @@ describe("包不能关掉硬边界", () => {
     ).toContain("tighten");
   });
 
+  it("**旧写法 `hard-deny` 不再读回 → 拒，并说清该怎么写**", () => {
+    const error = fail(() => validatePack(pack({ rules: [{ effect: "hard-deny" as never, why: "old" }] })));
+    expect(error.code).toBe("SCENARIO_PACK_INVALID");
+    expect(error.safeMessage).toContain("floor: true");
+  });
+
   it("**加严的规则可以带**", () => {
     expect(() =>
       validatePack(pack({ rules: [{ effect: "deny", floor: true, why: "this profile never runs commands" }] })),
