@@ -49,7 +49,8 @@ export {
 } from "./run.js";
 export { listUnfinishedRuns, parkRunRecord, type UnfinishedRunRecord } from "./run-journal.js";
 export {
-  assertSummaryIsBounded,
+  boundSummary,
+  DEFAULT_BRANCH_SUMMARY_CHARS,
   selectInheritedRuns,
   type BranchSummarizer,
   type ContextInheritance,
@@ -79,9 +80,9 @@ export {
 } from "./search.js";
 export {
   applyMetadataPatch,
-  assertTag,
-  assertTags,
-  assertTitle,
+  normalizeTag,
+  normalizeTags,
+  normalizeTitle,
   EMPTY_METADATA,
   MAX_TAG_CHARS,
   MAX_TAGS,
@@ -96,6 +97,7 @@ export {
   type LedgerSlice,
   type RewindPlan,
   type RewindReceipt,
+  type RewindScope,
   type RewindTarget,
   type RewindWorkspacePort,
 } from "./rewind.js";
@@ -104,8 +106,8 @@ export {
   describeCondition,
   judgeObjective,
   DEFAULT_MAX_STALLED_TURNS,
-  MAX_OBJECTIVE_CHARS,
-  MAX_OBJECTIVE_CONDITIONS,
+  DEFAULT_OBJECTIVE_LIMITS,
+  type ObjectiveLimits,
   type ObjectiveCondition,
   type ObjectiveEvidence,
   type ObjectiveInput,
@@ -116,8 +118,9 @@ export {
 
 export { interruptedRuns, closeInterruptedRun, type InterruptedRun, type RunRecoveryOperation, type RunRecoveryView, type SessionRecoveryReport } from "./recovery.js";
 export {
-  assertEntryInput,
+  entryData,
   assertEntryKey,
+  DEFAULT_ENTRY_LIMITS,
   MAX_ENTRY_KEY_CHARS,
   type EntryLimits,
   type EntryValue,

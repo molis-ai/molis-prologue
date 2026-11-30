@@ -28,10 +28,10 @@ Run 启动将端点形状交给 Model 的同一预检窄口，避免与目录登
 
 ## 可配与可换
 
-`collectRun` 从原 Run 的已提交事件收集有界文本、模型与用量回执，保留原终态与引用；调用方提供取消/截止 signal、正文与事件数量上限及可选观察器。取消或超限只取消原 Run，不产生第二执行或自动重试。同步回放与实时订阅使用同样清理语义。详见 [有界结果合同](../../../../docs/slices/bounded-run-results.md)。
+`collectRun` 从原 Run 的已提交事件收集有界文本、模型与用量回执，保留原终态与引用；调用方提供取消/截止 signal、正文与事件数量上限及可选观察器。调用方取消只取消原 Run；超限只停止这次收集、返回截到上限的 `{ text, truncated: true }`，原 Run 照常跑到自己的终态，在那之前调用方的 signal 仍能取消它。不产生第二执行或自动重试。同步回放与实时订阅使用同样清理语义。详见 [有界结果合同](../../../../docs/slices/bounded-run-results.md)。
 
 - **槽（可换执行逻辑）：** 无。这个模块没有第二家 App 一定要换的执行逻辑。
-- **可配（`config.<模块>`）：** `config.session.branchSummaryChars`（默认 2000）、列表分页；`config.session.maxEntries` / `maxEntryBytes`（App 自有条目的上限）。单次 `startRun` 接受按协议感知的 `modelParamDefaults`（`includeUsage` 仅对声明支持该能力的协议生效，不误伤跨协议调用）。
+- **可配（`config.<模块>`）：** `config.session.branchSummaryChars`（默认 2000，超了截断）、列表分页；`config.session.maxEntries` / `maxEntryBytes`（App 自有条目的上限：条数满了先进先出，单条超字节拒）；`config.session.maxObjectiveChars` / `maxObjectiveConditions`（目标描述超长截断、条件超数拒，默认 500 / 8）。这几个上限在用到时夹到合法范围：至少 1、取整，`Infinity` 即不设上限，不是数字的回落到模块默认。目标命令条件的 `argvPrefix: true` 是 App 自选的宽松证据：前缀匹配可能被一次范围更窄的运行满足（例如 `["test"]` 认 `test --grep one`），需要整套通过时不要开。单次 `startRun` 接受按协议感知的 `modelParamDefaults`（`includeUsage` 仅对声明支持该能力的协议生效，不误伤跨协议调用）。
 - **不可配（硬边界）：** 导出脱敏正则；事件顺序与游标；单次 Run 的 `singleShotCacheFingerprint` 对齐 Two-Zone 合同——存在 Static `system` 时按 Static `system` 键控缓存前缀（忽略 Dynamic `system` 与尾部用户轮），无 Static `system` 时对全部消息（含仅 Dynamic `system` 块）求哈希，确保仅 Dynamic `system` 变化时正常触发缓存失效。
 - **清除：** 原预览、永久结束屏障及无正文回执不可配置，也不增加插件槽。App 固定原决定并选择重试时机；业务删除确认与进度展示归 App。Session 不替 App 清理其业务记录。
 
@@ -74,6 +74,8 @@ Session 从自己已提交的 Run 事件账提供只读、有来源的会话历�
 
 Memory 来源消费需要按稳定输入身份重读：`locateInput(inputId)` 仅公开同一本有界输入记录的当前队列/撤回/Run 定位，不扫描历史、不复制正文；未知保留未知。Run 定位不等于本人来源或批准，见[短合同](../../../../docs/slices/input-queue.md#按输入身份定位原件)。
 
+输入记录里单独坏掉的一行隔离开：不参与排队、去重与带走，写回时原样照抄；整份读不出来才是 `STORAGE_RECONCILE_REQUIRED`。
+
 - **可配：** `config.session.maxQueuedInputs`（默认 100，只限 App 直接交来的）、`config.session.maxInputRecords`（默认 1000，已离开队列的记录与键表）。
 - **不可配：** 没读到的一律入队、不受上限挡；带走与开始记录同进同退；分叉、导入、导出不带队列。
 
@@ -93,7 +95,7 @@ Session 的事实投影按已提交事件顺序保留用户、助手、工具请
 
 ## 接纳边界与内部职责
 
-导入在首次写入前校验整个包的 Run 身份、完整事件载荷、唯一末尾终态及 App 条目；无效包返回 `SESSION_EXPORT_INVALID`，不创建 Session。合法包仍按原账回放。
+导入在首次写入前校验整个包的 Run 身份、完整事件载荷、唯一末尾终态及 App 条目；无效包返回 `SESSION_EXPORT_INVALID`，不创建 Session。包上不再盖非密码学摘要：重排键序、重新格式化的包照常导入，旧包上的 `digest` 当认不得的键忽略。合法包仍按原账回放。
 
 `core/session.ts` 保留 Session 状态与 Run 账提交；`lifecycle.ts` 管同 Runtime、同 Session 各句柄共享的唯一写链、proof 失效及归档/恢复的转换包裹；`purge.ts` 管原决定接纳、子记录清理与同 key 无正文回执，持久状态仍由 Session 写主人提交；`annotations.ts` 管 App 条目和元数据，`intent.ts` 管目标与回退，`queued-inputs.ts` 管输入队列，`run-journal-callbacks.ts` 连接 Run 过程与终态提交。子职责通过原写入口提交，不另建账本。旧变更句柄在 Runtime 关闭时拒绝操作，异步准备后在提交前再次检查。
 
@@ -105,17 +107,17 @@ Session 主人每 Runtime 共享按 id 的 generation 与在途转换计数，�
 
 ## 永久清除的原决定恢复
 
-`Runtime.sessions.purge(preview)` 由 Session 原主人按完整原预览接纳与恢复清除，返回无正文回执；原 `Session.purge(preview): Promise<void>` 委托同一实现。持久决定与 cleaning / complete 阶段在同一 Session key 内，不新增表、通用执行框架或后台循环。原引用、原版本和原预览不因失败重取；无原回执的 missing / 旧墓碑保持待核对。
+`Runtime.sessions.purge(preview)` 由 Session 原主人按完整原预览接纳与恢复清除，返回无正文回执；原 `Session.purge(preview): Promise<void>` 委托同一实现。`Session.deleteIfEmpty()` 给还没有内容的会话（没有任何 Run、待收注入、App 条目和输入记录；标签标题不算）一步清除、免预览：空不空在 Session 写链里、紧挨着永久屏障判，判定为空之后才开始生命周期转换，所以回 `false` 时不打断同一会话上并发的读取与开跑；已清除的回 `true`。持久决定与 cleaning / complete 阶段在同一 Session key 内，不新增表、通用执行框架或后台循环。原引用、原版本和原预览不因失败重取；无原回执的 missing / 旧墓碑保持待核对。
 
 沿用 App 独占其 Runtime 存储的前提。同 Runtime、同 Session 各句柄复用一条 Session 写链，清除排在已接纳的子写之后，后继子写先核持久屏障；不新增跨 Runtime 并发写支持。接受清除时整份替换旧 Session 元数据并去掉 secureBody，只保留永久结束与原决定。所有旧句柄的读取、启动及提交都检查当前持久结束事实，不能读到新 storage version 后把它覆盖成 active。Run / entries / inputs 由 Session 主人清理，失败按原决定重启续做，完成后只留无正文删除身份；普通 open / list / search / export 不把这份回执当成可用 Session。完整合同与故障窗口见[短合同](../../../../docs/slices/memory-strategy.md#session-永久清除的原决定恢复)。本节定义目标，实际完成状态由唯一队列及工程证据说明。
 
 ## 归档历史读取
 
-稳定 archived Session 的 `terminalRuns`、`replay`、`readRunProgress` 可只读既有同 Session/Run 事实；不恢复 active、开模型或写账。前后持久刷新与 generation fence 继续拒绝永久结束及在途生命周期变化，异 App/Session 和未终态 replay 仍拒绝。startRun、注入、分叉仍要求 active；conversation/exportPackage 本片不变。没有新配置或槽，App 拥有查看和恢复交互。短合同及验证边界见[归档限定读取](../../../../docs/slices/session-lifecycle-replay.md#归档-session-的限定只读入口2026-10-24)；定向回归为 session-lifecycle.live、run-recovery.live，并复验 session-lifecycle、session-purge-recovery.live 和 session-conversation，工程门沿根 README 的 `pnpm quality`。
+稳定 archived Session 的 `terminalRuns`、`replay`、`readRunProgress`、`conversation` 与 `exportPackage` 可只读既有同 Session/Run 事实（开跑仍拒归档会话：`startAgentRun` 读排队键表 `knownInputKeys()` 时就以 `SESSION_NOT_ACTIVE` 拒绝，在历史读取、钩子、召回与幂等提交之前）；不恢复 active、开模型或写账。前后持久刷新与 generation fence 继续拒绝永久结束及在途生命周期变化，异 App/Session 和未终态 replay 仍拒绝。startRun、注入、分叉仍要求 active。没有新配置或槽，App 拥有查看和恢复交互。短合同及验证边界见[归档限定读取](../../../../docs/slices/session-lifecycle-replay.md#归档-session-的限定只读入口2026-10-24)；定向回归为 session-lifecycle.live、run-recovery.live，并复验 session-lifecycle、session-purge-recovery.live 和 session-conversation，工程门沿根 README 的 `pnpm quality`。
 
 恢复 inspection 的 present 返回同一 canonical record 已验证的 `sessionState: active|archived`，供 App 原 Index 决定绑定 expected_state；purged/absent 不推测状态。最后读取版本稳定、取消和外层同步当前许可屏障保持，不能以该读取启动恢复执行。
 
-Session recovery inspection 的内部 inspect/terminations 返回 value 与本次 verify 能力；Node 装配在最后外层授权等待后使用原主人证明，再检查同步 current/取消/close。exact 包括 present/absent/purged，termination 复核本页全部 metadata 和续页有无，包含未选中项及空页。它只作有限重读，不是跨进程原子快照；旧写主人、持久决定和 Host 协议不变。
+Session recovery inspection 的内部 inspect/terminations 返回 value 与本次 verify 能力；Node 装配在最后外层授权等待后使用原主人证明，再检查同步 current/取消/close。exact 包括 present/absent/purged，termination 复核时重读本页、只比其中的终止记录（交出去的那几条版本不变、期间也没有别的会话在本页上被清除）；页上其他会话期间照常可写，不因此判冲突。它只作有限重读，不是跨进程原子快照；旧写主人、持久决定和 Host 协议不变。
 
 
 ## 永久清除的 Orchestration 子正文
@@ -127,6 +129,6 @@ Session 接纳原 preview 后经内部 `purgeSessionWaits(ref, current)` 窄口�
 
 ## caller 开场与旧历史投影
 
-Agent 只将经原钩子处理的 caller 开场记入 Session；history=session 只记本轮新 user，执行 recipe 仍是完整 Context。App 可按精确 Session/Run 注入只读 SessionOpeningReader，conversation({readOpening}) 与 startAgentRun({history:"session",readOpening}) 共用原主人投影。无原件、错误或歧义拒绝续聊；原件能无歧义对齐时仅排除无身份额外 opening，peer/steer/carried 与原审计不改，遗漏以本次 history-projected 事件落盘后才派发。Reader 在首次等待前固定，不是替代全文历史或授权口。App 选择原件实现和提示，原账保真/明确拒绝不可配置，无新槽或阈值。新事件旧包读不懂，不能删账回退；新 caller-only 视野也不再包含自动日期，实际 Context 日期不变。见 [本地增量合同](../../../../docs/slices/memory-strategy.md#memory-v0-受控入队开场与最终派发2026-11-04本地增量)。
+Agent 只将经原钩子处理的 caller 开场记入 Session；history=session 只记本轮新 user，执行 recipe 仍是完整 Context。App 可按精确 Session/Run 注入只读 SessionOpeningReader，conversation({readOpening}) 与 startAgentRun({history:"session",readOpening}) 共用原主人投影。Reader 出错、回 unavailable、原件形状不对或对不上账时拒绝续聊（SESSION_HISTORY_UNAVAILABLE，零派发）——账里的开场是钩子改写后的样子，可能带着旧自动记忆，不能当作人的原话；只有 not-applicable 或不给 Reader 才按已落盘的账续聊。原件按账的自然顺序归属：每一句认领最早一条同文开场，重复说同一句不算歧义；此时仅排除无身份额外 opening，peer/steer/carried 与原审计不改，遗漏以本次 history-projected 事件落盘后才派发。Reader 在首次等待前固定，不是替代全文历史或授权口。App 选择原件实现和提示，原账保真/明确拒绝不可配置，无新槽或阈值。新事件旧包读不懂，不能删账回退；新 caller-only 视野也不再包含自动日期，实际 Context 日期不变。见 [本地增量合同](../../../../docs/slices/memory-strategy.md#memory-v0-受控入队开场与最终派发2026-11-04本地增量)。
 
 接收的 Envelope 无论在当前模型边界还是下一 Run 开场消费，peer prompt 均保留原 injection 引用和原正文；模型开场仍按原规则包装为注入材料。展示可按引用读取原信封，不从模型协议字符串推断来源。

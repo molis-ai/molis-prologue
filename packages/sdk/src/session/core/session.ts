@@ -1,10 +1,10 @@
 import { injectionConsumption, consumeEphemeralInjections } from "./session-injections.js";
 import type { SessionOpeningReader } from "./opening.js";
 import { createSessionStateChanges, type createSessionLifecycle } from "./lifecycle.js";
-import { assertSessionPresent, previewSessionPurge, purgeEphemeralSession, purgeSession, snapshotPurgePreview } from "./purge.js";
+import { assertSessionPresent, previewSessionPurge, purgeEphemeralSession, purgeSession, purgeSessionIfEmpty, snapshotPurgePreview } from "./purge.js";
 import type { ContextCompactor } from "../../context/core/index.js";
 import { assertStorageSegment, decodeMetadata, encodeMetadata, type PrologueHost, type StorageCommitInput } from "../../host/core/index.js";
-import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import type {
   ModelEvent,
   ModelParamDefaults,
@@ -44,6 +44,7 @@ import {
 } from "./metadata.js";
 import {
   type ObjectiveInput,
+  type ObjectiveLimits,
   type SessionObjective
 } from "./objective.js";
 import { SessionInputQueue } from "./queued-inputs.js";
@@ -276,6 +277,11 @@ export interface Session extends SessionInputs {
   updateMetadata(patch: SessionMetadataPatch): Promise<SessionMetadata>;
   previewPurge(): Promise<PurgePreview>;
   purge(preview: PurgePreview): Promise<void>;
+  /**
+   * 一条还什么都没有的会话一步清掉，免预览：没有任何 Run（含没跑完的）、待收的注入、App 条目和输入记录。
+   * 有任何一样、或其间被写过，什么都不动，回 `false`。已经清掉的回 `true`（可重复调）。标签、标题不算内容。
+   */
+  deleteIfEmpty(): Promise<boolean>;
 }
 
 export interface SessionDeps {
@@ -304,6 +310,8 @@ export interface SessionDeps {
   readonly entryLimits: EntryLimits;
   /** 会话排队的上限。装配根按 `config.session` 发下来；不给用模块默认。 */
   readonly inputLimits?: InputQueueLimits;
+  /** 目标描述与条件的上限。装配根按 `config.session` 发下来；不给用模块默认。 */
+  readonly objectiveLimits?: ObjectiveLimits;
   /**
    * 这条会话的模型参数默认档（例如 `config.model.reasoningEffort`）。
    *
@@ -587,6 +595,12 @@ function makeSession(
   const queued = new SessionInputQueue(seed, deps, serialize, read, () => Promise.allSettled(pendingCommits.values()), assertActive, assertNotPurged);
   const intent = new SessionIntent(seed, deps, assertActive, commitPersisted);
   const annotations = new SessionAnnotations(seed, deps, assertNotPurged, knowsRun, commitPersisted);
+  /** 清除落定后这个句柄上的一切进程内状态一并作废。 */
+  const forgetPurged = (): void => {
+    terminal.clear(); order.length = 0; annotations.clear(); queued.clear(); startedRunIds.clear();
+    ephemeralInjected.length = 0; ephemeralInjectionReceipts.clear();
+    state = "purged"; ephemeralLease?.purged();
+  };
   return {
     ref,
     get state() {
@@ -722,7 +736,7 @@ function makeSession(
               const retaken = book === undefined ? undefined : takeQueued(book.records, carryIds, runRef.id, startedAtMs, queued.inputLimits);
               const commits: StorageCommitInput[] = [
                 ...(consume === undefined ? [] : [consume]),
-                ...(book === undefined || retaken === undefined ? [] : [inputBookCommit(seed.id, { carry: book.carry, records: retaken.next }, book.version)]),
+                ...(book === undefined || retaken === undefined ? [] : [inputBookCommit(seed.id, book, { carry: book.carry, records: retaken.next })]),
               ];
               deps.assertMutable?.();
               const written = commits.length === 1 ? [await deps.store.commit(commits[0]!, beforeAccept)] : await deps.store.commitBatch(commits, beforeAccept);
@@ -772,8 +786,9 @@ function makeSession(
 
     async conversation(options?: { readonly readOpening?: SessionOpeningReader }): Promise<SessionConversation> {
       const readOpening = options?.readOpening;
+      // Archived history stays readable; `read` still refuses a purged or mid-transition Session.
       return read(async () => {
-        assertActive();
+        deps.assertMutable?.();
         try {
           await Promise.all(pendingCommits.values());
         } catch {
@@ -813,7 +828,7 @@ function makeSession(
 
     async exportPackage(): Promise<SessionExport> {
       return read(async () => {
-        assertActive();
+        deps.assertMutable?.();
         const runs: { runId: string; events: readonly ModelEvent[] }[] = [];
         for (const runId of order) {
           runs.push({ runId, events: await this.replay(mintRef("run", runId)) });
@@ -899,10 +914,34 @@ function makeSession(
         } else {
           await purgeSession(deps, preview);
         }
-        terminal.clear(); order.length = 0; annotations.clear(); queued.clear(); startedRunIds.clear();
-        ephemeralInjected.length = 0; ephemeralInjectionReceipts.clear();
-        state = "purged"; ephemeralLease?.purged();
+        forgetPurged();
       } finally { purging = false; }
+    },
+
+    async deleteIfEmpty(): Promise<boolean> {
+      if (state === "purged") return true;
+      deps.assertMutable?.();
+      // No `purging` flag: emptiness is decided inside the Session lane, so a Run started first makes it non-empty.
+      let deleted: boolean;
+      if (seed.ephemeral) {
+        const preview = snapshotPurgePreview({ sessionRef: ref, runs: terminal.size, resources: 0, destroysKey: false, atVersion: version });
+        deleted = await purgeEphemeralSession(deps, preview, version, () => { state = "purged"; },
+          () => startedRunIds.size === 0 && ephemeralInjected.length === 0 && annotations.isEmpty && queued.ephemeral.records.length === 0);
+      } else {
+        let preview: PurgePreview;
+        try { preview = await previewSessionPurge(deps.store, seed.id); }
+        catch (error) {
+          // 别的句柄已经清掉了：结果就是「没了」，照样算成功。
+          if (isPrologueError(error) && error.code === "SESSION_NOT_ACTIVE" && readPersisted(await deps.store.get({ kind: SESSION_KIND, id: seed.id }))?.state === "purged") {
+            forgetPurged();
+            return true;
+          }
+          throw error;
+        }
+        deleted = preview.runs === 0 && await purgeSessionIfEmpty(deps, preview) !== undefined;
+      }
+      if (deleted) forgetPurged();
+      return deleted;
     },
   };
 }
@@ -965,7 +1004,7 @@ export async function createSession(
 /**
  * 从一个包新建 Session。
  *
- * **校验后成为新 Session，不直写事件账本**——包坏了（缺核心内容、摘要对不上）
+ * **校验后成为新 Session，不直写事件账本**——包坏了（缺核心内容、账不以终态结尾）
  * 在这一步失败，不半懂不懂地导进去让人以为拿回了完整会话；格式戳不作拒读理由。
  * **不迁移密钥和授权根。**
  */

@@ -28,7 +28,7 @@ it("an export made in the same process leaves it out too, so the package does no
   const exported = buildExport({ sessionId: "s1", runs: [{ runId: "r1", events: [recalled(0.44)] }] });
   const again = buildExport({ sessionId: "s1", runs: [{ runId: "r1", events: [recalled(2.36)] }] });
   expect(JSON.stringify(exported)).not.toContain("elapsedMs");
-  expect(exported.digest).toBe(again.digest);
+  expect(again).toEqual(exported);
   // After a restart the same Run is read back from disk, which already has no elapsedMs: same package.
   const restarted = buildExport({ sessionId: "s1", runs: [{ runId: "r1", events: deserializeEvents(serializeEvents([recalled(0.44)])) }] });
   expect(restarted).toEqual(exported);

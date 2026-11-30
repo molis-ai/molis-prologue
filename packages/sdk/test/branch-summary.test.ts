@@ -117,8 +117,7 @@ describe("分支摘要真正生成", () => {
     expect(receipt.summary).toBe("written by hand");
   });
 
-  it("**生成出来的太长按「这次没有摘要」算**，不是整次分叉失败", async () => {
-    // 超界是摘要器的毛病；让用户的分叉因为插件的毛病做不成，罚错了人。
+  it("**生成出来的太长截断到上限**，不扔掉整段、也不让分叉失败", async () => {
     const runtime = await ready(async () => "x".repeat(50_000));
     const session = await withHistory(runtime);
     const { receipt, session: child } = await session.fork({
@@ -126,16 +125,14 @@ describe("分支摘要真正生成", () => {
       summarise: true,
     });
     expect(child).toBeDefined();
-    expect(receipt.summary).toBeUndefined();
+    expect(receipt.summary).toBe("x".repeat(2000));
   });
 
-  it("调用方自己给的那段太长是**当面报的错**", async () => {
-    // 那是调用方的错，不是插件的。
+  it("调用方自己给的那段太长也截断到上限，分叉照常进行", async () => {
     const runtime = await ready();
     const session = await withHistory(runtime);
-    await expect(
-      session.fork({ inheritance: "all", summary: "x".repeat(50_000) }),
-    ).rejects.toMatchObject({ code: "SESSION_FORK_INVALID" });
+    const { receipt } = await session.fork({ inheritance: "all", summary: "x".repeat(50_000) });
+    expect(receipt.summary).toBe("x".repeat(2000));
   });
 
   it("excerpts 返回收成有来源的文字，不把对象当字符串", async () => {

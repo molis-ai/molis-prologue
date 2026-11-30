@@ -1,4 +1,4 @@
-import { createPrologueError, stableStringify, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
 import type { StorageRecord } from "../../host/core/index.js";
 import type { ScopedStorageReader } from "../../runtime/core/index.js";
 import { SESSION_KIND, readPersisted } from "./records.js";
@@ -76,19 +76,24 @@ export function createSessionRecoveryInspection(store: ScopedStorageReader) {
           throw createPrologueError("HOST_RESPONSE_INVALID", "Session inspection could not continue its bounded scan.");
         return page;
       };
+      /** The page's terminations as `id@version`: the only part of a page this answer depends on. */
+      const terminationsOf = (records: readonly StorageRecord[]): string[] =>
+        records.filter(record => state(record) === "purged").map(record => `${record.id}@${record.version}`);
       const page = await readPage();
-      const observedPage = stableStringify({ records: page.records, exhausted: page.cursor === undefined });
       const items: SessionTermination[] = [];
       for (const record of page.records) {
+        if (state(record) !== "purged") continue;
         remember(record.id, record.version);
-        if (state(record) === "purged") items.push(Object.freeze({ ...readPurgeDecision(record), version: record.version }));
+        items.push(Object.freeze({ ...readPurgeDecision(record), version: record.version }));
       }
+      const observed = terminationsOf(page.records).join("\n");
       const value = Object.freeze({ items: Object.freeze(items), exhausted: page.cursor === undefined,
         ...(page.cursor === undefined ? {} : { cursor: page.cursor }) });
       return Object.freeze({ value, async verify() {
-        const current = await readPage();
-        if (stableStringify({ records: current.records, exhausted: current.cursor === undefined }) !== observedPage)
-          throw createPrologueError("STORAGE_CONFLICT", "A Session metadata page changed during inspection.");
+        // Reread the page and compare only its terminations: one that changed, or a Session purged meanwhile, is a
+        // conflict; other Sessions on the page may be written freely.
+        if (terminationsOf((await readPage()).records).join("\n") !== observed)
+          throw createPrologueError("STORAGE_CONFLICT", "A Session termination on this page changed during inspection.");
       } });
     },
   };

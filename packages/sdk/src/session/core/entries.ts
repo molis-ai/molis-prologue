@@ -29,13 +29,13 @@ export interface SessionEntryAbout {
 export interface SessionEntryInput {
   /** App 自己的分类键。安全片段：字母数字开头，只含字母数字与 `. _ : -`。 */
   readonly key: string;
-  /** 纯 JSON。函数、`undefined`、字节串都不是数据——`JSON.stringify` 会悄悄丢掉它们。 */
+  /** 纯 JSON。`undefined` 照 `JSON.stringify` 忽略（数组里记成 `null`）；函数、字节串不是数据，拒。 */
   readonly data: EntryValue;
   readonly about?: SessionEntryAbout;
 }
 
 export interface SessionEntry {
-  /** 这条会话里的序号，从 1 起，只增。分叉与导入后按新会话重新编号。 */
+  /** 这条会话里的序号，从 1 起，只增；超过上限淘汰最老的，序号不复用。分叉与导入后按新会话重新编号。 */
   readonly seq: number;
   /** 记下的时刻，**Host 的钟**。 */
   readonly atMs: number;
@@ -44,10 +44,20 @@ export interface SessionEntry {
   readonly about?: SessionEntryAbout;
 }
 
-/** 上限由装配根按 `config.session` 发下来——换一个场景这两个数会变。 */
+/** 上限由装配根按 `config.session` 发下来——换一个场景这两个数会变。条数满了先进先出，单条超字节拒。 */
 export interface EntryLimits {
   readonly maxEntries: number;
   readonly maxEntryBytes: number;
+}
+
+export const DEFAULT_ENTRY_LIMITS: EntryLimits = Object.freeze({ maxEntries: 2000, maxEntryBytes: 4096 });
+
+/**
+ * A configured count or size used as a bound: at least 1, whole; `Infinity` stays unbounded; a value that is not
+ * a number (NaN) falls back to the module default. Zero or negative would reuse sequence numbers or slice from the end.
+ */
+export function boundLimit(value: number, fallback: number): number {
+  return typeof value !== "number" || Number.isNaN(value) ? fallback : Math.max(1, Math.floor(value));
 }
 
 export const MAX_ENTRY_KEY_CHARS = 64;
@@ -64,52 +74,47 @@ export function assertEntryKey(key: string): string {
 }
 
 /**
- * 纯 JSON 才是数据。
+ * 纯 JSON 才是数据，并且记下的就是 `JSON.stringify` 会写出的那一份。
  *
- * 不靠 `JSON.stringify` 一次过：它遇到函数和 `undefined` 属性会**悄悄丢掉**，
- * 遇到 `Uint8Array` 会写成一张下标表——三种都不是「记错了」，是「记了
- * 一份和调用方手上不一样的东西」。
+ * `undefined` 照 `JSON.stringify` 处理：对象属性上的忽略，数组里的记成 `null`——进程内与落盘读回一致。
+ * 函数、字节串、类实例和非有限数仍然拒：它们不是「少一个键」，而是「记了一份和调用方手上不一样的东西」。
  */
-function assertPlainJson(value: unknown, where: string): void {
-  if (value === null || typeof value === "string" || typeof value === "boolean") return;
+function plainJson(value: unknown, where: string): EntryValue {
+  if (value === null || typeof value === "string" || typeof value === "boolean") return value;
   if (typeof value === "number") {
     if (!Number.isFinite(value)) {
       throw createPrologueError("SESSION_ENTRY_INVALID", `${where} is not a finite number.`);
     }
-    return;
+    return value;
   }
   if (Array.isArray(value)) {
-    value.forEach((one, index) => assertPlainJson(one, `${where}[${index}]`));
-    return;
+    return Object.freeze(value.map((one, index) => one === undefined ? null : plainJson(one, `${where}[${index}]`)));
   }
   if (typeof value === "object") {
     const proto = Object.getPrototypeOf(value) as unknown;
     if (proto !== Object.prototype && proto !== null) {
       throw createPrologueError("SESSION_ENTRY_INVALID", `${where} is not plain JSON data.`);
     }
+    const out: Record<string, EntryValue> = {};
     for (const [key, one] of Object.entries(value as Record<string, unknown>)) {
-      assertPlainJson(one, `${where}.${key}`);
+      // defineProperty keeps an own `__proto__` key (as `JSON.parse` makes it) a key, not a prototype change.
+      if (one !== undefined) Object.defineProperty(out, key, { value: plainJson(one, `${where}.${key}`), enumerable: true, writable: true, configurable: true });
     }
-    return;
+    return Object.freeze(out);
   }
   throw createPrologueError("SESSION_ENTRY_INVALID", `${where} is not plain JSON data.`);
 }
 
-/** 校验一条要记的条目。`held` 是这条会话已经有几条。 */
-export function assertEntryInput(input: SessionEntryInput, limits: EntryLimits, held: number): void {
+/** 校验一条要记的条目，返回要记下的那份数据。条数上限不在这里：满了由 `retainEntries` 淘汰最老的。 */
+export function entryData(input: SessionEntryInput, limits: EntryLimits): EntryValue {
   assertEntryKey(input.key);
-  if (held >= limits.maxEntries) {
+  const data = plainJson(input.data, "data");
+  const bytes = new TextEncoder().encode(JSON.stringify(data)).byteLength;
+  const maxEntryBytes = boundLimit(limits.maxEntryBytes, DEFAULT_ENTRY_LIMITS.maxEntryBytes);
+  if (bytes > maxEntryBytes) {
     throw createPrologueError(
       "SESSION_ENTRY_INVALID",
-      `This session already holds ${limits.maxEntries} entries; nothing was recorded.`,
-    );
-  }
-  assertPlainJson(input.data, "data");
-  const bytes = new TextEncoder().encode(JSON.stringify(input.data)).byteLength;
-  if (bytes > limits.maxEntryBytes) {
-    throw createPrologueError(
-      "SESSION_ENTRY_INVALID",
-      `An entry's data may not exceed ${limits.maxEntryBytes} bytes; this one is ${bytes}.`,
+      `An entry's data may not exceed ${maxEntryBytes} bytes; this one is ${bytes}.`,
     );
   }
   if (input.about !== undefined) {
@@ -121,4 +126,16 @@ export function assertEntryInput(input: SessionEntryInput, limits: EntryLimits, 
       throw createPrologueError("SESSION_ENTRY_INVALID", "An entry's `about.seq` must be a non-negative integer.");
     }
   }
+  return data;
+}
+
+/** 先进先出：超过 `maxEntries` 丢最老的。序号不复用——新条目接着最后一条往上数。 */
+export function retainEntries(entries: readonly SessionEntry[], limits: EntryLimits): readonly SessionEntry[] {
+  const maxEntries = boundLimit(limits.maxEntries, DEFAULT_ENTRY_LIMITS.maxEntries);
+  return entries.length > maxEntries ? entries.slice(entries.length - maxEntries) : entries;
+}
+
+/** 下一条的序号：接着最后一条，淘汰过也不回头。 */
+export function nextEntrySeq(entries: readonly SessionEntry[]): number {
+  return (entries[entries.length - 1]?.seq ?? 0) + 1;
 }

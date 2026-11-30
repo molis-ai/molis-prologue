@@ -526,6 +526,7 @@ export type {
   LedgerSlice,
   RewindPlan,
   RewindReceipt,
+  RewindScope,
   RewindTarget,
   RewindWorkspacePort,
   ObjectiveCondition,
@@ -542,7 +543,8 @@ export { MAX_ENTRY_KEY_CHARS } from "./session/api/index.js";
 export { applyRewind, planRewind } from "./session/api/index.js";
 export {
   DEFAULT_MAX_STALLED_TURNS,
-  MAX_OBJECTIVE_CHARS,
+  DEFAULT_OBJECTIVE_LIMITS,
+  type ObjectiveLimits,
 } from "./session/api/index.js";
 export {
   MAX_TAG_CHARS,

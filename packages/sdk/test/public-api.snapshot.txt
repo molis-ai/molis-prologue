@@ -253,6 +253,7 @@ DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY
 DEFAULT_MEMORY_MODEL_ORIGIN
 DEFAULT_MICRO_COMPACTION
 DEFAULT_MODULE_CONFIG
+DEFAULT_OBJECTIVE_LIMITS
 DEFAULT_PARSE_LIMITS
 DEFAULT_PLAN_LIMITS
 DEFAULT_POSTURE
@@ -504,7 +505,6 @@ MAX_ENTRY_KEY_CHARS
 MAX_FIND
 MAX_INSTRUCTION_CHARS
 MAX_NOTIFY_REASON_CHARS
-MAX_OBJECTIVE_CHARS
 MAX_READ_LINES
 MAX_RECIPE_STEPS
 MAX_STEER_CHARS
@@ -710,6 +710,7 @@ NotifyLevel
 NotifySink
 ObjectiveCondition
 ObjectiveInput
+ObjectiveLimits
 ObjectiveState
 Observation
 ObservationKind
@@ -907,6 +908,7 @@ RetrySignal
 RewindPlan
 RewindReceipt
 RewindReview
+RewindScope
 RewindTarget
 RewindWorkspacePort
 RosterSlot
@@ -1238,7 +1240,6 @@ MAX_EXPORT_ROWS
 MAX_HOOK_OUTPUT_CHARS
 MAX_HUNK_LINES
 MAX_HUNKS
-MAX_OBJECTIVE_CONDITIONS
 MAX_TODO_CHARS
 OBSERVE_ONLY_EVENTS
 OFFICIAL_RESEARCH_PACK
@@ -2822,6 +2823,8 @@ export interface ModuleConfig {
         maxQueuedInputs?: number;
         maxInputRecords?: number;
         maxInputOriginalChars?: number;
+        maxObjectiveChars?: number;
+        maxObjectiveConditions?: number;
     }>;
     readonly orchestration?: Readonly<{
         maxReportSummaryChars?: number;
@@ -2903,6 +2906,8 @@ export interface ResolvedConfig {
         maxQueuedInputs: number;
         maxInputRecords: number;
         maxInputOriginalChars: number;
+        maxObjectiveChars: number;
+        maxObjectiveConditions: number;
     }>;
     readonly orchestration: Readonly<{
         maxReportSummaryChars: number;
@@ -3253,13 +3258,20 @@ export interface Runtime {
         }): Promise<SessionSearchReport>;
         previewRewind(input: {
             readonly session: Session;
-            readonly rootRef: ExactRef<"authorized-root">;
             readonly to: RewindTarget;
+            readonly scope?: "conversation-and-files";
+            readonly rootRef: ExactRef<"authorized-root">;
+        } | {
+            readonly session: Session;
+            readonly to: RewindTarget;
+            readonly scope: "conversation-only";
+            readonly rootRef?: ExactRef<"authorized-root">;
         }): Promise<RewindPlan>;
         rewind(input: {
             readonly session: Session;
-            readonly rootRef: ExactRef<"authorized-root">;
+            readonly rootRef?: ExactRef<"authorized-root">;
             readonly plan: RewindPlan;
+            readonly force?: boolean;
         }): Promise<RewindReceipt>;
     };
     readonly workspace: Workspace;
@@ -12460,17 +12472,26 @@ export declare function collectRun(run: Run, options: {
     readonly onEvent?: (event: ModelEvent) => void;
 }): Promise<RunCompletion>;
 
-session/core/collect-run.d.ts :: RunCompletion
-export interface RunCompletion {
+session/core/collect-run.d.ts :: RunCollected
+interface RunCollected {
     readonly ref: ExactRef<"run">;
-    readonly state: TerminalRunState;
-    readonly terminal: Extract<ModelEvent, {
-        type: TerminalRunState;
-    }>;
     readonly text: string;
     readonly reportedModels: readonly string[];
     readonly usage: readonly UsageReceipt[];
 }
+
+session/core/collect-run.d.ts :: RunCompletion
+export type RunCompletion = (RunCollected & {
+    readonly state: TerminalRunState;
+    readonly terminal: Extract<ModelEvent, {
+        type: TerminalRunState;
+    }>;
+    readonly truncated?: undefined;
+}) | (RunCollected & {
+    readonly truncated: true;
+    readonly state?: undefined;
+    readonly terminal?: undefined;
+});
 
 session/core/conversation.d.ts :: ConversationFact
 export type ConversationFact = {
@@ -12609,7 +12630,6 @@ export interface SessionExport {
         readonly events: readonly ModelEvent[];
     }[];
     readonly entries?: readonly SessionEntry[];
-    readonly digest: string;
 }
 
 session/core/fork.d.ts :: BranchSummarizer
@@ -12788,11 +12808,8 @@ export interface SessionMetadataPatch {
 session/core/objective.d.ts :: DEFAULT_MAX_STALLED_TURNS
 DEFAULT_MAX_STALLED_TURNS = 3
 
-session/core/objective.d.ts :: MAX_OBJECTIVE_CHARS
-MAX_OBJECTIVE_CHARS = 500
-
-session/core/objective.d.ts :: MAX_OBJECTIVE_CONDITIONS
-MAX_OBJECTIVE_CONDITIONS = 8
+session/core/objective.d.ts :: DEFAULT_OBJECTIVE_LIMITS
+DEFAULT_OBJECTIVE_LIMITS: ObjectiveLimits
 
 session/core/objective.d.ts :: ObjectiveCondition
 export type ObjectiveCondition = Readonly<{
@@ -12803,6 +12820,7 @@ export type ObjectiveCondition = Readonly<{
     kind: "checks-passed";
     executable: string;
     argv?: readonly string[];
+    argvPrefix?: boolean;
 }>;
 
 session/core/objective.d.ts :: ObjectiveInput
@@ -12810,6 +12828,12 @@ export interface ObjectiveInput {
     readonly description: string;
     readonly conditions: readonly ObjectiveCondition[];
     readonly maxStalledTurns?: number;
+}
+
+session/core/objective.d.ts :: ObjectiveLimits
+export interface ObjectiveLimits {
+    readonly maxChars: number;
+    readonly maxConditions: number;
 }
 
 session/core/objective.d.ts :: ObjectiveState
@@ -12920,8 +12944,9 @@ export interface SessionRecoveryReport {
 session/core/rewind.d.ts :: applyRewind
 export declare function applyRewind(input: {
     readonly plan: RewindPlan;
-    readonly workspace: RewindWorkspacePort;
+    readonly workspace?: RewindWorkspacePort;
     readonly now: ClockReading;
+    readonly force?: boolean;
 }): Promise<RewindReceipt>;
 
 session/core/rewind.d.ts :: LedgerSlice
@@ -12935,12 +12960,14 @@ export declare function planRewind(input: {
     readonly ledgers: readonly LedgerSlice[];
     readonly sessionId: string;
     readonly target: RewindTarget;
-    readonly workspace: RewindWorkspacePort;
+    readonly scope?: RewindScope;
+    readonly workspace?: RewindWorkspacePort;
 }): Promise<RewindPlan>;
 
 session/core/rewind.d.ts :: RewindPlan
 export interface RewindPlan {
     readonly target: RewindTarget;
+    readonly scope: RewindScope;
     readonly atMs: number;
     readonly droppedMessages: number;
     readonly droppedRuns: number;
@@ -12962,6 +12989,9 @@ export interface RewindReceipt {
     readonly restored: readonly string[];
     readonly view: readonly ModelMessage[];
 }
+
+session/core/rewind.d.ts :: RewindScope
+export type RewindScope = "conversation-only" | "conversation-and-files";
 
 session/core/rewind.d.ts :: RewindTarget
 export interface RewindTarget {
@@ -13132,6 +13162,7 @@ export interface Session extends SessionInputs {
     updateMetadata(patch: SessionMetadataPatch): Promise<SessionMetadata>;
     previewPurge(): Promise<PurgePreview>;
     purge(preview: PurgePreview): Promise<void>;
+    deleteIfEmpty(): Promise<boolean>;
 }
 
 session/core/session.d.ts :: SessionPage

@@ -24,6 +24,7 @@ import {
   readSessionPackId,
   recordSessionPack,
   planRewind,
+  type RewindScope,
   searchSessions,
   type LedgerSlice,
   type RewindPlan,
@@ -244,30 +245,38 @@ export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
 
     async previewRewind(rewindInput: {
       readonly session: Session;
-      readonly rootRef: ExactRef<"authorized-root">;
+      readonly rootRef?: ExactRef<"authorized-root">;
       readonly to: RewindTarget;
+      readonly scope?: RewindScope;
     }): Promise<RewindPlan> {
       deps.assertReady();
-      assertAssembled(deps.assembled, "workspace", "Rewinding a session");
+      const scope = rewindInput.scope ?? "conversation-and-files";
+      if (scope === "conversation-and-files") assertAssembled(deps.assembled, "workspace", "Rewinding a session's files");
       return planRewind({
         ledgers: await deps.ledgersOf(rewindInput.session),
         sessionId: rewindInput.session.ref.id,
         target: rewindInput.to,
-        workspace: deps.rewindMutator(rewindInput.rootRef, rewindInput.session.ref.id),
+        scope,
+        ...(scope === "conversation-only" || rewindInput.rootRef === undefined ? {}
+          : { workspace: deps.rewindMutator(rewindInput.rootRef, rewindInput.session.ref.id) }),
       });
     },
 
     async rewind(rewindInput: {
       readonly session: Session;
-      readonly rootRef: ExactRef<"authorized-root">;
+      readonly rootRef?: ExactRef<"authorized-root">;
       readonly plan: RewindPlan;
+      readonly force?: boolean;
     }): Promise<RewindReceipt> {
       deps.assertReady();
-      assertAssembled(deps.assembled, "workspace", "Rewinding a session");
+      const touchesFiles = rewindInput.plan.checkpoints.length > 0;
+      if (touchesFiles) assertAssembled(deps.assembled, "workspace", "Rewinding a session's files");
       const receipt = await applyRewind({
         plan: rewindInput.plan,
-        workspace: deps.rewindMutator(rewindInput.rootRef, rewindInput.session.ref.id),
+        ...(!touchesFiles || rewindInput.rootRef === undefined ? {}
+          : { workspace: deps.rewindMutator(rewindInput.rootRef, rewindInput.session.ref.id) }),
         now: await deps.readClock(),
+        ...(rewindInput.force === true ? { force: true } : {}),
       });
       /*
        * **先动盘，再记账。**

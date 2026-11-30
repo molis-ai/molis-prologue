@@ -95,7 +95,6 @@ export {
 } from "./scenario-pack/api/index.js";
 export {
   EXPORT_FORMAT_VERSION,
-  MAX_OBJECTIVE_CONDITIONS,
   REDACTED_PATH,
   SESSION_SEARCH_MAX_HITS,
   SESSION_SEARCH_MAX_SESSIONS,
