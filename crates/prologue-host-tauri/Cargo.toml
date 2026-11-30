@@ -11,7 +11,7 @@ name = "prologue_host_tauri"
 path = "src/lib.rs"
 
 [build-dependencies]
-prologue-host-contract = { path = "../prologue-host-contract" }
+prologue-host-contract = { path = "../prologue-host-contract", features = ["build"] }
 tauri-plugin = { workspace = true, features = ["build"] }
 
 [dependencies]
@@ -38,6 +38,8 @@ zeroize = { workspace = true }
 testing = []
 
 [dev-dependencies]
+# 能力档测试走 App 的那条构建期扫描。
+prologue-host-contract = { path = "../prologue-host-contract", features = ["build"] }
 # 集成测试经自身开 `testing`；dev 依赖的特性不进产品构建。
 prologue-host-tauri = { path = ".", features = ["testing"] }
 # `test` 特性给出无窗口的 mock app，用来在**真实命令层**上验

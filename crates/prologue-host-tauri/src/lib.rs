@@ -95,7 +95,8 @@ use crate::mutation::{
 };
 use crate::network_calls::{NetworkCalls, PreparedCall, RetryVerdict, StartOutcome, UseToken};
 use crate::network_guard::{
-    CheckedTarget, MAX_REDIRECTS, NetworkAllowance, check_redirect, check_target, is_loopback_url,
+    CheckedTarget, MAX_REDIRECTS, NetworkAllowance, check_redirect, check_target,
+    image_hop_allowance, is_loopback_url,
 };
 use crate::processes::{BackgroundOutput, CommandGrants, CommandReceipt, Processes};
 use crate::storage::{Storage, StorageListPage, StorageRecord};
@@ -1358,10 +1359,7 @@ async fn model_network_execute(
         // **按来源判，不按名字**：同一台机器上别的端口、解析到 127.0.0.1 的别的名字都不是它。
         let allowance_for = |origin: &str| {
             if image_download {
-                NetworkAllowance {
-                    loopback: loopback_allowed && origin == credential_origin,
-                    ..current
-                }
+                image_hop_allowance(current, loopback_allowed, &credential_origin, origin)
             } else {
                 current
             }

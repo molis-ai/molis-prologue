@@ -77,7 +77,7 @@ it("image URL redirects are re-checked every hop; metadata and another loopback 
   try {
     const request = { protocol: "openai-images", endpoint: f.origin + "/generate", model: "image", prompt: "draw", credentialRef: f.credentialRef };
     // 第一跳（同一来源）照常跟过去；第二跳把下载引到云元数据地址：在那一跳拒，一个字节都不发过去。
-    // 「`/to-metadata` 被请求过」区分新旧行为：原来遇到第一个 3xx 就拒，根本走不到它。
+    // 「`/to-metadata` 被请求过」区分新旧行为：本刀之前（main 上）改图下载遇到第一个 3xx 就拒，根本走不到它。
     await expect(f.runtime.images.generate(request)).rejects.toMatchObject({ code: "NETWORK_TARGET_DENIED" });
     expect(f.seen.map(row => row.url)).toEqual(["/generate", "/hop", "/to-metadata"]);
     target = "/to-other-loopback";

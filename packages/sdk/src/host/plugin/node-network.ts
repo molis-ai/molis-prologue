@@ -326,8 +326,8 @@ async function authorizeDispatch(options: NetworkDispatchOptions, channel: strin
 }
 
 /**
- * 改图下载的下一跳：来源可以换（没有钥匙和头可泄），但和第一跳过同一道地址闸——https，回环只许
- * 准备时核过的那一个来源（`allowanceFor`），App 点名的局域网主机照常（和别处同一条）。
+ * 改图下载的下一跳：来源可以换（没有钥匙和头可泄），但和第一跳同一条规矩——**https**，明文只许回到
+ * 准备时核过的那一个回环来源（`allowanceFor`）；App 点名的局域网主机照常放行，也只走 https。
  */
 function imageRedirectTarget(
   location: string,
@@ -341,7 +341,11 @@ function imageRedirectTarget(
   } catch {
     throw createPrologueError("NETWORK_TARGET_DENIED", "The redirect target was not a usable URL.");
   }
-  return checkNetworkTarget(next.toString(), allowanceFor(next.origin), privateHosts);
+  const allowance = allowanceFor(next.origin);
+  if (next.protocol !== "https:" && allowance.loopback !== true) {
+    throw createPrologueError("NETWORK_TARGET_DENIED", "An image download hop must use https unless it returns to the original loopback model origin.");
+  }
+  return checkNetworkTarget(next.toString(), allowance, privateHosts);
 }
 
 /** Host-only request headers: the caller's content type and this permit's authentication value. */

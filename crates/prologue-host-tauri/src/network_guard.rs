@@ -150,6 +150,21 @@ pub async fn resolve_target(
     checked_addresses(addresses, allowance, target.url.scheme() == "http")
 }
 
+/// 改图下载某一跳的放行口径。回环只许回到准备时核过的那一个来源（原模型来源，
+/// `loopback_at_prepare` 说准备时是否核过回环）——**按来源判，不按名字**：同一台机器上
+/// 别的端口、解析到 127.0.0.1 的公网写法名字都不是它。其余通道和放行照当前声明。
+pub fn image_hop_allowance(
+    current: NetworkAllowance,
+    loopback_at_prepare: bool,
+    model_origin: &str,
+    hop_origin: &str,
+) -> NetworkAllowance {
+    NetworkAllowance {
+        loopback: loopback_at_prepare && hop_origin == model_origin,
+        ..current
+    }
+}
+
 /// 一跳的地址闸。默认拒绝：明文、私网、回环都过不去，
 /// 除非调用方显式打开了回环。
 pub fn check_target(raw: &str, allowance: &NetworkAllowance) -> Result<CheckedTarget, HostError> {
@@ -363,5 +378,40 @@ mod tests {
             .code(),
             "NETWORK_CREDENTIAL_ORIGIN_MISMATCH"
         );
+    }
+
+    #[test]
+    fn image_hops_take_loopback_only_back_to_the_model_origin() {
+        let current = NetworkAllowance {
+            model: true,
+            loopback: true,
+            ..Default::default()
+        };
+        let model = "http://127.0.0.1:11434";
+        // 一个公网写法的名字解析进回环：这一跳不是原模型来源，回环不放。
+        let hop = check_target(
+            "https://loop.example/x.png",
+            &image_hop_allowance(current, true, model, "https://loop.example"),
+        )
+        .unwrap();
+        let elsewhere = image_hop_allowance(current, true, model, &hop.origin);
+        assert!(!elsewhere.loopback);
+        assert!(
+            checked_addresses(vec!["127.0.0.1:443".parse().unwrap()], &elsewhere, false).is_err()
+        );
+        // 同一台机器上别的端口也不是它。
+        assert!(
+            check_target(
+                "http://127.0.0.1:8080/x.png",
+                &image_hop_allowance(current, true, model, "http://127.0.0.1:8080")
+            )
+            .is_err()
+        );
+        // 回到原模型来源：照准备时核过的放行。
+        let back = image_hop_allowance(current, true, model, model);
+        assert!(back.loopback);
+        assert!(checked_addresses(vec!["127.0.0.1:11434".parse().unwrap()], &back, true).is_ok());
+        // 准备时没核过回环（图片在公网）：哪一跳都不放回环。
+        assert!(!image_hop_allowance(current, false, model, model).loopback);
     }
 }

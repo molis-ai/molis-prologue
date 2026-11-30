@@ -25,7 +25,7 @@
 插件运行时问不到 App 授予了哪几档（Tauri 的 `RuntimeAuthority` 是 crate 私有的），但 App 的 Tauri 配置说得出。所以它在**构建期**照 Tauri 自己的规则推出来，只有一份真相——App 不在 `main.rs` 里再手写一遍同样的开关：
 
 ```rust
-// App 的 build.rs（`prologue-host-contract` 是 build-dependency）
+// App 的 build.rs（`prologue-host-contract` 是 build-dependency，开 `features = ["build"]`）
 fn main() {
     prologue_host_contract::grants::emit_host_grants(); // 读 capabilities/，写 OUT_DIR
     tauri_build::build();
@@ -39,12 +39,13 @@ tauri::Builder::default().plugin(prologue_host_tauri::init!())
 
 - `capabilities/`（含子目录）里的 `.json` / `.json5` / `.toml` capability：单个、数组或 `{ "capabilities": [...] }` 都认；权限写成字符串或 `{ "identifier": … }` 都认。别的文件、没有 `permissions` 列表的文件不算。JSON5 认注释和结尾逗号，更花的写法读不动就给一条构建警告、按没授予算。
 - `tauri.conf.json`（或 `tauri.conf.json5` / `Tauri.toml`）的 `app.security.capabilities`：**非空时只有它点了名的那几份算**，里面内联的 capability 也算；空或没有就是 `capabilities/` 里的全部。
-- 窗口、平台、远程来源上的限定不影响：那一档在这次构建里授予了。
+- 窗口、平台、远程来源上的限定不影响：那一档在这次构建里授予了。只在某个平台、只给远程来源、或档之外又 `deny` 了其中几条命令的，**也按授予算**——这里只答「档有没有给」，哪条命令最终放不放仍由 Tauri ACL 管。
+- `tauri.conf.json` 在、却读不动：说不清哪几份启用，**只报默认档**（给构建警告）。`capabilities/` 里读不动的单个文件（含非 UTF-8）同样只给警告、跳过它。
 - 只开了某一条命令的单项权限（例如 `allow-workspace-apply-patch`）不算整档。
 
 没有这些配置就只有默认档；`prologue_host_tauri::init()` 也就是默认档。capability 不是这样写的（在别处拼出来、按环境挑选）的 App，直接调 `prologue_host_tauri::init_granted(&[WORKSPACE_WRITE, …])` 说清授予了哪几档（名字在 `prologue_host_contract::grants`）——说的要和真的授予一致，多说只会让 `require` 放行而 ACL 照样拒。
 
-插件自己的 `build.rs` 核 `permissions/default.toml`：这两档都在、默认档不夹带它们的任何一条权限，对不上就构建失败。
+插件自己的 `build.rs` 核 `permissions/default.toml`：这两档都在、默认档不夹带它们的任何一条 `allow-*` 权限，对不上就构建失败（默认档里直接套某一档的标识，这里不核）。
 
 这里只是「报得准」。真正挡人的是 Tauri ACL 和 Host 自己的复核——多报一档不会多放行一条命令。声明能力表**不是一个把没实现的东西说成有的口**：`sandbox` 和 `resource.intake` 照旧是 `absent`。
 

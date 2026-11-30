@@ -273,6 +273,30 @@ fn files_that_are_not_capabilities_do_not_count() {
 }
 
 #[test]
+fn a_non_utf8_file_is_reported_not_fatal() {
+    let app = Capabilities::granting(&["prologue-host-tauri:workspace-write"]);
+    std::fs::write(app.0.join("capabilities/legacy.json"), [0xff, 0xfe, 0x00]).unwrap();
+    let scan = scan_grants(&app.0).expect("scan does not fail the build");
+    assert_eq!(scan.tiers, vec!["workspace-write"]);
+    assert_eq!(scan.unreadable.len(), 1);
+}
+
+#[test]
+fn an_unreadable_tauri_conf_reports_only_the_default_set() {
+    // 启用名单读不出来，就说不清哪几份算——不把全部都当授予。
+    let app = Capabilities::granting(&[
+        "prologue-host-tauri:workspace-write",
+        "prologue-host-tauri:workspace-command",
+    ]);
+    app.file("tauri.conf.json", "{ \"app\": { \"security\": ");
+    let scan = scan_grants(&app.0).unwrap();
+    assert!(scan.tiers.is_empty());
+    assert_eq!(scan.unreadable, vec![app.0.join("tauri.conf.json")]);
+    let receipt = shake(&app_granting(&app));
+    assert_eq!(capability(&receipt, "workspace.write"), "absent");
+}
+
+#[test]
 fn json5_and_toml_capabilities_are_read_and_scoping_still_grants() {
     let app = Capabilities::empty();
     app.file(

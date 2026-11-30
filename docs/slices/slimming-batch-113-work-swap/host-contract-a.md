@@ -7,14 +7,14 @@
 - **`ModelAuthScheme` 多了 `"none"`。** 模型 adapter 的 `authScheme` 类型现在就是 Host 合同那一个（`"bearer" | "x-api-key" | "x-goog-api-key" | "none"`）。对它穷举 `switch` 的代码补一支。
 - **Host 协议版本 `1.0` → `2.0`**（`HOST_PROTOCOL_MAJOR`）。线形状变了，所以升 major：老的原生壳在握手时就报 `HOST_PROTOCOL_MISMATCH`，不会等到第一次出网才炸。Node Host 自己报新版本；Work 包 Node Host 的两层透传若原样转握手，不用动；若自己写死了 `major: 1`，改成读 `HOST_PROTOCOL_MAJOR`。
 - **Tauri（示例 App）**：Rust 侧删了 `HostGrants` 与 `init_with_grants`。能力档改为构建期从 Tauri 配置推出来：
-  - App 的 `build.rs` 加 `prologue_host_contract::grants::emit_host_grants();`（`prologue-host-contract` 作 build-dependency）；
+  - App 的 `build.rs` 加 `prologue_host_contract::grants::emit_host_grants();`（`prologue-host-contract` 作 build-dependency，开 `features = ["build"]`）；
   - App 的 `main.rs` / `lib.rs` 用 `prologue_host_tauri::init!()`。capability 不是 `capabilities/` / `tauri.conf.json` 那样写的，用 `prologue_host_tauri::init_granted(&[...])` 显式给；只授默认档的继续用 `init()`。
   - 命令层测试（`testing` 特性）对应改为 `testing::init()` / `testing::init_granted(tiers)`，钥匙串仍只落在测试服务名下。
 - **Tauri 线协议**（只影响自己直接调 IPC 的人）：`model_network_prepare` 改收一份 `request` 结构（`ModelNetworkPrepareRequest`），正文 `body` 和 `workspace_read_bytes` 回的 `bytes` 都是 base64 字符串，不再是数字数组；`network_allow` 多一个必填 `hook`。Rust 契约 crate 删了没人用的 `HandshakeRequest` / `CredentialWriteRequest`。
 
 ## B. 行为变了
 
-1. **改图下载可以跟重定向了（两台 Host，含 Work 用的 Node）。** 原来一遇到 3xx 就 `NETWORK_TARGET_DENIED`；现在逐跳跟：不带钥匙和头，可以换到图床 / CDN，但每一跳和第一跳过同一道地址闸与 DNS 逐址核验——https；回环只许准备时核过的那一个原模型来源（按来源判，别的端口、解析到回环的别的名字都拒）；云元数据 `169.254.169.254` 一律拒。**App 点名的局域网主机（`allowedPrivateHosts`）在 Node 上照常放行**（和别处同一条）；**Tauri 还没有点名这一项（`D-19` 余项），一律拒。**
+1. **改图下载可以跟重定向了（两台 Host，含 Work 用的 Node）。** 原来一遇到 3xx 就 `NETWORK_TARGET_DENIED`；现在逐跳跟：不带钥匙和头，可以换到图床 / CDN，但每一跳和第一跳过同一道地址闸与 DNS 逐址核验——https；回环只许准备时核过的那一个原模型来源（按来源判，别的端口、解析到回环的别的名字都拒）；云元数据 `169.254.169.254` 一律拒。**App 点名的局域网主机（`allowedPrivateHosts`）在 Node 上照常放行，但只走 https**（和第一跳同一条：明文只许回到那一个回环来源）；**Tauri 还没有点名这一项（`D-19` 余项），一律拒。**
 2. **Tauri：本机模型可以不带钥匙。** 模型通道 `authScheme: "none"`、不给 `credentialRef`，打显式放行了的回环（无密码 Ollama / LM Studio）。原来在 JS 侧就报 `HOST_CAPABILITY_MISSING`。非回环仍在准备时报 `MODEL_NETWORK_FAILED`。
 3. **Tauri：`maxResponseBytes` 与 `imageDownloadOf` 生效。** 原来报 `HOST_CAPABILITY_MISSING`。超限报 `MODEL_RESPONSE_INVALID`，`maxResponseBytes: 0` 报 `MODEL_REQUEST_INVALID`。
 4. **Tauri：连接表拿到响应头就撤，之后按 `idleTimeoutMs` 计块间静默。** 原来 `timeoutMs` 是整条流的总时长，长流会在吐字中途被掐。

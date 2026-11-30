@@ -17,7 +17,7 @@
 prologue-host-tauri = { path = "../../prologue/crates/prologue-host-tauri" }
 
 [build-dependencies]
-prologue-host-contract = { path = "../../prologue/crates/prologue-host-contract" }
+prologue-host-contract = { path = "../../prologue/crates/prologue-host-contract", features = ["build"] }
 ```
 
 ```rust
