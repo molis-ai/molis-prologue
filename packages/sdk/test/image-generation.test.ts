@@ -36,6 +36,7 @@ const failure = (go: () => Promise<unknown>): Promise<PrologueError> =>
 async function ready(
   script: { readonly frames: readonly string[] },
   imageAdapters?: readonly ImageAdapter[],
+  images?: { readonly maxImageBytes?: number },
 ) {
   const host = createMemoryHost({ network: { model: true }, script });
   const runtime: Runtime = await createRuntime({
@@ -43,6 +44,7 @@ async function ready(
     host,
     network: { model: true },
     ...(imageAdapters === undefined ? {} : { imageAdapters }),
+    ...(images === undefined ? {} : { config: { model: { images } } }),
   });
   const cred = await runtime.credentials.write({
     label: "k",
@@ -100,18 +102,16 @@ describe("出图是一种能力，不只是一个给模型点的按钮", () => {
 });
 
 describe("出网之前就该拦下的几样", () => {
-  it("**要的张数超过 adapter 说的上限：出网次数为零**", async () => {
-    /*
-     * 发出去再被拒已经花了一次往返；而有些服务是**截到上限就返回**
-     * ——那时调用方拿到「要了十一张回来十张」，还以为是全部。
-     */
+  it("**张数不是正整数：出网次数为零**；一次要几张不在这边卡，归对方", async () => {
     const { runtime, host, cred } = await ready(answer([{ b64_json: b64(PNG) }]));
     const before = host.commandCount();
     const error = await failure(() =>
-      runtime.images.generate({ ...shot(), n: 11, credentialRef: cred.ref }),
+      runtime.images.generate({ ...shot(), n: 1.5, credentialRef: cred.ref }),
     );
     expect(error.code).toBe("MODEL_REQUEST_INVALID");
     expect(host.commandCount()).toBe(before);
+    const made = await runtime.images.generate({ ...shot(), n: 11, credentialRef: cred.ref });
+    expect(made.images).toHaveLength(1);
     await runtime.shutdown();
   });
 
@@ -337,16 +337,11 @@ describe("改图和生成走同一条路", () => {
     await runtime.shutdown();
   });
 
-  it("**一份输入图超过这一层的上限：整份失败，不给半份**", async () => {
-    /*
-     * 改图要把整份字节读进内存再 base64 一遍。上限归这一层，而且**比
-     * 资源库那道更严**——资源库管「能不能存」，这一层管「一次读进内存
-     * 受不受得了」。两个数写成一样的话，这一层那道永远轮不到生效。
-     */
-    // 5MB：资源库存得下（它的上限是 8MB），这一层读不下。
+  it("**一份输入图超过单张上限（`config.model.images.maxImageBytes`）：整份失败，不给半份**", async () => {
+    // 改图要把整份字节读进内存再 base64 一遍：输入图和收回来的图同一个单张上限，按配置走。
     const big = new Uint8Array(5 * 1024 * 1024);
     big.set(PNG, 0);
-    const kit = await ready(answer([{ b64_json: b64(PNG) }]), [editable]);
+    const kit = await ready(answer([{ b64_json: b64(PNG) }]), [editable], { maxImageBytes: 4 * 1024 * 1024 });
     const staged = kit.runtime.resources.stage({
       mediaKind: "binary",
       byteLength: big.byteLength,
@@ -518,4 +513,35 @@ describe("闭集里的那个按钮", () => {
     expect(results.join("\n")).toContain("1024x1024");
     await kit.runtime.shutdown();
   }, 30_000);
+});
+
+describe("收图宽容一点，不为写法差异赔掉整次", () => {
+  it("**base64 带换行和空白**照样解得出", () => {
+    const folded = b64(PNG).replace(/(.{16})/g, "$1\n  ");
+    const outcome = OPENAI_IMAGES.readOutcome(JSON.stringify({ data: [{ b64_json: folded }] }));
+    expect(outcome.images).toHaveLength(1);
+    expect("bytes" in outcome.images[0]! && outcome.images[0].bytes).toEqual(PNG);
+  });
+
+  it("**一行既没字节也没地址就跳过**，别的照收；一张都没有才失败", () => {
+    const outcome = OPENAI_IMAGES.readOutcome(JSON.stringify({ data: [{ nothing: true }, { b64_json: b64(PNG) }] }));
+    expect(outcome.images).toHaveLength(1);
+    expect(() => OPENAI_IMAGES.readOutcome(JSON.stringify({ data: [{ nothing: true }] })))
+      .toThrow(expect.objectContaining({ code: "MODEL_RESPONSE_INVALID" }));
+  });
+
+  it.each(["IMAGE/PNG; charset=binary", "image/x-png", "binary/octet-stream"])(
+    "**对方声明的类型只是写法不同（`%s`）不拒**：先归一再和字节对",
+    async (mediaType) => {
+      const lenient: ImageAdapter = {
+        ...OPENAI_IMAGES,
+        protocol: "lenient-images",
+        readOutcome: () => ({ images: [{ bytes: PNG, mediaType }], revisedPrompt: undefined, spend: { amount: undefined, currency: undefined, tokens: undefined } }),
+      };
+      const kit = await ready(answer([{ b64_json: b64(PNG) }]), [lenient]);
+      const made = await kit.runtime.images.generate({ ...shot({ protocol: "lenient-images" }), credentialRef: kit.cred.ref });
+      expect(made.images).toHaveLength(1);
+      await kit.runtime.shutdown();
+    },
+  );
 });

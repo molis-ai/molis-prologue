@@ -187,7 +187,7 @@ describe("回收之后", () => {
 // 这一条守的是刚修掉的一个洞：准备阶段抛出来的错以前掉在保护外面，
 // Run 会永远停在 prepared——既不是成功也不是失败，订阅者等一辈子。
 describe("准备阶段失败也要落终态", () => {
-  it("体积超限时 Run 落到失败，而不是停在半路", async () => {
+  it("准备阶段抛错（要求缓存而协议不支持）时 Run 落到失败，而不是停在半路", async () => {
     const { createRuntime } = await import("../src/index.js");
     const { createMemoryHost } = await import("../src/testing/api/index.js");
     const runtime = await createRuntime({
@@ -205,8 +205,9 @@ describe("准备阶段失败也要落终态", () => {
       endpoint: "https://example.com/v1",
       model: "m",
       credentialRef: credential.ref,
-      // 一条超过 4MB 上限的消息。
-      messages: [{ role: "user", text: "x".repeat(5 * 1024 * 1024) }],
+      // 这条协议线不支持提示缓存：`required` 在准备阶段（`decidePromptCache`）抛出。
+      promptCache: "required",
+      messages: [{ role: "user", text: "hi" }],
     });
     const terminal = await new Promise<{ type: string; error?: PrologueError }>((resolve) => {
       run.subscribe((event) => {
@@ -216,7 +217,7 @@ describe("准备阶段失败也要落终态", () => {
       });
     });
     expect(terminal.type).toBe("failed");
-    expect(terminal.error?.code).toBe("MODEL_REQUEST_TOO_LARGE");
+    expect(terminal.error?.code).toBe("MODEL_PROMPT_CACHE_UNAVAILABLE");
     await runtime.shutdown();
   }, 20_000);
 });

@@ -509,7 +509,7 @@ export function startRun(input: RunStartInput): Run {
         fingerprint: singleShotCacheFingerprint(input.start),
         providerSupports: adapter.supportsPromptCache,
       });
-      // 旋钮不支持或体积超限也在这一步失败——**出网次数为零**。
+      // 旋钮不支持也在这一步失败——**出网次数为零**。
       wired = prepareWire(
         adapter,
         {
