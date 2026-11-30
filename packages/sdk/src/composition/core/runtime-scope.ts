@@ -125,6 +125,8 @@ export interface SharedToolScope {
   readonly collaboration?: () => RunBinding | undefined;
   /** 板的上界。**不给就用 Runtime 那份**；这条会话装的包配得动它。 */
   readonly boardLimits?: BoardLimits;
+  /** 界面动作参数的界。**不给就用 Runtime 那份**；这条会话装的包配得动它。 */
+  readonly surfaceLimits?: ResolvedConfig["tool"]["surface"];
   /** Omitted keeps the Runtime scope; explicit lists freeze the Agent selection. */
   readonly mcpConnections?: readonly string[] | undefined;
   readonly observation?: ResolvedConfig["tool"]["observation"];

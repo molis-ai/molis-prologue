@@ -48,9 +48,6 @@ export function afterWriteCheckReceiptKey(writeCallId: string): string {
 /** 这一跑停下了，检查没跑完。 */
 const STOPPED = "stopped (cancelled)";
 
-/** 命令那一半只认这几个键。`grants`、`escalate`、`envAllowlist` 都不是一次检查能要的。 */
-const COMMAND_KEYS: readonly string[] = ["executable", "argv", "cwd", "timeoutMs"];
-
 interface CheckCommand {
   readonly executable: string;
   readonly argv: readonly string[];
@@ -63,8 +60,10 @@ const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 /**
- * 读执行器的回答。**拒在任何审查和进程之前**：形状不对、带了不许带的键、可执行文件带路径、目录出了
- * 授权根、时限越界，都写成「没跑」的原因。shell 字符串由 `prepareCommand` 那一条拦（和 `run-command` 同一条）。
+ * 读执行器的回答。**拒在任何审查和进程之前**：形状不对、可执行文件带路径、目录出了授权根、时限不是正整数，
+ * 都写成「没跑」的原因。命令只取 `executable` / `argv` / `cwd` / `timeoutMs` 四样，别的键（`grants`、`escalate`、
+ * `envAllowlist`……）忽略、一样都不带过去；时限超过 `config.tool.maxTimeoutMs` 夹到上限。shell 字符串由
+ * `prepareCommand` 那一条拦（和 `run-command` 同一条）。
  */
 function readCheckAnswer(text: string, maxTimeoutMs: number): { readonly command: CheckCommand } | { readonly unchecked: string } {
   let answer: unknown;
@@ -73,7 +72,7 @@ function readCheckAnswer(text: string, maxTimeoutMs: number): { readonly command
   } catch {
     return { unchecked: "the checker's answer is not JSON" };
   }
-  if (!isRecord(answer) || Object.keys(answer).length !== 1 || !("command" in answer || "unchecked" in answer)) {
+  if (!isRecord(answer) || ("command" in answer) === ("unchecked" in answer)) {
     return { unchecked: 'the checker must answer with exactly one of "command" or "unchecked"' };
   }
   if ("unchecked" in answer) {
@@ -84,8 +83,6 @@ function readCheckAnswer(text: string, maxTimeoutMs: number): { readonly command
   const refused = (why: string) => ({ unchecked: `refused before review: ${why}` });
   const command = answer.command;
   if (!isRecord(command)) return refused('"command" is not an object');
-  const extra = Object.keys(command).filter((key) => !COMMAND_KEYS.includes(key));
-  if (extra.length > 0) return refused(`a check may not set ${extra.map((key) => `"${key}"`).join(", ")}`);
   const { executable, argv, cwd, timeoutMs } = command;
   if (typeof executable !== "string" || executable.trim() === "") return refused("no executable");
   /*
@@ -104,10 +101,10 @@ function readCheckAnswer(text: string, maxTimeoutMs: number): { readonly command
   } catch (error) {
     return refused(isPrologueError(error) && error.code === "ROOT_PATH_PROTECTED" ? "cwd is protected metadata" : "cwd is outside the authorized root");
   }
-  if (timeoutMs !== undefined && (typeof timeoutMs !== "number" || !Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > maxTimeoutMs)) {
-    return refused(`timeoutMs must be a whole number of milliseconds from 1 to ${maxTimeoutMs}`);
+  if (timeoutMs !== undefined && (typeof timeoutMs !== "number" || !Number.isInteger(timeoutMs) || timeoutMs < 1)) {
+    return refused("timeoutMs must be a positive whole number of milliseconds");
   }
-  return { command: { executable, argv, cwd: inside, ...(timeoutMs === undefined ? {} : { timeoutMs }) } };
+  return { command: { executable, argv, cwd: inside, ...(timeoutMs === undefined ? {} : { timeoutMs: Math.min(timeoutMs, maxTimeoutMs) }) } };
 }
 
 /**

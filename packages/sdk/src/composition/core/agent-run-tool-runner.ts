@@ -163,6 +163,7 @@ export function wireToolRunner(
         boardLimits: config.orchestration.board,
         mcpConnections: frozen.mcpConnections,
         observation: config.tool.observation,
+        surfaceLimits: config.tool.surface,
       }),
       /*
        * 写后检查。会话的包里有标了 `afterWriteCheck` 的那一样、这条会话也有人答它，才给这个字段；否则零调用、观察里一个字不加。
@@ -412,6 +413,8 @@ export function wireToolRunner(
             "A handoff target must name a character by its id.",
           );
         }
+        // 交给现在这个角色：什么都不变，不发 `handed-off`（账上不出现一次没发生的换人）。
+        if (to.id === runCells.character.ref.id) return { to: to.id, dropped: [], unchanged: true };
         const receipt = prepareHandoff({
           from: runCells.character.ref,
           to,

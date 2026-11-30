@@ -32,6 +32,7 @@ import {
   type AgentHistoryRecord,
 } from "./compaction-history.js";
 import type { AgentLoopInput } from "./loop-contract.js";
+import { isToolCallable } from "./start-input.js";
 import { createModelBoundary } from "./loop-boundary.js";
 import { createCompactOnce, type CompactOnceResult } from "./loop-compaction.js";
 
@@ -56,8 +57,6 @@ interface LoopState {
    * 只在开始时读一次外面给的值，之后由循环自己接着记。
    */
   lastSent: string | undefined;
-  /** 模型点了没声明的工具时，整批作废、只纠正一次：这一格记着已经纠正过了。 */
-  toolNameRepaired: boolean;
   /**
    * 重采样过几次。**有上界**——「不扣轮次」少了上界就是个不会停的循环。
    */
@@ -141,6 +140,22 @@ export interface TurnState {
    * 这一轮的回复被留下时，「读到」点名的就是它。
    */
   callId: string | undefined;
+  /**
+   * 这一轮请求**摆给模型的工具名**：声明了形状的（`toolSpecs()`），加上只列了名字的（`listedToolNames()`）。
+   * 准备请求时填上；一次都没准备过就是空的。模型点的名字不在这里面，这一轮就不跑它（见 {@link mayRunCall}）。
+   */
+  offered: ReadonlySet<string>;
+}
+
+/**
+ * 模型这一轮点的这个名字能不能跑：**必须是这一次请求摆出来的**，而且这一跑调得动（`isToolCallable`）。
+ *
+ * 只看后一条不够：接管之后名单换了，而旧角色的工具名还在历史里，模型照着历史点一个这次没摆出来的名字，
+ * 不能因为它恰好还在这一跑的总名单里就跑（C-11）。不过这一关的那一条只回一条失败的工具结果，同一批里
+ * 合法的照跑，不作废整批。
+ */
+export function mayRunCall(input: AgentLoopInput, turnState: TurnState, name: string): boolean {
+  return turnState.offered.has(name) && isToolCallable(input.recipe, name);
 }
 
 /**
@@ -178,7 +193,7 @@ export interface LoopScope {
   /** 给没跑的工具调用补一条占位结果（事件，必要时也进历史），不留孤立调用。 */
   readonly emitUnexecuted: (
     calls: readonly ToolCall[],
-    why: "cancelled" | "interrupted" | "reconcile" | "rejected",
+    why: "cancelled" | "interrupted" | "reconcile",
     intoHistory: boolean,
   ) => void;
   /** 按停机原因收尾：需要对账写 `failed`，否则写 `cancelled`；没跑的调用补占位。 */
@@ -212,6 +227,7 @@ export function openTurnState(): TurnState {
     wired: undefined,
     usedTarget: undefined,
     callId: undefined,
+    offered: new Set(),
   };
 }
 
@@ -224,7 +240,6 @@ export function openTurnState(): TurnState {
 function initialLoopState(input: AgentLoopInput): LoopState {
   return {
     lastSent: input.recipe.previousFingerprint,
-    toolNameRepaired: false,
     resamples: 0,
     continuations: 0,
     stopHolds: 0,
@@ -323,7 +338,7 @@ export function createLoopScope(
   };
   const emitUnexecuted = (
     calls: readonly ToolCall[],
-    why: "cancelled" | "interrupted" | "reconcile" | "rejected",
+    why: "cancelled" | "interrupted" | "reconcile",
     intoHistory: boolean,
   ): void => {
     const untouched =
@@ -331,9 +346,7 @@ export function createLoopScope(
         ? "TOOL_INTERRUPTED: this run was cancelled before the tool ran. Nothing ran."
         : why === "interrupted"
           ? "TOOL_INTERRUPTED: this turn was interrupted before the tool ran. Nothing ran."
-          : why === "rejected"
-            ? "TOOL_INTERRUPTED: this batch was rejected because the model also named an undeclared tool; this tool did not run. Nothing changed."
-            : "TOOL_INTERRUPTED: this run stopped because an earlier action needs reconciliation. Nothing ran.";
+          : "TOOL_INTERRUPTED: this run stopped because an earlier action needs reconciliation. Nothing ran.";
     for (const missed of calls) {
       // 提前开跑过的读：**不说「什么都没跑」**——它跑了，只是这一轮作废，结果丢了；世界没变。
       const text = earlyStarts.has(missed.id)

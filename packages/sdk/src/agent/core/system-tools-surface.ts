@@ -26,11 +26,16 @@ function observationKind(raw: unknown): ObservationKind {
   );
 }
 
-/** 上传/下载那条路径最多这么长。进摘要和规则的东西不该是一整篇。 */
-const MAX_SURFACE_PATH_CHARS = 1024;
+/**
+ * 界面动作参数的界：一次打字最多多少字（长文不该从工具参数里走）、上传 / 下载那条路径最长多少字
+ * （进摘要和规则的东西不该是一整篇）。装配根按 `config.tool.surface` 发下来。
+ */
+export interface SurfaceToolLimits {
+  readonly maxTextChars: number;
+  readonly maxPathChars: number;
+}
 
-/** 一次打字最多这么多。长文不该从工具参数里走。 */
-const MAX_SURFACE_TEXT_CHARS = 8192;
+export const DEFAULT_SURFACE_TOOL_LIMITS: SurfaceToolLimits = Object.freeze({ maxTextChars: 8192, maxPathChars: 1024 });
 
 /** 应用身份最多这么长——和策略那一侧 scope 的上限同一个数。 */
 const MAX_SURFACE_APP_CHARS = 200;
@@ -75,6 +80,7 @@ function refusedForModel(reason: SurfaceRefusalReason, lines: readonly string[] 
 async function surfaceAction(
   args: Record<string, unknown>,
   stageText: (body: string) => Promise<ExactRef<"resource">>,
+  limits: SurfaceToolLimits,
 ): Promise<UiAction> {
   const need = (name: string): unknown => {
     const value = args[name];
@@ -96,10 +102,10 @@ async function surfaceAction(
   const optionalNum = (name: string): number => (args[name] === undefined || args[name] === null ? 0 : num(name));
   const path = (): readonly string[] => {
     const raw = need("path");
-    if (typeof raw !== "string" || raw.length === 0 || raw.length > MAX_SURFACE_PATH_CHARS) {
+    if (typeof raw !== "string" || raw.length === 0 || raw.length > limits.maxPathChars) {
       throw createPrologueError(
         "TOOL_ARGUMENTS_INVALID",
-        `"path" must be a path of 1 to ${String(MAX_SURFACE_PATH_CHARS)} characters.`,
+        `"path" must be a path of 1 to ${String(limits.maxPathChars)} characters.`,
       );
     }
     // **按段切**，和策略里的路径同一种形状——地板表比的就是段。
@@ -176,10 +182,10 @@ async function surfaceAction(
     }
     case "text": {
       const body = need("text");
-      if (typeof body !== "string" || body.length === 0 || body.length > MAX_SURFACE_TEXT_CHARS) {
+      if (typeof body !== "string" || body.length === 0 || body.length > limits.maxTextChars) {
         throw createPrologueError(
           "TOOL_ARGUMENTS_INVALID",
-          `"text" must be 1 to ${String(MAX_SURFACE_TEXT_CHARS)} characters.`,
+          `"text" must be 1 to ${String(limits.maxTextChars)} characters.`,
         );
       }
       /*
@@ -314,7 +320,8 @@ export function surfaceTools(tool: ToolContext) {
        * **要问的那一笔在这里停下来等人。** 不带门的话它准备好就回来，模型拿到的是「等批准、零次」，
        * 而那一笔再也没人去执行——人批了也白批。等完之后用那一刻的时间去执行。
        */
-      const action = await surfaceAction(args, body => { assertCurrent(); return surfaces.stageText(body); });
+      const action = await surfaceAction(args, body => { assertCurrent(); return surfaces.stageText(body); },
+        surfaces.limits ?? DEFAULT_SURFACE_TOOL_LIMITS);
       assertCurrent();
       const now = await input.now();
       assertCurrent();

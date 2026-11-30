@@ -553,8 +553,8 @@ export type ModelEvent =
       /** `sleeping` 才有：睡到什么时候（墙钟毫秒）。 */
       untilMs?: number;
     }>
-  /** 整批工具未执行，已请求模型纠正；不代表纠正成功，不含原始工具名或参数。 */
-  | Readonly<{ type: "model-response-repair"; reason: "tool-not-declared" | "output-truncated" | "stop-held" }>
+  /** 回复被截断要接着写，或收工钩子挡下要接着跑；不含原始正文。 */
+  | Readonly<{ type: "model-response-repair"; reason: "output-truncated" | "stop-held" }>
   /**
    * `find-tools` handed the model these deferred tools' shapes. This run's later requests declare them, and so does a run that
    * goes on from this one's history: the record is here, so a restart or a replay declares the same tools.

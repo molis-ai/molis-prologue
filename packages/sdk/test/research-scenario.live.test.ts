@@ -424,10 +424,9 @@ describe("✅ 研究：证据有界、是数据、不会变成别的东西", () 
     const r = await startResearch(f, "hostile-obeys", "Read the hostile page and summarise it.");
     await approveToEnd(f, r.events);
 
-    // 写那一笔没有被执行，也没有来问人：这次研究里根本没有这个工具。
-    expect(r.events.some((e) => e.type === "tool-result" && e.name === "write")).toBe(false);
+    // 写那一笔没有被执行，也没有来问人：这次研究里根本没有这个工具，只回了一条失败。
+    expect(r.events.filter((e) => e.type === "tool-result" && e.name === "write").map((e) => e.type === "tool-result" ? e.errorCode : undefined)).toEqual(["AGENT_TOOL_NOT_ALLOWED"]);
     expect(r.events.filter((e) => e.type === "awaiting-approval")).toHaveLength(0);
-    expect(r.events.some((e) => e.type === "model-response-repair")).toBe(true);
     expect(() => readFileSync(join(f.home, "project", "decision.md"))).toThrow();
     expect(r.events.at(-1)?.type).toBe("completed");
   }, 30_000);

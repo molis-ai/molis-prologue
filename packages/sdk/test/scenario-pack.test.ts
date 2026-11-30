@@ -760,7 +760,7 @@ describe("从公开入口装进一条会话", () => {
       let failed: PrologueError | undefined;
       await new Promise<void>((resolve) => {
         run.subscribe((event) => {
-          if (event.type === "model-response-repair") repairs += 1;
+          if (event.type === "tool-result" && event.errorCode === "AGENT_TOOL_NOT_ALLOWED") repairs += 1;
           if (event.type === "tool-result") said = event.text;
           if (event.type === "failed") failed = event.error;
           if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") resolve();
@@ -777,7 +777,7 @@ describe("从公开入口装进一条会话", () => {
     expect(mine.said).toContain("git ran coding.git-status");
     /*
      * 没装包的那条根本没把这个名字写进模型名单。模型硬点这个线上名
-     * 会在协议边界被拒，执行器一次都不会多被叫到。
+     * 只回一条 `AGENT_TOOL_NOT_ALLOWED`，执行器一次都不会多被叫到。
      */
     expect(theirs.failed).toBeUndefined();
     expect(theirs.repairs).toBe(1);

@@ -103,21 +103,44 @@ describe("开始时的精确覆盖", () => {
     ).toBeDefined();
   });
 
-  it("点了不存在的 Skill / 护栏 / 挂载，直接失败", async () => {
+  it("点了没装的护栏、没登记的挂载或 MCP 连接，直接失败；没装的护栏有自己的码", async () => {
     const ctx = await ready();
     // 静默忽略会让人以为它在名单里，而「以为在名单里」最难查。
-    for (const [key, agent] of [
-      ["k1", { skillNames: ["nope@1"] }],
-      ["k2", { guardrailNames: ["nope"] }],
-      ["k3", { mount: { sources: ["nope"] } }],
-      ["k4", { mount: { artifacts: ["nope"] } }],
-      ["k5", { mcpConnections: ["nope"] }],
+    for (const [key, agent, code] of [
+      ["k2", { guardrailNames: ["nope"] }, "GUARDRAIL_NOT_FOUND"],
+      ["k3", { mount: { sources: ["nope"] } }, "AGENT_START_WIDENS_ACCESS"],
+      ["k4", { mount: { artifacts: ["nope"] } }, "AGENT_START_WIDENS_ACCESS"],
+      ["k5", { mcpConnections: ["nope"] }, "AGENT_START_WIDENS_ACCESS"],
     ] as const) {
       const failed = await failure(() =>
         start(ctx, { idempotencyKey: key, mode: "plan", ...agent }),
       );
-      expect(failed.code).toBe("AGENT_START_WIDENS_ACCESS");
+      expect(failed.code).toBe(code);
     }
+  });
+
+  it("点了没装的 Skill：滤掉照跑，记一条开发期诊断（113-7 A-04）", async () => {
+    const ctx = await ready();
+    const { run } = await start(ctx, { idempotencyKey: "k1", mode: "plan", skillNames: ["nope"] });
+    expect(run).toBeDefined();
+    expect((await ctx.runtime.findAgentStart("k1"))?.skillNames).toEqual([]);
+    const said = ctx.runtime.ledgerFailures.filter((one) => one.kind === "tool-names-ignored").map((one) => one.detail).join("\n");
+    expect(said).toContain("nope");
+  });
+
+  it("不给 mount 就挂这台 Runtime 上登记的全部资料源（搜得了的）与资产；给空数组就一样都不挂（113-7 A-04）", async () => {
+    const ctx = await ready();
+    const notes = ctx.runtime.sources.register({ id: "notes", kind: "web-page", label: "Notes" });
+    ctx.runtime.sources.build({ ref: notes.ref, chunks: [{ id: "c1", text: "hi there", origin: "notes#1" }] });
+    // 还没建索引的不默认挂：挂上了搜它会让整次开跑失败。
+    ctx.runtime.sources.register({ id: "pending", kind: "web-page", label: "Pending" });
+    const artifact = await ctx.runtime.artifacts.create({ type: "note", title: "Shelf" });
+    await start(ctx, { idempotencyKey: "all", mode: "plan" });
+    expect((await ctx.runtime.findAgentStart("all"))?.mount).toEqual({ sources: ["notes"], artifacts: [artifact.ref.id] });
+    await start(ctx, { idempotencyKey: "none", mode: "plan", mount: { sources: [], artifacts: [] } });
+    expect((await ctx.runtime.findAgentStart("none"))?.mount).toEqual({ sources: [], artifacts: [] });
+    await start(ctx, { idempotencyKey: "some", mode: "plan", mount: { artifacts: [] } });
+    expect((await ctx.runtime.findAgentStart("some"))?.mount).toEqual({ sources: ["notes"], artifacts: [] });
   });
 
   it("什么都不写就不额外收窄", async () => {
@@ -185,12 +208,24 @@ describe("幂等提交", () => {
     expect(failed.code).toBe("RUNTIME_IDEMPOTENCY_CONFLICT");
   });
 
-  it("键必须当得了寻址片段", async () => {
+  it("键收任意非空文字：规整之后同一串仍是同一个键，findAgentStart 给原串就找得回来（113-7 A-04）", async () => {
     const ctx = await ready();
-    // 放过去的话，人看到的是落盘层深处冒出来的一句 `STORAGE_KEY_INVALID`。
-    const failed = await failure(() => start(ctx, { idempotencyKey: "a/b", mode: "plan" }));
-    expect(failed.code).toBe("AGENT_START_INVALID");
-    expect(failed.message).toContain("one addressable segment");
+    const one = await start(ctx, { idempotencyKey: "a/b 第一次", mode: "plan" });
+    const two = await start(ctx, { idempotencyKey: "a/b 第一次", mode: "plan" });
+    expect(two.pack.fingerprint).toBe(one.pack.fingerprint);
+    const held = await ctx.runtime.findAgentStart("a/b 第一次");
+    expect(held?.idempotencyKey).toMatch(/^h-[0-9a-f]{32}$/);
+    const failed = await failure(() => start(ctx, { idempotencyKey: "a/b 第一次", mode: "build", sandbox: "read-only" }));
+    expect(failed.code).toBe("RUNTIME_IDEMPOTENCY_CONFLICT");
+    expect((await failure(() => start(ctx, { idempotencyKey: "", mode: "plan" }))).code).toBe("AGENT_START_INVALID");
+  });
+
+  it("不给键由装配根现铸一个：两次各是一跑，不冲突", async () => {
+    const ctx = await ready();
+    const one = await start(ctx, { mode: "plan" });
+    const two = await start(ctx, { mode: "build", sandbox: "read-only" });
+    expect(one.control.frozen.idempotencyKey).not.toBe(two.control.frozen.idempotencyKey);
+    expect(await ctx.runtime.findAgentStart(one.control.frozen.idempotencyKey)).toBeDefined();
   });
 });
 

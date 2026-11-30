@@ -197,6 +197,7 @@ export function wireRunCollaborators(
   const todo = createTodoList({
     emit: (event) => runCells.emitToRun?.(event),
     newId: () => `todo-${(todoSeq += 1)}`,
+    limits: config.agent.todo,
   });
   /*
    * 观察上限用**这一次**那份：包配得动它。

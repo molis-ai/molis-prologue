@@ -184,9 +184,13 @@ describe("只读名单不能被借道", () => {
 });
 
 describe("开始时指定", () => {
-  it("必带幂等键", () => {
+  it("幂等键：空串拒；合法片段原样用；别的文字规整成同一个合法片段（113-7 A-04）", () => {
     expect(failure(() => frozen({ idempotencyKey: "" })).code).toBe("AGENT_START_INVALID");
     expect(frozen({ idempotencyKey: "k1" }).idempotencyKey).toBe("k1");
+    const odd = frozen({ idempotencyKey: "任务 / 第一次" }).idempotencyKey;
+    expect(odd).toMatch(/^h-[0-9a-f]{32}$/);
+    expect(frozen({ idempotencyKey: "任务 / 第一次" }).idempotencyKey).toBe(odd);
+    expect(frozen({ idempotencyKey: "任务 / 第二次" }).idempotencyKey).not.toBe(odd);
   });
 
   it("同键同内容指纹相同，同键不同内容指纹不同", () => {
@@ -236,14 +240,18 @@ describe("开始时指定", () => {
     expect(derived.fingerprint).not.toBe(held.fingerprint);
   });
 
-  it("默认是 read-only——默认不改世界", () => {
-    expect(frozen({ idempotencyKey: "k" }).limits.mode).toBe("read-only");
+  it("没点名模式：沙箱可写就 build、只读就 read-only；包要先计划就 read-only（113-7 A-04）", () => {
+    expect(frozen({ idempotencyKey: "k" }).limits.mode).toBe("build");
+    expect(frozen({ idempotencyKey: "k", sandbox: "read-only" }).limits.mode).toBe("read-only");
+    expect(frozen({ idempotencyKey: "k" }, resolvePosture({ sandbox: "read-only" })).limits.mode).toBe("read-only");
+    const planFirst = freezeStart({ start: { idempotencyKey: "k" }, posture: resolvePosture({ sandbox: "workspace-write" }), assembled: FULL_ASSEMBLY,
+      defaultMaxTurns: DEFAULT_MODULE_CONFIG.agent.maxTurns, networkCeiling: CEILING, availableToolNames: TOOLS, planFirst: true });
+    expect(planFirst.limits.mode).toBe("read-only");
   });
 
   it("不绑 Character 也能跑", () => {
     const held = frozen({ idempotencyKey: "k" });
     expect(held.characterName).toBeUndefined();
-    expect(held.limits.mode).toBe("read-only");
   });
 
   it("想靠开始输入扩大网络触达会失败", () => {
@@ -406,8 +414,18 @@ describe("控制：停止、暂停、转向、重试", () => {
     expect(seen.at(-1)).toBe("pausing:1");
   });
 
-  it("没暂停就恢复是调用方的错", () => {
-    expect(failure(() => control().resume()).code).toBe("AGENT_CONTROL_INVALID");
+  it("在跑的恢复是空操作；结束了的恢复报 RUN_NOT_RUNNING（113-7 A-11）", () => {
+    const c = control();
+    c.resume();
+    expect(c.state).toBe("running");
+    c.stop("cancelled");
+    expect(failure(() => c.resume()).code).toBe("RUN_NOT_RUNNING");
+  });
+
+  it("没接定时器的跑睡不了；接了的超上限夹到上限", async () => {
+    await expect(control().sleep(10)).rejects.toMatchObject({ code: "AGENT_CONTROL_INVALID" });
+    const c = createAgentControl(frozen({ idempotencyKey: "k", mode: "build" }), { maxSleepMs: 50, onSleep: async () => ({ nowMs: 1000 }) });
+    await expect(c.sleep(500)).resolves.toEqual({ untilMs: 1050, ms: 50 });
   });
 
   it("转向排队到下一模型边界，不改当轮冻住的东西", () => {

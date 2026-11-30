@@ -115,7 +115,7 @@ describe("离开计划", () => {
  * 抓一页公开网页。**只读、有界、不是通用 HTTP 后门。**
  */
 describe("网页只读抓取", () => {
-  async function ready(network: { model?: boolean; web?: boolean } = { model: true, web: true }) {
+  async function ready(network: { model?: boolean; web?: boolean; loopback?: boolean } = { model: true, web: true }) {
     const runtime = await createRuntime({
       app: { appId: "prologue.harness", appVersion: "0.1.0" },
       host: createMemoryHost({ script: { frames: ["<html>hello</html>"] } }),
@@ -137,14 +137,22 @@ describe("网页只读抓取", () => {
     expect(await fetch("https://example.com/page")).toContain("hello");
   });
 
-  it("只认 https——明文在传输里就能被改，而抓回来的正文是要进模型的", async () => {
+  it("收 http://，明文放不放交 Host 出网闸（113-7 A-10）：公网明文、回环、私网、云元数据都被 Host 拒；显式开了回环才抓得到", async () => {
     const { fetch } = await ready();
-    let failure: PrologueError | undefined;
-    await fetch("http://example.com/page").catch((caught) => {
-      failure = caught as PrologueError;
-    });
-    expect(failure?.code).toBe("TOOL_ARGUMENTS_INVALID");
-    expect(failure?.safeMessage).toContain("rewritten in transit");
+    for (const url of ["http://example.com/page", "http://127.0.0.1:8080/page", "http://localhost/page", "http://10.0.0.5/page", "http://192.168.1.2/page", "http://169.254.169.254/latest/meta-data", "https://169.254.169.254/latest/meta-data"]) {
+      let failure: PrologueError | undefined;
+      await fetch(url).catch((caught) => {
+        failure = caught as PrologueError;
+      });
+      expect(failure?.code, url).toBe("NETWORK_TARGET_DENIED");
+    }
+    // 不是网址的照旧在工具这一层拒。
+    let bad: PrologueError | undefined;
+    await fetch("ftp://example.com/x").catch((caught) => { bad = caught as PrologueError; });
+    expect(bad?.code).toBe("TOOL_ARGUMENTS_INVALID");
+    // App 显式开了回环（本机服务），明文回环才放。
+    const loopback = await ready({ model: true, web: true, loopback: true });
+    expect(await loopback.fetch("http://127.0.0.1:8080/page")).toContain("hello");
   });
 
   it("出网放行没开 `web` 就发不出去——**它不蹭模型那条通道**", async () => {

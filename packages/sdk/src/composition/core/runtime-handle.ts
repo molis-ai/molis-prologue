@@ -26,7 +26,7 @@ import {
 import { migrateCollection, type MigrateReceipt } from "../../app-data/core/index.js";
 import { type IntakeBatch, type CollectReceipt, beginIntake } from "../../resource/core/index.js";
 import type { WorkspaceMutator } from "../../workspace/core/index.js";
-import type { FrozenStart } from "../../agent/core/index.js";
+import { agentStartKey, type FrozenStart } from "../../agent/core/index.js";
 import type { ToolInvoker } from "../../tool/core/index.js";
 import { loadPolicySnapshot, type PolicySnapshot } from "../../effect-policy/core/index.js";
 
@@ -318,9 +318,10 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
     },
 
     async findAgentStart(key: string): Promise<FrozenStart | undefined> {
+      // 和开跑时同一条规整：给开跑时那一串就找得回来。
       return findIdempotent<FrozenStart>(store, {
         command: "agent-start",
-        key,
+        key: agentStartKey(key),
       });
     },
     async idempotent<T>(

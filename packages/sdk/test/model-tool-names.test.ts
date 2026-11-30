@@ -246,7 +246,7 @@ describe("parser 拼完再还原", () => {
     ]);
   });
 
-  it("只列了名字的延后工具不上线，但模型照名字调用照收：原名、线上名都认；别的名字照旧整批拒", () => {
+  it("只列了名字的延后工具不上线，但模型照名字调用照收：原名、线上名都认；别的名字照原样交上去（拦在 Agent 那道门上）", () => {
     const tools = [spec("read")];
     const listedTools = ["mcp:wire/wait", "calendar-list-events"];
     const sent = advertised(bodyOf(openai, { tools, listedTools }).parsed).map((one) => one.name);
@@ -270,10 +270,11 @@ describe("parser 拼完再还原", () => {
     const other = bodyOf(openai, { tools, listedTools }, stranger);
     other.wire.parser.push(openaiCall("not_listed_tool", '{"x":1}'));
     other.wire.parser.finish("completed");
-    expect(stranger.filter((event) => event.type === "failed")).toMatchObject([{ error: { code: "MODEL_TOOL_NOT_DECLARED" } }]);
+    expect(stranger.filter((event) => event.type === "tool-call")).toMatchObject([{ call: { name: "not_listed_tool" } }]);
+    expect(stranger.some((event) => event.type === "failed")).toBe(false);
   });
 
-  it("未知、仅历史、原内部非法名都只失败一次，不发 tool-call 也不发 completed", () => {
+  it("还原只翻名字、不拦（113-7 HP-03）：未知名照原样、规范名照原样、仅历史的线上名翻回规范名，都发 tool-call 和 completed", () => {
     const tools = [spec("mcp:wire/wait", "mcp wait on wire"), spec("read")];
     const transcript: WireMessage[] = [
       {
@@ -283,26 +284,14 @@ describe("parser 拼完再还原", () => {
       },
       { kind: "tool-result", callId: "old", name: "mcp:old/echo", text: "done" },
     ];
-    const cases = [
-      { label: "unknown", name: "not_advertised_tool" },
-      { label: "canonical", name: "mcp:wire/wait" },
-    ];
-    for (const one of cases) {
+    for (const name of ["not_advertised_tool", "mcp:wire/wait"]) {
       const events: ModelEvent[] = [];
       const { wire } = bodyOf(openai, { tools, transcript }, events);
-      wire.parser.push(openaiCall(one.name, '{"x":1}'));
+      wire.parser.push(openaiCall(name, '{"x":1}'));
       wire.parser.finish("completed");
-      expect(events.filter((event) => event.type === "tool-call"), one.label).toEqual([]);
-      expect(events.some((event) => event.type === "completed"), one.label).toBe(false);
-      const failed = events.filter((event) => event.type === "failed");
-      expect(failed).toHaveLength(1);
-      if (failed[0]?.type === "failed") {
-        expect(isPrologueError(failed[0].error)).toBe(true);
-        expect(failed[0].error.code).toBe("MODEL_TOOL_NOT_DECLARED");
-        expect(JSON.stringify(failed[0].error)).not.toContain("mcp:wire/wait");
-        expect(JSON.stringify(failed[0].error)).not.toContain("not_advertised_tool");
-        expect(JSON.stringify(failed[0].error)).not.toContain('"x":1');
-      }
+      expect(events.filter((event) => event.type === "tool-call"), name).toMatchObject([{ call: { name } }]);
+      expect(events.some((event) => event.type === "completed"), name).toBe(true);
+      expect(events.some((event) => event.type === "failed"), name).toBe(false);
     }
     const historyEvents: ModelEvent[] = [];
     const { wire, parsed } = bodyOf(openai, { tools, transcript }, historyEvents);
@@ -314,18 +303,11 @@ describe("parser 拼完再还原", () => {
     expect(historyName).toMatch(WIRE_NAME);
     wire.parser.push(openaiCall(historyName ?? ""));
     wire.parser.finish("completed");
-    expect(historyEvents.filter((event) => event.type === "tool-call")).toEqual([]);
-    expect(historyEvents.some((event) => event.type === "completed")).toBe(false);
-    const historyFailed = historyEvents.filter((event) => event.type === "failed");
-    expect(historyFailed).toHaveLength(1);
-    if (historyFailed[0]?.type === "failed") {
-      expect(isPrologueError(historyFailed[0].error)).toBe(true);
-      expect(historyFailed[0].error.code).toBe("MODEL_TOOL_NOT_DECLARED");
-      expect(JSON.stringify(historyFailed[0].error)).not.toContain("mcp:old/echo");
-    }
+    expect(historyEvents.filter((event) => event.type === "tool-call")).toMatchObject([{ call: { name: "mcp:old/echo" } }]);
+    expect(historyEvents.some((event) => event.type === "completed")).toBe(true);
   });
 
-  it("anthropic 原生块保留线上名；未知名仍拒绝，不绕过规范化", () => {
+  it("anthropic 原生块保留线上名；未知名照原样交上去", () => {
     const events: ModelEvent[] = [];
     const { wire, parsed } = bodyOf(
       anthropic,
@@ -410,8 +392,8 @@ describe("parser 拼完再还原", () => {
     const unknown = bodyOf(anthropic, { tools: [spec("mcp:wire/wait", "mcp wait on wire")] }, rejected);
     unknown.wire.parser.push(anthropicCall("not_advertised_tool", { text: "go" }));
     unknown.wire.parser.finish("completed");
-    expect(rejected.filter((event) => event.type === "tool-call")).toEqual([]);
-    expect(rejected.some((event) => event.type === "completed")).toBe(false);
-    expect(rejected.filter((event) => event.type === "failed")).toHaveLength(1);
+    expect(rejected.filter((event) => event.type === "tool-call")).toMatchObject([{ call: { name: "not_advertised_tool" } }]);
+    expect(rejected.some((event) => event.type === "completed")).toBe(true);
+    expect(rejected.some((event) => event.type === "failed")).toBe(false);
   });
 });

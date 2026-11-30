@@ -5,6 +5,10 @@ import {
   DEFAULT_REPEAT_NOTICE_LIMITS,
   type RepeatNoticeLimits,
   DEFAULT_DIAGNOSTIC_COMMANDS,
+  DEFAULT_SURFACE_TOOL_LIMITS,
+  DEFAULT_TODO_LIMITS,
+  type SurfaceToolLimits,
+  type TodoLimits,
 } from "../../agent/core/index.js";
 import { DEFAULT_MICRO_COMPACTION, MAX_INSTRUCTION_CHARS, type MicroCompactionLimits } from "../../context/core/index.js";
 import { DEFAULT_DELIVERY_LIMITS, type DeliveryLimits } from "../../delivery/core/index.js";
@@ -64,6 +68,8 @@ export interface ModuleConfig {
     repeatNotice?: Partial<RepeatNoticeLimits>;
     /** 一次自节奏休眠最长多久（毫秒）。默认 10 分钟。 */
     sleep?: Readonly<{ maxMs?: number }>;
+    /** 待办清单最多几条（默认 100）、一条最多多长（默认 1000 字）。超了截断并在工具结果里说清。 */
+    todo?: Partial<TodoLimits>;
   }>;
   readonly context?: Readonly<{
     /**
@@ -105,6 +111,8 @@ export interface ModuleConfig {
      * 开跑冻结；模型参数改不了它。
      */
     askUserReferenceKinds?: readonly AskUserReferenceKind[];
+    /** 界面动作：一次打字最多多少字（默认 8192）、上传 / 下载路径最长多少字（默认 1024）。 */
+    surface?: Partial<SurfaceToolLimits>;
   }>;
   readonly skill?: Readonly<{
     autoSelect?: boolean;
@@ -215,6 +223,8 @@ export interface ResolvedConfig {
     repeatNotice: RepeatNoticeLimits;
     /** 一次自节奏休眠最长多久。睡着也算这一跑的墙钟。 */
     sleep: Readonly<{ maxMs: number }>;
+    /** 待办清单的界。 */
+    todo: TodoLimits;
   }>;
   readonly context: Readonly<{
     instructionNames: readonly string[];
@@ -249,6 +259,8 @@ export interface ResolvedConfig {
      * 打开它——那时每一轮几万 token 花在没人会调的 schema 上。
      */
     deferToolSchemasBeyond: number | undefined;
+    /** 界面动作参数的界。 */
+    surface: SurfaceToolLimits;
   }>;
   readonly skill: Readonly<{
     maxSummaryChars: number;
@@ -322,6 +334,7 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
     maxWallClockMs: 15 * 60 * 1000,
     repeatNotice: DEFAULT_REPEAT_NOTICE_LIMITS,
     sleep: Object.freeze({ maxMs: 10 * 60 * 1000 }),
+    todo: DEFAULT_TODO_LIMITS,
   }),
   context: Object.freeze({
     instructionNames: Object.freeze(["AGENTS.md", "CLAUDE.md", ".prologue/instructions.md"]),
@@ -349,6 +362,7 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
     inputWaitTtlMs: undefined,
     askUserQuestionTypes: undefined,
     askUserReferenceKinds: undefined,
+    surface: DEFAULT_SURFACE_TOOL_LIMITS,
   }),
   // **`autoSelect` 默认关**：开着等于替 App 决定「模型可以自己找活干」。
   skill: Object.freeze({ maxSummaryChars: 200, maxBodyChars: DEFAULT_MAX_SKILL_BODY_CHARS, autoSelect: false }),
@@ -429,6 +443,10 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
         maxTurns: boundedTurns(layer.agent?.maxTurns, resolved.agent.maxTurns),
         repeatNotice: Object.freeze({ ...resolved.agent.repeatNotice, ...strip(layer.agent?.repeatNotice) }),
         sleep: Object.freeze({ ...resolved.agent.sleep, ...strip(layer.agent?.sleep) }),
+        todo: Object.freeze({
+          maxItems: atLeastOne(layer.agent?.todo?.maxItems, resolved.agent.todo.maxItems),
+          maxChars: atLeastOne(layer.agent?.todo?.maxChars, resolved.agent.todo.maxChars),
+        }),
       }),
       context: Object.freeze({
         ...resolved.context,
@@ -445,6 +463,10 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
         observation: Object.freeze({
           ...resolved.tool.observation,
           ...strip(layer.tool?.observation),
+        }),
+        surface: Object.freeze({
+          maxTextChars: atLeastOne(layer.tool?.surface?.maxTextChars, resolved.tool.surface.maxTextChars),
+          maxPathChars: atLeastOne(layer.tool?.surface?.maxPathChars, resolved.tool.surface.maxPathChars),
         }),
       }),
       skill: Object.freeze({ ...resolved.skill, ...strip(layer.skill) }),
@@ -545,6 +567,12 @@ function strip<T extends object>(layer: T | undefined): Partial<T> {
   return Object.fromEntries(
     Object.entries(layer).filter(([, value]) => value !== undefined),
   ) as Partial<T>;
+}
+
+/** 一个「至少一」的计数上限：没给（或不是数）用下层的值；给了取整，小于一夹到一。不为一个写坏的上限拒装配。 */
+function atLeastOne(value: number | undefined, below: number): number {
+  if (typeof value !== "number" || Number.isNaN(value)) return below;
+  return Math.max(1, Math.min(Number.MAX_SAFE_INTEGER, Math.floor(value)));
 }
 
 function toolTimeout(value: number | undefined): number | undefined {

@@ -15,7 +15,6 @@ export type PrologueErrorCode =
   | "MODEL_PARAM_UNSUPPORTED"
   | "MODEL_REQUEST_INVALID"
   | "MODEL_RESPONSE_INVALID"
-  | "MODEL_TOOL_NOT_DECLARED"
   | "MODEL_PURPOSE_AMBIGUOUS"
   | "MODEL_NOT_FOUND"
   /**
@@ -68,15 +67,11 @@ export type PrologueErrorCode =
    * `safeMessage` 会跟着事件走。
    */
   | "GUARDRAIL_FAILED"
-  | "AGENT_CONTROL_INVALID"
-  /** 要撤回的那条补充，这一跑里没有。 */
-  | "AGENT_STEER_NOT_FOUND"
   /**
-   * 那条补充已经放进了模型上下文，撤不回来了。
-   *
-   * 和「没有这一条」分开报：前者该发一条更正，后者多半是 App 拿错了编号。
+   * 开始输入点名的护栏这台 Runtime 没装。不滤掉照跑：App 以为在核的一条检查其实不在。**零模型调用。**
    */
-  | "AGENT_STEER_ALREADY_APPLIED"
+  | "GUARDRAIL_NOT_FOUND"
+  | "AGENT_CONTROL_INVALID"
   /** 工具参数点名的输入（任务图 `forInputs` / `inputs`、`ask-user` 的 `about`）不是这一跑已读到的：不在这一跑、还没读到、已撤回。**零调用。** */
   | "AGENT_INPUT_NOT_READ"
   | "AGENT_TOOL_NOT_ALLOWED"
@@ -452,7 +447,6 @@ export const CODES: ReadonlySet<string> = new Set([
   "MODEL_PARAM_UNSUPPORTED",
   "MODEL_REQUEST_INVALID",
   "MODEL_RESPONSE_INVALID",
-  "MODEL_TOOL_NOT_DECLARED",
   "MODEL_PURPOSE_AMBIGUOUS",
   "MODEL_NOT_FOUND",
   "MODEL_REFUSED",
@@ -479,9 +473,8 @@ export const CODES: ReadonlySet<string> = new Set([
   "RUN_NOT_RUNNING",
   "AGENT_BUDGET_EXCEEDED",
   "GUARDRAIL_FAILED",
+  "GUARDRAIL_NOT_FOUND",
   "AGENT_CONTROL_INVALID",
-  "AGENT_STEER_NOT_FOUND",
-  "AGENT_STEER_ALREADY_APPLIED",
   "AGENT_INPUT_NOT_READ",
   "AGENT_TOOL_NOT_ALLOWED",
   "AGENT_START_WIDENS_ACCESS",

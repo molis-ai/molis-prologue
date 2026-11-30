@@ -30,7 +30,6 @@ import {
 } from "../../model/core/index.js";
 import { isContextOverflow, type MemoryMessageProjection } from "../../context/core/index.js";
 import type { BoundAttachments } from "../../resource/core/index.js";
-import { isToolCallable } from "./start-input.js";
 import {
   assertWindowFits,
   historyToRequest,
@@ -38,7 +37,7 @@ import {
   type AgentHistoryRecord,
 } from "./compaction-history.js";
 import { repeatNoticeText } from "./repeat-notice.js";
-import { sentHistoryOf, type LoopScope, type TurnState, type TurnStep } from "./loop-state.js";
+import { mayRunCall, sentHistoryOf, type LoopScope, type TurnState, type TurnStep } from "./loop-state.js";
 import type { ModelRequestObservationContext } from "./loop-contract.js";
 import type { AgentControl } from "./control.js";
 
@@ -168,7 +167,7 @@ function createParserEmit(scope: LoopScope, turnState: TurnState): (event: Model
     // 登记明说不提前的不提前：它依赖「这段回复已被留下」（例如要核读到），流还没结束时这一条还没成立。
     if (registration.startsEarly === false) return;
     if (turnState.pending.some((one) => one.id !== call.id && !earlyStarts.has(one.id))) return;
-    if (!isToolCallable(input.recipe, call.name)) return;
+    if (!mayRunCall(input, turnState, call.name)) return;
     if (runCancelled() || input.guards.control.shouldInterrupt()) return;
     try {
       budget.toolCallStarted();
@@ -281,12 +280,15 @@ function prepareTargetRequest(
   images: ReadonlyMap<string, string>,
   bound: BoundAttachments,
   emit: (event: ModelEvent) => void,
+  turnState: TurnState,
 ) {
   const { input, state } = scope;
   const adapter = input.wire.selectAdapter(target.protocol);
   const prompt = input.recipe.prompt();
   const tools = input.recipe.toolSpecs();
   const listedTools = input.recipe.listedToolNames?.() ?? [];
+  // 这一次摆给模型的名字：回复里点的名字只认这一份（`mayRunCall`）。
+  turnState.offered = new Set([...tools.map((tool) => tool.name), ...listedTools]);
   const toolsFingerprint = fingerprintText(stableStringify([tools, listedTools]));
   const staticSystem = prompt.messages
     .filter((message) => message.role === "system" && message.zone !== "dynamic")
@@ -427,7 +429,7 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
       // 备选是另一笔调用；前一个目标已记账时，仍须在派出前服从预算。
       input.run.usage.assertCanDispatch();
       budget.assertCanDispatch(await input.run.now());
-      const prepared = prepareTargetRequest(scope, target, sentHistory, windowPlaceholders, bound, parserEmit);
+      const prepared = prepareTargetRequest(scope, target, sentHistory, windowPlaceholders, bound, parserEmit, turnState);
       turnState.wired = prepared.wired;
       messages = prepared.messages; observation = prepared.observation; preparedSending = prepared.sending;
     } catch (error) {

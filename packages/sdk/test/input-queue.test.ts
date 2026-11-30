@@ -206,18 +206,14 @@ describe("获准才带", () => {
     try {
       const { one, applied, queued } = await leaveTwoUnread(start);
       const two = await start("carry on", { history: "session", queued: "carry" });
-      let withdrawn: PrologueError | undefined;
+      let withdrawn: Promise<{ readonly outcome: string }> | undefined;
       two.run.subscribe((event) => {
         if (event.type !== "text-delta" || withdrawn !== undefined) return;
         // 带进来的开场即在上下文里：撤不回来。
-        try {
-          void two.control.withdrawSteer(applied.steerId);
-        } catch (error) {
-          withdrawn = error as PrologueError;
-        }
+        withdrawn = two.control.withdrawSteer(applied.steerId);
       });
       expect((await two.ended).type).toBe("completed");
-      expect(withdrawn?.code).toBe("AGENT_STEER_ALREADY_APPLIED");
+      expect((await withdrawn)?.outcome).toBe("already-applied");
       const body = probe.bodies!.at(-1);
       const contents = contentsOf(body);
       // 本轮任务在前，带进来的两条在后，人的原话原样（不是数据包裹）。

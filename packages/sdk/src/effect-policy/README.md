@@ -59,7 +59,7 @@
 
 ### Trusted per-Run grants
 
-The Runtime may bind trusted App tool/root grants privately to one Session/Run/authorized-root. They use this same effect ledger and evaluator, never caller-provided origin as authority. Cached effects and dispatch require the original live capability; expiry and restart do not recreate grants. Denies, escalation, hooks and Host restrictions remain stronger. A retired `ask` agent mode reads back as `build` plus an `ask-all` approval tier carried on this same scope for that one Run (`approvalTier`); remembered approvals and App allows still win, as under a Runtime-level `ask-all`. The bounded public API supports whole authorized roots only (`paths: ["."]`), not lexical child-directory isolation.
+The Runtime may bind trusted App tool/root grants privately to one Session/Run/authorized-root. They use this same effect ledger and evaluator, never caller-provided origin as authority. Cached effects and dispatch require the original live capability; expiry and restart do not recreate grants. Denies, escalation, hooks and Host restrictions remain stronger. A retired `ask` agent mode reads back as `build` plus an `ask-all` approval tier carried on this same scope for that one Run (`approvalTier`); remembered approvals and App allows still win, as under a Runtime-level `ask-all`. Path grants take the whole root (`"."`) or any normalised relative subdirectory (`"src/app"`); the hard-sensitive floor still refuses under any grant.
 
 ### 只活一轮的常驻批准（2026-10-09）
 

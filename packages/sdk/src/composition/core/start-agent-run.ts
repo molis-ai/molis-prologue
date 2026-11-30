@@ -25,7 +25,7 @@ import { historyFromTurns } from "../../context/core/index.js";
 import type { ModelMessage } from "../../model/core/index.js";
 import { type ExactRef, createPrologueError, isPrologueError, mintRef, stableStringify } from "../../kernel/core/index.js";
 import { runIdempotent, slotImpl } from "../../runtime/core/index.js";
-import { freezeStart } from "../../agent/core/index.js";
+import { agentStartKey, freezeStart } from "../../agent/core/index.js";
 import { assembleAgentContext, packToRecipeAndOpening, withRunOpening } from "../../agent/core/index.js";
 import { assertRequiredTextMaterialsPacked, readFrozenTextMaterials } from "../../agent/core/index.js";
 import { freezePolicy } from "../../effect-policy/core/index.js";
@@ -211,8 +211,9 @@ export async function runtimeStartAgentRun(
     startInput.session.ref.id);
   if (parked !== undefined) await parked;
   const at = startInput.collaboration;
-  const claimed = at === undefined ? undefined
-    : await scope.continuations.claimAtStart({ binding: at, key: startInput.agent.idempotencyKey, session: startInput.session.ref });
+  // 没给键就接不上任何接续（接续认的是它的请求键）；给了按规整后的键比。
+  const claimed = at === undefined || startInput.agent.idempotencyKey === undefined ? undefined
+    : await scope.continuations.claimAtStart({ binding: at, key: agentStartKey(startInput.agent.idempotencyKey), session: startInput.session.ref });
   try {
     const { history: _history, readOpening: _readOpening, ...currentInput } = startInput;
     return await startAgentRunHere(scope, { ...currentInput,

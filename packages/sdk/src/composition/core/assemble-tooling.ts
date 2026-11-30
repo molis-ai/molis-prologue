@@ -234,7 +234,7 @@ export function assembleToolDeps(
       }
       return speech.transcribe({ ...wanted, ...held });
     },
-    surfaces: { control: surfaces, guard: scope.surfaceGuard, ...surfaceToolResources(resources) },
+    surfaces: { control: surfaces, guard: scope.surfaceGuard, ...surfaceToolResources(resources), limits: at.surfaceLimits ?? runtimeConfig.tool.surface },
     ignore: at.ignore,
     now: () => scope.runtime.readClock(),
     /*

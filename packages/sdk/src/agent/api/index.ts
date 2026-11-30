@@ -32,6 +32,8 @@ export type {
   ModeLimits,
   SteerInput,
   SteerReceipt,
+  SteerWithdrawal,
+  SleepReceipt,
   TakenSteer,
 } from "../core/index.js";
 export {
@@ -43,11 +45,12 @@ export {
 } from "../core/index.js";
 export {
   createTodoList,
-  MAX_TODO_ITEMS,
-  MAX_TODO_CHARS,
+  DEFAULT_TODO_LIMITS,
   type TodoEvent,
   type TodoItem,
   type TodoList,
+  type TodoLimits,
+  type TodoTrim,
   type TodoState,
 } from "../core/index.js";
 export type { RepeatKind, RepeatNoticeLimits } from "../core/index.js";

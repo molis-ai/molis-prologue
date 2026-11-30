@@ -476,6 +476,8 @@ export type {
   ModeLimits,
   SteerInput,
   SteerReceipt,
+  SteerWithdrawal,
+  SleepReceipt,
   TakenSteer,
 } from "./agent/api/index.js";
 export {
@@ -958,10 +960,12 @@ export {
 } from "./model/api/index.js";
 export {
   createTodoList,
-  MAX_TODO_ITEMS,
+  DEFAULT_TODO_LIMITS,
   type TodoEvent,
   type TodoItem,
   type TodoList,
+  type TodoLimits,
+  type TodoTrim,
   type TodoState,
 } from "./agent/api/index.js";
 export type { RepeatKind, RepeatNoticeLimits } from "./agent/api/index.js";

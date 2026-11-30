@@ -52,6 +52,23 @@ export interface SteerReceipt {
   readonly replayed: boolean;
 }
 
+/**
+ * 撤回一条补充的结果。**不抛错**，按结果分三种：
+ * - `withdrawn`：还排着，已经移出，不会入模，账上一笔撤回（同一编号再撤一次也回它）；
+ * - `already-applied`：已经放进了模型上下文，撤不回来——要改口就再发一条；
+ * - `not-found`：这一跑没有这一条还排着（编号不对，或这一跑已经结束、没读到的那几条已回到会话排队里——去撤会话那一条）。
+ */
+export interface SteerWithdrawal {
+  readonly steerId: string;
+  readonly outcome: "withdrawn" | "already-applied" | "not-found";
+}
+
+/** 自节奏休眠被收下：睡到什么时候（墙钟毫秒），实际睡多久（超上限夹到上限）。 */
+export interface SleepReceipt {
+  readonly untilMs: number;
+  readonly ms: number;
+}
+
 /** 模型边界取走的一条补充。 */
 export interface TakenSteer {
   readonly steerId: string;
@@ -83,15 +100,19 @@ export interface AgentControl {
    * 恢复前为零。重复请求保持当前暂停状态。
    */
   pause(): void;
-  /** 恢复。从那个边界继续，**不重放已有回执的副作用**。睡着的也用它叫醒。 */
+  /**
+   * 恢复。从那个边界继续，**不重放已有回执的副作用**。睡着的也用它叫醒。
+   * 本来就在跑的是空操作；已经结束的报 `RUN_NOT_RUNNING`。
+   */
   resume(): void;
   /**
    * 自节奏休眠：这一跑睡一段有界时间，到下一个模型边界停住，到点从那个边界接着。
    *
    * **不新开 Session，不排进等待队列。** 取消 / 停止盖过它；`resume()` 提前叫醒；
-   * 期间的转向排着队，醒来那一刻一次带上。超上限当场失败、零变化。
+   * 期间的转向排着队，醒来那一刻一次带上。超上限（`config.agent.sleep.maxMs`）夹到上限，回执里的 `ms` 是实际睡多久；
+   * 没接定时器的跑睡不了（`AGENT_CONTROL_INVALID`）。
    */
-  sleep(ms: number): Promise<{ readonly untilMs: number }>;
+  sleep(ms: number): Promise<SleepReceipt>;
   /** 睡到什么时候（墙钟毫秒）。没睡就是 `undefined`。 */
   readonly sleepUntilMs: number | undefined;
   /**
@@ -116,12 +137,13 @@ export interface AgentControl {
    */
   steer(input: SteerInput): Promise<SteerReceipt>;
   /**
-   * 撤回一条还没放进上下文的补充。它不会入模，账上留一笔撤回。
+   * 撤回一条还没放进上下文的补充。它不会入模，账上留一笔撤回。结果见 {@link SteerWithdrawal}，不抛错
+   * （落账失败照旧拒绝）。
    *
-   * **放进上下文之后撤不回来**（`AGENT_STEER_ALREADY_APPLIED`）：已经进了模型视野的话，
+   * **放进上下文之后撤不回来**（`already-applied`）：已经进了模型视野的话，
    * 账上抹掉只会让账和模型看到的东西对不上——要改口就再发一条。
    */
-  withdrawSteer(steerId: string): Promise<void>;
+  withdrawSteer(steerId: string): Promise<SteerWithdrawal>;
   /**
    * 中途换模型：从**下一个模型边界**起发往新目标，这一跑不结束、不新开。
    *
@@ -242,7 +264,7 @@ export function createAgentControl(
   const appliedUnread: string[] = [...(seed?.applied ?? [])];
   const read = new Set<string>(); // 已被一次留下的回复读到的。
   /** 已撤回的：同一条再撤一次回原来那一笔。 */
-  const withdrawals = new Map<string, Promise<void>>();
+  const withdrawals = new Map<string, Promise<SteerWithdrawal>>();
   const receiving = new Set<Promise<void>>();
   let receivingTail = Promise.resolve();
   let steerFailure: unknown;
@@ -330,12 +352,11 @@ export function createAgentControl(
     },
 
     resume(): void {
-      if (state !== "pausing" && state !== "paused" && state !== "sleeping") {
-        throw createPrologueError(
-          "AGENT_CONTROL_INVALID",
-          `This agent run is ${state}, not pausing, paused or sleeping.`,
-        );
+      if (state === "running") {
+        // 本来就在跑：恢复是空操作。
+        return;
       }
+      assertLive("resumed");
       // 恢复只是继续跑。已经落了回执的副作用一次都不重放——
       // 恢复不是重试。
       state = "running";
@@ -344,7 +365,7 @@ export function createAgentControl(
       notify();
     },
 
-    async sleep(ms): Promise<{ readonly untilMs: number }> {
+    async sleep(ms): Promise<SleepReceipt> {
       assertLive("put to sleep");
       if (state !== "running") {
         throw createPrologueError("AGENT_CONTROL_INVALID", `This agent run is ${state}; only a running run can sleep.`);
@@ -356,19 +377,17 @@ export function createAgentControl(
       if (max === undefined || hooks?.onSleep === undefined) {
         throw createPrologueError("AGENT_CONTROL_INVALID", "This run cannot sleep: no timer is wired for it.");
       }
-      if (ms > max) {
-        // 超上限就失败，不悄悄截短——截短之后模型以为睡够了。
-        throw createPrologueError("AGENT_CONTROL_INVALID", `A sleep may last at most ${String(max)} ms; ${String(ms)} ms was asked.`);
-      }
-      const { nowMs } = await hooks.onSleep(ms);
+      // 超上限夹到上限；回执里的 `ms` 是实际睡多久，模型照它知道睡了多久。
+      const slept = Math.min(ms, max);
+      const { nowMs } = await hooks.onSleep(slept);
       if (state !== "running") {
         // 读钟这一瞬里这一跑结束或被停了：不睡，定时器到点看见不是 sleeping 就什么也不做。
         throw createPrologueError("AGENT_CONTROL_INVALID", `This agent run is ${state}; only a running run can sleep.`);
       }
       state = "sleeping";
-      sleepUntilMs = nowMs + ms;
+      sleepUntilMs = nowMs + slept;
       notify();
-      return { untilMs: sleepUntilMs };
+      return { untilMs: sleepUntilMs, ms: slept };
     },
 
     get sleepUntilMs() {
@@ -474,37 +493,38 @@ export function createAgentControl(
       return receipt;
     },
 
-    withdrawSteer(steerId): Promise<void> {
-      assertLive("withdrawn from");
+    withdrawSteer(steerId): Promise<SteerWithdrawal> {
+      /*
+       * 已经结束的跑不再改账，也不回此前的撤回回执：没读到的那几条已回到会话排队里，由会话那一层撤
+       * （`not-found` 就是叫调用方去那边）。读到了的照实说 `already-applied`。
+       */
+      const settled = (): Promise<SteerWithdrawal> =>
+        Promise.resolve({ steerId, outcome: applied.has(steerId) ? "already-applied" : "not-found" });
+      if (TERMINAL.includes(state)) return settled();
       const earlier = withdrawals.get(steerId);
       if (earlier !== undefined) {
         return earlier;
       }
       const index = steers.findIndex((entry) => entry.id === steerId);
-      if (index < 0) {
-        if (applied.has(steerId)) {
-          throw createPrologueError(
-            "AGENT_STEER_ALREADY_APPLIED",
-            "This input is already in the model's context; send a correction instead of withdrawing it.",
-          );
-        }
-        throw createPrologueError("AGENT_STEER_NOT_FOUND", "This run has no queued input with that id.");
-      }
+      if (index < 0) return settled();
       // **同步移出**：撤回和边界取走之间不能留缝，否则一条「撤回了」的话照样进了下一次请求。
       steers.splice(index, 1);
       notify();
+      const withdrawn: SteerWithdrawal = Object.freeze({ steerId, outcome: "withdrawn" });
       if (!hooks?.onSteerWithdrawn) {
-        const done = Promise.resolve();
+        const done = Promise.resolve(withdrawn);
         withdrawals.set(steerId, done);
         return done;
       }
       // 排在它自己的接收之后落账；落不下去就和接收失败同一条规则：账不可信，下一边界不往下走。
-      const done = receivingTail.then(() => hooks.onSteerWithdrawn!(steerId)).then(() => undefined, (error: unknown) => {
+      const logged = receivingTail.then(() => hooks.onSteerWithdrawn!(steerId)).then(() => undefined, (error: unknown) => {
         steerFailure = error;
         throw error;
-      }).finally(() => { receiving.delete(done); });
-      receiving.add(done);
-      receivingTail = done;
+      }).finally(() => { receiving.delete(logged); });
+      receiving.add(logged);
+      receivingTail = logged;
+      void logged.catch(() => undefined);
+      const done = logged.then(() => withdrawn);
       void done.catch(() => undefined);
       withdrawals.set(steerId, done);
       return done;

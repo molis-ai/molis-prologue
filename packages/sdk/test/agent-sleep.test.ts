@@ -132,15 +132,15 @@ describe("Run 内自节奏休眠", () => {
     await runtime.shutdown();
   });
 
-  it("超上限当场失败、零变化：模型收到一句明确的失败，跑照常收工", async () => {
+  it("超上限夹到上限（113-7 A-11）：照睡上限那么久，回执说实际睡多久，跑照常收工", async () => {
     const { runtime, seen, sentAt, done } = await boot([calls("c1", "sleep", { ms: 300 }), says("fine")], { maxMs: 100 });
     expect((await done).type).toBe("completed");
     const result = seen.find((one) => one.type === "tool-result") as Extract<ModelEvent, { type: "tool-result" }>;
-    expect(result.outcome).toBe("failed");
-    expect(result.errorCode).toBe("AGENT_CONTROL_INVALID");
-    expect(result.text).toContain("at most 100 ms");
-    expect(sleepEvents(seen).some((one) => one.state === "sleeping")).toBe(false);
-    expect(sentAt[1]! - sentAt[0]!).toBeLessThan(300);
+    expect(result.outcome).toBe("returned");
+    expect(result.text).toContain("sleeping 100 ms");
+    expect(result.text).toContain("300 ms was asked");
+    expect(sleepEvents(seen).some((one) => one.state === "sleeping")).toBe(true);
+    expect(sentAt[1]! - sentAt[0]!).toBeGreaterThanOrEqual(100);
     await runtime.shutdown();
   });
 
@@ -152,7 +152,8 @@ describe("Run 内自节奏休眠", () => {
      * 请求都在 150ms 以后才发出。
      */
     const sleptAt = Date.now();
-    const { untilMs } = await control.sleep(150);
+    const { untilMs, ms } = await control.sleep(150);
+    expect(ms).toBe(150);
     expect(control.state).toBe("sleeping");
     expect(control.sleepUntilMs).toBe(untilMs);
     expect((await done).type).toBe("completed");

@@ -129,6 +129,37 @@ describe("子代理默认承接父亲授权的全部", () => {
   });
 });
 
+describe("挂载：孩子照父亲这一跑冻住的那份，不是「登记的全部」（113-7 A-04）", () => {
+  it("父亲不给 mount 就挂开跑那一刻登记的全部；之后才登记的资料源，孩子不点名也拿不到", { timeout: 30_000 }, async () => {
+    const { runtime, root, start } = await setup([dispatch({ instruction: "look", idempotencyKey: "kid" }), says("child done"), says("parent done")]);
+    try {
+      const early = runtime.sources.register({ id: "early", kind: "web-page", label: "Early" });
+      runtime.sources.build({ ref: early.ref, chunks: [{ id: "e1", text: "early notes", origin: "early#1" }] });
+      const session = await runtime.sessions.create({ pack, executors: { lookup: async () => "found" } });
+      const { collaboration } = await bound(runtime, session);
+      // 派孩子之前（工具门口）再登记一个：父亲开跑时还没有它。
+      runtime.hooks.register({ id: "late-source", event: "tool-before", forSession: session.ref.id, handler: async (event) => {
+        if (event.toolName === "dispatch-subagent" && !runtime.sources.list().some((one) => one.id === "late")) {
+          const late = runtime.sources.register({ id: "late", kind: "web-page", label: "Late" });
+          runtime.sources.build({ ref: late.ref, chunks: [{ id: "l1", text: "late notes", origin: "late#1" }] });
+        }
+        return { kind: "allow" };
+      } });
+      const childMounts: unknown[] = [];
+      const { run, control } = await runtime.startAgentRun({ session, rootRef: root.ref, collaboration, start,
+        agent: { idempotencyKey: "parent", mode: "build", toolNames: ["read", "dispatch-subagent"] },
+        subagents: { onStarted: ({ control: child }) => { childMounts.push(child.frozen.mount); } } });
+      expect(control.frozen.mount).toEqual({ sources: ["early"], artifacts: [] });
+      expect((await terminal(run)).type).toBe("completed");
+      expect((await settledChild(runtime)).state).toBe("completed");
+      expect(runtime.sources.list().map((one) => one.id).sort()).toEqual(["early", "late"]);
+      expect(childMounts).toEqual([{ sources: ["early"], artifacts: [] }]);
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+});
+
 describe("会话树（信的作用域）", () => {
   const ref = <K extends string>(kind: K, id: string) => ({ kind, id, revision: 1 });
   const child = (session: string, parent: string) =>

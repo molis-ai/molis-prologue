@@ -53,19 +53,26 @@ function screenToolNames(ledger: AuditEntry[], available: readonly string[], kno
 }
 
 /**
- * 没有根的跑里点名了只靠工作区工具才用得了的 Skill：和工具名单同一条宽容规则，滤掉照常开跑，记同一种开发期诊断。
- * 别的点名照旧按天花板核（点了根本不存在的 Skill 仍失败）。有根、或没点名时原样返回。
+ * 开始输入点了这一跑用不了的 Skill：和工具名单同一条宽容规则，滤掉照常开跑（`freezeStart` 求交），这里记同一种
+ * 开发期诊断。没有根时要工作区工具的那几份单独说一句。没点名时什么都不记。
  */
-function withoutRootOnlySkills(agent: AgentLaunch["agent"], rootRef: AgentLaunch["rootRef"], skills: AgentLaunch["skillSnapshot"],
-  available: readonly string[], ledger: AuditEntry[]): AgentLaunch["agent"] {
-  if (rootRef !== undefined || agent.skillNames === undefined) return agent;
+function screenSkillNames(agent: AgentLaunch["agent"], rootRef: AgentLaunch["rootRef"], skills: AgentLaunch["skillSnapshot"],
+  available: readonly string[], ledger: AuditEntry[]): void {
+  if (agent.skillNames === undefined) return;
   const here = new Set(skills.catalog({ capabilities: available }).entries.map((entry) => entry.id));
-  const withRoot = new Set(skills.catalog({ capabilities: [...available, ...WORKSPACE_TOOL_NAMES] }).entries.map((entry) => entry.id));
-  const rootOnly = agent.skillNames.filter((name) => !here.has(name) && withRoot.has(name));
-  if (rootOnly.length < 1) return agent;
-  ledger.push({ seq: ledger.length + 1, kind: "tool-names-ignored",
-    detail: `Skills that need a workspace tool were left out (this run has no authorized root): ${[...rootOnly].sort().join(", ")}.` });
-  return { ...agent, skillNames: agent.skillNames.filter((name) => !rootOnly.includes(name)) };
+  const missing = agent.skillNames.filter((name) => !here.has(name));
+  if (missing.length < 1) return;
+  const withRoot = rootRef !== undefined ? new Set<string>()
+    : new Set(skills.catalog({ capabilities: [...available, ...WORKSPACE_TOOL_NAMES] }).entries.map((entry) => entry.id));
+  const rootOnly = missing.filter((name) => withRoot.has(name));
+  const unknown = missing.filter((name) => !withRoot.has(name));
+  if (rootOnly.length > 0) {
+    ledger.push({ seq: ledger.length + 1, kind: "tool-names-ignored",
+      detail: `Skills that need a workspace tool were left out (this run has no authorized root): ${[...rootOnly].sort().join(", ")}.` });
+  }
+  if (unknown.length > 0) {
+    ledger.push({ seq: ledger.length + 1, kind: "tool-names-ignored", detail: `Skills this run cannot use were left out: ${[...unknown].sort().join(", ")}.` });
+  }
 }
 
 /** 这台 Runtime 上存在的工具名：系统闭集、目录里的登记、这一跑的动态工具。不在这里的名字是「根本没有」，不是「没给」。 */
@@ -264,7 +271,7 @@ export function freezeAgentRecipe(
     RuntimeScope,
     | "input" | "assembled" | "posture" | "guardrails" | "compactorImpl" | "workspace" | "tools"
     | "images" | "webSearch" | "speech" | "packs" | "skills" | "mcp" | "characters"
-    | "artifacts" | "sources" | "configWith" | "bindRunMemory" | "lineageOf" | "ledgerFailures"
+    | "artifacts" | "sources" | "configWith" | "bindRunMemory" | "lineageOf" | "ledgerFailures" | "domainId"
   >,
   launch: Pick<
     AgentLaunch,
@@ -341,7 +348,9 @@ export function freezeAgentRecipe(
    * 和定义就可能来自两份不同的表。
    */
   const skillSnapshot = skills.snapshot();
-  const startAgent = withoutRootOnlySkills(agent, rootRef, skillSnapshot, available, scope.ledgerFailures);
+  screenSkillNames(agent, rootRef, skillSnapshot, available, scope.ledgerFailures);
+  // 没给开始键就现铸一个：这一次没有「重发同一个请求」可言。
+  const startAgent = agent.idempotencyKey === undefined ? { ...agent, idempotencyKey: `run-${scope.domainId()}` } : agent;
   const frozenWorkspaces =
     subagentOptions === undefined || rootRef === undefined
       ? undefined
@@ -360,13 +369,8 @@ export function freezeAgentRecipe(
     defaultMaxTurns: config.agent.maxTurns,
     diagnosticCommands: config.agent.diagnosticCommands,
     referenceQuestions: (config.tool.askUserQuestionTypes ?? []).includes("reference"),
-    /*
-     * 这条会话装的那个包说的「默认先不先计划」。
-     *
-     * **只是默认**：点了名的照点的算。没装包就不给，那时默认仍是
-     * `plan`——一个不说话的包改不动这台 Runtime 的默认。
-     */
-    ...(installed === undefined || installed.roster.planFirst ? {} : { defaultMode: "build" as const }),
+    // 这条会话装的那个包说的「先计划」。**只是默认**：点了名的照点的算；没装包按冻住的沙箱定。
+    ...(installed?.roster.planFirst === true ? { planFirst: true } : {}),
     defaultWallClockMs: config.agent.maxWallClockMs,
     networkCeiling: input.network ?? DENY_ALL,
     availableToolNames: available,
@@ -377,6 +381,7 @@ export function freezeAgentRecipe(
       mcpConnections: mcp.list().map((one) => one.id),
       guardrailNames: guardrails.map((rail) => rail.name),
       sources: sources.list().map((entry) => entry.ref.id),
+      searchableSources: sources.list().filter((entry) => !entry.revoked && entry.readyRevision !== undefined).map((entry) => entry.ref.id),
       artifacts: artifacts.list().map((entry) => entry.ref.id),
     },
     ...(profile === undefined

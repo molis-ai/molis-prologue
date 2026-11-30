@@ -8,6 +8,7 @@ import {
   type PrologueHost,
   type Run,
   type SteerReceipt,
+  type SteerWithdrawal,
 } from "../src/index.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 
@@ -216,7 +217,7 @@ describe("补充有身份", () => {
 });
 
 describe("撤回", () => {
-  it("放进上下文之前同步移出、不进请求、账上一笔；再撤一次不多记；已放进上下文的撤不回；没有这一条报找不到", async () => {
+  it("放进上下文之前同步移出、不进请求、账上一笔；再撤一次不多记；已放进上下文的回 already-applied；没有这一条回 not-found（113-7 A-11：不抛错）", async () => {
     const probe: MemoryHostPrepareProbe = {};
     const host = createMemoryHost({ script: { turns: [says("first"), says("second")] } }, probe);
     const { runtime, session, start } = await boot(host);
@@ -224,8 +225,8 @@ describe("撤回", () => {
       const one = await start("go");
       let drop: Promise<SteerReceipt> | undefined;
       let keep: Promise<SteerReceipt> | undefined;
-      const withdrawals: Promise<void>[] = [];
-      const errors: (PrologueError | undefined)[] = [];
+      const withdrawals: Promise<SteerWithdrawal>[] = [];
+      const answers: Promise<SteerWithdrawal>[] = [];
       let keepId: string | undefined;
       one.run.subscribe((event) => {
         if (event.type === "prompt" && event.text === "keep me") keepId = event.steerId;
@@ -237,16 +238,21 @@ describe("撤回", () => {
           });
         }
         if (event.type === "text-delta" && event.text === "second" && keepId !== undefined) {
-          errors.push(caught(() => one.control.withdrawSteer(keepId!)));
-          errors.push(caught(() => one.control.withdrawSteer("steer-nope")));
+          answers.push(one.control.withdrawSteer(keepId!), one.control.withdrawSteer("steer-nope"));
         }
       });
       expect((await one.ended).type).toBe("completed");
       const dropped = await drop!;
       const kept = await keep!;
-      await Promise.all(withdrawals);
       expect(withdrawals).toHaveLength(2);
-      expect(errors.map((error) => error?.code)).toEqual(["AGENT_STEER_ALREADY_APPLIED", "AGENT_STEER_NOT_FOUND"]);
+      expect(await Promise.all(withdrawals)).toEqual([
+        { steerId: dropped.steerId, outcome: "withdrawn" },
+        { steerId: dropped.steerId, outcome: "withdrawn" },
+      ]);
+      expect(await Promise.all(answers)).toEqual([
+        { steerId: kept.steerId, outcome: "already-applied" },
+        { steerId: "steer-nope", outcome: "not-found" },
+      ]);
 
       expect(probe.bodies).toHaveLength(2);
       expect(probe.bodies![1]).toContain("keep me");
@@ -261,8 +267,9 @@ describe("撤回", () => {
       ]);
       const conversation = await session.conversation();
       expect(conversation.turns[0]?.user.map((message) => message.text)).toEqual(["go", "keep me"]);
-      // S1-09：活跃 Run 内撤回幂等；终态以后不返回此前的成功回执。
-      expect(caught(() => one.control.withdrawSteer(dropped.steerId))?.code).toBe("RUN_NOT_RUNNING");
+      // S1-09：活跃 Run 内撤回幂等；终态以后不返回此前的成功回执，也不改账：没读到的回 not-found（去会话排队里撤），读到的回 already-applied。
+      expect(await one.control.withdrawSteer(dropped.steerId)).toEqual({ steerId: dropped.steerId, outcome: "not-found" });
+      expect(await one.control.withdrawSteer(kept.steerId)).toEqual({ steerId: kept.steerId, outcome: "already-applied" });
       expect(one.seen.filter((event) => event.type === "steer-withdrawn")).toHaveLength(1);
     } finally {
       await runtime.shutdown();
