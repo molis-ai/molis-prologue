@@ -5,7 +5,9 @@ mod mutation;
 mod processes;
 mod sandbox;
 
-/// 只给同 crate 的集成测试用的窄入口。**不是公开 API**——
+#[cfg(feature = "testing")]
+#[doc(hidden)]
+/// 只给同 crate 的集成测试用的窄入口（`testing` 特性）。**不是公开 API**——
 /// JS 侧永远经 Tauri 命令，不碰这些类型。
 pub mod testing {
     /// 凭据往返落在测试专用的钥匙串服务名下，不碰产品条目。
@@ -35,7 +37,12 @@ pub mod testing {
     /// 命令层测试用的插件：和 [`crate::init`] 同一套命令与装配，凭据和
     /// 存储密钥只落在测试服务名下。没有别的服务名可选。
     pub fn init<R: Runtime>() -> TauriPlugin<R> {
-        crate::assemble(crate::HostGrants::default_set(), crate::Keychain::TEST)
+        init_with_grants(crate::HostGrants::default_set())
+    }
+
+    /// 同 [`crate::init_with_grants`]，钥匙串只落在测试服务名下。
+    pub fn init_with_grants<R: Runtime>(grants: crate::HostGrants) -> TauriPlugin<R> {
+        crate::assemble(grants, crate::Keychain::TEST)
     }
 }
 
@@ -52,6 +59,7 @@ impl Keychain {
         credential: credential::SERVICE,
         storage: storage::SERVICE,
     };
+    #[cfg(feature = "testing")]
     const TEST: Self = Self {
         credential: credential::TEST_SERVICE,
         storage: storage::TEST_SERVICE,
@@ -995,17 +1003,7 @@ fn credential_inspect(
             "credentialRef is invalid.",
         ));
     }
-    let state = match keyring::Entry::new(host.credential_service, &credential_ref.id) {
-        // 钥匙串本身开不出来：是 unavailable，不是 missing。
-        // 两者对 App 的意思不同——一个该让用户重填，一个不该。
-        Err(_) => "unavailable",
-        Ok(entry) => match entry.get_password() {
-            Ok(_) => "ready",
-            Err(keyring::Error::NoEntry) => "missing",
-            Err(_) => "unavailable",
-        },
-    };
-    let version = credential::current_version(host.credential_service, &credential_ref.id);
+    let (state, version) = credential::inspect(host.credential_service, &credential_ref.id);
     Ok(CredentialSnapshot {
         credential_ref,
         label,

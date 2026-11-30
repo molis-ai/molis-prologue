@@ -22,10 +22,12 @@ use crate::{CredentialDestruction, CredentialSnapshot, ExactRef, HostError};
 pub(crate) const SERVICE: &str = "prologue.credential";
 
 /// 测试写真钥匙串时的服务名，一眼看得出是测试，不和产品条目混在一起。
+#[cfg(any(test, feature = "testing"))]
 pub(crate) const TEST_SERVICE: &str = "prologue.test.credential";
 
 /// 集成测试经 `testing` 用的入口：同一套实现，只落在测试服务名下。
 /// 产品服务名不从这里经过。
+#[cfg(feature = "testing")]
 pub mod test_keychain {
     use std::sync::Mutex;
 
@@ -177,18 +179,26 @@ pub(crate) fn read_secret(service: &str, id: &str) -> Result<String, HostError> 
     secret.ok_or_else(|| HostError::new("MODEL_NETWORK_FAILED", "Credential is unreadable."))
 }
 
-/// 读出这一把现在的版本；读不到（不存在或格式不对）就是 0。
-pub(crate) fn current_version(service: &str, id: &str) -> u64 {
-    match keyring::Entry::new(service, id) {
-        Ok(entry) => match entry.get_password() {
-            Ok(mut stored) => {
-                let version = decode_secret(&stored).map_or(0, |read| read.version);
-                stored.zeroize();
-                version
+/// 查状态和版本，只读一次，不交出明文；读出的原文在每条路上用完即清。
+///
+/// - 钥匙串本身开不出来：`unavailable`，不是 `missing`。两者对 App 的意思
+///   不同——`missing` 该让用户重填，`unavailable` 不该。
+/// - 条目不在，或在但不是当前格式（出网也读不出它）：`missing`，版本 0。
+pub(crate) fn inspect(service: &str, id: &str) -> (&'static str, u64) {
+    let Ok(entry) = keyring::Entry::new(service, id) else {
+        return ("unavailable", 0);
+    };
+    match entry.get_password() {
+        Ok(mut stored) => {
+            let version = decode_secret(&stored).map(|read| read.version);
+            stored.zeroize();
+            match version {
+                Some(version) => ("ready", version),
+                None => ("missing", 0),
             }
-            Err(_) => 0,
-        },
-        Err(_) => 0,
+        }
+        Err(keyring::Error::NoEntry) => ("missing", 0),
+        Err(_) => ("unavailable", 0),
     }
 }
 
@@ -299,7 +309,11 @@ pub(crate) fn credential_delete(
 
 #[cfg(test)]
 mod tests {
-    use super::{Stored, decode_secret, encode_secret};
+    use std::sync::Mutex;
+
+    use uuid::Uuid;
+
+    use super::{Stored, TEST_SERVICE, credential_write, decode_secret, encode_secret, inspect};
 
     fn read(stored: &str) -> (u64, String, &str) {
         let Stored {
@@ -335,5 +349,44 @@ mod tests {
         ] {
             assert!(decode_secret(stored).is_none(), "读成了密钥：{stored:?}");
         }
+    }
+
+    /// 这个测试在真钥匙串（测试服务名）里放下的条目；drop 时删掉，断言失败也删。
+    struct Planted(String);
+
+    impl Drop for Planted {
+        fn drop(&mut self) {
+            if let Ok(entry) = keyring::Entry::new(TEST_SERVICE, &self.0) {
+                let _ = entry.delete_credential();
+            }
+        }
+    }
+
+    /// 查状态：当前格式报 `ready` 和版本；格式不对（出网也读不出）报 `missing`，
+    /// 让 App 请用户重填；不在也是 `missing`。真钥匙串，不跳过。
+    #[test]
+    fn inspect_reports_an_unreadable_entry_as_missing_not_ready() {
+        let lock = Mutex::new(());
+        let written = credential_write(
+            TEST_SERVICE,
+            "inspect".to_string(),
+            b"sk-inspect".to_vec(),
+            &lock,
+        )
+        .expect("真实钥匙串写入");
+        let _written = Planted(written.credential_ref.id.clone());
+        assert_eq!(
+            inspect(TEST_SERVICE, &written.credential_ref.id),
+            ("ready", 1)
+        );
+
+        let bare = Planted(format!("cred-{}", Uuid::new_v4()));
+        keyring::Entry::new(TEST_SERVICE, &bare.0)
+            .and_then(|entry| entry.set_password("sk-bare-no-header"))
+            .expect("真实钥匙串写入");
+        assert_eq!(inspect(TEST_SERVICE, &bare.0), ("missing", 0));
+
+        let absent = format!("cred-{}", Uuid::new_v4());
+        assert_eq!(inspect(TEST_SERVICE, &absent), ("missing", 0));
     }
 }

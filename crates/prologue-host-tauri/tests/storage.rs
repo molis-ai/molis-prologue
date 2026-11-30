@@ -566,7 +566,11 @@ fn minting_waits_on_the_user_wide_lock_and_never_overwrites_another_roots_key() 
     let mine_root = root.clone();
     let mine_key = key_id.clone();
     let mine_base = base.clone();
-    let writer = std::thread::spawn(move || {
+    let mut writer = Writer {
+        lock: Some(lock),
+        thread: None,
+    };
+    writer.thread = Some(std::thread::spawn(move || {
         let store = Storage::with_key_id(mine_root, mine_key).with_key_lock_base(mine_base);
         let result = store.commit(
             "notes",
@@ -577,7 +581,7 @@ fn minting_waits_on_the_user_wide_lock_and_never_overwrites_another_roots_key() 
         );
         done_tx.send(()).unwrap();
         result.map(|_| ())
-    });
+    }));
     // While the lock is held, this root cannot mint.
     assert!(
         done_rx
@@ -601,8 +605,7 @@ fn minting_waits_on_the_user_wide_lock_and_never_overwrites_another_roots_key() 
             Some(b"their body".to_vec()),
         )
         .unwrap();
-    lock.unlock().unwrap();
-    writer.join().unwrap().unwrap();
+    writer.release_and_join().unwrap();
     // Both bodies decrypt with the one key in the keychain.
     let fresh_mine = Storage::with_key_id(root.clone(), key_id.clone());
     let fresh_other = Storage::with_key_id(other_root.clone(), key_id.clone());
@@ -614,6 +617,40 @@ fn minting_waits_on_the_user_wide_lock_and_never_overwrites_another_roots_key() 
     fs::remove_dir_all(root).unwrap();
     fs::remove_dir_all(other_root).unwrap();
     fs::remove_dir_all(base).unwrap();
+}
+
+/// The minting thread of the race test, holding the lock "the other process" took. However the test ends (a failed
+/// assertion included) it lets the lock go and then waits for the thread, so the thread cannot mint after `Key` has
+/// deleted the entry. Declared after `Key`, so it is dropped first.
+struct Writer {
+    lock: Option<fs::File>,
+    thread: Option<std::thread::JoinHandle<Result<(), prologue_host_contract::HostError>>>,
+}
+
+impl Writer {
+    fn release(&mut self) {
+        if let Some(lock) = self.lock.take() {
+            let _ = lock.unlock();
+        }
+    }
+
+    fn release_and_join(&mut self) -> Result<(), prologue_host_contract::HostError> {
+        self.release();
+        self.thread
+            .take()
+            .expect("the writer thread was started")
+            .join()
+            .expect("the writer thread did not panic")
+    }
+}
+
+impl Drop for Writer {
+    fn drop(&mut self) {
+        self.release();
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
 }
 
 /// The per-user key lock directory, as the Host computes it under `base`.

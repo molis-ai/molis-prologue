@@ -28,6 +28,7 @@ use zeroize::Zeroize;
 pub(crate) const SERVICE: &str = "prologue.storage";
 /// 测试写真钥匙串时的服务名，一眼看得出是测试，不和产品条目混在一起。
 /// 只有两个取值，都是常量，**不是配置项**：产品装配只用 [`SERVICE`]。
+#[cfg(feature = "testing")]
 pub const TEST_SERVICE: &str = "prologue.test.storage";
 const KEY_ID: &str = "record-key-v1";
 /// 和 Node Host 同名同列的一张表。加密正文的形状不同（这里 `tag` 接在 `body` 尾部，Node 单独存），
@@ -340,6 +341,7 @@ impl Storage {
 
     /// 换一个钥匙串条目名，并且**只落在测试服务名下**。只给测试用：每次跑用
     /// 一个新名字，条目由本次进程亲手建、亲手读，macOS 就不会弹访问授权框。
+    #[cfg(feature = "testing")]
     #[doc(hidden)]
     pub fn with_key_id(root: PathBuf, key_id: impl Into<String>) -> Self {
         Self::in_keychain(root, TEST_SERVICE, key_id.into())
@@ -357,6 +359,7 @@ impl Storage {
     }
 
     /// Put the key-mint lock directory under `base` instead of the temp directory. **Tests only.**
+    #[cfg(feature = "testing")]
     #[doc(hidden)]
     pub fn with_key_lock_base(mut self, base: PathBuf) -> Self {
         self.lock_base = base;
@@ -364,6 +367,7 @@ impl Storage {
     }
 
     /// 删掉本实例用的钥匙串条目。测试收尾用，别在生产里叫。
+    #[cfg(feature = "testing")]
     #[doc(hidden)]
     pub fn forget_key(&self) {
         if let Ok(entry) = keyring::Entry::new(self.service, &self.key_id) {
