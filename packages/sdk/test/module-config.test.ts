@@ -234,8 +234,8 @@ describe("配置真的到达执行那一段", () => {
     // 配 1 轮就只发一次；配 2 轮才走得到给答案那一轮。
     const one = await turnsTaken(1);
     expect(one.requests).toBe(1);
-    // 轮次用完是预算终态，不是工具失败（A-08）。
-    expect(one.end).toEqual({ type: "failed", code: "AGENT_BUDGET_EXCEEDED" });
+    // 轮次用完：码仍是 `TOOL_FAILED`（改码留待下一批接口变更）。
+    expect(one.end).toEqual({ type: "failed", code: "TOOL_FAILED" });
     const two = await turnsTaken(2);
     expect(two.requests).toBe(2);
     expect(two.end).toEqual({ type: "completed" });

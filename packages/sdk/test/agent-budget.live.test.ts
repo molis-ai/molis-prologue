@@ -170,10 +170,10 @@ describe("✅ 这一跑自己的账：真实 Host 上被真的拦下", () => {
     const f = await fixture((n, response) => callRead(response, n, { prompt_tokens: 1, completion_tokens: 1 }));
     const r = await f.run({ maxTurns: 2 });
     await waitFor(() => r.events.find(isTerminal), "the run to end");
-    // 轮次用完和其余预算同一类终态（A-08）：码是 `AGENT_BUDGET_EXCEEDED`，话里说清用了几轮。
+    // 轮次用完：码仍是 `TOOL_FAILED`（改成预算码留待下一批接口变更），话里说清用了几轮。
     const end = r.events.find(isTerminal);
     expect(end?.type).toBe("failed");
-    expect(failedWith(r.events)).toBe("AGENT_BUDGET_EXCEEDED");
+    expect(failedWith(r.events)).toBe("TOOL_FAILED");
     expect(end?.type === "failed" ? end.error.message : "").toMatch(/used all 2 of its turns/);
     expect(f.requests()).toBe(2);
     await sleep(200);
