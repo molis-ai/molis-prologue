@@ -6,9 +6,9 @@ App 的记忆许可只有一个回调 `MemoryAuthority.authorize(request) → { 
 
 - **每次操作问一次。** 读：`get`/`getMany`/`history` 读出一次再问一次（点名 refs）；`list`/`listScopes`/`page`/`recall` 在任何存储读取前按范围问一次（不点名 refs），之后逐条只走 SDK 规则，被规则拒的单条跳过；引用召回点名 refs。写：一次修改或创建在准备时问一次，提交前的护栏复用这次决定。候选决定、清除等多步流程各步仍各自问一次。
 - **撤权即停、零写入。** `revoked` 是可选 `AbortSignal`：App 撤销时中止它，SDK 在返回结果和每次提交前同步检查，已中止即 `MEMORY_SCOPE_DENIED`，不再写盘（替代旧 `assertCurrent` / `assertPurgeInspectionCurrent`）。
-- **底线 #5：模型永不自批。** `origin: "model"` 的请求若要 `approve`，SDK 在问 App 之前直接拒绝；task 用途本地只许 read/propose。App 的回答改变不了这一点。
-- **开箱默认。** 未传 `memoryAuthority` 时，Runtime 用内置单用户本机授权 `createLocalMemoryAuthority()`（本 App 的操作都属于这一个本机用户）和调用上下文 `{ consumer: LOCAL_MEMORY_CONSUMER, currentScene: 分类默认场景, purpose: "management" }`；未给 `config.memory.taxonomy` 时用 `DEFAULT_MEMORY_TAXONOMY`（一个场景、一个类型、一个长期生命周期）和 `manual` 预设（读 explicit + task）。App 给了自己的 authority 或分类就整件替换。
-- **读一次，信任 Host 存储。** 行解码只核对形状号、行身份/scope/owner 与读取路径用到的字段；业务 key 摘要不再重算，修订历史在 `history` / `restore` 用到时才校验。整范围读取（list、page、recall 扫描、hydrate、候选 hydrate）遇到读不了的单行跳过且不改写它，不连坐整个范围；点名读取同一行仍明确报错。返回前用本 owner 的内存规范缓存做同步栅栏，不做第二次存储读取。
+- **底线 #5：模型永不自批。** `origin: "model"` 的请求只能 read / propose：要 `approve`、正式写入或删除时，SDK 在问 App 之前直接拒绝。App 的回答改变不了这一点。
+- **未装配即不可用；单用户本机记忆须显式选用。** 不传 `memoryAuthority` 时记忆照旧 `RUNTIME_MODULE_UNAVAILABLE`，零调用、零副作用。App 想要单用户本机记忆就显式传 `memoryAuthority: createLocalMemoryAuthority()`：本 App 的操作都属于这一个本机用户；未给 `config.memory.taxonomy` 时只在这时套用 `DEFAULT_MEMORY_TAXONOMY`（一个场景、一个类型、一个长期生命周期，默认配方读 explicit + task），调用上下文为 `{ consumer: LOCAL_MEMORY_CONSUMER, currentScene: 分类默认场景, purpose: "management" }`。App 自带 authority 但不给分类时行为照旧（管理读可用、写入不可用），不套用默认分类。`manual` 预设不变（只读 explicit）。
+- **读一次，信任 Host 存储。** 行解码只核对形状号、行身份/scope/owner 与读取路径用到的字段；业务 key 摘要不再重算，修订历史在 `history` / `restore` 用到时才校验。整范围读取（list、page、recall 扫描、hydrate、候选 hydrate）遇到读不了的单行跳过且不改写它，也不再用该行的旧缓存正文顶替（没有 observations 的 Host 亦然），不连坐整个范围；该行之后能读时自动恢复。点名读取同一行仍明确报错。适用条件或候选关联形状坏的单行同样只在整范围读取里单独跳过。返回前用本 owner 的内存规范缓存做同步栅栏，不做第二次存储读取。
 - **物理成本照实报告。** recall 与 page 的扫描成本不再脱敏成 `unknown`（只有中断的 I/O 仍为 unknown）。
 
 ## Session 清除与 owner 覆盖

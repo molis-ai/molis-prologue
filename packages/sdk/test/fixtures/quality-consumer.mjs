@@ -36,8 +36,7 @@ const memoryPolicy = {
     kinds: { values: [{ id: 'note', label: 'Note' }], default: 'note' },
     lifecycles: { values: [{ id: 'durable', label: 'Durable', retention: 'persistent' }], default: 'durable' },
   },
-  // An explicit-only recipe: the manual preset alone would also allow task reads.
-  matrix: { default: { actions: ['read', 'write', 'approve'], formation: [], read: { modes: ['explicit'] }, write: { keyDomains: ['preference'], modes: ['append', 'reject', 'replace'] } } },
+  matrix: { default: { actions: ['read', 'write', 'approve'], formation: [], write: { keyDomains: ['preference'], modes: ['append', 'reject', 'replace'] } } },
   budgets: { maxItems: 1, maxChars: 8 },
 };
 const open = () => createRuntime({ app: { appId: 'quality.consumer', appVersion: '1.0.0' },

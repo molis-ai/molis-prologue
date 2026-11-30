@@ -104,6 +104,23 @@ describe("the one App decision keeps floor #5 and scope isolation", () => {
     expect(asked).toEqual(["model:read"]);
   });
 
+  it("refuses a model-originated formal write or delete before the App is asked", async () => {
+    const fixture = memoryFixture(APP, [OWNER], ["write", "approve", "read"]), { asked, authority } = allowAll();
+    const policy = compileMemoryPolicy(fixture.binding.policy, { appId: APP });
+    const access = createMemoryAccess({ appId: APP, policy, now: async () => 1, authority,
+      context: { consumer: "test-agent", currentScene: "coding", purpose: "task" } });
+    for (const operation of ["save", "delete", "manage-read"] as const) {
+      await expect(access.authorize({ operation, scopes: [OWNER] })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    }
+    const owner = createMemoryStoreOwner({ newId: () => "formal" });
+    await expect(owner.bind(access).write({ ...OWNER, text: "model write", origin: "model" })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    const manager = createMemoryAccess({ appId: APP, policy, now: async () => 1, authority: fixture.memoryAuthority,
+      context: { consumer: "test-person", currentScene: "coding", purpose: "management" } });
+    const entry = await owner.bind(manager).write({ ...OWNER, text: "person write", origin: "person" });
+    await expect(owner.bind(access).remove(entry.ref, { expectedVersion: 1, operationId: "model-remove" })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+    expect(asked).toEqual([]);
+  });
+
   it("a decision for one scope never covers an entry of another scope", async () => {
     const fixture = memoryFixture(APP, [OWNER, OTHER], ["write", "read"]), { asked, authority } = allowAll();
     const access = createMemoryAccess({ appId: APP, policy: compileMemoryPolicy(fixture.binding.policy, { appId: APP }), now: async () => 1, authority,

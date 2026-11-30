@@ -293,7 +293,9 @@ class CandidateView implements CandidateBox {
       // One App decision for the scope, one storage read; SDK rules drop a refused candidate alone.
       const grant = await this.access.authorize({ operation: "manage-read", scopes: [{ scope: query.scope, owner: query.owner }] });
       await this.hydrate([query]);
-      const rows = [...this.records.held.values()].filter((row) => row.scope === query.scope && row.owner === query.owner).map(view);
+      // A stored row that cannot form a view is skipped alone; a named get still reports it.
+      const rows = [...this.records.held.values()].filter((row) => row.scope === query.scope && row.owner === query.owner)
+        .flatMap((row) => { try { return [view(row)]; } catch { return []; } });
       const allowed = await this.access.checkEach(rows.map((row) => ({ action: "manage-read" as const, target: memoryAccessTarget(row) })), grant);
       return Object.freeze(rows.filter((_, at) => allowed[at] !== undefined));
     }

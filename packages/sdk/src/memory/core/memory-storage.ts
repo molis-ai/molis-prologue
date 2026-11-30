@@ -40,6 +40,11 @@ export async function appendCreationId(scope: MemoryScope, owner: string, key: s
 export class MemoryRecords {
   constructor(readonly input: MemoryStoreInput) {}
   readonly held = new Map<string, Held>();
+  /**
+   * Ids whose current stored row this writer cannot read. Range reads never serve their old cached body;
+   * a named read re-reads the row and reports the error. A later readable row clears the mark.
+   */
+  readonly unreadable = new Set<string>();
   /** Empty opaque tokens do not retain Host bytes or any additional canonical object. */
   private readonly authentication = new WeakMap<Held, object>();
   readonly creations = new Map<string, string | undefined>();
@@ -107,7 +112,7 @@ export class MemoryRecords {
     const current = this.held.get(row.id);
     // The same storage version is the same row: keep the existing canonical owner rather than
     // invalidating another read merely by allocating an equivalent Held.
-    if (current !== undefined && current.at === at) return current.entry;
+    if (current !== undefined && current.at === at) { this.unreadable.delete(row.id); return current.entry; }
     if (expected !== undefined && current !== expected.held)
       throw createPrologueError("STORAGE_CONFLICT", "That memory changed while its persisted value was being read.");
     this.held.set(row.id, {
@@ -120,6 +125,7 @@ export class MemoryRecords {
     });
     if (row.creationInput !== undefined) this.creations.set(row.id, row.creationInput);
     else this.creations.delete(row.id);
+    this.unreadable.delete(row.id);
     return entry;
   };
 
@@ -159,7 +165,10 @@ export class MemoryRecords {
       if (known !== undefined) { this.held.delete(id); this.creations.set(id, undefined); }
       return { held: undefined, cost: read.cost };
     }
-    this.restore(decodeMemoryRow(read.row, { scope, owner, id }), read.row.at);
+    let value: StoredMemory;
+    try { value = decodeMemoryRow(read.row, { scope, owner, id }); }
+    catch (error) { if (isBadMemoryRow(error)) this.unreadable.add(id); throw error; }
+    this.restore(value, read.row.at);
     return { held: this.held.get(id), cost: read.cost };
   };
 
@@ -184,7 +193,7 @@ export class MemoryRecords {
       const rows: { value: StoredMemory; at: number }[] = [], unreadable = new Set<string>();
       for (const one of scopes) {
         for (const row of await this.input.store.list(this.scopeOf(one.scope, one.owner))) {
-          // One unreadable row is skipped (and kept as it is); it never fails the rest of the scope.
+          // One unreadable row is skipped (never served from an older cached body); it never fails the rest of the scope.
           try { rows.push({ value: decodeMemoryRow(row, one), at: row.at }); }
           catch (error) { if (!isBadMemoryRow(error)) throw error; unreadable.add(row.id); }
         }
@@ -200,6 +209,7 @@ export class MemoryRecords {
         }
       }
       for (const row of rows) this.restore(row.value, row.at);
+      for (const id of unreadable) this.unreadable.add(id);
     }
   /** Consume current fixed rows through the same decoder/cache owner; no discovery happens here. */
   observation = async (source: RegistryObservation<unknown>, identity: { readonly scope: MemoryScope; readonly owner: string },
@@ -226,9 +236,9 @@ export class MemoryRecords {
         if (row.id !== item.id) throw createPrologueError("HOST_RESPONSE_INVALID", "That memory row identity did not match its observed item.");
         const before = known.get(row.id);
         let value: StoredMemory;
-        // One unreadable row is skipped (and kept as it is); it never fails the rest of the list.
+        // One unreadable row is skipped (never served from an older cached body); it never fails the rest of the list.
         try { value = decodeMemoryRow(row, { ...identity, id: row.id }); }
-        catch (error) { if (!isBadMemoryRow(error)) throw error; unreadable.add(row.id); continue; }
+        catch (error) { if (!isBadMemoryRow(error)) throw error; unreadable.add(row.id); this.unreadable.add(row.id); continue; }
         const concurrent = authenticatedCurrent(item);
         if (concurrent !== undefined) {
           this.assertRestorable({ id: item.id, version: concurrent.entry.version }, item.at); decoded.set(item.id, concurrent);
@@ -278,7 +288,7 @@ export class MemoryRecords {
   entriesFor = (scope: MemoryScope, owner: string): MemoryEntry[] =>
     [...this.held.values()]
       .map((entry) => entry.entry)
-      .filter((entry) => entry.scope === scope && entry.owner === owner && !entry.tombstoned);
+      .filter((entry) => entry.scope === scope && entry.owner === owner && !entry.tombstoned && !this.unreadable.has(entry.ref.id));
 
   /** A key supplies its scope before hydration; the canonical row remains authoritative. */
   readIdentity = async (id: string, identity: { readonly scope: MemoryScope; readonly owner: string; readonly namespace?: string | undefined; readonly key: MemoryBusinessKey }): Promise<Held | undefined> => {

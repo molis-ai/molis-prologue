@@ -140,15 +140,23 @@ export interface MemoryAuthority {
   authorize(request: MemoryAuthorizationRequest): Promise<MemoryAuthorizationDecision>;
 }
 
-/** Default caller of the built-in single-user authority. */
+/** Default caller of the optional single-user local authority. */
 export const LOCAL_MEMORY_CONSUMER = "local-user";
+const LOCAL_AUTHORITIES = new WeakSet<MemoryAuthority>();
 /**
- * Built-in single-user local authority: every operation of this App belongs to the one local user and is allowed.
- * The SDK still refuses a model-originated approval and applies its own policy matrix, lifecycle and Session rules.
+ * Optional single-user local authority, used only when an App passes it as `memoryAuthority`: every operation of this
+ * App belongs to the one local user and is allowed. The SDK still refuses a model-originated approval and applies its
+ * own policy matrix, lifecycle and Session rules. Without any authority memory stays unavailable.
  */
 export function createLocalMemoryAuthority(defaultContext?: MemoryCallerContext): MemoryAuthority {
-  return Object.freeze({ ...(defaultContext === undefined ? {} : { defaultContext }),
+  const authority: MemoryAuthority = Object.freeze({ ...(defaultContext === undefined ? {} : { defaultContext }),
     authorize: async (): Promise<MemoryAuthorizationDecision> => ({ allowed: true }) });
+  LOCAL_AUTHORITIES.add(authority);
+  return authority;
+}
+/** True only for an authority made by createLocalMemoryAuthority: it alone brings the default taxonomy and caller. */
+export function isLocalMemoryAuthority(authority: MemoryAuthority | undefined): boolean {
+  return authority !== undefined && LOCAL_AUTHORITIES.has(authority);
 }
 
 export type MemorySessionState = (ref: ExactRef<"session">) => Promise<"active" | "archived" | "purged" | undefined>;
@@ -380,6 +388,10 @@ async function checkMemorySessions(guarded: readonly MemoryAccessRequest[], cont
 }
 
 const scopeDenied = (error: unknown): boolean => isPrologueError(error) && error.code === "MEMORY_SCOPE_DENIED";
+/** A range read's pure per-row rule over stored data: a malformed row is refused alone (a named read still throws). */
+function perRow<T>(run: () => T): T {
+  try { return run(); } catch (error) { if (isPrologueError(error)) throw error; return denied(); }
+}
 
 export function createMemoryAccess(input: {
   readonly appId: string;
@@ -418,8 +430,9 @@ export function createMemoryAccess(input: {
     assertAvailable();
     const action = policyActionOf(request.operation);
     const origin: MemoryRequestOrigin = context!.purpose === "task" ? "model" : request.operation === "promote" ? "policy" : "app";
-    // Floor #5: a model never approves memory, whatever the App would answer. The App is not even asked.
-    if (origin === "model" && action === "approve") denied();
+    // Floor #5 and the SDK's own task rule come first: a Run's model only reads and proposes, so it never writes formal
+    // memory or approves, whatever the App would answer. The App is not even asked.
+    if (origin === "model" && request.operation !== "read" && request.operation !== "propose") denied();
     const scopes = Object.freeze(request.scopes.map(({ scope, owner }) => Object.freeze({ scope, owner })));
     const refs = request.refs === undefined ? undefined : Object.freeze(request.refs.map((ref) => Object.freeze({ ...ref })));
     const question: MemoryAuthorizationRequest = { appId: input.appId, action, operation: request.operation, origin, context: context!,
@@ -536,13 +549,14 @@ export function createMemoryAccess(input: {
       for (const request of requests) {
         try {
           coverGrant(grant, [request]);
-          const policy = localMemoryPolicy(input.policy, context!, request, readPolicies);
+          const policy = perRow(() => localMemoryPolicy(input.policy, context!, request, readPolicies));
           const proof = captureSessionProofs([request], input.captureSession);
           proof();
           if (request.action !== "delete") await checkSessionStates([request]);
           if (request.action !== "manage-read" && request.action !== "delete") {
             now ??= await input.now();
-            checkLifecycleAt(context!, request, request.target, policy, false, now);
+            const at = now;
+            perRow(() => checkLifecycleAt(context!, request, request.target, policy, false, at));
           }
           proofs.push(proof);
           result.push(Object.freeze({ policy }));

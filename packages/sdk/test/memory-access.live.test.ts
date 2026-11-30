@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createRuntime, type MemoryAuthorizationRequest, type MemoryPolicyConfig, type Runtime, type VectorBackend } from "../src/index.js";
+import { createLocalMemoryAuthority, createRuntime, type MemoryAuthorizationRequest, type MemoryPolicyConfig, type Runtime, type VectorBackend } from "../src/index.js";
 import { exportMemories, importMemories } from "../src/experimental.js";
 import { createNodeHost } from "../src/node.js";
 import { withoutObservations } from "./support/node-host.js";
@@ -134,12 +134,15 @@ describe("分类与统一记忆访问门", () => {
     }
   });
 
-  it("无 App authority 时内置单用户本机授权开箱可用；task 仍不能保存、批准或读候选", async () => {
-    const local = await ready({ noAuthority: true });
-    const written = await local.runtime.memory.write(input("Local user memory"));
-    expect((await local.runtime.memory.list(OWNER)).map((entry) => entry.ref.id)).toEqual([written.ref.id]);
-    const proposed = await local.runtime.memoryCandidates.propose(input("Local candidate"), { expectedVersion: 0, operationId: "propose-79" });
-    expect((await local.runtime.memoryCandidates.accept(proposed.ref, { expectedVersion: 1, operationId: "accept-79" })).text).toBe("Local candidate");
+  it("无 authority 时记忆明确不可用、零写入；task 不能保存、批准或读候选", async () => {
+    const closed = await ready({ noAuthority: true });
+    const commit = closed.host.storage.commit.bind(closed.host.storage); let writes = 0;
+    closed.host.storage.commit = async (request) => { writes += 1; return commit(request); };
+    await expect(closed.runtime.memory.list(OWNER)).rejects.toMatchObject({ code: "RUNTIME_MODULE_UNAVAILABLE" });
+    await expect(closed.runtime.memory.write(input("blocked"))).rejects.toMatchObject({ code: "RUNTIME_MODULE_UNAVAILABLE" });
+    await expect(closed.runtime.memoryCandidates.propose(input("blocked"), { expectedVersion: 0, operationId: "propose-79" })).rejects.toMatchObject({ code: "RUNTIME_MODULE_UNAVAILABLE" });
+    await expect(task(closed.runtime, "coding").memory.recall({ receiptId: "closed", scopes: [OWNER] })).resolves.toMatchObject({ outcome: "unavailable" });
+    expect(writes).toBe(0);
     const open = await ready();
     const candidate = await open.runtime.memoryCandidates.propose(input("Candidate"), { expectedVersion: 0, operationId: "propose-82" });
     const view = task(open.runtime, "coding");
@@ -148,6 +151,63 @@ describe("分类与统一记忆访问门", () => {
     await expect(view.candidates.accept(candidate.ref, { expectedVersion: 1, operationId: "no" })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
     expect((await open.runtime.memoryCandidates.get(candidate.ref))?.version).toBe(1);
     expect(await open.runtime.memory.list(OWNER)).toEqual([]);
+  });
+
+  it("App 显式传入 createLocalMemoryAuthority() 时，单用户本机记忆用默认分类开箱可用（读 explicit 与 task）", async () => {
+    const root = mkdtempSync(join(tmpdir(), "prologue-memory-local-")); roots.push(root);
+    const runtime = await createRuntime({ app: { appId: "prologue.memory-local", appVersion: "0.1.0" },
+      host: withoutObservations(createNodeHost({ storageRoot: root })), memoryAuthority: createLocalMemoryAuthority() });
+    runtimes.push(runtime);
+    const written = await runtime.memory.write(input("Local user memory"));
+    expect(written.meta).toMatchObject({ kind: "note", classification: { scenes: ["general"], lifecycle: "long-term" } });
+    expect((await runtime.memory.list(OWNER)).map((entry) => entry.ref.id)).toEqual([written.ref.id]);
+    const proposed = await runtime.memoryCandidates.propose(input("Local candidate"), { expectedVersion: 0, operationId: "local-propose" });
+    expect((await runtime.memoryCandidates.accept(proposed.ref, { expectedVersion: 1, operationId: "local-accept" })).text).toBe("Local candidate");
+    const reader = runtime.bindMemory({ consumer: "agent", currentScene: "general", purpose: "task" }).memory;
+    expect((await reader.get(written.ref))?.text).toBe("Local user memory");
+  });
+
+  it("App 自带 authority 但不给分类时照旧：管理读可用、写入不可用，不套用默认分类", async () => {
+    const root = mkdtempSync(join(tmpdir(), "prologue-memory-own-")); roots.push(root);
+    const runtime = await createRuntime({ app: { appId: "prologue.memory-own", appVersion: "0.1.0" },
+      host: withoutObservations(createNodeHost({ storageRoot: root })), memoryAuthority: {
+        defaultContext: { consumer: "manager", currentScene: "coding", purpose: "management" }, authorize: async () => ({ allowed: true }) } });
+    runtimes.push(runtime);
+    expect(await runtime.memory.list(OWNER)).toEqual([]);
+    await expect(runtime.memory.write(input("no taxonomy"))).rejects.toMatchObject({ code: "RUNTIME_MODULE_UNAVAILABLE" });
+  });
+
+  it("没有 observations 的 Host 上，读不了的新行不再用旧缓存正文出现在整范围读取里；点名读取报错", async () => {
+    const { runtime } = await ready();
+    const stale = await runtime.memory.write(input("Old cached body")), healthy = await runtime.memory.write(input("Healthy"));
+    expect((await runtime.memory.list(OWNER)).map((entry) => entry.ref.id).sort()).toEqual([stale.ref.id, healthy.ref.id].sort());
+    const record = (await runtime.store.list({ kind: "memories" })).records.find((one) => one.id.includes(stale.ref.id))!;
+    const body = await runtime.store.readSecure({ kind: "memories", id: record.id });
+    await runtime.store.commit({ kind: "memories", id: record.id, expectedVersion: record.version, metadata: { ...record.metadata, shape: 99 }, secureBody: body });
+    expect((await runtime.memory.list(OWNER)).map((entry) => entry.ref.id)).toEqual([healthy.ref.id]);
+    expect((await task(runtime, "coding").memory.listScopes({ scopes: [OWNER] })).map((entry) => entry.ref.id)).toEqual([healthy.ref.id]);
+    await expect(runtime.memory.get(stale.ref)).rejects.toMatchObject({ code: "REGISTRY_SHAPE_AHEAD" });
+  });
+
+  it("整范围读取里形状坏的单行（适用条件、候选关联）单独跳过；点名读取仍报错", async () => {
+    const { runtime } = await ready();
+    const bad = await runtime.memory.write({ ...input("Bad applicability"), meta: { appliesWhen: { plugins: ["editor"] } } });
+    const good = await runtime.memory.write(input("Good"));
+    const record = (await runtime.store.list({ kind: "memories" })).records.find((one) => one.id.includes(bad.ref.id))!;
+    const value = JSON.parse(new TextDecoder().decode(await runtime.store.readSecure({ kind: "memories", id: record.id })));
+    await runtime.store.commit({ kind: "memories", id: record.id, expectedVersion: record.version, metadata: record.metadata,
+      secureBody: new TextEncoder().encode(JSON.stringify({ ...value, meta: { ...value.meta, appliesWhen: { plugins: "editor" } } })) });
+    const reader = runtime.bindMemory({ consumer: "agent", currentScene: "coding", purpose: "task", facts: { plugins: ["editor"] } }).memory;
+    expect((await reader.list(OWNER)).map((entry) => entry.ref.id)).toEqual([good.ref.id]);
+    await expect(reader.get(bad.ref)).rejects.toBeInstanceOf(TypeError);
+    const broken = await runtime.memoryCandidates.propose(input("Broken candidate"), { expectedVersion: 0, operationId: "broken" });
+    const kept = await runtime.memoryCandidates.propose(input("Kept candidate"), { expectedVersion: 0, operationId: "kept" });
+    const row = (await runtime.store.list({ kind: "memory-candidates" })).records.find((one) => one.id.includes(broken.ref.id))!;
+    const raw = JSON.parse(new TextDecoder().decode(await runtime.store.readSecure({ kind: "memory-candidates", id: row.id })));
+    await runtime.store.commit({ kind: "memory-candidates", id: row.id, expectedVersion: row.version, metadata: row.metadata,
+      secureBody: new TextEncoder().encode(JSON.stringify({ ...raw, state: "accepted", entryId: "not a valid id!", entryVersion: 1 })) });
+    expect((await runtime.memoryCandidates.list(OWNER)).map((one) => one.ref.id)).toEqual([kept.ref.id]);
+    await expect(runtime.memoryCandidates.get(broken.ref)).rejects.toBeDefined();
   });
 
   it("保存需要当前 App 许可；未知分类不写，错误不能留下候选", async () => {

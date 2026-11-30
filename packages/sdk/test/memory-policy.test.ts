@@ -46,7 +46,7 @@ describe("memory classification is App-defined data", () => {
     expect(policy.resolveUnclassifiedRead(request)).not.toHaveProperty("retention");
     expect(policy.resolveUnclassifiedRead(request)).not.toHaveProperty("classification");
     expect(policy.resolve(context()).read.modes).toEqual([]);
-    expect(compile().resolveUnclassifiedRead(request)).toMatchObject({ read: { modes: ["explicit", "task"] } });
+    expect(compile().resolveUnclassifiedRead(request)).toMatchObject({ read: { modes: ["explicit"] } });
     expect(policy.resolveUnclassifiedRead({ ...request, kind: "retired" })).toBeUndefined();
     expect(policy.resolveUnclassifiedRead({ ...request, kind: "missing" })).toBeUndefined();
   });
@@ -193,7 +193,7 @@ describe("memory classification is App-defined data", () => {
     const normalized = policy.validateClassification({ kind: "fact", classification: { scenes: ["build"], lifecycle: "durable", extra: { toString: ["value"] } } });
     expect(normalized.classification.extra).toEqual({ constructor: "declared", toString: ["value"] });
     expect(policy.resolve({ ...context(), ...normalized }).matchedRows).toEqual(["all", "dimension"]);
-    expect(policy.resolve({ ...context(), ...normalized }, [{ read: { visible: { extra: { constructor: ["declared"] } } } }]).read.modes).toEqual(["explicit", "task"]);
+    expect(policy.resolve({ ...context(), ...normalized }, [{ read: { visible: { extra: { constructor: ["declared"] } } } }]).read.modes).toEqual(["explicit"]);
     expect(policy.resolve(context()).matchedRows).toEqual(["all"]);
     // An invisible class closes task read modes; "read" still covers management reads.
     expect(policy.resolve({ ...context(), classification: { scenes: ["build"], lifecycle: "durable", extra: { constructor: "declared" } } }).read.modes).toEqual([]);
@@ -220,7 +220,7 @@ describe("memory classification is App-defined data", () => {
 describe("presets are independent action recipes", () => {
   it.each([
     ["off", ["read"], []],
-    ["manual", ["read", "write", "approve"], ["explicit", "task"]],
+    ["manual", ["read", "write", "approve"], ["explicit"]],
     ["reviewed", ["read", "write", "approve"], ["explicit", "task"]],
     ["assisted", ["read", "write", "approve"], ["explicit", "task"]],
   ] as const)("%s has its declared actions and no implicit resident set", (preset, actions, modes) => {
@@ -250,7 +250,7 @@ describe("presets are independent action recipes", () => {
     ] } } as unknown as Partial<MemoryPolicyConfig>);
     const result = compile(input).resolve(context());
     expect(result.budgets.budgetTokens).toBe(75);
-    expect(result.read.modes).toEqual(["explicit", "task"]);
+    expect(result.read.modes).toEqual(["explicit"]);
     expect(Object.values(result.budgets).every(Number.isFinite)).toBe(true);
   });
 

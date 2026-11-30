@@ -214,7 +214,7 @@ const RECIPE_KEYS = ["actions", "deniedActions", "formation", "read", "write", "
 const FILTER_KEYS = ["scenes", "kinds", "lifecycles", "extra"];
 const PRESETS: Readonly<Record<MemoryPreset, MemoryPolicyRecipe>> = {
   off: { actions: MANAGE, formation: [], read: { modes: [] }, write: { approval: "person" } },
-  manual: { actions: ACTIONS, formation: [], read: { modes: ["explicit", "task"] }, write: { approval: "person" } },
+  manual: { actions: ACTIONS, formation: [], read: { modes: ["explicit"] }, write: { approval: "person" } },
   reviewed: { actions: ACTIONS, formation: ["explicit", "run-end"], read: { modes: ["explicit", "task"] }, write: { approval: "person" } },
   assisted: { actions: ACTIONS, formation: ["explicit", "run-end"], read: { modes: ["explicit", "task"] }, write: { approval: "person-or-policy" } },
 };
