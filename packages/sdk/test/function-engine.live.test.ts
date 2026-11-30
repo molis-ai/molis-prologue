@@ -92,14 +92,70 @@ describe("函数约定", () => {
     await runtime.shutdown();
   });
 
-  it("同一版本登记两次是冲突——改形状请发新版本", async () => {
-    const { runtime } = await harness();
-    expect(() => runtime.functions.register({ id: "rewrite", version: 1, label: "again" })).toThrow(
-      /already registered/,
-    );
+  it("同一版本再登记就地覆盖（热重载）：引用不变、校验器留着，新版本是另一份", async () => {
+    const { runtime, contract, wire } = await harness();
+    const again = runtime.functions.register({ id: "rewrite", version: 1, label: "again" });
+    expect(again.ref).toEqual(contract.ref);
+    expect(again.label).toBe("again");
+    expect(again.attached).toBe(true);
+    expect(runtime.functions.list().filter((one) => one.id === "rewrite")).toHaveLength(1);
+    const receipt = await runtime.runFunction({ contractRef: again.ref, input: { text: "hello" }, ...wire });
+    expect(receipt.output).toEqual({ title: "ok" });
     // 新版本没问题，而且是**另一份**约定。
     const v2 = runtime.functions.register({ id: "rewrite", version: 2, label: "v2" });
     expect(v2.attached).toBe(false);
+    await runtime.shutdown();
+  });
+
+  it("热重载换了校验器：缓存的结果要过新校验，过不了就回放失败、同键真跑一次", async () => {
+    const { runtime, contract, wire } = await harness();
+    const first = await runtime.runFunction({ contractRef: contract.ref, input: { text: "hello" }, idempotencyKey: "hot", ...wire });
+    expect(first.replayed).toBe(false);
+    const stricter = {
+      validateInput: validators.validateInput,
+      validateOutput: (output: unknown): ValidationResult =>
+        (output as { title?: unknown }).title === "fresh" ? { ok: true } : { ok: false, why: "title must be fresh" },
+    };
+    runtime.functions.register({ id: "rewrite", version: 1, label: "stricter", validators: stricter });
+    expect((await failure(() => runtime.replayFunction("hot"))).code).toBe("FUNCTION_OUTPUT_INVALID");
+    // 同键再跑：不回放那份过不了新校验的旧结果，而是真跑（脚本仍回 ok，于是这一次按新校验失败）。
+    const again = await failure(() =>
+      runtime.runFunction({ contractRef: contract.ref, input: { text: "hello" }, idempotencyKey: "hot", ...wire }),
+    );
+    expect(again.code).toBe("FUNCTION_OUTPUT_INVALID");
+    expect(again.message).toContain("does not satisfy the contract");
+    await runtime.shutdown();
+  });
+
+  it("约定换了版本：同键同内容用新版本跑会丢掉旧版本的缓存、真跑一次；不同内容仍冲突", async () => {
+    const { runtime, contract, wire } = await harness();
+    const v1 = await runtime.runFunction({ contractRef: contract.ref, input: { text: "hello" }, idempotencyKey: "ver", ...wire });
+    const v2 = runtime.functions.register({ id: "rewrite", version: 2, label: "v2", validators });
+    const fresh = await runtime.runFunction({ contractRef: v2.ref, input: { text: "hello" }, idempotencyKey: "ver", ...wire });
+    expect(fresh.replayed).toBe(false);
+    expect(fresh.contractVersion).toBe(2);
+    expect(fresh.runRef.id).not.toBe(v1.runRef.id);
+    expect((await runtime.replayFunction("ver")).contractVersion).toBe(2);
+    expect((await failure(() =>
+      runtime.runFunction({ contractRef: v2.ref, input: { text: "other" }, idempotencyKey: "ver", ...wire }),
+    )).code).toBe("FUNCTION_IDEMPOTENCY_CONFLICT");
+    await runtime.shutdown();
+  });
+
+  it("登记时带上不完整的校验器当场失败", async () => {
+    const { runtime } = await harness({ attach: false });
+    expect(() => runtime.functions.register({ id: "half", version: 1, label: "half",
+      validators: { validateInput: validators.validateInput } as never })).toThrow(/validateInput and validateOutput/);
+    await runtime.shutdown();
+  });
+
+  it("登记时带上校验器就一步可跑", async () => {
+    const { runtime, wire } = await harness({ attach: false });
+    const inline = runtime.functions.register({ id: "inline", version: 1, label: "Inline", validators });
+    expect(inline.attached).toBe(true);
+    const receipt = await runtime.runFunction({ contractRef: inline.ref, input: { text: "hello" }, ...wire });
+    expect(receipt.output).toEqual({ title: "ok" });
+    expect(receipt.idempotencyKey).toBeUndefined();
     await runtime.shutdown();
   });
 
@@ -260,6 +316,16 @@ describe("幂等与回放", () => {
     expect((await failure(() => runtime.replayFunction("never"))).code).toBe(
       "FUNCTION_RUN_NOT_REPLAYABLE",
     );
+    await runtime.shutdown();
+  });
+
+  it("不带键就是普通调用：每次都真跑，不进缓存", async () => {
+    const { runtime, contract, wire } = await harness();
+    const first = await runtime.runFunction({ contractRef: contract.ref, input: { text: "hello" }, ...wire });
+    const second = await runtime.runFunction({ contractRef: contract.ref, input: { text: "hello" }, ...wire });
+    expect(first.replayed).toBe(false);
+    expect(second.replayed).toBe(false);
+    expect(second.runRef.id).not.toBe(first.runRef.id);
     await runtime.shutdown();
   });
 

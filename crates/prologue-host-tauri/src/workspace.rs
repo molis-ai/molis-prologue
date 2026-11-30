@@ -379,6 +379,8 @@ fn media_type_of(path: &std::path::Path) -> Option<String> {
     Some(known.to_string())
 }
 
+/// 只给集成测试的便捷入口（`testing` 特性）。
+#[cfg(feature = "testing")]
 pub fn read_text(
     root_ref: ExactRef,
     path: String,

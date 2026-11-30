@@ -93,9 +93,9 @@ describe("槽解析", () => {
   });
 
   it("同样的输入解出同样的指纹，不同的解出不同的", () => {
-    const a = resolveSlots({ declared: { host: { implementation: "h", version: "1" } }, capabilities: [] });
-    const b = resolveSlots({ declared: { host: { implementation: "h", version: "1" } }, capabilities: [] });
-    const c = resolveSlots({ declared: { host: { implementation: "h", version: "2" } }, capabilities: [] });
+    const a = resolveSlots({ declared: { exporter: { implementation: "h", version: "1" } }, capabilities: [] });
+    const b = resolveSlots({ declared: { exporter: { implementation: "h", version: "1" } }, capabilities: [] });
+    const c = resolveSlots({ declared: { exporter: { implementation: "h", version: "2" } }, capabilities: [] });
     expect(a.fingerprint).toBe(b.fingerprint);
     expect(a.fingerprint).not.toBe(c.fingerprint);
   });

@@ -93,7 +93,6 @@ import type {
 import {
   ScopedStorage,
   type AssembledModules,
-  type AssembledOnlySlot,
   type AssemblyReceipt,
   type RuntimeDefaults,
   type SlotDescriptor,
@@ -523,11 +522,6 @@ export interface Runtime {
   readonly runFunction: FunctionEngine["run"];
   readonly replayFunction: FunctionEngine["replay"];
   /**
-   * 这把幂等键走到哪一步了。**崩溃之后按它问**：准备没准备、派出
-   * 没派出。查不到就是没准备过。
-   */
-  readonly inspectFunction: FunctionEngine["inspect"];
-  /**
    * 开一批本机吸入。字节从 Host 磁盘直接进 Host 暂存，
    * **域代码一个字节都拿不到**。Host 没有这个能力时明确失败。
    */
@@ -852,7 +846,9 @@ export interface Runtime {
   findAgentStart(key: string): Promise<FrozenStart | undefined>;
   /**
    * 幂等地跑一次命令。先 CAS 占用再执行，同键同内容回放完成结果，同键不同内容冲突。
-   * 已占用而无完成结果时 STORAGE_RECONCILE_REQUIRED，不自动重执行可能已发生的动作。
+   * 回调抛错时键自动放开（抛的是 `*_RECONCILE_REQUIRED` 时不放，留 pending）；已占用而无完成结果时
+   * STORAGE_RECONCILE_REQUIRED，不自动重执行，由 `releaseIdempotent` 收口。`agent-start` 是 SDK 自己的命令账，
+   * App 不能经这里写（RUNTIME_OPTIONS_INVALID）。
    */
   idempotent<T>(
     input: {
@@ -864,6 +860,14 @@ export interface Runtime {
   ): Promise<IdempotentOutcome<T>>;
   /** Read the original command: pending is unknown, never permission to execute again. */
   inspectIdempotent<T>(input: { readonly command: string; readonly key: string }): Promise<IdempotentInspection<T>>;
+  /**
+   * 放开一把幂等键，之后同一键照常执行。回调抛错时键已自动放开；这一条是
+   * `pending`（进程崩在回调中途、结果没存上、回调报了需对账）和读不出的坏条目的出口。
+   * 本 Runtime 里这把键还在跑就拒绝（RUNTIME_IDEMPOTENCY_CONFLICT）；别的进程里还在不在跑由 App 判断。
+   * 键不在也算成功。`agent-start` 是 SDK 自己的命令账：卡在 pending 或读不出时可以放（唯一出口），
+   * 已完成的不能放（RUNTIME_OPTIONS_INVALID）。
+   */
+  releaseIdempotent(input: { readonly command: string; readonly key: string }): Promise<void>;
   /** 领域和 App 问「现在几点」的唯一入口，不直取系统时钟。 */
   readClock(): Promise<ClockReading>;
   readonly credentials: {
@@ -1134,12 +1138,10 @@ export interface SlotImplementations {
  * 已有窄口的槽可以带 `impl`；其余槽只能声明（名字、版本、开关、要
  * 的 Host 能力），带 `impl` 会被类型挡住。
  *
- * **装配根自己填的那几槽这里根本没有位子**（`ASSEMBLED_ONLY_SLOTS`）：
- * Host 是 `createRuntime({ host })` 传进来的，给它留一个位子就是给了
- * 一个「配了没反应」的开关。运行期那道门仍然在——JS 调用方绕得过类型。
+ * Host 不在这里：它是 `createRuntime({ host })` 传进来的，不是一个槽。
  */
 export type SlotInput = {
-  readonly [K in Exclude<SlotName, AssembledOnlySlot>]?: K extends keyof SlotImplementations
+  readonly [K in SlotName]?: K extends keyof SlotImplementations
     ? SlotDescriptor & { readonly impl?: SlotImplementations[K] }
     : SlotDescriptor & { readonly impl?: never };
 };
@@ -1309,11 +1311,6 @@ export interface CreateRuntimeInput {
    * Never bypasses Runtime closed state or Host storage guarantees.
    */
   readonly storageGuard?: StorageGuard;
-  /**
-   * 想关掉的可选件。**点到硬边界就创建失败**——副作用单链、等人、
-   * Host 强制、单一写主人、系统工具闭集不是槽。
-   */
-  readonly disable?: readonly string[];
 }
 
 /**

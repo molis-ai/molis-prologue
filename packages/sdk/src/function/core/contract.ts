@@ -38,10 +38,18 @@ export interface FunctionContractInput {
   readonly id: string;
   readonly version: number;
   readonly label: string;
+  /**
+   * 顺手挂上的校验器。给了就**一步登记加挂上**，拿回的引用直接能跑；
+   * 不给就等 `attach`。
+   */
+  readonly validators?: FunctionValidators;
 }
 
 export interface FunctionRegistry {
-  /** 登记一份约定。同一 `id` 的同一 `version` 只能登记一次。 */
+  /**
+   * 登记一份约定。同一 `id` 的同一 `version` 再登记一次就**覆盖**那一份
+   * （热重载）：引用不变，说明换成新的；带了校验器就换上新的，没带就留着原来的。
+   */
   register(input: FunctionContractInput): FunctionContract;
   /**
    * 把可执行校验挂上。**每次启动都要重挂**——
@@ -57,9 +65,18 @@ export interface FunctionRegistry {
 }
 
 interface Entry {
-  readonly contract: FunctionContractInput;
+  contract: { readonly id: string; readonly version: number; readonly label: string };
   readonly ref: ExactRef<"function-contract">;
   validators: FunctionValidators | undefined;
+}
+
+function assertValidators(validators: FunctionValidators): void {
+  if (typeof validators.validateInput !== "function" || typeof validators.validateOutput !== "function") {
+    throw createPrologueError(
+      "RUNTIME_OPTIONS_INVALID",
+      "A function contract needs both validateInput and validateOutput.",
+    );
+  }
 }
 
 /** `id@version` 就是约定的身份。同 id 不同版本是两份约定。 */
@@ -94,19 +111,20 @@ export function createFunctionRegistry(): FunctionRegistry {
           "A function contract version must be a positive integer.",
         );
       }
+      if (input.validators !== undefined) assertValidators(input.validators);
       const key = versionedKey(input.id, input.version);
-      if (entries.has(key)) {
-        // 同一版本登记两次，取到哪一份要看顺序——那是不确定的。
-        // 改形状请发新版本。
-        throw createPrologueError(
-          "FUNCTION_CONTRACT_CONFLICT",
-          `Contract "${input.id}" version ${input.version} is already registered; publish a new version instead.`,
-        );
+      const contract = { id: input.id, version: input.version, label: input.label };
+      const held = entries.get(key);
+      if (held !== undefined) {
+        // 同一版本再登记：就地覆盖，一张表里始终只有一份，取到哪一份不看顺序。
+        held.contract = contract;
+        if (input.validators !== undefined) held.validators = input.validators;
+        return shape(held);
       }
       const entry: Entry = {
-        contract: input,
+        contract,
         ref: mintRef("function-contract", key),
-        validators: undefined,
+        validators: input.validators,
       };
       entries.set(key, entry);
       byRefId.set(entry.ref.id, entry);
@@ -115,12 +133,7 @@ export function createFunctionRegistry(): FunctionRegistry {
 
     attach(ref, validators): void {
       const entry = entryOf(ref);
-      if (typeof validators.validateInput !== "function" || typeof validators.validateOutput !== "function") {
-        throw createPrologueError(
-          "RUNTIME_OPTIONS_INVALID",
-          "A function contract needs both validateInput and validateOutput.",
-        );
-      }
+      assertValidators(validators);
       entry.validators = validators;
     },
 

@@ -5,10 +5,15 @@ mod mutation;
 mod processes;
 mod sandbox;
 
-/// 只给同 crate 的集成测试用的窄入口。**不是公开 API**——
+#[cfg(feature = "testing")]
+#[doc(hidden)]
+/// 只给同 crate 的集成测试用的窄入口（`testing` 特性）。**不是公开 API**——
 /// JS 侧永远经 Tauri 命令，不碰这些类型。
 pub mod testing {
-    pub use crate::credential::{credential_delete, credential_replace, credential_write};
+    /// 凭据往返落在测试专用的钥匙串服务名下，不碰产品条目。
+    pub use crate::credential::test_keychain::{
+        credential_delete, credential_replace, credential_write,
+    };
     pub use crate::dispatch::{DispatchPermit, DispatchProof, close, inspect, open, settle};
     pub use crate::lease::{Lease, LeaseRecord, LeaseStore};
     pub use crate::mutation::{
@@ -18,11 +23,46 @@ pub mod testing {
     pub use crate::processes::{
         BackgroundOutput, CommandGrants, CommandReceipt, GrantAccess, PathGrant, Processes,
     };
-    pub use crate::storage::Storage;
+    /// 存储只能从这里建出测试服务名下的实例（`Storage::with_key_id`）。
+    pub use crate::storage::{Storage, TEST_SERVICE as STORAGE_TEST_SERVICE};
     /// 读取侧也要有行为证据：**摘要是这里算的**，命令层只是转发。
     pub use crate::workspace::{
         WorkspaceFile, WorkspaceGrant, authorize, list, read_bytes, read_text, read_text_up_to,
         search,
+    };
+
+    use tauri::Runtime;
+    use tauri::plugin::TauriPlugin;
+
+    /// 命令层测试用的插件：和 [`crate::init`] 同一套命令与装配，凭据和
+    /// 存储密钥只落在测试服务名下。没有别的服务名可选。
+    pub fn init<R: Runtime>() -> TauriPlugin<R> {
+        init_with_grants(crate::HostGrants::default_set())
+    }
+
+    /// 同 [`crate::init_with_grants`]，钥匙串只落在测试服务名下。
+    pub fn init_with_grants<R: Runtime>(grants: crate::HostGrants) -> TauriPlugin<R> {
+        crate::assemble(grants, crate::Keychain::TEST)
+    }
+}
+
+/// 这台 Host 的钥匙串服务名。只有这两组常量：产品装配用 `PRODUCT`，
+/// 只有 `testing::init` 用 `TEST`。**不是配置项**，App 改不了。
+#[derive(Clone, Copy)]
+struct Keychain {
+    credential: &'static str,
+    storage: &'static str,
+}
+
+impl Keychain {
+    const PRODUCT: Self = Self {
+        credential: credential::SERVICE,
+        storage: storage::SERVICE,
+    };
+    #[cfg(feature = "testing")]
+    const TEST: Self = Self {
+        credential: credential::TEST_SERVICE,
+        storage: storage::TEST_SERVICE,
     };
 }
 
@@ -67,8 +107,6 @@ use uuid::Uuid;
 pub use workspace::WorkspaceGrant;
 use zeroize::Zeroize;
 
-const KEYRING_SERVICE: &str = "prologue.credential";
-
 struct HostState {
     /// 这次构建真的授予了哪几档。**握手照它报。**
     grants: HostGrants,
@@ -86,6 +124,8 @@ struct HostState {
     /// 同一密钥的刷新必须串行。密钥写入是稀有的用户动作，
     /// 一把写锁就够，不为并发写造分片。
     credential_write: Mutex<()>,
+    /// 凭据所在的钥匙串服务名，装配时定（见 [`Keychain`]）。
+    credential_service: &'static str,
     /// 派出许可与回执的发号器。单调，不复用。
     next_dispatch: Mutex<u64>,
     /// 出网调用与一次性许可簿：到头立刻释放请求体与未用许可，只留有界终态元数据。
@@ -194,6 +234,10 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
 
 /// 按这次构建**真的授予**的那几档装。
 pub fn init_with_grants<R: Runtime>(grants: HostGrants) -> TauriPlugin<R> {
+    assemble(grants, Keychain::PRODUCT)
+}
+
+fn assemble<R: Runtime>(grants: HostGrants, keychain: Keychain) -> TauriPlugin<R> {
     Builder::new("prologue-host-tauri")
         .invoke_handler(tauri::generate_handler![
             handshake,
@@ -256,12 +300,13 @@ pub fn init_with_grants<R: Runtime>(grants: HostGrants) -> TauriPlugin<R> {
                 roots: Arc::clone(&roots),
                 started_at: Instant::now(),
                 network: Mutex::new(NetworkAllowance::default()),
-                store: Mutex::new(Storage::new(store_root(app))),
+                store: Mutex::new(Storage::new(store_root(app), keychain.storage)),
                 mutation: Mutation::with_checkpoint_dir(Some(checkpoint_root(app)?)),
                 processes: Arc::new(
                     Processes::with_roots(roots).with_sandbox(Arc::clone(&sandbox)),
                 ),
                 credential_write: Mutex::new(()),
+                credential_service: keychain.credential,
                 next_dispatch: Mutex::new(1),
                 sandbox,
                 leases: Arc::new(crate::lease::LeaseStore::open(lease_root(app)?)?),
@@ -910,7 +955,12 @@ fn credential_write(
     secret: Vec<u8>,
     state: State<'_, HostState>,
 ) -> Result<CredentialSnapshot, HostError> {
-    credential::credential_write(label, secret, &state.credential_write)
+    credential::credential_write(
+        state.credential_service,
+        label,
+        secret,
+        &state.credential_write,
+    )
 }
 
 #[tauri::command]
@@ -921,6 +971,7 @@ fn credential_replace(
     state: State<'_, HostState>,
 ) -> Result<CredentialSnapshot, HostError> {
     credential::credential_replace(
+        state.credential_service,
         credential_ref,
         secret,
         expected_version,
@@ -933,13 +984,18 @@ fn credential_delete(
     credential_ref: ExactRef,
     state: State<'_, HostState>,
 ) -> Result<CredentialDestruction, HostError> {
-    credential::credential_delete(credential_ref, &state.credential_write)
+    credential::credential_delete(
+        state.credential_service,
+        credential_ref,
+        &state.credential_write,
+    )
 }
 
 #[tauri::command]
 fn credential_inspect(
     credential_ref: ExactRef,
     label: String,
+    host: State<'_, HostState>,
 ) -> Result<CredentialSnapshot, HostError> {
     if credential_ref.kind != "credential" {
         return Err(HostError::new(
@@ -947,17 +1003,7 @@ fn credential_inspect(
             "credentialRef is invalid.",
         ));
     }
-    let state = match keyring::Entry::new(KEYRING_SERVICE, &credential_ref.id) {
-        // 钥匙串本身开不出来：是 unavailable，不是 missing。
-        // 两者对 App 的意思不同——一个该让用户重填，一个不该。
-        Err(_) => "unavailable",
-        Ok(entry) => match entry.get_password() {
-            Ok(_) => "ready",
-            Err(keyring::Error::NoEntry) => "missing",
-            Err(_) => "unavailable",
-        },
-    };
-    let version = credential::current_version(&credential_ref.id);
+    let (state, version) = credential::inspect(host.credential_service, &credential_ref.id);
     Ok(CredentialSnapshot {
         credential_ref,
         label,
@@ -1169,7 +1215,7 @@ async fn model_network_execute(
         if auth_scheme == "none" {
             apply_auth_header(&mut headers, &auth_scheme, "")?;
         } else {
-            let mut secret = credential::read_secret(&credential_id)?;
+            let mut secret = credential::read_secret(state.credential_service, &credential_id)?;
             apply_auth_header(&mut headers, &auth_scheme, &secret)?;
             secret.zeroize();
         }
@@ -1714,6 +1760,7 @@ mod credential_to_network {
         fn write(secret: &str) -> Self {
             let lock = Mutex::new(());
             let snapshot = credential::credential_write(
+                credential::TEST_SERVICE,
                 format!("prologue-test-{}", Uuid::new_v4()),
                 secret.as_bytes().to_vec(),
                 &lock,
@@ -1727,6 +1774,7 @@ mod credential_to_network {
 
         fn replace(&self, secret: &str, expected_version: u64) {
             credential::credential_replace(
+                credential::TEST_SERVICE,
                 self.credential_ref.clone(),
                 secret.as_bytes().to_vec(),
                 Some(expected_version),
@@ -1736,13 +1784,18 @@ mod credential_to_network {
         }
 
         fn delete(&self) {
-            credential::credential_delete(self.credential_ref.clone(), &self.lock)
-                .expect("synthetic credential_delete must succeed");
+            credential::credential_delete(
+                credential::TEST_SERVICE,
+                self.credential_ref.clone(),
+                &self.lock,
+            )
+            .expect("synthetic credential_delete must succeed");
         }
 
         fn network_headers(&self, scheme: &str) -> HeaderMap {
             let mut secret =
-                credential::read_secret(&self.credential_ref.id).expect("production read_secret");
+                credential::read_secret(credential::TEST_SERVICE, &self.credential_ref.id)
+                    .expect("production read_secret");
             let mut headers = HeaderMap::new();
             let applied = apply_auth_header(&mut headers, scheme, &secret);
             secret.zeroize();
@@ -1753,7 +1806,11 @@ mod credential_to_network {
 
     impl Drop for SyntheticCredential {
         fn drop(&mut self) {
-            let _ = credential::credential_delete(self.credential_ref.clone(), &self.lock);
+            let _ = credential::credential_delete(
+                credential::TEST_SERVICE,
+                self.credential_ref.clone(),
+                &self.lock,
+            );
         }
     }
 
@@ -1824,7 +1881,7 @@ mod credential_to_network {
         let mut secret = format!("sk-delete-{}", Uuid::new_v4());
         let held = SyntheticCredential::write(&secret);
         held.delete();
-        let after = credential::read_secret(&held.credential_ref.id);
+        let after = credential::read_secret(credential::TEST_SERVICE, &held.credential_ref.id);
         secret.zeroize();
         if let Ok(mut leaked) = after {
             leaked.zeroize();

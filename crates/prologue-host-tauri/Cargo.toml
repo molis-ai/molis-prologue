@@ -31,7 +31,14 @@ sha2 = "0.10"
 uuid = { version = "1.18.1", features = ["v4"] }
 zeroize = { workspace = true }
 
+[features]
+# 只给本 crate 的集成测试：`testing` 模块（测试钥匙串服务名下的装配与窄入口）。
+# 产品构建不带它，产物里没有 `testing::init` 也没有测试服务名。
+testing = []
+
 [dev-dependencies]
+# 集成测试经自身开 `testing`；dev 依赖的特性不进产品构建。
+prologue-host-tauri = { path = ".", features = ["testing"] }
 # `test` 特性给出无窗口的 mock app，用来在**真实命令层**上验
 # 握手和插件命令——不需要真的弹出一个桌面窗口。
 tauri = { workspace = true, features = ["test"] }

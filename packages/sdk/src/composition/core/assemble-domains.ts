@@ -39,18 +39,24 @@ import {
 import type { ModelEvent, ResourceBinding } from "../../model/core/index.js";
 import { createCollectionRegistry } from "../../app-data/core/index.js";
 import { createFunctionRegistry, createFunctionEngine, isFunctionAttempt, type FunctionAttempt } from "../../function/core/index.js";
-import { decodeMetadata, encodeMetadata } from "../../host/core/index.js";
+import { encodeMetadata } from "../../host/core/index.js";
 import { parkedRunCheck } from "../../orchestration/core/index.js";
 
-/** Paginate every non-tombstoned function attempt so recovery never drops records past page 1. */
-async function loadAllFunctionAttempts(store: RuntimeScope["store"]): Promise<readonly FunctionAttempt[]> {
+/**
+ * Paginate every non-tombstoned cached function result so recovery never drops records past page 1.
+ * A row that does not read as a cached result is skipped on its own: it is only a cache, so losing it
+ * means that key runs again, never that the Runtime fails to open.
+ */
+async function loadAllFunctionAttempts(store: RuntimeScope["store"], onSkipped: () => void): Promise<readonly FunctionAttempt[]> {
   const out: FunctionAttempt[] = [];
   const seenCursors = new Set<string>();
   let cursor: string | undefined;
   for (;;) {
     const page = await store.list(cursor === undefined ? { kind: "function-attempt" } : { kind: "function-attempt", cursor });
     for (const one of page.records) {
-      if (!one.tombstoned) out.push(decodeMetadata(one, isFunctionAttempt, "function attempt"));
+      if (one.tombstoned) continue;
+      if (isFunctionAttempt(one.metadata)) out.push(one.metadata);
+      else onSkipped();
     }
     if (page.cursor === undefined) break;
     if (seenCursors.has(page.cursor)) {
@@ -219,13 +225,22 @@ export function assembleDomains(
    */
   const functionEngine = createFunctionEngine({
     registry: functions,
-    /**
-     * 尝试账落盘。**崩溃之后要问得出「准备没准备、派出没派出」**——
-     * 只记「成功了没有」的话，崩在派出和回执之间的那一次看起来像
-     * 从没发生过，而它可能已经花了钱。
-     */
+    /** 带键成功的结果落盘，重启之后同键同内容照样回放、不再打模型。 */
     attempts: {
-      load: () => loadAllFunctionAttempts(store),
+      load: () => loadAllFunctionAttempts(store, () => {
+        // 跳过要看得见：记一笔诊断（不带键，键是 App 的数据）。
+        const entry: AuditEntry = {
+          kind: "stored-row-skipped",
+          seq: ledgerFailures.length + 1,
+          detail: "an unreadable function result cache row was skipped; that key runs again",
+        };
+        ledgerFailures.push(entry);
+        try {
+          recordAudit(entry);
+        } catch {
+          // 审计挂了不改变业务结果。
+        }
+      }),
       async save(attempt) {
         const held = await store.get({
           kind: "function-attempt",
@@ -239,7 +254,6 @@ export function assembleDomains(
         });
       },
     },
-    now: async () => (await scope.runtime.readClock()).wallTimeMs,
     call: async (call) => {
       const session = await createSession(sessionDeps(), { ephemeral: true });
       const run = await session.startRun({

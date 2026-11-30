@@ -55,7 +55,8 @@ fn app() -> tauri::App<tauri::test::MockRuntime> {
                 "lease_renew",
                 "lease_release",
                 "lease_list",
-            ]),
+            ])
+            .chain(["credential_delete"]),
     )
 }
 
@@ -89,10 +90,27 @@ fn app_allowing(
         },
     );
 
+    // 测试装配：同一套命令，凭据和存储密钥只落在测试服务名下。
     mock_builder()
-        .plugin(prologue_host_tauri::init())
+        .plugin(prologue_host_tauri::testing::init())
         .build(context)
         .expect("build mock app")
+}
+
+/// 经命令层写下的那一把：测试怎么结束（断言失败也算），都经命令层删掉。
+struct WrittenOverIpc<'a> {
+    window: &'a tauri::WebviewWindow<tauri::test::MockRuntime>,
+    credential_ref: serde_json::Value,
+}
+
+impl Drop for WrittenOverIpc<'_> {
+    fn drop(&mut self) {
+        let _ = invoke(
+            self.window,
+            "credential_delete",
+            json!({ "credentialRef": self.credential_ref }),
+        );
+    }
 }
 
 /// 经真实命令分发调一次插件命令。
@@ -222,16 +240,18 @@ fn egress_is_denied_until_it_is_allowed() {
     )
     .expect("handshake");
 
+    // 经命令层写一把真钥匙串（测试服务名）。钥匙串开不出来就失败，不跳过。
     let credential = invoke(
         &window,
         "credential_write",
         json!({ "label": "probe", "secret": b"sk-probe".to_vec() }),
-    );
-    // 钥匙串可能不可用；那种情况下这条不成立，跳过后半段。
-    let Ok(credential) = credential else {
-        return;
+    )
+    .expect("credential_write through the command layer");
+    let _written = WrittenOverIpc {
+        window: &window,
+        credential_ref: credential["ref"].clone(),
     };
-    // 回执里没有明文。
+    // C-02：过了 IPC 边界的回执里也没有明文。
     assert!(
         !serde_json::to_string(&credential)
             .unwrap()

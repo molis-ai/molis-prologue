@@ -21,28 +21,28 @@ const ANSWER = {
   ],
 };
 
-/** 一个进程内会挂掉的调用：用来造「派出了但没回执」。 */
-async function boot(script: unknown): Promise<{
+async function boot(script: unknown, attach = true, audit?: { record(entry: { kind: string }): void }): Promise<{
   runtime: Runtime;
   contractRef: Awaited<ReturnType<Runtime["functions"]["register"]>>["ref"];
   credentialRef: Awaited<ReturnType<Runtime["credentials"]["write"]>>["ref"];
 }> {
   const runtime = await createRuntime({
     app: APP,
-    // 落盘走真实 Host（尝试账要跨重启），模型走脚本。
+    // 落盘走真实 Host（结果缓存要跨重启），模型走脚本。
     host: {
       ...createMemoryHost({ script: script as never, files: {} }),
       storage: createNodeHost({ storageRoot: store }).storage,
     } as never,
     preset: "typed-function",
     network: { model: true },
+    ...(audit === undefined ? {} : { audit }),
   });
   const contract = runtime.functions.register({
     id: "titler",
     version: 1,
     label: "Title a line of text",
   });
-  runtime.functions.attach(contract.ref, {
+  if (attach) runtime.functions.attach(contract.ref, {
     validateInput: (value) =>
       typeof (value as { text?: unknown }).text === "string"
         ? { ok: true }
@@ -67,30 +67,14 @@ const failure = (run: () => Promise<unknown>): Promise<PrologueError> =>
     (error: unknown) => error as PrologueError,
   );
 
-describe("准备与崩溃恢复", () => {
-  it("跑完之后**问得出走到哪一步了**", async () => {
-    const { runtime, contractRef, credentialRef } = await boot(ANSWER);
-    await runtime.runFunction({
-      contractRef,
-      idempotencyKey: "done-1",
-      input: { text: "hello" },
-      protocol: "openai-compatible",
-      endpoint: "https://api.example.com/v1/chat/completions",
-      model: "m",
-      credentialRef,
-    });
-    const attempt = await runtime.inspectFunction("done-1");
-    expect(attempt?.phase).toBe("settled");
-    expect(attempt?.receipt?.output).toEqual({ title: "ok" });
-  });
+const wire = {
+  protocol: "openai-compatible" as const,
+  endpoint: "https://api.example.com/v1/chat/completions",
+  model: "m",
+};
 
-  it("没跑过的**查不到就是没准备过**", async () => {
-    const { runtime } = await boot(ANSWER);
-    expect(await runtime.inspectFunction("never")).toBeUndefined();
-  });
-
-  it("**派出了但没回执的，重启之后仍然是 `dispatched`**，不当成功", async () => {
-    // 它可能已经花了钱、已经在对方那边留下了记录。
+describe("结果缓存与重试", () => {
+  it("模型失败不占键：重启之后同一个键直接重跑就能成功", async () => {
     const failing = { frames: [], fail: { code: "MODEL_HTTP_ERROR", message: "boom" } };
     const first = await boot(failing);
     await failure(() =>
@@ -98,33 +82,78 @@ describe("准备与崩溃恢复", () => {
         contractRef: first.contractRef,
         idempotencyKey: "half-1",
         input: { text: "hello" },
-        protocol: "openai-compatible",
-        endpoint: "https://api.example.com/v1/chat/completions",
-        model: "m",
         credentialRef: first.credentialRef,
+        ...wire,
       }),
     );
-    expect((await first.runtime.inspectFunction("half-1"))?.phase).toBe("dispatched");
+    // 没有成功结果可回放。
+    expect((await failure(() => first.runtime.replayFunction("half-1"))).code).toBe("FUNCTION_RUN_NOT_REPLAYABLE");
 
-    // 换一个 Runtime，同一个落盘位置——重启。
+    // 换一个 Runtime，同一个落盘位置——重启。没有需要对账的半截记录。
     const second = await boot(ANSWER);
-    const after = await second.runtime.inspectFunction("half-1");
-    expect(after?.phase).toBe("dispatched");
-    // **不当成功**：回放拿不到结果。
-    await failure(() => second.runtime.replayFunction("half-1"));
-    // 也不许直接再发一次——那是把同一件事做两遍。
-    const again = await failure(() =>
-      second.runtime.runFunction({
-        contractRef: second.contractRef,
-        idempotencyKey: "half-1",
-        input: { text: "hello" },
-        protocol: "openai-compatible",
-        endpoint: "https://api.example.com/v1/chat/completions",
-        model: "m",
-        credentialRef: second.credentialRef,
-      }),
-    );
-    expect(again.message).toContain("outcome is unknown");
+    const receipt = await second.runtime.runFunction({
+      contractRef: second.contractRef,
+      idempotencyKey: "half-1",
+      input: { text: "hello" },
+      credentialRef: second.credentialRef,
+      ...wire,
+    });
+    expect(receipt.replayed).toBe(false);
+    expect(receipt.output).toEqual({ title: "ok" });
+  });
+
+  it("同一进程里失败之后同一个键也能直接重试", async () => {
+    const failing = { frames: [], fail: { code: "MODEL_HTTP_ERROR", message: "boom" } };
+    const { runtime, contractRef, credentialRef } = await boot(failing);
+    const run = () => runtime.runFunction({ contractRef, idempotencyKey: "retry-1", input: { text: "hello" }, credentialRef, ...wire });
+    const once = await failure(run);
+    const twice = await failure(run);
+    // 第二次是真的又试了一次，不是被一把锁住的键拒掉。
+    expect(twice.code).toBe(once.code);
+    expect(twice.message).not.toContain("Reconcile");
+  });
+
+  it("读不出的一条缓存单独跳过，不拖垮重启；别的键照样回放", async () => {
+    const first = await boot(ANSWER);
+    await first.runtime.runFunction({
+      contractRef: first.contractRef,
+      idempotencyKey: "good-1",
+      input: { text: "hello" },
+      credentialRef: first.credentialRef,
+      ...wire,
+    });
+    await first.runtime.store.commit({ kind: "function-attempt", id: "junk-1", expectedVersion: 0, metadata: { junk: true } });
+    // 形状像、但回放要用的字段坏了：回执没有约定引用、指纹不是 JSON。
+    const good = await first.runtime.store.get({ kind: "function-attempt", id: "good-1" });
+    const metadata = good!.metadata as Record<string, unknown>;
+    await first.runtime.store.commit({ kind: "function-attempt", id: "bad-ref", expectedVersion: 0,
+      metadata: { ...metadata, idempotencyKey: "bad-ref", receipt: { ...(metadata.receipt as object), contractRef: "nope" } } });
+    await first.runtime.store.commit({ kind: "function-attempt", id: "bad-print", expectedVersion: 0,
+      metadata: { ...metadata, idempotencyKey: "bad-print", inputFingerprint: "{not json" } });
+
+    const recorded: { kind: string }[] = [];
+    const second = await boot(ANSWER, true, { record: (entry) => { recorded.push(entry); } });
+    expect((await second.runtime.replayFunction("good-1")).output).toEqual({ title: "ok" });
+    for (const key of ["junk-1", "bad-ref", "bad-print"]) {
+      expect((await failure(() => second.runtime.replayFunction(key))).code).toBe("FUNCTION_RUN_NOT_REPLAYABLE");
+    }
+    // 跳过看得见：每条一笔诊断。
+    expect(recorded.filter((one) => one.kind === "stored-row-skipped")).toHaveLength(3);
+  });
+
+  it("重启后还没挂校验器时，回放把产出时验过的结果原样交回", async () => {
+    const first = await boot(ANSWER);
+    await first.runtime.runFunction({
+      contractRef: first.contractRef,
+      idempotencyKey: "bare-1",
+      input: { text: "hello" },
+      credentialRef: first.credentialRef,
+      ...wire,
+    });
+    const second = await boot({ frames: [], fail: { code: "MODEL_HTTP_ERROR", message: "never" } }, false);
+    const replayed = await second.runtime.replayFunction("bare-1");
+    expect(replayed.replayed).toBe(true);
+    expect(replayed.output).toEqual({ title: "ok" });
   });
 
   it("成功那次**重启之后回放得到，且出网为零**", async () => {
@@ -133,31 +162,22 @@ describe("准备与崩溃恢复", () => {
       contractRef: first.contractRef,
       idempotencyKey: "kept-1",
       input: { text: "hello" },
-      protocol: "openai-compatible",
-      endpoint: "https://api.example.com/v1/chat/completions",
-      model: "m",
       credentialRef: first.credentialRef,
+      ...wire,
     });
 
     const second = await boot({ frames: [], fail: { code: "MODEL_HTTP_ERROR", message: "never" } });
     const replayed = await second.runtime.replayFunction("kept-1");
     expect(replayed.replayed).toBe(true);
     expect(replayed.output).toEqual({ title: "ok" });
-  });
-
-  it("设了超时的，**截止在派出之前就定下来**", async () => {
-    const { runtime, contractRef, credentialRef } = await boot(ANSWER);
-    await runtime.runFunction({
-      contractRef,
-      idempotencyKey: "deadline-1",
+    // 同键同内容再跑也是回放，不打那个会失败的模型。
+    const again = await second.runtime.runFunction({
+      contractRef: second.contractRef,
+      idempotencyKey: "kept-1",
       input: { text: "hello" },
-      protocol: "openai-compatible",
-      endpoint: "https://api.example.com/v1/chat/completions",
-      model: "m",
-      credentialRef,
-      timeoutMs: 5_000,
+      credentialRef: second.credentialRef,
+      ...wire,
     });
-    const attempt = await runtime.inspectFunction("deadline-1");
-    expect(attempt?.deadlineAtMs).toBeGreaterThan(0);
+    expect(again.replayed).toBe(true);
   });
 });
