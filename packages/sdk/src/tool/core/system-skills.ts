@@ -51,5 +51,5 @@ export const SKILL_TOOL_BLUEPRINTS: readonly SkillBlueprint[] = [
   },
 ];
 
-/** App 模式与一般轮次都能点名的两件 Skill 入口，顺序与蓝图一致。 */
+/** 有根没根的轮次都能点名的两件 Skill 入口，顺序与蓝图一致。 */
 export const SKILL_TOOL_NAMES = ["find-skills", "read-skill"] as const;

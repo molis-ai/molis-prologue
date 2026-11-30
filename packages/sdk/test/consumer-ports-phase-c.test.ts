@@ -708,7 +708,6 @@ describe("Port 2: Session/Run-scoped DynamicTool set", () => {
 
     const runA = await runtime.startAgentRun({
       session: sessionA,
-      workspace: "app",
       start: startBase,
       agent: { idempotencyKey: "dyn-a", mode: "build", toolNames: ["biz-action"] },
     });
@@ -719,7 +718,6 @@ describe("Port 2: Session/Run-scoped DynamicTool set", () => {
     // Run-level dynamic tool overrides Session B's same-named tool cleanly.
     const runB = await runtime.startAgentRun({
       session: sessionB,
-      workspace: "app",
       tools: [makeTool("biz-action", "run-B-override", calls)],
       start: startBase,
       agent: { idempotencyKey: "dyn-b", mode: "build", toolNames: ["biz-action"] },
@@ -730,7 +728,7 @@ describe("Port 2: Session/Run-scoped DynamicTool set", () => {
     expect(hookSaw).toEqual(["biz-action", "biz-action"]);
   });
 
-  it("rejects system tool shadowing, global catalog collisions, and workspace: none dynamic tools", async () => {
+  it("rejects system tool shadowing and global catalog collisions", async () => {
     const runtime = await createRuntime({
       app: APP,
       host: createMemoryHost({ network: { model: true } }),
@@ -761,7 +759,6 @@ describe("Port 2: Session/Run-scoped DynamicTool set", () => {
     await expect(
       runtime.startAgentRun({
         session,
-        workspace: "app",
         tools: [dupTool],
         start: {
           protocol: "anthropic-compatible",
@@ -773,22 +770,6 @@ describe("Port 2: Session/Run-scoped DynamicTool set", () => {
         agent: { idempotencyKey: "dyn-dup", mode: "build", toolNames: ["global-tool"] },
       }),
     ).rejects.toMatchObject({ code: "TOOL_REGISTRATION_INVALID" });
-
-    const dynSession = await runtime.sessions.create({ tools: [makeTool("app-only", "x", [])] });
-    await expect(
-      runtime.startAgentRun({
-        session: dynSession,
-        workspace: "none",
-        start: {
-          protocol: "anthropic-compatible",
-          endpoint: "https://api.example.test/v1/messages",
-          model: "claude-test",
-          credentialRef: cred.ref,
-          messages: [{ role: "user", text: "hi" }],
-        },
-        agent: { idempotencyKey: "dyn-none", mode: "plan", toolNames: [] },
-      }),
-    ).rejects.toMatchObject({ code: "AGENT_START_INVALID" });
   });
 });
 
@@ -838,7 +819,6 @@ describe("Port 3: runtime.subagents.subscribe() & protocol capability query", ()
     };
     const { run } = await runtime.startAgentRun({
       session,
-      workspace: "app",
       collaboration,
       start,
       agent: { idempotencyKey: "sub-sub-1", mode: "build", toolNames: ["dispatch-subagent"] },

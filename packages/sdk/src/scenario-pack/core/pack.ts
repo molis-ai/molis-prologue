@@ -63,7 +63,7 @@ export interface PackNeeds {
 export interface PackTool extends ContributedTool {
   /**
    * **这一样是这个包的写后检查**（`composition/core/after-write-check.ts`）。会话装了这个包、也有人答它（这条会话给了
-   * 它的执行器，或这一次 / Runtime 给了整份执行器；App 模式下只认这条会话自己给的执行器），每次 `write` / `edit`
+   * 它的执行器，或这一次 / Runtime 给了整份执行器），每次 `write` / `edit`
    * 落盘后，SDK 就直接调它的执行器，问这一次该跑哪条检查命令。给执行器的合同：
    *
    * - 参数总是 `{ path }`：刚写的那个文件，相对授权根。

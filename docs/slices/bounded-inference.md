@@ -1,5 +1,7 @@
 # Bounded inference on the owning Runtime
 
+> Superseded in part (2026-11-29, 113-7 `PS-08` / `OM-C01`): there is no `workspace: "none"` mode any more. A run started without `rootRef` and with `agent.toolNames: []` is this pure-inference run; without a root only the workspace file and command tools are unavailable, and the old refusals (pack tools, dynamic tools, runners, skills, MCP, subagents, workspace context) are gone. See the Agent module README, "Runs with or without a root".
+
 ## Review fixes (2026-09-27)
 
 Persist and restore the safe HTTP error status (integer 400–599) in Session event ledgers, retaining compatibility with older errors without status. Do not serialize arbitrary error properties or raw responses. Runtime configuration owns the default tool timeout; ToolCatalog uses that same value without a reverse Runtime-to-Tool dependency. Keep the 60-second default, App overrides and each tool's own deadline unchanged. Validate real Node restart, legacy/error projection, module boundaries and tool limits, then distribute a reproducible SDK package. Local inference and external CLI migration remain deferred by the consumer.

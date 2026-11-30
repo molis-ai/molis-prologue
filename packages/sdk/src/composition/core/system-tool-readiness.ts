@@ -1,4 +1,5 @@
-import type { SystemToolAvailability } from "../../tool/core/index.js";
+import { WORKSPACE_TOOL_NAMES, type SystemToolAvailability } from "../../tool/core/index.js";
+import type { ExactRef } from "../../kernel/core/index.js";
 import type { ImageSurface } from "../../model/core/index.js";
 import type { WebSearchSurface } from "../../source/core/index.js";
 import type { SpeechSurface } from "../../model/core/index.js";
@@ -68,4 +69,19 @@ export function applyToolReadiness(
       ? tool
       : { ...tool, available: false, unavailableBecause: readiness.why };
   });
+}
+
+/**
+ * 这一跑有没有根。**没有根时只有工作区文件 / 命令那几样（`WORKSPACE_TOOL_NAMES`）不可用**：闭集照样全员在场，
+ * 不进模型名单，直调在调用器门口报 `TOOL_UNAVAILABLE`——走不到任何执行器，也就一次 Host 调用都没有。
+ * 别的系统工具和有根时完全一样。有根时原样返回。
+ */
+export function applyRootReadiness(
+  tools: readonly SystemToolAvailability[],
+  rootRef: ExactRef<"authorized-root"> | undefined,
+): readonly SystemToolAvailability[] {
+  if (rootRef !== undefined) return tools;
+  return tools.map((tool) => !tool.available || !WORKSPACE_TOOL_NAMES.has(tool.name)
+    ? tool
+    : { ...tool, available: false, unavailableBecause: "this run has no authorized workspace root" });
 }

@@ -24,7 +24,7 @@
 - **等待与图分开写，且不保证落盘。** 等待的持久化是「发出去不等」，错误只在 `flush` 里冒出来（`waits.ts:171-180`）；板的改动先改内存、后 `await save`（`taskboard.ts` 交接约 L973、转换约 L1117），保存失败时内存里已经变了。
 - **没有外部条件；队列不退避、不分道。** 条件闭集只有 `command`、`envelope`、`board-node`（L14）；`orchestration/core/queue.ts:347-352` 失败后立即重排；`tick` 一次只跑一条（L326-336），慢的检查会挡住 App 自己的排队工作；重开时把 running 改成 `reconcile-required` 且不再派（L408-416）。
 - **接续分三处。** `ParkedWait` 由 App 自己听 `fired` 再起跑（`runtime.ts:321-325`）；子任务让出后的叫醒在内存里的 `SubagentWake`（`subagent.ts:70`，不落盘），默认 `wakeRun` 用父 Run 内存里的开跑参数（`agent-run-collaborators.ts:255-277`，重开后就没了），或交给 App 的 `onYieldSettled`（`subagent-writeback.ts:93-102`）；再加上回灌信封。三处各有各的「要不要起跑」判据。
-- **App-tools 模式协作（本刀已实现）。** 带 `collaboration` 的 App-tools 跑可以派有界子任务：子会话用自己的 Session、受信 actor / 项目 / 安装绑定，工具仍是这一条会话的包工具与 `APP_MODE_SYSTEM_TOOLS`；子任务拿到自己那一步的 `board-read` / `board-report`，并受 `dispatch` 的四步意图（板上尝试 → Host 准入 → 子 Run → 绑定）约束。**不放宽的仍是：目录、命令、工作区、记忆写。**
+- **没有根的跑里的协作（本刀已实现；2026-11-29 113-7 `PS-08` 起不再叫 App-tools 模式）。** 带 `collaboration`、不带 `rootRef` 的跑可以派有界子任务：子会话用自己的 Session、受信 actor / 项目 / 安装绑定，工具仍是这一条会话的包工具与父亲开着的系统工具（工作区文件 / 命令那几样没有根就不可用）；子任务拿到自己那一步的 `board-read` / `board-report`，并受 `dispatch` 的四步意图（板上尝试 → Host 准入 → 子 Run → 绑定）约束。**不放宽的仍是：目录、命令、工作区、记忆写。**
 - **输入、问题没有挂图的位置。** `agent/core/input-handling.ts:52` 把 `board-node` / `todo` / `pending` 目标明确拒掉，留给输入回执第四刀（本刀不改它）；`TaskNode` 没有输入引用字段。
 
 ## 调用链与写主人
@@ -317,9 +317,9 @@ interface CollaborationHost {
 - 操作卡不是等待条件：一个节点需要人做决定，用 `ask-user`（待答问题），不用卡来阻塞；卡执行不给任何节点或 Run 加权限。
 - 本刀冻结 `InputRef` 的形状和 `origins` / `report.inputs` 两个字段；谁把它们写进去（`board-plan` / `board-revise` / `addNode` 的 `forInputs`、`board-report` 的 `inputs`、`acknowledge-inputs` 的 `board-node` / `todo` / `pending` 目标、`pending.about`）是 [输入回执](input-handling.md) 第四刀，沿这里的形状实现。
 
-### App-tools 模式里的协作（本刀已实现）
+### 没有根的跑里的协作（本刀已实现）
 
-- 带 `collaboration` 的 App-tools 跑可以派子任务（`agent-run-admission.ts` 现在只拒需要根的那几项：子目录授权、必需子工作区、父读取子）。子会话用自己的 Session、受信 actor / 项目 / 安装绑定、经收窄的业务工具目录；不继承父聊天全文、密钥、工作区、命令权。
+- 带 `collaboration`、不带 `rootRef` 的跑可以派子任务（`agent-run-admission.ts` 只拒需要根的那几项：路径授权、子目录授权、必需子工作区、父读取子）。子会话用自己的 Session、受信 actor / 项目 / 安装绑定、经收窄的业务工具目录；不继承父聊天全文、密钥、工作区、命令权。
 - 需要文件执行权的子任务（例如全局助理把一项工作交给编码角色）**不走** `dispatch-subagent`：无根的父与任何子求交还是无根，不能放宽。它由 App 自己做：`addNode`（或复用节点）→ `handOver` 给编码会话 → `startAgentRun({ collaboration })` 用 App 已获准的那份目标角色 / 工作区授权开跑。父节点照样用 `node` 条件等它。
 
 ## 对所有消费方的公共行为变化

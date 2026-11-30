@@ -99,7 +99,7 @@ async function fixture(options: { budget?: number; maxItems?: number; maxChars?:
   const reader = runtime.characters.create({ id: "reader", name: "Reader", role: "Use approved context", tools: ["recall-approved"], memoryPolicy: { recall: options.recall ?? true, write: false } });
   const credentialRef = (await runtime.credentials.write({ label: "local", secret: { plaintext: new TextEncoder().encode("synthetic") } })).ref;
   const start = async (memoryOptions: AgentStartInput["memory"] = { skip: true }) => {
-    const started = await runtime.startAgentRun({ session, workspace: "app",
+    const started = await runtime.startAgentRun({ session,
       start: { protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/chat`, credentialRef, model: "local", messages: [{ role: "user", text: "Use the App action, then respond." }] },
       agent: { idempotencyKey: "expand-run", mode: "build", characterRef: reader.ref, toolNames: ["recall-approved"], budget: { maxTurns: 10 },
         memory: options.recall === false ? { recall: false } : { recall: true, consumer: "test-agent", currentScene: "coding", scopes: [OWNER], budgetChars: 2000, budgetTokens: options.budget ?? 4096, ...memoryOptions } },

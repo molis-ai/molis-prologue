@@ -811,7 +811,6 @@ describe("单次 startRun Two-Zone 缓存指纹与 Agent 循环一致", () => {
         const session = await runtime.sessions.create();
         const { run } = await runtime.startAgentRun({
           session,
-          workspace: "app",
           start: {
             protocol: "anthropic-compatible",
             endpoint: "https://api.anthropic.com/v1/messages",

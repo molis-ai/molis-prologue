@@ -58,7 +58,6 @@ async function runBound(runtime: Runtime, endpoint: string, session: Awaited<Ret
   const cred = await runtime.credentials.write({ label: `k-${key}`, secret: { plaintext: new TextEncoder().encode("synthetic") } });
   const { run } = await runtime.startAgentRun({
     session,
-    workspace: "none",
     collaboration,
     start: { protocol: "openai-compatible", endpoint, credentialRef: cred.ref, model: "m", messages: [{ role: "user", text: "do the step" }] },
     agent: { idempotencyKey: key, mode: "build", toolNames: [] },

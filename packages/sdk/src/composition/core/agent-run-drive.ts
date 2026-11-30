@@ -50,7 +50,6 @@ export async function driveAgentRun(
   launch: Pick<
     AgentLaunch,
     | "session"
-    | "rootless"
     | "config"
     | "heldCompactor"
     | "compactAboveTokens"
@@ -86,7 +85,7 @@ export async function driveAgentRun(
     background, toldTasks, boards,
   } = scope;
   const {
-    session, rootless, config, heldCompactor, compactAboveTokens, windowTokens,
+    session, config, heldCompactor, compactAboveTokens, windowTokens,
     continueWhenCompactionFails, skillSnapshot, frozen, lineageDepth, mutator, toolSpecs, listedToolNames,
     memoryContext, tokenCounter, opening, control, evidence, judgeAgainstObjective, invoker, remindedSkills,
     parentIntent, runSignal, executor, packed,
@@ -264,7 +263,6 @@ export async function driveAgentRun(
               });
             },
             skills: () => {
-              if (rootless) return [];
               const seen = new Set(remindedSkills);
               const fresh = skillSnapshot
                 .catalog({ capabilities: [...toolSpecs().map((one) => one.name), ...listedToolNames()] })
@@ -385,7 +383,6 @@ export function watchAgentRun(
   scope: Pick<RuntimeScope, "exporter" | "exportAudit" | "subagentRegistry" | "liveRuns" | "boards" | "ledgerFailures" | "runtime" | "continuations" | "waits" | "runtimeConfig">,
   launch: Pick<
     AgentLaunch,
-    | "appMode"
     | "lineageDepth"
     | "session"
     | "scoped"
@@ -461,7 +458,7 @@ export function watchAgentRun(
       if (cell !== undefined) {
         void (async () => {
           // Background subagents still running when the step's run completes wake the step when one ends or asks.
-          if (event.type === "completed" && launch.lineageDepth < 1 && !launch.appMode) {
+          if (event.type === "completed" && launch.lineageDepth < 1) {
             try {
               const { maxDeadlineMs, maxConditions, maxReasonChars, autoContinue } = scope.runtimeConfig.waits;
               await armBackgroundWake({ boards, waits: scope.waits, subagents: subagentRegistry, session: session.ref, run: run.ref, binding: cell.binding,

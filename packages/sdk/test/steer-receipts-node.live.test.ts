@@ -102,7 +102,6 @@ describe("✅ 输入回执：真实 HTTP 流", () => {
     const session = await f.runtime.sessions.create();
     const { run, control } = await f.runtime.startAgentRun({
       session,
-      workspace: "none",
       start: f.start,
       agent: { idempotencyKey: "steer-receipts-live", toolNames: [] },
     });

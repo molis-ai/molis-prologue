@@ -124,7 +124,7 @@ it("AWE-04: only the App ends a step with a wait, only on a step nobody runs, an
     await f.runtime.boards.handOver({ ref: board, nodeId: "job-3", from: undefined, to: f.session.ref, note: "交给这项工作", atMs: Date.now() });
     await f.arm("job-3");
     const credentialRef = (await f.runtime.credentials.write({ label: "unused", secret: { plaintext: new TextEncoder().encode("x") } })).ref;
-    await expect(f.runtime.startAgentRun({ session: f.session, workspace: "app", collaboration: { board: board.id, node: "job-3" },
+    await expect(f.runtime.startAgentRun({ session: f.session, collaboration: { board: board.id, node: "job-3" },
       start: { protocol: "openai-compatible", endpoint: "http://127.0.0.1:1/chat", credentialRef, model: "m", messages: [{ role: "user", text: "做这一步" }] },
       agent: { idempotencyKey: "job-3-run", toolNames: [] } })).rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });
     expect([f.step("job-1").attempts, f.step("job-3").attempts, f.runtime.waits.get(wait.ref.id)?.state]).toEqual([[], [], "waiting"]);

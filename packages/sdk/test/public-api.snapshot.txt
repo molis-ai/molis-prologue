@@ -15,8 +15,6 @@ AgentModelNetworkPort
 AgentRunGrants
 AgentStartInput
 ALL_KNOBS
-APP_MODE_SURFACE_TOOLS
-APP_MODE_SYSTEM_TOOLS
 AppDataCollection
 AppIdentity
 applyRewind
@@ -1325,13 +1323,11 @@ export interface AgentContextOptions {
 
 agent/core/agent-context.d.ts :: assembleAgentContext
 export declare function assembleAgentContext(input: ({
-    readonly workspace?: "required";
     readonly reader: WorkspaceReader;
     readonly workingDirectory: string;
 } | {
-    readonly workspace: "none";
-    readonly reader?: never;
-    readonly workingDirectory?: never;
+    readonly reader?: undefined;
+    readonly workingDirectory?: undefined;
 }) & {
     readonly messages: readonly ModelMessage[];
     readonly options: AgentContextOptions;
@@ -1887,7 +1883,6 @@ export interface AgentStartInput {
 agent/core/start-input.d.ts :: freezeStart
 export declare function freezeStart(input: {
     readonly start: AgentStartInput;
-    readonly workspace?: "none" | "app";
     readonly posture: Posture;
     readonly assembled: ModeCapabilities;
     readonly networkCeiling: NetworkAllowance;
@@ -1929,7 +1924,6 @@ export declare function freezeStart(input: {
 
 agent/core/start-input.d.ts :: FrozenStart
 export interface FrozenStart {
-    readonly workspace?: "none" | "app";
     readonly idempotencyKey: string;
     readonly limits: ModeLimits;
     readonly toolNames: readonly string[] | undefined;
@@ -2953,27 +2947,6 @@ export interface RuntimePermissions {
     }) => PermissionIdentity;
 }
 
-composition/core/runtime-support.d.ts :: APP_MODE_SURFACE_TOOLS
-APP_MODE_SURFACE_TOOLS: readonly [
-    "surface-list",
-    "surface-observe",
-    "surface-act"
-]
-
-composition/core/runtime-support.d.ts :: APP_MODE_SYSTEM_TOOLS
-APP_MODE_SYSTEM_TOOLS: readonly [
-    "ask-user",
-    "update-todo",
-    "find-tools",
-    "context-remaining",
-    "board-wait",
-    "dispatch-subagent",
-    "await-subagents",
-    "steer-subagent",
-    "board-read",
-    "board-report"
-]
-
 composition/core/runtime.d.ts :: CreateRuntimeInput
 export interface CreateRuntimeInput {
     readonly app: AppIdentity;
@@ -3198,16 +3171,8 @@ export interface Runtime {
         readonly sessionId?: string;
         readonly sandbox?: SandboxPosture;
     }): WorkspaceMutator;
-    startAgentRun(input: ({
-        readonly workspace?: "required";
-        readonly rootRef: ExactRef<"authorized-root">;
-    } | {
-        readonly workspace: "none";
-        readonly rootRef?: never;
-    } | {
-        readonly workspace: "app";
-        readonly rootRef?: never;
-    }) & {
+    startAgentRun(input: {
+        readonly rootRef?: ExactRef<"authorized-root">;
         readonly session: Session;
         readonly grants?: AgentRunGrants;
         readonly identity?: PermissionIdentity;

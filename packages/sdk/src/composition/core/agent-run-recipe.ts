@@ -38,16 +38,15 @@ export function admitGrantTools(grants: AgentRunGrants | undefined, tools: Pick<
 
 /**
  * 开始输入点了这一跑没有的工具名、档案或运行授权点了这台 Runtime 上根本不存在的（授权名单在准入时已滤掉）：都滤掉照常开跑（换包前存下的名单、已退役的工具），
- * 记一条开发期诊断（`tool-names-ignored`）让 App 知道该清名单了，不改业务结果。回档案里存在的那几个：后面的核对只看它们。
+ * 记一条开发期诊断（`tool-names-ignored`）让 App 知道该清名单了，不改业务结果。
  */
 function screenToolNames(ledger: AuditEntry[], available: readonly string[], known: readonly string[],
-  startNames: readonly string[] | undefined, profileNames: readonly string[] | undefined, grantNames: readonly string[] | undefined): readonly string[] {
+  startNames: readonly string[] | undefined, profileNames: readonly string[] | undefined, grantNames: readonly string[] | undefined): void {
   const ignored = [...new Set([...(startNames ?? []).filter((name) => !available.includes(name)),
     ...[...(profileNames ?? []), ...(grantNames ?? [])].filter((name) => !known.includes(name))])].sort();
   if (ignored.length > 0) {
-    ledger.push({ seq: ledger.length + 1, kind: "tool-names-ignored", detail: `Tools this Runtime does not have were left out: ${ignored.join(", ")}.` });
+    ledger.push({ seq: ledger.length + 1, kind: "tool-names-ignored", detail: `Tools this run cannot use were left out: ${ignored.join(", ")}.` });
   }
-  return (profileNames ?? []).filter((name) => known.includes(name));
 }
 
 /** 这台 Runtime 上存在的工具名：系统闭集、目录里的登记、这一跑的动态工具。不在这里的名字是「根本没有」，不是「没给」。 */
@@ -239,24 +238,24 @@ export function freezeAgentRecipe(
   scope: Pick<
     RuntimeScope,
     | "input" | "assembled" | "posture" | "guardrails" | "compactorImpl" | "workspace" | "tools"
-    | "systemTools" | "images" | "webSearch" | "speech" | "packs" | "skills" | "mcp" | "characters"
+    | "images" | "webSearch" | "speech" | "packs" | "skills" | "mcp" | "characters"
     | "artifacts" | "sources" | "configWith" | "bindRunMemory" | "lineageOf" | "ledgerFailures"
   >,
   launch: Pick<
     AgentLaunch,
     | "rootRef" | "session" | "agent" | "runCompactor" | "input_context" | "subagentOptions" | "collaboration"
-    | "noWorkspace" | "appMode" | "rootless" | "grants" | "installed" | "dynamicTools" | "appModeAllowed" | "startInput"
+    | "grants" | "installed" | "dynamicTools" | "runSystemTools" | "startInput"
   >,
 ): Pick<
   AgentLaunch,
   | "config" | "heldCompactor" | "compactAboveTokens" | "windowTokens" | "continueWhenCompactionFails"
   | "visibleHere" | "available" | "skillSnapshot" | "frozenWorkspaces" | "resolved" | "runMemory"
 > {
-  const { input, assembled, posture, guardrails, compactorImpl, workspace, tools, systemTools: declaredSystemTools,
+  const { input, assembled, posture, guardrails, compactorImpl, workspace, tools,
     images, webSearch, speech, packs, skills, mcp, characters, artifacts, sources, configWith } = scope;
-  const systemTools = applyToolReadiness(declaredSystemTools, { images, webSearch, speech });
-  const { rootRef, agent, runCompactor, input_context, subagentOptions, collaboration, noWorkspace, appMode,
-    rootless, grants, installed, dynamicTools, appModeAllowed } = launch;
+  const { rootRef, agent, runCompactor, input_context, subagentOptions, collaboration,
+    grants, installed, dynamicTools, runSystemTools } = launch;
+  const systemTools = applyToolReadiness(runSystemTools, { images, webSearch, speech });
 
   // 包的配置作为一层进来，判据在 `configWith` 上——纯模型调用那条路也用它。
   const config = configWith(installed);
@@ -305,7 +304,7 @@ export function freezeAgentRecipe(
     agent.characterRef === undefined
       ? undefined
       : characters.resolve(agent.characterRef);
-  const profileTools = screenToolNames(scope.ledgerFailures, available, knownToolNames(tools, dynamicTools), agent.toolNames,
+  screenToolNames(scope.ledgerFailures, available, knownToolNames(tools, dynamicTools), agent.toolNames,
     profile?.input.tools, launch.startInput.grants?.toolNames);
   /*
    * 本 Run 的 Skill 定义。**开跑这一刻冻一份**，目录摘要、精确
@@ -315,20 +314,6 @@ export function freezeAgentRecipe(
    * 必须在第一次 catalog 之前同步取完——中间若夹了 await，目录
    * 和定义就可能来自两份不同的表。
    */
-  if (noWorkspace && (profileTools.length > 0 ||
-      (profile?.input.skills?.length ?? 0) > 0 || (profile?.input.mcp?.length ?? 0) > 0)) {
-    throw createPrologueError("AGENT_START_INVALID", "A workspace-free Character cannot bind tools, skills, or MCP.");
-  }
-  if (appMode) {
-    const own = new Set([
-      ...(installed?.pack.tools?.map((one) => one.registration.name) ?? []),
-      ...dynamicTools.map((one) => one.registration.name),
-    ]);
-    if ((profile?.input.skills?.length ?? 0) > 0 || (profile?.input.mcp?.length ?? 0) > 0 ||
-        profileTools.some((name) => !own.has(name) && !appModeAllowed.includes(name))) {
-      throw createPrologueError("AGENT_START_INVALID", "An App-tools Character may bind only this Session's pack or dynamic tools and the root-free system tools, and no skills or MCP.");
-    }
-  }
   const skillSnapshot = skills.snapshot();
   const frozenWorkspaces =
     subagentOptions === undefined || rootRef === undefined
@@ -341,8 +326,7 @@ export function freezeAgentRecipe(
           lookup: (ref) => workspace.get(ref),
         });
   const startSnapshot = freezeStart({
-    start: rootless ? { ...agent, skillNames: [], mcpConnections: [] } : agent,
-    ...(noWorkspace ? { workspace: "none" as const } : appMode ? { workspace: "app" as const } : {}),
+    start: agent,
     posture,
     assembled,
     defaultMaxTurns: config.agent.maxTurns,
@@ -405,7 +389,6 @@ export function bindAgentTools(
     | "effectScopes"
     | "effects"
     | "tools"
-    | "systemTools"
     | "speaks"
     | "mcp"
     | "subagentLineage"
@@ -418,6 +401,7 @@ export function bindAgentTools(
     | "session"
     | "agent"
     | "grants"
+    | "runSystemTools"
     | "config"
     | "visibleHere"
     | "skillSnapshot"
@@ -439,10 +423,11 @@ export function bindAgentTools(
   | "listedToolNames"
 > {
   const {
-    posture, resources, effectScopes, effects, tools, systemTools, speaks, mcp, subagentLineage,
+    posture, resources, effectScopes, effects, tools, speaks, mcp, subagentLineage,
     characters, makeMutator,
   } = scope;
-  const { rootRef, session, agent, grants, config, visibleHere, skillSnapshot, frozen, installed, dynamicTools } = launch;
+  const { rootRef, session, agent, grants, config, visibleHere, skillSnapshot, frozen, installed, dynamicTools,
+    runSystemTools: systemTools } = launch;
 
   // 二、模式限制 ∩ 这一份根的档位。
   /**
@@ -458,8 +443,9 @@ export function bindAgentTools(
    * 被记成父深度 + 1。并发名额仍是 Runtime 那一份。
    */
   const lineageDepth = subagentLineage.get(session.ref.id) ?? 0;
-  const scoped = grants === undefined || rootRef === undefined ? undefined : bindAgentEffects({
-    effects, grants, session: session.ref, root: Object.freeze({ ...rootRef }), runId: () => runCells.currentRunId, scopes: effectScopes,
+  const scoped = grants === undefined ? undefined : bindAgentEffects({
+    effects, grants, session: session.ref, ...(rootRef === undefined ? {} : { root: Object.freeze({ ...rootRef }) }),
+    runId: () => runCells.currentRunId, scopes: effectScopes,
   });
   const runEffects = scoped?.effects ?? effects;
   const mutator = rootRef === undefined ? undefined : makeMutator({

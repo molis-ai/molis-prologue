@@ -102,9 +102,9 @@ Agent 通过 Model 窄口保留当前 Run 完整原生响应，并仅向原协�
 
 上下文整理器可通过既有输入的 reportUsage 转交同 Runtime 已结算调用；父 Run 只记录归属与本轮预算，不重复记录 Runtime 总预算。硬边界、可替换摘要器、App 模型选择及失败/取消/恢复见 [整理用量合同](../../../../docs/slices/compaction-usage.md)。无新增阈值或用户设置。
 
-### Explicit workspace-free runs
+### Runs with or without a root
 
-`Runtime.startAgentRun` accepts `workspace: "none"` with explicit `agent.toolNames: []`. It preserves the same Character, text resources, history, loop, control, budget and Session ledger while rejecting workspace access and tools. Rooted runs keep their required-root behavior. See [bounded Agent scopes](../../../../docs/slices/bounded-inference.md).
+`Runtime.startAgentRun` takes an optional `rootRef` (113-7 `PS-08` / `OM-C01`; there is no `workspace` mode). With it the run has a local workspace and file and command tools work on that root through the Host path cage and the side-effect chain, exactly as before. Without it only the workspace file and command tools (`WORKSPACE_TOOL_NAMES`) are unavailable for that run: still in the closed set, never offered to the model, `TOOL_UNAVAILABLE` at the invoker gate, zero Host calls. Character, text resources, history, loop, control, budget, Session ledger, the Session pack, dynamic tools, `runTool`, tool grants, skills, MCP, sources, artifacts, subagents, interface control and waits are the same. Only what lives on a root is refused at start without one: a path grant (`grants.paths: ["."]`) and subagent workspaces (`subagents.workspaces` / `requireWorkspace` / `parentReads`). An explicit `agent.toolNames: []` is pure inference and needs no tool executor.
 
 墙钟在 Agent 执行入口冻结截止时间，覆盖在途请求、退避和控制等待，替换循环也不能绕过；费用未知且设置 maxCost 时禁止继续模型派出，未设置费用上限仍如实记未知。
 

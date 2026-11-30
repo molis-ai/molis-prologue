@@ -144,7 +144,7 @@ describe("App 模式孩子的那一步", () => {
         parameters: { type: "object", properties: {}, additionalProperties: false }, effectKind: "read", timeoutMs: 5000 } }] },
       executors: { lookup: async () => "x" } });
     const { collaboration } = await bound(runtime, session);
-    const { run } = await runtime.startAgentRun({ session, workspace: "app", collaboration, start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "primary", credentialRef: cred.ref, messages: [{ role: "user", text: "go" }] },
+    const { run } = await runtime.startAgentRun({ session, collaboration, start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "primary", credentialRef: cred.ref, messages: [{ role: "user", text: "go" }] },
       agent: { idempotencyKey: "app-parent", mode: "build", toolNames: ["lookup", "dispatch-subagent"] } });
     await finished(run);
     const child = runtime.subagents.list()[0]!;
