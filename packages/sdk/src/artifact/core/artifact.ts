@@ -263,7 +263,23 @@ export function createArtifactRegistry(input: {
     });
   };
 
-  /** 一次改动：上一版留着供回退，版本 +1。**先落盘，再改内存。** */
+  /**
+   * 同一条资产上的改动**一个接一个**跑：版本核对、落盘、改内存在同一段里做完，
+   * 下一笔才开始。不排队的话，两笔都按 v1 核过、都去落盘，后到的那笔悄悄盖掉
+   * 先到的——条件写就成了后写赢。
+   */
+  const lanes = new Map<string, Promise<unknown>>();
+  const serially = <T>(id: string, task: () => Promise<T>): Promise<T> => {
+    const run = (lanes.get(id) ?? Promise.resolve()).then(task);
+    const tail = run.then(() => undefined, () => undefined);
+    lanes.set(id, tail);
+    void tail.then(() => {
+      if (lanes.get(id) === tail) lanes.delete(id);
+    });
+    return run;
+  };
+
+  /** 一次改动：上一版留着供回退，版本 +1。**先落盘，再改内存。** 只在 `serially` 里调。 */
   const change = async (
     entry: Held,
     after: { readonly title: string; readonly bodyRef: ExactRef<"resource"> | undefined },
@@ -349,15 +365,17 @@ export function createArtifactRegistry(input: {
       return artifact;
     },
 
-    async promote(ref): Promise<Artifact> {
-      const entry = entryOf(ref);
-      if (entry.artifact.state === "published") {
+    promote(ref): Promise<Artifact> {
+      return serially(ref.id, async () => {
+        const entry = entryOf(ref);
+        if (entry.artifact.state === "published") {
+          return entry.artifact;
+        }
+        const next = { ...entry.artifact, state: "published" as const, version: entry.artifact.version + 1 };
+        await save({ ...entry, artifact: next });
+        entry.artifact = next;
         return entry.artifact;
-      }
-      const next = { ...entry.artifact, state: "published" as const, version: entry.artifact.version + 1 };
-      await save({ ...entry, artifact: next });
-      entry.artifact = next;
-      return entry.artifact;
+      });
     },
 
     async discard(ref): Promise<void> {
@@ -407,66 +425,72 @@ export function createArtifactRegistry(input: {
       };
     },
 
-    async commit(preview, nowMs): Promise<Artifact> {
-      const entry = entryOf(preview.ref);
-      if (nowMs >= preview.expiresAtMs) {
-        // 过期预览不能拿来真改。**让人重新看一遍。**
-        throw createPrologueError(
-          "ARTIFACT_PREVIEW_STALE",
-          "That preview expired; look at the change again before confirming. Nothing was written.",
-        );
-      }
-      if (entry.artifact.version !== preview.atVersion) {
-        // **别人已经改过。** 零写入。
-        throw createPrologueError(
-          "ARTIFACT_PREVIEW_STALE",
-          "That artifact changed after the preview was taken; nothing was written.",
-        );
-      }
-      return change(entry, {
-        title: preview.after.title,
-        bodyRef: preview.after.bodyRef === undefined ? undefined : mintRef("resource", preview.after.bodyRef),
+    commit(preview, nowMs): Promise<Artifact> {
+      return serially(preview.ref.id, async () => {
+        const entry = entryOf(preview.ref);
+        if (nowMs >= preview.expiresAtMs) {
+          // 过期预览不能拿来真改。**让人重新看一遍。**
+          throw createPrologueError(
+            "ARTIFACT_PREVIEW_STALE",
+            "That preview expired; look at the change again before confirming. Nothing was written.",
+          );
+        }
+        if (entry.artifact.version !== preview.atVersion) {
+          // **别人已经改过。** 零写入。
+          throw createPrologueError(
+            "ARTIFACT_PREVIEW_STALE",
+            "That artifact changed after the preview was taken; nothing was written.",
+          );
+        }
+        return change(entry, {
+          title: preview.after.title,
+          bodyRef: preview.after.bodyRef === undefined ? undefined : mintRef("resource", preview.after.bodyRef),
+        });
       });
     },
 
-    async update(request): Promise<Artifact> {
-      const entry = entryOf(request.ref);
-      if (request.expectedVersion !== undefined && entry.artifact.version !== request.expectedVersion) {
-        throw createPrologueError(
-          "ARTIFACT_PREVIEW_STALE",
-          `That artifact is at version ${String(entry.artifact.version)}, not ${String(request.expectedVersion)}; nothing was written.`,
-        );
-      }
-      return change(entry, {
-        title: request.title ?? entry.artifact.title,
-        bodyRef: request.bodyRef ?? entry.artifact.bodyRef,
+    update(request): Promise<Artifact> {
+      return serially(request.ref.id, async () => {
+        const entry = entryOf(request.ref);
+        if (request.expectedVersion !== undefined && entry.artifact.version !== request.expectedVersion) {
+          throw createPrologueError(
+            "ARTIFACT_PREVIEW_STALE",
+            `That artifact is at version ${String(entry.artifact.version)}, not ${String(request.expectedVersion)}; nothing was written.`,
+          );
+        }
+        return change(entry, {
+          title: request.title ?? entry.artifact.title,
+          bodyRef: request.bodyRef ?? entry.artifact.bodyRef,
+        });
       });
     },
 
-    async revert(ref): Promise<Artifact> {
-      const entry = entryOf(ref);
-      const type = typeOf(entry.artifact.type);
-      if (!type.revertible) {
-        // **说出来，不假装成功。**
-        throw createPrologueError(
-          "ARTIFACT_NOT_REVERTIBLE",
-          `Artifacts of type "${type.name}" cannot be reverted; nothing changed.`,
-        );
-      }
-      if (entry.previous === undefined) {
-        throw createPrologueError(
-          "ARTIFACT_NOT_REVERTIBLE",
-          "That artifact has no confirmed change to revert; nothing changed.",
-        );
-      }
-      const next: Held = {
-        artifact: { ...entry.previous, version: entry.artifact.version + 1 },
-        previous: undefined,
-      };
-      await save(next);
-      entry.artifact = next.artifact;
-      entry.previous = undefined;
-      return entry.artifact;
+    revert(ref): Promise<Artifact> {
+      return serially(ref.id, async () => {
+        const entry = entryOf(ref);
+        const type = typeOf(entry.artifact.type);
+        if (!type.revertible) {
+          // **说出来，不假装成功。**
+          throw createPrologueError(
+            "ARTIFACT_NOT_REVERTIBLE",
+            `Artifacts of type "${type.name}" cannot be reverted; nothing changed.`,
+          );
+        }
+        if (entry.previous === undefined) {
+          throw createPrologueError(
+            "ARTIFACT_NOT_REVERTIBLE",
+            "That artifact has no confirmed change to revert; nothing changed.",
+          );
+        }
+        const next: Held = {
+          artifact: { ...entry.previous, version: entry.artifact.version + 1 },
+          previous: undefined,
+        };
+        await save(next);
+        entry.artifact = next.artifact;
+        entry.previous = undefined;
+        return entry.artifact;
+      });
     },
   };
 }

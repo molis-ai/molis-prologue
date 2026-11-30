@@ -330,8 +330,8 @@ export async function prepareMutation(
  * 栅栏、授权、最多一次都由链管；这一侧只负责**执行前再核一遍库那边的
  * 事实**，以及把驱动的回值翻译成链认识的三种结局。
  *
- * **驱动抛出去默认进对账，不当失败**——只有库自己确知没生效的语句错
- * （`isDefiniteStatementError`）算明确失败。把断线判成「没做成」的话，
+ * **驱动抛出去默认进对账，不当失败**——只有库确知一行没动的语句错
+ * （`isDefiniteStatementError`，按方言）算明确失败。把断线判成「没做成」的话，
  * 下一个人会重试，而那一次可能是第二遍。
  */
 export async function runMutation(
@@ -375,6 +375,7 @@ export async function runMutation(
       },
       run: async (): Promise<void> => {
         const mutate = deps.registry.driverFor(request.ref).mutate;
+        const dialect = deps.registry.get(request.ref).dialect;
         if (mutate === undefined) {
           throw createPrologueError(
             "DATA_SOURCE_CAPABILITY_MISSING",
@@ -389,8 +390,8 @@ export async function runMutation(
             maxRows: request.maxRows,
           });
         } catch (error) {
-          if (isDefiniteStatementError(error)) {
-            // 库自己报的语法 / 约束 / 数据错：**这一句没生效**，是明确失败，不进对账。
+          if (isDefiniteStatementError(error, dialect)) {
+            // 库确知这一句一行没动（按方言认的 SQLSTATE）：明确失败，不进对账。
             rejected = redactDriverError(error);
             throw createPrologueError("DATA_SOURCE_MUTATE_FAILED", rejected);
           }

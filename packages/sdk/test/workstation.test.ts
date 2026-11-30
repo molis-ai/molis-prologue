@@ -664,6 +664,23 @@ describe("Artifact", () => {
     expect((await artifacts.revert(artifact.ref)).title).toBe("before");
   });
 
+  it("两笔同时按同一个期望版本改：先到的成，后到的零写入，回退指回原版", async () => {
+    const artifacts = registry();
+    const artifact = await artifacts.create({ type: "note", title: "v1" });
+    const [mine, theirs] = await Promise.allSettled([
+      artifacts.update({ ref: artifact.ref, title: "mine", expectedVersion: 1 }),
+      artifacts.update({ ref: artifact.ref, title: "theirs", expectedVersion: 1 }),
+    ]);
+    expect(mine).toMatchObject({ status: "fulfilled", value: { title: "mine", version: 2 } });
+    expect(theirs).toMatchObject({ status: "rejected", reason: { code: "ARTIFACT_PREVIEW_STALE" } });
+    expect(artifacts.get(artifact.ref)).toMatchObject({ title: "mine", version: 2 });
+    // 同一份预览确认两次也一样：第二次零写入。
+    const preview = artifacts.preview({ ref: artifact.ref, title: "previewed", nowMs: 0 });
+    const both = await Promise.allSettled([artifacts.commit(preview, 1), artifacts.commit(preview, 1)]);
+    expect(both.map((one) => one.status)).toEqual(["fulfilled", "rejected"]);
+    expect((await artifacts.revert(artifact.ref)).title).toBe("mine");
+  });
+
   it("登记类型幂等：同名再登记以新的一份为准，不报冲突", async () => {
     const artifacts = registry();
     artifacts.registerType({ name: "audit-record", revertible: true });

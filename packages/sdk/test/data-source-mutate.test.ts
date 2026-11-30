@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createRuntime, readResultBlock, type ClockReading, type DataSourceDriver, type DataSourceRegistry, type DriverCapabilities, type EffectChain, type ExactRef, type MutationEffect, type MutationEstimate, type MutationRun, type PolicyRule, type PostureInput, type PrologueError, type QueryValue, type ResourceStore, type TableShape } from "../src/index.js";
+import { createRuntime, readResultBlock, type ClockReading, type DataSourceDriver, type DataSourceRegistry, type DriverCapabilities, type EffectChain, type ExactRef, type MutationEffect, type MutationEstimate, type MutationRun, type PolicyRule, type PostureInput, type PrologueError, type QueryValue, type ResourceStore, type SqlDialect, type TableShape } from "../src/index.js";
 import { createDataSourceRegistry, DATA_SOURCE_DEFAULT_RULES, prepareMutation, runMutation } from "../src/experimental.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
@@ -76,6 +76,7 @@ function driver(over: Partial<{
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 
 async function ready(over: Partial<{
+  dialect: SqlDialect;
   driver: DataSourceDriver;
   rules: readonly PolicyRule[];
   posture: PostureInput;
@@ -110,7 +111,7 @@ async function ready(over: Partial<{
     {
       id: "shop",
       driver: "notes-sqlite",
-      dialect: "sqlite",
+      dialect: over.dialect ?? "sqlite",
       wants: over.wants ?? { read: true, write: true },
     },
     over.tables === undefined ? base : { ...base, describe: async () => over.tables!() },
@@ -742,24 +743,26 @@ describe("执行一次：成功、失败、结果未知", () => {
     expect(receipt.state).toBe("reconcile-required");
   });
 
-  it("**抛出来的是库确知没生效的语句错（SQLSTATE 22/23/42、SQLite 约束码）= 失败；断线类错码仍进对账**", async () => {
-    const outcome = async (thrown: unknown) => {
-      const kit = await ready({ driver: driver({ mutateThrows: thrown }) });
-      const proposal = await prepareMutation(kit.deps, { ref: kit.source.ref, fingerprint: kit.fingerprint, ...ask() }, kit.now);
+  it("**只有库确知一行没动的语句错才算失败**：Postgres 22/23/42、MySQL 42；SQLite 与 MySQL 执行中的约束错仍进对账", async () => {
+    const outcome = async (dialect: SqlDialect, thrown: unknown) => {
+      const kit = await ready({ dialect, driver: driver({ caps: { dialect }, mutateThrows: thrown }) });
+      const statement = dialect === "postgres" ? "UPDATE orders SET state = $1 WHERE id = $2" : undefined;
+      const proposal = await prepareMutation(kit.deps, { ref: kit.source.ref, fingerprint: kit.fingerprint, ...ask(statement === undefined ? {} : { statement }) }, kit.now);
       await allow(kit.chain, proposal.effect.ref, kit.now);
       return (await runMutation(kit.deps, proposal.effect.ref)).state;
     };
     const coded = (message: string, fields: Record<string, unknown>) => Object.assign(new Error(message), fields);
-    expect(await outcome(coded("duplicate key value violates unique constraint", { code: "23505" }))).toBe("failed");
-    expect(await outcome(coded("syntax error at or near", { code: "42601" }))).toBe("failed");
-    expect(await outcome(coded("Duplicate entry", { code: "ER_DUP_ENTRY", sqlState: "23000" }))).toBe("failed");
-    expect(await outcome(coded("UNIQUE constraint failed", { code: "SQLITE_CONSTRAINT_UNIQUE" }))).toBe("failed");
-    expect(await outcome(coded("UNIQUE constraint failed", { code: "ERR_SQLITE_ERROR", errcode: 2067 }))).toBe("failed");
-    // 连接异常、套接字断、繁忙：**结果未知**。
-    expect(await outcome(coded("terminating connection", { code: "08006" }))).toBe("reconcile-required");
-    expect(await outcome(coded("read ECONNRESET", { code: "ECONNRESET" }))).toBe("reconcile-required");
-    expect(await outcome(coded("broken pipe", { code: "EPIPE" }))).toBe("reconcile-required");
-    expect(await outcome(coded("database is locked", { code: "ERR_SQLITE_ERROR", errcode: 5 }))).toBe("reconcile-required");
+    // Postgres 语句原子：数据、约束、语法错报出来就是整句回滚。
+    expect(await outcome("postgres", coded("duplicate key value violates unique constraint", { code: "23505" }))).toBe("failed");
+    expect(await outcome("postgres", coded("syntax error at or near", { code: "42601" }))).toBe("failed");
+    expect(await outcome("postgres", coded("terminating connection", { code: "08006" }))).toBe("reconcile-required");
+    // MySQL：解析错在执行之前；约束错可能已留下前几行（非事务表的多行 INSERT）。
+    expect(await outcome("mysql", coded("You have an error in your SQL syntax", { code: "ER_PARSE_ERROR", sqlState: "42000" }))).toBe("failed");
+    expect(await outcome("mysql", coded("Duplicate entry", { code: "ER_DUP_ENTRY", sqlState: "23000" }))).toBe("reconcile-required");
+    // SQLite：`OR FAIL` 撞约束时前面改过的行已留下，一律结果未知。
+    expect(await outcome("sqlite", coded("UNIQUE constraint failed", { code: "SQLITE_CONSTRAINT_UNIQUE" }))).toBe("reconcile-required");
+    expect(await outcome("sqlite", coded("UNIQUE constraint failed", { code: "ERR_SQLITE_ERROR", errcode: 2067 }))).toBe("reconcile-required");
+    expect(await outcome("sqlite", coded("read ECONNRESET", { code: "ECONNRESET" }))).toBe("reconcile-required");
   });
 
   it("**结果未知那一笔自动重放为零**", async () => {

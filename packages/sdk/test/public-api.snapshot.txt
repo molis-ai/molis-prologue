@@ -4301,7 +4301,6 @@ export interface DeliveryLimits {
     readonly defaultTtlMs: number;
     readonly notify: "off" | "failures" | "always";
     readonly maxPeopleBodyChars?: number;
-    readonly maxEndedEnvelopes?: number;
 }
 
 delivery/core/envelope.d.ts :: Envelope
@@ -4399,9 +4398,6 @@ export interface EnvelopeRowStore {
     }): Promise<readonly {
         readonly value: StoredEnvelope;
     }[]>;
-    purge?(scope: {
-        readonly kind: "global";
-    }, id: string, version: number): Promise<void>;
 }
 
 delivery/core/envelope.d.ts :: EnvelopeScope

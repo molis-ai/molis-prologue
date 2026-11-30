@@ -142,8 +142,6 @@ export interface EnvelopeRowStore {
     readonly value: StoredEnvelope;
   }): Promise<unknown>;
   list(scope: { readonly kind: "global" }): Promise<readonly { readonly value: StoredEnvelope }[]>;
-  /** Drop a row for good: used when an ended envelope is evicted. Not given, evicted rows stay on disk and are dropped again on the next hydrate. */
-  purge?(scope: { readonly kind: "global" }, id: string, version: number): Promise<void>;
 }
 
 export interface StoredEnvelope {
@@ -179,15 +177,9 @@ export interface DeliveryLimits {
   readonly notify: "off" | "failures" | "always";
   /** A body for people (a delegated task) may be longer than one between agents. */
   readonly maxPeopleBodyChars?: number;
-  /**
-   * How many ended envelopes (completed, rejected, expired, cancelled) are kept; past it the ones that ended earliest
-   * are dropped, from memory and from the store. Open envelopes are never dropped.
-   */
-  readonly maxEndedEnvelopes?: number;
 }
 
 const DEFAULT_PEOPLE_BODY_CHARS = 64_000;
-const DEFAULT_ENDED_ENVELOPES = 1000;
 
 export const DEFAULT_DELIVERY_LIMITS: DeliveryLimits = {
   maxBodyChars: 16_000,
@@ -197,7 +189,6 @@ export const DEFAULT_DELIVERY_LIMITS: DeliveryLimits = {
   // **默认关**：不问就不发，这一册最要紧的一条。
   notify: "off",
   maxPeopleBodyChars: DEFAULT_PEOPLE_BODY_CHARS,
-  maxEndedEnvelopes: DEFAULT_ENDED_ENVELOPES,
 };
 
 /**
@@ -347,33 +338,10 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
       try { listener(event); } catch { /* a listener's failure is its own */ }
     }
   };
-  /**
-   * Ended envelopes are kept up to a bound; past it the ones that ended earliest go, from memory and the store. The one
-   * that just ended is the latest, so it is never the one dropped while someone is still reacting to it.
-   */
-  const evictEnded = (): void => {
-    const cap = Math.max(1, limits.maxEndedEnvelopes ?? DEFAULT_ENDED_ENVELOPES);
-    const ended = [...held.values()].filter((entry) => TERMINAL.includes(entry.state));
-    if (ended.length <= cap) return;
-    const endedAt = (entry: Held): number => entry.history.at(-1)?.atMs ?? entry.sentAtMs;
-    for (const entry of ended.sort((a, b) => endedAt(a) - endedAt(b)).slice(0, ended.length - cap)) {
-      held.delete(entry.ref.id);
-      if (byKey.get(entry.input.idempotencyKey) === entry.ref.id) byKey.delete(entry.input.idempotencyKey);
-      const store = input.store;
-      if (store?.purge !== undefined) {
-        const id = entry.ref.id;
-        writes = writes.then(() => store.purge?.(scope, id, 1)).then(
-          () => undefined,
-          (error: unknown) => { failed ??= error; },
-        );
-      }
-    }
-  };
   /** Keep and tell of a state change. */
   const moved = (entry: Held, envelope: Envelope): Envelope => {
     keep(entry);
     announce({ type: "state", envelope });
-    if (TERMINAL.includes(entry.state)) evictEnded();
     return envelope;
   };
 
@@ -613,7 +581,6 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
         held.set(value.id, restoredEnvelope(value));
         byKey.set(value.input.idempotencyKey, value.id);
       }
-      evictEnded();
     },
 
     async flush(): Promise<void> {

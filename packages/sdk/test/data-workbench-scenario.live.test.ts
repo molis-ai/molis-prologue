@@ -94,7 +94,14 @@ function sqliteDriver(db: DatabaseSync, reader: DatabaseSync, book: Book, option
     },
     mutate: async (run) => {
       book.mutations += 1;
-      const info = db.prepare(run.statement).run(...(run.params as never[]));
+      // 语句准备失败时这一句还没开始执行：驱动确知一行没动，明说 `rejected`。
+      let statement;
+      try {
+        statement = db.prepare(run.statement);
+      } catch (error) {
+        return { state: "rejected", why: (error as Error).message };
+      }
+      const info = statement.run(...(run.params as never[]));
       if (options.dropAfterWrite === true) throw new Error("connection to the database was lost after the write");
       return { state: "done", rows: Number(info.changes) };
     },
@@ -633,28 +640,31 @@ describe("✅ 数据工作台：断线后结果未知，自动重放为零", () 
   }, 30_000);
 });
 
-describe("✅ 数据工作台：库明确拒了的语句是失败，不是对账", () => {
-  it("**真实约束错（主键冲突）：驱动抛出 SQLite 约束码 → 失败，不进对账；库不变**", async () => {
-    const w = await workbench();
-    const now = await w.runtime.readClock();
-    const dup = await prepareMutation(w.mutateDeps, { ref: w.source.ref, fingerprint: w.schema.fingerprint,
-      statement: "INSERT INTO orders (id, customer, total) VALUES (?, ?, ?)", params: [7, "dup", 1], maxRows: 1 }, now);
-    await answer(w.runtime.effects, dup.effect.ref, now, true);
-    const receipt = await runMutation(w.mutateDeps, dup.effect.ref);
-    expect(receipt.state).toBe("failed");
-    expect(receipt.why).toMatch(/UNIQUE constraint failed/);
-    expect(w.runtime.effects.get(dup.effect.ref)?.state).toBe("failed");
-    expect(w.book.mutations).toBe(1);
-    expect(w.fact<{ customer: string }>("SELECT customer FROM orders WHERE id = 7").customer).toBe("cust-007");
-  }, 30_000);
-
-  it("**真实语法错：失败，不进对账**", async () => {
+describe("✅ 数据工作台：执行前就被拒的才是失败，执行中的约束错是结果未知", () => {
+  it("**真实语法错：在语句准备那一步失败，驱动明说 rejected → 失败，不进对账**", async () => {
     const w = await workbench();
     const now = await w.runtime.readClock();
     const broken = await prepareMutation(w.mutateDeps, { ref: w.source.ref, fingerprint: w.schema.fingerprint,
       statement: "UPDATE orders SET nope = ? WHERE id = ?", params: [1, 7], maxRows: 1 }, now);
     await answer(w.runtime.effects, broken.effect.ref, now, true);
-    expect((await runMutation(w.mutateDeps, broken.effect.ref)).state).toBe("failed");
+    const receipt = await runMutation(w.mutateDeps, broken.effect.ref);
+    expect(receipt.state).toBe("failed");
+    expect(receipt.why).toMatch(/no such column/);
+  }, 30_000);
+
+  it("**真实 `INSERT OR FAIL` 撞约束：前面那几行已经留在库里，所以是结果未知进对账，不是失败**", async () => {
+    const w = await workbench();
+    const now = await w.runtime.readClock();
+    // 新行 900 先插进去，再撞上已有的 id 7：OR FAIL 不回滚已经改过的那一行。
+    const partial = await prepareMutation(w.mutateDeps, { ref: w.source.ref, fingerprint: w.schema.fingerprint,
+      statement: "INSERT OR FAIL INTO orders (id, customer, total) VALUES (?, ?, ?), (?, ?, ?)", params: [900, "new", 1, 7, "dup", 1], maxRows: 2 }, now);
+    await answer(w.runtime.effects, partial.effect.ref, now, true);
+    const receipt = await runMutation(w.mutateDeps, partial.effect.ref);
+    expect(receipt.state).toBe("reconcile-required");
+    expect(w.fact<{ customer: string }>("SELECT customer FROM orders WHERE id = 900").customer).toBe("new");
+    // 不自动重放。
+    await runMutation(w.mutateDeps, partial.effect.ref);
+    expect(w.book.mutations).toBe(1);
   }, 30_000);
 });
 
