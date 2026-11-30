@@ -5,7 +5,7 @@ export {
   type ModuleConfig,
   type ResolvedConfig,
 } from "../core/index.js";
-export type { SlotImplementations, SlotInput } from "../core/index.js";
+export type { RuntimePermissions, SlotImplementations, SlotInput } from "../core/index.js";
 export {
   createRuntime,
   APP_MODE_SYSTEM_TOOLS,
