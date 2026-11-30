@@ -39,10 +39,14 @@ import {
 import type { ModelEvent, ResourceBinding } from "../../model/core/index.js";
 import { createCollectionRegistry } from "../../app-data/core/index.js";
 import { createFunctionRegistry, createFunctionEngine, isFunctionAttempt, type FunctionAttempt } from "../../function/core/index.js";
-import { decodeMetadata, encodeMetadata } from "../../host/core/index.js";
+import { encodeMetadata } from "../../host/core/index.js";
 import { parkedRunCheck } from "../../orchestration/core/index.js";
 
-/** Paginate every non-tombstoned function attempt so recovery never drops records past page 1. */
+/**
+ * Paginate every non-tombstoned cached function result so recovery never drops records past page 1.
+ * A row that does not read as a cached result is skipped on its own: it is only a cache, so losing it
+ * means that key runs again, never that the Runtime fails to open.
+ */
 async function loadAllFunctionAttempts(store: RuntimeScope["store"]): Promise<readonly FunctionAttempt[]> {
   const out: FunctionAttempt[] = [];
   const seenCursors = new Set<string>();
@@ -50,7 +54,7 @@ async function loadAllFunctionAttempts(store: RuntimeScope["store"]): Promise<re
   for (;;) {
     const page = await store.list(cursor === undefined ? { kind: "function-attempt" } : { kind: "function-attempt", cursor });
     for (const one of page.records) {
-      if (!one.tombstoned) out.push(decodeMetadata(one, isFunctionAttempt, "function attempt"));
+      if (!one.tombstoned && isFunctionAttempt(one.metadata)) out.push(one.metadata);
     }
     if (page.cursor === undefined) break;
     if (seenCursors.has(page.cursor)) {

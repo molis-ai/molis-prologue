@@ -846,8 +846,9 @@ export interface Runtime {
   findAgentStart(key: string): Promise<FrozenStart | undefined>;
   /**
    * 幂等地跑一次命令。先 CAS 占用再执行，同键同内容回放完成结果，同键不同内容冲突。
-   * 回调抛错时键自动放开；已占用而无完成结果时 STORAGE_RECONCILE_REQUIRED，不自动重执行，
-   * 由 `releaseIdempotent` 收口。
+   * 回调抛错时键自动放开（抛的是 `*_RECONCILE_REQUIRED` 时不放，留 pending）；已占用而无完成结果时
+   * STORAGE_RECONCILE_REQUIRED，不自动重执行，由 `releaseIdempotent` 收口。`agent-start` 是 SDK 自己的命令账，
+   * App 不能用（RUNTIME_OPTIONS_INVALID）。
    */
   idempotent<T>(
     input: {
@@ -861,7 +862,9 @@ export interface Runtime {
   inspectIdempotent<T>(input: { readonly command: string; readonly key: string }): Promise<IdempotentInspection<T>>;
   /**
    * 放开一把幂等键，之后同一键照常执行。回调抛错时键已自动放开；这一条是
-   * `pending`（进程崩在回调中途）和读不出的坏条目的出口。键不在也算成功。
+   * `pending`（进程崩在回调中途、结果没存上、回调报了需对账）和读不出的坏条目的出口。
+   * 本 Runtime 里这把键还在跑就拒绝（RUNTIME_IDEMPOTENCY_CONFLICT）；别的进程里还在不在跑由 App 判断。
+   * 键不在也算成功；`agent-start` 不能放（RUNTIME_OPTIONS_INVALID）。
    */
   releaseIdempotent(input: { readonly command: string; readonly key: string }): Promise<void>;
   /** 领域和 App 问「现在几点」的唯一入口，不直取系统时钟。 */

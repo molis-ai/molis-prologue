@@ -112,6 +112,22 @@ describe("结果缓存与重试", () => {
     expect(twice.message).not.toContain("Reconcile");
   });
 
+  it("读不出的一条缓存单独跳过，不拖垮重启；别的键照样回放", async () => {
+    const first = await boot(ANSWER);
+    await first.runtime.runFunction({
+      contractRef: first.contractRef,
+      idempotencyKey: "good-1",
+      input: { text: "hello" },
+      credentialRef: first.credentialRef,
+      ...wire,
+    });
+    await first.runtime.store.commit({ kind: "function-attempt", id: "junk-1", expectedVersion: 0, metadata: { junk: true } });
+
+    const second = await boot(ANSWER);
+    expect((await second.runtime.replayFunction("good-1")).output).toEqual({ title: "ok" });
+    expect((await failure(() => second.runtime.replayFunction("junk-1"))).code).toBe("FUNCTION_RUN_NOT_REPLAYABLE");
+  });
+
   it("成功那次**重启之后回放得到，且出网为零**", async () => {
     const first = await boot(ANSWER);
     await first.runtime.runFunction({

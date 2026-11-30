@@ -27,7 +27,7 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
   // 把已发布的血缘和保留窗口读回来。**不读就等于每次重启血缘都是空的**
   // ——一份预览会因为「找不到父母」被判成断链，明明它的原件还在。
   await resources.hydrate();
-  // 尝试账也读回来：崩溃之后「派出没派出」要问得出来。
+  // 函数结果缓存读回来：带键成功过的，重启后同键同内容照样回放。读不出的那一条跳过（只是缓存）。
   await functionEngine.hydrate();
   // **重启后先把 Goal 读回来**，否则这张表只剩这个进程里发生过的。
   await goals.hydrate();

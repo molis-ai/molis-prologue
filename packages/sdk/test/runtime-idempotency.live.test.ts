@@ -2,11 +2,11 @@ import { appendFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createRuntime, type PrologueHost, type Runtime } from "../src/index.js";
+import { createPrologueError, createRuntime, type PrologueHost, type Runtime } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 
 const APP = { appId: "prologue.idempotency.live", appVersion: "0.1.0" };
-const args = { command: "agent-start", key: "once", fingerprint: "same" };
+const args = { command: "app-command", key: "once", fingerprint: "same" };
 const dirs: string[] = [];
 const runtimes: Runtime[] = [];
 afterEach(async () => {
@@ -121,6 +121,42 @@ describe("执行前占用幂等键：真实磁盘", () => {
     expect(await reopened.inspectIdempotent(args)).toEqual({ state: "absent" });
     expect(await reopened.idempotent(args, run)).toEqual({ value: "result", replayed: false });
     expect(readFileSync(log, "utf8")).toBe("effect\neffect\n");
+  });
+
+  it("回调报「需对账」时不放开键，留在 pending", async () => {
+    const runtime = await ready(home());
+    await expect(runtime.idempotent(args, async () => {
+      throw createPrologueError("EFFECT_RECONCILE_REQUIRED", "outcome unknown");
+    })).rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
+    expect(await runtime.inspectIdempotent(args)).toEqual({ state: "pending" });
+    await expect(runtime.idempotent(args, async () => "again")).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+    await runtime.releaseIdempotent(args);
+    expect(await runtime.idempotent(args, async () => "again")).toEqual({ value: "again", replayed: false });
+  });
+
+  it("本 Runtime 里还在跑的键放不开；跑完之后才能放", async () => {
+    const runtime = await ready(home());
+    let entered!: () => void;
+    let release!: () => void;
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    const barrier = new Promise<void>(resolve => { release = resolve; });
+    const work = runtime.idempotent(args, async () => { entered(); await barrier; return "done"; });
+    await started;
+    await expect(runtime.releaseIdempotent(args)).rejects.toMatchObject({ code: "RUNTIME_IDEMPOTENCY_CONFLICT" });
+    expect(await runtime.inspectIdempotent(args)).toEqual({ state: "pending" });
+    release();
+    expect(await work).toEqual({ value: "done", replayed: false });
+    await runtime.releaseIdempotent(args);
+    expect(await runtime.inspectIdempotent(args)).toEqual({ state: "absent" });
+  });
+
+  it("SDK 自己的 agent-start 命令账，App 既不能写也不能放", async () => {
+    const runtime = await ready(home());
+    const reserved = { command: "agent-start", key: "k", fingerprint: "f" };
+    let calls = 0;
+    await expect(runtime.idempotent(reserved, async () => { calls += 1; })).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
+    await expect(runtime.releaseIdempotent(reserved)).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
+    expect(calls).toBe(0);
   });
 
   it("读不出的坏条目也能放开", async () => {

@@ -278,7 +278,7 @@ README 把 29 个模块分为内核层 8、引擎层 3、模块层 17、测试�
 | 组 | 数量 | 成员 | 处置建议 |
 |---|---|---|---|
 | **A 真实消费者在用** | 39 | `identity`、`state`、`ledgerFailures`、`capabilityReport`、`assembly`、`store`、`resources`、`hooks`、`skills`、`mcp`、`connectMcp`、`disconnectMcp`、`boards`、`delivery`、`background`、`waits`、`characters`、`subagents`、`memory`、`memoryCandidates`、`adoptMcpTools`、`discoverSkillsIn`、`beginIntake`、`effects`、`queue`、`images`、`typesafe`、`listOpenWork`、`parseResource`、`tools`、`createToolInvoker`、`createSystemToolRunner`、`createMutator`、`startAgentRun`、`readClock`、`credentials`、`sessions`、`workspace`、`shutdown` | 事实上的公开契约；`store` 被 5 个消费者全部使用，**不能下架** |
-| **B 公开能力，暂无消费者**（分册定义的能力，或它的原语；更正后含 `harnesses`、`findAgentStart`、`loadPolicySnapshot`、`idempotent`、`resourceLeases`） | 35 | `capabilities`、`usage`、`usageEntries`、`models`、`probeModel`、`goals`、`memoryInbox`、`artifacts`、`sources`、`extractFromSource`、`ingestWebPage`、`ingestSourceFrom`、`readMcpResource`、`readMcpPrompt`、`collections`、`migrate`、`functions`、`runFunction`、`replayFunction`、`inspectFunction`、`heartbeats`、`webSearch`、`speech`、`surfaces`、`parseDocument`、`collectResources`、`acceptInjection`、`restorePendings`、`posture`、`systemTools`、`harnesses`、`findAgentStart`、`loadPolicySnapshot`、`idempotent`、`resourceLeases` | 保留；都有测试 |
+| **B 公开能力，暂无消费者**（分册定义的能力，或它的原语；更正后含 `harnesses`、`findAgentStart`、`loadPolicySnapshot`、`idempotent`、`resourceLeases`） | 35 | `capabilities`、`usage`、`usageEntries`、`models`、`probeModel`、`goals`、`memoryInbox`、`artifacts`、`sources`、`extractFromSource`、`ingestWebPage`、`ingestSourceFrom`、`readMcpResource`、`readMcpPrompt`、`collections`、`migrate`、`functions`、`runFunction`、`replayFunction`、`inspectFunction`（113-7 `PL-07` 删）、`heartbeats`、`webSearch`、`speech`、`surfaces`、`parseDocument`、`collectResources`、`acceptInjection`、`restorePendings`、`posture`、`systemTools`、`harnesses`、`findAgentStart`、`loadPolicySnapshot`、`idempotent`、`resourceLeases` | 保留；都有测试 |
 | **C 基础设施 / 诊断回显** | 3（初稿列 8 个，核对分册后更正，见 §0.4 更正 2） | `random`、`assembled`、`defaults` | **已标 `@internal`**；`public-surface.test.ts` 守着档位与标注一致 |
 
 77 个成员里没有任何一个同时「无文档、无测试、无消费者」。**但也没有任何文档把 `Runtime` 的成员列为契约**：需求分册按模块写能力，几乎不出现 `runtime.<成员>` 的写法（`sessions` 在测试里出现 688 次、在文档里 0 次）。代码里的接口就是事实上的 API。
@@ -291,7 +291,7 @@ README 把 29 个模块分为内核层 8、引擎层 3、模块层 17、测试�
 
 ### 4.4 `CreateRuntimeInput` 的 25 个顶层选项（S4）
 
-`app`、`host`、`require`、`network`、`randomSeed`、`preset`、`posture`、`posturePreset`、`rules`、`permissionMode`、`config`、`slots`、`defaults`、`audit`、`extractor`、`imageAdapters`、`webSearchAdapters`、`speechAdapters`、`transcriptAdapters`、`surfaces`、`onRunSettled`、`onQueuedWork`、`vectorRecall`、`memoryPromotion`、`disable`。
+`app`、`host`、`require`、`network`、`randomSeed`、`preset`、`posture`、`posturePreset`、`rules`、`permissionMode`、`config`、`slots`、`defaults`、`audit`、`extractor`、`imageAdapters`、`webSearchAdapters`、`speechAdapters`、`transcriptAdapters`、`surfaces`、`onRunSettled`、`onQueuedWork`、`vectorRecall`、`memoryPromotion`、`disable`（113-7 `PL-06` 删）。
 
 没有 `*Limits` 之类的阈值旋钮混进顶层，符合 §3.7.3。两个观察：① 插件缝有两种形态——11 个槽（`slots`）与顶层的适配器数组和注入口（`imageAdapters`、`webSearchAdapters`、`speechAdapters`、`transcriptAdapters`、`extractor`、`vectorRecall`、`memoryPromotion`、`surfaces`）；extension-seams 文档应写明何时用哪一种。② `defaults` 是第二个旋钮门，且名下大半无效，见 K1。
 

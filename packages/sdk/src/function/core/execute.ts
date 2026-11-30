@@ -67,18 +67,18 @@ export interface FunctionAttempt {
   readonly contractVersion: number;
   /** 冻住的输入指纹。同键不同内容是冲突。 */
   readonly inputFingerprint: string;
-  /** 通过校验的回执。读回来没有它的条目当作没跑过。 */
-  readonly receipt?: FunctionReceipt;
+  /** 通过校验的回执。 */
+  readonly receipt: FunctionReceipt;
 }
 
-/** 读回来的缓存条目是不是这个形状。没有回执的条目（例如旧的未结算记录）读得回来，只是不算数。 */
+/** 读回来的缓存条目是不是这个形状。 */
 export function isFunctionAttempt(value: unknown): value is FunctionAttempt {
   return (
     isPlainRecord(value) &&
     typeof value.idempotencyKey === "string" &&
     typeof value.contractVersion === "number" &&
     typeof value.inputFingerprint === "string" &&
-    (value.receipt === undefined || isPlainRecord(value.receipt))
+    isPlainRecord(value.receipt)
   );
 }
 
@@ -92,7 +92,7 @@ export interface FunctionEngine {
   run(input: FunctionRunInput): Promise<FunctionReceipt>;
   /** 把落盘的结果缓存读回来。重启后先调它。 */
   hydrate(): Promise<void>;
-  /** 按键回放已成功的结果。**不再打模型。** */
+  /** 按键回放已成功的结果，并过现在挂着的输出校验。**不再打模型。** */
   replay(idempotencyKey: string): Promise<FunctionReceipt>;
 }
 
@@ -218,7 +218,11 @@ export function createFunctionEngine(deps: {
               "That idempotency key was already used with different input.",
             );
           }
-          return replayFrom(held, contract.version);
+          const replayed = replayFrom(held, contract.version);
+          // 校验器可能热重载过：缓存的结果要过**现在挂着的**那一份。过不了就丢掉
+          // 这条缓存、真跑一次（同一把键不会因此永远卡住）。
+          if (validators.validateOutput(replayed.output, input.input).ok) return replayed;
+          ledger.delete(key);
         }
         const active = inFlight.get(key);
         if (active !== undefined) {
@@ -263,7 +267,6 @@ export function createFunctionEngine(deps: {
 
     async hydrate(): Promise<void> {
       for (const attempt of (await deps.attempts?.load()) ?? []) {
-        if (attempt.receipt === undefined) continue;
         ledger.set(attempt.idempotencyKey, {
           receipt: attempt.receipt,
           inputFingerprint: attempt.inputFingerprint,
@@ -281,7 +284,17 @@ export function createFunctionEngine(deps: {
         );
       }
       const current = deps.registry.resolve(held.receipt.contractRef);
-      return replayFrom(held, current.version);
+      const replayed = replayFrom(held, current.version);
+      // 回放也过现在挂着的校验器；指纹就是输入的稳定 JSON，按它把输入还原出来对照着验。
+      const check = deps.registry.validatorsOf(held.receipt.contractRef)
+        .validateOutput(replayed.output, JSON.parse(held.inputFingerprint) as unknown);
+      if (!check.ok) {
+        throw createPrologueError(
+          "FUNCTION_OUTPUT_INVALID",
+          `The cached result no longer satisfies the contract: ${check.why}. Run it again to replace it.`,
+        );
+      }
+      return replayed;
     },
   };
 }

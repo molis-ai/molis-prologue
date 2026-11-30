@@ -22,6 +22,7 @@ import {
   findIdempotent,
   inspectIdempotent,
   releaseIdempotent,
+  assertAppCommand,
   type IdempotentOutcome,
 } from "../../runtime/core/index.js";
 import { migrateCollection, type MigrateReceipt } from "../../app-data/core/index.js";
@@ -325,6 +326,7 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
     ): Promise<IdempotentOutcome<T>> {
       assertReady(cells);
       assertCapability(report, "storage", "Idempotency keys");
+      assertAppCommand(idempotentInput.command);
       return runIdempotent(store, idempotentInput, run);
     },
     async inspectIdempotent<T>(input: { readonly command: string; readonly key: string }) {
@@ -335,6 +337,7 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
     async releaseIdempotent(input: { readonly command: string; readonly key: string }) {
       assertReady(cells);
       assertCapability(report, "storage", "Idempotency keys");
+      assertAppCommand(input.command);
       await releaseIdempotent(store, input);
     },
     async readClock(): Promise<ClockReading> {

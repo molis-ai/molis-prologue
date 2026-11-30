@@ -107,6 +107,33 @@ describe("函数约定", () => {
     await runtime.shutdown();
   });
 
+  it("热重载换了校验器：缓存的结果要过新校验，过不了就回放失败、同键真跑一次", async () => {
+    const { runtime, contract, wire } = await harness();
+    const first = await runtime.runFunction({ contractRef: contract.ref, input: { text: "hello" }, idempotencyKey: "hot", ...wire });
+    expect(first.replayed).toBe(false);
+    const stricter = {
+      validateInput: validators.validateInput,
+      validateOutput: (output: unknown): ValidationResult =>
+        (output as { title?: unknown }).title === "fresh" ? { ok: true } : { ok: false, why: "title must be fresh" },
+    };
+    runtime.functions.register({ id: "rewrite", version: 1, label: "stricter", validators: stricter });
+    expect((await failure(() => runtime.replayFunction("hot"))).code).toBe("FUNCTION_OUTPUT_INVALID");
+    // 同键再跑：不回放那份过不了新校验的旧结果，而是真跑（脚本仍回 ok，于是这一次按新校验失败）。
+    const again = await failure(() =>
+      runtime.runFunction({ contractRef: contract.ref, input: { text: "hello" }, idempotencyKey: "hot", ...wire }),
+    );
+    expect(again.code).toBe("FUNCTION_OUTPUT_INVALID");
+    expect(again.message).toContain("does not satisfy the contract");
+    await runtime.shutdown();
+  });
+
+  it("登记时带上不完整的校验器当场失败", async () => {
+    const { runtime } = await harness({ attach: false });
+    expect(() => runtime.functions.register({ id: "half", version: 1, label: "half",
+      validators: { validateInput: validators.validateInput } as never })).toThrow(/validateInput and validateOutput/);
+    await runtime.shutdown();
+  });
+
   it("登记时带上校验器就一步可跑", async () => {
     const { runtime, wire } = await harness({ attach: false });
     const inline = runtime.functions.register({ id: "inline", version: 1, label: "Inline", validators });

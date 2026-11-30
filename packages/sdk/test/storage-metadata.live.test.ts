@@ -214,12 +214,13 @@ describe("派出栅栏（Node Host）", () => {
 });
 
 describe("重启时读回来的几样：坏了就明确失败，不当成「没有」", () => {
-  it("尝试账里有坏记录：建 Runtime 失败（派出过没有答不出，就不能装作没发生过）", async () => {
+  it("函数结果缓存里有坏记录：只跳过那一条，建 Runtime 照常（它只是缓存）", async () => {
     const { runtime } = await ready();
     await runtime.store.commit({ kind: "function-attempt", id: "k-1", expectedVersion: 0, metadata: { idempotencyKey: "k-1", phase: "half-way" } });
-    const error = await failure(() => createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) }));
-    expect(error.code).toBe(RECONCILE);
-    safe(error, "k-1");
+    const reopened = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }), preset: "typed-function" });
+    expect(reopened.state).toBe("ready");
+    expect((await failure(() => reopened.replayFunction("k-1"))).code).toBe("FUNCTION_RUN_NOT_REPLAYABLE");
+    await reopened.shutdown();
   }, 30_000);
 
   it("血缘图坏了：建 Runtime 失败，说的是「血缘图损坏」而不是一个 TypeError", async () => {

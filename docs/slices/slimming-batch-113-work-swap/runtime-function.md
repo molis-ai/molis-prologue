@@ -6,29 +6,32 @@
 - 删除错误码 `RUNTIME_HARD_BOUNDARY_LOCKED`（只有 `disable` 抛它）。
 - `SLOT_NAMES` / `SlotName` 去掉 `"host"`；`runtime.assembly.slots` 不再有 `host` 这一行，读 `assembly.slots.host` 的代码要删掉。Host 仍只经 `createRuntime({ host })` 传入。删除导出 `ASSEMBLED_ONLY_SLOTS`、类型 `AssembledOnlySlot`。
 - `HARD_BOUNDARIES` 去掉 `"system-tool-atoms"`（剩 `effect-chain`、`pending-approval`、`host-enforcement`、`single-writer`），`HardBoundary` 随之收窄。
-- 删除 `runtime.inspectFunction`、`FunctionEngine.inspect`、类型 `FunctionPhase`。`FunctionAttempt` 去掉 `phase`、`deadlineAtMs`，`receipt` 仍可选（只有成功的才有）。查「这把键有没有结果」改用 `runtime.replayFunction(key)`（没有就报 `FUNCTION_RUN_NOT_REPLAYABLE`）。
+- 删除 `runtime.inspectFunction`、`FunctionEngine.inspect`、类型 `FunctionPhase`。`FunctionAttempt` 去掉 `phase`、`deadlineAtMs`，`receipt` 变为必有（只记成功的结果）。查「这把键有没有结果」改用 `runtime.replayFunction(key)`（没有就报 `FUNCTION_RUN_NOT_REPLAYABLE`）。
 - `FunctionRunInput.idempotencyKey` 与 `FunctionReceipt.idempotencyKey` 变为可选（`readonly idempotencyKey?: string`）。读回执里的键要处理 `undefined`（不带键跑的那次没有）。
 - `createFunctionEngine` 删除依赖 `now`（只有直接用这个底层构造的代码受影响）。
+- `runtime.idempotent` / `runtime.releaseIdempotent` 不再接受命令名 `agent-start`（SDK 自己的 Agent 开跑账，单一写主人），报 `RUNTIME_OPTIONS_INVALID`。Work 若用这个命令名包自己的命令，要换个名字。`inspectIdempotent` 照旧能读。
 
 ## B. 行为变了
 
-1. **`runtime.idempotent` 回调抛错时自动放开键**，原错照样交回，下一次（含重开后）照常执行。原来一次失败就把键永久锁在 `pending`，此后同键一律 `STORAGE_RECONCILE_REQUIRED`。回调里真正改外界的动作各走副作用链与它自己的对账。结果没存上（回调成功但完成记录提交失败）或进程崩在回调中途，仍是 `pending` / `STORAGE_RECONCILE_REQUIRED`、不自动重放，出口见 C。`agent-start` 那一笔同理。
+1. **`runtime.idempotent` 回调抛错时自动放开键**，原错照样交回，下一次（含重开后）照常执行。原来一次失败就把键永久锁在 `pending`，此后同键一律 `STORAGE_RECONCILE_REQUIRED`。回调里真正改外界的动作各走副作用链与它自己的对账。结果没存上（回调成功但完成记录提交失败）或进程崩在回调中途，仍是 `pending` / `STORAGE_RECONCILE_REQUIRED`、不自动重放，出口见 C。**例外**：回调抛的是「需对账」（错误码以 `_RECONCILE_REQUIRED` 结尾）时不放开，键留在 `pending`——那是结果真的未知。自动放开只对 `runtime.idempotent` 的回调；`agent-start` 那一笔的回调不会抛错。
 2. **函数执行不再强制幂等键**：不带键就是一次普通调用，每次都真跑、不进缓存。带键时只缓存成功结果：同键同内容回原回执、不打模型（跨重启），同键不同内容仍 `FUNCTION_IDEMPOTENCY_CONFLICT`。失败（超时、模型报错、不是 JSON、输出校验不过）什么也不留，同一个键直接重试。原来派出后失败的键永远停在 `dispatched`，再跑报 `FUNCTION_RUN_FAILED`（「Reconcile it before running it again」），没有任何出口。
-3. **同一 `id` 同一 `version` 的函数约定再登记就地覆盖**（热重载）：引用不变，`label` 换新；带了校验器就换上，没带就留着原来的。原来报 `FUNCTION_CONTRACT_CONFLICT`。改形状仍应发新版本；结果回放照旧按版本号核对。
-4. **`slots: { host: … }` 现在报「not a known slot」**（`RUNTIME_OPTIONS_INVALID`，在握手之后、交出 Runtime 之前，与其他不认识的槽名一样）。原来在握手之前报「filled in by assembly」。类型上本来就没有这个位子。
-5. 登记表清除后留下的墓碑：不点名版本的写照旧 `STORAGE_CONFLICT`（迟到的写不会把删掉的东西写回来），错误文案改为提示点名版本。Work 若通过公开面直接用 Registry（一般不会）才受影响，见 C。
-6. `runtime.assembly.fingerprint` 的取值变了（少了 `host` 一行），同样的装配算出的指纹与之前不同。
+3. **同一 `id` 同一 `version` 的函数约定再登记就地覆盖**（热重载）：引用不变，`label` 换新；带了校验器就换上，没带就留着原来的。原来报 `FUNCTION_CONTRACT_CONFLICT`。改形状仍应发新版本；结果回放照旧按版本号核对。带着校验器登记时，校验器不全（缺 `validateInput` 或 `validateOutput`）当场报 `RUNTIME_OPTIONS_INVALID`。
+   - 缓存的结果回放时要过**现在挂着的**输出校验：`replayFunction(key)` 过不了报 `FUNCTION_OUTPUT_INVALID`；同键同内容再 `runFunction` 时过不了就丢掉这条缓存、真跑一次。`replayFunction` 因此需要那份约定的校验器已经挂上（否则 `FUNCTION_CONTRACT_NOT_ATTACHED`）。
+4. **`runtime.releaseIdempotent` 拒绝放开本 Runtime 里正在跑的键**（`RUNTIME_IDEMPOTENCY_CONFLICT`）。别的进程或别的 Runtime 里还在不在跑，SDK 看不见，由 App 判断后再放。
+5. **`slots: { host: … }` 现在报「not a known slot」**（`RUNTIME_OPTIONS_INVALID`，在握手之后、交出 Runtime 之前，与其他不认识的槽名一样）。原来在握手之前报「filled in by assembly」。类型上本来就没有这个位子。
+6. 登记表清除后留下的墓碑：不点名版本的写照旧 `STORAGE_CONFLICT`（迟到的写不会把删掉的东西写回来），错误文案改为提示点名版本。Work 若通过公开面直接用 Registry（一般不会）才受影响，见 C。
+7. `runtime.assembly.fingerprint` 的取值变了（少了 `host` 一行），同样的装配算出的指纹与之前不同。
+8. 读不出的一条函数结果缓存在建 Runtime 时单独跳过（那把键下次真跑），不再让建 Runtime 失败。
 
 ## C. 新增
 
-- `runtime.releaseIdempotent({ command, key }): Promise<void>`：放开一把幂等键，之后同一键照常执行。用于 `pending`（崩在回调中途、结果没存上）和读不出的坏条目；放开已完成的键等于让下一次重新执行。键不在也算成功（幂等）。
+- `runtime.releaseIdempotent({ command, key }): Promise<void>`：放开一把幂等键，之后同一键照常执行。用于 `pending`（崩在回调中途、结果没存上、回调报了需对账）和读不出的坏条目；放开已完成的键等于让下一次重新执行。键不在也算成功（幂等）；本 Runtime 里还在跑的键拒绝（见 B4）；`agent-start` 拒绝（见 A）。
 - `FunctionContractInput.validators?: FunctionValidators`：`runtime.functions.register({ id, version, label, validators })` 一步登记加挂上，拿回的引用直接能跑。
 - Registry `put` 在点名墓碑那一版时（`expectedAt` = `identity()` 读到的 `at`）按原身份重建已清除的行。只许新建（`expectedAt: 0`）的写仍被墓碑挡住，所以记忆「删除后原键不能复活」不变。
 
 ## D. 注意事项
 
 - 没做：Registry 键的双射编码（`acme` 与 `acme.sub` 前缀歧义）。改键编码等于换存储格式，牵动记忆一侧十余个测试的固定键与旧格式夹具，且与并行的记忆切片冲突；`scanValidated` 遇到真歧义仍报 `STORAGE_RECONCILE_REQUIRED`（原样）。见未做清单。
-- 没做：去掉 Registry 单行读的第三次读（读正文后再读一次索引）。没有一致快照的 Host（内存 Host、Tauri Host）上，它是「正文和版本号来自同一版」的唯一证明；去掉会让调用方拿旧正文配新版本号去 CAS。要省，得让 Tauri Host 提供一致快照（`observations`），不在本刀范围。只删了版本相同之后对索引的重复解码。
+- 没做：去掉 Registry 单行读的第三次读（读正文后再读一次索引）。没有一致快照的 Host（内存 Host、Tauri Host）上，它是「正文和版本号来自同一版」的唯一证明；去掉会让调用方拿旧正文配新版本号去 CAS。要省，得让 Tauri Host 提供一致快照（`observations`），不在本刀范围。
 - 没做：`assertAssembled` 与 `assertSlotReady` 合并（调用点在 `composition/core/agent-run-admission.ts`，归 R4-10）。
 - 函数结果缓存只记成功：一次超时后同键重试会再打一次模型（再花一次钱）。要限制花费，用预算与 App 自己的重试策略。
-- 本机已有的 `function-attempt` 旧记录（`prepared` / `dispatched`）读得回来、被忽略，那些键可以直接重跑；不需要清库。

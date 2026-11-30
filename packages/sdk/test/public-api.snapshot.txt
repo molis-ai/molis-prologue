@@ -5171,7 +5171,7 @@ export interface FunctionAttempt {
     readonly idempotencyKey: string;
     readonly contractVersion: number;
     readonly inputFingerprint: string;
-    readonly receipt?: FunctionReceipt;
+    readonly receipt: FunctionReceipt;
 }
 
 function/core/execute.d.ts :: FunctionAttemptStore

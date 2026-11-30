@@ -263,10 +263,15 @@ async function readRegistryRow<T>(store: Pick<ScopedStorage, "get" | "readSecure
     throw error;
   }
   // 索引与加密正文是两个 Host 读取；同一版本前后夹住正文才可交给领域。
-  // 每次提交都推进存储版本，所以版本没变就是索引没变，不用再解一遍。
+  // 版本号相同还不够：物理清除之后同一 id 重建会从版本 1 重新数，索引也要对得上。
   const after = await store.get({ kind, id });
   if (after?.version !== record.version || after.tombstoned) {
     throw createPrologueError("STORAGE_CONFLICT", "That registry row changed while its body was being read.");
+  }
+  const checked = decodeMetadata(after, isPersistedRow, "registry row");
+  if (checked.shape !== held.shape || checked.state !== held.state || checked.scope !== held.scope
+    || checked.rowId !== held.rowId || checked.version !== held.version) {
+    throw createPrologueError("STORAGE_CONFLICT", "That registry row's shape changed while its body was being read.");
   }
   let value: T;
   try { value = JSON.parse(new TextDecoder().decode(bytes)) as T; }
