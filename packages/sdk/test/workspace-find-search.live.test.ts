@@ -220,10 +220,10 @@ describe("内容正则检索", () => {
   });
 
   it("W-07：只拦真嵌套量词——`?`、转义、字符类、组前缀不算", () => {
-    for (const fine of ["(?:https?:\\/\\/)+", "(?:https?://www\\.)+", "(?<host>ab)+", "(\\+\\d)+", "([+*]x)+", "(a{3})+", "(?:ab?)*"]) {
+    for (const fine of ["(?:https?:\\/\\/)+", "(?:https?://www\\.)+", "(?<host>ab)+", "(\\+\\d)+", "([+*]x)+", "(a{3})+", "(?:ab?)*", "(\\d|\\w)+", "([ab]|[cd])+", "(?<=a)b+", "(?:x?|y)+"]) {
       expect(() => assertPatternIsSafe(fine), fine).not.toThrow();
     }
-    for (const bad of ["(a+)+", "(a*)*", "(?:a{1,3})+", "(x+y)*", "(?:\\w+\\s?)+$"]) {
+    for (const bad of ["(a+)+", "(a*)*", "(?:a{1,3})+", "(x+y)*", "(?:\\w+\\s?)+$", "(a?a?)+$", "(\\s?\\w?)+$", "(?:a|a)+", "(?:x|[ab]|x)*"]) {
       expect(failure(() => assertPatternIsSafe(bad)).code, bad).toBe("RUNTIME_OPTIONS_INVALID");
     }
   });

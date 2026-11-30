@@ -3578,25 +3578,6 @@ export declare function createIgnoreRules(input?: {
     readonly ignored?: readonly string[];
 }): IgnoreRules;
 
-context/core/ignore.d.ts :: HARD_SENSITIVE
-HARD_SENSITIVE: readonly [
-    ".env",
-    ".npmrc",
-    ".netrc",
-    ".git-credentials",
-    ".pypirc",
-    ".pgpass",
-    "id_rsa",
-    "id_ed25519",
-    "id_ecdsa",
-    "id_dsa",
-    ".pem",
-    ".p12",
-    ".pfx",
-    ".aws",
-    ".ssh"
-]
-
 context/core/ignore.d.ts :: IgnoreRules
 export interface IgnoreRules {
     isVisible(relativePath: string): boolean;
@@ -6119,6 +6100,25 @@ export type ProviderReason = "context-overflow" | "quota-exceeded" | "model-not-
 
 kernel/core/glob.d.ts :: globToRegExp
 export declare function globToRegExp(glob: string): RegExp;
+
+kernel/core/hard-sensitive.d.ts :: HARD_SENSITIVE
+HARD_SENSITIVE: readonly [
+    ".env",
+    ".npmrc",
+    ".netrc",
+    ".git-credentials",
+    ".pypirc",
+    ".pgpass",
+    "id_rsa",
+    "id_ed25519",
+    "id_ecdsa",
+    "id_dsa",
+    ".pem",
+    ".p12",
+    ".pfx",
+    ".aws",
+    ".ssh"
+]
 
 kernel/core/identity.d.ts :: AppIdentity
 export interface AppIdentity {

@@ -259,6 +259,8 @@ export async function runtimeIngestSourceFrom(
     const path = entry.path;
     try {
       const file = await reader.read({ path });
+      // 整份读只交了前段的（超过整份读上限）跳过，和原来一样：前段当整份进索引，搜到的就是半份文件。
+      if (file.truncated) continue;
       // 出处就是根内的相对路径。**不带绝对路径**——那是 Host 的内部事实。
       chunks.push({ id: path, text: file.text, origin: path });
     } catch {
@@ -283,6 +285,8 @@ export async function runtimeDiscoverSkillsIn(
     maxSummaryChars: runtimeConfig.skill.maxSummaryChars,
     // **唯一的入口是「读」。** 结构上就跑不了 payload。
     read: async (dir) => {
+      // 整份读（到 Host 的 2 MiB 上限），不是整份读上限那一截前段：一份 SKILL.md 只读到前段就会当成整份装进来。
+      const whole = async (path: string): Promise<string> => (await reader.read({ path, forEdit: true })).text;
       const listed = await reader.list({ path: dir });
       const files: { path: string; text: string }[] = [];
       for (const entry of listed.entries) {
@@ -294,17 +298,11 @@ export async function runtimeDiscoverSkillsIn(
               child.kind === "file" &&
               /(?:^|\/)SKILL\.md$/i.test(child.path)
             ) {
-              files.push({
-                path: child.path,
-                text: (await reader.read({ path: child.path })).text,
-              });
+              files.push({ path: child.path, text: await whole(child.path) });
             }
           }
         } else if (/(?:^|\/)SKILL\.md$/i.test(entry.path)) {
-          files.push({
-            path: entry.path,
-            text: (await reader.read({ path: entry.path })).text,
-          });
+          files.push({ path: entry.path, text: await whole(entry.path) });
         }
       }
       return files;

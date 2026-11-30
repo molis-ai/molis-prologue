@@ -20,7 +20,12 @@
 10. **授权根上的忽略文件坏行只跳过那一行**（`W-07`）。`.gitignore` / `.ignore` 里有指到根外的行（`../secrets`）时，`authorize` / `adopt` 原来报 `CONTEXT_IGNORE_INVALID`、不登记；现在跳过那一行，授权照常成立，`AuthorizedRoot.ignoreLines` 里没有那一行。App 配置 `config.context.ignored` 里写越根的仍报 `CONTEXT_IGNORE_INVALID`。
 11. **续跑子任务换新授权根不再要求「这份授权没被别的尝试用过」**（`W-07`，删 `unusedRoots`）。原来报 `SUBAGENT_ESCALATION`（"A renewed workspace grant must be unused by other attempts."）；其余核对（父任务与尝试对得上、档位不宽于原来）不变。
 
-12. **Host 自己的存储目录经工作区进不去**（单一写主人，补 `W-02` 放开 `.prologue` 之后的口子）。Node Host 的 `storageRoot`（默认 `~/.prologue/store/…`）、Tauri Host 的 App 私有数据目录下 `store` 落在某一份授权根里时，读、写、列举、检索、命令工作目录都报 `ROOT_PATH_PROTECTED`；授权这个目录或它里面的目录也报 `ROOT_PATH_PROTECTED`。按真实路径判、与名字无关；同一父目录里的别的文件照常。只有 App 把包含存储的目录（如家目录）整个授权成根时才碰得到。
+12. **整份读交前段之后，读整份的那几处不把前段当整份**：`runtime.ingestSourceFrom` 碰到超过整份读上限的文件照旧跳过（不进索引，和原来一样）；`runtime.discoverSkillsIn` 读 `SKILL.md` 改读整份（到 Host 的 2 MiB 上限）——原来一份超过 64 KiB 的 `SKILL.md` 会让它所在那一整个目录的 Skill 都发现不到；项目指令超了照旧改走 2000 行行窗、截断留痕。
+13. **链到真凭据的路径点名也读不到、写不进**（`C-03`）。Node 与 Tauri Host 按真实路径再判一次硬敏感名单：`dist/cfg` 是链到 `../.env` 的符号链接时，读、写、`readBytes`、命令工作目录与 `rm` 等的操作数都报 `ROOT_PATH_PROTECTED`；原来域那一侧只看点名的路径，放过去了。链到模板（`.env.example`）的照读。
+14. **Host 自己的存储目录经工作区进不去**（单一写主人，补 `W-02` 放开 `.prologue` 之后的口子）。Node Host 的 `storageRoot`（默认 `~/.prologue/store/…`）、Tauri Host 的 App 私有数据目录下 `store` 落在某一份授权根里时，读、写、列举、检索、命令工作目录都报 `ROOT_PATH_PROTECTED`；授权这个目录或它里面的目录也报 `ROOT_PATH_PROTECTED`。按真实路径判、与名字无关；同一父目录里的别的文件照常。只有 App 把包含存储的目录（如家目录）整个授权成根时才碰得到。
+
+15. **正则安全判据**在第 9 条之外，仍拒一个被量词套住的组里有两个以上 `?`（`(a?a?)+`、`(\s?\w?)+`）或两个一模一样的分支（`(?:a|a)+`）的；`(\d|\w)+`、`([ab]|[cd])+` 不拒。
+16. **`.prologue/instructions.md` 与 `.prologue/skills` 这两个默认值在真实 Host 上真的生效了**（原来 Host 连读 `.prologue/` 都拒，默认名单里写着却读不到）。项目指令仍受 `projectTrusted` 管。`.husky` / `.claude` 可写之后，SDK 之外信这两个目录的工具（git 钩子、别的编码助手）会读到 Agent 改过的内容——要不要再加一道是 App 的事。
 
 ## C. 新增
 
@@ -32,6 +37,8 @@
 
 ## D. 注意事项
 
+- `READ_ONLY_METADATA` 的字面元组类型变窄（`[".git", "node_modules"]`）；它从包入口导出，Work 侧没有引用它。`claimUnusedWorkspaceRoot` 从来没从包入口导出过（只在模块内部）。
+- 续跑子任务换授权根不再要求「这份授权没被别的尝试用过」之后，换上的根可以和父任务或兄弟任务正在用的根是同一份（只有 App 自己这样传才会发生）；两边共用同一本「看过什么」的账。
 - `W-04` 的另两半没做：「只在要问人时才生成完整审查快照」要改副作用链的准备顺序（`reviewRef` 现在是提案的一部分、进账、进恢复核对），且 App 读已放行写入的 `reviewRef` 看差异的用法会断；「大文件 / 二进制检查点按摘要回退」要改 `RewindReview.files[].current/restored.text` 的形状。两样都会让 Work 改代码，按本刀「只改行为」的口径留下，记进 [未做清单](./not-done.md)。
 - `node_modules` 仍只读（合同 `W-02` 只点名 `.prologue` / `.claude` / `.husky`；统筹定为不放开）。
 - Host 存储目录的守卫只管工作区这条路（读写、命令工作目录、`rm` 等的操作数）；在工作目录是它上级时，一条命令自己在进程里改存储（`node -e …`）仍归沙箱档位管，和根里其他文件一样。

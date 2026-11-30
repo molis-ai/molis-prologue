@@ -11,6 +11,49 @@ use uuid::Uuid;
 /// 受保护的元数据目录闭集。必须和 JS 侧 `workspace-path.ts` 一致。
 const PROTECTED_SEGMENTS: [&str; 2] = [".git", "node_modules"];
 
+/// 硬敏感名单。必须和 JS 侧 `kernel/core/hard-sensitive.ts` 的 `HARD_SENSITIVE` 一致（`C-03`）。
+const HARD_SENSITIVE: [&str; 15] = [
+    ".env",
+    ".npmrc",
+    ".netrc",
+    ".git-credentials",
+    ".pypirc",
+    ".pgpass",
+    "id_rsa",
+    "id_ed25519",
+    "id_ecdsa",
+    "id_dsa",
+    ".pem",
+    ".p12",
+    ".pfx",
+    ".aws",
+    ".ssh",
+];
+
+/// 这条路径有没有一段撞在硬敏感名单上。和 JS 侧 `hitsHardSensitive` 同一条判据：`.env.<环境>` 算、模板
+/// （`.example` / `.sample` / `.template`）不算；`.pem` 算，公认的公开证书名和名字带 `pub` 的不算。
+fn hits_hard_sensitive(parts: &[&str]) -> bool {
+    parts.iter().any(|raw| {
+        let part = raw.to_lowercase();
+        if part.starts_with(".env.") {
+            return ![".example", ".sample", ".template"]
+                .iter()
+                .any(|suffix| part.ends_with(suffix));
+        }
+        if part.ends_with(".pem") {
+            return !["cert.pem", "ca.pem", "chain.pem", "fullchain.pem"].contains(&part.as_str())
+                && !part.contains("pub");
+        }
+        HARD_SENSITIVE.iter().any(|pattern| {
+            if matches!(*pattern, ".env" | ".p12" | ".pfx") {
+                part.ends_with(pattern)
+            } else {
+                part == *pattern
+            }
+        })
+    })
+}
+
 /// Host 自己的目录（存储根：会话、检查点、租约）。**单一写主人**：不管它落在哪一份授权根里，工作区的读、写、
 /// 命令工作目录、检索都进不去，按真实路径判；授权它或它里面的目录也拒。装配时登记（[`guard_host_dir`]）。
 /// 和 Node 侧 `NodeWorkspace` 的 `hostDirs` 同一条规则。
@@ -650,6 +693,13 @@ fn assert_canonical_unprotected(
     let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
     if let Some(segment) = protected_segment_of(&parts, access) {
         return Err(protected_error(&segment, access));
+    }
+    // 硬敏感也按真实路径再判（`C-03`）：域那一侧只看得见点名的路径，`dist/cfg` 链到 `../.env` 时它看不出来。
+    if hits_hard_sensitive(&parts) {
+        return Err(HostError::new(
+            "ROOT_PATH_PROTECTED",
+            "That path resolves to a credential file and is not reachable through the workspace.",
+        ));
     }
     assert_not_host_dir(canonical)
 }

@@ -38,7 +38,7 @@ for (const failure of ["none", "delivery", "projection", "projection-held", "par
   let prepareGuardedWrite: (() => Promise<void>) | undefined;
   const refreshing = new Promise<void>(resolve => { entered = resolve; }), held = new Promise<void>(resolve => { release = resolve; });
   const open = async () => {
-    const host = withoutObservations(createNodeHost({ storageRoot: home }));
+    const host = withoutObservations(createNodeHost({ storageRoot: join(home, "store") }));
     const commitBatch = host.storage.commitBatch.bind(host.storage), commit = host.storage.commit.bind(host.storage), list = host.storage.list.bind(host.storage);
     const storage: PrologueHost["storage"] = new Proxy(host.storage, { get(target, name) {
       if (name === "commitGuarded") return async (inputs: Parameters<NonNullable<PrologueHost["storage"]["commitGuarded"]>>[0], check: () => void) => {

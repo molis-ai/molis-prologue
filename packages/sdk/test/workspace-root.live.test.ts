@@ -208,6 +208,35 @@ describe("真实 Host 上的授权根", () => {
     expect(readFileSync(join(a, ".prologue", "instructions.md"), "utf8")).toBe("mine\n");
   });
 
+  it("C-03：点名一条链到真凭据的路径（`dist/cfg -> ../.env`）也读不到、写不进——Host 按真实路径再判", async () => {
+    writeFileSync(join(a, ".env"), "SECRET_TOKEN=must-not-be-seen\n");
+    writeFileSync(join(a, ".env.example"), "API_KEY=\n");
+    mkdirSync(join(a, "dist"));
+    symlinkSync(join(a, ".env"), join(a, "dist", "cfg"));
+    symlinkSync(join(a, ".env.example"), join(a, "dist", "example"));
+    const host = createNodeHost({ storageRoot: join(b, "storage") });
+    await host.declareSandbox({ posture: "workspace-write" });
+    const root = await host.authorizeRoot({ path: a });
+    expect((await failure(() => host.readFile({ rootRef: root.ref, path: "dist/cfg" }))).code).toBe("ROOT_PATH_PROTECTED");
+    expect((await failure(() => host.readBytes({ rootRef: root.ref, path: "dist/cfg", offset: 0, length: 4 }))).code).toBe("ROOT_PATH_PROTECTED");
+    const write = await failure(() =>
+      host.applyPatch({ rootRef: root.ref, path: "dist/cfg", baseText: "SECRET_TOKEN=must-not-be-seen\n", baseExists: true, nextText: "pwned\n" }),
+    );
+    expect(write.code).toBe("ROOT_PATH_PROTECTED");
+    expect(readFileSync(join(a, ".env"), "utf8")).toBe("SECRET_TOKEN=must-not-be-seen\n");
+    // 域那一层点名的是 `dist/cfg`（被忽略的构建目录，W-01 下点名可读）：照样被 Host 挡住。
+    const runtime = await ready();
+    try {
+      const domainRoot = await runtime.workspace.authorize({ path: a });
+      const reader = runtime.workspace.reader(domainRoot.ref, runtime.workspace.ignoreFor(domainRoot.ref));
+      expect((await failure(() => reader.read({ path: "dist/cfg" }))).code).toBe("ROOT_PATH_PROTECTED");
+      // 模板不是凭据：链过去也照读。
+      expect((await reader.read({ path: "dist/example" })).text).toBe("API_KEY=\n");
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
   it("HP-18：按字节读不再封顶 64 KiB——分块读得回整份，摘要始终是整份的", async () => {
     const big = Buffer.alloc(3 * 1024 * 1024 + 17);
     for (let index = 0; index < big.length; index += 1) big[index] = (index * 31) & 0xff;

@@ -834,24 +834,43 @@ const MAX_EXCERPT = 200;
  *
  * **JS 正则没有超时**，所以某些嵌套量词在一条不长的行上就能把进程
  * 挂死（`L5`）。真正安全的做法是丢进 worker 跑并掐表；在那之前，这里拒掉
- * 已知的灾难形状——**真嵌套量词**：组里有不定次数的量词（`*`、`+`、`{m,}` /
- * `{m,n}`），组外又套一个量词。
+ * 已知的灾难形状——一个被量词套住的组里：
  *
- * 只认真量词（`W-07`）：转义的字符（`\+`）、字符类里的字符（`[+*]`）、
- * 至多一次的 `?`（`https?`）和组开头的 `(?:` / `(?<名>` 都不算——`(?:https?:\/\/)+`
- * 这类正常写法不拒。组里真有 `+` / `*`（含 `[^/]+` 这种字符类加量词）照旧拒。
+ * - 有不定次数的量词（`*`、`+`、`{m,}` / `{m,n}`）：`(a+)+`、`(?:[^/]+)+`；
+ * - 有两个以上「至多一次」的 `?`：`(a?a?)+`、`(\s?\w?)+`——一段输入有指数多种拆法；
+ * - 有两个一模一样的分支：`(?:a|a)+`。
+ *
+ * 其余不算（`W-07`）：转义的字符（`\+`）、字符类里的字符（`[+*]`）、只有一个 `?`（`https?`）、
+ * 组开头的 `(?:` / `(?<名>` / 断言前缀——`(?:https?:\/\/)+`、`(foo|bar)+` 这类正常写法不拒。
  * 拒得**明确**：报错说得出为什么，而不是让人对着一个卡住的进程猜。
  */
 export function assertPatternIsSafe(pattern: string): void {
-  // 先抹掉转义和字符类：它们里面的 `+` / `*` 是字面字符，不是量词。
-  const shape = pattern.replace(/\\./g, "x").replace(/\[[^\]]*\]/g, "x");
-  const nested = /\([^()]*(?:[*+]|\{\d*,\d*\})[^()]*\)\s*[*+{]/;
-  if (nested.test(shape)) {
-    throw createPrologueError(
-      "RUNTIME_OPTIONS_INVALID",
-      "That pattern nests a quantifier inside a quantified group, which can backtrack " +
-        "catastrophically; rewrite it without the nested quantifier.",
-    );
+  // 先把转义和字符类各换成一个不带元字符的记号：它们里面的 `+` / `*` / `?` / `|` 是字面字符。
+  // 记号按原文区分（同一个转义或字符类得同一个记号），重复分支才认得出来。
+  const tokens = new Map<string, string>();
+  const token = (text: string): string => {
+    let held = tokens.get(text);
+    if (held === undefined) {
+      held = String.fromCharCode(0xe000 + tokens.size);
+      tokens.set(text, held);
+    }
+    return held;
+  };
+  const shape = pattern.replace(/\\./g, token).replace(/\[[^\]]*\]/g, token);
+  for (const group of shape.matchAll(/\(([^()]*)\)\s*[*+{]/g)) {
+    const body = (group[1] as string).replace(/^\?(?:[:=!]|<[=!]|<[^>]*>)/, "");
+    const branches = body.split("|");
+    if (
+      /[*+]|\{\d*,\d*\}/.test(body) ||
+      (body.match(/\?/g)?.length ?? 0) >= 2 ||
+      new Set(branches).size < branches.length
+    ) {
+      throw createPrologueError(
+        "RUNTIME_OPTIONS_INVALID",
+        "That pattern nests a quantifier inside a quantified group, which can backtrack " +
+          "catastrophically; rewrite it without the nested quantifier.",
+      );
+    }
   }
   try {
     new RegExp(pattern);

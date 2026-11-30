@@ -19,7 +19,7 @@
 - **槽（可换执行逻辑）：** `context-pack`——这一轮装什么进上下文；`context-compaction`——满了怎么压。
   - **可用性：** `context-pack` ✅ 已建（收一份 `ContextPack` 打包器）；`context-compaction` ✅ 已建（收一份 `ContextCompactor`，已接到 Agent 循环与分支摘要，SDK 不内置摘要器——没挂就报 `unavailable`，超预算时明确失败而非静默丢历史）。整张槽状态表见 [AGENTS.md §3.7.1](../../../../AGENTS.md)。
 - **可配（`config.<模块>`）：** `config.context.instructionNames`（默认 `AGENTS.md` / `CLAUDE.md` / `.prologue/instructions.md`，按相对路径后缀匹配）、`config.context.maxInstructionChars`（单份说明上限，默认 `MAX_INSTRUCTION_CHARS = 100_000`）、`config.context.ignored`、预算档、`config.context.microCompaction`（旧工具观察收成短标记：`keepRecentTurns` 最近几轮全文、`minBytes` 多小的不收、`stepTurns` 默认 4 按批推进切点保前缀缓存稳定，设 1 恢复逐轮滚动；改世界那一笔的回执不收，见 `MicroCompactible.rereadable`）。
-- **不可配（硬边界）：** `HARD_SENSITIVE` 硬敏感名单——配掉就没有笼子。
+- **不可配（硬边界）：** `HARD_SENSITIVE` 硬敏感名单——配掉就没有笼子。判据（`hitsHardSensitive`）住在 `kernel`，忽略规则、`effect-policy` 的硬拒绝表和 Host 按真实路径的复核共用这一份（Tauri Host 有对账的 Rust 版）。
 
 判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**
 

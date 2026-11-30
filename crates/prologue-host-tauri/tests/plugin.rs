@@ -609,6 +609,74 @@ fn the_host_store_is_unreachable_through_a_root_that_contains_it() {
     cleanup_app_data(&app);
 }
 
+/// `C-03`：点名一条链到真凭据的路径（`dist/cfg -> ../.env`）也读不到、写不进——按真实路径再判。
+/// 模板（`.env.example`）不是凭据，链过去照读。和 Node Host 同一条规则。
+#[test]
+fn a_symlink_to_a_credential_file_is_refused_by_its_real_path() {
+    let dir = std::env::temp_dir().join(format!("prologue-plugin-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(dir.join("dist")).unwrap();
+    std::fs::write(dir.join(".env"), "SECRET_TOKEN=must-not-be-seen\n").unwrap();
+    std::fs::write(dir.join(".env.example"), "API_KEY=\n").unwrap();
+    std::os::unix::fs::symlink(dir.join(".env"), dir.join("dist/cfg")).unwrap();
+    std::os::unix::fs::symlink(dir.join(".env.example"), dir.join("dist/example")).unwrap();
+
+    let app = app();
+    let window = window(&app);
+    invoke(
+        &window,
+        "sandbox_declare",
+        json!({"posture":"workspace-write"}),
+    )
+    .expect("declare writes");
+    invoke(
+        &window,
+        "handshake",
+        json!({ "app": { "appId": "prologue.harness", "appVersion": "0.1.0" } }),
+    )
+    .expect("handshake");
+    let grant = invoke(
+        &window,
+        "workspace_authorize",
+        json!({ "path": dir.to_string_lossy() }),
+    )
+    .expect("authorize");
+    let root_ref = grant["ref"].clone();
+
+    let read = invoke(
+        &window,
+        "workspace_read",
+        json!({ "rootRef": root_ref, "path": "dist/cfg" }),
+    )
+    .expect_err("credential via symlink");
+    assert_eq!(read["code"], "ROOT_PATH_PROTECTED");
+    let write = invoke(
+        &window,
+        "workspace_apply_patch",
+        json!({
+            "rootRef": root_ref,
+            "path": "dist/cfg",
+            "baseExists": true,
+            "baseText": "SECRET_TOKEN=must-not-be-seen\n",
+            "nextText": "pwned\n"
+        }),
+    )
+    .expect_err("credential via symlink");
+    assert_eq!(write["code"], "ROOT_PATH_PROTECTED");
+    assert_eq!(
+        std::fs::read_to_string(dir.join(".env")).unwrap(),
+        "SECRET_TOKEN=must-not-be-seen\n"
+    );
+    let template = invoke(
+        &window,
+        "workspace_read",
+        json!({ "rootRef": root_ref, "path": "dist/example" }),
+    )
+    .expect("a template reads");
+    assert_eq!(template["text"], "API_KEY=\n");
+
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 fn cleanup_app_data(app: &tauri::App<tauri::test::MockRuntime>) {
     if let Ok(dir) = app.path().app_data_dir() {
         let _ = std::fs::remove_dir_all(dir);

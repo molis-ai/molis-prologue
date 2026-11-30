@@ -17,7 +17,7 @@ import { constants as bufferConstants } from "node:buffer";
 import { open as openAsync, type FileHandle } from "node:fs/promises";
 import { createHash, randomBytes } from "node:crypto";
 import { basename, join, relative, resolve, sep } from "node:path";
-import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, hitsHardSensitive, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import { isSkippedDir, normalizeRelativePath, protectedPathError, protectedSegmentOf, type PathAccess } from "../core/workspace-path.js";
 import type { WorkspaceEntry, WorkspaceGrant, WorkspaceMatch } from "../core/contract.js";
 
@@ -515,6 +515,13 @@ function assertInsideAndUnprotected(root: string, canonical: string, access: Pat
   // 按**真实路径**再判一次：`.git/HEAD` 是链到 `.git/config` 的符号链接时，这里拦得住。
   const held = protectedSegmentOf(rel.replaceAll("\\", "/").split("/"), access);
   if (held !== undefined) throw protectedPathError(held, access);
+  // 硬敏感也按真实路径再判（`C-03`）：域那一侧只看得见点名的路径，`dist/cfg` 链到 `../.env` 时它看不出来。
+  if (hitsHardSensitive(rel)) {
+    throw createPrologueError(
+      "ROOT_PATH_PROTECTED",
+      "That path resolves to a credential file and is not reachable through the workspace.",
+    );
+  }
 }
 
 function rejectDanglingSymlink(joined: string): void {
