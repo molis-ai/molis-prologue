@@ -1,5 +1,7 @@
 //! 生产进程主人在真实进程与管道上的回归。
-use prologue_host_tauri::testing::{CommandGrants, GrantAccess, PathGrant, Processes};
+use prologue_host_tauri::testing::{
+    CommandGrants, GrantAccess, PathGrant, Processes, SpawnOptions,
+};
 use std::fs;
 use std::path::PathBuf;
 
@@ -27,8 +29,9 @@ fn poll_background(
 
 #[test]
 fn background_drains_both_pipes_before_the_process_exits() {
+    // `HP-27`：窗口只留最新的字节，旧的滑出去并报丢了多少；子进程从不因为没人读而卡住。
     let dir = temp_dir("background-pipes");
-    let mutation = Processes::new();
+    let mutation = Processes::new().with_output_window(65536);
     mutation
         .start_background(
             "python3",
@@ -39,6 +42,7 @@ fn background_drains_both_pipes_before_the_process_exits() {
             &dir,
             &["PATH".into()],
             "both",
+            &SpawnOptions::default(),
         )
         .unwrap();
     let result = poll_background(&mutation, "both");
@@ -48,13 +52,70 @@ fn background_drains_both_pipes_before_the_process_exits() {
     assert_eq!(result.stdout, "done");
     assert_eq!(result.exit_code, Some(0));
     assert_eq!(result.stderr.len(), 65536);
+    assert_eq!(result.stderr_dropped_bytes, Some(262144 - 65536));
+    assert_eq!(result.dropped_bytes, None);
     assert!(result.truncated);
+}
+
+#[test]
+fn background_output_past_the_old_64_kib_cap_keeps_the_newest_bytes() {
+    // 原来后台输出一辈子只留前 64 KiB，之后的全丢。现在窗口滑动：最后那几行（报错多半在那儿）一定在。
+    let dir = temp_dir("background-tail");
+    let processes = Processes::new();
+    processes
+        .start_background(
+            "python3",
+            &[
+                "-c".into(),
+                "import sys\nfor n in range(40000): print(f'line {n:06d}')".into(),
+            ],
+            &dir,
+            &["PATH".into()],
+            "tail",
+            &SpawnOptions::default(),
+        )
+        .unwrap();
+    let receipt = processes.wait_background("tail").unwrap();
+    fs::remove_dir_all(dir).ok();
+    assert_eq!(receipt.exit_code, Some(0));
+    assert!(
+        !receipt.truncated,
+        "{} bytes fit the default window",
+        receipt.stdout.len()
+    );
+    assert!(receipt.stdout.len() > 64 * 1024);
+    assert!(receipt.stdout.ends_with("line 039999\n"));
+
+    let dir = temp_dir("background-tail-small");
+    let small = Processes::new().with_output_window(4096);
+    small
+        .start_background(
+            "python3",
+            &[
+                "-c".into(),
+                "import sys\nfor n in range(40000): print(f'line {n:06d}')".into(),
+            ],
+            &dir,
+            &["PATH".into()],
+            "tail",
+            &SpawnOptions::default(),
+        )
+        .unwrap();
+    let receipt = small.wait_background("tail").unwrap();
+    fs::remove_dir_all(dir).ok();
+    assert!(receipt.truncated);
+    assert!(
+        receipt.stdout.starts_with("…["),
+        "{}",
+        &receipt.stdout[..40]
+    );
+    assert!(receipt.stdout.ends_with("line 039999\n"));
 }
 
 #[test]
 fn background_multibyte_limit_and_cursor_never_panic() {
     let dir = temp_dir("background-utf8");
-    let mutation = Processes::new();
+    let mutation = Processes::new().with_output_window(65536);
     mutation
         .start_background(
             "python3",
@@ -65,6 +126,7 @@ fn background_multibyte_limit_and_cursor_never_panic() {
             &dir,
             &["PATH".into()],
             "utf8",
+            &SpawnOptions::default(),
         )
         .unwrap();
     let result = poll_background(&mutation, "utf8");
@@ -73,10 +135,12 @@ fn background_multibyte_limit_and_cursor_never_panic() {
     assert!(result.stdout.len() <= 65536);
     assert!(result.stdout.chars().all(|one| one == '汉'));
     assert!(result.truncated);
-    assert!(
-        mutation.read_background("utf8", 1).is_err(),
-        "a cursor inside a codepoint must fail safely"
-    );
+    // 窗口起点切在半个字符上：那半个算丢掉的，交出来的仍然全是完整字符。
+    assert_eq!(result.dropped_bytes, Some(66000 - result.stdout.len()));
+    // 游标落在早已滑出去、又在字符中间的位置：照读，不报错。
+    let late = mutation.read_background("utf8", 1).unwrap();
+    assert!(late.truncated);
+    assert_eq!(late.stdout, result.stdout);
     assert!(
         mutation
             .read_background("utf8", result.cursor)
@@ -91,7 +155,7 @@ fn background_multibyte_limit_and_cursor_never_panic() {
 fn interactive_drains_stderr_and_reports_the_actual_exit() {
     let dir = temp_dir("interactive-pipes");
     let mutation = Processes::new();
-    mutation.open_interactive("python3", &["-c".into(), "import os,sys; sys.stdin.readline(); os.write(2,b'e'*262144); os.write(1,b'answer'); sys.exit(7)".into()], &dir, &["PATH".into()], "interactive").unwrap();
+    mutation.open_interactive("python3", &["-c".into(), "import os,sys; sys.stdin.readline(); os.write(2,b'e'*262144); os.write(1,b'answer'); sys.exit(7)".into()], &dir, &["PATH".into()], "interactive", &[]).unwrap();
     mutation.write_interactive("interactive", "go\n").unwrap();
     let result = poll_background(&mutation, "interactive");
     mutation.close_interactive("interactive").unwrap();
@@ -99,7 +163,8 @@ fn interactive_drains_stderr_and_reports_the_actual_exit() {
     assert!(result.done, "interactive stderr must not block the child");
     assert_eq!(result.stdout, "answer");
     assert_eq!(result.exit_code, Some(7));
-    assert!(result.truncated);
+    // 256 KiB 的 stderr 越过了原来 64 KiB 的一辈子上限，照样交得出来、没丢（`HP-27`）。
+    assert!(!result.truncated);
 }
 
 #[test]
@@ -108,7 +173,7 @@ fn a_closed_interactive_session_reads_done_once_and_is_then_gone() {
     let dir = temp_dir("interactive-close");
     let processes = Processes::new();
     processes
-        .open_interactive("cat", &[], &dir, &["PATH".into()], "closing")
+        .open_interactive("cat", &[], &dir, &["PATH".into()], "closing", &[])
         .expect("open");
     processes.close_interactive("closing").expect("close");
     processes.close_interactive("closing").expect("close twice");
@@ -137,6 +202,7 @@ fn runs_a_real_process_and_reports_the_exit_code() {
             5_000,
             None,
             None,
+            &SpawnOptions::default(),
         )
         .expect("run");
     assert_eq!(receipt.exit_code, Some(0));
@@ -145,7 +211,16 @@ fn runs_a_real_process_and_reports_the_exit_code() {
 
     // 失败也是执行事实，不是异常。
     let failed = mutation
-        .run_command("false", &[], &dir, &["PATH".into()], 5_000, None, None)
+        .run_command(
+            "false",
+            &[],
+            &dir,
+            &["PATH".into()],
+            5_000,
+            None,
+            None,
+            &SpawnOptions::default(),
+        )
         .expect("run");
     assert_ne!(failed.exit_code, Some(0));
 
@@ -157,7 +232,7 @@ fn background_exposes_progress_and_cancels_the_process_tree() {
     let dir = temp_dir("background-cancel");
     let processes = Processes::new();
     processes.start_background("python3", &["-c".into(),
-        "import os,subprocess,time; subprocess.Popen(['python3','-c',\"import time; time.sleep(.6); open('late','w').write('escaped')\"]); os.write(1,b'ready'); time.sleep(10)".into()], &dir, &["PATH".into()], "tree").unwrap();
+        "import os,subprocess,time; subprocess.Popen(['python3','-c',\"import time; time.sleep(.6); open('late','w').write('escaped')\"]); os.write(1,b'ready'); time.sleep(10)".into()], &dir, &["PATH".into()], "tree", &SpawnOptions::default()).unwrap();
     let until = std::time::Instant::now() + std::time::Duration::from_secs(3);
     loop {
         let held = processes.read_background("tree", 0).unwrap();
@@ -189,7 +264,7 @@ fn partial_utf8_waits_for_the_next_chunk_and_keeps_the_cursor() {
     let dir = temp_dir("interactive-utf8");
     let processes = Processes::new();
     processes.open_interactive("python3", &["-c".into(),
-        "import os,sys; os.write(1,b'a\\xe6\\xb1'); sys.stdin.readline(); os.write(1,b'\\x89b')".into()], &dir, &["PATH".into()], "chunks").unwrap();
+        "import os,sys; os.write(1,b'a\\xe6\\xb1'); sys.stdin.readline(); os.write(1,b'\\x89b')".into()], &dir, &["PATH".into()], "chunks", &[]).unwrap();
     let until = std::time::Instant::now() + std::time::Duration::from_secs(3);
     let prefix = loop {
         let held = processes.read_background("chunks", 0).unwrap();
@@ -222,18 +297,45 @@ fn denies_dangerous_executables_and_paths() {
 
     for bad in ["sudo", "mkfs", "chown", "dd"] {
         let error = mutation
-            .run_command(bad, &[], &dir, &[], 1_000, None, None)
+            .run_command(
+                bad,
+                &[],
+                &dir,
+                &[],
+                1_000,
+                None,
+                None,
+                &SpawnOptions::default(),
+            )
             .expect_err("should deny");
         assert_eq!(error.code(), "COMMAND_DENIED", "{bad}");
     }
     // `rm` 不再一律拒（`D-20`），但没有授权根包着工作目录时它哪儿也删不了。
     let error = mutation
-        .run_command("rm", &["x".into()], &dir, &[], 1_000, None, None)
+        .run_command(
+            "rm",
+            &["x".into()],
+            &dir,
+            &[],
+            1_000,
+            None,
+            None,
+            &SpawnOptions::default(),
+        )
         .expect_err("should deny");
     assert_eq!(error.code(), "COMMAND_DENIED");
     // 根外的绝对路径也拒——只接受裸名或根里的本地脚本。
     let error = mutation
-        .run_command("/bin/echo", &[], &dir, &[], 1_000, None, None)
+        .run_command(
+            "/bin/echo",
+            &[],
+            &dir,
+            &[],
+            1_000,
+            None,
+            None,
+            &SpawnOptions::default(),
+        )
         .expect_err("should deny");
     assert_eq!(error.code(), "COMMAND_DENIED");
 
@@ -248,7 +350,16 @@ fn does_not_pass_environment_outside_the_allowlist() {
 
     let mutation = Processes::new();
     let receipt = mutation
-        .run_command("env", &[], &dir, &["PATH".into()], 5_000, None, None)
+        .run_command(
+            "env",
+            &[],
+            &dir,
+            &["PATH".into()],
+            5_000,
+            None,
+            None,
+            &SpawnOptions::default(),
+        )
         .expect("run");
     // 白名单里只有 PATH——探针变量不该出现。
     assert!(
@@ -275,6 +386,7 @@ fn times_out_without_pretending_to_succeed_or_fail() {
             150,
             None,
             None,
+            &SpawnOptions::default(),
         )
         .expect("run");
     assert!(receipt.timed_out);
@@ -300,6 +412,7 @@ fn drains_stdout_and_stderr_together_and_flags_truncation() {
             5_000,
             None,
             None,
+            &SpawnOptions::default(),
         )
         .expect("run");
     // 双管道同时排空：不能被满管道堵住再等到超时。
@@ -346,6 +459,7 @@ fn cancel_kills_the_process_tree_and_does_not_claim_success() {
             20_000,
             Some("c1"),
             None,
+            &SpawnOptions::default(),
         )
         .expect("run");
     let did = handle.join().expect("join");
@@ -382,6 +496,7 @@ fn timeout_covers_descendants_after_the_parent_exits() {
             150,
             None,
             None,
+            &SpawnOptions::default(),
         )
         .expect("run");
     assert!(receipt.timed_out);
@@ -412,6 +527,7 @@ fn caps_output_in_bytes_and_keeps_valid_utf8() {
             5_000,
             None,
             None,
+            &SpawnOptions::default(),
         )
         .expect("run");
     assert!(!receipt.timed_out);
@@ -445,6 +561,7 @@ fn caps_decoded_replacement_text_not_just_raw_bytes() {
             5_000,
             None,
             None,
+            &SpawnOptions::default(),
         )
         .expect("run");
     assert!(!receipt.timed_out);
@@ -487,6 +604,7 @@ fn grants_are_rechecked_at_the_host_and_a_bad_one_spawns_nothing() {
             5_000,
             None,
             Some(&relative),
+            &SpawnOptions::default(),
         )
         .expect_err("relative grant must be denied");
     assert_eq!(error.code(), "COMMAND_DENIED");
@@ -509,6 +627,7 @@ fn grants_are_rechecked_at_the_host_and_a_bad_one_spawns_nothing() {
             5_000,
             None,
             Some(&empty),
+            &SpawnOptions::default(),
         )
         .expect_err("empty grant must be denied");
     assert_eq!(error.code(), "COMMAND_DENIED");
@@ -531,8 +650,554 @@ fn grants_are_rechecked_at_the_host_and_a_bad_one_spawns_nothing() {
             5_000,
             None,
             Some(&named),
+            &SpawnOptions::default(),
         )
         .expect("run");
     assert_eq!(receipt.exit_code, Some(0));
     assert!(marker.exists());
+}
+
+#[test]
+fn stdin_is_delivered_and_then_closed() {
+    // 命令型钩子的载荷走 stdin（`PL-18`）：写完就关，读到 EOF 的子进程才会退出。
+    let dir = temp_dir("stdin");
+    let processes = Processes::new();
+    let payload = format!(
+        "{{\"event\":\"tool-before\",\"input\":\"{}\"}}",
+        "x".repeat(300_000)
+    );
+    let receipt = processes
+        .run_command(
+            "python3",
+            &[
+                "-c".into(),
+                "import sys; data = sys.stdin.read(); print(len(data), data[:10])".into(),
+            ],
+            &dir,
+            &["PATH".into()],
+            10_000,
+            None,
+            None,
+            &SpawnOptions {
+                stdin: Some(payload.clone()),
+                env_without_userinfo: Vec::new(),
+            },
+        )
+        .unwrap();
+    assert_eq!(receipt.exit_code, Some(0), "{}", receipt.stderr);
+    assert!(!receipt.timed_out, "stdin must reach EOF");
+    assert_eq!(
+        receipt.stdout.trim(),
+        format!("{} {}", payload.len(), &payload[..10])
+    );
+
+    // 不给 stdin 时子进程的 stdin 是空的：读一下就是 EOF，不挂住。
+    let empty = processes
+        .run_command(
+            "python3",
+            &[
+                "-c".into(),
+                "import sys; print(len(sys.stdin.read()))".into(),
+            ],
+            &dir,
+            &["PATH".into()],
+            10_000,
+            None,
+            None,
+            &SpawnOptions::default(),
+        )
+        .unwrap();
+    assert_eq!(empty.stdout.trim(), "0");
+
+    // 后台命令同一条。
+    processes
+        .start_background(
+            "cat",
+            &[],
+            &dir,
+            &["PATH".into()],
+            "fed",
+            &SpawnOptions {
+                stdin: Some("piped in".into()),
+                env_without_userinfo: Vec::new(),
+            },
+        )
+        .unwrap();
+    let fed = processes.wait_background("fed").unwrap();
+    assert_eq!(fed.stdout, "piped in");
+    assert_eq!(fed.exit_code, Some(0));
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_long_interactive_session_streams_well_past_64_kib() {
+    // 桌面 stdio MCP 的那条命（`HP-27`）：原来交互输出一辈子 64 KiB，之后的字节全丢，会话就此读不到答复。
+    let dir = temp_dir("interactive-long");
+    let processes = Processes::new();
+    processes
+        .open_interactive(
+            "python3",
+            &[
+                "-c".into(),
+                "import sys\nfor line in sys.stdin:\n    sys.stdout.write(line.strip() * 1000 + '\\n'); sys.stdout.flush()"
+                    .into(),
+            ],
+            &dir,
+            &["PATH".into()],
+            "long",
+            &[],
+        )
+        .unwrap();
+    let mut cursor = 0;
+    let mut total = 0;
+    for round in 0..300 {
+        let word = format!("{:03}", round % 1000);
+        processes
+            .write_interactive("long", &format!("{word}\n"))
+            .unwrap();
+        let mut line = String::new();
+        while !line.ends_with('\n') {
+            let page = processes
+                .read_interactive("long", cursor, Some(5_000))
+                .unwrap();
+            assert!(!page.truncated, "round {round}");
+            assert!(!page.done, "round {round}");
+            cursor = page.cursor;
+            line.push_str(&page.stdout);
+        }
+        assert_eq!(line, format!("{}\n", word.repeat(1000)));
+        total += line.len();
+    }
+    processes.close_interactive("long").unwrap();
+    fs::remove_dir_all(dir).ok();
+    assert!(total > 600 * 1024, "{total}");
+}
+
+#[test]
+fn wait_ms_returns_on_new_bytes_on_exit_on_close_and_at_the_deadline() {
+    use std::time::{Duration, Instant};
+    let dir = temp_dir("interactive-wait");
+    let processes = Processes::new();
+    processes
+        .open_interactive(
+            "python3",
+            &[
+                "-c".into(),
+                "import sys\nfor line in sys.stdin:\n    sys.stdout.write(line); sys.stdout.flush()\n    if line.strip() == 'bye': break"
+                    .into(),
+            ],
+            &dir,
+            &["PATH".into()],
+            "waiting",
+            &[],
+        )
+        .unwrap();
+
+    // 到点：没有输出，等满就回，空手。
+    let started = Instant::now();
+    let idle = processes.read_interactive("waiting", 0, Some(300)).unwrap();
+    let waited = started.elapsed();
+    assert!(idle.stdout.is_empty() && !idle.done);
+    assert!(waited >= Duration::from_millis(280), "{waited:?}");
+    assert!(waited < Duration::from_secs(3), "{waited:?}");
+
+    // 新字节：写进去之后，等着的读马上回，不等满 10 秒。
+    let started = Instant::now();
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            std::thread::sleep(Duration::from_millis(200));
+            processes.write_interactive("waiting", "ping\n").unwrap();
+        });
+        let page = processes
+            .read_interactive("waiting", 0, Some(10_000))
+            .unwrap();
+        assert_eq!(page.stdout, "ping\n");
+    });
+    assert!(started.elapsed() < Duration::from_secs(5));
+
+    // 退出：进程自己结束，等着的读马上回 `done`。
+    let cursor = "ping\n".len();
+    let started = Instant::now();
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            std::thread::sleep(Duration::from_millis(200));
+            processes.write_interactive("waiting", "bye\n").unwrap();
+        });
+        let mut page = processes
+            .read_interactive("waiting", cursor, Some(10_000))
+            .unwrap();
+        let mut seen = page.stdout.clone();
+        while !page.done {
+            page = processes
+                .read_interactive("waiting", page.cursor, Some(10_000))
+                .unwrap();
+            seen.push_str(&page.stdout);
+        }
+        assert_eq!(seen, "bye\n");
+        assert_eq!(page.exit_code, Some(0));
+    });
+    assert!(started.elapsed() < Duration::from_secs(5));
+    processes.close_interactive("waiting").unwrap();
+
+    // 关掉（取消）：等着的读当场醒，交出 `done`，不等到点。
+    processes
+        .open_interactive("cat", &[], &dir, &["PATH".into()], "closing", &[])
+        .unwrap();
+    let started = Instant::now();
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            std::thread::sleep(Duration::from_millis(200));
+            processes.close_interactive("closing").unwrap();
+        });
+        let page = processes
+            .read_interactive("closing", 0, Some(10_000))
+            .unwrap();
+        assert!(page.done);
+        assert_eq!(page.exit_code, None);
+    });
+    assert!(started.elapsed() < Duration::from_secs(5));
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn proxy_values_with_userinfo_are_not_passed() {
+    // `C-02`：点名「值里不许带凭据」的变量，值里带用户名 / 密码就不给子进程；干净的照给；没点名的是 App 的决定，照给。
+    let dir = temp_dir("proxy-userinfo");
+    // SAFETY: 这几个变量名只在这一个测试里用。
+    unsafe {
+        std::env::set_var(
+            "PROLOGUE_RS_PROXY_CRED",
+            "http://user:secret@proxy.example:8080",
+        );
+        std::env::set_var("PROLOGUE_RS_PROXY_BARE", "user:secret@proxy.example:8080");
+        std::env::set_var(
+            "PROLOGUE_RS_PROXY_SLASH",
+            "http:/user:secret@proxy.example:8080",
+        );
+        std::env::set_var("PROLOGUE_RS_PROXY_CLEAN", "http://proxy.example:8080");
+        std::env::set_var(
+            "PROLOGUE_RS_PROXY_NAMED",
+            "http://app:chosen@proxy.example:8080",
+        );
+    }
+    let processes = Processes::new();
+    let names: Vec<String> = [
+        "PATH",
+        "PROLOGUE_RS_PROXY_CRED",
+        "PROLOGUE_RS_PROXY_BARE",
+        "PROLOGUE_RS_PROXY_SLASH",
+        "PROLOGUE_RS_PROXY_CLEAN",
+        "PROLOGUE_RS_PROXY_NAMED",
+    ]
+    .iter()
+    .map(|one| one.to_string())
+    .collect();
+    let checked: Vec<String> = [
+        "PROLOGUE_RS_PROXY_CRED",
+        "PROLOGUE_RS_PROXY_BARE",
+        "PROLOGUE_RS_PROXY_SLASH",
+        "PROLOGUE_RS_PROXY_CLEAN",
+    ]
+    .iter()
+    .map(|one| one.to_string())
+    .collect();
+    let receipt = processes
+        .run_command(
+            "env",
+            &[],
+            &dir,
+            &names,
+            5_000,
+            None,
+            None,
+            &SpawnOptions {
+                stdin: None,
+                env_without_userinfo: checked.clone(),
+            },
+        )
+        .unwrap();
+    assert!(
+        !receipt.stdout.contains("PROLOGUE_RS_PROXY_CRED"),
+        "{}",
+        receipt.stdout
+    );
+    assert!(
+        !receipt.stdout.contains("PROLOGUE_RS_PROXY_SLASH"),
+        "{}",
+        receipt.stdout
+    );
+    assert!(
+        !receipt.stdout.contains("PROLOGUE_RS_PROXY_BARE"),
+        "{}",
+        receipt.stdout
+    );
+    assert!(
+        receipt
+            .stdout
+            .contains("PROLOGUE_RS_PROXY_CLEAN=http://proxy.example:8080")
+    );
+    assert!(
+        receipt
+            .stdout
+            .contains("PROLOGUE_RS_PROXY_NAMED=http://app:chosen@proxy.example:8080")
+    );
+
+    // 交互进程（stdio MCP 走的那一条）同一条。
+    processes
+        .open_interactive("env", &[], &dir, &names, "proxy-env", &checked)
+        .unwrap();
+    let mut page = processes
+        .read_interactive("proxy-env", 0, Some(5_000))
+        .unwrap();
+    let mut seen = page.stdout.clone();
+    while !page.done {
+        page = processes
+            .read_interactive("proxy-env", page.cursor, Some(5_000))
+            .unwrap();
+        seen.push_str(&page.stdout);
+    }
+    processes.close_interactive("proxy-env").unwrap();
+    assert!(!seen.contains("PROLOGUE_RS_PROXY_CRED"), "{seen}");
+    assert!(
+        seen.contains("PROLOGUE_RS_PROXY_CLEAN=http://proxy.example:8080"),
+        "{seen}"
+    );
+    unsafe {
+        for name in [
+            "PROLOGUE_RS_PROXY_CRED",
+            "PROLOGUE_RS_PROXY_BARE",
+            "PROLOGUE_RS_PROXY_SLASH",
+            "PROLOGUE_RS_PROXY_CLEAN",
+            "PROLOGUE_RS_PROXY_NAMED",
+        ] {
+            std::env::remove_var(name);
+        }
+    }
+    fs::remove_dir_all(dir).ok();
+}
+
+fn big_stdin() -> SpawnOptions {
+    SpawnOptions {
+        stdin: Some("x".repeat(8 * 1024 * 1024)),
+        env_without_userinfo: Vec::new(),
+    }
+}
+
+#[test]
+fn a_child_that_exits_without_reading_a_large_stdin_does_not_hang() {
+    let dir = temp_dir("stdin-early-exit");
+    let processes = Processes::new();
+    let started = std::time::Instant::now();
+    let receipt = processes
+        .run_command(
+            "python3",
+            &["-c".into(), "import sys; sys.exit(3)".into()],
+            &dir,
+            &["PATH".into()],
+            20_000,
+            None,
+            None,
+            &big_stdin(),
+        )
+        .unwrap();
+    assert_eq!(receipt.exit_code, Some(3));
+    assert!(!receipt.timed_out);
+    processes
+        .start_background(
+            "python3",
+            &["-c".into(), "import sys; sys.exit(4)".into()],
+            &dir,
+            &["PATH".into()],
+            "early",
+            &big_stdin(),
+        )
+        .unwrap();
+    assert_eq!(
+        processes.wait_background("early").unwrap().exit_code,
+        Some(4)
+    );
+    assert!(started.elapsed() < std::time::Duration::from_secs(15));
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_large_stdin_while_the_child_floods_stdout_does_not_deadlock() {
+    let dir = temp_dir("stdin-flood");
+    let processes = Processes::new();
+    let flood = "import sys\nn = 0\nwhile True:\n    c = sys.stdin.buffer.read(65536)\n    if not c: break\n    n += len(c)\n    sys.stdout.buffer.write(b'y' * len(c)); sys.stdout.flush()\nsys.stderr.write(str(n))";
+    let receipt = processes
+        .run_command(
+            "python3",
+            &["-c".into(), flood.into()],
+            &dir,
+            &["PATH".into()],
+            30_000,
+            None,
+            None,
+            &big_stdin(),
+        )
+        .unwrap();
+    assert!(!receipt.timed_out);
+    assert_eq!(receipt.exit_code, Some(0));
+    assert_eq!(receipt.stderr, (8 * 1024 * 1024).to_string());
+    processes
+        .start_background(
+            "python3",
+            &["-c".into(), flood.into()],
+            &dir,
+            &["PATH".into()],
+            "flood",
+            &big_stdin(),
+        )
+        .unwrap();
+    let receipt = processes.wait_background("flood").unwrap();
+    assert_eq!(receipt.exit_code, Some(0));
+    assert_eq!(receipt.stderr, (8 * 1024 * 1024).to_string());
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn cancelling_mid_write_does_not_hang_and_says_cancelled() {
+    let dir = temp_dir("stdin-cancel");
+    let processes = Processes::new();
+    let sleeper = ["-c".to_string(), "import time; time.sleep(60)".to_string()];
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            assert!(processes.cancel_command("fg-cancel").unwrap());
+        });
+        let receipt = processes
+            .run_command(
+                "python3",
+                &sleeper,
+                &dir,
+                &["PATH".into()],
+                30_000,
+                Some("fg-cancel"),
+                None,
+                &big_stdin(),
+            )
+            .unwrap();
+        assert!(receipt.cancelled);
+        assert_eq!(receipt.exit_code, None);
+    });
+    processes
+        .start_background(
+            "python3",
+            &sleeper,
+            &dir,
+            &["PATH".into()],
+            "bg-cancel",
+            &big_stdin(),
+        )
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert!(processes.cancel_command("bg-cancel").unwrap());
+    let receipt = processes.wait_background("bg-cancel").unwrap();
+    assert!(receipt.cancelled);
+    assert_eq!(receipt.exit_code, None);
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn finished_background_output_is_bounded_oldest_first() {
+    // `L5`：已经结束的后台命令输出合起来不超过 8 扇窗口，从最早结束的那一条起放掉。
+    let dir = temp_dir("background-reap");
+    let processes = Processes::new().with_output_window(4096);
+    for n in 0..12 {
+        let id = format!("done-{n}");
+        processes
+            .start_background(
+                "python3",
+                &[
+                    "-c".into(),
+                    format!("import sys; sys.stdout.write('{}' * 8192)", n % 10),
+                ],
+                &dir,
+                &["PATH".into()],
+                &id,
+                &SpawnOptions::default(),
+            )
+            .unwrap();
+        let receipt = processes.wait_background(&id).unwrap();
+        assert!(receipt.stdout.ends_with(&(n % 10).to_string().repeat(4096)));
+    }
+    // 回收在等待线程里，紧跟在「结束」之后：给它一点时间。
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    while processes.read_background("done-0", 0).is_ok() {
+        assert!(
+            std::time::Instant::now() < until,
+            "the oldest is never released"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let gone = processes.read_background("done-0", 0).unwrap_err();
+    assert_eq!(gone.code(), "COMMAND_FAILED");
+    assert!(
+        format!("{gone:?}").contains("finished and its output was released"),
+        "{gone:?}"
+    );
+    let never = processes.read_background("never-started", 0).unwrap_err();
+    assert!(
+        format!("{never:?}").contains("no background command"),
+        "{never:?}"
+    );
+    let last = processes.read_background("done-11", 0).unwrap();
+    assert!(last.done);
+    assert_eq!(last.stdout, "1".repeat(4096));
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn half_a_character_is_not_new_output_and_stray_bytes_are_not_dropped() {
+    use std::time::{Duration, Instant};
+    let dir = temp_dir("interactive-half");
+    let processes = Processes::new();
+    processes
+        .open_interactive(
+            "python3",
+            &[
+                "-c".into(),
+                "import os,time; os.write(1, b'\\xe6\\xb1'); time.sleep(5)".into(),
+            ],
+            &dir,
+            &["PATH".into()],
+            "half",
+            &[],
+        )
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    let started = Instant::now();
+    let page = processes.read_interactive("half", 0, Some(400)).unwrap();
+    assert!(page.stdout.is_empty() && !page.done);
+    assert!(
+        started.elapsed() >= Duration::from_millis(380),
+        "{:?}",
+        started.elapsed()
+    );
+    processes.close_interactive("half").unwrap();
+
+    processes
+        .open_interactive(
+            "python3",
+            &["-c".into(), "import os; os.write(1, b'\\x80ab')".into()],
+            &dir,
+            &["PATH".into()],
+            "stray",
+            &[],
+        )
+        .unwrap();
+    let mut page = processes.read_interactive("stray", 0, Some(5_000)).unwrap();
+    let mut seen = page.stdout.clone();
+    assert_eq!(page.dropped_bytes, None);
+    while !page.done {
+        page = processes
+            .read_interactive("stray", page.cursor, Some(5_000))
+            .unwrap();
+        assert_eq!(page.dropped_bytes, None);
+        seen.push_str(&page.stdout);
+    }
+    assert_eq!(seen, "\u{fffd}ab");
+    processes.close_interactive("stray").unwrap();
+    fs::remove_dir_all(dir).ok();
 }

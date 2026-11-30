@@ -226,6 +226,8 @@ export function createTauriHost(): PrologueHost {
         argv: [...request.argv],
         cwd: request.cwd,
         envAllowlist: [...request.envAllowlist],
+        envWithoutUserinfo: [...(request.envWithoutUserinfo ?? [])],
+        stdin: request.stdin ?? null,
         timeoutMs: request.timeoutMs,
         commandId: request.commandId ?? null,
       });
@@ -237,7 +239,7 @@ export function createTauriHost(): PrologueHost {
     async readBackgroundOutput(input) {
       const raw = await call("workspace_read_background", {
         commandId: input.commandId,
-        cursor: input.cursor ?? 0,
+        cursor: wireCursor(input.cursor),
       });
       if (typeof raw !== "object" || raw === null) {
         throw createPrologueError("HOST_RESPONSE_INVALID", "Background output was invalid.");
@@ -367,6 +369,7 @@ export function createTauriHost(): PrologueHost {
         argv: [...request.argv],
         cwd: request.cwd,
         envAllowlist: [...request.envAllowlist],
+        envWithoutUserinfo: [...(request.envWithoutUserinfo ?? [])],
         commandId: request.commandId ?? null,
       });
       if (typeof raw !== "object" || raw === null || typeof (raw as { sessionId?: unknown }).sessionId !== "string") {
@@ -383,7 +386,9 @@ export function createTauriHost(): PrologueHost {
     async readInteractive(input) {
       const raw = await call("workspace_read_interactive", {
         sessionId: input.sessionId,
-        cursor: input.cursor ?? 0,
+        cursor: wireCursor(input.cursor),
+        // 原生那侧等：有新输出、进程结束、关掉或到点就回。不给就立刻回。
+        waitMs: input.waitMs === undefined || !(input.waitMs > 0) ? null : Math.min(Math.floor(input.waitMs), Number.MAX_SAFE_INTEGER),
       });
       if (typeof raw !== "object" || raw === null) {
         throw createPrologueError("HOST_RESPONSE_INVALID", "Interactive output was invalid.");
@@ -471,6 +476,8 @@ export function createTauriHost(): PrologueHost {
         argv: [...request.argv],
         cwd: request.cwd,
         envAllowlist: [...request.envAllowlist],
+        envWithoutUserinfo: [...(request.envWithoutUserinfo ?? [])],
+        stdin: request.stdin ?? null,
         timeoutMs: request.timeoutMs,
         commandId: request.commandId ?? null,
         // 点名的声明跟着过线；Rust 侧再核绝对路径，报 `absent` 的它也不假装放开了什么。
@@ -493,6 +500,11 @@ export function createTauriHost(): PrologueHost {
       return readBytesResult(raw);
     },
   };
+}
+
+/** 游标是非负整数（Rust 收 `usize`）：不是的按 0 读，和 Node Host 同一条。 */
+function wireCursor(cursor: number | undefined): number {
+  return cursor === undefined || !Number.isFinite(cursor) ? 0 : Math.min(Math.max(0, Math.floor(cursor)), Number.MAX_SAFE_INTEGER);
 }
 
 function optionalPreviewId(value: unknown, label: string): string | undefined {

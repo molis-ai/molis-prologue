@@ -606,7 +606,6 @@ describe("Port 1c: McpRequestGuard on HTTP and stdio MCP transports", () => {
         guard,
       },
       clientName: "phase-c-stdio",
-      sleep: (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
       now: async () => Date.now(),
     });
     try {

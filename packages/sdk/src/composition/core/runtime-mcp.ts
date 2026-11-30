@@ -73,16 +73,15 @@ export async function runtimeConnectMcp(
                   input.host.openInteractive({ ...request, rootRef: transport.rootRef }),
                 writeInteractive: (held) => input.host.writeInteractive(held),
                 readInteractive: (held) =>
-                  input.host.readInteractive(
-                    held.cursor === undefined
-                      ? { sessionId: held.sessionId }
-                      : { sessionId: held.sessionId, cursor: held.cursor },
-                  ),
+                  input.host.readInteractive({
+                    sessionId: held.sessionId,
+                    ...(held.cursor === undefined ? {} : { cursor: held.cursor }),
+                    ...(held.waitMs === undefined ? {} : { waitMs: held.waitMs }),
+                  }),
                 closeInteractive: (sessionId) => input.host.closeInteractive(sessionId),
               },
               spec: transport,
               clientName: identity.app.appId,
-              sleep: (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
               now: async () => (await input.host.readClock()).monotonicMs,
               onClosed: () => {
                 if (!mcpLifecycle.isBound(ref.id, attempt.epoch)) {

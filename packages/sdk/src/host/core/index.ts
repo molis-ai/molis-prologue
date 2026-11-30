@@ -12,6 +12,7 @@ export type {
 export type {
   CommandReceipt,
   CommandRequest,
+  InteractiveRequest,
   PatchProposal,
   BackgroundOutput,
   Lease,
@@ -60,6 +61,13 @@ export {
   isCapabilityPresent,
   patchBaseUnchanged,
 } from "./contract.js";
+export {
+  carriesUserinfo,
+  clampProcessOutputWindow,
+  DEFAULT_PROCESS_OUTPUT_WINDOW_BYTES,
+  FINISHED_BACKGROUND_OUTPUT_WINDOWS,
+  PROCESS_OUTPUT_WINDOW_RANGE,
+} from "./process-io.js";
 export { isSkippedDir, normalizeRelativePath, PROTECTED_SEGMENTS } from "./workspace-path.js";
 export { describeSandboxGrants, normalizeSandboxGrants } from "./sandbox-grants.js";
 export type { SandboxGrants, SandboxPathGrant } from "./sandbox-grants.js";

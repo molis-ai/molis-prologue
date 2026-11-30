@@ -9,7 +9,13 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 pub mod grants;
+mod process_io;
 mod provider_reason;
+
+pub use process_io::{
+    DEFAULT_PROCESS_OUTPUT_WINDOW_BYTES, FINISHED_BACKGROUND_OUTPUT_WINDOWS,
+    PROCESS_OUTPUT_WINDOW_MAX_BYTES, PROCESS_OUTPUT_WINDOW_MIN_BYTES, clamp_process_output_window,
+};
 
 pub use provider_reason::{
     PROVIDER_REJECTION_READ_BYTES, ProviderReason, classify_provider_rejection,
@@ -19,7 +25,11 @@ pub use provider_reason::{
 ///
 /// 2：握手带上 `detached` 与 `enterpriseNetwork`；`hook` 通道；准备请求是一份结构；
 /// 正文与字节走 base64；错误带有界的 `status` / `providerReason` / `retryable`。
-pub const HOST_PROTOCOL_MAJOR: u32 = 2;
+///
+/// 3：命令请求带 `stdin` 与 `envWithoutUserinfo`，交互读带 `waitMs`，后台 / 交互输出是滑动窗口
+/// （`droppedBytes` / `stderrDroppedBytes`）。老壳会悄悄丢掉 `stdin`（只会拦的命令型钩子变成什么也不做）
+/// 和 `envWithoutUserinfo`（带凭据的代理地址交给子进程），所以握手就拒。
+pub const HOST_PROTOCOL_MAJOR: u32 = 3;
 /// minor 只给「多报几样、老的一侧照样读得懂」的变化。
 pub const HOST_PROTOCOL_MINOR: u32 = 0;
 

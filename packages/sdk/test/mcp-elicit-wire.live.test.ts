@@ -52,7 +52,6 @@ async function connected(answer: "accept" | "decline" | "none"): Promise<{
     port: host,
     spec: { rootRef: grant.ref, executable: "node", argv: [SERVER] },
     clientName: "prologue-test",
-    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     now: async () => Date.now(),
     ...(answer === "none"
       ? {}
