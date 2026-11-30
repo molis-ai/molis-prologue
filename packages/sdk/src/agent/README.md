@@ -53,7 +53,8 @@
 | `loop-compaction.ts` | 压缩一次：旧段收成摘要，原子换上 |
 | `loop-model-call.ts` | 发出前的检查（`prepareModelCall`）、逐个目标逐次尝试地发出去（`callModel`）、流解析器的回调、退避的几个小函数 |
 | `loop-reply.ts` | 读回复（失败 / 打断 / 明文工具调用，同步）和没有工具调用时的收尾 |
-| `loop-tools.ts` | 跑这一轮要调的那一批工具 |
+| `loop-tools.ts` | 跑这一轮要调的那一批工具：按原序一条条交回结果、发事件、写历史 |
+| `loop-concurrency.ts` | 同一轮里先开跑的那几条（113-7 `T-04`）：只读且幂等的连着一段（`runsConcurrently`）最多池宽（`config.tool.maxParallel`，默认 4）条同时在飞；流里提前开跑和流后补跑同一份判据（连着的前缀 → 池宽 → 名单 → 停机 → 工具次数，按模型给的顺序核）。屏障轮到时前面的都已交回；池宽 1 与逐个等待逐字相同。同飞的结果事件带 `tool-result.group`（这一轮里从 1 数），截过的带 `truncated` |
 
 **不拆的判据仍然成立。** `callModel` 里「依次试每个目标，每个目标内部带重试，中间穿着前缀指纹失效、对方报窗口溢出时压一次再续、被人打断、停下来等人」是**一个不可分的算法**——放弃这个目标、换下一个靠 `break targets` / `continue targets` 表达，拆开会把控制流打散成几个互相回调的函数，那比长更难读。它仍在一个函数里（约 250 行）；可命名的子步骤（`readRetrySignal`、`planWait`、`sleepUnlessCancelled`（等 Run 取消信号与控制面通知，不轮询）、`runGuardrails`）各自成名。
 

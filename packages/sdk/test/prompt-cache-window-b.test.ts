@@ -649,7 +649,7 @@ describe("子代理 heldStepNote 迁入 Dynamic system 区 + 只读 Cache-Safe F
     const latest = sent[5]!;
     expect(latest.kind === "tool-result" && latest.imageRef).toEqual(img3);
     // 送上线时只为最近一轮（o2）绑定占位符即可，不再因为旧轮缺少占位符报错或重传旧图！
-    const wire = historyToWire(sent, undefined, new Map([["o2", "@@win-3@@"]]));
+    const wire = historyToWire(sent, undefined, new Map([["o2", { placeholder: "@@win-3@@", mediaType: "image/png" as const }]]));
     expect(wire.filter((m) => m.kind === "tool-result" && m.image !== undefined)).toHaveLength(1);
   });
 

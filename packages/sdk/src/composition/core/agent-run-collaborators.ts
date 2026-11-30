@@ -203,12 +203,12 @@ export function wireRunCollaborators(
     limits: config.agent.todo,
   });
   /*
-   * 观察上限用**这一次**那份：包配得动它。
+   * 观察上限和池宽用**这一次**那份：包配得动它。
    *
    * 归属**每次过门现取**：这一条 Run 里接管过的话，之后那几笔待批
    * 记的是新角色——冻在这里的话，人看到的永远是开跑时那个人。
    */
-  const invoker = buildInvoker(config.tool.observation, () => {
+  const invoker = buildInvoker(config.tool, () => {
     if (runCells.currentRunId === undefined) return undefined;
     // 绑了板的跑，每次过门现看板：绑定节点在跑、代次还是这一跑的才盖，否则不盖（`runningStepOf`）。
     const binding = runCells.collaboration?.binding;
