@@ -4,6 +4,7 @@ export {
   type McpConnectionInput,
   type McpHandshake,
   type McpHealth,
+  type McpListName,
   type McpRegistry,
   type McpRegistryHooks,
   type McpSnapshot,
@@ -31,6 +32,7 @@ export {
   DEFAULT_MCP_ENV_ALLOWLIST,
   DEFAULT_MCP_REQUEST_TIMEOUT_MS,
   type McpProcessPort,
+  type McpStdioDiagnostic,
   type McpStdioSession,
   type StdioServerSpec,
 } from "../plugin/stdio.js";
@@ -69,13 +71,14 @@ export {
 } from "../core/index.js";
 export {
   assertMayElicit,
-  ELICIT_LIMITS,
   elicitReplyFrom,
   elicitResponse,
   elicitToPending,
   isElicitRequest,
   readElicitRequest,
   type ElicitField,
+  type ElicitPendingQuestion,
+  type ElicitPick,
   type ElicitReply,
   type ElicitRequest,
 } from "../core/index.js";

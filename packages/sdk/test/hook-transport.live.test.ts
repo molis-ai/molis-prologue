@@ -75,11 +75,10 @@ describe("命令型钩子：真的起一个进程", () => {
     }
   }, 40_000);
 
-  it("**它同样过命令那道门**：带路径的可执行名过不去", async () => {
+  it("**它同样过命令那道门**：根外的绝对路径和硬拒绝名单都过不去", async () => {
     /*
-     * 钩子不是绕过策略的后门。Host 那道门要求「裸的可执行名，不是一
-     * 条路径」——挂在钩子上的命令一样要过它，不然 App 挂一条钩子就
-     * 等于开了一条不过门的执行路径。
+     * 钩子不是绕过策略的后门。Host 那道门只认裸名或根里的本地脚本——挂在钩子上的命令
+     * 一样要过它，不然 App 挂一条钩子就等于开了一条不过门的执行路径。
      */
     const host = createNodeHost({ storageRoot: store });
     const runtime = await createRuntime({
@@ -90,13 +89,13 @@ describe("命令型钩子：真的起一个进程", () => {
     });
     try {
       const grant = await runtime.workspace.authorize({ path: project });
-      const hook = commandHook(host, { rootRef: grant.ref, executable: "./mine.sh" });
+      const hook = commandHook(host, { rootRef: grant.ref, executable: "/bin/sh" });
       expect((await failure(() => Promise.resolve(hook({ event: "tool-before" })))).code).toBe(
         "COMMAND_DENIED",
       );
       // 硬拒绝那份名单也拦得住。
-      const rm = commandHook(host, { rootRef: grant.ref, executable: "rm" });
-      expect((await failure(() => Promise.resolve(rm({ event: "tool-before" })))).code).toBe(
+      const sudo = commandHook(host, { rootRef: grant.ref, executable: "sudo" });
+      expect((await failure(() => Promise.resolve(sudo({ event: "tool-before" })))).code).toBe(
         "COMMAND_DENIED",
       );
     } finally {

@@ -300,8 +300,9 @@ EffectProposal
 EffectReceipt
 EffectRecoveryReport
 EffectState
-ELICIT_LIMITS
 ElicitField
+ElicitPendingQuestion
+ElicitPick
 ElicitReply
 elicitReplyFrom
 ElicitRequest
@@ -529,6 +530,7 @@ McpHandshake
 McpHealth
 McpHttpPort
 McpHttpSession
+McpListName
 McpLiveSession
 McpOutboundRequest
 McpProcessPort
@@ -542,6 +544,7 @@ McpResourceContent
 McpResourcePort
 McpResourceSpec
 McpSnapshot
+McpStdioDiagnostic
 McpStdioSession
 McpToolSpec
 McpTransport
@@ -1262,8 +1265,11 @@ wrapHistoricalData
 CommandDispatchContext
 CommandDispatchGuard
 createNodeHost
+createNodeMcpAuthPort
+McpOAuthCredentialPort
 NodeHost
 NodeHostOptions
+NodeMcpAuthOptions
 NodeRecoveryInspection
 NodeRecoveryInspectionInput
 NodeRecoveryMaintenance
@@ -4500,6 +4506,7 @@ export interface EffectChain {
     openEffects(): readonly Effect[];
     find(inputFingerprint: string): Effect | undefined;
     readonly pendings: PendingLedger;
+    stopOnRevoke(ref: ExactRef<"effect">, stop: () => void): () => void;
     dispatch(ref: ExactRef<"effect">, input: {
         readonly recheck: HostRecheck;
         readonly run: EffectRun;
@@ -4798,7 +4805,7 @@ export type PermissionTarget = {
     readonly argv: readonly string[];
 } | {
     readonly what: "path";
-    readonly rootId: string;
+    readonly rootId?: string;
     readonly segments: readonly string[];
 } | {
     readonly what: "network";
@@ -6076,6 +6083,7 @@ export interface NodeNetworkOptions {
     }>;
     readonly extraCaFile?: string;
     readonly env?: Readonly<Record<string, string | undefined>>;
+    readonly allowedPrivateHosts?: readonly string[];
 }
 
 host/plugin/node.d.ts :: CommandDispatchContext
@@ -6251,10 +6259,16 @@ export interface McpAuthHolding {
 
 mcp/core/auth.d.ts :: McpAuthPort
 export interface McpAuthPort {
-    awaitLoopbackCallback(input: {
+    listenLoopbackCallback(input: {
         readonly redirectUri: string;
         readonly timeoutMs: number;
-    }): Promise<Readonly<Record<string, string | undefined>>>;
+    }): Promise<{
+        readonly redirectUri: string;
+        readonly callback: Promise<Readonly<Record<string, string | undefined>>>;
+        close(): Promise<void>;
+    }>;
+    randomToken(): string;
+    sha256Base64Url(text: string): string;
     exchangeToken(input: {
         readonly tokenEndpoint: string;
         readonly clientId: string;
@@ -6285,9 +6299,9 @@ export type McpAuthState = "none" | "authorizing" | "ready" | "expired";
 mcp/core/auth.d.ts :: McpAuthStore
 export interface McpAuthStore {
     authorize(input: {
-        readonly attempt: AuthorizationAttempt;
+        readonly request: Omit<AuthorizationRequest, "randomToken" | "sha256Base64Url">;
         readonly tokenEndpoint: string;
-        readonly clientId: string;
+        readonly open: (authorizeUrl: string) => void | Promise<void>;
         readonly callbackTimeoutMs?: number;
     }): Promise<McpAuthHolding>;
     get(connectionId: string): McpAuthHolding | undefined;
@@ -6296,7 +6310,7 @@ export interface McpAuthStore {
         readonly tokenEndpoint: string;
         readonly clientId: string;
     }): Promise<McpAuthHolding>;
-    logout(connectionId: string): Promise<{
+    logout(connectionId: string, ref?: ExactRef<"credential">): Promise<{
         readonly destroyed: true;
     }>;
 }
@@ -6338,10 +6352,14 @@ export type McpHandshake = (connection: McpConnection) => Promise<{
     readonly tools: readonly McpToolSpec[];
     readonly resources: readonly string[];
     readonly prompts: readonly string[];
+    readonly truncated?: readonly McpListName[];
 }>;
 
 mcp/core/connection.d.ts :: McpHealth
 export type McpHealth = "connected" | "disconnected" | "unavailable" | "not-reattached";
+
+mcp/core/connection.d.ts :: McpListName
+export type McpListName = "resources" | "prompts";
 
 mcp/core/connection.d.ts :: McpRegistry
 export interface McpRegistry {
@@ -6366,6 +6384,7 @@ export interface McpSnapshot {
     readonly tools: readonly McpToolSpec[];
     readonly resources: readonly string[];
     readonly prompts: readonly string[];
+    readonly truncated?: readonly McpListName[];
 }
 
 mcp/core/connection.d.ts :: McpToolSpec
@@ -6373,6 +6392,7 @@ export interface McpToolSpec {
     readonly name: string;
     readonly description: string;
     readonly inputShape: Readonly<Record<string, unknown>>;
+    readonly readOnly?: boolean;
 }
 
 mcp/core/connection.d.ts :: McpTransport
@@ -6383,25 +6403,46 @@ export declare function assertMayElicit(connection: McpConnection, capabilities:
     readonly elicitation?: boolean;
 } | undefined): void;
 
-mcp/core/elicit.d.ts :: ELICIT_LIMITS
-ELICIT_LIMITS: Readonly<{
-    maxFields: 10;
-    maxOptionsPerField: 20;
-    maxPromptChars: 500;
-}>
-
 mcp/core/elicit.d.ts :: ElicitField
 export interface ElicitField {
     readonly name: string;
     readonly prompt: string;
+    readonly type: "choice" | "boolean" | "text" | "number";
     readonly options: readonly string[];
     readonly required: boolean;
+    readonly maxLength?: number;
+    readonly min?: number;
+    readonly max?: number;
+    readonly integer?: boolean;
+}
+
+mcp/core/elicit.d.ts :: ElicitPendingQuestion
+export interface ElicitPendingQuestion {
+    readonly index: number;
+    readonly prompt: string;
+    readonly options: readonly {
+        readonly index: number;
+        readonly label: string;
+    }[];
+    readonly type?: "text" | "number";
+    readonly required: boolean;
+    readonly maxLength?: number;
+    readonly min?: number;
+    readonly max?: number;
+    readonly integer?: boolean;
+}
+
+mcp/core/elicit.d.ts :: ElicitPick
+export interface ElicitPick {
+    readonly question: number;
+    readonly labels: readonly string[];
+    readonly value?: unknown;
 }
 
 mcp/core/elicit.d.ts :: ElicitReply
 export type ElicitReply = {
     readonly action: "accept";
-    readonly content: Readonly<Record<string, string>>;
+    readonly content: Readonly<Record<string, string | number | boolean>>;
 } | {
     readonly action: "decline";
 } | {
@@ -6409,10 +6450,7 @@ export type ElicitReply = {
 };
 
 mcp/core/elicit.d.ts :: elicitReplyFrom
-export declare function elicitReplyFrom(request: ElicitRequest, picked: readonly {
-    readonly question: number;
-    readonly labels: readonly string[];
-}[]): ElicitReply;
+export declare function elicitReplyFrom(request: ElicitRequest, picked: readonly ElicitPick[]): ElicitReply;
 
 mcp/core/elicit.d.ts :: ElicitRequest
 export interface ElicitRequest {
@@ -6421,26 +6459,21 @@ export interface ElicitRequest {
 }
 
 mcp/core/elicit.d.ts :: elicitResponse
-export declare function elicitResponse(id: number, reply: ElicitReply): Readonly<Record<string, unknown>>;
+export declare function elicitResponse(id: string | number, reply: ElicitReply): Readonly<Record<string, unknown>>;
 
 mcp/core/elicit.d.ts :: elicitToPending
 export declare function elicitToPending(request: ElicitRequest, ttlMs?: number): {
     readonly kind: "questionnaire";
     readonly why: string;
-    readonly questions: readonly {
-        readonly index: number;
-        readonly prompt: string;
-        readonly options: readonly {
-            readonly index: number;
-            readonly label: string;
-        }[];
-    }[];
+    readonly questions: readonly ElicitPendingQuestion[];
     readonly ttlMs?: number;
 };
 
 mcp/core/elicit.d.ts :: isElicitRequest
-export declare function isElicitRequest(frame: unknown): frame is JsonRpcRequest & {
-    params: unknown;
+export declare function isElicitRequest(frame: unknown): frame is {
+    readonly id: string | number;
+    readonly method: "elicitation/create";
+    readonly params: unknown;
 };
 
 mcp/core/elicit.d.ts :: readElicitRequest
@@ -6583,11 +6616,13 @@ export interface McpResourcePort {
     listResources(ref: ExactRef<"mcp-connection">): Promise<{
         readonly resources: readonly McpResourceSpec[];
         readonly dropped: number;
+        readonly truncated?: boolean;
     }>;
     readResource(ref: ExactRef<"mcp-connection">, uri: string): Promise<McpResourceContent>;
     listPrompts(ref: ExactRef<"mcp-connection">): Promise<{
         readonly prompts: readonly McpPromptSpec[];
         readonly dropped: number;
+        readonly truncated?: boolean;
     }>;
     getPrompt(ref: ExactRef<"mcp-connection">, name: string, args: Readonly<Record<string, unknown>>): Promise<McpPromptContent>;
 }
@@ -6662,7 +6697,12 @@ export interface HttpServerSpec {
     readonly endpoint: string;
     readonly credentialRef?: ExactRef<"credential">;
     readonly requestTimeoutMs?: number;
+    readonly trustReadOnlyHint?: boolean;
+    readonly maxListPages?: number;
     readonly guard?: McpRequestGuard;
+    readonly onElicit?: (request: ElicitRequest, call: {
+        readonly signal: AbortSignal;
+    }) => Promise<ElicitReply>;
 }
 
 mcp/plugin/http.d.ts :: McpHttpPort
@@ -6673,6 +6713,7 @@ export interface McpHttpPort {
         readonly credentialRef?: ExactRef<"credential">;
         readonly body: Uint8Array;
         readonly timeoutMs: number;
+        readonly idleTimeoutMs?: number;
         readonly authScheme: "bearer" | "none";
         readonly extraHeaders?: Readonly<Record<string, string>>;
         readonly method?: "POST" | "DELETE";
@@ -6704,6 +6745,7 @@ export interface McpHttpSession {
     readonly tools: readonly McpToolSpec[];
     readonly serverName: string;
     readonly capabilities: McpCapabilities;
+    readonly maxListPages: number;
 }
 
 mcp/plugin/http.d.ts :: openMcpHttp
@@ -6715,6 +6757,47 @@ export declare function openMcpHttp(input: {
     readonly onInvalidated?: () => void;
 }): Promise<McpHttpSession>;
 
+mcp/plugin/oauth-node.d.ts :: createNodeMcpAuthPort
+export declare function createNodeMcpAuthPort(credentials: McpOAuthCredentialPort, now: () => number, options?: NodeMcpAuthOptions): McpAuthPort;
+
+mcp/plugin/oauth-node.d.ts :: McpOAuthCredentialPort
+export interface McpOAuthCredentialPort {
+    writeCredential(input: {
+        readonly label: string;
+        readonly secret: {
+            plaintext: Uint8Array;
+        };
+    }): Promise<{
+        readonly ref: ExactRef<"credential">;
+        readonly version: number;
+    }>;
+    replaceCredential(input: {
+        readonly ref: ExactRef<"credential">;
+        readonly secret: {
+            plaintext: Uint8Array;
+        };
+        readonly expectedVersion?: number;
+    }): Promise<{
+        readonly ref: ExactRef<"credential">;
+        readonly version: number;
+    }>;
+    deleteCredential(input: {
+        readonly ref: ExactRef<"credential">;
+    }): Promise<{
+        readonly ref: ExactRef<"credential">;
+        readonly destroyed: true;
+    }>;
+}
+
+mcp/plugin/oauth-node.d.ts :: NodeMcpAuthOptions
+export interface NodeMcpAuthOptions {
+    readonly requestTimeoutMs?: number;
+    readonly clientSecretOf?: (client: {
+        readonly tokenEndpoint: string;
+        readonly clientId: string;
+    }) => string | undefined;
+}
+
 mcp/plugin/stdio.d.ts :: callOverStdio
 export declare function callOverStdio(session: McpStdioSession, name: string, args: Readonly<Record<string, unknown>>, control?: McpRequestControl): Promise<string>;
 
@@ -6723,7 +6806,20 @@ DEFAULT_MCP_ENV_ALLOWLIST: readonly [
     "PATH",
     "HOME",
     "LANG",
-    "TZ"
+    "TZ",
+    "TMPDIR",
+    "USER",
+    "XDG_CONFIG_HOME",
+    "XDG_DATA_HOME",
+    "XDG_CACHE_HOME",
+    "XDG_STATE_HOME",
+    "XDG_RUNTIME_DIR",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "no_proxy"
 ]
 
 mcp/plugin/stdio.d.ts :: DEFAULT_MCP_REQUEST_TIMEOUT_MS
@@ -6752,6 +6848,14 @@ export interface McpProcessPort {
     closeInteractive(sessionId: string): Promise<void>;
 }
 
+mcp/plugin/stdio.d.ts :: McpStdioDiagnostic
+export interface McpStdioDiagnostic {
+    readonly kind: "env-withheld";
+    readonly variable: string;
+    readonly reason: "proxy-userinfo" | "env-unreadable";
+    readonly message: string;
+}
+
 mcp/plugin/stdio.d.ts :: McpStdioSession
 export interface McpStdioSession {
     request(build: (id: number) => JsonRpcRequest, control?: McpRequestControl): Promise<Readonly<Record<string, unknown>>>;
@@ -6759,6 +6863,7 @@ export interface McpStdioSession {
     readonly tools: readonly McpToolSpec[];
     readonly serverName: string;
     readonly capabilities: McpCapabilities;
+    readonly maxListPages: number;
 }
 
 mcp/plugin/stdio.d.ts :: openMcpStdio
@@ -6790,7 +6895,10 @@ export interface StdioServerSpec {
     readonly argv?: readonly string[];
     readonly cwd?: string;
     readonly envAllowlist?: readonly string[];
+    readonly onDiagnostic?: (diagnostic: McpStdioDiagnostic) => void;
     readonly requestTimeoutMs?: number;
+    readonly trustReadOnlyHint?: boolean;
+    readonly maxListPages?: number;
     readonly guard?: McpRequestGuard;
     readonly assertResponseCurrent?: (request: {
         readonly sessionId: string;
@@ -9416,7 +9524,7 @@ export interface AuditExporter {
 }
 
 observability/core/audit.d.ts :: AuditKind
-export type AuditKind = "run-started" | "model-dispatched" | "prompt" | "text" | "tool-activity" | "run-completed" | "run-failed" | "run-cancelled" | "ledger-write-failed" | "notify-failed" | "pending-store-failed" | "subagent-writeback-failed" | "collaboration-attempt-failed" | "continuation-failed" | "memory-promotion-failed" | "run-park-failed" | "run-park-delivery-failed" | "pack-restore-failed" | "exporter-failed" | "tool-names-ignored" | "permission-check-failed" | "permission-record-failed" | "unknown";
+export type AuditKind = "run-started" | "model-dispatched" | "prompt" | "text" | "tool-activity" | "run-completed" | "run-failed" | "run-cancelled" | "ledger-write-failed" | "notify-failed" | "pending-store-failed" | "subagent-writeback-failed" | "collaboration-attempt-failed" | "continuation-failed" | "memory-promotion-failed" | "run-park-failed" | "run-park-delivery-failed" | "pack-restore-failed" | "exporter-failed" | "tool-names-ignored" | "permission-check-failed" | "permission-record-failed" | "permission-revoke-failed" | "unknown";
 
 observability/core/audit.d.ts :: AuditSink
 export interface AuditSink {

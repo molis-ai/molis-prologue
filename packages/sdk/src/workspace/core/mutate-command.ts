@@ -59,6 +59,21 @@ export function attachCommandMutations(
   const started = new Set<string>();
   /** 这一份 mutator 开过、还没关的交互进程。Run 结束时一起关掉。 */
   const sessions = new Set<string>();
+  /**
+   * 还活着的后台命令与交互进程各自登记在放行它们的那一笔上：App 撤了那一笔所靠的授权，就停下它们（`stopOnRevoke`）。
+   * 进程收掉时退订。
+   */
+  const revocationHolds = new Map<string, () => void>();
+  const holdUntilRevoked = (effect: Parameters<EffectChain["stopOnRevoke"]>[0], id: string, stop: () => Promise<unknown>): void => {
+    revocationHolds.set(id, input.effects.stopOnRevoke(effect, () => {
+      revocationHolds.delete(id);
+      void stop().catch(() => undefined);
+    }));
+  };
+  const releaseHold = (id: string): void => {
+    revocationHolds.get(id)?.();
+    revocationHolds.delete(id);
+  };
   /** 正在等人或正在派出的前台命令。取消按它通知 Host。 */
   const inflight = new Set<string>();
   /**
@@ -80,6 +95,7 @@ export function attachCommandMutations(
   ): Promise<boolean> => {
     rememberStop(commandId, reason);
     started.delete(commandId);
+    releaseHold(commandId);
     return input.host.cancelCommand(commandId);
   };
   const stoppedBeforeDispatch = (commandId: string): boolean =>
@@ -235,6 +251,8 @@ export function attachCommandMutations(
         throw createPrologueError("COMMAND_FAILED", "That background command produced no handle.");
       }
       if (options?.outlive !== true) started.add(handle.commandId);
+      const { commandId } = handle;
+      holdUntilRevoked(effect.ref, commandId, () => requestCancel(commandId, "cancelled"));
       return handle;
     },
 
@@ -271,6 +289,11 @@ export function attachCommandMutations(
       }
       sessions.add(handle.sessionId);
       coverInteractiveWrites(input.effects, handle.sessionId, runIdNow());
+      const { sessionId } = handle;
+      holdUntilRevoked(effect.ref, sessionId, async () => {
+        sessions.delete(sessionId);
+        await input.host.closeInteractive(sessionId);
+      });
       return handle;
     },
 
@@ -314,6 +337,7 @@ export function attachCommandMutations(
 
     async closeInteractive(sessionId): Promise<void> {
       sessions.delete(sessionId);
+      releaseHold(sessionId);
       await input.host.closeInteractive(sessionId);
     },
 
@@ -327,6 +351,7 @@ export function attachCommandMutations(
     async waitBackground(commandId): Promise<CommandReceipt> {
       const receipt = await input.host.waitBackgroundCommand(commandId);
       started.delete(commandId);
+      releaseHold(commandId);
       return receipt;
     },
 
@@ -336,6 +361,7 @@ export function attachCommandMutations(
       for (const sessionId of [...sessions]) {
         await input.host.closeInteractive(sessionId);
         sessions.delete(sessionId);
+        releaseHold(sessionId);
         killed.push(sessionId);
       }
       for (const commandId of [...started]) {
@@ -343,6 +369,7 @@ export function attachCommandMutations(
           killed.push(commandId);
         }
         started.delete(commandId);
+        releaseHold(commandId);
       }
       return Object.freeze(killed);
     },

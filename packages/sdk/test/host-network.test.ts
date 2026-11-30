@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import { createRuntime, type PrologueError } from "../src/index.js";
 import { assertResolvedAddressesArePublic, checkNetworkTarget, checkRedirectTarget } from "../src/host/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
+import { createNodeHost } from "../src/node.js";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 const MODEL = { model: true } as const;
@@ -162,6 +166,45 @@ describe("出网：地址闸", () => {
   });
 });
 
+describe("出网：App 点名的局域网主机（D-19）", () => {
+  const LAN = ["ollama.lan", "192.168.1.5", "fd00::5"];
+
+  it("点了名的主机可以落在局域网段、也可以走明文 HTTP；没点名的照旧拒", () => {
+    expect(checkNetworkTarget("http://192.168.1.5:11434/v1", MODEL, LAN).origin).toBe("http://192.168.1.5:11434");
+    expect(checkNetworkTarget("http://[fd00::5]:8000/v1", MODEL, LAN).origin).toBe("http://[fd00::5]:8000");
+    expect(checkNetworkTarget("http://ollama.lan:11434/v1", MODEL, LAN).origin).toBe("http://ollama.lan:11434");
+    expect(() => checkNetworkTarget("http://192.168.1.6:11434/v1", MODEL, LAN)).toThrowError();
+    expect(() => checkNetworkTarget("http://10.0.0.5/v1", MODEL, LAN)).toThrowError();
+    expect(() => checkNetworkTarget("http://api.example.com/v1", MODEL, LAN)).toThrowError();
+    expect(() => assertResolvedAddressesArePublic("ollama.lan", ["10.0.0.7"], MODEL, true, LAN)).not.toThrow();
+    expect(() => assertResolvedAddressesArePublic("other.lan", ["10.0.0.7"], MODEL, false, LAN)).toThrowError();
+  });
+
+  it("点了名的主机解析到公网地址时不给明文（钥匙也就不会明文出去）；IP 字面量是公网的同样不给", () => {
+    expect(() => assertResolvedAddressesArePublic("ollama.lan", ["93.184.216.34"], MODEL, true, LAN)).toThrowError();
+    expect(() => assertResolvedAddressesArePublic("ollama.lan", ["10.0.0.7", "93.184.216.34"], MODEL, true, LAN)).toThrowError();
+    expect(() => checkNetworkTarget("http://93.184.216.34/v1", MODEL, ["93.184.216.34"])).toThrowError();
+    // https 到解析成公网的点名主机照常（那本来就是公网请求）。
+    expect(() => assertResolvedAddressesArePublic("ollama.lan", ["93.184.216.34"], MODEL, false, LAN)).not.toThrow();
+  });
+
+  it("点了名也到不了云元数据、链路本地、回环（回环归回环开关）", () => {
+    const metadata = ["169.254.169.254", "metadata.lan", "fe80::1", "127.0.0.1"];
+    expect(() => checkNetworkTarget("http://169.254.169.254/latest/meta-data", MODEL, metadata)).toThrowError();
+    expect(() => assertResolvedAddressesArePublic("metadata.lan", ["169.254.169.254"], MODEL, true, metadata)).toThrowError();
+    expect(() => assertResolvedAddressesArePublic("metadata.lan", ["::ffff:169.254.169.254"], MODEL, false, metadata)).toThrowError();
+    expect(() => assertResolvedAddressesArePublic("metadata.lan", ["fe80::1"], MODEL, false, metadata)).toThrowError();
+    expect(() => checkNetworkTarget("http://127.0.0.1:11434/v1", MODEL, metadata)).toThrowError();
+  });
+
+  it("重定向逐跳照核：从点名的主机跳到没点名的私网地址照旧拒", () => {
+    const from = { url: "http://ollama.lan:11434/v1", origin: "http://ollama.lan:11434" };
+    expect(checkRedirectTarget("/v2", from, from.origin, MODEL, LAN).url).toBe("http://ollama.lan:11434/v2");
+    expect(() => checkRedirectTarget("http://10.0.0.9:11434/v1", from, from.origin, MODEL, LAN)).toThrowError();
+    expect(() => checkRedirectTarget("http://169.254.169.254/", from, from.origin, MODEL, LAN)).toThrowError();
+  });
+});
+
 describe("出网：每一跳复核", () => {
   const from = { url: "https://api.example.com/v1", origin: "https://api.example.com" };
 
@@ -186,5 +229,44 @@ describe("出网：每一跳复核", () => {
 
   it("同主机换端口也算换来源", () => {
     expect(() => checkRedirectTarget("https://api.example.com:8443/v1", from, from.origin, MODEL)).toThrowError();
+  });
+});
+
+describe("Node Host：App 点名的局域网模型服务（D-19）", () => {
+  const options = (allowedPrivateHosts?: readonly string[]) => ({
+    resolveHost: async () => ["10.0.0.7"],
+    ...(allowedPrivateHosts === undefined ? {} : { network: { allowedPrivateHosts, env: {} } }),
+  });
+  const request = {
+    channel: "model" as const,
+    endpoint: "http://Ollama.LAN:11434/v1/chat/completions",
+    body: new TextEncoder().encode("{}"),
+    timeoutMs: 1000,
+    authScheme: "none" as const,
+  };
+
+  it("点了名的主机：解析到局域网段、明文、不带钥匙都能准备", async () => {
+    const host = createNodeHost({ storageRoot: mkdtempSync(join(tmpdir(), "lan-host-")), ...options(["ollama.lan"]) });
+    await host.allowNetwork({ model: true });
+    await expect(host.prepareModelNetwork(request)).resolves.toBeDefined();
+  });
+
+  it("没点名：私网照旧拒（带着钥匙也一样），一个字节都不发", async () => {
+    const host = createNodeHost({ storageRoot: mkdtempSync(join(tmpdir(), "lan-host-")), ...options() });
+    await host.allowNetwork({ model: true });
+    const written = await host.writeCredential({ label: "k", secret: ingress("sk-x") });
+    const keyed = { ...request, credentialRef: written.ref, authScheme: "bearer" as const };
+    expect((await failure(() => host.prepareModelNetwork(keyed))).code).toBe("NETWORK_TARGET_DENIED");
+  });
+});
+
+describe("Node Host：网页与 MCP 可以 GET（HP-21）", () => {
+  it("web / mcp 通道的 GET 能准备；模型通道的 GET 仍只留给改图下载", async () => {
+    const host = createNodeHost({ storageRoot: mkdtempSync(join(tmpdir(), "get-host-")), resolveHost: async () => ["93.184.216.34"] });
+    await host.allowNetwork({ model: true, web: true, mcp: true });
+    const base = { endpoint: "https://example.com/page", body: new Uint8Array(), timeoutMs: 1000, authScheme: "none" as const, method: "GET" as const };
+    await expect(host.prepareModelNetwork({ ...base, channel: "web" })).resolves.toBeDefined();
+    await expect(host.prepareModelNetwork({ ...base, channel: "mcp" })).resolves.toBeDefined();
+    expect((await failure(() => host.prepareModelNetwork({ ...base, channel: "model" }))).code).toBe("MODEL_REQUEST_INVALID");
   });
 });

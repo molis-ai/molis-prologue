@@ -288,7 +288,8 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
   const workspace = new NodeWorkspace();
   const { storageRoot, storage, closeStorage } = createHostStorage(options);
   const intake = new NodeIntake(workspace, storageRoot);
-  const network = new NodeNetwork({ outbound, resolveHost, credentials, intake, clock: readNodeClock }, options);
+  const privateHosts = (options.network?.allowedPrivateHosts ?? []).map((host) => host.trim().replace(/^\[|\]$/g, "").toLowerCase());
+  const network = new NodeNetwork({ outbound, resolveHost, credentials, intake, clock: readNodeClock, privateHosts }, options);
   /**
    * 租约。**持有者写成「这个进程」**——崩溃之后列出来时看得出是谁，
    * 而 pid 在进程没了之后仍然是个能对上号的名字。
@@ -303,7 +304,7 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
     workspace.resolveForWrite(rootId, relativePath);
   // 检查点索引和别的落盘放一起。**重启之后还在**。
   const checkpoints = new NodeCheckpoints(resolveForWrite, join(storageRoot, "checkpoints"));
-  const processes = new NodeProcesses(resolveForWrite, () => workspace.rootPaths());
+  const processes = new NodeProcesses(resolveForWrite, (rootId, relativePath) => workspace.resolveScript(rootId, relativePath));
   const commands = createCommandDispatcher(processes, () => assertPostureAllows("command"), options.beforeCommandDispatch, env.strip);
   const mutation = new NodeMutation(resolveForWrite, checkpoints);
   const dispatch = new NodeDispatchFence(dispatchStorageOf(storage), readNodeClock);

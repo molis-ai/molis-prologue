@@ -6,6 +6,7 @@ import {
   fsyncSync,
   mkdirSync,
   openSync,
+  readdirSync,
   readSync,
   renameSync,
   rmSync,
@@ -17,6 +18,16 @@ import type { IntakeReceipt, IntakeSource } from "../core/index.js";
 import type { NodeWorkspace } from "./node-workspace.js";
 
 const STAGE_ID = /^[A-Za-z0-9_-]{1,80}$/;
+
+/** 这个 pid 的进程还在吗。没权限发信号（`EPERM`）也算在。 */
+function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as { code?: string } | undefined)?.code === "EPERM";
+  }
+}
 
 function safeIntakeFile(dir: string, stageId: string): string {
   if (typeof stageId !== "string" || !STAGE_ID.test(stageId)) {
@@ -69,13 +80,33 @@ export class NodeIntake {
   private readonly published = new Set<string>();
   private nextSource = 1;
 
+  /**
+   * 这一台 Host 自己的暂存目录：`intake/<pid>-<随机>/`。密钥只在进程内存里，进程一退，它留下的暂存
+   * 就再也解不开——所以**启动时清掉已经不在的进程留下的那些**（`HP-25`），活着的别的进程（同一个落盘
+   * 位置的另一个窗口）的不碰。
+   */
+  private readonly instance: string;
+
   constructor(
     private readonly workspace: NodeWorkspace,
-    private readonly root: string,
-  ) {}
+    root: string,
+  ) {
+    const intake = join(root, "intake");
+    this.instance = join(intake, `${String(process.pid)}-${randomBytes(6).toString("hex")}`);
+    let names: string[] = [];
+    try {
+      names = readdirSync(intake);
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      const pid = /^(\d+)-[0-9a-f]+$/.exec(name)?.[1];
+      if (pid !== undefined && !processAlive(Number(pid))) rmSync(join(intake, name), { recursive: true, force: true });
+    }
+  }
 
   private dir(kind: "staged" | "published"): string {
-    const path = join(this.root, "intake", kind);
+    const path = join(this.instance, kind);
     mkdirSync(path, { recursive: true, mode: 0o700 });
     return path;
   }
@@ -367,11 +398,12 @@ export class NodeIntake {
         "This step's window picture could not be held, so nothing was sent.",
       );
     }
+    // 认得出的媒体类型都收（`HP-25`）：驱动交 JPEG、WebP 一样是一张合法的图，原来只认 PNG。认不出就不猜。
     const mediaType = sniffMediaType(input.bytes.subarray(0, 16));
-    if (mediaType !== "image/png") {
+    if (mediaType === undefined) {
       throw createPrologueError(
         "RESOURCE_PARSE_FAILED",
-        "This step's window picture is not one PNG, so it was not sent and the turn stops here.",
+        "This step's window picture is not a recognized media type, so it was not sent and the turn stops here.",
       );
     }
     const hash = createHash("sha256");

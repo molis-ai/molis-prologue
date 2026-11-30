@@ -343,7 +343,7 @@ export function wireRunCollaborators(
       parentCharacter: () => (isDefaultExecutor(runCells.character) ? undefined : runCells.character.ref),
       ...(scope.runPermissions === undefined
         ? {}
-        : { childIdentity: (child: { readonly kind: "subagent" | "fork"; readonly session: string }) => scope.runPermissions!.childIdentity(runCells.currentRunId, child) }),
+        : { rememberChild: (child: { readonly kind: "subagent" | "fork"; readonly session: string }) => scope.runPermissions!.rememberChild(runCells.currentRunId, child) }),
     });
   };
 

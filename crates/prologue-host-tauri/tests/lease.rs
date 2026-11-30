@@ -644,3 +644,25 @@ fn another_process_waits_its_turn() {
     );
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[cfg(unix)]
+#[test]
+fn a_long_resource_name_still_gets_a_lease_and_lists_back_verbatim() {
+    // `HP-25`：原来逐字节转义，八十来个字符的路径就撑过了文件名上限。
+    let dir = temp_dir("long-resource");
+    let store = LeaseStore::open(dir.clone()).expect("open");
+    let resource = format!(
+        "patch:/Users/Someone/Projects/{}/Index.TS",
+        "Deep/Path".repeat(40)
+    );
+    let lease = store.acquire(&resource, 60_000.0).expect("acquire");
+    assert_eq!(lease.resource, resource);
+    let held = store
+        .acquire(&resource, 60_000.0)
+        .expect_err("second holder");
+    assert_eq!(held.code(), "LEASE_HELD");
+    let listed = store.list().expect("list");
+    assert!(listed.iter().any(|one| one.resource == resource));
+    store.release(&lease.id).expect("release");
+    fs::remove_dir_all(dir).ok();
+}

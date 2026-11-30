@@ -144,11 +144,35 @@ function isPrivateHost(host: string): boolean {
   return false;
 }
 
+/**
+ * 局域网段：RFC 1918 私网、CGNAT、IPv6 唯一本地。**只有这几段**能被 App 点名的主机放开（`D-19`）——
+ * 回环归回环开关，链路本地（含云元数据 `169.254.169.254`）、未指定、组播、NAT64 永远不放。
+ */
+function isLanAddress(host: string): boolean {
+  const bare = bareHost(host);
+  const mapped = mappedIpv4(bare);
+  if (mapped !== undefined) return isLanAddress(mapped);
+  return (
+    /^10\./.test(bare) ||
+    /^192\.168\./.test(bare) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(bare) ||
+    /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(bare) ||
+    /^f[cd][0-9a-f]{2}:/i.test(bare)
+  );
+}
+
+/** App 点名的局域网主机里有没有它（主机名小写、IPv6 去方括号后精确比）。 */
+function isListedPrivateHost(host: string, privateHosts: readonly string[]): boolean {
+  return privateHosts.length > 0 && privateHosts.includes(bareHost(host));
+}
+
 export function assertResolvedAddressesArePublic(
   hostname: string,
   addresses: readonly string[],
   allowance: NetworkAllowance,
   plaintextHttp = false,
+  /** App 显式点名、允许落在局域网段的主机（`createNodeHost({ network: { allowedPrivateHosts } })`）。 */
+  privateHosts: readonly string[] = [],
 ): void {
   if (addresses.length === 0) {
     throw createPrologueError(
@@ -167,20 +191,21 @@ export function assertResolvedAddressesArePublic(
       }
       continue;
     }
-    if (plaintextHttp) {
+    const listed = isListedPrivateHost(hostname, privateHosts);
+    // 点了名的主机也只有**每个地址都在局域网段**时才走明文：解析到公网的，明文（连同钥匙）不出这台机器的网段。
+    if (plaintextHttp && !(listed && isLanAddress(address))) {
       throw createPrologueError(
         "NETWORK_TARGET_DENIED",
         "Plaintext http targets must resolve exclusively to loopback addresses.",
       );
     }
-    if (isPrivateHost(address)) {
+    if (isPrivateHost(address) && !(listed && isLanAddress(address))) {
       throw createPrologueError(
         "NETWORK_TARGET_DENIED",
         `That host resolves into a private or link-local range; nothing was sent.`,
       );
     }
   }
-  void hostname;
 }
 
 export interface CheckedTarget {
@@ -193,7 +218,12 @@ export interface CheckedTarget {
  * 一跳的地址闸。默认拒绝：明文 HTTP、私网、回环都过不去，
  * 除非调用方显式打开了回环。
  */
-export function checkNetworkTarget(rawUrl: string, allowance: NetworkAllowance): CheckedTarget {
+export function checkNetworkTarget(
+  rawUrl: string,
+  allowance: NetworkAllowance,
+  /** App 显式点名的局域网主机：只有它们能落在局域网段、也能走明文 HTTP（自建 Ollama / vLLM）。 */
+  privateHosts: readonly string[] = [],
+): CheckedTarget {
   let url: URL;
   try {
     url = new URL(rawUrl);
@@ -206,11 +236,16 @@ export function checkNetworkTarget(rawUrl: string, allowance: NetworkAllowance):
 
   const loopback = isLoopbackHost(url.hostname);
   const loopbackAllowed = allowance.loopback === true;
+  const listed = isListedPrivateHost(url.hostname, privateHosts);
 
   if (url.protocol !== "https:") {
-    // 带着凭证的明文 HTTP 一律不行。唯一例外是显式放行的本机回环——
-    // 本地模型服务通常没有证书，而流量不出这台机器。
-    if (!(url.protocol === "http:" && loopback && loopbackAllowed)) {
+    // 带着凭证的明文 HTTP 一律不行。例外是显式放行的本机回环——本地模型服务通常没有证书，
+    // 而流量不出这台机器——和 App 显式点名的局域网主机。
+    // 点了名的是 IP 字面量时它自己就得在局域网段；是名字时，解析出来的每个地址再逐个核（见上）。
+    const bareTarget = bareHost(url.hostname);
+    const literal = /^\d{1,3}(?:\.\d{1,3}){3}$/.test(bareTarget) || bareTarget.includes(":");
+    const listedPlaintext = listed && (!literal || isLanAddress(bareTarget));
+    if (!(url.protocol === "http:" && ((loopback && loopbackAllowed) || listedPlaintext))) {
       throw createPrologueError(
         "NETWORK_TARGET_DENIED",
         "Requests must use https; plaintext http is only allowed to explicitly enabled loopback.",
@@ -225,7 +260,7 @@ export function checkNetworkTarget(rawUrl: string, allowance: NetworkAllowance):
     );
   }
 
-  if (!loopback && isPrivateHost(url.hostname)) {
+  if (!loopback && isPrivateHost(url.hostname) && !(listed && isLanAddress(url.hostname))) {
     throw createPrologueError(
       "NETWORK_TARGET_DENIED",
       "The request target resolves into a private or link-local range.",
@@ -247,6 +282,7 @@ export function checkRedirectTarget(
   previous: CheckedTarget,
   credentialOrigin: string,
   allowance: NetworkAllowance,
+  privateHosts: readonly string[] = [],
 ): CheckedTarget {
   let resolved: string;
   try {
@@ -254,7 +290,7 @@ export function checkRedirectTarget(
   } catch {
     throw createPrologueError("NETWORK_TARGET_DENIED", "The redirect target was not a usable URL.");
   }
-  const next = checkNetworkTarget(resolved, allowance);
+  const next = checkNetworkTarget(resolved, allowance, privateHosts);
   if (next.origin !== credentialOrigin) {
     throw createPrologueError(
       "NETWORK_CREDENTIAL_ORIGIN_MISMATCH",

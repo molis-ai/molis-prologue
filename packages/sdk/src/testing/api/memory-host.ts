@@ -229,7 +229,6 @@ export function createMemoryHost(
     state: "not-dispatched" | "dispatched" | "unknown";
     permitId: string;
     policyReceipt: string;
-    expiresAtMs: number;
     receiptId: string | undefined;
     ok: boolean | undefined;
   }>();
@@ -603,7 +602,6 @@ export function createMemoryHost(
         state: "unknown",
         permitId: permit.id,
         policyReceipt: input.policyReceipt,
-        expiresAtMs: permit.expiresAtMs,
         receiptId: undefined,
         ok: undefined,
       });
@@ -622,9 +620,7 @@ export function createMemoryHost(
          */
         throw createPrologueError("CREDENTIAL_USE_TOKEN_SPENT", "That dispatch permit is not open.");
       }
-      if (CLOCK().monotonicMs > held.expiresAtMs) {
-        throw createPrologueError("CREDENTIAL_USE_TOKEN_EXPIRED", "That dispatch permit expired.");
-      }
+      // 和真实 Host 一样：收口不看过期（`HP-20`）。
       const receiptId = `receipt-${nextDispatch++}`;
       await writeDispatch(input.permit.fingerprint, {
         ...held,
@@ -659,19 +655,10 @@ export function createMemoryHost(
         return { fingerprint: input.fingerprint, state: held.state, receiptId: held.receiptId, ok: held.ok };
       }
       /*
-       * **只有两种证明收得了口。**
-       *
-       * 回执要真的是这一笔的；「已知没发生」要给出理由。别的都无效，
-       * 无效就还是 `unknown`——继续对账，不许自动重做。
+       * 和真实 Host 一样：还停在 `unknown` 的一笔手里没有回执可对，只有带理由的「已知没发生」
+       * 收得了口。无效就还是 `unknown`——继续对账，不许自动重做。
        */
-      if (input.proof.kind === "host-receipt") {
-        if (held.receiptId === undefined || held.receiptId !== input.proof.receiptId) {
-          return { fingerprint: input.fingerprint, state: "unknown", receiptId: held.receiptId, ok: undefined };
-        }
-        await writeDispatch(input.fingerprint, { ...held, state: "dispatched" });
-        return { fingerprint: input.fingerprint, state: "dispatched", receiptId: held.receiptId, ok: held.ok };
-      }
-      if (input.proof.why.trim().length < 1) {
+      if (input.proof.kind === "host-receipt" || input.proof.why.trim().length < 1) {
         return { fingerprint: input.fingerprint, state: "unknown", receiptId: held.receiptId, ok: undefined };
       }
       await writeDispatch(input.fingerprint, { ...held, state: "not-dispatched", ok: false });
@@ -924,6 +911,8 @@ export function createMemoryHost(
         throw createPrologueError("COMMAND_FAILED", "There is no interactive session by that id.");
       }
       const all = held.written.join("");
+      // 和真实 Host 一样：交出 `done` 的这一次读是最后一次，之后这一条不再留着。
+      if (!held.alive) interactive.delete(input.sessionId);
       return {
         stdout: all.slice(input.cursor ?? 0),
         stderr: "",
@@ -1197,11 +1186,12 @@ function nextFrames(script: MemoryHostScript, turn: number): readonly MemoryHost
   return script.frames ?? [];
 }
 
+/** 读侧的键：和真实 Host 同一条读规则（`node_modules/` 与 `.git/HEAD` 可读，`HP-17`）。 */
 function relativeKey(rootRef: ExactRef<"authorized-root">, path: string): string {
   if (rootRef.kind !== "authorized-root") {
     throw createPrologueError("RUNTIME_OPTIONS_INVALID", "rootRef is invalid.");
   }
-  return normalizeRelativePath(path);
+  return normalizeRelativePath(path, "read");
 }
 
 function childOf(prefix: string, filePath: string): string | undefined {

@@ -1,6 +1,7 @@
 import { createIgnoreRules } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -107,6 +108,106 @@ describe("真实 Host 上的授权根", () => {
     expect(error.safeMessage).toContain("metadata");
     expect(error.safeMessage).not.toContain("outside");
     await runtime.shutdown();
+  });
+
+  it("HP-17：node_modules 里的东西和 .git/HEAD 只读放开；.git 里别的、.prologue 和一切写照旧挡住", async () => {
+    mkdirSync(join(a, "node_modules", "pkg"), { recursive: true });
+    writeFileSync(join(a, "node_modules", "pkg", "index.d.ts"), "export declare const x: number;\n");
+    writeFileSync(join(a, ".git", "HEAD"), "ref: refs/heads/main\n");
+    mkdirSync(join(a, ".git", "objects", "ab"), { recursive: true });
+    writeFileSync(join(a, ".git", "objects", "ab", "cdef"), "blob");
+    mkdirSync(join(a, ".prologue"));
+    writeFileSync(join(a, ".prologue", "state"), "x");
+    mkdirSync(join(a, "sub", ".git"), { recursive: true });
+    symlinkSync(join(a, ".git", "config"), join(a, "sub", ".git", "HEAD"));
+    const host = createNodeHost({ storageRoot: join(b, "storage") });
+    await host.declareSandbox({ posture: "workspace-write" });
+    const root = await host.authorizeRoot({ path: a });
+
+    expect((await host.readFile({ rootRef: root.ref, path: "node_modules/pkg/index.d.ts" })).text).toContain("declare");
+    expect((await host.listDir({ rootRef: root.ref, path: "node_modules/pkg" })).entries.map((e) => e.path)).toEqual(["node_modules/pkg/index.d.ts"]);
+    expect((await host.readFile({ rootRef: root.ref, path: ".git/HEAD" })).text).toBe("ref: refs/heads/main\n");
+    expect((await host.readBytes({ rootRef: root.ref, path: ".git/HEAD", offset: 0, length: 3 })).bytes.byteLength).toBe(3);
+
+    for (const path of [".git/config", ".git/objects/ab/cdef", ".git", ".prologue/state", "sub/.git/HEAD"]) {
+      const error = await failure(() => host.readFile({ rootRef: root.ref, path }));
+      expect(error.code, path).toBe("ROOT_PATH_PROTECTED");
+    }
+    for (const path of ["node_modules/pkg/index.d.ts", ".git/HEAD"]) {
+      const removed = await failure(() => host.changePath({ rootRef: root.ref, path }));
+      expect(removed.code, path).toBe("ROOT_PATH_PROTECTED");
+      const patched = await failure(() => host.applyPatch({ rootRef: root.ref, path, baseText: "", baseExists: true, nextText: "pwned" }));
+      expect(patched.code, path).toBe("ROOT_PATH_PROTECTED");
+    }
+  });
+
+  it("HP-18：按字节读不再封顶 64 KiB——分块读得回整份，摘要始终是整份的", async () => {
+    const big = Buffer.alloc(3 * 1024 * 1024 + 17);
+    for (let index = 0; index < big.length; index += 1) big[index] = (index * 31) & 0xff;
+    writeFileSync(join(a, "photo.png"), big);
+    const host = createNodeHost({ storageRoot: join(b, "storage") });
+    const root = await host.authorizeRoot({ path: a });
+    const whole = createHash("sha256").update(big).digest("hex");
+    const parts: Buffer[] = [];
+    let offset = 0;
+    for (;;) {
+      const chunk = await host.readBytes({ rootRef: root.ref, path: "photo.png", offset, length: 1024 * 1024 });
+      expect(chunk.totalBytes).toBe(big.length);
+      expect(chunk.digest).toBe(whole);
+      expect(chunk.mediaType).toBe("image/png");
+      parts.push(Buffer.from(chunk.bytes));
+      offset += chunk.bytes.byteLength;
+      if (offset >= chunk.totalBytes) break;
+    }
+    expect(Buffer.concat(parts).equals(big)).toBe(true);
+    // 越过末尾是空块，不是错误；一次要整份也给整份。
+    expect((await host.readBytes({ rootRef: root.ref, path: "photo.png", offset: big.length + 5, length: 10 })).bytes.byteLength).toBe(0);
+    expect((await host.readBytes({ rootRef: root.ref, path: "photo.png", offset: 0, length: big.length * 2 })).bytes.byteLength).toBe(big.length);
+  });
+
+  it("按字节读不卡住事件循环；一边有人往后追加，也只读到打开那一刻的大小就收", async () => {
+    const big = Buffer.alloc(48 * 1024 * 1024, 7);
+    writeFileSync(join(a, "growing.bin"), big);
+    const host = createNodeHost({ storageRoot: join(b, "storage") });
+    const root = await host.authorizeRoot({ path: a });
+
+    // 事件循环要能转：原来整份同步读完才回来，读的时候别的事一件都做不了。
+    let ticks = 0;
+    let spinning = true;
+    const spin = (): void => { ticks += 1; if (spinning) setImmediate(spin); };
+    setImmediate(spin);
+    await host.readBytes({ rootRef: root.ref, path: "growing.bin", offset: 0, length: 1 });
+    spinning = false;
+    expect(ticks).toBeGreaterThan(1);
+
+    // 一边读一边有人追加：读完就收，摘要认的是读到的那一段。
+    let appending = true;
+    const chunk = Buffer.alloc(256 * 1024, 9);
+    const append = async (): Promise<void> => {
+      while (appending) {
+        appendFileSync(join(a, "growing.bin"), chunk);
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    };
+    const appender = append();
+    const read = await host.readBytes({ rootRef: root.ref, path: "growing.bin", offset: 0, length: 16 });
+    appending = false;
+    await appender;
+    expect(read.totalBytes).toBeGreaterThanOrEqual(big.length);
+    const onDisk = readFileSync(join(a, "growing.bin"));
+    expect(read.totalBytes).toBeLessThan(onDisk.length);
+    expect(read.digest).toBe(createHash("sha256").update(onDisk.subarray(0, read.totalBytes)).digest("hex"));
+  }, 60_000);
+
+  it("HP-24：列举不封顶 256 条、不悄悄少给，按名字排好", async () => {
+    mkdirSync(join(a, "many"));
+    for (let index = 299; index >= 0; index -= 1) writeFileSync(join(a, "many", `f-${String(index).padStart(3, "0")}.txt`), "");
+    const host = createNodeHost({ storageRoot: join(b, "storage") });
+    const root = await host.authorizeRoot({ path: a });
+    const listed = (await host.listDir({ rootRef: root.ref, path: "many" })).entries.map((one) => one.path);
+    expect(listed).toHaveLength(300);
+    expect(listed[0]).toBe("many/f-000.txt");
+    expect(listed.at(-1)).toBe("many/f-299.txt");
   });
 
   it("换工作目录不扩大授权范围", async () => {

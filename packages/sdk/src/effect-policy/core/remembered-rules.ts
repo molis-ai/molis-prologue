@@ -4,7 +4,7 @@ import {
 } from "../../kernel/core/index.js";
 import type { SandboxGrants } from "../../host/core/index.js";
 import type { EffectChain, EffectProposal, Held } from './chain.js';
-import { coverageOf, type PermissionWiring } from "./permission-port.js";
+import { coverageOf, isRootlessPath, type PermissionWiring } from "./permission-port.js";
 import {
   narrowestMatch,
   normalizeRule,
@@ -46,34 +46,47 @@ export class RememberedRules {
       : [...this.base, ...this.learned, ...thisRun, ...scoped];
   };
   /**
-   * 人点了「允许（长期有效）」。没挂权限口：记进这台 Runtime；挂了：同一条覆盖范围交给 App 记，交回的编号经
-   * `granted` 记在这一笔上。App 记不上（抛错或 reject）只记一条诊断：这一笔照做，不重试。
+   * 人点了「允许（长期有效）」。没挂权限口：记进这台 Runtime；挂了：同一条覆盖范围交给 App 记，用的是这一笔**准备那一刻**
+   * 定下的身份与根（`entry.permission`），交回的编号经 `granted` 记在这一笔上。App 记不上（抛错或 reject）只记一条诊断：
+   * 这一笔照做，不重试。
+   *
+   * 记不成长期的退化为只批这一次（回 `once`，记一条 `permission-record-failed`）：说不出是谁（属于某一跑却没登记、落盘的
+   * 旧记录没带身份）、这类动作没有权限目标（数据源改写）、路径没有稳定根。回来的是这次批准实际活多久。
    */
   applyRemember = (
     entry: Held,
     remember: Readonly<{ scope: RuleScope; match?: RuleMatcher }> | undefined,
     atMs: number,
     granted: (grantId: string) => void,
-  ): void => {
+  ): "permanent" | "once" => {
     if (remember === undefined) {
-      return;
+      return "once";
     }
     const rule = this.rememberedRule(entry, remember);
     const wiring = this.permissions;
     if (wiring === undefined) {
       this.learned.push(rule);
-      return;
+      return "permanent";
     }
     const note = (why: string): void => wiring.onIssue("permission-record-failed", `This grant was not recorded: ${why}`);
     const failed = (error: unknown): void => note((error as Error | undefined)?.message ?? "the App gave no reason");
-    const { identity, target } = wiring.locate(entry.proposal);
+    const permission = entry.permission;
+    const target = wiring.target(entry.proposal.subject, permission?.rootId, entry.proposal.kind);
+    if (permission === undefined) {
+      note("who asked for it could not be told, so it was allowed this once");
+      return "once";
+    }
     if (target === undefined) {
-      note("this kind of action has no permission target");
-      return;
+      note("this kind of action has no permission target, so it was allowed this once");
+      return "once";
+    }
+    if (isRootlessPath(target)) {
+      note("this path has no stable root, so it was allowed this once");
+      return "once";
     }
     try {
       void Promise.resolve(wiring.port.recordGrant({
-        identity,
+        identity: permission.identity,
         target,
         kind: entry.proposal.kind,
         origin: "explicit_grant",
@@ -86,6 +99,7 @@ export class RememberedRules {
     } catch (error) {
       failed(error);
     }
+    return "permanent";
   };
   /** 一次「记住」写成的那条规则：人点名的匹配器盖得住就用它，否则最窄那条（连同类别），带上批的沙箱能力。 */
   private rememberedRule(entry: Held, remember: Readonly<{ scope: RuleScope; match?: RuleMatcher }>): PolicyRule {
