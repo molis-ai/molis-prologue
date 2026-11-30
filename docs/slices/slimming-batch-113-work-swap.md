@@ -242,6 +242,14 @@ App 若按错误码分支，要改：
 57. **指令文件。** 按相对路径的整段后缀匹配（`.prologue/instructions.md` 不再误认 `src/instructions.md`）。默认上限 `MAX_INSTRUCTION_CHARS` 放宽到 100000，可用 `config.context.maxInstructionChars` 改。超过 Host 整份读上限的文件改读开头一段并留截断标记，不再悄悄消失。
 58. **不再因小偏差报错。** 规则里一个坏的通配只跳过它自己（`skipped[].why` 写明）；Context 打包时认不出的 `zone` 按静态处理（开跑入口与协议线路仍拒，另一刀做）。续聊里的运行时事实只留 `{ kind, steerId }`，不再带 `note` 文字：Work 若解析过这段文字要删掉。
 
+### Host（本 PR）
+
+67. **只读打开 `node_modules/` 与 `.git/HEAD`。** 写照旧拒；`.git` 其余（`config`、对象库）与 `.prologue` 连读也拒；在路径原样和真实路径上各核一次，符号链接绕不过去。桌面端列目录也能看到 `node_modules` / `.git`。
+68. **读大文件。** `readBytes` 按调用方给的窗口分块读，摘要始终是整份文件的；读到打开时量出的大小为止（一直在追加的文件也读得完）。列目录不再截在 256 条，按名字排序返回全部。
+69. **命令。** 仍不经 shell。环境只拦注入类变量（`LD_*`、`DYLD_*`、`NODE_OPTIONS`、`RUBYOPT`、`PERL5OPT`）、名字像密钥的变量和 `SSH_AUTH_SOCK`，`PYTHONPATH`、`AWS_REGION`、`GITHUB_REF` 等研发变量照传。`PATH` 只去掉 `.`、空项和相对项。可以直接跑根里的本地脚本（按真实路径；指向根外的符号链接、受保护目录、绝对路径拒）；根内可 `rm` / `rmdir` / `chmod`：每个路径参数都要在根内、不是根本身、不是受保护元数据，带 `..` 的一律拒，`chmod` 的模式按 GNU 规则认。`sudo`、`mkfs`、`dd`、`chown`、`shutdown`、`reboot` 等永远拒（按文件名认，改名或符号链接也拒）。主进程退出 1 秒后返回退出码并清掉同组残留；关闭交互会话后再读一次返回 `done: true`，读到之后记录才回收；长输出保留头尾、中间一行写明省略了多少字节。
+70. **派出与网络。** 期限过了的派出许可也能正常收口（不再卡成 `unknown`）。web / mcp 通道可以 `GET`；Node Host 上 500 与 529 算「对方说重试」（Tauri 不变）。Tauri 握手里 `enterpriseNetwork.proxy` 如实报 `none`。
+71. **其他。** 长路径的租约能正常拿到（文件名改为哈希）；`holdBytes` 接受能认出的各种媒体类型；日志批量写入短写时整批不给回执、半截尾部截回。
+
 ## C. 新增（可选）
 
 - `EffectChain.endRun`、`PolicyRule.escalation?` / `grants?`、`InnerCallScope`、`QueueDeps.retry?`。
@@ -256,11 +264,18 @@ App 若按错误码分支，要改：
 - 插件 / 场景包 / 工具（#167）：`createRuntime({ packResolver })`、`PackResolver`、`PackResolution`；`AuditKind "pack-restore-failed"`；`PermissionSummary.contributedTools`（贡献的工具及各自副作用种类，给安装征求同意用）；`PluginManifest.name?` / `official?`、`ScenarioPack.name?` / `official?` / `source?: PackageSource`；`PluginSource.digest?`。
 - 效应 5 档（#168）：`ApprovalPolicy`、`ApprovalTier`、`ApprovalStance`、`resolveApprovalPolicy`、`Runtime.approval`；`DecisionVia`、`effectKindOf`；`readAgentMode`（#172 起直接返回 `AgentMode`）、`KnownModeName`；`ToolRegistration.subjectOf?`。
 - Host 存储（#170）：`StorageListPage.damaged?`、`StorageObservation.damaged?`、观察分页结果的 `damaged?`、`RegistryScanPage.damaged?`；`NodeHostOptions.detached?` / `allowedRoots?` / `envCredentials?` / `env?` / `observationCache?`；`NodeHost.envCredentials`。
+- Host（本 PR）：`createNodeHost({ network: { allowedPrivateHosts } })`，放行自建局域网服务：只在每个解析地址都在局域网段时才允许明文 HTTP，云元数据与链路本地地址点名也拒。
 - 权限口（#173）：`createRuntime({ permissions: { port, identity, deriveIdentity? } })`、`startAgentRun({ identity? })`；类型 `PermissionPort`、`PermissionIdentity`、`PermissionTarget`、`PermissionCheck`、`PermissionAnswer`、`PermissionCandidate`、`PermissionCoverage`、`PermissionGrant`、`PermissionRevocation`、`RuntimePermissions`；`PolicyDecision.grantId?` / `detail?`、`Effect.grantId?`、`PendingOutcome.lifespan?`。
 - 模型（#174）：`config.model.maxOutputTokens`、`config.model.probeMaxTokens`；转写 `responseFormat`（`TranscriptFormat`：`json` / `verbose_json`）；语音、转写、TypeSafe 支持 `auth: "none"`（本机无密钥）与 `signal`；导出 `SpeechTarget`。
 - Context（本 PR）：`InstructionFile.truncated?`。
 
 ## D. 注意事项
+
+- **Host 行为变化后 Work 要改的断言（本 PR）**：
+  - 断言 `closeDispatch` 过期报 `CREDENTIAL_USE_TOKEN_EXPIRED` 的地方：现在过期也能收口。
+  - 依赖「只能跑裸名」「rm / chmod 一律拒」「PATH 去掉根内绝对项」的断言。
+  - 对前台命令输出做精确全文比对的：要容忍中间那行省略说明。
+  - 直接读 `<storageRoot>/intake/staged|published` 的：改成 `intake/<pid>-<随机>/…`。
 
 - **权限口的几处边界（#173）。**
   - `scope` 与 `principal` 是 App 给的不透明值，SDK 原样带回；子代理 / 分叉用 `deriveIdentity`，不给就沿用父级身份。
