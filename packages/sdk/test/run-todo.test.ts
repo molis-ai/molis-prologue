@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   createTodoList,
   createRuntime,
-  MAX_TODO_ITEMS,
+  DEFAULT_TODO_LIMITS,
   type ModelEvent,
   type PrologueError,
   type TodoEvent,
@@ -39,34 +39,37 @@ describe("待办清单", () => {
     expect(events.at(-1)?.items[0]?.state).toBe("done");
   });
 
-  it("**同时只允许一条进行中**", () => {
-    // 一份三条都亮着的清单，看的人分不出它是真的在并行还是忘了改状态。
+  it("可以同时几条在进行中（113-7 A-02）", () => {
     const { todo } = list();
     todo.replace([{ text: "a" }, { text: "b" }]);
     todo.setState("t1", "in-progress");
-    const failed = failure(() => todo.setState("t2", "in-progress"));
-    expect(failed.code).toBe("AGENT_CONTROL_INVALID");
-    expect(failed.message).toContain("already in progress");
-    // 前一条收了工，下一条就能开始。
-    todo.setState("t1", "done");
     todo.setState("t2", "in-progress");
-    expect(todo.items[1]?.state).toBe("in-progress");
+    expect(todo.items.map((one) => one.state)).toEqual(["in-progress", "in-progress"]);
   });
 
-  it("终态不回退", () => {
-    // 进度倒着走，人只会以为界面坏了。
+  it("做完的、放弃的都可以重开（113-7 A-02）", () => {
     const { todo } = list();
-    todo.replace([{ text: "a" }]);
+    todo.replace([{ text: "a" }, { text: "b" }]);
     todo.setState("t1", "done");
-    expect(failure(() => todo.setState("t1", "in-progress")).code).toBe("AGENT_CONTROL_INVALID");
-    expect(failure(() => todo.setState("t1", "pending")).code).toBe("AGENT_CONTROL_INVALID");
+    todo.setState("t1", "in-progress");
+    todo.setState("t2", "abandoned");
+    todo.setState("t2", "pending");
+    expect(todo.items.map((one) => one.state)).toEqual(["in-progress", "pending"]);
   });
 
-  it("放弃也是终态", () => {
+  it("不认识的状态拒", () => {
     const { todo } = list();
     todo.replace([{ text: "a" }]);
-    todo.setState("t1", "abandoned");
-    expect(failure(() => todo.setState("t1", "done")).code).toBe("AGENT_CONTROL_INVALID");
+    expect(failure(() => todo.setState("t1", "finished" as never)).code).toBe("AGENT_CONTROL_INVALID");
+  });
+
+  it("编号收任意非空文字；空编号、同一份里重复的编号拒", () => {
+    const { todo } = list();
+    todo.replace([{ text: "a", id: "第一步 / setup" }]);
+    todo.setState("第一步 / setup", "done");
+    expect(todo.items[0]).toMatchObject({ id: "第一步 / setup", state: "done" });
+    expect(failure(() => todo.replace([{ text: "a", id: " " }])).code).toBe("AGENT_CONTROL_INVALID");
+    expect(failure(() => todo.replace([{ text: "a", id: "x" }, { text: "b", id: "x" }])).code).toBe("AGENT_CONTROL_INVALID");
   });
 
   it("改成同一个状态不算变化，也不发事件", () => {
@@ -76,13 +79,24 @@ describe("待办清单", () => {
     expect(events).toHaveLength(1);
   });
 
-  it("条数和长度都有界", () => {
-    const { todo } = list();
-    const many = Array.from({ length: MAX_TODO_ITEMS + 1 }, () => ({ text: "x" }));
-    expect(failure(() => todo.replace(many)).code).toBe("AGENT_CONTROL_INVALID");
-    expect(failure(() => todo.replace([{ text: "x".repeat(500) }])).code).toBe(
-      "AGENT_CONTROL_INVALID",
-    );
+  it("超了条数、长度就截断并报出截了多少，不拒（113-7 A-02）；默认 100 条、1000 字", () => {
+    expect(DEFAULT_TODO_LIMITS).toEqual({ maxItems: 100, maxChars: 1000 });
+    const events: TodoEvent[] = [];
+    let n = 0;
+    const todo = createTodoList({ emit: (event) => events.push(event), newId: () => `t${(n += 1)}`, limits: { maxItems: 2, maxChars: 5 } });
+    const trim = todo.replace([{ text: "first item" }, { text: "b" }, { text: "c" }]);
+    expect(trim).toEqual({ droppedItems: 1, shortenedItems: 1 });
+    expect(todo.items.map((one) => one.text)).toEqual(["first", "b"]);
+    expect(todo.replace([{ text: "ok" }])).toEqual({ droppedItems: 0, shortenedItems: 0 });
+    // 截在代理对中间时少截一个单元，不留半个字符。
+    const short = createTodoList({ emit: () => undefined, newId: () => "s1", limits: { maxItems: 5, maxChars: 2 } });
+    short.replace([{ text: "a😀b" }]);
+    expect(short.items[0]?.text).toBe("a");
+    // 上限只有一个单元、第一个字符在辅助平面：留下整个字符，不截成空的一条。
+    const tiny = createTodoList({ emit: () => undefined, newId: () => "t1", limits: { maxItems: 5, maxChars: 1 } });
+    tiny.replace([{ text: "😀 wave" }]);
+    expect(tiny.items[0]?.text).toBe("😀");
+    // 空话仍然不是一条。
     expect(failure(() => todo.replace([{ text: "  " }])).code).toBe("AGENT_CONTROL_INVALID");
   });
 
@@ -182,5 +196,34 @@ describe("一次普通 Run 里的清单", () => {
     expect(changes[0]?.items).toHaveLength(2);
     // Run 结束，清单跟着结束。
     expect(todo.closed).toBe(true);
+  });
+
+  it("条数上限归 config.agent.todo：超了截断，工具结果里说清（113-7 A-02）", async () => {
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost({ script: WRITES_TODO, files: {} }),
+      preset: "local-agent",
+      network: { model: true },
+      posture: { sandbox: "workspace-write" },
+      config: { agent: { todo: { maxItems: 1 } } },
+    });
+    const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+    const grant = await runtime.workspace.authorize({ path: "/project" });
+    const seen: ModelEvent[] = [];
+    const { run, todo } = await runtime.startAgentRun({
+      session: await runtime.sessions.create(),
+      rootRef: grant.ref,
+      start: { protocol: "openai-compatible", endpoint: "https://api.example.com/v1/chat/completions", model: "m", credentialRef: cred.ref, messages: [{ role: "user", text: "plan it" }] },
+      agent: { idempotencyKey: "td-limit", mode: "plan" },
+    });
+    await new Promise<void>((resolve) => run.subscribe((event) => {
+      seen.push(event);
+      if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") resolve();
+    }));
+    expect(todo.items.map((one) => one.text)).toEqual(["read config"]);
+    const result = seen.find((one): one is Extract<ModelEvent, { type: "tool-result" }> => one.type === "tool-result" && one.name === "update-todo");
+    expect(result?.outcome).toBe("returned");
+    expect(result?.text).toContain("1 item(s) past this run's limit were left out");
+    await runtime.shutdown();
   });
 });

@@ -238,8 +238,11 @@ export interface Runtime {
    */
   probeModel(input: {
     readonly ref: ExactRef<"model">;
-    /** 用哪把钥匙探。**探测不凭空造凭证**——那是另一条不受管的出网。 */
-    readonly credentialRef: ExactRef<"credential">;
+    /**
+     * 用哪把钥匙探。**探测不凭空造凭证**——那是另一条不受管的出网。不给就不带钥匙探（`authScheme: "none"`）：
+     * 只有 App 放行的回环或在 Host 配置里点了名的主机收，别的在准备时就拒。
+     */
+    readonly credentialRef?: ExactRef<"credential">;
   }): Promise<{
     readonly ref: ExactRef<"model">;
     readonly reachable: boolean;
@@ -429,8 +432,8 @@ export interface Runtime {
   /**
    * 抓一页公开网页，摄成一版可检索资料。**默认不订阅。**
    *
-   * 出网走的是同一条 `web` 通道——地址闸、只认 https、重定向换来源
-   * 要拒，那几条判据只有一份。
+   * 出网走的是同一条 `web` 通道——网页地址闸（不吃回环开关、明文只给点了名的局域网主机）、重定向逐跳复核，
+   * 那几条判据只有一份。
    */
   /**
    * 用一个小模型按这次的提示，从一份已摄入的资料里抽出答案。

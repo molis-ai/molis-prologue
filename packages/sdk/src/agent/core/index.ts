@@ -16,11 +16,12 @@ export { liftToolCalls } from "./repair.js";
 export { DEFAULT_REPEAT_NOTICE_LIMITS, type RepeatKind, type RepeatNoticeLimits } from "./repeat-notice.js";
 export {
   createTodoList,
-  MAX_TODO_ITEMS,
-  MAX_TODO_CHARS,
+  DEFAULT_TODO_LIMITS,
   type TodoEvent,
   type TodoItem,
   type TodoList,
+  type TodoLimits,
+  type TodoTrim,
   type TodoState,
 } from "./todo.js";
 export {
@@ -43,6 +44,7 @@ export {
   type ModeLimits,
 } from "./modes.js";
 export {
+  agentStartKey,
   freezeStart,
   isToolAllowed,
   MEMORY_TASK_TEXT_MAX_CHARS,
@@ -55,6 +57,8 @@ export {
   type AgentControlState,
   type SteerInput,
   type SteerReceipt,
+  type SteerWithdrawal,
+  type SleepReceipt,
   type TakenSteer,
 } from "./control.js";
 export {

@@ -103,21 +103,75 @@ describe("开始时的精确覆盖", () => {
     ).toBeDefined();
   });
 
-  it("点了不存在的 Skill / 护栏 / 挂载，直接失败", async () => {
+  it("点了没装的护栏、没登记的挂载或 MCP 连接，直接失败；没装的护栏有自己的码", async () => {
     const ctx = await ready();
     // 静默忽略会让人以为它在名单里，而「以为在名单里」最难查。
-    for (const [key, agent] of [
-      ["k1", { skillNames: ["nope@1"] }],
-      ["k2", { guardrailNames: ["nope"] }],
-      ["k3", { mount: { sources: ["nope"] } }],
-      ["k4", { mount: { artifacts: ["nope"] } }],
-      ["k5", { mcpConnections: ["nope"] }],
+    for (const [key, agent, code] of [
+      ["k2", { guardrailNames: ["nope"] }, "GUARDRAIL_NOT_FOUND"],
+      ["k3", { mount: { sources: ["nope"] } }, "AGENT_START_WIDENS_ACCESS"],
+      ["k4", { mount: { artifacts: ["nope"] } }, "AGENT_START_WIDENS_ACCESS"],
+      ["k5", { mcpConnections: ["nope"] }, "AGENT_START_WIDENS_ACCESS"],
     ] as const) {
       const failed = await failure(() =>
         start(ctx, { idempotencyKey: key, mode: "plan", ...agent }),
       );
-      expect(failed.code).toBe("AGENT_START_WIDENS_ACCESS");
+      expect(failed.code).toBe(code);
     }
+  });
+
+  it("点了没装的 Skill：滤掉照跑，记一条开发期诊断（113-7 A-04）", async () => {
+    const ctx = await ready();
+    const { run } = await start(ctx, { idempotencyKey: "k1", mode: "plan", skillNames: ["nope"] });
+    expect(run).toBeDefined();
+    expect((await ctx.runtime.findAgentStart("k1"))?.skillNames).toEqual([]);
+    const said = ctx.runtime.ledgerFailures.filter((one) => one.kind === "tool-names-ignored").map((one) => one.detail).join("\n");
+    expect(said).toContain("nope");
+  });
+
+  it("不给 mount 一样都不挂；`\"all\"` 挂开跑那一刻登记的全部（资料源只算有就绪索引、没撤销的）；两项各管各的（113-7 A-04）", async () => {
+    const ctx = await ready();
+    const notes = ctx.runtime.sources.register({ id: "notes", kind: "web-page", label: "Notes" });
+    ctx.runtime.sources.build({ ref: notes.ref, chunks: [{ id: "c1", text: "hi there", origin: "notes#1" }] });
+    // 还没建索引的、撤销了的不算进「全部」：挂上了搜它会让整次开跑失败。
+    ctx.runtime.sources.register({ id: "pending", kind: "web-page", label: "Pending" });
+    const gone = ctx.runtime.sources.register({ id: "gone", kind: "web-page", label: "Gone" });
+    ctx.runtime.sources.build({ ref: gone.ref, chunks: [{ id: "g1", text: "old", origin: "gone#1" }] });
+    ctx.runtime.sources.revoke(gone.ref);
+    const artifact = await ctx.runtime.artifacts.create({ type: "note", title: "Shelf" });
+    await start(ctx, { idempotencyKey: "omitted", mode: "plan" });
+    expect((await ctx.runtime.findAgentStart("omitted"))?.mount).toEqual({ sources: [], artifacts: [] });
+    await start(ctx, { idempotencyKey: "all", mode: "plan", mount: { sources: "all", artifacts: "all" } });
+    expect((await ctx.runtime.findAgentStart("all"))?.mount).toEqual({ sources: ["notes"], artifacts: [artifact.ref.id] });
+    await start(ctx, { idempotencyKey: "some", mode: "plan", mount: { sources: "all", artifacts: [] } });
+    expect((await ctx.runtime.findAgentStart("some"))?.mount).toEqual({ sources: ["notes"], artifacts: [] });
+  });
+
+  it("同一个键重发 `\"all\"`：之后多登记了资料源和资产也是重放、不冲突，挂的仍是第一次那份（113-7 R4-01 M3）", async () => {
+    const ctx = await ready();
+    const notes = ctx.runtime.sources.register({ id: "notes", kind: "web-page", label: "Notes" });
+    ctx.runtime.sources.build({ ref: notes.ref, chunks: [{ id: "c1", text: "hi there", origin: "notes#1" }] });
+    const first = await start(ctx, { idempotencyKey: "k-all", mode: "plan", mount: { sources: "all", artifacts: "all" } });
+    expect(first.control.frozen.mount).toEqual({ sources: ["notes"], artifacts: [] });
+    const later = ctx.runtime.sources.register({ id: "later", kind: "web-page", label: "Later" });
+    ctx.runtime.sources.build({ ref: later.ref, chunks: [{ id: "l1", text: "later", origin: "later#1" }] });
+    await ctx.runtime.artifacts.create({ type: "note", title: "Later" });
+    const again = await start(ctx, { idempotencyKey: "k-all", mode: "plan", mount: { sources: "all", artifacts: "all" } });
+    expect(again.control.frozen.mount).toEqual({ sources: ["notes"], artifacts: [] });
+    expect(again.control.frozen.fingerprint).toBe(first.control.frozen.fingerprint);
+  });
+
+  it("同一个键重发时账上挂着的资料源已撤销：滤掉照常开跑、记一条诊断，不让每次重发都失败", async () => {
+    const ctx = await ready();
+    const notes = ctx.runtime.sources.register({ id: "notes", kind: "web-page", label: "Notes" });
+    ctx.runtime.sources.build({ ref: notes.ref, chunks: [{ id: "c1", text: "hi there", origin: "notes#1" }] });
+    const keep = ctx.runtime.sources.register({ id: "keep", kind: "web-page", label: "Keep" });
+    ctx.runtime.sources.build({ ref: keep.ref, chunks: [{ id: "k1", text: "hi again", origin: "keep#1" }] });
+    await start(ctx, { idempotencyKey: "k-revoked", mode: "plan", mount: { sources: ["notes", "keep"] } });
+    ctx.runtime.sources.revoke(notes.ref);
+    const again = await start(ctx, { idempotencyKey: "k-revoked", mode: "plan", mount: { sources: ["notes", "keep"] } });
+    expect(again.control.frozen.mount.sources).toEqual(["keep"]);
+    const said = ctx.runtime.ledgerFailures.filter((one) => one.kind === "mount-sources-dropped").map((one) => one.detail).join("\n");
+    expect(said).toContain("notes");
   });
 
   it("什么都不写就不额外收窄", async () => {
@@ -185,12 +239,29 @@ describe("幂等提交", () => {
     expect(failed.code).toBe("RUNTIME_IDEMPOTENCY_CONFLICT");
   });
 
-  it("键必须当得了寻址片段", async () => {
+  it("键收任意非空文字：规整之后同一串仍是同一个键，findAgentStart 给原串就找得回来（113-7 A-04）", async () => {
     const ctx = await ready();
-    // 放过去的话，人看到的是落盘层深处冒出来的一句 `STORAGE_KEY_INVALID`。
-    const failed = await failure(() => start(ctx, { idempotencyKey: "a/b", mode: "plan" }));
-    expect(failed.code).toBe("AGENT_START_INVALID");
-    expect(failed.message).toContain("one addressable segment");
+    const one = await start(ctx, { idempotencyKey: "a/b 第一次", mode: "plan" });
+    const two = await start(ctx, { idempotencyKey: "a/b 第一次", mode: "plan" });
+    expect(two.pack.fingerprint).toBe(one.pack.fingerprint);
+    const held = await ctx.runtime.findAgentStart("a/b 第一次");
+    expect(held?.idempotencyKey).toMatch(/^h-[0-9a-f]{32}$/);
+    // 查账、放键也认开跑时那一串原文（R4-14 的 agent-start 账）：已完成的解析在、而且不让放。
+    expect((await ctx.runtime.inspectIdempotent({ command: "agent-start", key: "a/b 第一次" })).state).toBe("completed");
+    expect((await failure(() => ctx.runtime.releaseIdempotent({ command: "agent-start", key: "a/b 第一次" }))).code).toBe("RUNTIME_OPTIONS_INVALID");
+    const failed = await failure(() => start(ctx, { idempotencyKey: "a/b 第一次", mode: "build", sandbox: "read-only" }));
+    expect(failed.code).toBe("RUNTIME_IDEMPOTENCY_CONFLICT");
+    expect((await failure(() => start(ctx, { idempotencyKey: "", mode: "plan" }))).code).toBe("AGENT_START_INVALID");
+  });
+
+  it("不给键就不进幂等账（113-7 R4-01 M2）：两次各是一跑、不冲突，findAgentStart 什么都找不到", async () => {
+    const ctx = await ready();
+    const one = await start(ctx, { mode: "plan" });
+    const two = await start(ctx, { mode: "build", sandbox: "read-only" });
+    expect(one.control.frozen.idempotencyKey).not.toBe(two.control.frozen.idempotencyKey);
+    expect(one.control.frozen.idempotencyKey).toMatch(/^auto-/);
+    expect(await ctx.runtime.findAgentStart(one.control.frozen.idempotencyKey)).toBeUndefined();
+    expect(await ctx.runtime.findAgentStart(two.control.frozen.idempotencyKey)).toBeUndefined();
   });
 });
 

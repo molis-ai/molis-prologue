@@ -338,7 +338,7 @@ describe("流式边收边跑：不改世界的调用在流还没结束时就开�
     await runtime.shutdown();
   }, 20_000);
 
-  it("整批被拒（合法的读在前、未声明的在后）：读提前开跑过但结果丢弃，占位说清，改世界的一笔没跑", async () => {
+  it("合法的读在前、没摆出来的名字在后（113-7 HP-03）：读照提前开跑、结果留着；那一条只回一条失败，不作废整批", async () => {
     const started = latch("the read");
     const marks: { streamEndedAt?: number } = {};
     const { runtime, grant, start } = await boot({
@@ -360,14 +360,12 @@ describe("流式边收边跑：不改世界的调用在流还没结束时就开�
       runTool: recordingRunner(log, started.open),
     });
     expect((await waitTerminal(run, seen)).type).toBe("completed");
-    // 读开跑过（它不改世界），但结果没进账也没进历史。
     expect(log.map((one) => one.name)).toEqual(["read"]);
-    const placeholder = seen.find((one) => one.type === "tool-result" && one.callId === "ok") as Extract<ModelEvent, { type: "tool-result" }> | undefined;
-    expect(placeholder?.errorCode).toBe("TOOL_INTERRUPTED");
-    expect(placeholder?.text).toContain("discarded");
-    expect(seen.some((one) => one.type === "tool-result" && one.outcome === "returned")).toBe(false);
-    expect(seen.filter((one) => one.type === "model-response-repair")).toHaveLength(1);
-    expect(JSON.stringify(seen)).not.toContain("secret_unknown_tool");
+    const read = seen.find((one) => one.type === "tool-result" && one.callId === "ok") as Extract<ModelEvent, { type: "tool-result" }> | undefined;
+    expect(read?.outcome).toBe("returned");
+    const refused = seen.find((one) => one.type === "tool-result" && one.callId === "bad") as Extract<ModelEvent, { type: "tool-result" }> | undefined;
+    expect(refused).toMatchObject({ outcome: "failed", errorCode: "AGENT_TOOL_NOT_ALLOWED" });
+    expect(seen.filter((one) => one.type === "model-response-repair")).toHaveLength(0);
     await runtime.shutdown();
   }, 20_000);
 });

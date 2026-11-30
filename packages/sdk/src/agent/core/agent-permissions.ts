@@ -7,22 +7,31 @@ import { pathSegments, type EffectChain, type EffectProposal, type EffectScopeAu
  */
 export interface AgentRunGrants {
   readonly toolNames: readonly string[];
-  /** This bounded API accepts [] or ["."] (the run's own root, so only with one). Authorize a narrower directory as its own root. */
+  /**
+   * Directories inside the run's root where writes are pre-approved: `"."` (the whole root) or any relative
+   * subdirectory such as `"src/app"`. Absolute paths, `..`, backslashes and drive letters are refused; only with a root.
+   * The hard-sensitive floor (`.git`, `.env`, keys...) still refuses writes under any grant.
+   */
   readonly paths: readonly string[];
+}
+
+/** `./src//app/` becomes `src/app`; the root itself is `"."`. `undefined` when the path is not relative or leaves the root. */
+function normalizedGrantPath(path: unknown): string | undefined {
+  if (typeof path !== "string" || path.length === 0 || path.startsWith("/") || path.includes("\\") || /^[A-Za-z]:/.test(path)) return undefined;
+  const segments = path.split("/").filter((one) => one.length > 0 && one !== ".");
+  if (segments.includes("..")) return undefined;
+  return segments.length === 0 ? "." : segments.join("/");
 }
 
 export function freezeAgentGrants(input: AgentRunGrants | undefined): AgentRunGrants | undefined {
   if (input === undefined) return undefined;
-  if (!Array.isArray(input.toolNames) || !Array.isArray(input.paths) ||
+  const paths = Array.isArray(input.paths) ? input.paths.map(normalizedGrantPath) : undefined;
+  if (!Array.isArray(input.toolNames) || paths === undefined ||
       input.toolNames.some((name) => typeof name !== "string" || name.length === 0) ||
-      input.paths.some((path) => typeof path !== "string" || path.length === 0 ||
-        path.startsWith("/") || path.includes("\\") || /^[A-Za-z]:/.test(path) || path.split("/").includes(".."))) {
-    throw createPrologueError("AGENT_START_INVALID", "Run grants require explicit tool names and paths inside the authorized root.");
+      paths.some((path) => path === undefined)) {
+    throw createPrologueError("AGENT_START_INVALID", "Run grants require explicit tool names and relative paths inside the authorized root.");
   }
-  if (input.paths.length > 1 || input.paths.some((path) => path !== ".")) {
-    throw createPrologueError("AGENT_START_INVALID", "Run grants accept only [] or ['.']; authorize a narrower directory as its own root.");
-  }
-  return Object.freeze({ toolNames: Object.freeze([...input.toolNames]), paths: Object.freeze([...input.paths]) });
+  return Object.freeze({ toolNames: Object.freeze([...input.toolNames]), paths: Object.freeze([...new Set(paths as string[])]) });
 }
 
 /** A private facade over the same effect ledger. Origin strings cannot create this authority. */

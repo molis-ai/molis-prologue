@@ -31,6 +31,7 @@ import type {
 } from "../../orchestration/core/index.js";
 import type { IgnoreRules } from "../../context/core/index.js";
 import type { ModeLimits } from "./modes.js";
+import type { SurfaceToolLimits } from "../../tool/core/index.js";
 import type { TodoList } from "./todo.js";
 import type { InputPointer } from "../../model/core/index.js";
 import { parseCharacterRef } from "../../character/core/index.js";
@@ -214,6 +215,8 @@ export interface SystemToolInput {
      * 这一册的「看一眼再动手」就只剩前半句。截图不走这里：字节进不了文本通道。
      */
     readonly readText?: (ref: ExactRef<"resource">, maxChars: number) => Promise<{ readonly text: string; readonly truncated: boolean }>;
+    /** 动作参数的界（`config.tool.surface`）。不给用默认。 */
+    readonly limits?: SurfaceToolLimits;
   };
   /**
    * 出图。**由装配根提供**——`runtime.images` 就是它。
@@ -353,7 +356,7 @@ export interface SystemToolInput {
     readonly part?: string;
   }) => Promise<SkillReadResult>;
   /**
-   * 换个角色接着跑。
+   * 换个角色接着跑。交给现在这个角色是空操作：回 `unchanged: true`，不换、不发事件。
    *
    * 由装配根接上：这一层不认识角色登记表，也够不着这一次的天花板
    * ——而接管**不扩权**这件事正是靠那两样判出来的。
@@ -362,7 +365,7 @@ export interface SystemToolInput {
     readonly character: string;
     readonly drop: readonly string[];
     readonly why: string | undefined;
-  }) => Promise<{ readonly to: string; readonly dropped: readonly string[] }>;
+  }) => Promise<{ readonly to: string; readonly dropped: readonly string[]; readonly unchanged?: true }>;
   /**
    * 跑一段编排脚本。
    *
@@ -497,7 +500,7 @@ export interface SystemToolInput {
   /**
    * 让这一跑睡一会儿：落到 Agent 控制面的 `sleep`。没接就是这一次不在一条 Run 里跑。
    */
-  readonly sleep?: (ms: number) => Promise<{ readonly untilMs: number }>;
+  readonly sleep?: (ms: number) => Promise<{ readonly untilMs: number; readonly ms: number }>;
   /**
    * 这一跑绑在哪块板的哪个节点、哪一代。**板工具从这一处取**，每次现取；
    * 没绑（或不在一条 Run 里）就是 `undefined`。是受信上下文，不是模型参数。

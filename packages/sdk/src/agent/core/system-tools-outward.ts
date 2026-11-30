@@ -39,16 +39,13 @@ export function outwardTools(tool: ToolContext) {
       }
       const url = text(args.url, "url");
       /*
-       * **只认 https。** 明文 http 在传输里就能被改，而抓回来的正文
-       * 是要进模型的——改得动它就等于能往模型嘴里塞话。
-       *
-       * 地址闸（私网、回环、元数据地址、重定向换来源）在出网那一侧，
-       * 这里不重复一遍：判据只有一处。
+       * 收 `http://` 和 `https://`，**明文放不放交 Host 出网策略**：地址闸（私网、回环、元数据地址、
+       * 重定向换来源、明文只给显式放行的回环和点名的局域网主机）在出网那一侧，这里不重复一遍：判据只有一处。
        */
-      if (!url.startsWith("https://")) {
+      if (!/^https?:\/\//i.test(url)) {
         throw createPrologueError(
           "TOOL_ARGUMENTS_INVALID",
-          "fetch-page only takes an https URL; plaintext http can be rewritten in transit.",
+          "fetch-page takes an http:// or https:// URL.",
         );
       }
       const page = await input.fetchPage(url);

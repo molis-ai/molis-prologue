@@ -191,7 +191,7 @@ describe("那个搜索入口", () => {
     await kit.runtime.shutdown();
   }, 30_000);
 
-  it("**一条都没延后的时候它根本不在名单上**，硬点整批被拦并给一次纠正", async () => {
+  it("**一条都没延后的时候它根本不在名单上**，硬点只回一条 AGENT_TOOL_NOT_ALLOWED、不执行", async () => {
     /*
      * 这一条钉的是「摘掉」真的摘掉了。回一句「现在没有延后的东西」听起来
      * 更客气，但那要求它**在名单上**——而它在名单上就要每一轮付那份 schema，
@@ -200,9 +200,9 @@ describe("那个搜索入口", () => {
     const kit = await bench();
     kit.turns.push(call("t1", "find-tools", { query: "anything" }), done);
     const { events, results } = await runOnceCapturing(kit);
-    expect(events.filter(event => event.startsWith("model-response-repair:"))).toHaveLength(1);
-    expect(results).toEqual([]);
-    expect(events.some(event => event.startsWith("tool-call:"))).toBe(false);
+    expect(events.filter(event => event.startsWith("model-response-repair:"))).toEqual([]);
+    expect(results).toHaveLength(1);
+    expect(results[0]).toContain("AGENT_TOOL_NOT_ALLOWED");
     await kit.runtime.shutdown();
   }, 30_000);
 
@@ -288,7 +288,7 @@ describe("没点 find-tools 的角色和名单", () => {
     const made = kit.runtime.characters.create({ id, name: "Lister", role: "looks things up", tools: ["read", ...NAMES] });
     return made.ref;
   };
-  const notAllowed = (results: readonly string[]) => results.filter((text) => text.includes("is not in this run's tool list"));
+  const notAllowed = (results: readonly string[]) => results.filter((text) => text.includes("AGENT_TOOL_NOT_ALLOWED"));
 
   it("**角色没点它，超过界限时请求照样带它和名册**；先找再调都调得动", async () => {
     const kit = await bench(3);
@@ -333,14 +333,15 @@ describe("没点 find-tools 的角色和名单", () => {
     await kit.runtime.shutdown();
   }, 30_000);
 
-  it("**一条都没延后时仍看不到它**，硬点整批被拦", async () => {
+  it("**一条都没延后时仍看不到它**，硬点只回一条 AGENT_TOOL_NOT_ALLOWED", async () => {
     const kit = await bench(10);
     kit.turns.push(call("t1", "find-tools", { query: "anything" }), done);
     const { events, results, requests } = await runCapturingEvery(kit, await kit.runtime.sessions.create(), undefined, { characterRef: lister(kit) });
     expect(requests[0]!.map((one) => one.name)).not.toContain("find-tools");
     for (const name of NAMES) expect(requests[0]!.find((one) => one.name === name)?.hasParameters, `${name} 带着形状`).toBe(true);
-    expect(events.filter((event) => event.startsWith("model-response-repair:"))).toHaveLength(1);
-    expect(results).toEqual([]);
+    expect(events.filter((event) => event.startsWith("model-response-repair:"))).toEqual([]);
+    expect(notAllowed(results)).toHaveLength(1);
+    expect(results).toHaveLength(1);
     await kit.runtime.shutdown();
   }, 30_000);
 
@@ -348,10 +349,12 @@ describe("没点 find-tools 的角色和名单", () => {
     const kit = await bench(3);
     kit.turns.push(call("t1", "find-tools", { query: "" }), call("t2", "find-tools", { query: "calendar" }), done);
     const { events, results, requests } = await runCapturingEvery(kit, await kit.runtime.sessions.create(), undefined, { characterRef: lister(kit) });
-    expect(results).toHaveLength(1);
+    // 第一次找到了全部；第二次它已经不在名单上，只回一条失败。
+    expect(results).toHaveLength(2);
+    expect(notAllowed(results)).toHaveLength(1);
     for (const name of NAMES) expect(requests[1]!.find((one) => one.name === name)?.hasParameters, `${name} 找过了，照常声明`).toBe(true);
     expect(requests[1]!.map((one) => one.name)).not.toContain("find-tools");
-    expect(events.filter((event) => event.startsWith("model-response-repair:"))).toHaveLength(1);
+    expect(events.filter((event) => event.startsWith("model-response-repair:"))).toEqual([]);
     await kit.runtime.shutdown();
   }, 30_000);
 

@@ -83,7 +83,7 @@ const payloads = {
   "subagent-started": fields({ ...subagent, key: text }, { character: text, workspace: text }),
   "subagent-ended": fields({ ...subagent, state: oneOf("completed", "failed", "cancelled") }, { workspace: text }),
   "agent-control": fields({ state: oneOf("running", "pausing", "paused", "sleeping") }, { untilMs: number }),
-  "model-response-repair": fields({ reason: oneOf("tool-not-declared", "output-truncated", "stop-held") }),
+  "model-response-repair": fields({ reason: oneOf("output-truncated", "stop-held") }),
   "tools-found": fields({ names: strings }),
   "run-recovered": fields({ atMs: number, transcript: oneOf("durable-prefix"),
     operations: list(fields({ effect_id: text, kind: text, summary: text, outcome: oneOf("completed", "failed", "not-dispatched", "unknown") })),

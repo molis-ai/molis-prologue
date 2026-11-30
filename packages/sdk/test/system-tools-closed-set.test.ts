@@ -91,7 +91,7 @@ describe("离开计划", () => {
  * 抓一页公开网页。**只读、有界、不是通用 HTTP 后门。**
  */
 describe("网页只读抓取", () => {
-  async function ready(network: { model?: boolean; web?: boolean } = { model: true, web: true }) {
+  async function ready(network: { model?: boolean; web?: boolean; loopback?: boolean } = { model: true, web: true }) {
     const runtime = await createRuntime({
       app: { appId: "prologue.harness", appVersion: "0.1.0" },
       host: createMemoryHost({ script: { frames: ["<html>hello</html>"] } }),
@@ -113,14 +113,44 @@ describe("网页只读抓取", () => {
     expect(await fetch("https://example.com/page")).toContain("hello");
   });
 
-  it("只认 https——明文在传输里就能被改，而抓回来的正文是要进模型的", async () => {
+  it("http 与 https 过同一道网页地址闸（113-7 A-10 / R4-01 M1）：公网明文、回环、私网、云元数据都拒——App 为本机模型开了回环也一样", async () => {
+    for (const network of [{ model: true, web: true }, { model: true, web: true, loopback: true }]) {
+      const { fetch } = await ready(network);
+      for (const url of [
+        "http://example.com/page", "http://127.0.0.1:8080/page", "https://127.0.0.1:8080/page", "http://localhost/page", "https://localhost/page",
+        "http://10.0.0.5/page", "https://10.0.0.5/page", "http://192.168.1.2/page", "http://169.254.169.254/latest/meta-data", "https://169.254.169.254/latest/meta-data",
+      ]) {
+        let failure: PrologueError | undefined;
+        await fetch(url).catch((caught) => {
+          failure = caught as PrologueError;
+        });
+        expect(failure?.code, `${url} ${JSON.stringify(network)}`).toBe("NETWORK_TARGET_DENIED");
+      }
+    }
+    // 不是网址的照旧在工具这一层拒。
     const { fetch } = await ready();
-    let failure: PrologueError | undefined;
-    await fetch("http://example.com/page").catch((caught) => {
-      failure = caught as PrologueError;
+    let bad: PrologueError | undefined;
+    await fetch("ftp://example.com/x").catch((caught) => { bad = caught as PrologueError; });
+    expect(bad?.code).toBe("TOOL_ARGUMENTS_INVALID");
+  });
+
+  it("App 连同端口点名的回环主机 fetch-page 到得了；同一台主机没点名的端口照旧拒（113-7 R4-01，Memory Host 同一条规则）", async () => {
+    const runtime = await createRuntime({
+      app: { appId: "prologue.harness", appVersion: "0.1.0" },
+      host: createMemoryHost({ script: { frames: ["<html>hello</html>"] }, allowedPrivateHosts: ["127.0.0.1:8888"] }),
+      preset: "local-agent",
+      network: { model: true, web: true },
+      posture: { sandbox: "workspace-write" },
+      rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
     });
-    expect(failure?.code).toBe("TOOL_ARGUMENTS_INVALID");
-    expect(failure?.safeMessage).toContain("rewritten in transit");
+    const grant = await runtime.workspace.authorize({ path: "/project" });
+    const runner = runtime.createSystemToolRunner(grant.ref);
+    const registration = runtime.systemTools.find((one) => one.name === "fetch-page")!.registration;
+    expect(await runner({ registration, args: { url: "http://127.0.0.1:8888/page" } })).toContain("hello");
+    let failure: PrologueError | undefined;
+    await runner({ registration, args: { url: "http://127.0.0.1:8889/page" } }).catch((caught) => { failure = caught as PrologueError; });
+    expect(failure?.code).toBe("NETWORK_TARGET_DENIED");
+    await runtime.shutdown();
   });
 
   it("出网放行没开 `web` 就发不出去——**它不蹭模型那条通道**", async () => {

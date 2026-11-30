@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import { createRuntime, createSkillRegistry, type ModelEvent } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { bound } from "./support/bound.js";
+import { skillFinder } from "../src/agent/core/skill-tools.js";
+import { freezeStart } from "../src/agent/core/index.js";
+import { resolvePosture } from "../src/effect-policy/core/index.js";
 
 const APP = { appId: "prologue.skills", appVersion: "0.1.0" };
 
@@ -227,5 +230,21 @@ describe("Skill 自动选用的开关与可发现性", () => {
     const found = results.join("\n");
     expect(found).toContain("visible");
     expect(found).toContain("also-visible");
+  });
+});
+
+describe("find-skills 按命中几个词排序（113-7 A-10）", () => {
+  it("命中一个词也列；命中多的排前；一个都没命中的不列；理由里说命中了几个", async () => {
+    const registry = createSkillRegistry();
+    registry.register(manifest({ id: "one-word", label: "Diff helper", description: "works on a diff", whenToUse: [], appliesTo: [] }));
+    registry.register(manifest({ id: "two-words", label: "Review a diff", description: "review the diff", whenToUse: [], appliesTo: [] }));
+    registry.register(manifest({ id: "none", label: "Release notes", description: "write notes", whenToUse: [], appliesTo: [] }));
+    const frozen = freezeStart({ start: { idempotencyKey: "k" }, posture: resolvePosture({ sandbox: "read-only" }), assembled: { workspace: true },
+      defaultMaxTurns: 8, networkCeiling: { model: true }, availableToolNames: [] });
+    const find = skillFinder({ skills: registry, frozen, capabilities: () => [] });
+    const found = await find({ query: "review diff" });
+    expect(found.map((one) => one.id)).toEqual(["two-words", "one-word"]);
+    expect(found[1]?.reason).toContain("1 of 2 words");
+    expect(found[0]?.reason).not.toContain("of 2 words");
   });
 });

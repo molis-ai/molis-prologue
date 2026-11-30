@@ -25,7 +25,7 @@ import { historyFromTurns } from "../../context/core/index.js";
 import type { ModelMessage } from "../../model/core/index.js";
 import { type ExactRef, createPrologueError, isPrologueError, mintRef, stableStringify } from "../../kernel/core/index.js";
 import { runIdempotent, slotImpl } from "../../runtime/core/index.js";
-import { freezeStart } from "../../agent/core/index.js";
+import { agentStartKey, freezeStart } from "../../agent/core/index.js";
 import { assembleAgentContext, packToRecipeAndOpening, withRunOpening } from "../../agent/core/index.js";
 import { assertRequiredTextMaterialsPacked, readFrozenTextMaterials } from "../../agent/core/index.js";
 import { freezePolicy } from "../../effect-policy/core/index.js";
@@ -34,7 +34,7 @@ import { admitAgentStart } from "./agent-run-admission.js";
 import { chooseMemory, createRunMemoryContext, type RunMemoryBinding, type SelectedRunMemory } from "../../agent/core/index.js";
 import type { MemoryModelOrigin } from "../../memory/core/index.js";
 import { parkedRunCheck } from "../../orchestration/core/index.js";
-import { bindAgentTools, freezeAgentRecipe } from "./agent-run-recipe.js";
+import { bindAgentTools, freezeAgentRecipe, replayedMount } from "./agent-run-recipe.js";
 import { wireRunCollaborators } from "./agent-run-collaborators.js";
 import { wireToolRunner } from "./agent-run-tool-runner.js";
 import { driveAgentRun, watchAgentRun } from "./agent-run-drive.js";
@@ -211,8 +211,9 @@ export async function runtimeStartAgentRun(
     startInput.session.ref.id);
   if (parked !== undefined) await parked;
   const at = startInput.collaboration;
-  const claimed = at === undefined ? undefined
-    : await scope.continuations.claimAtStart({ binding: at, key: startInput.agent.idempotencyKey, session: startInput.session.ref });
+  // 没给键就接不上任何接续（接续认的是它的请求键）；给了按规整后的键比。
+  const claimed = at === undefined || startInput.agent.idempotencyKey === undefined ? undefined
+    : await scope.continuations.claimAtStart({ binding: at, key: agentStartKey(startInput.agent.idempotencyKey), session: startInput.session.ref });
   try {
     const { history: _history, readOpening: _readOpening, ...currentInput } = startInput;
     return await startAgentRunHere(scope, { ...currentInput,
@@ -387,11 +388,12 @@ async function startAgentRunHere(
    * 不了；而「这个键当初解析成了什么」是能落盘也应该落盘的，
    * `findAgentStart` 就按这个键读它。
    *
-   * 这一笔不产出值——同键同内容时账上那份和刚算出来的这份是同一
-   * 份内容（指纹相等正是这个意思），所以直接用 `resolved`。要它是
-   * 为了那道**门**和那份**落盘回执**。
+   * 同键同内容时账上那份和刚算出来的这份是同一份内容（指纹相等正是这个意思），只有一处例外：
+   * 挂载点了 `"all"` 时指纹记的是「全部」，展开的名单取账上那份。
    */
-  await runIdempotent(
+  // 没给开始键的不进账（键是这一跑现铸的，没有「同一个请求」可重发）。重发同一个键：按账上那份挂载走——
+  // `mount: "all"` 的指纹记的是「全部」，不是展开的名单，之后登记的资料源不让重发变成冲突，也不悄悄多挂。
+  const committed = startInput.agent.idempotencyKey === undefined ? undefined : await runIdempotent(
     store,
     {
       command: "agent-start",
@@ -400,7 +402,8 @@ async function startAgentRunHere(
     },
     async () => resolved,
   );
-  const frozen = resolved;
+  const frozen = committed?.replayed === true
+    ? { ...resolved, mount: replayedMount(committed.value.mount, scope.sources, scope.ledgerFailures) } : resolved;
   const frozenRecipe = Object.assign(recipe, { historyMessages, omittedOpenings: conversation?.omittedOpenings ?? [], textMounted, frozen, carried, knownKeys });
 
   // 二、这一轮的工具面：谁能写、能用哪些工具、由谁干活。

@@ -103,6 +103,8 @@ export type AuditKind =
   | "tool-names-ignored"
   /** 开发期诊断：一条工具登记声明的超时高过 `config.tool.maxTimeoutMs`，已按天花板登记。业务结果不变。 */
   | "tool-timeout-clamped"
+  /** 同一个开始键重发时，账上那份挂载里已经搜不了的资料源（撤销了、没了）被滤掉，照常开跑。 */
+  | "mount-sources-dropped"
   /** App 的权限口 `check` 抛错了。那一笔按「问人」处理（`neverPrompt` 下即拒），绝不放行。 */
   | "permission-check-failed"
   /**

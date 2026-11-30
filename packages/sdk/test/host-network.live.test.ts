@@ -2,11 +2,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createNodeHost } from "../src/node.js";
-import { createServer, type Server } from "node:http";
+import { createServer, request as httpRequest, type Server } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   createRuntime,
   type PrologueError,
+  type WebSearchAdapter,
 } from "../src/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
@@ -269,7 +270,8 @@ describe("真实 Node Host 的出网闸", () => {
         authScheme: "x-api-key",
       }),
     );
-    expect(error.code).toBe("NETWORK_TARGET_DENIED");
+    // 解析失败有自己的码（可以再试），不和地址闸按策略的拒绝混在一起（113-7 R4-01）。
+    expect(error.code).toBe("NETWORK_RESOLVE_FAILED");
     expect(error.safeMessage).toMatch(/resolved/i);
   });
 
@@ -306,6 +308,27 @@ describe("Host 网络合同增量：方法、元数据、取消、UTF-8", () => 
     const port = (server.address() as { port: number }).port;
     return { server, port, hits };
   }
+  /**
+   * App 点了名的局域网主机 `lan.test`：名字钉到一个局域网地址（只交给代理去连），一台本机正向代理把明文请求
+   * 落到本机目标服务上。网页通道上这是唯一能走明文、能到私网的路（113-7 R4-01 M1）。
+   */
+  async function lanHost(network: Record<string, unknown> = {}) {
+    const proxy = createServer((request, response) => {
+      const target = new URL(request.url ?? "");
+      const upstream = httpRequest({ host: "127.0.0.1", port: Number(target.port), method: request.method, path: `${target.pathname}${target.search}`, headers: request.headers },
+        (res) => { response.writeHead(res.statusCode ?? 502, res.headers); res.pipe(response); });
+      upstream.on("error", () => { response.writeHead(502); response.end(); });
+      request.pipe(upstream);
+    });
+    await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", () => resolve()));
+    const proxyPort = (proxy.address() as { port: number }).port;
+    const host = nodeHost({
+      resolveHost: async (hostname: string) => (hostname === "lan.test" ? ["10.9.8.7"] : hostname === "rebind.test" ? ["127.0.0.1"] : [hostname]),
+      network: { allowedPrivateHosts: ["lan.test"], proxy: { url: `http://127.0.0.1:${proxyPort}`, noProxy: ["127.0.0.1"] }, ...network },
+    });
+    return { host, close: () => { proxy.closeAllConnections(); proxy.close(); } };
+  }
+
 
   it("DELETE 只允许 mcp 通道，model/web 派出前拒绝且零外发", async () => {
     const { server, port, hits } = await loopbackServer((_request, response) => {
@@ -553,17 +576,19 @@ describe("Host 网络合同增量：方法、元数据、取消、UTF-8", () => 
       });
       response.end("ok");
     });
+    const lan = await lanHost();
     try {
-      const host = nodeHost();
+      const host = lan.host;
       await createRuntime({
         app: APP,
         host,
         require: ["network"],
         network: { web: true, mcp: true, loopback: true },
       });
+      // 网页通道不吃回环开关：走 App 点了名的局域网主机（113-7 R4-01 M1）。
       const omitted = await host.prepareModelNetwork({
         channel: "web",
-        endpoint: `http://127.0.0.1:${port}/`,
+        endpoint: `http://lan.test:${port}/`,
         body: new Uint8Array(0),
         timeoutMs: 2000,
         authScheme: "none",
@@ -573,7 +598,7 @@ describe("Host 网络合同增量：方法、元数据、取消、UTF-8", () => 
 
       const web = await host.prepareModelNetwork({
         channel: "web",
-        endpoint: `http://127.0.0.1:${port}/`,
+        endpoint: `http://lan.test:${port}/`,
         body: new Uint8Array(0),
         timeoutMs: 2000,
         authScheme: "none",
@@ -588,7 +613,107 @@ describe("Host 网络合同增量：方法、元数据、取消、UTF-8", () => 
       });
       expect(info?.mcpSessionId).toBeUndefined();
     } finally {
+      lan.close();
       server.close();
+    }
+  });
+
+  it("网页通道不吃回环开关（113-7 R4-01 M1）：http 与 https 到回环、私网、链路本地 / 云元数据、解析到回环的名字都被拒，零请求；App 点了名的局域网主机照通", async () => {
+    const { server, port, hits } = await loopbackServer((_request, response) => { response.writeHead(200, { "content-type": "text/plain" }); response.end("reached"); });
+    const lan = await lanHost();
+    try {
+      const host = lan.host;
+      // 模型在本机：App 为它开了回环。这个开关不该让网页通道到回环。
+      await createRuntime({ app: APP, host, require: ["network"], network: { model: true, web: true, loopback: true } });
+      for (const endpoint of [
+        `http://127.0.0.1:${port}/`, `https://127.0.0.1:${port}/`, `http://localhost:${port}/`, `https://localhost:${port}/`,
+        "http://10.0.0.5/", "https://10.0.0.5/", "https://192.168.1.2/", "http://169.254.169.254/latest/meta-data", "https://169.254.169.254/latest/meta-data",
+        `https://rebind.test:${port}/`,
+      ]) {
+        const refused = await failure(() => host.prepareModelNetwork({ channel: "web", endpoint, body: new Uint8Array(0), timeoutMs: 2000, authScheme: "none" }));
+        expect(refused.code, endpoint).toBe("NETWORK_TARGET_DENIED");
+      }
+      expect(hits).toHaveLength(0);
+      // App 点了名的局域网主机：网页通道照通（明文也行）。
+      const named = await host.prepareModelNetwork({ channel: "web", method: "GET", endpoint: `http://lan.test:${port}/`, body: new Uint8Array(0), timeoutMs: 2000, authScheme: "none" });
+      const frames: string[] = [];
+      expect(await host.executeModelNetwork({ handle: named, onFrame: (frame) => frames.push(frame) })).toBe("completed");
+      expect(frames.join("")).toContain("reached");
+      expect(hits).toHaveLength(1);
+    } finally {
+      lan.close();
+      server.close();
+    }
+  });
+
+  it("App 连同端口点名的回环主机：网页搜索与 fetch-page 都到得了；同一台主机没点名的端口、重定向到没点名的端口都拒（113-7 R4-01）", async () => {
+    const search = await loopbackServer((request, response) => {
+      if ((request.url ?? "").startsWith("/hop")) {
+        response.writeHead(302, { location: `http://127.0.0.1:${unnamed.port}/` });
+        response.end();
+        return;
+      }
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ results: [{ title: "Local", url: "https://example.com/a", snippet: "LOCAL-HIT" }] }));
+    });
+    const unnamed = await loopbackServer((_request, response) => { response.writeHead(200); response.end("unnamed"); });
+    const adapter: WebSearchAdapter = {
+      protocol: "local-search", authScheme: "none", maxPerCall: 10, extraHeaders: () => ({}),
+      buildBody: ({ request }) => ({ bytes: new TextEncoder().encode(JSON.stringify({ q: request.query })) }),
+      readOutcome: (body) => ({
+        hits: (JSON.parse(body) as { results: { title: string; url: string; snippet: string }[] }).results
+          .map((one) => ({ ...one, publishedAt: undefined, score: undefined })),
+        answer: undefined, spend: { amount: undefined, currency: undefined },
+      }),
+    };
+    try {
+      // 名单只来自 App 配置：连同端口点名。
+      const host = nodeHost({ network: { allowedPrivateHosts: [`127.0.0.1:${search.port}`] } });
+      const runtime = await createRuntime({ app: APP, host, preset: "local-agent", network: { model: true, web: true, loopback: true },
+        rules: [{ source: "user", effect: "allow", match: { what: "tool" } }], webSearchAdapters: [adapter] });
+      const found = await runtime.webSearch.search({ protocol: "local-search", endpoint: `http://127.0.0.1:${search.port}/search`, query: "local" });
+      expect(found.hits.map((one) => one.snippet)).toEqual(["LOCAL-HIT"]);
+      // 同一台主机上没点名的端口：拒，零请求。
+      const refused = await failure(() => runtime.webSearch.search({ protocol: "local-search", endpoint: `http://127.0.0.1:${unnamed.port}/search`, query: "local" }));
+      expect(refused.code).toBe("NETWORK_TARGET_DENIED");
+      expect(unnamed.hits).toHaveLength(0);
+      // fetch-page 同一条规则。
+      const grant = await runtime.workspace.authorize({ path: mkdtempSync(join(tmpdir(), "hn-root-")) });
+      const runner = runtime.createSystemToolRunner(grant.ref);
+      const fetchPage = runtime.systemTools.find((one) => one.name === "fetch-page")!.registration;
+      const page = await runner({ registration: fetchPage, args: { url: `http://127.0.0.1:${search.port}/page` } });
+      expect(typeof page === "string" ? page : page.text).toContain("LOCAL-HIT");
+      const unnamedPage = await failure(() => runner({ registration: fetchPage, args: { url: `http://127.0.0.1:${unnamed.port}/page` } }));
+      expect(unnamedPage.code).toBe("NETWORK_TARGET_DENIED");
+      // 点名的那个端口一跳重定向到没点名的端口：拒，没点名的那台一次请求都没收到。
+      const hopped = await failure(() => runner({ registration: fetchPage, args: { url: `http://127.0.0.1:${search.port}/hop` } }));
+      expect(hopped.code).toBe("NETWORK_TARGET_DENIED");
+      expect(unnamed.hits).toHaveLength(0);
+      await runtime.shutdown();
+    } finally {
+      search.server.close();
+      unnamed.server.close();
+    }
+  });
+
+  it("网页通道上一跳重定向到回环被拒，回环那台一次请求都没收到（113-7 R4-01 M1）", async () => {
+    const inner = await loopbackServer((_request, response) => { response.writeHead(200); response.end("secret"); });
+    const outer = await loopbackServer((_request, response) => { response.writeHead(302, { location: `http://127.0.0.1:${inner.port}/` }); response.end(); });
+    const lan = await lanHost();
+    try {
+      const host = lan.host;
+      await createRuntime({ app: APP, host, require: ["network"], network: { model: true, web: true, loopback: true } });
+      const handle = await host.prepareModelNetwork({ channel: "web", method: "GET", endpoint: `http://lan.test:${outer.port}/`, body: new Uint8Array(0), timeoutMs: 2000, authScheme: "none" });
+      const frames: string[] = [];
+      const ran = await host.executeModelNetwork({ handle, onFrame: (frame) => frames.push(frame) }).then((state) => state, (error: PrologueError) => error.code);
+      expect(ran).not.toBe("completed");
+      expect(frames.join("")).not.toContain("secret");
+      expect(outer.hits).toHaveLength(1);
+      expect(inner.hits).toHaveLength(0);
+    } finally {
+      lan.close();
+      inner.server.close();
+      outer.server.close();
     }
   });
 

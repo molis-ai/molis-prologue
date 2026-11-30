@@ -6,9 +6,8 @@
 import { runGuardrails } from "./guardrail.js";
 import { createPrologueError } from "../../kernel/core/index.js";
 import { liftToolCalls } from "./repair.js";
-import { isToolCallable } from "./start-input.js";
 import { runtimePromptRecord } from "./compaction-history.js";
-import type { LoopScope, TurnState, TurnStep } from "./loop-state.js";
+import { mayRunCall, type LoopScope, type TurnState, type TurnStep } from "./loop-state.js";
 
 const MAX_RESAMPLES = 2;
 const MAX_CONTINUATIONS = 8;
@@ -16,45 +15,19 @@ const MAX_CONTINUATIONS = 8;
 const MAX_STOP_HOLDS = 2;
 
 /**
- * **读回复**：对方回完之后、判断「有没有答案」之前，先处理三件事——流里报了失败（模型点了没声明的工具时纠正一次，
- * 其余失败收尾）、这一轮被人打断（当轮作废，循环继续）、模型把工具调用写成了明文（提升成真调用）。
+ * **读回复**：对方回完之后、判断「有没有答案」之前，先处理三件事——流里报了失败（收尾）、这一轮被人打断（当轮作废，循环继续）、模型把工具调用写成了明文（提升成真调用）。
  *
  * 同步的：这里没有任何一步要等。
  */
 export function settleReply(scope: LoopScope, turnState: TurnState): TurnStep {
-  const { input, state, repeats, history, done, emitUnexecuted, stopIfHalted } = scope;
+  const { input, state, repeats, done, emitUnexecuted, stopIfHalted } = scope;
   /**
-   * 这一轮能调哪些工具。提升明文调用时按它认名字。
-   *
-   * 同样**每一轮现算**：接管之后名单会变，而这一份要是停在开跑那一
-   * 刻，一句写成明文的旧工具调用还会被提升成真调用。
+   * 这一轮能调哪些工具。提升明文调用时按它认名字：这一次请求摆出来、这一跑也调得动的（和真调用同一道门）。
    */
   const allowedToolNames = (): readonly string[] =>
-    input.recipe
-      .toolSpecs()
-      .map((spec) => spec.name)
-      .filter((name) => isToolCallable(input.recipe, name));
+    [...turnState.offered].filter((name) => mayRunCall(input, turnState, name));
   if (turnState.failure !== undefined) {
     if (stopIfHalted(turnState.pending, false)) return "end";
-    if (turnState.failure.error.code === "MODEL_TOOL_NOT_DECLARED") {
-      /*
-       * Model 整批拒绝了：改世界的一笔都没进工具链。名字合法、排在前面
-       * 的那几条已经在账上，给它们补占位（提前开跑过的读说清结果丢了），
-       * 不进历史——这一轮作废。
-       */
-      emitUnexecuted(turnState.pending, "rejected", false);
-    }
-    // 只纠正一次，正常扣轮次与用量。
-    if (turnState.failure.error.code === "MODEL_TOOL_NOT_DECLARED" &&
-        !state.toolNameRepaired && state.turn + 1 < input.recipe.frozen.maxTurns) {
-      state.toolNameRepaired = true;
-      history.push(runtimePromptRecord(
-        "The previous model response requested a tool not declared for that request. Nothing in that batch changed anything: world-changing tools did not run, and any read-only tool that had started was discarded. Only the tools declared in this request are available; names seen in history or prompts are not.",
-        "runtime:tool-not-declared",
-      ));
-      input.run.emit({ type: "model-response-repair", reason: "tool-not-declared" });
-      return "next";
-    }
     done(turnState.failure);
     return "end";
   }

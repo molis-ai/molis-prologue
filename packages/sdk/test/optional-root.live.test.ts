@@ -144,7 +144,7 @@ describe("a run without rootRef: App tools, skills, runners, grants and pure inf
       expect(offered.filter(name => WORKSPACE_TOOLS.includes(name))).toEqual([]);
       const results = run.events.filter((event): event is Extract<ModelEvent, { type: "tool-result" }> => event.type === "tool-result");
       // Asked for directly, it was never declared; through a script it is not one of this run's tools: nothing ran either way.
-      expect(JSON.stringify(f.requests[1])).toContain("requested a tool not declared for that request");
+      expect(JSON.stringify(f.requests[1])).toContain("AGENT_TOOL_NOT_ALLOWED");
       expect(results.filter(one => one.name === "run-script").map(one => one.errorCode)).toEqual(["CODE_MODE_TOOL_NOT_ALLOWED", "CODE_MODE_TOOL_NOT_ALLOWED"]);
       // Skills stay: the catalog and its bodies need no directory.
       expect(JSON.stringify(results.find(one => one.name === "read-skill"))).toContain("Say hello warmly.");
@@ -857,7 +857,7 @@ describe("a run without rootRef: waits on the App's external checkers", () => {
     try {
       await terminal((await f.start("unbound", false)).run);
       expect(f.requests[0]?.tools?.map(tool => tool.function.name)).toEqual(["lookup"]);
-      expect(JSON.stringify(f.requests[1])).toContain("requested a tool not declared for that request");
+      expect(JSON.stringify(f.requests[1])).toContain("AGENT_TOOL_NOT_ALLOWED");
       expect(f.runtime.waits.list()).toEqual([]);
       const other = await f.runtime.sessions.create({ pack, executors: { lookup: async () => "forbidden" } });
       await expect(f.runtime.startAgentRun({ session: other, collaboration: { board: f.board.ref.id, node: "task" },
