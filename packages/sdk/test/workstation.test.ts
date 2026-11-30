@@ -778,21 +778,25 @@ describe("资料源", () => {
     expect(sources.search({ ref: source.ref, query: "login" }).hits).toHaveLength(1);
   });
 
-  it("有坏块就不切，旧的就绪版本继续服务", async () => {
+  it("PL-32：有坏块照样切（坏块隔离）；一块好的都没有才不切，旧的就绪版本继续服务", async () => {
     const { sources, source } = registered();
     sources.build({ ref: source.ref, chunks });
     expect(sources.get(source.ref).readyRevision).toBe(1);
 
-    // 第二版里有一块太大。
+    // 第二版里有一块太大：它进隔离名单，其余好块照样就绪。
     const second = sources.build({
       ref: source.ref,
       chunks: [...chunks, { id: "c3", text: "x".repeat(5000), origin: "docs/big.md" }],
     });
-    expect(second.ready).toBe(false);
+    expect(second.ready).toBe(true);
     expect(second.quarantined.map((row) => row.id)).toEqual(["c3"]);
-    // **就绪指针没动**——搜索还打第一版。
-    expect(sources.get(source.ref).readyRevision).toBe(1);
-    expect(sources.search({ ref: source.ref, query: "login" }).revision).toBe(1);
+    expect(sources.search({ ref: source.ref, query: "login" }).revision).toBe(2);
+
+    // 第三版只有坏块：**就绪指针没动**——搜索还打第二版。
+    const third = sources.build({ ref: source.ref, chunks: [{ id: "c3", text: "x".repeat(5000), origin: "docs/big.md" }] });
+    expect(third.ready).toBe(false);
+    expect(sources.get(source.ref).readyRevision).toBe(2);
+    expect(sources.search({ ref: source.ref, query: "login" }).revision).toBe(2);
   });
 
   it("取消的半成品不是就绪", async () => {

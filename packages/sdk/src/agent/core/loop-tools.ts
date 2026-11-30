@@ -6,10 +6,14 @@ import { createPrologueError, errorFromUnknown, type ExactRef } from "../../kern
 import { screenInbound, withReminders } from "../../context/core/index.js";
 import { assistantToolsRecord, toolResultRecord } from "./compaction-history.js";
 import { mayRunCall, type LoopScope, type TurnState, type TurnStep } from "./loop-state.js";
+import { fillPool } from "./loop-concurrency.js";
 
 /**
  * **跑这一轮要调的工具**：先把带工具调用的助手这一条记进历史，再按顺序一条条过工具调用器，每条的结果发事件、
  * 喂重复提醒、回灌历史；最后从回执算出这一轮真的改了哪些文件。
+ *
+ * 只读且幂等的连着一段不必一条条等：轮到它们时先把池补满（`fillPool`，最多池宽那么多条同时在飞），结果仍按原序
+ * 一条条交回、发事件、写历史，与谁先完成无关。其余每一条都是屏障：轮到它时前面的都已交回，它独自跑完再往下。
  *
  * 每一条前后都认一遍停机：停了就给没跑的补占位，不留孤立调用。返回 `"end"` 表示整次运行到此为止，
  * `"proceed"` 表示这一轮跑完了，回循环头开下一轮。
@@ -51,12 +55,16 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
     if (stopIfHalted(turnState.pending.slice(index), true)) {
       return "end";
     }
+    // 轮到的这一条起，连着的可并发调用能先开几条开几条（这一条是屏障就一条都不开）。
+    fillPool(scope, turnState, index, turnState.callId);
     let text: string;
     let errorCode: string | undefined;
     /** 整份被卸到哪。没卸就是 `undefined`。 */
     let offloaded: ExactRef<"resource"> | undefined;
     /** 这一步的窗口图。失败的调用不带。 */
     let windowImage: ExactRef<"resource"> | undefined;
+    /** 内联的那一份截过（头 + 尾）。 */
+    let truncated = false;
     try {
       const early = earlyStarts.get(call.id);
       if (early === undefined) {
@@ -82,13 +90,14 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
          */
         budget.toolCallStarted();
       }
-      // 提前开跑过的取现成结果；没跑过的现在跑。名单和预算提前那一步已经核过。
+      // 先开跑过的取现成结果；没跑过的（屏障，或先开时核不过的）现在跑。名单和预算先开那一步已经核过。
       const observed = await (early ?? invokeCall(call, await input.run.now(), turnState.callId));
       text = observed.text;
       // 整份太大时被卸到资源里。**引用单独带出去**，让事件账能直接
       // 跳过去——从正文里刮一个 id 出来不算「查得到」。
       offloaded = observed.resourceRef;
       windowImage = observed.imageRef;
+      truncated = observed.truncated;
     } catch (error) {
       const mapped = errorFromUnknown(error);
       errorCode = mapped.code;
@@ -128,6 +137,7 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
      * 的那些真实事件，重启之后由那些事件重新算得出来。发事件用的还是
      * 工具自己那份 `text`。
      */
+    const group = turnState.groups.get(call.id);
     input.run.emit({
       type: "tool-result",
       callId: call.id,
@@ -136,6 +146,8 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
       outcome: errorCode === undefined ? "returned" : "failed",
       ...(errorCode === undefined ? {} : { errorCode }),
       ...(offloaded === undefined ? {} : { resourceRef: offloaded }),
+      ...(truncated ? { truncated: true } : {}),
+      ...(group === undefined ? {} : { group }),
     });
     const reminded =
       input.work.reminders === undefined ? text : withReminders(text, input.work.reminders);

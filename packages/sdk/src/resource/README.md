@@ -17,8 +17,11 @@
 - **槽（可换执行逻辑）：** `document-parser`——一份文档**怎么变成可读的正文**（PDF、Office、图片里的字）。
   - **可用性：** ✅ 已建（`slots["document-parser"].impl` 收一组 `DocumentParser`，合同在 `core/parse.ts`）。**没装就明确不可用**，解析次数为零——SDK 不内置任何一个解析器，内置一个就等于替 App 选了依赖。 **OCR 走的就是这个槽**：它的合同本来就是「字节+类型→文字」，而合同上早写着「扫描件（没有文本层）是失败」——装一份认得 `image/png` 的解析器，那句话就不再是失败。不新开一个 OCR 缝。
 - **可配（`config.<模块>`）：** `config.resource.publish`（条数、体积、暂存块）、`config.resource.intake`（一批的数量与体积）。
-- **不可配（硬边界）：** 未发布的暂存块读不成正式资源。
-- 本机吸入的单份上限取当前 publish/intake 配置较小者；共享总容量在整批发布前和 Host 等待后复核，取消不会被晚发布复活。同批 add/publish 不并发，取消等待在途操作后清理。见 [消费修复合同](../../../../docs/slices/resource-intake-limits.md)。
+- **不可配（硬边界）：** 未发布的暂存块读不成正式资源；单份 / 一批 / 总容量上限在搬字节、分配之前判（L5）；撤销后那一份零读。
+- 本机吸入的单份上限只看 `config.resource.intake.maxItemBytes`（字节不进 JS，`publish.maxBytes` 管的是内存暂存，不再压低它）；共享总容量在整批发布前和 Host 等待后复核，取消不会被晚发布复活。同批的 `add` / `publish` 可以同时调，按调用顺序一件一件做；一份加不进来只让它自己那次 `add` 失败，已经加进来的照样整批发布。取消时排着的不再做，正在做的那一件收口后一并清理。见 [消费修复合同](../../../../docs/slices/resource-intake-limits.md)。
+- 暂存可以不预先给 `byteLength`（流式）：每一笔写按 `maxBytes` 与总容量判（总容量算上已发布的和所有还没发布的暂存已写进来的字节），发布按实际长度记。缺省同时打开的暂存 64 个（`maxOpenStages`）。
+- 血缘：原件撤掉 / 过期 / 回收后，派生**照样能当派生用**（`lineageOf` 报 `originDeleted`），永远装不成原件；重启后同样。读回血缘时坏形状、自指、成环的单条跳过（`ledgerFailures` 记 `stored-row-skipped`，不带 id），读完把清理过的账落盘；整份读不出仍报 `STORAGE_RECONCILE_REQUIRED`。
+- 持久发布（`publishDurable`）连发布时嗅出的 `mediaType` 一起落盘，重开后句柄上还在。
 
 判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**
 
@@ -29,7 +32,7 @@
 **已开工。** 现役文件按真实职责落在下面的落点里。
 
 - `core/publish.ts` — 暂存、原子发布、分块读。两种背书：**字节在 JS 里**（函数输出那种）和**字节在 Host 里**（本机吸入那种）。后者的同步 `read` 报 `RESOURCE_HOST_BACKED`，不谎称「没发布」。
-- `core/media-type.ts` 住在 `kernel/`，不在这儿：Host 吸入那侧和这儿的发布那侧**共用同一份魔数嗅探**。两份的话，同一张 PNG 在两条路上会得到两个答案。发布时嗅一次记在句柄上，**认不出就留空、不猜**——没有它的话，`stage()` 进来的东西只有一个粗粒度的 `mediaKind`，任何解析器都选不中。
+- `core/media-type.ts` 住在 `kernel/`，不在这儿：Host 吸入那侧和这儿的发布那侧**共用同一份魔数嗅探**。两份的话，同一张 PNG 在两条路上会得到两个答案。发布时嗅一次记在句柄上（只看前 4096 字节；认 PNG / JPEG / GIF / WebP / SVG / PDF / WAV / MP3 / OGG / FLAC / M4A·M4B / MP4 / WebM / ZIP / DOCX），**认不出就留空、不猜**——没有它的话，`stage()` 进来的东西只有一个粗粒度的 `mediaKind`，任何解析器都选不中。
 - `core/intake.ts` — 一批本机吸入的编排。**字节不经过这一层**：它只拿引用、长度和摘要，读回也只能经 Host 分块。
 - 字节真值在 `host/`：能力 `resource.intake`，Node Host 有，内存 Host 与桌面 Host 诚实报 `absent`。
 

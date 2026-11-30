@@ -105,9 +105,10 @@ export type WireMessage =
       text: string;
       /**
        * 树不够时这一步的窗口图。占位串只出现在协议的图片字段里，
-       * 由 Host 在派出时换成字节。没有就是这一步不带图。
+       * 由 Host 在派出时换成字节。没有就是这一步不带图。类型按图的头几个字节认（PNG / JPEG / WebP），
+       * 原样带到协议的图片字段（Anthropic `media_type`、OpenAI `data:` URL）。
        */
-      image?: { readonly placeholder: string; readonly mediaType: "image/png" };
+      image?: { readonly placeholder: string; readonly mediaType: "image/png" | "image/jpeg" | "image/webp" };
     }>;
 
 /**
@@ -248,6 +249,15 @@ export type ModelEvent =
       name: string;
       text: string;
       resourceRef?: import("../../kernel/core/index.js").ExactRef<"resource">;
+      /**
+       * `text` 是截过的那一份：开头一截、一行省略说明、结尾一截，最后一行指向 `resourceRef`。没截过就没有这一项。
+       */
+      truncated?: boolean;
+      /**
+       * 这一条和同一轮里哪几条是同时飞的：同一个数就是同一个并发段（这一轮里从 1 数）。只读且幂等的调用才会同飞；
+       * 独自跑的没有这一项。结果仍按模型给的顺序发，与谁先完成无关。
+       */
+      group?: number;
     }>
   /**
    * 公开合同不认识的帧。

@@ -13,7 +13,15 @@
  * 一个答案，而这里的实情是「没有答案」：一个收 `application/octet-stream`
  * 的解析器会以为自己被点名了。
  */
-export function sniffMediaType(head: Uint8Array): string | undefined {
+/**
+ * 嗅探只看前这么多字节。**调用方多给也只看这一段**：Host 吸入那侧给的是
+ * 第一块（64 KiB），发布那侧给的是正文开头——各看各的长度的话，同一份
+ * DOCX 会因为 `word/` 落在第 5 KiB 而在两条路上得到两个答案。
+ */
+export const MEDIA_SNIFF_BYTES = 4096;
+
+export function sniffMediaType(bytes: Uint8Array): string | undefined {
+  const head = bytes.subarray(0, MEDIA_SNIFF_BYTES);
   const at = (index: number): number | undefined => head[index];
   const ascii = (from: number, to: number): string =>
     String.fromCharCode(...[...head.slice(from, to)].map((one) => one & 0xff));
@@ -60,11 +68,57 @@ export function sniffMediaType(head: Uint8Array): string | undefined {
   }
   if (head.length >= 12 && ascii(4, 8) === "ftyp") {
     /*
-     * MP4 家族。**音频还是视频这一层分不出**——`ftyp` 之后那个 brand
-     * 才说得清，而 `M4A ` 和 `isom` 之间还有一堆。分不出就报容器本身，
-     * 别猜：猜错了会把一段视频喂给转写。
+     * MP4 家族。`ftyp` 之后那个主 brand 说得清的只有 `M4A ` / `M4B `
+     * （iTunes 的音频 / 有声书）——那两种报 `audio/mp4`。别的 brand
+     * （`isom`、`mp42`……）音频视频都有，分不出就报容器本身，别猜：
+     * 猜错了会把一段视频喂给转写。
      */
-    return "video/mp4";
+    const brand = ascii(8, 12);
+    return brand === "M4A " || brand === "M4B " ? "audio/mp4" : "video/mp4";
+  }
+  if (head.length >= 4 && ascii(0, 4) === "fLaC") {
+    return "audio/flac";
+  }
+  if (head.length >= 4 && at(0) === 0x1a && at(1) === 0x45 && at(2) === 0xdf && at(3) === 0xa3) {
+    /*
+     * EBML 容器。头里写着 DocType：`webm` 才报 WebM；`matroska`（MKV）
+     * 不在这一轮认的范围里，认不出就是 `undefined`。
+     */
+    return ascii(4, Math.min(head.length, 64)).includes("webm") ? "video/webm" : undefined;
+  }
+  if (head.length >= 4 && ascii(0, 4) === "PK\x03\x04") {
+    /*
+     * ZIP 本地文件头。DOCX 也是 ZIP：条目名是明文，`word/` 出现在头里
+     * 就是 Word 文档。条目在头后面才出现的那种，照容器本身报 ZIP。
+     */
+    return ascii(0, head.length).includes("word/")
+      ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      : "application/zip";
+  }
+  if (isSvg(ascii(0, head.length))) {
+    return "image/svg+xml";
   }
   return undefined;
+}
+
+/**
+ * SVG 是文本：跳过 BOM、空白、`<?xml …?>`、注释和 `<!DOCTYPE …>` 之后，
+ * **第一个元素必须是 `<svg`**。只看「里面有没有 `<svg`」会把内嵌图标的
+ * HTML 认成 SVG。
+ */
+function isSvg(text: string): boolean {
+  let rest = text.startsWith("\xef\xbb\xbf") ? text.slice(3) : text;
+  for (;;) {
+    rest = rest.trimStart();
+    const close = rest.startsWith("<?") ? "?>" : rest.startsWith("<!--") ? "-->" : rest.startsWith("<!") ? ">" : undefined;
+    if (close === undefined) {
+      break;
+    }
+    const end = rest.indexOf(close);
+    if (end < 0) {
+      return false;
+    }
+    rest = rest.slice(end + close.length);
+  }
+  return /^<svg[\s>/]/.test(rest);
 }

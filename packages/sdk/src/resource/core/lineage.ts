@@ -32,6 +32,13 @@ export interface LineageWalk {
   readonly rootedInOriginal: boolean;
   /** 断在哪一个引用上。没断就是 `undefined`。 */
   readonly brokenAt: ExactRef<"resource"> | undefined;
+  /**
+   * 断在**上游**一份已经没了的资源上（撤掉、过期、回收，或重启后找不到）。
+   *
+   * 这时起点那一份仍是一份完好的派生：能照常当派生用，只是走不到原件了。
+   * 断在起点自己身上、或者成环，都不算——那不是「原件没了」。没断时不出现。
+   */
+  readonly originDeleted?: boolean;
 }
 
 export interface LineageGraph {
@@ -39,7 +46,10 @@ export interface LineageGraph {
   recordOriginal(ref: ExactRef<"resource">): void;
   /** 登记一条派生边。父母不在图里就失败——**不允许指向不存在的父母**。 */
   recordDerived(edge: LineageEdge): void;
-  /** 父母被撤（密钥作废、过期、删除）。孩子从此不能装成原件。 */
+  /**
+   * 一份被撤（密钥作废、过期、删除）。它自己从此用不了；它的孩子照样能当派生用
+   * （往上走报 `originDeleted`），但永远装不成原件。
+   */
   revoke(ref: ExactRef<"resource">): void;
   walk(ref: ExactRef<"resource">): LineageWalk;
   /**
@@ -115,8 +125,10 @@ export function createLineageGraph(): LineageGraph {
         seen.add(at.id);
         const held = nodes.get(at.id);
         if (held === undefined || held.revoked) {
-          // 断在这里：要么从没登记，要么父母被撤了。
-          return { chain, rootedInOriginal: false, brokenAt: at };
+          // 断在这里：要么从没登记，要么被撤了。断在上游就是原件那一头没了。
+          return chain.length > 0
+            ? { chain, rootedInOriginal: false, brokenAt: at, originDeleted: true }
+            : { chain, rootedInOriginal: false, brokenAt: at };
         }
         chain.push({ ref: at, role: held.role, parent: held.parent, kind: held.kind });
         at = held.parent;
@@ -145,13 +157,17 @@ export function createLineageGraph(): LineageGraph {
           `This resource is ${held.role}, but the call requires ${as}. The request was not sent.`,
         );
       }
-      // 派生的还得往上走通。父母被撤了，孩子不能装成还有来源。
+      /*
+       * 派生的往上走。原件那一头没了（`originDeleted`）**不拦**：一张缩略图、一份解析出来的
+       * 正文本身完好，原图删了不该连带它们用不了；它照旧只能当派生用，上面的身份核对
+       * 已经挡住了它冒充原件。只有成环这种走不出来的才拦。
+       */
       if (held.role === "derived") {
         const walk = graph.walk(ref);
-        if (!walk.rootedInOriginal) {
+        if (!walk.rootedInOriginal && walk.originDeleted !== true) {
           throw createPrologueError(
             "RESOURCE_LINEAGE_BROKEN",
-            "This derivation's original is gone; it cannot stand in for one.",
+            "This derivation's lineage loops back on itself; it cannot be sent.",
           );
         }
       }
