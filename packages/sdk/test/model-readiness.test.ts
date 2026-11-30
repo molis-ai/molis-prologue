@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PROBE_MAX_TOKENS, PROBE_PROMPT, createRuntime, type ExactRef } from "../src/index.js";
+import { DEFAULT_PROBE_MAX_TOKENS, PROBE_PROMPT, createRuntime, type ExactRef } from "../src/index.js";
 
 /** 一个格式对、但目录里没有的引用。 */
 const STRANGER = { kind: "model", id: "never-registered" } as ExactRef<"model">;
@@ -8,10 +8,10 @@ import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/ap
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 const CAPS = { structuredOutput: false, promptCache: false, tools: true } as const;
 
-async function ready() {
+async function ready(config?: { readonly model?: { readonly probeMaxTokens?: number } }) {
   const probe: MemoryHostPrepareProbe = {};
   const host = createMemoryHost({}, probe);
-  const runtime = await createRuntime({ app: APP, host, network: { model: true }, randomSeed: 5 });
+  const runtime = await createRuntime({ app: APP, host, network: { model: true }, randomSeed: 5, ...(config === undefined ? {} : { config }) });
   const written = await runtime.credentials.write({
     label: "k",
     secret: { plaintext: new TextEncoder().encode("sk-secret-value-here") },
@@ -129,7 +129,7 @@ describe("model readiness", () => {
     expect(runtime.models.readinessOf(both.ref).readiness).toBe("disabled");
   });
 
-  it("probes with one fixed minimal request that spends no reasoning budget", async () => {
+  it("probes with one fixed minimal request built by the protocol's adapter", async () => {
     const { probe, runtime, credentialRef } = await ready();
     const live = register(runtime, "live", ["coding"]);
 
@@ -139,8 +139,38 @@ describe("model readiness", () => {
 
     const body = JSON.parse(probe.bodyText ?? "{}");
     expect(body.messages).toEqual([{ role: "user", content: PROBE_PROMPT }]);
-    expect(body.max_tokens).toBe(PROBE_MAX_TOKENS);
-    expect(PROBE_MAX_TOKENS).toBe(1);
+    // 默认 16：给 1 会击穿推理模型。
+    expect(body.max_tokens).toBe(DEFAULT_PROBE_MAX_TOKENS);
+    expect(DEFAULT_PROBE_MAX_TOKENS).toBe(16);
+  });
+
+  it("probe output cap comes from config.model.probeMaxTokens; reasoning models get max_completion_tokens", async () => {
+    const { probe, runtime, credentialRef } = await ready({ model: { probeMaxTokens: 64 } });
+    const reasoning = register(runtime, "o4-mini", ["coding"]);
+    expect((await runtime.probeModel({ ref: reasoning.ref, credentialRef })).reachable).toBe(true);
+    const body = JSON.parse(probe.bodyText ?? "{}");
+    expect(body.max_completion_tokens).toBe(64);
+    expect(body).not.toHaveProperty("max_tokens");
+  });
+
+  it("a reachable probe clears a noted failure", async () => {
+    const { runtime, credentialRef } = await ready();
+    const broken = register(runtime, "broken", ["coding"]);
+    runtime.models.noteFailure(broken.ref, "The provider returned 500.");
+    expect(runtime.models.readinessOf(broken.ref).readiness).toBe("error");
+    expect((await runtime.probeModel({ ref: broken.ref, credentialRef })).reachable).toBe(true);
+    expect(runtime.models.readinessOf(broken.ref).readiness).toBe("ready");
+  });
+
+  it("resolving by purpose skips disabled entries instead of calling it ambiguous", async () => {
+    const { runtime } = await ready();
+    const off = register(runtime, "off", ["coding"]);
+    const on = register(runtime, "on", ["coding"]);
+    expect(() => runtime.models.resolve({ purpose: "coding" })).toThrow(expect.objectContaining({ code: "MODEL_PURPOSE_AMBIGUOUS" }));
+    runtime.models.setDisabled(off.ref, true);
+    expect(runtime.models.resolve({ purpose: "coding" }).ref.id).toBe(on.ref.id);
+    runtime.models.setDisabled(on.ref, true);
+    expect(() => runtime.models.resolve({ purpose: "coding" })).toThrow(expect.objectContaining({ code: "MODEL_NOT_FOUND" }));
   });
 
   it("refuses to send for a model it cannot address", async () => {

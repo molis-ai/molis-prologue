@@ -5,7 +5,6 @@ import {
   createAdapterRegistry,
   createRuntime,
   listBuiltInProtocols,
-  MAX_REQUEST_BYTES,
   prepareWire,
   type ModelEvent,
   type ModelParams,
@@ -456,21 +455,36 @@ describe("Anthropic max_tokens 截断工具参数 JSON 护栏", () => {
   it.each([
     ["无 delta + content_block_stop", false],
     ["空 partial_json delta + content_block_stop", true],
-  ] as const)("stop_reason=max_tokens 且 tool_use 空参数截断（%s）：不发 tool-call 并报 MODEL_OUTPUT_TRUNCATED", (_label, withEmptyDelta) => {
+  ] as const)("收完整的零参数 tool_use（%s）在 content_block_stop 就按 {} 发出，max_tokens 收尾也不判截断", (_label, withEmptyDelta) => {
     const events: ModelEvent[] = [];
     const parser = createAnthropicCompatibleParser((event) => events.push(event));
-    parser.push('data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"t-empty","name":"write","input":{}}}\n');
+    parser.push('data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"t-empty","name":"list_roots","input":{}}}\n');
     if (withEmptyDelta) {
       parser.push('data: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":""}}\n');
     }
     parser.push('data: {"type":"content_block_stop","index":0}\n');
+    // 流还没结束就已发出：后面的读可以并发开跑。
+    expect(events.filter((e) => e.type === "tool-call")).toEqual([
+      { type: "tool-call", call: { id: "t-empty", name: "list_roots", input: {} } },
+    ]);
+    parser.push('data: {"type":"message_delta","delta":{"stop_reason":"max_tokens"}}\n');
+    parser.push('data: {"type":"message_stop"}\n');
+    parser.finish("completed");
+
+    expect(events.filter((e) => e.type === "tool-call")).toHaveLength(1);
+    expect(events.at(-1)).toEqual({ type: "completed", stopReason: "max-tokens" });
+  });
+
+  it("没收到 content_block_stop 的空参数 tool_use 在 max_tokens 收尾仍判截断", () => {
+    const events: ModelEvent[] = [];
+    const parser = createAnthropicCompatibleParser((event) => events.push(event));
+    parser.push('data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"t-open","name":"write","input":{}}}\n');
     parser.push('data: {"type":"message_delta","delta":{"stop_reason":"max_tokens"}}\n');
     parser.push('data: {"type":"message_stop"}\n');
     parser.finish("completed");
 
     expect(events.filter((e) => e.type === "tool-call")).toHaveLength(0);
     const terminal = events.at(-1);
-    expect(terminal?.type).toBe("failed");
     expect(terminal?.type === "failed" && terminal.error.code).toBe("MODEL_OUTPUT_TRUNCATED");
   });
 
@@ -568,25 +582,6 @@ describe("Anthropic max_tokens 截断工具参数 JSON 护栏", () => {
 });
 
 describe("体积在发出前就核", () => {
-  it("序列化后超限则失败，不截断消息再发", () => {
-    const huge: ProtocolAdapter = {
-      protocol: "openai-compatible",
-      authScheme: "bearer",
-      supports: [...ALL_KNOBS],
-      supportsPromptCache: false,
-      extraHeaders: () => ({}),
-      buildBody: () => new Uint8Array(MAX_REQUEST_BYTES + 1),
-      createParser: () => ({ push: () => {}, close: () => {} }) as never,
-    };
-    let code: string | undefined;
-    try {
-      prepareWire(huge, { model: "m", messages: [], params: {} }, () => {});
-    } catch (error) {
-      code = (error as PrologueError).code;
-    }
-    expect(code).toBe("MODEL_REQUEST_TOO_LARGE");
-  });
-
   it("核旋钮排在组体之前——不支持时连体都不组", () => {
     let built = 0;
     const adapter: ProtocolAdapter = {

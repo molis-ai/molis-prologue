@@ -460,8 +460,13 @@ export function isContextOverflow(error: {
   readonly code?: string;
   readonly message?: string;
   readonly providerReason?: string;
+  readonly status?: number;
 }): boolean {
-  if (error.providerReason === "context-overflow") {
+  /*
+   * 413 是对方说「这一次请求太大」：发送前不再本机卡字节数（HP-04），所以它就是「请求过大」的那句明话，
+   * 走同一条压缩再续的路（压缩次数照样有上限），不原样重发。
+   */
+  if (error.providerReason === "context-overflow" || error.status === 413) {
     return true;
   }
   const said = (error.message ?? "").toLowerCase();

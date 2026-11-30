@@ -145,9 +145,6 @@ export function withParamDefaults(
   return merged as ModelParams;
 }
 
-/** 序列化后的体积上限。超了在**发出前**失败，不截断消息再发。 */
-export const MAX_REQUEST_BYTES = 4 * 1024 * 1024;
-
 /**
  * 已经过完血缘核对、可以进请求体的附件。
  * **这里只有占位串和类型，没有字节**——字节由 Host 在派出那一刻替进去。
@@ -397,7 +394,12 @@ export function assertParamsSupported(adapter: ProtocolAdapter, params: ModelPar
   }
 }
 
-/** 组一次线上请求：先核旋钮，再组体，最后核体积。任一步不过都不出网。 */
+/**
+ * 组一次线上请求：先核旋钮，再组体。任一步不过都不出网。
+ *
+ * **不在这边卡请求体积。** 一次请求收不收得下是对方的事（各家上限不同、还在变），超了由对方 413 拒、
+ * Host 带状态码交回；花多少由 Run 的 token 预算和上下文窗口那两道管，不靠一个写死的字节数。
+ */
 export function prepareWire(
   adapter: ProtocolAdapter,
   input: {
@@ -438,13 +440,6 @@ export function prepareWire(
           transcript: sendableNativeTranscript(wired.transcript, adapter),
         };
   const body = adapter.buildBody(sendable);
-  if (body.byteLength > MAX_REQUEST_BYTES) {
-    // 体积是发出前就知道的事，不该让它变成对方那边的 413。
-    throw createPrologueError(
-      "MODEL_REQUEST_TOO_LARGE",
-      `This request serializes to ${body.byteLength} bytes, over the ${MAX_REQUEST_BYTES} byte limit.`,
-    );
-  }
   // 声明过的，加上只列了名字的：后者在 `find-tools` 的说明里，模型照名字调用照收，参数仍在 Tool 那道门按真 schema 核。
   const declared = new Set([...(input.tools ?? []).map((tool) => tool.name), ...(input.listedTools ?? [])]);
   const forward = withAdapterUsageSemantics(emit, adapter.promptIncludesCache);

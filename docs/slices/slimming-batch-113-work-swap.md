@@ -29,6 +29,7 @@
 | #167 | `PackSource` → `PackageSource`（`{ kind: "inline" \| "directory" \| "git", … }`，git 用 `ref`）；`ToolContribution` → `ContributedTool`（`{ registration: ToolRegistration, executor }`）；`ScanVerdict` 与 `InstallDeps.scan`；`ToolIdempotency` → `ToolRegistration.idempotent?: boolean`；`ToolRegistration.version`、`ToolCallRequest.version`、`ToolCatalog.get(name, version)` 的第二参、`ToolCatalog.tombstone`；`PluginManifest.version`、`ScenarioPack.version`、`InstalledPlugin.version`、`InstalledPack.version`；`PackNeeds.executors`、`PackTool.optional`；`McpToolSpec.shapeFingerprint`、`fingerprintShape`；`permissionUnion` 返回 `PermissionSummary`（多 `contributedTools`）；`PackRoster.plannedBy` 可能为 `undefined` |
 | #168 | `PermissionMode`、`expandPermissionMode`、`PosturePreset`、`PosturePresetName`、`expandPosturePreset`、`ApprovalPosture`、`isPlanPosture`（experimental）、`assertModeAvailable` → `readAgentMode`；`createRuntime({ posturePreset, permissionMode })` → `createRuntime({ approvalPolicy })`；`Posture.approval` / `PostureInput.approval` 删除（`Posture` 只剩 `{ sandbox, network }`）；`ToolRegistration.gate` → `subjectOf?(args)`；`ToolRunner.ownedTools` / `asksUser` 删除 |
 | #170 | `@prologue/sdk/node`：`verifyNodeStorageContents`、`NodeStorageVerificationOptions`（离线取证删除，无替代）；`NodeRecoveryCloseFailure`（`close()` 幂等，失败是普通 `STORAGE_*` 错误）；`createHeadlessHost` / `HeadlessHost` / `HeadlessHostOptions` → `createNodeHost({ detached: true, allowedRoots, envCredentials, env })`，`credentialRefs` → `NodeHost.envCredentials`（引用或 `"missing"`）。`NodeHostOptions.memoryStorageFormat`、`exclusiveOwner` 删除；`memoryObservationCache` → `observationCache`；`NodeRecoveryInspectionInput` / `NodeRecoveryMaintenanceInput` 的 `memoryStorageFormat` 删除。`HostStorage.mountMemory`、`ScopedStorage.mountMemory()` 删除；`HostStorage.discard` 不再收 `syncDirectory`。`NodeRecoveryMaintenance.purgeMemory` 返回 `{ storageFiles }` → `{ status: "purged" \| "already-absent" }` |
+| #174 | `MAX_REQUEST_BYTES`；`PROBE_MAX_TOKENS` → `DEFAULT_PROBE_MAX_TOKENS`（16）；自带的 `SpeechAdapter` 删 `maxCharsPerCall`、`ImageAdapter` 删 `maxPerCall`；`assertSpeechRequest(request)` 只收一个参数；`TranscriptAdapter.readOutcome(body)` 只收正文；`createSpeechSurface` 的依赖 `host` 改为 `responses` + `maxAudioBytes` |
 | 本 PR（context） | `CompactionInvariants.systemToolNames`（删掉这个字段即可，不用换成别的） |
 | #162 | `CharacterState`、`CharacterRegistry.publish`、`MAX_SKILL_BODY_CHARS`（改为可配 `maxBodyChars?`）、`assertIndexFrozen`、`assertPinnedSource` → `assertSkillSource`；`freeze` / `prepareHandoff` 不再收 `knownTools`；Skill / Character 及其引用上的 `version`，角色的 `state` / `memoryPolicy`，Skill 的 `autoSelectable` / `shape` / `fingerprint` / `forAutoSelection`；`SkillResource.kind` 改为任意字符串；`persona` 改为可选 |
 
@@ -45,6 +46,7 @@ App 若按错误码分支，要改：
 | #161 | `MCP_SHAPE_DRIFTED` |
 | #166 | `MEMORY_PROMOTION_RECORD_PENDING` |
 | #168 | `POSTURE_COMBINATION_INVALID`（`neverPrompt` 现在可以配在可写沙箱上） |
+| #174 | `MODEL_REQUEST_TOO_LARGE`（请求体不再本机卡 4 MiB；对方回 413 时走压缩再续） |
 | #162 | `SKILL_VERSION_REQUIRED`、`SKILL_PERMISSION_ESCALATION`、`SKILL_DISCOVERY_INVALID`、`SKILL_SCAN_REJECTED`、`CHARACTER_ESCALATION`、`CHARACTER_BINDING_UNAVAILABLE`；`SKILL_SOURCE_NOT_PINNED` → `SKILL_SOURCE_INVALID` |
 
 ### 新增的必填参数
@@ -225,6 +227,14 @@ App 若按错误码分支，要改：
 48. **求值顺序里 App 的回答各在其位。** 硬拒表与组织 / 项目地板永远在前，App 盖不过。App 的 `deny` 在显式拒绝那一档，`detail` 原样回到 `PolicyDecision.detail`（不落盘）。候选授权在「已有授权」那一档逐条用 SDK 的 `approvalCovers` 判，第一条盖得住的放行（带 `grantId` 和 `via`）；组织 / 项目要问的照样免不掉。App 的直接 `allow` 落在普通允许那一档，盖不住逃出沙箱、沙箱内点名多要和上传。回 `undefined` 与没挂一样。
 49. **失败不放行。** `check` 抛错按「问」处理（`neverPrompt` 下即拒），记 `permission-check-failed`；`recordGrant` 失败时这一笔照做、下次再问，记 `permission-record-failed`。都不重试。
 
+### 模型（#174）
+
+50. **请求体积交给对方判。** 发送前不再卡 4 MiB；对方回 413 时当成「请求过大」，压缩一次再续（压缩次数有上限），不原样重发。花费仍由 token 预算与上下文窗口管。
+51. **零参数工具调用不再被误判截断。** Anthropic 在块结束时就把 `{}` 发出；OpenAI 一侧等流结束再发，不再提前发空参数（并行调用的参数不会丢）。
+52. **语音 / 转写 / 图片更宽容。** 转写分段缺时间时文本照常返回、分段为空；明确返回的空串按静音处理；图片 MIME 归一化（参数、大小写、`image/jpg`）；一次念多少字、一次出几张图由服务商决定；语音音频大小由 `config.resource.publish.maxBytes` 在 JS 一侧限住（Tauri 等不收 `maxResponseBytes` 的 Host 也能用）。错误只带闭集 `providerReason`，不带服务商原话；服务商答了之后再取消，用量照样记账。
+53. **默认档只给支持它的协议。** 配置里的 `reasoningEffort` 默认值不再带给不支持的协议；流里的忙 / 限流错误带 `retryable: true`；按用途解析模型时跳过已停用的。
+54. **探测更像真调用。** `probeModel` 的请求体由该协议的 adapter 组装，`max_tokens` 默认 16（`config.model.probeMaxTokens`）；探测成功会清掉之前记下的失败。Anthropic 默认 `max_tokens` 仍是 4096，可用 `config.model.maxOutputTokens` 改。
+
 ### Context（本 PR）
 
 55. **压缩摘录宽容。** 摘录先逐字找，找不到再按空白归一找，存进去的永远是原记录里的原文；坏的那条跳过，好的照收；交了摘录却一条都对不上时整次拒绝，旧段不动。压缩不再要求摘要里写全系统工具名。
@@ -247,6 +257,7 @@ App 若按错误码分支，要改：
 - 效应 5 档（#168）：`ApprovalPolicy`、`ApprovalTier`、`ApprovalStance`、`resolveApprovalPolicy`、`Runtime.approval`；`DecisionVia`、`effectKindOf`；`readAgentMode`（#172 起直接返回 `AgentMode`）、`KnownModeName`；`ToolRegistration.subjectOf?`。
 - Host 存储（#170）：`StorageListPage.damaged?`、`StorageObservation.damaged?`、观察分页结果的 `damaged?`、`RegistryScanPage.damaged?`；`NodeHostOptions.detached?` / `allowedRoots?` / `envCredentials?` / `env?` / `observationCache?`；`NodeHost.envCredentials`。
 - 权限口（#173）：`createRuntime({ permissions: { port, identity, deriveIdentity? } })`、`startAgentRun({ identity? })`；类型 `PermissionPort`、`PermissionIdentity`、`PermissionTarget`、`PermissionCheck`、`PermissionAnswer`、`PermissionCandidate`、`PermissionCoverage`、`PermissionGrant`、`PermissionRevocation`、`RuntimePermissions`；`PolicyDecision.grantId?` / `detail?`、`Effect.grantId?`、`PendingOutcome.lifespan?`。
+- 模型（#174）：`config.model.maxOutputTokens`、`config.model.probeMaxTokens`；转写 `responseFormat`（`TranscriptFormat`：`json` / `verbose_json`）；语音、转写、TypeSafe 支持 `auth: "none"`（本机无密钥）与 `signal`；导出 `SpeechTarget`。
 - Context（本 PR）：`InstructionFile.truncated?`。
 
 ## D. 注意事项

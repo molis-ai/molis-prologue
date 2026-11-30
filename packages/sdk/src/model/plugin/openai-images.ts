@@ -54,9 +54,14 @@ function editBody(
   from: readonly ImagePayload[],
   mask: ImagePayload | undefined,
 ): ImageBody {
+  // 文件名跟着类型走：对方按扩展名认格式，一张叫 `image.png` 的 JPEG 会被拒。说不出类型留 `.png`。
+  const extension = (one: ImagePayload): string => {
+    const sub = (one.mediaType ?? "").split("/")[1]?.split(";")[0]?.trim().toLowerCase() ?? "";
+    return sub === "jpeg" || sub === "jpg" ? "jpg" : sub === "webp" || sub === "gif" ? sub : "png";
+  };
   const file = (one: ImagePayload): MultipartFile => ({
     bytes: one.bytes,
-    filename: "image.png",
+    filename: `image.${extension(one)}`,
     mediaType: one.mediaType,
   });
   return buildMultipart([
@@ -72,12 +77,6 @@ function editBody(
 export const OPENAI_IMAGES: ImageAdapter = {
   protocol: "openai-images",
   authScheme: "bearer",
-  /*
-   * OpenAI 的图片接口一次最多十张。写死在这儿而不是让调用方配：**这个
-   * 数是对方定的**，配得动它只会让「要了十一张」从一次本地失败变成一次
-   * 白跑的往返。
-   */
-  maxPerCall: 10,
   extraHeaders: () => ({}),
 
   buildBody({ request, from, mask }) {
@@ -122,11 +121,13 @@ export const OPENAI_IMAGES: ImageAdapter = {
        */
       throw createPrologueError("MODEL_RESPONSE_INVALID", "The image response carried no images.");
     }
-    const images: ImageOutcome["images"] = rows.map(row => {
-      if (typeof row.b64_json === "string") return { bytes: imageBytes(row.b64_json, limits.maxImageBytes), mediaType: undefined };
-      if (typeof row.url === "string") return { url: row.url, mediaType: undefined };
-      throw createPrologueError("MODEL_RESPONSE_INVALID", "An image response needs bytes or a URL.");
+    // 一行既没字节也没地址就跳过这一行，别的照收；一张都没有才失败。
+    const images: ImageOutcome["images"] = rows.flatMap((row): ImageOutcome["images"][number][] => {
+      if (typeof row.b64_json === "string") return [{ bytes: imageBytes(row.b64_json, limits.maxImageBytes), mediaType: undefined }];
+      if (typeof row.url === "string") return [{ url: row.url, mediaType: undefined }];
+      return [];
     });
+    if (images.length === 0) throw createPrologueError("MODEL_RESPONSE_INVALID", "An image response needs bytes or a URL.");
     const revised = rows.find((row) => typeof row.revised_prompt === "string")?.revised_prompt;
     return {
       images: Object.freeze(images),
