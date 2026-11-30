@@ -317,6 +317,7 @@ export function assembleDomains(
      */
     modelParamDefaults: (sessionId: string, protocol?: import("../../model/core/index.js").ModelProtocol) =>
       modelDefaultsFor(configWith(freezeSessionPackBinding(sessionPacks.get(sessionId))).model, selectAdapter, protocol),
+    modelTimeoutMs: (sessionId: string) => configWith(freezeSessionPackBinding(sessionPacks.get(sessionId))).model.timeoutMs,
     /*
      * 生成分支摘要和压缩共用一个摘要器：两件事要的是同一样东西
      * ——「把一长段对话收成一小段」。分两个槽只会让装配的人挂两遍

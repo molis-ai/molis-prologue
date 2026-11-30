@@ -322,6 +322,8 @@ export interface SessionDeps {
    * 一档而 adapter 不支持，失败和调用方自己写错一样，发出前、零出网。
    */
   readonly modelParamDefaults?: (sessionId: string, protocol?: StartRunInput["protocol"]) => ModelParamDefaults;
+  /** 这条会话的模型超时默认档（`config.model.timeoutMs`）。按次给的 `timeoutMs` 盖它。 */
+  readonly modelTimeoutMs?: (sessionId: string) => number | undefined;
   /**
    * 生成分支摘要的那个人。**由装配给**（和压缩共用一个槽）——
    * 写摘要要么调模型、要么按规则截，两样都是产品判断。
@@ -674,10 +676,12 @@ function makeSession(
           const carried = (await readInjected()).filter(one => injectionIds === undefined || injectionIds.has(one.envelope));
           // 显式盖默认。合出来的那份和调用方直接写全一样，下面走同一条预检。
           const defaults = deps.modelParamDefaults?.(seed.id, start.protocol);
-          const withDefaults: StartRunInput =
-            defaults === undefined
-              ? start
-              : { ...start, params: withParamDefaults(defaults, start.params) };
+          const timeoutMs = start.timeoutMs ?? deps.modelTimeoutMs?.(seed.id);
+          const withDefaults: StartRunInput = {
+            ...start,
+            ...(defaults === undefined ? {} : { params: withParamDefaults(defaults, start.params) }),
+            ...(timeoutMs === undefined ? {} : { timeoutMs }),
+          };
           const withInjections: StartRunInput =
             carried.length === 0
               ? withDefaults

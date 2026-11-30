@@ -73,9 +73,15 @@ Memory 来源消费需要按稳定输入身份重读：`locateInput(inputId)` �
 
 ## Run 持久生命周期合同
 
-已接受的会话通知（含子任务与 App 的 Work 回报）复用 Session 的 `injected` 与原信封回执。`Session.startRun` 的 `options.injections` 限定开场实际打包的信封快照，后到通知保留；当前 Run 在模型边界写入 `prompt.injection` 时，原进度写链把 Run 记录和队列消费同批提交。失败不消费且不把未提交注入写进终态历史；临时 Session 在原内存队列执行同一规则。消费资格只由 Session 已接受清单决定，不要求 SDK 子代理附件或 Delivery 完成补记；该归属与原子性不可配置，消费 App 不提供另一份消息账。
+已接受的会话通知（含子任务与 App 的 Work 回报）复用 Session 的 `injected` 与原信封回执。`Session.startRun` 的 `options.injections` 限定开场实际打包的信封快照，后到通知保留；当前 Run 在模型边界写入 `prompt.injection` 时，原进度写链把装着它的那一块过程块和队列消费同批提交。失败不消费且不把未提交注入写进终态历史；临时 Session 在原内存队列执行同一规则。消费资格只由 Session 已接受清单决定，不要求 SDK 子代理附件或 Delivery 完成补记；该归属与原子性不可配置，消费 App 不提供另一份消息账。
 
-持久 Session 的 Run 在执行前写入同一 Run 记录，运行过程以串行合并的加密快照更新，保存成功后才向订阅者发布。终态等待此前过程写入；Session 从终态提出时就追踪该提交，后续历史读取不能越过它。临时 Session 不落盘。`Session.readRunProgress(runRef)` 只读本会话的非终态持久前缀，不等于终态 replay，也不复活旧进程或决定外部副作用结果。输入输出、失败、取消与验收边界见 [Run 恢复合同](../../../../docs/slices/run-recovery.md)。
+持久 Session 的 Run 在执行前写入同一 Run 记录（种类 `runs`）。**发布顺序分两类（`D-62`）：**
+
+- **流式文字先推后存。** 只有 `text-delta` 与 `reasoning-delta` 进账当拍就推给订阅者，不等盘；存下的前缀最多比已推的晚一块（崩溃最多丢最后一块已推的文字，没有外部副作用，不进对账态）。
+- **边界事件与终态存下才推。** 除上面两种以外的每一种事件都要等它所在那一块提交成功才推：开场与补充 `prompt`（含 `steerId` / 注入）、`steer-applied` / `steer-read` / `steer-withdrawn`、`tool-call`、`tool-result`、`command-receipt`、`awaiting-approval`、`awaiting-input`、`pending-settled` / `pending-expired` / `pending-cancelled`、`effect-unknown`、`run-recovered`、`usage` / `usage-recorded` / `compaction-usage-recorded`、`fallback`、`retry-waiting`、`model-switched`、`model-reported`、`turn-changes`、`agent-control`、`handed-off`、`subagent-started` / `subagent-ended`、`todo-changed`、`memory-recalled` / `memory-context`、`inbound-flagged`、`repeat-noticed`、`tools-found`、`history-projected`、`model-response-repair`、`compaction-*` / `compacted`、`unknown`；终态（`completed` / `failed` / `cancelled` / `tripped`）要等整本账提交成功，`completed` 仍是「已完成且已保存」。以后新加的事件种类默认归这一类。
+- **账序不变。** 事件在账里的下标就是它的序号，进缓冲那一刻定下；一条边界事件还没存下时，排在它后面的流式文字也等着，不越过它。现场流、迟到订阅者和回放逐条相同。
+
+过程以**只追加的过程块**落盘（种类 `run-blocks`，每块一行、CAS 新建、正文加密，明文只有会话、跑和起止号），和「消费注入」同一笔提交；只有流式文字待存时攒到约 8 千字才写一块，边界事件、`flushProgress`、封口立刻写。块数到 32 或没并的字节追上 Run 记录本身时从内存里的账并回 Run 记录（带上 `through`：记录正文装了几条；旧记录没有就按正文条数算），停放、终态、恢复收口时也并回并删块；总写量随账长线性（约为终账字节的 4 倍以内），恢复时读的块数有上限。块按起止号首尾相接，接不上就读到那儿为止。清除会话连块一起清（含崩在「已并、未删」之间留下的）。已终态的 Run 记录格式不变，导出、分叉、回退、检索都不读块。终态与封口之后再进来的事件不推也不写（`C-09`）。终态等待此前过程写入；Session 从终态提出时就追踪该提交，后续历史读取不能越过它。临时 Session 不落盘。`Session.readRunProgress(runRef)` 只读本会话的非终态持久前缀，不等于终态 replay，也不复活旧进程或决定外部副作用结果。输入输出、失败、取消与验收边界见 [Run 恢复合同](../../../../docs/slices/run-recovery.md)。
 
 `Runtime.sessions.inspectRecovery(session)` 组合原 Run、Effect、Host 派出回执与 Pending；有活执行、未知结果或不可读记录时明确阻塞。消费 App 可按查询到的精确 Run/版本调用 `recoverRun(session, run, expectedVersion)`，只结束已核实的中断轮次。它取消遗留等待、原子写入中断失败和会话目录，不自动重试或补造流式正文；原任务、已知操作与已关闭未回答问题作为运行时事实进入后续历史。具体交互与未提交草稿仍归 App。
 

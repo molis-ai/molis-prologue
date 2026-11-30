@@ -1,0 +1,249 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it } from "vitest";
+import { createRuntime, type ModelEvent, type Run } from "../src/index.js";
+import { createNodeHost } from "../src/node.js";
+import { createMemoryHost } from "../src/testing/api/index.js";
+import type { StorageCommitInput } from "../src/host/core/index.js";
+
+/*
+ * 流式文字先推后存（D-62）：`text-delta` / `reasoning-delta` 进账当拍就推，其余边界事件存下才推，
+ * 进度以只追加的过程块落盘。这里只走公开入口；崩溃那一条是真进程、真磁盘、SIGKILL。
+ */
+
+const APP = { appId: "prologue.streamed-progress.live", appVersion: "0.1.0" };
+const CHILD = fileURLToPath(new URL("./fixtures/streamed-progress-child.mjs", import.meta.url));
+const SECRET = "sk-streamed-progress-secret";
+
+let root: string | undefined;
+afterEach(() => {
+  if (root !== undefined) rmSync(root, { recursive: true, force: true });
+  root = undefined;
+});
+
+const isStreamed = (event: ModelEvent): boolean => event.type === "text-delta" || event.type === "reasoning-delta";
+
+async function ready(host = createMemoryHost()) {
+  const runtime = await createRuntime({ app: APP, host, network: { model: true } });
+  const credential = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode(SECRET) } });
+  const start = {
+    protocol: "openai-compatible" as const,
+    endpoint: "https://api.example.com/v1/chat/completions",
+    model: "m",
+    credentialRef: credential.ref,
+    messages: [{ role: "user" as const, text: "hi" }],
+  };
+  return { host, runtime, start };
+}
+
+function settled(run: Run): Promise<ModelEvent> {
+  return new Promise((resolve) => {
+    const stop = run.subscribe((event) => {
+      if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") { stop(); resolve(event); }
+    });
+  });
+}
+
+describe("流式文字先推后存", () => {
+  it("崩在「推了还没存」之间：重开后读到的等于盘上的，边界事件没有一条先于落盘被推", async () => {
+    const temp = mkdtempSync(join(tmpdir(), "prologue-streamed-"));
+    root = temp;
+    const child = spawn(process.execPath, [CHILD, temp], { stdio: ["ignore", "pipe", "pipe"] });
+    let before: { session: { kind: "session"; id: string; revision: number }; run: { kind: "run"; id: string; revision: number };
+      observed: ModelEvent[]; earlyBoundary: unknown[]; persistedTo: number };
+    try {
+      before = await new Promise((resolve, reject) => {
+        let out = "", err = "";
+        const timer = setTimeout(() => reject(new Error("Producer did not reach its crash point: " + err.slice(-600))), 20_000);
+        child.stderr!.on("data", (chunk) => { err += chunk; });
+        child.stdout!.on("data", (chunk) => {
+          out += chunk;
+          const end = out.indexOf("\n");
+          if (end >= 0) { clearTimeout(timer); resolve(JSON.parse(out.slice(0, end))); }
+        });
+        child.once("exit", (code) => { clearTimeout(timer); reject(new Error(`Producer exited early: ${code} ${err.slice(-600)}`)); });
+      });
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) {
+        const exited = once(child, "exit");
+        child.kill("SIGKILL");
+        await exited;
+      }
+    }
+    expect(before.earlyBoundary).toEqual([]);
+    // 推出去的比存下的多：多的全是流式文字，那一条挂住的边界事件和排在它后面的都没推。
+    expect(before.observed.length).toBeGreaterThan(before.persistedTo);
+    expect(before.observed.slice(before.persistedTo).every(isStreamed)).toBe(true);
+    expect(before.observed.some((event) => event.type === "fallback")).toBe(false);
+
+    let modelCalls = 0;
+    const runtime = await createRuntime({ app: APP, host: {
+      ...createNodeHost({ storageRoot: join(temp, "store") }),
+      prepareModelNetwork: async () => { modelCalls += 1; throw new Error("No model during recovery"); },
+    } });
+    try {
+      const session = (await runtime.sessions.open(before.session))!;
+      const saved = await session.readRunProgress(before.run);
+      expect(saved).toHaveLength(before.persistedTo);
+      expect(saved).toEqual(before.observed.slice(0, saved.length));
+      expect(saved.filter((event) => event.type === "tool-call")).toHaveLength(1);
+      const interrupted = (await runtime.sessions.inspectRecovery(before.session)).runs[0]!;
+      await runtime.sessions.recoverRun(before.session, before.run, interrupted.version);
+      const closed = await (await runtime.sessions.open(before.session))!.replay(before.run);
+      expect(closed.slice(0, saved.length)).toEqual(saved);
+      expect(closed.slice(saved.length).map((event) => event.type)).toEqual(["run-recovered", "failed"]);
+      expect((await runtime.store.list({ kind: "run-blocks" })).records).toEqual([]);
+      expect(modelCalls).toBe(0);
+    } finally { await runtime.shutdown(); }
+  }, 30_000);
+
+  it("终态之后再喂进来的片段不推也不写（C-09）", async () => {
+    const { runtime, host, start } = await ready();
+    const session = await runtime.sessions.create();
+    let late: ((event: ModelEvent) => void) | undefined;
+    const run = await session.startRun(start, async ({ emit }) => {
+      emit({ type: "text-delta", text: "on time" });
+      emit({ type: "completed" });
+      late = emit;
+    });
+    const seen: ModelEvent[] = [];
+    run.subscribe((event) => seen.push(event));
+    try {
+      await settled(run);
+      await session.replay(run.ref);
+      const writes: StorageCommitInput[] = [];
+      const commit = host.storage.commit.bind(host.storage);
+      const batch = host.storage.commitBatch.bind(host.storage);
+      host.storage.commit = async (input) => { if (/~runs?(-blocks)?$/.test(input.kind)) writes.push(input); return commit(input); };
+      host.storage.commitBatch = async (inputs) => { writes.push(...inputs.filter((input) => /~runs?(-blocks)?$/.test(input.kind))); return batch(inputs); };
+      late!({ type: "text-delta", text: "too late" });
+      late!({ type: "reasoning-delta", text: "too late" });
+      late!({ type: "tool-call", call: { id: "x", name: "read", input: {} } });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(seen.map((event) => event.type)).toEqual(["prompt", "text-delta", "completed"]);
+      expect((await session.replay(run.ref)).map((event) => event.type)).toEqual(["prompt", "text-delta", "completed"]);
+      expect((await runtime.store.list({ kind: "run-blocks" })).records).toEqual([]);
+      expect(writes).toEqual([]);
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("写块挂起时取消：收成 cancelled，推过的片段全在回放里", async () => {
+    const { runtime, host, start } = await ready();
+    const session = await runtime.sessions.create();
+    const commit = host.storage.commit.bind(host.storage);
+    const gate = Promise.withResolvers<void>();
+    const entered = Promise.withResolvers<void>();
+    host.storage.commit = async (input) => {
+      if (input.kind.endsWith("~run-blocks")) { entered.resolve(); await gate.promise; }
+      return commit(input);
+    };
+    const run = await session.startRun(start, async ({ emit, flushProgress, onCancelRequest }) => {
+      const cancelled = new Promise<void>((resolve) => onCancelRequest(resolve));
+      for (let i = 0; i < 10; i += 1) emit({ type: "text-delta", text: `a${i} ` });
+      void flushProgress().catch(() => undefined);
+      for (let i = 0; i < 10; i += 1) emit({ type: "text-delta", text: `b${i} ` });
+      await cancelled;
+    });
+    const seen: ModelEvent[] = [];
+    run.subscribe((event) => seen.push(event));
+    try {
+      await entered.promise;
+      expect(seen.filter(isStreamed)).toHaveLength(20);
+      const ending = settled(run);
+      const cancelling = run.cancel();
+      gate.resolve();
+      await cancelling;
+      expect(await ending).toMatchObject({ type: "cancelled" });
+      const replayed = await session.replay(run.ref);
+      expect(replayed).toEqual(seen);
+      expect(replayed.filter(isStreamed)).toHaveLength(20);
+      expect((await runtime.store.list({ kind: "run-blocks" })).records).toEqual([]);
+    } finally { gate.resolve(); await runtime.shutdown(); }
+  });
+
+  it("并回记录后、删块前崩溃：读回没有重复，块的明文元数据只有身份和起止号", async () => {
+    const { runtime, host, start } = await ready();
+    const session = await runtime.sessions.create();
+    const discard = host.storage.discard.bind(host.storage);
+    let discards = "fail" as "fail" | "work";
+    host.storage.discard = async (input) => {
+      if (discards === "fail" && input.kind.endsWith("~run-blocks")) throw new Error("killed before the old blocks were deleted");
+      return discard(input);
+    };
+    const step = Promise.withResolvers<void>();
+    const run = await session.startRun(start, async ({ emit, flushProgress }) => {
+      // 每次 flush 一块；块数和字节都会触发并块。
+      for (let i = 0; i < 80; i += 1) {
+        emit({ type: "text-delta", text: `part ${i} ${"x".repeat(i)} ` });
+        await flushProgress();
+      }
+      emit({ type: "tool-call", call: { id: "c", name: "read", input: {} } });
+      await flushProgress();
+      await step.promise;
+      emit({ type: "completed" });
+    });
+    const seen: ModelEvent[] = [];
+    run.subscribe((event) => seen.push(event));
+    try {
+      for (let i = 0; i < 200 && !seen.some((event) => event.type === "tool-call"); i += 1) await new Promise((r) => setTimeout(r, 5));
+      const head = (await runtime.store.list({ kind: "runs" })).records.find((record) => record.id.endsWith(run.ref.id))!;
+      const blocks = (await runtime.store.list({ kind: "run-blocks" })).records;
+      // 并过（`through` 往前走了），旧块却没删掉：它们的起始号都在 `through` 之前。
+      expect(head.metadata.through as number).toBeGreaterThan(1);
+      expect(blocks.some((record) => (record.metadata.to as number) <= (head.metadata.through as number))).toBe(true);
+      for (const record of blocks) {
+        expect(Object.keys(record.metadata).sort()).toEqual(["from", "runId", "sessionId", "to"]);
+        expect(JSON.stringify(record.metadata)).not.toContain(SECRET);
+        expect(JSON.stringify(record.metadata)).not.toContain("part");
+        expect(record.hasSecureBody).toBe(true);
+      }
+      const saved = await session.readRunProgress(run.ref);
+      expect(saved).toEqual(seen);
+      expect(new Set(saved.filter(isStreamed).map((event) => (event as { text: string }).text)).size).toBe(80);
+      discards = "work";
+      step.resolve();
+      await settled(run);
+      expect(await session.replay(run.ref)).toEqual(seen);
+      // 删不掉过的旧块在终态时补删。
+      expect((await runtime.store.list({ kind: "run-blocks" })).records).toEqual([]);
+    } finally { step.resolve(); await runtime.shutdown(); }
+  });
+
+  it("写量随账长线性：N 个片段写下的字节不超过终账字节的常数倍", async () => {
+    const { runtime, host, start } = await ready();
+    const session = await runtime.sessions.create();
+    let written = 0;
+    let terminalBytes = 0;
+    const commit = host.storage.commit.bind(host.storage);
+    const batch = host.storage.commitBatch.bind(host.storage);
+    const count = (inputs: readonly StorageCommitInput[]) => {
+      for (const input of inputs) {
+        if (!input.kind.endsWith("~runs") && !input.kind.endsWith("~run-blocks")) continue;
+        written += input.secureBody?.byteLength ?? 0;
+        if (input.metadata.state === "completed") terminalBytes = input.secureBody?.byteLength ?? 0;
+      }
+    };
+    host.storage.commit = async (input) => { count([input]); return commit(input); };
+    host.storage.commitBatch = async (inputs) => { count(inputs); return batch(inputs); };
+    const N = 4000;
+    const run = await session.startRun(start, async ({ emit, flushProgress }) => {
+      for (let i = 0; i < N; i += 1) {
+        emit({ type: "text-delta", text: `token${i} ` });
+        // 隔一阵让写链跑起来，像真实的流那样分好几块存。
+        if (i % 50 === 0) await new Promise((resolve) => setTimeout(resolve, 0));
+        if (i % 1000 === 999) { emit({ type: "tool-call", call: { id: `c${i}`, name: "read", input: {} } }); await flushProgress(); }
+      }
+      emit({ type: "completed" });
+    });
+    try {
+      await settled(run);
+      expect(terminalBytes).toBeGreaterThan(0);
+      // 原来每存一次都重写整本账（N 条约 N/2 倍）；现在：块各写一次（≈1×）+ 倍增并块（≤2×）+ 终态一次（1×），加每块的封套。
+      expect(written / terminalBytes).toBeLessThanOrEqual(5);
+    } finally { await runtime.shutdown(); }
+  });
+});

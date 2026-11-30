@@ -4,7 +4,7 @@ import type { ScopedStorage, ScopedStorageReader } from "../../runtime/core/inde
 import type { StorageRecord, StorageCommitInput } from "../../host/core/index.js";
 import { deserializeEvents, serializeEvents } from "./export.js";
 import { isTerminalRunState, storedRunState, type TerminalRunState } from "./run.js";
-import { RUN_KIND, SESSION_KIND, readPersisted, runRecordId, type ParkedStep, type PersistedRun } from "./records.js";
+import { RUN_BLOCK_KIND, RUN_KIND, SESSION_KIND, readPersisted, runRecordId, type ParkedStep, type PersistedRun } from "./records.js";
 
 const PAGE = 100;
 
@@ -42,6 +42,7 @@ export function readPersistedRun(metadata: unknown): PersistedRun | undefined {
     runId: held.runId,
     state: storedRunState(held.state),
     ...(typeof held.startedAtMs === "number" ? { startedAtMs: held.startedAtMs } : {}),
+    ...(Number.isSafeInteger(held.through) && (held.through as number) >= 0 ? { through: held.through as number } : {}),
     ...(parkedOf(held.parked) === undefined ? {} : { parked: parkedOf(held.parked)! }),
   };
 }
@@ -57,18 +58,28 @@ function asMetadata(held: PersistedRun): Record<string, unknown> {
     runId: held.runId,
     state: held.state,
     ...(held.startedAtMs === undefined ? {} : { startedAtMs: held.startedAtMs }),
+    ...(held.through === undefined ? {} : { through: held.through }),
     ...(held.parked === undefined ? {} : { parked: { pending: held.parked.pending, ...(held.parked.step === undefined ? {} : { step: { ...held.parked.step } }) } }),
   };
 }
 
-async function forEachRunRecord(
+const encodeEvents = (events: readonly ModelEvent[]): Uint8Array => new TextEncoder().encode(serializeEvents(events));
+
+async function decryptEvents(store: ScopedStorageReader, kind: string, id: string): Promise<ModelEvent[]> {
+  const bytes = await store.readSecure({ kind, id });
+  try { return [...deserializeEvents(new TextDecoder().decode(bytes))]; }
+  finally { bytes.fill(0); }
+}
+
+async function forEachRecord(
   store: ScopedStorageReader,
+  kind: string,
   visit: (record: StorageRecord) => void | Promise<void>,
 ): Promise<void> {
   let cursor: string | undefined;
   for (;;) {
     const page = await store.list(
-      cursor === undefined ? { kind: RUN_KIND, limit: PAGE } : { kind: RUN_KIND, limit: PAGE, cursor },
+      cursor === undefined ? { kind, limit: PAGE } : { kind, limit: PAGE, cursor },
     );
     for (const record of page.records) {
       await visit(record);
@@ -83,6 +94,14 @@ async function forEachRunRecord(
 function belongsToSession(record: StorageRecord, sessionId: string): boolean {
   const held = readPersistedRun(record.metadata);
   return held?.sessionId === sessionId || record.id.startsWith(`${sessionId}.`);
+}
+
+/** 还没收场的那条 Run 记录；拿不到就是这一跑已经不许再写。 */
+async function unfinishedHead(store: ScopedStorageReader, sessionId: string, runId: string) {
+  const record = await store.get({ kind: RUN_KIND, id: runRecordId(sessionId, runId) });
+  const held = record && readPersistedRun(record.metadata);
+  return record && !record.tombstoned && held && held.sessionId === sessionId && held.runId === runId && isUnfinishedRun(held)
+    ? { record, held } : undefined;
 }
 
 /** 执行前写下同一条 Run 记录。失败则调用方不得开驱动。 */
@@ -110,8 +129,9 @@ export async function persistRunStart(input: {
         runId: input.runId,
         startedAtMs: input.startedAtMs,
         state: "prepared",
+        through: input.events.length,
       }),
-      secureBody: new TextEncoder().encode(serializeEvents(input.events)),
+      secureBody: encodeEvents(input.events),
     }, check);
   } catch (error) {
     if (refused || isPrologueError(error) && (error.code === "SESSION_LEDGER_COMMIT_FAILED" || check !== undefined && error.code === "STORAGE_UNAVAILABLE")) throw error;
@@ -128,61 +148,171 @@ export async function abandonRunStart(store: ScopedStorage, sessionId: string, r
   await store.purge({ kind: RUN_KIND, id });
 }
 
-/** Update the same encrypted Run; callers serialize progress and terminal writes. */
-export async function persistRunProgress(input: {
-  readonly store: ScopedStorage;
-  readonly sessionId: string;
-  readonly runId: string;
+/** 一块过程：账上 `[from, from + events.length)` 那几条。`prefix` 给出账上到这块末尾为止的全部，并块时用。 */
+export interface RunProgressBlock {
+  readonly from: number;
   readonly events: readonly ModelEvent[];
-  readonly consumeInjection?: StorageCommitInput;
-}): Promise<void> {
-  const id = runRecordId(input.sessionId, input.runId);
-  const current = await input.store.get({ kind: RUN_KIND, id });
-  const held = current && readPersistedRun(current.metadata);
-  if (!current || current.tombstoned || !held || held.sessionId !== input.sessionId
-    || held.runId !== input.runId || !isUnfinishedRun(held)) {
-    throw createPrologueError("SESSION_LEDGER_COMMIT_FAILED", "The active Run record is no longer writable; progress was not published.");
-  }
-  const progress = { kind: RUN_KIND, id, expectedVersion: current.version,
-    metadata: asMetadata({ ...held, state: "running" }),
-    secureBody: new TextEncoder().encode(serializeEvents(input.events)),
-  };
-  if (input.consumeInjection === undefined) await input.store.commit(progress);
-  else await input.store.commitBatch([progress, input.consumeInjection]);
+  readonly prefix: () => readonly ModelEvent[];
+}
+
+/** 块的身份：会话、跑、起始号。起止号首尾相接，读的时候从 Run 记录的 `through` 起一块接一块往下找。 */
+function runBlockId(sessionId: string, runId: string, from: number): string {
+  return `${sessionId}.${runId}.${from}`;
+}
+
+interface BlockMetadata { readonly sessionId: string; readonly runId: string; readonly from: number; readonly to: number }
+
+function blockOf(record: StorageRecord | undefined): BlockMetadata | undefined {
+  if (record === undefined || record.tombstoned) return undefined;
+  const { sessionId, runId, from, to } = record.metadata as Record<string, unknown>;
+  return typeof sessionId === "string" && typeof runId === "string" && Number.isSafeInteger(from) && Number.isSafeInteger(to)
+    && (from as number) >= 0 && (to as number) > (from as number)
+    ? { sessionId, runId, from: from as number, to: to as number } : undefined;
 }
 
 /**
- * 正常关机时把这一跑停放在一道题上：同一条记录、同一份正文，只多一个标记。执行者此前已封口，不会再有进度写入。
- * 记录已不是未结束的就什么都不写：那一跑在封口前已经收场了。
+ * 一跑已存下的全部事件：Run 记录的正文，接上它后面首尾相接的过程块。**接不上就读到那儿为止**——只可能少最后几块，
+ * 不会读出重复或跳号的账；已并回记录的旧块起始号在 `through` 之前，从这里读不到。
+ */
+export async function readRunEvents(store: ScopedStorageReader, sessionId: string, runId: string, held: PersistedRun): Promise<ModelEvent[]> {
+  const events = await decryptEvents(store, RUN_KIND, runRecordId(sessionId, runId));
+  let at = held.through ?? events.length;
+  if (at !== events.length) {
+    throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "A stored run record does not match its own event count.");
+  }
+  for (;;) {
+    const id = runBlockId(sessionId, runId, at);
+    const block = blockOf(await store.get({ kind: RUN_BLOCK_KIND, id }));
+    if (block === undefined || block.sessionId !== sessionId || block.runId !== runId || block.from !== at) return events;
+    const more = await decryptEvents(store, RUN_BLOCK_KIND, id);
+    if (more.length !== block.to - block.from) return events;
+    events.push(...more);
+    at = block.to;
+  }
+}
+
+/** 没并的块到这么多就并回 Run 记录：恢复、续读时要读的块数有上限。 */
+const MAX_UNMERGED_BLOCKS = 32;
+
+/**
+ * 一跑的过程追加写。**只在会话写链里调用**：「这一跑还没收场、会话没被清除」的检查和这一笔写之间没有别的写。
+ *
+ * 每块一行、CAS 新建，和「消费注入」同一笔提交。没并的块数到 `MAX_UNMERGED_BLOCKS`，或没并的字节追上了 Run 记录本身
+ * （按倍增并，总写量随账长线性），就从内存里的账并回 Run 记录（整份一次写，带上 `through`），再删掉并过的块。
+ * 删不掉的留着：起始号在 `through` 之前，读不到；收场后再删，清除会话时一并清。
+ */
+export class RunBlockJournal {
+  private unmerged: string[] = [];
+  private unmergedBytes = 0;
+  private headBytes: number | undefined;
+  private readonly stale = new Set<string>();
+
+  constructor(
+    private readonly store: ScopedStorage,
+    private readonly sessionId: string,
+    private readonly runId: string,
+  ) {}
+
+  async append(block: RunProgressBlock, consumeInjection?: StorageCommitInput): Promise<void> {
+    if (await unfinishedHead(this.store, this.sessionId, this.runId) === undefined) {
+      throw createPrologueError("SESSION_LEDGER_COMMIT_FAILED", "The active Run record is no longer writable; progress was not published.");
+    }
+    const id = runBlockId(this.sessionId, this.runId, block.from);
+    const secureBody = encodeEvents(block.events);
+    const write: StorageCommitInput = { kind: RUN_BLOCK_KIND, id, expectedVersion: 0,
+      metadata: { sessionId: this.sessionId, runId: this.runId, from: block.from, to: block.from + block.events.length }, secureBody };
+    try {
+      if (consumeInjection === undefined) await this.store.commit(write);
+      else await this.store.commitBatch([write, consumeInjection]);
+    } catch (error) {
+      // 写没写上说不清的这一块也是这一跑的：收场后一并删。
+      this.stale.add(id);
+      throw error;
+    }
+    // 第一块之前 Run 记录装的就是开场那几条。
+    this.headBytes ??= encodeEvents(block.prefix().slice(0, block.from)).byteLength;
+    this.unmerged.push(id);
+    this.unmergedBytes += secureBody.byteLength;
+    if (this.unmerged.length >= MAX_UNMERGED_BLOCKS || this.unmergedBytes >= this.headBytes) await this.fold(block.prefix());
+  }
+
+  /** 并块是省读的事：块已经存下了，并不成就留着块，下次再并。 */
+  private async fold(prefix: readonly ModelEvent[]): Promise<void> {
+    const head = await unfinishedHead(this.store, this.sessionId, this.runId);
+    if (head === undefined) return;
+    const secureBody = encodeEvents(prefix);
+    try {
+      await this.store.commit({ kind: RUN_KIND, id: head.record.id, expectedVersion: head.record.version,
+        metadata: asMetadata({ ...head.held, state: "running", through: prefix.length }), secureBody });
+    } catch {
+      return;
+    }
+    this.headBytes = secureBody.byteLength;
+    for (const id of this.unmerged) this.stale.add(id);
+    this.unmerged = [];
+    this.unmergedBytes = 0;
+    await this.discardStale();
+  }
+
+  /** 终态已落盘：这一跑的块全是旧的了。 */
+  async settle(): Promise<void> {
+    for (const id of this.unmerged) this.stale.add(id);
+    this.unmerged = [];
+    this.unmergedBytes = 0;
+    await this.discardStale();
+  }
+
+  private async discardStale(): Promise<void> {
+    for (const id of [...this.stale]) {
+      try {
+        await this.store.discard({ kind: RUN_BLOCK_KIND, id });
+        this.stale.delete(id);
+      } catch {
+        // 留到下一次；清除会话时连同没登记的一起清。
+      }
+    }
+  }
+}
+
+/** 删掉这一跑（不给 `runId` 就是整条会话）名下所有过程块，包括崩在「已并、未删」之间留下的。 */
+export async function discardRunBlocks(store: ScopedStorage, sessionId: string, runId?: string, beforeWrite?: () => void): Promise<void> {
+  const ids: string[] = [];
+  await forEachRecord(store, RUN_BLOCK_KIND, (record) => {
+    const block = blockOf(record);
+    const mine = block === undefined
+      ? record.id.startsWith(runId === undefined ? `${sessionId}.` : `${sessionId}.${runId}.`)
+      : block.sessionId === sessionId && (runId === undefined || block.runId === runId);
+    if (mine) ids.push(record.id);
+  });
+  for (const id of ids) {
+    beforeWrite?.();
+    await store.discard({ kind: RUN_BLOCK_KIND, id });
+  }
+}
+
+/**
+ * 正常关机时把这一跑停放在一道题上：已存的块并回同一条记录，只多一个标记。执行者此前已封口——封口时已把推过的都存下——
+ * 不会再有进度写入。记录已不是未结束的就什么都不写：那一跑在封口前已经收场了。
  */
 export async function parkRunRecord(store: ScopedStorage, sessionId: string, runId: string, pending: string, step?: ParkedStep): Promise<boolean> {
-  const id = runRecordId(sessionId, runId);
-  const current = await store.get({ kind: RUN_KIND, id });
-  const held = current && readPersistedRun(current.metadata);
-  if (!current || current.tombstoned || !held || held.sessionId !== sessionId || held.runId !== runId || !isUnfinishedRun(held)) {
-    return false;
-  }
-  const bytes = await store.readSecure({ kind: RUN_KIND, id });
-  try {
-    await store.commit({ kind: RUN_KIND, id, expectedVersion: current.version,
-      metadata: asMetadata({ ...held, parked: { pending, ...(step === undefined ? {} : { step }) } }), secureBody: bytes });
-  } finally {
-    bytes.fill(0);
-  }
+  const head = await unfinishedHead(store, sessionId, runId);
+  if (head === undefined) return false;
+  const events = await readRunEvents(store, sessionId, runId, head.held);
+  await store.commit({ kind: RUN_KIND, id: head.record.id, expectedVersion: head.record.version,
+    metadata: asMetadata({ ...head.held, through: events.length, parked: { pending, ...(step === undefined ? {} : { step }) } }),
+    secureBody: encodeEvents(events) });
+  // 并过的块读不到了；删不掉的留给清除会话。
+  await discardRunBlocks(store, sessionId, runId).catch(() => undefined);
   return true;
 }
 
 /** Incomplete stored prefix, never a terminal replay or a restarted executor. */
 export async function readRunProgress(store: ScopedStorage, sessionId: string, runId: string): Promise<readonly ModelEvent[]> {
-  const id = runRecordId(sessionId, runId);
-  const record = await store.get({ kind: RUN_KIND, id });
-  const held = record && readPersistedRun(record.metadata);
-  if (!record || record.tombstoned || !held || held.sessionId !== sessionId || held.runId !== runId || !isUnfinishedRun(held)) {
+  const head = await unfinishedHead(store, sessionId, runId);
+  if (head === undefined) {
     throw createPrologueError("RUN_NOT_REPLAYABLE", "Only this session's unfinished Run has a readable progress prefix.");
   }
-  const bytes = await store.readSecure({ kind: RUN_KIND, id });
-  try { return deserializeEvents(new TextDecoder().decode(bytes)); }
-  finally { bytes.fill(0); }
+  return readRunEvents(store, sessionId, runId, head.held);
 }
 
 /**
@@ -219,7 +349,7 @@ export async function persistRunTerminal(input: {
         ...(previous.startedAtMs === undefined ? {} : { startedAtMs: previous.startedAtMs }),
         state: input.state,
       }),
-      secureBody: new TextEncoder().encode(serializeEvents(input.events)),
+      secureBody: encodeEvents(input.events),
     });
     return;
   }
@@ -235,14 +365,14 @@ export async function persistRunTerminal(input: {
       runId: input.runId,
       state: input.state,
     }),
-    secureBody: new TextEncoder().encode(serializeEvents(input.events)),
+    secureBody: encodeEvents(input.events),
   });
 }
 
 /** 只读未结束记录。完整分页；不改记录、不倒推时刻。身份读不出则源失败。 */
 export async function listUnfinishedRuns(store: ScopedStorage): Promise<readonly UnfinishedRunRecord[]> {
   const out: UnfinishedRunRecord[] = [];
-  await forEachRunRecord(store, async (record) => {
+  await forEachRecord(store, RUN_KIND, async (record) => {
     if (record.tombstoned) {
       return;
     }
@@ -273,7 +403,7 @@ export async function listSessionRunRecords(
   sessionId: string,
 ): Promise<readonly StorageRecord[]> {
   const out: StorageRecord[] = [];
-  await forEachRunRecord(store, (record) => {
+  await forEachRecord(store, RUN_KIND, (record) => {
     if (belongsToSession(record, sessionId)) {
       out.push(record);
     }
@@ -281,8 +411,9 @@ export async function listSessionRunRecords(
   return out;
 }
 
-/** 清掉这条 Session 名下的 Run 记录，包括还没到终态的。 */
+/** 清掉这条 Session 名下的过程块和 Run 记录，包括还没到终态的。 */
 export async function purgeSessionRunRecords(store: ScopedStorage, sessionId: string, beforeWrite: () => void): Promise<void> {
+  await discardRunBlocks(store, sessionId, undefined, beforeWrite);
   const records = await listSessionRunRecords(store, sessionId);
   for (const record of records) {
     if (!record.tombstoned) {

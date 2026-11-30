@@ -56,6 +56,7 @@ export {
 export {
   canSendAgain,
   decideRetry,
+  DEFAULT_MODEL_TIMEOUT_MS,
   type RetryDecision,
   type RetryPolicy,
   type RetrySignal,

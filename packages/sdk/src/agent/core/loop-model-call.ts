@@ -16,6 +16,7 @@ import {
 import type { ModelNetworkHandle, ModelNetworkPort } from "../../host/core/index.js";
 import {
   canSendAgain,
+  DEFAULT_MODEL_TIMEOUT_MS,
   decidePromptCache,
   decideRetry,
   estimateTokens,
@@ -418,7 +419,7 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
     state.currentTarget,
     ...(input.recipe.start.fallback ?? []),
   ];
-  const callTimeoutMs = input.recipe.start.timeoutMs ?? 60_000;
+  const callTimeoutMs = input.recipe.start.timeoutMs ?? DEFAULT_MODEL_TIMEOUT_MS;
   targets: for (let index = 0; index < targets.length; index += 1) {
     const target = targets[index] as ModelTarget;
     /*

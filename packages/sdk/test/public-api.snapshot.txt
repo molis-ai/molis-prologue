@@ -2851,6 +2851,7 @@ export interface ModuleConfig {
         includeUsage?: boolean;
         probeMaxTokens?: number;
         maxOutputTokens?: number;
+        timeoutMs?: number;
     }>;
 }
 
@@ -2935,6 +2936,7 @@ export interface ResolvedConfig {
         maxStructuredResponseBytes: number;
         probeMaxTokens: number;
         maxOutputTokens: number | undefined;
+        timeoutMs?: number;
     }>;
 }
 

@@ -28,6 +28,21 @@ import {
   type WireRequest,
 } from "../../model/core/index.js";
 import type { ModelEvent, StartRunInput } from "../../model/core/index.js";
+import { DEFAULT_MODEL_TIMEOUT_MS } from "../../model/core/index.js";
+import type { RunProgressBlock } from "./run-journal.js";
+
+/**
+ * 流式文字：**先推后存**，最多晚一块存下。其余事件都是边界事件——App 可能据它行动或记账——存下才推。
+ */
+export function isStreamedEvent(event: ModelEvent): event is Extract<ModelEvent, { type: "text-delta" | "reasoning-delta" }> {
+  return event.type === "text-delta" || event.type === "reasoning-delta";
+}
+
+/**
+ * 只有流式文字待存时，攒到这么多字才写一块。边界事件、`flushProgress`、封口立刻写；终态整本写。
+ * 这是写放大的界，不是业务上限：崩溃最多丢这么多已推过的文字，丢了以 `readRunProgress` / `replay` 为准。
+ */
+const STREAMED_BLOCK_CHARS = 8 * 1024;
 
 /**
  * `tripped` 是**跑成了但不许放行**。
@@ -170,8 +185,10 @@ interface RunStartInput {
     events: readonly ModelEvent[],
     state: TerminalRunState,
   ) => void | Promise<void>;
-  /** Session persists the current prefix before it is published. Absent for ephemeral Runs. */
-  onProgress?: (runId: string, events: readonly ModelEvent[]) => Promise<void>;
+  /**
+   * Session 存下一块过程（账上 `[from, from + events.length)`）。边界事件存下才发布；流式文字先发布，最多晚一块存下。
+   */
+  onProgress?: (runId: string, block: RunProgressBlock) => Promise<void>;
   /** Register terminal settlement before waiting for the preceding progress write. */
   onTerminalPending?: (settlement: Promise<void>) => void;
   /**
@@ -206,8 +223,8 @@ interface RunStartInput {
   /** 只核血缘的那一半。创建时用——那一刻还没有 Host 的钟。 */
   assertBindable: (binding: ResourceBinding) => void;
   /**
-   * 正常关机要停放这一跑时，装配根拿到的封口。封了口这一跑不再记任何事件、不再写进度、不再收场，取消也不再动它：
-   * 它落盘的前缀就停在封口那一刻，和崩溃后一样。返回的 Promise 在正在写的那一次进度落定后才兑现。
+   * 正常关机要停放这一跑时，装配根拿到的封口。封了口这一跑不再记任何事件、不再收场，取消也不再动它：
+   * 封口前已进账的（含已推的流式文字）存成最后一块，落盘的前缀就停在封口那一刻。返回的 Promise 在这最后一块落定后才兑现。
    */
   onSealable?: (seal: () => Promise<void>) => void;
   /**
@@ -279,15 +296,17 @@ export function startRun(input: RunStartInput): Run {
     ? openingEvents(input.start.messages, input.startedAtMs)
     : [...input.opening];
   /**
-   * 已经对外发布的前缀。开场 prompt 一开始就能给订阅者；终态事件要等
-   * 账提交成功——提交中把 `completed` 发出去，等于告诉人「已完成且已保存」。
+   * 已经对外发布的前缀，**按账序**：事件在账里的下标就是它的序号，进缓冲那一刻定下，现场流和回放逐条相同。
+   * 开场 prompt 一开始就能给订阅者；流式文字进账当拍就推；边界事件要等它所在那一块提交成功，
+   * 终态要等整本账提交成功——提交中把 `completed` 发出去，等于告诉人「已完成且已保存」。
+   * 一条边界事件还没存下时，排在它后面的流式文字也等着，不越过它。
    *
    * 游标在通知之前前移；正在通知时新进来的事件等到当前这条每个订阅者
    * 都收到，再按账序接着发。否则同步重入（pause → agent-control）会把
    * 正在发的那条再读一遍，后一个观察者还会先看到后一条。
    */
   let published = buffer.length;
-  /** 允许公开到哪：持久 Run 的过程和终态都要等提交成功。 */
+  /** 允许公开到哪：已存下的前缀，再接上紧随其后的流式文字。 */
   let revealable = published;
   let revealing = false;
   let state: RunState = "prepared";
@@ -298,6 +317,8 @@ export function startRun(input: RunStartInput): Run {
   let progressWriting = false;
   let requestedPrefix = buffer.length;
   let savedPrefix = buffer.length;
+  /** 已推、还没交去存的流式文字有多少字。 */
+  let pendingStreamChars = 0;
   let progressFailure: PrologueError | undefined;
   let sealed = false;
   const sealListeners = new Set<() => void>();
@@ -340,23 +361,36 @@ export function startRun(input: RunStartInput): Run {
     }
   };
 
+  /** 终态那一条不进过程块：它跟整本账一起写。 */
+  const ledgerEnd = (): number => isTerminalRunState(state) ? buffer.length - 1 : buffer.length;
+  /** 已存前缀后面紧跟的流式文字可以推了；碰到下一条没存的边界事件就停。 */
+  const advanceStreamed = (): void => {
+    const end = ledgerEnd();
+    while (revealable < end && isStreamedEvent(buffer[revealable]!)) revealable += 1;
+  };
+
   const queueProgress = (): void => {
-    requestedPrefix = buffer.length;
+    // 终态已提出：剩下的随整本账一起写，不再另起一块和它抢。
+    if (isTerminalRunState(state)) return;
+    requestedPrefix = ledgerEnd();
     if (input.onProgress === undefined) {
-      revealable = requestedPrefix;
+      revealable = Math.max(revealable, requestedPrefix);
       reveal();
       return;
     }
     if (progressWriting) return;
     progressWriting = true;
     progressTail = (async () => {
-      // Synchronous bursts and events arriving during I/O share a snapshot.
+      // Synchronous bursts and events arriving during I/O share one block.
       await Promise.resolve();
       try {
-        while (!sealed && savedPrefix < requestedPrefix) {
-          const end = requestedPrefix;
+        while (savedPrefix < requestedPrefix) {
+          // 一块装下此刻账上还没存的全部（含请求之后才进来的流式文字）。
+          const from = savedPrefix;
+          const end = ledgerEnd();
+          pendingStreamChars = 0;
           try {
-            await input.onProgress!(input.runRef.id, buffer.slice(0, end));
+            await input.onProgress!(input.runRef.id, { from, events: buffer.slice(from, end), prefix: () => buffer.slice(0, end) });
           } catch {
             progressFailure = createPrologueError("SESSION_LEDGER_COMMIT_FAILED", "Run progress could not be saved during execution. Execution was stopped; only committed history is durable.");
             cancelRequested = true;
@@ -366,7 +400,8 @@ export function startRun(input: RunStartInput): Run {
             throw progressFailure;
           }
           savedPrefix = end;
-          revealable = end;
+          revealable = Math.max(revealable, end);
+          advanceStreamed();
           reveal();
         }
       } finally { progressWriting = false; }
@@ -421,11 +456,19 @@ export function startRun(input: RunStartInput): Run {
       return;
     }
     /*
-     * 对外这一份**过一遍隐私筛**。
+     * 对外这一份**过一遍隐私筛**（在 `reveal` 里）。
      *
      * 每条现读一次开关，不是开跑时定死：人跑到一半打开隐私，后面
      * 那些就该收着——**已经发出去的不追回**，那是另一回事。
      */
+    if (isStreamedEvent(event)) {
+      // 当拍就推，不等盘；攒够一块才交去存，下一条边界事件会把它们一起带走。
+      advanceStreamed();
+      reveal();
+      pendingStreamChars += event.text.length;
+      if (pendingStreamChars >= STREAMED_BLOCK_CHARS || input.onProgress === undefined) queueProgress();
+      return;
+    }
     queueProgress();
   };
 
@@ -438,6 +481,8 @@ export function startRun(input: RunStartInput): Run {
           runRef: input.runRef,
           emit,
           flushProgress: async () => {
+            // 攒着的流式文字也一起存下：边界上的干预要落在已存的账上。
+            if (savedPrefix < ledgerEnd()) queueProgress();
             // Publication callbacks may append another control event.
             while (progressWriting) await progressTail;
             if (progressFailure !== undefined) throw progressFailure;
@@ -547,7 +592,7 @@ export function startRun(input: RunStartInput): Run {
         ...(input.start.credentialRef === undefined ? {} : { credentialRef: input.start.credentialRef }),
         body: wired.body,
         attachments: bound.substitutions,
-        timeoutMs: input.start.timeoutMs ?? 60_000,
+        timeoutMs: input.start.timeoutMs ?? DEFAULT_MODEL_TIMEOUT_MS,
         authScheme: input.start.credentialRef === undefined ? "none" : wired.authScheme,
         extraHeaders: wired.extraHeaders,
       });
@@ -590,6 +635,8 @@ export function startRun(input: RunStartInput): Run {
   input.onSealable?.(async () => {
     sealed = true;
     for (const listener of [...sealListeners]) listener();
+    // 封口前已进账的（包括已推的流式文字）存成最后一块；封口之后的一条都不再进账。
+    if (!isTerminalRunState(state) && savedPrefix < ledgerEnd()) queueProgress();
     await progressTail.catch(() => undefined);
   });
 

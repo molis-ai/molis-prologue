@@ -2,9 +2,9 @@ import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/i
 import { decodeMetadata } from "../../host/core/index.js";
 import type { ModelEvent } from "../../model/core/index.js";
 import type { ScopedStorage } from "../../runtime/core/index.js";
-import { deserializeEvents, serializeEvents } from "./export.js";
+import { serializeEvents } from "./export.js";
 import { RUN_KIND, SESSION_KIND, isPersisted, runRecordId, secureBodyFor } from "./records.js";
-import { isUnfinishedRun, listSessionRunRecords, readPersistedRun } from "./run-journal.js";
+import { discardRunBlocks, isUnfinishedRun, listSessionRunRecords, readPersistedRun, readRunEvents } from "./run-journal.js";
 import { isTerminalEventType } from "./run.js";
 import { DEFAULT_INPUT_QUEUE_LIMITS, inputBookCommit, queueParkedAnswer, readInputBook, settleRunInputs, type InputQueueLimits, type InputRecord } from "./input-queue.js";
 
@@ -65,9 +65,9 @@ export async function interruptedRuns(store: ScopedStorage, session: ExactRef<"s
   return result;
 }
 
-/** A closed run keeps no parking marker: it waits on nothing any more. */
+/** A closed run keeps no parking marker (it waits on nothing any more) and no progress watermark (it has no blocks). */
 const withoutParked = (metadata: Readonly<Record<string, unknown>>): Record<string, unknown> => {
-  const { parked: _parked, ...rest } = metadata;
+  const { parked: _parked, through: _through, ...rest } = metadata;
   return rest;
 };
 
@@ -96,8 +96,8 @@ export async function closeInterruptedRun(input: {
   if (!record || record.tombstoned || !held || held.sessionId !== input.session.id || held.runId !== input.run.id) {
     throw createPrologueError("RUN_NOT_REPLAYABLE", "The interrupted run does not belong to this session.");
   }
-  const bytes = await input.store.readSecure({ kind: RUN_KIND, id });
-  const opening = deserializeEvents(new TextDecoder().decode(bytes));
+  // 未收场的这一跑：记录正文接上已存的过程块，并回这一条一起收口。
+  const opening = await readRunEvents(input.store, input.session.id, input.run.id, held);
   const limits = input.inputLimits ?? DEFAULT_INPUT_QUEUE_LIMITS;
   const withAnswer = (records: readonly InputRecord[]) => input.answered === undefined ? undefined : queueParkedAnswer(records, {
     inputId: `answer.${input.answered.pending}`, pendingId: input.answered.pending, runId: input.run.id, text: input.answered.text, atMs: input.atMs,
@@ -132,4 +132,6 @@ export async function closeInterruptedRun(input: {
   ];
   // Always persist queued unread inputs / handed-over answers before closing the run so a crash between batch items never loses them.
   await input.store.commitBatch([...queue, ...closing]);
+  // 收口那一份已带全部事件；块（含崩在「已并、未删」之间的）删不掉的留给清除会话，读终态账时看不见它们。
+  await discardRunBlocks(input.store, input.session.id, input.run.id).catch(() => undefined);
 }
