@@ -196,6 +196,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
       type: "object",
       properties: {
         path: { type: "string", description: "Relative directory path. Defaults to the project root." },
+        includeIgnored: { type: "boolean", description: "Optional: also list entries hidden by ignore rules (build output, dependencies). Credential files stay hidden." },
         workspace: { type: "string", description: "Optional: the id of a subtask workspace this run was granted to read. Leave out for this run's own workspace." },
       },
     },
@@ -212,6 +213,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
       properties: {
         query: { type: "string", description: "Substring to find." },
         path: { type: "string", description: "Optional relative directory or single file to search in." },
+        includeIgnored: { type: "boolean", description: "Optional: also search files hidden by ignore rules (build output, dependencies). Credential files stay hidden." },
         workspace: { type: "string", description: "Optional: the id of a subtask workspace this run was granted to read. Leave out for this run's own workspace." },
       },
       required: ["query"],
@@ -222,13 +224,14 @@ const BLUEPRINTS: readonly Blueprint[] = [
   {
     name: "read",
     description:
-      "Read a UTF-8 text file at a relative path. Files over 64 KB cannot be read whole: pass offset and limit to read a window of lines.",
+      "Read a UTF-8 text file at a relative path, including files under ignored directories such as build output when named. " +
+      "A large file returns its first part, marked truncated: pass offset and limit to read a window of lines.",
     parameters: {
       type: "object",
       properties: {
         path: { type: "string", description: "Relative file path." },
         offset: { type: "integer", minimum: 1, description: "Optional first line to read (1-based)." },
-        limit: { type: "integer", minimum: 1, maximum: 2000, description: "Optional number of lines to read from offset (at most 2000)." },
+        limit: { type: "integer", minimum: 1, description: "Optional number of lines to read from offset (more than 2000 reads 2000)." },
         workspace: { type: "string", description: "Optional: the id of a subtask workspace this run was granted to read. Leave out for this run's own workspace." },
       },
       required: ["path"],

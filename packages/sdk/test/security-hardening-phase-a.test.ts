@@ -390,7 +390,8 @@ describe("Phase A security & data-integrity regressions", () => {
     expect(() => assertResolvedAddressesArePublic("localhost", ["127.0.0.1"], allowance, true)).not.toThrow();
 
     expect(() => normalizeRelativePath(".GIT/config")).toThrow();
-    expect(() => normalizeRelativePath(".PROLOGUE/state.db")).toThrow();
+    // W-02：`.prologue` 是项目自己的配置，不再受保护；`.git` 照旧。
+    expect(normalizeRelativePath(".PROLOGUE/state.db")).toBe(".PROLOGUE/state.db");
     expect(() => normalizeRelativePath("C:relative.txt")).toThrow();
 
     const ignore = createIgnoreRules({ patterns: ["foo+bar(1).ts", "docs/**/secret.md"] });

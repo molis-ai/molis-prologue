@@ -2841,6 +2841,8 @@ export interface ModuleConfig {
     readonly workspace?: Readonly<{
         secretPatterns?: readonly string[];
         leaseWaitMs?: number;
+        commandTimeoutMs?: number;
+        read?: Partial<WorkspaceReadLimits>;
     }>;
     readonly model?: Readonly<{
         images?: Partial<ImageLimits>;
@@ -2925,6 +2927,8 @@ export interface ResolvedConfig {
     readonly workspace: Readonly<{
         secretPatterns: readonly string[];
         leaseWaitMs: number;
+        commandTimeoutMs?: number;
+        read?: WorkspaceReadLimits;
     }>;
     readonly model: Readonly<{
         tokenBudget: number | undefined;
@@ -14508,9 +14512,6 @@ MAX_READ_LINES = 2000
 workspace/core/root.d.ts :: READ_ONLY_METADATA
 READ_ONLY_METADATA: readonly [
     ".git",
-    ".prologue",
-    ".claude",
-    ".husky",
     "node_modules"
 ]
 
@@ -14527,10 +14528,12 @@ export interface Workspace {
         readonly path: string;
         readonly posture?: SandboxPosture;
         readonly copyOf?: ExactRef<"authorized-root">;
+        readonly trusted?: boolean;
     }): Promise<AuthorizedRoot>;
     adopt(grant: WorkspaceGrant, options?: {
         readonly posture?: SandboxPosture;
         readonly copyOf?: ExactRef<"authorized-root">;
+        readonly trusted?: boolean;
     }): Promise<AuthorizedRoot>;
     copiesOf(ref: ExactRef<"authorized-root">): readonly AuthorizedRoot[];
     ignoreFor(ref: ExactRef<"authorized-root">): IgnoreRules;
@@ -14567,6 +14570,7 @@ workspace/core/root.d.ts :: WorkspaceReader
 export interface WorkspaceReader {
     list(input: {
         readonly path?: string;
+        readonly includeIgnored?: boolean;
     }): Promise<{
         readonly entries: readonly WorkspaceEntry[];
     }>;
@@ -14574,6 +14578,7 @@ export interface WorkspaceReader {
         readonly query: string;
         readonly path?: string;
         readonly regex?: boolean;
+        readonly includeIgnored?: boolean;
     }): Promise<{
         readonly matches: readonly WorkspaceMatch[];
         readonly truncated?: boolean;
@@ -14581,6 +14586,7 @@ export interface WorkspaceReader {
     find(input: {
         readonly glob: string;
         readonly path?: string;
+        readonly includeIgnored?: boolean;
     }): Promise<{
         readonly paths: readonly string[];
         readonly truncated: boolean;
@@ -14591,6 +14597,15 @@ export interface WorkspaceReader {
         readonly fromRoot?: boolean;
         readonly forEdit?: boolean;
     }): Promise<WorkspaceRead>;
+}
+
+workspace/core/root.d.ts :: WorkspaceReadLimits
+export interface WorkspaceReadLimits {
+    readonly maxFindPaths: number;
+    readonly maxFindDirs: number;
+    readonly maxSearchFiles: number;
+    readonly maxSearchMatches: number;
+    readonly wholeReadBytes: number;
 }
 
 workspace/core/secrets.d.ts :: HARD_SECRET_PATTERNS

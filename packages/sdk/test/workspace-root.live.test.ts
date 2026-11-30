@@ -97,9 +97,15 @@ describe("真实 Host 上的授权根", () => {
     const root = await runtime.workspace.authorize({ path: a });
     // 普通文件可写。
     expect(runtime.workspace.canWrite(root.ref, "src/one.ts")).toBe(true);
-    // 元数据目录不行：能改它们就等于能改执行本身。
+    // 元数据目录不行：能改 `.git` 就等于能改版本库本身（C-03）。
+    expect([...READ_ONLY_METADATA]).toEqual([".git", "node_modules"]);
     for (const dir of READ_ONLY_METADATA) {
       expect(runtime.workspace.canWrite(root.ref, `${dir}/anything`), dir).toBe(false);
+    }
+    expect(runtime.workspace.canWrite(root.ref, ".git/hooks/pre-commit")).toBe(false);
+    // W-02：项目自己的配置目录按档位可写。
+    for (const path of [".claude/settings.json", ".prologue/instructions.md", ".husky/pre-commit"]) {
+      expect(runtime.workspace.canWrite(root.ref, path), path).toBe(true);
     }
     // 这台 Host 连读也不放行（`.git/config` 可能带凭证）。
     // 但**理由必须诚实**：这条路径在根里，它是被保护的，不是「越根」。
@@ -110,7 +116,7 @@ describe("真实 Host 上的授权根", () => {
     await runtime.shutdown();
   });
 
-  it("HP-17：node_modules 里的东西和 .git/HEAD 只读放开；.git 里别的、.prologue 和一切写照旧挡住", async () => {
+  it("HP-17：node_modules 里的东西和 .git/HEAD 只读放开；.git 里别的和一切写照旧挡住；.prologue 能读能写（W-02）", async () => {
     mkdirSync(join(a, "node_modules", "pkg"), { recursive: true });
     writeFileSync(join(a, "node_modules", "pkg", "index.d.ts"), "export declare const x: number;\n");
     writeFileSync(join(a, ".git", "HEAD"), "ref: refs/heads/main\n");
@@ -129,15 +135,42 @@ describe("真实 Host 上的授权根", () => {
     expect((await host.readFile({ rootRef: root.ref, path: ".git/HEAD" })).text).toBe("ref: refs/heads/main\n");
     expect((await host.readBytes({ rootRef: root.ref, path: ".git/HEAD", offset: 0, length: 3 })).bytes.byteLength).toBe(3);
 
-    for (const path of [".git/config", ".git/objects/ab/cdef", ".git", ".prologue/state", "sub/.git/HEAD"]) {
+    for (const path of [".git/config", ".git/objects/ab/cdef", ".git", "sub/.git/HEAD"]) {
       const error = await failure(() => host.readFile({ rootRef: root.ref, path }));
       expect(error.code, path).toBe("ROOT_PATH_PROTECTED");
     }
-    for (const path of ["node_modules/pkg/index.d.ts", ".git/HEAD"]) {
+    expect((await host.readFile({ rootRef: root.ref, path: ".prologue/state" })).text).toBe("x");
+    await host.applyPatch({ rootRef: root.ref, path: ".prologue/state", baseText: "x", baseExists: true, nextText: "y" });
+    expect(readFileSync(join(a, ".prologue", "state"), "utf8")).toBe("y");
+    for (const path of ["node_modules/pkg/index.d.ts", ".git/HEAD", ".git/config", ".git/hooks/pre-commit"]) {
       const removed = await failure(() => host.changePath({ rootRef: root.ref, path }));
       expect(removed.code, path).toBe("ROOT_PATH_PROTECTED");
       const patched = await failure(() => host.applyPatch({ rootRef: root.ref, path, baseText: "", baseExists: true, nextText: "pwned" }));
       expect(patched.code, path).toBe("ROOT_PATH_PROTECTED");
+    }
+  });
+
+  it("W-02：经同一条写链改 `.claude` / `.prologue` / `.husky`；`.git/hooks` 照旧拒、零写入（C-03）", async () => {
+    const runtime = await createRuntime({
+      app: APP,
+      host: createNodeHost({ storageRoot: mkdtempSync(join(tmpdir(), "prologue-ws-store-")) }),
+      preset: "local-agent",
+      posture: { sandbox: "workspace-write" },
+      rules: [{ source: "user", effect: "allow", kinds: ["local_write"] }],
+    });
+    try {
+      const root = await runtime.workspace.authorize({ path: a });
+      const mutator = runtime.createMutator({ rootRef: root.ref, mode: "build" });
+      for (const path of [".claude/settings.json", ".prologue/instructions.md", ".husky/pre-commit"]) {
+        const plan = await mutator.preparePatch({ path, nextText: `written ${path}\n` });
+        await mutator.applyPatch(plan, await runtime.readClock());
+        expect(readFileSync(join(a, path), "utf8"), path).toBe(`written ${path}\n`);
+      }
+      const hook = await failure(() => mutator.preparePatch({ path: ".git/hooks/pre-commit", nextText: "pwned\n" }));
+      expect(hook.code).toBe("ROOT_PATH_PROTECTED");
+      expect(() => readFileSync(join(a, ".git", "hooks", "pre-commit"))).toThrow();
+    } finally {
+      await runtime.shutdown();
     }
   });
 

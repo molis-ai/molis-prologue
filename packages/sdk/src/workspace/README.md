@@ -16,8 +16,10 @@
 
 - **槽（可换执行逻辑）：** **不另设槽。** 补丁怎么应用、命令怎么跑，缝在 `host` 上。
   - **可用性：** `host` ✅ 已建。**别读成「今天就能换」**——判据和整张表见 [AGENTS.md §3.7.1](../../../../AGENTS.md)。
-- **可配（`config.<模块>`）：** 受控命令名单、脚本上限、`config.workspace.secretPatterns`（写前扫密钥的额外模式，只能加）、`config.workspace.leaseWaitMs`（补丁租约被别的窗口占着时最多等多久，默认 0 = 立刻报 `LEASE_HELD`；等到之后 Host 仍核基础内容，不覆盖）。
-- **不可配（硬边界）：** 授权根外一律失败；单一写主人；写前扫密钥的内置名单（`HARD_SECRET_PATTERNS`）关不掉、减不掉；命令的 `escalate` 与 `grants` 互斥、都进指纹（带了的是另一笔）；隔离副本（`copyOf`）的档位不得宽于原根，回写原根不绕队列与基础核对。写后检查没有开关：会话的包里有一样标了 `afterWriteCheck`（名字由包定，官方编码包的是 `coding.diagnose-after-write`；只能是 `read`，一个包至多一样）、这条会话给了它的执行器才查；执行器只回一条命令，SDK 核过（不许 `grants` / `escalate`、可执行文件是裸名、目录在授权根里）再经命令审查跑。
+- **可配（`config.<模块>`）：** 受控命令名单、脚本上限、`config.workspace.secretPatterns`（写前扫密钥的额外模式，只能加）、`config.workspace.leaseWaitMs`（补丁租约被别的窗口占着时最多等多久，默认 0 = 立刻报 `LEASE_HELD`；等到之后 Host 仍核基础内容，不覆盖）、`config.workspace.commandTimeoutMs`（调用方不给 `timeoutMs` 的命令跑多久，默认 120 秒；模型的 `run-command` 跟调用期限）、`config.workspace.read`（`maxFindPaths` / `maxFindDirs` / `maxSearchFiles` 默认各 5000，`maxSearchMatches` 默认 100，`wholeReadBytes` 不取行窗的整份读交多少字节、默认 64 KiB，超了交前段并标 `truncated`）。不是正数的配置按下层的值，不拒装配。
+- **App / 用户可调：** `authorize` / `adopt` 收 `trusted?: boolean`——App 在自己的界面问过人就在授权时直接信任，不给照旧不信任；读者的 `list` / `search` / `find` 收 `includeIgnored`。
+- **宽松处（`W-01` ～ `W-07`）：** 点名读不过忽略规则（只拒硬敏感）；`.prologue` / `.claude` / `.husky` 按档位可写；行窗超 2000 行夹紧；无变化的补丁不报错（`preparePatch` 交回没有改动块的计划，模型的 `write` / `edit` 答「没变」、不送进链）；授权根上的忽略文件坏行只跳过那一行。
+- **不可配（硬边界）：** 授权根外一律失败（`..`、绝对路径、符号链接逃逸由 Host 拦）；硬敏感（真 `.env`、私钥、`.ssh`、`.aws`……）点名、`includeIgnored` 都读不到；`.git`（含 hooks、config、对象库）与 `node_modules` 即使档位可写也只读（`READ_ONLY_METADATA`，与 Host 的 `PROTECTED_SEGMENTS` 同一份）；正则检索拒真嵌套量词（`L5`）；单一写主人；写前扫密钥的内置名单（`HARD_SECRET_PATTERNS`）关不掉、减不掉；命令的 `escalate` 与 `grants` 都进指纹（带了的是另一笔，一起给时按出沙箱那一笔算）；隔离副本（`copyOf`）的档位不得宽于原根，回写原根不绕队列与基础核对。写后检查没有开关：会话的包里有一样标了 `afterWriteCheck`（名字由包定，官方编码包的是 `coding.diagnose-after-write`；只能是 `read`，一个包至多一样）、这条会话给了它的执行器才查；执行器只回一条命令，SDK 核过（不许 `grants` / `escalate`、可执行文件是裸名、目录在授权根里）再经命令审查跑。
 
 判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**
 

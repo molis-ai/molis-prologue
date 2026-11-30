@@ -123,9 +123,8 @@ function parseLines(lines: readonly string[]): readonly ParsedLine[] {
     if (line === "" || line.startsWith("#")) {
       continue;
     }
-    // **越根的行直接拒，不是当它不存在。**
-    // 悄悄跳过等于「这条规则没生效」——而一份写了 `../secrets` 的忽略
-    // 文件，作者的本意恰恰是那里有不该看的东西。
+    // App 配置（`config.context.ignored`）或直接传进来的越根行拒：那是装配时写错，当场说清。
+    // 授权根上的忽略文件不走到这里——`loadIgnoreFiles` 读的时候就跳过了那几行。
     if (segments(line.replace(/^!/, "")).includes("..")) {
       throw createPrologueError(
         "CONTEXT_IGNORE_INVALID",
@@ -199,8 +198,9 @@ export const IGNORE_FILES = [".gitignore", ".ignore"] as const;
  * 从授权根上读忽略文件。
  *
  * **读不到就是没有**，不是失败：绝大多数项目没有 `.ignore`，把它当失败
- * 会让一次正常的运行起不来。但**内容非法是失败**——一份写了 `../secrets`
- * 的忽略文件，作者的本意恰恰是那里有不该看的东西，当它不存在最糟。
+ * 会让一次正常的运行起不来。**一行指到根外（`../secrets`）只跳过那一行**（`W-07`）：
+ * 根外本来就不在这份授权里（越根由 Host 硬拦，`C-03`），这一行管不到任何根内路径；
+ * 为它让整份授权失败，等于一个写坏的 `.gitignore` 让整个项目打不开。其余行照常生效。
  */
 export async function loadIgnoreFiles(
   read: (path: string) => Promise<{ readonly text: string }>,
@@ -213,10 +213,7 @@ export async function loadIgnoreFiles(
     } catch {
       continue;
     }
-    lines.push(...text.split("\n"));
+    lines.push(...text.split("\n").filter((line) => !segments(line.trim().replace(/^!/, "")).includes("..")));
   }
-  // 现在就解析一遍：非法的行要在**这时候**炸，而不是等到某次搜索
-  // 恰好走到那条路径上才炸。
-  createIgnoreRules({ patterns: lines });
   return Object.freeze(lines);
 }

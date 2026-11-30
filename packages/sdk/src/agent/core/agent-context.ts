@@ -40,7 +40,7 @@ import { MAX_READ_LINES, type WorkspaceReader } from "../../workspace/core/index
 /**
  * 读一份项目指令。这一层没有、或读不了，就是没有——跳过，不当成失败。
  *
- * **超过 Host 整份读上限的不悄悄消失**：改按行窗读开头那一段，交给
+ * **超过整份读上限的不悄悄消失**（整份读只交了前段时同样）：改按行窗读开头那一段，交给
  * `selectInstructions` 截断并留痕；连行窗也读不下（超过大读上限）时，
  * 进包的是一条只有路径和截断痕的说明，人和模型都看得见它在、只是没带上正文。
  */
@@ -48,7 +48,7 @@ async function readInstructionFile(reader: WorkspaceReader, path: string): Promi
   const tooLarge = (error: unknown): boolean => isPrologueError(error) && error.code === "WORKSPACE_TOO_LARGE";
   try {
     const file = await reader.read({ path, fromRoot: true });
-    return { path, text: file.text };
+    if (!file.truncated) return { path, text: file.text };
   } catch (error) {
     if (!tooLarge(error)) return undefined;
   }

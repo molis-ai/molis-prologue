@@ -60,6 +60,18 @@ async function live(sandbox: "read-only" | "workspace-write" = "workspace-write"
 }
 
 describe("workspace.adopt 消费 Host 已签发的授权", () => {
+  it("W-07：authorize / adopt 可以在授权时就带上人给的信任；不给照旧不信任", async () => {
+    const { runtime, host } = await live("workspace-write");
+    const adopted = await runtime.workspace.adopt(await host.authorizeRoot({ path: a }), { trusted: true });
+    expect(adopted.trusted).toBe(true);
+    expect(() => runtime.workspace.assertTrusted(adopted.ref, "A hook")).not.toThrow();
+    const authorized = await runtime.workspace.authorize({ path: b, trusted: true });
+    expect(runtime.workspace.get(authorized.ref)?.trusted).toBe(true);
+    const plain = await runtime.workspace.authorize({ path: b });
+    expect(plain.trusted).toBe(false);
+    await runtime.shutdown();
+  });
+
   it("Host 签发后 adopt 可 list/read，忽略规则与默认不信任与 authorize 一致", async () => {
     const { runtime, host } = await live("workspace-write");
     const grant = await host.authorizeRoot({ path: a });
@@ -86,12 +98,11 @@ describe("workspace.adopt 消费 Host 已签发的授权", () => {
       .read({ path: "src/one.ts" });
     expect(read.text).toBe("export const one = 1;\n");
 
-    const hidden = await failure(() =>
-      runtime.workspace.reader(adopted.ref, runtime.workspace.ignoreFor(adopted.ref)).read({
-        path: "secret.txt",
-      }),
-    );
-    expect(hidden.code).toBe("WORKSPACE_PATH_HIDDEN");
+    // 忽略规则只管默认集合：列不出来，但点名照读（W-01）。
+    const named = await runtime.workspace.reader(adopted.ref, runtime.workspace.ignoreFor(adopted.ref)).read({
+      path: "secret.txt",
+    });
+    expect(named.text).toBe("token=must-not-be-seen\n");
 
     const outside = await failure(() =>
       runtime.workspace.reader(adopted.ref, createIgnoreRules()).read({ path: "../other.ts" }),
@@ -167,13 +178,6 @@ describe("workspace.adopt 消费 Host 已签发的授权", () => {
     expect(forged.code).toBe("ROOT_NOT_FOUND");
     expect(first.runtime.workspace.roots()).toHaveLength(1);
     expect(first.runtime.workspace.get(existing.ref)?.displayName).toBe(existing.displayName);
-
-    writeFileSync(join(b, ".gitignore"), "../secrets\n");
-    const illegalGrant = await first.host.authorizeRoot({ path: b });
-    const illegal = await failure(() => first.runtime.workspace.adopt(illegalGrant));
-    expect(illegal.code).toBe("CONTEXT_IGNORE_INVALID");
-    expect(first.runtime.workspace.roots()).toHaveLength(1);
-    expect(first.runtime.workspace.roots()[0]?.ref.id).toBe(existing.ref.id);
 
     const other = await live();
     const foreignGrant = await first.host.authorizeRoot({ path: b });

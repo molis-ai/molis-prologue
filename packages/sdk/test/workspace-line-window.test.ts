@@ -76,11 +76,19 @@ describe("按行分页读", () => {
     expect(sliceLines(HELD, { from: "head", skip: 99, take: 3 }).text).toBe("");
   });
 
-  it("超上界是配错了，**不静默夹住**", () => {
-    const error = failure(() => sliceLines(HELD, { from: "head", take: MAX_READ_LINES + 1 }));
-    expect(error.code).toBe("RUNTIME_OPTIONS_INVALID");
-    // 夹住会让人以为取到了上界以外的东西——夹住的设看起来是生效的。
-    expect(error.safeMessage).toContain(String(MAX_READ_LINES));
+  it("W-03：超上界按上界取、标 truncated，不拒", () => {
+    const big = {
+      ...HELD,
+      text: Array.from({ length: MAX_READ_LINES + 500 }, (_, i) => `line ${i + 1}`).join("\n") + "\n",
+    };
+    const head = sliceLines(big, { from: "head", take: MAX_READ_LINES + 300 });
+    expect(head.window).toEqual({ firstLine: 1, lastLine: MAX_READ_LINES });
+    expect(head.totalLines).toBe(MAX_READ_LINES + 500);
+    expect(head.truncated).toBe(true);
+    const tail = sliceLines(big, { from: "tail", take: MAX_READ_LINES + 300 });
+    expect(tail.window).toEqual({ firstLine: 501, lastLine: MAX_READ_LINES + 500 });
+    // 窗口要得比整份还多、整份又没过上界：照样整份、不算截过。
+    expect(sliceLines(HELD, { from: "head", take: MAX_READ_LINES + 1 }).truncated).toBe(false);
   });
 
   it("`take` 必须是正整数，`skip` 不能是负的", () => {

@@ -7,6 +7,7 @@
  */
 
 import { createPrologueError } from "../../kernel/core/index.js";
+import { hitsHardSensitive } from "../../context/core/index.js";
 import { WORKSPACE_COMMAND_RECEIPT_KIND, type WorkspaceMutator } from "../../workspace/core/index.js";
 import type { SandboxGrants } from "../../host/core/index.js";
 import { describeWait, type BackgroundTask, type WaitCondition } from "../../orchestration/core/index.js";
@@ -138,11 +139,18 @@ export function workspaceTools(tool: ToolContext) {
     return applied;
   };
 
+  /** 默认集合按这一跑的忽略规则；模型点了 `includeIgnored` 只剩硬敏感那一档（`W-01`）。 */
+  const shown = (args: Record<string, unknown>) => (path: string): boolean =>
+    args.includeIgnored === true ? !hitsHardSensitive(path) : input.ignore.isVisible(path);
+
   return {
     async list({ args }: ToolCall): Promise<string> {
-      const listed = await readerFor(args).list({ path: typeof args.path === "string" ? args.path : "." });
+      const listed = await readerFor(args).list({
+        path: typeof args.path === "string" ? args.path : ".",
+        ...(args.includeIgnored === true ? { includeIgnored: true } : {}),
+      });
       // 被忽略的默认看不见。它们在磁盘上还在，只是不进默认集合。
-      const visible = listed.entries.filter((entry) => input.ignore.isVisible(entry.path));
+      const visible = listed.entries.filter((entry) => shown(args)(entry.path));
       return visible.length < 1
         ? "(empty)"
         : visible.map((entry) => `${entry.kind}\t${entry.path}`).join("\n");
@@ -151,8 +159,9 @@ export function workspaceTools(tool: ToolContext) {
       const found = await readerFor(args).search({
         query: text(args.query, "query"),
         path: typeof args.path === "string" ? args.path : ".",
+        ...(args.includeIgnored === true ? { includeIgnored: true } : {}),
       });
-      const visible = found.matches.filter((m) => input.ignore.isVisible(m.path));
+      const visible = found.matches.filter((m) => shown(args)(m.path));
       // 没搜全时说清楚：「没找到」不等于「不存在」，缩小 path 再搜。
       if (visible.length < 1) {
         return found.truncated
@@ -164,20 +173,29 @@ export function workspaceTools(tool: ToolContext) {
     },
     async read({ args }: ToolCall): Promise<string> {
       const path = text(args.path, "path");
-      // 读也受忽略约束：硬敏感路径即使被点名也读不到。
-      const hidden = input.ignore.hiddenBecause(path);
-      if (hidden !== undefined) {
-        throw createPrologueError("ROOT_PATH_PROTECTED", `"${path}" is not in the default set: ${hidden}.`);
+      /*
+       * 点名就读：忽略规则只管列举和检索的默认集合，`dist/`、`build/` 里点名的文件照读（`W-01`）。
+       * 硬敏感（真 `.env`、私钥、`.ssh`……）点名也读不到（`C-03`）。
+       */
+      if (hitsHardSensitive(path)) {
+        throw createPrologueError(
+          "ROOT_PATH_PROTECTED",
+          `"${path}" is not readable: this path is always excluded as hard-sensitive.`,
+        );
       }
-      // A window of lines when asked (or needed for a large file); the reply says which lines it holds.
+      // A window of lines when asked; the reply says which lines it holds. Over the line cap it is clamped, not refused.
       if (args.offset !== undefined || args.limit !== undefined) {
         const offset = typeof args.offset === "number" && Number.isInteger(args.offset) && args.offset >= 1 ? args.offset : 1;
-        const limit = typeof args.limit === "number" && Number.isInteger(args.limit) && args.limit >= 1 ? Math.min(args.limit, 2000) : 400;
+        const limit = typeof args.limit === "number" && Number.isInteger(args.limit) && args.limit >= 1 ? args.limit : 400;
         const held = await readerFor(args).read({ path, lines: { from: "head", skip: offset - 1, take: limit } });
-        const shown = held.window && held.window.lastLine >= held.window.firstLine ? `lines ${held.window.firstLine}–${held.window.lastLine}` : "no lines";
-        return `${held.text}\n[${shown} of ${held.totalLines ?? "?"}]`;
+        const lines = held.window && held.window.lastLine >= held.window.firstLine ? `lines ${held.window.firstLine}–${held.window.lastLine}` : "no lines";
+        return `${held.text}\n[${lines} of ${held.totalLines ?? "?"}]`;
       }
-      return (await readerFor(args).read({ path })).text;
+      const held = await readerFor(args).read({ path });
+      // A whole read past the size cap hands over the first part and says so (`W-03`).
+      return held.truncated && held.window !== undefined
+        ? `${held.text}\n[truncated, totalLines=${held.totalLines ?? "?"}: lines ${held.window.firstLine}–${held.window.lastLine} shown; pass offset and limit to read the rest]`
+        : held.text;
     },
     async write(call: ToolCall): Promise<string> {
       const { args } = call;
@@ -191,7 +209,7 @@ export function workspaceTools(tool: ToolContext) {
         path: text(args.path, "path"),
         nextText: typeof args.text === "string" ? args.text : text(args.text, "text"),
       });
-      return applyFilePatch("write", plan, call);
+      return isUnchanged(plan) ? unchangedObservation(plan.path) : applyFilePatch("write", plan, call);
     },
     async edit(call: ToolCall): Promise<string> {
       const { args } = call;
@@ -202,7 +220,7 @@ export function workspaceTools(tool: ToolContext) {
       const current = (await ownReader().read({ path, forEdit: true })).text;
       const nextText = replaceLiterally(current, find, replacement, args.replaceAll === true);
       const plan = await mutatorOf().preparePatch({ path, nextText });
-      return applyFilePatch("edit", plan, call);
+      return isUnchanged(plan) ? unchangedObservation(plan.path) : applyFilePatch("edit", plan, call);
     },
     async runCommand(call: ToolCall): Promise<string> {
       const { args, callId, gate, abort, signal } = call;
@@ -444,4 +462,13 @@ export function workspaceTools(tool: ToolContext) {
       }
     },
   };
+}
+
+/** 盘上已经是要写成的那一份（`W-04`）：不送进链、不写盘、不打检查点，照实说「没变」。 */
+function isUnchanged(plan: Parameters<WorkspaceMutator["applyPatch"]>[0]): boolean {
+  return plan.baseExists && plan.baseText === plan.nextText;
+}
+
+function unchangedObservation(path: string): string {
+  return `unchanged ${path}: the file already has exactly this content, so nothing was written and no checkpoint was made. This operation is complete.`;
 }

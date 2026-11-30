@@ -35,6 +35,7 @@ import { DEFAULT_BRANCH_SUMMARY_CHARS, DEFAULT_ENTRY_LIMITS, DEFAULT_INPUT_QUEUE
 import { DEFAULT_QUICK_TOOL_TIMEOUT_MS, DEFAULT_SURFACE_TOOL_LIMITS, DEFAULT_TOOL_LIMITS, type SurfaceToolLimits } from "../../tool/core/index.js";
 import type { ModelParamDefaults, ModelProtocol, ReasoningEffort, SelectAdapter } from "../../model/core/index.js";
 import { createPrologueError } from "../../kernel/core/index.js";
+import { DEFAULT_COMMAND_TIMEOUT_MS, DEFAULT_WORKSPACE_READ_LIMITS, type WorkspaceReadLimits } from "../../workspace/core/index.js";
 import { freezeReferenceKinds, isPendingQuestionType, PENDING_QUESTION_TYPES, type PendingQuestionType } from "../../effect-policy/core/index.js";
 
 /**
@@ -190,6 +191,16 @@ export interface ModuleConfig {
      * 大于零时登记排队、轮到再写；等到头报 `LEASE_WAIT_TIMEOUT`。等到之后 Host 仍核基础内容，不覆盖。
      */
     leaseWaitMs?: number;
+    /**
+     * 调用方不给 `timeoutMs` 时一条命令跑多久（毫秒）。默认 120 秒。模型的 `run-command` 不看它——那一档跟这次
+     * 调用的期限（`config.tool.maxTimeoutMs`）。不是正数就按下层的值。
+     */
+    commandTimeoutMs?: number;
+    /**
+     * 读与检索的上界：按名字找回多少条 / 走多少个目录、正则检索读多少份 / 回多少条、整份读交多少字节。
+     * 默认 5000 / 5000 / 5000 / 100 / 64 KiB。不是正数就按下层的值。
+     */
+    read?: Partial<WorkspaceReadLimits>;
   }>;
   readonly model?: Readonly<{
     images?: Partial<ImageLimits>;
@@ -309,7 +320,14 @@ export interface ResolvedConfig {
   readonly source: SourceLimits;
   readonly character: Readonly<{ includeBuiltIns: boolean }>;
   readonly memory: Readonly<Partial<MemoryPolicyConfig> & { modelOrigin: MemoryModelOrigin; maxRevisionsPerEntry: number }>;
-  readonly workspace: Readonly<{ secretPatterns: readonly string[]; leaseWaitMs: number }>;
+  readonly workspace: Readonly<{
+    secretPatterns: readonly string[];
+    leaseWaitMs: number;
+    /** `resolveModuleConfig` 总会填上；可选只是为了自己拼这份配置的调用方不用跟着改。 */
+    commandTimeoutMs?: number;
+    /** 同上。 */
+    read?: WorkspaceReadLimits;
+  }>;
   readonly model: Readonly<{
     tokenBudget: number | undefined;
     reasoningEffort: ReasoningEffort | undefined;
@@ -416,6 +434,8 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
     secretPatterns: Object.freeze([]) as readonly string[],
     // 默认不等：排队是「多窗口同时改」那个场景的习惯，不是每个 App 的。
     leaseWaitMs: 0,
+    commandTimeoutMs: DEFAULT_COMMAND_TIMEOUT_MS,
+    read: DEFAULT_WORKSPACE_READ_LIMITS,
   }),
   // 不给就是不限。未知用量**不当成零**。
   model: Object.freeze({
@@ -508,7 +528,12 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
         ...(layer.memory?.budgets === undefined ? {} : { budgets: Object.freeze({ ...resolved.memory.budgets, ...strip(layer.memory.budgets) }) }),
         ...(layer.memory?.limits === undefined ? {} : { limits: Object.freeze({ ...resolved.memory.limits, ...strip(layer.memory.limits) }) }),
       }),
-      workspace: Object.freeze({ ...resolved.workspace, ...strip(layer.workspace) }),
+      workspace: Object.freeze({
+        ...resolved.workspace,
+        ...strip(layer.workspace),
+        commandTimeoutMs: positiveOr(layer.workspace?.commandTimeoutMs, resolved.workspace.commandTimeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS),
+        read: workspaceReadLimits(resolved.workspace.read ?? DEFAULT_WORKSPACE_READ_LIMITS, layer.workspace?.read),
+      }),
       model: Object.freeze({
         ...resolved.model,
         ...strip(layer.model),
@@ -575,6 +600,22 @@ function strip<T extends object>(layer: T | undefined): Partial<T> {
   return Object.fromEntries(
     Object.entries(layer).filter(([, value]) => value !== undefined),
   ) as Partial<T>;
+}
+
+/** 一个正数阈值：没给、不是有限正数就用下层的值；给了取整。不为一个写坏的数拒装配。 */
+function positiveOr(value: number | undefined, below: number): number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 1 ? Math.floor(value) : below;
+}
+
+/** 读与检索的上界逐项叠：这一层给了有效正数就用，否则按下层的。 */
+function workspaceReadLimits(below: WorkspaceReadLimits, layer: Partial<WorkspaceReadLimits> | undefined): WorkspaceReadLimits {
+  return Object.freeze({
+    maxFindPaths: positiveOr(layer?.maxFindPaths, below.maxFindPaths),
+    maxFindDirs: positiveOr(layer?.maxFindDirs, below.maxFindDirs),
+    maxSearchFiles: positiveOr(layer?.maxSearchFiles, below.maxSearchFiles),
+    maxSearchMatches: positiveOr(layer?.maxSearchMatches, below.maxSearchMatches),
+    wholeReadBytes: positiveOr(layer?.wholeReadBytes, below.wholeReadBytes),
+  });
 }
 
 /** 一个「至少一」的计数上限：没给（或不是数）用下层的值；给了取整，小于一夹到一。不为一个写坏的上限拒装配。 */

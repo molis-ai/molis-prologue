@@ -517,6 +517,7 @@ export function assembleMutation(
         reviewMaxBytes: runtimeConfig.resource.publish.maxBytes,
         secrets: secretScanner,
         leaseWaitMs: runtimeConfig.workspace.leaseWaitMs,
+        ...(runtimeConfig.workspace.commandTimeoutMs === undefined ? {} : { commandTimeoutMs: runtimeConfig.workspace.commandTimeoutMs }),
         publishReview: async (review: PatchReview | CommandReview | RewindReview) => {
           const bytes = new TextEncoder().encode(JSON.stringify(review));
           const stage = resources.stage({

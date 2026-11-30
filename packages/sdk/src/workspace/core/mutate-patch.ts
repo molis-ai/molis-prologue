@@ -33,6 +33,31 @@ export function attachPatchMutations(
   const secrets = input.secrets ?? createSecretScanner();
   /** 同一路径上的写按顺序排队。**进程内那一半**，跨进程要租约。 */
   const queue = createPathQueue();
+  const freezePlan = (plan: {
+    readonly path: string;
+    readonly baseExists: boolean;
+    readonly baseText: string;
+    readonly nextText: string;
+    readonly runNow: string | undefined;
+  }): PatchPlan => {
+    const { path, baseExists, baseText, nextText, runNow } = plan;
+    return Object.freeze({
+      path,
+      baseExists,
+      baseText,
+      nextText,
+      preview: unifiedDiff({ path, before: baseText, after: nextText }),
+      fingerprint: fingerprintJson({
+        kind: "patch",
+        root: rootRef.id,
+        path,
+        baseExists,
+        baseText,
+        nextText,
+        ...(runNow === undefined ? {} : { run: runNow }),
+      }),
+    });
+  };
 
   return {
     async preparePatch({ path, nextText }): Promise<PatchPlan> {
@@ -54,9 +79,13 @@ export function attachPatchMutations(
         }
         // 只有「找不到」才是不存在。读失败不是缺失，不能当成新建。
       }
-      // 已有目标正文完全相同才是无变化。还不存在的文件写成空串仍是创建。
+      /*
+       * 已有目标正文完全相同就是**无变化**：交回一份没有改动块的计划，不报错（`W-04`）——盘上已经是要的
+       * 那一份，「写成这样」这件事已经成立。还不存在的文件写成空串仍是创建。
+       * 无变化的计划送去 `applyPatch` 照样走同一条链（检查点、回执都是真的）；模型的 `write` / `edit` 见到无变化直接答「没变」，不送进链。
+       */
       if (baseExists && baseText === nextText) {
-        throw createPrologueError("PATCH_APPLY_FAILED", "That patch would not change the file.");
+        return freezePlan({ path, baseExists, baseText, nextText, runNow: runIdNow() });
       }
       /*
        * **二进制在上面那次读就已经被拒了。**
@@ -101,23 +130,7 @@ export function attachPatchMutations(
             "Keep secrets out of the project; the credential store holds them.",
         );
       }
-      const runNow = runIdNow();
-      return Object.freeze({
-        path,
-        baseExists,
-        baseText,
-        nextText,
-        preview: unifiedDiff({ path, before: baseText, after: nextText }),
-        fingerprint: fingerprintJson({
-          kind: "patch",
-          root: rootRef.id,
-          path,
-          baseExists,
-          baseText,
-          nextText,
-          ...(runNow === undefined ? {} : { run: runNow }),
-        }),
-      });
+      return freezePlan({ path, baseExists, baseText, nextText, runNow: runIdNow() });
     },
 
     async applyPatch(plan, now, gate): Promise<PatchReceipt> {

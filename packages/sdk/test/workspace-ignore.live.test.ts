@@ -144,6 +144,29 @@ describe("忽略规则真正参与", () => {
     const { read } = await reader(DEFAULT_MODULE_CONFIG.context.ignored);
     expect((await read.read({ path: "notes/plan.md" })).text).toContain("the plan");
   });
+
+  it("W-01：被忽略的点名照读；硬敏感点名仍读不到（C-03）", async () => {
+    const { read } = await reader(DEFAULT_MODULE_CONFIG.context.ignored);
+    expect((await read.read({ path: "coverage/report.js" })).text).toBe("module.exports = 3;\n");
+    expect((await read.read({ path: "node_modules/dep.js" })).text).toBe("module.exports = 2;\n");
+    await expect(read.read({ path: ".env" })).rejects.toMatchObject({ code: "WORKSPACE_PATH_HIDDEN" });
+  });
+
+  it("W-01：`includeIgnored` 让列举、检索带上被忽略的，硬敏感照样不带", async () => {
+    const { read } = await reader(DEFAULT_MODULE_CONFIG.context.ignored);
+    const listed = (await read.list({ path: ".", includeIgnored: true })).entries.map((one) => one.path);
+    expect(listed).toContain("coverage");
+    expect(listed).toContain("node_modules");
+    expect(listed).not.toContain(".env");
+    const literal = await read.search({ query: "module.exports", includeIgnored: true });
+    expect(literal.matches.map((one) => one.path)).toContain("coverage/report.js");
+    const regex = await read.search({ query: "module\\.exports = \\d", regex: true, includeIgnored: true });
+    expect(regex.matches.map((one) => one.path)).toContain("coverage/report.js");
+    const secret = await read.search({ query: "SECRET_TOKEN", includeIgnored: true });
+    expect(secret.matches).toEqual([]);
+    // 不点就是默认集合。
+    expect((await read.list({ path: "." })).entries.map((one) => one.path)).not.toContain("coverage");
+  });
 });
 
 /**
@@ -210,20 +233,13 @@ describe("授权根上的忽略文件", () => {
     expect(await names(runtime, grant)).not.toContain(".env");
   });
 
-  it("越根的规则让授权失败，而不是当它不存在", async () => {
-    // 一份写了 `../secrets` 的忽略文件，作者的本意恰恰是那里有不该看的
-    // 东西。悄悄跳过等于「这条规则没生效」——最糟的一种结果。
-    const at = mkdtempSync(join(tmpdir(), "ignore-escape-"));
-    writeFileSync(join(at, ".gitignore"), "../secrets\n");
-    const runtime = await createRuntime({
-      app: { appId: "prologue.harness", appVersion: "0.1.0" },
-      host: testNodeHost(),
-      preset: "local-agent",
-      network: { model: true },
-    });
-    await expect(runtime.workspace.authorize({ path: at })).rejects.toMatchObject({
-      code: "CONTEXT_IGNORE_INVALID",
-    });
+  it("W-07：越根的那一行跳过，授权照常成立、其余行照常生效", async () => {
+    // 根外本来就不在这份授权里（越根由 Host 硬拦）；一行写坏不该让整个项目打不开。
+    const { runtime, grant } = await rooted({ ".gitignore": "../secrets\ngen/\n!../vendor\n" });
+    expect(runtime.workspace.get(grant.ref)?.ignoreLines).toEqual(["gen/", ""]);
+    const listed = await names(runtime, grant);
+    expect(listed).not.toContain("gen");
+    expect(listed).toContain("vendor");
   });
 
   it("没有忽略文件不算失败", async () => {

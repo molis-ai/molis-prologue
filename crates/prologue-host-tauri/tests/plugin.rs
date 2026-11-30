@@ -453,6 +453,88 @@ fn patches_and_commands_round_trip_through_the_command_layer() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// `W-02`：`.prologue` 是项目自己的配置，能读能写；`.git` 照旧连写都拒（`C-03`）。和 Node Host 同一条规则。
+#[test]
+fn project_config_dirs_are_writable_but_git_is_not() {
+    let dir = std::env::temp_dir().join(format!("prologue-plugin-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(dir.join(".prologue")).unwrap();
+    std::fs::create_dir_all(dir.join(".git/hooks")).unwrap();
+    std::fs::write(dir.join(".prologue/instructions.md"), "old\n").unwrap();
+    std::fs::write(dir.join(".git/config"), "[core]\n").unwrap();
+
+    let app = app();
+    let window = window(&app);
+    invoke(
+        &window,
+        "sandbox_declare",
+        json!({"posture":"workspace-write"}),
+    )
+    .expect("declare writes");
+    invoke(
+        &window,
+        "handshake",
+        json!({ "app": { "appId": "prologue.harness", "appVersion": "0.1.0" } }),
+    )
+    .expect("handshake");
+    let grant = invoke(
+        &window,
+        "workspace_authorize",
+        json!({ "path": dir.to_string_lossy() }),
+    )
+    .expect("authorize");
+    let root_ref = grant["ref"].clone();
+
+    let read = invoke(
+        &window,
+        "workspace_read",
+        json!({ "rootRef": root_ref, "path": ".prologue/instructions.md" }),
+    )
+    .expect("read .prologue");
+    assert_eq!(read["text"], "old\n");
+    invoke(
+        &window,
+        "workspace_apply_patch",
+        json!({
+            "rootRef": root_ref,
+            "path": ".prologue/instructions.md",
+            "baseExists": true,
+            "baseText": "old\n",
+            "nextText": "new\n"
+        }),
+    )
+    .expect("write .prologue");
+    assert_eq!(
+        std::fs::read_to_string(dir.join(".prologue/instructions.md")).unwrap(),
+        "new\n"
+    );
+
+    for (path, base_exists, base) in [
+        (".git/config", true, "[core]\n"),
+        (".git/hooks/pre-commit", false, ""),
+    ] {
+        let refused = invoke(
+            &window,
+            "workspace_apply_patch",
+            json!({
+                "rootRef": root_ref,
+                "path": path,
+                "baseExists": base_exists,
+                "baseText": base,
+                "nextText": "pwned\n"
+            }),
+        )
+        .expect_err("git stays protected");
+        assert_eq!(refused["code"], "ROOT_PATH_PROTECTED", "{path}");
+    }
+    assert_eq!(
+        std::fs::read_to_string(dir.join(".git/config")).unwrap(),
+        "[core]\n"
+    );
+    assert!(!dir.join(".git/hooks/pre-commit").exists());
+
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 fn cleanup_app_data(app: &tauri::App<tauri::test::MockRuntime>) {
     if let Ok(dir) = app.path().app_data_dir() {
         let _ = std::fs::remove_dir_all(dir);

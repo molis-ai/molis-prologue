@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 /// 受保护的元数据目录闭集。必须和 JS 侧 `workspace-path.ts` 一致。
-const PROTECTED_SEGMENTS: [&str; 3] = [".git", "node_modules", ".prologue"];
+const PROTECTED_SEGMENTS: [&str; 2] = [".git", "node_modules"];
 
 const MAX_SEARCH: usize = 50;
 // A search walks at most this many files. 1024 stopped halfway through a mid-sized repository and still said "no matches".
@@ -552,8 +552,8 @@ enum Access {
 
 /// 路径里第一段被保护的元数据；没有就是 `None`。和 JS 侧 `protectedSegmentOf` 同一条规则。
 ///
-/// **写**：三样一律不碰。**读**另放开 `node_modules/` 里的东西和 `.git/HEAD`；
-/// `.git` 里别的（`config`、对象库）和 `.prologue/` 照旧连读也不行（`HP-17`）。
+/// **写**：两样一律不碰。**读**另放开 `node_modules/` 里的东西和 `.git/HEAD`；
+/// `.git` 里别的（`config`、对象库）照旧连读也不行（`HP-17`）。`.prologue` 是项目自己的配置（`W-02`）。
 fn protected_segment_of(parts: &[&str], access: Access) -> Option<String> {
     for (index, segment) in parts.iter().enumerate() {
         if !PROTECTED_SEGMENTS

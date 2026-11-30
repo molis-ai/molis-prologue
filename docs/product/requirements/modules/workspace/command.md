@@ -16,7 +16,7 @@
 
 ## 状态与转换
 
-1. **准备。** executable + argv + cwd + 允许的环境变量 + 超时。拒绝 shell 字符串。可再带两样之一：`escalate`（跑在沙箱外）或 `grants`（沙箱内点名再要路径 / 网络，见[沙箱落地](../host/sandbox.md)）；两样互斥，都进指纹——带了的是另一笔。
+1. **准备。** executable + argv + cwd + 允许的环境变量 + 超时。拒绝 shell 字符串。可再带 `escalate`（跑在沙箱外）或 `grants`（沙箱内点名再要路径 / 网络，见[沙箱落地](../host/sandbox.md)），都进指纹——带了的是另一笔；两样一起给时按出沙箱那一笔算（出沙箱已经盖住点名，`W-05`）。不给超时按 `config.workspace.commandTimeoutMs`（默认 120 秒）；模型的 `run-command` 跟这次调用的期限。
 2. **过门。** 计划态禁止。危险命令硬拒绝。
 3. **执行。** Host 跑。输出有界，区分 stdout/stderr、退出码、取消、超时。
 4. **回执。** 不冒充测试结论。
