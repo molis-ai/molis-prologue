@@ -91,6 +91,15 @@ export async function driveBoard(input: {
   let clash: { readonly node: string; readonly version: number; readonly error: unknown } | undefined;
   /** 这一次驱动派出去、还没记回图上的：节点编号 → 跑完并记回的那一步。 */
   const flying = new Map<string, Promise<void>>();
+  /**
+   * 派出之后状态又动过的节点。同一代里也可能已经是新的一轮了（`running → waiting → running`：接续起了一轮新的），
+   * 这时还在 `running` 不说明它还是派出的那一轮——那一轮的结果不写回。
+   */
+  const watching = new Set<string>();
+  const moved = new Set<string>();
+  const stopWatching = boards.subscribe((event) => {
+    if (event.board === ref.id && event.type === "node-state" && watching.has(event.nodeId)) moved.add(event.nodeId);
+  });
 
   /** 跑一个节点，把结果记回图上。 */
   const fly = async (node: TaskNode): Promise<void> => {
@@ -110,16 +119,17 @@ export async function driveBoard(input: {
   };
 
   /**
-   * 记回图上：只在节点还是派出那一代、还在 `running` 时。核与写是**同一次写**：带着核的那一刻的版本（按节点判冲突，
-   * 别的节点动了不算）和代次去写。写不进去（`TASKBOARD_CONFLICT` / `TASKBOARD_STALE_GENERATION`）就重读：已经不是
-   * 那一代的 `running`，结论就是图上的、丢掉这次结果；还是，就带新版本再写。其它错误照实报。
+   * 记回图上：只在节点还是派出的那一轮时——同一代、还在 `running`、派出之后状态没动过。核与写是**同一次写**：带着核的
+   * 那一刻的版本（按节点判冲突，别的节点动了不算）和代次去写。写不进去（`TASKBOARD_CONFLICT` /
+   * `TASKBOARD_STALE_GENERATION`）就重读：已经不是那一轮，结论就是图上的、丢掉这次结果；还是（例如只是多了一条进展），
+   * 就带新版本再写。图一个字节没动又写不进去，照实报。其它错误照实报。
    */
   const settle = async (node: TaskNode, to: NodeState): Promise<void> => {
     let tried: number | undefined;
     for (;;) {
       const board = boards.get(ref);
       const now = board.nodes.find((one) => one.id === node.id);
-      if (now === undefined || now.state !== "running" || now.generation !== node.generation) {
+      if (now === undefined || now.state !== "running" || now.generation !== node.generation || moved.has(node.id)) {
         discarded.push(node.id);
         return;
       }
@@ -134,63 +144,72 @@ export async function driveBoard(input: {
     }
   };
 
-  for (;;) {
-    if (stop === undefined && failure === undefined) {
-      if (input.cancelled?.() === true) {
-        /*
-         * **已经在跑的那几个不撤。**
-         *
-         * 它们的副作用已经在外面了；把节点改回「没开工」只会让下一次
-         * 驱动把它们再做一遍。
-         */
-        stop = "cancelled";
-      } else {
-        const board = boards.get(ref);
-        const next = readyNodes(board).find((one) => !flying.has(one.id));
-        const room = limits.maxInFlight - Math.max(flying.size, inFlight(board));
-        if (next !== undefined && room > 0 && clash?.node === next.id && clash.version === board.version) {
-          failure = { error: clash.error };
-        } else if (next !== undefined && room > 0) {
-          if (dispatched >= limits.maxDispatches) {
-            stop = "budget";
-          } else {
-            /*
-             * **先标成 `running`，再去跑。**
-             *
-             * 反过来的话，一个节点跑起来了而图上还写着「可开工」——这时候
-             * 另一个调度者看见它，会把同一个节点再派一次。
-             */
-            const started = await boards.transition({ ref, expectedVersion: board.version, nodeId: next.id, to: "running" })
-              .catch((error: unknown) => {
-                // 读与写之间这一步被别人改过（另一个调度者先派了它、有人改了它）：重读再挑，不整次报错。
-                if (isPrologueError(error) && error.code === "TASKBOARD_CONFLICT") clash = { node: next.id, version: board.version, error };
-                else failure = { error };
-                return undefined;
-              });
-            if (started !== undefined) {
-              const node = started.nodes.find((one) => one.id === next.id) as TaskNode;
-              dispatched += 1;
-              const flight = fly(node)
-                .catch((error: unknown) => { failure ??= { error }; })
-                .finally(() => { flying.delete(node.id); });
-              flying.set(node.id, flight);
+  try {
+    return await pump();
+  } finally {
+    stopWatching();
+  }
+
+  async function pump(): Promise<ScheduleRun> {
+    for (;;) {
+      if (stop === undefined && failure === undefined) {
+        if (input.cancelled?.() === true) {
+          /*
+           * **已经在跑的那几个不撤。**
+           *
+           * 它们的副作用已经在外面了；把节点改回「没开工」只会让下一次
+           * 驱动把它们再做一遍。
+           */
+          stop = "cancelled";
+        } else {
+          const board = boards.get(ref);
+          const next = readyNodes(board).find((one) => !flying.has(one.id));
+          const room = limits.maxInFlight - Math.max(flying.size, inFlight(board));
+          if (next !== undefined && room > 0 && clash?.node === next.id && clash.version === board.version) {
+            failure = { error: clash.error };
+          } else if (next !== undefined && room > 0) {
+            if (dispatched >= limits.maxDispatches) {
+              stop = "budget";
+            } else {
+              /*
+               * **先标成 `running`，再去跑。**
+               *
+               * 反过来的话，一个节点跑起来了而图上还写着「可开工」——这时候
+               * 另一个调度者看见它，会把同一个节点再派一次。
+               */
+              const started = await boards.transition({ ref, expectedVersion: board.version, nodeId: next.id, to: "running" })
+                .catch((error: unknown) => {
+                  // 读与写之间这一步被别人改过（另一个调度者先派了它、有人改了它）：重读再挑，不整次报错。
+                  if (isPrologueError(error) && error.code === "TASKBOARD_CONFLICT") clash = { node: next.id, version: board.version, error };
+                  else failure = { error };
+                  return undefined;
+                });
+              if (started !== undefined) {
+                const node = started.nodes.find((one) => one.id === next.id) as TaskNode;
+                dispatched += 1;
+                watching.add(node.id);
+                const flight = fly(node)
+                  .catch((error: unknown) => { failure ??= { error }; })
+                  .finally(() => { flying.delete(node.id); watching.delete(node.id); moved.delete(node.id); });
+                flying.set(node.id, flight);
+              }
+              continue;
             }
-            continue;
           }
         }
       }
+      if (flying.size === 0) {
+        if (failure !== undefined) throw failure.error;
+        /*
+         * 没有可开工的了，也没有这一次派出去还在跑的。
+         *
+         * **这不一定是做完了**——可能全卡在 `blocked` 上等人，或者别人还有节点在跑。图自己会说它到没到终态，
+         * 这里只说「我推不动了」。
+         */
+        return { board: boards.get(ref), dispatched, stoppedBecause: stop ?? "settled", ...(discarded.length === 0 ? {} : { discarded }) };
+      }
+      // 等任何一个跑完、记回图上，再看有没有能补上的。
+      await Promise.race(flying.values());
     }
-    if (flying.size === 0) {
-      if (failure !== undefined) throw failure.error;
-      /*
-       * 没有可开工的了，也没有这一次派出去还在跑的。
-       *
-       * **这不一定是做完了**——可能全卡在 `blocked` 上等人，或者别人还有节点在跑。图自己会说它到没到终态，
-       * 这里只说「我推不动了」。
-       */
-      return { board: boards.get(ref), dispatched, stoppedBecause: stop ?? "settled", ...(discarded.length === 0 ? {} : { discarded }) };
-    }
-    // 等任何一个跑完、记回图上，再看有没有能补上的。
-    await Promise.race(flying.values());
   }
 }

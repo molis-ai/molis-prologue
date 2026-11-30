@@ -289,6 +289,61 @@ describe("一个池子，不是一批一批（OM-O15）", () => {
     expect(done.discarded).toEqual(["a"]);
   });
 
+  it("**同一代里已经是新的一轮**（running → waiting → running）：上一轮回来的结果不写回", async () => {
+    const boards = store();
+    const board = await boards.admit({ standing: { keepFinished: 5 }, nodes: [{ id: "a", title: "a", dependsOn: [], onFailure: "fail-dependents" }] });
+    const done = await driveBoard({
+      boards,
+      ref: board.ref,
+      dispatch: async (node) => {
+        // 这一轮停下来等，接续又起了新的一轮：代次没变、节点仍在跑。
+        await boards.transition({ ref: board.ref, nodeId: node.id, to: "waiting" });
+        await boards.transition({ ref: board.ref, nodeId: node.id, to: "running" });
+        return { state: "failed" };
+      },
+    });
+    expect(done.board.nodes[0]).toMatchObject({ state: "running", generation: 1 });
+    expect(done.discarded).toEqual(["a"]);
+  });
+
+  it("**记结果撞上冲突、重读仍是派出的那一轮**（期间只多了一条进展）：带新版本重写，进展保留", async () => {
+    const slow = { put: () => new Promise<void>((resolve) => setTimeout(resolve, 5)), list: async () => [] };
+    let n = 0;
+    const boards = createTaskBoardStore(() => `slow-r-${String(++n)}`, slow);
+    const board = await boards.admit({ nodes: [{ id: "a", title: "a", dependsOn: [], onFailure: "fail-dependents" }] });
+    let noted: Promise<unknown> | undefined;
+    const done = await driveBoard({
+      boards,
+      ref: board.ref,
+      dispatch: async (node) => {
+        // 一条只留说明、不挪状态的进展，还没落盘就排在记结果前面。
+        noted = boards.report({ ref: board.ref, expectedVersion: boards.get(board.ref).version, nodeId: node.id, by: undefined, note: "中途", atMs: 1 });
+        return { state: "succeeded" };
+      },
+    });
+    await noted;
+    const a = done.board.nodes[0];
+    expect(a?.state).toBe("succeeded");
+    expect(a?.reports.map((one) => one.note)).toEqual(["中途"]);
+    expect(done.discarded).toBeUndefined();
+  });
+
+  it("**记结果时图一个字节没动又写不进去**：不是被别人改过，照实报", async () => {
+    const real = store();
+    const board = await real.admit({ nodes: [{ id: "a", title: "a", dependsOn: [], onFailure: "fail-dependents" }] });
+    const boards: TaskBoardStore = {
+      ...real,
+      transition: async (input) => {
+        if (input.to !== "running") throw createPrologueError("TASKBOARD_CONFLICT", "always");
+        return real.transition(input);
+      },
+    };
+    const error = await failure(() => driveBoard({ boards, ref: board.ref, dispatch: async () => ({ state: "succeeded" }) }));
+    expect(error.code).toBe("TASKBOARD_CONFLICT");
+    // 节点仍是派出那一刻的样子，没有被写成别的。
+    expect(real.get(board.ref).nodes[0]?.state).toBe("running");
+  });
+
   it("**派出那一步撞上冲突**（读与写之间被别人改过）：重读再挑，不整次报错", async () => {
     const real = store();
     const board = await real.admit(FORK);
