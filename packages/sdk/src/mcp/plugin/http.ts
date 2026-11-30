@@ -14,6 +14,7 @@ import {
   authorizeMcpRequest,
   cancelledAfterSend,
   cancelledBeforeSend,
+  clampListPages,
   encodeJsonRpcPayload,
   extractMcpToolCall,
   initializeRequest,
@@ -62,6 +63,8 @@ export interface McpHttpPort {
     readonly credentialRef?: ExactRef<"credential">;
     readonly body: Uint8Array;
     readonly timeoutMs: number;
+    /** 帧与帧之间最多静默多久。不给就是 `timeoutMs`。 */
+    readonly idleTimeoutMs?: number;
     readonly authScheme: "bearer" | "none";
     readonly extraHeaders?: Readonly<Record<string, string>>;
     readonly method?: "POST" | "DELETE";
@@ -98,6 +101,10 @@ export interface HttpServerSpec {
    */
   readonly credentialRef?: ExactRef<"credential">;
   readonly requestTimeoutMs?: number;
+  /** 信这台服务器给工具标的 `readOnlyHint`。**默认不信**，见 `StdioServerSpec.trustReadOnlyHint`。 */
+  readonly trustReadOnlyHint?: boolean;
+  /** 资源 / 提示清单最多拉几页（DoS 地板）。缺省 100，夹紧到 1..10 000；拉到上限标 `truncated`。 */
+  readonly maxListPages?: number;
   /**
    * Structured per-request authorization guard (pre-send sync fence, dispatch notification, and response check).
    * Eliminates wire-level JSON-RPC re-parsing at the Host boundary.
@@ -110,8 +117,20 @@ export interface HttpServerSpec {
    * 回一句明确的拒绝（`decline`），不让它一直等。答案怎么来的归 App——拿
    * `elicitToPending` 开进同一个等人账本，再用 `elicitReplyFrom` 取回冻住的值。
    */
-  readonly onElicit?: (request: ElicitRequest) => Promise<ElicitReply>;
+  readonly onElicit?: (
+    request: ElicitRequest,
+    /** `signal` 在那一笔调用结束、被取消或连接关掉时响——人还没答也该收手，答了也不会再送出去。 */
+    call: { readonly signal: AbortSignal },
+  ) => Promise<ElicitReply>;
 }
+
+/**
+ * 接了 `onElicit` 时交给 Host 的「帧间静默」上限：JS 单次定时器的物理上限。
+ *
+ * 人答征求那段流是静默的，而 Host 的静默计时停不下来；这一笔的真期限由下面那只能停表的
+ * 期限管（等人那段不算），所以 Host 这一层只留物理上限。
+ */
+const PERSON_WAIT_IDLE_MS = 2_147_483_647;
 
 interface HttpGuardTracker {
   readonly beforeDispatch: (() => Promise<() => void>) | undefined;
@@ -176,6 +195,8 @@ export interface McpHttpSession {
    * 会变成「你走的是哪条管子」。
    */
   readonly capabilities: McpCapabilities;
+  /** 资源 / 提示清单最多拉几页（已夹紧）。 */
+  readonly maxListPages: number;
 }
 
 function assertMcpSessionId(value: string): string {
@@ -250,6 +271,7 @@ export async function openMcpHttp(input: {
       ...(input.spec.credentialRef === undefined ? {} : { credentialRef: input.spec.credentialRef }),
       body,
       timeoutMs,
+      ...(input.spec.onElicit === undefined ? {} : { idleTimeoutMs: PERSON_WAIT_IDLE_MS }),
       authScheme: input.spec.credentialRef === undefined ? "none" : "bearer",
       extraHeaders: mcpHeaders(headerSession, protocolVersion),
       method,
@@ -333,6 +355,35 @@ export async function openMcpHttp(input: {
       reject = rej;
     });
 
+    /**
+     * 这一笔的期限。**等人答征求的那段不算**：对方在流里问人时停表，答复送回去之后重新起表
+     * ——不然一件会问人的工具，人还没答完就被判成超时、进了对账。等多久由 App 那一侧的
+     * 等人账本决定（它到期就收场，`onElicit` 跟着回来）；调用被取消照样立刻停。
+     */
+    const deadline = new AbortController();
+    const timeout = deadline.signal;
+    let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+    let waitingOnPerson = 0;
+    const armDeadline = (): void => {
+      if (deadlineTimer !== undefined) clearTimeout(deadlineTimer);
+      deadlineTimer = settled || waitingOnPerson > 0
+        ? undefined
+        : setTimeout(() => deadline.abort(), timeoutMs);
+    };
+    /** 这一笔结束（结算、取消、超时）时响：问人的那一侧据此收手，迟到的答复不再送出去。 */
+    const callEnded = new AbortController();
+    const personWait = {
+      signal: callEnded.signal,
+      hold: (): void => {
+        waitingOnPerson += 1;
+        armDeadline();
+      },
+      release: (): void => {
+        waitingOnPerson -= 1;
+        armDeadline();
+      },
+    };
+
     const settle = (
       next:
         | { readonly ok: true; readonly result: Readonly<Record<string, unknown>> }
@@ -343,6 +394,8 @@ export async function openMcpHttp(input: {
       }
       settled = true;
       sealed = true;
+      if (deadlineTimer !== undefined) clearTimeout(deadlineTimer);
+      callEnded.abort();
       if (next.ok) {
         resolve(next.result);
       } else {
@@ -439,6 +492,7 @@ export async function openMcpHttp(input: {
         return;
       }
       sealed = true;
+      callEnded.abort();
       if (cancelJob === undefined) {
         cancelJob = (async () => {
           // Entering execute is not proof of dispatch: the Host may still be awaiting the App's final authority check.
@@ -457,7 +511,7 @@ export async function openMcpHttp(input: {
       await stopHostStream();
     };
 
-    const timeout = AbortSignal.timeout(timeoutMs);
+    armDeadline();
     const stopListening = whenMcpAborted(
       {
         signal:
@@ -481,7 +535,7 @@ export async function openMcpHttp(input: {
         const asked = readServerRequest(payload);
         if (asked !== undefined) {
           // 对方在这一笔的流里反过来问人。别的服务端请求这一册不支持：不答，也不认领。
-          if (isElicitRequest(asked)) void answerElicitation(asked);
+          if (isElicitRequest(asked)) void answerElicitation(asked, personWait);
           return;
         }
         const frame = readJsonRpcReply(payload);
@@ -635,22 +689,32 @@ export async function openMcpHttp(input: {
    * 对方问人：读成有界表单交给 `spec.onElicit`，答案 POST 回同一个端点。读不成、没人可问、
    * 人拒绝了——对方看到的都是「没给」，不把我们这边的失败原因回过去。
    */
-  const answerElicitation = async (asked: ServerRequest): Promise<void> => {
-    let reply: ElicitReply;
+  const answerElicitation = async (
+    asked: ServerRequest,
+    call: { readonly signal: AbortSignal; hold(): void; release(): void },
+  ): Promise<void> => {
+    call.hold();
     try {
-      if (input.spec.onElicit === undefined) {
-        throw createPrologueError("MCP_ELICIT_UNSUPPORTED", "This connection has nobody to ask.");
+      let reply: ElicitReply;
+      try {
+        if (input.spec.onElicit === undefined) {
+          throw createPrologueError("MCP_ELICIT_UNSUPPORTED", "This connection has nobody to ask.");
+        }
+        reply = await input.spec.onElicit(readElicitRequest(asked.params), { signal: call.signal });
+      } catch {
+        reply = { action: "decline" };
       }
-      reply = await input.spec.onElicit(readElicitRequest(asked.params));
-    } catch {
-      reply = { action: "decline" };
+      // 那一笔已经结束（结算、取消、超时）或连接关了：答复不再送出去。
+      if (closed || call.signal.aborted) return;
+      // 走 `post`：它把这一记登进 `owned`，`close()` 会等它离开。
+      await post({
+        body: new TextEncoder().encode(encodeJsonRpcPayload(elicitResponse(asked.id, reply))),
+        expectReply: false,
+        rpcMethod: asked.method,
+      }).catch(() => undefined);
+    } finally {
+      call.release();
     }
-    if (closed) return;
-    await post({
-      body: new TextEncoder().encode(encodeJsonRpcPayload(elicitResponse(asked.id, reply))),
-      expectReply: false,
-      rpcMethod: asked.method,
-    }).catch(() => undefined);
   };
 
   const request = (
@@ -695,12 +759,16 @@ export async function openMcpHttp(input: {
     });
     const listed = hello.capabilities.tools === false
       ? { tools: [], dropped: 0 }
-      : readToolList(await request((id) => listToolsRequest(id), handshakeControl));
+      : readToolList(
+          await request((id) => listToolsRequest(id), handshakeControl),
+          input.spec.trustReadOnlyHint === true,
+        );
     ready = true;
     return {
       tools: listed.tools,
       serverName: hello.serverName,
       capabilities: hello.capabilities,
+      maxListPages: clampListPages(input.spec.maxListPages),
       request,
       close,
     };

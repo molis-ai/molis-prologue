@@ -13,6 +13,7 @@ import {
   authorizeMcpRequest,
   callToolOn,
   cancelledAfterSend,
+  clampListPages,
   cancelledBeforeSend,
   cancelledNotification,
   combineMcpSignals,
@@ -80,6 +81,13 @@ export interface StdioServerSpec {
   readonly envAllowlist?: readonly string[];
   /** 一次请求等多久。 */
   readonly requestTimeoutMs?: number;
+  /**
+   * 信这台服务器给工具标的 `readOnlyHint`。**默认不信**：没打开时每一笔 `tools/call` 派出后
+   * 结果未知都进对账；打开后，标了只读的那几件超时报普通失败、取消报普通取消。App 配置，不问人。
+   */
+  readonly trustReadOnlyHint?: boolean;
+  /** 资源 / 提示清单最多拉几页（DoS 地板）。缺省 100，夹紧到 1..10 000；拉到上限标 `truncated`。 */
+  readonly maxListPages?: number;
   /**
    * Structured per-request authorization guard (pre-send sync fence, dispatch notification, and response check).
    * Eliminates wire-level JSON-RPC re-parsing at the Host boundary.
@@ -191,6 +199,8 @@ export interface McpStdioSession {
   readonly serverName: string;
   /** 对方**自己说**它有哪几样。资源和提示按它决定给不给得出。 */
   readonly capabilities: McpCapabilities;
+  /** 资源 / 提示清单最多拉几页（已夹紧）。 */
+  readonly maxListPages: number;
 }
 
 /**
@@ -523,12 +533,16 @@ export async function openMcpStdio(input: {
     initLease?.onDispatched?.();
     const listed = hello.capabilities.tools === false
       ? { tools: [], dropped: 0 }
-      : readToolList(await request((id) => listToolsRequest(id), handshakeControl));
+      : readToolList(
+          await request((id) => listToolsRequest(id), handshakeControl),
+          input.spec.trustReadOnlyHint === true,
+        );
     ready = true;
     return {
       tools: listed.tools,
       serverName: hello.serverName,
       capabilities: hello.capabilities,
+      maxListPages: clampListPages(input.spec.maxListPages),
       request,
       close,
     };

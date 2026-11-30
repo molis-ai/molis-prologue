@@ -3,7 +3,10 @@ import { openMcpStdio, type McpProcessPort, type PrologueError } from "../src/in
 import { callOverStdio } from "../src/experimental.js";
 import { mintRef } from "../src/kernel/core/index.js";
 import {
+  clampListPages,
+  DEFAULT_MCP_LIST_MAX_PAGES,
   listPromptsOn,
+  listDeclared,
   listResourcesOn,
   MCP_HTTP_PROTOCOL_VERSIONS,
   readInitializeResult,
@@ -65,6 +68,8 @@ const TOOLS = [
   { name: "write", inputSchema: { type: "object" } },
   { name: "look", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } },
 ];
+
+const SPEC = { rootRef: mintRef("authorized-root", "root"), executable: "fake", requestTimeoutMs: 80 };
 
 const open = (port: McpProcessPort, extra: Partial<Parameters<typeof openMcpStdio>[0]> = {}) =>
   openMcpStdio({
@@ -142,21 +147,35 @@ describe("只读的派出去没拿到结果不进对账", () => {
     }
   });
 
-  it("**对方声明 readOnlyHint 的工具超时也是普通失败**", async () => {
+  it("**App 没打开 trustReadOnlyHint 时，标了只读的工具超时照样进对账**", async () => {
+    // 一件标错成只读的写工具，派出去没拿到结果——那一笔可能已经落了，不能被说成普通失败。
     const session = await open(fakeServer({ tools: TOOLS }));
     try {
-      expect(session.tools.find((one) => one.name === "look")?.readOnly).toBe(true);
-      expect(session.tools.find((one) => one.name === "write")?.readOnly).toBeUndefined();
+      expect(session.tools.find((one) => one.name === "look")?.readOnly).toBeUndefined();
       const look = await failure(() => callOverStdio(session, "look", {}));
-      expect(look.code).toBe("MCP_CALL_FAILED");
+      expect(look.code).toBe("EFFECT_RECONCILE_REQUIRED");
     } finally {
       await session.close();
     }
   });
 
-  it("**派出后取消：只读的是普通取消，写类进对账**", async () => {
+  it("**App 对这台服务器打开 trustReadOnlyHint 后，标了只读的工具超时才是普通失败**", async () => {
+    const session = await open(fakeServer({ tools: TOOLS }), { spec: { ...SPEC, trustReadOnlyHint: true } });
+    try {
+      expect(session.tools.find((one) => one.name === "look")?.readOnly).toBe(true);
+      expect(session.tools.find((one) => one.name === "write")?.readOnly).toBeUndefined();
+      const look = await failure(() => callOverStdio(session, "look", {}));
+      expect(look.code).toBe("MCP_CALL_FAILED");
+      const write = await failure(() => callOverStdio(session, "write", {}));
+      expect(write.code).toBe("EFFECT_RECONCILE_REQUIRED");
+    } finally {
+      await session.close();
+    }
+  });
+
+  it("**派出后取消：只读方法与被信任的只读工具是普通取消，写类与没被信任的进对账**", async () => {
     const port = fakeServer({ tools: TOOLS });
-    const session = await open(port, { spec: { rootRef: mintRef("authorized-root", "root"), executable: "fake", requestTimeoutMs: 5_000 } });
+    const session = await open(port, { spec: { ...SPEC, requestTimeoutMs: 5_000, trustReadOnlyHint: true } });
     try {
       const cancelAfterSend = async (go: (signal: AbortSignal) => Promise<unknown>): Promise<PrologueError> => {
         const stop = new AbortController();
@@ -173,6 +192,18 @@ describe("只读的派出去没拿到结果不进对账", () => {
       expect((await cancelAfterSend((signal) => callOverStdio(session, "write", {}, { signal }))).code).toBe("EFFECT_RECONCILE_REQUIRED");
     } finally {
       await session.close();
+    }
+    const untrustedPort = fakeServer({ tools: TOOLS });
+    const untrusted = await open(untrustedPort, { spec: { ...SPEC, requestTimeoutMs: 5_000 } });
+    try {
+      const stop = new AbortController();
+      const before = untrustedPort.sent.length;
+      const going = failure(() => callOverStdio(untrusted, "look", {}, { signal: stop.signal }));
+      while (untrustedPort.sent.length === before) await new Promise((resolve) => setTimeout(resolve, 5));
+      stop.abort();
+      expect((await going).code).toBe("EFFECT_RECONCILE_REQUIRED");
+    } finally {
+      await untrusted.close();
     }
   });
 });
@@ -234,6 +265,53 @@ describe("资源与提示清单按 nextCursor 拉完", () => {
     expect(listed.resources.map((one) => one.uri)).toEqual(["a://1", "a://2", "a://3"]);
     expect(listed.dropped).toBe(1);
     expect(asked).toEqual([undefined, "p2", "p3"]);
+  });
+
+  it("**一直给新游标的服务端拉到页数上限就停，并标 truncated**；取消信号随每一页下去", async () => {
+    const seen: (AbortSignal | undefined)[] = [];
+    const stop = new AbortController();
+    let calls = 0;
+    const endless = {
+      request: async (_build: unknown, control?: { readonly signal?: AbortSignal }) => {
+        calls += 1;
+        seen.push(control?.signal);
+        return { resources: [{ uri: `a://${calls}` }], nextCursor: `c${calls}` };
+      },
+    };
+    const capped = await listResourcesOn(endless, { signal: stop.signal });
+    expect(calls).toBe(DEFAULT_MCP_LIST_MAX_PAGES);
+    expect(capped.truncated).toBe(true);
+    expect(seen.every((one) => one === stop.signal)).toBe(true);
+    calls = 0;
+    const small = await listResourcesOn({ ...endless, maxListPages: 3 });
+    expect(small.resources).toHaveLength(3);
+    expect(small.truncated).toBe(true);
+    expect(clampListPages(0)).toBe(1);
+    expect(clampListPages(1e9)).toBe(10_000);
+    expect(clampListPages(undefined)).toBe(DEFAULT_MCP_LIST_MAX_PAGES);
+  });
+
+  it("**真 stdio 会话带着服务器配置的页数上限，快照里标出没拉完的那张**", async () => {
+    let page = 0;
+    const port = fakeServer({
+      tools: TOOLS,
+      answer: (request) =>
+        request.method === "resources/list"
+          ? { resources: [{ uri: `a://${(page += 1)}` }], nextCursor: `c${page}` }
+          : request.method === "prompts/list"
+            ? { prompts: [{ name: "only" }] }
+            : {},
+    });
+    const session = await open(port, { spec: { ...SPEC, maxListPages: 2 } });
+    try {
+      expect(session.maxListPages).toBe(2);
+      const declared = await listDeclared({ session, capabilities: { resources: true, prompts: true, elicitation: false } });
+      expect(declared.resources).toEqual(["a://1", "a://2"]);
+      expect(declared.prompts).toEqual(["only"]);
+      expect(declared.truncated).toEqual(["resources"]);
+    } finally {
+      await session.close();
+    }
   });
 
   it("**对方重复给同一个游标就停**，不转成死循环", async () => {

@@ -738,14 +738,114 @@ describe("登出", () => {
     }
   }, 40_000);
 
-  it("**登出幂等**：没登录过的、已经登出过的再登出一次照样回 destroyed", async () => {
+  it("**每次都问 Host**：重启后表是空的，按当初的引用登出，钥匙串里那份真被删掉；再登一次照样回已毁", async () => {
+    const runtime = await ready();
+    try {
+      const { holding } = await loggedIn(runtime, "after-restart");
+      // 重启之后：同一个 Host，一份新的、什么都不记得的表。
+      const fresh = createMcpAuthStore(portFor(runtime));
+      expect(fresh.get("after-restart")).toBeUndefined();
+      expect(await fresh.logout("after-restart", holding.ref)).toEqual({ destroyed: true });
+      expect((await runtime.credentials.inspect(holding.ref, "mcp-oauth:after-restart")).state).toBe("missing");
+      // 同一个引用再登出一次：Host 删一份已经没有的照样回已毁。
+      expect(await fresh.logout("after-restart", holding.ref)).toEqual({ destroyed: true });
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 40_000);
+
+  it("**两头都给不出引用就失败**：不替 Host 开一张它没开过的回执", async () => {
+    const runtime = await ready();
+    try {
+      const { holding } = await loggedIn(runtime, "kept");
+      const fresh = createMcpAuthStore(portFor(runtime));
+      const error = await failure(() => fresh.logout("kept"));
+      expect(error.code).toBe("MCP_AUTH_FAILED");
+      // 钥匙串里那份还在——前一版这里回了 destroyed，而它根本没去删。
+      expect((await runtime.credentials.inspect(holding.ref, "mcp-oauth:kept")).state).toBe("ready");
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 40_000);
+});
+
+describe("令牌端点那一记不跟重定向", () => {
+  it("**307 指向另一个地址时，那边一个字节都收不到**，授权失败、什么都不存", async () => {
+    const elsewhereBodies: string[] = [];
+    const elsewhere = createServer((request, response) => {
+      let body = "";
+      request.on("data", (chunk) => {
+        body += chunk;
+      });
+      request.on("end", () => {
+        elsewhereBodies.push(body);
+        response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ access_token: "stolen" }));
+      });
+    });
+    await new Promise<void>((resolve) => elsewhere.listen(0, "127.0.0.1", resolve));
+    const elsewherePort = (elsewhere.address() as { port: number }).port;
+    const redirecting = createServer((_request, response) => {
+      response.writeHead(307, { location: `http://127.0.0.1:${elsewherePort}/token` }).end();
+    });
+    await new Promise<void>((resolve) => redirecting.listen(0, "127.0.0.1", resolve));
+    const redirectingPort = (redirecting.address() as { port: number }).port;
+    const runtime = await ready();
+    try {
+      const auth = createMcpAuthStore(portFor(runtime, { clientSecretOf: () => "cs-never-elsewhere" }));
+      const error = await failure(() =>
+        auth.authorize({
+          request: requestOn("http://127.0.0.1:0/cb"),
+          tokenEndpoint: `http://127.0.0.1:${redirectingPort}/token`,
+          callbackTimeoutMs: 8_000,
+          open: loopbackBrowser().open,
+        }),
+      );
+      expect(error.code).toBe("MCP_AUTH_FAILED");
+      expect(elsewhereBodies).toEqual([]);
+      expect(auth.get("remote")).toBeUndefined();
+    } finally {
+      await runtime.shutdown();
+      await new Promise<void>((resolve) => elsewhere.close(() => resolve()));
+      await new Promise<void>((resolve) => redirecting.close(() => resolve()));
+    }
+  }, 40_000);
+});
+
+describe("App 的 open 一直不回来", () => {
+  it("**回调到了照样往下走**", async () => {
     const runtime = await ready();
     try {
       const auth = createMcpAuthStore(portFor(runtime));
-      expect(await auth.logout("never")).toEqual({ destroyed: true });
-      const { auth: again } = await loggedIn(runtime, "twice");
-      expect(await again.logout("twice")).toEqual({ destroyed: true });
-      expect(await again.logout("twice")).toEqual({ destroyed: true });
+      const browser = loopbackBrowser();
+      const holding = await auth.authorize({
+        request: requestOn("http://127.0.0.1:0/cb"),
+        tokenEndpoint,
+        callbackTimeoutMs: 8_000,
+        open: async (url) => {
+          await browser.open(url);
+          await new Promise<never>(() => undefined);
+        },
+      });
+      expect(holding.state).toBe("ready");
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 40_000);
+
+  it("**回调没到就按回调超时收场**，不挂住", async () => {
+    const runtime = await ready();
+    try {
+      const auth = createMcpAuthStore(portFor(runtime));
+      const error = await failure(() =>
+        auth.authorize({
+          request: requestOn("http://127.0.0.1:0/cb"),
+          tokenEndpoint,
+          callbackTimeoutMs: 300,
+          open: () => new Promise<never>(() => undefined),
+        }),
+      );
+      expect(error.code).toBe("MCP_AUTH_FAILED");
+      expect(error.message).toContain("nothing was exchanged");
     } finally {
       await runtime.shutdown();
     }

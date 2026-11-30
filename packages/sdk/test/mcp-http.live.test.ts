@@ -596,3 +596,81 @@ describe("HTTP 放宽：版本协商、只读不进对账、流里问人", () =>
     }
   }, 30_000);
 });
+
+describe("HTTP 问人那段不算进调用期限", () => {
+  it("人答得比请求期限慢，那一笔照样等到答复后完成，不进对账", async () => {
+    const { port: net } = await ready();
+    const { port, seen } = await fixture();
+    const session = await openMcpHttp({
+      port: net,
+      spec: {
+        endpoint: `http://127.0.0.1:${port}/mcp`,
+        requestTimeoutMs: 250,
+        onElicit: async () => {
+          await new Promise((resolve) => setTimeout(resolve, 700));
+          return { action: "accept", content: { env: "staging" } };
+        },
+      },
+      clientName: "prologue-test",
+    });
+    try {
+      const result = await session.request((id) => ({
+        jsonrpc: "2.0",
+        id,
+        method: "tools/call",
+        params: { name: "ask", arguments: {} },
+      }));
+      expect(JSON.stringify(result)).toContain('\\"env\\":\\"staging\\"');
+      expect(seen.elicitReplies).toHaveLength(1);
+    } finally {
+      await session.close();
+    }
+  }, 30_000);
+
+  it("调用被取消：onElicit 拿到的信号响了，迟到的答复不再送出去", async () => {
+    const { port: net } = await ready();
+    const { port, seen } = await fixture();
+    let heard: AbortSignal | undefined;
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const asked = new Promise<void>((resolve) => {
+      void (async () => {
+        while (heard === undefined) await new Promise((wait) => setTimeout(wait, 5));
+        resolve();
+      })();
+    });
+    const session = await openMcpHttp({
+      port: net,
+      spec: {
+        endpoint: `http://127.0.0.1:${port}/mcp`,
+        onElicit: async (_request, call) => {
+          heard = call.signal;
+          await answered;
+          return { action: "accept", content: { env: "production" } };
+        },
+      },
+      clientName: "prologue-test",
+    });
+    try {
+      const stop = new AbortController();
+      const going = failure(() =>
+        session.request(
+          (id) => ({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "ask", arguments: {} } }),
+          { signal: stop.signal },
+        ),
+      );
+      await asked;
+      expect(heard?.aborted).toBe(false);
+      stop.abort();
+      expect((await going).code).toBe("EFFECT_RECONCILE_REQUIRED");
+      expect(heard?.aborted).toBe(true);
+      answer();
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(seen.elicitReplies).toEqual([]);
+    } finally {
+      await session.close();
+    }
+  }, 30_000);
+});

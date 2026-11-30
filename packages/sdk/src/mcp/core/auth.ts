@@ -232,10 +232,13 @@ export interface McpAuthStore {
     readonly clientId: string;
   }): Promise<McpAuthHolding>;
   /**
-   * 登出。**回执是 Host 说的**：JS 侧删掉自己那张表不算数。幂等：没登录过、或已经
-   * 登出过的再登出一次，照样回 `destroyed`——那里本来就没有材料。
+   * 登出。**回执是 Host 说的**：每一次都请 Host 按引用删，JS 侧删掉自己那张表不算数。
+   *
+   * 引用取这个进程里记着的那一份；进程重启后这张表是空的，App 把当初那份 `McpAuthHolding.ref`
+   * 递进来。Host 那边删一份已经没有的材料照样回已毁，所以按同一个引用再登出一次是幂等的。
+   * 两头都给不出引用时失败——**不替 Host 开一张它没开过的回执**。
    */
-  logout(connectionId: string): Promise<{ readonly destroyed: true }>;
+  logout(connectionId: string, ref?: ExactRef<"credential">): Promise<{ readonly destroyed: true }>;
 }
 
 /** 回调最多等多久。**一个一直等着的回调端口是一个一直开着的口子。** */
@@ -263,8 +266,13 @@ export function createMcpAuthStore(port: McpAuthPort): McpAuthStore {
           randomToken: () => port.randomToken(),
           sha256Base64Url: (text) => port.sha256Base64Url(text),
         });
-        await open(attempt.authorizeUrl);
-        const query = await listener.callback;
+        /*
+         * `open` 只是「去开浏览器」：不等它回来才开始等回调。它一直不回来时，回调到了照样往下走、
+         * 回调超时照样失败；它先抛错就按它的错收场。
+         */
+        const opened = Promise.resolve().then(() => open(attempt.authorizeUrl));
+        opened.catch(() => undefined);
+        const query = await Promise.race([opened.then(() => listener.callback), listener.callback]);
         // **先核 state。** 对不上就一个字节都不换。
         const { code } = readCallback(attempt, query);
         const written = await port.exchangeToken({
@@ -336,10 +344,13 @@ export function createMcpAuthStore(port: McpAuthPort): McpAuthStore {
       }
     },
 
-    async logout(connectionId) {
-      const current = held.get(connectionId);
-      if (current === undefined) {
-        return { destroyed: true };
+    async logout(connectionId, ref) {
+      const target = held.get(connectionId)?.ref ?? ref;
+      if (target === undefined) {
+        throw createPrologueError(
+          "MCP_AUTH_FAILED",
+          `No credential reference is known for "${connectionId}" here; pass the one you were given at authorization so the Host can destroy it.`,
+        );
       }
       /*
        * **先要回执,再删自己这张表。**
@@ -347,8 +358,8 @@ export function createMcpAuthStore(port: McpAuthPort): McpAuthStore {
        * 反过来的话，一次销毁失败会留下「我们以为没了、钥匙串里还在」
        * ——而那份材料从此没人管得着。
        */
-      const proof = await port.destroy(current.ref);
-      held.delete(connectionId);
+      const proof = await port.destroy(target);
+      if (held.get(connectionId)?.ref.id === target.id) held.delete(connectionId);
       return proof;
     },
   };

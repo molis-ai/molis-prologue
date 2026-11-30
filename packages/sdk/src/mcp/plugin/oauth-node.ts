@@ -175,6 +175,11 @@ async function postForm(
         accept: "application/json",
       },
       body: new URLSearchParams(form).toString(),
+      /*
+       * **不跟重定向。** 307 / 308 会把同一份表单（授权码、校验串、刷新令牌、client secret）
+       * 原样重发到另一个地址；令牌端点要换地方得由 App 改配置，不由对方一个跳转说了算。
+       */
+      redirect: "error",
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (error) {

@@ -6197,7 +6197,7 @@ export interface McpAuthStore {
         readonly tokenEndpoint: string;
         readonly clientId: string;
     }): Promise<McpAuthHolding>;
-    logout(connectionId: string): Promise<{
+    logout(connectionId: string, ref?: ExactRef<"credential">): Promise<{
         readonly destroyed: true;
     }>;
 }
@@ -6239,10 +6239,14 @@ export type McpHandshake = (connection: McpConnection) => Promise<{
     readonly tools: readonly McpToolSpec[];
     readonly resources: readonly string[];
     readonly prompts: readonly string[];
+    readonly truncated?: readonly McpListName[];
 }>;
 
 mcp/core/connection.d.ts :: McpHealth
 export type McpHealth = "connected" | "disconnected" | "unavailable" | "not-reattached";
+
+mcp/core/connection.d.ts :: McpListName
+export type McpListName = "resources" | "prompts";
 
 mcp/core/connection.d.ts :: McpRegistry
 export interface McpRegistry {
@@ -6267,6 +6271,7 @@ export interface McpSnapshot {
     readonly tools: readonly McpToolSpec[];
     readonly resources: readonly string[];
     readonly prompts: readonly string[];
+    readonly truncated?: readonly McpListName[];
 }
 
 mcp/core/connection.d.ts :: McpToolSpec
@@ -6498,11 +6503,13 @@ export interface McpResourcePort {
     listResources(ref: ExactRef<"mcp-connection">): Promise<{
         readonly resources: readonly McpResourceSpec[];
         readonly dropped: number;
+        readonly truncated?: boolean;
     }>;
     readResource(ref: ExactRef<"mcp-connection">, uri: string): Promise<McpResourceContent>;
     listPrompts(ref: ExactRef<"mcp-connection">): Promise<{
         readonly prompts: readonly McpPromptSpec[];
         readonly dropped: number;
+        readonly truncated?: boolean;
     }>;
     getPrompt(ref: ExactRef<"mcp-connection">, name: string, args: Readonly<Record<string, unknown>>): Promise<McpPromptContent>;
 }
@@ -6577,8 +6584,12 @@ export interface HttpServerSpec {
     readonly endpoint: string;
     readonly credentialRef?: ExactRef<"credential">;
     readonly requestTimeoutMs?: number;
+    readonly trustReadOnlyHint?: boolean;
+    readonly maxListPages?: number;
     readonly guard?: McpRequestGuard;
-    readonly onElicit?: (request: ElicitRequest) => Promise<ElicitReply>;
+    readonly onElicit?: (request: ElicitRequest, call: {
+        readonly signal: AbortSignal;
+    }) => Promise<ElicitReply>;
 }
 
 mcp/plugin/http.d.ts :: McpHttpPort
@@ -6589,6 +6600,7 @@ export interface McpHttpPort {
         readonly credentialRef?: ExactRef<"credential">;
         readonly body: Uint8Array;
         readonly timeoutMs: number;
+        readonly idleTimeoutMs?: number;
         readonly authScheme: "bearer" | "none";
         readonly extraHeaders?: Readonly<Record<string, string>>;
         readonly method?: "POST" | "DELETE";
@@ -6620,6 +6632,7 @@ export interface McpHttpSession {
     readonly tools: readonly McpToolSpec[];
     readonly serverName: string;
     readonly capabilities: McpCapabilities;
+    readonly maxListPages: number;
 }
 
 mcp/plugin/http.d.ts :: openMcpHttp
@@ -6729,6 +6742,7 @@ export interface McpStdioSession {
     readonly tools: readonly McpToolSpec[];
     readonly serverName: string;
     readonly capabilities: McpCapabilities;
+    readonly maxListPages: number;
 }
 
 mcp/plugin/stdio.d.ts :: openMcpStdio
@@ -6761,6 +6775,8 @@ export interface StdioServerSpec {
     readonly cwd?: string;
     readonly envAllowlist?: readonly string[];
     readonly requestTimeoutMs?: number;
+    readonly trustReadOnlyHint?: boolean;
+    readonly maxListPages?: number;
     readonly guard?: McpRequestGuard;
     readonly assertResponseCurrent?: (request: {
         readonly sessionId: string;

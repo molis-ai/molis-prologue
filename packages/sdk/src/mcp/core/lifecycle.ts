@@ -393,9 +393,9 @@ export function createMcpLifecycle(): McpLifecycle {
 /**
  * 经一条活会话发一次 `tools/call`，结果读成一段文字。stdio、HTTP、生命周期主人都走这一份。
  *
- * 参数原样透传：对方的 schema 由对方判，本地不再复验一遍。对方声明只读
- * （`readOnlyHint`）的那件派出去没拿到结果时不进对账——照普通失败或取消报，可以重试；
- * 其余的照旧进对账、不自动重放。
+ * 参数原样透传：对方的 schema 由对方判，本地不再复验一遍。派出去没拿到结果时**一律进对账、
+ * 不自动重放**；只有 App 对这台服务器打开了 `trustReadOnlyHint`、对方又把这件标成只读时
+ * （快照里才有 `readOnly`），照普通失败或取消报，可以重试。
  */
 export async function callToolOn(
   session: Pick<McpLiveSession, "request" | "tools">,
@@ -480,7 +480,7 @@ export function mcpControlAborted(control: McpRequestControl | undefined): boole
  * 派出去了，却没拿到最终结果。
  *
  * **只有写类 `tools/call` 可能已经在对方那边落了一笔**——那一种进对账、不自动重放。
- * 其余方法（三张清单、读资源、取提示、`ping`）和对方声明只读的工具只读：照普通失败报，
+ * 其余方法（三张清单、读资源、取提示、`ping`）和 App 选择信其只读声明的工具只读：照普通失败报，
  * 可以重试，绝不把会话锁进对账。
  */
 export function unknownMcpResult(

@@ -356,7 +356,14 @@ export function readInitializeResult(
  * 一件参数形状不明的工具，模型会照着自己的猜想去调，而那一次是真
  * 副作用。少一件工具是少一个能力，给错形状是一次错误的派出。
  */
-export function readToolList(result: Readonly<Record<string, unknown>>): {
+export function readToolList(
+  result: Readonly<Record<string, unknown>>,
+  /**
+   * App 是否对这台服务器打开了「信它的 `readOnlyHint`」（服务器配置里的 `trustReadOnlyHint`）。
+   * 默认不信：一件标错成只读的写工具派出去没拿到结果时，会被当成普通失败，而那一笔可能已经落了。
+   */
+  trustReadOnlyHint = false,
+): {
   readonly tools: readonly McpToolSpec[];
   /** 有几件读不准，没要。**说出来**，不当对方只有这么几件。 */
   readonly dropped: number;
@@ -388,6 +395,7 @@ export function readToolList(result: Readonly<Record<string, unknown>>): {
     }
     const annotations = shape.annotations;
     const readOnly =
+      trustReadOnlyHint &&
       typeof annotations === "object" && annotations !== null &&
       (annotations as { readOnlyHint?: unknown }).readOnlyHint === true;
     out.push({

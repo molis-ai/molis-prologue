@@ -16,7 +16,7 @@
 
 - **槽（可换执行逻辑）：** 走 `tool-source` 那条缝（**闭集里还没有，见 §3.7.1**）。
   - **可用性：** `tool-source` 📋 暂未进闭集，整张槽状态表见 [AGENTS.md §3.7.1](../../../../AGENTS.md)。传输级逐请求授权由 `StdioServerSpec.guard` / `HttpServerSpec.guard`（`McpRequestGuard`）提供结构化窄口（含 `tool` 名称与参数、`assertCurrent`、`onDispatched`、`assertResultCurrent`），消费方无需拦截管道或重解析 JSON-RPC 线协议。
-- **可配（`config.<模块>`）：** 连哪些服务器、超时、子进程透传哪些环境变量（`envAllowlist`，缺省 `DEFAULT_MCP_ENV_ALLOWLIST`：`PATH`/`HOME`/`LANG`/`TZ`/`TMPDIR`/`USER`/常用 `XDG_*`/代理变量）、资源读的内联阈值（`ResourceReadLimits`，缺省 32 768 字）。征求的字段数、选项数、说明长度这一层不设人工上限（进等人账本时那一侧的题数 / 选项上限归 `effect-policy` 的 `questionnaire`）。
+- **可配（`config.<模块>`）：** 连哪些服务器、超时、是否信某台服务器的 `readOnlyHint`（`trustReadOnlyHint`，缺省不信）、清单最多拉几页（`maxListPages`）、子进程透传哪些环境变量（`envAllowlist`，缺省 `DEFAULT_MCP_ENV_ALLOWLIST`：`PATH`/`HOME`/`LANG`/`TZ`/`TMPDIR`/`USER`/常用 `XDG_*`/代理变量）、资源读的内联阈值（`ResourceReadLimits`，缺省 32 768 字）。征求的字段数、选项数、说明长度这一层不设人工上限（进等人账本时那一侧的题数 / 选项上限归 `effect-policy` 的 `questionnaire`）。
 - **不可配（硬边界）：** MCP 来的工具走同一本目录、同一道门，不开旁路；写类调用结果真丢失进对账、不自动重放；stdio 起进程 `shell: false`，注入类环境变量（`LD_*`、`DYLD_*`、`NODE_OPTIONS`、`RUBYOPT`、`PERL5OPT`）与 `SSH_AUTH_SOCK` 由 Host 硬拦，写进名单也不给；OAuth 只走回环回调 + `state` + PKCE，令牌只进 Host 凭据口、和模型钥匙分槽；资源与提示内容是不可信数据，`system` 角色不收。
 
 判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**
@@ -32,7 +32,7 @@
 
 ## `plugin/oauth-node.ts`（从 `@prologue/sdk/node` 导出）
 
-OAuth 授权在 Node 上的落地：`createNodeMcpAuthPort(credentials, now, options?)` 交给 `createMcpAuthStore` 用。`authorize` **先起回环回调**（端口可写 `:0` 由系统挑），起好后按真实端口拼授权地址交给 App 的 `open` 去开浏览器，再等回调、核 `state`、带 PKCE 换令牌；不论成败端口都收掉。换 / 刷令牌那一记 HTTP 在这一层发，令牌直接递进 Host 凭据口（`writeCredential` / `replaceCredential` / `deleteCredential`），返回值里只有引用。令牌端点超时可配（`requestTimeoutMs`，默认 30 秒）；机密客户端的 `client_secret` 由 `clientSecretOf` 给，只活在这一层闭包、只进令牌端点那一记表单。登出幂等。`test/host-call-sites.test.ts` 把它列在凭据那一档里。
+OAuth 授权在 Node 上的落地：`createNodeMcpAuthPort(credentials, now, options?)` 交给 `createMcpAuthStore` 用。`authorize` **先起回环回调**（端口可写 `:0` 由系统挑），起好后按真实端口拼授权地址交给 App 的 `open` 去开浏览器，再等回调、核 `state`、带 PKCE 换令牌；不论成败端口都收掉。换 / 刷令牌那一记 HTTP 在这一层发，令牌直接递进 Host 凭据口（`writeCredential` / `replaceCredential` / `deleteCredential`），返回值里只有引用。令牌端点超时可配（`requestTimeoutMs`，默认 30 秒）；机密客户端的 `client_secret` 由 `clientSecretOf` 给，只活在这一层闭包、只进令牌端点那一记表单。令牌端点那一记**不跟重定向**（307 / 308 会把授权码、校验串、刷新令牌、client secret 原样重发到别处）。登出每次都请 Host 按引用删，回执是 Host 给的：进程重启后由 App 递回当初的引用，同一引用再登出一次照样回已毁；两头都给不出引用时失败，不开假回执。`test/host-call-sites.test.ts` 把它列在凭据那一档里。
 
 **刷新令牌目前只在这一层的进程内存里**：进程重启后要重新授权。把它落进 Host 凭据库需要 Host 侧能用库里的刷新令牌去换令牌（现在 Host 凭据口只写不读，令牌端点那一记表单里拿不到它），那是 Host 合同的事，这一层没做。
 
@@ -44,11 +44,11 @@ MCP 调用前只走 Tool 那一层的通用核对（声明了的必填与类型�
 
 连接撤销由同一个 MCP 主人同时影响公开状态与实际会话。`disconnect`、停用、删除立即拒绝新外发；`disconnectMcp` 的 await 还等待关闭完成。重连先关闭旧会话，在途握手取消或 Runtime shutdown 后不能重新变成 connected。
 
-调用在派出前核对当前同一会话。Run 取消和 Tool deadline 到达实际请求，stdio 按请求 id 取消，不能取消另一个 Run 的请求；已发送但没有最终结果的**写类 `tools/call`** 沿同一 Effect 链进入需对账，不自动重试。只读的那几样（三张清单、读资源、取提示、`ping`，以及对方在 `annotations.readOnlyHint` 声明只读的工具）派出后超时报 `MCP_CALL_FAILED`、被取消报 `CANCELLED`，可以重试，绝不把会话锁进对账；只读声明不改工具的效应档（仍是 `external_send`，照样过门）。资源与提示清单按 `nextCursor` 一页页拉完（对方重复给同一个游标或给空页时停）。shutdown 收回已连接和在途连接。App 可配置现有 endpoint/root/env/timeout 并传取消 signal；Host/传输仍可替换，身份、审批、撤权和未知语义不可配掉。用户在消费 App 决定连接、启用、批准与取消。
+调用在派出前核对当前同一会话。Run 取消和 Tool deadline 到达实际请求，stdio 按请求 id 取消，不能取消另一个 Run 的请求；已发送但没有最终结果的**写类 `tools/call`** 沿同一 Effect 链进入需对账，不自动重试。只读的那几样（三张清单、读资源、取提示、`ping`）派出后超时报 `MCP_CALL_FAILED`、被取消报 `CANCELLED`，可以重试，绝不把会话锁进对账。`tools/call` **缺省一律当写**：对方的 `annotations.readOnlyHint` 只有在 App 对这台服务器打开 `trustReadOnlyHint`（服务器配置项，缺省关）时才算数，那时标了只读的工具也照普通失败 / 取消报；只读声明不改工具的效应档（仍是 `external_send`，照样过门）。资源与提示清单按 `nextCursor` 一页页拉完：对方重复给同一个游标或给空页时停；拉满 `maxListPages` 页（服务器配置，缺省 100，夹紧到 1..10 000，DoS 地板）还有就停，快照的 `truncated` 标出哪一张没拉完；取消信号随每一页请求下去。shutdown 收回已连接和在途连接。App 可配置现有 endpoint/root/env/timeout 并传取消 signal；Host/传输仍可替换，身份、审批、撤权和未知语义不可配掉。用户在消费 App 决定连接、启用、批准与取消。
 
 `Runtime.refreshMcp` 在当前活动会话重读已声明的三个控制面，成功后原子替换 registry 快照；不重启传输、不执行工具、不扩大既有 Run 的工具范围。失败/取消保留最后成功快照并返回失败；撤权或换会话后迟到结果不得提交。刷新后已冻住的调用方照常派出，参数由对方判；重新 `adoptMcpTools` 才把新形状交给之后的 Run。范围和验收见 [mcp-discovery-refresh.md](../../../../docs/slices/mcp-discovery-refresh.md)。
 
-具体消费修复和验收边界见 [mcp-lifecycle.md](../../../../docs/slices/mcp-lifecycle.md)。HTTP 使用 Streamable HTTP 的 POST JSON/SSE 往返与会话管理，认 2025-03-26 起的各版（2024-11-05 的 HTTP 是另一套传输，握手照实失败）；stdio 认 `MCP_PROTOCOL_VERSIONS` 里的全部各版。客户端只声明实际能力：接了 `onElicit` 才声明 `elicitation`。HTTP 某一笔 SSE 答复流里对方发来的 `elicitation/create` 交给 `HttpServerSpec.onElicit`，答复 POST 回同一端点；没接就回 `decline`。JSON-RPC 服务端请求的 id 字符串、数字都认，答复原样带回。HTTP 会话 id 留在传输内，过期后撤销旧能力，需显式重新初始化；通知取消与 Host 流关闭分别执行，未知请求不重放。HTTP 合同与完成状态见 [mcp-http-standard.md](../../../../docs/slices/mcp-http-standard.md)。该 HTTP 合同已在 Node 与原生命令层验收；真实 WebView / Provider 由消费方完成门验证。
+具体消费修复和验收边界见 [mcp-lifecycle.md](../../../../docs/slices/mcp-lifecycle.md)。HTTP 使用 Streamable HTTP 的 POST JSON/SSE 往返与会话管理，认 2025-03-26 起的各版（2024-11-05 的 HTTP 是另一套传输，握手照实失败）；stdio 认 `MCP_PROTOCOL_VERSIONS` 里的全部各版。客户端只声明实际能力：接了 `onElicit` 才声明 `elicitation`。HTTP 某一笔 SSE 答复流里对方发来的 `elicitation/create` 交给 `HttpServerSpec.onElicit`，答复 POST 回同一端点；没接就回 `decline`。**等人答的那段不算进这一笔的期限**（停表，答复送回去后重新起表；接了 `onElicit` 时 Host 的帧间静默上限放到定时器物理上限，真期限由这一侧管）；`onElicit` 拿到的 `signal` 在那一笔结束、被取消或连接关掉时响，之后的答复不再送出去。Tauri Host 仍按整次请求计时，等人那段在 Tauri 上仍受 `requestTimeoutMs` 约束。JSON-RPC 服务端请求的 id 字符串、数字都认，答复原样带回。HTTP 会话 id 留在传输内，过期后撤销旧能力，需显式重新初始化；通知取消与 Host 流关闭分别执行，未知请求不重放。HTTP 合同与完成状态见 [mcp-http-standard.md](../../../../docs/slices/mcp-http-standard.md)。该 HTTP 合同已在 Node 与原生命令层验收；真实 WebView / Provider 由消费方完成门验证。
 
 ## 旧实现做过什么（行为参考）
 
