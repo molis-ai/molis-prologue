@@ -14,6 +14,8 @@ interface DispatchState {
   assertScope(id: string, request: object): void;
   /** 动手前最后一道：这一笔所靠的 App 授权在派出途中被撤了就拒，零执行。 */
   assertGranted(entry: Held): void;
+  /** 现在不许派的原因（装配根给的 `dispatchHold`）；`undefined` 就是可以派。 */
+  holdReason(id: string, entry: Held): string | undefined;
 }
 /** The only dispatch/reconciliation path; state commits still use the chain's write lane. */
 export class EffectDispatch {
@@ -90,6 +92,17 @@ export class EffectDispatch {
           "POLICY_DENIED",
           "The Host rechecked current facts before dispatch and refused; nothing was executed.",
         );
+      }
+      /*
+       * 写链里、落 `dispatching` 之前的最后一刻：现在不许派（这一笔所在的会话树里有结果未知的写）就撤成 `cancelled`，
+       * Host 那边一行都不开。钩子跑得慢、等人、排队等租约，这些等待之后都走到这里，所以哪条派出路都躲不过它。
+       */
+      const hold = this.state.holdReason(id, entry);
+      if (hold !== undefined) {
+        const cancelled: Held = { ...entry, state: "cancelled" };
+        await persist({ effects: [{ id, entry: cancelled }] });
+        held.set(id, cancelled);
+        throw createPrologueError("EFFECT_PAUSED_FOR_RECONCILE", hold);
       }
       const next: Held = { ...entry, state: "dispatching", dispatches: entry.dispatches + 1 };
       await persist({ effects: [{ id, entry: next }] });

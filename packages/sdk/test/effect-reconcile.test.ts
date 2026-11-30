@@ -358,3 +358,18 @@ describe("人确认已经发生（person-confirmed-happened）", () => {
     await runtime.shutdown();
   });
 });
+
+describe("对账审计", () => {
+  it("收口被拒（这一笔不在对账上）也记一笔 effect-reconciled，带码", async () => {
+    const recorded: { kind: string; detail?: string; code?: string }[] = [];
+    const runtime = await createRuntime({ app: APP, host: createMemoryHost(), posture: { sandbox: "workspace-write" },
+      rules: [{ source: "user", effect: "allow", match: { what: "path", under: ["src"] } }], audit: { record: (entry) => { recorded.push(entry); } } });
+    const done = await runtime.effects.prepare(propose("fp-done"), await runtime.readClock());
+    await runtime.effects.dispatch(done.ref, { recheck: () => true, run: async () => undefined });
+    await expect(runtime.effects.reconcile(done.ref, { kind: "person-confirmed-happened" })).rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
+    expect(recorded.filter((one) => one.kind === "effect-reconciled")).toEqual([
+      { kind: "effect-reconciled", seq: 0, detail: `effect ${done.ref.id}: person-confirmed-happened -> refused`, code: "EFFECT_RECONCILE_REQUIRED" },
+    ]);
+    await runtime.shutdown();
+  });
+});

@@ -59,6 +59,7 @@ export function assembleSubagents(
     | "random"
     | "recordAudit"
     | "store"
+    | "dispatchHold"
   >,
 ): Pick<
   RuntimeScope,
@@ -117,6 +118,12 @@ export function assembleSubagents(
    * 告诉那棵树里正在跑的 Run；收口之后投影跟着刷新，人确认已经发生的告诉它们别再做。
    */
   const effectTreePause = createEffectTreePause({ effects, registry: subagentRegistry });
+  // 派出前最后一道：这一笔所在的会话树里有结果未知的写就先停着（会话之间的投递照常，见 `pausedNotice`）。
+  scope.dispatchHold.current = (effect) => {
+    const session = effect.proposal.origin?.session;
+    const subject = effect.proposal.subject;
+    return session === undefined ? undefined : effectTreePause.pausedNotice(session, subject.what === "tool" ? subject.name : subject.what);
+  };
   const originalReconcile = effects.reconcile.bind(effects);
   const originalDispatch = effects.dispatch.bind(effects);
   Object.assign(effects, {
@@ -134,10 +141,17 @@ export function assembleSubagents(
       ref: Parameters<EffectChain["reconcile"]>[0],
       proof: Parameters<EffectChain["reconcile"]>[1],
     ) => {
-      const result = await originalReconcile(ref, proof);
+      // 审计分得清「Host 回执」「已知没发生」「人确认已经发生」：哪一种证明、收成了什么；被拒的那次也记。
+      let result: Awaited<ReturnType<EffectChain["reconcile"]>>;
+      try {
+        result = await originalReconcile(ref, proof);
+      } catch (error) {
+        recordAudit({ kind: "effect-reconciled", seq: 0, detail: `effect ${ref.id}: ${proof.kind} -> refused`,
+          ...(isPrologueError(error) ? { code: error.code } : {}) });
+        throw error;
+      }
       subagentRegistry.refreshCurrentProjection();
       if (result.state !== "reconcile-required") effectTreePause.settled(result);
-      // 审计分得清「Host 回执」「已知没发生」「人确认已经发生」：哪一种证明、收成了什么。
       recordAudit({ kind: "effect-reconciled", seq: 0,
         detail: `effect ${result.ref.id}: ${proof.kind} -> ${result.state}${result.confirmedBy === undefined ? "" : " (confirmed by person)"}` });
       return result;

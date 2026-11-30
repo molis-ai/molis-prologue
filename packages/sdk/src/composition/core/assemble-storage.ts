@@ -212,6 +212,7 @@ export function assembleStorage(
   | "compactorImpl"
   | "documentParsers"
   | "policySnapshots"
+  | "dispatchHold"
   | "effectScopes"
   | "effects"
   | "runPermissions"
@@ -272,6 +273,7 @@ export function assembleStorage(
   const policyStore = createStoredPolicy(store);
   const effectScopes = new WeakMap<object, import("../../effect-policy/core/index.js").EffectScopeAuthority>();
   const runPermissions = createRunPermissions(input.permissions, ledgerFailures, live, store);
+  const dispatchHold: RuntimeScope["dispatchHold"] = { current: undefined };
   const effects = createEffectChain({
     store: policyStore,
     scopeAuthority: effectScopes,
@@ -286,6 +288,8 @@ export function assembleStorage(
     approval,
     reviewAvailable: reviewAvailability(resources),
     ...(runPermissions === undefined ? {} : { permissions: runPermissions.wiring }),
+    // 会话树停写的那一道在子任务登记建好之后才接上（`assembleSubagents`）；之前没有会话树，也就不停。
+    dispatchHold: (effect) => dispatchHold.current?.(effect),
   });
   /*
    * 落盘失败报到事件账失败那一处去。**不吞**——吞了就等于重启之后
@@ -312,6 +316,7 @@ export function assembleStorage(
     compactorImpl,
     documentParsers,
     policySnapshots,
+    dispatchHold,
     effectScopes,
     effects,
     runPermissions,

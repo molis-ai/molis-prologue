@@ -426,6 +426,12 @@ export function createEffectChain(input: {
   readonly reviewAvailable?: (ref: ExactRef<"resource">) => boolean | Promise<boolean>;
   /** App 的统一权限服务。不给就是原来的样子：长期批准记在这台 Runtime 里。 */
   readonly permissions?: PermissionWiring;
+  /**
+   * 派出前最后一道「现在不许派」：装配根给（一棵会话树里有结果未知的写时，那棵树里的改写都先停着）。回一句原因就是
+   * 现在不派——这一笔撤成 `cancelled`、Host 那边一行都不开、抛 `EFFECT_PAUSED_FOR_RECONCILE`。每一次派出（普通的、
+   * 主人自己派的、排队等租约之后的）都过这里。不给就是不停。
+   */
+  readonly dispatchHold?: (effect: Effect) => string | undefined;
 }): EffectChain {
   const remembered = new RememberedRules(input.rules, input.permissions);
   /**
@@ -718,6 +724,7 @@ export function createEffectChain(input: {
   const pendingEffects = new PendingEffects({ held, book, persist, load, view, wake, rejectIfReviewUnavailable, remembered,
     noteGrant: bindGrant }, input.newId);
   const dispatching = new EffectDispatch({ load, view, held, enqueue, persist, assertScope,
+    holdReason: (id, entry) => input.dispatchHold?.(view(id, entry)),
     assertGranted: (entry) => {
       if (entry.grantId !== undefined && revoked.has(entry.grantId)) {
         throw createPrologueError("EFFECT_NOT_AUTHORIZED", "The App revoked the grant this effect relied on; nothing was executed.");
