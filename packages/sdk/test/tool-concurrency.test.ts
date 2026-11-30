@@ -313,6 +313,44 @@ describe("invokeAll：同一套并发规则，一条失败不连坐", () => {
     await runtime.shutdown();
   });
 
+  it("一笔写结果未知之后不再开新的写（零调用，回「需要对账」）；普通失败之后下一笔写照常", async () => {
+    const runtime = await ready();
+    const invoker = runtime.createToolInvoker();
+    const ran: string[] = [];
+    const run: ToolRunner = async ({ registration, args }) => {
+      ran.push(`${registration.name} ${String(args.path)}`);
+      if (args.path === "lost.ts") {
+        const error = new Error("receipt lost") as Error & { code: string };
+        error.code = "EFFECT_RECONCILE_REQUIRED";
+        throw error;
+      }
+      if (args.path === "bad.ts") throw new Error("plain failure");
+      return registration.effectKind === "read" ? `content of ${String(args.path)}` : `wrote ${String(args.path)}`;
+    };
+    const now = await runtime.readClock();
+    const plain = await invoker.invokeAll({
+      requests: [{ name: "poke", args: { path: "bad.ts" } }, { name: "poke", args: { path: "next.ts" } }],
+      run, recheck: () => true, now,
+    });
+    expect(plain.map((one) => one.text)).toEqual([expect.stringContaining("plain failure"), "wrote next.ts"]);
+    ran.length = 0;
+    const unknown = await invoker.invokeAll({
+      requests: [
+        { name: "poke", args: { path: "lost.ts" } },
+        { name: "poke", args: { path: "after.ts" } },
+        { name: "peek", args: { path: "a.ts" } },
+        { name: "poke", args: { path: "later.ts" } },
+      ],
+      run, recheck: () => true, now,
+    });
+    // 写都没再开；只读且幂等的不改世界，照常。
+    expect(ran).toEqual(["poke lost.ts", "peek a.ts"]);
+    expect(unknown[0]!.text).toContain("EFFECT_RECONCILE_REQUIRED");
+    const held = "TOOL_INTERRUPTED: this run stopped because an earlier action needs reconciliation. Nothing ran.";
+    expect(unknown.map((one) => one.text)).toEqual([unknown[0]!.text, held, "content of a.ts", held]);
+    await runtime.shutdown();
+  });
+
   it("透传 `onAwaiting` 与 `signal`：写落到等人上就停下来报给调用方；取消之后后面的不再开", async () => {
     const runtime = await ready("ask");
     const invoker = runtime.createToolInvoker();
@@ -339,13 +377,39 @@ describe("invokeAll：同一套并发规则，一条失败不连坐", () => {
   });
 });
 
+describe("改这一跑自己状态的只读工具不并排飞", () => {
+  it("同一轮两次 update-todo 一个接一个、按原序", async () => {
+    const t = tracker({ "first": 15, "second": 1 });
+    // 工具只认登记里有的参数：拿列表里那一项的文字当这一次的名字。
+    const runner: ToolRunner = (input) => t.runner({ ...input, args: { path: (input.args.items as { text: string }[])[0]!.text } });
+    const f = await agent({
+      turns: [batch([
+        { id: "t1", name: "update-todo", args: { items: [{ text: "first" }] } },
+        { id: "t2", name: "update-todo", args: { items: [{ text: "second" }] } },
+      ]), says("done")],
+      runTool: runner,
+    });
+    expect(f.terminal.type).toBe("completed");
+    expect(t.peak.value).toBe(1);
+    expect(t.trace).toEqual(["start update-todo first", "end update-todo first", "start update-todo second", "end update-todo second"]);
+    expect(f.results.map((one) => [one.callId, one.group])).toEqual([["t1", undefined], ["t2", undefined]]);
+    await f.runtime.shutdown();
+  }, 20_000);
+});
+
 describe("观察头 + 尾截断", () => {
   it("按 UTF-8 字的边界切，不出乱码；省略那一行说清省了多少", () => {
     const text = "一二三四五六七八九十"; // 30 字节
     const clip = clipHeadTail(text, { maxLines: 10, maxUnits: 10, unit: "bytes" })!;
+    // 开头的一半（5 字节）只放得下一个字，剩下的 2 字节让给结尾，结尾放得下两个字。
     expect(clip.head).toBe("一");
-    expect(clip.tail).toBe("十");
-    expect(clip.omission).toBe("…(0 lines, 24 bytes omitted)…");
+    expect(clip.tail).toBe("九十");
+    expect(clip.omission).toBe("…(0 lines, 21 bytes omitted)…");
+    // 一半的额度放不下一个四字节的字：取整后没用完的让给另一头，结尾露出一个字。
+    const wide = clipHeadTail("😀😀😀😀😀", { maxLines: 10, maxUnits: 6, unit: "bytes" })!;
+    expect(wide.head).toBe("");
+    expect(wide.tail).toBe("😀");
+    expect(wide.omission).toBe("…(0 lines, 16 bytes omitted)…");
     const emoji = "😀😀😀😀😀";
     const chars = clipHeadTail(emoji, { maxLines: 10, maxUnits: 5, unit: "chars" })!;
     expect(`${chars.head}${chars.tail}`).not.toMatch(/[\uD800-\uDFFF](?![\uDC00-\uDFFF])/u);

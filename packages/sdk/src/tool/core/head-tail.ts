@@ -6,7 +6,8 @@
  *
  * 额度怎么分（`maxLines` 行、`maxUnits` 个单位）：
  * - 行：开头 `ceil(maxLines / 2)` 行，结尾 `floor(maxLines / 2)` 行（行数没超就不按行切）。
- * - 单位：开头最多 `ceil(maxUnits / 2)`、结尾最多 `floor(maxUnits / 2)`；一头用不完的额度让给另一头。
+ * - 单位：开头最多 `ceil(maxUnits / 2)`、结尾最多 `floor(maxUnits / 2)`；一头用不完的额度让给另一头（按字的边界取整之后
+ *   剩下的也再让一次）。
  *
  * 省略那一行：`…(N lines, M bytes omitted)…`（按字计时是 `characters`；单数用 `line` / `byte` / `character`）。
  * `M` 是两头之间没露出来的那一段的大小；`N` 是一个字都没露出来的行数（开头、结尾露出一部分的那一行不算省略）。
@@ -57,8 +58,20 @@ export function clipHeadTail(text: string, limits: HeadTailLimits): HeadTailClip
       tailBudget = halfTail;
     }
   }
-  headEnd = limits.unit === "bytes" ? utf8Forward(text, headEnd, headBudget) : utf16Forward(text, headEnd, headBudget);
-  tailStart = limits.unit === "bytes" ? utf8Backward(text, tailStart, tailBudget) : utf16Backward(text, tailStart, tailBudget);
+  const forward = limits.unit === "bytes" ? utf8Forward : utf16Forward;
+  const backward = limits.unit === "bytes" ? utf8Backward : utf16Backward;
+  const headLimit = headEnd;
+  const tailLimit = tailStart;
+  headEnd = forward(text, headLimit, headBudget);
+  // 按字的边界取整后一头没用完的额度，再让给另一头一次（例如一半的额度放不下一个四字节的字）。
+  if (headSize + tailSize > maxUnits) {
+    tailBudget = Math.min(tailSize, Math.max(tailBudget, maxUnits - size(text, 0, headEnd)));
+  }
+  tailStart = backward(text, tailLimit, tailBudget);
+  if (headSize + tailSize > maxUnits) {
+    const more = Math.min(headSize, maxUnits - size(text, tailStart, text.length));
+    if (more > headBudget) headEnd = forward(text, headLimit, more);
+  }
 
   const head = text.slice(0, headEnd);
   const tail = text.slice(tailStart);

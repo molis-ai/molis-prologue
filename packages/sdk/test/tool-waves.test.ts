@@ -83,11 +83,12 @@ describe("按锁键切波", () => {
 });
 
 /**
- * **一个失败只取消还没派出的兄弟。**
+ * **`invokeAll` 一条失败不连坐**（113-7 `T-04`）。
  *
- * 已经飞出去的照常收口——它们的副作用已经发生了，装作没发生比失败更糟。
+ * 写是独占的屏障、按原序一个个跑；一条普通失败只是那一条的失败观察，后面的照跑。
+ * 结果未知（要对账）之后才不再开新的写——见 `tool-concurrency.test.ts`。
  */
-describe("兄弟取消", () => {
+describe("一条失败不连坐", () => {
   async function ready() {
     const runtime = await createRuntime({
       app: { appId: "prologue.harness", appVersion: "0.1.0" },
@@ -155,7 +156,7 @@ describe("兄弟取消", () => {
     expect(observed.some((one) => one.text.includes("TOOL_NOT_DISPATCHED"))).toBe(false);
   });
 
-  it("占位观察仍然是不可信数据", async () => {
+  it("失败观察仍然是不可信数据，也不标截断", async () => {
     const runtime = await ready();
     const invoker = runtime.createToolInvoker();
     const observed = await invoker.invokeAll({
@@ -166,12 +167,13 @@ describe("兄弟取消", () => {
       recheck: () => true,
       now: await runtime.readClock(),
     });
-    // 截断标记和不可信标记都要在——占位不是「系统消息」。
+    // 第二笔照跑、照样失败：失败观察仍带不可信标记，也不标截断——它不是「系统消息」。
+    expect(observed[1]?.text).toContain("nope");
     expect(observed[1]?.untrusted).toBe(true);
     expect(observed[1]?.truncated).toBe(false);
   });
 
-  it("都成功时一个占位都没有", async () => {
+  it("都成功时各回各的结果", async () => {
     const runtime = await ready();
     const invoker = runtime.createToolInvoker();
     const observed = await invoker.invokeAll({

@@ -42,3 +42,8 @@
 
 - 候选决定流程（accept / promote / settleInto / close）每一步仍各问 App 一次（#183 之外）。
 - 投递终态信封的有界保留（#176 去掉了淘汰）：要另行设计，同时保住幂等键和回复目标。
+
+## 工具并发与截断（R4-04）
+
+- **§6.12 零死代码的有意例外，下一接口窗口删**：`intoWaves`、`ToolRegistration.lockOn`（内置调度不再按锁波排）与错误码 `TOOL_PARALLEL_LIMIT`、`CODE_MODE_RESULT_TOO_LARGE`（不再产生）仍公开——#199 之后不改接口，这一刀只停用、没删。
+- **池宽夹紧的诊断单独起名**：现在复用 `tool-timeout-clamped`（`AuditKind` 是封闭联合，新增成员会让穷举 `switch` 编译失败）；下一接口窗口可改成 `tool-parallel-clamped`。

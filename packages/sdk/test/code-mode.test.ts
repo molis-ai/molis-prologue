@@ -852,7 +852,7 @@ describe("内层一步在等人时，外层与 Run 的停止都管得住它", ()
 });
 
 describe("脚本结果过长（113-7 `T-05`）", () => {
-  it("**不抛错：照样成功，回执全留；进模型上下文的那一份仍是截过的，全文在资源里**", async () => {
+  it("**不抛错：照样成功，回执全留；进模型上下文的那一份仍是截过的；资源里是回执全文，结果是截过的**", async () => {
     const big = "R".repeat(60_000);
     const probe: MemoryHostPrepareProbe = {};
     const runtime = await createRuntime({
