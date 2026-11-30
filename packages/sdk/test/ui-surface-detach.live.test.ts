@@ -578,7 +578,8 @@ describe("UID-02: the original system tool fences its own resource publication a
   async function toolsRig(kind: "browser" | "desktop" = "browser") {
     const storageRoot = await mkdtemp(join(tmpdir(), "prologue-surface-text-"));
     shutdowns.push(() => rm(storageRoot, { recursive: true, force: true }));
-    const host = createNodeHost({ storageRoot });
+    // 存储放在根里的一个子目录：Host 自己的存储经工作区进不去，根本身照常授权。
+    const host = createNodeHost({ storageRoot: join(storageRoot, "store") });
     const runtime = await createRuntime({ app: APP, host, preset: "local-agent", posture: { sandbox: "workspace-write" },
       rules: [{ source: "user", effect: "allow", match: { what: "surface" } }],
     });

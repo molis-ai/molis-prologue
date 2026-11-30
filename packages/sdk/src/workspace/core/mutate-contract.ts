@@ -135,8 +135,8 @@ export interface CommandPlan {
    */
   readonly escalate?: boolean;
   /**
-   * 这一笔在沙箱**之内**点名再要的路径或网络。和 `escalate` 是两件事，
-   * **不能同时给**。已正规化（去重、排序）；进指纹，所以也是另一笔。
+   * 这一笔在沙箱**之内**点名再要的路径或网络。和 `escalate` 是两件事；
+   * 出沙箱的那一笔不再单列它（出沙箱已经盖住）。已正规化（去重、排序）；进指纹，所以也是另一笔。
    */
   readonly grants?: SandboxGrants;
   /**
@@ -255,6 +255,11 @@ export interface WorkspaceMutatorInput {
    * 内容，另一个窗口真改过就是 `PATCH_BASE_CHANGED`，不覆盖。
    */
   readonly leaseWaitMs?: number;
+  /**
+   * 调用方不给 `timeoutMs` 时一条命令跑多久（`config.workspace.commandTimeoutMs`）。不给按
+   * `DEFAULT_COMMAND_TIMEOUT_MS`（120 秒）。
+   */
+  readonly commandTimeoutMs?: number;
 }
 
 export interface WorkspaceMutator {
@@ -275,6 +280,7 @@ export interface WorkspaceMutator {
     readonly argv?: readonly string[];
     readonly cwd?: string;
     readonly envAllowlist?: readonly string[];
+    /** 不给按 `config.workspace.commandTimeoutMs`（默认 120 秒）。 */
     readonly timeoutMs?: number;
     /**
      * 要求跑在**沙箱外**。在沙箱里被拒过、或者明确要升权时给它。
@@ -284,8 +290,8 @@ export interface WorkspaceMutator {
      */
     readonly escalate?: boolean;
     /**
-     * 在沙箱**之内**点名再要的路径或网络。**不是出沙箱**，和 `escalate`
-     * 不能同时给。形状在这里过第一道（绝对路径、非空），Host 执行前再核。
+     * 在沙箱**之内**点名再要的路径或网络。**不是出沙箱**；和 `escalate` 一起给时按出沙箱那一笔算，
+     * 这几样不再单列。形状在这里过第一道（绝对路径、非空），Host 执行前再核。
      * 见 `SandboxGrants`。
      */
     readonly grants?: SandboxGrants;

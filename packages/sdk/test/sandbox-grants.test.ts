@@ -191,7 +191,16 @@ describe("准备时的形状与指纹", () => {
     expect(reordered.grants).toEqual(named.grants);
   });
 
-  it("出沙箱和点名不能同给；相对路径、空声明、多余字段都拒，零准备", async () => {
+  it("W-05：出沙箱吸收点名——一起给时就是出沙箱那一笔，不拒", async () => {
+    const { mutator } = await ready();
+    const outside = mutator.prepareCommand({ executable: "pytest", argv: ["-q"], escalate: true });
+    const both = mutator.prepareCommand({ executable: "pytest", argv: ["-q"], escalate: true, grants: NETWORK });
+    expect(both.escalate).toBe(true);
+    expect(both.grants).toBeUndefined();
+    expect(both.fingerprint).toBe(outside.fingerprint);
+  });
+
+  it("相对路径、空声明、多余字段都拒，零准备", async () => {
     const { mutator } = await ready();
     const code = (fn: () => unknown): string => {
       try {
@@ -201,9 +210,8 @@ describe("准备时的形状与指纹", () => {
       }
       return "no error";
     };
-    expect(code(() => mutator.prepareCommand({ executable: "pytest", escalate: true, grants: NETWORK }))).toBe(
-      "COMMAND_DENIED",
-    );
+    // 和出沙箱一起给时形状照样核。
+    expect(code(() => mutator.prepareCommand({ executable: "pytest", escalate: true, grants: {} }))).toBe("COMMAND_DENIED");
     expect(
       code(() => mutator.prepareCommand({ executable: "pytest", grants: { paths: [{ path: "../.ssh", access: "read" }] } })),
     ).toBe("COMMAND_DENIED");

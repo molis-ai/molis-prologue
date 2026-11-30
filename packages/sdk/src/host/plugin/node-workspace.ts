@@ -16,8 +16,8 @@ import {
 import { constants as bufferConstants } from "node:buffer";
 import { open as openAsync, type FileHandle } from "node:fs/promises";
 import { createHash, randomBytes } from "node:crypto";
-import { basename, join, relative, resolve, sep } from "node:path";
-import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { createPrologueError, hitsHardSensitive, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import { isSkippedDir, normalizeRelativePath, protectedPathError, protectedSegmentOf, type PathAccess } from "../core/workspace-path.js";
 import type { WorkspaceEntry, WorkspaceGrant, WorkspaceMatch } from "../core/contract.js";
 
@@ -53,9 +53,40 @@ function authorizedDirectory(path: string, requireCanonical: boolean): string {
 
 export class NodeWorkspace {
   private readonly roots = new Map<string, string>();
+  /**
+   * Host 自己的目录（存储根：会话、检查点、租约、日志）。**单一写主人**：不管它叫什么、落在哪一份授权根里，
+   * 工作区的读、写、命令工作目录、检索都进不去，按真实路径判（符号链接绕不过）。授权它或它里面的目录也拒。
+   */
+  private readonly hostDirs: readonly string[];
+
+  constructor(hostDirs: readonly string[] = []) {
+    this.hostDirs = hostDirs.map((dir) => resolve(dir));
+  }
+
+  /** 这条路径落在 Host 自己的目录里吗。两边都按 `comparableKey` 比：真实路径、大小写不敏感。 */
+  private insideHostDir(path: string): boolean {
+    const key = comparableKey(path);
+    return this.hostDirs.some((dir) => inside(comparableKey(dir), key));
+  }
+
+  /** Host 自己的目录落在这条路径里面吗（这条路径是它的上级）。只给会删、会挪、会改权限的入口用。 */
+  private holdsHostDir(path: string): boolean {
+    const key = comparableKey(path);
+    return this.hostDirs.some((dir) => inside(key, comparableKey(dir)));
+  }
+
+  private assertNotHostDir(path: string): void {
+    if (this.insideHostDir(path)) {
+      throw createPrologueError(
+        "ROOT_PATH_PROTECTED",
+        "That path is inside this Host's own store and is not reachable through the workspace.",
+      );
+    }
+  }
 
   authorize(path: string, requireCanonical = false): WorkspaceGrant {
     const canonical = authorizedDirectory(path, requireCanonical);
+    this.assertNotHostDir(canonical);
     const id = `root-${randomBytes(16).toString("hex")}`;
     this.roots.set(id, canonical);
     return {
@@ -323,7 +354,26 @@ export class NodeWorkspace {
    * 给写入侧用的解析入口。**走同一套根内校验**——写入不能有自己
    * 一套宽一点的路径规则，否则读挡住的地方写就漏了。
    */
-  resolveForWrite(rootId: string, relativePath: string): string {
+  resolveForWrite(
+    rootId: string,
+    relativePath: string,
+    /**
+     * 这一笔会删、会挪、会改权限（`changePath` 的两头，`rm` / `rmdir` / `chmod` 的操作数）：目标是 Host 自己目录的
+     * **上级**时也拒——删掉 `.prologue` 就删掉了里面整个 Host 存储。读、列举、写一个文件、当工作目录不受这条管。
+     */
+    options?: { readonly removal?: boolean },
+  ): string {
+    const target = this.resolveInsideForWrite(rootId, relativePath);
+    if (options?.removal === true && this.holdsHostDir(target)) {
+      throw createPrologueError(
+        "ROOT_PATH_PROTECTED",
+        "That path holds this Host's own store; removing or moving it through the workspace is refused.",
+      );
+    }
+    return target;
+  }
+
+  private resolveInsideForWrite(rootId: string, relativePath: string): string {
     const root = this.rootPath({ kind: "authorized-root", id: rootId, revision: 1 });
     const normalized = normalizeRelativePath(relativePath, "write");
     if (normalized === ".") {
@@ -349,6 +399,7 @@ export class NodeWorkspace {
     }
     if (canonical !== undefined) {
       assertInsideAndUnprotected(root, canonical, "write");
+      this.assertNotHostDir(canonical);
       return joined;
     }
     rejectDanglingSymlink(joined);
@@ -370,6 +421,8 @@ export class NodeWorkspace {
     }
     const anchor = realpathSync(probe);
     assertInsideAndUnprotected(root, anchor, "write");
+    // 按完整路径判（还没建出来的那几段原样接上）：Host 的存储目录还没建出来时，往它里面写也拒。
+    this.assertNotHostDir(joined);
     return joined;
   }
 
@@ -409,9 +462,11 @@ export class NodeWorkspace {
       if (anchor !== root && !inside(root, anchor)) {
         throw createPrologueError("ROOT_PATH_DENIED", "Path is outside the authorized root.");
       }
+      this.assertNotHostDir(anchor);
       throw createPrologueError("ROOT_NOT_FOUND", "Path was not found.");
     }
     assertInsideAndUnprotected(root, canonical, "read");
+    this.assertNotHostDir(canonical);
     return canonical;
   }
 
@@ -447,7 +502,7 @@ export class NodeWorkspace {
         } catch {
           continue;
         }
-        if (!inside(root, canonical)) {
+        if (!inside(root, canonical) || this.insideHostDir(canonical)) {
           continue;
         }
         seen = this.walk(root, canonical, seen, visit);
@@ -479,6 +534,13 @@ function assertInsideAndUnprotected(root: string, canonical: string, access: Pat
   // 按**真实路径**再判一次：`.git/HEAD` 是链到 `.git/config` 的符号链接时，这里拦得住。
   const held = protectedSegmentOf(rel.replaceAll("\\", "/").split("/"), access);
   if (held !== undefined) throw protectedPathError(held, access);
+  // 硬敏感也按真实路径再判（`C-03`）：域那一侧只看得见点名的路径，`dist/cfg` 链到 `../.env` 时它看不出来。
+  if (hitsHardSensitive(rel)) {
+    throw createPrologueError(
+      "ROOT_PATH_PROTECTED",
+      "That path resolves to a credential file and is not reachable through the workspace.",
+    );
+  }
 }
 
 function rejectDanglingSymlink(joined: string): void {
@@ -632,6 +694,11 @@ export function watchRoot(input: {
   readonly onChange: (event: WorkspaceChange) => void;
   /** 合并窗口：这段时间内同一条路径的多次改动算一条。 */
   readonly coalesceMs?: number;
+  /**
+   * Host 自己的目录（存储根）。落在根里时，它里面的变动是 Host 自己在写，不是工作区的改动——不发
+   * （和读写守卫同一种比法：真实路径、大小写不敏感）。
+   */
+  readonly hostDirs?: readonly string[];
 }): WorkspaceWatch {
   const window = input.coalesceMs ?? DEFAULT_COALESCE_MS;
   /** 攒着还没发的：路径 → 合并了几条 + 定时器。 */
@@ -669,6 +736,10 @@ export function watchRoot(input: {
      */
     if (relative === basename(input.absolute) || relative === "" || relative === ".") {
       return;
+    }
+    if (input.hostDirs !== undefined && input.hostDirs.length > 0) {
+      const key = comparableKey(join(input.absolute, relative));
+      if (input.hostDirs.some((dir) => inside(comparableKey(dir), key))) return;
     }
     const held = pending.get(relative);
     if (held !== undefined) {
@@ -717,3 +788,27 @@ export function watchRoot(input: {
  * 的话，一次编辑器保存会发出一串看起来像四个人在改同一个文件的事件。
  */
 const DEFAULT_COALESCE_MS = 60;
+
+/** 默认文件系统不区分大小写的平台。 */
+const CASE_INSENSITIVE = process.platform === "darwin" || process.platform === "win32";
+
+/**
+ * 比较用的路径键：最近一个存在的上级取 `realpath.native`（磁盘上真正的大小写、符号链接解开），没建出来的
+ * 那几段原样接上。在大小写不敏感的平台（macOS、Windows）上整串按小写比——那里 `.Prologue/Store` 就是
+ * `.prologue/store`；Linux 上按原样比。
+ */
+function comparableKey(path: string): string {
+  const fold = (key: string): string => (CASE_INSENSITIVE ? key.toLowerCase() : key);
+  let probe = resolve(path);
+  const rest: string[] = [];
+  for (;;) {
+    try {
+      return fold(join(realpathSync.native(probe), ...rest));
+    } catch {
+      const up = dirname(probe);
+      if (up === probe) return fold(join(probe, ...rest));
+      rest.unshift(basename(probe));
+      probe = up;
+    }
+  }
+}

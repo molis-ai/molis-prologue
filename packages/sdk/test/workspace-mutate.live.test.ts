@@ -138,14 +138,19 @@ describe("edit 的替换串原样写入，多处命中报行号", () => {
 });
 
 describe("超过 64KB 的文件", () => {
-  it("整读仍被拒并指向行窗；按行窗读得到任意一段；edit 照样能改", async () => {
+  it("W-03：整读交前段并标明截断；行窗超 2000 行夹紧；按行窗读得到任意一段；edit 照样能改", async () => {
     const lines = Array.from({ length: 6000 }, (_, index) => `/* padding ${index + 1} */`);
     writeFileSync(join(project, "styles.ts"), `${lines.join("\n")}\n.coding-tool-state[data-tone=unknown] { color: amber; }\n`);
     const { runtime, root } = await ready();
     try {
       const runner = runtime.createSystemToolRunner(root.ref);
       const tool = (name: string) => runtime.systemTools.find(one => one.name === name)!.registration;
-      await expect(runner({ registration: tool("read"), args: { path: "styles.ts" } })).rejects.toThrow(/offset and limit/);
+      const head = String(await runner({ registration: tool("read"), args: { path: "styles.ts" } }));
+      expect(head.startsWith("/* padding 1 */\n/* padding 2 */\n")).toBe(true);
+      expect(head).toMatch(/\n\[truncated, totalLines=6001: lines 1–\d+ shown; pass offset and limit to read the rest\]$/);
+      expect(Buffer.byteLength(head)).toBeLessThan(64 * 1024 + 200);
+      const wide = String(await runner({ registration: tool("read"), args: { path: "styles.ts", offset: 1, limit: 2500 } }));
+      expect(wide.endsWith("/* padding 2000 */\n[lines 1–2000 of 6001]")).toBe(true);
       const window = await runner({ registration: tool("read"), args: { path: "styles.ts", offset: 5999, limit: 5 } });
       expect(window).toBe("/* padding 5999 */\n/* padding 6000 */\n.coding-tool-state[data-tone=unknown] { color: amber; }\n[lines 5999–6001 of 6001]");
       const observation = await runner({ registration: tool("edit"), args: {
@@ -161,6 +166,42 @@ describe("超过 64KB 的文件", () => {
 
 // 真实 Host 证据：真实磁盘、真实写入、真实进程。
 describe("真实 Host 上的补丁", () => {
+  it("W-04：无变化的补丁算成功——模型的 write / edit 答「没变」、零写入零检查点；preparePatch 交回没有改动块的计划", async () => {
+    const { runtime, root } = await ready({ rules: [{ source: "user", effect: "ask", match: { what: "path", under: [] } }] });
+    try {
+      const runner = runtime.createSystemToolRunner(root.ref);
+      const tool = (name: string) => runtime.systemTools.find(one => one.name === name)!.registration;
+      let asked = 0;
+      const gate = { awaitApproval: async (effect: { ref: Parameters<typeof runtime.effects.cancel>[0] }) => {
+        asked += 1;
+        return runtime.effects.cancel(effect.ref);
+      } };
+      await runner({ registration: tool("read"), args: { path: "a.ts" } });
+      const wrote = await runner({ registration: tool("write"), args: { path: "a.ts", text: "export const a = 1;\n" }, gate });
+      expect(wrote).toContain("unchanged a.ts");
+      const edited = await runner({ registration: tool("edit"), args: { path: "a.ts", find: "a = 1", replace: "a = 1" }, gate });
+      expect(edited).toContain("unchanged a.ts");
+      expect(asked).toBe(0);
+      expect(onDisk()).toBe("export const a = 1;\n");
+      const mutator = runtime.createMutator({ rootRef: root.ref, mode: "build" });
+      expect(await mutator.checkpoints()).toEqual([]);
+      const plan = await mutator.preparePatch({ path: "a.ts", nextText: "export const a = 1;\n" });
+      expect(plan.preview.hunks).toEqual([]);
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("W-04：无变化的计划直接送 applyPatch 照样走链成功——回执、检查点都是真的，盘上不变", async () => {
+    const { runtime, root, now } = await ready();
+    try {
+      const mutator = runtime.createMutator({ rootRef: root.ref, mode: "build" });
+      const plan = await mutator.preparePatch({ path: "a.ts", nextText: "export const a = 1;\n" });
+      const receipt = await mutator.applyPatch(plan, now);
+      expect(receipt.digest).toBe(sha256("export const a = 1;\n"));
+      expect((await mutator.checkpoints()).map((one) => one.checkpointId)).toContain(receipt.checkpointId);
+      expect(onDisk()).toBe("export const a = 1;\n");
+    } finally { await runtime.shutdown(); }
+  });
+
   it("准备阶段磁盘写入为零，Diff 可见", async () => {
     const { runtime, root } = await ready();
     const mutator = runtime.createMutator({ rootRef: root.ref, mode: "build" });
@@ -383,6 +424,30 @@ describe("真实 Host 上的命令", () => {
     } finally {
       delete process.env.PROLOGUE_SECRET_PROBE;
     }
+  });
+
+  it("W-05：不给 timeoutMs 的命令默认 120 秒，`config.workspace.commandTimeoutMs` 改得了", async () => {
+    const { runtime, root } = await ready();
+    try {
+      const plan = runtime.createMutator({ rootRef: root.ref, mode: "build" }).prepareCommand({ executable: "node", argv: ["-v"] });
+      expect(plan.timeoutMs).toBe(120_000);
+    } finally { await runtime.shutdown(); }
+    const configured = await createRuntime({
+      app: APP,
+      host: createNodeHost({ storageRoot: store }),
+      preset: "local-agent",
+      posture: { sandbox: "workspace-write" },
+      rules: ALLOW_WRITES,
+      config: { workspace: { commandTimeoutMs: 150 } },
+    });
+    try {
+      const at = await configured.workspace.authorize({ path: project });
+      const mutator = configured.createMutator({ rootRef: at.ref, mode: "build" });
+      const plan = mutator.prepareCommand({ executable: "sleep", argv: ["5"] });
+      expect(plan.timeoutMs).toBe(150);
+      const receipt = await mutator.runCommand(plan, await configured.readClock());
+      expect(receipt.timedOut).toBe(true);
+    } finally { await configured.shutdown(); }
   });
 
   it("超时有明确终态，不写成失败或成功", async () => {

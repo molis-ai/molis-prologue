@@ -1,9 +1,10 @@
 import { createIgnoreRules } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
+import { NodeWorkspace } from "../src/host/plugin/node-workspace.js";
 import { createHash } from "node:crypto";
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   createRuntime,
@@ -97,9 +98,15 @@ describe("真实 Host 上的授权根", () => {
     const root = await runtime.workspace.authorize({ path: a });
     // 普通文件可写。
     expect(runtime.workspace.canWrite(root.ref, "src/one.ts")).toBe(true);
-    // 元数据目录不行：能改它们就等于能改执行本身。
+    // 元数据目录不行：能改 `.git` 就等于能改版本库本身（C-03）。
+    expect([...READ_ONLY_METADATA]).toEqual([".git", "node_modules"]);
     for (const dir of READ_ONLY_METADATA) {
       expect(runtime.workspace.canWrite(root.ref, `${dir}/anything`), dir).toBe(false);
+    }
+    expect(runtime.workspace.canWrite(root.ref, ".git/hooks/pre-commit")).toBe(false);
+    // W-02：项目自己的配置目录按档位可写。
+    for (const path of [".claude/settings.json", ".prologue/instructions.md", ".husky/pre-commit"]) {
+      expect(runtime.workspace.canWrite(root.ref, path), path).toBe(true);
     }
     // 这台 Host 连读也不放行（`.git/config` 可能带凭证）。
     // 但**理由必须诚实**：这条路径在根里，它是被保护的，不是「越根」。
@@ -110,7 +117,7 @@ describe("真实 Host 上的授权根", () => {
     await runtime.shutdown();
   });
 
-  it("HP-17：node_modules 里的东西和 .git/HEAD 只读放开；.git 里别的、.prologue 和一切写照旧挡住", async () => {
+  it("HP-17：node_modules 里的东西和 .git/HEAD 只读放开；.git 里别的和一切写照旧挡住；.prologue 能读能写（W-02）", async () => {
     mkdirSync(join(a, "node_modules", "pkg"), { recursive: true });
     writeFileSync(join(a, "node_modules", "pkg", "index.d.ts"), "export declare const x: number;\n");
     writeFileSync(join(a, ".git", "HEAD"), "ref: refs/heads/main\n");
@@ -129,15 +136,157 @@ describe("真实 Host 上的授权根", () => {
     expect((await host.readFile({ rootRef: root.ref, path: ".git/HEAD" })).text).toBe("ref: refs/heads/main\n");
     expect((await host.readBytes({ rootRef: root.ref, path: ".git/HEAD", offset: 0, length: 3 })).bytes.byteLength).toBe(3);
 
-    for (const path of [".git/config", ".git/objects/ab/cdef", ".git", ".prologue/state", "sub/.git/HEAD"]) {
+    for (const path of [".git/config", ".git/objects/ab/cdef", ".git", "sub/.git/HEAD"]) {
       const error = await failure(() => host.readFile({ rootRef: root.ref, path }));
       expect(error.code, path).toBe("ROOT_PATH_PROTECTED");
     }
-    for (const path of ["node_modules/pkg/index.d.ts", ".git/HEAD"]) {
+    expect((await host.readFile({ rootRef: root.ref, path: ".prologue/state" })).text).toBe("x");
+    await host.applyPatch({ rootRef: root.ref, path: ".prologue/state", baseText: "x", baseExists: true, nextText: "y" });
+    expect(readFileSync(join(a, ".prologue", "state"), "utf8")).toBe("y");
+    for (const path of ["node_modules/pkg/index.d.ts", ".git/HEAD", ".git/config", ".git/hooks/pre-commit"]) {
       const removed = await failure(() => host.changePath({ rootRef: root.ref, path }));
       expect(removed.code, path).toBe("ROOT_PATH_PROTECTED");
       const patched = await failure(() => host.applyPatch({ rootRef: root.ref, path, baseText: "", baseExists: true, nextText: "pwned" }));
       expect(patched.code, path).toBe("ROOT_PATH_PROTECTED");
+    }
+  });
+
+  it("W-02：经同一条写链改 `.claude` / `.prologue` / `.husky`；`.git/hooks` 照旧拒、零写入（C-03）", async () => {
+    const runtime = await createRuntime({
+      app: APP,
+      host: createNodeHost({ storageRoot: mkdtempSync(join(tmpdir(), "prologue-ws-store-")) }),
+      preset: "local-agent",
+      posture: { sandbox: "workspace-write" },
+      rules: [{ source: "user", effect: "allow", kinds: ["local_write"] }],
+    });
+    try {
+      const root = await runtime.workspace.authorize({ path: a });
+      const mutator = runtime.createMutator({ rootRef: root.ref, mode: "build" });
+      for (const path of [".claude/settings.json", ".prologue/instructions.md", ".husky/pre-commit"]) {
+        const plan = await mutator.preparePatch({ path, nextText: `written ${path}\n` });
+        await mutator.applyPatch(plan, await runtime.readClock());
+        expect(readFileSync(join(a, path), "utf8"), path).toBe(`written ${path}\n`);
+      }
+      const hook = await failure(() => mutator.preparePatch({ path: ".git/hooks/pre-commit", nextText: "pwned\n" }));
+      expect(hook.code).toBe("ROOT_PATH_PROTECTED");
+      expect(() => readFileSync(join(a, ".git", "hooks", "pre-commit"))).toThrow();
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it("单一写主人：根里装着 Host 自己的存储时，读、写、检索、命令工作目录、授权都进不去（按真实路径，与名字无关）", async () => {
+    // a 当成一个「家目录」：存储不在 `.prologue` 下，证明判据是 Host 自己的存储路径，不是目录名。
+    const store = join(a, "appdata", "store");
+    const host = createNodeHost({ storageRoot: store });
+    await host.declareSandbox({ posture: "workspace-write" });
+    mkdirSync(store, { recursive: true });
+    writeFileSync(join(store, "probe.txt"), "STORE_ONLY_TOKEN\n");
+    writeFileSync(join(a, "appdata", "other.txt"), "sibling\n");
+    symlinkSync(store, join(a, "store-link"));
+    mkdirSync(join(a, ".prologue"));
+    const root = await host.authorizeRoot({ path: a });
+    const refused = async (run: () => Promise<unknown>, what: string) =>
+      expect((await failure(run)).code, what).toBe("ROOT_PATH_PROTECTED");
+    try {
+    await refused(() => host.readFile({ rootRef: root.ref, path: "appdata/store/probe.txt" }), "read");
+    await refused(() => host.readBytes({ rootRef: root.ref, path: "appdata/store/probe.txt", offset: 0, length: 4 }), "readBytes");
+    await refused(() => host.readFile({ rootRef: root.ref, path: "store-link/probe.txt" }), "read via symlink");
+    await refused(() => host.readFile({ rootRef: root.ref, path: "appdata/store/missing.txt" }), "read missing");
+    await refused(() => host.listDir({ rootRef: root.ref, path: "appdata/store" }), "list");
+    await refused(() => host.applyPatch({ rootRef: root.ref, path: "appdata/store/new.txt", baseText: "", baseExists: false, nextText: "x" }), "create");
+    await refused(() => host.applyPatch({ rootRef: root.ref, path: "appdata/store/probe.txt", baseText: "STORE_ONLY_TOKEN\n", baseExists: true, nextText: "x" }), "overwrite");
+    await refused(() => host.changePath({ rootRef: root.ref, path: "appdata/store/probe.txt" }), "delete");
+    await refused(() => host.changePath({ rootRef: root.ref, path: "appdata/other.txt", to: "appdata/store/moved.txt" }), "rename into");
+    // 存储的上级：删、挪、`rm -r -f` 都会带走整个存储（M1）。
+    await refused(() => host.changePath({ rootRef: root.ref, path: "appdata", to: "elsewhere" }), "move an ancestor");
+    expect((await failure(() => host.runCommand({ rootRef: root.ref, executable: "rm", argv: ["-r", "-f", "appdata"], cwd: ".", envAllowlist: ["PATH"], timeoutMs: 5_000 }))).code).toBe("COMMAND_DENIED");
+    await refused(() => host.runCommand({ rootRef: root.ref, executable: "ls", argv: [], cwd: "appdata/store", envAllowlist: ["PATH"], timeoutMs: 5_000 }), "cwd");
+    await refused(() => host.authorizeRoot({ path: store }), "authorize the store");
+    await refused(() => host.authorizeRoot({ path: join(store, "..", "store") }), "authorize the store by another spelling");
+    expect((await host.searchFiles({ rootRef: root.ref, query: "STORE_ONLY_TOKEN", path: "." })).matches).toEqual([]);
+    expect(readFileSync(join(store, "probe.txt"), "utf8")).toBe("STORE_ONLY_TOKEN\n");
+    expect(() => readFileSync(join(store, "new.txt"))).toThrow();
+
+    // 旁边的照常：同一个父目录里的别的文件、项目自己的 `.prologue`。
+    expect((await host.readFile({ rootRef: root.ref, path: "appdata/other.txt" })).text).toBe("sibling\n");
+    await host.applyPatch({ rootRef: root.ref, path: ".prologue/instructions.md", baseText: "", baseExists: false, nextText: "mine\n" });
+    expect(readFileSync(join(a, ".prologue", "instructions.md"), "utf8")).toBe("mine\n");
+    expect(readFileSync(join(a, "appdata", "other.txt"), "utf8")).toBe("sibling\n");
+    } finally {
+      await host.closeStorage();
+    }
+  });
+
+  it("单一写主人：大小写变体（`.Prologue/Store`）绕不过；用大小写变体授权的根照样进不去；祖先 `rm -r -f .prologue` 被拒", async () => {
+    const store = join(a, ".prologue", "store", "node");
+    const host = createNodeHost({ storageRoot: store });
+    await host.declareSandbox({ posture: "workspace-write" });
+    try {
+      mkdirSync(store, { recursive: true });
+      writeFileSync(join(store, "probe.txt"), "STORE_ONLY_TOKEN\n");
+      const refused = async (run: () => Promise<unknown>, what: string) =>
+        expect((await failure(run)).code, what).toBe("ROOT_PATH_PROTECTED");
+      const caseInsensitive = existsSync(join(a, ".PROLOGUE"));
+      // 大小写不敏感的盘（macOS 默认）上才有变体可试；区分大小写的盘（Linux）上就用原名试，那里按原样比。
+      const variant = caseInsensitive ? ".Prologue/Store/Node" : ".prologue/store/node";
+      for (const root of [await host.authorizeRoot({ path: a }), ...(caseInsensitive ? [await host.authorizeRoot({ path: join(a, "..", basename(a).toUpperCase()) })] : [])]) {
+        await refused(() => host.readFile({ rootRef: root.ref, path: `${variant}/probe.txt` }), "read");
+        await refused(() => host.listDir({ rootRef: root.ref, path: variant }), "list");
+        await refused(() => host.applyPatch({ rootRef: root.ref, path: `${variant}/new.txt`, baseText: "", baseExists: false, nextText: "x" }), "write");
+        await refused(() => host.applyPatch({ rootRef: root.ref, path: `${variant}/probe.txt`, baseText: "STORE_ONLY_TOKEN\n", baseExists: true, nextText: "x" }), "overwrite");
+        expect((await failure(() => host.runCommand({ rootRef: root.ref, executable: "rm", argv: ["-r", "-f", ".prologue"], cwd: ".", envAllowlist: ["PATH"], timeoutMs: 5_000 }))).code).toBe("COMMAND_DENIED");
+        expect((await failure(() => host.runCommand({ rootRef: root.ref, executable: "rm", argv: ["-r", "-f", caseInsensitive ? ".Prologue" : ".prologue/store"], cwd: ".", envAllowlist: ["PATH"], timeoutMs: 5_000 }))).code).toBe("COMMAND_DENIED");
+      }
+      await refused(() => host.authorizeRoot({ path: join(a, variant) }), "authorize a case variant of the store");
+      expect(readFileSync(join(store, "probe.txt"), "utf8")).toBe("STORE_ONLY_TOKEN\n");
+      expect(existsSync(join(store, "new.txt"))).toBe(false);
+    } finally {
+      await host.closeStorage();
+    }
+  });
+
+  it("单一写主人：Host 的存储目录还没建出来时，往它里面写也拒（按完整路径判）", () => {
+    const workspace = new NodeWorkspace([join(a, ".prologue", "store", "node")]);
+    const grant = workspace.authorize(a);
+    expect(existsSync(join(a, ".prologue"))).toBe(false);
+    let refused: PrologueError | undefined;
+    try {
+      workspace.resolveForWrite(grant.ref.id, ".prologue/store/node/new.txt");
+    } catch (error) {
+      refused = error as PrologueError;
+    }
+    expect(refused?.code).toBe("ROOT_PATH_PROTECTED");
+    // 旁边的照常。
+    expect(workspace.resolveForWrite(grant.ref.id, ".prologue/instructions.md")).toBe(join(realpathSync(a), ".prologue", "instructions.md"));
+  });
+
+  it("C-03：点名一条链到真凭据的路径（`dist/cfg -> ../.env`）也读不到、写不进——Host 按真实路径再判", async () => {
+    writeFileSync(join(a, ".env"), "SECRET_TOKEN=must-not-be-seen\n");
+    writeFileSync(join(a, ".env.example"), "API_KEY=\n");
+    mkdirSync(join(a, "dist"));
+    symlinkSync(join(a, ".env"), join(a, "dist", "cfg"));
+    symlinkSync(join(a, ".env.example"), join(a, "dist", "example"));
+    const host = createNodeHost({ storageRoot: join(b, "storage") });
+    await host.declareSandbox({ posture: "workspace-write" });
+    const root = await host.authorizeRoot({ path: a });
+    expect((await failure(() => host.readFile({ rootRef: root.ref, path: "dist/cfg" }))).code).toBe("ROOT_PATH_PROTECTED");
+    expect((await failure(() => host.readBytes({ rootRef: root.ref, path: "dist/cfg", offset: 0, length: 4 }))).code).toBe("ROOT_PATH_PROTECTED");
+    const write = await failure(() =>
+      host.applyPatch({ rootRef: root.ref, path: "dist/cfg", baseText: "SECRET_TOKEN=must-not-be-seen\n", baseExists: true, nextText: "pwned\n" }),
+    );
+    expect(write.code).toBe("ROOT_PATH_PROTECTED");
+    expect(readFileSync(join(a, ".env"), "utf8")).toBe("SECRET_TOKEN=must-not-be-seen\n");
+    // 域那一层点名的是 `dist/cfg`（被忽略的构建目录，W-01 下点名可读）：照样被 Host 挡住。
+    const runtime = await ready();
+    try {
+      const domainRoot = await runtime.workspace.authorize({ path: a });
+      const reader = runtime.workspace.reader(domainRoot.ref, runtime.workspace.ignoreFor(domainRoot.ref));
+      expect((await failure(() => reader.read({ path: "dist/cfg" }))).code).toBe("ROOT_PATH_PROTECTED");
+      // 模板不是凭据：链过去也照读。
+      expect((await reader.read({ path: "dist/example" })).text).toBe("API_KEY=\n");
+    } finally {
+      await runtime.shutdown();
     }
   });
 

@@ -311,6 +311,7 @@ export function assembleStorage(
     host: input.host,
     defaultPosture: posture.sandbox,
     defaultIgnored: runtimeConfig.context.ignored,
+    ...(runtimeConfig.workspace.read === undefined ? {} : { readLimits: runtimeConfig.workspace.read }),
   });
   return {
     ledgerFailures,

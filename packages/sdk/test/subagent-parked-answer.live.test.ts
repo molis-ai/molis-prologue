@@ -38,7 +38,7 @@ for (const failure of ["none", "delivery", "projection", "projection-held", "par
   let prepareGuardedWrite: (() => Promise<void>) | undefined;
   const refreshing = new Promise<void>(resolve => { entered = resolve; }), held = new Promise<void>(resolve => { release = resolve; });
   const open = async () => {
-    const host = withoutObservations(createNodeHost({ storageRoot: home }));
+    const host = withoutObservations(createNodeHost({ storageRoot: join(home, "store") }));
     const commitBatch = host.storage.commitBatch.bind(host.storage), commit = host.storage.commit.bind(host.storage), list = host.storage.list.bind(host.storage);
     const storage: PrologueHost["storage"] = new Proxy(host.storage, { get(target, name) {
       if (name === "commitGuarded") return async (inputs: Parameters<NonNullable<PrologueHost["storage"]["commitGuarded"]>>[0], check: () => void) => {
@@ -117,13 +117,10 @@ for (const failure of ["none", "delivery", "projection", "projection-held", "par
   await expect(runtime.sessions.answerInterrupted(child.session, child.run, before.version, pending.ref, { kind: "text", text: "duplicate" })).rejects.toMatchObject({ code: "PENDING_ALREADY_SETTLED" });
   if (renewedRoot !== undefined && workspace !== undefined) {
     const broader = await runtime.workspace.authorize({ path: workspace, posture: "workspace-write" });
-    const used = await runtime.workspace.authorize({ path: workspace, posture: "read-only" });
-    await runtime.workspace.reader(used.ref, runtime.workspace.ignoreFor(used.ref)).read({ path: "current.txt" });
     await expect(runtime.subagents.continue(resume)).rejects.toMatchObject({ code: "ROOT_NOT_FOUND" });
     await expect(runtime.subagents.continue({ ...resume, renewedRoot: { ...renewedRoot, current: renewedRoot.previous } })).rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
     await expect(runtime.subagents.continue({ ...resume, renewedRoot: { ...renewedRoot, current: { ...renewedRoot.current, revision: 2 } } })).rejects.toMatchObject({ code: "ROOT_NOT_FOUND" });
     await expect(runtime.subagents.continue({ ...resume, renewedRoot: { ...renewedRoot, current: broader.ref } })).rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
-    await expect(runtime.subagents.continue({ ...resume, renewedRoot: { ...renewedRoot, current: used.ref } })).rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
     await expect(runtime.subagents.continue({ ...resume, agent: { ...resume.agent, toolNames: ["write"] }, renewedRoot })).rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
     await expect(runtime.subagents.continue({ ...resume, expected: { ...expected, parent: { ...expected.parent, run: { ...expected.parent.run, revision: 2 } } }, renewedRoot })).rejects.toMatchObject({ code: "SUBAGENT_NOT_FOUND" });
     const { expected: _expected, ...unbound } = resume;

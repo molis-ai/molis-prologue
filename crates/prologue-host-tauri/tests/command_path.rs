@@ -3,7 +3,9 @@
 //! 授权根里放一个可执行的 `fakecheck`，根外的绝对目录里放另一个，看 Host 跑的是哪一个；拼出来的 `PATH` 本身
 //! 用 `env` 看。这些用例改本进程的 `PATH`，所以单独一个测试二进制，并且彼此用一把锁串起来。
 #![cfg(unix)]
-use prologue_host_tauri::testing::{CommandReceipt, Processes, SpawnOptions, authorize};
+use prologue_host_tauri::testing::{
+    CommandReceipt, Processes, SpawnOptions, authorize, guard_host_dir, read_text,
+};
 use std::collections::HashMap;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -247,6 +249,72 @@ fn rm_only_touches_paths_inside_the_root() {
     assert!(!dirs.root.join("build").exists());
 }
 
+/// 单一写主人：Host 自己的存储落在根里时，`rm -r -f` 它的上级被拒、存储完好；大小写变体也进不去。
+/// 和 Node Host 同一条规则。
+#[test]
+fn removing_an_ancestor_of_the_host_store_is_refused() {
+    let dirs = dirs("store");
+    let store = dirs.root.join(".prologue").join("store");
+    fs::create_dir_all(&store).expect("store");
+    fs::write(store.join("probe.txt"), "STORE_ONLY_TOKEN\n").expect("probe");
+    fs::create_dir_all(dirs.root.join(".prologue/skills")).expect("skills");
+    guard_host_dir(store.clone());
+    let roots = Arc::new(Mutex::new(HashMap::new()));
+    let grant = authorize(dirs.root.display().to_string(), &roots).expect("authorize");
+    let processes = Processes::with_roots(Arc::clone(&roots));
+    let rm = |argv: &[&str]| {
+        with_path("/usr/bin:/bin", || {
+            processes
+                .run_command(
+                    "rm",
+                    &argv.iter().map(|one| one.to_string()).collect::<Vec<_>>(),
+                    &dirs.root,
+                    &["PATH".into()],
+                    5_000,
+                    None,
+                    None,
+                    &SpawnOptions::default(),
+                )
+                .map_err(|error| error.code().to_owned())
+        })
+    };
+    // 大小写不敏感的盘（macOS 默认）上 `.Prologue` 就是 `.prologue`；敏感的盘上它是另一条路径，不在这里试。
+    let case_insensitive = dirs.root.join(".PROLOGUE").exists();
+    let mut refused = vec![
+        vec!["-r", "-f", ".prologue"],
+        vec!["-r", "-f", ".prologue/store"],
+    ];
+    if case_insensitive {
+        refused.push(vec!["-r", "-f", ".Prologue"]);
+    }
+    for argv in refused {
+        assert_eq!(
+            rm(&argv).err().as_deref(),
+            Some("COMMAND_DENIED"),
+            "{argv:?}"
+        );
+    }
+    assert_eq!(
+        fs::read_to_string(store.join("probe.txt")).expect("store intact"),
+        "STORE_ONLY_TOKEN\n"
+    );
+    // 存储旁边的照常删得掉。
+    assert_eq!(
+        rm(&["-r", "-f", ".prologue/skills"]).expect("rm").exit_code,
+        Some(0)
+    );
+    // 大小写不敏感的盘上，`.Prologue/Store` 就是存储。
+    let variant = if case_insensitive {
+        ".Prologue/Store/probe.txt"
+    } else {
+        ".prologue/store/probe.txt"
+    };
+    let Err(error) = read_text(grant.root_ref.clone(), variant.into(), &roots) else {
+        panic!("{variant} must be refused");
+    };
+    assert_eq!(error.code(), "ROOT_PATH_PROTECTED", "{variant}");
+}
+
 #[test]
 fn absolute_entries_outside_still_resolve_and_a_dot_before_them_is_dropped() {
     let dirs = dirs("absolute");
@@ -259,7 +327,7 @@ fn absolute_entries_outside_still_resolve_and_a_dot_before_them_is_dropped() {
 #[test]
 fn background_and_interactive_share_the_same_rule() {
     let dirs = dirs("background");
-    let processes = processes(&dirs.root, &[]);
+    let processes = Arc::new(processes(&dirs.root, &[]));
     let dropped = with_path(".", || {
         processes.start_background(
             "fakecheck",
@@ -288,16 +356,19 @@ fn background_and_interactive_share_the_same_rule() {
         )
     });
     assert!(kept.is_ok(), "{kept:?}");
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(3);
-    let output = loop {
-        let output = processes.read_background("kept", 0).expect("read");
-        if output.done || std::time::Instant::now() >= until {
-            break output;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    };
-    assert_eq!(output.exit_code, Some(0));
-    assert_eq!(output.stdout, "OUTSIDE\n");
+    // 等它真的结束（Host 那侧的条件变量），不按固定的几秒轮询：机器忙时一条小脚本也可能起得慢。
+    // 外面再包一层很宽的上限，只为 Host 出毛病时用例报错而不是永远挂住——不是为了让它过。
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let waiting = Arc::clone(&processes);
+    std::thread::spawn(move || {
+        let _ = sender.send(waiting.wait_background("kept"));
+    });
+    let receipt = receiver
+        .recv_timeout(std::time::Duration::from_secs(60))
+        .expect("the background command never finished")
+        .expect("wait");
+    assert_eq!(receipt.exit_code, Some(0));
+    assert_eq!(receipt.stdout, "OUTSIDE\n");
 }
 
 #[test]
