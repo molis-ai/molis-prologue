@@ -672,6 +672,28 @@ export async function withInnerScope<I, O>(
   }
 }
 
+/**
+ * 工具里自带时限的那几样（`run-command` 交给 Host 的命令时限、`await-commands` / `await-subagents` 在工具里等的时限）
+ * 给这次调用自己的期限留出的余量：它们先到点，交回的是一个已知的结局（命令 `timed-out` 的回执、「还在跑」），而不是让
+ * 调用的期限先掐、变成一次工具超时。期限很短时最多留它的十分之一。
+ */
+export const CALL_DEADLINE_MARGIN_MS = 1_000;
+
+/** 这次调用里自带的时限最多能给多久：调用自己的期限减去余量。 */
+export function withinCallDeadline(call: Pick<ToolCall, "registration">): number {
+  const callMs = call.registration.timeoutMs;
+  return Math.max(0, callMs - Math.min(CALL_DEADLINE_MARGIN_MS, Math.floor(callMs / 10)));
+}
+
+/**
+ * 这一次等待最多等多久：要的那么久，但**不超过 `withinCallDeadline`**。到了这个数就是一次普通的「还在跑」，
+ * 再调一次接着等。`capped` 说的是这一次是不是被期限截短了。
+ */
+export function boundedWait(askedMs: number, call: Pick<ToolCall, "registration">): { readonly waitMs: number; readonly capped: boolean } {
+  const ceiling = withinCallDeadline(call);
+  return askedMs > ceiling ? { waitMs: ceiling, capped: true } : { waitMs: askedMs, capped: false };
+}
+
 export function mergeAbort(
   abort: ToolAbort | undefined,
   signal: AbortSignal | undefined,

@@ -41,30 +41,6 @@ describe("闭集里每个名字都有人干活", () => {
     expect(orphans).toEqual([]);
   });
 
-  it("`bounded-script` 报的是「SDK 还没做」，不是「这台没接」", async () => {
-    const runtime = await createRuntime({
-      app: { appId: "prologue.harness", appVersion: "0.1.0" },
-      host: createMemoryHost({ files: { "a.ts": "x\n" } }),
-      preset: "local-agent",
-      network: { model: true },
-      posture: { sandbox: "workspace-write" },
-      rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
-    });
-    const grant = await runtime.workspace.authorize({ path: "/project" });
-    const runner = runtime.createSystemToolRunner(grant.ref);
-    const registration = runtime.systemTools.find((one) => one.name === "bounded-script");
-    let failure: PrologueError | undefined;
-    try {
-      await runner({ registration: registration!.registration, args: { source: "echo hi" } });
-    } catch (caught) {
-      failure = caught as PrologueError;
-    }
-    expect(failure?.code).toBe("TOOL_UNAVAILABLE");
-    // 两句话意思不同：一个该去装，一个装不了。
-    expect(failure?.safeMessage).toContain("not implemented in this SDK yet");
-    expect(failure?.safeMessage).toContain("arbitrary eval");
-  });
-
   it("没接执行器的名字**仍在闭集里**，报不可用而不是消失", async () => {
     const runtime = await createRuntime({
       app: { appId: "prologue.harness", appVersion: "0.1.0" },

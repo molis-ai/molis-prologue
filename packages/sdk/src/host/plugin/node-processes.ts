@@ -11,7 +11,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { basename, isAbsolute, relative, resolve, sep } from "node:path";
-import { createPrologueError, isPrologueError } from "../../kernel/core/index.js";
+import { armBoundedTimeout, createPrologueError, isPrologueError } from "../../kernel/core/index.js";
 import { commandEnv } from "./node-command-env.js";
 import {
   normalizeSandboxGrants,
@@ -676,7 +676,7 @@ export class NodeProcesses {
           return;
         }
         settled = true;
-        clearTimeout(timer);
+        disarmTimer();
         clearInterval(poll);
         if (commandId !== undefined) {
           this.running.delete(commandId);
@@ -781,15 +781,18 @@ export class NodeProcesses {
         }
       };
 
-      const timer = setTimeout(() => {
+      /*
+       * 命令时限来自请求（模型的 `run-command` 是调用期限，可以配得很大）。原生 `setTimeout` 过了 2^31-1 ms 会在约 1 ms
+       * 后就响，命令一起来就被当成超时掐掉：用分段的定时器，到点才响。
+       */
+      const disarmTimer = armBoundedTimeout(Math.max(request.timeoutMs, 1), () => {
         if (settled || entry.cancelled) {
           return;
         }
         entry.timedOut = true;
         killTree();
         consider();
-      }, Math.max(request.timeoutMs, 1));
-      timer.unref?.();
+      });
 
       const poll = setInterval(consider, 15);
       poll.unref?.();

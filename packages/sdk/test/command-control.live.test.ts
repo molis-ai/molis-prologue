@@ -631,7 +631,7 @@ describe("命令实际回执的公开持久消费", () => {
   }, 15_000);
 });
 
-it("命令已执行但持久回执保存失败：停止对账，不能进入下一轮重复执行", async () => {
+it("命令已执行但附带的命令记录没存下：结果照常交回、说一声别重跑，不锁对账、不重复执行", async () => {
   const base = createNodeHost({ storageRoot: store });
   const storage = new Proxy(base.storage, { get(target, key) {
     if (key === "commitBatch") return async (records: Parameters<typeof base.storage.commitBatch>[0]) => {
@@ -641,7 +641,7 @@ it("命令已执行但持久回执保存失败：停止对账，不能进入下�
     const value = Reflect.get(target, key);
     return typeof value === "function" ? value.bind(target) : value;
   } });
-  const host = withScriptedModel({ ...base, storage }, [callTool("save-failed", "run-command", { executable: "node", argv: ["-e", "require('fs').appendFileSync('ran.txt','x')"] })]);
+  const host = withScriptedModel({ ...base, storage }, [callTool("save-failed", "run-command", { executable: "node", argv: ["-e", "require('fs').appendFileSync('ran.txt','x')"] }), say("done")]);
   const runtime = await createRuntime({ app: APP, host, preset: "local-agent", network: { model: true },
     posture: { sandbox: "workspace-write" }, rules: [{ source: "user", effect: "allow", kinds: ["exec", "external_send"] }] });
   const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
@@ -655,8 +655,17 @@ it("命令已执行但持久回执保存失败：停止对账，不能进入下�
     seen.push(event);
     if (["completed", "failed", "cancelled"].includes(event.type)) resolve();
   }));
-  expect(control.state).toBe("reconcile-required");
-  expect(seen.find(event => event.type === "failed")).toMatchObject({ error: { code: "EFFECT_RECONCILE_REQUIRED" } });
+  // The result was in hand: this is not an unknown outcome, so the run is not locked for reconciliation.
+  expect(control.state).not.toBe("reconcile-required");
+  expect(seen.find(event => event.type === "completed")).toBeDefined();
+  const result = seen.find((event): event is Extract<ModelEvent, { type: "tool-result" }> => event.type === "tool-result" && event.callId === "save-failed");
+  expect(result?.outcome).not.toBe("failed");
+  // The note leads the observation: a truncated observation keeps only its head.
+  expect(result?.text).toMatch(/^receipt: not saved .*do not run it again/);
+  expect(result?.text).toContain("exit 0");
+  // The App hears about the record that did not land.
+  expect(runtime.ledgerFailures.filter(entry => entry.kind === "ledger-write-failed").map(entry => entry.detail))
+    .toEqual([expect.stringContaining("(call save-failed) was not saved; the command ran")]);
   expect(seen.filter(event => event.type === "command-receipt")).toEqual([]);
   expect(host.dispatches).toHaveLength(1);
   expect(readFileSync(join(project, "ran.txt"), "utf8")).toBe("x");

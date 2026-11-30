@@ -22,7 +22,7 @@ import {
   type TaskNode,
 } from "../../orchestration/core/index.js";
 import type { InputPointer } from "../../model/core/index.js";
-import type { ToolCall, ToolContext } from "./system-tools-context.js";
+import { boundedWait, type ToolCall, type ToolContext } from "./system-tools-context.js";
 
 /**
  * 失败策略。**缺它整张提案被拒**，所以这里不给默认值。
@@ -241,7 +241,8 @@ export function collaborationTools(tool: ToolContext) {
       }
       return summarize(dispatched.report);
     },
-    async awaitSubagents({ args }: ToolCall): Promise<string> {
+    async awaitSubagents(call: ToolCall): Promise<string> {
+      const { args } = call;
       if (input.subagents === undefined) {
         throw createPrologueError(
           "TOOL_UNAVAILABLE",
@@ -257,12 +258,14 @@ export function collaborationTools(tool: ToolContext) {
         return JSON.stringify({ subagent: args.refs[0], state: page.state, reportOffset: page.offset, totalCharacters: page.total,
           nextReportOffset: page.nextOffset, reportComplete: page.nextOffset === null, text: page.text });
       }
+      // 不比这次调用自己的期限活得久：到点是一次普通的「还在跑」，不是工具超时。
+      const { waitMs, capped } = boundedWait(typeof args.timeoutMs === "number" ? args.timeoutMs : 0, call);
       const outcome = await input.subagents.wait({
         ...(Array.isArray(args.refs)
           ? { refs: (args.refs as unknown[]).map((one) => String(one)) }
           : {}),
         mode: args.mode === "all" ? "all" : "any",
-        timeoutMs: typeof args.timeoutMs === "number" ? args.timeoutMs : 0,
+        timeoutMs: waitMs,
       });
       /*
        * **超时不是失败。** 说清谁回来了、谁还在跑就行——把它变成
@@ -275,6 +278,7 @@ export function collaborationTools(tool: ToolContext) {
         ),
         ...outcome.pending.map((one) => `subagent ${one.ref.id} is still running`),
         outcome.timedOut ? "the wait timed out; the ones above are still running" : "",
+        outcome.timedOut && capped ? `(one call waits at most ${String(waitMs)} ms; call await-subagents again to keep waiting)` : "",
       ]
         .filter((line) => line.length > 0)
         .join("\n");

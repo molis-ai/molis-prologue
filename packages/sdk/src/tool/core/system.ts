@@ -1,6 +1,6 @@
 import type { AssembledModules } from "../../runtime/core/index.js";
 import { SKILL_TOOL_BLUEPRINTS, SKILL_TOOL_NAMES } from "./system-skills.js";
-import type { ToolRegistration } from "./catalog.js";
+import { DEFAULT_TOOL_LIMITS, type ToolRegistration } from "./catalog.js";
 import type { PendingQuestionType } from "../../effect-policy/core/index.js";
 import { commandSubject, namedByOwner, ONE_SHOT_READS, pathSubject } from "./system-effects.js";
 import { TYPED_ASK_USER_DESCRIPTION, typedAskUserParameters } from "./system-ask-user.js";
@@ -20,7 +20,6 @@ export const SYSTEM_TOOL_NAMES = [
   "write",
   "edit",
   "run-command",
-  "bounded-script",
   "fetch-page",
   "ask-user",
   // 第 14 段带进来的两项。需求里的闭集本来就含「派子 Agent」和「调用
@@ -177,6 +176,11 @@ interface Blueprint {
   readonly lockOn?: readonly string[];
   /** 这一笔真正动的是什么。见 `ToolRegistration.subjectOf`。不给 = 经纪人按工具名送。 */
   readonly subjectOf?: ToolRegistration["subjectOf"];
+  /**
+   * 这一样本来就可能跑很久：跑命令、等后台命令或子 Agent、调 Skill / 脚本、出网、出图、说话与听写、动界面。
+   * 它的超时跟 `config.tool.maxTimeoutMs`（这台 Runtime 的天花板）走；不给 = 快的那一档（`config.tool.quickTimeoutMs`）。
+   */
+  readonly runsLong?: true;
 }
 
 /**
@@ -286,6 +290,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
   },
   {
     name: "run-command",
+    runsLong: true,
     description: "Run one executable with explicit argv. Not a shell string.",
     parameters: {
       type: "object",
@@ -328,20 +333,8 @@ const BLUEPRINTS: readonly Blueprint[] = [
     subjectOf: commandSubject,
   },
   {
-    name: "bounded-script",
-    description: "Run a short script with a timeout and bounded output. Not an arbitrary eval.",
-    parameters: {
-      type: "object",
-      properties: { source: { type: "string", description: "The script body." } },
-      required: ["source"],
-    },
-    effectKind: "exec",
-    needs: "workspace",
-    // **锁整个工作区**：它能动任何东西，所以不和别的写同波。
-    lockOn: ["*"],
-  },
-  {
     name: "fetch-page",
+    runsLong: true,
     description: "Fetch one public web page, read-only and bounded. Not a general HTTP backdoor.",
     parameters: {
       type: "object",
@@ -455,6 +448,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
   },
   {
     name: "await-subagents",
+    runsLong: true,
     description:
       "Wait for subagents dispatched in the background: either any one of them or all of them. " +
       "A timeout of 0 just looks at who has finished right now. Timing out is not a failure. " +
@@ -469,7 +463,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
           description: "Which subagents to wait for. Omit to wait for every one dispatched.",
         },
         mode: { type: "string", enum: ["any", "all"], description: "Any one, or all of them." },
-        timeoutMs: { type: "number", description: "How long to wait. 0 looks without waiting." },
+        timeoutMs: { type: "number", description: "How long to wait, at most this call's own time limit: past it you are told who is still running and can wait again. 0 looks without waiting." },
         reportOffset: { type: "integer", minimum: 0, description: "Read a page of the original terminal child final assistant result at this UTF-16 character offset. Requires exactly one ref. No model or tool execution is restarted." },
       },
       required: ["mode", "timeoutMs"],
@@ -505,6 +499,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
   },
   {
     name: "invoke-skill",
+    runsLong: true,
     description:
       "Run a registered skill by its id (the latest saved version). Skills never widen this run's permissions. " +
       "Pass the fields that skill declares; undeclared fields are dropped. Existing task context is already in the conversation; " +
@@ -528,6 +523,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
   },
   {
     name: "run-script",
+    runsLong: true,
     description:
       "Run a small orchestration script in a bounded interpreter. The script can only call tools that this run already allows — it cannot touch the disk or the network. Use it to replace several round trips with one.",
     parameters: {
@@ -1014,6 +1010,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
   },
   {
     name: "surface-act",
+    runsLong: true,
     description:
       "Do one typed thing to the page or window you just observed: click (pointer; clicks:2 double-clicks, " +
       "button:right right-clicks; node is an accessibility-tree id and the point is read at injection), scroll, drag, hover, press keys, type, navigate a browser, wait, transfer " +
@@ -1095,6 +1092,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
   },
   {
     name: "generate-image",
+    runsLong: true,
     description:
       "Make one or more images from a description, or change images you already have. The bytes are " +
       "never returned here: you get a resource reference per image, which is how every large body " +
@@ -1142,6 +1140,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
   },
   {
     name: "web-search",
+    runsLong: true,
     description:
       "Search the public web and get back a list of links with the provider's own summaries. Use it " +
       "when you do not already know which page you need; use `fetch-page` when you do. The summaries " +
@@ -1179,6 +1178,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
   },
   {
     name: "speak",
+    runsLong: true,
     description:
       "Turn text into spoken audio. The bytes are never returned here: you get a resource reference, " +
       "which is how every large body moves through this runtime.",
@@ -1205,6 +1205,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
   },
   {
     name: "transcribe",
+    runsLong: true,
     description:
       "Read back what is said in an audio recording. Point at it with a resource reference — the " +
       "same kind you get from any other tool here. A recording with no speech in it is a failure, " +
@@ -1344,6 +1345,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
   },
   {
     name: "await-commands",
+    runsLong: true,
     description:
       "Wait for background commands from `start-command` instead of reading their output again and again. " +
       "Returns when one of them ends (until \"exit\"), or prints a new line — one matching `match` when given " +
@@ -1358,7 +1360,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
         until: { type: "string", enum: ["exit", "output"], description: "Wait for an end (default), or for new output." },
         match: { type: "string", description: "With until \"output\": a regular expression a new line must match." },
         cursor: { type: "number", description: "With until \"output\": only output after this cursor (from command-output or an earlier wait) counts; omit to count what it printed so far." },
-        timeoutMs: { type: "number", description: "How long to wait here (default 600000). Ignored with park." },
+        timeoutMs: { type: "number", description: "How long to wait here (default 600000), at most this call's own time limit: past it you are told the commands are still running and can wait again. Ignored with park." },
         park: { type: "boolean", description: "Let your step wait for it, your run over, instead of waiting here; the step goes on when it happens." },
         reason: { type: "string", description: "With park: what you are waiting for and why, in a sentence." },
       },
@@ -1372,6 +1374,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
   },
   {
     name: "list-mcp-resources",
+    runsLong: true,
     description:
       "List the documents and prompt templates the connected MCP servers expose. These are separate " +
       "from their tools, which you already see by name.",
@@ -1390,6 +1393,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
   },
   {
     name: "read-mcp-resource",
+    runsLong: true,
     description:
       "Read one document an MCP server exposes. Long ones come back as a resource reference rather " +
       "than inline. Continue with that resource reference and offset=0; then use each returned next_offset " +
@@ -1439,6 +1443,18 @@ const BLUEPRINTS: readonly Blueprint[] = [
     needs: undefined,
   },
 ];
+
+/**
+ * 系统工具超时分两档。
+ *
+ * 一档跑得快（列、读、写、改、问人、记待办、任务图、会话操作、看界面……），挂住了就该早点放手；一档本来就可能
+ * 跑很久（`Blueprint.runsLong`：跑命令、等后台命令与子 Agent、调 Skill / 脚本、出网、出图、说话与听写、动界面），
+ * 跟这台 Runtime 的天花板走——一次正常的构建、一段长音频不该在半路被一个和它无关的数掐掉。两个数都归 App 配
+ * （`config.tool.maxTimeoutMs` / `config.tool.quickTimeoutMs`）。等人的那一段两档都不计时。
+ *
+ * 这是快的那一档的默认值，`config.tool.quickTimeoutMs` 引用它。
+ */
+export const DEFAULT_QUICK_TOOL_TIMEOUT_MS = 30_000;
 
 /**
  * 落在这一跑工作区里的系统工具。它们的 schema 没声明 `workspace` 时，点名 `workspace` 的调用**拒**而不是剥掉：
@@ -1498,7 +1514,15 @@ export function resolveSystemTools(input: {
   readonly askUserReferenceKinds?: readonly Readonly<{ kind: string; title: string }>[];
   /** App 登记的检查器各收什么参数。不给或为空 = `board-wait` 的 `params` 不带类型。 */
   readonly checkerParams?: readonly CheckerParams[];
+  /**
+   * 两档超时（见 `DEFAULT_QUICK_TOOL_TIMEOUT_MS`）：跑得久的那一档就是天花板，快的那一档高过天花板时按天花板算。
+   * 不给 = 模块默认。
+   */
+  readonly timeouts?: Readonly<{ maxTimeoutMs: number; quickTimeoutMs: number }>;
 }): readonly SystemToolAvailability[] {
+  const longMs = input.timeouts?.maxTimeoutMs ?? DEFAULT_TOOL_LIMITS.maxTimeoutMs;
+  // 快的那一档永远不高过天花板：App 把天花板压低了，快的跟着低。
+  const quickMs = Math.min(input.timeouts?.quickTimeoutMs ?? DEFAULT_QUICK_TOOL_TIMEOUT_MS, longMs);
   return BLUEPRINTS.map((blueprint) => {
     const typed = blueprint.name === "ask-user" && input.askUserQuestionTypes !== undefined;
     const checkers = blueprint.name === "board-wait" && input.checkerParams !== undefined && input.checkerParams.length > 0 ? input.checkerParams : undefined;
@@ -1508,7 +1532,7 @@ export function resolveSystemTools(input: {
       parameters: Object.freeze(typed ? typedAskUserParameters(input.askUserQuestionTypes ?? ["choice"], input.askUserReferenceKinds)
         : checkers !== undefined ? boardWaitParameters(blueprint.parameters, checkers) : blueprint.parameters),
       effectKind: blueprint.effectKind,
-      timeoutMs: 30_000,
+      timeoutMs: blueprint.runsLong === true ? longMs : quickMs,
       ...(blueprint.effectKind === "read" && !ONE_SHOT_READS.has(blueprint.name) ? { idempotent: true } : {}),
       // 锁键跟着蓝图走。不给的那些谁也不锁——纯读随便并行。
       ...(blueprint.lockOn === undefined ? {} : { lockOn: Object.freeze([...blueprint.lockOn]) }),
