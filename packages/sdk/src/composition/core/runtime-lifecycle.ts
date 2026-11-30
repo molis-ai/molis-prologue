@@ -41,6 +41,7 @@ export async function runtimeShutdown(
     | "boards"
     | "flushExports"
     | "detachSubscriptions"
+    | "runPermissions"
   >,
 ): Promise<ShutdownReceipt> {
   const {
@@ -60,6 +61,8 @@ export async function runtimeShutdown(
         boards: scope.boards, store: scope.store, parked: scope.parkedRuns, ledgerFailures: scope.ledgerFailures,
       });
       waits.close();
+      // 关机之后 App 的撤销不再进来：进程里已经没有还会执行的东西，下次启动按 App 届时的回答求值。
+      scope.runPermissions?.close();
       for (const id of background.close(await clockMs())) await input.host.cancelCommand(id).catch(() => false);
       await modelResponses.close();
       await effects.pendings.endLiveWaits({ park: parked });

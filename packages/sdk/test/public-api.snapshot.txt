@@ -4523,6 +4523,7 @@ export interface EffectChain {
     openEffects(): readonly Effect[];
     find(inputFingerprint: string): Effect | undefined;
     readonly pendings: PendingLedger;
+    stopOnRevoke(ref: ExactRef<"effect">, stop: () => void): () => void;
     dispatch(ref: ExactRef<"effect">, input: {
         readonly recheck: HostRecheck;
         readonly run: EffectRun;
@@ -4821,7 +4822,7 @@ export type PermissionTarget = {
     readonly argv: readonly string[];
 } | {
     readonly what: "path";
-    readonly rootId: string;
+    readonly rootId?: string;
     readonly segments: readonly string[];
 } | {
     readonly what: "network";
@@ -9434,7 +9435,7 @@ export interface AuditExporter {
 }
 
 observability/core/audit.d.ts :: AuditKind
-export type AuditKind = "run-started" | "model-dispatched" | "prompt" | "text" | "tool-activity" | "run-completed" | "run-failed" | "run-cancelled" | "ledger-write-failed" | "notify-failed" | "pending-store-failed" | "subagent-writeback-failed" | "collaboration-attempt-failed" | "continuation-failed" | "memory-promotion-failed" | "run-park-failed" | "run-park-delivery-failed" | "pack-restore-failed" | "exporter-failed" | "tool-names-ignored" | "permission-check-failed" | "permission-record-failed" | "unknown";
+export type AuditKind = "run-started" | "model-dispatched" | "prompt" | "text" | "tool-activity" | "run-completed" | "run-failed" | "run-cancelled" | "ledger-write-failed" | "notify-failed" | "pending-store-failed" | "subagent-writeback-failed" | "collaboration-attempt-failed" | "continuation-failed" | "memory-promotion-failed" | "run-park-failed" | "run-park-delivery-failed" | "pack-restore-failed" | "exporter-failed" | "tool-names-ignored" | "permission-check-failed" | "permission-record-failed" | "permission-revoke-failed" | "unknown";
 
 observability/core/audit.d.ts :: AuditSink
 export interface AuditSink {

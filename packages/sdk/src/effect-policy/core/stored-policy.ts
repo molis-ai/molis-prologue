@@ -24,6 +24,7 @@ import {
   type RuleSource,
 } from "./rules.js";
 import type { EffectOrigin } from "./pending-state.js";
+import type { EffectPermission } from "./permission-port.js";
 import {
   freezeAbout,
   freezeOrigin,
@@ -590,7 +591,20 @@ function parseStoredEffect(body: unknown, meta: Record<string, unknown>, id: str
     pendingId,
     dispatches,
     preparedAtMs,
+    // 身份与授权编号只是关联：读不成就当没有（「记住」退化为只批一次、问 App 按「问人」），照样读得回这一笔。
+    permission: parsePermission(row.permission),
+    grantId: asString(row.grantId),
   };
+}
+
+function parsePermission(value: unknown): EffectPermission | undefined {
+  const row = asRecord(value);
+  const identity = asRecord(row?.identity);
+  const scope = asString(identity?.scope);
+  const principal = asString(identity?.principal);
+  if (scope === undefined || principal === undefined) return undefined;
+  const rootId = asString(row?.rootId);
+  return { identity: { scope, principal }, ...(rootId === undefined ? {} : { rootId }) };
 }
 
 function encode(value: unknown): Uint8Array {
@@ -689,6 +703,8 @@ function effectBody(record: StoredEffectRecord): unknown {
     pendingId: record.pendingId,
     dispatches: record.dispatches,
     preparedAtMs: record.preparedAtMs,
+    ...(record.permission === undefined ? {} : { permission: record.permission }),
+    ...(record.grantId === undefined ? {} : { grantId: record.grantId }),
   };
 }
 
