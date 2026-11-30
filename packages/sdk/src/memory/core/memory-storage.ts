@@ -88,6 +88,22 @@ export class MemoryRecords {
     return receipt.at;
   };
 
+  /**
+   * Several records in one all-or-nothing Host commit, each CAS on its own observed storage version, behind one fence.
+   * A stale row, a refused fence or a cancellation writes none of them.
+   */
+  saveAll = async (rows: readonly { readonly entry: MemoryRecord; readonly condition: MemoryRecordCondition }[],
+    beforeCommit: () => Promise<void | (() => void)>, signal?: AbortSignal): Promise<readonly (number | undefined)[]> => {
+    const store = this.input.store;
+    if (store === undefined) { const current = await beforeCommit(); current?.(); checkMemoryCancellation(signal); return rows.map(() => undefined); }
+    if (store.putBatch === undefined) throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", "This memory store cannot commit several records atomically.");
+    const receipts = await store.putBatch(rows.map(({ entry, condition }) => ({
+      scope: this.scopeOf(entry.scope, entry.owner), id: entry.ref.id, version: this.ROW_VERSION, shape: this.SHAPE,
+      value: serializeMemoryRecord(entry, condition), expectedAt: condition.expectedAt,
+    })), { beforeCommit, ...(signal === undefined ? {} : { signal }) });
+    return receipts.map((receipt) => receipt.at);
+  };
+
   assertCurrent = (entries: readonly { readonly id: string; readonly version: number }[]): void => {
     this.input.store?.assertReadable?.();
     for (const one of entries) {

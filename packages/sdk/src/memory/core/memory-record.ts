@@ -3,8 +3,12 @@ import { createPrologueError, isPrologueError, mintRef, validateExactRef, type E
 import type { MemoryClassification } from "./policy.js";
 import type { MemorySourceIdentity } from "./candidate-sources.js";
 
-/** 记忆记录的输入、持久形状和恢复证明；不拥有存储或写入队列。 */
-export const MEMORY_ROW_SHAPE = 1;
+/**
+ * 记忆记录的输入、持久形状和恢复证明；不拥有存储或写入队列。
+ * Shape 2: candidates and approved records share one row with `status`. A reader of shape 1 refuses these rows
+ * (`REGISTRY_SHAPE_AHEAD`) instead of reading a candidate as approved memory.
+ */
+export const MEMORY_ROW_SHAPE = 2;
 
 /**
  * 一条记忆能被谁看见。
@@ -263,6 +267,11 @@ export interface MemoryRowStore {
     readonly signal?: AbortSignal;
     readonly beforeCommit?: () => Promise<void | (() => void)>;
   }): Promise<{ readonly at: number }>;
+  /** Optional all-or-nothing commit of several rows, each CAS on its own expected storage version; settling a candidate needs it. */
+  putBatch?(rows: readonly {
+    readonly scope: { readonly kind: "owner"; readonly id: string }; readonly id: string; readonly version: number;
+    readonly shape: number; readonly value: StoredMemory; readonly expectedAt: number;
+  }[], options?: { readonly signal?: AbortSignal; readonly beforeCommit?: () => Promise<void | (() => void)> }): Promise<readonly { readonly at: number }[]>;
   /** Optional measured single-row read; required with scan for truthful management costs. */
   read?(scope: { readonly kind: "owner"; readonly id: string }, id: string, version: number,
     options?: { readonly signal?: AbortSignal }): Promise<{

@@ -54,7 +54,7 @@ function old(id = "old", meta: MemoryMeta = {}, state: Record<string, unknown> =
 async function seedOld(runtime: Runtime, rows: ReturnType<typeof old>[]) {
   for (const row of rows) {
     await runtime.store.commit({ kind: "memories", id: "owner.app-" + APP.appId + "." + row.id + ".v1", expectedVersion: 0,
-      metadata: { scope: "owner.app-" + APP.appId, rowId: row.id, version: 1, state: "active", shape: 1 },
+      metadata: { scope: "owner.app-" + APP.appId, rowId: row.id, version: 1, state: "active", shape: 2 },
       secureBody: new TextEncoder().encode(JSON.stringify(row)) });
   }
 }
@@ -78,7 +78,7 @@ it("reads unclassified formal metadata through bounded recall and Context withou
     expect(await a.reader.toContextItems(result, 500)).toMatchObject([{ ref: ref(), text: TEXT, version: 3 }]);
   }
   const row = await a.runtime.store.get({ kind: "memories", id: "owner.app-" + APP.appId + ".old.v1" });
-  expect(row?.metadata.shape).toBe(1);
+  expect(row?.metadata.shape).toBe(2);
   const value = JSON.parse(new TextDecoder().decode(await a.runtime.store.readSecure({ kind: "memories", id: row!.id })));
   expect(value).toEqual(old());
 });

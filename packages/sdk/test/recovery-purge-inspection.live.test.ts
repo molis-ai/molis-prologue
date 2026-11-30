@@ -109,7 +109,7 @@ describe("cold canonical Session selection and independent metadata coverage", (
     const row = { id: "legacy", ...OTHER, text: "Private legacy", origin: "person", tags: [], version: 4,
       status: "active", tombstoned: false, meta: { kind: "convention", sessionRef }, createdAtMs: 1, updatedAtMs: 2 };
     await f.runtime.store.commit({ kind: "memories", id: "owner.character-historic.owner.legacy.v1", expectedVersion: 0,
-      metadata: { scope: "owner.character-historic.owner", rowId: "legacy", version: 1, state: "active", shape: 1 },
+      metadata: { scope: "owner.character-historic.owner", rowId: "legacy", version: 1, state: "active", shape: 2 },
       secureBody: new TextEncoder().encode(JSON.stringify(row)) });
     await f.stop(); const options = { ...f.options, memory: { ...f.options.memory, purgeSelections: [selection] } };
     const source = await reader(options), items = await allPreview(source, selection);

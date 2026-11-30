@@ -6,10 +6,10 @@
 
 - **底线 #5：只有批准能让候选变成 active。** `propose`（模型 / 提炼器 / App）只产生 `candidate`；`accept`（人）或 `promote`（App 登记的策略 `decide` 返回 `"promote"`）在同一条记录上做一次 CAS：版本 +1、`status: "active"`、写上 `approvedBy`。`update` / `setMeta` / `disable` / `resume` / `restore` / `renew` 对候选一律拒绝；候选只能被批准或删除（`memory.remove` / `memory.purge`）。
 - **状态转换都是对已观察版本的 CAS。** 同一操作重放只确认已提交结果；另一操作在提交后得到 `MEMORY_NOT_ACCEPTED`；跨 Runtime 同时提交时后到者 `STORAGE_CONFLICT`，不覆盖。没有跨表晋升账本、预占或决定封存。
-- **`settleInto`** 把候选的修改与批准者一次写入固定的目标记录，再在同一次 App 决定下把候选记成无正文墓碑（消费）；消费回执丢失时重试只确认，不再改目标版本。
+- **`settleInto` 是一次原子提交。** 目标的修改（写上批准者）与候选的消费（无正文墓碑）进同一个 Host `commitBatch`，两行各自 CAS 自己观察到的存储版本，前面只有一道检查（来源、权限、候选期限、撤权、取消）：两行都落地或都不落地，另一 Runtime 的并发决定使整批冲突、零写入，候选不会被应用两次。存储需提供多行原子提交（Registry `putBatch`），否则 `settleInto` 明确不可用。
 - **停用只有一种。** 原 paused 并入 `disabled`（`disabled: { reason, atMs }` 只在 `status === "disabled"` 时出现）；`resume` 回到 `active`。
-- **读面。** `memory.get` / `getMany` / `list` / `listScopes` / `recall` / `history` / 默认 `page` 只给批准过的记录；`candidates.get` / `list` 与 `page({ filter: { states: ["candidate"] } })` 给候选。删除预览与恢复检视一次列出全部原件。
-- **不迁移旧行。** 缺 `status` 的旧行在整范围读取中按坏行跳过，点名读取报错；0.1.0-rc 前的本机数据重建。
+- **读面。** `memory.get` / `getMany` / `list` / `listScopes` / `recall` / `history` / 默认 `page` 只给批准过的记录；`candidates.get` / `list` 与 `page({ filter: { states: ["candidate"] } })` 给候选。删除预览、恢复检视与 `previewScope` / `removeScope` 包含候选。有界召回读到的候选、停用与墓碑行不计入 `maxScanned`（截止时间仍约束工作量）。批准后的记录不能 `restore` 回它的候选版本。
+- **行形状 2，不迁移旧行。** 旧读者遇到形状 2 的行报 `REGISTRY_SHAPE_AHEAD`，不会把候选当正式记忆读出；本版遇到形状 1 的旧行同样按读不了处理（整范围读取跳过，点名读取报错）。0.1.0-rc 前的本机数据重建。
 
 
 ## App 权限口：一个 `authorize`（113-7 OM-M03/OM-M01/OM-M05）

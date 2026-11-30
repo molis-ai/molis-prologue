@@ -232,7 +232,7 @@ describe("memory disable and explicit recovery", () => {
     const reopened = await ready({ root: first.root });
     await reopened.runtime.memory.hydrate([OWNER]);
     expect(await reopened.runtime.memory.get(entry.ref)).toEqual(replaced);
-    expect((await persisted(reopened.runtime)).record.metadata.shape).toBe(1);
+    expect((await persisted(reopened.runtime)).record.metadata.shape).toBe(2);
     const resumed = await reopened.runtime.memory.resume(entry.ref, condition(replaced, "resume"));
     expect(resumed).toMatchObject({ version: 7, key: KEY, text: "Use bun", status: "active" });
     expect(resumed.disabled).toBeUndefined();
@@ -429,7 +429,7 @@ describe("explicit expired memory renewal", () => {
     expect(writes).toBe(0);
     expect(await reopened.runtime.memory.get(entry.ref)).toEqual(renewed);
     const stored = await persisted(reopened.runtime);
-    expect(stored.record.metadata.shape).toBe(1);
+    expect(stored.record.metadata.shape).toBe(2);
     expect(stored.value.lastOperation).toMatchObject({ id: "renew", kind: "renew", expectedVersion: entry.version });
     now = expiresAtMs;
     await expect(reopened.runtime.memory.renew(entry.ref, expiresAtMs, options)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });

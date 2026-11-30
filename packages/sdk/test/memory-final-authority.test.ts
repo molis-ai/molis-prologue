@@ -134,3 +134,47 @@ describe("the one App decision keeps floor #5 and scope isolation", () => {
     expect(asked).toEqual(["app:manage-read", "app:manage-read"]);
   });
 });
+
+describe("one record table: restore, recall budget and scope removal", () => {
+  const owned = (purpose: "management" | "task") => {
+    const fixture = memoryFixture(APP, [OWNER], ["write", "approve", "read"]);
+    const policy = compileMemoryPolicy(fixture.binding.policy, { appId: APP, recallAlgorithms: ["keyword"] });
+    return createMemoryAccess({ appId: APP, policy, now: async () => 1000, authority: { authorize: async () => ({ allowed: true }) },
+      context: { consumer: purpose === "management" ? "test-person" : "test-agent", currentScene: "coding", purpose } });
+  };
+  const meta = { kind: "convention", classification: { scenes: ["coding"], lifecycle: "long-term" } };
+
+  it("an approved record never restores the unapproved candidate text it came from", async () => {
+    let next = 0; const owner = createMemoryStoreOwner({ appId: APP, newId: () => `id-${++next}` });
+    const manage = owned("management"), memory = owner.bind(manage), candidates = owner.bindCandidates(manage);
+    const candidate = await candidates.propose({ ...OWNER, text: "unreviewed draft", origin: "model", meta }, { expectedVersion: 0, operationId: "propose" });
+    const accepted = await candidates.accept(candidate.ref, { expectedVersion: 1, operationId: "accept" }, { text: "Reviewed text" });
+    expect(accepted).toMatchObject({ status: "active", version: 2, text: "Reviewed text" });
+    await expect(memory.restore(accepted.ref, { version: 1, expectedVersion: 2, operationId: "restore-draft" }))
+      .rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+    expect(await memory.get(accepted.ref)).toMatchObject({ version: 2, text: "Reviewed text", meta: { approvedBy: { by: "person" } } });
+  });
+
+  it("pending candidates are not charged to a bounded recall's scan budget", async () => {
+    let next = 0; const owner = createMemoryStoreOwner({ appId: APP, newId: () => `id-${++next}`, monotonicNow: async () => 0 });
+    const manage = owned("management"), candidates = owner.bindCandidates(manage);
+    for (let at = 0; at < 5; at++) await candidates.propose({ ...OWNER, text: `pending ${at}`, origin: "model", meta }, { expectedVersion: 0, operationId: `propose-${at}` });
+    const active = await owner.bind(manage).write({ ...OWNER, text: "Use pnpm", origin: "person", meta });
+    const result = await owner.bind(owned("task")).recall({ receiptId: "budget", scopes: [OWNER], text: "pnpm", limits: { maxScanned: 2 } });
+    expect(result.outcome, JSON.stringify(result)).toBe("ready");
+    expect(result.hits.map((hit) => hit.entry.ref)).toEqual([active.ref]);
+  });
+
+  it("clearing a scope removes its pending candidates too", async () => {
+    let next = 0; const owner = createMemoryStoreOwner({ appId: APP, newId: () => `id-${++next}` });
+    const manage = owned("management"), memory = owner.bind(manage), candidates = owner.bindCandidates(manage);
+    const candidate = await candidates.propose({ ...OWNER, text: "pending", origin: "model", meta }, { expectedVersion: 0, operationId: "propose" });
+    const active = await memory.write({ ...OWNER, text: "kept until cleared", origin: "person", meta });
+    const preview = await memory.previewScope(OWNER);
+    expect(preview.entries.map((one) => one.ref.id).sort()).toEqual([active.ref.id, candidate.ref.id].sort());
+    const removed = await memory.removeScope({ ...OWNER, fingerprint: preview.fingerprint, operationId: "clear" });
+    expect(removed.map((ref) => ref.id).sort()).toEqual([active.ref.id, candidate.ref.id].sort());
+    expect(await candidates.list(OWNER)).toEqual([]);
+    expect(await memory.list(OWNER)).toEqual([]);
+  });
+});

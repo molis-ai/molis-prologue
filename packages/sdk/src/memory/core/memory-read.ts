@@ -145,14 +145,15 @@ export class MemoryReads {
 
   /** One App decision for the scopes, then each stored entry once; SDK rules drop a refused entry alone. */
   private async readScopes(scopes: readonly { readonly scope: MemoryScope; readonly owner: string }[], readMode: MemoryReadMode,
-    signal?: AbortSignal, onBehalfOfWrite = false): Promise<readonly MemoryRecord[]> {
+    signal?: AbortSignal, onBehalfOfWrite = false, withCandidates = false): Promise<readonly MemoryRecord[]> {
     const grant = await this.access.authorize({ operation: this.access.readAction, scopes });
     checkMemoryCancellation(signal);
     const entries: MemoryRecord[] = [];
+    const live = withCandidates ? (entry: MemoryRecord) => !entry.tombstoned : isFormal;
     for (const scope of scopes) {
       const batches = await this.records.captureList(scope);
-      if (batches !== undefined) entries.push(...batches.flatMap((batch) => [...batch.held.values()].map((one) => one.entry).filter(isFormal)));
-      else { await this.records.hydrate([scope]); entries.push(...this.records.recordsFor(scope.scope, scope.owner).filter(isFormal)); }
+      if (batches !== undefined) entries.push(...batches.flatMap((batch) => [...batch.held.values()].map((one) => one.entry).filter(live)));
+      else { await this.records.hydrate([scope]); entries.push(...this.records.recordsFor(scope.scope, scope.owner).filter(live)); }
       checkMemoryCancellation(signal);
     }
     const allowed = await this.access.checkEach(entries.map((entry) => ({ ...this.request(entry, readMode), ...(onBehalfOfWrite ? { onBehalfOfWrite } : {}) })), grant);
@@ -191,8 +192,9 @@ export class MemoryReads {
 
   async previewScope({ scope, owner }: { readonly scope: MemoryScope; readonly owner: string }): Promise<ScopePreview> {
     this.access.assertManagement();
-    // A deletion preview is the first step of a scope removal: read restrictions never hide what it will remove.
-    const entries = await this.readScopes([{ scope, owner }], "task", undefined, true);
+    // A deletion preview is the first step of a scope removal: read restrictions never hide what it will remove, and it
+    // covers pending candidates too, so clearing a scope leaves nothing behind.
+    const entries = await this.readScopes([{ scope, owner }], "task", undefined, true, true);
     /*
      * 指纹认的是**这一刻范围里有哪几条**。
      *

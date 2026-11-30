@@ -325,7 +325,7 @@ describe("分类与统一记忆访问门", () => {
     const row = (await first.runtime.store.list({ kind: "memories" })).records[0]!;
     const value = JSON.parse(new TextDecoder().decode(await first.runtime.store.readSecure({ kind: "memories", id: row.id })));
     await first.runtime.store.commit({ kind: "memories", id: row.id, expectedVersion: row.version,
-      metadata: { ...row.metadata, shape: 1 }, secureBody: new TextEncoder().encode(JSON.stringify({ ...value, meta: {} })) });
+      metadata: { ...row.metadata, shape: 2 }, secureBody: new TextEncoder().encode(JSON.stringify({ ...value, meta: {} })) });
     expect((await first.runtime.memory.get(entry.ref))?.meta).toEqual({});
     expect(await task(first.runtime, "coding").memory.list(OWNER)).toEqual([]);
     const deniedPolicy = policy();

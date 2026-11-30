@@ -10,7 +10,7 @@ type MemoryRecord,type MemoryInput,type MemoryMeta,type MemoryMutationOptions,ty
 } from "./memory-record.js";
 import { MemoryRecords,type Held } from "./memory-storage.js";
 import { assertMemoryWriteMode, businessMemoryId } from "./business-key.js";
-import type { MemoryAppendInput, MemoryKeyCreateInput, MemoryKeyReplaceInput, StoredMemory } from "./memory-record.js";
+import type { MemoryAppendInput, MemoryKeyCreateInput, MemoryKeyReplaceInput, MemoryRecordCondition, StoredMemory } from "./memory-record.js";
 
 import { purgeMemory } from "./memory-purge.js";
 
@@ -33,6 +33,10 @@ function applyRestoredRevision(found: Held, next: MemoryRecord, version: number)
   const targetRevision = history.revisions.find((rev) => rev.version === version);
   if (targetRevision === undefined) {
     throw createPrologueError("MEMORY_REVISION_PRUNED", "That memory revision was pruned beyond the retention window.");
+  }
+  // An approved record never goes back to the unapproved text of the candidate it came from (floor #5).
+  if (targetRevision.status === "candidate") {
+    throw createPrologueError("MEMORY_NOT_ACCEPTED", "That revision is an unapproved candidate and cannot be restored.");
   }
   if (targetRevision.meta.namespace !== found.entry.meta.namespace) {
     throw createPrologueError("MEMORY_SCOPE_DENIED", "A memory mutation cannot change its namespace.");
@@ -73,6 +77,8 @@ export interface MemoryDecisionHooks {
   readonly approve?: (transition: MemoryTransition) => Promise<void>;
 }
 export interface MemoryTransition { readonly before: MemoryRecord; readonly next: MemoryRecord }
+/** A second record committed in the same atomic Host batch as the mutation, CAS on its own observed storage version. */
+export interface MemoryCompanionWrite { readonly entry: MemoryRecord; readonly condition: MemoryRecordCondition }
 
 /** A candidate's stored content must pass the write gate before any decision copies it into a new version. */
 export function assertCandidateContent(candidate: MemoryRecord, limits: MemoryAccess["contentLimits"]): void {
@@ -245,24 +251,34 @@ export class MemoryMutations {
     return { found, next, matches, guard, grant, lastOperation, deletedIdentity, action, authorization, note } as const;
   };
 
-  mutate = async (ref: ExactRef<"memory">, command: MemoryCommand, options: MemoryMutationOptions): Promise<MemoryRecord> => {
+  /**
+   * One CAS write of this record. A `companion` record (a settled candidate's tombstone) joins the same all-or-nothing
+   * Host commit with its own CAS, behind the same single fence: either both land or neither does.
+   */
+  mutate = async (ref: ExactRef<"memory">, command: MemoryCommand, options: MemoryMutationOptions,
+    companion?: MemoryCompanionWrite): Promise<MemoryRecord> => {
     const prepared = await this.prepareMemoryChange(ref, command, options);
     if ("replayed" in prepared) return prepared.replayed;
     const { found, matches, guard, lastOperation, deletedIdentity, note } = prepared;
     let next = prepared.next;
     const historyUpdate = next.tombstoned ? undefined : appendMemoryRevision(found, this.access.management.limits.maxRevisionsPerEntry);
-    let storageAt: number | undefined;
+    let storageAt: number | undefined, companionAt: number | undefined;
+    const condition: MemoryRecordCondition = { expectedAt: found.at ?? 0, lastOperation, beforeCommit: guard,
+      ...(deletedIdentity === undefined ? {} : { deletedIdentity }),
+      ...(historyUpdate?.revisions === undefined ? {} : { revisions: historyUpdate.revisions }),
+      ...(historyUpdate?.prunedThroughVersion === undefined ? {} : { prunedThroughVersion: historyUpdate.prunedThroughVersion }),
+      ...(note === undefined ? {} : { note }),
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+      ...(next.tombstoned || this.records.creations.get(ref.id) === undefined ? {} : { creationInput: this.records.creations.get(ref.id)! }) };
     try {
-      storageAt = await this.records.save(next, { expectedAt: found.at ?? 0, lastOperation, beforeCommit: guard,
-        ...(deletedIdentity === undefined ? {} : { deletedIdentity }),
-        ...(historyUpdate?.revisions === undefined ? {} : { revisions: historyUpdate.revisions }),
-        ...(historyUpdate?.prunedThroughVersion === undefined ? {} : { prunedThroughVersion: historyUpdate.prunedThroughVersion }),
-        ...(note === undefined ? {} : { note }),
-        ...(options.signal === undefined ? {} : { signal: options.signal }),
-        ...(next.tombstoned || this.records.creations.get(ref.id) === undefined ? {} : { creationInput: this.records.creations.get(ref.id)! }) });
+      if (companion === undefined) storageAt = await this.records.save(next, condition);
+      else [storageAt, companionAt] = await this.records.saveAll([{ entry: next, condition },
+        { entry: companion.entry, condition: companion.condition }], guard, options.signal);
     } catch (error) {
       // 回执丢失或同操作并发：只重读确认，不重发目标写入。
       const current = await this.records.reread(ref);
+      // An atomic companion committed with it: refresh its cached row from storage too.
+      if (current !== undefined && matches(current) && companion !== undefined) await this.records.reread(companion.entry.ref);
       if (current !== undefined && matches(current)) {
         if (prepared.action === "accept" || prepared.action === "promote" || command.kind === "setMeta" || command.kind === "update" || command.kind === "restore") await this.checkCommitted({ action: prepared.action,
           target: memoryAccessTarget(current.entry, current.deletedIdentity),
@@ -291,6 +307,15 @@ export class MemoryMutations {
       ...(note === undefined ? {} : { note }),
     });
     if (next.tombstoned) this.records.creations.delete(ref.id);
+    if (companion !== undefined) {
+      this.records.assertRestorable({ id: companion.entry.ref.id, version: companion.entry.version }, companionAt ?? 0);
+      const { condition: written } = companion;
+      this.records.held.set(companion.entry.ref.id, { entry: freezeMemoryValue(companion.entry),
+        ...(written.deletedIdentity === undefined ? {} : { deletedIdentity: written.deletedIdentity }),
+        ...(companionAt === undefined ? {} : { at: companionAt }),
+        ...(written.lastOperation === undefined ? {} : { lastOperation: written.lastOperation }) });
+      if (companion.entry.tombstoned) this.records.creations.delete(companion.entry.ref.id);
+    }
     return next;
   };
 

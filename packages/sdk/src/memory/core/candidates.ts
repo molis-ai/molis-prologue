@@ -1,12 +1,12 @@
 import { createPrologueError, stableStringify, mintRef, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
-import { memoryAccessTarget, type MemoryAccess, type MemoryAccessRequest, type MemoryAccessTarget, type MemoryCallerContext, type MemoryGrant } from "./access.js";
+import { memoryAccessTarget, type MemoryAccess, type MemoryAccessRequest, type MemoryAccessTarget, type MemoryCallerContext } from "./access.js";
 import { checkEncodedMemoryContent, snapshotMemoryContent } from "./content.js";
 import {
   assertCandidateIntent, assertMemoryChange, assertMemoryMeta, assertMemoryMutation, checkMemoryCancellation, freezeMemoryValue,
   type MemoryApproval, type MemoryChange, type MemoryDeletedIdentity, type MemoryMeta, type MemoryMutationOptions, type MemoryRecord, type MemoryScope,
   type StoredMemory,
 } from "./memory-record.js";
-import { MemoryMutations, assertCandidateContent, type MemoryDecisionHooks } from "./memory-mutations.js";
+import { MemoryMutations, assertCandidateContent, type MemoryCompanionWrite, type MemoryDecisionHooks } from "./memory-mutations.js";
 import { isFormal } from "./memory-read.js";
 import type { Held, MemoryRecords } from "./memory-storage.js";
 import { CandidateSources, assertMemorySourceRefs, candidateCreationId, type MemorySourceRef, type MemorySourceSnapshot } from "./candidate-sources.js";
@@ -354,37 +354,26 @@ class CandidateView implements CandidateBox {
           decided = true;
         } } : {}),
       };
+      // The target's update and the candidate's consumption are ONE all-or-nothing commit, each CAS on its own observed
+      // storage version, behind one fence: a concurrent decision on either record, a revoke or a cancel writes neither.
       const updated = await new MemoryMutations(this.records, this.access, action, hooks)
-        .mutate(targetRef, { kind: "update", change }, { ...options, expectedVersion });
-      if (!settled) await this.consume(found, grant, options, input);
+        .mutate(targetRef, { kind: "update", change }, { ...options, expectedVersion },
+          settled ? undefined : await this.consumption(found, options, input));
       if (decided && by.by === "policy") this.notify(by, options, ref, updated);
       return updated;
     });
   }
 
-  /** The settled candidate is consumed in its own CAS under the same decision: no body stays, its identity does. */
-  private async consume(found: Held, grant: MemoryGrant, options: MemoryMutationOptions, input: string): Promise<void> {
-    const candidate = found.entry, signal = options.signal;
+  /** The settled candidate's tombstone, committed with its target: no body stays, its identity does. */
+  private async consumption(found: Held, options: MemoryMutationOptions, input: string): Promise<MemoryCompanionWrite> {
+    const candidate = found.entry;
     const { sources: _sources, replacement: _replacement, suggestedBasis: _basis, disabled: _disabled, supersedes: _supersedes, ...rest } = candidate;
-    const next: MemoryRecord = freezeMemoryValue({ ...rest, version: candidate.version + 1, updatedAtMs: await this.records.clock(),
-      tombstoned: true, text: "", origin: "", tags: [], meta: {} });
+    const entry: MemoryRecord = { ...rest, version: candidate.version + 1, updatedAtMs: await this.records.clock(),
+      tombstoned: true, text: "", origin: "", tags: [], meta: {} };
     const deletedIdentity = Object.fromEntries(Object.entries(candidate.meta)
       .filter(([key]) => ["namespace", "kind", "classification", "sessionRef"].includes(key))) as MemoryDeletedIdentity;
     const lastOperation: NonNullable<StoredMemory["lastOperation"]> = { id: options.operationId, expectedVersion: options.expectedVersion, kind: "settle", input };
-    const fence = async (): Promise<() => void> => () => { grant.assertCurrent(); checkMemoryCancellation(signal); };
-    let storageAt: number | undefined;
-    try {
-      storageAt = await this.records.save(next, { expectedAt: found.at ?? 0, lastOperation, deletedIdentity, beforeCommit: fence,
-        ...(signal === undefined ? {} : { signal }) });
-    } catch (error) {
-      // A lost receipt is resolved by the persisted fact, never by writing again.
-      const current = await this.records.reread(candidate.ref);
-      if (current?.entry.tombstoned === true && current.lastOperation?.kind === "settle" && current.lastOperation.id === options.operationId) return;
-      throw error;
-    }
-    this.records.assertRestorable({ id: candidate.ref.id, version: next.version }, storageAt ?? 0);
-    this.records.held.set(candidate.ref.id, { entry: next, deletedIdentity, lastOperation, ...(storageAt === undefined ? {} : { at: storageAt }) });
-    this.records.creations.delete(candidate.ref.id);
+    return { entry, condition: { expectedAt: found.at ?? 0, lastOperation, deletedIdentity } };
   }
 
   /** The App policy decides once before a new commit; a committed replay never asks it again. */

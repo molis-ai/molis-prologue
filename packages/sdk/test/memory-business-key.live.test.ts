@@ -208,7 +208,7 @@ describe("business-key conditional writes", () => {
     const record = (await first.runtime.store.list({ kind: "memories" })).records[0]!;
     const body = JSON.parse(new TextDecoder().decode(await first.runtime.store.readSecure({ kind: "memories", id: record.id })));
     if (variant === "forged-key") body.key.key = "different identity";
-    const shape = variant === "future-shape" ? 99 : 1;
+    const shape = variant === "future-shape" ? 99 : 2;
     const written = await first.runtime.store.commit({ kind: "memories", id: record.id, expectedVersion: record.version,
       metadata: { ...record.metadata, shape }, secureBody: new TextEncoder().encode(JSON.stringify(body)) });
     const reopened = await ready({ root: first.root });

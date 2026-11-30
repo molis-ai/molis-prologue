@@ -50,7 +50,7 @@ describe("exact Session purge selection", () => {
     const row = { id: "legacy", ...value("Private legacy"), tags: [], version: 1, createdAtMs: 1,
       status: kind === "memory-candidate" ? "candidate" : "active",
       ...(kind === "tombstone" ? { tombstoned: true, deletedIdentity: bad } : { tombstoned: false, meta: bad }) };
-    await f.runtime.store.commit({ ...key, expectedVersion: 0, metadata: { scope: "owner.character-historic.hash.owner", rowId: "legacy", version: 1, state: "active", shape: 1 }, secureBody: new TextEncoder().encode(JSON.stringify(row)) });
+    await f.runtime.store.commit({ ...key, expectedVersion: 0, metadata: { scope: "owner.character-historic.hash.owner", rowId: "legacy", version: 1, state: "active", shape: 2 }, secureBody: new TextEncoder().encode(JSON.stringify(row)) });
     const before = await f.runtime.store.get(key), body = await f.runtime.store.readSecure(key);
     const page = await f.view.previewPurge({ selection: selected });
     // Reads are tolerant (the Host store owns the bytes): the binding is matched by its Session id.
@@ -127,7 +127,7 @@ describe("exact Session purge selection", () => {
     const selected = { kind: "session" as const, sessionRef, operationId: "original-delete" };
     const row = { id: "legacy", ...CHARACTER, text: "Private legacy", origin: "person", tags: [], version: 4, status: "active", tombstoned: false, meta: { kind: "convention", sessionRef }, createdAtMs: 1, updatedAtMs: 2 };
     await f.runtime.store.commit({ kind: "memories", id: "owner.character-historic.hash.owner.legacy.v1", expectedVersion: 0,
-      metadata: { scope: "owner.character-historic.hash.owner", rowId: "legacy", version: 1, state: "active", shape: 1 }, secureBody: new TextEncoder().encode(JSON.stringify(row)) });
+      metadata: { scope: "owner.character-historic.hash.owner", rowId: "legacy", version: 1, state: "active", shape: 2 }, secureBody: new TextEncoder().encode(JSON.stringify(row)) });
     const items = await preview(f.view, selected); expect(items).toHaveLength(1); expect(items[0]?.expectedVersion).toBe(4);
     const ref = { kind: "memory" as const, id: "legacy", revision: 1 }, options = { identity: CHARACTER, selection: selected, expectedVersion: 4, operationId: "child" };
     await expect(f.view.memory.purge(ref, { ...options, expectedVersion: 3 })).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
@@ -143,7 +143,7 @@ describe("exact Session purge selection", () => {
     const row = { id: "broken", ...(damage === "address" ? PROJECT : CHARACTER), text: "Private corrupted", origin: "person", tags: [], version: 1,
       status: "active", tombstoned: false, meta: { kind: "convention", sessionRef: selected.sessionRef }, createdAtMs: 1, updatedAtMs: 1 };
     await f.runtime.store.commit({ ...key, expectedVersion: 0, metadata: { scope: damage === "header" ? "owner.project-other" : "owner.character-historic.hash.owner",
-      rowId: "broken", version: 1, state: "active", shape: damage === "shape" ? 999 : 1 }, secureBody: new TextEncoder().encode(JSON.stringify(row)) });
+      rowId: "broken", version: 1, state: "active", shape: damage === "shape" ? 999 : 2 }, secureBody: new TextEncoder().encode(JSON.stringify(row)) });
     const page = await f.view.previewPurge({ selection: selected }); expect(page.outcome).toBe("partial"); expect(page.items).toEqual([]);
     expect(JSON.stringify(page)).not.toContain("Private corrupted");
   });

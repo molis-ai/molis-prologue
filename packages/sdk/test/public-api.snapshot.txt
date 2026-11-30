@@ -7508,7 +7508,7 @@ MEMORY_META_LIMITS: Readonly<{
 }>
 
 memory/core/memory-record.d.ts :: MEMORY_ROW_SHAPE
-MEMORY_ROW_SHAPE = 1
+MEMORY_ROW_SHAPE = 2
 
 memory/core/memory-record.d.ts :: MemoryAppendInput
 export interface MemoryAppendInput extends MemoryContent {
@@ -7772,6 +7772,22 @@ export interface MemoryRowStore {
     }): Promise<{
         readonly at: number;
     }>;
+    putBatch?(rows: readonly {
+        readonly scope: {
+            readonly kind: "owner";
+            readonly id: string;
+        };
+        readonly id: string;
+        readonly version: number;
+        readonly shape: number;
+        readonly value: StoredMemory;
+        readonly expectedAt: number;
+    }[], options?: {
+        readonly signal?: AbortSignal;
+        readonly beforeCommit?: () => Promise<void | (() => void)>;
+    }): Promise<readonly {
+        readonly at: number;
+    }[]>;
     read?(scope: {
         readonly kind: "owner";
         readonly id: string;
@@ -12004,6 +12020,17 @@ export interface RegistryStore<T> {
         readonly signal?: AbortSignal;
         readonly beforeCommit?: () => Promise<void | (() => void)>;
     }): Promise<RegistryWriteReceipt>;
+    putBatch(rows: readonly {
+        readonly scope: RegistryScope;
+        readonly id: string;
+        readonly version: number;
+        readonly shape: number;
+        readonly value: T;
+        readonly expectedAt: number;
+    }[], options?: {
+        readonly signal?: AbortSignal;
+        readonly beforeCommit?: () => Promise<void | (() => void)>;
+    }): Promise<readonly RegistryWriteReceipt[]>;
     get(scope: RegistryScope, id: string, version: number): Promise<RegistryRow<T> | undefined>;
     identity(scope: RegistryScope, id: string, version: number): Promise<{
         readonly at: number;

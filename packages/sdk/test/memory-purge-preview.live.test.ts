@@ -119,7 +119,7 @@ describe("online body-free purge preview on real Node storage", () => {
     const f = await ready();
     const good = await f.runtime.memory.write(input("Good original"));
     // These decoder fixtures use the public Store; ordinary Memory writes cannot create an unknown shape or corrupt row.
-    for (const [id, shape, value] of [["future", 999, {}], ["broken", 1, { text: "Private damaged body" }]] as const)
+    for (const [id, shape, value] of [["future", 999, {}], ["broken", 2, { text: "Private damaged body" }]] as const)
       await f.runtime.store.commit({ kind: "memories", id: `owner.project-project-one.${id}.v1`, expectedVersion: 0,
         metadata: { scope: "owner.project-project-one", rowId: id, version: 1, state: "active", shape }, secureBody: new TextEncoder().encode(JSON.stringify(value)) });
     let cursor: string | undefined; const codes: string[] = [], refs: string[] = [];
@@ -143,7 +143,7 @@ describe("online body-free purge preview on real Node storage", () => {
     const value = { id: "legacy", ...OWNER, text: "Private legacy body", origin: "person", tags: [], version: 4, status: "active", tombstoned: false,
       meta: { kind: "convention", sessionRef: ref }, createdAtMs: 1, updatedAtMs: 2 };
     await f.runtime.store.commit({ kind: "memories", id, expectedVersion: 0,
-      metadata: { scope: "owner.project-project-one", rowId: "legacy", version: 1, state: "active", shape: 1 }, secureBody: new TextEncoder().encode(JSON.stringify(value)) });
+      metadata: { scope: "owner.project-project-one", rowId: "legacy", version: 1, state: "active", shape: 2 }, secureBody: new TextEncoder().encode(JSON.stringify(value)) });
     const before = await f.runtime.store.get({ kind: "memories", id });
     const page = await f.view.previewPurge({ ...OWNER });
     expect(page.items).toEqual([{ ref: { kind: "memory", id: "legacy", revision: 1 }, expectedVersion: 4,

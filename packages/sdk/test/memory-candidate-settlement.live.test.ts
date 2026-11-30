@@ -78,23 +78,24 @@ describe("候选与正式记忆同一条记录：一次 CAS 的决定", () => {
     expect(await reopened.runtime.memory.list(OWNER)).toEqual([accepted]);
   });
 
-  it("settleInto 一次提交目标的正文与批准；候选被消费；消费回执丢失后重试不再改目标版本", async () => {
+  it("settleInto 一次原子提交目标的正文与批准并消费候选；回执丢失后重试不再改目标版本", async () => {
     const first = await ready();
     const entry = await first.runtime.memory.write({ ...OWNER, text: "Use npm", origin: "person", meta: { kind: "preference" } });
     const candidate = await first.runtime.memoryCandidates.propose({ ...OWNER, text: "Use pnpm", origin: "conversation",
       replacement: { ref: entry.ref, expectedVersion: 1 } }, { expectedVersion: 0, operationId: "propose-merge" });
-    const commit = first.host.storage.commit.bind(first.host.storage);
+    const batch = first.host.storage.commitBatch.bind(first.host.storage);
     let commits = 0;
-    first.host.storage.commit = async (input) => {
-      const receipt = await commit(input); commits += 1;
-      // The second commit consumes the candidate; its receipt is lost.
-      if (commits === 2) throw new Error("consume receipt lost");
-      return receipt;
+    first.host.storage.commitBatch = async (inputs) => {
+      // Target and candidate land together in one batch; its receipt is lost.
+      const receipts = await batch(inputs); commits += 1;
+      expect(inputs).toHaveLength(2);
+      if (commits === 1) throw new Error("settle receipt lost");
+      return receipts;
     };
     const target = { ref: entry.ref, expectedVersion: 1, change: { text: "Use pnpm" } }, options = { expectedVersion: 1, operationId: "settle" };
     const settled = await first.runtime.memoryCandidates.settleInto(candidate.ref, target, { by: "person" }, options);
     expect(settled).toMatchObject({ ref: entry.ref, version: 2, text: "Use pnpm", meta: { kind: "preference", approvedBy: { by: "person" } } });
-    expect(commits).toBe(2);
+    expect(commits).toBe(1);
     expect(await first.runtime.memoryCandidates.get(candidate.ref)).toBeUndefined();
     const reopened = await ready(first.dir);
     await reopened.runtime.memory.hydrate([OWNER]);

@@ -35,7 +35,7 @@ async function seeded(texts: readonly string[]): Promise<MemoryStore> {
 
 /** Old persisted input remains exportable; new writes must reject these shapes. */
 function legacySecret(text: string): MemoryStore {
-  const row = { id: "legacy-secret", shape: 1, at: 1, value: {
+  const row = { id: "legacy-secret", shape: 2, at: 1, value: {
     id: "legacy-secret", ...MINE, text, origin: "chat", tags: [], version: 1, status: "active", tombstoned: false,
   } };
   const persisted: MemoryRowStore = {
