@@ -15,7 +15,7 @@ import {
 } from "../../kernel/core/index.js";
 import type { ResourceStore } from "../../resource/core/index.js";
 import { publishBlock } from "./query.js";
-import { redactDriverError, type DataSourceRegistry, type QueryValue } from "./registry.js";
+import { isDefiniteStatementError, redactDriverError, type DataSourceRegistry, type QueryValue } from "./registry.js";
 import { assertParameterised, explainParts, leadingVerb, withStatementWrites, WRITE_VERBS } from "./statement.js";
 
 /**
@@ -330,7 +330,9 @@ export async function prepareMutation(
  * 栅栏、授权、最多一次都由链管；这一侧只负责**执行前再核一遍库那边的
  * 事实**，以及把驱动的回值翻译成链认识的三种结局。
  *
- * **驱动抛出去一律进对账，不当失败。** 把断线判成「没做成」的话，
+ * **驱动抛出去默认进对账，不当失败**——只有改行那一档（`shape === "row"`）抛出
+ * 库确知一行没动的错（`isDefiniteStatementError`，按方言）才算明确失败；分不出档的
+ * （`EXECUTE` 这类）抛什么都是结果未知。`CALL` / `DO` 归破坏性那一档，地板拒，到不了驱动。把断线判成「没做成」的话，
  * 下一个人会重试，而那一次可能是第二遍。
  */
 export async function runMutation(
@@ -344,7 +346,7 @@ export async function runMutation(
       "That effect was not prepared as a data-source mutation by this chain.",
     );
   }
-  const { request } = held;
+  const { request, preview } = held;
   let done: { readonly rows: number; readonly bodyRef: ExactRef<"resource"> | undefined } | undefined;
   let rejected: string | undefined;
 
@@ -374,6 +376,7 @@ export async function runMutation(
       },
       run: async (): Promise<void> => {
         const mutate = deps.registry.driverFor(request.ref).mutate;
+        const dialect = deps.registry.get(request.ref).dialect;
         if (mutate === undefined) {
           throw createPrologueError(
             "DATA_SOURCE_CAPABILITY_MISSING",
@@ -388,6 +391,13 @@ export async function runMutation(
             maxRows: request.maxRows,
           });
         } catch (error) {
+          if (preview.shape === "row" && isDefiniteStatementError(error, dialect)) {
+            // 改行那一档，库确知这一句一行没动（按方言认的 SQLSTATE）：明确失败，不进对账。
+            // 分不出档的（`EXECUTE` 等）可能先提交了一半再报错，抛什么都是结果未知。
+            rejected = redactDriverError(error);
+            throw createPrologueError("DATA_SOURCE_MUTATE_FAILED", rejected);
+          }
+          // 断线、超时、认不出的错：**结果未知**，进对账，不自动重放。
           throw createPrologueError(
             "EFFECT_RECONCILE_REQUIRED",
             `That mutation's outcome is unknown: ${(error as { message?: string } | undefined)?.message ?? ""}`,

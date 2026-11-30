@@ -23,7 +23,7 @@
 
 `core/` 内部实现与状态，`api/` 本模块对外入口与类型，`plugin/` 真实适配器。**只建真的有内容的那几个**，不为对称留空目录。
 
-**整段已开工**（第 17 段）：登记、能力真相、健康探测、结构快照与指纹在 `core/registry.ts`；语句形状检查（挖骨架、数占位符、认领头动词、`WITH` 各段段首）在 `core/statement.ts`，只读查询和改写共用——**只按语句级形状分流，不扫整句里的词**，只读保证在驱动 `read` 以只读方式打开的连接上（`query_only` 一类语句关得掉的开关不算）；带语句体的 `CREATE EVENT|RULE|TRIGGER|PROCEDURE|FUNCTION` 按体里最危险的动词分档，`EXPLAIN ANALYZE` 按内句分档；有界参数化查询、结果分块落 Resource、可序列化游标在 `core/query.ts`；改写的准备/预览/归档在 `core/mutate.ts`——**过门、栅栏、对账都在副作用链上**，这一册不自己开一条。
+**整段已开工**（第 17 段）：登记、能力真相、健康探测、结构快照与指纹在 `core/registry.ts`；语句形状检查（挖骨架、数占位符、认领头动词、`WITH` 各段段首）在 `core/statement.ts`，只读查询和改写共用——**只按语句级形状分流，不扫整句里的词**，只读保证在驱动 `read` 以只读方式打开的连接上（`query_only` 一类语句关得掉的开关不算）；带语句体的 `CREATE EVENT|RULE|TRIGGER|PROCEDURE|FUNCTION` 按体里最危险的动词分档，`EXPLAIN ANALYZE` 按内句分档；有界参数化查询、结果分块落 Resource、可序列化游标在 `core/query.ts`（不强制先 `inspect`，可选带结构指纹；行或字节到顶回 `truncated: true` 的部分结果；已物化的块不因结构变了作废）；改写的准备/预览/归档在 `core/mutate.ts`——**过门、栅栏、对账都在副作用链上**，这一册不自己开一条；驱动抛出的错只有改行那一档语句报出、库确知一行没动的那几类记失败（Postgres SQLSTATE `22` / `23` / `42`、MySQL `42`；分不出档的 `EXECUTE` 等抛什么都是结果未知），SQLite 与 MySQL 执行中的约束错和其余抛出仍是结果未知进对账；`prepare` 阶段就失败的由驱动明说 `rejected`。登记表可 `unregister`（幂等）。
 
 **驱动合同在 `core/registry.ts` 一处**：`DataSourceDriver` 的 `capabilities` / `probe` / `describe` 必答；`read`、`explain`、`mutate` 可选——没有就是「这套驱动干不了这件事」，当场失败而不是拿别的顶上。App 实现驱动只看这一个接口。
 

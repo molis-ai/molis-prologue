@@ -38,23 +38,48 @@ export async function migrateCollection(input: {
   /** 一批最多搬多少行。搬完这批就停在安全点，剩下的下次接着。 */
   readonly batchSize?: number;
 }): Promise<MigrateReceipt> {
-  const steps = new Map<number, Migrator>();
+  /*
+   * 起点 → 从这儿出发的那几步。允许 `n → n+k` 跨版本跳：App 写一个 `1 → 3`
+   * 就不必为了凑数补一个空的 `2`。只往前走——往回或原地的迁移器在 App 自己
+   * 那份声明里就是错的，当场说出来。
+   */
+  const steps = new Map<number, Migrator[]>();
   for (const migrator of input.migrators) {
-    if (migrator.to !== migrator.from + 1) {
-      // 只走一步一步声明过的路。允许跨版本跳会让「哪些组合验过」说不清。
+    if (!Number.isInteger(migrator.from) || !Number.isInteger(migrator.to) || migrator.to <= migrator.from) {
       throw createPrologueError(
         "APPDATA_MIGRATION_INVALID",
-        `A migrator must go from n to n+1; got ${migrator.from} to ${migrator.to}.`,
+        `A migrator must go forward from n to n+k; got ${migrator.from} to ${migrator.to}.`,
       );
     }
-    if (steps.has(migrator.from)) {
+    const from = steps.get(migrator.from) ?? [];
+    if (from.some((one) => one.to === migrator.to)) {
       throw createPrologueError(
         "APPDATA_MIGRATION_INVALID",
-        `Two migrators both start at version ${migrator.from}.`,
+        `Two migrators both go from version ${migrator.from} to ${migrator.to}.`,
       );
     }
-    steps.set(migrator.from, migrator);
+    steps.set(migrator.from, [...from, migrator]);
   }
+  /**
+   * 从 `at` 走到目标的一条声明过的路，先试跳得远的。走不到就是 `undefined`。
+   * 版本号只往前走，所以这张图没有环；同一个起点只算一次。
+   */
+  const paths = new Map<number, readonly Migrator[] | undefined>();
+  const pathFrom = (at: number): readonly Migrator[] | undefined => {
+    if (at === input.targetVersion) return [];
+    if (paths.has(at)) return paths.get(at);
+    let found: readonly Migrator[] | undefined;
+    const choices = (steps.get(at) ?? []).filter((one) => one.to <= input.targetVersion).sort((a, b) => b.to - a.to);
+    for (const step of choices) {
+      const rest = pathFrom(step.to);
+      if (rest !== undefined) {
+        found = [step, ...rest];
+        break;
+      }
+    }
+    paths.set(at, found);
+    return found;
+  };
 
   const migrated: string[] = [];
   const alreadyCurrent: string[] = [];
@@ -101,23 +126,17 @@ export async function migrateCollection(input: {
       }
 
       let shape: Readonly<Record<string, unknown>> = header as Readonly<Record<string, unknown>>;
-      let at = from;
-      let broke: string | undefined;
-      while (at < input.targetVersion) {
-        const step = steps.get(at);
-        if (step === undefined) {
-          broke = `no declared migrator from version ${at}`;
-          break;
-        }
+      const path = pathFrom(from);
+      let broke: string | undefined = path === undefined ? `no declared migrator path from version ${from}` : undefined;
+      for (const step of path ?? []) {
         try {
           shape = step.migrate(shape);
           assertHeaderIsSafe(shape);
         } catch (error) {
           // 迁移器自己抛了。**这一行隔离，别的行照常升。**
-          broke = `migrator ${at} to ${at + 1} failed: ${(error as { message?: string }).message ?? "unknown"}`;
+          broke = `migrator ${step.from} to ${step.to} failed: ${(error as { message?: string }).message ?? "unknown"}`;
           break;
         }
-        at = step.to;
       }
       if (broke !== undefined) {
         quarantined.push({ id: record.id, why: broke });

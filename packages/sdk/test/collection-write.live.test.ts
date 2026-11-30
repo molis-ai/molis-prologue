@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createNodeHost } from "../src/node.js";
 import { createRuntime, type PrologueError, type Runtime } from "../src/index.js";
+import { MAX_REMEMBERED_OPERATIONS } from "../src/app-data/core/collection.js";
+import { createMemoryHost } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 let store: string;
@@ -101,21 +103,36 @@ describe("写路径幂等", () => {
   });
 });
 
-describe("落后形状拦住改写", () => {
-  it("**升级之后，旧形状的行不能当新行改**", async () => {
-    // 写进去之后它头上盖的是新形状的版本号，而里面装的是旧形状的
-    // 字段——从那一刻起没有任何地方看得出它其实没升级过。
+describe("幂等账有界", () => {
+  it("**超过上限先忘最早的那笔**；被忘掉的重发落回条件提交，不会多写一行", async () => {
+    const runtime = await createRuntime({ app: APP, host: createMemoryHost() });
+    runtime.collections.register({ id: "notes", shapeVersion: 1, sensitivity: "header-only" });
+    const notes = runtime.collections.open("notes");
+    for (let i = 0; i <= MAX_REMEMBERED_OPERATIONS; i += 1) {
+      await notes.create({ id: `n${String(i)}`, header: { i }, operationId: `op-${String(i)}` });
+    }
+    // 最近那笔还记得：同内容回放，不碰存储。
+    const last = MAX_REMEMBERED_OPERATIONS;
+    expect((await notes.create({ id: `n${String(last)}`, header: { i: last }, operationId: `op-${String(last)}` })).version).toBe(1);
+    // 最早那笔已经忘了：重发走 `expectedVersion: 0` 的条件提交，被版本冲突挡住，不是第二行。
+    const forgotten = await failure(() => notes.create({ id: "n0", header: { i: 0 }, operationId: "op-0" }));
+    expect(forgotten.code).not.toBe("APPDATA_COLLECTION_CONFLICT");
+    expect((await notes.get("n0"))?.version).toBe(1);
+    await runtime.shutdown();
+  });
+});
+
+describe("旧形状的行可以直接用新形状覆写", () => {
+  it("**升级之后，旧形状的行直接按新形状改写，盖上新形状版本号**", async () => {
     const old = await ready(1);
     const made = await old.collections.open("notes").create({ id: "n1", header: { title: "v1" } });
 
-    // 同一份落盘，集合升到形状 2。
+    // 同一份落盘，集合升到形状 2；App 直接按新形状写这一行，不必先跑迁移。
     const next = await ready(2);
     const notes = next.collections.open("notes");
-    const failed = await failure(() =>
-      notes.update({ id: "n1", expectedVersion: made.version, header: { title: "still v1" } }),
-    );
-    expect(failed.code).toBe("APPDATA_SHAPE_STALE");
-    expect(failed.message).toContain("migrate it");
+    const written = await notes.update({ id: "n1", expectedVersion: made.version, header: { title: "now v2", v: 2 } });
+    expect(written.shapeVersion).toBe(2);
+    expect((await notes.get("n1"))?.header).toEqual({ title: "now v2", v: 2 });
   });
 
   it("升过之后就写得了", async () => {

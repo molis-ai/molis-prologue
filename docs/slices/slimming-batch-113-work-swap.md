@@ -31,6 +31,7 @@
 | #170 | `@prologue/sdk/node`：`verifyNodeStorageContents`、`NodeStorageVerificationOptions`（离线取证删除，无替代）；`NodeRecoveryCloseFailure`（`close()` 幂等，失败是普通 `STORAGE_*` 错误）；`createHeadlessHost` / `HeadlessHost` / `HeadlessHostOptions` → `createNodeHost({ detached: true, allowedRoots, envCredentials, env })`，`credentialRefs` → `NodeHost.envCredentials`（引用或 `"missing"`）。`NodeHostOptions.memoryStorageFormat`、`exclusiveOwner` 删除；`memoryObservationCache` → `observationCache`；`NodeRecoveryInspectionInput` / `NodeRecoveryMaintenanceInput` 的 `memoryStorageFormat` 删除。`HostStorage.mountMemory`、`ScopedStorage.mountMemory()` 删除；`HostStorage.discard` 不再收 `syncDirectory`。`NodeRecoveryMaintenance.purgeMemory` 返回 `{ storageFiles }` → `{ status: "purged" \| "already-absent" }` |
 | #174 | `MAX_REQUEST_BYTES`；`PROBE_MAX_TOKENS` → `DEFAULT_PROBE_MAX_TOKENS`（16）；自带的 `SpeechAdapter` 删 `maxCharsPerCall`、`ImageAdapter` 删 `maxPerCall`；`assertSpeechRequest(request)` 只收一个参数；`TranscriptAdapter.readOutcome(body)` 只收正文；`createSpeechSurface` 的依赖 `host` 改为 `responses` + `maxAudioBytes` |
 | #175 | `CompactionInvariants.systemToolNames`（删掉这个字段即可，不用换成别的） |
+| #176 | `QueryCursor.fingerprint`；`QueryFailure` 去掉 `"row-limit"` / `"byte-limit"`；`artifacts.promote(ref, authorized)` → `promote(ref)`（幂等）；`readQueryBlock(deps)` 只收 `{ store }` |
 | #162 | `CharacterState`、`CharacterRegistry.publish`、`MAX_SKILL_BODY_CHARS`（改为可配 `maxBodyChars?`）、`assertIndexFrozen`、`assertPinnedSource` → `assertSkillSource`；`freeze` / `prepareHandoff` 不再收 `knownTools`；Skill / Character 及其引用上的 `version`，角色的 `state` / `memoryPolicy`，Skill 的 `autoSelectable` / `shape` / `fingerprint` / `forAutoSelection`；`SkillResource.kind` 改为任意字符串；`persona` 改为可选 |
 
 ### 删除或改名的错误码
@@ -47,6 +48,7 @@ App 若按错误码分支，要改：
 | #166 | `MEMORY_PROMOTION_RECORD_PENDING` |
 | #168 | `POSTURE_COMBINATION_INVALID`（`neverPrompt` 现在可以配在可写沙箱上） |
 | #174 | `MODEL_REQUEST_TOO_LARGE`（请求体不再本机卡 4 MiB；对方回 413 时走压缩再续） |
+| #176 | `APPDATA_PAGE_STALE`、`APPDATA_SHAPE_STALE` |
 | #162 | `SKILL_VERSION_REQUIRED`、`SKILL_PERMISSION_ESCALATION`、`SKILL_DISCOVERY_INVALID`、`SKILL_SCAN_REJECTED`、`CHARACTER_ESCALATION`、`CHARACTER_BINDING_UNAVAILABLE`；`SKILL_SOURCE_NOT_PINNED` → `SKILL_SOURCE_INVALID` |
 
 ### 新增的必填参数
@@ -247,6 +249,13 @@ App 若按错误码分支，要改：
 57. **指令文件。** 按相对路径的整段后缀匹配（`.prologue/instructions.md` 不再误认 `src/instructions.md`）。默认上限 `MAX_INSTRUCTION_CHARS` 放宽到 100000，可用 `config.context.maxInstructionChars` 改。超过 Host 整份读上限的文件改读开头一段并留截断标记，不再悄悄消失。
 58. **不再因小偏差报错。** 规则里一个坏的通配只跳过它自己（`skipped[].why` 写明）；Context 打包时认不出的 `zone` 按静态处理（开跑入口与协议线路仍拒，另一刀做）。续聊里的运行时事实只留 `{ kind, steerId }`，不再带 `note` 文字：Work 若解析过这段文字要删掉。
 
+### 数据模块（#176）
+
+59. **app-data。** 列表游标按键翻页，翻页中途写入不再报错（升级前保存的游标报 `STORAGE_KEY_INVALID`，从头再列即可）；旧形状的行可以直接按当前形状覆写；迁移器可以跳版本（`n → n+k`）。
+60. **artifact。** 新增一步到位的 `update({ ref, title?, bodyRef?, expectedVersion? })`，保留上一版供回退；同一件 artifact 的改动串行执行，`expectedVersion` 对不上时零写入并报 `ARTIFACT_PREVIEW_STALE`。同名 `registerType` 再登记取新定义，不再报错。
+61. **投递（delivery）。** 默认上限放宽（正文 16000 / 跳数 8 / 扇出 32 / TTL 24 小时 / 给人正文 64000），都可经 `config.delivery` 改；`maxHops` 仍是防环。排队中就能直接答复或完成；`cancel()` 幂等。终态信封仍全部保留。
+62. **数据源。** 查询不再必须先 `inspect()`（`QueryRequest.fingerprint` 可选），已发布的查询结果在表结构变化后仍读得回；超行 / 超字节返回 `{ state: "completed", truncated: true }`，而不是失败；新增幂等的 `unregister(ref)`，之前准备好的改写零执行。改写报错时只有 Postgres SQLSTATE 22/23/42 与 MySQL 42 记为失败，其余（含 SQLite、MySQL 执行中的约束错）仍进对账；准备阶段的失败由驱动返回 `rejected`。
+
 ### 权限口撤销（本 PR）
 
 72. **撤销即停。** SDK 在 `createRuntime` 时订阅一次 `onRevoked`，`shutdown` 时退订，只有它触发撤销。撤某个 `grantId` 时：已批未派的改为拒绝，派出时零执行（派出前最后一刻还会再核一次）；正在执行的经所在那一跑的取消停下，迟到结果不改写终态；靠它起的后台命令与交互进程停掉；App 自己直接派出、不在任何一跑里的那一笔停不了，记一条 `permission-revoke-failed`。放宽、重启、撤别的授权都不中断任何东西。App 的缓存若仍交回已撤的那条候选，SDK 一侧也不认。
@@ -270,6 +279,7 @@ App 若按错误码分支，要改：
 - 权限口（#173）：`createRuntime({ permissions: { port, identity, deriveIdentity? } })`、`startAgentRun({ identity? })`；类型 `PermissionPort`、`PermissionIdentity`、`PermissionTarget`、`PermissionCheck`、`PermissionAnswer`、`PermissionCandidate`、`PermissionCoverage`、`PermissionGrant`、`PermissionRevocation`、`RuntimePermissions`；`PolicyDecision.grantId?` / `detail?`、`Effect.grantId?`、`PendingOutcome.lifespan?`。
 - 模型（#174）：`config.model.maxOutputTokens`、`config.model.probeMaxTokens`；转写 `responseFormat`（`TranscriptFormat`：`json` / `verbose_json`）；语音、转写、TypeSafe 支持 `auth: "none"`（本机无密钥）与 `signal`；导出 `SpeechTarget`。
 - Context（#175）：`InstructionFile.truncated?`。
+- 数据模块（#176）：`artifacts.update(...)`、`DataSourceRegistry.unregister(ref)`、查询结果的 `truncated?: true`；`config.delivery` 新默认值。
 
 ## D. 注意事项
 

@@ -95,6 +95,7 @@ export interface ArtifactRegistry {
    * 发生过的。不给存储就是不落盘——那时它是个纯内存表。
    */
   hydrate(): Promise<void>;
+  /** 登记一个类型。**幂等**：同名再登记就以这一份为准（热重载），不报冲突。 */
   registerType(type: ArtifactType): ArtifactType;
   types(): readonly ArtifactType[];
   /** 直接发布一条资产。 */
@@ -108,8 +109,8 @@ export interface ArtifactRegistry {
   /**
    * 从一次执行结果里收一条候选。
    *
-   * **默认停在候选，不自动发布。** Agent 不能自己把候选标成已发布——
-   * 所以晋升是另一个入口，而且要过权限。
+   * **默认停在候选，不自动发布。** 晋升是 App 自己的入口（`promote`），
+   * 不在任何 Agent 工具上——模型不能自己把候选标成已发布。
    */
   harvest(input: {
     readonly type: string;
@@ -117,13 +118,26 @@ export interface ArtifactRegistry {
     readonly origin: string;
     readonly bodyRef?: ExactRef<"resource">;
   }): Promise<Artifact>;
-  /** 晋升。**过权限之后**候选才成为正式资产。 */
-  promote(ref: ExactRef<"artifact">, authorized: boolean): Promise<Artifact>;
+  /**
+   * 晋升：候选成为正式资产。调到这个入口本身就是 App 的决定——谁有权点它
+   * 归 App 的权限层。**幂等**：已经发布的原样返回。
+   */
+  promote(ref: ExactRef<"artifact">): Promise<Artifact>;
   /** 丢弃候选。**不影响正式资产。** */
   discard(ref: ExactRef<"artifact">): Promise<void>;
   get(ref: ExactRef<"artifact">): Artifact | undefined;
   list(filter?: { readonly type?: string; readonly state?: ArtifactState }): readonly Artifact[];
-  /** 算出将变成什么样，带过期时间。**零写入。** */
+  /**
+   * 一步改标题 / 换正文引用。保留上一版供回退。
+   * 给了 `expectedVersion` 就按它做条件写：对不上零写入；不给就直接改当前那一版。
+   */
+  update(input: {
+    readonly ref: ExactRef<"artifact">;
+    readonly title?: string;
+    readonly bodyRef?: ExactRef<"resource">;
+    readonly expectedVersion?: number;
+  }): Promise<Artifact>;
+  /** 可选：先算出将变成什么样给人看，带过期时间。**零写入。** 不需要预览的直接用 `update`。 */
   preview(input: {
     readonly ref: ExactRef<"artifact">;
     readonly title?: string;
@@ -131,7 +145,7 @@ export interface ArtifactRegistry {
     readonly nowMs: number;
     readonly ttlMs?: number;
   }): MutationPreview;
-  /** 确认。**核预览仍有效、基础内容没被别人改过。** */
+  /** 确认一份预览。**核预览仍有效、基础内容没被别人改过。** */
   commit(preview: MutationPreview, nowMs: number): Promise<Artifact>;
   /** 回到确认前那一版。**不能回退的类别要说出来。** */
   revert(ref: ExactRef<"artifact">): Promise<Artifact>;
@@ -249,6 +263,37 @@ export function createArtifactRegistry(input: {
     });
   };
 
+  /**
+   * 同一条资产上的改动**一个接一个**跑：版本核对、落盘、改内存在同一段里做完，
+   * 下一笔才开始。不排队的话，两笔都按 v1 核过、都去落盘，后到的那笔悄悄盖掉
+   * 先到的——条件写就成了后写赢。
+   */
+  const lanes = new Map<string, Promise<unknown>>();
+  const serially = <T>(id: string, task: () => Promise<T>): Promise<T> => {
+    const run = (lanes.get(id) ?? Promise.resolve()).then(task);
+    const tail = run.then(() => undefined, () => undefined);
+    lanes.set(id, tail);
+    void tail.then(() => {
+      if (lanes.get(id) === tail) lanes.delete(id);
+    });
+    return run;
+  };
+
+  /** 一次改动：上一版留着供回退，版本 +1。**先落盘，再改内存。** 只在 `serially` 里调。 */
+  const change = async (
+    entry: Held,
+    after: { readonly title: string; readonly bodyRef: ExactRef<"resource"> | undefined },
+  ): Promise<Artifact> => {
+    const next: Held = {
+      previous: entry.artifact,
+      artifact: { ...entry.artifact, title: after.title, bodyRef: after.bodyRef, version: entry.artifact.version + 1 },
+    };
+    await save(next);
+    entry.previous = next.previous;
+    entry.artifact = next.artifact;
+    return entry.artifact;
+  };
+
   return {
     async hydrate(): Promise<void> {
       if (input.store === undefined) {
@@ -294,12 +339,6 @@ export function createArtifactRegistry(input: {
     },
 
     registerType(type): ArtifactType {
-      if (types.has(type.name)) {
-        throw createPrologueError(
-          "ARTIFACT_TYPE_UNKNOWN",
-          `Artifact type "${type.name}" is already registered.`,
-        );
-      }
       types.set(type.name, type);
       return type;
     },
@@ -326,22 +365,17 @@ export function createArtifactRegistry(input: {
       return artifact;
     },
 
-    async promote(ref, authorized): Promise<Artifact> {
-      const entry = entryOf(ref);
-      if (entry.artifact.state !== "candidate") {
-        throw createPrologueError("ARTIFACT_NOT_FOUND", "That artifact is not a candidate.");
-      }
-      if (!authorized) {
-        // **Agent 不能自己把候选标成已发布。** 没过权限就不动。
-        throw createPrologueError(
-          "ARTIFACT_NOT_FOUND",
-          "Promoting a candidate needs authorization; it is still a candidate.",
-        );
-      }
-      const next = { ...entry.artifact, state: "published" as const, version: entry.artifact.version + 1 };
-      await save({ ...entry, artifact: next });
-      entry.artifact = next;
-      return entry.artifact;
+    promote(ref): Promise<Artifact> {
+      return serially(ref.id, async () => {
+        const entry = entryOf(ref);
+        if (entry.artifact.state === "published") {
+          return entry.artifact;
+        }
+        const next = { ...entry.artifact, state: "published" as const, version: entry.artifact.version + 1 };
+        await save({ ...entry, artifact: next });
+        entry.artifact = next;
+        return entry.artifact;
+      });
     },
 
     async discard(ref): Promise<void> {
@@ -391,65 +425,72 @@ export function createArtifactRegistry(input: {
       };
     },
 
-    async commit(preview, nowMs): Promise<Artifact> {
-      const entry = entryOf(preview.ref);
-      if (nowMs >= preview.expiresAtMs) {
-        // 过期预览不能拿来真改。**让人重新看一遍。**
-        throw createPrologueError(
-          "ARTIFACT_PREVIEW_STALE",
-          "That preview expired; look at the change again before confirming. Nothing was written.",
-        );
-      }
-      if (entry.artifact.version !== preview.atVersion) {
-        // **别人已经改过。** 零写入。
-        throw createPrologueError(
-          "ARTIFACT_PREVIEW_STALE",
-          "That artifact changed after the preview was taken; nothing was written.",
-        );
-      }
-      const next: Held = {
-        previous: entry.artifact,
-        artifact: {
-          ...entry.artifact,
+    commit(preview, nowMs): Promise<Artifact> {
+      return serially(preview.ref.id, async () => {
+        const entry = entryOf(preview.ref);
+        if (nowMs >= preview.expiresAtMs) {
+          // 过期预览不能拿来真改。**让人重新看一遍。**
+          throw createPrologueError(
+            "ARTIFACT_PREVIEW_STALE",
+            "That preview expired; look at the change again before confirming. Nothing was written.",
+          );
+        }
+        if (entry.artifact.version !== preview.atVersion) {
+          // **别人已经改过。** 零写入。
+          throw createPrologueError(
+            "ARTIFACT_PREVIEW_STALE",
+            "That artifact changed after the preview was taken; nothing was written.",
+          );
+        }
+        return change(entry, {
           title: preview.after.title,
-          bodyRef:
-            preview.after.bodyRef === undefined
-              ? undefined
-              : mintRef("resource", preview.after.bodyRef),
-          version: entry.artifact.version + 1,
-        },
-      };
-      // **先落盘，再改内存**——同上。
-      await save(next);
-      entry.previous = next.previous;
-      entry.artifact = next.artifact;
-      return entry.artifact;
+          bodyRef: preview.after.bodyRef === undefined ? undefined : mintRef("resource", preview.after.bodyRef),
+        });
+      });
     },
 
-    async revert(ref): Promise<Artifact> {
-      const entry = entryOf(ref);
-      const type = typeOf(entry.artifact.type);
-      if (!type.revertible) {
-        // **说出来，不假装成功。**
-        throw createPrologueError(
-          "ARTIFACT_NOT_REVERTIBLE",
-          `Artifacts of type "${type.name}" cannot be reverted; nothing changed.`,
-        );
-      }
-      if (entry.previous === undefined) {
-        throw createPrologueError(
-          "ARTIFACT_NOT_REVERTIBLE",
-          "That artifact has no confirmed change to revert; nothing changed.",
-        );
-      }
-      const next: Held = {
-        artifact: { ...entry.previous, version: entry.artifact.version + 1 },
-        previous: undefined,
-      };
-      await save(next);
-      entry.artifact = next.artifact;
-      entry.previous = undefined;
-      return entry.artifact;
+    update(request): Promise<Artifact> {
+      return serially(request.ref.id, async () => {
+        const entry = entryOf(request.ref);
+        if (request.expectedVersion !== undefined && entry.artifact.version !== request.expectedVersion) {
+          throw createPrologueError(
+            "ARTIFACT_PREVIEW_STALE",
+            `That artifact is at version ${String(entry.artifact.version)}, not ${String(request.expectedVersion)}; nothing was written.`,
+          );
+        }
+        return change(entry, {
+          title: request.title ?? entry.artifact.title,
+          bodyRef: request.bodyRef ?? entry.artifact.bodyRef,
+        });
+      });
+    },
+
+    revert(ref): Promise<Artifact> {
+      return serially(ref.id, async () => {
+        const entry = entryOf(ref);
+        const type = typeOf(entry.artifact.type);
+        if (!type.revertible) {
+          // **说出来，不假装成功。**
+          throw createPrologueError(
+            "ARTIFACT_NOT_REVERTIBLE",
+            `Artifacts of type "${type.name}" cannot be reverted; nothing changed.`,
+          );
+        }
+        if (entry.previous === undefined) {
+          throw createPrologueError(
+            "ARTIFACT_NOT_REVERTIBLE",
+            "That artifact has no confirmed change to revert; nothing changed.",
+          );
+        }
+        const next: Held = {
+          artifact: { ...entry.previous, version: entry.artifact.version + 1 },
+          previous: undefined,
+        };
+        await save(next);
+        entry.artifact = next.artifact;
+        entry.previous = undefined;
+        return entry.artifact;
+      });
     },
   };
 }
