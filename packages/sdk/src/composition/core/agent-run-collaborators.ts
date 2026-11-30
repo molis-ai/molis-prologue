@@ -60,7 +60,7 @@ export function wireRunCollaborators(
     | "runtimeConfig"
     | "ledgerFailures"
     | "live"
-    | "systemTools" | "tools"
+    | "tools"
     | "selectAdapter"
     | "fireObserved"
     | "subagentConcurrent"
@@ -78,7 +78,7 @@ export function wireRunCollaborators(
     | "startInput" | "rootRef" | "session" | "start" | "promptMessages" | "input_context" | "agent" | "subagentOptions"
     | "config" | "heldCompactor" | "compactAboveTokens" | "windowTokens" | "continueWhenCompactionFails"
     | "frozenWorkspaces" | "frozen" | "lineageDepth" | "runEffects" | "packed" | "run" | "visibleHere"
-    | "carried" | "knownKeys" | "installed" | "dynamicTools" | "runTool" | "rootless"
+    | "carried" | "knownKeys" | "installed" | "dynamicTools" | "runTool" | "runSystemTools"
   >,
   runCells: RunCells,
 ): Pick<
@@ -95,10 +95,11 @@ export function wireRunCollaborators(
   | "dispatchChild"
 > {
   const {
-    runtimeConfig, live, systemTools, selectAdapter, fireObserved,
+    runtimeConfig, live, selectAdapter, fireObserved,
     subagentConcurrent, subagentLineage, childStartBarrier, subagentRegistry, boards, parkedRuns,
     buildInvoker,
   } = scope;
+  const systemTools = launch.runSystemTools;
   const {
     rootRef, session, start, subagentOptions, config, heldCompactor,
     compactAboveTokens, windowTokens, continueWhenCompactionFails, frozenWorkspaces, frozen,
@@ -216,7 +217,7 @@ export function wireRunCollaborators(
       ...(isDefaultExecutor(runCells.character) ? {} : { character: runCells.character.ref.id }),
       ...(step === undefined ? {} : { step }),
     };
-  }, runEffects, launch.dynamicTools.map((one) => one.registration), builtinAnswers(launch, scope.runtimeToolRunner), runToolView(launch));
+  }, runEffects, launch.dynamicTools.map((one) => one.registration), builtinAnswers(launch, scope.runtimeToolRunner), runToolView(launch), systemTools);
   /*
    * 报过的不再报。**按这一次 Run 记**——一次新的 Run 该重新看见
    * 当前有哪些 Skill，而不是继承上一次的「已经说过了」。
@@ -362,9 +363,9 @@ function acceptedSteerPrompt(steerId: string, input: SteerInput, atMs: number): 
 
 /**
  * A child keeps this Session's pack binding — same pack, same executors — so the after-write check the round declares
- * runs on the child's writes too (K-1/BL-302), and an App-tools child keeps the App's own tools. What a child may call is
- * still the intersection of tools; a bound pack adds no callable name to it. `tools` is for an App-tools parent, whose
- * children work with these business tools rather than a directory.
+ * runs on the child's writes too (K-1/BL-302), and a child of a run without a root keeps the App's own tools. What a child
+ * may call is still the intersection of tools; a bound pack adds no callable name to it. `tools` is for a parent without a
+ * root, whose children work with these business tools rather than a directory.
  */
 function childPackDeps(
   sharing: ReturnType<typeof childPackSharing>,
@@ -416,6 +417,6 @@ function childPackSharing(
 }
 
 /** 这一跑的工具是不是由内置执行器答（同 `agent-run-tool-runner.ts` 的 `handOff`）：是，有主人的那几样才交给主人过门。 */
-function builtinAnswers(launch: Pick<AgentLaunch, "rootless" | "runTool">, runtimeToolRunner: unknown): boolean {
-  return launch.rootless || (launch.runTool === undefined && runtimeToolRunner === undefined);
+function builtinAnswers(launch: Pick<AgentLaunch, "runTool">, runtimeToolRunner: unknown): boolean {
+  return launch.runTool === undefined && runtimeToolRunner === undefined;
 }

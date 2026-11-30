@@ -52,7 +52,7 @@ it.each([false, true])("SAI-03/04/05/07/10: Node HTTP child sources and request-
       : { kind: "allow" };
   } });
   let observed!: Parameters<SubagentStartedObserver>[0];
-  const launched = await runtime.startAgentRun({ ...parent, workspace: "app", start: { ...start, messages: [{ role: "user", text: "parent task" }] },
+  const launched = await runtime.startAgentRun({ ...parent, start: { ...start, messages: [{ role: "user", text: "parent task" }] },
     agent: { idempotencyKey: "parent", mode: "build", toolNames: ["dispatch-subagent"] },
     subagents: { onStarted: child => { observed = child; child.control.pause(); } },
   });
@@ -131,7 +131,8 @@ it.each([false, true])("SAI-03/04/05/07/10: Node HTTP child sources and request-
   expect(reopened.parentRuns).toHaveLength(1);
   expect(reopened.calls).toBe(0); expect(reopened.executedCalls).toBe(1); expect(requests).toHaveLength(count + 1);
   expect(reopened.summaries).toEqual([{run:child.run.id,summary:"first child result"},{run:next.ref.id,summary:"second child result"}]);
-  expect(reopened.peer).toHaveLength(3);
+  // Two child results, the person's input, and the wake on the parent's step (a bound top-level run waits on its background children).
+  expect(reopened.peer).toHaveLength(4);
   expect(reopened.peer.map((event: { text: string }) => event.text)).toEqual(reopened.originals);
   const actual = JSON.parse(requests.at(-1)!) as { messages: Array<{ role: string; content: string }> };
   for (const original of reopened.originals as string[]) expect(actual.messages.some(message => message.content.includes(original))).toBe(true);
@@ -197,7 +198,7 @@ it.each(["consume", "fail", "cancel", "during-start"])("SAI-07/10: twelve concur
   const start = { protocol: "openai-compatible" as const, endpoint: `http://127.0.0.1:${address.port}/chat`, model: "original", credentialRef };
   const parent = await bound(runtime);
   let observed!: Parameters<SubagentStartedObserver>[0];
-  const first = await runtime.startAgentRun({ ...parent, workspace: "app", start: { ...start, messages: [{ role: "user", text: "original task" }] },
+  const first = await runtime.startAgentRun({ ...parent, start: { ...start, messages: [{ role: "user", text: "original task" }] },
     agent: { idempotencyKey: "original", mode: "build", toolNames: ["dispatch-subagent"] },
     subagents: { onStarted: child => { observed = child; child.control.pause(); } },
   });

@@ -63,8 +63,6 @@ export function wireToolRunner(
     | "start"
     | "runTool"
     | "history"
-    | "noWorkspace"
-    | "appMode"
     | "installed"
     | "dynamicTools"
     | "config"
@@ -94,7 +92,7 @@ export function wireToolRunner(
     background, waits, lineageOf, characters, sessionDeps, sharedSystemToolDeps,
   } = scope;
   const {
-    rootRef, session, start, runTool, history, noWorkspace, appMode, installed, dynamicTools, config,
+    rootRef, session, start, runTool, history, installed, dynamicTools, config,
     skillSnapshot, frozenWorkspaces, frozen, lineageDepth, mutator, ceilingTools, available,
     splitSpecs, promptMessages, packFor, assembledContext, splitPack, control,
     evidence, todo, invoker, dispatchChild,
@@ -109,9 +107,6 @@ export function wireToolRunner(
     const binding = runCells.collaboration?.binding;
     if (binding === undefined || lineageDepth >= 1) {
       throw createPrologueError("TASKBOARD_NOT_BOUND", "Only a top-level run bound to a step of a task board waits with its run over; wait inside this run instead.");
-    }
-    if (appMode && arrangement.on.some(condition => condition.kind !== "external")) {
-      throw createPrologueError("WAIT_CONDITION_INVALID", "App-tools waits use only the App's read-only external checkers, which recheck the current Session's authority.");
     }
     const at = await clockMs();
     const { deadlineInMs, ...rest } = arrangement;
@@ -133,13 +128,14 @@ export function wireToolRunner(
     emit: (event) => runCells.emitToRun?.(event), now: () => scope.runtime.readClock() });
   const dynamicChecker = dynamicTools.find((one) => one.afterWriteCheck === true);
   const declaredChecker = installed?.pack.tools?.find((one) => one.afterWriteCheck === true);
-  const checkerReg = dynamicChecker?.registration ?? (declaredChecker !== undefined && !noWorkspace &&
-    (!appMode && (runTool !== undefined || runtimeToolRunner !== undefined) || installed?.executors.has(declaredChecker.executor) === true)
+  const checker = dynamicChecker?.registration ?? (declaredChecker !== undefined &&
+    (runTool !== undefined || runtimeToolRunner !== undefined || installed?.executors.has(declaredChecker.executor) === true)
     ? declaredChecker.registration : undefined);
-  const checker = checkerReg !== undefined && !noWorkspace ? checkerReg : undefined;
-  const builtinRunner: ToolRunner = noWorkspace || !appMode && (rootRef === undefined || mutator === undefined)
-    ? async () => { throw createPrologueError("TOOL_UNAVAILABLE", "A workspace-free Agent has no tools."); }
-    : createSystemToolRunner({
+  /*
+   * 没有根时 `rootRef` / `mutator` 都不给：文件与命令工具在调用器门口就报不可用（`applyRootReadiness`），万一走到
+   * 这里也是 `TOOL_UNAVAILABLE`（`createToolContext` 的 `noRoot`）；不碰工作区的那些照常答。
+   */
+  const builtinRunner: ToolRunner = createSystemToolRunner({
       ...sharedSystemToolDeps({
         rootRef,
         ignore: assembledContext.ignore,
@@ -506,13 +502,12 @@ export function wireToolRunner(
    * 闭集里有主人的那几样带上它（见 `agent-run-collaborators.ts`）。换执行器换的是「怎么执行」，不是
    * 「要不要过门」。
    *
-   * An App-tools run never reaches the Runtime-wide executor slot: that one may be bound to a workspace. Its pack
-   * tools go to this Session's own executors and everything else to the root-free built-in runner.
+   * 没有根的跑也是这四级：Runtime 级执行器即使绑在某个根上也够不着它——工作区文件 / 命令工具在这一跑的调用器
+   * 门口就报不可用，一次也交不到任何执行器手上。
    */
   const handOff: ToolRunner = async (callInput) => {
-    if (noWorkspace) return builtinRunner(callInput);
-    if (!appMode && runTool !== undefined) return runTool(callInput);
-    if (!appMode && runtimeToolRunner !== undefined) return runtimeToolRunner(callInput);
+    if (runTool !== undefined) return runTool(callInput);
+    if (runtimeToolRunner !== undefined) return runtimeToolRunner(callInput);
     const dynamic = dynamicByName.get(callInput.registration.name);
     if (dynamic !== undefined) return dynamic.run(callInput);
     const contributed = installed?.pack.tools?.find(
@@ -540,8 +535,10 @@ export function wireToolRunner(
   };
   const executor: ToolRunner = handOff;
 
+  // 这一跑的根只认 `startAgentRun` 上那一个：模型那层开始输入里另写的 `rootRef` 不进来（有根时被盖掉，没根时也不借它）。
+  const { rootRef: _modelLayerRoot, ...startWithoutRoot } = start;
   const packed = {
-    ...start,
+    ...startWithoutRoot,
     ...(rootRef === undefined ? {} : { rootRef }),
     // 显式盖默认；推理力度与输出上限的默认档只在起始协议认它时带（includeUsage 在循环内按每个实际命中的 target 协议判定）。
     params: withParamDefaults(

@@ -46,7 +46,7 @@ try {
   let credential = await runtime.credentials.write({ label: "local-test", secret: { plaintext: new TextEncoder().encode("synthetic") } });
 
   // One run is stopped with an unread supplement; it stays in the Session queue with the same id.
-  const first = await runtime.startAgentRun({ session, workspace: "none", start: startOf(endpoint, credential.ref, "go"),
+  const first = await runtime.startAgentRun({ session, start: startOf(endpoint, credential.ref, "go"),
     agent: { idempotencyKey: "queue-first", toolNames: [] } });
   const events = [];
   let began;
@@ -93,7 +93,7 @@ try {
   assert.deepEqual(await reopened.queueInput({ text: "QUEUED keep the fixtures", key: "c-1", source: "app", original }), { inputId: unread.steerId, replayed: true });
 
   // Not asked to carry: the continuation does not see the queued text, and the queue is unchanged.
-  const plain = await runtime.startAgentRun({ session: reopened, workspace: "none", start: startOf(endpoint, credential.ref, "what next?"),
+  const plain = await runtime.startAgentRun({ session: reopened, start: startOf(endpoint, credential.ref, "what next?"),
     agent: { idempotencyKey: "queue-plain", toolNames: [] }, history: "session" });
   assert.equal((await finished(plain.run)).at(-1).type, "completed");
   assert.doesNotMatch(bodies.at(-1), /QUEUED keep the fixtures|QUEUED write the changelog/);
@@ -101,7 +101,7 @@ try {
   assert.equal((await reopened.inputQueue()).queued.length, 2);
 
   // Asked to carry: the real request carries the text; same ids, marked carried, read by the kept reply.
-  const carried = await runtime.startAgentRun({ session: reopened, workspace: "none", start: startOf(endpoint, credential.ref, "carry on"),
+  const carried = await runtime.startAgentRun({ session: reopened, start: startOf(endpoint, credential.ref, "carry on"),
     agent: { idempotencyKey: "queue-carry", toolNames: [] }, history: "session", queued: "carry" });
   const carriedEvents = await finished(carried.run);
   assert.equal(carriedEvents.at(-1).type, "completed");
@@ -127,7 +127,7 @@ try {
   assert.deepEqual(after.settled.map(one => [one.inputId, one.outcome]), [
     [dropped.inputId, "withdrawn"], [unread.steerId, "carried"], [direct.inputId, "carried"],
   ]);
-  await assert.rejects(runtime.startAgentRun({ session: reopened, workspace: "none", start: startOf(endpoint, credential.ref, "again"),
+  await assert.rejects(runtime.startAgentRun({ session: reopened, start: startOf(endpoint, credential.ref, "again"),
     agent: { idempotencyKey: "queue-again", toolNames: [] }, queued: [unread.steerId] }), { code: "AGENT_START_INVALID" });
   process.stdout.write("S2 passed: installed package, Node Host, HTTP, queue, carry, receipts and disk reopen\n");
 } finally {

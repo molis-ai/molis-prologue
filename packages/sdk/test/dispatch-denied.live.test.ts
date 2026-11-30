@@ -40,7 +40,7 @@ it("an agent round the App refuses fails as a denial with the App's reason, send
   const f = await fixture(async () => { throw new Error("Character disabled"); });
   try {
     const session = await f.runtime.sessions.create();
-    const { run } = await f.runtime.startAgentRun({ session, workspace: "none", history: "session",
+    const { run } = await f.runtime.startAgentRun({ session, history: "session",
       start: { ...f.target("primary"), fallback: [f.target("backup")], messages: [{ role: "user", text: "task" }] },
       agent: { idempotencyKey: "denied", toolNames: [] } });
     const events = await end(run);

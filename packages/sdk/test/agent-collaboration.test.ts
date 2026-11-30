@@ -400,7 +400,6 @@ describe("COLLAB-06 没绑节点的跑里协作工具不进名单；绑了的都
       const cred = await runtime.credentials.write({ label: "k2", secret: { plaintext: new TextEncoder().encode("sk-y") } });
       const { run } = await runtime.startAgentRun({
         session: await runtime.sessions.create(),
-        workspace: "none",
         start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "primary", credentialRef: cred.ref,
           messages: [{ role: "user", text: "plan" }] },
         agent: { idempotencyKey: "k-persona", mode: "build", toolNames: [] },

@@ -64,7 +64,7 @@ async function fixture(loop?: AgentLoop) {
       requests, close, get runtime() { return active.runtime; },
       async restart() { await active.runtime.shutdown(); active = await open(); },
       start(session: Session, messages: readonly ModelMessage[], memory: AgentStartInput["memory"], history?: "session", readOpening?: SessionOpeningReader) {
-        return active.runtime.startAgentRun({ session, workspace: "none", ...(history === undefined ? {} : { history }), ...(readOpening === undefined ? {} : { readOpening }),
+        return active.runtime.startAgentRun({ session, ...(history === undefined ? {} : { history }), ...(readOpening === undefined ? {} : { readOpening }),
           start: { protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/chat`, credentialRef: active.credential.ref, model: "local-script", messages },
           agent: { idempotencyKey: `history-${++sequence}`, mode: "plan", characterRef: active.reader.ref, toolNames: [],
             memory: { recall: true, consumer: "test-agent", currentScene: "coding", scopes: [OWNER], readMode: memory?.skip === true ? "task" : "explicit", ...memory } } });

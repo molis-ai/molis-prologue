@@ -31,6 +31,7 @@ import type { SkillRegistry } from "../../skill/core/index.js";
 import type {
   DeferredSplit,
   DynamicTool,
+  SystemToolAvailability,
   ToolInvoker,
   ToolRegistration,
   ToolRunner,
@@ -82,13 +83,11 @@ export interface AgentLaunch {
   readonly subagentOptions: SubagentRunOptions | undefined;
   /** 这一跑绑的任务图节点（App 给的，已冻）。没绑就是 `undefined`。 */
   readonly collaboration: AgentCollaboration | undefined;
-  readonly noWorkspace: boolean;
-  readonly appMode: boolean;
-  readonly rootless: boolean;
   readonly grants: AgentRunGrants | undefined;
   readonly installed: SessionPackBinding | undefined;
   readonly dynamicTools: readonly DynamicTool[];
-  readonly appModeAllowed: readonly string[];
+  /** 这一跑看到的系统工具闭集：没有根时工作区文件 / 命令那几样标不可用（`applyRootReadiness`），其余同 Runtime。 */
+  readonly runSystemTools: readonly SystemToolAvailability[];
 
   // ── 冻配方
   readonly config: ResolvedConfig;

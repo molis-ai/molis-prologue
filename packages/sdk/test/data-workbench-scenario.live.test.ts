@@ -287,7 +287,6 @@ describe("✅ 数据工作台：面板和 Agent 读的是同一份只读结果",
     const session = await w.runtime.sessions.create({ pack: kit.pack, executors: kit.executors });
     const started = await w.runtime.startAgentRun({
       session,
-      workspace: "app",
       start: { protocol: "openai-compatible", endpoint: `http://127.0.0.1:${w.model.port}/chat`, credentialRef: w.credentialRef, model: "scripted", messages: [{ role: "user", text: "Summarise the orders result." }] },
       agent: { idempotencyKey: "workbench-read", mode: "build", toolNames: ["query-result"], },
     });
@@ -704,7 +703,6 @@ describe("✅ 数据工作台：库里的字是不可信数据", () => {
     const session = await w.runtime.sessions.create({ pack: kit.pack, executors: kit.executors });
     const started = await w.runtime.startAgentRun({
       session,
-      workspace: "app",
       start: { protocol: "openai-compatible", endpoint: `http://127.0.0.1:${w.model.port}/chat`, credentialRef: w.credentialRef, model: "scripted", messages: [{ role: "user", text: "Look at order 251." }] },
       agent: { idempotencyKey: "workbench-hostile", mode: "build", toolNames: ["query-result", "refund"] },
     });

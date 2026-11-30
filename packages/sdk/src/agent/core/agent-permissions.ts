@@ -1,10 +1,10 @@
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import { pathSegments, type EffectChain, type EffectProposal, type EffectScopeAuthority, type PolicyRule } from "../../effect-policy/core/index.js";
 
-/** Trusted App authority for one Run on its already authorized root. Never inherited. */
+/** Trusted App authority for one Run (on its authorized root, when it has one). Never inherited. */
 export interface AgentRunGrants {
   readonly toolNames: readonly string[];
-  /** This bounded API accepts [] or ["."]. Authorize a narrower directory as its own root. */
+  /** This bounded API accepts [] or ["."] (the run's own root, so only with one). Authorize a narrower directory as its own root. */
   readonly paths: readonly string[];
 }
 
@@ -27,7 +27,8 @@ export function bindAgentEffects(input: {
   readonly effects: EffectChain;
   readonly grants: AgentRunGrants;
   readonly session: ExactRef<"session">;
-  readonly root: ExactRef<"authorized-root">;
+  /** Absent for a run without a root: then the grants hold tool names only (admission refuses path grants there). */
+  readonly root?: ExactRef<"authorized-root">;
   readonly runId: () => string | undefined;
   readonly scopes: WeakMap<object, EffectScopeAuthority>;
 }): { readonly effects: EffectChain; readonly revoke: () => void } {
@@ -41,7 +42,7 @@ export function bindAgentEffects(input: {
     const run = input.runId();
     if (!active || run === undefined) throw createPrologueError("EFFECT_NOT_AUTHORIZED", "This Run's trusted grants are no longer active.");
     scope ??= Object.freeze({
-      id: JSON.stringify({ session: input.session, run, root: input.root }), rules, active: () => active,
+      id: JSON.stringify({ session: input.session, run, ...(input.root === undefined ? {} : { root: input.root }) }), rules, active: () => active,
     });
     return scope;
   };

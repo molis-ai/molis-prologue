@@ -114,7 +114,6 @@ describe("✅ 打断：真实 HTTP 流上，同 Run 继续，取消优先", () =
     const session = await f.runtime.sessions.create();
     const { run, control } = await f.runtime.startAgentRun({
       session,
-      workspace: "none",
       start: f.start("go"),
       agent: { idempotencyKey: "interrupt-half", toolNames: [] },
     });
@@ -147,7 +146,6 @@ describe("✅ 打断：真实 HTTP 流上，同 Run 继续，取消优先", () =
     const session = await f.runtime.sessions.create();
     const { run, control } = await f.runtime.startAgentRun({
       session,
-      workspace: "none",
       start: f.start("go"),
       agent: { idempotencyKey: "interrupt-silent", toolNames: [] },
     });
@@ -172,7 +170,6 @@ describe("✅ 打断：真实 HTTP 流上，同 Run 继续，取消优先", () =
     const session = await f.runtime.sessions.create();
     const { run, control } = await f.runtime.startAgentRun({
       session,
-      workspace: "none",
       start: f.start("go"),
       agent: { idempotencyKey: "interrupt-cancel", toolNames: [] },
     });

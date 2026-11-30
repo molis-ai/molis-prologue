@@ -282,7 +282,6 @@ function narrowNames(
 
 /** 冻住的这一轮配方。转向和续跑都改不了它。 */
 export interface FrozenStart {
-  readonly workspace?: "none" | "app";
   readonly idempotencyKey: string;
   readonly limits: ModeLimits;
   /** 有效工具名单。`undefined` 表示不额外收窄。 */
@@ -453,7 +452,6 @@ function intersectNetwork(wanted: NetworkAllowance | undefined, ceiling: Network
  */
 export function freezeStart(input: {
   readonly start: AgentStartInput;
-  readonly workspace?: "none" | "app";
   readonly posture: Posture;
   readonly assembled: ModeCapabilities;
   /** Runtime 的出网上限。 */
@@ -629,7 +627,6 @@ export function freezeStart(input: {
   });
 
   const frozen = {
-    ...(input.workspace === undefined ? {} : { workspace: input.workspace }),
     sandbox,
     skillNames: narrowNames(start.skillNames, available.skillNames ?? [], "skills"),
     mcpConnections: narrowNames(

@@ -29,7 +29,7 @@
 
 **接在装配根上，公开入口是 `runtime.surfaces`**，闭集里有 `surface-list` / `surface-observe` / `surface-act` 三样给模型用。这一步是一次明写的决定（`reachability.test.ts` 上那条断言逼出来的）：**「对谁动手」归策略管，而规则表住在 Runtime 上**——接线留给场景，等于每个场景各接一条副作用链。挪上来的是接线，不是驱动。
 
-**会话归属与无目录模式**（Molis 侧栏，2026-09-30）：`attach(surface, { owner })` 让一台界面只归一条会话——别的会话在 `surface-list` 里看不见它，拿它的目标或观察也会被拒；不给 `owner` 仍是谁都能用。`workspace: "app"` 的运行在挂着自己能用的界面时才放行三样 `surface-*`（`APP_MODE_SURFACE_TOOLS`）。文字类观察把正文有上限地（24000 字）交给模型，框在 `untrusted-page-content` 里；截图仍只回引用。`surface-act` 落到「问人」时经工具门停下来等答复，等人的时间不计入观察新鲜期，页面身份与 scope 照样在执行前逐项核。
+**会话归属与没有根的运行**（Molis 侧栏，2026-09-30；2026-11-29 113-7 `PS-08` 起不再有 App 模式）：`attach(surface, { owner })` 让一台界面只归一条会话——别的会话在 `surface-list` 里看不见它，拿它的目标或观察也会被拒；不给 `owner` 仍是谁都能用。三样 `surface-*` 和其他系统工具一样，有没有 `rootRef` 都可点名，开跑时不看此刻挂没挂界面。文字类观察把正文有上限地（24000 字）交给模型，框在 `untrusted-page-content` 里；截图仍只回引用。`surface-act` 落到「问人」时经工具门停下来等答复，等人的时间不计入观察新鲜期，页面身份与 scope 照样在执行前逐项核。
 
 **浏览器和桌面共用一份 `UiSurface`**——这就是「同一套合同」落在代码上的样子，而且这一册不认识任何一个自动化库（净室笔记：不学 Playwright 品牌绑死）。**驱动由 App 或插件提供，SDK 自己不带任何一个。**
 
