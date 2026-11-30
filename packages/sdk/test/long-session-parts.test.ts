@@ -382,16 +382,15 @@ describe("回放夹具", () => {
     expect(sync(() => assertFixtureUsable(recorded)).code).toBe("FIXTURE_NOT_USABLE");
   });
 
-  it("录的有许可，但默认也不用——CI 默认只跑合成", () => {
+  it("录的带了脱敏许可就能用，不必再另开一道开关", () => {
+    // 默认回放集放不放录制夹具归测试 / CI 指引，不是运行期再拒一次。
     const recorded: Fixture = {
       ...synthetic,
       id: "recorded-2",
       origin: "recorded",
       consent: { grantedBy: "the user who owns that conversation", redacted: true },
     };
-    expect(sync(() => assertFixtureUsable(recorded)).code).toBe("FIXTURE_NOT_USABLE");
-    // 显式打开才行。
-    expect(() => assertFixtureUsable(recorded, { allowRecorded: true })).not.toThrow();
+    expect(() => assertFixtureUsable(recorded)).not.toThrow();
   });
 
   it("同输入落到同一类终态，比的是分类不是逐字", () => {

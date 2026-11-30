@@ -24,20 +24,20 @@ export interface SessionMetadata {
   readonly privacy: boolean;
 }
 
-/** 一条会话最多挂多少个标签。 */
+/** 一条会话最多挂多少个标签；多出来的按加入顺序留前面这些。 */
 export const MAX_TAGS = 32;
-/** 一个标签最长多少字。 */
+/** 一个标签最长多少字；超了截断。 */
 export const MAX_TAG_CHARS = 64;
-/** 标题最长多少字。 */
+/** 标题最长多少字；超了截断。 */
 export const MAX_TITLE_CHARS = 200;
 
 /**
  * 控制字符和换行。
  *
- * 挡它们不是为了寻址安全——标签不进路径。挡的是**显示**：一个带换行
- * 的标签在任何按行画的界面里都能装成两行，看起来像两个标签。
+ * 不为寻址安全——标签不进路径——是为**显示**：一个带换行的标签在任何按行画的界面里都能装成两行，
+ * 看起来像两个标签。所以不拒，而是换成一个空格再收拢空白。
  */
-const CONTROL_CHARS = /[\u0000-\u001F\u007F]/;
+const CONTROL_RUNS = /[\u0000-\u001F\u007F]+/g;
 
 export const EMPTY_METADATA: SessionMetadata = Object.freeze({
   tags: Object.freeze([]),
@@ -46,79 +46,43 @@ export const EMPTY_METADATA: SessionMetadata = Object.freeze({
   privacy: false,
 });
 
-/**
- * 一个标签合不合法。
- *
- * **不用寻址片段那套规则**：那一套只认 ASCII，而这个产品的用户会用
- * 中文打标签，套上去等于「中文标签一律非法」。这里只挡三样：控制
- * 字符（见上）、空白标签（`" "` 在界面上是个看不见的东西，人点不着
- * 也删不掉）、以及无界。
- */
-export function assertTag(value: string): string {
-  const trimmed = value.trim();
-  if (trimmed.length === 0) {
-    throw createPrologueError(
-      "SESSION_METADATA_INVALID",
-      "A tag needs at least one visible character.",
-    );
+/** 把一段给人看的字收成一行：控制字符与换行换成空格、去首尾空白、按字符（不拆代理对）截到上限。 */
+function oneLine(value: unknown, what: string, maxChars: number): string {
+  if (typeof value !== "string") {
+    throw createPrologueError("SESSION_METADATA_INVALID", `A ${what} must be text.`);
   }
-  if (trimmed.length > MAX_TAG_CHARS) {
-    throw createPrologueError(
-      "SESSION_METADATA_INVALID",
-      `A tag may not exceed ${MAX_TAG_CHARS} characters.`,
-    );
-  }
-  if (CONTROL_CHARS.test(trimmed)) {
-    throw createPrologueError(
-      "SESSION_METADATA_INVALID",
-      "A tag may not contain control characters or line breaks.",
-    );
-  }
-  return trimmed;
+  const line = value.replace(CONTROL_RUNS, " ").trim();
+  const chars = Array.from(line);
+  return chars.length > maxChars ? chars.slice(0, maxChars).join("").trimEnd() : line;
 }
 
-/** 一整组标签。**去重**，并且整组有界。 */
-export function assertTags(values: readonly string[]): readonly string[] {
+/**
+ * 一个标签收成什么样。
+ *
+ * **不用寻址片段那套规则**：那一套只认 ASCII，而这个产品的用户会用中文打标签。任何 Unicode 文字都行；
+ * 换行收成空格、超长截断。收完是空的（`" "` 在界面上看不见、点不着）返回 `undefined`，由整组丢掉。
+ */
+export function normalizeTag(value: string): string | undefined {
+  const tag = oneLine(value, "tag", MAX_TAG_CHARS);
+  return tag.length === 0 ? undefined : tag;
+}
+
+/** 一整组标签：逐个收拢，去重（打两遍是一遍，人手滑不是错误），按加入顺序留前 `MAX_TAGS` 个。 */
+export function normalizeTags(values: readonly string[]): readonly string[] {
   const out: string[] = [];
   for (const one of values) {
-    const tag = assertTag(one);
-    // 同一个标签打两遍是一遍。**不报错**——那是人手滑，不是错误。
-    if (!out.includes(tag)) {
-      out.push(tag);
-    }
-  }
-  if (out.length > MAX_TAGS) {
-    throw createPrologueError(
-      "SESSION_METADATA_INVALID",
-      `A session may not carry more than ${MAX_TAGS} tags.`,
-    );
+    const tag = normalizeTag(one);
+    if (tag !== undefined && !out.includes(tag)) out.push(tag);
+    if (out.length === MAX_TAGS) break;
   }
   return Object.freeze(out);
 }
 
-export function assertTitle(value: string | undefined): string | undefined {
-  if (value === undefined) {
-    return undefined;
-  }
-  const trimmed = value.trim();
-  if (trimmed.length === 0) {
-    // 空标题就是没有标题。**不存一个空串**——空串和「没设过」在界面上
-    // 长得一样，存成两种状态只会让每个判断多一个分支。
-    return undefined;
-  }
-  if (trimmed.length > MAX_TITLE_CHARS) {
-    throw createPrologueError(
-      "SESSION_METADATA_INVALID",
-      `A title may not exceed ${MAX_TITLE_CHARS} characters.`,
-    );
-  }
-  if (CONTROL_CHARS.test(trimmed)) {
-    throw createPrologueError(
-      "SESSION_METADATA_INVALID",
-      "A title may not contain control characters or line breaks.",
-    );
-  }
-  return trimmed;
+/** 标题收成一行并截断。空标题就是没有标题——不存空串，空串和「没设过」在界面上长得一样。 */
+export function normalizeTitle(value: string | undefined): string | undefined {
+  if (value === undefined) return undefined;
+  const title = oneLine(value, "title", MAX_TITLE_CHARS);
+  return title.length === 0 ? undefined : title;
 }
 
 /** 一次改动。没给的那几样**保持原样**，不是清空。 */
@@ -135,14 +99,14 @@ export function applyMetadataPatch(
   patch: SessionMetadataPatch,
 ): SessionMetadata {
   return Object.freeze({
-    tags: patch.tags === undefined ? held.tags : assertTags(patch.tags),
+    tags: patch.tags === undefined ? held.tags : normalizeTags(patch.tags),
     favorite: patch.favorite ?? held.favorite,
     title:
       patch.title === undefined
         ? held.title
         : patch.title === null
           ? undefined
-          : assertTitle(patch.title),
+          : normalizeTitle(patch.title),
     privacy: patch.privacy ?? held.privacy,
   });
 }

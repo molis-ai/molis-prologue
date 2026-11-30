@@ -259,8 +259,6 @@ export type PrologueErrorCode =
   | "HANDOFF_TARGET_UNAVAILABLE"
   /** 历史过滤规则不在闭集里。 */
   | "HANDOFF_FILTER_INVALID"
-  /** 卡片类型不在闭集里。**不发。** */
-  | "CARD_KIND_UNKNOWN"
   /** 动作指向不存在的卡片或不存在的条目。**不收。** */
   | "CARD_NOT_FOUND"
   /** 通知目的地不是有类型的那种。**不收网址，也不收令牌。** */
@@ -600,7 +598,6 @@ export const CODES: ReadonlySet<string> = new Set([
   "PLAN_NOT_CONFIRMED",
   "HANDOFF_TARGET_UNAVAILABLE",
   "HANDOFF_FILTER_INVALID",
-  "CARD_KIND_UNKNOWN",
   "CARD_NOT_FOUND",
   "NOTIFY_SINK_UNTYPED",
   "GOAL_NOT_EXECUTABLE",

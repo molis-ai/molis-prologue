@@ -8,6 +8,7 @@ export {
   type HookHandler,
   type HookOutcome,
   type HookRegistration,
+  type HookRegisterOptions,
   type HookVerdict,
 } from "./bus.js";
 export { MAX_VERDICT_CHARS, readVerdict } from "./verdict-text.js";

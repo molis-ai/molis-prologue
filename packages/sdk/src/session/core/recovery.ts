@@ -125,7 +125,7 @@ export async function closeInterruptedRun(input: {
   const inputs = await readInputBook(input.store, input.session.id);
   const unread = settleRunInputs(inputs.records, input.run.id, events, limits);
   const settled = withAnswer(unread ?? inputs.records) ?? unread;
-  const queue = settled === undefined ? [] : [inputBookCommit(input.session.id, { carry: inputs.carry, records: settled }, inputs.version)];
+  const queue = settled === undefined ? [] : [inputBookCommit(input.session.id, inputs, { carry: inputs.carry, records: settled })];
   const closing = [
     { kind: RUN_KIND, id, expectedVersion: record.version, metadata: { ...withoutParked(record.metadata), state: "failed" }, secureBody: new TextEncoder().encode(serializeEvents(events)) },
     { kind: SESSION_KIND, id: session.id, expectedVersion: session.version, metadata: { ...session.metadata, runs }, secureBody: secureBodyFor(session.id) },

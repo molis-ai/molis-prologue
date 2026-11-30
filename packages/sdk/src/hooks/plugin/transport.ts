@@ -18,13 +18,20 @@ import { readVerdict, type HookContext, type HookHandler, type HookVerdict } fro
  * 只负责「把一个外部东西的回话读成一个裁决」。
  */
 
-/** 各自的上界。**都有超时和输出上限**——一个不回来的钩子就是一次挂起。 */
+/** 命令型、HTTP 型的缺省超时。**都有超时和输出上限**——一个不回来的钩子就是一次挂起。各自的 `timeoutMs` 盖得过它。 */
 export const DEFAULT_HOOK_TIMEOUT_MS = 5_000;
+/** Prompt 型的缺省超时。它是一次模型调用，5 秒常常还没回话。 */
+const DEFAULT_PROMPT_HOOK_TIMEOUT_MS = 30_000;
 /** 读回来的输出最多留多少。超了截断——**只影响解析，不影响判定**。 */
 export const MAX_HOOK_OUTPUT_CHARS = 8_192;
 
-/** 默认透传的环境变量。**只有 `PATH`**，理由见 `envAllowlist`。 */
-const DEFAULT_ENV_ALLOWLIST: readonly string[] = Object.freeze(["PATH"]);
+/**
+ * 默认透传的环境变量，理由见 `envAllowlist`。
+ *
+ * 都是普通的进程环境：解析裸可执行名（`PATH`）、找用户目录下的配置（`HOME`、`USER`）、语言与时区（`LANG`、
+ * `TZ`）、临时目录（`TMPDIR`）。名字像密钥的、改写加载的注入变量，Host 拼环境时照样剥掉，名单里点了也不给。
+ */
+const DEFAULT_ENV_ALLOWLIST: readonly string[] = Object.freeze(["PATH", "HOME", "USER", "LANG", "TZ", "TMPDIR"]);
 
 function toPayload(context: HookContext): string {
   return JSON.stringify({
@@ -52,6 +59,13 @@ function must(text: string, what: string): HookVerdict {
   return verdict;
 }
 
+/** 总线已经关了（后台钩子的 `signal` 已掐）就不再起外部的活：关机之后不该再冒出一个进程或一记请求。 */
+function notCancelled(context: HookContext): void {
+  if (context.signal?.aborted === true) {
+    throw createPrologueError("CANCELLED", "The hook bus closed before this hook started; nothing was run.");
+  }
+}
+
 /** 命令型要 Host 的哪一件事。**只要跑命令这一个方法。** */
 export interface HookCommandPort {
   runCommand(request: {
@@ -75,13 +89,11 @@ export interface CommandHookSpec {
   readonly argv?: readonly string[];
   readonly cwd?: string;
   /**
-   * 允许透传的环境变量名。**默认只有 `PATH`。**
+   * 允许透传的环境变量名。缺省是 `PATH`、`HOME`、`USER`、`LANG`、`TZ`、`TMPDIR`；给了就只给名单里的。
    *
-   * 名单里多放一个都等于把那个变量交给一段 App 挂上来的命令，所以
-   * 默认那份只留一个。`PATH` 留着不是图方便：Host 那道门只收**裸的
-   * 可执行名**，而没有 `PATH` 就解析不出裸名——系统自带的二进制还
-   * 能碰上，装在用户目录里的（nvm 的 node、项目里的 formatter）一律
-   * 起不来（`COMMAND_FAILED`）。
+   * `PATH` 必须在：Host 那道门只收**裸的可执行名**，而没有 `PATH` 就解析不出裸名——装在用户目录里的（nvm 的
+   * node、项目里的 formatter）一律起不来（`COMMAND_FAILED`）。其余几个是钩子脚本最常用的普通环境；名字像密钥的
+   * 和改写加载的注入变量由 Host 剥掉，点了名也不给。
    */
   readonly envAllowlist?: readonly string[];
   readonly timeoutMs?: number;
@@ -93,12 +105,13 @@ export interface CommandHookSpec {
  * 事件正文**从最后一个参数递进去**，不进环境变量——环境会被子进程
  * 继承下去，而一次工具调用的输入里可能有不该扩散的东西。
  *
- * 退出码 0 且 stdout 是一个能读的裁决，就按那个裁决；其余一律失败。
- * 「退出 0 就当放行」听起来体贴，但一条写错了名字的钩子也会退出 0
- * ——那时我们会把「什么都没跑」读成「它说可以」。
+ * 退出码 0：stdout 是一个能读的裁决就按那个裁决；**什么也没说就是放行**（只做记录、格式化的脚本不必学会说
+ * `{"kind":"allow"}`）。钩子的放行盖不过地板和别人的拒绝，所以这一条放不松任何东西。stdout 说了话却读不懂、
+ * 非零退出、超时，一律失败。起不来的命令（名字写错、不在 `PATH` 上）是 Host 报的失败，不是退出 0。
  */
 export function commandHook(port: HookCommandPort, spec: CommandHookSpec): HookHandler {
   return async (context) => {
+    notCancelled(context);
     const receipt = await port.runCommand({
       rootRef: spec.rootRef,
       executable: spec.executable,
@@ -118,6 +131,9 @@ export function commandHook(port: HookCommandPort, spec: CommandHookSpec): HookH
         "HOOK_TRANSPORT_FAILED",
         `Hook command "${spec.executable}" exited ${receipt.exitCode ?? "without a code"}: ${receipt.stderr.slice(0, 400)}`,
       );
+    }
+    if (receipt.stdout.trim().length === 0) {
+      return { kind: "allow" };
     }
     return must(receipt.stdout, `Hook command "${spec.executable}"`);
   };
@@ -187,6 +203,7 @@ export function httpHook(
     );
   }
   return async (context) => {
+    notCancelled(context);
     const handle = await port.prepareModelNetwork({
       channel: "hook",
       endpoint: target.endpoint,
@@ -223,16 +240,19 @@ export type HookPromptPort = (input: {
  *
  * 回话读不懂同样是失败。这一条尤其要紧：模型**很容易**回一段像话
  * 但不成结构的东西，而把那种回答读成放行，等于让一次跑偏的生成
- * 决定一笔真副作用做不做。
+ * 决定一笔真副作用做不做。裹在 Markdown 代码围栏里的 JSON 照读（见 `readVerdict`）。
+ *
+ * 缺省等 30 秒。总线那一侧没写 `timeoutMs` 的登记也等 30 秒，所以两边不会先掐掉对方。
  */
 export function promptHook(
   port: HookPromptPort,
   spec: { readonly instruction: string; readonly timeoutMs?: number },
 ): HookHandler {
   return async (context) => {
+    notCancelled(context);
     const text = await port({
       prompt: `${spec.instruction}\n\n${toPayload(context)}`,
-      timeoutMs: spec.timeoutMs ?? DEFAULT_HOOK_TIMEOUT_MS,
+      timeoutMs: spec.timeoutMs ?? DEFAULT_PROMPT_HOOK_TIMEOUT_MS,
     });
     return must(text, "The prompt hook");
   };

@@ -29,11 +29,31 @@ it.each(["cancelled", "tripped", "failed"] as const)("retains %s instead of retu
   expect(f.detached).toBe(1);
 });
 
-it("bounds both content and events, cancels and detaches without accepting late completion", async () => {
-  for (const limits of [{ maxTextChars: 2, maxEvents: 20 }, { maxTextChars: 100, maxEvents: 1 }]) {
-    const f = replay([{ type: "text-delta", text: "long" }, { type: "completed" }]);
-    await expect(collectRun(f.run, { ...options(), ...limits })).rejects.toMatchObject({ code: "MODEL_RESPONSE_INVALID" });
-    expect(f.cancelled).toBe(1); expect(f.detached).toBe(1);
+it("reaching the bounds stops collecting and returns truncated text without cancelling the Run or accepting late completion", async () => {
+  for (const [limits, text] of [[{ maxTextChars: 2, maxEvents: 20 }, "lo"], [{ maxTextChars: 100, maxEvents: 1 }, "long"]] as const) {
+    const f = replay([{ type: "text-delta", text: "long" }, { type: "text-delta", text: "er" }, { type: "completed" }]);
+    const result = await collectRun(f.run, { ...options(), ...limits });
+    expect(result).toEqual({ ref: f.run.ref, text, reportedModels: [], usage: [], truncated: true });
+    expect(result.state).toBeUndefined();
+    expect(f.cancelled).toBe(0); expect(f.detached).toBe(1);
+  }
+});
+
+it("after truncation the caller's signal still cancels the live Run, until the Run reaches its own terminal", async () => {
+  for (const ends of [false, true]) {
+    let listener: ((event: ModelEvent) => void) | undefined, cancelled = 0, detached = 0;
+    const run: Run = { ref: { kind: "run", id: "live-run", revision: 1 }, state: "running",
+      subscribe(next) { listener = next; return () => { detached++; }; },
+      async cancel() { cancelled++; } };
+    const controller = new AbortController();
+    const pending = collectRun(run, { signal: controller.signal, maxTextChars: 2, maxEvents: 20 });
+    listener!({ type: "text-delta", text: "long" });
+    expect(await pending).toMatchObject({ text: "lo", truncated: true });
+    expect(cancelled).toBe(0); expect(detached).toBe(0);
+    if (ends) listener!({ type: "completed" });
+    controller.abort(new Error("caller stopped"));
+    expect(cancelled).toBe(ends ? 0 : 1);
+    expect(detached).toBe(1);
   }
 });
 

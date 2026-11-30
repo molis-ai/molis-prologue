@@ -251,8 +251,9 @@ it("archived history stays read-only across Node restart, with Session/App isola
     await expect(reopened.acceptInjected({ envelope: { kind: "envelope", id: "denied", revision: 1 }, from: other.ref, text: "must not inject" }))
       .rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
     await expect(reopened.fork({ inheritance: "none" })).rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
-    await expect(reopened.conversation()).rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
-    await expect(reopened.exportPackage()).rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
+    // Archived history is readable and exportable without restoring it or writing anything.
+    expect((await reopened.conversation()).turns.map(turn => turn.runRef)).toEqual([archivedRun]);
+    expect((await reopened.exportPackage()).runs).toEqual([{ runId: archivedRun.id, events: archivedEvents }]);
     expect(reopened.state).toBe("archived");
     expect(storeSnapshot(root)).toEqual(before);
     expect(modelCalls).toBe(0);

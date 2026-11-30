@@ -1026,14 +1026,13 @@ export interface Runtime {
      * 排一次回退：**只看，不动任何东西**。
      *
      * 先说清将从视野里拿掉几轮、工作区将恢复哪些文件——人是照着这一
-     * 份按的确认。检查点已经不在就在这一步整体失败，**不做「只回对话
-     * 不回文件」**。
+     * 份按的确认。检查点已经不在就在这一步整体失败，**不悄悄退成「只回
+     * 对话不回文件」**；只回对话要显式 `scope: "conversation-only"`，那时不碰工作区、不要根。
      */
-    previewRewind(input: {
-      readonly session: Session;
-      readonly rootRef: ExactRef<"authorized-root">;
-      readonly to: RewindTarget;
-    }): Promise<RewindPlan>;
+    previewRewind(input:
+      | { readonly session: Session; readonly to: RewindTarget; readonly scope?: "conversation-and-files"; readonly rootRef: ExactRef<"authorized-root"> }
+      | { readonly session: Session; readonly to: RewindTarget; readonly scope: "conversation-only"; readonly rootRef?: ExactRef<"authorized-root"> }
+    ): Promise<RewindPlan>;
     /**
      * 真回退：工作区按检查点还原，**走同一条副作用链**（预览 → 批准
      * → 回执）。回执带回**回退之后模型该看到的那段历史**，调用方拿它
@@ -1044,8 +1043,11 @@ export interface Runtime {
      */
     rewind(input: {
       readonly session: Session;
-      readonly rootRef: ExactRef<"authorized-root">;
+      /** 计划里有要回的文件时必须给。 */
+      readonly rootRef?: ExactRef<"authorized-root">;
       readonly plan: RewindPlan;
+      /** 显式可选：预览之后文件又改过也照样回（不报 `CHECKPOINT_STALE`），会盖掉那些改动。缺省不开。 */
+      readonly force?: boolean;
     }): Promise<RewindReceipt>;
   };
   /**

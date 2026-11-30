@@ -29,7 +29,7 @@ import {
 } from "../../resource/core/index.js";
 import { DEFAULT_SOURCE_LIMITS, type SourceLimits } from "../../source/core/index.js";
 import { DEFAULT_MAX_SKILL_BODY_CHARS } from "../../skill/core/index.js";
-import { DEFAULT_INPUT_QUEUE_LIMITS } from "../../session/core/index.js";
+import { DEFAULT_BRANCH_SUMMARY_CHARS, DEFAULT_ENTRY_LIMITS, DEFAULT_INPUT_QUEUE_LIMITS, DEFAULT_OBJECTIVE_LIMITS } from "../../session/core/index.js";
 import { DEFAULT_TOOL_LIMITS } from "../../tool/core/index.js";
 import type { ModelParamDefaults, ModelProtocol, ReasoningEffort, SelectAdapter } from "../../model/core/index.js";
 import { createPrologueError } from "../../kernel/core/index.js";
@@ -126,6 +126,10 @@ export interface ModuleConfig {
     maxInputRecords?: number;
     /** New app-provided person originals; already accepted records remain readable. */
     maxInputOriginalChars?: number;
+    /** 会话目标：描述最长多少字，超了截断。 */
+    maxObjectiveChars?: number;
+    /** 会话目标：最多几条关闭条件。 */
+    maxObjectiveConditions?: number;
   }>;
   readonly orchestration?: Readonly<{
     /** 子任务报告留多长。 */
@@ -266,6 +270,8 @@ export interface ResolvedConfig {
     maxQueuedInputs: number;
     maxInputRecords: number;
     maxInputOriginalChars: number;
+    maxObjectiveChars: number;
+    maxObjectiveConditions: number;
   }>;
   readonly orchestration: Readonly<{
     maxReportSummaryChars: number;
@@ -347,13 +353,16 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
   // **`autoSelect` 默认关**：开着等于替 App 决定「模型可以自己找活干」。
   skill: Object.freeze({ maxSummaryChars: 200, maxBodyChars: DEFAULT_MAX_SKILL_BODY_CHARS, autoSelect: false }),
   session: Object.freeze({
-    branchSummaryChars: 2000,
-    maxEntries: 2000,
-    maxEntryBytes: 4096,
+    // 默认归 Session 模块，这里只挂引用；越界值（0、负数、NaN）由模块在用到时夹到合法范围。
+    branchSummaryChars: DEFAULT_BRANCH_SUMMARY_CHARS,
+    maxEntries: DEFAULT_ENTRY_LIMITS.maxEntries,
+    maxEntryBytes: DEFAULT_ENTRY_LIMITS.maxEntryBytes,
     // 会话排队的默认归 Session 模块，这里只挂引用。
     maxQueuedInputs: DEFAULT_INPUT_QUEUE_LIMITS.maxQueued,
     maxInputRecords: DEFAULT_INPUT_QUEUE_LIMITS.maxRecords,
     maxInputOriginalChars: DEFAULT_INPUT_ORIGINAL_CHARS,
+    maxObjectiveChars: DEFAULT_OBJECTIVE_LIMITS.maxChars,
+    maxObjectiveConditions: DEFAULT_OBJECTIVE_LIMITS.maxConditions,
   }),
   orchestration: Object.freeze({
     maxReportSummaryChars: 2000,

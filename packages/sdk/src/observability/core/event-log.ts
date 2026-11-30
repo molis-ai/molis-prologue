@@ -21,7 +21,12 @@ export interface EventGap {
 }
 
 export interface EventSubscription {
-  /** 读一批。**读到哪了**由调用方拿着游标决定。 */
+  /**
+   * 读一批。**读到哪了**由调用方拿着游标决定。
+   *
+   * 订阅时给了 `after`、而那之后已经有落盘的事件：补读完成之前这里回空，补完之后先交历史、再交新来的，序号
+   * 从小到大、不重不漏（漏了的在 `gaps` 里）。
+   */
   next(): readonly LoggedEvent[];
   /**
    * 这个订阅漏掉了哪几段。
@@ -30,12 +35,14 @@ export interface EventSubscription {
    * 订阅在观感上一模一样，而前者的调用方本该回去补读。
    */
   readonly gaps: readonly EventGap[];
+  /** 补读历史那一段完成了（没有要补的就是立刻完成）。补读失败不抛：没补上的那一段记进 `gaps`。 */
+  readonly ready: Promise<void>;
   /** 退订。**不影响别人。** */
   close(): void;
 }
 
-/** 一个订阅最多积压多少条。慢的那个不能把引擎拖死。 */
-export const MAX_SUBSCRIBER_BUFFER = 256;
+/** 一个订阅缺省最多积压多少条。慢的那个不能把引擎拖死；`createEventLog({ maxBuffer })` 可改。 */
+export const MAX_SUBSCRIBER_BUFFER = 4_096;
 
 export interface EventLog {
   /** 追加一条。回它的序号。 */
@@ -43,8 +50,8 @@ export interface EventLog {
   /**
    * 按游标订阅：**从这个序号之后**开始收。
    *
-   * 不给就是从现在开始——历史那部分调用方自己按序号补读，
-   * 因为「从头开始」对一条跑了三天的会话不是一个合理的默认。
+   * 不给就是从现在开始。给了、而那之后已有落盘的事件，就先从落盘那份补读它们进缓冲（**仍然有界**：多出缓冲的
+   * 那些最老的记成缺口，按序号 `readFrom` 补），再接着收新来的。越界、或者不是序号，**明确报错**。
    */
   subscribe(input?: { readonly after?: number }): EventSubscription;
   /**
@@ -61,9 +68,42 @@ export interface EventLog {
 }
 
 interface Subscriber {
-  readonly buffer: LoggedEvent[];
+  buffer: LoggedEvent[];
   readonly gaps: EventGap[];
   closed: boolean;
+  /** 补读还没完成：新来的先攒着，`next()` 回空，免得把序号大的先交出去。 */
+  backfilling: boolean;
+}
+
+/** 一次读多少字节。一条比它长的时候按倍数放大再读，直到 `MAX_READ_BYTES`。 */
+const READ_BYTES = 256 * 1024;
+/** 单次读的上限（防 OOM）。一条连这么大都装不下，就当它是写到一半的尾巴。 */
+const MAX_READ_BYTES = 64 * 1024 * 1024;
+/** 每隔多少条记一个「序号 → 字节偏移」的跳点。翻页时从最近的跳点读起，不从字节 0 扫。 */
+const SKIP_EVERY = 128;
+const RECORD_END = 0x0a;
+
+/** 缓冲满了，丢最老那条并把它的序号并进缺口——连续丢就并成一段。 */
+function dropOldest(one: Subscriber): void {
+  const dropped = one.buffer.shift();
+  if (dropped === undefined) return;
+  noteGap(one, dropped.seq, dropped.seq);
+}
+
+/** 记一段缺口。缺口按序号排好，相邻或重叠的并成一段——补读时丢的历史可能比已记的缺口更老。 */
+function noteGap(one: Subscriber, from: number, to: number): void {
+  const all = [...one.gaps, { from, to }].sort((a, b) => a.from - b.from);
+  const merged: EventGap[] = [];
+  for (const gap of all) {
+    const last = merged[merged.length - 1];
+    if (last !== undefined && last.to >= gap.from - 1) {
+      merged[merged.length - 1] = { from: last.from, to: Math.max(last.to, gap.to) };
+    } else {
+      merged.push(gap);
+    }
+  }
+  one.gaps.length = 0;
+  one.gaps.push(...merged);
 }
 
 export function createEventLog(input: {
@@ -71,27 +111,139 @@ export function createEventLog(input: {
   readonly log: LogHandle;
   readonly maxBuffer?: number;
 }): EventLog {
-  const cap = input.maxBuffer ?? MAX_SUBSCRIBER_BUFFER;
+  const cap = Math.max(1, Math.floor(input.maxBuffer ?? MAX_SUBSCRIBER_BUFFER));
   const subscribers = new Set<Subscriber>();
   let lastSeq = 0;
+  /** 稀疏跳点，按序号升序：`seq` 那条从字节 `at` 开始。 */
+  const skips: { seq: number; at: number }[] = [];
+  let sinceSkip = SKIP_EVERY;
 
-  const decode = (bytes: Uint8Array): readonly LoggedEvent[] => {
-    const out: LoggedEvent[] = [];
-    for (const line of new TextDecoder().decode(bytes).split("\n")) {
-      if (line === "") {
-        continue;
-      }
-      try {
-        const held = JSON.parse(line) as LoggedEvent;
-        if (typeof held.seq === "number") {
-          out.push(held);
-        }
-      } catch {
-        // 读不懂的那一条跳过。**不因为一条坏了就整段读不出来**——
-        // 它后面那些仍然是好的，而恢复正是靠它们。
+  const noteOffset = (seq: number, at: number): void => {
+    const last = skips[skips.length - 1];
+    if (last !== undefined && seq <= last.seq) return;
+    if (sinceSkip >= SKIP_EVERY) {
+      skips.push({ seq, at });
+      sinceSkip = 0;
+    }
+    sinceSkip += 1;
+  };
+
+  /** 从 `after` 之后那条可能在的地方读起：最后一个序号不大于 `after` 的跳点，没有就从头。 */
+  const startFor = (after: number): number => {
+    let low = 0;
+    let high = skips.length - 1;
+    let at = 0;
+    while (low <= high) {
+      const mid = (low + high) >> 1;
+      const point = skips[mid]!;
+      if (point.seq <= after) {
+        at = point.at;
+        low = mid + 1;
+      } else {
+        high = mid - 1;
       }
     }
+    return at;
+  };
+
+  /**
+   * 从字节 `from` 往后一条一条读，交给 `visit`；`visit` 回 `false` 就停。
+   *
+   * 读不懂的那一条跳过。**不因为一条坏了就整段读不出来**——它后面那些仍然是好的，而恢复正是靠它们。一条比一次
+   * 读的量还长时放大再读，不把它当成「读到头了」。
+   */
+  const scan = async (from: number, visit: (event: LoggedEvent, at: number) => boolean): Promise<void> => {
+    const decoder = new TextDecoder();
+    let at = from;
+    let want = READ_BYTES;
+    for (;;) {
+      const slice = await input.log.read({ at, maxBytes: want });
+      if (slice.bytes.byteLength === 0) {
+        if (slice.partialTail && want < MAX_READ_BYTES) {
+          want = Math.min(want * 4, MAX_READ_BYTES);
+          continue;
+        }
+        return;
+      }
+      want = READ_BYTES;
+      let start = 0;
+      while (start < slice.bytes.byteLength) {
+        let end = slice.bytes.indexOf(RECORD_END, start);
+        if (end < 0) end = slice.bytes.byteLength;
+        if (end > start) {
+          try {
+            const held = JSON.parse(decoder.decode(slice.bytes.subarray(start, end))) as LoggedEvent;
+            if (typeof held.seq === "number" && !visit(held, at + start)) return;
+          } catch {
+            // 读不懂的那一条跳过。
+          }
+        }
+        start = end + 1;
+      }
+      at = slice.next;
+    }
+  };
+
+  const readAfter = async (after: number, limit: number | undefined): Promise<LoggedEvent[]> => {
+    const out: LoggedEvent[] = [];
+    if (limit !== undefined && limit <= 0) return out;
+    await scan(startFor(after), (one) => {
+      if (one.seq > after) out.push(one);
+      return limit === undefined || out.length < limit;
+    });
     return out;
+  };
+
+  const assertCursor = (after: number): void => {
+    if (!Number.isInteger(after) || after < 0) {
+      throw createPrologueError(
+        "OBSERVABILITY_CURSOR_INVALID",
+        `${after} is not a sequence number.`,
+      );
+    }
+    if (after > lastSeq) {
+      // **越界明确报错**，不静默从头开始——那会让订阅方以为没漏。
+      throw createPrologueError(
+        "OBSERVABILITY_CURSOR_INVALID",
+        `This log is at ${lastSeq}; there is nothing after ${after}.`,
+      );
+    }
+  };
+
+  /**
+   * 把 `after` 之后、订阅那一刻已经落盘的那一段补进缓冲。只读最后 `cap` 条那么多：更老的直接记成缺口，调用方按
+   * 序号补——补读不能把「有界」破掉。读失败也只是缺口。
+   */
+  const backfill = async (held: Subscriber, after: number, upTo: number): Promise<void> => {
+    const from = Math.max(after, upTo - cap);
+    let history: LoggedEvent[] = [];
+    try {
+      history = (await readAfter(from, undefined)).filter((one) => one.seq <= upTo);
+    } catch {
+      noteGap(held, from + 1, upTo);
+    }
+    if (from > after) {
+      noteGap(held, after + 1, from);
+    }
+    const newest = history[history.length - 1]?.seq ?? from;
+    held.buffer = [...history, ...held.buffer.filter((one) => one.seq > newest)];
+    while (held.buffer.length > cap) dropOldest(held);
+    held.backfilling = false;
+  };
+
+  /** 落盘那份读回来过没有。没读过的时候 `lastSeq` 还不是真相，游标不能拿它判越界。 */
+  let hydrated = false;
+  const hydrate = async (): Promise<void> => {
+    /*
+     * **落盘那份是真相。** 重启后序号从它接着往下排——内存里那个
+     * 计数器一重启就归零，接着用它会让新事件顶掉旧序号。顺手记下跳点，之后翻页不再从头扫。
+     */
+    await scan(0, (one, at) => {
+      lastSeq = Math.max(lastSeq, one.seq);
+      noteOffset(one.seq, at);
+      return true;
+    });
+    hydrated = true;
   };
 
   return {
@@ -99,31 +251,20 @@ export function createEventLog(input: {
       return lastSeq;
     },
 
-    async hydrate(): Promise<void> {
-      /*
-       * **落盘那份是真相。** 重启后序号从它接着往下排——内存里那个
-       * 计数器一重启就归零，接着用它会让新事件顶掉旧序号。
-       */
-      let at = 0;
-      for (;;) {
-        const slice = await input.log.read({ at, maxBytes: 256 * 1024 });
-        if (slice.bytes.byteLength === 0) {
-          break;
-        }
-        for (const one of decode(slice.bytes)) {
-          lastSeq = Math.max(lastSeq, one.seq);
-        }
-        at = slice.next;
-      }
-    },
+    hydrate,
 
     async append(payload): Promise<number> {
-      const seq = lastSeq + 1;
+      /*
+       * **先占序号再落盘。** 占号是同步的，两次并发追加拿不到同一个号；落盘的顺序和占号的顺序一致（同一段日志的
+       * 追加是串行的）。落盘失败的那个号就空着，不再发给别人——「不复用」比「没有空号」要紧。
+       */
+      lastSeq += 1;
+      const seq = lastSeq;
       const held: LoggedEvent = { seq, payload };
       // **先落盘再发给订阅方。** 反过来的话，崩在两者之间时订阅方
       // 见过的那条在账上不存在，而账才是真相。
-      await input.log.append(new TextEncoder().encode(JSON.stringify(held)));
-      lastSeq = seq;
+      const receipt = await input.log.append(new TextEncoder().encode(JSON.stringify(held)));
+      noteOffset(seq, receipt.at);
 
       for (const one of subscribers) {
         if (one.closed) {
@@ -134,17 +275,8 @@ export function createEventLog(input: {
            * **慢的那个丢帧，但缺口标出来。**
            *
            * 无限积压会把引擎拖死；静默丢帧则让订阅方以为自己没漏。
-           * 丢的时候把最老那条的序号并进缺口——连续丢就并成一段。
            */
-          const dropped = one.buffer.shift();
-          const last = one.gaps[one.gaps.length - 1];
-          if (dropped !== undefined) {
-            if (last !== undefined && last.to === dropped.seq - 1) {
-              one.gaps[one.gaps.length - 1] = { from: last.from, to: dropped.seq };
-            } else {
-              one.gaps.push({ from: dropped.seq, to: dropped.seq });
-            }
-          }
+          dropOldest(one);
         }
         one.buffer.push(held);
       }
@@ -152,25 +284,41 @@ export function createEventLog(input: {
     },
 
     subscribe(request): EventSubscription {
-      const held: Subscriber = { buffer: [], gaps: [], closed: false };
+      const after = request?.after;
+      let ready: Promise<void>;
+      let held: Subscriber;
+      if (after !== undefined && !hydrated) {
+        /*
+         * **还没 `hydrate` 就按游标订**：先把落盘那份读回来，再判游标、补历史——这时的 `lastSeq` 还不是真相，拿它判
+         * 越界会把一个好游标当成坏的。读回来之后游标仍在末尾之后，就从那时开始收；读回失败就从现在开始收。
+         */
+        if (!Number.isInteger(after) || after < 0) assertCursor(after);
+        held = { buffer: [], gaps: [], closed: false, backfilling: true };
+        const pending = held;
+        ready = hydrate().then(
+          () => (after < lastSeq ? backfill(pending, after, lastSeq) : undefined),
+          () => undefined,
+        ).finally(() => {
+          pending.backfilling = false;
+        });
+      } else {
+        if (after !== undefined) assertCursor(after);
+        const upTo = lastSeq;
+        held = { buffer: [], gaps: [], closed: false, backfilling: after !== undefined && after < upTo };
+        ready = held.backfilling ? backfill(held, after ?? upTo, upTo) : Promise.resolve();
+      }
       subscribers.add(held);
-      /*
-       * `after` 给了就是「我读到这里了」——它之后的那些还没发生，
-       * 所以缓冲从空开始；已经发生的那些由 `readFrom` 补。
-       *
-       * **不在这里替它补**：补读是可能很大的一次读，塞进订阅的缓冲
-       * 正好把「有界」这条破掉。
-       */
-      void request;
       return {
         next(): readonly LoggedEvent[] {
-          const taken = [...held.buffer];
-          held.buffer.length = 0;
+          if (held.backfilling) return Object.freeze([]);
+          const taken = held.buffer;
+          held.buffer = [];
           return Object.freeze(taken);
         },
         get gaps() {
           return Object.freeze([...held.gaps]);
         },
+        ready,
         close(): void {
           held.closed = true;
           // 从表里摘掉。**这一句在行为上看不出来**——`closed` 已经让
@@ -182,34 +330,8 @@ export function createEventLog(input: {
     },
 
     async readFrom({ after, limit }): Promise<readonly LoggedEvent[]> {
-      if (!Number.isInteger(after) || after < 0) {
-        throw createPrologueError(
-          "OBSERVABILITY_CURSOR_INVALID",
-          `${after} is not a sequence number.`,
-        );
-      }
-      if (after > lastSeq) {
-        // **越界明确报错**，不静默从头开始——那会让订阅方以为没漏。
-        throw createPrologueError(
-          "OBSERVABILITY_CURSOR_INVALID",
-          `This log is at ${lastSeq}; there is nothing after ${after}.`,
-        );
-      }
-      const out: LoggedEvent[] = [];
-      let at = 0;
-      for (;;) {
-        const slice = await input.log.read({ at, maxBytes: 256 * 1024 });
-        if (slice.bytes.byteLength === 0) {
-          break;
-        }
-        for (const one of decode(slice.bytes)) {
-          if (one.seq > after) {
-            out.push(one);
-          }
-        }
-        at = slice.next;
-      }
-      return Object.freeze(limit === undefined ? out : out.slice(0, limit));
+      assertCursor(after);
+      return Object.freeze(await readAfter(after, limit));
     },
   };
 }

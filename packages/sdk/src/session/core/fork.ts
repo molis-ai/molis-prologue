@@ -7,7 +7,7 @@ import {
   type ContextCompactor,
 } from "../../context/core/index.js";
 import type { ModelEvent } from "../../model/core/index.js";
-import type { SessionEntry } from "./entries.js";
+import { boundLimit, type SessionEntry } from "./entries.js";
 
 /**
  * 新线怎么看父线的历史。
@@ -95,20 +95,17 @@ export type BranchSummarizer = (input: {
 }) => Promise<string | undefined>;
 
 /**
- * 检一份分支摘要。**父线全文不该以「摘要」的名义整段搬过来。**
+ * 给一份分支摘要设界。**父线全文不该以「摘要」的名义整段搬过来**，所以超了截断（不拆代理对），
+ * 而不是扔掉整段或让整次分叉失败。
  *
- * 上限由装配根按 `config.session.branchSummaryChars` 发下来——换一个
- * 场景这个数会变，所以它是配置，不是模块里一个写死的数。
+ * 上限由装配根按 `config.session.branchSummaryChars` 发下来——换一个场景这个数会变。
  */
-export function assertSummaryIsBounded(summary: string, maxChars: number): string {
-  if (summary.length > maxChars) {
-    throw createPrologueError(
-      "SESSION_FORK_INVALID",
-      `A branch summary may not exceed ${maxChars} characters; ` +
-        "that is a copy of the parent thread, not a summary.",
-    );
-  }
-  return summary;
+export const DEFAULT_BRANCH_SUMMARY_CHARS = 2000;
+
+export function boundSummary(summary: string, maxChars: number): string {
+  const limit = boundLimit(maxChars, DEFAULT_BRANCH_SUMMARY_CHARS);
+  const chars = Array.from(summary);
+  return chars.length > limit ? chars.slice(0, limit).join("") : summary;
 }
 
 /**
@@ -156,15 +153,23 @@ export async function forkSession<Child extends ForkChild>(
    * ——**不带着半份父对话冒充摘要**：半份对话看起来像摘要，而
    * 新线会照着它干活。
    */
-  let summary = input.summary === undefined ? undefined : input.summary;
+  let summary = input.summary === undefined ? undefined : boundSummary(input.summary, branchSummaryChars);
   if (summary === undefined && input.summarise === true && summariseBranch !== undefined) {
     const older: ContextCompactionRecord[] = [];
     for (const runRef of committed) {
+      // 连续的 text-delta 是同一段回答，合成一条再交给摘要器；一个 delta 一条会把回答切成碎片。
+      let reply: string | undefined;
+      const flush = () => {
+        if (reply !== undefined) older.push({ role: "assistant", text: reply, source: "assistant" });
+        reply = undefined;
+      };
       for (const event of await source.replay(runRef)) {
         if (event.type === "text-delta") {
-          older.push({ role: "assistant", text: event.text, source: "assistant" });
+          reply = (reply ?? "") + event.text;
+          continue;
         }
         if (event.type === "tool-result") {
+          flush();
           const origin = boundedCompactionOrigin(event.name);
           older.push({
             role: "tool",
@@ -174,41 +179,26 @@ export async function forkSession<Child extends ForkChild>(
           });
         }
       }
+      flush();
     }
     if (older.length > 0) {
       try {
         /*
-         * 生成出来的**也要过上界**，而且**超了按「这次没有摘要」
-         * 算**，不是让整次分叉失败。
-         *
-         * 超界是摘要器的毛病；让用户的分叉因为插件的毛病而做不成，
-         * 罚错了人。调用方自己写的那一段不一样——那是调用方的错，
-         * 要当面报（见下面那一句）。
-         *
-         * excerpts 返回复用同一份选择校验 / 来源包装，收成文字；
-         * 不把对象强转成字符串，也不记住跨轮摘录。
+         * excerpts 返回复用同一份选择校验 / 来源包装，收成文字；不把对象强转成字符串，也不记住跨轮摘录。
+         * 生成出来的超了上界就截断。
          */
         const raw = await summariseBranch({ older });
         const result = asContextCompactionResult(raw);
         if (result === undefined) {
           throw new Error("branch summariser returned neither text nor excerpts");
         }
-        summary = assertSummaryIsBounded(
-          renderContextCompactionResult(older, result),
-          branchSummaryChars,
-        );
+        summary = boundSummary(renderContextCompactionResult(older, result), branchSummaryChars);
       } catch {
-        // 生成挂了、或者生成出来的太长，都是「这一次没有摘要」。
-        // **不编一段，也不带着半份父对话冒充摘要。**
+        // 生成挂了是「这一次没有摘要」。**不编一段，也不带着半份父对话冒充摘要。**
         summary = undefined;
       }
     }
   }
-  // 调用方自己给的那一段超界是**调用方的错**，当面报。
-  summary =
-    input.summary === undefined
-      ? summary
-      : assertSummaryIsBounded(input.summary, branchSummaryChars);
 
   const child = await source.createChild();
   // **只搬已提交的事件账。** 打开中的批准、密钥、授权根能力和正在跑的

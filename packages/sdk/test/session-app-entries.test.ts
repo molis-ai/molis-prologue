@@ -107,7 +107,7 @@ describe("App 自有条目：记、列、校验", () => {
     await runtime.shutdown();
   });
 
-  it("键非法、体积超限、条数超限：零写入", async () => {
+  it("键非法、体积超限：零写入；条数满了先进先出，序号不复用", async () => {
     const { runtime } = await ready({ config: { session: { maxEntries: 2, maxEntryBytes: 16 } } });
     const session = await runtime.sessions.create();
     for (const key of ["", "-lead", "with space", "a".repeat(MAX_ENTRY_KEY_CHARS + 1), "new\nline"]) {
@@ -118,9 +118,9 @@ describe("App 自有条目：记、列、校验", () => {
     expect(big.message).toContain("16 bytes");
     await session.appendEntry({ key: "k", data: 1 });
     await session.appendEntry({ key: "k", data: 2 });
-    const full = await failure(() => session.appendEntry({ key: "k", data: 3 }));
-    expect(full.code).toBe("SESSION_ENTRY_INVALID");
-    expect(await session.entries()).toHaveLength(2);
+    const third = await session.appendEntry({ key: "k", data: 3 });
+    expect(third.seq).toBe(3);
+    expect((await session.entries()).map(one => [one.seq, one.data])).toEqual([[2, 2], [3, 3]]);
     await runtime.shutdown();
   });
 
@@ -131,12 +131,23 @@ describe("App 自有条目：记、列、校验", () => {
       { fn: () => 1 } as never,
       new Uint8Array([1, 2]) as never,
       Number.POSITIVE_INFINITY,
-      { nested: [1, { deep: undefined }] } as never,
       new Date() as never,
     ]) {
       expect((await failure(() => session.appendEntry({ key: "k", data }))).code).toBe("SESSION_ENTRY_INVALID");
     }
     expect(await session.entries()).toHaveLength(0);
+    await runtime.shutdown();
+  });
+
+  it("`undefined` 照 JSON.stringify 处理：属性上的忽略、数组里记成 null；临时与落盘读回一致", async () => {
+    const { runtime } = await ready();
+    for (const ephemeral of [true, false]) {
+      const session = await runtime.sessions.create({ ephemeral });
+      const entry = await session.appendEntry({ key: "k", data: { nested: [1, undefined, { deep: undefined, kept: true }] } as never });
+      expect(entry.data).toEqual({ nested: [1, null, { kept: true }] });
+      expect(Object.keys((entry.data as { nested: [unknown, unknown, object] }).nested[2])).toEqual(["kept"]);
+      expect((await session.entries())[0]!.data).toEqual(entry.data);
+    }
     await runtime.shutdown();
   });
 });
@@ -212,15 +223,18 @@ describe("App 自有条目：分叉、导出、清除", () => {
     await runtime.shutdown();
   });
 
-  it("导出包被改过：摘要对不上就不导入", async () => {
+  it("导出包重排键序、重新格式化、带旧 digest 也照常导入；条目坏了才拒", async () => {
     const { runtime } = await ready();
     const session = await runtime.sessions.create();
-    await session.appendEntry({ key: "k", data: 1 });
-    const pkg = JSON.parse(JSON.stringify(await session.exportPackage())) as {
+    await session.appendEntry({ key: "k", data: { b: 1, a: 2 } });
+    const pkg = JSON.parse(JSON.stringify(await session.exportPackage())) as Record<string, unknown> & {
       entries: { data: unknown }[];
     };
-    pkg.entries[0]!.data = 2;
-    expect((await failure(() => runtime.sessions.import(pkg))).code).toBe("SESSION_EXPORT_INVALID");
+    const reordered = { digest: "from-an-older-package", entries: pkg.entries.map(one => ({ ...one, data: { a: 2, b: 1 } })),
+      runs: pkg.runs, sessionId: pkg.sessionId, formatVersion: pkg.formatVersion };
+    const imported = await runtime.sessions.import(JSON.parse(JSON.stringify(reordered, null, 2)));
+    expect((await imported.entries())[0]!.data).toEqual({ a: 2, b: 1 });
+    expect((await failure(() => runtime.sessions.import({ ...pkg, entries: [{ ...pkg.entries[0]!, data: () => 1 }] }))).code).toBe("SESSION_EXPORT_INVALID");
     await runtime.shutdown();
   });
 
