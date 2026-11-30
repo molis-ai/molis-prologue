@@ -8,6 +8,7 @@ import {
   zeroize,
 } from "../../kernel/core/index.js";
 import {
+  clampProcessOutputWindow,
   HOST_PROTOCOL_MAJOR,
   HOST_PROTOCOL_MINOR,
   type CommandRequest,
@@ -107,6 +108,12 @@ export interface NodeHostOptions extends NetworkDispatchOptions {
    * 立刻叫醒，不经这个间隔。跑批的 CI 可以拉长，交互式窗口保持默认。
    */
   readonly leaseWaitPollMs?: number;
+  /**
+   * 后台命令、交互进程每一路输出（stdout、stderr 各一份）最多留多少字节，只留最新的（`HP-27`）。
+   * 缺省 4 MiB，夹紧到 4 KiB..64 MiB。读得慢于这个量时旧字节滑出去，读的人从 `droppedBytes` 知道丢了多少；
+   * 子进程从不因为没人读而卡住。前台命令（`runCommand`）的回执另有留头留尾的上限，不归它管。
+   */
+  readonly processOutputWindowBytes?: number;
 }
 
 export interface NodeHost extends PrologueHost {
@@ -305,7 +312,11 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
     workspace.resolveForWrite(rootId, relativePath);
   // 检查点索引和别的落盘放一起。**重启之后还在**。
   const checkpoints = new NodeCheckpoints(resolveForWrite, join(storageRoot, "checkpoints"));
-  const processes = new NodeProcesses(resolveForWrite, (rootId, relativePath) => workspace.resolveScript(rootId, relativePath));
+  const processes = new NodeProcesses(
+    resolveForWrite,
+    (rootId, relativePath) => workspace.resolveScript(rootId, relativePath),
+    clampProcessOutputWindow(options.processOutputWindowBytes),
+  );
   const commands = createCommandDispatcher(processes, () => assertPostureAllows("command"), options.beforeCommandDispatch, env.strip);
   const mutation = new NodeMutation(resolveForWrite, checkpoints);
   const dispatch = new NodeDispatchFence(dispatchStorageOf(storage), readNodeClock);
@@ -424,7 +435,7 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
       return processes.writeInteractive(input.sessionId, input.text);
     },
     async readInteractive(input) {
-      return processes.readBackground(input.sessionId, input.cursor);
+      return processes.readBackground(input.sessionId, input.cursor, input.waitMs);
     },
     async closeInteractive(sessionId) {
       return processes.closeInteractive(sessionId);

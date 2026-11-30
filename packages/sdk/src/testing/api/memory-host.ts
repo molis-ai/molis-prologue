@@ -195,6 +195,11 @@ async function sha256Hex(bytes: Uint8Array): Promise<string> {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+/** 游标按字节读：不是非负整数按 0。 */
+function byteCursor(cursor: number | undefined): number {
+  return cursor === undefined || !Number.isFinite(cursor) ? 0 : Math.max(0, Math.floor(cursor));
+}
+
 export function createMemoryHost(
   options: MemoryHostOptions = {},
   probe: MemoryHostPrepareProbe = {},
@@ -310,7 +315,10 @@ export function createMemoryHost(
     }
   };
   const background = new Map<string, CommandReceipt>();
-  const interactive = new Map<string, { written: string[]; alive: boolean }>();
+  const interactive = new Map<string, { written: string[]; alive: boolean; readonly readers: Set<() => void> }>();
+  const wakeReaders = (held: { readonly readers: Set<() => void> }): void => {
+    for (const reader of [...held.readers]) reader();
+  };
   const checkpoints = new Map<
     string,
     {
@@ -737,10 +745,12 @@ export function createMemoryHost(
       if (held === undefined) {
         throw createPrologueError("COMMAND_FAILED", "There is no background command by that id.");
       }
+      // 游标是 stdout 的**字节**位置，和真实 Host 一样。
+      const bytes = new TextEncoder().encode(held.stdout);
       return {
-        stdout: held.stdout.slice(input.cursor ?? 0),
+        stdout: new TextDecoder().decode(bytes.subarray(Math.min(byteCursor(input.cursor), bytes.length))),
         stderr: held.stderr,
-        cursor: held.stdout.length,
+        cursor: bytes.length,
         done: true,
         exitCode: held.exitCode,
         truncated: held.truncated,
@@ -906,7 +916,7 @@ export function createMemoryHost(
       // 这个 Host 里没有真进程。交互会话就是一份**攒着的记录**：
       // 写进去什么原样留着，好让上层验「写有没有过门、留没留回执」。
       const sessionId = request.commandId ?? `pty-${nextCheckpoint++}`;
-      interactive.set(sessionId, { written: [], alive: true });
+      interactive.set(sessionId, { written: [], alive: true, readers: new Set() });
       return { sessionId };
     },
     async writeInteractive(input) {
@@ -918,17 +928,32 @@ export function createMemoryHost(
         );
       }
       held.written.push(input.text);
+      wakeReaders(held);
     },
     async readInteractive(input) {
       const held = interactive.get(input.sessionId);
       if (held === undefined) {
         throw createPrologueError("COMMAND_FAILED", "There is no interactive session by that id.");
       }
-      const all = held.written.join("");
+      // 和真实 Host 一样：给了 `waitMs` 又没有新东西时，等到有人写、关掉或到点（真实时间，不走虚拟钟）。
+      const written = (): Uint8Array => new TextEncoder().encode(held.written.join(""));
+      if (input.waitMs !== undefined && input.waitMs > 0 && held.alive && written().length <= byteCursor(input.cursor)) {
+        await new Promise<void>((resolve) => {
+          const wake = (): void => {
+            held.readers.delete(wake);
+            clearTimeout(timer);
+            resolve();
+          };
+          const timer = setTimeout(wake, Math.min(input.waitMs ?? 0, 2_147_483_647));
+          held.readers.add(wake);
+        });
+      }
+      // 游标是 stdout 的**字节**位置，和真实 Host 一样。
+      const all = written();
       // 和真实 Host 一样：交出 `done` 的这一次读是最后一次，之后这一条不再留着。
       if (!held.alive) interactive.delete(input.sessionId);
       return {
-        stdout: all.slice(input.cursor ?? 0),
+        stdout: new TextDecoder().decode(all.subarray(Math.min(byteCursor(input.cursor), all.length))),
         stderr: "",
         cursor: all.length,
         done: !held.alive,
@@ -940,6 +965,7 @@ export function createMemoryHost(
       const held = interactive.get(sessionId);
       if (held !== undefined) {
         held.alive = false;
+        wakeReaders(held);
       }
     },
     async cancelCommand(commandId) {

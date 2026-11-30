@@ -83,8 +83,12 @@ describe("交互进程", () => {
       expect(done).toBe(true);
       expect(all).toBe(expected);
       expect((await mutator.readInteractive(held.sessionId, cursor)).stdout).toBe("");
-      expect((await mutator.readInteractive(held.sessionId, 0)).truncated).toBe(true);
-      expect((await failure(() => mutator.readInteractive(held.sessionId, cursor + 1))).code).toBe("COMMAND_FAILED");
+      // 读过的放掉了（`HP-27`）：回头从 0 读，明说少了多少。
+      const replay = await mutator.readInteractive(held.sessionId, 0);
+      expect(replay.truncated).toBe(true);
+      expect(replay.droppedBytes).toBe(cursor);
+      // 游标超过末尾按末尾读，不报错（和 Tauri Host 同一条）。
+      expect((await mutator.readInteractive(held.sessionId, cursor + 1)).stdout).toBe("");
     } finally {
       await mutator.closeInteractive(held.sessionId);
       await runtime.shutdown();

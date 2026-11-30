@@ -3,7 +3,7 @@
 //! 授权根里放一个可执行的 `fakecheck`，根外的绝对目录里放另一个，看 Host 跑的是哪一个；拼出来的 `PATH` 本身
 //! 用 `env` 看。这些用例改本进程的 `PATH`，所以单独一个测试二进制，并且彼此用一把锁串起来。
 #![cfg(unix)]
-use prologue_host_tauri::testing::{CommandReceipt, Processes, authorize};
+use prologue_host_tauri::testing::{CommandReceipt, Processes, SpawnOptions, authorize};
 use std::collections::HashMap;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -98,6 +98,7 @@ fn run(
                 5_000,
                 None,
                 None,
+                &SpawnOptions::default(),
             )
             .map_err(|error| error.code().to_owned())
     })
@@ -223,6 +224,7 @@ fn rm_only_touches_paths_inside_the_root() {
                     5_000,
                     None,
                     None,
+                    &SpawnOptions::default(),
                 )
                 .map_err(|error| error.code().to_owned())
         })
@@ -259,7 +261,14 @@ fn background_and_interactive_share_the_same_rule() {
     let dirs = dirs("background");
     let processes = processes(&dirs.root, &[]);
     let dropped = with_path(".", || {
-        processes.start_background("fakecheck", &[], &dirs.root, &["PATH".into()], "dropped")
+        processes.start_background(
+            "fakecheck",
+            &[],
+            &dirs.root,
+            &["PATH".into()],
+            "dropped",
+            &SpawnOptions::default(),
+        )
     });
     assert_eq!(
         dropped
@@ -269,7 +278,14 @@ fn background_and_interactive_share_the_same_rule() {
         Some("COMMAND_FAILED")
     );
     let kept = with_path(&format!(".:{}", dirs.outside.display()), || {
-        processes.start_background("fakecheck", &[], &dirs.root, &["PATH".into()], "kept")
+        processes.start_background(
+            "fakecheck",
+            &[],
+            &dirs.root,
+            &["PATH".into()],
+            "kept",
+            &SpawnOptions::default(),
+        )
     });
     assert!(kept.is_ok(), "{kept:?}");
     let until = std::time::Instant::now() + std::time::Duration::from_secs(3);
@@ -309,6 +325,7 @@ fn rm_refuses_dot_dot_through_a_symlink_and_chmod_reads_modes_like_gnu() {
                     5_000,
                     None,
                     None,
+                    &SpawnOptions::default(),
                 )
                 .map_err(|error| error.code().to_owned())
         })

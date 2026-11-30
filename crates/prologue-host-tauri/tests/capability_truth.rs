@@ -58,7 +58,7 @@ impl Drop for Capabilities {
 }
 
 fn app_with(
-    plugin: tauri::plugin::TauriPlugin<tauri::test::MockRuntime>,
+    plugin: prologue_host_tauri::HostPlugin<tauri::test::MockRuntime>,
 ) -> tauri::App<tauri::test::MockRuntime> {
     let mut context = mock_context(noop_assets());
     context.config_mut().identifier = format!(

@@ -71,7 +71,7 @@ describe("命令型", () => {
     expect(await hook(WHEN)).toEqual({ kind: "deny", why: "这个文件别动" });
   });
 
-  it("**事件正文从参数递进去,不进环境变量**", async () => {
+  it("**事件正文从 stdin 递进去，不进参数也不进环境变量**", async () => {
     /*
      * 环境会被子进程继承下去，而一次工具调用的输入里可能有不该扩散的
      * 东西。
@@ -83,11 +83,13 @@ describe("命令型", () => {
       argv: ["--json"],
     });
     await hook(WHEN);
-    expect(seen[0]?.argv).toEqual(["--json", JSON.stringify({
+    // 正文走 stdin（`PL-18`）：argv 原样是登记时写的那几个，不被追加一段 JSON（`ARG_MAX`、`ps` 看得见）。
+    expect(seen[0]?.argv).toEqual(["--json"]);
+    expect(seen[0]?.stdin).toBe(JSON.stringify({
       event: "tool-before",
       tool: "write",
       input: { path: "a.ts" },
-    })]);
+    }));
     /*
      * 缺省给几样普通环境：少了 `PATH` 连裸的可执行名都解析不出来（Host 那道门只收裸名），
      * 脚本找配置、临时目录、语言时区也常用到。像密钥的名字由 Host 剥掉。

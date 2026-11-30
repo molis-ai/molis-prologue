@@ -13,14 +13,17 @@ import { randomBytes } from "node:crypto";
 import { basename, isAbsolute, relative, resolve, sep } from "node:path";
 import { armBoundedTimeout, createPrologueError, isPrologueError } from "../../kernel/core/index.js";
 import { commandEnv } from "./node-command-env.js";
+import { completeEnd, OutputWindow, windowText } from "./node-output-window.js";
 import {
+  FINISHED_BACKGROUND_OUTPUT_WINDOWS,
   normalizeSandboxGrants,
   type BackgroundOutput,
   type CommandReceipt,
   type CommandRequest,
+  type InteractiveRequest,
 } from "../core/index.js";
 
-/** 命令输出上限。超了截断并标明，不把整份日志塞回内存。按**字节**计。 */
+/** 前台命令的输出上限（留头留尾）。超了截断并标明，不把整份日志塞回内存。按**字节**计。后台和交互走滑动窗口。 */
 const MAX_OUTPUT_BYTES = 64 * 1024;
 
 /** 直系进程退出后，等它留下的子孙放开管道的宽限。是收口的步子，不是业务上限。 */
@@ -55,17 +58,6 @@ function capDecodedUtf8(text: string): { text: string; cut: boolean } {
 
 /** 留头留尾时中间那行「丢了多少字节」的说明占的位子。 */
 const OMISSION_ROOM = 64;
-
-/** 去掉末尾不完整的那个 UTF-8 字符后的长度。 */
-function completeEnd(bytes: Buffer): number {
-  for (let index = bytes.length - 1; index >= Math.max(0, bytes.length - 4); index -= 1) {
-    const lead = bytes[index] as number;
-    if ((lead & 0xc0) === 0x80) continue;
-    const need = lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : lead >= 0xc0 ? 2 : 1;
-    return index + need <= bytes.length ? bytes.length : index;
-  }
-  return bytes.length;
-}
 
 /**
  * 前台命令的输出：**留头也留尾**（`D-20` / `T-05`）。
@@ -193,13 +185,14 @@ function pathOperands(stem: string, argv: readonly string[]): string[] {
 }
 
 interface Background {
-  /** Interactive stdout is retained from this absolute cursor onward. */
-  stdoutBase?: number;
-  stdout: string;
-  stderr: string;
+  /** 交互进程：读到哪就放掉哪之前的，stderr 交出一次就放掉（`HP-27`）。后台命令的读不放掉任何东西。 */
+  readonly interactive: boolean;
+  readonly stdout: OutputWindow;
+  readonly stderr: OutputWindow;
+  /** 交互进程：stderr 已经交到哪了。下一次读从这里起；中间滑出去的算丢了。 */
+  stderrMark: number;
   done: boolean;
   exitCode: number | undefined;
-  truncated: boolean;
   cancelled: boolean;
   /** 交互进程：调用方已经关掉它了。 */
   closed?: boolean;
@@ -207,6 +200,32 @@ interface Background {
   doneSeen?: boolean;
   /** 在等它结束的那些。结束时一次叫醒。 */
   readonly waiters: (() => void)[];
+  /** 带 `waitMs` 在等新输出的读。来了输出、结束、关掉都叫醒。 */
+  readonly readers: Set<() => void>;
+}
+
+function wakeReaders(held: Background): void {
+  for (const reader of [...held.readers]) reader();
+}
+
+/** 等到有新输出、进程结束（含关掉、取消）或 `waitMs` 到点。分段定时器：再大的 `waitMs` 也不会提前响。 */
+function waitForOutput(held: Background, waitMs: number): Promise<void> {
+  return new Promise<void>((resolve) => {
+    const wake = (): void => {
+      held.readers.delete(wake);
+      disarm();
+      resolve();
+    };
+    held.readers.add(wake);
+    const disarm = armBoundedTimeout(waitMs, wake);
+  });
+}
+
+function settleBackground(held: Background, exitCode: number | undefined): void {
+  held.done = true;
+  held.exitCode = exitCode;
+  for (const waiter of held.waiters.splice(0)) waiter();
+  wakeReaders(held);
 }
 
 /** 一条还在跑的命令。pid 在 spawn 前后都可能为空：取消必须盖住这段临界区。 */
@@ -247,6 +266,41 @@ function stopOnSignal(signal: (typeof TERMINATING_SIGNALS)[number]): void {
   process.on(signal, onSignal);
 }
 
+/**
+ * 起一个子进程：**三条起进程的路径共用这一处**（前台、后台、交互）。
+ *
+ * 不经 shell：argv 直接交给内核，没有字符串再被解释一次的机会。自己一个进程组：超时和取消都得能把
+ * **整棵树**清干净（`npm test` 被杀了，它拉起来的 vitest 不该还在跑）。环境按名单拼，注入变量、
+ * 名字像密钥的一律不给。`request.stdin` 给了就整段写进去随即关掉（命令型钩子的载荷走这里，不走 argv）；
+ * 交互进程的 stdin 开着。`spawn` 当场抛错（argv 或可执行名里带 NUL）算起不来，回 `undefined`。
+ */
+function spawnChild(
+  executable: string,
+  request: CommandRequest,
+  cwd: string,
+  keepStdin: boolean,
+): ChildProcess | undefined {
+  const feed = keepStdin ? undefined : request.stdin;
+  let child: ChildProcess;
+  try {
+    child = spawn(executable, [...request.argv], {
+      cwd,
+      env: commandEnv(request.envAllowlist, request.envWithoutUserinfo),
+      shell: false,
+      stdio: [keepStdin || feed !== undefined ? "pipe" : "ignore", "pipe", "pipe"],
+      detached: true,
+    });
+  } catch {
+    return undefined;
+  }
+  if (feed !== undefined) {
+    // 子进程不读 stdin 就退出时写会碰上 EPIPE：那不是这一笔的失败。
+    child.stdin?.on("error", () => undefined);
+    child.stdin?.end(feed);
+  }
+  return child;
+}
+
 export class NodeProcesses {
   /**
    * 还在跑的命令：调用方给的 id → 进程组。
@@ -259,13 +313,19 @@ export class NodeProcesses {
   /** 还在后台跑的那些：id → 攒下来的输出和结束状态。 */
   private readonly background = new Map<string, Background>();
   /** 交互进程的 stdin。**开着才写得进去**。 */
-  private readonly interactive = new Map<string, { stdin: ChildProcess["stdin"]; stdout: ChildProcess["stdout"] }>();
+  private readonly interactive = new Map<string, ChildProcess["stdin"]>();
+  /** 已经结束的后台命令，按结束先后。它们的输出合起来有上限（见 `retire`）。 */
+  private readonly finished: string[] = [];
+  /** 因为总量放掉了的那几条：再读时说清「结束了、输出放掉了」，不和「没有这一条」混在一起。只记 id。 */
+  private readonly released = new Set<string>();
 
   constructor(
     /** 写侧的根内解析（`cwd`、`rm` 的操作数）：越根、受保护元数据都在这里拒。 */
     private readonly resolve: (rootId: string, relativePath: string) => string,
     /** 读侧的根内解析：本地脚本（`./scripts/test.sh`、`node_modules/.bin/tsc`）按它找、必须已存在。 */
     private readonly resolveScript: (rootId: string, relativePath: string) => string,
+    /** 后台 / 交互输出每一路留多少字节（已夹紧，见 `clampProcessOutputWindow`）。 */
+    private readonly outputWindowBytes: number,
   ) {
     LIVE_PROCESSES.add(this);
     if (!stopsOnExit) {
@@ -340,44 +400,77 @@ export class NodeProcesses {
   }
 
   /**
-   * 起一个子进程。**前台和后台共用这一处**——两处各起一遍的话，
-   * 进程组、环境白名单、输出上界会各自漂。
+   * 后台和交互共用的起法：输出全速抽进两扇滑动窗口，从不反压子进程（`HP-27`）；退出时叫醒等着的。
    *
    * 返回进程组 pid；起不来是 `undefined`。
    */
   private spawnFor(
     request: CommandRequest,
-    hooks: {
-      onOut: (text: string) => void;
-      onErr: (text: string) => void;
-      onDone: (exitCode: number | undefined) => void;
-      /** 开着 stdin，好往里写。交互进程要的就是这个。 */
-      readonly keepStdin?: boolean;
-      /** 拿到子进程本身，好往 stdin 写。 */
-      readonly onChild?: (child: ChildProcess) => void;
-    },
+    commandId: string,
+    held: Background,
+    /** 交互进程：拿到它活着的 stdin。 */
+    onStdin?: (stdin: ChildProcess["stdin"]) => void,
   ): number | undefined {
     const { executable, cwd } = this.commandTarget(request);
-    const env = commandEnv(request.envAllowlist);
-    let child;
-    try {
-      child = spawn(executable, [...request.argv], {
-        cwd,
-        env,
-        shell: false,
-        stdio: [hooks.keepStdin === true ? "pipe" : "ignore", "pipe", "pipe"],
-        // 自己一个进程组：杀的时候要杀整棵树。
-        detached: true,
-      });
-    } catch {
-      return undefined;
-    }
-    hooks.onChild?.(child);
-    child.stdout?.setEncoding("utf8").on("data", (chunk: string) => hooks.onOut(chunk));
-    child.stderr?.setEncoding("utf8").on("data", (chunk: string) => hooks.onErr(chunk));
-    child.on("error", () => hooks.onDone(undefined));
-    child.on("close", (code) => hooks.onDone(code ?? undefined));
+    const child = spawnChild(executable, request, cwd, held.interactive);
+    if (child === undefined) return undefined;
+    onStdin?.(child.stdin);
+    child.stdout?.on("data", (chunk: Buffer) => { held.stdout.push(chunk); wakeReaders(held); });
+    child.stderr?.on("data", (chunk: Buffer) => { held.stderr.push(chunk); wakeReaders(held); });
+    const onDone = (exitCode: number | undefined): void => {
+      if (held.done) return;
+      this.running.delete(commandId);
+      settleBackground(held, exitCode);
+      if (!held.interactive) this.retire(commandId);
+    };
+    child.on("error", () => onDone(undefined));
+    child.on("close", (code) => onDone(code ?? undefined));
     return child.pid;
+  }
+
+  /**
+   * 一条后台命令结束了：记进「已结束」，已结束的输出合起来超过
+   * `FINISHED_BACKGROUND_OUTPUT_WINDOWS` 扇窗口时，从最早结束的那一条起放掉（`L5`，不然每一条结束了的
+   * 都一直占着 2 × 窗口）。放掉的再读报 `COMMAND_FAILED`；已经在等它的 `waitBackground` 照样拿到回执。
+   * 最新结束的那一条不放。
+   */
+  private retire(commandId: string): void {
+    this.finished.push(commandId);
+    const budget = this.outputWindowBytes * FINISHED_BACKGROUND_OUTPUT_WINDOWS;
+    const kept = (id: string): number => {
+      const one = this.background.get(id);
+      return one === undefined ? 0 : one.stdout.retained + one.stderr.retained;
+    };
+    let total = this.finished.reduce((sum, id) => sum + kept(id), 0);
+    while (total > budget && this.finished.length > 1) {
+      const oldest = this.finished.shift() as string;
+      total -= kept(oldest);
+      this.background.delete(oldest);
+      this.released.add(oldest);
+    }
+  }
+
+  private noSuchBackground(commandId: string): ReturnType<typeof createPrologueError> {
+    return this.released.has(commandId)
+      ? createPrologueError(
+          "COMMAND_FAILED",
+          "That command finished and its output was released to make room for newer commands.",
+        )
+      : createPrologueError("COMMAND_FAILED", "There is no background command by that id.");
+  }
+
+  private newBackground(interactive: boolean): Background {
+    return {
+      interactive,
+      stdout: new OutputWindow(this.outputWindowBytes),
+      stderr: new OutputWindow(this.outputWindowBytes),
+      stderrMark: 0,
+      done: false,
+      exitCode: undefined,
+      cancelled: false,
+      waiters: [],
+      readers: new Set(),
+    };
   }
 
   /**
@@ -388,45 +481,13 @@ export class NodeProcesses {
    */
   async startBackground(request: CommandRequest): Promise<{ commandId: string }> {
     const commandId = request.commandId ?? `bg-${randomBytes(6).toString("hex")}`;
-    const held: Background = {
-      stdout: "",
-      stderr: "",
-      done: false,
-      exitCode: undefined,
-      truncated: false,
-      cancelled: false,
-      waiters: [],
-    };
+    const held = this.newBackground(false);
+    this.released.delete(commandId);
     this.background.set(commandId, held);
 
     let started: number | undefined;
     try {
-      started = this.spawnFor(request, {
-        onOut: (text) => {
-          if (held.stdout.length + text.length > MAX_OUTPUT_BYTES) {
-            held.truncated = true;
-            held.stdout = `${held.stdout}${text}`.slice(0, MAX_OUTPUT_BYTES);
-          } else {
-            held.stdout += text;
-          }
-        },
-        onErr: (text) => {
-          if (held.stderr.length + text.length > MAX_OUTPUT_BYTES) {
-            held.truncated = true;
-            held.stderr = `${held.stderr}${text}`.slice(0, MAX_OUTPUT_BYTES);
-          } else {
-            held.stderr += text;
-          }
-        },
-        onDone: (exitCode) => {
-          held.done = true;
-          held.exitCode = exitCode;
-          this.running.delete(commandId);
-          for (const waiter of held.waiters.splice(0)) {
-            waiter();
-          }
-        },
-      });
+      started = this.spawnFor(request, commandId, held);
     } catch (error) {
       // 硬拒绝或起不来：不留一个指向不存在进程的句柄。
       this.background.delete(commandId);
@@ -442,57 +503,67 @@ export class NodeProcesses {
     return { commandId };
   }
 
-  async readBackground(commandId: string, cursor = 0): Promise<BackgroundOutput> {
+  /**
+   * 取到目前为止的输出，游标是 stdout 的字节位置。
+   *
+   * 交互进程的读**放掉**确认过的：游标之前的 stdout、交出去过的 stderr（`HP-27`）。给了 `waitMs` 且
+   * 游标之后还没有新输出、进程也没结束时，等到有新输出、结束、关掉或到点再读（只对交互进程）。
+   */
+  async readBackground(commandId: string, cursor = 0, waitMs?: number): Promise<BackgroundOutput> {
     const held = this.background.get(commandId);
     if (held === undefined) {
-      throw createPrologueError("COMMAND_FAILED", "There is no background command by that id.");
+      throw this.noSuchBackground(commandId);
     }
-    if (held.stdoutBase !== undefined) {
-      if (!Number.isSafeInteger(cursor) || cursor < 0 || cursor > held.stdoutBase + held.stdout.length) {
-        throw createPrologueError("COMMAND_FAILED", "That interactive output cursor is invalid.");
-      }
-      const missed = cursor < held.stdoutBase;
-      if (cursor > held.stdoutBase) {
-        held.stdout = held.stdout.slice(cursor - held.stdoutBase);
-        held.stdoutBase = cursor;
-      }
-      if (Buffer.byteLength(held.stdout, "utf8") < MAX_OUTPUT_BYTES) this.interactive.get(commandId)?.stdout?.resume();
-      const slice = { stdout: held.stdout, stderr: held.stderr, cursor: held.stdoutBase + held.stdout.length,
-        done: held.done, exitCode: held.exitCode, truncated: missed || held.truncated };
-      /*
-       * **关掉之后交出 `done` 的这一次读就是最后一次**（`HP-23`）：最后一段交出去了，这一条不再留着——
-       * 原来关掉的交互进程永远留在表里，开关一次漏一份。没关的、自己退出的照旧读得到（游标核对仍在）。
-       */
-      if (held.done) {
-        held.doneSeen = true;
-        if (held.closed === true) this.background.delete(commandId);
-      }
-      return slice;
+    if (held.interactive) {
+      held.stdout.release(cursor);
+      const fresh = (): boolean =>
+        held.done || held.stdout.readableEnd > cursor || held.stderr.readableEnd > held.stderrMark;
+      if (waitMs !== undefined && waitMs > 0 && !fresh()) await waitForOutput(held, waitMs);
     }
-    return {
-      stdout: held.stdout.slice(cursor),
-      stderr: held.stderr,
-      cursor: held.stdout.length,
+    const out = held.stdout.read(cursor, held.done);
+    // 后台命令每次交出窗口里全部 stderr（读的人可以有好几个）；交互进程只交上次之后来的。
+    const err = held.stderr.read(held.interactive ? held.stderrMark : 0, held.done);
+    if (held.interactive) {
+      held.stderrMark = err.next;
+      held.stderr.release(err.next);
+    }
+    const slice: BackgroundOutput = {
+      stdout: out.text,
+      stderr: err.text,
+      cursor: out.next,
       done: held.done,
       exitCode: held.exitCode,
-      truncated: held.truncated,
+      truncated: out.skipped > 0 || err.skipped > 0,
+      ...(out.skipped > 0 ? { droppedBytes: out.skipped } : {}),
+      ...(err.skipped > 0 ? { stderrDroppedBytes: err.skipped } : {}),
     };
+    /*
+     * **关掉之后交出 `done` 的这一次读就是最后一次**（`HP-23`）：最后一段交出去了，这一条不再留着——
+     * 原来关掉的交互进程永远留在表里，开关一次漏一份。没关的、自己退出的照旧读得到。
+     */
+    if (held.interactive && held.done) {
+      held.doneSeen = true;
+      if (held.closed === true) this.background.delete(commandId);
+    }
+    return slice;
   }
 
   async waitBackground(commandId: string): Promise<CommandReceipt> {
     const held = this.background.get(commandId);
     if (held === undefined) {
-      throw createPrologueError("COMMAND_FAILED", "There is no background command by that id.");
+      throw this.noSuchBackground(commandId);
     }
     // **已经结束的立刻返回**，不是再等一遍。
     if (!held.done) {
       await new Promise<void>((resolve) => held.waiters.push(resolve));
     }
+    const stdout = windowText(held.stdout);
+    const stderr = windowText(held.stderr);
     return {
       exitCode: held.cancelled ? undefined : held.exitCode,
-      stdout: held.stdout,
-      stderr: held.stderr,
-      truncated: held.truncated,
+      stdout: stdout.text,
+      stderr: stderr.text,
+      truncated: stdout.dropped > 0 || stderr.dropped > 0,
       timedOut: false,
       cancelled: held.cancelled,
     };
@@ -504,58 +575,26 @@ export class NodeProcesses {
    * 走的是管道，不是真 TTY——`isatty` 为假。要终端才肯干活的程序在
    * 这里行为不同，这一点在合同上写明了。
    */
-  async openInteractive(request: CommandRequest): Promise<{ sessionId: string }> {
+  async openInteractive(request: InteractiveRequest): Promise<{ sessionId: string }> {
     const sessionId = request.commandId ?? `pty-${randomBytes(6).toString("hex")}`;
-    const held: Background = {
-      stdoutBase: 0,
-      stdout: "",
-      stderr: "",
-      done: false,
-      exitCode: undefined,
-      truncated: false,
-      cancelled: false,
-      waiters: [],
-    };
+    const held = this.newBackground(true);
     let stdin: ChildProcess["stdin"] = null;
-    let stdout: ChildProcess["stdout"] = null;
-    const pid = this.spawnFor(request, {
-      keepStdin: true,
-      onChild: (child) => {
-        stdin = child.stdin; stdin?.on("error", () => {});
-        stdout = child.stdout;
-      },
-      onOut: (text) => {
-        held.stdout += text;
-        // At most the water mark plus one pipe chunk is retained. Consumers
-        // acknowledge a prefix with their next cursor before we resume the pipe.
-        if (Buffer.byteLength(held.stdout, "utf8") >= MAX_OUTPUT_BYTES) stdout?.pause();
-      },
-      onErr: (text) => {
-        const capped = capDecodedUtf8(held.stderr + text);
-        held.stderr = capped.text;
-        held.truncated ||= capped.cut;
-      },
-      onDone: (exitCode) => {
-        held.done = true;
-        held.exitCode = exitCode;
-        this.running.delete(sessionId);
-        for (const waiter of held.waiters.splice(0)) {
-          waiter();
-        }
-      },
+    const pid = this.spawnFor(request, sessionId, held, (pipe) => {
+      stdin = pipe;
+      stdin?.on("error", () => {});
     });
     if (pid === undefined) {
       throw createPrologueError("COMMAND_FAILED", "That interactive process could not be started.");
     }
     this.background.set(sessionId, held);
-    this.interactive.set(sessionId, { stdin, stdout });
+    this.interactive.set(sessionId, stdin);
     this.running.set(sessionId, { pid, cancelled: false, timedOut: false });
     return { sessionId };
   }
 
   async writeInteractive(sessionId: string, text: string): Promise<void> {
     const held = this.background.get(sessionId);
-    const stdin = this.interactive.get(sessionId)?.stdin;
+    const stdin = this.interactive.get(sessionId);
     if (held === undefined || stdin === undefined || stdin === null) {
       throw createPrologueError("COMMAND_FAILED", "There is no interactive session by that id.");
     }
@@ -581,16 +620,12 @@ export class NodeProcesses {
       }
       this.running.delete(sessionId);
     }
-    this.interactive.get(sessionId)?.stdin?.destroy();
+    this.interactive.get(sessionId)?.destroy();
     this.interactive.delete(sessionId);
     const held = this.background.get(sessionId);
     if (held !== undefined) {
-      held.done = true;
-      for (const waiter of held.waiters.splice(0)) {
-        waiter();
-      }
-    }
-    if (held !== undefined) {
+      // 关掉就是结束了：等着的读和等结束的一起叫醒。
+      if (!held.done) settleBackground(held, held.exitCode);
       held.closed = true;
       // 最后一段早已交出去过（读到过 `done`）就不再留着；否则留到关掉之后那一次读（见 `readBackground`）。
       if (held.doneSeen === true) this.background.delete(sessionId);
@@ -639,8 +674,6 @@ export class NodeProcesses {
        */
       normalizeSandboxGrants(request.grants);
     }
-    const env = commandEnv(request.envAllowlist);
-
     const commandId = request.commandId;
     const entry: RunningCommand = { pid: undefined, cancelled: false, timedOut: false };
     if (commandId !== undefined) {
@@ -691,28 +724,7 @@ export class NodeProcesses {
         });
       };
 
-      // 不经 shell：argv 直接交给内核，没有字符串再被解释一次的机会。
-      const child = (() => {
-        try {
-          return spawn(executable, [...request.argv], {
-            cwd,
-            env,
-            shell: false,
-            stdio: ["ignore", "pipe", "pipe"],
-            /*
-             * **自己一个进程组。**
-             *
-             * 不这样的话只杀得掉直接子进程：`npm test` 被杀了，它拉起来的
-             * vitest 还在跑、还在占端口、还在写文件。超时和取消都得能把
-             * **整棵树**清干净，否则「已经停了」是句假话。
-             */
-            detached: true,
-          });
-        } catch {
-          // `spawn` 同步抛错（argv 或可执行名里带 NUL，`prepareCommand` 不拦）：和后台的 `spawnFor` 一样，算起不来。
-          return undefined;
-        }
-      })();
+      const child = spawnChild(executable, request, cwd, false);
       const pid = child?.pid;
       if (child === undefined || pid === undefined) {
         /*

@@ -40,6 +40,17 @@ SQLite（`rusqlite` 的 `bundled`），不需要系统装库。存储主密钥�
 缓存在 Rust 进程内存里，从不交给 WebView。0.1.0-rc 之前的本机存储不迁移：
 旧的 `records/<kind>/<id>.json` 目录既不读也不动。
 
+插件读 `tauri.conf.json` 里 `plugins["prologue-host-tauri"]` 这一节（不写就全按缺省）。目前只有一项：
+`processOutputWindowBytes`——后台命令、交互进程（含 stdio MCP）每一路输出最多留多少字节，只留最新的，
+缺省 4 MiB，夹紧到 4 KiB..64 MiB；子进程从不因为没人读而卡住，读慢了丢掉的字节数写在
+`droppedBytes` / `stderrDroppedBytes` 里。这一节读不出来（写错类型、不是对象）时按缺省起来，从不让插件起不来；
+任何 JSON 数都收、夹紧。`init!()` / `init_granted` 返回的插件类型是
+`prologue_host_tauri::HostPlugin<R>`。
+
+```json
+{ "plugins": { "prologue-host-tauri": { "processOutputWindowBytes": 8388608 } } }
+```
+
 ## 二、在 capabilities 里放行
 
 **这一步不能省。** Tauri 的 ACL 是按命令放行的，没放行的命令在窗口里叫

@@ -1,5 +1,5 @@
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
-import type { BackgroundOutput } from "../../host/core/index.js";
+import { carriesUserinfo, type BackgroundOutput } from "../../host/core/index.js";
 import type { McpConnection, McpHandshake, McpToolSpec } from "../core/index.js";
 import {
   elicitResponse,
@@ -16,7 +16,6 @@ import {
   clampListPages,
   cancelledBeforeSend,
   cancelledNotification,
-  combineMcpSignals,
   createFrameReader,
   encodeFrame,
   extractMcpToolCall,
@@ -61,12 +60,15 @@ export interface McpProcessPort {
     readonly argv: readonly string[];
     readonly cwd: string;
     readonly envAllowlist: readonly string[];
+    readonly envWithoutUserinfo?: readonly string[];
     readonly timeoutMs: number;
   }): Promise<{ readonly sessionId: string }>;
   writeInteractive(input: { readonly sessionId: string; readonly text: string }): Promise<void>;
+  /** 带 `waitMs`：Host 等到有新输出、进程结束或到点再回（`HP-15`）。 */
   readInteractive(input: {
     readonly sessionId: string;
     readonly cursor?: number;
+    readonly waitMs?: number;
   }): Promise<BackgroundOutput>;
   closeInteractive(sessionId: string): Promise<void>;
 }
@@ -80,11 +82,16 @@ export interface StdioServerSpec {
   /**
    * 允许透传的环境变量名。**名单之外一律不给**——密钥不靠环境变量漏过去。
    *
-   * 不给就用 `DEFAULT_MCP_ENV_ALLOWLIST`，其中的代理变量值里带用户名 / 密码时那一个不给
-   * （见 `onDiagnostic`）。这里**点名**的变量原样透传——那是 App 的决定。
+   * 不给就用 `DEFAULT_MCP_ENV_ALLOWLIST`，其中的代理变量值里带用户名 / 密码时那一个不给——
+   * 判据在 Host 那一侧（`CommandRequest.envWithoutUserinfo`），读不到进程环境的一侧（Tauri WebView）
+   * 也一样。这里**点名**的变量原样透传——那是 App 的决定。
    */
   readonly envAllowlist?: readonly string[];
-  /** 起进程时有哪个缺省透传的变量没给、为什么。不带变量的值。 */
+  /**
+   * 起进程时有哪个缺省透传的变量没给、为什么。不带变量的值。
+   *
+   * 只在这一侧读得到进程环境时报（Node Host 与 SDK 同进程）；读不到环境的一侧照样不给，只是不报。
+   */
   readonly onDiagnostic?: (diagnostic: McpStdioDiagnostic) => void;
   /** 一次请求等多久。 */
   readonly requestTimeoutMs?: number;
@@ -112,6 +119,12 @@ export interface StdioServerSpec {
 }
 
 export const DEFAULT_MCP_REQUEST_TIMEOUT_MS = 30_000;
+
+/**
+ * 一次带 `waitMs` 的读空手而回之后歇多久再读。认 `waitMs` 的 Host 只在到点时空手而回，这一下不碰它；
+ * 不认的窗口（App 自己包的 Host 没把 `waitMs` 递下去）当场就回，没有这一下就成了不让出的空转。
+ */
+const EMPTY_READ_BACKOFF_MS = 10;
 
 type StdioReply = { readonly ok: true; readonly result: Readonly<Record<string, unknown>> }
   | { readonly ok: false; readonly error: unknown };
@@ -195,55 +208,35 @@ export const DEFAULT_MCP_ENV_ALLOWLIST = [
 ] as const;
 
 /** 缺省名单里会带上凭据的那几个：代理地址可以写成 `http://用户:密码@代理`。 */
-const PROXY_VARIABLES: ReadonlySet<string> = new Set(["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"]);
+const PROXY_VARIABLES: readonly string[] = ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"];
 
 /** 起 stdio 子进程时记下的一条诊断。**不带变量的值，也不带里面的凭据。** */
 export interface McpStdioDiagnostic {
   readonly kind: "env-withheld";
   readonly variable: string;
-  /**
-   * `proxy-userinfo`：值里带用户名或密码；`env-unreadable`：这一侧读不到进程环境（例如 WebView），
-   * 查不了有没有带，就不给。要给就在 `envAllowlist` 里点名。
-   */
-  readonly reason: "proxy-userinfo" | "env-unreadable";
+  /** `proxy-userinfo`：值里带用户名或密码。要给就在 `envAllowlist` 里点名。 */
+  readonly reason: "proxy-userinfo";
   readonly message: string;
 }
 
-/** 一个代理地址里带没带用户名 / 密码。没写 scheme 的按 `http://` 读；读不成时见 `@` 就当带了。 */
-function carriesUserinfo(value: string): boolean {
-  const text = value.trim();
-  try {
-    const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `http://${text}`);
-    return url.username !== "" || url.password !== "";
-  } catch {
-    return text.includes("@");
-  }
-}
-
 /**
- * 缺省名单：代理变量的值带凭据时那一个不给，其余照给。
+ * 缺省名单下，哪几个代理变量会因为值里带凭据被 Host 扣下：读得到进程环境时逐个报一声。
  *
- * 子进程是第三方代码：`http://user:pass@proxy` 原样递过去，就是把一份凭据交给了外面。
- * 值在这一侧读（Node Host 与 SDK 同进程，读到的就是 Host 要透传的那一份）；读不到进程
- * 环境时查不了，代理变量一律不给。诊断只说哪个变量、为什么，不带值。
+ * 扣不扣由 Host 决定（它读的就是要透传的那一份）；这里只是让 App 知道少了什么。读不到环境时不报。
  */
-function defaultEnvAllowlist(note: ((diagnostic: McpStdioDiagnostic) => void) | undefined): readonly string[] {
+function noteWithheldProxies(note: ((diagnostic: McpStdioDiagnostic) => void) | undefined): void {
   const env = (globalThis as { process?: { env?: Readonly<Record<string, string | undefined>> } }).process?.env;
-  return DEFAULT_MCP_ENV_ALLOWLIST.filter((name) => {
-    if (!PROXY_VARIABLES.has(name)) return true;
-    const value = env === undefined ? undefined : env[name];
-    if (env !== undefined && (value === undefined || !carriesUserinfo(value))) return true;
-    const reason = env === undefined ? "env-unreadable" : "proxy-userinfo";
-    note?.({
+  if (note === undefined || env === undefined) return;
+  for (const name of PROXY_VARIABLES) {
+    const value = env[name];
+    if (value === undefined || !carriesUserinfo(value)) continue;
+    note({
       kind: "env-withheld",
       variable: name,
-      reason,
-      message: reason === "proxy-userinfo"
-        ? `${name} was not passed to the MCP server: its proxy address carries a user name or password. List it in envAllowlist to pass it anyway.`
-        : `${name} was not passed to the MCP server: the environment could not be checked for proxy credentials here. List it in envAllowlist to pass it anyway.`,
+      reason: "proxy-userinfo",
+      message: `${name} was not passed to the MCP server: its proxy address carries a user name or password. List it in envAllowlist to pass it anyway.`,
     });
-    return false;
-  });
+  }
 }
 
 /** 一条连上的 stdio 会话：能发请求，也能关掉。 */
@@ -273,8 +266,6 @@ export async function openMcpStdio(input: {
   readonly port: McpProcessPort;
   readonly spec: StdioServerSpec;
   readonly clientName: string;
-  /** 睡一小会儿再看一眼输出。由装配根给，好让测试换掉它。 */
-  readonly sleep: (ms: number) => Promise<void>;
   /** 现在几点。**走 Host 的钟**——域代码不直取系统时钟。 */
   readonly now: () => Promise<number>;
   /**
@@ -291,12 +282,16 @@ export async function openMcpStdio(input: {
   readonly onClosed?: () => void;
 }): Promise<McpStdioSession> {
   const timeoutMs = input.spec.requestTimeoutMs ?? DEFAULT_MCP_REQUEST_TIMEOUT_MS;
+  const named = input.spec.envAllowlist;
+  if (named === undefined) noteWithheldProxies(input.spec.onDiagnostic);
   const opened = await input.port.openInteractive({
     rootRef: input.spec.rootRef,
     executable: input.spec.executable,
     argv: input.spec.argv ?? [],
     cwd: input.spec.cwd ?? ".",
-    envAllowlist: input.spec.envAllowlist ?? defaultEnvAllowlist(input.spec.onDiagnostic),
+    ...(named === undefined
+      ? { envAllowlist: DEFAULT_MCP_ENV_ALLOWLIST, envWithoutUserinfo: PROXY_VARIABLES }
+      : { envAllowlist: named }),
     timeoutMs,
   });
 
@@ -347,8 +342,16 @@ export async function openMcpStdio(input: {
   let ready = false;
   let announcedClosed = false;
   let closeJob: Promise<void> | undefined;
-  let pumping: Promise<void> | undefined;
-  const waiters = new Set<() => void>();
+  let pumping: Promise<boolean> | undefined;
+  /**
+   * 输出断过几次（Host 窗口滑走了还没读到的 stdout）。断口只让读取对齐到下一行，**不结束任何请求**：
+   * 并行的另一笔的答复可能完好地落在断口之后，按 id 照收。答复真丢在断口里的那一笔等到自己的期限，
+   * 才以「结果不明」结束（期限说明里带上「输出断过」）。断口本身从不发 `notifications/cancelled`。
+   * 只有握手（`initialize`、还没就绪）断了输出会当场失败并断开——连接还没立起来，没有可续的。
+   */
+  let gaps = 0;
+  /** 断过之后，到下一个换行之前的字节都属于被切坏的那一行：丢掉。 */
+  let skipping = false;
 
   const announceClosed = (): void => {
     if (announcedClosed) return;
@@ -356,23 +359,42 @@ export async function openMcpStdio(input: {
     input.onClosed?.();
   };
 
-  const wake = (): void => { for (const one of waiters) one(); };
-
   const close = async (): Promise<void> => {
     if (closeJob !== undefined) return closeJob;
     closed = true;
-    wake();
     closeJob = input.port.closeInteractive(opened.sessionId).catch(() => undefined).then(() => { announceClosed(); });
     return closeJob;
   };
 
-  const pump = async (): Promise<void> => {
+  /**
+   * 读一次输出、切成帧。**同一时刻只有一次在读**，别的请求等这一次。
+   *
+   * 带 `waitMs`：Host 那侧等到有新输出、进程结束或到点再回（`HP-15`），不在这里隔几毫秒轮询一次。
+   * 读得慢于输出窗口时 Host 会丢掉旧字节（`droppedBytes`）。那时丢掉半行缓冲、跳到下一个换行，
+   * **绝不把断口两边拼成一行**——拼出来的可能是一条读得懂的错答复；并记一次断口，让还在等的请求结束。
+   */
+  const pump = async (waitMs: number): Promise<boolean> => {
     if (pumping !== undefined) return pumping;
-    const job = (async () => {
-      const slice = await input.port.readInteractive({ sessionId: opened.sessionId, cursor });
+    const job = (async (): Promise<boolean> => {
+      const slice = await input.port.readInteractive({ sessionId: opened.sessionId, cursor, waitMs });
       cursor = slice.cursor;
-      if (slice.stdout.length > 0) {
-        const read = reader.push(slice.stdout);
+      let text = slice.stdout;
+      if ((slice.droppedBytes ?? 0) > 0) {
+        gaps += 1;
+        reader.discard();
+        skipping = true;
+      }
+      if (skipping) {
+        const at = text.indexOf("\n");
+        if (at < 0) {
+          text = "";
+        } else {
+          text = text.slice(at + 1);
+          skipping = false;
+        }
+      }
+      if (text.length > 0) {
+        const read = reader.push(text);
         for (const frame of read.frames) arrived.set(frame.id, frame);
         for (const line of read.others) {
           const asked = readServerRequest(line);
@@ -382,35 +404,12 @@ export async function openMcpStdio(input: {
       }
       if (slice.done) {
         closed = true;
-        wake();
         announceClosed();
       }
+      return slice.stdout.length > 0 || slice.stderr.length > 0 || slice.done;
     })();
     pumping = job;
-    try { await job; } finally { if (pumping === job) pumping = undefined; }
-  };
-
-  const waitTick = async (signal: AbortSignal): Promise<void> => {
-    if (signal.aborted || closed) {
-      return;
-    }
-    await new Promise<void>((resolve) => {
-      let done = false;
-      const finish = (): void => {
-        if (done) {
-          return;
-        }
-        done = true;
-        waiters.delete(onWake);
-        signal.removeEventListener("abort", onAbort);
-        resolve();
-      };
-      const onWake = (): void => finish();
-      const onAbort = (): void => finish();
-      waiters.add(onWake);
-      signal.addEventListener("abort", onAbort, { once: true });
-      void input.sleep(10).then(finish);
-    });
+    try { return await job; } finally { if (pumping === job) pumping = undefined; }
   };
 
   const handshakeLost = (method: string): ReturnType<typeof createPrologueError> =>
@@ -449,8 +448,6 @@ export async function openMcpStdio(input: {
       resolve = res;
       reject = rej;
     });
-    const localAbort = new AbortController();
-    const combined = combineMcpSignals(control?.signal, localAbort.signal) ?? localAbort.signal;
 
     const settle = (next: StdioReply): void => {
       if (settled) {
@@ -458,8 +455,6 @@ export async function openMcpStdio(input: {
       }
       settled = true;
       sealed = true;
-      localAbort.abort();
-      wake();
       if (next.ok) {
         resolve(next.result);
       } else {
@@ -496,8 +491,6 @@ export async function openMcpStdio(input: {
       abortError ??= error ?? cancelledAfterSend(built.method);
       if (cancelJob === undefined) {
         sealed = true;
-        localAbort.abort();
-        wake();
         cancelJob = input.port
           .writeInteractive({
             sessionId: opened.sessionId,
@@ -516,6 +509,7 @@ export async function openMcpStdio(input: {
         const lease = await authorizeStdioOutbound(input.spec.guard, opened.sessionId, built.method, built);
         if (mcpControlAborted(control) || closed) { await abortThis(); return; }
         invokeMcpSyncCheck(lease?.assertCurrent);
+        const gapsAtSend = gaps;
         await input.port.writeInteractive({ sessionId: opened.sessionId, text: encodeFrame(built) });
         sent = true;
         lease?.onDispatched?.();
@@ -523,8 +517,7 @@ export async function openMcpStdio(input: {
 
         const deadline = (await input.now()) + timeoutMs;
         while (!settled) {
-          await pump();
-          if (settled) break;
+          // 别的请求那次读可能已经把这一条的答复取回来了：先看一眼，再去读。
           const frame = arrived.get(built.id);
           if (frame !== undefined) {
             arrived.delete(built.id);
@@ -534,6 +527,16 @@ export async function openMcpStdio(input: {
             break;
           }
           if (sealed) break;
+          if (gaps !== gapsAtSend && (!ready || built.method === "initialize")) {
+            // 握手时输出就断了：连接还没立起来，当场失败并断开。
+            await abortThis(
+              createPrologueError(
+                "MCP_CALL_FAILED",
+                `Part of the MCP server's output was dropped before ${built.method} was answered.`,
+              ),
+            );
+            break;
+          }
           if (closed) {
             finish({
               ok: false,
@@ -551,7 +554,9 @@ export async function openMcpStdio(input: {
               sent && ready && built.method !== "initialize"
                 ? unknownMcpResult(
                     built.method,
-                    `it did not finish within ${timeoutMs}ms`,
+                    gaps !== gapsAtSend
+                      ? `part of the server's output was dropped and no reply arrived within ${timeoutMs}ms`
+                      : `it did not finish within ${timeoutMs}ms`,
                   )
                 : createPrologueError(
                     "MCP_CALL_FAILED",
@@ -560,7 +565,11 @@ export async function openMcpStdio(input: {
             );
             break;
           }
-          await waitTick(combined);
+          const remaining = Math.max(1, deadline - (await input.now()));
+          if (!(await pump(remaining))) {
+            // 空手而回：到点了，或者这个窗口不认 `waitMs`、当场就回。后者不能变成一圈不让出的空转。
+            await new Promise<void>((resolve) => setTimeout(resolve, Math.min(remaining, EMPTY_READ_BACKOFF_MS)));
+          }
         }
       } catch (error) {
         finish({ ok: false, error });
@@ -636,7 +645,6 @@ export function stdioHandshake(input: {
   readonly port: McpProcessPort;
   readonly spec: StdioServerSpec;
   readonly clientName: string;
-  readonly sleep: (ms: number) => Promise<void>;
   readonly now: () => Promise<number>;
   /** 连上之后把会话交出去，好让 `tools/call` 走同一条管子。 */
   readonly onOpen: (session: McpStdioSession) => void;
@@ -646,7 +654,6 @@ export function stdioHandshake(input: {
       port: input.port,
       spec: input.spec,
       clientName: input.clientName,
-      sleep: input.sleep,
       now: input.now,
     });
     input.onOpen(session);

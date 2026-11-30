@@ -62,7 +62,6 @@ async function connected(bare = false, resourcesOnly = false): Promise<{
       ...(bare ? { envAllowlist: ["PATH", "MCP_FAKE_BARE"] } : {}),
     },
     clientName: "prologue-test",
-    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     now: async () => Date.now(),
   });
   return { runtime, session };
