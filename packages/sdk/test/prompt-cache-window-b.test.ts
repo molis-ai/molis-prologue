@@ -342,7 +342,7 @@ describe("确定性键序序列化与 dynamicTools 确定性排序", () => {
         name,
         description: `Tool ${name}`,
         parameters: { type: "object", properties: { q: { type: "string" } }, additionalProperties: false },
-        effectKind: "safe-read",
+        effectKind: "read",
         timeoutMs: 1_000,
         idempotent: true,
       },
@@ -483,8 +483,8 @@ describe("子代理 heldStepNote 迁入 Dynamic system 区 + 只读 Cache-Safe F
         staticSystem: ["CORE-RULES"],
         instruction: "mutate something",
         tools: [
-          { name: "read", effectKind: "safe-read" },
-          { name: "edit", effectKind: "mutate-local" },
+          { name: "read", effectKind: "read" },
+          { name: "edit", effectKind: "local_write" },
         ],
       });
     } catch (caught) {
@@ -496,9 +496,9 @@ describe("子代理 heldStepNote 迁入 Dynamic system 区 + 只读 Cache-Safe F
       staticSystem: ["CORE-RULES", "PROJECT-GUIDE"],
       sharedPrefix: [{ role: "user" as const, text: "Shared context" }],
       tools: [
-        { name: "search", effectKind: "safe-read" },
-        { name: "read", effectKind: "safe-read" },
-        { name: "list", effectKind: "safe-read" },
+        { name: "search", effectKind: "read" },
+        { name: "read", effectKind: "read" },
+        { name: "list", effectKind: "read" },
       ],
       parentTools: ["read", "search", "write"],
     };
@@ -549,7 +549,7 @@ describe("子代理 heldStepNote 迁入 Dynamic system 区 + 只读 Cache-Safe F
           toolNames: ["read", "search", "write", "board-read", "board-report"],
           network: { model: true, web: true },
         },
-        posture: { sandbox: "workspace-write", approval: "on-request", network: true },
+        posture: { sandbox: "workspace-write", network: true },
         assembled: { workspace: true },
         networkCeiling: { model: true, web: true, mcp: false, hook: false },
         defaultMaxTurns: 8,
@@ -767,7 +767,7 @@ describe("子代理 heldStepNote 迁入 Dynamic system 区 + 只读 Cache-Safe F
           name: "lookup-doc",
           description: "Read a document",
           parameters: { type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false },
-          effectKind: "safe-read",
+          effectKind: "read",
           timeoutMs: 5_000,
           idempotent: true,
         },
@@ -778,7 +778,7 @@ describe("子代理 heldStepNote 迁入 Dynamic system 区 + 只读 Cache-Safe F
           name: "delete-doc",
           description: "Delete a document",
           parameters: { type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false },
-          effectKind: "mutate-external",
+          effectKind: "external_send",
           timeoutMs: 5_000,
         },
         run: async () => { mutateCalls += 1; return { text: "deleted" }; },
@@ -863,7 +863,7 @@ describe("子代理 heldStepNote 迁入 Dynamic system 区 + 只读 Cache-Safe F
           staticSystem: ["CORE"],
           sharedPrefix: [{ role: badRole as unknown as "user", text: "bad" }],
           instruction: "check",
-          tools: [{ name: "read", effectKind: "safe-read" }],
+          tools: [{ name: "read", effectKind: "read" }],
         });
       } catch (error) {
         caught = error as PrologueError;
@@ -876,20 +876,20 @@ describe("子代理 heldStepNote 迁入 Dynamic system 区 + 只读 Cache-Safe F
       sharedPrefix: [{ role: "user", text: "Shared prompt context" }],
       dynamicNotes: ["Branch A note"],
       instruction: "Inspect A",
-      tools: [{ name: "read", effectKind: "safe-read" }],
+      tools: [{ name: "read", effectKind: "read" }],
     });
     const planB = prepareCacheSafeFork({
       staticSystem: ["SHARED-CORE-RULES"],
       sharedPrefix: [{ role: "user", text: "Shared prompt context" }],
       dynamicNotes: ["Branch B note"],
       instruction: "Inspect B",
-      tools: [{ name: "read", effectKind: "safe-read" }],
+      tools: [{ name: "read", effectKind: "read" }],
     });
     const planDifferentPrefix = prepareCacheSafeFork({
       staticSystem: ["SHARED-CORE-RULES"],
       sharedPrefix: [{ role: "user", text: "Different context" }],
       instruction: "Inspect C",
-      tools: [{ name: "read", effectKind: "safe-read" }],
+      tools: [{ name: "read", effectKind: "read" }],
     });
     expect(planA.staticPrefixHash).toBe(planB.staticPrefixHash);
     expect(planA.staticPrefixHash).not.toBe(planDifferentPrefix.staticPrefixHash);
@@ -959,7 +959,7 @@ describe("子代理 heldStepNote 迁入 Dynamic system 区 + 只读 Cache-Safe F
     try {
       const parent = freezeStart({
         start: { idempotencyKey: "p-cat", mode: "build", toolNames: ["mcp-read", "mcp-write"] },
-        posture: { sandbox: "workspace-write", approval: "on-request", network: true },
+        posture: { sandbox: "workspace-write", network: true },
         assembled: { workspace: true },
         networkCeiling: { model: true, web: false, mcp: false, hook: false },
         defaultMaxTurns: 8,
@@ -967,8 +967,8 @@ describe("子代理 heldStepNote 迁入 Dynamic system 区 + 只读 Cache-Safe F
         availableToolNames: ["mcp-read", "mcp-write"],
       });
       const catalogTools = [
-        { name: "mcp-read", effectKind: "safe-read" as const },
-        { name: "mcp-write", effectKind: "mutate-external" as const },
+        { name: "mcp-read", effectKind: "read" as const },
+        { name: "mcp-write", effectKind: "external_send" as const },
       ];
       const ok = childEnvelope({
         systemTools: checkRuntime.systemTools,

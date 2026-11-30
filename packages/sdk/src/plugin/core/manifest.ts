@@ -77,7 +77,9 @@ export interface PluginPermissions {
  * 「这个插件权限大」，那是这个插件想把地板拆了。
  */
 export interface PolicyContribution {
-  readonly effect: "deny" | "hard-deny" | "ask";
+  readonly effect: "deny" | "ask";
+  /** 地板：拒绝谁也盖不过，询问人记住的批准免不掉。 */
+  readonly floor?: true;
   readonly why: string;
 }
 
@@ -147,9 +149,10 @@ export function validateManifest(input: PluginManifest): ValidatedManifest {
      * **只能加严。**
      *
      * 类型上就没有 `allow`——但一个把 `effect` 写成别的字符串的清单
-     * （比如从 JSON 读进来的）照样要在这里被拦下。
+     * （比如从 JSON 读进来的）照样要在这里被拦下。旧清单里的 `hard-deny` 是带地板的拒绝，照收。
      */
-    if (rule.effect !== "deny" && rule.effect !== "hard-deny" && rule.effect !== "ask") {
+    const effect: string = rule.effect;
+    if (effect !== "deny" && effect !== "ask" && effect !== "hard-deny") {
       throw createPrologueError(
         "PLUGIN_MANIFEST_INVALID",
         "A plugin may only contribute rules that tighten policy; it cannot contribute an allow.",

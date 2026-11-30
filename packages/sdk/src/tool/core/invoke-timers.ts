@@ -1,6 +1,5 @@
 import { armBoundedTimeout, createPrologueError, isPrologueError } from "../../kernel/core/index.js";
-import type { ToolRegistration } from "./catalog.js";
-import type { ToolAbort } from "./invoke.js";
+import type { ToolAbort, ToolRunner } from "./invoke.js";
 
 export function createToolAbort(): ToolAbort & { fire(): Promise<void> } {
   let requested = false;
@@ -143,34 +142,32 @@ function keepUnknownWithTimeout(error: unknown, timeout: ReturnType<typeof creat
   return createPrologueError("EFFECT_RECONCILE_REQUIRED", `${prior} ${timeout.safeMessage}`);
 }
 
-export async function runSafeReadTimed<T>(
-  registration: ToolRegistration,
-  args: Readonly<Record<string, unknown>>,
-  run: (input: {
-    readonly callId?: string;
-    readonly registration: ToolRegistration;
-    readonly args: Readonly<Record<string, unknown>>;
-    readonly abort?: ToolAbort;
-    readonly signal?: AbortSignal;
-  }) => Promise<T>,
-  signal: AbortSignal | undefined,
-  callId: string | undefined,
-): Promise<T> {
-  if (signal?.aborted) throw createPrologueError("CANCELLED", `The "${registration.name}" read was cancelled.`);
-  const readAbort = createToolAbort();
-  const readDeadline = toolDeadline(registration.timeoutMs, registration.name, () => readAbort.fire());
-  const onSignalAbort = (): void => { void readAbort.fire(); };
+/**
+ * 不造 Effect 的那一档（`read`）怎么跑：登记的超时照掐，**等人那一段不算**（普通提问停表等回答），派出之后要收的
+ * 结果（派子 Agent）在超时之外收；Run 取消时通知真正动手的那一位。
+ */
+export async function runDirectTimed(
+  input: Omit<Parameters<ToolRunner>[0], "abort" | "waitForInput" | "afterDispatch" | "gate">,
+  run: ToolRunner,
+): Promise<Awaited<ReturnType<ToolRunner>>> {
+  const { registration, signal } = input;
+  if (signal?.aborted) throw createPrologueError("CANCELLED", `The "${registration.name}" call was cancelled.`);
+  const abort = createToolAbort();
+  const deadline = toolDeadline(registration.timeoutMs, registration.name, () => abort.fire());
+  const onSignalAbort = (): void => { void abort.fire(); };
   signal?.addEventListener("abort", onSignalAbort, { once: true });
+  const waitForInput = async <T>(work: Promise<T>): Promise<T> => {
+    deadline.pause();
+    try { return await work; } finally { deadline.resume(); }
+  };
+  let collect: (() => Promise<string>) | undefined;
   try {
-    return await readDeadline.race(run({
-      registration,
-      args,
-      abort: readAbort,
-      ...(signal === undefined ? {} : { signal }),
-      ...(callId === undefined ? {} : { callId }),
-    }));
+    const body = await deadline.race(run({ ...input, abort, waitForInput, afterDispatch: (later) => { collect = later; } }));
+    if (collect === undefined) return body;
+    deadline.clear();
+    return await collect();
   } finally {
     signal?.removeEventListener("abort", onSignalAbort);
-    readDeadline.clear();
+    deadline.clear();
   }
 }

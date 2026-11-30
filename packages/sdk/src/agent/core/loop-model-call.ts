@@ -155,7 +155,7 @@ function createParserEmit(scope: LoopScope, turnState: TurnState): (event: Model
   /**
    * 流里刚拼完整的一条调用，能不能现在就开跑。
    *
-   * 三条判据：**只对不改世界的那一档**（`safe-read`）；**只对这一批的
+   * 三条判据：**只对不改世界的那一档**（`read`）；**只对这一批的
    * 前缀**——前面有一条没提前，后面的也不提前，顺序是合同的一部分，
    * 一条读可能依赖前面那条写；名单、预算、取消和原路同一份判据，核不过
    * 就不提前，留给原路照常报错。结果先攥着，流结束后按原顺序消费——
@@ -163,7 +163,8 @@ function createParserEmit(scope: LoopScope, turnState: TurnState): (event: Model
    */
   const startEarly = (call: ToolCall): void => {
     const registration = input.work.invoker.registrationOf?.(call.name);
-    if (registration?.effectKind !== "safe-read") return;
+    // 只有同参同果的只读才提前：提问、派活这类不改世界、却每次都是新的一件事，回复被打断就成了作废回复里做的事。
+    if (registration?.effectKind !== "read" || registration.idempotent !== true) return;
     // 登记明说不提前的不提前：它依赖「这段回复已被留下」（例如要核读到），流还没结束时这一条还没成立。
     if (registration.startsEarly === false) return;
     if (turnState.pending.some((one) => one.id !== call.id && !earlyStarts.has(one.id))) return;

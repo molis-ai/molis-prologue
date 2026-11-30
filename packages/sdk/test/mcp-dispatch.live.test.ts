@@ -39,7 +39,7 @@ async function connected(): Promise<{
     network: { model: true },
     posture: { sandbox: "workspace-write" },
     rules: [
-      { source: "user" as const, effect: "allow" as const, kinds: ["mutate-external" as const] },
+      { source: "user" as const, effect: "allow" as const, kinds: ["exec" as const, "external_send" as const] },
     ],
   });
   const grant = await runtime.workspace.authorize({ path: project });
@@ -96,7 +96,7 @@ describe("MCP 工具真的派得出去", () => {
       preset: "local-agent",
       posture: { sandbox: "workspace-write" },
       rules: [
-        { source: "user" as const, effect: "allow" as const, kinds: ["mutate-external" as const] },
+        { source: "user" as const, effect: "allow" as const, kinds: ["exec" as const, "external_send" as const] },
       ],
     });
     try {
@@ -106,7 +106,7 @@ describe("MCP 工具真的派得出去", () => {
         name: "mcp:ghost/thing",
         description: "from a connection that is not there",
         parameters: { type: "object" },
-        effectKind: "mutate-external",
+        effectKind: "external_send",
         timeoutMs: 1000,
       });
       const invoker = runtime.createToolInvoker();

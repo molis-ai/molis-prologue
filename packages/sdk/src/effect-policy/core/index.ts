@@ -1,15 +1,18 @@
 export {
   DEFAULT_POSTURE,
-  isPlanPosture,
-  expandPosturePreset,
   resolvePosture,
-  type ApprovalPosture,
   type Posture,
   type PostureInput,
-  type PosturePreset,
-  type PosturePresetName,
   type SandboxPosture,
 } from "./posture.js";
+export {
+  approvalPolicyRules,
+  DEFAULT_APPROVAL,
+  resolveApprovalPolicy,
+  type ApprovalPolicy,
+  type ApprovalStance,
+  type ApprovalTier,
+} from "./approval-policy.js";
 export {
   alwaysDenies,
   dryRun,
@@ -17,16 +20,18 @@ export {
   DESTRUCTIVE_DATA_SOURCE_LABEL,
   OUTCOME_SEVERITY,
   freezeRules,
+  EFFECT_KINDS,
+  effectKindOf,
+  normalizeRule,
+  type DecisionVia,
   type EffectKind,
   type PolicyDecision,
   type PolicyOutcome,
   type PolicyRule,
-  expandPermissionMode,
   narrowestMatch,
   pathSegments,
   stricter,
   tightening,
-  type PermissionMode,
   type RuleScope,
   type PolicySubject,
   type PolicyTarget,
@@ -96,4 +101,4 @@ export {
   type PolicySnapshot,
   type PolicySnapshotStore,
 } from "./snapshot.js";
-export { carryOwnerToolAsk, isUncertainPolicyCommit, markOwnerToolAsk } from "./effect-persistence.js";
+export { isUncertainPolicyCommit } from "./effect-persistence.js";

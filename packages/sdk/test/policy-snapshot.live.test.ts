@@ -17,7 +17,7 @@ const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 const ALLOW_LOCAL: PolicyRule = {
   source: "user",
   effect: "allow",
-  kinds: ["mutate-local"],
+  kinds: ["local_write"],
 };
 
 const POLICY_KIND = `${APP.appId}~policy-snapshot`;

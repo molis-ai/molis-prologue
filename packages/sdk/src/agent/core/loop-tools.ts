@@ -38,12 +38,12 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
     ),
   );
   /*
-   * 这条观察能不能「再调一次」拿回来：只有 `safe-read` 那一档能。改世界的调用留下的回执是模型知道
+   * 这条观察能不能「再调一次」拿回来：只有同参同果的只读（`read` 且 `pure`）能——一句提问的回答再问一次不是同一句。改世界的调用留下的回执是模型知道
    * 「已经做过了、做成什么样」的唯一凭据，旧观察微压缩时不能换成「需要就再调」——那等于叫它再做一遍。
    */
   const rereadable = (name: string): boolean | undefined => {
-    const kind = input.work.invoker.registrationOf?.(name)?.effectKind;
-    return kind === undefined ? undefined : kind === "safe-read";
+    const registration = input.work.invoker.registrationOf?.(name);
+    return registration === undefined ? undefined : registration.effectKind === "read" && registration.idempotent === true;
   };
   // 带工具调用的这一段回复留进了历史：它读到了此前放进上下文的补充。
   input.guards.control.noteReplyKept(turnState.callId);

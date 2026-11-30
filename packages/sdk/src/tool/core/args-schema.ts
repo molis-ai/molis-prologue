@@ -4,11 +4,11 @@ import { resolvePreset } from "../../runtime/core/index.js";
 import { resolveSystemTools } from "./system.js";
 
 const EFFECT_SEVERITY: Readonly<Record<EffectKind, number>> = Object.freeze({
-  "safe-read": 0,
-  "user-visible": 1,
-  "mutate-local": 2,
-  "mutate-external": 3,
-  unknown: 4,
+  read: 0,
+  local_write: 1,
+  exec: 2,
+  external_send: 3,
+  destructive: 4,
 });
 
 let cachedSystemEffectKinds: ReadonlyMap<string, EffectKind> | undefined;

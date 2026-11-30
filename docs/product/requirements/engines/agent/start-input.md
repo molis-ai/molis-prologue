@@ -36,7 +36,7 @@
 
 - 旧版 AgentStartInput：精确 ref + 版本；Character > StartInput > Runtime 默认 > 父线程，安全仍求交。
 - 学精确版本、只能收紧。不学 silent latest，也不学靠开始输入扩大网络或磁盘根。
-- Claude permissionMode 是档位，不是扩权口。
+- Claude permissionMode 是档位，不是扩权口（现役对应 `ApprovalPolicy`，同样不是扩权口）。
 
 ## 怎样才算这块可用
 

@@ -46,7 +46,7 @@ async function ready(turns: readonly { frames: readonly string[] }[]) {
       {
         source: "user" as const,
         effect: "allow" as const,
-        kinds: ["mutate-local" as const, "mutate-external" as const],
+        kinds: ["local_write" as const, "exec" as const, "external_send" as const],
       },
     ],
   });

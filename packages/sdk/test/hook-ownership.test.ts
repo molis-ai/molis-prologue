@@ -169,7 +169,7 @@ describe("真跑一轮：归属真的填上了", () => {
       posture: { sandbox: "workspace-write" },
       rules: [
         { source: "user", effect: "allow", match: { what: "tool" } },
-        { source: "user", effect: "allow", kinds: ["mutate-local"] },
+        { source: "user", effect: "allow", kinds: ["local_write"] },
       ] as NonNullable<
         Parameters<typeof createRuntime>[0]["rules"]
       >,

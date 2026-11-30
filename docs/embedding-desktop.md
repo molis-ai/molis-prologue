@@ -68,8 +68,10 @@ const runtime = await createRuntime({
   preset: "local-agent",
   // 出网默认全关。**不声明就一次也出不去。**
   network: { model: true },
-  // 两轴正交：沙箱档 × 审批档。
-  posture: { sandbox: "workspace-write", approval: "untrusted" },
+  // 两轴正交：沙箱档（posture）× 审批档（approvalPolicy）。
+  posture: { sandbox: "workspace-write" },
+  // 读和本机写同域默认放行，跑命令问一声，往外送和破坏一律问。
+  approvalPolicy: { tier: "ask-external" },
   // 缺这些能力就创建失败，而不是先建出一个少了半截的 Runtime。
   require: ["secrets", "network", "storage", "workspace.read"],
 });

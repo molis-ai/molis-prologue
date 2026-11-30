@@ -17,7 +17,7 @@ it("standalone and Runtime tools retain the 60-second default ceiling", async ()
   const catalog = createToolCatalog();
   const runtime = await createRuntime({ app: APP, host: createMemoryHost(), preset: "local-agent" });
   const entry = { name: "deadline-check", description: "Check default ceiling", parameters: { type: "object" },
-    effectKind: "safe-read" as const, timeoutMs: 60_000, idempotent: true };
+    effectKind: "read" as const, timeoutMs: 60_000, idempotent: true };
   try {
     expect(catalog.limits.maxTimeoutMs).toBe(60_000);
     expect(runtime.tools.limits.maxTimeoutMs).toBe(60_000);
@@ -256,11 +256,11 @@ it("App tool deadline ceiling admits long checks without changing existing tool 
   try {
     const before = runtime.tools.get("read")?.timeoutMs;
     runtime.tools.register({ name: "long-check", description: "Host-owned build checks", parameters: { type: "object" },
-      effectKind: "safe-read", timeoutMs: 300_000, idempotent: true });
+      effectKind: "read", timeoutMs: 300_000, idempotent: true });
     expect(runtime.tools.get("long-check")?.timeoutMs).toBe(300_000);
     expect(runtime.tools.get("read")?.timeoutMs).toBe(before);
     expect(() => runtime.tools.register({ name: "overlong", description: "Over ceiling", parameters: { type: "object" },
-      effectKind: "safe-read", timeoutMs: 300_001, idempotent: true })).toThrow();
+      effectKind: "read", timeoutMs: 300_001, idempotent: true })).toThrow();
     expect(() => resolveModuleConfig({ tool: { maxTimeoutMs: NaN } })).toThrow();
   } finally { await runtime.shutdown(); }
 });

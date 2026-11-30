@@ -40,22 +40,21 @@ export type MutationShape = "row" | "destructive" | "unknown";
 
 /** 改行那一档贴的标签前缀。破坏性那一档贴的是地板认得的那个。 */
 export const ROW_DATA_SOURCE_LABEL = "data-source:mutate:";
+/** 分不出档的那一档贴的标签前缀。 */
+const UNCLASSIFIED_DATA_SOURCE_LABEL = "data-source:unclassified:";
 
 /**
- * 这一册的默认规则：**改行的问一声**。
+ * 这一册的默认规则：**改行的问一声**，而且是一条显式询问。
  *
- * 分册里那句「归入改外部、默认询问」落在这里。链本身是**默认拒绝**
- * 的——不装这一条，改写一律被拒；装了之后人自己再收紧或放宽。
- *
- * 破坏性那一档不在这儿：它在 `rules.ts` 的地板上，**装不装都拒**。
- * 分不出档的那一档也不在这儿：求值第四条已经强制它问或拒。
+ * 不装它，改行照样按往外送（`external_send`）默认问；装了之后它排在 App 的允许前面——一条通配允许
+ * 不会顺手把改别人的数据库也放过去。破坏性那一档不在这儿：它在 `rules.ts` 的地板上，**装不装都拒**。
  */
 export const DATA_SOURCE_DEFAULT_RULES: readonly PolicyRule[] = Object.freeze([
   Object.freeze({
     // 这一册自己带的，所以是 `runtime` 来源——不是组织或项目的地板。
     source: "runtime" as const,
     effect: "ask" as const,
-    kinds: ["mutate-external"] as const,
+    kinds: ["external_send"] as const,
     match: Object.freeze({ what: "other" as const, labelPrefix: ROW_DATA_SOURCE_LABEL }),
     why: "This changes rows in an external database.",
   }),
@@ -282,14 +281,19 @@ export async function prepareMutation(
   /*
    * 归档。
    *
-   * `destructive` 贴那个前缀，地板会拒；`unknown` 走 `unknown` 这一档，
-   * 求值第四条会强制问或拒——**归不了类的不该被当成安全的**。
+   * `destructive` 贴那个前缀，地板会拒；分不出档的按往外送算，默认问——**归不了类的不该被当成安全的**。
    */
-  const kind: EffectKind = shape === "unknown" ? "unknown" : "mutate-external";
+  const kind: EffectKind = shape === "destructive" ? "destructive" : "external_send";
+  /*
+   * 分不出档的另贴一个标签：种类和改行同是往外送，一条只放行改行的规则（挑改行那个前缀）不会顺手
+   * 把一句建索引、改表结构也放过去。
+   */
   const label =
     shape === "destructive"
       ? `${DESTRUCTIVE_DATA_SOURCE_LABEL}${source.id}`
-      : `${ROW_DATA_SOURCE_LABEL}${source.id}`;
+      : shape === "unknown"
+        ? `${UNCLASSIFIED_DATA_SOURCE_LABEL}${source.id}`
+        : `${ROW_DATA_SOURCE_LABEL}${source.id}`;
   /*
    * 内容键把**结构指纹**也算进去。
    *

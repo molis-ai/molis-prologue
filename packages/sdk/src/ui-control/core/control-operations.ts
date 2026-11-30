@@ -1,4 +1,4 @@
-import { alwaysDenies, assertScope, isUncertainPolicyCommit, type EffectKind, type EffectOrigin, type PolicyOutcome } from "../../effect-policy/core/index.js";
+import { alwaysDenies, assertScope, isUncertainPolicyCommit, stricter, tightening, type EffectKind, type EffectOrigin, type PolicyOutcome } from "../../effect-policy/core/index.js";
 import { createPrologueError, mintRef } from "../../kernel/core/index.js";
 import {
   actPicture, assertActionShape, assessmentOf, createSurfaceRefusal, DEFAULT_UI_LIMITS,
@@ -42,12 +42,12 @@ export async function observeSurface(state: SurfaceState, deps: UiControlDeps, {
   const expected = state.expected(target, epoch, identity, scope, assertNotCancelled);
   // **看也要过规则——「看得见」和「动得了」是两根轴。**
   const ruled = deps.chain.evaluate({
-    kind: "safe-read",
+    kind: "read",
     subject: { what: "surface", surface: target.surface.kind, scope, action: "observe" },
     summary: `Look at this ${target.surface.kind}.`,
     inputFingerprint: `ui-observe:${scope}:${kind}`,
   });
-  if (ruled.reason !== "default-deny" && ruled.outcome !== "allow") {
+  if (ruled.outcome !== "allow") {
     throw createPrologueError(
       "UI_OBSERVATION_DENIED",
       ruled.outcome === "ask"
@@ -114,27 +114,31 @@ export async function observeSurface(state: SurfaceState, deps: UiControlDeps, {
   return observation;
 }
 
-function resolveNavigateRestriction(
+/**
+ * 跳页对的是哪一家。**跨源时是目的地**：这一笔按目的地自己的全部结论判（没记住过就问一次，记住过就不再问），
+ * 批过的是目的地那一家——一个站点的批准不能把 URL 带去任意别的源（URL 本身就装得下数据）。同源跳页仍是眼前
+ * 这一家，站点的批准盖得住。跨源时眼前这一家那边显式的收紧（地板、询问规则）照样递进来：离开一家也得过它的规则。
+ */
+function navigateTarget(
   chain: UiControlDeps["chain"],
   action: UiAction,
   surface: SurfaceKind,
-  kind: EffectKind,
-  summary: string,
-  inputFingerprint: string,
+  current: string,
+  probe: { readonly kind: EffectKind; readonly summary: string; readonly inputFingerprint: string; readonly origin?: EffectOrigin | undefined },
   restrict: PolicyOutcome | undefined,
-  origin?: EffectOrigin,
-): PolicyOutcome | undefined {
-  if (action.what !== "navigate" || restrict === "deny") return restrict;
-  const decision = chain.evaluate({
-    kind,
-    subject: { what: "surface", surface, scope: new URL(action.url).origin, action: "navigate" },
-    summary,
-    inputFingerprint,
-    ...(origin === undefined ? {} : { origin }),
+): { readonly scope: string; readonly restrict: PolicyOutcome | undefined } {
+  if (action.what !== "navigate") return { scope: current, restrict };
+  // 和规则那一侧同一个归一化：`https://bank.example./` 就是 `https://bank.example`。
+  const destination = assertScope("browser", new URL(action.url).origin);
+  if (destination === current) return { scope: current, restrict };
+  const here = chain.evaluate({
+    kind: probe.kind,
+    subject: { what: "surface", surface, scope: current, action: "navigate" },
+    summary: probe.summary,
+    inputFingerprint: probe.inputFingerprint,
+    ...(probe.origin === undefined ? {} : { origin: probe.origin }),
   });
-  if (decision.outcome === "deny") return "deny";
-  if (decision.outcome === "ask") return "ask";
-  return restrict;
+  return { scope: destination, restrict: stricter(restrict, tightening(here)) };
 }
 
 export async function prepareSurface(state: SurfaceState, deps: UiControlDeps, { observationRef, action, now, nowMs, gate, clockMs, cancelled }: Parameters<UiControl["prepare"]>[0]): Promise<UiProposal> {
@@ -187,20 +191,21 @@ export async function prepareSurface(state: SurfaceState, deps: UiControlDeps, {
    * 钥匙串」就再也说不出来了。能不能用在拿字节之前和动手之前问，那两处才碰屏幕。
    */
   /*
-   * **做了收不回吗——在进链之前问。** 说收不回的那一笔归 `mutate-external`：一条「这个应用
+   * **做了收不回吗——在进链之前问。** 说收不回的那一笔归 `destructive`：一条「这个应用
    * 里本机改动都不用问」的批准，写的人想的是「可以帮我改改草稿」，不是「可以替我发出去」。
    */
   assertCurrent(seen.target, seen.epoch);
   const assessed = await assessmentOf(seen.target.surface, action, state.expected(seen.target, seen.epoch, seen.identity, seen.scope, assertNotCancelled));
   assertCurrent(seen.target, seen.epoch);
   const label = labelOf(action);
-  const scope = action.what === "app" ? action.app : seen.scope;
+  const fallbackScope = action.what === "app" ? action.app : seen.scope;
   const fingerprint = `ui:${seen.observation.ref.id}:${label}${action.what === "text" ? `:${action.body.id}` : ""}`;
-  const kind = assessed.irreversible ? "mutate-external" : kindOf(action);
+  const kind = assessed.irreversible ? "destructive" : kindOf(action);
   const summary = assessed.irreversible
     ? `On this ${seen.target.surface.kind}: ${label}. IRREVERSIBLE${assessed.why === undefined ? "" : ` (${assessed.why})`}: this cannot be undone.`
     : `On this ${seen.target.surface.kind}: ${label}.`;
-  const restrict = resolveNavigateRestriction(deps.chain, action, seen.target.surface.kind, kind, summary, fingerprint, gate?.restrict, gate?.origin);
+  const { scope, restrict } = navigateTarget(deps.chain, action, seen.target.surface.kind, fallbackScope,
+    { kind, summary, inputFingerprint: fingerprint, origin: gate?.origin }, gate?.restrict);
   const check = (): void => {
     assertCurrent(seen.target, seen.epoch);
     if (seen.target.failedPreparations.has(fingerprint)) throw seen.target.failedPreparations.get(fingerprint);

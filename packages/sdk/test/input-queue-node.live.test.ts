@@ -329,7 +329,7 @@ describe("✅ 会话排队：子任务完成不等于获准消费", () => {
       preset: "local-agent",
       network: { model: true },
       posture: { sandbox: "workspace-write" },
-      rules: [{ source: "user", effect: "allow", kinds: ["mutate-local", "mutate-external"] }],
+      rules: [{ source: "user", effect: "allow", kinds: ["local_write", "exec", "external_send"] }],
     });
     closers.push(() => runtime.shutdown().then(() => undefined));
     const project = join(home, "project");

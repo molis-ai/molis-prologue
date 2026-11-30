@@ -12,7 +12,7 @@ const BASE: ToolRegistration = {
   name: "t",
   description: "does a thing",
   parameters: { type: "object", properties: {}, additionalProperties: true },
-  effectKind: "mutate-local",
+  effectKind: "local_write",
   timeoutMs: 40,
 };
 
@@ -317,13 +317,12 @@ describe("工具超时", () => {
         { source: "user", effect: "allow", match: { what: "path" } },
       ],
     });
-    runtime.tools.register({ ...BASE, name: "own", gate: "owner" });
-    const run: ToolRunner = Object.assign(
-      async ({ gate }: Parameters<ToolRunner>[0]) => {
+    runtime.tools.register({ ...BASE, name: "own", subjectOf: () => undefined });
+    const run: ToolRunner = async ({ gate }: Parameters<ToolRunner>[0]) => {
         const now = await runtime.readClock();
         const effect = await runtime.effects.prepare(
           {
-            kind: "mutate-local",
+            kind: "local_write",
             subject: { what: "path", segments: ["a.ts"] },
             summary: "write",
             inputFingerprint: "hang-own",
@@ -338,9 +337,7 @@ describe("工具超时", () => {
           run: () => new Promise<void>(() => {}),
         });
         return "never";
-      },
-      { ownedTools: ["own"] },
-    );
+      };
     let failure: PrologueError | undefined;
     const started = Date.now();
     try {
@@ -447,7 +444,7 @@ describe("派出后钩子", () => {
 
 describe("安全读取也经过 App 范围 hook", () => {
   for (const kind of ["deny", "ask", "later", "failed"] as const) it(kind + " 不调用读取执行器", async () => {
-    const runtime = await ready({ effectKind: "safe-read" });
+    const runtime = await ready({ effectKind: "read" });
     let reads = 0;
     runtime.hooks.register({ id: "read-scope", event: "tool-before", handler: context => {
       expect(context.toolName).toBe("t");expect(context.input).toEqual({ secret: "other-board" });
@@ -460,7 +457,7 @@ describe("安全读取也经过 App 范围 hook", () => {
     expect(reads).toBe(0);await runtime.shutdown();
   });
   it("改写读取参数后重新检查原工具合同", async () => {
-    const runtime = await ready({ effectKind: "safe-read", parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] } });
+    const runtime = await ready({ effectKind: "read", parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] } });
     let valid = true, reads = 0;
     runtime.hooks.register({ id: "read-scope", event: "tool-before", handler: () => ({ kind: "rewrite", input: valid ? { path: "allowed" } : { outside: true } }) });
     const invoke = async () => runtime.createToolInvoker().invoke({ request: { name: "t", args: { path: "original" } },

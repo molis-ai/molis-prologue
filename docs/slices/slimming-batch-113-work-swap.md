@@ -26,7 +26,8 @@
 | #159 | `createCircuitBreaker`、`DEFAULT_BREAKER_LIMITS`、`BreakerLimits`、`CircuitBreaker`、`Trip`、`TripReason`；`config.agent.breaker` → `config.agent.repeatNotice`；`circuit-tripped` 事件、`RunState "circuit-tripped"`、`TerminalOutcome "tripped"` → 非终态事件 `repeat-noticed { kind, count, tool? }` |
 | #161 | `assertShapeUnchanged`；两处类型上的 `shapeFingerprint` |
 | #166 | `MemoryPromotionLatch` → `MemoryPromotionPolicy`（`{ policy, version, decide, onPromoted? }`，删 `undo`）；删 `MemoryPromotionPreparation`、`MemoryPromotionApplied`、`MemoryPromotionReceipt`、`MemoryPromotionPendingError`；删 `CandidateDecisionReceipt`、`CandidateBox.reconcileDecision`、候选态 `"cancelled"`；删 `verifyPurgeCoverage`（`bindMemory()`、`NodeRecoveryInspection`、`NodeRecoveryMaintenance` 三处）与 `MemoryPurgeCoverageInput` / `MemoryPurgeCoveragePage`；`MemoryPolicyAction` 改为 `"read" \| "write" \| "approve"`（矩阵 `actions` / `deniedActions` 要改写）；`MemoryAuthorizationRequest.action` 随之为三值；删矩阵 `read.unclassifiedModes`；`memoryKeywords(text, maxKeywords?)` |
-| 本 PR（插件 / 场景包 / 工具） | `PackSource` → `PackageSource`（`{ kind: "inline" \| "directory" \| "git", … }`，git 用 `ref`）；`ToolContribution` → `ContributedTool`（`{ registration: ToolRegistration, executor }`）；`ScanVerdict` 与 `InstallDeps.scan`；`ToolIdempotency` → `ToolRegistration.idempotent?: boolean`；`ToolRegistration.version`、`ToolCallRequest.version`、`ToolCatalog.get(name, version)` 的第二参、`ToolCatalog.tombstone`；`PluginManifest.version`、`ScenarioPack.version`、`InstalledPlugin.version`、`InstalledPack.version`；`PackNeeds.executors`、`PackTool.optional`；`McpToolSpec.shapeFingerprint`、`fingerprintShape`；`permissionUnion` 返回 `PermissionSummary`（多 `contributedTools`）；`PackRoster.plannedBy` 可能为 `undefined` |
+| #167 | `PackSource` → `PackageSource`（`{ kind: "inline" \| "directory" \| "git", … }`，git 用 `ref`）；`ToolContribution` → `ContributedTool`（`{ registration: ToolRegistration, executor }`）；`ScanVerdict` 与 `InstallDeps.scan`；`ToolIdempotency` → `ToolRegistration.idempotent?: boolean`；`ToolRegistration.version`、`ToolCallRequest.version`、`ToolCatalog.get(name, version)` 的第二参、`ToolCatalog.tombstone`；`PluginManifest.version`、`ScenarioPack.version`、`InstalledPlugin.version`、`InstalledPack.version`；`PackNeeds.executors`、`PackTool.optional`；`McpToolSpec.shapeFingerprint`、`fingerprintShape`；`permissionUnion` 返回 `PermissionSummary`（多 `contributedTools`）；`PackRoster.plannedBy` 可能为 `undefined` |
+| 本 PR（效应 5 档） | `PermissionMode`、`expandPermissionMode`、`PosturePreset`、`PosturePresetName`、`expandPosturePreset`、`ApprovalPosture`、`isPlanPosture`（experimental）、`assertModeAvailable` → `readAgentMode`；`createRuntime({ posturePreset, permissionMode })` → `createRuntime({ approvalPolicy })`；`Posture.approval` / `PostureInput.approval` 删除（`Posture` 只剩 `{ sandbox, network }`）；`ToolRegistration.gate` → `subjectOf?(args)`；`ToolRunner.ownedTools` / `asksUser` 删除 |
 | #162 | `CharacterState`、`CharacterRegistry.publish`、`MAX_SKILL_BODY_CHARS`（改为可配 `maxBodyChars?`）、`assertIndexFrozen`、`assertPinnedSource` → `assertSkillSource`；`freeze` / `prepareHandoff` 不再收 `knownTools`；Skill / Character 及其引用上的 `version`，角色的 `state` / `memoryPolicy`，Skill 的 `autoSelectable` / `shape` / `fingerprint` / `forAutoSelection`；`SkillResource.kind` 改为任意字符串；`persona` 改为可选 |
 
 ### 删除或改名的错误码
@@ -41,6 +42,7 @@ App 若按错误码分支，要改：
 | #155 | `AGENT_LEAVE_PLAN_STALE` |
 | #161 | `MCP_SHAPE_DRIFTED` |
 | #166 | `MEMORY_PROMOTION_RECORD_PENDING` |
+| 本 PR（效应 5 档） | `POSTURE_COMBINATION_INVALID`（`neverPrompt` 现在可以配在可写沙箱上） |
 | #162 | `SKILL_VERSION_REQUIRED`、`SKILL_PERMISSION_ESCALATION`、`SKILL_DISCOVERY_INVALID`、`SKILL_SCAN_REJECTED`、`CHARACTER_ESCALATION`、`CHARACTER_BINDING_UNAVAILABLE`；`SKILL_SOURCE_NOT_PINNED` → `SKILL_SOURCE_INVALID` |
 
 ### 新增的必填参数
@@ -48,6 +50,16 @@ App 若按错误码分支，要改：
 - **#162**：`createGitSkillFetcher({ …, egress: { loopback?, resolveHost } })`，并导出 `GitEgress`。
   - `loopback` 传给 Host 的那个 `network.loopback` 开关。
   - `resolveHost` 传 Host 用的那份域名解析（Node 上就是系统 DNS）。
+
+### 改了取值或形状的类型（效应 5 档，本 PR）
+
+- `EffectKind`：`safe-read | mutate-local | mutate-external | user-visible | unknown` → `read | local_write | exec | external_send | destructive`（和 Work 的 `EffectClass` 一致）。读到旧值时按 `effectKindOf` 映回（`safe-read` → `read`，`mutate-local` → `local_write`，其余 → `external_send`）。
+- `RuleEffect`：`hard-deny | deny | approved | ask | allow` → `deny | allow | ask`；`PolicyRule` 新增 `floor?: true`（原 `hard-deny`）和 `standing?: true`（原 `approved`）。旧值经 `normalizeRule`（`freezeRules` / `remember` 都走它）读回。
+- `PolicyDecision.reason`：删 `default-deny` / `unknown-kind` / `posture-never-denies`，新增 `scope-default` / `tier-default` / `external-default`；新增 `via?: "scope_default" | "tier_default" | "persistent_grant"`。落盘的旧理由读回时映到新理由。
+- `AgentMode`：`plan | build | ask | debug` → `read-only | build`；`KNOWN_MODE_NAMES` 为 `["read-only", "plan", "build"]`（`plan` 是别名）。退役的 `debug` 读成 `read-only`，`ask` 读成 `build` 加这一跑 `ask-all` 审批档；`ModeLimits.approvalTier?` 新增。
+- `createMutator({ mode })` 收 `"read-only" | "plan" | "build"`，不给是 `read-only`。
+- `dryRun(rules, target, posture, approval?)` 多一个可选参数；`PolicySnapshot` 多 `approval`。
+- 插件清单 / 场景包 `rules[].effect` 为 `deny | ask` + `floor?`（JSON 里旧的 `"hard-deny"` 照收）。
 
 ### 会删掉 App 在用符号的未合入分支
 
@@ -127,32 +139,54 @@ App 若按错误码分支，要改：
 24. **形成逐条校验。** 一条坏草稿只把该槽报 `rejected`，合法兄弟照常落候选，整体为 `partial`；被拒草稿都是可见项，未声明的槽按位置记 `#<序号>` 作 `slotId`。`maxDrafts` 默认 3 → 16。来源按不同目标逐个解析，结果不一致即拒绝。
 25. **召回与读取放宽。** 缺分类的正式条目按同配方 explicit/task 模式可读（不再要 `unclassifiedModes`）；关键词保留两字符技术词（上限 `config.memory.limits.maxKeywords`）；`scopes: []` 的召回回 `none`；子代理 Run 可读（不可写）祖先 Session 绑定的记忆。
 
-### 插件、场景包与工具目录（本 PR：插件 / 场景包 / 工具）
+### 插件、场景包与工具目录（#167）
 
-26. **插件 / 场景包无版本（本 PR）。**
+26. **插件 / 场景包无版本（#167）。**
     - 只认非空 `id`（推荐 UUID），展示名可重名；`official` 只是展示标签。
     - 清单的 `permissions` 与其中每一栏都可省；贡献的工具、Skill 用到的工具、MCP 出网目标自动并进 `permissionUnion` 的摘要，不必再抄。
     - 场景包除 `id` 外都可省：不带舰队就没有角色，不给计划就是先计划、没有指定规划者。
     - 安装来源不再钉死提交、不分信任档；`digest` 可选，只在 App 给了时核。git 来源仍按 `assertSkillSource` 那条拒参数注入与会跑命令的传输（`PLUGIN_INSTALL_FAILED` / `SCENARIO_PACK_INVALID`，零取包）。
-27. **拒什么（本 PR）。**
+27. **拒什么（#167）。**
     - 插件 / 场景包贡献的工具占系统工具名一律拒（哪怕标成只读）。
     - 同一份清单或同一个包里同名贡献两次拒（零登记）。
     - 不同插件各贡献同名的非系统工具可以，都装得上；怎么区分归 App 的登记器。场景包贡献进 SDK 那本按名字登记的目录时，同名的第二个包会被拒，前一个原样保留。
     - 角色重名、规划者对不上、权限没抄贡献的工具不再拒。
-28. **同一个 `id` 再来一次（本 PR）。**
+28. **同一个 `id` 再来一次（#167）。**
     - 场景包：热重载，用最新声明原地更新目录，状态不变；任何一步失败整份放回旧登记。卸载把名字空出来（没有永久墓碑）。
     - 插件：重装平滑接上，启用着的按上次的执行器重新挂上；新清单启用不起来就放回旧版本，旧版本也挂不回去时报错里明说它现在停用着。
-29. **执行器缺了只是那一样不可用（本 PR）**：建会话不再因缺执行器失败，调用那一样报 `TOOL_UNAVAILABLE`。
-30. **一次 Run 的目录视野（本 PR）。**
+29. **执行器缺了只是那一样不可用（#167）**：建会话不再因缺执行器失败，调用那一样报 `TOOL_UNAVAILABLE`。
+30. **一次 Run 的目录视野（#167）。**
     - 别的会话的包贡献的工具，这一跑看不见、也调不到。
     - 自己会话包里的工具用绑包那一刻的登记配自己的执行器；别的会话热重载同一个包不影响已绑的会话，要换就重新 `open(ref, { pack, executors })`。
-31. **会话只落盘包身份（本 PR）。** 重启后 `sessions.open(ref)` 不带 `pack` 时，按 `packId` 问 `createRuntime({ packResolver })`；没给、回 `undefined`、交回的不是那一包或绑不上，会话照常打开但不带包，后两种记一笔审计 `pack-restore-failed`。
-32. **工具目录两态、按名字认（本 PR）。** 同名改形状直接 `update`，`unregister` 后名字可再登记；持久授权按工具名，不因热重载或多一个可选参数作废。`find-tools` 按得分排序，不再要求每个词都命中。
-33. **回放（本 PR）。**
+31. **会话只落盘包身份（#167）。** 重启后 `sessions.open(ref)` 不带 `pack` 时，按 `packId` 问 `createRuntime({ packResolver })`；没给、回 `undefined`、交回的不是那一包或绑不上，会话照常打开但不带包，后两种记一笔审计 `pack-restore-failed`。
+32. **工具目录两态、按名字认（#167）。** 同名改形状直接 `update`，`unregister` 后名字可再登记；持久授权按工具名，不因热重载或多一个可选参数作废。`find-tools` 按得分排序，不再要求每个词都命中。
+33. **回放（#167）。**
     - `idempotent: true` 按参数回放；其余按 `idempotencyKey`，没给就按「这一跑 + 模型调用编号 + 工具调用编号」。
     - 一次 Run 之外建的调用器（`runtime.createToolInvoker()`）不推默认钥匙。
     - 只有叫到执行器之后的结局才记成回执；被拒、被取消、还在等人的不回放。
-34. **MCP（本 PR）**：服务端已不再提供的工具调用前报 `TOOL_UNAVAILABLE`，零外发；目录登记没有版本号。
+34. **MCP（#167）**：服务端已不再提供的工具调用前报 `TOOL_UNAVAILABLE`，零外发；目录登记没有版本号。
+
+### 审批默认与界面（效应 5 档，本 PR）
+
+35. **没有规则时不再一律拒绝**：读和本机写同域默认放行（`via: "scope_default"`），跑命令按审批档（默认 `ask-external` 下问，`auto` 下放），往外送和破坏默认问。地板（硬拒绝表、组织 / 项目拒绝）和显式拒绝照旧在前。
+36. **闭集工具按真实副作用定级**：抓网页、联网搜索、转写、停命令、提问、编排壳（派子 Agent、跑脚本、调 Skill、接管、转向）、建会话 / 分叉、任务图几样、离开计划都归 `read`，不再弹审批；跑命令、`start-command`、`command-input`、`bounded-script` 归 `exec`；MCP 工具归 `external_send`。抓网页、联网搜索、转写算读、不问，SSRF 地址闸与只读模式的出网开关照旧（用户 2026-11-29 裁决）。
+37. **只读（计划）模式能跑只读命令**（`git status` / `git diff` / `git log` 等点名名单），文件仍不许改。名单不收 `env`；`node --version` 只认整条；git 查看命令拒 `--output*` / `--ext-diff` / `--textconv`，`git diff` / `log` / `show` 交给 Host 前补上 `--no-ext-diff --no-textconv`。
+38. **交互进程**：开进程时那一次批准也盖住这一跑里往它 stdin 写的内容。
+39. **界面操作按站点问一次**：点、打字、跳页、按键、拖动、菜单、切应用归 `external_send`，主体是那一家（origin / 应用身份）；批准并记住后同一家不再问，换一家照样问。悬停、滚动、等待归 `read`，不问。上传、收不回的动作（现为 `destructive`）、占位页（`about:blank`、`desktop:no-app`）上的批准只记那一个动作；整家的批准盖不住上传。收不回的动作批准并记住后，同一家以后同类的收不回动作不再问；只点批准、没记住的，每次照问（用户 2026-11-29 裁决）。跨源跳页按目的地判（没批过就问一次）。
+40. **升级后的一次性重问**：旧版存下的界面批准是按动作记的、种类也变了，升级后各再问一次；记住后即按站点生效。
+
+### 用户能感到的询问变化（效应 5 档）
+
+- 少问：没有规则时，本机写文件不再被拒（同域默认放行）。
+- 少问：读文件、抓网页、联网搜索、转写、停命令、提问、派子 Agent、跑脚本、调 Skill、接管、建会话 / 分叉、任务图、离开计划都不再弹审批。
+- 少问：编排壳（脚本 / 配方 / 子 Agent）外层不再弹窗，里面每一步真正动手的各过一次门。
+- 少问：同一网站 / 应用批准并记住一次后，之后的点击、打字、同源跳页不再问。
+- 少问：交互进程开起来之后，往里写不再逐行问。
+- 少问：只读模式下 `git status` / `diff` / `log` 等只读命令照跑。
+- 多问：没有规则时，跑命令和往外送（MCP、上传、生成图片、朗读）会问一次，而不是直接被拒。
+- 多问：跨源跳页按目的地问一次（目的地已批过则不问）。
+- 多问：收不回的界面动作、上传各自单独批准；升级后旧的界面批准各再问一次。
+- 不变：硬拒绝表、组织 / 项目地板、显式拒绝、出沙箱 / 额外授权的再问、`neverPrompt` 把询问变拒绝。
 
 ## C. 新增（可选）
 
@@ -165,25 +199,22 @@ App 若按错误码分支，要改：
 - `StructuredMode "auto"`、`strict?`、`JsonSchema` 索引签名、可选 `formatVersion`。
 - `SkillReceipt.contentFingerprint`、Skill 安装结果 `warnings`、`maxBodyChars?`。
 - 记忆（#166）：`MemoryOperation`、`MemoryAuthorizationRequest.operation`、`MemoryPromoted`、`MemoryPromotionPolicy.onPromoted?`、`MemoryPolicyLimits.maxKeywords`。
-- 插件 / 场景包 / 工具（本 PR）：`createRuntime({ packResolver })`、`PackResolver`、`PackResolution`；`AuditKind "pack-restore-failed"`；`PermissionSummary.contributedTools`（贡献的工具及各自副作用种类，给安装征求同意用）；`PluginManifest.name?` / `official?`、`ScenarioPack.name?` / `official?` / `source?: PackageSource`；`PluginSource.digest?`。
+- 插件 / 场景包 / 工具（#167）：`createRuntime({ packResolver })`、`PackResolver`、`PackResolution`；`AuditKind "pack-restore-failed"`；`PermissionSummary.contributedTools`（贡献的工具及各自副作用种类，给安装征求同意用）；`PluginManifest.name?` / `official?`、`ScenarioPack.name?` / `official?` / `source?: PackageSource`；`PluginSource.digest?`。
+- 效应 5 档（本 PR）：`ApprovalPolicy`、`ApprovalTier`、`ApprovalStance`、`resolveApprovalPolicy`、`Runtime.approval`；`DecisionVia`、`effectKindOf`；`readAgentMode`、`ReadMode`、`KnownModeName`；`ToolRegistration.subjectOf?`。
 
 ## D. 注意事项
 
-- **`kernel.versionedKey` 刻意保留（本 PR）**：函数契约与目标仍带版本，还在用它拼 `id@version`；插件、场景包、Skill、角色、工具已不再用。
-- **App 的登记器自己区分同名插件工具（本 PR）**：`DomainRegistrar.admit` 收到的 `BoundPlugin.manifest.id` 是任意非空字符串，App 若拿它当文件名或存储键，要自己编码或拒掉 `/`、`\`、`..`、NUL 与绝对路径。
+- **`kernel.versionedKey` 刻意保留（#167）**：函数契约与目标仍带版本，还在用它拼 `id@version`；插件、场景包、Skill、角色、工具已不再用。
+- **App 的登记器自己区分同名插件工具（#167）**：`DomainRegistrar.admit` 收到的 `BoundPlugin.manifest.id` 是任意非空字符串，App 若拿它当文件名或存储键，要自己编码或拒掉 `/`、`\`、`..`、NUL 与绝对路径。
 
 - **本地 git 来源只收 App 自己给的路径（#162 及其后续）。**
   - 本地路径和 `file://` 由 git 直接读，不经 Host 路径闸。
   - 不要把目录列表、包声明或模型输出里的本地路径转手交进来。
   - 只想读授权根里的内容，用 `kind: "directory"`。
-- **单字母 scp 主机（本 PR）**：`a:repo.git` 在非 Windows 上按主机 `a` 过地址闸；Windows 上按盘符当本地路径；判断不了平台时以 `NETWORK_TARGET_DENIED` 拒绝。要写本地路径，请用绝对路径或 `file://`。
+- **单字母 scp 主机（#165）**：`a:repo.git` 在非 Windows 上按主机 `a` 过地址闸；Windows 上按盘符当本地路径；判断不了平台时以 `NETWORK_TARGET_DENIED` 拒绝。要写本地路径，请用绝对路径或 `file://`。
 
 ## 未合入分支（合入后并入上面各节）
 
-- **效应 5 档**：
-  - `EffectKind` 为 `read | local_write | exec | external_send | destructive`。
-  - `AgentMode` 收为 2 态；删 `PermissionMode` / `PosturePreset*` / `ApprovalPosture`，新增 `ApprovalPolicy` 等。
-  - 界面操作按站点问一次；升级后旧的界面批准会各再问一次。
 - **Host 存储**：
   - 见 A 节末尾。
   - 列表页新增可选 `damaged`。

@@ -33,7 +33,7 @@ async function ready(script: unknown, allowEffects = false): Promise<Runtime> {
             {
               source: "user" as const,
               effect: "allow" as const,
-              kinds: ["mutate-external" as const],
+              kinds: ["exec" as const, "external_send" as const],
             },
           ],
         }
@@ -139,7 +139,7 @@ describe("结果未知的副作用", () => {
     const now = await runtime.readClock();
     const settled = await runtime.effects.prepare(
       {
-        kind: "mutate-external",
+        kind: "external_send",
         subject: { what: "other", label: "a settled thing" },
         summary: "a settled thing",
         inputFingerprint: "fp-settled",
@@ -148,7 +148,7 @@ describe("结果未知的副作用", () => {
     );
     const unknown = await runtime.effects.prepare(
       {
-        kind: "mutate-external",
+        kind: "external_send",
         subject: { what: "other", label: "an unknown thing" },
         summary: "an unknown thing",
         inputFingerprint: "fp-unknown",

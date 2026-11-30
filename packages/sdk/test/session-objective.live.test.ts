@@ -60,7 +60,7 @@ async function ready(
         effect: "allow" as const,
         // 跑命令是 `mutate-external`：不放行的话命令根本不会跑，
         // 「非零退出不算达成」就会因为**压根没有回执**而假绿。
-        kinds: ["mutate-local" as const, "mutate-external" as const],
+        kinds: ["local_write" as const, "exec" as const, "external_send" as const],
       },
     ],
   });

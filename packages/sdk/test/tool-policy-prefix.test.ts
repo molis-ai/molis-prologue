@@ -5,7 +5,7 @@ import { evaluate } from "../src/effect-policy/api/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
-const ASKING = resolvePosture({ sandbox: "workspace-write", approval: "untrusted" });
+const ASKING = resolvePosture({ sandbox: "workspace-write" });
 
 const MCP_ASK: PolicyRule = {
   source: "user",
@@ -26,7 +26,7 @@ const invokeSkill = tool("invoke-skill");
 const nearPrefix = tool("mcpfoo");
 const unrelated = tool("write");
 
-const targetOf = (subject: PolicySubject, kind: PolicyTarget["kind"] = "mutate-external"): PolicyTarget => ({
+const targetOf = (subject: PolicySubject, kind: PolicyTarget["kind"] = "external_send"): PolicyTarget => ({
   kind,
   subject,
 });
@@ -60,15 +60,15 @@ describe("工具规范名的字面 namePrefix", () => {
     ];
     expect(decisionOf(allowPrefix, mcpTool)).toMatchObject({ outcome: "allow", reason: "rule-allow" });
     expect(decisionOf(allowPrefix, tool("mcp:server/write")).outcome).toBe("allow");
-    expect(decisionOf(allowPrefix, invokeSkill).outcome).toBe("deny");
-    expect(decisionOf(allowPrefix, nearPrefix).outcome).toBe("deny");
-    expect(decisionOf(allowPrefix, unrelated).outcome).toBe("deny");
-    expect(decisionOf(allowPrefix, { what: "path", segments: ["mcp:"] }).outcome).toBe("deny");
+    expect(decisionOf(allowPrefix, invokeSkill).outcome).toBe("ask");
+    expect(decisionOf(allowPrefix, nearPrefix).outcome).toBe("ask");
+    expect(decisionOf(allowPrefix, unrelated).outcome).toBe("ask");
+    expect(decisionOf(allowPrefix, { what: "path", segments: ["mcp:"] }).outcome).toBe("ask");
     expect(
       decisionOf(allowPrefix, { what: "command", executable: "mcp:", argv: [] }).outcome,
-    ).toBe("deny");
-    expect(decisionOf(allowPrefix, { what: "network", origin: "mcp:" }).outcome).toBe("deny");
-    expect(decisionOf(allowPrefix, { what: "other", label: "mcp:docs/search" }).outcome).toBe("deny");
+    ).toBe("ask");
+    expect(decisionOf(allowPrefix, { what: "network", origin: "mcp:" }).outcome).toBe("ask");
+    expect(decisionOf(allowPrefix, { what: "other", label: "mcp:docs/search" }).outcome).toBe("ask");
   });
 
   it("没有 namePrefix 的规则保持原来的精确名行为", () => {
@@ -76,7 +76,7 @@ describe("工具规范名的字面 namePrefix", () => {
       { source: "user", effect: "allow", match: { what: "tool", name: "invoke-skill" } },
     ];
     expect(decisionOf(exact, invokeSkill).outcome).toBe("allow");
-    expect(decisionOf(exact, mcpTool).outcome).toBe("deny");
+    expect(decisionOf(exact, mcpTool).outcome).toBe("ask");
   });
 
   it("namePrefix 按字面比，不当 glob 也不当正则", () => {
@@ -84,13 +84,13 @@ describe("工具规范名的字面 namePrefix", () => {
       { source: "user", effect: "allow", match: { what: "tool", namePrefix: "mcp*" } },
     ];
     expect(decisionOf(starred, tool("mcp*:x")).outcome).toBe("allow");
-    expect(decisionOf(starred, mcpTool).outcome).toBe("deny");
+    expect(decisionOf(starred, mcpTool).outcome).toBe("ask");
 
     const dotted: PolicyRule[] = [
       { source: "user", effect: "allow", match: { what: "tool", namePrefix: "mcp." } },
     ];
     expect(decisionOf(dotted, tool("mcp.x")).outcome).toBe("allow");
-    expect(decisionOf(dotted, mcpTool).outcome).toBe("deny");
+    expect(decisionOf(dotted, mcpTool).outcome).toBe("ask");
   });
 
   it("精确名和 inputGlob 与 namePrefix 同时成立", () => {
@@ -102,8 +102,8 @@ describe("工具规范名的字面 namePrefix", () => {
       },
     ];
     expect(decisionOf(bothName, mcpTool).outcome).toBe("allow");
-    expect(decisionOf(bothName, tool("mcp:docs/write")).outcome).toBe("deny");
-    expect(decisionOf(bothName, invokeSkill).outcome).toBe("deny");
+    expect(decisionOf(bothName, tool("mcp:docs/write")).outcome).toBe("ask");
+    expect(decisionOf(bothName, invokeSkill).outcome).toBe("ask");
 
     const withInput: PolicyRule[] = [
       {
@@ -113,8 +113,8 @@ describe("工具规范名的字面 namePrefix", () => {
       },
     ];
     expect(decisionOf(withInput, tool("mcp:docs/search", '{"q":"docs/a.md"}')).outcome).toBe("allow");
-    expect(decisionOf(withInput, tool("mcp:docs/search", '{"q":"src/a.ts"}')).outcome).toBe("deny");
-    expect(decisionOf(withInput, tool("invoke-skill", '{"q":"docs/a.md"}')).outcome).toBe("deny");
+    expect(decisionOf(withInput, tool("mcp:docs/search", '{"q":"src/a.ts"}')).outcome).toBe("ask");
+    expect(decisionOf(withInput, tool("invoke-skill", '{"q":"docs/a.md"}')).outcome).toBe("ask");
   });
 
   it("evaluate 与 dryRun 给出同一份决定", () => {
@@ -127,15 +127,15 @@ describe("工具规范名的字面 namePrefix", () => {
 });
 
 describe("组合规则的优先级", () => {
-  it("MCP 询问，invoke-skill 精确允许，其余工具仍默认拒绝", () => {
+  it("MCP 询问，invoke-skill 精确允许，其余往外送的工具落到默认询问", () => {
     expect(decisionOf(COMBINED, mcpTool)).toMatchObject({ outcome: "ask", reason: "rule-ask" });
     expect(decisionOf(COMBINED, invokeSkill)).toMatchObject({
       outcome: "allow",
       reason: "rule-allow",
     });
     expect(decisionOf(COMBINED, unrelated)).toMatchObject({
-      outcome: "deny",
-      reason: "default-deny",
+      outcome: "ask",
+      reason: "external-default",
     });
   });
 
@@ -158,13 +158,17 @@ describe("组合规则的优先级", () => {
     expect(decisionOf(rules, unrelated).outcome).toBe("allow");
   });
 
-  it("未知种类仍问或拒，前缀允许绕不过去", () => {
+  it("没人提到的外部工具默认问；App 显式写的前缀允许才放行它", () => {
     const rules: PolicyRule[] = [
       { source: "user", effect: "allow", match: { what: "tool", namePrefix: "mcp:" } },
     ];
-    expect(evaluate(rules, targetOf(mcpTool, "unknown"), ASKING)).toMatchObject({
+    expect(evaluate([], targetOf(mcpTool, "external_send"), ASKING)).toMatchObject({
       outcome: "ask",
-      reason: "unknown-kind",
+      reason: "external-default",
+    });
+    expect(evaluate(rules, targetOf(mcpTool, "external_send"), ASKING)).toMatchObject({
+      outcome: "allow",
+      reason: "rule-allow",
     });
   });
 });
@@ -229,7 +233,7 @@ describe("非字符串前缀 fail-closed", () => {
 });
 
 describe("createRuntime 副作用链", () => {
-  it("MCP 批准前不执行；invoke-skill 精确允许可派出；无关工具拒绝且次数为零", async () => {
+  it("MCP 批准前不执行；invoke-skill 精确允许可派出；无关工具停在待批且次数为零", async () => {
     const host = createMemoryHost();
     const runtime = await createRuntime({
       app: APP,
@@ -243,7 +247,7 @@ describe("createRuntime 副作用链", () => {
     let mcpRan = 0;
     const mcpEffect = await runtime.effects.prepare(
       {
-        kind: "mutate-external",
+        kind: "external_send",
         subject: mcpTool,
         summary: "call mcp:docs/search",
         inputFingerprint: "fp-mcp-docs-search",
@@ -266,7 +270,7 @@ describe("createRuntime 副作用链", () => {
     let skillRan = 0;
     const skillEffect = await runtime.effects.prepare(
       {
-        kind: "mutate-external",
+        kind: "external_send",
         subject: invokeSkill,
         summary: "call invoke-skill",
         inputFingerprint: "fp-invoke-skill-name",
@@ -288,15 +292,15 @@ describe("createRuntime 副作用链", () => {
     let writeRan = 0;
     const writeEffect = await runtime.effects.prepare(
       {
-        kind: "mutate-external",
+        kind: "external_send",
         subject: unrelated,
         summary: "call write",
         inputFingerprint: "fp-write",
       },
       now,
     );
-    expect(writeEffect.state).toBe("denied");
-    expect(writeEffect.decision.reason).toBe("default-deny");
+    expect(writeEffect.state).toBe("awaiting-approval");
+    expect(writeEffect.decision.reason).toBe("external-default");
     await asyncFailure(() =>
       runtime.effects.dispatch(writeEffect.ref, {
         recheck: () => true,
@@ -320,6 +324,7 @@ describe("策略快照往返", () => {
     const snapshot = freezePolicy({
       rules: frozen,
       posture: ASKING,
+      approval: { tier: "ask-external", neverPrompt: false },
       takenAtMs: 1,
       mintRef: (id) => ({ kind: "policy-snapshot", id, revision: 1 }),
     });
@@ -328,7 +333,7 @@ describe("策略快照往返", () => {
 
     const mcpExpected = { outcome: "ask" as const, reason: "rule-ask" as const };
     const skillExpected = { outcome: "allow" as const, reason: "rule-allow" as const };
-    const otherExpected = { outcome: "deny" as const, reason: "default-deny" as const };
+    const otherExpected = { outcome: "ask" as const, reason: "external-default" as const };
 
     expect(dryRun(frozen, targetOf(mcpTool), ASKING)).toMatchObject(mcpExpected);
     expect(dryRun(frozen, targetOf(invokeSkill), ASKING)).toMatchObject(skillExpected);

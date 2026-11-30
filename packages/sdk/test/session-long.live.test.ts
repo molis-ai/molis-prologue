@@ -144,8 +144,8 @@ describe("分叉", () => {
       network: { model: true },
       // 让那笔写文件真的停在「等人批」，而不是被默认拒绝挡掉——
       // 我们要测的是「打开中的批准不跟着走」，不是「默认拒绝」。
-      posture: { sandbox: "workspace-write", approval: "on-request" },
-      rules: [{ source: "user", effect: "ask", kinds: ["mutate-local"], match: { what: "path" as const, under: [] } }],
+      posture: { sandbox: "workspace-write" },
+      rules: [{ source: "user", effect: "ask", kinds: ["local_write"], match: { what: "path" as const, under: [] } }],
     });
   });
   afterEach(async () => {
@@ -209,7 +209,7 @@ describe("分叉", () => {
     // 父线上挂一笔还没批的副作用。
     const pending = await runtime.effects.prepare(
       {
-        kind: "mutate-local",
+        kind: "local_write",
         subject: { what: "path" as const, segments: ["src", "a.ts"] },
         summary: "write a file",
         inputFingerprint: "fp-open",

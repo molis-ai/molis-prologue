@@ -18,7 +18,7 @@ async function ready() {
 
 function propose(fingerprint: string) {
   return {
-    kind: "mutate-local" as const,
+    kind: "local_write" as const,
     subject: SUBJECT,
     summary: "write a.ts",
     inputFingerprint: fingerprint,

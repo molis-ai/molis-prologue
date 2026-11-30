@@ -42,7 +42,7 @@ async function disk(maxInputRecords = 1000) {
     host.readClock = async () => ({ ...await realClock(), wallTimeMs: atMs });
     const runtime = await createRuntime({ app: { appId: "prologue.input-origin", appVersion: "1.0.0" }, host,
       preset: "local-agent", network: { model: true, loopback: true }, config: { session: { maxInputRecords } },
-      posture: { sandbox: "workspace-write" }, rules: [{ source: "user", effect: "allow", kinds: ["mutate-local", "mutate-external"] }] });
+      posture: { sandbox: "workspace-write" }, rules: [{ source: "user", effect: "allow", kinds: ["local_write", "exec", "external_send"] }] });
     closers.push(async () => { await runtime.shutdown(); });
     const credentialRef = (await runtime.credentials.write({ label: "probe", secret: { plaintext: new TextEncoder().encode("synthetic") } })).ref;
     return { runtime, credentialRef, host };

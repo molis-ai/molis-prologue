@@ -60,7 +60,7 @@ describe("Turn 级变更摘要（真实 Node Host、真文件）", () => {
       preset: "local-agent",
       network: { model: true },
       posture: { sandbox: "workspace-write" },
-      rules: [{ source: "user", effect: "allow", kinds: ["mutate-local", "mutate-external"] }],
+      rules: [{ source: "user", effect: "allow", kinds: ["local_write", "exec", "external_send"] }],
     });
     runtimes.push(runtime);
     const grant = await runtime.workspace.authorize({ path: project });

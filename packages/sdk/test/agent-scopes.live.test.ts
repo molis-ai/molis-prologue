@@ -39,7 +39,7 @@ async function fixture(handler: (body: any, response: ServerResponse, turn: numb
   const methods = new Set(["authorizeRoot", "listDirectory", "searchFiles", "readFile", "readBinary", "writeFile", "applyPatch", "prepareCommand", "runCommand"]);
   const host = new Proxy(actual, { get(target, key, receiver) { const value = Reflect.get(target, key, receiver); return typeof value !== "function" ? value : (...args: unknown[]) => { if (methods.has(String(key))) workspaceCalls.push(String(key)); return value.apply(target, args); }; } });
   const runtime = await createRuntime({ app: { appId: "prologue.agent-scopes", appVersion: "1.0.0" }, host, preset: "local-agent",
-    network: { model: true, loopback: true }, posture: { sandbox: "workspace-write" }, permissionMode: { mode: "ask-always" }, ...over });
+    network: { model: true, loopback: true }, posture: { sandbox: "workspace-write" }, approvalPolicy: { tier: "ask-all" }, ...over });
   const credentialRef = (await runtime.credentials.write({ label: "test", secret: { plaintext: new TextEncoder().encode("synthetic") } })).ref;
   const start = (model: string) => ({ protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/chat`, credentialRef, model, messages: [{ role: "user" as const, text: `task ${model}` }] });
   const root = async (name: string, posture: "read-only" | "workspace-write" = "workspace-write") => { const path = join(home, name); mkdirSync(path); writeFileSync(join(path, "draft.txt"), "before"); return { path, grant: await runtime.workspace.authorize({ path, posture }) }; };
@@ -146,7 +146,7 @@ it("two simultaneous granted Sessions retain separate pack executors and effect 
     const pack: ScenarioPack = { id: "builder", permissions: { tools: ["builder.checks"], network: [], paths: [] },
       memory: { scope: "session", write: "deny" }, needs: { hostCapabilities: [] }, roster: [{ role: "builder", skills: [], writes: true }],
       planning: { plannedBy: "builder", planFirst: false }, config: {},
-      tools: [{ executor: "checks", registration: { name: "builder.checks", description: "Run builder checks", parameters: { type: "object", properties: {}, additionalProperties: false }, effectKind: "mutate-local", timeoutMs: 1000, idempotent: true } }] };
+      tools: [{ executor: "checks", registration: { name: "builder.checks", description: "Run builder checks", parameters: { type: "object", properties: {}, additionalProperties: false }, effectKind: "local_write", timeoutMs: 1000, idempotent: true } }] };
     const calls: string[] = [];
     const sessions = await Promise.all(["a", "b"].map(name => f.runtime.sessions.create({ pack, executors: { checks: async () => { calls.push(name); return `checked ${name}`; } } })));
     const roots = await Promise.all([f.root("a"), f.root("b")]);

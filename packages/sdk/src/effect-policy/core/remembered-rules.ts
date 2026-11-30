@@ -6,6 +6,7 @@ import type { SandboxGrants } from "../../host/core/index.js";
 import type { EffectChain, EffectProposal, Held } from './chain.js';
 import {
   narrowestMatch,
+  normalizeRule,
   subjectMatches,
   type PolicyRule,
   type RuleMatcher,
@@ -54,7 +55,8 @@ export class RememberedRules {
       : undefined;
     this.learned.push({
       source: remember.scope === "session" ? "runtime" : remember.scope,
-      effect: "approved",
+      effect: "allow",
+      standing: true,
       /*
        * **最窄那一条也带上这一笔的类别。** 同一个应用里批过一次能撤回的点击（改本机），
        * 不等于批过一次收不回的「发送」（改外部）——两笔的目标一模一样，差的正是类别；不
@@ -62,7 +64,7 @@ export class RememberedRules {
        * 的，那是他自己说的范围，这里不替他再收。
        */
       ...(own === undefined ? { kinds: Object.freeze([entry.proposal.kind]) } : {}),
-      match: own ?? narrowestMatch(entry.proposal.subject),
+      match: own ?? narrowestMatch(entry.proposal.subject, entry.proposal.kind),
       /*
        * **批的是哪种沙箱能力也记下来。** 对逃出沙箱 / 点名多要的那一笔点的头，才免得掉
        * 之后同样的那一问；沙箱里点的头不替人批沙箱外。
@@ -72,8 +74,9 @@ export class RememberedRules {
       why: "A person allowed this and asked to be remembered.",
     });
   };
-  remember: EffectChain['remember'] = (rule: PolicyRule, options?: { readonly run?: ExactRef<"run"> }) => {
-    if (rule.effect !== "approved") {
+  remember: EffectChain['remember'] = (given: PolicyRule, options?: { readonly run?: ExactRef<"run"> }) => {
+    const rule = normalizeRule(given);
+    if (rule.effect !== "allow" || rule.standing !== true) {
       throw createPrologueError(
         "POLICY_RULE_INVALID",
         "Only a standing approval can be remembered from an approval.",

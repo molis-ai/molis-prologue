@@ -32,7 +32,7 @@ const ALLOW: readonly PolicyRule[] = [{ source: "user", effect: "allow", match: 
 const ASK_ACTIONS: PolicyRule = {
   source: "user",
   effect: "ask",
-  kinds: ["mutate-local", "mutate-external", "user-visible"],
+  kinds: ["local_write", "external_send"],
   match: { what: "surface" },
 };
 
@@ -207,7 +207,7 @@ describe.skipIf(!available.ok)("真实 macOS 桌面上的 Computer Use", () => {
     const target = runtime.surfaces.attach(desk);
     const seen = await observeWhenReady(ctx, runtime, desk, target.ref);
     const nowMs = (await runtime.readClock()).wallTimeMs;
-    runtime.effects.remember({ source: "user", effect: "approved", match: { what: "surface", surface: "desktop", scope: TEXTEDIT } });
+    runtime.effects.remember({ source: "user", effect: "allow", standing: true, match: { what: "surface", surface: "desktop", scope: TEXTEDIT } });
     const toTextEdit = await runtime.surfaces.prepare({ observationRef: seen.ref, action: { what: "app", app: TEXTEDIT }, now: await runtime.readClock(), nowMs });
     const toNotes = await runtime.surfaces.prepare({ observationRef: seen.ref, action: { what: "app", app: NOTES }, now: await runtime.readClock(), nowMs });
     expect(toTextEdit.decision.reason).toBe("standing-approval");

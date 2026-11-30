@@ -119,7 +119,7 @@ describe("接线：执行器是插件缝", () => {
     expect(observed).toContain("answered by the app");
   });
 
-  it("换掉执行器换不掉过门——写入类工具仍被默认拒绝挡住", async () => {
+  it("换掉执行器换不掉过门——显式拒绝照样挡住写入", async () => {
     let calls = 0;
     const host = createMemoryHost({
       script: {
@@ -140,6 +140,7 @@ describe("接线：执行器是插件缝", () => {
       preset: "local-agent",
       network: { model: true },
       posture: { sandbox: "workspace-write" },
+      rules: [{ source: "user", effect: "deny", match: { what: "tool", name: "write" } }],
     });
     const written = await runtime.credentials.write({
       label: "k",
@@ -171,7 +172,7 @@ describe("接线：执行器是插件缝", () => {
       }
     });
     await terminal(run);
-    // 没有规则放行 → 副作用链默认拒绝 → App 的执行器一次没被叫到。
+    // 换了执行器，门仍在调用器这一层按工具名过 → 那条拒绝挡住 → App 的执行器一次没被叫到。
     expect(calls).toBe(0);
     expect(observed).toContain("EFFECT_NOT_AUTHORIZED");
   });

@@ -228,7 +228,7 @@ describe.skipIf(!chromeAvailable())("真实浏览器上的 Computer Use", () => 
     // **摘要里写着送的是哪一个文件。** 「上传一个文件」里没有人要判断的那件事。
     expect(proposal.effect.proposal.summary).toContain("secret-note.txt");
     // **归的是「改外部」那一档**，不是本机。
-    expect(proposal.effect.proposal.kind).toBe("mutate-external");
+    expect(proposal.effect.proposal.kind).toBe("external_send");
 
     const receipt = await kit.runtime.surfaces.perform({
       effectRef: proposal.effect.ref,

@@ -254,7 +254,7 @@ describe("写完文件之后，检查器报的那几条", () => {
         {
           source: "user" as const,
           effect: "allow" as const,
-          kinds: ["mutate-local" as const, "mutate-external" as const],
+          kinds: ["local_write" as const, "exec" as const, "external_send" as const],
         },
       ],
     });
@@ -367,7 +367,7 @@ describe("真进程被一个信号结束了（真实 Node Host）", () => {
       preset: "local-agent",
       network: { model: true },
       posture: { sandbox: "workspace-write" },
-      rules: [{ source: "user", effect: "allow", kinds: ["mutate-local", "mutate-external"] }],
+      rules: [{ source: "user", effect: "allow", kinds: ["local_write", "exec", "external_send"] }],
     });
     try {
       const grant = await runtime.workspace.authorize({ path: project });

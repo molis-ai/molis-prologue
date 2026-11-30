@@ -4,16 +4,19 @@ import { dryRun } from "../src/experimental.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
-const ASKING: Posture = { sandbox: "workspace-write", approval: "on-request", network: true };
+const ASKING: Posture = { sandbox: "workspace-write", network: true };
 
 const RM = { what: "command" as const, executable: "pytest" };
 const subject = { what: "command" as const, executable: "pytest", argv: ["-q"] };
 
-function outcome(rules: readonly PolicyRule[], escalation: boolean, posture = ASKING) {
+const NEVER_PROMPT = { tier: "ask-external", neverPrompt: true } as const;
+
+function outcome(rules: readonly PolicyRule[], escalation: boolean, posture = ASKING, approval?: Parameters<typeof dryRun>[3]) {
   return dryRun(
     freezeRules(rules),
-    { kind: "mutate-external", subject, ...(escalation ? { escalation: true } : {}) },
+    { kind: "exec", subject, ...(escalation ? { escalation: true } : {}) },
     posture,
+    approval,
   );
 }
 
@@ -23,13 +26,13 @@ function outcome(rules: readonly PolicyRule[], escalation: boolean, posture = AS
  */
 describe("逃出沙箱：只认对逃出沙箱批过的", () => {
   it("沙箱里批过的批准盖不过它", () => {
-    const remembered: PolicyRule[] = [{ source: "user", effect: "approved", match: RM }];
+    const remembered: PolicyRule[] = [{ source: "user", effect: "allow", standing: true, match: RM }];
     expect(outcome(remembered, false).reason).toBe("standing-approval");
     expect(outcome(remembered, true)).toMatchObject({ outcome: "ask", reason: "sandbox-escalation" });
   });
 
   it("对逃出沙箱批过的批准先于这一问生效，沙箱里那一笔也盖得住", () => {
-    const remembered: PolicyRule[] = [{ source: "user", effect: "approved", match: RM, escalation: true }];
+    const remembered: PolicyRule[] = [{ source: "user", effect: "allow", standing: true, match: RM, escalation: true }];
     expect(outcome(remembered, true)).toMatchObject({ outcome: "allow", reason: "standing-approval" });
     expect(outcome(remembered, false)).toMatchObject({ outcome: "allow", reason: "standing-approval" });
   });
@@ -45,24 +48,24 @@ describe("逃出沙箱：只认对逃出沙箱批过的", () => {
   });
 
   it("但拒绝照样拒——问不出一条出路", () => {
-    for (const effect of ["hard-deny", "deny"] as const) {
+    for (const floor of [true, undefined] as const) {
       const denied: PolicyRule[] = [
-        { source: "org", effect, match: RM },
-        { source: "user", effect: "approved", match: RM },
+        { source: "org", effect: "deny", ...(floor === undefined ? {} : { floor }), match: RM },
+        { source: "user", effect: "allow", standing: true, match: RM },
       ];
       expect(outcome(denied, true).outcome).toBe("deny");
     }
   });
 
   it("「几乎不问」档下没人批过的逃出沙箱直接拒，不是静默放行", () => {
-    const never: Posture = { sandbox: "danger-full-access", approval: "never", network: true };
+    const never: Posture = { sandbox: "danger-full-access", network: true };
     const allowed: PolicyRule[] = [
       { source: "user", effect: "allow", match: RM },
-      { source: "user", effect: "approved", match: RM },
+      { source: "user", effect: "allow", standing: true, match: RM },
     ];
     // 关掉询问只能把询问变成拒绝，变不出允许；沙箱里批过的也不算。
-    expect(outcome(allowed, true, never).outcome).toBe("deny");
-    expect(outcome(allowed, true, never).reason).toBe("posture-never-denies");
+    expect(outcome(allowed, true, never, NEVER_PROMPT).outcome).toBe("deny");
+    expect(outcome(allowed, true, never, NEVER_PROMPT).reason).toBe("sandbox-escalation");
   });
 });
 
@@ -93,7 +96,7 @@ describe("逃出沙箱在工作区那条真链上", () => {
     const now = await runtime.readClock();
     const insideEffect = await runtime.effects.prepare(
       {
-        kind: "mutate-external",
+        kind: "external_send",
         subject,
         summary: "pytest -q",
         inputFingerprint: inside.fingerprint,
@@ -104,7 +107,7 @@ describe("逃出沙箱在工作区那条真链上", () => {
 
     const outsideEffect = await runtime.effects.prepare(
       {
-        kind: "mutate-external",
+        kind: "external_send",
         subject,
         escalation: true,
         summary: "pytest -q (outside the sandbox)",
@@ -131,7 +134,7 @@ describe("记住的允许带着它批过的沙箱能力", () => {
   async function approveAndRemember(runtime: Awaited<ReturnType<typeof asking>>, escalation: boolean, fingerprint: string) {
     const now = await runtime.readClock();
     const effect = await runtime.effects.prepare(
-      { kind: "mutate-external", subject, ...(escalation ? { escalation: true } : {}), summary: "pytest -q", inputFingerprint: fingerprint },
+      { kind: "external_send", subject, ...(escalation ? { escalation: true } : {}), summary: "pytest -q", inputFingerprint: fingerprint },
       now,
     );
     expect(effect.state).toBe("awaiting-approval");
@@ -147,10 +150,10 @@ describe("记住的允许带着它批过的沙箱能力", () => {
     await approveAndRemember(runtime, false, "fp-in-1");
     expect(runtime.effects.remembered()[0]?.escalation).toBeUndefined();
     const now = await runtime.readClock();
-    const inside = await runtime.effects.prepare({ kind: "mutate-external", subject, summary: "pytest -q", inputFingerprint: "fp-in-2" }, now);
+    const inside = await runtime.effects.prepare({ kind: "external_send", subject, summary: "pytest -q", inputFingerprint: "fp-in-2" }, now);
     expect(inside.decision.reason).toBe("standing-approval");
     const outside = await runtime.effects.prepare(
-      { kind: "mutate-external", subject, escalation: true, summary: "pytest -q (outside)", inputFingerprint: "fp-out-1" },
+      { kind: "external_send", subject, escalation: true, summary: "pytest -q (outside)", inputFingerprint: "fp-out-1" },
       now,
     );
     expect(outside.state).toBe("awaiting-approval");
@@ -163,7 +166,7 @@ describe("记住的允许带着它批过的沙箱能力", () => {
     await approveAndRemember(runtime, true, "fp-out-1");
     expect(runtime.effects.remembered()[0]?.escalation).toBe(true);
     const again = await runtime.effects.prepare(
-      { kind: "mutate-external", subject, escalation: true, summary: "pytest -q (outside)", inputFingerprint: "fp-out-2" },
+      { kind: "external_send", subject, escalation: true, summary: "pytest -q (outside)", inputFingerprint: "fp-out-2" },
       await runtime.readClock(),
     );
     expect(again.state).toBe("authorized");

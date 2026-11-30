@@ -42,11 +42,10 @@ for (const decision of ["allow", "deny", "cancel"] as const) it(`synchronous chi
     expect(events.some(event => event.type === "tool-result" || event.type === "completed")).toBe(false);
     expect(runtime.subagents.list()).toHaveLength(1);
     expect(runtime.subagents.list()[0]!.state).toBe("running");
+    // 派子 Agent 是编排壳（只读那一档）：外层不造 Effect、不占派出名额；孩子那一笔写自己过门。
     const dispatches = (await runtime.effects.readRecovery()).effects.filter(effect =>
       effect.proposal.subject.what === "tool" && effect.proposal.subject.name === "dispatch-subagent");
-    expect(dispatches).toHaveLength(1);
-    expect(dispatches[0]!.state).toBe("completed");
-    expect((await runtime.effects.inspectDispatch(dispatches[0]!.ref)).state).toBe("dispatched");
+    expect(dispatches).toHaveLength(0);
     if (decision === "cancel") await started.run.cancel();
     else await runtime.effects.pendings.answer(ref, { kind: "effect-approval", answer: decision }, await runtime.readClock());
     await done;

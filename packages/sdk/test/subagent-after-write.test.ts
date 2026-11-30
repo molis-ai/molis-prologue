@@ -22,7 +22,7 @@ const toolCall = (id: string, name: string, args: Readonly<Record<string, unknow
   ],
 });
 
-const ALLOW_ALL: readonly PolicyRule[] = [{ source: "user", effect: "allow", kinds: ["mutate-local", "mutate-external"] }];
+const ALLOW_ALL: readonly PolicyRule[] = [{ source: "user", effect: "allow", kinds: ["local_write", "exec", "external_send"] }];
 const NODE = "node";
 const NODE_CHECK = { command: { executable: NODE, argv: ["--check", "src/new.ts"] } };
 

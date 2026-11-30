@@ -69,9 +69,9 @@ async function runWith(script: unknown): Promise<{
     network: { model: true },
     posture: { sandbox: "workspace-write" },
     rules: [
-      { source: "user" as const, effect: "allow" as const, kinds: ["mutate-local" as const] },
+      { source: "user" as const, effect: "allow" as const, kinds: ["local_write" as const] },
       // 命令那一关也放行，否则它在更外面就被拒了，验不出证据有没有记上。
-      { source: "user" as const, effect: "allow" as const, kinds: ["mutate-external" as const] },
+      { source: "user" as const, effect: "allow" as const, kinds: ["exec" as const, "external_send" as const] },
     ],
   });
   const cred = await runtime.credentials.write({

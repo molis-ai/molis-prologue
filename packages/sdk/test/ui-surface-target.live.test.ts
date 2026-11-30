@@ -76,7 +76,7 @@ describe("UID-05: the SDK carries original facts through asynchronous joins", ()
     }) });
     const seen = await kit.observe(); identity = "another-window";
     const proposal = await kit.control.prepare({ observationRef: seen.ref, action: CLICK, now: kit.now, nowMs: 1 });
-    expect(reads).toBe(0); expect(proposal.effect.proposal.kind).toBe("mutate-external");
+    expect(reads).toBe(0); expect(proposal.effect.proposal.kind).toBe("destructive");
     expect((await kit.control.perform({ effectRef: proposal.effect.ref, nowMs: 2 })).actions).toBe(0);
   });
 });

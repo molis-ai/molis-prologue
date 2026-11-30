@@ -25,7 +25,7 @@ import {
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 const OLD = "one\n";
 const NEW = "two\n";
-const ALLOW: PolicyRule[] = [{ source: "user", effect: "allow", kinds: ["mutate-local"] }];
+const ALLOW: PolicyRule[] = [{ source: "user", effect: "allow", kinds: ["local_write"] }];
 const ASK: PolicyRule[] = [{ source: "user", effect: "ask", match: { what: "path", under: [] } }];
 
 let project: string;
@@ -483,7 +483,7 @@ describe("能完整审查并正确批准的检查点回退", () => {
 
   it("受策略拒绝的任一目标令整次回退零写入，包括移动检查点的第二条路径", async () => {
     const rules: PolicyRule[] = [
-      { source: "user", effect: "allow", kinds: ["mutate-local"] },
+      { source: "user", effect: "allow", kinds: ["local_write"] },
       {
         source: "user",
         effect: "deny",
