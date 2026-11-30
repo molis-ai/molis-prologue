@@ -664,6 +664,21 @@ describe("做了收不回的动作", () => {
     await runtime.shutdown();
   });
 
+  it("**只点批准、没记住：收不回的那一下每次照问**（用户 2026-11-29 裁决：记住才长期有效）", async () => {
+    const runtime = await ready([ASK_ACTIONS]);
+    const desk = createMemorySurface({ kind: "desktop", scope: "com.apple.mail", irreversible: SEND });
+    const target = runtime.surfaces.attach(desk);
+    const nowMs = (await runtime.readClock()).wallTimeMs;
+    const seen = await runtime.surfaces.observe({ targetRef: target.ref, kind: "window-metadata", nowMs });
+    const send = await runtime.surfaces.prepare({ observationRef: seen.ref, action: { what: "pointer", x: 900, y: 10, button: "left", clicks: 1 }, now: NOW, nowMs });
+    await runtime.effects.pendings.answer(send.effect.pending!.ref, { kind: "effect-approval", answer: "allow" }, await runtime.readClock());
+    expect(runtime.effects.remembered()).toEqual([]);
+    const fresh = await runtime.surfaces.observe({ targetRef: target.ref, kind: "window-metadata", nowMs });
+    const again = await runtime.surfaces.prepare({ observationRef: fresh.ref, action: { what: "pointer", x: 900, y: 10, button: "left", clicks: 1 }, now: NOW, nowMs });
+    expect(again.decision.outcome).toBe("ask");
+    await runtime.shutdown();
+  });
+
   it("**判不出来按收不回办**：抛了、答得不成形", async () => {
     const runtime = await ready();
     for (const assess of [
