@@ -98,6 +98,7 @@ import type {
   EffectOrigin,
   EffectScopeAuthority,
 } from "../../effect-policy/core/index.js";
+import type { RunPermissions } from "./runtime-permissions.js";
 import type { PackRegistry } from "../../scenario-pack/core/index.js";
 import type { ChildStartBarrier } from "../../orchestration/core/index.js";
 
@@ -198,6 +199,8 @@ export interface RuntimeScope {
   readonly policySnapshots: PolicySnapshotStore;
   readonly effectScopes: WeakMap<object, EffectScopeAuthority>;
   readonly effects: EffectChain;
+  /** App 权限口的接线：每一跑的身份登记。没挂口就没有。 */
+  readonly runPermissions: RunPermissions | undefined;
   readonly workspace: Workspace;
 
   // ── assembleCatalogs

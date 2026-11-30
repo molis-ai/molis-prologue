@@ -754,7 +754,16 @@ PendingQuestionType
 PendingReference
 PendingSettlement
 PendingState
+PermissionAnswer
+PermissionCandidate
+PermissionCheck
+PermissionCoverage
+PermissionGrant
+PermissionIdentity
+PermissionPort
+PermissionRevocation
 PermissionSummary
+PermissionTarget
 pickParser
 PlanLimits
 PlanningProfile
@@ -925,6 +934,7 @@ RunState
 Runtime
 RuntimeDefaults
 RuntimeIdentity
+RuntimePermissions
 RuntimePreset
 RuntimeState
 SandboxGrants
@@ -2926,6 +2936,16 @@ export interface ResolvedConfig {
 composition/core/config.d.ts :: resolveModuleConfig
 export declare function resolveModuleConfig(...layers: readonly (ModuleConfig | undefined)[]): ResolvedConfig;
 
+composition/core/runtime-permissions.d.ts :: RuntimePermissions
+export interface RuntimePermissions {
+    readonly port: PermissionPort;
+    readonly identity: PermissionIdentity;
+    readonly deriveIdentity?: (parent: PermissionIdentity, child: {
+        readonly kind: "subagent" | "fork";
+        readonly session: string;
+    }) => PermissionIdentity;
+}
+
 composition/core/runtime-support.d.ts :: APP_MODE_SURFACE_TOOLS
 APP_MODE_SURFACE_TOOLS: readonly [
     "surface-list",
@@ -2958,6 +2978,7 @@ export interface CreateRuntimeInput {
     readonly posture?: PostureInput;
     readonly rules?: readonly PolicyRule[];
     readonly approvalPolicy?: ApprovalPolicy;
+    readonly permissions?: RuntimePermissions;
     readonly config?: ModuleConfig;
     readonly slots?: SlotInput;
     readonly defaults?: Partial<RuntimeDefaults>;
@@ -3182,6 +3203,7 @@ export interface Runtime {
     }) & {
         readonly session: Session;
         readonly grants?: AgentRunGrants;
+        readonly identity?: PermissionIdentity;
         readonly start: StartRunInput;
         readonly agent: AgentStartInput;
         readonly runTool?: ToolRunner;
@@ -4493,6 +4515,7 @@ export interface Effect {
     readonly decision: PolicyDecision;
     readonly pending: Pending | undefined;
     readonly preparedAtMs: number;
+    readonly grantId?: string;
 }
 
 effect-policy/core/chain.d.ts :: EffectChain
@@ -4650,6 +4673,7 @@ export interface PendingOutcome {
         scope: RuleScope;
         match?: RuleMatcher;
     }>;
+    readonly lifespan?: "permanent" | "once";
 }
 
 effect-policy/core/pending-state.d.ts :: PendingRequest
@@ -4710,6 +4734,112 @@ export interface PendingLedger {
     restore(now: ClockReading): Promise<readonly Pending[]>;
     onStoreFailure(sink: (id: string, error: unknown) => void): void;
 }
+
+effect-policy/core/permission-port.d.ts :: PermissionAnswer
+export type PermissionAnswer = {
+    readonly outcome: "candidates";
+    readonly candidates: readonly PermissionCandidate[];
+} | {
+    readonly outcome: "allow";
+    readonly via: "action_as_grant" | "scope_default" | "tier_default";
+} | {
+    readonly outcome: "deny";
+    readonly why?: string;
+    readonly detail?: unknown;
+} | {
+    readonly outcome: "ask";
+    readonly why?: string;
+};
+
+effect-policy/core/permission-port.d.ts :: PermissionCandidate
+export interface PermissionCandidate {
+    readonly grantId: string;
+    readonly via: "persistent_grant" | "action_as_grant";
+    readonly coverage: PermissionCoverage;
+}
+
+effect-policy/core/permission-port.d.ts :: PermissionCheck
+export interface PermissionCheck {
+    readonly identity: PermissionIdentity;
+    readonly target: PermissionTarget;
+    readonly kind: EffectKind;
+    readonly escalation?: true;
+    readonly grants?: SandboxGrants;
+    readonly origin?: {
+        readonly session: string;
+        readonly run: string;
+    };
+}
+
+effect-policy/core/permission-port.d.ts :: PermissionCoverage
+export interface PermissionCoverage {
+    readonly match: RuleMatcher;
+    readonly kinds?: readonly EffectKind[];
+    readonly escalation?: true;
+    readonly grants?: SandboxGrants;
+}
+
+effect-policy/core/permission-port.d.ts :: PermissionGrant
+export interface PermissionGrant {
+    readonly identity: PermissionIdentity;
+    readonly target: PermissionTarget;
+    readonly kind: EffectKind;
+    readonly origin: "explicit_grant" | "action_as_grant";
+    readonly coverage: PermissionCoverage;
+    readonly why: string;
+    readonly at: number;
+}
+
+effect-policy/core/permission-port.d.ts :: PermissionIdentity
+export interface PermissionIdentity {
+    readonly scope: string;
+    readonly principal: string;
+}
+
+effect-policy/core/permission-port.d.ts :: PermissionPort
+export interface PermissionPort {
+    check(request: PermissionCheck): PermissionAnswer | undefined;
+    recordGrant(grant: PermissionGrant): {
+        readonly grantId: string;
+    } | Promise<{
+        readonly grantId: string;
+    }>;
+    onRevoked(listener: (revoked: PermissionRevocation) => void): () => void;
+}
+
+effect-policy/core/permission-port.d.ts :: PermissionRevocation
+export interface PermissionRevocation {
+    readonly grantId: string;
+}
+
+effect-policy/core/permission-port.d.ts :: PermissionTarget
+export type PermissionTarget = {
+    readonly what: "tool";
+    readonly name: string;
+} | {
+    readonly what: "mcp-tool";
+    readonly serverId: string;
+    readonly toolName: string;
+} | {
+    readonly what: "command";
+    readonly argv: readonly string[];
+} | {
+    readonly what: "path";
+    readonly rootId: string;
+    readonly segments: readonly string[];
+} | {
+    readonly what: "network";
+    readonly origin: {
+        readonly scheme: string;
+        readonly host: string;
+        readonly port?: number;
+    };
+} | {
+    readonly what: "surface";
+    readonly surface: "browser" | "desktop";
+    readonly site: string;
+    readonly action?: string;
+};
 
 effect-policy/core/posture.d.ts :: DEFAULT_POSTURE
 DEFAULT_POSTURE: Posture
@@ -4838,7 +4968,7 @@ effect-policy/core/questionnaire.d.ts :: validateQuestionnaireAnswer
 export declare function validateQuestionnaireAnswer(questions: readonly PendingQuestion[], answers: QuestionnaireAnswer["answers"]): readonly QuestionnaireProblem[];
 
 effect-policy/core/rules.d.ts :: DecisionVia
-export type DecisionVia = "scope_default" | "tier_default" | "persistent_grant";
+export type DecisionVia = "action_as_grant" | "persistent_grant" | "scope_default" | "tier_default";
 
 effect-policy/core/rules.d.ts :: DESTRUCTIVE_DATA_SOURCE_LABEL
 DESTRUCTIVE_DATA_SOURCE_LABEL = "data-source:destructive:"
@@ -4868,6 +4998,8 @@ export interface PolicyDecision {
     readonly via?: DecisionVia | undefined;
     readonly why?: string | undefined;
     readonly source?: RuleSource | undefined;
+    readonly grantId?: string | undefined;
+    readonly detail?: unknown;
 }
 
 effect-policy/core/rules.d.ts :: PolicyOutcome
@@ -9397,7 +9529,7 @@ export interface AuditExporter {
 }
 
 observability/core/audit.d.ts :: AuditKind
-export type AuditKind = "run-started" | "model-dispatched" | "prompt" | "text" | "tool-activity" | "run-completed" | "run-failed" | "run-cancelled" | "ledger-write-failed" | "notify-failed" | "pending-store-failed" | "subagent-writeback-failed" | "collaboration-attempt-failed" | "continuation-failed" | "memory-promotion-failed" | "run-park-failed" | "run-park-delivery-failed" | "pack-restore-failed" | "exporter-failed" | "tool-names-ignored" | "unknown";
+export type AuditKind = "run-started" | "model-dispatched" | "prompt" | "text" | "tool-activity" | "run-completed" | "run-failed" | "run-cancelled" | "ledger-write-failed" | "notify-failed" | "pending-store-failed" | "subagent-writeback-failed" | "collaboration-attempt-failed" | "continuation-failed" | "memory-promotion-failed" | "run-park-failed" | "run-park-delivery-failed" | "pack-restore-failed" | "exporter-failed" | "tool-names-ignored" | "permission-check-failed" | "permission-record-failed" | "unknown";
 
 observability/core/audit.d.ts :: AuditSink
 export interface AuditSink {

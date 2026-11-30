@@ -28,6 +28,15 @@ export {
   type PolicyTarget,
   type RuleEffect,
   type RuleSource,
+  type PermissionAnswer,
+  type PermissionCandidate,
+  type PermissionCheck,
+  type PermissionCoverage,
+  type PermissionGrant,
+  type PermissionIdentity,
+  type PermissionPort,
+  type PermissionRevocation,
+  type PermissionTarget,
 } from "../core/index.js";
 export {
   createPendingLedger,

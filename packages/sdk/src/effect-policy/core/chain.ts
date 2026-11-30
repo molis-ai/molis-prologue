@@ -24,6 +24,7 @@ import {
   type PendingLedger
 } from "./pending.js";
 import type { Posture } from "./posture.js";
+import { readPermissionAnswer, type PermissionAnswer, type PermissionWiring } from "./permission-port.js";
 import { RememberedRules } from "./remembered-rules.js";
 import {
   evaluate,
@@ -105,6 +106,11 @@ export interface Effect {
   readonly pending: Pending | undefined;
   /** 实际准备时刻。墙钟，不从 TTL 反推。 */
   readonly preparedAtMs: number;
+  /**
+   * 这一笔靠 App 的哪条授权放行：求值时盖得住的那条候选，或人「允许并记住」后 App 记下交回的编号。
+   * 只在挂了权限口时才有。
+   */
+  readonly grantId?: string;
 }
 
 /**
@@ -190,7 +196,10 @@ export interface EffectChain {
    * 的人拿到的也不会多于不绑时本来就给出去的。没有来源的提案一律不认。
    */
   remember(rule: PolicyRule, options?: { readonly run?: ExactRef<"run"> }): void;
-  /** 记住的、**活到 Runtime 关掉**的那几条——App 拿去落盘到 user / project 的。只活一轮的不在这里。 */
+  /**
+   * 记住的、**活到 Runtime 关掉**的那几条——App 拿去落盘到 user / project 的。只活一轮的不在这里。
+   * 挂了权限口时，人「允许并记住」的交给 App 记（`recordGrant`），不在这里。
+   */
   remembered(): readonly PolicyRule[];
   /**
    * 收回记住的批准：匹配条件**完全相同**的那几条从此不再算数。回来的是收回了几条。
@@ -333,6 +342,12 @@ function isolateRecoveryEffect(id: string, entry: Held, pending: Pending | undef
   };
 }
 
+function storedDecision(decision: PolicyDecision): PolicyDecision {
+  if (decision.detail === undefined) return decision;
+  const { detail: _detail, ...rest } = decision;
+  return rest;
+}
+
 function sourceWhy(error: unknown): string {
   const row = error as { safeMessage?: string; message?: string } | undefined;
   return row?.safeMessage ?? row?.message ?? "that source could not be read";
@@ -379,13 +394,42 @@ export function createEffectChain(input: {
    * 缺原 Review 的待审不能当成可批准的完整操作。
    */
   readonly reviewAvailable?: (ref: ExactRef<"resource">) => boolean | Promise<boolean>;
+  /** App 的统一权限服务。不给就是原来的样子：长期批准记在这台 Runtime 里。 */
+  readonly permissions?: PermissionWiring;
 }): EffectChain {
-  const remembered = new RememberedRules(input.rules);
-  /** 一笔提案按这一刻的规则怎么判：记住的、这一跑作用域里的规则，加上 Runtime 的审批档。 */
+  const remembered = new RememberedRules(input.rules, input.permissions);
+  /**
+   * 问 App 这一笔：同步、不等。抛错当成 App 回了「问」（`neverPrompt` 下即拒），记一条诊断，绝不放行。
+   */
+  const askApp = (proposal: EffectProposal): (() => PermissionAnswer | undefined) | undefined => {
+    const wiring = input.permissions;
+    if (wiring === undefined) return undefined;
+    return () => {
+      const { identity, target } = wiring.locate(proposal);
+      if (target === undefined) return undefined;
+      const origin = proposal.origin;
+      try {
+        return readPermissionAnswer(wiring.port.check({
+          identity,
+          target,
+          kind: proposal.kind,
+          ...(proposal.escalation === true ? { escalation: true } : {}),
+          ...(proposal.grants === undefined ? {} : { grants: proposal.grants }),
+          ...(origin?.session === undefined || origin.run === undefined ? {} : { origin: { session: origin.session, run: origin.run } }),
+        }));
+      } catch (error) {
+        wiring.onIssue("permission-check-failed", `The App's permission check failed: ${(error as Error | undefined)?.message ?? "unknown reason"}`);
+        return { outcome: "ask", why: "The App's permission check failed, so this needs an answer." };
+      }
+    };
+  };
+  /** 一笔提案按这一刻的规则怎么判：记住的、这一跑作用域里的规则、App 的权限口，加上 Runtime 的审批档。 */
   const decide = (proposal: EffectProposal): PolicyDecision => {
     const scope = scopeOf(proposal);
-    return evaluate(remembered.inForce(proposal, scope?.rules ?? []), targetOf(proposal), input.posture, input.approval);
+    return evaluate(remembered.inForce(proposal, scope?.rules ?? []), targetOf(proposal), input.posture, input.approval, askApp(proposal));
   };
+  /** 「允许并记住」后 App 交回的授权编号，按 Effect 记。候选那条在结论上（`decision.grantId`）。 */
+  const grantIds = new Map<string, string>();
   const effectScopes = new Map<string, EffectScopeAuthority>();
   const scopeOf = (request: object): EffectScopeAuthority | undefined => {
     const scope = input.scopeAuthority?.get(request);
@@ -442,20 +486,25 @@ export function createEffectChain(input: {
     }
   };
 
-  const view = (id: string, entry: Held): Effect => ({
-    ref: mintRef("effect", id),
-    state: entry.state,
-    proposal: isolateProposal(entry.proposal),
-    decision: entry.decision,
-    pending: entry.pendingRef === undefined ? undefined : book.public.get(entry.pendingRef),
-    preparedAtMs: entry.preparedAtMs,
-  });
+  const view = (id: string, entry: Held): Effect => {
+    const grantId = grantIds.get(id) ?? entry.decision.grantId;
+    return {
+      ref: mintRef("effect", id),
+      state: entry.state,
+      proposal: isolateProposal(entry.proposal),
+      decision: entry.decision,
+      pending: entry.pendingRef === undefined ? undefined : book.public.get(entry.pendingRef),
+      preparedAtMs: entry.preparedAtMs,
+      ...(grantId === undefined ? {} : { grantId }),
+    };
+  };
 
   const snapshot = (id: string, entry: Held): StoredEffectRecord => ({
     id,
     state: entry.state,
     proposal: asStoredProposal(entry.proposal),
-    decision: entry.decision,
+    // App 拒绝带的载荷不落盘：它是 App 自己的不透明值，未必写得成 JSON。
+    decision: storedDecision(entry.decision),
     pendingId: entry.pendingRef?.id,
     dispatches: entry.dispatches,
     preparedAtMs: entry.preparedAtMs,
@@ -500,7 +549,8 @@ export function createEffectChain(input: {
     return { id: ref.id, entry };
   };
 
-  const pendingEffects = new PendingEffects({ held, book, persist, load, view, wake, rejectIfReviewUnavailable, remembered }, input.newId);
+  const pendingEffects = new PendingEffects({ held, book, persist, load, view, wake, rejectIfReviewUnavailable, remembered,
+    noteGrant: (id, grantId) => grantIds.set(id, grantId) }, input.newId);
   const dispatching = new EffectDispatch({ load, view, held, enqueue, persist, assertScope }, input.authority);
   const pendings: PendingLedger = {
     open(request, now) {
