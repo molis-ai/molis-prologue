@@ -1119,13 +1119,14 @@ export {
   type ResourceSink,
 } from "./mcp/api/index.js";
 export {
-  ELICIT_LIMITS,
   elicitReplyFrom,
   elicitResponse,
   elicitToPending,
   isElicitRequest,
   readElicitRequest,
   type ElicitField,
+  type ElicitPendingQuestion,
+  type ElicitPick,
   type ElicitReply,
   type ElicitRequest,
 } from "./mcp/api/index.js";

@@ -160,15 +160,25 @@ export function readCallback(
  */
 export interface McpAuthPort {
   /**
-   * 起一个**只监听回环、只活这一次**的回调。
+   * 起一个**只监听回环、只活这一次**的回调，起好了再交出真实的回调地址。
    *
-   * 回来的是那一次回调带的查询参数。超时算失败——一个一直等着的
-   * 回调端口是一个一直开着的口子。
+   * `redirectUri` 的端口写 `0`（或不写）时由系统挑一个空闲端口——所以授权地址必须等
+   * 端口起好之后再拼：先拼的话，跳转链接里的端口和真在听的那个对不上，回调投不进来。
+   * `callback` 是那一次回调带的查询参数；超时算失败——一个一直等着的回调端口是一个
+   * 一直开着的口子。`close` 幂等，收掉端口（`callback` 未落地时随之失败）。
    */
-  awaitLoopbackCallback(input: {
+  listenLoopbackCallback(input: {
     readonly redirectUri: string;
     readonly timeoutMs: number;
-  }): Promise<Readonly<Record<string, string | undefined>>>;
+  }): Promise<{
+    readonly redirectUri: string;
+    readonly callback: Promise<Readonly<Record<string, string | undefined>>>;
+    close(): Promise<void>;
+  }>;
+  /** `state` 和 PKCE 用的随机串。**这一册不自己摸随机数**，由口子的实现给。 */
+  randomToken(): string;
+  /** PKCE 的 `S256` 摘要。**SDK 域代码里不实现密码学**，由口子的实现给。 */
+  sha256Base64Url(text: string): string;
   /** 拿授权码换令牌，**直接写进凭证入口**。回来只有引用和状态。 */
   exchangeToken(input: {
     readonly tokenEndpoint: string;
@@ -198,11 +208,17 @@ export interface McpAuthHolding {
 }
 
 export interface McpAuthStore {
-  /** 走完一次授权。**回调超时、state 不匹配都算失败，连接不建立。** */
+  /**
+   * 走完一次授权：先起回环回调，拿真实回调地址拼好授权地址交给 `open`（App 拿去开
+   * 浏览器），等回调、核 `state`、换令牌。**回调超时、state 不匹配都算失败，连接不建立**；
+   * 不论成败回调端口都收掉。
+   */
   authorize(input: {
-    readonly attempt: AuthorizationAttempt;
+    /** 回调地址可以写 `:0`，由系统挑端口。随机串与摘要由口子给，这里不收。 */
+    readonly request: Omit<AuthorizationRequest, "randomToken" | "sha256Base64Url">;
     readonly tokenEndpoint: string;
-    readonly clientId: string;
+    /** 回调端口起好之后，拿授权地址去开浏览器。 */
+    readonly open: (authorizeUrl: string) => void | Promise<void>;
     readonly callbackTimeoutMs?: number;
   }): Promise<McpAuthHolding>;
   get(connectionId: string): McpAuthHolding | undefined;
@@ -215,7 +231,10 @@ export interface McpAuthStore {
     readonly tokenEndpoint: string;
     readonly clientId: string;
   }): Promise<McpAuthHolding>;
-  /** 登出。**回执是 Host 说的**：JS 侧删掉自己那张表不算数。 */
+  /**
+   * 登出。**回执是 Host 说的**：JS 侧删掉自己那张表不算数。幂等：没登录过、或已经
+   * 登出过的再登出一次，照样回 `destroyed`——那里本来就没有材料。
+   */
   logout(connectionId: string): Promise<{ readonly destroyed: true }>;
 }
 
@@ -228,35 +247,51 @@ export function createMcpAuthStore(port: McpAuthPort): McpAuthStore {
   const flying = new Map<string, Promise<McpAuthHolding>>();
 
   return {
-    async authorize({ attempt, tokenEndpoint, clientId, callbackTimeoutMs }) {
-      const query = await port.awaitLoopbackCallback({
-        redirectUri: attempt.redirectUri,
+    async authorize({ request, tokenEndpoint, open, callbackTimeoutMs }) {
+      // 回调地址先核：不是回环就一个端口都不起。
+      assertLoopbackRedirect(request.redirectUri);
+      const listener = await port.listenLoopbackCallback({
+        redirectUri: request.redirectUri,
         timeoutMs: callbackTimeoutMs ?? DEFAULT_CALLBACK_TIMEOUT_MS,
       });
-      // **先核 state。** 对不上就一个字节都不换。
-      const { code } = readCallback(attempt, query);
-      const written = await port.exchangeToken({
-        tokenEndpoint,
-        clientId,
-        code,
-        codeVerifier: attempt.codeVerifier,
-        redirectUri: attempt.redirectUri,
-        /*
-         * **按连接分一把,而且名字带前缀。**
-         *
-         * 不和模型钥匙混用：同一个槽会让一次泄露同时丢两样，而这两样
-         * 的爆炸半径完全不同。
-         */
-        label: `mcp-oauth:${attempt.connectionId}`,
-      });
-      const holding: McpAuthHolding = {
-        connectionId: attempt.connectionId,
-        ref: written.ref,
-        state: "ready",
-        expiresAtMs: written.expiresAtMs,
-      };
-      held.set(attempt.connectionId, holding);
-      return holding;
+      // 提前失败（`open` 抛了）时，端口收掉那一下的失败不该变成没人接的拒绝。
+      listener.callback.catch(() => undefined);
+      try {
+        const attempt = startAuthorization({
+          ...request,
+          redirectUri: listener.redirectUri,
+          randomToken: () => port.randomToken(),
+          sha256Base64Url: (text) => port.sha256Base64Url(text),
+        });
+        await open(attempt.authorizeUrl);
+        const query = await listener.callback;
+        // **先核 state。** 对不上就一个字节都不换。
+        const { code } = readCallback(attempt, query);
+        const written = await port.exchangeToken({
+          tokenEndpoint,
+          clientId: request.clientId,
+          code,
+          codeVerifier: attempt.codeVerifier,
+          redirectUri: attempt.redirectUri,
+          /*
+           * **按连接分一把,而且名字带前缀。**
+           *
+           * 不和模型钥匙混用：同一个槽会让一次泄露同时丢两样，而这两样
+           * 的爆炸半径完全不同。
+           */
+          label: `mcp-oauth:${attempt.connectionId}`,
+        });
+        const holding: McpAuthHolding = {
+          connectionId: attempt.connectionId,
+          ref: written.ref,
+          state: "ready",
+          expiresAtMs: written.expiresAtMs,
+        };
+        held.set(attempt.connectionId, holding);
+        return holding;
+      } finally {
+        await listener.close();
+      }
     },
 
     get(connectionId) {
@@ -304,10 +339,7 @@ export function createMcpAuthStore(port: McpAuthPort): McpAuthStore {
     async logout(connectionId) {
       const current = held.get(connectionId);
       if (current === undefined) {
-        throw createPrologueError(
-          "MCP_AUTH_FAILED",
-          `Connection "${connectionId}" is not logged in.`,
-        );
+        return { destroyed: true };
       }
       /*
        * **先要回执,再删自己这张表。**

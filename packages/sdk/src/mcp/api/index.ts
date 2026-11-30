@@ -69,13 +69,14 @@ export {
 } from "../core/index.js";
 export {
   assertMayElicit,
-  ELICIT_LIMITS,
   elicitReplyFrom,
   elicitResponse,
   elicitToPending,
   isElicitRequest,
   readElicitRequest,
   type ElicitField,
+  type ElicitPendingQuestion,
+  type ElicitPick,
   type ElicitReply,
   type ElicitRequest,
 } from "../core/index.js";

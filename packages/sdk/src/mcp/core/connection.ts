@@ -43,6 +43,13 @@ export interface McpToolSpec {
    * 模型只能照自己的猜想填参数，而填错的那一次是真副作用。
    */
   readonly inputShape: Readonly<Record<string, unknown>>;
+  /**
+   * 对方在 `annotations.readOnlyHint` 里声明这件工具只读。
+   *
+   * 只用来回答一件事：**派出去却没拿到结果时要不要对账**——只读的不进对账，照普通失败
+   * 或取消报，可以重试。它不改这件工具在目录里的效应档（仍是 `external_send`，照样过门）。
+   */
+  readonly readOnly?: boolean;
 }
 
 /**

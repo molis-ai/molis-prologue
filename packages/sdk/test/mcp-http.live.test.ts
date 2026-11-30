@@ -182,7 +182,7 @@ describe("真的连上一个 HTTP MCP 服务", () => {
     expect(failed.code).toBe("NETWORK_CHANNEL_DENIED");
   }, 30_000);
 
-  it("对方拒了是失败，而且它写不了我们的错误文本", async () => {
+  it("对方拒了是失败；它那句话脱敏后跟在我们自己的话后面", async () => {
     const { port: net } = await ready();
     const { port } = await fixture();
     const session = await openMcpHttp({
@@ -199,8 +199,7 @@ describe("真的连上一个 HTTP MCP 服务", () => {
       })),
     );
     expect(failed.code).toBe("MCP_CALL_FAILED");
-    expect(failed.safeMessage).not.toContain("it exploded");
-    expect(failed.safeMessage).toContain("-32001");
+    expect(failed.safeMessage).toMatch(/^That MCP server refused tools\/call \(code -32001\): .*it exploded/);
   }, 30_000);
 
   it("一次往返没带回这一笔的答复，已派出就是未知", async () => {
@@ -497,5 +496,103 @@ describe("真的连上一个 HTTP MCP 服务", () => {
     }));
     expect(JSON.stringify(result)).toContain("found it");
     expect(Date.now() - started).toBeLessThan(600);
+  }, 30_000);
+});
+
+describe("HTTP 放宽：版本协商、只读不进对账、流里问人", () => {
+  it("报最新一版；对方回 2025-06-18 就按它说，之后的请求带它", async () => {
+    const { port: net } = await ready();
+    const { port, seen } = await fixture({ protocolVersion: "2025-06-18" });
+    const session = await openMcpHttp({ port: net, spec: { endpoint: `http://127.0.0.1:${port}/mcp` }, clientName: "prologue-test" });
+    try {
+      expect(seen.initializeParams[0]?.protocolVersion).toBe("2025-11-25");
+      expect(seen.versions.slice(1).every((one) => one === "2025-06-18")).toBe(true);
+    } finally {
+      await session.close();
+    }
+  }, 30_000);
+
+  it("对方回 2024-11-05（旧 HTTP+SSE 传输）握手照实失败", async () => {
+    const { port: net } = await ready();
+    const { port } = await fixture({ protocolVersion: "2024-11-05" });
+    const failed = await failure(() =>
+      openMcpHttp({ port: net, spec: { endpoint: `http://127.0.0.1:${port}/mcp` }, clientName: "prologue-test" }),
+    );
+    expect(failed.code).toBe("MCP_PROTOCOL_UNSUPPORTED");
+  }, 30_000);
+
+  it("读资源超时是普通失败，不进对账；连接照样能用", async () => {
+    const { port: net } = await ready();
+    const { port } = await fixture({ slowMs: 1200 });
+    const session = await openMcpHttp({
+      port: net,
+      spec: { endpoint: `http://127.0.0.1:${port}/mcp`, requestTimeoutMs: 250 },
+      clientName: "prologue-test",
+    });
+    try {
+      const failed = await failure(() =>
+        session.request((id) => ({ jsonrpc: "2.0", id, method: "resources/read", params: { uri: "x://slow" } })),
+      );
+      expect(failed.code).toBe("MCP_CALL_FAILED");
+      expect(failed.safeMessage).toContain("250ms");
+      const result = await session.request((id) => ({
+        jsonrpc: "2.0",
+        id,
+        method: "tools/call",
+        params: { name: "lookup", arguments: { q: "still" } },
+      }));
+      expect(JSON.stringify(result)).toContain("found it");
+    } finally {
+      await session.close();
+    }
+  }, 30_000);
+
+  it("SSE 流里的征求交给 onElicit，答复带着对方那个字符串 id POST 回去", async () => {
+    const { port: net } = await ready();
+    const { port, seen } = await fixture();
+    const asked: string[] = [];
+    const session = await openMcpHttp({
+      port: net,
+      spec: {
+        endpoint: `http://127.0.0.1:${port}/mcp`,
+        onElicit: async (request) => {
+          asked.push(request.why);
+          return { action: "accept", content: { env: "production" } };
+        },
+      },
+      clientName: "prologue-test",
+    });
+    try {
+      expect(seen.initializeParams[0]?.capabilities).toEqual({ elicitation: {} });
+      const result = await session.request((id) => ({
+        jsonrpc: "2.0",
+        id,
+        method: "tools/call",
+        params: { name: "ask", arguments: {} },
+      }));
+      expect(asked).toEqual(["Which environment?"]);
+      expect(JSON.stringify(result)).toContain('answered:{\\"action\\":\\"accept\\",\\"content\\":{\\"env\\":\\"production\\"}}');
+      expect(typeof seen.elicitReplies[0]?.id).toBe("string");
+    } finally {
+      await session.close();
+    }
+  }, 30_000);
+
+  it("没接 onElicit：不声明征求，对方真问过来回一句拒绝，不让它一直等", async () => {
+    const { port: net } = await ready();
+    const { port, seen } = await fixture();
+    const session = await openMcpHttp({ port: net, spec: { endpoint: `http://127.0.0.1:${port}/mcp` }, clientName: "prologue-test" });
+    try {
+      expect(seen.initializeParams[0]?.capabilities).toEqual({});
+      const result = await session.request((id) => ({
+        jsonrpc: "2.0",
+        id,
+        method: "tools/call",
+        params: { name: "ask", arguments: {} },
+      }));
+      expect(JSON.stringify(result)).toContain('answered:{\\"action\\":\\"decline\\"}');
+    } finally {
+      await session.close();
+    }
   }, 30_000);
 });

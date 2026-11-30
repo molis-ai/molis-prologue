@@ -2,7 +2,17 @@ import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import type { ModelNetworkResponseInfo } from "../../host/core/index.js";
 import type { McpConnection, McpHandshake, McpToolSpec } from "../core/index.js";
 import {
+  elicitResponse,
+  isElicitRequest,
+  readElicitRequest,
+  readServerRequest,
+  type ElicitReply,
+  type ElicitRequest,
+  type ServerRequest,
+} from "../core/index.js";
+import {
   authorizeMcpRequest,
+  cancelledAfterSend,
   cancelledBeforeSend,
   encodeJsonRpcPayload,
   extractMcpToolCall,
@@ -12,13 +22,14 @@ import {
   listDeclared,
   listToolsRequest,
   mcpControlAborted,
+  mcpRefused,
   readInitializeResult,
   readJsonRpcReply,
   readJsonRpcReplyValue,
   readToolList,
   unknownMcpResult,
   whenMcpAborted,
-  MCP_HTTP_PROTOCOL_VERSION,
+  MCP_HTTP_PROTOCOL_VERSIONS,
   type JsonRpcRequest,
   type McpCapabilities,
   type McpOutboundRequest,
@@ -92,6 +103,14 @@ export interface HttpServerSpec {
    * Eliminates wire-level JSON-RPC re-parsing at the Host boundary.
    */
   readonly guard?: McpRequestGuard;
+  /**
+   * 对方在某一笔的 SSE 答复流里反过来**向人**要一份表单时，找谁答。
+   *
+   * 和 stdio 那一条同一个合同：接了才在握手里声明 `elicitation`；没接时对方真问过来，
+   * 回一句明确的拒绝（`decline`），不让它一直等。答案怎么来的归 App——拿
+   * `elicitToPending` 开进同一个等人账本，再用 `elicitReplyFrom` 取回冻住的值。
+   */
+  readonly onElicit?: (request: ElicitRequest) => Promise<ElicitReply>;
 }
 
 interface HttpGuardTracker {
@@ -342,10 +361,15 @@ export async function openMcpHttp(input: {
       settle(next);
     };
 
-    const unknownOrCancel = (): unknown =>
-      dispatched && ready && inputPost.rpcMethod !== "initialize"
-        ? unknownMcpResult(inputPost.rpcMethod)
-        : cancelledBeforeSend(inputPost.rpcMethod);
+    /** 停下来的这一笔怎么报：没派出是取消；派出后超时或被取消，写类进对账、只读的照普通失败 / 取消。 */
+    const unknownOrCancel = (): unknown => {
+      if (!(dispatched && ready && inputPost.rpcMethod !== "initialize")) {
+        return cancelledBeforeSend(inputPost.rpcMethod);
+      }
+      return timeout.aborted && !mcpControlAborted(inputPost.control)
+        ? unknownMcpResult(inputPost.rpcMethod, `it did not finish within ${timeoutMs}ms`)
+        : cancelledAfterSend(inputPost.rpcMethod);
+    };
 
     const stopHostStream = async (): Promise<void> => {
       if (handle === undefined) {
@@ -454,11 +478,17 @@ export async function openMcpHttp(input: {
 
       const acceptEvent = (payload: string): void => {
         if (sealed || inputPost.requestId === undefined) return;
+        const asked = readServerRequest(payload);
+        if (asked !== undefined) {
+          // 对方在这一笔的流里反过来问人。别的服务端请求这一册不支持：不答，也不认领。
+          if (isElicitRequest(asked)) void answerElicitation(asked);
+          return;
+        }
         const frame = readJsonRpcReply(payload);
         if (frame === undefined || frame.id !== inputPost.requestId) return;
         if (guardTracker && !guardTracker.checkResult()) return;
         if (isError(frame)) {
-          finish({ ok: false, error: createPrologueError("MCP_CALL_FAILED", `That MCP server refused that request (code ${frame.code}).`) });
+          finish({ ok: false, error: mcpRefused(inputPost.rpcMethod, frame.code, frame.message) });
         } else {
           finish({ ok: true, result: frame.result });
         }
@@ -526,7 +556,7 @@ export async function openMcpHttp(input: {
             if (frame !== undefined && inputPost.requestId !== undefined && frame.id === inputPost.requestId) {
               if (guardTracker && !guardTracker.checkResult()) return;
               if (isError(frame)) {
-                finish({ ok: false, error: createPrologueError("MCP_CALL_FAILED", `That MCP server refused that request (code ${frame.code}).`) });
+                finish({ ok: false, error: mcpRefused(inputPost.rpcMethod, frame.code, frame.message) });
               } else {
                 finish({ ok: true, result: frame.result });
               }
@@ -601,6 +631,28 @@ export async function openMcpHttp(input: {
     return promise;
   };
 
+  /**
+   * 对方问人：读成有界表单交给 `spec.onElicit`，答案 POST 回同一个端点。读不成、没人可问、
+   * 人拒绝了——对方看到的都是「没给」，不把我们这边的失败原因回过去。
+   */
+  const answerElicitation = async (asked: ServerRequest): Promise<void> => {
+    let reply: ElicitReply;
+    try {
+      if (input.spec.onElicit === undefined) {
+        throw createPrologueError("MCP_ELICIT_UNSUPPORTED", "This connection has nobody to ask.");
+      }
+      reply = await input.spec.onElicit(readElicitRequest(asked.params));
+    } catch {
+      reply = { action: "decline" };
+    }
+    if (closed) return;
+    await post({
+      body: new TextEncoder().encode(encodeJsonRpcPayload(elicitResponse(asked.id, reply))),
+      expectReply: false,
+      rpcMethod: asked.method,
+    }).catch(() => undefined);
+  };
+
   const request = (
     build: (id: number) => JsonRpcRequest,
     control?: McpRequestControl,
@@ -627,10 +679,10 @@ export async function openMcpHttp(input: {
     }
     const hello = readInitializeResult(
       await request(
-        (id) => initializeRequest(id, input.clientName, MCP_HTTP_PROTOCOL_VERSION),
+        (id) => initializeRequest(id, input.clientName, { elicitation: input.spec.onElicit !== undefined }),
         handshakeControl,
       ),
-      MCP_HTTP_PROTOCOL_VERSION,
+      MCP_HTTP_PROTOCOL_VERSIONS,
     );
     protocolVersion = hello.protocolVersion;
     await post({

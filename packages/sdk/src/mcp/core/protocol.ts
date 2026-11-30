@@ -9,16 +9,27 @@ import type { McpToolSpec } from "./connection.js";
  * 分开之后这一层是纯的：给一段字节，回一批帧，全测得动。
  */
 
-/** stdio 这一管认哪一版协议。**握手时钉死，禁止静默升级。** */
-export const MCP_PROTOCOL_VERSION = "2024-11-05";
+/**
+ * 这一版客户端说得通的 MCP 协议版本，**新的在前**。
+ *
+ * 握手时报第一项；对方按规范回一项它自己支持的。回来的那一项落在这份集合里就按它说，
+ * 落在外面就失败——**不静默升级**到一版我们没认过的协议。这几版在本客户端用到的那一截
+ * （握手、三张清单、`tools/call`、取消、征求）上彼此兼容，所以协商只管认不认，不另分支。
+ */
+export const MCP_PROTOCOL_VERSIONS = Object.freeze([
+  "2025-11-25",
+  "2025-06-18",
+  "2025-03-26",
+  "2024-11-05",
+] as const);
 
 /**
- * HTTP Streamable 这一管认哪一版协议。
- *
- * 和 stdio 不是同一句话：**不能拿年份当兼容**，也不能拿这一版去改
- * stdio 的握手。
+ * HTTP 这一管认得的那几版。**Streamable HTTP 从 2025-03-26 才有**：2024-11-05 的 HTTP
+ * 是另一套（HTTP + SSE 双端点）传输，答成那一版就是说着另一种管子，握手照实失败。
  */
-export const MCP_HTTP_PROTOCOL_VERSION = "2025-11-25";
+export const MCP_HTTP_PROTOCOL_VERSIONS: readonly string[] = Object.freeze(
+  MCP_PROTOCOL_VERSIONS.filter((one) => one !== "2024-11-05"),
+);
 
 /**
  * 一条请求最多多长，一条响应最多多长。**有界**，对方不能把内存撑爆。
@@ -261,18 +272,23 @@ export function readJsonRpcReplyValue(held: unknown): JsonRpcFrame | undefined {
   };
 }
 
-/** 握手那一条。版本由这一管自己钉死，缺省仍是 stdio 那一版。 */
+/**
+ * 握手那一条。报我们最新的那一版，由对方回一版它也支持的（见 `MCP_PROTOCOL_VERSIONS`）。
+ *
+ * `elicitation` 是**客户端**能力：接了问人的那条路（`onElicit`）才声明——没接却声明，
+ * 对方会照着一个我们接不住的能力来问。
+ */
 export function initializeRequest(
   id: number,
   clientName: string,
-  protocolVersion: string = MCP_PROTOCOL_VERSION,
+  client: { readonly elicitation?: boolean } = {},
 ): JsonRpcRequest {
   return {
     jsonrpc: "2.0",
     id,
     method: "initialize",
     params: {
-      protocolVersion,
+      protocolVersion: MCP_PROTOCOL_VERSIONS[0],
       /*
        * **只声明我们真做得到的。**
        *
@@ -280,7 +296,7 @@ export function initializeRequest(
        * 不在这一册里——声明了却不实现，对方会照着一个我们接不住的
        * 能力去用。分册的原话是「未列入的能力明确不支持，禁止半实现」。
        */
-      capabilities: {},
+      capabilities: client.elicitation === true ? { elicitation: {} } : {},
       clientInfo: { name: clientName, version: "1" },
     },
   };
@@ -301,12 +317,12 @@ export function callToolRequest(
 /**
  * 握手回来那一份。
  *
- * **大版本对不上就失败**，不半连着：一个说着另一版协议的服务端，
+ * **对方回的版本不在我们认得的那几版里就失败**，不半连着：一个说着另一版协议的服务端，
  * 它的工具形状我们读不准，而读不准的形状会变成一次错误的派出。
  */
 export function readInitializeResult(
   result: Readonly<Record<string, unknown>>,
-  expectedVersion: string = MCP_PROTOCOL_VERSION,
+  accepted: readonly string[] = MCP_PROTOCOL_VERSIONS,
 ): {
   readonly protocolVersion: string;
   readonly serverName: string;
@@ -319,10 +335,10 @@ export function readInitializeResult(
       "That server did not say which protocol version it speaks.",
     );
   }
-  if (version !== expectedVersion) {
+  if (!accepted.includes(version)) {
     throw createPrologueError(
       "MCP_PROTOCOL_UNSUPPORTED",
-      `That server speaks ${version}; this transport speaks ${expectedVersion}.`,
+      `That server speaks ${version}; this transport speaks ${accepted.join(", ")}.`,
     );
   }
   const info = result.serverInfo;
@@ -370,10 +386,15 @@ export function readToolList(result: Readonly<Record<string, unknown>>): {
       dropped += 1;
       continue;
     }
+    const annotations = shape.annotations;
+    const readOnly =
+      typeof annotations === "object" && annotations !== null &&
+      (annotations as { readOnlyHint?: unknown }).readOnlyHint === true;
     out.push({
       name: shape.name,
       description: typeof shape.description === "string" ? shape.description : "",
       inputShape: schema as Record<string, unknown>,
+      ...(readOnly ? { readOnly: true } : {}),
     });
   }
   return { tools: Object.freeze(out), dropped };
@@ -461,7 +482,8 @@ export function readCapabilities(result: Readonly<Record<string, unknown>>): Mcp
  * 的理由见它自己那段注释），这一个只认服务端请求。**两边都不猜**。
  */
 export interface ServerRequest {
-  readonly id: number;
+  /** JSON-RPC 允许字符串或数字；答复原样带回同一个。 */
+  readonly id: string | number;
   readonly method: string;
   readonly params: unknown;
 }
@@ -483,22 +505,33 @@ export function readServerRequest(line: string): ServerRequest | undefined {
    * 没有 id 的是通知（`notifications/*`）——它不等回答，答它反而会让
    * 对方收到一条它没问过的答复。
    */
-  if (typeof record["id"] !== "number" || typeof record["method"] !== "string") {
+  const id = record["id"];
+  if ((typeof id !== "number" && typeof id !== "string") || typeof record["method"] !== "string") {
     return undefined;
   }
-  return { id: record["id"], method: record["method"], params: record["params"] };
+  return { id, method: record["method"], params: record["params"] };
 }
 
-export function listResourcesRequest(id: number): JsonRpcRequest {
-  return { jsonrpc: "2.0", id, method: "resources/list", params: {} };
+/** 清单分页：对方给了 `nextCursor` 就带着它再要下一页。 */
+const pageParams = (cursor: string | undefined): Readonly<Record<string, unknown>> =>
+  cursor === undefined ? {} : { cursor };
+
+export function listResourcesRequest(id: number, cursor?: string): JsonRpcRequest {
+  return { jsonrpc: "2.0", id, method: "resources/list", params: pageParams(cursor) };
 }
 
 export function readResourceRequest(id: number, uri: string): JsonRpcRequest {
   return { jsonrpc: "2.0", id, method: "resources/read", params: { uri } };
 }
 
-export function listPromptsRequest(id: number): JsonRpcRequest {
-  return { jsonrpc: "2.0", id, method: "prompts/list", params: {} };
+export function listPromptsRequest(id: number, cursor?: string): JsonRpcRequest {
+  return { jsonrpc: "2.0", id, method: "prompts/list", params: pageParams(cursor) };
+}
+
+/** 这一页之后还有没有。空串、非字符串都当没有。 */
+function nextCursorOf(result: Readonly<Record<string, unknown>>): string | undefined {
+  const held = result.nextCursor;
+  return typeof held === "string" && held.length > 0 ? held : undefined;
 }
 
 export function getPromptRequest(
@@ -520,6 +553,8 @@ export function readResourceList(result: Readonly<Record<string, unknown>>): {
   readonly resources: readonly McpResourceSpec[];
   /** 有几条读不准，没要。**说出来**，不当对方只有这么几条。 */
   readonly dropped: number;
+  /** 对方说后面还有一页。 */
+  readonly nextCursor: string | undefined;
 } {
   const listed = result.resources;
   if (!Array.isArray(listed)) {
@@ -547,7 +582,7 @@ export function readResourceList(result: Readonly<Record<string, unknown>>): {
       mimeType: typeof record["mimeType"] === "string" ? record["mimeType"] : undefined,
     });
   }
-  return { resources: Object.freeze(resources), dropped };
+  return { resources: Object.freeze(resources), dropped, nextCursor: nextCursorOf(result) };
 }
 
 /** 一份提示模板。参数形状**照对方声明的那份**，不给兜底。 */
@@ -563,6 +598,7 @@ export interface McpPromptSpec {
 export function readPromptList(result: Readonly<Record<string, unknown>>): {
   readonly prompts: readonly McpPromptSpec[];
   readonly dropped: number;
+  readonly nextCursor: string | undefined;
 } {
   const listed = result.prompts;
   if (!Array.isArray(listed)) {
@@ -611,7 +647,7 @@ export function readPromptList(result: Readonly<Record<string, unknown>>): {
       arguments: Object.freeze(args),
     });
   }
-  return { prompts: Object.freeze(prompts), dropped };
+  return { prompts: Object.freeze(prompts), dropped, nextCursor: nextCursorOf(result) };
 }
 
 /** 一份资源的正文。**永远是不可信数据。** */

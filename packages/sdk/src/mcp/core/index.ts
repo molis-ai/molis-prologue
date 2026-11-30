@@ -12,12 +12,15 @@ export {
 } from "./connection.js";
 export {
   authorizeMcpRequest,
+  callToolOn,
+  cancelledAfterSend,
   cancelledBeforeSend,
   combineMcpSignals,
   createMcpLifecycle,
   extractMcpToolCall,
   invokeMcpSyncCheck,
   mcpControlAborted,
+  mcpRefused,
   unknownMcpResult,
   whenMcpAborted,
   type McpAbort,
@@ -53,8 +56,8 @@ export {
   readToolList,
   readToolResult,
   MAX_MCP_FRAME_CHARS,
-  MCP_HTTP_PROTOCOL_VERSION,
-  MCP_PROTOCOL_VERSION,
+  MCP_HTTP_PROTOCOL_VERSIONS,
+  MCP_PROTOCOL_VERSIONS,
   type JsonRpcErr,
   type JsonRpcFrame,
   type JsonRpcOk,
@@ -98,13 +101,14 @@ export {
 } from "./resources.js";
 export {
   assertMayElicit,
-  ELICIT_LIMITS,
   elicitReplyFrom,
   elicitResponse,
   elicitToPending,
   isElicitRequest,
   readElicitRequest,
   type ElicitField,
+  type ElicitPendingQuestion,
+  type ElicitPick,
   type ElicitReply,
   type ElicitRequest,
 } from "./elicit.js";

@@ -1,4 +1,4 @@
-import { createPrologueError, redactPublicText, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import type { BackgroundOutput } from "../../host/core/index.js";
 import type { McpConnection, McpHandshake, McpToolSpec } from "../core/index.js";
 import {
@@ -11,7 +11,8 @@ import {
 } from "../core/index.js";
 import {
   authorizeMcpRequest,
-  callToolRequest,
+  callToolOn,
+  cancelledAfterSend,
   cancelledBeforeSend,
   cancelledNotification,
   combineMcpSignals,
@@ -25,9 +26,9 @@ import {
   listDeclared,
   listToolsRequest,
   mcpControlAborted,
+  mcpRefused,
   readInitializeResult,
   readToolList,
-  readToolResult,
   unknownMcpResult,
   whenMcpAborted,
   type McpCapabilities,
@@ -128,8 +129,7 @@ function checkedReply(
     return { ok: false, error: unknownMcpResult(request.method, "the original response is no longer authorized") };
   }
   if (isError(frame)) {
-    // The remote message is data. Return the code without giving the server control of our error text.
-    return { ok: false, error: createPrologueError("MCP_CALL_FAILED", `That MCP server refused ${request.method} (code ${frame.code}).`) };
+    return { ok: false, error: mcpRefused(request.method, frame.code, frame.message) };
   }
   return { ok: true, result: frame.result };
 }
@@ -153,11 +153,31 @@ async function authorizeStdioOutbound(
 /**
  * 不点名时透传哪几个环境变量。
  *
- * 和工作区跑命令那一处同一份名单。**空名单起不来任何服务**：没有
- * `PATH` 就找不到可执行文件，而那不是「更安全」，是「不可用」。
- * 密钥不靠这几个漏出去——要密钥的服务在清单里声明类别，由 Host 注入。
+ * 和工作区跑命令那一处同一套名单起点，外加子进程常用的临时目录、用户名、XDG 目录与
+ * 企业代理。**空名单起不来任何服务**：没有 `PATH` 就找不到可执行文件，而那不是
+ * 「更安全」，是「不可用」。密钥不靠这几个漏出去——要密钥的服务在清单里声明类别，
+ * 由 Host 注入；注入类变量（`LD_*`、`DYLD_*`、`NODE_OPTIONS`…）与 `SSH_AUTH_SOCK`
+ * 由 Host 硬拦，写进名单也不给。
  */
-export const DEFAULT_MCP_ENV_ALLOWLIST = ["PATH", "HOME", "LANG", "TZ"] as const;
+export const DEFAULT_MCP_ENV_ALLOWLIST = [
+  "PATH",
+  "HOME",
+  "LANG",
+  "TZ",
+  "TMPDIR",
+  "USER",
+  "XDG_CONFIG_HOME",
+  "XDG_DATA_HOME",
+  "XDG_CACHE_HOME",
+  "XDG_STATE_HOME",
+  "XDG_RUNTIME_DIR",
+  "HTTP_PROXY",
+  "HTTPS_PROXY",
+  "NO_PROXY",
+  "http_proxy",
+  "https_proxy",
+  "no_proxy",
+] as const;
 
 /** 一条连上的 stdio 会话：能发请求，也能关掉。 */
 export interface McpStdioSession {
@@ -222,7 +242,7 @@ export async function openMcpStdio(input: {
    * 对方那一笔在等回答，不答它会一直等到自己超时。
    */
   const answerElicitation = async (asked: {
-    readonly id: number;
+    readonly id: string | number;
     readonly params: unknown;
   }): Promise<void> => {
     let reply: ElicitReply;
@@ -404,7 +424,7 @@ export async function openMcpStdio(input: {
        * 立刻封掉迟到成功；按 id 只写一次 cancelled；等这条写完才结算。
        * 期限和控制面上的 abort 共用这一段未完收尾，不让调用方先拿到终态。
        */
-      abortError ??= error ?? unknownMcpResult(built.method);
+      abortError ??= error ?? cancelledAfterSend(built.method);
       if (cancelJob === undefined) {
         sealed = true;
         localAbort.abort();
@@ -417,7 +437,7 @@ export async function openMcpStdio(input: {
           .catch(() => undefined);
       }
       await cancelJob;
-      settle({ ok: false, error: abortError ?? unknownMcpResult(built.method) });
+      settle({ ok: false, error: abortError ?? cancelledAfterSend(built.method) });
     };
 
     const stopListening = whenMcpAborted(control, abortThis);
@@ -492,7 +512,10 @@ export async function openMcpStdio(input: {
       throw cancelledBeforeSend("initialize");
     }
     const hello = readInitializeResult(
-      await request((id) => initializeRequest(id, input.clientName), handshakeControl),
+      await request(
+        (id) => initializeRequest(id, input.clientName, { elicitation: input.onElicit !== undefined }),
+        handshakeControl,
+      ),
     );
     const initLease = await authorizeStdioOutbound(input.spec.guard, opened.sessionId, "notifications/initialized");
     invokeMcpSyncCheck(initLease?.assertCurrent);
@@ -564,23 +587,14 @@ export function stdioHandshake(input: {
   };
 }
 
-/** 经这条会话发一次 `tools/call`。**同一条管子**，不另开连接。 */
-export async function callOverStdio(
+/** 经这条会话发一次 `tools/call`。**同一条管子**，不另开连接；读法与生命周期主人同一份（`callToolOn`）。 */
+export function callOverStdio(
   session: McpStdioSession,
   name: string,
   args: Readonly<Record<string, unknown>>,
   control?: McpRequestControl,
 ): Promise<string> {
-  const held = readToolResult(
-    await session.request((id) => callToolRequest(id, name, args), control),
-  );
-  if (held.isError) {
-    // **跑成了但结果是失败**，和传输失败不是一回事。
-    throw createPrologueError("MCP_CALL_FAILED", `That MCP tool reported a failure: ${redactPublicText(held.text)}`);
-  }
-  return held.dropped > 0
-    ? `${held.text}\n(${held.dropped} non-text block(s) were not read)`
-    : held.text;
+  return callToolOn(session, name, args, control);
 }
 
 /*

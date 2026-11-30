@@ -36,7 +36,7 @@ export interface ResourceReadLimits {
 }
 
 export const DEFAULT_RESOURCE_READ_LIMITS: ResourceReadLimits = {
-  inlineChars: 4_096,
+  inlineChars: 32_768,
   maxChars: 4 * 1024 * 1024,
 };
 
@@ -244,7 +244,37 @@ export interface McpRequester {
 }
 
 /**
- * 拉一次资源目录。**同一条管子**，不另开连接。
+ * 按 `nextCursor` 把一整张清单拉完。
+ *
+ * 对方重复给同一个游标、或者给了一页什么都没有的还说「还有」，就停在那儿：一个永远说
+ * 「下一页」的服务端不能把这里转成死循环。断开连接时在飞的那一页失败，循环跟着结束。
+ */
+async function allPages<T>(
+  fetchPage: (cursor: string | undefined) => Promise<{
+    readonly items: readonly T[];
+    readonly dropped: number;
+    readonly nextCursor: string | undefined;
+  }>,
+): Promise<{ readonly items: readonly T[]; readonly dropped: number }> {
+  const items: T[] = [];
+  const seen = new Set<string>();
+  let dropped = 0;
+  let cursor: string | undefined;
+  for (;;) {
+    const page = await fetchPage(cursor);
+    items.push(...page.items);
+    dropped += page.dropped;
+    const next = page.nextCursor;
+    if (next === undefined || seen.has(next) || page.items.length + page.dropped === 0) {
+      return { items: Object.freeze(items), dropped };
+    }
+    seen.add(next);
+    cursor = next;
+  }
+}
+
+/**
+ * 拉资源目录，**同一条管子**，不另开连接；对方分页就一页页拉完。
  *
  * 和 `tools/list` 同一个道理：**读不准的那一条直接不要**，而不是给一个
  * 占位——一条读不着的目录项只会让人点了失望。丢了几条如实报，别让
@@ -254,14 +284,22 @@ export async function listResourcesOn(session: McpRequester): Promise<{
   readonly resources: readonly McpResourceSpec[];
   readonly dropped: number;
 }> {
-  return readResourceList(await session.request((id) => listResourcesRequest(id)));
+  const all = await allPages(async (cursor) => {
+    const page = readResourceList(await session.request((id) => listResourcesRequest(id, cursor)));
+    return { items: page.resources, dropped: page.dropped, nextCursor: page.nextCursor };
+  });
+  return { resources: all.items, dropped: all.dropped };
 }
 
 export async function listPromptsOn(session: McpRequester): Promise<{
   readonly prompts: readonly McpPromptSpec[];
   readonly dropped: number;
 }> {
-  return readPromptList(await session.request((id) => listPromptsRequest(id)));
+  const all = await allPages(async (cursor) => {
+    const page = readPromptList(await session.request((id) => listPromptsRequest(id, cursor)));
+    return { items: page.prompts, dropped: page.dropped, nextCursor: page.nextCursor };
+  });
+  return { prompts: all.items, dropped: all.dropped };
 }
 
 /** 读一份资源。**正文是不可信数据。** */

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createNodeHost } from "../src/node.js";
-import { createRuntime, ELICIT_LIMITS, elicitReplyFrom, elicitResponse, elicitToPending, isElicitRequest, readElicitRequest, type ElicitRequest, type PrologueError, type Runtime } from "../src/index.js";
+import { createRuntime, elicitReplyFrom, elicitResponse, elicitToPending, isElicitRequest, readElicitRequest, type ElicitRequest, type PrologueError, type Runtime } from "../src/index.js";
 import { assertMayElicit } from "../src/experimental.js";
 import { mintRef } from "../src/kernel/core/index.js";
 
@@ -183,64 +183,105 @@ describe("重启之后", () => {
   }, 30_000);
 });
 
-describe("有界,而且读不成就整份拒绝", () => {
+describe("读不成就整份拒绝,读得成的不设人工上限", () => {
   it.each([
     ["没有参数", undefined],
     ["没有说明", { requestedSchema: { properties: { a: { enum: ["x"] } } } }],
-    [
-      // 其余部分都是好的，**只有说明太长**——不然拒的是别的那一条。
-      "说明太长",
-      {
-        message: "x".repeat(ELICIT_LIMITS.maxPromptChars + 1),
-        requestedSchema: { properties: { a: { enum: ["x"] } } },
-      },
-    ],
     ["没有 schema", { message: "hi" }],
     ["一个字段都没有", { message: "hi", requestedSchema: { properties: {} } }],
-    [
-      "字段太多",
-      {
-        message: "hi",
-        requestedSchema: {
-          properties: Object.fromEntries(
-            Array.from({ length: ELICIT_LIMITS.maxFields + 1 }, (_, at) => [
-              `f${at}`,
-              { enum: ["x"] },
-            ]),
-          ),
-        },
-      },
-    ],
-    [
-      "选项太多",
-      {
-        message: "hi",
-        requestedSchema: {
-          properties: {
-            a: {
-              enum: Array.from(
-                { length: ELICIT_LIMITS.maxOptionsPerField + 1 },
-                (_, at) => `o${at}`,
-              ),
-            },
-          },
-        },
-      },
-    ],
-    ["自由文本字段", { message: "hi", requestedSchema: { properties: { a: { type: "string" } } } }],
+    ["一个空枚举", { message: "hi", requestedSchema: { properties: { a: { enum: [] } } } }],
+    ["不是基本题型", { message: "hi", requestedSchema: { properties: { a: { type: "object" } } } }],
   ])("**%s → 拒绝**", (_name, params) => {
     expect(fail(() => readElicitRequest(params)).code).toBe("MCP_ELICIT_INVALID");
   });
 
-  it("**只收枚举**：自由文本这一版明确不接", () => {
-    /*
-     * 一个自由文本框答完会原样回到服务端，而我们这一版还没有替人核对
-     * 那段文字的地方。整份拒绝比留一个半开的口子清楚。
-     */
-    const error = fail(() =>
-      readElicitRequest({ message: "hi", requestedSchema: { properties: { a: { type: "string" } } } }),
-    );
-    expect(error.message).toContain("multiple-choice");
+  it("**字段多、选项多、说明长都照收**：怎么展示归 App", () => {
+    const request = readElicitRequest({
+      message: "x".repeat(2_000),
+      requestedSchema: {
+        properties: {
+          ...Object.fromEntries(Array.from({ length: 25 }, (_, at) => [`f${at}`, { type: "boolean" }])),
+          many: { enum: Array.from({ length: 60 }, (_, at) => `o${at}`) },
+        },
+      },
+    });
+    expect(request.fields).toHaveLength(26);
+    expect(request.fields[25]?.options).toHaveLength(60);
+    expect(request.why).toHaveLength(2_000);
+  });
+
+  it("**全题型读得出来**：文字、数、整数、是 / 否、枚举，缺说明退回字段名", () => {
+    const request = readElicitRequest({
+      message: "Fill in the release",
+      requestedSchema: {
+        properties: {
+          note: { type: "string", maxLength: 80 },
+          ratio: { type: "number", minimum: 0, maximum: 1, description: "how much" },
+          count: { type: "integer", minimum: 1 },
+          ok: { type: "boolean", title: "Go ahead?" },
+          env: { type: "string", enum: ["staging", "production"] },
+        },
+        required: ["note", "count"],
+      },
+    });
+    expect(request.fields).toEqual([
+      { name: "note", prompt: "note", required: true, type: "text", options: [], maxLength: 80 },
+      { name: "ratio", prompt: "how much", required: false, type: "number", options: [], min: 0, max: 1 },
+      { name: "count", prompt: "count", required: true, type: "number", options: [], integer: true, min: 1 },
+      { name: "ok", prompt: "Go ahead?", required: false, type: "boolean", options: ["true", "false"] },
+      { name: "env", prompt: "env", required: false, type: "choice", options: ["staging", "production"] },
+    ]);
+  });
+
+  it("**全题型经同一个等人账本答完,原样还原成对方要的值**", async () => {
+    const runtime = await ready();
+    try {
+      const request = readElicitRequest({
+        message: "Fill in the release",
+        requestedSchema: {
+          properties: {
+            note: { type: "string" },
+            count: { type: "integer", minimum: 1 },
+            ok: { type: "boolean" },
+            env: { enum: ["staging", "production"] },
+          },
+          required: ["note", "count", "ok"],
+        },
+      });
+      const pending = await runtime.effects.pendings.open(
+        elicitToPending(request, 60_000),
+        await runtime.readClock(),
+      );
+      const outcome = await runtime.effects.pendings.answer(
+        pending.ref,
+        {
+          kind: "questionnaire",
+          answers: [
+            { question: 0, value: "ship it" },
+            { question: 1, value: 3 },
+            { question: 2, indexes: [1] },
+            // 选填那一题留空：回给对方时就没有这个键。
+            { question: 3, indexes: [] },
+          ],
+        },
+        await runtime.readClock(),
+      );
+      expect(elicitReplyFrom(request, outcome.picked ?? [])).toEqual({
+        action: "accept",
+        content: { note: "ship it", count: 3, ok: false },
+      });
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 30_000);
+
+  it("**值的形状对不上就不成一份回复**", () => {
+    const request = readElicitRequest({
+      message: "hi",
+      requestedSchema: { properties: { count: { type: "integer" }, note: { type: "string" } } },
+    });
+    expect(fail(() => elicitReplyFrom(request, [{ question: 0, labels: [], value: 1.5 }])).code).toBe("MCP_ELICIT_INVALID");
+    expect(fail(() => elicitReplyFrom(request, [{ question: 1, labels: [], value: 7 }])).code).toBe("MCP_ELICIT_INVALID");
   });
 
   it("必填名单读得出来", () => {
@@ -275,6 +316,9 @@ describe("能力说了算", () => {
 
   it("**只认 `elicitation/create` 这一个方法名**", () => {
     expect(isElicitRequest({ jsonrpc: "2.0", id: 1, method: "elicitation/create" })).toBe(true);
+    // JSON-RPC 的 id 也可以是字符串；答复原样带回同一个。
+    expect(isElicitRequest({ jsonrpc: "2.0", id: "e-1", method: "elicitation/create" })).toBe(true);
+    expect(elicitResponse("e-1", { action: "decline" })).toEqual({ jsonrpc: "2.0", id: "e-1", result: { action: "decline" } });
     // 通知没有 id：它不是一笔要回答的请求。
     expect(isElicitRequest({ jsonrpc: "2.0", method: "elicitation/create" })).toBe(false);
     expect(isElicitRequest({ jsonrpc: "2.0", id: 1, method: "sampling/createMessage" })).toBe(
