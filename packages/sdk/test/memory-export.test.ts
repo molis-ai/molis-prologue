@@ -35,8 +35,8 @@ async function seeded(texts: readonly string[]): Promise<MemoryStore> {
 
 /** Old persisted input remains exportable; new writes must reject these shapes. */
 function legacySecret(text: string): MemoryStore {
-  const row = { id: "legacy-secret", shape: 1, at: 1, value: {
-    id: "legacy-secret", ...MINE, text, origin: "chat", tags: [], version: 1, tombstoned: false,
+  const row = { id: "legacy-secret", shape: 2, at: 1, value: {
+    id: "legacy-secret", ...MINE, text, origin: "chat", tags: [], version: 1, status: "active", tombstoned: false,
   } };
   const persisted: MemoryRowStore = {
     async list() { return [row]; },
@@ -331,7 +331,7 @@ describe("导入可取消", () => {
 });
 
 describe("MEM-11: Export v2 结构化字段、状态、通用对象关联与有界导入", () => {
-  it("导出再导入保留 key、分类、通用对象关联与 paused/disabled 状态，并脱敏任务描述、证据与状态原因", async () => {
+  it("导出再导入保留 key、分类、通用对象关联与 disabled 状态，并脱敏任务描述、证据与状态原因", async () => {
     const fixture = memoryFixture("prologue.export", [MINE], ["write", "read"]);
     const policy = {
       ...fixture.config.memory,
@@ -421,7 +421,7 @@ describe("MEM-11: Export v2 结构化字段、状态、通用对象关联与有�
     expect((await into.list(MINE))[0]?.meta.sessionRef).toBeUndefined();
   });
 
-  it("导入遇到本机已有的 v1 active 键值记忆或同正文无键记忆时只跳过，绝不篡改为 paused/disabled", async () => {
+  it("导入遇到本机已有的 v1 active 键值记忆或同正文无键记忆时只跳过，绝不篡改为 disabled", async () => {
     const fixture = memoryFixture("prologue.export", [MINE], ["write", "read"]);
     const policy = {
       ...fixture.config.memory,
@@ -481,7 +481,7 @@ describe("MEM-11: Export v2 结构化字段、状态、通用对象关联与有�
           text: "外来包覆盖内容",
           origin: "person",
           tags: ["tooling"],
-          state: { status: "paused", reason: "外来导入暂停", atMs: 10 },
+          state: { status: "disabled", reason: "外来导入暂停", atMs: 10 },
         },
         {
           ...MINE,
@@ -499,18 +499,18 @@ describe("MEM-11: Export v2 结构化字段、状态、通用对象关联与有�
     const afterSame = await into.get(localSameText.ref);
     expect(afterSame?.version).toBe(1);
     expect(afterSame?.disabled).toBeUndefined();
-    expect(afterSame?.paused).toBeUndefined();
+    expect(afterSame?.disabled).toBeUndefined();
 
     const afterDiff = await into.get(localDiffText.ref);
     expect(afterDiff?.version).toBe(1);
     expect(afterDiff?.text).toBe("本机已有不同内容");
     expect(afterDiff?.disabled).toBeUndefined();
-    expect(afterDiff?.paused).toBeUndefined();
+    expect(afterDiff?.disabled).toBeUndefined();
 
     const afterUnkeyed = await into.get(localUnkeyed.ref);
     expect(afterUnkeyed?.version).toBe(1);
     expect(afterUnkeyed?.disabled).toBeUndefined();
-    expect(afterUnkeyed?.paused).toBeUndefined();
+    expect(afterUnkeyed?.disabled).toBeUndefined();
   });
 
   it("导入中途在创建后、变更状态前取消：重试可补齐有键条目与长 operationId（once1.*）无键条目的状态", async () => {
@@ -546,7 +546,7 @@ describe("MEM-11: Export v2 结构化字段、状态、通用对象关联与有�
           text: "长作业号无键记忆",
           origin: "person",
           tags: [],
-          state: { status: "paused", reason: "导入即暂停", atMs: 2 },
+          state: { status: "disabled", reason: "导入即暂停", atMs: 2 },
         },
       ],
     };
@@ -568,9 +568,10 @@ describe("MEM-11: Export v2 结构化字段、状态、通用对象关联与有�
     const secondAbort = new AbortController();
     const abortOnPause: MemoryStore = {
       ...backing,
-      pause: async (...args) => {
-        secondAbort.abort();
-        return backing.pause(...args);
+      disable: async (...args) => {
+        // Stop while switching off the second (unkeyed) entry, after the first one is done.
+        if (args[1] === "导入即暂停") secondAbort.abort();
+        return backing.disable(...args);
       },
     };
     const second = await importMemories({ operationId: longOpId, store: abortOnPause, pack, signal: secondAbort.signal });
@@ -578,14 +579,14 @@ describe("MEM-11: Export v2 结构化字段、状态、通用对象关联与有�
     const midUnkeyed = (await backing.list(MINE)).find((each) => each.text === "长作业号无键记忆")!;
     expect(midUnkeyed.ref.id.startsWith("once1.")).toBe(true);
     expect(midUnkeyed.version).toBe(1);
-    expect(midUnkeyed.paused).toBeUndefined();
+    expect(midUnkeyed.disabled).toBeUndefined();
 
     const third = await importMemories({ operationId: longOpId, store: backing, pack });
     expect(third).toEqual({ written: 1, skipped: 1, unreadable: [], cancelled: false, stoppedAt: 2 });
 
     const finalEntries = await backing.list(MINE);
     expect(finalEntries.find((each) => each.key?.key === "pkg-mgr")?.disabled?.reason).toBe("导入即停用");
-    expect(finalEntries.find((each) => each.text === "长作业号无键记忆")?.paused?.reason).toBe("导入即暂停");
+    expect(finalEntries.find((each) => each.text === "长作业号无键记忆")?.disabled?.reason).toBe("导入即暂停");
 
     const fourth = await importMemories({ operationId: longOpId, store: backing, pack });
     expect(fourth).toEqual({ written: 0, skipped: 2, unreadable: [], cancelled: false, stoppedAt: 2 });
@@ -653,7 +654,7 @@ describe("MEM-11: Export v2 结构化字段、状态、通用对象关联与有�
           origin: "person",
           tags: ["tooling"],
           meta: { kind: "convention" },
-          state: { status: "paused", reason: "r1", atMs: 1 },
+          state: { status: "disabled", reason: "r1", atMs: 1 },
         },
         {
           ...MINE,
@@ -671,8 +672,7 @@ describe("MEM-11: Export v2 结构化字段、状态、通用对象关联与有�
 
     const variants: MemoryPackage[] = [
       { ...basePack, entries: [{ ...basePack.entries[0]!, state: { status: "active" } }, basePack.entries[1]!] },
-      { ...basePack, entries: [{ ...basePack.entries[0]!, state: { status: "paused", reason: "r2", atMs: 1 } }, basePack.entries[1]!] },
-      { ...basePack, entries: [{ ...basePack.entries[0]!, state: { status: "disabled", reason: "r1", atMs: 1 } }, basePack.entries[1]!] },
+      { ...basePack, entries: [{ ...basePack.entries[0]!, state: { status: "disabled", reason: "r2", atMs: 1 } }, basePack.entries[1]!] },
       { ...basePack, entries: [{ ...basePack.entries[0]!, tags: ["other"] }, basePack.entries[1]!] },
       { ...basePack, entries: [{ ...basePack.entries[0]!, meta: { kind: "fact" } }, basePack.entries[1]!] },
       { ...basePack, entries: [{ ...basePack.entries[0]!, text: "改成 yarn" }, basePack.entries[1]!] },
@@ -690,9 +690,7 @@ describe("MEM-11: Export v2 结构化字段、状态、通用对象关联与有�
     const entries = await into.list(MINE);
     const keyed = entries.find((each) => each.key?.key === "pkg-mgr")!;
     const unkeyed = entries.find((each) => each.key === undefined)!;
-    expect(keyed.paused?.reason).toBe("r1");
-    expect(keyed.disabled).toBeUndefined();
-    expect(unkeyed.paused).toBeUndefined();
+    expect(keyed.disabled?.reason).toBe("r1");
     expect(unkeyed.disabled).toBeUndefined();
   });
 
@@ -728,7 +726,7 @@ describe("MEM-11: Export v2 结构化字段、状态、通用对象关联与有�
           text: "第二条在停用前中断并被用户编辑",
           origin: "person",
           tags: [],
-          state: { status: "paused", reason: "初始暂停", atMs: 2 },
+          state: { status: "disabled", reason: "初始暂停", atMs: 2 },
         },
         {
           ...MINE,
@@ -742,9 +740,10 @@ describe("MEM-11: Export v2 结构化字段、状态、通用对象关联与有�
     const abortController = new AbortController();
     const abortOnSecondPause: MemoryStore = {
       ...backing,
-      pause: async (...args) => {
-        abortController.abort();
-        return backing.pause(...args);
+      disable: async (...args) => {
+        // Stop while switching off the second entry, after the first one is done.
+        if (args[1] === "初始暂停") abortController.abort();
+        return backing.disable(...args);
       },
     };
 
@@ -772,7 +771,7 @@ describe("MEM-11: Export v2 结构化字段、状态、通用对象关联与有�
       { expectedVersion: 1, operationId: "user-edit-second" },
     );
     expect(edited.version).toBe(2);
-    expect(edited.paused).toBeUndefined();
+    expect(edited.disabled).toBeUndefined();
 
     const retry = await importMemories({
       operationId: "op-preserve-post-import-edits",
@@ -788,7 +787,7 @@ describe("MEM-11: Export v2 结构化字段、状态、通用对象关联与有�
     const afterSecond = await backing.get(secondEntry.ref);
     expect(afterSecond?.version).toBe(2);
     expect(afterSecond?.text).toBe("用户已手动修改第二条正文");
-    expect(afterSecond?.paused).toBeUndefined();
+    expect(afterSecond?.disabled).toBeUndefined();
   });
 
   it("目标作用域内已墓碑化（remove）或已彻底清除（purge）的键值记忆在导入时作为冲突跳过，不抛未捕获 STORAGE_CONFLICT", async () => {

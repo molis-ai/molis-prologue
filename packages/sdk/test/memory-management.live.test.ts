@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createRuntime, createMemoryStore, type MemoryAuthorizationRequest, type MemoryBatchItem, type MemoryEntry, type MemoryPolicyConfig, type Runtime } from "../src/index.js";
+import { createRuntime, createMemoryStore, type MemoryAuthorizationRequest, type MemoryBatchItem, type MemoryRecord, type MemoryPolicyConfig, type Runtime } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 import { withoutObservations } from "./support/node-host.js";
 
@@ -37,7 +37,7 @@ async function ready(options: { root?: string; version?: number; limits?: Memory
   return { root, host, runtime, grants };
 }
 const input = (text: string) => ({ ...scope, text, origin: "person" });
-const item = (entry: MemoryEntry, mutation: MemoryBatchItem["mutation"], operationId = `op-${entry.ref.id}`): MemoryBatchItem =>
+const item = (entry: MemoryRecord, mutation: MemoryBatchItem["mutation"], operationId = `op-${entry.ref.id}`): MemoryBatchItem =>
   ({ ref: entry.ref, expectedVersion: entry.version, operationId, mutation });
 
 // Public Runtime, real Node storage, isolated directories and no model calls.
@@ -150,14 +150,14 @@ describe("bounded memory management", () => {
     expect((await runtime.memory.page({ ...scope, filter: { expired: true } })).items).toHaveLength(2);
   });
 
-  it("counts only a complete query and filters actual pause, expiry, source and tombstone state", async () => {
+  it("counts only a complete query and filters actual disable, expiry, source and tombstone state", async () => {
     const { runtime, host } = await ready();
     const active = await runtime.memory.write({ ...input("Active"), meta: { source: "manual" } });
     const paused = await runtime.memory.write({ ...input("Paused"), meta: { source: "imported" } });
     const expired = await runtime.memory.write({ ...input("Expires"), meta: { expiresAtMs: (await host.readClock()).wallTimeMs + 10_000 } });
-    await runtime.memory.pause(paused.ref, "a reason", { expectedVersion: 1, operationId: "pause" });
+    await runtime.memory.disable(paused.ref, "a reason", { expectedVersion: 1, operationId: "pause" });
     const clock = host.readClock.bind(host); host.readClock = async () => ({ ...await clock(), wallTimeMs: expired.meta.expiresAtMs! + 1 });
-    const byState = await runtime.memory.page({ ...scope, filter: { states: ["paused"], sources: ["imported"] } });
+    const byState = await runtime.memory.page({ ...scope, filter: { states: ["disabled"], sources: ["imported"] } });
     expect(byState.items.map((entry) => entry.ref.id)).toEqual([paused.ref.id]);
     expect(byState.total).toEqual({ kind: "exact", value: 1 });
     expect((await runtime.memory.page({ ...scope, filter: { expired: true } })).items.map((entry) => entry.ref.id)).toEqual([expired.ref.id]);
@@ -180,7 +180,7 @@ describe("bounded memory management", () => {
   it("fixes each action and observed version, excludes later creations and resumes the same operation", async () => {
     const first = await ready();
     const a = await first.runtime.memory.write(input("A")), b = await first.runtime.memory.write(input("B"));
-    const preview = await first.runtime.memory.preview({ ...scope, items: [item(a, { kind: "pause", reason: "person decided" }), item(b, { kind: "update", change: { text: "Edited B" } })] });
+    const preview = await first.runtime.memory.preview({ ...scope, items: [item(a, { kind: "disable", reason: "person decided" }), item(b, { kind: "update", change: { text: "Edited B" } })] });
     const added = await first.runtime.memory.write(input("Later creation"));
     const serialized = JSON.parse(JSON.stringify(preview));
     const result = await first.runtime.memory.mutateBatch({ preview: serialized });
@@ -204,7 +204,7 @@ describe("bounded memory management", () => {
   it("does not call a superseded committed operation a conflict when its batch is retried", async () => {
     const first = await ready();
     const a = await first.runtime.memory.write(input("A")), b = await first.runtime.memory.write(input("B"));
-    const preview = await first.runtime.memory.preview({ ...scope, items: [item(a, { kind: "update", change: { text: "Batch A" } }), item(b, { kind: "pause", reason: "Batch B" })] });
+    const preview = await first.runtime.memory.preview({ ...scope, items: [item(a, { kind: "update", change: { text: "Batch A" } }), item(b, { kind: "disable", reason: "Batch B" })] });
     expect((await first.runtime.memory.mutateBatch({ preview })).results.map((result) => result.status)).toEqual(["completed", "completed"]);
     await first.runtime.memory.update(a.ref, { text: "Later personal edit" }, { expectedVersion: 2, operationId: "later-edit" });
     await first.runtime.shutdown(); runtimes.splice(runtimes.indexOf(first.runtime), 1);
@@ -218,25 +218,25 @@ describe("bounded memory management", () => {
     ]);
     expect(commits).toBe(0);
     expect((await again.runtime.memory.get(a.ref))?.text).toBe("Later personal edit");
-    expect((await again.runtime.memory.page({ ...scope, filter: { states: ["paused"] } })).items).toMatchObject([{ ref: b.ref, version: 2 }]);
+    expect((await again.runtime.memory.page({ ...scope, filter: { states: ["disabled"] } })).items).toMatchObject([{ ref: b.ref, version: 2 }]);
   });
 
   it("keeps a completed mutation and does not dispatch remaining items after cancellation", async () => {
     const { runtime, host } = await ready();
     const a = await runtime.memory.write(input("A")), b = await runtime.memory.write(input("B"));
-    const preview = await runtime.memory.preview({ ...scope, items: [item(a, { kind: "pause", reason: "pause A" }), item(b, { kind: "pause", reason: "pause B" })] });
+    const preview = await runtime.memory.preview({ ...scope, items: [item(a, { kind: "disable", reason: "pause A" }), item(b, { kind: "disable", reason: "pause B" })] });
     const controller = new AbortController(), commit = host.storage.commit.bind(host.storage); let commits = 0;
     host.storage.commit = async (request) => { const receipt = await commit(request); if (request.kind.endsWith("~memories")) { commits += 1; controller.abort(); } return receipt; };
     const result = await runtime.memory.mutateBatch({ preview, signal: controller.signal });
     expect(result.results).toMatchObject([{ status: "completed", version: 2 }, { status: "not-executed", reason: "cancelled" }]);
     expect(commits).toBe(1);
-    expect((await runtime.memory.get(b.ref))?.paused).toBeUndefined();
+    expect((await runtime.memory.get(b.ref))?.disabled).toBeUndefined();
   });
 
   it("retains unknown commit facts, stops remaining items and reconciles after a real restart", async () => {
     const first = await ready();
     const a = await first.runtime.memory.write(input("A")), b = await first.runtime.memory.write(input("B"));
-    const preview = await first.runtime.memory.preview({ ...scope, items: [item(a, { kind: "update", change: { text: "A committed" } }), item(b, { kind: "pause", reason: "pause B" })] });
+    const preview = await first.runtime.memory.preview({ ...scope, items: [item(a, { kind: "update", change: { text: "A committed" } }), item(b, { kind: "disable", reason: "pause B" })] });
     const commit = first.host.storage.commit.bind(first.host.storage), get = first.host.storage.get.bind(first.host.storage);
     let lost = false, commits = 0;
     first.host.storage.commit = async (request) => {
@@ -257,7 +257,7 @@ describe("bounded memory management", () => {
   it("reports a missing non-purge retry as unknown and does not dispatch its remaining item", async () => {
     const { runtime, host } = await ready();
     const a = await runtime.memory.write(input("A")), b = await runtime.memory.write(input("B"));
-    const preview = await runtime.memory.preview({ ...scope, items: [item(a, { kind: "pause", reason: "Pause A" }), item(b, { kind: "pause", reason: "Pause B" })] });
+    const preview = await runtime.memory.preview({ ...scope, items: [item(a, { kind: "disable", reason: "Pause A" }), item(b, { kind: "disable", reason: "Pause B" })] });
     await runtime.memory.purge(a.ref, { expectedVersion: 1, operationId: "separate-purge" });
     let commits = 0;
     const commit = host.storage.commit.bind(host.storage);
@@ -272,7 +272,7 @@ describe("bounded memory management", () => {
   it("rechecks grants after preview and validates the entire decision before any dispatch", async () => {
     const { runtime, host, grants } = await ready();
     const a = await runtime.memory.write(input("A")), b = await runtime.memory.write(input("B"));
-    const preview = await runtime.memory.preview({ ...scope, items: [item(a, { kind: "pause", reason: "Pause A" }), item(b, { kind: "pause", reason: "Pause B" })] });
+    const preview = await runtime.memory.preview({ ...scope, items: [item(a, { kind: "disable", reason: "Pause A" }), item(b, { kind: "disable", reason: "Pause B" })] });
     let commits = 0;
     const commit = host.storage.commit.bind(host.storage);
     host.storage.commit = async (request) => { commits += 1; return commit(request); };
@@ -305,7 +305,7 @@ describe("bounded memory management", () => {
   it("leaves all items undispatched on cancellation before the batch starts", async () => {
     const { runtime, host } = await ready();
     const entry = await runtime.memory.write(input("Remains"));
-    const preview = await runtime.memory.preview({ ...scope, items: [item(entry, { kind: "pause", reason: "Pause" })] });
+    const preview = await runtime.memory.preview({ ...scope, items: [item(entry, { kind: "disable", reason: "Pause" })] });
     let commits = 0;
     const commit = host.storage.commit.bind(host.storage);
     host.storage.commit = async (request) => { commits += 1; return commit(request); };

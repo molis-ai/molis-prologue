@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createRuntime, type MemoryAuthorizationRequest, type MemoryEntry, type MemoryInput, type Runtime } from "../src/index.js";
+import { createRuntime, type MemoryAuthorizationRequest, type MemoryRecord, type MemoryInput, type Runtime } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 
@@ -40,7 +40,7 @@ async function ready(options: { root?: string; modes?: readonly ("append" | "rej
 function create(operationId = "create"): Extract<MemoryInput, { mode: "reject" }> {
   return { ...OWNER, mode: "reject", key: KEY, expectedVersion: 0, operationId, text: "Use pnpm", origin: "person" };
 }
-function replace(entry: MemoryEntry, operationId = "replace", text = "Use npm"): Extract<MemoryInput, { mode: "replace" }> {
+function replace(entry: MemoryRecord, operationId = "replace", text = "Use npm"): Extract<MemoryInput, { mode: "replace" }> {
   return { ...OWNER, mode: "replace", ref: entry.ref, key: entry.key!, expectedVersion: entry.version, operationId,
     text, origin: "person correction", tags: [...entry.tags], meta: entry.meta };
 }
@@ -124,7 +124,7 @@ describe("business-key conditional writes", () => {
     await expect(restricted.runtime.memoryCandidates.settleInto(candidate.ref, { ref: one.ref, expectedVersion: 1, change: { text: candidate.text } },
       { by: "person" }, { expectedVersion: 1, operationId: "settle" })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
     expect(writes).toBe(0);
-    expect((await restricted.runtime.memoryCandidates.discard(candidate.ref, { expectedVersion: 1, operationId: "discard" })).state).toBe("discarded");
+    expect((await restricted.runtime.memory.remove(candidate.ref, { expectedVersion: 1, operationId: "discard" })).tombstoned).toBe(true);
     expect((await restricted.runtime.memory.get(one.ref))?.text).toBe("Use pnpm");
   });
 
@@ -147,7 +147,7 @@ describe("business-key conditional writes", () => {
     const reopened = await ready({ root: first.root });
     await reopened.runtime.memory.hydrate([OWNER]);
     expect(await reopened.runtime.memory.get(one.ref)).toEqual(one);
-    expect((await first.runtime.memoryCandidates.discard(candidate.ref, { expectedVersion: 1, operationId: "discard-after-invalid-ref" })).state).toBe("discarded");
+    expect((await first.runtime.memory.remove(candidate.ref, { expectedVersion: 1, operationId: "discard-after-invalid-ref" })).tombstoned).toBe(true);
     const two = await first.runtime.memory.update(one.ref, { text: "Use npm" }, { expectedVersion: 1, operationId: "valid-ref" });
     expect(two.supersedes).toEqual({ ref: one.ref, version: 1 });
     expect(await reopened.runtime.memory.get(one.ref)).toEqual(two);
@@ -208,7 +208,7 @@ describe("business-key conditional writes", () => {
     const record = (await first.runtime.store.list({ kind: "memories" })).records[0]!;
     const body = JSON.parse(new TextDecoder().decode(await first.runtime.store.readSecure({ kind: "memories", id: record.id })));
     if (variant === "forged-key") body.key.key = "different identity";
-    const shape = variant === "future-shape" ? 99 : 1;
+    const shape = variant === "future-shape" ? 99 : 2;
     const written = await first.runtime.store.commit({ kind: "memories", id: record.id, expectedVersion: record.version,
       metadata: { ...record.metadata, shape }, secureBody: new TextEncoder().encode(JSON.stringify(body)) });
     const reopened = await ready({ root: first.root });
@@ -237,7 +237,7 @@ describe("business-key conditional writes", () => {
     expect(writes).toBe(2);
   });
 
-  it("cancels in the final commit guard and keeps paused state across replacement", async () => {
+  it("cancels in the final commit guard and keeps disabled state across replacement", async () => {
     const abort = new AbortController(); let armed = false;
     // Cancelled after the replacement's one App decision: only the final commit guard can still stop it.
     const { runtime, host } = await ready({ authorize: async (request) => {
@@ -251,11 +251,11 @@ describe("business-key conditional writes", () => {
     await expect(runtime.memory.write({ ...replace(one), signal: abort.signal })).rejects.toMatchObject({ code: "CANCELLED" });
     expect(writes).toBe(0);
     expect((await runtime.memory.get(one.ref))?.version).toBe(1);
-    const paused = await runtime.memory.pause(one.ref, "person paused", { expectedVersion: 1, operationId: "pause" });
+    const paused = await runtime.memory.disable(one.ref, "person paused", { expectedVersion: 1, operationId: "pause" });
     const changed = await runtime.memory.write(replace(paused, "replace-paused"));
-    expect(changed.paused).toEqual(paused.paused);
+    expect(changed).toMatchObject({ status: "disabled", disabled: paused.disabled });
     const resumed = await runtime.memory.resume(one.ref, { expectedVersion: changed.version, operationId: "resume" });
-    expect(resumed.paused).toBeUndefined();
+    expect(resumed).toMatchObject({ status: "active" }); expect(resumed.disabled).toBeUndefined();
   });
 
   it.each(["remove", "purge"] as const)("never resurrects a %s key after reopening", async (action) => {

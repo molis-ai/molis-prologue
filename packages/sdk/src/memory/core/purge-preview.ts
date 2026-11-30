@@ -1,16 +1,14 @@
 import { createPrologueError, isPrologueError, stableStringify, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
-import { checkMemoryCancellation, freezeMemoryValue, memoryRegistryScope, MEMORY_REGISTRY_VERSION, type MemoryEntry, type MemoryRowStore, type MemoryScope, type MemoryStoredRow, type StoredMemory } from "./memory-record.js";
+import { checkMemoryCancellation, freezeMemoryValue, memoryRegistryScope, MEMORY_REGISTRY_VERSION, type MemoryRecord, type MemoryRowStore, type MemoryScope, type MemoryStoredRow, type StoredMemory } from "./memory-record.js";
 import type { MemoryAccess, MemoryAccessRequest, MemoryAccessTarget, MemoryGrant } from "./access.js";
-import type { ScopedCandidate } from "./candidates.js";
-import type { StoredCandidate } from "./candidate-records.js";
 import type { MemorySourceRef } from "./candidate-sources.js";
 import { memoryDataFields, snapshotMemoryContent } from "./content.js";
 import { normalizeMemoryScan, scanMemoryPage, type MemoryScopeScanInput } from "./scope-scan.js";
 
-import { assertSessionPurgeSelection, invalidPurgeSelection, normalizePurgePage, type MemorySessionPurgePreviewInput, type MemorySessionPurgeSelection } from "./purge-selection.js";
+import { assertSessionPurgeSelection, normalizePurgePage, type MemorySessionPurgePreviewInput, type MemorySessionPurgeSelection } from "./purge-selection.js";
 
-export interface DecodedPurgeRow<T> {
-  readonly value: T;
+export interface DecodedPurgeRow {
+  readonly value: StoredMemory;
   readonly target: MemoryAccessTarget;
 }
 
@@ -22,15 +20,14 @@ export type MemoryPurgePreviewInput = MemoryScopedPurgePreviewInput | MemorySess
 type TargetIdentity = {
   readonly expectedVersion: number;
   readonly identity: { readonly scope: MemoryScope; readonly owner: string };
-  readonly sessionRef?: MemoryEntry["meta"]["sessionRef"];
+  readonly sessionRef?: MemoryRecord["meta"]["sessionRef"];
 };
-export type MemoryPurgePreviewItem = TargetIdentity & (
-  | { readonly kind: "memory"; readonly ref: MemoryEntry["ref"];
-      readonly state: "active" | "paused" | "disabled" | "tombstoned" }
-  | { readonly kind: "memory-candidate"; readonly ref: ScopedCandidate["ref"]; readonly state: ScopedCandidate["state"];
-      /** null means no persisted source identity, not proof that no source exists. Never resolves source bodies. */
-      readonly sources: readonly MemorySourceRef[] | null }
-);
+export type MemoryPurgePreviewItem = TargetIdentity & {
+  readonly ref: MemoryRecord["ref"];
+  readonly state: MemoryRecord["status"] | "tombstoned";
+  /** Persisted source identities only; absence is not proof that no source exists. Never resolves source bodies. */
+  readonly sources?: readonly MemorySourceRef[];
+};
 export interface MemoryPurgePreviewPage {
   /** Page-local result; earlier partial pages cannot be erased by a later completed page. */
   readonly outcome: "completed" | "partial" | "cancelled";
@@ -40,7 +37,7 @@ export interface MemoryPurgePreviewPage {
   readonly exhausted: boolean;
 }
 export interface MemoryRecoveryInput {
-  readonly ref: ExactRef<"memory"> | ExactRef<"memory-candidate">;
+  readonly ref: ExactRef<"memory">;
   readonly identity: { readonly scope: MemoryScope; readonly owner: string };
   readonly signal?: AbortSignal;
 }
@@ -53,20 +50,17 @@ export type MemoryRecoveryStore = Pick<MemoryRowStore, "get" | "scanValidated"> 
     Promise<{ readonly at: number; readonly tombstoned: boolean } | undefined>;
 };
 type Result = { readonly item: MemoryPurgePreviewItem; readonly assertSession: () => void };
-type Value = StoredMemory | StoredCandidate;
-
 /** Online deletion identities; the existing owner retains the queue, authority and actual purge. */
-export class MemoryPurgePreview<T extends Value> {
+export class MemoryPurgePreview {
   constructor(private readonly store: Pick<MemoryRowStore, "scanValidated" | "scanIdentities" | "inspectIdentity" | "get"> | undefined,
     private readonly access: MemoryAccess,
-    private readonly decode: (row: MemoryStoredRow, scope: { scope: MemoryScope; owner: string }) => DecodedPurgeRow<T>) {}
+    private readonly decode: (row: MemoryStoredRow, scope: { scope: MemoryScope; owner: string }) => DecodedPurgeRow) {}
 
   async run(request: MemoryPurgePreviewInput, enqueue: <V>(work: () => Promise<V>) => Promise<V>): Promise<MemoryPurgePreviewPage> {
     if (request !== null && typeof request === "object" && Object.prototype.hasOwnProperty.call(request, "selection")) {
-      const fixed = normalizePurgePage(request as MemorySessionPurgePreviewInput, this.access, ["kind", "selection", "limit", "cursor", "signal"], input => {
-        if (!["memory", "memory-candidate"].includes(input.kind)) invalidPurgeSelection();
+      const fixed = normalizePurgePage(request as MemorySessionPurgePreviewInput, this.access, ["selection", "limit", "cursor", "signal"], input => {
         assertSessionPurgeSelection(input.selection);
-        return { kind: input.kind, selection: input.selection };
+        return { selection: input.selection };
       });
       return enqueue(() => this.previewSession(fixed));
     }
@@ -82,12 +76,10 @@ export class MemoryPurgePreview<T extends Value> {
       || held.identity === null || typeof held.identity !== "object"
       || Object.keys(held.identity).some(key => !["scope", "owner"].includes(key)))
       throw createPrologueError("MEMORY_NOT_ACCEPTED", "Recovery inspection requires an exact scope and owner.");
-    const kind = held.ref?.kind;
-    if (kind !== "memory" && kind !== "memory-candidate")
-      throw createPrologueError("MEMORY_NOT_ACCEPTED", "Recovery inspection requires an exact memory reference.");
-    const ref = validateExactRef(held.ref, kind);
+    if (held.ref?.kind !== "memory") throw createPrologueError("MEMORY_NOT_ACCEPTED", "Recovery inspection requires an exact memory reference.");
+    const ref = validateExactRef(held.ref, "memory");
     if (ref.revision !== 1) throw createPrologueError("MEMORY_NOT_ACCEPTED", "Recovery inspection requires the canonical reference revision.");
-    const fixed = normalizeMemoryScan({ kind, ...held.identity, ...(held.signal === undefined ? {} : { signal: held.signal }) }, this.access);
+    const fixed = normalizeMemoryScan({ ...held.identity, ...(held.signal === undefined ? {} : { signal: held.signal }) }, this.access);
     const input = fixed.input;
     // One decision: may this caller delete that exact original? Inspection is how a deletion is prepared.
     const grant = await this.access.authorize({ operation: "delete", scopes: [{ scope: input.scope, owner: input.owner }], refs: [ref] });
@@ -100,7 +92,7 @@ export class MemoryPurgePreview<T extends Value> {
       if (row === undefined || row.at !== identity.at) throw createPrologueError("STORAGE_CONFLICT", "The inspected memory changed.");
       const decoded = this.decode(row, input);
       // A half-made candidate decision is an ordinary purgeable original, not an unresolved identity.
-      if (decoded.target.ref.kind !== ref.kind || decoded.target.ref.id !== ref.id)
+      if (decoded.target.ref.id !== ref.id)
         throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "The inspected memory has an unresolved identity.");
       result = await this.inspect(decoded, input, grant);
     }
@@ -109,7 +101,7 @@ export class MemoryPurgePreview<T extends Value> {
       : { state: identity === undefined ? "absent" : "cleared" });
   }
 
-  private async inspect(decoded: DecodedPurgeRow<T>, input: { readonly signal?: AbortSignal; readonly selection?: MemorySessionPurgeSelection }, grant: MemoryGrant): Promise<Result> {
+  private async inspect(decoded: DecodedPurgeRow, input: { readonly signal?: AbortSignal; readonly selection?: MemorySessionPurgeSelection }, grant: MemoryGrant): Promise<Result> {
     const target = decoded.target, request: MemoryAccessRequest = { action: "delete" as const, target,
       ...(input.selection === undefined ? {} : { purgeSelection: input.selection }) };
     if (target.sessionRef !== undefined && this.access.observeSession === undefined)
@@ -121,14 +113,8 @@ export class MemoryPurgePreview<T extends Value> {
     const base = { expectedVersion: target.version, identity: { scope: target.scope, owner: target.owner },
       ...(target.sessionRef === undefined ? {} : { sessionRef: target.sessionRef }) };
     const value = decoded.value;
-    let item: MemoryPurgePreviewItem;
-    if (target.ref.kind === "memory-candidate" && "state" in value) {
-      item = { ...base, kind: "memory-candidate", ref: target.ref, state: value.state,
-        sources: value.sources?.map(({ eventId, version }) => ({ eventId, version })) ?? null };
-    } else if (target.ref.kind === "memory" && "tombstoned" in value) {
-      item = { ...base, kind: "memory", ref: target.ref,
-        state: value.tombstoned ? "tombstoned" : value.disabled ? "disabled" : value.paused ? "paused" : "active" };
-    } else throw createPrologueError("MEMORY_NOT_ACCEPTED", "That purge preview has an unsupported identity.");
+    const item: MemoryPurgePreviewItem = { ...base, ref: target.ref, state: value.tombstoned ? "tombstoned" : value.status,
+      ...(value.sources === undefined ? {} : { sources: value.sources.map(({ eventId, version }) => ({ eventId, version })) }) };
     return { item, assertSession: session?.assertCurrent ?? (() => {}) };
   }
 
@@ -153,7 +139,7 @@ export class MemoryPurgePreview<T extends Value> {
       const row = await this.store.get(address, identity.id, 1);
       checkMemoryCancellation(input.signal);
       if (row === undefined || row.at !== identity.at) throw createPrologueError("STORAGE_CONFLICT", "A Session purge scan changed.");
-      let decoded: DecodedPurgeRow<T>;
+      let decoded: DecodedPurgeRow;
       try {
         const raw = row.value as { scope?: MemoryScope; owner?: string } | undefined;
         if (!raw || !["user", "app", "project", "session", "character"].includes(raw.scope!) || typeof raw.owner !== "string" || !raw.owner.trim()
@@ -183,7 +169,7 @@ export class MemoryPurgePreview<T extends Value> {
       const { page } = await scanMemoryPage({ scan: this.store?.scanValidated?.bind(this.store) }, fixed);
       checkMemoryCancellation(input.signal);
       for (const row of page.rows) {
-        let decoded: DecodedPurgeRow<T>;
+        let decoded: DecodedPurgeRow;
         try { decoded = this.decode(row, input); } catch (error) {
           if (isPrologueError(error) && ["MEMORY_NOT_ACCEPTED", "MEMORY_META_INVALID", "REGISTRY_SHAPE_AHEAD", "STORAGE_RECONCILE_REQUIRED"].includes(error.code)) {
             issues.push({ code: error.code }); continue;

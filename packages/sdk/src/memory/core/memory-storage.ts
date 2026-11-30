@@ -3,9 +3,9 @@ import {
 MEMORY_ROW_SHAPE, MEMORY_REGISTRY_VERSION, memoryRegistryScope,
 checkMemoryCancellation,
 decodeMemoryRow,encodeMemoryOwner,isBadMemoryRow,
-freezeMemoryValue,restoreMemoryEntry,serializeMemoryEntry,
+freezeMemoryValue,restoreMemoryRecord,serializeMemoryRecord,
 type MemoryDeletedIdentity,
-type MemoryBusinessKey,type MemoryEntry,type MemoryInput,
+type MemoryBusinessKey,type MemoryRecord,type MemoryInput,
 type MemoryRecordCondition,type MemoryRevision,
 type MemoryScope,type StoredMemory
 } from "./memory-record.js";
@@ -14,7 +14,7 @@ import { registryRecordId, type RegistryObservation } from "../../runtime/core/i
 import type { MemoryStoreInput } from "./memory.js";
 
 export interface Held {
-  entry: MemoryEntry;
+  entry: MemoryRecord;
   deletedIdentity?: MemoryDeletedIdentity;
   at?: number;
   lastOperation?: StoredMemory["lastOperation"];
@@ -24,8 +24,8 @@ export interface Held {
 }
 
 /** Preserve valid legacy addresses; shorten only the repeated operation identity. */
-export async function appendCreationId(scope: MemoryScope, owner: string, key: string, candidateId?: string): Promise<string> {
-  const encoded = encodeMemoryOwner(owner), legacy = candidateId ?? `once.${scope}.${encoded.length}.${encoded}.${encodeMemoryOwner(key)}`;
+export async function appendCreationId(scope: MemoryScope, owner: string, key: string): Promise<string> {
+  const encoded = encodeMemoryOwner(owner), legacy = `once.${scope}.${encoded.length}.${encoded}.${encodeMemoryOwner(key)}`;
   const storageId = (id: string): string => registryRecordId(memoryRegistryScope(scope, owner), id, MEMORY_REGISTRY_VERSION);
   try { assertStorageSegment(storageId(legacy), "id"); return legacy; }
   catch (error) { if (!isPrologueError(error) || error.code !== "STORAGE_KEY_INVALID") throw error; }
@@ -49,7 +49,7 @@ export class MemoryRecords {
   private readonly authentication = new WeakMap<Held, object>();
   readonly creations = new Map<string, string | undefined>();
   private creationWrites = Promise.resolve();
-  enqueueCreation = <T>(work: () => Promise<T>): Promise<T> => {
+  enqueueWrite = <T>(work: () => Promise<T>): Promise<T> => {
     const run = this.creationWrites.then(work, work);
     this.creationWrites = run.then(() => undefined, () => undefined);
     return run;
@@ -76,16 +76,32 @@ export class MemoryRecords {
 
   appendCreationId = appendCreationId;
 
-  save = async (entry: MemoryEntry, condition: MemoryRecordCondition): Promise<number | undefined> => {
+  save = async (entry: MemoryRecord, condition: MemoryRecordCondition): Promise<number | undefined> => {
     if (this.input.store === undefined) { const current = await condition.beforeCommit?.(); current?.(); checkMemoryCancellation(condition.signal); return undefined; }
     const receipt = await this.input.store.put({
       scope: this.scopeOf(entry.scope, entry.owner), id: entry.ref.id, version: this.ROW_VERSION, shape: this.SHAPE,
       expectedAt: condition.expectedAt,
       ...(condition.signal === undefined ? {} : { signal: condition.signal }),
-      value: serializeMemoryEntry(entry, condition),
+      value: serializeMemoryRecord(entry, condition),
       ...(condition.beforeCommit === undefined ? {} : { beforeCommit: condition.beforeCommit }),
     });
     return receipt.at;
+  };
+
+  /**
+   * Several records in one all-or-nothing Host commit, each CAS on its own observed storage version, behind one fence.
+   * A stale row, a refused fence or a cancellation writes none of them.
+   */
+  saveAll = async (rows: readonly { readonly entry: MemoryRecord; readonly condition: MemoryRecordCondition }[],
+    beforeCommit: () => Promise<void | (() => void)>, signal?: AbortSignal): Promise<readonly (number | undefined)[]> => {
+    const store = this.input.store;
+    if (store === undefined) { const current = await beforeCommit(); current?.(); checkMemoryCancellation(signal); return rows.map(() => undefined); }
+    if (store.putBatch === undefined) throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", "This memory store cannot commit several records atomically.");
+    const receipts = await store.putBatch(rows.map(({ entry, condition }) => ({
+      scope: this.scopeOf(entry.scope, entry.owner), id: entry.ref.id, version: this.ROW_VERSION, shape: this.SHAPE,
+      value: serializeMemoryRecord(entry, condition), expectedAt: condition.expectedAt,
+    })), { beforeCommit, ...(signal === undefined ? {} : { signal }) });
+    return receipts.map((receipt) => receipt.at);
   };
 
   assertCurrent = (entries: readonly { readonly id: string; readonly version: number }[]): void => {
@@ -106,9 +122,9 @@ export class MemoryRecords {
     }
   };
 
-  restore = (row: StoredMemory, at: number, expected?: { readonly held: Held | undefined }): MemoryEntry => {
+  restore = (row: StoredMemory, at: number, expected?: { readonly held: Held | undefined }): MemoryRecord => {
     this.assertRestorable(row, at);
-    const entry = restoreMemoryEntry(row);
+    const entry = restoreMemoryRecord(row);
     const current = this.held.get(row.id);
     // The same storage version is the same row: keep the existing canonical owner rather than
     // invalidating another read merely by allocating an equivalent Held.
@@ -129,7 +145,7 @@ export class MemoryRecords {
     return entry;
   };
 
-  existingCreation = async (id: string, request: MemoryInput, creationInput: string): Promise<MemoryEntry | undefined> => {
+  existingCreation = async (id: string, request: MemoryInput, creationInput: string): Promise<MemoryRecord | undefined> => {
     if (this.creations.has(id) && this.creations.get(id) === undefined) {
       throw createPrologueError("MEMORY_NOT_ACCEPTED", "That memory creation key was purged and cannot be reused.");
     }
@@ -285,7 +301,8 @@ export class MemoryRecords {
     return batches;
   }
 
-  entriesFor = (scope: MemoryScope, owner: string): MemoryEntry[] =>
+  /** Live records of one scope, candidates included; callers pick the statuses they serve. */
+  recordsFor = (scope: MemoryScope, owner: string): MemoryRecord[] =>
     [...this.held.values()]
       .map((entry) => entry.entry)
       .filter((entry) => entry.scope === scope && entry.owner === owner && !entry.tombstoned && !this.unreadable.has(entry.ref.id));

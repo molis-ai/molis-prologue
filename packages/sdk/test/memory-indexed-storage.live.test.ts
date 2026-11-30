@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRuntime, createMemoryStore, createRegistryStore, type StoredMemory,
-  type Runtime, type MemoryAuthority, type MemoryAuthorizationRequest, type MemoryEntry } from "../src/index.js";
+  type Runtime, type MemoryAuthority, type MemoryAuthorizationRequest, type MemoryRecord } from "../src/index.js";
 import { ScopedStorage, type RegistryObservation } from "../src/runtime/core/index.js";
 import { createNodeHost, openNodeRecoveryInspection, openNodeRecoveryMaintenance } from "../src/node.js";
 import { storeSnapshot } from "./support/node-host.js";
@@ -167,7 +167,7 @@ describe("indexed public Memory: existing authorization, rounds, budget and cold
     await f.runtime.memory.write({ ...FOREIGN, text: "evicts the other owner's proof", origin: "person" });
     const rows = createRegistryStore<StoredMemory>({ store: new ScopedStorage(f.host.storage, f.runtime.identity), kind: "memories" });
     let armed = false, switched = 0, newest: object | undefined;
-    let canonical: MemoryEntry;
+    let canonical: MemoryRecord;
     const interleave = async (source: RegistryObservation<StoredMemory>): Promise<void> => {
       if (!armed) return;
       armed = false; switched++;
@@ -236,7 +236,7 @@ describe("indexed public Memory: existing authorization, rounds, budget and cold
   it("prefix and old-reader fallback return every exact owner's complete entry after one App decision", async () => {
     const f = await setup();
     try {
-      const entries: MemoryEntry[] = [];
+      const entries: MemoryRecord[] = [];
       for (const text of ["first complete entry", "second complete entry", "third complete entry"])
         entries.push(await f.runtime.memory.write({ ...OWNER, text, origin: "person", tags: ["original"], meta: {
           classification: { scenes: ["coding"], lifecycle: "long-term" }, evidence: [{ kind: "original", text, atMs: 10 }],

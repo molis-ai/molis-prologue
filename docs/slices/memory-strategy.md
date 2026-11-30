@@ -17,7 +17,9 @@
 - **读路径单次授权、单次读取（`OM-M01`）**：每次操作向 App 问一次；list/page/recall/预览在读存储前按范围问，之后逐条只走 SDK 规则；删除初次许可后的持久重读、第二次与最终全集许可、两轮恢复、canonical 二次刷新与 `stableStringify` 逐字段比较。`storageCost` 脱敏随回调一起删除，物理成本照实报告（`OM-M13` 的这一部分）。
 - **读路径法医删除（`OM-M05`）**：行解码只核对形状号、行身份/scope/owner 与读取用到的字段；不再重算业务 key 摘要与候选创建 ID、不再逐行校验 meta/lastOperation/创建意图，修订历史在 `history`/`restore` 时才校验。整范围读取遇到读不了的单行跳过且不改写。
 
-尚未落地、仍待后续刀的部分（单表 `MemoryRecord`、平铺 `AgentStartInput.memory` 等）见瘦身合同原条款。下文凡提到上述已删除回调、二次复读或逐行法医校验的历史条款均失效。
+- **单表 `MemoryRecord`（`PS-11` / `OM-M06`）**：候选与正式记忆合为一种记录、一个存储 kind（`memories`）与一个写主人，`status: "candidate" | "active" | "disabled"`（paused 并入 disabled）。`candidate → active` 是同一记录上的一次 CAS，只由人（accept）或 App 登记策略（promote）触发；删除跨表晋升账本、预占、决定封存与 `memory-candidates` registry。旧两表数据不迁移。
+
+尚未落地、仍待后续刀的部分（平铺 `AgentStartInput.memory`、`expectedVersion`/`operationId`/`reason` 改可选等）见瘦身合同原条款。下文凡提到上述已删除回调、二次复读、逐行法医校验、候选与正式两表、预占 / 封存 / 补交关联、paused 状态的历史条款均失效。
 
 ## MEM-10 / MEM-11 / MEM-19：单条有界版本、恢复与版本化导出导入 v2（2026-11-14）
 
