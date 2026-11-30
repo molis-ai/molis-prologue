@@ -375,6 +375,48 @@ describe("one unknown write pauses writes in its whole session tree (H1, option 
     } finally { await t.runtime.shutdown(); }
   }, 20_000);
 
+  it("a model fork of a session in a paused tree is refused like a new dispatch, nothing forked; after reconcile it forks", async () => {
+    const reconciled = gate();
+    let parentId = "";
+    const t = await pausedTree({
+      unknown: ["a.mjs"],
+      fill: () => ({ __PARENT__: parentId }),
+      hold: (who, nth) => (who === "parent" && nth === 4 ? reconciled.opened : undefined),
+      script: {
+        parent: [
+          callFrames("dispatch-a", "dispatch-subagent", { instruction: "CHILD-A: execute once", tools: ["run-command"], idempotencyKey: "a", maxTurns: 2 }),
+          callFrames("list-before", "session-list", {}),
+          callFrames("fork-paused", "session-fork", { session: "__PARENT__", inheritance: "all" }),
+          callFrames("list-paused", "session-list", {}),
+          callFrames("fork-after", "session-fork", { session: "__PARENT__", inheritance: "all" }),
+          sayFrames("Parent done"),
+        ],
+        a: [callFrames("a-write", "run-command", commandArgs("a.mjs"))],
+        b: [],
+        other: [],
+      },
+    });
+    try {
+      const session = await t.runtime.sessions.create();
+      parentId = session.ref.id;
+      const parent = await t.startIn(session, "PARENT-TASK: delegate", "parent");
+      await until(() => resultOf(parent.events, "list-paused") !== undefined);
+      expect(resultOf(parent.events, "fork-paused")).toMatchObject({ outcome: "failed", errorCode: "EFFECT_PAUSED_FOR_RECONCILE" });
+      expect(resultOf(parent.events, "fork-paused")?.text).toContain("Writes and new subagents in this session tree are paused");
+      const before = new Set(resultOf(parent.events, "list-paused")?.text.split("\n"));
+      const [unknown] = t.runtime.effects.openEffects();
+      await t.runtime.effects.reconcile(unknown!.ref, { kind: "known-not-happened", why: "the target shows no trace of it" });
+      reconciled.open();
+      expect((await parent.ended).type).toBe("completed");
+      const forked = /^session (\S+)$/u.exec(resultOf(parent.events, "fork-after")?.text ?? "")?.[1];
+      expect(forked, resultOf(parent.events, "fork-after")?.text).toEqual(expect.any(String));
+      // Nothing was forked while paused: the only new session is the one forked after reconcile.
+      expect(before).toEqual(new Set(resultOf(parent.events, "list-before")?.text.split("\n")));
+      expect(before.has(forked!)).toBe(false);
+      expect(t.ran).toEqual(["a.mjs"]);
+    } finally { await t.runtime.shutdown(); }
+  }, 20_000);
+
   it("a person's confirmation that the write happened closes it without redoing it: the tree resumes and the model is told not to redo it", async () => {
     const reconciled = gate();
     const t = await pausedTree({

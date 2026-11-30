@@ -58,6 +58,7 @@ export function wireToolRunner(
     | "sharedSystemToolDeps"
     | "store"
     | "sessionLifecycle"
+    | "effectTreePause"
     | "ledgerFailures"
   >,
   launch: Pick<
@@ -409,6 +410,7 @@ export function wireToolRunner(
                 collaboration: () => runCells.collaboration?.binding,
                 boards: scope.boards,
                 sameTree: (to) => sameSubagentTree(session.ref.id, to, subagentRegistry.list()),
+                paused: (id) => scope.effectTreePause.pausedNotice(id),
               }),
           }
         : {}),
