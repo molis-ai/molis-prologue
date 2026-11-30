@@ -1,8 +1,9 @@
 import { createNodeHost } from "../src/node.js";
 import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   createRuntime,
   redactText,
@@ -13,6 +14,29 @@ import {
 import { createMemoryHost } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
+
+/*
+ * The provider these runs reach: a real HTTP server on loopback that refuses every request with 405, so each run
+ * really goes out through the Node Host and ends `failed`. These cases are about the ledger, not the provider. A
+ * public host answered the same 405, but its round trip (1-3 s on a real network, more under load) was most of each
+ * case and pushed cases with two runs past the 5 s default.
+ */
+let provider: Server;
+let endpoint: string;
+beforeAll(async () => {
+  provider = createServer((request, response) => {
+    request.resume();
+    request.on("end", () => response.writeHead(405).end());
+  });
+  await new Promise<void>((resolve) => provider.listen(0, "127.0.0.1", resolve));
+  const address = provider.address();
+  if (address === null || typeof address === "string") throw new Error("missing endpoint");
+  endpoint = `http://127.0.0.1:${String(address.port)}/v1`;
+});
+afterAll(async () => {
+  provider.closeAllConnections();
+  await new Promise<void>((resolve) => provider.close(() => resolve()));
+});
 
 async function failure(run: () => Promise<unknown>): Promise<PrologueError> {
   try {
@@ -37,7 +61,7 @@ async function bootNode(storageRoot: string): Promise<Runtime> {
   return createRuntime({
     app: APP,
     host: createNodeHost({ storageRoot }),
-    network: { model: true },
+    network: { model: true, loopback: true },
   });
 }
 
@@ -48,11 +72,12 @@ async function runOnce(runtime: Runtime, session: Session, text: string) {
   });
   const run = await session.startRun({
     protocol: "openai-compatible",
-    endpoint: "https://example.com/v1",
+    endpoint,
     model: "m",
     credentialRef: credential.ref,
     messages: [{ role: "user", text }],
   });
+  // 订阅者看到终态时，这一跑的事件账已经提交（Session 先等提交再发终态），不用再睡一段猜落盘。
   await new Promise<void>((resolve) => {
     run.subscribe((event) => {
       if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") {
@@ -60,8 +85,6 @@ async function runOnce(runtime: Runtime, session: Session, text: string) {
       }
     });
   });
-  // 落盘是异步的，等它落完再往下走。
-  await new Promise((resolve) => setTimeout(resolve, 30));
   return run;
 }
 
@@ -141,7 +164,7 @@ describe("分叉", () => {
     runtime = await createRuntime({
       app: APP,
       host: createNodeHost({ storageRoot: store }),
-      network: { model: true },
+      network: { model: true, loopback: true },
       // 让那笔写文件真的停在「等人批」，而不是被默认拒绝挡掉——
       // 我们要测的是「打开中的批准不跟着走」，不是「默认拒绝」。
       posture: { sandbox: "workspace-write" },
@@ -416,7 +439,7 @@ async function startOnce(runtime: Runtime, session: Session, text: string) {
   });
   return session.startRun({
     protocol: "openai-compatible",
-    endpoint: "https://example.com/v1",
+    endpoint,
     model: "m",
     credentialRef: credential.ref,
     messages: [{ role: "user", text }],
@@ -430,7 +453,7 @@ describe("事件账落不下去要看得见", () => {
     const runtime = await createRuntime({
       app: APP,
       host: nodeHostWithTerminalLedgerFault(store),
-      network: { model: true },
+      network: { model: true, loopback: true },
       audit: { record: (entry) => seen.push({ kind: entry.kind, code: entry.code }) },
     });
     const session = await runtime.sessions.create();
@@ -461,7 +484,7 @@ describe("事件账落不下去要看得见", () => {
     const runtime = await createRuntime({
       app: APP,
       host: nodeHostWithTerminalLedgerFault(store),
-      network: { model: true },
+      network: { model: true, loopback: true },
       audit: {
         record: () => {
           throw new Error("this sink is broken");

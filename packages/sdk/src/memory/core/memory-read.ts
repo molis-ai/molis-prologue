@@ -108,8 +108,10 @@ export class MemoryReads {
     this.access.assertAvailable();
     checkMemoryCancellation(signal);
     const requests = snapshots.map(({ target, readMode }) => ({ action: "read" as const, target, readMode }));
-    const invalid: MemoryReadSnapshot[] = [], unchanged: { id: string; version: number }[] = [];
-    for (const snapshot of snapshots) {
+    // Which snapshot each request speaks for: the snapshot itself first, then its live successor.
+    const owners = snapshots.map((_, at) => at);
+    const stale = new Set<number>(), unchanged = new Map<number, { id: string; version: number }>();
+    for (const [at, snapshot] of snapshots.entries()) {
       checkMemoryCancellation(signal);
       const { target, readMode } = snapshot;
       const { held: found } = await this.records.readScoped(target.ref as ExactRef<"memory">, target, signal === undefined ? {} : { signal });
@@ -117,15 +119,17 @@ export class MemoryReads {
       // A live successor also presents its own actual classification to the grant.
       if (found !== undefined && !found.entry.tombstoned) {
         requests.push({ action: "read", target: memoryAccessTarget(found.entry), readMode });
+        owners.push(at);
       }
       if (found === undefined || found.entry.tombstoned || found.entry.version !== target.version
-        || found.entry.paused !== undefined || found.entry.disabled !== undefined) invalid.push(snapshot);
-      else unchanged.push({ id: target.ref.id, version: target.version });
+        || found.entry.paused !== undefined || found.entry.disabled !== undefined) stale.add(at);
+      else unchanged.set(at, { id: target.ref.id, version: target.version });
     }
-    await this.access.checkRetainedReads(requests);
+    // A user's newly narrowed read preference retires that memory from the running Run; it does not fail the Run.
+    for (const at of await this.access.checkRetainedReads(requests)) { stale.add(owners[at]!); unchanged.delete(owners[at]!); }
     checkMemoryCancellation(signal);
-    this.records.assertCurrent(unchanged);
-    return Object.freeze(invalid);
+    this.records.assertCurrent([...unchanged.values()]);
+    return Object.freeze(snapshots.filter((_, at) => stale.has(at)));
   }
 
   async getMany(refs: readonly ExactRef<"memory">[], options: MemoryReadOptions = {}): Promise<readonly MemoryEntry[]> {
@@ -137,7 +141,8 @@ export class MemoryReads {
   }
 
   /** One App decision for the scopes, then each stored entry once; SDK rules drop a refused entry alone. */
-  private async readScopes(scopes: readonly { readonly scope: MemoryScope; readonly owner: string }[], readMode: MemoryReadMode, signal?: AbortSignal): Promise<readonly MemoryEntry[]> {
+  private async readScopes(scopes: readonly { readonly scope: MemoryScope; readonly owner: string }[], readMode: MemoryReadMode,
+    signal?: AbortSignal, onBehalfOfWrite = false): Promise<readonly MemoryEntry[]> {
     const grant = await this.access.authorize({ operation: this.access.readAction, scopes });
     checkMemoryCancellation(signal);
     const entries: MemoryEntry[] = [];
@@ -147,7 +152,7 @@ export class MemoryReads {
       else { await this.records.hydrate([scope]); entries.push(...this.records.entriesFor(scope.scope, scope.owner)); }
       checkMemoryCancellation(signal);
     }
-    const allowed = await this.access.checkEach(entries.map((entry) => this.request(entry, readMode)), grant);
+    const allowed = await this.access.checkEach(entries.map((entry) => ({ ...this.request(entry, readMode), ...(onBehalfOfWrite ? { onBehalfOfWrite } : {}) })), grant);
     checkMemoryCancellation(signal);
     return Object.freeze(entries.filter((_, at) => allowed[at] !== undefined));
   }
@@ -183,7 +188,8 @@ export class MemoryReads {
 
   async previewScope({ scope, owner }: { readonly scope: MemoryScope; readonly owner: string }): Promise<ScopePreview> {
     this.access.assertManagement();
-    const entries = await this.list({ scope, owner });
+    // A deletion preview is the first step of a scope removal: read restrictions never hide what it will remove.
+    const entries = await this.readScopes([{ scope, owner }], "task", undefined, true);
     /*
      * 指纹认的是**这一刻范围里有哪几条**。
      *

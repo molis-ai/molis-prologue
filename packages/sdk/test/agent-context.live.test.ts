@@ -4,11 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-  createRuntime,
-  type ModelEvent,
-  type Run,
-} from "../src/index.js";
+import { createRuntime } from "../src/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 
@@ -28,16 +24,6 @@ beforeEach(() => {
 afterEach(() => {
   for (const dir of [project, store]) rmSync(dir, { recursive: true, force: true });
 });
-
-function terminal(run: Run): Promise<ModelEvent> {
-  return new Promise((resolve) => {
-    run.subscribe((event) => {
-      if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") {
-        resolve(event);
-      }
-    });
-  });
-}
 
 /** 这几条只验「装包」那一层，所以不需要真的把模型跑起来。 */
 async function ready() {
@@ -170,16 +156,16 @@ describe("真实项目上的上下文装配", () => {
       },
       context: { projectTrusted: true },
     };
-    // A session runs one round at a time: each start waits for the one before it to end.
-    const ended = (run: { subscribe(listener: (event: { type: string }) => void): () => void; readonly state: string }) =>
-      new Promise<void>((resolve) => {
-        const stop = run.subscribe((event) => { if (["completed", "failed", "cancelled"].includes(event.type)) { stop(); resolve(); } });
-        if (["completed", "failed", "cancelled"].includes(run.state)) { stop(); resolve(); }
-      });
+    /*
+     * A session runs one round at a time: each start waits for the one before it to end. The pack is frozen when the
+     * run starts, so the model call is not part of this check. End each round ourselves (`cancel` returns once the
+     * terminal event is out) rather than wait for the placeholder endpoint's network failure, which took about 2.6 s
+     * per round on a real network and pushed the two rounds past the 5 s default.
+     */
     const a = await runtime.startAgentRun({ ...base, agent: { idempotencyKey: "k4", mode: "plan" } });
-    await ended(a.run);
+    await a.run.cancel();
     const b = await runtime.startAgentRun({ ...base, agent: { idempotencyKey: "k5", mode: "plan" } });
-    await ended(b.run);
+    await b.run.cancel();
     expect(b.pack.fingerprint).toBe(a.pack.fingerprint);
 
     const c = await runtime.startAgentRun({
@@ -253,7 +239,9 @@ describe("真实项目上的忽略规则", () => {
     run.subscribe((event) => {
       if (event.type === "tool-result") observed = event.text;
     });
-    await terminal(run).catch(() => undefined);
+    // End the round ourselves (see the fingerprint case): waiting for the placeholder endpoint's network failure only
+    // added that real round trip to the case.
+    await run.cancel();
     void observed;
     await runtime.shutdown();
   });

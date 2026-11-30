@@ -19,9 +19,9 @@ async function ready(home: string) {
   const root = await runtime.workspace.authorize({ path: home });
   return { runtime, root };
 }
+// Polls the real condition; only the test timeout bounds it, so a slow machine waits longer instead of failing.
 async function until(predicate: () => boolean) {
-  const deadline = Date.now() + 5000;
-  while (!predicate()) { if (Date.now() > deadline) throw new Error("fixture did not reach the barrier"); await new Promise(resolve => setTimeout(resolve, 10)); }
+  while (!predicate()) await new Promise(resolve => setTimeout(resolve, 10));
 }
 
 it("REFRESH-01 REFRESH-02: stdio discovery changes all control planes without restarting or interrupting a dispatched call", async () => {
@@ -39,7 +39,11 @@ it("REFRESH-01 REFRESH-02: stdio discovery changes all control planes without re
     });
     const events = () => readFileSync(log, "utf8").trim().split("\n").map(line => JSON.parse(line) as { method: string; name?: string });
     const pending = invoke(old, "slow", { text: "in-flight" });
-    await until(() => events().some(event => event.method === "tools/call" && event.name === "slow"));
+    /*
+     * Wait until the server holds the call, not just until it logged it: between the two it reads the state file, and
+     * rewriting that file under it (truncate, then write) made it parse an empty file and exit.
+     */
+    await until(() => events().some(event => event.method === "holding" && event.name === "slow"));
     writeFileSync(state, JSON.stringify(after));
     const discovered = await runtime.refreshMcp({ ref: connection.ref });
     expect(discovered.tools.map(tool => tool.name)).toEqual(["echo", "added", "slow"]);

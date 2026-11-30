@@ -14,7 +14,11 @@ createInterface({ input: process.stdin }).on('line', async line => {
   else if (method === 'resources/list') result = { resources: [{ uri: state.resource, name: 'resource' }] };
   else if (method === 'prompts/list') result = { prompts: [{ name: state.prompt }] };
   else if (method === 'tools/call') {
-    if (params.name === 'slow') while (existsSync(holdPath)) await new Promise(resolve => setTimeout(resolve, 10));
+    if (params.name === 'slow') {
+      // State is already read for this request: from here on the test may rewrite it.
+      log({ method: 'holding', id, name: params.name });
+      while (existsSync(holdPath)) await new Promise(resolve => setTimeout(resolve, 10));
+    }
     result = { content: [{ type: 'text', text: 'received:' + JSON.stringify(params.arguments) }] };
   } else result = {};
   process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\n');
