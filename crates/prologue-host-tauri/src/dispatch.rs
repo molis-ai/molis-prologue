@@ -304,7 +304,7 @@ mod tests {
                 .unwrap_or(0)
         ));
         std::fs::create_dir_all(&dir).expect("temp dir");
-        (Storage::new(dir.clone()), dir)
+        (Storage::new(dir.clone(), crate::storage::TEST_SERVICE), dir)
     }
 
     #[test]
