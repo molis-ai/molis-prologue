@@ -344,8 +344,10 @@ export async function openMcpStdio(input: {
   let closeJob: Promise<void> | undefined;
   let pumping: Promise<boolean> | undefined;
   /**
-   * 输出断过几次（Host 窗口滑走了还没读到的 stdout）。在断口之前发出、还没认领到答复的请求，
-   * 答复可能就在丢掉的那一段里：它们当场以「结果不明」结束，不等期限。
+   * 输出断过几次（Host 窗口滑走了还没读到的 stdout）。断口只让读取对齐到下一行，**不结束任何请求**：
+   * 并行的另一笔的答复可能完好地落在断口之后，按 id 照收。答复真丢在断口里的那一笔等到自己的期限，
+   * 才以「结果不明」结束（期限说明里带上「输出断过」）。断口本身从不发 `notifications/cancelled`。
+   * 只有握手（`initialize`、还没就绪）断了输出会当场失败并断开——连接还没立起来，没有可续的。
    */
   let gaps = 0;
   /** 断过之后，到下一个换行之前的字节都属于被切坏的那一行：丢掉。 */
@@ -525,15 +527,13 @@ export async function openMcpStdio(input: {
             break;
           }
           if (sealed) break;
-          if (gaps !== gapsAtSend) {
-            // 发出之后输出断过，答复可能已经丢在断口里：不等期限，照实说结果不明。
+          if (gaps !== gapsAtSend && (!ready || built.method === "initialize")) {
+            // 握手时输出就断了：连接还没立起来，当场失败并断开。
             await abortThis(
-              ready && built.method !== "initialize"
-                ? unknownMcpResult(built.method, "part of the server's output was dropped before it was read")
-                : createPrologueError(
-                    "MCP_CALL_FAILED",
-                    `Part of the MCP server's output was dropped before ${built.method} was answered.`,
-                  ),
+              createPrologueError(
+                "MCP_CALL_FAILED",
+                `Part of the MCP server's output was dropped before ${built.method} was answered.`,
+              ),
             );
             break;
           }
@@ -554,7 +554,9 @@ export async function openMcpStdio(input: {
               sent && ready && built.method !== "initialize"
                 ? unknownMcpResult(
                     built.method,
-                    `it did not finish within ${timeoutMs}ms`,
+                    gaps !== gapsAtSend
+                      ? `part of the server's output was dropped and no reply arrived within ${timeoutMs}ms`
+                      : `it did not finish within ${timeoutMs}ms`,
                   )
                 : createPrologueError(
                     "MCP_CALL_FAILED",

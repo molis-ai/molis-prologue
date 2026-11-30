@@ -316,6 +316,8 @@ export class NodeProcesses {
   private readonly interactive = new Map<string, ChildProcess["stdin"]>();
   /** 已经结束的后台命令，按结束先后。它们的输出合起来有上限（见 `retire`）。 */
   private readonly finished: string[] = [];
+  /** 因为总量放掉了的那几条：再读时说清「结束了、输出放掉了」，不和「没有这一条」混在一起。只记 id。 */
+  private readonly released = new Set<string>();
 
   constructor(
     /** 写侧的根内解析（`cwd`、`rm` 的操作数）：越根、受保护元数据都在这里拒。 */
@@ -444,7 +446,17 @@ export class NodeProcesses {
       const oldest = this.finished.shift() as string;
       total -= kept(oldest);
       this.background.delete(oldest);
+      this.released.add(oldest);
     }
+  }
+
+  private noSuchBackground(commandId: string): ReturnType<typeof createPrologueError> {
+    return this.released.has(commandId)
+      ? createPrologueError(
+          "COMMAND_FAILED",
+          "That command finished and its output was released to make room for newer commands.",
+        )
+      : createPrologueError("COMMAND_FAILED", "There is no background command by that id.");
   }
 
   private newBackground(interactive: boolean): Background {
@@ -470,6 +482,7 @@ export class NodeProcesses {
   async startBackground(request: CommandRequest): Promise<{ commandId: string }> {
     const commandId = request.commandId ?? `bg-${randomBytes(6).toString("hex")}`;
     const held = this.newBackground(false);
+    this.released.delete(commandId);
     this.background.set(commandId, held);
 
     let started: number | undefined;
@@ -499,7 +512,7 @@ export class NodeProcesses {
   async readBackground(commandId: string, cursor = 0, waitMs?: number): Promise<BackgroundOutput> {
     const held = this.background.get(commandId);
     if (held === undefined) {
-      throw createPrologueError("COMMAND_FAILED", "There is no background command by that id.");
+      throw this.noSuchBackground(commandId);
     }
     if (held.interactive) {
       held.stdout.release(cursor);
@@ -538,7 +551,7 @@ export class NodeProcesses {
   async waitBackground(commandId: string): Promise<CommandReceipt> {
     const held = this.background.get(commandId);
     if (held === undefined) {
-      throw createPrologueError("COMMAND_FAILED", "There is no background command by that id.");
+      throw this.noSuchBackground(commandId);
     }
     // **已经结束的立刻返回**，不是再等一遍。
     if (!held.done) {

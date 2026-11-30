@@ -138,11 +138,11 @@ describe("输出窗口只留最新字节，从不反压子进程（HP-27）", ()
     }
   }, 60_000);
 
-  it("答复比窗口大：绝不当成功收下，这一笔当场失败、不等期限", async () => {
+  it("答复比窗口大：绝不当成功收下，到期限时以结果不明结束", async () => {
     const { host, runtime, rootRef } = await ready({ processOutputWindowBytes: 4096 });
     const session = await openMcpStdio({
       port: host,
-      spec: { rootRef, executable: "node", argv: [SERVER], requestTimeoutMs: 30_000 },
+      spec: { rootRef, executable: "node", argv: [SERVER], requestTimeoutMs: 1_500 },
       clientName: "prologue-test",
       now: async () => Date.now(),
     });
@@ -232,7 +232,13 @@ describe("已经结束的后台命令不一直占着内存（L5）", () => {
         expect(receipt.stdout.endsWith(String(n % 10).repeat(4096))).toBe(true);
         ids.push(commandId);
       }
-      await expect(host.readBackgroundOutput({ commandId: ids[0] as string })).rejects.toMatchObject({ code: "COMMAND_FAILED" });
+      await expect(host.readBackgroundOutput({ commandId: ids[0] as string })).rejects.toMatchObject({
+        code: "COMMAND_FAILED",
+        safeMessage: expect.stringContaining("finished and its output was released"),
+      });
+      await expect(host.readBackgroundOutput({ commandId: "never-started" })).rejects.toMatchObject({
+        safeMessage: expect.stringContaining("no background command"),
+      });
       const last = await host.readBackgroundOutput({ commandId: ids[11] as string });
       expect(last.done).toBe(true);
       expect(last.stdout).toBe("1".repeat(4096));

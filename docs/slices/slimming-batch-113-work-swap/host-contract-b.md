@@ -18,10 +18,10 @@
    - `waitBackgroundCommand` 的回执交窗口里最新的那一段；滑出去过就在正文最前面写 `…[N bytes of output omitted]…`，`truncated: true`（和前台命令的说法一样）。原来交的是开头那 64 KiB。
    - **游标是 stdout 的字节位置**（Node 原来是 JS 字符串下标；内存测试 Host 也改成字节）。游标只该原样带回，自己算游标的要改。游标早于窗口、落在字符中间或超过末尾时照读（按下一个完整字符或末尾），不再报 `COMMAND_FAILED`。
    - **交互进程的 stderr 交出去一次就放掉**：每次读只给上次读之后来的 stderr（原来每次都给攒下的全部）。stdout 照旧按游标放掉之前的。后台命令的读不放掉任何东西，可以有好几个读的人。
-   - **已经结束的后台命令不再一直占着内存**：它们的输出合起来最多留 8 扇窗口（缺省 32 MiB），超了从最早结束的那一条起整条放掉，之后再读它报 `COMMAND_FAILED`（原来两台 Host 都从不回收，结束的命令一直占着）。已经在等它的 `waitBackgroundCommand` 照样拿到回执；最新结束的那一条不放。开很多后台命令、过很久才回头读最早那一条的 App 会碰到这一条。
+   - **已经结束的后台命令不再一直占着内存**：它们的输出合起来最多留 8 扇窗口（缺省 32 MiB），超了从最早结束的那一条起整条放掉，之后再读它报 `COMMAND_FAILED`，消息说「finished and its output was released」（和「没有这条命令」分开说；agent 的 `command-output` 照这句给模型）（原来两台 Host 都从不回收，结束的命令一直占着）。已经在等它的 `waitBackgroundCommand` 照样拿到回执；最新结束的那一条不放。开很多后台命令、过很久才回头读最早那一条的 App 会碰到这一条。
    - 前台命令（`runCommand`）的回执不变，仍是留头留尾的 64 KiB。
 2. **`readInteractive` 多一个可选 `waitMs`（两台 Host）。** 给了且游标之后没有读得出的新输出、进程也没结束时，Host 等到有新输出（stdout 或 stderr；只来了半个字符不算）、进程退出、关掉 / 取消或到点再回。stdio MCP 改用它，不再每 10 ms 读一次；关掉连接会立刻叫醒等着的读。
-3. **stdio MCP 的输出断过时不再拼帧。** Host 报 `droppedBytes` 时，断口前的半行丢掉、跳到下一个换行；在断口之前发出、还没拿到答复的请求当场结束（写类工具 `EFFECT_RECONCILE_REQUIRED`，只读的 `MCP_CALL_FAILED`，握手 `MCP_CALL_FAILED` 并断开），不等 30 秒期限。原来断口两边可能拼成一条读得懂的错答复、被当成功收下。一条答复比窗口还大、又来得比读快时会碰到这一条；调大窗口即可。
+3. **stdio MCP 的输出断过时不再拼帧。** Host 报 `droppedBytes` 时，断口前的半行丢掉、跳到下一个换行，之后照常按 id 认领答复——并行的另一笔的答复完好地落在断口之后的照收，断口从不结束请求、也从不发 `notifications/cancelled`。答复真丢在断口里的那一笔等到自己的期限，以结果不明结束（写类工具 `EFFECT_RECONCILE_REQUIRED`，只读的 `MCP_CALL_FAILED`，说明里带「output was dropped」）；只有握手时断了输出会当场 `MCP_CALL_FAILED` 并断开。原来断口两边可能拼成一条读得懂的错答复、被当成功收下。一条答复比窗口还大、又来得比读快时会碰到这一条；调大窗口即可。
 4. **缺省名单下带凭据的代理变量，由 Host 扣下（两台 Host）。** `openMcpStdio` 不给 `envAllowlist` 时，`HTTP_PROXY` / `HTTPS_PROXY` 及小写都进名单，同时以 `envWithoutUserinfo` 点名：**值里只要有 `@`** 就不交给子进程（`http:/user:pass@proxy`、反斜杠写法这些 URL 解析器读不成的也算），干净的照给。原来在 Tauri（WebView 读不到环境）上这四个变量一律不给；现在桌面上干净的代理地址也给得到了。`onDiagnostic` 只在 SDK 这一侧读得到进程环境时（Node）报 `proxy-userinfo`。App 在 `envAllowlist` 里点名的仍原样给。`SSH_AUTH_SOCK`、注入类变量的硬拦不变。
 5. **`CommandRequest.stdin`（两台 Host）**：前台、后台命令给了就整段写进 stdin 随即关掉；不给时 stdin 是空的（原来也是）。子进程不读就退出、一边读一边狂写 stdout、写到一半被取消，都不挂住，退出码 / 取消照实。交互进程不收它（类型上是 `InteractiveRequest`），它的 stdin 用 `writeInteractive` 写。
 6. **Tauri：`workspace_read_interactive`、`workspace_read_background` 改在阻塞线程上执行**（等 `waitMs`、拷几 MiB 的窗口时不占命令线程）；`wait_background` 不再每 20 ms 看一次，结束即醒。

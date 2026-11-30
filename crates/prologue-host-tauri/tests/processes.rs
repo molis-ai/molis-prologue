@@ -1131,9 +1131,16 @@ fn finished_background_output_is_bounded_oldest_first() {
         );
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    assert_eq!(
-        processes.read_background("done-0", 0).unwrap_err().code(),
-        "COMMAND_FAILED"
+    let gone = processes.read_background("done-0", 0).unwrap_err();
+    assert_eq!(gone.code(), "COMMAND_FAILED");
+    assert!(
+        format!("{gone:?}").contains("finished and its output was released"),
+        "{gone:?}"
+    );
+    let never = processes.read_background("never-started", 0).unwrap_err();
+    assert!(
+        format!("{never:?}").contains("no background command"),
+        "{never:?}"
     );
     let last = processes.read_background("done-11", 0).unwrap();
     assert!(last.done);

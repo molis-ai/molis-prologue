@@ -277,53 +277,91 @@ describe("只读的派出去没拿到结果不进对账", () => {
 });
 
 describe("输出中间断过（Host 窗口滑走了字节）", () => {
+  type Slice = Awaited<ReturnType<McpProcessPort["readInteractive"]>>;
+  const slice = (stdout: string, gap?: number): Slice => ({
+    stdout,
+    stderr: "",
+    cursor: 1_000_000,
+    done: false,
+    exitCode: undefined,
+    truncated: gap !== undefined,
+    ...(gap === undefined ? {} : { droppedBytes: gap }),
+  });
+  const replyLine = (id: number, text: string): string =>
+    `${JSON.stringify({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text }] } })}\n`;
+
   /**
-   * 断口前的半行和断口后的字节拼起来，恰好是一条读得懂的答复——但内容是错的。
-   * 原来的帧读取器照拼照收，这一笔被当成成功；现在丢掉半行、跳到下一个换行，这一笔当场以「结果不明」结束。
+   * `which: "A"` 的那一笔：答复的前半段先到，后半段落在断口里——断口前的半行和断口后的字节拼起来，
+   * 恰好是一条读得懂、内容却是错的答复。`which: "B"` 的那一笔：断口之后的下一次读，它的答复完好地到。
+   * 只有 A 时，断口那一段就是 A 的残尾。
    */
   const gapPort = (gap: number | undefined) => {
     const base = fakeServer({ tools: TOOLS, answer: () => undefined });
-    const script: Awaited<ReturnType<McpProcessPort["readInteractive"]>>[] = [];
+    const script: Slice[] = [];
+    const ids: Record<string, number> = {};
     const port: McpProcessPort = {
       ...base,
       async writeInteractive(input) {
-        const message = JSON.parse(input.text) as { id?: number; method?: string };
+        const message = JSON.parse(input.text) as { id?: number; method?: string; params?: { arguments?: { which?: string } } };
         if (message.method !== "tools/call") return base.writeInteractive(input);
-        const slice = { stderr: "", done: false, exitCode: undefined };
-        script.push(
-          { ...slice, stdout: `{"jsonrpc":"2.0","id":${String(message.id)},"result":{"content":[{"type":"text","text":"AAA`, cursor: 1_000_000, truncated: false },
-          {
-            ...slice,
-            stdout: `ZZZ"}]}}\n`,
-            cursor: 2_000_000,
-            truncated: gap !== undefined,
-            ...(gap === undefined ? {} : { droppedBytes: gap }),
-          },
-        );
+        const which = message.params?.arguments?.which ?? "A";
+        ids[which] = message.id as number;
+        if (which === "A") {
+          script.push(slice(`{"jsonrpc":"2.0","id":${String(message.id)},"result":{"content":[{"type":"text","text":"AAA`));
+          if (!("B" in ids) && gap === undefined) script.push(slice(`ZZZ"}]}}\n`));
+        } else {
+          // 断口（带 A 的残尾）先到；B 的完好答复在下一次读才到——这时 B 已经「见过断口」。
+          script.push(slice(`ZZZ"}]}}\n`, gap), slice(replyLine(message.id as number, "B intact")));
+        }
       },
       async readInteractive(input) {
         return script.shift() ?? base.readInteractive(input);
       },
     };
-    return port;
+    const cancelled = (): unknown[] =>
+      base.sent
+        .filter((one) => one.method === "notifications/cancelled")
+        .map((one) => (one.params as { requestId?: unknown }).requestId);
+    return { port, ids, cancelled, script };
   };
 
-  it("**拼出来的答复不收**，还在等的这一笔不等期限、当场以结果不明结束", async () => {
-    const session = await open(gapPort(5_000), { spec: { ...SPEC, requestTimeoutMs: 30_000 } });
+  it("**拼出来的答复不收**：丢在断口里的那一笔到期限时以结果不明结束", async () => {
+    const { port, ids, script } = gapPort(5_000);
+    const session = await open(port, { spec: { ...SPEC, requestTimeoutMs: 300 } });
     try {
-      const started = Date.now();
-      const write = await failure(() => callOverStdio(session, "write", {}));
+      // 只有 A：先到前半段，再来断口和残尾。
+      const going = failure(() => callOverStdio(session, "write", { which: "A" }));
+      while (!("A" in ids)) await new Promise((resolve) => setTimeout(resolve, 2));
+      script.push(slice(`ZZZ"}]}}\n`, 5_000));
+      const write = await going;
       expect(write.code).toBe("EFFECT_RECONCILE_REQUIRED");
-      expect(Date.now() - started).toBeLessThan(5_000);
+      expect(write.safeMessage).toContain("output was dropped");
     } finally {
       await session.close();
     }
   });
 
-  it("没断过时同样两段照常拼成一行（对照：上面那一条拦下的正是断口）", async () => {
-    const session = await open(gapPort(undefined), { spec: { ...SPEC, requestTimeoutMs: 30_000 } });
+  it("**断口不打断并行的另一笔**：落在断口之后的完好答复按 id 照收，不给它发取消", async () => {
+    const { port, ids, cancelled } = gapPort(5_000);
+    const session = await open(port, { spec: { ...SPEC, requestTimeoutMs: 400 } });
     try {
-      expect(await callOverStdio(session, "write", {})).toContain("AAAZZZ");
+      const lost = failure(() => callOverStdio(session, "write", { which: "A" }));
+      while (!("A" in ids)) await new Promise((resolve) => setTimeout(resolve, 2));
+      const intact = callOverStdio(session, "write", { which: "B" });
+      expect(await intact).toContain("B intact");
+      expect((await lost).code).toBe("EFFECT_RECONCILE_REQUIRED");
+      // A 到期才取消（那是期限，不是断口）；B 从没被取消过。
+      expect(cancelled()).not.toContain(ids.B);
+    } finally {
+      await session.close();
+    }
+  });
+
+  it("没断过时同样两段照常拼成一行（对照：上面拦下的正是断口）", async () => {
+    const { port } = gapPort(undefined);
+    const session = await open(port, { spec: { ...SPEC, requestTimeoutMs: 30_000 } });
+    try {
+      expect(await callOverStdio(session, "write", { which: "A" })).toContain("AAAZZZ");
     } finally {
       await session.close();
     }

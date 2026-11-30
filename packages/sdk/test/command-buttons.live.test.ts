@@ -27,10 +27,10 @@ afterEach(() => {
   for (const dir of [project, store]) rmSync(dir, { recursive: true, force: true });
 });
 
-async function bench() {
+async function bench(hostOptions: { readonly processOutputWindowBytes?: number } = {}) {
   const runtime: Runtime = await createRuntime({
     app: APP,
-    host: createNodeHost({ storageRoot: store }),
+    host: createNodeHost({ storageRoot: store, ...hostOptions }),
     preset: "local-agent",
     network: { model: true },
     posture: { sandbox: "workspace-write" },
@@ -115,6 +115,27 @@ describe("起一条不等它做完的命令", () => {
     expect(out).toContain("finished with exit 3");
     await kit.runtime.shutdown();
   }, 30_000);
+
+  it("**输出因为总量放掉了就照实说**，不说成「没有这条命令」", async () => {
+    // 窗口 4 KiB：已结束的合起来最多 32 KiB，十二条各 8 KiB 的，最早那一条一定被放掉。
+    const kit = await bench({ processOutputWindowBytes: 4096 });
+    const handles: string[] = [];
+    for (let n = 0; n < 12; n += 1) {
+      const said = await press(kit, "start-command", { executable: "node", argv: ["-e", "process.stdout.write('z'.repeat(8192))"] });
+      const handle = said.split(" ")[1] ?? "";
+      for (let tries = 0; tries < 100; tries += 1) {
+        if ((await press(kit, "command-output", { handle })).includes("finished with exit")) break;
+        await settle(20);
+      }
+      handles.push(handle);
+    }
+    const first = await press(kit, "command-output", { handle: handles[0] as string }).then(
+      (text) => text,
+      (error: unknown) => (error as { safeMessage?: string }).safeMessage ?? String(error),
+    );
+    expect(first).toContain("finished and its output was released");
+    await kit.runtime.shutdown();
+  }, 60_000);
 
   it("**掐得掉**", async () => {
     const kit = await bench();

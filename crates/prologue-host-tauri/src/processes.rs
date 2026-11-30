@@ -262,6 +262,8 @@ pub struct Processes {
     background: Arc<Mutex<HashMap<String, Arc<Held>>>>,
     /// 已经结束的后台命令，按结束先后。它们的输出合起来有上限（见 `retire`）。
     finished: Arc<Mutex<VecDeque<String>>>,
+    /// 因为总量放掉了的那几条：再读时说清「结束了、输出放掉了」。只记 id。
+    released: Arc<Mutex<HashSet<String>>>,
     interactive: Arc<Mutex<HashMap<String, std::process::ChildStdin>>>,
     running: Arc<Mutex<HashMap<String, Option<u32>>>>,
     cancelled: Arc<Mutex<HashSet<String>>>,
@@ -278,6 +280,7 @@ impl Default for Processes {
         Self {
             background: Arc::default(),
             finished: Arc::default(),
+            released: Arc::default(),
             interactive: Arc::default(),
             running: Arc::default(),
             cancelled: Arc::default(),
@@ -436,6 +439,9 @@ impl Processes {
         let pid = child.id();
         feed_stdin(&mut child, feed);
         let held = Arc::new(Held::new(interactive, self.output_window));
+        if let Ok(mut gone) = self.released.lock() {
+            gone.remove(command_id);
+        }
         self.background
             .lock()
             .map_err(|_| process_failed())?
@@ -474,6 +480,7 @@ impl Processes {
         let inputs = Arc::clone(&self.interactive);
         let table = Arc::clone(&self.background);
         let finished = Arc::clone(&self.finished);
+        let released = Arc::clone(&self.released);
         let budget = self
             .output_window
             .saturating_mul(FINISHED_BACKGROUND_OUTPUT_WINDOWS);
@@ -503,7 +510,7 @@ impl Processes {
                 one.done = true;
             });
             if !interactive {
-                retire(&table, &finished, &id, budget);
+                retire(&table, &finished, &released, &id, budget);
             }
         });
         Ok(command_id.to_owned())
@@ -586,12 +593,7 @@ impl Processes {
             .map_err(|_| process_failed())?
             .get(command_id)
             .cloned()
-            .ok_or_else(|| {
-                HostError::new(
-                    "COMMAND_FAILED",
-                    "There is no background command by that id.",
-                )
-            })?;
+            .ok_or_else(|| self.no_such_background(command_id))?;
         let mut one = held.lock()?;
         if one.interactive {
             one.stdout.release(cursor);
@@ -651,6 +653,24 @@ impl Processes {
         Ok(output)
     }
 
+    fn no_such_background(&self, command_id: &str) -> HostError {
+        if self
+            .released
+            .lock()
+            .is_ok_and(|gone| gone.contains(command_id))
+        {
+            HostError::new(
+                "COMMAND_FAILED",
+                "That command finished and its output was released to make room for newer commands.",
+            )
+        } else {
+            HostError::new(
+                "COMMAND_FAILED",
+                "There is no background command by that id.",
+            )
+        }
+    }
+
     /// 等它结束。**已经结束的立刻返回**，不是再等一遍。
     pub fn wait_background(&self, command_id: &str) -> Result<CommandReceipt, HostError> {
         let held = self
@@ -659,12 +679,7 @@ impl Processes {
             .map_err(|_| process_failed())?
             .get(command_id)
             .cloned()
-            .ok_or_else(|| {
-                HostError::new(
-                    "COMMAND_FAILED",
-                    "There is no background command by that id.",
-                )
-            })?;
+            .ok_or_else(|| self.no_such_background(command_id))?;
         let mut one = held.lock()?;
         while !one.done {
             one = held.changed.wait(one).map_err(|_| process_failed())?;
@@ -1163,6 +1178,7 @@ fn configured_command(
 fn retire(
     table: &Mutex<HashMap<String, Arc<Held>>>,
     finished: &Mutex<VecDeque<String>>,
+    released: &Mutex<HashSet<String>>,
     id: &str,
     budget: usize,
 ) {
@@ -1188,6 +1204,9 @@ fn retire(
         };
         total = total.saturating_sub(kept(&table, &oldest));
         table.remove(&oldest);
+        if let Ok(mut gone) = released.lock() {
+            gone.insert(oldest);
+        }
     }
 }
 
