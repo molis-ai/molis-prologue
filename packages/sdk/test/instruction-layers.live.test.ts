@@ -25,13 +25,14 @@ beforeEach(() => {
 
 afterEach(() => rmSync(project, { recursive: true, force: true }));
 
-async function ready(): Promise<{ runtime: Runtime; ref: Awaited<ReturnType<Runtime["workspace"]["authorize"]>>["ref"] }> {
+async function ready(maxInstructionChars?: number): Promise<{ runtime: Runtime; ref: Awaited<ReturnType<Runtime["workspace"]["authorize"]>>["ref"] }> {
   const runtime = await createRuntime({
     app: APP,
     host: testNodeHost(),
     preset: "local-agent",
     network: { model: true },
     posture: { sandbox: "workspace-write" },
+    ...(maxInstructionChars === undefined ? {} : { config: { context: { maxInstructionChars } } }),
   });
   const grant = await runtime.workspace.authorize({ path: project });
   return { runtime, ref: grant.ref };
@@ -153,14 +154,54 @@ describe("指令按层", () => {
     expect(reads.filter((one) => one.endsWith("AGENTS.md"))).toHaveLength(3);
   });
 
-  it("正文有界：超长的说明被截断并留痕", async () => {
-    writeFileSync(join(project, "AGENTS.md"), "x".repeat(MAX_INSTRUCTION_CHARS + 500));
-    const { runtime, ref } = await ready();
+  it("正文有界：超过 App 配的上限被截断并留痕", async () => {
+    const limit = 4_000;
+    writeFileSync(join(project, "AGENTS.md"), "x".repeat(limit + 500));
+    const { runtime, ref } = await ready(limit);
     const item = (await packed(runtime, ref)).items.find(
       (one) => one.source === "project-instructions",
     );
     expect(item?.text).toContain("truncated");
     // 一份说明再长也不该把这一轮的窗口吃光。
-    expect(item?.text.length).toBeLessThan(MAX_INSTRUCTION_CHARS + 300);
+    expect(item?.text.length).toBeLessThan(limit + 300);
+  });
+
+  it("大过 Host 整份读上限的说明不悄悄消失：读开头那一段，截断留痕", async () => {
+    // 3000 行 × 30 字 ≈ 90 KB：整份读超 64 KiB，行窗读开头 2000 行。
+    const lines = Array.from({ length: 3_000 }, (_, at) => `rule ${String(at).padStart(5, "0")} keep it tidy`);
+    writeFileSync(join(project, "AGENTS.md"), lines.join("\n"));
+    const { runtime, ref } = await ready();
+    const item = (await packed(runtime, ref)).items.find((one) => one.source === "project-instructions");
+    expect(item?.text).toContain("rule 00000");
+    expect(item?.text).not.toContain("rule 02999");
+    expect(item?.text).toContain("larger than the Host read limit");
+  });
+
+  it("超过整份读上限、但行窗读得全的说明整份进包，不留痕", async () => {
+    const lines = Array.from({ length: 1_500 }, (_, at) => `line ${String(at).padStart(5, "0")} ${"z".repeat(40)}`);
+    writeFileSync(join(project, "AGENTS.md"), lines.join("\n"));
+    const { runtime, ref } = await ready();
+    const item = (await packed(runtime, ref)).items.find((one) => one.source === "project-instructions");
+    expect(item?.text).toBe(`AGENTS.md\n${lines.join("\n")}`);
+  });
+
+  it("连行窗都读不下的说明留一条只有路径和痕的条目", async () => {
+    writeFileSync(join(project, "AGENTS.md"), "q".repeat(3 * 1024 * 1024));
+    const { runtime, ref } = await ready();
+    const item = (await packed(runtime, ref)).items.find((one) => one.source === "project-instructions");
+    expect(item?.text.startsWith("AGENTS.md\n")).toBe(true);
+    expect(item?.text).toContain("larger than the Host read limit");
+    expect(item?.text).not.toContain("qqqq");
+  });
+
+  it("默认上限给足一份长约定：三万字的说明整份进包", async () => {
+    const long = "y".repeat(30_000);
+    expect(long.length).toBeLessThan(MAX_INSTRUCTION_CHARS);
+    writeFileSync(join(project, "AGENTS.md"), long);
+    const { runtime, ref } = await ready();
+    const item = (await packed(runtime, ref)).items.find(
+      (one) => one.source === "project-instructions",
+    );
+    expect(item?.text).toBe(`AGENTS.md\n${long}`);
   });
 });

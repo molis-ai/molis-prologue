@@ -204,24 +204,21 @@ describe("Two-Zone system（Static 缓存区 + Dynamic 非缓存区，同保留 
     }
   });
 
-  it("运行期非法 system zone 不静默退回 static，由 contextItem 直接报 CONTEXT_SOURCE_MISSING", async () => {
-    let code: string | undefined;
-    try {
-      await assembleAgentContext({
-        workspace: "none",
-        messages: [
-          { role: "system", zone: "bogus" as "static", text: "BAD-ZONE" },
-          { role: "user", text: "hi" },
-        ],
-        options: {},
-        config: { ignored: [], instructionNames: [], maxInstructionChars: 32_768 },
-        rootIgnoreLines: [],
-        now: async () => ({ wallTimeMs: 1_700_000_000_000, monotonicMs: 1 }),
-      });
-    } catch (error) {
-      code = (error as PrologueError).code;
-    }
-    expect(code).toBe("CONTEXT_SOURCE_MISSING");
+  it("运行期认不出的 system zone 按静态读，不炸这一轮", async () => {
+    const { pack } = await assembleAgentContext({
+      workspace: "none",
+      messages: [
+        { role: "system", zone: "bogus" as "static", text: "BAD-ZONE" },
+        { role: "user", text: "hi" },
+      ],
+      options: {},
+      config: { ignored: [], instructionNames: [], maxInstructionChars: 32_768 },
+      rootIgnoreLines: [],
+      now: async () => ({ wallTimeMs: 1_700_000_000_000, monotonicMs: 1 }),
+    });
+    const item = pack.items.find((one) => one.text === "BAD-ZONE");
+    expect(item?.trust).toBe("instruction");
+    expect(item?.zone).toBeUndefined();
   });
 
   it("非 system 消息带 zone 或单次/线协议路径传入非法 zone 一律报 MODEL_REQUEST_INVALID", async () => {

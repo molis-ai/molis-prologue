@@ -18,7 +18,7 @@
 
 - **槽（可换执行逻辑）：** `context-pack`——这一轮装什么进上下文；`context-compaction`——满了怎么压。
   - **可用性：** `context-pack` ✅ 已建（收一份 `ContextPack` 打包器）；`context-compaction` ✅ 已建（收一份 `ContextCompactor`，已接到 Agent 循环与分支摘要，SDK 不内置摘要器——没挂就报 `unavailable`，超预算时明确失败而非静默丢历史）。整张槽状态表见 [AGENTS.md §3.7.1](../../../../AGENTS.md)。
-- **可配（`config.<模块>`）：** `config.context.instructionNames`（默认 `AGENTS.md` / `CLAUDE.md` / `.prologue/instructions.md`）、`config.context.ignored`、预算档、`config.context.microCompaction`（旧工具观察收成短标记：`keepRecentTurns` 最近几轮全文、`minBytes` 多小的不收、`stepTurns` 默认 4 按批推进切点保前缀缓存稳定，设 1 恢复逐轮滚动；改世界那一笔的回执不收，见 `MicroCompactible.rereadable`）。
+- **可配（`config.<模块>`）：** `config.context.instructionNames`（默认 `AGENTS.md` / `CLAUDE.md` / `.prologue/instructions.md`，按相对路径后缀匹配）、`config.context.maxInstructionChars`（单份说明上限，默认 `MAX_INSTRUCTION_CHARS = 100_000`）、`config.context.ignored`、预算档、`config.context.microCompaction`（旧工具观察收成短标记：`keepRecentTurns` 最近几轮全文、`minBytes` 多小的不收、`stepTurns` 默认 4 按批推进切点保前缀缓存稳定，设 1 恢复逐轮滚动；改世界那一笔的回执不收，见 `MicroCompactible.rereadable`）。
 - **不可配（硬边界）：** `HARD_SENSITIVE` 硬敏感名单——配掉就没有笼子。
 
 判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**
@@ -42,11 +42,11 @@
 
 ## 会话历史的装配合同
 
-显式续聊带入的历史保留 user/assistant 角色、来源与时序，不能把 assistant 当成用户指令。历史与当前 Prompt 一起受现有预算约束，并有可查看的实际入模投影；预算不足零请求，不静默截掉前文。当前角色/项目规则与旧会话 system 指令分开，后者不继承。见 [补充合同](../../../../docs/slices/agent-session-continuation.md)。
+显式续聊带入的历史保留 user/assistant 角色、来源与时序，不能把 assistant 当成用户指令。历史与当前 Prompt 一起受现有预算约束，并有可查看的实际入模投影；预算不足零请求，不静默截掉前文。当前角色/项目规则与旧会话 system 指令分开，后者不继承。见 [补充合同](../../../../docs/slices/agent-session-continuation.md)。补充、带入、未读与已生效这几种运行时事实只留短事实（`kind` 与 `steerId`），不再每条附英文免责说明；未读那一句的正文照旧不入模（2026-11-29，`C-05`）。
 
 ## 压缩原文与来源合同
 
-ContextCompactor 的来源输入、原文摘录选择校验、预算和兼容 string 返回见 [压缩保留合同](../../../../docs/slices/compaction-retention.md)。来源由 Runtime/Agent 赋予，摘要器只能选择已提供的原文；本 Run 已提交摘录不可在后续压缩中静默删除。
+ContextCompactor 的来源输入、原文摘录选择校验、预算和兼容 string 返回见 [压缩保留合同](../../../../docs/slices/compaction-retention.md)。来源由 Runtime/Agent 赋予，摘要器只能选择已提供的原文；本 Run 已提交摘录不可在后续压缩中静默删除。摘录先逐字、再按空白宽松归一定位，坏的单条跳过；压缩不扫摘要正文找系统工具名（2026-11-29，`C-01`）。
 
 ## 历史工具数据合同
 
@@ -74,5 +74,5 @@ canonical `ContextMemoryReference.modelIdentity?: { scope }` 由 Runtime 从授�
 
 ## Two-Zone `system` 与阶梯微压缩（窗口 B）
 
-- **硬边界**：`ContextItem.zone: "dynamic"` 仅作用于系统指令（`trust === "instruction" && source !== "user"`），不改变 `trust` 也不绕过入站注入筛查；打包排序为静态 `developer` → 静态 `project-instructions` → 动态 `system` → `user` → `data`。`microCompactObservations` 在切点收起旧工具观察时同步过期并剥离旧 `imageRef`，防止历史截图每轮重发。
+- **硬边界**：`ContextItem.zone: "dynamic"` 仅作用于系统指令（`trust === "instruction" && source !== "user"`），不改变 `trust` 也不绕过入站注入筛查；认不出的 `zone` 在 `contextItem` 里按静态读、不报错（开跑入口与协议线路仍由 `assertValidMessageZone` 拒绝，见 [Agent README](../agent/README.md)）；打包排序为静态 `developer` → 静态 `project-instructions` → 动态 `system` → `user` → `data`。`microCompactObservations` 在切点收起旧工具观察时同步过期并剥离旧 `imageRef`，防止历史截图每轮重发。
 - **App 可配置**：`config.context.microCompaction` 新增 `stepTurns`（`DEFAULT_MICRO_COMPACTION.stepTurns = 4`，按批推进切点保 KV-Cache 前缀稳定；设 `1` 恢复逐轮滚动）；`AgentContextOptions.dynamicInstructions` 供 App 显式注入动态系统区指令。详见 [Harness 优化计划](../../../../docs/slices/harness-optimization-plan.md)。
