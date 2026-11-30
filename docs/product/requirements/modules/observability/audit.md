@@ -43,4 +43,4 @@
 
 App 能订阅一次 Run 的安全摘要，错误无密钥和无裸路径。指标挂了不影响写入是否发生。
 
-**exporter 槽**（2026-09-30）：`slots.exporter` 装一份 `AuditExporter`，每一跑的脱敏时间线投影与 Runtime 自身的失败记录成批交给它往外送；**仍是只读投影**，送出前再过一遍 `redactAuditEntry`（绝对路径、密钥样式一律 `[redacted]`）；exporter 炸了只记 `exporter-failed`、不改业务结果、不递归导出；不装就是 `unavailable`、零调用。内置 `createLineExporter({ emit })` 只做 JSON Lines 序列化，I/O 由 App 出。证据 `observability-exporter.test.ts` / `.live.test.ts`。
+**exporter 槽**（2026-09-30）：`slots.exporter` 装一份 `AuditExporter`，每一跑的脱敏时间线投影与 Runtime 自身的失败记录成批交给它往外送；**仍是只读投影**，送出前再过一遍 `redactAuditEntry`（绝对路径、密钥样式一律 `[redacted]`）；exporter 炸了只记 `exporter-failed`、不改业务结果、不递归导出；后台钩子挂了、超时了或说了 `deny` 记 `hook-detached-failed`（只有钩子 id、触发点、结果码）；不装就是 `unavailable`、零调用。内置 `createLineExporter({ emit })` 只做 JSON Lines 序列化，I/O 由 App 出。证据 `observability-exporter.test.ts` / `.live.test.ts`。

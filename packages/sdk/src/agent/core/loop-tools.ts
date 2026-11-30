@@ -71,6 +71,9 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
             `"${call.name}" is not offered to you in this turn; nothing ran. Call only the tools listed for this request.`,
           );
         }
+        // 这棵会话树暂停着改写（有一笔结果未知的写）：这一下停住，不吃工具次数、不进执行器，结果照常交回模型。
+        const paused = input.work.invoker.pausedFor?.(call.name);
+        if (paused !== undefined) throw paused;
         /*
          * 工具次数也走预算，**在派出去之前**。
          *

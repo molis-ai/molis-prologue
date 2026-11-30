@@ -386,11 +386,6 @@ export interface SubagentRegistry {
       readonly root?: ExactRef<"authorized-root">;
       /** 派出时冻住的收窄面；续跑按它求交。 */
       readonly envelope?: SubagentEnvelope;
-      /**
-       * 这个孩子的直接父亲还活着时，标它的 control。登记表只存回调，
-       * 用来沿原始关系通知还没终态的祖先；不另建关系账。
-       */
-      readonly onParentUncertain?: () => void;
     },
     make: () => Promise<{
       readonly session: ExactRef<"session">;
@@ -487,11 +482,6 @@ export interface SubagentRegistry {
   refreshCurrentProjection(): void;
   /** Current Effect facts plus reliable terminal reports across the owned tree. Internal composition only. */
   requiresReconciliation(sessionId: string): boolean;
-  /**
-   * 从某个 Session 沿原始 parentSession 往上通知还活着的祖先。
-   * 已终态的中间父亲回调自己会跳过改写。
-   */
-  notifyUncertainAncestors(sessionId: string): void;
 }
 
 interface Entry {
@@ -504,7 +494,6 @@ interface Entry {
   abandoned: boolean;
   registered: boolean;
   persistTail: Promise<void>;
-  onParentUncertain?: () => void;
 }
 
 
@@ -604,26 +593,6 @@ export function createSubagentRegistry(input: {
       return entry.report.state;
     }
     return entry.live ? "running" : "reconcile-required";
-  };
-
-  const notifyUncertainAncestors = (sessionId: string): void => {
-    const seen = new Set<string>();
-    let current = sessionId;
-    while (!seen.has(current)) {
-      seen.add(current);
-      let found: Entry | undefined;
-      for (const entry of byRef.values()) {
-        if (entry.handle.session.id === current) {
-          found = entry;
-          break;
-        }
-      }
-      if (found === undefined) {
-        return;
-      }
-      found.onParentUncertain?.();
-      current = found.handle.parentSession.id;
-    }
   };
 
   const holdsRoot = (entry: Entry): boolean => {
@@ -736,7 +705,7 @@ export function createSubagentRegistry(input: {
     flush,
 
     async claim(
-      { key, parent, parentSession, parentRun, childKey, durable, workspace, tools, root, envelope, onParentUncertain },
+      { key, parent, parentSession, parentRun, childKey, durable, workspace, tools, root, envelope },
       make,
     ): Promise<SubagentHandle> {
       const scoped = identityKey(
@@ -829,7 +798,6 @@ export function createSubagentRegistry(input: {
           abandoned: false,
           registered: false,
           persistTail: Promise.resolve(),
-          ...(onParentUncertain === undefined ? {} : { onParentUncertain }),
         };
         const initialHandle = entry.handle;
         const wrapped: SubagentControls = {
@@ -888,7 +856,6 @@ export function createSubagentRegistry(input: {
 
     refreshCurrentProjection,
     requiresReconciliation,
-    notifyUncertainAncestors,
 
     list(): readonly SubagentHandle[] {
       refreshCurrentProjection();

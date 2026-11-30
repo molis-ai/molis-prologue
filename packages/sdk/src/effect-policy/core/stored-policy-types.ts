@@ -42,6 +42,8 @@ export interface StoredEffectRecord {
   readonly permission: EffectPermission | undefined;
   /** 这一笔靠的 App 授权编号，撤销时据此找到它。 */
   readonly grantId: string | undefined;
+  /** 人确认已经发生才收成成功的（见 `Effect.confirmedBy`）。 */
+  readonly confirmedBy?: import("./chain.js").EffectConfirmation | undefined;
 }
 
 export interface StoredPendingRecord {

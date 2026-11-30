@@ -57,7 +57,7 @@
 
 - **只给点名的工具：`toolFilter`。** 和 `forSession` 同一个方向：范围要窄是登记时的一次明写决定，名单外的工具、说不出工具名的那几次（会话起止、子 Agent 起停）根本不叫它，不算进 `ran`，也不为它拷输入。
 
-- **事后那几个点默认不等、不挡（`D-52`）。** `tool-after`、`tool-failed`、`session-start`、`session-end`、`subagent-end` 上没写 `blocking` 的登记在后台按登记顺序跑，回执里记成 `detached`；它们挂了、超时了、说了什么都不改这一次的处置，也不拖慢业务。要挡就明写 `blocking: true`。门前那几个点（`tool-before`、`prompt-submit`、`compaction-before`……）照旧默认挡。硬拒绝之下事后钩子同样一个都不跑。
+- **事后那几个点默认不等、不挡（`D-52`）。** `tool-after`、`tool-failed`、`session-start`、`session-end`、`subagent-end` 上没写 `blocking` 的登记在后台按登记顺序跑，回执里记成 `detached`；它们挂了、超时了、说了什么都不改这一次的处置，也不拖慢业务。挂了、超时了或说了 `deny` 的不静默丢：Runtime 内置总线记一条审计 `hook-detached-failed`（钩子 id、触发点、结果码；不带输入与理由），业务结果不变。要挡就明写 `blocking: true`。门前那几个点（`tool-before`、`prompt-submit`、`compaction-before`……）照旧默认挡。硬拒绝之下事后钩子同样一个都不跑。
 
 - **忙时不对别的会话说不（`PL-19`）。** 递归护栏按会话计：同一条会话同时在跑的门前触发最多 64 个，满了这一次按失败挡住；别的会话忙不影响它。说不出会话的那几次共用一格。`tool-after` 带着和 `tool-before` 同一个取法的归属。
 

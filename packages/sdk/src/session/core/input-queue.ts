@@ -369,11 +369,17 @@ function settledFrom(held: Queued, outcome: "carried" | "withdrawn", settledAtMs
   };
 }
 
+/** 点名的这几条里此刻还排着的那几条，按点名的顺序。撤回了的、已被别的一跑带走的不在里面。 */
+export function stillQueued(records: readonly InputRecord[], ids: readonly string[]): readonly string[] {
+  return ids.filter((id) => records.find((one) => one.id === id)?.state === "queued");
+}
+
 /**
- * 把这几条带进 `runId` 这一跑。任何一条已经不在队列里——刚被别处撤回或带走——整次失败，什么都不改。
+ * 把这几条带进 `runId` 这一跑。任何一条已经不在队列里，整次失败，什么都不改。
  *
- * 撤回的不能悄悄跳过：调用方（装配根）在这之前已经按这几条打好了这一跑的上下文，跳过一条就成了
- * 「账上没带、模型却看见了一句人已经撤回的话」。
+ * 调用方（Session 开跑）先用 `stillQueued` 挑出此刻还排着的，再在同一条写链里带走：撤回走的也是这条写链，所以
+ * 两次之间不会有一条被撤走；真不在了就是账对不上，不悄悄跳过。装配根按 Session 交回的「真正带走的那几条」定发给
+ * 模型的内容，撤回的那一句不会进模型。
  */
 export function takeQueued(
   records: readonly InputRecord[],

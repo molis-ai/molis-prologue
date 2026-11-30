@@ -1,3 +1,4 @@
+import { createEffectTreePause } from "./effect-tree-pause.js";
 import { subagentResultMaterial } from "../../orchestration/core/index.js";
 /**
  * **编排那一侧：子任务、会话簿记、投递与等待。**
@@ -58,6 +59,7 @@ export function assembleSubagents(
     | "random"
     | "recordAudit"
     | "store"
+    | "dispatchHold"
   >,
 ): Pick<
   RuntimeScope,
@@ -66,6 +68,7 @@ export function assembleSubagents(
   | "subagentStore"
   | "childStartBarrier"
   | "subagentRegistry"
+  | "effectTreePause"
 > {
   const { input, cells, ledgerFailures, store, random, effects, recordAudit } = scope;
 
@@ -110,14 +113,48 @@ export function assembleSubagents(
       }
     },
   });
+  /*
+   * 一棵会话树里有结果未知的写时整棵树暂停改写（`effect-tree-pause.ts`）。派出之后看一眼有没有新的未知写，有就当场
+   * 告诉那棵树里正在跑的 Run；收口之后投影跟着刷新，人确认已经发生的告诉它们别再做。
+   */
+  const effectTreePause = createEffectTreePause({ effects, registry: subagentRegistry });
+  // 派出前最后一道：这一笔所在的会话树里有结果未知的写就先停着（会话之间的投递照常，见 `pausedNotice`）。
+  scope.dispatchHold.current = (effect) => {
+    const session = effect.proposal.origin?.session;
+    const subject = effect.proposal.subject;
+    return session === undefined ? undefined
+      : effectTreePause.pausedNotice(session, { name: subject.what === "tool" ? subject.name : subject.what, kind: effect.proposal.kind });
+  };
   const originalReconcile = effects.reconcile.bind(effects);
+  const originalDispatch = effects.dispatch.bind(effects);
   Object.assign(effects, {
+    dispatch: async (
+      ref: Parameters<EffectChain["dispatch"]>[0],
+      request: Parameters<EffectChain["dispatch"]>[1],
+    ) => {
+      try {
+        return await originalDispatch(ref, request);
+      } finally {
+        effectTreePause.announce();
+      }
+    },
     reconcile: async (
       ref: Parameters<EffectChain["reconcile"]>[0],
       proof: Parameters<EffectChain["reconcile"]>[1],
     ) => {
-      const result = await originalReconcile(ref, proof);
+      // 审计分得清「Host 回执」「已知没发生」「人确认已经发生」：哪一种证明、收成了什么；被拒的那次也记。
+      let result: Awaited<ReturnType<EffectChain["reconcile"]>>;
+      try {
+        result = await originalReconcile(ref, proof);
+      } catch (error) {
+        recordAudit({ kind: "effect-reconciled", seq: 0, detail: `effect ${ref.id}: ${proof.kind} -> refused`,
+          ...(isPrologueError(error) ? { code: error.code } : {}) });
+        throw error;
+      }
       subagentRegistry.refreshCurrentProjection();
+      if (result.state !== "reconcile-required") effectTreePause.settled(result);
+      recordAudit({ kind: "effect-reconciled", seq: 0,
+        detail: `effect ${result.ref.id}: ${proof.kind} -> ${result.state}${result.confirmedBy === undefined ? "" : " (confirmed by person)"}` });
       return result;
     },
   });
@@ -127,6 +164,7 @@ export function assembleSubagents(
     subagentStore,
     childStartBarrier,
     subagentRegistry,
+    effectTreePause,
   };
 }
 
@@ -356,7 +394,7 @@ export function assembleDeliveryAndWaits(
     newId: domainId,
     // Envelopes outlive the process, like the task boards: a request and the wait on it survive a restart.
     store: createRegistryStore<StoredEnvelope>({ store, kind: "envelopes" }),
-    // 这台 Runtime 上建过或打开过的 Session 才收得到信。
+    // 这台 Runtime 上建过或打开过的 Session 才收得到信（模型寄信 / 注入时，盘上在的会话先由 `surfaces.ts` 认下，OM-C16）。
     // **一个从没见过的引用不该收信**——那要么是打错了，要么是别的应用的。
     canReceive: (session) => knownSessions.has(session.id) || (scope.sessionLifecycle.ephemeral(session.id) !== undefined && scope.sessionLifecycle.ephemeral(session.id) !== "purged"),
     // agents 受众的信只在同一作用域里走（同一棵会话树，或同在一张图上持有步骤）；带了说不准的位置也不入队。
@@ -435,7 +473,17 @@ export function assembleDeliveryAndWaits(
     sources: waitSources(background, delivery, boards, effects, subagentRegistry),
   }, { access: sessionAccess, retention: createWaitRetention(waitStore) });
   const waits = waitOwner.registry;
-  const recheckWaits = (): void => { void clockMs().then((at) => waits.check(at)).catch(() => undefined); };
+  /*
+   * 事件一来就复查等待。**没有在等的就不查**；一阵事件里已经排着一次没开始的，就不再多排一次——排着的那一次开始
+   * 时读的是最新的事实（OM-C16）。按条件精准唤醒要等待那一册自己建索引，这里只省掉空转。
+   */
+  let recheckQueued = false;
+  const recheckWaits = (): void => {
+    if (recheckQueued || waits.list({ states: ["waiting"] }).length === 0) return;
+    recheckQueued = true;
+    void clockMs().then((at) => { recheckQueued = false; return waits.check(at); }, (error: unknown) => { recheckQueued = false; throw error; })
+      .catch(() => undefined);
+  };
   const unsubs: Array<() => void> = [
     background.subscribe((event) => { if (event.type === "ended") recheckWaits(); }),
     delivery.subscribe(() => { recheckWaits(); }),

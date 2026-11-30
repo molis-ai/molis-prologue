@@ -594,7 +594,16 @@ function parseStoredEffect(body: unknown, meta: Record<string, unknown>, id: str
     // 身份与授权编号只是关联：读不成就当没有（「记住」退化为只批一次、问 App 按「问人」），照样读得回这一笔。
     permission: parsePermission(row.permission),
     grantId: asString(row.grantId),
+    ...(parseConfirmation(row.confirmedBy) === undefined ? {} : { confirmedBy: parseConfirmation(row.confirmedBy) }),
   };
+}
+
+/** 读回「人确认已经发生」的那一笔标记。认不出就当没有——这一笔的状态照样读得回。 */
+function parseConfirmation(value: unknown): import("./chain.js").EffectConfirmation | undefined {
+  const row = asRecord(value);
+  if (row === undefined || row.by !== "person") return undefined;
+  const why = asString(row.why);
+  return why === undefined ? { by: "person" } : { by: "person", why };
 }
 
 function parsePermission(value: unknown): EffectPermission | undefined {
@@ -705,6 +714,7 @@ function effectBody(record: StoredEffectRecord): unknown {
     preparedAtMs: record.preparedAtMs,
     ...(record.permission === undefined ? {} : { permission: record.permission }),
     ...(record.grantId === undefined ? {} : { grantId: record.grantId }),
+    ...(record.confirmedBy === undefined ? {} : { confirmedBy: record.confirmedBy }),
   };
 }
 

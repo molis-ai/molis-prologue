@@ -272,6 +272,8 @@ type AgentStartScope = Pick<
     | "childStartBarrier"
     | "subagentRegistry"
     | "knownSessions"
+    | "sessionLifecycle"
+    | "effectTreePause"
     | "liveRuns"
     | "startingSessions"
     | "recoveringSessions"
@@ -338,6 +340,7 @@ async function startAgentRunHere(
     remindedChecks: 0,
     foundTools: new Set(),
     collaboration: undefined,
+    carryDropped: new Set(),
   };
   const admitted = Object.assign(pending, admitAgentStart(scope, pending, childContinuation !== undefined));
   const recipe = Object.assign(admitted, freezeAgentRecipe(scope, admitted));
@@ -577,7 +580,8 @@ async function startAgentRunHere(
   const splitPack = (one: typeof assembledContext.pack) => packToRecipeAndOpening(one, memoryContext.canonical);
   const opened = splitPack(assembledContext.pack);
   tools.toolSpecs(); // 开跑前算一遍工具面：参数分支点了没登记的参数（SCENARIO_PACK_INVALID）是配错，在 Run 起来前失败、零模型调用。
-  const opening = withRunOpening(assembledContext.pack, opened.opening, carried);
+  // 排队输入最后才接上：Session 开跑那一刻真正带走的才进开场（撤回的那一句不进模型）。
+  const openingWith = (kept: typeof carried) => withRunOpening(assembledContext.pack, opened.opening, kept);
 
   /*
    * 循环每一轮现取的那份配方。
@@ -590,8 +594,8 @@ async function startAgentRunHere(
     fingerprint: assembledContext.pack.fingerprint,
   };
 
-  const policySnapshot = await snapshotRunPolicy(scope, frozen.sandbox);
-  const context = Object.assign(tools, { promptMessages, packFor, assembledContext, memoryUsed, memoryContext, tokenCounter, splitPack, opening, policySnapshot });
+  const policySnapshot = await snapshotRunPolicy(scope, frozen.sandbox, session.ephemeral !== true);
+  const context = Object.assign(tools, { promptMessages, packFor, assembledContext, memoryUsed, memoryContext, tokenCounter, splitPack, openingWith, policySnapshot });
 
   // 接线：控制面、证据账、待办、调用器、子任务写回和派出。
   const collaborators = Object.assign(context, wireRunCollaborators(scope, context, runCells));
@@ -626,6 +630,10 @@ async function startAgentRunHere(
         return driveAgentRun(scope, launch, runCells, ctx);
       },
       { carry: carried.map((one) => one.inputId), injections: injectedSnapshot.map(one => one.envelope.id),
+        onCarried: (taken) => {
+          const kept = new Set(taken);
+          for (const one of carried) if (!kept.has(one.inputId)) runCells.carryDropped.add(one.inputId);
+        },
         ...(childContinuation !== undefined && history === "session" ? { allowQueuedOpening: true } : {}),
         ...(acceptanceCheck === undefined ? {} : { assertBeforeAccept: () => { assertCurrent?.(); return acceptanceCheck(); } }),
       },
@@ -679,11 +687,13 @@ async function startAgentRunHere(
  * **这一次 Run 真正生效的权限，冻成一份可寻址的快照。**
  *
  * Run 开始时写一次，Run 期间不许改——中途改规则影响的是下一次 Run。一次跑到一半权限被换掉的 Run，事后没有任何
- * 办法说清它到底是按哪一份跑的。**写不下去就是这一次起不来**：不允许「先跑着，权限稍后补」。
+ * 办法说清它到底是按哪一份跑的。**写不下去就是这一次起不来**：不允许「先跑着，权限稍后补」。同一份内容（同指纹）
+ * 本进程里只落一次；临时会话不落盘，只在本进程里取得回（OM-C14）。
  */
 async function snapshotRunPolicy(
   scope: Pick<RuntimeScope, "rules" | "posture" | "approval" | "runtime" | "policySnapshots">,
   sandbox: RuntimeScope["posture"]["sandbox"],
+  durable: boolean,
 ): Promise<ReturnType<typeof freezePolicy>> {
   const snapshot = freezePolicy({
     rules: scope.rules,
@@ -692,6 +702,7 @@ async function snapshotRunPolicy(
     takenAtMs: (await scope.runtime.readClock()).wallTimeMs,
     mintRef: (id) => mintRef("policy-snapshot", id),
   });
-  await scope.policySnapshots.save(snapshot);
+  if (durable) await scope.policySnapshots.save(snapshot);
+  else scope.policySnapshots.hold(snapshot);
   return snapshot;
 }

@@ -77,6 +77,11 @@ export interface SubagentReport {
    * 当前还要不要对账不看这一项。
    */
   readonly error?: { readonly code: PrologueErrorCode };
+  /**
+   * 孩子收场那一刻，它的子树里（它自己或它派出的孩子）还有结果未知的写。只是收场那一刻的快照：真正挡住重做的是
+   * 派出与执行时现查的那道门。`error` 照旧是它自己的收场原因。
+   */
+  readonly reconcileRequired?: true;
 }
 
 /** One result per attempt; continuing a child must not erase or suppress an earlier report. */
@@ -102,6 +107,9 @@ export function describeSubagentReport(
   return [
     `${who} ${state}${where}: ${report.summary}`,
     `  resume: subagent ${handle.ref.id} session ${handle.session.id} run ${handle.run.id}`,
+    ...(report.reconcileRequired === true
+      ? ["  reconcile-required: a write in this subagent's tree has an unknown outcome (EFFECT_RECONCILE_REQUIRED); do not redo it until it is reconciled"]
+      : []),
     ...report.refs.map((ref) => `  resource ${ref.id}`),
   ].join("\n");
 }

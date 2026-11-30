@@ -67,6 +67,7 @@ export function wireRunCollaborators(
     | "childStartBarrier"
     | "parkedRuns"
     | "subagentRegistry"
+    | "effectTreePause"
     | "boards"
     | "delivery"
     | "buildInvoker" | "sessionPacks" | "sessionDynamicTools" | "runtimeToolRunner"
@@ -138,7 +139,9 @@ export function wireRunCollaborators(
       await runCells.flushRunProgress();
     },
     onSteerRead: (steerIds, callId) => {
-      runCells.emitToRun?.({ type: "steer-read", steerIds, callId });
+      // 没真正带进来的排队输入不算被读到。
+      const read = steerIds.filter((id) => !runCells.carryDropped.has(id));
+      if (read.length > 0) runCells.emitToRun?.({ type: "steer-read", steerIds: read, callId });
     },
     /*
      * 换模型先核两样：协议装了没有、这一跑冻住的 params 新协议支不支持。
@@ -235,14 +238,9 @@ export function wireRunCollaborators(
   const writeback = subagentWriteback(scope, session.ref, session);
   const runSubagents = createSubagentTracker(
     {
-      maxDepth: Math.min(
-        runtimeConfig.orchestration.subagent.maxDepth,
-        config.orchestration.subagent.maxDepth,
-      ),
-      maxConcurrent: Math.min(
-        runtimeConfig.orchestration.subagent.maxConcurrent,
-        config.orchestration.subagent.maxConcurrent,
-      ),
+      // 这一跑那份配置链（App › 场景包 › 模块默认）说了算，不再和 Runtime 那份取小（OM-C15）。
+      maxDepth: config.orchestration.subagent.maxDepth,
+      maxConcurrent: config.orchestration.subagent.maxConcurrent,
     },
     lineageDepth,
     subagentConcurrent,
@@ -275,13 +273,6 @@ export function wireRunCollaborators(
         }
         return mintRef("run", runCells.currentRunId);
       },
-      notifyParentUncertain: () => {
-        const held = parentRunObject();
-        if (held !== undefined && isTerminalRunState(held.state)) {
-          return;
-        }
-        control.markReconcileRequired();
-      },
       assertParentMayDispatch: () => {
         const held = parentRunObject();
         if (held !== undefined && isTerminalRunState(held.state)) {
@@ -296,8 +287,13 @@ export function wireRunCollaborators(
             "This parent cannot dispatch another subagent; nothing was dispatched.",
           );
         }
+        /*
+         * 这棵会话树里（按树根认，兄弟也算）还有结果未知的写：先对账，不派新的孩子——换个幂等键再派一次同样的活，
+         * 就是把一笔可能已经发生的写再做一遍（底线 #3）。同键重派仍拿回原来那个孩子，不走这里。父 Run 照常往下走。
+         */
+        const paused = scope.effectTreePause.pausedNotice(session.ref.id);
+        if (paused !== undefined) throw createPrologueError("EFFECT_PAUSED_FOR_RECONCILE", paused);
       },
-      descendantNeedsReconcile: (sessionId) => subagentRegistry.requiresReconciliation(sessionId),
       noteChildDepth: (sessionId) => {
         subagentLineage.set(sessionId, lineageDepth + 1);
       },

@@ -44,6 +44,11 @@ pub enum DispatchProof {
     KnownNotHappened {
         why: String,
     },
+    /// 人确认那一笔已经发生：收成成功，没有回执 id。由 App 担保，只收口、不再做。
+    PersonConfirmedHappened {
+        #[serde(default)]
+        why: Option<String>,
+    },
 }
 
 /// 落盘的栅栏记录。**不落单调钟**（`HP-20`）：单调钟只在这一个进程里有意义，重启之后是另一条
@@ -238,6 +243,25 @@ pub fn settle(
         // 回执只在 `close` 时发，而 `close` 同时把状态写成 `dispatched`——还停在 `unknown`
         // 的这一笔手里没有回执可对，这份证明在这里永远无效。
         DispatchProof::HostReceipt { .. } => Ok(unresolved),
+        DispatchProof::PersonConfirmedHappened { .. } => {
+            write(
+                store,
+                fingerprint,
+                version,
+                &Row {
+                    state: "dispatched".to_string(),
+                    receipt_id: None,
+                    ok: Some(true),
+                    ..held
+                },
+            )?;
+            Ok(DispatchReceipt {
+                fingerprint: fingerprint.to_string(),
+                state: "dispatched".to_string(),
+                receipt_id: None,
+                ok: Some(true),
+            })
+        }
         DispatchProof::KnownNotHappened { why } => {
             // 空理由不是证明。
             if why.trim().is_empty() {
@@ -261,5 +285,74 @@ pub fn settle(
                 ok: Some(false),
             })
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DispatchProof, inspect, open, settle};
+    use crate::storage::Storage;
+
+    /// A fresh store under the temp directory. Dispatch rows are metadata only, so the keychain is never touched.
+    fn store(name: &str) -> (Storage, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!(
+            "prologue-dispatch-{name}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        (Storage::new(dir.clone(), crate::storage::TEST_SERVICE), dir)
+    }
+
+    #[test]
+    fn person_confirmation_settles_an_unknown_dispatch_as_done_without_a_receipt() {
+        let (store, dir) = store("person");
+        open(&store, "fp-person", "policy-1", 60_000.0, 0.0, 1).expect("open");
+        assert_eq!(
+            inspect(&store, "fp-person").expect("inspect").state,
+            "unknown"
+        );
+        let settled = settle(
+            &store,
+            "fp-person",
+            &DispatchProof::PersonConfirmedHappened { why: None },
+        )
+        .expect("settle");
+        assert_eq!(settled.state, "dispatched");
+        assert_eq!(settled.ok, Some(true));
+        assert_eq!(settled.receipt_id, None);
+        // It stays settled: a second proof does not reopen or flip it.
+        let again = settle(
+            &store,
+            "fp-person",
+            &DispatchProof::KnownNotHappened {
+                why: "late".to_string(),
+            },
+        )
+        .expect("settle again");
+        assert_eq!(again.state, "dispatched");
+        assert_eq!(again.ok, Some(true));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn person_confirmed_proof_reads_with_or_without_a_reason() {
+        let bare: DispatchProof =
+            serde_json::from_str(r#"{"kind":"person-confirmed-happened"}"#).expect("bare proof");
+        assert!(matches!(
+            bare,
+            DispatchProof::PersonConfirmedHappened { why: None }
+        ));
+        let explained: DispatchProof = serde_json::from_str(
+            r#"{"kind":"person-confirmed-happened","why":"saw the mail go out"}"#,
+        )
+        .expect("proof with a reason");
+        assert!(matches!(
+            explained,
+            DispatchProof::PersonConfirmedHappened { why: Some(_) }
+        ));
     }
 }
