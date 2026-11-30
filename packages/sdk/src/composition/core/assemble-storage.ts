@@ -256,6 +256,10 @@ export function assembleStorage(
           metadata: encodeMetadata(state),
         });
       },
+      // 血缘里一条读不了的记录单独跳过、Runtime 照常建起来；跳过要看得见（不带 id）。
+      onSkipped(detail) {
+        ledgerFailures.push({ seq: ledgerFailures.length + 1, kind: "stored-row-skipped", detail });
+      },
     },
     createStoredPublishedResources(store, runtimeConfig.resource.publish.maxChunkBytes),
   );

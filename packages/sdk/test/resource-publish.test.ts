@@ -114,6 +114,49 @@ describe("大结果引用：容量在分配前就判", () => {
     );
   });
 
+  it("PL-25：缺省同时打开的暂存放宽到 64", () => {
+    const s = store();
+    for (let at = 0; at < 64; at += 1) s.stage({ mediaKind: "text", byteLength: 1, label: `s${at}` });
+    expect(failure(() => s.stage({ mediaKind: "text", byteLength: 1, label: "one more" })).code).toBe(
+      "RESOURCE_LIMIT_EXCEEDED",
+    );
+  });
+
+  it("PL-25：流式暂存不必预先给长度，按写了多少发布；单份上限和总容量照样按每一笔写判", () => {
+    const s = store({ maxBytes: 8, maxChunkBytes: 8, maxOpenStages: 4, maxTotalBytes: 12 });
+    const stage = s.stage({ mediaKind: "text", label: "streamed" });
+    stage.write(bytes("abc"));
+    stage.write(bytes("de"));
+    const handle = stage.publish();
+    expect(handle.byteLength).toBe(5);
+    expect(s.read(handle.ref, 0, 8).bytes).toEqual(bytes("abcde"));
+    // 单份上限：第 9 个字节写不进去。
+    const big = s.stage({ mediaKind: "text", label: "too big" });
+    big.write(bytes("1234567"));
+    expect(failure(() => big.write(bytes("89"))).code).toBe("RESOURCE_LIMIT_EXCEEDED");
+    // 总容量：已发布 5，再写 8 就超了 12。
+    expect(failure(() => big.write(bytes("8"))).code).toBe("RESOURCE_LIMIT_EXCEEDED");
+    // 声明了长度的仍按声明判：写少了不许发布。
+    const declared = s.stage({ mediaKind: "text", byteLength: 3, label: "declared" });
+    declared.write(bytes("a"));
+    expect(failure(() => declared.publish()).code).toBe("RESOURCE_DECLARATION_INVALID");
+  });
+
+  it("PL-25：同时开着的几份流式暂存合起来也不能写过总容量；丢掉的那份不再占", () => {
+    const s = store({ maxBytes: 8, maxChunkBytes: 8, maxOpenStages: 4, maxTotalBytes: 10 });
+    const a = s.stage({ mediaKind: "text", label: "a" });
+    const b = s.stage({ mediaKind: "text", label: "b" });
+    a.write(bytes("123456"));
+    b.write(bytes("1234"));
+    // 各自都没超 8，但 6 + 4 + 1 已经过了 10。
+    expect(failure(() => b.write(bytes("5"))).code).toBe("RESOURCE_LIMIT_EXCEEDED");
+    expect(failure(() => a.write(bytes("7"))).code).toBe("RESOURCE_LIMIT_EXCEEDED");
+    // 丢掉 a 之后它写的那 6 个字节不再算。
+    a.discard();
+    b.write(bytes("5678"));
+    expect(b.publish().byteLength).toBe(8);
+  });
+
   it("一次读不超过分块上限——不把整份返回", () => {
     const s = store({ maxBytes: 1000, maxChunkBytes: 16, maxOpenStages: 4, maxTotalBytes: 10000 });
     const stage = s.stage({ mediaKind: "text", byteLength: 100, label: "x" });
@@ -307,6 +350,20 @@ describe("持久发布：提交成功才可读", () => {
     expect(await readAll(empty.ref)).toBe("");
     expect(await readAll(small.ref)).toBe("abc");
     expect(await readAll(long.ref)).toBe(longText);
+  });
+
+  it("PL-25：持久发布连媒体类型一起落盘，重开后句柄上还认得出是 PDF", async () => {
+    const storage = new MemoryStorage();
+    const s = createResourceStore(() => "pdf1", undefined, undefined, createStoredPublishedResources(storage, 8));
+    const pdf = bytes("%PDF-1.7\n...");
+    const stage = s.stage({ mediaKind: "binary", byteLength: pdf.byteLength, label: "doc" });
+    stage.write(pdf);
+    const handle = await stage.publishDurable();
+    expect(handle.mediaType).toBe("application/pdf");
+
+    const restarted = createResourceStore(() => "x", undefined, undefined, createStoredPublishedResources(storage, 8));
+    await restarted.hydrate();
+    expect(restarted.inspect(handle.ref)?.mediaType).toBe("application/pdf");
   });
 
   it("撤销后迟到的提交不能再变成可读", async () => {

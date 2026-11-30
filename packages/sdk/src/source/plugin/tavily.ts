@@ -9,9 +9,8 @@ import type {
 /**
  * Tavily 那条线。
  *
- * 选它当随册发的第一家，是因为它**只用 POST + JSON + Bearer**——现役
- * Host 那道门放得过去的就是这一种形状。Brave 只认 GET，接不进来；那件事
- * 写在 `WebSearchAdapter` 上面。
+ * 选它当随册发的第一家，是因为它**只用 POST + JSON + Bearer**，最朴素的那种形状。
+ * 只认 GET 的那几家照 `WebSearchAdapter.method` 那一项接。
  */
 
 const MAX_PER_CALL = 20;
@@ -36,24 +35,24 @@ function readHits(raw: unknown): WebSearchHit[] {
     );
   }
   const hits: WebSearchHit[] = [];
-  for (const one of raw as readonly Record<string, unknown>[]) {
-    const url = one["url"];
-    if (typeof url !== "string") {
-      // 一条没有网址的结果指不到任何地方。**丢掉它是静默走样**——
-      // 调用方会以为这就是对方给的全部。
-      throw createPrologueError(
-        "SOURCE_SEARCH_FAILED",
-        "Tavily returned a result with no URL; nothing was searched.",
-      );
+  for (const one of raw as readonly unknown[]) {
+    const url = typeof one === "object" && one !== null ? (one as Record<string, unknown>)["url"] : undefined;
+    if (typeof url !== "string" || url.length === 0) {
+      /*
+       * 一条没有网址的结果指不到任何地方，**跳过这一条**，别的照常交回。为它让整次搜索
+       * 失败的话，一条坏结果就把另外九条好的也带走了。
+       */
+      continue;
     }
+    const fields = one as Record<string, unknown>;
     hits.push(
       Object.freeze({
-        title: typeof one["title"] === "string" ? one["title"] : url,
+        title: typeof fields["title"] === "string" ? fields["title"] : url,
         url,
-        snippet: typeof one["content"] === "string" ? one["content"] : undefined,
+        snippet: typeof fields["content"] === "string" ? fields["content"] : undefined,
         // 对方报了才有。**说不出就是说不出**，不拿「今天」顶上。
-        publishedAt: typeof one["published_date"] === "string" ? one["published_date"] : undefined,
-        score: typeof one["score"] === "number" ? one["score"] : undefined,
+        publishedAt: typeof fields["published_date"] === "string" ? fields["published_date"] : undefined,
+        score: typeof fields["score"] === "number" ? fields["score"] : undefined,
       }),
     );
   }

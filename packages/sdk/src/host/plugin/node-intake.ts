@@ -184,7 +184,9 @@ export class NodeIntake {
     try {
       let offset = 0;
       for (;;) {
-        const got = readSync(opened.handle, buffer, 0, COPY_CHUNK, offset);
+        // 只读到 fstat 报的长度为止：签发之后文件再长，也不跟着读到 EOF（那一份在暂存时按长度不符拒）。
+        const want = Math.min(COPY_CHUNK, opened.byteLength - offset);
+        const got = want <= 0 ? 0 : readSync(opened.handle, buffer, 0, want, offset);
         if (got <= 0) {
           break;
         }
@@ -241,7 +243,12 @@ export class NodeIntake {
     try {
       sink = openSync(temp, "w", 0o600);
       for (;;) {
-        const got = readSync(opened.handle, buffer, 0, COPY_CHUNK, written);
+        /*
+         * 最多读到签发长度再多一个字节：多出来的那一个就说明文件在签发后变长了，下面按长度不符拒。
+         * 不读到 EOF——一个签发后被灌大的文件不该先整份搬进暂存再被拒。
+         */
+        const want = Math.min(COPY_CHUNK, held.byteLength + 1 - written);
+        const got = want <= 0 ? 0 : readSync(opened.handle, buffer, 0, want, written);
         if (got <= 0) break;
         hash.update(buffer.subarray(0, got));
         const sealed = this.seal(key, buffer.subarray(0, got));

@@ -232,6 +232,8 @@ export async function runtimeExtractFromSource(
      * 少掉抽取那一截，而它是真花掉的。
      */
     noteUsage: (receipt) => usage.record(receipt),
+    // 分段抽是好几次调用：每一段发出前问一次预算，耗尽就停（已花的上面照样记了）。
+    beforeWindow: () => usage.assertCanDispatch(),
     ...(limits === undefined ? {} : { limits }),
     ...(cancelled === undefined ? {} : { cancelled }),
   });

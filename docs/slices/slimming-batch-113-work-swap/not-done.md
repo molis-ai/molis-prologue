@@ -49,3 +49,10 @@
 
 - 候选决定流程（accept / promote / settleInto / close）每一步仍各问 App 一次（#183 之外）。
 - 投递终态信封的有界保留（#176 去掉了淘汰）：要另行设计，同时保住幂等键和回复目标。
+
+## 资源与资料源（R4-16）
+
+- **抽取允许空结果**（`PL-33` 余项）：一段都抽不到仍报 `SOURCE_EXTRACT_EMPTY`。改成回空正文要删这个错误码，属于 App 要跟着改的变化。
+- **跨 `original` / `derived` 复用**（`PL-24` 余项）：拿派生当原件、拿原件当派生仍报 `RESOURCE_LINEAGE_MISMATCH`。这是「只授权看预览」那道身份核对，放开要先问用户。
+- **批量发布按条部分成功**（`PL-23` 余项）：`publish()` 对已加进来的那几份仍全成或全不成；按条返回成败要改 `publish()` 的返回形状。
+- **删掉 `SOURCE_LIMIT_EXCEEDED`**：SDK 已不再抛，码留在 `PrologueErrorCode` 里，下一次允许改 App 接口时删。这是对 [AGENTS.md](../../../AGENTS.md) §6.12「零死代码」的**有意例外**：#199 之后本批不再改 App 要跟着适配的类型，删一个错误码就是那种改动。- **`config.source` 没接上**：装配根建资料源时没把 `config.source` 递进去，`ingestSourceFrom` 按模块缺省（单块 4000 字）建版本，一个文件整份当一块，超 4000 字的文件进隔离名单、搜不到（现在其余文件照样就绪）。要在装配根接上配置并按 `chunkText` 切块。

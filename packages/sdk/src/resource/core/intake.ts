@@ -32,9 +32,16 @@ export interface IntakeBatch {
   /**
    * 把一份本地文件加进这批。**字节直接从 Host 磁盘进 Host 暂存**——
    * 这个调用不返回字节，也没有别的入口能拿到整份。
+   *
+   * **每一份各自成败。** 一份加不进来（越根、太大、读到一半文件变了）只让这一次
+   * `add` 失败，这批照样开着，已经加进来的照样能发布。可以同时调多次：
+   * 按调用顺序一份一份排着做，不报「正在忙」。
    */
   add(path: string, label?: string): Promise<IntakeItem>;
-  /** 整批发布。要么全部成为正式资源，要么一个都不是。 */
+  /**
+   * 整批发布**已经加进来的那几份**（`items`）。要么全部成为正式资源，要么一个都不是。
+   * 排在还没做完的 `add` 后面。
+   */
   publish(): Promise<readonly ResourceHandle[]>;
   /** 取消。已写的暂存变成可回收孤儿，读正式资源失败。 */
   cancel(): Promise<void>;
@@ -53,7 +60,8 @@ export interface IntakeDeps {
  * 一批本机吸入。
  *
  * **硬边界**：字节不经过域代码；来源必须在授权根内；未发布读不出来；
- * 整批全成或全不成。这几条配不掉，也没有插件能关。
+ * 已加进来的那几份发布时全成或全不成。这几条配不掉，也没有插件能关。
+ * 加不进来的那一份只让它自己那次 `add` 失败，不连坐这批。
  */
 export function beginIntake(deps: IntakeDeps): IntakeBatch {
   if (deps.intake === undefined) {
@@ -68,7 +76,9 @@ export function beginIntake(deps: IntakeDeps): IntakeBatch {
   const stageIds: string[] = [];
   let state: IntakeBatchState = "open";
   let batchBytes = 0;
-  let pending: Promise<unknown> | undefined;
+  // 排着的最后一件。同一批的 add / publish 一件一件做：计数、累计字节和「这批还开着」
+  // 都只在一件事里判，不会两件同时看见同一个旧数。
+  let tail: Promise<unknown> = Promise.resolve();
 
   const assertOpen = (what: string): void => {
     if (state !== "open") {
@@ -80,10 +90,12 @@ export function beginIntake(deps: IntakeDeps): IntakeBatch {
   };
 
   const perform = <T>(what: string, operation: () => Promise<T>): Promise<T> => {
-    assertOpen(what);
-    if (pending) throw createPrologueError("RESOURCE_BATCH_FAILED", "This intake batch already has an operation in progress.");
-    const task = operation(); pending = task;
-    void task.then(() => { pending = undefined; }, () => { pending = undefined; });
+    const task = tail.then(() => {
+      // 轮到它时再判：排队期间被取消或已发布的，不再做。
+      assertOpen(what);
+      return operation();
+    });
+    tail = task.catch(() => {});
     return task;
   };
   const assertCapacity = (): void => {
@@ -119,51 +131,62 @@ export function beginIntake(deps: IntakeDeps): IntakeBatch {
 
         // 签发来源。越根、符号链接逃逸和单份超限都在这一步失败，
         // **一个字节都还没读**——上限交给 Host，让它在 fstat 那一刻就判。
-        // 两个上限都得过：一批的单份上限，和资源库自己的单份上限。
-        // 取更严的那个交给 Host——**这样 `adoptHostBytes` 就不可能在字节
-        // 已经搬完之后才拒绝**，否则那份暂存会被发布出去而没人引用它。
+        // 单份上限只看吸入自己的 `maxItemBytes`：字节不进 JS，内存暂存的
+        // `publish.maxBytes` 管不到这里，拿它压低只会让 App 配的吸入上限不算数。
         const source = await host.open({
           rootRef: deps.rootRef,
           path,
-          maxBytes: Math.min(deps.limits.maxItemBytes, deps.resourceLimits.maxBytes),
-      });
+          maxBytes: deps.limits.maxItemBytes,
+        });
 
-      assertOpen("added to");
-      if (batchBytes + source.byteLength > deps.limits.maxBatchBytes) {
-        throw createPrologueError(
-          "RESOURCE_LIMIT_EXCEEDED",
-          "Adding that file would pass this batch's total byte limit.",
-        );
-      }
+        assertOpen("added to");
+        if (batchBytes + source.byteLength > deps.limits.maxBatchBytes) {
+          throw createPrologueError(
+            "RESOURCE_LIMIT_EXCEEDED",
+            "Adding that file would pass this batch's total byte limit.",
+          );
+        }
 
-      const stageId = deps.newId();
-      stageIds.push(stageId);
-      const receipt = await host.stage({ source: source.ref, stageId });
-      assertOpen("added to");
-      batchBytes += receipt.byteLength;
-      const item: IntakeItem = {
-        ref: deps.store.adoptHostBytes(
-          {
-            stageId,
-            byteLength: receipt.byteLength,
-            digest: receipt.digest,
-            label: label ?? path,
-            mediaType: receipt.mediaType,
-          },
-          // 读回也走 Host。**这是唯一一条能拿到字节的路，而且它是有界的。**
-          (offset, length) => host.read({ stageId, offset, length }),
-          // 作废也走 Host：先废这一条的密钥，再删文件。
-          async () => {
-            await host.destroy({ stageIds: [stageId] });
-          },
-        ),
-        byteLength: receipt.byteLength,
-        digest: receipt.digest,
-        label: label ?? path,
-        mediaType: receipt.mediaType,
-      };
-      items.push(item);
-      return item;
+        const stageId = deps.newId();
+        let receipt: Awaited<ReturnType<HostIntake["stage"]>>;
+        try {
+          receipt = await host.stage({ source: source.ref, stageId });
+        } catch (error) {
+          /*
+           * **这一份没进暂存，就不进这批的发布名单。** 以前它的 stageId 先记进名单，
+           * Host 发布时找不到这一份，整批一个都发不出去——第十份坏文件毁了前九份。
+           * 万一 Host 留了半截，顺手丢掉；丢不掉也不改这一次的失败原因。
+           */
+          await host.discard({ stageIds: [stageId] }).catch(() => {});
+          throw error;
+        }
+        // 暂存已经在 Host 里了：先记进名单，取消时才丢得掉它。
+        stageIds.push(stageId);
+        assertOpen("added to");
+        batchBytes += receipt.byteLength;
+        const item: IntakeItem = {
+          ref: deps.store.adoptHostBytes(
+            {
+              stageId,
+              byteLength: receipt.byteLength,
+              digest: receipt.digest,
+              label: label ?? path,
+              mediaType: receipt.mediaType,
+            },
+            // 读回也走 Host。**这是唯一一条能拿到字节的路，而且它是有界的。**
+            (offset, length) => host.read({ stageId, offset, length }),
+            // 作废也走 Host：先废这一条的密钥，再删文件。
+            async () => {
+              await host.destroy({ stageIds: [stageId] });
+            },
+          ),
+          byteLength: receipt.byteLength,
+          digest: receipt.digest,
+          label: label ?? path,
+          mediaType: receipt.mediaType,
+        };
+        items.push(item);
+        return item;
       });
     },
 
@@ -193,8 +216,9 @@ export function beginIntake(deps: IntakeDeps): IntakeBatch {
     async cancel(): Promise<void> {
       if (state === "published") return;
       state = "cancelled";
-      // 先改状态再丢弃：丢弃失败也不能让这批回到「还能发布」。
-      await pending?.catch(() => {});
+      // 先改状态再丢弃：丢弃失败也不能让这批回到「还能发布」。排着的那几件轮到时
+      // 看见已取消就不做；正在做的那一件等它收口，它暂存下的也一并丢掉。
+      await tail;
       await discard();
     },
   };
