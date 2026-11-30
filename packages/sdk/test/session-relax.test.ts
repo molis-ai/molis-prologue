@@ -141,3 +141,68 @@ describe("recovery inspection", () => {
     } finally { await runtime.shutdown(); }
   });
 });
+
+describe("review follow-ups", () => {
+  it("deleteIfEmpty on a non-empty Session does not invalidate a read already in flight", async () => {
+    const runtime = await createRuntime({ app: APP, host: createMemoryHost() });
+    try {
+      for (const ephemeral of [true, false]) {
+        const session = await runtime.sessions.create({ ephemeral });
+        await session.appendEntry({ key: "note", data: "kept" });
+        const reading = session.entries();
+        expect(await session.deleteIfEmpty()).toBe(false);
+        expect(await reading).toHaveLength(1);
+      }
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("startAgentRun with session history refuses an archived Session before hooks, the loop or the idempotency commit", async () => {
+    let invoked = 0, hooked = 0;
+    const runtime = await createRuntime({ app: APP, host: createMemoryHost(), preset: "local-agent",
+      slots: { "agent-loop": { version: "1", impl: async loop => { invoked++; loop.run.emit({ type: "completed" }); } } } });
+    try {
+      runtime.hooks.register({ id: "count", event: "prompt-submit", handler: () => { hooked++; return { kind: "allow" as const }; } });
+      const session = await runtime.sessions.create();
+      await session.archive();
+      const credential = await runtime.credentials.write({ label: "fixture", secret: { plaintext: new TextEncoder().encode("fixture") } });
+      const before = (await runtime.store.list({ kind: "idempotency" })).records.length;
+      const error = await failure(() => runtime.startAgentRun({ session, workspace: "none" as const, history: "session" as const,
+        start: { protocol: "openai-compatible", endpoint: "https://example.com", credentialRef: credential.ref, model: "fixture", messages: [{ role: "user" as const, text: "continue" }] },
+        agent: { idempotencyKey: "archived-start", mode: "plan" as const, toolNames: [], memory: { recall: false } } }));
+      expect(error.code).toBe("SESSION_NOT_ACTIVE");
+      expect({ invoked, hooked }).toEqual({ invoked: 0, hooked: 0 });
+      expect((await runtime.store.list({ kind: "idempotency" })).records).toHaveLength(before);
+      // The read API stays available on the archived Session.
+      expect((await session.conversation()).turns).toEqual([]);
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("clamps zero, negative and fractional limits instead of reusing sequence numbers or storing nothing", async () => {
+    const runtime = await createRuntime({ app: APP, host: createMemoryHost(),
+      config: { session: { maxEntries: 0, maxObjectiveChars: -3, maxObjectiveConditions: 0.5, branchSummaryChars: -1 } } });
+    try {
+      const session = await runtime.sessions.create();
+      await session.appendEntry({ key: "k", data: 1 });
+      const second = await session.appendEntry({ key: "k", data: 2 });
+      expect(second.seq).toBe(2);
+      expect((await session.entries()).map(one => one.seq)).toEqual([2]);
+      const objective = await session.setObjective({ description: "目标", conditions: [{ kind: "changed-files" }] });
+      expect(objective.description).toBe("目");
+      const { receipt } = await session.fork({ inheritance: "none", summary: "summary" });
+      expect(receipt.summary).toBe("s");
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("offline inspection still notices a Session on the same page purged between scan and verify", async () => {
+    const runtime = await createRuntime({ app: APP, host: createMemoryHost() });
+    try {
+      const ended = await runtime.sessions.create();
+      await ended.purge(await ended.previewPurge());
+      const later = await runtime.sessions.create();
+      const page = await createSessionRecoveryInspection(runtime.store).terminations({});
+      expect(page.value.items).toHaveLength(1);
+      await later.purge(await later.previewPurge());
+      expect((await failure(() => page.verify())).code).toBe("STORAGE_CONFLICT");
+    } finally { await runtime.shutdown(); }
+  });
+});

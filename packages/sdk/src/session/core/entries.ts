@@ -50,6 +50,16 @@ export interface EntryLimits {
   readonly maxEntryBytes: number;
 }
 
+export const DEFAULT_ENTRY_LIMITS: EntryLimits = Object.freeze({ maxEntries: 2000, maxEntryBytes: 4096 });
+
+/**
+ * A configured count or size used as a bound: at least 1, whole; `Infinity` stays unbounded; a value that is not
+ * a number (NaN) falls back to the module default. Zero or negative would reuse sequence numbers or slice from the end.
+ */
+export function boundLimit(value: number, fallback: number): number {
+  return typeof value !== "number" || Number.isNaN(value) ? fallback : Math.max(1, Math.floor(value));
+}
+
 export const MAX_ENTRY_KEY_CHARS = 64;
 const KEY_SHAPE = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/;
 
@@ -100,10 +110,11 @@ export function entryData(input: SessionEntryInput, limits: EntryLimits): EntryV
   assertEntryKey(input.key);
   const data = plainJson(input.data, "data");
   const bytes = new TextEncoder().encode(JSON.stringify(data)).byteLength;
-  if (bytes > limits.maxEntryBytes) {
+  const maxEntryBytes = boundLimit(limits.maxEntryBytes, DEFAULT_ENTRY_LIMITS.maxEntryBytes);
+  if (bytes > maxEntryBytes) {
     throw createPrologueError(
       "SESSION_ENTRY_INVALID",
-      `An entry's data may not exceed ${limits.maxEntryBytes} bytes; this one is ${bytes}.`,
+      `An entry's data may not exceed ${maxEntryBytes} bytes; this one is ${bytes}.`,
     );
   }
   if (input.about !== undefined) {
@@ -120,7 +131,8 @@ export function entryData(input: SessionEntryInput, limits: EntryLimits): EntryV
 
 /** 先进先出：超过 `maxEntries` 丢最老的。序号不复用——新条目接着最后一条往上数。 */
 export function retainEntries(entries: readonly SessionEntry[], limits: EntryLimits): readonly SessionEntry[] {
-  return entries.length > limits.maxEntries ? entries.slice(entries.length - limits.maxEntries) : entries;
+  const maxEntries = boundLimit(limits.maxEntries, DEFAULT_ENTRY_LIMITS.maxEntries);
+  return entries.length > maxEntries ? entries.slice(entries.length - maxEntries) : entries;
 }
 
 /** 下一条的序号：接着最后一条，淘汰过也不回头。 */

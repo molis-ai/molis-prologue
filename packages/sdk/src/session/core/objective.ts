@@ -1,4 +1,5 @@
 import { createPrologueError } from "../../kernel/core/index.js";
+import { boundLimit } from "./entries.js";
 
 /**
  * 在会话上登记一个「**干到做成为止**」的目标。
@@ -89,8 +90,10 @@ export function assertObjective(input: ObjectiveInput, limits: ObjectiveLimits =
     );
   }
   // 描述是给人看的，超长截断（不拆代理对），不拒登记。
+  const maxChars = boundLimit(limits.maxChars, DEFAULT_OBJECTIVE_LIMITS.maxChars);
+  const maxConditions = boundLimit(limits.maxConditions, DEFAULT_OBJECTIVE_LIMITS.maxConditions);
   const chars = Array.from(trimmed);
-  const description = chars.length > limits.maxChars ? chars.slice(0, limits.maxChars).join("").trimEnd() : trimmed;
+  const description = chars.length > maxChars ? chars.slice(0, maxChars).join("").trimEnd() : trimmed;
   if (input.conditions.length === 0) {
     /*
      * **没有关闭条件的目标是关不掉的。**
@@ -103,10 +106,10 @@ export function assertObjective(input: ObjectiveInput, limits: ObjectiveLimits =
       "An objective needs at least one condition; otherwise nothing can ever close it.",
     );
   }
-  if (input.conditions.length > limits.maxConditions) {
+  if (input.conditions.length > maxConditions) {
     throw createPrologueError(
       "SESSION_OBJECTIVE_INVALID",
-      `An objective may not carry more than ${limits.maxConditions} conditions.`,
+      `An objective may not carry more than ${maxConditions} conditions.`,
     );
   }
   const maxStalledTurns = input.maxStalledTurns ?? DEFAULT_MAX_STALLED_TURNS;

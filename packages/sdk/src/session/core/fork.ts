@@ -7,7 +7,7 @@ import {
   type ContextCompactor,
 } from "../../context/core/index.js";
 import type { ModelEvent } from "../../model/core/index.js";
-import type { SessionEntry } from "./entries.js";
+import { boundLimit, type SessionEntry } from "./entries.js";
 
 /**
  * 新线怎么看父线的历史。
@@ -100,9 +100,12 @@ export type BranchSummarizer = (input: {
  *
  * 上限由装配根按 `config.session.branchSummaryChars` 发下来——换一个场景这个数会变。
  */
+export const DEFAULT_BRANCH_SUMMARY_CHARS = 2000;
+
 export function boundSummary(summary: string, maxChars: number): string {
+  const limit = boundLimit(maxChars, DEFAULT_BRANCH_SUMMARY_CHARS);
   const chars = Array.from(summary);
-  return chars.length > maxChars ? chars.slice(0, maxChars).join("") : summary;
+  return chars.length > limit ? chars.slice(0, limit).join("") : summary;
 }
 
 /**

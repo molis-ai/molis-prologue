@@ -39,6 +39,24 @@ it("reaching the bounds stops collecting and returns truncated text without canc
   }
 });
 
+it("after truncation the caller's signal still cancels the live Run, until the Run reaches its own terminal", async () => {
+  for (const ends of [false, true]) {
+    let listener: ((event: ModelEvent) => void) | undefined, cancelled = 0, detached = 0;
+    const run: Run = { ref: { kind: "run", id: "live-run", revision: 1 }, state: "running",
+      subscribe(next) { listener = next; return () => { detached++; }; },
+      async cancel() { cancelled++; } };
+    const controller = new AbortController();
+    const pending = collectRun(run, { signal: controller.signal, maxTextChars: 2, maxEvents: 20 });
+    listener!({ type: "text-delta", text: "long" });
+    expect(await pending).toMatchObject({ text: "lo", truncated: true });
+    expect(cancelled).toBe(0); expect(detached).toBe(0);
+    if (ends) listener!({ type: "completed" });
+    controller.abort(new Error("caller stopped"));
+    expect(cancelled).toBe(ends ? 0 : 1);
+    expect(detached).toBe(1);
+  }
+});
+
 it("an observer failure or synchronous cancellation releases the subscription and original Run", async () => {
   for (const kind of ["throw", "abort"] as const) {
     const controller = new AbortController(), error = new Error("stop");

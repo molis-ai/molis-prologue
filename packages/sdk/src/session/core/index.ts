@@ -50,6 +50,7 @@ export {
 export { listUnfinishedRuns, parkRunRecord, type UnfinishedRunRecord } from "./run-journal.js";
 export {
   boundSummary,
+  DEFAULT_BRANCH_SUMMARY_CHARS,
   selectInheritedRuns,
   type BranchSummarizer,
   type ContextInheritance,
@@ -119,6 +120,7 @@ export { interruptedRuns, closeInterruptedRun, type InterruptedRun, type RunReco
 export {
   entryData,
   assertEntryKey,
+  DEFAULT_ENTRY_LIMITS,
   MAX_ENTRY_KEY_CHARS,
   type EntryLimits,
   type EntryValue,

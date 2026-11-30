@@ -176,7 +176,8 @@ it.each(["purge", "correct"] as const)("an attested old opening omits unknown ma
     await f.restart();
     const reopened = (await f.runtime.sessions.open(session.ref))!;
     expect(JSON.stringify(await reopened.replay(legacy))).toBe(before);
-    // An unavailable reader now continues from the persisted ledger (covered in session-opening.test); only an attested opening omits.
+    await expect(f.start(reopened, [{ role: "user", text: SECOND }], { skip: true }, "session", async () => ({ status: "unavailable" })))
+      .rejects.toMatchObject({ code: "SESSION_HISTORY_UNAVAILABLE" });
     expect(f.requests).toHaveLength(0);
     const readOpening: SessionOpeningReader = async input => {
       expect(input).toEqual({ sessionRef: session.ref, runRef: legacy });
