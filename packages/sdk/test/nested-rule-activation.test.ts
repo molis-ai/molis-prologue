@@ -1,14 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveNestedRules, type NestedRule, type PrologueError } from "../src/index.js";
-
-function failure(run: () => unknown): PrologueError {
-  try {
-    run();
-  } catch (error) {
-    return error as PrologueError;
-  }
-  throw new Error("expected a failure");
-}
+import { resolveNestedRules, type NestedRule } from "../src/index.js";
 
 const text = (result: ReturnType<typeof resolveNestedRules>) =>
   result.items.map((one) => one.text).join("\n");
@@ -67,16 +58,24 @@ describe("四种生效方式", () => {
     ).toContain("web rules");
   });
 
-  it("`path`：非法通配当场炸，不是当它不匹配", () => {
-    // 静默失效的话，作者会以为规则生效了，而它一次都没带上。
-    const failed = failure(() =>
-      at({ directory: ".", text: "x", activation: { when: "path", globs: ["../secrets/*"] } }),
-    );
-    expect(failed.code).toBe("RUNTIME_OPTIONS_INVALID");
-    expect(
-      failure(() => at({ directory: ".", text: "x", activation: { when: "path", globs: [""] } }))
-        .code,
-    ).toBe("RUNTIME_OPTIONS_INVALID");
+  it("`path`：写坏的通配单条跳过，不炸整轮；理由里点名是哪一条", () => {
+    const rules: NestedRule[] = [
+      { directory: ".", text: "climbs out", activation: { when: "path", globs: ["../secrets/*"] } },
+      { directory: ".", text: "empty glob", activation: { when: "path", globs: [""] } },
+      { directory: ".", text: "mixed globs", activation: { when: "path", globs: ["", "**/*.sql"] } },
+      { directory: ".", text: "plain rule" },
+    ];
+    const got = resolveNestedRules({ rules, workingDirectory: ".", paths: ["db/0001.sql"] });
+    // 越根的通配永远配不上，根外的文件不会因此把规则带进来。
+    expect(text(got)).not.toContain("climbs out");
+    expect(text(got)).not.toContain("empty glob");
+    // 同一条里写对的那个通配照常生效，别的规则也照常生效。
+    expect(text(got)).toContain("mixed globs");
+    expect(text(got)).toContain("plain rule");
+    expect(got.skipped.map((one) => one.why)).toEqual([
+      'unusable glob skipped: "../secrets/*"',
+      'unusable glob skipped: ""',
+    ]);
   });
 
   it("`auto`：没装判官就一条都不选", () => {

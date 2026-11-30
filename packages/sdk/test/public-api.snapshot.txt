@@ -3434,7 +3434,6 @@ export interface CompactionInvariants {
     readonly postureItems: readonly ContextItem[];
     readonly pendingItems: readonly ContextItem[];
     readonly requiredItems: readonly ContextItem[];
-    readonly systemToolNames: readonly string[];
 }
 
 context/core/compaction.d.ts :: CompactionReceipt
@@ -3687,7 +3686,7 @@ export interface InstructionSelection {
 }
 
 context/core/instructions.d.ts :: MAX_INSTRUCTION_CHARS
-MAX_INSTRUCTION_CHARS = 20000
+MAX_INSTRUCTION_CHARS = 100000
 
 context/core/instructions.d.ts :: selectInstructions
 export declare function selectInstructions(input: {

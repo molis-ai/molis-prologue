@@ -42,13 +42,6 @@ export interface CompactionInvariants {
   readonly pendingItems: readonly ContextItem[];
   /** 必需引用。**放不下就整包失败**，不偷偷丢。 */
   readonly requiredItems: readonly ContextItem[];
-  /**
-   * 系统工具闭集的名字。
-   *
-   * **未装配的显示为不可用，不得从清单消失后假装从来没有。**
-   * 压缩、插件、材料都不能把它们关掉。
-   */
-  readonly systemToolNames: readonly string[];
 }
 
 /**
@@ -146,19 +139,6 @@ export function assertInvariantsHeld(pack: ContextPack, invariants: CompactionIn
           `The compacted prefix lost ${what}; the old prefix is still in force.`,
         );
       }
-    }
-  }
-
-  // 系统工具闭集：**未装配的要写成不可用，不能从清单里消失**。
-  // 消失和「从来没有」在模型看来是一回事，那就等于压缩把它们关掉了。
-  const blob = pack.items.map((item) => item.text).join("\n");
-  for (const name of invariants.systemToolNames) {
-    if (!blob.includes(name)) {
-      throw createPrologueError(
-        "CONTEXT_COMPACTION_INVALID",
-        `The compacted prefix dropped the system tool "${name}"; ` +
-          "an unassembled tool must show as unavailable, not vanish.",
-      );
     }
   }
 }
@@ -268,11 +248,38 @@ function compactionInvalid(why: string): never {
 }
 
 /**
- * 校验模型选出的原文。整批拒绝，不择善提交。
+ * 在原记录里找模型选出的那一段。先逐字找；找不到再按空白宽松归一
+ * （首尾空白不计、连续空白当一个）找。命中的永远是**原记录里的那一段
+ * 原文**，模型的写法只用来定位，不进上下文。
+ */
+function locateExcerpt(
+  sourceText: string,
+  text: string,
+): { readonly start: number; readonly end: number } | undefined {
+  const exact = sourceText.indexOf(text);
+  if (exact >= 0) {
+    return { start: exact, end: exact + text.length };
+  }
+  const words = text.trim().split(/\s+/u).filter((word) => word.length > 0);
+  if (words.length < 1) {
+    return undefined;
+  }
+  // 每段都是转义过的字面量，中间只有 `\s+`：没有嵌套量词，回溯有界。
+  const pattern = new RegExp(
+    words.map((word) => word.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")).join("\\s+"),
+    "u",
+  );
+  const found = pattern.exec(sourceText);
+  return found === null ? undefined : { start: found.index, end: found.index + found[0].length };
+}
+
+/**
+ * 校验模型选出的原文。坏的那条跳过，好的照收。
  *
- * 显式空数组合法：零条新增摘录。非数组仍拒绝。条目仍要求非空原文切片。
+ * 显式空数组合法：零条新增摘录。非数组仍拒绝。交了摘录却**一条都对不上**
+ * 也拒绝——那不是「这次不新增」，是选择失败，旧段不能就此被移走。
  * 不接受模型提供的 role / source / origin：正文从 `older` 里逐字拷贝。
- * 同一记录同一文字只留一次，按原记录顺序、同记录中的原文位置排列。
+ * 同一记录同一段只留一次，按原记录顺序、同记录中的原文位置排列。
  */
 export function validateContextCompactionExcerpts(
   older: readonly ContextCompactionRecord[],
@@ -285,34 +292,31 @@ export function validateContextCompactionExcerpts(
   const seen = new Set<string>();
   for (const item of excerpts) {
     if (item === null || typeof item !== "object") {
-      compactionInvalid("Each excerpt must name a record and a contiguous slice of its text.");
+      continue;
     }
     const record = item.record;
     const text = item.text;
-    if (typeof text !== "string" || text.length < 1) {
-      compactionInvalid("An excerpt must be a non-empty contiguous slice of the source record.");
-    }
-    if (!Number.isSafeInteger(record) || record < 0 || record >= older.length) {
-      compactionInvalid("An excerpt record index is out of range.");
+    if (typeof text !== "string" || text.length < 1 || !Number.isSafeInteger(record)) {
+      continue;
     }
     const sourceText = older[record]?.text;
     if (typeof sourceText !== "string") {
-      compactionInvalid("An excerpt record index is out of range.");
+      continue;
     }
-    const start = sourceText.indexOf(text);
-    if (start < 0) {
-      compactionInvalid("An excerpt must match the source record verbatim.");
+    const found = locateExcerpt(sourceText, text);
+    if (found === undefined) {
+      continue;
     }
-    const key = `${record}\0${text}`;
+    const slice = sourceText.slice(found.start, found.end);
+    const key = `${record}\0${found.start}\0${slice}`;
     if (seen.has(key)) {
       continue;
     }
     seen.add(key);
-    accepted.push({
-      record,
-      start,
-      text: sourceText.slice(start, start + text.length),
-    });
+    accepted.push({ record, start: found.start, text: slice });
+  }
+  if (excerpts.length > 0 && accepted.length < 1) {
+    compactionInvalid("No excerpt matches its source record; the old prefix is still in force.");
   }
   return accepted.sort((left, right) => left.record - right.record || left.start - right.start);
 }
@@ -340,23 +344,23 @@ export function utf8ByteLength(text: string): number {
 }
 
 /**
- * 压缩元数据上的出处。只留有界引用；绝对路径、模型塞进 callId 的
- * 路径标签直接省略，不改原文、不编一个「看起来像出处」的替代值。
+ * 压缩元数据上的出处。只留有界引用：工具名与调用 id、授权根内的相对路径
+ * （中文等任意文字的名字照留）。绝对路径、家目录、越根的 `..`、藏在
+ * `名字:` 后面的绝对路径，以及会顶破 `[retained …]` 那一行的空白和括号，
+ * 一律省略——不改原文、不编一个「看起来像出处」的替代值。
  */
 export function boundedCompactionOrigin(origin: string | undefined): string | undefined {
   if (origin === undefined || origin.length < 1 || origin.length > 80) {
     return undefined;
   }
-  if (origin.startsWith("/") || origin.startsWith("\\") || origin.startsWith("~")) {
+  if (!/^[\p{L}\p{M}\p{N}._:@\-/\\]+$/u.test(origin)) {
     return undefined;
   }
-  if (/^[A-Za-z]:[\\/]/.test(origin)) {
+  // `C:\x` 也会在这里被拆出一段以分隔符开头的部分。
+  if (origin.split(":").some((part) => /^[\\/]/.test(part))) {
     return undefined;
   }
-  if (origin.includes("/") || origin.includes("\\")) {
-    return undefined;
-  }
-  if (!/^[A-Za-z0-9._:@-]+$/.test(origin)) {
+  if (origin.split(/[\\/]/).includes("..")) {
     return undefined;
   }
   return origin;
