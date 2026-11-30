@@ -22,6 +22,7 @@ import {
   type BoardLimits,
   type BoardScope,
   type RunBinding,
+  type SessionCreatorLinks,
   type TaskBoardStore
 } from "../../orchestration/core/index.js";
 import { createSession, judgeObjective, openSession, type Session } from "../../session/core/index.js";
@@ -68,6 +69,11 @@ export function sessionControlSurface(deps: {
    * 不给动作），否则 `undefined`。分叉按新派出算：从停着的树里分出去再做一遍，就是绕开停写。不给就是不停。
    */
   readonly paused?: (session: string) => string | undefined;
+  /**
+   * 模型建出来 / 分叉出来的会话挂在这一跑的会话底下（113-7 R5，方案 A）：之后同一作用域、停写、`effect-unknown` 的树根
+   * 都按建它的这棵树认。先记下再把新编号告诉模型。
+   */
+  readonly sessionLinks: Pick<SessionCreatorLinks, "record">;
 }): SessionControlSurface {
   const { knownSessions, sessionDeps, runtime, delivery, session } = deps;
   /**
@@ -111,6 +117,7 @@ export function sessionControlSurface(deps: {
     },
     async createSession() {
       const created = await createSession(sessionDeps());
+      await deps.sessionLinks.record(created.ref.id, session.ref.id);
       knownSessions.add(created.ref.id);
       return created.ref.id;
     },
@@ -135,6 +142,7 @@ export function sessionControlSurface(deps: {
           ? {}
           : { anchor: mintRef("run", request.anchor) }),
       });
+      await deps.sessionLinks.record(child.ref.id, session.ref.id);
       knownSessions.add(child.ref.id);
       return child.ref.id;
     },

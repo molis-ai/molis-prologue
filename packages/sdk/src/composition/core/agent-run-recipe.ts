@@ -318,7 +318,7 @@ export function freezeAgentRecipe(
   const compactAboveTokens =
     input_context?.compactAboveTokens ?? config.context.compactAboveTokens;
   const windowTokens = input_context?.windowTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS;
-  const continueWhenCompactionFails = input_context?.continueWhenCompactionFails === true;
+  const continueWhenCompactionFails = input_context?.continueWhenCompactionFails !== false;
   /**
    * 这个名字这一轮看不看得见。**Session 级隔离落在这里。**
    *

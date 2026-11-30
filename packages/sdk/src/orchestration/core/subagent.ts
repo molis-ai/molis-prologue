@@ -1,6 +1,7 @@
 import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import type { ContextInheritance } from "../../session/core/index.js";
-import { sameSubagentAttempt, subagentSessionDescendants, requireSubagentTarget, snapshotSubagentHandle, type SubagentAuthority, type SubagentTarget, type SubagentUserMessage, type SubagentInputReceipt } from "./subagent-input.js";
+import { sessionTreeDescendants } from "./session-tree.js";
+import { sameSubagentAttempt, requireSubagentTarget, snapshotSubagentHandle, type SubagentAuthority, type SubagentTarget, type SubagentUserMessage, type SubagentInputReceipt } from "./subagent-input.js";
 import {
   createSubagentPersistence,
   type SubagentRowStore,
@@ -572,7 +573,7 @@ export function createSubagentRegistry(input: {
     }
   };
 
-  const descendantIdsOf = (rootSessionId: string): Set<string> => subagentSessionDescendants(rootSessionId, [...byRef.values()].map(entry => entry.handle));
+  const descendantIdsOf = (rootSessionId: string): Set<string> => sessionTreeDescendants(rootSessionId, [...byRef.values()].map(entry => entry.handle));
 
   const requiresReconciliation = (sessionId: string): boolean => {
     const ids = descendantIdsOf(sessionId);

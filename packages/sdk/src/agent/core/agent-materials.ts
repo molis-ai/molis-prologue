@@ -1,15 +1,40 @@
 import { createPrologueError, type ClockReading } from "../../kernel/core/index.js";
-import { MAX_UNTRUSTED_CHARS, type ContextPack } from "../../context/core/index.js";
+import { inboundHoldSpans, MAX_UNTRUSTED_CHARS, type ContextPack } from "../../context/core/index.js";
 import type { ResourceBinding } from "../../model/core/index.js";
 import { readAllBytes, type ResourceStore } from "../../resource/core/index.js";
 
-/** 单份读取上限：现有资源发布上限，且不超过不可信字数上限的四倍字节。 */
-function textMaterialByteCeiling(resourceMaxBytes: number): number {
-  return Math.min(resourceMaxBytes, 4 * MAX_UNTRUSTED_CHARS);
-}
-
 function textMaterialOrigin(ref: { readonly id: string; readonly revision: number }): string {
   return `resource:${ref.id}@${ref.revision}`;
+}
+
+/**
+ * 一份挂载文本切成几段进包。**不截、不拒**：每段不超过单条不可信内容的上限（`MAX_UNTRUSTED_CHARS`），
+ * 放不放得下由窗口说了算（必需项放不下整包失败、零出网）。一段放得下就一段、出处不变；
+ * 多段时出处是 `resource:<id>@<rev>#<第几段>/<共几段>`。不劈开代理对。
+ *
+ * 切之前先对整段做入站筛选（`inboundHoldSpans`），切点挪到命中之前：一句可疑的话不会被切成两半、两边都漏筛。
+ */
+function textMaterialParts(text: string, origin: string): readonly { readonly text: string; readonly origin: string }[] {
+  if (text.length <= MAX_UNTRUSTED_CHARS) return [{ text, origin }];
+  const holds = inboundHoldSpans(text);
+  const parts: string[] = [];
+  for (let start = 0; start < text.length;) {
+    let end = Math.min(text.length, start + MAX_UNTRUSTED_CHARS);
+    const last = text.charCodeAt(end - 1);
+    if (end < text.length && last >= 0xd800 && last <= 0xdbff) end -= 1;
+    for (let moved = true; moved;) {
+      moved = false;
+      for (const hold of holds) {
+        if (hold.start > start && hold.start < end && hold.end > end) {
+          end = hold.start;
+          moved = true;
+        }
+      }
+    }
+    parts.push(text.slice(start, end));
+    start = end;
+  }
+  return parts.map((part, index) => ({ text: part, origin: `${origin}#${String(index + 1)}/${String(parts.length)}` }));
 }
 
 function sameResourceRef(
@@ -76,7 +101,8 @@ function assertAvailability(
 /**
  * 按开始时冻住的引用读原文。**读的是那一份资源，不是「现在的最新版」。**
  *
- * 可用性在读前和读后各核一次。失败不带正文或路径。
+ * 可用性在读前和读后各核一次。失败不带正文或路径。单份大小只受资源发布上限（`config.resource.publish.maxBytes`）
+ * 约束；长文切段进包（`textMaterialParts`），整体放不放得下交给窗口。
  */
 export async function readFrozenTextMaterials(input: {
   readonly store: ResourceStore;
@@ -94,7 +120,7 @@ export async function readFrozenTextMaterials(input: {
       `A run may mount at most ${String(input.maxItems)} text resources; nothing was sent.`,
     );
   }
-  const maxBytes = textMaterialByteCeiling(input.resourceMaxBytes);
+  const maxBytes = input.resourceMaxBytes;
   const out: { readonly text: string; readonly origin: string; readonly required: true }[] = [];
   for (const binding of input.bindings) {
     assertAvailability(input.store, binding, (await input.now()).wallTimeMs);
@@ -103,18 +129,9 @@ export async function readFrozenTextMaterials(input: {
     const bytes = await readAllBytes(input.store, binding.ref, maxBytes);
     assertAvailability(input.store, binding, (await input.now()).wallTimeMs);
     inspectExact(input.store, binding);
-    const text = decodeUtf8(bytes);
-    if (text.length > MAX_UNTRUSTED_CHARS) {
-      throw createPrologueError(
-        "RESOURCE_LIMIT_EXCEEDED",
-        `A mounted text resource may not exceed ${String(MAX_UNTRUSTED_CHARS)} characters; it was not sent.`,
-      );
+    for (const part of textMaterialParts(decodeUtf8(bytes), textMaterialOrigin(binding.ref))) {
+      out.push({ ...part, required: true });
     }
-    out.push({
-      text,
-      origin: textMaterialOrigin(binding.ref),
-      required: true,
-    });
   }
   return out;
 }
@@ -133,11 +150,12 @@ export function revalidateTextResourceBindings(
 }
 
 /**
- * 装配边界：必需文本资料必须原样出现在返回的包里。换掉的打包器不能静默丢掉它们。
+ * 装配边界：每段必需文本资料都得以**数据**身份、必需项出现在返回的包里。换掉的打包器不能静默丢掉它们，
+ * 也不能把它们提成指令；正文怎么装（分块、摘要）归打包器，这里只核出处。
  */
 export function assertRequiredTextMaterialsPacked(
   pack: ContextPack,
-  materials: readonly { readonly text: string; readonly origin: string }[],
+  materials: readonly { readonly origin: string }[],
 ): void {
   for (const material of materials) {
     const item = pack.items.find((one) => one.origin === material.origin);
@@ -145,8 +163,7 @@ export function assertRequiredTextMaterialsPacked(
       item === undefined ||
       item.source !== "source-hit" ||
       item.trust !== "data" ||
-      item.required !== true ||
-      item.text !== material.text
+      item.required !== true
     ) {
       throw createPrologueError(
         "CONTEXT_BUDGET_EXCEEDED",

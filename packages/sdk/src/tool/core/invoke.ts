@@ -739,7 +739,7 @@ export function createToolInvoker(input: {
     /*
      * **登记的超时真的掐死这一次**，但**等人的那一段不算**。
      *
-     * 三十秒说的是「这一下要跑多久」，不是「人要想多久」。不停表的话，
+     * 登记的 `timeoutMs` 说的是「这一下要跑多久」，不是「人要想多久」。不停表的话，
      * 主人在里面等人批的那几样，每一次都会在人点头之前先超时。
      */
     const abort = createToolAbort();

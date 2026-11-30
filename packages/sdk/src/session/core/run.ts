@@ -13,13 +13,13 @@ import { visibleUnderPrivacy } from "./metadata.js";
 import type { BoundAttachments } from "../../resource/core/index.js";
 import {
   assertParamsSupported,
-  assertValidMessageZone,
   checkLocalStructure,
   assertModelEndpoint,
   decidePromptCache,
   estimateTokens,
   mergeUsageSnapshot,
   prepareWire,
+  systemZoneOf,
   unknownUsage,
   type ResourceBinding,
   type SelectAdapter,
@@ -103,7 +103,6 @@ export function assertRunStartable(input: {
   if (!Array.isArray(input.start.messages) || input.start.messages.length < 1 && !input.queuedOpening) {
     throw createPrologueError("RUNTIME_OPTIONS_INVALID", "messages are required.");
   }
-  for (const message of input.start.messages) assertValidMessageZone(message.role, message.zone);
   return adapter;
 }
 
@@ -258,7 +257,7 @@ export function singleShotCacheFingerprint(start: StartRunInput): string {
   const basis =
     staticSystem.length > 0
       ? staticSystem
-      : start.messages.map((message) => [message.role, message.zone ?? "static", message.text]);
+      : start.messages.map((message) => [message.role, systemZoneOf(message.role, message.zone) ?? "static", message.text]);
   return fingerprintText(stableStringify([start.protocol, start.endpoint, start.model, basis]));
 }
 
