@@ -7023,7 +7023,7 @@ export type ExportedMemoryState = {
     readonly status: "active";
 } | {
     readonly status: "disabled";
-    readonly reason: string;
+    readonly reason?: string;
     readonly atMs: number;
 };
 
@@ -7409,7 +7409,7 @@ export type MemoryCommand = {
     readonly note?: string;
 } | {
     readonly kind: "disable";
-    readonly reason: string;
+    readonly reason?: string;
 } | {
     readonly kind: "resume" | "remove" | "purge";
 } | {
@@ -7540,7 +7540,7 @@ export interface MemoryRecord {
     readonly tombstoned: boolean;
     readonly meta: MemoryMeta;
     readonly disabled?: {
-        readonly reason: string;
+        readonly reason?: string;
         readonly atMs: number;
     };
     readonly sources?: readonly MemorySourceIdentity[];
@@ -7796,7 +7796,7 @@ export interface MemoryStore {
     update(ref: ExactRef<"memory">, change: MemoryChange, options: MemoryMutationOptions): Promise<MemoryRecord>;
     restore(ref: ExactRef<"memory">, options: MemoryRestoreOptions): Promise<MemoryRecord>;
     setMeta(ref: ExactRef<"memory">, meta: MemoryMeta, options: MemoryMutationOptions): Promise<MemoryRecord>;
-    disable(ref: ExactRef<"memory">, reason: string, options: MemoryMutationOptions): Promise<MemoryRecord>;
+    disable(ref: ExactRef<"memory">, reason: string | undefined, options: MemoryMutationOptions): Promise<MemoryRecord>;
     resume(ref: ExactRef<"memory">, options: MemoryMutationOptions): Promise<MemoryRecord>;
     renew(ref: ExactRef<"memory">, expiresAtMs: number, options: MemoryMutationOptions): Promise<MemoryRecord>;
     remove(ref: ExactRef<"memory">, options: MemoryMutationOptions): Promise<MemoryRecord>;

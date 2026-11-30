@@ -123,7 +123,8 @@ function validateMutation(command: MemoryBatchMutation): void {
   switch (command.kind) {
     case "update": plain(command, ["kind", "change"]); plain(command.change, ["text", "origin", "meta"]); assertMemoryChange(command.change); break;
     case "setMeta": plain(command, ["kind", "meta"]); assertMemoryMeta(command.meta); break;
-    case "disable": plain(command, ["kind", "reason"]); if (!text(command.reason) || command.reason.length > 200) invalid("A nonactive memory state needs a bounded reason."); break;
+    case "disable": plain(command, ["kind", "reason"]);
+      if (command.reason !== undefined && (typeof command.reason !== "string" || command.reason.length > 200)) invalid("A disable reason, when given, is text of at most 200 characters."); break;
     case "restore":
       plain(command, ["kind", "version", "note"]);
       if (!Number.isSafeInteger(command.version) || command.version < 1

@@ -182,7 +182,7 @@ export type MemoryCommand =
     | { readonly kind: "setMeta"; readonly meta: MemoryMeta }
     | { readonly kind: "renew"; readonly expiresAtMs: number }
     | { readonly kind: "restore"; readonly version: number; readonly note?: string }
-    | { readonly kind: "disable"; readonly reason: string }
+    | { readonly kind: "disable"; readonly reason?: string }
     | { readonly kind: "resume" | "remove" | "purge" }
     /** Candidate → active in one CAS on the same record; only a person or an App-registered policy approves. */
     | { readonly kind: "approve"; readonly approvedBy: MemoryApproval;
@@ -218,8 +218,8 @@ export interface MemoryRecord {
   readonly tombstoned: boolean;
   /** 结构化信息。没有就是空对象。 */
   readonly meta: MemoryMeta;
-  /** Why and when it was disabled; present exactly while `status` is `disabled`. */
-  readonly disabled?: { readonly reason: string; readonly atMs: number };
+  /** When (and, if one was given, why) it was disabled; present exactly while `status` is `disabled`. */
+  readonly disabled?: { readonly reason?: string; readonly atMs: number };
   /** Trusted source identities a proposal was formed from; kept after approval as provenance. */
   readonly sources?: readonly MemorySourceIdentity[];
   /** A candidate for a new version of this existing record: it settles only into that exact target and version. */
@@ -371,8 +371,8 @@ export function assertMemoryCommand(command: MemoryCommand, renewalAllowed: bool
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "Restore needs a positive target version and a management save.");
   }
   if (command.kind === "update" || command.kind === "replace") assertMemoryChange(command.change);
-  if (command.kind === "disable" && (typeof command.reason !== "string" || !command.reason.trim() || command.reason.length > 200)) {
-    throw createPrologueError("MEMORY_NOT_ACCEPTED", "A nonactive memory state needs a reason of at most 200 characters.");
+  if (command.kind === "disable" && command.reason !== undefined && (typeof command.reason !== "string" || command.reason.length > 200)) {
+    throw createPrologueError("MEMORY_NOT_ACCEPTED", "A disable reason, when given, is text of at most 200 characters.");
   }
   if (command.kind === "approve") {
     const change: unknown = command.change;
@@ -624,8 +624,8 @@ function assertStoredRevisions(row: { readonly version: number; readonly revisio
         || rev.meta === null || typeof rev.meta !== "object" || Array.isArray(rev.meta)
         || !Number.isFinite(rev.updatedAtMs)
         || !["candidate", "active", "disabled"].includes(rev.status)
-        || (rev.disabled !== undefined && (typeof rev.disabled?.reason !== "string"
-          || !rev.disabled.reason.trim() || rev.disabled.reason.length > 200 || !Number.isFinite(rev.disabled.atMs)))
+        || (rev.disabled !== undefined && (rev.disabled === null || typeof rev.disabled !== "object" || !Number.isFinite(rev.disabled.atMs)
+          || (rev.disabled.reason !== undefined && (typeof rev.disabled.reason !== "string" || !rev.disabled.reason.trim() || rev.disabled.reason.length > 200))))
         || (rev.note !== undefined && (typeof rev.note !== "string" || !rev.note.trim() || rev.note.length > MEMORY_META_LIMITS.maxShortText))) {
         invalid();
       }

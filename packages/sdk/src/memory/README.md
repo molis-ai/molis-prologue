@@ -106,7 +106,7 @@ Run 开场可将 resident 精确引用与 task 检索组合；全部候选先按
 
 有界召回由 [S3-A 短合同](../../../../docs/slices/memory-strategy.md#s3-a跨范围有界召回独立交付) 定义：跨 scopes 共用计算上限；扫描前向 App 按范围问一次（引用召回点名 refs），拒绝即 `MEMORY_SCOPE_DENIED` 且零存储读取，空 scopes 或空引用列表直接 none、不问。之后每个候选只走 SDK 规则，返回前用本次决定的撤权信号和内存规范缓存同步复核，不再二次读取存储。物理成本照实报告（中断的 I/O 仍为 unknown）；缺少有界 scan/read 或单调时钟不回退全库查询。结构化适用条件来自可信绑定，查询仅收窄。Agent 的 `memory-recalled.retrieval` 带 receiptId/outcome/安全错误码及有界 attempts 与 cost（其中实测耗时 `elapsedMs` 只在实时事件里，存下的 Run 和导出的 Session 不带）；事件发生在 Provider 请求前，旧 injected/omitted 不证明最终派发。最终包装 token 预算与逐请求使用回执由 S3-B 的 Runtime/Context/Agent 同一路径执行；既有 list/hydrate 不因本片而变成有界检索。
 
-停用与恢复沿现有修改主人：`disable` 记原因并转为 `status: "disabled"`，`resume` 回到 `active`（原 paused 已并入 disabled）。非 active 不参加任务读取，管理仍能查看和删除；编辑与改类不得暗中恢复。
+停用与恢复沿现有修改主人：`disable` 转为 `status: "disabled"`（原因可省；给了就记，空白当没给），`resume` 回到 `active`（原 paused 已并入 disabled）。非 active 不参加任务读取，管理仍能查看和删除；编辑与改类不得暗中恢复。
 
 过期正式条目仍可在获准 management 用途下 disable，沿原 save 授权和 CAS 只减少可用性，原期限保持不变。这个内部状态转换例外不适用于 resume、正文修改、改类或替换；Session、范围、命名空间和当前许可仍须成立，不能借管理停用续期或恢复召回。
 
