@@ -16,7 +16,7 @@ let cachedSystemEffectKinds: ReadonlyMap<string, EffectKind> | undefined;
 function systemEffectKindOf(name: string): EffectKind | undefined {
   if (cachedSystemEffectKinds === undefined) {
     cachedSystemEffectKinds = new Map(
-      resolveSystemTools({ assembled: resolvePreset("local-agent", []) }).map((one) => [
+      resolveSystemTools({ assembled: resolvePreset("local-agent") }).map((one) => [
         one.name,
         one.registration.effectKind,
       ]),

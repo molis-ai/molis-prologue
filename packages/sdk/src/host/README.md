@@ -65,7 +65,7 @@ Model 预检可使用 Host 的纯回环主机判断窄口，但不能因此获�
 | `node-workspace.ts`、`node-intake.ts`、`node-lease.ts`、`node-log.ts`、`node-outbound.ts` | 授权根与读、吸入、租约、日志、代理与证书 |
 | `node-storage.ts`、`node-records.ts`、`node-storage-observations.ts` | 原子存储语义（CAS、加密、公开投影）、唯一 SQLite 引擎（连接、事务）、观察读与有界暖读证明 |
 
-**存储记录的形状读写**在 `core/storage-contract.ts`：`decodeMetadata`（读成某个形状，形状不对是 `STORAGE_RECONCILE_REQUIRED`）、`encodeMetadata`（写出去），以及 `isPlainRecord` / `isStringArray` 两个守卫起手式。各种记录的守卫写在各自的主人那里（会话的 `isPersisted`、登记表、幂等账、派出栅栏、血缘、权限快照、尝试账），只核读者要解引用的字段。规则见 [architecture.md §12](../../../../docs/product/architecture.md)。
+**存储记录的形状读写**在 `core/storage-contract.ts`：`decodeMetadata`（读成某个形状，形状不对是 `STORAGE_RECONCILE_REQUIRED`）、`encodeMetadata`（写出去），以及 `isPlainRecord` / `isStringArray` 两个守卫起手式。各种记录的守卫写在各自的主人那里（会话的 `isPersisted`、登记表、幂等账、派出栅栏、血缘、权限快照、函数结果缓存），只核读者要解引用的字段。规则见 [architecture.md §12](../../../../docs/product/architecture.md)。
 
 **一台 Node Host，两种用法**：桌面托管和没有图形窗口的 CI / 本机服务用的是同一个 `createNodeHost`（`HP-22`）。无界面时传 `detached: true`（握手照实报关窗口还在）、`allowedRoots`（只许授权这些目录及其子目录，没有人可点时名单就是那个人）和 `envCredentials`（标签 → 环境变量名；值进只写入口后只剩引用，没设的变量记 `missing`、不炸启动；命令环境永远拿不到这些变量）。本机吸入（授权目录 / 内存字节）照样在。**选项不同，门一道不少。**
 

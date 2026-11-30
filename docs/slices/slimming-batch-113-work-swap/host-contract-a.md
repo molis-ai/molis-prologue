@@ -9,6 +9,7 @@
 - **Tauri（示例 App）**：Rust 侧删了 `HostGrants` 与 `init_with_grants`。能力档改为构建期从 Tauri 配置推出来：
   - App 的 `build.rs` 加 `prologue_host_contract::grants::emit_host_grants();`（`prologue-host-contract` 作 build-dependency）；
   - App 的 `main.rs` / `lib.rs` 用 `prologue_host_tauri::init!()`。capability 不是 `capabilities/` / `tauri.conf.json` 那样写的，用 `prologue_host_tauri::init_granted(&[...])` 显式给；只授默认档的继续用 `init()`。
+  - 命令层测试（`testing` 特性）对应改为 `testing::init()` / `testing::init_granted(tiers)`，钥匙串仍只落在测试服务名下。
 - **Tauri 线协议**（只影响自己直接调 IPC 的人）：`model_network_prepare` 改收一份 `request` 结构（`ModelNetworkPrepareRequest`），正文 `body` 和 `workspace_read_bytes` 回的 `bytes` 都是 base64 字符串，不再是数字数组；`network_allow` 多一个必填 `hook`。Rust 契约 crate 删了没人用的 `HandshakeRequest` / `CredentialWriteRequest`。
 
 ## B. 行为变了

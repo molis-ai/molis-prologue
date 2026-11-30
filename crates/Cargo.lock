@@ -2694,6 +2694,7 @@ dependencies = [
  "keyring",
  "libc",
  "prologue-host-contract",
+ "prologue-host-tauri",
  "reqwest 0.12.28",
  "rusqlite",
  "serde",

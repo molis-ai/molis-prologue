@@ -229,7 +229,7 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 
 - [x] [工具目录](../product/requirements/modules/tool/catalog.md) → `tool/` — 登记/更新/注销/按精确版本取；**只读查询不含 execute**；单工具超时不能超 Runtime 硬上限（超了直接拒不夹住）。**前提：工具检索与动态工具是应有档**。运行中冻结:一次 Run 用开跑那一刻的快照,平的、带指纹、不留活引用;停用后取不出来但清单里还在,墓碑撤不掉且摘登记也不跟着撤;版本号是形状指纹,复用成另一套形状要失败
 - [x] [工具调用](../product/requirements/modules/tool/invoke.md) → `tool/` — 核对不过则零调用；`safe-read` 直通、其余走副作用链；观察 200 行/32KB 截断并标明，大正文进资源引用；永远标 untrusted。**执行器已接真实系统工具（且本身是插件缝）。前提：观测顺序可配置仍未做**。按 `lockOn` 锁键切波(写锁路径、命令锁整个工作区、纯读不锁),一波内并行波间串行;一个失败只取消**还没派出**的兄弟,已飞出去的照常收口、后面几波给 `TOOL_NOT_DISPATCHED` 占位;登记的超时真的掐死且算失败;幂等按 `pure`/`caller-key`/`none` 三档分,指纹和回放键说同一件事;`tool-after` 成功失败超时三条路都响并标成没成;取消时没跑的工具各给 `TOOL_INTERRUPTED` 占位
-- [x] [系统工具闭集](../product/requirements/modules/tool/system.md) → `tool/` — 十项闭集**永远全员在场**；未装配标不可用而不是消失，调用报 `TOOL_UNAVAILABLE` 不报 `TOOL_UNKNOWN`。**前提：派子 Agent/Skill/任务图/会话操作/浏览器控制等闭集项等各自模块（第 14、15、19 段）进来时加入**。现役 29 个名字每个都有明写分支:28 个有执行器(补齐了 `fetch-page` 走 `web` 通道同一条出网路径、`leave-plan` 落成一笔确认等待且点头不等于批准任何写入,任务图那一档由「吸入计划」一个名字扩成四个 —— 见第 14 段),`bounded-script` 报「这个 SDK 还没做」并说明为什么(它的主人标的是 `应有`);执行器收成唯一构造点 —— 两处各建一份就是网页抓取漏接的原因。**「会话转向」是同一种记错**:分册的闭集里有它,实现里没有(`steer-subagent` 掐的是子 Agent,不是另一条会话),记在 system.md 的「还缺什么」里
+- [x] [系统工具闭集](../product/requirements/modules/tool/system.md) → `tool/` — 十项闭集**永远全员在场**；未装配标不可用而不是消失，调用报 `TOOL_UNAVAILABLE` 不报 `TOOL_UNKNOWN`。**前提：派子 Agent/Skill/任务图/会话操作/浏览器控制等闭集项等各自模块（第 14、15、19 段）进来时加入**。现役闭集里每个名字都有明写分支和执行器(补齐了 `fetch-page` 走 `web` 通道同一条出网路径、`leave-plan` 落成一笔确认等待且点头不等于批准任何写入,任务图那一档由「吸入计划」一个名字扩成四个 —— 见第 14 段);没有执行器的 `bounded-script`(它的主人标的是 `应有`)已随 113-7 `A-09` / `D-51` 移出闭集;执行器收成唯一构造点 —— 两处各建一份就是网页抓取漏接的原因。**「会话转向」是同一种记错**:分册的闭集里有它,实现里没有(`steer-subagent` 掐的是子 Agent,不是另一条会话),记在 system.md 的「还缺什么」里
 
 ## 第 8 段 · 工作区读取与上下文
 
@@ -288,7 +288,7 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 需求总纲的用法②。不装 Agent 时它仍是完整产品，所以整段可以独立交付。
 
 - [x] [函数约定](../product/requirements/engines/function/contract.md) → `function/` — 先钉死输入输出，再调模型。**校验器是 App 注入的插件缝，且不落盘**；「没登记」和「没挂代码」分成两个错；改形状只产生新版本。
-- [x] [函数执行](../product/requirements/engines/function/execute.md) → `function/` — 本地校验失败不是类型化成功。无效输入**出网为零**；输出按这次的输入验；**复用同一套 Session/Run，不是第二条循环**；同键同内容恢复原回执，失败的那次不进幂等账。真实 MiniMax 验过。**前提：幂等账活在进程内**，跨重启等第 13 段。。**先冻结、设截止、落盘，再派出**——反过来的话崩在派出和落盘之间的那次在账上根本不存在;三档分得开(`prepared`/`dispatched`/`settled`),`inspectFunction(key)` 崩溃后问得出走到哪一步;`dispatched` 不当成功也不自动重发(那是把同一件事做两遍,要先对账);尝试账落盘、重启读回来
+- [x] [函数执行](../product/requirements/engines/function/execute.md) → `function/` — 本地校验失败不是类型化成功。无效输入**出网为零**；输出按这次的输入验；**复用同一套 Session/Run，不是第二条循环**；同键同内容恢复原回执，失败的那次不进幂等账。真实 MiniMax 验过。**前提：幂等账活在进程内**，跨重启等第 13 段。。113-7 `PL-07` 起：幂等键可选，只缓存带键成功的结果（落盘、重启读回来）；没有 `prepared`/`dispatched`/`settled` 三档和 `inspectFunction`，失败不占键、同键直接重试
 - [x] [头与加密体](../product/requirements/modules/app-data/secure.md) → `app-data/` — 加密与落盘真值在 `host/` 原生侧。头夹带密钥或裸字节是**合同失败**；头与加密体一次提交；列表里搜不到正文；清除后正文读不出来。
 - [x] [集合读写](../product/requirements/modules/app-data/collection.md) → `app-data/` — CAS 不是后写赢；批量全成或全不成；**游标按 key 的稳定键集分页**，翻页中途有无关写入照样翻完；墓碑先于清除；邻应用看到的是「没有」不是「不许」。。写路径带操作标识则幂等——同标识同内容回放原结果、落盘为零,同标识不同内容是冲突;这本账只活在进程内且有容量上限(挡的是同一次操作被重发),跨重启和被忘掉的那半由 `expectedVersion` 管;旧形状的行可以直接按新形状覆写
 - [x] [集合升级](../product/requirements/modules/app-data/migrate.md) → `app-data/` — 升到一半被杀掉要能接着升或停在安全点。只走**声明过**的路（可 `n → n+k` 跨版本跳）；可重复执行；**比这套代码新的版本 fail closed**；坏行隔离而没升成的那条原封不动。
@@ -473,7 +473,7 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 
 | 缺什么 | 归哪 |
 |---|---|
-| ~~凭证的钥匙串往返~~ | ✅ **已补**。`credential_*` 从 `#[tauri::command]` 抽成 `credential.rs`（命令层只剩三行转发），`crates/prologue-host-tauri/tests/credential.rs` 在**真实钥匙串**上验了写 / 按版本换 / 删 / 空字节不静默清除；四个变异全杀（含老那个「空字节当成清除」的空转） |
+| ~~凭证的钥匙串往返~~ | ✅ **已补**。`credential_*` 从 `#[tauri::command]` 抽成 `credential.rs`（命令层只剩三行转发），`crates/prologue-host-tauri/tests/credential.rs` 在**真实钥匙串**上验了写 / 按版本换 / 删 / 空字节不静默清除；四个变异全杀（含老那个「空字节当成清除」的空转）。现状：测试条目落在测试服务名 `prologue.test.credential`、用完即删，钥匙串开不出来测试失败、不跳过 |
 | Runtime 握手、能力回执、身份隔离在**真的桌面 App 里**跑一遍 | 第 15 段 · 工作台。消费 App 那侧现在**没有 tests 目录** |
 | 审计投影在桌面上的脱敏输出 | 同上 |
 

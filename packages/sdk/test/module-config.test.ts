@@ -13,18 +13,67 @@ import {
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 
-it("standalone and Runtime tools retain the 60-second default ceiling", async () => {
+it("standalone and Runtime tools share the 180-second default ceiling; over it is clamped, not refused", async () => {
   const catalog = createToolCatalog();
   const runtime = await createRuntime({ app: APP, host: createMemoryHost(), preset: "local-agent" });
   const entry = { name: "deadline-check", description: "Check default ceiling", parameters: { type: "object" },
-    effectKind: "read" as const, timeoutMs: 60_000, idempotent: true };
+    effectKind: "read" as const, timeoutMs: 180_000, idempotent: true };
   try {
-    expect(catalog.limits.maxTimeoutMs).toBe(60_000);
-    expect(runtime.tools.limits.maxTimeoutMs).toBe(60_000);
+    expect(catalog.limits.maxTimeoutMs).toBe(180_000);
+    expect(runtime.tools.limits.maxTimeoutMs).toBe(180_000);
     for (const tools of [catalog, runtime.tools]) {
-      expect(tools.register(entry).timeoutMs).toBe(60_000);
-      expect(() => tools.register({ ...entry, name: "overlong", timeoutMs: 60_001 })).toThrow();
+      expect(tools.register(entry).timeoutMs).toBe(180_000);
+      expect(tools.register({ ...entry, name: "overlong", timeoutMs: 180_001 }).timeoutMs).toBe(180_000);
     }
+    // The Runtime records the clamp as a development diagnostic; the business result is unchanged.
+    expect(runtime.ledgerFailures.filter((one) => one.kind === "tool-timeout-clamped").map((one) => one.detail))
+      .toEqual(['Tool "overlong" asked for a 180001 ms timeout; it runs with the Runtime ceiling of 180000 ms.']);
+  } finally { await runtime.shutdown(); }
+});
+
+it("system tools come in two timeout tiers: long-running ones follow the ceiling, quick ones their own App setting", async () => {
+  const LONG = ["run-command", "await-commands", "await-subagents", "generate-image", "transcribe", "speak", "invoke-skill",
+    "run-script", "fetch-page", "web-search", "surface-act", "list-mcp-resources", "read-mcp-resource"];
+  const timeoutOf = (runtime: Awaited<ReturnType<typeof createRuntime>>) => (name: string): number | undefined =>
+    runtime.systemTools.find((one) => one.name === name)?.registration.timeoutMs;
+  const plain = await createRuntime({ app: APP, host: createMemoryHost(), preset: "local-agent" });
+  const tuned = await createRuntime({ app: APP, host: createMemoryHost(), preset: "local-agent",
+    config: { tool: { maxTimeoutMs: 600_000, quickTimeoutMs: 45_000 } } });
+  const lowered = await createRuntime({ app: APP, host: createMemoryHost(), preset: "local-agent",
+    config: { tool: { maxTimeoutMs: 10_000 } } });
+  try {
+    for (const name of LONG) {
+      expect(timeoutOf(plain)(name), name).toBe(180_000);
+      expect(timeoutOf(tuned)(name), name).toBe(600_000);
+      expect(timeoutOf(lowered)(name), name).toBe(10_000);
+    }
+    const quick = plain.systemTools.map((one) => one.name).filter((name) => !LONG.includes(name));
+    expect(quick).toEqual(expect.arrayContaining(["list", "read", "write", "edit", "ask-user", "board-wait", "session-wait"]));
+    for (const name of quick) {
+      expect(timeoutOf(plain)(name), name).toBe(30_000);
+      expect(timeoutOf(tuned)(name), name).toBe(45_000);
+      // The quick tier never sits above the ceiling.
+      expect(timeoutOf(lowered)(name), name).toBe(10_000);
+    }
+    // Lowering the ceiling alone is not a clamp of anything the App asked for.
+    expect(lowered.ledgerFailures.filter((one) => one.kind === "tool-timeout-clamped")).toEqual([]);
+  } finally {
+    await Promise.all([plain.shutdown(), tuned.shutdown(), lowered.shutdown()]);
+  }
+});
+
+it("quickTimeoutMs is validated like maxTimeoutMs and clamped to the ceiling in the resolved config, with a diagnostic", async () => {
+  expect(() => resolveModuleConfig({ tool: { quickTimeoutMs: -1 } })).toThrow("tool.quickTimeoutMs");
+  expect(() => resolveModuleConfig({ tool: { quickTimeoutMs: 1.5 } })).toThrow("tool.quickTimeoutMs");
+  // Clamped in the config itself, whichever layer lowered the ceiling.
+  expect(resolveModuleConfig({ tool: { quickTimeoutMs: 45_000, maxTimeoutMs: 10_000 } }).tool.quickTimeoutMs).toBe(10_000);
+  expect(resolveModuleConfig({ tool: { quickTimeoutMs: 45_000 } }, { tool: { maxTimeoutMs: 10_000 } }).tool).toMatchObject({ quickTimeoutMs: 10_000, maxTimeoutMs: 10_000 });
+  const runtime = await createRuntime({ app: APP, host: createMemoryHost(), preset: "local-agent",
+    config: { tool: { maxTimeoutMs: 10_000, quickTimeoutMs: 45_000 } } });
+  try {
+    expect(runtime.systemTools.find((one) => one.name === "read")?.registration.timeoutMs).toBe(10_000);
+    expect(runtime.ledgerFailures.filter((one) => one.kind === "tool-timeout-clamped").map((one) => one.detail))
+      .toEqual(["config.tool.quickTimeoutMs asked for a 45000 ms timeout; it runs with the Runtime ceiling of 10000 ms."]);
   } finally { await runtime.shutdown(); }
 });
 
@@ -251,7 +300,7 @@ describe("阈值只有一处入口", () => {
   });
 });
 
-it("App tool deadline ceiling admits long checks without changing existing tool deadlines", async () => {
+it("App tool deadline ceiling admits long checks without changing quick tool deadlines", async () => {
   const runtime = await createRuntime({ app: APP, host: createMemoryHost(), preset: "local-agent", config: { tool: { maxTimeoutMs: 300_000 } } });
   try {
     const before = runtime.tools.get("read")?.timeoutMs;
@@ -259,8 +308,8 @@ it("App tool deadline ceiling admits long checks without changing existing tool 
       effectKind: "read", timeoutMs: 300_000, idempotent: true });
     expect(runtime.tools.get("long-check")?.timeoutMs).toBe(300_000);
     expect(runtime.tools.get("read")?.timeoutMs).toBe(before);
-    expect(() => runtime.tools.register({ name: "overlong", description: "Over ceiling", parameters: { type: "object" },
-      effectKind: "read", timeoutMs: 300_001, idempotent: true })).toThrow();
+    expect(runtime.tools.register({ name: "overlong", description: "Over ceiling", parameters: { type: "object" },
+      effectKind: "read", timeoutMs: 300_001, idempotent: true }).timeoutMs).toBe(300_000);
     expect(() => resolveModuleConfig({ tool: { maxTimeoutMs: NaN } })).toThrow();
   } finally { await runtime.shutdown(); }
 });

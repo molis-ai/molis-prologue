@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import {
   assembleAgentContext, createRuntime, isTerminalEventType, MEMORY_TASK_TEXT_MAX_CHARS,
-  type AgentStartInput, type MemoryAuthorizationRequest, type MemoryEntry,
+  type AgentStartInput, type MemoryAuthorizationRequest, type MemoryRecord,
   type MemoryPolicyConfig, type ModelEvent, type Run,
 } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
@@ -14,7 +14,7 @@ import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 
 const APP = { appId: "prologue.memory-run-composition", appVersion: "1.0.0" };
 const OWNER = { scope: "app", owner: APP.appId } as const;
-const reference = (entry: MemoryEntry) => ({ ...OWNER, ref: entry.ref, version: entry.version });
+const reference = (entry: MemoryRecord) => ({ ...OWNER, ref: entry.ref, version: entry.version });
 const settled = (run: Run): Promise<{ terminal: ModelEvent; events: ModelEvent[] }> => {
   const events: ModelEvent[] = [];
   return new Promise((resolve) => run.subscribe((event) => { events.push(event); if (isTerminalEventType(event.type)) resolve({ terminal: event, events }); }));
@@ -84,7 +84,7 @@ async function fixture(options: { gate?: "grant" | "version" | "cancel"; appBudg
       return assembleAgentContext(input);
     } } } } : {}),
   });
-  const entries: MemoryEntry[] = [];
+  const entries: MemoryRecord[] = [];
   for (const kind of ["resident", "task", "shared"]) entries.push(await runtime.memory.write({ ...OWNER, text: `amber ${kind} convention`, origin: "person", meta: { kind } }));
   const character = runtime.characters.create({ id: "reader", name: "Reader", role: "Read conventions", tools: [], memoryPolicy: { recall: true, write: false } });
   const root = await runtime.workspace.authorize({ path: join(home, "project"), posture: "read-only" });

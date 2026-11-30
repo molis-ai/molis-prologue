@@ -64,7 +64,7 @@ describe("记忆条件修改与最后操作恢复", () => {
       meta: { evidence: [{ kind: "user", text: "private evidence" }] } });
     const changed = await runtime.memory.update(original.ref, { text: "private replacement", meta: { ...original.meta, source: "manual" } }, condition(1, "edit"));
     const meta = await runtime.memory.setMeta(original.ref, { ...original.meta, source: "accepted", approvedBy: { by: "person" } }, condition(2, "meta"));
-    const paused = await runtime.memory.pause(original.ref, "user paused", condition(3, "pause"));
+    const paused = await runtime.memory.disable(original.ref, "user paused", condition(3, "pause"));
     const resumed = await runtime.memory.resume(original.ref, condition(4, "resume"));
     const removed = await runtime.memory.remove(original.ref, condition(5, "remove"));
     expect([changed.version, meta.version, paused.version, resumed.version, removed.version]).toEqual([2, 3, 4, 5, 6]);
@@ -104,7 +104,7 @@ describe("记忆条件修改与最后操作恢复", () => {
       .rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
     await expect(reopened.runtime.memory.update(entry.ref, { ...change, meta: { source: "auto", approvedBy: { by: "policy", policy: "p", version: 1 } } }, condition(1, "edit")))
       .rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
-    await reopened.runtime.memory.pause(entry.ref, "later action", condition(2, "pause"));
+    await reopened.runtime.memory.disable(entry.ref, "later action", condition(2, "pause"));
     await expect(reopened.runtime.memory.update(entry.ref, change, condition(1, "edit"))).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
     expect((await persisted(reopened.runtime))[0]!.value.version).toBe(3);
   });

@@ -41,7 +41,7 @@ function scriptedNodeHost(storageRoot: string, turns: readonly (readonly string[
   return { host, probe };
 }
 
-const isMemoryKind = (kind: string) => [`${APP.appId}~memories`, `${APP.appId}~memory-candidates`].includes(kind);
+const isMemoryKind = (kind: string) => kind === `${APP.appId}~memories`;
 
 describe("移除自动晋升（真实 Node Host 和磁盘，脚本化模型协议）", () => {
   it("装配 App 晋升策略不调用 decide、不请求模型、不提交磁盘记录；缺 decide 的配置明确拒绝", async () => {

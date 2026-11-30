@@ -6,7 +6,7 @@ import {
   redactSecrets,
   stableStringify,
 } from "../../kernel/core/index.js";
-import { assertMemoryMeta, type MemoryBusinessKey, type MemoryEntry, type MemoryMeta, type MemoryScope, type MemoryStore } from "./memory.js";
+import { assertMemoryMeta, type MemoryBusinessKey, type MemoryRecord, type MemoryMeta, type MemoryScope, type MemoryStore } from "./memory.js";
 import { attachImportIntendedState, type ImportIntendedState } from "./memory-mutations.js";
 import { appendCreationId } from "./memory-storage.js";
 
@@ -32,10 +32,10 @@ export type ExportedMemoryMeta = Omit<MemoryMeta, "sessionRef" | "appliesWhen"> 
   readonly appliesWhen?: Omit<NonNullable<MemoryMeta["appliesWhen"]>, "goals">;
 };
 
-/** 导出的生命周期状态（暂停或停用原因同样经脱敏）。 */
+/** 导出的生命周期状态（停用原因同样经脱敏）。候选不导出。 */
 export type ExportedMemoryState =
   | { readonly status: "active" }
-  | { readonly status: "paused" | "disabled"; readonly reason: string; readonly atMs: number };
+  | { readonly status: "disabled"; readonly reason: string; readonly atMs: number };
 
 /** 一条导出的记忆。**没有引用、没有路径、没有密钥。** */
 export interface ExportedMemory {
@@ -185,7 +185,7 @@ function scrubMeta(meta: MemoryMeta): {
   };
 }
 
-function scrubState(entry: MemoryEntry): {
+function scrubState(entry: MemoryRecord): {
   readonly state: ExportedMemoryState;
   readonly credentials: number;
   readonly paths: number;
@@ -194,14 +194,6 @@ function scrubState(entry: MemoryEntry): {
     const clean = scrub(entry.disabled.reason);
     return {
       state: Object.freeze({ status: "disabled", reason: clean.text, atMs: entry.disabled.atMs }),
-      credentials: clean.credentials,
-      paths: clean.paths,
-    };
-  }
-  if (entry.paused !== undefined) {
-    const clean = scrub(entry.paused.reason);
-    return {
-      state: Object.freeze({ status: "paused", reason: clean.text, atMs: entry.paused.atMs }),
       credentials: clean.credentials,
       paths: clean.paths,
     };
@@ -224,7 +216,7 @@ export async function exportMemories(input: {
   let credentials = 0;
   let paths = 0;
 
-  const refs = new Map<string, MemoryEntry["ref"]>();
+  const refs = new Map<string, MemoryRecord["ref"]>();
   for (const one of input.scopes) {
     for (const entry of await input.store.list(one)) refs.set(entry.ref.id, entry.ref);
     if (maxEntries !== undefined && refs.size > maxEntries) {
@@ -371,7 +363,7 @@ function entryReadable(one: ExportedMemory): boolean {
   if (one.state !== undefined) {
     if (one.state === null || typeof one.state !== "object" || Array.isArray(one.state)) return false;
     if (one.state.status === "active") return Object.keys(one.state).length === 1;
-    if (one.state.status !== "paused" && one.state.status !== "disabled") return false;
+    if (one.state.status !== "disabled") return false;
     const state: { readonly reason?: unknown; readonly atMs?: unknown } = one.state;
     if (Object.keys(one.state).some((key) => !["status", "reason", "atMs"].includes(key))
       || typeof state.reason !== "string" || !state.reason.trim() || state.reason.length > 200
@@ -389,22 +381,14 @@ function canonicalImportState(state: ExportedMemoryState | undefined): ImportInt
 
 async function applyImportedState(
   store: MemoryStore,
-  entry: MemoryEntry,
+  entry: MemoryRecord,
   state: ExportedMemoryState | undefined,
   itemOperationId: string,
   signal?: AbortSignal,
-): Promise<{ readonly entry: MemoryEntry; readonly applied: boolean }> {
+): Promise<{ readonly entry: MemoryRecord; readonly applied: boolean }> {
   if (entry.version !== 1) return { entry, applied: false };
   try {
-    if (state?.status === "paused" && entry.paused === undefined && entry.disabled === undefined) {
-      const updated = await store.pause(entry.ref, state.reason, {
-        expectedVersion: 1,
-        operationId: `${itemOperationId}.state`,
-        ...(signal === undefined ? {} : { signal }),
-      });
-      return { entry: updated, applied: true };
-    }
-    if (state?.status === "disabled" && entry.disabled === undefined && entry.paused === undefined) {
+    if (state?.status === "disabled" && entry.status === "active") {
       const updated = await store.disable(entry.ref, state.reason, {
         expectedVersion: 1,
         operationId: `${itemOperationId}.state`,
@@ -421,7 +405,7 @@ async function applyImportedState(
   return { entry, applied: false };
 }
 
-function upsertScopeCache(list: MemoryEntry[], next: MemoryEntry): void {
+function upsertScopeCache(list: MemoryRecord[], next: MemoryRecord): void {
   const index = list.findIndex((each) => each.ref.id === next.ref.id);
   if (index >= 0) list[index] = next;
   else list.push(next);
@@ -433,7 +417,7 @@ async function writeImportedMemory(
   owner: string,
   itemOperationId: string,
   signal?: AbortSignal,
-): Promise<MemoryEntry> {
+): Promise<MemoryRecord> {
   const controller = new AbortController();
   const onAbort = (): void => {
     controller.abort(signal?.reason);
@@ -464,14 +448,14 @@ async function importOneEntry(
   one: ExportedMemory,
   owner: string,
   itemOperationId: string,
-  existingList: MemoryEntry[],
+  existingList: MemoryRecord[],
   signal?: AbortSignal,
 ): Promise<"written" | "skipped"> {
   if (one.key !== undefined) {
     const existedBefore = existingList.some(
       (each) => stableStringify(each.key) === stableStringify(one.key) && each.meta.namespace === one.meta?.namespace,
     );
-    let entry: MemoryEntry;
+    let entry: MemoryRecord;
     try {
       entry = await writeImportedMemory(store, one, owner, itemOperationId, signal);
     } catch (error) {
@@ -539,7 +523,7 @@ export async function importMemories(input: {
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory import needs a nonempty operation ID.");
   }
 
-  const scopeEntries = new Map<string, MemoryEntry[]>();
+  const scopeEntries = new Map<string, MemoryRecord[]>();
   let written = 0;
   let skipped = 0;
   const unreadable: number[] = [];

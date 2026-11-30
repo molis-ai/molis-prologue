@@ -10,7 +10,7 @@ import { sameSubagentTree, subagentSessionDescendants, type WaitCondition } from
 import { isDefaultExecutor, parseCharacterRef } from "../../character/core/index.js";
 import { withParamDefaults, type ModelEvent } from "../../model/core/index.js";
 import { modelDefaultsFor } from "./config.js";
-import { type ClockReading, type ExactRef, createPrologueError, mintRef } from "../../kernel/core/index.js";
+import { type ClockReading, type ExactRef, createPrologueError, isPrologueError, mintRef } from "../../kernel/core/index.js";
 import { slotImpl } from "../../runtime/core/index.js";
 import { prepareHandoff } from "../../agent/core/index.js";
 import { sessionControlSurface, skillInvoker } from "./surfaces.js";
@@ -55,6 +55,7 @@ export function wireToolRunner(
     | "characters"
     | "sessionDeps"
     | "sharedSystemToolDeps"
+    | "ledgerFailures"
   >,
   launch: Pick<
     AgentLaunch,
@@ -89,7 +90,7 @@ export function wireToolRunner(
   const {
     input, posture, runtimeConfig, assembly, resources, effects, workspace, speaks,
     runtimeToolRunner, mcp, callMcpTool, subagentRegistry, knownSessions, delivery, clockMs,
-    background, waits, lineageOf, characters, sessionDeps, sharedSystemToolDeps,
+    background, waits, lineageOf, characters, sessionDeps, sharedSystemToolDeps, ledgerFailures,
   } = scope;
   const {
     rootRef, session, start, runTool, history, installed, dynamicTools, config,
@@ -230,6 +231,10 @@ export function wireToolRunner(
             effectRef: record.receipt.effectRef, receiptRef });
         } catch (error) {
           stage.discard();
+          // 命令照样交回结果（不锁对账）；这一份附带记录没落下，App 该知道。
+          ledgerFailures.push({ seq: ledgerFailures.length + 1, kind: "ledger-write-failed",
+            detail: `The receipt of command ${record.receipt.commandId} (call ${callId}) was not saved; the command ran and its result was returned.`,
+            ...(isPrologueError(error) ? { code: error.code } : {}) });
           throw error;
         }
       },

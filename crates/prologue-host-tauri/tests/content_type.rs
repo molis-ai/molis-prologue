@@ -48,7 +48,7 @@ fn harness() -> tauri::App<tauri::test::MockRuntime> {
         },
     );
     mock_builder()
-        .plugin(prologue_host_tauri::init())
+        .plugin(prologue_host_tauri::testing::init())
         .build(context)
         .expect("build mock app")
 }

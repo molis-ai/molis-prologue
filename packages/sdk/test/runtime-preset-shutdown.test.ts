@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createPrologueError, createRuntime, HARD_BOUNDARIES, type PrologueError } from "../src/index.js";
+import { createPrologueError, createRuntime, type PrologueError } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
@@ -80,30 +80,6 @@ describe("装配预设", () => {
       createRuntime({ app: APP, host: createMemoryHost(), preset: "everything" as never }),
     );
     expect(error.code).toBe("RUNTIME_OPTIONS_INVALID");
-  });
-});
-
-describe("硬边界不是槽", () => {
-  for (const boundary of HARD_BOUNDARIES) {
-    it(`试图关掉 ${boundary} 就创建失败`, async () => {
-      const host = createMemoryHost();
-      const error = await failure(() =>
-        createRuntime({ app: APP, host, disable: [boundary] }),
-      );
-      expect(error.code).toBe("RUNTIME_HARD_BOUNDARY_LOCKED");
-      expect(error.safeMessage).toContain(boundary);
-      // 硬边界在握手之前就核了：Host 一条命令都没发。
-      expect(host.commandCount()).toBe(0);
-    });
-  }
-
-  it("关掉不是硬边界的东西不影响创建", async () => {
-    const runtime = await createRuntime({
-      app: APP,
-      host: createMemoryHost(),
-      disable: ["some-optional-adapter"],
-    });
-    expect(runtime.state).toBe("ready");
   });
 });
 

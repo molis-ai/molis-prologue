@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createRuntime, type MemoryAuthority, type MemoryEntry, type MemoryPolicyConfig,
+import { createRuntime, type MemoryAuthority, type MemoryRecord, type MemoryPolicyConfig,
   type MemoryRecallReference, type RecallQuery, type Runtime, type VectorBackend } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 import { withoutObservations } from "./support/node-host.js";
@@ -46,7 +46,7 @@ async function setup(options: { root?: string; config?: MemoryPolicyConfig; vect
   const memory = runtime.bindMemory({ consumer: "agent", currentScene: "coding", purpose: "task" }).memory;
   return { runtime, memory, host, root, grants, queries, revoke: () => revocation.abort() };
 }
-const reference = (entry: MemoryEntry): MemoryRecallReference => ({ scope: entry.scope, owner: entry.owner, ref: entry.ref, version: entry.version });
+const reference = (entry: MemoryRecord): MemoryRecallReference => ({ scope: entry.scope, owner: entry.owner, ref: entry.ref, version: entry.version });
 const query = (references: readonly MemoryRecallReference[], changes: Partial<RecallQuery> = {}): RecallQuery =>
   ({ receiptId: "exact-1", scopes: [A, B], readMode: "resident", references, ...changes });
 function barrier() {
@@ -129,7 +129,7 @@ describe("bounded exact memory references through public Runtime and Node storag
     const fixture = await setup(), written = await fixture.runtime.memory.write({ ...A, text: "private", origin: "person" });
     const a = await fixture.runtime.memory.write({ ...A, text: "alpha", origin: "person" });
     const b = await fixture.runtime.memory.write({ ...B, text: "bravo", origin: "person" });
-    const denied = await fixture.runtime.memory.pause(written.ref, "hidden", { expectedVersion: 1, operationId: "hide" });
+    const denied = await fixture.runtime.memory.disable(written.ref, "hidden", { expectedVersion: 1, operationId: "hide" });
     const missing = { ...reference(a), ref: { ...a.ref, id: "missing-record" } };
     const result = await fixture.memory.recall(query([missing, reference(denied), reference(b), reference(a)], { limits: { maxScanned: 3 } }));
     expect(result).toMatchObject({ stopped: "scan-limit", cost: { recordsScanned: 3, candidatesExposed: 1 } });
@@ -162,7 +162,7 @@ describe("bounded exact memory references through public Runtime and Node storag
     fixture.host.readClock = async () => ({ ...await clock(), wallTimeMs });
     for (const state of ["paused", "disabled", "expired", "removed", "excluded"] as const) {
       let entry = await fixture.runtime.memory.write({ ...A, text: state, origin: "person", ...(state === "expired" ? { meta: { expiresAtMs: 1500 } } : {}) });
-      if (state === "paused") entry = await fixture.runtime.memory.pause(entry.ref, "review", { expectedVersion: 1, operationId: state });
+      if (state === "paused") entry = await fixture.runtime.memory.disable(entry.ref, "review", { expectedVersion: 1, operationId: state });
       if (state === "disabled") entry = await fixture.runtime.memory.disable(entry.ref, "person", { expectedVersion: 1, operationId: state });
       if (state === "removed") await fixture.runtime.memory.remove(entry.ref, { expectedVersion: 1, operationId: state });
       refs.push(reference(entry));

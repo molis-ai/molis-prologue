@@ -88,7 +88,9 @@ fn app_with(
 }
 
 fn app_granting(capabilities: &Capabilities) -> tauri::App<tauri::test::MockRuntime> {
-    app_with(prologue_host_tauri::init_granted(&capabilities.tiers()))
+    app_with(prologue_host_tauri::testing::init_granted(
+        &capabilities.tiers(),
+    ))
 }
 
 fn shake(app: &tauri::App<tauri::test::MockRuntime>) -> serde_json::Value {
@@ -296,7 +298,8 @@ fn json5_and_toml_capabilities_are_read_and_scoping_still_grants() {
 #[test]
 fn plain_init_is_the_default_set() {
     // `init()` 就是默认那一档。**换成它不会静默变宽。**
-    let receipt = shake(&app_with(prologue_host_tauri::init()));
+    // 命令层装配走 `testing::init`（同一套命令与装配，钥匙串只落在测试服务名下）。
+    let receipt = shake(&app_with(prologue_host_tauri::testing::init()));
     assert_eq!(capability(&receipt, "workspace.write"), "absent");
     assert_eq!(capability(&receipt, "workspace.command"), "absent");
 }
@@ -315,7 +318,7 @@ fn things_this_host_does_not_do_stay_absent() {
 
 #[test]
 fn handshake_reports_how_egress_really_goes() {
-    let receipt = shake(&app_with(prologue_host_tauri::init()));
+    let receipt = shake(&app_with(prologue_host_tauri::testing::init()));
     let manifest = &receipt["manifest"];
     assert_eq!(
         manifest["protocol"]["major"],

@@ -37,7 +37,8 @@ async function ready(options: { root?: string; authorize?: (request: MemoryAutho
 const manager = (runtime: Runtime, sessionRef: NonNullable<MemoryMeta["sessionRef"]>) => runtime.bindMemory({
   consumer: "test-person", currentScene: "coding", purpose: "management", sessionRef,
 });
-async function stored(runtime: Runtime, kind = "memories") {
+async function stored(runtime: Runtime) {
+  const kind = "memories";
   const records = (await runtime.store.list({ kind })).records;
   return Promise.all(records.map(async record => ({ record,
     value: JSON.parse(new TextDecoder().decode(await runtime.store.readSecure({ kind, id: record.id }))),
@@ -53,7 +54,7 @@ describe("Session permanent end at the Memory boundary", () => {
     await session.archive(); await first.runtime.shutdown();
     const reopened = await ready({ root: first.root });
     const archived = await reopened.runtime.sessions.open(session.ref); expect(archived?.state).toBe("archived");
-    await reopened.runtime.memory.hydrate([OWNER]); await reopened.runtime.memoryCandidates.hydrate([OWNER]);
+    await reopened.runtime.memory.hydrate([OWNER]); await reopened.runtime.memory.hydrate([OWNER]);
     expect(await reopened.runtime.memory.get(entry.ref)).toEqual(entry);
     expect(await reopened.runtime.memoryCandidates.get(candidate.ref)).toEqual(candidate);
     expect((await exportMemories({ store: reopened.runtime.memory, scopes: [OWNER], ownerMapping: {} })).entries.map(item => item.text)).toEqual([entry.text]);
@@ -86,7 +87,7 @@ describe("Session permanent end at the Memory boundary", () => {
     expect((await stored(first.runtime))[0]!.value).toMatchObject({ version: 1, text: entry.text });
     await first.runtime.shutdown();
     const reopened = await ready({ root: first.root });
-    await reopened.runtime.memory.hydrate([OWNER]); await reopened.runtime.memoryCandidates.hydrate([OWNER]);
+    await reopened.runtime.memory.hydrate([OWNER]); await reopened.runtime.memory.hydrate([OWNER]);
     await expect(reopened.runtime.memory.get(entry.ref)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
     await expect(reopened.runtime.memoryCandidates.get(candidate.ref)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
     expect(await reopened.runtime.memory.list(OWNER)).toEqual([]);
@@ -95,7 +96,7 @@ describe("Session permanent end at the Memory boundary", () => {
     expect((await exportMemories({ store: reopened.runtime.memory, scopes: [OWNER], ownerMapping: {} })).entries).toEqual([]);
     const removed = await reopened.runtime.memory.remove(entry.ref, condition("remove-ended"));
     await reopened.runtime.memory.purge(entry.ref, { expectedVersion: removed.version, operationId: "purge-ended" });
-    await reopened.runtime.memoryCandidates.purge(candidate.ref, condition("purge-candidate"));
+    await reopened.runtime.memory.purge(candidate.ref, condition("purge-candidate"));
     const record = (await reopened.runtime.store.list({ kind: "memories" })).records[0]!;
     expect(record.tombstoned).toBe(true);
     await expect(reopened.runtime.store.readSecure({ kind: "memories", id: record.id })).rejects.toBeDefined();
@@ -126,7 +127,7 @@ describe("Session permanent end at the Memory boundary", () => {
     expect((await stored(runtime)).map(item => ({ text: item.value.text, version: item.value.version }))).toEqual(expect.arrayContaining([
       { text: entry.text, version: 1 }, { text: plain.text, version: 1 },
     ]));
-    expect((await runtime.memoryCandidates.get(plainCandidate.ref))?.state).toBe("pending");
+    expect((await runtime.memoryCandidates.get(plainCandidate.ref))?.status).toBe("candidate");
   });
 
   it.each(["read", "write", "approve"] as const)("invalidates %s even when the last Session read observed active before purge", async action => {
@@ -147,7 +148,7 @@ describe("Session permanent end at the Memory boundary", () => {
       return record; // The real read's earlier snapshot, not a fabricated lifecycle result.
     };
     host.storage.commit = async request => {
-      if (request.kind.endsWith("~memories") || request.kind.endsWith("~memory-candidates")) memoryWrites++;
+      if (request.kind.endsWith("~memories")) memoryWrites++;
       return commit(request);
     };
     arm = true;
@@ -157,7 +158,8 @@ describe("Session permanent end at the Memory boundary", () => {
     await expect(attempt).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
     expect(endedDuringRead).toBe(true); expect(memoryWrites).toBe(0);
     expect(await runtime.sessions.open(session.ref)).toBeUndefined();
-    expect((await stored(runtime))[0]!.value).toMatchObject({ text: entry.text, version: 1, meta: entry.meta });
-    expect((await stored(runtime, "memory-candidates"))[0]!.value).toMatchObject({ text: candidate.text, version: 1, state: "pending" });
+    const rows = await stored(runtime);
+    expect(rows.find(row => row.value.id === entry.ref.id)!.value).toMatchObject({ text: entry.text, version: 1, meta: entry.meta });
+    expect(rows.find(row => row.value.id === candidate.ref.id)!.value).toMatchObject({ text: candidate.text, version: 1, status: "candidate" });
   });
 });

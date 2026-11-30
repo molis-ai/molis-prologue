@@ -9,7 +9,7 @@ import { createSessionLifecycle, createSessionRecoveryInspection, purgeSession, 
 import { compileMemoryPolicy, createMemoryAccess, createMemoryRecoveryInspection,
   type MemoryAccess, type MemoryRecoveryInput,
   type MemorySessionPurgeSelection } from "../../memory/core/index.js";
-import { assembleMemoryOwners } from "../../memory/core/index.js";
+import { assembleMemoryOwner } from "../../memory/core/index.js";
 import { closeFailedRecoveryInitialization, fixedRecoveryAccess, narrowRecoveryAuthority, type NodeRecoveryInspectionInput } from "./node-recovery-inspection.js";
 
 export interface NodeRecoveryMaintenanceInput {
@@ -91,8 +91,8 @@ export async function openNodeRecoveryMaintenance(input: NodeRecoveryMaintenance
     return STORE_WRITES.has(prop) ? (...args: unknown[]) => { writes += 1; return Reflect.apply(value, target, args); } : value.bind(target);
   } });
   store = new ScopedStorage(counted, { app, ...nodeHostIdentity(app.appId) });
-  const owners = assembleMemoryOwners({ appId: app.appId, store, inspectExisting: true,
-    memory: { newId: () => { throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", "Maintenance cannot create memory identities."); }, now }, candidates: { now } });
+  const owner = assembleMemoryOwner({ appId: app.appId, store, inspectExisting: true,
+    memory: { newId: () => { throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", "Maintenance cannot create memory identities."); }, now } });
   const perform = <T>(signal: AbortSignal | undefined, work: (access: MemoryAccess, signal: AbortSignal) => Promise<T>): Promise<T> => {
     const combined = AbortSignal.any([stop.signal, ...(outerSignal ? [outerSignal] : []), ...(signal ? [signal] : [])]);
     const operation = (async () => {
@@ -102,8 +102,7 @@ export async function openNodeRecoveryMaintenance(input: NodeRecoveryMaintenance
     })();
     pending.add(operation); void operation.then(() => pending.delete(operation), () => pending.delete(operation)); return operation;
   };
-  const memoryInspector = (access: MemoryAccess) => createMemoryRecoveryInspection({ appId: app.appId, access,
-    memory: createRegistryReader({ store, kind: "memories" }), candidates: createRegistryReader({ store, kind: "memory-candidates" }) });
+  const memoryInspector = (access: MemoryAccess) => createMemoryRecoveryInspection({ access, memory: createRegistryReader({ store, kind: "memories" }) });
   const kind = (value: string) => { if (appKind === undefined || value !== appKind) throw denied(); };
   return Object.freeze({
     storage: Object.freeze({
@@ -138,8 +137,7 @@ export async function openNodeRecoveryMaintenance(input: NodeRecoveryMaintenance
         const before = writes;
         const options = { expectedVersion: fixed.expectedVersion, operationId: fixed.operationId, identity: fixed.identity, signal,
           ...(fixed.selection === undefined ? {} : { selection: fixed.selection }) };
-        if (fixed.ref.kind === "memory") await owners.memoryOwner.bind(access).purge(fixed.ref, options);
-        else await owners.candidateOwner.bind(access).purge(fixed.ref, options);
+        await owner.bind(access).purge(fixed.ref, options);
         if ((await inspector.inspect(exact)).state !== "cleared") throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "The maintenance deletion has no canonical completion.");
         // The owner's own answer: a selected deletion that had already completed wrote nothing.
         return Object.freeze({ status: writes === before ? "already-absent" as const : "purged" as const });

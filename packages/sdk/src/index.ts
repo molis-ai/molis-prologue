@@ -855,11 +855,11 @@ export type {
   MemorySourceSnapshot,
   MemorySourceRequest,
   MemorySourcePort,
-  CandidateRowStore,
   MemoryPromotionPolicy,
   MemoryPromotionIdentity, MemoryPromotionRequest, MemoryPromoted,
   MemoryApproval,
-  MemoryEntry,
+  MemoryRecord,
+  MemoryStatus,
   MemoryInput,
   MemoryChange,
   MemoryMutationOptions,
@@ -904,8 +904,6 @@ export type {
   MemoryStoredRow,
   MemoryMeta,
   MemoryObjectRef,
-  ScopedCandidate,
-  StoredCandidate,
   MemoryScope,
   MemoryStore,
   RecallHit,
@@ -984,7 +982,6 @@ export {
 export type {
   FunctionAttempt,
   FunctionAttemptStore,
-  FunctionPhase,
 } from "./function/api/index.js";
 export {
   type CollectionExport,

@@ -218,6 +218,8 @@ impl Mutation {
         Ok(out)
     }
 
+    /// 只给集成测试的便捷入口（`testing` 特性）。
+    #[cfg(feature = "testing")]
     pub fn preview_rewind(
         &self,
         root: &Path,
@@ -347,17 +349,32 @@ impl Mutation {
     }
 
     /// 临时文件 + sync + 原子改名。写一半不会让原文变坏。
+    ///
+    /// 改已有文件时沿用它原来的权限（可执行的脚本改完仍可执行），和
+    /// `node-mutation.ts` 一致；新文件按普通文件的默认权限。权限用
+    /// `symlink_metadata` 取，不跟链接——目标是链接时按新文件处理。
     fn write(absolute: &Path, text: &str) -> Result<u64, HostError> {
         if let Some(parent) = absolute.parent() {
             fs::create_dir_all(parent).map_err(|_| apply_failed())?;
         }
+        let kept = fs::symlink_metadata(absolute)
+            .ok()
+            .filter(fs::Metadata::is_file)
+            .map(|meta| meta.permissions());
         let temp = absolute.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
-        {
-            let mut handle = fs::File::create(&temp).map_err(|_| apply_failed())?;
-            handle
-                .write_all(text.as_bytes())
-                .map_err(|_| apply_failed())?;
-            handle.sync_all().map_err(|_| apply_failed())?;
+        // 建不出来（例如同名已在）就不是我们的文件，不去删它。
+        let mut handle = fs::File::create_new(&temp).map_err(|_| apply_failed())?;
+        let written = (|| {
+            if let Some(permissions) = kept {
+                handle.set_permissions(permissions)?;
+            }
+            handle.write_all(text.as_bytes())?;
+            handle.sync_all()
+        })();
+        drop(handle);
+        if written.is_err() {
+            let _ = fs::remove_file(&temp);
+            return Err(apply_failed());
         }
         if fs::rename(&temp, absolute).is_err() {
             let _ = fs::remove_file(&temp);
@@ -499,6 +516,8 @@ impl Mutation {
         })
     }
 
+    /// 只给集成测试的便捷入口（`testing` 特性）。
+    #[cfg(feature = "testing")]
     pub fn rewind(
         &self,
         root: &Path,
