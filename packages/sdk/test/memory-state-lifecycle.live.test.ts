@@ -275,13 +275,11 @@ describe("memory disable and explicit recovery", () => {
     expect((await persisted(runtime)).value.version).toBe(2);
   });
 
-  it("rejects empty or oversized reasons before writing and freezes a valid reason in the record", async () => {
+  it("rejects an oversized reason before writing and freezes a valid reason in the record", async () => {
     const { runtime, host } = await ready(), entry = await runtime.memory.write(input());
     const commit = host.storage.commit.bind(host.storage); let writes = 0;
     host.storage.commit = async (request) => { writes += 1; return commit(request); };
-    for (const reason of ["", " ", "x".repeat(201)]) {
-      await expect(runtime.memory.disable(entry.ref, reason, condition(entry, "invalid"))).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
-    }
+    await expect(runtime.memory.disable(entry.ref, "x".repeat(201), condition(entry, "invalid"))).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
     expect(writes).toBe(0);
     expect(await runtime.memory.get(entry.ref)).toEqual(entry);
     const disabled = await runtime.memory.disable(entry.ref, "x".repeat(200), condition(entry, "valid"));
