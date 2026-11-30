@@ -359,7 +359,8 @@ export function assembleModelSurfaces(
     defaultTimeoutMs: 30_000,
   });
   const speech = createSpeechSurface({
-    host: input.host,
+    responses: modelResponses,
+    maxAudioBytes: runtimeConfig.resource.publish.maxBytes,
     resources: modelResources,
     usage,
     selectSpeech: speechAdapters,

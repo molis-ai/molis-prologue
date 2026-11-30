@@ -215,6 +215,37 @@ describe("Phase B Harness Hardening Regression Suite", () => {
     expect(multiFailed?.type === "failed" && multiFailed.error.code).toBe("MODEL_OUTPUT_TRUNCATED");
   });
 
+  it("HP-01: OpenAI zero-arg tool_call closed by a later one is {} at finish, not judged truncated under length", () => {
+    const events: ModelEvent[] = [];
+    const parser = createOpenAICompatibleParser((event) => events.push(event));
+    parser.push('data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c0","function":{"name":"list_roots","arguments":""}}]}}]}\n');
+    parser.push('data: {"choices":[{"delta":{"tool_calls":[{"index":1,"id":"c1","function":{"name":"read","arguments":"{\\"path\\":\\"b.ts\\"}"}}]}}]}\n');
+    parser.push('data: {"choices":[{"delta":{},"finish_reason":"length"}]}\n');
+    parser.push("data: [DONE]\n");
+    parser.finish("completed");
+    expect(events.filter((e) => e.type === "tool-call").map((e) => e.type === "tool-call" && e.call)).toEqual([
+      { id: "c0", name: "list_roots", input: {} },
+      { id: "c1", name: "read", input: { path: "b.ts" } },
+    ]);
+    expect(events.at(-1)).toEqual({ type: "completed", stopReason: "max-tokens" });
+  });
+
+  it("OpenAI parallel headers with empty args in one frame: no call goes out as {} before its arguments arrive", () => {
+    const events: ModelEvent[] = [];
+    const parser = createOpenAICompatibleParser((event) => events.push(event));
+    parser.push('data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c0","function":{"name":"a","arguments":""}},{"index":1,"id":"c1","function":{"name":"b","arguments":""}}]}}]}\n');
+    expect(events.some((e) => e.type === "tool-call")).toBe(false);
+    parser.push('data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\\"x\\":1}"}}]}}]}\n');
+    parser.push('data: {"choices":[{"delta":{"tool_calls":[{"index":1,"function":{"arguments":"{\\"y\\":2}"}}]}}]}\n');
+    parser.push('data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}\n');
+    parser.push("data: [DONE]\n");
+    parser.finish("completed");
+    expect(events.filter((e) => e.type === "tool-call").map((e) => e.type === "tool-call" && e.call)).toEqual([
+      { id: "c0", name: "a", input: { x: 1 } },
+      { id: "c1", name: "b", input: { y: 2 } },
+    ]);
+  });
+
   it("B2: session export structurally redacts secrets & paths without JSON syntax crash on quotes", async () => {
     const runtime = await createRuntime({ app: APP, host: createMemoryHost() });
     try {

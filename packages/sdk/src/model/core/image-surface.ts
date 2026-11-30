@@ -37,7 +37,8 @@ export function createImageSurface(deps: {
   readonly selectAdapter: SelectImageAdapter; readonly assertReady: () => void; readonly defaultTimeoutMs: number;
   readonly limits: ImageLimits;
 }): ImageSurface {
-  const bytesOf = async (ref: ExactRef<"resource">): Promise<ImagePayload> => ({ bytes: await deps.resources.readAllBytes(ref, 4 * 1024 * 1024), mediaType: undefined });
+  // 输入图（改图的底图与遮罩）和收回来的图同一个单张上限：`config.model.images.maxImageBytes`。
+  const bytesOf = async (ref: ExactRef<"resource">): Promise<ImagePayload> => ({ bytes: await deps.resources.readAllBytes(ref, deps.limits.maxImageBytes), mediaType: undefined });
   let defaults: ImageDefaults | undefined;
   return {
     useDefaults(next) { deps.assertReady(); defaults = next; },
@@ -48,7 +49,7 @@ export function createImageSurface(deps: {
       const signal = AbortSignal.any([lifecycle, AbortSignal.timeout(timeoutMs)]);
       signal.throwIfAborted();
       const adapter = deps.selectAdapter(input.protocol);
-      assertImageRequest(input); assertImageCount(input, adapter);
+      assertImageRequest(input); assertImageCount(input);
       const from: ImagePayload[] = [];
       for (const ref of input.from ?? []) from.push(await bytesOf(ref));
       const mask = input.mask === undefined ? undefined : await bytesOf(input.mask);
@@ -94,6 +95,17 @@ export function createImageSurface(deps: {
     }); },
   };
 }
+/** 对方声明的类型先归一：去参数、小写，`image/jpg` / `image/pjpeg` 认作 JPEG，`image/x-png` 认作 PNG。 */
+const MIME_ALIASES: Readonly<Record<string, string>> = { "image/jpg": "image/jpeg", "image/pjpeg": "image/jpeg", "image/x-png": "image/png" };
+function normalizedImageType(declared: string): string {
+  const bare = declared.split(";")[0]!.trim().toLowerCase();
+  return MIME_ALIASES[bare] ?? bare;
+}
+
+/**
+ * 字节得真是一张认得出的图（PNG / JPEG / WebP / GIF，按魔数）；对方声明了具体图片类型就得和字节对得上
+ * （写法差异先归一，不算对不上；`application/octet-stream` 一类泛称不算声明）。
+ */
 function validateImage(image: ImagePayload, maxBytes: number): void {
   const b = image.bytes;
   if (!b.length || b.length > maxBytes) throw createPrologueError("MODEL_RESPONSE_INVALID", "Image data exceeds its byte limit.");
@@ -101,5 +113,6 @@ function validateImage(image: ImagePayload, maxBytes: number): void {
     : b.length >= 3 && b[0] === 255 && b[1] === 216 && b[2] === 255 ? "image/jpeg"
     : b.length >= 12 && new TextDecoder().decode(b.slice(0,4)) === "RIFF" && new TextDecoder().decode(b.slice(8,12)) === "WEBP" ? "image/webp"
     : b.length >= 6 && /GIF8[79]a/.test(new TextDecoder().decode(b.slice(0,6))) ? "image/gif" : undefined;
-  if (!type || image.mediaType !== undefined && image.mediaType !== "application/octet-stream" && image.mediaType.toLowerCase() !== type) throw createPrologueError("MODEL_RESPONSE_INVALID", "Image bytes do not match a supported image MIME type.");
+  const declared = image.mediaType === undefined ? undefined : normalizedImageType(image.mediaType);
+  if (!type || declared !== undefined && declared.startsWith("image/") && declared !== type) throw createPrologueError("MODEL_RESPONSE_INVALID", "Image bytes do not match a supported image MIME type.");
 }

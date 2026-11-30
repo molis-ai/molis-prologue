@@ -28,7 +28,6 @@ interface MiniMaxResponse {
 export const MINIMAX_IMAGES: ImageAdapter = {
   protocol: "minimax-images",
   authScheme: "bearer",
-  maxPerCall: 9,
   extraHeaders: () => ({}),
 
   buildBody({ request }) {

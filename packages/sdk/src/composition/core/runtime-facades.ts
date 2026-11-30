@@ -9,7 +9,7 @@ import type { RuntimeScope } from "./runtime-scope.js";
 import { assertReady, isRuntimeReady } from "./runtime-support.js";
 import { sessionRecovery } from "./session-recovery.js";
 import { sessionSurface } from "./session-surface.js";
-import { PROBE_MAX_TOKENS, PROBE_PROMPT } from "../../model/core/index.js";
+import { PROBE_PROMPT } from "../../model/core/index.js";
 import { type ExactRef, createPrologueError } from "../../kernel/core/index.js";
 import { assertAssembled, assertSlotReady } from "../../runtime/core/index.js";
 import type {
@@ -228,13 +228,13 @@ export function runtimeCredentials(scope: Pick<RuntimeScope, "input" | "cells">)
 }
 
 export async function runtimeProbeModel(
-  scope: Pick<RuntimeScope, "input" | "assembly" | "cells" | "models">,
+  scope: Pick<RuntimeScope, "input" | "assembly" | "cells" | "models" | "selectAdapter" | "runtimeConfig">,
   probeInput: {
       readonly ref: ExactRef<"model">;
       readonly credentialRef: ExactRef<"credential">;
     },
 ) {
-  const { input, assembly, cells, models } = scope;
+  const { input, assembly, cells, models, selectAdapter, runtimeConfig } = scope;
 
   assertReady(cells);
   assertSlotReady(assembly, "model-protocol", "Probing a model");
@@ -255,27 +255,29 @@ export async function runtimeProbeModel(
   }
   const resolved = models.resolve({ ref: probeRef });
   try {
+    /*
+     * 请求体由这条协议装上的 adapter 组：上限字段名（推理族的 `max_completion_tokens`）、鉴权头和版本头都和真调用
+     * 一致，探测不会因为自己拼错而误报连不上。**固定内容**：调用方给不了提示，不计入业务 token 预算。
+     */
+    const adapter = selectAdapter(resolved.protocol);
     const handle = await input.host.prepareModelNetwork({
       channel: "model",
       endpoint: resolved.endpoint,
       credentialRef: probeInput.credentialRef,
-      // **固定内容**。调用方给不了提示——那会变成一条不计账的出网口子。
-      body: new TextEncoder().encode(
-        JSON.stringify({
-          model: resolved.model,
-          max_tokens: PROBE_MAX_TOKENS,
-          messages: [{ role: "user", content: PROBE_PROMPT }],
-        }),
-      ),
+      body: adapter.buildBody({
+        model: resolved.model,
+        messages: [{ role: "user", text: PROBE_PROMPT }],
+        params: { maxOutputTokens: runtimeConfig.model.probeMaxTokens },
+      }),
       timeoutMs: 10_000,
       connectTimeoutMs: 5_000,
-      authScheme:
-        resolved.protocol === "anthropic-compatible"
-          ? "x-api-key"
-          : "bearer",
+      authScheme: adapter.authScheme,
+      extraHeaders: adapter.extraHeaders(),
     });
     // 收到第一帧就算连得上——**探测不读内容**。
     await input.host.executeModelNetwork({ handle, onFrame: () => {} });
+    // 一次成功就清掉上一次记下的失败：不永久挂着 `error`。
+    models.clearFailure(probeRef);
     return { ref: probeRef, reachable: true, why: undefined };
   } catch (error) {
     return {
