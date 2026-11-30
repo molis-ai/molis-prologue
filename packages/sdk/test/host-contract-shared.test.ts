@@ -226,5 +226,31 @@ for (const { name, make } of INTERACTIVE_HOSTS) {
       expect(last.done).toBe(true);
       await expect(host.readInteractive({ sessionId, cursor: last.cursor })).rejects.toMatchObject({ code: "COMMAND_FAILED" });
     });
+
+    it("游标是 stdout 的**字节**位置（`HP-27`），两台一样", async () => {
+      const { host, rootRef } = await make();
+      const { sessionId } = await host.openInteractive({
+        rootRef,
+        executable: "cat",
+        argv: [],
+        cwd: ".",
+        envAllowlist: ["PATH"],
+        timeoutMs: 5_000,
+      });
+      try {
+        await host.writeInteractive({ sessionId, text: "汉字🌲\n" });
+        let seen = "";
+        let cursor = 0;
+        for (let round = 0; round < 50 && !seen.endsWith("\n"); round += 1) {
+          const page = await host.readInteractive({ sessionId, cursor, waitMs: 200 });
+          seen += page.stdout;
+          cursor = page.cursor;
+        }
+        expect(seen).toBe("汉字🌲\n");
+        expect(cursor).toBe(Buffer.byteLength("汉字🌲\n", "utf8"));
+      } finally {
+        await host.closeInteractive(sessionId);
+      }
+    });
   });
 }

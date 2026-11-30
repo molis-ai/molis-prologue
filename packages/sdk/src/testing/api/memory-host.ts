@@ -191,6 +191,11 @@ async function sha256Hex(bytes: Uint8Array): Promise<string> {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+/** 游标按字节读：不是非负整数按 0。 */
+function byteCursor(cursor: number | undefined): number {
+  return cursor === undefined || !Number.isFinite(cursor) ? 0 : Math.max(0, Math.floor(cursor));
+}
+
 export function createMemoryHost(
   options: MemoryHostOptions = {},
   probe: MemoryHostPrepareProbe = {},
@@ -726,10 +731,12 @@ export function createMemoryHost(
       if (held === undefined) {
         throw createPrologueError("COMMAND_FAILED", "There is no background command by that id.");
       }
+      // 游标是 stdout 的**字节**位置，和真实 Host 一样。
+      const bytes = new TextEncoder().encode(held.stdout);
       return {
-        stdout: held.stdout.slice(input.cursor ?? 0),
+        stdout: new TextDecoder().decode(bytes.subarray(Math.min(byteCursor(input.cursor), bytes.length))),
         stderr: held.stderr,
-        cursor: held.stdout.length,
+        cursor: bytes.length,
         done: true,
         exitCode: held.exitCode,
         truncated: held.truncated,
@@ -915,7 +922,8 @@ export function createMemoryHost(
         throw createPrologueError("COMMAND_FAILED", "There is no interactive session by that id.");
       }
       // 和真实 Host 一样：给了 `waitMs` 又没有新东西时，等到有人写、关掉或到点（真实时间，不走虚拟钟）。
-      if (input.waitMs !== undefined && input.waitMs > 0 && held.alive && held.written.join("").length <= (input.cursor ?? 0)) {
+      const written = (): Uint8Array => new TextEncoder().encode(held.written.join(""));
+      if (input.waitMs !== undefined && input.waitMs > 0 && held.alive && written().length <= byteCursor(input.cursor)) {
         await new Promise<void>((resolve) => {
           const wake = (): void => {
             held.readers.delete(wake);
@@ -926,11 +934,12 @@ export function createMemoryHost(
           held.readers.add(wake);
         });
       }
-      const all = held.written.join("");
+      // 游标是 stdout 的**字节**位置，和真实 Host 一样。
+      const all = written();
       // 和真实 Host 一样：交出 `done` 的这一次读是最后一次，之后这一条不再留着。
       if (!held.alive) interactive.delete(input.sessionId);
       return {
-        stdout: all.slice(input.cursor ?? 0),
+        stdout: new TextDecoder().decode(all.subarray(Math.min(byteCursor(input.cursor), all.length))),
         stderr: "",
         cursor: all.length,
         done: !held.alive,

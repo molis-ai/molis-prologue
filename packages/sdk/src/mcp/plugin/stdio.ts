@@ -343,6 +343,13 @@ export async function openMcpStdio(input: {
   let announcedClosed = false;
   let closeJob: Promise<void> | undefined;
   let pumping: Promise<boolean> | undefined;
+  /**
+   * 输出断过几次（Host 窗口滑走了还没读到的 stdout）。在断口之前发出、还没认领到答复的请求，
+   * 答复可能就在丢掉的那一段里：它们当场以「结果不明」结束，不等期限。
+   */
+  let gaps = 0;
+  /** 断过之后，到下一个换行之前的字节都属于被切坏的那一行：丢掉。 */
+  let skipping = false;
 
   const announceClosed = (): void => {
     if (announcedClosed) return;
@@ -361,15 +368,31 @@ export async function openMcpStdio(input: {
    * 读一次输出、切成帧。**同一时刻只有一次在读**，别的请求等这一次。
    *
    * 带 `waitMs`：Host 那侧等到有新输出、进程结束或到点再回（`HP-15`），不在这里隔几毫秒轮询一次。
-   * 读得慢于输出窗口时 Host 会丢掉旧字节（`droppedBytes`）：断在半行上的那一行读不成帧，照常跳过。
+   * 读得慢于输出窗口时 Host 会丢掉旧字节（`droppedBytes`）。那时丢掉半行缓冲、跳到下一个换行，
+   * **绝不把断口两边拼成一行**——拼出来的可能是一条读得懂的错答复；并记一次断口，让还在等的请求结束。
    */
   const pump = async (waitMs: number): Promise<boolean> => {
     if (pumping !== undefined) return pumping;
     const job = (async (): Promise<boolean> => {
       const slice = await input.port.readInteractive({ sessionId: opened.sessionId, cursor, waitMs });
       cursor = slice.cursor;
-      if (slice.stdout.length > 0) {
-        const read = reader.push(slice.stdout);
+      let text = slice.stdout;
+      if ((slice.droppedBytes ?? 0) > 0) {
+        gaps += 1;
+        reader.discard();
+        skipping = true;
+      }
+      if (skipping) {
+        const at = text.indexOf("\n");
+        if (at < 0) {
+          text = "";
+        } else {
+          text = text.slice(at + 1);
+          skipping = false;
+        }
+      }
+      if (text.length > 0) {
+        const read = reader.push(text);
         for (const frame of read.frames) arrived.set(frame.id, frame);
         for (const line of read.others) {
           const asked = readServerRequest(line);
@@ -484,6 +507,7 @@ export async function openMcpStdio(input: {
         const lease = await authorizeStdioOutbound(input.spec.guard, opened.sessionId, built.method, built);
         if (mcpControlAborted(control) || closed) { await abortThis(); return; }
         invokeMcpSyncCheck(lease?.assertCurrent);
+        const gapsAtSend = gaps;
         await input.port.writeInteractive({ sessionId: opened.sessionId, text: encodeFrame(built) });
         sent = true;
         lease?.onDispatched?.();
@@ -501,6 +525,18 @@ export async function openMcpStdio(input: {
             break;
           }
           if (sealed) break;
+          if (gaps !== gapsAtSend) {
+            // 发出之后输出断过，答复可能已经丢在断口里：不等期限，照实说结果不明。
+            await abortThis(
+              ready && built.method !== "initialize"
+                ? unknownMcpResult(built.method, "part of the server's output was dropped before it was read")
+                : createPrologueError(
+                    "MCP_CALL_FAILED",
+                    `Part of the MCP server's output was dropped before ${built.method} was answered.`,
+                  ),
+            );
+            break;
+          }
           if (closed) {
             finish({
               ok: false,

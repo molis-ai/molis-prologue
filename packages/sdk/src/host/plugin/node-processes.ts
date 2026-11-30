@@ -15,6 +15,7 @@ import { armBoundedTimeout, createPrologueError, isPrologueError } from "../../k
 import { commandEnv } from "./node-command-env.js";
 import { completeEnd, OutputWindow, windowText } from "./node-output-window.js";
 import {
+  FINISHED_BACKGROUND_OUTPUT_WINDOWS,
   normalizeSandboxGrants,
   type BackgroundOutput,
   type CommandReceipt,
@@ -313,6 +314,8 @@ export class NodeProcesses {
   private readonly background = new Map<string, Background>();
   /** 交互进程的 stdin。**开着才写得进去**。 */
   private readonly interactive = new Map<string, ChildProcess["stdin"]>();
+  /** 已经结束的后台命令，按结束先后。它们的输出合起来有上限（见 `retire`）。 */
+  private readonly finished: string[] = [];
 
   constructor(
     /** 写侧的根内解析（`cwd`、`rm` 的操作数）：越根、受保护元数据都在这里拒。 */
@@ -395,12 +398,6 @@ export class NodeProcesses {
   }
 
   /**
-   * 起一个子进程。**前台和后台共用这一处**——两处各起一遍的话，
-   * 进程组、环境白名单、输出上界会各自漂。
-   *
-   * 返回进程组 pid；起不来是 `undefined`。
-   */
-  /**
    * 后台和交互共用的起法：输出全速抽进两扇滑动窗口，从不反压子进程（`HP-27`）；退出时叫醒等着的。
    *
    * 返回进程组 pid；起不来是 `undefined`。
@@ -422,10 +419,32 @@ export class NodeProcesses {
       if (held.done) return;
       this.running.delete(commandId);
       settleBackground(held, exitCode);
+      if (!held.interactive) this.retire(commandId);
     };
     child.on("error", () => onDone(undefined));
     child.on("close", (code) => onDone(code ?? undefined));
     return child.pid;
+  }
+
+  /**
+   * 一条后台命令结束了：记进「已结束」，已结束的输出合起来超过
+   * `FINISHED_BACKGROUND_OUTPUT_WINDOWS` 扇窗口时，从最早结束的那一条起放掉（`L5`，不然每一条结束了的
+   * 都一直占着 2 × 窗口）。放掉的再读报 `COMMAND_FAILED`；已经在等它的 `waitBackground` 照样拿到回执。
+   * 最新结束的那一条不放。
+   */
+  private retire(commandId: string): void {
+    this.finished.push(commandId);
+    const budget = this.outputWindowBytes * FINISHED_BACKGROUND_OUTPUT_WINDOWS;
+    const kept = (id: string): number => {
+      const one = this.background.get(id);
+      return one === undefined ? 0 : one.stdout.retained + one.stderr.retained;
+    };
+    let total = this.finished.reduce((sum, id) => sum + kept(id), 0);
+    while (total > budget && this.finished.length > 1) {
+      const oldest = this.finished.shift() as string;
+      total -= kept(oldest);
+      this.background.delete(oldest);
+    }
   }
 
   private newBackground(interactive: boolean): Background {
@@ -484,7 +503,8 @@ export class NodeProcesses {
     }
     if (held.interactive) {
       held.stdout.release(cursor);
-      const fresh = (): boolean => held.done || held.stdout.end > cursor || held.stderr.end > held.stderrMark;
+      const fresh = (): boolean =>
+        held.done || held.stdout.readableEnd > cursor || held.stderr.readableEnd > held.stderrMark;
       if (waitMs !== undefined && waitMs > 0 && !fresh()) await waitForOutput(held, waitMs);
     }
     const out = held.stdout.read(cursor, held.done);

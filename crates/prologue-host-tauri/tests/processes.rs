@@ -870,6 +870,10 @@ fn proxy_values_with_userinfo_are_not_passed() {
             "http://user:secret@proxy.example:8080",
         );
         std::env::set_var("PROLOGUE_RS_PROXY_BARE", "user:secret@proxy.example:8080");
+        std::env::set_var(
+            "PROLOGUE_RS_PROXY_SLASH",
+            "http:/user:secret@proxy.example:8080",
+        );
         std::env::set_var("PROLOGUE_RS_PROXY_CLEAN", "http://proxy.example:8080");
         std::env::set_var(
             "PROLOGUE_RS_PROXY_NAMED",
@@ -881,6 +885,7 @@ fn proxy_values_with_userinfo_are_not_passed() {
         "PATH",
         "PROLOGUE_RS_PROXY_CRED",
         "PROLOGUE_RS_PROXY_BARE",
+        "PROLOGUE_RS_PROXY_SLASH",
         "PROLOGUE_RS_PROXY_CLEAN",
         "PROLOGUE_RS_PROXY_NAMED",
     ]
@@ -890,6 +895,7 @@ fn proxy_values_with_userinfo_are_not_passed() {
     let checked: Vec<String> = [
         "PROLOGUE_RS_PROXY_CRED",
         "PROLOGUE_RS_PROXY_BARE",
+        "PROLOGUE_RS_PROXY_SLASH",
         "PROLOGUE_RS_PROXY_CLEAN",
     ]
     .iter()
@@ -912,6 +918,11 @@ fn proxy_values_with_userinfo_are_not_passed() {
         .unwrap();
     assert!(
         !receipt.stdout.contains("PROLOGUE_RS_PROXY_CRED"),
+        "{}",
+        receipt.stdout
+    );
+    assert!(
+        !receipt.stdout.contains("PROLOGUE_RS_PROXY_SLASH"),
         "{}",
         receipt.stdout
     );
@@ -955,11 +966,231 @@ fn proxy_values_with_userinfo_are_not_passed() {
         for name in [
             "PROLOGUE_RS_PROXY_CRED",
             "PROLOGUE_RS_PROXY_BARE",
+            "PROLOGUE_RS_PROXY_SLASH",
             "PROLOGUE_RS_PROXY_CLEAN",
             "PROLOGUE_RS_PROXY_NAMED",
         ] {
             std::env::remove_var(name);
         }
     }
+    fs::remove_dir_all(dir).ok();
+}
+
+fn big_stdin() -> SpawnOptions {
+    SpawnOptions {
+        stdin: Some("x".repeat(8 * 1024 * 1024)),
+        env_without_userinfo: Vec::new(),
+    }
+}
+
+#[test]
+fn a_child_that_exits_without_reading_a_large_stdin_does_not_hang() {
+    let dir = temp_dir("stdin-early-exit");
+    let processes = Processes::new();
+    let started = std::time::Instant::now();
+    let receipt = processes
+        .run_command(
+            "python3",
+            &["-c".into(), "import sys; sys.exit(3)".into()],
+            &dir,
+            &["PATH".into()],
+            20_000,
+            None,
+            None,
+            &big_stdin(),
+        )
+        .unwrap();
+    assert_eq!(receipt.exit_code, Some(3));
+    assert!(!receipt.timed_out);
+    processes
+        .start_background(
+            "python3",
+            &["-c".into(), "import sys; sys.exit(4)".into()],
+            &dir,
+            &["PATH".into()],
+            "early",
+            &big_stdin(),
+        )
+        .unwrap();
+    assert_eq!(
+        processes.wait_background("early").unwrap().exit_code,
+        Some(4)
+    );
+    assert!(started.elapsed() < std::time::Duration::from_secs(15));
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_large_stdin_while_the_child_floods_stdout_does_not_deadlock() {
+    let dir = temp_dir("stdin-flood");
+    let processes = Processes::new();
+    let flood = "import sys\nn = 0\nwhile True:\n    c = sys.stdin.buffer.read(65536)\n    if not c: break\n    n += len(c)\n    sys.stdout.buffer.write(b'y' * len(c)); sys.stdout.flush()\nsys.stderr.write(str(n))";
+    let receipt = processes
+        .run_command(
+            "python3",
+            &["-c".into(), flood.into()],
+            &dir,
+            &["PATH".into()],
+            30_000,
+            None,
+            None,
+            &big_stdin(),
+        )
+        .unwrap();
+    assert!(!receipt.timed_out);
+    assert_eq!(receipt.exit_code, Some(0));
+    assert_eq!(receipt.stderr, (8 * 1024 * 1024).to_string());
+    processes
+        .start_background(
+            "python3",
+            &["-c".into(), flood.into()],
+            &dir,
+            &["PATH".into()],
+            "flood",
+            &big_stdin(),
+        )
+        .unwrap();
+    let receipt = processes.wait_background("flood").unwrap();
+    assert_eq!(receipt.exit_code, Some(0));
+    assert_eq!(receipt.stderr, (8 * 1024 * 1024).to_string());
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn cancelling_mid_write_does_not_hang_and_says_cancelled() {
+    let dir = temp_dir("stdin-cancel");
+    let processes = Processes::new();
+    let sleeper = ["-c".to_string(), "import time; time.sleep(60)".to_string()];
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            assert!(processes.cancel_command("fg-cancel").unwrap());
+        });
+        let receipt = processes
+            .run_command(
+                "python3",
+                &sleeper,
+                &dir,
+                &["PATH".into()],
+                30_000,
+                Some("fg-cancel"),
+                None,
+                &big_stdin(),
+            )
+            .unwrap();
+        assert!(receipt.cancelled);
+        assert_eq!(receipt.exit_code, None);
+    });
+    processes
+        .start_background(
+            "python3",
+            &sleeper,
+            &dir,
+            &["PATH".into()],
+            "bg-cancel",
+            &big_stdin(),
+        )
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert!(processes.cancel_command("bg-cancel").unwrap());
+    let receipt = processes.wait_background("bg-cancel").unwrap();
+    assert!(receipt.cancelled);
+    assert_eq!(receipt.exit_code, None);
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn finished_background_output_is_bounded_oldest_first() {
+    // `L5`：已经结束的后台命令输出合起来不超过 8 扇窗口，从最早结束的那一条起放掉。
+    let dir = temp_dir("background-reap");
+    let processes = Processes::new().with_output_window(4096);
+    for n in 0..12 {
+        let id = format!("done-{n}");
+        processes
+            .start_background(
+                "python3",
+                &[
+                    "-c".into(),
+                    format!("import sys; sys.stdout.write('{}' * 8192)", n % 10),
+                ],
+                &dir,
+                &["PATH".into()],
+                &id,
+                &SpawnOptions::default(),
+            )
+            .unwrap();
+        let receipt = processes.wait_background(&id).unwrap();
+        assert!(receipt.stdout.ends_with(&(n % 10).to_string().repeat(4096)));
+    }
+    // 回收在等待线程里，紧跟在「结束」之后：给它一点时间。
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    while processes.read_background("done-0", 0).is_ok() {
+        assert!(
+            std::time::Instant::now() < until,
+            "the oldest is never released"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(
+        processes.read_background("done-0", 0).unwrap_err().code(),
+        "COMMAND_FAILED"
+    );
+    let last = processes.read_background("done-11", 0).unwrap();
+    assert!(last.done);
+    assert_eq!(last.stdout, "1".repeat(4096));
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn half_a_character_is_not_new_output_and_stray_bytes_are_not_dropped() {
+    use std::time::{Duration, Instant};
+    let dir = temp_dir("interactive-half");
+    let processes = Processes::new();
+    processes
+        .open_interactive(
+            "python3",
+            &[
+                "-c".into(),
+                "import os,time; os.write(1, b'\\xe6\\xb1'); time.sleep(5)".into(),
+            ],
+            &dir,
+            &["PATH".into()],
+            "half",
+            &[],
+        )
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    let started = Instant::now();
+    let page = processes.read_interactive("half", 0, Some(400)).unwrap();
+    assert!(page.stdout.is_empty() && !page.done);
+    assert!(
+        started.elapsed() >= Duration::from_millis(380),
+        "{:?}",
+        started.elapsed()
+    );
+    processes.close_interactive("half").unwrap();
+
+    processes
+        .open_interactive(
+            "python3",
+            &["-c".into(), "import os; os.write(1, b'\\x80ab')".into()],
+            &dir,
+            &["PATH".into()],
+            "stray",
+            &[],
+        )
+        .unwrap();
+    let mut page = processes.read_interactive("stray", 0, Some(5_000)).unwrap();
+    let mut seen = page.stdout.clone();
+    assert_eq!(page.dropped_bytes, None);
+    while !page.done {
+        page = processes
+            .read_interactive("stray", page.cursor, Some(5_000))
+            .unwrap();
+        assert_eq!(page.dropped_bytes, None);
+        seen.push_str(&page.stdout);
+    }
+    assert_eq!(seen, "\u{fffd}ab");
+    processes.close_interactive("stray").unwrap();
     fs::remove_dir_all(dir).ok();
 }

@@ -21,6 +21,13 @@ export const DEFAULT_PROCESS_OUTPUT_WINDOW_BYTES = 4 * 1024 * 1024;
  */
 export const PROCESS_OUTPUT_WINDOW_RANGE = { min: 4 * 1024, max: 64 * 1024 * 1024 } as const;
 
+/**
+ * 已经结束的后台命令，输出合起来最多留几扇窗口那么多（`L5`）：超了从最早结束的那一条起放掉，放掉的再读报
+ * `COMMAND_FAILED`。没有这一条，每一条结束了的命令都一直占着 2 × 窗口，开得多就耗尽内存。
+ * 交互进程不归它管——关掉之后交出 `done` 那一次读就放掉了。
+ */
+export const FINISHED_BACKGROUND_OUTPUT_WINDOWS = 8;
+
 /** 配的窗口夹进范围；不是有限数就用缺省。超限不报错，夹紧。 */
 export function clampProcessOutputWindow(bytes: number | undefined): number {
   if (bytes === undefined || !Number.isFinite(bytes)) return DEFAULT_PROCESS_OUTPUT_WINDOW_BYTES;
@@ -28,16 +35,11 @@ export function clampProcessOutputWindow(bytes: number | undefined): number {
 }
 
 /**
- * 一个代理地址里带没带用户名 / 密码。没写 scheme 的按 `http://` 读；读不成时见 `@` 就当带了。
+ * 一个代理地址里带没带用户名 / 密码：**值里有 `@` 就当带了**。
  *
- * 子进程是第三方代码：`http://user:pass@proxy` 原样递过去，就是把一份凭据交给了外面。
+ * 不按 URL 去解析：`http:/user:pass@proxy`、反斜杠写法这些解析器读不成或读法不一的，凭据照样在里面。
+ * 代理地址本身用不着 `@`，所以宁可多扣一个干净但怪的值，也不把一份凭据交给第三方子进程。两台 Host 同一条。
  */
 export function carriesUserinfo(value: string): boolean {
-  const text = value.trim();
-  try {
-    const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `http://${text}`);
-    return url.username !== "" || url.password !== "";
-  } catch {
-    return text.includes("@");
-  }
+  return value.includes("@");
 }

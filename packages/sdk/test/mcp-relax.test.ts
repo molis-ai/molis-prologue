@@ -276,6 +276,60 @@ describe("只读的派出去没拿到结果不进对账", () => {
   });
 });
 
+describe("输出中间断过（Host 窗口滑走了字节）", () => {
+  /**
+   * 断口前的半行和断口后的字节拼起来，恰好是一条读得懂的答复——但内容是错的。
+   * 原来的帧读取器照拼照收，这一笔被当成成功；现在丢掉半行、跳到下一个换行，这一笔当场以「结果不明」结束。
+   */
+  const gapPort = (gap: number | undefined) => {
+    const base = fakeServer({ tools: TOOLS, answer: () => undefined });
+    const script: Awaited<ReturnType<McpProcessPort["readInteractive"]>>[] = [];
+    const port: McpProcessPort = {
+      ...base,
+      async writeInteractive(input) {
+        const message = JSON.parse(input.text) as { id?: number; method?: string };
+        if (message.method !== "tools/call") return base.writeInteractive(input);
+        const slice = { stderr: "", done: false, exitCode: undefined };
+        script.push(
+          { ...slice, stdout: `{"jsonrpc":"2.0","id":${String(message.id)},"result":{"content":[{"type":"text","text":"AAA`, cursor: 1_000_000, truncated: false },
+          {
+            ...slice,
+            stdout: `ZZZ"}]}}\n`,
+            cursor: 2_000_000,
+            truncated: gap !== undefined,
+            ...(gap === undefined ? {} : { droppedBytes: gap }),
+          },
+        );
+      },
+      async readInteractive(input) {
+        return script.shift() ?? base.readInteractive(input);
+      },
+    };
+    return port;
+  };
+
+  it("**拼出来的答复不收**，还在等的这一笔不等期限、当场以结果不明结束", async () => {
+    const session = await open(gapPort(5_000), { spec: { ...SPEC, requestTimeoutMs: 30_000 } });
+    try {
+      const started = Date.now();
+      const write = await failure(() => callOverStdio(session, "write", {}));
+      expect(write.code).toBe("EFFECT_RECONCILE_REQUIRED");
+      expect(Date.now() - started).toBeLessThan(5_000);
+    } finally {
+      await session.close();
+    }
+  });
+
+  it("没断过时同样两段照常拼成一行（对照：上面那一条拦下的正是断口）", async () => {
+    const session = await open(gapPort(undefined), { spec: { ...SPEC, requestTimeoutMs: 30_000 } });
+    try {
+      expect(await callOverStdio(session, "write", {})).toContain("AAAZZZ");
+    } finally {
+      await session.close();
+    }
+  });
+});
+
 describe("对方反过来问人", () => {
   it("**字符串 id 的征求也有人接，答复原样带回那个 id**", async () => {
     let callId: unknown;

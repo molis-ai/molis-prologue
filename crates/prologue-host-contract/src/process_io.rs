@@ -14,14 +14,24 @@ pub const PROCESS_OUTPUT_WINDOW_MIN_BYTES: usize = 4 * 1024;
 /// 窗口夹紧的上限：内存地板（`L5`）。每一路输出各占一份，一台 Host 上可以同时开着许多个进程。
 pub const PROCESS_OUTPUT_WINDOW_MAX_BYTES: usize = 64 * 1024 * 1024;
 
-/// 配的窗口夹进范围；没配用缺省。超限不报错，夹紧。
-pub fn clamp_process_output_window(bytes: Option<u64>) -> usize {
+/// 已经结束的后台命令，输出合起来最多留几扇窗口那么多（`L5`）：超了从最早结束的那一条起放掉。
+/// 没有这一条，每一条结束了的命令都一直占着 2 × 窗口。交互进程不归它管。
+pub const FINISHED_BACKGROUND_OUTPUT_WINDOWS: usize = 8;
+
+/// 配的窗口夹进范围；没配或不是数用缺省。超限不报错，夹紧（和 JS 侧 `clampProcessOutputWindow` 同一条）。
+pub fn clamp_process_output_window(bytes: Option<f64>) -> usize {
     match bytes {
-        None => DEFAULT_PROCESS_OUTPUT_WINDOW_BYTES,
-        Some(one) => usize::try_from(one).unwrap_or(usize::MAX).clamp(
-            PROCESS_OUTPUT_WINDOW_MIN_BYTES,
-            PROCESS_OUTPUT_WINDOW_MAX_BYTES,
-        ),
+        Some(one) if one.is_finite() => {
+            let floored = one.floor();
+            if floored <= PROCESS_OUTPUT_WINDOW_MIN_BYTES as f64 {
+                PROCESS_OUTPUT_WINDOW_MIN_BYTES
+            } else if floored >= PROCESS_OUTPUT_WINDOW_MAX_BYTES as f64 {
+                PROCESS_OUTPUT_WINDOW_MAX_BYTES
+            } else {
+                floored as usize
+            }
+        }
+        _ => DEFAULT_PROCESS_OUTPUT_WINDOW_BYTES,
     }
 }
 
@@ -36,13 +46,21 @@ mod tests {
             DEFAULT_PROCESS_OUTPUT_WINDOW_BYTES
         );
         assert_eq!(
-            clamp_process_output_window(Some(1)),
+            clamp_process_output_window(Some(1.0)),
             PROCESS_OUTPUT_WINDOW_MIN_BYTES
         );
         assert_eq!(
-            clamp_process_output_window(Some(u64::MAX)),
+            clamp_process_output_window(Some(-5.0)),
+            PROCESS_OUTPUT_WINDOW_MIN_BYTES
+        );
+        assert_eq!(
+            clamp_process_output_window(Some(1e300)),
             PROCESS_OUTPUT_WINDOW_MAX_BYTES
         );
-        assert_eq!(clamp_process_output_window(Some(65_536)), 65_536);
+        assert_eq!(
+            clamp_process_output_window(Some(f64::NAN)),
+            DEFAULT_PROCESS_OUTPUT_WINDOW_BYTES
+        );
+        assert_eq!(clamp_process_output_window(Some(65_536.7)), 65_536);
     }
 }

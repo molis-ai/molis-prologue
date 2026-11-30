@@ -38,8 +38,11 @@ export interface HostHandshakeRequest {
  * 握手只看 major，所以**线形状变了就升 major**：minor 只给「多报几样、老的一侧照样读得懂」的变化。
  * major 2：握手带 `detached` 与 `enterpriseNetwork`；`hook` 通道；准备请求是一份结构；正文与字节走 base64；
  * 错误信封带有界的 `status` / `providerReason` / `retryable`。老的原生壳（1.x）在握手时就被拒，不会等到第一次出网才炸。
+ * major 3：命令请求带 `stdin` 与 `envWithoutUserinfo`，交互读带 `waitMs`，后台 / 交互输出是滑动窗口
+ * （`droppedBytes` / `stderrDroppedBytes`）。老壳（2.x）会悄悄丢掉 `stdin`（只会拦的命令型钩子就成了什么也不做）
+ * 和 `envWithoutUserinfo`（带凭据的代理地址交给 MCP 子进程），所以握手就拒。
  */
-export const HOST_PROTOCOL_MAJOR = 2;
+export const HOST_PROTOCOL_MAJOR = 3;
 export const HOST_PROTOCOL_MINOR = 0;
 
 /**

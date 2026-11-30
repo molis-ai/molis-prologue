@@ -170,11 +170,19 @@ export function createFrameReader(): {
   };
   /** 还剩多少没凑成一行。**有界**：对方不能用一条永不换行的行撑爆内存。 */
   readonly pending: number;
+  /**
+   * 丢掉还没凑成一行的那一段。输出中间断过（Host 窗口滑走了字节）时用：断口前的半行
+   * 和断口后的字节拼起来可能恰好是一条读得懂、却是错的答复。
+   */
+  discard(): void;
 } {
   let buffer = "";
   return {
     get pending() {
       return buffer.length;
+    },
+    discard() {
+      buffer = "";
     },
     push(chunk): {
       readonly frames: readonly JsonRpcFrame[];

@@ -1,5 +1,7 @@
 //! 桌面 Host 的进程生命周期：前台、后台和交互共用派出、输出及取消主人。
-use prologue_host_contract::{DEFAULT_PROCESS_OUTPUT_WINDOW_BYTES, HostError};
+use prologue_host_contract::{
+    DEFAULT_PROCESS_OUTPUT_WINDOW_BYTES, FINISHED_BACKGROUND_OUTPUT_WINDOWS, HostError,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{Read, Write};
@@ -106,7 +108,7 @@ struct WindowRead {
     text: String,
     /// 下一次从这里读：读出来的最后一个完整字符之后。
     next: usize,
-    /// 从请求的位置到读出来的第一个字节之间丢了多少字节（滑出窗口，或切在半个字符上）。
+    /// 从请求的位置到读出来的第一个字节之间丢了多少字节：滑出窗口的，加上窗口起点切坏的那半个字符。
     skipped: usize,
 }
 
@@ -122,6 +124,22 @@ impl OutputWindow {
     /// 到目前为止一共来过多少字节。
     fn end(&self) -> usize {
         self.start + self.bytes.len()
+    }
+
+    /// 窗口里现在留着多少字节。
+    fn retained(&self) -> usize {
+        self.bytes.len()
+    }
+
+    /// 现在读得出的末尾：去掉末尾还没凑齐的那半个字符。等新输出的读拿它比，不拿 `end`——
+    /// 否则只来了半个字符就当「有新的了」，醒来却读不出东西。
+    fn readable_end(&self) -> usize {
+        let tail: Vec<u8> = self
+            .bytes
+            .range(self.bytes.len().saturating_sub(4)..)
+            .copied()
+            .collect();
+        self.end() - (tail.len() - complete_end(&tail))
     }
 
     fn push(&mut self, chunk: &[u8]) {
@@ -148,11 +166,17 @@ impl OutputWindow {
         let wanted = from.min(self.end());
         let at = wanted.max(self.start);
         let bytes: Vec<u8> = self.bytes.range(at - self.start..).copied().collect();
-        // 窗口起点可能切在一个字符中间：那半个字符算丢掉的。
-        let lead = bytes
-            .iter()
-            .position(|byte| byte & 0xc0 != 0x80)
-            .unwrap_or(bytes.len());
+        // 窗口滑过请求的位置时，起点可能切在一个字符中间：那半个字符（至多 3 个续字节）算丢掉的。
+        // 没滑过时开头的续字节是子进程自己写出的坏字节，照常按替换符交出，不算丢。
+        let lead = if at > wanted {
+            bytes
+                .iter()
+                .take(3)
+                .take_while(|byte| *byte & 0xc0 == 0x80)
+                .count()
+        } else {
+            0
+        };
         let body = &bytes[lead..];
         let take = if last { body.len() } else { complete_end(body) };
         WindowRead {
@@ -235,7 +259,9 @@ impl Held {
 }
 
 pub struct Processes {
-    background: Mutex<HashMap<String, Arc<Held>>>,
+    background: Arc<Mutex<HashMap<String, Arc<Held>>>>,
+    /// 已经结束的后台命令，按结束先后。它们的输出合起来有上限（见 `retire`）。
+    finished: Arc<Mutex<VecDeque<String>>>,
     interactive: Arc<Mutex<HashMap<String, std::process::ChildStdin>>>,
     running: Arc<Mutex<HashMap<String, Option<u32>>>>,
     cancelled: Arc<Mutex<HashSet<String>>>,
@@ -250,7 +276,8 @@ pub struct Processes {
 impl Default for Processes {
     fn default() -> Self {
         Self {
-            background: Mutex::default(),
+            background: Arc::default(),
+            finished: Arc::default(),
             interactive: Arc::default(),
             running: Arc::default(),
             cancelled: Arc::default(),
@@ -445,6 +472,11 @@ impl Processes {
         let running = Arc::clone(&self.running);
         let cancelled = Arc::clone(&self.cancelled);
         let inputs = Arc::clone(&self.interactive);
+        let table = Arc::clone(&self.background);
+        let finished = Arc::clone(&self.finished);
+        let budget = self
+            .output_window
+            .saturating_mul(FINISHED_BACKGROUND_OUTPUT_WINDOWS);
         let id = command_id.to_owned();
         std::thread::spawn(move || {
             let status = child.wait().ok();
@@ -470,6 +502,9 @@ impl Processes {
                 };
                 one.done = true;
             });
+            if !interactive {
+                retire(&table, &finished, &id, budget);
+            }
         });
         Ok(command_id.to_owned())
     }
@@ -563,7 +598,9 @@ impl Processes {
             if let Some(ms) = wait_ms {
                 // 再大的 `wait_ms` 也不溢出：加不上就不设期限，等到有动静为止。
                 let deadline = Instant::now().checked_add(Duration::from_millis(ms));
-                while !(one.done || one.stdout.end() > cursor || one.stderr.end() > one.stderr_mark)
+                while !(one.done
+                    || one.stdout.readable_end() > cursor
+                    || one.stderr.readable_end() > one.stderr_mark)
                 {
                     one = match deadline {
                         Some(until) => {
@@ -1120,6 +1157,40 @@ fn configured_command(
     command
 }
 
+/// 一条后台命令结束了：记进「已结束」，已结束的输出合起来超过 `budget` 时，从最早结束的那一条起放掉
+/// （`L5`，和 Node 侧同一条）。放掉的再读报 `COMMAND_FAILED`；已经在等它的 `wait_background` 照样拿到回执
+/// （它手里握着同一份）。最新结束的那一条不放。
+fn retire(
+    table: &Mutex<HashMap<String, Arc<Held>>>,
+    finished: &Mutex<VecDeque<String>>,
+    id: &str,
+    budget: usize,
+) {
+    let (Ok(mut table), Ok(mut finished)) = (table.lock(), finished.lock()) else {
+        return;
+    };
+    finished.push_back(id.to_owned());
+    let kept = |table: &HashMap<String, Arc<Held>>, id: &str| -> usize {
+        table
+            .get(id)
+            .and_then(|held| {
+                held.state
+                    .lock()
+                    .ok()
+                    .map(|one| one.stdout.retained() + one.stderr.retained())
+            })
+            .unwrap_or(0)
+    };
+    let mut total: usize = finished.iter().map(|one| kept(&table, one)).sum();
+    while total > budget && finished.len() > 1 {
+        let Some(oldest) = finished.pop_front() else {
+            break;
+        };
+        total = total.saturating_sub(kept(&table, &oldest));
+        table.remove(&oldest);
+    }
+}
+
 /// 把这一笔的 stdin 整段写进去、随即关掉（命令型钩子的载荷走这里，不走 argv）。另起一个线程写：
 /// 子进程不读 stdin、管道写满时不卡住这一侧；子进程先退出时写碰上断管，那不是这一笔的失败。
 fn feed_stdin(child: &mut std::process::Child, feed: Option<&str>) {
@@ -1133,26 +1204,10 @@ fn feed_stdin(child: &mut std::process::Child, feed: Option<&str>) {
     }
 }
 
-/// 一个代理地址里带没带用户名 / 密码（和 Node 侧 `carriesUserinfo` 同一条）：没写 scheme 的按 `http://` 读，
-/// 读不成时见 `@` 就当带了。
+/// 一个代理地址里带没带用户名 / 密码（和 Node 侧 `carriesUserinfo` 同一条）：**值里有 `@` 就当带了**。
+/// 不按 URL 解析——`http:/user:pass@proxy`、反斜杠写法这些读不成或读法不一的，凭据照样在里面。
 fn carries_userinfo(value: &str) -> bool {
-    let text = value.trim();
-    let has_scheme = text.split_once("://").is_some_and(|(scheme, _)| {
-        let mut chars = scheme.chars();
-        chars
-            .next()
-            .is_some_and(|first| first.is_ascii_alphabetic())
-            && chars.all(|one| one.is_ascii_alphanumeric() || matches!(one, '+' | '.' | '-'))
-    });
-    let candidate = if has_scheme {
-        text.to_owned()
-    } else {
-        format!("http://{text}")
-    };
-    match url::Url::parse(&candidate) {
-        Ok(url) => !url.username().is_empty() || url.password().is_some_and(|one| !one.is_empty()),
-        Err(_) => text.contains('@'),
-    }
+    value.contains('@')
 }
 
 /// 只挡两类（`HP-23` / `D-20`，和 Node 侧 `node-command-env.ts` 同一份）：改写子进程加载什么的注入变量，
@@ -1369,6 +1424,9 @@ mod tests {
             "http://user@proxy",
             "socks5://u:p@[::1]:1080",
             "not a url @ all",
+            "http:/user:pass@proxy:8080",
+            "http:\\\\user:pass@proxy:8080",
+            "@proxy",
         ] {
             assert!(carries_userinfo(carrying), "{carrying}");
         }

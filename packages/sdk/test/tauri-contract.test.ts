@@ -372,7 +372,7 @@ describe("Tauri 权限契约：注册了的命令，App 授权得出来", () => 
     expect([...rustPunct].sort()).toEqual([...jsPunct].sort());
   });
 
-  it("进程输出窗口的缺省与夹紧范围，JS 和 Rust 一模一样（`HP-27`）", async () => {
+  it("进程输出窗口的缺省、夹紧范围与已结束命令的总量，JS 和 Rust 一模一样（`HP-27`）", async () => {
     const rustSource = readFileSync(
       fileURLToPath(new URL("../../../crates/prologue-host-contract/src/process_io.rs", import.meta.url)),
       "utf8",
@@ -389,6 +389,7 @@ describe("Tauri 权限契约：注册了的命令，App 授权得出来", () => 
     expect(rust("DEFAULT_PROCESS_OUTPUT_WINDOW_BYTES")).toBe(js.DEFAULT_PROCESS_OUTPUT_WINDOW_BYTES);
     expect(rust("PROCESS_OUTPUT_WINDOW_MIN_BYTES")).toBe(js.PROCESS_OUTPUT_WINDOW_RANGE.min);
     expect(rust("PROCESS_OUTPUT_WINDOW_MAX_BYTES")).toBe(js.PROCESS_OUTPUT_WINDOW_RANGE.max);
+    expect(rust("FINISHED_BACKGROUND_OUTPUT_WINDOWS")).toBe(js.FINISHED_BACKGROUND_OUTPUT_WINDOWS);
   });
 
   it("默认那一档不含改文件和跑命令", () => {

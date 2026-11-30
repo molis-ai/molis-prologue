@@ -243,11 +243,24 @@ pub fn init_granted<R: Runtime>(tiers: &[&str]) -> HostPlugin<R> {
 }
 
 /// App 在 `tauri.conf.json` 的 `plugins["prologue-host-tauri"]` 下能调的几样。没写就全按缺省。
-#[derive(Debug, Default, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
+///
+/// **读这一节从不失败**：写错了类型、多写了键、整节不是对象，都按缺省起来，不让一处配置笔误拖垮整个插件。
+#[derive(Debug, Default)]
 pub struct HostPluginConfig {
-    /// 后台命令、交互进程每一路输出最多留多少字节，只留最新的（`HP-27`）。缺省 4 MiB，夹紧到 4 KiB..64 MiB。
-    process_output_window_bytes: Option<u64>,
+    /// `processOutputWindowBytes`：后台命令、交互进程每一路输出最多留多少字节，只留最新的（`HP-27`）。
+    /// 任何 JSON 数都收，夹紧到 4 KiB..64 MiB；不是数按缺省 4 MiB。
+    process_output_window_bytes: Option<f64>,
+}
+
+impl<'de> serde::Deserialize<'de> for HostPluginConfig {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(deserializer).unwrap_or_default();
+        Ok(Self {
+            process_output_window_bytes: value
+                .get("processOutputWindowBytes")
+                .and_then(serde_json::Value::as_f64),
+        })
+    }
 }
 
 /// 这台 Host 的插件：[`init`]、[`init_granted`]、[`init!`] 给的就是它。配置见 [`HostPluginConfig`]。
@@ -730,13 +743,17 @@ fn workspace_start_background(
     Ok(serde_json::json!({ "commandId": held }))
 }
 
+/// 窗口可以有几 MiB：拷出来、解码放到阻塞线程上，不占着命令线程（和交互读一样）。
 #[tauri::command]
-fn workspace_read_background(
+async fn workspace_read_background(
     command_id: String,
     cursor: usize,
     state: State<'_, HostState>,
 ) -> Result<BackgroundOutput, HostError> {
-    state.processes.read_background(&command_id, cursor)
+    let processes = Arc::clone(&state.processes);
+    tauri::async_runtime::spawn_blocking(move || processes.read_background(&command_id, cursor))
+        .await
+        .map_err(|_| HostError::new("COMMAND_FAILED", "The background read task did not finish."))?
 }
 
 #[tauri::command]
@@ -2188,6 +2205,43 @@ mod credential_to_network {
         if let Ok(mut leaked) = after {
             leaked.zeroize();
             panic!("deleted credential still produced a network secret");
+        }
+    }
+}
+
+#[cfg(test)]
+mod plugin_config {
+    use super::HostPluginConfig;
+    use prologue_host_contract::{
+        DEFAULT_PROCESS_OUTPUT_WINDOW_BYTES, PROCESS_OUTPUT_WINDOW_MAX_BYTES,
+        PROCESS_OUTPUT_WINDOW_MIN_BYTES, clamp_process_output_window,
+    };
+
+    fn window(raw: serde_json::Value) -> usize {
+        let config: HostPluginConfig = serde_json::from_value(raw).expect("never fails");
+        clamp_process_output_window(config.process_output_window_bytes)
+    }
+
+    #[test]
+    fn any_json_number_is_clamped_and_nothing_fails_the_parse() {
+        use serde_json::json;
+        assert_eq!(window(json!({ "processOutputWindowBytes": 65536 })), 65536);
+        assert_eq!(
+            window(json!({ "processOutputWindowBytes": -1 })),
+            PROCESS_OUTPUT_WINDOW_MIN_BYTES
+        );
+        assert_eq!(
+            window(json!({ "processOutputWindowBytes": 1e30 })),
+            PROCESS_OUTPUT_WINDOW_MAX_BYTES
+        );
+        assert_eq!(window(json!({ "processOutputWindowBytes": 8192.9 })), 8192);
+        for odd in [
+            json!({ "processOutputWindowBytes": "big" }),
+            json!({ "somethingElse": true }),
+            json!("not an object"),
+            json!(null),
+        ] {
+            assert_eq!(window(odd), DEFAULT_PROCESS_OUTPUT_WINDOW_BYTES);
         }
     }
 }

@@ -65,6 +65,7 @@ export {
   carriesUserinfo,
   clampProcessOutputWindow,
   DEFAULT_PROCESS_OUTPUT_WINDOW_BYTES,
+  FINISHED_BACKGROUND_OUTPUT_WINDOWS,
   PROCESS_OUTPUT_WINDOW_RANGE,
 } from "./process-io.js";
 export { isSkippedDir, normalizeRelativePath, PROTECTED_SEGMENTS } from "./workspace-path.js";

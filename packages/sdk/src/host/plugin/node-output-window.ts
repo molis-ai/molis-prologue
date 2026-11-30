@@ -23,7 +23,7 @@ export interface WindowRead {
   readonly text: string;
   /** 下一次从这里读：读出来的最后一个完整字符之后。 */
   readonly next: number;
-  /** 从请求的位置到读出来的第一个字节之间丢了多少字节（滑出窗口，或切在半个字符上）。 */
+  /** 从请求的位置到读出来的第一个字节之间丢了多少字节：滑出窗口的，加上窗口起点切坏的那半个字符。 */
   readonly skipped: number;
 }
 
@@ -38,6 +38,24 @@ export class OutputWindow {
   /** 到目前为止一共来过多少字节。 */
   get end(): number {
     return this.start + this.size;
+  }
+
+  /** 窗口里现在留着多少字节。 */
+  get retained(): number {
+    return this.size;
+  }
+
+  /**
+   * 现在读得出的末尾：去掉末尾还没凑齐的那半个字符。等新输出的读拿它比，不拿 `end`——
+   * 否则只来了半个字符就当「有新的了」，醒来却读不出东西。
+   */
+  get readableEnd(): number {
+    const tail: number[] = [];
+    for (let index = this.chunks.length - 1; index >= 0 && tail.length < 4; index -= 1) {
+      const chunk = this.chunks[index] as Buffer;
+      for (let at = chunk.length - 1; at >= 0 && tail.length < 4; at -= 1) tail.unshift(chunk[at] as number);
+    }
+    return this.end - (tail.length - completeEnd(Buffer.from(tail)));
   }
 
   push(chunk: Buffer): void {
@@ -61,9 +79,14 @@ export class OutputWindow {
     const wanted = Number.isFinite(from) ? Math.min(Math.max(0, Math.floor(from)), this.end) : 0;
     const at = Math.max(wanted, this.start);
     let bytes = Buffer.concat(this.chunks, this.size).subarray(at - this.start);
-    // 窗口起点可能切在一个字符中间：那半个字符算丢掉的。
+    /*
+     * 窗口滑过请求的位置时，起点可能切在一个字符中间：那半个字符（至多 3 个续字节）算丢掉的。
+     * 没滑过时开头的续字节是子进程自己写出的坏字节，照常按替换符交出，不算丢。
+     */
     let lead = 0;
-    while (lead < bytes.length && ((bytes[lead] as number) & 0xc0) === 0x80) lead += 1;
+    if (at > wanted) {
+      while (lead < Math.min(3, bytes.length) && ((bytes[lead] as number) & 0xc0) === 0x80) lead += 1;
+    }
     bytes = bytes.subarray(lead);
     const take = final ? bytes.length : completeEnd(bytes);
     return {
