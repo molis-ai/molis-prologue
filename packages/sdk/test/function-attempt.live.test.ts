@@ -21,7 +21,7 @@ const ANSWER = {
   ],
 };
 
-async function boot(script: unknown, attach = true): Promise<{
+async function boot(script: unknown, attach = true, audit?: { record(entry: { kind: string }): void }): Promise<{
   runtime: Runtime;
   contractRef: Awaited<ReturnType<Runtime["functions"]["register"]>>["ref"];
   credentialRef: Awaited<ReturnType<Runtime["credentials"]["write"]>>["ref"];
@@ -35,6 +35,7 @@ async function boot(script: unknown, attach = true): Promise<{
     } as never,
     preset: "typed-function",
     network: { model: true },
+    ...(audit === undefined ? {} : { audit }),
   });
   const contract = runtime.functions.register({
     id: "titler",
@@ -122,10 +123,22 @@ describe("结果缓存与重试", () => {
       ...wire,
     });
     await first.runtime.store.commit({ kind: "function-attempt", id: "junk-1", expectedVersion: 0, metadata: { junk: true } });
+    // 形状像、但回放要用的字段坏了：回执没有约定引用、指纹不是 JSON。
+    const good = await first.runtime.store.get({ kind: "function-attempt", id: "good-1" });
+    const metadata = good!.metadata as Record<string, unknown>;
+    await first.runtime.store.commit({ kind: "function-attempt", id: "bad-ref", expectedVersion: 0,
+      metadata: { ...metadata, idempotencyKey: "bad-ref", receipt: { ...(metadata.receipt as object), contractRef: "nope" } } });
+    await first.runtime.store.commit({ kind: "function-attempt", id: "bad-print", expectedVersion: 0,
+      metadata: { ...metadata, idempotencyKey: "bad-print", inputFingerprint: "{not json" } });
 
-    const second = await boot(ANSWER);
+    const recorded: { kind: string }[] = [];
+    const second = await boot(ANSWER, true, { record: (entry) => { recorded.push(entry); } });
     expect((await second.runtime.replayFunction("good-1")).output).toEqual({ title: "ok" });
-    expect((await failure(() => second.runtime.replayFunction("junk-1"))).code).toBe("FUNCTION_RUN_NOT_REPLAYABLE");
+    for (const key of ["junk-1", "bad-ref", "bad-print"]) {
+      expect((await failure(() => second.runtime.replayFunction(key))).code).toBe("FUNCTION_RUN_NOT_REPLAYABLE");
+    }
+    // 跳过看得见：每条一笔诊断。
+    expect(recorded.filter((one) => one.kind === "stored-row-skipped")).toHaveLength(3);
   });
 
   it("重启后还没挂校验器时，回放把产出时验过的结果原样交回", async () => {

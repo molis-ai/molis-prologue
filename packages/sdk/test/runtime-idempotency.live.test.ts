@@ -150,13 +150,34 @@ describe("执行前占用幂等键：真实磁盘", () => {
     expect(await runtime.inspectIdempotent(args)).toEqual({ state: "absent" });
   });
 
-  it("SDK 自己的 agent-start 命令账，App 既不能写也不能放", async () => {
+  it("占位提交还没落下时就算在跑：那一刻放不开", async () => {
+    const dir = home();
+    const node = createNodeHost({ storageRoot: join(dir, "store") });
+    let entered!: () => void;
+    let release!: () => void;
+    const holding = new Promise<void>(resolve => { entered = resolve; });
+    const barrier = new Promise<void>(resolve => { release = resolve; });
+    const commit = node.storage.commit.bind(node.storage);
+    node.storage.commit = async (input) => {
+      if (input.kind.endsWith("~idempotency") && input.expectedVersion === 0) { entered(); await barrier; }
+      return commit(input);
+    };
+    const runtime = await ready(dir, node);
+    const work = runtime.idempotent(args, async () => "done");
+    await holding;
+    await expect(runtime.releaseIdempotent(args)).rejects.toMatchObject({ code: "RUNTIME_IDEMPOTENCY_CONFLICT" });
+    release();
+    expect(await work).toEqual({ value: "done", replayed: false });
+  });
+
+  it("SDK 自己的 agent-start 命令账：App 不能写；已完成的不能放", async () => {
     const runtime = await ready(home());
     const reserved = { command: "agent-start", key: "k", fingerprint: "f" };
     let calls = 0;
     await expect(runtime.idempotent(reserved, async () => { calls += 1; })).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
-    await expect(runtime.releaseIdempotent(reserved)).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
     expect(calls).toBe(0);
+    // 键不在：放开幂等，照常成功。
+    await runtime.releaseIdempotent(reserved);
   });
 
   it("读不出的坏条目也能放开", async () => {

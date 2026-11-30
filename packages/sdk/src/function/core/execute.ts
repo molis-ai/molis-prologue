@@ -71,14 +71,34 @@ export interface FunctionAttempt {
   readonly receipt: FunctionReceipt;
 }
 
-/** 读回来的缓存条目是不是这个形状。 */
+/** 指纹是输入的稳定 JSON；回放时要按它把输入还原出来对照着验，解不开的条目不能用。 */
+function parsesAsJson(text: string): boolean {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 读回来的缓存条目是不是这个形状：回放真正要用的字段都核到，坏的整条跳过，不留到回放时才炸。 */
 export function isFunctionAttempt(value: unknown): value is FunctionAttempt {
+  if (
+    !isPlainRecord(value) ||
+    typeof value.idempotencyKey !== "string" ||
+    typeof value.contractVersion !== "number" ||
+    typeof value.inputFingerprint !== "string" ||
+    !parsesAsJson(value.inputFingerprint) ||
+    !isPlainRecord(value.receipt)
+  ) {
+    return false;
+  }
+  const receipt = value.receipt;
   return (
-    isPlainRecord(value) &&
-    typeof value.idempotencyKey === "string" &&
-    typeof value.contractVersion === "number" &&
-    typeof value.inputFingerprint === "string" &&
-    isPlainRecord(value.receipt)
+    isPlainRecord(receipt.contractRef) &&
+    typeof receipt.contractRef.id === "string" &&
+    isPlainRecord(receipt.runRef) &&
+    typeof receipt.contractVersion === "number"
   );
 }
 

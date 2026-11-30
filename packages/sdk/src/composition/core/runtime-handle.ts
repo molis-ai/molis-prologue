@@ -23,6 +23,7 @@ import {
   inspectIdempotent,
   releaseIdempotent,
   assertAppCommand,
+  isSdkCommand,
   type IdempotentOutcome,
 } from "../../runtime/core/index.js";
 import { migrateCollection, type MigrateReceipt } from "../../app-data/core/index.js";
@@ -337,8 +338,8 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
     async releaseIdempotent(input: { readonly command: string; readonly key: string }) {
       assertReady(cells);
       assertCapability(report, "storage", "Idempotency keys");
-      assertAppCommand(input.command);
-      await releaseIdempotent(store, input);
+      // SDK 自己的命令账（agent-start）：卡住的可以放，已完成的解析不让 App 抹掉。
+      await releaseIdempotent(store, input, { keepCompleted: isSdkCommand(input.command) });
     },
     async readClock(): Promise<ClockReading> {
       assertReady(cells);
