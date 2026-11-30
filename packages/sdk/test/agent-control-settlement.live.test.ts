@@ -3,7 +3,6 @@ import {
   createRuntime,
   isTerminalEventType,
   type ModelEvent,
-  type PrologueError,
   type PrologueHost,
   type Run,
 } from "../src/index.js";
@@ -277,7 +276,7 @@ describe("打断：同 Run 继续，取消优先", () => {
   }, 20_000);
 });
 
-describe("未知副作用：同批止步，同 Session 续跑前置", () => {
+describe("未知副作用：同批止步，同 Session 续跑时写停住", () => {
   it("EFFECT_RECONCILE_REQUIRED 失败收口，余下工具不跑，不可重试", async () => {
     const probe: MemoryHostPrepareProbe = {};
     const names: string[] = [];
@@ -339,15 +338,33 @@ describe("未知副作用：同批止步，同 Session 续跑前置", () => {
     await runtime.shutdown();
   }, 20_000);
 
-  it("同 Session 新 Run 在未对账时拒绝，无论是否传 history", async () => {
-    const probe: MemoryHostPrepareProbe = {};
+  it("同 Session 新 Run 在未对账时照常起跑（传不传 history 都一样）：读和回答照常，写停住、执行器零调用；对账后照常写", async () => {
+    const call = (id: string, name: string, args: object) => ({
+      frames: [
+        `data: ${JSON.stringify({ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id, function: { name, arguments: JSON.stringify(args) } }] } }] })}\n`,
+        "data: [DONE]\n",
+      ],
+    });
+    const write = (id: string) => call(id, "write", { path: "src/a.ts", text: "2\n" });
     const runtime = await createRuntime({
       app: APP,
-      host: createMemoryHost({ files: { "src/a.ts": "1\n" } }, probe),
+      host: createMemoryHost({
+        files: { "src/a.ts": "1\n" },
+        script: { turns: [
+          // Blocked session, no history: reads, tries to write, answers.
+          call("r1", "read", { path: "src/a.ts" }), write("w1"), says("uncertain, not writing"),
+          // Blocked session, with history: tries to write, answers.
+          write("w2"), says("still uncertain"),
+          // Another session tree writes freely.
+          write("w3"), says("other wrote"),
+          // After reconcile the blocked session writes again.
+          write("w4"), says("wrote"),
+        ] },
+      }),
       preset: "local-agent",
       network: { model: true },
       posture: { sandbox: "workspace-write" },
-      rules: [{ source: "user", effect: "allow", match: { what: "path", under: ["src"] } }],
+      rules: [{ source: "user", effect: "allow", match: { what: "tool" } }, { source: "user", effect: "allow", match: { what: "path", under: ["src"] } }],
     });
     const cred = await runtime.credentials.write({
       label: "k",
@@ -381,69 +398,54 @@ describe("未知副作用：同批止步，同 Session 续跑前置", () => {
     }
     expect(runtime.effects.get(effect.ref)?.state).toBe("reconcile-required");
 
-    const start = {
-      protocol: "openai-compatible" as const,
-      endpoint: "https://api.example.com/v1/chat/completions",
-      model: "m",
-      credentialRef: cred.ref,
-      messages: [{ role: "user" as const, text: "continue" }],
+    const executed: string[] = [];
+    const runOn = async (session: typeof blocked, key: string, history?: "session") => {
+      const seen: ModelEvent[] = [];
+      const { run } = await runtime.startAgentRun({
+        session,
+        rootRef: grant.ref,
+        start: {
+          protocol: "openai-compatible",
+          endpoint: "https://api.example.com/v1/chat/completions",
+          model: "m",
+          credentialRef: cred.ref,
+          messages: [{ role: "user", text: "what happened?" }],
+        },
+        agent: { idempotencyKey: key, mode: "build" },
+        ...(history === undefined ? {} : { history }),
+        runTool: async ({ registration }) => {
+          executed.push(registration.name);
+          return "ok";
+        },
+      });
+      const terminal = await waitTerminal(run, seen);
+      const result = (id: string) => seen.find((one): one is Extract<ModelEvent, { type: "tool-result" }> => one.type === "tool-result" && one.callId === id);
+      return { terminal, result };
     };
-    const agent = { idempotencyKey: `pf-${Math.random()}`.replace(".", "-"), mode: "plan" as const };
-    let omittedHistory: PrologueError | undefined;
-    try {
-      await runtime.startAgentRun({
-        session: blocked,
-        rootRef: grant.ref,
-        start,
-        agent,
-      });
-    } catch (error) {
-      omittedHistory = error as PrologueError;
-    }
-    expect(omittedHistory?.code).toBe("EFFECT_RECONCILE_REQUIRED");
-    expect(probe.prepareCount).toBeUndefined();
-    let blockedError: PrologueError | undefined;
-    try {
-      await runtime.startAgentRun({
-        session: blocked,
-        rootRef: grant.ref,
-        start,
-        agent: { idempotencyKey: `pf-hist-${Math.random()}`.replace(".", "-"), mode: "plan" },
-        history: "session",
-      });
-    } catch (error) {
-      blockedError = error as PrologueError;
-    }
-    expect(blockedError?.code).toBe("EFFECT_RECONCILE_REQUIRED");
-    expect(probe.prepareCount).toBeUndefined();
 
-    const { run: otherRun } = await runtime.startAgentRun({
-      session: other,
-      rootRef: grant.ref,
-      start: { ...start, messages: [{ role: "user", text: "other session" }] },
-      agent: { idempotencyKey: `pf-other-${Math.random()}`.replace(".", "-"), mode: "plan" },
-      history: "session",
-    });
-    expect(["prepared", "running", "completed", "failed", "cancelled"].includes(otherRun.state)).toBe(
-      true,
-    );
-    await otherRun.cancel();
+    const first = await runOn(blocked, "pf-new");
+    expect(first.terminal.type).toBe("completed");
+    expect(first.result("r1")).toMatchObject({ outcome: "returned" });
+    expect(first.result("w1")).toMatchObject({ outcome: "failed", errorCode: "EFFECT_PAUSED_FOR_RECONCILE" });
+    const withHistory = await runOn(blocked, "pf-hist", "session");
+    expect(withHistory.terminal.type).toBe("completed");
+    expect(withHistory.result("w2")).toMatchObject({ outcome: "failed", errorCode: "EFFECT_PAUSED_FOR_RECONCILE" });
+    // 停住的写一次都没进执行器；那一笔未知的写也没被重做。
+    expect(executed).toEqual(["read"]);
+    expect(runtime.effects.get(effect.ref)?.state).toBe("reconcile-required");
+
+    const elsewhere = await runOn(other, "pf-other", "session");
+    expect(elsewhere.result("w3")).toMatchObject({ outcome: "returned" });
+    expect(executed).toEqual(["read", "write"]);
 
     await runtime.effects.reconcile(effect.ref, {
       kind: "known-not-happened",
       why: "the file still holds the old bytes",
     });
-    const { run: resumed } = await runtime.startAgentRun({
-      session: blocked,
-      rootRef: grant.ref,
-      start,
-      agent: { idempotencyKey: `pf-resume-${Math.random()}`.replace(".", "-"), mode: "plan" },
-      history: "session",
-    });
-    expect(resumed.state === "prepared" || resumed.state === "running" || isTerminalEventType(resumed.state)).toBe(
-      true,
-    );
-    await resumed.cancel();
+    const resumed = await runOn(blocked, "pf-resume", "session");
+    expect(resumed.terminal.type).toBe("completed");
+    expect(resumed.result("w4")).toMatchObject({ outcome: "returned" });
+    expect(executed).toEqual(["read", "write", "write"]);
     await runtime.shutdown();
   }, 20_000);
 });

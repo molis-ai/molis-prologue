@@ -1000,3 +1000,112 @@ describe("COLLAB-15 父步骤换手之后，孩子的回信由新持有者收到
     }
   });
 });
+
+describe("COLLAB-16 模型归档 / 分叉的会话也要在同一作用域里（C-11）", () => {
+  it("别的会话树里的会话归档、分叉都报 DELIVERY_SCOPE_REFUSED、什么都不动；同一棵树（自己）与同一张图上的会话照常", async () => {
+    const turns: Frames[] = [];
+    const h = await harness(turns);
+    try {
+      const session = await h.runtime.sessions.create();
+      const stranger = await h.runtime.sessions.create();
+      const peer = await h.runtime.sessions.create();
+      const board = await h.runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+        { id: "root", title: "root", ...NODE, assignee: session.ref },
+        { id: "peer", title: "peer", ...NODE, assignee: peer.ref },
+      ] });
+      turns.push(
+        call("a1", "session-archive", { session: stranger.ref.id }),
+        call("f1", "session-fork", { session: stranger.ref.id, inheritance: "none" }),
+        call("l1", "session-list", {}),
+        call("f2", "session-fork", { session: session.ref.id, inheritance: "none" }),
+        call("f3", "session-fork", { session: peer.ref.id, inheritance: "none" }),
+        call("l2", "session-list", {}),
+        call("a2", "session-archive", { session: peer.ref.id }),
+        say("done"),
+      );
+      const results = new Map<string, string>();
+      const { run } = await h.start(session, "archive-fork-reach", { board: board.ref.id, node: "root" });
+      const events = await finished(run, (event) => { if (event.type === "tool-result") results.set(event.callId, event.text); });
+      expect(events.at(-1)?.type, JSON.stringify([...results])).toBe("completed");
+      // Another session tree: refused before the session is even opened; it stays active and nothing was forked from it.
+      expect(results.get("a1")).toMatch(/DELIVERY_SCOPE_REFUSED.*nothing was archived/su);
+      expect(results.get("f1")).toMatch(/DELIVERY_SCOPE_REFUSED.*nothing was forked/su);
+      expect((await h.runtime.sessions.open(stranger.ref))?.state).toBe("active");
+      const before = new Set(results.get("l1")?.split("\n"));
+      // Its own session (same tree) and a peer on the same board: forked and archived as before.
+      const forkedSelf = /^session (\S+)$/u.exec(results.get("f2") ?? "")?.[1];
+      const forkedPeer = /^session (\S+)$/u.exec(results.get("f3") ?? "")?.[1];
+      expect(forkedSelf, results.get("f2")).toEqual(expect.any(String));
+      expect(forkedPeer, results.get("f3")).toEqual(expect.any(String));
+      expect(new Set(results.get("l2")?.split("\n"))).toEqual(new Set([...before, forkedSelf, forkedPeer]));
+      expect(results.get("a2")).toBe("archived");
+      expect((await h.runtime.sessions.open(peer.ref))?.state).toBe("archived");
+    } finally {
+      await h.runtime.shutdown();
+    }
+  });
+
+  it("模型派出的孩子在同一棵会话树里：分叉、归档它照常", async () => {
+    const turns: Frames[] = [];
+    const h = await harness(turns);
+    try {
+      const session = await h.runtime.sessions.create();
+      const board = await h.runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [{ id: "root", title: "root", ...NODE, assignee: session.ref }] });
+      // The child's session id is known only once it is dispatched: these turns read it when they are served.
+      const child = (): string => h.runtime.subagents.list()[0]?.session.id ?? "no-child-yet";
+      turns.push(
+        call("d1", "dispatch-subagent", { instruction: "look around", tools: [], idempotencyKey: "kid" }),
+        say("child said"),
+        { get frames() { return call("f1", "session-fork", { session: child(), inheritance: "none" }).frames; } },
+        { get frames() { return call("a1", "session-archive", { session: child() }).frames; } },
+        say("done"),
+      );
+      const results = new Map<string, string>();
+      const { run } = await h.start(session, "child-reach", { board: board.ref.id, node: "root" });
+      const events = await finished(run, (event) => { if (event.type === "tool-result") results.set(event.callId, event.text); });
+      expect(events.at(-1)?.type, JSON.stringify([...results])).toBe("completed");
+      const [kid] = h.runtime.subagents.list();
+      expect(kid?.parentSession.id).toBe(session.ref.id);
+      expect(results.get("f1")).toMatch(/^session \S+$/u);
+      expect(results.get("a1")).toBe("archived");
+      expect((await h.runtime.sessions.open(kid!.session))?.state).toBe("archived");
+    } finally {
+      await h.runtime.shutdown();
+    }
+  });
+
+  it("session-wait 只看得到自己是一端、或有一端够得着的信；别处两条会话之间的信报 DELIVERY_SCOPE_REFUSED", async () => {
+    const turns: Frames[] = [];
+    const h = await harness(turns);
+    try {
+      const session = await h.runtime.sessions.create();
+      const stranger = await h.runtime.sessions.create();
+      const outsider = await h.runtime.sessions.create();
+      const peer = await h.runtime.sessions.create();
+      const board = await h.runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+        { id: "root", title: "root", ...NODE, assignee: session.ref },
+        { id: "peer", title: "peer", ...NODE, assignee: peer.ref },
+      ] });
+      // App deliveries: one between two sessions out of reach, one to this session, one from a board peer to a stranger.
+      const elsewhere = h.runtime.delivery.send({ to: stranger.ref, from: outsider.ref, kind: "status", body: "private", idempotencyKey: "elsewhere" }, 0);
+      const mine = h.runtime.delivery.send({ to: session.ref, from: outsider.ref, kind: "status", body: "fyi", idempotencyKey: "mine" }, 0);
+      const peers = h.runtime.delivery.send({ to: stranger.ref, from: peer.ref, kind: "status", body: "peer note", idempotencyKey: "peers" }, 0);
+      turns.push(
+        call("w1", "session-wait", { envelope: elsewhere.ref.id }),
+        call("w2", "session-wait", { envelope: mine.ref.id }),
+        call("w3", "session-wait", { envelope: peers.ref.id }),
+        say("done"),
+      );
+      const results = new Map<string, string>();
+      const { run } = await h.start(session, "wait-reach", { board: board.ref.id, node: "root" });
+      const events = await finished(run, (event) => { if (event.type === "tool-result") results.set(event.callId, event.text); });
+      expect(events.at(-1)?.type, JSON.stringify([...results])).toBe("completed");
+      expect(results.get("w1")).toMatch(/DELIVERY_SCOPE_REFUSED/u);
+      expect(results.get("w1")).not.toMatch(/envelope is/u);
+      expect(results.get("w2")).toMatch(/^envelope is \S+$/u);
+      expect(results.get("w3")).toMatch(/^envelope is \S+$/u);
+    } finally {
+      await h.runtime.shutdown();
+    }
+  });
+});

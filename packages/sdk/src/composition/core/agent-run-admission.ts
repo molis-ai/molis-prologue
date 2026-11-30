@@ -40,7 +40,6 @@ export function admitAgentStart(
     | "systemTools"
     | "sessionPacks"
     | "sessionDynamicTools"
-    | "effectTreePause"
     | "recoveringSessions"
     | "boards"
   >,
@@ -67,7 +66,7 @@ export function admitAgentStart(
 > {
   const {
     assembled, assembly, cells, effects, workspace, tools, systemTools, sessionPacks, sessionDynamicTools,
-    recoveringSessions, boards, effectTreePause,
+    recoveringSessions, boards,
   } = scope;
   const { startInput } = launch;
   const {
@@ -115,12 +114,10 @@ export function admitAgentStart(
       "This session's side-effect ledger could not be recovered; reconcile before continuing.",
     );
   }
-  if (effectTreePause.unknownBelow(session.ref.id).length > 0) {
-    throw createPrologueError(
-      "EFFECT_RECONCILE_REQUIRED",
-      "This session has an unsettled side effect; reconcile it before starting another agent run.",
-    );
-  }
+  /*
+   * 这条会话所在的树里有结果未知的写时**照常开跑**：改写类调用与新派出由树停写（`effect-tree-pause.ts`）在调用器门口与
+   * 效果链派出前停住，读、提问和给人的那段话照常——人在这条会话里还能问「刚才到底怎么了」。
+   */
   /*
    * 槽也要核。**只报状态不拦调用的话，`disabled` 就是一句谎话**
    * ——App 明确关掉了，回执照实报了，然后那段逻辑照跑。
