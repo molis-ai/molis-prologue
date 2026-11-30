@@ -42,7 +42,3 @@
 
 - 候选决定流程（accept / promote / settleInto / close）每一步仍各问 App 一次（#183 之外）。
 - 投递终态信封的有界保留（#176 去掉了淘汰）：要另行设计，同时保住幂等键和回复目标。
-
-## 测试
-
-- 负载下偶发超时的 live 测试改成等真实就绪：`mcp-discovery-refresh.live`、`agent-context.live`、`session-long.live`（在做）。
