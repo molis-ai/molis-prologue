@@ -1,20 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { createRuntime, createToolCatalog, type BoundPlugin, type PolicyRule, type DomainRegistrar, type FetchedPlugin, type PluginInstaller, type PluginManifest, type PluginSource, type PrologueError, type ScanVerdict, type SkillSource, type ToolCatalog } from "../src/index.js";
+import { createRuntime, createToolCatalog, type BoundPlugin, type DomainRegistrar, type PackageSource, type PolicyRule, type PluginInstaller, type PluginManifest, type PluginSource, type PrologueError, type ToolCatalog } from "../src/index.js";
 import { createPluginInstaller } from "../src/experimental.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
-const COMMIT = "a".repeat(40);
+const PLUGIN_ID = "4b8e2f10-93a7-4c5d-8e61-0f2a9b7c3d18";
 
 const MANIFEST: PluginManifest = {
-  id: "acme.notes",
-  version: "1.0.0",
+  id: PLUGIN_ID,
+  name: "Notes",
   skills: [{ name: "summarise" }],
-  tools: [{ name: "notes.search", executor: "acme.engine" }],
-  permissions: { tools: ["notes.search"], network: [], paths: [] },
+  tools: [{
+    registration: { name: "notes.search", description: "search notes", parameters: { type: "object", properties: {} }, effectKind: "safe-read", timeoutMs: 1000 },
+    executor: "acme.engine",
+  }],
 };
 
-const PINNED: SkillSource = { kind: "git", repository: "https://git.acme.com/notes", commit: COMMIT };
-const SOURCE: PluginSource = { from: PINNED, digest: "sha-1" };
+const GIT: PackageSource = { kind: "git", repository: "https://git.acme.com/notes", ref: "main" };
+const SOURCE: PluginSource = { from: GIT };
 
 /** 一域登记的账：收下过什么、撤过几次。 */
 interface Ledger {
@@ -46,37 +48,26 @@ const ledger = (): Ledger => ({ admitted: [], withdrawn: [] });
 interface Bench {
   installer: PluginInstaller;
   fetches: PluginSource[];
-  scans: FetchedPlugin[];
 }
 
 function bench(over: Partial<{
   registrars: readonly DomainRegistrar[];
-  manifest: PluginManifest;
+  manifest: () => PluginManifest;
   digest: string;
   fetchThrows: unknown;
-  scan: (fetched: FetchedPlugin) => Promise<ScanVerdict>;
 }> = {}): Bench {
   const fetches: PluginSource[] = [];
-  const scans: FetchedPlugin[] = [];
   const installer = createPluginInstaller({
     fetch: async (source) => {
       fetches.push(source);
       if (over.fetchThrows !== undefined) {
         throw over.fetchThrows;
       }
-      return { digest: over.digest ?? "sha-1", manifest: over.manifest ?? MANIFEST };
+      return { ...(over.digest === undefined ? {} : { digest: over.digest }), manifest: over.manifest?.() ?? MANIFEST };
     },
-    ...(over.scan === undefined
-      ? {}
-      : {
-          scan: async (fetched: FetchedPlugin) => {
-            scans.push(fetched);
-            return over.scan!(fetched);
-          },
-        }),
     registrars: over.registrars ?? [],
   });
-  return { installer, fetches, scans };
+  return { installer, fetches };
 }
 
 const failure = (go: () => Promise<unknown>): Promise<PrologueError> =>
@@ -93,62 +84,62 @@ describe("流水线：全程零执行 payload", () => {
     const kit = bench({ registrars: [registrar({ domain: "skill", ledger: skill })] });
     const one = await kit.installer.install({ source: SOURCE });
     expect(one.state).toBe("installed");
-    expect(one.id).toBe("acme.notes");
+    expect(one.id).toBe(PLUGIN_ID);
     // 装 ≠ 启用。
     expect(skill.admitted).toEqual([]);
   });
 
-  it("**摘要对不上整包不装**", async () => {
+  it("**不给摘要就不核**：没有强制摘要门", async () => {
+    const kit = bench({ digest: "whatever" });
+    expect((await kit.installer.install({ source: SOURCE })).state).toBe("installed");
+  });
+
+  it("**App 自己给了摘要、取回来对不上就不装**", async () => {
     const kit = bench({ digest: "sha-other" });
-    const error = await failure(() => kit.installer.install({ source: SOURCE }));
+    const error = await failure(() => kit.installer.install({ source: { ...SOURCE, digest: "sha-1" } }));
     expect(error.code).toBe("PLUGIN_INSTALL_FAILED");
     expect(kit.installer.list()).toEqual([]);
   });
 
-  it("**清单不合法就不装**", async () => {
-    const kit = bench({
-      manifest: { ...MANIFEST, tools: [{ name: "notes.search", executor: "" }] },
-    });
+  it("**App 给的摘要对得上就装**", async () => {
+    const kit = bench({ digest: "sha-1" });
+    expect((await kit.installer.install({ source: { ...SOURCE, digest: "sha-1" } })).state).toBe("installed");
+  });
+
+  it("**清单没有身份就不装**", async () => {
+    const kit = bench({ manifest: () => ({ ...MANIFEST, id: "" }) });
     expect((await failure(() => kit.installer.install({ source: SOURCE }))).code).toBe(
       "PLUGIN_MANIFEST_INVALID",
     );
     expect(kit.installer.list()).toEqual([]);
   });
-
-  it("**扫描器说不安全就不装**", async () => {
-    const kit = bench({ scan: async () => ({ safe: false, why: "it shells out on load" }) });
-    const error = await failure(() => kit.installer.install({ source: SOURCE }));
-    expect(error.safeMessage).toContain("shells out");
-    expect(kit.installer.list()).toEqual([]);
-  });
-
-  it("**扫描器说安全就装得上,而且它看到的是取回来那一份**", async () => {
-    const kit = bench({ scan: async () => ({ safe: true, why: "" }) });
-    await kit.installer.install({ source: SOURCE });
-    expect(kit.scans[0]?.manifest.id).toBe("acme.notes");
-  });
-
-  it("**摘要和扫描不能互相替代**：摘要对得上也照样过扫描", async () => {
-    let scanned = 0;
-    const kit = bench({
-      scan: async () => {
-        scanned += 1;
-        return { safe: true, why: "" };
-      },
-    });
-    await kit.installer.install({ source: SOURCE });
-    // 摘要对得上只说明「拿到的是发布者发的那一份」。
-    expect(scanned).toBe(1);
-  });
 });
 
-describe("来源", () => {
-  it("**本机目录来源装得上**", async () => {
+describe("来源：只是出处，不钉死、不分信任档", () => {
+  it.each<[string, PackageSource]>([
+    ["会跑命令的传输", { kind: "git", repository: "ext::sh -c touch% /tmp/pwned", ref: "main" }],
+    ["参数注入的仓库", { kind: "git", repository: "--upload-pack=touch /tmp/pwned", ref: "main" }],
+    ["参数注入的引用", { kind: "git", repository: "https://git.acme.com/notes", ref: "--output=/tmp/x" }],
+    ["跳出仓库的子目录", { kind: "git", repository: "https://git.acme.com/notes", ref: "main", subdirectory: "../outside" }],
+  ])("**%s → 装不上,而且一个字节都没取**", async (_why, from) => {
     const kit = bench();
-    const one = await kit.installer.install({
-      source: { from: { kind: "directory", path: "packages/acme-notes" }, digest: "sha-1" },
-    });
+    const error = await failure(() => kit.installer.install({ source: { from } }));
+    expect(error.code).toBe("PLUGIN_INSTALL_FAILED");
+    expect(kit.fetches).toEqual([]);
+  });
+
+  it.each<[string, PackageSource]>([
+    ["分支", { kind: "git", repository: "r", ref: "main" }],
+    ["标签", { kind: "git", repository: "r", ref: "v1.2.0" }],
+    ["短 SHA", { kind: "git", repository: "r", ref: "a1b2c3d" }],
+    ["完整提交", { kind: "git", repository: "r", ref: "a".repeat(40), subdirectory: "plugins/notes" }],
+    ["本机目录", { kind: "directory", path: "packages/acme-notes" }],
+    ["App 随应用带着的", { kind: "inline" }],
+  ])("**%s来源装得上**", async (_why, from) => {
+    const kit = bench();
+    const one = await kit.installer.install({ source: { from } });
     expect(one.state).toBe("installed");
+    expect(kit.fetches).toEqual([{ from }]);
   });
 });
 
@@ -160,7 +151,7 @@ describe("启用：失败不得半启用", () => {
       registrars: [registrar({ domain: "skill", ledger: skill }), registrar({ domain: "tool", ledger: tool })],
     });
     await kit.installer.install({ source: SOURCE });
-    const on = await kit.installer.enable({ id: "acme.notes", executors: ["acme.engine"] });
+    const on = await kit.installer.enable({ id: PLUGIN_ID, executors: ["acme.engine"] });
     expect(on.state).toBe("enabled");
     expect(on.bound?.tools).toEqual(["notes.search"]);
     expect(skill.admitted).toHaveLength(1);
@@ -177,14 +168,14 @@ describe("启用：失败不得半启用", () => {
       ],
     });
     await kit.installer.install({ source: SOURCE });
-    const error = await failure(() => kit.installer.enable({ id: "acme.notes", executors: ["acme.engine"] }));
+    const error = await failure(() => kit.installer.enable({ id: PLUGIN_ID, executors: ["acme.engine"] }));
     expect(error.code).toBe("PLUGIN_INSTALL_FAILED");
     expect(error.safeMessage).toContain("rolled back");
     // **每一域都撤过**——包括那个其实还没收下的。
-    expect(skill.withdrawn).toEqual(["skill:acme.notes"]);
-    expect(tool.withdrawn).toEqual(["tool:acme.notes"]);
-    expect(kit.installer.get("acme.notes")?.state).toBe("installed");
-    expect(kit.installer.get("acme.notes")?.bound).toBeUndefined();
+    expect(skill.withdrawn).toEqual([`skill:${PLUGIN_ID}`]);
+    expect(tool.withdrawn).toEqual([`tool:${PLUGIN_ID}`]);
+    expect(kit.installer.get(PLUGIN_ID)?.state).toBe("installed");
+    expect(kit.installer.get(PLUGIN_ID)?.bound).toBeUndefined();
   });
 
   it("**第一域就没收成也照样每一域都撤**", async () => {
@@ -197,9 +188,9 @@ describe("启用：失败不得半启用", () => {
       ],
     });
     await kit.installer.install({ source: SOURCE });
-    await failure(() => kit.installer.enable({ id: "acme.notes", executors: ["acme.engine"] }));
+    await failure(() => kit.installer.enable({ id: PLUGIN_ID, executors: ["acme.engine"] }));
     // 一个 `admit` 可能在抛出之前已经写了一半，所以每一域都撤一遍。
-    expect(tool.withdrawn).toEqual(["tool:acme.notes"]);
+    expect(tool.withdrawn).toEqual([`tool:${PLUGIN_ID}`]);
   });
 
   it("**一域撤不掉不挡住别的域**", async () => {
@@ -211,9 +202,9 @@ describe("启用：失败不得半启用", () => {
       ],
     });
     await kit.installer.install({ source: SOURCE });
-    await failure(() => kit.installer.enable({ id: "acme.notes", executors: ["acme.engine"] }));
+    await failure(() => kit.installer.enable({ id: PLUGIN_ID, executors: ["acme.engine"] }));
     // 撤到一半停下来的话，剩下那几域会永远留着这一包的贡献。
-    expect(tool.withdrawn).toEqual(["tool:acme.notes"]);
+    expect(tool.withdrawn).toEqual([`tool:${PLUGIN_ID}`]);
   });
 
   it("**停用着的包启用失败,还是停用着**——不悄悄提一档", async () => {
@@ -232,20 +223,20 @@ describe("启用：失败不得半启用", () => {
       ],
     });
     await kit.installer.install({ source: SOURCE });
-    await kit.installer.enable({ id: "acme.notes", executors: ["acme.engine"] });
-    await kit.installer.disable("acme.notes");
-    expect(kit.installer.get("acme.notes")?.state).toBe("disabled");
+    await kit.installer.enable({ id: PLUGIN_ID, executors: ["acme.engine"] });
+    await kit.installer.disable(PLUGIN_ID);
+    expect(kit.installer.get(PLUGIN_ID)?.state).toBe("disabled");
 
     broken = true;
-    await failure(() => kit.installer.enable({ id: "acme.notes", executors: ["acme.engine"] }));
+    await failure(() => kit.installer.enable({ id: PLUGIN_ID, executors: ["acme.engine"] }));
     // 没成功就是没成功——它该留在原来那一档，不该被提成 `installed`。
-    expect(kit.installer.get("acme.notes")?.state).toBe("disabled");
+    expect(kit.installer.get(PLUGIN_ID)?.state).toBe("disabled");
   });
 
   it("**没重挂上的执行器不当还在**", async () => {
     const kit = bench({ registrars: [registrar()] });
     await kit.installer.install({ source: SOURCE });
-    const on = await kit.installer.enable({ id: "acme.notes", executors: [] });
+    const on = await kit.installer.enable({ id: PLUGIN_ID, executors: [] });
     expect(on.state).toBe("enabled");
     expect(on.bound?.tools).toEqual([]);
     expect(on.bound?.unavailable).toEqual(["notes.search"]);
@@ -255,8 +246,8 @@ describe("启用：失败不得半启用", () => {
     const skill = ledger();
     const kit = bench({ registrars: [registrar({ ledger: skill })] });
     await kit.installer.install({ source: SOURCE });
-    await kit.installer.enable({ id: "acme.notes", executors: ["acme.engine"] });
-    await kit.installer.enable({ id: "acme.notes", executors: ["acme.engine"] });
+    await kit.installer.enable({ id: PLUGIN_ID, executors: ["acme.engine"] });
+    await kit.installer.enable({ id: PLUGIN_ID, executors: ["acme.engine"] });
     expect(skill.admitted).toHaveLength(1);
   });
 
@@ -267,12 +258,122 @@ describe("启用：失败不得半启用", () => {
     );
   });
 
-  it("**启用着的时候不许直接覆盖装**", async () => {
-    const kit = bench({ registrars: [registrar()] });
+  it("**同一个 id 重装:换上新清单,启用着的按上次那几个执行器重新挂上**", async () => {
+    const skill = ledger();
+    let manifest: PluginManifest = MANIFEST;
+    const kit = bench({ registrars: [registrar({ ledger: skill })], manifest: () => manifest });
     await kit.installer.install({ source: SOURCE });
-    await kit.installer.enable({ id: "acme.notes", executors: ["acme.engine"] });
+    await kit.installer.enable({ id: PLUGIN_ID, executors: ["acme.engine"] });
+
+    manifest = { ...MANIFEST, name: "Notes (reinstalled)" };
+    const again = await kit.installer.install({ source: SOURCE });
+    // 平滑接上：仍是启用着的，贡献按新清单重新进了各域。
+    expect(again.state).toBe("enabled");
+    expect(again.bound?.manifest.name).toBe("Notes (reinstalled)");
+    expect(again.bound?.tools).toEqual(["notes.search"]);
+    expect(skill.withdrawn).toEqual([`skill:${PLUGIN_ID}`]);
+    expect(skill.admitted).toHaveLength(2);
+  });
+
+  it("**同一个 id 重装、新清单启用不起来 → 放回原来那一包,按原来的执行器重新挂上**", async () => {
+    let failNext = false;
+    const admitted: string[] = [];
+    let manifest: PluginManifest = MANIFEST;
+    const kit = bench({
+      manifest: () => manifest,
+      registrars: [{
+        domain: "skill",
+        admit: async (bound) => {
+          if (failNext) {
+            failNext = false;
+            throw new Error("the new manifest does not fit");
+          }
+          admitted.push(bound.manifest.name ?? "");
+        },
+        withdraw: async () => undefined,
+      }],
+    });
+    await kit.installer.install({ source: SOURCE });
+    await kit.installer.enable({ id: PLUGIN_ID, executors: ["acme.engine"] });
+
+    manifest = { ...MANIFEST, name: "Notes v2" };
+    failNext = true;
     const error = await failure(() => kit.installer.install({ source: SOURCE }));
-    expect(error.safeMessage).toContain("disable it");
+    expect(error.code).toBe("PLUGIN_INSTALL_FAILED");
+    const back = kit.installer.get(PLUGIN_ID);
+    expect(back?.state).toBe("enabled");
+    expect(back?.bound?.manifest.name).toBe("Notes");
+    expect(back?.bound?.tools).toEqual(["notes.search"]);
+    expect(admitted).toEqual(["Notes", "Notes"]);
+  });
+
+  it("**新清单启用不起来、原来那一版也挂不回去 → 照实说原来那一版现在停用着**", async () => {
+    let failing = false;
+    const kit = bench({
+      registrars: [{
+        domain: "skill",
+        admit: async () => {
+          if (failing) throw new Error("the skill index is locked");
+        },
+        withdraw: async () => undefined,
+      }],
+    });
+    await kit.installer.install({ source: SOURCE });
+    await kit.installer.enable({ id: PLUGIN_ID, executors: ["acme.engine"] });
+    failing = true;
+    const error = await failure(() => kit.installer.install({ source: SOURCE }));
+    expect(error.code).toBe("PLUGIN_INSTALL_FAILED");
+    expect(error.safeMessage).toContain("previous version could not be re-enabled");
+    expect(kit.installer.get(PLUGIN_ID)?.state).toBe("disabled");
+  });
+
+  it("**方法解构出来单独用也成**：重装时内部互相叫不靠 `this`", async () => {
+    const kit = bench({ registrars: [registrar()] });
+    const { install, enable } = kit.installer;
+    await install({ source: SOURCE });
+    await enable({ id: PLUGIN_ID, executors: ["acme.engine"] });
+    expect((await install({ source: SOURCE })).state).toBe("enabled");
+  });
+
+  it("**两个插件各贡献同名的非系统工具：都装得上、都启用得了**，按插件 id 分开登记", async () => {
+    const byPlugin = new Map<string, readonly string[]>();
+    const manifests: PluginManifest[] = [
+      { ...MANIFEST, id: "plugin-a" },
+      { ...MANIFEST, id: "plugin-b", tools: [{ ...MANIFEST.tools![0]!, executor: "b.engine" }] },
+    ];
+    let next = 0;
+    const kit = bench({
+      manifest: () => manifests[next++]!,
+      registrars: [{ domain: "tool", admit: async (bound) => { byPlugin.set(bound.manifest.id, bound.tools); }, withdraw: async (id) => { byPlugin.delete(id); } }],
+    });
+    await kit.installer.install({ source: SOURCE });
+    await kit.installer.install({ source: SOURCE });
+    await kit.installer.enable({ id: "plugin-a", executors: ["acme.engine"] });
+    await kit.installer.enable({ id: "plugin-b", executors: ["b.engine"] });
+    expect(Object.fromEntries(byPlugin)).toEqual({ "plugin-a": ["notes.search"], "plugin-b": ["notes.search"] });
+  });
+
+  it("**清单里两样同名的工具 → 装不上,一域都没收下**", async () => {
+    const skill = ledger();
+    const one = MANIFEST.tools![0]!;
+    const kit = bench({ registrars: [registrar({ ledger: skill })], manifest: () => ({ ...MANIFEST, tools: [one, { ...one, executor: "other.engine" }] }) });
+    expect((await failure(() => kit.installer.install({ source: SOURCE }))).code).toBe("PLUGIN_MANIFEST_INVALID");
+    expect(kit.installer.list()).toEqual([]);
+    expect(skill.admitted).toEqual([]);
+  });
+
+  it("**贡献的工具占系统工具的名字 → 装不上**", async () => {
+    const kit = bench({ manifest: () => ({ ...MANIFEST, tools: [{ ...MANIFEST.tools![0]!, registration: { ...MANIFEST.tools![0]!.registration, name: "fetch-page" } }] }) });
+    expect((await failure(() => kit.installer.install({ source: SOURCE }))).code).toBe("PLUGIN_MANIFEST_INVALID");
+    expect(kit.installer.list()).toEqual([]);
+  });
+
+  it("**没启用过的同一个 id 重装:换上新清单,仍是 installed**", async () => {
+    const kit = bench();
+    await kit.installer.install({ source: SOURCE });
+    const again = await kit.installer.install({ source: { from: { kind: "directory", path: "notes" } } });
+    expect(again.state).toBe("installed");
+    expect(kit.installer.list()).toHaveLength(1);
   });
 });
 
@@ -281,23 +382,23 @@ describe("停用与卸载：贡献必须消失", () => {
     const skill = ledger();
     const kit = bench({ registrars: [registrar({ ledger: skill })] });
     await kit.installer.install({ source: SOURCE });
-    await kit.installer.enable({ id: "acme.notes", executors: ["acme.engine"] });
-    const off = await kit.installer.disable("acme.notes");
+    await kit.installer.enable({ id: PLUGIN_ID, executors: ["acme.engine"] });
+    const off = await kit.installer.disable(PLUGIN_ID);
     expect(off.state).toBe("disabled");
     expect(off.bound).toBeUndefined();
-    expect(skill.withdrawn).toEqual(["skill:acme.notes"]);
-    expect(kit.installer.get("acme.notes")?.state).toBe("disabled");
+    expect(skill.withdrawn).toEqual([`skill:${PLUGIN_ID}`]);
+    expect(kit.installer.get(PLUGIN_ID)?.state).toBe("disabled");
   });
 
   it("**卸载之后贡献消失,包也不在清单上了**", async () => {
     const skill = ledger();
     const kit = bench({ registrars: [registrar({ ledger: skill })] });
     await kit.installer.install({ source: SOURCE });
-    await kit.installer.enable({ id: "acme.notes", executors: ["acme.engine"] });
-    const gone = await kit.installer.uninstall("acme.notes");
+    await kit.installer.enable({ id: PLUGIN_ID, executors: ["acme.engine"] });
+    const gone = await kit.installer.uninstall(PLUGIN_ID);
     expect(gone.state).toBe("uninstalled");
-    expect(skill.withdrawn).toEqual(["skill:acme.notes"]);
-    expect(kit.installer.get("acme.notes")).toBeUndefined();
+    expect(skill.withdrawn).toEqual([`skill:${PLUGIN_ID}`]);
+    expect(kit.installer.get(PLUGIN_ID)).toBeUndefined();
     expect(kit.installer.list()).toEqual([]);
   });
 
@@ -310,14 +411,14 @@ describe("停用与卸载：贡献必须消失", () => {
     runtime.effects.remember(grant);
     try {
       await kit.installer.install({ source: SOURCE });
-      await kit.installer.enable({ id: "acme.notes", executors: ["acme.engine"] });
-      await kit.installer.disable("acme.notes");
-      await kit.installer.uninstall("acme.notes");
-      expect(skill.withdrawn).toEqual(["skill:acme.notes", "skill:acme.notes"]);
+      await kit.installer.enable({ id: PLUGIN_ID, executors: ["acme.engine"] });
+      await kit.installer.disable(PLUGIN_ID);
+      await kit.installer.uninstall(PLUGIN_ID);
+      expect(skill.withdrawn).toEqual([`skill:${PLUGIN_ID}`, `skill:${PLUGIN_ID}`]);
       expect(runtime.effects.remembered()).toEqual([grant]);
       // 同一个 id 装回来：注册重新进各域，授权一直都在。
       await kit.installer.install({ source: SOURCE });
-      const back = await kit.installer.enable({ id: "acme.notes", executors: ["acme.engine"] });
+      const back = await kit.installer.enable({ id: PLUGIN_ID, executors: ["acme.engine"] });
       expect(back.state).toBe("enabled");
       expect(skill.admitted).toHaveLength(2);
       expect(runtime.effects.remembered()).toEqual([grant]);
@@ -329,9 +430,9 @@ describe("停用与卸载：贡献必须消失", () => {
   it("**停用之后可以再启用**", async () => {
     const kit = bench({ registrars: [registrar()] });
     await kit.installer.install({ source: SOURCE });
-    await kit.installer.enable({ id: "acme.notes", executors: ["acme.engine"] });
-    await kit.installer.disable("acme.notes");
-    const again = await kit.installer.enable({ id: "acme.notes", executors: ["acme.engine"] });
+    await kit.installer.enable({ id: PLUGIN_ID, executors: ["acme.engine"] });
+    await kit.installer.disable(PLUGIN_ID);
+    const again = await kit.installer.enable({ id: PLUGIN_ID, executors: ["acme.engine"] });
     expect(again.state).toBe("enabled");
     expect(again.bound?.tools).toEqual(["notes.search"]);
   });
@@ -371,10 +472,10 @@ describe("重启：按已启用集合重新挂接", () => {
     const skill = ledger();
     const kit = bench({ registrars: [registrar({ ledger: skill })] });
     await kit.installer.install({ source: SOURCE });
-    await kit.installer.enable({ id: "acme.notes", executors: ["acme.engine"] });
+    await kit.installer.enable({ id: PLUGIN_ID, executors: ["acme.engine"] });
 
     const back = await kit.installer.rehydrate({
-      enabled: [{ id: "acme.notes", executors: ["acme.engine"] }],
+      enabled: [{ id: PLUGIN_ID, executors: ["acme.engine"] }],
     });
     expect(back).toHaveLength(1);
     expect(back[0]?.state).toBe("enabled");
@@ -384,7 +485,7 @@ describe("重启：按已启用集合重新挂接", () => {
   it("**重挂时没提供执行器的照实报不可用**", async () => {
     const kit = bench({ registrars: [registrar()] });
     await kit.installer.install({ source: SOURCE });
-    const back = await kit.installer.rehydrate({ enabled: [{ id: "acme.notes", executors: [] }] });
+    const back = await kit.installer.rehydrate({ enabled: [{ id: PLUGIN_ID, executors: [] }] });
     // 「读回来就算在」是假的：回调要当场再提供一次。
     expect(back[0]?.bound?.unavailable).toEqual(["notes.search"]);
     expect(back[0]?.bound?.tools).toEqual([]);
@@ -414,12 +515,11 @@ describe("贡献真的出现在各模块（不是只叫了一次登记口）", (
         for (const name of bound.tools) {
           catalog.register({
             name,
-            version: "1",
             description: `contributed by ${bound.manifest.id}`,
             parameters: { type: "object", properties: {}, additionalProperties: false },
             effectKind: "safe-read",
             timeoutMs: 5_000,
-            idempotency: "pure",
+            idempotent: true,
           });
         }
         mine.set(bound.manifest.id, bound.tools);
@@ -438,7 +538,7 @@ describe("贡献真的出现在各模块（不是只叫了一次登记口）", (
     const catalog = createToolCatalog();
     const kit = bench({ registrars: [toolDomain(catalog)] });
     await kit.installer.install({ source: SOURCE });
-    await kit.installer.enable({ id: "acme.notes", executors: ["acme.engine"] });
+    await kit.installer.enable({ id: PLUGIN_ID, executors: ["acme.engine"] });
     expect(catalog.list().map((one) => one.name)).toEqual(["notes.search"]);
     expect(catalog.freeze().get("notes.search")).toBeDefined();
   });
@@ -447,8 +547,8 @@ describe("贡献真的出现在各模块（不是只叫了一次登记口）", (
     const catalog = createToolCatalog();
     const kit = bench({ registrars: [toolDomain(catalog)] });
     await kit.installer.install({ source: SOURCE });
-    await kit.installer.enable({ id: "acme.notes", executors: ["acme.engine"] });
-    await kit.installer.disable("acme.notes");
+    await kit.installer.enable({ id: PLUGIN_ID, executors: ["acme.engine"] });
+    await kit.installer.disable(PLUGIN_ID);
     expect(catalog.list()).toEqual([]);
     // 还在清单上，标着不可调——和「从来没有过」是两回事。
     expect(catalog.listWithState().map((one) => one.state)).toEqual(["disabled"]);
@@ -459,7 +559,7 @@ describe("贡献真的出现在各模块（不是只叫了一次登记口）", (
     const catalog = createToolCatalog();
     const kit = bench({ registrars: [toolDomain(catalog)] });
     await kit.installer.install({ source: SOURCE });
-    const on = await kit.installer.enable({ id: "acme.notes", executors: [] });
+    const on = await kit.installer.enable({ id: PLUGIN_ID, executors: [] });
     expect(on.bound?.unavailable).toEqual(["notes.search"]);
     // 「声明了」和「在」是两件事——没执行器的那一样不算在。
     expect(catalog.listWithState()).toEqual([]);
@@ -474,9 +574,9 @@ describe("贡献真的出现在各模块（不是只叫了一次登记口）", (
       ],
     });
     await kit.installer.install({ source: SOURCE });
-    await failure(() => kit.installer.enable({ id: "acme.notes", executors: ["acme.engine"] }));
+    await failure(() => kit.installer.enable({ id: PLUGIN_ID, executors: ["acme.engine"] }));
     // 回滚是真回滚：目录里那一条被标成不可调，没有留一个「半装上」的工具。
     expect(catalog.list()).toEqual([]);
-    expect(kit.installer.get("acme.notes")?.state).toBe("installed");
+    expect(kit.installer.get(PLUGIN_ID)?.state).toBe("installed");
   });
 });

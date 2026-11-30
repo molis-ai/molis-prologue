@@ -211,11 +211,9 @@ describe("推理力度：默认档在 config.model，显式盖默认", () => {
 function effortPack(effort: (typeof REASONING_EFFORTS)[number]): ScenarioPack {
   return {
     id: "acme.effort",
-    version: "1.0.0",
-    source: { kind: "app-embedded" },
     permissions: { tools: [], network: [], paths: [] },
     memory: { scope: "session", write: "deny" },
-    needs: { hostCapabilities: [], executors: [] },
+    needs: { hostCapabilities: [] },
     roster: [{ role: "planner", skills: [], writes: false }],
     planning: { plannedBy: "planner", planFirst: true },
     config: { model: { reasoningEffort: effort } },

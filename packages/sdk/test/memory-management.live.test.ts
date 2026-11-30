@@ -345,6 +345,11 @@ describe("bounded memory management", () => {
     }
   });
 
+  /*
+   * Crossing the Host page limit needs more records than one page holds, and that page is a fixed 1,000 per request
+   * (not configurable), so 1,001 real writes are the least that proves it. Each write is fsync'd: about 15 s on a quiet
+   * machine, past 60 s at a load average near 26. Nothing here claims a speed, so the limit only has to catch a hang.
+   */
   it("honors a configured total budget above the Host page limit using bounded pages", async () => {
     const { runtime, host } = await ready({ limits: { maxPageItems: 2000, maxScanRecords: 2000 } });
     for (let at = 0; at < 1001; at += 1) await runtime.memory.write(input(`Bounded result ${at}`));
@@ -357,7 +362,7 @@ describe("bounded memory management", () => {
     expect(result.scanned).toBe(1001);
     expect(sizes).toHaveLength(2);
     expect(sizes.every((limit) => limit <= 1000)).toBe(true);
-  }, 60_000);
+  }, 300_000);
 
   it("does not return a late creation receipt after a fixed batch has observed its purge", async () => {
     const first = await ready();

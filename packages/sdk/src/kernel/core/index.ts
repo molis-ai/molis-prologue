@@ -2,13 +2,13 @@ export type { RandomSource } from "./random-port.js";
 export {
   mintRef,
   versionedKey,
-  isPackageId,
-  isSemanticVersion,
+  isPackageIdentity,
   validateAppIdentity,
   validateExactRef,
   type AppIdentity,
   type ExactRef,
   type OwnerScope,
+  type PackageSource,
   type RuntimeIdentity,
 } from "./identity.js";
 export {

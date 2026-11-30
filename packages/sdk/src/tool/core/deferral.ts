@@ -104,16 +104,12 @@ export function splitDeferredTools(input: {
 }
 
 /**
- * 在延后的那一堆里找。
+ * 在延后的那一堆里找，**按得分排**。
  *
- * ## 为什么按"名字里有没有"而不是按相关度排
- *
- * 排相关度要一个打分函数，而这一层手上只有名字和一句话——打出来的分和
- * 「猜」差不多，却看起来像有依据。**按子串命中**说得清楚：问什么命中
- * 什么，没命中就是真的没有这个词。
- *
- * 查询按空格拆开，**每一段都要命中**（名字或者那句话里）。一段都不给
- * 就是列全部——那正是「这台机器上还有什么」这个问题。
+ * 查询按空格拆开，每一段各自打分：名字正好是它最高，名字里有它其次，那句说明里有它再次。
+ * 一段都没命中的不回；命中多、命中在名字上的排前面，同分按名册顺序。模型拼错一个词、
+ * 多写一个词，照样找得到最接近的那几样，而不是一样都没有。
+ * 一段都不给就是列全部——那正是「这台机器上还有什么」这个问题。
  */
 export function findDeferredTools(input: {
   readonly deferred: readonly DeferredToolNote[];
@@ -127,11 +123,16 @@ export function findDeferredTools(input: {
     .split(/\s+/)
     .filter((one) => one.length > 0);
   const byName = new Map(input.specs.map((one) => [one.name, one] as const));
-  const hits: ToolSpec[] = [];
-  for (const note of input.deferred) {
-    const haystack = `${note.name}\n${note.description}`.toLowerCase();
-    if (!terms.every((term) => haystack.includes(term))) {
-      continue;
+  const scored: { readonly spec: ToolSpec; readonly score: number; readonly at: number }[] = [];
+  input.deferred.forEach((note, at) => {
+    const name = note.name.toLowerCase();
+    const description = note.description.toLowerCase();
+    const score = terms.reduce(
+      (sum, term) => sum + (name === term ? 8 : name.includes(term) ? 4 : description.includes(term) ? 1 : 0),
+      0,
+    );
+    if (terms.length > 0 && score === 0) {
+      return;
     }
     const spec = byName.get(note.name);
     if (spec === undefined) {
@@ -145,12 +146,10 @@ export function findDeferredTools(input: {
         `"${note.name}" is listed as deferred but has no specification this turn.`,
       );
     }
-    hits.push(spec);
-    if (hits.length >= input.limit) {
-      break;
-    }
-  }
-  return Object.freeze(hits);
+    scored.push({ spec, score, at });
+  });
+  scored.sort((left, right) => right.score - left.score || left.at - right.at);
+  return Object.freeze(scored.slice(0, input.limit).map((one) => one.spec));
 }
 
 /**

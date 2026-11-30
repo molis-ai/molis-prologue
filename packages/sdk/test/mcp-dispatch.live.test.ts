@@ -66,8 +66,8 @@ describe("MCP 工具真的派得出去", () => {
       expect(entry).toBeDefined();
       // 对方声明的**那一份形状**进了目录，不是「参数随便」的占位。
       expect(JSON.stringify(entry?.parameters)).toContain("text");
-      // 对方幂等不幂等我们不知道，所以声明「没有保证」。
-      expect(entry?.idempotency).toBe("none");
+      // 对方幂等不幂等我们不知道，所以不声明幂等。
+      expect(entry?.idempotent).toBeUndefined();
     } finally {
       await runtime.shutdown();
     }
@@ -104,12 +104,10 @@ describe("MCP 工具真的派得出去", () => {
       // 手工登记一件「来自某条连接」的工具，但那条连接根本没连上。
       runtime.tools.register({
         name: "mcp:ghost/thing",
-        version: "1",
         description: "from a connection that is not there",
         parameters: { type: "object" },
         effectKind: "mutate-external",
         timeoutMs: 1000,
-        idempotency: "none",
       });
       const invoker = runtime.createToolInvoker();
       await expect(

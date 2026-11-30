@@ -351,8 +351,8 @@ describe("接线：MCP 工具并进同一本目录", () => {
     expect(entry?.parameters).toEqual({ type: "object", properties: { q: { type: "string", default: "" } }, required: ["q"] });
     // **按最坏的算**：外部工具一律要过门，不声明成安全只读。
     expect(entry?.effectKind).toBe("mutate-external");
-    // 对方幂等不幂等我们不知道，所以声明「没有保证」——不会自动重放。
-    expect(entry?.idempotency).toBe("none");
+    // 对方幂等不幂等我们不知道，所以不声明幂等——不会按参数自动重放。
+    expect(entry?.idempotent).toBeUndefined();
     await runtime.shutdown();
   });
 

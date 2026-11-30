@@ -144,6 +144,12 @@ describe("内容正则检索", () => {
     await expect(read.search({ query: "const port", path: "src/gone.ts" })).rejects.toMatchObject({ code: "ROOT_NOT_FOUND" });
   });
 
+  /*
+   * The time in this case is real disk work: about 1,500 files created, then walked and read, all synchronously. The
+   * searches take a few hundred ms even under load; creating the files is most of it, and on a busy machine that alone
+   * passed the 5 s default. Nothing here claims a speed, so the limit only has to catch a hang.
+   */
+  const LARGE_TREE_TIMEOUT_MS = 60_000;
   it("大仓库里走过一千多个文件也照样找到；到了条数上界就说没搜全，不假装找全了", async () => {
     const at = mkdtempSync(join(tmpdir(), "search-large-"));
     for (let dir = 0; dir < 30; dir += 1) {
@@ -164,7 +170,7 @@ describe("内容正则检索", () => {
     writeFileSync(join(at, "zz", "styles.ts"), `${"/* padding */\n".repeat(6000)}.coding-tool-state[data-tone=failed] { color: red; }\n`);
     const big = await read.search({ query: "coding-tool-state", path: "zz" });
     expect(big.matches.map((one) => one.path)).toEqual(["zz/styles.ts"]);
-  }, 60_000); // Fixture writes 1,500 real files; on a busy disk that alone can take longer than the 5 s default.
+  }, LARGE_TREE_TIMEOUT_MS);
 
   it("不给 `regex` 就是字面量——元字符不当正则", async () => {
     const read = await reader();

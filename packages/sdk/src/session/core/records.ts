@@ -1,5 +1,5 @@
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
-import { decodeMetadata, isPlainRecord, isStringArray, type StorageRecord } from "../../host/core/index.js";
+import { decodeMetadata, encodeMetadata, isPlainRecord, isStringArray, type StorageRecord } from "../../host/core/index.js";
 import type { ModelEvent } from "../../model/core/index.js";
 import type { SessionEntry } from "./entries.js";
 import type { ScopedStorage } from "../../runtime/core/index.js";
@@ -96,6 +96,11 @@ export interface Persisted {
     readonly title?: string;
     readonly privacy?: boolean;
   };
+  /**
+   * 这条会话装的场景包，**只记身份**。包的声明和执行器是活的、由 App 的 `packResolver` 在重开时还原；
+   * 形状不对的当没有，不当损坏。
+   */
+  readonly pack?: { readonly id: string };
 }
 
 const isInjection = (value: unknown): boolean =>
@@ -151,6 +156,40 @@ export function isPersisted(value: unknown): value is Persisted {
  */
 export function readPersisted(record: StorageRecord | undefined): Persisted | undefined {
   return record === undefined ? undefined : decodeMetadata(record, isPersisted, "session");
+}
+
+/** 这条会话记着的场景包身份。没记、记坏了都是 `undefined`。 */
+export async function readSessionPackId(store: Pick<ScopedStorage, "get">, ref: ExactRef<"session">): Promise<string | undefined> {
+  const record = await store.get({ kind: SESSION_KIND, id: ref.id });
+  if (record === undefined || record.tombstoned) return undefined;
+  const pack = readPersisted(record)?.pack as unknown;
+  return isPlainRecord(pack) && typeof pack.id === "string" && pack.id.length > 0 ? pack.id : undefined;
+}
+
+/**
+ * 记下（或清掉）这条会话装的场景包身份。**整份原样带走，只盖 `pack` 一栏**；别人刚好也在写这条记录、
+ * 撞了版本就重读再盖，不覆盖对方刚写进去的东西。
+ */
+export async function recordSessionPack(store: ScopedStorage, sessionId: string, packId: string | undefined): Promise<void> {
+  for (let attempt = 0; ; attempt += 1) {
+    const current = await store.get({ kind: SESSION_KIND, id: sessionId });
+    const held = readPersisted(current);
+    if (current === undefined || current.tombstoned || held === undefined || held.state === "purged") return;
+    if (held.pack?.id === packId) return;
+    const { pack: _previous, ...rest } = held;
+    try {
+      await store.commit({
+        kind: SESSION_KIND,
+        id: sessionId,
+        expectedVersion: current.version,
+        metadata: encodeMetadata({ ...rest, ...(packId === undefined ? {} : { pack: { id: packId } }) } satisfies Persisted),
+        secureBody: secureBodyFor(sessionId),
+      });
+      return;
+    } catch (error) {
+      if (attempt >= 2 || (error as { code?: unknown } | undefined)?.code !== "STORAGE_CONFLICT") throw error;
+    }
+  }
 }
 
 /** Internal canonical lifecycle projection; ordinary open still hides permanently ended Sessions. */

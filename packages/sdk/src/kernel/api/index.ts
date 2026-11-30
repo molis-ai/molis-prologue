@@ -6,6 +6,7 @@ export {
   type ClockReading,
   type ExactRef,
   type OwnerScope,
+  type PackageSource,
   type PrologueError,
   type PrologueErrorCode,
   type ProviderReason,

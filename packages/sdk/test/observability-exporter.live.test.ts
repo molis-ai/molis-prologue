@@ -52,8 +52,6 @@ describe("exporter 槽（真实 Node Host、真文件）", () => {
   it("内置 JSONL exporter 经 App 的 emit 追加到真文件：每行可解析、按 seq 有序、没有裸路径", async () => {
     const project = temp("exp-proj-");
     const out = join(temp("exp-out-"), "audit.jsonl");
-    // Readiness, not a delay: resolves once the line for the completed run has actually been appended.
-    const completedWritten = Promise.withResolvers<void>();
     const runtime = await createRuntime({
       app: APP,
       host: scriptedNodeHost(temp("exp-store-"), [readCall, says("done")]),
@@ -65,10 +63,7 @@ describe("exporter 槽（真实 Node Host、真文件）", () => {
           implementation: "jsonl-file",
           version: "1",
           // I/O 是 App 的：SDK 只交序列化好的行。
-          impl: createLineExporter({ emit: async (lines) => {
-            await appendFile(out, lines, "utf8");
-            if (lines.includes('"kind":"run-completed"')) completedWritten.resolve();
-          } }),
+          impl: createLineExporter({ emit: (lines) => appendFile(out, lines, "utf8") }),
         },
       },
     });
@@ -93,7 +88,12 @@ describe("exporter 槽（真实 Node Host、真文件）", () => {
       });
     });
     expect(end.type).toBe("completed");
-    await completedWritten.promise;
+    /*
+     * The terminal event only queues the last batch: export is batched and async, and `emit` is the App's own I/O, so
+     * the append can still be in flight when the run ends. Shutdown is where the Runtime drains every queued batch and
+     * waits for the App's emit to finish; read the file after that, not after a guess at how long a write takes.
+     */
+    await runtime.shutdown();
     const text = readFileSync(out, "utf8");
     const entries = text.trim().split("\n").map((line) => JSON.parse(line) as AuditEntry);
     expect(entries[0]?.kind).toBe("run-started");

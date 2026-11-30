@@ -19,7 +19,6 @@ export type {
   McpRequestGuardLease,
 } from "../core/index.js";
 export {
-  fingerprintShape,
   prepareMcpCall,
   redactMcpError,
   toolRegistrationsFrom,

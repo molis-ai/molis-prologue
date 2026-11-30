@@ -171,12 +171,12 @@ async function saveThenReads() {
   const receipt = `saved record r-42 at version 7. Outcome is final; do not call save again for this request.\n${"p".repeat(1_500)}`;
   const saves: string[] = [];
   const save: ToolRunner = async (call) => { saves.push(JSON.stringify(call.args)); return receipt; };
-  const pack: ScenarioPack = { id: "app-records", version: "1.0.0", source: { kind: "app-embedded" }, needs: { hostCapabilities: [], executors: ["save"] },
+  const pack: ScenarioPack = { id: "app-records", needs: { hostCapabilities: [] },
     permissions: { tools: ["save"], network: [], paths: [] }, memory: { scope: "session", write: "deny" },
     roster: [{ role: "assistant", skills: [], writes: true }], planning: { plannedBy: "assistant", planFirst: false }, config: {},
-    tools: [{ executor: "save", registration: { name: "save", version: "1", description: "save a record",
+    tools: [{ executor: "save", registration: { name: "save", description: "save a record",
       parameters: { type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false },
-      effectKind: "mutate-external" as const, gate: "broker" as const, timeoutMs: 5000, idempotency: "none" as const } }] };
+      effectKind: "mutate-external" as const, gate: "broker" as const, timeoutMs: 5000 } }] };
   const turns = [callTool("s1", "save", JSON.stringify({ id: "r-42" })), ...Array.from({ length: 7 }, (_, i) => readCall(`c${i + 1}`)), says("done")];
   const runtime = await createRuntime({
     app: APP,
