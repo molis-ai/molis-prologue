@@ -77,8 +77,15 @@ export interface StdioServerSpec {
   readonly argv?: readonly string[];
   /** 相对授权根的工作目录。 */
   readonly cwd?: string;
-  /** 允许透传的环境变量名。**名单之外一律不给**——密钥不靠环境变量漏过去。 */
+  /**
+   * 允许透传的环境变量名。**名单之外一律不给**——密钥不靠环境变量漏过去。
+   *
+   * 不给就用 `DEFAULT_MCP_ENV_ALLOWLIST`，其中的代理变量值里带用户名 / 密码时那一个不给
+   * （见 `onDiagnostic`）。这里**点名**的变量原样透传——那是 App 的决定。
+   */
   readonly envAllowlist?: readonly string[];
+  /** 起进程时有哪个缺省透传的变量没给、为什么。不带变量的值。 */
+  readonly onDiagnostic?: (diagnostic: McpStdioDiagnostic) => void;
   /** 一次请求等多久。 */
   readonly requestTimeoutMs?: number;
   /**
@@ -162,7 +169,7 @@ async function authorizeStdioOutbound(
  * 不点名时透传哪几个环境变量。
  *
  * 和工作区跑命令那一处同一套名单起点，外加子进程常用的临时目录、用户名、XDG 目录与
- * 企业代理。**空名单起不来任何服务**：没有 `PATH` 就找不到可执行文件，而那不是
+ * 企业代理（代理地址带用户名 / 密码时那一个不给，见 `StdioServerSpec.envAllowlist`）。**空名单起不来任何服务**：没有 `PATH` 就找不到可执行文件，而那不是
  * 「更安全」，是「不可用」。密钥不靠这几个漏出去——要密钥的服务在清单里声明类别，
  * 由 Host 注入；注入类变量（`LD_*`、`DYLD_*`、`NODE_OPTIONS`…）与 `SSH_AUTH_SOCK`
  * 由 Host 硬拦，写进名单也不给。
@@ -186,6 +193,58 @@ export const DEFAULT_MCP_ENV_ALLOWLIST = [
   "https_proxy",
   "no_proxy",
 ] as const;
+
+/** 缺省名单里会带上凭据的那几个：代理地址可以写成 `http://用户:密码@代理`。 */
+const PROXY_VARIABLES: ReadonlySet<string> = new Set(["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"]);
+
+/** 起 stdio 子进程时记下的一条诊断。**不带变量的值，也不带里面的凭据。** */
+export interface McpStdioDiagnostic {
+  readonly kind: "env-withheld";
+  readonly variable: string;
+  /**
+   * `proxy-userinfo`：值里带用户名或密码；`env-unreadable`：这一侧读不到进程环境（例如 WebView），
+   * 查不了有没有带，就不给。要给就在 `envAllowlist` 里点名。
+   */
+  readonly reason: "proxy-userinfo" | "env-unreadable";
+  readonly message: string;
+}
+
+/** 一个代理地址里带没带用户名 / 密码。没写 scheme 的按 `http://` 读；读不成时见 `@` 就当带了。 */
+function carriesUserinfo(value: string): boolean {
+  const text = value.trim();
+  try {
+    const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `http://${text}`);
+    return url.username !== "" || url.password !== "";
+  } catch {
+    return text.includes("@");
+  }
+}
+
+/**
+ * 缺省名单：代理变量的值带凭据时那一个不给，其余照给。
+ *
+ * 子进程是第三方代码：`http://user:pass@proxy` 原样递过去，就是把一份凭据交给了外面。
+ * 值在这一侧读（Node Host 与 SDK 同进程，读到的就是 Host 要透传的那一份）；读不到进程
+ * 环境时查不了，代理变量一律不给。诊断只说哪个变量、为什么，不带值。
+ */
+function defaultEnvAllowlist(note: ((diagnostic: McpStdioDiagnostic) => void) | undefined): readonly string[] {
+  const env = (globalThis as { process?: { env?: Readonly<Record<string, string | undefined>> } }).process?.env;
+  return DEFAULT_MCP_ENV_ALLOWLIST.filter((name) => {
+    if (!PROXY_VARIABLES.has(name)) return true;
+    const value = env === undefined ? undefined : env[name];
+    if (env !== undefined && (value === undefined || !carriesUserinfo(value))) return true;
+    const reason = env === undefined ? "env-unreadable" : "proxy-userinfo";
+    note?.({
+      kind: "env-withheld",
+      variable: name,
+      reason,
+      message: reason === "proxy-userinfo"
+        ? `${name} was not passed to the MCP server: its proxy address carries a user name or password. List it in envAllowlist to pass it anyway.`
+        : `${name} was not passed to the MCP server: the environment could not be checked for proxy credentials here. List it in envAllowlist to pass it anyway.`,
+    });
+    return false;
+  });
+}
 
 /** 一条连上的 stdio 会话：能发请求，也能关掉。 */
 export interface McpStdioSession {
@@ -237,7 +296,7 @@ export async function openMcpStdio(input: {
     executable: input.spec.executable,
     argv: input.spec.argv ?? [],
     cwd: input.spec.cwd ?? ".",
-    envAllowlist: input.spec.envAllowlist ?? DEFAULT_MCP_ENV_ALLOWLIST,
+    envAllowlist: input.spec.envAllowlist ?? defaultEnvAllowlist(input.spec.onDiagnostic),
     timeoutMs,
   });
 

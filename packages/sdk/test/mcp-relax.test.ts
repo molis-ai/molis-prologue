@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { openMcpStdio, type McpProcessPort, type PrologueError } from "../src/index.js";
+import { afterEach, describe, expect, it } from "vitest";
+import { openMcpStdio, type McpProcessPort, type McpStdioDiagnostic, type PrologueError } from "../src/index.js";
 import { callOverStdio } from "../src/experimental.js";
 import { mintRef } from "../src/kernel/core/index.js";
 import {
@@ -26,15 +26,18 @@ function fakeServer(input: {
   ) => object | undefined;
   /** 收到我们回给对方那一笔请求（没有 method、带 result）的时候。 */
   readonly onReply?: (id: unknown, result: unknown, push: (line: object) => void) => void;
-}): McpProcessPort & { readonly sent: Record<string, unknown>[] } {
+}): McpProcessPort & { readonly sent: Record<string, unknown>[]; readonly opened: { readonly envAllowlist: readonly string[] }[] } {
   let out = "";
   const sent: Record<string, unknown>[] = [];
+  const opened: { readonly envAllowlist: readonly string[] }[] = [];
   const push = (line: object): void => {
     out += `${JSON.stringify(line)}\n`;
   };
   return {
     sent,
-    async openInteractive() {
+    opened,
+    async openInteractive(request) {
+      opened.push({ envAllowlist: [...request.envAllowlist] });
       return { sessionId: "fake" };
     },
     async writeInteractive({ text }) {
@@ -88,6 +91,64 @@ const failure = (go: () => Promise<unknown>): Promise<PrologueError> =>
     },
     (error: unknown) => error as PrologueError,
   );
+
+describe("缺省透传的代理变量不把凭据交给第三方子进程", () => {
+  const saved = { HTTPS_PROXY: process.env.HTTPS_PROXY, HTTP_PROXY: process.env.HTTP_PROXY };
+  afterEach(() => {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+
+  it("**缺省名单下带用户名密码的那个代理变量不给**，诊断只说为什么、不带值", async () => {
+    process.env.HTTPS_PROXY = "http://u:p@proxy:8080";
+    process.env.HTTP_PROXY = "http://proxy:8080";
+    const port = fakeServer({ tools: TOOLS });
+    const noted: McpStdioDiagnostic[] = [];
+    const session = await open(port, { spec: { ...SPEC, onDiagnostic: (one) => void noted.push(one) } });
+    try {
+      const passed = port.opened[0]!.envAllowlist;
+      expect(passed).not.toContain("HTTPS_PROXY");
+      // 别的照给：没带凭据的代理、NO_PROXY、PATH。
+      expect(passed).toEqual(expect.arrayContaining(["HTTP_PROXY", "NO_PROXY", "no_proxy", "PATH"]));
+      expect(noted).toEqual([expect.objectContaining({ kind: "env-withheld", variable: "HTTPS_PROXY", reason: "proxy-userinfo" })]);
+      const said = JSON.stringify(noted);
+      expect(said).not.toContain("u:p");
+      expect(said).not.toContain("proxy:8080");
+    } finally {
+      await session.close();
+    }
+  });
+
+  it("**不带凭据的代理地址照给**", async () => {
+    process.env.HTTPS_PROXY = "http://proxy:8080";
+    const port = fakeServer({ tools: TOOLS });
+    const noted: McpStdioDiagnostic[] = [];
+    const session = await open(port, { spec: { ...SPEC, onDiagnostic: (one) => void noted.push(one) } });
+    try {
+      expect(port.opened[0]!.envAllowlist).toContain("HTTPS_PROXY");
+      expect(noted.filter((one) => one.variable === "HTTPS_PROXY")).toEqual([]);
+    } finally {
+      await session.close();
+    }
+  });
+
+  it("**App 在服务器的名单里点名的，带凭据也原样给**：那是 App 的决定", async () => {
+    process.env.HTTPS_PROXY = "http://u:p@proxy:8080";
+    const port = fakeServer({ tools: TOOLS });
+    const noted: McpStdioDiagnostic[] = [];
+    const session = await open(port, {
+      spec: { ...SPEC, envAllowlist: ["PATH", "HTTPS_PROXY"], onDiagnostic: (one) => void noted.push(one) },
+    });
+    try {
+      expect(port.opened[0]!.envAllowlist).toEqual(["PATH", "HTTPS_PROXY"]);
+      expect(noted).toEqual([]);
+    } finally {
+      await session.close();
+    }
+  });
+});
 
 describe("协议版本按集合协商", () => {
   it("**报最新那一版，对方回一版我们认得的就按它说**", async () => {

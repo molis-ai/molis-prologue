@@ -16,7 +16,7 @@
 
 - **槽（可换执行逻辑）：** 走 `tool-source` 那条缝（**闭集里还没有，见 §3.7.1**）。
   - **可用性：** `tool-source` 📋 暂未进闭集，整张槽状态表见 [AGENTS.md §3.7.1](../../../../AGENTS.md)。传输级逐请求授权由 `StdioServerSpec.guard` / `HttpServerSpec.guard`（`McpRequestGuard`）提供结构化窄口（含 `tool` 名称与参数、`assertCurrent`、`onDispatched`、`assertResultCurrent`），消费方无需拦截管道或重解析 JSON-RPC 线协议。
-- **可配（`config.<模块>`）：** 连哪些服务器、超时、是否信某台服务器的 `readOnlyHint`（`trustReadOnlyHint`，缺省不信）、清单最多拉几页（`maxListPages`）、子进程透传哪些环境变量（`envAllowlist`，缺省 `DEFAULT_MCP_ENV_ALLOWLIST`：`PATH`/`HOME`/`LANG`/`TZ`/`TMPDIR`/`USER`/常用 `XDG_*`/代理变量）、资源读的内联阈值（`ResourceReadLimits`，缺省 32 768 字）。征求的字段数、选项数、说明长度这一层不设人工上限（进等人账本时那一侧的题数 / 选项上限归 `effect-policy` 的 `questionnaire`）。
+- **可配（`config.<模块>`）：** 连哪些服务器、超时、是否信某台服务器的 `readOnlyHint`（`trustReadOnlyHint`，缺省不信）、清单最多拉几页（`maxListPages`）、子进程透传哪些环境变量（`envAllowlist`，缺省 `DEFAULT_MCP_ENV_ALLOWLIST`：`PATH`/`HOME`/`LANG`/`TZ`/`TMPDIR`/`USER`/常用 `XDG_*`/代理变量；缺省名单下 `HTTP(S)_PROXY` 的值带用户名或密码时那一个不给、经 `onDiagnostic` 报一条不带值的诊断，读不到进程环境时代理变量一律不给；App 在 `envAllowlist` 里点名的原样给；`NO_PROXY` 不受影响）、资源读的内联阈值（`ResourceReadLimits`，缺省 32 768 字）。征求的字段数、选项数、说明长度这一层不设人工上限（进等人账本时那一侧的题数 / 选项上限归 `effect-policy` 的 `questionnaire`）。
 - **不可配（硬边界）：** MCP 来的工具走同一本目录、同一道门，不开旁路；写类调用结果真丢失进对账、不自动重放；stdio 起进程 `shell: false`，注入类环境变量（`LD_*`、`DYLD_*`、`NODE_OPTIONS`、`RUBYOPT`、`PERL5OPT`）与 `SSH_AUTH_SOCK` 由 Host 硬拦，写进名单也不给；OAuth 只走回环回调 + `state` + PKCE，令牌只进 Host 凭据口、和模型钥匙分槽；资源与提示内容是不可信数据，`system` 角色不收。
 
 判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**

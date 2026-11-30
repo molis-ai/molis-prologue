@@ -546,6 +546,7 @@ McpResourceContent
 McpResourcePort
 McpResourceSpec
 McpSnapshot
+McpStdioDiagnostic
 McpStdioSession
 McpToolSpec
 McpTransport
@@ -6874,6 +6875,14 @@ export interface McpProcessPort {
     closeInteractive(sessionId: string): Promise<void>;
 }
 
+mcp/plugin/stdio.d.ts :: McpStdioDiagnostic
+export interface McpStdioDiagnostic {
+    readonly kind: "env-withheld";
+    readonly variable: string;
+    readonly reason: "proxy-userinfo" | "env-unreadable";
+    readonly message: string;
+}
+
 mcp/plugin/stdio.d.ts :: McpStdioSession
 export interface McpStdioSession {
     request(build: (id: number) => JsonRpcRequest, control?: McpRequestControl): Promise<Readonly<Record<string, unknown>>>;
@@ -6913,6 +6922,7 @@ export interface StdioServerSpec {
     readonly argv?: readonly string[];
     readonly cwd?: string;
     readonly envAllowlist?: readonly string[];
+    readonly onDiagnostic?: (diagnostic: McpStdioDiagnostic) => void;
     readonly requestTimeoutMs?: number;
     readonly trustReadOnlyHint?: boolean;
     readonly maxListPages?: number;

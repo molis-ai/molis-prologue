@@ -32,6 +32,7 @@ export {
   DEFAULT_MCP_ENV_ALLOWLIST,
   DEFAULT_MCP_REQUEST_TIMEOUT_MS,
   type McpProcessPort,
+  type McpStdioDiagnostic,
   type McpStdioSession,
   type StdioServerSpec,
 } from "../plugin/stdio.js";

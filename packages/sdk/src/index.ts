@@ -1089,6 +1089,7 @@ export type {
   McpLiveSession,
   McpProcessPort,
   McpRequestControl,
+  McpStdioDiagnostic,
   McpStdioSession,
   StdioServerSpec,
 } from "./mcp/api/index.js";
