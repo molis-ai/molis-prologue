@@ -13,16 +13,19 @@ import { createMemorySurface } from "../src/testing/api/index.js";
  * another Session's interface is neither listed nor usable.
  */
 
+// Waits on the run's own events, with no clock of its own: the test's timeout is the only bound.
 function watch(run: Run) {
   const events: ModelEvent[] = [];
-  run.subscribe(event => { events.push(event); });
-  const until = (type: ModelEvent["type"] | "terminal") => new Promise<ModelEvent>((resolve, reject) => {
-    const timer = setInterval(() => {
-      const found = events.find(event => type === "terminal" ? ["completed", "failed", "cancelled"].includes(event.type) : event.type === type);
-      if (found) { clearInterval(timer); clearTimeout(limit); resolve(found); }
-    }, 5);
-    const limit = setTimeout(() => { clearInterval(timer); reject(new Error(`no ${type}: ${events.map(e => e.type).join(",")}`)); }, 4000);
+  const waiting: { readonly match: (event: ModelEvent) => boolean; readonly resolve: (event: ModelEvent) => void }[] = [];
+  run.subscribe(event => {
+    events.push(event);
+    for (const one of [...waiting]) if (one.match(event)) { waiting.splice(waiting.indexOf(one), 1); one.resolve(event); }
   });
+  const until = (type: ModelEvent["type"] | "terminal") => {
+    const match = (event: ModelEvent) => type === "terminal" ? ["completed", "failed", "cancelled"].includes(event.type) : event.type === type;
+    const found = events.find(match);
+    return found !== undefined ? Promise.resolve(found) : new Promise<ModelEvent>(resolve => { waiting.push({ match, resolve }); });
+  };
   return { events, until };
 }
 const sse = (response: ServerResponse, delta: object) => {
@@ -37,7 +40,20 @@ const pack: ScenarioPack = { id: "business-actions", version: "1.0.0", source: {
   permissions: { tools: [], network: [], paths: [] }, memory: { scope: "session", write: "deny" },
   roster: [{ role: "assistant", skills: [], writes: true }], planning: { plannedBy: "assistant", planFirst: false }, config: {}, tools: [] };
 
-async function fixture(handler: (body: any, response: ServerResponse, turn: number) => void, observationTtlMs?: number) {
+/**
+ * A wall clock that stands still until the test moves it, so time passes on the page only where the test says. The
+ * monotonic reading stays real: nothing here measures with it, and the Runtime requires it never to run backwards.
+ */
+function stillClock() {
+  const base = Date.now();
+  let moved = 0;
+  return {
+    read: async () => ({ wallTimeMs: base + moved, monotonicMs: performance.now() }),
+    advance(ms: number) { moved += ms; },
+  };
+}
+
+async function fixture(handler: (body: any, response: ServerResponse, turn: number) => void, observationTtlMs?: number, clock?: ReturnType<typeof stillClock>) {
   const home = mkdtempSync(join(tmpdir(), "prologue-app-surfaces-"));
   const requests: any[] = [];
   let turn = 0;
@@ -47,7 +63,8 @@ async function fixture(handler: (body: any, response: ServerResponse, turn: numb
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); if (!address || typeof address === "string") throw new Error("missing endpoint");
-  const runtime = await createRuntime({ app: { appId: "prologue.app-surfaces", appVersion: "1.0.0" }, host: createNodeHost({ storageRoot: join(home, "store") }),
+  const host = createNodeHost({ storageRoot: join(home, "store") });
+  const runtime = await createRuntime({ app: { appId: "prologue.app-surfaces", appVersion: "1.0.0" }, host: clock === undefined ? host : { ...host, readClock: clock.read },
     preset: "local-agent", network: { model: true, loopback: true }, posture: { sandbox: "workspace-write", approval: "untrusted" },
     // What an App like Molis writes: looking is allowed, every action on a page stops for the person.
     ...(observationTtlMs === undefined ? {} : { surfaces: { limits: { observationTtlMs, maxObservationBytes: 1024 * 1024 } } }),
@@ -182,7 +199,13 @@ const clickSteps = (state: { target: string; observation: string }) => (body: an
 };
 
 it("an approval that takes longer than the observation stays fresh for still acts, on the same page", async () => {
-  const f = await fixture(clickSteps({ target: "", observation: "" }), 300);
+  /*
+   * On the real clock this needed observe → model round trip → prepare to fit inside the 300 ms the observation lives,
+   * which a busy machine does not promise. The page's clock stands still instead, and only the person's wait moves
+   * it, by more than the observation's whole life.
+   */
+  const clock = stillClock();
+  const f = await fixture(clickSteps({ target: "", observation: "" }), 300, clock);
   try {
     const session = await f.runtime.sessions.create({ pack, executors: {} });
     const page = createMemorySurface({ scope: "https://example.test" });
@@ -190,7 +213,7 @@ it("an approval that takes longer than the observation stays fresh for still act
     const started = await f.runtime.startAgentRun({ session, workspace: "app", start: f.start(), agent: { idempotencyKey: "slow", mode: "build", toolNames: [...APP_MODE_SURFACE_TOOLS] } });
     const run = watch(started.run);
     const asked = await run.until("awaiting-approval") as Extract<ModelEvent, { type: "awaiting-approval" }>;
-    await new Promise(resolve => setTimeout(resolve, 800));
+    clock.advance(800);
     await f.runtime.effects.pendings.answer(asked.pendingRef, { kind: "effect-approval", answer: "allow" }, await f.runtime.readClock());
     expect((await run.until("terminal")).type).toBe("completed");
     expect(page.acts()).toBe(1);
