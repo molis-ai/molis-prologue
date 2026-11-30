@@ -11505,8 +11505,10 @@ export interface WaitSources {
     pending(id: string): {
         readonly kind: string;
         readonly state: "open" | "settled" | "expired" | "cancelled";
+        readonly session?: string;
     } | undefined;
     holds(board: string, node: string, wait: string): boolean;
+    related?(session: string): ReadonlySet<string>;
 }
 
 orchestration/core/waits.d.ts :: WaitState

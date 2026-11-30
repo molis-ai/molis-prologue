@@ -366,7 +366,7 @@ interface CollaborationHost {
 - 等待：条件组、四态观察、`pending` 与 `external` 两种新条件、模型工具 `board-wait` 与三个简写、一个节点一个等待、写入顺序与落盘、重开对账、去掉吞异常与 `resumed`、期限规则。
 - 外部检查器口（每次复核）、队列里的技术检查（保留前缀、单独一道、有界退避、键含检查代次）、重启只补一次。
 - 接续记录（修订号 CAS、deliver / start 两种占用、绑定前复核）、App 协作口（`admitDispatch`、`startContinuation`）、按 `findAgentStart` 恢复（开跑记录带 Run 引用）；删掉 `onYieldSettled` 与写回里的 `wakeRun` 判定。
-- 重试规则；App-tools 模式下带绑定的协作；需要文件执行权的委派走 `addNode` + `handOver` + `startAgentRun`。
+- 重试规则；App-tools 模式（113-7 `PS-08` 起即没有 `rootRef` 的跑）下带绑定的协作；需要文件执行权的委派走 `addNode` + `handOver` + `startAgentRun`。
 - `InputRef` 类型与两个输入引用字段（形状）；`attemptOf` 供 App 把自己的对象挂回节点。
 
 ## 不包含

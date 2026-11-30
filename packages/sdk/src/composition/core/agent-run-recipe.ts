@@ -22,6 +22,7 @@ import {
   deferredRoster,
   splitDeferredTools,
   SYSTEM_TOOL_NAMES,
+  WORKSPACE_TOOL_NAMES,
   BOUND_ONLY_TOOL_NAMES,
   type DeferredSplit,
   type DynamicTool,
@@ -38,15 +39,33 @@ export function admitGrantTools(grants: AgentRunGrants | undefined, tools: Pick<
 
 /**
  * 开始输入点了这一跑没有的工具名、档案或运行授权点了这台 Runtime 上根本不存在的（授权名单在准入时已滤掉）：都滤掉照常开跑（换包前存下的名单、已退役的工具），
- * 记一条开发期诊断（`tool-names-ignored`）让 App 知道该清名单了，不改业务结果。
+ * 记一条开发期诊断（`tool-names-ignored`）让 App 知道该清名单了，不改业务结果。没有根的跑里，档案与授权点的工作区文件 / 命令工具
+ * （`offRoot`）也一样滤掉记诊断：它们这一跑不可用，授了也什么都不放。
  */
 function screenToolNames(ledger: AuditEntry[], available: readonly string[], known: readonly string[],
-  startNames: readonly string[] | undefined, profileNames: readonly string[] | undefined, grantNames: readonly string[] | undefined): void {
+  startNames: readonly string[] | undefined, profileNames: readonly string[] | undefined, grantNames: readonly string[] | undefined,
+  offRoot: (name: string) => boolean): void {
   const ignored = [...new Set([...(startNames ?? []).filter((name) => !available.includes(name)),
-    ...[...(profileNames ?? []), ...(grantNames ?? [])].filter((name) => !known.includes(name))])].sort();
+    ...[...(profileNames ?? []), ...(grantNames ?? [])].filter((name) => !known.includes(name) || offRoot(name))])].sort();
   if (ignored.length > 0) {
     ledger.push({ seq: ledger.length + 1, kind: "tool-names-ignored", detail: `Tools this run cannot use were left out: ${ignored.join(", ")}.` });
   }
+}
+
+/**
+ * 没有根的跑里点名了只靠工作区工具才用得了的 Skill：和工具名单同一条宽容规则，滤掉照常开跑，记同一种开发期诊断。
+ * 别的点名照旧按天花板核（点了根本不存在的 Skill 仍失败）。有根、或没点名时原样返回。
+ */
+function withoutRootOnlySkills(agent: AgentLaunch["agent"], rootRef: AgentLaunch["rootRef"], skills: AgentLaunch["skillSnapshot"],
+  available: readonly string[], ledger: AuditEntry[]): AgentLaunch["agent"] {
+  if (rootRef !== undefined || agent.skillNames === undefined) return agent;
+  const here = new Set(skills.catalog({ capabilities: available }).entries.map((entry) => entry.id));
+  const withRoot = new Set(skills.catalog({ capabilities: [...available, ...WORKSPACE_TOOL_NAMES] }).entries.map((entry) => entry.id));
+  const rootOnly = agent.skillNames.filter((name) => !here.has(name) && withRoot.has(name));
+  if (rootOnly.length < 1) return agent;
+  ledger.push({ seq: ledger.length + 1, kind: "tool-names-ignored",
+    detail: `Skills that need a workspace tool were left out (this run has no authorized root): ${[...rootOnly].sort().join(", ")}.` });
+  return { ...agent, skillNames: agent.skillNames.filter((name) => !rootOnly.includes(name)) };
 }
 
 /** 这台 Runtime 上存在的工具名：系统闭集、目录里的登记、这一跑的动态工具。不在这里的名字是「根本没有」，不是「没给」。 */
@@ -211,7 +230,13 @@ function freezeAgentMemory(
     ? Object.freeze({ ...startSnapshot, memory: memoryFact,
         fingerprint: fingerprintText(JSON.stringify([startSnapshot.fingerprint, session.ref, rootRef, grants, memoryFact, config.memory])),
       })
-    : grants === undefined ? startSnapshot : Object.freeze({ ...startSnapshot,
+    : grants === undefined ? Object.freeze({ ...startSnapshot,
+        /*
+         * 有根没根是这一次开始的一部分：同一个键先有根后没根是两次不同的开始，撞键就冲突。只记「有没有」不记哪一个：
+         * 进程重开后同一个目录重新授权会换根 id，同键同内容续上那一次仍应被接受（和本批之前一样）。
+         */
+        fingerprint: fingerprintText(JSON.stringify([startSnapshot.fingerprint, rootRef === undefined ? "no-root" : "rooted"])),
+      }) : Object.freeze({ ...startSnapshot,
         fingerprint: fingerprintText(JSON.stringify([startSnapshot.fingerprint, session.ref, rootRef, grants])),
       });
   const runMemory = memoryFact.recall ? bindRunMemory({
@@ -304,8 +329,9 @@ export function freezeAgentRecipe(
     agent.characterRef === undefined
       ? undefined
       : characters.resolve(agent.characterRef);
+  const offRoot = (name: string): boolean => rootRef === undefined && WORKSPACE_TOOL_NAMES.has(name);
   screenToolNames(scope.ledgerFailures, available, knownToolNames(tools, dynamicTools), agent.toolNames,
-    profile?.input.tools, launch.startInput.grants?.toolNames);
+    profile?.input.tools, launch.startInput.grants?.toolNames, offRoot);
   /*
    * 本 Run 的 Skill 定义。**开跑这一刻冻一份**，目录摘要、精确
    * 版本、正文 / 参数 / 配方 / 工具需求和来源检查都认它；后面登记
@@ -315,6 +341,7 @@ export function freezeAgentRecipe(
    * 和定义就可能来自两份不同的表。
    */
   const skillSnapshot = skills.snapshot();
+  const startAgent = withoutRootOnlySkills(agent, rootRef, skillSnapshot, available, scope.ledgerFailures);
   const frozenWorkspaces =
     subagentOptions === undefined || rootRef === undefined
       ? undefined
@@ -326,7 +353,7 @@ export function freezeAgentRecipe(
           lookup: (ref) => workspace.get(ref),
         });
   const startSnapshot = freezeStart({
-    start: agent,
+    start: startAgent,
     posture,
     assembled,
     defaultMaxTurns: config.agent.maxTurns,
@@ -367,7 +394,8 @@ export function freezeAgentRecipe(
     ...(collaboration === undefined ? {} : { collaboration }),
   });
 
-  if (grants !== undefined && grants.toolNames.some((name) => !isToolAllowed(startSnapshot, name) || !available.includes(name))) {
+  // 没有根时授权里的工作区工具已在上面滤掉记诊断（授了也什么都不放），不因它拒跑。
+  if (grants !== undefined && grants.toolNames.some((name) => !offRoot(name) && (!isToolAllowed(startSnapshot, name) || !available.includes(name)))) {
     throw createPrologueError("AGENT_START_INVALID", "Run grants may name only tools available to this Run.");
   }
   const { resolved, runMemory } = freezeAgentMemory(scope, launch, withDynamicFingerprint(startSnapshot, dynamicTools), config);

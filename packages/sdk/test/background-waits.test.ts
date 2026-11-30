@@ -85,13 +85,15 @@ describe("后台命令属于会话：有上限、能等、能停、跨重启", (
 });
 
 describe("等待（统一协作合同）：步骤上的一组条件、四态观察、按组判定，等待是结果的权威", () => {
-  type Seen = { state: "open" | "settled" | "expired" | "cancelled"; kind: string };
+  type Seen = { state: "open" | "settled" | "expired" | "cancelled"; kind: string; session?: string };
   const setup = () => {
     const tasks = new Map<string, BackgroundTask>(), envelopes = new Map<string, { state: string; from: string; to: string }>();
     const replies = new Map<string, { id: string; atMs?: number }>();
     const nodes = new Map<string, { state: "running" | "succeeded" | "failed" | "cancelled" | "needs-reconciliation" | "waiting"; holder?: string; endedAtMs?: number }>();
     const questions = new Map<string, Seen>();
     const output = new Map<string, string>();
+    const related = new Map<string, ReadonlySet<string>>();
+    const peeked: string[] = [];
     const kept = memoryStore<unknown>();
     /** What the registry asked of the board, in order. */
     const board: string[] = [];
@@ -113,6 +115,7 @@ describe("等待（统一协作合同）：步骤上的一组条件、四态观�
       sources: {
         command: (id) => tasks.get(id),
         commandOutput: async (id, cursor, match) => {
+          peeked.push(id);
           const text = (output.get(id) ?? "").slice(cursor);
           const line = match === undefined ? (text ? "" : undefined) : text.split("\n").find((one) => match.test(one));
           return { text, cursor: (output.get(id) ?? "").length, ...(line === undefined ? {} : { matched: line }) };
@@ -122,6 +125,7 @@ describe("等待（统一协作合同）：步骤上的一组条件、四态观�
         node: (b, id) => nodes.get(`${b}/${id}`),
         pending: (id) => questions.get(id),
         holds: (_board, _node, wait) => !dropped.has(wait),
+        related: (session) => related.get(session) ?? new Set([session]),
       },
     });
     const task = (id: string, state: BackgroundTask["state"], exitCode?: number, endedAtMs?: number): void => {
@@ -132,7 +136,7 @@ describe("等待（统一协作合同）：步骤上的一组条件、四态观�
       scope: { board: "p", node: "step", generation: 1 }, on, mode: "all", until: "success", onFailure: "block", onEarlyContinue: "keep",
       deadlineMs: clock + 5_000, autoContinue: true, ...extra,
     });
-    return { tasks, envelopes, replies, nodes, questions, output, kept, board, make, task, arrangement, dropped, failArm: (on: boolean) => { failBoardArm = on; } };
+    return { tasks, envelopes, replies, nodes, questions, output, related, peeked, kept, board, make, task, arrangement, dropped, failArm: (on: boolean) => { failBoardArm = on; } };
   };
 
   it("RR-05 组判定：all/any 等成功；all + settled 等每一个落定，any + settled 先落定的那个就定；unknown 永远不算成功也不算失败", () => {
@@ -149,6 +153,40 @@ describe("等待（统一协作合同）：步骤上的一组条件、四态观�
     expect(judgeWait("any", "settled", ["failed", "pending"])).toBe("failed");
     expect(judgeWait("any", "settled", ["failed", "satisfied"])).toBe("satisfied");
     expect(judgeWait("any", "settled", ["unknown", "pending"])).toBe("waiting");
+  });
+
+  it("C-11：一次 Run 的等待只能落在自己会话与其派出链上；别的会话的命令、请求、问题、别的板上的步骤一律当作不存在，一个字不读", async () => {
+    const world = setup(), waits = world.make();
+    const a = mintRef("session", "a");
+    world.related.set("a", new Set(["a", "a-child"]));
+    const command = (id: string, session: string) => world.tasks.set(id, { id, session: mintRef("session", session), summary: `npm ${id}`, state: "running", startedAtMs: 1 });
+    command("theirs", "b"); command("own", "a"); command("kid", "a-child");
+    world.output.set("theirs", "TOKEN=other-session-secret\n");
+    world.envelopes.set("e-b", { state: "delivered", from: "b", to: "c" });
+    world.questions.set("q-b", { kind: "questionnaire", state: "open", session: "b" });
+    world.nodes.set("foreign/step", { state: "succeeded", holder: "b" });
+    world.nodes.set("p/handed", { state: "running", holder: "b" });
+    const byRun = (on: WaitCondition) => waits.arm({ session: a, by: "agent", arrangement: world.arrangement([on]), reason: "wait" }, clock);
+    for (const [on, said] of [
+      [{ kind: "command", task: "theirs", until: "output", match: "TOKEN=.*" }, "There is no background command theirs."],
+      [{ kind: "envelope", envelope: mintRef("envelope", "e-b") }, "There is no envelope e-b."],
+      [{ kind: "pending", pending: { ...mintRef("pending", "q-b"), revision: 1 } }, "There is no question q-b."],
+      [{ kind: "node", board: "foreign", node: "step" }, "There is no step step on board foreign."],
+    ] as const) {
+      const refused = await byRun(on as WaitCondition).then(() => undefined, (error: { code?: string; message?: string }) => error);
+      expect(refused).toMatchObject({ code: "WAIT_CONDITION_INVALID" });
+      expect(refused?.message).toContain(said);
+      expect(refused?.message).not.toContain("other-session-secret");
+    }
+    expect(world.peeked).toEqual([]);
+    expect(waits.list()).toEqual([]);
+    // Its own command, a subagent's command, and a step of its own board (even one handed to another session) still work.
+    for (const on of [{ kind: "command", task: "own", until: "exit" }, { kind: "command", task: "kid", until: "exit" }, { kind: "node", board: "p", node: "handed" }] as const) {
+      expect((await byRun(on as WaitCondition)).wait.state).toBe("waiting");
+    }
+    // The App's own call is not limited: it is the trusted assembler.
+    expect((await waits.arm({ session: a, by: "app", arrangement: world.arrangement([{ kind: "command", task: "theirs", until: "exit" }]), reason: "app" }, clock)).wait.state).toBe("waiting");
+    waits.close();
   });
 
   it("登记按序写、每步等落盘：先板后等待再看一眼；写不下去就撤回板上的那一步，整次失败", async () => {

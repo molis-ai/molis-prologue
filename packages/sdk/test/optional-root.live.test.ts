@@ -184,6 +184,23 @@ describe("a run without rootRef: App tools, skills, runners, grants and pure inf
     } finally { await f.close(); }
   });
 
+  it("without rootRef a grant or a skill that needs a workspace tool is filtered with a diagnostic, like a named tool, not refused", async () => {
+    const f = await fixture((_body, response) => say(response));
+    try {
+      f.runtime.skills.register({ id: "greet", label: "Greet the person", tools: [], body: "Say hello warmly." });
+      f.runtime.skills.register({ id: "summarize-file", label: "Summarize a file", tools: ["read"], requiresCapabilities: ["read"], body: "Read $path and summarize it." });
+      const { pack, executors } = businessPack({ lookup: async () => "", save: async () => "" });
+      const session = await f.runtime.sessions.create({ pack, executors });
+      const started = await f.runtime.startAgentRun({ session, start: f.start(), grants: { toolNames: ["save", "read", "write"], paths: [] },
+        agent: { idempotencyKey: "filtered", mode: "build", toolNames: ["save", "read"], skillNames: ["greet", "summarize-file"] } });
+      expect((await watch(started.run).until("terminal")).type).toBe("completed");
+      const said = f.runtime.ledgerFailures.filter(entry => entry.kind === "tool-names-ignored").map(entry => entry.detail).join("\n");
+      expect(said).toContain("read, write");
+      expect(said).toContain("summarize-file");
+      expect(f.workspaceCalls).toEqual([]);
+    } finally { await f.close(); }
+  });
+
   it("a session-stop hook can hold a run that only announced what it would do; the loop continues with the hook's reason, at most twice", async () => {
     const f = await fixture((_body, response, turn) => turn === 0 ? say(response, "现在去保存。") : turn === 1 ? call(response, "lookup", { id: "plan-7" }) : say(response, turn === 2 ? "Now saving." : turn === 3 ? "Saving now." : "all done"));
     try {

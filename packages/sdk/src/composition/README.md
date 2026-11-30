@@ -104,9 +104,9 @@ Skill 调用从普通工具的当前可见集合取得父权限，包含当前 S
 
 ## 有根与没有根的 Agent 运行
 
-`startAgentRun` 只有一个可选的 `rootRef`（113-7 `PS-08` / `OM-C01`，没有 `workspace` 模式）。准入（`agent-run-admission.ts`）只核：给了根就得是这台 Runtime 上可用的授权根（否则 `ROOT_NOT_FOUND`）；没有根时路径授权（`grants.paths`）和子任务目录（`subagents.workspaces` / `requireWorkspace` / `parentReads`）这两样本来落在根上的东西照实拒（`AGENT_START_INVALID`）。没有根的跑由 `applyRootReadiness`（`system-tool-readiness.ts`）把工作区文件 / 命令那几样（`WORKSPACE_TOOL_NAMES`）在这一跑的闭集里标不可用：不进模型名单，调用器门口报 `TOOL_UNAVAILABLE`，交不到任何执行器（含 Runtime 级执行器）手上，一次 Host 调用都没有。其余——会话包与动态工具、四级执行器让位（`runTool` → Runtime → 包 → 内置）、工具授权、技能、MCP、资料与资产、子任务、界面控制、`board-wait` 与后台叫醒——和有根时同一条路。显式 `toolNames: []` 是纯推理，不需要工具执行器槽。
+`startAgentRun` 只有一个可选的 `rootRef`（113-7 `PS-08` / `OM-C01`，没有 `workspace` 模式）。准入（`agent-run-admission.ts`）只核：给了根就得是这台 Runtime 上可用的授权根（否则 `ROOT_NOT_FOUND`）；没有根时路径授权（`grants.paths`）和子任务目录（`subagents.workspaces` / `requireWorkspace` / `parentReads`）这两样本来落在根上的东西照实拒（`AGENT_START_INVALID`）。开始输入、Character 或授权（`grants.toolNames`）点到的工作区工具、需要它们的 Skill（`requiresCapabilities`）不拒：和工具名单同一条宽容规则，滤掉照常开跑，记 `tool-names-ignored` 开发期诊断（授了也什么都不放）。开始指纹总记上有没有根（不记哪一个：重开后同一目录重新授权会换根 id），同一个幂等键有根没根各开一次就冲突。没有根的跑由 `applyRootReadiness`（`system-tool-readiness.ts`）把工作区文件 / 命令那几样（`WORKSPACE_TOOL_NAMES`）在这一跑的闭集里标不可用：不进模型名单，调用器门口报 `TOOL_UNAVAILABLE`，交不到任何执行器（含 Runtime 级执行器）手上，一次 Host 调用都没有。其余——会话包与动态工具、四级执行器让位（`runTool` → Runtime → 包 → 内置）、工具授权、技能、MCP、资料与资产、子任务、界面控制、`board-wait` 与后台叫醒——和有根时同一条路。显式 `toolNames: []` 是纯推理，不需要工具执行器槽。
 
-`board-wait` 仍须绑定当前持有节点的顶层 Run；未绑定时隐藏并拒绝执行。外部检查器的只读复核、持久化、取消与接续归现有编排主人，不授予工作目录或 shell 能力。见[业务等待合同](../../../../docs/slices/app-tools-waits.md)。
+`board-wait` 仍须绑定当前持有节点的顶层 Run；未绑定时隐藏并拒绝执行。**一次 Run 的等待（`by: "agent"`，含后台叫醒）只能落在自己会话、它的上级与它派出的全部子任务的东西上**（`WaitSources.related`，由 `assemble-orchestration.ts` 按子任务登记表算），以及自己那块板上的步骤；别的会话的后台命令、请求、问题、别的板上别人持有的步骤一律按「不存在」报 `WAIT_CONDITION_INVALID`，登记时就拒、一次都不看（C-11）。App 自己调 `runtime.waits.arm` 不受此限。外部检查器的只读复核、持久化、取消与接续归现有编排主人，不授予工作目录或 shell 能力。见[业务等待合同](../../../../docs/slices/app-tools-waits.md)。
 
 子任务装配在 `core/subagent-dispatch.ts` 连接原登记、启动屏障和取消；终态订阅、回报和交还在 `subagent-completion.ts`。任务图放置规则通过 orchestration 的窄口调用，装配不持有第二份任务图。
 
