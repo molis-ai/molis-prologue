@@ -99,7 +99,7 @@ export class EffectDispatch {
        */
       const hold = this.state.holdReason(id, entry);
       if (hold !== undefined) {
-        const cancelled: Held = { ...entry, state: "cancelled" };
+        const cancelled: Held = { ...entry, state: "cancelled", heldBack: true };
         await persist({ effects: [{ id, entry: cancelled }] });
         held.set(id, cancelled);
         throw createPrologueError("EFFECT_PAUSED_FOR_RECONCILE", hold);

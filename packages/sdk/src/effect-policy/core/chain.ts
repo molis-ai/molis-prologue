@@ -279,6 +279,11 @@ export interface Held {
   readonly grantId?: string;
   /** 见 `Effect.confirmedBy`。 */
   readonly confirmedBy?: EffectConfirmation;
+  /**
+   * 派出前被 `dispatchHold` 撤掉的（会话树停写）。人或 App 撤掉的那一笔同一指纹不复活；这一种不算人撤的，收口之后
+   * 同一件事再来是新的一笔。只在本进程里有意义（按指纹复用只在同一跑里），不落盘。
+   */
+  readonly heldBack?: true;
 }
 
 /** 收下一份提案：归属过 `freezeOrigin` 的判据（不合规就 `EFFECT_ORIGIN_INVALID`），空归属不留。 */
@@ -994,10 +999,10 @@ export function createEffectChain(input: {
         const existing = byFingerprint.get(proposal.inputFingerprint);
         const cached = existing === undefined ? undefined : held.get(existing);
         // 按指纹复用只在同一会话、同一跑里；别处拿同一指纹来照常过门。此刻规则说拒就拒，旧批准不再算数。
-        // 撤掉了、一次都没派过的那一笔（例如会话树停写时在派出前被撤）不复用：收口之后同一件事再来，是新的一笔。
+        // 会话树停写时在派出前被撤的那一笔不复用：收口之后同一件事再来，是新的一笔。人或 App 撤掉的照旧不复活。
         const reusable = existing !== undefined && cached !== undefined
           && cached.proposal.origin?.session === isolated.origin?.session && cached.proposal.origin?.run === isolated.origin?.run
-          && !(cached.state === "cancelled" && cached.dispatches === 0);
+          && cached.heldBack !== true;
         // 身份与根在准备那一刻定下：复用的那一笔用它自己落下的那一份，新的一笔现查。
         const permission = reusable ? cached.permission : located(isolated);
         const decision = resolvePreparedDecision(decide(proposal, permission), effectiveSaid);
