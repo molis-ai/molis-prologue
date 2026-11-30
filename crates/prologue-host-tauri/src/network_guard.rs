@@ -31,6 +31,20 @@ impl NetworkAllowance {
             NetworkChannel::Hook => self.hook,
         }
     }
+
+    /// 这一条通道的地址闸按哪份放行算。**网页通道不吃回环开关**：App 为本机模型 / MCP
+    /// 开的 `loopback` 是整台 Runtime 的，网页抓取是模型能点名任意网址的那条路——吃了
+    /// 这个开关，一页被注入的网页就能让模型去读本机服务。与 JS 侧 `channelAllowance` 一致。
+    pub fn for_channel(self, channel: NetworkChannel) -> Self {
+        if matches!(channel, NetworkChannel::Web) {
+            Self {
+                loopback: false,
+                ..self
+            }
+        } else {
+            self
+        }
+    }
 }
 
 /// 过闸之后的目标。`origin` 用来核「密钥只能送给签发许可时那个来源」。
@@ -144,7 +158,13 @@ pub async fn resolve_target(
         Host::Ipv6(ip) => vec![SocketAddr::new(ip.into(), port)],
         Host::Domain(host) => tokio::net::lookup_host((host, port))
             .await
-            .map_err(|_| denied("The request target could not be resolved."))?
+            // 解析失败不是地址闸的拒绝：可以再试、可以换备选（与 Node 侧同一个码）。
+            .map_err(|_| {
+                HostError::new(
+                    "NETWORK_RESOLVE_FAILED",
+                    "The request target could not be resolved.",
+                )
+            })?
             .collect(),
     };
     checked_addresses(addresses, allowance, target.url.scheme() == "http")
@@ -292,6 +312,36 @@ mod tests {
         assert!(
             checked_addresses(vec!["1.1.1.1:80".parse().unwrap()], &with_loopback, true).is_err()
         );
+    }
+
+    #[test]
+    fn web_channel_never_takes_the_loopback_allowance() {
+        let allowance = NetworkAllowance {
+            model: true,
+            web: true,
+            mcp: false,
+            hook: false,
+            loopback: true,
+        };
+        assert!(
+            check_target(
+                "http://127.0.0.1:8080/x",
+                &allowance.for_channel(NetworkChannel::Model)
+            )
+            .is_ok()
+        );
+        for url in [
+            "http://127.0.0.1:8080/x",
+            "https://127.0.0.1/x",
+            "https://localhost/x",
+            "https://169.254.169.254/latest",
+            "https://10.0.0.5/x",
+        ] {
+            assert!(
+                check_target(url, &allowance.for_channel(NetworkChannel::Web)).is_err(),
+                "{url}"
+            );
+        }
     }
 
     #[test]

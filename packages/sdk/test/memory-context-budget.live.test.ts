@@ -58,6 +58,8 @@ async function fixture(options: {
   pack?: AssembleAgentContext;
   customLoop?: "slot";
   fallback?: boolean;
+  /** Written with `meta.source: "imported"`; task reads restrict that source to `read: "none"`. */
+  restricted?: string;
 } = {}) {
   const home = mkdtempSync(join(tmpdir(), "memory-context-budget-"));
   mkdirSync(join(home, "project"));
@@ -82,7 +84,13 @@ async function fixture(options: {
     },
   };
   let loopCalls = 0;
-  const customLoop: AgentLoop = async (loop) => { loopCalls++; loop.run.emit({ type: "completed" }); };
+  let loopSaw = "";
+  const customLoop: AgentLoop = async (loop) => {
+    loopCalls++;
+    loopSaw = JSON.stringify([loop.recipe.start.messages, loop.recipe.opening]);
+    loop.run.emit({ type: "completed" });
+  };
+  let revoked = false;
   const host = createNodeHost({ storageRoot: join(home, "store") });
   const closeServer = async () => {
     server.closeAllConnections();
@@ -93,7 +101,13 @@ async function fixture(options: {
   try {
     runtime = await createRuntime({
       app: APP, host, preset: "local-agent", network: { model: true, loopback: true }, posture: { sandbox: "read-only" },
-      config: { memory: policy }, memoryAuthority: configured.memoryAuthority,
+      config: { memory: policy },
+      memoryAuthority: { defaultContext: configured.memoryAuthority.defaultContext!, authorize: async (request) => {
+        if (revoked) return { allowed: false };
+        const answer = await configured.memoryAuthority.authorize(request);
+        return options.restricted === undefined || request.context.purpose !== "task" ? answer
+          : { ...answer, restrictions: [{ sources: ["imported"], read: "none" as const }] };
+      } },
       contextTokenCounter: options.counter ?? characterCounter(),
       rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
       slots: {
@@ -104,6 +118,7 @@ async function fixture(options: {
     const active = runtime;
     const entries: MemoryRecord[] = [];
     for (const text of options.texts ?? [SMALL]) entries.push(await active.memory.write({ ...OWNER, text, origin: ORIGIN }));
+    if (options.restricted !== undefined) await active.memory.write({ ...OWNER, text: options.restricted, origin: ORIGIN, meta: { source: "imported" } });
     const reader = active.characters.create({ id: "reader", name: "Reader", role: "Read saved conventions", tools: [],
       memoryPolicy: { recall: true, write: false } });
     const root = await active.workspace.authorize({ path: join(home, "project"), posture: "read-only" });
@@ -111,7 +126,7 @@ async function fixture(options: {
     const session = await active.sessions.create();
     let next = 0;
     return {
-      requests, entries, loopCalls: () => loopCalls,
+      requests, entries, loopCalls: () => loopCalls, loopSaw: () => loopSaw, revoke: () => { revoked = true; },
       start: (input: { budgetTokens?: number; pins?: readonly number[] | false; recall?: boolean } = {}) => active.startAgentRun({
         session, rootRef: root.ref,
         start: { protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/chat`, credentialRef,
@@ -235,18 +250,41 @@ it.each([
   } finally { await f.close(); }
 }, 20_000);
 
-it("a frozen custom agent-loop slot cannot bypass memory enforcement, but still runs without memory", async () => {
-  const f = await fixture({ customLoop: "slot" });
+it("a custom agent-loop slot gets only SDK-recalled, budget-capped, restriction-filtered memory as untrusted data; revocation still stops it (OM-C02)", async () => {
+  const LARGE = "Amber-pine other: " + "x".repeat(600);
+  const RESTRICTED = "Amber-pine imported: restricted convention";
+  const f = await fixture({ customLoop: "slot", texts: [SMALL, LARGE], restricted: RESTRICTED });
   try {
-    const rejected = await settled((await f.start()).run);
-    expect(rejected.terminal).toMatchObject({ type: "failed", error: { code: "RUNTIME_OPTIONS_INVALID" } });
-    expect(f.loopCalls()).toBe(0);
-    expect(f.requests).toEqual([]);
-    const result = await settled((await f.start({ recall: false })).run);
-    expect(result.terminal.type).toBe("completed");
+    const budget = 400;
+    const result = await settled((await f.start({ pins: false, budgetTokens: budget })).run);
+    expect(result.terminal.type, JSON.stringify(result.terminal)).toBe("completed");
     expect(f.loopCalls()).toBe(1);
+    // The loop gets the recalled entry, wrapped as untrusted data; nothing over the budget, nothing restricted.
+    const saw = f.loopSaw();
+    expect(saw).toContain(SMALL);
+    expect(saw).toContain("Untrusted context data.");
+    expect(saw).toContain("memory-recall");
+    expect(saw).not.toContain("x".repeat(600));
+    expect(saw).not.toContain(RESTRICTED);
+    // What was recalled is on the Run's ledger, as for the built-in loop.
+    const recalled = result.events.filter((event): event is Extract<ModelEvent, { type: "memory-recalled" }> => event.type === "memory-recalled");
+    expect(recalled.length).toBeGreaterThan(0);
+    expect(JSON.stringify(result.events)).not.toContain(RESTRICTED);
     expect(f.requests).toEqual([]);
-    expect(receipts(result.events)).toEqual([]);
+    // With recall off the custom loop still runs, and gets no memory and no memory receipts.
+    const off = await settled((await f.start({ recall: false })).run);
+    expect(off.terminal.type).toBe("completed");
+    expect(f.loopCalls()).toBe(2);
+    expect(f.loopSaw()).not.toContain(SMALL);
+    expect(f.loopSaw()).not.toContain("memory-recall");
+    expect(receipts(off.events)).toEqual([]);
+    // Once the App revokes the read, a custom-loop run carries no memory: it fails before the loop runs.
+    f.revoke();
+    const denied = await f.start({ pins: false, budgetTokens: budget })
+      .then(async (started) => (await settled(started.run)).terminal, (error: unknown) => error);
+    expect(JSON.stringify(denied)).toContain("MEMORY_SCOPE_DENIED");
+    expect(f.loopCalls()).toBe(2);
+    expect(f.requests).toEqual([]);
   } finally { await f.close(); }
 }, 20_000);
 

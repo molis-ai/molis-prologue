@@ -14,6 +14,8 @@ interface DispatchState {
   assertScope(id: string, request: object): void;
   /** 动手前最后一道：这一笔所靠的 App 授权在派出途中被撤了就拒，零执行。 */
   assertGranted(entry: Held): void;
+  /** 现在不许派的原因（装配根给的 `dispatchHold`）；`undefined` 就是可以派。 */
+  holdReason(id: string, entry: Held): string | undefined;
 }
 /** The only dispatch/reconciliation path; state commits still use the chain's write lane. */
 export class EffectDispatch {
@@ -90,6 +92,17 @@ export class EffectDispatch {
           "POLICY_DENIED",
           "The Host rechecked current facts before dispatch and refused; nothing was executed.",
         );
+      }
+      /*
+       * 写链里、落 `dispatching` 之前的最后一刻：现在不许派（这一笔所在的会话树里有结果未知的写）就撤成 `cancelled`，
+       * Host 那边一行都不开。钩子跑得慢、等人、排队等租约，这些等待之后都走到这里，所以哪条派出路都躲不过它。
+       */
+      const hold = this.state.holdReason(id, entry);
+      if (hold !== undefined) {
+        const cancelled: Held = { ...entry, state: "cancelled", heldBack: true };
+        await persist({ effects: [{ id, entry: cancelled }] });
+        held.set(id, cancelled);
+        throw createPrologueError("EFFECT_PAUSED_FOR_RECONCILE", hold);
       }
       const next: Held = { ...entry, state: "dispatching", dispatches: entry.dispatches + 1 };
       await persist({ effects: [{ id, entry: next }] });
@@ -180,14 +193,16 @@ export class EffectDispatch {
         `This effect is ${entry.state}; only a reconciling effect can be settled with a proof.`,
       );
     }
-    if (this.authority === undefined) {
-      return view(id, entry);
-    }
-    const settled = await this.authority.settleDispatch({
-      fingerprint: entry.proposal.inputFingerprint,
-      proof,
-    });
-    if (settled.state === "unknown") {
+    const byPerson = proof.kind === "person-confirmed-happened";
+    /*
+     * 人确认已经发生：Host 把还停在 `unknown` 的那一行收成「已派出、成功、无回执 id」；Host 那边没有这一行（或根本
+     * 没有派出栅栏）时也照人说的收成成功——人担保它发生了，不能悄悄记成失败。只有这两种情形才盖「人确认」的章；Host
+     * 那一行早已由别的路收过口（带回执的成功、已知没发生），就按 Host 的事实收，不盖章。
+     */
+    const settled = this.authority === undefined
+      ? (byPerson ? { state: "not-dispatched" as const, receiptId: undefined, ok: undefined } : undefined)
+      : await this.authority.settleDispatch({ fingerprint: entry.proposal.inputFingerprint, proof });
+    if (settled === undefined || settled.state === "unknown") {
       return view(id, held.get(id) ?? entry);
     }
     return enqueue(async () => {
@@ -195,9 +210,14 @@ export class EffectDispatch {
       if (current === undefined || current.state !== "reconcile-required") {
         return view(id, current ?? entry);
       }
+      const confirmed = byPerson && settled.receiptId === undefined &&
+        ((settled.state === "dispatched" && settled.ok === true) || (settled.state === "not-dispatched" && settled.ok === undefined));
+      const completed = confirmed || (settled.state === "dispatched" && settled.ok === true);
+      const why = byPerson ? proof.why?.trim() : undefined;
       const next: Held = {
         ...current,
-        state: settled.state === "dispatched" && settled.ok === true ? "completed" : "failed",
+        state: completed ? "completed" : "failed",
+        ...(confirmed ? { confirmedBy: why === undefined || why.length < 1 ? { by: "person" as const } : { by: "person" as const, why } } : {}),
       };
       await persist({ effects: [{ id, entry: next }] });
       held.set(id, next);

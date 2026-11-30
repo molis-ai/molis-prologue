@@ -544,11 +544,12 @@ export function startRun(input: RunStartInput): Run {
       handle = await input.host.prepareModelNetwork({
         channel: "model",
         endpoint: input.start.endpoint,
-        credentialRef: input.start.credentialRef,
+        // 不带钥匙就按 `none` 发：只有 App 放行的回环或点了名的主机收，别的 Host 在准备时就拒。
+        ...(input.start.credentialRef === undefined ? {} : { credentialRef: input.start.credentialRef }),
         body: wired.body,
         attachments: bound.substitutions,
         timeoutMs: input.start.timeoutMs ?? 60_000,
-        authScheme: wired.authScheme,
+        authScheme: input.start.credentialRef === undefined ? "none" : wired.authScheme,
         extraHeaders: wired.extraHeaders,
       });
       handleId = handle.id;

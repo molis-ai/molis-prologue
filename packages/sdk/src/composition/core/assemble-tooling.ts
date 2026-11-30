@@ -42,6 +42,7 @@ export function assembleToolDeps(
     | "cells"
     | "characters"
     | "effects"
+    | "effectTreePause"
     | "fetchPageHere"
     | "hooks"
     | "images"
@@ -234,12 +235,13 @@ export function assembleToolDeps(
       }
       return speech.transcribe({ ...wanted, ...held });
     },
-    surfaces: { control: surfaces, guard: scope.surfaceGuard, ...surfaceToolResources(resources) },
+    surfaces: { control: surfaces, guard: scope.surfaceGuard, ...surfaceToolResources(resources), limits: at.surfaceLimits ?? runtimeConfig.tool.surface },
     ignore: at.ignore,
     now: () => scope.runtime.readClock(),
     /*
      * 抓一页公开网页。**走的是同一条出网路径**，只是通道标成 `web`
-     * ——地址闸、只认 https、重定向换来源要拒，这几条判据在出网那一侧
+     * ——网页地址闸（回环、私网、链路本地、云元数据一律拒，不吃回环开关；
+     * 明文只给 App 点了名的局域网主机）、重定向逐跳复核，这几条判据在出网那一侧
      * 只有一份，不在这儿再写一遍。
      *
      * 出网放行没开 `web` 的话，`prepareModelNetwork` 自己就拒了。
@@ -330,6 +332,12 @@ export function assembleToolDeps(
   ): ToolInvoker =>
     createToolInvoker({
       ...(origin === undefined ? {} : { origin }),
+      // 这一跑所在的会话树里有结果未知的写时，改写类调用停在门口（`effect-tree-pause.ts`）。
+      ...(origin === undefined ? {} : { paused: (action: { readonly name: string; readonly kind: string; readonly system: boolean }) => {
+        const session = origin()?.session;
+        // 内置投递那两样只在内置执行器答它时才算「只写投递队列」；App 的执行器答它，就当外部写。
+        return session === undefined ? undefined : scope.effectTreePause.pausedNotice(session, { ...action, system: action.system && byOwner });
+      } }),
       // A subagent's character is named by its id; one that does not exist fails before the dispatch is reviewed.
       precheck: (name, args) => {
         if (name !== "dispatch-subagent" || typeof args.character !== "string") return;

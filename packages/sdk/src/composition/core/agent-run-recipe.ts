@@ -11,6 +11,7 @@ import { DEFAULT_CONTEXT_WINDOW_TOKENS } from "../../context/core/index.js";
 import { MCP_TOOL_PREFIX } from "../../mcp/core/index.js";
 import { createPrologueError, fingerprintText } from "../../kernel/core/index.js";
 import type { AuditEntry } from "../../observability/core/index.js";
+import type { SourceRegistry } from "../../source/core/index.js";
 import { DENY_ALL } from "../../host/core/index.js";
 import { freezeStart, isToolAllowed, type AgentRunGrants } from "../../agent/core/index.js";
 import { freezeSubagentWorkspaces, subagentWorkspaceFact } from "../../agent/core/index.js";
@@ -53,19 +54,43 @@ function screenToolNames(ledger: AuditEntry[], available: readonly string[], kno
 }
 
 /**
- * 没有根的跑里点名了只靠工作区工具才用得了的 Skill：和工具名单同一条宽容规则，滤掉照常开跑，记同一种开发期诊断。
- * 别的点名照旧按天花板核（点了根本不存在的 Skill 仍失败）。有根、或没点名时原样返回。
+ * 开始输入点了这一跑用不了的 Skill：和工具名单同一条宽容规则，滤掉照常开跑（`freezeStart` 求交），这里记同一种
+ * 开发期诊断。没有根时要工作区工具的那几份单独说一句。没点名时什么都不记。
  */
-function withoutRootOnlySkills(agent: AgentLaunch["agent"], rootRef: AgentLaunch["rootRef"], skills: AgentLaunch["skillSnapshot"],
-  available: readonly string[], ledger: AuditEntry[]): AgentLaunch["agent"] {
-  if (rootRef !== undefined || agent.skillNames === undefined) return agent;
+function screenSkillNames(agent: AgentLaunch["agent"], rootRef: AgentLaunch["rootRef"], skills: AgentLaunch["skillSnapshot"],
+  available: readonly string[], ledger: AuditEntry[]): void {
+  if (agent.skillNames === undefined) return;
   const here = new Set(skills.catalog({ capabilities: available }).entries.map((entry) => entry.id));
-  const withRoot = new Set(skills.catalog({ capabilities: [...available, ...WORKSPACE_TOOL_NAMES] }).entries.map((entry) => entry.id));
-  const rootOnly = agent.skillNames.filter((name) => !here.has(name) && withRoot.has(name));
-  if (rootOnly.length < 1) return agent;
-  ledger.push({ seq: ledger.length + 1, kind: "tool-names-ignored",
-    detail: `Skills that need a workspace tool were left out (this run has no authorized root): ${[...rootOnly].sort().join(", ")}.` });
-  return { ...agent, skillNames: agent.skillNames.filter((name) => !rootOnly.includes(name)) };
+  const missing = agent.skillNames.filter((name) => !here.has(name));
+  if (missing.length < 1) return;
+  const withRoot = rootRef !== undefined ? new Set<string>()
+    : new Set(skills.catalog({ capabilities: [...available, ...WORKSPACE_TOOL_NAMES] }).entries.map((entry) => entry.id));
+  const rootOnly = missing.filter((name) => withRoot.has(name));
+  const unknown = missing.filter((name) => !withRoot.has(name));
+  if (rootOnly.length > 0) {
+    ledger.push({ seq: ledger.length + 1, kind: "tool-names-ignored",
+      detail: `Skills that need a workspace tool were left out (this run has no authorized root): ${[...rootOnly].sort().join(", ")}.` });
+  }
+  if (unknown.length > 0) {
+    ledger.push({ seq: ledger.length + 1, kind: "tool-names-ignored", detail: `Skills this run cannot use were left out: ${[...unknown].sort().join(", ")}.` });
+  }
+}
+
+/**
+ * 同一个键重发时按账上那份挂载走，但资料源要再和**现在搜得了的**求一次交：账上那一份是第一次开跑时冻的，之后撤销了
+ * 或没了的资料源一搜就失败，会让每一次同键重发都起不来。滤掉的记一条开发期诊断（`mount-sources-dropped`）。
+ */
+export function replayedMount<M extends { readonly sources: readonly string[] }>(
+  stored: M,
+  sources: Pick<SourceRegistry, "list">,
+  ledger: AuditEntry[],
+): M {
+  const searchable = new Set(sources.list().filter((one) => !one.revoked && one.readyRevision !== undefined).map((one) => one.ref.id));
+  const kept = stored.sources.filter((id) => searchable.has(id));
+  if (kept.length === stored.sources.length) return stored;
+  const dropped = stored.sources.filter((id) => !searchable.has(id));
+  ledger.push({ seq: ledger.length + 1, kind: "mount-sources-dropped", detail: `Mounted sources that can no longer be searched were left out: ${[...dropped].sort().join(", ")}.` });
+  return { ...stored, sources: Object.freeze(kept) };
 }
 
 /** 这台 Runtime 上存在的工具名：系统闭集、目录里的登记、这一跑的动态工具。不在这里的名字是「根本没有」，不是「没给」。 */
@@ -264,7 +289,7 @@ export function freezeAgentRecipe(
     RuntimeScope,
     | "input" | "assembled" | "posture" | "guardrails" | "compactorImpl" | "workspace" | "tools"
     | "images" | "webSearch" | "speech" | "packs" | "skills" | "mcp" | "characters"
-    | "artifacts" | "sources" | "configWith" | "bindRunMemory" | "lineageOf" | "ledgerFailures"
+    | "artifacts" | "sources" | "configWith" | "bindRunMemory" | "lineageOf" | "ledgerFailures" | "random"
   >,
   launch: Pick<
     AgentLaunch,
@@ -341,7 +366,15 @@ export function freezeAgentRecipe(
    * 和定义就可能来自两份不同的表。
    */
   const skillSnapshot = skills.snapshot();
-  const startAgent = withoutRootOnlySkills(agent, rootRef, skillSnapshot, available, scope.ledgerFailures);
+  screenSkillNames(agent, rootRef, skillSnapshot, available, scope.ledgerFailures);
+  /*
+   * 没给开始键：这一次没有「重发同一个请求」可言，**不进幂等账**（不提交、`findAgentStart` 找不到，见开跑那一笔）。
+   * 冻住的配方仍要一个只在这一跑里用的身份（任务图尝试、子任务展示键）：取 128 位随机数，不用会随进程重启
+   * 从头数的编号——那样会撞上之前几次启动留下的记录。
+   */
+  const startAgent = agent.idempotencyKey === undefined
+    ? { ...agent, idempotencyKey: `auto-${[0, 1, 2, 3].map(() => scope.random.nextBelow(0x7fffffff).toString(36)).join("-")}` }
+    : agent;
   const frozenWorkspaces =
     subagentOptions === undefined || rootRef === undefined
       ? undefined
@@ -360,13 +393,8 @@ export function freezeAgentRecipe(
     defaultMaxTurns: config.agent.maxTurns,
     diagnosticCommands: config.agent.diagnosticCommands,
     referenceQuestions: (config.tool.askUserQuestionTypes ?? []).includes("reference"),
-    /*
-     * 这条会话装的那个包说的「默认先不先计划」。
-     *
-     * **只是默认**：点了名的照点的算。没装包就不给，那时默认仍是
-     * `plan`——一个不说话的包改不动这台 Runtime 的默认。
-     */
-    ...(installed === undefined || installed.roster.planFirst ? {} : { defaultMode: "build" as const }),
+    // 这条会话装的那个包说的「先计划」。**只是默认**：点了名的照点的算；没装包按冻住的沙箱定。
+    ...(installed?.roster.planFirst === true ? { planFirst: true } : {}),
     defaultWallClockMs: config.agent.maxWallClockMs,
     networkCeiling: input.network ?? DENY_ALL,
     availableToolNames: available,
@@ -377,6 +405,7 @@ export function freezeAgentRecipe(
       mcpConnections: mcp.list().map((one) => one.id),
       guardrailNames: guardrails.map((rail) => rail.name),
       sources: sources.list().map((entry) => entry.ref.id),
+      searchableSources: sources.list().filter((entry) => !entry.revoked && entry.readyRevision !== undefined).map((entry) => entry.ref.id),
       artifacts: artifacts.list().map((entry) => entry.ref.id),
     },
     ...(profile === undefined

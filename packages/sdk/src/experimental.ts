@@ -7,7 +7,6 @@
  */
 export {
   DEFAULT_GUARDRAIL_TIMEOUT_MS,
-  MAX_TODO_CHARS,
   filterHistory,
 } from "./agent/api/index.js";
 export {

@@ -85,6 +85,16 @@ export type AuditKind =
   | "run-park-delivery-failed"
   /** 重开一条记着包身份的会话时，场景包没能还原（解析器炸了、交回的不是那一包、或绑不上）。会话照常打开，只是不带包。 */
   | "pack-restore-failed"
+  /**
+   * 一条后台（不挡业务的）钩子挂了、超时了或说了 `deny`。只记钩子 id、触发点和结果码，不记它看到的输入和理由；
+   * 业务结果不变（`D-52`）。
+   */
+  | "hook-detached-failed"
+  /**
+   * App 给一笔结果未知的写收了口（`runtime.effects.reconcile`）：哪一笔、用的哪一种证明、收成了什么；人确认已经发生的
+   * 标明来源。证明无效、还停在对账的也记一笔。
+   */
+  | "effect-reconciled"
   /** 启动时读回的一条缓存记录（函数结果缓存）读不出，单独跳过了。那把键下次真跑，Runtime 照常打开。 */
   | "stored-row-skipped"
   /** exporter 自己炸了。只记，不再导出这一条——不然一条坏出口会把自己的失败无限送出去。 */
@@ -93,6 +103,8 @@ export type AuditKind =
   | "tool-names-ignored"
   /** 开发期诊断：一条工具登记声明的超时高过 `config.tool.maxTimeoutMs`，已按天花板登记。业务结果不变。 */
   | "tool-timeout-clamped"
+  /** 同一个开始键重发时，账上那份挂载里已经搜不了的资料源（撤销了、没了）被滤掉，照常开跑。 */
+  | "mount-sources-dropped"
   /** App 的权限口 `check` 抛错了。那一笔按「问人」处理（`neverPrompt` 下即拒），绝不放行。 */
   | "permission-check-failed"
   /**
@@ -112,6 +124,8 @@ export interface AuditEntry {
   readonly detail?: string;
   /** 失败时的稳定机器码。 */
   readonly code?: string;
+  /** 同一种记录并起来时，到这一条为止一共发生了几次（目前只有 `hook-detached-failed` 带）。 */
+  readonly count?: number;
 }
 
 /**
@@ -212,6 +226,8 @@ function project(event: ModelEvent, seq: number): AuditEntry {
       return { kind: "control", seq, detail: `repeat:${event.kind}:${event.count}` };
     case "run-recovered":
       return { kind: "control", seq, detail: `recovered:${event.operations.length}` };
+    case "effect-unknown":
+      return { kind: "waiting", seq, detail: bounded(`effect-unknown:${event.effectKind}:${event.effectRef.id}`) };
     case "subagent-started":
       return { kind: "subagent", seq, detail: "started" };
     case "subagent-ended":

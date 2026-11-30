@@ -172,6 +172,11 @@ export class NodeDispatchFence {
      * `dispatched`——还停在 `unknown` 的这一笔手里没有回执可对。无效就还是 `unknown`，
      * 继续对账，不许自动重做。
      */
+    // 人确认已经发生：收成「已派出、成功」，没有回执 id。
+    if (input.proof.kind === "person-confirmed-happened") {
+      await this.write(input.fingerprint, found.version, { ...held, state: "dispatched", ok: true });
+      return { fingerprint: input.fingerprint, state: "dispatched", receiptId: undefined, ok: true };
+    }
     if (input.proof.kind === "host-receipt" || input.proof.why.trim().length < 1) {
       return { fingerprint: input.fingerprint, state: "unknown", receiptId: held.receiptId, ok: undefined };
     }

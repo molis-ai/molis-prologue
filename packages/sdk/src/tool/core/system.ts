@@ -338,7 +338,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
     description: "Fetch one public web page, read-only and bounded. Not a general HTTP backdoor.",
     parameters: {
       type: "object",
-      properties: { url: { type: "string", description: "An https URL." } },
+      properties: { url: { type: "string", description: "An https (or http) URL. Private and loopback addresses are refused unless the App allows them." } },
       required: ["url"],
     },
     effectKind: "read",
@@ -706,7 +706,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
               id: {
                 type: "string",
                 description:
-                  "Your own id for this item (1-40 characters of letters, digits, '.', '_', '-'). Giving the same id in a " +
+                  "Your own id for this item (any non-empty text). Giving the same id in a " +
                   "later list keeps that item and its state; omit it and one is assigned and returned.",
               },
             },

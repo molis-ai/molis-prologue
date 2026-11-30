@@ -575,12 +575,12 @@ describe("MCP 工具名经内置协议往返", () => {
     expect(readLog(log2).filter((one) => one.event === "call")).toHaveLength(0);
   }, 40_000);
 
-  it("未声明的线上名纠正后仍非法就失败，目标服务始终零调用", async () => {
+  it("没摆出来的线上名：每一条只回一条失败的工具结果（AGENT_TOOL_NOT_ALLOWED），下一轮照常收工，目标服务始终零调用（113-7 HP-03）", async () => {
     const store = temp("mcp-wire-store-");
     const probe = { bodies: [] as string[] };
     const host = scriptedNodeHost(
       store,
-      [() => openaiCall("not_advertised_tool", { text: "nope" }, "c1"), () => openaiCall("not_advertised_tool", { text: "nope" }, "c2")],
+      [() => openaiCall("not_advertised_tool", { text: "nope" }, "c1"), () => openaiCall("not_advertised_tool", { text: "nope" }, "c2"), () => openaiText("gave up on it")],
       probe,
     );
     const { runtime, rootRef } = await readyRuntime(host);
@@ -608,14 +608,12 @@ describe("MCP 工具名经内置协议往返", () => {
       seen.push(event);
     });
     const ended = await terminal(started.run);
-    expect(ended.type).toBe("failed");
-    if (ended.type === "failed") {
-      expect(isPrologueError(ended.error)).toBe(true);
-      expect(ended.error.code).toBe("MODEL_TOOL_NOT_DECLARED");
-      expect(JSON.stringify(ended.error)).not.toContain("not_advertised_tool");
-    }
-    expect(seen.filter((one) => one.type === "tool-call")).toEqual([]);
-    expect(seen.some((one) => one.type === "completed")).toBe(false);
+    expect(ended.type).toBe("completed");
+    const refused = seen.filter((one): one is Extract<ModelEvent, { type: "tool-result" }> => one.type === "tool-result");
+    expect(refused.map((one) => [one.callId, one.outcome, one.errorCode])).toEqual([
+      ["c1", "failed", "AGENT_TOOL_NOT_ALLOWED"],
+      ["c2", "failed", "AGENT_TOOL_NOT_ALLOWED"],
+    ]);
     expect(readLog(log).some((one) => one.event === "call")).toBe(false);
     const sessionRef = session.ref;
     const runRef = started.run.ref;
@@ -634,14 +632,10 @@ describe("MCP 工具名经内置协议往返", () => {
     const reopened = await second.sessions.open(sessionRef);
     expect(reopened).toBeDefined();
     const ledger = await reopened!.replay(runRef);
-    expect(ledger.filter(one => one.type === "model-response-repair")).toEqual([{ type: "model-response-repair", reason: "tool-not-declared" }]);
-    const failed = ledger.filter((one) => one.type === "failed");
-    expect(failed).toHaveLength(1);
-    if (failed[0]?.type === "failed") {
-      expect(isPrologueError(failed[0].error)).toBe(true);
-      expect(failed[0].error.code).toBe("MODEL_TOOL_NOT_DECLARED");
-      expect(JSON.stringify(failed[0].error)).not.toContain("not_advertised_tool");
-    }
+    expect(ledger.filter(one => one.type === "model-response-repair")).toEqual([]);
+    expect(ledger.filter((one) => one.type === "tool-result").map((one) => one.type === "tool-result" ? one.errorCode : undefined))
+      .toEqual(["AGENT_TOOL_NOT_ALLOWED", "AGENT_TOOL_NOT_ALLOWED"]);
+    expect(ledger.at(-1)?.type).toBe("completed");
   }, 40_000);
 
   it("同名自定义适配器保持自己的格式", async () => {

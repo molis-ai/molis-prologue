@@ -48,6 +48,17 @@ export function isChannelAllowed(allowance: NetworkAllowance, channel: NetworkCh
   return allowance[channel] === true;
 }
 
+/**
+ * 这一条通道的地址闸按哪份放行算。**网页通道不吃回环开关**：App 为本机模型 / MCP 服务开的 `loopback` 是整台
+ * Runtime 的，网页抓取（`fetch-page`、网页摄入、网页搜索）是模型能点名任意网址的那条路——吃了这个开关，一页被
+ * 注入的网页就能让模型去 GET 本机服务。网页通道上回环、私网、链路本地、云元数据一律拒，http 与 https 同一道闸；
+ * 唯一例外是 App 点了名的主机（`allowedPrivateHosts`：局域网主机，或连同端口点名的回环主机）。
+ */
+export function channelAllowance(allowance: NetworkAllowance, channel: string): NetworkAllowance {
+  // 点名的回环主机（带端口）不吃这个开关，由 `checkNetworkTarget` 按 App 的名单单独放。
+  return channel === "web" ? { ...allowance, loopback: false } : allowance;
+}
+
 /** 去掉 URL 给 IPv6 加的那对方括号，统一小写。 */
 function bareHost(host: string): string {
   const lower = host.toLowerCase();
@@ -144,6 +155,23 @@ function isPrivateHost(host: string): boolean {
   return false;
 }
 
+/** 已知的云元数据地址。链路本地那一个本来就永远拒；另两个落在 CGNAT / IPv6 唯一本地段，要单独点出来。 */
+const CLOUD_METADATA_ADDRESSES: ReadonlySet<string> = new Set(["169.254.169.254", "100.100.100.200", "fd00:ec2::254"]);
+
+/** IPv6 字面量换成 URL 规范写法（`fd00:ec2:0:0:0:0:0:254` 与 `fd00:ec2::254` 是同一个），IPv4 原样。 */
+function canonicalAddress(bare: string): string {
+  if (!bare.includes(":")) return bare;
+  try {
+    return bareHost(new URL(`http://[${bare}]/`).hostname);
+  } catch {
+    return bare;
+  }
+}
+
+function isCloudMetadataAddress(host: string): boolean {
+  return CLOUD_METADATA_ADDRESSES.has(canonicalAddress(bareHost(host)));
+}
+
 /**
  * 局域网段：RFC 1918 私网、CGNAT、IPv6 唯一本地。**只有这几段**能被 App 点名的主机放开（`D-19`）——
  * 回环归回环开关，链路本地（含云元数据 `169.254.169.254`）、未指定、组播、NAT64 永远不放。
@@ -152,6 +180,8 @@ function isLanAddress(host: string): boolean {
   const bare = bareHost(host);
   const mapped = mappedIpv4(bare);
   if (mapped !== undefined) return isLanAddress(mapped);
+  // 落在局域网段里的云元数据地址（阿里云 `100.100.100.200`、AWS IPv6 `fd00:ec2::254`）点了名也不放。
+  if (isCloudMetadataAddress(bare)) return false;
   return (
     /^10\./.test(bare) ||
     /^192\.168\./.test(bare) ||
@@ -161,9 +191,52 @@ function isLanAddress(host: string): boolean {
   );
 }
 
-/** App 点名的局域网主机里有没有它（主机名小写、IPv6 去方括号后精确比）。 */
-function isListedPrivateHost(host: string, privateHosts: readonly string[]): boolean {
-  return privateHosts.length > 0 && privateHosts.includes(bareHost(host));
+/**
+ * App 点名的一条：主机名或 IP 字面量，可以带端口（`127.0.0.1:8888`、`localhost:8888`、`[::1]:8888`、`nas.lan`、
+ * `[fd00::1]`）。只认 App 配置里写的（`createNodeHost({ network: { allowedPrivateHosts } })`），不认模型、工具参数
+ * 或网页内容里出现的任何名字。不支持通配。
+ */
+function parseNamedHost(entry: string): { readonly host: string; readonly port?: string } {
+  const text = entry.trim().toLowerCase();
+  const bracketed = /^\[([^\]]+)\](?::(\d+))?$/.exec(text);
+  if (bracketed !== null) return bracketed[2] === undefined ? { host: bracketed[1]! } : { host: bracketed[1]!, port: bracketed[2] };
+  const hostPort = /^([^:]+):(\d+)$/.exec(text);
+  if (hostPort !== null) return { host: hostPort[1]!, port: hostPort[2]! };
+  return { host: text };
+}
+
+/**
+ * App 点名的主机里有没有它（主机名小写、IPv6 去方括号后精确比）。`port` 给了就连端口一起比：带端口的条目只认那一个
+ * 端口；不带端口的条目认这台主机的任何端口——**回环除外**：回环只认带端口、端口也对上的条目（`requirePort`），
+ * 「`localhost` 的任何端口」不是一条能写的名字。
+ */
+function isListedPrivateHost(host: string, privateHosts: readonly string[], port?: string, requirePort = false): boolean {
+  if (privateHosts.length === 0) return false;
+  const bare = bareHost(host);
+  return privateHosts.some((entry) => {
+    const named = parseNamedHost(entry);
+    if (named.host !== bare) return false;
+    if (named.port === undefined) return !requirePort;
+    return port !== undefined && named.port === port;
+  });
+}
+
+/** URL 上真正要连的端口：没写就是协议默认。 */
+function effectivePort(url: URL): string {
+  return url.port !== "" ? url.port : url.protocol === "https:" ? "443" : "80";
+}
+
+/**
+ * 这台主机连同端口是不是 App 点了名的（局域网主机或带端口的回环主机）。模型通道不带钥匙连自建服务时用它判。
+ */
+export function isNamedHost(rawUrl: string, privateHosts: readonly string[]): boolean {
+  let url: URL;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    return false;
+  }
+  return isListedPrivateHost(url.hostname, privateHosts, effectivePort(url), isLoopbackHost(url.hostname));
 }
 
 export function assertResolvedAddressesArePublic(
@@ -173,6 +246,8 @@ export function assertResolvedAddressesArePublic(
   plaintextHttp = false,
   /** App 显式点名、允许落在局域网段的主机（`createNodeHost({ network: { allowedPrivateHosts } })`）。 */
   privateHosts: readonly string[] = [],
+  /** 要连的端口。点名的回环条目只认带端口、端口对上的那一条。 */
+  port?: string,
 ): void {
   if (addresses.length === 0) {
     throw createPrologueError(
@@ -183,7 +258,11 @@ export function assertResolvedAddressesArePublic(
   const loopbackAllowed = allowance.loopback === true;
   for (const address of addresses) {
     if (isLoopbackHost(address)) {
-      if (!loopbackAllowed) {
+      /*
+       * 解析到回环：回环开关开着，或 App 连同端口点名的条目**本身就是回环主机**（`localhost`）。一个不是回环名的
+       * 名字（`nas.lan:8080`）解析到回环一律拒——不让 DNS 把一个点了名的局域网主机改指到本机端口上。
+       */
+      if (!loopbackAllowed && !(isLoopbackHost(hostname) && isListedPrivateHost(hostname, privateHosts, port, true))) {
         throw createPrologueError(
           "NETWORK_TARGET_DENIED",
           "That host resolves to loopback, which is off by default.",
@@ -191,7 +270,7 @@ export function assertResolvedAddressesArePublic(
       }
       continue;
     }
-    const listed = isListedPrivateHost(hostname, privateHosts);
+    const listed = isListedPrivateHost(hostname, privateHosts, port);
     // 点了名的主机也只有**每个地址都在局域网段**时才走明文：解析到公网的，明文（连同钥匙）不出这台机器的网段。
     if (plaintextHttp && !(listed && isLanAddress(address))) {
       throw createPrologueError(
@@ -235,8 +314,12 @@ export function checkNetworkTarget(
   }
 
   const loopback = isLoopbackHost(url.hostname);
-  const loopbackAllowed = allowance.loopback === true;
-  const listed = isListedPrivateHost(url.hostname, privateHosts);
+  /*
+   * 回环放不放：回环开关（网页通道永远关着，见 `channelAllowance`），或 App 点名了这台回环主机**连同这个端口**
+   * （自建 SearXNG、本机文档服务）。名字只来自 App 配置；同一台主机上没点名的端口照旧拒。
+   */
+  const loopbackAllowed = allowance.loopback === true || (loopback && isListedPrivateHost(url.hostname, privateHosts, effectivePort(url), true));
+  const listed = isListedPrivateHost(url.hostname, privateHosts, effectivePort(url));
 
   if (url.protocol !== "https:") {
     // 带着凭证的明文 HTTP 一律不行。例外是显式放行的本机回环——本地模型服务通常没有证书，
@@ -248,7 +331,7 @@ export function checkNetworkTarget(
     if (!(url.protocol === "http:" && ((loopback && loopbackAllowed) || listedPlaintext))) {
       throw createPrologueError(
         "NETWORK_TARGET_DENIED",
-        "Requests must use https; plaintext http is only allowed to explicitly enabled loopback.",
+        "Requests must use https; plaintext http is only allowed to explicitly enabled loopback or a host the App named.",
       );
     }
   }

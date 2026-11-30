@@ -440,8 +440,6 @@ export function prepareWire(
           transcript: sendableNativeTranscript(wired.transcript, adapter),
         };
   const body = adapter.buildBody(sendable);
-  // 声明过的，加上只列了名字的：后者在 `find-tools` 的说明里，模型照名字调用照收，参数仍在 Tool 那道门按真 schema 核。
-  const declared = new Set([...(input.tools ?? []).map((tool) => tool.name), ...(input.listedTools ?? [])]);
   const forward = withAdapterUsageSemantics(emit, adapter.promptIncludesCache);
   return {
     body,
@@ -449,23 +447,13 @@ export function prepareWire(
     extraHeaders: adapter.extraHeaders(),
     parser: adapter.createParser(
       /*
-       * **这一次一个工具名都没有，就不套那层还原。**
-       *
-       * 空映射意味着 `tools` 和整段历史里都没出现过任何工具名——没有
-       * 名字要翻，也就没有「靠改名把一把工具塞进来」这件事可防。套上去
-       * 的话它会顺带带进一条这一刀没打算立的规矩：**一次没声明工具的
-       * 请求，模型只要提到工具就整轮失败**。
-       *
-       * 那条规矩的代价不只是丢掉那一笔调用：同一帧里的正文也跟着没了
-       * （真实端点会把 `</think>` 那截正文和第一个 `tool_calls` 放在
-       * 同一帧），而调用方看到的是一次没有任何解释的失败。
-       *
-       * 未声明的工具照旧拦得住——**拦在 Tool/Agent 那道门上**，这一刀
-       * 的合同里也写着那两道门继续独立核工具和权限。
+       * **这一次一个工具名都没有，就不套那层还原。** 空映射意味着 `tools` 和整段历史里都没出现过任何工具名，
+       * 没有名字要翻。还原只翻名字，不拦：模型点了这次没摆出来的名字，照原样交上去，拦在 Agent 那道门上
+       * （只回一条失败的工具结果，同一批里合法的照跑），不在这里让整轮失败。
        */
       mapping === undefined || mapping.size === 0
         ? forward
-        : restoreToolNames(forward, names, mapping, declared, input.listedTools ?? []),
+        : restoreToolNames(forward, names, mapping, input.listedTools ?? []),
     ),
   };
 }
@@ -626,19 +614,14 @@ export function sameJsonValue(left: unknown, right: unknown): boolean {
 }
 
 /**
- * **一条到了就核。** 名字能还原成本次声明的规范名，这一条立刻按规范名
- * 发出——循环因此能让不改世界的读在流还没结束时就开跑。碰到第一条还原
- * 不了的（未知、仅历史、原内部非法名），整批拒绝：发一次 `failed`，之后
- * 这一批的调用和 `completed` 都不再发。
- *
- * 保证的是**该批没有一笔改世界的调用进入执行**：拒绝之前已发出的那几条
- * 由循环补占位、不进历史。
+ * **一条到了就翻回规范名。** 线上名能还原成规范名（本次声明的、历史里出现过的、只列了名字的）就按规范名发出，
+ * 循环因此能让不改世界的读在流还没结束时就开跑；还原不了的照原名发出。**这里不拦**：这一次请求摆没摆出这个
+ * 名字由 Agent 循环判（`mayRunCall`），不在的只回一条失败的工具结果。
  */
 function restoreToolNames(
   emit: (event: ModelEvent) => void,
   names: readonly string[],
   mapping: ReadonlyMap<string, string>,
-  declared: ReadonlySet<string>,
   listed: readonly string[],
 ): (event: ModelEvent) => void {
   const reverse = new Map<string, string>();
@@ -652,40 +635,10 @@ function restoreToolNames(
   for (const canonical of listed) {
     if (!reverse.has(canonical)) reverse.set(canonical, canonical);
   }
-  let stopped = false;
-
-  const reject = (): void => {
-    if (stopped) {
-      return;
-    }
-    stopped = true;
-    emit({
-      type: "failed",
-      error: createPrologueError(
-        "MODEL_TOOL_NOT_DECLARED",
-        "The model named a tool this request does not accept; nothing in this batch changed anything.",
-      ),
-    });
-  };
-
   return (event) => {
-    if (stopped) {
-      if (event.type === "tool-call" || event.type === "completed") {
-        return;
-      }
-      emit(event);
-      return;
-    }
     if (event.type === "tool-call") {
       const canonical = reverse.get(event.call.name);
-      if (canonical === undefined || !declared.has(canonical)) {
-        reject();
-        return;
-      }
-      emit({
-        type: "tool-call",
-        call: canonical === event.call.name ? event.call : { ...event.call, name: canonical },
-      });
+      emit(canonical === undefined || canonical === event.call.name ? event : { type: "tool-call", call: { ...event.call, name: canonical } });
       return;
     }
     emit(event);

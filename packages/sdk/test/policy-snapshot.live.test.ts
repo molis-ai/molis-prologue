@@ -396,5 +396,42 @@ describe("权限快照保存：同引用并发（MemoryHost 替身）", () => {
     expect((await host.storage.list({ kind: POLICY_KIND })).records).toHaveLength(0);
     await runtime.shutdown();
   }, 20_000);
-});
 
+  it("同一份快照本进程只落一次；临时会话不落盘，本进程里照样取得回（OM-C14）", async () => {
+    const { host, runtime } = await memoryRuntime({ turns: 3 });
+    let reads = 0;
+    let writes = 0;
+    const originalGet = host.storage.get.bind(host.storage);
+    const originalCommit = host.storage.commit.bind(host.storage);
+    host.storage.get = async (input) => {
+      if (isPolicySnapshotKind(input.kind)) reads += 1;
+      return originalGet(input);
+    };
+    host.storage.commit = async (input) => {
+      if (isPolicySnapshotKind(input.kind)) writes += 1;
+      return originalCommit(input);
+    };
+    const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+    const grant = await runtime.workspace.authorize({ path: "/project" });
+    const begin = async (key: string, ephemeral: boolean) => runtime.startAgentRun({
+      session: await runtime.sessions.create(ephemeral ? { ephemeral: true } : undefined),
+      rootRef: grant.ref,
+      start: { protocol: "openai-compatible", endpoint: "https://api.example.com/v1/chat/completions", model: "m", credentialRef: cred.ref,
+        messages: [{ role: "user", text: "go" }] },
+      agent: { idempotencyKey: key, mode: "plan" },
+    });
+    // A temporary session first: nothing about its policy reaches the disk.
+    const temporary = await begin("snap-ephemeral", true);
+    expect([reads, writes]).toEqual([0, 0]);
+    expect((await runtime.loadPolicySnapshot(temporary.policy.ref.id)).fingerprint).toBe(temporary.policy.fingerprint);
+    expect((await host.storage.list({ kind: POLICY_KIND })).records).toHaveLength(0);
+    // The first persisted run writes it once; the next run with the same policy touches no snapshot storage.
+    const first = await begin("snap-once-a", false);
+    expect([reads, writes]).toEqual([1, 1]);
+    const second = await begin("snap-once-b", false);
+    expect(second.policy.ref.id).toBe(first.policy.ref.id);
+    expect([reads, writes]).toEqual([1, 1]);
+    expect((await host.storage.list({ kind: POLICY_KIND })).records).toHaveLength(1);
+    await runtime.shutdown();
+  }, 20_000);
+});

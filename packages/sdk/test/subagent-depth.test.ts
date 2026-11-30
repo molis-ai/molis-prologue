@@ -797,7 +797,7 @@ describe("派出幂等按精确父身份认，不靠展示键拼接", () => {
   });
 });
 
-it("父任务分页读取原子结果，保留结尾、隔离过程文本并拒绝错误偏移与其他父运行", async () => {
+it("父任务分页读取原子结果，保留结尾、隔离过程文本，读过结尾回空页，拒绝负偏移与其他父运行", async () => {
   const report = "逐项核对结果。".repeat(600) + "REPORT_END_SENTINEL";
   const page = (offset: number) => ({ frames: [
     `data: ${JSON.stringify({type:"content_block_start",content_block:{type:"tool_use",id:"page-"+offset,name:"await-subagents",input:{refs:["REPORT_CHILD_REF"],mode:"all",timeoutMs:0,reportOffset:offset}}})}\n`,
@@ -827,7 +827,8 @@ it("父任务分页读取原子结果，保留结尾、隔离过程文本并拒�
     expect(pages.map(one => one.nextReportOffset)).toEqual([2000,4000,null]);
     expect(pages.at(-1).reportComplete).toBe(true);
     expect(pages.every(one => !one.text.includes("PRIVATE_PROGRESS_ONLY"))).toBe(true);
-    expect(toolResults[5]).toContain("TOOL_ARGUMENTS_INVALID");
+    // OM-C09: past the end is an empty, complete page rather than an error.
+    expect(JSON.parse(toolResults[5]!)).toMatchObject({ text: "", reportOffset: 99999, totalCharacters: report.length, nextReportOffset: null, reportComplete: true });
     expect(toolResults[6]).toContain("TOOL_ARGUMENTS_INVALID");
     const childCalls = routed.prepares.get("child-report");
     routed.enqueue("parent",[page(0),says("foreign-ref-rejected")]);

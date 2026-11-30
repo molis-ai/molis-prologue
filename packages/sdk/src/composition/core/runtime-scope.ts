@@ -5,6 +5,7 @@
  * 具名装配相以后，那些局部变量就收在这里：一个成员固定、有类型的环境，各相通过返回值按顺序构造，入参只接已经装配的字段。
  */
 
+import type { EffectTreePause } from "./effect-tree-pause.js";
 import type { RunMemoryBinding } from "../../agent/core/index.js";
 import type { CreateRuntimeInput, Runtime, RuntimeState, ShutdownReceipt } from "./runtime.js";
 import type { ContinuationDriver } from "../../orchestration/core/index.js";
@@ -93,7 +94,9 @@ import type {
   Posture,
   ApprovalStance,
   PolicyRule,
+  PolicySnapshot,
   PolicySnapshotStore,
+  Effect,
   EffectChain,
   EffectOrigin,
   EffectScopeAuthority,
@@ -125,6 +128,8 @@ export interface SharedToolScope {
   readonly collaboration?: () => RunBinding | undefined;
   /** 板的上界。**不给就用 Runtime 那份**；这条会话装的包配得动它。 */
   readonly boardLimits?: BoardLimits;
+  /** 界面动作参数的界。**不给就用 Runtime 那份**；这条会话装的包配得动它。 */
+  readonly surfaceLimits?: ResolvedConfig["tool"]["surface"];
   /** Omitted keeps the Runtime scope; explicit lists freeze the Agent selection. */
   readonly mcpConnections?: readonly string[] | undefined;
   readonly observation?: ResolvedConfig["tool"]["observation"];
@@ -150,6 +155,11 @@ export type SharedToolDeps = Pick<
   | "fetchPage"
   | "readImage"
 >;
+
+/** 权限快照这台 Runtime 的那一本：落盘那一份之外，临时会话的快照只 `hold` 在本进程（OM-C14）。 */
+export interface RuntimePolicySnapshots extends PolicySnapshotStore {
+  hold(snapshot: PolicySnapshot): void;
+}
 
 /**
  * 装配的**环境**：每一相读它、往里放自己造出来的东西，`createRuntime` 最后把它交给句柄。
@@ -196,7 +206,9 @@ export interface RuntimeScope {
   readonly resources: ResourceStore;
   readonly compactorImpl: ContextCompactor | undefined;
   readonly documentParsers: readonly DocumentParser[];
-  readonly policySnapshots: PolicySnapshotStore;
+  readonly policySnapshots: RuntimePolicySnapshots;
+  /** 效果链派出前最后一道「现在不许派」：会话树停写在 `assembleSubagents` 里接上。 */
+  readonly dispatchHold: { current: ((effect: Effect) => string | undefined) | undefined };
   readonly effectScopes: WeakMap<object, EffectScopeAuthority>;
   readonly effects: EffectChain;
   /** App 权限口的接线：每一跑的身份登记。没挂口就没有。 */
@@ -262,6 +274,8 @@ export interface RuntimeScope {
   readonly subagentStore: RegistryStore<StoredSubagent>;
   readonly childStartBarrier: ChildStartBarrier;
   readonly subagentRegistry: SubagentRegistry;
+  /** 一棵会话树里有结果未知的写时整棵树暂停改写与新派出（`effect-tree-pause.ts`）。 */
+  readonly effectTreePause: EffectTreePause;
 
   // ── assembleSessionState
   readonly knownSessions: Set<string>;

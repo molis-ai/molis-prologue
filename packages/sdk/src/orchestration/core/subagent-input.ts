@@ -92,7 +92,7 @@ export function subagentSessionDescendants(rootSessionId: string, children: read
 }
 
 /** The top-level session a session's subagent lineage starts from (itself when nothing dispatched it). */
-function subagentTreeRoot(sessionId: string, children: readonly SubagentHandle[]): string {
+export function subagentTreeRoot(sessionId: string, children: readonly SubagentHandle[]): string {
   const seen = new Set([sessionId]);
   let id = sessionId;
   let parent = children.find((one) => one.session.id === id)?.parentSession.id;

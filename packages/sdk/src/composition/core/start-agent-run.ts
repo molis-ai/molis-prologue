@@ -25,7 +25,7 @@ import { historyFromTurns } from "../../context/core/index.js";
 import type { ModelMessage } from "../../model/core/index.js";
 import { type ExactRef, createPrologueError, isPrologueError, mintRef, stableStringify } from "../../kernel/core/index.js";
 import { runIdempotent, slotImpl } from "../../runtime/core/index.js";
-import { freezeStart } from "../../agent/core/index.js";
+import { agentStartKey, freezeStart } from "../../agent/core/index.js";
 import { assembleAgentContext, packToRecipeAndOpening, withRunOpening } from "../../agent/core/index.js";
 import { assertRequiredTextMaterialsPacked, readFrozenTextMaterials } from "../../agent/core/index.js";
 import { freezePolicy } from "../../effect-policy/core/index.js";
@@ -34,7 +34,7 @@ import { admitAgentStart } from "./agent-run-admission.js";
 import { chooseMemory, createRunMemoryContext, type RunMemoryBinding, type SelectedRunMemory } from "../../agent/core/index.js";
 import type { MemoryModelOrigin } from "../../memory/core/index.js";
 import { parkedRunCheck } from "../../orchestration/core/index.js";
-import { bindAgentTools, freezeAgentRecipe } from "./agent-run-recipe.js";
+import { bindAgentTools, freezeAgentRecipe, replayedMount } from "./agent-run-recipe.js";
 import { wireRunCollaborators } from "./agent-run-collaborators.js";
 import { wireToolRunner } from "./agent-run-tool-runner.js";
 import { driveAgentRun, watchAgentRun } from "./agent-run-drive.js";
@@ -211,8 +211,9 @@ export async function runtimeStartAgentRun(
     startInput.session.ref.id);
   if (parked !== undefined) await parked;
   const at = startInput.collaboration;
-  const claimed = at === undefined ? undefined
-    : await scope.continuations.claimAtStart({ binding: at, key: startInput.agent.idempotencyKey, session: startInput.session.ref });
+  // 没给键就接不上任何接续（接续认的是它的请求键）；给了按规整后的键比。
+  const claimed = at === undefined || startInput.agent.idempotencyKey === undefined ? undefined
+    : await scope.continuations.claimAtStart({ binding: at, key: agentStartKey(startInput.agent.idempotencyKey), session: startInput.session.ref });
   try {
     const { history: _history, readOpening: _readOpening, ...currentInput } = startInput;
     return await startAgentRunHere(scope, { ...currentInput,
@@ -271,6 +272,8 @@ type AgentStartScope = Pick<
     | "childStartBarrier"
     | "subagentRegistry"
     | "knownSessions"
+    | "sessionLifecycle"
+    | "effectTreePause"
     | "liveRuns"
     | "startingSessions"
     | "recoveringSessions"
@@ -337,6 +340,7 @@ async function startAgentRunHere(
     remindedChecks: 0,
     foundTools: new Set(),
     collaboration: undefined,
+    carryDropped: new Set(),
   };
   const admitted = Object.assign(pending, admitAgentStart(scope, pending, childContinuation !== undefined));
   const recipe = Object.assign(admitted, freezeAgentRecipe(scope, admitted));
@@ -384,11 +388,12 @@ async function startAgentRunHere(
    * 不了；而「这个键当初解析成了什么」是能落盘也应该落盘的，
    * `findAgentStart` 就按这个键读它。
    *
-   * 这一笔不产出值——同键同内容时账上那份和刚算出来的这份是同一
-   * 份内容（指纹相等正是这个意思），所以直接用 `resolved`。要它是
-   * 为了那道**门**和那份**落盘回执**。
+   * 同键同内容时账上那份和刚算出来的这份是同一份内容（指纹相等正是这个意思），只有一处例外：
+   * 挂载点了 `"all"` 时指纹记的是「全部」，展开的名单取账上那份。
    */
-  await runIdempotent(
+  // 没给开始键的不进账（键是这一跑现铸的，没有「同一个请求」可重发）。重发同一个键：按账上那份挂载走——
+  // `mount: "all"` 的指纹记的是「全部」，不是展开的名单，之后登记的资料源不让重发变成冲突，也不悄悄多挂。
+  const committed = startInput.agent.idempotencyKey === undefined ? undefined : await runIdempotent(
     store,
     {
       command: "agent-start",
@@ -397,7 +402,8 @@ async function startAgentRunHere(
     },
     async () => resolved,
   );
-  const frozen = resolved;
+  const frozen = committed?.replayed === true
+    ? { ...resolved, mount: replayedMount(committed.value.mount, scope.sources, scope.ledgerFailures) } : resolved;
   const frozenRecipe = Object.assign(recipe, { historyMessages, omittedOpenings: conversation?.omittedOpenings ?? [], textMounted, frozen, carried, knownKeys });
 
   // 二、这一轮的工具面：谁能写、能用哪些工具、由谁干活。
@@ -574,7 +580,8 @@ async function startAgentRunHere(
   const splitPack = (one: typeof assembledContext.pack) => packToRecipeAndOpening(one, memoryContext.canonical);
   const opened = splitPack(assembledContext.pack);
   tools.toolSpecs(); // 开跑前算一遍工具面：参数分支点了没登记的参数（SCENARIO_PACK_INVALID）是配错，在 Run 起来前失败、零模型调用。
-  const opening = withRunOpening(assembledContext.pack, opened.opening, carried);
+  // 排队输入最后才接上：Session 开跑那一刻真正带走的才进开场（撤回的那一句不进模型）。
+  const openingWith = (kept: typeof carried) => withRunOpening(assembledContext.pack, opened.opening, kept);
 
   /*
    * 循环每一轮现取的那份配方。
@@ -587,8 +594,8 @@ async function startAgentRunHere(
     fingerprint: assembledContext.pack.fingerprint,
   };
 
-  const policySnapshot = await snapshotRunPolicy(scope, frozen.sandbox);
-  const context = Object.assign(tools, { promptMessages, packFor, assembledContext, memoryUsed, memoryContext, tokenCounter, splitPack, opening, policySnapshot });
+  const policySnapshot = await snapshotRunPolicy(scope, frozen.sandbox, session.ephemeral !== true);
+  const context = Object.assign(tools, { promptMessages, packFor, assembledContext, memoryUsed, memoryContext, tokenCounter, splitPack, openingWith, policySnapshot });
 
   // 接线：控制面、证据账、待办、调用器、子任务写回和派出。
   const collaborators = Object.assign(context, wireRunCollaborators(scope, context, runCells));
@@ -623,6 +630,10 @@ async function startAgentRunHere(
         return driveAgentRun(scope, launch, runCells, ctx);
       },
       { carry: carried.map((one) => one.inputId), injections: injectedSnapshot.map(one => one.envelope.id),
+        onCarried: (taken) => {
+          const kept = new Set(taken);
+          for (const one of carried) if (!kept.has(one.inputId)) runCells.carryDropped.add(one.inputId);
+        },
         ...(childContinuation !== undefined && history === "session" ? { allowQueuedOpening: true } : {}),
         ...(acceptanceCheck === undefined ? {} : { assertBeforeAccept: () => { assertCurrent?.(); return acceptanceCheck(); } }),
       },
@@ -676,11 +687,13 @@ async function startAgentRunHere(
  * **这一次 Run 真正生效的权限，冻成一份可寻址的快照。**
  *
  * Run 开始时写一次，Run 期间不许改——中途改规则影响的是下一次 Run。一次跑到一半权限被换掉的 Run，事后没有任何
- * 办法说清它到底是按哪一份跑的。**写不下去就是这一次起不来**：不允许「先跑着，权限稍后补」。
+ * 办法说清它到底是按哪一份跑的。**写不下去就是这一次起不来**：不允许「先跑着，权限稍后补」。同一份内容（同指纹）
+ * 本进程里只落一次；临时会话不落盘，只在本进程里取得回（OM-C14）。
  */
 async function snapshotRunPolicy(
   scope: Pick<RuntimeScope, "rules" | "posture" | "approval" | "runtime" | "policySnapshots">,
   sandbox: RuntimeScope["posture"]["sandbox"],
+  durable: boolean,
 ): Promise<ReturnType<typeof freezePolicy>> {
   const snapshot = freezePolicy({
     rules: scope.rules,
@@ -689,6 +702,7 @@ async function snapshotRunPolicy(
     takenAtMs: (await scope.runtime.readClock()).wallTimeMs,
     mintRef: (id) => mintRef("policy-snapshot", id),
   });
-  await scope.policySnapshots.save(snapshot);
+  if (durable) await scope.policySnapshots.save(snapshot);
+  else scope.policySnapshots.hold(snapshot);
   return snapshot;
 }

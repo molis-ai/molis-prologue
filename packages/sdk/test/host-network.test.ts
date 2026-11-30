@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createRuntime, type PrologueError } from "../src/index.js";
-import { assertResolvedAddressesArePublic, checkNetworkTarget, checkRedirectTarget } from "../src/host/core/index.js";
+import { assertResolvedAddressesArePublic, channelAllowance, checkNetworkTarget, checkRedirectTarget } from "../src/host/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { createNodeHost } from "../src/node.js";
 import { mkdtempSync } from "node:fs";
@@ -213,6 +213,58 @@ describe("出网：每一跳复核", () => {
     expect(next.url).toBe("https://api.example.com/v2");
   });
 
+  it("已知云元数据地址点了名也到不了：169.254.169.254、100.100.100.200、fd00:ec2::254，字面量和名字解析进去都拒", () => {
+    const allow = { model: true, web: true };
+    const named = ["100.100.100.200", "fd00:ec2::254", "[fd00:ec2::254]", "meta.lan", "fd00:ec2:0:0:0:0:0:254"];
+    for (const url of ["http://100.100.100.200/latest", "https://100.100.100.200/", "http://[fd00:ec2::254]/", "https://[fd00:ec2::254]/", "http://169.254.169.254/"]) {
+      expect(() => checkNetworkTarget(url, allow, named), url).toThrowError();
+    }
+    for (const address of ["100.100.100.200", "fd00:ec2::254", "fd00:ec2:0:0:0:0:0:254", "::ffff:100.100.100.200", "169.254.169.254"]) {
+      expect(() => assertResolvedAddressesArePublic("meta.lan", [address], allow, false, named), address).toThrowError();
+    }
+    // 同一段里别的局域网地址，点了名照旧放。
+    expect(() => assertResolvedAddressesArePublic("meta.lan", ["100.100.100.201"], allow, false, named)).not.toThrow();
+  });
+
+  it("App 连同端口点名的回环主机在网页通道上放行；没带端口的回环条目、没点名的端口、重定向到没点名的端口都拒（113-7 R4-01）", () => {
+    const web = channelAllowance({ web: true, loopback: true }, "web");
+    const named = ["127.0.0.1:8888", "localhost:8889", "[::1]:8890", "searx.local:8891", "127.0.0.2"];
+    expect(() => checkNetworkTarget("http://127.0.0.1:8888/search", web, named)).not.toThrow();
+    expect(() => checkNetworkTarget("http://localhost:8889/", web, named)).not.toThrow();
+    expect(() => checkNetworkTarget("http://[::1]:8890/", web, named)).not.toThrow();
+    for (const url of ["http://127.0.0.1:8889/", "http://127.0.0.1/", "https://127.0.0.1/", "http://localhost:8888/", "http://127.0.0.2:8888/"]) {
+      expect(() => checkNetworkTarget(url, web, named), url).toThrowError();
+    }
+    // 一个不是回环名的名字解析到回环：点了名（连同端口）也拒——不让 DNS 把点名的主机改指到本机端口。
+    expect(() => assertResolvedAddressesArePublic("searx.local", ["127.0.0.1"], web, true, named, "8891")).toThrowError();
+    // 回环名本身连同端口点名：解析到回环放行，端口不对拒。
+    expect(() => assertResolvedAddressesArePublic("localhost", ["127.0.0.1"], web, true, named, "8889")).not.toThrow();
+    expect(() => assertResolvedAddressesArePublic("localhost", ["127.0.0.1"], web, true, named, "8890")).toThrowError();
+    // 连同端口点名的局域网主机：解析到局域网段放行（明文也行），解析到回环拒，端口不对拒。
+    const lan = ["nas.lan:8080"];
+    expect(() => assertResolvedAddressesArePublic("nas.lan", ["192.168.1.5"], web, true, lan, "8080")).not.toThrow();
+    expect(() => assertResolvedAddressesArePublic("nas.lan", ["127.0.0.1"], web, true, lan, "8080")).toThrowError();
+    expect(() => assertResolvedAddressesArePublic("nas.lan", ["192.168.1.5"], web, true, lan, "8081")).toThrowError();
+    const page = checkNetworkTarget("http://127.0.0.1:8888/search", web, named);
+    expect(() => checkRedirectTarget("http://127.0.0.1:9999/", page, page.origin, web, named)).toThrowError();
+  });
+
+  it("网页通道不吃回环开关：地址闸、重定向与解析出来的地址都按关着算；别的通道照旧（113-7 R4-01 M1）", () => {
+    const withLoopback = { model: true, web: true, loopback: true };
+    expect(channelAllowance(withLoopback, "model")).toEqual(withLoopback);
+    const web = channelAllowance(withLoopback, "web");
+    expect(web.loopback).toBe(false);
+    expect(() => checkNetworkTarget("http://127.0.0.1:8080/", withLoopback)).not.toThrow();
+    for (const url of ["http://127.0.0.1:8080/", "https://127.0.0.1/", "https://localhost/", "https://[::1]/"]) {
+      expect(() => checkNetworkTarget(url, web), url).toThrowError();
+    }
+    const page = checkNetworkTarget("https://example.com/", web);
+    expect(() => checkRedirectTarget("https://127.0.0.1/", page, page.origin, web)).toThrowError();
+    expect(() => assertResolvedAddressesArePublic("rebind.test", ["127.0.0.1"], web)).toThrowError();
+    // App 点了名的局域网主机仍是网页通道唯一能走明文、能到私网的路。
+    expect(() => checkNetworkTarget("http://nas.lan/", web, ["nas.lan"])).not.toThrow();
+  });
+
   it("重定向到私网失败——不能只看用户填的主机名", () => {
     expect(() => checkRedirectTarget("https://169.254.169.254/", from, from.origin, MODEL)).toThrowError();
   });
@@ -308,5 +360,20 @@ describe("Node Host：本机模型不带钥匙只许回环和点了名的局域�
     const keyless = { channel: "model" as const, body: new TextEncoder().encode("{}"), timeoutMs: 1000, authScheme: "none" as const };
     expect((await failure(() => host.prepareModelNetwork({ ...keyless, endpoint: "https://api.example.com/v1" }))).code).toBe("MODEL_NETWORK_FAILED");
     await expect(host.prepareModelNetwork({ ...keyless, endpoint: "http://127.0.0.1:11434/v1" })).resolves.toBeDefined();
+  });
+});
+
+describe("Memory Host：不带钥匙的模型调用和 Node 同一条（113-7 R4-01）", () => {
+  const keyless = (host: ReturnType<typeof createMemoryHost>, endpoint: string) =>
+    host.prepareModelNetwork({ channel: "model", endpoint, body: new Uint8Array(0), timeoutMs: 1000, authScheme: "none" });
+
+  it("没放行回环、没点名：准备时拒；放行回环或连同端口点名就收", async () => {
+    const closed = createMemoryHost({ network: { model: true } });
+    await expect(keyless(closed, "http://127.0.0.1:11434/v1/chat/completions")).rejects.toMatchObject({ code: "MODEL_NETWORK_FAILED" });
+    await expect(keyless(closed, "https://api.example.com/v1/chat/completions")).rejects.toMatchObject({ code: "MODEL_NETWORK_FAILED" });
+    await expect(keyless(createMemoryHost({ network: { model: true, loopback: true } }), "http://127.0.0.1:11434/v1/chat/completions")).resolves.toBeDefined();
+    const named = createMemoryHost({ network: { model: true }, allowedPrivateHosts: ["127.0.0.1:11434"] });
+    await expect(keyless(named, "http://127.0.0.1:11434/v1/chat/completions")).resolves.toBeDefined();
+    await expect(keyless(named, "http://127.0.0.1:11435/v1/chat/completions")).rejects.toMatchObject({ code: "MODEL_NETWORK_FAILED" });
   });
 });

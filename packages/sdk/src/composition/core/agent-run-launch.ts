@@ -152,7 +152,8 @@ export interface AgentLaunch {
     readonly recipe: readonly ModelMessage[];
     readonly opening: readonly AgentOpeningMessage[];
   };
-  readonly opening: readonly AgentOpeningMessage[];
+  /** 这一跑的开场：打好的包加上真正带进来的排队输入（Session 开跑时才定，见 `RunCells.carryDropped`）。 */
+  readonly openingWith: (carried: readonly QueuedInput[]) => readonly AgentOpeningMessage[];
   readonly policySnapshot: PolicySnapshot;
 
   // ── 协作者
@@ -186,7 +187,7 @@ export interface AgentLaunch {
     protocol: ModelProtocol;
     endpoint: string;
     model: string;
-    credentialRef: ExactRef<"credential">;
+    credentialRef?: ExactRef<"credential">;
     fallback?: readonly ModelTarget[];
     timeoutMs?: number;
     attachments?: readonly ResourceBinding[];
@@ -224,4 +225,9 @@ export interface RunCells {
   foundTools: Set<string>;
   /** 开了尝试之后才有：这一跑绑定的位置和那次尝试。板工具从这里取，不从模型参数读。 */
   collaboration: CollaborationCell | undefined;
+  /**
+   * 点名要带、Session 开跑那一刻却没带走的排队输入（期间被撤回或被别的一跑带走）。Session 在驱动器开跑前交回；
+   * 这几条不进发给模型的开场，也不算「已放进上下文 / 已读到」。
+   */
+  readonly carryDropped: Set<string>;
 }

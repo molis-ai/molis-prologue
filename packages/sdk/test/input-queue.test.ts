@@ -206,18 +206,14 @@ describe("获准才带", () => {
     try {
       const { one, applied, queued } = await leaveTwoUnread(start);
       const two = await start("carry on", { history: "session", queued: "carry" });
-      let withdrawn: PrologueError | undefined;
+      let withdrawn: Promise<{ readonly outcome: string }> | undefined;
       two.run.subscribe((event) => {
         if (event.type !== "text-delta" || withdrawn !== undefined) return;
         // 带进来的开场即在上下文里：撤不回来。
-        try {
-          void two.control.withdrawSteer(applied.steerId);
-        } catch (error) {
-          withdrawn = error as PrologueError;
-        }
+        withdrawn = two.control.withdrawSteer(applied.steerId);
       });
       expect((await two.ended).type).toBe("completed");
-      expect(withdrawn?.code).toBe("AGENT_STEER_ALREADY_APPLIED");
+      expect((await withdrawn)?.outcome).toBe("already-applied");
       const body = probe.bodies!.at(-1);
       const contents = contentsOf(body);
       // 本轮任务在前，带进来的两条在后，人的原话原样（不是数据包裹）。
@@ -322,6 +318,38 @@ describe("获准才带", () => {
       expect((await caughtAsync(() => session.withdrawQueuedInput("input-nope")))?.code).toBe("SESSION_INPUT_NOT_QUEUED");
       // 键在带走之后照样去重。
       expect(await session.queueInput({ text: "first: rename the flag", key: "q-1" })).toEqual({ inputId: first.inputId, replayed: true });
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it("开跑途中被撤回的那一条不带、不进模型，开跑照常（不再 STORAGE_CONFLICT）；没撤回的照带", async () => {
+    const probe: MemoryHostPrepareProbe = {};
+    const host = createMemoryHost({ script: { turns: [says("done")] } }, probe);
+    const { runtime, session, start } = await boot(host);
+    try {
+      const kept = await session.queueInput({ text: "KEPT-INPUT" });
+      const pulled = await session.queueInput({ text: "PULLED-INPUT" });
+      // The run has already read the queue when the prompt hook fires; the person withdraws one input right then.
+      runtime.hooks.register({ id: "withdraw-mid-start", event: "prompt-submit", handler: async () => {
+        await session.withdrawQueuedInput(pulled.inputId);
+        return { kind: "allow" };
+      } });
+      const one = await start("go", { queued: [kept.inputId, pulled.inputId] });
+      expect((await one.ended).type).toBe("completed");
+      const contents = contentsOf(probe.bodies![0]).join("\n");
+      expect(contents).toContain("KEPT-INPUT");
+      expect(contents).not.toContain("PULLED-INPUT");
+      // The run's own ledger carries only what it took; the withdrawn input is not reported as read.
+      const receipts = projectInputReceipts(one.seen);
+      expect(receipts.map((one) => one.steerId)).toEqual([kept.inputId]);
+      expect(one.seen.some((event) => event.type === "steer-read" && event.steerIds.includes(pulled.inputId))).toBe(false);
+      const view = await session.inputQueue();
+      expect(view.queued).toEqual([]);
+      expect(view.settled.map((row) => [row.inputId, row.outcome])).toEqual(expect.arrayContaining([
+        [pulled.inputId, "withdrawn"],
+        [kept.inputId, "carried"],
+      ]));
     } finally {
       await runtime.shutdown();
     }

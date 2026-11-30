@@ -164,14 +164,8 @@ export function subagentDispatcher(deps: {
   readonly registry: SubagentRegistry;
   /** 这一次父 Run。深度和归属都由引擎写，模型填不进来。 */
   readonly parentRun: () => ExactRef<"run">;
-  /**
-   * 孩子当前仍需对账时同步标父 control。只在父 Run 尚未真正终态时调用。
-   */
-  readonly notifyParentUncertain?: () => void;
   /** 不得新派出时抛明确「未派出」的普通错误，不向父 Effect 扔 uncertain。 */
   readonly assertParentMayDispatch?: () => void;
-  /** 这个孩子 Session 及其后代当前是否仍有未知写。 */
-  readonly descendantNeedsReconcile?: (sessionId: string) => boolean;
   /** 子 Session 开跑前记下它的深度，下一层不能从键里的点号猜。 */
   readonly noteChildDepth: (sessionId: string) => void;
   /**
@@ -404,9 +398,6 @@ export function subagentDispatcher(deps: {
           }),
           ...(childRootRef === undefined ? {} : { root: childRootRef }),
           ...(claimedWorkspace === undefined ? {} : { workspace: claimedWorkspace }),
-          ...(deps.notifyParentUncertain === undefined
-            ? {}
-            : { onParentUncertain: deps.notifyParentUncertain }),
         },
         async () => {
           // 派出去之前叫一声。**确定性触发**，不靠模型记得说。

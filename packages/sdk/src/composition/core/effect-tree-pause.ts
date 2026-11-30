@@ -1,0 +1,160 @@
+/**
+ * **一棵会话树里有一笔结果未知的写时，整棵树暂停改写（113-7 H1，方案 A）。**
+ *
+ * 一笔写派出去了、回执丢了（效果链上 `reconcile-required` 的那一笔），谁也说不清它做没做成。这时这棵会话树里的每一条
+ * 会话——那一笔所在的会话、它的祖先、祖先派出的其他孩子——都不许再发改写类的调用（`read` 之外的那几档）、也不许派
+ * 新的孩子：换一个会话、换一个幂等键把同一件事再做一遍，就是底线 #3 说的「自动重做」。读、提问、给人的最后一段话、
+ * 以及会话之间的投递（`session-send` 的回信 / 通知 / 请求、`session-inject`：只写进投递队列，不碰外部世界）照常。
+ *
+ * 树按**根会话**认（`subagentTreeRoot`），所以兄弟也在里面；别的会话树、同一台 Runtime 上的别的空间不受影响。
+ * 暂停不落盘、不是一种状态：每次过门现查效果链上还开着的未知写（`openEffects`，重启时效果链自己按 Host 派出栅栏重新
+ * 分类）。只认真正的未知写——一个崩掉、没有回报却也没有未知写的孩子不让整棵树停（那种没有收口入口，会永远停着）。
+ * App 经 `runtime.effects.reconcile` 收口之后，下一次过门就放行——同一跑里当场恢复，不重启、不重派。
+ *
+ * App 当场知道：效果链上一出现新的未知写，就往这棵树里每一条**正在跑**的 Run 上发一条 `effect-unknown`（哪一笔、
+ * 哪条会话、树根、哪一档、摘要）。没有 Run 在跑时没人收到它，App 按 `effects.readRecovery()` 看。人确认那一笔已经
+ * 发生（`person-confirmed-happened`）之后，同一棵树里正在跑的 Run 在下一次工具结果后面读到一句提醒「人确认已经做完，
+ * 别再做」——走确定性提醒那条路（只进给模型的那一份，不落账），落盘出错也不会把那一跑弄失败。
+ *
+ * 说给模型的话里只有工具名（或动作类别）和副作用档，不带参数、命令行或正文；给 App 的事件照带提案摘要。
+ */
+
+import type { Effect, EffectChain } from "../../effect-policy/core/index.js";
+import { mintRef } from "../../kernel/core/index.js";
+import type { ModelEvent } from "../../model/core/index.js";
+import { subagentSessionDescendants, subagentTreeRoot, type SubagentRegistry } from "../../orchestration/core/index.js";
+
+/**
+ * 会话之间的投递只写进投递队列（Delivery 那本账），不碰外部世界：树停写时照常，回信、通知、注入都还送得出去。
+ * 新派出另由派出那一道门停住；一个被叫去「再做一遍」的兄弟，它自己的改写照样停着。
+ */
+const DELIVERY_TOOLS: ReadonlySet<string> = new Set(["session-send", "session-inject"]);
+
+/** 要过门的那一下：名字、副作用档，以及它是不是内置那一份（效果链那一侧说不出时不给）。 */
+export interface PausedAction {
+  readonly name: string;
+  readonly kind: string;
+  readonly system?: boolean;
+}
+
+/** 这一下现在照常：只读的、或是内置投递那两样本来那一档。 */
+function exempt(action: PausedAction): boolean {
+  return action.kind === "read" ||
+    (DELIVERY_TOOLS.has(action.name) && action.kind === "local_write" && action.system !== false);
+}
+
+/** 这一跑在树上的出口：往它的事件账发事件。 */
+interface WatchedRun {
+  readonly session: string;
+  readonly emit: (event: ModelEvent) => void;
+}
+
+export interface EffectTreePause {
+  /**
+   * 这条会话所在的树此刻暂停着（树里有结果未知的写）就回一句说给模型的话，否则 `undefined`。给了动作时：`read` 那一档
+   * 不停；投递那两样只在是内置的、还是 `local_write` 那一档时不停（App 另登记一个更严档位的同名工具，就是外部写，照停）。
+   * 不给动作问的是「能不能派新的孩子」。
+   */
+  pausedNotice(session: string, action?: PausedAction): string | undefined;
+  /**
+   * 这条会话和它派出的孩子（往下整棵子树，不往上）里还开着的结果未知的写。开跑那一道门用它：有就先对账再开跑；
+   * 收口（`runtime.effects.reconcile`）之后它就空了。崩掉、没有回报却也没有未知写的孩子不算——那种没有收口入口。
+   */
+  unknownBelow(session: string): readonly Effect[];
+  /** 一跑开始驱动时登记，终态时（回来的那个函数）去掉。 */
+  watchRun(runId: string, run: WatchedRun): () => void;
+  /** 效果链上可能出现了新的未知写：对还没报过的那几笔，往它们那棵树里正在跑的 Run 上发 `effect-unknown`。 */
+  announce(): void;
+  /** 一笔收了口：人确认已经发生的，给那棵树里正在跑的 Run 各留一句提醒。 */
+  settled(effect: Effect): void;
+  /** 取走留给这一跑的提醒（确定性提醒那条路，跟着下一次工具结果交给模型）。 */
+  takeNotes(runId: string): readonly string[];
+}
+
+/** 说给模型的那一笔：编号、动作（工具名或类别）和副作用档。不带参数、命令行、路径或正文。 */
+function describe(effect: Effect): string {
+  const subject = effect.proposal.subject;
+  const action = subject.what === "tool" ? subject.name : subject.what;
+  return `effect ${effect.ref.id} (${action}, ${effect.proposal.kind})`;
+}
+
+export function createEffectTreePause(input: {
+  readonly effects: Pick<EffectChain, "openEffects">;
+  readonly registry: Pick<SubagentRegistry, "list">;
+}): EffectTreePause {
+  const runs = new Map<string, WatchedRun>();
+  const notes = new Map<string, string[]>();
+  const announced = new Set<string>();
+
+  const rootOf = (session: string): string => subagentTreeRoot(session, input.registry.list());
+  const treeOf = (root: string): ReadonlySet<string> => subagentSessionDescendants(root, input.registry.list());
+  const unknownIn = (tree: ReadonlySet<string>): readonly Effect[] =>
+    input.effects.openEffects().filter((one) => one.proposal.origin?.session !== undefined && tree.has(one.proposal.origin.session));
+  const liveIn = (tree: ReadonlySet<string>): readonly [string, WatchedRun][] => [...runs.entries()].filter(([, one]) => tree.has(one.session));
+
+  return {
+    pausedNotice(session, action) {
+      if (action !== undefined && exempt(action)) return undefined;
+      const open = unknownIn(treeOf(rootOf(session)));
+      if (open.length === 0) return undefined;
+      return `Writes and new subagents in this session tree are paused until the App reconciles ${open.map(describe).join("; ")}. ` +
+        "It was dispatched and its result is unknown: do not redo it or work around it. Reads, questions, messages to other " +
+        "sessions (session-send, session-inject) and your final answer still work; tell the person what is uncertain. Nothing was run.";
+    },
+
+    unknownBelow(session) {
+      return unknownIn(treeOf(session));
+    },
+
+    watchRun(runId, run) {
+      runs.set(runId, run);
+      return () => {
+        if (runs.get(runId) === run) {
+          runs.delete(runId);
+          notes.delete(runId);
+        }
+      };
+    },
+
+    announce() {
+      const open = input.effects.openEffects();
+      const still = new Set(open.map((one) => one.ref.id));
+      for (const id of [...announced]) if (!still.has(id)) announced.delete(id);
+      for (const effect of open) {
+        const session = effect.proposal.origin?.session;
+        if (session === undefined || announced.has(effect.ref.id)) continue;
+        announced.add(effect.ref.id);
+        const root = rootOf(session);
+        const event: ModelEvent = {
+          type: "effect-unknown",
+          effectRef: effect.ref,
+          session: mintRef("session", session),
+          rootSession: mintRef("session", root),
+          effectKind: effect.proposal.kind,
+          summary: effect.proposal.summary,
+        };
+        for (const [, run] of liveIn(treeOf(root))) {
+          try {
+            run.emit(event);
+          } catch {
+            // 一跑恰好收了场：它的事件账已经关了，别的跑照发。
+          }
+        }
+      }
+    },
+
+    settled(effect) {
+      announced.delete(effect.ref.id);
+      const session = effect.proposal.origin?.session;
+      if (effect.confirmedBy === undefined || session === undefined) return;
+      const text = `${describe(effect)} was confirmed completed by the person; do not redo it.`;
+      for (const [runId] of liveIn(treeOf(rootOf(session)))) notes.set(runId, [...(notes.get(runId) ?? []), text]);
+    },
+
+    takeNotes(runId) {
+      const held = notes.get(runId) ?? [];
+      notes.delete(runId);
+      return held;
+    },
+  };
+}

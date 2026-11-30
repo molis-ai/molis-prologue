@@ -156,6 +156,12 @@ externalize」的警告，让人以为哪里配错了——而它其实只是死
 安全摘要挂 `audit`（`createRuntime({ audit })`）。有些失败只能事后报——
 例如事件账没落下去——它们走这条路，**不会被吞掉**。
 
+**结果未知的写要由 App 收口。** 一笔写派出去了、回执丢了，它所在的整棵会话树停写（`effect-unknown` 事件、
+`EFFECT_PAUSED_FOR_RECONCILE`），直到 App 经 `runtime.effects.reconcile(ref, proof)` 收口。Tauri Host 的
+`dispatch_settle` 认三种证明：`host-receipt`、带理由的 `known-not-happened`，以及人确认已经发生的
+`{ kind: "person-confirmed-happened", why? }`（Rust `DispatchProof::PersonConfirmedHappened`，把派出栅栏收成
+「已派出、成功、无回执 id」）。插件不用改 capabilities：仍是同一个 `dispatch_settle` 命令。
+
 ## 六、`file:` 依赖要先构建
 
 如果你像 消费 App 那样用 `"@prologue/sdk": "file:../prologue/packages/sdk"`，

@@ -327,6 +327,46 @@ describe("可见恢复查询与原正文完整性", () => {
     }
   });
 
+  it("原正文读通一次之后，批准时再核只查元数据、不整份重读（OM-C16）", async () => {
+    const temp = mkdtempSync(join(tmpdir(), "prologue-effect-reread-"));
+    root = temp;
+    const first = await nodeRuntime(temp, createNodeHost({ storageRoot: join(temp, "store") }), { maxChunkBytes: 8 });
+    const session = await first.sessions.create();
+    const review = await publishReview(first, "0123456789abcdefghijklmn");
+    const effect = await first.effects.prepare(reviewProposal(review.ref, "reread-body", { session: session.ref.id }), await first.readClock());
+    await first.shutdown();
+
+    let chunkReads = 0;
+    const actual = createNodeHost({ storageRoot: join(temp, "store") });
+    const storage = new Proxy(actual.storage, {
+      get(target, key) {
+        if (key === "readSecure") {
+          return async (input: Parameters<typeof target.readSecure>[0]) => {
+            if (input.kind.endsWith("~published-resource-chunk") && input.id.startsWith(`${review.ref.id}-`)) chunkReads += 1;
+            return target.readSecure(input);
+          };
+        }
+        const value = Reflect.get(target, key);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const { runtime } = await recoveredRuntime(temp, { ...actual, storage });
+    try {
+      const once = await runtime.listOpenWork();
+      expect(once.unavailable).toEqual([]);
+      const afterFirst = chunkReads;
+      expect(afterFirst).toBeGreaterThan(0);
+      // Approving checks the same review again: metadata only, no second full read.
+      const answer = await runtime.effects.pendings
+        .answer(effect.pending!.ref, { kind: "effect-approval", answer: "allow" }, await runtime.readClock())
+        .then(() => "answered", (error: unknown) => String((error as { code?: string }).code));
+      expect(answer).toBe("answered");
+      expect(chunkReads).toBe(afterFirst);
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
   it("取消后同进程与新 Runtime 的 readRecovery 都保留原引用和 cancelled，且结束等待仍不能回答", async () => {
     const temp = mkdtempSync(join(tmpdir(), "prologue-effect-recover-cancel-"));
     root = temp;

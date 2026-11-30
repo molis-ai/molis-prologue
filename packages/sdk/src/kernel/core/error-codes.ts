@@ -14,7 +14,6 @@ export type PrologueErrorCode =
   | "MODEL_PARAM_UNSUPPORTED"
   | "MODEL_REQUEST_INVALID"
   | "MODEL_RESPONSE_INVALID"
-  | "MODEL_TOOL_NOT_DECLARED"
   | "MODEL_PURPOSE_AMBIGUOUS"
   | "MODEL_NOT_FOUND"
   /**
@@ -37,6 +36,11 @@ export type PrologueErrorCode =
   | "MODEL_NETWORK_FAILED"
   | "NETWORK_TARGET_DENIED"
   | "NETWORK_CHANNEL_DENIED"
+  /**
+   * 目标主机名这一次没解析出来（DNS 一时不通，或没有这个名字）。**不是地址闸的拒绝**：一个字节都没发，可以再试、
+   * 也可以换备选。地址闸按策略拒的仍是 `NETWORK_TARGET_DENIED`。
+   */
+  | "NETWORK_RESOLVE_FAILED"
   | "NETWORK_CREDENTIAL_ORIGIN_MISMATCH"
   | "STORAGE_KEY_INVALID"
   | "STORAGE_CONFLICT"
@@ -67,15 +71,11 @@ export type PrologueErrorCode =
    * `safeMessage` 会跟着事件走。
    */
   | "GUARDRAIL_FAILED"
-  | "AGENT_CONTROL_INVALID"
-  /** 要撤回的那条补充，这一跑里没有。 */
-  | "AGENT_STEER_NOT_FOUND"
   /**
-   * 那条补充已经放进了模型上下文，撤不回来了。
-   *
-   * 和「没有这一条」分开报：前者该发一条更正，后者多半是 App 拿错了编号。
+   * 开始输入点名的护栏这台 Runtime 没装。不滤掉照跑：App 以为在核的一条检查其实不在。**零模型调用。**
    */
-  | "AGENT_STEER_ALREADY_APPLIED"
+  | "GUARDRAIL_NOT_FOUND"
+  | "AGENT_CONTROL_INVALID"
   /** 工具参数点名的输入（任务图 `forInputs` / `inputs`、`ask-user` 的 `about`）不是这一跑已读到的：不在这一跑、还没读到、已撤回。**零调用。** */
   | "AGENT_INPUT_NOT_READ"
   | "AGENT_TOOL_NOT_ALLOWED"
@@ -128,6 +128,11 @@ export type PrologueErrorCode =
   | "RUN_NOT_REPLAYABLE"
   | "RESOURCE_DECLARATION_INVALID"
   | "EFFECT_RECONCILE_REQUIRED"
+  /**
+   * 这一棵会话树里有一笔结果未知的写还没收口：改写类调用与新派出先停着，什么都没跑。读、提问、回信照常；App 经
+   * `runtime.effects.reconcile` 收口之后同一跑里当场恢复。**不是失败，也不把这一跑推进对账态。**
+   */
+  | "EFFECT_PAUSED_FOR_RECONCILE"
   | "EFFECT_ALREADY_DISPATCHED"
   | "EFFECT_NOT_AUTHORIZED"
   /**
@@ -450,7 +455,6 @@ export const CODES: ReadonlySet<string> = new Set([
   "MODEL_PARAM_UNSUPPORTED",
   "MODEL_REQUEST_INVALID",
   "MODEL_RESPONSE_INVALID",
-  "MODEL_TOOL_NOT_DECLARED",
   "MODEL_PURPOSE_AMBIGUOUS",
   "MODEL_NOT_FOUND",
   "MODEL_REFUSED",
@@ -461,6 +465,7 @@ export const CODES: ReadonlySet<string> = new Set([
   "MODEL_NETWORK_FAILED",
   "NETWORK_TARGET_DENIED",
   "NETWORK_CHANNEL_DENIED",
+  "NETWORK_RESOLVE_FAILED",
   "NETWORK_CREDENTIAL_ORIGIN_MISMATCH",
   "STORAGE_KEY_INVALID",
   "STORAGE_CONFLICT",
@@ -477,9 +482,8 @@ export const CODES: ReadonlySet<string> = new Set([
   "RUN_NOT_RUNNING",
   "AGENT_BUDGET_EXCEEDED",
   "GUARDRAIL_FAILED",
+  "GUARDRAIL_NOT_FOUND",
   "AGENT_CONTROL_INVALID",
-  "AGENT_STEER_NOT_FOUND",
-  "AGENT_STEER_ALREADY_APPLIED",
   "AGENT_INPUT_NOT_READ",
   "AGENT_TOOL_NOT_ALLOWED",
   "AGENT_START_WIDENS_ACCESS",
@@ -507,6 +511,7 @@ export const CODES: ReadonlySet<string> = new Set([
   "RUN_NOT_REPLAYABLE",
   "RESOURCE_DECLARATION_INVALID",
   "EFFECT_RECONCILE_REQUIRED",
+  "EFFECT_PAUSED_FOR_RECONCILE",
   "EFFECT_ALREADY_DISPATCHED",
   "EFFECT_NOT_AUTHORIZED",
   "EFFECT_ORIGIN_INVALID",

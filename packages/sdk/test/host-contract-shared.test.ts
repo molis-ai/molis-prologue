@@ -131,6 +131,18 @@ for (const { name, make } of HOSTS) {
       expect((await host.inspectDispatch({ fingerprint: fp })).ok).toBe(true);
     });
 
+    it("人确认已经发生：只收口、收成「已派出、成功、无回执 id」，之后不再翻", async () => {
+      const host = make();
+      const fp = fingerprint();
+      await host.openDispatch({ fingerprint: fp, policyReceipt: "p", ttlMs: 60_000 });
+      const settled = await host.settleDispatch({ fingerprint: fp, proof: { kind: "person-confirmed-happened" } });
+      expect(settled).toEqual({ fingerprint: fp, state: "dispatched", receiptId: undefined, ok: true });
+      expect(await host.inspectDispatch({ fingerprint: fp })).toMatchObject({ state: "dispatched", ok: true, receiptId: undefined });
+      // 收过口了：一份「没发生」改不了它，栅栏也照旧拦第二次。
+      expect((await host.settleDispatch({ fingerprint: fp, proof: { kind: "known-not-happened", why: "late" } }))).toMatchObject({ state: "dispatched", ok: true });
+      await expect(host.openDispatch({ fingerprint: fp, policyReceipt: "p", ttlMs: 60_000 })).rejects.toMatchObject({ code: "EFFECT_ALREADY_DISPATCHED" });
+    });
+
     it("收过口的不重收", async () => {
       const host = make();
       const fp = fingerprint();

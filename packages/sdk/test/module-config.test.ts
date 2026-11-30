@@ -128,6 +128,17 @@ describe("按模块分组的配置：谁盖得住谁", () => {
     expect(resolved.agent.maxTurns).toBe(30);
   });
 
+  it("待办与界面动作的上限：默认 100 条 / 1000 字、8192 / 1024 字；写坏的夹到至少一，不拒装配（113-7 A-02 / A-10）", () => {
+    expect(DEFAULT_MODULE_CONFIG.agent.todo).toEqual({ maxItems: 100, maxChars: 1000 });
+    expect(DEFAULT_MODULE_CONFIG.tool.surface).toEqual({ maxTextChars: 8192, maxPathChars: 1024 });
+    const resolved = resolveModuleConfig(
+      { agent: { todo: { maxItems: 40 } }, tool: { surface: { maxTextChars: 100 } } },
+      { agent: { todo: { maxChars: 0 } }, tool: { surface: { maxPathChars: 12.7, maxTextChars: Number.NaN } } },
+    );
+    expect(resolved.agent.todo).toEqual({ maxItems: 40, maxChars: 1 });
+    expect(resolved.tool.surface).toEqual({ maxTextChars: 100, maxPathChars: 12 });
+  });
+
   it("解析出来的是冻住的，拿到之后改不了", () => {
     const resolved = resolveModuleConfig(PACK);
     expect(Object.isFrozen(resolved)).toBe(true);

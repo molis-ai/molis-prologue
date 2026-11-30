@@ -2,6 +2,7 @@
 
 ## A. 必须改
 
+- **App 用 `runtime.idempotent` 包一条命令、并用抛错表示结果未知的，必须改抛 `_RECONCILE_REQUIRED` 结尾的 Prologue 错误，否则键会被放开、同键再来会重跑。**
 - `createRuntime` 删除入参 `disable`。传了会被类型挡住；这个开关原本只会在点到硬边界时报错，别的名字什么也不做。
 - 删除错误码 `RUNTIME_HARD_BOUNDARY_LOCKED`（只有 `disable` 抛它）。
 - `SLOT_NAMES` / `SlotName` 去掉 `"host"`；`runtime.assembly.slots` 不再有 `host` 这一行，读 `assembly.slots.host` 的代码要删掉。Host 仍只经 `createRuntime({ host })` 传入。删除导出 `ASSEMBLED_ONLY_SLOTS`、类型 `AssembledOnlySlot`。

@@ -4,9 +4,8 @@
 
 import { createPrologueError, errorFromUnknown, type ExactRef } from "../../kernel/core/index.js";
 import { screenInbound, withReminders } from "../../context/core/index.js";
-import { isToolCallable } from "./start-input.js";
 import { assistantToolsRecord, toolResultRecord } from "./compaction-history.js";
-import type { LoopScope, TurnState, TurnStep } from "./loop-state.js";
+import { mayRunCall, type LoopScope, type TurnState, type TurnStep } from "./loop-state.js";
 
 /**
  * **跑这一轮要调的工具**：先把带工具调用的助手这一条记进历史，再按顺序一条条过工具调用器，每条的结果发事件、
@@ -61,14 +60,20 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
     try {
       const early = earlyStarts.get(call.id);
       if (early === undefined) {
-        // 开始输入给了名单就只有名单里的能调。**名单之外调用为零**——
-        // 在这里就拦住，连 invoker 都不进。延后了东西时的 `find-tools` 除外（见 `isToolCallable`）。
-        if (!isToolCallable(input.recipe, call.name)) {
+        /*
+         * 只跑**这一次请求摆出来、这一跑也调得动**的名字（`mayRunCall`）。别的——编出来的、历史里旧角色的、
+         * 名单外的——在这里拦住，连 invoker 都不进、不算工具次数，只回一条失败的工具结果进历史，
+         * 模型下一轮看得见、自己改；同一批里合法的照跑。
+         */
+        if (!mayRunCall(input, turnState, call.name)) {
           throw createPrologueError(
             "AGENT_TOOL_NOT_ALLOWED",
-            `"${call.name}" is not in this run's tool list.`,
+            `"${call.name}" is not offered to you in this turn; nothing ran. Call only the tools listed for this request.`,
           );
         }
+        // 这棵会话树暂停着改写（有一笔结果未知的写）：这一下停住，不吃工具次数、不进执行器，结果照常交回模型。
+        const paused = input.work.invoker.pausedFor?.(call.name);
+        if (paused !== undefined) throw paused;
         /*
          * 工具次数也走预算，**在派出去之前**。
          *

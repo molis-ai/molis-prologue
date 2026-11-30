@@ -31,7 +31,7 @@
 
    槽名决定实现类型，传错槽在装配前失败。当前各槽均有窄口与装配调用：`model-protocol`、`tool-executor`、`guardrail`、`hook-transport`、`context-pack`、`agent-loop`、`context-compaction`、`collaboration`、`memory-recaller`、`memory-extractor`、`document-parser`、`exporter`。Host 不在槽里：它经 `createRuntime({ host })` 传入，`slots.host` 和任何不认识的槽名一样被拒。
 
-   `agent-loop` 按五组依赖接入同一执行链；`context-compaction` 在循环与分支摘要中共用；`collaboration` 通过 SessionControlSurface 接入。文档解析器与审计导出器由 App 提供。没有安装的能力报 unavailable，不用空声明冒充可用。具体窄口以模块合同与 `SlotImplementations` 为准。
+   `agent-loop` 按五组依赖接入同一执行链，换掉的循环同样可以带记忆（113-7 `OM-C02` 起不再因「记忆 + 自定义循环」拒跑）；`context-compaction` 在循环与分支摘要中共用；`collaboration` 通过 SessionControlSurface 接入。文档解析器与审计导出器由 App 提供。没有安装的能力报 unavailable，不用空声明冒充可用。具体窄口以模块合同与 `SlotImplementations` 为准。
 
 **回执报的是「真的换了没有」**：没换报内置那份的名字，换了报 App 声明的名字。永远报内置的话，这份回执说的就不是「现在装了什么」。
 

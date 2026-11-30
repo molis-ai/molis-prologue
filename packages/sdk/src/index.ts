@@ -331,6 +331,7 @@ export type {
   ApprovalTier,
   DecisionVia,
   Effect,
+  EffectConfirmation,
   DispatchAuthority,
   EffectChain,
   EffectKind,
@@ -476,6 +477,8 @@ export type {
   ModeLimits,
   SteerInput,
   SteerReceipt,
+  SteerWithdrawal,
+  SleepReceipt,
   TakenSteer,
 } from "./agent/api/index.js";
 export {
@@ -580,7 +583,9 @@ export {
 export type { Fixture, ReplayOutcome, TerminalClass } from "./observability/api/index.js";
 export { createHookBus } from "./hooks/api/index.js";
 export type {
+  DetachedHookTrouble,
   HookBus,
+  HookBusOptions,
   HookContext,
   HookEvent,
   HookHandler,
@@ -956,10 +961,12 @@ export {
 } from "./model/api/index.js";
 export {
   createTodoList,
-  MAX_TODO_ITEMS,
+  DEFAULT_TODO_LIMITS,
   type TodoEvent,
   type TodoItem,
   type TodoList,
+  type TodoLimits,
+  type TodoTrim,
   type TodoState,
 } from "./agent/api/index.js";
 export type { RepeatKind, RepeatNoticeLimits } from "./agent/api/index.js";
