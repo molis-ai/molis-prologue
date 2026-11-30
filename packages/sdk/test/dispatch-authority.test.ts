@@ -122,23 +122,14 @@ describe("收口只认两种证明", () => {
     expect((await one.inspectDispatch({ fingerprint })).state).toBe("unknown");
   });
 
-  it("「已知没发生」要给理由，空理由不是证明", async () => {
+  it("「已知没发生」理由可省：不带理由也收成「没派出、失败」", async () => {
     const one = fresh();
     const fingerprint = `why-${Math.random()}`;
     await one.openDispatch({ fingerprint, policyReceipt: "p", ttlMs: 60_000 });
 
-    const blank = await one.settleDispatch({
-      fingerprint,
-      proof: { kind: "known-not-happened", why: "   " },
-    });
-    expect(blank.state).toBe("unknown");
-
-    const given = await one.settleDispatch({
-      fingerprint,
-      proof: { kind: "known-not-happened", why: "the target file still holds the old bytes" },
-    });
-    expect(given.state).toBe("not-dispatched");
-    expect(given.ok).toBe(false);
+    const bare = await one.settleDispatch({ fingerprint, proof: { kind: "known-not-happened" } });
+    expect(bare.state).toBe("not-dispatched");
+    expect(bare.ok).toBe(false);
   });
 
   it("收过口的不重收", async () => {

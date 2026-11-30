@@ -105,20 +105,16 @@ for (const { name, make } of HOSTS) {
       expect(settled.state).toBe("unknown");
     });
 
-    it("「已知没发生」要给理由，空理由不是证明", async () => {
-      const host = make();
-      const fp = fingerprint();
-      await host.openDispatch({ fingerprint: fp, policyReceipt: "p", ttlMs: 60_000 });
-      expect(
-        (await host.settleDispatch({ fingerprint: fp, proof: { kind: "known-not-happened", why: " " } }))
-          .state,
-      ).toBe("unknown");
-      const given = await host.settleDispatch({
-        fingerprint: fp,
-        proof: { kind: "known-not-happened", why: "the target file still holds the old bytes" },
-      });
-      expect(given.state).toBe("not-dispatched");
-      expect(given.ok).toBe(false);
+    it("「已知没发生」理由可省：带不带理由都收成「没派出、失败」", async () => {
+      for (const proof of [{ kind: "known-not-happened" }, { kind: "known-not-happened", why: " " },
+        { kind: "known-not-happened", why: "the target file still holds the old bytes" }] as const) {
+        const host = make();
+        const fp = fingerprint();
+        await host.openDispatch({ fingerprint: fp, policyReceipt: "p", ttlMs: 60_000 });
+        const given = await host.settleDispatch({ fingerprint: fp, proof });
+        expect(given.state).toBe("not-dispatched");
+        expect(given.ok).toBe(false);
+      }
     });
 
     it("工具跑得比许可久，收口照样成（HP-20：替身和真实 Host 同一条）", async () => {

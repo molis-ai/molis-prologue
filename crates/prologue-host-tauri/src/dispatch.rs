@@ -41,8 +41,10 @@ pub enum DispatchProof {
         #[serde(rename = "receiptId")]
         receipt_id: String,
     },
+    /// 已知没发生：收成失败。理由可省，由 App 担保，只收口、不再做。
     KnownNotHappened {
-        why: String,
+        #[serde(default)]
+        why: Option<String>,
     },
     /// 人确认那一笔已经发生：收成成功，没有回执 id。由 App 担保，只收口、不再做。
     PersonConfirmedHappened {
@@ -262,11 +264,7 @@ pub fn settle(
                 ok: Some(true),
             })
         }
-        DispatchProof::KnownNotHappened { why } => {
-            // 空理由不是证明。
-            if why.trim().is_empty() {
-                return Ok(unresolved);
-            }
+        DispatchProof::KnownNotHappened { .. } => {
             write(
                 store,
                 fingerprint,
@@ -329,7 +327,7 @@ mod tests {
             &store,
             "fp-person",
             &DispatchProof::KnownNotHappened {
-                why: "late".to_string(),
+                why: Some("late".to_string()),
             },
         )
         .expect("settle again");
@@ -353,6 +351,24 @@ mod tests {
         assert!(matches!(
             explained,
             DispatchProof::PersonConfirmedHappened { why: Some(_) }
+        ));
+    }
+
+    #[test]
+    fn known_not_happened_proof_reads_with_or_without_a_reason() {
+        let bare: DispatchProof =
+            serde_json::from_str(r#"{"kind":"known-not-happened"}"#).expect("bare proof");
+        assert!(matches!(
+            bare,
+            DispatchProof::KnownNotHappened { why: None }
+        ));
+        let explained: DispatchProof = serde_json::from_str(
+            r#"{"kind":"known-not-happened","why":"the file still holds the old bytes"}"#,
+        )
+        .expect("proof with a reason");
+        assert!(matches!(
+            explained,
+            DispatchProof::KnownNotHappened { why: Some(_) }
         ));
     }
 }

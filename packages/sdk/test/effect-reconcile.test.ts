@@ -87,11 +87,15 @@ describe("对账凭证明收口", () => {
     // **交了个东西过来不等于收了口。**
     expect(still.state).toBe("reconcile-required");
 
-    const blank = await runtime.effects.reconcile(effect.ref, {
-      kind: "known-not-happened",
-      why: "  ",
-    });
-    expect(blank.state).toBe("reconcile-required");
+  });
+
+  it("「已知没发生」不带理由也收成失败", async () => {
+    const { runtime, now } = await ready();
+    const effect = await runtime.effects.prepare(propose("fp-bare-not"), now);
+    await runtime.effects
+      .dispatch(effect.ref, { recheck: () => true, run: async () => { throw uncertain(); } })
+      .catch(() => undefined);
+    expect((await runtime.effects.reconcile(effect.ref, { kind: "known-not-happened" })).state).toBe("failed");
   });
 
   it("「已知没发生」的证明把它收成失败", async () => {

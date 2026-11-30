@@ -5367,7 +5367,7 @@ export type DispatchProof = {
     readonly receiptId: string;
 } | {
     readonly kind: "known-not-happened";
-    readonly why: string;
+    readonly why?: string;
 } | {
     readonly kind: "person-confirmed-happened";
     readonly why?: string;

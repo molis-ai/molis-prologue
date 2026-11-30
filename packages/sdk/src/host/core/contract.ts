@@ -329,7 +329,8 @@ export interface DispatchReceipt {
  * 收口用的证明。**哪一种都只收口、不再做。**
  *
  * - `host-receipt`：Host 自己那份回执。
- * - `known-not-happened`：「已知没发生」的断言（例如目标文件的内容证明那次写从没落地），要给理由。收成失败。
+ * - `known-not-happened`：「已知没发生」的断言（例如目标文件的内容证明那次写从没落地）。理由可省。收成失败。
+ *   与人确认一样只能经 App 的 `runtime.effects.reconcile` 给，由 App 担保。
  * - `person-confirmed-happened`：人确认那一笔已经发生了。收成成功，但**没有 Host 回执**；`Effect.confirmedBy`
  *   记下这是人确认的。SDK 不核是不是真人——由给出它的 App 担保（和记忆的 `by: "person"` 一样）。只能经 App 的
  *   `runtime.effects.reconcile` 给，模型与工具够不着。
@@ -338,7 +339,7 @@ export interface DispatchReceipt {
  */
 export type DispatchProof =
   | { readonly kind: "host-receipt"; readonly receiptId: string }
-  | { readonly kind: "known-not-happened"; readonly why: string }
+  | { readonly kind: "known-not-happened"; readonly why?: string }
   | { readonly kind: "person-confirmed-happened"; readonly why?: string };
 
 export interface WorkspaceGrant {

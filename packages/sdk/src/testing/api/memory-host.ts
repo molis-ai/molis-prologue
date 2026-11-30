@@ -665,14 +665,14 @@ export function createMemoryHost(
         return { fingerprint: input.fingerprint, state: held.state, receiptId: held.receiptId, ok: held.ok };
       }
       /*
-       * 和真实 Host 一样：还停在 `unknown` 的一笔手里没有回执可对，只有带理由的「已知没发生」
-       * 收得了口。无效就还是 `unknown`——继续对账，不许自动重做。
+       * 和真实 Host 一样：还停在 `unknown` 的一笔手里没有回执可对，只有「已知没发生」或「人确认已经发生」
+       * 收得了口（理由都可省）。无效就还是 `unknown`——继续对账，不许自动重做。
        */
       if (input.proof.kind === "person-confirmed-happened") {
         await writeDispatch(input.fingerprint, { ...held, state: "dispatched", ok: true });
         return { fingerprint: input.fingerprint, state: "dispatched", receiptId: undefined, ok: true };
       }
-      if (input.proof.kind === "host-receipt" || input.proof.why.trim().length < 1) {
+      if (input.proof.kind !== "known-not-happened") {
         return { fingerprint: input.fingerprint, state: "unknown", receiptId: held.receiptId, ok: undefined };
       }
       await writeDispatch(input.fingerprint, { ...held, state: "not-dispatched", ok: false });
