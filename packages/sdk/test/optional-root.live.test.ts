@@ -120,7 +120,7 @@ describe("a run without rootRef: App tools, skills, runners, grants and pure inf
   });
 
   /** The tools that work in a workspace: the only ones a run without a root goes without. */
-  const WORKSPACE_TOOLS = ["list", "search", "read", "read-image", "write", "edit", "run-command", "bounded-script",
+  const WORKSPACE_TOOLS = ["list", "search", "read", "read-image", "write", "edit", "run-command",
     "start-command", "command-output", "command-input", "command-stop", "await-commands"];
 
   it("without rootRef only the workspace file and command tools are unavailable: never offered, refused before any executor, zero Host workspace calls", async () => {

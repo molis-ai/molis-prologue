@@ -1049,8 +1049,8 @@ describe("热重载要么全成要么一样不动", () => {
     const [first, second, ...rest] = OFFICIAL_CODING_PACK.tools!;
     const changed = { ...first!, registration: { ...first!.registration, description: "changed" } };
     const added = { ...first!, registration: { ...first!.registration, name: "coding.added" } };
-    // 超时比目录上限还长：登记这一样必失败——在改过一样、拿掉一样、加过一样之后。
-    const broken = { ...second!, registration: { ...second!.registration, name: "coding.broken", timeoutMs: 10_000_000 } };
+    // 超时不是正整数：登记这一样必失败——在改过一样、拿掉一样、加过一样之后。（高过上限的不失败，按上限登记。）
+    const broken = { ...second!, registration: { ...second!.registration, name: "coding.broken", timeoutMs: 0 } };
     const error = fail(() => kit.registry.prepare({ ...OFFICIAL_CODING_PACK, tools: [changed, added, ...rest.slice(1), broken] }));
     expect(error.code).toBe("SCENARIO_PACK_INVALID");
     expect(error.safeMessage).toContain("rolled back");

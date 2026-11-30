@@ -144,7 +144,11 @@ function withGatedCommandReceipt(
         return receipt;
       },
       async runCommand(request) {
-        const receipt = await host.runCommand(request);
+        /*
+         * run-command 交给 Host 的时限比调用期限短一点，正常是 Host 先掐。这里要看的是另一条路：Host 没在那个数之前停下，
+         * 调用的期限先到、去取消——所以让真 Host 按一个比调用期限长得多的时限跑。
+         */
+        const receipt = await host.runCommand({ ...request, timeoutMs: 120_000 });
         realReceipts += 1;
         if (cancelSeen && holding) {
           await hold;
@@ -197,6 +201,8 @@ writeFileSync('late.txt', '1');
       network: { model: true },
       posture: { sandbox: "workspace-write" },
       rules: [{ source: "user", effect: "allow", kinds: ["exec", "external_send"] }],
+      // run-command follows the Runtime ceiling: a short one makes the call deadline end the slow command here.
+      config: { tool: { maxTimeoutMs: 3_000 } },
     });
     const cred = await runtime.credentials.write({
       label: "k",

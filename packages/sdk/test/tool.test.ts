@@ -9,6 +9,7 @@ import {
   type ToolRegistration,
 } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
+import { validateDynamicToolRegistrations } from "../src/tool/core/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 
@@ -79,11 +80,27 @@ describe("工具目录：目录不含 execute", () => {
     expect(failure(() => catalog.update({ ...ENTRY, name: "other" })).code).toBe("TOOL_UNKNOWN");
   });
 
-  it("单个工具的超时不能比 Runtime 硬上限更长——不静默夹住", () => {
-    const catalog = createToolCatalog({ maxTimeoutMs: 1000, maxParallel: 2 });
-    const error = failure(() => catalog.register({ ...ENTRY, timeoutMs: 5000 }));
-    expect(error.code).toBe("TOOL_REGISTRATION_INVALID");
-    expect(error.safeMessage).toContain("1000");
+  it("单个工具的超时高过 Runtime 天花板：按天花板登记、记一条开发期诊断，不拒", () => {
+    const clamped: unknown[] = [];
+    const catalog = createToolCatalog({ maxTimeoutMs: 1000, maxParallel: 2, onTimeoutClamped: (notice) => clamped.push(notice) });
+    expect(catalog.register({ ...ENTRY, timeoutMs: 5000 }).timeoutMs).toBe(1000);
+    expect(catalog.get(ENTRY.name)?.timeoutMs).toBe(1000);
+    expect(clamped).toEqual([{ tool: ENTRY.name, askedMs: 5000, appliedMs: 1000 }]);
+    // 不高过天花板的原样登记，不记诊断；不是正整数仍是写错了，照旧拒。
+    expect(catalog.update({ ...ENTRY, timeoutMs: 999 }).timeoutMs).toBe(999);
+    expect(clamped).toHaveLength(1);
+    expect(failure(() => catalog.update({ ...ENTRY, timeoutMs: 0 })).code).toBe("TOOL_REGISTRATION_INVALID");
+  });
+
+  it("一批动态工具里有一样登记不进去：整批拒，被夹过的那几样也不留诊断", () => {
+    const clamped: unknown[] = [];
+    const limits = { maxTimeoutMs: 1000, maxParallel: 2, onTimeoutClamped: (notice: unknown) => clamped.push(notice) };
+    const long = { ...ENTRY, name: "long", timeoutMs: 5000 };
+    expect(failure(() => validateDynamicToolRegistrations([long, { ...ENTRY, name: "broken", timeoutMs: 0 }], limits)).code)
+      .toBe("TOOL_REGISTRATION_INVALID");
+    expect(clamped).toEqual([]);
+    expect(validateDynamicToolRegistrations([long, { ...ENTRY, name: "short", timeoutMs: 10 }], limits).map((one) => one.timeoutMs)).toEqual([1000, 10]);
+    expect(clamped).toEqual([{ tool: "long", askedMs: 5000, appliedMs: 1000 }]);
   });
 
   it("登记项冻住，拿到之后改不动", () => {

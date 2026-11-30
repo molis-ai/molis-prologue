@@ -14,6 +14,7 @@ export {
 export { askUserParametersForKinds } from "./system-ask-user.js";
 export {
   resolveSystemTools,
+  DEFAULT_QUICK_TOOL_TIMEOUT_MS,
   BOARD_TOOL_NAMES,
   BOUND_ONLY_TOOL_NAMES,
   SYSTEM_TOOL_NAMES,

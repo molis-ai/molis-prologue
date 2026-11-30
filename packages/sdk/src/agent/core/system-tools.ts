@@ -91,8 +91,6 @@ export function createSystemToolRunner(input: SystemToolInput): ToolRunner {
         return collaboration.board(call);
       case "board-wait":
         return collaboration.boardWait(call);
-      case "bounded-script":
-        return agent.boundedScript();
       case "generate-image":
         return outward.generateImage(call);
       case "list-mcp-resources":

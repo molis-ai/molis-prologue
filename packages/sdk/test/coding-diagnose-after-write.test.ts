@@ -288,7 +288,7 @@ describe("写后检查：执行器只解析，SDK 核过再经命令审查去跑
     { why: "带 grants", command: { executable: NODE, argv: [], grants: { network: true } }, says: '"grants"' },
     { why: "带 escalate", command: { executable: NODE, argv: [], escalate: true }, says: '"escalate"' },
     { why: "argv 里有不是字符串的", command: { executable: NODE, argv: ["--check", 1] }, says: "argv" },
-    { why: "时限超过上界", command: { executable: NODE, argv: [], timeoutMs: 60_001 }, says: "timeoutMs" },
+    { why: "时限超过上界", command: { executable: NODE, argv: [], timeoutMs: 180_001 }, says: "timeoutMs" },
     { why: "时限不是整数", command: { executable: NODE, argv: [], timeoutMs: 1.5 }, says: "timeoutMs" },
   ];
   for (const one of REFUSED) {
