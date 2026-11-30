@@ -994,8 +994,10 @@ export function createEffectChain(input: {
         const existing = byFingerprint.get(proposal.inputFingerprint);
         const cached = existing === undefined ? undefined : held.get(existing);
         // 按指纹复用只在同一会话、同一跑里；别处拿同一指纹来照常过门。此刻规则说拒就拒，旧批准不再算数。
+        // 撤掉了、一次都没派过的那一笔（例如会话树停写时在派出前被撤）不复用：收口之后同一件事再来，是新的一笔。
         const reusable = existing !== undefined && cached !== undefined
-          && cached.proposal.origin?.session === isolated.origin?.session && cached.proposal.origin?.run === isolated.origin?.run;
+          && cached.proposal.origin?.session === isolated.origin?.session && cached.proposal.origin?.run === isolated.origin?.run
+          && !(cached.state === "cancelled" && cached.dispatches === 0);
         // 身份与根在准备那一刻定下：复用的那一笔用它自己落下的那一份，新的一笔现查。
         const permission = reusable ? cached.permission : located(isolated);
         const decision = resolvePreparedDecision(decide(proposal, permission), effectiveSaid);

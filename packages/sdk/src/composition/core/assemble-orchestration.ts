@@ -122,7 +122,8 @@ export function assembleSubagents(
   scope.dispatchHold.current = (effect) => {
     const session = effect.proposal.origin?.session;
     const subject = effect.proposal.subject;
-    return session === undefined ? undefined : effectTreePause.pausedNotice(session, subject.what === "tool" ? subject.name : subject.what);
+    return session === undefined ? undefined
+      : effectTreePause.pausedNotice(session, { name: subject.what === "tool" ? subject.name : subject.what, kind: effect.proposal.kind });
   };
   const originalReconcile = effects.reconcile.bind(effects);
   const originalDispatch = effects.dispatch.bind(effects);

@@ -362,7 +362,7 @@ export function createToolInvoker(input: {
    * 名字交给装配根判（内部投递那几样不算外部写，不停）。这里只是提前停（不进执行器、不吃次数）；权威的那一道在效果链
    * 派出前（`dispatchHold`），人批完、钩子跑完、排队等完之后停住的那一笔在那里撤成 `cancelled`。不给就是不提前停。
    */
-  readonly paused?: (name: string) => string | undefined;
+  readonly paused?: (action: { readonly name: string; readonly kind: string; readonly system: boolean }) => string | undefined;
 }): ToolInvoker {
   let closed = false;
 
@@ -552,7 +552,8 @@ export function createToolInvoker(input: {
       throw createPrologueError("TOOL_OBSERVATION_LATE", "This run already finished; the observation is late.");
     }
     const { registration, isSystem } = resolve(given);
-    const pause = registration.effectKind === "read" ? undefined : input.paused?.(registration.name);
+    const pause = registration.effectKind === "read" ? undefined
+      : input.paused?.({ name: registration.name, kind: registration.effectKind, system: isSystem });
     if (pause !== undefined) throw createPrologueError("EFFECT_PAUSED_FOR_RECONCILE", pause);
     // From here on every step (policy, hooks, replay, the executor) sees the checked, stripped arguments.
     const request: ToolCallRequest = { ...given, args: checkArgs(registration, given.args, isSystem) };
@@ -857,9 +858,10 @@ export function createToolInvoker(input: {
 
     pausedFor(name: string): Error | undefined {
       const system = input.allowed.find((entry) => entry.name === name);
-      const registration = input.catalog.get(name) ?? (system?.available ? system.registration : undefined);
+      const catalogued = input.catalog.get(name);
+      const registration = catalogued ?? (system?.available ? system.registration : undefined);
       if (registration === undefined || registration.effectKind === "read") return undefined;
-      const pause = input.paused?.(registration.name);
+      const pause = input.paused?.({ name: registration.name, kind: registration.effectKind, system: catalogued === undefined });
       return pause === undefined ? undefined : createPrologueError("EFFECT_PAUSED_FOR_RECONCILE", pause);
     },
 

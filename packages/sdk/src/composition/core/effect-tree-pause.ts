@@ -30,6 +30,19 @@ import { subagentSessionDescendants, subagentTreeRoot, type SubagentRegistry } f
  */
 const DELIVERY_TOOLS: ReadonlySet<string> = new Set(["session-send", "session-inject"]);
 
+/** 要过门的那一下：名字、副作用档，以及它是不是内置那一份（效果链那一侧说不出时不给）。 */
+export interface PausedAction {
+  readonly name: string;
+  readonly kind: string;
+  readonly system?: boolean;
+}
+
+/** 这一下现在照常：只读的、或是内置投递那两样本来那一档。 */
+function exempt(action: PausedAction): boolean {
+  return action.kind === "read" ||
+    (DELIVERY_TOOLS.has(action.name) && action.kind === "local_write" && action.system !== false);
+}
+
 /** 这一跑在树上的出口：往它的事件账发事件。 */
 interface WatchedRun {
   readonly session: string;
@@ -38,10 +51,11 @@ interface WatchedRun {
 
 export interface EffectTreePause {
   /**
-   * 这条会话所在的树此刻暂停着（树里有结果未知的写）就回一句说给模型的话，否则 `undefined`。给了工具名时，投递那
-   * 几样不停（`undefined`）；不给工具名问的是「能不能派新的孩子」。
+   * 这条会话所在的树此刻暂停着（树里有结果未知的写）就回一句说给模型的话，否则 `undefined`。给了动作时：`read` 那一档
+   * 不停；投递那两样只在是内置的、还是 `local_write` 那一档时不停（App 另登记一个更严档位的同名工具，就是外部写，照停）。
+   * 不给动作问的是「能不能派新的孩子」。
    */
-  pausedNotice(session: string, tool?: string): string | undefined;
+  pausedNotice(session: string, action?: PausedAction): string | undefined;
   /**
    * 这条会话和它派出的孩子（往下整棵子树，不往上）里还开着的结果未知的写。开跑那一道门用它：有就先对账再开跑；
    * 收口（`runtime.effects.reconcile`）之后它就空了。崩掉、没有回报却也没有未知写的孩子不算——那种没有收口入口。
@@ -79,8 +93,8 @@ export function createEffectTreePause(input: {
   const liveIn = (tree: ReadonlySet<string>): readonly [string, WatchedRun][] => [...runs.entries()].filter(([, one]) => tree.has(one.session));
 
   return {
-    pausedNotice(session, tool) {
-      if (tool !== undefined && DELIVERY_TOOLS.has(tool)) return undefined;
+    pausedNotice(session, action) {
+      if (action !== undefined && exempt(action)) return undefined;
       const open = unknownIn(treeOf(rootOf(session)));
       if (open.length === 0) return undefined;
       return `Writes and new subagents in this session tree are paused until the App reconciles ${open.map(describe).join("; ")}. ` +

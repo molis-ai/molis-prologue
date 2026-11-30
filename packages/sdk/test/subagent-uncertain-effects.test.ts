@@ -407,14 +407,18 @@ describe("tree pause: approval, messages and what counts as unknown (H1 review)"
     expect(registry.requiresReconciliation("root")).toBe(true);
     const none = createEffectTreePause({ effects: { openEffects: () => [] }, registry });
     expect(none.pausedNotice("root")).toBeUndefined();
-    expect(none.pausedNotice("crashed", "run-command")).toBeUndefined();
+    expect(none.pausedNotice("crashed", { name: "run-command", kind: "exec" })).toBeUndefined();
     const unknown = { ref: mintRef("effect", "e1"), state: "reconcile-required", decision: { outcome: "allow", reason: "rule-allow" }, pending: undefined, preparedAtMs: 0,
       proposal: { kind: "exec", subject: { what: "command", executable: "node" }, summary: "SECRET_ARGV node secret.mjs", inputFingerprint: "fp", origin: { session: "crashed" } } } as unknown as Effect;
     const paused = createEffectTreePause({ effects: { openEffects: () => [unknown] }, registry });
-    // Siblings and the root are paused; delivery tools are not; the notice names the action and kind only.
-    expect(paused.pausedNotice("root", "run-command")).toContain("effect e1 (command, exec)");
-    expect(paused.pausedNotice("root", "run-command")).not.toContain("SECRET_ARGV");
-    expect(paused.pausedNotice("root", "session-send")).toBeUndefined();
+    // Siblings and the root are paused; reads and the built-in delivery tools are not; the notice names the action and kind only.
+    expect(paused.pausedNotice("root", { name: "run-command", kind: "exec" })).toContain("effect e1 (command, exec)");
+    expect(paused.pausedNotice("root", { name: "run-command", kind: "exec" })).not.toContain("SECRET_ARGV");
+    expect(paused.pausedNotice("root", { name: "session-send", kind: "local_write", system: true })).toBeUndefined();
+    expect(paused.pausedNotice("root", { name: "read", kind: "read" })).toBeUndefined();
+    // A stricter same-name tool the App registered is an outward write: paused.
+    expect(paused.pausedNotice("root", { name: "session-send", kind: "external_send", system: false })).toBeDefined();
+    expect(paused.pausedNotice("root", { name: "session-send", kind: "external_send" })).toBeDefined();
   });
 
   it("after a restart an unknown write in the tree still pauses a sibling's writes; reconcile clears it in the same Run", async () => {
@@ -586,6 +590,103 @@ describe("the chain's own dispatch hold covers every route to dispatch (H1 verif
       await t.runtime.shutdown();
       await first.shutdown().catch(() => undefined);
     }
+  }, 20_000);
+});
+
+describe("tree pause: shadows and retries (H1 final verify)", () => {
+  it("session-send answered by the App's own executor is an outward write and is paused", async () => {
+    const t = await pausedTree({
+      unknown: ["a.mjs"],
+      script: {
+        parent: [
+          callFrames("dispatch-b", "dispatch-subagent", { instruction: "CHILD-B: look around", tools: ["run-command"], idempotencyKey: "b", maxTurns: 2 }),
+          callFrames("dispatch-a", "dispatch-subagent", { instruction: "CHILD-A: execute once", tools: ["run-command"], idempotencyKey: "a", maxTurns: 2 }),
+          sayFrames("Parent done"),
+        ],
+        a: [callFrames("a-write", "run-command", commandArgs("a.mjs"))],
+        b: [
+          sayFrames("B looked"),
+          callFrames("app-send", "session-send", { to: "anyone", kind: "notice", body: "hello", idempotencyKey: "app-send" }),
+          sayFrames("B done"),
+        ],
+        other: [],
+      },
+    });
+    try {
+      const parent = await t.startIn(await t.runtime.sessions.create(), "PARENT-TASK: delegate", "parent");
+      await parent.ended;
+      expect(t.runtime.effects.openEffects()).toHaveLength(1);
+      const b = t.runtime.subagents.list().find((one) => one.key.endsWith("b"))!;
+      // B's next run hands its tools to the App's executor: a session-send it answers is not the built-in delivery.
+      let sent = 0;
+      const bSession = (await t.runtime.sessions.open(b.session))!;
+      const started = await t.runtime.startAgentRun({ ...(await bound(t.runtime, bSession)),
+        agent: { idempotencyKey: "b-again", mode: "build", budget: { maxTurns: 10 } },
+        runTool: async () => { sent += 1; return "sent through the App's mail"; },
+        start: { protocol: "openai-compatible", endpoint: "https://example.com/v1/chat/completions", model: "fixture",
+          credentialRef: (await t.runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("k") } })).ref,
+          messages: [{ role: "user", text: "CHILD-B: tell someone" }] } });
+      const events: ModelEvent[] = [];
+      await new Promise<void>((resolve) => started.run.subscribe((event) => { events.push(event); if (isTerminalEventType(event.type)) resolve(); }));
+      expect(resultOf(events, "app-send")).toMatchObject({ outcome: "failed", errorCode: "EFFECT_PAUSED_FOR_RECONCILE" });
+      expect(sent).toBe(0);
+    } finally { await t.runtime.shutdown(); }
+  }, 20_000);
+
+  it("a write cancelled by the hold can be made again in the same Run once the App reconciles", async () => {
+    let parentId = "";
+    const childGo = gate();
+    const leaseGo = gate();
+    const reconciled = gate();
+    const patched: string[] = [];
+    let leaseReached!: () => void;
+    const atLease = new Promise<void>((resolve) => { leaseReached = resolve; });
+    let leases = 0;
+    const t = await pausedTree({
+      unknown: ["a.mjs"],
+      hold: (who, nth) => (who === "a" && nth === 0 ? childGo.opened : who === "parent" && nth === 2 ? reconciled.opened : undefined),
+      host: (inner) => ({
+        async acquireLease(lease) {
+          if (lease.resource.includes("out.txt") && (leases += 1) === 1) { leaseReached(); await leaseGo.opened; }
+          return inner.acquireLease(lease);
+        },
+        async applyPatch(proposal) {
+          patched.push(proposal.path);
+          return inner.applyPatch(proposal);
+        },
+      }),
+      script: {
+        parent: [
+          callFrames("dispatch-a", "dispatch-subagent", { instruction: "CHILD-A: execute once", tools: ["run-command"], idempotencyKey: "a", background: true, maxTurns: 2 }),
+          callFrames("parent-write", "write", { path: "out.txt", text: "parent output\n" }),
+          // Same write, same arguments, same Run, after the App reconciled.
+          callFrames("parent-write-again", "write", { path: "out.txt", text: "parent output\n" }),
+          sayFrames("Parent done"),
+        ],
+        a: [callFrames("a-write", "run-command", commandArgs("a.mjs"))],
+        b: [],
+        other: [],
+      },
+    });
+    try {
+      const parentSession = await t.runtime.sessions.create();
+      parentId = parentSession.ref.id;
+      const parent = await t.startIn(parentSession, "PARENT-TASK: delegate", "parent");
+      await atLease;
+      childGo.open();
+      await until(() => t.runtime.effects.openEffects().length === 1);
+      const unknown = t.runtime.effects.openEffects()[0]!;
+      leaseGo.open();
+      await until(() => resultOf(parent.events, "parent-write") !== undefined);
+      expect(resultOf(parent.events, "parent-write")).toMatchObject({ errorCode: "EFFECT_PAUSED_FOR_RECONCILE" });
+      await t.runtime.effects.reconcile(unknown.ref, { kind: "known-not-happened", why: "nothing changed" });
+      reconciled.open();
+      expect((await parent.ended).type).toBe("completed");
+      expect(resultOf(parent.events, "parent-write-again")).toMatchObject({ outcome: "returned" });
+      expect(patched).toEqual(["out.txt"]);
+      const states = (await t.runtime.effects.readRecovery()).effects.filter((one) => one.proposal.origin?.session === parentId).map((one) => one.state);
+      expect(states.sort()).toEqual(["cancelled", "completed"]);
+    } finally { await t.runtime.shutdown(); }
   }, 20_000);
 });
 

@@ -332,9 +332,10 @@ export function assembleToolDeps(
     createToolInvoker({
       ...(origin === undefined ? {} : { origin }),
       // 这一跑所在的会话树里有结果未知的写时，改写类调用停在门口（`effect-tree-pause.ts`）。
-      ...(origin === undefined ? {} : { paused: (name: string) => {
+      ...(origin === undefined ? {} : { paused: (action: { readonly name: string; readonly kind: string; readonly system: boolean }) => {
         const session = origin()?.session;
-        return session === undefined ? undefined : scope.effectTreePause.pausedNotice(session, name);
+        // 内置投递那两样只在内置执行器答它时才算「只写投递队列」；App 的执行器答它，就当外部写。
+        return session === undefined ? undefined : scope.effectTreePause.pausedNotice(session, { ...action, system: action.system && byOwner });
       } }),
       // A subagent's character is named by its id; one that does not exist fails before the dispatch is reviewed.
       precheck: (name, args) => {
