@@ -98,18 +98,83 @@ describe("节点的执行代次：只在权威换手时加一（P2b）", () => {
     await expect(boards.report({ ref: board.ref, expectedVersion: ok.version, nodeId: "x", by: undefined, note: "?", atMs: 5, scope: { node: "gone", generation: 1 } })).rejects.toMatchObject(rejected);
   });
 
-  it("重试只对明确失败的节点；说明必填且有界；成功、取消、未知的都不能重试", async () => {
+  it("重试只对没做成的节点（失败、卡住、取消）；结果未知、成功、没开工的不能重试；说明可空、超长截断", async () => {
     const boards = store();
-    let board = await standing(boards, [{ id: "a", title: "a", ...NODE }, { id: "b", title: "b", ...NODE }]);
+    let board = await standing(boards, [{ id: "a", title: "a", ...NODE }, { id: "b", title: "b", ...NODE }, { id: "c", title: "c", ...NODE }, { id: "d", title: "d", ...NODE }]);
+    // 没开工的、结果未知的：不重试（结果未知的先核对，底线 #3）。
     await expect(boards.retry({ ref: board.ref, expectedVersion: board.version, nodeId: "a", note: "x", atMs: 1 })).rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });
     board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "a", to: "running" });
     board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "a", to: "needs-reconciliation" });
     await expect(boards.retry({ ref: board.ref, expectedVersion: board.version, nodeId: "a", note: "x", atMs: 1 })).rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });
-    board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "a", to: "failed" });
-    await expect(boards.retry({ ref: board.ref, expectedVersion: board.version, nodeId: "a", note: "", atMs: 1 })).rejects.toMatchObject({ code: "TASKBOARD_PROPOSAL_INVALID" });
-    await expect(boards.retry({ ref: board.ref, expectedVersion: board.version, nodeId: "a", note: "x".repeat(DEFAULT_BOARD_LIMITS.maxReportChars + 1), atMs: 1 })).rejects.toMatchObject({ code: "TASKBOARD_PROPOSAL_INVALID" });
-    const retried = await boards.retry({ ref: board.ref, expectedVersion: board.version, nodeId: "a", note: "再试", atMs: 2, human: { kind: "human", id: "u-1" } });
-    expect(retried.nodes.find((one) => one.id === "a")).toMatchObject({ state: "ready", generation: 2 });
+    board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "a", to: "failed", atMs: 5 });
+    expect(board.nodes.find((one) => one.id === "a")?.endedAtMs).toBe(5);
+    // 空说明照收；超长的截断、以 … 收尾。
+    const blank = await boards.retry({ ref: board.ref, expectedVersion: board.version, nodeId: "a", note: "", atMs: 1 });
+    const a = blank.nodes.find((one) => one.id === "a");
+    expect(a).toMatchObject({ state: "ready", generation: 2 });
+    // 回到没开工就没有结束时刻。
+    expect(a?.endedAtMs).toBeUndefined();
+    expect(a?.reports.at(-1)?.note).toBe("");
+    // 卡住等人的、被取消的也能重来：代次加一。
+    board = await boards.transition({ ref: blank.ref, expectedVersion: blank.version, nodeId: "b", to: "running" });
+    board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "b", to: "blocked" });
+    const long = "x".repeat(DEFAULT_BOARD_LIMITS.maxReportChars + 10);
+    board = await boards.retry({ ref: board.ref, expectedVersion: board.version, nodeId: "b", note: long, atMs: 2, human: { kind: "human", id: "u-1" } });
+    const b = board.nodes.find((one) => one.id === "b");
+    expect(b).toMatchObject({ state: "ready", generation: 2 });
+    expect(b?.reports.at(-1)?.note).toHaveLength(DEFAULT_BOARD_LIMITS.maxReportChars);
+    expect(b?.reports.at(-1)?.note.endsWith("…")).toBe(true);
+    board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "c", to: "cancelled" });
+    board = await boards.retry({ ref: board.ref, expectedVersion: board.version, nodeId: "c", note: "重来", atMs: 3 });
+    expect(board.nodes.find((one) => one.id === "c")).toMatchObject({ state: "ready", generation: 3 });
+    // 成功的不重来。
+    board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "d", to: "running" });
+    board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "d", to: "succeeded" });
+    await expect(boards.retry({ ref: board.ref, expectedVersion: board.version, nodeId: "d", note: "x", atMs: 4 })).rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });
+  });
+
+  it("卡住等人、被取消的节点能换依赖、换负责人；在跑的、待核对的、已成功的仍不行", async () => {
+    const boards = store();
+    let board = await standing(boards, [
+      { id: "dep", title: "dep", ...NODE },
+      { id: "stuck", title: "stuck", ...NODE },
+      { id: "gone", title: "gone", ...NODE },
+      { id: "busy", title: "busy", ...NODE },
+    ]);
+    board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "stuck", to: "running" });
+    board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "stuck", to: "blocked" });
+    board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "gone", to: "cancelled", atMs: 3 });
+    board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "busy", to: "running" });
+    // 换依赖：卡住的回到没开工重新算（依赖还没成就是 not-started），代次加一。
+    board = await boards.rewire({ ref: board.ref, expectedVersion: board.version, nodeId: "stuck", dependsOn: ["dep"] });
+    expect(board.nodes.find((one) => one.id === "stuck")).toMatchObject({ state: "not-started", generation: 2, dependsOn: ["dep"] });
+    board = await boards.rewire({ ref: board.ref, expectedVersion: board.version, nodeId: "gone", dependsOn: [] });
+    const gone = board.nodes.find((one) => one.id === "gone");
+    expect(gone).toMatchObject({ state: "ready", generation: 3 });
+    expect(gone?.endedAtMs).toBeUndefined();
+    // 换负责人：被取消的状态不动、代次加一。
+    board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "gone", to: "cancelled" });
+    board = await boards.reassign({ ref: board.ref, expectedVersion: board.version, nodeId: "gone", assignee: session("s-2") });
+    expect(board.nodes.find((one) => one.id === "gone")).toMatchObject({ state: "cancelled", generation: 5, assignee: session("s-2") });
+    // 在跑的：不换依赖、不换负责人（换手走 handOver）。
+    await expect(boards.rewire({ ref: board.ref, expectedVersion: board.version, nodeId: "busy", dependsOn: [] })).rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });
+    await expect(boards.reassign({ ref: board.ref, expectedVersion: board.version, nodeId: "busy", assignee: session("s-2") })).rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });
+    board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "busy", to: "needs-reconciliation" });
+    await expect(boards.rewire({ ref: board.ref, expectedVersion: board.version, nodeId: "busy", dependsOn: [] })).rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });
+    await expect(boards.reassign({ ref: board.ref, expectedVersion: board.version, nodeId: "busy", assignee: session("s-2") })).rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });
+    expect(boards.get(board.ref)).toEqual(board);
+  });
+
+  it("卡住的节点重来之后，原来那一跑的迟到写被拒（代次换了）", async () => {
+    const boards = store();
+    let board = await standing(boards);
+    board = await boards.beginAttempt({ ref: board.ref, nodeId: "a", attempt: { session: session("s"), requestKey: "k" }, atMs: 1 });
+    board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "a", to: "running" });
+    board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "a", to: "blocked" });
+    board = await boards.retry({ ref: board.ref, expectedVersion: board.version, nodeId: "a", note: "人看过了", atMs: 2 });
+    await expect(boards.report({ ref: board.ref, expectedVersion: board.version, nodeId: "a", by: undefined, note: "迟到", atMs: 3, scope: { node: "a", generation: 1 } }))
+      .rejects.toMatchObject({ code: "TASKBOARD_STALE_GENERATION" });
+    expect(boards.get(board.ref)).toEqual(board);
   });
 
   it("重试时依赖还没满足：回到没开工，不是可开工", async () => {

@@ -25,7 +25,8 @@ const BINDABLE: readonly TaskNode["state"][] = ["ready", "running", "waiting"];
 /**
  * 同步校验并复制 App 给的 `collaboration`。在第一次 `await` 之前调：调用方事后改对象，改不了这一跑绑在哪。
  *
- * 只收 `board` 与 `node` 两个字符串；多余的键整次拒绝——代次不是 App 能给的，它是开尝试那一刻节点自己的。
+ * 只取 `board` 与 `node` 两个字符串；别的键不看（不拒）——代次不是 App 能给的，它是开尝试那一刻节点自己的，
+ * 给了也不用。
  */
 export function freezeCollaboration(given: unknown): AgentCollaboration | undefined {
   if (given === undefined) return undefined;
@@ -33,10 +34,6 @@ export function freezeCollaboration(given: unknown): AgentCollaboration | undefi
     throw createPrologueError("AGENT_START_INVALID", `collaboration ${why}`);
   };
   if (typeof given !== "object" || given === null || Array.isArray(given)) return bad("is { board, node }.");
-  const keys = Object.keys(given);
-  if (keys.some((key) => key !== "board" && key !== "node")) {
-    return bad("names only a board and a node; the generation is the node's own, not the App's to give.");
-  }
   const { board, node } = given as { readonly board?: unknown; readonly node?: unknown };
   for (const [name, value] of [["board", board], ["node", node]] as const) {
     if (typeof value !== "string" || value.length < 1 || value.length > COLLABORATION_ID_CHARS) {
@@ -60,6 +57,8 @@ interface CollaborationWho {
 /**
  * 开跑前的只读核对。核不过这一次起不来、不消耗开始键、图一个字节不动。
  * 同步：板和节点都在内存里。
+ *
+ * 节点写着别人（别的会话、别的角色）是明确失败；**还没定负责人的放行**：开尝试那一步把它认领给这个会话（同一次写入）。
  */
 export function checkCollaboration(boards: TaskBoardStore, collaboration: AgentCollaboration, who: CollaborationWho): void {
   const board = boards.get(mintRef("task-board", collaboration.board));
@@ -77,16 +76,14 @@ export function checkCollaboration(boards: TaskBoardStore, collaboration: AgentC
     );
   }
   const holder = node.assignee;
+  if (holder === undefined) return;
   const mine =
-    holder !== undefined &&
-    ((holder.kind === "session" && holder.id === who.session.id) ||
-      (holder.kind === "character" && who.character !== undefined && holder.id === who.character.id));
+    (holder.kind === "session" && holder.id === who.session.id) ||
+    (holder.kind === "character" && who.character !== undefined && holder.id === who.character.id);
   if (!mine) {
     throw createPrologueError(
       "TASKBOARD_NOT_ASSIGNED",
-      holder === undefined
-        ? `"${node.id}" has no assignee; hand it to this session before binding a run to it.`
-        : `"${node.id}" is assigned to ${holder.kind} ${holder.id}; only its assignee runs it.`,
+      `"${node.id}" is assigned to ${holder.kind} ${holder.id}; only its assignee runs it.`,
     );
   }
 }
@@ -98,7 +95,8 @@ export interface CollaborationCell {
 }
 
 /**
- * 开一次尝试（`dispatching`），请求键是这个开始键：同一个开始键回的是同一次尝试。
+ * 开一次尝试（`dispatching`），请求键是这个开始键：同一个开始键回的是同一次尝试。还没定负责人的节点在同一次写入里
+ * 认领给这个会话（`beginAttempt` 的 `claim`）；这期间别人先认领了，就是 `TASKBOARD_NOT_ASSIGNED`。
  *
  * 回的尝试要还是 `dispatching` 且开在节点现在这一代上才用——已经 `running` / 收场的是这个键早先开过的一跑，
  * 开在旧一代的是旧权威的：一律拒绝，不「接着用」。
@@ -119,6 +117,7 @@ export async function openCollaborationAttempt(
     nodeId: collaboration.node,
     attempt: { session: who.session, requestKey, ...(origin === undefined ? {} : { origin }) },
     atMs: nowMs,
+    claim: true,
   });
   const node = after.nodes.find((one) => one.id === collaboration.node);
   const attempt = node?.attempts.find((one) => one.requestKey === requestKey);
@@ -144,9 +143,10 @@ export async function openCollaborationAttempt(
 }
 
 /**
- * 首个 Provider 请求之前：把 Run 绑到尝试上，并把节点带到 `running`（`ready` 或 `waiting` 来的）。
+ * 首个 Provider 请求之前：把 Run 绑到尝试上，并把节点带到 `running`（`ready` 或 `waiting` 来的）——**同一次写入**
+ * （`bindAttempt` 的 `start`），中间不会停在「尝试在跑、节点还没开工」。
  *
- * 开尝试之后节点换了手（代次变了）这一跑不该开始：先问一句位置，再绑。
+ * 开尝试之后节点换了手（代次变了）这一跑不该开始：先问一句位置，写入时再按尝试的代次核一遍。
  */
 export async function bindCollaborationRun(
   boards: TaskBoardStore,
@@ -156,21 +156,13 @@ export async function bindCollaborationRun(
   const { binding } = cell;
   const ref = mintRef("task-board", binding.board);
   boards.assertScope(ref, binding);
-  const bound = await boards.bindAttempt({
+  await boards.bindAttempt({
     ref,
     nodeId: binding.node,
     attemptId: cell.attempt,
     run,
+    start: true,
   });
-  const node = bound.nodes.find((one) => one.id === binding.node);
-  if (node !== undefined && node.state !== "running") {
-    await boards.transition({
-      ref,
-        nodeId: binding.node,
-      to: "running",
-      scope: binding,
-    });
-  }
 }
 
 /**
@@ -249,7 +241,9 @@ export async function settleCollaborationAttempt(
  * A top-level run bound to a step ends with subagents it dispatched in the background still running: the step waits on
  * them — on each one's step ending, or its asking a question from now on — so whichever comes first wakes the step again
  * (docs/slices/result-return.md). Nothing is armed when the step already has a continuation on its way, has moved on, or
- * nothing it dispatched is still running; past the condition limit the rest come back as reports, as before.
+ * nothing it dispatched is still running. Past the condition limit (`config.waits.maxConditions`) the children that already
+ * ended untold go first — any one of them wakes the step at once — so none is skipped for the running ones; the running
+ * ones left out are armed for by the run that wakes, and come back as reports, as before.
  */
 export async function armBackgroundWake(input: {
   readonly boards: TaskBoardStore;
@@ -273,10 +267,9 @@ export async function armBackgroundWake(input: {
   const heard = input.waits.list({ board: binding.board, node: binding.node })
     .flatMap((wait) => wait.observations.flatMap((one) => (one.source === undefined ? [] : [(one.factAtMs ?? one.atMs) + 1])));
   const since = Math.max(step.attempts.find((one) => one.run?.id === input.run.id)?.startedAtMs ?? input.nowMs, ...heard);
-  const on: WaitCondition[] = [];
-  const names: string[] = [];
+  const ended: { readonly on: WaitCondition; readonly name: string }[] = [];
+  const going: { readonly on: WaitCondition; readonly name: string }[] = [];
   for (const child of input.subagents.list()) {
-    if (on.length >= input.limits.maxConditions) break;
     // Still going, or dispatched by this run and ended with it never told: either is something the step has yet to hear of.
     const untold = child.parentRun.id === input.run.id && !input.reminded.has(subagentReportKey(child));
     if ((child.state !== "running" && !untold) || child.parentSession.id !== session.id) continue;
@@ -285,10 +278,15 @@ export async function armBackgroundWake(input: {
     const at = boards.attemptOf(child.run);
     const node = at === undefined ? undefined : boards.get(at.board).nodes.find((one) => one.id === at.node);
     if (at === undefined || node === undefined || (child.state === "running" && ["succeeded", "failed", "cancelled"].includes(node.state))) continue;
-    on.push({ kind: "node", board: at.board.id, node: at.node, asks: { since } });
-    names.push(child.character === undefined ? child.ref.id : `${child.ref.id} (${child.character.id})`);
+    (child.state === "running" ? going : ended).push({
+      on: { kind: "node", board: at.board.id, node: at.node, asks: { since } },
+      name: child.character === undefined ? child.ref.id : `${child.ref.id} (${child.character.id})`,
+    });
   }
-  if (on.length < 1) return;
+  const armed = [...ended, ...going].slice(0, input.limits.maxConditions);
+  if (armed.length < 1) return;
+  const on = armed.map((one) => one.on);
+  const names = armed.map((one) => one.name);
   const said = `the subagents dispatched in the background: ${names.join(", ")} — whichever ends or asks first`;
   await input.waits.arm({
     session, run: input.run, by: "agent", runEnded: true,

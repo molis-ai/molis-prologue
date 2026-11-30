@@ -6,21 +6,22 @@ import type { InputRef } from "../../session/core/index.js";
 
 
 /**
- * 一个节点的 `origins`、一条报告的 `inputs` 各自最多能指向几条输入。
- *
- * **硬上限，不进配置**；超出时整次拒绝（`TASKBOARD_PROPOSAL_INVALID`），图一个字节不动，不截断、不挑前几条。
+ * 一个节点的 `origins`、一条报告的 `inputs` 各自最多能指向几条输入：`BoardLimits.maxInputRefs` 的默认
+ * （`config.orchestration.board.maxInputRefs` 可改）。超出时整次拒绝（`TASKBOARD_PROPOSAL_INVALID`），图一个字节不动，
+ * 不截断、不挑前几条——挑哪几条是调用方的判断，图替它挑了就丢了出处。
  */
 export const MAX_BOARD_INPUT_REFS = 8;
 const INPUT_REF_FIELD_CHARS = 200;
 export const ATTEMPT_KEY_CHARS = 200;
 /**
- * 外面给的输入引用，收成规整的一份：形状对（两个非空、有界的字符串）、去重、不超上限。
+ * 外面给的输入引用，收成规整的一份：形状对（两个非空、有界的字符串）、去重、不超上限（`max`）。
  * 多余的键丢掉，只留 `session` 和 `input`。`already` 是节点上已有的，合并后的总数才与上限比。
  */
 export function inputRefs(
   given: readonly InputRef[] | undefined,
   where: string,
   already: readonly InputRef[] = [],
+  max: number = MAX_BOARD_INPUT_REFS,
 ): readonly InputRef[] {
   const kept: InputRef[] = [...already];
   const known = new Set(kept.map((one) => `${one.session}\u0000${one.input}`));
@@ -40,17 +41,17 @@ export function inputRefs(
     known.add(key);
     kept.push({ session, input });
   }
-  if (kept.length > MAX_BOARD_INPUT_REFS) {
+  if (kept.length > max) {
     throw createPrologueError(
       "TASKBOARD_PROPOSAL_INVALID",
-      `${where} would point at ${String(kept.length)} inputs, over the limit of ${String(MAX_BOARD_INPUT_REFS)}; nothing changed.`,
+      `${where} would point at ${String(kept.length)} inputs, over the limit of ${String(max)}; nothing changed.`,
     );
   }
   return kept;
 }
 /** 节点上 `origins` 这一栏：有才带，没有就不带这一栏（盘上的形状不变）。 */
-export function originsField(given: readonly InputRef[] | undefined, where: string): { readonly origins?: readonly InputRef[] } {
-  const refs = inputRefs(given, where);
+export function originsField(given: readonly InputRef[] | undefined, where: string, max: number): { readonly origins?: readonly InputRef[] } {
+  const refs = inputRefs(given, where, [], max);
   return refs.length === 0 ? {} : { origins: refs };
 }
 
@@ -185,7 +186,7 @@ export function reportsFor(assignee: BoardAssignee | undefined, reporter: BoardR
 export interface NodeProposal {
   readonly id: string;
   readonly title: string;
-  /** 依赖的节点 id。**没满足不得调度。** */
+  /** 依赖的节点 id。**没满足不得调度。** 重复的只算一条（进图时去重）。 */
   readonly dependsOn: readonly string[];
   readonly parent?: string;
   /** 缺它整张提案被拒。 */
@@ -198,7 +199,7 @@ export interface NodeProposal {
    */
   readonly assignee?: BoardAssignee;
   /**
-   * 这个节点因哪几条输入而新增（至多 `MAX_BOARD_INPUT_REFS` 条）。只是指向：输入归 Session，图不存它的状态。
+   * 这个节点因哪几条输入而新增（至多 `BoardLimits.maxInputRefs` 条）。只是指向：输入归 Session，图不存它的状态。
    * 不给就是没有。
    */
   readonly origins?: readonly InputRef[];
@@ -239,10 +240,13 @@ export interface NodeReport {
   readonly human?: HumanPrincipal;
   /** Set when this entry records the task passing from one assignee to another. */
   readonly handover?: { readonly from: BoardAssignee | undefined; readonly to: BoardAssignee | undefined };
-  /** 一句有界的说明。**正文不进图**，大正文走资源引用。 */
+  /**
+   * 一句有界的说明（可以是空串）。**正文不进图**，大正文走资源引用。超过 `maxReportChars` 的留前面那段、以 `…` 收尾，
+   * 读的人看得出后面还有。
+   */
   readonly note: string;
   readonly atMs: number;
-  /** 这条进展引用了哪几条输入（至多 `MAX_BOARD_INPUT_REFS` 条）；只是指向。 */
+  /** 这条进展引用了哪几条输入（至多 `BoardLimits.maxInputRefs` 条）；只是指向。 */
   readonly inputs?: readonly InputRef[];
 }
 
@@ -272,7 +276,7 @@ export interface TaskNode {
    */
   readonly changedAt?: number;
   /**
-   * 这个节点因哪几条输入而新增或修订，早的在前（至多 `MAX_BOARD_INPUT_REFS` 条，修订时累计）。
+   * 这个节点因哪几条输入而新增或修订，早的在前（至多 `BoardLimits.maxInputRefs` 条，修订时累计）。
    * 只是指向：输入的读到、说明、带走都在 Session 的账上。没有就不带这一栏。
    */
   readonly origins?: readonly InputRef[];
@@ -346,7 +350,7 @@ export interface TaskBoard {
 
 
 export interface BoardLimits {
-  /** 一张图最多几个节点。**超预算整张拒绝。** */
+  /** 一张图最多几个节点：进图（`admit`）和加节点（`addNode`）都按它。**超预算整次拒绝。** */
   readonly maxNodes: number;
   /**
    * 一个节点上留多少条进展。**满了丢最早的那条。**
@@ -356,21 +360,31 @@ export interface BoardLimits {
    */
   readonly maxReportsPerNode: number;
   /**
-   * 一条进展多长。**超了是明确失败，不是悄悄截断**——图上留半句话，
-   * 读的人不知道后面还有。
+   * 一条进展（含交接、重试的说明）留多长。**超了截断**：留前面那段、以 `…` 收尾，读的人看得出后面还有；
+   * 不因为话多就把整条进展（连同顺带的状态转换）拒掉。长的正文走资源引用。
    */
   readonly maxReportChars: number;
   /** 一个节点上保留几次执行尝试：第一次加最近的。 */
   readonly maxAttemptsPerNode: number;
+  /** 一个节点的 `origins`、一条进展的 `inputs` 各自最多几条输入引用。不给就是 `MAX_BOARD_INPUT_REFS`。超了整次拒绝。 */
+  readonly maxInputRefs?: number;
 }
 
 
 export const DEFAULT_BOARD_LIMITS: BoardLimits = {
   maxNodes: 200,
   maxReportsPerNode: 20,
-  maxReportChars: 500,
+  maxReportChars: 4_000,
   maxAttemptsPerNode: 10,
+  maxInputRefs: MAX_BOARD_INPUT_REFS,
 };
+/**
+ * 一条说明收进图里的样子：超过 `maxChars` 的留前面那段、以 `…` 收尾（总长不超过上限）。
+ */
+export function boundedNote(note: string, maxChars: number): string {
+  if (note.length <= maxChars) return note;
+  return maxChars < 1 ? "" : `${note.slice(0, maxChars - 1)}…`;
+}
 /**
  * 这张表落盘要用到的那两件事。**只要这两样**——完整合同在 `runtime/`，
  * 从这里 import 回去会成环（§3.6）。装配根把真的那一份传进来。
@@ -427,8 +441,10 @@ export interface TaskBoardStore {
   /**
    * 进图。
    *
-   * **整张成功或整张为零。** 环、悬空依赖、重复边、超预算、缺失败策略，
-   * 一个节点都不写，版本号不变。
+   * **整张成功或整张为零。** 环、悬空依赖、超预算、缺失败策略，
+   * 一个节点都不写，版本号不变。同一节点重复列的依赖只算一条。
+   *
+   * `limits` 不给就用这张表建时拿到的那份（装配根给的是 `config.orchestration.board`）。
    */
   admit(proposal: BoardProposal, limits?: BoardLimits): Promise<TaskBoard>;
   get(ref: ExactRef<"task-board">): TaskBoard;
@@ -457,15 +473,22 @@ export interface TaskBoardStore {
    *
    * 单开一个入口而不是「再 admit 一次」：`admit` 是整张成功或整张为
    * 零，而这里改的是一张**已经在跑的图**——两件事的失败方式不一样。
-   * **终态图拒绝一切新的改图。**
+   * **终态图拒绝一切新的改图。** 节点数按 `limits.maxNodes`；重复列的依赖只算一条。
    */
   addNode(input: {
     readonly ref: ExactRef<"task-board">;
     readonly expectedVersion: number;
     readonly node: NodeProposal;
     readonly scope?: BoardScope;
+    /** 不给就用这张表建时拿到的那份。 */
+    readonly limits?: BoardLimits;
   }): Promise<TaskBoard>;
-  /** 换依赖。**成环、悬空、自依赖一律拒**，而且图一个字节不动。 */
+  /**
+   * 换依赖。**成环、悬空、自依赖一律拒**，而且图一个字节不动。重复列的只算一条。
+   *
+   * 只换还没在跑的：`not-started` / `ready`，以及卡住等人的 `blocked`、被取消的 `cancelled`。后两种换完回到「还没开工」
+   * 重新算，代次加一（原来那一跑的迟到写被拒）。在跑、在等、待核对、已成功或已失败的不换（失败的用 `retry`）。
+   */
   rewire(input: {
     readonly ref: ExactRef<"task-board">;
     readonly expectedVersion: number;
@@ -474,12 +497,14 @@ export interface TaskBoardStore {
     /** 这次修订是因哪几条输入；并进节点的 `origins`（合并去重后总数仍不得超上限）。 */
     readonly origins?: readonly InputRef[];
     readonly scope?: BoardScope;
+    /** 不给就用这张表建时拿到的那份。 */
+    readonly limits?: BoardLimits;
   }): Promise<TaskBoard>;
   /**
-   * 换负责人。**只在它还没开工时。**
+   * 换负责人。**只在它没有人在干时**：`not-started` / `ready`，以及卡住等人的 `blocked`、被取消的 `cancelled`（状态不动）。
    *
-   * 已经在跑、或者已经到终态的节点换个名字，等于说这活是另一个人干
-   * 的——而干活的那个已经在外面留下副作用了。同「已经开工的不换依赖」。
+   * 在跑、在等或待核对的节点换个名字，等于说这活是另一个人干的——而干活的那个已经在外面留下副作用了；
+   * 那种换手走 `handOver`，进展里留下谁交给谁。已成功或已失败的不换。代次加一。
    *
    * `assignee` 给 `undefined` 就是退回「还没定」。
    */
@@ -491,6 +516,8 @@ export interface TaskBoardStore {
     /** 这次修订是因哪几条输入；并进节点的 `origins`（合并去重后总数仍不得超上限）。 */
     readonly origins?: readonly InputRef[];
     readonly scope?: BoardScope;
+    /** 不给就用这张表建时拿到的那份。 */
+    readonly limits?: BoardLimits;
   }): Promise<TaskBoard>;
   /**
    * Pass an unfinished task from its assignee to another: to a subagent that takes it on, or back from one that
@@ -510,7 +537,7 @@ export interface TaskBoardStore {
     /** The person who handed it over, when a person did (through the App); recorded on the handover entry. */
     readonly human?: HumanPrincipal;
     readonly scope?: BoardScope;
-    /** 不给就用默认上界：说明同样受字数上限、进展条数同样只留最近那些。 */
+    /** 不给就用这张表建时拿到的那份：说明同样按字数上限截断、进展条数同样只留最近那些。 */
     readonly limits?: BoardLimits;
   }): Promise<TaskBoard>;
   /**
@@ -541,9 +568,10 @@ export interface TaskBoardStore {
     readonly atMs: number;
     /** 顺带改状态。不给就只留一条进展。 */
     readonly to?: NodeState;
-    /** 这条进展引用了哪几条输入（至多 `MAX_BOARD_INPUT_REFS` 条）。 */
+    /** 这条进展引用了哪几条输入（至多 `BoardLimits.maxInputRefs` 条）。 */
     readonly inputs?: readonly InputRef[];
     readonly scope?: BoardScope;
+    /** 不给就用这张表建时拿到的那份：说明超过 `maxReportChars` 截断，进展只留最近 `maxReportsPerNode` 条。 */
     readonly limits?: BoardLimits;
   }): Promise<TaskBoard>;
   /** 取消整张图。**已经发生的外部动作不假装撤销。** 每个被取消的节点代次加一。 */
@@ -556,6 +584,9 @@ export interface TaskBoardStore {
    *
    * 同一个节点、同一个请求键、同一个会话再来一次，回原来那次，版本不动；同一个键换了会话是冲突。
    * 节点写着别的会话负责、或另一个会话还有活着的尝试，也是明确失败。终态节点不收。
+   *
+   * `claim`：节点还没定负责人时，在**同一次写入**里交给 `attempt.session`（代次加一、进展里留一条从「没有人」交给它的记录），
+   * 尝试开在新的那一代上。节点已有负责人时 `claim` 什么都不加。
    */
   beginAttempt(input: {
     readonly ref: ExactRef<"task-board">;
@@ -572,8 +603,15 @@ export interface TaskBoardStore {
     };
     readonly atMs: number;
     readonly limits?: BoardLimits;
+    /** 没定负责人的节点在这一次里认领给 `attempt.session`。 */
+    readonly claim?: true;
   }): Promise<TaskBoard>;
-  /** 把 Run 绑到 `dispatching` 的尝试上，尝试转 `running`。同一个 Run 再绑一次回原样。 */
+  /**
+   * 把 Run 绑到 `dispatching` 的尝试上，尝试转 `running`。同一个 Run 再绑一次回原样。
+   *
+   * `start`：节点还不是 `running`（`ready` / `waiting`）时在**同一次写入**里带到 `running`；带不过去（依赖没满足等）
+   * 整次失败，尝试仍是 `dispatching`。节点在开尝试之后换了代，报 `TASKBOARD_STALE_GENERATION`，图零变化。
+   */
   bindAttempt(input: {
     readonly ref: ExactRef<"task-board">;
     /** 不给就不比整张板的版本：这一步自己的检查（尝试、代次、状态）就是它的检查。Runtime 自己记账用这一种；模型与人的改图总带着版本。 */
@@ -581,6 +619,8 @@ export interface TaskBoardStore {
     readonly nodeId: string;
     readonly attemptId: string;
     readonly run: ExactRef<"run">;
+    /** 绑上的同时把节点带到 `running`。 */
+    readonly start?: true;
   }): Promise<TaskBoard>;
   /**
    * 一次尝试收场：`settled`（正常）、`refused`（没派出去）、`needs-reconciliation`（结果说不清）。
@@ -684,8 +724,9 @@ export interface TaskBoardStore {
     readonly run: ExactRef<"run">;
   }): Promise<TaskBoard>;
   /**
-   * 重试一个明确失败的节点：回到「没开工」（依赖满足就 `ready`），代次加一，前一次尝试保留，留一条进展说明。
-   * 结果未知的先核对，不走这里。只在不会到终态的板（常驻板）上有意义：终态板不收任何改图。
+   * 重来一个没做成的节点（`failed`、卡住等人的 `blocked`、被取消的 `cancelled`）：回到「没开工」（依赖满足就 `ready`），
+   * 代次加一（原来那一跑的迟到写被拒），前一次尝试保留，留一条进展说明（可以是空串，超长截断）。
+   * 结果未知的（`needs-reconciliation`）先核对，不走这里；成功的不重来。终态板不收任何改图。
    */
   retry(input: {
     readonly ref: ExactRef<"task-board">;

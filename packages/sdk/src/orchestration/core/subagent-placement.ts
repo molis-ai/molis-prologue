@@ -115,6 +115,7 @@ export class SubagentPlacement {
             expectedVersion: plan.boards.store.get(plan.ref).version,
             node: { id, title, dependsOn: [], onFailure: "block-for-human", parent: plan.scope.node, assignee: childRef },
             scope: plan.scope,
+            limits: plan.boards.limits,
           });
           generation = committed.nodes.find(one => one.id === id)!.generation;
           break;

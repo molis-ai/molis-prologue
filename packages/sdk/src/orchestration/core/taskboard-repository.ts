@@ -5,12 +5,18 @@ import {
   stableStringify,
   type ExactRef,
 } from "../../kernel/core/index.js";
-import { DEFAULT_BOARD_LIMITS, originsField, type BoardChange, type BoardEvent, type BoardRowStore, type Held, type TaskBoard, type TaskBoardStore, type TaskNode } from './taskboard-contract.js';
+import { DEFAULT_BOARD_LIMITS, MAX_BOARD_INPUT_REFS, originsField, type BoardChange, type BoardLimits, type BoardEvent, type BoardRowStore, type Held, type TaskBoard, type TaskBoardStore, type TaskNode } from './taskboard-contract.js';
 import { draftOf, normalize, prune, staleness, stamp, validateProposal, view } from './taskboard-graph.js';
 
 /** Owns board state, persistence, CAS and the per-board write lane. */
 export class BoardRepository {
-  constructor(readonly newId: () => string, private readonly store?: BoardRowStore) { }
+  constructor(readonly newId: () => string, private readonly store?: BoardRowStore, private readonly limits: BoardLimits = DEFAULT_BOARD_LIMITS) { }
+  /** 这一次用的上界：调用方给的盖过这张表建时拿到的那份，没给的栏用表上的。 */
+  limitsOf = (given: BoardLimits | undefined): BoardLimits & { readonly maxInputRefs: number } => ({
+    ...this.limits,
+    ...given,
+    maxInputRefs: given?.maxInputRefs ?? this.limits.maxInputRefs ?? MAX_BOARD_INPUT_REFS,
+  });
   boards = new Map<string, Held>();
   admitted = new Map<string, string>();
   admitting = new Map<string, Promise<TaskBoard>>();
@@ -128,7 +134,8 @@ export class BoardRepository {
       }
     }
   };
-  admit: TaskBoardStore['admit'] = async (proposal, limits = DEFAULT_BOARD_LIMITS) => {
+  admit: TaskBoardStore['admit'] = async (proposal, given) => {
+    const limits = this.limitsOf(given);
     const fingerprint = fingerprintText(stableStringify(proposal.nodes));
     const key = proposal.idempotencyKey;
     if (key !== undefined) {
@@ -149,6 +156,7 @@ export class BoardRepository {
         }
       }
       validateProposal(proposal, limits);
+      const dependsOn = (deps: readonly string[]): string[] => [...new Set(deps)];
       const held: Held = {
         ref: mintRef("task-board", this.newId()),
         version: 1,
@@ -160,9 +168,9 @@ export class BoardRepository {
       };
       for (const node of proposal.nodes) {
         held.nodes.set(node.id, {
-          id: node.id, title: node.title, dependsOn: [...node.dependsOn], parent: node.parent,
+          id: node.id, title: node.title, dependsOn: dependsOn(node.dependsOn), parent: node.parent,
           onFailure: node.onFailure, state: "not-started", assignee: node.assignee, reports: [],
-          generation: 1, attempts: [], ...originsField(node.origins, `Node "${node.id}"`),
+          generation: 1, attempts: [], ...originsField(node.origins, `Node "${node.id}"`, limits.maxInputRefs),
         });
         held.order.push(node.id);
       }

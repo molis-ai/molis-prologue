@@ -3,7 +3,7 @@ import {
   createPrologueError,
   type ExactRef
 } from "../../kernel/core/index.js";
-import { ALLOWED, inputRefs, LIVE_CONTINUATION, type BoardLimits, type BoardScope, type Continuation, type ContinuationState, type Held, type NodeAttempt, type NodeState, type TaskBoard, type TaskBoardStore, type TaskNode } from './taskboard-contract.js';
+import { ALLOWED, inputRefs, LIVE_CONTINUATION, MAX_BOARD_INPUT_REFS, type BoardLimits, type BoardScope, type Continuation, type ContinuationState, type Held, type NodeAttempt, type NodeState, type TaskBoard, type TaskBoardStore, type TaskNode } from './taskboard-contract.js';
 export const prune = (held: Held): void => {
   if (held.standing === undefined) return;
   const nodes = held.order.map((id) => held.nodes.get(id) as TaskNode);
@@ -88,6 +88,13 @@ export const handedOff = (node: TaskNode): TaskNode => {
     ...rest, generation: node.generation + 1,
     continuation: { ...continuation, revision: continuation.revision + 1, state: "cancelled", reason: { code: "STEP_GENERATION_CHANGED" } }
   };
+};
+/**
+ * 一个没做成的节点回到「还没开工」：换代（`handedOff`），上一次的结束时刻不留——它还没结束。
+ */
+export const restarted = (node: TaskNode): TaskNode => {
+  const { endedAtMs: _ended, ...rest } = handedOff(node);
+  return { ...rest, state: "not-started" };
 };
 export const wouldCycle = (
   nodes: readonly { readonly id: string; readonly dependsOn: readonly string[] }[],
@@ -213,9 +220,8 @@ export function validateProposal(proposal: Parameters<TaskBoardStore['admit']>[0
       );
     }
     // 三之二、输入引用：形状和上限。**不对整张拒绝。**
-    inputRefs(node.origins, `Node "${node.id}"`);
-    // 四、悬空依赖与重复边。
-    const seen = new Set<string>();
+    inputRefs(node.origins, `Node "${node.id}"`, [], limits.maxInputRefs ?? MAX_BOARD_INPUT_REFS);
+    // 四、悬空依赖。重复列的同一条依赖只算一条（进图时去重），不拒。
     for (const dep of node.dependsOn) {
       if (!ids.has(dep)) {
         throw createPrologueError(
@@ -223,13 +229,6 @@ export function validateProposal(proposal: Parameters<TaskBoardStore['admit']>[0
           `Node "${node.id}" depends on "${dep}", which is not in this proposal; no node was written.`,
         );
       }
-      if (seen.has(dep)) {
-        throw createPrologueError(
-          "TASKBOARD_PROPOSAL_INVALID",
-          `Node "${node.id}" lists "${dep}" twice; no node was written.`,
-        );
-      }
-      seen.add(dep);
     }
     if (node.parent !== undefined && !ids.has(node.parent)) {
       throw createPrologueError(
@@ -239,28 +238,8 @@ export function validateProposal(proposal: Parameters<TaskBoardStore['admit']>[0
     }
   }
 
-  // 五、环。有环就永远没有「可以开工」的起点。
-  const indegree = new Map<string, number>();
-  for (const node of proposal.nodes) {
-    indegree.set(node.id, node.dependsOn.length);
-  }
-  const queue = proposal.nodes.filter((node) => node.dependsOn.length === 0).map((node) => node.id);
-  let visited = 0;
-  while (queue.length > 0) {
-    const at = queue.shift() as string;
-    visited += 1;
-    for (const node of proposal.nodes) {
-      if (!node.dependsOn.includes(at)) {
-        continue;
-      }
-      const left = (indegree.get(node.id) ?? 0) - 1;
-      indegree.set(node.id, left);
-      if (left === 0) {
-        queue.push(node.id);
-      }
-    }
-  }
-  if (visited !== proposal.nodes.length) {
+  // 五、环。有环就永远没有「可以开工」的起点。（`wouldCycle` 按去重后的依赖数。）
+  if (wouldCycle(proposal.nodes)) {
     throw createPrologueError(
       "TASKBOARD_PROPOSAL_INVALID",
       "That proposal has a dependency cycle; no node was written.",

@@ -2,13 +2,13 @@ import { isTerminal } from "./taskboard-contract.js";
 import {
   createPrologueError
 } from "../../kernel/core/index.js";
-import { DEFAULT_BOARD_LIMITS, describeAssignee, inputRefs, type BoardAssignee, type NodeReport, type TaskBoardStore, type TaskNode } from './taskboard-contract.js';
-import { checkScope, handedOff, normalize, view } from './taskboard-graph.js';
+import { boundedNote, describeAssignee, inputRefs, type BoardAssignee, type NodeReport, type TaskBoardStore, type TaskNode } from './taskboard-contract.js';
+import { checkScope, handedOff, normalize, restarted, view } from './taskboard-graph.js';
 import type { BoardRepository } from './taskboard-repository.js';
 export class BoardOwnership {
-  constructor(private readonly repository: Pick<BoardRepository, 'scope' | 'serially' | 'guard' | 'save' | 'announce'>) { }
-  reassign: TaskBoardStore['reassign'] = async ({ ref, expectedVersion, nodeId, assignee, origins, scope: at }) => {
-    const { serially, guard, save, announce } = this.repository;
+  constructor(private readonly repository: Pick<BoardRepository, 'scope' | 'serially' | 'guard' | 'save' | 'announce' | 'limitsOf'>) { }
+  reassign: TaskBoardStore['reassign'] = async ({ ref, expectedVersion, nodeId, assignee, origins, scope: at, limits }) => {
+    const { serially, guard, save, announce, limitsOf } = this.repository;
     return serially(ref.id, async () => {
       const held = guard(ref, expectedVersion, [nodeId]);
       checkScope(held, at);
@@ -16,19 +16,20 @@ export class BoardOwnership {
       if (node === undefined) {
         throw createPrologueError("TASKBOARD_NOT_FOUND", `This board has no node "${nodeId}".`);
       }
-      if (node.state !== "not-started" && node.state !== "ready") {
+      if (node.state !== "not-started" && node.state !== "ready" && node.state !== "blocked" && node.state !== "cancelled") {
         /*
-         * **已经开工的不换负责人。**
+         * **有人在干的不换负责人。**
          *
-         * 它已经在干了，副作用也已经在外面；事后写上另一个名字，等于
-         * 说这活是那个人干的。同「已经开工的不换依赖」。
+         * 在跑、在等、待核对的，副作用已经在外面；事后写上另一个名字，等于说这活是那个人干的——那种换手走
+         * `handOver`，进展里留下谁交给谁。卡住等人、被取消的没有人在干，可以换（状态不动，代次加一）。
+         * 成功、失败的结论连同谁干的一起留着。
          */
         throw createPrologueError(
           "TASKBOARD_CONFLICT",
           `"${nodeId}" is ${node.state}; who did it was settled when it started.`,
         );
       }
-      const merged = inputRefs(origins, `"${nodeId}"`, node.origins);
+      const merged = inputRefs(origins, `"${nodeId}"`, node.origins, limitsOf(limits).maxInputRefs);
       held.nodes.set(nodeId, { ...handedOff(node), assignee, ...(merged.length === 0 ? {} : { origins: merged }) });
       held.version += 1;
       await save(held);
@@ -37,7 +38,7 @@ export class BoardOwnership {
     });
   };
   handOver: TaskBoardStore['handOver'] = async (input) => {
-    const { serially, guard, save, announce } = this.repository;
+    const { serially, guard, save, announce, limitsOf } = this.repository;
     return serially(input.ref.id, async () => {
       const held = guard(input.ref, input.expectedVersion, [input.nodeId]);
       checkScope(held, input.scope);
@@ -54,14 +55,11 @@ export class BoardOwnership {
       if (!same(node.assignee, input.from)) {
         throw createPrologueError("TASKBOARD_NOT_ASSIGNED", `"${node.id}" now belongs to ${describeAssignee(node.assignee)}, not the one handing it over.`);
       }
-      const limits = input.limits ?? DEFAULT_BOARD_LIMITS;
-      if (input.note.length < 1 || input.note.length > limits.maxReportChars) {
-        throw createPrologueError("TASKBOARD_PROPOSAL_INVALID",
-          `Handing a task over needs a note saying why, at most ${String(limits.maxReportChars)} characters.`);
-      }
+      const limits = limitsOf(input.limits);
+      // 说明超长截断，不因话多拒掉这次交接。
       const report: NodeReport = {
         by: undefined, ...(input.human === undefined ? {} : { human: input.human }),
-        handover: { from: input.from, to: input.to }, note: input.note, atMs: input.atMs
+        handover: { from: input.from, to: input.to }, note: boundedNote(input.note, limits.maxReportChars), atMs: input.atMs
       };
       held.nodes.set(node.id, { ...handedOff(node), assignee: input.to, reports: [...node.reports, report].slice(-limits.maxReportsPerNode) });
       held.version += 1;
@@ -71,24 +69,20 @@ export class BoardOwnership {
     });
   };
   retry: TaskBoardStore['retry'] = async (input) => {
-    const { serially, guard, save, announce } = this.repository;
+    const { serially, guard, save, announce, limitsOf } = this.repository;
     return serially(input.ref.id, async () => {
       const held = guard(input.ref, input.expectedVersion, [input.nodeId]);
       const node = held.nodes.get(input.nodeId);
       if (node === undefined) {
         throw createPrologueError("TASKBOARD_NOT_FOUND", `This board has no node "${input.nodeId}".`);
       }
-      if (node.state !== "failed") {
-        // 只对明确失败的节点；结果未知的先核对，成功和取消的不重来。
-        throw createPrologueError("TASKBOARD_CONFLICT", `"${node.id}" is ${node.state}; only a failed node is retried.`);
+      if (node.state !== "failed" && node.state !== "blocked" && node.state !== "cancelled") {
+        // 只对没做成的节点（失败、卡住等人、被取消）；结果未知的先核对，成功的不重来，没开工和在跑的没什么可重来。
+        throw createPrologueError("TASKBOARD_CONFLICT", `"${node.id}" is ${node.state}; only a failed, blocked or cancelled node is retried.`);
       }
-      const limits = input.limits ?? DEFAULT_BOARD_LIMITS;
-      if (input.note.length < 1 || input.note.length > limits.maxReportChars) {
-        throw createPrologueError("TASKBOARD_PROPOSAL_INVALID",
-          `Retrying a task needs a note saying why, at most ${String(limits.maxReportChars)} characters.`);
-      }
-      const report: NodeReport = { by: undefined, ...(input.human === undefined ? {} : { human: input.human }), note: input.note, atMs: input.atMs };
-      held.nodes.set(node.id, { ...handedOff(node), state: "not-started", reports: [...node.reports, report].slice(-limits.maxReportsPerNode) });
+      const limits = limitsOf(input.limits);
+      const report: NodeReport = { by: undefined, ...(input.human === undefined ? {} : { human: input.human }), note: boundedNote(input.note, limits.maxReportChars), atMs: input.atMs };
+      held.nodes.set(node.id, { ...restarted(node), reports: [...node.reports, report].slice(-limits.maxReportsPerNode) });
       normalize(held);
       held.version += 1;
       await save(held);
