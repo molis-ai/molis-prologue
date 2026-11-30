@@ -34,8 +34,8 @@
 
 - **槽（可换执行逻辑）：** `model-protocol`——协议翻译：请求体与流解析。内置实现在 `plugin/`。
   - **可用性：** `model-protocol` ✅ 已建（`slots["model-protocol"].impl`，自带的盖掉同名内置）。**别读成「今天就能换」**——判据和整张表见 [AGENTS.md §3.7.1](../../../../AGENTS.md)。
-- **可配（`config.<模块>`）：** `defaults.retry`（含 `maxUnansweredAttempts`：连接断时一个回答字节都没收到的那一类一共最多发几次，默认 2、不超过 `maxAttempts`；对方可能已计费，所以取小）、超时三档、`config.model.tokenBudget`、`config.model.reasoningEffort`（推理力度默认档，显式 `params.reasoningEffort` 盖它）、`config.model.includeUsage`（opt-in 流式用量上报默认开关，按实际命中协议能力生效，显式 `params.includeUsage` 盖它）、备选链。
-- **不可配（硬边界）：** 旋钮闭集：协议不支持哪个就在发出前失败，不静默降级；双协议在 `max-tokens` 截断且工具参数 JSON 不可修复时统一以 `MODEL_OUTPUT_TRUNCATED` 失败并零次发出 `tool-call`（可修复的工具参数 JSON 在双协议上统一经 `repairArguments` 解析）。
+- **可配（`config.<模块>`）：** `defaults.retry`（含 `maxUnansweredAttempts`：连接断时一个回答字节都没收到的那一类一共最多发几次，默认 2、不超过 `maxAttempts`；对方可能已计费，所以取小）、超时三档、`config.model.tokenBudget`、`config.model.reasoningEffort`（推理力度默认档，显式 `params.reasoningEffort` 盖它）、`config.model.includeUsage`（opt-in 流式用量上报默认开关，按实际命中协议能力生效，显式 `params.includeUsage` 盖它）、`config.model.probeMaxTokens`（连通探测的输出上限，默认 `DEFAULT_PROBE_MAX_TOKENS` = 16）、`config.model.maxOutputTokens`（每次调用默认的输出上限，按次显式给的盖它；都没给时 Anthropic 线发 4096、OpenAI 兼容线不发）、`config.model.images`（出图收几张、单张多大，改图的输入图同一单张上限）、备选链。合成语音收多大跟 `config.resource.publish.maxBytes` 走。一次请求的体积、一次念多少字、一次出几张不在 SDK 卡，归对方。
+- **不可配（硬边界）：** 旋钮闭集：协议不支持调用方显式给的哪个就在发出前失败，不静默降级（默认档不带给不认它的协议，不算降级）；双协议在 `max-tokens` 截断且工具参数 JSON 不可修复时统一以 `MODEL_OUTPUT_TRUNCATED` 失败并零次发出 `tool-call`（可修复的工具参数 JSON 在双协议上统一经 `repairArguments` 解析）。
 
 判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**
 
@@ -90,7 +90,9 @@ ModelParams 的 thinking 是显式闭集参数（`adaptive` / `disabled` / `{ ty
 
 - `openai-compatible` 对 OpenAI 推理族（`o1` / `o3` / `o4` 含后缀、`gpt-5*`，网关前缀如 `openai/` 同认）把 `maxOutputTokens` 发成 `max_completion_tokens`，其余模型仍是 `max_tokens`；推理族开了 `reasoningEffort` 时剥掉 `temperature`。只按这几个族名认，不按别家兼容模型去猜；未知兼容模型的参数回落未做（Host 已把这类 400 归为 `providerReason: "param-unsupported"`，回落另起一刀）。
 - 推理增量除 `reasoning_content` / `reasoning` 外也读 OpenRouter 一类网关的 `delta.reasoning_details`（`reasoning.text` / `reasoning.summary`）；非空字符串字段在时不读数组以免双份（空串不算给了），只有加密推理的帧不报 `unknown`。
-- 流里的错误帧（两条协议线）与 Host 的 HTTP 拒绝同一套归类，错误只带闭集 `providerReason`，帧原文不进消息。
+- 流里的错误帧（两条协议线）与 Host 的 HTTP 拒绝同一套归类，错误只带闭集 `providerReason`，帧原文不进消息；对方报的错误类型是忙 / 限流（`overloaded_error`、`rate_limit_error` 一类）时另标 `retryable: true`，供 App 给人一个手动重试（自动重试仍归重试策略）。
+- 正文开头的 `<think>` 前导空白、换行跳过再判。
+- `config.model.reasoningEffort` / `includeUsage` 这类**默认档**只带给认它的协议（`modelDefaultsFor`）；显式给的旋钮仍发出前预检。
 
 ## 命令回执消费
 
@@ -98,5 +100,5 @@ Agent 的公开事件可附带工具结果 outcome（returned/failed）和安全
 
 ## Prompt KV-Cache、Two-Zone `system` 与确定性序列化（窗口 A/B）
 
-- **硬边界**：`ModelMessage.zone`（`"static" | "dynamic"`）只区分缓存稳定性，不改变 `trust`（两区均为 `instruction`，守消费 App `S-13`）；`start.attachments` 通过 `attachHere` 永久锚定在原始 `user` 任务消息上，不漂移至尾部数据块、`tool_result` 或 steer；Anthropic `cache_control` 严格 ≤4 断点且默认 `{ type: "ephemeral" }`（禁默认 `ttl: "1h"`），仅静态 `system` 块挂断点、动态 `system` 块不挂断点；Anthropic 与 OpenAI 在 `max-tokens` 截断且工具参数 JSON 不可修复时统一报 `MODEL_OUTPUT_TRUNCATED` 并零次发出 `tool-call`（可修复工具参数 JSON 统一走 `repairArguments`）；`UsageLedger` / `RunBudget` 计入 `cacheRead`/`cacheWrite`（OpenAI `promptIncludesCache: true` 时不重复计 `cacheRead`）；出网 JSON 统一走 `stableStringify` 确定性键序序列化。
+- **硬边界**：`ModelMessage.zone`（`"static" | "dynamic"`）只区分缓存稳定性，不改变 `trust`（两区均为 `instruction`，守消费 App `S-13`）；`start.attachments` 通过 `attachHere` 永久锚定在原始 `user` 任务消息上，不漂移至尾部数据块、`tool_result` 或 steer；Anthropic `cache_control` 严格 ≤4 断点且默认 `{ type: "ephemeral" }`（禁默认 `ttl: "1h"`），工具表尾项与静态 `system` 块挂断点、动态 `system` 块不挂断点；Anthropic 与 OpenAI 在 `max-tokens` 截断且工具参数 JSON 不可修复时统一报 `MODEL_OUTPUT_TRUNCATED` 并零次发出 `tool-call`（可修复工具参数 JSON 统一走 `repairArguments`）；`UsageLedger` / `RunBudget` 计入 `cacheRead`/`cacheWrite`（OpenAI `promptIncludesCache: true` 时不重复计 `cacheRead`）；出网 JSON 统一走 `stableStringify` 确定性键序序列化。
 - **可装配与可配置**：协议适配器仍经既有 `model-protocol` 槽注入；OpenAI `stream_options.include_usage` 为 opt-in 旋钮（`params.includeUsage` 或 `config.model.includeUsage`），`openai-compatible` 保持 `supportsPromptCache: false` 且不无条件发 `prompt_cache_key`。详见 [Harness 优化计划](../../../../docs/slices/harness-optimization-plan.md)。

@@ -6,8 +6,6 @@ export interface CollectedAnthropicTool {
   readonly name: string;
   json: string;
   readonly stopped: boolean;
-  /** Whether this `tool_use` block received a non-empty start `input` object or any non-whitespace `input_json_delta`. */
-  readonly hasExplicitArgs: boolean;
 }
 
 /**
@@ -39,7 +37,6 @@ type ToolUseBlock = {
   json: string;
   stopped: boolean;
   receivedDelta: boolean;
-  hasExplicitArgs: boolean;
 };
 
 type OpenBlock =
@@ -55,9 +52,6 @@ function appendToolDelta(tool: ToolUseBlock, partial: string): void {
     tool.json = partial;
   } else {
     tool.json += partial;
-  }
-  if (partial.trim().length > 0) {
-    tool.hasExplicitArgs = true;
   }
 }
 
@@ -302,8 +296,6 @@ function startBlock(raw: unknown): OpenBlock {
     const id = (raw as { id?: unknown }).id;
     const name = (raw as { name?: unknown }).name;
     const input = (raw as { input?: unknown }).input;
-    const hasExplicitArgs =
-      typeof input === "object" && input !== null && !Array.isArray(input) && Object.keys(input).length > 0;
     return {
       kind: "tool_use",
       id: typeof id === "string" ? id : "",
@@ -311,7 +303,6 @@ function startBlock(raw: unknown): OpenBlock {
       json: input !== undefined ? JSON.stringify(input) : "",
       stopped: false,
       receivedDelta: false,
-      hasExplicitArgs,
     };
   }
   return { kind: "invalid", stopped: false };

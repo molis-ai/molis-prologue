@@ -1,5 +1,5 @@
 import { DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY, DEFAULT_MEMORY_MODEL_ORIGIN, DEFAULT_MEMORY_PRESET, type MemoryModelOrigin, type MemoryPolicyConfig } from "../../memory/core/index.js";
-import { DEFAULT_INPUT_ORIGINAL_CHARS, DEFAULT_IMAGE_LIMITS, type ImageLimits } from "../../model/core/index.js";
+import { DEFAULT_INPUT_ORIGINAL_CHARS, DEFAULT_IMAGE_LIMITS, DEFAULT_PROBE_MAX_TOKENS, type ImageLimits } from "../../model/core/index.js";
 import {
   boundedTurns,
   DEFAULT_REPEAT_NOTICE_LIMITS,
@@ -182,12 +182,19 @@ export interface ModuleConfig {
      * 推理力度的默认档。**不给就不发这个字段。**
      *
      * 写代码要 `xhigh`，客服问答要 `low`——换个场景这一档就变，所以它
-     * 是配置。每次调用显式给的盖它；配了一档而装的 adapter 不支持，
-     * 第一次调用就失败，不静默丢掉。
+     * 是配置。每次调用显式给的盖它；目标协议不认这个旋钮时默认档不带过去
+     * （显式给的仍在发出前失败）。
      */
     reasoningEffort?: ReasoningEffort;
     /** Opt-in streaming usage reporting for protocols that support it (e.g. OpenAI `stream_options.include_usage`). */
     includeUsage?: boolean;
+    /** `probeModel` 那次请求的输出上限。默认 `DEFAULT_PROBE_MAX_TOKENS`；推理模型要更多就调大。 */
+    probeMaxTokens?: number;
+    /**
+     * 每次模型调用默认的输出上限（发成 `max_tokens` / `max_completion_tokens`）。不给就各协议照旧：Anthropic 线
+     * 发 4096（它必填），OpenAI 兼容线不发。按次显式给的 `params.maxOutputTokens` 盖它；不是有限正数就当没配。
+     */
+    maxOutputTokens?: number;
   }>;
 }
 
@@ -284,6 +291,8 @@ export interface ResolvedConfig {
     includeUsage: boolean | undefined;
     images: ImageLimits;
     maxStructuredResponseBytes: number;
+    probeMaxTokens: number;
+    maxOutputTokens: number | undefined;
   }>;
 }
 
@@ -384,6 +393,8 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
     includeUsage: undefined,
     images: DEFAULT_IMAGE_LIMITS,
     maxStructuredResponseBytes: 4 * 1024 * 1024,
+    probeMaxTokens: DEFAULT_PROBE_MAX_TOKENS,
+    maxOutputTokens: undefined,
   }),
 });
 
@@ -464,6 +475,11 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
         ...strip(layer.model),
         ...(layer.model?.includeUsage === undefined ? {} : { includeUsage: booleanOption(layer.model.includeUsage, "model.includeUsage") }),
         images: Object.freeze({ ...resolved.model.images, ...strip(layer.model?.images) }),
+        // 不是有限正数就按下层的值（取整），不为一个写坏的探测上限拒装配。
+        probeMaxTokens: typeof layer.model?.probeMaxTokens === "number" && Number.isFinite(layer.model.probeMaxTokens) &&
+          layer.model.probeMaxTokens >= 1 ? Math.floor(layer.model.probeMaxTokens) : resolved.model.probeMaxTokens,
+        maxOutputTokens: typeof layer.model?.maxOutputTokens === "number" && Number.isFinite(layer.model.maxOutputTokens) &&
+          layer.model.maxOutputTokens >= 1 ? Math.floor(layer.model.maxOutputTokens) : resolved.model.maxOutputTokens,
       }),
     });
   }
@@ -566,22 +582,28 @@ function microCompaction(base: MicroCompactionLimits, layer: Partial<MicroCompac
   return Object.freeze(next);
 }
 
-/** Resolve session-level model parameter defaults for a protocol without failing unrelated protocols on opt-in `includeUsage`. */
+/**
+ * 这一协议下的模型参数**默认档**（`config.model.reasoningEffort` / `maxOutputTokens` / `includeUsage`）。
+ *
+ * 默认档只带给支持它的协议：换到一条不认这个旋钮的协议，默认值不带过去，不为一个默认值挂掉整次调用。
+ * 调用方这一次**显式**给的旋钮不经这里，照旧走发出前的预检（不支持就失败，不静默删）。
+ */
 export function modelDefaultsFor(
   model: ResolvedConfig["model"],
   selectAdapter: SelectAdapter,
   protocol?: ModelProtocol,
 ): ModelParamDefaults {
-  let supportsIncludeUsage = protocol === undefined;
-  if (protocol !== undefined && model.includeUsage !== undefined) {
+  const supports = (knob: "includeUsage" | "reasoningEffort" | "maxOutputTokens"): boolean => {
+    if (protocol === undefined) return true;
     try {
-      supportsIncludeUsage = selectAdapter(protocol).supports.includes("includeUsage");
+      return selectAdapter(protocol).supports.includes(knob);
     } catch {
-      supportsIncludeUsage = false;
+      return false;
     }
-  }
+  };
   return {
-    reasoningEffort: model.reasoningEffort,
-    ...(model.includeUsage !== undefined && supportsIncludeUsage ? { includeUsage: model.includeUsage } : {}),
+    ...(model.reasoningEffort !== undefined && supports("reasoningEffort") ? { reasoningEffort: model.reasoningEffort } : {}),
+    ...(model.maxOutputTokens !== undefined && supports("maxOutputTokens") ? { maxOutputTokens: model.maxOutputTokens } : {}),
+    ...(model.includeUsage !== undefined && supports("includeUsage") ? { includeUsage: model.includeUsage } : {}),
   };
 }

@@ -92,12 +92,6 @@ export interface ImageAdapter {
   /** 协议名。和语言模型那张表**各自独立**——同名不冲突，两张表。 */
   readonly protocol: string;
   readonly authScheme: ModelAuthScheme;
-  /**
-   * 一次最多几张。**要多了在出网之前失败**，不是发出去再被对方拒。
-   *
-   * 学 Vercel 的 `maxImagesPerCall`：这个数只有 provider 自己知道。
-   */
-  readonly maxPerCall: number;
   extraHeaders(): Readonly<Record<string, string>>;
   /**
    * 拼请求体，**连同它是什么类型**。
@@ -154,24 +148,15 @@ export function createImageAdapterRegistry(
 }
 
 /**
- * 这一次要的张数说不说得过去。**在出网之前判。**
- *
- * 判在这儿而不是让对方拒：发出去再被拒已经花了一次往返，而且有些服务
- * 会**截到上限就返回**——那时调用方拿到的是「要了十张回来四张」，而它
- * 以为自己拿到了全部。
+ * 这一次要的张数说不说得过去：得是正整数。**一次最多几张不在这边卡**——那是对方的数，超了由对方拒；
+ * 收回来多少张由 `ImageLimits.maxImages` 截。
  */
-export function assertImageCount(request: ImageRequest, adapter: ImageAdapter): number {
+export function assertImageCount(request: ImageRequest): number {
   const wanted = request.n ?? 1;
   if (!Number.isInteger(wanted) || wanted < 1) {
     throw createPrologueError(
       "MODEL_REQUEST_INVALID",
       `An image request needs a whole number of images; ${String(request.n)} is not one.`,
-    );
-  }
-  if (wanted > adapter.maxPerCall) {
-    throw createPrologueError(
-      "MODEL_REQUEST_INVALID",
-      `This adapter makes at most ${String(adapter.maxPerCall)} image(s) per call; ${String(wanted)} were asked for.`,
     );
   }
   return wanted;

@@ -1,4 +1,3 @@
-import { classifyProviderRejection } from "../../host/core/index.js";
 import { createPrologueError, stableStringify, type PrologueError } from "../../kernel/core/index.js";
 import type { ModelParams } from "../core/adapter.js";
 import { repairArguments } from "../core/repair.js";
@@ -17,10 +16,14 @@ import {
   nativeBlockToAnthropic,
   type CollectedAnthropicTool,
 } from "./anthropic-content.js";
-import { assertValidTranscriptZones, attachWireImages, providerToolSchema, textTranscript } from "./wire-shared.js";
+import { assertValidTranscriptZones, attachWireImages, providerToolSchema, streamErrorFrame, textTranscript } from "./wire-shared.js";
 
 const TEXT_ENCODER = new TextEncoder();
 const ANTHROPIC_VERSION = "2023-06-01";
+/**
+ * 调用方和 `config.model.maxOutputTokens` 都没给时的 `max_tokens`（Messages API 必填）。取小：输出上限小的
+ * 模型或网关收到更大的数会直接 400；要长回答由 App 配 `config.model.maxOutputTokens` 或按次给。
+ */
 const DEFAULT_MAX_TOKENS = 4096;
 /** Messages API 对 `thinking.budget_tokens` 的下限（协议事实，不是业务限额）。 */
 const MIN_THINKING_BUDGET_TOKENS = 1024;
@@ -32,12 +35,12 @@ interface AnthropicWireMessage {
   content: unknown;
 }
 
+/**
+ * 收完整（`content_block_stop` 到了）的块，参数空串就是 `{}`——零参数工具本来就这样收尾；
+ * 只有非空且修不动的 JSON 才算坏。没收到结束帧的块由调用方另判截断。
+ */
 function isUnparseableToolJson(raw: string): boolean {
   return raw.trim().length > 0 && repairArguments(raw) === undefined;
-}
-
-function isEmptyOrUnparseableTool(tool: CollectedAnthropicTool): boolean {
-  return !tool.hasExplicitArgs || tool.json.trim().length < 1 || isUnparseableToolJson(tool.json);
 }
 
 function hasTruncatedAnthropicTools(
@@ -47,7 +50,7 @@ function hasTruncatedAnthropicTools(
   for (let at = emittedTools; at < tools.length; at += 1) {
     const tool = tools[at]!;
     if (tool.name.length < 1) continue;
-    if (!tool.stopped || isEmptyOrUnparseableTool(tool)) return true;
+    if (!tool.stopped || isUnparseableToolJson(tool.json)) return true;
   }
   return false;
 }
@@ -69,11 +72,11 @@ function markMessageBreakpoint(message: AnthropicWireMessage): boolean {
 
 function applyAnthropicCacheBreakpoints(
   messages: AnthropicWireMessage[],
-  systemBreakpoints: number,
+  prefixBreakpoints: number,
 ): void {
-  // With a cached system prefix, wait until multi-message turns (`messages.length >= 2`) before adding conversation breakpoints.
-  if (systemBreakpoints > 0 && messages.length < 2) return;
-  let remaining = MAX_CACHE_BREAKPOINTS - systemBreakpoints;
+  // With a cached tools/system prefix, wait until multi-message turns (`messages.length >= 2`) before adding conversation breakpoints.
+  if (prefixBreakpoints > 0 && messages.length < 2) return;
+  let remaining = MAX_CACHE_BREAKPOINTS - prefixBreakpoints;
   if (remaining < 1) return;
   const eligible: number[] = [];
   for (let i = 0; i < messages.length; i += 1) {
@@ -166,15 +169,22 @@ export function buildAnthropicCompatibleBody(input: {
     type: "image",
     source: { type: "base64", media_type: attachment.mediaType, data: attachment.placeholder },
   }));
+  const hasTools = input.tools !== undefined && input.tools.length > 0;
+  // 工具表在缓存前缀最前面、整轮不变：缓存打开时尾项挂一个断点，占四个里的一个。
+  const toolBreakpoints = input.cache?.useCache === true && hasTools ? 1 : 0;
   if (input.cache?.useCache === true) {
-    applyAnthropicCacheBreakpoints(messages, systemBreakpoints);
+    applyAnthropicCacheBreakpoints(messages, systemBreakpoints + toolBreakpoints);
   }
-  if (input.tools !== undefined && input.tools.length > 0) {
-    payload.tools = input.tools.map((tool) => ({
+  if (input.tools !== undefined && hasTools) {
+    const tools: Record<string, unknown>[] = input.tools.map((tool) => ({
       name: tool.name,
       description: tool.description,
       input_schema: providerToolSchema(tool.parameters),
     }));
+    if (toolBreakpoints > 0) {
+      tools[tools.length - 1] = { ...tools[tools.length - 1], cache_control: { ...EPHEMERAL_CACHE } };
+    }
+    payload.tools = tools;
     if (params.toolChoice !== undefined) {
       payload.tool_choice =
         params.toolChoice === "required" ? { type: "any" } : { type: params.toolChoice };
@@ -224,15 +234,15 @@ export function createAnthropicCompatibleParser(
   let emittedTools = 0;
 
   /**
-   * 把收完整的工具调用发出去。**流还没结束时也发**：有非空合法参数的 `tool_use` 块到了
-   * `content_block_stop` 就先发，空参数或未可解析的留到 `message_delta` / `finish` 再判是否截断。
+   * 把收完整的工具调用发出去。**流还没结束时也发**：`tool_use` 块到了 `content_block_stop`、参数为空
+   * （零参数工具，按 `{}`）或可解析就先发；非空修不动的留到 `message_delta` / `finish` 再判是否截断。
    * 只发前缀：中间有一块没收完，后面的等它，顺序不能乱。
    */
   function emitReadyTools(all: boolean): void {
     const tools = collector.tools();
     for (let at = emittedTools; at < tools.length; at += 1) {
       const tool = tools[at] as (typeof tools)[number];
-      if (!all && (!tool.stopped || isEmptyOrUnparseableTool(tool))) return;
+      if (!all && (!tool.stopped || isUnparseableToolJson(tool.json))) return;
       emittedTools = at + 1;
       if (tool.name.length < 1) continue;
       const call = {
@@ -318,7 +328,7 @@ export function createAnthropicCompatibleParser(
       emit({ type: "usage", receipt: usage });
     }
     if (isError(parsed)) {
-      fail(streamRejection(data));
+      fail(streamErrorFrame(parsed, data));
       return;
     }
     if (usage !== undefined || reason !== undefined) {
@@ -538,15 +548,6 @@ function parseArgs(raw: string): Record<string, unknown> {
 }
 
 /** 流里的错误帧和 HTTP 拒绝同一套归类：只交闭集标签，帧原文不进消息。 */
-function streamRejection(frame: string): PrologueError {
-  const providerReason = classifyProviderRejection(frame);
-  return createPrologueError(
-    "MODEL_HTTP_ERROR",
-    `The model provider rejected the request${providerReason === undefined ? "" : ` (${providerReason})`}.`,
-    providerReason === undefined ? undefined : { providerReason },
-  );
-}
-
 function isError(parsed: unknown): boolean {
   if (typeof parsed !== "object" || parsed === null) {
     return false;

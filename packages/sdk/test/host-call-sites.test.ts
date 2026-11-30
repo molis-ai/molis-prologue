@@ -78,11 +78,10 @@ const GATES: readonly Gate[] = [
       // 抓一页公开网页（`fetchPageHere`）：`web` 通道，不带钥匙，地址闸在 Host 那一侧。
       "composition/core/assemble-storage.ts",
       "source/core/search-surface.ts",
-      "model/core/speech-surface.ts",
       "hooks/plugin/transport.ts",
       "mcp/plugin/http.ts",
     ],
-    why: "出网由 Host 按 channel 分类放行；联网搜索、抓网页、语音在工具层过审批。",
+    why: "出网由 Host 按 channel 分类放行；联网搜索、抓网页在工具层过审批，语音与转写走 `model-response.ts` 那一条。",
   },
   {
     methods: ["writeCredential", "replaceCredential", "deleteCredential"],
