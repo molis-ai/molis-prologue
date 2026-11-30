@@ -235,7 +235,7 @@ export function assembleStorage(
   const policySnapshots = policySnapshotStore(store);
   const policyStore = createStoredPolicy(store);
   const effectScopes = new WeakMap<object, import("../../effect-policy/core/index.js").EffectScopeAuthority>();
-  const runPermissions = createRunPermissions(input.permissions, ledgerFailures);
+  const runPermissions = createRunPermissions(input.permissions, ledgerFailures, live, store);
   const effects = createEffectChain({
     store: policyStore,
     scopeAuthority: effectScopes,

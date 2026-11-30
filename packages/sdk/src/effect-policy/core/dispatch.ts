@@ -12,6 +12,8 @@ interface DispatchState {
   enqueue<T>(work: () => Promise<T>): Promise<T>;
   persist(batch: { readonly effects?: readonly { readonly id: string; readonly entry: Held }[] }): Promise<void>;
   assertScope(id: string, request: object): void;
+  /** 动手前最后一道：这一笔所靠的 App 授权在派出途中被撤了就拒，零执行。 */
+  assertGranted(entry: Held): void;
 }
 /** The only dispatch/reconciliation path; state commits still use the chain's write lane. */
 export class EffectDispatch {
@@ -125,6 +127,7 @@ export class EffectDispatch {
     }
     try {
       assertScope(id, request);
+      this.state.assertGranted(load(ref).entry);
       await run(view(id, load(ref).entry));
     } catch (error) {
       const code = (error as { code?: unknown } | undefined)?.code;
