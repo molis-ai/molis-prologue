@@ -4,7 +4,7 @@ import { createSessionStateChanges, type createSessionLifecycle } from "./lifecy
 import { assertSessionPresent, previewSessionPurge, purgeEphemeralSession, purgeSession, purgeSessionIfEmpty, snapshotPurgePreview } from "./purge.js";
 import type { ContextCompactor } from "../../context/core/index.js";
 import { assertStorageSegment, decodeMetadata, encodeMetadata, type PrologueHost, type StorageCommitInput } from "../../host/core/index.js";
-import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, isPrologueError, mintRef, type ExactRef, type PrologueError } from "../../kernel/core/index.js";
 import type {
   ModelEvent,
   ModelParamDefaults,
@@ -879,7 +879,13 @@ function makeSession(
           throw createPrologueError("RUN_NOT_REPLAYABLE", "This Run has no persisted progress prefix.");
         }
         // 读到断口照实报一次（只有起止号），不悄悄少字。读的中途会话被清除（记录随之没了），报的是会话不在，不是这一跑不可读。
-        return readRunProgress(deps.store, seed.id, runRef.id, (error) => deps.onLedgerFailure?.(runRef, error))
+        const onGap = (error: PrologueError) => deps.onLedgerFailure?.(runRef, error);
+        return readRunProgress(deps.store, seed.id, runRef.id, onGap)
+          .catch((error: unknown) => {
+            // 读得太慢、一直撞上本进程的并块：最后一遍排进会话写链里读，那里不会有并块，必然读稳。
+            if (isPrologueError(error) && error.code === "STORAGE_UNAVAILABLE") return serialize(() => readRunProgress(deps.store, seed.id, runRef.id, onGap));
+            throw error;
+          })
           .catch(async (error: unknown) => { await refresh(); throw error; });
       });
     },

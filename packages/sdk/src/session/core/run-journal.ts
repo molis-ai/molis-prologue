@@ -193,8 +193,13 @@ async function readPrefixOnce(store: ScopedStorageReader, sessionId: string, run
     return block !== undefined && block.sessionId === sessionId && block.runId === runId ? block : undefined;
   };
   for (let seq = held.nextBlock ?? 0; ; seq += 1) {
-    const block = await blockAt(seq);
-    if (block === undefined) return { events, nextBlock: seq, gap: await blockAt(seq + 1) !== undefined };
+    let block = await blockAt(seq);
+    if (block === undefined) {
+      if (await blockAt(seq + 1) === undefined) return { events, nextBlock: seq, gap: false };
+      // 下一号在而这一号不在：也可能是看这一号时它还没写、看下一号时两块都写好了。再看一眼这一号。
+      block = await blockAt(seq);
+      if (block === undefined) return { events, nextBlock: seq, gap: true };
+    }
     const more = block.from === at ? await decryptEvents(store, RUN_BLOCK_KIND, runBlockId(sessionId, runId, seq)) : undefined;
     if (more === undefined || more.length !== block.to - block.from) return { events, nextBlock: seq, gap: true };
     events.push(...more);
@@ -212,50 +217,57 @@ const gapError = (at: number): PrologueError => createPrologueError("STORAGE_REC
  * 一跑**还没收场**时已存下的全部事件：Run 记录的正文，接上它后面首尾相接的过程块。**接不上就读到那儿为止**，不会读出
  * 重复或跳号的账；已并回记录的旧块块号在 `nextBlock` 之前，从这里读不到。记录已不是未结束的（或不在）就是 `undefined`。
  *
- * **读与并块并发**（同进程另一条写链、或另一台 Runtime 读同一份存储）：并块先换掉 Run 记录、再删旧块，读的人可能拿着
- * 旧版的 `through` / `nextBlock` 去找已删的块。所以读完再取一次记录：版本没变才算数，变了就从头重读；读块时抛错也先
- * 核版本，变了就重读，不当断口、不外抛，版本没变才是真的读不出来。重读 `READ_ATTEMPTS` 遍仍在变，交回最后读到的前缀并
- * 按断口报。
+ * **读与并块并发**（同进程另一条写链、或另一台 Runtime 读同一份存储）：并块先换掉 Run 记录，**并过的块留两代再删**
+ * （再并两次块时才删），拿着旧版记录的读者，期间并块不超过两次时，它要的块链仍完整。块从不改写，删的只会是新记录
+ * `nextBlock` 之前的号。读完再取一次记录：
+ *
+ * - 版本没变：读到断口就是真断口，经 `onGap` 报一次；读块抛错就是真的读不出来，照抛。
+ * - 版本变了（仍未收场）：这一遍没读到断口、停下的块号不在新记录的起点之前——不是因为块被删才停下——读到的就是一份
+ *   完整前缀，交回。
+ * - 其余（收场了、读到断口、读块撞上被删的块、停在新起点之前）：从头重读，不当断口、不外抛。
+ *
+ * 看到「这一号不在、下一号却在」时再看一眼这一号：看这一号时它可能还没写好，看下一号时两块都写好了。
+ *
+ * 重读 `READ_ATTEMPTS` 遍仍跟不上并块，就以可重试的 `STORAGE_UNAVAILABLE` 失败——**不报断口、不交回变短的前缀**。
+ * 同进程的 `Session.readRunProgress` 碰到它会在会话写链里再读一遍（那里不会有并块），所以只有跨 Runtime 的读者会见到它。
  *
  * 断口要让人知道，不悄悄少字：手上这一块的起始号接不上前一块的末尾，或者该有的那一块不在、而下一块号却在，就经
  * `onGap` 报一次（`STORAGE_RECONCILE_REQUIRED`，只说断在第几条）。只多看下一块号这一条，不整种列块。
  */
 export async function readUnfinishedRun(store: ScopedStorageReader, sessionId: string, runId: string, onGap?: RunGapReport):
   Promise<{ readonly record: StorageRecord; readonly held: PersistedRun; readonly events: ModelEvent[]; readonly nextBlock: number } | undefined> {
-  const id = runRecordId(sessionId, runId);
-  let last: { readonly record: StorageRecord; readonly held: PersistedRun; readonly read: PrefixRead } | undefined;
   for (let attempt = 0; attempt < READ_ATTEMPTS; attempt += 1) {
     const head = await unfinishedHead(store, sessionId, runId);
     if (head === undefined) return undefined;
-    let read: PrefixRead;
+    let read: PrefixRead | undefined;
+    let failure: unknown;
     try {
       read = await readPrefixOnce(store, sessionId, runId, head.held);
     } catch (error) {
-      if ((await store.get({ kind: RUN_KIND, id }))?.version === head.record.version) throw error;
-      continue;
+      failure = error;
     }
-    if ((await store.get({ kind: RUN_KIND, id }))?.version === head.record.version) {
+    const after = await unfinishedHead(store, sessionId, runId);
+    const changes = after === undefined ? Number.POSITIVE_INFINITY : after.record.version - head.record.version;
+    const result = read && { record: head.record, held: head.held, events: read.events, nextBlock: read.nextBlock };
+    if (changes === 0) {
+      if (read === undefined) throw failure;
       if (read.gap) onGap?.(gapError(read.events.length));
-      return { record: head.record, held: head.held, events: read.events, nextBlock: read.nextBlock };
+      return result;
     }
-    last = { ...head, read };
+    // 期间有人并过块：块从不改写，删的只是新记录 `nextBlock` 之前的号。读到的块链没断、停下的号不在新记录的起点之前，
+    // 就不是被删掉才停下的——读到的是一份完整前缀。
+    if (changes !== Number.POSITIVE_INFINITY && read !== undefined && !read.gap && read.nextBlock >= (after!.held.nextBlock ?? 0)) return result;
   }
-  if (last === undefined) {
-    // 每一遍都撞上并块：只按记录本身交回（它自己总是一份完整的前缀），并按断口报。
-    const head = await unfinishedHead(store, sessionId, runId);
-    if (head === undefined) return undefined;
-    const events = await decryptEvents(store, RUN_KIND, id);
-    onGap?.(gapError(events.length));
-    return { record: head.record, held: head.held, events, nextBlock: head.held.nextBlock ?? 0 };
-  }
-  onGap?.(gapError(last.read.events.length));
-  return { record: last.record, held: last.held, events: last.read.events, nextBlock: last.read.nextBlock };
+  throw createPrologueError("STORAGE_UNAVAILABLE",
+    "This run's saved progress kept being merged while it was read; nothing was returned. Read it again.");
 }
 
 /** 没并的块至少攒到这么多才按块数并。 */
 const MIN_FOLD_BLOCKS = 32;
 /** 按块数并的门随已并条数长：已并条数的 1/8。 */
 const FOLD_GROWTH = 8;
+/** 并过的块留几代再删：拿着旧版记录、期间又碰上这么多次并块的读者仍接得上块链。 */
+const RETAINED_GENERATIONS = 2;
 
 /**
  * 一跑的过程追加写。**只在会话写链里调用**：「这一跑还没收场、会话没被清除」的检查和这一笔写之间没有别的写。
@@ -267,13 +279,21 @@ const FOLD_GROWTH = 8;
  * - 没并的块数到 `max(32, 已并条数 / 8)`。
  *
  * 两条门都随账长长，每次并都让 Run 记录至少长 1/8，所以整份重写的总量是几何级数：**总写量摊还线性**——流式文字为主时
- * 约为终账字节的 4 倍以内，全是边界事件、每块一条时约 10 倍以内（块各写一次 + 并块 ≤ 9 倍 + 终态一次）。代价是恢复、
- * 续读时要读的块数上界随账长长：**最多 `max(32, through / 8)` 块**（`through` 是 Run 记录里已并的条数）。
+ * 约为终账字节的 4 倍以内，全是边界事件、每块一条时约 11 倍以内（块各写一次 + 并块 ≤ 9 倍 + 终态一次）。代价是恢复、
+ * 续读时要读的块数上界随账长长：**并块成功时最多 `max(32, through / 8)` 块**（`through` 是 Run 记录里已并的条数）。
  *
- * 并块失败不算写失败：块已经存下了，并不成就留着块，下次再并。删不掉的块留着：块号在 `nextBlock` 之前，读不到；
- * 收场后再删，清除会话时一并清。
+ * 并过的块**留两代再删**：这一次并过的，再并两次块（或收场）时才删，好让拿着旧版记录的读者仍接得上块链。
+ *
+ * 并块失败不算写失败：块已经存下了，并不成就留着块。第一次失败经 `onFoldFailure` 记一条（只有错误码）；之后退避——
+ * 没并的块数翻倍才再试，不每块重写一次整账（试的次数随块数对数长）。一直并不成时恢复读量的上界不成立，只剩写量线性。
+ * 删不掉的块留着：块号在 `nextBlock` 之前，读不到；收场后再删，清除会话时一并清。
  */
 export class RunBlockJournal {
+  /** 上一次并过、还没删的那一代块。 */
+  private retiring: string[][] = [];
+  /** 并块失败后，没并的块数到这么多才再试（几何退避）。 */
+  private retryAt = 0;
+  private foldFailed = false;
   private unmerged: string[] = [];
   private unmergedBytes = 0;
   private headBytes: number | undefined;
@@ -287,6 +307,8 @@ export class RunBlockJournal {
     private readonly store: ScopedStorage,
     private readonly sessionId: string,
     private readonly runId: string,
+    /** 这一跑第一次并块失败时记一条。 */
+    private readonly onFoldFailure?: (error: unknown) => void,
   ) {}
 
   async append(block: RunProgressBlock, consumeInjection?: StorageCommitInput): Promise<void> {
@@ -302,8 +324,8 @@ export class RunBlockJournal {
       if (consumeInjection === undefined) await this.store.commit(write);
       else await this.store.commitBatch([write, consumeInjection]);
     } catch (error) {
-      // 写没写上说不清的这一块也是这一跑的：收场后一并删。
-      this.stale.add(id);
+      // 写没写上说不清的这一块也是这一跑的：收场后一并删。CAS 新建被拒（那个号已被占住，比如收口的栅栏）就不是它的，不碰。
+      if (!(isPrologueError(error) && error.code === "STORAGE_CONFLICT")) this.stale.add(id);
       throw error;
     }
     // 第一块之前 Run 记录装的就是开场那几条。
@@ -311,11 +333,18 @@ export class RunBlockJournal {
     this.headBytes ??= encodeEvents(block.prefix().slice(0, block.from)).byteLength;
     this.unmerged.push(id);
     this.unmergedBytes += secureBody.byteLength;
-    if (this.unmerged.length >= Math.max(MIN_FOLD_BLOCKS, this.headEvents / FOLD_GROWTH) || this.unmergedBytes >= this.headBytes) {
+    const due = this.unmerged.length >= Math.max(MIN_FOLD_BLOCKS, this.headEvents / FOLD_GROWTH) || this.unmergedBytes >= this.headBytes;
+    if (due && this.unmerged.length >= this.retryAt) {
       try {
         await this.fold(block.prefix());
-      } catch {
-        // 并块是省读的事：这一块已经存下了。并不成（读记录、写记录、删旧块哪一步挂了都一样）就留着块，下次再并。
+        this.retryAt = 0;
+      } catch (error) {
+        // 并块是省读的事：这一块已经存下了。并不成（读记录、写记录哪一步挂了都一样）就留着块，翻倍后再试。
+        this.retryAt = this.unmerged.length * 2;
+        if (!this.foldFailed) {
+          this.foldFailed = true;
+          this.onFoldFailure?.(error);
+        }
       }
     }
   }
@@ -328,7 +357,9 @@ export class RunBlockJournal {
       metadata: asMetadata({ ...head.held, state: "running", through: prefix.length, nextBlock: this.nextSeq }), secureBody });
     this.headBytes = secureBody.byteLength;
     this.headEvents = prefix.length;
-    for (const id of this.unmerged) this.stale.add(id);
+    // 并过的块留 `RETAINED_GENERATIONS` 代再删，拿着旧版记录的读者还接得上。
+    this.retiring.push(this.unmerged);
+    while (this.retiring.length > RETAINED_GENERATIONS) for (const id of this.retiring.shift()!) this.stale.add(id);
     this.unmerged = [];
     this.unmergedBytes = 0;
     await this.discardStale();
@@ -336,7 +367,8 @@ export class RunBlockJournal {
 
   /** 终态已落盘：这一跑的块全是旧的了。 */
   async settle(): Promise<void> {
-    for (const id of this.unmerged) this.stale.add(id);
+    for (const id of [...this.retiring.flat(), ...this.unmerged]) this.stale.add(id);
+    this.retiring = [];
     this.unmerged = [];
     this.unmergedBytes = 0;
     await this.discardStale();
@@ -355,14 +387,23 @@ export class RunBlockJournal {
 }
 
 /**
- * 删掉一跑块号 `[0, through]` 的过程块：读到的块链在 `nextBlock` 处断，再多删一个号（断口后面那块）。按号直接删，不在的
- * 也算删掉；不整种列块。删不掉的留给清除会话。
+ * 删掉一跑块号 `[0, nextBlock + 1]` 的过程块：读到的块链在 `nextBlock` 处断，再多删一个号（断口后面那块）。按号直接删，
+ * 不在的也算删掉；不整种列块。`keep` 是收口占住的栅栏号，留着。删不掉的留给清除会话。
  */
-export async function discardRunBlockRange(store: ScopedStorage, sessionId: string, runId: string, nextBlock: number): Promise<void> {
+export async function discardRunBlockRange(store: ScopedStorage, sessionId: string, runId: string, nextBlock: number, keep?: number): Promise<void> {
   for (let seq = 0; seq <= nextBlock + 1; seq += 1) {
+    if (seq === keep) continue;
     try { await store.discard({ kind: RUN_BLOCK_KIND, id: runBlockId(sessionId, runId, seq) }); }
     catch { /* 留给清除会话。 */ }
   }
+}
+
+/**
+ * 收口那一笔里一起写下的栅栏：以 CAS 新建占住下一块的块号。另一台 Runtime 上还在写的那一跑，下一块就落不下去
+ * （`STORAGE_CONFLICT`，它以账失败收场）；它若抢先写下了这一块，收口那一笔整笔失败，重新核对再收。没有起止号，读块时当不在。
+ */
+export function runBlockFence(sessionId: string, runId: string, nextBlock: number): StorageCommitInput {
+  return { kind: RUN_BLOCK_KIND, id: runBlockId(sessionId, runId, nextBlock), expectedVersion: 0, metadata: { sessionId, runId, closed: true } };
 }
 
 /** 清除会话时删掉它名下所有过程块，包括崩在「已并、未删」之间、或断口后面留下的。只有这里整种列块。 */

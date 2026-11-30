@@ -96,7 +96,8 @@ describe("流式文字先推后存", () => {
       const closed = await (await runtime.sessions.open(before.session))!.replay(before.run);
       expect(closed.slice(0, saved.length)).toEqual(saved);
       expect(closed.slice(saved.length).map((event) => event.type)).toEqual(["run-recovered", "failed"]);
-      expect((await runtime.store.list({ kind: "run-blocks" })).records).toEqual([]);
+      // 收口留下的只有占住下一块号的栅栏（没有起止号）。
+      expect((await runtime.store.list({ kind: "run-blocks" })).records.map((record) => record.metadata)).toEqual([{ sessionId: before.session.id, runId: before.run.id, closed: true }]);
       expect(modelCalls).toBe(0);
     } finally { await runtime.shutdown(); }
   }, 30_000);
@@ -354,21 +355,22 @@ describe("流式文字先推后存", () => {
     } finally { await runtime.shutdown(); }
   });
 
-  it("并块失败不算写失败：块已存下，Run 照常收场，不报账失败", async () => {
+  it("并块一直失败：块照存、Run 照常收场；只记一条诊断，并块尝试按对数退避", async () => {
     const { runtime, host, start } = await ready();
     const session = await runtime.sessions.create();
     const commit = host.storage.commit.bind(host.storage);
-    let refused = 0;
+    let attempts = 0;
     host.storage.commit = async (input) => {
       if (input.kind.endsWith("~runs") && input.metadata.nextBlock !== undefined && input.metadata.state === "running") {
-        refused += 1;
+        attempts += 1;
         throw new Error("disk hiccup while folding");
       }
       return commit(input);
     };
+    const N = 600;
     const run = await session.startRun(start, async ({ emit, flushProgress }) => {
-      for (let i = 0; i < 40; i += 1) {
-        emit({ type: "text-delta", text: `part ${i} ${"y".repeat(200)} ` });
+      for (let i = 0; i < N; i += 1) {
+        emit({ type: "tool-call", call: { id: `c${i}`, name: "read", input: {} } });
         await flushProgress();
       }
       emit({ type: "completed" });
@@ -377,11 +379,115 @@ describe("流式文字先推后存", () => {
     run.subscribe((event) => seen.push(event));
     try {
       expect(await settled(run)).toMatchObject({ type: "completed" });
-      expect(refused).toBeGreaterThan(0);
       expect(await session.replay(run.ref)).toEqual(seen);
-      expect(seen.filter(isStreamed)).toHaveLength(40);
-      expect(runtime.ledgerFailures).toEqual([]);
+      // 第一次失败之后，没并的块数翻倍才再试：N 块只试 O(log N) 次，不是每块重写一次整账。
+      expect(attempts).toBeGreaterThan(0);
+      expect(attempts).toBeLessThanOrEqual(Math.ceil(Math.log2(N)) + 2);
+      const reported = runtime.ledgerFailures.filter((entry) => entry.kind === "ledger-write-failed");
+      expect(reported).toHaveLength(1);
+      expect(reported[0]?.detail).toBe(`run ${run.ref.id}`);
+      expect(JSON.stringify(reported)).not.toContain(SECRET);
     } finally { await runtime.shutdown(); }
+  });
+
+  it("慢读者碰上频繁并块：零误报，读到的边界事件不少于读前已推；同进程不失败，裸读不稳时只报可重试码", async () => {
+    const { runtime, host, start } = await ready();
+    const session = await runtime.sessions.create();
+    // 只拖慢读块（写这一侧从不读块），让读者明显慢于写者。
+    const get = host.storage.get.bind(host.storage);
+    const readSecure = host.storage.readSecure.bind(host.storage);
+    const slow = () => new Promise((resolve) => setImmediate(resolve));
+    host.storage.get = async (input) => { if (input.kind.endsWith("~run-blocks")) await slow(); return get(input); };
+    host.storage.readSecure = async (input) => { if (input.kind.endsWith("~run-blocks")) await slow(); return readSecure(input); };
+    const done = Promise.withResolvers<void>();
+    let finished = false;
+    const run = await session.startRun(start, async ({ emit, flushProgress }) => {
+      for (let i = 0; i < 1500; i += 1) {
+        emit({ type: "text-delta", text: `t${i} ` });
+        emit({ type: "tool-call", call: { id: `c${i}`, name: "read", input: {} } });
+        await flushProgress();
+      }
+      finished = true;
+      await done.promise;
+      emit({ type: "completed" });
+    });
+    const seen: ModelEvent[] = [];
+    run.subscribe((event) => seen.push(event));
+    const boundaries = (events: readonly ModelEvent[]) => events.filter((event) => !isStreamed(event)).length;
+    const { readUnfinishedRun } = await import("../src/session/core/run-journal.js");
+    const gaps: unknown[] = [];
+    const bare = { reads: 0, unavailable: 0 };
+    let sessionReads = 0;
+    try {
+      const viaSession = async () => {
+        while (!finished) {
+          const before = boundaries(seen);
+          const saved = await session.readRunProgress(run.ref);
+          sessionReads += 1;
+          expect(boundaries(saved)).toBeGreaterThanOrEqual(before);
+        }
+      };
+      const bareReader = async () => {
+        while (!finished) {
+          const before = boundaries(seen);
+          try {
+            const read = await readUnfinishedRun(runtime.store, session.ref.id, run.ref.id, (error) => gaps.push(error));
+            bare.reads += 1;
+            expect(boundaries(read!.events)).toBeGreaterThanOrEqual(before);
+          } catch (error) {
+            expect(error).toMatchObject({ code: "STORAGE_UNAVAILABLE" });
+            bare.unavailable += 1;
+          }
+        }
+      };
+      await Promise.all([viaSession(), viaSession(), bareReader(), bareReader()]);
+      expect(sessionReads).toBeGreaterThan(0);
+      expect(bare.reads).toBeGreaterThan(0);
+      expect(gaps).toEqual([]);
+      expect(runtime.ledgerFailures).toEqual([]);
+      done.resolve();
+      await settled(run);
+      expect(await session.replay(run.ref)).toEqual(seen);
+    } finally { done.resolve(); await runtime.shutdown(); }
+  });
+
+  it("收口那一笔占住下一块号：别处还在写的那一跑落不下下一块，盘上不剩它的块", async () => {
+    const { runtime, host, start } = await ready();
+    const session = await runtime.sessions.create();
+    const commit = host.storage.commit.bind(host.storage);
+    const gate = Promise.withResolvers<void>();
+    const entered = Promise.withResolvers<void>();
+    let holding = false;
+    host.storage.commit = async (input) => {
+      // 写者已核过「这一跑还没收场」，正要写下一块时停住——像另一台 Runtime 上还在跑。
+      if (holding && input.kind.endsWith("~run-blocks") && input.metadata.closed === undefined) { entered.resolve(); await gate.promise; }
+      return commit(input);
+    };
+    const next = Promise.withResolvers<void>();
+    const run = await session.startRun(start, async ({ emit, flushProgress, onCancelRequest }) => {
+      emit({ type: "tool-call", call: { id: "a", name: "read", input: {} } });
+      await flushProgress();
+      await next.promise;
+      emit({ type: "tool-call", call: { id: "b", name: "read", input: {} } });
+      await flushProgress().catch(() => undefined);
+      await new Promise<void>((resolve) => onCancelRequest(resolve));
+    });
+    const ended = settled(run);
+    const { closeInterruptedRun } = await import("../src/session/core/recovery.js");
+    try {
+      for (let i = 0; i < 100 && (await runtime.store.list({ kind: "run-blocks" })).records.length === 0; i += 1) await new Promise((r) => setTimeout(r, 5));
+      holding = true;
+      next.resolve();
+      await entered.promise;
+      const head = (await runtime.store.list({ kind: "runs" })).records.find((record) => record.id.endsWith(run.ref.id))!;
+      await closeInterruptedRun({ store: runtime.store, session: session.ref, run: run.ref, expectedVersion: head.version, atMs: 1, operations: [] });
+      gate.resolve();
+      expect(await ended).toMatchObject({ type: "failed", error: { code: "SESSION_LEDGER_COMMIT_FAILED" } });
+      const left = (await runtime.store.list({ kind: "run-blocks" })).records;
+      expect(left.map((record) => record.metadata)).toEqual([{ sessionId: session.ref.id, runId: run.ref.id, closed: true }]);
+      const closed = await (await runtime.sessions.open(session.ref))!.replay(run.ref);
+      expect(closed.filter((event) => event.type === "tool-call").map((event) => (event as { call: { id: string } }).call.id)).toEqual(["a"]);
+    } finally { gate.resolve(); next.resolve(); await runtime.shutdown(); }
   });
 
   it("已终态的 Run 再收口：只解记录正文，残留的 0 号块不算断口", async () => {

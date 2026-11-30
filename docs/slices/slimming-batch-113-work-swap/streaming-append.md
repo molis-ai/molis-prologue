@@ -28,5 +28,9 @@
 - 盘上多了一种记录 `run-blocks`（未收场 Run 的过程块，正文加密，明文只有会话、跑和起止号）。已终态的 Run 记录不变；清除会话连块一起清。Work 若自己按种类扫 Runtime 的存储，忽略这一种即可。
 - 未收场 Run 记录的元数据多了可选的 `through`（正文装了几条）与 `nextBlock`（从第几块接着读）；没有它们的旧记录照常读。
 - **过程块读到断口会报出来，不悄悄少字。** 盘上的过程块接不上（存储损坏、被外部删了一块）时，`readRunProgress` / 停放 / 恢复收口读到断口为止，并经原有的账失败口报一次：`runtime.ledgerFailures` 多一条（`readRunProgress` 与恢复收口那两处同时进 audit sink / exporter，和停放失败一样，停放那处只进 `ledgerFailures`） `ledger-write-failed`，码 `STORAGE_RECONCILE_REQUIRED`，只带跑的身份、不带正文和密钥。不新增事件或错误码，Work 不必处理；已在看 `ledgerFailures` 的照常能看见。
+- **读与写同时进行时不会误报断口，也不会少读。** 同进程的 `session.readRunProgress` 总能读稳（实在跟不上并块时排进会话写链再读一遍）；另一台 Runtime 读同一份存储、又明显慢于写的那一侧时，可能得到可重试的 `STORAGE_UNAVAILABLE`（已有错误码），再读一次即可——不会拿到变短的前缀。
+- **并块一直失败时**：`ledgerFailures` 多一条 `ledger-write-failed`（每一跑只一条，只带跑的身份与错误码），Run 照常跑完；这时「恢复读的块数有上界」不成立，只剩写量线性。
+- **中断收口之后盘上留一条栅栏记录**（种类 `run-blocks`，没有起止号）：它占住那一跑下一块的块号，挡住别处可能还在写的那一跑；清除会话时一起清。
+- 写量：流式文字为主约终账字节的 4 倍以内，全是边界事件、每块一条时约 11 倍以内。
 - 首字前其余几次串行写与 `onSteer` 刷盘合并（`OM-C14` 余项）没做，见 [未做清单](./not-done.md)。
 - Tauri 真实 Host 上没跑这一刀的证据；Node 真实子进程强杀已跑。没改 Host 合同、没改 Rust。

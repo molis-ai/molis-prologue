@@ -19,7 +19,8 @@ export function sessionRunJournal(input: {
   readonly recordTerminal: (id: string, events: readonly ModelEvent[], state: TerminalRunState, mode: 'update' | 'adopt') => Promise<void>;
 }): Pick<Parameters<typeof startRun>[0], 'onTerminalPending' | 'onSealable' | 'onProgress' | 'onTerminal'> {
   const { seed, runRef, deps, pendingCommits, progressCommits, recordTerminal, isPurged } = input;
-  const blocks = seed.ephemeral ? undefined : new RunBlockJournal(deps.store, seed.id, runRef.id);
+  // 并块第一次失败和事件账落不下去同一个出口记一条（只有错误码），并块本身不算写失败。
+  const blocks = seed.ephemeral ? undefined : new RunBlockJournal(deps.store, seed.id, runRef.id, (error) => deps.onLedgerFailure?.(runRef, error));
   return {
     onTerminalPending: (settlement) => { pendingCommits.set(runRef.id, settlement); },
     ...(seed.ephemeral || deps.sealable === undefined ? {} : { onSealable: (seal: () => Promise<void>) => deps.sealable!(runRef.id, seal) }),

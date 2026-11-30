@@ -4,7 +4,7 @@ import type { ModelEvent } from "../../model/core/index.js";
 import type { ScopedStorage } from "../../runtime/core/index.js";
 import { deserializeEvents, serializeEvents } from "./export.js";
 import { RUN_KIND, SESSION_KIND, isPersisted, runRecordId, secureBodyFor } from "./records.js";
-import { discardRunBlockRange, isUnfinishedRun, listSessionRunRecords, readPersistedRun, readUnfinishedRun, type RunGapReport } from "./run-journal.js";
+import { discardRunBlockRange, isUnfinishedRun, listSessionRunRecords, readPersistedRun, readUnfinishedRun, runBlockFence, type RunGapReport } from "./run-journal.js";
 import { isTerminalEventType } from "./run.js";
 import { DEFAULT_INPUT_QUEUE_LIMITS, inputBookCommit, queueParkedAnswer, readInputBook, settleRunInputs, type InputQueueLimits, type InputRecord } from "./input-queue.js";
 
@@ -137,9 +137,11 @@ export async function closeInterruptedRun(input: {
   const closing = [
     { kind: RUN_KIND, id, expectedVersion: read.record.version, metadata: { ...withoutParked(read.record.metadata), state: "failed" }, secureBody: new TextEncoder().encode(serializeEvents(events)) },
     { kind: SESSION_KIND, id: session.id, expectedVersion: session.version, metadata: { ...session.metadata, runs }, secureBody: secureBodyFor(session.id) },
+    // 栅栏：占住下一块的块号，别处还在写的那一跑落不下下一块（会话层没有跨进程租约，这是收口这一侧能守的）。
+    runBlockFence(input.session.id, input.run.id, read.nextBlock),
   ];
   // Always persist queued unread inputs / handed-over answers before closing the run so a crash between batch items never loses them.
   await input.store.commitBatch([...queue, ...closing]);
-  // 收口那一份已带全部事件；按块号删块，删不掉的留给清除会话，读终态账时看不见它们。
-  await discardRunBlockRange(input.store, input.session.id, input.run.id, read.nextBlock);
+  // 收口那一份已带全部事件；按块号删块（栅栏留着），删不掉的留给清除会话，读终态账时看不见它们。
+  await discardRunBlockRange(input.store, input.session.id, input.run.id, read.nextBlock, read.nextBlock);
 }
