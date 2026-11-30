@@ -34,7 +34,7 @@
 
 - **槽（可换执行逻辑）：** `model-protocol`——协议翻译：请求体与流解析。内置实现在 `plugin/`。
   - **可用性：** `model-protocol` ✅ 已建（`slots["model-protocol"].impl`，自带的盖掉同名内置）。**别读成「今天就能换」**——判据和整张表见 [AGENTS.md §3.7.1](../../../../AGENTS.md)。
-- **可配（`config.<模块>`）：** `defaults.retry`（含 `maxUnansweredAttempts`：连接断时一个回答字节都没收到的那一类一共最多发几次，默认 2、不超过 `maxAttempts`；对方可能已计费，所以取小）、超时三档、`config.model.tokenBudget`、`config.model.reasoningEffort`（推理力度默认档，显式 `params.reasoningEffort` 盖它）、`config.model.includeUsage`（opt-in 流式用量上报默认开关，按实际命中协议能力生效，显式 `params.includeUsage` 盖它）、备选链。
+- **可配（`config.<模块>`）：** `defaults.retry`（含 `maxUnansweredAttempts`：连接断时一个回答字节都没收到的那一类一共最多发几次，默认 2、不超过 `maxAttempts`；对方可能已计费，所以取小）、超时三档、`config.model.tokenBudget`、`config.model.reasoningEffort`（推理力度默认档，显式 `params.reasoningEffort` 盖它）、`config.model.includeUsage`（opt-in 流式用量上报默认开关，按实际命中协议能力生效，显式 `params.includeUsage` 盖它）、`config.model.probeMaxTokens`（连通探测的输出上限，默认 `DEFAULT_PROBE_MAX_TOKENS` = 16）、`config.model.images`（出图收几张、单张多大，改图的输入图同一单张上限）、备选链。合成语音收多大跟 `config.resource.publish.maxBytes` 走。一次请求的体积、一次念多少字、一次出几张不在 SDK 卡，归对方。
 - **不可配（硬边界）：** 旋钮闭集：协议不支持哪个就在发出前失败，不静默降级；双协议在 `max-tokens` 截断且工具参数 JSON 不可修复时统一以 `MODEL_OUTPUT_TRUNCATED` 失败并零次发出 `tool-call`（可修复的工具参数 JSON 在双协议上统一经 `repairArguments` 解析）。
 
 判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**

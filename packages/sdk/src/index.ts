@@ -547,7 +547,7 @@ export {
   UNKNOWN_COUNT,
   unknownUsage,
 } from "./model/api/index.js";
-export { PROBE_MAX_TOKENS, PROBE_PROMPT, canSendAgain, decideRetry } from "./model/api/index.js";
+export { DEFAULT_PROBE_MAX_TOKENS, PROBE_PROMPT, canSendAgain, decideRetry } from "./model/api/index.js";
 export type { RetryDecision, RetryPolicy, RetrySignal } from "./model/api/index.js";
 export type {
   PromptCacheDecision,

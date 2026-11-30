@@ -44,7 +44,7 @@ export {
 export {
   createModelCatalog,
   type ModelCapabilities,
-  PROBE_MAX_TOKENS,
+  DEFAULT_PROBE_MAX_TOKENS,
   PROBE_PROMPT,
   type ModelCatalog,
   type ModelReadiness,

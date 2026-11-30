@@ -1,5 +1,5 @@
 import { DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY, DEFAULT_MEMORY_MODEL_ORIGIN, DEFAULT_MEMORY_PRESET, type MemoryModelOrigin, type MemoryPolicyConfig } from "../../memory/core/index.js";
-import { DEFAULT_INPUT_ORIGINAL_CHARS, DEFAULT_IMAGE_LIMITS, type ImageLimits } from "../../model/core/index.js";
+import { DEFAULT_INPUT_ORIGINAL_CHARS, DEFAULT_IMAGE_LIMITS, DEFAULT_PROBE_MAX_TOKENS, type ImageLimits } from "../../model/core/index.js";
 import {
   boundedTurns,
   DEFAULT_REPEAT_NOTICE_LIMITS,
@@ -188,6 +188,8 @@ export interface ModuleConfig {
     reasoningEffort?: ReasoningEffort;
     /** Opt-in streaming usage reporting for protocols that support it (e.g. OpenAI `stream_options.include_usage`). */
     includeUsage?: boolean;
+    /** `probeModel` 那次请求的输出上限。默认 `DEFAULT_PROBE_MAX_TOKENS`；推理模型要更多就调大。 */
+    probeMaxTokens?: number;
   }>;
 }
 
@@ -284,6 +286,7 @@ export interface ResolvedConfig {
     includeUsage: boolean | undefined;
     images: ImageLimits;
     maxStructuredResponseBytes: number;
+    probeMaxTokens: number;
   }>;
 }
 
@@ -384,6 +387,7 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
     includeUsage: undefined,
     images: DEFAULT_IMAGE_LIMITS,
     maxStructuredResponseBytes: 4 * 1024 * 1024,
+    probeMaxTokens: DEFAULT_PROBE_MAX_TOKENS,
   }),
 });
 
@@ -464,6 +468,9 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
         ...strip(layer.model),
         ...(layer.model?.includeUsage === undefined ? {} : { includeUsage: booleanOption(layer.model.includeUsage, "model.includeUsage") }),
         images: Object.freeze({ ...resolved.model.images, ...strip(layer.model?.images) }),
+        // 不是有限正数就按下层的值（取整），不为一个写坏的探测上限拒装配。
+        probeMaxTokens: typeof layer.model?.probeMaxTokens === "number" && Number.isFinite(layer.model.probeMaxTokens) &&
+          layer.model.probeMaxTokens >= 1 ? Math.floor(layer.model.probeMaxTokens) : resolved.model.probeMaxTokens,
       }),
     });
   }
