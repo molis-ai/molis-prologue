@@ -139,6 +139,29 @@ interface RunningCommand {
 const LIVE_PROCESSES = new Set<NodeProcesses>();
 let stopsOnExit = false;
 
+/**
+ * Signals that end a Node process without running its `exit` listeners. Each one stops the commands only when it is
+ * about to kill the process — that is, when nothing else listens for it: then the commands are stopped and the signal
+ * is raised again with this listener gone, so the process dies of it exactly as it would have. When the App listens
+ * for it too, the App decides what the signal means (a CLI's Ctrl-C may only cancel one step); it ends the process with
+ * `process.exit()` or by closing the Runtime, and both of those stop the commands already.
+ */
+const TERMINATING_SIGNALS = ["SIGTERM", "SIGINT", "SIGHUP"] as const;
+
+function stopAllLive(): void {
+  for (const one of LIVE_PROCESSES) one.stopAllNow();
+}
+
+function stopOnSignal(signal: (typeof TERMINATING_SIGNALS)[number]): void {
+  const onSignal = (): void => {
+    if (process.listenerCount(signal) > 1) return;
+    stopAllLive();
+    process.removeListener(signal, onSignal);
+    process.kill(process.pid, signal);
+  };
+  process.on(signal, onSignal);
+}
+
 export class NodeProcesses {
   /**
    * 还在跑的命令：调用方给的 id → 进程组。
@@ -161,11 +184,12 @@ export class NodeProcesses {
     LIVE_PROCESSES.add(this);
     if (!stopsOnExit) {
       stopsOnExit = true;
-      process.once("exit", () => { for (const one of LIVE_PROCESSES) one.stopAllNow(); });
+      process.once("exit", stopAllLive);
+      for (const signal of TERMINATING_SIGNALS) stopOnSignal(signal);
     }
   }
 
-  /** Stop every process group still running, at once (process exit: nothing can be awaited). */
+  /** Stop every process group still running, at once (process exit or a terminating signal: nothing can be awaited). */
   stopAllNow(): void {
     for (const run of this.running.values()) {
       if (run.pid === undefined) continue;
