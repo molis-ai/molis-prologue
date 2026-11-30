@@ -351,16 +351,10 @@ fn background_and_interactive_share_the_same_rule() {
         )
     });
     assert!(kept.is_ok(), "{kept:?}");
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(3);
-    let output = loop {
-        let output = processes.read_background("kept", 0).expect("read");
-        if output.done || std::time::Instant::now() >= until {
-            break output;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    };
-    assert_eq!(output.exit_code, Some(0));
-    assert_eq!(output.stdout, "OUTSIDE\n");
+    // 等它真的结束（Host 那侧的条件变量），不按固定的几秒轮询：机器忙时一条小脚本也可能起得慢。
+    let receipt = processes.wait_background("kept").expect("wait");
+    assert_eq!(receipt.exit_code, Some(0));
+    assert_eq!(receipt.stdout, "OUTSIDE\n");
 }
 
 #[test]
