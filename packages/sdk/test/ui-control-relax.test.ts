@@ -370,16 +370,16 @@ describe("超界截图整张缩小，不再整份丢掉（D-46）", () => {
   function watchInflation() {
     const Real = globalThis.DecompressionStream;
     const seen = { opened: 0, inflated: 0 };
-    class Watched extends Real {
-      readonly #out: ReadableStream<Uint8Array>;
-      constructor(format: CompressionFormat) {
-        super(format);
-        seen.opened += 1;
-        this.#out = super.readable.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+    // 用 `new` 调一个回对象的函数，拿到的就是那个对象：同一对读写口，读的那一侧多过一道计数。
+    function Watched(format: "deflate") {
+      seen.opened += 1;
+      const inner = new Real(format);
+      return {
+        writable: inner.writable,
+        readable: inner.readable.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
           transform(chunk, controller) { seen.inflated += chunk.byteLength; controller.enqueue(chunk); },
-        }));
-      }
-      override get readable(): ReadableStream<Uint8Array> { return this.#out; }
+        })),
+      };
     }
     vi.stubGlobal("DecompressionStream", Watched);
     return seen;
