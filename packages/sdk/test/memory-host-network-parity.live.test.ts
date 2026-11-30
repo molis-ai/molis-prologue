@@ -92,6 +92,15 @@ describe.each(["memory", "node"] as const)("%s Host：GET 与改图下载同一�
     await expect(download(host, parent, { endpoint: "http://images.example/x.png" })).rejects.toMatchObject({ code: "NETWORK_TARGET_DENIED" });
   });
 
+  it("**认不出的方法（PUT）当场拒，零出网**", async () => {
+    const host = await hostOf(kind);
+    for (const channel of ["model", "web", "mcp"] as const) {
+      await expect(host.prepareModelNetwork({
+        channel, endpoint: `${origin}/x`, method: "PUT" as never, body: new Uint8Array(0), timeoutMs: 10_000, authScheme: "none",
+      })).rejects.toMatchObject({ code: "MODEL_NETWORK_FAILED" });
+    }
+  });
+
   it("**模型通道的 GET 只给改图下载；DELETE 只给 MCP**", async () => {
     const host = await hostOf(kind);
     await expect(host.prepareModelNetwork({
