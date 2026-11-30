@@ -54,15 +54,20 @@ App 若按错误码分支，要改：
 
 ### 改了取值或形状的类型（效应 5 档，#168）
 
-- `EffectKind`：`safe-read | mutate-local | mutate-external | user-visible | unknown` → `read | local_write | exec | external_send | destructive`（和 Work 的 `EffectClass` 一致）。认不得的值（含旧名字）按 `external_send` 算（本 PR 起旧名字不再映射）。
-- `RuleEffect`：`hard-deny | deny | approved | ask | allow` → `deny | allow | ask`；`PolicyRule` 新增 `floor?: true`（原 `hard-deny`）和 `standing?: true`（原 `approved`）。认不得的结论（含旧的 `hard-deny` / `approved`）按 `deny` 算（本 PR 起不再映射）。
-- `PolicyDecision.reason`：删 `default-deny` / `unknown-kind` / `posture-never-denies`，新增 `scope-default` / `tier-default` / `external-default`；新增 `via?: "scope_default" | "tier_default" | "persistent_grant"`。落盘的旧理由认不得，按损坏处理（本 PR 起不再映射）。
-- `AgentMode`：`plan | build | ask | debug` → `read-only | build`；`KNOWN_MODE_NAMES` 为 `["read-only", "plan", "build"]`（`plan` 是别名）。退役的 `ask` / `debug` 报 `AGENT_MODE_UNKNOWN`（本 PR）。
+- `EffectKind`：`safe-read | mutate-local | mutate-external | user-visible | unknown` → `read | local_write | exec | external_send | destructive`（和 Work 的 `EffectClass` 一致）。认不得的值（含旧名字）按 `external_send` 算（#172 起旧名字不再映射）。
+- `RuleEffect`：`hard-deny | deny | approved | ask | allow` → `deny | allow | ask`；`PolicyRule` 新增 `floor?: true`（原 `hard-deny`）和 `standing?: true`（原 `approved`）。认不得的结论（含旧的 `hard-deny` / `approved`）按 `deny` 算（#172 起不再映射）。
+- `PolicyDecision.reason`：删 `default-deny` / `unknown-kind` / `posture-never-denies`，新增 `scope-default` / `tier-default` / `external-default`；新增 `via?: "scope_default" | "tier_default" | "persistent_grant"`。落盘的旧理由认不得，按损坏处理（#172 起不再映射）。
+- `AgentMode`：`plan | build | ask | debug` → `read-only | build`；`KNOWN_MODE_NAMES` 为 `["read-only", "plan", "build"]`（`plan` 是别名）。退役的 `ask` / `debug` 报 `AGENT_MODE_UNKNOWN`（#172）。
 - `createMutator({ mode })` 收 `"read-only" | "plan" | "build"`，不给是 `read-only`。
 - `dryRun(rules, target, posture, approval?)` 多一个可选参数；`PolicySnapshot` 多 `approval`。
-- 插件清单 / 场景包 `rules[].effect` 为 `deny | ask` + `floor?`；旧的 `"hard-deny"` 报 `PLUGIN_MANIFEST_INVALID` / `SCENARIO_PACK_INVALID`（本 PR）。
+- 插件清单 / 场景包 `rules[].effect` 为 `deny | ask` + `floor?`；旧的 `"hard-deny"` 报 `PLUGIN_MANIFEST_INVALID` / `SCENARIO_PACK_INVALID`（#172）。
 
-### 旧词汇不再读回（本 PR，零迁移）
+### 权限口带来的形状变化（本 PR）
+
+- `DecisionVia` 新增 `"action_as_grant"`，现为 `action_as_grant | persistent_grant | scope_default | tier_default`。Work 对 `via` 做穷举 switch 的地方要补一支。
+- `AuditKind` 新增 `"permission-check-failed"`、`"permission-record-failed"`。
+
+### 旧词汇不再读回（#172，零迁移）
 
 0.1.0-rc 之前的写法不再映射。Work 换包时把下面这些改成现在的取值：
 - **模式名**：`mode: "ask"` 改为 `build`，并把 Runtime 的 `approvalPolicy.tier` 设成 `ask-all`；`mode: "debug"` 改为 `read-only`。原样传旧名会报 `AGENT_MODE_UNKNOWN`。
@@ -213,6 +218,12 @@ App 若按错误码分支，要改：
     - `purgeMemory`：已完成的清除（点名身份上留着已清除墓碑）答 `already-absent`；点名身份上什么都没有报 `STORAGE_NOT_FOUND`（与记忆一节的口径相同）。
 46. **观察读**：Node Host 对所有 kind 都提供 `observations(kind)`。App 若自己包了 `host.storage.get` / `list` 做计数或注入，读路径可能已经不经过它们。
 
+### 权限口（本 PR）
+
+47. **挂了权限口，长期授权只存 App 一处。** 人「允许（长期有效）」后 SDK 调 `recordGrant`，交回的 `grantId` 记在这笔 Effect 上；`effects.remembered()` 不再含人记住的批准，Work 不要再从这里读来落盘。「仅允许本次」和只活一轮的批准留在 SDK 内存、不经 Port，审批结果 `PendingOutcome.lifespan` 写明 `permanent` / `once`，供 Work 进工作记录。
+48. **求值顺序里 App 的回答各在其位。** 硬拒表与组织 / 项目地板永远在前，App 盖不过。App 的 `deny` 在显式拒绝那一档，`detail` 原样回到 `PolicyDecision.detail`（不落盘）。候选授权在「已有授权」那一档逐条用 SDK 的 `approvalCovers` 判，第一条盖得住的放行（带 `grantId` 和 `via`）；组织 / 项目要问的照样免不掉。App 的直接 `allow` 落在普通允许那一档，盖不住逃出沙箱、沙箱内点名多要和上传。回 `undefined` 与没挂一样。
+49. **失败不放行。** `check` 抛错按「问」处理（`neverPrompt` 下即拒），记 `permission-check-failed`；`recordGrant` 失败时这一笔照做、下次再问，记 `permission-record-failed`。都不重试。
+
 ## C. 新增（可选）
 
 - `EffectChain.endRun`、`PolicyRule.escalation?` / `grants?`、`InnerCallScope`、`QueueDeps.retry?`。
@@ -225,11 +236,17 @@ App 若按错误码分支，要改：
 - `SkillReceipt.contentFingerprint`、Skill 安装结果 `warnings`、`maxBodyChars?`。
 - 记忆（#166）：`MemoryOperation`、`MemoryAuthorizationRequest.operation`、`MemoryPromoted`、`MemoryPromotionPolicy.onPromoted?`、`MemoryPolicyLimits.maxKeywords`。
 - 插件 / 场景包 / 工具（#167）：`createRuntime({ packResolver })`、`PackResolver`、`PackResolution`；`AuditKind "pack-restore-failed"`；`PermissionSummary.contributedTools`（贡献的工具及各自副作用种类，给安装征求同意用）；`PluginManifest.name?` / `official?`、`ScenarioPack.name?` / `official?` / `source?: PackageSource`；`PluginSource.digest?`。
-- 效应 5 档（#168）：`ApprovalPolicy`、`ApprovalTier`、`ApprovalStance`、`resolveApprovalPolicy`、`Runtime.approval`；`DecisionVia`、`effectKindOf`；`readAgentMode`（本 PR 起直接返回 `AgentMode`）、`KnownModeName`；`ToolRegistration.subjectOf?`。
+- 效应 5 档（#168）：`ApprovalPolicy`、`ApprovalTier`、`ApprovalStance`、`resolveApprovalPolicy`、`Runtime.approval`；`DecisionVia`、`effectKindOf`；`readAgentMode`（#172 起直接返回 `AgentMode`）、`KnownModeName`；`ToolRegistration.subjectOf?`。
 - Host 存储（#170）：`StorageListPage.damaged?`、`StorageObservation.damaged?`、观察分页结果的 `damaged?`、`RegistryScanPage.damaged?`；`NodeHostOptions.detached?` / `allowedRoots?` / `envCredentials?` / `env?` / `observationCache?`；`NodeHost.envCredentials`。
+- 权限口（本 PR）：`createRuntime({ permissions: { port, identity, deriveIdentity? } })`、`startAgentRun({ identity? })`；类型 `PermissionPort`、`PermissionIdentity`、`PermissionTarget`、`PermissionCheck`、`PermissionAnswer`、`PermissionCandidate`、`PermissionCoverage`、`PermissionGrant`、`PermissionRevocation`、`RuntimePermissions`；`PolicyDecision.grantId?` / `detail?`、`Effect.grantId?`、`PendingOutcome.lifespan?`。
 
 ## D. 注意事项
 
+- **权限口的几处边界（本 PR）。**
+  - `scope` 与 `principal` 是 App 给的不透明值，SDK 原样带回；子代理 / 分叉用 `deriveIdentity`，不给就沿用父级身份。
+  - 路径目标的 `rootId` 是这一跑授权根的 id；App 直接准备、不在任何一跑里的路径提案为空串（稳定 rootId 另一刀做）。
+  - 数据源改写没有对应的目标种类：`check` 不会被问到，「记住」它退化为只批这一次，并记一条 `permission-record-failed`。
+  - `onRevoked` 本 PR 还没订阅（下一刀接撤销与中止）。
 - **`kernel.versionedKey` 刻意保留（#167）**：函数契约与目标仍带版本，还在用它拼 `id@version`；插件、场景包、Skill、角色、工具已不再用。
 - **App 的登记器自己区分同名插件工具（#167）**：`DomainRegistrar.admit` 收到的 `BoundPlugin.manifest.id` 是任意非空字符串，App 若拿它当文件名或存储键，要自己编码或拒掉 `/`、`\`、`..`、NUL 与绝对路径。
 
