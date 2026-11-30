@@ -155,6 +155,23 @@ function isPrivateHost(host: string): boolean {
   return false;
 }
 
+/** 已知的云元数据地址。链路本地那一个本来就永远拒；另两个落在 CGNAT / IPv6 唯一本地段，要单独点出来。 */
+const CLOUD_METADATA_ADDRESSES: ReadonlySet<string> = new Set(["169.254.169.254", "100.100.100.200", "fd00:ec2::254"]);
+
+/** IPv6 字面量换成 URL 规范写法（`fd00:ec2:0:0:0:0:0:254` 与 `fd00:ec2::254` 是同一个），IPv4 原样。 */
+function canonicalAddress(bare: string): string {
+  if (!bare.includes(":")) return bare;
+  try {
+    return bareHost(new URL(`http://[${bare}]/`).hostname);
+  } catch {
+    return bare;
+  }
+}
+
+function isCloudMetadataAddress(host: string): boolean {
+  return CLOUD_METADATA_ADDRESSES.has(canonicalAddress(bareHost(host)));
+}
+
 /**
  * 局域网段：RFC 1918 私网、CGNAT、IPv6 唯一本地。**只有这几段**能被 App 点名的主机放开（`D-19`）——
  * 回环归回环开关，链路本地（含云元数据 `169.254.169.254`）、未指定、组播、NAT64 永远不放。
@@ -163,6 +180,8 @@ function isLanAddress(host: string): boolean {
   const bare = bareHost(host);
   const mapped = mappedIpv4(bare);
   if (mapped !== undefined) return isLanAddress(mapped);
+  // 落在局域网段里的云元数据地址（阿里云 `100.100.100.200`、AWS IPv6 `fd00:ec2::254`）点了名也不放。
+  if (isCloudMetadataAddress(bare)) return false;
   return (
     /^10\./.test(bare) ||
     /^192\.168\./.test(bare) ||
@@ -239,8 +258,11 @@ export function assertResolvedAddressesArePublic(
   const loopbackAllowed = allowance.loopback === true;
   for (const address of addresses) {
     if (isLoopbackHost(address)) {
-      // 解析到回环：回环开关开着，或 App 点名了这个名字连同这个端口。
-      if (!loopbackAllowed && !isListedPrivateHost(hostname, privateHosts, port, true)) {
+      /*
+       * 解析到回环：回环开关开着，或 App 连同端口点名的条目**本身就是回环主机**（`localhost`）。一个不是回环名的
+       * 名字（`nas.lan:8080`）解析到回环一律拒——不让 DNS 把一个点了名的局域网主机改指到本机端口上。
+       */
+      if (!loopbackAllowed && !(isLoopbackHost(hostname) && isListedPrivateHost(hostname, privateHosts, port, true))) {
         throw createPrologueError(
           "NETWORK_TARGET_DENIED",
           "That host resolves to loopback, which is off by default.",
@@ -248,7 +270,7 @@ export function assertResolvedAddressesArePublic(
       }
       continue;
     }
-    const listed = isListedPrivateHost(hostname, privateHosts);
+    const listed = isListedPrivateHost(hostname, privateHosts, port);
     // 点了名的主机也只有**每个地址都在局域网段**时才走明文：解析到公网的，明文（连同钥匙）不出这台机器的网段。
     if (plaintextHttp && !(listed && isLanAddress(address))) {
       throw createPrologueError(

@@ -213,6 +213,19 @@ describe("出网：每一跳复核", () => {
     expect(next.url).toBe("https://api.example.com/v2");
   });
 
+  it("已知云元数据地址点了名也到不了：169.254.169.254、100.100.100.200、fd00:ec2::254，字面量和名字解析进去都拒", () => {
+    const allow = { model: true, web: true };
+    const named = ["100.100.100.200", "fd00:ec2::254", "[fd00:ec2::254]", "meta.lan", "fd00:ec2:0:0:0:0:0:254"];
+    for (const url of ["http://100.100.100.200/latest", "https://100.100.100.200/", "http://[fd00:ec2::254]/", "https://[fd00:ec2::254]/", "http://169.254.169.254/"]) {
+      expect(() => checkNetworkTarget(url, allow, named), url).toThrowError();
+    }
+    for (const address of ["100.100.100.200", "fd00:ec2::254", "fd00:ec2:0:0:0:0:0:254", "::ffff:100.100.100.200", "169.254.169.254"]) {
+      expect(() => assertResolvedAddressesArePublic("meta.lan", [address], allow, false, named), address).toThrowError();
+    }
+    // 同一段里别的局域网地址，点了名照旧放。
+    expect(() => assertResolvedAddressesArePublic("meta.lan", ["100.100.100.201"], allow, false, named)).not.toThrow();
+  });
+
   it("App 连同端口点名的回环主机在网页通道上放行；没带端口的回环条目、没点名的端口、重定向到没点名的端口都拒（113-7 R4-01）", () => {
     const web = channelAllowance({ web: true, loopback: true }, "web");
     const named = ["127.0.0.1:8888", "localhost:8889", "[::1]:8890", "searx.local:8891", "127.0.0.2"];
@@ -222,9 +235,16 @@ describe("出网：每一跳复核", () => {
     for (const url of ["http://127.0.0.1:8889/", "http://127.0.0.1/", "https://127.0.0.1/", "http://localhost:8888/", "http://127.0.0.2:8888/"]) {
       expect(() => checkNetworkTarget(url, web, named), url).toThrowError();
     }
-    // 一个名字解析到回环：只有连同端口点了名才放。
-    expect(() => assertResolvedAddressesArePublic("searx.local", ["127.0.0.1"], web, true, named, "8891")).not.toThrow();
-    expect(() => assertResolvedAddressesArePublic("searx.local", ["127.0.0.1"], web, true, named, "8892")).toThrowError();
+    // 一个不是回环名的名字解析到回环：点了名（连同端口）也拒——不让 DNS 把点名的主机改指到本机端口。
+    expect(() => assertResolvedAddressesArePublic("searx.local", ["127.0.0.1"], web, true, named, "8891")).toThrowError();
+    // 回环名本身连同端口点名：解析到回环放行，端口不对拒。
+    expect(() => assertResolvedAddressesArePublic("localhost", ["127.0.0.1"], web, true, named, "8889")).not.toThrow();
+    expect(() => assertResolvedAddressesArePublic("localhost", ["127.0.0.1"], web, true, named, "8890")).toThrowError();
+    // 连同端口点名的局域网主机：解析到局域网段放行（明文也行），解析到回环拒，端口不对拒。
+    const lan = ["nas.lan:8080"];
+    expect(() => assertResolvedAddressesArePublic("nas.lan", ["192.168.1.5"], web, true, lan, "8080")).not.toThrow();
+    expect(() => assertResolvedAddressesArePublic("nas.lan", ["127.0.0.1"], web, true, lan, "8080")).toThrowError();
+    expect(() => assertResolvedAddressesArePublic("nas.lan", ["192.168.1.5"], web, true, lan, "8081")).toThrowError();
     const page = checkNetworkTarget("http://127.0.0.1:8888/search", web, named);
     expect(() => checkRedirectTarget("http://127.0.0.1:9999/", page, page.origin, web, named)).toThrowError();
   });
