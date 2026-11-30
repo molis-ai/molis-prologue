@@ -9,7 +9,13 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 pub mod grants;
+mod process_io;
 mod provider_reason;
+
+pub use process_io::{
+    DEFAULT_PROCESS_OUTPUT_WINDOW_BYTES, PROCESS_OUTPUT_WINDOW_MAX_BYTES,
+    PROCESS_OUTPUT_WINDOW_MIN_BYTES, clamp_process_output_window,
+};
 
 pub use provider_reason::{
     PROVIDER_REJECTION_READ_BYTES, ProviderReason, classify_provider_rejection,

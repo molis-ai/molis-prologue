@@ -22,6 +22,7 @@ pub mod testing {
     };
     pub use crate::processes::{
         BackgroundOutput, CommandGrants, CommandReceipt, GrantAccess, PathGrant, Processes,
+        SpawnOptions,
     };
     /// 存储只能从这里建出测试服务名下的实例（`Storage::with_key_id`）。
     pub use crate::storage::{Storage, TEST_SERVICE as STORAGE_TEST_SERVICE};
@@ -31,17 +32,17 @@ pub mod testing {
         search,
     };
 
+    use crate::HostPlugin;
     use tauri::Runtime;
-    use tauri::plugin::TauriPlugin;
 
     /// 命令层测试用的插件：和 [`crate::init`] 同一套命令与装配，凭据和
     /// 存储密钥只落在测试服务名下。没有别的服务名可选。
-    pub fn init<R: Runtime>() -> TauriPlugin<R> {
+    pub fn init<R: Runtime>() -> HostPlugin<R> {
         init_granted(&[])
     }
 
     /// 同 [`crate::init_granted`]，钥匙串只落在测试服务名下。
-    pub fn init_granted<R: Runtime>(tiers: &[&str]) -> TauriPlugin<R> {
+    pub fn init_granted<R: Runtime>(tiers: &[&str]) -> HostPlugin<R> {
         crate::assemble(
             crate::GrantedTiers::from_names(tiers),
             crate::Keychain::TEST,
@@ -98,7 +99,7 @@ use crate::network_guard::{
     CheckedTarget, MAX_REDIRECTS, NetworkAllowance, check_redirect, check_target,
     image_hop_allowance, is_loopback_url,
 };
-use crate::processes::{BackgroundOutput, CommandGrants, CommandReceipt, Processes};
+use crate::processes::{BackgroundOutput, CommandGrants, CommandReceipt, Processes, SpawnOptions};
 use crate::storage::{Storage, StorageListPage, StorageRecord};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -227,7 +228,7 @@ macro_rules! init {
 
 /// 只按默认那一档装。**改文件和跑命令报 `absent`**——App 授予了那两档就用 [`init!`]
 /// 或 [`init_granted`]。
-pub fn init<R: Runtime>() -> TauriPlugin<R> {
+pub fn init<R: Runtime>() -> HostPlugin<R> {
     init_granted(&[])
 }
 
@@ -237,12 +238,23 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
 /// （在别处拼出来、按环境挑选、写在扫不到的地方）。名字用
 /// `prologue_host_contract::grants::{WORKSPACE_WRITE, WORKSPACE_COMMAND}`，认不出的名字不算。
 /// 说的必须和 capability 里真的授予的一致：多说只会让 `require` 放行而 ACL 照样拒，少说就提前失败。
-pub fn init_granted<R: Runtime>(tiers: &[&str]) -> TauriPlugin<R> {
+pub fn init_granted<R: Runtime>(tiers: &[&str]) -> HostPlugin<R> {
     assemble(GrantedTiers::from_names(tiers), Keychain::PRODUCT)
 }
 
-fn assemble<R: Runtime>(grants: GrantedTiers, keychain: Keychain) -> TauriPlugin<R> {
-    Builder::new("prologue-host-tauri")
+/// App 在 `tauri.conf.json` 的 `plugins["prologue-host-tauri"]` 下能调的几样。没写就全按缺省。
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostPluginConfig {
+    /// 后台命令、交互进程每一路输出最多留多少字节，只留最新的（`HP-27`）。缺省 4 MiB，夹紧到 4 KiB..64 MiB。
+    process_output_window_bytes: Option<u64>,
+}
+
+/// 这台 Host 的插件：[`init`]、[`init_granted`]、[`init!`] 给的就是它。配置见 [`HostPluginConfig`]。
+pub type HostPlugin<R> = TauriPlugin<R, Option<HostPluginConfig>>;
+
+fn assemble<R: Runtime>(grants: GrantedTiers, keychain: Keychain) -> HostPlugin<R> {
+    Builder::<R, Option<HostPluginConfig>>::new("prologue-host-tauri")
         .invoke_handler(tauri::generate_handler![
             handshake,
             read_clock,
@@ -294,7 +306,12 @@ fn assemble<R: Runtime>(grants: GrantedTiers, keychain: Keychain) -> TauriPlugin
             lease_release,
             lease_list,
         ])
-        .setup(move |app, _api| {
+        .setup(move |app, api| {
+            let window = prologue_host_contract::clamp_process_output_window(
+                api.config()
+                    .as_ref()
+                    .and_then(|one| one.process_output_window_bytes),
+            );
             let roots = Arc::new(Mutex::new(HashMap::new()));
             let sandbox = Arc::new(Mutex::new("read-only".to_string()));
             app.manage(HostState {
@@ -307,7 +324,9 @@ fn assemble<R: Runtime>(grants: GrantedTiers, keychain: Keychain) -> TauriPlugin
                 store: Mutex::new(Storage::new(store_root(app), keychain.storage)),
                 mutation: Mutation::with_checkpoint_dir(Some(checkpoint_root(app)?)),
                 processes: Arc::new(
-                    Processes::with_roots(roots).with_sandbox(Arc::clone(&sandbox)),
+                    Processes::with_roots(roots)
+                        .with_sandbox(Arc::clone(&sandbox))
+                        .with_output_window(window),
                 ),
                 credential_write: Mutex::new(()),
                 credential_service: keychain.credential,
@@ -685,6 +704,8 @@ fn workspace_start_background(
     argv: Vec<String>,
     cwd: String,
     env_allowlist: Vec<String>,
+    env_without_userinfo: Option<Vec<String>>,
+    stdin: Option<String>,
     timeout_ms: u64,
     command_id: Option<String>,
     state: State<'_, HostState>,
@@ -694,9 +715,18 @@ fn workspace_start_background(
     let _ = timeout_ms;
     let dir = crate::workspace::resolve_for_write(&root_ref, &cwd, &state.roots)?;
     let id = command_id.unwrap_or_else(|| format!("bg-{}", uuid::Uuid::new_v4()));
-    let held = state
-        .processes
-        .start_background(&executable, &argv, &dir, &env_allowlist, &id)?;
+    let options = SpawnOptions {
+        stdin,
+        env_without_userinfo: env_without_userinfo.unwrap_or_default(),
+    };
+    let held = state.processes.start_background(
+        &executable,
+        &argv,
+        &dir,
+        &env_allowlist,
+        &id,
+        &options,
+    )?;
     Ok(serde_json::json!({ "commandId": held }))
 }
 
@@ -721,20 +751,30 @@ async fn workspace_wait_background(
 }
 
 #[tauri::command]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Mirrors the existing Host wire operation; grouping would change its contract"
+)]
 fn workspace_open_interactive(
     root_ref: ExactRef,
     executable: String,
     argv: Vec<String>,
     cwd: String,
     env_allowlist: Vec<String>,
+    env_without_userinfo: Option<Vec<String>>,
     command_id: Option<String>,
     state: State<'_, HostState>,
 ) -> Result<serde_json::Value, HostError> {
     let dir = crate::workspace::resolve_for_write(&root_ref, &cwd, &state.roots)?;
     let id = command_id.unwrap_or_else(|| format!("pty-{}", uuid::Uuid::new_v4()));
-    let held = state
-        .processes
-        .open_interactive(&executable, &argv, &dir, &env_allowlist, &id)?;
+    let held = state.processes.open_interactive(
+        &executable,
+        &argv,
+        &dir,
+        &env_allowlist,
+        &id,
+        &env_without_userinfo.unwrap_or_default(),
+    )?;
     Ok(serde_json::json!({ "sessionId": held }))
 }
 
@@ -747,13 +787,25 @@ fn workspace_write_interactive(
     state.processes.write_interactive(&session_id, &text)
 }
 
+/// 给了 `wait_ms` 时在原生那侧等（有新输出、结束、关掉或到点）：放到阻塞线程上，不占着命令线程。
 #[tauri::command]
-fn workspace_read_interactive(
+async fn workspace_read_interactive(
     session_id: String,
     cursor: usize,
+    wait_ms: Option<u64>,
     state: State<'_, HostState>,
 ) -> Result<BackgroundOutput, HostError> {
-    state.processes.read_background(&session_id, cursor)
+    let processes = Arc::clone(&state.processes);
+    tauri::async_runtime::spawn_blocking(move || {
+        processes.read_interactive(&session_id, cursor, wait_ms)
+    })
+    .await
+    .map_err(|_| {
+        HostError::new(
+            "COMMAND_FAILED",
+            "The interactive read task did not finish.",
+        )
+    })?
 }
 
 #[tauri::command]
@@ -869,6 +921,8 @@ async fn workspace_run_command(
     argv: Vec<String>,
     cwd: String,
     env_allowlist: Vec<String>,
+    env_without_userinfo: Option<Vec<String>>,
+    stdin: Option<String>,
     timeout_ms: u64,
     command_id: Option<String>,
     grants: Option<CommandGrants>,
@@ -876,6 +930,10 @@ async fn workspace_run_command(
 ) -> Result<CommandReceipt, HostError> {
     let dir = crate::workspace::resolve_for_write(&root_ref, &cwd, &state.roots)?;
     let processes = Arc::clone(&state.processes);
+    let options = SpawnOptions {
+        stdin,
+        env_without_userinfo: env_without_userinfo.unwrap_or_default(),
+    };
     tauri::async_runtime::spawn_blocking(move || {
         processes.run_command(
             &executable,
@@ -885,6 +943,7 @@ async fn workspace_run_command(
             timeout_ms,
             command_id.as_deref(),
             grants.as_ref(),
+            &options,
         )
     })
     .await

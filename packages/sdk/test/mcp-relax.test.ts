@@ -26,10 +26,10 @@ function fakeServer(input: {
   ) => object | undefined;
   /** 收到我们回给对方那一笔请求（没有 method、带 result）的时候。 */
   readonly onReply?: (id: unknown, result: unknown, push: (line: object) => void) => void;
-}): McpProcessPort & { readonly sent: Record<string, unknown>[]; readonly opened: { readonly envAllowlist: readonly string[] }[] } {
+}): McpProcessPort & { readonly sent: Record<string, unknown>[]; readonly opened: { readonly envAllowlist: readonly string[]; readonly envWithoutUserinfo?: readonly string[] }[] } {
   let out = "";
   const sent: Record<string, unknown>[] = [];
-  const opened: { readonly envAllowlist: readonly string[] }[] = [];
+  const opened: { readonly envAllowlist: readonly string[]; readonly envWithoutUserinfo?: readonly string[] }[] = [];
   const push = (line: object): void => {
     out += `${JSON.stringify(line)}\n`;
   };
@@ -37,7 +37,10 @@ function fakeServer(input: {
     sent,
     opened,
     async openInteractive(request) {
-      opened.push({ envAllowlist: [...request.envAllowlist] });
+      opened.push({
+        envAllowlist: [...request.envAllowlist],
+        ...(request.envWithoutUserinfo === undefined ? {} : { envWithoutUserinfo: [...request.envWithoutUserinfo] }),
+      });
       return { sessionId: "fake" };
     },
     async writeInteractive({ text }) {
@@ -79,7 +82,6 @@ const open = (port: McpProcessPort, extra: Partial<Parameters<typeof openMcpStdi
     port,
     spec: { rootRef: mintRef("authorized-root", "root"), executable: "fake", requestTimeoutMs: 80 },
     clientName: "prologue-test",
-    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     now: async () => Date.now(),
     ...extra,
   });
@@ -108,10 +110,14 @@ describe("缺省透传的代理变量不把凭据交给第三方子进程", () =
     const noted: McpStdioDiagnostic[] = [];
     const session = await open(port, { spec: { ...SPEC, onDiagnostic: (one) => void noted.push(one) } });
     try {
-      const passed = port.opened[0]!.envAllowlist;
-      expect(passed).not.toContain("HTTPS_PROXY");
-      // 别的照给：没带凭据的代理、NO_PROXY、PATH。
-      expect(passed).toEqual(expect.arrayContaining(["HTTP_PROXY", "NO_PROXY", "no_proxy", "PATH"]));
+      /*
+       * 扣不扣由 Host 读值决定（`envWithoutUserinfo`）：读不到进程环境的一侧（Tauri WebView）也一样扣得住，
+       * 不再因为查不了就把代理变量一律不给。Host 真的扣下了，见 `host-process-io.live.test.ts` 与 Rust 的
+       * `proxy_values_with_userinfo_are_not_passed`。
+       */
+      const passed = port.opened[0]!;
+      expect(passed.envAllowlist).toEqual(expect.arrayContaining(["HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "no_proxy", "PATH"]));
+      expect(passed.envWithoutUserinfo).toEqual(["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"]);
       expect(noted).toEqual([expect.objectContaining({ kind: "env-withheld", variable: "HTTPS_PROXY", reason: "proxy-userinfo" })]);
       const said = JSON.stringify(noted);
       expect(said).not.toContain("u:p");
@@ -143,6 +149,7 @@ describe("缺省透传的代理变量不把凭据交给第三方子进程", () =
     });
     try {
       expect(port.opened[0]!.envAllowlist).toEqual(["PATH", "HTTPS_PROXY"]);
+      expect(port.opened[0]!.envWithoutUserinfo).toBeUndefined();
       expect(noted).toEqual([]);
     } finally {
       await session.close();

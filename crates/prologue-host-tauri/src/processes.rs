@@ -1,14 +1,14 @@
 //! 桌面 Host 的进程生命周期：前台、后台和交互共用派出、输出及取消主人。
-use prologue_host_contract::HostError;
+use prologue_host_contract::{DEFAULT_PROCESS_OUTPUT_WINDOW_BYTES, HostError};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::Stdio;
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
-/// 命令输出上限。超了截断并标明，不把整份日志塞回内存。
+/// 前台命令的输出上限（留头留尾）。超了截断并标明，不把整份日志塞回内存。后台和交互走滑动窗口。
 const MAX_OUTPUT_BYTES: usize = 64 * 1024;
 
 /// 直系进程退出后，等它留下的子孙放开组的宽限。是收口的步子，不是业务上限。
@@ -33,6 +33,21 @@ pub struct BackgroundOutput {
     pub exit_code: Option<i32>,
     /// 因为有界而没给全。**说出来**，不是悄悄截断。
     pub truncated: bool,
+    /// 这一次读跳过了多少字节的 stdout：游标之后、还没读到就已经滑出输出窗口的那一段（`HP-27`）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dropped_bytes: Option<usize>,
+    /// 返回的 stderr 之前丢掉了多少字节：还没交出去就已经滑出输出窗口的那一段。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stderr_dropped_bytes: Option<usize>,
+}
+
+/// 起子进程时除了可执行文件、参数、目录和环境名单之外的两样（和 JS 侧 `CommandRequest` 同名字段）。
+#[derive(Debug, Clone, Default)]
+pub struct SpawnOptions {
+    /// 整段写进子进程的 stdin、随即关掉。交互进程不收它——它的 stdin 是活的。
+    pub stdin: Option<String>,
+    /// 名单里的这几个，值里带用户名或密码（`http://用户:密码@代理`）时不给。
+    pub env_without_userinfo: Vec<String>,
 }
 
 /// 一条命令在沙箱**之内**点名再要的路径或网络。
@@ -76,10 +91,102 @@ pub struct CommandReceipt {
     pub cancelled: bool,
 }
 
-#[derive(Debug, Default)]
+/// 后台命令、交互进程的一路输出：**只留最新字节的滑动窗口**（`HP-27`，和 Node 侧
+/// `node-output-window.ts` 同一条算法）。子进程的输出全速抽进来，从不因为没人读而卡住子进程；
+/// 超出窗口的旧字节滑出去，读的人从 `skipped` 知道丢了多少。
+#[derive(Debug)]
+struct OutputWindow {
+    bytes: VecDeque<u8>,
+    /// 窗口里第一个字节的绝对位置。
+    start: usize,
+    limit: usize,
+}
+
+struct WindowRead {
+    text: String,
+    /// 下一次从这里读：读出来的最后一个完整字符之后。
+    next: usize,
+    /// 从请求的位置到读出来的第一个字节之间丢了多少字节（滑出窗口，或切在半个字符上）。
+    skipped: usize,
+}
+
+impl OutputWindow {
+    fn new(limit: usize) -> Self {
+        Self {
+            bytes: VecDeque::new(),
+            start: 0,
+            limit,
+        }
+    }
+
+    /// 到目前为止一共来过多少字节。
+    fn end(&self) -> usize {
+        self.start + self.bytes.len()
+    }
+
+    fn push(&mut self, chunk: &[u8]) {
+        self.bytes.extend(chunk);
+        let over = self.bytes.len().saturating_sub(self.limit);
+        if over > 0 {
+            self.bytes.drain(..over);
+            self.start += over;
+        }
+    }
+
+    /// 放掉 `at` 之前的字节：读的人确认过了，不再留着。
+    fn release(&mut self, at: usize) {
+        let up_to = at.min(self.end());
+        if up_to > self.start {
+            self.bytes.drain(..up_to - self.start);
+            self.start = up_to;
+        }
+    }
+
+    /// 从绝对位置 `from` 读到现在。只交完整字符：末尾半个字符等下一块，进程已结束（`last`）才按替换符交出。
+    /// 超过末尾按末尾读。
+    fn read(&self, from: usize, last: bool) -> WindowRead {
+        let wanted = from.min(self.end());
+        let at = wanted.max(self.start);
+        let bytes: Vec<u8> = self.bytes.range(at - self.start..).copied().collect();
+        // 窗口起点可能切在一个字符中间：那半个字符算丢掉的。
+        let lead = bytes
+            .iter()
+            .position(|byte| byte & 0xc0 != 0x80)
+            .unwrap_or(bytes.len());
+        let body = &bytes[lead..];
+        let take = if last { body.len() } else { complete_end(body) };
+        WindowRead {
+            text: String::from_utf8_lossy(&body[..take]).into_owned(),
+            next: at + lead + take,
+            skipped: at - wanted + lead,
+        }
+    }
+
+    /// 一份完整输出（后台命令的回执）：滑出去过就在最前面写明丢了多少，和前台命令的说法一样。
+    fn whole(&self) -> (String, bool) {
+        let read = self.read(0, true);
+        if read.skipped == 0 {
+            (read.text, false)
+        } else {
+            (
+                format!(
+                    "…[{} bytes of output omitted]…\n{}",
+                    read.skipped, read.text
+                ),
+                true,
+            )
+        }
+    }
+}
+
+#[derive(Debug)]
 struct Background {
-    stdout: BoundedStream,
-    stderr: BoundedStream,
+    /// 交互进程：读到哪就放掉哪之前的，stderr 交出一次就放掉（`HP-27`）。后台命令的读不放掉任何东西。
+    interactive: bool,
+    stdout: OutputWindow,
+    stderr: OutputWindow,
+    /// 交互进程：stderr 已经交到哪了。下一次读从这里起；中间滑出去的算丢了。
+    stderr_mark: usize,
     done: bool,
     exit_code: Option<i32>,
     cancelled: bool,
@@ -88,15 +195,47 @@ struct Background {
     /// 交互进程：已经有一次读交出了 `done`。
     done_seen: bool,
 }
-#[derive(Debug, Default)]
-struct BoundedStream {
-    bytes: Vec<u8>,
-    truncated: bool,
-    done: bool,
+
+/// 一条后台命令或交互进程：状态，加上「变了」的那一声。来了输出、结束、关掉都叫醒等着的。
+#[derive(Debug)]
+struct Held {
+    state: Mutex<Background>,
+    changed: Condvar,
 }
-#[derive(Default)]
+
+impl Held {
+    fn new(interactive: bool, window: usize) -> Self {
+        Self {
+            state: Mutex::new(Background {
+                interactive,
+                stdout: OutputWindow::new(window),
+                stderr: OutputWindow::new(window),
+                stderr_mark: 0,
+                done: false,
+                exit_code: None,
+                cancelled: false,
+                closed: false,
+                done_seen: false,
+            }),
+            changed: Condvar::new(),
+        }
+    }
+
+    fn lock(&self) -> Result<MutexGuard<'_, Background>, HostError> {
+        self.state.lock().map_err(|_| process_failed())
+    }
+
+    /// 改一下状态，叫醒等着的。
+    fn update(&self, change: impl FnOnce(&mut Background)) {
+        if let Ok(mut one) = self.state.lock() {
+            change(&mut one);
+        }
+        self.changed.notify_all();
+    }
+}
+
 pub struct Processes {
-    background: Mutex<HashMap<String, Arc<Mutex<Background>>>>,
+    background: Mutex<HashMap<String, Arc<Held>>>,
     interactive: Arc<Mutex<HashMap<String, std::process::ChildStdin>>>,
     running: Arc<Mutex<HashMap<String, Option<u32>>>>,
     cancelled: Arc<Mutex<HashSet<String>>>,
@@ -104,6 +243,22 @@ pub struct Processes {
     /// Set by the native Host. Direct Rust test fixtures have no JS posture declaration.
     sandbox: Option<Arc<Mutex<String>>>,
     roots: Arc<Mutex<HashMap<String, PathBuf>>>,
+    /// 后台 / 交互输出每一路留多少字节（已夹紧，见 `clamp_process_output_window`）。
+    output_window: usize,
+}
+
+impl Default for Processes {
+    fn default() -> Self {
+        Self {
+            background: Mutex::default(),
+            interactive: Arc::default(),
+            running: Arc::default(),
+            cancelled: Arc::default(),
+            sandbox: None,
+            roots: Arc::default(),
+            output_window: DEFAULT_PROCESS_OUTPUT_WINDOW_BYTES,
+        }
+    }
 }
 fn process_failed() -> HostError {
     HostError::new("COMMAND_FAILED", "The process state could not be updated.")
@@ -123,6 +278,11 @@ impl Processes {
     }
     pub(crate) fn with_sandbox(mut self, sandbox: Arc<Mutex<String>>) -> Self {
         self.sandbox = Some(sandbox);
+        self
+    }
+    /// 后台 / 交互输出每一路留多少字节。按 `clamp_process_output_window` 夹紧后的值给。
+    pub fn with_output_window(mut self, bytes: usize) -> Self {
+        self.output_window = bytes;
         self
     }
     fn write_access(&self) -> Result<Option<std::sync::MutexGuard<'_, String>>, HostError> {
@@ -146,8 +306,17 @@ impl Processes {
         cwd: &Path,
         env_allowlist: &[String],
         command_id: &str,
+        options: &SpawnOptions,
     ) -> Result<String, HostError> {
-        self.spawn_background(executable, argv, cwd, env_allowlist, command_id, false)
+        self.spawn_background(
+            executable,
+            argv,
+            cwd,
+            env_allowlist,
+            command_id,
+            options,
+            false,
+        )
     }
     pub fn open_interactive(
         &self,
@@ -156,9 +325,26 @@ impl Processes {
         cwd: &Path,
         env_allowlist: &[String],
         session_id: &str,
+        env_without_userinfo: &[String],
     ) -> Result<String, HostError> {
-        self.spawn_background(executable, argv, cwd, env_allowlist, session_id, true)
+        let options = SpawnOptions {
+            stdin: None,
+            env_without_userinfo: env_without_userinfo.to_vec(),
+        };
+        self.spawn_background(
+            executable,
+            argv,
+            cwd,
+            env_allowlist,
+            session_id,
+            &options,
+            true,
+        )
     }
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Background and interactive share one spawn owner; the wire operations stay as they are"
+    )]
     fn spawn_background(
         &self,
         executable: &str,
@@ -166,6 +352,7 @@ impl Processes {
         cwd: &Path,
         env_allowlist: &[String],
         command_id: &str,
+        options: &SpawnOptions,
         interactive: bool,
     ) -> Result<String, HostError> {
         let access = self.write_access()?;
@@ -192,7 +379,19 @@ impl Processes {
             }
             running.insert(command_id.to_owned(), None);
         }
-        let mut command = configured_command(&executable, argv, cwd, env_allowlist, interactive);
+        let feed = if interactive {
+            None
+        } else {
+            options.stdin.as_deref()
+        };
+        let mut command = configured_command(
+            &executable,
+            argv,
+            cwd,
+            env_allowlist,
+            &options.env_without_userinfo,
+            interactive || feed.is_some(),
+        );
         let mut child = match command.spawn() {
             Ok(child) => child,
             Err(_) => {
@@ -208,7 +407,8 @@ impl Processes {
         };
         drop(access);
         let pid = child.id();
-        let held = Arc::new(Mutex::new(Background::default()));
+        feed_stdin(&mut child, feed);
+        let held = Arc::new(Held::new(interactive, self.output_window));
         self.background
             .lock()
             .map_err(|_| process_failed())?
@@ -222,7 +422,7 @@ impl Processes {
         {
             let mut running = self.running.lock().map_err(|_| process_failed())?;
             if !running.contains_key(command_id) || self.was_cancelled(command_id) {
-                held.lock().map_err(|_| process_failed())?.cancelled = true;
+                held.lock()?.cancelled = true;
                 kill_group(pid);
             } else {
                 running.insert(command_id.to_owned(), Some(pid));
@@ -234,12 +434,12 @@ impl Processes {
         let err_sink = Arc::clone(&held);
         let out_reader = std::thread::spawn(move || {
             if let Some(pipe) = stdout {
-                drain_background(pipe, out_sink, false);
+                drain_window(pipe, &out_sink, false);
             }
         });
         let err_reader = std::thread::spawn(move || {
             if let Some(pipe) = stderr {
-                drain_background(pipe, err_sink, true);
+                drain_window(pipe, &err_sink, true);
             }
         });
         let running = Arc::clone(&self.running);
@@ -261,7 +461,7 @@ impl Processes {
             if let Ok(mut stdin) = inputs.lock() {
                 stdin.remove(&id);
             }
-            if let Ok(mut one) = held.lock() {
+            held.update(|one| {
                 one.cancelled |= was_cancelled;
                 one.exit_code = if one.cancelled {
                     None
@@ -269,7 +469,7 @@ impl Processes {
                     status.and_then(|one| one.code())
                 };
                 one.done = true;
-            }
+            });
         });
         Ok(command_id.to_owned())
     }
@@ -301,27 +501,49 @@ impl Processes {
             .lock()
             .map_err(|_| process_failed())?
             .remove(session_id);
-        // 关掉就是结束了：再读一次拿得到最后那一段和 `done`。那一条留到有人读到 `done` 为止
-        // （见 `read_background`），不永远留在表里（`HP-23`）。
+        // 关掉就是结束了：再读一次拿得到最后那一段和 `done`，等着的读当场醒。那一条留到有人读到
+        // `done` 为止（见 `read_output`），不永远留在表里（`HP-23`）。
         let mut table = self.background.lock().map_err(|_| process_failed())?;
         if let Some(held) = table.get(session_id).cloned() {
-            let mut one = held.lock().map_err(|_| process_failed())?;
+            let mut one = held.lock()?;
             one.done = true;
             one.closed = true;
             // 最后一段早已交出去过（读到过 `done`）就不再留着。
-            if one.done_seen {
-                drop(one);
+            let seen = one.done_seen;
+            drop(one);
+            if seen {
                 table.remove(session_id);
             }
+            held.changed.notify_all();
         }
         Ok(())
     }
 
-    /// 取到目前为止的输出。**有界**，可带游标续取。
+    /// 取到目前为止的输出。**有界**，可带游标续取（stdout 的字节位置）。后台命令的读不放掉任何东西。
     pub fn read_background(
         &self,
         command_id: &str,
         cursor: usize,
+    ) -> Result<BackgroundOutput, HostError> {
+        self.read_output(command_id, cursor, None)
+    }
+
+    /// 读交互进程的输出，放掉确认过的（`HP-27`）。给了 `wait_ms` 且游标之后还没有新输出、进程也没结束时，
+    /// 等到有新输出、结束、关掉或到点再读（`HP-15`）。
+    pub fn read_interactive(
+        &self,
+        session_id: &str,
+        cursor: usize,
+        wait_ms: Option<u64>,
+    ) -> Result<BackgroundOutput, HostError> {
+        self.read_output(session_id, cursor, wait_ms.filter(|ms| *ms > 0))
+    }
+
+    fn read_output(
+        &self,
+        command_id: &str,
+        cursor: usize,
+        wait_ms: Option<u64>,
     ) -> Result<BackgroundOutput, HostError> {
         let held = self
             .background
@@ -335,30 +557,54 @@ impl Processes {
                     "There is no background command by that id.",
                 )
             })?;
-        let mut one = held.lock().map_err(|_| process_failed())?;
-        let (stdout, out_cut) = decode_bounded(&one.stdout);
-        let (stderr, err_cut) = decode_bounded(&one.stderr);
-        let at = cursor.min(stdout.len());
-        if !stdout.is_char_boundary(at) {
-            return Err(HostError::new(
-                "COMMAND_FAILED",
-                "The output cursor is inside a UTF-8 character.",
-            ));
+        let mut one = held.lock()?;
+        if one.interactive {
+            one.stdout.release(cursor);
+            if let Some(ms) = wait_ms {
+                // 再大的 `wait_ms` 也不溢出：加不上就不设期限，等到有动静为止。
+                let deadline = Instant::now().checked_add(Duration::from_millis(ms));
+                while !(one.done || one.stdout.end() > cursor || one.stderr.end() > one.stderr_mark)
+                {
+                    one = match deadline {
+                        Some(until) => {
+                            let now = Instant::now();
+                            if now >= until {
+                                break;
+                            }
+                            held.changed
+                                .wait_timeout(one, until - now)
+                                .map_err(|_| process_failed())?
+                                .0
+                        }
+                        None => held.changed.wait(one).map_err(|_| process_failed())?,
+                    };
+                }
+            }
+        }
+        let out = one.stdout.read(cursor, one.done);
+        // 后台命令每次交出窗口里全部 stderr（读的人可以有好几个）；交互进程只交上次之后来的。
+        let from = if one.interactive { one.stderr_mark } else { 0 };
+        let err = one.stderr.read(from, one.done);
+        if one.interactive {
+            one.stderr_mark = err.next;
+            one.stderr.release(err.next);
         }
         let output = BackgroundOutput {
-            stdout: stdout[at..].to_string(),
-            stderr,
-            cursor: stdout.len(),
+            stdout: out.text,
+            stderr: err.text,
+            cursor: out.next,
             done: one.done,
             exit_code: one.exit_code,
-            truncated: out_cut || err_cut,
+            truncated: out.skipped > 0 || err.skipped > 0,
+            dropped_bytes: (out.skipped > 0).then_some(out.skipped),
+            stderr_dropped_bytes: (err.skipped > 0).then_some(err.skipped),
         };
         // 关掉之后交出 `done` 的这一次读就是最后一次：之后这一条不再留着（`HP-23`）。
         // 没关的、自己退出的照旧读得到。
-        if one.done {
+        if one.interactive && one.done {
             one.done_seen = true;
         }
-        if one.done && one.closed {
+        if one.interactive && one.done && one.closed {
             drop(one);
             self.background
                 .lock()
@@ -382,24 +628,20 @@ impl Processes {
                     "There is no background command by that id.",
                 )
             })?;
-        loop {
-            {
-                let one = held.lock().map_err(|_| process_failed())?;
-                if one.done {
-                    let (stdout, out_cut) = decode_bounded(&one.stdout);
-                    let (stderr, err_cut) = decode_bounded(&one.stderr);
-                    return Ok(CommandReceipt {
-                        exit_code: if one.cancelled { None } else { one.exit_code },
-                        stdout,
-                        stderr,
-                        truncated: out_cut || err_cut,
-                        timed_out: false,
-                        cancelled: one.cancelled,
-                    });
-                }
-            }
-            std::thread::sleep(Duration::from_millis(20));
+        let mut one = held.lock()?;
+        while !one.done {
+            one = held.changed.wait(one).map_err(|_| process_failed())?;
         }
+        let (stdout, out_cut) = one.stdout.whole();
+        let (stderr, err_cut) = one.stderr.whole();
+        Ok(CommandReceipt {
+            exit_code: if one.cancelled { None } else { one.exit_code },
+            stdout,
+            stderr,
+            truncated: out_cut || err_cut,
+            timed_out: false,
+            cancelled: one.cancelled,
+        })
     }
 
     /// 掐掉一条还在跑的命令。**整棵树一起**。
@@ -417,9 +659,8 @@ impl Processes {
                     .lock()
                     .ok()
                     .and_then(|one| one.get(command_id).cloned())
-                    && let Ok(mut one) = held.lock()
                 {
-                    one.cancelled = true;
+                    held.update(|one| one.cancelled = true);
                 }
                 if let Some(pid) = pid {
                     kill_group(pid);
@@ -606,6 +847,7 @@ impl Processes {
         timeout_ms: u64,
         command_id: Option<&str>,
         grants: Option<&CommandGrants>,
+        options: &SpawnOptions,
     ) -> Result<CommandReceipt, HostError> {
         let access = self.write_access()?;
         let executable = self.command_target(executable, argv, cwd)?;
@@ -614,7 +856,15 @@ impl Processes {
             Self::assert_grants(named)?;
         }
 
-        let mut command = configured_command(&executable, argv, cwd, env_allowlist, false);
+        let feed = options.stdin.as_deref();
+        let mut command = configured_command(
+            &executable,
+            argv,
+            cwd,
+            env_allowlist,
+            &options.env_without_userinfo,
+            feed.is_some(),
+        );
 
         if let Some(id) = command_id {
             if self.was_cancelled(id) {
@@ -648,6 +898,7 @@ impl Processes {
         };
         drop(access);
         let pid = child.id();
+        feed_stdin(&mut child, feed);
         if let Some(id) = command_id {
             if self.was_cancelled(id) {
                 kill_group(pid);
@@ -823,18 +1074,21 @@ fn is_chmod_mode(arg: &str) -> bool {
         })
 }
 
+/// 起一个子进程的写法：**前台、后台、交互共用这一处**。不经 shell（argv 直接交给内核）、自己一个进程组、
+/// 环境从空起按名单拼。`piped_stdin`：交互进程，或这一笔带了一段 stdin。
 fn configured_command(
     executable: &str,
     argv: &[String],
     cwd: &Path,
     env_allowlist: &[String],
-    interactive: bool,
+    env_without_userinfo: &[String],
+    piped_stdin: bool,
 ) -> std::process::Command {
     let mut command = std::process::Command::new(executable);
     command
         .args(argv)
         .current_dir(cwd)
-        .stdin(if interactive {
+        .stdin(if piped_stdin {
             Stdio::piped()
         } else {
             Stdio::null()
@@ -852,6 +1106,10 @@ fn configured_command(
             continue;
         }
         if let Ok(value) = std::env::var(name) {
+            if env_without_userinfo.contains(name) && carries_userinfo(&value) {
+                // 代理地址里带着用户名或密码：不交给子进程（和 Node 侧同一条判据）。
+                continue;
+            }
             if !name.eq_ignore_ascii_case("PATH") {
                 command.env(name, value);
             } else if let Some(path) = absolute_path_entries(&value) {
@@ -860,6 +1118,41 @@ fn configured_command(
         }
     }
     command
+}
+
+/// 把这一笔的 stdin 整段写进去、随即关掉（命令型钩子的载荷走这里，不走 argv）。另起一个线程写：
+/// 子进程不读 stdin、管道写满时不卡住这一侧；子进程先退出时写碰上断管，那不是这一笔的失败。
+fn feed_stdin(child: &mut std::process::Child, feed: Option<&str>) {
+    if let Some(text) = feed
+        && let Some(mut pipe) = child.stdin.take()
+    {
+        let bytes = text.as_bytes().to_vec();
+        std::thread::spawn(move || {
+            let _ = pipe.write_all(&bytes);
+        });
+    }
+}
+
+/// 一个代理地址里带没带用户名 / 密码（和 Node 侧 `carriesUserinfo` 同一条）：没写 scheme 的按 `http://` 读，
+/// 读不成时见 `@` 就当带了。
+fn carries_userinfo(value: &str) -> bool {
+    let text = value.trim();
+    let has_scheme = text.split_once("://").is_some_and(|(scheme, _)| {
+        let mut chars = scheme.chars();
+        chars
+            .next()
+            .is_some_and(|first| first.is_ascii_alphabetic())
+            && chars.all(|one| one.is_ascii_alphanumeric() || matches!(one, '+' | '.' | '-'))
+    });
+    let candidate = if has_scheme {
+        text.to_owned()
+    } else {
+        format!("http://{text}")
+    };
+    match url::Url::parse(&candidate) {
+        Ok(url) => !url.username().is_empty() || url.password().is_some_and(|one| !one.is_empty()),
+        Err(_) => text.contains('@'),
+    }
 }
 
 /// 只挡两类（`HP-23` / `D-20`，和 Node 侧 `node-command-env.ts` 同一份）：改写子进程加载什么的注入变量，
@@ -895,37 +1188,21 @@ fn absolute_path_entries(value: &str) -> Option<std::ffi::OsString> {
     }
     std::env::join_paths(kept).ok()
 }
-fn append_bounded(held: &mut BoundedStream, bytes: &[u8]) {
-    let take = bytes.len().min(MAX_OUTPUT_BYTES - held.bytes.len());
-    held.bytes.extend_from_slice(&bytes[..take]);
-    held.truncated |= take < bytes.len();
-}
-fn drain_background(mut pipe: impl Read, sink: Arc<Mutex<Background>>, stderr: bool) {
+/// 全速抽干一路输出进滑动窗口，每来一块叫醒等着的读（`HP-27`）：从不因为没人读而反压子进程。
+fn drain_window(mut pipe: impl Read, sink: &Held, stderr: bool) {
     let mut buffer = [0u8; 8192];
     loop {
         match pipe.read(&mut buffer) {
             Ok(0) => break,
             Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(_) => break,
-            Ok(n) => {
-                if let Ok(mut held) = sink.lock() {
-                    append_bounded(
-                        if stderr {
-                            &mut held.stderr
-                        } else {
-                            &mut held.stdout
-                        },
-                        &buffer[..n],
-                    );
+            Ok(n) => sink.update(|held| {
+                if stderr {
+                    held.stderr.push(&buffer[..n]);
+                } else {
+                    held.stdout.push(&buffer[..n]);
                 }
-            }
-        }
-    }
-    if let Ok(mut held) = sink.lock() {
-        if stderr {
-            held.stderr.done = true;
-        } else {
-            held.stdout.done = true;
+            }),
         }
     }
 }
@@ -1040,39 +1317,6 @@ fn cap_utf8(text: &str, max_bytes: usize) -> (String, bool) {
     (text[..end].to_owned(), true)
 }
 
-fn decode_bounded(held: &BoundedStream) -> (String, bool) {
-    let mut rest = held.bytes.as_slice();
-    let mut decoded = String::new();
-    while !rest.is_empty() {
-        match std::str::from_utf8(rest) {
-            Ok(text) => {
-                decoded.push_str(text);
-                break;
-            }
-            Err(error) => {
-                decoded.push_str(
-                    std::str::from_utf8(&rest[..error.valid_up_to()]).expect("valid UTF-8 prefix"),
-                );
-                match error.error_len() {
-                    Some(n) => {
-                        decoded.push('\u{FFFD}');
-                        rest = &rest[error.valid_up_to() + n..];
-                    }
-                    None => {
-                        // 跨块的字符等下一块；上限切断的尾巴直接舍去，不伪造替换字符。
-                        if held.done && !held.truncated {
-                            decoded.push('\u{FFFD}');
-                        }
-                        break;
-                    }
-                }
-            }
-        }
-    }
-    let (text, cut) = cap_utf8(&decoded, MAX_OUTPUT_BYTES);
-    (text, held.truncated || cut)
-}
-
 fn group_alive(pid: u32) -> bool {
     #[cfg(unix)]
     {
@@ -1115,7 +1359,43 @@ fn kill_group(pid: u32) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Processes, is_chmod_mode, path_operands};
+    use super::{OutputWindow, Processes, carries_userinfo, is_chmod_mode, path_operands};
+
+    #[test]
+    fn proxy_userinfo_reads_like_the_node_host() {
+        for carrying in [
+            "http://user:pass@proxy:8080",
+            "user:pass@proxy:8080",
+            "http://user@proxy",
+            "socks5://u:p@[::1]:1080",
+            "not a url @ all",
+        ] {
+            assert!(carries_userinfo(carrying), "{carrying}");
+        }
+        for clean in [
+            "http://proxy:8080",
+            "proxy:8080",
+            "https://proxy.example",
+            "",
+        ] {
+            assert!(!carries_userinfo(clean), "{clean}");
+        }
+    }
+
+    #[test]
+    fn the_window_keeps_the_newest_bytes_and_counts_what_slid_out() {
+        let mut window = OutputWindow::new(8);
+        window.push(b"0123456789");
+        let read = window.read(0, false);
+        assert_eq!(read.text, "23456789");
+        assert_eq!((read.next, read.skipped), (10, 2));
+        // 半个字符等下一块；进程结束了才按替换符交出。
+        window.push("\u{6c49}".as_bytes()[..2].as_ref());
+        assert_eq!(window.read(10, false).text, "");
+        assert_eq!(window.read(10, true).text, "\u{fffd}");
+        window.release(10);
+        assert_eq!(window.read(0, false).skipped, 10);
+    }
     use std::path::Path;
 
     #[test]

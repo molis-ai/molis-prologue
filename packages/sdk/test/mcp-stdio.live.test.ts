@@ -83,7 +83,6 @@ const open = async (
       ...(assertResponseCurrent === undefined ? {} : { assertResponseCurrent }),
     },
     clientName: "prologue-test",
-    sleep: (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
     now: async () => Date.now(),
   });
 

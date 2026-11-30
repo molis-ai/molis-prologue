@@ -5339,6 +5339,7 @@ export interface HookCommandPort {
         readonly argv: readonly string[];
         readonly cwd: string;
         readonly envAllowlist: readonly string[];
+        readonly stdin: string;
         readonly timeoutMs: number;
     }): Promise<{
         readonly exitCode: number | undefined;
@@ -5411,6 +5412,8 @@ export interface BackgroundOutput {
     readonly done: boolean;
     readonly exitCode: number | undefined;
     readonly truncated: boolean;
+    readonly droppedBytes?: number;
+    readonly stderrDroppedBytes?: number;
 }
 
 host/core/contract.d.ts :: CheckpointSummary
@@ -5439,6 +5442,8 @@ export interface CommandRequest {
     readonly argv: readonly string[];
     readonly cwd: string;
     readonly envAllowlist: readonly string[];
+    readonly envWithoutUserinfo?: readonly string[];
+    readonly stdin?: string;
     readonly timeoutMs: number;
     readonly commandId?: string;
     readonly grants?: SandboxGrants;
@@ -5610,6 +5615,9 @@ export interface IntakeSource {
     readonly digest: string;
     readonly mediaType: string;
 }
+
+host/core/contract.d.ts :: InteractiveRequest
+export type InteractiveRequest = Omit<CommandRequest, "stdin">;
 
 host/core/contract.d.ts :: Lease
 export interface Lease {
@@ -5851,7 +5859,7 @@ export interface PrologueHost {
         readonly cursor?: number;
     }): Promise<BackgroundOutput>;
     waitBackgroundCommand(commandId: string): Promise<CommandReceipt>;
-    openInteractive(request: CommandRequest): Promise<{
+    openInteractive(request: InteractiveRequest): Promise<{
         readonly sessionId: string;
     }>;
     writeInteractive(input: {
@@ -5861,6 +5869,7 @@ export interface PrologueHost {
     readInteractive(input: {
         readonly sessionId: string;
         readonly cursor?: number;
+        readonly waitMs?: number;
     }): Promise<BackgroundOutput>;
     closeInteractive(sessionId: string): Promise<void>;
     openLog(input: {
@@ -6145,6 +6154,7 @@ export interface NodeHostOptions extends NetworkDispatchOptions {
     readonly resolveHost?: (hostname: string) => Promise<readonly string[]>;
     readonly network?: NodeNetworkOptions;
     readonly leaseWaitPollMs?: number;
+    readonly processOutputWindowBytes?: number;
 }
 
 host/plugin/tauri.d.ts :: createTauriHost
@@ -6851,6 +6861,7 @@ export interface McpProcessPort {
         readonly argv: readonly string[];
         readonly cwd: string;
         readonly envAllowlist: readonly string[];
+        readonly envWithoutUserinfo?: readonly string[];
         readonly timeoutMs: number;
     }): Promise<{
         readonly sessionId: string;
@@ -6862,6 +6873,7 @@ export interface McpProcessPort {
     readInteractive(input: {
         readonly sessionId: string;
         readonly cursor?: number;
+        readonly waitMs?: number;
     }): Promise<BackgroundOutput>;
     closeInteractive(sessionId: string): Promise<void>;
 }
@@ -6870,7 +6882,7 @@ mcp/plugin/stdio.d.ts :: McpStdioDiagnostic
 export interface McpStdioDiagnostic {
     readonly kind: "env-withheld";
     readonly variable: string;
-    readonly reason: "proxy-userinfo" | "env-unreadable";
+    readonly reason: "proxy-userinfo";
     readonly message: string;
 }
 
@@ -6889,7 +6901,6 @@ export declare function openMcpStdio(input: {
     readonly port: McpProcessPort;
     readonly spec: StdioServerSpec;
     readonly clientName: string;
-    readonly sleep: (ms: number) => Promise<void>;
     readonly now: () => Promise<number>;
     readonly onElicit?: (request: ElicitRequest) => Promise<ElicitReply>;
     readonly signal?: AbortSignal;
@@ -6901,7 +6912,6 @@ export declare function stdioHandshake(input: {
     readonly port: McpProcessPort;
     readonly spec: StdioServerSpec;
     readonly clientName: string;
-    readonly sleep: (ms: number) => Promise<void>;
     readonly now: () => Promise<number>;
     readonly onOpen: (session: McpStdioSession) => void;
 }): McpHandshake;

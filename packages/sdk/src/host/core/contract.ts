@@ -480,6 +480,13 @@ export interface BackgroundOutput {
   readonly exitCode: number | undefined;
   /** 因为有界而没给全。**说出来**，不是悄悄截断。 */
   readonly truncated: boolean;
+  /**
+   * 这一次读跳过了多少字节的 stdout：游标之后、还没读到就已经滑出输出窗口的那一段（`HP-27`）。
+   * 没跳过就不出现。
+   */
+  readonly droppedBytes?: number;
+  /** 返回的 stderr 之前丢掉了多少字节：还没交出去就已经滑出输出窗口的那一段。没丢就不出现。 */
+  readonly stderrDroppedBytes?: number;
 }
 
 /**
@@ -566,6 +573,20 @@ export interface CommandRequest {
   readonly cwd: string;
   /** 允许透传的环境变量名。名单之外一律不给。 */
   readonly envAllowlist: readonly string[];
+  /**
+   * 名单里的这几个**值里带用户名或密码时不给**（`http://用户:密码@代理` 这种写法），其余照给。
+   *
+   * 判据在 Host 那一侧：读进程环境的是 Host，读不到环境的一侧（例如 WebView）查不了。
+   * 不在 `envAllowlist` 里的名字不因为写在这里就被给出去。
+   */
+  readonly envWithoutUserinfo?: readonly string[];
+  /**
+   * 写进子进程 stdin 的内容。给了就整段写进去、随即关掉 stdin；不给时子进程的 stdin 是空的。
+   *
+   * 载荷走这里而不是 argv：argv 有长度上限（`ARG_MAX`），而且同机的人用 `ps` 就看得见。
+   * 只对前台和后台命令有效；交互进程的 stdin 是活的，用 `writeInteractive` 写。
+   */
+  readonly stdin?: string;
   readonly timeoutMs: number;
   /**
    * 这一笔的取消凭据。**由调用方给**——Host 不发一个 id 回来，因为
@@ -581,6 +602,9 @@ export interface CommandRequest {
    */
   readonly grants?: SandboxGrants;
 }
+
+/** 开交互进程的请求：和命令同形，只是没有一次写完就关的 `stdin`——交互进程的 stdin 是活的。 */
+export type InteractiveRequest = Omit<CommandRequest, "stdin">;
 
 export interface CommandReceipt {
   /**
@@ -1007,6 +1031,10 @@ export interface PrologueHost {
    *
    * 不把整段输出塞回上下文——一条跑了十分钟的构建能吐出几兆日志，
    * 而其中有用的往往是报错那三行。
+   *
+   * 游标是 stdout 的**字节**位置。输出攒在只留最新字节的滑动窗口里（`HP-27`，大小是 Host 的选项）：
+   * 窗口外的旧字节丢了，丢了多少写在 `droppedBytes` / `stderrDroppedBytes`。读不放掉任何东西——
+   * 一条后台命令可以有好几个读的人，各拿各的游标。
    */
   readBackgroundOutput(input: {
     readonly commandId: string;
@@ -1026,7 +1054,7 @@ export interface PrologueHost {
    * 得引一个原生模块，那是另一件事——这里说清楚，比给一个看起来像
    * 终端、关键时刻不像的东西好。
    */
-  openInteractive(request: CommandRequest): Promise<{ readonly sessionId: string }>;
+  openInteractive(request: InteractiveRequest): Promise<{ readonly sessionId: string }>;
   /**
    * 往 stdin 写一段。
    *
@@ -1034,10 +1062,21 @@ export interface PrologueHost {
    * 进程最容易变成一个不过门的通用执行器，而过门在调用方那一侧。
    */
   writeInteractive(input: { readonly sessionId: string; readonly text: string }): Promise<void>;
-  /** 读到目前为止的输出。有界，按游标续取。 */
+  /**
+   * 读到目前为止的输出。按游标续取。
+   *
+   * 游标是 stdout 的**字节**位置。读到哪就把哪之前的放掉；stderr 交出去一次就放掉（`HP-27`）。
+   * 输出攒在一个只留最新字节的滑动窗口里（大小是 Host 的选项）：读得太慢，窗口外的旧字节就丢了，
+   * 丢了多少写在 `droppedBytes` / `stderrDroppedBytes` 里——子进程从不因为没人读而卡住。
+   *
+   * 给了 `waitMs`：游标之后还没有新的 stdout、进程也还没结束时，Host 等到有新输出（stdout 或
+   * stderr）、进程结束或 `waitMs` 到点再回，而不是让调用方隔几毫秒轮询一次。关掉、取消这一个
+   * 进程会立刻叫醒等着的读。
+   */
   readInteractive(input: {
     readonly sessionId: string;
     readonly cursor?: number;
+    readonly waitMs?: number;
   }): Promise<BackgroundOutput>;
   /** 关掉，杀整棵进程树。**已经关掉的再关一次不是错误。** */
   closeInteractive(sessionId: string): Promise<void>;

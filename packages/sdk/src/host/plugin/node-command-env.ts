@@ -16,6 +16,7 @@
  */
 
 import { delimiter, isAbsolute } from "node:path";
+import { carriesUserinfo } from "../core/index.js";
 
 const BLOCKED_EXACT_ENV = new Set(["NODE_OPTIONS", "RUBYOPT", "PERL5OPT", "SSH_AUTH_SOCK", "AWS_ACCESS_KEY_ID"]);
 
@@ -40,8 +41,11 @@ function isBlockedEnvName(name: string): boolean {
 
 /**
  * 一个绝对项都不剩时**不给** `PATH`：给空串等于给一个空项，照样在根里找。
+ *
+ * `withoutUserinfo` 里点名的变量，值里带用户名或密码（`http://用户:密码@代理`）时不给（见
+ * `CommandRequest.envWithoutUserinfo`）。
  */
-export function commandEnv(allowlist: readonly string[]): Record<string, string> {
+export function commandEnv(allowlist: readonly string[], withoutUserinfo: readonly string[] = []): Record<string, string> {
   const env: Record<string, string> = {};
   for (const name of allowlist) {
     if (isBlockedEnvName(name)) {
@@ -49,6 +53,9 @@ export function commandEnv(allowlist: readonly string[]): Record<string, string>
     }
     const value = process.env[name];
     if (value === undefined) {
+      continue;
+    }
+    if (withoutUserinfo.includes(name) && carriesUserinfo(value)) {
       continue;
     }
     if (name.toUpperCase() !== "PATH") {

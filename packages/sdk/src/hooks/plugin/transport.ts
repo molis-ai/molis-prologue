@@ -74,6 +74,8 @@ export interface HookCommandPort {
     readonly argv: readonly string[];
     readonly cwd: string;
     readonly envAllowlist: readonly string[];
+    /** 事件正文。Host 整段写进子进程的 stdin 随即关掉。 */
+    readonly stdin: string;
     readonly timeoutMs: number;
   }): Promise<{
     readonly exitCode: number | undefined;
@@ -102,8 +104,9 @@ export interface CommandHookSpec {
 /**
  * 命令型：跑一条有界外部命令。
  *
- * 事件正文**从最后一个参数递进去**，不进环境变量——环境会被子进程
- * 继承下去，而一次工具调用的输入里可能有不该扩散的东西。
+ * 事件正文（一行 JSON）**从 stdin 递进去**，读完就是 EOF（`PL-18`）：不走 argv——argv 有长度上限
+ * （`ARG_MAX`，一次大的工具输入就起不来），同机的人用 `ps` 也看得见；也不进环境变量——环境会被子进程
+ * 继承下去，而一次工具调用的输入里可能有不该扩散的东西。`argv` 原样是登记时写的那几个。
  *
  * 退出码 0：stdout 是一个能读的裁决就按那个裁决；**什么也没说就是放行**（只做记录、格式化的脚本不必学会说
  * `{"kind":"allow"}`）。钩子的放行盖不过地板和别人的拒绝，所以这一条放不松任何东西。stdout 说了话却读不懂、
@@ -115,9 +118,10 @@ export function commandHook(port: HookCommandPort, spec: CommandHookSpec): HookH
     const receipt = await port.runCommand({
       rootRef: spec.rootRef,
       executable: spec.executable,
-      argv: [...(spec.argv ?? []), toPayload(context)],
+      argv: [...(spec.argv ?? [])],
       cwd: spec.cwd ?? ".",
       envAllowlist: spec.envAllowlist ?? DEFAULT_ENV_ALLOWLIST,
+      stdin: toPayload(context),
       timeoutMs: spec.timeoutMs ?? DEFAULT_HOOK_TIMEOUT_MS,
     });
     if (receipt.timedOut) {
