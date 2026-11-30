@@ -42,13 +42,6 @@ export interface CompactionInvariants {
   readonly pendingItems: readonly ContextItem[];
   /** 必需引用。**放不下就整包失败**，不偷偷丢。 */
   readonly requiredItems: readonly ContextItem[];
-  /**
-   * 系统工具闭集的名字。
-   *
-   * **未装配的显示为不可用，不得从清单消失后假装从来没有。**
-   * 压缩、插件、材料都不能把它们关掉。
-   */
-  readonly systemToolNames: readonly string[];
 }
 
 /**
@@ -146,19 +139,6 @@ export function assertInvariantsHeld(pack: ContextPack, invariants: CompactionIn
           `The compacted prefix lost ${what}; the old prefix is still in force.`,
         );
       }
-    }
-  }
-
-  // 系统工具闭集：**未装配的要写成不可用，不能从清单里消失**。
-  // 消失和「从来没有」在模型看来是一回事，那就等于压缩把它们关掉了。
-  const blob = pack.items.map((item) => item.text).join("\n");
-  for (const name of invariants.systemToolNames) {
-    if (!blob.includes(name)) {
-      throw createPrologueError(
-        "CONTEXT_COMPACTION_INVALID",
-        `The compacted prefix dropped the system tool "${name}"; ` +
-          "an unassembled tool must show as unavailable, not vanish.",
-      );
     }
   }
 }
@@ -267,12 +247,69 @@ function compactionInvalid(why: string): never {
   throw createPrologueError("CONTEXT_COMPACTION_INVALID", why);
 }
 
+/** 空白归一后的文字，以及每个字符在原文里的位置。 */
+interface CollapsedText {
+  readonly text: string;
+  readonly at: readonly number[];
+}
+
+/** 首尾空白不计、连续空白当一个空格。线性一遍，不建正则。 */
+function collapseWhitespace(source: string): CollapsedText {
+  let text = "";
+  const at: number[] = [];
+  let pendingSpace = -1;
+  for (let index = 0; index < source.length; index += 1) {
+    const char = source[index] as string;
+    if (/\s/u.test(char)) {
+      if (pendingSpace < 0) pendingSpace = index;
+      continue;
+    }
+    if (pendingSpace >= 0 && text.length > 0) {
+      text += " ";
+      at.push(pendingSpace);
+    }
+    pendingSpace = -1;
+    text += char;
+    at.push(index);
+  }
+  return { text, at };
+}
+
 /**
- * 校验模型选出的原文。整批拒绝，不择善提交。
+ * 在原记录里找模型选出的那一段。先逐字找；找不到再按空白宽松归一
+ * （首尾空白不计、连续空白当一个）找。命中的永远是**原记录里的那一段
+ * 原文**，模型的写法只用来定位，不进上下文，也不进任何报错。
+ */
+function locateExcerpt(
+  source: string,
+  collapsed: () => CollapsedText,
+  text: string,
+): { readonly start: number; readonly end: number } | undefined {
+  const exact = source.indexOf(text);
+  if (exact >= 0) {
+    return { start: exact, end: exact + text.length };
+  }
+  const wanted = collapseWhitespace(text).text;
+  if (wanted.length < 1) {
+    return undefined;
+  }
+  const haystack = collapsed();
+  const found = haystack.text.indexOf(wanted);
+  if (found < 0) {
+    return undefined;
+  }
+  const first = haystack.at[found] as number;
+  const last = haystack.at[found + wanted.length - 1] as number;
+  return { start: first, end: last + 1 };
+}
+
+/**
+ * 校验模型选出的原文。坏的那条跳过，好的照收。
  *
- * 显式空数组合法：零条新增摘录。非数组仍拒绝。条目仍要求非空原文切片。
+ * 显式空数组合法：零条新增摘录。非数组仍拒绝。交了摘录却**一条都对不上**
+ * 也拒绝——那不是「这次不新增」，是选择失败，旧段不能就此被移走。
  * 不接受模型提供的 role / source / origin：正文从 `older` 里逐字拷贝。
- * 同一记录同一文字只留一次，按原记录顺序、同记录中的原文位置排列。
+ * 同一记录同一段只留一次，按原记录顺序、同记录中的原文位置排列。
  */
 export function validateContextCompactionExcerpts(
   older: readonly ContextCompactionRecord[],
@@ -283,36 +320,40 @@ export function validateContextCompactionExcerpts(
   }
   const accepted: ValidatedCompactionExcerpt[] = [];
   const seen = new Set<string>();
+  const collapsedByRecord = new Map<number, CollapsedText>();
   for (const item of excerpts) {
     if (item === null || typeof item !== "object") {
-      compactionInvalid("Each excerpt must name a record and a contiguous slice of its text.");
+      continue;
     }
     const record = item.record;
     const text = item.text;
-    if (typeof text !== "string" || text.length < 1) {
-      compactionInvalid("An excerpt must be a non-empty contiguous slice of the source record.");
-    }
-    if (!Number.isSafeInteger(record) || record < 0 || record >= older.length) {
-      compactionInvalid("An excerpt record index is out of range.");
+    if (typeof text !== "string" || text.length < 1 || !Number.isSafeInteger(record)) {
+      continue;
     }
     const sourceText = older[record]?.text;
     if (typeof sourceText !== "string") {
-      compactionInvalid("An excerpt record index is out of range.");
+      continue;
     }
-    const start = sourceText.indexOf(text);
-    if (start < 0) {
-      compactionInvalid("An excerpt must match the source record verbatim.");
+    const found = locateExcerpt(sourceText, () => {
+      const cached = collapsedByRecord.get(record);
+      if (cached !== undefined) return cached;
+      const made = collapseWhitespace(sourceText);
+      collapsedByRecord.set(record, made);
+      return made;
+    }, text);
+    if (found === undefined) {
+      continue;
     }
-    const key = `${record}\0${text}`;
+    const slice = sourceText.slice(found.start, found.end);
+    const key = `${record}\0${found.start}\0${slice}`;
     if (seen.has(key)) {
       continue;
     }
     seen.add(key);
-    accepted.push({
-      record,
-      start,
-      text: sourceText.slice(start, start + text.length),
-    });
+    accepted.push({ record, start: found.start, text: slice });
+  }
+  if (excerpts.length > 0 && accepted.length < 1) {
+    compactionInvalid("No excerpt matches its source record; the old prefix is still in force.");
   }
   return accepted.sort((left, right) => left.record - right.record || left.start - right.start);
 }
@@ -340,23 +381,21 @@ export function utf8ByteLength(text: string): number {
 }
 
 /**
- * 压缩元数据上的出处。只留有界引用；绝对路径、模型塞进 callId 的
- * 路径标签直接省略，不改原文、不编一个「看起来像出处」的替代值。
+ * 压缩元数据上的出处。只留有界引用：工具名与调用 id、授权根内的相对路径
+ * （中文等任意文字的名字照留）。绝对路径、家目录、越根的 `..`（不论藏在
+ * `名字:` 或 `@` 后面哪一段），以及会顶破 `[retained …]` 那一行的空白和括号，
+ * 一律省略——不改原文、不编一个「看起来像出处」的替代值。
  */
 export function boundedCompactionOrigin(origin: string | undefined): string | undefined {
   if (origin === undefined || origin.length < 1 || origin.length > 80) {
     return undefined;
   }
-  if (origin.startsWith("/") || origin.startsWith("\\") || origin.startsWith("~")) {
+  if (!/^[\p{L}\p{M}\p{N}._:@\-/\\]+$/u.test(origin)) {
     return undefined;
   }
-  if (/^[A-Za-z]:[\\/]/.test(origin)) {
-    return undefined;
-  }
-  if (origin.includes("/") || origin.includes("\\")) {
-    return undefined;
-  }
-  if (!/^[A-Za-z0-9._:@-]+$/.test(origin)) {
+  // 按 `:` `/` `\` `@` 切段：任何一段为空（开头的 `/`、`//`、`:/`、`@/`、`C:\`）
+  // 就是藏了一个绝对路径；任何一段是 `..` 就是越根。出现在哪儿都一样省略。
+  if (origin.split(/[:\\/@]/).some((segment) => segment === "" || segment === "..")) {
     return undefined;
   }
   return origin;
@@ -421,8 +460,13 @@ export function isContextOverflow(error: {
   readonly code?: string;
   readonly message?: string;
   readonly providerReason?: string;
+  readonly status?: number;
 }): boolean {
-  if (error.providerReason === "context-overflow") {
+  /*
+   * 413 是对方说「这一次请求太大」：发送前不再本机卡字节数（HP-04），所以它就是「请求过大」的那句明话，
+   * 走同一条压缩再续的路（压缩次数照样有上限），不原样重发。
+   */
+  if (error.providerReason === "context-overflow" || error.status === 413) {
     return true;
   }
   const said = (error.message ?? "").toLowerCase();

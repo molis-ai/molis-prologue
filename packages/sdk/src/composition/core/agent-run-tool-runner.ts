@@ -9,6 +9,7 @@ import type { RuntimeScope } from "./runtime-scope.js";
 import type { WaitCondition } from "../../orchestration/core/index.js";
 import { isDefaultExecutor, parseCharacterRef } from "../../character/core/index.js";
 import { withParamDefaults, type ModelEvent } from "../../model/core/index.js";
+import { modelDefaultsFor } from "./config.js";
 import { type ClockReading, type ExactRef, createPrologueError, mintRef } from "../../kernel/core/index.js";
 import { slotImpl } from "../../runtime/core/index.js";
 import { prepareHandoff } from "../../agent/core/index.js";
@@ -34,6 +35,7 @@ export function wireToolRunner(
     | "input"
     | "posture"
     | "runtimeConfig"
+    | "selectAdapter"
     | "assembly"
     | "resources"
     | "effects"
@@ -541,8 +543,13 @@ export function wireToolRunner(
   const packed = {
     ...start,
     ...(rootRef === undefined ? {} : { rootRef }),
-    // 显式盖默认（includeUsage 在循环内按每个实际命中的 target 协议判定，支持跨协议 fallback / switchModel）。
-    params: withParamDefaults({ reasoningEffort: config.model.reasoningEffort }, start.params),
+    // 显式盖默认；推理力度与输出上限的默认档只在起始协议认它时带（includeUsage 在循环内按每个实际命中的 target 协议判定）。
+    params: withParamDefaults(
+      (({ reasoningEffort, maxOutputTokens }) => ({ reasoningEffort, maxOutputTokens }))(
+        modelDefaultsFor(config.model, scope.selectAdapter, start.protocol),
+      ),
+      start.params,
+    ),
     // 循环仍收原已装配 recipe；Session 的开场记账由 start-agent-run 另交 caller 输入。
     // 续聊的原历史和 Context 沿 opening 接入，这里只交本轮新用户任务。
     messages:

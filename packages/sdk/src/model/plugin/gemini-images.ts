@@ -2,7 +2,7 @@ import { createPrologueError } from "../../kernel/core/index.js";
 import { DEFAULT_IMAGE_LIMITS, type ImageAdapter, type ImagePayload } from "../core/image.js";
 import { imageBytes } from "./image-bytes.js";
 export const GEMINI_IMAGES: ImageAdapter = {
-  protocol: "gemini", authScheme: "x-goog-api-key", maxPerCall: 4, extraHeaders: () => ({}),
+  protocol: "gemini", authScheme: "x-goog-api-key", extraHeaders: () => ({}),
   buildBody({ request, from, mask }) {
     if (from.length || mask) throw createPrologueError("MODEL_REQUEST_INVALID", "This Gemini adapter currently supports text-to-image requests only.");
     return { bytes: new TextEncoder().encode(JSON.stringify({

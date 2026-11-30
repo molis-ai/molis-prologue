@@ -24,7 +24,7 @@ export type {
   ModelResolution,
 } from "../core/index.js";
 // 连通探测的固定内容。公开出去，好让消费者能核「探测确实没自定义提示」。
-export { PROBE_MAX_TOKENS, PROBE_PROMPT } from "../core/index.js";
+export { DEFAULT_PROBE_MAX_TOKENS, PROBE_PROMPT } from "../core/index.js";
 // 退避决策公开出去：App 想自己算「还该不该再发一次」，用同一份判据。
 export { canSendAgain, decideRetry } from "../core/index.js";
 export type { RetryDecision, RetryPolicy, RetrySignal } from "../core/index.js";
@@ -44,7 +44,6 @@ export {
   assertParamsSupported,
   REASONING_EFFORTS,
   createAdapterRegistry,
-  MAX_REQUEST_BYTES,
   prepareWire,
 } from "../core/index.js";
 export {
@@ -105,6 +104,7 @@ export {
   type SpeechAdapter,
   type SpeechBody,
   type SpeechFormat,
+  type TranscriptFormat,
   type SpeechOutcome,
   type SpeechRequest,
   type SpeechSpend,
@@ -128,6 +128,7 @@ export type {
   SpeechDefaults,
   SpeechReceipt,
   SpeechSurface,
+  SpeechTarget,
   TranscribeInput,
   TranscriptDefaults,
   TranscriptReceipt,

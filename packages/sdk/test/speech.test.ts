@@ -156,7 +156,36 @@ describe("说话", () => {
       runtime.speech.speak({ ...say(), credentialRef: cred.ref }),
     );
     expect(failed.code).toBe("MODEL_RESPONSE_INVALID");
-    expect(failed.message).toContain("invalid api key");
+    // 只交闭集归类，对方原话不进消息。
+    expect(failed.providerReason).toBe("auth-invalid");
+    expect(failed.message).not.toContain("invalid api key");
+    await runtime.shutdown();
+  });
+
+  it("**响应头说是音频就是音频**；头说是 JSON 才按错误看", () => {
+    const errorJson = new TextEncoder().encode('{"error":{"message":"invalid api key"}}');
+    // 头说音频：哪怕字节解得出一个带 error 的对象，也照音频收。
+    expect(OPENAI_SPEECH.readOutcome({ bytes: errorJson, contentType: "audio/mpeg" }).mediaType).toBe("audio/mpeg");
+    expect(() => OPENAI_SPEECH.readOutcome({ bytes: errorJson, contentType: "application/json; charset=utf-8" }))
+      .toThrow(expect.objectContaining({ code: "MODEL_RESPONSE_INVALID", providerReason: "auth-invalid" }));
+    // 头说 JSON 但不带 error：也不是音频。
+    expect(() => OPENAI_SPEECH.readOutcome({ bytes: new TextEncoder().encode('{"ok":1}'), contentType: "application/json" }))
+      .toThrow(expect.objectContaining({ code: "MODEL_RESPONSE_INVALID" }));
+  });
+
+  it("没有响应头时**真解一遍**：解不出 JSON 的 `{` 开头字节照常当音频", async () => {
+    const odd = Uint8Array.from([0x7b, 0x00, 0xff, 0x10, 0x20]);
+    const { runtime, cred } = await ready([odd]);
+    const made = await runtime.speech.speak({ ...say(), credentialRef: cred.ref });
+    expect(made.byteLength).toBe(odd.byteLength);
+    await runtime.shutdown();
+  });
+
+  it("`signal` 取消：不落资源、不记成成功", async () => {
+    const { runtime, cred } = await ready([MP3]);
+    const stop = new AbortController();
+    stop.abort();
+    await expect(runtime.speech.speak({ ...say(), credentialRef: cred.ref, signal: stop.signal })).rejects.toBeDefined();
     await runtime.shutdown();
   });
 });
@@ -178,22 +207,10 @@ describe("出网之前就该拦下的几样", () => {
     await runtime.shutdown();
   });
 
-  it("**太长：出网次数为零**", async () => {
-    // 有几家是截到上限就合成——那时调用方拿到一段只念了前半句的音频，
-    // 而它听起来完全正常。
-    const { runtime, host, cred } = await ready([MP3]);
-    const before = host.commandCount();
-    expect(
-      (
-        await failure(() =>
-          runtime.speech.speak({
-            ...say({ text: "x".repeat(OPENAI_SPEECH.maxCharsPerCall + 1) }),
-            credentialRef: cred.ref,
-          }),
-        )
-      ).code,
-    ).toBe("MODEL_REQUEST_INVALID");
-    expect(host.commandCount()).toBe(before);
+  it("**念多长不在这边卡**：长文本照常发出，上限归对方", async () => {
+    const { runtime, cred } = await ready([MP3]);
+    const made = await runtime.speech.speak({ ...say({ text: "x".repeat(10_000) }), credentialRef: cred.ref });
+    expect(made.byteLength).toBe(MP3.byteLength);
     await runtime.shutdown();
   });
 
@@ -297,22 +314,29 @@ describe("听写", () => {
     await runtime.shutdown();
   });
 
-  it("**有一段没有时间：整次失败，不悄悄丢掉那一段**", async () => {
-    // 丢掉它是静默走样：调用方会以为剩下那几段就是全部，然后按它们去
-    // 切音频。
+  it("**有一段没有时间：文本照留，整份不给分段**（不留半截分段冒充全部）", async () => {
     const { runtime, cred } = await ready([
       spoken({ segments: [{ start: 0, end: 1, text: "a" }, { text: "b" }] }),
     ]);
-    expect(
-      (
-        await failure(() =>
-          runtime.speech.transcribe({
-            ...hear({ audio: publish(runtime, MP3, "note.mp3") }),
-            credentialRef: cred.ref,
-          }),
-        )
-      ).code,
-    ).toBe("MODEL_RESPONSE_INVALID");
+    const heard = await runtime.speech.transcribe({
+      ...hear({ audio: publish(runtime, MP3, "note.mp3") }),
+      credentialRef: cred.ref,
+    });
+    expect(heard.text).toContain("tide turns");
+    expect(heard.segments).toEqual([]);
+    await runtime.shutdown();
+  });
+
+  it("**静音的空串照收**；`json` 档发 `response_format: json`", async () => {
+    const probe: MemoryHostPrepareProbe = {};
+    const { runtime, cred } = await ready([JSON.stringify({ text: "" })], { probe });
+    const heard = await runtime.speech.transcribe({
+      ...hear({ audio: publish(runtime, MP3, "note.mp3"), model: "gpt-4o-transcribe", responseFormat: "json" }),
+      credentialRef: cred.ref,
+    });
+    expect(heard.text).toBe("");
+    expect(heard.segments).toEqual([]);
+    expect(probe.bodyText).toMatch(/name="response_format"\r\n\r\njson\r\n/);
     await runtime.shutdown();
   });
 
@@ -393,6 +417,50 @@ describe("听写", () => {
     ).toBe("RESOURCE_LIMIT_EXCEEDED");
     expect(host.commandCount()).toBe(before);
     await runtime.shutdown();
+  });
+});
+
+describe("不收 maxResponseBytes 的 Host 上也念得出", () => {
+  /** 像 Tauri Host 那样：给了 `maxResponseBytes` 就拒。 */
+  async function strictHost(frames: readonly MemoryHostFrame[], config?: Record<string, unknown>) {
+    const base = createMemoryHost({ network: { model: true }, script: { frames } });
+    let sawBound = false;
+    const host: typeof base = Object.assign(Object.create(Object.getPrototypeOf(base)) as typeof base, base, {
+      prepareModelNetwork: (input: Parameters<typeof base.prepareModelNetwork>[0]) => {
+        if (input.maxResponseBytes !== undefined) {
+          sawBound = true;
+          return Promise.reject(Object.assign(new Error("no"), { name: "PrologueError", code: "HOST_CAPABILITY_MISSING", safeMessage: "no" }));
+        }
+        return base.prepareModelNetwork(input);
+      },
+    });
+    const runtime: Runtime = await createRuntime({ app: APP, host, network: { model: true }, ...(config === undefined ? {} : { config }) });
+    const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+    return { runtime, cred, sawBound: () => sawBound };
+  }
+
+  it("合成照常完成，Host 没收到 maxResponseBytes", async () => {
+    const kit = await strictHost([MP3]);
+    const made = await kit.runtime.speech.speak({ ...say(), credentialRef: kit.cred.ref });
+    expect(made.byteLength).toBe(MP3.byteLength);
+    expect(kit.sawBound()).toBe(false);
+    await kit.runtime.shutdown();
+  });
+
+  it("超过资源库单份上限的音频在 JS 这边截住：明确失败、不落资源", async () => {
+    const kit = await strictHost([MP3], { resource: { publish: { maxBytes: 4 } } });
+    const failed = await failure(() => kit.runtime.speech.speak({ ...say(), credentialRef: kit.cred.ref }));
+    expect(failed.code).toBe("RESOURCE_LIMIT_EXCEEDED");
+    expect(kit.runtime.resources.publishedBytes).toBe(0);
+    await kit.runtime.shutdown();
+  });
+
+  it("对方回了、解不出音频也记一笔账", async () => {
+    const kit = await strictHost([Uint8Array.from([])]);
+    const before = kit.runtime.usageEntries().length;
+    expect((await failure(() => kit.runtime.speech.speak({ ...say(), credentialRef: kit.cred.ref }))).code).toBe("MODEL_RESPONSE_INVALID");
+    expect(kit.runtime.usageEntries().length).toBe(before + 1);
+    await kit.runtime.shutdown();
   });
 });
 
@@ -565,4 +633,29 @@ describe("闭集里的那两个按钮", () => {
     expect(results.join("\n")).toContain("speech defaults");
     await kit.runtime.shutdown();
   }, 30_000);
+});
+
+describe("出网口上的 HTTP 拒绝", () => {
+  it("非 2xx 读一小截正文归进闭集 providerReason，对方原话不进消息", async () => {
+    const { createModelResponses } = await import("../src/model/core/index.js");
+    const host = {
+      prepareModelNetwork: async () => ({ id: "h1" }),
+      cancelModelNetwork: async () => undefined,
+      executeModelNetwork: async (input: {
+        onResponse?: (info: { status: number; contentType?: string }) => void;
+        onBytes?: (chunk: Uint8Array) => void;
+      }) => {
+        input.onResponse?.({ status: 401, contentType: "application/json" });
+        input.onBytes?.(new TextEncoder().encode('{"error":{"code":"invalid_api_key","message":"Incorrect API key sk-abc"}}'));
+        return "completed" as const;
+      },
+    };
+    const responses = createModelResponses(host as never);
+    const failed = await responses
+      .request({ channel: "model", endpoint: "https://api.openai.com/v1/audio/transcriptions", authScheme: "bearer", body: new Uint8Array(), timeoutMs: 1000 })
+      .then(() => undefined, (error: unknown) => error as PrologueError);
+    expect(failed).toMatchObject({ code: "MODEL_HTTP_ERROR", status: 401, providerReason: "auth-invalid" });
+    expect(failed?.message).not.toContain("sk-abc");
+    await responses.close();
+  });
 });

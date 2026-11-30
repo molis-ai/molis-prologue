@@ -29,6 +29,8 @@
 | #167 | `PackSource` → `PackageSource`（`{ kind: "inline" \| "directory" \| "git", … }`，git 用 `ref`）；`ToolContribution` → `ContributedTool`（`{ registration: ToolRegistration, executor }`）；`ScanVerdict` 与 `InstallDeps.scan`；`ToolIdempotency` → `ToolRegistration.idempotent?: boolean`；`ToolRegistration.version`、`ToolCallRequest.version`、`ToolCatalog.get(name, version)` 的第二参、`ToolCatalog.tombstone`；`PluginManifest.version`、`ScenarioPack.version`、`InstalledPlugin.version`、`InstalledPack.version`；`PackNeeds.executors`、`PackTool.optional`；`McpToolSpec.shapeFingerprint`、`fingerprintShape`；`permissionUnion` 返回 `PermissionSummary`（多 `contributedTools`）；`PackRoster.plannedBy` 可能为 `undefined` |
 | #168 | `PermissionMode`、`expandPermissionMode`、`PosturePreset`、`PosturePresetName`、`expandPosturePreset`、`ApprovalPosture`、`isPlanPosture`（experimental）、`assertModeAvailable` → `readAgentMode`；`createRuntime({ posturePreset, permissionMode })` → `createRuntime({ approvalPolicy })`；`Posture.approval` / `PostureInput.approval` 删除（`Posture` 只剩 `{ sandbox, network }`）；`ToolRegistration.gate` → `subjectOf?(args)`；`ToolRunner.ownedTools` / `asksUser` 删除 |
 | #170 | `@prologue/sdk/node`：`verifyNodeStorageContents`、`NodeStorageVerificationOptions`（离线取证删除，无替代）；`NodeRecoveryCloseFailure`（`close()` 幂等，失败是普通 `STORAGE_*` 错误）；`createHeadlessHost` / `HeadlessHost` / `HeadlessHostOptions` → `createNodeHost({ detached: true, allowedRoots, envCredentials, env })`，`credentialRefs` → `NodeHost.envCredentials`（引用或 `"missing"`）。`NodeHostOptions.memoryStorageFormat`、`exclusiveOwner` 删除；`memoryObservationCache` → `observationCache`；`NodeRecoveryInspectionInput` / `NodeRecoveryMaintenanceInput` 的 `memoryStorageFormat` 删除。`HostStorage.mountMemory`、`ScopedStorage.mountMemory()` 删除；`HostStorage.discard` 不再收 `syncDirectory`。`NodeRecoveryMaintenance.purgeMemory` 返回 `{ storageFiles }` → `{ status: "purged" \| "already-absent" }` |
+| #174 | `MAX_REQUEST_BYTES`；`PROBE_MAX_TOKENS` → `DEFAULT_PROBE_MAX_TOKENS`（16）；自带的 `SpeechAdapter` 删 `maxCharsPerCall`、`ImageAdapter` 删 `maxPerCall`；`assertSpeechRequest(request)` 只收一个参数；`TranscriptAdapter.readOutcome(body)` 只收正文；`createSpeechSurface` 的依赖 `host` 改为 `responses` + `maxAudioBytes` |
+| 本 PR（context） | `CompactionInvariants.systemToolNames`（删掉这个字段即可，不用换成别的） |
 | #162 | `CharacterState`、`CharacterRegistry.publish`、`MAX_SKILL_BODY_CHARS`（改为可配 `maxBodyChars?`）、`assertIndexFrozen`、`assertPinnedSource` → `assertSkillSource`；`freeze` / `prepareHandoff` 不再收 `knownTools`；Skill / Character 及其引用上的 `version`，角色的 `state` / `memoryPolicy`，Skill 的 `autoSelectable` / `shape` / `fingerprint` / `forAutoSelection`；`SkillResource.kind` 改为任意字符串；`persona` 改为可选 |
 
 ### 删除或改名的错误码
@@ -44,6 +46,7 @@ App 若按错误码分支，要改：
 | #161 | `MCP_SHAPE_DRIFTED` |
 | #166 | `MEMORY_PROMOTION_RECORD_PENDING` |
 | #168 | `POSTURE_COMBINATION_INVALID`（`neverPrompt` 现在可以配在可写沙箱上） |
+| #174 | `MODEL_REQUEST_TOO_LARGE`（请求体不再本机卡 4 MiB；对方回 413 时走压缩再续） |
 | #162 | `SKILL_VERSION_REQUIRED`、`SKILL_PERMISSION_ESCALATION`、`SKILL_DISCOVERY_INVALID`、`SKILL_SCAN_REJECTED`、`CHARACTER_ESCALATION`、`CHARACTER_BINDING_UNAVAILABLE`；`SKILL_SOURCE_NOT_PINNED` → `SKILL_SOURCE_INVALID` |
 
 ### 新增的必填参数
@@ -62,7 +65,7 @@ App 若按错误码分支，要改：
 - `dryRun(rules, target, posture, approval?)` 多一个可选参数；`PolicySnapshot` 多 `approval`。
 - 插件清单 / 场景包 `rules[].effect` 为 `deny | ask` + `floor?`；旧的 `"hard-deny"` 报 `PLUGIN_MANIFEST_INVALID` / `SCENARIO_PACK_INVALID`（#172）。
 
-### 权限口带来的形状变化（本 PR）
+### 权限口带来的形状变化（#173）
 
 - `DecisionVia` 新增 `"action_as_grant"`，现为 `action_as_grant | persistent_grant | scope_default | tier_default`。Work 对 `via` 做穷举 switch 的地方要补一支。
 - `AuditKind` 新增 `"permission-check-failed"`、`"permission-record-failed"`。
@@ -218,11 +221,26 @@ App 若按错误码分支，要改：
     - `purgeMemory`：已完成的清除（点名身份上留着已清除墓碑）答 `already-absent`；点名身份上什么都没有报 `STORAGE_NOT_FOUND`（与记忆一节的口径相同）。
 46. **观察读**：Node Host 对所有 kind 都提供 `observations(kind)`。App 若自己包了 `host.storage.get` / `list` 做计数或注入，读路径可能已经不经过它们。
 
-### 权限口（本 PR）
+### 权限口（#173）
 
 47. **挂了权限口，长期授权只存 App 一处。** 人「允许（长期有效）」后 SDK 调 `recordGrant`，交回的 `grantId` 记在这笔 Effect 上；`effects.remembered()` 不再含人记住的批准，Work 不要再从这里读来落盘。「仅允许本次」和只活一轮的批准留在 SDK 内存、不经 Port，审批结果 `PendingOutcome.lifespan` 写明 `permanent` / `once`，供 Work 进工作记录。
 48. **求值顺序里 App 的回答各在其位。** 硬拒表与组织 / 项目地板永远在前，App 盖不过。App 的 `deny` 在显式拒绝那一档，`detail` 原样回到 `PolicyDecision.detail`（不落盘）。候选授权在「已有授权」那一档逐条用 SDK 的 `approvalCovers` 判，第一条盖得住的放行（带 `grantId` 和 `via`）；组织 / 项目要问的照样免不掉。App 的直接 `allow` 落在普通允许那一档，盖不住逃出沙箱、沙箱内点名多要和上传。回 `undefined` 与没挂一样。
 49. **失败不放行。** `check` 抛错按「问」处理（`neverPrompt` 下即拒），记 `permission-check-failed`；`recordGrant` 失败时这一笔照做、下次再问，记 `permission-record-failed`。都不重试。
+
+### 模型（#174）
+
+50. **请求体积交给对方判。** 发送前不再卡 4 MiB；对方回 413 时当成「请求过大」，压缩一次再续（压缩次数有上限），不原样重发。花费仍由 token 预算与上下文窗口管。
+51. **零参数工具调用不再被误判截断。** Anthropic 在块结束时就把 `{}` 发出；OpenAI 一侧等流结束再发，不再提前发空参数（并行调用的参数不会丢）。
+52. **语音 / 转写 / 图片更宽容。** 转写分段缺时间时文本照常返回、分段为空；明确返回的空串按静音处理；图片 MIME 归一化（参数、大小写、`image/jpg`）；一次念多少字、一次出几张图由服务商决定；语音音频大小由 `config.resource.publish.maxBytes` 在 JS 一侧限住（Tauri 等不收 `maxResponseBytes` 的 Host 也能用）。错误只带闭集 `providerReason`，不带服务商原话；服务商答了之后再取消，用量照样记账。
+53. **默认档只给支持它的协议。** 配置里的 `reasoningEffort` 默认值不再带给不支持的协议；流里的忙 / 限流错误带 `retryable: true`；按用途解析模型时跳过已停用的。
+54. **探测更像真调用。** `probeModel` 的请求体由该协议的 adapter 组装，`max_tokens` 默认 16（`config.model.probeMaxTokens`）；探测成功会清掉之前记下的失败。Anthropic 默认 `max_tokens` 仍是 4096，可用 `config.model.maxOutputTokens` 改。
+
+### Context（本 PR）
+
+55. **压缩摘录宽容。** 摘录先逐字找，找不到再按空白归一找，存进去的永远是原记录里的原文；坏的那条跳过，好的照收；交了摘录却一条都对不上时整次拒绝，旧段不动。压缩不再要求摘要里写全系统工具名。
+56. **压缩出处保留相对路径与中文名。** 绝对路径、`~`、盘符、`..` 和破坏格式的字符仍会让整条出处被省略。
+57. **指令文件。** 按相对路径的整段后缀匹配（`.prologue/instructions.md` 不再误认 `src/instructions.md`）。默认上限 `MAX_INSTRUCTION_CHARS` 放宽到 100000，可用 `config.context.maxInstructionChars` 改。超过 Host 整份读上限的文件改读开头一段并留截断标记，不再悄悄消失。
+58. **不再因小偏差报错。** 规则里一个坏的通配只跳过它自己（`skipped[].why` 写明）；Context 打包时认不出的 `zone` 按静态处理（开跑入口与协议线路仍拒，另一刀做）。续聊里的运行时事实只留 `{ kind, steerId }`，不再带 `note` 文字：Work 若解析过这段文字要删掉。
 
 ## C. 新增（可选）
 
@@ -238,15 +256,17 @@ App 若按错误码分支，要改：
 - 插件 / 场景包 / 工具（#167）：`createRuntime({ packResolver })`、`PackResolver`、`PackResolution`；`AuditKind "pack-restore-failed"`；`PermissionSummary.contributedTools`（贡献的工具及各自副作用种类，给安装征求同意用）；`PluginManifest.name?` / `official?`、`ScenarioPack.name?` / `official?` / `source?: PackageSource`；`PluginSource.digest?`。
 - 效应 5 档（#168）：`ApprovalPolicy`、`ApprovalTier`、`ApprovalStance`、`resolveApprovalPolicy`、`Runtime.approval`；`DecisionVia`、`effectKindOf`；`readAgentMode`（#172 起直接返回 `AgentMode`）、`KnownModeName`；`ToolRegistration.subjectOf?`。
 - Host 存储（#170）：`StorageListPage.damaged?`、`StorageObservation.damaged?`、观察分页结果的 `damaged?`、`RegistryScanPage.damaged?`；`NodeHostOptions.detached?` / `allowedRoots?` / `envCredentials?` / `env?` / `observationCache?`；`NodeHost.envCredentials`。
-- 权限口（本 PR）：`createRuntime({ permissions: { port, identity, deriveIdentity? } })`、`startAgentRun({ identity? })`；类型 `PermissionPort`、`PermissionIdentity`、`PermissionTarget`、`PermissionCheck`、`PermissionAnswer`、`PermissionCandidate`、`PermissionCoverage`、`PermissionGrant`、`PermissionRevocation`、`RuntimePermissions`；`PolicyDecision.grantId?` / `detail?`、`Effect.grantId?`、`PendingOutcome.lifespan?`。
+- 权限口（#173）：`createRuntime({ permissions: { port, identity, deriveIdentity? } })`、`startAgentRun({ identity? })`；类型 `PermissionPort`、`PermissionIdentity`、`PermissionTarget`、`PermissionCheck`、`PermissionAnswer`、`PermissionCandidate`、`PermissionCoverage`、`PermissionGrant`、`PermissionRevocation`、`RuntimePermissions`；`PolicyDecision.grantId?` / `detail?`、`Effect.grantId?`、`PendingOutcome.lifespan?`。
+- 模型（#174）：`config.model.maxOutputTokens`、`config.model.probeMaxTokens`；转写 `responseFormat`（`TranscriptFormat`：`json` / `verbose_json`）；语音、转写、TypeSafe 支持 `auth: "none"`（本机无密钥）与 `signal`；导出 `SpeechTarget`。
+- Context（本 PR）：`InstructionFile.truncated?`。
 
 ## D. 注意事项
 
-- **权限口的几处边界（本 PR）。**
+- **权限口的几处边界（#173）。**
   - `scope` 与 `principal` 是 App 给的不透明值，SDK 原样带回；子代理 / 分叉用 `deriveIdentity`，不给就沿用父级身份。
   - 路径目标的 `rootId` 是这一跑授权根的 id；App 直接准备、不在任何一跑里的路径提案为空串（稳定 rootId 另一刀做）。
   - 数据源改写没有对应的目标种类：`check` 不会被问到，「记住」它退化为只批这一次，并记一条 `permission-record-failed`。
-  - `onRevoked` 本 PR 还没订阅（下一刀接撤销与中止）。
+  - `onRevoked` #173 还没订阅（下一刀接撤销与中止）。
 - **`kernel.versionedKey` 刻意保留（#167）**：函数契约与目标仍带版本，还在用它拼 `id@version`；插件、场景包、Skill、角色、工具已不再用。
 - **App 的登记器自己区分同名插件工具（#167）**：`DomainRegistrar.admit` 收到的 `BoundPlugin.manifest.id` 是任意非空字符串，App 若拿它当文件名或存储键，要自己编码或拒掉 `/`、`\`、`..`、NUL 与绝对路径。
 

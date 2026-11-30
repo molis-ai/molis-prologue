@@ -1,4 +1,4 @@
-import { createPrologueError, type ClockReading } from "../../kernel/core/index.js";
+import { createPrologueError, isPrologueError, type ClockReading } from "../../kernel/core/index.js";
 
 /** Context assembly slice needed from module configuration. */
 export interface AgentContextConfig {
@@ -35,7 +35,30 @@ import {
 import type { AgentOpeningMessage } from "./compaction-history.js";
 import type { QueuedInput } from "../../session/core/index.js";
 import type { ModelMessage } from "../../model/core/index.js";
-import type { WorkspaceReader } from "../../workspace/core/index.js";
+import { MAX_READ_LINES, type WorkspaceReader } from "../../workspace/core/index.js";
+
+/**
+ * 读一份项目指令。这一层没有、或读不了，就是没有——跳过，不当成失败。
+ *
+ * **超过 Host 整份读上限的不悄悄消失**：改按行窗读开头那一段，交给
+ * `selectInstructions` 截断并留痕；连行窗也读不下（超过大读上限）时，
+ * 进包的是一条只有路径和截断痕的说明，人和模型都看得见它在、只是没带上正文。
+ */
+async function readInstructionFile(reader: WorkspaceReader, path: string): Promise<InstructionFile | undefined> {
+  const tooLarge = (error: unknown): boolean => isPrologueError(error) && error.code === "WORKSPACE_TOO_LARGE";
+  try {
+    const file = await reader.read({ path, fromRoot: true });
+    return { path, text: file.text };
+  } catch (error) {
+    if (!tooLarge(error)) return undefined;
+  }
+  try {
+    const head = await reader.read({ path, fromRoot: true, lines: { from: "head", take: MAX_READ_LINES } });
+    return { path, text: head.text, ...(head.truncated ? { truncated: true } : {}) };
+  } catch (error) {
+    return tooLarge(error) ? { path, text: "", truncated: true } : undefined;
+  }
+}
 
 /** App 在发起一次 Agent 时能配的上下文选项。 */
 export interface AgentContextOptions {
@@ -223,11 +246,9 @@ export async function assembleAgentContext(input: ({
     for (const layer of instructionLayers(input.workingDirectory)) {
       for (const name of input.config.instructionNames) {
         const path = layer === "." ? name : `${layer}/${name}`;
-        try {
-          const file = await input.reader.read({ path, fromRoot: true });
-          repository.push({ path, text: file.text });
-        } catch {
-          // 这一层没有这份说明，或读不了。跳过，不当成失败。
+        const file = await readInstructionFile(input.reader, path);
+        if (file !== undefined) {
+          repository.push(file);
         }
       }
     }
