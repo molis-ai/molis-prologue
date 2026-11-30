@@ -1,11 +1,11 @@
 import type { ExactRef } from "../../kernel/core/index.js";
-import type { MemoryEntry } from "./memory-record.js";
+import type { MemoryRecord } from "./memory-record.js";
 import type { MemoryRecallReference, RecallQuery } from "./memory-recall.js";
 
 /** Query-local, permission-filtered access. No physical counts or storage cursors leave this port. */
 export interface MemoryRecallReader {
-  next(input: { readonly limit: number }): Promise<Readonly<{ readonly entries: readonly MemoryEntry[]; readonly done: boolean }>>;
-  read(reference: MemoryRecallReference): Promise<MemoryEntry | undefined>;
+  next(input: { readonly limit: number }): Promise<Readonly<{ readonly entries: readonly MemoryRecord[]; readonly done: boolean }>>;
+  read(reference: MemoryRecallReference): Promise<MemoryRecord | undefined>;
 }
 
 /** Supplied by the implementation; omitted values are unknown, never assumed to be zero. */

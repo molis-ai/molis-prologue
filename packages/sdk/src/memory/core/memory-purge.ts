@@ -1,13 +1,13 @@
 import { createPrologueError, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
 import { snapshotMemoryContent } from "./content.js";
 import { memoryAccessTarget, type MemoryAccess } from "./access.js";
-import { assertMemoryPurge, checkMemoryCancellation, type MemoryEntry, type MemoryPurgeOptions } from "./memory-record.js";
+import { assertMemoryPurge, checkMemoryCancellation, type MemoryRecord, type MemoryPurgeOptions } from "./memory-record.js";
 import type { MemoryRecords } from "./memory-storage.js";
 import { prepareSessionPurge } from "./purge-selection.js";
 
 /** Physical removal stays on the original Memory queue, logical mutation and Host CAS. */
 export async function purgeMemory(records: MemoryRecords, access: MemoryAccess,
-  mutate: (access: MemoryAccess, ref: ExactRef<"memory">, options: MemoryPurgeOptions) => Promise<MemoryEntry>,
+  mutate: (access: MemoryAccess, ref: ExactRef<"memory">, options: MemoryPurgeOptions) => Promise<MemoryRecord>,
   ref: ExactRef<"memory">, options: MemoryPurgeOptions): Promise<
       { readonly status: "completed"; readonly version: number } | { readonly status: "already-absent" }
     > {
@@ -17,7 +17,7 @@ export async function purgeMemory(records: MemoryRecords, access: MemoryAccess,
       options = snapshotMemoryContent(options, access.contentLimits, { signal: true });
       assertMemoryPurge(options);
       options = { ...options };
-      return records.enqueueCreation(async () => {
+      return records.enqueueWrite(async () => {
         assertMemoryPurge(options);
         const selected = await prepareSessionPurge(access, records.input.store, ref, options);
         if (selected.absent) return { status: "already-absent" } as const;

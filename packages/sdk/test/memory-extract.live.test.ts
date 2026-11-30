@@ -59,8 +59,8 @@ describe("Agent 完成不自动提炼记忆", () => {
         expect(await runtime.memoryCandidates.list(scope)).toEqual([]);
       }
       expect(fixture.authorizations.filter((request) => request.action !== "read")).toEqual([]);
-      expect(commit.mock.calls.filter(([input]) => [`${APP.appId}~memories`, `${APP.appId}~memory-candidates`].includes(input.kind))).toEqual([]);
-      expect(commitBatch.mock.calls.flatMap(([inputs]) => inputs).filter((input) => [`${APP.appId}~memories`, `${APP.appId}~memory-candidates`].includes(input.kind))).toEqual([]);
+      expect(commit.mock.calls.filter(([input]) => input.kind === `${APP.appId}~memories`)).toEqual([]);
+      expect(commitBatch.mock.calls.flatMap(([inputs]) => inputs).filter((input) => input.kind === `${APP.appId}~memories`)).toEqual([]);
       expect(runtime.ledgerFailures).toEqual([]);
     } finally {
       await runtime.shutdown();

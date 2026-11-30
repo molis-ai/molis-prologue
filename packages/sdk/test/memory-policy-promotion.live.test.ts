@@ -17,7 +17,7 @@ const deferred = () => { let resolve!: () => void; const promise = new Promise<v
 async function ready(input: { dir?: string; decide?: MemoryPromotionPolicy["decide"]; onPromoted?: MemoryPromotionPolicy["onPromoted"] } = {}) {
   const dir = input.dir ?? mkdtempSync(join(tmpdir(), "prologue-policy-promotion-"));
   if (!dirs.includes(dir)) dirs.push(dir);
-  const state = { grant: true, source: true, time: 1000, decide: 0, writes: 0, promoted: [] as MemoryPromoted[] };
+  const state = { grant: true, source: true, time: 1000, decide: 0, writes: 0, promoted: [] as MemoryPromoted[], revoke: new AbortController() };
   const fixture = memoryFixture(APP.appId, [OWNER], ["write", "approve", "read"]);
   const policy = { ...fixture.config.memory, preset: "assisted" as const, matrix: { default: { ...fixture.config.memory.matrix!.default,
     write: { approval: "person-or-policy" as const } } } };
@@ -28,7 +28,7 @@ async function ready(input: { dir?: string; decide?: MemoryPromotionPolicy["deci
   const host = createNodeHost({ storageRoot: join(dir, "sdk") }), clock = host.readClock.bind(host);
   host.readClock = async () => ({ ...await clock(), wallTimeMs: state.time });
   const runtime = await createRuntime({ app: APP, host, config: { memory: policy }, memoryPromotion: promotion,
-    memoryAuthority: { ...fixture.memoryAuthority, authorize: async (request) => ({ allowed: state.grant && (await fixture.memoryAuthority.authorize(request)).allowed }) },
+    memoryAuthority: { ...fixture.memoryAuthority, authorize: async (request) => ({ allowed: state.grant && (await fixture.memoryAuthority.authorize(request)).allowed, revoked: state.revoke.signal }) },
     memorySources: {
       resolve: async () => state.source ? [SOURCE] : [],
       check: async (request) => state.source && request.identities.every((one) => one.eventId === SOURCE.eventId && one.version === SOURCE.version),
@@ -36,9 +36,11 @@ async function ready(input: { dir?: string; decide?: MemoryPromotionPolicy["deci
   runtimes.push(runtime);
   const commit = host.storage.commit.bind(host.storage);
   host.storage.commit = async (request) => { if (request.kind.endsWith("~memories")) state.writes += 1; return commit(request); };
-  const propose = (withSource = true, expiry?: number, basis: "explicit" | "repeated" | "inferred" | null = "explicit") => runtime.memoryCandidates.propose({ ...OWNER, text: "Use pnpm", origin: "person preference",
+  const propose = async (withSource = true, expiry?: number, basis: "explicit" | "repeated" | "inferred" | null = "explicit") => { const proposed = await runtime.memoryCandidates.propose({ ...OWNER, text: "Use pnpm", origin: "person preference",
     ...(withSource ? { sources: [{ eventId: SOURCE.eventId, version: SOURCE.version }] } : {}),
     meta: { ...(basis === null ? {} : { basis }), ...(expiry === undefined ? {} : { expiresAtMs: expiry }) } }, { operationId: "draft-1", expectedVersion: 0 });
+    // Count only what a decision writes: the proposal itself is the candidate record.
+    state.writes = 0; return proposed; };
   return { dir, state, runtime, host, propose };
 }
 
@@ -49,12 +51,13 @@ describe("App 策略晋升：一次决定、一次原子 candidate → active �
     expect(entry.meta.approvedBy).toEqual({ by: "policy", ...POLICY });
     expect(a.state).toMatchObject({ decide: 1, writes: 1 });
     await expect.poll(() => a.state.promoted).toEqual([{ appId: APP.appId, operationId: OP.operationId,
-      candidate: { ref: candidate.ref, version: 1 }, ...POLICY, entry: { ref: entry.ref, version: 1 } }]);
+      candidate: { ref: candidate.ref, version: 1 }, ...POLICY, entry: { ref: candidate.ref, version: 2 } }]);
     const b = await ready({ dir: a.dir }); b.state.source = false;
-    await b.runtime.memoryCandidates.hydrate([OWNER]);
+    await b.runtime.memory.hydrate([OWNER]);
     expect(await b.runtime.memoryCandidates.promote(candidate.ref, POLICY, OP)).toEqual(entry);
     expect(b.state).toMatchObject({ decide: 0, writes: 0 });
-    expect((await b.runtime.memoryCandidates.get(candidate.ref))?.state).toBe("promoted");
+    expect(await b.runtime.memoryCandidates.get(candidate.ref)).toBeUndefined();
+    expect(await b.runtime.memory.get(candidate.ref)).toMatchObject({ status: "active", version: 2 });
   });
   it("固定替换由策略批准后改写原目标；后继人工编辑沿公开 CAS 保护", async () => {
     const a = await ready(), old = await a.runtime.memory.write({ ...OWNER, text: "Use npm", origin: "person" }), candidate = await a.propose();
@@ -70,15 +73,15 @@ describe("App 策略晋升：一次决定、一次原子 candidate → active �
     const candidate = await a.propose();
     await expect(a.runtime.memoryCandidates.promote(candidate.ref, POLICY, OP)).rejects.toMatchObject({ code: "MEMORY_PROMOTION_HELD" });
     expect(a.state.writes).toBe(0);
-    await a.runtime.memoryCandidates.discard(candidate.ref, { operationId: "discard", expectedVersion: 1 });
-    expect((await a.runtime.memoryCandidates.get(candidate.ref))?.state).toBe("discarded");
+    await a.runtime.memory.remove(candidate.ref, { operationId: "discard", expectedVersion: 1 });
+    expect(await a.runtime.memoryCandidates.get(candidate.ref)).toBeUndefined();
   });
   it.each([null, "inferred"] as const)("basis %s 能否晋升由 App decide 决定", async (basis) => {
     const a = await ready({ decide: (request) => request.proposed.meta.basis === undefined || request.proposed.meta.basis === "inferred" ? "hold" : "promote" });
     const held = await a.propose(false, undefined, basis);
     await expect(a.runtime.memoryCandidates.promote(held.ref, POLICY, OP)).rejects.toMatchObject({ code: "MEMORY_PROMOTION_HELD" });
     const b = await ready(), candidate = await b.propose(false, undefined, basis);
-    expect(await b.runtime.memoryCandidates.promote(candidate.ref, POLICY, OP)).toMatchObject({ text: "Use pnpm", version: 1 });
+    expect(await b.runtime.memoryCandidates.promote(candidate.ref, POLICY, OP)).toMatchObject({ text: "Use pnpm", version: 2, status: "active" });
   });
   it.each(["source", "policy", "permission"] as const)("%s 不满足时不调用 decide、零正式写", async (reason) => {
     const a = await ready(), candidate = await a.propose();
@@ -95,7 +98,8 @@ describe("App 策略晋升：一次决定、一次原子 candidate → active �
     const observed = a.runtime.memoryCandidates.promote(candidate.ref, POLICY, { ...OP, signal: control.signal }, { meta }).catch((error: unknown) => error);
     await entered.promise;
     if (reason === "source") a.state.source = false;
-    if (reason === "permission") a.state.grant = false;
+    // The App withdraws the operation's one decision while the policy is still thinking (C-09).
+    if (reason === "permission") { a.state.grant = false; a.state.revoke.abort(); }
     if (reason === "expiry") a.state.time = 2000;
     if (reason === "cancel") control.abort();
     release.resolve(); expect(await observed).toMatchObject({ code: { source: "MEMORY_NOT_ACCEPTED", permission: "MEMORY_SCOPE_DENIED", expiry: "MEMORY_CANDIDATE_EXPIRED", cancel: "CANCELLED" }[reason] });
@@ -111,23 +115,23 @@ describe("App 策略晋升：一次决定、一次原子 candidate → active �
     expect(JSON.stringify(result, Object.getOwnPropertyNames(result))).not.toContain(privateValue);
     expect(result).not.toHaveProperty("cause");
     expect(a.state.writes).toBe(0);
-    expect((await a.runtime.memoryCandidates.get(candidate.ref))?.state).toBe("pending");
+    expect(await a.runtime.memoryCandidates.get(candidate.ref)).toMatchObject({ status: "candidate", version: 1 });
   });
   it("onPromoted 失败不改已提交结果，也不重做", async () => {
     const a = await ready({ onPromoted: () => { throw new Error("history service down"); } }), candidate = await a.propose();
-    expect(await a.runtime.memoryCandidates.promote(candidate.ref, POLICY, OP)).toMatchObject({ version: 1 });
-    expect((await a.runtime.memoryCandidates.get(candidate.ref))?.state).toBe("promoted");
+    expect(await a.runtime.memoryCandidates.promote(candidate.ref, POLICY, OP)).toMatchObject({ version: 2, status: "active" });
+    expect(await a.runtime.memory.get(candidate.ref)).toMatchObject({ version: 2, status: "active" });
     const b = await ready({ onPromoted: async () => { throw new Error("history service down"); } }), other = await b.propose();
-    expect(await b.runtime.memoryCandidates.promote(other.ref, POLICY, OP)).toMatchObject({ version: 1 });
+    expect(await b.runtime.memoryCandidates.promote(other.ref, POLICY, OP)).toMatchObject({ version: 2 });
   });
   it("同操作跨 Runtime 在途竞争只有一个正式版本", async () => {
     const entered = deferred(), release = deferred();
     const a = await ready({ decide: async () => { entered.resolve(); await release.promise; return "promote" as const; } }), candidate = await a.propose();
-    const b = await ready({ dir: a.dir }); await b.runtime.memoryCandidates.hydrate([OWNER]);
+    const b = await ready({ dir: a.dir }); await b.runtime.memory.hydrate([OWNER]);
     const pending = a.runtime.memoryCandidates.promote(candidate.ref, POLICY, OP).catch((error: unknown) => error);
     await entered.promise; const winner = await b.runtime.memoryCandidates.promote(candidate.ref, POLICY, OP); release.resolve(); await pending;
-    const c = await ready({ dir: a.dir }); await c.runtime.memoryCandidates.hydrate([OWNER]);
-    expect(await c.runtime.memoryCandidates.promote(candidate.ref, POLICY, OP)).toMatchObject({ ref: winner.ref, version: 1 });
+    const c = await ready({ dir: a.dir }); await c.runtime.memory.hydrate([OWNER]);
+    expect(await c.runtime.memoryCandidates.promote(candidate.ref, POLICY, OP)).toMatchObject({ ref: winner.ref, version: 2 });
     expect(await c.runtime.memory.list(OWNER)).toHaveLength(1);
   });
 });

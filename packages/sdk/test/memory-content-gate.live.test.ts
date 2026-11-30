@@ -71,7 +71,7 @@ describe("Memory pre-serialization content gate", () => {
       () => runtime.memory.setMeta(entry.ref, { ...entry.meta, evidence: [{ kind: "quote", ref: SECRET }] }, condition()),
       () => runtime.memory.write({ ...clean(), mode: "replace" as const, key: KEY, ref: entry.ref, meta: entry.meta,
         expectedVersion: 1, operationId: "replace", tags: [SECRET] }),
-      () => runtime.memory.pause(entry.ref, SECRET, condition()),
+      () => runtime.memory.disable(entry.ref, SECRET, condition()),
       () => runtime.memory.disable(entry.ref, SECRET, condition()),
       () => runtime.memory.resume(entry.ref, condition(SECRET)),
       () => runtime.memory.remove(entry.ref, condition(SECRET)),
@@ -94,7 +94,7 @@ describe("Memory pre-serialization content gate", () => {
       () => runtime.memoryCandidates.promote(candidate.ref, { policy: "policy", version: 1 }, condition(), { meta: { source: SECRET } }),
       () => runtime.memoryCandidates.settleInto(candidate.ref, { ref: entry.ref, expectedVersion: 1,
         change: { text: "Use bun", meta: { ...entry.meta, appliesWhen: { goals: [SECRET] } } } }, { by: "person" }, condition()),
-      () => runtime.memoryCandidates.discard(candidate.ref, condition(SECRET)),
+      () => runtime.memory.remove(candidate.ref, condition(SECRET)),
     ]) await zeroWrite(root, action);
     expect(await runtime.memoryCandidates.get(candidate.ref)).toEqual(candidate);
     expect(await runtime.memory.get(entry.ref)).toEqual(entry);
@@ -140,8 +140,8 @@ describe("Memory pre-serialization content gate", () => {
     const closingOptions = Object.defineProperty({ expectedVersion: candidate.version }, "operationId",
       { enumerable: true, get() { invoked++; return "close"; } }) as ReturnType<typeof condition>;
     const actions = [
-      () => runtime.memoryCandidates.discard(candidate.ref, closingOptions),
-      () => runtime.memoryCandidates.expire(candidate.ref, closingOptions),
+      () => runtime.memory.remove(candidate.ref, closingOptions),
+      () => runtime.memory.remove(candidate.ref, closingOptions),
       () => runtime.memory.write({ ...clean(), meta: trap }),
       () => runtime.memory.setMeta(entry.ref, hook, condition()),
       () => runtime.memory.update(entry.ref, { text: "safe", meta: trap }, condition()),
@@ -200,10 +200,11 @@ describe("Memory pre-serialization content gate", () => {
     expect(await runtime.memoryCandidates.accept(candidate.ref, options)).toEqual(accepted);
     expect(disk(root)).toEqual(before);
     const fresh = await ready({}, root);
-    await fresh.runtime.memoryCandidates.hydrate([OWNER]);
+    await fresh.runtime.memory.hydrate([OWNER]);
     expect(await fresh.runtime.memoryCandidates.accept(candidate.ref, options)).toEqual(accepted);
     expect(await fresh.runtime.memory.list(OWNER)).toEqual([accepted]);
-    expect((await fresh.runtime.memoryCandidates.get(candidate.ref))?.state).toBe("accepted");
+    expect(accepted).toMatchObject({ ref: candidate.ref, status: "active" });
+    expect(await fresh.runtime.memoryCandidates.get(candidate.ref)).toBeUndefined();
   });
 
   it("edits an idempotent creation without charging its encoded input a second time", async () => {
@@ -249,7 +250,7 @@ describe("Memory pre-serialization content gate", () => {
     const fresh = await ready({}, root);
     expect((await fresh.runtime.memory.list(OWNER))[0]!.text).toBe(SECRET);
     await zeroWrite(root, () => fresh.runtime.memory.setMeta(entry.ref, entry.meta, condition()));
-    await zeroWrite(root, () => fresh.runtime.memory.pause(entry.ref, "unused", condition()));
+    await zeroWrite(root, () => fresh.runtime.memory.disable(entry.ref, "unused", condition()));
     await fresh.runtime.memory.remove(entry.ref, condition("forget"));
     const erased = new TextDecoder().decode(await fresh.runtime.store.readSecure({ kind: "memories", id: record.id }));
     expect(erased).not.toContain(SECRET);
@@ -259,10 +260,11 @@ describe("Memory pre-serialization content gate", () => {
     const { runtime, root } = await ready();
     const entry = await runtime.memory.write({ ...clean(), mode: "reject", key: KEY, expectedVersion: 0, operationId: "create" });
     const candidate = await runtime.memoryCandidates.propose(clean(), { expectedVersion: 0, operationId: "propose-269" });
-    for (const kind of ["memories", "memory-candidates"] as const) {
-      const record = (await runtime.store.list({ kind })).records[0]!;
+    for (const id of [entry.ref.id, candidate.ref.id]) {
+      const kind = "memories" as const;
+      const record = (await runtime.store.list({ kind })).records.find((one) => one.id.includes(id))!;
       const body = JSON.parse(new TextDecoder().decode(await runtime.store.readSecure({ kind, id: record.id })));
-      if (kind === "memories") body.creationInput = JSON.stringify({ ...clean(), text: SECRET });
+      if (id === entry.ref.id) body.creationInput = JSON.stringify({ ...clean(), text: SECRET });
       else body.text = SECRET;
       await runtime.store.commit({ kind, id: record.id, expectedVersion: record.version,
         metadata: record.metadata, secureBody: new TextEncoder().encode(JSON.stringify(body)) });
@@ -275,11 +277,11 @@ describe("Memory pre-serialization content gate", () => {
     await zeroWrite(root, () => fresh.runtime.memoryCandidates.settleInto(candidate.ref,
       { ref: entry.ref, expectedVersion: 1, change: { text: "A safe correction" } }, { by: "person" }, condition()));
     await fresh.runtime.memory.remove(entry.ref, condition("forget"));
-    const closed = await fresh.runtime.memoryCandidates.discard(candidate.ref, condition("discard"));
-    expect(closed.state).toBe("discarded");
-    await fresh.runtime.memoryCandidates.purge(candidate.ref, { expectedVersion: closed.version, operationId: "purge" });
+    const closed = await fresh.runtime.memory.remove(candidate.ref, condition("discard"));
+    expect(closed).toMatchObject({ tombstoned: true, text: "" });
+    await fresh.runtime.memory.purge(candidate.ref, { expectedVersion: closed.version, operationId: "purge" });
     expect(await fresh.runtime.memoryCandidates.list(OWNER)).toEqual([]);
-    const record = (await fresh.runtime.store.list({ kind: "memories" })).records[0]!;
+    const record = (await fresh.runtime.store.list({ kind: "memories" })).records.find((one) => one.id.includes(entry.ref.id))!;
     expect(new TextDecoder().decode(await fresh.runtime.store.readSecure({ kind: "memories", id: record.id }))).not.toContain(SECRET);
   });
 });

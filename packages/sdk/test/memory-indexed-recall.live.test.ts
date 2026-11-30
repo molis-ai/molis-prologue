@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   createPrologueError, createRuntime, isTerminalEventType,
-  type MemoryEntry, type MemoryPolicyRecipe, type MemoryPolicyRow, type MemoryRecallReader,
+  type MemoryRecord, type MemoryPolicyRecipe, type MemoryPolicyRow, type MemoryRecallReader,
   type MemoryRecaller, type ModelEvent, type Run, type Runtime,
 } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
@@ -86,7 +86,7 @@ const operations = (io: Awaited<ReturnType<typeof fixture>>["io"]) => io.pages.l
 
 describe("indexed recall and explicit keyword fallback share one reader", () => {
   it("keeps an exposed first page, original cursor and remaining discovery allowance, reading each body once", async () => {
-    let old: MemoryRecallReader | undefined, first: MemoryEntry | undefined;
+    let old: MemoryRecallReader | undefined, first: MemoryRecord | undefined;
     const f = await fixture({ recaller: { algorithm: "custom-query", async recall({ reader }) {
       old = reader; first = (await reader.next({ limit: 1 })).entries[0]; return failed();
     } } });
@@ -123,7 +123,7 @@ describe("indexed recall and explicit keyword fallback share one reader", () => 
   });
 
   it.each(["narrow", "wide-prefix", "wide-prefix-limit"] as const)("retains conservative %s behavior without a native rediscovery", async mode => {
-    let target: MemoryEntry;
+    let target: MemoryRecord;
     const f = await fixture({ recaller: { algorithm: "custom-query", async recall({ reader }) {
       await reader.read({ ...OWNER, ref: target.ref, version: target.version }); return failed();
     } }, rows: [
@@ -157,7 +157,7 @@ describe("indexed recall and explicit keyword fallback share one reader", () => 
   });
 
   it.each(["revoke-entry", "change", "delete"] as const)("rejects %s before indexed fallback delivers a stale canonical", async change => {
-    const gate = barrier(); let issued: MemoryEntry;
+    const gate = barrier(); let issued: MemoryRecord;
     const f = await fixture({ recaller: { algorithm: "custom-query", async recall({ reader }) {
       issued = (await reader.next({ limit: 1 })).entries[0]!; gate.enter(); await gate.wait; return failed();
     } } });

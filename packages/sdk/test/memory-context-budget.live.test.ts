@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import {
   assembleAgentContext, createRuntime, isTerminalEventType,
-  type AgentLoop, type AssembleAgentContext, type MemoryEntry, type MemoryPolicyConfig,
+  type AgentLoop, type AssembleAgentContext, type MemoryRecord, type MemoryPolicyConfig,
   type ModelEvent, type Run, type TokenCounter,
 } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
@@ -116,7 +116,7 @@ async function fixture(options: {
       },
     });
     const active = runtime;
-    const entries: MemoryEntry[] = [];
+    const entries: MemoryRecord[] = [];
     for (const text of options.texts ?? [SMALL]) entries.push(await active.memory.write({ ...OWNER, text, origin: ORIGIN }));
     if (options.restricted !== undefined) await active.memory.write({ ...OWNER, text: options.restricted, origin: ORIGIN, meta: { source: "imported" } });
     const reader = active.characters.create({ id: "reader", name: "Reader", role: "Read saved conventions", tools: [],

@@ -409,7 +409,7 @@ describe("✅ 研究：证据有界、是数据、不会变成别的东西", () 
     expect(holder.every((m) => m.role === "tool")).toBe(true);
 
     // 没有记忆候选，哪个作用域都没有；项目里没有新文件。
-    expect((await f.runtime.store.list({ kind: "memory-candidates" })).records.filter((one) => !one.tombstoned)).toHaveLength(0);
+    expect((await f.runtime.store.list({ kind: "memories" })).records.filter((one) => !one.tombstoned)).toHaveLength(0);
     expect(r.events.filter((e) => e.type === "awaiting-approval")).toHaveLength(0);
   }, 30_000);
 
@@ -582,7 +582,7 @@ describe("✅ 研究：App 驱动的研究闭环（资料源 → 搜 → 抽取 
     // App 自己形成主张：只拿引用和抽出来的那一句。SDK 里没有「决定」这种对象，也没有谁替它写。
     const claim = { statement: extraction.text, evidence: [extraction.citation] };
     expect(claim.evidence[0]?.sourceRef).toEqual(source.ref);
-    expect((await f.runtime.store.list({ kind: "memory-candidates" })).records.filter((one) => !one.tombstoned)).toHaveLength(0);
+    expect((await f.runtime.store.list({ kind: "memories" })).records.filter((one) => !one.tombstoned)).toHaveLength(0);
     expect(calls).toHaveLength(1);
   }, 30_000);
 
@@ -830,7 +830,7 @@ describe("✅ 研究：带研究场景包", () => {
 
     // 站点上只有 App 自己摄入的那一次，Agent 没有多抓。
     expect(f.site.hits("/alpha")).toBe(1);
-    expect((await f.runtime.store.list({ kind: "memory-candidates" })).records.filter((one) => !one.tombstoned)).toHaveLength(0);
+    expect((await f.runtime.store.list({ kind: "memories" })).records.filter((one) => !one.tombstoned)).toHaveLength(0);
   }, 30_000);
 });
 

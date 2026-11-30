@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createMemoryStore, createRuntime, type MemoryAuthorizationRequest, type MemoryEntry, type Runtime } from "../src/index.js";
+import { createMemoryStore, createRuntime, type MemoryAuthorizationRequest, type MemoryRecord, type Runtime } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 import { withoutObservations } from "./support/node-host.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
@@ -42,7 +42,7 @@ async function ready(options: { root?: string; atMs?: number; now?: () => number
   return { root, host, runtime, task, revoke };
 }
 const input = (text = "Use pnpm") => ({ ...OWNER, text, origin: "person" });
-const condition = (entry: MemoryEntry, operationId: string) => ({ expectedVersion: entry.version, operationId });
+const condition = (entry: MemoryRecord, operationId: string) => ({ expectedVersion: entry.version, operationId });
 async function persisted(runtime: Runtime) {
   const record = (await runtime.store.list({ kind: "memories" })).records[0]!;
   const value = JSON.parse(new TextDecoder().decode(await runtime.store.readSecure({ kind: "memories", id: record.id })));
@@ -51,7 +51,7 @@ async function persisted(runtime: Runtime) {
 
 // MEM-04/15/28/29/34/40: public Runtime and real Node storage; no model calls or real Home.
 describe("memory disable and explicit recovery", () => {
-  it.each(["pause", "disable"] as const)("allows management %s after expiry without renewing, editing or restoring the memory", async (action) => {
+  it.each(["disable"] as const)("allows management %s after expiry without renewing, editing or restoring the memory", async (action) => {
     const atMs = 1_900_000_000_000, first = await ready({ atMs });
     const entry = await first.runtime.memory.write({ ...input(), mode: "reject", key: KEY, expectedVersion: 0, operationId: "create-expiring",
       meta: { expiresAtMs: atMs + 1 } });
@@ -60,7 +60,7 @@ describe("memory disable and explicit recovery", () => {
     await reopened.runtime.memory.hydrate([OWNER]);
     const stopped = await reopened.runtime.memory[action](entry.ref, "expired basis", condition(entry, "stop-expired"));
     expect(stopped).toMatchObject({ ref: entry.ref, text: entry.text, key: KEY, version: 2, meta: entry.meta });
-    expect(stopped[action === "pause" ? "paused" : "disabled"]).toEqual({ reason: "expired basis", atMs: atMs + 2 });
+    expect(stopped.disabled).toEqual({ reason: "expired basis", atMs: atMs + 2 });
     await reopened.runtime.shutdown();
     const third = await ready({ root: first.root, atMs: atMs + 3 });
     await third.runtime.memory.hydrate([OWNER]);
@@ -101,7 +101,7 @@ describe("memory disable and explicit recovery", () => {
     expect(writes).toBe(0); expect(await current.runtime.memory.get(entry.ref)).toEqual(entry);
   });
 
-  it.each(["pause", "disable"] as const)("keeps current save permission and CAS for expired %s", async (action) => {
+  it.each(["disable"] as const)("keeps current save permission and CAS for expired %s", async (action) => {
     let allowed = true;
     const first = await ready({ atMs: 1_900_000_000_000 });
     const entry = await first.runtime.memory.write({ ...input(), meta: { expiresAtMs: 1_900_000_000_001 } });
@@ -156,7 +156,7 @@ describe("memory disable and explicit recovery", () => {
     const recall = await task.memory.recall({ receiptId: "memory-state-lifecycle-recall-1", scopes: [OWNER] });
     const disabled = await runtime.memory.disable(entry.ref, "person opted out", condition(entry, "disable"));
     expect(disabled).toMatchObject({ text: entry.text, tombstoned: false, version: 2, disabled: { reason: "person opted out" } });
-    expect(disabled.paused).toBeUndefined();
+    expect(disabled.status).toBe("disabled");
     expect(await runtime.memory.get(entry.ref)).toEqual(disabled);
     await expect(task.memory.get(entry.ref)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
     await expect(task.memory.getMany([entry.ref])).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
@@ -170,17 +170,14 @@ describe("memory disable and explicit recovery", () => {
 
   // A replay must ask exactly what its first call asked, whatever the entry's state was before it: the operation keeps that state.
   it.each([
-    { start: "active", action: "pause", paused: false, disabled: false },
-    { start: "active", action: "disable", paused: false, disabled: false },
-    { start: "paused", action: "pause", paused: true, disabled: false },
-    { start: "paused", action: "disable", paused: true, disabled: false },
-    { start: "disabled", action: "disable", paused: false, disabled: true },
+    { start: "active", action: "disable" },
+    { start: "disabled", action: "disable" },
   ] as const)("MEM-20 a replayed $action of a $start memory asks the Authority its first question, before and after reopening", async ({ start, action }) => {
     const asked: MemoryAuthorizationRequest[] = [];
     const record = async (request: MemoryAuthorizationRequest) => { if (request.operation === "save") asked.push(request); return true; };
     const first = await ready({ authorize: record });
     const entry = await first.runtime.memory.write(input());
-    const from = start === "active" ? entry : await first.runtime.memory[start === "paused" ? "pause" : "disable"](entry.ref, "earlier", condition(entry, "earlier"));
+    const from = start === "active" ? entry : await first.runtime.memory.disable(entry.ref, "earlier", condition(entry, "earlier"));
     asked.length = 0;
     const stopped = await first.runtime.memory[action](entry.ref, "person opted out", condition(from, "stop"));
     const original = asked.splice(0);
@@ -199,46 +196,45 @@ describe("memory disable and explicit recovery", () => {
     await replayedOn(reopened.runtime);
   });
 
-  it("a stored pause written before operations kept the earlier state still replays", async () => {
+  it("a stored disable written without its earlier status still replays", async () => {
     const first = await ready();
     const entry = await first.runtime.memory.write(input());
-    const paused = await first.runtime.memory.pause(entry.ref, "review", condition(entry, "pause"));
+    const paused = await first.runtime.memory.disable(entry.ref, "review", condition(entry, "pause"));
     const { record: row, value } = await persisted(first.runtime);
-    expect(value.lastOperation).toMatchObject({ kind: "pause", before: { paused: false, disabled: false } });
+    expect(value.lastOperation).toMatchObject({ kind: "disable", before: { status: "active" } });
     const { before: _before, ...older } = value.lastOperation;
     await first.runtime.store.commit({ kind: "memories", id: row.id, expectedVersion: row.version,
       metadata: row.metadata, secureBody: new TextEncoder().encode(JSON.stringify({ ...value, lastOperation: older })) });
     await first.runtime.shutdown();
     const reopened = await ready({ root: first.root });
     await reopened.runtime.memory.hydrate([OWNER]);
-    expect(await reopened.runtime.memory.pause(entry.ref, "review", condition(entry, "pause"))).toEqual(paused);
+    expect(await reopened.runtime.memory.disable(entry.ref, "review", condition(entry, "pause"))).toEqual(paused);
   });
 
-  it("replaces paused with disabled, retains it across edits and keyed replacement, and reopens unchanged", async () => {
+  it("keeps disabled across edits and keyed replacement, and reopens unchanged", async () => {
     const first = await ready();
     const entry = await first.runtime.memory.write({ ...input(), mode: "reject", key: KEY, expectedVersion: 0, operationId: "create" });
-    const paused = await first.runtime.memory.pause(entry.ref, "basis under review", condition(entry, "pause"));
-    const disabled = await first.runtime.memory.disable(entry.ref, "person opted out", condition(paused, "disable"));
-    expect(disabled.paused).toBeUndefined();
+    const earlier = await first.runtime.memory.disable(entry.ref, "basis under review", condition(entry, "pause"));
+    // Disabling again only replaces the reason; there is one switched-off state.
+    const disabled = await first.runtime.memory.disable(entry.ref, "person opted out", condition(earlier, "disable"));
+    expect(disabled.status).toBe("disabled");
     expect(disabled.disabled).toEqual({ reason: "person opted out", atMs: disabled.updatedAtMs });
-    await expect(first.runtime.memory.pause(entry.ref, "do not downgrade", condition(disabled, "pause-again")))
-      .rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
     const edited = await first.runtime.memory.update(entry.ref, { text: "Use npm" }, condition(disabled, "edit"));
     const classified = await first.runtime.memory.setMeta(entry.ref, { ...edited.meta, source: "manual" }, condition(edited, "meta"));
     const replaced = await first.runtime.memory.write({ ...input("Use bun"), mode: "replace", ref: entry.ref, key: KEY,
       ...condition(classified, "replace"), tags: [], meta: classified.meta });
     for (const changed of [edited, classified, replaced]) {
       expect(changed.disabled).toEqual(disabled.disabled);
-      expect(changed.paused).toBeUndefined();
+      expect(changed.status).toBe("disabled");
       expect(changed.ref).toEqual(entry.ref);
       expect(changed.key).toEqual(KEY);
     }
     const reopened = await ready({ root: first.root });
     await reopened.runtime.memory.hydrate([OWNER]);
     expect(await reopened.runtime.memory.get(entry.ref)).toEqual(replaced);
-    expect((await persisted(reopened.runtime)).record.metadata.shape).toBe(1);
+    expect((await persisted(reopened.runtime)).record.metadata.shape).toBe(2);
     const resumed = await reopened.runtime.memory.resume(entry.ref, condition(replaced, "resume"));
-    expect(resumed).toMatchObject({ version: 7, key: KEY, text: "Use bun" });
+    expect(resumed).toMatchObject({ version: 7, key: KEY, text: "Use bun", status: "active" });
     expect(resumed.disabled).toBeUndefined();
     expect((await reopened.task.memory.get(entry.ref))?.ref).toEqual(entry.ref);
   });
@@ -251,11 +247,10 @@ describe("memory disable and explicit recovery", () => {
     ] });
     const later = await runtime.memory.write(input("Later"));
     expect((await runtime.memory.mutateBatch({ preview })).results).toMatchObject([{ status: "completed", version: 2 }]);
-    await runtime.memory.pause(b.ref, "review basis", condition(b, "pause-b"));
-    for (const [state, expected] of [["active", later.ref], ["paused", b.ref], ["disabled", a.ref]] as const) {
+    for (const [state, expected] of [["active", [b.ref, later.ref]], ["disabled", [a.ref]]] as const) {
       const page = await runtime.memory.page({ ...OWNER, filter: { states: [state] } });
-      expect(page.items.map((entry) => entry.ref)).toEqual([expected]);
-      expect(page.total).toEqual({ kind: "exact", value: 1 });
+      expect(page.items.map((entry) => entry.ref)).toEqual(expected);
+      expect(page.total).toEqual({ kind: "exact", value: expected.length });
     }
     const disabled = (await runtime.memory.get(a.ref))!;
     const restore = await runtime.memory.preview({ ...OWNER, items: [{ ref: a.ref, ...condition(disabled, "resume-a"), mutation: { kind: "resume" } }] });
@@ -327,7 +322,7 @@ describe("memory disable and explicit recovery", () => {
     first.host.storage.commit = async (request) => { if (request.kind.endsWith("~memories")) { arrive(); await waiting; } return commit(request); };
     const stale = first.runtime.memory.update(entry.ref, { text: "stale body" }, condition(entry, "stale"));
     const rejected = expect(stale).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
-    let winner!: MemoryEntry;
+    let winner!: MemoryRecord;
     try { await reached; winner = await second.runtime.memory.disable(entry.ref, "person decision", condition(entry, "disable")); }
     finally { release(); }
     await rejected;
@@ -389,7 +384,7 @@ describe("memory disable and explicit recovery", () => {
     if (action === "purge") await expect(runtime.store.readSecure({ kind: "memories", id: row.id })).rejects.toBeDefined();
     else {
       const { value } = await persisted(runtime);
-      expect(value.disabled).toBeUndefined(); expect(value.paused).toBeUndefined();
+      expect(value.disabled).toBeUndefined(); expect(value.tombstoned).toBe(true);
       expect(JSON.stringify(value)).not.toContain("private");
     }
   });
@@ -411,12 +406,12 @@ describe("memory disable and explicit recovery", () => {
 
 
 describe("explicit expired memory renewal", () => {
-  it.each(["active", "paused", "disabled"] as const)("renews the original %s entry, preserves its fields and replays after restart", async (state) => {
+  it.each(["active", "disabled"] as const)("renews the original %s entry, preserves its fields and replays after restart", async (state) => {
     let now = 1_900_000_000_000;
     const first = await ready({ now: () => now });
     let entry = await first.runtime.memory.write({ ...input(), mode: "reject", key: KEY, expectedVersion: 0, operationId: "create",
       tags: ["original"], meta: { expiresAtMs: now + 1, source: "manual", basis: "explicit", approvedBy: { by: "person" } } });
-    if (state !== "active") entry = await first.runtime.memory[state === "paused" ? "pause" : "disable"](entry.ref, "person choice", condition(entry, "state"));
+    if (state !== "active") entry = await first.runtime.memory.disable(entry.ref, "person choice", condition(entry, "state"));
     now += 2;
     expect((await first.task.memory.recall({ receiptId: "before-renewal", scopes: [OWNER] })).hits).toEqual([]);
     const expiresAtMs = now + 1000, options = condition(entry, "renew");
@@ -434,7 +429,7 @@ describe("explicit expired memory renewal", () => {
     expect(writes).toBe(0);
     expect(await reopened.runtime.memory.get(entry.ref)).toEqual(renewed);
     const stored = await persisted(reopened.runtime);
-    expect(stored.record.metadata.shape).toBe(1);
+    expect(stored.record.metadata.shape).toBe(2);
     expect(stored.value.lastOperation).toMatchObject({ id: "renew", kind: "renew", expectedVersion: entry.version });
     now = expiresAtMs;
     await expect(reopened.runtime.memory.renew(entry.ref, expiresAtMs, options)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
@@ -751,7 +746,7 @@ describe("explicit expired memory renewal", () => {
     first.host.storage.commit = async request => { if (request.kind.endsWith("~memories")) { arrive(); await waiting; } return commit(request); };
     const stale = first.runtime.memory.renew(entry.ref, now + 100, condition(entry, "first"));
     const rejected = expect(stale).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
-    let winner!: MemoryEntry;
+    let winner!: MemoryRecord;
     try { await reached; winner = await second.runtime.memory.renew(entry.ref, now + 200, condition(entry, "second")); }
     finally { release(); }
     await rejected;
@@ -800,7 +795,7 @@ describe("MEM-10 & MEM-19: bounded revision history and restore", () => {
       .rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
   });
 
-  it("preserves disabled/paused state across restore, supports batch restore, and leaves zero historical body on remove or purge (MEM-19)", async () => {
+  it("preserves disabled state across restore, supports batch restore, and leaves zero historical body on remove or purge (MEM-19)", async () => {
     const { runtime } = await ready({ maxRevisionsPerEntry: 5 });
     const v1 = await runtime.memory.write(input("secret v1 body"));
     const v2 = await runtime.memory.update(v1.ref, { text: "secret v2 body" }, condition(v1, "edit-v2"));
@@ -812,7 +807,7 @@ describe("MEM-10 & MEM-19: bounded revision history and restore", () => {
     const batch = await runtime.memory.mutateBatch({ preview });
     expect(batch.results).toMatchObject([{ status: "completed", version: 4 }]);
     const v4 = (await runtime.memory.get(v1.ref))!;
-    expect(v4).toMatchObject({ version: 4, text: "secret v1 body", disabled: v3.disabled });
+    expect(v4).toMatchObject({ version: 4, text: "secret v1 body", status: "disabled", disabled: v3.disabled });
 
     await runtime.memory.remove(v1.ref, condition(v4, "remove-v5"));
     expect(await runtime.memory.history(v1.ref)).toBeUndefined();
