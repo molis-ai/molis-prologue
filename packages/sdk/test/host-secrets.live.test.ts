@@ -130,16 +130,6 @@ describe("真实 Node Host 的密钥库", () => {
     await runtime.shutdown();
   });
 
-  /*
-   * 并发替换不会丢更新。
-   *
-   * **这一条测的是 CAS，不是队列。** 我一开始按引用加了个排队的 Promise
-   * 链，然后做变异测试：把队列整个删掉，这条照样绿——因为读—校验—写
-   * 中间没有 await，JS 单线程下本来就不可能交错。既然队列删了不影响
-   * 结果，就按 §6.1 删了；名字也跟着改成它真正验的东西。
-   *
-   * 判据：两次并发替换都拿**同一个**期望版本，只能成一次。
-   */
   // 和 Tauri `tests/credential.rs` 同一合同：替换、清除都原样交回写入时的标签，回执里没有明文。
   it("替换和清除都保留写入时的标签，回执里没有明文", async () => {
     const runtime = await createRuntime({ app: APP, host: testNodeHost(), require: ["secrets"] });
@@ -152,6 +142,16 @@ describe("真实 Node Host 的密钥库", () => {
     await runtime.shutdown();
   });
 
+  /*
+   * 并发替换不会丢更新。
+   *
+   * **这一条测的是 CAS，不是队列。** 我一开始按引用加了个排队的 Promise
+   * 链，然后做变异测试：把队列整个删掉，这条照样绿——因为读—校验—写
+   * 中间没有 await，JS 单线程下本来就不可能交错。既然队列删了不影响
+   * 结果，就按 §6.1 删了；名字也跟着改成它真正验的东西。
+   *
+   * 判据：两次并发替换都拿**同一个**期望版本，只能成一次。
+   */
   it("并发替换按 CAS 收口：两次拿同一个期望版本，只成得了一次", async () => {
     const host = testNodeHost();
     const runtime = await createRuntime({ app: APP, host, require: ["secrets"] });

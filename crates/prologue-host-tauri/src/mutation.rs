@@ -360,14 +360,16 @@ impl Mutation {
             .filter(fs::Metadata::is_file)
             .map(|meta| meta.permissions());
         let temp = absolute.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
+        // 建不出来（例如同名已在）就不是我们的文件，不去删它。
+        let mut handle = fs::File::create_new(&temp).map_err(|_| apply_failed())?;
         let written = (|| {
-            let mut handle = fs::File::create_new(&temp)?;
             if let Some(permissions) = kept {
                 handle.set_permissions(permissions)?;
             }
             handle.write_all(text.as_bytes())?;
             handle.sync_all()
         })();
+        drop(handle);
         if written.is_err() {
             let _ = fs::remove_file(&temp);
             return Err(apply_failed());
