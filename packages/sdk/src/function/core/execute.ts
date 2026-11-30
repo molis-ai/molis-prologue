@@ -92,7 +92,7 @@ export interface FunctionEngine {
   run(input: FunctionRunInput): Promise<FunctionReceipt>;
   /** 把落盘的结果缓存读回来。重启后先调它。 */
   hydrate(): Promise<void>;
-  /** 按键回放已成功的结果，并过现在挂着的输出校验。**不再打模型。** */
+  /** 按键回放已成功的结果；挂着校验器时再过一遍现在这份输出校验。**不再打模型。** */
   replay(idempotencyKey: string): Promise<FunctionReceipt>;
 }
 
@@ -218,10 +218,12 @@ export function createFunctionEngine(deps: {
               "That idempotency key was already used with different input.",
             );
           }
-          const replayed = replayFrom(held, contract.version);
-          // 校验器可能热重载过：缓存的结果要过**现在挂着的**那一份。过不了就丢掉
-          // 这条缓存、真跑一次（同一把键不会因此永远卡住）。
-          if (validators.validateOutput(replayed.output, input.input).ok) return replayed;
+          // 缓存的结果要是这一版约定产出的、并且过得了**现在挂着的**校验器（可能热重载过）。
+          // 哪样不成就丢掉这条缓存、真跑一次——同一把键不会因此永远卡住。
+          if (held.contractVersion === contract.version) {
+            const replayed: FunctionReceipt = { ...held.receipt, replayed: true };
+            if (validators.validateOutput(replayed.output, input.input).ok) return replayed;
+          }
           ledger.delete(key);
         }
         const active = inFlight.get(key);
@@ -285,7 +287,9 @@ export function createFunctionEngine(deps: {
       }
       const current = deps.registry.resolve(held.receipt.contractRef);
       const replayed = replayFrom(held, current.version);
-      // 回放也过现在挂着的校验器；指纹就是输入的稳定 JSON，按它把输入还原出来对照着验。
+      // 没挂校验器就原样交回（产出时已经验过）；挂着就过现在这一份。
+      // 指纹就是输入的稳定 JSON，按它把输入还原出来对照着验。
+      if (!current.attached) return replayed;
       const check = deps.registry.validatorsOf(held.receipt.contractRef)
         .validateOutput(replayed.output, JSON.parse(held.inputFingerprint) as unknown);
       if (!check.ok) {

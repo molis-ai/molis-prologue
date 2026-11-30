@@ -127,6 +127,21 @@ describe("函数约定", () => {
     await runtime.shutdown();
   });
 
+  it("约定换了版本：同键同内容用新版本跑会丢掉旧版本的缓存、真跑一次；不同内容仍冲突", async () => {
+    const { runtime, contract, wire } = await harness();
+    const v1 = await runtime.runFunction({ contractRef: contract.ref, input: { text: "hello" }, idempotencyKey: "ver", ...wire });
+    const v2 = runtime.functions.register({ id: "rewrite", version: 2, label: "v2", validators });
+    const fresh = await runtime.runFunction({ contractRef: v2.ref, input: { text: "hello" }, idempotencyKey: "ver", ...wire });
+    expect(fresh.replayed).toBe(false);
+    expect(fresh.contractVersion).toBe(2);
+    expect(fresh.runRef.id).not.toBe(v1.runRef.id);
+    expect((await runtime.replayFunction("ver")).contractVersion).toBe(2);
+    expect((await failure(() =>
+      runtime.runFunction({ contractRef: v2.ref, input: { text: "other" }, idempotencyKey: "ver", ...wire }),
+    )).code).toBe("FUNCTION_IDEMPOTENCY_CONFLICT");
+    await runtime.shutdown();
+  });
+
   it("登记时带上不完整的校验器当场失败", async () => {
     const { runtime } = await harness({ attach: false });
     expect(() => runtime.functions.register({ id: "half", version: 1, label: "half",

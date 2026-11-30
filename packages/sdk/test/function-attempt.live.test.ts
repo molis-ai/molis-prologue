@@ -21,7 +21,7 @@ const ANSWER = {
   ],
 };
 
-async function boot(script: unknown): Promise<{
+async function boot(script: unknown, attach = true): Promise<{
   runtime: Runtime;
   contractRef: Awaited<ReturnType<Runtime["functions"]["register"]>>["ref"];
   credentialRef: Awaited<ReturnType<Runtime["credentials"]["write"]>>["ref"];
@@ -41,7 +41,7 @@ async function boot(script: unknown): Promise<{
     version: 1,
     label: "Title a line of text",
   });
-  runtime.functions.attach(contract.ref, {
+  if (attach) runtime.functions.attach(contract.ref, {
     validateInput: (value) =>
       typeof (value as { text?: unknown }).text === "string"
         ? { ok: true }
@@ -126,6 +126,21 @@ describe("结果缓存与重试", () => {
     const second = await boot(ANSWER);
     expect((await second.runtime.replayFunction("good-1")).output).toEqual({ title: "ok" });
     expect((await failure(() => second.runtime.replayFunction("junk-1"))).code).toBe("FUNCTION_RUN_NOT_REPLAYABLE");
+  });
+
+  it("重启后还没挂校验器时，回放把产出时验过的结果原样交回", async () => {
+    const first = await boot(ANSWER);
+    await first.runtime.runFunction({
+      contractRef: first.contractRef,
+      idempotencyKey: "bare-1",
+      input: { text: "hello" },
+      credentialRef: first.credentialRef,
+      ...wire,
+    });
+    const second = await boot({ frames: [], fail: { code: "MODEL_HTTP_ERROR", message: "never" } }, false);
+    const replayed = await second.runtime.replayFunction("bare-1");
+    expect(replayed.replayed).toBe(true);
+    expect(replayed.output).toEqual({ title: "ok" });
   });
 
   it("成功那次**重启之后回放得到，且出网为零**", async () => {

@@ -16,7 +16,8 @@
 1. **`runtime.idempotent` 回调抛错时自动放开键**，原错照样交回，下一次（含重开后）照常执行。原来一次失败就把键永久锁在 `pending`，此后同键一律 `STORAGE_RECONCILE_REQUIRED`。回调里真正改外界的动作各走副作用链与它自己的对账。结果没存上（回调成功但完成记录提交失败）或进程崩在回调中途，仍是 `pending` / `STORAGE_RECONCILE_REQUIRED`、不自动重放，出口见 C。**例外**：回调抛的是「需对账」（错误码以 `_RECONCILE_REQUIRED` 结尾）时不放开，键留在 `pending`——那是结果真的未知。自动放开只对 `runtime.idempotent` 的回调；`agent-start` 那一笔的回调不会抛错。
 2. **函数执行不再强制幂等键**：不带键就是一次普通调用，每次都真跑、不进缓存。带键时只缓存成功结果：同键同内容回原回执、不打模型（跨重启），同键不同内容仍 `FUNCTION_IDEMPOTENCY_CONFLICT`。失败（超时、模型报错、不是 JSON、输出校验不过）什么也不留，同一个键直接重试。原来派出后失败的键永远停在 `dispatched`，再跑报 `FUNCTION_RUN_FAILED`（「Reconcile it before running it again」），没有任何出口。
 3. **同一 `id` 同一 `version` 的函数约定再登记就地覆盖**（热重载）：引用不变，`label` 换新；带了校验器就换上，没带就留着原来的。原来报 `FUNCTION_CONTRACT_CONFLICT`。改形状仍应发新版本；结果回放照旧按版本号核对。带着校验器登记时，校验器不全（缺 `validateInput` 或 `validateOutput`）当场报 `RUNTIME_OPTIONS_INVALID`。
-   - 缓存的结果回放时要过**现在挂着的**输出校验：`replayFunction(key)` 过不了报 `FUNCTION_OUTPUT_INVALID`；同键同内容再 `runFunction` 时过不了就丢掉这条缓存、真跑一次。`replayFunction` 因此需要那份约定的校验器已经挂上（否则 `FUNCTION_CONTRACT_NOT_ATTACHED`）。
+   - 缓存的结果回放时，挂着校验器就要过**现在这份**输出校验：`replayFunction(key)` 过不了报 `FUNCTION_OUTPUT_INVALID`；没挂校验器就原样交回（产出时已经验过），不新增拒绝。同键同内容再 `runFunction` 时过不了就丢掉这条缓存、真跑一次。
+   - 约定换了版本：同键同内容用新版本 `runFunction` 时丢掉旧版本的缓存、真跑一次（原来每次都报 `FUNCTION_CONTRACT_CONFLICT`，这把键就废了）。同键不同内容仍 `FUNCTION_IDEMPOTENCY_CONFLICT`。
 4. **`runtime.releaseIdempotent` 拒绝放开本 Runtime 里正在跑的键**（`RUNTIME_IDEMPOTENCY_CONFLICT`）。别的进程或别的 Runtime 里还在不在跑，SDK 看不见，由 App 判断后再放。
 5. **`slots: { host: … }` 现在报「not a known slot」**（`RUNTIME_OPTIONS_INVALID`，在握手之后、交出 Runtime 之前，与其他不认识的槽名一样）。原来在握手之前报「filled in by assembly」。类型上本来就没有这个位子。
 6. 登记表清除后留下的墓碑：不点名版本的写照旧 `STORAGE_CONFLICT`（迟到的写不会把删掉的东西写回来），错误文案改为提示点名版本。Work 若通过公开面直接用 Registry（一般不会）才受影响，见 C。
