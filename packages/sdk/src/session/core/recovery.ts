@@ -137,11 +137,12 @@ export async function closeInterruptedRun(input: {
   const closing = [
     { kind: RUN_KIND, id, expectedVersion: read.record.version, metadata: { ...withoutParked(read.record.metadata), state: "failed" }, secureBody: new TextEncoder().encode(serializeEvents(events)) },
     { kind: SESSION_KIND, id: session.id, expectedVersion: session.version, metadata: { ...session.metadata, runs }, secureBody: secureBodyFor(session.id) },
-    // 栅栏：占住下一块的块号，别处还在写的那一跑落不下下一块（会话层没有跨进程租约，这是收口这一侧能守的）。
-    runBlockFence(input.session.id, input.run.id, read.nextBlock),
+    // 栅栏：占住下一块的块号，别处还在写的那一跑落不下下一块（会话层没有跨进程租约，这是收口这一侧能守的）。读到断口时不放：
+    // 那个号可能正被接不上的坏块占着（CAS 新建只会一直冲突、永远收不了口），这时栅栏本来也挡不住写者；照读到的前缀收口。
+    ...(read.gap ? [] : [runBlockFence(input.session.id, input.run.id, read.nextBlock)]),
   ];
   // Always persist queued unread inputs / handed-over answers before closing the run so a crash between batch items never loses them.
   await input.store.commitBatch([...queue, ...closing]);
-  // 收口那一份已带全部事件；按块号删块（栅栏留着），删不掉的留给清除会话，读终态账时看不见它们。
-  await discardRunBlockRange(input.store, input.session.id, input.run.id, read.nextBlock, read.nextBlock);
+  // 收口那一份已带全部事件；按块号删块（放了栅栏就留着它，断口处的坏块照删），删不掉的留给清除会话，读终态账时看不见它们。
+  await discardRunBlockRange(input.store, input.session.id, input.run.id, read.nextBlock, read.gap ? undefined : read.nextBlock);
 }

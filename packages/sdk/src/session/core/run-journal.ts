@@ -188,17 +188,21 @@ async function readPrefixOnce(store: ScopedStorageReader, sessionId: string, run
   if (at !== events.length) {
     throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "A stored run record does not match its own event count.");
   }
+  /** 这一号上的块；号上有记录却认不出是这一跑的块，是 `"occupied"`（占着号、接不上）。 */
   const blockAt = async (seq: number) => {
-    const block = blockOf(await store.get({ kind: RUN_BLOCK_KIND, id: runBlockId(sessionId, runId, seq) }));
-    return block !== undefined && block.sessionId === sessionId && block.runId === runId ? block : undefined;
+    const record = await store.get({ kind: RUN_BLOCK_KIND, id: runBlockId(sessionId, runId, seq) });
+    if (record === undefined || record.tombstoned) return undefined;
+    const block = blockOf(record);
+    return block !== undefined && block.sessionId === sessionId && block.runId === runId ? block : "occupied" as const;
   };
   for (let seq = held.nextBlock ?? 0; ; seq += 1) {
     let block = await blockAt(seq);
+    if (block === "occupied") return { events, nextBlock: seq, gap: true };
     if (block === undefined) {
       if (await blockAt(seq + 1) === undefined) return { events, nextBlock: seq, gap: false };
       // 下一号在而这一号不在：也可能是看这一号时它还没写、看下一号时两块都写好了。再看一眼这一号。
       block = await blockAt(seq);
-      if (block === undefined) return { events, nextBlock: seq, gap: true };
+      if (block === undefined || block === "occupied") return { events, nextBlock: seq, gap: true };
     }
     const more = block.from === at ? await decryptEvents(store, RUN_BLOCK_KIND, runBlockId(sessionId, runId, seq)) : undefined;
     if (more === undefined || more.length !== block.to - block.from) return { events, nextBlock: seq, gap: true };
@@ -229,13 +233,15 @@ const gapError = (at: number): PrologueError => createPrologueError("STORAGE_REC
  * 看到「这一号不在、下一号却在」时再看一眼这一号：看这一号时它可能还没写好，看下一号时两块都写好了。
  *
  * 重读 `READ_ATTEMPTS` 遍仍跟不上并块，就以可重试的 `STORAGE_UNAVAILABLE` 失败——**不报断口、不交回变短的前缀**。
- * 同进程的 `Session.readRunProgress` 碰到它会在会话写链里再读一遍（那里不会有并块），所以只有跨 Runtime 的读者会见到它。
+ * 同进程的 `Session.readRunProgress` 碰到它会在会话写链里再读一遍（那里不会有并块，必然读稳）；其余读者（跨 Runtime 的，
+ * 或不经会话写链的内部读，比如停放、收口——那时本进程已不会再并这一跑的块）才可能见到它。读的中途这一跑收场了或不在了，
+ * 照「不是未结束的」交回 `undefined`，不报 `STORAGE_UNAVAILABLE`。
  *
  * 断口要让人知道，不悄悄少字：手上这一块的起始号接不上前一块的末尾，或者该有的那一块不在、而下一块号却在，就经
- * `onGap` 报一次（`STORAGE_RECONCILE_REQUIRED`，只说断在第几条）。只多看下一块号这一条，不整种列块。
+ * `onGap` 报一次（`STORAGE_RECONCILE_REQUIRED`，只说断在第几条），交回的 `gap` 为真。只多看下一块号这一条，不整种列块。
  */
 export async function readUnfinishedRun(store: ScopedStorageReader, sessionId: string, runId: string, onGap?: RunGapReport):
-  Promise<{ readonly record: StorageRecord; readonly held: PersistedRun; readonly events: ModelEvent[]; readonly nextBlock: number } | undefined> {
+  Promise<{ readonly record: StorageRecord; readonly held: PersistedRun; readonly events: ModelEvent[]; readonly nextBlock: number; readonly gap: boolean } | undefined> {
   for (let attempt = 0; attempt < READ_ATTEMPTS; attempt += 1) {
     const head = await unfinishedHead(store, sessionId, runId);
     if (head === undefined) return undefined;
@@ -247,8 +253,9 @@ export async function readUnfinishedRun(store: ScopedStorageReader, sessionId: s
       failure = error;
     }
     const after = await unfinishedHead(store, sessionId, runId);
-    const changes = after === undefined ? Number.POSITIVE_INFINITY : after.record.version - head.record.version;
-    const result = read && { record: head.record, held: head.held, events: read.events, nextBlock: read.nextBlock };
+    if (after === undefined) return undefined;
+    const changes = after.record.version - head.record.version;
+    const result = read && { record: head.record, held: head.held, events: read.events, nextBlock: read.nextBlock, gap: read.gap };
     if (changes === 0) {
       if (read === undefined) throw failure;
       if (read.gap) onGap?.(gapError(read.events.length));
@@ -256,7 +263,7 @@ export async function readUnfinishedRun(store: ScopedStorageReader, sessionId: s
     }
     // 期间有人并过块：块从不改写，删的只是新记录 `nextBlock` 之前的号。读到的块链没断、停下的号不在新记录的起点之前，
     // 就不是被删掉才停下的——读到的是一份完整前缀。
-    if (changes !== Number.POSITIVE_INFINITY && read !== undefined && !read.gap && read.nextBlock >= (after!.held.nextBlock ?? 0)) return result;
+    if (read !== undefined && !read.gap && read.nextBlock >= (after.held.nextBlock ?? 0)) return result;
   }
   throw createPrologueError("STORAGE_UNAVAILABLE",
     "This run's saved progress kept being merged while it was read; nothing was returned. Read it again.");
@@ -387,7 +394,7 @@ export class RunBlockJournal {
 }
 
 /**
- * 删掉一跑块号 `[0, nextBlock + 1]` 的过程块：读到的块链在 `nextBlock` 处断，再多删一个号（断口后面那块）。按号直接删，
+ * 删掉一跑块号 `[0, nextBlock + 1]` 的过程块：读到的块链在 `nextBlock` 处断，再多删一个号（断口后面那块），再往上删到空号为止。按号直接删，
  * 不在的也算删掉；不整种列块。`keep` 是收口占住的栅栏号，留着。删不掉的留给清除会话。
  */
 export async function discardRunBlockRange(store: ScopedStorage, sessionId: string, runId: string, nextBlock: number, keep?: number): Promise<void> {
@@ -395,6 +402,14 @@ export async function discardRunBlockRange(store: ScopedStorage, sessionId: stri
     if (seq === keep) continue;
     try { await store.discard({ kind: RUN_BLOCK_KIND, id: runBlockId(sessionId, runId, seq) }); }
     catch { /* 留给清除会话。 */ }
+  }
+  // 断口后面还连着的块：按号往上，碰到空号为止。
+  for (let seq = nextBlock + 2; ; seq += 1) {
+    const id = runBlockId(sessionId, runId, seq);
+    try {
+      if ((await store.get({ kind: RUN_BLOCK_KIND, id })) === undefined) return;
+      await store.discard({ kind: RUN_BLOCK_KIND, id });
+    } catch { return; }
   }
 }
 

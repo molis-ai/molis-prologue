@@ -517,4 +517,63 @@ describe("流式文字先推后存", () => {
       expect(gaps).toEqual([]);
     } finally { await runtime.shutdown(); }
   });
+
+  it("断口处那一块在、但接不上：收口第一次就成、不放栅栏，诊断只报一次，Run 记录收成终态", async () => {
+    const { runtime, start } = await ready();
+    const session = await runtime.sessions.create();
+    const asked = Promise.withResolvers<void>();
+    // 开场够大，四块都不并、都留在盘上。
+    const big = { ...start, messages: [{ role: "user" as const, text: `opening ${"o".repeat(100_000)}` }] };
+    const run = await session.startRun(big, async ({ emit, flushProgress, onCancelRequest }) => {
+      for (let i = 0; i < 4; i += 1) { emit({ type: "tool-call", call: { id: `c${i}`, name: "read", input: {} } }); await flushProgress(); }
+      asked.resolve();
+      await new Promise<void>((resolve) => onCancelRequest(resolve));
+    });
+    const { closeInterruptedRun } = await import("../src/session/core/recovery.js");
+    try {
+      await asked.promise;
+      const id = `${session.ref.id}.${run.ref.id}.1`;
+      const broken = (await runtime.store.get({ kind: "run-blocks", id }))!;
+      const body = await runtime.store.readSecure({ kind: "run-blocks", id });
+      await runtime.store.commit({ kind: "run-blocks", id, expectedVersion: broken.version,
+        metadata: { ...broken.metadata, from: (broken.metadata.from as number) + 5, to: (broken.metadata.to as number) + 5 }, secureBody: body });
+      const gaps: unknown[] = [];
+      const head = (await runtime.store.list({ kind: "runs" })).records.find((record) => record.id.endsWith(run.ref.id))!;
+      await closeInterruptedRun({ store: runtime.store, session: session.ref, run: run.ref, expectedVersion: head.version, atMs: 1,
+        operations: [], onGap: (error) => gaps.push(error) });
+      expect(gaps).toHaveLength(1);
+      expect(gaps[0]).toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+      const closed = (await runtime.store.list({ kind: "runs" })).records.find((record) => record.id.endsWith(run.ref.id))!;
+      expect(closed.metadata.state).toBe("failed");
+      const replayed = await (await runtime.sessions.open(session.ref))!.replay(run.ref);
+      expect(replayed.filter((event) => event.type === "tool-call")).toHaveLength(1);
+      // 没放栅栏；接不上的坏块和它前后的块都按号删了。
+      expect((await runtime.store.list({ kind: "run-blocks" })).records).toEqual([]);
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("读的中途这一跑收场或不在了：交回 undefined（上层报 RUN_NOT_REPLAYABLE），不报 STORAGE_UNAVAILABLE", async () => {
+    const { runtime, start } = await ready();
+    const session = await runtime.sessions.create();
+    const asked = Promise.withResolvers<void>();
+    const run = await session.startRun(start, async ({ emit, flushProgress, onCancelRequest }) => {
+      emit({ type: "tool-call", call: { id: "c", name: "read", input: {} } });
+      await flushProgress();
+      asked.resolve();
+      await new Promise<void>((resolve) => onCancelRequest(resolve));
+    });
+    const { readUnfinishedRun } = await import("../src/session/core/run-journal.js");
+    try {
+      await asked.promise;
+      // 第二次取 Run 记录（读完那一次）时它已不在。
+      let runGets = 0;
+      const vanishing = new Proxy(runtime.store, { get(target, key) {
+        const value = Reflect.get(target, key) as unknown;
+        if (key === "get") return async (input: { kind: string; id: string }) => (input.kind === "runs" && ++runGets >= 2 ? undefined : target.get(input));
+        return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+      } });
+      expect(await readUnfinishedRun(vanishing, session.ref.id, run.ref.id)).toBeUndefined();
+      expect(runGets).toBe(2);
+    } finally { await runtime.shutdown(); }
+  });
 });
