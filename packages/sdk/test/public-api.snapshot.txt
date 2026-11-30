@@ -10248,6 +10248,7 @@ export interface ScheduleRun {
     readonly board: TaskBoard;
     readonly dispatched: number;
     readonly stoppedBecause: "settled" | "budget" | "cancelled";
+    readonly discarded?: readonly string[];
 }
 
 orchestration/core/subagent-input.d.ts :: SubagentAuthority
