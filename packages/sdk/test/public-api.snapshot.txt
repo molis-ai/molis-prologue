@@ -3521,6 +3521,7 @@ export declare function isContextOverflow(error: {
     readonly code?: string;
     readonly message?: string;
     readonly providerReason?: string;
+    readonly status?: number;
 }): boolean;
 
 context/core/compaction.d.ts :: MAX_COMPACTION_SUMMARY_BYTES
