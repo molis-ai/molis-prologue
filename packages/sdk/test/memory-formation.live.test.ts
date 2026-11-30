@@ -52,7 +52,7 @@ async function ready(options: { dir?: string; extractor?: MemoryExtractor | "non
   });
   runtimes.push(runtime);
   const commit = host.storage.commit.bind(host.storage);
-  host.storage.commit = async (request) => { if (request.kind.endsWith("~memory-candidates")) commits += 1; return commit(request); };
+  host.storage.commit = async (request) => { if (request.kind.endsWith("~memories")) commits += 1; return commit(request); };
   return { runtime, host, dir, withdraw: () => { current = false; }, counts: () => ({ resolves, checks, calls, commits }) };
 }
 
@@ -134,7 +134,7 @@ describe("有信号形成只沿持久候选写主人", () => {
     const setup = await ready(), commit = setup.host.storage.commit.bind(setup.host.storage); let writes = 0;
     setup.host.storage.commit = async (request) => {
       const reply = await commit(request);
-      if (request.kind.endsWith("~memory-candidates") && ++writes === 1) throw new Error("lost receipt");
+      if (request.kind.endsWith("~memories") && ++writes === 1) throw new Error("lost receipt");
       return reply;
     };
     expect(await setup.runtime.memoryCandidates.form(command())).toMatchObject({ outcome: "completed", items: [{ outcome: "replayed" }] });
@@ -193,7 +193,7 @@ describe("有信号形成只沿持久候选写主人", () => {
   it("第二槽 I/O 失败如实交还第一槽，重启按原操作补齐", async () => {
     const extractor: MemoryExtractor = { async extract() { return { drafts: [draft(), draft(slots[1]!.id)] }; } };
     const first = await ready({ extractor }), realCommit = first.host.storage.commit.bind(first.host.storage); let seen = 0;
-    first.host.storage.commit = async (request) => { if (request.kind.endsWith("~memory-candidates") && ++seen === 2) throw new Error("injected storage failure"); return realCommit(request); };
+    first.host.storage.commit = async (request) => { if (request.kind.endsWith("~memories") && ++seen === 2) throw new Error("injected storage failure"); return realCommit(request); };
     const partial = await first.runtime.memoryCandidates.form(command());
     expect(partial).toMatchObject({ outcome: "partial", items: [{ outcome: "created" }, { outcome: "unknown" }] });
     expect(await first.runtime.memoryCandidates.list(PROJECT)).toHaveLength(1); expect(await first.runtime.memoryCandidates.list(PERSON)).toHaveLength(0);
@@ -207,7 +207,7 @@ describe("有信号形成只沿持久候选写主人", () => {
     const first = await ready({ extractor }), commit = first.host.storage.commit.bind(first.host.storage); let written = 0;
     first.host.storage.commit = async (request) => {
       const receipt = await commit(request);
-      if (request.kind.endsWith("~memory-candidates") && ++written === 1) controller.abort();
+      if (request.kind.endsWith("~memories") && ++written === 1) controller.abort();
       return receipt;
     };
     const stopped = await first.runtime.memoryCandidates.form(command({ signal: controller.signal }));
@@ -220,7 +220,7 @@ describe("有信号形成只沿持久候选写主人", () => {
   it("候选清除且原件被抑制，旧作业不再调用模型或复活候选", async () => {
     const setup = await ready();
     const formed = await setup.runtime.memoryCandidates.form(command()), candidate = formed.items[0]!.candidate!;
-    await setup.runtime.memoryCandidates.purge(candidate.ref, { expectedVersion: candidate.version, operationId: "forget.1" });
+    await setup.runtime.memory.purge(candidate.ref, { expectedVersion: candidate.version, operationId: "forget.1" });
     setup.withdraw();
     expect(await setup.runtime.memoryCandidates.form(command())).toMatchObject({ outcome: "failed", extraction: { calls: 0 } });
     expect(await setup.runtime.memoryCandidates.list(PROJECT)).toHaveLength(0); expect(setup.counts().calls).toBe(1);

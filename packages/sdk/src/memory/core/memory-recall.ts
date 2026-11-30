@@ -1,5 +1,5 @@
 import { createPrologueError, isPrologueError, type ExactRef } from "../../kernel/core/index.js";
-import type { MemoryEntry, MemoryScope } from "./memory-record.js";
+import type { MemoryRecord, MemoryScope } from "./memory-record.js";
 import type { MemoryClassFilter, MemoryPolicyBudgets, MemoryReadMode } from "./policy.js";
 import { DEFAULT_MEMORY_POLICY_BUDGETS } from "./policy.js";
 import type { MemoryAccess } from "./access.js";
@@ -36,7 +36,7 @@ export interface RecallQuery {
 }
 export interface RecallHit {
   /** Current, authorized data. A ranking implementation cannot replace this body. */
-  readonly entry: MemoryEntry;
+  readonly entry: MemoryRecord;
   readonly score: number;
   readonly by: "keyword" | "vector" | "reference" | "custom";
   readonly algorithm?: string;
@@ -81,7 +81,7 @@ export interface RecallResult {
 /** Only the selected canonical references are needed for the later Context gate. */
 export type MemoryContextSelection = Pick<RecallResult, "hits" | "readMode">;
 
-function keywordHits(query: RecallQuery, entries: readonly MemoryEntry[], maxKeywords: number): readonly RecallHit[] {
+function keywordHits(query: RecallQuery, entries: readonly MemoryRecord[], maxKeywords: number): readonly RecallHit[] {
   const needles = (query.keywords ?? (query.text === undefined ? [] : memoryKeywords(query.text, maxKeywords))).map((one) => one.toLowerCase()).filter(Boolean);
   const hits: RecallHit[] = [];
   for (const entry of entries) {

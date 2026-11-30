@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createMemoryStore } from "../src/index.js";
 import { createMemoryAccess } from "../src/memory/core/access.js";
-import { createCandidateBoxOwner } from "../src/memory/core/candidates.js";
 import { createMemoryStoreOwner } from "../src/memory/core/memory.js";
 import { compileMemoryPolicy } from "../src/memory/core/policy.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
@@ -24,15 +23,15 @@ describe("Memory owners consume the final fence without a persistent store", () 
       if (holdDeletion && args[0].some(request => request.action === "delete")) { entered.resolve(); await release.promise; }
       return current;
     } };
-    const owner = createCandidateBoxOwner({ appId: APP, memory: createMemoryStoreOwner({ newId: () => "formal" }) });
-    const candidates = owner.bind(delayed);
+    const owner = createMemoryStoreOwner({ appId: APP, newId: () => "formal" });
+    const candidates = owner.bindCandidates(delayed);
     const candidate = await candidates.propose({ ...OWNER, text: "retain me", origin: "person" }, { operationId: "propose", expectedVersion: 0 });
     holdDeletion = true;
-    const purging = candidates.purge(candidate.ref, { operationId: "delete", expectedVersion: candidate.version })
+    const purging = owner.bind(delayed).purge(candidate.ref, { operationId: "delete", expectedVersion: candidate.version })
       .then(value => ({ value }), error => ({ error }));
     await entered.promise; revocation.abort(); release.resolve();
     expect(await purging).toMatchObject({ error: { code: "MEMORY_SCOPE_DENIED" } });
-    const current = owner.bind(createMemoryAccess({ ...fixture.binding, policy, now: async () => 1000 }));
+    const current = owner.bindCandidates(createMemoryAccess({ ...fixture.binding, policy, now: async () => 1000 }));
     expect(await current.get(candidate.ref)).toEqual(candidate);
   });
 
@@ -87,7 +86,7 @@ describe("the one App decision keeps floor #5 and scope isolation", () => {
       asked.push(`${request.origin}:${request.operation}`); return { allowed: true };
     } } };
   };
-  const target = (owner: typeof OWNER) => ({ ref: { kind: "memory" as const, id: `entry-${owner.owner}`, revision: 1 as const }, version: 1,
+  const target = (owner: typeof OWNER) => ({ ref: { kind: "memory" as const, id: `entry-${owner.owner}`, revision: 1 as const }, version: 1, status: "active" as const,
     scope: owner.scope, owner: owner.owner, kind: "convention", classification: { scenes: ["coding"], lifecycle: "long-term" },
     createdAtMs: 1, identityKnown: true });
 

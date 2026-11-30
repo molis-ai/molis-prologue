@@ -83,7 +83,7 @@ describe("bounded public Runtime memory recall on real Node storage", () => {
     const fixture = await setup();
     await fixture.runtime.memory.write({ ...A, text: "permitted", origin: "person" });
     const hidden = await fixture.runtime.memory.write({ ...A, text: "private", origin: "person" });
-    await fixture.runtime.memory.pause(hidden.ref, "hidden", { expectedVersion: 1, operationId: "hide" });
+    await fixture.runtime.memory.disable(hidden.ref, "hidden", { expectedVersion: 1, operationId: "hide" });
     const result = await fixture.task().recall(query());
     expect(result.hits.map((hit) => hit.entry.text)).toEqual(["permitted"]);
     expect(result.cost).toMatchObject({ recordsScanned: 2, directoryTraversal: "bounded", candidatesExposed: 1, complete: true });

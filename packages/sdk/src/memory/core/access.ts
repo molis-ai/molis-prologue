@@ -1,7 +1,7 @@
 import { DEFAULT_MEMORY_FORMATION_LIMITS, type MemoryFormationLimits } from "./formation.js";
 import { DEFAULT_MEMORY_CONTENT_LIMITS, memoryDataFields, snapshotMemoryContent, type MemoryContentLimits } from "./content.js";
 import { createPrologueError, isPrologueError, stableStringify, type ExactRef } from "../../kernel/core/index.js";
-import { MEMORY_META_LIMITS, freezeMemoryValue, type MemoryApproval, type MemoryBusinessKey, type MemoryMeta, type MemoryObjectRef, type MemoryScope } from "./memory-record.js";
+import { MEMORY_META_LIMITS, freezeMemoryValue, type MemoryApproval, type MemoryBusinessKey, type MemoryMeta, type MemoryObjectRef, type MemoryScope, type MemoryStatus } from "./memory-record.js";
 import type { CompiledMemoryPolicy, MemoryClassification, MemoryOperation, MemoryPolicyAction, MemoryReadMode, MemoryReadPlan, ResolvedMemoryPolicy, ResolvedMemoryReadPolicy } from "./policy.js";
 import { DEFAULT_MEMORY_POLICY_LIMITS, policyActionOf } from "./policy.js";
 import type { MemoryRecallFilter } from "./memory-recall.js";
@@ -66,7 +66,7 @@ function freezeCallerContext(value: MemoryCallerContext | undefined): MemoryCall
 
 /** Canonical identity and policy facts only. Never carries memory text or evidence. */
 export interface MemoryAccessTarget {
-  readonly ref: ExactRef<"memory"> | ExactRef<"memory-candidate">;
+  readonly ref: ExactRef<"memory">;
   readonly version: number;
   readonly scope: MemoryScope;
   readonly owner: string;
@@ -81,8 +81,7 @@ export interface MemoryAccessTarget {
   readonly createdAtMs: number;
   readonly expiresAtMs?: number;
   readonly appliesWhen?: Omit<NonNullable<MemoryMeta["appliesWhen"]>, "task">;
-  readonly paused?: boolean;
-  readonly disabled?: boolean;
+  readonly status: MemoryStatus;
   readonly tombstoned?: boolean;
   /** False only for old tombstones which erased their authorization identity. */
   readonly identityKnown: boolean;
@@ -122,7 +121,7 @@ export interface MemoryAuthorizationRequest {
   /** Every scope and owner the operation touches. Empty only for a Session deletion that has not found its originals yet. */
   readonly scopes: readonly MemoryAuthorizationScope[];
   /** The exact entries or candidates when the operation names them; absent for scope-wide reads (list, recall, page). */
-  readonly refs?: readonly (ExactRef<"memory"> | ExactRef<"memory-candidate">)[];
+  readonly refs?: readonly ExactRef<"memory">[];
   /** A Session deletion: the operation covers the originals bound to this Session, in any scope. */
   readonly purgeSelection?: MemorySessionPurgeSelection;
 }
@@ -165,7 +164,7 @@ export type MemorySessionState = (ref: ExactRef<"session">) => Promise<"active" 
 export interface MemoryOperationRequest {
   readonly operation: MemoryOperation;
   readonly scopes: readonly MemoryAuthorizationScope[];
-  readonly refs?: readonly (ExactRef<"memory"> | ExactRef<"memory-candidate">)[];
+  readonly refs?: readonly ExactRef<"memory">[];
   readonly purgeSelection?: MemorySessionPurgeSelection;
 }
 /** One App decision, held for exactly one operation and never stored. */
@@ -205,15 +204,14 @@ export interface MemoryAccess {
    */
   check(request: MemoryAccessRequest, grant?: MemoryGrant): Promise<MemoryAccessPolicy | undefined>;
   /** Retains this exact batch's final synchronous check (App revoke, Session) across the caller's remaining awaits. */
-  checkCurrent(requests: readonly MemoryAccessRequest[], options?: { readonly deactivating?: boolean; readonly committed?: boolean; readonly renewing?: boolean; readonly grant?: MemoryGrant }): Promise<() => void>;
+  checkCurrent(requests: readonly MemoryAccessRequest[], options?: { readonly deactivating?: boolean; readonly committed?: boolean; readonly renewing?: boolean;
+    readonly grant?: MemoryGrant; readonly candidateExpiry?: number }): Promise<() => void>;
   /** Management pause/disable keeps the original save grant but may reduce an expired entry's availability. */
   checkDeactivation(request: MemoryAccessRequest, grant?: MemoryGrant): Promise<MemoryAccessPolicy | undefined>;
   /** Internal replay of an already committed operation; never authorizes a new formal commit. */
   checkCommitted(request: MemoryAccessRequest, grant?: MemoryGrant): Promise<MemoryAccessPolicy | undefined>;
-  /** One formal dispatch: source gate has finished; authorization and both lifetimes close together. */
-  checkCandidateCommit(request: MemoryAccessRequest, candidate: MemoryAccessRequest, expiresAtMs?: number): Promise<() => void>;
   checkMany(requests: readonly MemoryAccessRequest[], grant?: MemoryGrant): Promise<readonly (MemoryAccessPolicy | undefined)[]>;
-  /** Internal retained-projection check: no body is returned; paused/disabled may be retired. */
+  /** Internal retained-projection check: no body is returned; a disabled record may be retired. */
   checkRetainedReads(requests: readonly MemoryAccessRequest[]): Promise<void>;
   /** Per-entry SDK rules under one grant, no App call: `undefined` where they refuse that entry alone. */
   checkEach(requests: readonly MemoryAccessRequest[], grant: MemoryGrant): Promise<readonly ({ readonly policy: MemoryAccessPolicy | undefined } | undefined)[]>;
@@ -240,7 +238,7 @@ function checkMemoryPolicy(compiled: CompiledMemoryPolicy | undefined, context: 
     } catch { return undefined; }
   };
   if (!target.identityKnown) denied();
-  if (request.action === "read" && target.ref.kind === "memory" && target.classification === undefined) {
+  if (request.action === "read" && target.classification === undefined) {
     const read = compiled?.resolveUnclassifiedRead({ ...context, ...(target.kind === undefined ? {} : { kind: target.kind }) });
     if (read === undefined || !read.read.modes.includes(request.readMode ?? "task")) denied();
     return read;
@@ -252,7 +250,7 @@ function checkMemoryPolicy(compiled: CompiledMemoryPolicy | undefined, context: 
   const reclassify = before && request.action === "save" && context.purpose === "management";
   // Only a person's decision on this same unclassified candidate may use its old management grant; keep its Session binding.
   const candidateAdoption = before && request.action === "accept" && context.purpose === "management"
-    && target.ref.kind === "memory-candidate" && target.ref.id === request.target.ref.id
+    && target.status === "candidate" && target.ref.id === request.target.ref.id
     && target.classification === undefined && request.target.kind !== undefined && request.target.classification !== undefined
     && request.target.approvedBy?.by === "person"
     && (target.sessionRef === undefined || target.sessionRef.id === request.target.sessionRef?.id);
@@ -301,7 +299,7 @@ function checkLifecycleAt(
   if (retention?.mode === "session" && target.sessionRef === undefined) denied();
   if (renewing && (request.before?.expiresAtMs === undefined || request.before.expiresAtMs > now
     || target.expiresAtMs === undefined || target.expiresAtMs <= request.before.expiresAtMs)) denied();
-  if (target.tombstoned || (request.action === "read" && !retiring && (target.paused || target.disabled))
+  if (target.tombstoned || (request.action === "read" && !retiring && target.status !== "active")
     || (!committed && !deactivating && [target.expiresAtMs, ...(renewing ? [] : [request.before?.expiresAtMs])].some(expiry => expiry !== undefined && expiry <= now))) denied();
   if (request.action === "read" && target.appliesWhen !== undefined) {
     const when = target.appliesWhen;
@@ -325,17 +323,17 @@ function localMemoryPolicy(compiled: CompiledMemoryPolicy | undefined, context: 
   if (request.purgeSelection !== undefined && (request.action !== "delete"
     || request.target.sessionRef?.id !== request.purgeSelection.sessionRef.id
     || request.before !== undefined && request.before.sessionRef?.id !== request.purgeSelection.sessionRef.id)) denied();
-  if (retiring && (request.action !== "read" || request.target.ref.kind !== "memory")) denied();
+  if (retiring && request.action !== "read") denied();
   if (deactivating && (context.purpose !== "management" || request.action !== "save"
-    || request.target.ref.kind !== "memory" || (!request.target.paused && !request.target.disabled))) denied();
+    || request.target.status !== "disabled")) denied();
   if (renewing && (context.purpose !== "management" || request.action !== "save"
-    || request.target.ref.kind !== "memory" || request.before === undefined || deactivating || committed)) denied();
+    || request.before === undefined || deactivating || committed)) denied();
   // Formal edits enter only after their owner matches the complete persisted last operation.
   if (committed && request.action !== "accept" && request.action !== "promote"
-    && !(request.action === "save" && context.purpose === "management" && request.target.ref.kind === "memory" && request.before === undefined)) denied();
+    && !(request.action === "save" && context.purpose === "management" && request.before === undefined)) denied();
   // A Run's task calls only read and propose: a model never writes formal memory and never approves (floor #5).
   if (context.purpose === "task" && request.action !== "read" && request.action !== "propose") denied();
-  if (request.target.ref.kind === "memory-candidate" && request.action === "read") denied();
+  if (request.target.status === "candidate" && request.action === "read") denied();
   if (request.before !== undefined && (request.before.scope !== request.target.scope || request.before.owner !== request.target.owner
     || request.before.namespace !== request.target.namespace
     || stableStringify(request.before.key) !== stableStringify(request.target.key))) denied();
@@ -361,11 +359,11 @@ function coverGrant(grant: MemoryGrant, requests: readonly MemoryAccessRequest[]
 
 /** The operation's scopes and refs, in first-seen order. */
 function operationOf(operation: MemoryOperation, requests: readonly MemoryAccessRequest[]): MemoryOperationRequest {
-  const scopes: MemoryAuthorizationScope[] = [], refs = new Map<string, ExactRef<"memory"> | ExactRef<"memory-candidate">>();
+  const scopes: MemoryAuthorizationScope[] = [], refs = new Map<string, ExactRef<"memory">>();
   for (const request of requests) for (const target of [request.target, request.before]) {
     if (target === undefined) continue;
     if (!scopes.some((one) => sameScope(one, target))) scopes.push({ scope: target.scope, owner: target.owner });
-    refs.set(`${target.ref.kind}:${target.ref.id}`, target.ref);
+    refs.set(target.ref.id, target.ref);
   }
   const purgeSelection = requests.find((request) => request.purgeSelection !== undefined)?.purgeSelection;
   return { operation, scopes, refs: [...refs.values()], ...(purgeSelection === undefined ? {} : { purgeSelection }) };
@@ -530,15 +528,11 @@ export function createMemoryAccess(input: {
     },
     authorize,
     check: async (request: MemoryAccessRequest, grant?: MemoryGrant) => (await checkMany([request], grant === undefined ? {} : { grant })).policies[0],
-    checkCurrent: async (requests: readonly MemoryAccessRequest[], options?: { readonly deactivating?: boolean; readonly committed?: boolean; readonly renewing?: boolean; readonly grant?: MemoryGrant }) =>
+    checkCurrent: async (requests: readonly MemoryAccessRequest[], options?: { readonly deactivating?: boolean; readonly committed?: boolean; readonly renewing?: boolean;
+      readonly grant?: MemoryGrant; readonly candidateExpiry?: number }) =>
       (await checkMany(requests, options)).assertCurrent,
     checkDeactivation: async (request: MemoryAccessRequest, grant?: MemoryGrant) => (await checkMany([request], { deactivating: true, ...(grant === undefined ? {} : { grant }) })).policies[0],
     checkCommitted: async (request: MemoryAccessRequest, grant?: MemoryGrant) => (await checkMany([request], { committed: true, ...(grant === undefined ? {} : { grant }) })).policies[0],
-    checkCandidateCommit: async (request: MemoryAccessRequest, candidate: MemoryAccessRequest, expiresAtMs?: number) => {
-      if (!["accept", "promote"].includes(request.action) || request.action !== candidate.action
-        || request.target.ref.kind !== "memory" || candidate.target.ref.kind !== "memory-candidate") denied();
-      return (await checkMany([request, candidate], expiresAtMs === undefined ? {} : { candidateExpiry: expiresAtMs })).assertCurrent;
-    },
     checkMany: async (requests: readonly MemoryAccessRequest[], grant?: MemoryGrant) => (await checkMany(requests, grant === undefined ? {} : { grant })).policies,
     checkRetainedReads: async (requests: readonly MemoryAccessRequest[]) => { await checkMany(requests, { retiring: true }); },
     async checkEach(requests: readonly MemoryAccessRequest[], grant: MemoryGrant) {
@@ -577,12 +571,12 @@ export const CLOSED_MEMORY_ACCESS: MemoryAccess = Object.freeze({
   management: Object.freeze({ binding: "unavailable", limits: DEFAULT_MEMORY_POLICY_LIMITS }),
   prepareNew: unavailable, prepareAdoption: unavailable, readPlan: unavailable, authorize: async () => unavailable(),
   check: async () => unavailable(), checkCurrent: async () => unavailable(), checkDeactivation: async () => unavailable(), checkCommitted: async () => unavailable(),
-  checkCandidateCommit: async () => unavailable(), checkMany: async () => unavailable(), checkRetainedReads: async () => unavailable(), checkEach: async () => unavailable(),
+  checkMany: async () => unavailable(), checkRetainedReads: async () => unavailable(), checkEach: async () => unavailable(),
 });
 
 type MemoryTargetEntry = {
   readonly ref: MemoryAccessTarget["ref"]; readonly version: number; readonly scope: MemoryScope; readonly owner: string;
-  readonly meta: MemoryMeta; readonly createdAtMs: number; readonly tombstoned?: boolean; readonly paused?: unknown; readonly disabled?: unknown;
+  readonly meta: MemoryMeta; readonly createdAtMs: number; readonly tombstoned?: boolean; readonly status: MemoryStatus;
   readonly key?: MemoryBusinessKey;
 };
 
@@ -601,6 +595,6 @@ export function memoryAccessTarget(entry: MemoryTargetEntry,
     expiresAtMs: meta.expiresAtMs,
     appliesWhen: when === undefined ? undefined : defined({ plugins: when.plugins, objectKinds: when.objectKinds,
       objects: when.objects, goals: when.goals, fromMs: when.fromMs, untilMs: when.untilMs }),
-    paused: entry.paused !== undefined, disabled: entry.disabled !== undefined, tombstoned: entry.tombstoned ?? false,
+    status: entry.status, tombstoned: entry.tombstoned ?? false,
     identityKnown: !entry.tombstoned || deletedIdentity !== undefined } as MemoryAccessTarget);
 }

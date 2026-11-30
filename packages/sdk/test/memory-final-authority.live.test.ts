@@ -66,26 +66,27 @@ describe("a revoke reaches the final Memory commit fence", () => {
     expect(a.writes).toEqual([]);
     const reopened = await ready({ root: a.root });
     expect(await reopened.runtime.memory.list(OWNER)).toEqual([]);
-    await reopened.runtime.memoryCandidates.hydrate([OWNER]);
+    await reopened.runtime.memory.hydrate([OWNER]);
     expect(await reopened.runtime.memoryCandidates.list(OWNER)).toEqual([]);
   });
 
-  it("keeps two callers and targets separate when their final waits finish in reverse order", async () => {
+  it("keeps two callers and targets separate on the one write queue", async () => {
     const a = await ready(), alpha = waitingCall("alpha"), beta = waitingCall("beta");
     const first = a.calls.run(alpha, () => a.bound("alpha").memory.write({ ...input("alpha formal"), meta: { kind: "fact" } }))
       .then(value => ({ value }), error => ({ error }));
     await alpha.waiting.promise;
+    // One record owner serializes its writes: the second caller waits behind the first, and alpha's revoke stops only alpha.
     const second = a.calls.run(beta, () => a.bound("beta").candidates.propose(input("beta candidate"), { operationId: "beta", expectedVersion: 0 }));
+    a.revoke("alpha"); alpha.release.resolve();
+    expect(await first).toMatchObject({ error: { code: "MEMORY_SCOPE_DENIED" } });
     await beta.waiting.promise;
     beta.release.resolve();
     const candidate = await second;
-    a.revoke("alpha"); alpha.release.resolve();
-    expect(await first).toMatchObject({ error: { code: "MEMORY_SCOPE_DENIED" } });
     expect(a.decided.some(request => request.context.consumer === "beta" && (request.refs ?? []).some(ref => ref.id === candidate.ref.id))).toBe(true);
     expect(a.decided.some(request => request.context.consumer === "alpha" && (request.refs ?? []).some(ref => ref.kind === "memory"))).toBe(true);
     const reopened = await ready({ root: a.root });
     expect(await reopened.runtime.memory.list(OWNER)).toEqual([]);
-    await reopened.runtime.memoryCandidates.hydrate([OWNER]);
+    await reopened.runtime.memory.hydrate([OWNER]);
     expect(await reopened.runtime.memoryCandidates.get(candidate.ref)).toMatchObject({ text: "beta candidate" });
   });
 

@@ -5,7 +5,8 @@ export {
   type MemoryApproval,
   type MemoryMeta,
   type MemoryObjectRef,
-  type MemoryEntry,
+  type MemoryRecord,
+  type MemoryStatus,
   type MemoryContextItem,
   type MemoryInput,
   type MemoryBusinessKey, type MemoryAppendInput, type MemoryKeyCreateInput, type MemoryKeyReplaceInput,
@@ -47,14 +48,8 @@ export {
   type MemoryPackage,
   type RedactionNote,
 } from "./export.js";
-export {
-  type CandidateBox,
-  type CandidateRowStore,
-  type ScopedCandidate,
-  type StoredCandidate,
-} from "./candidates.js";
+export { type CandidateBox } from "./candidates.js";
 export { createMemoryStoreOwner, type MemoryStoreOwner } from "./memory.js";
-export { createCandidateBoxOwner, type CandidateBoxOwner } from "./candidates.js";
 export type { MemorySourceRef, MemorySourceIdentity, MemorySourceSnapshot, MemorySourceRequest, MemorySourcePort } from "./candidate-sources.js";
 export { createMemoryAccess, createLocalMemoryAuthority, isLocalMemoryAuthority, freezeMemoryFacts, LOCAL_MEMORY_CONSUMER, type MemoryAccess, type MemoryCallerContext, type MemoryAuthority,
   type MemoryAuthorizationRequest, type MemoryAuthorizationDecision, type MemoryAuthorizationScope, type MemoryRequestOrigin, type MemoryAccessTarget, type MemorySessionState } from "./access.js";
@@ -68,8 +63,7 @@ export { freezeMemoryRecaller } from "./recall-plugin.js";
 
 export { DEFAULT_MEMORY_FORMATION_LIMITS, type MemoryExtractor, type MemoryFormationSlot, type MemoryFormationLimits, type MemoryFormationInput, type MemoryFormationItem, type MemoryFormationResult, type MemoryExtractionDraft, type MemoryExtractionUsage } from "./formation.js";
 
-export { type MemoryPromotionPolicy, type MemoryPromotionIdentity, type MemoryPromotionRequest, type MemoryPromoted } from "./promotion.js";
-export { freezeMemoryPromotion } from "./promotion.js";
+export { type MemoryPromotionPolicy, type MemoryPromotionIdentity, type MemoryPromotionRequest, type MemoryPromoted } from "./candidates.js";
 
 export type { MemoryReadSnapshot } from "./memory-read.js";
 

@@ -49,7 +49,7 @@ async function ready(options: Options = {}) {
 }
 function old(id = "old", meta: MemoryMeta = {}, state: Record<string, unknown> = {}) {
   return { id, ...SCOPE, text: TEXT, origin: "original-person", tags: ["retained"], version: 3,
-    tombstoned: false, meta: { kind: "convention", source: "said", ...meta } as MemoryMeta, createdAtMs: 100, updatedAtMs: 200, ...state };
+    status: "active", tombstoned: false, meta: { kind: "convention", source: "said", ...meta } as MemoryMeta, createdAtMs: 100, updatedAtMs: 200, ...state };
 }
 async function seedOld(runtime: Runtime, rows: ReturnType<typeof old>[]) {
   for (const row of rows) {
@@ -115,7 +115,7 @@ it("keeps raw expiry, appliesWhen and inactive-state boundaries", async () => {
     old("expired", { expiresAtMs: 999 }),
     old("applicable", { appliesWhen: { plugins: ["coding-plugin"], objectKinds: ["document"], goals: ["goal-1"] } }),
     old("future", { appliesWhen: { fromMs: 2000 } }),
-    old("paused", {}, { paused: { reason: "pending", atMs: 500 } }),
+    old("paused", {}, { status: "disabled", disabled: { reason: "pending", atMs: 500 } }),
   ]);
   for (const id of ["expired", "applicable", "future", "paused"]) {
     await expect(a.reader.get(ref(id))).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });

@@ -579,7 +579,7 @@ MemoryClassFilter
 MemoryClassification
 MemoryContextItem
 MemoryContextSelection
-MemoryEntry
+MemoryRecord
 MemoryExtractionDraft
 MemoryExtractionUsage
 MemoryExtractor
@@ -7144,19 +7144,19 @@ export interface CandidateBox {
         readonly text?: string;
         readonly origin?: string;
         readonly meta?: MemoryMeta;
-    }): Promise<MemoryEntry>;
+    }): Promise<MemoryRecord>;
     promote(ref: ExactRef<"memory-candidate">, by: {
         readonly policy: string;
         readonly version: number;
     }, options: MemoryMutationOptions, change?: {
         readonly origin?: string;
         readonly meta?: MemoryMeta;
-    }): Promise<MemoryEntry>;
+    }): Promise<MemoryRecord>;
     settleInto(ref: ExactRef<"memory-candidate">, target: {
         readonly ref: ExactRef<"memory">;
         readonly expectedVersion: number;
         readonly change: MemoryChange;
-    }, by: MemoryApproval, options: MemoryMutationOptions): Promise<MemoryEntry>;
+    }, by: MemoryApproval, options: MemoryMutationOptions): Promise<MemoryRecord>;
     discard(ref: ExactRef<"memory-candidate">, options: MemoryMutationOptions): Promise<ScopedCandidate>;
     expire(ref: ExactRef<"memory-candidate">, options: MemoryMutationOptions): Promise<ScopedCandidate>;
     purge(ref: ExactRef<"memory-candidate">, options: MemoryPurgeOptions): Promise<void>;
@@ -7421,7 +7421,7 @@ export interface MemoryManagementFilter extends MemoryClassFilter {
 
 memory/core/management.d.ts :: MemoryPage
 export interface MemoryPage {
-    readonly items: readonly MemoryEntry[];
+    readonly items: readonly MemoryRecord[];
     readonly cursor?: string;
     readonly exhausted: boolean;
     readonly stopped: "end" | "limit" | "scan-limit";
@@ -7507,7 +7507,7 @@ export interface MemoryRecallReference {
 
 memory/core/memory-recall.d.ts :: RecallHit
 export interface RecallHit {
-    readonly entry: MemoryEntry;
+    readonly entry: MemoryRecord;
     readonly score: number;
     readonly by: "keyword" | "vector" | "reference" | "custom";
     readonly algorithm?: string;
@@ -7633,8 +7633,8 @@ interface MemoryContent {
 memory/core/memory-record.d.ts :: MemoryDeletedIdentity
 export type MemoryDeletedIdentity = Pick<MemoryMeta, "namespace" | "kind" | "classification" | "sessionRef">;
 
-memory/core/memory-record.d.ts :: MemoryEntry
-export interface MemoryEntry {
+memory/core/memory-record.d.ts :: MemoryRecord
+export interface MemoryRecord {
     readonly ref: ExactRef<"memory">;
     readonly scope: MemoryScope;
     readonly owner: string;
@@ -7763,8 +7763,8 @@ export interface MemoryRevision {
         readonly reason: string;
         readonly atMs: number;
     };
-    readonly disabled?: MemoryEntry["disabled"];
-    readonly supersedes?: MemoryEntry["supersedes"];
+    readonly disabled?: MemoryRecord["disabled"];
+    readonly supersedes?: MemoryRecord["supersedes"];
     readonly updatedAtMs: number;
     readonly note?: string;
 }
@@ -7867,7 +7867,7 @@ export interface StoredMemory {
     readonly scope: MemoryScope;
     readonly owner: string;
     readonly key?: MemoryBusinessKey;
-    readonly supersedes?: MemoryEntry["supersedes"];
+    readonly supersedes?: MemoryRecord["supersedes"];
     readonly text: string;
     readonly origin: string;
     readonly tags: readonly string[];
@@ -7879,7 +7879,7 @@ export interface StoredMemory {
         readonly reason: string;
         readonly atMs: number;
     };
-    readonly disabled?: MemoryEntry["disabled"];
+    readonly disabled?: MemoryRecord["disabled"];
     readonly createdAtMs?: number;
     readonly updatedAtMs?: number;
     readonly note?: string;
@@ -7963,23 +7963,23 @@ export interface MemoryStore {
         readonly scope: MemoryScope;
         readonly owner: string;
     }[]): Promise<void>;
-    write(input: MemoryInput): Promise<MemoryEntry>;
-    get(ref: ExactRef<"memory">, options?: MemoryReadOptions): Promise<MemoryEntry | undefined>;
+    write(input: MemoryInput): Promise<MemoryRecord>;
+    get(ref: ExactRef<"memory">, options?: MemoryReadOptions): Promise<MemoryRecord | undefined>;
     history(ref: ExactRef<"memory">, options?: MemoryHistoryOptions): Promise<MemoryHistory | undefined>;
-    getMany(refs: readonly ExactRef<"memory">[], options?: MemoryReadOptions): Promise<readonly MemoryEntry[]>;
+    getMany(refs: readonly ExactRef<"memory">[], options?: MemoryReadOptions): Promise<readonly MemoryRecord[]>;
     list(query: {
         readonly scope: MemoryScope;
         readonly owner: string;
-    } & MemoryReadOptions): Promise<readonly MemoryEntry[]>;
-    listScopes(input: MemoryListScopesInput): Promise<readonly MemoryEntry[]>;
-    update(ref: ExactRef<"memory">, change: MemoryChange, options: MemoryMutationOptions): Promise<MemoryEntry>;
-    restore(ref: ExactRef<"memory">, options: MemoryRestoreOptions): Promise<MemoryEntry>;
-    setMeta(ref: ExactRef<"memory">, meta: MemoryMeta, options: MemoryMutationOptions): Promise<MemoryEntry>;
-    pause(ref: ExactRef<"memory">, reason: string, options: MemoryMutationOptions): Promise<MemoryEntry>;
-    disable(ref: ExactRef<"memory">, reason: string, options: MemoryMutationOptions): Promise<MemoryEntry>;
-    resume(ref: ExactRef<"memory">, options: MemoryMutationOptions): Promise<MemoryEntry>;
-    renew(ref: ExactRef<"memory">, expiresAtMs: number, options: MemoryMutationOptions): Promise<MemoryEntry>;
-    remove(ref: ExactRef<"memory">, options: MemoryMutationOptions): Promise<MemoryEntry>;
+    } & MemoryReadOptions): Promise<readonly MemoryRecord[]>;
+    listScopes(input: MemoryListScopesInput): Promise<readonly MemoryRecord[]>;
+    update(ref: ExactRef<"memory">, change: MemoryChange, options: MemoryMutationOptions): Promise<MemoryRecord>;
+    restore(ref: ExactRef<"memory">, options: MemoryRestoreOptions): Promise<MemoryRecord>;
+    setMeta(ref: ExactRef<"memory">, meta: MemoryMeta, options: MemoryMutationOptions): Promise<MemoryRecord>;
+    pause(ref: ExactRef<"memory">, reason: string, options: MemoryMutationOptions): Promise<MemoryRecord>;
+    disable(ref: ExactRef<"memory">, reason: string, options: MemoryMutationOptions): Promise<MemoryRecord>;
+    resume(ref: ExactRef<"memory">, options: MemoryMutationOptions): Promise<MemoryRecord>;
+    renew(ref: ExactRef<"memory">, expiresAtMs: number, options: MemoryMutationOptions): Promise<MemoryRecord>;
+    remove(ref: ExactRef<"memory">, options: MemoryMutationOptions): Promise<MemoryRecord>;
     purge(ref: ExactRef<"memory">, options: MemoryPurgeOptions): Promise<void>;
     recall(query: RecallQuery): Promise<RecallResult>;
     toContextItems(result: MemoryContextSelection, budgetChars: number): Promise<readonly MemoryContextItem[]>;
@@ -8020,7 +8020,7 @@ export interface ScopePreview {
 }
 
 memory/core/memory.d.ts :: VectorBackend
-export type VectorBackend = (query: RecallQuery, entries: readonly MemoryEntry[]) => readonly RecallHit[];
+export type VectorBackend = (query: RecallQuery, entries: readonly MemoryRecord[]) => readonly RecallHit[];
 
 memory/core/policy.d.ts :: DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY
 DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY = 20
@@ -8241,7 +8241,7 @@ export type MemoryPurgePreviewInput = MemoryScopedPurgePreviewInput | MemorySess
 memory/core/purge-preview.d.ts :: MemoryPurgePreviewItem
 export type MemoryPurgePreviewItem = TargetIdentity & ({
     readonly kind: "memory";
-    readonly ref: MemoryEntry["ref"];
+    readonly ref: MemoryRecord["ref"];
     readonly state: "active" | "paused" | "disabled" | "tombstoned";
 } | {
     readonly kind: "memory-candidate";
@@ -8283,7 +8283,7 @@ type TargetIdentity = {
         readonly scope: MemoryScope;
         readonly owner: string;
     };
-    readonly sessionRef?: MemoryEntry["meta"]["sessionRef"];
+    readonly sessionRef?: MemoryRecord["meta"]["sessionRef"];
 };
 
 memory/core/purge-selection.d.ts :: MemorySessionPurgePreviewInput
@@ -8334,10 +8334,10 @@ export interface MemoryRecallReader {
     next(input: {
         readonly limit: number;
     }): Promise<Readonly<{
-        readonly entries: readonly MemoryEntry[];
+        readonly entries: readonly MemoryRecord[];
         readonly done: boolean;
     }>>;
-    read(reference: MemoryRecallReference): Promise<MemoryEntry | undefined>;
+    read(reference: MemoryRecallReference): Promise<MemoryRecord | undefined>;
 }
 
 memory/core/scope-scan.d.ts :: MemoryScopeScanInput

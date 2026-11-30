@@ -1,8 +1,7 @@
 import type { ExactRef } from "../../kernel/core/index.js";
-import type { MemoryMeta, MemoryScope } from "./memory-record.js";
+import type { MemoryMeta, MemoryRecord, MemoryScope } from "./memory-record.js";
 import type { MemoryFormationTrigger } from "./policy.js";
 import type { MemorySourceRef, MemorySourceSnapshot } from "./candidate-sources.js";
-import type { ScopedCandidate } from "./candidates.js";
 
 /** App-owned slots cannot be retargeted during retries of one operation. */
 export interface MemoryFormationSlot {
@@ -11,7 +10,7 @@ export interface MemoryFormationSlot {
   readonly owner: string;
   readonly origin: string;
   /** App-fixed target; the extractor can select this slot, never retarget it. */
-  readonly replacement?: NonNullable<ScopedCandidate["replacement"]>;
+  readonly replacement?: NonNullable<MemoryRecord["replacement"]>;
   readonly meta: Pick<MemoryMeta, "kind" | "classification" | "namespace" | "sessionRef" | "expiresAtMs" | "appliesWhen" | "source">;
 }
 export interface MemoryFormationLimits {
@@ -37,7 +36,7 @@ export interface MemoryExtractionDraft {
   readonly text: string;
   readonly appliesWhen?: Pick<NonNullable<MemoryMeta["appliesWhen"]>, "task">;
   /** A conservative suggestion, never an approved MemoryMeta.basis. */
-  readonly suggestedBasis?: NonNullable<ScopedCandidate["suggestedBasis"]>;
+  readonly suggestedBasis?: NonNullable<MemoryRecord["suggestedBasis"]>;
   /** Quotes establish material linkage, never semantic certainty or approval. */
   readonly evidence: readonly { readonly source: MemorySourceRef; readonly quote: string }[];
 }
@@ -60,7 +59,7 @@ export interface MemoryExtractor {
 export interface MemoryFormationItem {
   readonly slotId: string;
   readonly outcome: "created" | "replayed" | "rejected" | "unknown";
-  readonly candidate?: { readonly ref: ExactRef<"memory-candidate">; readonly version: number };
+  readonly candidate?: { readonly ref: ExactRef<"memory">; readonly version: number };
   readonly code?: string;
 }
 export interface MemoryFormationResult {

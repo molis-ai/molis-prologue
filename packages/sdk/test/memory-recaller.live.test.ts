@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createRuntime, createPrologueError, type MemoryEntry, type MemoryPolicyConfig, type Runtime,
+import { createRuntime, createPrologueError, type MemoryRecord, type MemoryPolicyConfig, type Runtime,
   type MemoryRecaller, type MemoryRecallReader } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 import { withoutObservations } from "./support/node-host.js";
@@ -39,7 +39,7 @@ async function setup(recaller: MemoryRecaller, config = policy()) {
     write: (text: string) => runtime.memory.write({ ...owner, text, origin: "person" }) };
 }
 const query = () => ({ receiptId: "custom-1", scopes: [owner], text: "tool preference" });
-const hit = (entry: MemoryEntry) => ({ ref: entry.ref, version: entry.version, score: 1 });
+const hit = (entry: MemoryRecord) => ({ ref: entry.ref, version: entry.version, score: 1 });
 function barrier() {
   let enter!: () => void, release!: () => void;
   return { entered: new Promise<void>(resolve => { enter = resolve; }), wait: new Promise<void>(resolve => { release = resolve; }), enter, release };
@@ -57,7 +57,7 @@ describe("custom memory recaller through Runtime and real Node storage", () => {
       return { hits: page.entries.map(hit), usage: { inputTokens: 7, outputTokens: 2 } };
     } });
     const secret = await fixture.write("private"), visible = await fixture.write("visible");
-    await fixture.runtime.memory.pause(secret.ref, "hidden", { expectedVersion: secret.version, operationId: "hide" });
+    await fixture.runtime.memory.disable(secret.ref, "hidden", { expectedVersion: secret.version, operationId: "hide" });
     const result = await fixture.reader.recall(query());
     expect(calls).toBe(1);
     expect(result.hits.map(one => [one.entry.ref, one.by])).toEqual([[visible.ref, "custom"]]);
@@ -189,7 +189,7 @@ describe("custom memory recaller through Runtime and real Node storage", () => {
     const config = { ...cfg, taxonomy: { ...cfg.taxonomy, kinds: { ...cfg.taxonomy.kinds,
       values: [...cfg.taxonomy.kinds.values, { id: "habit", label: "Habit" }] } },
       matrix: { ...cfg.matrix, rows: [{ id: "native", selector: { kinds: ["habit"] }, read: { algorithm: "keyword" } }] } };
-    let target: MemoryEntry, version = 1;
+    let target: MemoryRecord, version = 1;
     const fixture = await setup({ algorithm: "custom-query", async recall({ reader }) {
       expect(await reader.read({ ...owner, ref: target.ref, version })).toBeUndefined();
       return { hits: [] };
@@ -202,7 +202,7 @@ describe("custom memory recaller through Runtime and real Node storage", () => {
   });
 
   it("still rejects a version mismatch for a reference issued to this algorithm", async () => {
-    let target: MemoryEntry;
+    let target: MemoryRecord;
     const fixture = await setup({ algorithm: "custom-query", async recall({ reader }) {
       await reader.read({ ...owner, ref: target.ref, version: target.version + 1 });
       return { hits: [] };
@@ -299,7 +299,7 @@ describe("explicit custom to keyword fallback on the same bounded reader", () =>
   });
 
   it.each(["revoke", "change", "delete"] as const)("keeps the final %s gate after a callback failure", async change => {
-    const gate = barrier(); let issued: MemoryEntry | undefined;
+    const gate = barrier(); let issued: MemoryRecord | undefined;
     const f = await setup({ algorithm: "custom-query", async recall({ reader }) {
       issued = (await reader.next({ limit: 1 })).entries[0]!; gate.enter(); await gate.wait; throw new Error("ordinary failure");
     } }, fallbackPolicy());
@@ -472,7 +472,7 @@ it.each(["false-veto", "empty-intersection"] as const)("does no fallback I/O whe
 });
 
 it.each(["narrow", "wide-prefix", "wide-prefix-limit"] as const)("uses conservative scan permission without losing the %s contract", async mode => {
-  const cfg = fallbackPolicy(); let target: MemoryEntry;
+  const cfg = fallbackPolicy(); let target: MemoryRecord;
   const f = await setup({ algorithm: "custom-query", async recall({ reader }) {
     await reader.read({ ...owner, ref: target.ref, version: target.version });
     throw new Error("ordinary failure after an authorized prefix");

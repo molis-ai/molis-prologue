@@ -1,6 +1,7 @@
 import { DEFAULT_MEMORY_CONTENT_LIMITS, snapshotMemoryContent } from "./content.js";
 import { createPrologueError, isPrologueError, mintRef, validateExactRef, type ExactRef, type PrologueError } from "../../kernel/core/index.js";
 import type { MemoryClassification } from "./policy.js";
+import type { MemorySourceIdentity } from "./candidate-sources.js";
 
 /** 记忆记录的输入、持久形状和恢复证明；不拥有存储或写入队列。 */
 export const MEMORY_ROW_SHAPE = 1;
@@ -129,9 +130,9 @@ export interface MemoryRevision {
   readonly origin: string;
   readonly tags: readonly string[];
   readonly meta: MemoryMeta;
-  readonly paused?: { readonly reason: string; readonly atMs: number };
-  readonly disabled?: MemoryEntry["disabled"];
-  readonly supersedes?: MemoryEntry["supersedes"];
+  readonly status: MemoryStatus;
+  readonly disabled?: MemoryRecord["disabled"];
+  readonly supersedes?: MemoryRecord["supersedes"];
   readonly updatedAtMs: number;
   readonly note?: string;
 }
@@ -177,8 +178,11 @@ export type MemoryCommand =
     | { readonly kind: "setMeta"; readonly meta: MemoryMeta }
     | { readonly kind: "renew"; readonly expiresAtMs: number }
     | { readonly kind: "restore"; readonly version: number; readonly note?: string }
-    | { readonly kind: "pause" | "disable"; readonly reason: string }
-    | { readonly kind: "resume" | "remove" | "purge" };
+    | { readonly kind: "disable"; readonly reason: string }
+    | { readonly kind: "resume" | "remove" | "purge" }
+    /** Candidate → active in one CAS on the same record; only a person or an App-registered policy approves. */
+    | { readonly kind: "approve"; readonly approvedBy: MemoryApproval;
+        readonly change: { readonly text?: string; readonly origin?: string; readonly meta?: MemoryMeta } };
 
 export interface MemoryStoredRow {
   readonly id: string;
@@ -187,7 +191,15 @@ export interface MemoryStoredRow {
   readonly at: number;
 }
 
-export interface MemoryEntry {
+/**
+ * Where one record stands. `candidate`: proposed (a model or extractor can only create this) and never read by a task;
+ * only a person (`accept`) or an App-registered policy (`promote`) moves it to `active`, in one CAS on the same record.
+ * `disabled`: switched off by the App, kept and listable but never recalled; only `resume` makes it active again.
+ */
+export type MemoryStatus = "candidate" | "active" | "disabled";
+
+/** The one memory record: proposals and approved memory share this shape, one storage kind and one write owner. */
+export interface MemoryRecord {
   readonly ref: ExactRef<"memory">;
   readonly scope: MemoryScope;
   readonly owner: string;
@@ -197,17 +209,19 @@ export interface MemoryEntry {
   readonly origin: string;
   readonly tags: readonly string[];
   readonly version: number;
+  readonly status: MemoryStatus;
   /** 墓碑。**默认召回不见**，过保留窗口再物理清除。 */
   readonly tombstoned: boolean;
   /** 结构化信息。没有就是空对象。 */
   readonly meta: MemoryMeta;
-  /**
-   * 暂停：依据待复核，条目还在、列得出来，但不召回。
-   * 和墓碑不同：暂停能恢复，墓碑不能。
-   */
-  readonly paused?: { readonly reason: string; readonly atMs: number };
-  /** 用户或策略主动停用；与 paused 互斥，只能显式恢复。 */
+  /** Why and when it was disabled; present exactly while `status` is `disabled`. */
   readonly disabled?: { readonly reason: string; readonly atMs: number };
+  /** Trusted source identities a proposal was formed from; kept after approval as provenance. */
+  readonly sources?: readonly MemorySourceIdentity[];
+  /** A candidate for a new version of this existing record: it settles only into that exact target and version. */
+  readonly replacement?: { readonly ref: ExactRef<"memory">; readonly expectedVersion: number };
+  /** Extractor advice, never approval; whether an inferred candidate may be promoted is the App policy's decision. */
+  readonly suggestedBasis?: "explicit" | "inferred";
   readonly createdAtMs: number;
   readonly updatedAtMs: number;
 }
@@ -270,23 +284,26 @@ export interface MemoryRowStore {
   ): Promise<void>;
 }
 
-/** 落盘那一行长什么样。第 1 版的行没有后面四项，读回来按空值补。 */
+/** 落盘那一行长什么样：候选与正式记忆是同一种行。 */
 export interface StoredMemory {
   readonly id: string;
   readonly scope: MemoryScope;
   readonly owner: string;
   readonly key?: MemoryBusinessKey;
-  readonly supersedes?: MemoryEntry["supersedes"];
+  readonly supersedes?: MemoryRecord["supersedes"];
   readonly text: string;
   readonly origin: string;
   readonly tags: readonly string[];
   readonly version: number;
+  readonly status: MemoryStatus;
   readonly tombstoned: boolean;
   readonly meta?: MemoryMeta;
   /** Only tombstones retain this minimal authorization identity; live metadata is the sole truth. */
   readonly deletedIdentity?: MemoryDeletedIdentity;
-  readonly paused?: { readonly reason: string; readonly atMs: number };
-  readonly disabled?: MemoryEntry["disabled"];
+  readonly disabled?: MemoryRecord["disabled"];
+  readonly sources?: MemoryRecord["sources"];
+  readonly replacement?: MemoryRecord["replacement"];
+  readonly suggestedBasis?: MemoryRecord["suggestedBasis"];
   readonly createdAtMs?: number;
   readonly updatedAtMs?: number;
   readonly note?: string;
@@ -300,10 +317,10 @@ export interface StoredMemory {
   readonly lastOperation?: {
     readonly id: string;
     readonly expectedVersion: number;
-    readonly kind: "create" | "replace" | "update" | "setMeta" | "pause" | "disable" | "resume" | "renew" | "restore" | "remove" | "purge";
+    readonly kind: "create" | "replace" | "update" | "setMeta" | "disable" | "resume" | "renew" | "restore" | "remove" | "purge" | "approve" | "settle";
     readonly input: string;
-    /** Pause and disable only: whether the entry was already paused or disabled, so a replay asks the Authority its first question. */
-    readonly before?: { readonly paused: boolean; readonly disabled: boolean };
+    /** Disable only: the status before it, so a replay asks the Authority its first question. */
+    readonly before?: { readonly status: MemoryStatus };
   };
 }
 
@@ -345,11 +362,35 @@ export function assertMemoryCommand(command: MemoryCommand, renewalAllowed: bool
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "Restore needs a positive target version and a management save.");
   }
   if (command.kind === "update" || command.kind === "replace") assertMemoryChange(command.change);
-  if ((command.kind === "pause" || command.kind === "disable") && (typeof command.reason !== "string" || !command.reason.trim() || command.reason.length > 200)) {
+  if (command.kind === "disable" && (typeof command.reason !== "string" || !command.reason.trim() || command.reason.length > 200)) {
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "A nonactive memory state needs a reason of at most 200 characters.");
   }
-  const suppliedMeta = command.kind === "update" || command.kind === "replace" ? command.change.meta : command.kind === "setMeta" ? command.meta : undefined;
+  if (command.kind === "approve") {
+    const change: unknown = command.change;
+    if (change === null || typeof change !== "object" || Array.isArray(change)
+      || Object.keys(change).some((field) => !["text", "origin", "meta"].includes(field))
+      || [(change as MemoryChange).text, (change as MemoryChange).origin].some((value) => value !== undefined && typeof value !== "string")) {
+      throw createPrologueError("MEMORY_NOT_ACCEPTED", "An approval can only change the candidate's text, origin and metadata.");
+    }
+    assertMemoryMeta({ approvedBy: command.approvedBy });
+  }
+  const suppliedMeta = command.kind === "update" || command.kind === "replace" || command.kind === "approve" ? command.change.meta
+    : command.kind === "setMeta" ? command.meta : undefined;
   if (suppliedMeta !== undefined) assertMemoryMeta(suppliedMeta);
+}
+
+/** Validate candidate-only intent at the proposal and formation boundaries. */
+export function assertCandidateIntent(value: Pick<MemoryRecord, "replacement" | "suggestedBasis">): void {
+  const target = value.replacement;
+  try {
+    if (value.suggestedBasis !== undefined && !["explicit", "inferred"].includes(value.suggestedBasis)) throw new Error();
+    if (target === undefined) return;
+    if (target === null || typeof target !== "object" || Array.isArray(target)
+      || Object.keys(target).some((key) => !["ref", "expectedVersion"].includes(key))
+      || !Number.isSafeInteger(target.expectedVersion) || target.expectedVersion < 1
+      || validateExactRef(target.ref, "memory").revision !== 1
+      || Object.keys(target.ref).some((key) => !["kind", "id", "revision"].includes(key))) throw new Error();
+  } catch { throw createPrologueError("MEMORY_NOT_ACCEPTED", "That candidate replacement or basis suggestion is invalid."); }
 }
 
 export function checkMemoryCancellation(signal?: AbortSignal): void {
@@ -497,13 +538,9 @@ export function decodeMemoryRow(stored: MemoryStoredRow, expected: { readonly sc
     || typeof row.id !== "string" || row.id !== stored.id || row.scope !== expected.scope || row.owner !== expected.owner
     || (expected.id !== undefined && row.id !== expected.id)
     || typeof row.text !== "string" || typeof row.origin !== "string" || !Array.isArray(row.tags)
-    || !Number.isSafeInteger(row.version) || row.version < 1 || typeof row.tombstoned !== "boolean") {
+    || !Number.isSafeInteger(row.version) || row.version < 1 || typeof row.tombstoned !== "boolean"
+    || !["candidate", "active", "disabled"].includes(row.status)) {
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "That stored memory does not match its identity or shape.");
-  }
-  if ((row.lastOperation?.kind as string | undefined) === "cancelCandidate") {
-    // A retired decision-cancellation barrier carries no body; the row reads as its plain state.
-    const { lastOperation: _retired, ...plain } = row;
-    return plain;
   }
   return row;
 }
@@ -513,16 +550,18 @@ export function isBadMemoryRow(error: unknown): boolean {
   return isPrologueError(error) && ["MEMORY_NOT_ACCEPTED", "MEMORY_META_INVALID", "REGISTRY_SHAPE_AHEAD"].includes(error.code);
 }
 
-export function restoreMemoryEntry(row: StoredMemory): MemoryEntry {
+export function restoreMemoryRecord(row: StoredMemory): MemoryRecord {
   return freezeMemoryValue({
     ref: mintRef("memory", row.id), scope: row.scope, owner: row.owner,
     ...(row.key === undefined ? {} : { key: row.key }),
     ...(row.supersedes === undefined ? {} : { supersedes: row.supersedes }),
     text: row.text, origin: row.origin, tags: Object.freeze([...row.tags]),
-    version: row.version, tombstoned: row.tombstoned,
+    version: row.version, status: row.status, tombstoned: row.tombstoned,
     meta: Object.freeze({ ...(row.meta ?? {}) }),
-    ...(row.paused === undefined ? {} : { paused: row.paused }),
     ...(row.disabled === undefined ? {} : { disabled: row.disabled }),
+    ...(row.sources === undefined ? {} : { sources: row.sources }),
+    ...(row.replacement === undefined ? {} : { replacement: row.replacement }),
+    ...(row.suggestedBasis === undefined ? {} : { suggestedBasis: row.suggestedBasis }),
     createdAtMs: row.createdAtMs ?? 0, updatedAtMs: row.updatedAtMs ?? 0,
   });
 }
@@ -539,14 +578,16 @@ export interface MemoryRecordCondition {
   readonly beforeCommit?: () => Promise<void | (() => void)>;
 }
 
-export function serializeMemoryEntry(entry: MemoryEntry, condition: MemoryRecordCondition): StoredMemory {
+export function serializeMemoryRecord(entry: MemoryRecord, condition: MemoryRecordCondition): StoredMemory {
   return {
     id: entry.ref.id, scope: entry.scope, owner: entry.owner, text: entry.text, origin: entry.origin,
     ...(entry.key === undefined ? {} : { key: entry.key }),
     ...(entry.supersedes === undefined ? {} : { supersedes: entry.supersedes }),
-    tags: [...entry.tags], version: entry.version, tombstoned: entry.tombstoned, meta: entry.meta,
-    ...(entry.paused === undefined ? {} : { paused: entry.paused }),
+    tags: [...entry.tags], version: entry.version, status: entry.status, tombstoned: entry.tombstoned, meta: entry.meta,
     ...(entry.disabled === undefined ? {} : { disabled: entry.disabled }),
+    ...(entry.sources === undefined ? {} : { sources: entry.sources }),
+    ...(entry.replacement === undefined ? {} : { replacement: entry.replacement }),
+    ...(entry.suggestedBasis === undefined ? {} : { suggestedBasis: entry.suggestedBasis }),
     createdAtMs: entry.createdAtMs, updatedAtMs: entry.updatedAtMs,
     ...(condition.note === undefined ? {} : { note: condition.note }),
     ...(condition.revisions === undefined || condition.revisions.length === 0 ? {} : { revisions: condition.revisions }),
@@ -566,16 +607,16 @@ function assertStoredRevisions(row: { readonly version: number; readonly revisio
     const startVersion = row.version - row.revisions.length;
     for (const [index, rev] of row.revisions.entries()) {
       if (rev === null || typeof rev !== "object" || Array.isArray(rev)
-        || Object.keys(rev).some((key) => !["version", "text", "origin", "tags", "meta", "paused", "disabled", "supersedes", "updatedAtMs", "note"].includes(key))
+        || Object.keys(rev).some((key) => !["version", "text", "origin", "tags", "meta", "status", "disabled", "supersedes", "updatedAtMs", "note"].includes(key))
         || rev.version !== startVersion + index
         || typeof rev.text !== "string" || !rev.text.trim()
         || typeof rev.origin !== "string" || !rev.origin.trim()
         || !Array.isArray(rev.tags) || rev.tags.some((tag: unknown) => typeof tag !== "string")
         || rev.meta === null || typeof rev.meta !== "object" || Array.isArray(rev.meta)
         || !Number.isFinite(rev.updatedAtMs)
-        || (rev.paused !== undefined && rev.disabled !== undefined)
-        || [rev.paused, rev.disabled].some((state) => state !== undefined && (typeof state?.reason !== "string"
-          || !state.reason.trim() || state.reason.length > 200 || !Number.isFinite(state.atMs)))
+        || !["candidate", "active", "disabled"].includes(rev.status)
+        || (rev.disabled !== undefined && (typeof rev.disabled?.reason !== "string"
+          || !rev.disabled.reason.trim() || rev.disabled.reason.length > 200 || !Number.isFinite(rev.disabled.atMs)))
         || (rev.note !== undefined && (typeof rev.note !== "string" || !rev.note.trim() || rev.note.length > MEMORY_META_LIMITS.maxShortText))) {
         invalid();
       }
@@ -598,14 +639,14 @@ function assertStoredRevisions(row: { readonly version: number; readonly revisio
   }
 }
 
-export function revisionFromEntry(entry: MemoryEntry, note?: string): MemoryRevision {
+export function revisionFromRecord(entry: MemoryRecord, note?: string): MemoryRevision {
   return freezeMemoryValue({
     version: entry.version,
     text: entry.text,
     origin: entry.origin,
     tags: [...entry.tags],
     meta: { ...entry.meta },
-    ...(entry.paused === undefined ? {} : { paused: entry.paused }),
+    status: entry.status,
     ...(entry.disabled === undefined ? {} : { disabled: entry.disabled }),
     ...(entry.supersedes === undefined ? {} : { supersedes: entry.supersedes }),
     updatedAtMs: entry.updatedAtMs,
@@ -615,7 +656,7 @@ export function revisionFromEntry(entry: MemoryEntry, note?: string): MemoryRevi
 
 export function appendMemoryRevision(
   previous: {
-    readonly entry: MemoryEntry;
+    readonly entry: MemoryRecord;
     readonly revisions?: readonly MemoryRevision[];
     readonly prunedThroughVersion?: number;
     readonly note?: string;
@@ -628,7 +669,7 @@ export function appendMemoryRevision(
       ...(previous.entry.version > 0 ? { prunedThroughVersion: previous.entry.version } : {}),
     };
   }
-  const combined = [...(previous.revisions ?? []), revisionFromEntry(previous.entry, previous.note)];
+  const combined = [...(previous.revisions ?? []), revisionFromRecord(previous.entry, previous.note)];
   const kept = combined.length > maxPrior ? combined.slice(combined.length - maxPrior) : combined;
   const prunedThroughVersion = kept[0]!.version - 1;
   return {
@@ -638,7 +679,7 @@ export function appendMemoryRevision(
 }
 
 export function historyFromHeld(held: {
-  readonly entry: MemoryEntry;
+  readonly entry: MemoryRecord;
   readonly revisions?: readonly MemoryRevision[];
   readonly prunedThroughVersion?: number;
   readonly note?: string;
@@ -654,7 +695,7 @@ export function historyFromHeld(held: {
     ...(held.entry.key === undefined ? {} : { key: held.entry.key }),
     currentVersion: held.entry.version,
     prunedThroughVersion,
-    revisions: [...prior, revisionFromEntry(held.entry, held.note)],
+    revisions: [...prior, revisionFromRecord(held.entry, held.note)],
   });
 }
 
@@ -677,7 +718,7 @@ export function assertMemoryChange(change: MemoryChange, previousMeta?: MemoryMe
 const confirmedUncommitted = new WeakSet<PrologueError>();
 
 /** 只有下一版明确属于另一操作，旧版本的所有在途 CAS 才已不可能提交。 */
-export function memoryMutationConflict(current: MemoryEntry, last: StoredMemory["lastOperation"], options: MemoryMutationOptions): PrologueError {
+export function memoryMutationConflict(current: MemoryRecord, last: StoredMemory["lastOperation"], options: MemoryMutationOptions): PrologueError {
   const error = createPrologueError("STORAGE_CONFLICT", "That memory changed since it was observed.");
   if (current.version === options.expectedVersion + 1 && last?.expectedVersion === options.expectedVersion
     && last.id !== options.operationId) confirmedUncommitted.add(error);

@@ -189,7 +189,7 @@ describe("分类与统一记忆访问门", () => {
     await expect(runtime.memory.get(stale.ref)).rejects.toMatchObject({ code: "REGISTRY_SHAPE_AHEAD" });
   });
 
-  it("整范围读取里形状坏的单行（适用条件、候选关联）单独跳过；点名读取仍报错", async () => {
+  it("整范围读取里形状坏的单行（适用条件、候选状态）单独跳过；点名读取仍报错", async () => {
     const { runtime } = await ready();
     const bad = await runtime.memory.write({ ...input("Bad applicability"), meta: { appliesWhen: { plugins: ["editor"] } } });
     const good = await runtime.memory.write(input("Good"));
@@ -202,10 +202,10 @@ describe("分类与统一记忆访问门", () => {
     await expect(reader.get(bad.ref)).rejects.toBeInstanceOf(TypeError);
     const broken = await runtime.memoryCandidates.propose(input("Broken candidate"), { expectedVersion: 0, operationId: "broken" });
     const kept = await runtime.memoryCandidates.propose(input("Kept candidate"), { expectedVersion: 0, operationId: "kept" });
-    const row = (await runtime.store.list({ kind: "memory-candidates" })).records.find((one) => one.id.includes(broken.ref.id))!;
-    const raw = JSON.parse(new TextDecoder().decode(await runtime.store.readSecure({ kind: "memory-candidates", id: row.id })));
-    await runtime.store.commit({ kind: "memory-candidates", id: row.id, expectedVersion: row.version, metadata: row.metadata,
-      secureBody: new TextEncoder().encode(JSON.stringify({ ...raw, state: "accepted", entryId: "not a valid id!", entryVersion: 1 })) });
+    const row = (await runtime.store.list({ kind: "memories" })).records.find((one) => one.id.includes(broken.ref.id))!;
+    const raw = JSON.parse(new TextDecoder().decode(await runtime.store.readSecure({ kind: "memories", id: row.id })));
+    await runtime.store.commit({ kind: "memories", id: row.id, expectedVersion: row.version, metadata: row.metadata,
+      secureBody: new TextEncoder().encode(JSON.stringify({ ...raw, status: "accepted" })) });
     expect((await runtime.memoryCandidates.list(OWNER)).map((one) => one.ref.id)).toEqual([kept.ref.id]);
     await expect(runtime.memoryCandidates.get(broken.ref)).rejects.toBeDefined();
   });
@@ -305,7 +305,9 @@ describe("分类与统一记忆访问门", () => {
     requests.length = 0;
     const accepted = await runtime.memoryCandidates.accept(candidate.ref, { expectedVersion: 1, operationId: "accept" });
     const approvals = requests.filter((request) => request.action === "approve");
-    expect(approvals.flatMap((request) => request.refs ?? []).map((ref) => ref.kind)).toEqual(expect.arrayContaining(["memory", "memory-candidate"]));
+    // One record, one decision: the approval names the candidate itself, which becomes the active record.
+    expect(approvals.map((request) => (request.refs ?? []).map((ref) => ref.id))).toEqual([[candidate.ref.id]]);
+    expect(accepted).toMatchObject({ ref: candidate.ref, status: "active", version: 2 });
     expect(approvals.every((request) => request.operation === "accept" && request.origin === "app")).toBe(true);
     expect(requests.some((request) => request.action === "write")).toBe(false);
     const pack = await exportMemories({ store: runtime.memory, scopes: [OWNER], ownerMapping: {} });
@@ -477,11 +479,11 @@ describe("分类与统一记忆访问门", () => {
     expect(calls).toBe(2);
   });
 
-  it("候选许可不能代替正式目标许可：创建或合并预检拒绝时零占用，仍可丢弃", async () => {
+  it("提议许可不能代替批准许可：接受或合并被拒时零写入，仍可删除", async () => {
     let denyFormal = false;
     const { runtime, host, grants } = await ready({ onAuthorize: async (request) => {
-      // A read-only permission service may answer differently for candidate and formal targets.
-      grants.enabled = !(denyFormal && request.action === "approve" && (request.refs ?? []).some((ref) => ref.kind === "memory"));
+      // A permission service may allow proposals and still refuse approvals.
+      grants.enabled = !(denyFormal && request.action === "approve");
     } });
     const target = await runtime.memory.write(input("Target"));
     const create = await runtime.memoryCandidates.propose(input("Candidate create"), { expectedVersion: 0, operationId: "propose-301" });
@@ -495,8 +497,8 @@ describe("分类与统一记忆访问门", () => {
     expect(writes).toBe(0);
     expect((await runtime.memoryCandidates.get(create.ref))?.version).toBe(1);
     expect((await runtime.memoryCandidates.get(merge.ref))?.version).toBe(1);
-    await runtime.memoryCandidates.discard(create.ref, { expectedVersion: 1, operationId: "discard-create" });
-    await runtime.memoryCandidates.discard(merge.ref, { expectedVersion: 1, operationId: "discard-merge" });
+    await runtime.memory.remove(create.ref, { expectedVersion: 1, operationId: "discard-create" });
+    await runtime.memory.remove(merge.ref, { expectedVersion: 1, operationId: "discard-merge" });
     expect((await runtime.memory.list(OWNER)).map((entry) => entry.text)).toEqual(["Target"]);
   });
 
@@ -515,29 +517,25 @@ describe("分类与统一记忆访问门", () => {
 
   it("候选授权等待内状态改变则冲突，被清除则不返回旧正文", async () => {
     for (const purge of [false, true]) {
-      let entered!: () => void, release!: () => void, armed = false;
+      let entered!: () => void, release!: () => void, armed = false, candidateId = "";
       const started = new Promise<void>((resolve) => { entered = resolve; });
       const blocked = new Promise<void>((resolve) => { release = resolve; });
       const { runtime } = await ready({ onAuthorize: async (request) => {
-        if (armed && request.action === "read" && (request.refs ?? []).some((ref) => ref.kind === "memory-candidate")) {
+        if (armed && request.operation === "manage-read" && (request.refs ?? []).some((ref) => ref.id === candidateId)) {
           armed = false; entered(); await blocked;
         }
       } });
       const candidate = await runtime.memoryCandidates.propose(input("Deleted candidate body"), { expectedVersion: 0, operationId: "propose-340" });
-      armed = true;
+      candidateId = candidate.ref.id; armed = true;
       const reading = runtime.memoryCandidates.get(candidate.ref);
       const observed = reading.then((value) => ({ value }), (error: unknown) => ({ error }));
       await started;
-      await runtime.memoryCandidates.discard(candidate.ref, { expectedVersion: 1, operationId: "discard" });
-      if (purge) await runtime.memoryCandidates.purge(candidate.ref, { expectedVersion: 2, operationId: "purge" });
+      await runtime.memory.remove(candidate.ref, { expectedVersion: 1, operationId: "discard" });
+      if (purge) await runtime.memory.purge(candidate.ref, { expectedVersion: 2, operationId: "purge" });
       release();
-      if (purge) {
-        expect(await observed).toEqual({ value: undefined });
-        expect(await runtime.memoryCandidates.get(candidate.ref)).toBeUndefined();
-      } else {
-        expect(await observed).toMatchObject({ error: { code: "STORAGE_CONFLICT" } });
-        expect((await runtime.memoryCandidates.get(candidate.ref))?.state).toBe("discarded");
-      }
+      // Removed or purged meanwhile: the old body is never returned.
+      expect(await observed).toEqual({ value: undefined });
+      expect(await runtime.memoryCandidates.get(candidate.ref)).toBeUndefined();
     }
   });
 
