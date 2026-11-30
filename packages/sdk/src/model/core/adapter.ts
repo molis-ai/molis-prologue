@@ -8,6 +8,7 @@ import type {
   ModelProtocol,
   NativeContentBlock,
   StreamParser,
+  SystemZone,
   ToolCall,
   ToolSpec,
   WireMessage,
@@ -243,33 +244,14 @@ export function protocolCapabilitiesOf(adapter: ProtocolAdapter): ProtocolCapabi
   });
 }
 
-/** Validate runtime `zone` on a message: only `"static" | "dynamic"` on `role: "system"` is allowed. */
-export function assertValidMessageZone(role: string, zone: unknown): void {
-  if (zone === undefined) return;
-  if (role !== "system") {
-    throw createPrologueError(
-      "MODEL_REQUEST_INVALID",
-      `Message zone is only valid on system messages, not "${role}".`,
-    );
-  }
-  if (zone !== "static" && zone !== "dynamic") {
-    throw createPrologueError(
-      "MODEL_REQUEST_INVALID",
-      `Unknown system message zone "${String(zone)}"; expected "static" or "dynamic".`,
-    );
-  }
-}
-
-function assertValidRequestZones(
-  messages: readonly ModelMessage[],
-  transcript: readonly WireMessage[] | undefined,
-): void {
-  for (const message of messages) assertValidMessageZone(message.role, message.zone);
-  if (transcript !== undefined) {
-    for (const message of transcript) {
-      if (message.kind === "text") assertValidMessageZone(message.role, message.zone);
-    }
-  }
+/**
+ * The cache zone a message actually has. `zone` only means something on a `system` message: there `"dynamic"` is
+ * dynamic and anything else is static. On a `user` or `assistant` message it is ignored (113-7 `A-11`): it never
+ * moves the text into a system block, so data stays data and the role alone decides trust.
+ */
+export function systemZoneOf(role: string, zone: unknown): SystemZone | undefined {
+  if (role !== "system" || zone === undefined) return undefined;
+  return zone === "dynamic" ? "dynamic" : "static";
 }
 
 function withAdapterUsageSemantics(
@@ -419,7 +401,6 @@ export function prepareWire(
   emit: (event: ModelEvent) => void,
 ): WireRequest {
   assertParamsSupported(adapter, input.params);
-  assertValidRequestZones(input.messages, input.transcript);
   const names = collectToolNames(input.tools, input.transcript, input.listedTools);
   const mapping = adapter.mapToolNames?.(names);
   const wired =

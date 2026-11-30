@@ -111,6 +111,8 @@ async function run(options: {
   readonly projectInstructions?: string;
   /** 看最后一次真的送上线的请求体长什么样。 */
   readonly probe?: MemoryHostPrepareProbe;
+  /** 不给按默认（提前压失败、窗口放得下就接着跑）。 */
+  readonly continueWhenCompactionFails?: boolean;
 }) {
   const seed = options.seed ?? 0;
   const turns = [
@@ -177,11 +179,13 @@ async function run(options: {
     },
     agent: { idempotencyKey: `cp-${Math.random()}`.replace(".", "-"), mode: "plan" },
     ...(seed > 0 ? { history: "session" as const } : {}),
-    ...(options.projectInstructions === undefined && options.aboveTokens === undefined && options.windowTokens === undefined
+    ...(options.projectInstructions === undefined && options.aboveTokens === undefined && options.windowTokens === undefined &&
+      options.continueWhenCompactionFails === undefined
       ? {}
       : {
           context: {
             ...(options.aboveTokens === undefined ? {} : { compactAboveTokens: options.aboveTokens }),
+            ...(options.continueWhenCompactionFails === undefined ? {} : { continueWhenCompactionFails: options.continueWhenCompactionFails }),
             ...(options.windowTokens === undefined ? {} : { windowTokens: options.windowTokens }),
             ...(options.projectInstructions === undefined ? {} : { projectTrusted: true }),
           },
@@ -509,10 +513,10 @@ describe("溢出后压一次再试同一轮", () => {
 });
 
 describe("摘要必须有效才提交", () => {
-  it("空白摘要不发 compacted，也不再请求模型", async () => {
+  it("空白摘要不发 compacted；窗口还放得下就用原来的接着跑（默认，D-46）", async () => {
     const probe: MemoryHostPrepareProbe = {};
     const seen = await run({
-      turns: [says("should not be asked")],
+      turns: [says("answered without the summary")],
       compactor: async () => "  ",
       aboveTokens: 1,
       seed: SEED,
@@ -521,36 +525,46 @@ describe("摘要必须有效才提交", () => {
     expect(seen.some((one) => one.type === "compaction-started")).toBe(true);
     expect(seen.some((one) => one.type === "compaction-failed")).toBe(true);
     expect(seen.some((one) => one.type === "compacted")).toBe(false);
-    expect(seen.at(-1)?.type).toBe("failed");
-    expect(probe.prepareCount ?? 0).toBe(SEED);
+    expect(seen.at(-1)?.type).toBe("completed");
+    expect(probe.prepareCount ?? 0).toBe(SEED + 1);
   }, 20_000);
 
-  it("超限摘要不提交", async () => {
+  it("超限摘要不提交，这一跑照常收工", async () => {
     const seen = await run({
       turns: [says("no")],
       compactor: async () => "x".repeat(65_537),
       aboveTokens: 1,
       seed: SEED,
     });
-    expect(seen.some((one) => one.type === "compacted")).toBe(false);
-    expect(seen.at(-1)?.type).toBe("failed");
-  }, 20_000);
-
-  it("摘要器抛错是明确失败，旧段还在", async () => {
-    const probe: MemoryHostPrepareProbe = {};
-    const seen = await run({
-      turns: [says("no")],
-      compactor: async () => {
-        throw new Error("summariser down");
-      },
-      aboveTokens: 1,
-      seed: SEED,
-      probe,
-    });
     expect(seen.some((one) => one.type === "compaction-failed")).toBe(true);
     expect(seen.some((one) => one.type === "compacted")).toBe(false);
-    expect(probe.prepareCount ?? 0).toBe(SEED);
-    expect(seen.at(-1)?.type).toBe("failed");
+    expect(seen.at(-1)?.type).toBe("completed");
+  }, 20_000);
+
+  it("摘要器抛错：旧段还在；默认接着跑，`continueWhenCompactionFails: false` 才当场失败、零新增请求", async () => {
+    const down = async (): Promise<string> => {
+      throw new Error("summariser down");
+    };
+    const goesOn: MemoryHostPrepareProbe = {};
+    const continued = await run({ turns: [says("no")], compactor: down, aboveTokens: 1, seed: SEED, probe: goesOn });
+    expect(continued.some((one) => one.type === "compaction-failed")).toBe(true);
+    expect(continued.some((one) => one.type === "compacted")).toBe(false);
+    expect(continued.at(-1)?.type).toBe("completed");
+    expect(goesOn.prepareCount ?? 0).toBe(SEED + 1);
+
+    const strict: MemoryHostPrepareProbe = {};
+    const stopped = await run({
+      turns: [says("no")],
+      compactor: down,
+      aboveTokens: 1,
+      seed: SEED,
+      probe: strict,
+      continueWhenCompactionFails: false,
+    });
+    expect(stopped.some((one) => one.type === "compaction-failed")).toBe(true);
+    expect(stopped.some((one) => one.type === "compacted")).toBe(false);
+    expect(strict.prepareCount ?? 0).toBe(SEED);
+    expect(stopped.at(-1)?.type).toBe("failed");
   }, 20_000);
 
   it("挂起时取消：信号送到摘要器，迟到结果不提交，零新增请求", async () => {

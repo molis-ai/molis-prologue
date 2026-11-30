@@ -49,7 +49,7 @@ import { freezeReferenceKinds, isPendingQuestionType, PENDING_QUESTION_TYPES, ty
  */
 export interface ModuleConfig {
   readonly agent?: Readonly<{
-    /** 一次运行最多几轮。写代码要得多，问一句要得少。 */
+    /** 一次运行最多几轮（默认 20）。写代码要得多，问一句要得少。用完是 `AGENT_BUDGET_EXCEEDED`。 */
     maxTurns?: number;
     /**
      * 护栏自己挂了按哪边算。**默认 `trip`（保守）**。
@@ -335,7 +335,7 @@ export interface ResolvedConfig {
 export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
   // 护栏出错默认按绊停算。放行要 App 明说。
   agent: Object.freeze({
-    maxTurns: 8,
+    maxTurns: 20,
     guardrailOnError: "trip" as const,
     diagnosticCommands: Object.freeze([...DEFAULT_DIAGNOSTIC_COMMANDS]),
     maxWallClockMs: 15 * 60 * 1000,

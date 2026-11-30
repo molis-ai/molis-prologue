@@ -1,4 +1,4 @@
-import { createPrologueError, errorFromUnknown } from "../../kernel/core/index.js";
+import { errorFromUnknown } from "../../kernel/core/index.js";
 
 /**
  * 一条护栏的判定。
@@ -22,7 +22,8 @@ export interface Guardrail {
   readonly name: string;
   /**
    * 这条护栏自己的超时。**护栏不能把 Run 拖死。**
-   * 不给就用 `DEFAULT_GUARDRAIL_TIMEOUT_MS`。
+   * 不给就用 `DEFAULT_GUARDRAIL_TIMEOUT_MS`。到点没答：跳过这一条、接着核下一条（不绊停，`D-46`）。
+   * 一条「答不出就必须拦」的护栏，在自己的期限里答 `tripped`，并把这里设得比它长。
    */
   readonly timeoutMs?: number;
   check(input: {
@@ -35,7 +36,7 @@ export interface Guardrail {
 /** 护栏自己出错时按哪边算。**默认保守：算绊停。** */
 export type GuardrailErrorPolicy = "trip" | "allow";
 
-export const DEFAULT_GUARDRAIL_TIMEOUT_MS = 5_000;
+export const DEFAULT_GUARDRAIL_TIMEOUT_MS = 30_000;
 
 /** 一次护栏跑下来的结果。 */
 export type GuardrailOutcome =
@@ -63,12 +64,11 @@ export async function runGuardrails(input: {
     if (input.isCancelled()) {
       return { kind: "tripped", rail: rail.name, why: "This run was cancelled while guardrails ran." };
     }
-    let verdict: GuardrailVerdict;
+    let verdict: GuardrailVerdict | typeof TIMED_OUT;
     try {
       verdict = await withTimeout(
         rail.check({ stage: input.stage, text: input.text }),
         rail.timeoutMs ?? DEFAULT_GUARDRAIL_TIMEOUT_MS,
-        rail.name,
       );
     } catch (error) {
       /*
@@ -83,6 +83,13 @@ export async function runGuardrails(input: {
       }
       return { kind: "failed", rail: rail.name, why };
     }
+    /*
+     * 到点没答：**跳过这一条，接着核下一条**（`D-46`）。慢不是判定，也不是挂了——一次网络抖动不该让整跑绊停。
+     * 取消仍在下一条之前、以及护栏跑完之后由循环判。
+     */
+    if (verdict === TIMED_OUT) {
+      continue;
+    }
     if (verdict.tripped) {
       return {
         kind: "tripped",
@@ -94,28 +101,16 @@ export async function runGuardrails(input: {
   return { kind: "passed" };
 }
 
-/**
- * 给一条护栏套上它自己的表。
- *
- * 超时**算这条护栏挂了**，不算它放行——一条跑不完的护栏和一条核不动
- * 的护栏是同一回事。
- */
-async function withTimeout<T>(work: Promise<T>, ms: number, name: string): Promise<T> {
+const TIMED_OUT = Symbol("guardrail-timed-out");
+
+/** 给一条护栏套上它自己的表。到点交回 `TIMED_OUT`，不抛：超时不算它挂了。 */
+async function withTimeout<T>(work: Promise<T>, ms: number): Promise<T | typeof TIMED_OUT> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
       work,
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () =>
-            reject(
-              createPrologueError(
-                "GUARDRAIL_FAILED",
-                `The guardrail "${name}" did not finish within ${ms}ms.`,
-              ),
-            ),
-          ms,
-        );
+      new Promise<typeof TIMED_OUT>((resolve) => {
+        timer = setTimeout(() => resolve(TIMED_OUT), ms);
         timer.unref?.();
       }),
     ]);

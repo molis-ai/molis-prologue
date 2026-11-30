@@ -7,6 +7,7 @@ import {
   type SlotInput,
 } from "../src/index.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
+import { DEFAULT_GUARDRAIL_TIMEOUT_MS } from "../src/agent/core/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 const ANSWER = ['data: {"choices":[{"delta":{"content":"the answer is 42"}}]}\n', "data: [DONE]\n"];
@@ -147,11 +148,23 @@ describe("护栏自己出错和判定绊停分得开", () => {
     expect(run.state).toBe("tripped");
   });
 
-  it("超时也算它挂了，不算它放行", async () => {
-    const { seen } = await agentRun({ rails: [hangs] });
-    const trip = tripped(seen);
-    expect(trip?.railFailed).toBe(true);
-    expect(trip?.why).toContain("30ms");
+  it("单次超时不绊停：跳过那一条接着跑（D-46），默认 `trip` 档也一样", async () => {
+    const { seen, probe, run } = await agentRun({ rails: [hangs] });
+    expect(tripped(seen)).toBeUndefined();
+    expect(seen.at(-1)?.type).toBe("completed");
+    expect(run.state).toBe("completed");
+    expect(probe.prepareCount).toBe(1);
+  });
+
+  it("超时只跳过它自己：后面那条照样核、照样能拦", async () => {
+    const { seen, run } = await agentRun({ rails: [hangs, forbids("42", "output")] });
+    expect(tripped(seen)?.rail).toBe("no-42");
+    expect(tripped(seen)?.railFailed).toBe(false);
+    expect(run.state).toBe("tripped");
+  });
+
+  it("默认单条期限是 30 秒", () => {
+    expect(DEFAULT_GUARDRAIL_TIMEOUT_MS).toBe(30_000);
   });
 
   it("配成 `allow` 才放行——保守档不会被偷偷降级", async () => {

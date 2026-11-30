@@ -254,7 +254,7 @@ describe("Agent 固定文本资料", () => {
     expect(materialOf(pack, ref)?.required).toBe(true);
   });
 
-  it("错版、未知、撤销、过期、身份、非 text、非法 UTF-8、超限、预算不足都在出网前拒绝", async () => {
+  it("错版、未知、撤销、过期、身份、非 text、非法 UTF-8、批次超限、预算不足都在出网前拒绝", async () => {
     const probe: MemoryHostPrepareProbe = {};
     const ctx = await ready({ probe });
     const ref = publish(ctx.runtime, BODY);
@@ -267,10 +267,6 @@ describe("Agent 固定文本资料", () => {
     const derived = derivedStage.publish().ref;
     const binary = publish(ctx.runtime, "x", { mediaKind: "binary", bytes: new Uint8Array([1, 2, 3, 4]) });
     const badUtf = publish(ctx.runtime, "", { bytes: new Uint8Array([0xff, 0xfe, 0xfd]) });
-    const overChars = publish(ctx.runtime, "x".repeat(MAX_UNTRUSTED_CHARS + 1));
-    const overBytes = publish(ctx.runtime, "", {
-      bytes: new Uint8Array(4 * MAX_UNTRUSTED_CHARS + 1).fill(0x78),
-    });
 
     const cases: readonly {
       readonly key: string;
@@ -302,16 +298,6 @@ describe("Agent 固定文本资料", () => {
         key: "utf8",
         bindings: [{ ref: badUtf, as: "original" }],
         code: "RESOURCE_DECLARATION_INVALID",
-      },
-      {
-        key: "chars",
-        bindings: [{ ref: overChars, as: "original" }],
-        code: "RESOURCE_LIMIT_EXCEEDED",
-      },
-      {
-        key: "bytes",
-        bindings: [{ ref: overBytes, as: "original" }],
-        code: "RESOURCE_LIMIT_EXCEEDED",
       },
     ];
     for (const one of cases) {
@@ -382,6 +368,46 @@ describe("Agent 固定文本资料", () => {
       start(ctx, { idempotencyKey: "batch", mode: "plan", mount: { textResources: tooMany } }),
     );
     expect(batch.code).toBe("RESOURCE_LIMIT_EXCEEDED");
+    expect(probe.prepareCount ?? 0).toBe(0);
+  });
+
+  it("超过单条不可信上限的长文不再整份拒：按序切段、每段都是必需数据，窗口放得下就照发（A-06）", async () => {
+    const probe: MemoryHostPrepareProbe = {};
+    const ctx = await ready({ probe });
+    // 拼出 2.5 段长、在切点上放一个代理对，核对不劈开。
+    const head = "a".repeat(MAX_UNTRUSTED_CHARS - 1);
+    const body = `${head}🌍${"b".repeat(MAX_UNTRUSTED_CHARS)}tail-${"c".repeat(MAX_UNTRUSTED_CHARS / 2)}`;
+    const ref = publish(ctx.runtime, body);
+    const { pack, run } = await start(
+      ctx,
+      { idempotencyKey: "long", mode: "plan", mount: { textResources: [{ ref, as: "original" }] } },
+      { windowTokens: 1_000_000 },
+    );
+    expect((await waitTerminal(run)).type).toBe("completed");
+    const base = `resource:${ref.id}@${ref.revision}`;
+    const parts = pack.items.filter((item) => item.origin.startsWith(`${base}#`));
+    expect(parts.map((item) => item.origin)).toEqual([`${base}#1/3`, `${base}#2/3`, `${base}#3/3`]);
+    for (const part of parts) {
+      expect(part.source).toBe("source-hit");
+      expect(part.trust).toBe("data");
+      expect(part.required).toBe(true);
+      expect(part.truncated).toBe(false);
+      expect(part.text.length).toBeLessThanOrEqual(MAX_UNTRUSTED_CHARS);
+    }
+    expect(parts[0]?.text).toBe(head);
+    expect(parts.map((item) => item.text).join("")).toBe(body);
+    expect(probe.prepareCount).toBe(1);
+
+    // 同一份长文放不进窗口：照旧整包失败、零出网，不偷偷截掉。
+    probe.prepareCount = 0;
+    const tight = await failure(() =>
+      start(
+        ctx,
+        { idempotencyKey: "long-tight", mode: "plan", mount: { textResources: [{ ref, as: "original" }] } },
+        { windowTokens: 4_000 },
+      ),
+    );
+    expect(tight.code).toBe("CONTEXT_BUDGET_EXCEEDED");
     expect(probe.prepareCount ?? 0).toBe(0);
   });
 

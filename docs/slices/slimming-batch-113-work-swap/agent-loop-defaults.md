@@ -1,0 +1,27 @@
+# agent-loop-defaults（R4-02：`A-06`、`A-08`、`A-11`（zone / 护栏超时）、`D-46`（压缩失败默认接着跑））
+
+合同条目见 [slimming-batch-113.md](../slimming-batch-113.md)。
+
+## A. 必须改
+
+（无。公开类型、导出、错误码都没变。）
+
+## B. 行为变了
+
+1. **提前压缩失败默认接着跑**（`D-46`）。超过 `compactAboveTokens` 的那次压缩失败（摘要器抛错、交回空白或超限摘要）时，旧历史在窗口里还放得下，这一跑就用它接着发，照样发 `compaction-failed`，再攒一个 `compactAboveTokens` 后再压；原来默认当场以那次压缩的错误失败。`context.continueWhenCompactionFails: false` 回到原来的当场失败。放不下窗口的、对方报溢出且有界的溢出压缩用完的、压缩前的记忆复核被拒或记忆投影刷新失败的（原来的历史本身已不能再发），仍然失败。子代理照父亲这一跑的取值。
+2. **轮次用完的终态码改为 `AGENT_BUDGET_EXCEEDED`**（`A-08`）。原来是 `TOOL_FAILED`（"The agent stopped after too many tool turns."）；现在消息说明用了几轮、怎么放宽（"This run used all N of its turns …"）。按码区分「工具失败」和「预算用完」的界面要把轮次用完归到预算那一类。
+3. **没点名轮次时默认 20 轮**（`D-50` / `A-08`）。`config.agent.maxTurns` 默认从 8 改为 20；App 显式配的、开始输入 `budget.maxTurns` 给的不受影响。Work 若依赖默认值，一次跑最多可多 12 轮模型调用；token / 费用 / 墙钟 / 工具次数预算不变。
+4. **护栏单次超时不再绊停**（`D-46` / `A-11`）。一条护栏到 `timeoutMs`（默认 `DEFAULT_GUARDRAIL_TIMEOUT_MS`，从 5 秒改为 30 秒）还没答：跳过这一条、接着核下一条，没有别的护栏拦就照常放行；原来算它挂了、按 `guardrailOnError`（默认 `trip`）绊停，`tripped` 事件 `railFailed: true`。护栏抛错仍按 `guardrailOnError` 走（默认绊停，不变）。不新增事件或告警字段。要「答不出就必须拦」的护栏，在自己的期限里答 `tripped`，并把 `timeoutMs` 设得比它长。
+5. **消息上的 `zone` 只在 `system` 上算数**（`A-11`、`S-09`）。`user` / `assistant` 消息带 `zone`、或 `system` 带认不出的 `zone`：`session.startRun`、`startAgentRun` 的开始消息和协议线路一律忽略（认不出的按静态），照常开跑；原来报 `MODEL_REQUEST_INVALID`、零出网。带 `zone` 的人话仍是人话（`user` 角色、`source: "user"`），不会被放进 system 块。
+6. **挂载的固定文本资料不再在 2 万字处整份拒**（`A-06`）。`mount.textResources` 单份只受 `config.resource.publish.maxBytes` 约束；超过单条不可信上限（2 万字）的按序切成几段必需数据进包，出处是 `resource:<id>@<revision>#<第几段>/<共几段>`（一段放得下时出处不变）。原来超 2 万字或超 8 万字节报 `RESOURCE_LIMIT_EXCEEDED`。放不下窗口仍是 `CONTEXT_BUDGET_EXCEEDED`、零出网。按出处在包里找资料的代码，长文要按前缀 `resource:<id>@<revision>#` 收齐几段。
+
+## C. 新增
+
+（无。）
+
+## D. 注意事项
+
+- 错误码 `GUARDRAIL_FAILED` 不再由 SDK 抛出（它原来只用于护栏超时，且只出现在 `tripped.why` 文字里）。删掉它要改 Work 可能穷举的错误码表，属 A 类，这一刀没删；留待主会话决定。
+- 开始消息带了被忽略的 `zone` 时没有开发期诊断：加一种 `AuditKind` 属 A 类，这一刀没加。
+- 重采样（2 次）、续写（8 次）、对方报溢出时的压缩（2 次）三个上界仍写死：它们管的是不扣轮次的重试，是防跑飞的界；改成可配要给 `ResolvedConfig` 加必填字段（A 类），这一刀没做。
+- 默认模型超时（60 秒 → 180 秒）归模型切片（`D-50`），不在这一刀。`guardrailOnError` 的默认值归 R4-09，不在这一刀。

@@ -161,9 +161,14 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
         return;
       }
     }
+    // 轮次用完：和其余预算同一类终态（`D-50` / `A-08`），说清用了几轮、怎么放宽。
     done({
       type: "failed",
-      error: createPrologueError("TOOL_FAILED", "The agent stopped after too many tool turns."),
+      error: createPrologueError(
+        "AGENT_BUDGET_EXCEEDED",
+        `This run used all ${String(input.recipe.frozen.maxTurns)} of its turns and stopped before another model call; ` +
+          "raise budget.maxTurns or config.agent.maxTurns to let it go further.",
+      ),
     });
   } finally {
     stopInterruptWatch();

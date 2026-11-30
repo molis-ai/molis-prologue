@@ -360,7 +360,7 @@ describe("公开路径：压缩校验、取消与账", () => {
     await runtime.shutdown();
   }, 20_000);
 
-  it("空白、超限、抛错都不提交、不新增模型请求", async () => {
+  it("空白、超限、抛错都不提交；`continueWhenCompactionFails: false` 时当场失败、不新增模型请求", async () => {
     for (const [label, impl] of [
       ["blank", async () => "   "],
       ["oversized", async () => "x".repeat(65_537)],
@@ -384,7 +384,7 @@ describe("公开路径：压缩校验、取消与账", () => {
         grant,
         probe,
         key: `cp-${label}-${Math.random()}`.replace(".", "-"),
-        context: { compactAboveTokens: 1 },
+        context: { compactAboveTokens: 1, continueWhenCompactionFails: false },
       });
       const terminal = await waitTerminal(run, seen);
       expect(terminal.type, label).toBe("failed");
@@ -411,7 +411,7 @@ describe("公开路径：压缩校验、取消与账", () => {
     }
   }, 20_000);
 
-  it("调用方允许时，提前压失败但窗口放得下就接着跑，再攒一个阈值后再压；放不下仍然失败", async () => {
+  it("默认（D-46）：提前压失败但窗口放得下就接着跑，再攒一个阈值后再压；放不下仍然失败", async () => {
     let attempts = 0;
     const probe: MemoryHostPrepareProbe = {};
     const { runtime, cred, grant } = await agentRuntime({
@@ -429,7 +429,7 @@ describe("公开路径：压缩校验、取消与账", () => {
       grant,
       probe,
       key: `cp-continue-${Math.random()}`.replace(".", "-"),
-      context: { compactAboveTokens: 1, continueWhenCompactionFails: true },
+      context: { compactAboveTokens: 1 },
     });
     const terminal = await waitTerminal(run, seen);
     expect(terminal.type).toBe("completed");
@@ -450,7 +450,7 @@ describe("公开路径：压缩校验、取消与账", () => {
       probe: tight,
       key: `cp-continue-tight-${Math.random()}`.replace(".", "-"),
       // Room for what a run starts with, not for the earlier turns it carries.
-      context: { compactAboveTokens: 1, windowTokens: 400, continueWhenCompactionFails: true },
+      context: { compactAboveTokens: 1, windowTokens: 400 },
     });
     expect((await waitTerminal(small.run, seenTight)).type).toBe("failed");
     expect(seenTight.some((one) => one.type === "compaction-failed")).toBe(true);
@@ -711,7 +711,9 @@ describe("整理调用的原回执归入父 Run", () => {
       let before = 0;
       const seen: ModelEvent[] = [];
       const { run, session } = await beginCompactRun({ runtime, cred, grant, key: `usage-${outcome}`,
-        context: { compactAboveTokens: 1 }, ...(outcome === "budget" ? { maxTokens: 10 } : {}),
+        // 这一条只核用量归属：无效摘要按显式 `false` 当场收工，不再多发一轮。
+        context: { compactAboveTokens: 1, ...(outcome === "invalid" ? { continueWhenCompactionFails: false } : {}) },
+        ...(outcome === "budget" ? { maxTokens: 10 } : {}),
         compactor: async request => {
           before = runtime.usage.spentTokens;
           const childSession = await runtime.sessions.create({ ephemeral: true });

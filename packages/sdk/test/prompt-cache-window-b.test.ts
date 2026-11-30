@@ -220,55 +220,61 @@ describe("Two-Zone system（Static 缓存区 + Dynamic 非缓存区，同保留 
     expect(item?.zone).toBeUndefined();
   });
 
-  it("非 system 消息带 zone 或单次/线协议路径传入非法 zone 一律报 MODEL_REQUEST_INVALID", async () => {
-    const expectCode = (fn: () => unknown) => {
-      let caught: PrologueError | undefined;
-      try { fn(); } catch (error) { caught = error as PrologueError; }
-      expect(caught?.code).toBe("MODEL_REQUEST_INVALID");
-    };
-    const badSystem = [{ role: "system" as const, zone: "bogus" as "static", text: "x" }, { role: "user" as const, text: "hi" }];
-    const badUser = [{ role: "user" as const, zone: "dynamic" as unknown as never, text: "hi" }];
+  it("非 system 消息带 zone、system 带认不出的 zone：开跑入口与线协议都忽略它、照常出网，人的话仍是人的话（A-11 / 底线 #5）", async () => {
+    const badSystem = [{ role: "system" as const, zone: "bogus" as "static", text: "SYS" }, { role: "user" as const, text: "hi" }];
+    const badUser = [{ role: "system" as const, text: "SYS" }, { role: "user" as const, zone: "dynamic" as unknown as never, text: "USER-TEXT" }];
     const badAssistant = [{ role: "user" as const, text: "hi" }, { role: "assistant" as const, zone: "static" as unknown as never, text: "ok" }];
     const ant = BUILT_IN_ADAPTERS.find((one) => one.protocol === "anthropic-compatible")!;
 
+    // 线协议：zone 只在 system 上留着（认不出的按静态），别处一律不带。
+    expect(textTranscript(badSystem)[0]).toEqual({ kind: "text", role: "system", text: "SYS", zone: "static" });
+    expect(textTranscript(badUser)[1]).toEqual({ kind: "text", role: "user", text: "USER-TEXT" });
+    expect(textTranscript(badAssistant)[1]).toEqual({ kind: "text", role: "assistant", text: "ok" });
     for (const bad of [badSystem, badUser, badAssistant]) {
-      expectCode(() => textTranscript(bad));
-      expectCode(() => buildAnthropicCompatibleBody({ model: "m", messages: bad }));
-      expectCode(() => buildOpenAICompatibleBody({ model: "m", messages: bad }));
-      expectCode(() => prepareWire(ant, { model: "m", messages: bad, params: {} }, () => {}));
+      expect(() => prepareWire(ant, { model: "m", messages: bad, params: {} }, () => {})).not.toThrow();
     }
+    // 带 zone 的人话不会被搬进 system 块：Anthropic 的 system 只有真 system，OpenAI 里它仍是 user 消息。
+    const antBody = JSON.parse(new TextDecoder().decode(buildAnthropicCompatibleBody({ model: "m", messages: badUser }))) as {
+      system?: readonly { text: string }[];
+      messages: readonly { role: string; content: unknown }[];
+    };
+    expect(JSON.stringify(antBody.system ?? [])).not.toContain("USER-TEXT");
+    expect(antBody.messages.find((one) => JSON.stringify(one.content).includes("USER-TEXT"))?.role).toBe("user");
+    const oaiBody = JSON.parse(new TextDecoder().decode(buildOpenAICompatibleBody({ model: "m", messages: badUser }))) as {
+      messages: readonly { role: string; content: unknown }[];
+    };
+    expect(oaiBody.messages.filter((one) => one.role === "system").map((one) => one.content)).toEqual(["SYS"]);
+    expect(oaiBody.messages.find((one) => JSON.stringify(one.content).includes("USER-TEXT"))?.role).toBe("user");
 
-    // assembleAgentContext 对非 system 角色的 zone 也拒绝（MODEL_REQUEST_INVALID）。
-    let ctxCode: string | undefined;
-    try {
-      await assembleAgentContext({
-        messages: badUser,
-        options: {},
-        config: { ignored: [], instructionNames: [], maxInstructionChars: 32_768 },
-        rootIgnoreLines: [],
-        now: async () => ({ wallTimeMs: 1_700_000_000_000, monotonicMs: 1 }),
-      });
-    } catch (error) {
-      ctxCode = (error as PrologueError).code;
-    }
-    expect(ctxCode).toBe("MODEL_REQUEST_INVALID");
+    // Agent 上下文：人话照样是 user 来源，不进动态 system 区。
+    const { pack } = await assembleAgentContext({
+      messages: badUser,
+      options: {},
+      config: { ignored: [], instructionNames: [], maxInstructionChars: 32_768 },
+      rootIgnoreLines: [],
+      now: async () => ({ wallTimeMs: 1_700_000_000_000, monotonicMs: 1 }),
+    });
+    const said = pack.items.find((one) => one.text === "USER-TEXT");
+    expect(said?.source).toBe("user");
+    expect(said?.zone).toBeUndefined();
 
-    // 单次 session.startRun() 入口也同步拦截非法 zone（零出网）。
+    // 单次 session.startRun()：照常开跑、出网一次。
     const probe: MemoryHostPrepareProbe = {};
     const runtime = await createRuntime({ app: APP, host: createMemoryHost({ script: { frames: ANT_OK } }, probe), network: { model: true } });
     try {
       const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("k") } });
       const session = await runtime.sessions.create();
       for (const bad of [badSystem, badUser]) {
-        await expect(session.startRun({
+        const run = await session.startRun({
           protocol: "anthropic-compatible",
           endpoint: "https://api.anthropic.com/v1/messages",
           model: "claude",
           credentialRef: cred.ref,
           messages: bad,
-        })).rejects.toMatchObject({ code: "MODEL_REQUEST_INVALID" });
+        });
+        expect((await waitTerminal(run)).type).toBe("completed");
       }
-      expect(probe.prepareCount ?? 0).toBe(0);
+      expect(probe.prepareCount).toBe(2);
     } finally {
       await runtime.shutdown();
     }

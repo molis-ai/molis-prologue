@@ -22,12 +22,17 @@ import {
 import type { AgentLoopInput } from "./loop-contract.js";
 import { refreshMemoryHistory } from "./loop-boundary.js";
 
-/** 压一次的结果：`skipped`（没装摘要器、被钩子挡住、没有旧段可压、候选没缩短）、`compacted`、`cancelled`、`failed`。 */
+/**
+ * 压一次的结果：`skipped`（没装摘要器、被钩子挡住、没有旧段可压、候选没缩短）、`compacted`、`cancelled`、`failed`。
+ *
+ * `failed.summaryOnly`：坏的只是**这一份摘要**（摘要器抛错、交回无效或超限的结果），原来的历史照样有效、照样可见。
+ * 记忆复核被拒、记忆投影刷新失败不算：那时原来的历史本身就不能再发，谁也不许拿它接着跑（`C-09`）。
+ */
 export type CompactOnceResult =
   | { readonly status: "skipped" }
   | { readonly status: "compacted" }
   | { readonly status: "cancelled" }
-  | { readonly status: "failed"; readonly error: PrologueError };
+  | { readonly status: "failed"; readonly error: PrologueError; readonly summaryOnly: boolean };
 
 /** Attribute finalized child calls once, without recharging the Runtime usage owner. */
 function compactionUsage(
@@ -73,7 +78,7 @@ async function prepareCompaction(
   try {
     if (await refreshMemoryHistory(input, history)) onHistoryRewritten();
   } catch (error) {
-    return cancelled() ? { status: "cancelled" } as const : { status: "failed", error: errorFromUnknown(error) } as const;
+    return cancelled() ? { status: "cancelled" } as const : { status: "failed", error: errorFromUnknown(error), summaryOnly: false } as const;
   }
   const cut = compactTailCut(history);
   if (cut === undefined) return { status: "skipped" } as const;
@@ -131,6 +136,8 @@ export function createCompactOnce(parts: {
       signal?.aborted === true ||
       needsReconcile();
     let settled: CompactOnceResult | undefined;
+    // 记忆复核被拒：原来的历史也不能再发，不算「只是摘要坏了」。
+    let accessDenied = false;
     const usage = compactionUsage(input, budget, compactionUsageCalls, () => settled === undefined && !halted());
     let candidate: Extract<ReturnType<typeof candidateFromCompactionResult>, { kind: "next" }> | undefined;
     let wake: () => void = () => undefined;
@@ -152,9 +159,14 @@ export function createCompactOnce(parts: {
 
     const work = Promise.resolve()
       .then(async () => {
-        await input.guards.checkMemory?.([...partitioned.older, ...partitioned.retained].map((record) => ({
-          text: record.text, ...(record.memory === undefined ? {} : { memory: record.memory }),
-        })));
+        try {
+          await input.guards.checkMemory?.([...partitioned.older, ...partitioned.retained].map((record) => ({
+            text: record.text, ...(record.memory === undefined ? {} : { memory: record.memory }),
+          })));
+        } catch (error) {
+          accessDenied = true;
+          throw error;
+        }
         if (settled !== undefined || halted()) return;
         return compactor({
           older: olderView,
@@ -185,7 +197,7 @@ export function createCompactOnce(parts: {
       .catch((error: unknown) => {
         if (settled !== undefined) return;
         if (halted()) { settle({ status: "cancelled" }); return; }
-        settle({ status: "failed", error: errorFromUnknown(error) });
+        settle({ status: "failed", error: errorFromUnknown(error), summaryOnly: !accessDenied });
       });
 
     await gate;
@@ -209,7 +221,7 @@ export function createCompactOnce(parts: {
           ? settled.error
           : createPrologueError("CONTEXT_COMPACTION_INVALID", "Compaction failed; the old prefix is still in force.");
       input.run.emit({ type: "compaction-failed", error });
-      return { status: "failed", error };
+      return { status: "failed", error, summaryOnly: settled?.status === "failed" ? settled.summaryOnly : true };
     }
 
     if (halted()) {
