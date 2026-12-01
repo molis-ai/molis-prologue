@@ -23,6 +23,21 @@ export function runtimeSubagents(scope: RuntimeScope): Runtime["subagents"] {
       return registry.send(input, input);
     },
     async cancel(ref) { await registry.cancel(ref); await registry.settledOf(ref)?.catch(() => undefined); },
+    unreadable: () => [...scope.subagentRowsUnreadable].map(([record, id]) => Object.freeze({ ...(id === undefined ? {} : { id }), record })),
+    async clearUnreadable(record) {
+      assertReady(cells);
+      if (!scope.subagentRowsUnreadable.has(record)) return;
+      // 断开之前：说不清属于谁的那几笔未知写（谱系说不清的会话里的）要先收口，不然清掉之后它们不再停那个孩子的父树（底线 #3）。
+      const unknownIn = (session: string | undefined): boolean => session === undefined || scope.lineageUnknown(session);
+      const open = scope.effects.openEffects().filter((one) => one.proposal.kind !== "read").some((one) => unknownIn(one.proposal.origin?.session)) ||
+        (scope.effects.unreadableRecords?.() ?? []).some((one) => one.unknownOutcome && unknownIn(one.session));
+      if (open) {
+        throw createPrologueError("EFFECT_RECONCILE_REQUIRED", "A write with an unknown outcome may belong to the subagent whose record could not be read; reconcile it before clearing.");
+      }
+      await scope.store.discard({ kind: "subagents", id: record });
+      scope.subagentRowsUnreadable.delete(record);
+      registry.refreshCurrentProjection();
+    },
     async continue({ assertBeforeAccept, ...input }) {
       if (assertBeforeAccept !== undefined && input.expected === undefined) {
         throw createPrologueError("SUBAGENT_ESCALATION", "A child acceptance guard needs the exact parent and attempt.");

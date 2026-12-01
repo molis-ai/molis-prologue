@@ -451,6 +451,7 @@ export function bindAgentTools(
     | "speaks"
     | "mcp"
     | "subagentLineage"
+    | "lineageUnknown"
     | "characters"
     | "makeMutator"
   >,
@@ -482,7 +483,7 @@ export function bindAgentTools(
   | "listedToolNames"
 > {
   const {
-    posture, resources, effectScopes, effects, tools, speaks, mcp, subagentLineage,
+    posture, resources, effectScopes, effects, tools, speaks, mcp, subagentLineage, lineageUnknown,
     characters, makeMutator,
   } = scope;
   const { rootRef, session, agent, grants, config, visibleHere, skillSnapshot, frozen, installed, dynamicTools,
@@ -513,7 +514,8 @@ export function bindAgentTools(
     requireObserved: true,
     sessionId: session.ref.id,
     runId: () => runCells.currentRunId,
-    ...(lineageDepth > 0 || grants !== undefined ? { sandbox: frozen.sandbox } : {}),
+    // 谱系说不清（子任务登记表有读不出的行，这条会话又没有已知的父边）时按孩子收紧，不按根放宽（底线 #4）。
+    ...(lineageDepth > 0 || grants !== undefined || lineageUnknown(session.ref.id) ? { sandbox: frozen.sandbox } : {}),
   }, runEffects);
 
   /**

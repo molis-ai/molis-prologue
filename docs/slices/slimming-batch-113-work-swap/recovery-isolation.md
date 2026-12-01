@@ -28,7 +28,11 @@
 16. **子任务投影与板上那一道对齐一半**。整本效果账读不出、读不出的那一条说不出归属、会话树表整张读不出时还开着未知写：每一个孩子都投影成 `reconcile-required`（原来只看各自会话）。
 17. **停写对称**：挂在哪儿说不清的会话（会话树那一行坏了），开着的任何一笔未知写都停它的写。
 18. **App 按「人确认已经发生」清掉一条读不出的效果**时，那棵树（说不出归属时每一棵）里正在跑的 Run 跟着下一次工具结果收到一句「别再做一遍」，同 `reconcile`。
-19. **小项**：已过期的审批题、它批的那一笔没了，不再列成坏行；同指纹的 `find` 只被可能是未知写的坏行挡（记着已了结 / 没派出过的不挡）；子任务登记表一行读不出时单独跳过、留痕，不再让 `createRuntime` 失败。
+19. **小项**：已过期的审批题、它批的那一笔没了，不再列成坏行；同指纹的 `find` 只被可能是未知写的坏行挡（记着已了结 / 没派出过的不挡）。
+20. **钥匙解不开分得更细**（复评中-1）。正文报 `STORAGE_ENCRYPTION_UNAVAILABLE`（Host 对坏密文和拿不到钥匙报同一个码）时先在同一次里重读一遍，重读通过的照常装回（钥匙先拒后允不再把好记录标坏）。仍解不开的：这一类里别的正文解开了，就是这几条坏了（单条坏行，可清）；一条都没解开（包括只有这一条），整本按读不出（每一棵树停写），但这几条照样带编号列在 `unreadableRecords()` 里——App `clearUnreadable` 清掉它们之后整本当场放行，不用等重启；钥匙回来了重启照常读回。运行期 `readRecovery` 一次没解开的不记成坏行（只报这一次），下一次重读。
+21. **清除会话复位前先装回边**（复评中-2）。启动时会话树表整张列不出、之后一次清除读通了：先把读到的边装回，再收回「每一棵树」，模型建的会话不会因此变成树根、它的未知写照旧停建它的那棵树。
+22. **子任务登记表一行坏了：收紧并有出口**（复评中-3）。只有这一行自己坏了（信封、元数据、正文 JSON；钥匙解不开时按第 20 条同样的规矩）才单独跳过；存储读不了这类源级错误照旧让 `createRuntime` 失败（和改动前同一个安全方向）。跳过时：那个孩子挂在谁底下不知道，所以每一笔未知写算进每一棵会话树（停写、板上的尝试、子任务投影）；没有派出谱系、也不是模型建的会话开跑时按孩子挂父级沙箱天花板（底线 #4，不按根放宽）。出口：`runtime.subagents.unreadable()` 列出、`runtime.subagents.clearUnreadable(record)` 清掉（可能属于那个孩子的未知写还开着时拒，先对账）。会话树表也走同一套分法。
+23. **读不出的 Run 记录删得更稳**（复评 L1–L3）。`recoverRun(…, 0)` 只在这一条信封确实坏了（`STORAGE_RECONCILE_REQUIRED`）时整条删，存储一时读不了照实报错、不删；删 Run 记录时这一跑的过程块一起删；已经删掉的再 `recoverRun(…, 0)` 按已清处理（回报告，不报 `RUN_NOT_REPLAYABLE`）。
 
 ## C. 新增
 
@@ -39,7 +43,9 @@
 - `createSubagentRegistry` 入参多了可选 `treeEdges?: () => readonly SessionTreeEdge[]`（登记表之外的会话树边）。
 - `SessionRecoveryReport.unreadable?: readonly UnreadableRunView[]` 与类型 `UnreadableRunView { ref; version; why; blockers; canClose }`（从 `@prologue/sdk` 导出）。没有读不出的 Run 记录时不带这一项。
 - `sessions.recoverRun(session, run, expectedVersion)` 的 `expectedVersion` 允许 `0`：只给 `unreadable` 里信封读不出、版本报 `0` 的那一条。
-- `RegistryStore.list(scope, options?)` 多了可选 `{ onUnreadable?(rowId) }`：给了就逐行容错。
+- `RegistryStore.list(scope, options?)` 多了可选 `{ onUnreadable?(rowId, recordId) }`：给了就逐行容错（只对单行坏了，源级错误照旧失败）。
+- `runtime.subagents.unreadable?(): readonly { id?: string; record: string }[]` 与 `runtime.subagents.clearUnreadable?(record): Promise<void>`（复评中-3 的出口）。
+- `UnreadablePolicyRow.whole?: true`（存储侧的行类型；这一条连带整本读不出）。
 
 ## D. 注意事项
 

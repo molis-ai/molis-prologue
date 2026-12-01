@@ -878,32 +878,45 @@ export function createStoredPolicy(
           };
           /*
            * 正文读不出分两种：这一条坏了（解不开、认证对不上），和这一处读不了（存储不可用、钥匙暂时拿不到）。后一种不是
-           * 哪一条的事——把健康的记录标成坏行会让它整棵树停写，App 清掉时还会墓碑一条好记录——按整种读不出交回。认证对不上
-           * 也可能是钥匙不对：每一条带正文的都这样失败时按整种算。
+           * 哪一条的事——把健康的记录标成坏行会让它整棵树停写，App 清掉时还会墓碑一条好记录——按整种读不出交回。钥匙解不开
+           * （坏密文和拿不到钥匙是同一个码）先在这一次里重读一遍；仍解不开的，有别的正文解开了就是这几条坏了（单条坏行，可清）；
+           * 一条都没解开（包括只有这一条）就分不清，整本按读不出算，但这几条照样带编号列出来：App 清掉它们就是出口。
            */
-          let bodies = 0;
-          let refusedByKey = 0;
+          let opened = 0;
           let firstKeyError: unknown;
+          const refused: StorageRecord[] = [];
+          const readBody = async (one: StorageRecord): Promise<Uint8Array | "refused" | "damaged" | { readonly issue: unknown }> => {
+            for (let attempt = 0; ; attempt += 1) {
+              try {
+                return await storage.readSecure({ kind, id: one.id });
+              } catch (error) {
+                if (isPrologueError(error) && error.code === "STORAGE_RECONCILE_REQUIRED") return "damaged";
+                if (!isPrologueError(error) || error.code !== "STORAGE_ENCRYPTION_UNAVAILABLE") return { issue: error };
+                firstKeyError ??= error;
+                if (attempt >= 1) return "refused";
+              }
+            }
+          };
           for (const one of listed) {
             if (one.tombstoned) continue;
             versions.set(one.id, one.version);
             let bytes: Uint8Array | undefined;
             if (one.hasSecureBody) {
-              bodies += 1;
-              try {
-                bytes = await storage.readSecure({ kind, id: one.id });
-              } catch (error) {
-                if (!isPrologueError(error) || (error.code !== "STORAGE_ENCRYPTION_UNAVAILABLE" && error.code !== "STORAGE_RECONCILE_REQUIRED")) {
-                  return { records: [], issue: error instanceof Error ? error
-                    : createPrologueError("STORAGE_UNAVAILABLE", "That stored policy source could not be read."), unreadable: [] };
-                }
-                if (error.code === "STORAGE_ENCRYPTION_UNAVAILABLE") {
-                  refusedByKey += 1;
-                  firstKeyError ??= error;
-                }
+              const read = await readBody(one);
+              if (read === "damaged") {
                 skip(one);
                 continue;
               }
+              if (read === "refused") {
+                refused.push(one);
+                continue;
+              }
+              if (!(read instanceof Uint8Array)) {
+                return { records: [], issue: read.issue instanceof Error ? read.issue
+                  : createPrologueError("STORAGE_UNAVAILABLE", "That stored policy source could not be read."), unreadable: [] };
+              }
+              opened += 1;
+              bytes = read;
             }
             let body: unknown;
             try {
@@ -925,10 +938,12 @@ export function createStoredPolicy(
             }
             records.push(parsed);
           }
-          if (bodies > 0 && refusedByKey === bodies) {
+          if (refused.length > 0 && opened === 0) {
             return { records: [], issue: firstKeyError instanceof Error ? firstKeyError
-              : createPrologueError("STORAGE_UNAVAILABLE", "That stored policy source could not be read."), unreadable: [] };
+              : createPrologueError("STORAGE_UNAVAILABLE", "That stored policy source could not be read."),
+              unreadable: [...unreadable, ...refused.map((one) => ({ ...unreadableRow(rowKind, one), whole: true as const }))] };
           }
+          for (const one of refused) skip(one);
           return { records, issue: undefined, unreadable };
         };
 

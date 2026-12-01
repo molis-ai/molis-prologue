@@ -378,6 +378,16 @@ export interface Runtime {
      */
     cancel(ref: ExactRef<"subagent">): Promise<void>;
     /**
+     * 重启读回时子任务登记表里单独读不出的那几行（113-7 R4-10）：`id` 是读得出的子任务编号，`record` 是盘上编号。还有的时候
+     * 每一笔结果未知的写算进每一棵会话树、没有已知父边的会话按孩子的沙箱天花板跑。
+     */
+    unreadable?(): readonly { readonly id?: string; readonly record: string }[];
+    /**
+     * 清掉读不出的那一行（按盘上编号；不在就什么都不做）。那个孩子从此和它的父树断开，所以还有可能属于它的结果未知的写
+     * （没有派出谱系、也不是模型建的会话里的）时拒（`EFFECT_RECONCILE_REQUIRED`），先对账。
+     */
+    clearUnreadable?(record: string): Promise<void>;
+    /**
      * 继续一个已经结束的子代理：**同一子任务的新尝试**。
      *
      * 权限沿用原来收窄的那一份：请求的工具名单必须是它的子集，比它宽

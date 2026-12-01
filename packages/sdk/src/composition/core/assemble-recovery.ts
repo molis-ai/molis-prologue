@@ -19,7 +19,7 @@ import { recoverAttempts, unknownWritesCheck } from "../../orchestration/core/in
  * **不读就等于每次重启都是空的**。这一相是异步的，而且**顺序有意义**：后台命令要先于
  * 等待读回，等待检查要在读回之后，子任务恢复要在 Session 依赖就位之后。
  */
-export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" | "background" | "boards" | "cells" | "clockMs" | "delivery" | "effects" | "functionEngine" | "goals" | "input" | "ledgerFailures" | "queue" | "resources" | "runtimeConfig" | "sessionDeps" | "store" | "subagentRegistry" | "subagentStore" | "sessionLinks" | "sessionTreeEdges" | "subagentLineage" | "knownSessions" | "waits" | "continuations" | "checkLane" | "parkedRuns" | "runPermissions">): Promise<void> {
+export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" | "background" | "boards" | "cells" | "clockMs" | "delivery" | "effects" | "functionEngine" | "goals" | "input" | "ledgerFailures" | "queue" | "resources" | "runtimeConfig" | "sessionDeps" | "store" | "subagentRegistry" | "subagentStore" | "subagentRowsUnreadable" | "sessionLinks" | "sessionTreeEdges" | "subagentLineage" | "knownSessions" | "waits" | "continuations" | "checkLane" | "parkedRuns" | "runPermissions">): Promise<void> {
   const {
     input, runtimeConfig, cells, store, resources, effects, subagentStore, subagentRegistry, goals,
     boards, queue, delivery, clockMs, background, waits, artifacts, functionEngine, sessionDeps, ledgerFailures, continuations, checkLane, parkedRuns,
@@ -106,7 +106,11 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
    * 上面那几道规矩收）。整本列不出来照旧失败。
    */
   const subagentRows = (await subagentStore.list({ kind: "global" }, {
-    onUnreadable: (rowId) => skipped(`the stored subagent ${rowId ?? "(unknown)"} could not be read; it was not restored`),
+    onUnreadable: (rowId, recordId) => {
+      scope.subagentRowsUnreadable.set(recordId, rowId);
+      skipped(`the stored subagent ${rowId ?? recordId} could not be read; it was not restored. Unknown writes count in every session ` +
+        "tree and sessions without a known parent run under a child's sandbox ceiling until the App clears it (runtime.subagents.clearUnreadable)");
+    },
   })).map((row) => row.value);
   if (damagedRecords.size > 0) {
     for (const row of subagentRows) if (damagedRecords.has(runRecordId(row.sessionId, row.runId))) damagedRuns.push(row.runId);

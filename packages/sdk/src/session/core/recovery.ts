@@ -1,10 +1,10 @@
-import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import { decodeMetadata } from "../../host/core/index.js";
 import type { ModelEvent } from "../../model/core/index.js";
 import type { ScopedStorage } from "../../runtime/core/index.js";
 import { deserializeEvents, serializeEvents } from "./export.js";
 import { RUN_KIND, SESSION_KIND, isPersisted, runRecordId, secureBodyFor } from "./records.js";
-import { discardRunBlockRange, isUnfinishedRun, listDamagedSessionRunIds, listSessionRunRecords, readPersistedRun, readUnfinishedRun, runBlockFence, type RunGapReport } from "./run-journal.js";
+import { discardRunBlockRange, discardRunBlocks, isUnfinishedRun, listDamagedSessionRunIds, listSessionRunRecords, readPersistedRun, readUnfinishedRun, runBlockFence, type RunGapReport } from "./run-journal.js";
 import { isTerminalEventType } from "./run.js";
 import { DEFAULT_INPUT_QUEUE_LIMITS, inputBookCommit, queueParkedAnswer, readInputBook, settleRunInputs, type InputQueueLimits, type InputRecord } from "./input-queue.js";
 
@@ -117,8 +117,10 @@ export async function dropUnreadableRun(input: {
   try {
     record = await input.store.get({ kind: RUN_KIND, id });
   } catch (error) {
-    if (input.expectedVersion !== 0) throw error;
+    // 只有「这一条信封坏了」才整条删；存储一时读不了照实交回，不删。
+    if (input.expectedVersion !== 0 || !isPrologueError(error) || error.code !== "STORAGE_RECONCILE_REQUIRED") throw error;
     await input.store.discard({ kind: RUN_KIND, id });
+    await discardRunBlocks(input.store, input.session.id, input.run.id);
     return;
   }
   if (record === undefined || record.tombstoned) return;
@@ -130,6 +132,8 @@ export async function dropUnreadableRun(input: {
     throw createPrologueError("SESSION_HISTORY_UNAVAILABLE", "The run changed after inspection; inspect it again.");
   }
   await input.store.remove({ kind: RUN_KIND, id, expectedVersion: record.version });
+  // 这一跑的过程块一起清掉：记录没了，它们不再有人读。
+  await discardRunBlocks(input.store, input.session.id, input.run.id);
 }
 
 /** A closed run keeps no parking marker (it waits on nothing any more) and no progress watermark (it has no blocks). */

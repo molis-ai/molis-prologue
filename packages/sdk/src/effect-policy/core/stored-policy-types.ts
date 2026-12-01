@@ -70,6 +70,11 @@ export interface UnreadablePolicyRow {
   readonly fingerprintDigest?: string;
   /** 盘上的版本：清掉时按它墓碑。信封都读不出的没有，按作废索引删。 */
   readonly version?: number;
+  /**
+   * 这一条的正文钥匙解不开，而这一类里别的正文也一条都没解开：分不清是它坏了还是钥匙不在，所以这一类整本按读不出算
+   * （`effectIssue` / `pendingIssue` 同时有值）。这样的几条都清掉之后整本放行。
+   */
+  readonly whole?: true;
 }
 
 export interface PolicyLoad {

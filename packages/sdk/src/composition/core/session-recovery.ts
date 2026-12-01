@@ -236,7 +236,8 @@ export function sessionRecovery(input: {
           await dropUnreadableRun({ store: input.store, session, run, expectedVersion });
           return report(session);
         }
-        if (expectedVersion < 1) throw createPrologueError("RUN_NOT_REPLAYABLE", "An exact run reference and inspected version are required.");
+        // 版本 0 只给信封读不出的那一条：它已经不在了（上一次已删掉），按已清处理，再做一次什么都不变。
+        if (expectedVersion === 0) return first.report;
         const before = first.report.runs.find(item => item.ref.id === run.id);
         if (before && (!before.canClose || before.version !== expectedVersion)) throw createPrologueError("EFFECT_RECONCILE_REQUIRED", "Recovery is blocked or its inspection is stale; inspect the run again.");
         if (before?.parked !== undefined) {

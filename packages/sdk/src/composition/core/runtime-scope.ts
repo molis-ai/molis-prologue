@@ -276,6 +276,14 @@ export interface RuntimeScope {
   };
   readonly subagentLineage: Map<string, number>;
   readonly subagentStore: RegistryStore<StoredSubagent>;
+  /**
+   * 重启读回时子任务登记表里单独读不出的那几行（盘上编号 → 读得出的行编号）。还有的时候：会话树按「说不清挂在哪儿」
+   * 收紧（每一笔未知写算进每一棵树），没有派出谱系、也不是模型建的会话按有父级沙箱天花板跑。App 经
+   * `runtime.subagents.clearUnreadable` 清掉。
+   */
+  readonly subagentRowsUnreadable: Map<string, string | undefined>;
+  /** 这条会话的派出谱系说不清（有读不出的子任务行，它又没有已知的父边）：开跑时按孩子挂沙箱天花板。 */
+  readonly lineageUnknown: (sessionId: string) => boolean;
   readonly childStartBarrier: ChildStartBarrier;
   readonly subagentRegistry: SubagentRegistry;
   /** 模型经 `session-create` / `session-fork` 建出来的会话挂在建它的会话底下（落盘，重启读回）。 */

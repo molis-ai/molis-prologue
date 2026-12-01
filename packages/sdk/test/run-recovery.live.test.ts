@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { createRuntime, type PrologueError, type Session } from "../src/index.js";
+import { createPrologueError, createRuntime, type PrologueError, type Session } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 
@@ -465,7 +465,7 @@ describe("真实 Host 存储闸口", () => {
     }
   }, 20_000);
 
-  it("Host 报信封读不出的那条 Run：按没结束收板上的尝试（不当它已结束、不留 running），会话查看单列它，App 经 recoverRun 删掉（R4-10 评审 M1 / M2）", async () => {
+  it("Host 报信封读不出的那条 Run：按没结束收板上的尝试（不当它已结束、不留 running），会话查看单列它，App 经 recoverRun 删掉、再删一次不报错（R4-10 评审 M1 / M2 / L3）", async () => {
     const temp = mkdtempSync(join(tmpdir(), "prologue-run-damaged-"));
     root = temp;
     const actual = createNodeHost({ storageRoot: join(temp, "store") });
@@ -485,7 +485,7 @@ describe("真实 Host 存储闸口", () => {
           if (key === "get") {
             return async (input: Parameters<typeof actual.storage.get>[0]) => {
               if (input.kind.endsWith("~runs") && damaged.has(input.id)) {
-                throw Object.assign(new Error("A stored record could not be decoded."), { name: "PrologueError", code: "STORAGE_RECONCILE_REQUIRED" });
+                throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "A stored record could not be decoded.");
               }
               return target.get(input);
             };
@@ -534,7 +534,8 @@ describe("真实 Host 存储闸口", () => {
       expect(after.unreadable).toBeUndefined();
       expect(damaged.size).toBe(0);
       expect((await second.listOpenWork()).items.filter((item) => item.kind === "run")).toEqual([]);
-      expect((await failure(() => second.sessions.recoverRun(child.ref, inspected.unreadable![0]!.ref, 0))).code).toBe("RUN_NOT_REPLAYABLE");
+      // 已删掉的再删一次按已清处理（L3）。
+      expect((await second.sessions.recoverRun(child.ref, inspected.unreadable![0]!.ref, 0)).unreadable).toBeUndefined();
     } finally {
       await second.shutdown();
     }

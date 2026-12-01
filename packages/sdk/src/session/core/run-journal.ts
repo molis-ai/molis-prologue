@@ -425,6 +425,16 @@ export function runBlockFence(sessionId: string, runId: string, nextBlock: numbe
 }
 
 /** 清除会话时删掉它名下所有过程块，包括崩在「已并、未删」之间、或断口后面留下的。只有这里整种列块。 */
+/** 删掉这一跑的全部过程块（不知道写到第几块时用：按会话、跑编号扫一遍）。 */
+export async function discardRunBlocks(store: ScopedStorage, sessionId: string, runId: string): Promise<void> {
+  const ids: string[] = [];
+  await forEachRecord(store, RUN_BLOCK_KIND, (record) => {
+    const block = blockOf(record);
+    if (block === undefined ? record.id.startsWith(`${sessionId}.${runId}.`) : block.sessionId === sessionId && block.runId === runId) ids.push(record.id);
+  });
+  for (const id of ids) await store.discard({ kind: RUN_BLOCK_KIND, id });
+}
+
 export async function discardSessionRunBlocks(store: ScopedStorage, sessionId: string, beforeWrite: () => void): Promise<void> {
   const ids: string[] = [];
   await forEachRecord(store, RUN_BLOCK_KIND, (record) => {

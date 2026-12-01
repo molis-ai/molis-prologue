@@ -217,6 +217,9 @@ export function createSessionCreatorLinks(input: { readonly store?: SessionLinkR
       if (read !== undefined) {
         // 这一刻盘上读得到的就是真值：说不清挂在哪儿的，按刚才这一次读复位（清掉了的不再算，整表读不出那一次留下的
         // 「全部」也随之收回）。
+        // 先把这一次读到的边装回来：启动时整表读不出、本进程一条边都没有时，收回「全部」之前这些边必须已经在树里，
+        // 否则模型建的会话都成了根，它们的未知写不再停建它的那棵树（底线 #3）。
+        for (const value of read.rows) if (!rows.has(value.session)) set(value.session, value.creator);
         unplaced.clear();
         for (const id of [...read.bad, ...read.kept]) if (!rows.has(id) || read.kept.has(id)) unplaced.add(id);
         unplacedAny = read.badAny;

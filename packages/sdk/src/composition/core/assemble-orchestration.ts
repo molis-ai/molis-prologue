@@ -66,6 +66,8 @@ export function assembleSubagents(
   RuntimeScope,
   | "subagentConcurrent"
   | "subagentLineage"
+  | "subagentRowsUnreadable"
+  | "lineageUnknown"
   | "subagentStore"
   | "childStartBarrier"
   | "subagentRegistry"
@@ -81,6 +83,7 @@ export function assembleSubagents(
    */
   const subagentConcurrent = { running: 0 };
   const subagentLineage = new Map<string, number>();
+  const subagentRowsUnreadable = new Map<string, string | undefined>();
   const subagentStore = createRegistryStore<StoredSubagent>({ store, kind: "subagents" });
   /**
    * 已经派出去的那几个子运行。**一台 Runtime 一本**——同一个父
@@ -97,7 +100,7 @@ export function assembleSubagents(
     const unreadable = (effects.unreadableRecords?.() ?? []).filter((one) => one.unknownOutcome);
     const writes = effects.openEffects().filter((one) => one.proposal.kind !== "read");
     if (effects.effectRecoveryIssue !== undefined || unreadable.some((one) => one.session === undefined)) return true;
-    if (sessionLinks.unplaced() === "any" && (writes.length > 0 || unreadable.length > 0)) return true;
+    if (sessionTreeEdges.unplaced?.() === "any" && (writes.length > 0 || unreadable.length > 0)) return true;
     return writes.some((one) => one.proposal.origin?.session === sessionId) || unreadable.some((one) => one.session === sessionId);
   };
   const subagentRegistry = createSubagentRegistry({
@@ -141,8 +144,11 @@ export function assembleSubagents(
   const sessionLinks = createSessionCreatorLinks({ store: createRegistryStore<StoredSessionLink>({ store, kind: "session-links" }) });
   const sessionTreeEdges: SessionTreeEdgeSource = Object.assign(() => [...subagentRegistry.list(), ...sessionLinks.edges()], {
     // 读回时坏了那一行、不知道挂在谁底下的会话：只给停写与未知写判定收紧用（`session-tree.ts`）。
-    unplaced: () => sessionLinks.unplaced(),
+    // 子任务登记表有读不出的那一行时，那个孩子挂在谁底下不知道：每一条会话都按说不清算。
+    unplaced: () => (subagentRowsUnreadable.size > 0 ? "any" : sessionLinks.unplaced()),
   });
+  const lineageUnknown = (sessionId: string): boolean => subagentRowsUnreadable.size > 0 && !subagentLineage.has(sessionId) &&
+    !sessionLinks.edges().some((edge) => edge.session.id === sessionId);
   /*
    * 一棵会话树里有结果未知的写时整棵树暂停改写（`effect-tree-pause.ts`）。派出之后看一眼有没有新的未知写，有就当场
    * 告诉那棵树里正在跑的 Run；收口之后投影跟着刷新，人确认已经发生的告诉它们别再做。
@@ -209,6 +215,8 @@ export function assembleSubagents(
   return {
     subagentConcurrent,
     subagentLineage,
+    subagentRowsUnreadable,
+    lineageUnknown,
     subagentStore,
     childStartBarrier,
     subagentRegistry,
