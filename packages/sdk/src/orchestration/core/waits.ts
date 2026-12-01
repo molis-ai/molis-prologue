@@ -28,7 +28,10 @@ export type WaitCondition =
   | { readonly kind: "envelope"; readonly envelope: ExactRef<"envelope"> }
   /** A background command exits (`exit`), or prints a line matching `match` when given (`output`). */
   | { readonly kind: "command"; readonly task: string; readonly until: "exit" | "output"; readonly match?: string; readonly cursor?: number }
-  /** A question asked of the person is answered. Questions only: an approval is the decision of its own effect. */
+  /**
+   * A question asked of the person is answered, or an effect's approval is decided: allowed is satisfied; denied (or adjusted)
+   * fails; answered "later" still waits, on the approval that replaced it.
+   */
   | { readonly kind: "pending"; readonly pending: { readonly id: string; readonly revision: number } }
   /** Something outside the Runtime, looked at by a checker the App registered, on a bounded schedule and never by a model. */
   | { readonly kind: "external"; readonly check: ExternalCheck };
@@ -111,8 +114,11 @@ export interface WaitSources {
   node(board: string, node: string): { readonly state: NodeState; readonly holder?: string; readonly endedAtMs?: number } | undefined;
   /** The latest open question (never an approval) asked by the session that holds a step, when one is open. */
   question?(board: string, node: string): { readonly id: string; readonly revision: number; readonly askedAtMs: number } | undefined;
-  /** A question's state; its kind decides whether a wait may rest on it. `session`: the session that asked it, when one did. */
-  pending(id: string): { readonly kind: string; readonly state: "open" | "settled" | "expired" | "cancelled"; readonly session?: string } | undefined;
+  /**
+   * A question's state. `session`: the session that asked it, when one did. For an effect's approval, the state of its effect's
+   * current approval (one answered "later" stays open), and `denied` when it was settled without being given.
+   */
+  pending(id: string): { readonly kind: string; readonly state: "open" | "settled" | "expired" | "cancelled"; readonly session?: string; readonly denied?: true } | undefined;
   /** Whether the step still holds this wait. A step that changed hands, or arms another, no longer does. */
   holds(board: string, node: string, wait: string): boolean;
   /**

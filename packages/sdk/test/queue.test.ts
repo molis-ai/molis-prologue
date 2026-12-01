@@ -721,6 +721,31 @@ describe("接在装配好的 Runtime 上", () => {
     await runtime.shutdown();
   });
 
+  it("**叫停 runtime.queue 上正在跑的那一条：onQueuedWork 收到 abort**，停下后记 cancelled", async () => {
+    let started!: (signal: AbortSignal) => void;
+    const running = new Promise<AbortSignal>((resolve) => { started = resolve; });
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost(),
+      onQueuedWork: (_task, signal) => {
+        started(signal);
+        return new Promise<void>((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason as Error), { once: true });
+        });
+      },
+    });
+    const session = await runtime.sessions.create();
+    const one = await runtime.queue.enqueue({ key: "nightly", sessionRef: session.ref, work: WORK, dueAtMs: FAR, maxAttempts: 3 });
+    const ticking = runtime.queue.tick(Number.MAX_SAFE_INTEGER);
+    const signal = await running;
+    expect(signal.aborted).toBe(false);
+    expect((await runtime.queue.cancel(one.ref)).state).toBe("running");
+    expect(signal.aborted).toBe(true);
+    await ticking;
+    expect(runtime.queue.get(one.ref)).toMatchObject({ state: "cancelled", runs: 1 });
+    await runtime.shutdown();
+  });
+
   it("**没挂执行器 → 到点是一次明确失败**,不是静默不跑", async () => {
     const runtime = await createRuntime({ app: APP, host: createMemoryHost() });
     const session = await runtime.sessions.create();

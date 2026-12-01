@@ -205,7 +205,7 @@ type WaitState = "waiting" | "satisfied" | "failed" | "expired" | "cancelled" | 
 | external | 检查器回 satisfied | 检查器回 failed（有依据的外部失败） | 检查器回 pending | 检查器抛错、超时、结果不合法、被 App 拒绝复核 → unknown + checkerError |
 
 - **`node` 条件可以带 `asks: { since? }`**：那一步的持有会话在 `since`（毫秒，含）之后开了一个问题（只算问题，审批不算）也算这一项有了结果——satisfied，`source` 是那个问题的引用，`note` 写明「asks question …」。等的人由此在孩子问的时候就听到，不必等到孩子做完；答完再登记一次（`since` 取那一刻）接着等。见 [结果回流](./result-return.md)。
-- **`pending` 条件只接待答问题**（`text` / `single-choice` / `confirmation` / `questionnaire`）：这些问题回答即落定，没有「稍后」重开。`effect-approval` 是某一笔副作用自己的审批——回答 `later` 会落定旧的、另开一笔新的（`pending-state.ts` 的 `later`，只有审批有），旧引用上没有指向新问题的链接——所以审批不是等待条件，登记 `pending` 条件时点名审批类的引用被拒。（P1 初稿曾假定问题能「稍后」重开并由只读口跟着新问题走；代码里只有审批能，且没有重开去向，采用线核对后改成本条，见 T7。）
+- **`pending` 条件接待答问题与副作用审批**（113-7 `OM-O09`）：问题（`text` / `single-choice` / `confirmation` / `questionnaire`）回答即落定。审批（`effect-approval`）回答 `later` 会落定旧的、另开一笔新的，旧引用上没有去向，所以「问题现在什么状态」的只读口对审批顺着那一笔副作用当前的审批走：被「稍后」换掉的仍算 `open`（不是已答）；批准算满足；拒绝或调整（副作用 `denied`）算这一项 `failed`，按 `onFailure` 走；审批被取消或过期也是 `failed`。读不到那一笔副作用记 `unknown`。
 
 组判定：
 
@@ -538,7 +538,6 @@ interface CollaborationHost {
 | T4 | 派出复核与接续起跑经 App 注入的协作口；Runtime 不带自己的起跑实现 | 起跑要过 App 的授权链；自带一份就是第二种实现（还要在重开后复原父 Run 的开跑参数，做不到）；没注入时自动接续不可用，App 用请求键自己起 |
 | T5 | 操作卡等 App 对象不进图，经 `attemptOf(run)` 推出关系 | 单一写主人：卡的状态归 App；图只存协作事实（同 X2） |
 | T6 | 输入身份用 `steerId` / `inputId`，不用 App 的键 | App 的键只是幂等键；图上要的是 Runtime 的输入身份（同 X1） |
-| T7 | 等待的 `pending` 条件只接待答问题；审批（`effect-approval`）不是等待条件；不为「稍后」重开加去向链接 | 「稍后」只有审批有，且旧引用上没有指向新问题的链接；审批挡的是自己那一笔副作用，不需要别人再等它；少一个口就少一份要维护的事实（回执线 S4 的 I15 提出，采用线核对） |
 | T8 | 绑定要求节点此刻是 `ready` / `running` / `waiting`、负责人是这个会话（或交给这个会话的角色，需有同一角色）；~~没有负责人也拒绝~~（113-7 `OM-O12`：没有负责人的开尝试时一步认领给这个会话）；绑定后 Runtime 把节点带到 `running` | 合同只写了「负责人是这个会话」；没有负责人的节点任何人都能报，绑定不应靠运气；`blocked` / `needs-reconciliation` 要先由人或 App 处理，`not-started` 依赖没满足，都不该起跑 |
 | T9 | 开始键即尝试的请求键（`start:<键>`），一个键只开一次尝试；回来的尝试必须还是 `dispatching` 且在节点现在这一代，否则拒绝 | 同一个键开两跑是重放不是新工作；断在「开了尝试、没绑上 Run」之后重试同一个键，能接着用那次 `dispatching` 的尝试（重启恢复的前提），但不能接旧一代的 |
 | T10 | 点名派出的步骤必须是 `ready`（合同原写「`not-started` 或 `ready`」） | 一跑只绑得上可开跑的节点（T8）；`not-started` 是依赖没满足，绑不上，孩子起不来 |

@@ -40,8 +40,6 @@ export function createWaitObservations(input: { readonly sources: WaitSources; r
     } else if (condition.kind === "pending") {
       const question = input.sources.pending(condition.pending.id);
       if (question === undefined || !mine(question.session)) invalid(`There is no question ${condition.pending.id}.`);
-      // An approval answered "later" settles itself and opens a new one with no link back: it is not something to wait on.
-      if (question?.kind === "effect-approval") invalid(`${condition.pending.id} is an approval of an effect, not a question; a wait rests on questions only.`);
     } else if (condition.kind === "external") {
       validateExternal(condition.check, input.checkers, limits.external);
     } else {
@@ -159,6 +157,7 @@ function createObserver(sources: WaitSources) {
       }
       const question = sources.pending(condition.pending.id);
       if (question === undefined) return { status: "unknown", atMs: nowMs, note: "the question is gone" };
+      if (question.state === "settled" && question.denied === true) return { status: "failed", atMs: nowMs, note: "denied" };
       if (question.state === "settled") return { status: "satisfied", atMs: nowMs, source: { ref: condition.pending.id, version: String(condition.pending.revision) } };
       if (question.state === "open") return { status: "pending", atMs: nowMs };
       return { status: "failed", atMs: nowMs, note: question.state };

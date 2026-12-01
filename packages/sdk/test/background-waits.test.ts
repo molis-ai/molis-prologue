@@ -113,7 +113,7 @@ describe("后台命令的上限可配：默认放宽，不成数的回默认，�
 });
 
 describe("等待（统一协作合同）：步骤上的一组条件、四态观察、按组判定，等待是结果的权威", () => {
-  type Seen = { state: "open" | "settled" | "expired" | "cancelled"; kind: string; session?: string };
+  type Seen = { state: "open" | "settled" | "expired" | "cancelled"; kind: string; session?: string; denied?: true };
   const setup = () => {
     const tasks = new Map<string, BackgroundTask>(), envelopes = new Map<string, { state: string; from: string; to: string }>();
     const replies = new Map<string, { id: string; atMs?: number }>();
@@ -274,10 +274,13 @@ describe("等待（统一协作合同）：步骤上的一组条件、四态观�
     await waits.check(clock);
     expect(waits.get(all.wait.ref.id)!.state).toBe("satisfied");
     expect(world.board.at(-1)).toBe("settle p/step w1 satisfied block");
-    // An answered-later approval opens a new one with no link back: it is refused as something to wait on.
+    // An effect's approval can be waited on; settled without being given (denied) fails, by onFailure.
     world.questions.set("ap", { kind: "effect-approval", state: "open" });
-    await expect(waits.arm({ session: a, reason: "等批准", arrangement: world.arrangement([{ kind: "pending", pending: { id: "ap", revision: 1 } }]) }, clock))
-      .rejects.toMatchObject({ code: "WAIT_CONDITION_INVALID" });
+    const approval = await waits.arm({ session: a, reason: "等批准", arrangement: world.arrangement([{ kind: "pending", pending: { id: "ap", revision: 1 } }], { scope: { board: "p", node: "s-ap", generation: 1 } }) }, clock);
+    expect(approval.wait.state).toBe("waiting");
+    world.questions.set("ap", { kind: "effect-approval", state: "settled", denied: true });
+    await waits.check(clock);
+    expect([waits.get(approval.wait.ref.id)!.state, waits.get(approval.wait.ref.id)!.observations[0]]).toEqual(["failed", expect.objectContaining({ status: "failed", note: "denied" })]);
     // Gone, or needing reconciliation, is unknown: never satisfied, never failed.
     world.nodes.set("p/vanishing", { state: "running" });
     const gone = await waits.arm({ session: a, reason: "等它", arrangement: world.arrangement([{ kind: "node", board: "p", node: "vanishing" }]) }, clock);

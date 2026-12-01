@@ -276,14 +276,14 @@ export function assembleSessionState(
     now: async () => (await input.host.readClock()).wallTimeMs,
     // **照实说**：这台 Host 在窗口关掉之后还在不在，只有它自己知道。
     detached: () => receipt.manifest.detached,
-    runner: async (task) => {
+    runner: async (task, signal) => {
       if (input.onQueuedWork === undefined) {
         throw createPrologueError(
           "RUNTIME_OPTIONS_INVALID",
           "This Runtime has no queued-work runner; nothing was run.",
         );
       }
-      await input.onQueuedWork(task);
+      await input.onQueuedWork(task, signal);
     },
     arm: armBoundedTimeout,
     // **跨重启还在**是这一册的完成门，所以它落盘，理由同任务图。
@@ -595,7 +595,6 @@ function waitSources(background: RuntimeScope["background"], delivery: RuntimeSc
       const reply = delivery.list({ to: asked.from }).find((one) => one.inReplyTo?.id === id);
       return reply === undefined ? undefined : { id: reply.ref.id };
     },
-    // A question's state, read from the ledger that owns it; an approval is refused as a condition by the registry.
     holds: (board, node, wait) => {
       try {
         return boards.get(mintRef("task-board", board)).nodes.find((one) => one.id === node)?.wait?.ref.id === wait;
@@ -611,11 +610,21 @@ function waitSources(background: RuntimeScope["background"], delivery: RuntimeSc
       const asked = effects.pendings.openOf(step.assignee.id).filter((one) => one.kind !== "effect-approval").sort((a, b) => b.preparedAtMs - a.preparedAtMs)[0];
       return asked === undefined ? undefined : { id: asked.ref.id, revision: 1, askedAtMs: asked.preparedAtMs };
     },
+    // A question's state, read from the ledger that owns it. An approval is followed through its effect: "later" settles the
+    // approval it answered and links the effect to a new one, so the effect's current approval is the one that says how it
+    // stands ("later" is not an answer); settled with the effect denied (deny, or adjust) is an answer that gave nothing.
     pending: (id) => {
       let question;
       try { question = effects.pendings.get(mintRef("pending", id)); } catch { return undefined; }
-      return question === undefined ? undefined
-        : { kind: question.kind, state: question.state, ...(question.origin?.session === undefined ? {} : { session: question.origin.session }) };
+      if (question === undefined) return undefined;
+      const session = question.origin?.session === undefined ? {} : { session: question.origin.session };
+      if (question.kind !== "effect-approval" || question.effectRef === undefined) return { kind: question.kind, state: question.state, ...session };
+      let effect;
+      try { effect = effects.get(question.effectRef); } catch { return undefined; }
+      // An approval whose effect cannot be read is not answered nor unanswered: unknown, said so.
+      if (effect === undefined) return undefined;
+      const current = effect.pending ?? question;
+      return { kind: question.kind, state: current.state, ...(current.state === "settled" && effect.state === "denied" ? { denied: true as const } : {}), ...session };
     },
     node: (board, node) => {
       try {

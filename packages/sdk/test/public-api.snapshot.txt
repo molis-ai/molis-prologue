@@ -2988,7 +2988,7 @@ export interface CreateRuntimeInput {
     };
     readonly onRunSettled?: NotifySink;
     readonly onModelRequest?: ModelRequestObserver;
-    readonly onQueuedWork?: (task: QueuedTask) => Promise<void>;
+    readonly onQueuedWork?: (task: QueuedTask, signal: AbortSignal) => Promise<void>;
     readonly vectorRecall?: VectorBackend;
     readonly packResolver?: PackResolver;
     readonly contextTokenCounter?: TokenCounter;
@@ -11293,6 +11293,7 @@ export interface WaitSources {
         readonly kind: string;
         readonly state: "open" | "settled" | "expired" | "cancelled";
         readonly session?: string;
+        readonly denied?: true;
     } | undefined;
     holds(board: string, node: string, wait: string): boolean;
     related?(session: string): ReadonlySet<string>;
