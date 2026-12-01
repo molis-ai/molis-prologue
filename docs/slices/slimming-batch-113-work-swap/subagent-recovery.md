@@ -18,7 +18,7 @@
 6. **`await-subagents` / `registry.wait` 由事件叫醒**（`OM-O03`）：不再每 25 ms 看一眼；孩子一收场立刻返回，派出落盘失败撤回的那一条、续跑落盘失败的回滚也叫醒等的人；超时只挂一个定时器并在返回时收掉。超时与结果的语义不变。
 7. **孩子新建的那一步跟着派出方那一步的失败策略**（`OM-O07`）：`dispatch-subagent` 不点名 `node` 时新建的 `<父步骤>.<键>` 的 `onFailure` 取父步骤的（原来写死 `block-for-human`）。
 8. **续跑子代理只在相关的板改动上核任务凭据**（`OM-O07`）：只看自己那块板上自己那一步、它上面几步的改动和整板取消；别的板、别的步骤的改动不再触发核对。被改派 / 换代时照旧当场取消。
-9. **App 协作口答复里给人看的说明超长截断，不改判**（`OM-O11`）：`admitDispatch` 拒绝时的 `note` 超过 200 字截断以 `…` 收尾，照样按 App 给的码拒（原来整条改判 `HOST_FAILED`）；`startContinuation` 的 `refused` / `later` 的说明同样截断（原来超长丢掉）。**标识类字段原样返回**：`reservation`、`code` 这类 App 会拿去和自己编号比对的字段不截断——`reservation` 超过 200 字或不是字符串、`code` 超过 64 字，照旧按拒绝算（`HOST_FAILED`，零派出），与原来相同。认不出是同意还是拒绝（不是对象、`admit` 不是布尔、拒绝不带码）仍是 `HOST_FAILED`。
+9. **App 协作口答复里给人看的说明宽容读，不改判**（`OM-O11`）：`admitDispatch` 拒绝时与 `startContinuation` 的 `refused` / `later` 带的 `note` 是同一口径——超过 200 字截断以 `…` 收尾、不是字符串就丢掉，照样按 App 给的码收（原来派出那边整条改判 `HOST_FAILED`，接续那边超长丢掉）。**标识类字段原样返回**：`reservation`、`code` 这类 App 会拿去和自己编号比对的字段不截断——`reservation` 超过 200 字或不是字符串、`code` 不是 1–64 字的字符串，照旧按拒绝算（`HOST_FAILED`，派出零派出），与原来相同。`startContinuation` 带了 `refused` 却码不合规，整条答复按 `HOST_FAILED` 拒，不改按 `later` 读（原来会落到 `later`）。认不出是同意还是拒绝（不是对象、`admit` 不是布尔、拒绝不带码）仍是 `HOST_FAILED`。
 10. **接续的材料放失败不再永久卡住**（`OM-O11`）：那一次照实失败（错误码不变），同一个请求键下一次 push / 开跑重新放；每一笔按键只放一次，不会放两份。
 
 ## C. 新增

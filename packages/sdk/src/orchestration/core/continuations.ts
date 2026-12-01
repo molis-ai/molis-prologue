@@ -356,7 +356,10 @@ async function startWithHost(at: StartContext, board: string, node: string, step
   if (stale !== undefined) throw stale.error;
 }
 
-/** App 的答复按规矩读；认不出是哪一种按拒绝算。原因码原样收、超长照旧不认；只有说明超长截断，不因为话多丢掉（113-7 `OM-O11`）。 */
+/**
+ * App 的答复按规矩读；认不出是哪一种按拒绝算（`HOST_FAILED`）。原因码是标识，原样收、不合规（不是 1–64 字的字符串）就
+ * 认不出；说明是给人看的，超长截断、不是字符串就丢掉，都不改判（113-7 `OM-O11`，与 `readDispatchVerdict` 同一口径）。
+ */
 function readAnswer(answer: unknown): ContinuationStartAnswer {
   type Reason = { code?: unknown; note?: unknown };
   const one = answer as { run?: { kind?: unknown; id?: unknown }; refused?: Reason; later?: Reason } | undefined;
@@ -369,8 +372,8 @@ function readAnswer(answer: unknown): ContinuationStartAnswer {
       ...(typeof note === "string" ? { note: boundedNote(note, MAX_DISPATCH_REFUSAL_NOTE_CHARS) } : {}),
     };
   };
-  const refused = reason(one?.refused);
-  if (refused !== undefined) return { refused };
+  // 带了 `refused` 就按拒绝读：码不合规是整条答复认不出（`HOST_FAILED`），不改按 `later` 走。
+  if (one?.refused !== undefined) return { refused: reason(one.refused) ?? { code: "HOST_FAILED" } };
   const later = reason(one?.later);
   if (later !== undefined) return { later };
   return { refused: { code: "HOST_FAILED" } };

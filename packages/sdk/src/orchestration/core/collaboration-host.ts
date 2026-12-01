@@ -49,7 +49,8 @@ export const MAX_DISPATCH_REFUSAL_NOTE_CHARS = 200;
 
 /**
  * App 对一次派出的答复按规矩读。不合规矩一律按拒绝算（`HOST_FAILED`，零派出），不当成同意：不是对象、`admit` 不是布尔、
- * 同意带的预留引用不是 1–200 字的字符串、拒绝的码不是 1–64 字的字符串、说明不是字符串。说明超长截断后照收。
+ * 同意带的预留引用不是 1–200 字的字符串、拒绝的码不是 1–64 字的字符串。说明是给人看的：超长截断后照收，不是字符串就
+ * 丢掉，都不改判（与接续的 `startContinuation` 答复同一口径）。
  */
 export function readDispatchVerdict(answer: unknown): DispatchVerdict {
   const refused = (code: string): DispatchVerdict => ({ admit: false, code });
@@ -63,8 +64,7 @@ export function readDispatchVerdict(answer: unknown): DispatchVerdict {
   }
   if (held.admit !== false) return refused("HOST_FAILED");
   if (typeof held.code !== "string" || held.code.length < 1 || held.code.length > MAX_DISPATCH_REFUSAL_CODE_CHARS) return refused("HOST_FAILED");
-  if (held.note !== undefined && typeof held.note !== "string") return refused("HOST_FAILED");
-  return { admit: false, code: held.code, ...(held.note === undefined ? {} : { note: boundedNote(held.note, MAX_DISPATCH_REFUSAL_NOTE_CHARS) }) };
+  return { admit: false, code: held.code, ...(typeof held.note === "string" ? { note: boundedNote(held.note, MAX_DISPATCH_REFUSAL_NOTE_CHARS) } : {}) };
 }
 
 export interface CollaborationHost {

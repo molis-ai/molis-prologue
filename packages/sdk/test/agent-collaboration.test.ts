@@ -653,6 +653,16 @@ describe("COLLAB-09 派出的四步：意图先上板，再问 App，再起孩�
     } finally {
       await longNote.runtime.shutdown();
     }
+    const oddNote = await dispatching({ admitDispatch: async () => JSON.parse('{"admit":false,"code":"OUT_OF_BUDGET","note":42}') as DispatchVerdict }, {});
+    try {
+      // A note that is not a string is dropped; the refusal keeps the App's code.
+      expect(oddNote.results[0]).toMatch(/TASKBOARD_DISPATCH_REFUSED/);
+      expect(oddNote.results[0]).toContain("OUT_OF_BUDGET");
+      expect(oddNote.results[0]).not.toContain("HOST_FAILED");
+      expect(oddNote.runtime.subagents.list()).toEqual([]);
+    } finally {
+      await oddNote.runtime.shutdown();
+    }
     for (const verdict of [
       { admit: true, reservation: "r".repeat(MAX_DISPATCH_RESERVATION_CHARS + 1) },
       { admit: true, reservation: 42 },

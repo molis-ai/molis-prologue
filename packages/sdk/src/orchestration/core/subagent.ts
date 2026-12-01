@@ -1067,8 +1067,9 @@ export function createSubagentRegistry(input: {
         () => { timeUp = true; },
         (error: unknown) => { if (!stop.signal.aborted) sleepFailed = { error }; },
       );
-      let timer = arm(timeoutMs);
       try {
+        // 在 try 里挂：sleep 同步抛错或回的不是 Promise，订阅和叫醒也照样在 finally 里收掉。
+        let timer = arm(timeoutMs);
         for (;;) {
           changed = false;
           assertKnown();

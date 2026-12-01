@@ -721,6 +721,55 @@ describe("子运行登记表", () => {
     expect(registry.list()).toEqual([]);
   });
 
+  it("续跑落盘失败、回滚到续跑之前：正在等的人被叫醒，拿到原来那份回报，不白等到超时", async () => {
+    const c = clock();
+    let held: { promise: Promise<unknown>; fail: (error: unknown) => void } | undefined;
+    const registry = createSubagentRegistry({
+      newId: () => "sub-continued",
+      now: c.now,
+      sleep: (_ms, signal) => new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve(), { once: true })),
+      store: { put: () => held?.promise ?? Promise.resolve(), list: async () => [] },
+    });
+    const first = child();
+    const handle = await registry.claim({ ...owned("p.a", "p"), durable: true }, make(first));
+    first.finish("completed");
+    expect(await registry.wait({ mode: "all", timeoutMs: 600_000 })).toMatchObject({ settled: [{ report: { state: "completed" } }] });
+
+    let fail: (error: unknown) => void = () => undefined;
+    const promise = new Promise((_resolve, reject) => { fail = reject; });
+    void promise.catch(() => undefined);
+    held = { promise, fail };
+    const again = child();
+    const recording = registry.recordAttempt(handle.ref, mintRef("run", "r2"), again.controls);
+    void recording.catch(() => undefined);
+    // The continuation is live while its row is being saved: a wait now sees it running.
+    expect(registry.get(handle.ref)?.state).toBe("running");
+    const waiting = registry.wait({ mode: "all", timeoutMs: 600_000 });
+    held.fail(createPrologueError("STORAGE_UNAVAILABLE", "the continuation row did not land"));
+    await expect(recording).rejects.toMatchObject({ code: "STORAGE_UNAVAILABLE" });
+    expect(await waiting).toMatchObject({ timedOut: false, pending: [], settled: [{ report: { state: "completed" } }] });
+  });
+
+  it("sleep 同步抛错：wait 照实抛出，下一次 wait 照常", async () => {
+    const c = clock();
+    let broken = true;
+    const registry = createSubagentRegistry({
+      newId: () => "sub-sync",
+      now: c.now,
+      sleep: (_ms, signal) => {
+        if (broken) throw createPrologueError("STORAGE_UNAVAILABLE", "no timer today");
+        return new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve(), { once: true }));
+      },
+    });
+    const one = child();
+    await registry.claim(owned("p.a", "p"), make(one));
+    await expect(registry.wait({ mode: "all", timeoutMs: 600_000 })).rejects.toMatchObject({ code: "STORAGE_UNAVAILABLE" });
+    broken = false;
+    const waiting = registry.wait({ mode: "all", timeoutMs: 600_000 });
+    setTimeout(() => one.finish("completed"), 0);
+    expect(await waiting).toMatchObject({ timedOut: false, pending: [] });
+  });
+
   it("中止时 reject 的 sleep：等待照常返回，那一觉的拒绝有人接；中止之前就 reject 的照实从 wait 抛出", async () => {
     const c = clock();
     const unhandled: unknown[] = [];
