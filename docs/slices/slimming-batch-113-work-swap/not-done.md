@@ -22,6 +22,10 @@
   - 未知写按会话判会把同一会话里别的跑也算进来（保守误算）：`unknownWritesCheck` 认的是「这一跑」或「子树里的会话」，模型建出的会话只记了「建它的会话」，不知道是哪一跑建的，所以同一会话里一跑干净的被截断尝试，会因为同会话另一跑（或它建的会话）的未知写进对账。要收窄：session-links 那一行多记建它的那一跑，判的时候只看这次尝试那一跑往下的子树。
   - 两次恢复之间 held 判断翻转的窄窗口：`closeInterruptedAttempt` 先转节点、最后收尝试；若第一次转了节点（比如判「没有」→ `blocked`）后断掉，到下一次恢复之前子树里新出现了未知写（或反过来被对账收掉），第二次会按新的判断收尝试，节点与尝试的状态对不上（节点 `blocked`、尝试 `needs-reconciliation`，或反之）。要做：收尝试时按节点已经落下的状态定（节点已在 `blocked` / `needs-reconciliation` 就跟着它），或把节点与尝试并进同一笔写。
   - 坏的 session-links 行静默少一条边：`createSessionCreatorLinks.hydrate` 遇到形状不对的行直接跳过、不留痕，于是那条模型建出的会话重启后成了自己一棵树，它的未知写不再让建它的那一步进对账。要做：跳过时记一条 `ledger-write-failed` 类的痕（或按读不全处理，像效果账读不全那样一律算有未知写）。
+- **只读 / 幂等的队列作业重启后自动重排**（`OM-O04` 合同原文余项）：上一个进程死在半路的那一条读回来一律待对账，靠 `resolveReconcile` 收口；没有按作业种类声明「只读可自动重排」的入口（Runtime 自己的外部检查那一道重启后另起一代，不受影响）。
+- **App 复核不通过（`refused`）的外部条件仍要对账**：检查器只读，按 AGENTS §3.5.1 #3 也可改成这一项 `failed`；R4-12a 只改了瞬时出错那一路，这一路留着待定。
+- **stderr 字节位置是重编码算的**（R4-12a）：Host 交回的是已解码文本，位置靠重新按 UTF-8 编码数字节；原始输出里有非法 UTF-8 时位置会偏（只会漏看或重看一段，不会越过 Host 窗口），且每次轮询都把整窗重编码一遍。要准、要省，得 Host 直接报字节位置。
+- **模型看不到、也带不回 `errCursor`**（R4-12a）：`await-commands` 工具只交 stdout 游标，模型两次调用之间新写进 stderr 的行会漏看（每次从当时的 stderr 末尾起算）。要改工具层的入参与返回，另起一刀。
 
 ## 写后检查
 
@@ -82,6 +86,12 @@
 - **`createMemorySurface` 不核 `UiExpectedTarget`**：替身的 `observe` / `perform` 不拿交进来的原身份比对，也不在每次注入前调 `assertCurrent()`；真驱动有这条义务，替身比它宽。
 - **`assess()` 判不出来按收不回办**（`PL-34`「抖动不无故升级」）：README 把它列为不可配掉的一条，本刀没动，待定。
 - **JPEG / WebP 截图超界不缩**：没有解码器，仍整份失败。
+
+## 官方默认件（R4-19）
+
+- **纯文本类型在 Host 侧认不出**：`createBasicTextDocumentParser()` 已有，但 Node Host（`packages/sdk/src/host/plugin/node-workspace.ts` 的 `mediaTypeOf`）与 Tauri Host（`crates/prologue-host-tauri/src/workspace.rs` 的 `media_type_of`）按后缀只认图片与 PDF，资源库嗅字节也不认纯文本，所以经 Runtime 槽（`runtime.parseDocument` / `parseResource`）走不到 `text/plain` / `text/markdown` / `application/json`。要做的：两侧 Host 各加 `txt` → `text/plain`、`md` / `markdown` → `text/markdown`、`json` → `application/json` 的后缀映射（TS 与 Rust 1:1，改完跑 Tauri 契约测试），属 Host 改动，不在本刀范围。`parseResource` 那条（按字节认）另说：纯文本嗅不出，要么由登记时声明类型、要么不支持。
+- **循环 stop / 待对账收工时不 abort 摘要那一跑**：`ContextCompactor` 合同只给 `signal`（这一跑的取消信号）；循环因 `control.stop`、进待对账而收工时，压缩那一层按取消结算、不提交摘要，但不会 abort 同模型压缩器开的那一跑，它会自己跑完或超时（用量照记在 Runtime，不再归父 Run）。父 Run 被取消时，摘要那一跑会被取消，但它已经产生的用量同样只记在 Runtime、不归父 Run（父 Run 已收场，不改写它的账）。要做的：给压缩入参一个「这一次压缩作废」的信号（合同里加可选字段），属改接口。
+- **`text/x-markdown` 等同族写法没收**：SDK 里没有哪条路会产出它们，等 Host 映射定下来再一起定。
 
 ## 已在后续刀清掉（供换包对照）
 

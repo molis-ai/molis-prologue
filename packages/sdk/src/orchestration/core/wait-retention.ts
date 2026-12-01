@@ -22,13 +22,16 @@ export function readStoredWait(row: Pick<RegistryRow<unknown>, "id" | "version" 
 
 type WaitReader = Pick<RegistryStore<unknown>, "scanValidated" | "scanIdentities">;
 
+/**
+ * One page of waits: every identity on it must be a wait this owner wrote (a foreign or broken one would escape a purge),
+ * then the bodies. The page is not re-read to prove nothing moved in between: a wait written meanwhile is not this purge's,
+ * and each row's own removal is still guarded by its own version (`expectedAt`).
+ */
 async function waitPage(reader: WaitReader, query: { readonly limit: number; readonly cursor?: string; readonly signal?: AbortSignal }, current: () => void) {
   current(); const identities = await reader.scanIdentities(query); current();
   for (const one of identities.records) if (!one.valid || !one.cleared && (one.scope !== "global" || one.version !== WAIT_ROW_VERSION || one.shape !== WAIT_ROW_SHAPE)) throw invalid();
   const page = await reader.scanValidated(globalScope, query); current();
-  const rows = page.rows.map(row => ({ ...row, value: readStoredWait(row) }));
-  await identities.verify(); current();
-  return { ...page, rows };
+  return { ...page, rows: page.rows.map(row => ({ ...row, value: readStoredWait(row) })) };
 }
 
 /** One persistent deletion owner; callers already hold the original Session purge decision and its lane. */

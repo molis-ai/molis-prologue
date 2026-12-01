@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createRuntime, type ModelEvent, type Runtime } from "../src/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
+import { approvalWaitState } from "../src/composition/core/assemble-orchestration.js";
 
 /**
  * A step's wait through a real run and a real reopen (docs/slices/taskboard-collaboration.md, 等待 and 接续): the model's
@@ -158,5 +159,76 @@ describe("重开对账：板上的接续与盘上的等待对不上时，按等�
     } finally {
       await first.shutdown();
     }
+  });
+});
+
+describe("等副作用审批（113-7 OM-O09）：批准满足、拒绝按 onFailure、「稍后」仍在等、取消算失败", () => {
+  const SUBJECT = { what: "path" as const, segments: ["src", "a.ts"] };
+  async function approvalWait(onFailure: "block" | "continue" = "block") {
+    const runtime = await createRuntime({
+      app: APP, host: createMemoryHost(), posture: { sandbox: "workspace-write" },
+      rules: [{ source: "user", effect: "ask", match: { what: "path", under: ["src"] } }],
+    });
+    const owner = await runtime.sessions.create();
+    const effect = await runtime.effects.prepare({ kind: "local_write", subject: SUBJECT, summary: "write a.ts", inputFingerprint: `fp-${onFailure}` }, await runtime.readClock());
+    const approval = effect.pending!;
+    const board = await runtime.boards.admit({ nodes: [{ id: "waiter", title: "waiter", ...NODE, assignee: owner.ref }] });
+    await runtime.boards.transition({ ref: board.ref, nodeId: "waiter", to: "running" });
+    const armed = await runtime.waits.arm({ session: owner.ref, by: "app", reason: "等人批准写 a.ts", arrangement: {
+      scope: { board: board.ref.id, node: "waiter", generation: 1 }, on: [{ kind: "pending", pending: { id: approval.ref.id, revision: 1 } }],
+      mode: "all", until: "success", onFailure, onEarlyContinue: "keep", deadlineMs: Date.now() + 600_000, autoContinue: false,
+    } }, Date.now());
+    expect(armed.wait.state).toBe("waiting");
+    const settle = async () => { await runtime.waits.check(Date.now()); return runtime.waits.get(armed.wait.ref.id)!; };
+    return { runtime, effect, approval, armed, settle, board };
+  }
+
+  it("批准：等待满足", async () => {
+    const { runtime, approval, settle } = await approvalWait();
+    await runtime.effects.pendings.answer(approval.ref, { kind: "effect-approval", answer: "allow" }, await runtime.readClock());
+    expect((await settle()).state).toBe("satisfied");
+    await runtime.shutdown();
+  });
+
+  it("拒绝：这一项失败，按 onFailure 走", async () => {
+    for (const onFailure of ["block", "continue"] as const) {
+      const { runtime, approval, settle, board } = await approvalWait(onFailure);
+      await runtime.effects.pendings.answer(approval.ref, { kind: "effect-approval", answer: "deny" }, await runtime.readClock());
+      expect(await settle()).toMatchObject({ state: "failed", observations: [{ status: "failed", note: "denied" }] });
+      expect(runtime.boards.get(board.ref).nodes[0]?.continuation?.state).toBe(onFailure === "block" ? "blocked" : "eligible");
+      await runtime.shutdown();
+    }
+  });
+
+  it("「稍后」不是已答：仍在等，跟着新开的那一笔走，那一笔批了才满足", async () => {
+    const { runtime, effect, approval, settle } = await approvalWait();
+    const later = await runtime.effects.pendings.answer(approval.ref, { kind: "effect-approval", answer: "later" }, await runtime.readClock());
+    expect(later.reopened).toBeDefined();
+    expect(await settle()).toMatchObject({ state: "waiting", observations: [{ status: "pending" }] });
+    expect(runtime.effects.get(effect.ref)?.pending?.ref.id).toBe(later.reopened!.ref.id);
+    await runtime.effects.pendings.answer(later.reopened!.ref, { kind: "effect-approval", answer: "allow" }, await runtime.readClock());
+    expect((await settle()).state).toBe("satisfied");
+    await runtime.shutdown();
+  });
+
+  it("审批被取消：这一项失败；等待自己被取消也照常收场", async () => {
+    const one = await approvalWait();
+    await one.runtime.effects.pendings.cancel(one.approval.ref);
+    expect(await one.settle()).toMatchObject({ state: "failed", observations: [{ status: "failed", note: "cancelled" }] });
+    await one.runtime.shutdown();
+    const two = await approvalWait();
+    expect((await two.runtime.waits.cancel(two.armed.wait.ref.id, Date.now(), "enough")).state).toBe("cancelled");
+    expect(two.runtime.effects.get(two.effect.ref)?.state).toBe("awaiting-approval");
+    await two.runtime.shutdown();
+  });
+
+  it("读不到那一笔副作用或它当前的审批：unknown（undefined），不回退到原来那一笔", () => {
+    expect(approvalWaitState(undefined)).toBeUndefined();
+    // The effect still names an approval, but it cannot be read: not the original one, which a "later" may have settled.
+    expect(approvalWaitState({ state: "awaiting-approval", pending: undefined })).toBeUndefined();
+    const current = (state: "open" | "settled" | "expired" | "cancelled") => ({ state }) as never;
+    expect(approvalWaitState({ state: "awaiting-approval", pending: current("open") })).toEqual({ state: "open" });
+    expect(approvalWaitState({ state: "denied", pending: current("settled") })).toEqual({ state: "settled", denied: true });
+    expect(approvalWaitState({ state: "authorized", pending: current("settled") })).toEqual({ state: "settled" });
   });
 });

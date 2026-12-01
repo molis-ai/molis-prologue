@@ -26,9 +26,16 @@ export type WaitCondition =
   | { readonly kind: "node"; readonly board: string; readonly node: string; readonly asks?: { readonly since?: number } }
   /** A request envelope is answered (or turned down). */
   | { readonly kind: "envelope"; readonly envelope: ExactRef<"envelope"> }
-  /** A background command exits (`exit`), or prints a line matching `match` when given (`output`). */
-  | { readonly kind: "command"; readonly task: string; readonly until: "exit" | "output"; readonly match?: string; readonly cursor?: number }
-  /** A question asked of the person is answered. Questions only: an approval is the decision of its own effect. */
+  /**
+   * A background command exits (`exit`), or prints a line matching `match` when given (`output`): on stdout from `cursor`, or
+   * on stderr from `errCursor`. Registered with a `cursor` and no `errCursor`, the wait records where stderr stood then, so
+   * what it already held does not count as new.
+   */
+  | { readonly kind: "command"; readonly task: string; readonly until: "exit" | "output"; readonly match?: string; readonly cursor?: number; readonly errCursor?: number }
+  /**
+   * A question asked of the person is answered, or an effect's approval is decided: allowed is satisfied; denied (or adjusted)
+   * fails; answered "later" still waits, on the approval that replaced it.
+   */
   | { readonly kind: "pending"; readonly pending: { readonly id: string; readonly revision: number } }
   /** Something outside the Runtime, looked at by a checker the App registered, on a bounded schedule and never by a model. */
   | { readonly kind: "external"; readonly check: ExternalCheck };
@@ -103,7 +110,8 @@ export type WaitEvent = { readonly type: "armed" | "observed" | "settled"; reado
 /** Where the registry looks at what it waits on. All reads; nothing here changes them. */
 export interface WaitSources {
   command(id: string): BackgroundTask | undefined;
-  commandOutput(id: string, cursor: number, match?: RegExp): Promise<{ readonly text: string; readonly cursor: number; readonly matched?: string } | undefined>;
+  /** New output since `cursor` (stdout) and `errCursor` (stderr; the start when not given). `errCursor`: where stderr ends now. */
+  commandOutput(id: string, cursor: number, match?: RegExp, errCursor?: number): Promise<{ readonly text: string; readonly cursor: number; readonly matched?: string; readonly errCursor?: number } | undefined>;
   envelope(id: string): { readonly state: string; readonly from: string; readonly to: string } | undefined;
   /** The first answer to an envelope. */
   replyTo(id: string): { readonly id: string; readonly atMs?: number } | undefined;
@@ -111,8 +119,11 @@ export interface WaitSources {
   node(board: string, node: string): { readonly state: NodeState; readonly holder?: string; readonly endedAtMs?: number } | undefined;
   /** The latest open question (never an approval) asked by the session that holds a step, when one is open. */
   question?(board: string, node: string): { readonly id: string; readonly revision: number; readonly askedAtMs: number } | undefined;
-  /** A question's state; its kind decides whether a wait may rest on it. `session`: the session that asked it, when one did. */
-  pending(id: string): { readonly kind: string; readonly state: "open" | "settled" | "expired" | "cancelled"; readonly session?: string } | undefined;
+  /**
+   * A question's state. `session`: the session that asked it, when one did. For an effect's approval, the state of its effect's
+   * current approval (one answered "later" stays open), and `denied` when it was settled without being given.
+   */
+  pending(id: string): { readonly kind: string; readonly state: "open" | "settled" | "expired" | "cancelled"; readonly session?: string; readonly denied?: true } | undefined;
   /** Whether the step still holds this wait. A step that changed hands, or arms another, no longer does. */
   holds(board: string, node: string, wait: string): boolean;
   /**
@@ -281,6 +292,12 @@ function heldExternal(condition: Extract<WaitCondition, { kind: "external" }>, c
 }
 
 export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitRecovery) {
+  /** A wait for new output from a stdout cursor: stderr counts from where it stands now (read once; unread, from the start). */
+  const stderrFrom = async (condition: Extract<WaitCondition, { kind: "command" }>): Promise<WaitCondition> => {
+    if (condition.until !== "output" || condition.cursor === undefined || condition.errCursor !== undefined) return condition;
+    const now = await input.sources.commandOutput(condition.task, condition.cursor, undefined, Number.MAX_SAFE_INTEGER).catch(() => undefined);
+    return now?.errCursor === undefined ? condition : { ...condition, errCursor: now.errCursor };
+  };
   const limits = input.limits ?? DEFAULT_WAIT_LIMITS;
   const held = new Map<string, HeldWait>(), listeners = new Set<(event: WaitEvent) => void>(), inFlight = new Map<string, AbortController>();
   const scope = { kind: "global" } as const;
@@ -378,7 +395,8 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
               `Waiting on session ${target} would wait in a circle (${[request.session.id, ...circle].join(" → ")}): it is already waiting on this session. Answer what it waits for first, or go on another way.`);
           }
         }
-        const on = arrangement.on.map((condition) => condition.kind === "external" ? heldExternal(condition, input.checkers, limits.external) : condition);
+        const on = await Promise.all(arrangement.on.map(async (condition) => condition.kind === "external" ? heldExternal(condition, input.checkers, limits.external)
+          : condition.kind === "command" ? stderrFrom(condition) : condition));
         const external = on.some((condition) => condition.kind === "external");
         const wait: HeldWait = {
           ...arrangement, on, ref: mintRef("wait", input.newId()), session: request.session,
@@ -516,11 +534,14 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
             const condition = current.on[index];
             if (condition?.kind !== "external") continue;
             const { stop, ...seen } = look;
-            observations[index] = seen;
             const errors = seen.status === "unknown" ? (progress[index]?.errors ?? 0) + 1 : 0;
             const schedule = clampSchedule(condition.check.schedule, limits.external);
             const tooMany = errors >= schedule.maxErrors ? { code: "CHECKER_TOO_MANY_UNKNOWNS" } : undefined;
             const stopped = stop ?? tooMany;
+            // A checker only looks: unknown too many times in a row is a failed condition (judged with the group, by onFailure),
+            // not something to reconcile, since nothing was sent anywhere. The last error's code stays on it.
+            const note = `no answer after ${String(errors)} looks in a row${seen.note === undefined ? "" : `: ${seen.note}`}`;
+            observations[index] = stop === undefined && tooMany !== undefined ? { ...seen, status: "failed", note: note.slice(0, 400) } : seen;
             // From the later of now and when this round was due: the next round is always later than this one, whatever the clock does.
             progress[index] = { attempt, errors, ...(stopped === undefined ? { nextAtMs: Math.max(now, startedAt) + nextDelay(schedule, attempt) } : { stopped }) };
           }

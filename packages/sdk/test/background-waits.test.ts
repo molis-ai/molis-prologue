@@ -84,8 +84,85 @@ describe("后台命令属于会话：有上限、能等、能停、跨重启", (
   }, 20_000);
 });
 
+describe("后台命令的上限可配：默认放宽，不成数的回默认，超长输出留最新一段", () => {
+  it("默认一个会话 16 条；看一眼（peek）既看 stdout 也看 stderr；交回的输出按配置留尾巴", async () => {
+    const fake = fakeHost();
+    const roomy = createBackgroundRegistry({ host: fake.host, now });
+    const a = mintRef("session", "a");
+    for (let i = 0; i < 16; i += 1) { fake.add(`d${String(i)}`); roomy.admit(a); roomy.started({ id: `d${String(i)}`, session: a, summary: "sh" }, clock); }
+    expect(() => roomy.admit(a)).toThrow(/at most 16/);
+    // A failing build prints its error on stderr: a look at the command sees it, and a match finds it there.
+    fake.commands.get("d0")!.stdout = "compiling…\n";
+    fake.commands.get("d0")!.stderr = "error TS2322: bad type\n";
+    expect(await roomy.peek("d0", 0, /error TS\d+/)).toMatchObject({ matched: "error TS2322: bad type", text: expect.stringContaining("compiling…") });
+    expect(await roomy.peek("d0", 0, /error TS\d+/)).toMatchObject({ text: expect.stringContaining("error TS2322") });
+
+    const tight = createBackgroundRegistry({ host: fake.host, now, limits: { outliveRun: false, maxPerSession: 1.7, maxWaitOutputChars: 8 } });
+    fake.add("t1"); tight.admit(a); tight.started({ id: "t1", session: a, summary: "sh" }, clock);
+    expect(() => tight.admit(a)).toThrow(/at most 1\)/);
+    fake.commands.get("t1")!.stdout = "0123456789abcdef";
+    expect((await tight.peek("t1", 0))?.text).toBe("…89abcdef");
+
+    const nonsense = createBackgroundRegistry({ host: fake.host, now, limits: { outliveRun: false, maxPerSession: Number.POSITIVE_INFINITY, maxWaitOutputChars: -3 } });
+    for (let i = 0; i < 16; i += 1) nonsense.started({ id: `d${String(i)}`, session: a, summary: "sh" }, clock);
+    expect(() => nonsense.admit(a)).toThrow(/at most 16/);
+    fake.commands.get("t1")!.stdout = "x".repeat(40_000);
+    nonsense.started({ id: "t1", session: mintRef("session", "b"), summary: "sh" }, clock);
+    expect((await nonsense.peek("t1", 0))?.text).toHaveLength(32_001);
+  });
+});
+
+describe("stderr 有自己的起点：给了游标的等待，旧 stderr 不算新输出", () => {
+  it("进程内等待、查看与停泊等待都只看起点之后的 stderr；窗口滑动后位置不漂", async () => {
+    const fake = fakeHost();
+    const registry = createBackgroundRegistry({ host: fake.host, now });
+    const a = mintRef("session", "a");
+    const one = fake.add("c"); registry.started({ id: "c", session: a, summary: "sh build" }, clock);
+    one.stdout = "line1\n"; one.stderr = "error: old\n";
+    // From the stdout cursor: the stderr already there is old, so nothing new comes and the wait times out.
+    const quiet = await registry.wait({ ids: ["c"], until: "output", match: /error/, cursor: 6, timeoutMs: 50 });
+    expect([quiet.timedOut, quiet.changed]).toEqual([true, []]);
+    // Without a cursor everything counts, stderr too (as before).
+    expect((await registry.wait({ ids: ["c"], until: "output", match: /error/, timeoutMs: 50 })).changed[0]?.output?.matched).toBe("error: old");
+    // peek: from a stderr position handed back by an earlier look, only what came after.
+    const mark = (await registry.peek("c", 6))!.errCursor;
+    expect(mark).toBe(new TextEncoder().encode("error: old\n").length);
+    expect((await registry.peek("c", 6, /error/, mark))?.matched).toBeUndefined();
+    one.stderr += "error: new\n";
+    expect((await registry.peek("c", 6, /error/, mark))?.matched).toBe("error: new");
+
+    // A parked wait registered with a stdout cursor records where stderr stood: old stderr does not satisfy it.
+    const waits = createWaitRegistry({
+      newId: () => "w-err", now, limits: { maxDeadlineMs: 600_000, maxConditions: 4, maxReasonChars: 200, autoContinue: true, external: DEFAULT_EXTERNAL_LIMITS },
+      board: { arm: async () => undefined, settle: async () => undefined, cancelStep: async () => undefined },
+      sources: {
+        command: (id) => registry.get(id), commandOutput: (id, cursor, match, errCursor) => registry.peek(id, cursor, match, errCursor),
+        envelope: () => undefined, replyTo: () => undefined, node: () => undefined, pending: () => undefined, holds: () => true,
+      },
+    });
+    const armed = await waits.arm({ session: a, by: "app", reason: "等新报错", arrangement: {
+      scope: { board: "p", node: "s", generation: 1 }, on: [{ kind: "command", task: "c", until: "output", match: "error", cursor: 6 }],
+      mode: "all", until: "success", onFailure: "block", onEarlyContinue: "keep", deadlineMs: clock + 60_000, autoContinue: true,
+    } }, clock);
+    expect(armed.wait.state).toBe("waiting");
+    expect(armed.wait.on[0]).toMatchObject({ errCursor: new TextEncoder().encode("error: old\nerror: new\n").length });
+    await waits.check(clock);
+    expect(waits.get("w-err")?.state).toBe("waiting");
+    // The Host's window slides (old bytes dropped): the recorded position still points past what was seen.
+    const dropped = new TextEncoder().encode("error: old\n").length;
+    const read = fake.host.read;
+    fake.host.read = async (id: string, cursor = 0) => ({ ...(await read(id, cursor)), stderr: one.stderr.slice("error: old\n".length), stderrDroppedBytes: dropped });
+    await waits.check(clock);
+    expect(waits.get("w-err")?.state).toBe("waiting");
+    one.stderr += "error: fresh\n";
+    await waits.check(clock);
+    expect(waits.get("w-err")).toMatchObject({ state: "satisfied", observations: [{ status: "satisfied", note: "matched: error: fresh" }] });
+    waits.close();
+  });
+});
+
 describe("等待（统一协作合同）：步骤上的一组条件、四态观察、按组判定，等待是结果的权威", () => {
-  type Seen = { state: "open" | "settled" | "expired" | "cancelled"; kind: string; session?: string };
+  type Seen = { state: "open" | "settled" | "expired" | "cancelled"; kind: string; session?: string; denied?: true };
   const setup = () => {
     const tasks = new Map<string, BackgroundTask>(), envelopes = new Map<string, { state: string; from: string; to: string }>();
     const replies = new Map<string, { id: string; atMs?: number }>();
@@ -246,10 +323,13 @@ describe("等待（统一协作合同）：步骤上的一组条件、四态观�
     await waits.check(clock);
     expect(waits.get(all.wait.ref.id)!.state).toBe("satisfied");
     expect(world.board.at(-1)).toBe("settle p/step w1 satisfied block");
-    // An answered-later approval opens a new one with no link back: it is refused as something to wait on.
+    // An effect's approval can be waited on; settled without being given (denied) fails, by onFailure.
     world.questions.set("ap", { kind: "effect-approval", state: "open" });
-    await expect(waits.arm({ session: a, reason: "等批准", arrangement: world.arrangement([{ kind: "pending", pending: { id: "ap", revision: 1 } }]) }, clock))
-      .rejects.toMatchObject({ code: "WAIT_CONDITION_INVALID" });
+    const approval = await waits.arm({ session: a, reason: "等批准", arrangement: world.arrangement([{ kind: "pending", pending: { id: "ap", revision: 1 } }], { scope: { board: "p", node: "s-ap", generation: 1 } }) }, clock);
+    expect(approval.wait.state).toBe("waiting");
+    world.questions.set("ap", { kind: "effect-approval", state: "settled", denied: true });
+    await waits.check(clock);
+    expect([waits.get(approval.wait.ref.id)!.state, waits.get(approval.wait.ref.id)!.observations[0]]).toEqual(["failed", expect.objectContaining({ status: "failed", note: "denied" })]);
     // Gone, or needing reconciliation, is unknown: never satisfied, never failed.
     world.nodes.set("p/vanishing", { state: "running" });
     const gone = await waits.arm({ session: a, reason: "等它", arrangement: world.arrangement([{ kind: "node", board: "p", node: "vanishing" }]) }, clock);

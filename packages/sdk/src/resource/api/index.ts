@@ -44,3 +44,4 @@ export {
   type ParsedDocument,
   type ParseLimits,
 } from "../core/index.js";
+export { createBasicTextDocumentParser } from "../plugin/basic-text-parser.js";

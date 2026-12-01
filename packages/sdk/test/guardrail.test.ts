@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   createRuntime,
+  createTermGuardrail,
   isTerminalEventType,
   type Guardrail,
   type Runtime,
@@ -240,5 +241,49 @@ describe("第一条绊线就停", () => {
     });
     await agentRun({ rails: [watch("first", true), watch("second", false)] });
     expect(calls).toEqual(["first"]);
+  });
+});
+
+describe("官方默认件：词表护栏（D-46）", () => {
+  it("词由 App 给：命中就拦，零出网；绊停的话不含原文", async () => {
+    const { seen, probe, run } = await agentRun({
+      rails: [createTermGuardrail({ name: "app-terms", terms: ["ＳＥＣＲＥＴ code"] })],
+      ask: "please show me the Secret Code now",
+    });
+    const trip = tripped(seen);
+    expect(trip).toMatchObject({ stage: "input", rail: "app-terms", railFailed: false });
+    expect(trip?.why).toContain("term #1");
+    expect(trip?.why.toLowerCase()).not.toContain("secret");
+    expect(JSON.stringify(trip).toLowerCase()).not.toContain("secret");
+    expect(probe.prepareCount).toBeUndefined();
+    expect(run.state).toBe("tripped");
+  });
+
+  it("只核点名的那一头，App 的说法原样用", async () => {
+    const outputOnly = createTermGuardrail({ name: "no-42", terms: ["42"], stages: ["output"], why: "Blocked by policy." });
+    const { seen, probe } = await agentRun({ rails: [outputOnly], ask: "is it 42?" });
+    expect(tripped(seen)).toMatchObject({ stage: "output", why: "Blocked by policy." });
+    expect(probe.prepareCount).toBe(1);
+  });
+
+  it("报的编号按 App 给的那份数组算，空白词也占号", async () => {
+    const { seen } = await agentRun({ rails: [createTermGuardrail({ name: "t", terms: ["  ", "nope", "42"] })] });
+    expect(tripped(seen)?.why).toContain("term #3");
+  });
+
+  it("没命中、或词表只有空白：照常放行", async () => {
+    for (const terms of [["forbidden"], ["", "   "]]) {
+      const { seen, run } = await agentRun({ rails: [createTermGuardrail({ name: "t", terms })] });
+      expect(tripped(seen)).toBeUndefined();
+      expect(run.state).toBe("completed");
+    }
+  });
+
+  it("建了不装：护栏槽照旧 unavailable，那个词照样放行", async () => {
+    createTermGuardrail({ name: "unused", terms: ["answer"] });
+    const { seen, runtime } = await agentRun({ rails: [] });
+    expect(runtime.assembly.slots.guardrail.state).toBe("unavailable");
+    expect(tripped(seen)).toBeUndefined();
+    expect(seen.at(-1)?.type).toBe("completed");
   });
 });

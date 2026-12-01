@@ -40,8 +40,6 @@ export function createWaitObservations(input: { readonly sources: WaitSources; r
     } else if (condition.kind === "pending") {
       const question = input.sources.pending(condition.pending.id);
       if (question === undefined || !mine(question.session)) invalid(`There is no question ${condition.pending.id}.`);
-      // An approval answered "later" settles itself and opens a new one with no link back: it is not something to wait on.
-      if (question?.kind === "effect-approval") invalid(`${condition.pending.id} is an approval of an effect, not a question; a wait rests on questions only.`);
     } else if (condition.kind === "external") {
       validateExternal(condition.check, input.checkers, limits.external);
     } else {
@@ -80,6 +78,8 @@ export function createWaitObservations(input: { readonly sources: WaitSources; r
    * Where a waiting wait stands now: its new observations, and whether it ended and how. A fact that happened by the
    * deadline counts even when it is seen after it; at the deadline what is still unknown needs reconciliation and what is
    * still pending has expired. An interrupted command will not say anything again, so it needs reconciliation at once.
+   * An external condition only looks: its unknown at the deadline is not known yet (expired), and one that failed to
+   * answer too many times in a row is already failed.
    */
   const assess = async (wait: HeldWait, nowMs: number): Promise<{ readonly observations: ConditionObservation[]; readonly end?: Exclude<WaitState, "waiting" | "cancelled"> }> => {
     const looked = await Promise.all(wait.on.map((condition, index) => observe(condition, nowMs, wait.session.id, wait.observations[index])));
@@ -93,10 +93,13 @@ export function createWaitObservations(input: { readonly sources: WaitSources; r
     const interrupted = wait.on.some((condition, index) => observations[index]?.status === "unknown" && (
       condition.kind === "command" && observations[index]?.note === "interrupted"
       || condition.kind === "node" && observations[index]?.note === STEP_NEEDS_RECONCILIATION));
-    // A checker that stopped looking (refused, or unknown too many times in a row) will not say anything again either.
-    const stopped = wait.checks?.progress.some((one) => one?.stopped !== undefined) === true;
+    // A checker the App stopped (refused) while what it saw is still unknown will not say anything again either.
+    const stopped = wait.checks?.progress.some((one, index) => one?.stopped !== undefined && observations[index]?.status === "unknown") === true;
     if (interrupted || stopped) return { observations, end: "needs-reconciliation" };
-    if (past) return { observations, end: observations.some((one) => one.status === "unknown") ? "needs-reconciliation" : "expired" };
+    if (past) {
+      const unsettled = observations.some((one, index) => one.status === "unknown" && wait.on[index]?.kind !== "external");
+      return { observations, end: unsettled ? "needs-reconciliation" : "expired" };
+    }
     return { observations };
   };
 
@@ -140,7 +143,8 @@ function createObserver(sources: WaitSources) {
         const task = sources.command(condition.task);
         if (task === undefined) return { status: "unknown", atMs: nowMs, note: `background command ${condition.task} is no longer known` };
         if (condition.until === "output") {
-          const seen = await sources.commandOutput(condition.task, condition.cursor ?? 0, pattern(condition.match));
+          const seen = condition.errCursor === undefined ? await sources.commandOutput(condition.task, condition.cursor ?? 0, pattern(condition.match))
+            : await sources.commandOutput(condition.task, condition.cursor ?? 0, pattern(condition.match), condition.errCursor);
           if (seen?.matched !== undefined && (condition.match !== undefined || seen.text.length > 0)) {
             return { status: "satisfied", atMs: nowMs, note: bounded(condition.match === undefined ? "printed output" : `matched: ${seen.matched}`) };
           }
@@ -154,6 +158,7 @@ function createObserver(sources: WaitSources) {
       }
       const question = sources.pending(condition.pending.id);
       if (question === undefined) return { status: "unknown", atMs: nowMs, note: "the question is gone" };
+      if (question.state === "settled" && question.denied === true) return { status: "failed", atMs: nowMs, note: "denied" };
       if (question.state === "settled") return { status: "satisfied", atMs: nowMs, source: { ref: condition.pending.id, version: String(condition.pending.revision) } };
       if (question.state === "open") return { status: "pending", atMs: nowMs };
       return { status: "failed", atMs: nowMs, note: question.state };
