@@ -20,9 +20,12 @@ export type QueuedState =
   | "running"
   | "done"
   | "failed"
-  /** 派出过但结果未知。**永远不自动再派。** */
+  /** 派出过但结果未知。**永远不自动再派**；出口是人经 `resolveReconcile` 选再排一次或作罢。 */
   | "reconcile-required"
   | "cancelled";
+
+/** 人对一条待对账任务的裁定：`retry` 再排一次（立刻到点），`cancel` 作罢。 */
+export type QueueReconcileDecision = "retry" | "cancel";
 
 /** 要跑什么。**可序列化**——它要落盘，重启之后照着它重挂。 */
 export interface QueuedWork {
@@ -134,8 +137,11 @@ export interface QueueDeps {
    *
    * 落盘的是「跑什么」这份事实，不是这个函数——函数落不了盘，而
    * 把它写成能落盘的样子就等于承诺了重启后自己会跑，那是假的。
+   *
+   * `signal`：这一次执行的取消信号。`cancel()` 叫到正在跑的这一条时触发；执行器照它停下手里的活。
+   * 已经派出、结果说不准的外部写照旧抛 `EFFECT_RECONCILE_REQUIRED`，那一条进对账，不算取消。
    */
-  readonly runner: (task: QueuedTask) => Promise<void>;
+  readonly runner: (task: QueuedTask, signal: AbortSignal) => Promise<void>;
   /** 排一次定时，回一个取消函数。延时可能超过 24.85 天：实现要分段挂接（`armBoundedTimeout`），不能立刻触发。 */
   readonly arm: (delayMs: number, fire: () => void) => () => void;
   /**
@@ -175,8 +181,17 @@ export interface LocalQueue {
   get(ref: ExactRef<"queued-task">): QueuedTask | undefined;
   find(key: string): QueuedTask | undefined;
   list(): readonly QueuedTask[];
-  /** 取消。**没触发的取消掉，执行次数为零。** */
+  /**
+   * 取消。**没触发的取消掉，执行次数为零。** 正在跑的：触发那一次执行的 `AbortSignal`，立刻回当前这一条
+   * （仍是 `running`）；执行器停下之后记 `cancelled`、不再重试——它照样跑完了就是 `done`，它报结果未知就是
+   * `reconcile-required`（取消不把一次可能已落地的外部写说成「没发生」）。已结束的原样回，重复取消无副作用。
+   */
   cancel(ref: ExactRef<"queued-task">): Promise<QueuedTask>;
+  /**
+   * 待对账那一条的出口：人看过之后裁定。`retry`：再排一次、立刻到点（只有人明确选了才发生，SDK 从不自动再派）；
+   * `cancel`：作罢，记 `cancelled`。只收 `reconcile-required`；已经作罢的再叫一次 `cancel` 原样回。
+   */
+  resolveReconcile(ref: ExactRef<"queued-task">, decision: QueueReconcileDecision): Promise<QueuedTask>;
   /** 到点了就跑。 */
   tick(nowMs: number): Promise<QueueReceipt>;
   /** 关机时叫。停掉排着的定时器，不动任何一条的状态。 */
@@ -202,6 +217,13 @@ export function createLocalQueue(deps: QueueDeps): LocalQueue {
   }
   const held = new Map<string, Held>();
   const byKey = new Map<string, string>();
+  /** 正在跑的那几条各自的取消把手。只在本进程：重启之后正在跑的那一条读回来已是待对账。 */
+  const running = new Map<string, AbortController>();
+  /**
+   * 正在落盘的取消或对账裁定：同一条的下一个裁定等它落定再看，两个人的选择不互相覆盖；`tick` 也不取它
+   * （落盘那一刻还排着的那一条不会被开出去）。
+   */
+  const resolving = new Map<string, Promise<unknown>>();
   const scope = { kind: "global" } as const;
   /** 这一版代码认的行形状。 */
   const SHAPE = 1;
@@ -307,36 +329,105 @@ export function createLocalQueue(deps: QueueDeps): LocalQueue {
       }
       if (entry.state === "running") {
         /*
-         * **已经在跑的取消不了。**
+         * **正在跑的：叫停那一次执行，不改这一行。**
          *
-         * 标成取消的话，一次已经派出去的执行就被写成「没发生」——而它
-         * 可能正在改外面的东西。真要停，停的是那一层（副作用链上那一
-         * 笔），不是这张表上的一行字。
+         * 现在就标 `cancelled`，一次可能已经改了外面的执行就被写成「没发生」。所以只触发它的信号，
+         * 落到哪一态由执行器怎么收场决定（`tick` 里）：停下了是 `cancelled`，跑完了是 `done`，
+         * 说不准是 `reconcile-required`。
          */
-        throw createPrologueError(
-          "EFFECT_ALREADY_DISPATCHED",
-          "That task is already running; cancelling the queue entry would not undo it.",
-        );
+        running.get(entry.ref.id)?.abort(createPrologueError("CANCELLED", "The queued task was cancelled."));
+        return view(entry);
+      }
+      for (let busy = resolving.get(entry.ref.id); busy !== undefined; busy = resolving.get(entry.ref.id)) {
+        await busy.catch(() => undefined);
       }
       if (entry.state === "queued") {
+        // 先落盘，落了才算取消：写不下去照实报错、这一条仍排着；落盘期间 `tick` 不取它。
+        const landing = save({ ...entry, state: "cancelled" });
+        resolving.set(entry.ref.id, landing);
+        try {
+          await landing;
+        } finally {
+          resolving.delete(entry.ref.id);
+        }
         entry.state = "cancelled";
-        await save(entry);
       }
       rearm(await deps.now());
       return view(entry);
     },
 
+    async resolveReconcile(ref, decision): Promise<QueuedTask> {
+      const entry = held.get(ref.id);
+      if (entry === undefined) {
+        throw createPrologueError("RUNTIME_OPTIONS_INVALID", "There is no such queued task.");
+      }
+      // 钟先读：下面「核对 + 改」之间不再有 await，并发的另一个裁定看到的是这一个落定之后的样子。
+      // 人是对着那时的那一跑裁定的：等的这段时间里它又跑过一次（又进了对账），这个裁定就陈旧了，原样回。
+      const runsSeen = entry.runs;
+      const now = await deps.now();
+      for (let busy = resolving.get(entry.ref.id); busy !== undefined; busy = resolving.get(entry.ref.id)) {
+        await busy.catch(() => undefined);
+      }
+      // 同一个裁定已经生效的原样回：作罢过的再作罢，再排过（排着或已在跑，或已跑过一次）的再排。
+      if ((decision === "cancel" && entry.state === "cancelled") || (decision === "retry" && (entry.state === "queued" || entry.state === "running" || entry.runs !== runsSeen))) {
+        return view(entry);
+      }
+      if (entry.state !== "reconcile-required" || (decision !== "retry" && decision !== "cancel")) {
+        throw createPrologueError(
+          "RUNTIME_OPTIONS_INVALID",
+          `Only a task waiting on reconciliation can be resolved with "retry" or "cancel"; this one is ${entry.state}.`,
+        );
+      }
+      // 人确认过上一次的结果，才再排一次：立刻到点、次数从头算，照常过执行器和副作用链。
+      const next: Held = decision === "cancel"
+        ? { ...entry, state: "cancelled" }
+        : { ...entry, state: "queued", dueAtMs: now, attempts: 0, lastFailure: undefined };
+      // 先落盘，落了才换进内存：写不下去这一条仍是待对账，裁定照实失败。落盘期间它仍是待对账，`tick` 不取。
+      const landing = save(next);
+      resolving.set(entry.ref.id, landing);
+      try {
+        await landing;
+      } finally {
+        resolving.delete(entry.ref.id);
+      }
+      entry.state = next.state;
+      entry.dueAtMs = next.dueAtMs;
+      entry.attempts = next.attempts;
+      entry.lastFailure = next.lastFailure;
+      rearm(now);
+      return view(entry);
+    },
+
     async tick(nowMs): Promise<QueueReceipt> {
       // **每条到点的各走各的道**：等外部条件的活不堵队头。这一轮到点的全部开出去，再立刻按剩下排着的重挂定时器。
-      const due = [...held.values()].filter((one) => one.state === "queued" && one.dueAtMs <= nowMs);
+      const due = [...held.values()].filter((one) => one.state === "queued" && one.dueAtMs <= nowMs && !resolving.has(one.ref.id));
       // 标成 running 在第一个 await 之前、同步做完：同一时刻再来一轮 tick 也不会把它再开一次。
       const outcomes = due.map(async (one): Promise<boolean> => {
         one.state = "running";
         one.attempts += 1;
         one.runs += 1;
-        await save(one);
+        // 把手在第一个 await 之前就挂上：落盘那一刻叫到的取消也接得住。
+        const control = new AbortController();
+        running.set(one.ref.id, control);
+        // 「开跑」没落盘：盘上还是排着；这一次的结局也要先落盘再算（见下面叫停那一路）。
+        let unsaved = false, settled = false;
         try {
-          await deps.runner(view(one));
+          try {
+            await save(one);
+          } catch (error) {
+            // 执行器一次也没叫到：按明确失败走（有限次退避，或叫停即取消），不卡在 running。
+            one.runs -= 1;
+            unsaved = true;
+            throw error;
+          }
+          if (control.signal.aborted) {
+            // 执行器还没叫到就被叫停：一次都没跑，次数退回去。
+            one.attempts -= 1;
+            one.runs -= 1;
+            one.state = "cancelled";
+            return false;
+          }
+          await deps.runner(view(one), control.signal);
           one.state = "done";
           one.lastFailure = undefined;
           return true;
@@ -353,9 +444,35 @@ export function createLocalQueue(deps: QueueDeps): LocalQueue {
             one.state = "reconcile-required";
             return false;
           }
+          if (control.signal.aborted && unsaved) {
+            /*
+             * 开跑没落盘时叫停：一次都没跑（次数全退回），而盘上还是「排着」。取消要先落盘才算——不然重启
+             * 读回来的是排着，照跑一遍。写不下去就回到盘上那个样子（排着），照实报错，人可以再取消一次。
+             */
+            one.attempts -= 1;
+            settled = true;
+            try {
+              await save({ ...one, state: "cancelled" });
+            } catch (saveError) {
+              one.state = "queued";
+              throw saveError;
+            }
+            one.state = "cancelled";
+            return false;
+          }
+          if (control.signal.aborted) {
+            // 叫停的：停下了就是取消，不再重试。
+            one.state = "cancelled";
+            return false;
+          }
           if (one.attempts < one.maxAttempts) {
             // 明确失败才重试，**有限次、指数退避**（立刻再来会在一秒里打满次数）；读不到钟就按这一轮的钟算，不卡在 running。
             const failedAt = Math.max(nowMs, await deps.now().catch(() => nowMs));
+            if (control.signal.aborted) {
+              // 读钟那一刻叫停的：照样是取消，不再排。
+              one.state = "cancelled";
+              return false;
+            }
             one.state = "queued";
             one.dueAtMs = failedAt + retryDelayMs(one.attempts);
             rearm(failedAt); // 立刻按它重挂，不等同一轮里慢的那几条。
@@ -364,7 +481,8 @@ export function createLocalQueue(deps: QueueDeps): LocalQueue {
           one.state = "failed";
           return false;
         } finally {
-          await save(one);
+          running.delete(one.ref.id);
+          if (!settled) await save(one);
         }
       });
       rearm(nowMs);
@@ -419,7 +537,7 @@ export function createLocalQueue(deps: QueueDeps): LocalQueue {
            *
            * 判成 `queued` 就等于自动再派一次，而我们连它上次做没做成
            * 都不知道；判成 `failed` 则是替它断言「没发生」。两句话都
-           * 说不得，所以留在对账里。
+           * 说不得，所以留在对账里——出口是人经 `resolveReconcile` 裁定再排一次或作罢。
            */
           one.state = "reconcile-required";
         }

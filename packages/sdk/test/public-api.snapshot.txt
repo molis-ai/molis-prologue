@@ -811,6 +811,7 @@ QueuedWork
 QueueEnqueueOptions
 QueueInput
 QueueReceipt
+QueueReconcileDecision
 RandomSource
 READ_ONLY_METADATA
 readAgentMode
@@ -3006,7 +3007,7 @@ export interface CreateRuntimeInput {
     };
     readonly onRunSettled?: NotifySink;
     readonly onModelRequest?: ModelRequestObserver;
-    readonly onQueuedWork?: (task: QueuedTask) => Promise<void>;
+    readonly onQueuedWork?: (task: QueuedTask, signal: AbortSignal) => Promise<void>;
     readonly vectorRecall?: VectorBackend;
     readonly packResolver?: PackResolver;
     readonly contextTokenCounter?: TokenCounter;
@@ -9655,6 +9656,7 @@ export interface BackgroundHost {
         readonly done: boolean;
         readonly exitCode: number | undefined;
         readonly truncated: boolean;
+        readonly stderrDroppedBytes?: number;
     }>;
     cancel(commandId: string): Promise<boolean>;
 }
@@ -9663,6 +9665,7 @@ orchestration/core/background.d.ts :: BackgroundLimits
 export interface BackgroundLimits {
     readonly outliveRun: boolean;
     readonly maxPerSession: number;
+    readonly maxWaitOutputChars?: number;
 }
 
 orchestration/core/background.d.ts :: BackgroundRegistry
@@ -9688,10 +9691,11 @@ export interface BackgroundRegistry {
         readonly timeoutMs: number;
         readonly signal?: AbortSignal;
     }): Promise<BackgroundWaitOutcome>;
-    peek(id: string, cursor: number, match?: RegExp): Promise<{
+    peek(id: string, cursor: number, match?: RegExp, errCursor?: number): Promise<{
         readonly text: string;
         readonly cursor: number;
         readonly matched?: string;
+        readonly errCursor?: number;
     } | undefined>;
     stop(id: string): Promise<boolean>;
     subscribe(listener: (event: BackgroundEvent) => void): () => void;
@@ -9741,6 +9745,7 @@ export interface BackgroundWaitOutcome {
             readonly text: string;
             readonly cursor: number;
             readonly matched?: string;
+            readonly errCursor?: number;
         };
     }[];
     readonly timedOut: boolean;
@@ -10167,6 +10172,7 @@ export interface LocalQueue {
     find(key: string): QueuedTask | undefined;
     list(): readonly QueuedTask[];
     cancel(ref: ExactRef<"queued-task">): Promise<QueuedTask>;
+    resolveReconcile(ref: ExactRef<"queued-task">, decision: QueueReconcileDecision): Promise<QueuedTask>;
     tick(nowMs: number): Promise<QueueReceipt>;
     detachTimers(): void;
     claim(): BackgroundClaim;
@@ -10178,7 +10184,7 @@ export interface QueueDeps {
     readonly newId: () => string;
     readonly now: () => Promise<number>;
     readonly detached: () => boolean;
-    readonly runner: (task: QueuedTask) => Promise<void>;
+    readonly runner: (task: QueuedTask, signal: AbortSignal) => Promise<void>;
     readonly arm: (delayMs: number, fire: () => void) => () => void;
     readonly retry?: {
         readonly firstDelayMs: number;
@@ -10231,6 +10237,9 @@ export interface QueueReceipt {
     readonly runs: number;
     readonly done: number;
 }
+
+orchestration/core/queue.d.ts :: QueueReconcileDecision
+export type QueueReconcileDecision = "retry" | "cancel";
 
 orchestration/core/queue.d.ts :: StoredTask
 export interface StoredTask {
@@ -11210,6 +11219,7 @@ export type WaitCondition = {
     readonly until: "exit" | "output";
     readonly match?: string;
     readonly cursor?: number;
+    readonly errCursor?: number;
 } | {
     readonly kind: "pending";
     readonly pending: {
@@ -11304,10 +11314,11 @@ export interface WaitRowStore {
 orchestration/core/waits.d.ts :: WaitSources
 export interface WaitSources {
     command(id: string): BackgroundTask | undefined;
-    commandOutput(id: string, cursor: number, match?: RegExp): Promise<{
+    commandOutput(id: string, cursor: number, match?: RegExp, errCursor?: number): Promise<{
         readonly text: string;
         readonly cursor: number;
         readonly matched?: string;
+        readonly errCursor?: number;
     } | undefined>;
     envelope(id: string): {
         readonly state: string;
@@ -11332,6 +11343,7 @@ export interface WaitSources {
         readonly kind: string;
         readonly state: "open" | "settled" | "expired" | "cancelled";
         readonly session?: string;
+        readonly denied?: true;
     } | undefined;
     holds(board: string, node: string, wait: string): boolean;
     related?(session: string): ReadonlySet<string>;

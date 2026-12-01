@@ -172,7 +172,7 @@ export interface ModuleConfig {
   }>;
   /** 同一 App 内两个 Session 之间传话的上界。 */
   readonly delivery?: Partial<DeliveryLimits>;
-  /** Background commands: whether they outlive the run that started them, and how many a session may run. */
+  /** Background commands: whether they outlive the run that started them, how many a session may run, and how much new output a wait hands back. */
   readonly background?: Partial<BackgroundLimits>;
   /** Steps waiting for a group of things; `external` bounds the checkers' schedules and parameters. */
   readonly waits?: Partial<Omit<WaitLimits, "external">> & { readonly external?: Partial<ExternalLimits> };

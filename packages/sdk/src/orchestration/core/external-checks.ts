@@ -8,7 +8,7 @@ import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 
 export type JsonValue = null | boolean | number | string | readonly JsonValue[] | { readonly [key: string]: JsonValue };
 
-/** How often to look: first after `firstMs`, then doubling up to `maxIntervalMs`; each look bounded by `timeoutMs`; stop after `maxErrors` unknowns in a row. */
+/** How often to look: first after `firstMs`, then doubling up to `maxIntervalMs`; each look bounded by `timeoutMs`; after `maxErrors` unknowns in a row looking stops and the condition is failed. */
 export interface CheckSchedule {
   readonly firstMs: number;
   readonly maxIntervalMs: number;
@@ -91,7 +91,7 @@ export interface CheckProgress {
   /** Unknowns in a row. */
   readonly errors: number;
   readonly nextAtMs?: number;
-  /** Looking stopped: refused by the App, or too many unknowns in a row. */
+  /** Looking stopped: refused by the App (the wait needs reconciliation), or too many unknowns in a row (the condition failed). */
   readonly stopped?: { readonly code: string };
 }
 
