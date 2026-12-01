@@ -81,6 +81,7 @@ export {
   wrapGeneratedSummary,
   wrapRetainedExcerpt,
   utf8ByteLength,
+  clampGeneratedSummary,
   boundedCompactionOrigin,
   DEFAULT_CONTEXT_WINDOW_TOKENS,
   MAX_COMPACTION_SUMMARY_BYTES,
