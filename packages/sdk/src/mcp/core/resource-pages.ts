@@ -1,6 +1,19 @@
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import type { McpSnapshot } from "./connection.js";
 
+/**
+ * Does `uri` still stand after the snapshot moved from `then` to `now`? A refresh or reconnect alone does not void a
+ * read: only a URI that was listed then and is gone now does. URIs that were never listed (templates, direct reads)
+ * are the server's to answer. A new list that was cut short (`truncated` names `resources`) cannot say "gone", so the
+ * URI counts as still offered.
+ */
+export function mcpUriStillOffered(then: McpSnapshot, now: McpSnapshot, uri: string): boolean {
+  return then === now
+    || !then.resources.includes(uri)
+    || now.resources.includes(uri)
+    || now.truncated?.includes("resources") === true;
+}
+
 /** Only references issued by this runner can be paged; bytes remain in ResourceStore. */
 export function createMcpResourcePages(port: {
   readChunk(ref: ExactRef<"resource">, offset: number, length: number): Promise<{ bytes: Uint8Array; done: boolean }>;
@@ -23,8 +36,11 @@ export function createMcpResourcePages(port: {
       offset: number; maxBytes?: number;
     }) {
       const held = issued.get(request.resource);
-      if (!held || held.connection !== request.connection || held.uri !== request.uri || held.snapshot !== request.snapshot) {
-        throw createPrologueError("MCP_NOT_CONNECTED", "This resource reference is not valid for this runner and connection snapshot. Start a new read explicitly; nothing was fetched.");
+      if (!held || held.connection !== request.connection || held.uri !== request.uri) {
+        throw createPrologueError("MCP_NOT_CONNECTED", "This resource reference is not valid for this runner and connection. Start a new read explicitly; nothing was fetched.");
+      }
+      if (!mcpUriStillOffered(held.snapshot, request.snapshot, request.uri)) {
+        throw createPrologueError("MCP_NOT_CONNECTED", "That server no longer lists this resource; nothing was fetched.");
       }
       const totalBytes = port.byteLength(held.ref);
       if (totalBytes === undefined) throw createPrologueError("RESOURCE_NOT_PUBLISHED", "This MCP resource is no longer available; nothing was fetched.");

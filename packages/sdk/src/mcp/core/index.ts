@@ -129,4 +129,4 @@ export {
   type McpAuthStore,
 } from "./auth.js";
 
-export { createMcpResourcePages } from "./resource-pages.js";
+export { createMcpResourcePages, mcpUriStillOffered } from "./resource-pages.js";

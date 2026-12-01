@@ -87,7 +87,7 @@ export {
   type TextAnswer,
 } from "./pending.js";
 // 问卷的冻结与上界：模型参数的解析（composition）要按同一份规则核。
-export { assertQuestionsAreBounded, freezeQuestions, freezeReferenceKinds, QUESTION_ID_PATTERN } from "./questionnaire.js";
+export { assertQuestionsAreBounded, freezeQuestions, freezeReferenceKinds, QUESTION_ID_PATTERN, resolveQuestionnaireLimits, type QuestionnaireLimits } from "./questionnaire.js";
 // 归属的判据：工作区把门给的归属与它自己的兜底合起来时，按同一把尺收（`workspace/core/mutate-context.ts`）。
 // 归属上编号的长度上限与判据：引擎盖章（`tool/core/invoke.ts` 的 `originNow`）用同一把尺，盖不出收不下的值。
 export { freezeOrigin, ORIGIN_STAMP_CHARS, originStamp } from "./pending-state.js";

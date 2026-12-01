@@ -8,6 +8,7 @@ import type { Runtime } from "./runtime.js";
 import type { RuntimeScope } from "./runtime-scope.js";
 import { assertReady } from "./runtime-support.js";
 import {
+  type McpPromptSpec,
   type McpSnapshot,
   combineMcpSignals,
   listDeclared,
@@ -20,7 +21,6 @@ import {
 import { openMcpStdio } from "../../mcp/plugin/stdio.js";
 import { openMcpHttp } from "../../mcp/plugin/http.js";
 import { type ExactRef, createPrologueError } from "../../kernel/core/index.js";
-import { DEFAULT_TOOL_LIMITS } from "../../tool/core/index.js";
 
 export async function runtimeConnectMcp(
   scope: Pick<
@@ -228,16 +228,41 @@ export async function runtimeReadMcpResource(
   });
 }
 
+/**
+ * 一份快照对应的提示模板形状（名字 → 参数表）。**只是优化**：同一份快照上再读提示不再把整张清单拉一遍；
+ * 缓存里找不到这个名字时照样再问对方一次（对方刚加了一份、快照还没刷新），问到的那张顶替缓存。
+ * 键是快照对象本身，刷新或重连换了快照就按新快照重列；快照不再被引用时这一份跟着回收。
+ */
+const promptSpecsBySnapshot = new WeakMap<McpSnapshot, Promise<ReadonlyMap<string, McpPromptSpec>>>();
+
 export async function runtimeReadMcpPrompt(
-  scope: Pick<RuntimeScope, "cells" | "liveMcp" | "registeredMcp" | "mcpResourcePort">,
+  scope: Pick<RuntimeScope, "cells" | "liveMcp" | "registeredMcp" | "mcpResourcePort" | "mcp">,
   { ref, name, args }: Parameters<Runtime["readMcpPrompt"]>[0],
 ) {
-  const { cells, liveMcp, registeredMcp, mcpResourcePort } = scope;
+  const { cells, liveMcp, registeredMcp, mcpResourcePort, mcp } = scope;
 
   assertReady(cells);
   const session = liveMcp(ref.id);
-  const listed = await mcpResourcePort(session).listPrompts(ref);
-  const spec = listed.prompts.find((one) => one.name === name);
+  const snapshot = mcp.snapshotOf(ref);
+  let spec: McpPromptSpec | undefined;
+  if (!session.capabilities.prompts) {
+    // 对方没声明提示这一项：交给 `readMcpPrompt` 照实报不支持，一次都不去问。
+    spec = { name, description: undefined, arguments: [] };
+  } else {
+    const relist = (): Promise<ReadonlyMap<string, McpPromptSpec>> => {
+      const listed = mcpResourcePort(session).listPrompts(ref)
+        .then((page) => new Map(page.prompts.map((one) => [one.name, one] as const)));
+      promptSpecsBySnapshot.set(snapshot, listed);
+      listed.catch(() => {
+        if (promptSpecsBySnapshot.get(snapshot) === listed) promptSpecsBySnapshot.delete(snapshot);
+      });
+      return listed;
+    };
+    // 同一份快照只列一次（113-7 OM-C10）；缓存里没有这个名字就再问一次，不凭缓存说「没有」。
+    const cached = promptSpecsBySnapshot.get(snapshot);
+    spec = (await (cached ?? relist())).get(name);
+    if (spec === undefined && cached !== undefined) spec = (await relist()).get(name);
+  }
   if (spec === undefined) {
     /*
      * **对方没有这一份就说没有。**
@@ -260,10 +285,10 @@ export async function runtimeReadMcpPrompt(
 }
 
 export function runtimeAdoptMcpTools(
-  scope: Pick<RuntimeScope, "cells" | "tools" | "mcp">,
+  scope: Pick<RuntimeScope, "cells" | "tools" | "mcp" | "runtimeConfig">,
   ref: ExactRef<"mcp-connection">,
 ): readonly string[] {
-  const { cells, tools, mcp } = scope;
+  const { cells, tools, mcp, runtimeConfig } = scope;
 
   assertReady(cells);
   // 快照取不到就在这里失败——**断开的连接并不进目录**，
@@ -271,7 +296,8 @@ export function runtimeAdoptMcpTools(
   const snapshot = mcp.snapshotOf(ref);
   const adopted: string[] = [];
   for (const registration of toolRegistrationsFrom(snapshot, {
-    timeoutMs: DEFAULT_TOOL_LIMITS.maxTimeoutMs,
+    // 跟这台 Runtime 的工具天花板走（`config.tool.maxTimeoutMs`），不另写死一个数。
+    timeoutMs: runtimeConfig.tool.maxTimeoutMs,
   })) {
     // 已经在的就更新——对方改了形状，版本跟着变。
     if (tools.get(registration.name) !== undefined) {

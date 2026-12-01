@@ -418,7 +418,7 @@ describe("Skill 调用使用当前 Run 的有效工具目录", () => {
     }
   }, 40_000);
 
-  it("有限 recipe 拒绝 git.execute 时零执行；fork 有限配方仍是 RECIPE_NO_EXPANSION", async () => {
+  it("有限 recipe 拒绝 git.execute 时零执行；点了 fork 也就地跑、同样被拒（113-7 OM-C05：不再报 RECIPE_NO_EXPANSION）", async () => {
     const ran: string[] = [];
     const runtime = await agentRuntime(
       scriptedHost([
@@ -437,8 +437,9 @@ describe("Skill 调用使用当前 Run 的有效工具目录", () => {
       expect(text).toContain("Nothing was executed");
       expect(text).toContain("rule-deny");
       expect(text).not.toContain("ran git.execute");
-      expect(text).toContain("RECIPE_NO_EXPANSION");
-      expect(text).toContain("cannot dispatch");
+      // fork 那一次也走同一道门：同样一步没跑、同样被规则拒，而不是换一个「不能派出」的错。
+      expect(text.match(/Nothing was executed/g)).toHaveLength(2);
+      expect(text).not.toContain("RECIPE_NO_EXPANSION");
     } finally {
       await runtime.shutdown();
     }

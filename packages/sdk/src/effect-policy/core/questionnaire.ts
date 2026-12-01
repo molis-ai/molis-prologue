@@ -96,10 +96,10 @@ export interface PendingQuestion {
 }
 
 /**
- * 一组题的上界。
+ * 一组题的上界的**缺省值**。
  *
- * **这不是旋钮。** 它挡的是「模型一次甩出五百道题」——那不是在问人，
- * 那是把人当成一个填表机器。有界是这一册的要求，不是某个场景的偏好。
+ * 有界是这一册的要求（挡「模型一次甩出五百道题」），但界划在哪儿随场景变：App 用
+ * `config.tool.questionnaire` 逐项改（见 `resolveQuestionnaireLimits`），不配就是这一份。
  */
 export const QUESTIONNAIRE_LIMITS = Object.freeze({
   maxQuestions: 10,
@@ -117,6 +117,48 @@ export const QUESTIONNAIRE_LIMITS = Object.freeze({
   maxRefKindTitleChars: 64,
   maxReferenceChars: 200,
 });
+
+/** 一组题的上界。形状就是 `QUESTIONNAIRE_LIMITS`。 */
+export type QuestionnaireLimits = { readonly [K in keyof typeof QUESTIONNAIRE_LIMITS]: number };
+
+/**
+ * 逐项上界的物理顶（`L5`）：一份问卷是一屏给人填的东西，上界配到这么大已经不是在挡什么，
+ * 再大只会让一次误配把一份巨大的表单塞进存储和界面。超了夹到这里。
+ */
+const QUESTIONNAIRE_LIMIT_CEILING = 1_000_000;
+
+/**
+ * App 配的上界叠在下层上：每一项给了数就取整、夹到 `1..QUESTIONNAIRE_LIMIT_CEILING`；没给用下层的，
+ * 不是数（含 `NaN`）也用下层的。`clamped` 列出被夹过或没收下的那几项，给装配根记开发期诊断。
+ */
+export function resolveQuestionnaireLimits(
+  layer: Partial<QuestionnaireLimits> | undefined,
+  below: QuestionnaireLimits = QUESTIONNAIRE_LIMITS,
+): { readonly limits: QuestionnaireLimits; readonly clamped: readonly string[] } {
+  if (layer === undefined) return { limits: below, clamped: [] };
+  const next: Record<string, number> = { ...below };
+  const clamped: string[] = [];
+  for (const key of Object.keys(QUESTIONNAIRE_LIMITS) as (keyof QuestionnaireLimits)[]) {
+    const value: unknown = layer[key];
+    if (value === undefined) continue;
+    if (typeof value !== "number" || Number.isNaN(value)) {
+      clamped.push(key);
+      continue;
+    }
+    const fitted = Math.min(QUESTIONNAIRE_LIMIT_CEILING, Math.max(1, Math.floor(value)));
+    if (fitted !== value) clamped.push(key);
+    next[key] = fitted;
+  }
+  return { limits: Object.freeze(next) as QuestionnaireLimits, clamped: Object.freeze(clamped) };
+}
+
+/**
+ * 读回已落盘的题时用的界：**不再按数量与长度拒**。题是按当时生效的上界核过才落盘的；之后 App 调小了上界，
+ * 已经开着的那几问也得读得回来、答得完。形状（题号、题型、约束自洽）照核。
+ */
+export const UNBOUNDED_QUESTIONNAIRE_LIMITS: QuestionnaireLimits = Object.freeze(
+  Object.fromEntries(Object.keys(QUESTIONNAIRE_LIMITS).map((key) => [key, Number.POSITIVE_INFINITY])),
+) as QuestionnaireLimits;
 
 /** 一组题的答复。**每题恰好答一次**，不接受漏答或重复。 */
 export interface QuestionnaireAnswer {
@@ -248,22 +290,22 @@ function momentOrder(a: Moment, b: Moment): number {
   return a.wall < b.wall ? -1 : a.wall > b.wall ? 1 : 0;
 }
 
-function textLimit(question: PendingQuestion): number {
-  return question.maxLength ?? QUESTIONNAIRE_LIMITS.maxTextChars;
+function textLimit(question: PendingQuestion, limits: QuestionnaireLimits): number {
+  return question.maxLength ?? limits.maxTextChars;
 }
 
 /**
  * 一个非选择题的值合不合这道题。答案与预填用的是**同一把尺**。
  * `null` 在这里不判——那是「留空」，必填与否由调用方看。
  */
-function valueFlaw(question: PendingQuestion, value: QuestionnaireValue | undefined): Flaw | undefined {
+function valueFlaw(question: PendingQuestion, value: QuestionnaireValue | undefined, limits: QuestionnaireLimits): Flaw | undefined {
   const type = questionType(question);
   if (type === "text") {
     if (typeof value !== "string") {
       return { reason: "wrong-shape", message: `Question ${question.index} takes text.` };
     }
-    if (value.length > textLimit(question)) {
-      return { reason: "too-long", message: `Question ${question.index} takes at most ${textLimit(question)} characters.` };
+    if (value.length > textLimit(question, limits)) {
+      return { reason: "too-long", message: `Question ${question.index} takes at most ${textLimit(question, limits)} characters.` };
     }
     return undefined;
   }
@@ -303,16 +345,16 @@ function valueFlaw(question: PendingQuestion, value: QuestionnaireValue | undefi
     return undefined;
   }
   if (type === "reference") {
-    return referenceFlaw(question, value);
+    return referenceFlaw(question, value, limits);
   }
   return { reason: "wrong-shape", message: `Question ${question.index} is answered by option numbers.` };
 }
 
-function referenceFlaw(question: PendingQuestion, value: QuestionnaireValue | undefined): Flaw | undefined {
+function referenceFlaw(question: PendingQuestion, value: QuestionnaireValue | undefined, limits: QuestionnaireLimits): Flaw | undefined {
   if (!Array.isArray(value)) {
     return { reason: "wrong-shape", message: `Question ${question.index} takes a list of references.` };
   }
-  const most = question.multiple === true ? (question.maxCount ?? QUESTIONNAIRE_LIMITS.maxReferences) : 1;
+  const most = question.multiple === true ? (question.maxCount ?? limits.maxReferences) : 1;
   if (value.length > most) {
     return { reason: "too-many", message: `Question ${question.index} takes at most ${most} reference(s).` };
   }
@@ -320,7 +362,7 @@ function referenceFlaw(question: PendingQuestion, value: QuestionnaireValue | un
   for (const one of value as readonly unknown[]) {
     const row = typeof one === "object" && one !== null ? (one as Record<string, unknown>) : undefined;
     const fields = [row?.kind, row?.id, row?.label];
-    if (fields.some((field) => typeof field !== "string" || field.length < 1 || field.length > QUESTIONNAIRE_LIMITS.maxReferenceChars)) {
+    if (fields.some((field) => typeof field !== "string" || field.length < 1 || field.length > limits.maxReferenceChars)) {
       return { reason: "wrong-shape", message: `Each reference for question ${question.index} needs a kind, an id and a label.` };
     }
     const kind = row?.kind as string;
@@ -340,7 +382,7 @@ function isBlank(question: PendingQuestion, value: QuestionnaireValue): boolean 
   return value === null || (Array.isArray(value) && value.length === 0) || (typeof value === "string" && value.trim().length === 0 && questionType(question) === "text");
 }
 
-function choiceFlaw(question: PendingQuestion, answer: Answer): Flaw | undefined {
+function choiceFlaw(question: PendingQuestion, answer: Answer, limits: QuestionnaireLimits): Flaw | undefined {
   if (answer.value !== undefined || !Array.isArray(answer.indexes)) {
     return { reason: "wrong-shape", message: `Question ${question.index} is answered by option numbers.` };
   }
@@ -361,8 +403,8 @@ function choiceFlaw(question: PendingQuestion, answer: Answer): Flaw | undefined
     if (question.allowOther === false) {
       return { reason: "other-not-allowed", message: `Question ${question.index} does not accept an "other" answer.` };
     }
-    if (answer.other.length > QUESTIONNAIRE_LIMITS.maxOtherChars) {
-      return { reason: "too-long", message: `An "other" answer may not exceed ${QUESTIONNAIRE_LIMITS.maxOtherChars} characters.` };
+    if (answer.other.length > limits.maxOtherChars) {
+      return { reason: "too-long", message: `An "other" answer may not exceed ${limits.maxOtherChars} characters.` };
     }
   }
   if (answer.indexes.length < 1 && answer.other === undefined && question.required !== false) {
@@ -371,7 +413,7 @@ function choiceFlaw(question: PendingQuestion, answer: Answer): Flaw | undefined
   return undefined;
 }
 
-function typedFlaw(question: PendingQuestion, answer: Answer): Flaw | undefined {
+function typedFlaw(question: PendingQuestion, answer: Answer, limits: QuestionnaireLimits): Flaw | undefined {
   if ((answer.indexes !== undefined && answer.indexes.length > 0) || answer.value === undefined) {
     return { reason: "wrong-shape", message: `Question ${question.index} is answered with a value, not option numbers.` };
   }
@@ -383,7 +425,7 @@ function typedFlaw(question: PendingQuestion, answer: Answer): Flaw | undefined 
       ? undefined
       : { reason: "required", message: `Question ${question.index} was left blank.` };
   }
-  return valueFlaw(question, answer.value);
+  return valueFlaw(question, answer.value, limits);
 }
 
 /**
@@ -395,6 +437,8 @@ function typedFlaw(question: PendingQuestion, answer: Answer): Flaw | undefined 
 export function validateQuestionnaireAnswer(
   questions: readonly PendingQuestion[],
   answers: QuestionnaireAnswer["answers"],
+  /** 这台 Runtime 的问卷上界（`config.tool.questionnaire`）。不给就是 `QUESTIONNAIRE_LIMITS`。 */
+  limits: QuestionnaireLimits = QUESTIONNAIRE_LIMITS,
 ): readonly QuestionnaireProblem[] {
   const problems: QuestionnaireProblem[] = [];
   const raise = (question: PendingQuestion | undefined, index: number, flaw: Flaw): void => {
@@ -417,7 +461,7 @@ export function validateQuestionnaireAnswer(
       continue;
     }
     answered.add(answer.question);
-    const flaw = questionType(question) === "choice" ? choiceFlaw(question, answer) : typedFlaw(question, answer);
+    const flaw = questionType(question) === "choice" ? choiceFlaw(question, answer, limits) : typedFlaw(question, answer, limits);
     if (flaw !== undefined) {
       raise(question, answer.question, flaw);
     }
@@ -443,8 +487,9 @@ export function validateQuestionnaireAnswer(
 export function pickAnswers(
   questions: readonly PendingQuestion[],
   answers: QuestionnaireAnswer["answers"],
+  limits: QuestionnaireLimits = QUESTIONNAIRE_LIMITS,
 ): readonly QuestionnairePick[] {
-  const problems = validateQuestionnaireAnswer(questions, answers);
+  const problems = validateQuestionnaireAnswer(questions, answers, limits);
   const first = problems[0];
   if (first !== undefined) {
     throw createPrologueError("PENDING_KIND_MISMATCH", first.message);
@@ -494,6 +539,7 @@ function freezeValue(value: QuestionnaireValue): QuestionnaireValue {
  */
 export function freezeQuestions(
   questions: readonly PendingQuestion[] | undefined,
+  limits: QuestionnaireLimits = QUESTIONNAIRE_LIMITS,
 ): readonly PendingQuestion[] {
   return Object.freeze(
     (questions ?? []).map((one) => {
@@ -519,7 +565,7 @@ export function freezeQuestions(
         ...(one.type === undefined ? {} : { type: one.type }),
         ...(one.required === undefined ? {} : { required: one.required }),
         ...(one.help === undefined ? {} : { help: one.help }),
-        ...(one.default === undefined || !defaultFits(one, type)
+        ...(one.default === undefined || !defaultFits(one, type, limits)
           ? {}
           : { default: Array.isArray(one.default) ? Object.freeze([...one.default]) : one.default }),
         ...own("multiline"),
@@ -559,7 +605,7 @@ function fieldApplies(field: OwnField, type: PendingQuestionType): boolean {
   return (OWN_FIELDS[field] as readonly PendingQuestionType[]).includes(type);
 }
 
-function assertOptions(question: PendingQuestion, type: PendingQuestionType): void {
+function assertOptions(question: PendingQuestion, type: PendingQuestionType, limits: QuestionnaireLimits): void {
   // 别的题型带来的选项冻结时丢掉，和别的跨题型字段一样。
   if (type !== "choice") {
     return;
@@ -567,20 +613,20 @@ function assertOptions(question: PendingQuestion, type: PendingQuestionType): vo
   if (question.options.length < 1) {
     malformed(`Question ${question.index} needs at least one option.`);
   }
-  if (question.options.length > QUESTIONNAIRE_LIMITS.maxOptionsPerQuestion) {
-    malformed(`Question ${question.index} may offer at most ${QUESTIONNAIRE_LIMITS.maxOptionsPerQuestion} options.`);
+  if (question.options.length > limits.maxOptionsPerQuestion) {
+    malformed(`Question ${question.index} may offer at most ${limits.maxOptionsPerQuestion} options.`);
   }
   for (const option of question.options) {
-    if ((option.description?.length ?? 0) > QUESTIONNAIRE_LIMITS.maxOptionDescriptionChars) {
-      malformed(`An option description may not exceed ${QUESTIONNAIRE_LIMITS.maxOptionDescriptionChars} characters.`);
+    if ((option.description?.length ?? 0) > limits.maxOptionDescriptionChars) {
+      malformed(`An option description may not exceed ${limits.maxOptionDescriptionChars} characters.`);
     }
   }
 }
 
-function assertConstraints(question: PendingQuestion, type: PendingQuestionType): void {
+function assertConstraints(question: PendingQuestion, type: PendingQuestionType, limits: QuestionnaireLimits): void {
   if (type === "text" && question.maxLength !== undefined
-    && (!Number.isInteger(question.maxLength) || question.maxLength < 1 || question.maxLength > QUESTIONNAIRE_LIMITS.maxTextChars)) {
-    malformed(`Question ${question.index}'s maxLength must be a whole number from 1 to ${QUESTIONNAIRE_LIMITS.maxTextChars}.`);
+    && (!Number.isInteger(question.maxLength) || question.maxLength < 1 || question.maxLength > limits.maxTextChars)) {
+    malformed(`Question ${question.index}'s maxLength must be a whole number from 1 to ${limits.maxTextChars}.`);
   }
   if (type === "number") {
     for (const bound of [question.min, question.max]) {
@@ -590,8 +636,8 @@ function assertConstraints(question: PendingQuestion, type: PendingQuestionType)
     }
   }
   if (type === "number" && question.unit !== undefined && (typeof question.unit !== "string"
-    || question.unit.trim().length < 1 || question.unit.length > QUESTIONNAIRE_LIMITS.maxUnitChars || /[\r\n]/.test(question.unit))) {
-    malformed(`Question ${question.index}'s unit must be one line of 1 to ${QUESTIONNAIRE_LIMITS.maxUnitChars} characters.`);
+    || question.unit.trim().length < 1 || question.unit.length > limits.maxUnitChars || /[\r\n]/.test(question.unit))) {
+    malformed(`Question ${question.index}'s unit must be one line of 1 to ${limits.maxUnitChars} characters.`);
   }
   if (type === "date" || type === "datetime") {
     for (const bound of [question.min, question.max]) {
@@ -613,37 +659,40 @@ function assertConstraints(question: PendingQuestion, type: PendingQuestionType)
   }
   if (type === "reference") {
     const kinds = question.refKinds ?? [];
-    if (kinds.length < 1 || kinds.length > QUESTIONNAIRE_LIMITS.maxRefKinds || new Set(kinds).size !== kinds.length
-      || kinds.some((kind) => typeof kind !== "string" || kind.length < 1 || kind.length > QUESTIONNAIRE_LIMITS.maxRefKindChars)) {
-      malformed(`Question ${question.index} must name 1 to ${QUESTIONNAIRE_LIMITS.maxRefKinds} distinct kinds of object.`);
+    if (kinds.length < 1 || kinds.length > limits.maxRefKinds || new Set(kinds).size !== kinds.length
+      || kinds.some((kind) => typeof kind !== "string" || kind.length < 1 || kind.length > limits.maxRefKindChars)) {
+      malformed(`Question ${question.index} must name 1 to ${limits.maxRefKinds} distinct kinds of object.`);
     }
     if (question.maxCount !== undefined && (question.multiple !== true || !Number.isInteger(question.maxCount)
-      || question.maxCount < 1 || question.maxCount > QUESTIONNAIRE_LIMITS.maxReferences)) {
-      malformed(`Question ${question.index}'s maxCount needs multiple and must be from 1 to ${QUESTIONNAIRE_LIMITS.maxReferences}.`);
+      || question.maxCount < 1 || question.maxCount > limits.maxReferences)) {
+      malformed(`Question ${question.index}'s maxCount needs multiple and must be from 1 to ${limits.maxReferences}.`);
     }
   }
 }
 
 /** 预填值用答案的那把尺量：交不上的预填冻结时丢掉——留着它，界面就会教人交错。 */
-function defaultFits(question: PendingQuestion, type: PendingQuestionType): boolean {
+function defaultFits(question: PendingQuestion, type: PendingQuestionType, limits: QuestionnaireLimits): boolean {
   const value = question.default;
   if (value === undefined || type === "reference") {
     return false;
   }
   if (type === "choice") {
-    const flaw = Array.isArray(value) ? choiceFlaw(question, { question: question.index, indexes: value }) : undefined;
+    const flaw = Array.isArray(value) ? choiceFlaw(question, { question: question.index, indexes: value }, limits) : undefined;
     return Array.isArray(value) && (flaw === undefined || flaw.reason === "required");
   }
-  return !Array.isArray(value) && valueFlaw(question, value as QuestionnaireValue) === undefined;
+  return !Array.isArray(value) && valueFlaw(question, value as QuestionnaireValue, limits) === undefined;
 }
 
 /** 一组题必须有界，题号、选项号、题型与约束都要自洽。 */
-export function assertQuestionsAreBounded(questions: readonly PendingQuestion[] | undefined): void {
+export function assertQuestionsAreBounded(
+  questions: readonly PendingQuestion[] | undefined,
+  limits: QuestionnaireLimits = QUESTIONNAIRE_LIMITS,
+): void {
   if (questions === undefined || questions.length < 1) {
     malformed("A questionnaire pending needs questions.");
   }
-  if (questions.length > QUESTIONNAIRE_LIMITS.maxQuestions) {
-    malformed(`A questionnaire may ask at most ${QUESTIONNAIRE_LIMITS.maxQuestions} questions.`);
+  if (questions.length > limits.maxQuestions) {
+    malformed(`A questionnaire may ask at most ${limits.maxQuestions} questions.`);
   }
   const seen = new Set<number>();
   const ids = new Set<string>();
@@ -662,11 +711,11 @@ export function assertQuestionsAreBounded(questions: readonly PendingQuestion[] 
       }
       ids.add(one.id);
     }
-    if ((one.help?.length ?? 0) > QUESTIONNAIRE_LIMITS.maxHelpChars) {
-      malformed(`A question's help may not exceed ${QUESTIONNAIRE_LIMITS.maxHelpChars} characters.`);
+    if ((one.help?.length ?? 0) > limits.maxHelpChars) {
+      malformed(`A question's help may not exceed ${limits.maxHelpChars} characters.`);
     }
-    assertOptions(one, type);
-    assertConstraints(one, type);
+    assertOptions(one, type, limits);
+    assertConstraints(one, type, limits);
   }
 }
 
@@ -677,14 +726,15 @@ export function assertQuestionsAreBounded(questions: readonly PendingQuestion[] 
 export function freezeReferenceKinds(
   value: readonly Readonly<{ kind: string; title: string }>[],
   fail: (detail: string) => Error,
+  limits: QuestionnaireLimits = QUESTIONNAIRE_LIMITS,
 ): readonly Readonly<{ kind: string; title: string }>[] {
   const line = (text: unknown, max: number) => typeof text === "string" && text.trim().length > 0 && text.length <= max && !/[\r\n]/.test(text);
-  if (!Array.isArray(value) || value.length < 1 || value.length > QUESTIONNAIRE_LIMITS.maxAppRefKinds
-    || !value.every((one) => one !== null && typeof one === "object" && line(one.kind, QUESTIONNAIRE_LIMITS.maxRefKindChars) && line(one.title, QUESTIONNAIRE_LIMITS.maxRefKindTitleChars))
+  if (!Array.isArray(value) || value.length < 1 || value.length > limits.maxAppRefKinds
+    || !value.every((one) => one !== null && typeof one === "object" && line(one.kind, limits.maxRefKindChars) && line(one.title, limits.maxRefKindTitleChars))
     || new Set(value.map((one) => one.kind)).size !== value.length) {
     throw fail(
-      `must list 1 to ${QUESTIONNAIRE_LIMITS.maxAppRefKinds} distinct kinds, each { kind, title } of one line ` +
-        `(kind at most ${QUESTIONNAIRE_LIMITS.maxRefKindChars} characters, title at most ${QUESTIONNAIRE_LIMITS.maxRefKindTitleChars}).`,
+      `must list 1 to ${limits.maxAppRefKinds} distinct kinds, each { kind, title } of one line ` +
+        `(kind at most ${limits.maxRefKindChars} characters, title at most ${limits.maxRefKindTitleChars}).`,
     );
   }
   return Object.freeze(value.map((one) => Object.freeze({ kind: one.kind, title: one.title })));

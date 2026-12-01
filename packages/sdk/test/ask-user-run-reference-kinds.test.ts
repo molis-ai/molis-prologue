@@ -165,3 +165,76 @@ describe("ask-user：这一跑自己的对象种类名单", () => {
     }
   });
 });
+
+describe("问卷上界（config.tool.questionnaire）在开跑这一侧也生效，只认 App / Runtime 那一层（113-7 R4-09）", () => {
+  const TYPES = ["choice", "reference"];
+  const many = (n: number) => Array.from({ length: n }, (_, index) => ({ kind: `k${String(index)}`, title: `种类 ${String(index)}` }));
+
+  it("开跑给的种类名单按 Runtime 配的上界核：缺省 100 种拒，配到 150 种就收", async () => {
+    const plain = await open([openaiSays("好")], { askUserQuestionTypes: TYPES });
+    try {
+      expect((await failure(() => plain.start({ toolNames: ["ask-user"], askUserReferenceKinds: many(120) }))).code).toBe("AGENT_START_INVALID");
+    } finally { await plain.runtime.shutdown(); }
+    const wide = await open([openaiSays("好")], { askUserQuestionTypes: TYPES, questionnaire: { maxAppRefKinds: 150 } });
+    try {
+      const { run } = await wide.start({ toolNames: ["ask-user"], askUserReferenceKinds: many(120) });
+      expect(run).toBeDefined();
+    } finally { await wide.runtime.shutdown(); }
+  });
+
+  it("场景包里写的 tool.questionnaire 不生效：仍按 App / Runtime 那一份核", async () => {
+    const { runtime, start } = await open([openaiSays("好")], { askUserQuestionTypes: TYPES });
+    try {
+      const session = await runtime.sessions.create({
+        pack: {
+          id: "acme.questionnaire",
+          permissions: { tools: [], network: [], paths: [] },
+          memory: { scope: "session", write: "deny" },
+          needs: { hostCapabilities: [] },
+          config: { tool: { questionnaire: { maxAppRefKinds: 150 } } },
+          tools: [],
+        },
+        executors: {},
+      });
+      expect((await failure(() => start({ toolNames: ["ask-user"], askUserReferenceKinds: many(120) }, { session } as never)))
+        .code).toBe("AGENT_START_INVALID");
+    } finally { await runtime.shutdown(); }
+  });
+
+  const packWithKinds = (id: string, kinds: readonly { kind: string; title: string }[]) => ({
+    pack: {
+      id,
+      permissions: { tools: [], network: [], paths: [] },
+      memory: { scope: "session" as const, write: "deny" as const },
+      needs: { hostCapabilities: [] },
+      config: { tool: { askUserReferenceKinds: kinds } },
+      tools: [],
+    },
+    executors: {},
+  });
+
+  it("场景包的种类名单按 App 放宽后的上界核：App 配到 150，包给 120 种照收", async () => {
+    const { runtime, start } = await open([openaiSays("好")],
+      { askUserQuestionTypes: TYPES, questionnaire: { maxAppRefKinds: 150 } });
+    try {
+      const session = await runtime.sessions.create(packWithKinds("acme.wide-kinds", many(120)) as never);
+      // 原来包这一层按缺省上界（100 种）核，在这里就被拒了。
+      const { run } = await start({ toolNames: ["ask-user"] }, { session } as never);
+      expect(run).toBeDefined();
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("场景包的种类名单按 App 收紧后的上界核：App 收到 3，包给 10 种被拒（包压不过 App）", async () => {
+    const { runtime, start } = await open([openaiSays("好")],
+      { askUserQuestionTypes: TYPES, questionnaire: { maxAppRefKinds: 3 } });
+    try {
+      const error = await failure(async () => {
+        const session = await runtime.sessions.create(packWithKinds("acme.narrow-kinds", many(10)) as never);
+        await start({ toolNames: ["ask-user"] }, { session } as never);
+      });
+      expect(error.code).toBe("RUNTIME_OPTIONS_INVALID");
+      expect(error.message).toContain("askUserReferenceKinds");
+    } finally { await runtime.shutdown(); }
+  });
+});
+

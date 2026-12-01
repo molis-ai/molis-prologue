@@ -62,6 +62,7 @@ export function wireToolRunner(
     | "sessionTreeEdges"
     | "sessionLinks"
     | "ledgerFailures"
+    | "credentialNames"
   >,
   launch: Pick<
     AgentLaunch,
@@ -518,6 +519,8 @@ export function wireToolRunner(
          */
         parentTools: authorizedToolNames,
         hostTools: () => available,
+        // 要凭据的技能：名字经 `runtime.credentials` 认得、Host 现在说 `ready` 的才算配好（只有名字，没有值）。
+        credentialsReady: (names) => scope.credentialNames.ready(names),
         frozen,
         config,
         /*

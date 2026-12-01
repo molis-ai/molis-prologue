@@ -1,4 +1,4 @@
-import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError } from "../../kernel/core/index.js";
 
 /**
  * 一种**没有开放循环**的 Skill：按钉死的步骤跑完就完了。
@@ -175,17 +175,4 @@ export async function runRecipe(input: {
     }
   }
   return Object.freeze({ state: "succeeded" as const, steps: Object.freeze(steps) });
-}
-
-/**
- * 有限配方**不许派子 Agent**。
- *
- * 这不是一句注释：装配根把它接在派子 Agent 的入口上，所以「不派」是
- * 结构上的——一份配方跑起来的时候，那个入口会拒。
- */
-export function assertRecipeMayNotDispatch(skillRef: ExactRef<"skill">): never {
-  throw createPrologueError(
-    "RECIPE_NO_EXPANSION",
-    `Skill ${skillRef.id} is a bounded recipe; it runs its fixed steps and cannot dispatch a subagent or add steps.`,
-  );
 }

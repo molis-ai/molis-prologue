@@ -158,7 +158,24 @@ describe("MCP 资料的两个按钮", () => {
       await kit.runtime.disconnectMcp(connection.ref);
       await expect(press(kit, "read-mcp-resource", { ...base, resource, offset: 0 })).rejects.toMatchObject({ code: "MCP_NOT_CONNECTED" });
       await kit.runtime.connectMcp({ ref: connection.ref, transport: { kind: "stdio", rootRef: kit.grant.ref, executable: "node", argv: [SERVER] } });
-      await expect(press(kit, "read-mcp-resource", { ...base, resource, offset: 0 })).rejects.toMatchObject({ code: "MCP_NOT_CONNECTED" });
+      // 重连换了快照，但这个 uri 没有从对方清单上消失：已经拿到的那份照旧能翻（113-7 OM-C10）。
+      expect(await press(kit, "read-mcp-resource", { ...base, resource, offset: 0 })).toContain("snapshot=1");
+    } finally { await kit.runtime.shutdown(); }
+  }, 40_000);
+
+  it("第一次读就带 offset / max_bytes：直接回第一页，不让模型先空读一次（113-7 OM-C10）", async () => {
+    const kit = await bench();
+    try {
+      const base = { connection: "fixture", uri: "file:///paged.txt" };
+      const page = await press(kit, "read-mcp-resource", { ...base, offset: 0, max_bytes: 4099 });
+      const range = /^resource (\S+): bytes 0\.\.(\d+) of (\d+)\n/.exec(page);
+      expect(range).not.toBeNull();
+      expect(Number(range![2])).toBeLessThanOrEqual(4099);
+      expect(page).toContain("snapshot=1");
+      // 回来的引用就是后续翻页用的那一个，翻下一页不再去问服务。
+      const next = await press(kit, "read-mcp-resource", { ...base, resource: range![1], offset: Number(range![2]) });
+      expect(next.startsWith(`resource ${range![1]}: bytes ${range![2]}..`)).toBe(true);
+      expect(next).not.toContain("snapshot=2");
     } finally { await kit.runtime.shutdown(); }
   }, 40_000);
 

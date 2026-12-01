@@ -393,6 +393,7 @@ export function freezeAgentRecipe(
     defaultMaxTurns: config.agent.maxTurns,
     diagnosticCommands: config.agent.diagnosticCommands,
     referenceQuestions: (config.tool.askUserQuestionTypes ?? []).includes("reference"),
+    ...(config.tool.questionnaire === undefined ? {} : { questionnaireLimits: config.tool.questionnaire }),
     // 这条会话装的那个包说的「先计划」。**只是默认**：点了名的照点的算；没装包按冻住的沙箱定。
     ...(installed?.roster.planFirst === true ? { planFirst: true } : {}),
     defaultWallClockMs: config.agent.maxWallClockMs,
