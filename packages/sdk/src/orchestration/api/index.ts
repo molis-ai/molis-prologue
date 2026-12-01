@@ -115,16 +115,6 @@ export {
   type ScheduleRun,
 } from "../core/index.js";
 export {
-  DEFAULT_PLAN_LIMITS,
-  goalInputsFrom,
-  planGoals,
-  planTasks,
-  type GoalNodeProposal,
-  type GoalPlan,
-  type GoalTreeProposal,
-  type PlanLimits,
-} from "../core/index.js";
-export {
   createHeartbeatRegistry,
   type Heartbeat,
   type HeartbeatDeps,

@@ -1207,13 +1207,6 @@ export {
   type IngestReceipt,
 } from "./source/api/index.js";
 export {
-  DEFAULT_PLAN_LIMITS,
-  type GoalNodeProposal,
-  type GoalPlan,
-  type GoalTreeProposal,
-  type PlanLimits,
-} from "./orchestration/api/index.js";
-export {
   HISTORY_FILTER_KINDS,
   prepareHandoff,
   type HandoffCharacters,

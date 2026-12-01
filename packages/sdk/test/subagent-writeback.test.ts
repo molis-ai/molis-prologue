@@ -1097,7 +1097,30 @@ describe("subagent-continuation-safety", () => {
       await ctx.runtime.shutdown();
     });
 
-    it("**起跑时被拒**：那一步交还派出方，登记表记下新的一代，下一次核对得上；被拒那次一个请求都没发", { timeout: 30_000 }, async () => {
+    it("**做成了的那一步续跑没起来，还是做成了**：负责人照旧、只多一代，它上面的父步骤不被它挂住", { timeout: 30_000 }, async () => {
+      const ctx = await setup([dispatch({ instruction: "read a", idempotencyKey: "c1", tools: ["read"] }), says("first"), says("parent done")]);
+      const child = await ctx.dispatchChild();
+      const { authority, node } = stepOf(ctx, child);
+      const human = { kind: "human" as const, id: "h" };
+      const report = (nodeId: string, to: "running" | "succeeded") => ctx.runtime.boards.report({ ref: authority.board,
+        expectedVersion: ctx.runtime.boards.get(authority.board).version, nodeId, by: undefined, human, override: true, note: to, atMs: 1, to });
+      for (const to of ["running", "succeeded"] as const) await report(authority.node, to);
+      const earlier = node()!;
+      await expect(continueWith(ctx, child, "refused", { history: "session", readOpening: async () => { throw new Error("opening unavailable"); } }))
+        .rejects.toThrow("cannot be reliably attributed");
+      const after = node()!;
+      expect(after).toMatchObject({ state: "succeeded", assignee: earlier.assignee, generation: earlier.generation + 1, attempts: earlier.attempts });
+      expect(after.reports.at(-1)?.note).toBe("the continuation did not start");
+      expect(ctx.runtime.subagents.get(child.ref)?.authority?.generation).toBe(after.generation);
+      // The step above it finishes: nothing under it is left unfinished.
+      const above = after.parent!;
+      if (ctx.runtime.boards.get(authority.board).nodes.find((one) => one.id === above)?.state !== "running") await report(above, "running");
+      await report(above, "succeeded");
+      expect(ctx.runtime.boards.get(authority.board).nodes.find((one) => one.id === above)?.state).toBe("succeeded");
+      await ctx.runtime.shutdown();
+    });
+
+    it("**起跑时被拒**：那一步回到续跑之前（这里是在派出方手里），登记表记下新的一代，下一次核对得上；被拒那次一个请求都没发", { timeout: 30_000 }, async () => {
       const ctx = await setup([dispatch({ instruction: "read a", idempotencyKey: "c1", tools: ["read"] }), says("first"), says("parent done"), says("after the refusal")]);
       const child = await ctx.dispatchChild();
       const { node } = stepOf(ctx, child);

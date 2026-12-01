@@ -48,7 +48,7 @@ export const staleness = (held: Held, expectedVersion: number | undefined, touch
       : `Step "${moved}" changed after version ${expectedVersion} (the board is at version ${held.version}); read it again. Nothing changed.`,
   );
 };
-export const draftOf = (held: Held): Held => ({ ...held, nodes: new Map(held.nodes), order: [...held.order], runs: new Map(held.runs), source: held });
+export const draftOf = (held: Held): Held => ({ ...held, nodes: new Map(held.nodes), order: [...held.order], runs: new Map(held.runs), resumed: new Map(held.resumed), source: held });
 export const checkScope = (held: Held, at: BoardScope | undefined): void => {
   if (at === undefined) return;
   const node = held.nodes.get(at.node);

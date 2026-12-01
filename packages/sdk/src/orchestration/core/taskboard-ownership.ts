@@ -109,10 +109,41 @@ export class BoardOwnership {
         note: boundedNote(input.note, limits.maxReportChars), atMs: input.atMs,
       };
       held.nodes.set(node.id, { ...(reopen ? restarted(node) : handedOff(node)), assignee: input.session, reports: [...node.reports, report].slice(-limits.maxReportsPerNode) });
+      held.resumed.set(node.id, { generation: node.generation + 1, state: node.state, assignee: node.assignee, endedAtMs: node.endedAtMs });
       normalize(held);
       held.version += 1;
       await save(held);
       announce(held, { type: reopen ? "retried" : mine ? "node-reported" : "handed-over", nodeId: node.id });
+      return view(held);
+    });
+  };
+  abandonResume: TaskBoardStore['abandonResume'] = async (input) => {
+    const { serially, guard, save, announce, limitsOf } = this.repository;
+    return serially(input.ref.id, async () => {
+      const held = guard(input.ref, undefined, [input.nodeId]);
+      const node = held.nodes.get(input.nodeId);
+      if (node === undefined) {
+        throw createPrologueError("TASKBOARD_NOT_FOUND", `This board has no node "${input.nodeId}".`);
+      }
+      const before = held.resumed.get(node.id);
+      if (before === undefined || before.generation !== input.generation || node.generation !== input.generation
+        || node.attempts.some((attempt) => attempt.generation === input.generation)) {
+        throw createPrologueError("TASKBOARD_CONFLICT", `"${node.id}" moved on since the continuation took it; it cannot go back. Nothing changed.`);
+      }
+      const { endedAtMs: _reopened, ...rest } = node;
+      const report: NodeReport = { by: undefined, note: boundedNote(input.note, limitsOf(input.limits).maxReportChars), atMs: input.atMs };
+      held.nodes.set(node.id, {
+        ...rest,
+        state: before.state,
+        assignee: before.assignee,
+        ...(before.endedAtMs === undefined ? {} : { endedAtMs: before.endedAtMs }),
+        reports: [...node.reports, report].slice(-limitsOf(input.limits).maxReportsPerNode),
+      });
+      held.resumed.delete(node.id);
+      normalize(held);
+      held.version += 1;
+      await save(held);
+      announce(held, { type: "node-state", nodeId: node.id, to: before.state });
       return view(held);
     });
   };

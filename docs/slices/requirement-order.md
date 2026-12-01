@@ -362,7 +362,7 @@ Run 是一切执行的载体：模型调用、有限函数、Agent、副作用�
 - [x] [资料摄入](../product/requirements/modules/source/ingest.md) → `source/` — 本地来源**只接受 Host 签发的不透明根引用，不给路径**；块数与体积上限；默认不订阅不后台刷新。**已接线**：`runtime.ingestSourceFrom({ sourceRef, rootRef })` 从真实授权根吃；**出处是根内相对路径，不带绝对路径**；读不了的文件（二进制、太大、逃逸）跳过而**不让整次摄入失败**。**前提：抓公开网页那条还没做**——需求里它和本地并列，走的是同一道摄入门。
 - [x] [索引](../product/requirements/modules/source/index.md) → `source/` — **全部成功才切就绪指针**，有坏块就不切而旧的就绪版本继续服务；**坏块隔离不拖垮整源**；取消的半成品不是就绪。
 - [x] [搜索与引用](../product/requirements/modules/source/search.md) → `source/` — 只认就绪版本；命中带块、分数、出处；**游标绑查询和版本**，漂移则重开（不把两版结果混成一页）；引用钉死 源+版本+块，**撤掉之后在出网前失败**。
-- [x] [计划器](../product/requirements/engines/orchestration/planner.md) → `orchestration/` — 目标计划器和任务计划器**只出提案**；任务计划器只吃已确认的可执行叶子；提案是不可信数据不能提权；非法提案时登记表零变更
+- [ ] [计划器](../product/requirements/engines/orchestration/planner.md) → `orchestration/` — **2026-12-01 实现已删除**（[任务板重构 T1](./taskboard-refactor.md)：`planGoals` / `planTasks` / `goalInputsFrom` 没有消费者，消费 App 也不用；要用时按本册重做）。以下是删除前的记录：目标计划器和任务计划器**只出提案**；任务计划器只吃已确认的可执行叶子；提案是不可信数据不能提权；非法提案时登记表零变更
 - ~~[x] 认领与租约 → `orchestration/` — 同一任务只一个持有者（租约用 `host/lease`）；**过期不等于可以自动重跑**——不可安全重入的进对账交给人；崩溃后挂在谁名下列得出来~~ — 2026-11-29 随 [113-7 瘦身](slimming-batch-113.md) 零消费者整删（`PS-16`，重复 `Host.acquireLease`），分册已移除
 - ~~[x] 插入动作 → `orchestration/` — 在事件账某个锚点插一次干预，有回执、可取消、按幂等键不插两次；锚点非法零变更；**人插入，模型不能给自己插**~~ — 2026-11-29 随 [113-7 瘦身](slimming-batch-113.md) 零消费者整删（`PS-14`，由 `control.steer` 与 Session 输入队列覆盖），分册已移除
 - ~~[x] 协作策略 → `orchestration/` — 可换剖面；Run 开始时冻住；按**逻辑顺序**而非到达顺序合并；**策略只出决定和意图，不读子原文、不直接提交终态**；未挂策略时不自动合并~~ — 2026-11-29 随 [113-7 瘦身](slimming-batch-113.md) 零消费者整删（`PS-12`），分册已移除

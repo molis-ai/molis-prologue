@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_BOARD_LIMITS, createTaskBoardStore, type NodeProposal } from "../src/orchestration/core/index.js";
+import type { PrologueError } from "../src/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
 import { boardOf } from "./support/boards.js";
 
@@ -448,5 +449,41 @@ describe("续跑把那一步交回孩子（113-7 G2，`resume`）", () => {
     expect(board.nodes.map((one) => one.id)).toEqual(["b"]);
     await expect(resume(boards, board.ref)).rejects.toMatchObject({ code: "TASKBOARD_NOT_FOUND" });
     expect(boards.get(board.ref)).toEqual(board);
+  });
+
+  it("续跑一次尝试都没开成：那一步回到续跑之前（做成的还是做成的、负责人照旧），只多一代和一条进展；它上面的父步骤报得成成功", async () => {
+    const boards = store();
+    let board = await boardOf(boards, { nodes: [{ id: "p", title: "p", ...NODE, assignee: parent }, { id: "a", title: "a", ...NODE, parent: "p", assignee: kid }] });
+    await boards.transition({ ref: board.ref, nodeId: "p", to: "running" });
+    await boards.transition({ ref: board.ref, nodeId: "a", to: "running" });
+    board = await boards.transition({ ref: board.ref, nodeId: "a", to: "succeeded", atMs: 5 });
+    const before = board.nodes.find((one) => one.id === "a")!;
+    const reopened = (await resume(boards, board.ref)).nodes.find((one) => one.id === "a")!;
+    expect(reopened.state).toBe("ready");
+    const back = await boards.abandonResume({ ref: board.ref, nodeId: "a", generation: reopened.generation, note: "did not start", atMs: 10 });
+    const a = back.nodes.find((one) => one.id === "a")!;
+    expect(a).toMatchObject({ state: "succeeded", assignee: kid, endedAtMs: 5, generation: before.generation + 1, attempts: before.attempts });
+    expect(a.reports.at(-1)?.note).toBe("did not start");
+    const done = await boards.transition({ ref: board.ref, nodeId: "p", to: "succeeded" });
+    expect(done.nodes.find((one) => one.id === "p")?.state).toBe("succeeded");
+  });
+
+  it("放不回去：不是这次续跑换到的那一代、这一代已经开过尝试、或没有续跑过——冲突，板一个字节不动", async () => {
+    const boards = store();
+    const board = await boardOf(boards, { nodes: [{ id: "a", title: "a", ...NODE, assignee: kid }] });
+    const never = await boards.abandonResume({ ref: board.ref, nodeId: "a", generation: 1, note: "x", atMs: 1 }).catch((error: PrologueError) => error);
+    expect(never).toMatchObject({ code: "TASKBOARD_CONFLICT" });
+    expect(boards.get(board.ref)).toEqual(board);
+
+    const reopened = await resume(boards, board.ref);
+    const generation = reopened.nodes[0]!.generation;
+    const stale = await boards.abandonResume({ ref: board.ref, nodeId: "a", generation: generation - 1, note: "x", atMs: 1 }).catch((error: PrologueError) => error);
+    expect(stale).toMatchObject({ code: "TASKBOARD_CONFLICT", message: expect.stringContaining("cannot go back") });
+    expect(boards.get(board.ref)).toEqual(reopened);
+
+    const started = await boards.beginAttempt({ ref: board.ref, nodeId: "a", attempt: { session: kid, requestKey: "start:k#g2" }, atMs: 2 });
+    const opened = await boards.abandonResume({ ref: board.ref, nodeId: "a", generation, note: "x", atMs: 3 }).catch((error: PrologueError) => error);
+    expect(opened).toMatchObject({ code: "TASKBOARD_CONFLICT" });
+    expect(boards.get(board.ref)).toEqual(started);
   });
 });

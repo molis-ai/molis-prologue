@@ -19,7 +19,7 @@
 | T5 每格单独存 | 板头一行加每格一行，新增 `boards.remove(ref)` | T1、T2 |
 | T6 起步加速 | 幂等一笔写、分叉不排父写队、身份记录不挡起跑 | 无 |
 
-合入顺序：#220 → T1 → T2 → T3 →（T4 ∥ T5）；T6 随时可插。
+合入顺序：#220 → T1 → T2 → T3 →（T4 ∥ T5）；T6 与重构无关，随时可插。T5 只依赖 T1、T2，所以 T2 合入之后 T5 就能和 T3 并行；T4 要等 T3。两个写手时：T2 之后一人做 T3 → T4，另一人做 T5。
 
 ## T1 板的核心
 
@@ -36,8 +36,9 @@
 - **App 报告人**：`report({ app: true })` 谁名下的步骤都报得上，进展上记 `app: true`。模型的板工具不带它。
 - **板没有终态**：删 `TaskBoard.terminal`、`TASKBOARD_TERMINAL`。整张取消、步骤全收场之后照样收新的一组；续跑、重试照常。裁剪（`keepFinished`）对所有给了它的板生效。
 - **零迁移**：没有 `key` 的旧板读回来时跳过。
+- **续跑没起来**：续跑把那一步交回孩子之后起跑被拒（一次尝试都没开成），`abandonResume` 把它放回续跑之前的样子（状态、负责人、结束时刻），只多一代和一条进展。做成了的还是做成了，父步骤不被它挂住。那一步在这期间被改过（换了代或开过尝试）才交还派出方。
 
-**删掉的东西**（不并存）：`admit`、`addNode`、`BoardProposal`、同键不同内容的指纹锁、常驻 / 计划之分、`TaskBoard.terminal`、`assignedTo` 返回里的 `standing`、`TASKBOARD_TERMINAL`、`board-plan` 的 `idempotencyKey`。
+**删掉的东西**（不并存）：`admit`、`addNode`、`BoardProposal`、同键不同内容的指纹锁、常驻 / 计划之分、`TaskBoard.terminal`、`assignedTo` 返回里的 `standing`、`TASKBOARD_TERMINAL`、`board-plan` 的 `idempotencyKey`；计划器（`planGoals`、`planTasks`、`goalInputsFrom` 与它们的类型和上限，没有消费者）。
 
 **四层（§3.7）。**
 

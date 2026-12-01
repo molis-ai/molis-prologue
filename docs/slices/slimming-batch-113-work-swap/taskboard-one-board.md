@@ -12,7 +12,7 @@
    - 类型 `BoardProposal` 删除。
    - `TaskBoard.terminal` 删除，新增 `TaskBoard.key`。
    - `assignedTo(session)` 返回的每一项不再有 `standing`。
-   - `@prologue/sdk/experimental` 的 `planTasks` 直接返回步骤数组（`readonly NodeProposal[]`），不再包一层 `{ nodes }`。
+   - 计划器删除：`@prologue/sdk/experimental` 的 `planGoals`、`planTasks`、`goalInputsFrom`，`@prologue/sdk` 的 `DEFAULT_PLAN_LIMITS`、`GoalNodeProposal`、`GoalPlan`、`GoalTreeProposal`、`PlanLimits`。没有替代。
 4. **删除的错误码。** `TASKBOARD_TERMINAL`。
 5. **模型工具 `board-plan`。** 参数去掉 `idempotencyKey`，新增可选的 `board`、`version`。它不再新长一张板，而是往点名的板上加一组；不点名就加在这一跑绑的那张上。
 
@@ -28,6 +28,7 @@
 5. **加步骤会发事件。** 开板之后加的每一步都发 `node-added`，包括第一组。原来 `admit` 一次进图的那组不发。
 6. **版本号多一版。** 开板是第 1 版，第一组步骤是第 2 版。按版本号写死的地方要改成读回来的版本。
 7. **没有键的旧板读回来时跳过**（零迁移）。
+8. **续跑起跑被拒，那一步回到续跑之前的样子**，不再交还派出方（见 [continuation-on-board](./continuation-on-board.md) B7）。
 
 ## C. 新增
 
@@ -35,6 +36,7 @@
 - 类型 `BoardOpening`、`StepPointer`；常量 `BOARD_KEY_CHARS`（200）。
 - 步骤的来处 `NodeProposal.from` / `TaskNode.from`（`{ board, node }`），给别的板交过来的步骤用，原样记下。
 - `report({ app: true })`：App 自己报进展，谁名下的步骤都报得上；进展上记 `app: true`。
+- `TaskBoardStore.abandonResume({ ref, nodeId, generation, note, atMs, limits? })`：续跑没起来时把那一步放回去（主流程用；任务板重构 T2 收进主流程窄口）。
 
 ## D. 注意事项
 

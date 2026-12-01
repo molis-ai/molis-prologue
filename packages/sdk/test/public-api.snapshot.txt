@@ -244,7 +244,6 @@ DEFAULT_MICRO_COMPACTION
 DEFAULT_MODULE_CONFIG
 DEFAULT_OBJECTIVE_LIMITS
 DEFAULT_PARSE_LIMITS
-DEFAULT_PLAN_LIMITS
 DEFAULT_POSTURE
 DEFAULT_PROBE_MAX_TOKENS
 DEFAULT_QUERY_LIMITS
@@ -358,11 +357,8 @@ GitEgress
 globToRegExp
 Goal
 GoalInput
-GoalNodeProposal
-GoalPlan
 GoalRegistry
 GoalState
-GoalTreeProposal
 Guardrail
 GuardrailErrorPolicy
 GuardrailOutcome
@@ -749,7 +745,6 @@ PermissionRevocation
 PermissionSummary
 PermissionTarget
 pickParser
-PlanLimits
 PlanningProfile
 planRewind
 PluginInstaller
@@ -1215,7 +1210,6 @@ EXPORT_SCHEMA_VERSION
 exportCollection
 exportMemories
 filterHistory
-goalInputsFrom
 httpHandshake
 httpHook
 importCollection
@@ -1225,8 +1219,6 @@ isPublicErrorClean
 OBSERVE_ONLY_EVENTS
 OFFICIAL_RESEARCH_PACK
 permissionUnion
-planGoals
-planTasks
 prepareMcpCall
 prepareMutation
 promptHook
@@ -10136,62 +10128,6 @@ export interface HeartbeatRegistry {
 orchestration/core/heartbeat.d.ts :: HeartbeatState
 export type HeartbeatState = "beating" | "stopped";
 
-orchestration/core/planner.d.ts :: DEFAULT_PLAN_LIMITS
-DEFAULT_PLAN_LIMITS: PlanLimits
-
-orchestration/core/planner.d.ts :: goalInputsFrom
-export declare function goalInputsFrom(plan: GoalPlan, version: number): readonly Omit<GoalInput, "parent">[];
-
-orchestration/core/planner.d.ts :: GoalNodeProposal
-export interface GoalNodeProposal {
-    readonly id: string;
-    readonly statement: string;
-    readonly parent?: string;
-    readonly constraints?: readonly string[];
-    readonly acceptance?: readonly {
-        readonly id: string;
-        readonly statement: string;
-    }[];
-}
-
-orchestration/core/planner.d.ts :: GoalPlan
-export interface GoalPlan {
-    readonly proposal: GoalTreeProposal;
-    readonly leaves: readonly string[];
-}
-
-orchestration/core/planner.d.ts :: GoalTreeProposal
-export interface GoalTreeProposal {
-    readonly nodes: readonly GoalNodeProposal[];
-    readonly uncovered: readonly string[];
-}
-
-orchestration/core/planner.d.ts :: planGoals
-export declare function planGoals(input: {
-    readonly intent: readonly string[];
-    readonly proposal: GoalTreeProposal;
-    readonly limits?: PlanLimits;
-}): GoalPlan;
-
-orchestration/core/planner.d.ts :: PlanLimits
-export interface PlanLimits {
-    readonly maxNodes: number;
-    readonly maxDepth: number;
-}
-
-orchestration/core/planner.d.ts :: planTasks
-export declare function planTasks(input: {
-    readonly goals: GoalRegistry;
-    readonly goalRef: ExactRef<"goal">;
-    readonly steps: readonly {
-        readonly id: string;
-        readonly title: string;
-        readonly dependsOn?: readonly string[];
-        readonly onFailure?: FailurePolicy;
-    }[];
-    readonly limits?: PlanLimits;
-}): readonly NodeProposal[];
-
 orchestration/core/queue.d.ts :: BackgroundClaim
 export interface BackgroundClaim {
     readonly survivesWindowClose: boolean;
@@ -11094,6 +11030,14 @@ export interface TaskBoardStore {
         readonly nodeId: string;
         readonly revision: number;
         readonly run: ExactRef<"run">;
+    }): Promise<TaskBoard>;
+    abandonResume(input: {
+        readonly ref: ExactRef<"task-board">;
+        readonly nodeId: string;
+        readonly generation: number;
+        readonly note: string;
+        readonly atMs: number;
+        readonly limits?: BoardLimits;
     }): Promise<TaskBoard>;
     resume(input: {
         readonly ref: ExactRef<"task-board">;

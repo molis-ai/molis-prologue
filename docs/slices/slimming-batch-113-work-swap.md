@@ -192,7 +192,8 @@ App 若按错误码分支，要改：
 
 **任务板重构 T1 [taskboard-one-board](./slimming-batch-113-work-swap/taskboard-one-board.md)**
 - `runtime.boards.admit` 删除，改成 `open({ key, keepFinished? })` 再 `add({ ref, expectedVersion, nodes })`；`addNode({ node })` 改成 `add({ nodes: [node] })`。
-- 删除类型 `BoardProposal`、字段 `TaskBoard.terminal`、`assignedTo` 返回里的 `standing`；新增 `TaskBoard.key`。`planTasks`（experimental）直接返回步骤数组。
+- 删除类型 `BoardProposal`、字段 `TaskBoard.terminal`、`assignedTo` 返回里的 `standing`；新增 `TaskBoard.key`。
+- 计划器删除：`planGoals`、`planTasks`、`goalInputsFrom`（experimental），`DEFAULT_PLAN_LIMITS`、`GoalNodeProposal`、`GoalPlan`、`GoalTreeProposal`、`PlanLimits`。
 - 删除错误码 `TASKBOARD_TERMINAL`。
 - 模型工具 `board-plan` 去掉 `idempotencyKey`，加可选 `board`、`version`：往点名的板上加一组，不点名就加在这一跑绑的那张上。
 

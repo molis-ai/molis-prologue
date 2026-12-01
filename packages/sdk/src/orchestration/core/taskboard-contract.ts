@@ -744,6 +744,19 @@ export interface TaskBoardStore {
    * 结果未知的（`needs-reconciliation`）先核对、挂着等待的（`waiting`）归等待模块：都报 `TASKBOARD_CONFLICT`，板一个字节不动。
    * 前一次尝试与进展都留着，另留一条进展说明（超长截断）。
    */
+  /**
+   * 续跑把那一步交回孩子之后一次尝试都没开成（起跑被拒）：那一步回到续跑之前的样子——状态、负责人、结束时刻——只多
+   * 一代和一条进展。所以一步原来做成了，续跑没起来也还是做成了，它上面的父步骤不会因此被挂住。
+   * 不是这次续跑换到的那一代、或这一代已经开过尝试，报 `TASKBOARD_CONFLICT`，板一个字节不动。
+   */
+  abandonResume(input: {
+    readonly ref: ExactRef<"task-board">;
+    readonly nodeId: string;
+    readonly generation: number;
+    readonly note: string;
+    readonly atMs: number;
+    readonly limits?: BoardLimits;
+  }): Promise<TaskBoard>;
   resume(input: {
     readonly ref: ExactRef<"task-board">;
     readonly nodeId: string;
@@ -839,8 +852,20 @@ export
   readonly keepFinished?: number;
   /** Run id → 它是哪个节点的哪次尝试。 */
   runs: Map<string, RunEntry>;
+  /**
+   * 续跑交回孩子之前那一步的样子，按节点记，带续跑换到的那一代。续跑一次尝试都没开成时（`abandonResume`）按它放回去。
+   * 只在本进程：续跑被拒和交回发生在同一次调用里。
+   */
+  resumed: Map<string, ResumedFrom>;
   /** 一次改图的草稿：它是哪一张在用的板的副本。落盘成功才换进那一张。 */
   readonly source?: Held;
+}
+/** 续跑之前那一步的状态与负责人。 */
+interface ResumedFrom {
+  readonly generation: number;
+  readonly state: NodeState;
+  readonly assignee: BoardAssignee | undefined;
+  readonly endedAtMs: number | undefined;
 }
 /** 允许的状态转换。**终态不可改写。** */
 export const ALLOWED: Readonly<Record<NodeState, readonly NodeState[]>> = {

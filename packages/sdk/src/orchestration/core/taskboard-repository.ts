@@ -34,6 +34,7 @@ export class BoardRepository {
     live.nodes = held.nodes;
     live.order = held.order;
     live.runs = held.runs;
+    live.resumed = held.resumed;
     for (const [run, board] of this.runOwner)
       if (board === live.ref.id && !live.runs.has(run))
         this.runOwner.delete(run);
@@ -126,6 +127,7 @@ export class BoardRepository {
         nodes,
         order: row.value.nodes.map((node) => node.id),
         runs,
+        resumed: new Map(),
         ...(row.value.keepFinished === undefined ? {} : { keepFinished: row.value.keepFinished }),
       });
       this.byKey.set(key, row.value.id);
@@ -154,6 +156,7 @@ export class BoardRepository {
         nodes: new Map(),
         order: [],
         runs: new Map(),
+        resumed: new Map(),
         ...(keepFinished === undefined ? {} : { keepFinished }),
       };
       await this.save(held);
