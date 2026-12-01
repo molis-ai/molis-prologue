@@ -55,7 +55,7 @@ App → session.entries({ key?, run? })
 
 ## 允许修改路径
 
-`packages/sdk/src/session/core/entries.ts`（新）、`session/core/records.ts`、`session/core/session.ts`、`session/core/export.ts`、`session/core/index.ts`、`session/api/index.ts`、`runtime/core/config.ts`、`composition/core/runtime.ts`、`src/index.ts`；`packages/sdk/test/session-app-entries.test.ts`、`test/session-app-entries.live.test.ts`；`docs/product/requirements/kernel/session/metadata.md`、`export.md`、`fork.md`、`docs/slices/requirement-order.md`、`docs/slices/README.md`。
+`packages/sdk/src/session/core/entries.ts`（新）、`session/core/records.ts`、`session/core/session.ts`、`session/core/export.ts`、`session/core/index.ts`、`session/api/index.ts`、`runtime/core/config.ts`、`composition/core/runtime.ts`、`src/index.ts`；`packages/sdk/test/session-app-entries.test.ts`、`test/session-node.live.test.ts`；`docs/product/requirements/kernel/session/metadata.md`、`export.md`、`fork.md`、`docs/slices/requirement-order.md`、`docs/slices/README.md`。
 
 ## 正常 / 失败 / 取消 / 恢复
 
@@ -67,7 +67,7 @@ App → session.entries({ key?, run? })
 ## 验证与完成标准
 
 1. `tsc` 两份；结构测试。
-2. `vitest run packages/sdk/test/session-app-entries.test.ts packages/sdk/test/session-app-entries.live.test.ts packages/sdk/test/session-metadata.live.test.ts packages/sdk/test/session-rewind.test.ts packages/sdk/test/session-fork*.test.ts`。
+2. `vitest run packages/sdk/test/session-app-entries.test.ts packages/sdk/test/session-node.live.test.ts packages/sdk/test/session-metadata.live.test.ts packages/sdk/test/session-rewind.test.ts packages/sdk/test/session-fork*.test.ts`。
 3. 真实 Node Host 证据：记一条 → 关 Runtime → 换 Runtime 重开 → 条目还在；导出包里字符串已脱敏且导入还原；清除后读不到。
 4. 模型看不见：一次 Agent 运行的实际请求体里没有条目内容（内存 Host 探针）。
 5. 变异测试：去掉分叉里的条目复制、去掉导出脱敏，对应用例变红。

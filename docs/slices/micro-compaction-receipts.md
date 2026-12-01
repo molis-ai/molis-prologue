@@ -39,5 +39,5 @@
 
 ## 验证与完成标准
 
-1. `tsc` 两份；`vitest run packages/sdk/test/context-micro-compaction.test.ts packages/sdk/test/context-micro-compaction.live.test.ts packages/sdk/test/agent-streaming-tools.test.ts packages/sdk/test/compaction-retention.test.ts`。
+1. `tsc` 两份；`vitest run packages/sdk/test/context-micro-compaction.test.ts packages/sdk/test/agent-node.live.test.ts packages/sdk/test/agent-streaming-tools.test.ts packages/sdk/test/compaction-retention.test.ts`。
 2. 变异：入历史时不填档位 → 经循环那条红；纯函数不认 `rereadable` → 两条红（2026-10-09 实测）。

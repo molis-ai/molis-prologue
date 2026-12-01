@@ -55,7 +55,7 @@ PEM 私钥块头、AWS 访问键 `AKIA…`、GitHub `ghp_/gho_/ghu_/ghs_/ghr_` �
 
 ## 允许修改路径
 
-`packages/sdk/src/workspace/core/secrets.ts`（新）、`workspace/core/mutate.ts`、`workspace/core/index.ts`、`workspace/api/index.ts`、`runtime/core/config.ts`、`kernel/core/error.ts`、`composition/core/runtime.ts`、`src/index.ts`；`packages/sdk/test/workspace-secret-scan.test.ts`、`test/workspace-secret-scan.live.test.ts`；`docs/product/requirements/modules/workspace/patch.md`、`packages/sdk/src/workspace/README.md`、`docs/slices/requirement-order.md`、`docs/slices/README.md`。
+`packages/sdk/src/workspace/core/secrets.ts`（新）、`workspace/core/mutate.ts`、`workspace/core/index.ts`、`workspace/api/index.ts`、`runtime/core/config.ts`、`kernel/core/error.ts`、`composition/core/runtime.ts`、`src/index.ts`；`packages/sdk/test/workspace-secret-scan.test.ts`、`test/workspace-node.live.test.ts`；`docs/product/requirements/modules/workspace/patch.md`、`packages/sdk/src/workspace/README.md`、`docs/slices/requirement-order.md`、`docs/slices/README.md`。
 
 ## 正常 / 失败 / 取消 / 恢复
 
@@ -67,5 +67,5 @@ PEM 私钥块头、AWS 访问键 `AKIA…`、GitHub `ghp_/gho_/ghu_/ghs_/ghr_` �
 
 1. `./node_modules/.bin/tsc -p tsconfig.typecheck.json --pretty false`；`./node_modules/.bin/tsc -p packages/sdk/tsconfig.build.json`。
 2. `./node_modules/.bin/vitest run packages/sdk/test/workspace-secret-scan.test.ts packages/sdk/test/patch-guards.live.test.ts packages/sdk/test/live-tree.test.ts packages/sdk/test/reachability.test.ts`。
-3. 真实 Node Host 证据：`packages/sdk/test/workspace-secret-scan.live.test.ts` 在真实临时目录里：扫中零写入且文件内容不变；不带密钥的写照常落盘；已有密钥行不动的改照常落盘。
+3. 真实 Node Host 证据：`packages/sdk/test/workspace-node.live.test.ts` 在真实临时目录里：扫中零写入且文件内容不变；不带密钥的写照常落盘；已有密钥行不动的改照常落盘。
 4. 关键两处做变异测试：去掉 `preparePatch` 里那一次扫、去掉「只扫新加的行」，对应用例必须变红。

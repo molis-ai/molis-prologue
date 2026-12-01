@@ -38,7 +38,7 @@ write / edit 落盘 → evidence.noteChange → afterWrite(path)（开关开 + �
 
 ## 允许修改路径
 
-`packages/sdk/src/scenario-pack/plugin/official.ts`、`runtime/core/config.ts`、`composition/core/{system-tools,runtime}.ts`；测试 `packages/sdk/test/coding-diagnose-after-write.test.ts`、`coding-diagnose-after-write.live.test.ts`、`scenario-pack.test.ts`（清单）；文档 `docs/product/requirements/modules/scenario-pack/pack.md`、`packages/sdk/src/workspace/README.md`、`docs/slices/{requirement-order,README}.md`。
+`packages/sdk/src/scenario-pack/plugin/official.ts`、`runtime/core/config.ts`、`composition/core/{system-tools,runtime}.ts`；测试 `packages/sdk/test/coding-diagnose-after-write.test.ts`、`workspace-node.live.test.ts`、`scenario-pack.test.ts`（清单）；文档 `docs/product/requirements/modules/scenario-pack/pack.md`、`packages/sdk/src/workspace/README.md`、`docs/slices/{requirement-order,README}.md`。
 
 ## 正常 / 失败 / 取消 / 恢复
 
@@ -48,12 +48,12 @@ write / edit 落盘 → evidence.noteChange → afterWrite(path)（开关开 + �
 
 ## 验证与完成标准
 
-1. `tsc` 两份；`vitest run packages/sdk/test/coding-diagnose-after-write.test.ts packages/sdk/test/coding-diagnose-after-write.live.test.ts packages/sdk/test/scenario-pack.test.ts packages/sdk/test/session-pack-bindings.test.ts`。
+1. `tsc` 两份；`vitest run packages/sdk/test/coding-diagnose-after-write.test.ts packages/sdk/test/workspace-node.live.test.ts packages/sdk/test/scenario-pack.test.ts packages/sdk/test/session-pack-bindings.test.ts`。
 2. 真实 Node Host：真文件写入后执行器真的跑 `node --check`，语法错原文回到模型的观察里。
 3. 变异：不调 afterWrite、忽略开关，对应用例变红。
 
 ## 落地记录
 
 - 代码：编码包第五样 `coding.diagnose-after-write`（`safe-read`，执行器缝 `coding.diagnostics`，`optional: true`）；`PackTool.optional`——**可选缝要在形状上说清**，绑定时 `requiredExecutorNames` 跳过它（原来任何声明的工具执行器都算必需，「可选」无处落）；`config.workspace.diagnoseAfterWrite`（默认 false）；`createSystemToolRunner({ afterWrite })`，`applyFilePatch` 在回执入账之后、返回之前调一次并把正文拼进观察；装配根只在开关开着时给这个字段，经同一个调用器、同一道门调包工具，执行器缺了 / 炸了只是观察里多一句。
-- 证据：`coding-diagnose-after-write.test.ts` 5 条（默认关零调用、开着同一次执行里回灌且写入照常、可选缝缺执行器包照样绑上、执行器炸了写入不受影响、包形状）；`coding-diagnose-after-write.live.test.ts` 1 条真实 Node Host（真文件、执行器真跑 `node --check`，`SyntaxError` 原文回到写入观察）。两处变异各自敏感：写完不调 3 红、忽略开关 1 红。包测试清单从四样改成五样（两处执行器辅助函数补诊断缝，重启用少一个执行器时可调数 3→4）。
+- 证据：`coding-diagnose-after-write.test.ts` 5 条（默认关零调用、开着同一次执行里回灌且写入照常、可选缝缺执行器包照样绑上、执行器炸了写入不受影响、包形状）；`workspace-node.live.test.ts` 1 条真实 Node Host（真文件、执行器真跑 `node --check`，`SyntaxError` 原文回到写入观察）。两处变异各自敏感：写完不调 3 红、忽略开关 1 红。包测试清单从四样改成五样（两处执行器辅助函数补诊断缝，重启用少一个执行器时可调数 3→4）。
 - 未跑：真实 Provider；真正的语言服务器执行器（归 App / 编码包仓库）。

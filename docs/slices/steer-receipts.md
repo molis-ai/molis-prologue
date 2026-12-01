@@ -123,7 +123,7 @@ App → projectInputReceipts(events) → 每条输入一行回执（纯函数，
   - `context/core/conversation.ts`、`context/core/index.ts`；
   - `agent/api/index.ts`、`agent/core/index.ts`、`model/api/index.ts`、`model/core/index.ts`、`index.ts`。
 - 测试：
-  - 新增 `packages/sdk/test/steer-receipts.test.ts`、`packages/sdk/test/steer-receipts-node.live.test.ts`；
+  - 新增 `packages/sdk/test/steer-receipts.test.ts`、`packages/sdk/test/session-node.live.test.ts`；
   - 受影响的既有用例，以及 public-surface 快照。
   - S1 收尾的干净包消费者：`packages/sdk/test/fixtures/steer-receipts-consumer.mjs`，由包外临时目录运行，只 import 已安装的公开包。
 - 文档：`control.md`、`requirement-order.md`、`docs/slices/README.md`、本文件。
@@ -157,7 +157,7 @@ App → projectInputReceipts(events) → 每条输入一行回执（纯函数，
    - 被打断的那一轮不报读到，下一次被留下的回复才报；
    - 让出收工、取消时投影给出 `unread`；
    - 来源为 app 的那条，在请求体里是数据包裹。
-4. **真实 Node Host**（`steer-receipts-node.live.test.ts`，回环真实 HTTP 流）：
+4. **真实 Node Host**（`session-node.live.test.ts`，回环真实 HTTP 流）：
    - 真实请求体里带着转向文本；
    - 读到、撤回与重放都与账一致；
    - 强杀后用新 Runtime 打开同一会话，投影结论不变。
@@ -168,7 +168,7 @@ App → projectInputReceipts(events) → 每条输入一行回执（纯函数，
 
 - 两份 `tsc`、SDK 构建通过。
 - 新用例 `steer-receipts.test.ts` 7 条（内存 Host，公开入口）全过：编号跨 Run 不重复；同键同文回原条、账上一笔、不再打断；同键异文冲突且之后照常；键 / 指向 / 来源不合法零变化；撤回同步移出、请求体里没有、账上一笔、再撤不多记；已放进上下文报 `AGENT_STEER_ALREADY_APPLIED`、没有这一条报 `AGENT_STEER_NOT_FOUND`；同一边界两条由同一次调用读到且 `callId` 等于那次的 `usage-recorded`、在终态之前；被打断的一轮不算读到；取消时「一直在队里」与「进了上下文没等到回复」分得开；应用的话在请求体里是数据包裹、下一跑历史里同样是数据、撤回的不出现。
-- 真实 Node Host `steer-receipts-node.live.test.ts` 2 条全过：回环真实 HTTP 流上补充、重放、冲突、撤回、应用通知，第二次真实请求体里有留下的、没有撤回的、通知是数据包裹；`steer-read.callId` 等于真实那次调用；关掉 Runtime 用同一块盘重开，账回放后回执一致。真实子进程收下两条补充后 SIGKILL，新 Runtime 收口前回执是「已接收」，收口后两条都是「没读到」、`endedBy` 为 `failed / RUN_INTERRUPTED`，零模型调用。
+- 真实 Node Host `session-node.live.test.ts` 2 条全过：回环真实 HTTP 流上补充、重放、冲突、撤回、应用通知，第二次真实请求体里有留下的、没有撤回的、通知是数据包裹；`steer-read.callId` 等于真实那次调用；关掉 Runtime 用同一块盘重开，账回放后回执一致。真实子进程收下两条补充后 SIGKILL，新 Runtime 收口前回执是「已接收」，收口后两条都是「没读到」、`endedBy` 为 `failed / RUN_INTERRUPTED`，零模型调用。
 - 变异：把「读到」改成取走就报，5 条变红（含打断、取消两条）；去掉撤回的同步移出，撤回用例变红。均已复原。
 - SDK 全量：320 个文件通过、6 个跳过；3647 条通过、20 条跳过（缺 Key / 环境），零失败。public-surface 快照有意更新，只多出 `InputReceipt`、`InputReceiptState`、`SteerReceipt`、`SteerSource`、`TakenSteer`、`projectInputReceipts` 六个名字。
 - 既有用例一处预期变化：`agent-control-settlement.test.ts` 原断言字面量 `steer-1` / `steer-2`，编号改由 Runtime 铸后改为对回执返回的编号断言（仍断言按收下顺序放进上下文）。
@@ -192,7 +192,7 @@ S1 边界保持：同键去重只在当前 Run 内；普通开场输入不在 pr
 - `pnpm exec tsc -p tsconfig.typecheck.json`：通过。
 - `pnpm --filter @prologue/sdk run build`：通过；运行前核对整机实际构建进程，无另一构建。其他工作树的测试未干预，本轮没有浏览器与全量回归。
 - `pnpm exec vitest run packages/sdk/test/steer-receipts.test.ts packages/sdk/test/agent-control-settlement.test.ts --maxWorkers=1`：16/16 通过。
-- `steer-receipts-node.live.test.ts` 与 `public-surface.test.ts`：6/6 通过，含真实回环 HTTP、磁盘重开、SIGKILL 后收口且零模型调用。实际命令还带了不存在的 `session-continuity.test.ts` 过滤项，Vitest 没选到该文件；不将其计入结果。重现有效命令：`pnpm exec vitest run packages/sdk/test/steer-receipts-node.live.test.ts packages/sdk/test/public-surface.test.ts --maxWorkers=1 --typecheck.enabled=false`。
+- `session-node.live.test.ts` 与 `public-surface.test.ts`：6/6 通过，含真实回环 HTTP、磁盘重开、SIGKILL 后收口且零模型调用。实际命令还带了不存在的 `session-continuity.test.ts` 过滤项，Vitest 没选到该文件；不将其计入结果。重现有效命令：`pnpm exec vitest run packages/sdk/test/session-node.live.test.ts packages/sdk/test/public-surface.test.ts --maxWorkers=1 --typecheck.enabled=false`。
 - S1-10：本轮构建后 `pnpm pack` 出包，独立临时目录通过 `file:` 依赖和 `pnpm install --offline --ignore-scripts` 安装，复制消费者脚本为 `verify.mjs`，`node verify.mjs` 通过。消费者检查真实请求正文、来源、去重、冲突、撤回、终态拒绝、readBy 对应 usage-recorded 和磁盘回放。没有使用 SDK 源码或源码目录的软链接。
 - `git diff --check`、消费者脚本 `node --check`：通过。
 - 未跑：SDK 全量、真实 Provider、Molis 生产入口、用户体验验收。上面的真实 HTTP 对端为本地脚本服务，不是外部模型。
