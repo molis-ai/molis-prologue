@@ -2,7 +2,20 @@
 
 ## A. 必须改
 
-（无。没有删除或改名的导出、错误码，没有新增必填参数，没有改了取值的类型；只有下面 C 节的可选字段。）
+没有删除或改名的导出、错误码，没有新增必填参数。**有一处类型放宽**（#199 之后的例外之一，只放宽）。
+
+### A1. `byteLength` 变成可选的那一处，以及没变的那些
+
+对照公开 API 快照（本刀前后的 diff，以及 #199 至今的 diff）与源码逐个核过：全部公开类型里只有 `ResourceDeclaration.byteLength` 一处从 `number` 改成可选，其余带 `byteLength` 的公开类型都没变。
+
+| 公开类型 | 现在 | 什么时候是 `undefined` | 调用方怎么处理 |
+|---|---|---|---|
+| `ResourceDeclaration.byteLength`（`ResourceStore.stage(declaration)` / `stageDerived(declaration, …)` 的**入参**） | 可选：`number` 或 `undefined` | 声明时不给：边产出边写、事先不知道多长的「流式暂存」。SDK 这时不在分配阶段判长度，改为每一笔 `write` 按单份上限 `maxBytes` 与共享总容量（已发布的，加上所有还没发布的暂存已写进来的字节）判，`publish` 时按实际写了多少记长度。给了的话照旧：超限在分配阶段失败，写满它才能发布。 | 只自己构造声明、传给 `stage` 的：不用改。**消费 App 里把 `byteLength` 当 `number` 读的地方（上限判断 / 分配缓冲区 / 累加）**，凡拿到的是一份 `ResourceDeclaration`（例如包了一层 `ResourceStore`、或把声明转手传递）的，要处理 `undefined`：做**上限判断**时，`undefined` 必须拒绝，或改为像 SDK 那样每一笔写时累计判，**不能当 0**（当 0 等于放过任意大的流）；**分配缓冲区**时不能按它预分配，要随写入增长，或发布后经 `readChunk` 流式读；做**累加统计**时跳过这一份并标为「长度未知」，发布后改用 `ResourceHandle.byteLength`。 |
+| `ResourceHandle.byteLength`（`stage(…).publish()` / `publishDurable()`、`publishHostBytes` / `publishHostBatch`、`ResourceStore.inspect()`（即 `runtime.resources.inspect()`）的返回） | 仍为 `number`，必有值 | 不会。流式暂存发布后，它就是实际写进来的字节数。`inspect()` 找不到时是整个返回 `undefined`，不是这个字段。 | 不用改。 |
+| `HostBackedInput.byteLength`、`IntakeItem.byteLength` | 仍为 `number`，必有值 | 不会 | 不用改。 |
+| Host 合同 `IntakeReceipt.byteLength`、`IntakeSource.byteLength`、`PatchReceipt.byteLength` | 仍为 `number`，必有值 | 不会 | 不用改。 |
+| `SpeechReceipt.byteLength`；`SystemToolInput` 里语音结果与 `readImage` 结果的 `byteLength` | 仍为 `number`，必有值 | 不会 | 不用改。 |
+| `ModelEvent`（`type: "turn-changes"`）的 `changes[].byteLength`、`AgentLoopInput.turnChanges()` 的 `byteLength`、`ChangeEvidence.byteLength` | 仍为 `number`，必有值 | 不会 | 不用改。 |
 
 ## B. 行为变了
 
@@ -34,7 +47,7 @@
 
 ## D. 注意事项
 
-- `ResourceDeclaration.byteLength` 变成可选：只自己构造声明的不用改；若有代码把别处传来的 `ResourceDeclaration` 的 `byteLength` 当 `number` 读，要处理 `undefined`。
+- `ResourceDeclaration.byteLength` 变成可选：见 A1 那张表。
 - `SOURCE_LIMIT_EXCEEDED` SDK 已不再抛，码暂留在 `PrologueErrorCode` 里以免改 App 类型；下一次允许改 App 接口时删。
 - 原件撤掉后派生仍能当派生用：App 若要「删原图连带删缩略图」，要自己把派生也 `revoke`。
 - 抽取分段会多调几次抽取器：原文多长、点了几块由调用方决定，每段都进同一本用量账。

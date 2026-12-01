@@ -5,10 +5,13 @@
 - 只列 SDK 公开面与可观察行为的变化，不列 App 内部文件。
 - 基线是 `@prologue/sdk@0.1.0-rc.4`（上游 `8c80bab3`）。
 - 最后一个改 Work 接口的 PR：#199，合入提交 909b992a4aa187c72e627e6abfe99fee28ca762b；此后各刀不改 Work 接口。
-  - 例外：R4-04（[tool-concurrency](./slimming-batch-113-work-swap/tool-concurrency.md)）把模型消息 `image.mediaType` 从 `"image/png"` 放宽为 `"image/png" | "image/jpeg" | "image/webp"`（只增值，统筹已批准）。
+  - 例外（都只放宽，不删不改名）：
+    - R4-16 #203（[resource-source](./slimming-batch-113-work-swap/resource-source.md) A1）：`ResourceDeclaration.byteLength` 从 `number` 改为可选（流式暂存不预给长度）。只有拿到别处传来的声明、把它当 `number` 读的代码受影响；其余带 `byteLength` 的公开类型都没变。
+    - R4-04 #204（[tool-concurrency](./slimming-batch-113-work-swap/tool-concurrency.md)）：模型消息 `image.mediaType` 从 `"image/png"` 放宽为 `"image/png" | "image/jpeg" | "image/webp"`（只增值，统筹已批准）。
+    - R4-08 #207（[workspace-relax](./slimming-batch-113-work-swap/workspace-relax.md) D）：`READ_ONLY_METADATA` 的字面元组变窄为 `[".git", "node_modules"]`。低影响：Work 没有引用它。
   - R4-09（[assembly-config](./slimming-batch-113-work-swap/assembly-config.md)）只加可选配置字段与可选参数（`config.tool.questionnaire`、`config.source.maxParallelReads`、`validateQuestionnaireAnswer` / `createSourceRegistry` 的可选末参），不改既有形状；行为变化见该文件 B 节。
-- 每条标出来源 PR。标「未合入」的仍在分支上，合入前可能还会变。
-- **之后新开的各刀**不再往本文件追加，把自己的条目写在 [各刀分文件](./slimming-batch-113-work-swap/README.md) 里（一刀一个文件，同样分 A / B / C / D）。换包时本文件与那个目录一起看。
+- 每条标出来源 PR。
+- **113-7 上游已收口（2026-11-30）**：#152–#179 的条目直接写在本文件；#180 起每一刀的条目写在 [各刀分文件](./slimming-batch-113-work-swap/README.md) 里。收口时已把各分片 A 节（必须改）全部并进本文件 A 节，并在文末列出 [分片索引](#分片索引)。**本文件 A 节 + 分片索引就是全集**：A 节可以直接对着改；B / C / D 的全文留在各分片里，按索引逐个看。没做、留给后续的项见 [未做清单](./slimming-batch-113-work-swap/not-done.md)。
 
 分四类：
 
@@ -32,12 +35,12 @@
 | #166 | `MemoryPromotionLatch` → `MemoryPromotionPolicy`（`{ policy, version, decide, onPromoted? }`，删 `undo`）；删 `MemoryPromotionPreparation`、`MemoryPromotionApplied`、`MemoryPromotionReceipt`、`MemoryPromotionPendingError`；删 `CandidateDecisionReceipt`、`CandidateBox.reconcileDecision`、候选态 `"cancelled"`；删 `verifyPurgeCoverage`（`bindMemory()`、`NodeRecoveryInspection`、`NodeRecoveryMaintenance` 三处）与 `MemoryPurgeCoverageInput` / `MemoryPurgeCoveragePage`；`MemoryPolicyAction` 改为 `"read" \| "write" \| "approve"`（矩阵 `actions` / `deniedActions` 要改写）；`MemoryAuthorizationRequest.action` 随之为三值；删矩阵 `read.unclassifiedModes`；`memoryKeywords(text, maxKeywords?)` |
 | #167 | `PackSource` → `PackageSource`（`{ kind: "inline" \| "directory" \| "git", … }`，git 用 `ref`）；`ToolContribution` → `ContributedTool`（`{ registration: ToolRegistration, executor }`）；`ScanVerdict` 与 `InstallDeps.scan`；`ToolIdempotency` → `ToolRegistration.idempotent?: boolean`；`ToolRegistration.version`、`ToolCallRequest.version`、`ToolCatalog.get(name, version)` 的第二参、`ToolCatalog.tombstone`；`PluginManifest.version`、`ScenarioPack.version`、`InstalledPlugin.version`、`InstalledPack.version`；`PackNeeds.executors`、`PackTool.optional`；`McpToolSpec.shapeFingerprint`、`fingerprintShape`；`permissionUnion` 返回 `PermissionSummary`（多 `contributedTools`）；`PackRoster.plannedBy` 可能为 `undefined` |
 | #168 | `PermissionMode`、`expandPermissionMode`、`PosturePreset`、`PosturePresetName`、`expandPosturePreset`、`ApprovalPosture`、`isPlanPosture`（experimental）、`assertModeAvailable` → `readAgentMode`；`createRuntime({ posturePreset, permissionMode })` → `createRuntime({ approvalPolicy })`；`Posture.approval` / `PostureInput.approval` 删除（`Posture` 只剩 `{ sandbox, network }`）；`ToolRegistration.gate` → `subjectOf?(args)`；`ToolRunner.ownedTools` / `asksUser` 删除 |
-| #170 | `@prologue/sdk/node`：`verifyNodeStorageContents`、`NodeStorageVerificationOptions`（离线取证删除，无替代）；`NodeRecoveryCloseFailure`（`close()` 幂等，失败是普通 `STORAGE_*` 错误）；`createHeadlessHost` / `HeadlessHost` / `HeadlessHostOptions` → `createNodeHost({ detached: true, allowedRoots, envCredentials, env })`，`credentialRefs` → `NodeHost.envCredentials`（引用或 `"missing"`）。`NodeHostOptions.memoryStorageFormat`、`exclusiveOwner` 删除；`memoryObservationCache` → `observationCache`；`NodeRecoveryInspectionInput` / `NodeRecoveryMaintenanceInput` 的 `memoryStorageFormat` 删除。`HostStorage.mountMemory`、`ScopedStorage.mountMemory()` 删除；`HostStorage.discard` 不再收 `syncDirectory`。`NodeRecoveryMaintenance.purgeMemory` 返回 `{ storageFiles }` → `{ status: "purged" \| "already-absent" }` |
-| #174 | `MAX_REQUEST_BYTES`；`PROBE_MAX_TOKENS` → `DEFAULT_PROBE_MAX_TOKENS`（16）；自带的 `SpeechAdapter` 删 `maxCharsPerCall`、`ImageAdapter` 删 `maxPerCall`；`assertSpeechRequest(request)` 只收一个参数；`TranscriptAdapter.readOutcome(body)` 只收正文；`createSpeechSurface` 的依赖 `host` 改为 `responses` + `maxAudioBytes` |
+| #170 | `@prologue/sdk/node`：`verifyNodeStorageContents`、`NodeStorageVerificationOptions`（离线取证删除，无替代）；`NodeRecoveryCloseFailure`（`close()` 幂等，失败是普通 `STORAGE_*` 错误）；`createHeadlessHost` / `HeadlessHost` / `HeadlessHostOptions` → `createNodeHost({ detached: true, allowedRoots, envCredentials, env })`，`credentialRefs` → `NodeHost.envCredentials`（引用或 `"missing"`）。`NodeHostOptions.memoryStorageFormat`、`exclusiveOwner` 删除；`memoryObservationCache` → `observationCache`；`NodeRecoveryInspectionInput` / `NodeRecoveryMaintenanceInput` 的 `memoryStorageFormat` 删除（已被 #199 取代：这两个类型整个删除）。`HostStorage.mountMemory`、`ScopedStorage.mountMemory()` 删除；`HostStorage.discard` 不再收 `syncDirectory`。`NodeRecoveryMaintenance.purgeMemory` 返回 `{ storageFiles }` → `{ status: "purged" \| "already-absent" }`（已被 #199 取代：`NodeRecoveryMaintenance` 整个删除，改用 `runtime.memory.purge`） |
+| #174 | `MAX_REQUEST_BYTES`；`PROBE_MAX_TOKENS` → `DEFAULT_PROBE_MAX_TOKENS`（16）；自带的 `SpeechAdapter` 删 `maxCharsPerCall`、`ImageAdapter` 删 `maxPerCall`；`assertSpeechRequest(request)` 只收一个参数（已被 #199 取代：`assertSpeechRequest` 不再导出）；`TranscriptAdapter.readOutcome(body)` 只收正文；`createSpeechSurface` 的依赖 `host` 改为 `responses` + `maxAudioBytes` |
 | #175 | `CompactionInvariants.systemToolNames`（删掉这个字段即可，不用换成别的） |
 | #176 | `QueryCursor.fingerprint`；`QueryFailure` 去掉 `"row-limit"` / `"byte-limit"`；`artifacts.promote(ref, authorized)` → `promote(ref)`（幂等）；`readQueryBlock(deps)` 只收 `{ store }` |
 | #177 | `ELICIT_LIMITS`；`McpAuthPort.awaitLoopbackCallback` → `listenLoopbackCallback`（返回 `{ redirectUri, callback, close }`），并新增 `randomToken()`、`sha256Base64Url()`；`McpAuthStore.authorize` 入参改为 `{ request, tokenEndpoint, open, callbackTimeoutMs }`；`McpAuthStore.logout(connectionId, ref?)`（进程重启后要带上当初存下的 `holding.ref`，否则报 `MCP_AUTH_FAILED`）；`ElicitReply.content` 的值可能是 number / boolean；`elicitReplyFrom` 第二个参数为 `ElicitPick[]`；`HttpServerSpec.onElicit(request, { signal })` |
-| #162 | `CharacterState`、`CharacterRegistry.publish`、`MAX_SKILL_BODY_CHARS`（改为可配 `maxBodyChars?`）、`assertIndexFrozen`、`assertPinnedSource` → `assertSkillSource`；`freeze` / `prepareHandoff` 不再收 `knownTools`；Skill / Character 及其引用上的 `version`，角色的 `state` / `memoryPolicy`，Skill 的 `autoSelectable` / `shape` / `fingerprint` / `forAutoSelection`；`SkillResource.kind` 改为任意字符串；`persona` 改为可选 |
+| #162 | `CharacterState`、`CharacterRegistry.publish`、`MAX_SKILL_BODY_CHARS`（改为可配 `maxBodyChars?`）、`assertIndexFrozen`、`assertPinnedSource` → `assertSkillSource`（已被 #199 取代：`assertSkillSource` 也不再导出）；`freeze` / `prepareHandoff` 不再收 `knownTools`；Skill / Character 及其引用上的 `version`，角色的 `state` / `memoryPolicy`，Skill 的 `autoSelectable` / `shape` / `fingerprint` / `forAutoSelection`；`SkillResource.kind` 改为任意字符串；`persona` 改为可选 |
 
 ### 删除或改名的错误码
 
@@ -89,6 +92,103 @@ App 若按错误码分支，要改：
 - **规则 `effect`**：`"hard-deny"` 改为 `effect: "deny", floor: true`；`"approved"` 改为 `effect: "allow", standing: true`。旧值不再报错，而是按最严的 `deny` 算（不带地板、不算人批过），所以记住的批准会失效、硬地板会变成普通拒绝。插件清单、场景包里写旧的 `"hard-deny"` 直接被拒。
 - **`EffectKind`**：`safe-read` → `read`，`mutate-local` → `local_write`，`mutate-external` / `user-visible` / `unknown` → `external_send`（或按真实副作用选 `exec` / `destructive`）。认不得的值一律按 `external_send` 算：读会被当成往外送去问。
 - **导出**：删 `ReadMode`；`readAgentMode(name)` 直接返回 `AgentMode`；删 `ModeLimits.approvalTier`。
+
+### 各刀分片里的必须改（#180 起，收口时并入）
+
+> **早期条目有的已被后续刀取代，以最后一刀为准。** 上面 #152–#179 各条照当时写下，后来又被改动的已在原条后注明「（已被 #xxx 取代：…）」；B / D 节同样处理。照着改时，以注明的那一刀为准。
+
+下面逐刀列出各分片 A 节里的全部条目。A 节为「无」的分片（agent-loop-defaults、assembly-config、behaviour-tail、effect-policy-items、host-contract-c、model-session-tree、official-defaults、queue-background-waits、recovery-isolation、streaming-append、subagent-recovery、taskboard-schedule、ui-control-testing、workspace-relax）不再列。逐字示例与上下文见各分片。
+
+**#180 [rootref](./slimming-batch-113-work-swap/rootref.md)**
+- 删除导出 `APP_MODE_SYSTEM_TOOLS`、`APP_MODE_SURFACE_TOOLS`（用它们做 UI 或校验的，改用自己的 `toolNames`）。
+- `startAgentRun` 删除 `workspace`：`"app"` / `"none"` 改为不传 `rootRef`，`"required"` 改为直接传 `rootRef`。`FrozenStart` 与 `freezeStart` 入参同样删 `workspace`。
+- `assembleAgentContext`（`context-pack` 槽）删除 `workspace: "none"`，改为不给 `reader` / `workingDirectory`。
+
+**#181 [session-relax](./slimming-batch-113-work-swap/session-relax.md)**
+- `MAX_OBJECTIVE_CHARS`、`MAX_OBJECTIVE_CONDITIONS`（experimental）→ `DEFAULT_OBJECTIVE_LIMITS`（`{ maxChars: 500, maxConditions: 8 }`）与类型 `ObjectiveLimits`；上限改走 `config.session.maxObjectiveChars` / `maxObjectiveConditions`。
+- `SessionExport.digest` 删除：导出不再写、导入不再核（旧包上的当认不得的键忽略）。
+- `RunCompletion`（`collectRun` 的返回）改成联合：收集到上限时是 `{ ref, text, reportedModels, usage, truncated: true }`，`state` / `terminal` 为 `undefined`。
+- `RewindPlan` 多一个必有字段 `scope`（自己拼的要补）；`sessions.previewRewind` 入参改为联合（`scope: "conversation-only"` 时 `rootRef` 可省），`sessions.rewind` 的 `rootRef` 改为可选；`planRewind` / `applyRewind` 的 `workspace` 改为可选（有检查点时仍须给）。
+
+**#182 [hooks-relax](./slimming-batch-113-work-swap/hooks-relax.md)**
+- 删除导出 `CARD_KINDS`；删除错误码 `CARD_KIND_UNKNOWN`（卡片类型开放）。
+- `assertFixtureUsable(fixture, { allowRecorded })` → `assertFixtureUsable(fixture)`。
+- 自己实现 `HookBus` 的：`register` 多一个可选 `options?: HookRegisterOptions`；自己实现 `EventSubscription` 的：多一个必填 `ready: Promise<void>`。
+- `AuditKind` 多了 `model-activity`、`waiting`、`control`、`subagent`、`context`、`inbound-flagged`、`run-tripped`。
+
+**#183 [memory-authorize](./slimming-batch-113-work-swap/memory-authorize.md)**
+- 删除导出 `MemoryRecallAuthorizationRequest`、`MemoryRecallGrant`、`MemoryManagementAuthorizationRequest`、`MemoryManagementGrant`、`MemoryAdoptionAuthorizationRequest`、`MemoryPurgeInspection`、`MemoryPurgeInspectionAuthorizationRequest`。
+- `MemoryAuthority` 的 8 个回调合成一个 `authorize(request) → Promise<{ allowed, revoked? }>`：`authorizeRecall` / `authorizeManagement` / `authorizeAdoption` / `authorizePurgeInspection` 并进它、按 `operation` 区分；`assertCurrent` / `assertPurgeInspectionCurrent` 改为在决定里返回 `revoked: AbortSignal`；`authorizeEach`、`readInput` 删除。
+- `MemoryAuthorizationRequest` 改为 `{ appId, action, operation, origin, context, scopes, refs?, purgeSelection? }`（`origin`：`"model" | "app" | "policy"`），不再带正文、分类、证据、来源和 `readMode`。
+- `MemoryPage.scanned` 收窄为 `number`，`MemoryPage.stopped` 与 `RecallResult.stopped` 去掉 `"unknown"`，`MemoryPage.cost` 改为 `Readonly<MemoryScanCost>`。
+
+**#184 [subagent-inherit](./slimming-batch-113-work-swap/subagent-inherit.md)**
+- 删除导出 `assertNoImplicitInheritance`；删除错误码 `DELIVERY_SCOPE_REQUIRED`。
+- `SubagentRequest.tools` 变为可选（`undefined` 意思是承接父亲的全部）。
+- `CacheSafeForkPlan.network.web` 从 `false` 改为 `boolean`；`CacheSafeForkInput.sharedPrefix[].role` 从 `"user"` 改为 `"user" | "assistant"`。
+- `SubagentEnvelope` 多了可选 `memory?: SubagentMemoryRecipe`。
+
+**#188 [memory-single-table](./slimming-batch-113-work-swap/memory-single-table.md)**
+- `MemoryEntry` → `MemoryRecord`（所有返回记忆条目的入口），新增必有 `status: MemoryStatus`（`"candidate" | "active" | "disabled"`）；`MemoryRecord` 去掉 `paused`，停用只有 `disabled`；`MemoryStore.pause` 删除（改用 `disable`）；`MemoryManagementFilter.states` 取 `MemoryStatus[]`；批量 `kind: "pause"` 删除；`MemoryRevision` 删 `paused`、加 `status`；`ExportedMemoryState` 删 `"paused"`。
+- 删除导出 `ScopedCandidate`、`StoredCandidate`、`CandidateRowStore`；候选引用改为 `ExactRef<"memory">`，`accept` / `promote` 返回同一 ref（版本 +1、`status: "active"`）。
+- `CandidateBox` 删 `hydrate`、`discard`、`expire`、`purge`（改用 `memory.hydrate` / `memory.remove` / `memory.purge`）；`get` / `list` 只返回待定候选；`propose` / `accept` / `promote` / `settleInto` 返回 `MemoryRecord`。
+- `MemoryScopeScanInput.kind`、`MemorySessionPurgePreviewInput.kind` 删除；`MemoryPurgePreviewItem` 去掉 `kind`、`state` 取 `"candidate" | "active" | "disabled" | "tombstoned"`、`sources` 只在有持久来源身份时出现；`MemoryAccessTarget` 的 `paused?` / `disabled?` 改为 `status`。
+- `MEMORY_ROW_SHAPE` 1 → 2；`MemoryRowStore` 新增可选 `putBatch`（自带 `store` 不实现时 `settleInto` 报 `RUNTIME_MODULE_UNAVAILABLE`）；存储 kind `memory-candidates` 删除，旧格式不迁移。
+
+**#190 [tool-timeouts](./slimming-batch-113-work-swap/tool-timeouts.md)**
+- `bounded-script` 从 `SYSTEM_TOOL_NAMES` / `SystemToolName` 删除：Work 的工具目录、角色档案、授权名单、场景包里都要删掉这个名字（留着只会被滤掉并记 `tool-names-ignored`）。
+- `AuditKind` 多了 `tool-timeout-clamped`；自己实现 `ResolvedConfig` 的：`tool` 多一个必填 `quickTimeoutMs: number`。
+
+**#191 [host-keychain-strict](./slimming-batch-113-work-swap/host-keychain-strict.md)**
+- 只涉及 Rust crate `prologue-host-tauri` 的 `testing` 模块（集成测试用，不是公开 API），Work 不需要改代码：`testing` 只在 `testing` 特性下有；测试凭据写到 `prologue.test.credential`；`Storage::new` 不再公开，测试只能经 `Storage::with_key_id`（落在 `prologue.test.storage`）。
+
+**#192 [runtime-function](./slimming-batch-113-work-swap/runtime-function.md)**
+- **用 `runtime.idempotent` 包命令、靠抛错表示结果未知的，必须改抛 `outcomeUnknown(message)`**，否则键会被放开、同键再来会重跑。
+- `createRuntime` 删除入参 `disable`；删除错误码 `RUNTIME_HARD_BOUNDARY_LOCKED`。
+- `SLOT_NAMES` / `SlotName` 去掉 `"host"`（`runtime.assembly.slots.host` 没了）；删除 `ASSEMBLED_ONLY_SLOTS`、`AssembledOnlySlot`；`HARD_BOUNDARIES` 去掉 `"system-tool-atoms"`。
+- 删除 `runtime.inspectFunction`、`FunctionEngine.inspect`、`FunctionPhase`；`FunctionAttempt` 去掉 `phase`、`deadlineAtMs`，`receipt` 必有；查结果改用 `runtime.replayFunction(key)`。
+- `FunctionRunInput.idempotencyKey`、`FunctionReceipt.idempotencyKey` 变为可选；`createFunctionEngine` 删除依赖 `now`。
+- `runtime.idempotent` 不再接受命令名 `agent-start`（报 `RUNTIME_OPTIONS_INVALID`）。
+
+**#193 [host-contract-a](./slimming-batch-113-work-swap/host-contract-a.md)**
+- `ModelAuthScheme` 多了 `"none"`：对 adapter 的 `authScheme` 穷举 `switch` 的补一支。
+- Host 协议 `1.0` → `2.0`（`HOST_PROTOCOL_MAJOR`）：自己写死 `major: 1` 的改成读这个常量。
+- Tauri（示例 App）：Rust 侧删 `HostGrants` / `init_with_grants`，能力档改为构建期推出（`build.rs` 调 `emit_host_grants()`，入口用 `init!()` 或 `init_granted(&[...])`）；`testing::init()` / `init_granted(tiers)` 同步；Tauri 线协议 `model_network_prepare` 收 `ModelNetworkPrepareRequest`、正文与读回字节为 base64、`network_allow` 多必填 `hook`；契约 crate 删 `HandshakeRequest` / `CredentialWriteRequest`。
+
+**#194 [composition-misc](./slimming-batch-113-work-swap/composition-misc.md)**
+- `AuditKind` 多了 `hook-detached-failed` 与 `effect-reconciled`。
+- 自己实现 `SubagentRegistry` 的：`claim` 第一个参数删 `onParentUncertain`，接口删 `notifyUncertainAncestors`。
+- 自己实现 `Session.startRun` 的：`options` 多可选 `onCarried?: (taken) => void`。
+
+**#195 [agent-args](./slimming-batch-113-work-swap/agent-args.md)**
+- 删除导出 `MAX_TODO_ITEMS`（根入口）、`MAX_TODO_CHARS`（experimental）→ `DEFAULT_TODO_LIMITS`（`{ maxItems: 100, maxChars: 1000 }`）与 `TodoLimits` / `TodoTrim`，上限归 `config.agent.todo`。
+- 删除错误码 `MODEL_TOOL_NOT_DECLARED`、`AGENT_STEER_NOT_FOUND`、`AGENT_STEER_ALREADY_APPLIED`；新增 `GUARDRAIL_NOT_FOUND`（开始输入点了没装的护栏，原来是 `AGENT_START_WIDENS_ACCESS`）。
+- `model-response-repair` 的 `reason` 去掉 `"tool-not-declared"`。
+- `AgentControl.withdrawSteer` 返回 `Promise<SteerWithdrawal>`；`AgentControl.sleep` 返回的 `SleepReceipt` 多 `ms`；`TodoList.replace` 返回 `TodoTrim`。
+- `AgentStartInput.mount.sources` / `mount.artifacts` 可为 `"all"`；`freezeStart` 入参 `defaultMode` → `planFirst?: boolean`、`available` 多可选 `searchableSources`、不给 `start.idempotencyKey` 报 `AGENT_START_INVALID`。
+- `SystemToolInput.surfaces` 多可选 `limits`；`handOff` 窄口结果多 `unchanged?: true`；`sleep` 窄口结果多 `ms`。
+- `runtime.findAgentStart("")` 报 `AGENT_START_INVALID`。
+- `StartRunInput.credentialRef` 与 `runtime.probeModel({ credentialRef })` 变为可选。
+
+**#197 [host-contract-b](./slimming-batch-113-work-swap/host-contract-b.md)**
+- Host 线协议升到 `3.0`，原生壳与 SDK 必须同一次发布；自己写 Host 的握手报 `protocol.major: 3`。
+- 命令型钩子的事件正文改从 stdin 读（不再追加成最后一个参数）。
+- `openMcpStdio` / `stdioHandshake` 入参去掉 `sleep`；`McpStdioDiagnostic.reason` 只剩 `"proxy-userinfo"`。
+- 自己包 Host 并转发的：`readInteractive` 递 `waitMs`；`runCommand` / `startBackgroundCommand` / `openInteractive` 递 `stdin`、`envWithoutUserinfo`。
+- Tauri（示例 App）：`init()` / `init_granted` / `init!()` 返回 `HostPlugin<R>`；`Processes` 的 `run_command` / `start_background` 末尾多 `&SpawnOptions`、`open_interactive` 末尾多 `env_without_userinfo`、交互读改为 `read_interactive(id, cursor, wait_ms)`；`clamp_process_output_window` 收 `Option<f64>`。
+
+**#199 [errors-exports](./slimming-batch-113-work-swap/errors-exports.md)**（最后一个改 Work 接口的 PR）
+- 错误码零增删改名（258 个，按码穷举的 `switch` 不用动）。
+- `@prologue/sdk/node` 删除离线取证句柄：`openNodeRecoveryInspection`、`openNodeRecoveryMaintenance`、`NodeRecoveryInspection`、`NodeRecoveryInspectionInput`、`NodeRecoveryMaintenance`、`NodeRecoveryMaintenanceInput`、`SessionWaitInspectionInput`、`SessionWaitPage`。替代见分片 A2（按原 `PurgePreview` 调 `sessions.purge`、按同一 `operationId` 调 `memory.purge`，都要先起 Runtime）。
+- `@prologue/sdk` 删除 17 个 `assert*` 守卫与 12 个常量；`@prologue/sdk/experimental` 删除 8 个（完整名单见分片 A3 / A4）。
+- 形状变化：`MemoryRecord.disabled.reason`（及 `MemoryRevision`、`ExportedMemoryState` 停用分支、批量 `disable`）变为可选；`MemoryStore.disable` 的 `reason` 可为 `undefined`；`DispatchProof` `known-not-happened` 的 `why` 变为可选。
+
+**#203 [resource-source](./slimming-batch-113-work-swap/resource-source.md)**（#199 之后的接口例外，只放宽）
+- `ResourceDeclaration.byteLength`（`stage` / `stageDerived` 的入参）从 `number` 改为可选：不给就是流式暂存，发布时按实际写入记长度。消费 App 里把它当 `number` 读的地方要处理 `undefined`：上限判断时拒绝或改为逐笔写时判，**不能当 0**；不能按它预分配缓冲区；累加时标为长度未知。`ResourceHandle.byteLength`（含 `inspect()` 的返回）及其余带 `byteLength` 的公开类型仍为 `number`，必有值。逐个类型的核对见 [resource-source A1](./slimming-batch-113-work-swap/resource-source.md#a1-bytelength-变成可选的那一处以及没变的那些)。
+
+**#204 [tool-concurrency](./slimming-batch-113-work-swap/tool-concurrency.md)**（#199 之后唯一的接口例外，统筹已批准）
+- 类型放宽（只增值）：模型消息 `tool-result` 上的 `image.mediaType` 从 `"image/png"` 放宽为 `"image/png" | "image/jpeg" | "image/webp"`。对它穷举判断、或赋给只收 `"image/png"` 的变量的代码要多收两个值。
+- 测试断言要跟着改（不改产品代码）：超长观察现在留开头和结尾、中间一行写省略了几行几字节，断言「观察里**没有**输出末尾」的测试会变红。逐字格式见分片 A 节。
 
 ## B. 行为变了
 
@@ -153,7 +253,7 @@ App 若按错误码分支，要改：
 
 19. **授权请求带细粒度 `operation`。** `MemoryAuthorizationRequest` 除三值 `action` 外带 `operation: MemoryOperation`（`save`（有 `before` 时为编辑）/ `propose` / `accept` / `promote` / `read` / `manage-read` / `delete`）。删除从不被矩阵拦，只由 App authority 决定；要只拒删除，按 `operation === "delete"` 判断。`manual` 预设因 `write` 涵盖提议而允许 propose；`deniedActions: ["read"]` 同时关掉管理读。
 20. **清除的不存在结果分清。** 只有调用方点名的 scope/owner 上保留了已清除墓碑才回 `already-absent`（成功）；点名身份上什么都没有回 `STORAGE_NOT_FOUND`；本 Runtime 已在别的 scope/owner 下见过这条时回 `MEMORY_SCOPE_DENIED`。不点名身份、条目已不在时仍幂等成功。
-21. **半途决定的候选可直接删。** 已占用但未完成接受/晋升的候选可直接 `discard` / `expire` / `purge`，在线/离线删除预览把它列为普通可清除项，不再报 `STORAGE_RECONCILE_REQUIRED`。旧的 `cancelled` 候选按 `discarded` 读出。
+21. **半途决定的候选可直接删。**（已被 #188 取代：`CandidateBox` 的 `discard` / `expire` / `purge` 已删，改用 `memory.remove` / `memory.purge`，见 [memory-single-table](./slimming-batch-113-work-swap/memory-single-table.md)。）已占用但未完成接受/晋升的候选可直接 `discard` / `expire` / `purge`，在线/离线删除预览把它列为普通可清除项，不再报 `STORAGE_RECONCILE_REQUIRED`。旧的 `cancelled` 候选按 `discarded` 读出。
 22. **关闭半途决定会封住正式目标。** 关闭前在这条候选自己的删除授权下封住该决定的正式目标，另一 Runtime 迟到的提交失败、不留正式条目：
     - 创建：目标地址留一条无正文墓碑（不带 `sessionRef`），迟到创建报 `MEMORY_NOT_ACCEPTED`。
     - 替换：未被动过的目标正文、元数据、`updatedAtMs` 不变，领域版本前进一版。仍持有旧版本的读者/编辑者下一次修改得到 `STORAGE_CONFLICT`；该条历史（含导出）多一条与当前相同的修订。
@@ -192,7 +292,7 @@ App 若按错误码分支，要改：
 ### 审批默认与界面（效应 5 档，#168）
 
 35. **没有规则时不再一律拒绝**：读和本机写同域默认放行（`via: "scope_default"`），跑命令按审批档（默认 `ask-external` 下问，`auto` 下放），往外送和破坏默认问。地板（硬拒绝表、组织 / 项目拒绝）和显式拒绝照旧在前。
-36. **闭集工具按真实副作用定级**：抓网页、联网搜索、转写、停命令、提问、编排壳（派子 Agent、跑脚本、调 Skill、接管、转向）、建会话 / 分叉、任务图几样、离开计划都归 `read`，不再弹审批；跑命令、`start-command`、`command-input`、`bounded-script` 归 `exec`；MCP 工具归 `external_send`。抓网页、联网搜索、转写算读、不问，SSRF 地址闸与只读模式的出网开关照旧（用户 2026-11-29 裁决）。
+36. **闭集工具按真实副作用定级**：抓网页、联网搜索、转写、停命令、提问、编排壳（派子 Agent、跑脚本、调 Skill、接管、转向）、建会话 / 分叉、任务图几样、离开计划都归 `read`，不再弹审批；跑命令、`start-command`、`command-input`、`bounded-script`（已被 #190 取代：这个工具已从闭集删除）归 `exec`；MCP 工具归 `external_send`。抓网页、联网搜索、转写算读、不问，SSRF 地址闸与只读模式的出网开关照旧（用户 2026-11-29 裁决）。
 37. **只读（计划）模式能跑只读命令**（`git status` / `git diff` / `git log` 等点名名单），文件仍不许改。名单不收 `env`；`node --version` 只认整条；git 查看命令拒 `--output*` / `--ext-diff` / `--textconv`，`git diff` / `log` / `show` 交给 Host 前补上 `--no-ext-diff --no-textconv`。
 38. **交互进程**：开进程时那一次批准也盖住这一跑里往它 stdin 写的内容。
 39. **界面操作按站点问一次**：点、打字、跳页、按键、拖动、菜单、切应用归 `external_send`，主体是那一家（origin / 应用身份）；批准并记住后同一家不再问，换一家照样问。悬停、滚动、等待归 `read`，不问。上传、收不回的动作（现为 `destructive`）、占位页（`about:blank`、`desktop:no-app`）上的批准只记那一个动作；整家的批准盖不住上传。收不回的动作批准并记住后，同一家以后同类的收不回动作不再问；只点批准、没记住的，每次照问（用户 2026-11-29 裁决）。跨源跳页按目的地判（没批过就问一次）。
@@ -227,7 +327,7 @@ App 若按错误码分支，要改：
     - 列表和批量观察跳过读不出的那一行，在 `damaged` 里点名，游标照常。
     - 精确 `get` 仍报 `STORAGE_RECONCILE_REQUIRED`；按版本 0 写可以覆盖它，`purge` 能删掉它。
 44. **列表游标格式变了**：现在是 `~<id>`；升级前保存的游标报 `STORAGE_KEY_INVALID`，从头再列即可。
-45. **恢复句柄**：
+45. **恢复句柄**（已被 #199 取代：inspection / maintenance 句柄整个删除，见 [errors-exports](./slimming-batch-113-work-swap/errors-exports.md) A2）：
     - inspection 只读打开，盘上什么都不变（不建库、不建 `-wal`/`-shm`、不切日志模式）。
     - inspection / maintenance 打开时鉴权一次，之后每次调用只过 App 的同步 `assertCurrent` 与取消。
     - `purgeMemory`：已完成的清除（点名身份上留着已清除墓碑）答 `already-absent`；点名身份上什么都没有报 `STORAGE_NOT_FOUND`（与记忆一节的口径相同）。
@@ -265,7 +365,7 @@ App 若按错误码分支，要改：
 
 63. **协议版本按集合协商。** 握手报 2025-11-25，接受 2025-06-18 / 2025-03-26 / 2024-11-05（HTTP 不收 2024-11-05）；集合外的报 `MCP_PROTOCOL_UNSUPPORTED`。
 64. **只读请求不进对账。** 清单、`resources/read`、`prompts/get`、`ping` 超时或取消报普通的 `MCP_CALL_FAILED` / `CANCELLED`。`tools/call` 结果未知时默认仍进对账；只有 App 对那台服务器设了 `trustReadOnlyHint: true`，标了 `readOnlyHint` 的工具才按普通失败报（用户 2026-11-29 裁决：SDK 默认不信）。
-65. **征求（elicitation）。** 支持文字、数、整数、是 / 否、枚举全题型；删掉 10 字段 / 20 选项 / 500 字的上限（等人账本自己的题数上限仍在，另一刀改成配置）；JSON-RPC id 认字符串。HTTP 也能转发征求；在 Node Host 上等人答的那段不计入请求超时，`onElicit` 拿到取消信号，调用结束后迟到的答复不再送出。
+65. **征求（elicitation）。** 支持文字、数、整数、是 / 否、枚举全题型；删掉 10 字段 / 20 选项 / 500 字的上限（等人账本自己的题数上限仍在，另一刀改成配置——已由 #213 改为 `config.tool.questionnaire`，见 [assembly-config](./slimming-batch-113-work-swap/assembly-config.md)）；JSON-RPC id 认字符串。HTTP 也能转发征求；在 Node Host 上等人答的那段不计入请求超时，`onElicit` 拿到取消信号，调用结束后迟到的答复不再送出。
 66. **OAuth 与环境。** 先起回环端口再拼 `redirect_uri`（`:0` 可用）；令牌端点有超时、不跟重定向；`client_secret` 可选；登出幂等，并且只报 Host 确认过的销毁。MCP 子进程多拿到 `TMPDIR`、`USER`、`XDG_*`、代理变量（`SSH_AUTH_SOCK` 仍拦）；走缺省名单时，代理变量的值带账号密码的那一个不传，并经 `onDiagnostic` 报一条不含值的诊断；读不到进程环境的 Host（如 Tauri WebView）缺省名单里的代理变量一律不传；App 在服务器自己的 `envAllowlist` 里点名的照传。资源和提示清单自动分页，最多 `maxListPages` 页（默认 100），拉不完的在快照里标 `truncated`；资源内联阈值 32768 字。
 
 ### 权限口撤销（#178）
@@ -274,9 +374,9 @@ App 若按错误码分支，要改：
 73. **`grantId` 随 Effect 落盘。** 重启后撤销照样命中；SDK 没在听时被撤的授权，重启后同一笔再准备会重新过门，不沿用旧的放行。
 74. **身份与根在准备那一刻定在这一笔上。** 随这一笔落盘，之后 `check` / `recordGrant` 只认它。只有不带 `origin.run` 的提案用 Runtime 级身份；带 `origin.run` 但查不到登记的（含旧记录）不问 `check`、按「问」处理，「记住」只批一次。子代理的身份在派出时按孩子会话落盘，续跑、重启后的恢复都认它；找不到记录的孩子会话同样按「问」处理，绝不用 Runtime 级身份。没有 `rootId` 的路径不调 `recordGrant`，App 交回的候选也盖不住它。
 
-### Host（本 PR）
+### Host（#179）
 
-67. **只读打开 `node_modules/` 与 `.git/HEAD`。** 写照旧拒；`.git` 其余（`config`、对象库）与 `.prologue` 连读也拒；在路径原样和真实路径上各核一次，符号链接绕不过去。桌面端列目录也能看到 `node_modules` / `.git`。
+67. **只读打开 `node_modules/` 与 `.git/HEAD`。** 写照旧拒；`.git` 其余（`config`、对象库）与 `.prologue` 连读也拒（`.prologue` 部分已被 #207 取代：按档位可读可写，见 [workspace-relax](./slimming-batch-113-work-swap/workspace-relax.md) B2）；在路径原样和真实路径上各核一次，符号链接绕不过去。桌面端列目录也能看到 `node_modules` / `.git`。
 68. **读大文件。** `readBytes` 按调用方给的窗口分块读，摘要始终是整份文件的；读到打开时量出的大小为止（一直在追加的文件也读得完）。列目录不再截在 256 条，按名字排序返回全部。
 69. **命令。** 仍不经 shell。环境只拦注入类变量（`LD_*`、`DYLD_*`、`NODE_OPTIONS`、`RUBYOPT`、`PERL5OPT`）、名字像密钥的变量和 `SSH_AUTH_SOCK`，`PYTHONPATH`、`AWS_REGION`、`GITHUB_REF` 等研发变量照传。`PATH` 只去掉 `.`、空项和相对项。可以直接跑根里的本地脚本（按真实路径；指向根外的符号链接、受保护目录、绝对路径拒）；根内可 `rm` / `rmdir` / `chmod`：每个路径参数都要在根内、不是根本身、不是受保护元数据，带 `..` 的一律拒，`chmod` 的模式按 GNU 规则认。`sudo`、`mkfs`、`dd`、`chown`、`shutdown`、`reboot` 等永远拒（按文件名认，改名或符号链接也拒）。主进程退出 1 秒后返回退出码并清掉同组残留；关闭交互会话后再读一次返回 `done: true`，读到之后记录才回收；长输出保留头尾、中间一行写明省略了多少字节。
 70. **派出与网络。** 期限过了的派出许可也能正常收口（不再卡成 `unknown`）。web / mcp 通道可以 `GET`；Node Host 上 500 与 529 算「对方说重试」（Tauri 不变）。Tauri 握手里 `enterpriseNetwork.proxy` 如实报 `none`。
@@ -296,23 +396,18 @@ App 若按错误码分支，要改：
 - 插件 / 场景包 / 工具（#167）：`createRuntime({ packResolver })`、`PackResolver`、`PackResolution`；`AuditKind "pack-restore-failed"`；`PermissionSummary.contributedTools`（贡献的工具及各自副作用种类，给安装征求同意用）；`PluginManifest.name?` / `official?`、`ScenarioPack.name?` / `official?` / `source?: PackageSource`；`PluginSource.digest?`。
 - 效应 5 档（#168）：`ApprovalPolicy`、`ApprovalTier`、`ApprovalStance`、`resolveApprovalPolicy`、`Runtime.approval`；`DecisionVia`、`effectKindOf`；`readAgentMode`（#172 起直接返回 `AgentMode`）、`KnownModeName`；`ToolRegistration.subjectOf?`。
 - Host 存储（#170）：`StorageListPage.damaged?`、`StorageObservation.damaged?`、观察分页结果的 `damaged?`、`RegistryScanPage.damaged?`；`NodeHostOptions.detached?` / `allowedRoots?` / `envCredentials?` / `env?` / `observationCache?`；`NodeHost.envCredentials`。
-- Host（本 PR）：`createNodeHost({ network: { allowedPrivateHosts } })`，放行自建局域网服务：只在每个解析地址都在局域网段时才允许明文 HTTP，云元数据与链路本地地址点名也拒。
+- Host（#179）：`createNodeHost({ network: { allowedPrivateHosts } })`，放行自建局域网服务：只在每个解析地址都在局域网段时才允许明文 HTTP，云元数据与链路本地地址点名也拒。
 - 权限口（#173）：`createRuntime({ permissions: { port, identity, deriveIdentity? } })`、`startAgentRun({ identity? })`；类型 `PermissionPort`、`PermissionIdentity`、`PermissionTarget`、`PermissionCheck`、`PermissionAnswer`、`PermissionCandidate`、`PermissionCoverage`、`PermissionGrant`、`PermissionRevocation`、`RuntimePermissions`；`PolicyDecision.grantId?` / `detail?`、`Effect.grantId?`、`PendingOutcome.lifespan?`。
 - 模型（#174）：`config.model.maxOutputTokens`、`config.model.probeMaxTokens`；转写 `responseFormat`（`TranscriptFormat`：`json` / `verbose_json`）；语音、转写、TypeSafe 支持 `auth: "none"`（本机无密钥）与 `signal`；导出 `SpeechTarget`。
 - Context（#175）：`InstructionFile.truncated?`。
 - 数据模块（#176）：`artifacts.update(...)`、`DataSourceRegistry.unregister(ref)`、查询结果的 `truncated?: true`；`config.delivery` 新默认值。
-
-## D. 注意事项
 - MCP（#177）：服务器配置 `trustReadOnlyHint?`、`maxListPages?`、stdio 的 `onDiagnostic?`（`McpStdioDiagnostic`）；`McpToolSpec.readOnly?`；`McpSnapshot.truncated?`、`McpListName`；`@prologue/sdk/node` 的 `createNodeMcpAuthPort`（`clientSecretOf`、`requestTimeoutMs`）、`McpOAuthCredentialPort`、`NodeMcpAuthOptions`；`ElicitPick`、`ElicitPendingQuestion`。
 
 ## D. 注意事项
 
 - **App 的 MCP guard 按方法白名单放行时（#177）**：HTTP 回给征求的那一笔请求的 method 是 `elicitation/create`，要加进白名单。
-
-## D. 注意事项
-
-- **App 自带的工具执行器要自己听取消信号（#178）**：撤销或取消一跑时，SDK 停得掉自己的命令、网络和子任务，但不会主动通知 App 的 `runTool` 执行器（它只在期限到时才知道）。Work 的 `runTool` 要监听传进去的取消信号自行停下。这是原有缺口，另行处理。
-- **Host 行为变化后 Work 要改的断言（本 PR）**：
+- **App 自带的工具执行器要自己听取消信号（#178）**：撤销或取消一跑时，SDK 停得掉自己的命令、网络和子任务；#194 起也会立刻通知 App 的 `runTool` 执行器：正在执行的那一下的 `abort` 立刻响、`signal` 一起交过去（[composition-misc](./slimming-batch-113-work-swap/composition-misc.md) B9，原来只在期限到时才知道）。SDK 不能替执行器停下，Work 的 `runTool` 仍要监听传进去的取消信号自行停下。
+- **Host 行为变化后 Work 要改的断言（#179）**：
   - 断言 `closeDispatch` 过期报 `CREDENTIAL_USE_TOKEN_EXPIRED` 的地方：现在过期也能收口。
   - 依赖「只能跑裸名」「rm / chmod 一律拒」「PATH 去掉根内绝对项」的断言。
   - 对前台命令输出做精确全文比对的：要容忍中间那行省略说明。
@@ -331,6 +426,51 @@ App 若按错误码分支，要改：
   - 只想读授权根里的内容，用 `kind: "directory"`。
 - **单字母 scp 主机（#165）**：`a:repo.git` 在非 Windows 上按主机 `a` 过地址闸；Windows 上按盘符当本地路径；判断不了平台时以 `NETWORK_TARGET_DENIED` 拒绝。要写本地路径，请用绝对路径或 `file://`。
 
-## 未合入分支（合入后并入上面各节）
+### 换包前必读（收口时补，来自各刀分片）
 
-（目前没有。）
+- **只读且幂等的工具执行器可能被同时调用**（[tool-concurrency](./slimming-batch-113-work-swap/tool-concurrency.md) B1，#204）：同一轮里最多 `config.tool.maxParallel` 个（默认 4）同时跑。App 的执行器若不能并发，拿不准就先把 `config.tool.maxParallel` 设成 1（与改动前逐个跑逐字相同）。
+- **登记为「读」、内部却可能做写的工具要改登记**（[effect-policy-items](./slimming-batch-113-work-swap/effect-policy-items.md) B9，#208）：App 登记为 `read` 的工具，如果内部可能做写、且结果可能不明（抛 `outcomeUnknown` / `EFFECT_RECONCILE_REQUIRED`），必须登记为非读。否则 Agent 循环和 `invokeAll` 把它当普通失败，模型可能重试，绕开对账。
+- **流式文字不是已存的事实**（[streaming-append](./slimming-batch-113-work-swap/streaming-append.md) B1 / B2，#209）：文字先推给订阅者、后落盘。把 `text-delta` 拼起来当成已存结果的地方，要改成读边界事件，或用 `replay` / `readRunProgress`；崩溃或重连之后以回放为准。
+- **跨 Runtime 读同一份存储时可能拿到可重试的 `STORAGE_UNAVAILABLE`**（[streaming-append](./slimming-batch-113-work-swap/streaming-append.md) D，#209）：另一个 Runtime 频繁并块时，读者偶尔撞上；再读一次即可。
+- **`.prologue`、`.claude`、`.husky` 按档位可写**（[workspace-relax](./slimming-batch-113-work-swap/workspace-relax.md) B2 / B16，#207）：`.git` 与 `node_modules` 仍只读。SDK 之外信任这几个目录内容的工具（git 钩子、别的编码助手），会读到 Agent 改过的内容。
+- **开跑不再替 App 拦对账**（[behaviour-tail](./slimming-batch-113-work-swap/behaviour-tail.md) D，#198）：靠「开跑被拒」提示对账或给排队项记 `reconcile-required` 的，改看 `effect-unknown` 事件或 `runtime.effects.readRecovery()`。
+- 其余见各分片 D 节（按下面的索引逐个看）。
+
+## 分片索引
+
+#180 起每一刀一个分片。A 节已全部并入上面「各刀分片里的必须改」；下面一句话只点 B 节最要紧的变化，B / C / D 全文在分片里。
+
+| 分片 | 刀 / PR | B 节最要紧的变化 |
+|---|---|---|
+| [rootref](./slimming-batch-113-work-swap/rootref.md) | `PS-08` / `OM-C01`，#180 | 不传 `rootRef` 就是没有工作区的一跑：只有工作区文件 / 命令工具不可用，其余能力照常。 |
+| [session-relax](./slimming-batch-113-work-swap/session-relax.md) | R4-05，#181 | 归档会话可读可导出；`collectRun` 超限不杀 Run；导入不核摘要；数值上限夹紧不拒。 |
+| [hooks-relax](./slimming-batch-113-work-swap/hooks-relax.md) | R4-17，#182 | 事后观测钩子默认不等、不挡；没写 `timeoutMs` 的钩子等 30 秒；卡片类型开放。 |
+| [memory-authorize](./slimming-batch-113-work-swap/memory-authorize.md) | `OM-M03` / `OM-M01` / `OM-M05`，#183（含 #186 跟进） | 每次记忆操作只问 App 一次（单一 `authorize`）；模型来源只能读和提议；答复可带只收窄的 `restrictions`。 |
+| [subagent-inherit](./slimming-batch-113-work-swap/subagent-inherit.md) | `XC-P01`–`08` 等，#184 | 子代理 / 分叉不给 `tools` 就承接父亲这一跑授权的全部工具、出网与挂载。 |
+| [memory-single-table](./slimming-batch-113-work-swap/memory-single-table.md) | `PS-11` / `OM-M06`，#188 | 候选与正式记忆同一张表，`candidate → active` 是同一记录上的一次 CAS；模型仍不能自批。 |
+| [host-contract-c](./slimming-batch-113-work-swap/host-contract-c.md) | `HP-30`，#189 | Tauri 凭据替换交回写入时的标签；写补丁 / 回退保留可执行位。 |
+| [tool-timeouts](./slimming-batch-113-work-swap/tool-timeouts.md) | R4-03，#190 | 工具超时天花板 60 → 180 秒，系统工具分快慢两档；登记的超时高过天花板按天花板登记、不拒。 |
+| [host-keychain-strict](./slimming-batch-113-work-swap/host-keychain-strict.md) | `HP-30` 跟进，#191 | Tauri 钥匙串只认当前格式，格式不对的报 `missing`。 |
+| [runtime-function](./slimming-batch-113-work-swap/runtime-function.md) | R4-14，#192 | `runtime.idempotent` 回调抛普通错误时自动放开键（结果不明要抛 `outcomeUnknown`）；函数执行不再强制幂等键。 |
+| [host-contract-a](./slimming-batch-113-work-swap/host-contract-a.md) | `HP-28` 等，#193 | 改图下载跟重定向（逐跳复验）；Tauri 侧本机模型可不带钥匙、出网字段补齐。 |
+| [composition-misc](./slimming-batch-113-work-swap/composition-misc.md) | R4-13，#194 | 孩子结果未知不再连坐父 Run，改为整棵会话树停写、核销即恢复；取消时立刻通知 App 执行器。 |
+| [agent-args](./slimming-batch-113-work-swap/agent-args.md) | R4-01，#195 | 开跑入参放宽（幂等键可选、点了用不了的 Skill 滤掉照跑）；控制面不再抛错；模型点了没摆出的工具名不杀整轮。 |
+| [host-contract-b](./slimming-batch-113-work-swap/host-contract-b.md) | `PL-18` / `HP-27` / `HP-15`，#197 | 后台与交互进程输出改滑动窗口、不再有 64 KiB 终身上限；命令型钩子正文走 stdin；协议 3.0。 |
+| [behaviour-tail](./slimming-batch-113-work-swap/behaviour-tail.md) | 行为尾巴，#198 | 会话树有未知写时同一会话照常开跑、只停写；模型的归档 / 分叉 / 等信只够得着同一作用域。 |
+| [errors-exports](./slimming-batch-113-work-swap/errors-exports.md) | `PL-03` / `HP-32`，#199 | 停用原因可省、「已知没发生」不带理由也能收口；`runtime.idempotent` 认 `outcomeUnknown`。 |
+| [model-session-tree](./slimming-batch-113-work-swap/model-session-tree.md) | 行为类，#200 | 模型建 / 分叉的会话挂进建它的那棵树：互相够得着，未知写停整棵树，重启后照旧。 |
+| [agent-loop-defaults](./slimming-batch-113-work-swap/agent-loop-defaults.md) | R4-02，#201 | 提前压缩失败默认接着跑；默认 20 轮；护栏默认等 30 秒、取消不等它；长挂载资料分段。 |
+| [resource-source](./slimming-batch-113-work-swap/resource-source.md) | R4-16，#203 | 批量吸入一份失败不连坐；原件撤掉派生照用；资料源有好块即就绪。 |
+| [tool-concurrency](./slimming-batch-113-work-swap/tool-concurrency.md) | R4-04，#204 | 同一轮只读且幂等的调用并发（默认 4）；超长观察留头尾；窗口图认 PNG / JPEG / WebP。 |
+| [ui-control-testing](./slimming-batch-113-work-swap/ui-control-testing.md) | R4-18，#205 | 观察缺省新鲜两分钟；超限 PNG 截图整张缩小；追踪参数不算换页。 |
+| [taskboard-schedule](./slimming-batch-113-work-swap/taskboard-schedule.md) | R4-12b，#206 | 任务图上界读配置；说明超长截断；`retry` / `rewire` 收 `blocked` / `cancelled`；一步认领。 |
+| [workspace-relax](./slimming-batch-113-work-swap/workspace-relax.md) | R4-08，#207 | 点名读不过忽略规则；`.prologue` / `.claude` / `.husky` 按档位可写；读窗与命令默认超时放宽。 |
+| [effect-policy-items](./slimming-batch-113-work-swap/effect-policy-items.md) | R4-06，#208 | 问卷放宽（题 id、「其他」、选填可不答）；已知结果落盘失败不进对账；读不进对账。 |
+| [streaming-append](./slimming-batch-113-work-swap/streaming-append.md) | R4-20，#209 | 流式文字先推后存、过程追加写块；模型调用默认超时 60 → 180 秒。 |
+| [official-defaults](./slimming-batch-113-work-swap/official-defaults.md) | R4-19，#210 | 新增可选默认件（同模型压缩器、基础文本解析器、词表护栏）；另有一处对所有 `parseDocument` 都生效：截断不再切开代理对（B1）。 |
+| [queue-background-waits](./slimming-batch-113-work-swap/queue-background-waits.md) | R4-12a，#211 | 取消队列任务真停、对账有出口；后台命令并发 4 → 16、等待输出 4 千 → 3.2 万字；等待也看 stderr。 |
+| [subagent-recovery](./slimming-batch-113-work-swap/subagent-recovery.md) | R4-11，#212 | 重启后没有可靠终态的子任务收成失败，子树里没有未知写的不进对账；转向超长截断不拒。 |
+| [assembly-config](./slimming-batch-113-work-swap/assembly-config.md) | R4-09，#213 | 数值配置写坏夹紧不拒装配；MCP 资料跨刷新可翻页；探活跟真调用一致（等对方回完才算通）。 |
+| [recovery-isolation](./slimming-batch-113-work-swap/recovery-isolation.md) | R4-10，#214 | 一条坏的 Run / 效果 / 等待记录不再让整次读失败或整机拒跑，可见可清。 |
+
+另有 [未做清单](./slimming-batch-113-work-swap/not-done.md)：各刀明确留给后续、没做的项，以及下一批接口窗口候选。
