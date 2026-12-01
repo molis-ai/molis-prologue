@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createRuntime, type CollaborationHost, type Continuation, type ModelEvent, type PrologueHost, type Run, type Runtime } from "../src/index.js";
-import { createTaskBoardStore, createWaitRegistry, DEFAULT_EXTERNAL_LIMITS, describeWait, type BackgroundTask, type NodeProposal, type WaitArrangement } from "../src/orchestration/core/index.js";
+import { createContinuationDriver, createTaskBoardStore, createWaitRegistry, DEFAULT_EXTERNAL_LIMITS, describeWait, type BackgroundTask, type NodeProposal, type WaitArrangement } from "../src/orchestration/core/index.js";
 import { createPrologueError, mintRef } from "../src/kernel/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
@@ -26,6 +26,36 @@ async function eligibleOn(boards: ReturnType<typeof store>, nodes: readonly Node
 }
 const continuationOf = (boards: ReturnType<typeof store>, ref: ReturnType<typeof mintRef<"task-board">>) =>
   boards.get(ref).nodes.find((one) => one.id === "a")!.continuation as Continuation;
+
+describe("接续的材料失败之后可以重来（OM-O11）", () => {
+  it("第一次放材料失败：这一次照实失败；同一个请求键再开跑时重新放，不拿缓存的失败挡住；放成了之后同键只放一次", async () => {
+    const boards = store();
+    const ref = await eligibleOn(boards);
+    const puts: string[] = [];
+    let failNext = true;
+    const driver = createContinuationDriver({
+      boards,
+      waits: { get: () => undefined },
+      material: async (_session, key) => {
+        if (failNext) {
+          failNext = false;
+          throw createPrologueError("STORAGE_UNAVAILABLE", "the delivery store is down for a moment");
+        }
+        puts.push(key);
+      },
+      reportsOf: async () => [],
+      onFailure: () => undefined,
+    });
+    const key = continuationOf(boards, ref).requestKey;
+    const start = () => driver.claimAtStart({ binding: { board: ref.id, node: "a" }, key, session: me });
+    await expect(start()).rejects.toMatchObject({ code: "STORAGE_UNAVAILABLE" });
+    expect(continuationOf(boards, ref)).toMatchObject({ state: "claimed", claim: { mode: "start" } });
+    await expect(start()).resolves.toMatchObject({ own: false });
+    expect(puts).toEqual([`continuation:${key}`]);
+    await start();
+    expect(puts).toEqual([`continuation:${key}`]);
+  });
+});
 
 describe("板上的接续：占用、放回、起来，都用接续自己的 revision 做 CAS", () => {
   it("只有一个占得到：同一个 revision 第二次占报 TASKBOARD_CONTINUATION_CONFLICT；放回 eligible 再占；交给活着的跑、吃下记 started", async () => {

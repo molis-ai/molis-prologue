@@ -13,6 +13,11 @@
 - **任务图节点的失败策略给默认**（`OM-O05` 余项，[taskboard-schedule](./taskboard-schedule.md)）
   - 现状：`NodeProposal.onFailure` 必填，模型工具 `board-plan` / `board-revise` 的参数表也要求它；缺了整张拒。
   - 要做的：改模型工具参数表与 `failurePolicy()`（agent / tool 那两份文件），App 那条路要么保持必填、要么改类型为可选（会改公开类型形状）。
+- **R4-11 余项**（[subagent-recovery](./subagent-recovery.md)）
+  - 停放在题上的孩子重启后仍投影为 `reconcile-required`（等回答交出）；题过期之后步骤按 `blocked` 收，但孩子要 App `recoverRun` 关掉那一跑才有终态。要改得让 `releaseParkedRun` 顺手补孩子的终态，会碰会话恢复那条路（`composition/core/session-recovery.ts`）。
+  - 转向超长只截断，没有「卸进 Resource、给孩子一个引用」那一支（合同 `OM-O03` 的另一选项）。
+  - `OM-O07` 的精准路由只做了续跑子代理的任务凭据监听（按板 + 本步及其上几步过滤）；`assertSubagentAuthority` 每次核对仍读一遍登记表（`registry.list()` 会刷新全表投影），没改。
+  - `OM-O11`：`reservation` 超过 200 字截断后与 App 自己的引用对不上；要么由 App 守住长度，要么把上限挪进 `config`（会加配置项）。
 
 ## 写后检查
 

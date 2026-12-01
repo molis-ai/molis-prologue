@@ -27,41 +27,45 @@ const finishedChild = {
 /**
  * **「那本账读不出来」和「那本账是空的」是两件事。**
  *
- * 空集说的是「Run 都走完了」；读不出来时那句话谁也不知道对不对。混成
- * 一个值，一次索引损坏就会把**还在跑的子任务全部判成已完成**——而它们
- * 的结果没人对过账。
+ * 空集说的是「Run 都走完了」；读不出来时那句话谁也不知道对不对，所以每一行去回放它自己那一跑：回放说跑完了就是跑完了，
+ * 没有终态就是被截断。被截断的孩子不会自己复活：效果账读全了就收成失败（`RUN_INTERRUPTED`），子树里有没有未知写由
+ * 登记表投影现查（113-7 `OM-O02`）；效果账读不全时说不清，照旧落对账。
  */
 describe("读不出未完成 Run 那本账时", () => {
-  async function recoverWith(unfinishedRunIds: ReadonlySet<string> | "unknown") {
-    const restored: { state: string }[] = [];
+  async function recoverWith(
+    unfinishedRunIds: ReadonlySet<string> | "unknown",
+    options: { readonly effectsReadable?: boolean; readonly child?: unknown; readonly state?: string } = {},
+  ) {
+    const restored: { state: string; error?: string }[] = [];
     await recoverSubagents({
-      rows: [row],
-      restore: (entry: { handle: { state: string } }) => {
-        restored.push({ state: entry.handle.state });
+      rows: [{ ...row, state: options.state ?? row.state }],
+      restore: (entry: { handle: { state: string }; report?: { error?: { code: string } } }) => {
+        restored.push({ state: entry.handle.state, ...(entry.report?.error === undefined ? {} : { error: entry.report.error.code }) });
       },
-      openSession: async () => finishedChild,
+      openSession: async () => ("child" in options ? options.child : finishedChild),
       unfinishedRunIds,
+      effectsReadable: options.effectsReadable ?? true,
       maxSummaryChars: 200,
     } as unknown as Parameters<typeof recoverSubagents>[0]);
     return restored;
   }
 
-  it("**每一笔都落到对账上**，不当成已完成", async () => {
-    expect(await recoverWith("unknown")).toEqual([{ state: "reconcile-required" }]);
+  it("**读不出来就回放它自己那一跑**：回放说跑完了就是跑完了，不当成空集也不一律落对账", async () => {
+    expect(await recoverWith("unknown")).toEqual([{ state: "completed" }]);
   });
 
   it("**真的空集就接着往下查，查得出「跑完了」**", async () => {
-    /*
-     * 这一条是上面那条的对照，两条一起才说得清「分得开」：账真的读出来
-     * 了而且是空的，那一行接着回放，回放说跑完了就是跑完了。
-     *
-     * 少了这一条，上面那条是句空话——把 `unknown` 当成空集处理，两条
-     * 都会是 `reconcile-required`，谁也看不出差别。
-     */
     expect(await recoverWith(new Set<string>())).toEqual([{ state: "completed" }]);
   });
 
-  it("**账上写着它还没走完，照旧落对账**", async () => {
-    expect(await recoverWith(new Set(["run-child"]))).toEqual([{ state: "reconcile-required" }]);
+  it("**账上写着它还没走完**：效果账读全了收成失败（RUN_INTERRUPTED），读不全照旧落对账", async () => {
+    expect(await recoverWith(new Set(["run-child"]))).toEqual([{ state: "failed", error: "RUN_INTERRUPTED" }]);
+    expect(await recoverWith(new Set(["run-child"]), { effectsReadable: false })).toEqual([{ state: "reconcile-required" }]);
+  });
+
+  it("**子会话已经不在**：没记下终态的收成失败，不永远挡着父会话；记下了终态的照它的终态收，不重放", async () => {
+    expect(await recoverWith(new Set<string>(), { child: undefined })).toEqual([{ state: "failed", error: "RUN_INTERRUPTED" }]);
+    expect(await recoverWith(new Set<string>(), { child: undefined, state: "completed" })).toEqual([{ state: "completed" }]);
+    expect(await recoverWith(new Set<string>(), { child: undefined, effectsReadable: false })).toEqual([{ state: "reconcile-required" }]);
   });
 });

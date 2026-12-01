@@ -1,9 +1,12 @@
 /**
  * 把落盘的子任务关系读回来，并用原子 Run 的已提交事实对账。
  *
- * 登记表自己只是引用索引。终态以 Session/Run 账为准：能确认的写成
- * completed / failed / cancelled；原来活跃但没有可靠终态的写成
- * reconcile-required。不调用 Provider，不执行工具，不自动重派。
+ * 登记表自己只是引用索引。终态以 Session/Run 账为准：能确认的写成 completed / failed / cancelled。
+ * 原来活跃、却没有可靠终态的（进程没了时它还在跑、它的会话已经不在、它的历史读不出来）**收成失败**
+ * （`RUN_INTERRUPTED`）：它不会自己复活，结果未知的写由效果链说——子树里还开着未知写，登记表投影照样是
+ * `reconcile-required`（底线 #3），没有就不进对账，父会话不被一个没人能收口的孩子永远挡住（113-7 `OM-O02`）。
+ * 落盘时已经记下终态的孩子照它的终态收，不因为会话没了或历史读不出来改判。效果账本身读不全时说不清有没有未知写，
+ * 这几种仍不给回报、投影成对账。不调用 Provider，不执行工具，不自动重派。
  *
  * 同一份还握着派出前那道闸：关系没落盘之前，同一个子 Run 不能进
  * Provider / 工具。取消或起始提交失败要把闸放开，不能把驱动器挂住。
@@ -123,48 +126,90 @@ function handleFrom(row: StoredSubagent, state: SubagentState): SubagentHandle {
  * 哪几条 Run 还没走完。**`"unknown"` 是「那本账读不出来」**，不是空集。
  *
  * 两者分开是这一册的立场：空集说的是「都走完了」，而读不出来时那句话
- * 谁也不知道对不对。混成一个值，一次索引损坏就会把还在跑的子任务全部
- * 判成已完成。
+ * 谁也不知道对不对。读不出来时每一行都去回放它自己那一跑，回放里没有终态就当作被截断。
  */
 type UnfinishedRunIds = ReadonlySet<string> | "unknown";
+
+function recoveredReport(
+  row: StoredSubagent,
+  state: SubagentTerminalState,
+  summary: string,
+  maxSummaryChars: number,
+  error?: { readonly code: PrologueErrorCode },
+): { readonly handle: SubagentHandle; readonly report: SubagentReport } {
+  return {
+    handle: handleFrom(row, state),
+    report: {
+      sessionRef: mintRef("session", row.sessionId, row.sessionRevision),
+      state,
+      summary: summary.slice(0, maxSummaryChars),
+      refs: [],
+      terminal: true,
+      ...(error === undefined ? {} : { error }),
+    },
+  };
+}
 
 async function inspectRow(input: {
   readonly row: StoredSubagent;
   readonly openSession: (ref: ExactRef<"session">) => Promise<Session | undefined>;
   readonly unfinishedRunIds: UnfinishedRunIds;
   readonly maxSummaryChars: number;
+  /**
+   * 没有可靠终态的孩子收成失败。只在效果账读全了时给 `true`：那时子树里有没有未知写由效果链现查，投影说了算。
+   * `false` 时不给回报（投影成对账），和以前一样。
+   */
+  readonly settleWithoutTerminal: boolean;
+  /** 停放在一道题上的跑：还在等人回答，不当成被截断；回答交出、这一跑关掉时由 `refreshClosedSubagentRuns` 补终态。 */
+  readonly parkedRunIds?: ReadonlySet<string>;
 }): Promise<{
   readonly handle: SubagentHandle;
   readonly report?: SubagentReport;
 }> {
   const { row, unfinishedRunIds, maxSummaryChars } = input;
-  /*
-   * **读不出来那本账，就是每一笔都说不清。**
-   *
-   * 和下面每一条失败路径同一个方向：说不清就 `reconcile-required`。
-   * 当成空集会把还在跑的那几个子任务都判成已完成——那正是「查不到」
-   * 和「没有打开」混作一谈。
-   */
-  if (unfinishedRunIds === "unknown" || unfinishedRunIds.has(row.runId)) {
+  /** 落盘时已经记下的终态。**已终态的孩子不改判、不重放**：会话没了或历史读不出来，照它记下的收。 */
+  const recorded: SubagentTerminalState | undefined = row.state === "running" ? undefined : row.state;
+  const interrupted = (why: string, code: PrologueErrorCode = "RUN_INTERRUPTED") => {
+    if (recorded !== undefined) {
+      return recoveredReport(row, recorded, `the subagent ended as ${recorded}; ${why}`, maxSummaryChars);
+    }
+    if (!input.settleWithoutTerminal) {
+      return { handle: handleFrom(row, "reconcile-required") };
+    }
+    return recoveredReport(
+      row,
+      "failed",
+      `the subagent's run did not reach an end (${why}); it will not resume by itself — continue it or dispatch the work again`,
+      maxSummaryChars,
+      { code },
+    );
+  };
+  // Parked on a question (`run-parking.ts`): not cut off — it waits for an answer, and closing it fills the terminal in.
+  if (recorded === undefined && input.parkedRunIds?.has(row.runId) === true) {
     return { handle: handleFrom(row, "reconcile-required") };
   }
-  const child = await input.openSession(mintRef("session", row.sessionId, row.sessionRevision));
+  if (recorded === undefined && unfinishedRunIds !== "unknown" && unfinishedRunIds.has(row.runId)) {
+    return interrupted("it was cut off when the process stopped");
+  }
+  let child: Session | undefined;
+  try {
+    child = await input.openSession(mintRef("session", row.sessionId, row.sessionRevision));
+  } catch (error) {
+    return interrupted("its session could not be opened", isPrologueError(error) ? error.code : "RUN_INTERRUPTED");
+  }
   if (child === undefined) {
-    return { handle: handleFrom(row, "reconcile-required") };
+    return interrupted("its session is no longer there");
   }
   const runRef = mintRef("run", row.runId, row.runRevision);
   let events: readonly ModelEvent[];
   try {
     events = await child.replay(runRef);
   } catch (error) {
-    if (isPrologueError(error) && error.code === "RUN_NOT_REPLAYABLE") {
-      return { handle: handleFrom(row, "reconcile-required") };
-    }
-    return { handle: handleFrom(row, "reconcile-required") };
+    return interrupted("its history could not be read", isPrologueError(error) ? error.code : "RUN_NOT_REPLAYABLE");
   }
-  const terminal = lastTerminal(events);
+  const terminal = lastTerminal(events) ?? recorded;
   if (terminal === undefined) {
-    return { handle: handleFrom(row, "reconcile-required") };
+    return interrupted("it was cut off when the process stopped");
   }
   const error = historicalReportError(events);
   const report: SubagentReport = {
@@ -194,7 +239,8 @@ export async function refreshClosedSubagentRuns(input: {
 }): Promise<void> {
   for (const row of input.rows) {
     if (row.sessionId !== input.sessionId || input.registry.reportOf(mintRef("subagent", row.id))) continue;
-    const inspected = await inspectRow({ row, openSession: input.openSession, unfinishedRunIds: new Set(), maxSummaryChars: input.maxSummaryChars });
+    // Only a terminal the run now has counts here: history still unreadable gives no report, as before.
+    const inspected = await inspectRow({ row, openSession: input.openSession, unfinishedRunIds: new Set(), maxSummaryChars: input.maxSummaryChars, settleWithoutTerminal: false });
     if (inspected.report) input.registry.recoverTerminal(inspected.handle, inspected.report);
   }
 }
@@ -205,6 +251,12 @@ export async function recoverSubagents(input: {
   readonly openSession: (ref: ExactRef<"session">) => Promise<Session | undefined>;
   readonly unfinishedRunIds: UnfinishedRunIds;
   readonly maxSummaryChars: number;
+  /**
+   * 效果账读全了（没有恢复问题）。是：没有可靠终态的孩子收成失败，未知写由投影现查；否：它们不给回报、投影成对账。
+   */
+  readonly effectsReadable: boolean;
+  /** 停放在一道题上的跑（`ParkedRuns`）：它们的孩子不收成失败，等回答交出。 */
+  readonly parkedRunIds?: ReadonlySet<string>;
   /** Rebuild the in-process lineage depth map for each stored child (child of a child is one deeper). */
   readonly noteDepth?: (sessionId: string, depth: number) => void;
 }): Promise<void> {
@@ -221,6 +273,8 @@ export async function recoverSubagents(input: {
       openSession: input.openSession,
       unfinishedRunIds: input.unfinishedRunIds,
       maxSummaryChars: input.maxSummaryChars,
+      settleWithoutTerminal: input.effectsReadable,
+      ...(input.parkedRunIds === undefined ? {} : { parkedRunIds: input.parkedRunIds }),
     });
     input.restore({
       handle: inspected.handle,

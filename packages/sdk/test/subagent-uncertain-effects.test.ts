@@ -634,6 +634,8 @@ describe("tree pause: approval, messages and what counts as unknown (H1 review)"
       const recovery = await t.runtime.effects.readRecovery();
       const unknown = recovery.effects.find((one) => one.state === "reconcile-required")!;
       expect(unknown).toBeDefined();
+      // The child whose write is unknown stays in reconciliation after the restart (floor #3); its sibling does not.
+      expect(t.runtime.subagents.list().find((one) => one.key.endsWith("a"))?.state).toBe("reconcile-required");
       const bSession = (await t.runtime.sessions.open(b.session))!;
       const again = await t.startIn(bSession, "CHILD-B: try writing now", "b-again");
       await until(() => resultOf(again.events, "b-write") !== undefined);
@@ -957,7 +959,8 @@ describe("the chain's own dispatch hold covers every route to dispatch (H1 verif
       await until(() => t.runtime.subagents.list().length === 1);
       // The process dies with the child mid-run: no terminal on disk for it, and no write of its in flight.
       await t.crash();
-      expect(t.runtime.subagents.list()[0]?.state).toBe("reconcile-required");
+      // No unknown write: the child is settled as failed (RUN_INTERRUPTED), not left in reconciliation (OM-O02).
+      expect(t.runtime.subagents.list()[0]?.state).toBe("failed");
       expect(t.runtime.effects.openEffects()).toEqual([]);
       const reopened = (await t.runtime.sessions.open(session.ref))!;
       // The next run on the parent session is admitted (it used to be refused with EFFECT_RECONCILE_REQUIRED for ever).

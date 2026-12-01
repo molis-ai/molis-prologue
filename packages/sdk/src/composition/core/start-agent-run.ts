@@ -660,7 +660,12 @@ async function startAgentRunHere(
     throw error;
   }
   launchedRun = run;
-  if (assertCurrent !== undefined) await watchSubagentAuthority(scope.boards, run, assertCurrent);
+  // Only changes to the child's own step or a step above it can move its authority: route board events by board and node.
+  if (assertCurrent !== undefined) {
+    const authority = scope.subagentRegistry.list().find((one) => one.session.id === session.ref.id)?.authority;
+    await watchSubagentAuthority(scope.boards, run, assertCurrent,
+      runCells.collaboration?.binding ?? (authority === undefined ? undefined : { board: authority.board.id, node: authority.node }));
+  }
   if (runCells.collaboration !== undefined) {
     const binding = runCells.collaboration.binding;
     const started = run;

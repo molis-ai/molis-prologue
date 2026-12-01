@@ -12,7 +12,7 @@ import {
   type RunBinding,
 } from "../src/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
-import { armBackgroundWake, checkCollaboration, createTaskBoardStore, openCollaborationAttempt } from "../src/orchestration/core/index.js";
+import { armBackgroundWake, checkCollaboration, createTaskBoardStore, MAX_DISPATCH_RESERVATION_CHARS, openCollaborationAttempt } from "../src/orchestration/core/index.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
@@ -642,10 +642,49 @@ describe("COLLAB-09 派出的四步：意图先上板，再问 App，再起孩�
     }
   });
 
-  it("App 拒绝点名的步骤：步骤交回父会话、仍是 ready；抛错或答复不合规矩（预留超长、缺码）一律按拒绝算，码 HOST_FAILED", async () => {
+  it("App 答复超长（OM-O11）：拒绝的码与说明截断后照收、不改判 HOST_FAILED；同意带的超长预留截断后记在尝试上、照样派出", async () => {
+    const refusedLong = await dispatching({ admitDispatch: async () => ({ admit: false, code: `NO_${"X".repeat(100)}`, note: "n".repeat(500) }) }, {});
+    try {
+      expect(refusedLong.results[0]).toMatch(/TASKBOARD_DISPATCH_REFUSED/);
+      expect(refusedLong.results[0]).toContain(`NO_${"X".repeat(61)}: `);
+      expect(refusedLong.results[0]).not.toContain("X".repeat(62));
+      expect(refusedLong.results[0]).not.toContain("HOST_FAILED");
+      expect(refusedLong.runtime.subagents.list()).toEqual([]);
+    } finally {
+      await refusedLong.runtime.shutdown();
+    }
+    const admitted = await dispatching({ admitDispatch: async () => ({ admit: true, reservation: "r".repeat(300) }) }, {});
+    try {
+      expect(admitted.results[0]).not.toMatch(/TASKBOARD_DISPATCH_REFUSED/);
+      expect(admitted.runtime.subagents.list()).toHaveLength(1);
+      const kid = admitted.runtime.boards.get(admitted.board.ref).nodes.find((node) => node.id === "root.kid")!;
+      expect(kid.attempts[0]?.reservation).toBe("r".repeat(MAX_DISPATCH_RESERVATION_CHARS));
+    } finally {
+      await admitted.runtime.shutdown();
+    }
+  });
+
+  it("孩子新建的那一步跟着派出方那一步的失败策略走（OM-O07），不写死 block-for-human", async () => {
+    const turns: Frames[] = [];
+    const h = await harness(turns);
+    try {
+      const session = await h.runtime.sessions.create();
+      const board = await h.runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+        { id: "root", title: "root", dependsOn: [], onFailure: "fail-dependents", assignee: session.ref },
+      ] });
+      turns.push(call("p1", "dispatch-subagent", { instruction: "do the part", tools: [], idempotencyKey: "kid", maxTurns: 3 }), say("child said"), say("done"));
+      const { run } = await h.start(session, "k-policy", { board: board.ref.id, node: "root" });
+      expect((await finished(run)).at(-1)?.type).toBe("completed");
+      await untilSettled(h.runtime, board.ref);
+      expect(h.runtime.boards.get(board.ref).nodes.find((node) => node.id === "root.kid")).toMatchObject({ parent: "root", onFailure: "fail-dependents" });
+    } finally {
+      await h.runtime.shutdown();
+    }
+  });
+
+  it("App 拒绝点名的步骤：步骤交回父会话、仍是 ready；抛错或认不出是同意还是拒绝（缺码、不是对象）一律按拒绝算，码 HOST_FAILED", async () => {
     for (const verdict of [
       () => Promise.reject(new Error("host down")),
-      () => Promise.resolve({ admit: true, reservation: "r".repeat(300) } as DispatchVerdict),
       () => Promise.resolve({ admit: false } as unknown as DispatchVerdict),
       () => Promise.resolve("yes" as unknown as DispatchVerdict),
     ]) {

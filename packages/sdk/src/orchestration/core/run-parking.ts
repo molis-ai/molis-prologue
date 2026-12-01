@@ -16,6 +16,7 @@ import type { SubagentRegistry } from "./subagent.js";
 import type { TaskBoardStore } from "./taskboard.js";
 import type { ScopedStorage } from "../../runtime/core/index.js";
 import { parkRunRecord, type Run } from "../../session/core/index.js";
+import { releaseInterruptedAttempt, runsWithUnknownWrites } from "./attempt-recovery.js";
 
 /** 停放着的那几跑：启动时从盘上读出，回答交出或关掉后去掉。一个 Home 只有一个执行进程，所以记在内存里。 */
 export interface ParkedRuns {
@@ -51,9 +52,10 @@ export function runningAttemptOf(boards: TaskBoardStore, run: ExactRef<"run">) {
 }
 
 /**
- * 停放的跑不再等它的题（题过期或被取消，或不带答案关掉）：和崩溃留下的一样收板上的账——它绑着的那次尝试记
- * `needs-reconciliation`（`RUN_INTERRUPTED`），节点还在 `running` 也进 `needs-reconciliation`，等人裁定；不再挡这条会话。
- * 这一跑的记录照旧留着，可以 `recoverRun` 关掉。同一跑再来一次不再动任何东西。
+ * 停放的跑不再等它的题（题过期或被取消，或不带答案关掉）：它绑着的那次尝试按被截断、没有结果未知的写收场
+ * （`releaseInterruptedAttempt`：尝试记 `settled`（`RUN_INTERRUPTED`），节点还在 `running` 回 `blocked`，孩子没做完的步骤
+ * 交还派出方），不再挡这条会话。停放的跑没有在飞的写（停放的前提，见 `parkWaitingRuns`），一道没人答的题也不改外界，所以
+ * 不进对账（113-7 `OM-O10`，底线 #3）。这一跑的记录照旧留着，可以 `recoverRun` 关掉。同一跑再来一次不再动任何东西。
  */
 export async function releaseParkedRun(
   input: { readonly boards: TaskBoardStore; readonly parked: ParkedRuns; readonly atMs: number },
@@ -61,10 +63,7 @@ export async function releaseParkedRun(
 ): Promise<void> {
   const held = runningAttemptOf(input.boards, run);
   if (held !== undefined) {
-    await input.boards.settleAttempt({ ref: held.ref, nodeId: held.node.id, attemptId: held.attempt.id, state: "needs-reconciliation", reason: { code: "RUN_INTERRUPTED" }, atMs: input.atMs });
-    if (input.boards.get(held.ref).nodes.find((node) => node.id === held.node.id)?.state === "running") {
-      await input.boards.transition({ ref: held.ref, nodeId: held.node.id, to: "needs-reconciliation" });
-    }
+    await releaseInterruptedAttempt(input.boards, held.ref, held.node.id, held.attempt, input.atMs);
   }
   input.parked.byRun.delete(run.id);
 }
@@ -72,7 +71,7 @@ export async function releaseParkedRun(
 /**
  * 这条会话能不能开新的一跑。没有停放的跑时同步返回 `undefined`（不多一次等待）；有就先按 Host 的钟把过期的题定死，再看：
  * 题还开着是 `SESSION_RUN_PARKED`；已回答、还没交出（补做还没跑完）是 `SESSION_RECOVERY_BUSY`。拒绝时什么都没写。
- * 题已经过期或取消了，这一跑就不再等它：板上按崩溃那样收账（`releaseParkedRun`），不再挡着。
+ * 题已经过期或取消了，这一跑就不再等它：板上按被截断、没有未知写那样收账（`releaseParkedRun`），不再挡着。
  */
 export function parkedRunCheck(
   input: { readonly parked: ParkedRuns; readonly effects: EffectChain; readonly boards: TaskBoardStore; readonly readClock: () => Promise<ClockReading> },
@@ -105,7 +104,7 @@ export function parkedRunCheck(
 /**
  * 关机时停放只在等人回答的那几跑，回它们停在哪几道题上（交给 `endLiveWaits` 的 `park`，那几道不结束）。
  *
- * 一跑够格，只当它唯一在飞的是这一道题：这一跑本进程里只有这一个活的等待，是文字或问卷题；没有结果未知的操作；没有还在
+ * 一跑够格，只当它唯一在飞的是这一道题：这一跑本进程里只有这一个活的等待，是文字或问卷题；没有结果未知的写；没有还在
  * 跑的子任务或后台命令；它落盘（有封口）。`ask-user` 不提前开跑，等它时模型流已经结束、同一批的别的
  * 工具也都跑完了，所以这几条就是这一跑的全部在飞集合。不够格的照今天的规则结束。
  *
@@ -125,7 +124,7 @@ export async function parkWaitingRuns(input: {
   readonly ledgerFailures: AuditEntry[];
 }): Promise<readonly ExactRef<"pending">[]> {
   const children = input.subagents.list();
-  const unknownRuns = new Set(input.effects.openEffects().flatMap((one) => one.proposal.origin?.run ?? []));
+  const unknownRuns = runsWithUnknownWrites(input.effects.openEffects());
   const parked: ExactRef<"pending">[] = [];
   for (const run of [...input.live]) {
     const origin = input.liveRuns.get(run.ref.id);

@@ -166,7 +166,8 @@ it.each(["notice", "session", "completion"])("SAI-04/07/10: a %s commit failure 
     const parent = (await runtime.sessions.open(producer.parent))!;
     expect((await parent.pendingInjections()).filter(one => one.text.includes(producer.receipt.inputId))).toHaveLength(1);
     expect(await parent.terminalRuns()).toHaveLength(1);
-    expect(runtime.subagents.get(producer.child.ref)?.state).toBe("reconcile-required");
+    // The paused child did not survive the exit and left no write with an unknown outcome: failed, not reconciliation (OM-O02).
+    expect(runtime.subagents.get(producer.child.ref)?.state).toBe("failed");
     await runtime.shutdown();
   }
   expect(calls).toBe(0); expect(requests).toBe(2);

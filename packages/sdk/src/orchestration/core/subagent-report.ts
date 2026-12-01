@@ -2,6 +2,7 @@ import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import type { PrologueErrorCode } from "../../kernel/core/index.js";
 import type { SubagentHandle } from "./subagent.js";
 import { snapshotSubagentHandle } from "./subagent-input.js";
+import { boundedNote } from "./taskboard-contract.js";
 
 export type SubagentTerminalState = "completed" | "failed" | "cancelled";
 
@@ -177,13 +178,8 @@ export function steerRegisteredSubagent(input: {
   if (trimmed.length === 0) {
     throw createPrologueError("AGENT_CONTROL_INVALID", "A steer needs something to say.");
   }
-  if (trimmed.length > input.maxChars) {
-    throw createPrologueError(
-      "AGENT_CONTROL_INVALID",
-      `A steer may not exceed ${input.maxChars} characters; that is a transcript, not a nudge.`,
-    );
-  }
-  held.controls.steer(trimmed, input.when === "now");
+  // 超长截断，不整条拒：前面那段照样送到，以 `…` 收尾看得出后面还有。
+  held.controls.steer(boundedNote(trimmed, input.maxChars), input.when === "now");
 }
 
 /** 续跑用的两条登记动作：记一次新尝试、记它收工。放进一册好让登记表本体不继续长。 */
@@ -199,7 +195,7 @@ export function attemptRecorder<TEntry extends {
   readonly save: (entry: TEntry) => Promise<void>;
   readonly refresh: () => void;
   readonly ownerOf: (handle: import("./subagent.js").SubagentHandle) => string;
-  readonly occupyRoot: (workspace: import("./subagent.js").SubagentHandle["workspace"], owner: string) => void;
+  readonly occupyRoot: (workspace: import("./subagent.js").SubagentHandle["workspace"], owner: string, shared?: boolean) => void;
   readonly releaseOccupied: (workspace: import("./subagent.js").SubagentHandle["workspace"], owner: string) => void;
   readonly emit?: (event: SubagentEvent) => void;
 }) {
@@ -224,7 +220,7 @@ export function attemptRecorder<TEntry extends {
           ? undefined
           : { ...before.workspace, rootRef: renewedRoot ?? before.root ?? before.workspace.rootRef };
       const owner = input.ownerOf(before);
-      input.occupyRoot(nextOccupied, owner);
+      input.occupyRoot(nextOccupied, owner, before.envelope?.sandbox === "read-only");
       entry.handle = snapshotSubagentHandle({
         ...before,
         run,

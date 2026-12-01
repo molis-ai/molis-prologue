@@ -77,7 +77,8 @@ for (const failure of ["none", "delivery", "projection", "projection-held", "par
   const runtime = await open(), before = (await runtime.sessions.inspectRecovery(child.session)).runs.find(one => one.ref.id === child.run.id)!;
   if (failure === "park-write") {
     expect(before?.parked).toBeUndefined(); expect(before?.canAnswer).toBe(false);
-    expect(runtime.subagents.get(child.ref)?.state).toBe("reconcile-required");
+    // Not parked: a crash orphan with no unknown write, so the child is settled as failed, not left in reconciliation (OM-O02).
+    expect(runtime.subagents.get(child.ref)?.state).toBe("failed");
     await expect(runtime.sessions.answerInterrupted(child.session, child.run, before.version, pending.ref, { kind: "text", text: "must not accept" })).rejects.toMatchObject({ code: "PENDING_ALREADY_SETTLED" });
     expect((await (await runtime.sessions.open(child.session))!.inputQueue()).queued).toHaveLength(0);
     expect(childCalls).toBe(1); expect(parentCalls).toBe(1); return;

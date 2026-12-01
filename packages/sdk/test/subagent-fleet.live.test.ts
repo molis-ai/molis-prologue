@@ -630,14 +630,70 @@ describe("子运行登记表", () => {
     );
   });
 
-  it("话要有界，也不能是空的", async () => {
+  it("话不能是空的；超长截断后照样送到，不整条拒（OM-O03），长度可配", async () => {
     const c = clock();
     const registry = registryOn(c);
-    const handle = await registry.claim(owned("p.a", "p"), make(child()));
+    const one = child();
+    const handle = await registry.claim(owned("p.a", "p"), make(one));
     expect(() => registry.steer(handle.ref, "   ", "next")).toThrow();
-    expect(() => registry.steer(handle.ref, "长".repeat(MAX_STEER_CHARS + 1), "next")).toThrow(
-      /transcript, not a nudge/,
-    );
+    registry.steer(handle.ref, "长".repeat(MAX_STEER_CHARS + 1), "next");
+    expect(one.steers).toHaveLength(1);
+    expect(one.steers[0]?.text).toHaveLength(MAX_STEER_CHARS);
+    expect(one.steers[0]?.text.endsWith("…")).toBe(true);
+
+    const narrow = createSubagentRegistry({ newId: () => "narrow", now: c.now, sleep: c.sleep, maxSteerChars: 10 });
+    const two = child();
+    const small = await narrow.claim(owned("q.a", "q"), make(two));
+    narrow.steer(small.ref, "0123456789abcdef", "now");
+    expect(two.steers).toEqual([{ text: "012345678…", interrupt: true }]);
+  });
+
+  it("只读的孩子同根共享，会写的独占（OM-O03）", async () => {
+    const c = clock();
+    const registry = registryOn(c);
+    const workspace = { id: "shared", rootRef: mintRef("authorized-root", "root-1") };
+    const reading = { network: { model: true, web: false }, mode: "plan", sandbox: "read-only" };
+    const writing = { network: { model: true, web: false }, mode: "build", sandbox: "workspace-write" };
+    const at = (key: string, envelope: typeof reading) => ({ ...owned(key, key), workspace, envelope });
+    const madeBy = (id: string, one: ReturnType<typeof child>) => async () => ({ session: mintRef("session", id), run: mintRef("run", id), controls: one.controls });
+
+    const firstReader = child();
+    await registry.claim(at("r1", reading), madeBy("r1", firstReader));
+    await registry.claim(at("r2", reading), madeBy("r2", child()));
+    let wrote = 0;
+    await expect(registry.claim(at("w1", writing), async () => { wrote += 1; return madeBy("w1", child())(); }))
+      .rejects.toMatchObject({ code: "SUBAGENT_ROOT_OCCUPIED" });
+    expect(wrote).toBe(0);
+
+    const other = registryOn(c);
+    await other.claim(at("w2", writing), madeBy("w2", child()));
+    await expect(other.claim(at("r3", reading), async () => { wrote += 1; return madeBy("r3", child())(); }))
+      .rejects.toMatchObject({ code: "SUBAGENT_ROOT_OCCUPIED" });
+    expect(wrote).toBe(0);
+  });
+
+  it("等待由登记表自己的事件叫醒，不按时间片轮询；返回后超时的那一觉收掉（OM-O03）", async () => {
+    const c = clock();
+    const sleeps: { ms: number; aborted: () => boolean }[] = [];
+    let n = 0;
+    const registry = createSubagentRegistry({
+      newId: () => `sub${(n += 1)}`,
+      now: c.now,
+      // A real wait would hang until the deadline; only an event can end it early.
+      sleep: (ms, signal) => {
+        sleeps.push({ ms, aborted: () => signal?.aborted === true });
+        return new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve(), { once: true }));
+      },
+    });
+    const one = child();
+    await registry.claim(owned("p.a", "p"), make(one));
+    const waiting = registry.wait({ mode: "all", timeoutMs: 600_000 });
+    setTimeout(() => one.finish("completed"), 0);
+    const outcome = await waiting;
+    expect(outcome).toMatchObject({ timedOut: false, pending: [] });
+    expect(outcome.settled).toHaveLength(1);
+    expect(sleeps.map((one) => one.ms)).toEqual([600_000]);
+    expect(sleeps[0]?.aborted()).toBe(true);
   });
 
   it("省略 refs 的 wait 只等这个父 Run 的直接孩子", async () => {

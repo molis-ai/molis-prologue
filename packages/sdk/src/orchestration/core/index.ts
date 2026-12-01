@@ -173,6 +173,7 @@ export {
   type TaskRowStore,
 } from "./queue.js";
 export {
+  readDispatchVerdict,
   MAX_DISPATCH_REFUSAL_CODE_CHARS,
   MAX_DISPATCH_REFUSAL_NOTE_CHARS,
   MAX_DISPATCH_RESERVATION_CHARS,

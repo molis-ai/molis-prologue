@@ -20,12 +20,7 @@ import {
   type SubagentRequest,
 } from "../../orchestration/core/index.js";
 import { openCollaborationAttempt, type CollaborationCell } from "../../orchestration/core/index.js";
-import {
-  MAX_DISPATCH_REFUSAL_CODE_CHARS,
-  MAX_DISPATCH_REFUSAL_NOTE_CHARS,
-  MAX_DISPATCH_RESERVATION_CHARS,
-  type DispatchVerdict,
-} from "../../orchestration/core/index.js";
+import { readDispatchVerdict, type DispatchVerdict } from "../../orchestration/core/index.js";
 import type { CollaborationHost, TaskBoardStore } from "../../orchestration/core/index.js";
 import {
   narrowerSandbox,
@@ -222,20 +217,4 @@ export async function openDispatchIntent(input: {
       .catch(() => undefined);
     throw error;
   }
-}
-
-export function readDispatchVerdict(answer: unknown): DispatchVerdict {
-  const refused = (code: string): DispatchVerdict => ({ admit: false, code });
-  if (typeof answer !== "object" || answer === null) return refused("HOST_FAILED");
-  const held = answer as { readonly admit?: unknown; readonly reservation?: unknown; readonly code?: unknown; readonly note?: unknown };
-  if (held.admit === true) {
-    if (held.reservation === undefined) return { admit: true };
-    return typeof held.reservation === "string" && held.reservation.length >= 1 && held.reservation.length <= MAX_DISPATCH_RESERVATION_CHARS
-      ? { admit: true, reservation: held.reservation }
-      : refused("HOST_FAILED");
-  }
-  if (held.admit !== false) return refused("HOST_FAILED");
-  if (typeof held.code !== "string" || held.code.length < 1 || held.code.length > MAX_DISPATCH_REFUSAL_CODE_CHARS) return refused("HOST_FAILED");
-  if (held.note !== undefined && (typeof held.note !== "string" || held.note.length > MAX_DISPATCH_REFUSAL_NOTE_CHARS)) return refused("HOST_FAILED");
-  return { admit: false, code: held.code, ...(held.note === undefined ? {} : { note: held.note }) };
 }

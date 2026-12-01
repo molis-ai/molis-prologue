@@ -1,7 +1,8 @@
 import type { EnvelopeAttachment } from "../../delivery/core/index.js";
 import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import { describeWait, type WaitRegistry } from "./waits.js";
-import type { CollaborationHost, ContinuationStartAnswer } from "./collaboration-host.js";
+import { clipHostText, MAX_DISPATCH_REFUSAL_CODE_CHARS, MAX_DISPATCH_REFUSAL_NOTE_CHARS, type CollaborationHost, type ContinuationStartAnswer } from "./collaboration-host.js";
+import { boundedNote } from "./taskboard-contract.js";
 import type { Continuation, RunBinding, TaskBoardStore, TaskNode } from "./taskboard.js";
 
 /**
@@ -101,6 +102,8 @@ export function createContinuationDriver(deps: {
   /**
    * What the wait brought, into the session's next turn: the reports of the subagents that worked on the waited-on steps
    * (once they ended), then the wait's word. Once per continuation: the push and a start under the request key share it.
+   * A failed attempt is not kept: the callers that shared it see the failure, the next push or start tries again. Each write
+   * is keyed (the same key puts it once), so trying again never puts it twice.
    */
   const materials = new Map<string, Promise<void>>();
   const materialOnce = (continuation: Continuation): Promise<void> => {
@@ -118,6 +121,9 @@ export function createContinuationDriver(deps: {
       await deps.material(continuation.target.session, `continuation:${continuation.requestKey}`, materialOf(continuation));
     })();
     materials.set(continuation.requestKey, work);
+    work.catch(() => {
+      if (materials.get(continuation.requestKey) === work) materials.delete(continuation.requestKey);
+    });
     return work;
   };
 
@@ -350,15 +356,18 @@ async function startWithHost(at: StartContext, board: string, node: string, step
   if (stale !== undefined) throw stale.error;
 }
 
-/** App 的答复按规矩读；不合规矩按拒绝算。 */
+/** App 的答复按规矩读；认不出是哪一种按拒绝算。原因码与说明超长截断，不因为话多改判（113-7 `OM-O11`）。 */
 function readAnswer(answer: unknown): ContinuationStartAnswer {
   type Reason = { code?: unknown; note?: unknown };
   const one = answer as { run?: { kind?: unknown; id?: unknown }; refused?: Reason; later?: Reason } | undefined;
   if (one?.run?.kind === "run" && typeof one.run.id === "string") return { run: mintRef("run", one.run.id) };
   const reason = (said: Reason | undefined): { code: string; note?: string } | undefined => {
     const code = said?.code, note = said?.note;
-    if (typeof code !== "string" || code.length < 1 || code.length > 64) return undefined;
-    return { code, ...(typeof note === "string" && note.length <= 200 ? { note } : {}) };
+    if (typeof code !== "string" || code.length < 1) return undefined;
+    return {
+      code: clipHostText(code, MAX_DISPATCH_REFUSAL_CODE_CHARS),
+      ...(typeof note === "string" ? { note: boundedNote(note, MAX_DISPATCH_REFUSAL_NOTE_CHARS) } : {}),
+    };
   };
   const refused = reason(one?.refused);
   if (refused !== undefined) return { refused };
