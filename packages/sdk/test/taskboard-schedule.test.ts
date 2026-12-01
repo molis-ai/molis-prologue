@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { createTaskBoardStore, driveBoard, readyNodes, type BoardEvent, type BoardProposal, type PrologueError, type TaskBoardStore, type TaskNode } from "../src/index.js";
+import { createTaskBoardStore, driveBoard, readyNodes, type BoardEvent, type NodeProposal, type PrologueError, type TaskBoard, type TaskBoardStore, type TaskNode } from "../src/index.js";
 import { MAX_BOARD_PAGE } from "../src/orchestration/core/index.js";
 import { createPrologueError } from "../src/kernel/core/index.js";
+import { boardOf } from "./support/boards.js";
 
 /** 「读 → 改 → 测」，一条链。 */
-const CHAIN: BoardProposal = {
+const CHAIN: { readonly nodes: readonly NodeProposal[] } = {
   nodes: [
     { id: "read", title: "读", dependsOn: [], onFailure: "fail-dependents" },
     { id: "edit", title: "改", dependsOn: ["read"], onFailure: "fail-dependents" },
@@ -13,13 +14,16 @@ const CHAIN: BoardProposal = {
 };
 
 /** 两条互不相干的支路，可以并排跑。 */
-const FORK: BoardProposal = {
+const FORK: { readonly nodes: readonly NodeProposal[] } = {
   nodes: [
     { id: "a", title: "a", dependsOn: [], onFailure: "fail-dependents" },
     { id: "b", title: "b", dependsOn: [], onFailure: "fail-dependents" },
     { id: "join", title: "join", dependsOn: ["a", "b"], onFailure: "fail-dependents" },
   ],
 };
+
+/** Every step on the board has finished (succeeded, failed or cancelled). */
+const finished = (board: TaskBoard): boolean => board.nodes.every((one) => ["succeeded", "failed", "cancelled"].includes(one.state));
 
 let seq = 0;
 const store = (): TaskBoardStore => createTaskBoardStore(() => `b-${(seq += 1)}`);
@@ -35,7 +39,7 @@ const failure = (go: () => Promise<unknown>): Promise<PrologueError> =>
 describe("图真的会调度", () => {
   it("**按依赖一路做完**", async () => {
     const boards = store();
-    const board = await boards.admit(CHAIN);
+    const board = await boardOf(boards, CHAIN);
     const ran: string[] = [];
     const done = await driveBoard({
       boards,
@@ -47,7 +51,7 @@ describe("图真的会调度", () => {
     });
     // **顺序是依赖决定的**，不是清单顺序碰巧对了。
     expect(ran).toEqual(["read", "edit", "test"]);
-    expect(done.board.terminal).toBe(true);
+    expect(finished(done.board)).toBe(true);
     expect(done.board.nodes.every((one) => one.state === "succeeded")).toBe(true);
     expect(done.stoppedBecause).toBe("settled");
   });
@@ -58,7 +62,7 @@ describe("图真的会调度", () => {
      * 那个节点的副作用就可能已经在外面了。
      */
     const boards = store();
-    const board = await boards.admit(CHAIN);
+    const board = await boardOf(boards, CHAIN);
     const whenDispatched = new Map<string, string[]>();
     await driveBoard({
       boards,
@@ -81,7 +85,7 @@ describe("图真的会调度", () => {
 
   it("**两条支路并排跑,汇合点等两边都好**", async () => {
     const boards = store();
-    const board = await boards.admit(FORK);
+    const board = await boardOf(boards, FORK);
     const ran: string[] = [];
     await driveBoard({
       boards,
@@ -98,7 +102,7 @@ describe("图真的会调度", () => {
   it("**同时在跑的有上界**", async () => {
     // 一张两百个节点的图不该一次全撒出去。
     const boards = store();
-    const board = await boards.admit({
+    const board = await boardOf(boards, {
       nodes: Array.from({ length: 10 }, (_, at) => ({
         id: `n${at}`,
         title: `n${at}`,
@@ -125,7 +129,7 @@ describe("图真的会调度", () => {
 
   it("**派出次数有上界**", async () => {
     const boards = store();
-    const board = await boards.admit(CHAIN);
+    const board = await boardOf(boards, CHAIN);
     const done = await driveBoard({
       boards,
       ref: board.ref,
@@ -134,7 +138,7 @@ describe("图真的会调度", () => {
     });
     expect(done.stoppedBecause).toBe("budget");
     expect(done.dispatched).toBe(2);
-    expect(done.board.terminal).toBe(false);
+    expect(finished(done.board)).toBe(false);
   });
 
   it("**先标成在跑,再去跑**", async () => {
@@ -143,7 +147,7 @@ describe("图真的会调度", () => {
      * 调度者看见它，会把同一个节点再派一次。
      */
     const boards = store();
-    const board = await boards.admit(CHAIN);
+    const board = await boardOf(boards, CHAIN);
     let sawRunning = false;
     await driveBoard({
       boards,
@@ -162,7 +166,7 @@ describe("图真的会调度", () => {
 describe("一个池子，不是一批一批（OM-O15）", () => {
   it("**一个慢节点不挡住别的可开工节点**：空出一个位子就补一个", async () => {
     const boards = store();
-    const board = await boards.admit({
+    const board = await boardOf(boards, {
       nodes: ["slow", "f1", "f2", "f3"].map((id) => ({ id, title: id, dependsOn: [], onFailure: "fail-dependents" as const })),
     });
     const started: string[] = [];
@@ -197,13 +201,13 @@ describe("一个池子，不是一批一批（OM-O15）", () => {
     // 每个结果都写回了：没有被丢掉的。
     expect(done.discarded).toBeUndefined();
     expect(done.dispatched).toBe(4);
-    expect(done.board.terminal).toBe(true);
+    expect(finished(done.board)).toBe(true);
     expect(done.stoppedBecause).toBe("settled");
   });
 
   it("**跑着的那一跑自己改了板**：记结果前重读，图上的结论不被改写，也不撞冲突", async () => {
     const boards = store();
-    const board = await boards.admit({
+    const board = await boardOf(boards, {
       nodes: [
         { id: "self", title: "self", dependsOn: [], onFailure: "fail-dependents" },
         { id: "stuck", title: "stuck", dependsOn: [], onFailure: "block-for-human" },
@@ -233,7 +237,7 @@ describe("一个池子，不是一批一批（OM-O15）", () => {
 
   it("**节点在跑的时候换了代**：迟到的结果不写回（C-09 迟到隔离）", async () => {
     const boards = store();
-    const board = await boards.admit({ standing: { keepFinished: 5 }, nodes: [{ id: "n", title: "n", dependsOn: [], onFailure: "fail-dependents" }] });
+    const board = await boardOf(boards, { keepFinished: 5, nodes: [{ id: "n", title: "n", dependsOn: [], onFailure: "fail-dependents" }] });
     const done = await driveBoard({
       boards,
       ref: board.ref,
@@ -254,7 +258,7 @@ describe("一个池子，不是一批一批（OM-O15）", () => {
     const slow = { put: () => new Promise<void>((resolve) => setTimeout(resolve, 5)), list: async () => [] };
     let n = 0;
     const boards = createTaskBoardStore(() => `slow-${String(++n)}`, slow);
-    const board = await boards.admit({ nodes: [{ id: "a", title: "a", dependsOn: [], onFailure: "fail-dependents" }] });
+    const board = await boardOf(boards, { nodes: [{ id: "a", title: "a", dependsOn: [], onFailure: "fail-dependents" }] });
     let moved: Promise<unknown> | undefined;
     const done = await driveBoard({
       boards,
@@ -274,7 +278,7 @@ describe("一个池子，不是一批一批（OM-O15）", () => {
     const slow = { put: () => new Promise<void>((resolve) => setTimeout(resolve, 5)), list: async () => [] };
     let n = 0;
     const boards = createTaskBoardStore(() => `slow-b-${String(++n)}`, slow);
-    const board = await boards.admit({ nodes: [{ id: "a", title: "a", dependsOn: [], onFailure: "block-for-human" }] });
+    const board = await boardOf(boards, { nodes: [{ id: "a", title: "a", dependsOn: [], onFailure: "block-for-human" }] });
     let moved: Promise<unknown> | undefined;
     const done = await driveBoard({
       boards,
@@ -291,7 +295,7 @@ describe("一个池子，不是一批一批（OM-O15）", () => {
 
   it("**同一代里已经是新的一轮**（running → waiting → running）：上一轮回来的结果不写回", async () => {
     const boards = store();
-    const board = await boards.admit({ standing: { keepFinished: 5 }, nodes: [{ id: "a", title: "a", dependsOn: [], onFailure: "fail-dependents" }] });
+    const board = await boardOf(boards, { keepFinished: 5, nodes: [{ id: "a", title: "a", dependsOn: [], onFailure: "fail-dependents" }] });
     const done = await driveBoard({
       boards,
       ref: board.ref,
@@ -310,7 +314,7 @@ describe("一个池子，不是一批一批（OM-O15）", () => {
     const slow = { put: () => new Promise<void>((resolve) => setTimeout(resolve, 5)), list: async () => [] };
     let n = 0;
     const boards = createTaskBoardStore(() => `slow-r-${String(++n)}`, slow);
-    const board = await boards.admit({ nodes: [{ id: "a", title: "a", dependsOn: [], onFailure: "fail-dependents" }] });
+    const board = await boardOf(boards, { nodes: [{ id: "a", title: "a", dependsOn: [], onFailure: "fail-dependents" }] });
     let noted: Promise<unknown> | undefined;
     const done = await driveBoard({
       boards,
@@ -330,7 +334,7 @@ describe("一个池子，不是一批一批（OM-O15）", () => {
 
   it("**记结果时图一个字节没动又写不进去**：不是被别人改过，照实报", async () => {
     const real = store();
-    const board = await real.admit({ nodes: [{ id: "a", title: "a", dependsOn: [], onFailure: "fail-dependents" }] });
+    const board = await boardOf(real, { nodes: [{ id: "a", title: "a", dependsOn: [], onFailure: "fail-dependents" }] });
     const boards: TaskBoardStore = {
       ...real,
       transition: async (input) => {
@@ -346,7 +350,7 @@ describe("一个池子，不是一批一批（OM-O15）", () => {
 
   it("**派出那一步撞上冲突**（读与写之间被别人改过）：重读再挑，不整次报错", async () => {
     const real = store();
-    const board = await real.admit(FORK);
+    const board = await boardOf(real, FORK);
     let interfered = false;
     // 第一次把节点标成在跑之前，别人在同一步上留了一条进展：拿着旧版本的那次写撞上冲突。
     const boards: TaskBoardStore = {
@@ -362,14 +366,14 @@ describe("一个池子，不是一批一批（OM-O15）", () => {
     };
     const done = await driveBoard({ boards, ref: board.ref, dispatch: async () => ({ state: "succeeded" }) });
     expect(interfered).toBe(true);
-    expect(done.board.terminal).toBe(true);
+    expect(finished(done.board)).toBe(true);
     expect(done.dispatched).toBe(3);
     expect(done.discarded).toBeUndefined();
   });
 
   it("**同一步、图一个字节没动又撞上冲突**：不是被别人改过，照实报，不空转", async () => {
     const real = store();
-    const board = await real.admit(CHAIN);
+    const board = await boardOf(real, CHAIN);
     const boards: TaskBoardStore = {
       ...real,
       transition: async (input) => {
@@ -385,7 +389,7 @@ describe("一个池子，不是一批一批（OM-O15）", () => {
 
   it("**撞上派出上限也等在跑的收尾**：不留一个在跑却没人记的节点", async () => {
     const boards = store();
-    const board = await boards.admit(FORK);
+    const board = await boardOf(boards, FORK);
     const done = await driveBoard({
       boards,
       ref: board.ref,
@@ -409,7 +413,7 @@ describe("失败与卡住", () => {
      * 干活，其实没有任何人在跑它。
      */
     const boards = store();
-    const board = await boards.admit(CHAIN);
+    const board = await boardOf(boards, CHAIN);
     const done = await driveBoard({
       boards,
       ref: board.ref,
@@ -425,12 +429,12 @@ describe("失败与卡住", () => {
     expect(state("edit")).toBe("failed");
     // 冻住的失败策略是连带失败。
     expect(state("test")).toBe("failed");
-    expect(done.board.terminal).toBe(true);
+    expect(finished(done.board)).toBe(true);
   });
 
   it("**卡住等人时调度器推不动,但不假装做完了**", async () => {
     const boards = store();
-    const board = await boards.admit({
+    const board = await boardOf(boards, {
       nodes: [
         { id: "one", title: "one", dependsOn: [], onFailure: "block-for-human" },
         { id: "two", title: "two", dependsOn: ["one"], onFailure: "block-for-human" },
@@ -445,12 +449,12 @@ describe("失败与卡住", () => {
     // 依赖它的那个仍然没开工——**卡住不连带**。
     expect(done.board.nodes.find((one) => one.id === "two")?.state).toBe("not-started");
     // **图没到终态。** 推不动 ≠ 做完了。
-    expect(done.board.terminal).toBe(false);
+    expect(finished(done.board)).toBe(false);
   });
 
   it("**连带取消和连带失败分得开**", async () => {
     const boards = store();
-    const board = await boards.admit({
+    const board = await boardOf(boards, {
       nodes: [
         { id: "one", title: "one", dependsOn: [], onFailure: "cancel-dependents" },
         { id: "two", title: "two", dependsOn: ["one"], onFailure: "fail-dependents" },
@@ -474,7 +478,7 @@ describe("取消", () => {
      * 把它再做一遍。
      */
     const boards = store();
-    const board = await boards.admit(CHAIN);
+    const board = await boardOf(boards, CHAIN);
     let at = 0;
     const done = await driveBoard({
       boards,
@@ -493,7 +497,7 @@ describe("取消", () => {
   it("**取消整张图,已经成功的不改写**", async () => {
     // 把一个跑成功过的节点改成 `cancelled`，等于说它没发生过。
     const boards = store();
-    let board = await boards.admit(CHAIN);
+    let board = await boardOf(boards, CHAIN);
     board = await boards.transition({
       ref: board.ref,
       expectedVersion: board.version,
@@ -509,61 +513,55 @@ describe("取消", () => {
     const after = await boards.cancelBoard({ ref: board.ref, expectedVersion: board.version });
     expect(after.nodes.find((one) => one.id === "read")?.state).toBe("succeeded");
     expect(after.nodes.find((one) => one.id === "edit")?.state).toBe("cancelled");
-    expect(after.terminal).toBe(true);
+    expect(finished(after)).toBe(true);
   });
 
-  it("**终态图拒绝一切新的改图**", async () => {
+  it("**取消整张板之后板仍在**：照样收新步骤；被取消的那几步代次加一，旧代次的写被拒", async () => {
     const boards = store();
-    let board = await boards.admit(CHAIN);
+    let board = await boardOf(boards, CHAIN);
+    const before = board.nodes.find((one) => one.id === "edit")!.generation;
     board = await boards.cancelBoard({ ref: board.ref, expectedVersion: board.version });
-    expect(board.terminal).toBe(true);
-    for (const go of [
-      () =>
-        boards.addNode({
-          ref: board.ref,
-          expectedVersion: board.version,
-          node: { id: "late", title: "late", dependsOn: [], onFailure: "fail-dependents" },
-        }),
-      () =>
-        boards.rewire({
-          ref: board.ref,
-          expectedVersion: board.version,
-          nodeId: "edit",
-          dependsOn: [],
-        }),
-      () => boards.cancelBoard({ ref: board.ref, expectedVersion: board.version }),
-    ]) {
-      expect((await failure(go)).code).toBe("TASKBOARD_TERMINAL");
-    }
+    expect(finished(board)).toBe(true);
+    expect(board.nodes.find((one) => one.id === "edit")!.generation).toBe(before + 1);
+    const stale = await failure(() =>
+      boards.transition({ ref: board.ref, nodeId: "edit", to: "ready", scope: { node: "edit", generation: before } }),
+    );
+    expect(stale.code).toBe("TASKBOARD_STALE_GENERATION");
+    board = await boards.add({
+      ref: board.ref,
+      expectedVersion: board.version,
+      nodes: [{ id: "late", title: "late", dependsOn: [], onFailure: "fail-dependents" }],
+    });
+    expect(board.nodes.find((one) => one.id === "late")?.state).toBe("ready");
   });
 });
 
 describe("增量改图", () => {
   it("**加得进节点,而且要带当前版本**", async () => {
     const boards = store();
-    const board = await boards.admit(CHAIN);
+    const board = await boardOf(boards, CHAIN);
     expect(
       (
         await failure(() =>
-          boards.addNode({
+          boards.add({
             ref: board.ref,
             expectedVersion: 99,
-            node: { id: "doc", title: "doc", dependsOn: [], onFailure: "fail-dependents" },
+            nodes: [{ id: "doc", title: "doc", dependsOn: [], onFailure: "fail-dependents" }],
           }),
         )
       ).code,
     ).toBe("TASKBOARD_CONFLICT");
-    const after = await boards.addNode({
+    const after = await boards.add({
       ref: board.ref,
       expectedVersion: board.version,
-      node: { id: "doc", title: "doc", dependsOn: ["test"], onFailure: "fail-dependents" },
+      nodes: [{ id: "doc", title: "doc", dependsOn: ["test"], onFailure: "fail-dependents" }],
     });
     expect(after.nodes.map((one) => one.id)).toEqual(["read", "edit", "test", "doc"]);
     expect(after.version).toBe(board.version + 1);
   });
 
   it.each([
-    ["重名", { id: "read", dependsOn: [] }, /already has a node/],
+    ["重名", { id: "read", dependsOn: [] }, /already has a step/],
     /*
      * 后两条的**报的是什么**要钉住。
      *
@@ -575,12 +573,12 @@ describe("增量改图", () => {
     ["自依赖", { id: "x", dependsOn: ["x"] }, /depends on itself/],
   ])("**%s 加不进去,而且图一个字节不动**", async (_name, node, says) => {
     const boards = store();
-    const board = await boards.admit(CHAIN);
+    const board = await boardOf(boards, CHAIN);
     const error = await failure(() =>
-      boards.addNode({
+      boards.add({
         ref: board.ref,
         expectedVersion: board.version,
-        node: { ...node, title: "x", onFailure: "fail-dependents" as const },
+        nodes: [{ ...node, title: "x", onFailure: "fail-dependents" as const }],
       }),
     );
     expect(error.code).toBe("TASKBOARD_PROPOSAL_INVALID");
@@ -592,12 +590,12 @@ describe("增量改图", () => {
 
   it("**加一条会成环的边加不进去**", async () => {
     const boards = store();
-    let board = await boards.admit(CHAIN);
+    let board = await boardOf(boards, CHAIN);
     // `loop` 依赖 `test`，然后把 `read` 改成依赖 `loop` —— 那就绕回来了。
-    board = await boards.addNode({
+    board = await boards.add({
       ref: board.ref,
       expectedVersion: board.version,
-      node: { id: "loop", title: "loop", dependsOn: ["test"], onFailure: "fail-dependents" },
+      nodes: [{ id: "loop", title: "loop", dependsOn: ["test"], onFailure: "fail-dependents" }],
     });
     const error = await failure(() =>
       boards.rewire({
@@ -618,7 +616,7 @@ describe("增量改图", () => {
      * 这张图的第一条规矩。
      */
     const boards = store();
-    let board = await boards.admit({
+    let board = await boardOf(boards, {
       nodes: [
         { id: "a", title: "a", dependsOn: [], onFailure: "fail-dependents" },
         { id: "b", title: "b", dependsOn: [], onFailure: "fail-dependents" },
@@ -639,7 +637,7 @@ describe("增量改图", () => {
   it("**已经开工的不换依赖**", async () => {
     // 它的依赖是它开工那一刻满足的；事后改一遍等于说「它当初不该开工」。
     const boards = store();
-    let board = await boards.admit(CHAIN);
+    let board = await boardOf(boards, CHAIN);
     board = await boards.transition({
       ref: board.ref,
       expectedVersion: board.version,
@@ -659,11 +657,11 @@ describe("增量改图", () => {
 
   it("**加进来的节点也会被调度**", async () => {
     const boards = store();
-    let board = await boards.admit(CHAIN);
-    board = await boards.addNode({
+    let board = await boardOf(boards, CHAIN);
+    board = await boards.add({
       ref: board.ref,
       expectedVersion: board.version,
-      node: { id: "doc", title: "doc", dependsOn: ["test"], onFailure: "fail-dependents" },
+      nodes: [{ id: "doc", title: "doc", dependsOn: ["test"], onFailure: "fail-dependents" }],
     });
     const ran: string[] = [];
     const done = await driveBoard({
@@ -675,12 +673,12 @@ describe("增量改图", () => {
       },
     });
     expect(ran).toEqual(["read", "edit", "test", "doc"]);
-    expect(done.board.terminal).toBe(true);
+    expect(finished(done.board)).toBe(true);
   });
 });
 
 describe("分页", () => {
-  const many: BoardProposal = {
+  const many: { readonly nodes: readonly NodeProposal[] } = {
     nodes: Array.from({ length: 120 }, (_, at) => ({
       id: `n${at}`,
       title: `n${at}`,
@@ -691,7 +689,7 @@ describe("分页", () => {
 
   it("**一页有上界,游标接得上**", async () => {
     const boards = store();
-    const board = await boards.admit(many);
+    const board = await boardOf(boards, many);
     const first = boards.page({ ref: board.ref });
     expect(first.nodes).toHaveLength(MAX_BOARD_PAGE);
     expect(first.cursor).toBe(`n${MAX_BOARD_PAGE - 1}`);
@@ -704,13 +702,13 @@ describe("分页", () => {
 
   it("**要多大都不超上界**", async () => {
     const boards = store();
-    const board = await boards.admit(many);
+    const board = await boardOf(boards, many);
     expect(boards.page({ ref: board.ref, limit: 999 }).nodes).toHaveLength(MAX_BOARD_PAGE);
   });
 
   it("**按状态分页**", async () => {
     const boards = store();
-    let board = await boards.admit(CHAIN);
+    let board = await boardOf(boards, CHAIN);
     board = await boards.transition({
       ref: board.ref,
       expectedVersion: board.version,
@@ -727,7 +725,7 @@ describe("分页", () => {
 
   it("**最后一页没有游标**", async () => {
     const boards = store();
-    const board = await boards.admit(CHAIN);
+    const board = await boardOf(boards, CHAIN);
     expect(boards.page({ ref: board.ref }).cursor).toBeUndefined();
   });
 });
@@ -737,21 +735,22 @@ describe("订阅", () => {
     const boards = store();
     const seen: BoardEvent[] = [];
     const stop = boards.subscribe((event) => seen.push(event));
-    let board = await boards.admit(CHAIN);
+    let board = await boardOf(boards, CHAIN);
     board = await boards.transition({
       ref: board.ref,
       expectedVersion: board.version,
       nodeId: "read",
       to: "running",
     });
-    board = await boards.addNode({
+    board = await boards.add({
       ref: board.ref,
       expectedVersion: board.version,
-      node: { id: "doc", title: "doc", dependsOn: [], onFailure: "fail-dependents" },
+      nodes: [{ id: "doc", title: "doc", dependsOn: [], onFailure: "fail-dependents" }],
     });
     stop();
     await boards.cancelBoard({ ref: board.ref, expectedVersion: board.version });
-    expect(seen.map((one) => one.type)).toEqual(["node-state", "node-added"]);
+    // 开板那一组也是「加步骤」，每一步各报一次。
+    expect(seen.map((one) => one.type)).toEqual([...CHAIN.nodes.map(() => "node-added"), "node-state", "node-added"]);
   });
 
   it("**事件里只有身份和状态,没有图正文**", async () => {
@@ -759,7 +758,7 @@ describe("订阅", () => {
     const boards = store();
     const seen: BoardEvent[] = [];
     boards.subscribe((event) => seen.push(event));
-    const board = await boards.admit({
+    const board = await boardOf(boards, {
       nodes: [
         {
           id: "secret",
@@ -784,7 +783,7 @@ describe("订阅", () => {
     boards.subscribe(() => {
       throw new Error("that listener fell over");
     });
-    const board = await boards.admit(CHAIN);
+    const board = await boardOf(boards, CHAIN);
     const after = await boards.transition({
       ref: board.ref,
       expectedVersion: board.version,

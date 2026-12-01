@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createRuntime, type ExactRef, type Runtime, type SubagentHandle } from "../src/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
 import { createNodeHost } from "../src/node.js";
+import { boardOf } from "./support/boards.js";
 
 // The producer fixture's identity: what it wrote is only readable by the same app.
 const APP = { appId: "prologue.subagent-recovery.live", appVersion: "0.1.0" };
@@ -40,7 +41,7 @@ describe("RECOVER-01 重启后板上没收场的尝试按会话账关账，不�
     const c1 = mintRef("session", "child-1");
     const c2 = mintRef("session", "child-2");
     const c3 = mintRef("session", "child-3");
-    let board = await first.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+    let board = await boardOf(first.boards, { keepFinished: 5, nodes: [
       { id: "p", title: "parent step", ...NODE, assignee: parent },
       { id: "dis", title: "dispatched, never bound", ...NODE, parent: "p", assignee: c1 },
       { id: "lost", title: "ended, settle lost", ...NODE, parent: "p", assignee: c2 },

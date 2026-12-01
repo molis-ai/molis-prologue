@@ -59,12 +59,14 @@ export {
 } from "../core/index.js";
 export {
   createTaskBoardStore,
+  BOARD_KEY_CHARS,
   DEFAULT_BOARD_LIMITS,
   describeAssignee,
   type BoardAssignee,
   type HumanPrincipal,
   type BoardLimits,
-  type BoardProposal,
+  type BoardOpening,
+  type StepPointer,
   type FailurePolicy,
   type NodeProposal,
   type NodeReport,

@@ -2,81 +2,42 @@ import {
   createPrologueError
 } from "../../kernel/core/index.js";
 import { inputRefs, type TaskBoardStore, type TaskNode } from './taskboard-contract.js';
-import { checkScope, normalize, restarted, view, wouldCycle } from './taskboard-graph.js';
+import { checkScope, normalize, restarted, validateAddition, view, wouldCycle } from './taskboard-graph.js';
 import type { BoardRepository } from './taskboard-repository.js';
 export class BoardEditing {
   constructor(private readonly repository: Pick<BoardRepository, 'scope' | 'serially' | 'guard' | 'save' | 'announce' | 'limitsOf'>) { }
-  addNode: TaskBoardStore['addNode'] = async ({ ref, expectedVersion, node, scope: at, limits: given }) => {
+  add: TaskBoardStore['add'] = async ({ ref, expectedVersion, nodes, scope: at, limits: given }) => {
     const { serially, guard, save, announce, limitsOf } = this.repository;
     return serially(ref.id, async () => {
       const limits = limitsOf(given);
-      // 重复列的依赖只算一条。
-      const dependsOn = [...new Set(node.dependsOn)];
-      const held = guard(ref, expectedVersion, [...(node.parent === undefined ? [] : [node.parent]), ...dependsOn]);
+      const touched = nodes.flatMap((node) => [...(node.parent === undefined ? [] : [node.parent]), ...node.dependsOn]);
+      const held = guard(ref, expectedVersion, touched);
       checkScope(held, at);
-      if (held.nodes.has(node.id)) {
-        throw createPrologueError(
-          "TASKBOARD_PROPOSAL_INVALID",
-          `This board already has a node called "${node.id}"; nothing changed.`,
-        );
+      validateAddition(held, nodes, limits);
+      for (const node of nodes) {
+        const origins = inputRefs(node.origins, `"${node.id}"`, [], limits.maxInputRefs);
+        held.nodes.set(node.id, {
+          id: node.id,
+          title: node.title,
+          // 重复列的依赖只算一条。
+          dependsOn: [...new Set(node.dependsOn)],
+          parent: node.parent,
+          // **进图时冻住。**
+          onFailure: node.onFailure,
+          state: "not-started",
+          assignee: node.assignee,
+          reports: [],
+          generation: 1,
+          attempts: [],
+          ...(origins.length === 0 ? {} : { origins }),
+          ...(node.from === undefined ? {} : { from: { board: node.from.board, node: node.from.node } }),
+        });
+        held.order.push(node.id);
       }
-      if (held.nodes.size >= limits.maxNodes) {
-        throw createPrologueError(
-          "TASKBOARD_PROPOSAL_INVALID",
-          `This board already has ${String(held.nodes.size)} nodes, at the limit of ${String(limits.maxNodes)}; nothing changed.`,
-        );
-      }
-      /*
-       * **自依赖先判。**
-       *
-       * 这个节点还没进图，所以「依赖自己」在下一句看起来就是一条悬空
-       * 依赖——报出来是「这张图上没有 x」，而人明明在这张图上看得见
-       * 自己刚写的那个 x。
-       */
-      if (dependsOn.includes(node.id)) {
-        throw createPrologueError(
-          "TASKBOARD_PROPOSAL_INVALID",
-          `"${node.id}" depends on itself; nothing changed.`,
-        );
-      }
-      const origins = inputRefs(node.origins, `"${node.id}"`, [], limits.maxInputRefs);
-      const missing = dependsOn.filter((dep) => !held.nodes.has(dep));
-      if (missing.length > 0) {
-        // 悬空依赖：指向一个不存在的节点，那条边永远满足不了。
-        throw createPrologueError(
-          "TASKBOARD_PROPOSAL_INVALID",
-          `"${node.id}" depends on ${missing.join(", ")}, which this board does not have; nothing changed.`,
-        );
-      }
-      const next = [
-        ...held.order.map((id) => held.nodes.get(id) as TaskNode),
-        { id: node.id, dependsOn },
-      ];
-      if (wouldCycle(next)) {
-        throw createPrologueError(
-          "TASKBOARD_PROPOSAL_INVALID",
-          `Adding "${node.id}" would make a cycle; nothing changed.`,
-        );
-      }
-      held.nodes.set(node.id, {
-        id: node.id,
-        title: node.title,
-        dependsOn,
-        parent: node.parent,
-        // **进图时冻住**，加进来的这个也一样。
-        onFailure: node.onFailure,
-        state: "not-started",
-        assignee: node.assignee,
-        reports: [],
-        generation: 1,
-        attempts: [],
-        ...(origins.length === 0 ? {} : { origins }),
-      });
-      held.order.push(node.id);
       normalize(held);
       held.version += 1;
       await save(held);
-      announce(held, { type: "node-added", nodeId: node.id });
+      for (const node of nodes) announce(held, { type: "node-added", nodeId: node.id });
       return view(held);
     });
   };

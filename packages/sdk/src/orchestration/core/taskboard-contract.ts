@@ -164,6 +164,8 @@ export interface BoardReporter {
   readonly by: ExactRef<"character"> | undefined;
   readonly session?: ExactRef<"session">;
   readonly human?: HumanPrincipal;
+  /** The App itself, writing through its own call (a board it keeps for its own use, say). Never set from a tool. */
+  readonly app?: true;
 }
 
 
@@ -174,9 +176,9 @@ export function describeAssignee(assignee: BoardAssignee | undefined): string {
 }
 
 
-/** Whether this reporter is the node's assignee (or the node has none). */
+/** Whether this reporter is the node's assignee (or the node has none). The App's own call reports on any node. */
 export function reportsFor(assignee: BoardAssignee | undefined, reporter: BoardReporter): boolean {
-  if (assignee === undefined) return true;
+  if (assignee === undefined || reporter.app === true) return true;
   if (assignee.kind === "character") return reporter.by?.id === assignee.id;
   if (assignee.kind === "session") return reporter.session?.id === assignee.id;
   return reporter.human?.id === assignee.id;
@@ -203,26 +205,35 @@ export interface NodeProposal {
    * 不给就是没有。
    */
   readonly origins?: readonly InputRef[];
+  /**
+   * The step on some board (this one or another) this one was handed over from. Only a pointer: it grants nothing,
+   * and the step it names need not still exist.
+   */
+  readonly from?: StepPointer;
 }
 
 
-export interface BoardProposal {
-  readonly nodes: readonly NodeProposal[];
-  /**
-   * 同一个键同一份内容再来一次，**回原来那一张**，不长第二张。
-   *
-   * 不给就是每次一张新板。这一栏是给**模型那条路**的：它会重试，而
-   * 「重试一次多一张板」意味着它接着干活的那张不是别人在看的那张。
-   * App 自己调的时候手上就有引用，用不着这一栏。
-   */
-  readonly idempotencyKey?: string;
-  /**
-   * A board that stays open: it does not end when its nodes do, may start empty, and keeps only the `keepFinished`
-   * finished nodes added most recently (plus any an unfinished node still waits on). For a long-lived shared board,
-   * such as a project's list of work under way.
-   */
-  readonly standing?: { readonly keepFinished: number };
+/** A step on a board, by ids. */
+export interface StepPointer {
+  readonly board: string;
+  readonly node: string;
 }
+
+
+/** Opening a board by the caller's key. A board means whatever the caller makes of it; the SDK knows no granularity. */
+export interface BoardOpening {
+  /** The same key opens the same board, across restarts. 1 to `BOARD_KEY_CHARS` characters. */
+  readonly key: string;
+  /**
+   * How many finished steps the board keeps: the most recent ones, plus any an unfinished step still depends on or
+   * sits under. Not given: it keeps them all, up to `BoardLimits.maxNodes`. Set when the board is first opened;
+   * opening it again by the same key does not change it.
+   */
+  readonly keepFinished?: number;
+}
+
+
+export const BOARD_KEY_CHARS = 200;
 
 
 /**
@@ -238,6 +249,8 @@ export interface NodeReport {
   readonly session?: ExactRef<"session">;
   /** The person who reported, when a person did. */
   readonly human?: HumanPrincipal;
+  /** Set when the App itself reported, through its own call. */
+  readonly app?: true;
   /** Set when this entry records the task passing from one assignee to another. */
   readonly handover?: { readonly from: BoardAssignee | undefined; readonly to: BoardAssignee | undefined };
   /**
@@ -280,6 +293,8 @@ export interface TaskNode {
    * 只是指向：输入的读到、说明、带走都在 Session 的账上。没有就不带这一栏。
    */
   readonly origins?: readonly InputRef[];
+  /** The step this one was handed over from (`NodeProposal.from`). */
+  readonly from?: StepPointer;
   /**
    * 节点到终态那一刻，调用方说的时刻（`report` 的 `atMs`，`transition` 可选的 `atMs`）。给不出就没有这一栏。
    * 等待按它判「截止前已经发生」。
@@ -341,16 +356,16 @@ export interface Continuation {
 
 export interface TaskBoard {
   readonly ref: ExactRef<"task-board">;
+  /** The key it was opened by. */
+  readonly key: string;
   /** 图的版本。**改节点要带它。** */
   readonly version: number;
   readonly nodes: readonly TaskNode[];
-  /** 整张图到终态之后**拒绝新的改图**。 */
-  readonly terminal: boolean;
 }
 
 
 export interface BoardLimits {
-  /** 一张图最多几个节点：进图（`admit`）和加节点（`addNode`）都按它。**超预算整次拒绝。** */
+  /** 一张图最多几个节点：加节点（`add`）按它。**超预算整次拒绝。** */
   readonly maxNodes: number;
   /**
    * 一个节点上留多少条进展。**满了丢最早的那条。**
@@ -416,16 +431,10 @@ export interface StoredBoard {
   readonly id: string;
   readonly version: number;
   readonly nodes: readonly TaskNode[];
-  /**
-   * 吸入时那个键，和当时那份提案的指纹。
-   *
-   * **两样一起落盘**：重启后凭键去重（否则「不双份」只在本进程成立），
-   * 凭指纹认出「同一个键换了内容」。指纹不能事后从节点算——节点会随
-   * 干活变，而要比的是当初提的那一份。
-   */
-  readonly intake?: { readonly key: string; readonly fingerprint: string };
-  /** Set for a standing board; see `BoardProposal.standing`. */
-  readonly standing?: { readonly keepFinished: number };
+  /** The key it was opened by: after a restart the same key opens it again. A row without one is not read back. */
+  readonly key?: string;
+  /** See `BoardOpening.keepFinished`. */
+  readonly keepFinished?: number;
   /** Run → 尝试索引：不随尝试列表的裁剪丢，跟节点同生命周期。 */
   readonly runs?: readonly RunEntry[];
 }
@@ -444,20 +453,16 @@ export interface TaskBoardStore {
   /** 把落盘的那份读回来。**重启后先调它。** */
   hydrate(): Promise<void>;
   /**
-   * 进图。
-   *
-   * **整张成功或整张为零。** 环、悬空依赖、超预算、缺失败策略，
-   * 一个节点都不写，版本号不变。同一节点重复列的依赖只算一条。
+   * Open the board for a key: the same key gives the same board (across restarts), a new key a new, empty board.
+   * Refused: `TASKBOARD_PROPOSAL_INVALID` (key empty or over `BOARD_KEY_CHARS`; `keepFinished` not 0 to
+   * `maxNodes - 1`).
    *
    * `limits` 不给就用这张表建时拿到的那份（装配根给的是 `config.orchestration.board`）。
    */
-  admit(proposal: BoardProposal, limits?: BoardLimits): Promise<TaskBoard>;
+  open(input: BoardOpening, limits?: BoardLimits): Promise<TaskBoard>;
   get(ref: ExactRef<"task-board">): TaskBoard;
-  /**
-   * The unfinished tasks a session holds, board by board: its own plan's, and those another session handed to it.
-   * Read-only; a board with none is left out.
-   */
-  assignedTo(session: ExactRef<"session">): readonly { readonly ref: ExactRef<"task-board">; readonly standing: boolean; readonly nodes: readonly TaskNode[] }[];
+  /** The unfinished tasks a session holds, board by board. Read-only; a board with none is left out. */
+  assignedTo(session: ExactRef<"session">): readonly { readonly ref: ExactRef<"task-board">; readonly nodes: readonly TaskNode[] }[];
   /**
    * 改一个节点的状态。**必须带当前图版本**——不带就是后写赢，
    * 而两个调度者同时改同一张图时，后写赢会静默丢掉一次转换。
@@ -474,16 +479,15 @@ export interface TaskBoardStore {
     readonly atMs?: number;
   }): Promise<TaskBoard>;
   /**
-   * 加一个节点。
-   *
-   * 单开一个入口而不是「再 admit 一次」：`admit` 是整张成功或整张为
-   * 零，而这里改的是一张**已经在跑的图**——两件事的失败方式不一样。
-   * **终态图拒绝一切新的改图。** 节点数按 `limits.maxNodes`；重复列的依赖只算一条。
+   * Add steps to a board. **All of them or none**: a duplicate id, a dependency or parent that is neither on the board
+   * nor in this group, a cycle, or going over `limits.maxNodes` refuses the whole group with
+   * `TASKBOARD_PROPOSAL_INVALID`; a parent that already succeeded refuses it with `TASKBOARD_CONFLICT`. The board does
+   * not change. A dependency listed twice counts once.
    */
-  addNode(input: {
+  add(input: {
     readonly ref: ExactRef<"task-board">;
     readonly expectedVersion: number;
-    readonly node: NodeProposal;
+    readonly nodes: readonly NodeProposal[];
     readonly scope?: BoardScope;
     /** 不给就用这张表建时拿到的那份。 */
     readonly limits?: BoardLimits;
@@ -564,6 +568,8 @@ export interface TaskBoardStore {
     readonly session?: ExactRef<"session">;
     /** The reporting person, when a person reports: it can report on tasks assigned to them. */
     readonly human?: HumanPrincipal;
+    /** The App itself reports, through its own call: it can report on any task. The model's board tools never set it. */
+    readonly app?: true;
     /**
      * A person's decision on a task someone else holds, recorded by the App: it passes the assignee check and is
      * recorded under `human`. Only the App's own calls set it; the model's board tools never do.
@@ -579,7 +585,7 @@ export interface TaskBoardStore {
     /** 不给就用这张表建时拿到的那份：说明超过 `maxReportChars` 截断，进展只留最近 `maxReportsPerNode` 条。 */
     readonly limits?: BoardLimits;
   }): Promise<TaskBoard>;
-  /** 取消整张图。**已经发生的外部动作不假装撤销。** 每个被取消的节点代次加一。 */
+  /** 取消板上所有还没结束的步骤。**已经发生的外部动作不假装撤销。** 每个被取消的节点代次加一。板仍在，照样收新的步骤。 */
   cancelBoard(input: {
     readonly ref: ExactRef<"task-board">;
     readonly expectedVersion: number;
@@ -735,8 +741,8 @@ export interface TaskBoardStore {
    * - 没结束、在别人手里（交还给了派出方）或没人：换手给 `session`，代次加一。
    * - 已经在 `session` 手里、没结束：负责人不变，代次也加一。
    * 每次续跑都落在新的一代上：同一个子会话前一跑的迟到写因此被拒，不会改写这一次尝试。
-   * 结果未知的（`needs-reconciliation`）先核对、挂着等待的（`waiting`）归等待模块：都报 `TASKBOARD_CONFLICT`，板一个字节不动；
-   * 终态的板报 `TASKBOARD_TERMINAL`。前一次尝试与进展都留着，另留一条进展说明（超长截断）。
+   * 结果未知的（`needs-reconciliation`）先核对、挂着等待的（`waiting`）归等待模块：都报 `TASKBOARD_CONFLICT`，板一个字节不动。
+   * 前一次尝试与进展都留着，另留一条进展说明（超长截断）。
    */
   resume(input: {
     readonly ref: ExactRef<"task-board">;
@@ -749,7 +755,7 @@ export interface TaskBoardStore {
   /**
    * 重来一个没做成的节点（`failed`、卡住等人的 `blocked`、被取消的 `cancelled`）：回到「没开工」（依赖满足就 `ready`），
    * 代次加一（原来那一跑的迟到写被拒），前一次尝试保留，留一条进展说明（可以是空串，超长截断）。
-   * 结果未知的（`needs-reconciliation`）先核对，不走这里；成功的不重来。终态板不收任何改图。
+   * 结果未知的（`needs-reconciliation`）先核对，不走这里；成功的不重来。
    */
   retry(input: {
     readonly ref: ExactRef<"task-board">;
@@ -829,9 +835,8 @@ export
   version: number;
   nodes: Map<string, TaskNode>;
   order: string[];
-  /** 吸入时那个键与提案指纹。**没给键就是没有**，那时它不参与去重。 */
-  readonly intake: { readonly key: string; readonly fingerprint: string } | undefined;
-  readonly standing?: { readonly keepFinished: number };
+  readonly key: string;
+  readonly keepFinished?: number;
   /** Run id → 它是哪个节点的哪次尝试。 */
   runs: Map<string, RunEntry>;
   /** 一次改图的草稿：它是哪一张在用的板的副本。落盘成功才换进那一张。 */

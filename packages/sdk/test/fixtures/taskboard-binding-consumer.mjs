@@ -48,7 +48,7 @@ let attemptId;
 try {
   const session = await runtime.sessions.create();
   const elsewhere = { kind: "session", id: "elsewhere", revision: 1 };
-  board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+  board = await boardIn(runtime.boards, { keepFinished: 5, nodes: [
     { id: "root", title: "root", ...NODE, assignee: session.ref },
     { id: "theirs", title: "theirs", ...NODE, assignee: elsewhere },
     { id: "open", title: "nobody's", ...NODE },
@@ -107,4 +107,10 @@ try {
   await runtime.shutdown();
   model.closeAllConnections();
   await new Promise((resolve) => model.close(resolve));
+}
+
+/** 开一张新板（键每次不同），再把这一组步骤加上去。 */
+async function boardIn(boards, { nodes, ...opening }) {
+  const opened = await boards.open({ key: `fixture-${crypto.randomUUID()}`, ...opening });
+  return boards.add({ ref: opened.ref, expectedVersion: opened.version, nodes });
 }

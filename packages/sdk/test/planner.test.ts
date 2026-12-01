@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createGoalRegistry, createTaskBoardStore, DEFAULT_PLAN_LIMITS, type GoalTreeProposal, type PrologueError } from "../src/index.js";
 import { goalInputsFrom, planGoals, planTasks } from "../src/experimental.js";
+import { boardOf } from "./support/boards.js";
 
 /** 「重构这三个模块」。 */
 const INTENT = ["把 auth 拆出来", "把 billing 拆出来", "把日志统一"];
@@ -238,8 +239,8 @@ describe("任务计划器只吃已确认的可执行叶子", () => {
     const goal = await registry.propose(LEAF);
     await registry.confirm(goal.ref);
     const proposal = planTasks({ goals: registry, goalRef: goal.ref, steps: STEPS });
-    expect(proposal.nodes.map((one) => one.id)).toEqual(["read", "move"]);
-    expect(proposal.nodes[1]?.dependsOn).toEqual(["read"]);
+    expect(proposal.map((one) => one.id)).toEqual(["read", "move"]);
+    expect(proposal[1]?.dependsOn).toEqual(["read"]);
   });
 
   it("**不是叶子的不给规划**", async () => {
@@ -263,7 +264,7 @@ describe("任务计划器只吃已确认的可执行叶子", () => {
     const goal = await registry.propose(LEAF);
     await registry.confirm(goal.ref);
     const proposal = planTasks({ goals: registry, goalRef: goal.ref, steps: STEPS });
-    expect(proposal.nodes.every((one) => one.onFailure === "block-for-human")).toBe(true);
+    expect(proposal.every((one) => one.onFailure === "block-for-human")).toBe(true);
   });
 
   it("**非法提案时登记表零变更**", async () => {
@@ -294,13 +295,13 @@ describe("任务计划器只吃已确认的可执行叶子", () => {
   });
 
   it("**提案出来之后仍要走图自己的写入口**", async () => {
-    // 这里不新增第二条写入路径：提案是数据，进图是 `admit`。
+    // 这里不新增第二条写入路径：提案是数据，进图是 `add`。
     const registry = goals();
     const boards = createTaskBoardStore(() => "b-2");
     const goal = await registry.propose(LEAF);
     await registry.confirm(goal.ref);
     const proposal = planTasks({ goals: registry, goalRef: goal.ref, steps: STEPS });
-    const board = await boards.admit(proposal);
+    const board = await boardOf(boards, { nodes: proposal });
     expect(board.nodes.map((one) => one.id)).toEqual(["read", "move"]);
   });
 });

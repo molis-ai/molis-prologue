@@ -44,7 +44,7 @@ try {
   const a = await runtime.sessions.create();
   const b = await runtime.sessions.create();
   const c = await runtime.sessions.create();
-  const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+  const board = await boardIn(runtime.boards, { keepFinished: 5, nodes: [
     { id: "p", title: "p", ...NODE, assignee: a.ref },
     { id: "k1", title: "k1", ...NODE, parent: "p", assignee: b.ref },
     { id: "k2", title: "k2", ...NODE, parent: "p", assignee: c.ref },
@@ -110,4 +110,10 @@ try {
   await runtime.shutdown();
   model.closeAllConnections();
   await new Promise((resolve) => model.close(resolve));
+}
+
+/** 开一张新板（键每次不同），再把这一组步骤加上去。 */
+async function boardIn(boards, { nodes, ...opening }) {
+  const opened = await boards.open({ key: `fixture-${crypto.randomUUID()}`, ...opening });
+  return boards.add({ ref: opened.ref, expectedVersion: opened.version, nodes });
 }

@@ -4,6 +4,7 @@ import { createParkedRuns, createTaskBoardStore, releaseParkedRun, type SessionT
 import type { EffectKind } from "../src/effect-policy/core/index.js";
 import { createPrologueError, mintRef } from "../src/kernel/core/index.js";
 import type { AuditEntry } from "../src/observability/core/index.js";
+import { boardOf } from "./support/boards.js";
 
 const NODE = { dependsOn: [] as string[], onFailure: "block-for-human" as const };
 const none = () => false;
@@ -21,7 +22,7 @@ async function boardWithRunningAttempt() {
   let n = 0;
   const boards = createTaskBoardStore(() => `b${String(++n)}`);
   const me = mintRef("session", "s-1");
-  let board = await boards.admit({ standing: { keepFinished: 5 }, nodes: [{ id: "a", title: "a", ...NODE, assignee: me }] });
+  let board = await boardOf(boards, { keepFinished: 5, nodes: [{ id: "a", title: "a", ...NODE, assignee: me }] });
   board = await boards.beginAttempt({ ref: board.ref, expectedVersion: board.version, nodeId: "a",
     attempt: { session: me, requestKey: "k", run: mintRef("run", "r-1") }, atMs: 1 });
   board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "a", to: "running" });
@@ -34,7 +35,7 @@ async function childStepRunning() {
   const boards = createTaskBoardStore(() => `b${String(++n)}`);
   const parent = mintRef("session", "P");
   const child = mintRef("session", "C");
-  let board = await boards.admit({ standing: { keepFinished: 5 }, nodes: [
+  let board = await boardOf(boards, { keepFinished: 5, nodes: [
     { id: "p", title: "p", ...NODE, assignee: parent },
     { id: "p.c", title: "p.c", ...NODE, parent: "p", assignee: child },
   ] });

@@ -1,4 +1,5 @@
 import type { Runtime, Session } from "../../src/index.js";
+import { boardOf } from "./boards.js";
 
 /**
  * 协作要绑任务图的节点：给一条会话备一块常驻板和一个归它的根节点，回来的 `{ session, collaboration }`
@@ -11,8 +12,8 @@ export async function bound(
   existing?: Session | { readonly ephemeral?: boolean },
 ): Promise<{ readonly session: Session; readonly collaboration: { readonly board: string; readonly node: string } }> {
   const session = existing !== undefined && "ref" in existing ? existing : await runtime.sessions.create(existing);
-  const board = await runtime.boards.admit({
-    standing: { keepFinished: 5 },
+  const board = await boardOf(runtime.boards, {
+    keepFinished: 5,
     nodes: [{ id: "root", title: "root", dependsOn: [], onFailure: "block-for-human", assignee: session.ref }],
   });
   return { session, collaboration: { board: board.ref.id, node: "root" } };
@@ -27,8 +28,8 @@ export async function neighbours(
   parent: Session,
   child: Session,
 ): Promise<{ readonly board: string; readonly from: string; readonly to: string }> {
-  const board = await runtime.boards.admit({
-    standing: { keepFinished: 5 },
+  const board = await boardOf(runtime.boards, {
+    keepFinished: 5,
     nodes: [
       { id: "p", title: "parent", dependsOn: [], onFailure: "block-for-human", assignee: parent.ref },
       { id: "c", title: "child", dependsOn: [], onFailure: "block-for-human", parent: "p", assignee: child.ref },

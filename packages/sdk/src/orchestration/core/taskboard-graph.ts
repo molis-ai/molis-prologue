@@ -3,14 +3,14 @@ import {
   createPrologueError,
   type ExactRef
 } from "../../kernel/core/index.js";
-import { ALLOWED, inputRefs, LIVE_CONTINUATION, MAX_BOARD_INPUT_REFS, type BoardLimits, type BoardScope, type Continuation, type ContinuationState, type Held, type NodeAttempt, type NodeState, type TaskBoard, type TaskBoardStore, type TaskNode } from './taskboard-contract.js';
+import { ALLOWED, inputRefs, LIVE_CONTINUATION, MAX_BOARD_INPUT_REFS, type BoardLimits, type BoardScope, type Continuation, type ContinuationState, type Held, type NodeAttempt, type NodeProposal, type NodeState, type TaskBoard, type TaskNode } from './taskboard-contract.js';
 export const prune = (held: Held): void => {
-  if (held.standing === undefined) return;
+  if (held.keepFinished === undefined) return;
   const nodes = held.order.map((id) => held.nodes.get(id) as TaskNode);
   const active = nodes.filter((node) => !isTerminal(node.state));
   const waitedOn = new Set(active.flatMap((node) => (node.parent === undefined ? node.dependsOn : [...node.dependsOn, node.parent])));
   const finished = nodes.filter((node) => isTerminal(node.state) && !waitedOn.has(node.id));
-  const drop = new Set(finished.slice(0, Math.max(0, finished.length - held.standing.keepFinished)).map((node) => node.id));
+  const drop = new Set(finished.slice(0, Math.max(0, finished.length - held.keepFinished)).map((node) => node.id));
   if (drop.size < 1) return;
   held.order = held.order.filter((id) => !drop.has(id));
   for (const id of drop) held.nodes.delete(id);
@@ -34,13 +34,7 @@ export const stamp = (held: Held): void => {
 };
 export const view = (held: Held): TaskBoard => {
   const nodes = held.order.map((id) => held.nodes.get(id) as TaskNode);
-  return {
-    ref: held.ref,
-    version: held.version,
-    nodes,
-    // 整张图到终态 = 每个节点都到终态。A standing board stays open.
-    terminal: held.standing === undefined && nodes.every((node) => isTerminal(node.state)),
-  };
+  return { ref: held.ref, key: held.key, version: held.version, nodes };
 };
 export const staleness = (held: Held, expectedVersion: number | undefined, touched: readonly string[] | undefined): void => {
   if (expectedVersion === undefined || held.version === expectedVersion) return;
@@ -149,6 +143,23 @@ const cascade = (held: Held, from: string): void => {
         continue;
       }
       held.nodes.set(id, { ...handedOff(node), state: next });
+      if (next === "cancelled") cancelUnder(held, id, {});
+      queue.push(id);
+    }
+  }
+};
+/**
+ * A step that is cancelled takes the unfinished steps under it along (each on a new generation, so a late write from
+ * whoever held one is refused). Finished ones stay as they are.
+ */
+const cancelUnder = (held: Held, from: string, ended: { readonly endedAtMs?: number }): void => {
+  const queue = [from];
+  while (queue.length > 0) {
+    const at = queue.shift() as string;
+    for (const id of held.order) {
+      const node = held.nodes.get(id) as TaskNode;
+      if (node.parent !== at || isTerminal(node.state)) continue;
+      held.nodes.set(id, { ...handedOff(node), state: "cancelled", ...ended });
       queue.push(id);
     }
   }
@@ -172,79 +183,104 @@ export const moveTo = (held: Held, nodeId: string, to: NodeState, atMs?: number)
       `A ${node.state} node cannot become ${to}; nothing changed.`,
     );
   }
+  if (to === "succeeded") {
+    // **A step is done only when the steps under it are**: all finished, none failed.
+    const under = [...held.nodes.values()].filter((one) => one.parent === node.id);
+    const open = under.filter((one) => !isTerminal(one.state)).map((one) => one.id);
+    const failed = under.filter((one) => one.state === "failed").map((one) => one.id);
+    if (open.length > 0 || failed.length > 0) {
+      throw createPrologueError(
+        "TASKBOARD_CONFLICT",
+        open.length > 0
+          ? `"${node.id}" still has unfinished steps under it (${open.join(", ")}); it cannot succeed yet. Nothing changed.`
+          : `A step under "${node.id}" failed (${failed.join(", ")}); it cannot succeed. Nothing changed.`,
+      );
+    }
+  }
   const ended = isTerminal(to) && atMs !== undefined ? { endedAtMs: atMs } : {};
   // A step that ends while a wait would end it no longer holds that wait: the registry cancels it at its next look.
   const { wait: _ending, ...unwaited } = node;
   const kept = isTerminal(to) && node.wait?.ends === true ? unwaited : node;
   held.nodes.set(node.id, to === "cancelled" ? { ...handedOff(node), state: to, ...ended } : { ...kept, state: to, ...ended });
+  if (to === "cancelled") {
+    cancelUnder(held, node.id, ended);
+  }
   if (to === "failed") {
     cascade(held, node.id);
   }
   normalize(held);
 };
-export function validateProposal(proposal: Parameters<TaskBoardStore['admit']>[0], limits: BoardLimits): void {
-  // 一、体积。**超预算整张拒绝。**
-  if (proposal.standing !== undefined && (!Number.isSafeInteger(proposal.standing.keepFinished) ||
-    proposal.standing.keepFinished < 0 || proposal.standing.keepFinished >= limits.maxNodes)) {
-    throw createPrologueError("TASKBOARD_PROPOSAL_INVALID", `A standing board keeps 0 to ${String(limits.maxNodes - 1)} finished nodes.`);
+/**
+ * Whether a group of new steps can go on this board, **all of them or none**. Nothing is written here.
+ */
+export function validateAddition(held: Held, nodes: readonly NodeProposal[], limits: BoardLimits): void {
+  if (nodes.length < 1) {
+    throw createPrologueError("TASKBOARD_PROPOSAL_INVALID", "Adding steps needs at least one step; nothing changed.");
   }
-  if (proposal.nodes.length < 1 && proposal.standing === undefined) {
-    throw createPrologueError("TASKBOARD_PROPOSAL_INVALID", "A task board needs at least one node.");
-  }
-  if (proposal.nodes.length > limits.maxNodes) {
+  // 一、体积。**超预算整组拒绝。**
+  if (held.nodes.size + nodes.length > limits.maxNodes) {
     throw createPrologueError(
       "TASKBOARD_PROPOSAL_INVALID",
-      `That proposal has ${proposal.nodes.length} nodes, over the limit of ${limits.maxNodes}; ` +
-      "no node was written.",
+      `This board has ${String(held.nodes.size)} steps; ${String(nodes.length)} more would pass the limit of ${String(limits.maxNodes)}. Nothing changed.`,
     );
   }
-
-  // 二、身份唯一。
+  // 二、身份唯一：组里不重，也不和板上已有的重。
   const ids = new Set<string>();
-  for (const node of proposal.nodes) {
-    if (ids.has(node.id)) {
+  for (const node of nodes) {
+    if (ids.has(node.id) || held.nodes.has(node.id)) {
       throw createPrologueError(
         "TASKBOARD_PROPOSAL_INVALID",
-        `Two nodes share the id "${node.id}"; no node was written.`,
+        held.nodes.has(node.id) ? `This board already has a step called "${node.id}"; nothing changed.` : `Two steps share the id "${node.id}"; nothing changed.`,
       );
     }
     ids.add(node.id);
   }
-
-  for (const node of proposal.nodes) {
+  const known = (id: string): boolean => ids.has(id) || held.nodes.has(id);
+  for (const node of nodes) {
     // 三、缺失败策略。
     if (node.onFailure === undefined) {
+      throw createPrologueError("TASKBOARD_PROPOSAL_INVALID", `Step "${node.id}" has no failure policy; nothing changed.`);
+    }
+    // 三之二、输入引用：形状和上限。
+    inputRefs(node.origins, `Step "${node.id}"`, [], limits.maxInputRefs ?? MAX_BOARD_INPUT_REFS);
+    if (node.from !== undefined && (typeof node.from.board !== "string" || node.from.board.length < 1
+      || typeof node.from.node !== "string" || node.from.node.length < 1)) {
+      throw createPrologueError("TASKBOARD_PROPOSAL_INVALID", `Step "${node.id}" says it came from { board, node } without both ids; nothing changed.`);
+    }
+    // 四、自依赖与悬空依赖。重复列的同一条依赖只算一条（进图时去重），不拒。
+    if (node.dependsOn.includes(node.id)) {
+      throw createPrologueError("TASKBOARD_PROPOSAL_INVALID", `"${node.id}" depends on itself; nothing changed.`);
+    }
+    const missing = node.dependsOn.filter((dep) => !known(dep));
+    if (missing.length > 0) {
       throw createPrologueError(
         "TASKBOARD_PROPOSAL_INVALID",
-        `Node "${node.id}" has no failure policy; no node was written.`,
+        `"${node.id}" depends on ${missing.join(", ")}, which this board does not have; nothing changed.`,
       );
     }
-    // 三之二、输入引用：形状和上限。**不对整张拒绝。**
-    inputRefs(node.origins, `Node "${node.id}"`, [], limits.maxInputRefs ?? MAX_BOARD_INPUT_REFS);
-    // 四、悬空依赖。重复列的同一条依赖只算一条（进图时去重），不拒。
-    for (const dep of node.dependsOn) {
-      if (!ids.has(dep)) {
-        throw createPrologueError(
-          "TASKBOARD_PROPOSAL_INVALID",
-          `Node "${node.id}" depends on "${dep}", which is not in this proposal; no node was written.`,
-        );
+    if (node.parent !== undefined) {
+      if (!known(node.parent)) {
+        throw createPrologueError("TASKBOARD_PROPOSAL_INVALID", `"${node.id}" sits under "${node.parent}", which this board does not have; nothing changed.`);
+      }
+      // **A step that already succeeded takes no new steps under it**: it would be done with work still open.
+      if (held.nodes.get(node.parent)?.state === "succeeded") {
+        throw createPrologueError("TASKBOARD_CONFLICT", `"${node.parent}" already succeeded; no step can be added under it. Nothing changed.`);
       }
     }
-    if (node.parent !== undefined && !ids.has(node.parent)) {
-      throw createPrologueError(
-        "TASKBOARD_PROPOSAL_INVALID",
-        `Node "${node.id}" has a parent that is not in this proposal; no node was written.`,
-      );
+  }
+  // 五、父子成环（组里的步骤互相挂在对方下面）。
+  const parentOf = new Map(nodes.map((node) => [node.id, node.parent] as const));
+  for (const node of nodes) {
+    const seen = new Set<string>([node.id]);
+    for (let at = parentOf.get(node.id); at !== undefined && parentOf.has(at); at = parentOf.get(at)) {
+      if (seen.has(at)) {
+        throw createPrologueError("TASKBOARD_PROPOSAL_INVALID", `"${node.id}" would sit under itself; nothing changed.`);
+      }
+      seen.add(at);
     }
   }
-
-  // 五、环。有环就永远没有「可以开工」的起点。（`wouldCycle` 按去重后的依赖数。）
-  if (wouldCycle(proposal.nodes)) {
-    throw createPrologueError(
-      "TASKBOARD_PROPOSAL_INVALID",
-      "That proposal has a dependency cycle; no node was written.",
-    );
+  // 六、依赖成环。有环就永远没有「可以开工」的起点。（`wouldCycle` 按去重后的依赖数。）
+  if (wouldCycle([...held.order.map((id) => held.nodes.get(id) as TaskNode), ...nodes])) {
+    throw createPrologueError("TASKBOARD_PROPOSAL_INVALID", "Those steps would make a dependency cycle; nothing changed.");
   }
-
-
 }

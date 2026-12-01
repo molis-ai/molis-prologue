@@ -758,6 +758,7 @@ export {
   createHeartbeatRegistry,
   createLocalQueue,
   createTaskBoardStore,
+  BOARD_KEY_CHARS,
   DEFAULT_BOARD_LIMITS,
   describeAssignee,
 } from "./orchestration/api/index.js";
@@ -788,7 +789,8 @@ export type {
   AcceptanceOutcome,
   BoardAssignee,
   BoardLimits,
-  BoardProposal,
+  BoardOpening,
+  StepPointer,
   ExecutionBinding,
   HumanPrincipal,
   FailurePolicy,

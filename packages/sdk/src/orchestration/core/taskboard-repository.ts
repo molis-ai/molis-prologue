@@ -1,12 +1,10 @@
 import {
   createPrologueError,
-  fingerprintText,
   mintRef,
-  stableStringify,
   type ExactRef,
 } from "../../kernel/core/index.js";
-import { DEFAULT_BOARD_LIMITS, MAX_BOARD_INPUT_REFS, originsField, type BoardChange, type BoardLimits, type BoardEvent, type BoardRowStore, type Held, type TaskBoard, type TaskBoardStore, type TaskNode } from './taskboard-contract.js';
-import { draftOf, normalize, prune, staleness, stamp, validateProposal, view } from './taskboard-graph.js';
+import { BOARD_KEY_CHARS, DEFAULT_BOARD_LIMITS, MAX_BOARD_INPUT_REFS, type BoardChange, type BoardLimits, type BoardEvent, type BoardRowStore, type Held, type TaskBoard, type TaskBoardStore, type TaskNode } from './taskboard-contract.js';
+import { draftOf, prune, staleness, stamp, view } from './taskboard-graph.js';
 
 /** Owns board state, persistence, CAS and the per-board write lane. */
 export class BoardRepository {
@@ -18,8 +16,9 @@ export class BoardRepository {
     maxInputRefs: given?.maxInputRefs ?? this.limits.maxInputRefs ?? MAX_BOARD_INPUT_REFS,
   });
   boards = new Map<string, Held>();
-  admitted = new Map<string, string>();
-  admitting = new Map<string, Promise<TaskBoard>>();
+  /** The caller's key → the board it opened. */
+  byKey = new Map<string, string>();
+  opening = new Map<string, Promise<TaskBoard>>();
   scope = { kind: "global" } as const;
   runOwner = new Map<string, string>();
   SHAPE = 1;
@@ -54,8 +53,8 @@ export class BoardRepository {
         id: held.ref.id,
         version: held.version,
         nodes: held.order.map((id) => held.nodes.get(id) as TaskNode),
-        ...(held.intake === undefined ? {} : { intake: held.intake }),
-        ...(held.standing === undefined ? {} : { standing: held.standing }),
+        key: held.key,
+        ...(held.keepFinished === undefined ? {} : { keepFinished: held.keepFinished }),
         ...(held.runs.size === 0 ? {} : { runs: [...held.runs.values()] }),
       },
     });
@@ -82,9 +81,6 @@ export class BoardRepository {
   };
   guard = (ref: ExactRef<"task-board">, expectedVersion: number | undefined, touched?: readonly string[]): Held => {
     const held = this.heldOf(ref);
-    if (view(held).terminal) {
-      throw createPrologueError("TASKBOARD_TERMINAL", "That board reached a terminal state; it does not take further changes.");
-    }
     staleness(held, expectedVersion, touched);
     return draftOf(held);
   };
@@ -105,6 +101,9 @@ export class BoardRepository {
     }
     // **落盘那份是真相。** 不读回来，这张表只剩这个进程里发生过的。
     for (const row of await this.store.list(this.scope)) {
+      // A row opened by no key is not a board this version opens (rows from before boards were opened by key).
+      const key = row.value.key;
+      if (key === undefined) continue;
       /*
        * 读回来的先归一。**这是外面的数据进来那道边界**——盘上那份
        * 可能是「负责人」和「进展」这两栏出现之前存的，那时的行里
@@ -122,67 +121,47 @@ export class BoardRepository {
       this.boards.set(row.value.id, {
         // 引用**重新铸**：存下去的那个是上一个进程铸的。
         ref: mintRef("task-board", row.value.id),
+        key,
         version: row.value.version,
         nodes,
         order: row.value.nodes.map((node) => node.id),
-        intake: row.value.intake,
         runs,
-        ...(row.value.standing === undefined ? {} : { standing: row.value.standing }),
+        ...(row.value.keepFinished === undefined ? {} : { keepFinished: row.value.keepFinished }),
       });
-      if (row.value.intake !== undefined) {
-        this.admitted.set(row.value.intake.key, row.value.id);
-      }
+      this.byKey.set(key, row.value.id);
     }
   };
-  admit: TaskBoardStore['admit'] = async (proposal, given) => {
+  open: TaskBoardStore['open'] = async (input, given) => {
     const limits = this.limitsOf(given);
-    const fingerprint = fingerprintText(stableStringify(proposal.nodes));
-    const key = proposal.idempotencyKey;
-    if (key !== undefined) {
-      const pending = this.admitting.get(key);
-      if (pending !== undefined) await pending.catch(() => undefined);
+    const { key, keepFinished } = input;
+    if (typeof key !== "string" || key.length < 1 || key.length > BOARD_KEY_CHARS) {
+      throw createPrologueError("TASKBOARD_PROPOSAL_INVALID", `A board is opened by a key of 1 to ${String(BOARD_KEY_CHARS)} characters.`);
     }
-    const run = async (): Promise<TaskBoard> => {
-      if (key !== undefined) {
-        const already = this.admitted.get(key);
-        if (already !== undefined) {
-          const held = this.boards.get(already);
-          if (held !== undefined) {
-            if (held.intake?.fingerprint !== fingerprint) {
-              throw createPrologueError("TASKBOARD_CONFLICT", `The key "${key}" was already used for a different plan; nothing changed.`);
-            }
-            return view(held);
-          }
-        }
-      }
-      validateProposal(proposal, limits);
-      const dependsOn = (deps: readonly string[]): string[] => [...new Set(deps)];
+    if (keepFinished !== undefined && (!Number.isSafeInteger(keepFinished) || keepFinished < 0 || keepFinished >= limits.maxNodes)) {
+      throw createPrologueError("TASKBOARD_PROPOSAL_INVALID", `A board keeps 0 to ${String(limits.maxNodes - 1)} finished steps.`);
+    }
+    // Two opens of one new key at once make one board: the second waits for the first.
+    const pending = this.opening.get(key);
+    if (pending !== undefined) await pending.catch(() => undefined);
+    const known = this.byKey.get(key);
+    const already = known === undefined ? undefined : this.boards.get(known);
+    if (already !== undefined) return view(already);
+    const task = (async (): Promise<TaskBoard> => {
       const held: Held = {
         ref: mintRef("task-board", this.newId()),
+        key,
         version: 1,
         nodes: new Map(),
         order: [],
-        intake: key === undefined ? undefined : { key, fingerprint },
         runs: new Map(),
-        ...(proposal.standing === undefined ? {} : { standing: { keepFinished: proposal.standing.keepFinished } }),
+        ...(keepFinished === undefined ? {} : { keepFinished }),
       };
-      for (const node of proposal.nodes) {
-        held.nodes.set(node.id, {
-          id: node.id, title: node.title, dependsOn: dependsOn(node.dependsOn), parent: node.parent,
-          onFailure: node.onFailure, state: "not-started", assignee: node.assignee, reports: [],
-          generation: 1, attempts: [], ...originsField(node.origins, `Node "${node.id}"`, limits.maxInputRefs),
-        });
-        held.order.push(node.id);
-      }
-      normalize(held);
       await this.save(held);
       this.boards.set(held.ref.id, held);
-      if (held.intake !== undefined) this.admitted.set(held.intake.key, held.ref.id);
+      this.byKey.set(key, held.ref.id);
       return view(held);
-    };
-    if (key === undefined) return run();
-    const task = run();
-    this.admitting.set(key, task);
-    try { return await task; } finally { if (this.admitting.get(key) === task) this.admitting.delete(key); }
+    })();
+    this.opening.set(key, task);
+    try { return await task; } finally { if (this.opening.get(key) === task) this.opening.delete(key); }
   };
 }

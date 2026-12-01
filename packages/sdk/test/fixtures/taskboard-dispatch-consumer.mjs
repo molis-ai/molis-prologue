@@ -80,7 +80,7 @@ try {
   assert.ok(toolNames(requests[0]).includes("board-read"));
   const runner = runtime.createSystemToolRunner(grant.ref);
   const abort = { requested: () => false, subscribe: () => () => undefined };
-  const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+  const board = await boardIn(runtime.boards, { keepFinished: 5, nodes: [
     { id: "root", title: "root", dependsOn: [], onFailure: "block-for-human", assignee: session.ref },
   ] });
   const planner = runtime.systemTools.find((one) => one.name === "board-plan").registration;
@@ -140,4 +140,10 @@ try {
   await runtime.shutdown();
   model.closeAllConnections();
   await new Promise((resolve) => model.close(resolve));
+}
+
+/** 开一张新板（键每次不同），再把这一组步骤加上去。 */
+async function boardIn(boards, { nodes, ...opening }) {
+  const opened = await boards.open({ key: `fixture-${crypto.randomUUID()}`, ...opening });
+  return boards.add({ ref: opened.ref, expectedVersion: opened.version, nodes });
 }

@@ -62,9 +62,6 @@ interface CollaborationWho {
  */
 export function checkCollaboration(boards: TaskBoardStore, collaboration: AgentCollaboration, who: CollaborationWho): void {
   const board = boards.get(mintRef("task-board", collaboration.board));
-  if (board.terminal) {
-    throw createPrologueError("TASKBOARD_TERMINAL", `Board ${collaboration.board} is finished; a run cannot bind to it.`);
-  }
   const node = board.nodes.find((one) => one.id === collaboration.node);
   if (node === undefined) {
     throw createPrologueError("TASKBOARD_NOT_FOUND", `Board ${collaboration.board} has no node "${collaboration.node}".`);

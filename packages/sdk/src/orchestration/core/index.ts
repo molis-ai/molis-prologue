@@ -101,6 +101,7 @@ export {
 } from "./external-checks.js";
 export {
   createTaskBoardStore,
+  BOARD_KEY_CHARS,
   DEFAULT_BOARD_LIMITS,
   reportsFor,
   describeAssignee,
@@ -108,7 +109,8 @@ export {
   type BoardReporter,
   type HumanPrincipal,
   type BoardLimits,
-  type BoardProposal,
+  type BoardOpening,
+  type StepPointer,
   type FailurePolicy,
   type NodeProposal,
   type NodeReport,

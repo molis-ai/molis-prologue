@@ -1,6 +1,6 @@
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import type { GoalInput, GoalRegistry } from "./goal.js";
-import type { BoardProposal, FailurePolicy, NodeProposal } from "./taskboard.js";
+import type { FailurePolicy, NodeProposal } from "./taskboard.js";
 
 /**
  * 两种**只出提案**的计划器。
@@ -176,7 +176,7 @@ export function goalInputsFrom(
 }
 
 /**
- * 任务计划器：一片**已确认的可执行叶子** → 一张任务图提案。
+ * 任务计划器：一片**已确认的可执行叶子** → 一组步骤提案（交给 `boards.add` 整组加到一张板上）。
  *
  * **只收已确认的叶子。** 没确认的叶子不给规划——那等于让计划器替
  * 人决定「这一支要做」，而那正是确认这一步存在的理由。
@@ -192,7 +192,7 @@ export function planTasks(input: {
     readonly onFailure?: FailurePolicy;
   }[];
   readonly limits?: PlanLimits;
-}): BoardProposal {
+}): readonly NodeProposal[] {
   const limits = input.limits ?? DEFAULT_PLAN_LIMITS;
   const goal = input.goals.resolve(input.goalRef);
   if (goal.state !== "confirmed" && goal.state !== "executing") {
@@ -223,8 +223,7 @@ export function planTasks(input: {
       `That plan has ${input.steps.length} steps; the limit is ${limits.maxNodes}.`,
     );
   }
-  return {
-    nodes: Object.freeze(
+  return Object.freeze(
       input.steps.map(
         (step): NodeProposal => ({
           id: step.id,
@@ -239,6 +238,5 @@ export function planTasks(input: {
           onFailure: step.onFailure ?? "block-for-human",
         }),
       ),
-    ),
-  };
+  );
 }

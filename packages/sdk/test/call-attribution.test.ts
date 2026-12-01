@@ -14,6 +14,7 @@ import {
 import { COLLABORATION_ID_CHARS, runningStepOf } from "../src/orchestration/core/run-collaboration.js";
 import { ORIGIN_STAMP_CHARS } from "../src/effect-policy/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
+import { boardOf } from "./support/boards.js";
 
 /**
  * BL-162「调用归属」：一笔副作用准备时，它的归属（`EffectOrigin`）上记着是哪次工具调用（`toolCall`）、
@@ -67,10 +68,10 @@ function ended(seen: readonly ModelEvent[]): Promise<ModelEvent> {
 }
 
 /** 一块任务图：`root` 归这条会话，`c1` 是它底下的一步（没有人认领，只用来让一个后代也在跑）。 */
-async function boardOf(runtime: Runtime) {
+async function placedOn(runtime: Runtime) {
   const session = await runtime.sessions.create();
-  const board = await runtime.boards.admit({
-    standing: { keepFinished: 5 },
+  const board = await boardOf(runtime.boards, {
+    keepFinished: 5,
     nodes: [
       { id: "root", title: "root", dependsOn: [], onFailure: "block-for-human", assignee: session.ref },
       { id: "c1", title: "child", dependsOn: [], onFailure: "block-for-human", parent: "root" },
@@ -88,7 +89,7 @@ describe("调用归属：待批记着是哪次调用、哪次模型调用、哪�
     /** 给了就把 Host 包一层再交给 Runtime（例如让它给出超长的模型调用编号）。 */
     readonly wrapHost?: (host: PrologueHost) => PrologueHost;
     /** 每见一笔待批，在点允许之前做的事（第几笔从 0 数）。 */
-    readonly beforeAnswer?: (at: number, runtime: Runtime, board: Awaited<ReturnType<typeof boardOf>>["board"] | undefined) => Promise<void>;
+    readonly beforeAnswer?: (at: number, runtime: Runtime, board: Awaited<ReturnType<typeof placedOn>>["board"] | undefined) => Promise<void>;
   }) {
     const memory = createMemoryHost({ network: { model: true }, script: { turns: [...input.turns] } });
     const host = input.wrapHost === undefined ? memory : input.wrapHost(memory);
@@ -105,7 +106,7 @@ describe("调用归属：待批记着是哪次调用、哪次模型调用、哪�
       secret: { plaintext: new TextEncoder().encode("sk-x") },
     });
     const grant = await runtime.workspace.authorize({ path: "/project" });
-    const placed = input.bind ? await boardOf(runtime) : undefined;
+    const placed = input.bind ? await placedOn(runtime) : undefined;
     const session = placed?.session ?? (await runtime.sessions.create());
     const seen: ModelEvent[] = [];
     const origins: { readonly pending: unknown; readonly effect: unknown }[] = [];
@@ -612,7 +613,7 @@ describe("调用归属：提问的事件上带着同样几项（BL-162）", () =
       secret: { plaintext: new TextEncoder().encode("sk-x") },
     });
     const grant = await runtime.workspace.authorize({ path: "/project" });
-    const placed = await boardOf(runtime);
+    const placed = await placedOn(runtime);
     const seen: ModelEvent[] = [];
     const { run } = await runtime.startAgentRun({
       session: placed.session,
@@ -658,7 +659,7 @@ describe("调用归属：任务图上的哪一步（BL-162）", () => {
   async function treeOf() {
     let n = 0;
     const boards = createTaskBoardStore(() => `b${String(++n)}`);
-    const board = await boards.admit({
+    const board = await boardOf(boards, {
       nodes: [
         { id: "root", title: "root", ...NODE },
         { id: "c1", title: "c1", ...NODE, parent: "root" },
@@ -692,8 +693,9 @@ describe("调用归属：任务图上的哪一步（BL-162）", () => {
     const two = await treeOf();
     await two.run("g1");
     expect(runningStepOf(two.boards, two.binding)).toBeUndefined();
-    // 这一跑把自己那一步报成 blocked（在等子任务）或 succeeded 之后接着写：子任务还在跑，也不记到它头上。
-    for (const to of ["blocked", "succeeded"] as const) {
+    // 这一跑把自己那一步报成 blocked（在等子任务）或 failed 之后接着写：子任务还在跑，也不记到它头上。
+    // （底下还有没做完的步骤时它报不成 succeeded，见 taskboard-schedule 的父步骤那几条。）
+    for (const to of ["blocked", "failed"] as const) {
       const reported = await treeOf();
       await reported.run("root", "c1");
       await reported.boards.transition({ ref: reported.board.ref, nodeId: "root", to });
@@ -744,7 +746,7 @@ describe("调用归属：任务图上的哪一步（BL-162）", () => {
   it("BL162-46 收场了的不算在跑；板已经不在也不抛，只是不盖", async () => {
     const done = await treeOf();
     await done.run("root");
-    await done.boards.transition({ ref: done.board.ref, nodeId: "root", to: "succeeded" });
+    await done.boards.transition({ ref: done.board.ref, nodeId: "root", to: "failed" });
     expect(runningStepOf(done.boards, done.binding)).toBeUndefined();
     expect(runningStepOf(done.boards, { board: "no-such-board", node: "root", generation: 1 })).toBeUndefined();
   });

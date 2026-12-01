@@ -278,8 +278,6 @@ export type PrologueErrorCode =
   /** 派出前 App 的协作口没有同意（含它抛错或答复不合规矩）：零派出，步骤原样退回，那次尝试记 `refused`。 */
   | "TASKBOARD_DISPATCH_REFUSED"
   | "TASKBOARD_CONFLICT"
-  /** 图已经到终态。**终态图拒绝一切新的改图。** */
-  | "TASKBOARD_TERMINAL"
   /**
    * 这活写着别人的名字。**只有负责人报得了自己那个节点。**
    *
@@ -615,7 +613,6 @@ export const CODES: ReadonlySet<string> = new Set([
   "TASKBOARD_NOT_BOUND",
   "TASKBOARD_DISPATCH_REFUSED",
   "TASKBOARD_CONFLICT",
-  "TASKBOARD_TERMINAL",
   "TASKBOARD_NOT_ASSIGNED",
   "DELIVERY_NOT_FOUND",
   "DELIVERY_SCOPE_REFUSED",

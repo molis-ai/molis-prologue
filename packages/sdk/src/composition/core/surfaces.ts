@@ -310,8 +310,8 @@ export function taskBoardSurface(deps: {
   const { boards, characters, limits, by } = deps;
   const at = (board: string): ExactRef<"task-board"> => mintRef("task-board", board);
   /**
-   * 这一次改图带的位置。改的就是绑定的那块板：位置交给存储，和写入在同一个原子步里核；改的是别的板
-   * （例如这一跑自己新开的计划板）：先在**同一个同步段里**问绑定的那块板认不认这一代，再写——
+   * 这一次改图带的位置。改的就是绑定的那块板：位置交给存储，和写入在同一个原子步里核；改的是别的板：
+   * 先在**同一个同步段里**问绑定的那块板认不认这一代，再写——
    * 所以调用方要在 `await` 都做完之后、紧挨着写入再取它。
    */
   const placed = (board: string): { readonly scope?: BoardScope } => {
@@ -338,16 +338,14 @@ export function taskBoardSurface(deps: {
       for (const node of input.nodes) {
         known(node.assignee);
       }
-      // 新开一块板没有节点可带位置：问一句绑定的那块板认不认这一代，紧挨着写。
-      const bound = deps.collaboration?.();
-      if (bound !== undefined) boards.assertScope(at(bound.board), bound);
-      return boards.admit(
-        {
-          nodes: input.nodes,
-          ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
-        },
+      const ref = at(input.board);
+      return boards.add({
+        ref,
+        expectedVersion: input.version ?? boards.get(ref).version,
+        nodes: input.nodes,
         limits,
-      );
+        ...placed(input.board),
+      });
     },
     async read(input) {
       const ref = at(input.board);
@@ -360,7 +358,7 @@ export function taskBoardSurface(deps: {
             `This board has no node "${input.node}".`,
           );
         }
-        return { version: held.version, terminal: held.terminal, nodes: [one], cursor: undefined };
+        return { version: held.version, nodes: [one], cursor: undefined };
       }
       // 翻页归图自己：游标是**最后一个节点的 id**，不是下标。
       const page = boards.page({
@@ -371,17 +369,16 @@ export function taskBoardSurface(deps: {
       });
       return {
         version: held.version,
-        terminal: held.terminal,
         nodes: page.nodes,
         cursor: page.cursor,
       };
     },
-    addNode: async (input) => {
-      known(input.node.assignee);
-      return boards.addNode({
+    add: async (input) => {
+      for (const node of input.nodes) known(node.assignee);
+      return boards.add({
         ref: at(input.board),
         expectedVersion: input.version,
-        node: input.node,
+        nodes: input.nodes,
         limits,
         ...placed(input.board),
       });

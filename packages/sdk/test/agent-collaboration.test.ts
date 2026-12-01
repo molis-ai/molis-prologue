@@ -14,6 +14,7 @@ import {
 import { mintRef } from "../src/kernel/core/index.js";
 import { armBackgroundWake, checkCollaboration, createTaskBoardStore, MAX_DISPATCH_REFUSAL_CODE_CHARS, MAX_DISPATCH_REFUSAL_NOTE_CHARS, MAX_DISPATCH_RESERVATION_CHARS, openCollaborationAttempt } from "../src/orchestration/core/index.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
+import { boardOf } from "./support/boards.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 const NODE = { dependsOn: [] as string[], onFailure: "block-for-human" as const };
@@ -107,7 +108,7 @@ describe("COLLAB-01 开跑前核对：核不过这一次起不来，不出网、
     try {
       const session = await runtime.sessions.create();
       const other = mintRef("session", "elsewhere");
-      const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+      const board = await boardOf(runtime.boards, { keepFinished: 5, nodes: [
         { id: "mine", title: "mine", ...NODE, assignee: session.ref },
         { id: "theirs", title: "theirs", ...NODE, assignee: other },
         { id: "open", title: "nobody's", ...NODE },
@@ -148,7 +149,7 @@ describe("COLLAB-01b 没定负责人的节点：开跑一步认领", () => {
     const { runtime, probe, start } = await harness([say("done")]);
     try {
       const session = await runtime.sessions.create();
-      const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [{ id: "open", title: "nobody's", ...NODE }] });
+      const board = await boardOf(runtime.boards, { keepFinished: 5, nodes: [{ id: "open", title: "nobody's", ...NODE }] });
       const seen: string[] = [];
       runtime.boards.subscribe((event) => { if (event.board === board.ref.id) seen.push(event.type); });
       // 代次不是 App 给的：带了也不用，不拒。
@@ -174,7 +175,7 @@ describe("COLLAB-01b 没定负责人的节点：开跑一步认领", () => {
     try {
       const first = await runtime.sessions.create();
       const second = await runtime.sessions.create();
-      const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [{ id: "open", title: "nobody's", ...NODE }] });
+      const board = await boardOf(runtime.boards, { keepFinished: 5, nodes: [{ id: "open", title: "nobody's", ...NODE }] });
       const claimed = await runtime.boards.beginAttempt({ ref: board.ref, nodeId: "open", attempt: { session: first.ref, requestKey: "first" }, atMs: 1, claim: true });
       expect(claimed.nodes[0]?.assignee).toEqual(first.ref);
       const error = await failure(() => start(second, "k-late", { board: board.ref.id, node: "open" }));
@@ -192,7 +193,7 @@ describe("COLLAB-02 绑定：开尝试、Run 绑上去、节点带到 running，
     const { runtime, probe, start } = await harness([say("done")]);
     try {
       const session = await runtime.sessions.create();
-      const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+      const board = await boardOf(runtime.boards, { keepFinished: 5, nodes: [
         { id: "root", title: "root", ...NODE, assignee: session.ref },
       ] });
       // 此刻节点换过一次手（权威变过）：尝试开在第 2 代。
@@ -220,7 +221,7 @@ describe("COLLAB-02 绑定：开尝试、Run 绑上去、节点带到 running，
     const { runtime, start } = await harness([say("done")]);
     try {
       const session = await runtime.sessions.create();
-      const board = await runtime.boards.admit({ nodes: [{ id: "n", title: "n", ...NODE, assignee: session.ref }] });
+      const board = await boardOf(runtime.boards, { nodes: [{ id: "n", title: "n", ...NODE, assignee: session.ref }] });
       const { run } = await start(session, "k-plain", undefined);
       expect((await finished(run)).at(-1)?.type).toBe("completed");
       const after = runtime.boards.get(board.ref);
@@ -235,7 +236,7 @@ describe("COLLAB-02 绑定：开尝试、Run 绑上去、节点带到 running，
     const { runtime, start } = await harness([call("c1", "board-read", { board: "x" }), say("late")]);
     try {
       const session = await runtime.sessions.create();
-      const board = await runtime.boards.admit({ nodes: [{ id: "n", title: "n", ...NODE, assignee: session.ref }] });
+      const board = await boardOf(runtime.boards, { nodes: [{ id: "n", title: "n", ...NODE, assignee: session.ref }] });
       const { run } = await start(session, "k-cancel", { board: board.ref.id, node: "n" });
       const ended = finished(run, (event) => {
         if (event.type === "tool-result") void run.cancel();
@@ -255,7 +256,7 @@ describe("COLLAB-02 绑定：开尝试、Run 绑上去、节点带到 running，
     const { runtime, probe, start } = await harness([say("one"), say("two")]);
     try {
       const session = await runtime.sessions.create();
-      const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [{ id: "n", title: "n", ...NODE, assignee: session.ref }] });
+      const board = await boardOf(runtime.boards, { keepFinished: 5, nodes: [{ id: "n", title: "n", ...NODE, assignee: session.ref }] });
       const first = await start(session, "k-once", { board: board.ref.id, node: "n" });
       await finished(first.run);
       await untilSettled(runtime, board.ref);
@@ -280,7 +281,7 @@ describe("COLLAB-02 绑定：开尝试、Run 绑上去、节点带到 running，
     const { runtime, start } = await harness([say("resumed")]);
     try {
       const session = await runtime.sessions.create();
-      const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+      const board = await boardOf(runtime.boards, { keepFinished: 5, nodes: [
         { id: "a", title: "a", ...NODE, assignee: session.ref },
         { id: "b", title: "b", ...NODE, assignee: session.ref },
       ] });
@@ -311,7 +312,7 @@ describe("COLLAB-02 绑定：开尝试、Run 绑上去、节点带到 running，
     const { runtime, start } = await harness([say("one")]);
     try {
       const session = await runtime.sessions.create();
-      const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+      const board = await boardOf(runtime.boards, { keepFinished: 5, nodes: [
         { id: "a", title: "a", ...NODE, assignee: session.ref },
         { id: "b", title: "b", ...NODE, assignee: session.ref },
       ] });
@@ -343,7 +344,7 @@ describe("COLLAB-03 绑定的跑每次改图都带着它那一代：节点换手
     const { runtime, start } = await harness(turns);
     try {
       const session = await runtime.sessions.create();
-      const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+      const board = await boardOf(runtime.boards, { keepFinished: 5, nodes: [
         { id: "root", title: "root", ...NODE, assignee: session.ref },
         { id: "step", title: "step", ...NODE, assignee: session.ref },
       ] });
@@ -383,13 +384,13 @@ describe("COLLAB-03 绑定的跑每次改图都带着它那一代：节点换手
     }
   });
 
-  it("新开一块计划板：代次对得上就开；root 换手之后 board-plan 报 TASKBOARD_STALE_GENERATION，零新板", async () => {
+  it("board-plan 往绑定的板上加步骤：代次对得上就加；root 换手之后报 TASKBOARD_STALE_GENERATION，一步都不加", async () => {
     const turns: Frames[] = [];
     const { runtime, start } = await harness(turns);
     try {
       const session = await runtime.sessions.create();
-      const board = await runtime.boards.admit({ nodes: [{ id: "root", title: "root", ...NODE, assignee: session.ref }] });
-      const admit = vi.spyOn(runtime.boards, "admit");
+      const board = await boardOf(runtime.boards, { nodes: [{ id: "root", title: "root", ...NODE, assignee: session.ref }] });
+      const add = vi.spyOn(runtime.boards, "add");
       const plan = (key: string) => call(key, "board-plan", { nodes: [{ id: "p1", title: "p1", dependsOn: [], onFailure: "block-for-human" }] });
       const results: string[] = [];
       turns.push(plan("p-ok"));
@@ -408,8 +409,9 @@ describe("COLLAB-03 绑定的跑每次改图都带着它那一代：节点换手
       expect(events.at(-1)?.type, JSON.stringify(results)).toBe("completed");
       expect(results[0]).not.toMatch(/TASKBOARD_/);
       expect(results[1]).toMatch(/TASKBOARD_STALE_GENERATION/);
-      // 第一次开了一块；位置过期之后那一次在 assertScope 就停了，没走到 admit。
-      expect(admit).toHaveBeenCalledTimes(1);
+      // 第一次加上了；位置过期之后那一次在板的写里按代次拒了，板上仍只有 p1。
+      expect(add).toHaveBeenCalledTimes(2);
+      expect(runtime.boards.get(board.ref).nodes.map((one) => one.id)).toEqual(["root", "p1"]);
     } finally {
       await runtime.shutdown();
     }
@@ -428,7 +430,7 @@ describe("COLLAB-06 没绑节点的跑里协作工具不进名单；绑了的都
     try {
       const persona = runtime.characters.create({ id: "planner", name: "Planner", role: "plans", tools: ["read", "board-read", ...BOUND_ONLY] });
       const session = await runtime.sessions.create();
-      const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [{ id: "root", title: "root", ...NODE, assignee: session.ref }] });
+      const board = await boardOf(runtime.boards, { keepFinished: 5, nodes: [{ id: "root", title: "root", ...NODE, assignee: session.ref }] });
 
       const plain = await start(session, "k-plain", undefined);
       await finished(plain.run);
@@ -462,7 +464,7 @@ describe("COLLAB-07 绕过名单直调协作工具：没绑报 TASKBOARD_NOT_BOU
       let binding: RunBinding | undefined;
       const surface = {
         plan: async () => { calls.push("plan"); return runtime.boards.get(mintRef("task-board", "none")); },
-        read: async () => { calls.push("read"); return { version: 1, terminal: false, nodes: [], cursor: undefined }; },
+        read: async () => { calls.push("read"); return { version: 1, nodes: [], cursor: undefined }; },
         addNode: async () => { calls.push("addNode"); throw new Error("not reached"); },
         rewire: async () => { calls.push("rewire"); throw new Error("not reached"); },
         reassign: async () => { calls.push("reassign"); throw new Error("not reached"); },
@@ -516,7 +518,7 @@ describe("COLLAB-08 孩子没起来：它的步骤原样退回", () => {
     const { runtime, start } = await harness(turns);
     try {
       const session = await runtime.sessions.create();
-      const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+      const board = await boardOf(runtime.boards, { keepFinished: 5, nodes: [
         { id: "root", title: "root", ...NODE, assignee: session.ref },
         { id: "a", title: "fix a", ...NODE, parent: "root", assignee: session.ref },
       ] });
@@ -564,7 +566,7 @@ describe("COLLAB-09 派出的四步：意图先上板，再问 App，再起孩�
     const turns: Frames[] = [];
     const h = await harness(turns, host === undefined ? {} : { collaborationHost: host });
     const session = await h.runtime.sessions.create();
-    const board = await h.runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+    const board = await boardOf(h.runtime.boards, { keepFinished: 5, nodes: [
       { id: "root", title: "root", ...NODE, assignee: session.ref },
       { id: "a", title: "fix a", ...NODE, parent: "root", assignee: session.ref },
     ] });
@@ -593,7 +595,7 @@ describe("COLLAB-09 派出的四步：意图先上板，再问 App，再起孩�
     runtimeRef = h.runtime;
     try {
       const session = await h.runtime.sessions.create();
-      const board = await h.runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [{ id: "root", title: "root", ...NODE, assignee: session.ref }] });
+      const board = await boardOf(h.runtime.boards, { keepFinished: 5, nodes: [{ id: "root", title: "root", ...NODE, assignee: session.ref }] });
       turns.push(call("p1", "dispatch-subagent", { instruction: "do the part", tools: [], idempotencyKey: "kid", maxTurns: 3 }), say("child said"), say("done"));
       const { run } = await h.start(session, "k-four", { board: board.ref.id, node: "root" });
       expect((await finished(run)).at(-1)?.type).toBe("completed");
@@ -691,7 +693,7 @@ describe("COLLAB-09 派出的四步：意图先上板，再问 App，再起孩�
     const h = await harness(turns);
     try {
       const session = await h.runtime.sessions.create();
-      const board = await h.runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+      const board = await boardOf(h.runtime.boards, { keepFinished: 5, nodes: [
         { id: "root", title: "root", dependsOn: [], onFailure: "fail-dependents", assignee: session.ref },
       ] });
       turns.push(call("p1", "dispatch-subagent", { instruction: "do the part", tools: [], idempotencyKey: "kid", maxTurns: 3 }), say("child said"), say("done"));
@@ -734,13 +736,13 @@ describe("COLLAB-10 通信：同项目会话默认互通，位置是可选的追
     const c = await h.runtime.sessions.create();
     // p (a) ─┬─ k1 (b) ─ g (c)      p 的孩子 k1、k2；g 是 k1 的孩子
     //        └─ k2 (c)
-    const board = await h.runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+    const board = await boardOf(h.runtime.boards, { keepFinished: 5, nodes: [
       { id: "p", title: "p", ...NODE, assignee: a.ref },
       { id: "k1", title: "k1", ...NODE, parent: "p", assignee: b.ref },
       { id: "k2", title: "k2", ...NODE, parent: "p", assignee: c.ref },
       { id: "g", title: "g", ...NODE, parent: "k1", assignee: c.ref },
     ] });
-    const other = await h.runtime.boards.admit({ nodes: [{ id: "x", title: "x", ...NODE, assignee: c.ref }] });
+    const other = await boardOf(h.runtime.boards, { nodes: [{ id: "x", title: "x", ...NODE, assignee: c.ref }] });
     return { ...h, a, b, c, board: board.ref.id, otherBoard: other.ref.id };
   }
   const mail = (h: Awaited<ReturnType<typeof pair>>, key: string, extra: Record<string, unknown>) => {
@@ -836,7 +838,7 @@ describe("COLLAB-11 模型寄信：位置从这一跑的绑定派生，不是模
     const session = await h.runtime.sessions.create();
     const other = await h.runtime.sessions.create();
     const stranger = await h.runtime.sessions.create();
-    const board = await h.runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+    const board = await boardOf(h.runtime.boards, { keepFinished: 5, nodes: [
       { id: "root", title: "root", ...NODE, assignee: session.ref },
       { id: "kid", title: "kid", ...NODE, parent: "root", assignee: other.ref },
       { id: "mine", title: "mine", ...NODE, parent: "root", assignee: session.ref },
@@ -940,12 +942,12 @@ describe("COLLAB-11 模型寄信：位置从这一跑的绑定派生，不是模
       const a = await h.runtime.sessions.create();
       const far = await h.runtime.sessions.create();
       const near = await h.runtime.sessions.create();
-      await h.runtime.boards.admit({ nodes: [
+      await boardOf(h.runtime.boards, { nodes: [
         { id: "p", title: "p", ...NODE, assignee: a.ref },
         { id: "k", title: "k", ...NODE, parent: "p" },
         { id: "g", title: "g", ...NODE, parent: "k", assignee: near.ref },
       ] });
-      await h.runtime.boards.admit({ nodes: [{ id: "x", title: "x", ...NODE, assignee: far.ref }] });
+      await boardOf(h.runtime.boards, { nodes: [{ id: "x", title: "x", ...NODE, assignee: far.ref }] });
       h.runtime.delivery.send({ to: near.ref, from: a.ref, kind: "request", body: "go", idempotencyKey: "near" }, 0);
       for (const kind of ["request", "notice", "handoff"]) {
         const error = await failure(async () => {
@@ -970,7 +972,7 @@ describe("COLLAB-12 收件会话不必先在本进程打开（OM-C16）", () => 
     const first = await boot();
     const session = await first.sessions.create();
     const other = await first.sessions.create();
-    const board = await first.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+    const board = await boardOf(first.boards, { keepFinished: 5, nodes: [
       { id: "root", title: "root", ...NODE, assignee: session.ref },
       { id: "kid", title: "kid", ...NODE, parent: "root", assignee: other.ref },
     ] });
@@ -1011,7 +1013,7 @@ describe("COLLAB-13 模型寄出的每一种信都过同一作用域那一关（
       const outsider = await h.runtime.sessions.create();
       const stranger = await h.runtime.sessions.create();
       // The run is bound to its own step (the collaboration tools need that); neither other session is on this board or in this tree.
-      const board = await h.runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [{ id: "root", title: "root", ...NODE, assignee: session.ref }] });
+      const board = await boardOf(h.runtime.boards, { keepFinished: 5, nodes: [{ id: "root", title: "root", ...NODE, assignee: session.ref }] });
       // An App-delivered status from the outsider: nothing about it makes the outsider (or anyone else) reachable.
       const status = h.runtime.delivery.send({ to: session.ref, from: outsider.ref, kind: "status", body: "fyi", idempotencyKey: "app-status" }, 0);
       turns.push(
@@ -1044,7 +1046,7 @@ describe("COLLAB-14 被拒的寄信不把盘上的会话认进本进程（OM-C16
     const first = await boot();
     const session = await first.sessions.create();
     const stranger = await first.sessions.create();
-    const board = await first.boards.admit({ standing: { keepFinished: 5 }, nodes: [{ id: "root", title: "root", ...NODE, assignee: session.ref }] });
+    const board = await boardOf(first.boards, { keepFinished: 5, nodes: [{ id: "root", title: "root", ...NODE, assignee: session.ref }] });
     await first.shutdown();
     const runtime = await boot();
     try {
@@ -1079,7 +1081,7 @@ describe("COLLAB-15 父步骤换手之后，孩子的回信由新持有者收到
       const parent = await h.runtime.sessions.create();
       const child = await h.runtime.sessions.create();
       const successor = await h.runtime.sessions.create();
-      const board = await h.runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+      const board = await boardOf(h.runtime.boards, { keepFinished: 5, nodes: [
         { id: "p", title: "p", ...NODE, assignee: parent.ref },
         { id: "k", title: "k", ...NODE, parent: "p", assignee: child.ref },
       ] });
@@ -1113,7 +1115,7 @@ describe("COLLAB-16 模型归档 / 分叉的会话也要在同一作用域里（
       const session = await h.runtime.sessions.create();
       const stranger = await h.runtime.sessions.create();
       const peer = await h.runtime.sessions.create();
-      const board = await h.runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+      const board = await boardOf(h.runtime.boards, { keepFinished: 5, nodes: [
         { id: "root", title: "root", ...NODE, assignee: session.ref },
         { id: "peer", title: "peer", ...NODE, assignee: peer.ref },
       ] });
@@ -1154,7 +1156,7 @@ describe("COLLAB-16 模型归档 / 分叉的会话也要在同一作用域里（
     const h = await harness(turns);
     try {
       const session = await h.runtime.sessions.create();
-      const board = await h.runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [{ id: "root", title: "root", ...NODE, assignee: session.ref }] });
+      const board = await boardOf(h.runtime.boards, { keepFinished: 5, nodes: [{ id: "root", title: "root", ...NODE, assignee: session.ref }] });
       // The child's session id is known only once it is dispatched: these turns read it when they are served.
       const child = (): string => h.runtime.subagents.list()[0]?.session.id ?? "no-child-yet";
       turns.push(
@@ -1184,7 +1186,7 @@ describe("COLLAB-16 模型归档 / 分叉的会话也要在同一作用域里（
     try {
       const session = await h.runtime.sessions.create();
       const stranger = await h.runtime.sessions.create();
-      const board = await h.runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [{ id: "root", title: "root", ...NODE, assignee: session.ref }] });
+      const board = await boardOf(h.runtime.boards, { keepFinished: 5, nodes: [{ id: "root", title: "root", ...NODE, assignee: session.ref }] });
       const results = new Map<string, string>();
       // Ids the model gets back are known only once it has them: these turns read them when they are served.
       const made = (callId: string): string => /^session (\S+)$/u.exec(results.get(callId) ?? "")?.[1] ?? `no-${callId}-yet`;
@@ -1247,7 +1249,7 @@ describe("COLLAB-16 模型归档 / 分叉的会话也要在同一作用域里（
     const later = (build: () => Frames): Frames => ({ get frames() { return build().frames; } });
     const runIn = async (runtime: Runtime, key: string) => {
       const session = await runtime.sessions.create();
-      const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [{ id: "root", title: "root", ...NODE, assignee: session.ref }] });
+      const board = await boardOf(runtime.boards, { keepFinished: 5, nodes: [{ id: "root", title: "root", ...NODE, assignee: session.ref }] });
       const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
       const { run } = await runtime.startAgentRun({ session, collaboration: { board: board.ref.id, node: "root" },
         start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "primary", credentialRef: cred.ref,
@@ -1290,7 +1292,7 @@ describe("COLLAB-16 模型归档 / 分叉的会话也要在同一作用域里（
       const stranger = await h.runtime.sessions.create();
       const outsider = await h.runtime.sessions.create();
       const peer = await h.runtime.sessions.create();
-      const board = await h.runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+      const board = await boardOf(h.runtime.boards, { keepFinished: 5, nodes: [
         { id: "root", title: "root", ...NODE, assignee: session.ref },
         { id: "peer", title: "peer", ...NODE, assignee: peer.ref },
       ] });
@@ -1325,7 +1327,7 @@ describe("COLLAB-wake 父步骤等后台子代理：超过条件上限时已结�
     const parentSession = mintRef("session", "parent");
     const parentRun = mintRef("run", "parent-run");
     const ids = Array.from({ length: 9 }, (_, at) => `c${String(at)}`);
-    let board = await boards.admit({ standing: { keepFinished: 5 }, nodes: [
+    let board = await boardOf(boards, { keepFinished: 5, nodes: [
       { id: "step", title: "step", ...NODE, assignee: parentSession },
       ...ids.map((id) => ({ id, title: id, ...NODE, parent: "step" })),
     ] });
@@ -1358,7 +1360,7 @@ describe("COLLAB-01c 准入之后、开尝试之前改派给别的角色：拒�
     const boards = createTaskBoardStore(() => `m${String(++n)}`);
     const session = mintRef("session", "s-me");
     const mine = mintRef("character", "c-me");
-    const board = await boards.admit({ standing: { keepFinished: 5 }, nodes: [{ id: "step", title: "step", ...NODE, assignee: mine }] });
+    const board = await boardOf(boards, { keepFinished: 5, nodes: [{ id: "step", title: "step", ...NODE, assignee: mine }] });
     const who = { session, character: mine };
     const collaboration = { board: board.ref.id, node: "step" };
     checkCollaboration(boards, collaboration, who);

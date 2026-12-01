@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createPrologueError, createRuntime, type PrologueError, type Session } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
+import { boardOf } from "./support/boards.js";
 
 const APP = { appId: "prologue.run-recovery.live", appVersion: "0.1.0" };
 const CHILD = fileURLToPath(new URL("./fixtures/run-recovery-child.mjs", import.meta.url));
@@ -507,7 +508,7 @@ describe("真实 Host 存储闸口", () => {
     const parent = await first.sessions.create();
     const child = await first.sessions.create();
     const run = { kind: "run" as const, id: "r-torn", revision: 1 as const };
-    let board = await first.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+    let board = await boardOf(first.boards, { keepFinished: 5, nodes: [
       { id: "p", title: "parent step", ...NODE, assignee: parent.ref },
       { id: "c", title: "child step", ...NODE, parent: "p", assignee: child.ref },
     ] });

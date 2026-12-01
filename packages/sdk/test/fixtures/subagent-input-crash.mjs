@@ -8,7 +8,7 @@ const runtime = await createRuntime({ app: { appId: "prologue.child-input-crash"
 });
 const credentialRef = (await runtime.credentials.write({ label: "synthetic", secret: { plaintext: new TextEncoder().encode("test-only") } })).ref;
 const session = await runtime.sessions.create();
-const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [{ id: "root", title: "root", dependsOn: [], onFailure: "block-for-human", assignee: session.ref }] });
+const board = await boardIn(runtime.boards, { keepFinished: 5, nodes: [{ id: "root", title: "root", dependsOn: [], onFailure: "block-for-human", assignee: session.ref }] });
 let observed;
 const parent = await runtime.startAgentRun({ session, collaboration: { board: board.ref.id, node: "root" },
   start: { protocol: "openai-compatible", endpoint, model: "scripted", credentialRef, messages: [{ role: "user", text: "parent task" }] },
@@ -31,3 +31,9 @@ host.storage.commit = async input => {
 const receipt = await runtime.subagents.send({ child: child.ref, parent: { session: session.ref, run: parent.run.ref }, expectedRun: child.run,
   text: "Accepted original before notification failure", key: "input-before-crash" });
 process.stdout.write(JSON.stringify({ child, receipt, parent: session.ref, failures: runtime.ledgerFailures.map(one => one.kind) }) + "\n", () => process.exit(0));
+
+/** 开一张新板（键每次不同），再把这一组步骤加上去。 */
+async function boardIn(boards, { nodes, ...opening }) {
+  const opened = await boards.open({ key: `fixture-${crypto.randomUUID()}`, ...opening });
+  return boards.add({ ref: opened.ref, expectedVersion: opened.version, nodes });
+}

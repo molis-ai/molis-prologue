@@ -3,6 +3,7 @@ import { createRuntime, type ModelEvent, type Runtime } from "../src/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { approvalWaitState } from "../src/composition/core/assemble-orchestration.js";
+import { boardOf } from "./support/boards.js";
 
 /**
  * A step's wait through a real run and a real reopen (docs/slices/taskboard-collaboration.md, 等待 and 接续): the model's
@@ -64,7 +65,7 @@ describe("board-wait：绑定在步骤上的跑登记等待并让出，等待落
     const runtime = await open(host);
     try {
       const session = await runtime.sessions.create();
-      const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+      const board = await boardOf(runtime.boards, { keepFinished: 5, nodes: [
         { id: "root", title: "root", ...NODE, assignee: session.ref },
         { id: "c", title: "c", ...NODE, parent: "root", assignee: mintRef("session", "other") },
       ] });
@@ -94,7 +95,7 @@ describe("board-wait：绑定在步骤上的跑登记等待并让出，等待落
     const runtime = await open(host);
     try {
       const session = await runtime.sessions.create();
-      const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+      const board = await boardOf(runtime.boards, { keepFinished: 5, nodes: [
         { id: "root", title: "root", ...NODE, assignee: session.ref },
         { id: "c", title: "c", ...NODE, parent: "root", assignee: mintRef("session", "other") },
       ] });
@@ -121,7 +122,7 @@ describe("重开对账：板上的接续与盘上的等待对不上时，按等�
     const host = createMemoryHost({ network: { model: true } });
     let first = await open(host);
     const me = (await first.sessions.create()).ref;
-    const board = await first.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+    const board = await boardOf(first.boards, { keepFinished: 5, nodes: [
       { id: "ghost", title: "armed, its wait never written", ...NODE, assignee: me },
       { id: "late", title: "its wait ended, the board never heard", ...NODE, assignee: me },
       { id: "keep", title: "still waiting", ...NODE, assignee: me },
@@ -172,7 +173,7 @@ describe("等副作用审批（113-7 OM-O09）：批准满足、拒绝按 onFail
     const owner = await runtime.sessions.create();
     const effect = await runtime.effects.prepare({ kind: "local_write", subject: SUBJECT, summary: "write a.ts", inputFingerprint: `fp-${onFailure}` }, await runtime.readClock());
     const approval = effect.pending!;
-    const board = await runtime.boards.admit({ nodes: [{ id: "waiter", title: "waiter", ...NODE, assignee: owner.ref }] });
+    const board = await boardOf(runtime.boards, { nodes: [{ id: "waiter", title: "waiter", ...NODE, assignee: owner.ref }] });
     await runtime.boards.transition({ ref: board.ref, nodeId: "waiter", to: "running" });
     const armed = await runtime.waits.arm({ session: owner.ref, by: "app", reason: "等人批准写 a.ts", arrangement: {
       scope: { board: board.ref.id, node: "waiter", generation: 1 }, on: [{ kind: "pending", pending: { id: approval.ref.id, revision: 1 } }],

@@ -73,7 +73,7 @@ export interface SessionControlSurface {
  * 模型伸得到的那块任务图。
  *
  * 每一个方法**只调用任务图已有的入口**——真正写图的仍是图自己，CAS、
- * 整张成功或整张为零、终态拒绝改图、已开工不换依赖，一条都不少。这
+ * 整组成功或整组为零、已开工不换依赖、做完了的父步骤下不加步骤，一条都不少。这
  * 一层不另存状态，也不因为「这次是模型」放宽任何一条校验。
  *
  * 板**不属于某一次 Run**：一个角色派出去的子角色有自己的 Session 和
@@ -81,10 +81,11 @@ export interface SessionControlSurface {
  * 就不成立。所以这一面在一次 Run 之外也造得出来。
  */
 export interface TaskBoardSurface {
-  /** 吸入一张计划。**整张成功或整张为零。** */
+  /** 往一块板上整组加步骤。**整组成功或整组为零。** 版本不给就按当前版本。 */
   plan(input: {
+    readonly board: string;
+    readonly version: number | undefined;
     readonly nodes: readonly NodeProposal[];
-    readonly idempotencyKey: string | undefined;
   }): Promise<TaskBoard>;
   /**
    * 读板。**不改图。**
@@ -100,14 +101,13 @@ export interface TaskBoardSurface {
     readonly cursor: string | undefined;
   }): Promise<{
     readonly version: number;
-    readonly terminal: boolean;
     readonly nodes: readonly TaskNode[];
     readonly cursor: string | undefined;
   }>;
-  addNode(input: {
+  add(input: {
     readonly board: string;
     readonly version: number;
-    readonly node: NodeProposal;
+    readonly nodes: readonly NodeProposal[];
   }): Promise<TaskBoard>;
   rewire(input: {
     readonly board: string;

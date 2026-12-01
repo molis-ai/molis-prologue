@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createTaskBoardStore, type NodeProposal } from "../src/orchestration/core/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
+import { boardOf } from "./support/boards.js";
 
 /**
  * The step's side of a wait (docs/slices/taskboard-collaboration.md, 等待 and 接续): the wait reference and one continuation
@@ -14,7 +15,7 @@ function store(rows?: { put: (row: unknown) => Promise<unknown>; list: () => Pro
   return createTaskBoardStore(() => `id${String(++n)}`, rows as never);
 }
 async function running(boards: ReturnType<typeof store>, nodes: readonly NodeProposal[] = [{ id: "a", title: "a", ...NODE, assignee: me }]) {
-  let board = await boards.admit({ standing: { keepFinished: 10 }, nodes });
+  let board = await boardOf(boards, { keepFinished: 10, nodes });
   board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: nodes[0]!.id, to: "running" });
   return board;
 }
@@ -83,7 +84,7 @@ describe("步骤上的等待与接续：登记时 armed，等待落定后由它�
 
   it("同一张板一次只改一处：两次改动同时来，后来的那次在先来的换进去之后核版本，谁也不盖掉谁", async () => {
     const boards = store();
-    const board = await boards.admit({ standing: { keepFinished: 10 }, nodes: [{ id: "a", title: "a", ...NODE }, { id: "b", title: "b", ...NODE }] });
+    const board = await boardOf(boards, { keepFinished: 10, nodes: [{ id: "a", title: "a", ...NODE }, { id: "b", title: "b", ...NODE }] });
     // Two changes from the same version on different steps both land: only the steps a change touches count (P2k).
     const [first, second] = await Promise.allSettled([
       boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "a", to: "running" }),

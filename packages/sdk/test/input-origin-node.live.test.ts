@@ -9,6 +9,7 @@ import {
 } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 import { fingerprintText } from "../src/kernel/core/index.js";
+import { boardOf } from "./support/boards.js";
 
 describe("input-origin-node", () => {
   const closers: (() => Promise<void> | void)[] = [];
@@ -142,7 +143,7 @@ describe("input-origin-node", () => {
       const opened = await rig.open(); runtime = opened.runtime;
       const session = await runtime.sessions.create();
       const rootRef = (await runtime.workspace.authorize({ path: rig.home })).ref;
-      const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [{ id: "root", title: "root", dependsOn: [], onFailure: "block-for-human", assignee: session.ref }] });
+      const board = await boardOf(runtime.boards, { keepFinished: 5, nodes: [{ id: "root", title: "root", dependsOn: [], onFailure: "block-for-human", assignee: session.ref }] });
       const parent = await runtime.startAgentRun({ session, rootRef, collaboration: { board: board.ref.id, node: "root" },
         start: { protocol: "openai-compatible", endpoint, model: "test", credentialRef: opened.credentialRef, messages: [{ role: "user", text: "Parent task" }] },
         agent: { idempotencyKey: "parent", mode: "build" } });

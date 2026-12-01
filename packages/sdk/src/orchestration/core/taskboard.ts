@@ -7,8 +7,8 @@ import { BoardProgress } from './taskboard-progress.js';
 import { BoardQueries } from './taskboard-queries.js';
 import { BoardRepository } from './taskboard-repository.js';
 import { BoardWaits } from './taskboard-waits.js';
-export { DEFAULT_BOARD_LIMITS, describeAssignee, MAX_BOARD_INPUT_REFS, MAX_BOARD_PAGE, reportsFor } from './taskboard-contract.js';
-export type { AgentCollaboration, AttemptState, BoardAssignee, BoardEvent, BoardLimits, BoardProposal, BoardReporter, BoardScope, Continuation, ContinuationClaim, ContinuationState, FailurePolicy, HumanPrincipal, NodeAttempt, NodeProposal, NodeReport, NodeState, RunBinding, RunEntry, StoredBoard, TaskBoard, TaskBoardStore, TaskNode, WaitSettlement } from './taskboard-contract.js';
+export { BOARD_KEY_CHARS, DEFAULT_BOARD_LIMITS, describeAssignee, MAX_BOARD_INPUT_REFS, MAX_BOARD_PAGE, reportsFor } from './taskboard-contract.js';
+export type { AgentCollaboration, AttemptState, BoardAssignee, BoardEvent, BoardLimits, BoardOpening, BoardReporter, BoardScope, Continuation, ContinuationClaim, ContinuationState, FailurePolicy, HumanPrincipal, NodeAttempt, NodeProposal, NodeReport, NodeState, RunBinding, RunEntry, StepPointer, StoredBoard, TaskBoard, TaskBoardStore, TaskNode, WaitSettlement } from './taskboard-contract.js';
 
 /**
  * `limits`：这张表上每一次改图默认用的上界（装配根给的是 `config.orchestration.board`）；没给的栏用 `DEFAULT_BOARD_LIMITS`。
@@ -24,8 +24,8 @@ export function createTaskBoardStore(newId: () => string, store?: BoardRowStore,
   const continuations = new BoardContinuations(repository);
   const queries = new BoardQueries(repository);
   return {
-    hydrate: repository.hydrate, admit: repository.admit,
-    addNode: editing.addNode,
+    hydrate: repository.hydrate, open: repository.open,
+    add: editing.add,
     rewire: editing.rewire,
     reassign: ownership.reassign,
     handOver: ownership.handOver,

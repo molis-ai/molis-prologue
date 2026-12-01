@@ -471,7 +471,7 @@ export function collaborationTools(tool: ToolContext) {
       const ids = (value: unknown): readonly string[] =>
         Array.isArray(value) ? value.filter((one): one is string => typeof one === "string") : [];
       // 读谁都能读；改图（计划、修订、报进展）要这一跑绑了节点。
-      if (registration.name !== "board-read") requireBound(tool, `The "${registration.name}" tool`);
+      const bound = registration.name === "board-read" ? undefined : requireBound(tool, `The "${registration.name}" tool`);
       switch (registration.name) {
         case "board-plan": {
           const nodes = Array.isArray(args.nodes) ? args.nodes : [];
@@ -479,6 +479,9 @@ export function collaborationTools(tool: ToolContext) {
             throw createPrologueError("TOOL_ARGUMENTS_INVALID", '"nodes" needs at least one step.');
           }
           const held = await board.plan({
+            // 不点名就加在这一跑绑的那块板上。
+            board: typeof args.board === "string" ? args.board : (bound as RunBinding).board,
+            version: typeof args.version === "number" ? args.version : undefined,
             nodes: nodes.map((one): NodeProposal => {
               const node = (one ?? {}) as Record<string, unknown>;
               return {
@@ -493,8 +496,6 @@ export function collaborationTools(tool: ToolContext) {
                 ...origins(node.forInputs, "nodes[].forInputs"),
               };
             }),
-            idempotencyKey:
-              typeof args.idempotencyKey === "string" ? args.idempotencyKey : undefined,
           });
           /*
            * 回的是引用和版本，**不是整张图**：接着要改图的话得带版本，
@@ -519,7 +520,7 @@ export function collaborationTools(tool: ToolContext) {
             limit: typeof args.limit === "number" ? args.limit : undefined,
             cursor: typeof args.cursor === "string" ? args.cursor : undefined,
           });
-          const head = `board at version ${String(held.version)}${held.terminal ? " (terminal)" : ""}`;
+          const head = `board at version ${String(held.version)}`;
           if (held.nodes.length < 1) {
             return [head, "(no steps match)"].join("\n");
           }
@@ -538,9 +539,9 @@ export function collaborationTools(tool: ToolContext) {
           const change = args.change;
           const held =
             change === "add"
-              ? await board.addNode({
+              ? await board.add({
                   ...at,
-                  node: {
+                  nodes: [{
                     id: nodeId,
                     title: text(args.title, "title"),
                     dependsOn: ids(args.dependsOn),
@@ -550,7 +551,7 @@ export function collaborationTools(tool: ToolContext) {
                       ? { assignee: exactCharacter(args.assignee) }
                       : {}),
                     ...origins(args.forInputs, "forInputs"),
-                  },
+                  }],
                 })
               : change === "depends-on"
                 ? await board.rewire({ ...at, node: nodeId, dependsOn: ids(args.dependsOn), ...origins(args.forInputs, "forInputs") })

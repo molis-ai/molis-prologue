@@ -5,6 +5,7 @@ import { expect, it } from "vitest";
 import { createRuntime, type CheckerResult, type ConditionCheckers, type Runtime, type WaitArrangement } from "../src/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
 import { createNodeHost } from "../src/node.js";
+import { boardOf } from "./support/boards.js";
 
 /**
  * The App's wait that ends its step (docs/slices/app-wait-ends-step.md): a step nobody runs, a job the App watches through
@@ -33,7 +34,7 @@ async function fixture() {
     config: { waits: { external: { minFirstMs: 20, maxIntervalMs: 60 } } } });
   let runtime: Runtime = await open();
   const session = await runtime.sessions.create();
-  const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+  const board = await boardOf(runtime.boards, { keepFinished: 5, nodes: [
     { id: "root", title: "the work", ...NODE, assignee: session.ref },
     ...["job-1", "job-2", "job-3"].map(id => ({ id, title: id, ...NODE, parent: "root" })),
     { id: "done", title: "already done", ...NODE, parent: "root" },

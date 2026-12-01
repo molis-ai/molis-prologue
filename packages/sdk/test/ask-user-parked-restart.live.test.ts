@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { createRuntime, projectInputReceipts, type ExactRef, type ModelEvent, type Run, type Runtime } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
+import { boardOf } from "./support/boards.js";
 
 /**
  * 等人回答的那一跑活过正常关机（[切片](../../../docs/slices/ask-user-parked-restart.md)）的真实 Host 证据：真实 Node Host、
@@ -152,7 +153,7 @@ async function askThenShutDown(options: { readonly ttlMs?: number; readonly onBo
   let board: ExactRef<"task-board"> | undefined;
   if (options.onBoard) {
     const boards = first.runtime.boards;
-    board = (await boards.admit({ nodes: [{ id: "release", title: "prepare the release", dependsOn: [], onFailure: "block-for-human", assignee: session }] })).ref;
+    board = (await boardOf(boards, { nodes: [{ id: "release", title: "prepare the release", dependsOn: [], onFailure: "block-for-human", assignee: session }] })).ref;
     await boards.beginAttempt({ ref: board, nodeId: "release", attempt: { session, run: run.ref, requestKey: "start:release" }, atMs: Date.now() });
     await boards.transition({ ref: board, nodeId: "release", to: "running" });
   }

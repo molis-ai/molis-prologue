@@ -699,7 +699,7 @@ async function checkInstalledSessionWaitRetention() {
   let one = await createRuntime({ app, host: createNodeHost({ storageRoot }) });
   try {
     const session = await one.sessions.create(), neighbor = await one.sessions.create();
-    const board = await one.boards.admit({ nodes: [
+    const board = await boardIn(one.boards, { nodes: [
       { id: 'waiting', title: 'Waiting', dependsOn: [], onFailure: 'block-for-human', assignee: session.ref },
       { id: 'blocker', title: 'Blocker', dependsOn: [], onFailure: 'block-for-human', assignee: neighbor.ref },
     ] });
@@ -777,4 +777,10 @@ async function checkInstalledOpeningAndDispatch() {
     const inspected = await host.inspectModelNetwork(handle);
     assert.equal(inspected.status, 'failed'); assert.equal(inspected.dispatched, false); assert.equal(inspected.retryable, false);
   } finally { await one.shutdown(); }
+}
+
+/** 开一张新板（键每次不同），再把这一组步骤加上去。 */
+async function boardIn(boards, { nodes, ...opening }) {
+  const opened = await boards.open({ key: `fixture-${crypto.randomUUID()}`, ...opening });
+  return boards.add({ ref: opened.ref, expectedVersion: opened.version, nodes });
 }

@@ -32,7 +32,7 @@ const until = async (what, label) => {
   }
 };
 try {
-  const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+  const board = await boardIn(runtime.boards, { keepFinished: 5, nodes: [
     { id: "p", title: "waits on c", ...NODE, assignee: me },
     { id: "q", title: "waits on d", ...NODE, assignee: me },
     { id: "c", title: "c", ...NODE, assignee: other },
@@ -71,4 +71,10 @@ try {
   console.log("task board continuations consumer check passed: asked to start, refusal held for a person, early continue started through the public entry");
 } finally {
   await runtime.shutdown();
+}
+
+/** 开一张新板（键每次不同），再把这一组步骤加上去。 */
+async function boardIn(boards, { nodes, ...opening }) {
+  const opened = await boards.open({ key: `fixture-${crypto.randomUUID()}`, ...opening });
+  return boards.add({ ref: opened.ref, expectedVersion: opened.version, nodes });
 }

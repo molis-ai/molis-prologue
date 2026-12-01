@@ -22,7 +22,7 @@ const [c1, c2, c3] = [session("child-1"), session("child-2"), session("child-3")
 let first = await open();
 let ref;
 try {
-  const board = await first.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+  const board = await boardIn(first.boards, { keepFinished: 5, nodes: [
     { id: "p", title: "parent step", ...NODE, assignee: parent },
     { id: "dis", title: "dispatched, never bound", ...NODE, parent: "p", assignee: c1 },
     { id: "lost", title: "ended, settle lost", ...NODE, parent: "p", assignee: c2 },
@@ -79,4 +79,10 @@ try {
   console.log("task board recovery consumer check passed: refused, settled, handed back and idempotent through the public entry");
 } finally {
   await again.shutdown();
+}
+
+/** 开一张新板（键每次不同），再把这一组步骤加上去。 */
+async function boardIn(boards, { nodes, ...opening }) {
+  const opened = await boards.open({ key: `fixture-${crypto.randomUUID()}`, ...opening });
+  return boards.add({ ref: opened.ref, expectedVersion: opened.version, nodes });
 }

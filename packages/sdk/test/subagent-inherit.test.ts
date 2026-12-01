@@ -19,6 +19,7 @@ import { childEnvelope } from "../src/composition/core/subagent-dispatch-parts.j
 import { freezeStart } from "../src/agent/core/index.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 import { bound } from "./support/bound.js";
+import { boardOf } from "./support/boards.js";
 
 /**
  * 孩子拿到什么（内存 Host）：承接父亲的授权与挂载、角色档案、冻结的压缩实现、写后检查。
@@ -1516,7 +1517,7 @@ describe("subagent-after-write", () => {
       const grant = await runtime.workspace.authorize({ path: "/project" });
       const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
       const session = await runtime.sessions.create({ pack: OFFICIAL_CODING_PACK, executors });
-      const board = await runtime.boards.admit({ standing: { keepFinished: 5 },
+      const board = await boardOf(runtime.boards, { keepFinished: 5,
         nodes: [{ id: "root", title: "root", dependsOn: [], onFailure: "block-for-human", assignee: session.ref }] });
       const { run } = await runtime.startAgentRun({
         session,

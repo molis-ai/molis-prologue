@@ -11,6 +11,7 @@ import {
 } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { bound, neighbours } from "./support/bound.js";
+import { boardOf } from "./support/boards.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 
@@ -68,7 +69,7 @@ describe("工作台：一个真实编码任务走完整条", () => {
     await runtime.goals.confirm(goal.ref);
 
     // 三、任务计划器给这片叶子出一张图。
-    let board = await runtime.boards.admit({
+    let board = await boardOf(runtime.boards, {
       nodes: [
         { id: "read", title: "read login.ts", dependsOn: [], onFailure: "fail-dependents" },
         { id: "edit", title: "add the test", dependsOn: ["read"], onFailure: "fail-dependents" },
@@ -92,7 +93,6 @@ describe("工作台：一个真实编码任务走完整条", () => {
         to: "succeeded",
       });
     }
-    expect(board.terminal).toBe(true);
     expect(board.nodes.every((node) => node.state === "succeeded")).toBe(true);
 
     // 五、**节点全绿，Goal 仍然只是执行中**。
@@ -108,7 +108,7 @@ describe("工作台：一个真实编码任务走完整条", () => {
   });
 
   it("产品 Task 与执行图状态不互相覆盖", async () => {
-    const board = await runtime.boards.admit({
+    const board = await boardOf(runtime.boards, {
       nodes: [{ id: "read", title: "read", dependsOn: [], onFailure: "fail-dependents" }],
     });
     // App 的 Task 只保存**对这张图的引用**，不写一份执行状态。

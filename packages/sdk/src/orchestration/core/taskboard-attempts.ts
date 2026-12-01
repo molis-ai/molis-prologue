@@ -32,6 +32,11 @@ export class BoardAttempts {
       if (isTerminal(node.state)) {
         throw createPrologueError("TASKBOARD_CONFLICT", `"${node.id}" is already ${node.state}; it takes no further attempts.`);
       }
+      if (node.state === "not-started") {
+        // **依赖没满足就不开工**：在开尝试这一步就拒，不等到绑定那一刻（那时已经派出去了）。
+        const unmet = node.dependsOn.filter((dep) => held.nodes.get(dep)?.state !== "succeeded");
+        throw createPrologueError("TASKBOARD_CONFLICT", `"${node.id}" still depends on ${unmet.join(", ")}; it cannot start. Nothing changed.`);
+      }
       if (node.assignee?.kind === "session" && node.assignee.id !== session.id) {
         throw createPrologueError("TASKBOARD_NOT_ASSIGNED", `"${node.id}" is assigned to ${describeAssignee(node.assignee)}; only its assignee runs it.`);
       }

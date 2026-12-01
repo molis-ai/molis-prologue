@@ -207,7 +207,6 @@ async function recoverBoard(input: AttemptRecoveryInput, ref: ExactRef<"task-boa
 /** 重启恢复里在子任务恢复之后调：逐块板关账。已经在恢复的板上再调一次不会再动任何东西。 */
 export async function recoverAttempts(input: AttemptRecoveryInput): Promise<void> {
   for (const ref of input.boards.refs()) {
-    if (input.boards.get(ref).terminal) continue;
     await recoverBoard(input, ref);
   }
 }
