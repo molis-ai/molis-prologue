@@ -7,7 +7,7 @@
  */
 
 import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
-import type { AgentCollaboration, BoardLimits, NodeProposal, RunBinding, RunBoard, TaskNode } from "./taskboard.js";
+import type { AgentCollaboration, BoardAssignee, BoardLimits, BoardScope, NodeProposal, RunBinding, RunBoard, TaskNode } from "./taskboard.js";
 import { isTerminal } from "./taskboard-contract.js";
 import type { SubagentRegistry } from "./subagent.js";
 import type { WaitCondition, WaitRegistry } from "./waits.js";
@@ -108,6 +108,10 @@ export interface CollaborationCell {
  *
  * 回的尝试要还是 `dispatching` 且开在节点现在这一代上才用——已经 `running` / 收场的是这个键早先开过的一跑，
  * 开在旧一代的是旧权威的：一律拒绝，不「接着用」。
+ *
+ * `placing`：这一步由放它的那一跑定（派子任务、`board-open`），和尝试**同一次写入**：`add` 是新的一步（负责人由提案定），
+ * `take` 是把点名的一步从 `from` 交给这个会话。位置核的是放它的那一跑持着的那一步（`scope`，没持步骤就不核）。放不上或
+ * 开不了，板一个字节不动。
  */
 export async function openCollaborationAttempt(
   boards: RunBoard,
@@ -115,23 +119,43 @@ export async function openCollaborationAttempt(
   who: CollaborationWho,
   idempotencyKey: string,
   nowMs: number,
-  /** 谁派出的：只作来源，不作授权。 */
-  origin?: { readonly session: ExactRef<"session">; readonly run: ExactRef<"run"> },
+  extra?: {
+    /** 谁派出的：只作来源，不作授权。 */
+    readonly origin?: { readonly session: ExactRef<"session">; readonly run: ExactRef<"run"> };
+    readonly placing?: {
+      readonly scope?: BoardScope;
+      readonly expectedVersion?: number;
+      readonly limits?: BoardLimits;
+      readonly add?: NodeProposal;
+      readonly take?: { readonly from: BoardAssignee | undefined; readonly note: string };
+    };
+  },
 ): Promise<CollaborationCell> {
   const ref = mintRef("task-board", collaboration.board);
   const requestKey = `start:${idempotencyKey}`;
-  const seen = boards.get(ref).nodes.find((one) => one.id === collaboration.node);
-  if (seen === undefined) {
-    throw createPrologueError("TASKBOARD_NOT_FOUND", `Board ${collaboration.board} has no node "${collaboration.node}".`);
+  const origin = extra?.origin;
+  const placing = extra?.placing;
+  let scope: BoardScope | undefined = placing?.scope;
+  if (placing === undefined) {
+    const seen = boards.get(ref).nodes.find((one) => one.id === collaboration.node);
+    if (seen === undefined) {
+      throw createPrologueError("TASKBOARD_NOT_FOUND", `Board ${collaboration.board} has no node "${collaboration.node}".`);
+    }
+    assertHolder(seen, who);
+    scope = { node: seen.id, generation: seen.generation };
   }
-  assertHolder(seen, who);
   const after = await boards.beginAttempt({
     ref,
     nodeId: collaboration.node,
-    scope: { node: seen.id, generation: seen.generation },
+    ...(placing?.expectedVersion === undefined ? {} : { expectedVersion: placing.expectedVersion }),
+    ...(scope === undefined ? {} : { scope }),
     attempt: { session: who.session, requestKey, ...(origin === undefined ? {} : { origin }) },
     atMs: nowMs,
-    claim: true,
+    ...(placing === undefined ? { claim: true as const } : {
+      ...(placing.add === undefined ? {} : { add: placing.add }),
+      ...(placing.take === undefined ? {} : { take: placing.take }),
+      ...(placing.limits === undefined ? {} : { limits: placing.limits }),
+    }),
   });
   const node = after.nodes.find((one) => one.id === collaboration.node);
   const attempt = node?.attempts.find((one) => one.requestKey === requestKey);
@@ -185,9 +209,10 @@ export async function bindCollaborationRun(
  * (`openCollaborationAttempt` then `bindCollaborationRun`).
  *
  * One step at a time. The step it holds must have finished first (`TASKBOARD_CONFLICT`); its attempt is then settled
- * before the next one opens. A new step whose dependencies have not all succeeded is refused before anything is written;
- * a new step whose attempt then does not open is cancelled, so no one is left holding a step nothing runs. Taking up an
- * existing step follows the start's rules (`checkCollaboration`).
+ * before the next one opens. A new step goes on the board in the same write as its attempt (`openCollaborationAttempt`'s
+ * `placing`): one whose dependencies have not all succeeded, or whose attempt cannot open, leaves nothing behind. A new step
+ * the run then cannot be bound to is cancelled, so no one is left holding a step nothing runs. Taking up an existing step
+ * follows the start's rules (`checkCollaboration`).
  */
 export async function takeUpStep(boards: RunBoard, input: {
   readonly board: string;
@@ -208,27 +233,23 @@ export async function takeUpStep(boards: RunBoard, input: {
     }
     await settleCollaborationAttempt(boards, input.held, "completed", await input.now());
   }
-  let added: string | undefined;
-  if ("add" in input.step) {
-    const nodes = boards.get(ref).nodes;
-    const unmet = input.step.add.dependsOn.filter((dep) => nodes.find((one) => one.id === dep)?.state !== "succeeded");
-    if (unmet.length > 0) {
-      throw createPrologueError("TASKBOARD_CONFLICT", `"${input.step.add.id}" would wait on ${unmet.join(", ")}; take up a step that can start now. Nothing changed.`);
-    }
-    await boards.add({ ref, expectedVersion: input.step.version, nodes: [{ ...input.step.add, assignee: input.who.session }], limits: input.limits });
-    added = input.step.add.id;
-  }
+  const added = "add" in input.step ? input.step.add.id : undefined;
   const node = added ?? (input.step as { readonly node: string }).node;
   let cell: CollaborationCell | undefined;
   try {
-    checkCollaboration(boards, { board: input.board, node }, input.who);
-    cell = await openCollaborationAttempt(boards, { board: input.board, node }, input.who, input.key, await input.now());
+    if ("add" in input.step) {
+      cell = await openCollaborationAttempt(boards, { board: input.board, node }, input.who, input.key, await input.now(),
+        { placing: { add: { ...input.step.add, assignee: input.who.session }, expectedVersion: input.step.version, limits: input.limits } });
+    } else {
+      checkCollaboration(boards, { board: input.board, node }, input.who);
+      cell = await openCollaborationAttempt(boards, { board: input.board, node }, input.who, input.key, await input.now());
+    }
     await bindCollaborationRun(boards, cell, input.run);
     return cell;
   } catch (error) {
-    // Nothing is left behind: an attempt that opened is settled as refused, a step this added is cancelled.
+    // Nothing is left behind: an attempt that opened is settled as refused, and a step it opened on with it is cancelled.
     if (cell !== undefined) await settleCollaborationAttempt(boards, cell, { refused: isPrologueError(error) ? error.code : "BOARD_OPEN_FAILED" }, await input.now()).catch(() => undefined);
-    if (added !== undefined) await boards.transition({ ref, nodeId: added, to: "cancelled" }).catch(() => undefined);
+    if (cell !== undefined && added !== undefined) await boards.transition({ ref, nodeId: added, to: "cancelled" }).catch(() => undefined);
     throw error;
   }
 }

@@ -815,6 +815,8 @@ export type {
   RunBinding,
   RunEntry,
   CollaborationHost,
+  BoardAccess,
+  BoardAccessor,
   ContinuationStartAnswer,
   ContinuationStartRequest,
   DispatchAdmission,

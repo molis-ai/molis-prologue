@@ -200,8 +200,7 @@ App 若按错误码分支，要改：
 **任务板重构 T2 [taskboard-run-board](./slimming-batch-113-work-swap/taskboard-run-board.md)**
 - `runtime.boards` 上只给主流程用的 13 个方法删除（运行时就不在对象上）：`hydrate`、`beginAttempt`、`bindAttempt`、`settleAttempt`、`reserveAttempt`、`armWait`、`settleWait`、`claimContinuation`、`releaseContinuation`、`beginContinuation`、`resume`、`abandonResume`、`assertScope`。
 - 公开的 `createTaskBoardStore` 删除：App 的板只经 `runtime.boards` 拿。
-- **换包前置：任务板重构 T4 必须在换包前合入。** T1 起 `board-plan` 能点名任何一张板，跨板交办的规则（`createRuntime({ boardAccess })`）到 T4 才有；只换到 T1–T3 的包，模型就能往不相干的板上加步骤。
-- **换包前置：派子任务一笔写必须在换包前合入**（任务板重构 T3 之后，随 T4 或单开小 PR）：加孩子那一步与开尝试合成一次写入；`board-open` 开新步骤同样（现在两笔写，开不成时把新步骤取消，板上留一格「已取消」）。
+- **换包前置：任务板重构 T4 必须在换包前合入**（跨板规则 `createRuntime({ boardAccess })` 与一笔写都在 T4，见下）。
 
 **任务板重构 T3b [taskboard-child-steps](./slimming-batch-113-work-swap/taskboard-child-steps.md)**
 - App 复核派出的 `DispatchAdmission.parent.node` 变成可选：派出那一跑只绑板、没持步骤时没有它（孩子的步骤在板顶层）。读它的地方要处理没有的情况。
@@ -216,6 +215,10 @@ App 若按错误码分支，要改：
 **任务板重构 T5 [taskboard-cell-rows](./slimming-batch-113-work-swap/taskboard-cell-rows.md)**
 - `BoardChange` 新增 `{ type: "board-removed" }`：对板事件类型穷举判断的代码要收它。
 - 板落盘改成板头一行加每一步一行，旧的整板一行格式不认、不迁移：换包前存下的板读回来时那一行删掉。
+
+**任务板重构 T4 [taskboard-cross-board](./slimming-batch-113-work-swap/taskboard-cross-board.md)**
+- 新错误码 `TASKBOARD_ACCESS_DENIED`（App 的板规则不许模型这一跑读或改那张板）。
+- 「同在一张板上持步骤就互通」删了；要按项目隔开会话与板，给 `createRuntime({ boardAccess })`（原来拦板工具的工具前钩子改成这一个规则）。不给就是同一 Runtime 的板都可读可写。
 
 ## B. 行为变了
 
@@ -508,6 +511,7 @@ App 若按错误码分支，要改：
 | [taskboard-child-steps](./slimming-batch-113-work-swap/taskboard-child-steps.md) | 任务板重构 T3b | 只绑板的跑能派子任务（孩子在板顶层，权威根是板）；子任务承接板工具、只在自己那一步底下拆；子任务也有开场一行。 |
 | [taskboard-binding-tiers](./slimming-batch-113-work-swap/taskboard-binding-tiers.md) | 任务板重构 T3a | `board-report` 报持着的那一步或它直接底下交回自己的一步；只绑板的跑、`board-open`；放下失败的子步骤（`abandon`）。 |
 | [taskboard-cell-rows](./slimming-batch-113-work-swap/taskboard-cell-rows.md) | 任务板重构 T5 | 每一步单独一行、一批落盘；新增 `runtime.boards.remove(ref)`（板上还有在跑的拒）；重启时放回还没起跑的续跑。 |
+| [taskboard-cross-board](./slimming-batch-113-work-swap/taskboard-cross-board.md) | 任务板重构 T4 | App 给 `boardAccess` 说模型谁能读改哪张板（App 的调用与删板不问）；会话凭板互通按规则、交接只在同一张板；跨板交办走 `board-plan`（带 `from`、可写会话负责人）、跨板等待按规则；派子任务与 `board-open` 放下的步骤和尝试一笔写。 |
 | [continuation-on-board](./slimming-batch-113-work-swap/continuation-on-board.md) | G2，换包前补做 | 续跑在孩子原来那一步上开新尝试（新一代、绑板、`board-report` 能用）；做成了的只在续跑路上重开；整板终态拒。 |
 | [hard-sensitive-export](./slimming-batch-113-work-swap/hard-sensitive-export.md) | 换包前补做 | 没有行为变化；新增导出 `hitsHardSensitive`，App 镜像的硬敏感名单与判据换包时改为从 `@prologue/sdk` 导入，样例路径表两边同判。 |
 

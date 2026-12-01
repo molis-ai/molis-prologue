@@ -260,7 +260,7 @@ export const moveTo = (held: Held, nodeId: string, to: NodeState, atMs?: number)
 /**
  * Whether a group of new steps can go on this board, **all of them or none**. Nothing is written here.
  */
-export function validateAddition(held: Held, nodes: readonly NodeProposal[], limits: BoardLimits): void {
+function validateAddition(held: Held, nodes: readonly NodeProposal[], limits: BoardLimits): void {
   if (nodes.length < 1) {
     throw createPrologueError("TASKBOARD_PROPOSAL_INVALID", "Adding steps needs at least one step; nothing changed.");
   }
@@ -330,4 +330,33 @@ export function validateAddition(held: Held, nodes: readonly NodeProposal[], lim
   if (wouldCycle([...held.order.map((id) => held.nodes.get(id) as TaskNode), ...nodes])) {
     throw createPrologueError("TASKBOARD_PROPOSAL_INVALID", "Those steps would make a dependency cycle; nothing changed.");
   }
+}
+
+/**
+ * Put a group of new steps on the draft, **all of them or none** (`validateAddition`), and settle which can start. The
+ * one place a step comes onto a board: adding steps (`add`) and adding the step an attempt opens on (`beginAttempt`).
+ */
+export function insertSteps(held: Held, nodes: readonly NodeProposal[], limits: BoardLimits): void {
+  validateAddition(held, nodes, limits);
+  for (const node of nodes) {
+    const origins = inputRefs(node.origins, `"${node.id}"`, [], limits.maxInputRefs ?? MAX_BOARD_INPUT_REFS);
+    held.nodes.set(node.id, {
+      id: node.id,
+      title: node.title,
+      // 重复列的依赖只算一条。
+      dependsOn: [...new Set(node.dependsOn)],
+      parent: node.parent,
+      // **进图时冻住。**
+      onFailure: node.onFailure,
+      state: "not-started",
+      assignee: node.assignee,
+      reports: [],
+      generation: 1,
+      attempts: [],
+      ...(origins.length === 0 ? {} : { origins }),
+      ...(node.from === undefined ? {} : { from: { board: node.from.board, node: node.from.node } }),
+    });
+    held.order.push(node.id);
+  }
+  normalize(held);
 }

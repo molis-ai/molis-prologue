@@ -19,7 +19,7 @@ import {
 import { type Session } from "../../session/core/index.js";
 import type { SystemToolAvailability, ToolRunner } from "../../tool/core/index.js";
 import type { PermissionIdentity } from "../../effect-policy/core/index.js";
-import { settleCollaborationAttempt, type CollaborationCell, type SubagentAuthority } from "../../orchestration/core/index.js";
+import { settleCollaborationAttempt, type BoardAccess, type CollaborationCell, type SubagentAuthority } from "../../orchestration/core/index.js";
 import type { ResolvedConfig } from "./config.js";
 import type { Runtime } from "./runtime.js";
 import { announceChild, attachChildReport, childControls } from "./subagent-completion.js";
@@ -243,6 +243,8 @@ export function subagentDispatcher(deps: {
   };
   /** The parent's character, when it has one: steps assigned to it are the parent's to hand over too. */
   readonly parentCharacter?: () => ExactRef<"character"> | undefined;
+  /** The App's board rule (`createRuntime({ boardAccess })`): dispatching writes a step on the board. */
+  readonly boardAccess?: BoardAccess;
   /**
    * Who the child is in the App's permission port (derived from this parent's), stored against the child session before it
    * starts so continuations and recovery after a restart see the same one. `undefined` when the parent itself cannot be told.
@@ -276,6 +278,7 @@ export function subagentDispatcher(deps: {
     ...(deps.collaboration === undefined ? {} : { collaboration: deps.collaboration }),
     ...(frozen.collaboration === undefined ? {} : { board: frozen.collaboration.board }),
     ...(deps.boards === undefined ? {} : { boards: deps.boards }),
+    ...(deps.boardAccess === undefined ? {} : { access: deps.boardAccess }),
   });
   return async (request, deferResult) => {
     const childKey = request.idempotencyKey;
@@ -443,6 +446,7 @@ export function subagentDispatcher(deps: {
               now: plan.boards.now,
               plan,
               step,
+              limits: plan.boards.limits,
               child: child.ref,
               ...(request.characterRef === undefined ? {} : { character: request.characterRef }),
               parentSession: session.ref,
@@ -508,9 +512,11 @@ export function subagentDispatcher(deps: {
           });
           observedChild = { session: child, started: childRun };
           childCancel = () => childRun.run.cancel();
-          plan.boards.store.assertScope(plan.ref, { node: step.node, generation: step.generation });
+          // The generation the child's attempt opened on: the step's own, once it was added or handed over with it.
+          const generation = (cell as CollaborationCell).binding.generation;
+          plan.boards.store.assertScope(plan.ref, { node: step.node, generation });
           // Dispatched holding no step: the root of the child's authority is the board this run is bound to.
-          let authority: SubagentAuthority = Object.freeze({ board: plan.ref, node: step.node, generation: step.generation,
+          let authority: SubagentAuthority = Object.freeze({ board: plan.ref, node: step.node, generation,
             ...(plan.scope === undefined ? { fromBoard: true as const } : {}) });
           dispatchedHere = true;
 
@@ -520,7 +526,7 @@ export function subagentDispatcher(deps: {
            * **订阅一次就够。** 前台等待和后台回灌读的是同一个
            * `settled`，各订一次的话两边攒出来的摘要会不一样。
            */
-          attachChildReport({ child, childRun, parentSession: session.ref, plan, step, summaryChars: config.orchestration.maxReportSummaryChars, childKey: request.idempotencyKey, settleReport, deps,
+          attachChildReport({ child, childRun, parentSession: session.ref, plan, step: { node: step.node, generation }, summaryChars: config.orchestration.maxReportSummaryChars, childKey: request.idempotencyKey, settleReport, deps,
             onHandback: generation => { authority = Object.freeze({ ...authority, generation }); },
           });
 

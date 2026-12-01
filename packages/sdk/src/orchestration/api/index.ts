@@ -76,6 +76,8 @@ export {
   type RunBinding,
   type RunEntry,
   type CollaborationHost,
+  type BoardAccess,
+  type BoardAccessor,
   type ContinuationStartAnswer,
   type ContinuationStartRequest,
   type DispatchAdmission,

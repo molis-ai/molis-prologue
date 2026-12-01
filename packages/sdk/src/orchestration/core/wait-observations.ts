@@ -10,11 +10,12 @@ export function createWaitObservations(input: { readonly sources: WaitSources; r
 
 
   /**
-   * `run`: the waiter when a run arms the wait (the App's own call passes none). A run's wait rests only on what belongs
-   * to its own session or its lineage (`sources.related`), and on steps of its own board: anything else answers exactly
+   * `run`: the waiter when a run arms the wait (the App's own call passes none). A run's command, envelope and question
+   * waits rest only on what belongs to its own session or its lineage (`sources.related`): anything else answers exactly
    * like something that does not exist, so arming it never reveals another session's command output, request or question.
+   * A step on any board the App's board rule lets this session read (`sources.readsBoard`; every board without a rule).
    */
-  const validate = (condition: WaitCondition, run?: { readonly session: string; readonly board: string }): void => {
+  const validate = (condition: WaitCondition, run?: { readonly session: string }): void => {
     const reach = run === undefined ? undefined : input.sources.related?.(run.session) ?? new Set([run.session]);
     const mine = (session: string | undefined): boolean => reach === undefined || (session !== undefined && reach.has(session));
     if (condition.kind === "command") {
@@ -27,10 +28,10 @@ export function createWaitObservations(input: { readonly sources: WaitSources; r
       const envelope = input.sources.envelope(condition.envelope.id);
       if (envelope === undefined || !mine(envelope.from) && !mine(envelope.to)) invalid(`There is no envelope ${condition.envelope.id}.`);
     } else if (condition.kind === "node") {
-      const step = input.sources.node(condition.board, condition.node);
-      if (step === undefined || run !== undefined && condition.board !== run.board && !mine(step.holder)) {
-        invalid(`There is no step ${condition.node} on board ${condition.board}.`);
+      if (run !== undefined && input.sources.readsBoard?.(run.session, condition.board) === false) {
+        throw createPrologueError("TASKBOARD_ACCESS_DENIED", `This session may not read task board ${condition.board}; the app's board rule refuses it. Nothing was armed.`);
       }
+      if (input.sources.node(condition.board, condition.node) === undefined) invalid(`There is no step ${condition.node} on board ${condition.board}.`);
       const asks = condition.asks as unknown;
       if (asks !== undefined && (asks === null || typeof asks !== "object" || Array.isArray(asks)
         || Object.keys(asks).some((key) => key !== "since")

@@ -180,6 +180,7 @@ export {
 } from "./collaboration-host.js";
 
 export { SubagentPlacement, finishedStep, passSteps } from "./subagent-placement.js";
+export { assertBoardAccess, boardAllows, type BoardAccess, type BoardAccessor } from "./board-access.js";
 
 export { createWaitRetention } from "./wait-retention.js";
 

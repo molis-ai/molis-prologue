@@ -662,11 +662,11 @@ describe("绑在板上、持一步（任务板重构 T3）", () => {
     const v = board.version;
     it_.stage([
       call("c1", "board-open", { id: "mine", title: "mine", onFailure: "block-for-human" }),
-      // Added (v+1), its attempt opened (v+2) and bound with the step running (v+3).
-      call("c2", "board-report", { board: id, version: v + 3, node: "mine", note: "done", state: "succeeded" }),
-      // The finished step's attempt settles (v+5); `next` is claimed with its attempt (v+6) and starts (v+7).
+      // Added with its attempt opened in one write (v+1, T4), bound with the step running (v+2).
+      call("c2", "board-report", { board: id, version: v + 2, node: "mine", note: "done", state: "succeeded" }),
+      // The finished step's attempt settles (v+4); `next` is claimed with its attempt (v+5) and starts (v+6).
       call("c3", "board-open", { node: "next" }),
-      call("c4", "board-report", { board: id, version: v + 7, node: "next", note: "on it" }),
+      call("c4", "board-report", { board: id, version: v + 6, node: "next", note: "on it" }),
       say("done"),
     ]);
     const binding = await it_.on(id);
@@ -719,7 +719,7 @@ describe("绑在板上、持一步（任务板重构 T3）", () => {
     expect(results[0]).toContain("you hold a");
     expect(results[1]).toMatch(/TASKBOARD_CONFLICT: You still hold "a"/);
     expect(results[3]).toContain("TOOL_ARGUMENTS_INVALID");
-    expect(results[4]).toMatch(/TASKBOARD_CONFLICT: "n1" would wait on pending/);
+    expect(results[4]).toMatch(/TASKBOARD_CONFLICT: "n1" still depends on pending; it cannot start/);
     expect(results[5]).toMatch(/TASKBOARD_/);
     expect(results[6]).toContain("TASKBOARD_NOT_ASSIGNED");
     expect(results[7]).toContain("TASKBOARD_CONFLICT");

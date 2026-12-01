@@ -16,7 +16,7 @@
 | T2 主流程窄口 `RunBoard` | 主流程碰板只经一个口；只给主流程用的方法从 `runtime.boards` 收走 | T1 |
 | T3a 绑定分级与工具 | `collaboration: { board, node? }`，一跑同一时刻持一步、`board-open` 换持有的格，工具分两级，`board-report` 报持着的那一步或它直接底下交回自己的一步，开场一行说明，`board-read` 显示父步骤，放下失败的子步骤（`abandon`） | T2 |
 | T3b 孩子上板与权威根 | 派出者没持步骤时孩子的步骤开在板顶层，孩子的权威改从派出者绑的板核起（单独审），孩子在自己那一步底下拆步骤、删 `DISPATCHER_ONLY_TOOLS` | T3a |
-| T4 跨板 | `createRuntime({ boardAccess })`，跨板交办走 `board-plan` + `from`，删 `shareBoard`；派子任务与 `board-open` 开新步骤一笔写（加那一步与开尝试同一次写入；派子任务从 T5 移来，`board-open` 从 T3a 来；可单开小 PR，换包前合入） | T1、T3 |
+| T4 跨板与一笔写 | `createRuntime({ boardAccess })`，跨板交办走 `board-plan` + `from`，跨板等待按规则，删 `shareBoard`，交接只在同一张板；派子任务与 `board-open` 放下的步骤与开尝试一笔写（新步骤 `add`，派子任务点名的 `take`；派子任务从 T5 移来，`board-open` 从 T3a 来；换包前合入） | T1、T3 |
 | T5 每格单独存 | 只到板的落盘：板头一行加每格一行（`putBatch` 一次提交），新增 `boards.remove(ref)`；续跑记录随那一格落盘、重启放回，带「交回之后、起跑之前重启」的测试（T2 留下）；`appFace` / `appBoards` 两处列的 App 那一面名字收成一份。不碰 `subagent-placement` / `subagent-dispatch*` | T1、T2 |
 | T6 起步加速 | 幂等一笔写、分叉不排父写队、身份记录不挡起跑 | 无 |
 
@@ -219,3 +219,60 @@ Work 换包要改的见 [taskboard-child-steps](./slimming-batch-113-work-swap/t
 **验证。** `taskboard-open-add.test.ts`「每格单独一行（T5）」「删板（T5）」：只写板头和动到的格、裁掉的格删行且格号不复用、重开后同板同键同执行记录、旧格式不认、板头列着的格缺失时那张板不读回、行留着、别的板照常、同键再开是新板、没列的格读回时删掉、续跑记录落盘与清除；删板成功（事件、`NOT_FOUND`、行全删、再删一次照样成功、同键开出新板；没做完但没在跑的步骤照样删）与三条拒绝（码、说法、板不变、出路走通之后删得掉）。`attempt-recovery.live.test.ts` RECOVER-03：子进程在续跑交回之后、起跑之前被强杀（存储写入此刻冻住），重开后那一步回到续跑之前、多一代一条进展，登记表的权威跟到新的一代，再重开不再动。`registry-store.live.test.ts`：真实 Node Host 上板头一行加每格一行，删板之后一行不留。`taskboard-node.live.test.ts`：真实 Node Host 上旧格式的行读回时删掉；一张板缺了格行时 Runtime 照常起来、好板读回、坏板的行留在盘上、记一条 `stored-row-skipped`、同键再开是新板，再重开结果不变。
 
 Work 换包要改的见 [taskboard-cell-rows](./slimming-batch-113-work-swap/taskboard-cell-rows.md)。
+
+## T4 跨板与一笔写
+
+**在长期方案里的位置。** 任务板的终态是：一种板、一个写主人（板存储，主流程经 `RunBoard`、App 经 `runtime.boards`），一跑经绑定（板，可选持一步）碰板，模型只经板工具改板。T4 收两段：「模型这一侧能碰哪张板、会话之间凭板够不够得着」，和「一步放上板与它的尝试是不是一回事」。
+
+- 入口：App 的 `createRuntime({ boardAccess })`；模型的 `board-*` 工具、`dispatch-subagent`、`board-wait`、`session-send`。
+- 谁持有事实：哪些板同属一处、谁能读写，只在 App（规则口）；步骤、尝试、代次、`from` 在板存储。
+- 删掉的路：`shareBoard` 这条隐式互通（同在一张板上持步骤就互通）；`board-wait` 「别的板上的步骤只认自己树里的持有人」；`takeUpStep` 先 `add` 再开尝试的两笔写；派子任务先 `add` / `handOver` 再开尝试的两笔写；`board-open` 新步骤在板存储之外另核一遍依赖。
+- 唯一留下的路：模型碰板的每一条路先问同一个规则（工具面 `taskBoardSurface`、`SubagentPlacement.planStep`、`WaitSources.readsBoard`、`boardsReach`）；一步连同尝试放上板只有一处（`beginAttempt` 的 `add` / `take`，经 `openCollaborationAttempt` 的 `placing`）。没有过渡开关，换包时就是这个形状。
+
+**调用方现在能做什么。** App 给一个规则口 `boardAccess(who, board, "read" | "write") => boolean`，说模型这一侧谁能读、改哪张板；不给就是这台 Runtime 的每一张板都可读可写。模型用 `board-plan` 点名另一张板就是跨板交办：加上的步骤记下从哪一步来（`from`），负责人可以写会话；发起方可以 `board-wait` 等它。会话之间够不够得着改成按规则说。派子任务与 `board-open` 放下的步骤和开尝试是同一次写入。
+
+**规则口。**
+
+- 形状：`(who: { session, character? }, board: string, action: "read" | "write") => boolean`，同步（它在改图那一个同步段里问，问完紧接着写）。抛错按不许算，说法里不带规则抛出的话。
+- SDK 不内置任何判断（不认识项目、账号、对话；AGENTS §3.5.1 不干涉原则）。
+- 问它的只有模型那一侧：
+  - 板工具：`board-read` 问 `read`；`board-plan` / `board-revise`（加、改依赖、改负责人、放下）/ `board-open` / `board-report` / 交接换手问 `write`。都在工具面 `taskBoardSurface` 一处问，子任务的地板（`within(reach)`）在它前面。
+  - 派子任务：`SubagentPlacement.planStep` 对这一跑绑的板问 `write`，在开孩子会话之前。
+  - `board-wait` 等一步：对那一步的板问 `read`（`WaitSources.readsBoard`）。
+  - 会话之间够不够得着（寄信、注入、归档、分叉、等信、投递箱的 `admitScope`）：`boardsReach`，见下。
+- 不许：`TASKBOARD_ACCESS_DENIED`（新码，和「这一步不归你」的 `TASKBOARD_NOT_ASSIGNED` 分开），零写入；寄信是 `DELIVERY_SCOPE_REFUSED`、零入队。
+- **App 自己调 `runtime.boards`（含 `remove` 删板）不问它**：App 是受信的调用方，读写规则管不到宿主 / App 删板、加步、取消。
+- 规则只收窄，换不掉板自己的规矩：只有负责人报进展、代次、报告人由 Runtime 填、子任务只在自己那一步底下改。
+
+**会话之间凭板够得着（取代 `shareBoard`）。** 同一棵会话树照旧互通；不在一棵树里时，`boardsReach(a, b)`：`a` 许改 `b` 持步骤的某一张板，`b` 也许改 `a` 持步骤的某一张板。不给规则时就是「双方各在某张板上持有步骤」——原来要求同一张板，现在同一作用域（这台 Runtime）默认有权；要隔开的由 App 的规则说。一步不持、又不在一棵树里的仍够不着。
+
+**交接只在同一张板上。** `handoff` 交的是步骤的负责人；一步跨板换负责人就等于把它搬到另一张板，没有好的语义。所以交接要求两条会话在同一张板上持有步骤（投递箱一侧），模型那一侧还要求收件会话在这一跑绑的板上持有步骤（位置派生）；跨板交办用 `board-plan`，被拒的说法指向它。
+
+**跨板交办。** `board-plan` 点名的板不是这一跑绑的那张时：
+
+- 加上的每一步带 `from = { board: 绑的板, node: 持着的那一步 }`（这一跑没持步骤就不带）。由工具面从受信的绑定填，模型给不了。只是指向，不授权，指向的那一步以后不在也没关系。
+- 节点可以写 `session`（会话负责人，和 `assignee` 角色二选一，都给报 `TOOL_ARGUMENTS_INVALID`）。
+- 写入不带位置（别的板上没有这一跑的那一步），但先在同一个同步段里核这一跑在自己板上的代次（原来就有）。
+- App 侧照旧用 `runtime.boards.add({ nodes: [{ …, from }] })`。
+
+**跨板等待。** `board-wait` 的 `node` 条件可以点名任何规则许读的板；删掉「别的板上的步骤只认自己会话树里的持有人」那一支。命令、请求、问题的等待照旧只认自己会话与派出链（它们不是板上的东西）。
+
+**一笔写。** `beginAttempt` 多两个可选项，和开尝试在同一次写入里：
+
+- `add`：这一步还不在板上，先按 `add` 的规则加上（`nodeId` 就是它的 id）。`board-open` 开新步骤、派子任务开新步骤走它。
+- `take: { from, note }`：这一步写着 `from`，交给开尝试的会话（换代、进展里留一条交接）。派子任务点名一步走它。写着的已不是 `from` 就 `TASKBOARD_NOT_ASSIGNED`。
+- 加不上（编号被占、依赖悬空、超上限）、加上了开不了（依赖没成功、别人在跑）、交不了，整次不落：板上不会留一步没人跑的。同一个开始键再来一次回原来那次（不当成编号被占）。
+- 事件顺序：`node-added` 或 `handed-over`，再 `attempt`，同一个板版本。
+- `board-open` 新步骤原来在板存储之外先核「依赖都成功了」，现在由开尝试那一步核（说法改成 `"<id>" still depends on …; it cannot start`）。
+- 孩子权威的代次取自开出来的尝试（`cell.binding.generation`），不再由放步骤那一侧预算。
+- 开了之后起不来（App 不放行、起跑失败）：照旧尝试记 `refused`，新步骤取消、点名的交还派出方。
+
+**四层（§3.7）。** 硬边界：规则不许就零写入；规则只收窄；App 的调用不过规则；一步连同尝试一次写入。插件：无。App 配置：`boardAccess`（第 2 层实现注入，不是槽）。终端用户：谁能碰哪张板由 App 的界面与权限层定，SDK 只收规则的回答。
+
+**删掉的。** `envelope-scope.ts` 的 `shareBoard`；`wait-observations.ts` 里别的板只认自己树里持有人那一支（`validate` 不再收 `board`）；`takeUpStep` 的依赖预检与先 `add` 的那一笔；`SubagentPlacement.giveStep` 里的 `add` 重试循环与 `passSteps` 交出（交还时的 `passSteps` 留着）；`giveStep` 返回的 `generation`；`validateAddition` 不再导出（并进 `insertSteps`，`add` 与 `beginAttempt` 共用）。
+
+**没做的。** 无。T6（起步加速）与任务板重构无关，另排。
+
+**验证。** `taskboard-access.test.ts`：规则拒读、拒改、拒等、寄信够不着，零写入、零入队；跨板交办带 `from` 与会话负责人；交接跨板被拒；`assignee` 与 `session` 都给被拒；App 的 `add` / `remove` 不问规则；规则不许改自己绑的板时 `board-open`（新的、现成的）、派子任务、`board-plan` 一律拒、零派出；规则抛错按不许算；板存储 `add` / `take` 一笔写（版本只加一、事件同版本、各种拒绝零写入、同键回原来那次）；一跑里 `board-open` 新步骤、派子任务新步骤与点名步骤，步骤和尝试落在同一个板版本。`background-waits.test.ts`：别的板上的步骤规则许就等得、不许就 `TASKBOARD_ACCESS_DENIED`。`agent-collaboration.test.ts`：App 那条路不给规则时别的板上持步骤的够得着、交接只在同一张板、一步不持的够不着。`board-tools.test.ts`：`board-open` 新步骤版本少一次写；依赖没成的说法。去掉规则判断、去掉 `from` 都会让用例变红。
+
+Work 换包要改的见 [taskboard-cross-board](./slimming-batch-113-work-swap/taskboard-cross-board.md)。
