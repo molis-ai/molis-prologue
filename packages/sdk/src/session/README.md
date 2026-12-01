@@ -113,7 +113,7 @@ Session 主人每 Runtime 共享按 id 的 generation 与在途转换计数，�
 
 ## 归档历史读取
 
-稳定 archived Session 的 `terminalRuns`、`replay`、`readRunProgress`、`conversation` 与 `exportPackage` 可只读既有同 Session/Run 事实（开跑仍拒归档会话：`startAgentRun` 读排队键表 `knownInputKeys()` 时就以 `SESSION_NOT_ACTIVE` 拒绝，在历史读取、钩子、召回与幂等提交之前）；不恢复 active、开模型或写账。前后持久刷新与 generation fence 继续拒绝永久结束及在途生命周期变化，异 App/Session 和未终态 replay 仍拒绝。startRun、注入、分叉仍要求 active。没有新配置或槽，App 拥有查看和恢复交互。短合同及验证边界见[归档限定读取](../../../../docs/slices/session-lifecycle-replay.md#归档-session-的限定只读入口2026-10-24)；定向回归为 session-lifecycle.live、run-recovery.live，并复验 session-lifecycle、session-purge-recovery.live 和 session-conversation，工程门沿根 README 的 `pnpm quality`。
+稳定 archived Session 的 `terminalRuns`、`replay`、`readRunProgress`、`conversation` 与 `exportPackage` 可只读既有同 Session/Run 事实（开跑仍拒归档会话：`startAgentRun` 读排队键表 `knownInputKeys()` 时就以 `SESSION_NOT_ACTIVE` 拒绝，在历史读取、钩子、召回与幂等提交之前）；不恢复 active、开模型或写账。前后持久刷新与 generation fence 继续拒绝永久结束及在途生命周期变化，异 App/Session 和未终态 replay 仍拒绝。startRun、注入、分叉与任务板接续的推送（`createSessionChildAccess().authorize(session, { active: true })`）仍要求 active；回写、等待恢复这类子任务效果照收归档的会话。没有新配置或槽，App 拥有查看和恢复交互。短合同及验证边界见[归档限定读取](../../../../docs/slices/session-lifecycle-replay.md#归档-session-的限定只读入口2026-10-24)；定向回归为 session-lifecycle.live、run-recovery.live，并复验 session-lifecycle、session-purge-recovery.live 和 session-conversation，工程门沿根 README 的 `pnpm quality`。
 
 
 ## 永久清除的 Orchestration 子正文

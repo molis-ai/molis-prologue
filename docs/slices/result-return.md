@@ -44,5 +44,6 @@
 - **RR-07（评审补）**：孩子在父跑期间问、收工时还开着的问题：收工后照样叫醒。
 - **RR-09**：App 起跑时会话正忙（三种原因码）：按 `later` 算，接续回 `eligible`、不 `blocked`；会话下一轮结束后再问。
 - **RR-10**：跑结束后才挂的等待已有结果：satisfied、接续 `eligible`；跑里挂的仍是「结果先到」。
+- **RR-11 · 已归档与归档中同一口径**（2026-12-01）：接续推送只给活动状态的会话——归档的会话不开新一轮（`startAgentRun` 也拒），所以推送撞上已经归档的会话和撞上正在归档的一样：不问 App、什么都不起，记 `continuation-failed` / `SESSION_NOT_ACTIVE`，接续留在 `eligible`，会话恢复后 App 用请求键起的那一轮照常接上。以前只有「正在归档」这样走；已经归档的会话过得了推送前的核对（那道核对是给回写这类子任务效果的，归档的会话照收），等待带来的材料又已写过，就去问了 App。改法：会话的子任务效果准入 `authorize(session, { active: true })` 要求活动状态，只有接续驱动这样接；回写、等待恢复照旧收归档的会话。证据：`taskboard-continuations.test.ts` 新增一条（板的写入等归档写完再落，放回 `eligible` 之后那次推送撞上已归档的会话：零次问 App、零跑、记 `SESSION_NOT_ACTIVE`；去掉这一接线就红），`session-child-access.test.ts`（归档的会话照收回写与 `present`，`{ active: true }` 拒；恢复后收，清除后两样都拒）。
 
 验证：`pnpm exec vitest run packages/sdk/test/taskboard-continuations.test.ts packages/sdk/test/subagent-writeback.test.ts packages/sdk/test/background-waits.test.ts packages/sdk/test/input-queue.test.ts packages/sdk/test/subagent-node.live.test.ts packages/sdk/test/attempt-recovery.live.test.ts`；SDK 全量（不跑操作真人桌面、要 Provider 凭据的 live 用例）；`pnpm exec tsc -p tsconfig.typecheck.json --noEmit`；`pnpm build`；公开面快照、质量棘轮、文档链接、干净消费方。
