@@ -121,7 +121,7 @@ Session.startRun → Run 同一预检/准备 → Session 持久写口 → 同一
 `"unknown"` 让每一笔落到 `reconcile-required`——和这个函数里其余每一条
 失败路径同一个方向。
 
-两条关键断言各做过变异测试：当成空集红（`subagent-recovery-unknown.test.ts`
+两条关键断言各做过变异测试：当成空集红（`subagent-uncertain-effects.test.ts`
 里那条对照用例证明空集那一路真的走得到「跑完了」，两条一起才说得清分得开），
 仍然拦住建 Runtime 也红。
 

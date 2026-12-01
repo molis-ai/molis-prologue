@@ -37,7 +37,7 @@ startRun / Agent 一轮 → bindAttachments(bindings, nonce)            ← 占�
 - `packages/sdk/src/resource/core/bind.ts`：占位串加 `-END` 结尾，注释写明为什么。
 - 测试：
   - `packages/sdk/test/attachment-placeholders.test.ts`：真的绑定、两种请求体、真的 Host 替换（`NodeIntake`）。11、21、50 张各两种协议：占位串两两不互含、体里每个恰好一处、换完没有残留、每张图的 base64 恰好一份。另两条拒绝：同一个占位串在体里出现两次照旧以 `MODEL_NETWORK_FAILED`（`appeared more than once`）拒发；少一个以 `was not found` 拒发。
-  - `packages/sdk/test/attachment-placeholders.live.test.ts`：公开入口、真实 Node Host、本机 HTTP 模型。11、21、50 张原图一次调用：调用完成，模型收到一个请求，体里每张图恰好一份 `data:image/png;base64,…`，没有残留的占位串。
+  - `packages/sdk/test/model-node.live.test.ts`：公开入口、真实 Node Host、本机 HTTP 模型。11、21、50 张原图一次调用：调用完成，模型收到一个请求，体里每张图恰好一份 `data:image/png;base64,…`，没有残留的占位串。
   - `packages/sdk/test/desktop-act-image.test.ts`：取占位串的正则跟着加 `-END`（写法变了，不是放宽）；两处手写的占位串夹具也改成现行写法 `…-nonce-0-END`。
 - 文档：本文件、[`resource-lineage.md`](./resource-lineage.md) 讲占位串那一段补一句、切片索引。
 
@@ -54,7 +54,7 @@ startRun / Agent 一轮 → bindAttachments(bindings, nonce)            ← 占�
 ## 允许修改路径
 
 - 源码：`packages/sdk/src/resource/core/bind.ts`。
-- 测试：`packages/sdk/test/attachment-placeholders.test.ts`、`packages/sdk/test/attachment-placeholders.live.test.ts`、`packages/sdk/test/desktop-act-image.test.ts`。
+- 测试：`packages/sdk/test/attachment-placeholders.test.ts`、`packages/sdk/test/model-node.live.test.ts`、`packages/sdk/test/desktop-act-image.test.ts`。
 - 文档：`docs/slices/{README,attachment-placeholder-prefix,resource-lineage}.md`。
 
 ## 正常 / 失败 / 取消 / 恢复

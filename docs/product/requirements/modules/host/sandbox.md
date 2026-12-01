@@ -68,5 +68,5 @@
 
 ## 怎样才算这块可用（补充）
 
-原有那几条之外：**Host 处在只读档时，绕开 JS 直接调写入口仍被它自己拒掉，且盘上一个字节没动**；**一次都不声明时停在最严的默认**；**点名扩权：一条放行的命令一旦点名要根外路径就问人，点头之后真进程真的读到了它，Host 收到的和人看到的一字不差；绕开 JS 直接给 Host 一份坏声明零进程**（`sandbox-grants.live.test.ts`）；**`PATH` 里有 `.`、空项、相对项时，根里同名的可执行文件不会被跑到，绝对项照常找；注入类、密钥类与 `SSH_AUTH_SOCK` 点了名也拿不到**（`host-command-path.test.ts`、`crates/prologue-host-tauri/tests/command_path.rs`）；**硬拒绝名单与越界删在前台、后台、交互三条路上都拒，文件留着；根里的 `rm` / 本地脚本照常跑**（`host-command-hard-deny.test.ts`、`crates/prologue-host-tauri/tests/command_path.rs`）。
+原有那几条之外：**Host 处在只读档时，绕开 JS 直接调写入口仍被它自己拒掉，且盘上一个字节没动**；**一次都不声明时停在最严的默认**；**点名扩权：一条放行的命令一旦点名要根外路径就问人，点头之后真进程真的读到了它，Host 收到的和人看到的一字不差；绕开 JS 直接给 Host 一份坏声明零进程**（`workspace-node.live.test.ts`）；**`PATH` 里有 `.`、空项、相对项时，根里同名的可执行文件不会被跑到，绝对项照常找；注入类、密钥类与 `SSH_AUTH_SOCK` 点了名也拿不到**（`host-command-path.test.ts`、`crates/prologue-host-tauri/tests/command_path.rs`）；**硬拒绝名单与越界删在前台、后台、交互三条路上都拒，文件留着；根里的 `rm` / 本地脚本照常跑**（`host-command-hard-deny.test.ts`、`crates/prologue-host-tauri/tests/command_path.rs`）。
 

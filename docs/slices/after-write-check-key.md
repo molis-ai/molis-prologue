@@ -77,4 +77,4 @@ write / edit 落盘 → applyFilePatch：checkInvocations += 1，operationKey = 
 ## 落地记录
 
 - 代码与证据：`coding-diagnose-after-write.test.ts` 37 条全过，`gate-closers.test.ts` 11 条、`command-review.test.ts` 2 条、`public-surface.test.ts` 4 条全过；`tsc` 过。9 处变异全红：键改成按 callId（三条红，含两次写入那条：只起一次进程、第二次 `EFFECT_ALREADY_DISPATCHED`）、执行器拿不到身份、执行器拿到的和审查卡上的不一样、没有 callId 时也带 `writeCallId` 一栏、回执键换后缀、认键改成只看前缀、模型直接调也给身份、回执种类的值改掉、回退审查不用常量。
-- 跑了哪些：两份 `tsc` 过；全部非 live 用例 206 个文件、2851 条全过、无类型错误。live 没跑：这一刀不加 Host 行为，真实 Node Host 那一条由现有的 `coding-diagnose-after-write.live.test.ts` 管。
+- 跑了哪些：两份 `tsc` 过；全部非 live 用例 206 个文件、2851 条全过、无类型错误。live 没跑：这一刀不加 Host 行为，真实 Node Host 那一条由现有的 `workspace-node.live.test.ts` 管。

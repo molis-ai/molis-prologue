@@ -64,4 +64,4 @@ App 写。模型不能给自己打标签或收藏——那会让模型影响人�
 - **导出**：条目进包，数据过同一份脱敏，键不动（它是 App 的标识符，改了导入就对不上）；旧包没有 `entries` 照常读。
 - **回退不动条目**（事件账不删，回退删的是视野）。**清除**：先墓碑再物理清掉。
 
-证据：`session-app-entries.test.ts` 9 条（含一次 Agent 运行的实际请求体、对话投影、账上都没有条目），`session-app-entries.live.test.ts` 3 条（真实 Node Host：重开还在、跨 Runtime 导出导入、清除后没了）。合同见 [App 自有条目切片](../../../../slices/session-app-entries.md)。
+证据：`session-app-entries.test.ts` 9 条（含一次 Agent 运行的实际请求体、对话投影、账上都没有条目），`session-node.live.test.ts` 3 条（真实 Node Host：重开还在、跨 Runtime 导出导入、清除后没了）。合同见 [App 自有条目切片](../../../../slices/session-app-entries.md)。

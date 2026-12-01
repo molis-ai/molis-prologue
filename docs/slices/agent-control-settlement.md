@@ -2,7 +2,7 @@
 
 ## 2026-09-30 补充：真实传输、真实命令上的证据
 
-内存 Host 上的 `agent-control-settlement.live.test.ts` 之外，补两份真实 Node Host 上的回归：
+内存 Host 上的 `agent-control-settlement.test.ts` 之外，补两份真实 Node Host 上的回归：
 
 - `agent-control-settlement-node.live.test.ts` 4 条：回环真实 HTTP 流上半句时打断（连接真的被掐断、纠正进下一次请求、半句不回放、同一 Run 跑到 completed）；静默流上打断不等下一帧；取消优先于打断；真实 `node` 命令跑了一次而 Host 回执丢了，Run 以 `EFFECT_RECONCILE_REQUIRED` 收口、同批下一条没跑、不可重试、同会话对账前不能新起 Run。
 - `circuit-breaker.live.test.ts` 3 条：熔断是持久的独立终态（不是 failed / completed，发出之前判所以之后零请求，重开后回放仍是熔断、不被列成未结束）；同一条会话在明确的新指示下再起 Run；子任务在自己的循环里熔断，终态独立、并发名额放开。

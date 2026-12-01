@@ -49,5 +49,5 @@ App 经自己的开跑（它自己的授权、记录、预算、审查）起续�
 
 ## 验证与完成标准
 
-1. `tsc` 两份；`vitest run packages/sdk/test/subagent-writeback.test.ts packages/sdk/test/subagent-writeback.live.test.ts packages/sdk/test/subagent-*.test.ts`。
+1. `tsc` 两份；`vitest run packages/sdk/test/subagent-writeback.test.ts packages/sdk/test/subagent-node.live.test.ts packages/sdk/test/subagent-*.test.ts`。
 2. 变异：去掉「给了就交给 App」分支 → 两条红（2026-10-09 实测）。

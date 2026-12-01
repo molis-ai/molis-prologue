@@ -65,7 +65,7 @@ Host.rewindToCheckpoint 增加可选 sessionId。SDK 的可审查确认始终传
 - packages/sdk/src/testing/api/memory-host.ts：同合同的内存实现，不冒充真实文件安全。
 - crates/prologue-host-tauri/src/mutation.rs、src/lib.rs：已有 IPC 的可选参数与相同 Host 语义。没有新命令，不改权限集合。
 
-测试允许：SDK 新 checkpoint-review.live.test.ts，现有 checkpoint-root-ownership.live.test.ts、checkpoint-durable.live.test.ts、session-rewind.live.test.ts、tauri-contract.test.ts；Native 现有 mutation.rs、checkpoint_ownership.rs，可新增 checkpoint_review.rs 测试文件。必要的测试传参适配不能放宽旧约束或绕过 SDK 主路径。
+测试允许：SDK 新 checkpoint-review.live.test.ts，现有 checkpoint-root-ownership.live.test.ts、checkpoint-durable.live.test.ts、session-rewind.test.ts、tauri-contract.test.ts；Native 现有 mutation.rs、checkpoint_ownership.rs，可新增 checkpoint_review.rs 测试文件。必要的测试传参适配不能放宽旧约束或绕过 SDK 主路径。
 
 主会话维护：本合同、Host/Workspace README 中的最小模块 Contract 补充、唯一队列；Grok 不改文档。任何新增生产路径、Effect/Session 状态机、IPC 命令或广泛重构先回报，不自行扩张。
 
@@ -78,7 +78,7 @@ Host.rewindToCheckpoint 增加可选 sessionId。SDK 的可审查确认始终传
 5. 多路径完整预检：一个目标已改变、不可读、被链接/目录替代时，其他目标也零写入；真正执行中发生的部分失败进入需对账，实际磁盘与 Effect 语义一致。使用真实磁盘并用可控交错/故障触发，不靠等待固定毫秒数猜时序。
 6. SDK 构建、相关回归及 Native 完整编译通过；默认 Tauri 插件 IPC 验证完整内容、Session 拒绝、过期/错误零写和实际回退。之后 消费 App 再跑真实可见窗口的交互/双尺寸/重启门；本合同不替代它。
 
-SDK 命令：./node_modules/.bin/tsc -p packages/sdk/tsconfig.build.json；./node_modules/.bin/vitest run --configLoader native packages/sdk/test/checkpoint-review.live.test.ts packages/sdk/test/checkpoint-root-ownership.live.test.ts packages/sdk/test/checkpoint-durable.live.test.ts packages/sdk/test/session-rewind.live.test.ts packages/sdk/test/tauri-contract.test.ts。全量测试类型检查有 13 处已确认原仓基线错误，不夹带修复，新增相关错误仍必须处理。
+SDK 命令：./node_modules/.bin/tsc -p packages/sdk/tsconfig.build.json；./node_modules/.bin/vitest run --configLoader native packages/sdk/test/checkpoint-review.live.test.ts packages/sdk/test/checkpoint-root-ownership.live.test.ts packages/sdk/test/checkpoint-durable.live.test.ts packages/sdk/test/session-rewind.test.ts packages/sdk/test/tauri-contract.test.ts。全量测试类型检查有 13 处已确认原仓基线错误，不夹带修复，新增相关错误仍必须处理。
 
 Native 由主会话执行：CARGO_TARGET_DIR=/private/tmp/flyleaf-native-review/target cargo test --offline --manifest-path crates/Cargo.toml -p prologue-host-tauri --test mutation --test checkpoint_ownership --test checkpoint_review；cargo check 同 manifest/package。单 writer 不探测或绕过已知 Grok cargo 沙箱限制。
 

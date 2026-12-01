@@ -46,7 +46,7 @@
 
 ## 允许修改路径
 
-`packages/sdk/src/agent/core/control.ts`、`model/core/types.ts`、`tool/core/system.ts`、`composition/core/{system-tools,runtime}.ts`、`runtime/core/config.ts`、`src/index.ts`；测试 `packages/sdk/test/agent-sleep.test.ts`、`agent-sleep.live.test.ts`；文档 `docs/product/requirements/engines/agent/control.md`、`modules/tool/system.md`、`packages/sdk/src/agent/README.md`、`docs/slices/{requirement-order,README}.md`。
+`packages/sdk/src/agent/core/control.ts`、`model/core/types.ts`、`tool/core/system.ts`、`composition/core/{system-tools,runtime}.ts`、`runtime/core/config.ts`、`src/index.ts`；测试 `packages/sdk/test/agent-sleep.test.ts`、`agent-node.live.test.ts`；文档 `docs/product/requirements/engines/agent/control.md`、`modules/tool/system.md`、`packages/sdk/src/agent/README.md`、`docs/slices/{requirement-order,README}.md`。
 
 ## 正常 / 失败 / 取消 / 恢复
 
@@ -57,14 +57,14 @@
 
 ## 验证与完成标准
 
-1. `tsc` 两份；`vitest run packages/sdk/test/agent-sleep.test.ts packages/sdk/test/agent-sleep.live.test.ts packages/sdk/test/agent-control-public.test.ts packages/sdk/test/control-terminal.test.ts packages/sdk/test/system-tools-closed-set.test.ts`。
+1. `tsc` 两份；`vitest run packages/sdk/test/agent-sleep.test.ts packages/sdk/test/agent-node.live.test.ts packages/sdk/test/agent-control-public.test.ts packages/sdk/test/control-terminal.test.ts packages/sdk/test/system-tools-closed-set.test.ts`。
 2. 真实 Node Host：睡 200ms 后第二次模型调用真的晚了 ≥ 200ms；睡着时取消 40ms 内收尾。
 3. 变异：去掉边界停住、去掉定时器叫醒、去掉上限，对应用例变红。
 
 ## 落地记录
 
 - 代码：控制面 `sleeping` 状态、`sleep(ms)`、`sleepUntilMs`、`hooks.onSleep` / `maxSleepMs`，`resume()` 也叫醒睡着的，`shouldHaltAtBoundary` 把睡着算进去（循环那条等待没改一行——和暂停走同一条路，取消 / 停止照旧优先）；装配根用 `setTimeout(unref)` 到点 `resume`，事件 `agent-control{sleeping, untilMs}`；闭集工具 `sleep` 与执行分支；`config.agent.sleep.maxMs`（默认 10 分钟）。
-- 证据：`agent-sleep.test.ts` 7 条（到点接着且第二次请求真的晚了、睡着取消即刻、`resume` 提前叫醒、超上限零变化、App 经 `control.sleep`、非法入参与已结束的跑、闭集在场）；`agent-sleep.live.test.ts` 2 条真实 Node Host 真定时器（晚 ≥200ms；睡着取消 500ms 内收尾）。三处变异各自敏感：不在边界停住 2 红、定时器不等到点 2 红、去掉上限 1 红。
+- 证据：`agent-sleep.test.ts` 7 条（到点接着且第二次请求真的晚了、睡着取消即刻、`resume` 提前叫醒、超上限零变化、App 经 `control.sleep`、非法入参与已结束的跑、闭集在场）；`agent-node.live.test.ts` 2 条真实 Node Host 真定时器（晚 ≥200ms；睡着取消 500ms 内收尾）。三处变异各自敏感：不在边界停住 2 红、定时器不等到点 2 红、去掉上限 1 红。
 - 一个测试写法上的教训：`startAgentRun` 一返回这一跑就在 running，但循环可能还没到第一次模型调用——App 那一刻 `sleep` 落在第 0 轮的边界也对，所以量的是「睡下之后的请求都晚了」，不是「第二次比第一次晚」。
 - 未跑：真实 Provider。
 

@@ -70,7 +70,7 @@
 
 当前没有未补的 `必须`。跨进程那一半也补上了：[`host/lease`](../host/lease.md) 的租约已经落地，`applyPatch` **先排队再拿租约**——排队挡同进程的两笔，租约挡别的进程。
 
-**写前扫密钥已由应有升为必须**（2026-09-30，对照别家 harness 第 2 项），完成门补一条：新加的行里有看得出形状的密钥时，准备提案那一步失败、零写入、错误不带内容。证据：`workspace-secret-scan.test.ts` 13 条（内存 Host，含模型 write 工具那条路）、`workspace-secret-scan.live.test.ts` 3 条（真实 Node Host、真实磁盘）；三处关键实现各做过变异测试。合同见 [写前扫密钥切片](../../../../slices/workspace-secret-scan.md)。
+**写前扫密钥已由应有升为必须**（2026-09-30，对照别家 harness 第 2 项），完成门补一条：新加的行里有看得出形状的密钥时，准备提案那一步失败、零写入、错误不带内容。证据：`workspace-secret-scan.test.ts` 13 条（内存 Host，含模型 write 工具那条路）、`workspace-node.live.test.ts` 3 条（真实 Node Host、真实磁盘）；三处关键实现各做过变异测试。合同见 [写前扫密钥切片](../../../../slices/workspace-secret-scan.md)。
 
 
 ## 2026-09-10 消费 App 的完整待审预览

@@ -81,4 +81,4 @@
 
 Host 对 400 / 413 / 422 读至多 4 KiB，在本机归进闭集 `providerReason`（`context-overflow` / `quota-exceeded` / `model-not-found` / `param-unsupported` / `auth-invalid`），随后 `cancel()` 正文；错误只带状态码和标签，原文不进消息、事件或日志。流里的错误帧同一套归类。`context-overflow` 就是 Agent 循环「压一次再续」的触发判据。
 
-证据：`model-reasoning-effort.test.ts` 15 条（两条线的翻译、闭集、不支持零出网、Runtime / 场景包 / 显式三层谁盖谁）；`model-reasoning-effort.live.test.ts` 2 条（真实 Node Host、本机 HTTP，字段原样到达）。MiniMax 侧接受 `output_config.effort` 未在本机验（无 Key）。合同见 [推理力度切片](../../../../slices/model-reasoning-effort.md)。
+证据：`model-reasoning-effort.test.ts` 15 条（两条线的翻译、闭集、不支持零出网、Runtime / 场景包 / 显式三层谁盖谁）；`model-node.live.test.ts` 2 条（真实 Node Host、本机 HTTP，字段原样到达）。MiniMax 侧接受 `output_config.effort` 未在本机验（无 Key）。合同见 [推理力度切片](../../../../slices/model-reasoning-effort.md)。

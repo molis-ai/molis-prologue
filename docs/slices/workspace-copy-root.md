@@ -39,7 +39,7 @@ App/编码包 建副本目录 → workspace.authorize({ path, posture?, copyOf }
 
 ## 允许修改路径
 
-`packages/sdk/src/workspace/core/root.ts`、`kernel/core/error.ts`；测试 `packages/sdk/test/workspace-copy-root.test.ts`、`workspace-copy-root.live.test.ts`；文档 `docs/product/requirements/modules/workspace/root.md`、`packages/sdk/src/workspace/README.md`、`docs/slices/{requirement-order,README}.md`。
+`packages/sdk/src/workspace/core/root.ts`、`kernel/core/error.ts`；测试 `packages/sdk/test/workspace-copy-root.test.ts`、`workspace-node.live.test.ts`；文档 `docs/product/requirements/modules/workspace/root.md`、`packages/sdk/src/workspace/README.md`、`docs/slices/{requirement-order,README}.md`。
 
 ## 正常 / 失败 / 取消 / 恢复
 
@@ -49,13 +49,13 @@ App/编码包 建副本目录 → workspace.authorize({ path, posture?, copyOf }
 
 ## 验证与完成标准
 
-1. `tsc` 两份；`vitest run packages/sdk/test/workspace-copy-root.test.ts packages/sdk/test/workspace-copy-root.live.test.ts packages/sdk/test/workspace-root.live.test.ts packages/sdk/test/subagent-workspaces.test.ts`。
+1. `tsc` 两份；`vitest run packages/sdk/test/workspace-copy-root.test.ts packages/sdk/test/workspace-node.live.test.ts packages/sdk/test/workspace-root.live.test.ts packages/sdk/test/subagent-workspaces.test.ts`。
 2. 真实 Node Host：真目录复制两份、并行各写、原根不动；回写时基础变了不覆盖。
 3. 变异：去掉档位天花板、去掉血缘登记，对应用例变红。
 
 ## 落地记录
 
 - 代码：`AuthorizedRoot.copyOf`；`authorize` / `adopt` 收 `copyOf`，在 Host 签发之前核血缘与档位天花板（`resolveCopy`）；`copiesOf`；错误码 `ROOT_COPY_INVALID`。回写原根的队列与基础核对是已有的（`PATCH_BASE_CHANGED`），本刀只用证据钉住。
-- 证据：`workspace-copy-root.test.ts` 3 条（血缘与继承档位、可窄不可宽且宽了零登记、原根不存在零登记）；`workspace-copy-root.live.test.ts` 1 条真实 Node Host（真目录复制两份、并行各写互不影响且原根不动、回写时基础变了 `PATCH_BASE_CHANGED` 不覆盖、重新准备后写回成功）。两处变异各自敏感：去掉档位天花板 1 红、不登记血缘 2 红。
+- 证据：`workspace-copy-root.test.ts` 3 条（血缘与继承档位、可窄不可宽且宽了零登记、原根不存在零登记）；`workspace-node.live.test.ts` 1 条真实 Node Host（真目录复制两份、并行各写互不影响且原根不动、回写时基础变了 `PATCH_BASE_CHANGED` 不覆盖、重新准备后写回成功）。两处变异各自敏感：去掉档位天花板 1 红、不登记血缘 2 红。
 - 说明：内存 Host 给每次授权同一个根 id，单元测试里副本经 `adopt` 用另一份授权登记；真实目录的独立性在 live 里核。
 - 未跑：官方编码包的 `git worktree` 路径（包在别的仓库）。

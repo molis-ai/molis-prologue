@@ -49,7 +49,7 @@ App → session.startRun({ params }) / runtime.startAgentRun({ start: { params }
 
 ## 允许修改路径
 
-`packages/sdk/src/model/core/adapter.ts`、`model/core/index.ts`、`model/api/index.ts`、`model/plugin/registry.ts`、`model/plugin/openai-compatible.ts`、`model/plugin/anthropic-compatible.ts`、`runtime/core/config.ts`、`session/core/session.ts`、`composition/core/runtime.ts`、`src/index.ts`；`packages/sdk/test/model-reasoning-effort.test.ts`、`test/model-reasoning-effort.live.test.ts`；`docs/product/requirements/kernel/model/call.md`、`packages/sdk/src/model/README.md`、`docs/slices/requirement-order.md`、`docs/slices/README.md`。
+`packages/sdk/src/model/core/adapter.ts`、`model/core/index.ts`、`model/api/index.ts`、`model/plugin/registry.ts`、`model/plugin/openai-compatible.ts`、`model/plugin/anthropic-compatible.ts`、`runtime/core/config.ts`、`session/core/session.ts`、`composition/core/runtime.ts`、`src/index.ts`；`packages/sdk/test/model-reasoning-effort.test.ts`、`test/model-node.live.test.ts`；`docs/product/requirements/kernel/model/call.md`、`packages/sdk/src/model/README.md`、`docs/slices/requirement-order.md`、`docs/slices/README.md`。
 
 ## 正常 / 失败 / 取消 / 恢复
 
@@ -61,5 +61,5 @@ App → session.startRun({ params }) / runtime.startAgentRun({ start: { params }
 
 1. `./node_modules/.bin/tsc -p tsconfig.typecheck.json --pretty false`；`./node_modules/.bin/tsc -p packages/sdk/tsconfig.build.json`。
 2. `./node_modules/.bin/vitest run packages/sdk/test/model-reasoning-effort.test.ts packages/sdk/test/model-thinking.test.ts packages/sdk/test/model-params.test.ts packages/sdk/test/live-tree.test.ts packages/sdk/test/reachability.test.ts`。
-3. 真实 Node Host 证据：`packages/sdk/test/model-reasoning-effort.live.test.ts` 起一台本机 HTTP 服务，只走公开入口，真实网络，两条协议各抓一次请求体，核对字段确实到了线上；默认档与显式档各一次。
+3. 真实 Node Host 证据：`packages/sdk/test/model-node.live.test.ts` 起一台本机 HTTP 服务，只走公开入口，真实网络，两条协议各抓一次请求体，核对字段确实到了线上；默认档与显式档各一次。
 4. 真实 Provider 证据（MiniMax M3.1 Anthropic 兼容端点接受 `output_config.effort`）：本机没有 `MINIMAX_API_KEY`，**未跑**。完成等级按第 3 条算，不宣称 Provider 侧已验。
