@@ -236,9 +236,13 @@ export function sessionRecovery(input: {
           await dropUnreadableRun({ store: input.store, session, run, expectedVersion });
           return report(session);
         }
-        // 版本 0 只给信封读不出的那一条：它已经不在了（上一次已删掉），按已清处理，再做一次什么都不变。
-        if (expectedVersion === 0) return first.report;
         const before = first.report.runs.find(item => item.ref.id === run.id);
+        // 版本 0 只给读不出的那一条。它既不在 `unreadable` 也不在 `runs`：上一次已删掉，按已清处理，再做一次什么都不变。
+        // 还读得出的那一跑不认 0（它有自己的版本），照实拒。
+        if (expectedVersion === 0) {
+          if (before === undefined) return first.report;
+          throw createPrologueError("RUN_NOT_REPLAYABLE", "An exact run reference and inspected version are required.");
+        }
         if (before && (!before.canClose || before.version !== expectedVersion)) throw createPrologueError("EFFECT_RECONCILE_REQUIRED", "Recovery is blocked or its inspection is stale; inspect the run again.");
         if (before?.parked !== undefined) {
           // An answered parked question is handed over, not dropped: closing such a run is its repair.

@@ -790,6 +790,8 @@ describe("公开核对与中断收口", () => {
       const other = await runtime.sessions.create();
       await expect(runtime.sessions.recoverRun(other.ref, runRef, interrupted.version)).rejects.toMatchObject({ code: "RUN_NOT_REPLAYABLE" });
       await expect(runtime.sessions.recoverRun(sessionRef, runRef, interrupted.version + 1)).rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
+      // Version 0 is only for a run whose record cannot be read; a readable run has its own version (R4-10 round 3, L3).
+      await expect(runtime.sessions.recoverRun(sessionRef, runRef, 0)).rejects.toMatchObject({ code: "RUN_NOT_REPLAYABLE" });
       expect((await runtime.sessions.recoverRun(sessionRef, runRef, interrupted.version)).runs).toEqual([]);
       await runtime.sessions.recoverRun(sessionRef, runRef, interrupted.version);
       const session = (await runtime.sessions.open(sessionRef))!;

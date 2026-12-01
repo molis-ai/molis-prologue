@@ -4562,6 +4562,7 @@ export interface UnreadableRecord {
     readonly session?: string;
     readonly run?: string;
     readonly unknownOutcome: boolean;
+    readonly whole?: true;
 }
 
 effect-policy/core/pending-state.d.ts :: ApprovalAnswer

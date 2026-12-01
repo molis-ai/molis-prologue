@@ -279,6 +279,12 @@ export interface UnreadableRecord {
    * （底线 #3：读不出不等于没发生）。等待永远是 `false`。
    */
   readonly unknownOutcome: boolean;
+  /**
+   * 它的正文钥匙解不开，而这一类里别的正文也一条都没解开：分不清是它真坏了还是钥匙暂时不在（钥匙串锁着、换了机器），
+   * 这一类整本按读不出算。**带这个标记的可能是健康记录**——清掉就再也读不回来了。先修钥匙 / 重启再看；
+   * 确认是真坏的密文再清。这样的几条都清掉之后整本放行。没有这个标记的是单条坏行。
+   */
+  readonly whole?: true;
 }
 
 export interface EffectRecoveryReport {
@@ -463,8 +469,6 @@ interface HeldUnreadable {
   readonly record: UnreadableRecord;
   readonly version?: number;
   readonly fingerprintDigest?: string;
-  /** 它连带这一类整本读不出（`UnreadablePolicyRow.whole`）：这样的都清掉后整本放行。 */
-  readonly whole?: true;
 }
 
 type UnreadableRow = Pick<UnreadablePolicyRow, "kind" | "id" | "session" | "run">;
@@ -578,10 +582,10 @@ export function createEffectChain(input: {
   const noteUnreadable = (row: UnreadablePolicyRow, unknownOutcome = unknownOutcomeOf(row)): void => {
     unreadable.set(`${row.kind}:${row.id}`, {
       record: Object.freeze({ kind: row.kind, id: row.id, unknownOutcome,
-        ...(row.session === undefined ? {} : { session: row.session }), ...(row.run === undefined ? {} : { run: row.run }) }),
+        ...(row.session === undefined ? {} : { session: row.session }), ...(row.run === undefined ? {} : { run: row.run }),
+        ...(row.whole === true ? { whole: true as const } : {}) }),
       ...(row.version === undefined ? {} : { version: row.version }),
       ...(row.fingerprintDigest === undefined ? {} : { fingerprintDigest: row.fingerprintDigest }),
-      ...(row.whole === true ? { whole: true as const } : {}),
     });
   };
   /** 读不出的那一笔效果，或指纹摘要相同的那一笔：报它读不出，不当成没有（不让同一件事借「没有」再来一遍）。 */
@@ -1181,7 +1185,7 @@ export function createEffectChain(input: {
         await input.store?.clearUnreadable?.({ kind, id: ref.id, ...(one.version === undefined ? {} : { version: one.version }) });
         unreadable.delete(key);
         // 这一类整本读不出只因为这几条解不开（分不清坏密文和钥匙不在）：都清掉了就放行，不粘到进程结束。
-        if (one.whole === true && ![...unreadable.values()].some((other) => other.whole === true && other.record.kind === kind)) {
+        if (one.record.whole === true && ![...unreadable.values()].some((other) => other.record.whole === true && other.record.kind === kind)) {
           if (kind === "effect") effectRecoveryIssue = undefined;
           else pendingRecoveryIssue = undefined;
         }

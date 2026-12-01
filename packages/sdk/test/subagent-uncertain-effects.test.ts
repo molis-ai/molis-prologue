@@ -863,7 +863,7 @@ describe("an unreadable stored record is isolated, not a machine-wide stop (113-
     } finally { await t.runtime.shutdown(); }
   }, 20_000);
 
-  it("the only stored body does not authenticate: the ledger counts as unreadable, but the row is named and clearing it is the exit (R4-10 review M4, round 2)", async () => {
+  it("the only stored body does not authenticate: the ledger counts as unreadable, but the row is named, flagged as maybe healthy, and clearing it is the exit (R4-10 review M4, round 2; round 3, M-B)", async () => {
     let torn: string | undefined;
     const t = await pausedTree({
       unknown: ["a.mjs"],
@@ -900,9 +900,10 @@ describe("an unreadable stored record is isolated, not a machine-wide stop (113-
       const other = await t.startIn(await t.runtime.sessions.create(), "OTHER-TASK: write", "other-1");
       await other.ended;
       expect(resultOf(other.events, "other-write")).toMatchObject({ outcome: "failed", errorCode: "EFFECT_PAUSED_FOR_RECONCILE" });
-      // ...but the row is named, so the App has a way out.
+      // ...but the row is named, so the App has a way out. It says it is one of a kind where nothing decrypted: it may be a
+      // healthy record whose key is away, so the App fixes the key first and clears only once it is sure (round 3, M-B).
       expect(t.runtime.effects.unreadableRecords?.()).toEqual([
-        { kind: "effect", id: unknown!.ref.id, session: session.ref.id, run: expect.any(String), unknownOutcome: true },
+        { kind: "effect", id: unknown!.ref.id, session: session.ref.id, run: expect.any(String), unknownOutcome: true, whole: true },
       ]);
       await expect(t.runtime.effects.clearUnreadable!(unknown!.ref)).rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
       await t.runtime.effects.clearUnreadable!(unknown!.ref, { kind: "known-not-happened", why: "checked by hand" });
@@ -1244,6 +1245,48 @@ describe("sessions the model creates hang under their creator's tree (113-7 R5, 
       expect(resultOf(after.events, "other-write")).toMatchObject({ outcome: "returned" });
       // Gone on disk too.
       await t.crash();
+      expect(t.runtime.subagents.unreadable?.()).toEqual([]);
+    } finally { await t.runtime.shutdown(); }
+  }, 20_000);
+
+  it("a lost child's own child still holds an unknown write: clearing the lost row is refused by the tree root, and passes after reconcile (R4-10 review round 3, M-A)", async () => {
+    let inner!: PrologueHost;
+    const t = await pausedTree({
+      unknown: ["a.mjs"],
+      host: (given) => { inner = given; return {}; },
+      script: {
+        parent: [
+          callFrames("dispatch-a", "dispatch-subagent", { instruction: "CHILD-A: delegate the command", tools: ["dispatch-subagent", "run-command"], idempotencyKey: "a", maxTurns: 3 }),
+          sayFrames("Parent done"),
+        ],
+        a: [callFrames("dispatch-g", "dispatch-subagent", { instruction: "CHILD-B: execute once", tools: ["run-command"], idempotencyKey: "g", maxTurns: 2 }), sayFrames("Middle done")],
+        b: [callFrames("g-write", "run-command", commandArgs("a.mjs"))],
+        other: [],
+      },
+    });
+    try {
+      const parent = await t.runtime.sessions.create();
+      await (await t.startIn(parent, "PARENT-TASK: delegate", "parent")).ended;
+      const [unknown] = t.runtime.effects.openEffects();
+      expect(unknown).toBeDefined();
+      const middle = t.runtime.subagents.list().find((one) => one.parentSession.id === parent.ref.id)!;
+      const grand = t.runtime.subagents.list().find((one) => one.parentSession.id === middle.session.id)!;
+      expect(grand).toBeDefined();
+      expect(unknown!.proposal.origin?.session).toBe(grand.session.id);
+      await t.runtime.shutdown();
+      // The middle child's row is torn; the grandchild's row still reads, so its own lineage looks known.
+      const kind = "paused-tree~subagents";
+      const row = (await inner.storage.list({ kind })).records
+        .find((one) => !one.tombstoned && (one.metadata as { readonly rowId?: string }).rowId === middle.ref.id);
+      await inner.storage.commit({ kind, id: row!.id, expectedVersion: row!.version, metadata: row!.metadata, secureBody: new TextEncoder().encode("{not json") });
+      await t.crash();
+      expect(t.runtime.subagents.unreadable?.()).toEqual([expect.objectContaining({ record: row!.id })]);
+      expect(t.runtime.subagents.list().some((one) => one.ref.id === grand.ref.id)).toBe(true);
+      // The grandchild's tree root is the lost child, whose place is unknown: its open write refuses the clear (floor #3).
+      await expect(t.runtime.subagents.clearUnreadable!(row!.id)).rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
+      expect(t.runtime.subagents.unreadable?.()).toHaveLength(1);
+      await t.runtime.effects.reconcile(unknown!.ref, { kind: "known-not-happened", why: "checked by hand" });
+      await t.runtime.subagents.clearUnreadable!(row!.id);
       expect(t.runtime.subagents.unreadable?.()).toEqual([]);
     } finally { await t.runtime.shutdown(); }
   }, 20_000);

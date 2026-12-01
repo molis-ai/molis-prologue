@@ -29,16 +29,21 @@
 17. **停写对称**：挂在哪儿说不清的会话（会话树那一行坏了），开着的任何一笔未知写都停它的写。
 18. **App 按「人确认已经发生」清掉一条读不出的效果**时，那棵树（说不出归属时每一棵）里正在跑的 Run 跟着下一次工具结果收到一句「别再做一遍」，同 `reconcile`。
 19. **小项**：已过期的审批题、它批的那一笔没了，不再列成坏行；同指纹的 `find` 只被可能是未知写的坏行挡（记着已了结 / 没派出过的不挡）。
-20. **钥匙解不开分得更细**（复评中-1）。正文报 `STORAGE_ENCRYPTION_UNAVAILABLE`（Host 对坏密文和拿不到钥匙报同一个码）时先在同一次里重读一遍，重读通过的照常装回（钥匙先拒后允不再把好记录标坏）。仍解不开的：这一类里别的正文解开了，就是这几条坏了（单条坏行，可清）；一条都没解开（包括只有这一条），整本按读不出（每一棵树停写），但这几条照样带编号列在 `unreadableRecords()` 里——App `clearUnreadable` 清掉它们之后整本当场放行，不用等重启；钥匙回来了重启照常读回。运行期 `readRecovery` 一次没解开的不记成坏行（只报这一次），下一次重读。
+20. **钥匙解不开分得更细**（复评中-1）。正文报 `STORAGE_ENCRYPTION_UNAVAILABLE`（Host 对坏密文和拿不到钥匙报同一个码）时先在同一次里重读一遍，重读通过的照常装回（钥匙先拒后允不再把好记录标坏）。仍解不开的：这一类里别的正文解开了，就是这几条坏了（单条坏行，可清）；一条都没解开（包括只有这一条），整本按读不出（每一棵树停写），但这几条照样带编号列在 `unreadableRecords()` 里，并带 `whole: true`（复评第三轮中-B：分不清坏密文和钥匙不在，**可能是健康记录**）——App 先修钥匙 / 重启，确认是真坏的密文再 `clearUnreadable`，清掉它们之后整本当场放行，不用等重启；钥匙回来了重启照常读回。运行期 `readRecovery` 一次没解开的不记成坏行（只报这一次），下一次重读。
 21. **清除会话复位前先装回边**（复评中-2）。启动时会话树表整张列不出、之后一次清除读通了：先把读到的边装回，再收回「每一棵树」，模型建的会话不会因此变成树根、它的未知写照旧停建它的那棵树。
-22. **子任务登记表一行坏了：收紧并有出口**（复评中-3）。只有这一行自己坏了（信封、元数据、正文 JSON；钥匙解不开时按第 20 条同样的规矩）才单独跳过；存储读不了这类源级错误照旧让 `createRuntime` 失败（和改动前同一个安全方向）。跳过时：那个孩子挂在谁底下不知道，所以每一笔未知写算进每一棵会话树（停写、板上的尝试、子任务投影）；没有派出谱系、也不是模型建的会话开跑时按孩子挂父级沙箱天花板（底线 #4，不按根放宽）。出口：`runtime.subagents.unreadable()` 列出、`runtime.subagents.clearUnreadable(record)` 清掉（可能属于那个孩子的未知写还开着时拒，先对账）。会话树表也走同一套分法。
+22. **子任务登记表一行坏了：收紧并有出口**（复评中-3）。只有这一行自己坏了（信封、元数据、正文 JSON；钥匙解不开时按第 20 条同样的规矩）才单独跳过；存储读不了这类源级错误照旧让 `createRuntime` 失败（和改动前同一个安全方向）。跳过时：那个孩子挂在谁底下不知道，所以每一笔未知写算进每一棵会话树（停写、板上的尝试、子任务投影）；没有派出谱系、也不是模型建的会话开跑时按孩子挂父级沙箱天花板（底线 #4，不按根放宽）。出口：`runtime.subagents.unreadable()` 列出、`runtime.subagents.clearUnreadable(record)` 清掉（可能属于那个孩子的未知写还开着时拒，先对账；按树根判，见第 24 条）。会话树表也走同一套分法。
 23. **读不出的 Run 记录删得更稳**（复评 L1–L3）。`recoverRun(…, 0)` 只在这一条信封确实坏了（`STORAGE_RECONCILE_REQUIRED`）时整条删，存储一时读不了照实报错、不删；删 Run 记录时这一跑的过程块一起删；已经删掉的再 `recoverRun(…, 0)` 按已清处理（回报告，不报 `RUN_NOT_REPLAYABLE`）。
+24. **复评第三轮收紧**。
+    - `runtime.subagents.clearUnreadable(record)` 按树根判未知写（中-A）：丢了记录的那个孩子底下，孙子那一行还读得出、自己谱系说得清，可它的树根正是那个说不清的孩子；原来按孙子自己判、放行了清除，清掉之后孩子和孙子自成一棵树，父树恢复写（底线 #3 变弱）。现在任何一笔未知写所在会话的树根说不清，就拒（`EFFECT_RECONCILE_REQUIRED`），对账后再清。App 建的根会话里开着未知写时也一样拒——保守，先对账。
+    - `UnreadableRecord.whole: true`（中-B）：见第 20 条。
+    - `recoverRun(…, 0)` 只在那一跑既不在 `unreadable`、也不在 `runs` 时按已清处理（L3）；还读得出的那一跑传 `0` 报 `RUN_NOT_REPLAYABLE`（第 23 条之前的写法会把它当已清、什么都不做地回报告）。
+    - 删读不出的 Run 记录时连带删过程块，元数据读不出的块只认编号 `<会话>.<跑>.<序号>` 整个对上的（L2）；原来按前缀，跑编号带点的另一跑（`r1` 与 `r1.x`）的块会被误删。
 
 ## C. 新增
 
 - `EffectChain.unreadableRecords?(): readonly UnreadableRecord[]`（`runtime.effects` 上总是有）：启动读回时单独跳过、还没清掉的坏行。
 - `EffectChain.clearUnreadable?(ref: ExactRef<"effect"> | ExactRef<"pending">, proof?: DispatchProof): Promise<void>`（`runtime.effects` 上总是有）：收口一条坏行，从盘上墓碑它，挂着的停写随之解除。`unknownOutcome` 的那一条要 `known-not-happened` 或 `person-confirmed-happened`（App 担保，同 `reconcile`），否则 `EFFECT_RECONCILE_REQUIRED`；别的不要证明。不是坏行就什么都不做（幂等）。审计记一条 `effect-reconciled`（`… (unreadable): <proof> -> cleared` / `-> refused`）。
-- 类型 `UnreadableRecord { kind: "effect" | "pending"; id; session?; run?; unknownOutcome }`（从 `@prologue/sdk` 导出）。
+- 类型 `UnreadableRecord { kind: "effect" | "pending"; id; session?; run?; unknownOutcome; whole?: true }`（从 `@prologue/sdk` 导出）。`whole: true`：这一条的正文钥匙解不开，而这一类里别的正文也一条都没解开，分不清坏密文和钥匙不在（复评第三轮中-B）。
 - `EffectRecoveryReport.unavailable[]` 多了可选 `id` / `session` / `run`（单条坏行时有，整类读不出时没有）。
 - `createSubagentRegistry` 入参多了可选 `treeEdges?: () => readonly SessionTreeEdge[]`（登记表之外的会话树边）。
 - `SessionRecoveryReport.unreadable?: readonly UnreadableRunView[]` 与类型 `UnreadableRunView { ref; version; why; blockers; canClose }`（从 `@prologue/sdk` 导出）。没有读不出的 Run 记录时不带这一项。
@@ -51,6 +56,7 @@
 
 - Work 展示「哪条记录坏了」：读 `effects.readRecovery().unavailable` 里带 `id` 的那几条，或 `effects.unreadableRecords()`；处理按钮调 `effects.clearUnreadable(ref, proof)`。可能是未知写的那一条要人确认「确实没发生 / 确实已发生」再清。读不出的 Run 记录在 `inspectRecovery(session).unreadable` 里，`canClose` 时按那一项的 `ref` / `version` 调 `recoverRun`。
 - Work 若按 `inspectRecovery` 抛 `SESSION_HISTORY_UNAVAILABLE` 判「这条会话有坏记录」，现在要改看 `unreadable`（不抛了）。
+- **带 `whole: true` 的那几条可能是健康记录**（钥匙串锁着、换了机器、钥匙一时拿不到）：清掉就是墓碑，钥匙回来也读不回来（已了结的效果、待审、还开着的审批 / 提问都在其中）。Work 先提示修钥匙或重启再看；重启后还在、且确认是真坏的密文，再清。不带这个标记的是单条坏行（同一类里别的正文解开了）。
 - 清掉的是 SDK 这一侧的记录；Host 派出栅栏里按指纹记着的那一行（若有）不动——坏行的指纹读不出，核不了。
 - 说不出归属（元数据都读不出）的那一条可能是未知写时，**每一棵**会话树停写，直到清掉。
 - 整种列不出来（存储读不了）时：效果账让每一棵树停写；Run 记录列不出来时照旧每条会话开跑都报 `SESSION_HISTORY_UNAVAILABLE`。这两种没有清掉的出口，修好存储后重启。

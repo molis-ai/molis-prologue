@@ -6,7 +6,7 @@ import { continueSubagent } from "./subagent-continuation.js";
 import { createSubagentWriteback } from "../../orchestration/core/index.js";
 import { acceptSessionInjection } from "../../delivery/core/index.js";
 import type { Session } from "../../session/core/index.js";
-import { assertSubagentAuthority, requireSubagentTarget, type SubagentHandle } from "../../orchestration/core/index.js";
+import { assertSubagentAuthority, requireSubagentTarget, sessionTreeRoot, type SubagentHandle } from "../../orchestration/core/index.js";
 import { createPrologueError } from "../../kernel/core/index.js";
 
 /** Trusted App controls expose the registry's original identities, never its dispatch/claim internals. */
@@ -27,8 +27,10 @@ export function runtimeSubagents(scope: RuntimeScope): Runtime["subagents"] {
     async clearUnreadable(record) {
       assertReady(cells);
       if (!scope.subagentRowsUnreadable.has(record)) return;
-      // 断开之前：说不清属于谁的那几笔未知写（谱系说不清的会话里的）要先收口，不然清掉之后它们不再停那个孩子的父树（底线 #3）。
-      const unknownIn = (session: string | undefined): boolean => session === undefined || scope.lineageUnknown(session);
+      // 断开之前：说不清属于谁的那几笔未知写要先收口，不然清掉之后它们不再停那个孩子的父树（底线 #3）。
+      // 按树根判：丢了记录的孩子底下的孙子行还在、自己谱系说得清，可它的树根正是那个说不清的孩子——任何地方还开着可能相关的未知写就拒。
+      const edges = scope.sessionTreeEdges();
+      const unknownIn = (session: string | undefined): boolean => session === undefined || scope.lineageUnknown(sessionTreeRoot(session, edges));
       const open = scope.effects.openEffects().filter((one) => one.proposal.kind !== "read").some((one) => unknownIn(one.proposal.origin?.session)) ||
         (scope.effects.unreadableRecords?.() ?? []).some((one) => one.unknownOutcome && unknownIn(one.session));
       if (open) {

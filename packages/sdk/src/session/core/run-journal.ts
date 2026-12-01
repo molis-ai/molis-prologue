@@ -424,17 +424,24 @@ export function runBlockFence(sessionId: string, runId: string, nextBlock: numbe
   return { kind: RUN_BLOCK_KIND, id: runBlockId(sessionId, runId, nextBlock), expectedVersion: 0, metadata: { sessionId, runId, closed: true } };
 }
 
-/** 清除会话时删掉它名下所有过程块，包括崩在「已并、未删」之间、或断口后面留下的。只有这里整种列块。 */
-/** 删掉这一跑的全部过程块（不知道写到第几块时用：按会话、跑编号扫一遍）。 */
+/**
+ * 删掉这一跑的全部过程块（不知道写到第几块时用：按会话、跑编号扫一遍）。元数据读不出的块按编号认，且只认
+ * `<会话>.<跑>.<序号>` 整个对上的那几块：前缀对上不够（`r1` 的前缀也是 `r1.x` 的前缀）。
+ */
 export async function discardRunBlocks(store: ScopedStorage, sessionId: string, runId: string): Promise<void> {
+  const prefix = `${sessionId}.${runId}.`;
   const ids: string[] = [];
   await forEachRecord(store, RUN_BLOCK_KIND, (record) => {
     const block = blockOf(record);
-    if (block === undefined ? record.id.startsWith(`${sessionId}.${runId}.`) : block.sessionId === sessionId && block.runId === runId) ids.push(record.id);
+    const mine = block === undefined
+      ? record.id.startsWith(prefix) && /^\d+$/u.test(record.id.slice(prefix.length))
+      : block.sessionId === sessionId && block.runId === runId;
+    if (mine) ids.push(record.id);
   });
   for (const id of ids) await store.discard({ kind: RUN_BLOCK_KIND, id });
 }
 
+/** 清除会话时删掉它名下所有过程块，包括崩在「已并、未删」之间、或断口后面留下的。只有这里整种列块。 */
 export async function discardSessionRunBlocks(store: ScopedStorage, sessionId: string, beforeWrite: () => void): Promise<void> {
   const ids: string[] = [];
   await forEachRecord(store, RUN_BLOCK_KIND, (record) => {
