@@ -3,6 +3,7 @@
 - **状态**：`planned`（2026-11-28 立项并扩编；2026-11-29 同步 Molis Work 决定 70 的用户补充裁决，见 §1.3；对应消费 App Molis Work 决定 70 第 `113-7` 批；上游审计与施工基线为 `origin/main` `8c80bab3` / `@prologue/sdk@0.1.0-rc.4`，已含 PR `#140`–`#146`；本扩编版已完整合入四路深度专项审计——**A. 权限默认长期有效 + 行为即授权 + 跨时间收口**、**B. 去插件版本 / 唯一 UUID / 去运行时 Schema 硬锁**、**C. 16 项过度分类与平行抽象收口（`PS-01` ～ `PS-16`，额外省 ~6.1K–9.0K 生产行 → 总计净减 ~11K–16K 生产行）**、**D. 同作用域跨能力默认有权（`via: "scope_default"`）与不干涉原则（`XC-P01` ～ `XC-P28`）**——以及盲区复查补齐（**`BLIND-17`** 企业代理/`NODE_EXTRA_CA_CERTS` 出网透传与 **`BLIND-19`** 推理模型协议参数与 0 字节首包前断流重试）与消费 App「**平台-插件彻底解耦**」的 SDK 侧对称约束（仅定义统一执行/`AbortSignal` 取消/流式分块/分页/事件总线原语 + 五条硬安全底线与 `L5` 物理/DoS 底线，零硬编码业务大小/条数/长度/刷新轮询上限与消费侧插件特例），100% 保持五条硬安全底线零削弱；不改变 [`requirement-order.md`](./requirement-order.md) 中既有 `[x]`/`[~]` 勾选状态，开工前切为唯一 `active` 短合同分波次推进）
 - **所属队列与总则**：遵循 [`AGENTS.md`](../../AGENTS.md)（含 §3.5.1 五条硬安全底线、防线前移、权限默认长期有效/行为即授权、UUID 无版本、反过度分类、同域跨能力默认有权与不干涉原则及 SDK 原语对称解耦铁律、§3.7 插件/装配/配置、§6.12 三问门槛/零死代码/废除机械行数锁）、[`GOAL.md`](../../GOAL.md)、[`architecture.md`](../product/architecture.md)、[`harness-optimization-plan.md`](./harness-optimization-plan.md) 与 [`requirement-order.md`](./requirement-order.md)；全部实现严格落在 [`packages/sdk/src/README.md`](../../packages/sdk/src/README.md) 封闭的 29 个 SDK 模块、4 个顶层入口及 `crates/prologue-host-{contract,tauri}/` 内，**不新增第 30 个模块**。
 - **单次换包协同（`D-62`）**：本合同在 `molis-prologue` 主干一次性完成全 29 模块 + 双 Rust Crates 松绑、窗口 A 剩余未上项（`A1`/`A3` 与控制面/Tauri 真缺陷修复，**彻底删除 A4 过激熔断器**）、权限持久化/同域默认有权/去版本去 Schema 锁/16 项过度分类收口与测试/CI 瘦身；经用户确认具名 `main` 提交后，消费 App Molis Work 在第 `113-7` 批执行**唯一一次 `vendor/prologue-sdk/` 换包**（同时吃进 PR `#142`–`#146` 与窗口 A，免除第 `91-2` 批重复换包）。Work 侧施工先后见 §1.3 第 6 条（先合 `113-3A` 合同与身份先行）。
+- **上游收口（2026-11-30）**：113-7 在上游 `molis-prologue` 已收口，本合同此后不再开新刀；消费侧换包所用的具名 `main` 提交待用户确认。最后一个改 Work 接口的 PR 是 #199（`909b992a4aa187c72e627e6abfe99fee28ca762b`）。各刀 PR：R1 #151–#160；R2 #161、#162、#165、#166、#167、#168、#170、#171、#172；R3 #173、#174、#177、#178、#179；R4 按刀号：R4-01 #195、R4-02 #201、R4-03 #190、R4-04 #204、R4-05 #181、R4-06 #208、R4-07 #175、R4-08 #207、R4-09 #213、R4-10 #214、R4-11 #212、R4-12a #211、R4-12b #206、R4-13 #194、R4-14 #192、R4-15 #176、R4-16 #203、R4-17 #182、R4-18 #205、R4-19 #210、R4-20 #209；R5：#180（rootRef）、#183 / #186（记忆授权）、#184（子代理承接）、#188（记忆单表）、#189 / #191 / #193 / #197（Host 合同）、#198（行为尾巴）、#199（错误码 / 导出清扫）、#200（模型建会话挂树）、#215 / #216（§6.3 测试归拢）及本次文档收尾。Work 要跟着改的接口与行为见 [113-7 换包清单](./slimming-batch-113-work-swap.md)（A 节 + 分片索引即全集），没做的项见 [未做清单](./slimming-batch-113-work-swap/not-done.md)。§6.1 中 `workspace-secret-scan` 一行作废、`ask-user-fields.live` 迁出一处过时，理由见未做清单「113-7 收口汇总」。
 
 ---
 
@@ -504,7 +505,7 @@
 ### 6.1 直接删除 / 迁出测试树的 28 个 TS 文件（+ 1,368L 重复快照）
 
 1. **7 个锁死已删规则 / 已删整文件的测试（整删）**：
-   - `packages/sdk/test/workspace-secret-scan.test.ts` & `workspace-secret-scan.live.test.ts`（`D-31`）
+   - ~~`packages/sdk/test/workspace-secret-scan.test.ts` & `workspace-secret-scan.live.test.ts`（`D-31`）~~ **作废（2026-11-30 收口）**：写前拦真密钥（`HARD_SECRET_PATTERNS`）仍在，属底线拒绝测试，测试保留，见 [未做清单「113-7 收口汇总」](./slimming-batch-113-work-swap/not-done.md#113-7-收口汇总)
    - `packages/sdk/test/circuit-breaker.test.ts` & `circuit-breaker.live.test.ts`（`D-32`）
    - `packages/sdk/test/host-command-hard-deny.test.ts`（`D-20`，将 `sudo`/`mkfs`/越界删并入 `host-command-path.test.ts`）
    - `packages/sdk/test/intervene.test.ts`（随整删 `session/core/intervene.ts`，`PS-14`）
@@ -519,7 +520,7 @@
 3. **4 个纯 `MemoryHost` 假 Live 完全重复（整删）**：
    - `code-mode.live.test.ts`、`handoff.live.test.ts`、`notify.live.test.ts`、`skill-recipe.live.test.ts`（零 `NodeHost`、零子进程，纯用 `createMemoryHost()` 复读同名 `.test.ts`）
 4. **11 个长期僵尸 `MINIMAX_API_KEY` 外网 Live（迁出 `packages/sdk/test/` → `evals/live-provider/`）**：
-   - `approval-attribution.live.test.ts`、`approval-lands.live.test.ts`、`ask-user-fields.live.test.ts`、`board-shared.live.test.ts`、`character-persona.live.test.ts`、`function-engine.live.test.ts`、`host-headless.live.test.ts`、`image-generation.live.test.ts`、`inbound-screening.live.test.ts`、`s2-readonly-agent.live.test.ts`、`scenarios.live.test.ts`（删去与确定性单测重复的 7 个，仅留 2–3 个端到端冒烟）；另将 3 个本机 GUI/RAM 盘测试（`computer-use.live`、`desktop-computer-use.live`、`host-storage-full.live`）迁至独立 `test:os-smoke`，消灭 `quality.mjs` 手工黑名单。
+   - `approval-attribution.live.test.ts`、`approval-lands.live.test.ts`、~~`ask-user-fields.live.test.ts`~~（**过时**：不出网的 Node Host 重启测试，不迁 evals，见 [未做清单「113-7 收口汇总」](./slimming-batch-113-work-swap/not-done.md#113-7-收口汇总)）、`board-shared.live.test.ts`、`character-persona.live.test.ts`、`function-engine.live.test.ts`、`host-headless.live.test.ts`、`image-generation.live.test.ts`、`inbound-screening.live.test.ts`、`s2-readonly-agent.live.test.ts`、`scenarios.live.test.ts`（删去与确定性单测重复的 7 个，仅留 2–3 个端到端冒烟）；另将 3 个本机 GUI/RAM 盘测试（`computer-use.live`、`desktop-computer-use.live`、`host-storage-full.live`）迁至独立 `test:os-smoke`，消灭 `quality.mjs` 手工黑名单。
 
 ### 6.2 改写 / 反转断言 / 简化的 97+ 个 TS 文件 + 3 个 Rust 文件（5+ 用例）
 

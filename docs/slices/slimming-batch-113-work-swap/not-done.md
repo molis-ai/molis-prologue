@@ -150,8 +150,8 @@
 
 收口时（文档收尾那一刀）补登的条目：前面各组没有合适位置的放这里。
 
-- **合同 §6.1 `workspace-secret-scan` 那一行作废，测试保留**（[slimming-batch-113.md](../slimming-batch-113.md) §6.1 第 1 组）：合同把 `workspace-secret-scan.test.ts` / `.live.test.ts` 列为「锁死已删规则」整删。`D-31` 删掉的是假测试密钥正则硬拦等几项；写前拦**真**密钥（`HARD_SECRET_PATTERNS`，关不掉、减不掉）仍在源码里，属于底线 #1 / #2 的拒绝测试，所以测试保留。live 那份现在在 workspace-node.live 的 `workspace-secret-scan` 段（#216），非 live 那份仍在原位。这一条不算「没做」。
-- **合同 §6.1 `ask-user-fields.live` 迁出 evals 那一处过时，不迁**（同上 §6.1 第 4 组）：合同把它列进「长期僵尸 `MINIMAX_API_KEY` 外网 live」，实际它不出网，是真实 Node Host、真实磁盘上带类型问卷跨重启落盘读回的测试，不依赖任何密钥，所以留在测试树里。现在在 agent-node.live 的 `ask-user-fields` 段（#216）。
+- **合同 §6.1 `workspace-secret-scan` 那一行作废，测试保留**（[slimming-batch-113.md](../slimming-batch-113.md) §6.1 第 1 组）：合同把 `workspace-secret-scan.test.ts` / `.live.test.ts` 列为「锁死已删规则」整删。`D-31` 删掉的是假测试密钥正则硬拦等几项；写前拦**真**密钥（`HARD_SECRET_PATTERNS`，关不掉、减不掉）仍在源码里，属于底线 #1 / #2 的拒绝测试，所以测试保留。live 那份现在在 [workspace-node.live.test.ts](../../../packages/sdk/test/workspace-node.live.test.ts) 的 `workspace-secret-scan` 段（#216），非 live 那份仍是 [workspace-secret-scan.test.ts](../../../packages/sdk/test/workspace-secret-scan.test.ts)。这一条不算「没做」。
+- **合同 §6.1 `ask-user-fields.live` 迁出 evals 那一处过时，不迁**（同上 §6.1 第 4 组）：合同把它列进「长期僵尸 `MINIMAX_API_KEY` 外网 live」，实际它不出网，是真实 Node Host、真实磁盘上带类型问卷跨重启落盘读回的测试，不依赖任何密钥，所以留在测试树里。现在在 [agent-node.live.test.ts](../../../packages/sdk/test/agent-node.live.test.ts) 的 `ask-user-fields` 段（#216）。
 - **下一批接口窗口候选（前面各组没记过的）**：
   - 删错误码 `GUARDRAIL_FAILED`：护栏超时只在 SDK 内部构造这个错误、取其消息交给 `guardrailOnError`，App 收不到这个码。
   - 轮次用尽的码由 `TOOL_FAILED` 改为 `AGENT_BUDGET_EXCEEDED`（与其余预算同一类终态，见 [agent-loop-defaults](./agent-loop-defaults.md) D 节）。
