@@ -52,6 +52,7 @@ export function runtimeSubagents(scope: RuntimeScope): Runtime["subagents"] {
         // against the child session when it was dispatched (see `RunPermissions.bind`), across the parent's end and restarts.
         startRun: (start, assertCurrent) => runtimeStartAgentRun(scope, start, assertCurrent, acceptance),
         barrier: scope.childStartBarrier,
+        boards: { store: boards, limits: scope.runtimeConfig.orchestration.board, now: async () => (await scope.runtime.readClock()).wallTimeMs },
         onSettled: (handle, report) => { void subagentWriteback(scope, handle.parentSession).onChildSettled(handle, report); },
         onInput: (handle, inputId) => subagentWriteback(scope, handle.parentSession).onUserInput(handle, inputId),
       });

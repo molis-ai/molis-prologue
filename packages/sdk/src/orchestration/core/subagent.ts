@@ -439,6 +439,11 @@ export interface SubagentRegistry {
   /** 续跑那一跑走到终态：记下这一次的结果，登记表回到终态。 */
   recordContinuationEnd(ref: ExactRef<"subagent">, report: SubagentReport): void;
   /**
+   * 子任务在板上那一步挪到了新的一代（续跑重开或交还、起跑被拒后交还，113-7 G2）：记下它现在的位置，
+   * 下一次核权威看的是这一代。只改这一项，不动状态和尝试。
+   */
+  recordAuthority(ref: ExactRef<"subagent">, authority: SubagentAuthority): void;
+  /**
    * 这一个的结果。**走到终态才给**，已经结束的立刻就给。
    *
    * 和 `wait` 的分工：那一个等的是一批（任意一个 / 全部），要一个

@@ -1,6 +1,6 @@
 import type { PolicySnapshot } from "../../effect-policy/core/index.js";
 import { freezeQueuedChoice } from "../../agent/core/index.js";
-import { childControls } from "./subagent-completion.js";
+import { childControls, handBackStep } from "./subagent-completion.js";
 /**
  * **继续一个结束的子代理：同一子任务的新尝试。**
  *
@@ -11,7 +11,7 @@ import type { Runtime } from "./runtime.js";
 import type { AgentControl, AgentStartInput } from "../../agent/core/index.js";
 import type { StartRunInput } from "../../model/core/index.js";
 import { createPrologueError, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
-import { assertReportIsBounded, type SubagentEnvelope, type SubagentHandle, type SubagentRegistry, type SubagentReport } from "../../orchestration/core/index.js";
+import { assertReportIsBounded, type BoardLimits, type SubagentAuthority, type SubagentEnvelope, type SubagentHandle, type SubagentRegistry, type SubagentReport, type TaskBoardStore } from "../../orchestration/core/index.js";
 import { subagentReportStateFromEvent, type ChildStartBarrier } from "../../orchestration/core/index.js";
 import type { Run, SessionOpeningReader } from "../../session/core/index.js";
 import { assertSubagentAuthority, requireSubagentTarget, type SubagentTarget } from "../../orchestration/core/index.js";
@@ -154,6 +154,8 @@ export async function continueSubagent(input: {
   readonly onInput?: (handle: SubagentHandle, inputId: string) => Promise<void>;
   readonly startRun?: (input: Parameters<Runtime["startAgentRun"]>[0], assertCurrent?: () => void) => ReturnType<Runtime["startAgentRun"]>;
   readonly barrier?: ChildStartBarrier;
+  /** The board the child's step is on: the new attempt is opened and bound there (113-7 G2). */
+  readonly boards: { readonly store: TaskBoardStore; readonly limits: BoardLimits; readonly now: () => Promise<number> };
 }): Promise<{ readonly run: Run; readonly control: AgentControl; readonly policy: PolicySnapshot }> {
   const handle = input.registry.get(input.child);
   if (handle === undefined) {
@@ -163,7 +165,13 @@ export async function continueSubagent(input: {
     throw createPrologueError("SUBAGENT_STILL_RUNNING", `Subagent "${input.child.id}" is still running; wait for it or stop it before continuing.`);
   }
   const expected = input.expected === undefined ? undefined : structuredClone(input.expected);
-  const assertCurrent = expected === undefined ? undefined : () => assertSubagentAuthority(input.runtime.boards, handle, input.registry);
+  /*
+   * The step this attempt holds. Reopening it for the new attempt moves it to a new generation, so the authority checks
+   * after that read the moved one, not the one the finished attempt left.
+   */
+  let authority: SubagentAuthority | undefined = handle.authority;
+  const withAuthority = (one: SubagentHandle): SubagentHandle => authority === undefined ? one : { ...one, authority };
+  const assertCurrent = expected === undefined ? undefined : () => assertSubagentAuthority(input.runtime.boards, withAuthority(handle), input.registry);
   if (expected !== undefined) {
     requireSubagentTarget(input.registry, { child: input.child, ...expected });
     assertCurrent!();
@@ -188,6 +196,7 @@ export async function continueSubagent(input: {
   const childRef = Object.freeze({ ...handle.ref });
   const release = claimContinuation(input.registry, childRef);
   let startedRun: Run | undefined;
+  let handBack: ((state: string) => Promise<void>) | undefined;
   try {
     if (renewed !== undefined) {
       const workspace = input.runtime.workspace;
@@ -200,15 +209,35 @@ export async function continueSubagent(input: {
     const assertDispatch = renewal === undefined ? assertCurrent : () => {
       const target = expected!;
       const current = requireSubagentTarget(input.registry, { ...target, child: childRef, expectedRun: startedRun?.ref ?? target.expectedRun });
-      assertSubagentAuthority(input.runtime.boards, current, input.registry);
+      assertSubagentAuthority(input.runtime.boards, withAuthority(current), input.registry);
       if (requireRenewedRoot(input.runtime, handle, renewal, requestedAgent.sandbox) !== renewed) {
         throw createPrologueError("SUBAGENT_ESCALATION", "The renewed workspace changed while preparing the attempt.");
       }
     };
     assertDispatch?.();
+    /*
+     * A continuation is a new attempt of the same subtask, on the same step (113-7 G2): the step comes back to the child
+     * (reopened when it had ended, handed over when the dispatcher holds it), and the run opens and binds its attempt
+     * there like any bound run. A child dispatched before steps were recorded has none to reopen.
+     */
+    if (authority === undefined) {
+      throw createPrologueError("SUBAGENT_ESCALATION", "This child has no retained task authority; nothing was started.");
+    }
+    const step = authority;
+    const reopened = await input.boards.store.resume({ ref: step.board, nodeId: step.node, session: handle.session,
+      note: "the app continued this subtask", atMs: await input.boards.now(), limits: input.boards.limits });
+    const held = reopened.nodes.find((one) => one.id === step.node)!;
+    authority = Object.freeze({ ...step, generation: held.generation });
+    // Wherever the step ends up (handed back or not), the registry records it: the next continuation checks that generation.
+    handBack = (state: string): Promise<void> => handBackStep({
+      boards: input.boards, ref: step.board, step: { node: step.node, generation: authority!.generation }, above: held.parent,
+      child: handle.session, parentSession: handle.parentSession, childKey: handle.key, state,
+      onHandback: (generation) => { authority = Object.freeze({ ...authority!, generation }); },
+    }).catch(() => undefined).then(() => { input.registry.recordAuthority(childRef, authority!); });
     input.barrier?.hold(handle.session.id);
     const started = await (input.startRun ?? input.runtime.startAgentRun)({
       session,
+      collaboration: { board: step.board.id, node: step.node },
       ...(root === undefined ? {} : { rootRef: root }),
       ...(input.history === undefined ? {} : { history: input.history }),
       ...(queued === undefined ? {} : { queued }),
@@ -216,6 +245,11 @@ export async function continueSubagent(input: {
       start,
       agent: {
         ...agent,
+        /*
+         * The board keeps one attempt per start key on a step. Every continuation is a new attempt on a new generation, so
+         * its key there is scoped to that generation: the same key again is a new attempt, as continuations always were.
+         */
+        ...(agent.idempotencyKey === undefined ? {} : { idempotencyKey: `${agent.idempotencyKey}#g${String(authority.generation)}` }),
         ...(renewed === undefined ? {} : { sandbox: requestedAgent.sandbox ?? renewed.posture }),
         ...(handle.character === undefined ? {} : { characterRef: handle.character }),
       },
@@ -228,7 +262,7 @@ export async function continueSubagent(input: {
     let settleReport!: (report: SubagentReport) => void;
     const settled = new Promise<SubagentReport>((resolve) => { settleReport = resolve; });
     void settled.catch(() => undefined);
-    const controls = childControls(started, settled, undefined, input.onInput);
+    const controls = childControls(started, settled, () => authority!, input.onInput);
     /*
      * 这一跑收工时把登记表带回终态：续跑也是同一个子任务的一次尝试，它的
      * 结果同样要落得下。正文只留最后一段助手发言——和派出的回报同一条口径。
@@ -252,9 +286,12 @@ export async function continueSubagent(input: {
           },
           max,
         );
-        input.registry.recordContinuationEnd(childRef, report);
-        settleReport(report);
-        input.onSettled?.({ ...handle, run: started.run.ref, ...(root === undefined ? {} : { root }), state }, report);
+        // What the attempt leaves unfinished goes back to the dispatcher, as after the dispatch's own attempt.
+        void handBack!(state).then(() => {
+          input.registry.recordContinuationEnd(childRef, report);
+          settleReport(report);
+          input.onSettled?.({ ...handle, run: started.run.ref, ...(root === undefined ? {} : { root }), state }, report);
+        });
       }
     });
     await input.registry.recordAttempt(childRef, started.run.ref, controls, renewal?.current);
@@ -264,6 +301,8 @@ export async function continueSubagent(input: {
   } catch (error) {
     input.barrier?.abort(handle.session.id);
     await startedRun?.cancel().catch(() => undefined);
+    // Reopened but never started: the step goes back to the dispatcher, as after an attempt that ends unfinished.
+    if (startedRun === undefined) await handBack?.("refused");
     throw error;
   } finally {
     release();

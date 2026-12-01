@@ -90,6 +90,32 @@ export class BoardOwnership {
       return view(held);
     });
   };
+  resume: TaskBoardStore['resume'] = async (input) => {
+    const { serially, guard, save, announce, limitsOf } = this.repository;
+    return serially(input.ref.id, async () => {
+      const held = guard(input.ref, undefined, [input.nodeId]);
+      const node = held.nodes.get(input.nodeId);
+      if (node === undefined) {
+        throw createPrologueError("TASKBOARD_NOT_FOUND", `This board has no node "${input.nodeId}".`);
+      }
+      if (node.state === "needs-reconciliation" || node.state === "waiting") {
+        throw createPrologueError("TASKBOARD_CONFLICT", `"${node.id}" is ${node.state}; settle it before the subagent continues on it.`);
+      }
+      const mine = node.assignee?.kind === "session" && node.assignee.id === input.session.id;
+      const reopen = isTerminal(node.state) || node.state === "blocked";
+      const limits = limitsOf(input.limits);
+      const report: NodeReport = {
+        by: undefined, ...(mine ? {} : { handover: { from: node.assignee, to: input.session } }),
+        note: boundedNote(input.note, limits.maxReportChars), atMs: input.atMs,
+      };
+      held.nodes.set(node.id, { ...(reopen ? restarted(node) : handedOff(node)), assignee: input.session, reports: [...node.reports, report].slice(-limits.maxReportsPerNode) });
+      normalize(held);
+      held.version += 1;
+      await save(held);
+      announce(held, { type: reopen ? "retried" : mine ? "node-reported" : "handed-over", nodeId: node.id });
+      return view(held);
+    });
+  };
   cancelBoard: TaskBoardStore['cancelBoard'] = async ({ ref, expectedVersion }) => {
     const { serially, guard, save, announce } = this.repository;
     return serially(ref.id, async () => {

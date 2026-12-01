@@ -90,24 +90,39 @@ export function attachChildReport(input: {
      * back as its own. A step the child finished stays as it reported it. It goes to whoever holds the
      * parent's step now (the dispatching session, unless that step has since changed hands).
      */
-    const owner = (() => {
-      const holder = plan.boards.store.get(plan.ref).nodes.find((one) => one.id === plan.scope.node)?.assignee;
-      return holder?.kind === "session" ? mintRef("session", holder.id) : parentSession;
-    })();
-    void passSteps({
-      boards: plan.boards,
-      ref: plan.ref,
-      ids: [step.node],
-      scope: { node: step.node, generation: step.generation },
-      to: () => owner,
-      note: `subagent "${childKey}" ended (${state}) without finishing this step; it is back with the one that dispatched it`,
-      mayPass: (node) => !finishedStep(node.state) && node.assignee?.kind === "session" && node.assignee.id === child.ref.id,
-      passed: (_id, _from, committed) => {
-        if (owner.id === parentSession.id) input.onHandback(committed.generation);
-      },
-    }).catch(() => undefined).then(() => settleReport(report));
+    void handBackStep({ boards: plan.boards, ref: plan.ref, step, above: plan.scope.node, child: child.ref, parentSession, childKey, state,
+      onHandback: input.onHandback }).catch(() => undefined).then(() => settleReport(report));
   });
 
+}
+
+/**
+ * What a child's attempt leaves unfinished goes back to whoever holds the step above it now (the dispatching session, unless
+ * that step has since changed hands); a step the child finished stays as it reported it. Dispatch and continuation share it.
+ */
+export function handBackStep(input: {
+  readonly boards: Parameters<typeof passSteps>[0]["boards"]; readonly ref: ExactRef<"task-board">;
+  readonly step: { readonly node: string; readonly generation: number }; readonly above: string | undefined;
+  readonly child: ExactRef<"session">; readonly parentSession: ExactRef<"session">; readonly childKey: string; readonly state: string;
+  readonly onHandback: (generation: number) => void;
+}): Promise<void> {
+  const { boards, ref, step, child, parentSession } = input;
+  const owner = (() => {
+    const holder = input.above === undefined ? undefined : boards.store.get(ref).nodes.find((one) => one.id === input.above)?.assignee;
+    return holder?.kind === "session" ? mintRef("session", holder.id) : parentSession;
+  })();
+  return passSteps({
+    boards,
+    ref,
+    ids: [step.node],
+    scope: { node: step.node, generation: step.generation },
+    to: () => owner,
+    note: `subagent "${input.childKey}" ended (${input.state}) without finishing this step; it is back with the one that dispatched it`,
+    mayPass: (node) => !finishedStep(node.state) && node.assignee?.kind === "session" && node.assignee.id === child.id,
+    passed: (_id, _from, committed) => {
+      if (owner.id === parentSession.id) input.onHandback(committed.generation);
+    },
+  });
 }
 
 /** Announce only after durable registration; terminal notification reads the same registry settlement. */

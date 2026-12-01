@@ -729,6 +729,24 @@ export interface TaskBoardStore {
     readonly run: ExactRef<"run">;
   }): Promise<TaskBoard>;
   /**
+   * 续跑把一个子任务的那一步交回它自己（113-7 G2）：续跑是同一个子任务的又一次尝试，要落在原来那一步上。
+   * - 已结束的（`succeeded` / `failed` / `cancelled`）和卡住等人的 `blocked`：回到「没开工」（依赖满足就 `ready`），
+   *   代次加一，交给 `session`。**只有这条路重开做成了的那一步**；`retry` 与模型的板工具照旧「成功的不重来」。
+   * - 没结束、在别人手里（交还给了派出方）或没人：换手给 `session`，代次加一。
+   * - 已经在 `session` 手里、没结束：负责人不变，代次也加一。
+   * 每次续跑都落在新的一代上：同一个子会话前一跑的迟到写因此被拒，不会改写这一次尝试。
+   * 结果未知的（`needs-reconciliation`）先核对、挂着等待的（`waiting`）归等待模块：都报 `TASKBOARD_CONFLICT`，板一个字节不动；
+   * 终态的板报 `TASKBOARD_TERMINAL`。前一次尝试与进展都留着，另留一条进展说明（超长截断）。
+   */
+  resume(input: {
+    readonly ref: ExactRef<"task-board">;
+    readonly nodeId: string;
+    readonly session: ExactRef<"session">;
+    readonly note: string;
+    readonly atMs: number;
+    readonly limits?: BoardLimits;
+  }): Promise<TaskBoard>;
+  /**
    * 重来一个没做成的节点（`failed`、卡住等人的 `blocked`、被取消的 `cancelled`）：回到「没开工」（依赖满足就 `ready`），
    * 代次加一（原来那一跑的迟到写被拒），前一次尝试保留，留一条进展说明（可以是空串，超长截断）。
    * 结果未知的（`needs-reconciliation`）先核对，不走这里；成功的不重来。终态板不收任何改图。

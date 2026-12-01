@@ -823,7 +823,8 @@ describe("subagent-continue", () => {
         agent: { idempotencyKey: "cont-2", mode: "build", toolNames: ["read"] },
       })).rejects.toMatchObject({ code: "SUBAGENT_STILL_RUNNING" });
       await finished(continued.run);
-      expect(runtime.subagents.get(child!.ref)?.state).toBe("completed");
+      // 续跑这一跑的终态和派出那一跑一样，等板上那一步交还之后才落进登记表（113-7 G2）。
+      await vi.waitFor(() => expect(runtime.subagents.get(child!.ref)?.state).toBe("completed"));
       // 名单不给就沿用派出时那一份；网络比原来宽（父亲没开 web）就拒，不静默削。
       const third = await runtime.subagents.continue({
         child: child!.ref,
@@ -831,6 +832,7 @@ describe("subagent-continue", () => {
         agent: { idempotencyKey: "cont-3", mode: "build" },
       });
       await finished(third.run);
+      await vi.waitFor(() => expect(runtime.subagents.get(child!.ref)?.state).toBe("completed"));
       await expect(runtime.subagents.continue({
         child: child!.ref,
         start: { ...model, messages: [{ role: "user", text: "wider net" }] },
@@ -860,7 +862,9 @@ describe("subagent-continuation-safety", () => {
   });
 
   async function setup(turns: readonly { frames: readonly string[] }[]) {
-    const host = createMemoryHost({ network: { model: true }, script: { turns: turns.map(one => ({ frames: [...one.frames] })) } });
+    // The queue stays open: a test may append the next turn once it knows the board it answers on.
+    const queue = turns.map(one => ({ frames: [...one.frames] }));
+    const host = createMemoryHost({ network: { model: true }, script: { turns: queue } });
     const runtime = await createRuntime({
       app: APP,
       host,
@@ -881,7 +885,7 @@ describe("subagent-continuation-safety", () => {
       for (let i = 0; i < 200 && (runtime.subagents.list()[0]?.state ?? "running") === "running"; i += 1) await new Promise(r => setTimeout(r, 5));
       return runtime.subagents.list()[0]!;
     }
-    return { runtime, session, grant, collaboration, start, model, dispatchChild, clock: host.clock };
+    return { runtime, session, grant, collaboration, start, model, dispatchChild, clock: host.clock, queue };
   }
 
   describe("续跑的状态机与并发", () => {
@@ -918,6 +922,7 @@ describe("subagent-continuation-safety", () => {
       expect(await ctx.runtime.loadPolicySnapshot(one.policy.ref.id)).toMatchObject({ ref: one.policy.ref, fingerprint: one.policy.fingerprint, rules: one.policy.rules, posture: one.policy.posture });
       expect(one.policy.takenAtMs).toBe(ctx.clock.read().wallTimeMs);
       await finished(one.run);
+      await vi.waitFor(() => expect(ctx.runtime.subagents.get(child.ref)?.state).toBe("completed"));
       ctx.clock.advance(1000);
       const two = await ctx.runtime.subagents.continue({ child: child.ref, start: { ...model, messages: [{ role: "user", text: "x" }] }, agent: { idempotencyKey: "dup", mode: "build" } }).catch(error => error);
       const after = ctx.runtime.subagents.get(child.ref);
@@ -964,6 +969,153 @@ describe("subagent-continuation-safety", () => {
       // Budget and mounts belong to the new attempt (App-trusted); its own start clamps them.
       const renewed = await attempt({ idempotencyKey: "renewed", mode: "build", budget: { maxTurns: 3 }, mount: { sources: [], artifacts: [] } });
       await finished(renewed.run);
+      await ctx.runtime.shutdown();
+    });
+  });
+
+  describe("续跑落在原来那一步上（113-7 G2）", () => {
+    const stepOf = (ctx: Awaited<ReturnType<typeof setup>>, child: SubagentHandle) => {
+      const authority = ctx.runtime.subagents.get(child.ref)!.authority!;
+      const node = () => ctx.runtime.boards.get(authority.board).nodes.find(one => one.id === authority.node);
+      return { authority, node };
+    };
+    const continueWith = (ctx: Awaited<ReturnType<typeof setup>>, child: SubagentHandle, key: string, extra: Record<string, unknown> = {}) =>
+      ctx.runtime.subagents.continue({ child: child.ref, start: { ...ctx.model, messages: [{ role: "user", text: "carry on" }] }, agent: { idempotencyKey: key, mode: "build" }, ...extra });
+    const settled = async (ctx: Awaited<ReturnType<typeof setup>>, child: SubagentHandle) =>
+      vi.waitFor(() => expect(ctx.runtime.subagents.get(child.ref)?.state).not.toBe("running"));
+    /** What each continuation reported, in order (the registry's `settled` events). */
+    const reportsOf = (ctx: Awaited<ReturnType<typeof setup>>) => {
+      const seen: SubagentReport[] = [];
+      ctx.runtime.subagents.subscribe((event) => { if (event.type === "settled") seen.push(event.report); });
+      return seen;
+    };
+
+    it("**续跑的尝试在板上看得见**：同一步、新一代、交回孩子，尝试记着这一跑；前一代的迟到写被拒，板不动", { timeout: 30_000 }, async () => {
+      const ctx = await setup([dispatch({ instruction: "read a", idempotencyKey: "c1", tools: ["read"] }), says("first"), says("parent done"), says("again")]);
+      const child = await ctx.dispatchChild();
+      const { authority, node } = stepOf(ctx, child);
+      const earlier = node()!;
+      // The first attempt ended without finishing the step: it went back to the dispatcher.
+      expect(earlier.assignee).toMatchObject({ kind: "session", id: ctx.session.ref.id });
+      const continued = await continueWith(ctx, child, "visible");
+      await finished(continued.run);
+      await settled(ctx, child);
+      const now = node()!;
+      expect(now.generation).toBeGreaterThan(earlier.generation);
+      expect(now.attempts).toHaveLength(earlier.attempts.length + 1);
+      expect(now.attempts.slice(0, earlier.attempts.length)).toEqual(earlier.attempts);
+      const attempt = now.attempts.at(-1)!;
+      expect(attempt.run?.id).toBe(continued.run.ref.id);
+      expect(attempt.session.id).toBe(child.session.id);
+      expect(now.reports.some(one => one.note === "the app continued this subtask")).toBe(true);
+      // Unfinished again: back with the dispatcher, and the registry knows where the step is now.
+      expect(now.assignee).toMatchObject({ kind: "session", id: ctx.session.ref.id });
+      expect(ctx.runtime.subagents.get(child.ref)?.authority?.generation).toBe(now.generation);
+      // A late write carrying the first attempt's generation changes nothing.
+      const board = ctx.runtime.boards.get(authority.board);
+      await expect(ctx.runtime.boards.report({ ref: authority.board, expectedVersion: board.version, nodeId: authority.node, by: undefined,
+        session: child.session, note: "late", atMs: 1, to: "succeeded", scope: { node: authority.node, generation: earlier.generation } }))
+        .rejects.toMatchObject({ code: "TASKBOARD_STALE_GENERATION" });
+      expect(ctx.runtime.boards.get(authority.board)).toEqual(board);
+      await ctx.runtime.shutdown();
+    });
+
+    it("**续跑的那一跑里 board-report 报得进那一步**", { timeout: 30_000 }, async () => {
+      const ctx = await setup([dispatch({ instruction: "read a", idempotencyKey: "c1", tools: ["read"] }), says("first"), says("parent done")]);
+      const child = await ctx.dispatchChild();
+      const { authority, node } = stepOf(ctx, child);
+      const reports = reportsOf(ctx);
+      const versionOf = (text: string) => Number(/at version (\d+)/.exec(text)?.[1]);
+      ctx.queue.push(calls("board-read", { board: authority.board.id }));
+      const continued = await continueWith(ctx, child, "report");
+      let pushed = false;
+      continued.run.subscribe((event) => {
+        if (event.type !== "tool-result" || pushed) return;
+        pushed = true;
+        ctx.queue.push(calls("board-report", { board: authority.board.id, version: versionOf(event.text), node: authority.node, note: "continued and done", state: "succeeded" }), says("reported"));
+      });
+      await finished(continued.run);
+      await settled(ctx, child);
+      expect(pushed).toBe(true);
+      const now = node()!;
+      expect(now.state).toBe("succeeded");
+      expect(now.reports.at(-1)?.note).toBe("continued and done");
+      // A step the child finished stays with it.
+      expect(now.assignee).toMatchObject({ kind: "session", id: child.session.id });
+      expect(reports.at(-1)?.summary).toBe("reported");
+      await ctx.runtime.shutdown();
+    });
+
+    it("**做成了的、失败了的都只在续跑这条路上重开**：新一代、回到没开工交给孩子，前面的尝试和进展都留着", { timeout: 30_000 }, async () => {
+      for (const ended of ["succeeded", "failed"] as const) {
+        const ctx = await setup([dispatch({ instruction: "read a", idempotencyKey: "c1", tools: ["read"] }), says("first"), says("parent done"), says("again")]);
+        const child = await ctx.dispatchChild();
+        const { authority, node } = stepOf(ctx, child);
+        const reports = reportsOf(ctx);
+        const human = { kind: "human" as const, id: "h" };
+        for (const to of ["running", ended] as const) {
+          await ctx.runtime.boards.report({ ref: authority.board, expectedVersion: ctx.runtime.boards.get(authority.board).version, nodeId: authority.node,
+            by: undefined, human, override: true, note: to, atMs: 1, to });
+        }
+        const earlier = node()!;
+        expect(earlier.state).toBe(ended);
+        // The board's own retry still does not redo a finished step.
+        if (ended === "succeeded") {
+          await expect(ctx.runtime.boards.retry({ ref: authority.board, expectedVersion: ctx.runtime.boards.get(authority.board).version, nodeId: authority.node, atMs: 2 } as never))
+            .rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });
+        }
+        const continued = await continueWith(ctx, child, `reopen-${ended}`);
+        const reopened = node()!;
+        expect(reopened.generation).toBeGreaterThan(earlier.generation);
+        expect(reopened.reports.slice(0, earlier.reports.length)).toEqual(earlier.reports);
+        expect(reopened.attempts.slice(0, earlier.attempts.length)).toEqual(earlier.attempts);
+        await finished(continued.run);
+        await settled(ctx, child);
+        expect(node()!.attempts.at(-1)?.run?.id).toBe(continued.run.ref.id);
+        expect(reports.at(-1)?.summary).toBe("again");
+        await ctx.runtime.shutdown();
+      }
+    });
+
+    it("**整张板已经终态**：续跑拒（TASKBOARD_TERMINAL），不起跑、登记表不多一次尝试", { timeout: 30_000 }, async () => {
+      const ctx = await setup([dispatch({ instruction: "read a", idempotencyKey: "c1", tools: ["read"] }), says("first"), says("parent done"), says("must not run")]);
+      // A plan board (not standing) ends when it is cancelled; a standing one never does.
+      const plan = await ctx.runtime.boards.admit({ nodes: [{ id: "root", title: "root", dependsOn: [], onFailure: "block-for-human", assignee: ctx.session.ref }] });
+      const { run } = await ctx.runtime.startAgentRun({ session: ctx.session, rootRef: ctx.grant.ref, collaboration: { board: plan.ref.id, node: "root" }, start: ctx.start,
+        agent: { idempotencyKey: "plan-parent", mode: "build", toolNames: ["read", "dispatch-subagent"] } });
+      await finished(run);
+      await vi.waitFor(() => expect(ctx.runtime.subagents.list()[0]?.state).toBe("completed"));
+      const child = ctx.runtime.subagents.list()[0]!;
+      const { authority } = stepOf(ctx, child);
+      expect(authority.board.id).toBe(plan.ref.id);
+      await ctx.runtime.boards.cancelBoard({ ref: authority.board, expectedVersion: ctx.runtime.boards.get(authority.board).version });
+      const board = ctx.runtime.boards.get(authority.board);
+      expect(board.terminal).toBe(true);
+      await expect(continueWith(ctx, child, "on-cancelled")).rejects.toMatchObject({ code: "TASKBOARD_TERMINAL" });
+      expect(ctx.runtime.boards.get(authority.board)).toEqual(board);
+      expect(ctx.runtime.subagents.get(child.ref)?.attempts).toHaveLength(1);
+      expect(ctx.runtime.subagents.get(child.ref)?.state).toBe("completed");
+      await ctx.runtime.shutdown();
+    });
+
+    it("**起跑时被拒**：那一步交还派出方，登记表记下新的一代，下一次核对得上；被拒那次一个请求都没发", { timeout: 30_000 }, async () => {
+      const ctx = await setup([dispatch({ instruction: "read a", idempotencyKey: "c1", tools: ["read"] }), says("first"), says("parent done"), says("after the refusal")]);
+      const child = await ctx.dispatchChild();
+      const { node } = stepOf(ctx, child);
+      const reports = reportsOf(ctx);
+      const expected = { parent: { session: child.parentSession, run: child.parentRun }, expectedRun: child.run };
+      // The opening reader runs inside the start, after the step came back to the child.
+      await expect(continueWith(ctx, child, "refused", { expected, history: "session", readOpening: async () => { throw new Error("opening unavailable"); } }))
+        .rejects.toThrow("cannot be reliably attributed");
+      const after = node()!;
+      expect(after.assignee).toMatchObject({ kind: "session", id: ctx.session.ref.id });
+      expect(ctx.runtime.subagents.get(child.ref)?.authority?.generation).toBe(after.generation);
+      expect(ctx.runtime.subagents.get(child.ref)?.attempts).toHaveLength(1);
+      // The exact-target check passes on the moved step, and the next turn in the script is still unread.
+      const next = await continueWith(ctx, child, "refused", { expected });
+      await finished(next.run);
+      await settled(ctx, child);
+      expect(reports.at(-1)?.summary).toBe("after the refusal");
       await ctx.runtime.shutdown();
     });
   });
@@ -1169,8 +1321,9 @@ describe("subagent-user-input", () => {
       agent: { idempotencyKey: "stale-start", mode: "build" },
     }).catch(error => error);
     await waiting;
-    await ctx.runtime.boards.handOver({ ref: authority.board, nodeId: authority.node, from: ctx.parent.session.ref, to: ctx.child.session, note: "reassign", atMs: 2 });
-    await ctx.runtime.boards.handOver({ ref: authority.board, nodeId: authority.node, from: ctx.child.session, to: ctx.parent.session.ref, note: "take back", atMs: 3 });
+    // The continuation already took the step back to the child before reading history (113-7 G2); it leaves and returns.
+    await ctx.runtime.boards.handOver({ ref: authority.board, nodeId: authority.node, from: ctx.child.session, to: ctx.parent.session.ref, note: "reassign", atMs: 2 });
+    await ctx.runtime.boards.handOver({ ref: authority.board, nodeId: authority.node, from: ctx.parent.session.ref, to: ctx.child.session, note: "take back", atMs: 3 });
     release();
     expect(await continued).toMatchObject({ code: "TASKBOARD_STALE_GENERATION" });
     expect(ctx.runtime.subagents.get(ctx.child.ref)?.attempts).toHaveLength(1);
