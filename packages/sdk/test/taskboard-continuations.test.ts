@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createRuntime, type CollaborationHost, type Continuation, type ModelEvent, type PrologueHost, type Run, type Runtime } from "../src/index.js";
-import { createTaskBoardStore, createWaitRegistry, DEFAULT_EXTERNAL_LIMITS, describeWait, type BackgroundTask, type NodeProposal, type WaitArrangement } from "../src/orchestration/core/index.js";
+import { createContinuationDriver, createTaskBoardStore, createWaitRegistry, DEFAULT_EXTERNAL_LIMITS, describeWait, MAX_DISPATCH_REFUSAL_CODE_CHARS, MAX_DISPATCH_REFUSAL_NOTE_CHARS, type BackgroundTask, type NodeProposal, type WaitArrangement } from "../src/orchestration/core/index.js";
 import { createPrologueError, mintRef } from "../src/kernel/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
@@ -26,6 +26,36 @@ async function eligibleOn(boards: ReturnType<typeof store>, nodes: readonly Node
 }
 const continuationOf = (boards: ReturnType<typeof store>, ref: ReturnType<typeof mintRef<"task-board">>) =>
   boards.get(ref).nodes.find((one) => one.id === "a")!.continuation as Continuation;
+
+describe("接续的材料失败之后可以重来（OM-O11）", () => {
+  it("第一次放材料失败：这一次照实失败；同一个请求键再开跑时重新放，不拿缓存的失败挡住；放成了之后同键只放一次", async () => {
+    const boards = store();
+    const ref = await eligibleOn(boards);
+    const puts: string[] = [];
+    let failNext = true;
+    const driver = createContinuationDriver({
+      boards,
+      waits: { get: () => undefined },
+      material: async (_session, key) => {
+        if (failNext) {
+          failNext = false;
+          throw createPrologueError("STORAGE_UNAVAILABLE", "the delivery store is down for a moment");
+        }
+        puts.push(key);
+      },
+      reportsOf: async () => [],
+      onFailure: () => undefined,
+    });
+    const key = continuationOf(boards, ref).requestKey;
+    const start = () => driver.claimAtStart({ binding: { board: ref.id, node: "a" }, key, session: me });
+    await expect(start()).rejects.toMatchObject({ code: "STORAGE_UNAVAILABLE" });
+    expect(continuationOf(boards, ref)).toMatchObject({ state: "claimed", claim: { mode: "start" } });
+    await expect(start()).resolves.toMatchObject({ own: false });
+    expect(puts).toEqual([`continuation:${key}`]);
+    await start();
+    expect(puts).toEqual([`continuation:${key}`]);
+  });
+});
 
 describe("板上的接续：占用、放回、起来，都用接续自己的 revision 做 CAS", () => {
   it("只有一个占得到：同一个 revision 第二次占报 TASKBOARD_CONTINUATION_CONFLICT；放回 eligible 再占；交给活着的跑、吃下记 started", async () => {
@@ -300,7 +330,16 @@ describe("接续在 Runtime 里：交给活着的跑，或请 App 起跑", () =>
   });
 
   it("App 不起（预算不够）：接续 blocked、原因照抄，步骤交给人（blocked）；抛错或答复不合规矩按拒绝算（HOST_FAILED）", async () => {
-    for (const [answer, code] of [[{ refused: { code: "NO_BUDGET" } }, "NO_BUDGET"], ["nonsense", "HOST_FAILED"]] as const) {
+    const cases: readonly (readonly [unknown, string, string | undefined])[] = [
+      [{ refused: { code: "NO_BUDGET" } }, "NO_BUDGET", undefined],
+      ["nonsense", "HOST_FAILED", undefined],
+      // OM-O11: the note is for people — too long is cut, not a string is dropped; neither changes the verdict.
+      [{ refused: { code: "NO_BUDGET", note: "n".repeat(500) } }, "NO_BUDGET", `${"n".repeat(MAX_DISPATCH_REFUSAL_NOTE_CHARS - 1)}…`],
+      [{ refused: { code: "NO_BUDGET", note: 42 } }, "NO_BUDGET", undefined],
+      // The code is an identifier: a bad one in `refused` makes the whole answer unreadable; it is not read as `later`.
+      [{ refused: { code: "X".repeat(MAX_DISPATCH_REFUSAL_CODE_CHARS + 1) }, later: { code: "LATER" } }, "HOST_FAILED", undefined],
+    ];
+    for (const [answer, code, note] of cases) {
       let boardId = "";
       const { host } = gatedHost((nth) => [
         calls("t1", "board-wait", { on: [{ kind: "node", board: boardId, node: "c" }], reason: "c 的结果" }),
@@ -314,6 +353,7 @@ describe("接续在 Runtime 里：交给活着的跑，或请 App 起跑", () =>
       await w.runtime.boards.transition({ ref: w.board.ref, nodeId: "c", to: "succeeded" });
       await until(() => w.step().continuation?.state === "blocked", "the continuation being blocked");
       expect([w.step().state, w.step().continuation?.reason?.code]).toEqual(["blocked", code]);
+      expect(w.step().continuation?.reason?.note).toBe(note);
       await w.runtime.shutdown();
     }
   });

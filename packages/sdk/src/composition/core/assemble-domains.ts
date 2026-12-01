@@ -40,7 +40,7 @@ import type { ModelEvent, ResourceBinding } from "../../model/core/index.js";
 import { createCollectionRegistry } from "../../app-data/core/index.js";
 import { createFunctionRegistry, createFunctionEngine, isFunctionAttempt, type FunctionAttempt } from "../../function/core/index.js";
 import { encodeMetadata } from "../../host/core/index.js";
-import { parkedRunCheck } from "../../orchestration/core/index.js";
+import { parkedRunCheck, unknownWritesCheck } from "../../orchestration/core/index.js";
 
 /**
  * Paginate every non-tombstoned cached function result so recovery never drops records past page 1.
@@ -171,6 +171,7 @@ export function assembleDomains(
     | "recordAudit"
     | "recoveringSessions"
     | "parkedRuns"
+    | "sessionTreeEdges"
     | "boards"
     | "runSeals"
     | "resources"
@@ -307,7 +308,8 @@ export function assembleDomains(
   const sessionDeps = () => ({
     lifecycle, purgeOrchestrationRecords: scope.purgeOrchestrationRecords, onPurge: (id: string) => { scope.knownSessions.delete(id); sessionPacks.delete(id); scope.sessionDynamicTools.delete(id); scope.subagentLineage.delete(id); },
     assertMutable: () => assertReady(cells),
-    parkedCheck: (sessionId: string) => parkedRunCheck({ parked: parkedRuns, effects, boards: scope.boards, readClock: () => input.host.readClock() }, sessionId),
+    parkedCheck: (sessionId: string) => parkedRunCheck({ parked: parkedRuns, effects, boards: scope.boards, readClock: () => input.host.readClock(),
+      unknownWrites: unknownWritesCheck(effects, scope.sessionTreeEdges) }, sessionId),
     sealable: (runId: string, seal: () => Promise<void>) => { runSeals.set(runId, seal); },
     acquireRunStart: (sessionId: string) => acquireSessionStart(recoveringSessions, startingSessions, liveRuns, sessionId, freed),
     ...sessionLimits(runtimeConfig.session),

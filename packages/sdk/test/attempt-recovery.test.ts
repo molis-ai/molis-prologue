@@ -1,10 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { recoverAttempts } from "../src/orchestration/core/attempt-recovery.js";
-import { createTaskBoardStore } from "../src/orchestration/core/index.js";
-import { mintRef } from "../src/kernel/core/index.js";
+import { recoverAttempts, unknownWritesCheck } from "../src/orchestration/core/attempt-recovery.js";
+import { createParkedRuns, createTaskBoardStore, releaseParkedRun, type SessionTreeEdge, type TaskBoardStore } from "../src/orchestration/core/index.js";
+import type { EffectKind } from "../src/effect-policy/core/index.js";
+import { createPrologueError, mintRef } from "../src/kernel/core/index.js";
 import type { AuditEntry } from "../src/observability/core/index.js";
 
 const NODE = { dependsOn: [] as string[], onFailure: "block-for-human" as const };
+const none = () => false;
+
+/** 一本只有这几笔还开着的效果账：每笔只带种类和来源（会话、那一跑）。 */
+function openLedger(open: readonly { kind: EffectKind; session: string; run: string }[], issue?: Error) {
+  return {
+    openEffects: () => open.map((one) => ({ proposal: { kind: one.kind, origin: { session: one.session, run: one.run } } })),
+    effectRecoveryIssue: issue,
+  };
+}
+const edge = (session: string, parent: string): SessionTreeEdge => ({ session: { id: session }, parentSession: { id: parent } });
 
 async function boardWithRunningAttempt() {
   let n = 0;
@@ -17,11 +28,27 @@ async function boardWithRunningAttempt() {
   return { boards, ref: board.ref, version: board.version };
 }
 
+/** p（会话 P）底下的孩子步骤 p.c（会话 C）正跑着、被截断：C 那一跑是 r-c。 */
+async function childStepRunning() {
+  let n = 0;
+  const boards = createTaskBoardStore(() => `b${String(++n)}`);
+  const parent = mintRef("session", "P");
+  const child = mintRef("session", "C");
+  let board = await boards.admit({ standing: { keepFinished: 5 }, nodes: [
+    { id: "p", title: "p", ...NODE, assignee: parent },
+    { id: "p.c", title: "p.c", ...NODE, parent: "p", assignee: child },
+  ] });
+  board = await boards.beginAttempt({ ref: board.ref, expectedVersion: board.version, nodeId: "p.c",
+    attempt: { session: child, requestKey: "c", run: mintRef("run", "r-c") }, atMs: 1 });
+  board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "p.c", to: "running" });
+  return { boards, ref: board.ref, parent, child, step: () => boards.get(board.ref).nodes.find((one) => one.id === "p.c")! };
+}
+
 describe("RECOVER-03 重启对账：查不清哪些 Run 没有终态时什么都不动，记一条让人看得见", () => {
   it("unfinishedRunIds 读不出来 → 尝试仍是 running、节点不动、版本不变，ledgerFailures 多一条 RECOVERY_UNKNOWN", async () => {
     const { boards, ref, version } = await boardWithRunningAttempt();
     const ledgerFailures: AuditEntry[] = [];
-    await recoverAttempts({ boards, unfinishedRunIds: "unknown", nowMs: 5, ledgerFailures });
+    await recoverAttempts({ boards, unfinishedRunIds: "unknown", unknownWrites: none, nowMs: 5, ledgerFailures });
     expect(boards.get(ref).version).toBe(version);
     expect(boards.get(ref).nodes[0]).toMatchObject({ state: "running" });
     expect(boards.get(ref).nodes[0]?.attempts[0]?.state).toBe("running");
@@ -29,15 +56,112 @@ describe("RECOVER-03 重启对账：查不清哪些 Run 没有终态时什么都
     expect(ledgerFailures[0]).toMatchObject({ kind: "collaboration-attempt-failed", code: "RECOVERY_UNKNOWN" });
   });
 
-  it("读得出来：Run 在没有终态的集合里 → 待对账；不在 → settled；板已终态不碰", async () => {
-    const interrupted = await boardWithRunningAttempt();
-    await recoverAttempts({ boards: interrupted.boards, unfinishedRunIds: new Set(["r-1"]), nowMs: 5, ledgerFailures: [] });
-    expect(interrupted.boards.get(interrupted.ref).nodes[0]).toMatchObject({ state: "needs-reconciliation" });
-    expect(interrupted.boards.get(interrupted.ref).nodes[0]?.attempts[0]).toMatchObject({ state: "needs-reconciliation", reason: { code: "RUN_INTERRUPTED" }, settledAtMs: 5 });
+  it("读得出来：被截断的 Run 带着结果未知的写（或效果账读不全）→ 待对账；不在没终态的集合里 → settled", async () => {
+    for (const ledger of [
+      openLedger([{ kind: "external_send", session: "s-1", run: "r-1" }]),
+      openLedger([], new Error("the effect ledger could not be read in full")),
+    ]) {
+      const interrupted = await boardWithRunningAttempt();
+      await recoverAttempts({ boards: interrupted.boards, unfinishedRunIds: new Set(["r-1"]), unknownWrites: unknownWritesCheck(ledger, () => []), nowMs: 5, ledgerFailures: [] });
+      expect(interrupted.boards.get(interrupted.ref).nodes[0]).toMatchObject({ state: "needs-reconciliation" });
+      expect(interrupted.boards.get(interrupted.ref).nodes[0]?.attempts[0]).toMatchObject({ state: "needs-reconciliation", reason: { code: "RUN_INTERRUPTED" }, settledAtMs: 5 });
+    }
 
     const ended = await boardWithRunningAttempt();
-    await recoverAttempts({ boards: ended.boards, unfinishedRunIds: new Set(), nowMs: 5, ledgerFailures: [] });
+    await recoverAttempts({ boards: ended.boards, unfinishedRunIds: new Set(), unknownWrites: none, nowMs: 5, ledgerFailures: [] });
     expect(ended.boards.get(ended.ref).nodes[0]).toMatchObject({ state: "running" });
     expect(ended.boards.get(ended.ref).nodes[0]?.attempts[0]).toMatchObject({ state: "settled" });
+  });
+});
+
+describe("OM-O10 被截断却没有结果未知的写：不进对账，步骤回 blocked、孩子的步骤交还派出方", () => {
+  it("别的会话、别的 Run 的未知写和这一跑的只读都不算；尝试 settled（RUN_INTERRUPTED），节点 blocked，可直接 retry；再跑一次恢复什么都不动", async () => {
+    const { boards, ref } = await boardWithRunningAttempt();
+    const ledger = openLedger([{ kind: "external_send", session: "s-other", run: "someone-else" }, { kind: "read", session: "s-1", run: "r-1" }]);
+    await recoverAttempts({ boards, unfinishedRunIds: new Set(["r-1"]), unknownWrites: unknownWritesCheck(ledger, () => []), nowMs: 5, ledgerFailures: [] });
+    const node = boards.get(ref).nodes[0]!;
+    expect(node.state).toBe("blocked");
+    expect(node.attempts[0]).toMatchObject({ state: "settled", reason: { code: "RUN_INTERRUPTED" }, settledAtMs: 5 });
+    const version = boards.get(ref).version;
+    await recoverAttempts({ boards, unfinishedRunIds: new Set(["r-1"]), unknownWrites: none, nowMs: 6, ledgerFailures: [] });
+    expect(boards.get(ref).version).toBe(version);
+    const retried = await boards.retry({ ref, expectedVersion: version, nodeId: "a", note: "", atMs: 7 });
+    expect(retried.nodes[0]?.state).toBe("ready");
+  });
+
+  it("孩子的步骤：blocked 之后交还派出方（父步骤的负责人）", async () => {
+    const { boards, parent, child, step } = await childStepRunning();
+    await recoverAttempts({ boards, unfinishedRunIds: new Set(["r-c"]), unknownWrites: none, nowMs: 5, ledgerFailures: [] });
+    expect(step()).toMatchObject({ state: "blocked", assignee: parent });
+    expect(step().reports.at(-1)).toMatchObject({ handover: { from: child, to: parent } });
+  });
+});
+
+describe("底线 #3：子树里有结果未知的写，被截断的那一步照旧进对账，不能重试或改派", () => {
+  it("P→C→G：孙辈 G 有一笔在飞的 external_send，C 的尝试与步骤都进 needs-reconciliation、不交还；兄弟会话的未知写不算", async () => {
+    const tree = [edge("C", "P"), edge("G", "C"), edge("S", "P")];
+    const grandchild = await childStepRunning();
+    await recoverAttempts({ boards: grandchild.boards, unfinishedRunIds: new Set(["r-c"]), nowMs: 5, ledgerFailures: [],
+      unknownWrites: unknownWritesCheck(openLedger([{ kind: "external_send", session: "G", run: "r-g" }]), () => tree) });
+    expect(grandchild.step()).toMatchObject({ state: "needs-reconciliation", assignee: grandchild.child });
+    expect(grandchild.step().attempts[0]).toMatchObject({ state: "needs-reconciliation", reason: { code: "RUN_INTERRUPTED" } });
+    await expect(grandchild.boards.retry({ ref: grandchild.ref, expectedVersion: grandchild.boards.get(grandchild.ref).version, nodeId: "p.c", note: "", atMs: 6 })).rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });
+
+    // A session the model made under C (session-create / session-fork) is part of C's subtree too.
+    const linked = await childStepRunning();
+    await recoverAttempts({ boards: linked.boards, unfinishedRunIds: new Set(["r-c"]), nowMs: 5, ledgerFailures: [],
+      unknownWrites: unknownWritesCheck(openLedger([{ kind: "destructive", session: "M", run: "r-m" }]), () => [...tree, edge("M", "C")]) });
+    expect(linked.step().state).toBe("needs-reconciliation");
+
+    const sibling = await childStepRunning();
+    await recoverAttempts({ boards: sibling.boards, unfinishedRunIds: new Set(["r-c"]), nowMs: 5, ledgerFailures: [],
+      unknownWrites: unknownWritesCheck(openLedger([{ kind: "external_send", session: "S", run: "r-s" }]), () => tree) });
+    expect(sibling.step()).toMatchObject({ state: "blocked", assignee: sibling.parent });
+  });
+});
+
+describe("停放的跑不再等题：按此刻的子树判", () => {
+  it("子树里没有未知写 → 步骤 blocked 并交还；孙辈有一笔在飞的写 → 步骤与尝试进 needs-reconciliation、不交还", async () => {
+    const tree = [edge("C", "P"), edge("G", "C")];
+    for (const [open, expected] of [
+      [[], "blocked"],
+      [[{ kind: "external_send" as const, session: "G", run: "r-g" }], "needs-reconciliation"],
+    ] as const) {
+      const { boards, parent, child, step } = await childStepRunning();
+      const parked = createParkedRuns();
+      parked.byRun.set("r-c", { session: "C", pending: "q-1" });
+      await releaseParkedRun({ boards, parked, atMs: 5, unknownWrites: unknownWritesCheck(openLedger(open), () => tree) }, mintRef("run", "r-c"));
+      expect(parked.byRun.has("r-c")).toBe(false);
+      expect(step().state).toBe(expected);
+      expect(step().assignee).toEqual(expected === "blocked" ? parent : child);
+      expect(step().attempts[0]).toMatchObject({ state: expected === "blocked" ? "settled" : "needs-reconciliation", reason: { code: "RUN_INTERRUPTED" } });
+    }
+  });
+});
+
+describe("中途崩溃不卡死：收场写到一半断了，下一次恢复照样走完", () => {
+  it("尝试那一笔写不下去：节点已 blocked 并交还，尝试还开着；再恢复一次收掉尝试，不重复交还", async () => {
+    const { boards, parent, step } = await childStepRunning();
+    let failOnce = true;
+    const flaky: TaskBoardStore = {
+      ...boards,
+      settleAttempt: async (input) => {
+        if (failOnce) {
+          failOnce = false;
+          throw createPrologueError("STORAGE_UNAVAILABLE", "the board store went away mid-way");
+        }
+        return boards.settleAttempt(input);
+      },
+    };
+    const ledgerFailures: AuditEntry[] = [];
+    await recoverAttempts({ boards: flaky, unfinishedRunIds: new Set(["r-c"]), unknownWrites: none, nowMs: 5, ledgerFailures });
+    expect(ledgerFailures).toEqual([expect.objectContaining({ kind: "collaboration-attempt-failed", code: "STORAGE_UNAVAILABLE" })]);
+    expect(step()).toMatchObject({ state: "blocked", assignee: parent });
+    expect(step().attempts[0]?.state).toBe("running");
+
+    await recoverAttempts({ boards: flaky, unfinishedRunIds: new Set(["r-c"]), unknownWrites: none, nowMs: 6, ledgerFailures: [] });
+    expect(step()).toMatchObject({ state: "blocked", assignee: parent });
+    expect(step().attempts[0]).toMatchObject({ state: "settled", reason: { code: "RUN_INTERRUPTED" } });
+    expect(step().reports.filter((one) => one.handover !== undefined)).toHaveLength(1);
   });
 });

@@ -9,7 +9,7 @@ import { assertClockAdvanced, mintRef } from "../../kernel/core/index.js";
 import { openSession, listUnfinishedRuns } from "../../session/core/index.js";
 import { recoverSubagents } from "../../orchestration/core/index.js";
 import { recoverSubagentMessages } from "./subagent-message-recovery.js";
-import { recoverAttempts } from "../../orchestration/core/index.js";
+import { recoverAttempts, unknownWritesCheck } from "../../orchestration/core/index.js";
 
 /**
  * 把落盘的东西读回来：血缘、尝试账、Goal、资产、板、投递、后台命令、等待、队列、
@@ -18,7 +18,7 @@ import { recoverAttempts } from "../../orchestration/core/index.js";
  * **不读就等于每次重启都是空的**。这一相是异步的，而且**顺序有意义**：后台命令要先于
  * 等待读回，等待检查要在读回之后，子任务恢复要在 Session 依赖就位之后。
  */
-export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" | "background" | "boards" | "cells" | "clockMs" | "delivery" | "effects" | "functionEngine" | "goals" | "input" | "ledgerFailures" | "queue" | "resources" | "runtimeConfig" | "sessionDeps" | "store" | "subagentRegistry" | "subagentStore" | "sessionLinks" | "subagentLineage" | "knownSessions" | "waits" | "continuations" | "checkLane" | "parkedRuns" | "runPermissions">): Promise<void> {
+export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" | "background" | "boards" | "cells" | "clockMs" | "delivery" | "effects" | "functionEngine" | "goals" | "input" | "ledgerFailures" | "queue" | "resources" | "runtimeConfig" | "sessionDeps" | "store" | "subagentRegistry" | "subagentStore" | "sessionLinks" | "sessionTreeEdges" | "subagentLineage" | "knownSessions" | "waits" | "continuations" | "checkLane" | "parkedRuns" | "runPermissions">): Promise<void> {
   const {
     input, runtimeConfig, cells, store, resources, effects, subagentStore, subagentRegistry, goals,
     boards, queue, delivery, clockMs, background, waits, artifacts, functionEngine, sessionDeps, ledgerFailures, continuations, checkLane, parkedRuns,
@@ -67,8 +67,10 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
   await waits.check(await clockMs());
   /*
    * 子任务关系从 Host 读回来。Runtime 创建完成后，同步 list/get 就能
-   * 查到；终态以原子 Run 的已提交事实为准，未知的标对账，不自动重派。
+   * 查到；终态以原子 Run 的已提交事实为准，没有可靠终态的收成失败——子树里有结果未知的写时投影仍是对账——不自动重派。
+   * 效果账读不全时说不清有没有未知写，那几笔照旧落对账。
    */
+  const effectsReadable = effects.effectRecoveryIssue === undefined;
   /*
    * 那本账读不出来**不拦住建 Runtime**。
    *
@@ -99,6 +101,8 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
     restore: (entry) => subagentRegistry.restore(entry),
     openSession: (ref) => openSession(sessionDeps(), ref),
     unfinishedRunIds,
+    effectsReadable,
+    parkedRunIds: new Set(parkedRuns.byRun.keys()),
     maxSummaryChars: runtimeConfig.orchestration.maxReportSummaryChars,
     // Depth lives only in the process that dispatched; rebuild it from the persisted parent chain so a continuation after
     // restart keeps the sandbox ceiling and the maxDepth accounting it had at dispatch time.
@@ -106,8 +110,9 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
   });
   subagentRegistry.refreshCurrentProjection();
   await recoverSubagentMessages(scope);
-  // 板上没收场的尝试在这里关账：Run 不会复活，所以不留永远 `running` 的尝试（节点怎么走由人或 App 裁定）。
-  await recoverAttempts({ boards, unfinishedRunIds, parkedRunIds: new Set(parkedRuns.byRun.keys()), nowMs: await clockMs(), ledgerFailures });
+  // 板上没收场的尝试在这里关账：Run 不会复活，所以不留永远 `running` 的尝试。被截断的跑只有带着结果未知的写才进对账。
+  await recoverAttempts({ boards, unfinishedRunIds, parkedRunIds: new Set(parkedRuns.byRun.keys()), nowMs: await clockMs(), ledgerFailures,
+    unknownWrites: unknownWritesCheck(effects, scope.sessionTreeEdges) });
   // Continuations claimed when the process went: one whose run was bound is started, the rest go back to eligible (only the
   // board moves here; they go on once the handle is out, see createRuntime).
   await continuations.recover();

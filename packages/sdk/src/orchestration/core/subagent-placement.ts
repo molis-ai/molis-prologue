@@ -107,13 +107,18 @@ export class SubagentPlacement {
     if (plan.created !== undefined) {
       const id = plan.created;
       const title = stepTitle(instruction);
+      /*
+       * 新步骤的失败策略跟着派出方那一步走：那一步进图时谁（App、人或计划）定的，孩子那一小步照样用，不另写死一种。
+       * 派出方那一步已经不在（读不到）时退到最保守的「卡住等人」。
+       */
+      const onFailure = plan.boards.store.get(plan.ref).nodes.find((one) => one.id === plan.scope.node)?.onFailure ?? "block-for-human";
       let generation = 0;
       for (let attempt = 0;;attempt += 1) {
         try {
           const committed = await plan.boards.store.addNode({
             ref: plan.ref,
             expectedVersion: plan.boards.store.get(plan.ref).version,
-            node: { id, title, dependsOn: [], onFailure: "block-for-human", parent: plan.scope.node, assignee: childRef },
+            node: { id, title, dependsOn: [], onFailure, parent: plan.scope.node, assignee: childRef },
             scope: plan.scope,
             limits: plan.boards.limits,
           });

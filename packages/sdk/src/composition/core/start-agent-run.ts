@@ -33,7 +33,7 @@ import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
 import { admitAgentStart } from "./agent-run-admission.js";
 import { chooseMemory, createRunMemoryContext, type RunMemoryBinding, type SelectedRunMemory } from "../../agent/core/index.js";
 import type { MemoryModelOrigin } from "../../memory/core/index.js";
-import { parkedRunCheck } from "../../orchestration/core/index.js";
+import { parkedRunCheck, unknownWritesCheck } from "../../orchestration/core/index.js";
 import { bindAgentTools, freezeAgentRecipe, replayedMount } from "./agent-run-recipe.js";
 import { wireRunCollaborators } from "./agent-run-collaborators.js";
 import { wireToolRunner } from "./agent-run-tool-runner.js";
@@ -207,7 +207,8 @@ export async function runtimeStartAgentRun(
   // These two choices belong to the public call, including waits before ordinary admission.
   const { history, readOpening } = startInput;
   // A session whose run is parked on a question starts nothing until that question is answered: refused before any write.
-  const parked = parkedRunCheck({ parked: scope.parkedRuns, effects: scope.effects, boards: scope.boards, readClock: () => scope.runtime.readClock() },
+  const parked = parkedRunCheck({ parked: scope.parkedRuns, effects: scope.effects, boards: scope.boards, readClock: () => scope.runtime.readClock(),
+    unknownWrites: unknownWritesCheck(scope.effects, scope.sessionTreeEdges) },
     startInput.session.ref.id);
   if (parked !== undefined) await parked;
   const at = startInput.collaboration;
@@ -660,7 +661,12 @@ async function startAgentRunHere(
     throw error;
   }
   launchedRun = run;
-  if (assertCurrent !== undefined) await watchSubagentAuthority(scope.boards, run, assertCurrent);
+  // Only changes to the child's own step or a step above it can move its authority: route board events by board and node.
+  if (assertCurrent !== undefined) {
+    const authority = scope.subagentRegistry.list().find((one) => one.session.id === session.ref.id)?.authority;
+    await watchSubagentAuthority(scope.boards, run, assertCurrent,
+      runCells.collaboration?.binding ?? (authority === undefined ? undefined : { board: authority.board.id, node: authority.node }));
+  }
   if (runCells.collaboration !== undefined) {
     const binding = runCells.collaboration.binding;
     const started = run;

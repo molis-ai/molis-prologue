@@ -60,6 +60,7 @@ export function assembleSubagents(
     | "recordAudit"
     | "store"
     | "dispatchHold"
+    | "runtimeConfig"
   >,
 ): Pick<
   RuntimeScope,
@@ -86,18 +87,25 @@ export function assembleSubagents(
    * Session/Run 下同一个子键只出一个；展示键撞车的两个父亲不共用。
    */
   const childStartBarrier = createChildStartBarrier();
+  // Only an unknown write keeps a child in reconciliation: an unknown read changes nothing outside (floor #3).
   const sessionNeedsReconcile = (sessionId: string): boolean =>
-    effects.openEffects().some((one) => one.proposal.origin?.session === sessionId);
+    effects.openEffects().some((one) => one.proposal.origin?.session === sessionId && one.proposal.kind !== "read");
   const subagentRegistry = createSubagentRegistry({
     newId: () => {
       cells.nextId += 1;
       return `sub-${cells.nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
     },
     now: async () => (await input.host.readClock()).monotonicMs,
-    // 等待要睡一小会儿再看一眼。**只有这一处用定时器**，
+    // 等待只在超时上挂一个定时器（叫醒由登记表自己的事件来），叫醒或返回时收掉。**只有这一处用定时器**，
     // 时刻本身仍然走 Host 的钟。
-    sleep: (ms: number) =>
-      new Promise<void>((resolve) => setTimeout(resolve, ms)),
+    sleep: (ms: number, signal?: AbortSignal) =>
+      new Promise<void>((resolve) => {
+        if (signal?.aborted === true) return resolve();
+        // 超过 JS 定时器上限的分段挂（`armBoundedTimeout`），不会立刻触发。
+        const disarm = armBoundedTimeout(ms, resolve, { keepAlive: true });
+        signal?.addEventListener("abort", () => { disarm(); resolve(); }, { once: true });
+      }),
+    maxSteerChars: scope.runtimeConfig.orchestration.subagent.maxSteerChars,
     store: subagentStore,
     sessionNeedsReconcile,
     onPersistFailure: (error) => {

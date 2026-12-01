@@ -227,7 +227,7 @@ describe("Session purge owns real wait retention and late dispatch", () => {
     } finally { gate.release(); intercepted.mockRestore(); }
   });
 
-  it("does not dispatch a continuation when its real envelope commit fails before injection", async () => {
+  it("does not dispatch a continuation when its real envelope commit fails before injection; the next push puts the material again, once (OM-O11)", async () => {
     let starts = 0;
     const f = await fixture({ collaborationHost: { admitDispatch: async () => ({ admit: true }),
       startContinuation: async () => { starts++; return { refused: { code: "NO_MODEL" } }; } } });
@@ -251,13 +251,17 @@ describe("Session purge owns real wait retention and late dispatch", () => {
     // send and markDelivered were already queued by the original Delivery owner. Keep its real outcome for reconciliation.
     expect((await f.runtime.store.list({ kind: "envelopes" })).records).toHaveLength(1);
     expect(f.runtime.delivery.list({ to: one.owner.ref })[0]?.state).toBe("delivered");
-    const held = f.runtime.boards.get(one.board.ref).nodes[0]!.continuation!, writesBeforeRetry = envelopeWrites;
+    const held = f.runtime.boards.get(one.board.ref).nodes[0]!.continuation!;
     await f.runtime.boards.claimContinuation({ ref: one.board.ref, nodeId: "waiter", revision: held.revision, claim: { mode: "start" } });
     await f.runtime.boards.releaseContinuation({ ref: one.board.ref, nodeId: "waiter", revision: held.revision + 1, to: "eligible" });
-    await vi.waitFor(() => expect(f.runtime.ledgerFailures.filter(row => row.detail === `continuation-push: ${original.message}`)).toHaveLength(2));
-    expect(envelopeWrites).toBe(writesBeforeRetry); expect(starts).toBe(0);
-    expect(await one.owner.pendingInjections()).toEqual([]);
-    expect(f.runtime.boards.get(one.board.ref).nodes[0]?.continuation).toMatchObject({ state: "eligible", requestKey: held.requestKey });
+    // The failed attempt is not kept: the next push puts the same keyed material again, the store is back, so it goes in —
+    // under the same envelope, once — and only then is the App asked to start (it refuses here).
+    await vi.waitFor(() => expect(f.runtime.boards.get(one.board.ref).nodes[0]?.continuation?.state).toBe("blocked"));
+    expect(f.runtime.ledgerFailures.filter(row => row.detail === `continuation-push: ${original.message}`)).toHaveLength(1);
+    expect(starts).toBe(1);
+    expect((await f.runtime.store.list({ kind: "envelopes" })).records).toHaveLength(1);
+    expect(await one.owner.pendingInjections()).toHaveLength(1);
+    expect(f.runtime.boards.get(one.board.ref).nodes[0]?.continuation).toMatchObject({ state: "blocked", requestKey: held.requestKey, reason: { code: "NO_MODEL" } });
   });
 
   it("delivers live continuation material and lets the App callback reenter its Session", async () => {

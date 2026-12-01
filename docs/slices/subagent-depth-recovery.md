@@ -24,7 +24,7 @@
 2. 同键重试在已达到深度/并发限制时仍应返回已存在的同一孩子；不得为查已存在对象占新名额。真实 claim 失败必须释放本次名额，避免派出一次失败后永远不能继续。保持并发同键只开一次。
 3. SubagentHandle 保留现有字段，并公开精确的 parentSession 和 parentRun 引用用于归属判断；旧 parent 幂等键保留兼容。真实子 ref、子 Session/Run、父 Session/Run、角色在重启后稳定。字段须由执行引擎写，不能由模型冒充。给出运行/终态事件到可查询登记的一致顺序。
 4. 持久 Session 的子任务登记随 Host 存储保留。Runtime 创建完成后，既有同步 list/get 即可读回；应用不需要自己保存全量把手或扫描内部存储。ephemeral Session 仍不承诺恢复。登记是关系/引用索引，不能复制另一份完整 Run 或事件账。持久化仅走已有存储窄口，正文与完整子输入不能塞进公开元数据或普通事件。
-5. 恢复时依据原子 Run 的已提交事实确认 completed/failed/cancelled；已完成子 Session 可以用把手引用读取原输入/输出。原来活跃但没有可靠终态的孩子显式为 reconcile-required，不能继续显示 running，也不能假冒 completed/failed/cancelled。SubagentReport 仍只代表三种已知终态。恢复未知孩子不会调用 Provider、执行工具或自动重派。对没有活控制且终态未知的恢复对象，取消/转向明确失败（沿用稳定 SUBAGENT_NOT_RUNNING 等），不能假装杀掉远端动作。已知 completed/failed/cancelled 的重复取消保持现役幂等空操作，包括已恢复对象。等待不得无限卡住或谎报全部成功。
+5. 恢复时依据原子 Run 的已提交事实确认 completed/failed/cancelled；已完成子 Session 可以用把手引用读取原输入/输出。原来活跃但没有可靠终态的孩子不能继续显示 running，也不能假冒 completed/cancelled：效果账读全、子树里没有结果未知的写时收成 failed（`RUN_INTERRUPTED`，回报只说结果读不出来、可能做了一部分），落盘时已记终态的照它的终态；子树里有结果未知的写、效果账读不全、或停放在题上等回答的，显式为 reconcile-required（113-7 `OM-O02`）。SubagentReport 仍只代表三种已知终态。恢复未知孩子不会调用 Provider、执行工具或自动重派。对 reconcile-required 且没有活控制的恢复对象，取消/转向明确失败（沿用稳定 SUBAGENT_NOT_RUNNING 等），不能假装杀掉远端动作。已知 completed/failed/cancelled 的重复取消保持现役幂等空操作，包括已恢复对象。等待不得无限卡住或谎报全部成功。
 6. 关系必须能从原 Host 事实恢复。关系/终态保存与关闭须等待必要提交，不能靠 fire-and-forget 报完成后掉账。失败应明确可观察，不静默吞掉持久化错误。若最小实现确需新的 Session 公开窄口或无法在允许路径保持失败一致性，先给出具体调用链和提案，主会话更新合同后继续，不暗中扩大范围。
 7. 父取消仍向自己的后代传播，单独取消一个孩子不碰兄弟和无关父运行。超过限制的拒绝是零子执行、零外部动作。父/子摘要保持有界，终态不代表业务验收通过。
 
@@ -77,4 +77,4 @@ A display/idempotency string is not parent authority. Child idempotent reuse mus
 
 已在隔离候选完成修复，并与当前正式 SDK 的 UI control / policy 改动无冲突合并后重新验收，再逐文件集成。独立公开入口验收通过：深度 0/1/2，正常退出与强制中断后的真实 Node Host 跨进程恢复，模型侧等待/转向及显示键碰撞隔离，真实重叠运行的容量与取消，持久提交前零子请求，以及保存失败/提交期间父取消后零子执行并释放名额。相关 16 个测试文件的 241 项测试和生产构建通过。
 
-公开 SubagentHandle 带精确 parentSession/parentRun，新增 SubagentParentIdentity；恢复未知把手为 reconcile-required，已知终态的重复 cancel 保持无操作。App 的全局 list/get/cancel 保持可用，模型侧入口在 Runtime 中绑定实际父身份。未增加 Agent 公开 start 输入、Host/Rust 或 Session 协议。未运行本合同的独立真实 Provider live 用例；真实 Tauri 与已配置 Provider 主链由 消费 App 接入合同继续验收，当前不能据此宣称 消费 App 整项完成。
+公开 SubagentHandle 带精确 parentSession/parentRun，新增 SubagentParentIdentity；恢复未知把手为 reconcile-required，已知终态的重复 cancel 保持无操作（113-7 `OM-O02` 之后：没有可靠终态、子树里也没有未知写的收成 failed，见第 5 条）。App 的全局 list/get/cancel 保持可用，模型侧入口在 Runtime 中绑定实际父身份。未增加 Agent 公开 start 输入、Host/Rust 或 Session 协议。未运行本合同的独立真实 Provider live 用例；真实 Tauri 与已配置 Provider 主链由 消费 App 接入合同继续验收，当前不能据此宣称 消费 App 整项完成。
