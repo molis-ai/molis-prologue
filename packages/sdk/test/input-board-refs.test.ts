@@ -17,7 +17,7 @@ import { createMemoryHost } from "../src/testing/api/index.js";
 
 /**
  * 输入回执第四刀：任务图、待办与问题引用输入（[合同](../../../docs/slices/input-board-refs.md)）的公开入口证据，内存 Host。
- * 真实 Node Host 的落盘重开、强杀与干净包在 `input-board-refs-node.live.test.ts` 与 `fixtures/input-board-refs-consumer.mjs`。
+ * 真实 Node Host 的落盘重开、强杀与干净包在 `input-queue-node.live.test.ts` 与 `fixtures/input-board-refs-consumer.mjs`。
  *
  * 模型是**脚本函数**：每次请求给它第几次、这一跑收下过的输入编号，它回哪些帧。
  */

@@ -43,7 +43,7 @@
 |---|---|
 | 循环能力边界 | 通过。`agent-loop-boundary.live.test.ts` 经公开入口、真实 Node Host 验证独立冻结的模型窄口、文件能力不可达、非 model 通道与其他 Run 句柄拒绝、终态后零派出；正常模型调用与取消回归通过。 |
 | 幂等与跨进程 CAS | 通过。`runtime-idempotency.live.test.ts` 验证同键竞争、部分副作用失败、结果提交失败、重开回放与旧格式歧义；`host-storage-concurrency.live.test.ts` 和 Rust `storage_concurrency.rs` 用独立 OS 进程验证唯一获胜者、批次先占写权、SIGKILL 后不抢占未知写。 |
-| 记忆候选 | 通过。`memory-candidate-settlement.live.test.ts` 验证并发决定、正式写成功而候选提交失败后的重开补交、改变原输入拒绝、更新不改首次输入、清除后原键不能复活；真实加密存储中只有一条正式记录。 |
+| 记忆候选 | 通过。`memory-candidates.live.test.ts` 验证并发决定、正式写成功而候选提交失败后的重开补交、改变原输入拒绝、更新不改首次输入、清除后原键不能复活；真实加密存储中只有一条正式记录。 |
 | 子任务回灌与 Session | 通过。`subagent-writeback.live.test.ts` 验证临时落盘失败补投、下一轮真正消费、预检失败保留报告、同实例及跨 Runtime 竞争只消费一次、失败竞争不留未派出的 Run；现有回放、取消与事件账失败码保持。 |
 | Rust 进程输出 | 通过。`processes.rs` 的 15 项真实进程测试覆盖双管道超容量、多字节跨块/上限、非法游标、早期输出、退出码、交互输入与取消进程树；文件修改的 7 项测试保持。 |
 | 费用与墙钟预算 | 通过。`agent-budget.live.test.ts` 的 8 项真实 Node/HTTP 回归覆盖未知费用停止后续请求、在途请求取消、重试退避、App 更短超时与 Host 读钟回执延迟。独立安装包再次验证墙钟耗尽稳定返回 `AGENT_BUDGET_EXCEEDED`。 |

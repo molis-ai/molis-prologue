@@ -24,5 +24,5 @@ Molis 助理已经备好「任务 + 工作标题」作为召回查询，但开�
 
 ## 验证
 
-- `packages/sdk/test/memory-run-composition.live.test.ts`（真实 Node 存储与本机 HTTP 模型）：原 18 条照过；新增空常驻时 `authorizeRecall` 只为 task 被问、resident 回执 `outcome: "none"` 且无 `queryFrom`、task 回执 `queryFrom: "messages"`；`taskText` 与开场消息不相干时零注入且 `queryFrom: "app"`，相干时注入对应条目；八种非法或用不上的 `taskText` 在零存储读取、零授权、零模型请求时被拒。
+- `packages/sdk/test/memory-run.live.test.ts`（真实 Node 存储与本机 HTTP 模型）：原 18 条照过；新增空常驻时 `authorizeRecall` 只为 task 被问、resident 回执 `outcome: "none"` 且无 `queryFrom`、task 回执 `queryFrom: "messages"`；`taskText` 与开场消息不相干时零注入且 `queryFrom: "app"`，相干时注入对应条目；八种非法或用不上的 `taskText` 在零存储读取、零授权、零模型请求时被拒。
 - 公开 API 快照随本次更新。
