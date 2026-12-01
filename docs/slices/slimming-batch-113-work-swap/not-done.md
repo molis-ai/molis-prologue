@@ -18,10 +18,10 @@
   - 转向超长只截断，没有「卸进 Resource、给孩子一个引用」那一支（合同 `OM-O03` 的另一选项）。
   - `OM-O07` 的精准路由只做了续跑子代理的任务凭据监听（按板 + 本步及其上几步过滤）；`assertSubagentAuthority` 每次核对仍读一遍登记表（`registry.list()` 会刷新全表投影），没改。
   - 只读同根共享按派出时冻住的沙箱判，不逐个看工具的效果种类：锁只管 SDK 工作区里的写，App 自带执行器或 MCP 在工作区之外的写不归它管。
-  - 板上恢复「Run 其实已有终态」那一支（终态落盘了、收场那一笔没写）不动节点、也不看子树里有没有未知写，就把孩子的步骤交还派出方——本刀之前就是这样，没改。现状：孩子子树里还开着未知写时，步骤照样回到派出方手里、节点留在原状态。要做：这一支也过 `unknownWritesCheck`，有未知写时节点进 `needs-reconciliation`、不交还（`attempt-recovery.ts` 的 `recoverBoard`）。
+  - ~~板上恢复「Run 其实已有终态」那一支（终态落盘了、收场那一笔没写）不动节点、也不看子树里有没有未知写，就把孩子的步骤交还派出方——本刀之前就是这样，没改。现状：孩子子树里还开着未知写时，步骤照样回到派出方手里、节点留在原状态。要做：这一支也过 `unknownWritesCheck`，有未知写时节点进 `needs-reconciliation`、不交还（`attempt-recovery.ts` 的 `recoverBoard`）。~~ **已由 #214 做掉**（[recovery-isolation](./recovery-isolation.md) B7）。
   - 未知写按会话判会把同一会话里别的跑也算进来（保守误算）：`unknownWritesCheck` 认的是「这一跑」或「子树里的会话」，模型建出的会话只记了「建它的会话」，不知道是哪一跑建的，所以同一会话里一跑干净的被截断尝试，会因为同会话另一跑（或它建的会话）的未知写进对账。要收窄：session-links 那一行多记建它的那一跑，判的时候只看这次尝试那一跑往下的子树。
-  - 两次恢复之间 held 判断翻转的窄窗口：`closeInterruptedAttempt` 先转节点、最后收尝试；若第一次转了节点（比如判「没有」→ `blocked`）后断掉，到下一次恢复之前子树里新出现了未知写（或反过来被对账收掉），第二次会按新的判断收尝试，节点与尝试的状态对不上（节点 `blocked`、尝试 `needs-reconciliation`，或反之）。要做：收尝试时按节点已经落下的状态定（节点已在 `blocked` / `needs-reconciliation` 就跟着它），或把节点与尝试并进同一笔写。
-  - 坏的 session-links 行静默少一条边：`createSessionCreatorLinks.hydrate` 遇到形状不对的行直接跳过、不留痕，于是那条模型建出的会话重启后成了自己一棵树，它的未知写不再让建它的那一步进对账。要做：跳过时记一条 `ledger-write-failed` 类的痕（或按读不全处理，像效果账读不全那样一律算有未知写）。
+  - ~~两次恢复之间 held 判断翻转的窄窗口：`closeInterruptedAttempt` 先转节点、最后收尝试；若第一次转了节点（比如判「没有」→ `blocked`）后断掉，到下一次恢复之前子树里新出现了未知写（或反过来被对账收掉），第二次会按新的判断收尝试，节点与尝试的状态对不上（节点 `blocked`、尝试 `needs-reconciliation`，或反之）。要做：收尝试时按节点已经落下的状态定（节点已在 `blocked` / `needs-reconciliation` 就跟着它），或把节点与尝试并进同一笔写。~~ **#214 做了一部分**（[recovery-isolation](./recovery-isolation.md) B10：节点已在 `needs-reconciliation` 时尝试跟着它）；余项见下方「恢复与坏行隔离」组的「两次恢复之间翻转只收了一半」。
+  - ~~坏的 session-links 行静默少一条边：`createSessionCreatorLinks.hydrate` 遇到形状不对的行直接跳过、不留痕，于是那条模型建出的会话重启后成了自己一棵树，它的未知写不再让建它的那一步进对账。要做：跳过时记一条 `ledger-write-failed` 类的痕（或按读不全处理，像效果账读不全那样一律算有未知写）。~~ **已由 #214 做掉**（[recovery-isolation](./recovery-isolation.md) B9）。
 - **只读 / 幂等的队列作业重启后自动重排**（`OM-O04` 合同原文余项）：上一个进程死在半路的那一条读回来一律待对账，靠 `resolveReconcile` 收口；没有按作业种类声明「只读可自动重排」的入口（Runtime 自己的外部检查那一道重启后另起一代，不受影响）。
 - **App 复核不通过（`refused`）的外部条件仍要对账**：检查器只读，按 AGENTS §3.5.1 #3 也可改成这一项 `failed`；R4-12a 只改了瞬时出错那一路，这一路留着待定。
 - **stderr 字节位置是重编码算的**（R4-12a）：Host 交回的是已解码文本，位置靠重新按 UTF-8 编码数字节；原始输出里有非法 UTF-8 时位置会偏（只会漏看或重看一段，不会越过 Host 窗口），且每次轮询都把整窗重编码一遍。要准、要省，得 Host 直接报字节位置。
@@ -45,7 +45,7 @@
 
 ## 模型与 agent 循环
 
-- `D-50` 余项：`cacheRead` 计价、`priceEstimator`、默认模型超时 60 秒 → 180 秒（工具超时夹紧与 180 秒上限已落 `#190`，`maxTurns` 默认 20 与护栏默认 30 秒已落 `#201`）。
+- `D-50` 余项：`cacheRead` 计价、`priceEstimator`、~~默认模型超时 60 秒 → 180 秒~~（已由 #209 做掉，[streaming-append](./streaming-append.md) B3）（工具超时夹紧与 180 秒上限已落 `#190`，`maxTurns` 默认 20 与护栏默认 30 秒已落 `#201`）。
 - 中途换到不支持 `reasoningEffort` 的协议仍会失败（agent 循环按目标套默认值）。
 - **`ask-user` 工具入参解析仍拒认不得 / 形状错的字段**（R4-06 遗留）：agent 侧解析模型给的 `ask-user` 参数时，认不得的字段名、非选择题带的 `options`、形状错的字段仍整次拒。按 AGENTS.md §3.5.1 宜宽容丢弃（剥掉认不得的、忽略不适用的），只在必需字段缺失或无法理解时拒。
 - **`hand-off` 的 `drop` 在内置循环里不过滤历史**（R4-01 遗留）：闭集照核、`handed-off` 事件与工具结果写着丢了哪几类，但接着发给新角色的历史没有按它删（`filterHistory` 公开却没被循环调用）。要做：交接成功后按 `dropped` 过滤这一跑之后发出的历史。详见 [behaviour-tail](./behaviour-tail.md) D 节。
@@ -78,7 +78,7 @@
 - **跨 `original` / `derived` 复用**（`PL-24` 余项）：拿派生当原件、拿原件当派生仍报 `RESOURCE_LINEAGE_MISMATCH`。这是「只授权看预览」那道身份核对，放开要先问用户。
 - **批量发布按条部分成功**（`PL-23` 余项）：`publish()` 对已加进来的那几份仍全成或全不成；按条返回成败要改 `publish()` 的返回形状。
 - **删掉 `SOURCE_LIMIT_EXCEEDED`**：SDK 已不再抛，码留在 `PrologueErrorCode` 里，下一次允许改 App 接口时删。这是对 [AGENTS.md](../../../AGENTS.md) §6.12「零死代码」的**有意例外**：#199 之后本批不再改 App 要跟着适配的类型，删一个错误码就是那种改动。
-- **`config.source` 没接上**：装配根建资料源时没把 `config.source` 递进去，`ingestSourceFrom` 按模块缺省（单块 4000 字）建版本，一个文件整份当一块，超 4000 字的文件进隔离名单、搜不到（现在其余文件照样就绪）。要在装配根接上配置并按 `chunkText` 切块。
+- ~~**`config.source` 没接上**：装配根建资料源时没把 `config.source` 递进去，`ingestSourceFrom` 按模块缺省（单块 4000 字）建版本，一个文件整份当一块，超 4000 字的文件进隔离名单、搜不到（现在其余文件照样就绪）。要在装配根接上配置并按 `chunkText` 切块。~~ **已由 #213 做掉**（[assembly-config](./assembly-config.md) B14）。
 
 ## 工具并发与截断（R4-04）
 
