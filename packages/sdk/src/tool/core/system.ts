@@ -157,9 +157,9 @@ export type SystemToolName = (typeof SYSTEM_TOOL_NAMES)[number];
  * `TASKBOARD_NOT_BOUND`，零派出、零改图（[统一协作合同](../../../../../docs/slices/taskboard-collaboration.md)「绑定」）。
  * `board-read` 不在内，谁都能读。
  *
- * 绑了板就都列出来，因为跑中途可以 `board-open` 接一步。其中五样还要**持着一步**：`board-report`（报持着的那一步，或它直接底下、交回本会话、没人在做的一步）、
- * `board-wait`（等待挂在持着的那一步上）、`dispatch-subagent`（孩子的步骤开在它底下）、`session-send` / `session-inject`
- * （信的位置从持着的那一步派生）——没持步骤时直调报 `TASKBOARD_NOT_BOUND`。
+ * 绑了板就都列出来，因为跑中途可以 `board-open` 接一步。其中四样还要**持着一步**：`board-report`（报持着的那一步，或它直接底下、交回本会话、没人在做的一步）、
+ * `board-wait`（等待挂在持着的那一步上）、`session-send` / `session-inject`（信的位置从持着的那一步派生）——没持步骤时
+ * 直调报 `TASKBOARD_NOT_BOUND`。`dispatch-subagent` 只要绑板：持着一步时孩子的步骤开在它底下，没持时开在板顶层。
  */
 export const BOUND_ONLY_TOOL_NAMES: readonly string[] = ["board-open", "dispatch-subagent", "board-plan", "board-revise", "board-report", "board-wait", "session-send", "session-inject"];
 
@@ -444,9 +444,10 @@ const BLUEPRINTS: readonly Blueprint[] = [
         node: {
           type: "string",
           description:
-            "Optional id of a ready step under the step this run is bound to. The subagent takes it on: only it " +
-            "reports on it until it ends, and whatever it leaves unfinished comes back to you. Omit it and a new " +
-            "step is added under yours for this subagent.",
+            "Optional id of a ready step that is yours or no one's: under the step you hold, or, holding none, " +
+            "on the board's top level. The subagent takes it on: only it reports on it until it ends, and whatever " +
+            "it leaves unfinished comes back to you. Omit it and a new step is added for this subagent, under yours " +
+            "or, holding none, on the top level.",
         },
       },
       required: ["instruction", "idempotencyKey"],
@@ -921,6 +922,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
       "You hold one step at a time: report the one you hold finished before taking up the next. Refused if you still " +
       "hold an unfinished step, a subagent you dispatched is still running, the step is not ready or belongs to " +
       "someone else, a new step waits on a step that has not succeeded, its id is taken, or the version is stale. " +
+      "A subagent takes up or adds steps only under the step it was given; anything else is refused. " +
       "Nothing changes on a refusal.",
     parameters: {
       type: "object",

@@ -17,7 +17,7 @@
 
 ## C. 新增
 
-1. **`board-open`**（模型工具）：接板上一步现成的（`node`），或开一步新的给自己（`id`、`title`、`onFailure`，可选 `dependsOn`、`parent`、`version`）。同一时刻持一步。拒绝见工具说明和重构文档。孩子拿不到它。
+1. **`board-open`**（模型工具）：接板上一步现成的（`node`），或开一步新的给自己（`id`、`title`、`onFailure`，可选 `dependsOn`、`parent`、`version`）。同一时刻持一步。拒绝见工具说明和重构文档。T3a 里孩子拿不到它（T3b 起和别的工具一样承接，见 [taskboard-child-steps](./taskboard-child-steps.md)）。
 2. **`board-revise change: "abandon"` + `note`**（模型工具）：持着上面那一步的跑放下它**直接**底下失败的步骤。顶层步骤模型放不下。
 3. **`runtime.boards.abandon({ ref, expectedVersion, nodeId, note, atMs, app: true })`**（App）：放下任何一个失败的步骤。步骤上多 `abandoned?: { atMs, note, session?, app? }`。放下不满足依赖：依赖它的步骤照原失败策略留着。
 

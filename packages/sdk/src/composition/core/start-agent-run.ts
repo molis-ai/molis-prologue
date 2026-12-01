@@ -482,12 +482,12 @@ async function startAgentRunHere(
     ? (submitted.rewritten as typeof start.messages)
     : start.messages;
   /*
-   * A top-level run bound to a board is told, in the dynamic zone, which board and which step it holds (identifiers
-   * only; how to use them is the App's prompt). A subagent gets its own step note when dispatched. Later changes reach
-   * the model as tool results: `board-open` names the step it now holds.
+   * A run bound to a board, top-level or subagent, is told in the dynamic zone which board and which step it holds
+   * (identifiers only; how to use them is the App's prompt). Later changes reach the model as tool results: `board-open`
+   * names the step it now holds.
    */
   const bound = frozen.collaboration;
-  const promptMessages: typeof start.messages = bound === undefined || tools.lineageDepth > 0 ? submittedMessages : [
+  const promptMessages: typeof start.messages = bound === undefined ? submittedMessages : [
     { role: "system", zone: "dynamic", text: `Task board ${JSON.stringify(bound.board)}; ${bound.node === undefined ? "you hold no step" : `you hold step ${JSON.stringify(bound.node)}`}.` },
     ...submittedMessages,
   ];

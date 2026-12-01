@@ -15,10 +15,10 @@ export interface DispatchAdmission {
   /** 孩子的步骤：它所在的板与步骤编号。 */
   readonly board: string;
   readonly node: string;
-  /** 派出方：这一跑绑定的步骤，以及它的会话与 Run。 */
+  /** 派出方：这一跑绑的板、持着的步骤（只绑板、没持步骤时没有 `node`，孩子的步骤在板顶层），以及它的会话与 Run。 */
   readonly parent: {
     readonly board: string;
-    readonly node: string;
+    readonly node?: string;
     readonly session: ExactRef<"session">;
     readonly run: ExactRef<"run">;
   };

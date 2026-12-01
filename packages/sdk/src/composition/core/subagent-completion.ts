@@ -90,7 +90,7 @@ export function attachChildReport(input: {
      * back as its own. A step the child finished stays as it reported it. It goes to whoever holds the
      * parent's step now (the dispatching session, unless that step has since changed hands).
      */
-    void handBackStep({ boards: plan.boards, ref: plan.ref, step, above: plan.scope.node, child: child.ref, parentSession, childKey, state,
+    void handBackStep({ boards: plan.boards, ref: plan.ref, step, above: plan.scope?.node, child: child.ref, parentSession, childKey, state,
       onHandback: input.onHandback }).catch(() => undefined).then(() => settleReport(report));
   });
 

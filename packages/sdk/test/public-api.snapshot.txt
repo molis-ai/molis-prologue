@@ -9889,7 +9889,7 @@ export interface DispatchAdmission {
     readonly node: string;
     readonly parent: {
         readonly board: string;
-        readonly node: string;
+        readonly node?: string;
         readonly session: ExactRef<"session">;
         readonly run: ExactRef<"run">;
     };
@@ -10320,6 +10320,7 @@ export interface SubagentAuthority {
     readonly board: ExactRef<"task-board">;
     readonly node: string;
     readonly generation: number;
+    readonly fromBoard?: true;
 }
 
 orchestration/core/subagent-input.d.ts :: SubagentInputReceipt

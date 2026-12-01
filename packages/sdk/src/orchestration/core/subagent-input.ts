@@ -8,6 +8,11 @@ export interface SubagentAuthority {
   readonly board: ExactRef<"task-board">;
   readonly node: string;
   readonly generation: number;
+  /**
+   * Dispatched by a run bound to this board and holding no step: the board is the root of this authority. Without it the
+   * root is the dispatching run's attempt on its step (`attemptOf`), as it stands at each check.
+   */
+  readonly fromBoard?: true;
 }
 export interface SubagentTarget {
   readonly child: ExactRef<"subagent">;
@@ -35,6 +40,8 @@ export function assertSubagentAuthority(boards: Pick<RunBoard, "assertScope" | "
     assertOwnAuthority(boards, handle);
     const parent = children.find(one => same(one.session, handle.parentSession) && (one.attempts ?? [one.run]).some(run => same(run, handle.parentRun)));
     if (parent !== undefined) { handle = parent; continue; }
+    // The board itself: it is there and this child's step on it has not changed hands (`assertOwnAuthority` just checked).
+    if (handle.authority?.fromBoard === true) return;
     const root = boards.attemptOf(handle.parentRun);
     if (root === undefined) throw createPrologueError("TASKBOARD_NOT_BOUND", "The parent has no retained task authority.");
     boards.assertScope(root.board, root);

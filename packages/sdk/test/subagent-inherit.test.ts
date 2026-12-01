@@ -470,10 +470,10 @@ describe("subagent-inherit", () => {
       "steer-subagent", "dispatch-subagent", "hand-off", "leave-plan"];
     const OBSERVING = ["read", "search", "list", "board-read", "command-output", "session-list", "surface-observe"];
 
-    it("分叉拿不到标了 read 却会改状态的工具；普通孩子拿不到 board-plan / board-revise（不点名、点名都一样）", async () => {
+    it("分叉拿不到标了 read 却会改状态的工具（含 board-open）；普通孩子和别的工具一样承接 board-plan / board-revise / board-open（不点名承接、点名只收窄）", async () => {
       const runtime = await createRuntime({ app: APP, host: createMemoryHost({}), preset: "local-agent", network: { model: true }, posture: { sandbox: "workspace-write" } });
       try {
-        const parentTools = [...OBSERVING, ...STATEFUL, "write"];
+        const parentTools = [...OBSERVING, ...STATEFUL, "board-open", "write"];
         const parent = freezeStart({
           start: { idempotencyKey: "p", mode: "build", toolNames: parentTools },
           posture: { sandbox: "workspace-write", network: true }, assembled: { workspace: true },
@@ -487,11 +487,12 @@ describe("subagent-inherit", () => {
         const named = childEnvelope({ ...base, hasPlacement: true, request: { idempotencyKey: "f2", instruction: "look", tools: ["command-stop", "read"], cacheSafeFork: true } });
         expect(named.effective.tools).toEqual(["read"]);
         const plain = childEnvelope({ ...base, hasPlacement: true, request: { idempotencyKey: "c", instruction: "work" } });
-        expect(plain.effective.tools).not.toContain("board-plan");
-        expect(plain.effective.tools).not.toContain("board-revise");
-        expect(plain.effective.tools).toEqual(expect.arrayContaining(["board-report", "command-stop", "dispatch-subagent", "write"]));
+        expect(plain.effective.tools).toEqual(expect.arrayContaining(["board-plan", "board-revise", "board-open", "board-report", "command-stop", "dispatch-subagent", "write"]));
         const planner = childEnvelope({ ...base, hasPlacement: true, request: { idempotencyKey: "c2", instruction: "plan", tools: ["board-plan", "board-revise", "read"] } });
-        expect([...planner.effective.tools].sort()).toEqual(["board-read", "board-report", "read"]);
+        expect([...planner.effective.tools].sort()).toEqual(["board-plan", "board-read", "board-report", "board-revise", "read"]);
+        // Narrowed to none of them, the child holds only its step's two.
+        const doer = childEnvelope({ ...base, hasPlacement: true, request: { idempotencyKey: "c3", instruction: "do", tools: ["read"] } });
+        expect([...doer.effective.tools].sort()).toEqual(["board-read", "board-report", "read"]);
       } finally {
         await runtime.shutdown();
       }

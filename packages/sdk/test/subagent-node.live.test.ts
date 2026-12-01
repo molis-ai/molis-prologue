@@ -2287,7 +2287,10 @@ describe("subagent-user-input", () => {
     await vi.waitFor(() => expect(runtime.subagents.get(child.ref)?.state).toBe("completed"));
     const opening = (await observed.childSession.replay(child.run)).filter((event): event is Extract<ModelEvent, { type: "prompt" }> => event.type === "prompt" && event.steerId === undefined);
     expect(opening.filter(event => event.role === "user").map(event => event.text)).toEqual([expectedTask]);
-    const protocol = opening.find(event => event.role === "system")!.text;
+    // The child, too, is told first which board and step it holds; its step protocol follows.
+    const systems = opening.filter(event => event.role === "system").map(event => event.text);
+    expect(systems[0]).toMatch(/^Task board "[^"]+"; you hold step "root\.kid"\.$/);
+    const protocol = systems.find(text => !text.startsWith("Task board "))!;
     expect(protocol).toContain("board-read"); expect(protocol).toContain("board-report");
     expect(protocol).not.toContain("MODEL_TITLE_MUST_STAY_USER");
     expect(protocol.includes("HOOK_SYSTEM")).toBe(rewrite);
