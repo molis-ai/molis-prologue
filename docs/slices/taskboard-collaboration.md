@@ -205,7 +205,7 @@ type WaitState = "waiting" | "satisfied" | "failed" | "expired" | "cancelled" | 
 | external | 检查器回 satisfied | 检查器回 failed（有依据的外部失败） | 检查器回 pending | 检查器抛错、超时、结果不合法、被 App 拒绝复核 → unknown + checkerError |
 
 - **`node` 条件可以带 `asks: { since? }`**：那一步的持有会话在 `since`（毫秒，含）之后开了一个问题（只算问题，审批不算）也算这一项有了结果——satisfied，`source` 是那个问题的引用，`note` 写明「asks question …」。等的人由此在孩子问的时候就听到，不必等到孩子做完；答完再登记一次（`since` 取那一刻）接着等。见 [结果回流](./result-return.md)。
-- **`pending` 条件接待答问题与副作用审批**（113-7 `OM-O09`）：问题（`text` / `single-choice` / `confirmation` / `questionnaire`）回答即落定。审批（`effect-approval`）回答 `later` 会落定旧的、另开一笔新的，旧引用上没有去向，所以「问题现在什么状态」的只读口对审批顺着那一笔副作用当前的审批走：被「稍后」换掉的仍算 `open`（不是已答）；批准算满足；拒绝或调整（副作用 `denied`）算这一项 `failed`，按 `onFailure` 走；审批被取消或过期也是 `failed`。读不到那一笔副作用记 `unknown`。
+- **`pending` 条件接待答问题与副作用审批**（113-7 `OM-O09`）：问题（`text` / `single-choice` / `confirmation` / `questionnaire`）回答即落定。审批（`effect-approval`）回答 `later` 会落定旧的、另开一笔新的，旧引用上没有去向，所以「问题现在什么状态」的只读口对审批顺着那一笔副作用当前的审批走：被「稍后」换掉的仍算 `open`（不是已答）；批准算满足；拒绝或调整（副作用 `denied`）算这一项 `failed`，按 `onFailure` 走；审批被取消或过期也是 `failed`。读不到那一笔副作用或它当前的审批记 `unknown`，不回退到原来那一笔。见 T7。
 
 组判定：
 
@@ -213,8 +213,8 @@ type WaitState = "waiting" | "satisfied" | "failed" | "expired" | "cancelled" | 
 - `all` + `success`：全部 satisfied → satisfied；任一 failed → failed。
 - `all` + `settled`：每个条件都是 satisfied 或 failed → 落定；落定后按 `onFailure` 与有没有 failed 决定走向。
 - `any` + `settled`：先落定的那个就定——有 satisfied 的 → satisfied，否则有 failed 的 → failed（2026-11 回流，见 [结果回流](./result-return.md)：等几个孩子里先有结果的那个，不必等齐）。
-- `unknown` 永远不算 satisfied，也不算 failed。只剩 unknown 挡着时，外部条件按有界重查、其他条件等事件；command 的 interrupted 不会再有事件，立刻 `needs-reconciliation`。
-- **期限：** 原主人事实自己的时刻（`factAtMs`）在截止前（含）的，算数，即使截止后才看到；截止后才回来的检查器结果作废；到截止时还有 unknown → `needs-reconciliation`；还有 pending → `expired`，按 `onFailure` 处理。过期不当成功。
+- `unknown` 永远不算 satisfied，也不算 failed（外部条件例外：连着 `maxErrors` 次 unknown 停查，这一项记 failed，见下面「调度」）。只剩 unknown 挡着时，外部条件按有界重查、其他条件等事件；command 的 interrupted 不会再有事件，立刻 `needs-reconciliation`。
+- **期限：** 原主人事实自己的时刻（`factAtMs`）在截止前（含）的，算数，即使截止后才看到；截止后才回来的检查器结果作废；到截止时还有 unknown → `needs-reconciliation`（外部条件除外：检查器只读，它最后一眼还是 unknown 不算要对账，按 pending 记到期）；还有 pending → `expired`，按 `onFailure` 处理。过期不当成功。
 
 登记、持久化与并发：
 
@@ -256,7 +256,7 @@ interface CheckerResult {
 
 - 登记时检查器必须存在、版本对上、声明只读，参数按它的 schema 校验通过；否则登记失败（`WAIT_CHECKER_UNKNOWN` / `WAIT_CONDITION_INVALID`），零等待。没注入 `conditionCheckers` → `external` 条件不可用。
 - **每次检查都复核。** `check` 收到 scope，App 每次按当前授权复核；不通过就回 `refused`：观察记 unknown（checkerError 原样），停止再查，等待进 `needs-reconciliation`（界面上是「需要授权」）。授权、安装、角色在等待期间变了，靠这一条生效，不靠登记时的那一次。
-- **调度：** 首查 `firstMs` 后指数退避到 `maxIntervalMs`；每次查有 `timeoutMs`；连续 unknown（抛错、超时、不合法、显式 unknown 都算）达 `maxErrors` 停查进 `needs-reconciliation`；所有数都被 App 上限夹住（`config.orchestration.waits.external`）。
+- **调度：** 首查 `firstMs` 后指数退避到 `maxIntervalMs`；每次查有 `timeoutMs`；连续 unknown（抛错、超时、不合法、显式 unknown 都算）达 `maxErrors` 停查、这一项记 `failed`（带最后那次的 `checkerError`；检查器只读，不进对账；在 `until: "settled"` 下它算已落定，113-7 `OM-O09`）；所有数都被 App 上限夹住（`config.orchestration.waits.external`）。
 - **队列：** 技术检查经现有本机持久队列（LocalQueue）派出，用 Runtime 保留前缀的作业种类（`prologue:wait-check`，App 的种类不能用这个前缀），不经 App 的 `onQueuedWork`；检查走自己的一道，不和 App 的排队工作串在一起；作业键含检查代次（队列重开时把 running 记成 `reconcile-required` 且不再派，新代次的键才能再排）。队列条目只存 wait 引用、检查代次与到期时刻，不存期望条件或业务结果。
 - 每个等待同时最多一次检查在途；检查回来先核：等待还在 `waiting`、检查代次对得上、节点代次没变、没过截止；任何一项不对，这次结果作废。取消、撤权、节点代次变化时，在途检查的 `signal` 被中止。
 - **零模型。** 检查器口不经过模型模块，Runtime 不为检查器打开任何模型 / AI 能力；App 的检查器实现也不得调用模型（这条由 App 守，SDK 在登记时只收声明为只读的检查器）。`pending` 只更新观察和下一次检查时刻，不起跑、不发事件给模型。
@@ -396,7 +396,7 @@ interface CollaborationHost {
 | 两个子同时完成 + 人点「继续」 | 只有一个占用成功，一个新父 Run |
 | 父 Run 还活着时子完成 | 不起新跑；结果在下一个边界交给它，它吃下才 started；它没吃就结束 → 回 eligible 再走 |
 | 人在等待期间又发了一句 | 同一持有者开新一轮，代次不变；节点 running、等待照旧；这一轮结束而未落定，节点回 waiting |
-| 检查器抛错 / 超时 / 结果不合法 | 观察 unknown + checkerError；有界重查；到上限 needs-reconciliation |
+| 检查器抛错 / 超时 / 结果不合法 | 观察 unknown + checkerError；有界重查；到上限这一项 failed（不进对账）；到期仍 unknown 记 expired |
 | 检查时授权已收回 | App 回 refused：unknown + checkerError，停查，needs-reconciliation |
 | 外部作业被证实失败 | 观察 failed；按 `onFailure`：交人（blocked）或起一次处理失败的接续 |
 | 截止前已发生、截止后才看到的子结果 | 按原事实时刻算数，不判过期 |
@@ -538,6 +538,7 @@ interface CollaborationHost {
 | T4 | 派出复核与接续起跑经 App 注入的协作口；Runtime 不带自己的起跑实现 | 起跑要过 App 的授权链；自带一份就是第二种实现（还要在重开后复原父 Run 的开跑参数，做不到）；没注入时自动接续不可用，App 用请求键自己起 |
 | T5 | 操作卡等 App 对象不进图，经 `attemptOf(run)` 推出关系 | 单一写主人：卡的状态归 App；图只存协作事实（同 X2） |
 | T6 | 输入身份用 `steerId` / `inputId`，不用 App 的键 | App 的键只是幂等键；图上要的是 Runtime 的输入身份（同 X1） |
+| T7 | ~~等待的 `pending` 条件只接待答问题；审批（`effect-approval`）不是等待条件~~（113-7 `OM-O09`：审批可以等，「问题现在什么状态」的只读口顺着那一笔副作用当前的审批走，「稍后」仍在等）；不为「稍后」重开加去向链接 | 「稍后」只有审批有，且旧引用上没有指向新问题的链接——所以读口不看旧引用，看那一笔副作用当前挂着的审批；少一个口就少一份要维护的事实（回执线 S4 的 I15 提出，采用线核对） |
 | T8 | 绑定要求节点此刻是 `ready` / `running` / `waiting`、负责人是这个会话（或交给这个会话的角色，需有同一角色）；~~没有负责人也拒绝~~（113-7 `OM-O12`：没有负责人的开尝试时一步认领给这个会话）；绑定后 Runtime 把节点带到 `running` | 合同只写了「负责人是这个会话」；没有负责人的节点任何人都能报，绑定不应靠运气；`blocked` / `needs-reconciliation` 要先由人或 App 处理，`not-started` 依赖没满足，都不该起跑 |
 | T9 | 开始键即尝试的请求键（`start:<键>`），一个键只开一次尝试；回来的尝试必须还是 `dispatching` 且在节点现在这一代，否则拒绝 | 同一个键开两跑是重放不是新工作；断在「开了尝试、没绑上 Run」之后重试同一个键，能接着用那次 `dispatching` 的尝试（重启恢复的前提），但不能接旧一代的 |
 | T10 | 点名派出的步骤必须是 `ready`（合同原写「`not-started` 或 `ready`」） | 一跑只绑得上可开跑的节点（T8）；`not-started` 是依赖没满足，绑不上，孩子起不来 |

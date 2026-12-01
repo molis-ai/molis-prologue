@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createRuntime, type ModelEvent, type Runtime } from "../src/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
+import { approvalWaitState } from "../src/composition/core/assemble-orchestration.js";
 
 /**
  * A step's wait through a real run and a real reopen (docs/slices/taskboard-collaboration.md, 等待 and 接续): the model's
@@ -219,5 +220,15 @@ describe("等副作用审批（113-7 OM-O09）：批准满足、拒绝按 onFail
     expect((await two.runtime.waits.cancel(two.armed.wait.ref.id, Date.now(), "enough")).state).toBe("cancelled");
     expect(two.runtime.effects.get(two.effect.ref)?.state).toBe("awaiting-approval");
     await two.runtime.shutdown();
+  });
+
+  it("读不到那一笔副作用或它当前的审批：unknown（undefined），不回退到原来那一笔", () => {
+    expect(approvalWaitState(undefined)).toBeUndefined();
+    // The effect still names an approval, but it cannot be read: not the original one, which a "later" may have settled.
+    expect(approvalWaitState({ state: "awaiting-approval", pending: undefined })).toBeUndefined();
+    const current = (state: "open" | "settled" | "expired" | "cancelled") => ({ state }) as never;
+    expect(approvalWaitState({ state: "awaiting-approval", pending: current("open") })).toEqual({ state: "open" });
+    expect(approvalWaitState({ state: "denied", pending: current("settled") })).toEqual({ state: "settled", denied: true });
+    expect(approvalWaitState({ state: "authorized", pending: current("settled") })).toEqual({ state: "settled" });
   });
 });

@@ -9611,6 +9611,7 @@ export interface BackgroundHost {
         readonly done: boolean;
         readonly exitCode: number | undefined;
         readonly truncated: boolean;
+        readonly stderrDroppedBytes?: number;
     }>;
     cancel(commandId: string): Promise<boolean>;
 }
@@ -9645,10 +9646,11 @@ export interface BackgroundRegistry {
         readonly timeoutMs: number;
         readonly signal?: AbortSignal;
     }): Promise<BackgroundWaitOutcome>;
-    peek(id: string, cursor: number, match?: RegExp): Promise<{
+    peek(id: string, cursor: number, match?: RegExp, errCursor?: number): Promise<{
         readonly text: string;
         readonly cursor: number;
         readonly matched?: string;
+        readonly errCursor?: number;
     } | undefined>;
     stop(id: string): Promise<boolean>;
     subscribe(listener: (event: BackgroundEvent) => void): () => void;
@@ -9698,6 +9700,7 @@ export interface BackgroundWaitOutcome {
             readonly text: string;
             readonly cursor: number;
             readonly matched?: string;
+            readonly errCursor?: number;
         };
     }[];
     readonly timedOut: boolean;
@@ -11171,6 +11174,7 @@ export type WaitCondition = {
     readonly until: "exit" | "output";
     readonly match?: string;
     readonly cursor?: number;
+    readonly errCursor?: number;
 } | {
     readonly kind: "pending";
     readonly pending: {
@@ -11265,10 +11269,11 @@ export interface WaitRowStore {
 orchestration/core/waits.d.ts :: WaitSources
 export interface WaitSources {
     command(id: string): BackgroundTask | undefined;
-    commandOutput(id: string, cursor: number, match?: RegExp): Promise<{
+    commandOutput(id: string, cursor: number, match?: RegExp, errCursor?: number): Promise<{
         readonly text: string;
         readonly cursor: number;
         readonly matched?: string;
+        readonly errCursor?: number;
     } | undefined>;
     envelope(id: string): {
         readonly state: string;

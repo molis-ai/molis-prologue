@@ -486,9 +486,12 @@ describe("对账出口：人裁定再排一次或作罢，从不自动再派", (
   it("**只收待对账的那一条**：别的状态说清楚它现在是什么，不动它", async () => {
     const { queue, ran } = bench();
     const one = await queue.enqueue(ask());
-    const refused = await failure(() => queue.resolveReconcile(one.ref, "retry"));
+    const refused = await failure(() => queue.resolveReconcile(one.ref, "cancel"));
     expect([refused.code, refused.message]).toEqual(["RUNTIME_OPTIONS_INVALID", expect.stringContaining("queued")]);
+    // 排着的再叫一次「再排」：已经是那个结果，原样回。
+    expect((await queue.resolveReconcile(one.ref, "retry")).state).toBe("queued");
     await queue.tick(NOW + 1_000);
+    expect((await failure(() => queue.resolveReconcile(one.ref, "retry"))).code).toBe("RUNTIME_OPTIONS_INVALID");
     expect((await failure(() => queue.resolveReconcile(one.ref, "cancel"))).code).toBe("RUNTIME_OPTIONS_INVALID");
     expect([queue.get(one.ref)?.state, ran]).toEqual(["done", [expect.objectContaining({ key: "nightly" })]]);
   });
@@ -509,6 +512,91 @@ describe("对账出口：人裁定再排一次或作罢，从不自动再派", (
     await second.queue.tick(NOW + 10_000_000);
     expect(second.ran).toHaveLength(1);
     expect(disk.seen.get(one.ref.id)?.state).toBe("done");
+  });
+});
+
+describe("并发与竞态：叫停、裁定、落盘失败都不被吞", () => {
+  /** A queue whose clock can be held, to land a call while the queue is awaiting it. */
+  const gated = (runner: QueueDeps["runner"], store?: TaskRowStore) => {
+    let ids = 0, hold: Promise<void> | undefined, entered: (() => void) | undefined;
+    const queue = createLocalQueue({
+      newId: () => `g-${String((ids += 1))}`, detached: () => false, runner, arm: () => () => undefined,
+      now: async () => { if (hold !== undefined) { entered?.(); await hold; } return NOW; },
+      ...(store === undefined ? {} : { store }),
+    });
+    const gate = () => {
+      let release!: () => void;
+      const reached = new Promise<void>((resolve) => { entered = resolve; });
+      hold = new Promise<void>((resolve) => { release = () => { hold = undefined; resolve(); }; });
+      return { reached, release };
+    };
+    return { queue, gate };
+  };
+
+  it("**明确失败、正在读钟排退避时叫停**：记 cancelled，不再跑", async () => {
+    let tries = 0;
+    const { queue, gate } = gated(async () => { tries += 1; throw new Error("boom"); });
+    const one = await queue.enqueue(ask({ maxAttempts: 5 }));
+    // The next clock read is the one the failure makes to place its retry: hold it there.
+    const held = gate();
+    const ticking = queue.tick(NOW + 1_000);
+    await held.reached;
+    expect((await queue.cancel(one.ref)).state).toBe("running");
+    held.release();
+    await ticking;
+    expect(queue.get(one.ref)?.state).toBe("cancelled");
+    await queue.tick(NOW + 10_000_000);
+    expect(tries).toBe(1);
+  });
+
+  const stuckGated = async () => {
+    let tries = 0;
+    const b = gated(async () => { tries += 1; if (tries === 1) throw uncertain(); });
+    const one = await b.queue.enqueue(ask({ maxAttempts: 1 }));
+    await b.queue.tick(NOW + 1_000);
+    expect(b.queue.get(one.ref)?.state).toBe("reconcile-required");
+    return { ...b, one, tries: () => tries };
+  };
+
+  it("**同时作罢与再排：先到的那个算数**，后到的说清楚现在是什么，不覆盖", async () => {
+    const { queue, one, tries } = await stuckGated();
+    const [cancelled, retried] = await Promise.allSettled([queue.resolveReconcile(one.ref, "cancel"), queue.resolveReconcile(one.ref, "retry")]);
+    expect(cancelled).toMatchObject({ status: "fulfilled", value: { state: "cancelled" } });
+    expect(retried).toMatchObject({ status: "rejected", reason: { code: "RUNTIME_OPTIONS_INVALID" } });
+    await queue.tick(NOW + 10_000_000);
+    expect([queue.get(one.ref)?.state, tries()]).toEqual(["cancelled", 1]);
+  });
+
+  it("**两次再排是一次**；被 tick 取走之后再作罢不覆盖它，次数从头算", async () => {
+    const { queue, one, tries } = await stuckGated();
+    const both = await Promise.all([queue.resolveReconcile(one.ref, "retry"), queue.resolveReconcile(one.ref, "retry")]);
+    expect(both.map((task) => task.state)).toEqual(["queued", "queued"]);
+    expect(queue.get(one.ref)).toMatchObject({ attempts: 0, lastFailure: undefined, maxAttempts: 1 });
+    await queue.tick(NOW + 1_000);
+    expect([queue.get(one.ref)?.state, tries()]).toEqual(["done", 2]);
+    await expect(queue.resolveReconcile(one.ref, "cancel")).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
+    expect(queue.get(one.ref)?.state).toBe("done");
+  });
+
+  it("**裁定写不下去**：仍是待对账，裁定照实失败；**开跑写不下去**：不卡在 running，执行器零次，叫停有效", async () => {
+    const disk = rows();
+    let failPuts = false;
+    const flaky: TaskRowStore = { ...disk, put: async (row) => { if (failPuts) throw new Error("disk full"); await disk.put(row); } };
+    let tries = 0;
+    const { queue } = gated(async () => { tries += 1; if (tries === 1) throw uncertain(); }, flaky);
+    const one = await queue.enqueue(ask({ maxAttempts: 2 }));
+    await queue.tick(NOW + 1_000);
+    failPuts = true;
+    await expect(queue.resolveReconcile(one.ref, "retry")).rejects.toThrow("disk full");
+    expect(queue.get(one.ref)?.state).toBe("reconcile-required");
+    failPuts = false;
+    await queue.resolveReconcile(one.ref, "retry");
+    failPuts = true;
+    await queue.tick(NOW + 1_000).catch(() => undefined);
+    expect(queue.get(one.ref)).toMatchObject({ state: "queued", runs: 1, attempts: 1, lastFailure: "disk full" });
+    expect(tries).toBe(1);
+    failPuts = false;
+    expect((await queue.cancel(one.ref)).state).toBe("cancelled");
   });
 });
 

@@ -143,7 +143,8 @@ function createObserver(sources: WaitSources) {
         const task = sources.command(condition.task);
         if (task === undefined) return { status: "unknown", atMs: nowMs, note: `background command ${condition.task} is no longer known` };
         if (condition.until === "output") {
-          const seen = await sources.commandOutput(condition.task, condition.cursor ?? 0, pattern(condition.match));
+          const seen = condition.errCursor === undefined ? await sources.commandOutput(condition.task, condition.cursor ?? 0, pattern(condition.match))
+            : await sources.commandOutput(condition.task, condition.cursor ?? 0, pattern(condition.match), condition.errCursor);
           if (seen?.matched !== undefined && (condition.match !== undefined || seen.text.length > 0)) {
             return { status: "satisfied", atMs: nowMs, note: bounded(condition.match === undefined ? "printed output" : `matched: ${seen.matched}`) };
           }
