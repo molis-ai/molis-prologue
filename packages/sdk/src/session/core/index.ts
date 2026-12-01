@@ -1,5 +1,5 @@
 export type { SessionOpeningRead, SessionOpeningReader, SessionOpeningOmission } from "./opening.js";
-export { readSessionState, readSessionPackId, recordSessionPack } from "./records.js";
+export { readSessionState, readSessionPackId, recordSessionPack, runRecordId } from "./records.js";
 export { purgeSession, snapshotPurgePreview, type SessionPurgeReceipt } from "./purge.js";
 export { createSessionLifecycle } from "./lifecycle.js";
 export {
@@ -47,7 +47,7 @@ export {
   type RunState,
   type TerminalRunState,
 } from "./run.js";
-export { listUnfinishedRuns, parkRunRecord, type UnfinishedRunRecord } from "./run-journal.js";
+export { listUnfinishedRuns, parkRunRecord, type UnfinishedRunRecord, type UnreadableRunRecord } from "./run-journal.js";
 export {
   boundSummary,
   DEFAULT_BRANCH_SUMMARY_CHARS,
@@ -116,7 +116,7 @@ export {
   type SessionObjective,
 } from "./objective.js";
 
-export { interruptedRuns, closeInterruptedRun, type InterruptedRun, type RunRecoveryOperation, type RunRecoveryView, type SessionRecoveryReport } from "./recovery.js";
+export { interruptedRuns, closeInterruptedRun, dropUnreadableRun, type InterruptedRun, type RunRecoveryOperation, type RunRecoveryView, type SessionRecoveryReport, type UnreadableRunView } from "./recovery.js";
 export {
   entryData,
   assertEntryKey,

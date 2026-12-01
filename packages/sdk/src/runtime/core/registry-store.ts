@@ -127,8 +127,11 @@ export interface RegistryStore<T> {
     readonly row: RegistryRow<T> | undefined;
     readonly cost: Pick<RegistryScanCost, "metadataReads" | "bodyReads">;
   }>;
-  /** 这个作用域里的全部。**墓碑的不列。** */
-  list(scope: RegistryScope): Promise<readonly RegistryRow<T>[]>;
+  /**
+   * 这个作用域里的全部。**墓碑的不列。** 给了 `onUnreadable` 就逐行容错：读不出的那一行（正文坏了、信封坏了）不列、交给它
+   * （读得出行编号时带上），别的照常列；不给时一行坏了整次失败（原来的样子）。整种列不出来照旧失败。
+   */
+  list(scope: RegistryScope, options?: { readonly onUnreadable?: (rowId: string | undefined, recordId: string) => void }): Promise<readonly RegistryRow<T>[]>;
   /** One bounded Host page; empty scoped results can still have a continuation. */
   scan(scope: RegistryScope, query: { readonly limit: number; readonly cursor?: string; readonly signal?: AbortSignal }): Promise<RegistryScanPage<T>>;
   /** Same bounded page, but reject unclassifiable headers before scope filtering. No foreign bodies are read. */
@@ -215,6 +218,17 @@ function registryIdentity(record: StorageRecord) {
  * 不带版本，一次「停用旧的、发布新的」会把旧那份抹掉，而冻住旧版本的
  * 那一次 Run 立刻就指向空了。
  */
+/**
+ * 正文解开了、却不是能读的 JSON：这一行坏了，不是存储读不了。码照旧（`STORAGE_UNAVAILABLE`，对外不变）；逐行容错的那种列法
+ * 靠这一份记号把它和一时的源级错误分开。
+ */
+const BAD_ROW_BODIES = new WeakSet<object>();
+function badRegistryBody(): Error {
+  const error = createPrologueError("STORAGE_UNAVAILABLE", "That registry body is not readable JSON.");
+  BAD_ROW_BODIES.add(error);
+  return error;
+}
+
 export function registryRecordId(scope: RegistryScope, id: string, version: number): string {
   return `${scopeKey(scope)}.${id}.v${version}`;
 }
@@ -275,7 +289,7 @@ async function readRegistryRow<T>(store: Pick<ScopedStorage, "get" | "readSecure
   }
   let value: T;
   try { value = JSON.parse(new TextDecoder().decode(bytes)) as T; }
-  catch { throw createPrologueError("STORAGE_UNAVAILABLE", "That registry body is not readable JSON."); }
+  catch { throw badRegistryBody(); }
   return {
     id: held.rowId,
     at: record.version,
@@ -317,7 +331,7 @@ function authenticatedRegistryObservation<T>(source: StorageObservation, want: s
         bodyReads += 1;
         let value: T;
         try { value = JSON.parse(new TextDecoder().decode(result.body)) as T; }
-        catch { throw createPrologueError("STORAGE_UNAVAILABLE", "That registry body is not readable JSON."); }
+        catch { throw badRegistryBody(); }
         row = { id: held.rowId, at: record.version, version: held.version, state: held.state, shape: held.shape, value };
         rows.push(row);
       }
@@ -365,7 +379,7 @@ function registryObservation<T>(source: StorageObservation, want: string,
     const bytes = source.readSecure(record.id); bodyReads += 1;
     let value: T;
     try { value = JSON.parse(new TextDecoder().decode(bytes)) as T; }
-    catch { throw createPrologueError("STORAGE_UNAVAILABLE", "That registry body is not readable JSON."); }
+    catch { throw badRegistryBody(); }
     finally { bytes.fill(0); }
     rows.push({ id: held.rowId, at: record.version, version: held.version, state: held.state, shape: held.shape, value });
   }
@@ -381,7 +395,7 @@ function registryObservation<T>(source: StorageObservation, want: string,
         if (old !== undefined) { rows.push(old); continue; }
         let value: T;
         try { value = JSON.parse(new TextDecoder().decode(bodies[index++])) as T; }
-        catch { throw createPrologueError("STORAGE_UNAVAILABLE", "That registry body is not readable JSON."); }
+        catch { throw badRegistryBody(); }
         rows.push({ id: held.rowId, at: record.version, version: held.version, state: held.state, shape: held.shape, value });
       }
     } finally {
@@ -552,6 +566,84 @@ async function listRegistryRows<T>(input: { readonly store: ScopedStorage; reado
     seenCursors.add(page.cursor);
     cursor = page.cursor;
   }
+  return Object.freeze(out);
+}
+
+/**
+ * 逐行容错的那一种列法：一页一页列元数据，每一行单独读。**只有这一行自己坏了才容错**：Host 报信封读不出（`damaged`）、
+ * 元数据或身份对不上（`STORAGE_RECONCILE_REQUIRED`）、正文不是能读的 JSON；交给 `onUnreadable`（读得出行编号时带上，和盘上
+ * 编号），别的照常。存储读不了、读的时候那一行变了这类一时的源级错误照旧整次失败。钥匙解不开（`STORAGE_ENCRYPTION_UNAVAILABLE`，
+ * 坏密文和拿不到钥匙同一个码）先在这一次里重读一遍；仍解不开的，有别的正文读通了就按这几行坏了，全都解不开按源级整次失败。
+ * 编号按 `<作用域>.<行编号>.v<版本>` 认行编号，认不出交 `undefined`。
+ */
+async function listRegistryRowsTolerant<T>(input: { readonly store: ScopedStorage; readonly kind: string },
+  scope: RegistryScope, onUnreadable: (rowId: string | undefined, recordId: string) => void): Promise<readonly RegistryRow<T>[]> {
+  const want = scopeKey(scope);
+  const out: RegistryRow<T>[] = [];
+  const seenCursors = new Set<string>();
+  const rowIdOf = (recordId: string): string | undefined => {
+    const match = recordId.startsWith(`${want}.`) ? /^(.+)\.v\d+$/.exec(recordId.slice(want.length + 1)) : null;
+    return match?.[1];
+  };
+  const rowDamaged = (error: unknown): boolean =>
+    BAD_ROW_BODIES.has(error as object) || (isPrologueError(error) && error.code === "STORAGE_RECONCILE_REQUIRED");
+  const keyRefused = (error: unknown): boolean => isPrologueError(error) && error.code === "STORAGE_ENCRYPTION_UNAVAILABLE";
+  const refused: { readonly rowId: string | undefined; readonly recordId: string; readonly error: unknown }[] = [];
+  const bad: { readonly rowId: string | undefined; readonly recordId: string }[] = [];
+  let opened = 0;
+  const read = async (recordId: string): Promise<RegistryRow<T> | undefined> => readRegistryRow<T>(input.store, input.kind, recordId);
+  let cursor: string | undefined;
+  for (;;) {
+    const page = await input.store.list(cursor === undefined ? { kind: input.kind, limit: 200 } : { kind: input.kind, limit: 200, cursor });
+    for (const record of page.records) {
+      if (record.tombstoned) continue;
+      if (!isPlainRecord(record.metadata) || record.metadata.scope !== want) {
+        if (!isPersistedRow(record.metadata) && rowIdOf(record.id) !== undefined) bad.push({ rowId: rowIdOf(record.id), recordId: record.id });
+        continue;
+      }
+      const rowId = typeof record.metadata.rowId === "string" ? record.metadata.rowId : rowIdOf(record.id);
+      try {
+        const row = await read(record.id);
+        opened += 1;
+        if (row !== undefined) out.push(row);
+      } catch (error) {
+        if (rowDamaged(error)) {
+          // 正文解开了才算钥匙在（元数据坏了的那一行还没读到正文）。
+          if (BAD_ROW_BODIES.has(error as object)) opened += 1;
+          bad.push({ rowId, recordId: record.id });
+          continue;
+        }
+        if (!keyRefused(error)) throw error;
+        // 钥匙那一下可能只是一时拿不到：同一次里再读一遍。
+        try {
+          const row = await read(record.id);
+          opened += 1;
+          if (row !== undefined) out.push(row);
+        } catch (again) {
+          if (rowDamaged(again)) {
+            if (BAD_ROW_BODIES.has(again as object)) opened += 1;
+            bad.push({ rowId, recordId: record.id });
+          } else if (keyRefused(again)) {
+            refused.push({ rowId, recordId: record.id, error: again });
+          } else {
+            throw again;
+          }
+        }
+      }
+    }
+    for (const id of page.damaged ?? []) {
+      if (id.startsWith(`${want}.`)) bad.push({ rowId: rowIdOf(id), recordId: id });
+    }
+    if (page.cursor === undefined) break;
+    if (seenCursors.has(page.cursor)) {
+      throw createPrologueError("HOST_RESPONSE_INVALID", "The storage list cursor did not advance.");
+    }
+    seenCursors.add(page.cursor);
+    cursor = page.cursor;
+  }
+  // 解不开的那几行：别的正文都解不开（含只有这一行）时说不清是这几行坏了还是钥匙不在，按源级整次失败。
+  if (refused.length > 0 && opened === 0) throw refused[0]!.error;
+  for (const one of [...bad, ...refused]) onUnreadable(one.rowId, one.recordId);
   return Object.freeze(out);
 }
 
@@ -730,7 +822,8 @@ export function createRegistryStore<T>(input: {
     scanValidated: (scope, query) => scanRegistryRows<T>(input, scope, query, true),
     scanIdentities: (query) => scanRegistryIdentities(input, query),
     inspectIdentity: (scope, id, version) => inspectRegistryIdentity(input, scope, id, version),
-    list: (scope) => listRegistryRows<T>(input, scope),
+    list: (scope, options) => options?.onUnreadable === undefined ? listRegistryRows<T>(input, scope)
+      : listRegistryRowsTolerant<T>(input, scope, options.onUnreadable),
     retire: (scope, id, version) => retireRegistryRow(input, scope, id, version),
     purge: (scope, id, version, options) => purgeRegistryRow(input, scope, id, version, options),
 

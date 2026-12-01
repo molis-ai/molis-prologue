@@ -77,6 +77,8 @@ async function forEachRecord(
   store: ScopedStorageReader,
   kind: string,
   visit: (record: StorageRecord) => void | Promise<void>,
+  /** Host 报信封读不出的那几条（`StorageListPage.damaged`）：要知道「少了哪几条」的读者在这里收。 */
+  onDamaged?: (id: string) => void | Promise<void>,
 ): Promise<void> {
   let cursor: string | undefined;
   for (;;) {
@@ -86,6 +88,7 @@ async function forEachRecord(
     for (const record of page.records) {
       await visit(record);
     }
+    if (onDamaged !== undefined) for (const id of page.damaged ?? []) await onDamaged(id);
     if (page.cursor === undefined) {
       break;
     }
@@ -421,6 +424,23 @@ export function runBlockFence(sessionId: string, runId: string, nextBlock: numbe
   return { kind: RUN_BLOCK_KIND, id: runBlockId(sessionId, runId, nextBlock), expectedVersion: 0, metadata: { sessionId, runId, closed: true } };
 }
 
+/**
+ * 删掉这一跑的全部过程块（不知道写到第几块时用：按会话、跑编号扫一遍）。元数据读不出的块按编号认，且只认
+ * `<会话>.<跑>.<序号>` 整个对上的那几块：前缀对上不够（`r1` 的前缀也是 `r1.x` 的前缀）。
+ */
+export async function discardRunBlocks(store: ScopedStorage, sessionId: string, runId: string): Promise<void> {
+  const prefix = `${sessionId}.${runId}.`;
+  const ids: string[] = [];
+  await forEachRecord(store, RUN_BLOCK_KIND, (record) => {
+    const block = blockOf(record);
+    const mine = block === undefined
+      ? record.id.startsWith(prefix) && /^\d+$/u.test(record.id.slice(prefix.length))
+      : block.sessionId === sessionId && block.runId === runId;
+    if (mine) ids.push(record.id);
+  });
+  for (const id of ids) await store.discard({ kind: RUN_BLOCK_KIND, id });
+}
+
 /** 清除会话时删掉它名下所有过程块，包括崩在「已并、未删」之间、或断口后面留下的。只有这里整种列块。 */
 export async function discardSessionRunBlocks(store: ScopedStorage, sessionId: string, beforeWrite: () => void): Promise<void> {
   const ids: string[] = [];
@@ -513,8 +533,20 @@ export async function persistRunTerminal(input: {
   });
 }
 
-/** 只读未结束记录。完整分页；不改记录、不倒推时刻。身份读不出则源失败。 */
-export async function listUnfinishedRuns(store: ScopedStorage): Promise<readonly UnfinishedRunRecord[]> {
+/** 一条读不出的 Run 记录：盘上的编号，和元数据里还读得出的会话 / 跑编号。 */
+export interface UnreadableRunRecord {
+  readonly recordId: string;
+  readonly sessionId?: string;
+  readonly runId?: string;
+}
+
+/**
+ * 只读未结束记录。完整分页；不改记录、不倒推时刻。
+ *
+ * 单条记录读不出（元数据不像样）就跳过、交给 `onSkipped`（带上元数据里还读得出的编号），别的照常列——一条坏记录不让
+ * 整次读失败（113-7 R4-10）。整种列不出来照旧失败。
+ */
+export async function listUnfinishedRuns(store: ScopedStorage, onSkipped?: (row: UnreadableRunRecord) => void): Promise<readonly UnfinishedRunRecord[]> {
   const out: UnfinishedRunRecord[] = [];
   await forEachRecord(store, RUN_KIND, async (record) => {
     if (record.tombstoned) {
@@ -522,10 +554,17 @@ export async function listUnfinishedRuns(store: ScopedStorage): Promise<readonly
     }
     const held = readPersistedRun(record.metadata);
     if (held === undefined) {
-      throw createPrologueError(
-        "STORAGE_UNAVAILABLE",
-        "A stored run record could not be read.",
-      );
+      const meta = record.metadata as Record<string, unknown> | undefined;
+      const text = (value: unknown): string | undefined => typeof value === "string" && value.length > 0 ? value : undefined;
+      const sessionId = text(meta?.sessionId);
+      const runId = text(meta?.runId);
+      if (sessionId !== undefined) {
+        // 会话已经清掉了的，它的记录不再算数（和读得出的那几条同一条规矩）。
+        const session = await store.get({ kind: SESSION_KIND, id: sessionId });
+        if (!session || session.tombstoned || readPersisted(session)?.state === "purged") return;
+      }
+      onSkipped?.({ recordId: record.id, ...(sessionId === undefined ? {} : { sessionId }), ...(runId === undefined ? {} : { runId }) });
+      return;
     }
     if (!isUnfinishedRun(held)) {
       return;
@@ -538,6 +577,18 @@ export async function listUnfinishedRuns(store: ScopedStorage): Promise<readonly
       startedAtMs: held.startedAtMs,
       ...(held.parked === undefined ? {} : { parkedOn: held.parked.pending }),
     });
+  }, (id) => {
+    // 信封整个读不出：连元数据都没有，只知道盘上的编号（`<会话>.<跑>`）。照样报出来，调用方按编号认它是哪一跑。
+    onSkipped?.({ recordId: id });
+  });
+  return out;
+}
+
+/** 这条会话名下、信封读不出的那几条 Run 记录的盘上编号（`<会话>.<跑>`）。 */
+export async function listDamagedSessionRunIds(store: ScopedStorageReader, sessionId: string): Promise<readonly string[]> {
+  const out: string[] = [];
+  await forEachRecord(store, RUN_KIND, () => undefined, (id) => {
+    if (id.startsWith(`${sessionId}.`)) out.push(id);
   });
   return out;
 }
@@ -558,6 +609,11 @@ export async function listSessionRunRecords(
 /** 清掉这条 Session 名下的过程块和 Run 记录，包括还没到终态的。 */
 export async function purgeSessionRunRecords(store: ScopedStorage, sessionId: string, beforeWrite: () => void): Promise<void> {
   await discardSessionRunBlocks(store, sessionId, beforeWrite);
+  // 信封读不出的那几条墓碑不了（没有版本），整条删掉：会话都清了，它们不再算数。
+  for (const id of await listDamagedSessionRunIds(store, sessionId)) {
+    beforeWrite();
+    await store.discard({ kind: RUN_KIND, id });
+  }
   const records = await listSessionRunRecords(store, sessionId);
   for (const record of records) {
     if (!record.tombstoned) {

@@ -11,9 +11,10 @@
  * - `running`、Run 还没有终态，**子树里没有结果未知的写**：尝试记 `settled`（`RUN_INTERRUPTED`），节点若在 `running` 回到
  *   `blocked`（没成功也没失败，不连带；`retry` / 改派收它），孩子没做完的步骤交还派出方（113-7 `OM-O10`：纯只读、纯流式
  *   中断不进对账）。
- * - `running`、Run 其实已经有终态（终态落盘了、收场那一笔没来得及写）：尝试记 `settled`；孩子没做完的步骤交还派出方。
- *   **这一支不动节点、也不看子树里有没有未知写**（本刀之前就是这样）：节点还在 `running` 就留在 `running`，孩子子树里
- *   要是还开着未知写，步骤照样交还。已知未做，见换包分片的 not-done。
+ * - `running`、Run 其实已经有终态（终态落盘了、收场那一笔没来得及写）：那一跑自己不会再写，但子树里可能还开着未知写，
+ *   同样过 `unknownWritesCheck`（`closeEndedAttempt`）。有：节点还在 `running` 就进 `needs-reconciliation`，尝试记
+ *   `needs-reconciliation`（`RUN_INTERRUPTED`），不交还（113-7 R4-10）。没有：尝试记 `settled`，孩子没做完的步骤交还派出方，
+ *   节点不动。
  * - `dispatching`、没有 Run（意图上了板，进程在绑定之前就没了；绑定早于首个 Provider 请求，所以一个请求都没发过）：
  *   尝试记 `refused`（`DISPATCH_INTERRUPTED`），孩子没做完的步骤交还派出方，不自动重派。
  * - `running`、Run 停放在一道题上（正常关机时只在等人回答），题还开着或已回答、还没交出：不动。回答交出时收成 `settled`；
@@ -22,17 +23,18 @@
  *
  * 交还派出方的规则和在线时一样：节点没结束、负责人是那次尝试的会话、它有父步骤且父步骤的负责人是另一个会话。
  *
- * **中途崩溃不卡死**：被截断的那两支先动节点（`running` → `blocked` / `needs-reconciliation`）、再交还、最后才收尝试；
- * 「Run 其实已有终态」与 `dispatching` 两支不动节点，先交还、再收尝试。尝试收场之前任何一笔写不下去或进程又没了，
- * 尝试还开着，下一次恢复按同一条路再走一遍（节点已经不在 `running` 就不再转，负责人已经换了就不再交还），所以被截断的
- * 尝试不会留下「节点 `running`、却没有开着的尝试」那种没人收的步骤。
+ * **中途崩溃不卡死**：先动节点（`running` → `blocked` / `needs-reconciliation`）、再交还、最后才收尝试。尝试收场之前任何
+ * 一笔写不下去或进程又没了，尝试还开着，下一次恢复按同一条路再走一遍（节点已经不在 `running` 就不再转，负责人已经换了就
+ * 不再交还），所以被截断的尝试不会留下「节点 `running`、却没有开着的尝试」那种没人收的步骤。节点已经在
+ * `needs-reconciliation` 的，尝试跟着它收，不因两次恢复之间判断翻转收得对不上；节点已经回了 `blocked`、此刻却查出未知写的，
+ * 尝试仍按此刻收成 `needs-reconciliation`、不交还（`blocked` 转不进对账，宁可两边不一致也不交还一笔可能重做的写）。
  */
 
 import type { AuditEntry } from "../../observability/core/index.js";
 import { isPrologueError } from "../../kernel/core/index.js";
 import type { ExactRef } from "../../kernel/core/index.js";
-import type { Effect, EffectProposal } from "../../effect-policy/core/index.js";
-import { sessionTreeDescendants, type SessionTreeEdge } from "./session-tree.js";
+import type { Effect, EffectProposal, UnreadableRecord } from "../../effect-policy/core/index.js";
+import { sessionTreeDescendants, sessionTreeUnplaced, type SessionTreeEdgeSource } from "./session-tree.js";
 import type { NodeAttempt, TaskBoardStore, TaskNode } from "./taskboard.js";
 
 /**
@@ -48,21 +50,27 @@ export type UnknownWritesCheck = (at: { readonly session: string; readonly run: 
 
 /**
  * 按此刻的效果账和会话树答「这次尝试底下有没有结果未知的写」：这一跑自己的，或尝试所在会话往下整棵子树（会话树的两种边：
- * 派出、模型新建）里任何一笔还开着、不是读的。效果账读不全（`effectRecoveryIssue`）说不清，一律算有。
+ * 派出、模型新建）里任何一笔还开着、不是读的。说不清的一律算有：效果账整本读不出（`effectRecoveryIssue`）；读不出的那一
+ * 条效果可能是未知写（`unknownOutcome`），它在这棵子树里、或说不出归属；未知写所在的会话挂在哪儿读不出来（会话树那一行
+ * 坏了，`edges.unplaced`）。
  */
 export function unknownWritesCheck(
   effects: {
     openEffects(): readonly { readonly proposal: Pick<EffectProposal, "kind" | "origin"> }[];
     readonly effectRecoveryIssue: Error | undefined;
+    unreadableRecords?(): readonly UnreadableRecord[];
   },
-  edges: () => readonly SessionTreeEdge[],
+  edges: SessionTreeEdgeSource,
 ): UnknownWritesCheck {
   return (at) => {
     if (effects.effectRecoveryIssue !== undefined) return true;
-    const writes = effects.openEffects().filter((one) => one.proposal.kind !== "read");
-    if (writes.length === 0) return false;
+    const writes = effects.openEffects().filter((one) => one.proposal.kind !== "read").map((one) => one.proposal.origin ?? {});
+    const unreadable = (effects.unreadableRecords?.() ?? []).filter((one) => one.unknownOutcome);
+    if (writes.length === 0 && unreadable.length === 0) return false;
+    if (unreadable.some((one) => one.session === undefined)) return true;
     const tree = sessionTreeDescendants(at.session, edges());
-    return writes.some((one) => one.proposal.origin?.run === at.run || (one.proposal.origin?.session !== undefined && tree.has(one.proposal.origin.session)));
+    return [...writes, ...unreadable].some((one) => one.run === at.run ||
+      (one.session !== undefined && (tree.has(one.session) || sessionTreeUnplaced(one.session, edges))));
   };
 }
 
@@ -111,13 +119,42 @@ export async function closeInterruptedAttempt(
   nowMs: number,
   unknownWrites: UnknownWritesCheck,
 ): Promise<void> {
-  const held = attempt.run !== undefined && unknownWrites({ session: attempt.session.id, run: attempt.run.id });
+  const node = boards.get(ref).nodes.find((one) => one.id === nodeId);
+  // 上一次恢复已经把节点转进对账、尝试还没收就断了：这一次跟着节点收，不因此刻的判断翻转把两边收得对不上。
+  const held = node?.state === "needs-reconciliation" ||
+    (attempt.run !== undefined && unknownWrites({ session: attempt.session.id, run: attempt.run.id }));
   const to = held ? "needs-reconciliation" : "blocked";
-  if (boards.get(ref).nodes.find((one) => one.id === nodeId)?.state === "running") {
+  if (node?.state === "running") {
     await boards.transition({ ref, nodeId, to });
   }
   if (!held) await handBack(boards, ref, nodeId, attempt, nowMs);
   await boards.settleAttempt({ ref, nodeId, attemptId: attempt.id, state: held ? "needs-reconciliation" : "settled", reason: { code: "RUN_INTERRUPTED" }, atMs: nowMs });
+}
+
+/**
+ * Run 其实已有终态（终态落盘了、收场那一笔没来得及写）的尝试收场。那一跑自己不会再写，但它会话往下的子树（孙辈、模型
+ * 建出的会话）里可能还开着结果未知的写：有就和被截断的一样——节点还在 `running` 就进 `needs-reconciliation`、尝试记
+ * `needs-reconciliation`、不交还（底线 #3：交还之后重试这一步会让那笔写再做一遍）；没有就交还派出方、尝试记 `settled`，
+ * 节点不动。上一次恢复已经把节点转进对账的，同样跟着节点收。
+ */
+async function closeEndedAttempt(
+  boards: TaskBoardStore,
+  ref: ExactRef<"task-board">,
+  nodeId: string,
+  attempt: NodeAttempt,
+  nowMs: number,
+  unknownWrites: UnknownWritesCheck,
+): Promise<void> {
+  const node = boards.get(ref).nodes.find((one) => one.id === nodeId);
+  const held = node?.state === "needs-reconciliation" ||
+    (attempt.run !== undefined && unknownWrites({ session: attempt.session.id, run: attempt.run.id }));
+  if (!held) {
+    await handBack(boards, ref, nodeId, attempt, nowMs);
+    await boards.settleAttempt({ ref, nodeId, attemptId: attempt.id, state: "settled", atMs: nowMs });
+    return;
+  }
+  if (node?.state === "running") await boards.transition({ ref, nodeId, to: "needs-reconciliation" });
+  await boards.settleAttempt({ ref, nodeId, attemptId: attempt.id, state: "needs-reconciliation", reason: { code: "RUN_INTERRUPTED" }, atMs: nowMs });
 }
 
 /** 一块板上的所有没收场的尝试。一条失败不挡后面的：记下来，继续。 */
@@ -153,8 +190,7 @@ async function recoverBoard(input: AttemptRecoveryInput, ref: ExactRef<"task-boa
         } else if (unfinishedRunIds.has(seen.run.id)) {
           await closeInterruptedAttempt(boards, ref, start.id, seen, nowMs, input.unknownWrites);
         } else {
-          await handBack(boards, ref, start.id, seen, nowMs);
-          await settle("settled");
+          await closeEndedAttempt(boards, ref, start.id, seen, nowMs, input.unknownWrites);
         }
       } catch (error) {
         input.ledgerFailures.push({

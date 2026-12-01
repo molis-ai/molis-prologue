@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { createRuntime, type ModelEvent, type PrologueError, type Run } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { createSession, createSessionLifecycle } from "../src/session/core/index.js";
+import { discardRunBlocks } from "../src/session/core/run-journal.js";
+import { RUN_BLOCK_KIND } from "../src/session/core/records.js";
 import { ScopedStorage } from "../src/runtime/core/index.js";
 import { createUsageLedger } from "../src/model/core/index.js";
 
@@ -404,6 +406,16 @@ describe("Run 终态回放", () => {
       unfinishedRunIds: [],
     });
   }, 20_000);
+
+  it("删一跑的过程块：元数据读不出的块只认整个编号对上的，编号带点的别的跑不按前缀误删（R4-10 第三轮 L2）", async () => {
+    const runtime = await createRuntime({ app: APP, host: createMemoryHost() });
+    try {
+      for (const id of ["s.r1.0", "s.r1.1", "s.r1.x.0"]) await runtime.store.commit({ kind: RUN_BLOCK_KIND, id, expectedVersion: 0, metadata: {} });
+      await discardRunBlocks(runtime.store, "s", "r1");
+      const left = (await runtime.store.list({ kind: RUN_BLOCK_KIND })).records.filter(one => !one.tombstoned).map(one => one.id);
+      expect(left).toEqual(["s.r1.x.0"]);
+    } finally { await runtime.shutdown(); }
+  });
 });
 
 describe("Run 事件发布", () => {

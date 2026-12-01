@@ -104,7 +104,7 @@ import type {
 } from "../../effect-policy/core/index.js";
 import type { RunPermissions } from "./runtime-permissions.js";
 import type { PackRegistry } from "../../scenario-pack/core/index.js";
-import type { ChildStartBarrier, SessionCreatorLinks, SessionTreeEdge } from "../../orchestration/core/index.js";
+import type { ChildStartBarrier, SessionCreatorLinks, SessionTreeEdgeSource } from "../../orchestration/core/index.js";
 
 /**
  * `sharedSystemToolDeps` 要的那一次 Run 的上下文。
@@ -276,12 +276,23 @@ export interface RuntimeScope {
   };
   readonly subagentLineage: Map<string, number>;
   readonly subagentStore: RegistryStore<StoredSubagent>;
+  /**
+   * 重启读回时子任务登记表里单独读不出的那几行（盘上编号 → 读得出的行编号）。还有的时候：会话树按「说不清挂在哪儿」
+   * 收紧（每一笔未知写算进每一棵树），没有派出谱系、也不是模型建的会话按有父级沙箱天花板跑。App 经
+   * `runtime.subagents.clearUnreadable` 清掉。
+   */
+  readonly subagentRowsUnreadable: Map<string, string | undefined>;
+  /** 这条会话的派出谱系说不清（有读不出的子任务行，它又没有已知的父边）：开跑时按孩子挂沙箱天花板。 */
+  readonly lineageUnknown: (sessionId: string) => boolean;
   readonly childStartBarrier: ChildStartBarrier;
   readonly subagentRegistry: SubagentRegistry;
   /** 模型经 `session-create` / `session-fork` 建出来的会话挂在建它的会话底下（落盘，重启读回）。 */
   readonly sessionLinks: SessionCreatorLinks;
-  /** 会话树的全部边：子任务派出 + 模型新建。每次现取；同一作用域、停写、`effect-unknown.rootSession` 都按它认。 */
-  readonly sessionTreeEdges: () => readonly SessionTreeEdge[];
+  /**
+   * 会话树的全部边：子任务派出 + 模型新建。每次现取；同一作用域、停写、`effect-unknown.rootSession` 都按它认。
+   * `unplaced`（读回时坏了那一行的会话）只给停写与未知写判定收紧用。
+   */
+  readonly sessionTreeEdges: SessionTreeEdgeSource;
   /** 一棵会话树里有结果未知的写时整棵树暂停改写与新派出（`effect-tree-pause.ts`）。 */
   readonly effectTreePause: EffectTreePause;
 

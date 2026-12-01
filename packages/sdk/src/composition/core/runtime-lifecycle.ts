@@ -9,7 +9,7 @@ import type { RuntimeScope } from "./runtime-scope.js";
 import { assertReady } from "./runtime-support.js";
 import { type OpenWorkReport, listOpenWork } from "../../observability/core/index.js";
 import { type ExactRef, createPrologueError } from "../../kernel/core/index.js";
-import { type InjectionReceipt, listUnfinishedRuns } from "../../session/core/index.js";
+import { type InjectionReceipt, type UnreadableRunRecord, listUnfinishedRuns, runRecordId } from "../../session/core/index.js";
 import { acceptSessionInjection } from "../../delivery/core/index.js";
 import { parkWaitingRuns } from "../../orchestration/core/index.js";
 
@@ -152,13 +152,16 @@ export async function runtimeListOpenWork(
         id: string,
         session: string | undefined,
         startedAtMs: number | undefined,
+        why = `run ${id} has not reached a terminal state`,
       ) => ({
         kind: "run" as const,
         id,
         origin: { session, fingerprint: undefined, startedAtMs },
-        why: `run ${id} has not reached a terminal state`,
+        why,
       });
-      for (const one of await listUnfinishedRuns(store)) {
+      // 读不出的那一条 Run 记录单独列出来（说不清它有没有终态，就不当它有），别的照常列。
+      const unreadable: UnreadableRunRecord[] = [];
+      for (const one of await listUnfinishedRuns(store, (row) => unreadable.push(row))) {
         items.set(one.runId, toItem(one.runId, one.sessionId, one.startedAtMs));
       }
       for (const [id, held] of liveRuns) {
@@ -171,6 +174,12 @@ export async function runtimeListOpenWork(
           items.set(id, toItem(id, existing.origin.session ?? held.session, held.startedAtMs));
         }
       }
+      for (const one of unreadable) {
+        // 这一进程里正跑着的那一跑已经照常列了；别的按记录里读得出的编号列（读不出就用盘上的记录编号）。
+        if ([...liveRuns].some(([id, held]) => id === one.runId || runRecordId(held.session, id) === one.recordId)) continue;
+        const id = one.runId ?? one.recordId;
+        if (!items.has(id)) items.set(id, toItem(id, one.sessionId, undefined, `the stored record of run ${id} could not be read; whether it ended is unknown`));
+      }
       return [...items.values()];
     },
     async pendings() {
@@ -178,7 +187,14 @@ export async function runtimeListOpenWork(
         throw effects.pendingRecoveryIssue;
       }
       const held = await scope.runtime.restorePendings();
-      return held.map((one) => {
+      // 读不出的那一道等待单独列出来（交给 `effects.clearUnreadable` 清掉），别的照常列。
+      const unreadable = (effects.unreadableRecords?.() ?? []).filter((one) => one.kind === "pending").map((one) => ({
+        kind: "pending" as const,
+        id: one.id,
+        origin: { session: one.session, fingerprint: undefined, startedAtMs: undefined, run: one.run, character: undefined },
+        why: `the stored record of pending ${one.id} could not be read`,
+      }));
+      return [...unreadable, ...held.map((one) => {
         const linked =
           one.effectRef === undefined ? undefined : effects.get(one.effectRef);
         return {
@@ -193,7 +209,7 @@ export async function runtimeListOpenWork(
           },
           why: one.why,
         };
-      });
+      })];
     },
     async effects() {
       if (effects.effectRecoveryIssue !== undefined) {
@@ -206,7 +222,14 @@ export async function runtimeListOpenWork(
        * 之后才标成这一档的——JS 这一侧只知道「我发出去了」，
        * 知不知道对方收没收到只有 Host 说得清。
        */
-      return effects.openEffects().map((one) => ({
+      // 读不出、可能是一笔结果未知的写的那几条也在这里：读不出不等于没发生（交给 `effects.clearUnreadable` 收口）。
+      const unreadable = (effects.unreadableRecords?.() ?? []).filter((one) => one.kind === "effect" && one.unknownOutcome).map((one) => ({
+        kind: "effect" as const,
+        id: one.id,
+        origin: { session: one.session, fingerprint: undefined, startedAtMs: undefined, run: one.run },
+        why: `the stored record of effect ${one.id} could not be read; it may have been dispatched and its outcome is unknown`,
+      }));
+      return [...effects.openEffects().map((one) => ({
         kind: "effect" as const,
         id: one.ref.id,
         origin: {
@@ -215,7 +238,7 @@ export async function runtimeListOpenWork(
           startedAtMs: one.preparedAtMs,
         },
         why: `${one.proposal.summary} was dispatched but its outcome is unknown`,
-      }));
+      })), ...unreadable];
     },
   });
 }

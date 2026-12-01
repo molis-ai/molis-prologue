@@ -37,7 +37,8 @@ import {
   type PolicyTarget,
   type RuleMatcher
 } from "./rules.js";
-import type { StoredEffectRecord, StoredPolicy } from "./stored-policy.js";
+import type { StoredEffectRecord, StoredPolicy, UnreadablePolicyRow } from "./stored-policy.js";
+import { fingerprintDigestOf } from "./stored-policy-metadata.js";
 import type { QuestionnaireLimits } from "./questionnaire.js";
 
 export type { EffectOrigin };
@@ -244,8 +245,22 @@ export interface EffectChain {
    * 不重建旧闭包。派出意图按 Host inspectDispatch 分类。
    */
   hydrate(now: ClockReading): Promise<void>;
+  /** 等待那一种整种列不出来（存储读不了）。单条坏行不在这里，见 `unreadableRecords`。 */
   readonly pendingRecoveryIssue: Error | undefined;
+  /** 效果那一种整种列不出来（存储读不了）：说不清哪条会话有没有未知写。单条坏行不在这里，见 `unreadableRecords`。 */
   readonly effectRecoveryIssue: Error | undefined;
+  /**
+   * 启动读回时单独跳过的坏行（读不出、或和别的记录对不上），还没被 `clearUnreadable` 清掉的那几条。别的记录照常读回、
+   * 照常可用；`unknownOutcome` 的那几笔效果按「结果未知的写」处理——它所在的会话树停写、子任务与板上的尝试按有未知写
+   * 收，直到清掉。说不出归属（`session` 没有）的按每一棵树都算。
+   */
+  unreadableRecords?(): readonly UnreadableRecord[];
+  /**
+   * App 收口一条坏行：从盘上清掉它，挂在它上面的停写随之解除。可能是一笔结果未知的写（`unknownOutcome`）时要 App 担保
+   * 的证明（`known-not-happened` 或 `person-confirmed-happened`，和 `reconcile` 同一种担保，SDK 核不了），别的不要证明。
+   * 不是坏行（或已经清掉）就什么都不做。
+   */
+  clearUnreadable?(ref: ExactRef<"effect"> | ExactRef<"pending">, proof?: DispatchProof): Promise<void>;
   /**
    * 当前作用域内已有 Effect 的只读恢复快照，含仍打开、未知与已结束的原记录。
    * 关联 Pending 保留原引用、真实终态、来源和时刻；不把结束等待装回可回答集合。
@@ -253,11 +268,35 @@ export interface EffectChain {
   readRecovery(): Promise<EffectRecoveryReport>;
 }
 
+/** 一条读不出来的效果或等待记录（坏行）：编号，和元数据里还读得出的归属。不带正文。 */
+export interface UnreadableRecord {
+  readonly kind: "effect" | "pending";
+  readonly id: string;
+  readonly session?: string;
+  readonly run?: string;
+  /**
+   * 说不清它是不是一笔已经派出、结果未知的写：元数据读不出，或记着已派出 / 待对账、又不是读。是就按未知写处理
+   * （底线 #3：读不出不等于没发生）。等待永远是 `false`。
+   */
+  readonly unknownOutcome: boolean;
+  /**
+   * 它的正文钥匙解不开，而这一类里别的正文也一条都没解开：分不清是它真坏了还是钥匙暂时不在（钥匙串锁着、换了机器），
+   * 这一类整本按读不出算。**带这个标记的可能是健康记录**——清掉就再也读不回来了。先修钥匙 / 重启再看；
+   * 确认是真坏的密文再清。这样的几条都清掉之后整本放行。没有这个标记的是单条坏行。
+   */
+  readonly whole?: true;
+}
+
 export interface EffectRecoveryReport {
   readonly effects: readonly Effect[];
   readonly unavailable: readonly {
     readonly kind: "pending" | "effect";
     readonly why: string;
+    /** 单条坏行时是它的编号（交给 `clearUnreadable`）；整种列不出来时没有。 */
+    readonly id?: string;
+    /** 坏行元数据里读得出的归属。 */
+    readonly session?: string;
+    readonly run?: string;
   }[];
 }
 
@@ -425,6 +464,28 @@ function fromStoredProposal(proposal: StoredEffectRecord["proposal"]): EffectPro
   };
 }
 
+/** 一条坏行在链里的样子：给外面看的那一份，加上清掉它、认出同一指纹要用的两样。 */
+interface HeldUnreadable {
+  readonly record: UnreadableRecord;
+  readonly version?: number;
+  readonly fingerprintDigest?: string;
+}
+
+type UnreadableRow = Pick<UnreadablePolicyRow, "kind" | "id" | "session" | "run">;
+
+const SETTLED_EFFECT_STATES: ReadonlySet<string> = new Set(["completed", "failed", "denied", "cancelled"]);
+const UNSENT_EFFECT_STATES: ReadonlySet<string> = new Set(["prepared", "awaiting-approval", "authorized"]);
+
+/**
+ * 一条读不出的效果是不是可能已经派出、结果未知的写。元数据和正文同一笔落盘，元数据读得出时按它判：记着已了结的、
+ * 记着没派出过的、读，都不是；元数据读不出（状态、档位不明）一律算是——读不出不等于没发生（底线 #3）。
+ */
+function unknownOutcomeOf(row: UnreadablePolicyRow): boolean {
+  if (row.kind !== "effect" || row.effectKind === "read") return false;
+  if (row.state !== undefined && SETTLED_EFFECT_STATES.has(row.state)) return false;
+  return !(row.state !== undefined && UNSENT_EFFECT_STATES.has(row.state) && row.dispatches === 0);
+}
+
 export function createEffectChain(input: {
   readonly newId: () => string;
   readonly scopeAuthority?: { get(request: object): EffectScopeAuthority | undefined };
@@ -516,6 +577,27 @@ export function createEffectChain(input: {
   const byFingerprint = new Map<string, string>();
   let pendingRecoveryIssue: Error | undefined;
   let effectRecoveryIssue: Error | undefined;
+  /** 启动读回时单独跳过的坏行，键是「种类:编号」。`clearUnreadable` 清掉之前一直在。 */
+  const unreadable = new Map<string, HeldUnreadable>();
+  const noteUnreadable = (row: UnreadablePolicyRow, unknownOutcome = unknownOutcomeOf(row)): void => {
+    unreadable.set(`${row.kind}:${row.id}`, {
+      record: Object.freeze({ kind: row.kind, id: row.id, unknownOutcome,
+        ...(row.session === undefined ? {} : { session: row.session }), ...(row.run === undefined ? {} : { run: row.run }),
+        ...(row.whole === true ? { whole: true as const } : {}) }),
+      ...(row.version === undefined ? {} : { version: row.version }),
+      ...(row.fingerprintDigest === undefined ? {} : { fingerprintDigest: row.fingerprintDigest }),
+    });
+  };
+  /** 读不出的那一笔效果，或指纹摘要相同的那一笔：报它读不出，不当成没有（不让同一件事借「没有」再来一遍）。 */
+  const unreadableEffect = (match: (one: HeldUnreadable) => boolean): Error | undefined => {
+    for (const one of unreadable.values()) {
+      if (one.record.kind === "effect" && match(one)) {
+        return createPrologueError("STORAGE_RECONCILE_REQUIRED",
+          `The stored record of effect ${one.record.id} could not be read; it was not treated as missing. Settle it with effects.clearUnreadable.`);
+      }
+    }
+    return undefined;
+  };
   let writes = Promise.resolve();
   let hydrated = false;
 
@@ -858,6 +940,8 @@ export function createEffectChain(input: {
     const loaded = await input.store.loadAll();
     pendingRecoveryIssue = loaded.pendingIssue;
     effectRecoveryIssue = loaded.effectIssue;
+    unreadable.clear();
+    for (const row of loaded.unreadable ?? []) noteUnreadable(row);
     const effectsById = new Map(loaded.effects.map((one) => [one.id, one]));
     const openByEffect = new Map<string, { id: string; held: HeldPending }>();
 
@@ -869,12 +953,12 @@ export function createEffectChain(input: {
       if (revived.held.kind === "effect-approval") {
         const effectId = revived.held.effectRef?.id;
         if (effectId === undefined || !effectsById.has(effectId)) {
-          pendingRecoveryIssue =
-            pendingRecoveryIssue ??
-            createPrologueError(
-              "STORAGE_RECONCILE_REQUIRED",
-              "A stored approval pending is missing its effect and was not treated as approvable.",
-            );
+          // 它批的那一笔没了（或读不出）：这道审批不当成可批的装回来；还开着的单独记成坏行（已过期的没什么可批，不列），别的照常。
+          if (revived.status === "open") {
+            noteUnreadable({ kind: "pending", id: one.id,
+              ...(revived.held.origin?.session === undefined ? {} : { session: revived.held.origin.session }),
+              ...(revived.held.origin?.run === undefined ? {} : { run: revived.held.origin.run }) });
+          }
           continue;
         }
         if (revived.status === "open") {
@@ -918,20 +1002,12 @@ export function createEffectChain(input: {
             ? { id: record.pendingId as string, held: named }
             : open;
         if (current === undefined) {
-          const namedExpired = named?.state === "expired";
           entry = {
             ...entry,
             state: "denied",
             pendingRef: named === undefined ? entry.pendingRef : mintRef("pending", record.pendingId as string),
           };
-          if (!namedExpired && named === undefined) {
-            pendingRecoveryIssue =
-              pendingRecoveryIssue ??
-              createPrologueError(
-                "STORAGE_RECONCILE_REQUIRED",
-                "An awaiting effect is missing a coherent pending and was not revived as approvable.",
-              );
-          }
+          // 等它的那道审批没了：这一笔收成拒（零执行、落盘），不当成可批的装回来；别的记录不受牵连。
           dirtyEffects.push({ id: record.id, entry });
         } else {
           const pendingRef = mintRef("pending", current.id);
@@ -941,17 +1017,8 @@ export function createEffectChain(input: {
           }
         }
       }
-      if (
-        entry.state === "awaiting-approval" &&
-        !(await originalReviewAvailable(entry.proposal.reviewRef))
-      ) {
-        effectRecoveryIssue =
-          effectRecoveryIssue ??
-          createPrologueError(
-            "STORAGE_RECONCILE_REQUIRED",
-            "The original review is unavailable; this approval cannot complete the operation.",
-          );
-      }
+      // 等审批、原审查却读不出的那一笔照样装回来：批准那一下按原样拒（`rejectIfReviewUnavailable`），拒绝与取消照常；
+      // 同一件事在新的一跑里再提，会带着新生成的审查成为新的一笔（按指纹复用只在同一跑里）。别的记录不受牵连。
       held.set(record.id, entry);
       byFingerprint.set(entry.proposal.inputFingerprint, record.id);
     }
@@ -1078,6 +1145,11 @@ export function createEffectChain(input: {
         return view(id, held.get(id) as Held);
       }
       sourceUnavailable(effectRecoveryIssue, false);
+      if (unreadable.size > 0) {
+        const digest = fingerprintDigestOf(inputFingerprint);
+        // 只挡可能是未知写的那几条：记着已了结或没派出过的，同一件事再提就是新的一笔。
+        sourceUnavailable(unreadableEffect((one) => one.record.unknownOutcome && one.fingerprintDigest === digest), false);
+      }
       return undefined;
     },
 
@@ -1087,7 +1159,37 @@ export function createEffectChain(input: {
         return view(ref.id, entry);
       }
       sourceUnavailable(effectRecoveryIssue, false);
+      sourceUnavailable(unreadableEffect((one) => one.record.id === ref.id), false);
       return undefined;
+    },
+
+    unreadableRecords(): readonly UnreadableRecord[] {
+      return Object.freeze([...unreadable.values()].map((one) => one.record));
+    },
+
+    clearUnreadable(ref: ExactRef<"effect"> | ExactRef<"pending">, proof?: DispatchProof): Promise<void> {
+      return enqueue(async () => {
+        const kind = ref.kind === "effect" ? "effect" : "pending";
+        const key = `${kind}:${ref.id}`;
+        // 活着的记录（这台 Runtime 手里的效果、等待账里的等待）不是坏行：不墓碑它，照实拒。
+        if (kind === "effect" ? held.has(ref.id) : book.peek(ref.id) !== undefined) {
+          throw createPrologueError("STORAGE_CONFLICT", `The stored ${kind} ${ref.id} is live and readable; it is settled through its own controls, not cleared.`);
+        }
+        const one = unreadable.get(key);
+        if (one === undefined) return;
+        // 可能是一笔结果未知的写：和 `reconcile` 一样只认 App 担保的那两种证明；Host 回执在这里核不了（指纹读不出）。
+        if (one.record.unknownOutcome && proof?.kind !== "known-not-happened" && proof?.kind !== "person-confirmed-happened") {
+          throw createPrologueError("EFFECT_RECONCILE_REQUIRED",
+            "This unreadable effect may be a dispatched write with an unknown outcome; clearing it needs the App's word (known-not-happened or person-confirmed-happened).");
+        }
+        await input.store?.clearUnreadable?.({ kind, id: ref.id, ...(one.version === undefined ? {} : { version: one.version }) });
+        unreadable.delete(key);
+        // 这一类整本读不出只因为这几条解不开（分不清坏密文和钥匙不在）：都清掉了就放行，不粘到进程结束。
+        if (one.record.whole === true && ![...unreadable.values()].some((other) => other.record.whole === true && other.record.kind === kind)) {
+          if (kind === "effect") effectRecoveryIssue = undefined;
+          else pendingRecoveryIssue = undefined;
+        }
+      });
     },
 
     openEffects(): readonly Effect[] {
@@ -1197,7 +1299,7 @@ export function createEffectChain(input: {
 
     readRecovery(): Promise<EffectRecoveryReport> {
       return enqueue(async () => {
-        const unavailable: { kind: "pending" | "effect"; why: string }[] = [];
+        const unavailable: EffectRecoveryReport["unavailable"][number][] = [];
         const seen = new Set<string>();
         const note = (kind: "pending" | "effect", error: unknown): void => {
           const why = sourceWhy(error);
@@ -1214,6 +1316,7 @@ export function createEffectChain(input: {
         if (pendingRecoveryIssue !== undefined) {
           note("pending", pendingRecoveryIssue);
         }
+        const rows = new Map([...unreadable.values()].map((one) => [`${one.record.kind}:${one.record.id}`, one.record as UnreadableRow]));
 
         const storedPendings = new Map<string, HeldPending>();
         if (input.store !== undefined) {
@@ -1225,6 +1328,16 @@ export function createEffectChain(input: {
             if (loaded.pendingIssue !== undefined) {
               note("pending", loaded.pendingIssue);
             }
+            // 启动之后才坏掉的那一条：从此和启动时跳过的一样记着（停写、可清），不只在这一次报出来。这台 Runtime 手里活着的
+            // 那几条不算——手里那一份就是真值，这一次读盘没读通（别的 Runtime 正在写、一时读不了）不把它改判成未知。
+            for (const row of loaded.unreadable ?? []) {
+              if (unreadable.has(`${row.kind}:${row.id}`)) continue;
+              if (row.kind === "effect" ? held.has(row.id) : book.peek(row.id) !== undefined) continue;
+              // 这一次整本没解开（钥匙或坏密文分不清）：这一次报整本读不出就够了，不把它们记成坏行粘下去，下一次重读。
+              if (row.whole === true) continue;
+              noteUnreadable(row);
+              rows.set(`${row.kind}:${row.id}`, row);
+            }
             for (const one of loaded.pendings) {
               storedPendings.set(one.id, one.held);
             }
@@ -1232,6 +1345,11 @@ export function createEffectChain(input: {
             note("effect", error);
             note("pending", error);
           }
+        }
+
+        for (const row of rows.values()) {
+          unavailable.push({ kind: row.kind, id: row.id, why: `stored ${row.kind} ${row.id} could not be read`,
+            ...(row.session === undefined ? {} : { session: row.session }), ...(row.run === undefined ? {} : { run: row.run }) });
         }
 
         const effects = [...held.entries()].map(([id, entry]) => {

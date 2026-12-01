@@ -127,6 +127,8 @@ export interface HostStorage {
 export async function listAllOfKind(
   storage: Pick<HostStorage, "list">,
   kind: StorageKind,
+  /** Host 报读不出信封的那几条（`StorageListPage.damaged`）：要知道「少了哪几条」的读者在这里收，别的读者照旧不管。 */
+  onDamaged?: (id: string) => void,
 ): Promise<readonly StorageRecord[]> {
   const records: StorageRecord[] = [];
   let cursor: string | undefined;
@@ -135,6 +137,7 @@ export async function listAllOfKind(
       cursor === undefined ? { kind, limit: 100 } : { kind, limit: 100, cursor },
     );
     records.push(...page.records);
+    if (onDamaged !== undefined) for (const id of page.damaged ?? []) onDamaged(id);
     if (page.cursor === undefined) {
       return records;
     }

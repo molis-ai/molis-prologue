@@ -78,6 +78,7 @@ export {
   type EffectProposal,
   type EffectReceipt,
   type EffectRecoveryReport,
+  type UnreadableRecord,
   type EffectRun,
   type EffectState,
   type HostRecheck,

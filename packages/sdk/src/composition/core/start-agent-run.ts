@@ -271,6 +271,7 @@ type AgentStartScope = Pick<
     | "callMcpTool"
     | "subagentConcurrent"
     | "subagentLineage"
+    | "lineageUnknown"
     | "childStartBarrier"
     | "subagentRegistry"
     | "sessionLinks"

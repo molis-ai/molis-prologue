@@ -59,3 +59,20 @@ it("SAI-10: a running grandchild behind a completed direct child prevents parkin
   } as unknown as Parameters<typeof parkWaitingRuns>[0]);
   expect(parked).toEqual([]); expect(seals).toBe(0);
 });
+
+it("R4-10: an unknown write in a session the model made under the child (session-create / session-fork) projects the child as reconcile-required, like the board does", () => {
+  const unknownIn = new Set(["made"]);
+  const links: { session: { id: string }; parentSession: { id: string } }[] = [];
+  const owner = createSubagentRegistry({ newId: () => "id", now: async () => 0, sleep: async () => {},
+    sessionNeedsReconcile: (id) => unknownIn.has(id), treeEdges: () => links });
+  owner.restore({ handle: { ...child, state: "completed" }, report: { ...report, state: "completed" } });
+  // Without the model-created edge the write is in a tree of its own.
+  expect(owner.get(child.ref)?.state).toBe("completed");
+  links.push({ session: { id: "made" }, parentSession: { id: "child" } });
+  owner.refreshCurrentProjection();
+  expect(owner.get(child.ref)?.state).toBe("reconcile-required");
+  // Reconciled: the projection goes back to the child's own terminal.
+  unknownIn.clear();
+  owner.refreshCurrentProjection();
+  expect(owner.get(child.ref)?.state).toBe("completed");
+});

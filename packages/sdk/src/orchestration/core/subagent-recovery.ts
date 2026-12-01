@@ -266,22 +266,43 @@ export async function recoverSubagents(input: {
     const parent = byChildSession.get(row.parentSessionId);
     return parent === undefined ? 1 : depthOf(parent, new Set([...seen, row.sessionId])) + 1;
   };
-  for (const row of input.rows) {
-    input.noteDepth?.(row.sessionId, depthOf(row, new Set()));
-    const inspected = await inspectRow({
-      row,
-      openSession: input.openSession,
-      unfinishedRunIds: input.unfinishedRunIds,
-      maxSummaryChars: input.maxSummaryChars,
-      settleWithoutTerminal: input.effectsReadable,
-      ...(input.parkedRunIds === undefined ? {} : { parkedRunIds: input.parkedRunIds }),
-    });
+  for (const row of input.rows) input.noteDepth?.(row.sessionId, depthOf(row, new Set()));
+  // 每个孩子各读各的会话历史，互不依赖：有界地一起读，读完按原顺序登记（登记顺序和以前一样）。一条读不出只影响它自己。
+  const inspected = await mapBounded(input.rows, RECOVERY_READS, (row) => inspectRow({
+    row,
+    openSession: input.openSession,
+    unfinishedRunIds: input.unfinishedRunIds,
+    maxSummaryChars: input.maxSummaryChars,
+    settleWithoutTerminal: input.effectsReadable,
+    ...(input.parkedRunIds === undefined ? {} : { parkedRunIds: input.parkedRunIds }),
+  }));
+  for (const one of inspected) {
     input.restore({
-      handle: inspected.handle,
-      ...(inspected.report === undefined ? {} : { report: inspected.report }),
+      handle: one.handle,
+      ...(one.report === undefined ? {} : { report: one.report }),
       live: false,
     });
   }
+}
+
+/**
+ * 恢复时同时在读的孩子历史最多几条。只为不在启动那一下把几百个会话的读同时压给 Host（文件句柄、内存），不是业务上限：
+ * 多少个孩子都会读完，只是分批。
+ */
+const RECOVERY_READS = 8;
+
+/** 按顺序交回每一条的结果；同时在跑的不超过 `width`。 */
+async function mapBounded<T, R>(items: readonly T[], width: number, work: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const lane = async (): Promise<void> => {
+    while (next < items.length) {
+      const index = next++;
+      out[index] = await work(items[index] as T);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(width, items.length) }, lane));
+  return out;
 }
 
 /**

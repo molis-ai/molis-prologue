@@ -1,8 +1,8 @@
 import { createPrologueError, isPrologueError, type ClockReading, type ExactRef } from "../../kernel/core/index.js";
-import { assertBeforeAnswer, type EffectChain, type Pending, type PendingAnswer, type PendingAnswerOptions, type PendingSettlement } from "../../effect-policy/core/index.js";
+import { assertBeforeAnswer, type EffectChain, type EffectRecoveryReport, type Pending, type PendingAnswer, type PendingAnswerOptions, type PendingSettlement } from "../../effect-policy/core/index.js";
 import type { AuditEntry } from "../../observability/core/index.js";
 import type { TaskBoardStore } from "../../orchestration/core/index.js";
-import { closeInterruptedRun, interruptedRuns, type RunRecoveryOperation, type RunRecoveryView, type SessionRecoveryReport, type SessionState } from "../../session/core/index.js";
+import { closeInterruptedRun, dropUnreadableRun, interruptedRuns, type RunRecoveryOperation, type RunRecoveryView, type SessionRecoveryReport, type SessionState, type UnreadableRunView } from "../../session/core/index.js";
 import type { ScopedStorage } from "../../runtime/core/index.js";
 import { releaseParkedRun, runningAttemptOf, type ParkedRuns, type UnknownWritesCheck } from "../../orchestration/core/index.js";
 import { formatAskUserAnswer } from "../../agent/core/index.js";
@@ -21,6 +21,17 @@ function answerInput(question: Pending, settled: PendingSettlement): string {
 }
 
 const finished = (state: string): boolean => state === "succeeded" || state === "failed" || state === "cancelled";
+
+/**
+ * 效果账里读不出的那一处挡不挡这条会话这一跑的收口。整种读不出（没有编号）挡每一跑；单条坏行只挡它自己那条会话（那一跑，
+ * 或说不出是哪一跑时整条会话），说不出归属的效果坏行挡每一跑（可能是任何一条会话的未知写）。别的会话里的坏行不挡这里
+ * （113-7 R4-10）。挡住的那一条由 App `effects.clearUnreadable` 清掉之后放行。
+ */
+function ledgerGapBlocks(item: EffectRecoveryReport["unavailable"][number], session: string, run: string): boolean {
+  if (item.id === undefined) return true;
+  if (item.session === undefined) return item.kind === "effect";
+  return item.session === session && (item.run === undefined || item.run === run);
+}
 
 /**
  * 停放时这一跑绑着的那一步还归它：还在、没结束、代次没变（交接、改派、取消、重试都会加一）。同步，读的是板此刻的样子。
@@ -71,19 +82,25 @@ export function sessionRecovery(input: {
   /** 收口那一笔里没读到的补充进会话排队，按同一份上限。 */
   readonly inputLimits?: { readonly maxQueued: number; readonly maxRecords: number };
 }) {
-  const report = async (session: ExactRef<"session">): Promise<SessionRecoveryReport> => {
+  /**
+   * 查看一次，连同查看时读到的效果账与等待一起交回：收口那一步拿它们接着用，不再各读一遍（113-7 `OM-C18`）。
+   */
+  const inspectOnce = async (session: ExactRef<"session">): Promise<{
+    readonly report: SessionRecoveryReport; readonly ledger: EffectRecoveryReport; readonly pending: readonly Pending[];
+  }> => {
     input.assertReady();
     const current = input.captureSession(session);
-    const runs = await interruptedRuns(input.store, session);
+    const { runs, unreadable } = await interruptedRuns(input.store, session);
     const ledger = await input.effects.readRecovery();
     const pending = await input.pending();
     const live = input.liveSession(session.id);
-    const views = await Promise.all(runs.map(async (run): Promise<RunRecoveryView> => {
-      const waits = pending.filter(item => item.origin?.session === session.id && item.origin.run === run.ref.id);
-      const blockers = ledger.unavailable.map(item => `${item.kind}: ${item.why}`);
+    // 这一跑名下挡着收口的：读不全的账、还活着的执行者、结果未知的那几笔。读得出与读不出的 Run 记录同一套。
+    const inspectRun = async (runId: string) => {
+      const waits = pending.filter(item => item.origin?.session === session.id && item.origin.run === runId);
+      const blockers = ledger.unavailable.filter(item => ledgerGapBlocks(item, session.id, runId)).map(item => `${item.kind}: ${item.why}`);
       if (live || waits.some(item => input.effects.pendings.hasLiveWaiter(item.ref))) blockers.push("This session still has an active executor; stop it through its live controls.");
       const operations: RunRecoveryOperation[] = [];
-      for (const effect of ledger.effects.filter(item => item.proposal.origin?.session === session.id && item.proposal.origin.run === run.ref.id)) {
+      for (const effect of ledger.effects.filter(item => item.proposal.origin?.session === session.id && item.proposal.origin.run === runId)) {
         const receipt = await input.effects.inspectDispatch(effect.ref);
         const outcome = effect.state === "completed" ? "completed"
           : receipt.state === "dispatched" && receipt.ok !== undefined ? receipt.ok ? "completed" : "failed"
@@ -91,6 +108,10 @@ export function sessionRecovery(input: {
         operations.push({ effect_id: effect.ref.id, kind: effect.proposal.kind, summary: effect.proposal.summary, outcome });
         if (outcome === "unknown") blockers.push(`Operation ${effect.ref.id} still has an unknown outcome; it must not be replayed.`);
       }
+      return { waits, blockers, operations };
+    };
+    const views = await Promise.all(runs.map(async (run): Promise<RunRecoveryView> => {
+      const { waits, blockers, operations } = await inspectRun(run.ref.id);
       const asked = (await input.effects.pendings.readByOrigin({ session: session.id, run: run.ref.id }))
         .filter(item => item.kind === "text" || item.kind === "questionnaire");
       // The parked question, once answered, stays listed until it is handed over, marked answered.
@@ -100,11 +121,16 @@ export function sessionRecovery(input: {
       return { ...run, live, operations, questions, waiting: waits.length, blockers,
         canClose: blockers.length === 0, canAnswer: parkedOpen && blockers.length === 0 };
     }));
+    const unreadableViews = await Promise.all(unreadable.map(async (run): Promise<UnreadableRunView> => {
+      const { blockers } = await inspectRun(run.ref.id);
+      return { ...run, blockers, canClose: blockers.length === 0 };
+    }));
     if (await input.sessionState(session) !== "active" || !current()) {
       throw createPrologueError("SESSION_NOT_ACTIVE", "This Session changed while recovery was being inspected.");
     }
-    return { session, runs: views };
+    return { report: { session, runs: views, ...(unreadableViews.length === 0 ? {} : { unreadable: unreadableViews }) }, ledger, pending };
   };
+  const report = async (session: ExactRef<"session">): Promise<SessionRecoveryReport> => (await inspectOnce(session)).report;
 
   /**
    * 第 2 步，也是补做：已回答的停放题交给下一跑。这一跑在同一笔里收场（`RUN_INTERRUPTED`，题记成已回答），答案以题号为键进
@@ -149,6 +175,42 @@ export function sessionRecovery(input: {
     }
   };
 
+  /**
+   * 收口前把这一跑名下还在等的收掉：没批的效果取消，Host 核得清的未知按回执收，还开着的等待取消。查看时读到的那份账接着用
+   * （`OM-C18`）；读不全的账已经在 `canClose` 里挡过（同一份账，见 `ledgerGapBlocks`）。改了什么就回 `true`。
+   */
+  const settleRunWaits = async (session: ExactRef<"session">, run: ExactRef<"run">,
+    first: { readonly ledger: EffectRecoveryReport; readonly pending: readonly Pending[] }): Promise<boolean> => {
+    let changed = false;
+    for (const effect of first.ledger.effects.filter(item => item.proposal.origin?.session === session.id && item.proposal.origin.run === run.id)) {
+      if (["prepared", "awaiting-approval", "authorized"].includes(effect.state)) {
+        await input.effects.cancel(effect.ref);
+        changed = true;
+      }
+      if (effect.state === "reconcile-required") {
+        const receipt = await input.effects.inspectDispatch(effect.ref);
+        if (receipt.state === "dispatched" && receipt.receiptId && receipt.ok !== undefined) {
+          await input.effects.reconcile(effect.ref, { kind: "host-receipt", receiptId: receipt.receiptId });
+          changed = true;
+        } else if (receipt.state === "not-dispatched") {
+          await input.effects.reconcile(effect.ref, { kind: "known-not-happened", why: "Host inspectDispatch confirms this operation was not dispatched." });
+          changed = true;
+        }
+      }
+    }
+    for (const pending of first.pending) {
+      // 上面取消一笔待批的效果时，它那道审批已经跟着结束了：查看时读到的那份等待只用来找，结没结束看此刻的。
+      const now = input.effects.pendings.get(pending.ref)?.state;
+      if (now !== undefined && now !== "open") continue;
+      if (pending.origin?.session === session.id && pending.origin.run === run.id) {
+        if (input.effects.pendings.hasLiveWaiter(pending.ref)) throw createPrologueError("EFFECT_RECONCILE_REQUIRED", "An active executor still owns this wait.");
+        await input.effects.pendings.cancel(pending.ref);
+        changed = true;
+      }
+    }
+    return changed;
+  };
+
   const busy = (session: ExactRef<"session">): boolean => input.recovering.has(session.id) || input.liveSession(session.id);
   const exclusive = <T>(session: ExactRef<"session">, work: () => Promise<T>) => exclusiveRecovery(input, session, work);
 
@@ -160,11 +222,27 @@ export function sessionRecovery(input: {
     },
     async close(session: ExactRef<"session">, run: ExactRef<"run">, expectedVersion: number): Promise<SessionRecoveryReport> {
       input.assertReady();
-      if (run.kind !== "run" || run.revision !== 1 || !Number.isSafeInteger(expectedVersion) || expectedVersion < 1) {
+      // 版本 `0` 只给读不出、没有版本的那一条（`unreadable` 里报的就是 0）。
+      if (run.kind !== "run" || run.revision !== 1 || !Number.isSafeInteger(expectedVersion) || expectedVersion < 0) {
         throw createPrologueError("RUN_NOT_REPLAYABLE", "An exact run reference and inspected version are required.");
       }
       return exclusive(session, async () => {
-        const before = (await report(session)).runs.find(item => item.ref.id === run.id);
+        const first = await inspectOnce(session);
+        const broken = first.report.unreadable?.find(item => item.ref.id === run.id);
+        if (broken !== undefined) {
+          // 读不出的那一条：名下还在等的先收掉（同下面），没有拦截就墓碑掉。
+          if (!broken.canClose || broken.version !== expectedVersion) throw createPrologueError("EFFECT_RECONCILE_REQUIRED", "Recovery is blocked or its inspection is stale; inspect the run again.");
+          await settleRunWaits(session, run, first);
+          await dropUnreadableRun({ store: input.store, session, run, expectedVersion });
+          return report(session);
+        }
+        const before = first.report.runs.find(item => item.ref.id === run.id);
+        // 版本 0 只给读不出的那一条。它既不在 `unreadable` 也不在 `runs`：上一次已删掉，按已清处理，再做一次什么都不变。
+        // 还读得出的那一跑不认 0（它有自己的版本），照实拒。
+        if (expectedVersion === 0) {
+          if (before === undefined) return first.report;
+          throw createPrologueError("RUN_NOT_REPLAYABLE", "An exact run reference and inspected version are required.");
+        }
         if (before && (!before.canClose || before.version !== expectedVersion)) throw createPrologueError("EFFECT_RECONCILE_REQUIRED", "Recovery is blocked or its inspection is stale; inspect the run again.");
         if (before?.parked !== undefined) {
           // An answered parked question is handed over, not dropped: closing such a run is its repair.
@@ -174,28 +252,9 @@ export function sessionRecovery(input: {
             return report(session);
           }
         }
-        if (before) {
-          const ledger = await input.effects.readRecovery();
-          if (ledger.unavailable.length) throw createPrologueError("EFFECT_RECONCILE_REQUIRED", "The operation ledger is unreadable; no run was closed.");
-          for (const effect of ledger.effects.filter(item => item.proposal.origin?.session === session.id && item.proposal.origin.run === run.id)) {
-            if (["prepared", "awaiting-approval", "authorized"].includes(effect.state)) await input.effects.cancel(effect.ref);
-            if (effect.state === "reconcile-required") {
-              const receipt = await input.effects.inspectDispatch(effect.ref);
-              if (receipt.state === "dispatched" && receipt.receiptId && receipt.ok !== undefined) {
-                await input.effects.reconcile(effect.ref, { kind: "host-receipt", receiptId: receipt.receiptId });
-              } else if (receipt.state === "not-dispatched") {
-                await input.effects.reconcile(effect.ref, { kind: "known-not-happened", why: "Host inspectDispatch confirms this operation was not dispatched." });
-              }
-            }
-          }
-          for (const pending of await input.pending()) {
-            if (pending.origin?.session === session.id && pending.origin.run === run.id) {
-              if (input.effects.pendings.hasLiveWaiter(pending.ref)) throw createPrologueError("EFFECT_RECONCILE_REQUIRED", "An active executor still owns this wait.");
-              await input.effects.pendings.cancel(pending.ref);
-            }
-          }
-        }
-        const checked = (await report(session)).runs.find(item => item.ref.id === run.id);
+        // 查看时读到的那份账接着用；只有这里真改了什么（取消、收口），才再查看一次。
+        const changed = before ? await settleRunWaits(session, run, first) : false;
+        const checked = changed ? (await report(session)).runs.find(item => item.ref.id === run.id) : before;
         if (checked && (!checked.canClose || checked.waiting || input.liveSession(session.id))) throw createPrologueError("EFFECT_RECONCILE_REQUIRED", "The run still has unresolved work; it was not closed.");
         await closeInterruptedRun({ store: input.store, session, run, expectedVersion,
           onGap: (error) => input.onLedgerFailure?.(run, error),

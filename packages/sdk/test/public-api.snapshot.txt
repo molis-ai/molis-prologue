@@ -1123,6 +1123,8 @@ unifiedDiff
 UnifiedDiff
 UNKNOWN_COUNT
 unknownUsage
+UnreadableRecord
+UnreadableRunView
 UsageBudget
 UsageEntry
 UsageLedger
@@ -3085,6 +3087,11 @@ export interface Runtime {
         subscribe(listener: SubagentListener): () => void;
         send(input: SubagentTarget & SubagentUserMessage): Promise<SubagentInputReceipt>;
         cancel(ref: ExactRef<"subagent">): Promise<void>;
+        unreadable?(): readonly {
+            readonly id?: string;
+            readonly record: string;
+        }[];
+        clearUnreadable?(record: string): Promise<void>;
         continue(input: {
             readonly child: ExactRef<"subagent">;
             readonly expected?: Omit<SubagentTarget, "child">;
@@ -4488,6 +4495,8 @@ export interface EffectChain {
     hydrate(now: ClockReading): Promise<void>;
     readonly pendingRecoveryIssue: Error | undefined;
     readonly effectRecoveryIssue: Error | undefined;
+    unreadableRecords?(): readonly UnreadableRecord[];
+    clearUnreadable?(ref: ExactRef<"effect"> | ExactRef<"pending">, proof?: DispatchProof): Promise<void>;
     readRecovery(): Promise<EffectRecoveryReport>;
 }
 
@@ -4531,6 +4540,9 @@ export interface EffectRecoveryReport {
     readonly unavailable: readonly {
         readonly kind: "pending" | "effect";
         readonly why: string;
+        readonly id?: string;
+        readonly session?: string;
+        readonly run?: string;
     }[];
 }
 
@@ -4542,6 +4554,16 @@ export type EffectState = "prepared" | "awaiting-approval" | "authorized" | "dis
 
 effect-policy/core/chain.d.ts :: HostRecheck
 export type HostRecheck = (effect: Effect) => Promise<boolean> | boolean;
+
+effect-policy/core/chain.d.ts :: UnreadableRecord
+export interface UnreadableRecord {
+    readonly kind: "effect" | "pending";
+    readonly id: string;
+    readonly session?: string;
+    readonly run?: string;
+    readonly unknownOutcome: boolean;
+    readonly whole?: true;
+}
 
 effect-policy/core/pending-state.d.ts :: ApprovalAnswer
 export type ApprovalAnswer = "allow" | "adjust" | "deny" | "later";
@@ -10329,6 +10351,16 @@ export interface ScheduleRun {
     readonly discarded?: readonly string[];
 }
 
+orchestration/core/session-tree.d.ts :: SessionTreeEdge
+export interface SessionTreeEdge {
+    readonly session: {
+        readonly id: string;
+    };
+    readonly parentSession: {
+        readonly id: string;
+    };
+}
+
 orchestration/core/subagent-input.d.ts :: SubagentAuthority
 export interface SubagentAuthority {
     readonly board: ExactRef<"task-board">;
@@ -10471,6 +10503,7 @@ export declare function createSubagentRegistry(input: {
     readonly store?: SubagentRowStore;
     readonly onPersistFailure?: (error: unknown) => void;
     readonly sessionNeedsReconcile?: (sessionId: string) => boolean;
+    readonly treeEdges?: () => readonly SessionTreeEdge[];
 }): SubagentRegistry;
 
 orchestration/core/subagent.d.ts :: createSubagentTracker
@@ -11992,7 +12025,9 @@ export interface RegistryStore<T> {
         readonly row: RegistryRow<T> | undefined;
         readonly cost: Pick<RegistryScanCost, "metadataReads" | "bodyReads">;
     }>;
-    list(scope: RegistryScope): Promise<readonly RegistryRow<T>[]>;
+    list(scope: RegistryScope, options?: {
+        readonly onUnreadable?: (rowId: string | undefined, recordId: string) => void;
+    }): Promise<readonly RegistryRow<T>[]>;
     scan(scope: RegistryScope, query: {
         readonly limit: number;
         readonly cursor?: string;
@@ -12753,6 +12788,16 @@ session/core/recovery.d.ts :: SessionRecoveryReport
 export interface SessionRecoveryReport {
     readonly session: ExactRef<"session">;
     readonly runs: readonly RunRecoveryView[];
+    readonly unreadable?: readonly UnreadableRunView[];
+}
+
+session/core/recovery.d.ts :: UnreadableRunView
+export interface UnreadableRunView {
+    readonly ref: ExactRef<"run">;
+    readonly version: number;
+    readonly why: string;
+    readonly blockers: readonly string[];
+    readonly canClose: boolean;
 }
 
 session/core/rewind.d.ts :: applyRewind

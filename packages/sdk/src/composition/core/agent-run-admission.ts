@@ -23,7 +23,7 @@ import { checkCollaboration, freezeCollaboration } from "../../orchestration/cor
  * **零、准入：这一次 Agent 运行能不能开始。**
  *
  * 解出开始输入、核根（给了就得是这台 Runtime 上可用的授权根；不给就是没有工作区）、核前置状态（会话没在恢复、
- * 历史模式、副作用账、子任务对账、槽、摘要器），再读这条会话装的那个包。**开跑这一刻读一次，之后这一轮就认它**——
+ * 历史模式、子任务对账、槽、摘要器），再读这条会话装的那个包。**开跑这一刻读一次，之后这一轮就认它**——
  * 「换装只对下一个 Run 生效」就是这么成立的。
  *
  * 全部同步，一个外部副作用都没有：核不过就是**这一次起不来**，不留半个 Run。
@@ -34,7 +34,6 @@ export function admitAgentStart(
     | "assembled"
     | "assembly"
     | "cells"
-    | "effects"
     | "workspace"
     | "tools"
     | "systemTools"
@@ -65,7 +64,7 @@ export function admitAgentStart(
   | "runSystemTools"
 > {
   const {
-    assembled, assembly, cells, effects, workspace, tools, systemTools, sessionPacks, sessionDynamicTools,
+    assembled, assembly, cells, workspace, tools, systemTools, sessionPacks, sessionDynamicTools,
     recoveringSessions, boards,
   } = scope;
   const { startInput } = launch;
@@ -108,15 +107,10 @@ export function admitAgentStart(
   }
   if (recoveringSessions.has(session.ref.id)) throw createPrologueError("SESSION_RECOVERY_BUSY", "This session is being recovered; start a new run only after recovery finishes.");
   assertAgentHistory({ history, readOpening, start }, trustedChildContinuation && Array.isArray(queuedChoice) && queuedChoice.length > 0);
-  if (effects.effectRecoveryIssue !== undefined) {
-    throw createPrologueError(
-      "EFFECT_RECONCILE_REQUIRED",
-      "This session's side-effect ledger could not be recovered; reconcile before continuing.",
-    );
-  }
   /*
    * 这条会话所在的树里有结果未知的写时**照常开跑**：改写类调用与新派出由树停写（`effect-tree-pause.ts`）在调用器门口与
-   * 效果链派出前停住，读、提问和给人的那段话照常——人在这条会话里还能问「刚才到底怎么了」。
+   * 效果链派出前停住，读、提问和给人的那段话照常——人在这条会话里还能问「刚才到底怎么了」。效果账读不全也一样（113-7
+   * R4-10）：读不出的那一条停它所在的树，整本读不出停每一棵树，不再在这里让整台 Runtime 拒跑。
    */
   /*
    * 槽也要核。**只报状态不拦调用的话，`disabled` 就是一句谎话**
