@@ -434,7 +434,8 @@ App 若按错误码分支，要改：
 - **跨 Runtime 读同一份存储时可能拿到可重试的 `STORAGE_UNAVAILABLE`**（[streaming-append](./slimming-batch-113-work-swap/streaming-append.md) D，#209）：另一个 Runtime 频繁并块时，读者偶尔撞上；再读一次即可。
 - **`.prologue`、`.claude`、`.husky` 按档位可写**（[workspace-relax](./slimming-batch-113-work-swap/workspace-relax.md) B2 / B16，#207）：`.git` 与 `node_modules` 仍只读。SDK 之外信任这几个目录内容的工具（git 钩子、别的编码助手），会读到 Agent 改过的内容。
 - **开跑不再替 App 拦对账**（[behaviour-tail](./slimming-batch-113-work-swap/behaviour-tail.md) D，#198）：靠「开跑被拒」提示对账或给排队项记 `reconcile-required` 的，改看 `effect-unknown` 事件或 `runtime.effects.readRecovery()`。
-- **续跑落在原来那一步上**（[continuation-on-board](./slimming-batch-113-work-swap/continuation-on-board.md) B4 / B6）：计划板已经终态时续跑报 `TASKBOARD_TERMINAL`；续跑那一跑的登记表终态要等交还落定，等 `settled` 事件，不要假设和 Run 终态同一拍。
+- **顶层不绑角色、给了记忆场景的 Run 默认开始读记忆**（[assistant-clone-memory](./slimming-batch-113-work-swap/assistant-clone-memory.md) B2）：要保持原来的「不读」，显式传 `memory.recall: false`。
+- **续跑落在原来那一步上**（[continuation-on-board](./slimming-batch-113-work-swap/continuation-on-board.md) B4 / B6）：计划板已经终态时续跑报 `TASKBOARD_TERMINAL`（任务板重构 T1 删计划板与终态后随之消失）；续跑那一跑的登记表终态要等交还落定，等 `settled` 事件，不要假设和 Run 终态同一拍。
 - 其余见各分片 D 节（按下面的索引逐个看）。
 
 ## 分片索引
@@ -473,6 +474,7 @@ App 若按错误码分支，要改：
 | [subagent-recovery](./slimming-batch-113-work-swap/subagent-recovery.md) | R4-11，#212 | 重启后没有可靠终态的子任务收成失败，子树里没有未知写的不进对账；转向超长截断不拒。 |
 | [assembly-config](./slimming-batch-113-work-swap/assembly-config.md) | R4-09，#213 | 数值配置写坏夹紧不拒装配；MCP 资料跨刷新可翻页；探活跟真调用一致（等对方回完才算通）。 |
 | [recovery-isolation](./slimming-batch-113-work-swap/recovery-isolation.md) | R4-10，#214 | 一条坏的 Run / 效果 / 等待记录不再让整次读失败或整机拒跑，可见可清。 |
+| [assistant-clone-memory](./slimming-batch-113-work-swap/assistant-clone-memory.md) | `A-04` 记忆部分，换包前补做 | 不带角色的子任务是助理分身，父亲读记忆就读（照抄配方，永不写）；顶层不绑角色、给了场景的 Run 也默认读。 |
 | [continuation-on-board](./slimming-batch-113-work-swap/continuation-on-board.md) | G2，换包前补做 | 续跑在孩子原来那一步上开新尝试（新一代、绑板、`board-report` 能用）；做成了的只在续跑路上重开；整板终态拒。 |
 
 另有 [未做清单](./slimming-batch-113-work-swap/not-done.md)：各刀明确留给后续、没做的项，以及下一批接口窗口候选。

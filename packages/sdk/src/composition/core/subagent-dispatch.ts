@@ -36,13 +36,14 @@ function childStartKey(board: string, step: string): string {
  * child's character reads, and the intersected tools and network.
  */
 /**
- * The child's memory recipe, always explicit: it reads only when the parent reads and its character does, with the
- * parent's recipe; it never writes. Left out, the child's start would fall back to its character's own ceiling, which
- * can be wider than the parent's.
+ * The child's memory recipe, always explicit, with the parent's recipe unchanged; it never writes. A child with a
+ * character reads only when the parent reads and its character does. A child without one is the assistant's own clone
+ * (113-7 `A-04`): it reads exactly when the parent does. Left out, the child's start would fall back to its own
+ * ceiling, which can be wider than the parent's.
  */
 function childMemory(runtime: Runtime, parent: FrozenStart, characterRef: ExactRef<"character"> | undefined): SubagentMemoryRecipe {
-  const reads = parent.memory.recall && characterRef !== undefined
-    && memoryPolicyOf(runtime.characters.resolve(characterRef).input, hasMemoryScene(parent.memory)).recall;
+  const reads = parent.memory.recall && (characterRef === undefined
+    || memoryPolicyOf(runtime.characters.resolve(characterRef).input, hasMemoryScene(parent.memory)).recall);
   return reads ? { ...parent.memory, recall: true, write: false } : {
     ...(parent.memory.consumer === undefined ? {} : { consumer: parent.memory.consumer, currentScene: parent.memory.currentScene! }),
     ...(parent.memory.facts === undefined ? {} : { facts: parent.memory.facts }),

@@ -9,7 +9,7 @@
   - 要做的：把派活改成不依赖任务板（板只作可选标签），并去掉 `admitDispatch`。需要单开一刀重构派活路径。
 - **分叉免任务板快路径**（`D-52` / `OM-O01` 余项）：只读分叉仍走普通派活。
 - **只活一轮的记住规则传给孩子**：`RememberedRules.boundToRun`（`remember(rule, { run })`）不随派出传给子代理。长期授权在 App 那一侧，不受影响。
-- **无角色的孩子读记忆**（`A-04` 记忆部分）：没有角色的子代理从不读记忆。
+- ~~**无角色的孩子读记忆**（`A-04` 记忆部分）：没有角色的子代理从不读记忆。~~ **换包前补做**（[assistant-clone-memory](./assistant-clone-memory.md)）：不带角色的子任务是助理分身，父亲读就读。
 - **任务图节点的失败策略给默认**（`OM-O05` 余项，[taskboard-schedule](./taskboard-schedule.md)）
   - 现状：`NodeProposal.onFailure` 必填，模型工具 `board-plan` / `board-revise` 的参数表也要求它；缺了整张拒。
   - 要做的：改模型工具参数表与 `failurePolicy()`（agent / tool 那两份文件），App 那条路要么保持必填、要么改类型为可选（会改公开类型形状）。
