@@ -9,7 +9,7 @@ export {
   type ContextSource,
   type ContextTrust,
 } from "../core/index.js";
-export { createIgnoreRules, HARD_SENSITIVE, type IgnoreRules } from "../core/index.js";
+export { createIgnoreRules, HARD_SENSITIVE, hitsHardSensitive, type IgnoreRules } from "../core/index.js";
 export {
   selectInstructions,
   instructionLayers,

@@ -425,6 +425,7 @@ export {
   createConservativeCounter,
   createIgnoreRules,
   HARD_SENSITIVE,
+  hitsHardSensitive,
   packContext,
   historyFromTurns,
   historyToOpening,

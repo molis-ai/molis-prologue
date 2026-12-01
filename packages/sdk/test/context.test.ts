@@ -1,6 +1,6 @@
 import { DEFAULT_MODULE_CONFIG } from "../src/index.js";
 import { describe, expect, it } from "vitest";
-import { contextItem, createConservativeCounter, createIgnoreRules, HARD_SENSITIVE, packContext, resolveNestedRules, selectInstructions, trustFor, type PrologueError } from "../src/index.js";
+import { contextItem, createConservativeCounter, createIgnoreRules, HARD_SENSITIVE, hitsHardSensitive, packContext, resolveNestedRules, selectInstructions, trustFor, type PrologueError } from "../src/index.js";
 import { createProviderCounter } from "../src/experimental.js";
 
 function failure(run: () => unknown): PrologueError {
@@ -105,6 +105,33 @@ describe("忽略规则", () => {
   it("硬敏感清单本身是闭集，说得出为什么", () => {
     expect(HARD_SENSITIVE.length).toBeGreaterThan(5);
     expect(createIgnoreRules({ ignored: IGNORED }).hiddenBecause("node_modules/a")).toContain("ignored by rule");
+  });
+
+  /** App 在自己那一侧判路径时用的就是这一份；样例表两边逐条同判。 */
+  it.each([
+    [".env", true],
+    ["apps/web/.env.local", true],
+    ["config/prod.env", true],
+    ["ENV/.ENV.PROD", true],
+    ["C:\\repo\\.env", true],
+    [".env.example", false],
+    [".env.template", false],
+    ["src/env.ts", false],
+    [".ssh/config", true],
+    ["home/.aws/credentials", true],
+    ["./.netrc", true],
+    [".npmrc", true],
+    ["keys/id_rsa", true],
+    ["keys/id_rsa.pub", false],
+    ["keys/server.pem", true],
+    ["certs/fullchain.pem", false],
+    ["certs/pubkey.pem", false],
+    ["bundle.p12", true],
+    ["src/credentials/index.ts", false],
+    [".git/config", false],
+    ["README.md", false],
+  ])("入口导出的硬敏感判据：%s → %s", (path, hit) => {
+    expect(hitsHardSensitive(path)).toBe(hit);
   });
 });
 
