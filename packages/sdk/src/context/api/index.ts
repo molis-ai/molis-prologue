@@ -89,3 +89,9 @@ export {
   type ContextMemoryReference, type ContextMemoryProjection, type MemoryMessageProjection,
   type MemoryItemSelection, type MemoryMessageMeasurement,
 } from "../core/index.js";
+export {
+  createSameModelCompactor,
+  type CompactionModelRun,
+  type CompactionModelSessions,
+  type SameModelCompactorInput,
+} from "../plugin/same-model-compactor.js";

@@ -206,13 +206,13 @@ Adapter 只实现某个已有 Port，不在适配器里长出第二套领域规�
 | `host` | ✅ 经 `createRuntime({ host })` 注入（不放入面向 App 的 `slots` 闭集，消除 `ASSEMBLED_ONLY_SLOTS` 矛盾与 `resolvePreset` 死 `disable[]` 参数） |
 | `model-protocol` | ✅ `slots[…].impl` 收一串 adapter；**自带的盖掉同名内置**，新协议名直接加一条。目录的就绪按**这次装了什么**算 |
 | `tool-executor` | ✅ Runtime 级默认 + `startAgentRun({ runTool })` 按次覆盖——**三级依次让位** |
-| `guardrail` | ✅ 收一串护栏。内核仍可完全替换或显式关闭，同时提供**可选官方标准默认件**；超时可配置且支持 `warn-and-continue`（默认不因单次护栏超时/内部抖动直接绊停整跑，`D-46`）；显式 `disabled` 或未挂任何实现时调用次数为零 |
+| `guardrail` | ✅ 收一串护栏。内核仍可完全替换或显式关闭，同时提供**可选官方标准默认件**（词表护栏机制 `createTermGuardrail({ name, terms })`：词由 App 给、SDK 只做字面匹配，不带任何词）；超时可配置且支持 `warn-and-continue`（默认不因单次护栏超时/内部抖动直接绊停整跑，`D-46`）；显式 `disabled` 或未挂任何实现时调用次数为零 |
 | `hook-transport` | ✅ 收一份 `HookBus`。换投法不改「钩子只能加严」——那是笼子。**关掉不回落**：换一条封住的总线，注册当场失败、触发原样交回地板；事后观测 Hook 默认异步非阻塞不杀业务（`D-52`） |
 | `context-pack` | ✅ 收一份打包。换的是**装什么**，不是**能不能装** |
 | `agent-loop` | ✅ 收一份 `AgentLoop`。入参分**五组**（往哪儿发 / 发什么 / 活谁干 / 谁在拦 / 结果往哪儿走）——平铺成二十个字段的时候这一层当不了合同 |
-| `context-compaction` | ✅ 收一份 `ContextCompactor`，已接到循环和分支摘要（两件事共用一个摘要器）。保留完全可替换能力，同时提供**可选官方标准默认件**（如同模型压缩器 `createSameModelCompactor()`，`D-46`）；窗口尚能容纳时，压缩偶发抖动默认不杀 Run（`continueWhenCompactionFails` 默认 `true`，仅记事件）；显式关闭且触发真溢出时才作为明确失败，绝不悄悄丢掉一半历史 |
+| `context-compaction` | ✅ 收一份 `ContextCompactor`，已接到循环和分支摘要（两件事共用一个摘要器）。保留完全可替换能力，同时提供**可选官方标准默认件**（同模型压缩器 `createSameModelCompactor({ sessions, target })`，`D-46`）；窗口尚能容纳时，压缩偶发抖动默认不杀 Run（`continueWhenCompactionFails` 默认 `true`，仅记事件）；显式关闭且触发真溢出时才作为明确失败，绝不悄悄丢掉一半历史 |
 | `collaboration` | ✅ 收一份 `SessionControlSurface`。窄口是把 `startAgentRun` 里那三个回调（编排面 / 派子任务 / 调技能）抽出来才有的。**关掉不回落**：干脆不给执行器，那七个 `session-*` 于是报 `TOOL_UNAVAILABLE`——工具仍在闭集里，只是「这台 Runtime 没接」 |
-| `document-parser` | ✅ 收一串 `DocumentParser`。保留可替换能力，同时提供**可选官方标准默认件**（纯文本 / Markdown / JSON 基础解析器，`D-46`）；显式关闭或未装配时照实报 `unavailable`、解析次数为零 |
+| `document-parser` | ✅ 收一串 `DocumentParser`。保留可替换能力，同时提供**可选官方标准默认件**（纯文本 / Markdown / JSON 基础解析器 `createBasicTextDocumentParser()`，`D-46`；**经 Runtime 槽暂不可达 `.txt` / `.md` / `.json`**——Host 按后缀只认图片与 PDF，需 Host 后缀映射，见 [未做清单](docs/slices/slimming-batch-113-work-swap/not-done.md)）；显式关闭或未装配时照实报 `unavailable`、解析次数为零 |
 | `exporter` | ✅ 收一份 `AuditExporter`。审计投影往外送：每一跑的脱敏时间线和 Runtime 自身的失败记录成批交给它；**送出前再脱敏一遍**（无密钥无裸路径），炸了只记 `exporter-failed`、不改业务结果、不递归。**SDK 不带后端**（内置 `createLineExporter` 只做 JSONL 序列化，I/O 由 App 的 `emit` 出）；没挂就报 `unavailable`，调用次数为零 |
 
 **槽名决定 `impl` 的类型**（`SlotImplementations`），传错槽在编译期就红。
@@ -226,7 +226,7 @@ Adapter 只实现某个已有 Port，不在适配器里长出第二套领域规�
 
 **别把这张表读成「都能换了」。** §3.7 自己那句就是「做不到的标明，不要假装已经可插或可配」——包括这份手册自己。
 
-- **模块拥有窄口和内置实现**；**场景包拥有特化实现和一组配置值**（与 `plugin/`、`skill/` 统一共享 `PackageSource` + `ToolRegistration`，不设 `"app-embedded"` 与 `"pinned"` 来源信任分级）；同时 SDK 提供**可选官方标准默认件包**（`D-46`：同模型压缩器、纯文本解析器、开箱单用户记忆预设、基础护栏），由 App 按需装配或逐槽覆盖，不强迫每个消费 App 重复造轮子。
+- **模块拥有窄口和内置实现**；**场景包拥有特化实现和一组配置值**（与 `plugin/`、`skill/` 统一共享 `PackageSource` + `ToolRegistration`，不设 `"app-embedded"` 与 `"pinned"` 来源信任分级）；同时 SDK 提供**可选官方标准默认件包**（`D-46`：同模型压缩器 `createSameModelCompactor`、基础文本解析器 `createBasicTextDocumentParser`、开箱单用户记忆预设 `createLocalMemoryAuthority`、词表护栏机制 `createTermGuardrail`），由 App 按需装配或逐槽覆盖，不强迫每个消费 App 重复造轮子。
 - 区分**安全底线 / 显式关闭**与**便利默认**：安全硬底线与 App 显式设 `disabled` 的槽永不静默回落（调用失败、外部副作用为零）；未启用标准默认件包时仍照实报 `unavailable`。压缩在窗口尚能容纳时的偶发抖动不杀 Run，护栏超时可配置并支持提醒放行，超限截图自动缩图而非硬拒绝。
 - 不做全局可变注册表（装配时机说不清、测试互相污染），也不在这一层做动态加载（那是 `plugin/` 模块的事）。
 - 槽实现**换不掉笼子**。一个 `tool-executor` 插件替换的是「怎么执行」，不是「要不要过门」——它照样从副作用链上走。

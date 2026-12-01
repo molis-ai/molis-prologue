@@ -30,6 +30,7 @@ export type {
 export {
   runGuardrails,
 } from "./agent/api/index.js";
+export { createTermGuardrail, type TermGuardrailInput } from "./agent/api/index.js";
 export type { SlotImplementations, SlotInput } from "./composition/api/index.js";
 export type { PackParameterBranches, PackResolution, PackResolver, PackRoster } from "./scenario-pack/api/index.js";
 export type { ImageDefaults, ImageGenerateInput, ImageReceipt, ImageSurface } from "./model/api/index.js";
@@ -972,6 +973,7 @@ export {
   type ParsedDocument,
   type ParseLimits,
 } from "./resource/api/index.js";
+export { createBasicTextDocumentParser } from "./resource/api/index.js";
 export type {
   FunctionAttempt,
   FunctionAttemptStore,
@@ -1000,6 +1002,12 @@ export {
   type ContextCompactionResult,
   type ContextCompactionSource,
   type ValidatedCompactionExcerpt,
+} from "./context/api/index.js";
+export {
+  createSameModelCompactor,
+  type CompactionModelRun,
+  type CompactionModelSessions,
+  type SameModelCompactorInput,
 } from "./context/api/index.js";
 export { readReportedUsage } from "./model/api/index.js";
 export type { UsageEntry } from "./model/api/index.js";
