@@ -44,7 +44,7 @@ interface Bench {
 
 function bench(over: Partial<{
   detached: boolean;
-  runner: (task: QueuedTask) => Promise<void>;
+  runner: (task: QueuedTask, signal: AbortSignal) => Promise<void>;
   store: TaskRowStore;
 }> = {}): Bench {
   const ran: QueuedTask[] = [];
@@ -365,17 +365,68 @@ describe("取消：没触发则执行次数为零", () => {
     expect(queue.get(one.ref)?.runs).toBe(0);
   });
 
-  it("**正在跑的取消不了**——那会把已经派出的写成没发生", async () => {
-    let caught: PrologueError | undefined;
+  it("**正在跑的取消真的叫停那一次执行**：信号触发，停下后记 cancelled，不再重试", async () => {
+    let started!: () => void;
+    const running = new Promise<void>((resolve) => { started = resolve; });
+    let tries = 0;
     const { queue } = bench({
-      // **在它还在跑的时候取消**：跑完之后再取消已经是另一回事了。
-      runner: async (task) => {
-        caught = await failure(() => queue.cancel(task.ref));
+      runner: (_task, signal) => {
+        tries += 1;
+        started();
+        return new Promise<void>((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason as Error), { once: true });
+        });
       },
     });
-    await queue.enqueue(ask());
-    await queue.tick(NOW + 1_000);
-    expect(caught?.code).toBe("EFFECT_ALREADY_DISPATCHED");
+    const one = await queue.enqueue(ask({ maxAttempts: 5 }));
+    const ticking = queue.tick(NOW + 1_000);
+    await running;
+    // 叫停的那一刻它还在跑：这一行不先改成取消，一次可能已经改了外面的执行不被写成「没发生」。
+    expect((await queue.cancel(one.ref)).state).toBe("running");
+    await ticking;
+    expect(queue.get(one.ref)).toMatchObject({ state: "cancelled", runs: 1 });
+    for (const when of [10_000, 100_000, 10_000_000]) await queue.tick(NOW + when);
+    expect(tries).toBe(1);
+    // 重复取消无副作用。
+    expect((await queue.cancel(one.ref)).state).toBe("cancelled");
+  });
+
+  it("**叫停时它已经派出、结果说不准**：照旧进对账，不算取消", async () => {
+    let started!: () => void;
+    const running = new Promise<void>((resolve) => { started = resolve; });
+    const { queue } = bench({
+      runner: (_task, signal) => {
+        started();
+        return new Promise<void>((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(uncertain()), { once: true });
+        });
+      },
+    });
+    const one = await queue.enqueue(ask());
+    const ticking = queue.tick(NOW + 1_000);
+    await running;
+    await queue.cancel(one.ref);
+    await ticking;
+    expect(queue.get(one.ref)?.state).toBe("reconcile-required");
+  });
+
+  it("**叫停了它照样跑完**：记 done，跑过的那一次不抹掉", async () => {
+    let started!: () => void;
+    const running = new Promise<void>((resolve) => { started = resolve; });
+    let finish!: () => void;
+    const { queue } = bench({
+      runner: () => {
+        started();
+        return new Promise<void>((resolve) => { finish = resolve; });
+      },
+    });
+    const one = await queue.enqueue(ask());
+    const ticking = queue.tick(NOW + 1_000);
+    await running;
+    await queue.cancel(one.ref);
+    finish();
+    await ticking;
+    expect(queue.get(one.ref)).toMatchObject({ state: "done", runs: 1 });
   });
 
   it("**跑完之后取消也不把那一次抹掉**", async () => {
@@ -395,6 +446,69 @@ describe("取消：没触发则执行次数为零", () => {
     await queue.cancel(one.ref);
     await queue.tick(NOW + 1_000);
     expect(ran.map((task) => task.key)).toEqual(["b"]);
+  });
+});
+
+describe("对账出口：人裁定再排一次或作罢，从不自动再派", () => {
+  const stuck = async (over: Partial<{ runner: (task: QueuedTask, signal: AbortSignal) => Promise<void> }> = {}) => {
+    let tries = 0;
+    const b = bench({
+      runner: async (task, signal) => {
+        tries += 1;
+        if (tries === 1) throw uncertain();
+        await over.runner?.(task, signal);
+      },
+    });
+    const one = await b.queue.enqueue(ask({ maxAttempts: 1 }));
+    await b.queue.tick(NOW + 1_000);
+    expect(b.queue.get(one.ref)?.state).toBe("reconcile-required");
+    return { ...b, one, tries: () => tries };
+  };
+
+  it("**retry：人选了才再排一次**，立刻到点、照常过执行器", async () => {
+    const { queue, one, tries, armed, clock } = await stuck();
+    clock.wallTimeMs = NOW + 5_000;
+    const again = await queue.resolveReconcile(one.ref, "retry");
+    expect(again).toMatchObject({ state: "queued", dueAtMs: NOW + 5_000 });
+    expect(armed.at(-1)?.delayMs).toBe(0);
+    await queue.tick(NOW + 5_000);
+    expect([queue.get(one.ref)?.state, tries()]).toEqual(["done", 2]);
+  });
+
+  it("**cancel：作罢，之后一次都不再跑**；再作罢一次原样回", async () => {
+    const { queue, one, tries } = await stuck();
+    expect((await queue.resolveReconcile(one.ref, "cancel")).state).toBe("cancelled");
+    await queue.tick(NOW + 10_000_000);
+    expect(tries()).toBe(1);
+    expect((await queue.resolveReconcile(one.ref, "cancel")).state).toBe("cancelled");
+  });
+
+  it("**只收待对账的那一条**：别的状态说清楚它现在是什么，不动它", async () => {
+    const { queue, ran } = bench();
+    const one = await queue.enqueue(ask());
+    const refused = await failure(() => queue.resolveReconcile(one.ref, "retry"));
+    expect([refused.code, refused.message]).toEqual(["RUNTIME_OPTIONS_INVALID", expect.stringContaining("queued")]);
+    await queue.tick(NOW + 1_000);
+    expect((await failure(() => queue.resolveReconcile(one.ref, "cancel"))).code).toBe("RUNTIME_OPTIONS_INVALID");
+    expect([queue.get(one.ref)?.state, ran]).toEqual(["done", [expect.objectContaining({ key: "nightly" })]]);
+  });
+
+  it("**重启读回来的待对账那一条也有出口**，裁定落盘", async () => {
+    const disk = rows();
+    let started!: () => void;
+    const running = new Promise<void>((resolve) => { started = resolve; });
+    const first = bench({ store: disk, runner: () => { started(); return new Promise(() => undefined); } });
+    const one = await first.queue.enqueue(ask());
+    void first.queue.tick(NOW + 1_000);
+    await running;
+    const second = bench({ store: disk });
+    await second.queue.hydrate();
+    expect(second.queue.find("nightly")?.state).toBe("reconcile-required");
+    await second.queue.resolveReconcile(one.ref, "retry");
+    expect(disk.seen.get(one.ref.id)?.state).toBe("queued");
+    await second.queue.tick(NOW + 10_000_000);
+    expect(second.ran).toHaveLength(1);
+    expect(disk.seen.get(one.ref.id)?.state).toBe("done");
   });
 });
 

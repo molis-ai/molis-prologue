@@ -806,6 +806,7 @@ QueuedWork
 QueueEnqueueOptions
 QueueInput
 QueueReceipt
+QueueReconcileDecision
 RandomSource
 READ_ONLY_METADATA
 readAgentMode
@@ -9618,6 +9619,7 @@ orchestration/core/background.d.ts :: BackgroundLimits
 export interface BackgroundLimits {
     readonly outliveRun: boolean;
     readonly maxPerSession: number;
+    readonly maxWaitOutputChars?: number;
 }
 
 orchestration/core/background.d.ts :: BackgroundRegistry
@@ -10122,6 +10124,7 @@ export interface LocalQueue {
     find(key: string): QueuedTask | undefined;
     list(): readonly QueuedTask[];
     cancel(ref: ExactRef<"queued-task">): Promise<QueuedTask>;
+    resolveReconcile(ref: ExactRef<"queued-task">, decision: QueueReconcileDecision): Promise<QueuedTask>;
     tick(nowMs: number): Promise<QueueReceipt>;
     detachTimers(): void;
     claim(): BackgroundClaim;
@@ -10133,7 +10136,7 @@ export interface QueueDeps {
     readonly newId: () => string;
     readonly now: () => Promise<number>;
     readonly detached: () => boolean;
-    readonly runner: (task: QueuedTask) => Promise<void>;
+    readonly runner: (task: QueuedTask, signal: AbortSignal) => Promise<void>;
     readonly arm: (delayMs: number, fire: () => void) => () => void;
     readonly retry?: {
         readonly firstDelayMs: number;
@@ -10186,6 +10189,9 @@ export interface QueueReceipt {
     readonly runs: number;
     readonly done: number;
 }
+
+orchestration/core/queue.d.ts :: QueueReconcileDecision
+export type QueueReconcileDecision = "retry" | "cancel";
 
 orchestration/core/queue.d.ts :: StoredTask
 export interface StoredTask {

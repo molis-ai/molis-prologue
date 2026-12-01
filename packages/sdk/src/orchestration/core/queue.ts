@@ -20,9 +20,12 @@ export type QueuedState =
   | "running"
   | "done"
   | "failed"
-  /** 派出过但结果未知。**永远不自动再派。** */
+  /** 派出过但结果未知。**永远不自动再派**；出口是人经 `resolveReconcile` 选再排一次或作罢。 */
   | "reconcile-required"
   | "cancelled";
+
+/** 人对一条待对账任务的裁定：`retry` 再排一次（立刻到点），`cancel` 作罢。 */
+export type QueueReconcileDecision = "retry" | "cancel";
 
 /** 要跑什么。**可序列化**——它要落盘，重启之后照着它重挂。 */
 export interface QueuedWork {
@@ -134,8 +137,11 @@ export interface QueueDeps {
    *
    * 落盘的是「跑什么」这份事实，不是这个函数——函数落不了盘，而
    * 把它写成能落盘的样子就等于承诺了重启后自己会跑，那是假的。
+   *
+   * `signal`：这一次执行的取消信号。`cancel()` 叫到正在跑的这一条时触发；执行器照它停下手里的活。
+   * 已经派出、结果说不准的外部写照旧抛 `EFFECT_RECONCILE_REQUIRED`，那一条进对账，不算取消。
    */
-  readonly runner: (task: QueuedTask) => Promise<void>;
+  readonly runner: (task: QueuedTask, signal: AbortSignal) => Promise<void>;
   /** 排一次定时，回一个取消函数。延时可能超过 24.85 天：实现要分段挂接（`armBoundedTimeout`），不能立刻触发。 */
   readonly arm: (delayMs: number, fire: () => void) => () => void;
   /**
@@ -175,8 +181,17 @@ export interface LocalQueue {
   get(ref: ExactRef<"queued-task">): QueuedTask | undefined;
   find(key: string): QueuedTask | undefined;
   list(): readonly QueuedTask[];
-  /** 取消。**没触发的取消掉，执行次数为零。** */
+  /**
+   * 取消。**没触发的取消掉，执行次数为零。** 正在跑的：触发那一次执行的 `AbortSignal`，立刻回当前这一条
+   * （仍是 `running`）；执行器停下之后记 `cancelled`、不再重试——它照样跑完了就是 `done`，它报结果未知就是
+   * `reconcile-required`（取消不把一次可能已落地的外部写说成「没发生」）。已结束的原样回，重复取消无副作用。
+   */
   cancel(ref: ExactRef<"queued-task">): Promise<QueuedTask>;
+  /**
+   * 待对账那一条的出口：人看过之后裁定。`retry`：再排一次、立刻到点（只有人明确选了才发生，SDK 从不自动再派）；
+   * `cancel`：作罢，记 `cancelled`。只收 `reconcile-required`；已经作罢的再叫一次 `cancel` 原样回。
+   */
+  resolveReconcile(ref: ExactRef<"queued-task">, decision: QueueReconcileDecision): Promise<QueuedTask>;
   /** 到点了就跑。 */
   tick(nowMs: number): Promise<QueueReceipt>;
   /** 关机时叫。停掉排着的定时器，不动任何一条的状态。 */
@@ -202,6 +217,8 @@ export function createLocalQueue(deps: QueueDeps): LocalQueue {
   }
   const held = new Map<string, Held>();
   const byKey = new Map<string, string>();
+  /** 正在跑的那几条各自的取消把手。只在本进程：重启之后正在跑的那一条读回来已是待对账。 */
+  const running = new Map<string, AbortController>();
   const scope = { kind: "global" } as const;
   /** 这一版代码认的行形状。 */
   const SHAPE = 1;
@@ -307,22 +324,47 @@ export function createLocalQueue(deps: QueueDeps): LocalQueue {
       }
       if (entry.state === "running") {
         /*
-         * **已经在跑的取消不了。**
+         * **正在跑的：叫停那一次执行，不改这一行。**
          *
-         * 标成取消的话，一次已经派出去的执行就被写成「没发生」——而它
-         * 可能正在改外面的东西。真要停，停的是那一层（副作用链上那一
-         * 笔），不是这张表上的一行字。
+         * 现在就标 `cancelled`，一次可能已经改了外面的执行就被写成「没发生」。所以只触发它的信号，
+         * 落到哪一态由执行器怎么收场决定（`tick` 里）：停下了是 `cancelled`，跑完了是 `done`，
+         * 说不准是 `reconcile-required`。
          */
-        throw createPrologueError(
-          "EFFECT_ALREADY_DISPATCHED",
-          "That task is already running; cancelling the queue entry would not undo it.",
-        );
+        running.get(entry.ref.id)?.abort(createPrologueError("CANCELLED", "The queued task was cancelled."));
+        return view(entry);
       }
       if (entry.state === "queued") {
         entry.state = "cancelled";
         await save(entry);
       }
       rearm(await deps.now());
+      return view(entry);
+    },
+
+    async resolveReconcile(ref, decision): Promise<QueuedTask> {
+      const entry = held.get(ref.id);
+      if (entry === undefined) {
+        throw createPrologueError("RUNTIME_OPTIONS_INVALID", "There is no such queued task.");
+      }
+      if (decision === "cancel" && entry.state === "cancelled") {
+        return view(entry);
+      }
+      if (entry.state !== "reconcile-required" || (decision !== "retry" && decision !== "cancel")) {
+        throw createPrologueError(
+          "RUNTIME_OPTIONS_INVALID",
+          `Only a task waiting on reconciliation can be resolved with "retry" or "cancel"; this one is ${entry.state}.`,
+        );
+      }
+      const now = await deps.now();
+      if (decision === "cancel") {
+        entry.state = "cancelled";
+      } else {
+        // 人确认过上一次的结果，才再排一次：立刻到点，照常过执行器和副作用链。
+        entry.state = "queued";
+        entry.dueAtMs = now;
+      }
+      await save(entry);
+      rearm(now);
       return view(entry);
     },
 
@@ -334,9 +376,24 @@ export function createLocalQueue(deps: QueueDeps): LocalQueue {
         one.state = "running";
         one.attempts += 1;
         one.runs += 1;
-        await save(one);
+        // 把手在第一个 await 之前就挂上：落盘那一刻叫到的取消也接得住。
+        const control = new AbortController();
+        running.set(one.ref.id, control);
         try {
-          await deps.runner(view(one));
+          await save(one);
+        } catch (error) {
+          running.delete(one.ref.id);
+          throw error;
+        }
+        try {
+          if (control.signal.aborted) {
+            // 执行器还没叫到就被叫停：一次都没跑，次数退回去。
+            one.attempts -= 1;
+            one.runs -= 1;
+            one.state = "cancelled";
+            return false;
+          }
+          await deps.runner(view(one), control.signal);
           one.state = "done";
           one.lastFailure = undefined;
           return true;
@@ -353,6 +410,11 @@ export function createLocalQueue(deps: QueueDeps): LocalQueue {
             one.state = "reconcile-required";
             return false;
           }
+          if (control.signal.aborted) {
+            // 叫停的：停下了就是取消，不再重试。
+            one.state = "cancelled";
+            return false;
+          }
           if (one.attempts < one.maxAttempts) {
             // 明确失败才重试，**有限次、指数退避**（立刻再来会在一秒里打满次数）；读不到钟就按这一轮的钟算，不卡在 running。
             const failedAt = Math.max(nowMs, await deps.now().catch(() => nowMs));
@@ -364,6 +426,7 @@ export function createLocalQueue(deps: QueueDeps): LocalQueue {
           one.state = "failed";
           return false;
         } finally {
+          running.delete(one.ref.id);
           await save(one);
         }
       });
@@ -419,7 +482,7 @@ export function createLocalQueue(deps: QueueDeps): LocalQueue {
            *
            * 判成 `queued` 就等于自动再派一次，而我们连它上次做没做成
            * 都不知道；判成 `failed` 则是替它断言「没发生」。两句话都
-           * 说不得，所以留在对账里。
+           * 说不得，所以留在对账里——出口是人经 `resolveReconcile` 裁定再排一次或作罢。
            */
           one.state = "reconcile-required";
         }

@@ -13,6 +13,14 @@
 - **任务图节点的失败策略给默认**（`OM-O05` 余项，[taskboard-schedule](./taskboard-schedule.md)）
   - 现状：`NodeProposal.onFailure` 必填，模型工具 `board-plan` / `board-revise` 的参数表也要求它；缺了整张拒。
   - 要做的：改模型工具参数表与 `failurePolicy()`（agent / tool 那两份文件），App 那条路要么保持必填、要么改类型为可选（会改公开类型形状）。
+- **`onQueuedWork` 拿到取消信号**（`OM-O04` 余项，[queue-background-waits](./queue-background-waits.md)）
+  - 现状：`LocalQueue.cancel()` 叫到正在跑的那一条会触发 `QueueDeps.runner` 的 `AbortSignal`，但 Runtime 自带队列的执行器 `onQueuedWork(task)` 拿不到它，只能等它自己结束（失败记 `cancelled`、不重试）。
+  - 要做的：`createRuntime({ onQueuedWork })` 类型加可选第二参 `signal`，装配根 `assemble-orchestration.ts` 的 `runner` 把信号传过去（两行，`composition/` 那两份文件不在 R4-12a 范围）。
+- **只读 / 幂等的队列作业重启后自动重排**（`OM-O04` 合同原文余项）：上一个进程死在半路的那一条读回来一律待对账，靠 `resolveReconcile` 收口；没有按作业种类声明「只读可自动重排」的入口（Runtime 自己的外部检查那一道重启后另起一代，不受影响）。
+- **等待条件可以等副作用审批**（`OM-O09` 余项，[queue-background-waits](./queue-background-waits.md)）
+  - 现状：`pending` 条件点名 `effect-approval` 仍报 `WAIT_CONDITION_INVALID`。审批答「稍后」会落定旧的、另开一笔新的，旧引用上没有去向，直接放开会把「稍后」当成已答。
+  - 要做的：装配根的 `pending` 读口（`assemble-orchestration.ts`）对审批顺着那一笔副作用当前的 `pendingRef` 走（被「稍后」换掉的报 `open`），再删 `wait-observations.ts` 那一条拒和 `taskboard-collaboration.md` 的 T7。
+- **App 复核不通过（`refused`）的外部条件仍要对账**：检查器只读，按 AGENTS §3.5.1 #3 也可改成这一项 `failed`；R4-12a 只改了瞬时出错那一路，这一路留着待定。
 
 ## 写后检查
 

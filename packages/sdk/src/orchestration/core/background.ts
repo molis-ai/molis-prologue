@@ -56,11 +56,23 @@ export interface BackgroundLimits {
    * stops it when it ends, as before.
    */
   readonly outliveRun: boolean;
-  /** Commands one session may have running at once. */
+  /** Commands one session may have running at once (default 16). Not a whole number of at least one: the default; a fraction rounds down, to at least one. */
   readonly maxPerSession: number;
+  /**
+   * How much of a command's new output (stdout and stderr) one wait or look hands back, the latest kept (default 32,000
+   * characters). Clamped like `maxPerSession`.
+   */
+  readonly maxWaitOutputChars?: number;
 }
 
-export const DEFAULT_BACKGROUND_LIMITS: BackgroundLimits = Object.freeze({ outliveRun: false, maxPerSession: 4 });
+const DEFAULT_WAIT_OUTPUT_CHARS = 32_000;
+
+export const DEFAULT_BACKGROUND_LIMITS: BackgroundLimits = Object.freeze({ outliveRun: false, maxPerSession: 16, maxWaitOutputChars: DEFAULT_WAIT_OUTPUT_CHARS });
+
+/** A count from the App's config: a positive number, rounded down to at least one; anything else takes the default. */
+function atLeastOne(value: unknown, fallback: number): number {
+  return typeof value === "number" && value > 0 ? Math.max(1, Math.floor(value)) : fallback;
+}
 
 export interface StoredBackgroundTask {
   readonly id: string;
@@ -133,7 +145,6 @@ export interface BackgroundRegistry {
 
 /** How often a wait for output looks at what a command printed. Waiting for its end needs no looking. */
 export const BACKGROUND_OUTPUT_POLL_MS = 500;
-const MAX_WAIT_OUTPUT_CHARS = 4_000;
 
 export function createBackgroundRegistry(input: {
   readonly host: BackgroundHost;
@@ -141,7 +152,8 @@ export function createBackgroundRegistry(input: {
   readonly limits?: BackgroundLimits;
   readonly store?: BackgroundRowStore;
 }): BackgroundRegistry {
-  const limits = input.limits ?? DEFAULT_BACKGROUND_LIMITS;
+  const maxPerSession = atLeastOne(input.limits?.maxPerSession, DEFAULT_BACKGROUND_LIMITS.maxPerSession);
+  const maxOutputChars = atLeastOne(input.limits?.maxWaitOutputChars, DEFAULT_WAIT_OUTPUT_CHARS);
   const held = new Map<string, BackgroundTask>();
   const listeners = new Set<(event: BackgroundEvent) => void>();
   const scope = { kind: "global" } as const;
@@ -177,7 +189,7 @@ export function createBackgroundRegistry(input: {
     const err = read.stderr.length > seenErr ? read.stderr.slice(seenErr) : "";
     return { text: `${read.stdout}${err ? `${read.stdout ? "\n" : ""}${err}` : ""}`, errLength: read.stderr.length };
   };
-  const bounded = (text: string): string => text.length > MAX_WAIT_OUTPUT_CHARS ? `…${text.slice(-MAX_WAIT_OUTPUT_CHARS)}` : text;
+  const bounded = (text: string): string => text.length > maxOutputChars ? `…${text.slice(-maxOutputChars)}` : text;
   const matchIn = (text: string, match: RegExp | undefined): string | undefined => {
     if (match === undefined) return text.length > 0 ? "" : undefined;
     const lines = text.split("\n");
@@ -187,10 +199,10 @@ export function createBackgroundRegistry(input: {
   return {
     admit(session) {
       const running = [...held.values()].filter((task) => task.session.id === session.id && task.state === "running").length;
-      if (running >= limits.maxPerSession) {
+      if (running >= maxPerSession) {
         throw createPrologueError(
           "BACKGROUND_LIMIT",
-          `This session already has ${String(running)} background commands running (at most ${String(limits.maxPerSession)}). Stop one with command-stop, or wait for one to end.`,
+          `This session already has ${String(running)} background commands running (at most ${String(maxPerSession)}). Stop one with command-stop, or wait for one to end.`,
         );
       }
     },
@@ -291,8 +303,10 @@ export function createBackgroundRegistry(input: {
       if (!held.has(id)) return undefined;
       let read;
       try { read = await input.host.read(id, cursor); } catch { return undefined; }
-      const matched = matchIn(read.stdout, match);
-      return { text: bounded(read.stdout), cursor: read.cursor, ...(matched === undefined ? {} : { matched }) };
+      // stdout from the cursor and what the Host still holds of stderr (it has no cursor of its own), as a wait's first look sees them.
+      const { text } = newText(read, 0);
+      const matched = matchIn(text, match);
+      return { text: bounded(text), cursor: read.cursor, ...(matched === undefined ? {} : { matched }) };
     },
 
     async stop(id) {

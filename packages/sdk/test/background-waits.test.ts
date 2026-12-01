@@ -84,6 +84,34 @@ describe("后台命令属于会话：有上限、能等、能停、跨重启", (
   }, 20_000);
 });
 
+describe("后台命令的上限可配：默认放宽，不成数的回默认，超长输出留最新一段", () => {
+  it("默认一个会话 16 条；看一眼（peek）既看 stdout 也看 stderr；交回的输出按配置留尾巴", async () => {
+    const fake = fakeHost();
+    const roomy = createBackgroundRegistry({ host: fake.host, now });
+    const a = mintRef("session", "a");
+    for (let i = 0; i < 16; i += 1) { fake.add(`d${String(i)}`); roomy.admit(a); roomy.started({ id: `d${String(i)}`, session: a, summary: "sh" }, clock); }
+    expect(() => roomy.admit(a)).toThrow(/at most 16/);
+    // A failing build prints its error on stderr: a look at the command sees it, and a match finds it there.
+    fake.commands.get("d0")!.stdout = "compiling…\n";
+    fake.commands.get("d0")!.stderr = "error TS2322: bad type\n";
+    expect(await roomy.peek("d0", 0, /error TS\d+/)).toMatchObject({ matched: "error TS2322: bad type", text: expect.stringContaining("compiling…") });
+    expect(await roomy.peek("d0", 0, /error TS\d+/)).toMatchObject({ text: expect.stringContaining("error TS2322") });
+
+    const tight = createBackgroundRegistry({ host: fake.host, now, limits: { outliveRun: false, maxPerSession: 1.7, maxWaitOutputChars: 8 } });
+    fake.add("t1"); tight.admit(a); tight.started({ id: "t1", session: a, summary: "sh" }, clock);
+    expect(() => tight.admit(a)).toThrow(/at most 1\)/);
+    fake.commands.get("t1")!.stdout = "0123456789abcdef";
+    expect((await tight.peek("t1", 0))?.text).toBe("…89abcdef");
+
+    const nonsense = createBackgroundRegistry({ host: fake.host, now, limits: { outliveRun: false, maxPerSession: Number.NaN, maxWaitOutputChars: -3 } });
+    for (let i = 0; i < 16; i += 1) nonsense.started({ id: `d${String(i)}`, session: a, summary: "sh" }, clock);
+    expect(() => nonsense.admit(a)).toThrow(/at most 16/);
+    fake.commands.get("t1")!.stdout = "x".repeat(40_000);
+    nonsense.started({ id: "t1", session: mintRef("session", "b"), summary: "sh" }, clock);
+    expect((await nonsense.peek("t1", 0))?.text).toHaveLength(32_001);
+  });
+});
+
 describe("等待（统一协作合同）：步骤上的一组条件、四态观察、按组判定，等待是结果的权威", () => {
   type Seen = { state: "open" | "settled" | "expired" | "cancelled"; kind: string; session?: string };
   const setup = () => {

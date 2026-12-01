@@ -516,11 +516,14 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
             const condition = current.on[index];
             if (condition?.kind !== "external") continue;
             const { stop, ...seen } = look;
-            observations[index] = seen;
             const errors = seen.status === "unknown" ? (progress[index]?.errors ?? 0) + 1 : 0;
             const schedule = clampSchedule(condition.check.schedule, limits.external);
             const tooMany = errors >= schedule.maxErrors ? { code: "CHECKER_TOO_MANY_UNKNOWNS" } : undefined;
             const stopped = stop ?? tooMany;
+            // A checker only looks: unknown too many times in a row is a failed condition (judged with the group, by onFailure),
+            // not something to reconcile, since nothing was sent anywhere. The last error's code stays on it.
+            const note = `no answer after ${String(errors)} looks in a row${seen.note === undefined ? "" : `: ${seen.note}`}`;
+            observations[index] = stop === undefined && tooMany !== undefined ? { ...seen, status: "failed", note: note.slice(0, 400) } : seen;
             // From the later of now and when this round was due: the next round is always later than this one, whatever the clock does.
             progress[index] = { attempt, errors, ...(stopped === undefined ? { nextAtMs: Math.max(now, startedAt) + nextDelay(schedule, attempt) } : { stopped }) };
           }
