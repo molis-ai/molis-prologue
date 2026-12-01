@@ -122,6 +122,8 @@ CommandReceipt
 CommandReview
 CompactionInput
 CompactionInvariants
+CompactionModelRun
+CompactionModelSessions
 CompactionReceipt
 CompletionEvidence
 ConditionCheckers
@@ -157,6 +159,7 @@ createAgentControl
 createArtifactRegistry
 createAuditProjection
 createBackgroundRegistry
+createBasicTextDocumentParser
 createBudgetLedger
 createCharacterRegistry
 createCollectionRegistry
@@ -187,6 +190,7 @@ createResourceStore
 createRunBudget
 createRuntime
 CreateRuntimeInput
+createSameModelCompactor
 createSeededRandom
 createSkillRegistry
 createSourceRegistry
@@ -197,6 +201,7 @@ createSurfaceRefusal
 createSystemRandom
 createSystemToolRunner
 createTaskBoardStore
+createTermGuardrail
 createTodoList
 createToolCatalog
 createTranscriptAdapterRegistry
@@ -914,6 +919,7 @@ RuntimeIdentity
 RuntimePermissions
 RuntimePreset
 RuntimeState
+SameModelCompactorInput
 SandboxGrants
 SandboxPathGrant
 SandboxPosture
@@ -1065,6 +1071,7 @@ TaskBoardStore
 TaskNode
 TaskRowStore
 TAVILY
+TermGuardrailInput
 TerminalClass
 TerminalOutcome
 TerminalRunState
@@ -2391,6 +2398,18 @@ agent/core/todo.d.ts :: TodoTrim
 export interface TodoTrim {
     readonly droppedItems: number;
     readonly shortenedItems: number;
+}
+
+agent/plugin/term-guardrail.d.ts :: createTermGuardrail
+export declare function createTermGuardrail(input: TermGuardrailInput): Guardrail;
+
+agent/plugin/term-guardrail.d.ts :: TermGuardrailInput
+export interface TermGuardrailInput {
+    readonly name: string;
+    readonly terms: readonly string[];
+    readonly stages?: readonly GuardrailStage[];
+    readonly why?: string;
+    readonly timeoutMs?: number;
 }
 
 app-data/core/collection.d.ts :: AppDataCollection
@@ -3849,6 +3868,32 @@ context/core/screening.d.ts :: ScreeningReason
 export interface ScreeningReason {
     readonly rule: string;
     readonly excerpt: string;
+}
+
+context/plugin/same-model-compactor.d.ts :: CompactionModelRun
+export interface CompactionModelRun {
+    subscribe(listener: (event: ModelEvent) => void): () => void;
+    cancel(): Promise<void>;
+}
+
+context/plugin/same-model-compactor.d.ts :: CompactionModelSessions
+export interface CompactionModelSessions {
+    create(options: {
+        readonly ephemeral: true;
+    }): Promise<{
+        startRun(input: StartRunInput): Promise<CompactionModelRun>;
+    }>;
+}
+
+context/plugin/same-model-compactor.d.ts :: createSameModelCompactor
+export declare function createSameModelCompactor(input: SameModelCompactorInput): ContextCompactor;
+
+context/plugin/same-model-compactor.d.ts :: SameModelCompactorInput
+export interface SameModelCompactorInput {
+    readonly sessions: () => CompactionModelSessions;
+    readonly target: ModelTarget;
+    readonly prompt?: string;
+    readonly timeoutMs?: number;
 }
 
 data-source/core/mutate.d.ts :: DATA_SOURCE_DEFAULT_RULES
@@ -11755,6 +11800,9 @@ export interface PublishedResourceStore {
     listHandles(): Promise<readonly ResourceHandle[]>;
     destroy(id: string): Promise<void>;
 }
+
+resource/plugin/basic-text-parser.d.ts :: createBasicTextDocumentParser
+export declare function createBasicTextDocumentParser(): DocumentParser;
 
 runtime/core/capability.d.ts :: CapabilityReport
 export interface CapabilityReport {

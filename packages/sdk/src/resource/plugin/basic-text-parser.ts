@@ -1,0 +1,36 @@
+import { createPrologueError } from "../../kernel/core/index.js";
+import type { DocumentParser } from "../core/index.js";
+
+/**
+ * 官方可选默认件：**纯文本 / Markdown / JSON 基础解析器**（`D-46`）。
+ *
+ * App 显式装进 `slots["document-parser"].impl` 才有；不装，`document-parser` 照旧 `unavailable`、解析次数为零。
+ *
+ * - UTF-8 解码：开头的 BOM 去掉；坏的字节序列换成替换字符（U+FFFD），不抛。
+ * - 上限：只解码够用的那一段开头；超过 `maxChars` 时多交一个字，让解析那一层看得出被截过、
+ *   按它的规矩截断并标 `truncated`——解析器自己截到正好 `maxChars` 的话，截断就成了悄悄的。
+ * - 空文件（或只有空白）：按 `DocumentParser` 合同抛 `RESOURCE_PARSE_FAILED`，不交回空文本。
+ *   「这份是空的」和「没解析出来」对调用方必须是两句话。
+ *
+ * 认类型不归它：类型由 Host 读文件 / 资源库嗅字节时给出，它只接自己点了名的那几种。
+ */
+export function createBasicTextDocumentParser(): DocumentParser {
+  return {
+    // JSON 原样当文本读，不重排。
+    mediaTypes: ["text/plain", "text/markdown", "application/json"],
+    async parse({ bytes, maxChars }) {
+      // 一个 UTF-16 码元最多 3 个字节；多留两个码元的余量，末尾被切开的那个字落在要交的范围之外。BOM 另算 3 字节。
+      const limit = Math.max(1, Math.floor(maxChars));
+      const window = (limit + 2) * 3 + 3;
+      const whole = bytes.byteLength <= window;
+      const text = new TextDecoder("utf-8").decode(whole ? bytes : bytes.subarray(0, window));
+      if (whole && text.trim().length < 1) {
+        throw createPrologueError(
+          "RESOURCE_PARSE_FAILED",
+          "This document has no text in it (empty or whitespace only); nothing was published.",
+        );
+      }
+      return { text: text.length > limit ? text.slice(0, limit + 1) : text };
+    },
+  };
+}

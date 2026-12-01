@@ -74,6 +74,11 @@
 - **`assess()` 判不出来按收不回办**（`PL-34`「抖动不无故升级」）：README 把它列为不可配掉的一条，本刀没动，待定。
 - **JPEG / WebP 截图超界不缩**：没有解码器，仍整份失败。
 
+## 官方默认件（R4-19）
+
+- **纯文本类型在 Host 侧认不出**：`createBasicTextDocumentParser()` 已有，但 Node Host（`host/plugin/node-workspace.ts` 的 `mediaTypeOf`）与 Tauri Host（`workspace.rs` 的 `media_type_of`）按后缀只认图片与 PDF，资源库嗅字节也不认纯文本，所以 `runtime.parseDocument` / `parseResource` 走不到 `text/plain` / `text/markdown` / `application/json`。要做的：两侧 Host 各加 `txt` / `md` / `markdown` / `json` 的后缀映射（TS 与 Rust 1:1），属 Host 改动，不在本刀范围。
+- **`text/x-markdown` 等同族写法没收**：SDK 里没有哪条路会产出它们，等 Host 映射定下来再一起定。
+
 ## 已在后续刀清掉（供换包对照）
 
 - **工具超时夹紧与两档默认**（`D-50` 部分）：已落 `#190`（`tool-timeouts.md`）。

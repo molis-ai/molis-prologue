@@ -4,7 +4,10 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createNodeHost } from "../src/node.js";
 import {
+  createBasicTextDocumentParser,
   createRuntime,
+  parseDocument,
+  pickParser,
   type DocumentParser,
   type PrologueError,
   type Runtime,
@@ -302,5 +305,59 @@ describe("资源解析（OCR 走的就是这条）", () => {
     // 起来像那份东西坏了，而实际上是引用指错了。
     expect(failed.message).toContain("nothing was parsed");
     await runtime.shutdown();
+  });
+});
+
+describe("官方默认件：基础文本解析器（D-46）", () => {
+  const utf8 = (text: string): Uint8Array => new TextEncoder().encode(text);
+  const parseText = (bytes: Uint8Array, mediaType: string, maxChars = 40_000) =>
+    parseDocument({ parser: createBasicTextDocumentParser(), bytes, mediaType, limits: { maxChars, maxBytes: 1 << 20 } });
+
+  it("认纯文本、Markdown、JSON；JSON 原样交回，不重排", async () => {
+    expect(createBasicTextDocumentParser().mediaTypes).toEqual(["text/plain", "text/markdown", "application/json"]);
+    expect((await parseText(utf8("just text\n"), "text/plain")).text).toBe("just text\n");
+    expect((await parseText(utf8("# 标题\n正文"), "text/markdown")).text).toBe("# 标题\n正文");
+    const json = '{ "b": 1,\n  "a": [ 2 ] }';
+    expect(await parseText(utf8(json), "application/json")).toEqual({ text: json, truncated: false, pages: undefined });
+  });
+
+  it("不认的类型照旧不可用，不凑合着读", () => {
+    expect(() => pickParser([createBasicTextDocumentParser()], "application/pdf")).toThrow(
+      expect.objectContaining({ code: "RESOURCE_PARSER_UNAVAILABLE" }),
+    );
+  });
+
+  it("去掉 BOM；坏的 UTF-8 换成替换字符，不抛", async () => {
+    expect((await parseText(Uint8Array.from([0xef, 0xbb, 0xbf, ...utf8("hi")]), "text/plain")).text).toBe("hi");
+    const bad = await parseText(Uint8Array.from([0x61, 0xff, 0xfe, 0x62, 0xc3]), "text/plain");
+    expect(bad.text).toBe("a��b�");
+    expect(bad.truncated).toBe(false);
+  });
+
+  it("超了字数上限截断**并且标明**，多字节字不切坏", async () => {
+    const held = await parseText(utf8("中".repeat(5_000)), "text/plain", 10);
+    expect(held.truncated).toBe(true);
+    expect(held.text.startsWith("中".repeat(10))).toBe(true);
+    expect(held.text).not.toContain("�");
+    expect(held.text).toContain("truncated");
+    expect(await parseText(utf8("x".repeat(10)), "text/plain", 10)).toMatchObject({ text: "x".repeat(10), truncated: false });
+  });
+
+  it("空文件或只有空白：按合同是失败，不交回空文本", async () => {
+    for (const bytes of [new Uint8Array(0), utf8(" \n\t "), Uint8Array.from([0xef, 0xbb, 0xbf])]) {
+      await expect(parseText(bytes, "text/plain")).rejects.toMatchObject({ code: "RESOURCE_PARSE_FAILED" });
+    }
+  });
+
+  it("装进槽才算有；不装照旧 unavailable", async () => {
+    const without = await ready();
+    expect(without.runtime.assembly.slots["document-parser"].state).toBe("unavailable");
+    await without.runtime.shutdown();
+    const assembled = await ready([createBasicTextDocumentParser()]);
+    expect(assembled.runtime.assembly.slots["document-parser"].state).toBe("ready");
+    // 只认文本那几种：PDF 照旧说没有解析器，一次也不解析。
+    const failed = await failure(() => assembled.runtime.parseDocument({ rootRef: assembled.rootRef, path: "report.pdf" }));
+    expect(failed.code).toBe("RESOURCE_PARSER_UNAVAILABLE");
+    await assembled.runtime.shutdown();
   });
 });

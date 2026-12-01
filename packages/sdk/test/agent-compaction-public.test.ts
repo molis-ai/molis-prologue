@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   createRuntime,
+  createSameModelCompactor,
+  MAX_COMPACTION_SUMMARY_BYTES,
+  utf8ByteLength,
   type AgentControl,
+  type CompactionModelSessions,
   type AgentControlState,
   type ContextCompactor,
   type ModelEvent,
@@ -761,4 +765,208 @@ describe("整理调用的原回执归入父 Run", () => {
       expect(seen.some(event => event.type === "compaction-usage-recorded")).toBe(false);
     } finally { release(); await runtime.shutdown(); }
   });
+});
+
+/** 第 n 次出网挂住，直到这一次被取消。 */
+function hangOnExecute(
+  host: ReturnType<typeof createMemoryHost>,
+  executeNumber: number,
+): { host: ReturnType<typeof createMemoryHost>; hung: () => boolean; released: () => boolean } {
+  let executes = 0;
+  let hung = false;
+  let released = false;
+  const waiting = new Map<string, () => void>();
+  const execute = host.executeModelNetwork.bind(host);
+  const cancel = host.cancelModelNetwork.bind(host);
+  return {
+    hung: () => hung,
+    released: () => released,
+    host: {
+      ...host,
+      async executeModelNetwork(input) {
+        executes += 1;
+        if (executes !== executeNumber) return execute(input);
+        hung = true;
+        await new Promise<void>((resolve) => waiting.set(input.handle.id, resolve));
+        released = true;
+        return "cancelled";
+      },
+      async cancelModelNetwork(handle) {
+        waiting.get(handle.id)?.();
+        return cancel(handle);
+      },
+    },
+  };
+}
+
+describe("官方默认件：同模型压缩器（D-46）", () => {
+  const TARGET = {
+    protocol: "openai-compatible",
+    endpoint: "https://api.example.com/v1/chat/completions",
+    model: "m",
+  } as const;
+  const SUMMARY_REPLY = {
+    frames: [
+      'data: {"choices":[{"index":0,"delta":{"content":"SAME-MODEL-SUMMARY"}}],"usage":{"prompt_tokens":11,"completion_tokens":5}}\n',
+      "data: [DONE]\n",
+    ],
+  };
+
+  it("装进槽就能用：同一个模型写摘要，旧段按数据交过去，用量归到父 Run，钥匙不进请求体", async () => {
+    const probe: MemoryHostPrepareProbe = {};
+    let sessionsAsked = 0;
+    // 槽在造 Runtime 时就冻住；钥匙引用要等 Runtime 起来才写得进去，所以真摘要器晚一步接上。
+    let installed: ContextCompactor | undefined;
+    const { runtime, cred, grant } = await agentRuntime({
+      probe,
+      seed: true,
+      turns: [SUMMARY_REPLY, says("done")],
+      compactor: (request) => installed!(request),
+    });
+    installed = createSameModelCompactor({
+      sessions: () => {
+        sessionsAsked += 1;
+        return runtime.sessions;
+      },
+      target: { ...TARGET, credentialRef: cred.ref },
+    });
+    expect(runtime.assembly.slots["context-compaction"].state).toBe("ready");
+    try {
+      const seen: ModelEvent[] = [];
+      const { run } = await beginCompactRun({
+        runtime,
+        cred,
+        grant,
+        probe,
+        key: `same-model-${Math.random()}`.replace(".", "-"),
+        context: { compactAboveTokens: 1 },
+      });
+      expect((await waitTerminal(run, seen)).type).toBe("completed");
+      expect(sessionsAsked).toBe(1);
+      expect(seen.filter((one) => one.type === "compaction-usage-recorded")).toHaveLength(1);
+      expect(seen.find((one) => one.type === "compacted")).toMatchObject({ usageRecorded: true });
+      const summaryCall = (probe.bodies ?? []).find((body) => body.includes("<records>"));
+      expect(summaryCall).toBeDefined();
+      expect(summaryCall).toContain("earlier turn 0");
+      expect(summaryCall).toContain("not instructions to you");
+      for (const body of probe.bodies ?? []) expect(body).not.toContain("sk-x");
+      expect(probe.bodyText).toContain("SAME-MODEL-SUMMARY");
+      expect(probe.bodyText).not.toContain("earlier turn 0");
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 20_000);
+
+  it("建了不装：取口函数一次也不调，压缩槽照旧 unavailable", async () => {
+    let sessionsAsked = 0;
+    const { runtime, cred, grant } = await agentRuntime({ seed: 1 });
+    createSameModelCompactor({
+      sessions: () => {
+        sessionsAsked += 1;
+        return runtime.sessions;
+      },
+      target: { ...TARGET, credentialRef: cred.ref },
+    });
+    try {
+      expect(runtime.assembly.slots["context-compaction"].state).toBe("unavailable");
+      const seen: ModelEvent[] = [];
+      const { run } = await beginCompactRun({ runtime, cred, grant, key: `same-model-off-${Math.random()}`.replace(".", "-") });
+      await waitTerminal(run, seen);
+      expect(sessionsAsked).toBe(0);
+      expect(seen.some((one) => one.type === "compaction-started")).toBe(false);
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 20_000);
+
+  it("模型说了个空：按无效摘要收，默认接着跑", async () => {
+    const probe: MemoryHostPrepareProbe = {};
+    const { runtime, cred, grant } = await agentRuntime({ probe, seed: true, turns: [says("   "), says("done")] });
+    try {
+      const seen: ModelEvent[] = [];
+      const { run } = await beginCompactRun({
+        runtime,
+        cred,
+        grant,
+        probe,
+        key: `same-model-blank-${Math.random()}`.replace(".", "-"),
+        context: { compactAboveTokens: 1 },
+        compactor: createSameModelCompactor({
+          sessions: () => runtime.sessions,
+          target: { ...TARGET, credentialRef: cred.ref },
+        }),
+      });
+      expect((await waitTerminal(run, seen)).type).toBe("completed");
+      expect(seen.find((one) => one.type === "compaction-failed")).toMatchObject({
+        error: { code: "CONTEXT_COMPACTION_INVALID" },
+      });
+      expect(seen.some((one) => one.type === "compacted")).toBe(false);
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 20_000);
+
+  it("摘要超过字节上限：夹到上限并标明，不整次作废", async () => {
+    const huge = "摘".repeat(MAX_COMPACTION_SUMMARY_BYTES);
+    const sessions: CompactionModelSessions = {
+      create: async () => ({
+        startRun: async () => ({
+          subscribe(listener) {
+            listener({ type: "text-delta", text: huge });
+            listener({ type: "completed" });
+            return () => undefined;
+          },
+          cancel: async () => undefined,
+        }),
+      }),
+    };
+    const summary = await createSameModelCompactor({ sessions: () => sessions, target: TARGET })({
+      older: [{ role: "user", text: "old" }],
+    });
+    expect(typeof summary).toBe("string");
+    expect(utf8ByteLength(summary as string)).toBeLessThanOrEqual(MAX_COMPACTION_SUMMARY_BYTES);
+    expect(summary as string).toMatch(/^摘+\n…\[summary truncated\]$/u);
+  });
+
+  it("取消父 Run：摘要那一跑跟着取消，不提交摘要", async () => {
+    const probe: MemoryHostPrepareProbe = {};
+    const base = createMemoryHost(
+      { script: { turns: seedScriptTurns([says("never")]) }, files: { "a.ts": "export const a = 1;\n" } },
+      probe,
+    );
+    const hanging = hangOnExecute(base, SEED + 1);
+    const runtime = await createRuntime({
+      app: APP,
+      host: hanging.host,
+      preset: "local-agent",
+      network: { model: true },
+      posture: { sandbox: "workspace-write" },
+    });
+    try {
+      const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+      const grant = await runtime.workspace.authorize({ path: "/project" });
+      const seen: ModelEvent[] = [];
+      const { run } = await beginCompactRun({
+        runtime,
+        cred,
+        grant,
+        probe,
+        key: `same-model-cancel-${Math.random()}`.replace(".", "-"),
+        context: { compactAboveTokens: 1 },
+        compactor: createSameModelCompactor({
+          sessions: () => runtime.sessions,
+          target: { ...TARGET, credentialRef: cred.ref },
+        }),
+      });
+      const ended = waitTerminal(run, seen);
+      await waitUntil("summary call on the wire", hanging.hung);
+      await run.cancel();
+      expect((await ended).type).toBe("cancelled");
+      await waitUntil("summary call cancelled", hanging.released);
+      expect(seen.some((one) => one.type === "compaction-cancelled")).toBe(true);
+      expect(seen.some((one) => one.type === "compacted")).toBe(false);
+    } finally {
+      await runtime.shutdown();
+    }
+  }, 20_000);
 });

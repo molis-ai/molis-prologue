@@ -88,3 +88,4 @@ export {
   type SubagentWorkspaceFact,
   type SubagentWorkspaceGrant,
 } from "../core/index.js";
+export { createTermGuardrail, type TermGuardrailInput } from "../plugin/term-guardrail.js";

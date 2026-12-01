@@ -17,7 +17,7 @@
 ## 可配与可换
 
 - **槽（可换执行逻辑）：** `context-pack`——这一轮装什么进上下文；`context-compaction`——满了怎么压。
-  - **可用性：** `context-pack` ✅ 已建（收一份 `ContextPack` 打包器）；`context-compaction` ✅ 已建（收一份 `ContextCompactor`，已接到 Agent 循环与分支摘要，SDK 不内置摘要器——没挂就报 `unavailable`，超预算时明确失败而非静默丢历史）。整张槽状态表见 [AGENTS.md §3.7.1](../../../../AGENTS.md)。
+  - **可用性：** `context-pack` ✅ 已建（收一份 `ContextPack` 打包器）；`context-compaction` ✅ 已建（收一份 `ContextCompactor`，已接到 Agent 循环与分支摘要，SDK 不自动装摘要器——没挂就报 `unavailable`，超预算时明确失败而非静默丢历史）。**可选官方默认件**（`D-46`）：`createSameModelCompactor({ sessions: () => runtime.sessions, target })`（`plugin/same-model-compactor.ts`）——每次摘要开一条临时会话、对 App 点名的同一个模型跑一跑（钥匙只以 `credentialRef` 出现，Runtime 照记用量），旧段按数据交过去；那一跑的用量经 `reportUsage` 归到父 Run；`signal` 一到就取消那一跑；失败原样抛、说空抛 `CONTEXT_COMPACTION_INVALID`，交给 `continueWhenCompactionFails` 决定去留；摘要超 `MAX_COMPACTION_SUMMARY_BYTES` 夹到上限并标明。提示词可用 `prompt` 换。不装行为不变。整张槽状态表见 [AGENTS.md §3.7.1](../../../../AGENTS.md)。
 - **可配（`config.<模块>`）：** `config.context.instructionNames`（默认 `AGENTS.md` / `CLAUDE.md` / `.prologue/instructions.md`，按相对路径后缀匹配）、`config.context.maxInstructionChars`（单份说明上限，默认 `MAX_INSTRUCTION_CHARS = 100_000`）、`config.context.ignored`、预算档、`config.context.microCompaction`（旧工具观察收成短标记：`keepRecentTurns` 最近几轮全文、`minBytes` 多小的不收、`stepTurns` 默认 4 按批推进切点保前缀缓存稳定，设 1 恢复逐轮滚动；改世界那一笔的回执不收，见 `MicroCompactible.rereadable`）。
 - **不可配（硬边界）：** `HARD_SENSITIVE` 硬敏感名单——配掉就没有笼子。判据（`hitsHardSensitive`）住在 `kernel`，忽略规则、`effect-policy` 的硬拒绝表和 Host 按真实路径的复核共用这一份（Tauri Host 有对账的 Rust 版）。
 
