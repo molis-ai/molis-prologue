@@ -59,12 +59,14 @@ export {
 } from "../core/index.js";
 export {
   createTaskBoardStore,
+  BOARD_KEY_CHARS,
   DEFAULT_BOARD_LIMITS,
   describeAssignee,
   type BoardAssignee,
   type HumanPrincipal,
   type BoardLimits,
-  type BoardProposal,
+  type BoardOpening,
+  type StepPointer,
   type FailurePolicy,
   type NodeProposal,
   type NodeReport,
@@ -111,16 +113,6 @@ export {
   type NodeDispatcher,
   type ScheduleLimits,
   type ScheduleRun,
-} from "../core/index.js";
-export {
-  DEFAULT_PLAN_LIMITS,
-  goalInputsFrom,
-  planGoals,
-  planTasks,
-  type GoalNodeProposal,
-  type GoalPlan,
-  type GoalTreeProposal,
-  type PlanLimits,
 } from "../core/index.js";
 export {
   createHeartbeatRegistry,

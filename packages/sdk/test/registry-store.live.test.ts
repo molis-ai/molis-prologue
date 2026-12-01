@@ -11,13 +11,14 @@ import {
   createRuntime,
   type PrologueError,
   type RegistryScope,
-  type BoardProposal,
+  type NodeProposal,
   type RegistryStore,
   type Runtime,
 } from "../src/index.js";
 import { ScopedStorage } from "../src/runtime/core/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
 import type { StorageObservation } from "../src/host/core/index.js";
+import { boardOf } from "./support/boards.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 const OTHER = { appId: "prologue.other", appVersion: "0.1.0" };
@@ -861,7 +862,7 @@ describe("Goal 跨进程还在", () => {
 });
 
 describe("任务图跨进程还在", () => {
-  const PLAN: BoardProposal = {
+  const PLAN: { readonly nodes: readonly NodeProposal[] } = {
     nodes: [
       { id: "read", title: "读那三个文件", dependsOn: [], onFailure: "fail-dependents" as const },
       { id: "fix", title: "改", dependsOn: ["read"], onFailure: "fail-dependents" as const },
@@ -874,7 +875,7 @@ describe("任务图跨进程还在", () => {
      * 那两步是**已经做过的副作用**，不是白跑。这一条守的就是它。
      */
     const first = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
-    const board = await first.boards.admit(PLAN);
+    const board = await boardOf(first.boards, PLAN);
     const moved = await first.boards.transition({
       ref: board.ref,
       expectedVersion: board.version,
@@ -910,7 +911,7 @@ describe("任务图跨进程还在", () => {
      * 什么都不剩，人得把刚才那一版计划重新排一遍。
      */
     const first = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
-    const board = await first.boards.admit(PLAN);
+    const board = await boardOf(first.boards, PLAN);
     await first.shutdown();
 
     const second = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
@@ -924,7 +925,7 @@ describe("任务图跨进程还在", () => {
   it("**版本一起回来**：旧的对不上,当前的接得上", async () => {
     // 版本要是从 0 重新数，一份过期的引用会在重启后突然又「对得上」。
     const first = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
-    const board = await first.boards.admit(PLAN);
+    const board = await boardOf(first.boards, PLAN);
     const moved = await first.boards.transition({
       ref: board.ref,
       expectedVersion: board.version,
@@ -981,7 +982,7 @@ describe("任务图跨进程还在", () => {
       onFailure: "fail-dependents" as const,
     }));
     const first = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
-    let board = await first.boards.admit({ nodes });
+    let board = await boardOf(first.boards, { nodes });
     for (const node of nodes) {
       board = await first.boards.transition({
         ref: board.ref,
@@ -1003,7 +1004,6 @@ describe("任务图跨进程还在", () => {
       const back = second.boards.get(board.ref);
       // **十二个节点全都还是「做完了」。**
       expect(back.nodes.filter((one) => one.state === "succeeded")).toHaveLength(12);
-      expect(back.terminal).toBe(true);
       // 版本号也是最新那一个——旧版本号不该在重启之后又对得上。
       expect(back.version).toBe(board.version);
     } finally {
@@ -1019,7 +1019,7 @@ describe("任务图跨进程还在", () => {
     const host = createNodeHost({ storageRoot: root });
     const runtime = await createRuntime({ app: APP, host });
     try {
-      let board = await runtime.boards.admit(PLAN);
+      let board = await boardOf(runtime.boards, PLAN);
       for (const [nodeId, to] of [
         ["read", "running"],
         ["read", "succeeded"],
@@ -1044,7 +1044,7 @@ describe("任务图跨进程还在", () => {
 
   it("**换一个握手主人看不见前一个的图**", async () => {
     const mine = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
-    const board = await mine.boards.admit(PLAN);
+    const board = await boardOf(mine.boards, PLAN);
     await mine.shutdown();
 
     const theirs = await createRuntime({ app: OTHER, host: createNodeHost({ storageRoot: root }) });

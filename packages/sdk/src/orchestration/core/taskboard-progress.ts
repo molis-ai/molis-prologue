@@ -46,7 +46,7 @@ export class BoardProgress {
        */
       const report: NodeReport = {
         by: input.by, ...(input.session === undefined ? {} : { session: input.session }),
-        ...(input.human === undefined ? {} : { human: input.human }), note: boundedNote(input.note, limits.maxReportChars), atMs: input.atMs,
+        ...(input.human === undefined ? {} : { human: input.human }), ...(input.app === true ? { app: true as const } : {}), note: boundedNote(input.note, limits.maxReportChars), atMs: input.atMs,
         ...(inputs.length === 0 ? {} : { inputs })
       };
       // 满了丢最早的那条。**不是拒绝**——正在干活的那个不该因为
@@ -83,13 +83,6 @@ export class BoardProgress {
       const held = draftOf(heldOf(input.ref));
       // **带版本就核这一步在那之后有没有被改过**（P2k）：后写赢会静默丢掉一次转换。
       staleness(held, input.expectedVersion, [input.nodeId]);
-      if (view(held).terminal) {
-        // **终态图拒绝新的改图。**
-        throw createPrologueError(
-          "TASKBOARD_CONFLICT",
-          "That board already reached a terminal state; it cannot be changed.",
-        );
-      }
       checkScope(held, input.scope);
       const node = held.nodes.get(input.nodeId);
       if (node === undefined) {

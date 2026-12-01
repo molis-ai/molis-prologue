@@ -13,10 +13,10 @@ export class BoardQueries {
   };
   assignedTo: TaskBoardStore['assignedTo'] = (session) => {
     const { boards } = this.repository;
-    const out: { ref: ExactRef<"task-board">; standing: boolean; nodes: TaskNode[] }[] = [];
+    const out: { ref: ExactRef<"task-board">; nodes: TaskNode[] }[] = [];
     for (const held of boards.values()) {
       const nodes = view(held).nodes.filter((node) => node.assignee?.kind === "session" && node.assignee.id === session.id && !isTerminal(node.state));
-      if (nodes.length > 0) out.push({ ref: held.ref, standing: held.standing !== undefined, nodes });
+      if (nodes.length > 0) out.push({ ref: held.ref, nodes });
     }
     return out;
   };

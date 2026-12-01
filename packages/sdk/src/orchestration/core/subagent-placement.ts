@@ -115,10 +115,10 @@ export class SubagentPlacement {
       let generation = 0;
       for (let attempt = 0;;attempt += 1) {
         try {
-          const committed = await plan.boards.store.addNode({
+          const committed = await plan.boards.store.add({
             ref: plan.ref,
             expectedVersion: plan.boards.store.get(plan.ref).version,
-            node: { id, title, dependsOn: [], onFailure, parent: plan.scope.node, assignee: childRef },
+            nodes: [{ id, title, dependsOn: [], onFailure, parent: plan.scope.node, assignee: childRef }],
             scope: plan.scope,
             limits: plan.boards.limits,
           });

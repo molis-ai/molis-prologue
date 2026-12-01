@@ -9,6 +9,7 @@ import { createNodeHost } from "../src/node.js";
 import { ScopedStorage } from "../src/runtime/core/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
 import type { ConditionCheckers, JsonValue } from "../src/orchestration/core/index.js";
+import { boardOf } from "./support/boards.js";
 
 /**
  * 任务板在真实 Node Host 磁盘上：绑定的跑、代次与尝试、输入引用、按节点判冲突、外部检查器跨重启。
@@ -93,7 +94,7 @@ describe("agent-collaboration", () => {
       try {
         const first = await open();
         const session = await first.sessions.create();
-        const board = await first.boards.admit({ standing: { keepFinished: 5 }, idempotencyKey: "project:1", nodes: [
+        const board = await boardOf(first.boards, { keepFinished: 5, key: "project:1", nodes: [
           { id: "root", title: "root", ...NODE, assignee: session.ref },
         ] });
         const one = await runBound(first, model.endpoint, session, "run-1", { board: board.ref.id, node: "root" });
@@ -153,7 +154,7 @@ describe("taskboard-generation", () => {
       const first = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
       const me = mintRef("session", "s-1");
       const other = mintRef("session", "s-2");
-      let board = await first.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+      let board = await boardOf(first.boards, { keepFinished: 5, nodes: [
         { id: "a", title: "a", ...NODE, assignee: me },
         { id: "b", title: "b", ...NODE },
       ] });
@@ -201,7 +202,7 @@ describe("taskboard-generation", () => {
         const host = createNodeHost({ storageRoot: root });
         const rows = createRegistryStore<unknown>({ store: new ScopedStorage(host.storage, seed.identity), kind: "taskboards" });
         await rows.put({ scope: { kind: "global" }, id: "old-board", version: 1, shape: 1, value: {
-          id: "old-board", version: 3,
+          id: "old-board", key: "old-board", version: 3,
           nodes: [{ id: "x", title: "x", dependsOn: [], parent: undefined, onFailure: "block-for-human", state: "ready", assignee: undefined, reports: [] }],
         } });
       } finally {
@@ -237,17 +238,17 @@ describe("taskboard-input-refs", () => {
     it("origins、report.inputs 在新 Runtime 打开同一块盘后一模一样；被拒的 9 条没有留下任何东西", async () => {
       const first = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
       const session = mintRef("session", "s-1");
-      let board = await first.boards.admit({ standing: { keepFinished: 4 }, nodes: [
+      let board = await boardOf(first.boards, { keepFinished: 4, nodes: [
         { id: "plan", title: "plan", dependsOn: [], onFailure: "block-for-human", assignee: session, origins: [ref(1), ref(2)] },
         { id: "plain", title: "plain", dependsOn: [], onFailure: "block-for-human" },
       ] });
       board = await first.boards.report({ ref: board.ref, expectedVersion: board.version, nodeId: "plan", by: undefined, session,
         note: "按补充 #2 改了范围", atMs: 5, to: "running", inputs: [ref(2)] });
-      board = await first.boards.addNode({ ref: board.ref, expectedVersion: board.version,
-        node: { id: "later", title: "later", dependsOn: ["plan"], onFailure: "fail-dependents", origins: [ref(3)] } });
+      board = await first.boards.add({ ref: board.ref, expectedVersion: board.version,
+        nodes: [{ id: "later", title: "later", dependsOn: ["plan"], onFailure: "fail-dependents", origins: [ref(3)] }]});
       // 被拒的：9 条。
-      await expect(first.boards.addNode({ ref: board.ref, expectedVersion: board.version,
-        node: { id: "too-many", title: "x", dependsOn: [], onFailure: "fail-dependents", origins: Array.from({ length: 9 }, (_, at) => ref(at + 1)) } }))
+      await expect(first.boards.add({ ref: board.ref, expectedVersion: board.version,
+        nodes: [{ id: "too-many", title: "x", dependsOn: [], onFailure: "fail-dependents", origins: Array.from({ length: 9 }, (_, at) => ref(at + 1)) }]}))
         .rejects.toMatchObject({ code: "TASKBOARD_PROPOSAL_INVALID" });
       const written = first.boards.get(board.ref);
       await first.shutdown();
@@ -291,7 +292,7 @@ describe("taskboard-node-conflicts", () => {
     it("重开之后：拿着旧版本，那一步没变就落下，被改过就冲突、说出是哪一步", async () => {
       const one = mintRef("session", "s-1"), two = mintRef("session", "s-2");
       const first = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
-      const board = await first.boards.admit({ standing: { keepFinished: 10 }, nodes: [
+      const board = await boardOf(first.boards, { keepFinished: 10, nodes: [
         { id: "project", title: "project", ...NODE },
         { id: "a", title: "a", ...NODE, parent: "project", assignee: one },
         { id: "b", title: "b", ...NODE, parent: "project", assignee: two },
@@ -374,7 +375,7 @@ describe("taskboard-external-checks", () => {
       });
       let runtime: Runtime = await open();
       const me = (await runtime.sessions.create()).ref;
-      const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [{ id: "p", title: "waits on a file", dependsOn: [], onFailure: "block-for-human", assignee: me }] });
+      const board = await boardOf(runtime.boards, { keepFinished: 5, nodes: [{ id: "p", title: "waits on a file", dependsOn: [], onFailure: "block-for-human", assignee: me }] });
       await runtime.boards.transition({ ref: board.ref, nodeId: "p", to: "running" });
       const { wait } = await runtime.waits.arm({ session: me, by: "app", reason: "the build writes READY", arrangement: {
         scope: { board: board.ref.id, node: "p", generation: 1 },

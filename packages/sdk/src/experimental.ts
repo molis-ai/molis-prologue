@@ -76,9 +76,6 @@ export {
 } from "./observability/api/index.js";
 export {
   DEFAULT_SCHEDULE_LIMITS,
-  goalInputsFrom,
-  planGoals,
-  planTasks,
 } from "./orchestration/api/index.js";
 export {
   createPluginInstaller,

@@ -19,14 +19,14 @@ try {
   const me = exact("session", "s-1");
   const other = exact("session", "s-2");
   const node = (id, extra = {}) => ({ id, title: id, dependsOn: [], onFailure: "fail-dependents", ...extra });
-  board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [node("a", { assignee: me, origins: [ref(1), ref(2)] }), node("b")] });
+  board = await boardIn(runtime.boards, { keepFinished: 5, nodes: [node("a", { assignee: me, origins: [ref(1), ref(2)] }), node("b")] });
   assert.deepEqual(board.nodes[0].origins, [ref(1), ref(2)]);
   assert.equal(board.nodes[0].generation, 1);
   assert.deepEqual(board.nodes[0].attempts, []);
 
   // Input references: 8 are fine, 9 are refused whole.
-  assert.equal(await codeOf(runtime.boards.addNode({ ref: board.ref, expectedVersion: board.version, node: node("c", { origins: Array.from({ length: 9 }, (_, at) => ref(at + 1)) }) })), "TASKBOARD_PROPOSAL_INVALID");
-  board = await runtime.boards.addNode({ ref: board.ref, expectedVersion: board.version, node: node("c", { origins: Array.from({ length: 8 }, (_, at) => ref(at + 1)) }) });
+  assert.equal(await codeOf(runtime.boards.add({ ref: board.ref, expectedVersion: board.version, nodes: [node("c", { origins: Array.from({ length: 9 }, (_, at) => ref(at + 1)) })] })), "TASKBOARD_PROPOSAL_INVALID");
+  board = await runtime.boards.add({ ref: board.ref, expectedVersion: board.version, nodes: [node("c", { origins: Array.from({ length: 8 }, (_, at) => ref(at + 1)) })] });
   assert.equal(board.nodes[2].origins.length, 8);
 
   // An attempt: dispatching, bound to a run, found again by the run.
@@ -70,4 +70,10 @@ try {
   console.log("task board consumer check passed: origins, generations, attempts, retry and reopen through the public entry");
 } finally {
   await runtime.shutdown();
+}
+
+/** 开一张新板（键每次不同），再把这一组步骤加上去。 */
+async function boardIn(boards, { nodes, ...opening }) {
+  const opened = await boards.open({ key: `fixture-${crypto.randomUUID()}`, ...opening });
+  return boards.add({ ref: opened.ref, expectedVersion: opened.version, nodes });
 }

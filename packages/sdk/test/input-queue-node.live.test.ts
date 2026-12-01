@@ -13,6 +13,7 @@ import {
 import { createNodeHost } from "../src/node.js";
 import { createPrologueError, mintRef } from "../src/kernel/core/index.js";
 import { bound } from "./support/bound.js";
+import { boardOf } from "./support/boards.js";
 
 describe("input-queue-node", () => {
   /**
@@ -680,7 +681,7 @@ describe("input-board-refs-node", () => {
       const credentialRef = (await runtime.credentials.write({ label: "scripted", secret: { plaintext: new TextEncoder().encode("synthetic") } })).ref;
       const session = await runtime.sessions.create();
       // 板工具只给绑定了节点的跑用：根节点归这条会话，再加节点 a。
-      const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+      const board = await boardOf(runtime.boards, { keepFinished: 5, nodes: [
         { id: "root", title: "root", dependsOn: [], onFailure: "block-for-human", assignee: session.ref },
         { id: "a", title: "a", dependsOn: [], onFailure: "block-for-human" },
       ] });

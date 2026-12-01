@@ -30,7 +30,7 @@
 ## 调用链与写主人
 
 ```text
-App（受信）建工作：admit 常驻板 + 根节点（第一跑之前）
+App（受信）建工作：open({ key }) 开板 + add 根节点（第一跑之前）
 App 开跑：startAgentRun({ collaboration: { board, node } })
   → 编排：节点存在、未终态、负责人是这个会话（没定负责人的同一次写入认领给它）→ 按当前代次追加尝试（dispatching，请求键）→ 首个 Provider 请求前 running + Run 引用（同一次写入）
 跑里派子任务 dispatch-subagent（可点名 node；不点名就在调用者节点下自动建子节点）
@@ -116,7 +116,7 @@ type NodeResultRef = ExactRef<"resource"> | { readonly kind: "app"; readonly typ
 - **Run 结束不等于节点成功。** Run 终态到了，编排看：有没有工具 / Effect 结果未知 → `needs-reconciliation`；有没有挂着的等待 → `waiting`；都没有，才按 `board-report` 或人修订走到终态。
 - **挂着等待时不能报完成。** 等待未落定时，`board-report` 把节点报成 succeeded 被拒（`TASKBOARD_CONFLICT`），先取消等待；同一节点再登记一个等待也被拒（`WAIT_ALREADY_ARMED`），要换就先取消。
 - **重启截断不冤枉健康的等待。** 一个被重启截断的跑，如果它已经登记了等待、且没有结果未知的工具 / Effect，尝试记 settled、节点留在 `waiting`；只有真的有未知才进 `needs-reconciliation`。
-- **协作用常驻板。** 承载协作的板都是常驻板（`standing`），节点全终态也不变成终态板，所以重试、追加都可以继续。
+- **板没有终态。** 只有一种板（任务板重构 T1 删掉常驻板 / 计划板之分）：节点全终态、整张取消，都不让板终止，所以重试、追加、续跑都可以继续。
 
 ### 代次与授权
 
@@ -134,7 +134,7 @@ type NodeResultRef = ExactRef<"resource"> | { readonly kind: "app"; readonly typ
 - **带版本的改图只看它碰到的那几步**：给的版本之后，碰到的步骤里有一步被改过（`changedAt` 大于给的版本），才是冲突，报 `TASKBOARD_CONFLICT` 并说出是哪一步，图零变化；碰到的步骤都没动，别处怎么动都照样落下。给的版本比现在还新，也是冲突。
 - **碰到的步骤，逐个操作**：
   - `report`（模型的 `board-report`、人的修订）、`reassign`（`board-revise` 的 assignee）、`handOver`、`retry`、`transition`：那一步。
-  - `addNode`（`board-revise` 的 add）：它的父步骤和它依赖的步骤；不挂在谁下面、不依赖谁的新步骤不比版本（只核编号不重复）。
+  - `add`（`board-plan`、`board-revise` 的 add）：组里每一步的父步骤和它依赖的步骤；不挂在谁下面、不依赖谁的新步骤不比版本（只核编号不重复）。
   - `rewire`（`board-revise` 的 depends-on）：这一步和它的新依赖。
   - 开尝试、绑定、收场、预留（Runtime 内部记账）：那一步；Runtime 自己调时不带版本（P2i），只靠代次与状态检查。
   - `cancelBoard`（改整张板）：照旧比整张板的版本。
@@ -144,7 +144,7 @@ type NodeResultRef = ExactRef<"resource"> | { readonly kind: "app"; readonly typ
 
 ### 绑定、自动建节点与派出
 
-- **板先于第一跑。** App 建工作（例如一个编码会话、一项助理工作）时就 admit 常驻板和根节点；第一跑开跑时绑定根节点。
+- **板先于第一跑。** App 建工作（例如一个编码会话、一项助理工作）时就按键开板（`open({ key })`）、加上根节点（`add`）；第一跑开跑时绑定根节点。
 - `startAgentRun({ collaboration?: { board: string; node: string } })`：App 开跑时给（受信装配，不从模型参数读）。核对：节点存在、未终态、负责人是这个会话（或交给这个会话的角色）；写着别人是 `TASKBOARD_NOT_ASSIGNED`。没定负责人的放行，开尝试那一次写入里认领给这个会话（113-7 `OM-O12`：换代、进展留一条交接）。`collaboration` 只取 `board` 与 `node`，别的键不看。通过后按当前代次追加尝试。
 - **板跟着工作走，不跟着会话走。** 一个会话被别的工作派出来干活，它的跑绑在派出方那块板的子节点上，它自己再分的步骤也落在这个子节点下面。
 - 没有 `collaboration` 的跑：`dispatch-subagent`、agents 受众的 `session-send`、`board-plan`、`board-revise`、`board-report`、`board-wait` 都不进这一跑的工具名单；绕过名单直接调用报 `TASKBOARD_NOT_BOUND`，零派出、零投递、零等待。`board-read` 仍可读。（和 `collaboration` 槽没装配时的 `TOOL_UNAVAILABLE` 是两回事：槽没装是这台 Runtime 没有协作，`TASKBOARD_NOT_BOUND` 是这一跑没绑节点。）
@@ -320,7 +320,7 @@ interface CollaborationHost {
 ### 没有根的跑里的协作（本刀已实现）
 
 - 带 `collaboration`、不带 `rootRef` 的跑可以派子任务（`agent-run-admission.ts` 只拒需要根的那几项：路径授权、子目录授权、必需子工作区、父读取子）。子会话用自己的 Session、受信 actor / 项目 / 安装绑定、经收窄的业务工具目录；不继承父聊天全文、密钥、工作区、命令权。
-- 需要文件执行权的子任务（例如全局助理把一项工作交给编码角色）**不走** `dispatch-subagent`：无根的父与任何子求交还是无根，不能放宽。它由 App 自己做：`addNode`（或复用节点）→ `handOver` 给编码会话 → `startAgentRun({ collaboration })` 用 App 已获准的那份目标角色 / 工作区授权开跑。父节点照样用 `node` 条件等它。
+- 需要文件执行权的子任务（例如全局助理把一项工作交给编码角色）**不走** `dispatch-subagent`：无根的父与任何子求交还是无根，不能放宽。它由 App 自己做：`add`（或复用节点）→ `handOver` 给编码会话 → `startAgentRun({ collaboration })` 用 App 已获准的那份目标角色 / 工作区授权开跑。父节点照样用 `node` 条件等它。
 
 ## 对所有消费方的公共行为变化
 
@@ -366,7 +366,7 @@ interface CollaborationHost {
 - 等待：条件组、四态观察、`pending` 与 `external` 两种新条件、模型工具 `board-wait` 与三个简写、一个节点一个等待、写入顺序与落盘、重开对账、去掉吞异常与 `resumed`、期限规则。
 - 外部检查器口（每次复核）、队列里的技术检查（保留前缀、单独一道、有界退避、键含检查代次）、重启只补一次。
 - 接续记录（修订号 CAS、deliver / start 两种占用、绑定前复核）、App 协作口（`admitDispatch`、`startContinuation`）、按 `findAgentStart` 恢复（开跑记录带 Run 引用）；删掉 `onYieldSettled` 与写回里的 `wakeRun` 判定。
-- 重试规则；App-tools 模式（113-7 `PS-08` 起即没有 `rootRef` 的跑）下带绑定的协作；需要文件执行权的委派走 `addNode` + `handOver` + `startAgentRun`。
+- 重试规则；App-tools 模式（113-7 `PS-08` 起即没有 `rootRef` 的跑）下带绑定的协作；需要文件执行权的委派走 `add` + `handOver` + `startAgentRun`。
 - `InputRef` 类型与两个输入引用字段（形状）；`attemptOf` 供 App 把自己的对象挂回节点。
 
 ## 不包含

@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRuntime, createRegistryStore, createWaitRegistry, type HeldWait, type Runtime, type Session, type PurgePreview, type MemoryAuthority } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
+import { boardOf } from "./support/boards.js";
 
 const APP = { appId: "prologue.session-wait-purge", appVersion: "1.0.0" };
 const BODY = "private original wait reason";
@@ -29,7 +30,7 @@ async function fixture(extra: Partial<Parameters<typeof createRuntime>[0]> = {})
 }
 async function waiting(runtime: Runtime, session?: Session, external = false, submit?: (request: Parameters<typeof runtime.waits.arm>[0]) => ReturnType<typeof runtime.waits.arm>) {
   const owner = session ?? await runtime.sessions.create(), other = await runtime.sessions.create();
-  const board = await runtime.boards.admit({ nodes: [
+  const board = await boardOf(runtime.boards, { nodes: [
     { id: "waiter", title: "waiter", dependsOn: [], onFailure: "block-for-human", assignee: owner.ref },
     { id: "blocker", title: "blocker", dependsOn: [], onFailure: "block-for-human", assignee: other.ref },
   ] });
@@ -305,7 +306,7 @@ describe("Session purge owns real wait retention and late dispatch", () => {
 
   it("does not dispatch an eligible continuation whose canonical Session never existed", async () => {
     const f = await fixture(), missing = { kind: "session" as const, id: "never-created", revision: 1 };
-    const board = await f.runtime.boards.admit({ nodes: [{ id: "step", title: "step", dependsOn: [], onFailure: "block-for-human", assignee: missing }] });
+    const board = await boardOf(f.runtime.boards, { nodes: [{ id: "step", title: "step", dependsOn: [], onFailure: "block-for-human", assignee: missing }] });
     const wait = { kind: "wait" as const, id: "missing-session-wait", revision: 1 };
     await f.runtime.boards.transition({ ref: board.ref, nodeId: "step", to: "running" });
     await f.runtime.boards.armWait({ ref: board.ref, scope: { node: "step", generation: 1 }, wait, target: missing, auto: true });
@@ -323,7 +324,7 @@ describe("Session purge owns real wait retention and late dispatch", () => {
     const f = await fixture(), original = await waiting(f.runtime), other = await f.runtime.sessions.create();
     if (state === "cleared") await original.owner.purge(original.preview);
     const before = await f.runtime.store.get({ kind: "waits", id: original.row.id });
-    const board = await f.runtime.boards.admit({ nodes: [{ id: "step", title: "step", dependsOn: [], onFailure: "block-for-human", assignee: other.ref }] });
+    const board = await boardOf(f.runtime.boards, { nodes: [{ id: "step", title: "step", dependsOn: [], onFailure: "block-for-human", assignee: other.ref }] });
     await f.runtime.boards.transition({ ref: board.ref, nodeId: "step", to: "running" });
     const registry = createWaitRegistry({ newId: () => original.wait.ref.id, now: async () => Date.now(),
       store: createRegistryStore<Omit<HeldWait, "ref"> & { readonly id: string }>({ store: f.runtime.store, kind: "waits" }),

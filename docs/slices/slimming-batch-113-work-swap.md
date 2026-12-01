@@ -190,6 +190,13 @@ App 若按错误码分支，要改：
 - 类型放宽（只增值）：模型消息 `tool-result` 上的 `image.mediaType` 从 `"image/png"` 放宽为 `"image/png" | "image/jpeg" | "image/webp"`。对它穷举判断、或赋给只收 `"image/png"` 的变量的代码要多收两个值。
 - 测试断言要跟着改（不改产品代码）：超长观察现在留开头和结尾、中间一行写省略了几行几字节，断言「观察里**没有**输出末尾」的测试会变红。逐字格式见分片 A 节。
 
+**任务板重构 T1 [taskboard-one-board](./slimming-batch-113-work-swap/taskboard-one-board.md)**
+- `runtime.boards.admit` 删除，改成 `open({ key, keepFinished? })` 再 `add({ ref, expectedVersion, nodes })`；`addNode({ node })` 改成 `add({ nodes: [node] })`。
+- 删除类型 `BoardProposal`、字段 `TaskBoard.terminal`、`assignedTo` 返回里的 `standing`；新增 `TaskBoard.key`。
+- 计划器删除：`planGoals`、`planTasks`、`goalInputsFrom`（experimental），`DEFAULT_PLAN_LIMITS`、`GoalNodeProposal`、`GoalPlan`、`GoalTreeProposal`、`PlanLimits`。
+- 删除错误码 `TASKBOARD_TERMINAL`。
+- 模型工具 `board-plan` 去掉 `idempotencyKey`，加可选 `board`、`version`：往点名的板上加一组，不点名就加在这一跑绑的那张上。
+
 ## B. 行为变了
 
 ### 审批与权限
@@ -435,7 +442,8 @@ App 若按错误码分支，要改：
 - **`.prologue`、`.claude`、`.husky` 按档位可写**（[workspace-relax](./slimming-batch-113-work-swap/workspace-relax.md) B2 / B16，#207）：`.git` 与 `node_modules` 仍只读。SDK 之外信任这几个目录内容的工具（git 钩子、别的编码助手），会读到 Agent 改过的内容。
 - **开跑不再替 App 拦对账**（[behaviour-tail](./slimming-batch-113-work-swap/behaviour-tail.md) D，#198）：靠「开跑被拒」提示对账或给排队项记 `reconcile-required` 的，改看 `effect-unknown` 事件或 `runtime.effects.readRecovery()`。
 - **顶层不绑角色、给了记忆场景的 Run 默认开始读记忆**（[assistant-clone-memory](./slimming-batch-113-work-swap/assistant-clone-memory.md) B2）：要保持原来的「不读」，显式传 `memory.recall: false`。
-- **续跑落在原来那一步上**（[continuation-on-board](./slimming-batch-113-work-swap/continuation-on-board.md) B4 / B6）：计划板已经终态时续跑报 `TASKBOARD_TERMINAL`（任务板重构 T1 删计划板与终态后随之消失）；续跑那一跑的登记表终态要等交还落定，等 `settled` 事件，不要假设和 Run 终态同一拍。
+- **续跑落在原来那一步上**（[continuation-on-board](./slimming-batch-113-work-swap/continuation-on-board.md) B6）：续跑那一跑的登记表终态要等交还落定，等 `settled` 事件，不要假设和 Run 终态同一拍。
+- **一种板**（[taskboard-one-board](./slimming-batch-113-work-swap/taskboard-one-board.md) B3 / D）：父步骤要等底下的步骤都结束、没有失败才报得成成功；原来先报父步骤成功、再让孩子接着跑的流程要改顺序。
 - 其余见各分片 D 节（按下面的索引逐个看）。
 
 ## 分片索引
@@ -475,6 +483,7 @@ App 若按错误码分支，要改：
 | [assembly-config](./slimming-batch-113-work-swap/assembly-config.md) | R4-09，#213 | 数值配置写坏夹紧不拒装配；MCP 资料跨刷新可翻页；探活跟真调用一致（等对方回完才算通）。 |
 | [recovery-isolation](./slimming-batch-113-work-swap/recovery-isolation.md) | R4-10，#214 | 一条坏的 Run / 效果 / 等待记录不再让整次读失败或整机拒跑，可见可清。 |
 | [assistant-clone-memory](./slimming-batch-113-work-swap/assistant-clone-memory.md) | `A-04` 记忆部分，换包前补做 | 不带角色的子任务是助理分身，父亲读记忆就读（照抄配方，永不写）；顶层不绑角色、给了场景的 Run 也默认读。 |
+| [taskboard-one-board](./slimming-batch-113-work-swap/taskboard-one-board.md) | 任务板重构 T1 | 只有一种板，没有终态：`open({ key })` + 整组 `add` 取代 `admit` / `addNode`；父步骤等底下的步骤；删 `TASKBOARD_TERMINAL`。 |
 | [continuation-on-board](./slimming-batch-113-work-swap/continuation-on-board.md) | G2，换包前补做 | 续跑在孩子原来那一步上开新尝试（新一代、绑板、`board-report` 能用）；做成了的只在续跑路上重开；整板终态拒。 |
 
 另有 [未做清单](./slimming-batch-113-work-swap/not-done.md)：各刀明确留给后续、没做的项，以及下一批接口窗口候选。

@@ -3,6 +3,7 @@ import { createRuntime, createTaskBoardStore, type ModelEvent, type PrologueErro
 import type { StoredBoard } from "../src/orchestration/core/taskboard.js";
 import { mintRef } from "../src/kernel/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
+import { boardOf } from "./support/boards.js";
 
 /*
  * P2k（docs/slices/taskboard-collaboration.md「板的写法」）：带版本的改图只看这次碰到的那几步在给的版本之后有没有被改过。
@@ -25,7 +26,7 @@ async function refused(run: () => Promise<unknown>): Promise<PrologueError> {
 
 /** A project's board: one root, a block for each of two sessions under it. */
 async function project(boards: ReturnType<typeof store>) {
-  const board = await boards.admit({ standing: { keepFinished: 10 }, nodes: [
+  const board = await boardOf(boards, { keepFinished: 10, nodes: [
     { id: "project", title: "project", ...NODE },
     { id: "a", title: "a", ...NODE, parent: "project", assignee: one },
     { id: "b", title: "b", ...NODE, parent: "project", assignee: two },
@@ -40,14 +41,15 @@ describe("P2k 按节点判冲突：带版本的改图只看碰到的那几步", 
   it("两块各改各的：拿着同一个旧版本，碰的那一步没变就落下；每一步记下它最后被改时的版本", async () => {
     const boards = store();
     const board = await project(boards);
-    expect(board.nodes.map((entry) => entry.changedAt)).toEqual([1, 1, 1]);
+    // 开板是第 1 版，这一组步骤是第 2 版加上去的。
+    expect(board.nodes.map((entry) => entry.changedAt)).toEqual([2, 2, 2]);
     const seen = board.version;
     const afterA = await boards.report({ ref: board.ref, expectedVersion: seen, nodeId: "a", by: undefined, session: one, note: "a 开始", atMs: 1 });
     // The board moved on; b was not touched, so b's holder reporting from the version it read still lands.
     const afterB = await boards.report({ ref: board.ref, expectedVersion: seen, nodeId: "b", by: undefined, session: two, note: "b 开始", atMs: 2 });
     expect(afterB.version).toBe(afterA.version + 1);
     expect([node(boards, board, "a").reports.length, node(boards, board, "b").reports.length]).toEqual([1, 1]);
-    expect([node(boards, board, "project").changedAt, node(boards, board, "a").changedAt, node(boards, board, "b").changedAt]).toEqual([1, afterA.version, afterB.version]);
+    expect([node(boards, board, "project").changedAt, node(boards, board, "a").changedAt, node(boards, board, "b").changedAt]).toEqual([seen, afterA.version, afterB.version]);
   });
 
   it("同一步在给的版本之后被别人改过：冲突，说出是哪一步，图一个字节不动", async () => {
@@ -58,7 +60,7 @@ describe("P2k 按节点判冲突：带版本的改图只看碰到的那几步", 
     const before = boards.get(board.ref);
     const error = await refused(() => boards.report({ ref: board.ref, expectedVersion: seen, nodeId: "a", by: undefined, session: one, note: "旧版本", atMs: 2 }));
     expect(error.code).toBe("TASKBOARD_CONFLICT");
-    expect(error.message).toMatch(/Step "a" changed after version 1/);
+    expect(error.message).toContain(`Step "a" changed after version ${String(seen)}`);
     expect(boards.get(board.ref)).toEqual(before);
   });
 
@@ -76,18 +78,18 @@ describe("P2k 按节点判冲突：带版本的改图只看碰到的那几步", 
     const seen = board.version;
     await boards.report({ ref: board.ref, expectedVersion: seen, nodeId: "b", by: undefined, session: two, note: "b 动了", atMs: 1 });
     // Under a, after only b moved: lands.
-    await boards.addNode({ ref: board.ref, expectedVersion: seen, node: { id: "a1", title: "a1", ...NODE, parent: "a", assignee: one } });
+    await boards.add({ ref: board.ref, expectedVersion: seen, nodes: [{ id: "a1", title: "a1", ...NODE, parent: "a", assignee: one }]});
     // Depending on b, which moved after the version given: refused.
-    const error = await refused(() => boards.addNode({ ref: board.ref, expectedVersion: seen, node: { id: "a2", title: "a2", ...NODE, parent: "a", dependsOn: ["b"] } }));
+    const error = await refused(() => boards.add({ ref: board.ref, expectedVersion: seen, nodes: [{ id: "a2", title: "a2", ...NODE, parent: "a", dependsOn: ["b"] }]}));
     expect(error.message).toMatch(/Step "b" changed/);
     // Standing on its own: nothing to compare.
-    await boards.addNode({ ref: board.ref, expectedVersion: seen, node: { id: "loose", title: "loose", ...NODE } });
+    await boards.add({ ref: board.ref, expectedVersion: seen, nodes: [{ id: "loose", title: "loose", ...NODE }]});
     expect(boards.get(board.ref).nodes.map((entry) => entry.id)).toEqual(["project", "a", "b", "a1", "loose"]);
   });
 
   it("改依赖碰到的是这一步与它的新依赖；改派碰到的是这一步", async () => {
     const boards = store();
-    const board = await boards.admit({ nodes: [
+    const board = await boardOf(boards, { nodes: [
       { id: "x", title: "x", ...NODE }, { id: "y", title: "y", ...NODE }, { id: "z", title: "z", ...NODE },
     ] });
     const seen = board.version;
@@ -113,7 +115,7 @@ describe("P2k 按节点判冲突：带版本的改图只看碰到的那几步", 
   it("P2k 之前落盘的步骤读回来没有这一栏：按在落盘那一版刚被改过算", async () => {
     const legacy = (id: string, extra: object = {}) => ({ id, title: id, dependsOn: [], parent: undefined, onFailure: "block-for-human" as const, state: "ready" as const,
       assignee: undefined, reports: [], generation: 1, attempts: [], ...extra });
-    const rows: { value: StoredBoard }[] = [{ value: { id: "old", version: 5, nodes: [legacy("p"), legacy("q")] } as StoredBoard }];
+    const rows: { value: StoredBoard }[] = [{ value: { id: "old", key: "old", version: 5, nodes: [legacy("p"), legacy("q")] } as StoredBoard }];
     const boards = createTaskBoardStore(() => "new", { put: async () => undefined, list: async () => rows });
     await boards.hydrate();
     const ref = mintRef("task-board", "old");
@@ -159,7 +161,7 @@ describe("P2k 模型那条路：board-report 带着它上次读到的版本", ()
     try {
       const first = await runtime.sessions.create(), second = await runtime.sessions.create();
       // Each session's block on the project's board, and under it the steps of its own plan.
-      const board = await runtime.boards.admit({ standing: { keepFinished: 10 }, nodes: [
+      const board = await boardOf(runtime.boards, { keepFinished: 10, nodes: [
         { id: "project", title: "project", ...NODE },
         { id: "a", title: "a", ...NODE, parent: "project", assignee: first.ref },
         { id: "a.step", title: "a 的一步", ...NODE, parent: "a", assignee: first.ref },
@@ -190,7 +192,7 @@ describe("P2k 模型那条路：board-report 带着它上次读到的版本", ()
     const { runtime, run } = await bench(turns);
     try {
       const mine = await runtime.sessions.create(), other = await runtime.sessions.create();
-      const board = await runtime.boards.admit({ standing: { keepFinished: 10 }, nodes: [
+      const board = await boardOf(runtime.boards, { keepFinished: 10, nodes: [
         { id: "project", title: "project", ...NODE },
         { id: "a", title: "a", ...NODE, parent: "project", assignee: mine.ref },
         { id: "step", title: "step", ...NODE, parent: "a", assignee: mine.ref },

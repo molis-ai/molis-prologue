@@ -301,8 +301,17 @@ export async function continueSubagent(input: {
   } catch (error) {
     input.barrier?.abort(handle.session.id);
     await startedRun?.cancel().catch(() => undefined);
-    // Reopened but never started: the step goes back to the dispatcher, as after an attempt that ends unfinished.
-    if (startedRun === undefined) await handBack?.("refused");
+    /*
+     * Reopened but never started: the step goes back to what it was before this continuation took it (a step that had
+     * succeeded is still succeeded, so the step above it is not held up). Only if it moved on since does it go back to
+     * the dispatcher, as after an attempt that ends unfinished.
+     */
+    if (startedRun === undefined && handBack !== undefined) {
+      const step = authority!;
+      await input.boards.store.abandonResume({ ref: step.board, nodeId: step.node, generation: step.generation,
+        note: "the continuation did not start", atMs: await input.boards.now(), limits: input.boards.limits })
+        .then(() => { input.registry.recordAuthority(childRef, step); }, () => handBack!("refused"));
+    }
     throw error;
   } finally {
     release();

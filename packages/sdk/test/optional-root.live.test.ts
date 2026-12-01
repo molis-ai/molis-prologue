@@ -9,6 +9,7 @@ import { createMemoryHost, createMemorySurface } from "../src/testing/api/index.
 import { applyRootReadiness } from "../src/composition/core/system-tool-readiness.js";
 import { resolveSystemTools, WORKSPACE_TOOL_NAMES } from "../src/tool/core/index.js";
 import { bound } from "./support/bound.js";
+import { boardOf } from "./support/boards.js";
 
 /*
  * One rule for every Agent run (PS-08 / OM-C01): `rootRef` is optional. With it the run has a local workspace; without it
@@ -791,7 +792,7 @@ describe("a run without rootRef: waits on the App's external checkers", () => {
     let session = await runtime.sessions.create({ pack, executors });
     const credential = () => runtime.credentials.write({ label: "loopback fixture", secret: { plaintext: new TextEncoder().encode("synthetic") } });
     let credentialRef = (await credential()).ref;
-    const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [{ id: "task", title: "original account task", dependsOn: [], onFailure: "block-for-human", assignee: session.ref }] });
+    const board = await boardOf(runtime.boards, { keepFinished: 5, nodes: [{ id: "task", title: "original account task", dependsOn: [], onFailure: "block-for-human", assignee: session.ref }] });
     const start = (key: string, bound = true) => runtime.startAgentRun({ session, 
       ...(bound ? { collaboration: { board: board.ref.id, node: "task" } } : {}), history: "session",
       start: { protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/chat`, credentialRef, model: "m", messages: [{ role: "user", text: "用 account-1 的资料完成原任务" }] },

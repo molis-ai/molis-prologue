@@ -31,7 +31,7 @@ let runtime = await open();
 const parent = (await runtime.sessions.create()).ref;
 const child = (await runtime.sessions.create()).ref;
 try {
-  const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+  const board = await boardIn(runtime.boards, { keepFinished: 5, nodes: [
     { id: "p", title: "parent step", ...NODE, assignee: parent },
     { id: "c", title: "child step", ...NODE, parent: "p", assignee: child },
   ] });
@@ -79,4 +79,10 @@ try {
   console.log("task board waits consumer check passed: armed on the step, kept across a restart, satisfied, and answered at once when already decided");
 } finally {
   await runtime.shutdown();
+}
+
+/** 开一张新板（键每次不同），再把这一组步骤加上去。 */
+async function boardIn(boards, { nodes, ...opening }) {
+  const opened = await boards.open({ key: `fixture-${crypto.randomUUID()}`, ...opening });
+  return boards.add({ ref: opened.ref, expectedVersion: opened.version, nodes });
 }

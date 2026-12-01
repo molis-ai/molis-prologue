@@ -109,8 +109,8 @@ const credential = await runtime.credentials.write({
 });
 const parentKey = `recovery-${mode}`;
 // A dispatch happens under the step the run is bound to: a board with one step, held by this session.
-const board = await runtime.boards.admit({
-  standing: { keepFinished: 5 },
+const board = await boardIn(runtime.boards, {
+  keepFinished: 5,
   nodes: [{ id: "root", title: "root", dependsOn: [], onFailure: "block-for-human", assignee: session.ref }],
 });
 const { run } = await runtime.startAgentRun({
@@ -175,4 +175,10 @@ if (mode === "completed") {
     });
   });
   await report();
+}
+
+/** 开一张新板（键每次不同），再把这一组步骤加上去。 */
+async function boardIn(boards, { nodes, ...opening }) {
+  const opened = await boards.open({ key: `fixture-${crypto.randomUUID()}`, ...opening });
+  return boards.add({ ref: opened.ref, expectedVersion: opened.version, nodes });
 }

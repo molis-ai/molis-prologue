@@ -19,6 +19,7 @@ import { createSubagentWriteback, subagentResultMaterial } from "../src/orchestr
 import { createPrologueError, mintRef } from "../src/kernel/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { bound } from "./support/bound.js";
+import { boardOf } from "./support/boards.js";
 
 /**
  * 子任务与父会话之间的往返（内存 Host）：结果写回、续跑、给孩子的用户输入。
@@ -514,7 +515,7 @@ describe("subagent-writeback", () => {
       app = { runtime, rootRef, start };
       const at = await bound(runtime, session);
       const ref = mintRef("task-board", at.collaboration.board);
-      await runtime.boards.addNode({ ref, expectedVersion: runtime.boards.get(ref).version, node: { id: "kid", title: "kid", dependsOn: [], onFailure: "block-for-human", parent: "root", assignee: session.ref } });
+      await runtime.boards.add({ ref, expectedVersion: runtime.boards.get(ref).version, nodes: [{ id: "kid", title: "kid", dependsOn: [], onFailure: "block-for-human", parent: "root", assignee: session.ref }]});
       const { run } = await runtime.startAgentRun({ ...at, rootRef, start, agent: { idempotencyKey: "p-early", mode: "build" } });
       expect((await terminal(run)).type).toBe("completed");
       await waitUntil(() => stepOf(runtime, at.collaboration).continuation?.state === "armed" && stepOf(runtime, { board: at.collaboration.board, node: "kid" }).state === "running");
@@ -1077,28 +1078,49 @@ describe("subagent-continuation-safety", () => {
       }
     });
 
-    it("**整张板已经终态**：续跑拒（TASKBOARD_TERMINAL），不起跑、登记表不多一次尝试", { timeout: 30_000 }, async () => {
-      const ctx = await setup([dispatch({ instruction: "read a", idempotencyKey: "c1", tools: ["read"] }), says("first"), says("parent done"), says("must not run")]);
-      // A plan board (not standing) ends when it is cancelled; a standing one never does.
-      const plan = await ctx.runtime.boards.admit({ nodes: [{ id: "root", title: "root", dependsOn: [], onFailure: "block-for-human", assignee: ctx.session.ref }] });
-      const { run } = await ctx.runtime.startAgentRun({ session: ctx.session, rootRef: ctx.grant.ref, collaboration: { board: plan.ref.id, node: "root" }, start: ctx.start,
-        agent: { idempotencyKey: "plan-parent", mode: "build", toolNames: ["read", "dispatch-subagent"] } });
-      await finished(run);
-      await vi.waitFor(() => expect(ctx.runtime.subagents.list()[0]?.state).toBe("completed"));
-      const child = ctx.runtime.subagents.list()[0]!;
-      const { authority } = stepOf(ctx, child);
-      expect(authority.board.id).toBe(plan.ref.id);
+    it("**整张板取消之后续跑重开那一步**（问题 11）：新一代交回孩子，照常起跑", { timeout: 30_000 }, async () => {
+      const ctx = await setup([dispatch({ instruction: "read a", idempotencyKey: "c1", tools: ["read"] }), says("first"), says("parent done"), says("after the cancel")]);
+      const child = await ctx.dispatchChild();
+      const { authority, node } = stepOf(ctx, child);
+      const reports = reportsOf(ctx);
       await ctx.runtime.boards.cancelBoard({ ref: authority.board, expectedVersion: ctx.runtime.boards.get(authority.board).version });
-      const board = ctx.runtime.boards.get(authority.board);
-      expect(board.terminal).toBe(true);
-      await expect(continueWith(ctx, child, "on-cancelled")).rejects.toMatchObject({ code: "TASKBOARD_TERMINAL" });
-      expect(ctx.runtime.boards.get(authority.board)).toEqual(board);
-      expect(ctx.runtime.subagents.get(child.ref)?.attempts).toHaveLength(1);
-      expect(ctx.runtime.subagents.get(child.ref)?.state).toBe("completed");
+      const cancelled = node()!;
+      expect(cancelled.state).toBe("cancelled");
+      const continued = await continueWith(ctx, child, "on-cancelled");
+      expect(node()!.generation).toBeGreaterThan(cancelled.generation);
+      expect(node()!.assignee).toMatchObject({ kind: "session", id: child.session.id });
+      await finished(continued.run);
+      await settled(ctx, child);
+      expect(node()!.attempts.at(-1)?.run?.id).toBe(continued.run.ref.id);
+      expect(ctx.runtime.subagents.get(child.ref)?.attempts).toHaveLength(2);
+      expect(reports.at(-1)?.summary).toBe("after the cancel");
       await ctx.runtime.shutdown();
     });
 
-    it("**起跑时被拒**：那一步交还派出方，登记表记下新的一代，下一次核对得上；被拒那次一个请求都没发", { timeout: 30_000 }, async () => {
+    it("**做成了的那一步续跑没起来，还是做成了**：负责人照旧、只多一代，它上面的父步骤不被它挂住", { timeout: 30_000 }, async () => {
+      const ctx = await setup([dispatch({ instruction: "read a", idempotencyKey: "c1", tools: ["read"] }), says("first"), says("parent done")]);
+      const child = await ctx.dispatchChild();
+      const { authority, node } = stepOf(ctx, child);
+      const human = { kind: "human" as const, id: "h" };
+      const report = (nodeId: string, to: "running" | "succeeded") => ctx.runtime.boards.report({ ref: authority.board,
+        expectedVersion: ctx.runtime.boards.get(authority.board).version, nodeId, by: undefined, human, override: true, note: to, atMs: 1, to });
+      for (const to of ["running", "succeeded"] as const) await report(authority.node, to);
+      const earlier = node()!;
+      await expect(continueWith(ctx, child, "refused", { history: "session", readOpening: async () => { throw new Error("opening unavailable"); } }))
+        .rejects.toThrow("cannot be reliably attributed");
+      const after = node()!;
+      expect(after).toMatchObject({ state: "succeeded", assignee: earlier.assignee, generation: earlier.generation + 1, attempts: earlier.attempts });
+      expect(after.reports.at(-1)?.note).toBe("the continuation did not start");
+      expect(ctx.runtime.subagents.get(child.ref)?.authority?.generation).toBe(after.generation);
+      // The step above it finishes: nothing under it is left unfinished.
+      const above = after.parent!;
+      if (ctx.runtime.boards.get(authority.board).nodes.find((one) => one.id === above)?.state !== "running") await report(above, "running");
+      await report(above, "succeeded");
+      expect(ctx.runtime.boards.get(authority.board).nodes.find((one) => one.id === above)?.state).toBe("succeeded");
+      await ctx.runtime.shutdown();
+    });
+
+    it("**起跑时被拒**：那一步回到续跑之前（这里是在派出方手里），登记表记下新的一代，下一次核对得上；被拒那次一个请求都没发", { timeout: 30_000 }, async () => {
       const ctx = await setup([dispatch({ instruction: "read a", idempotencyKey: "c1", tools: ["read"] }), says("first"), says("parent done"), says("after the refusal")]);
       const child = await ctx.dispatchChild();
       const { node } = stepOf(ctx, child);

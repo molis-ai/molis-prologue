@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { buildExport, readExport, createRuntime, type ModelEvent, type SessionOpeningReader } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
+import { boardOf } from "./support/boards.js";
 
 const APP = { appId: "prologue.opening", appVersion: "1.0.0" };
 const runRef = { kind: "run", id: "old-run", revision: 1 } as const;
@@ -155,7 +156,7 @@ it.each(["replace-reader", "remove-reader", "remove-history", "remove-history-an
     try {
       const session = await runtime.sessions.create();
       await session.adoptRun(runRef, [prompt("UNATTRIBUTED_DURING_COLLAB"), prompt("caller"), { type: "text-delta", text: "OLD_REPLY" }, { type: "completed" }]);
-      const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+      const board = await boardOf(runtime.boards, { keepFinished: 5, nodes: [
         { id: "root", title: "Continue the real step", dependsOn: [], onFailure: "block-for-human", assignee: session.ref },
       ] });
       const credential = await runtime.credentials.write({ label: "fixture", secret: { plaintext: new TextEncoder().encode("fixture") } });

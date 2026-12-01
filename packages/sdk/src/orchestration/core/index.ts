@@ -101,6 +101,7 @@ export {
 } from "./external-checks.js";
 export {
   createTaskBoardStore,
+  BOARD_KEY_CHARS,
   DEFAULT_BOARD_LIMITS,
   reportsFor,
   describeAssignee,
@@ -108,7 +109,8 @@ export {
   type BoardReporter,
   type HumanPrincipal,
   type BoardLimits,
-  type BoardProposal,
+  type BoardOpening,
+  type StepPointer,
   type FailurePolicy,
   type NodeProposal,
   type NodeReport,
@@ -139,16 +141,6 @@ export {
   type ScheduleLimits,
   type ScheduleRun,
 } from "./schedule.js";
-export {
-  DEFAULT_PLAN_LIMITS,
-  goalInputsFrom,
-  planGoals,
-  planTasks,
-  type GoalNodeProposal,
-  type GoalPlan,
-  type GoalTreeProposal,
-  type PlanLimits,
-} from "./planner.js";
 export {
   createHeartbeatRegistry,
   type Heartbeat,

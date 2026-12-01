@@ -13,6 +13,7 @@ import {
 } from "../src/orchestration/core/index.js";
 import { createPrologueError, mintRef } from "../src/kernel/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
+import { boardOf } from "./support/boards.js";
 
 /**
  * External conditions (docs/slices/taskboard-collaboration.md, 外部条件：检查器口): a wait may rest on something the App
@@ -329,7 +330,7 @@ describe("Runtime：检查走自己的一道，等的时候一次模型都不调
     });
     try {
       const session = await runtime.sessions.create();
-      const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [{ id: "root", title: "root", dependsOn: [], onFailure: "block-for-human", assignee: session.ref }] });
+      const board = await boardOf(runtime.boards, { keepFinished: 5, nodes: [{ id: "root", title: "root", dependsOn: [], onFailure: "block-for-human", assignee: session.ref }] });
       const { run } = await runtime.startAgentRun({ session, rootRef: (await runtime.workspace.authorize({ path: "/project" })).ref, collaboration: { board: board.ref.id, node: "root" },
         start: { protocol: "openai-compatible", endpoint: "https://api.example.com/v1/chat/completions", model: "m",
           credentialRef: (await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } })).ref, messages: [{ role: "user", text: "do the step" }] },
@@ -380,7 +381,7 @@ describe("检查器说出参数形状：board-wait 照它写类型，登记时�
   });
   const step = async (runtime: Runtime) => {
     const session = await runtime.sessions.create();
-    const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [{ id: "root", title: "root", dependsOn: [], onFailure: "block-for-human", assignee: session.ref }] });
+    const board = await boardOf(runtime.boards, { keepFinished: 5, nodes: [{ id: "root", title: "root", dependsOn: [], onFailure: "block-for-human", assignee: session.ref }] });
     const { run } = await runtime.startAgentRun({ session, rootRef: (await runtime.workspace.authorize({ path: "/project" })).ref, collaboration: { board: board.ref.id, node: "root" },
       start: { protocol: "openai-compatible", endpoint: "https://api.example.com/v1/chat/completions", model: "m",
         credentialRef: (await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } })).ref, messages: [{ role: "user", text: "do the step" }] },

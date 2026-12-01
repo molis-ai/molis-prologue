@@ -14,6 +14,7 @@ import {
 import { createTodoList } from "../src/agent/core/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
+import { boardOf } from "./support/boards.js";
 
 /**
  * 输入回执第四刀：任务图、待办与问题引用输入（[合同](../../../docs/slices/input-board-refs.md)）的公开入口证据，内存 Host。
@@ -156,8 +157,8 @@ function steerAfterFirst(
  * 回来的 `collaboration` 铺进 `start` 的第三个参数。
  */
 async function boardFor(runtime: Awaited<ReturnType<typeof boot>>["runtime"], session: Awaited<ReturnType<typeof boot>>["session"], more: readonly ReturnType<typeof node>[]) {
-  const held = await runtime.boards.admit({
-    standing: { keepFinished: 5 },
+  const held = await boardOf(runtime.boards, {
+    keepFinished: 5,
     nodes: [{ ...node("root"), assignee: session.ref }, ...more],
   });
   return { held, collaboration: { board: held.ref.id, node: "root" } };
@@ -232,19 +233,24 @@ describe("板工具：forInputs 与 inputs 经引擎盖章写进图", () => {
 
   it("board-plan：每个节点只带自己的 forInputs；rewire / reassign 的 forInputs 并进节点已有的 origins 并去重", async () => {
     let boardId = "";
-    const host = scripted(({ n, ids }) =>
-      n === 0 ? says("first")
-        : n === 1 ? calls(use("plan", "board-plan", { nodes: [
-          { id: "x", title: "x", onFailure: "block-for-human", forInputs: [ids[0]] },
-          { id: "y", title: "y", onFailure: "block-for-human" },
-        ] }))
-        : n === 2 ? calls(
-          use("wire", "board-revise", { board: boardId, version: 1, node: "y", change: "depends-on", dependsOn: ["x"], forInputs: [ids[0]] }),
-          use("wire2", "board-revise", { board: boardId, version: 2, node: "y", change: "depends-on", dependsOn: ["x"], forInputs: [ids[0], ids[1]] }),
-          use("hand", "board-revise", { board: boardId, version: 3, node: "x", change: "assignee", forInputs: [ids[1]] }),
-        )
-        : says("done"));
+    // 计划加在这一跑绑的那张板上，那张板还记着这一跑自己的尝试：改图那一轮按它排到那一刻的版本来。
+    let versionNow = (): number => 0;
+    const host = scripted(({ n, ids }) => {
+      if (n === 0) return says("first");
+      if (n === 1) return calls(use("plan", "board-plan", { nodes: [
+        { id: "x", title: "x", onFailure: "block-for-human", forInputs: [ids[0]] },
+        { id: "y", title: "y", onFailure: "block-for-human" },
+      ] }));
+      if (n !== 2) return says("done");
+      const v = versionNow();
+      return calls(
+        use("wire", "board-revise", { board: boardId, version: v, node: "y", change: "depends-on", dependsOn: ["x"], forInputs: [ids[0]] }),
+        use("wire2", "board-revise", { board: boardId, version: v + 1, node: "y", change: "depends-on", dependsOn: ["x"], forInputs: [ids[0], ids[1]] }),
+        use("hand", "board-revise", { board: boardId, version: v + 2, node: "x", change: "assignee", forInputs: [ids[1]] }),
+      );
+    });
     const { runtime, session, start } = await boot(host);
+    versionNow = () => runtime.boards.get(mintRef("task-board", boardId)).version;
     try {
       const { collaboration } = await boardFor(runtime, session, []);
       const one = await start("go", (event) => {
@@ -494,7 +500,7 @@ describe("不在一跑里的执行器（公开的 createSystemToolRunner）没�
     });
     try {
       const grant = await runtime.workspace.authorize({ path: "/project" });
-      const held = await runtime.boards.admit({ nodes: [node("a")] });
+      const held = await boardOf(runtime.boards, { nodes: [node("a")] });
       const invoker = runtime.createToolInvoker();
       const runner = runtime.createSystemToolRunner(grant.ref);
       const invoke = async (name: string, args: Record<string, unknown>) => {
@@ -507,11 +513,11 @@ describe("不在一跑里的执行器（公开的 createSystemToolRunner）没�
       };
       // 跑外的板工具：P2d 起没有绑定就不协作，连引用都轮不到核——先是 TASKBOARD_NOT_BOUND，板零变化。
       const board = [
-        await invoke("board-revise", { board: held.ref.id, version: 1, node: "b", change: "add", title: "b", dependsOn: [], onFailure: "block-for-human", forInputs: ["steer-1"] }),
-        await invoke("board-report", { board: held.ref.id, version: 1, node: "a", note: "n", inputs: ["steer-1"] }),
+        await invoke("board-revise", { board: held.ref.id, version: held.version, node: "b", change: "add", title: "b", dependsOn: [], onFailure: "block-for-human", forInputs: ["steer-1"] }),
+        await invoke("board-report", { board: held.ref.id, version: held.version, node: "a", note: "n", inputs: ["steer-1"] }),
       ];
       expect(board.map((one) => one.replace(/^thrown:/, "failed:"))).toEqual(Array(2).fill("failed:TASKBOARD_NOT_BOUND"));
-      expect(runtime.boards.get(held.ref).version).toBe(1);
+      expect(runtime.boards.get(held.ref).version).toBe(held.version);
       // ask-user 不是协作工具，跑外照样能问；带 about 却没有这一跑的输入可指：整次拒绝，零问题。
       expect((await invoke("ask-user", { why: "q", about: "steer-1" })).replace(/^thrown:/, "failed:")).toBe("failed:AGENT_INPUT_NOT_READ");
       expect(runtime.boards.get(held.ref).nodes[0]?.reports[0]?.inputs).toBeUndefined();

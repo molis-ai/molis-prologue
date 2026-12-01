@@ -3,6 +3,7 @@ import { createRuntime, type ModelEvent } from "../src/index.js";
 import { createTaskBoardStore, reportsFor } from "../src/orchestration/core/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
+import { boardOf } from "./support/boards.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 
@@ -37,7 +38,7 @@ describe("任务的负责人可以是角色、会话或人", () => {
     const session = mintRef("session", "s-1");
     const other = mintRef("session", "s-2");
     const person = { kind: "human", id: "u-1" } as const;
-    const held = await boards.admit({ nodes: [
+    const held = await boardOf(boards, { nodes: [
       { id: "mine", title: "session step", dependsOn: [], onFailure: "block-for-human", assignee: session },
       { id: "theirs", title: "person step", dependsOn: [], onFailure: "block-for-human", assignee: person },
       { id: "open", title: "no one's", dependsOn: [], onFailure: "block-for-human" },
@@ -107,7 +108,7 @@ describe("派子任务时给它一个步骤（node）", () => {
       const reviewer = runtime.characters.create({ id: "reviewer", name: "Reviewer", role: "reads", tools: ["read"] });
       const session = await runtime.sessions.create();
       const elsewhere = mintRef("session", "elsewhere");
-      const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+      const board = await boardOf(runtime.boards, { keepFinished: 5, nodes: [
         { id: "root", title: "the parent's own step", dependsOn: [], onFailure: "block-for-human", assignee: session.ref },
         { id: "a", title: "fix a", dependsOn: [], onFailure: "block-for-human", parent: "root", assignee: session.ref },
         { id: "b", title: "fix b", dependsOn: [], onFailure: "block-for-human", parent: "root" },
@@ -218,8 +219,8 @@ describe("派子任务时给它一个步骤（node）", () => {
   });
 });
 
-describe("常开的任务图（standing）", () => {
-  it("可以空着开、同一个键回同一张、从不因节点都结束而终止，只留最近几个已结束的，被等着的不丢，重启后照旧", async () => {
+describe("按键开板", () => {
+  it("空着开、同一个键回同一张、从不因步骤都结束而终止，只留最近几个已结束的，被等着的不丢，重启后照旧", async () => {
     const rows = new Map<string, unknown>();
     const disk = {
       put: async (row: { id: string; value: unknown }) => { rows.set(row.id, row.value); },
@@ -227,16 +228,20 @@ describe("常开的任务图（standing）", () => {
     } as never;
     let n = 0;
     const boards = createTaskBoardStore(() => `p${String(++n)}`, disk);
-    const board = await boards.admit({ nodes: [], idempotencyKey: "project:1", standing: { keepFinished: 2 } });
+    const board = await boards.open({ key: "project:1", keepFinished: 2 });
     expect(board.nodes).toEqual([]);
-    expect(board.terminal).toBe(false);
-    expect((await boards.admit({ nodes: [], idempotencyKey: "project:1", standing: { keepFinished: 2 } })).ref.id).toBe(board.ref.id);
-    await expect(boards.admit({ nodes: [], standing: { keepFinished: 9999 } })).rejects.toThrow(/keeps 0 to/);
-    await expect(boards.admit({ nodes: [] })).rejects.toThrow(/at least one node/);
+    expect(board.key).toBe("project:1");
+    // The same key, even with another keepFinished, opens the same board and changes nothing.
+    expect((await boards.open({ key: "project:1", keepFinished: 7 })).ref.id).toBe(board.ref.id);
+    expect(boards.get(board.ref).version).toBe(board.version);
+    for (const bad of [{ key: "x", keepFinished: 9999 }, { key: "" }, { key: "k".repeat(201) }]) {
+      const error = await boards.open(bad).then(() => undefined, (failure: unknown) => failure as { code: string });
+      expect(error?.code).toBe("TASKBOARD_PROPOSAL_INVALID");
+    }
 
     const add = async (id: string, dependsOn: string[] = []) => {
       const at = boards.get(board.ref);
-      await boards.addNode({ ref: board.ref, expectedVersion: at.version, node: { id, title: id, dependsOn, onFailure: "block-for-human" } });
+      await boards.add({ ref: board.ref, expectedVersion: at.version, nodes: [{ id, title: id, dependsOn, onFailure: "block-for-human" }]});
     };
     const finish = async (id: string) => {
       for (const to of ["running", "succeeded"] as const) {
@@ -246,22 +251,21 @@ describe("常开的任务图（standing）", () => {
     await add("a"); await finish("a");
     // "b" is finished but "w" waits on it, so it stays however many finish after it.
     await add("b"); await add("w", ["b"]); await finish("b");
-    expect(boards.get(board.ref).terminal).toBe(false);
     for (const id of ["c", "d", "e"]) { await add(id); await finish(id); }
     const kept = boards.get(board.ref);
     expect(kept.nodes.map((node) => [node.id, node.state])).toEqual([["b", "succeeded"], ["w", "ready"], ["d", "succeeded"], ["e", "succeeded"]]);
-    expect(kept.terminal).toBe(false);
 
-    // After a restart the board is still standing and still found by its key.
+    // After a restart the board is still found by its key.
     const again = createTaskBoardStore(() => `q${String(++n)}`, disk);
     await again.hydrate();
-    const reopened = await again.admit({ nodes: [], idempotencyKey: "project:1", standing: { keepFinished: 2 } });
+    const reopened = await again.open({ key: "project:1" });
     expect(reopened.ref.id).toBe(board.ref.id);
     await again.transition({ ref: board.ref, expectedVersion: reopened.version, nodeId: "w", to: "running" });
     await again.transition({ ref: board.ref, expectedVersion: again.get(board.ref).version, nodeId: "w", to: "succeeded" });
     const after = again.get(board.ref);
-    // Nothing waits on "b" any more, so only the two finished nodes added last remain; the board is still open.
+    // Nothing waits on "b" any more, so only the two finished nodes added last remain; the board still takes steps.
     expect(after.nodes.map((node) => node.id)).toEqual(["d", "e"]);
-    expect(after.terminal).toBe(false);
+    await again.add({ ref: board.ref, expectedVersion: after.version, nodes: [{ id: "f", title: "f", dependsOn: [], onFailure: "block-for-human" }] });
+    expect(again.get(board.ref).nodes.find((node) => node.id === "f")?.state).toBe("ready");
   });
 });

@@ -47,7 +47,7 @@ try {
   const credential = await runtime.credentials.write({ label: "local-test", secret: { plaintext: new TextEncoder().encode("synthetic") } });
   const root = (await runtime.workspace.authorize({ path: join(process.cwd(), "board-refs-project") })).ref;
   // Board tools need a run bound to a node: the root belongs to this session, plus a step "a".
-  const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+  const board = await boardIn(runtime.boards, { keepFinished: 5, nodes: [
     { id: "root", title: "root", dependsOn: [], onFailure: "block-for-human", assignee: session.ref },
     { id: "a", title: "a", dependsOn: [], onFailure: "block-for-human" },
   ] });
@@ -114,4 +114,10 @@ try {
   held?.destroy();
   server.closeAllConnections();
   await new Promise(resolve => server.close(resolve));
+}
+
+/** 开一张新板（键每次不同），再把这一组步骤加上去。 */
+async function boardIn(boards, { nodes, ...opening }) {
+  const opened = await boards.open({ key: `fixture-${crypto.randomUUID()}`, ...opening });
+  return boards.add({ ref: opened.ref, expectedVersion: opened.version, nodes });
 }

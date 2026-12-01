@@ -16,7 +16,7 @@ const one = exact("session", "s-1"), two = exact("session", "s-2");
 let runtime = await open();
 let board;
 try {
-  board = await runtime.boards.admit({ standing: { keepFinished: 10 }, nodes: [
+  board = await boardIn(runtime.boards, { keepFinished: 10, nodes: [
     node("project"), node("a", { parent: "project", assignee: one }), node("b", { parent: "project", assignee: two }),
   ] });
   const seen = board.version;
@@ -39,8 +39,14 @@ try {
   assert.deepEqual(back.nodes.map((entry) => entry.changedAt), board.nodes.map((entry) => entry.changedAt));
   // Adding a step under a, after only b moved: lands from the old version a was read at.
   const a = back.nodes.find((entry) => entry.id === "a");
-  await runtime.boards.addNode({ ref: back.ref, expectedVersion: a.changedAt, node: node("a.1", { parent: "a", assignee: one }) });
+  await runtime.boards.add({ ref: back.ref, expectedVersion: a.changedAt, nodes: [node("a.1", { parent: "a", assignee: one })] });
 } finally {
   await runtime.shutdown();
 }
 console.log("taskboard node conflicts consumer ok");
+
+/** 开一张新板（键每次不同），再把这一组步骤加上去。 */
+async function boardIn(boards, { nodes, ...opening }) {
+  const opened = await boards.open({ key: `fixture-${crypto.randomUUID()}`, ...opening });
+  return boards.add({ ref: opened.ref, expectedVersion: opened.version, nodes });
+}

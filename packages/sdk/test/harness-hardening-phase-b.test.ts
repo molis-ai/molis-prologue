@@ -6,6 +6,7 @@ import { buildAnthropicCompatibleBody } from "../src/model/plugin/anthropic-comp
 import { createOpenAICompatibleParser } from "../src/model/plugin/openai-compatible.js";
 import { createToolInvoker } from "../src/tool/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
+import { boardOf } from "./support/boards.js";
 
 const APP = { appId: "prologue.harness.phase-b", appVersion: "0.1.0" };
 const NOW: ClockReading = { wallTimeMs: 1_700_000_000_000, monotonicMs: 1_000 };
@@ -493,25 +494,26 @@ describe("Phase B Harness Hardening Regression Suite", () => {
     );
   });
 
-  it("B2: TaskBoard counts a duplicate dependency once in addNode (113-7 OM-O05) and prune preserves parent of active node", async () => {
+  it("B2: TaskBoard counts a duplicate dependency once in add (113-7 OM-O05) and prune preserves parent of active node", async () => {
     let id = 0;
     const boards = createTaskBoardStore(() => `b-${++id}`);
-    const board = await boards.admit({
-      standing: { keepFinished: 0 },
+    const board = await boardOf(boards, {
+      keepFinished: 0,
       nodes: [
         { id: "parent", title: "parent", dependsOn: [], onFailure: "block-for-human" },
         { id: "child", title: "child", dependsOn: [], parent: "parent", onFailure: "block-for-human" },
       ],
     });
-    const added = await boards.addNode({
+    const added = await boards.add({
       ref: board.ref,
       expectedVersion: board.version,
-      node: { id: "dup", title: "dup", dependsOn: ["parent", "parent"], onFailure: "block-for-human" },
+      nodes: [{ id: "dup", title: "dup", dependsOn: ["parent", "parent"], onFailure: "block-for-human" }],
     });
     expect(added.nodes.find((n) => n.id === "dup")?.dependsOn).toEqual(["parent"]);
     await boards.transition({ ref: board.ref, expectedVersion: added.version, nodeId: "parent", to: "running" });
-    const after = await boards.transition({ ref: board.ref, expectedVersion: boards.get(board.ref).version, nodeId: "parent", to: "succeeded" });
-    // Even with keepFinished=0, "parent" must stay because "child" is still active and references parent="parent".
+    const after = await boards.transition({ ref: board.ref, expectedVersion: boards.get(board.ref).version, nodeId: "parent", to: "failed" });
+    // Even with keepFinished=0, the finished "parent" must stay because "child" is still active and references parent="parent".
+    // (It cannot succeed while "child" is unfinished; failing is how a parent finishes ahead of its children.)
     expect(after.nodes.some((n) => n.id === "parent")).toBe(true);
   });
 

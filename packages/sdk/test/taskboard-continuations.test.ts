@@ -3,6 +3,7 @@ import { createRuntime, type CollaborationHost, type Continuation, type ModelEve
 import { createContinuationDriver, createTaskBoardStore, createWaitRegistry, DEFAULT_EXTERNAL_LIMITS, describeWait, MAX_DISPATCH_REFUSAL_CODE_CHARS, MAX_DISPATCH_REFUSAL_NOTE_CHARS, type BackgroundTask, type NodeProposal, type WaitArrangement } from "../src/orchestration/core/index.js";
 import { createPrologueError, mintRef } from "../src/kernel/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
+import { boardOf } from "./support/boards.js";
 
 /**
  * 接续（docs/slices/taskboard-collaboration.md「接续」）：等待结束之后这一步由谁、怎样接着干——
@@ -16,7 +17,7 @@ function store() {
   return createTaskBoardStore(() => `id${String(++n)}`);
 }
 async function eligibleOn(boards: ReturnType<typeof store>, nodes: readonly NodeProposal[] = [{ id: "a", title: "a", ...NODE, assignee: me }]) {
-  const board = await boards.admit({ standing: { keepFinished: 10 }, nodes });
+  const board = await boardOf(boards, { keepFinished: 10, nodes });
   await boards.transition({ ref: board.ref, nodeId: "a", to: "running" });
   const wait = mintRef("wait", "w1");
   await boards.armWait({ ref: board.ref, scope: { node: "a", generation: 1 }, wait, target: me, auto: true });
@@ -92,7 +93,7 @@ describe("板上的接续：占用、放回、起来，都用接续自己的 rev
 
   it("提前继续（continued）：接续直接 eligible，等着的步骤仍在等；换手（代次 +1）作废还在路上的接续、清掉等待引用，已经起来的不改写", async () => {
     const boards = store();
-    const board = await boards.admit({ standing: { keepFinished: 10 }, nodes: [{ id: "a", title: "a", ...NODE, assignee: me }] });
+    const board = await boardOf(boards, { keepFinished: 10, nodes: [{ id: "a", title: "a", ...NODE, assignee: me }] });
     await boards.transition({ ref: board.ref, nodeId: "a", to: "running" });
     const wait = mintRef("wait", "w1");
     await boards.armWait({ ref: board.ref, scope: { node: "a", generation: 1 }, wait, target: me, auto: true });
@@ -246,7 +247,7 @@ async function world(host: PrologueHost, port?: Port) {
   const start = (text: string) => ({ protocol: "openai-compatible" as const, endpoint: "https://api.example.com/v1/chat/completions", model: "m", credentialRef,
     messages: [{ role: "user" as const, text }] });
   const session = await runtime.sessions.create();
-  const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+  const board = await boardOf(runtime.boards, { keepFinished: 5, nodes: [
     { id: "root", title: "root", ...NODE, assignee: session.ref },
     { id: "c", title: "c", ...NODE, parent: "root", assignee: mintRef("session", "other") },
   ] });
@@ -418,7 +419,7 @@ describe("接续在 Runtime 里：交给活着的跑，或请 App 起跑", () =>
     const { host, bodies } = gatedHost((nth) => [says("going on")][nth]);
     const w = await world(host);
     const ref = w.board.ref;
-    await w.runtime.boards.addNode({ ref, expectedVersion: w.runtime.boards.get(ref).version, node: { id: "写 测试", title: "写测试", ...NODE, assignee: w.session.ref } });
+    await w.runtime.boards.add({ ref, expectedVersion: w.runtime.boards.get(ref).version, nodes: [{ id: "写 测试", title: "写测试", ...NODE, assignee: w.session.ref }]});
     await w.runtime.boards.transition({ ref, nodeId: "写 测试", to: "running" });
     const armed = await w.runtime.waits.arm({ session: w.session.ref, by: "app", reason: "c 做完", arrangement: {
       scope: { board: ref.id, node: "写 测试", generation: 1 }, on: [{ kind: "node", board: ref.id, node: "c" }], mode: "all", until: "success",
@@ -474,7 +475,7 @@ describe("重开：占着的接续按开跑记录收回，eligible 的接着往�
       preset: "local-agent", ...(port === undefined ? {} : { collaborationHost: port }) });
     let first = await open(memory);
     const me2 = (await first.sessions.create()).ref;
-    const board = await first.boards.admit({ standing: { keepFinished: 5 }, nodes: ["bound", "unbound", "delivering"].map((id) => ({ id, title: id, ...NODE, assignee: me2 })) });
+    const board = await boardOf(first.boards, { keepFinished: 5, nodes: ["bound", "unbound", "delivering"].map((id) => ({ id, title: id, ...NODE, assignee: me2 })) });
     const ref = board.ref;
     const eligibleAt = async (runtime: Runtime, node: string): Promise<Continuation> => {
       await runtime.boards.transition({ ref, nodeId: node, to: "running" });

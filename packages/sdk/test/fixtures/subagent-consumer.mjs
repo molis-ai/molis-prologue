@@ -34,7 +34,7 @@ try {
   const credentialRef = (await runtime.credentials.write({ label: 'synthetic', secret: { plaintext: new TextEncoder().encode('test-only') } })).ref;
   const start = { protocol: 'openai-compatible', endpoint: `http://127.0.0.1:${server.address().port}/chat`, model: 'scripted', credentialRef };
   const parent = await runtime.sessions.create();
-  const board = await runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [{ id: 'root', title: 'root',
+  const board = await boardIn(runtime.boards, { keepFinished: 5, nodes: [{ id: 'root', title: 'root',
     dependsOn: [], onFailure: 'block-for-human', assignee: parent.ref }] });
   let observed;
   const launched = await runtime.startAgentRun({ session: parent, workspace: 'app', collaboration: { board: board.ref.id, node: 'root' },
@@ -75,4 +75,10 @@ try {
 } finally {
   await runtime?.shutdown();
   server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
+}
+
+/** 开一张新板（键每次不同），再把这一组步骤加上去。 */
+async function boardIn(boards, { nodes, ...opening }) {
+  const opened = await boards.open({ key: `fixture-${crypto.randomUUID()}`, ...opening });
+  return boards.add({ ref: opened.ref, expectedVersion: opened.version, nodes });
 }

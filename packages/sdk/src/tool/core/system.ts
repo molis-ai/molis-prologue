@@ -741,17 +741,22 @@ const BLUEPRINTS: readonly Blueprint[] = [
   {
     name: "board-plan",
     description:
-      "Admit a plan as the task board: the shared record of what has to happen, who owns each step " +
-      "and what waits on what. The board outlives this run — a character you dispatch reads and " +
-      "writes the same board, and so does the person. It is admitted whole or not at all.",
+      "Add a group of steps to a task board (the board this run is bound to, unless you name one). " +
+      "Each step says what has to happen, what it depends on and what it sits under. All of the steps are " +
+      "added or none: a repeated id, a dependency or parent that is neither on the board nor in this group, " +
+      "a cycle, a missing failure policy, going over the board's step limit or a stale version refuses the " +
+      "whole group, and so does a parent that already succeeded.",
     parameters: {
       type: "object",
       properties: {
+        board: { type: "string", description: "The board to add to. Leave it out for the board this run is bound to." },
+        version: {
+          type: "number",
+          description: "The board version you read. Refused if a step you depend on or sit under changed since; leave it out to add on top of the current version.",
+        },
         nodes: {
           type: "array",
-          description:
-            "The whole plan. A cycle, a dependency on a node that is not here, a repeated edge or a " +
-            "missing failure policy rejects the plan and writes no node at all.",
+          description: "The steps to add.",
           items: {
             type: "object",
             properties: {
@@ -762,13 +767,13 @@ const BLUEPRINTS: readonly Blueprint[] = [
               },
               dependsOn: {
                 type: "array",
-                description: "Ids that must succeed before this step may start.",
+                description: "Step ids, on the board or in this group, that must succeed before this step may start.",
                 items: { type: "string" },
               },
               onFailure: {
                 type: "string",
                 description:
-                  "Frozen on admission: what happens to the steps that depend on this one if it fails.",
+                  "Fixed when the step is added: what happens to the steps that depend on this one if it fails.",
                 enum: ["fail-dependents", "cancel-dependents", "block-for-human"],
               },
               assignee: {
@@ -777,7 +782,10 @@ const BLUEPRINTS: readonly Blueprint[] = [
                   "Who owns this step, as a character id. Omit to leave it " +
                   "undecided. Only the owner reports progress on it.",
               },
-              parent: { type: "string", description: "Optional parent step id." },
+              parent: {
+                type: "string",
+                description: "The step this one sits under, on the board or in this group. A step succeeds only after every step under it has finished without failing.",
+              },
               forInputs: {
                 type: "array",
                 description:
@@ -789,12 +797,6 @@ const BLUEPRINTS: readonly Blueprint[] = [
             },
             required: ["id", "title", "onFailure"],
           },
-        },
-        idempotencyKey: {
-          type: "string",
-          description:
-            "Same key with the same plan returns the board you already have instead of a second one. " +
-            "Same key with a different plan is a conflict.",
         },
       },
       required: ["nodes"],

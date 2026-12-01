@@ -21,6 +21,7 @@ import { assembleAgentContext, freezeStart } from "../src/agent/core/index.js";
 import { historyToWire, toolResultRecord } from "../src/agent/core/compaction-history.js";
 import { microCompactObservations } from "../src/index.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
+import { boardOf } from "./support/boards.js";
 
 const APP = { appId: "prologue.window-b", appVersion: "1.0.0" };
 const ANT_OK = [
@@ -460,7 +461,7 @@ describe("子代理 heldStepNote 迁入 Dynamic system 区 + 只读 Cache-Safe F
       const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("k") } });
       const root = await runtime.workspace.authorize({ path: "/project", posture: "read-only" });
       const session = await runtime.sessions.create();
-      const board = await runtime.boards.admit({
+      const board = await boardOf(runtime.boards, {
         nodes: [{ id: "root", title: "Root", dependsOn: [], onFailure: "block-for-human", assignee: session.ref }],
       });
       const { run } = await runtime.startAgentRun({
@@ -692,7 +693,7 @@ describe("子代理 heldStepNote 迁入 Dynamic system 区 + 只读 Cache-Safe F
       const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("k") } });
       const root = await runtime.workspace.authorize({ path: "/project", posture: "workspace-write" });
       const session = await runtime.sessions.create();
-      const board = await runtime.boards.admit({
+      const board = await boardOf(runtime.boards, {
         nodes: [{ id: "root", title: "Root", dependsOn: [], onFailure: "block-for-human", assignee: session.ref }],
       });
       const events: ModelEvent[] = [];
@@ -839,7 +840,7 @@ describe("子代理 heldStepNote 迁入 Dynamic system 区 + 只读 Cache-Safe F
     try {
       const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("k") } });
       const session = await runtime.sessions.create();
-      const board = await runtime.boards.admit({
+      const board = await boardOf(runtime.boards, {
         nodes: [{ id: "root", title: "Root", dependsOn: [], onFailure: "block-for-human", assignee: session.ref }],
       });
       const events: ModelEvent[] = [];
@@ -1084,7 +1085,7 @@ describe("子代理 heldStepNote 迁入 Dynamic system 区 + 只读 Cache-Safe F
       const rootA = await runtime.workspace.authorize({ path: "/project-a", posture: "workspace-write" });
       const rootB = await runtime.workspace.authorize({ path: "/project-b", posture: "read-only" });
       const session = await runtime.sessions.create();
-      const board = await runtime.boards.admit({
+      const board = await boardOf(runtime.boards, {
         nodes: [{ id: "root", title: "Root", dependsOn: [], onFailure: "block-for-human", assignee: session.ref }],
       });
       // 仅对父会话的 prompt-submit 注入一条静态 system（子会话不触发该 session 钩子，全靠继承 promptMessages）。

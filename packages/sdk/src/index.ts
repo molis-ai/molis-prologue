@@ -758,6 +758,7 @@ export {
   createHeartbeatRegistry,
   createLocalQueue,
   createTaskBoardStore,
+  BOARD_KEY_CHARS,
   DEFAULT_BOARD_LIMITS,
   describeAssignee,
 } from "./orchestration/api/index.js";
@@ -788,7 +789,8 @@ export type {
   AcceptanceOutcome,
   BoardAssignee,
   BoardLimits,
-  BoardProposal,
+  BoardOpening,
+  StepPointer,
   ExecutionBinding,
   HumanPrincipal,
   FailurePolicy,
@@ -1204,13 +1206,6 @@ export {
   type IngestProgress,
   type IngestReceipt,
 } from "./source/api/index.js";
-export {
-  DEFAULT_PLAN_LIMITS,
-  type GoalNodeProposal,
-  type GoalPlan,
-  type GoalTreeProposal,
-  type PlanLimits,
-} from "./orchestration/api/index.js";
 export {
   HISTORY_FILTER_KINDS,
   prepareHandoff,

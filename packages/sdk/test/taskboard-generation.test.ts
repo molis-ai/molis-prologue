@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_BOARD_LIMITS, createTaskBoardStore, type NodeProposal } from "../src/orchestration/core/index.js";
+import type { PrologueError } from "../src/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
+import { boardOf } from "./support/boards.js";
 
 const NODE = { dependsOn: [] as string[], onFailure: "block-for-human" as const };
 const session = (id: string) => mintRef("session", id);
@@ -12,7 +14,7 @@ function store() {
 }
 
 async function standing(boards: ReturnType<typeof store>, nodes: readonly NodeProposal[] = [{ id: "a", title: "a", ...NODE }]) {
-  return boards.admit({ standing: { keepFinished: 10 }, nodes });
+  return boardOf(boards, { keepFinished: 10, nodes });
 }
 
 describe("节点的执行代次：只在权威换手时加一（P2b）", () => {
@@ -84,7 +86,7 @@ describe("节点的执行代次：只在权威换手时加一（P2b）", () => {
     const v = before.version;
     const rejected = { code: "TASKBOARD_STALE_GENERATION" };
     await expect(boards.report({ ref: board.ref, expectedVersion: v, nodeId: "x", by: undefined, note: "旧的我还在写", atMs: 2, scope: stale })).rejects.toMatchObject(rejected);
-    await expect(boards.addNode({ ref: board.ref, expectedVersion: v, node: { id: "n", title: "n", ...NODE }, scope: stale })).rejects.toMatchObject(rejected);
+    await expect(boards.add({ ref: board.ref, expectedVersion: v, nodes: [{ id: "n", title: "n", ...NODE }], scope: stale })).rejects.toMatchObject(rejected);
     await expect(boards.reassign({ ref: board.ref, expectedVersion: v, nodeId: "x", assignee: me, scope: stale })).rejects.toMatchObject(rejected);
     await expect(boards.rewire({ ref: board.ref, expectedVersion: v, nodeId: "x", dependsOn: [], scope: stale })).rejects.toMatchObject(rejected);
     await expect(boards.transition({ ref: board.ref, expectedVersion: v, nodeId: "x", to: "cancelled", scope: stale })).rejects.toMatchObject(rejected);
@@ -230,11 +232,7 @@ describe("新的节点状态与转换：waiting、needs-reconciliation", () => {
     }
     board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "a", to: "running" });
     board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "a", to: "waiting" });
-    // 非标准板：全员终态才算终态；挂着等待的不算。
-    const plain = await boards.admit({ nodes: [{ id: "p", title: "p", ...NODE }] });
-    let p = await boards.transition({ ref: plain.ref, expectedVersion: plain.version, nodeId: "p", to: "running" });
-    p = await boards.transition({ ref: p.ref, expectedVersion: p.version, nodeId: "p", to: "waiting" });
-    expect(p.terminal).toBe(false);
+    expect(board.nodes.find((one) => one.id === "a")?.state).toBe("waiting");
   });
 });
 
@@ -336,7 +334,7 @@ describe("执行尝试与 Run → 尝试索引", () => {
   it("没有这个 Run 就是 undefined；板上的节点被常驻板裁掉后，它的 Run 索引一起没了", async () => {
     const boards = store();
     const me = session("s-1");
-    let board = await boards.admit({ standing: { keepFinished: 0 }, nodes: [{ id: "old", title: "old", ...NODE }, { id: "live", title: "live", ...NODE }] });
+    let board = await boardOf(boards, { keepFinished: 0, nodes: [{ id: "old", title: "old", ...NODE }, { id: "live", title: "live", ...NODE }] });
     board = await boards.beginAttempt({ ref: board.ref, expectedVersion: board.version, nodeId: "old", attempt: { session: me, run: run("r-old"), requestKey: "k" }, atMs: 1 });
     expect(boards.attemptOf(run("r-old"))?.node).toBe("old");
     expect(boards.attemptOf(run("r-none"))).toBeUndefined();
@@ -434,14 +432,16 @@ describe("续跑把那一步交回孩子（113-7 G2，`resume`）", () => {
     }
   });
 
-  it("终态的板报 TASKBOARD_TERMINAL；常驻板裁掉的那一步报 TASKBOARD_NOT_FOUND", async () => {
+  it("整张板取消之后续跑重开那一步、换代（问题 11）；裁掉的那一步报 TASKBOARD_NOT_FOUND", async () => {
     const boards = store();
-    const plan = await boards.admit({ nodes: [{ id: "a", title: "a", ...NODE, assignee: kid }] });
+    const plan = await boardOf(boards, { nodes: [{ id: "a", title: "a", ...NODE, assignee: kid }] });
     const cancelled = await boards.cancelBoard({ ref: plan.ref, expectedVersion: plan.version });
-    expect(cancelled.terminal).toBe(true);
-    await expect(resume(boards, plan.ref)).rejects.toMatchObject({ code: "TASKBOARD_TERMINAL" });
+    const was = cancelled.nodes[0]!;
+    expect(was.state).toBe("cancelled");
+    const reopened = (await resume(boards, plan.ref)).nodes[0]!;
+    expect(reopened).toMatchObject({ state: "ready", generation: was.generation + 1, assignee: kid });
 
-    let board = await boards.admit({ standing: { keepFinished: 1 }, nodes: [{ id: "a", title: "a", ...NODE }, { id: "b", title: "b", ...NODE }] });
+    let board = await boardOf(boards, { keepFinished: 1, nodes: [{ id: "a", title: "a", ...NODE }, { id: "b", title: "b", ...NODE }] });
     for (const id of ["a", "b"]) {
       board = await boards.transition({ ref: board.ref, nodeId: id, to: "running" });
       board = await boards.transition({ ref: board.ref, nodeId: id, to: "succeeded" });
@@ -449,5 +449,41 @@ describe("续跑把那一步交回孩子（113-7 G2，`resume`）", () => {
     expect(board.nodes.map((one) => one.id)).toEqual(["b"]);
     await expect(resume(boards, board.ref)).rejects.toMatchObject({ code: "TASKBOARD_NOT_FOUND" });
     expect(boards.get(board.ref)).toEqual(board);
+  });
+
+  it("续跑一次尝试都没开成：那一步回到续跑之前（做成的还是做成的、负责人照旧），只多一代和一条进展；它上面的父步骤报得成成功", async () => {
+    const boards = store();
+    let board = await boardOf(boards, { nodes: [{ id: "p", title: "p", ...NODE, assignee: parent }, { id: "a", title: "a", ...NODE, parent: "p", assignee: kid }] });
+    await boards.transition({ ref: board.ref, nodeId: "p", to: "running" });
+    await boards.transition({ ref: board.ref, nodeId: "a", to: "running" });
+    board = await boards.transition({ ref: board.ref, nodeId: "a", to: "succeeded", atMs: 5 });
+    const before = board.nodes.find((one) => one.id === "a")!;
+    const reopened = (await resume(boards, board.ref)).nodes.find((one) => one.id === "a")!;
+    expect(reopened.state).toBe("ready");
+    const back = await boards.abandonResume({ ref: board.ref, nodeId: "a", generation: reopened.generation, note: "did not start", atMs: 10 });
+    const a = back.nodes.find((one) => one.id === "a")!;
+    expect(a).toMatchObject({ state: "succeeded", assignee: kid, endedAtMs: 5, generation: before.generation + 1, attempts: before.attempts });
+    expect(a.reports.at(-1)?.note).toBe("did not start");
+    const done = await boards.transition({ ref: board.ref, nodeId: "p", to: "succeeded" });
+    expect(done.nodes.find((one) => one.id === "p")?.state).toBe("succeeded");
+  });
+
+  it("放不回去：不是这次续跑换到的那一代、这一代已经开过尝试、或没有续跑过——冲突，板一个字节不动", async () => {
+    const boards = store();
+    const board = await boardOf(boards, { nodes: [{ id: "a", title: "a", ...NODE, assignee: kid }] });
+    const never = await boards.abandonResume({ ref: board.ref, nodeId: "a", generation: 1, note: "x", atMs: 1 }).catch((error: PrologueError) => error);
+    expect(never).toMatchObject({ code: "TASKBOARD_CONFLICT" });
+    expect(boards.get(board.ref)).toEqual(board);
+
+    const reopened = await resume(boards, board.ref);
+    const generation = reopened.nodes[0]!.generation;
+    const stale = await boards.abandonResume({ ref: board.ref, nodeId: "a", generation: generation - 1, note: "x", atMs: 1 }).catch((error: PrologueError) => error);
+    expect(stale).toMatchObject({ code: "TASKBOARD_CONFLICT", message: expect.stringContaining("cannot go back") });
+    expect(boards.get(board.ref)).toEqual(reopened);
+
+    const started = await boards.beginAttempt({ ref: board.ref, nodeId: "a", attempt: { session: kid, requestKey: "start:k#g2" }, atMs: 2 });
+    const opened = await boards.abandonResume({ ref: board.ref, nodeId: "a", generation, note: "x", atMs: 3 }).catch((error: PrologueError) => error);
+    expect(opened).toMatchObject({ code: "TASKBOARD_CONFLICT" });
+    expect(boards.get(board.ref)).toEqual(started);
   });
 });
