@@ -304,3 +304,48 @@ describe("probe through an App-supplied protocol adapter", () => {
     await runtime.shutdown();
   });
 });
+
+describe("probeModel：可取消、这一次等多久可给（113-7 R4-09）", () => {
+  async function bench(script?: { readonly hang?: boolean }) {
+    const probe: MemoryHostPrepareProbe = {};
+    const memory = createMemoryHost(script === undefined ? {} : { script: { frames: [], ...script } }, probe);
+    const prepared: (number | undefined)[] = [];
+    const host = { ...memory, prepareModelNetwork: (request: Parameters<typeof memory.prepareModelNetwork>[0]) => {
+      prepared.push(request.timeoutMs);
+      return memory.prepareModelNetwork(request);
+    } };
+    const runtime = await createRuntime({ app: APP, host, network: { model: true }, randomSeed: 5 });
+    const credentialRef = (await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-secret-value-here") } })).ref;
+    return { probe, prepared, runtime, credentialRef, live: register(runtime, "live", ["coding"]) };
+  }
+
+  it("给了 timeoutMs 就按它等；写坏的（不是正数）按 config.model.timeoutMs", async () => {
+    const { prepared, runtime, credentialRef, live } = await bench();
+    expect((await runtime.probeModel({ ref: live.ref, credentialRef, timeoutMs: 5_000.7 })).reachable).toBe(true);
+    expect((await runtime.probeModel({ ref: live.ref, credentialRef, timeoutMs: -1 })).reachable).toBe(true);
+    expect(prepared).toEqual([5_000, 180_000]);
+    await runtime.shutdown();
+  });
+
+  it("开探之前就取消：抛 CANCELLED，一次都不准备出网", async () => {
+    const { probe, runtime, credentialRef, live } = await bench();
+    const controller = new AbortController();
+    controller.abort();
+    await expect(runtime.probeModel({ ref: live.ref, credentialRef, signal: controller.signal })).rejects.toMatchObject({ code: "CANCELLED" });
+    expect(probe.prepareCount).toBeUndefined();
+    await runtime.shutdown();
+  });
+
+  it("派出后对方不回：取消即撤掉那一笔、抛 CANCELLED，不等满时限", async () => {
+    const { probe, runtime, credentialRef, live } = await bench({ hang: true });
+    const controller = new AbortController();
+    const pending = runtime.probeModel({ ref: live.ref, credentialRef, signal: controller.signal });
+    await new Promise<void>((resolve) => { const tick = (): void => { if (probe.prepareCount === 1) resolve(); else setImmediate(tick); }; tick(); });
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ code: "CANCELLED" });
+    // 探测不改目录：取消不记失败。
+    expect(runtime.models.readinessOf(live.ref).readiness).toBe("ready");
+    await runtime.shutdown();
+  });
+});
+

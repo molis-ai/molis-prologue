@@ -677,6 +677,32 @@ describe("接线：Skill 发现与资料摄入都从真实授权根读", () => {
     // 两份 markdown 进去了，二进制那个没有——**而整次摄入是成功的**。
     expect(build.chunks.map((chunk) => chunk.id).sort()).toEqual(["docs/login.md", "docs/logout.md"]);
     expect(build.ready).toBe(true);
+    // 跳过的那一份看得见（113-7 R4-09 M3）。
+    expect(build.skipped).toBe(1);
+  });
+
+  it("摄入无条件不进 .git，哪怕 App 把忽略名单清空了（113-7 R4-09）", async () => {
+    mkdirSync(join(project, "docs", ".git"), { recursive: true });
+    writeFileSync(join(project, "docs", ".git", "HEAD"), "ref: refs/heads/main\n");
+    writeFileSync(join(project, "docs", ".git", "description"), "the git description text\n");
+    const store2 = mkdtempSync(join(tmpdir(), "prologue-read-nogit-"));
+    const open = await createRuntime({
+      app: APP,
+      host: createNodeHost({ storageRoot: store2 }),
+      preset: "local-agent",
+      require: ["workspace.read"],
+      config: { context: { ignored: [] } },
+    });
+    try {
+      const root = await open.workspace.authorize({ path: project });
+      const source = open.sources.register({ id: "docs", kind: "local-directory", label: "l", rootRef: root.ref });
+      const build = await open.ingestSourceFrom({ sourceRef: source.ref, rootRef: root.ref, dir: "docs" });
+      expect(build.chunks.map((chunk) => chunk.id).sort()).toEqual(["docs/login.md", "docs/logout.md"]);
+      expect(open.sources.search({ ref: source.ref, query: "description" }).hits).toEqual([]);
+    } finally {
+      await open.shutdown();
+      rmSync(store2, { recursive: true, force: true });
+    }
   });
 
   it("长文件整份读进来、切成块，尾巴也搜得到；不长的那几份仍是一份一块（113-7 OM-C12）", async () => {

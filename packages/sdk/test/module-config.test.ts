@@ -385,9 +385,20 @@ describe("113-7 R4-09：数值写坏了夹紧并记开发期诊断，不拒装�
       config: { source: { maxParallelReads: 500, maxChunks: 300 }, skill: { maxSummaryChars: -1 }, memory: { maxRevisionsPerEntry: 0 } } });
     try {
       expect(runtime.ledgerFailures.filter((one) => one.kind === "tool-timeout-clamped").map((one) => one.detail)).toEqual([
-        "config.skill.maxSummaryChars asked for -1; 1 is used.",
-        "config.memory.maxRevisionsPerEntry asked for 0; 1 is used.",
-        "config.source.maxParallelReads asked for 500; 64 is used.",
+        "config.skill.maxSummaryChars asked for -1; it is not a whole number in the allowed range, so 1 is used.",
+        "config.memory.maxRevisionsPerEntry asked for 0; it is not a whole number in the allowed range, so 1 is used.",
+        "config.source.maxParallelReads asked for 500; it is not a whole number in the allowed range, so 64 is used.",
+      ]);
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("「不设上限」（Infinity）和写坏分开说", async () => {
+    const runtime = await createRuntime({ app: APP, host: createMemoryHost(), preset: "local-agent",
+      config: { tool: { maxTimeoutMs: Number.POSITIVE_INFINITY }, source: { maxParallelReads: Number.POSITIVE_INFINITY } } });
+    try {
+      expect(runtime.ledgerFailures.filter((one) => one.kind === "tool-timeout-clamped").map((one) => one.detail)).toEqual([
+        `config.tool.maxTimeoutMs asked for no ceiling (Infinity); ${String(Number.MAX_SAFE_INTEGER)} ms is used, the largest whole number that can be stored.`,
+        "config.source.maxParallelReads asked for no ceiling (Infinity); the highest allowed value, 64, is used.",
       ]);
     } finally { await runtime.shutdown(); }
   });

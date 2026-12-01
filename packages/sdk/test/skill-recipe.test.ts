@@ -292,6 +292,8 @@ async function run(options: {
   readonly needsCredentials?: readonly string[];
   /** 再写一把叫 `j` 的，开跑前清空它（Host 说 `missing`）。 */
   readonly clearCredential?: boolean;
+  /** 开跑前拿 `k` 那把的引用、换个名字 `inspect` 一次。 */
+  readonly inspectAs?: string;
 }): Promise<readonly ModelEvent[]> {
   const runtime: Runtime = await createRuntime({
     app: APP,
@@ -329,6 +331,7 @@ async function run(options: {
     const other = await runtime.credentials.write({ label: "j", secret: { plaintext: new TextEncoder().encode("sk-x-recipe-secret") } });
     await runtime.credentials.replace({ ref: other.ref, secret: { plaintext: new Uint8Array() } });
   }
+  if (options.inspectAs !== undefined) await runtime.credentials.inspect(cred.ref, options.inspectAs);
   const seen: ModelEvent[] = [];
   const { run: started } = await runtime.startAgentRun({
     session: await runtime.sessions.create(),
@@ -482,6 +485,13 @@ describe("有限配方真的跑起来", () => {
       expect(text).not.toContain("read-a:");
       expect(JSON.stringify(seen)).not.toContain("sk-x-recipe-secret");
     }
+  }, 40_000);
+
+  it("**`inspect` 换个名字问一次，不把已记下的那把改名**（113-7 R4-09）", async () => {
+    const seen = await run({ recipe: TWO, needsCredentials: ["github"], inspectAs: "github" });
+    expect(results(seen)).toContain("SKILL_CREDENTIAL_MISSING");
+    const kept = await run({ recipe: TWO, needsCredentials: ["k"], inspectAs: "github" });
+    expect(results(kept)).toContain("skill batch (inline, succeeded)");
   }, 40_000);
 
   it("**中途失败停在那一步,并且说清前面的已经发生了**", async () => {

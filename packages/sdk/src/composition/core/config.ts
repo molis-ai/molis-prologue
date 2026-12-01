@@ -131,8 +131,8 @@ export interface ModuleConfig {
     /**
      * 对象引用题能要哪几类对象：App 的种类名（`kind`）和给人看的名字（`title`）。配了，`ask-user` 参数里的
      * `refKinds` 只能取这几个名字，说明里写着每类是什么；名单外的种类当场失败，模型照着改了再问。
-     * **不配时与原来逐字相同**：`refKinds` 是任意字符串。配了而 `askUserQuestionTypes` 里没有 `reference`，自动补上
-     * （没配题型就是 `["choice", "reference"]`）。开跑冻结；模型参数改不了它。
+     * **不配时与原来逐字相同**：`refKinds` 是任意字符串。哪一层都没写 `askUserQuestionTypes` 时自动补上
+     * `reference`（即 `["choice", "reference"]`）；有一层显式写了题型就照它的，不替它补。开跑冻结；模型参数改不了它。
      */
     askUserReferenceKinds?: readonly AskUserReferenceKind[];
     /**
@@ -505,10 +505,12 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
  */
 export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefined)[]): ResolvedConfig {
   let resolved = DEFAULT_MODULE_CONFIG;
+  let questionTypesWritten = false;
   for (const layer of layers) {
     if (layer === undefined) {
       continue;
     }
+    if (layer.tool?.askUserQuestionTypes !== undefined) questionTypesWritten = true;
     const questionnaire = resolveQuestionnaireLimits(layer.tool?.questionnaire, resolved.tool.questionnaire ?? QUESTIONNAIRE_LIMITS).limits;
     resolved = Object.freeze({
       agent: Object.freeze({
@@ -599,16 +601,14 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
     });
   }
   /*
-   * 列了对象种类就是要问对象引用题：题型里没有 `reference` 就补上（没配题型就从纯选择题起）。
-   * 要求 App 两处都写、少写一处就拒装配，是把一句显然的意思变成一次启动失败。
+   * 列了对象种类、却哪一层都没写题型：就是要问对象引用题，按 `["choice", "reference"]`。要求 App 两处都写、
+   * 少写一处就拒装配，是把一句显然的意思变成一次启动失败。**有一层显式写了题型就照它的**——不替它补，
+   * 否则场景包列一份种类就能盖过 App 明说的「只问选择题」。
    */
-  if (resolved.tool.askUserReferenceKinds !== undefined && !(resolved.tool.askUserQuestionTypes ?? []).includes("reference")) {
+  if (resolved.tool.askUserReferenceKinds !== undefined && !questionTypesWritten) {
     resolved = Object.freeze({
       ...resolved,
-      tool: Object.freeze({
-        ...resolved.tool,
-        askUserQuestionTypes: Object.freeze([...(resolved.tool.askUserQuestionTypes ?? ["choice" as const]), "reference" as const]),
-      }),
+      tool: Object.freeze({ ...resolved.tool, askUserQuestionTypes: Object.freeze(["choice" as const, "reference" as const]) }),
     });
   }
   return resolved;

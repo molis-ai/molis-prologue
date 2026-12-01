@@ -484,7 +484,8 @@ export function skillInvoker(deps: {
    */
   readonly hostTools: () => readonly string[];
   /**
-   * 这几个凭据名里 Host 现在说配好了的那几个。**只有名字**：值留在 Host，派出时由它注入。
+   * 这几个凭据名里 Host 现在说配好了的那几个。**只有名字**，值留在 Host；这一步只回答「配好了没有」，
+   * 不把哪把钥匙交给技能——技能真要用时走它自己的出网 / 凭据引用那条路。
    * 不给就是这台 Runtime 认不出任何凭据，要凭据的技能照实报 `SKILL_CREDENTIAL_MISSING`。
    */
   readonly credentialsReady?: (names: readonly string[]) => Promise<readonly string[]>;

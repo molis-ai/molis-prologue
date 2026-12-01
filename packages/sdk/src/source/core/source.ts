@@ -48,6 +48,11 @@ export interface IndexBuild {
    * 只索引了前面那一截。搜不到的东西可能就在没进来的那部分里。装全了时不出现。
    */
   readonly truncated?: boolean;
+  /**
+   * 从授权根摄入时**读不了、跳过了**几份文件或几层子目录（二进制、太大、符号链接逃逸、读到一半没了）。
+   * 只有 `ingestSourceFrom` 给；别的构建不出现。
+   */
+  readonly skipped?: number;
 }
 
 export interface SearchHit {

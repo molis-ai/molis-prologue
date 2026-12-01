@@ -165,3 +165,40 @@ describe("ask-user：这一跑自己的对象种类名单", () => {
     }
   });
 });
+
+describe("问卷上界（config.tool.questionnaire）在开跑这一侧也生效，只认 App / Runtime 那一层（113-7 R4-09）", () => {
+  const TYPES = ["choice", "reference"];
+  const many = (n: number) => Array.from({ length: n }, (_, index) => ({ kind: `k${String(index)}`, title: `种类 ${String(index)}` }));
+
+  it("开跑给的种类名单按 Runtime 配的上界核：缺省 100 种拒，配到 150 种就收", async () => {
+    const plain = await open([openaiSays("好")], { askUserQuestionTypes: TYPES });
+    try {
+      expect((await failure(() => plain.start({ toolNames: ["ask-user"], askUserReferenceKinds: many(120) }))).code).toBe("AGENT_START_INVALID");
+    } finally { await plain.runtime.shutdown(); }
+    const wide = await open([openaiSays("好")], { askUserQuestionTypes: TYPES, questionnaire: { maxAppRefKinds: 150 } });
+    try {
+      const { run } = await wide.start({ toolNames: ["ask-user"], askUserReferenceKinds: many(120) });
+      expect(run).toBeDefined();
+    } finally { await wide.runtime.shutdown(); }
+  });
+
+  it("场景包里写的 tool.questionnaire 不生效：仍按 App / Runtime 那一份核", async () => {
+    const { runtime, start } = await open([openaiSays("好")], { askUserQuestionTypes: TYPES });
+    try {
+      const session = await runtime.sessions.create({
+        pack: {
+          id: "acme.questionnaire",
+          permissions: { tools: [], network: [], paths: [] },
+          memory: { scope: "session", write: "deny" },
+          needs: { hostCapabilities: [] },
+          config: { tool: { questionnaire: { maxAppRefKinds: 150 } } },
+          tools: [],
+        },
+        executors: {},
+      });
+      expect((await failure(() => start({ toolNames: ["ask-user"], askUserReferenceKinds: many(120) }, { session } as never)))
+        .code).toBe("AGENT_START_INVALID");
+    } finally { await runtime.shutdown(); }
+  });
+});
+

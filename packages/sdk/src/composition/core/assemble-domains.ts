@@ -303,7 +303,7 @@ export function assembleDomains(
   const configWith = (installed: ReturnType<typeof freezeSessionPackBinding>) =>
     installed === undefined
       ? runtimeConfig
-      : resolveModuleConfig(installed.pack.config as unknown as ModuleConfig, input.config);
+      : resolveModuleConfig(withoutRuntimeOnly(installed.pack.config as unknown as ModuleConfig), input.config);
 
   const sessionDeps = () => ({
     lifecycle, purgeOrchestrationRecords: scope.purgeOrchestrationRecords, onPurge: (id: string) => { scope.knownSessions.delete(id); sessionPacks.delete(id); scope.sessionDynamicTools.delete(id); scope.subagentLineage.delete(id); },
@@ -489,4 +489,15 @@ function sessionLimits(config: ResolvedConfig["session"]) {
       maxOriginalChars: config.maxInputOriginalChars,
     },
   };
+}
+
+/**
+ * 包那一层里**只认 Runtime 层**的几项拿掉（113-7 R4-09）。`tool.questionnaire`（问卷上界）由副作用链与 `ask-user`
+ * 在装配时一次收下，开问卷、收答案、落盘读回都是同一份；让包按会话改它，就会有「这一跑开出的问卷别的会话答不了」
+ * 的两套上界。所以包写了也不生效，以 App / Runtime 那一份为准。
+ */
+function withoutRuntimeOnly(config: ModuleConfig | undefined): ModuleConfig | undefined {
+  if (config?.tool?.questionnaire === undefined) return config;
+  const { questionnaire: _ignored, ...tool } = config.tool;
+  return { ...config, tool };
 }

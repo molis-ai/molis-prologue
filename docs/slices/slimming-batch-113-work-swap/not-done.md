@@ -80,7 +80,7 @@
 
 ## 官方默认件（R4-19）
 
-- **纯文本类型在 Host 侧认不出**：`createBasicTextDocumentParser()` 已有，但 Node Host（`packages/sdk/src/host/plugin/node-workspace.ts` 的 `mediaTypeOf`）与 Tauri Host（`crates/prologue-host-tauri/src/workspace.rs` 的 `media_type_of`）按后缀只认图片与 PDF，资源库嗅字节也不认纯文本，所以经 Runtime 槽（`runtime.parseDocument` / `parseResource`）走不到 `text/plain` / `text/markdown` / `application/json`。要做的：两侧 Host 各加 `txt` → `text/plain`、`md` / `markdown` → `text/markdown`、`json` → `application/json` 的后缀映射（TS 与 Rust 1:1，改完跑 Tauri 契约测试），属 Host 改动，不在本刀范围。`parseResource` 那条（按字节认）另说：纯文本嗅不出，要么由登记时声明类型、要么不支持。
+- **纯文本类型在 Host 侧认不出**：`createBasicTextDocumentParser()` 已有，Node Host（`packages/sdk/src/host/plugin/node-workspace.ts` 的 `mediaTypeOf`）与 Tauri Host（`crates/prologue-host-tauri/src/workspace.rs` 的 `media_type_of`）按后缀只认图片与 PDF，资源库嗅字节也不认纯文本。R4-09 起经 Runtime 槽（`runtime.parseDocument` / `parseResource`）认不出类型的合法 UTF-8 文本按 `text/plain` 派给槽里的解析器，所以这份解析器已经可达；仍缺的是按 `text/markdown` / `application/json` 分派（`.md` / `.json` 现在也当 `text/plain`）。要做的：两侧 Host 各加 `txt` → `text/plain`、`md` / `markdown` → `text/markdown`、`json` → `application/json` 的后缀映射（TS 与 Rust 1:1，改完跑 Tauri 契约测试），属 Host 改动，不在本刀范围。`parseResource` 那条（按字节认）另说：纯文本嗅不出，要么由登记时声明类型、要么不支持。
 - **循环 stop / 待对账收工时不 abort 摘要那一跑**：`ContextCompactor` 合同只给 `signal`（这一跑的取消信号）；循环因 `control.stop`、进待对账而收工时，压缩那一层按取消结算、不提交摘要，但不会 abort 同模型压缩器开的那一跑，它会自己跑完或超时（用量照记在 Runtime，不再归父 Run）。父 Run 被取消时，摘要那一跑会被取消，但它已经产生的用量同样只记在 Runtime、不归父 Run（父 Run 已收场，不改写它的账）。要做的：给压缩入参一个「这一次压缩作废」的信号（合同里加可选字段），属改接口。
 - **`text/x-markdown` 等同族写法没收**：SDK 里没有哪条路会产出它们，等 Host 映射定下来再一起定。
 
@@ -99,6 +99,7 @@
 - **`observationTtlMs` 没进 `config`**：仍在 `createRuntime({ surfaces: { limits } })`。挪进 `config["ui-control"]` 会让同一个旋钮有两个入口，而旧入口是公开形状、本批不能删；下一接口窗口一起挪。
 - **Runtime 级「带分派的执行器」**（`OM-C11` 后半）：本刀只做了探活与场景包缺技能降级（后者早已是 `missingSkills` 跳过），`skillRefOf` / `runtimeCreateSystemToolRunner` 接统一 `ToolRegistry` 与分区作用域未做。
 - **`OM-C13` 其余几项**：`maxReportSummaryChars` 放宽、无完整 taxonomy 时单独覆写记忆预算，不在本刀。
-- **`parseDocument` 认得出类型却没解析器时先读后报**：单次读的代价——那一次读最多读到 `config.resource.parse.maxBytes`；资源引用那条路（`parseResource`）类型认得出时仍先挑解析器再读。
+- **`parseDocument` 没有对应解析器时先读后报**：单次读的代价——那一次读最多读到 `config.resource.parse.maxBytes`（认得出类型却没解析器的、认不出而按 `text/plain` 却没装文本解析器的都一样，解析次数仍为零）；资源引用那条路（`parseResource`）类型认得出时仍先挑解析器再读。
+- **长文件块号 `路径#n` 可能撞名**：`ingestSourceFrom` 把长文件切成 `路径#0`、`路径#1`…，不长的文件块号就是路径；授权根里真有一份叫 `a.md#1` 的文件、同时 `a.md` 被切块时两块同号，后进的那块被隔离（`quarantined`，"duplicate chunk id"），搜不到。要根治得换块号格式（例如路径与序号分字段），会改已经发出去的引用，留到下一次允许改引用格式时。
 - **本刀已清**：R4-16 记的「`config.source` 没接上」——装配根已把 `config.source` 递给资料源注册表，`ingestSourceFrom` 按 `chunkText` 切块（见 [assembly-config](./assembly-config.md) B13、B14）。
 

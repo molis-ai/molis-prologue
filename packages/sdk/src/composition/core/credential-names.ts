@@ -6,6 +6,9 @@
  * 要用的时候**再问 Host 一次**（`inspectCredential`）：名字对得上、Host 说 `ready` 的才算配好了——记的是旧状态，
  * 答的是 Host 现在的状态。
  *
+ * 标签以写、换时 Host 回的快照为准。`inspect` 回的标签是调用方自己传进去的那个（Host 照回），所以它**只补认不得的**
+ * 引用、不改已经记下的标签——否则随手一次 `inspect(ref, "github")` 就能把别的一把钥匙改名成 `github`。
+ *
  * 不拥有：明文、钥匙串本身、出网时取值（那在 Host）。重启之后 App 对自己存着的引用调一次
  * `runtime.credentials.inspect`（或再写一次），这里就又认得它们。
  */
@@ -14,8 +17,10 @@ import type { ExactRef } from "../../kernel/core/index.js";
 import type { CredentialSnapshot, PrologueHost } from "../../host/core/index.js";
 
 export interface CredentialNames {
-  /** Host 回的一份快照：记下（或更新）这把的标签。 */
+  /** 写、换时 Host 回的快照：记下（或更新）这把的标签。 */
   note(snapshot: CredentialSnapshot): void;
+  /** `inspect` 回的快照：这把还不认得才记下；已经记下的标签不改。 */
+  learn(snapshot: CredentialSnapshot): void;
   /** 这把毁了：不再认得它。 */
   forget(ref: ExactRef<"credential">): void;
   /** 这几个名字里，Host 现在说 `ready` 的那几个。问不到的（Host 报错）按没配好算。 */
@@ -27,6 +32,9 @@ export function createCredentialNames(host: Pick<PrologueHost, "inspectCredentia
   return {
     note(snapshot) {
       byRef.set(snapshot.ref.id, { ref: snapshot.ref, label: snapshot.label });
+    },
+    learn(snapshot) {
+      if (!byRef.has(snapshot.ref.id)) byRef.set(snapshot.ref.id, { ref: snapshot.ref, label: snapshot.label });
     },
     forget(ref) {
       byRef.delete(ref.id);

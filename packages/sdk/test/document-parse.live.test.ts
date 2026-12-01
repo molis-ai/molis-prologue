@@ -119,18 +119,43 @@ describe("文档解析", () => {
     expect(failed.message).toContain("cannot tell what kind of file");
   });
 
-  it("认不出类型的**文本文件按 UTF-8 读出来**，挂得回原件；没装任何解析器也一样（113-7 OM-C12）", async () => {
+  it("认不出类型的文本文件：没装解析器照合同报不可用（提示官方文本解析器），零调用（113-7 OM-C12）", async () => {
     writeFileSync(join(project, "README"), "部署步骤：先跑迁移。\n");
     const { runtime, rootRef } = await ready();
+    const failed = await failure(() => runtime.parseDocument({ rootRef, path: "README" }));
+    expect(failed.code).toBe("RESOURCE_PARSER_UNAVAILABLE");
+    expect(failed.message).toContain("text/plain");
+    expect(failed.message).toContain("createBasicTextDocumentParser");
+    await runtime.shutdown();
+  });
+
+  it("装了官方文本解析器：经 Runtime 解得出 .txt / .md / 无扩展名的说明，挂得回原件，字数上限照管（113-7 OM-C12）", async () => {
+    writeFileSync(join(project, "README"), "部署步骤：先跑迁移。\n");
+    writeFileSync(join(project, "guide.md"), "\uFEFF# 标题\n\n正文一段。\n");
+    const { runtime, rootRef } = await ready([createBasicTextDocumentParser()]);
     const held = await runtime.parseDocument({ rootRef, path: "README" });
     expect(held.text).toBe("部署步骤：先跑迁移。\n");
     expect(held.truncated).toBe(false);
     expect(runtime.resources.lineageOf(held.ref).rootedInOriginal).toBe(true);
-    // 字数上限照样管它。
-    const small = await ready(undefined, { maxChars: 4 });
+    // BOM 归解析器去：这一层只定类型，不自己解码。
+    expect((await runtime.parseDocument({ rootRef, path: "guide.md" })).text).toBe("# 标题\n\n正文一段。\n");
+    expect((await runtime.parseDocument({ rootRef, path: "notes.txt" })).text).toBe("just text\n");
+    // 空文件：解析器按合同报失败，不交空文本。
+    writeFileSync(join(project, "empty.txt"), "");
+    expect((await failure(() => runtime.parseDocument({ rootRef, path: "empty.txt" }))).code).toBe("RESOURCE_PARSE_FAILED");
+    const small = await ready([createBasicTextDocumentParser()], { maxChars: 4 });
     const capped = await small.runtime.parseDocument({ rootRef: small.rootRef, path: "notes.txt" });
     expect(capped.truncated).toBe(true);
     for (const one of [runtime, small.runtime]) await one.shutdown();
+  });
+
+  it("App 自己装的 text/plain 解析器调得到：类型认不出的文本交给它，不另走一条解码", async () => {
+    let calls = 0;
+    const mine: DocumentParser = { mediaTypes: ["text/plain"], parse: async () => { calls += 1; return { text: "from my parser" }; } };
+    const { runtime, rootRef } = await ready([mine]);
+    expect((await runtime.parseDocument({ rootRef, path: "notes.txt" })).text).toBe("from my parser");
+    expect(calls).toBe(1);
+    await runtime.shutdown();
   });
 
   it("文档解析槽被显式关掉：认不出类型的文本也不读，照实报不可用", async () => {
@@ -277,8 +302,12 @@ describe("资源解析（OCR 走的就是这条）", () => {
     await runtime.shutdown();
   });
 
-  it("认不出类型但是 UTF-8 文本：照文本读出来（113-7 OM-C12）", async () => {
-    const { runtime } = await ready([ocr("never used")]);
+  it("认不出类型但是 UTF-8 文本：按 text/plain 挑解析器；没装文本解析器照旧不可用（113-7 OM-C12）", async () => {
+    const without = await ready([ocr("never used")]);
+    const bare = publish(without.runtime, new TextEncoder().encode("zzzz 资料"), "mystery");
+    expect((await failure(() => without.runtime.parseResource({ ref: bare }))).code).toBe("RESOURCE_PARSER_UNAVAILABLE");
+    await without.runtime.shutdown();
+    const { runtime } = await ready([ocr("never used"), createBasicTextDocumentParser()]);
     const ref = publish(runtime, new TextEncoder().encode("zzzz 资料"), "mystery");
     expect((await runtime.parseResource({ ref })).text).toBe("zzzz 资料");
     await runtime.shutdown();

@@ -362,11 +362,11 @@ describe("能力感知：App 声明能渲染的题型", () => {
     await open.shutdown();
   });
 
-  it("配了种类名单却没开对象引用题：自动补上 reference（113-7 OM-C13），不拒装配", async () => {
+  it("配了种类名单、哪一层都没写题型：自动补上 reference（113-7 OM-C13），不拒装配；显式写了题型就照它的（R4-09）", async () => {
     const one = { kind: "goal", title: "目标" };
     for (const [tool, types] of [
       [{ askUserReferenceKinds: [one] }, ["choice", "reference"]],
-      [{ askUserQuestionTypes: ["choice", "date"], askUserReferenceKinds: [one] }, ["choice", "date", "reference"]],
+      [{ askUserQuestionTypes: ["choice", "date"], askUserReferenceKinds: [one] }, ["choice", "date"]],
     ] as const) {
       const runtime = await createRuntime({ app: APP, host: createMemoryHost(), config: { tool: tool as never } });
       const types_ = (askUser(runtime).parameters as { properties: { questions: { items: { properties: { type: { enum?: string[] } } } } } })

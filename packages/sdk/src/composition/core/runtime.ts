@@ -243,6 +243,10 @@ export interface Runtime {
      * 只有 App 放行的回环或在 Host 配置里点了名的主机收，别的在准备时就拒。
      */
     readonly credentialRef?: ExactRef<"credential">;
+    /** 取消这次探测：还没派出就不派，派出了就撤掉那一笔；抛 `CANCELLED`，不当成「连不上」。 */
+    readonly signal?: AbortSignal;
+    /** 这一次最多等多久（毫秒）。不给（或不是正数）跟真调用同一张表 `config.model.timeoutMs`（默认 180 秒）。 */
+    readonly timeoutMs?: number;
   }): Promise<{
     readonly ref: ExactRef<"model">;
     readonly reachable: boolean;
@@ -507,12 +511,15 @@ export interface Runtime {
    *
    * **只接受 Host 签发的不透明根引用**——这个签名里没有路径这个东西。
    * 一次摄入，**不订阅、不后台刷新**。`dir`（缺省根）连同子目录一并摄入，守忽略规则；长文件按
-   * `config.source.maxChunkChars` 切块，同时读 `config.source.maxParallelReads` 份，块数到 `maxChunks` 标 `truncated`。
+   * `config.source.maxChunkChars` 切块，同时读 `config.source.maxParallelReads` 份，块数到 `maxChunks` 标 `truncated`、同时停列停读。
+   * `.git` 无条件不进。单个文件读不了就跳过、计进 `skipped`；根不可用了、取消、Runtime 关了照实抛，不建一版更少的。
    */
   ingestSourceFrom(input: {
     readonly sourceRef: ExactRef<"source">;
     readonly rootRef: ExactRef<"authorized-root">;
     readonly dir?: string;
+    /** 取消：抛 `CANCELLED`，不建新的一版。 */
+    readonly signal?: AbortSignal;
   }): Promise<IndexBuild>;
   readonly collections: CollectionRegistry;
   /** 把一个集合升到目标版本。可重复执行；坏行隔离；未知版本 fail closed。 */

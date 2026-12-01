@@ -4,10 +4,14 @@ import type { McpSnapshot } from "./connection.js";
 /**
  * Does `uri` still stand after the snapshot moved from `then` to `now`? A refresh or reconnect alone does not void a
  * read: only a URI that was listed then and is gone now does. URIs that were never listed (templates, direct reads)
- * are the server's to answer.
+ * are the server's to answer. A new list that was cut short (`truncated` names `resources`) cannot say "gone", so the
+ * URI counts as still offered.
  */
 export function mcpUriStillOffered(then: McpSnapshot, now: McpSnapshot, uri: string): boolean {
-  return then === now || !then.resources.includes(uri) || now.resources.includes(uri);
+  return then === now
+    || !then.resources.includes(uri)
+    || now.resources.includes(uri)
+    || now.truncated?.includes("resources") === true;
 }
 
 /** Only references issued by this runner can be paged; bytes remain in ResourceStore. */

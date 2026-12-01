@@ -19,17 +19,6 @@ import { type ExactRef, createPrologueError, sniffMediaType } from "../../kernel
 import { assertAssembled } from "../../runtime/core/index.js";
 import { type DocumentParser, pickParser, parseDocument, readAllBytes } from "../../resource/core/index.js";
 
-/**
- * 认不出类型、但整份是合法 UTF-8 且没有 NUL 的字节：**照文本交出去**（113-7 OM-C12）。
- *
- * 这不是一个解析器——它不认任何文件格式，只做 UTF-8 解码；`.md`、`.csv`、无扩展名的说明文件都是这一种。
- * 认得出类型的（PDF、图片……）仍只交给装上的解析器；`document-parser` 槽被显式关掉时连这一步也不做，照实报不可用。
- */
-const UTF8_TEXT: DocumentParser = {
-  mediaTypes: [],
-  parse: async ({ bytes }) => ({ text: new TextDecoder("utf-8", { fatal: true }).decode(bytes) }),
-};
-
 function looksLikeText(bytes: Uint8Array): boolean {
   if (bytes.includes(0)) return false;
   try {
@@ -41,16 +30,34 @@ function looksLikeText(bytes: Uint8Array): boolean {
 }
 
 /**
- * 认不出类型时挑谁来解：类文本按 UTF-8 解；不是类文本（或槽被显式关掉）照旧说认不出、不猜——猜错了解析器会把一份
- * 别的东西当成 PDF 读，而读出来的「文本」看起来像文本。
+ * 类型认不出时定一个（113-7 OM-C12）：整份是合法 UTF-8 且没有 NUL 就是 `text/plain`，照常交给装上的解析器挑——
+ * **这里不解码**，解不解、怎么解（BOM、空文件、坏序列）归那个解析器（如 `createBasicTextDocumentParser()`）。
+ * 不是文本的照旧说认不出、不猜：猜错了解析器会把一份别的东西当成 PDF 读，而读出来的「文本」看起来像文本。
  */
-function unknownTypeParser(bytes: Uint8Array, textFallback: boolean, unknown: string): DocumentParser {
-  if (textFallback && looksLikeText(bytes)) return UTF8_TEXT;
+function typeOfUnknown(bytes: Uint8Array, unknown: string): string {
+  if (looksLikeText(bytes)) return "text/plain";
   throw createPrologueError("RESOURCE_PARSER_UNAVAILABLE", unknown);
 }
 
+/**
+ * 挑解析器；没有认这种类型的就照合同报不可用、解析次数为零。纯文本那一种多提一句官方默认件（`D-46`）：
+ * 「没装文本解析器」是最常见的那一种漏装。
+ */
+function parserFor(parsers: readonly DocumentParser[], mediaType: string): DocumentParser {
+  try {
+    return pickParser(parsers, mediaType);
+  } catch (error) {
+    if (mediaType !== "text/plain") throw error;
+    throw createPrologueError(
+      "RESOURCE_PARSER_UNAVAILABLE",
+      "Nothing on this build parses text/plain; nothing was parsed. " +
+        "Assemble a text parser in slots[\"document-parser\"] (for example createBasicTextDocumentParser()).",
+    );
+  }
+}
+
 export async function runtimeParseResource(
-  scope: Pick<RuntimeScope, "runtimeConfig" | "cells" | "resources" | "documentParsers" | "assembly">,
+  scope: Pick<RuntimeScope, "runtimeConfig" | "cells" | "resources" | "documentParsers">,
   request: Parameters<Runtime["parseResource"]>[0],
 ): Promise<{
       readonly ref: ExactRef<"resource">;
@@ -58,7 +65,7 @@ export async function runtimeParseResource(
       readonly truncated: boolean;
       readonly pages: number | undefined;
     }> {
-  const { runtimeConfig, cells, resources, documentParsers, assembly } = scope;
+  const { runtimeConfig, cells, resources, documentParsers } = scope;
 
   assertReady(cells);
   const held = resources.inspect(request.ref);
@@ -70,15 +77,16 @@ export async function runtimeParseResource(
   }
   /*
    * **类型认得出时挑解析器在读字节之前。** 读完再说不认识，白读了一份可能几十兆的正文。认不出类型的要看过字节才知道
-   * 是不是文本，所以先读（照样按 `config.resource.parse.maxBytes` 整份失败，不给半份）。
+   * 是不是文本（是就按 `text/plain` 挑），所以先读（照样按 `config.resource.parse.maxBytes` 整份失败，不给半份）。
    */
   const known = held.mediaType === undefined ? undefined : pickParser(documentParsers, held.mediaType);
   const bytes = await readAllBytes(resources, request.ref, runtimeConfig.resource.parse.maxBytes);
+  const mediaType = held.mediaType
+    ?? typeOfUnknown(bytes, "This build cannot tell what kind of bytes that resource holds; nothing was parsed.");
   const parsed = await parseDocument({
-    parser: known ?? unknownTypeParser(bytes, assembly.slots["document-parser"].state !== "disabled",
-      "This build cannot tell what kind of bytes that resource holds; nothing was parsed."),
+    parser: known ?? parserFor(documentParsers, mediaType),
     bytes,
-    mediaType: held.mediaType ?? "text/plain",
+    mediaType,
     limits: runtimeConfig.resource.parse,
   });
   /*
@@ -119,7 +127,6 @@ export async function runtimeParseDocument(
     | "cells"
     | "resources"
     | "documentParsers"
-    | "assembly"
   >,
   request: Parameters<Runtime["parseDocument"]>[0],
 ): Promise<{
@@ -128,7 +135,7 @@ export async function runtimeParseDocument(
       readonly truncated: boolean;
       readonly pages: number | undefined;
     }> {
-  const { input, assembled, runtimeConfig, cells, resources, documentParsers, assembly } = scope;
+  const { input, assembled, runtimeConfig, cells, resources, documentParsers } = scope;
 
   assertReady(cells);
   assertAssembled(assembled, "workspace", "Parsing a document");
@@ -152,17 +159,14 @@ export async function runtimeParseDocument(
   }
   /*
    * Host 只按扩展名认几种（图片、PDF）；它认不出时按**头几个字节**再认一次（同一份 `sniffMediaType`）。两样都认不出：
-   * 类文本按 UTF-8 解，别的照旧说认不出、不猜。
+   * 类文本按 `text/plain` 挑解析器，别的照旧说认不出、不猜。没装认它的解析器（含槽被关掉）就照合同报不可用。
    */
-  const mediaType = whole.mediaType ?? sniffMediaType(whole.bytes);
-  const parser = mediaType !== undefined
-    ? pickParser(documentParsers, mediaType)
-    : unknownTypeParser(whole.bytes, assembly.slots["document-parser"].state !== "disabled",
-      `This build cannot tell what kind of file "${request.path}" is; nothing was parsed.`);
+  const mediaType = whole.mediaType ?? sniffMediaType(whole.bytes)
+    ?? typeOfUnknown(whole.bytes, `This build cannot tell what kind of file "${request.path}" is; nothing was parsed.`);
   const parsed = await parseDocument({
-    parser,
+    parser: parserFor(documentParsers, mediaType),
     bytes: whole.bytes,
-    mediaType: mediaType ?? "text/plain",
+    mediaType,
     limits: runtimeConfig.resource.parse,
   });
 
@@ -178,7 +182,7 @@ export async function runtimeParseDocument(
       byteLength: whole.totalBytes,
       digest: whole.digest,
       label: request.path,
-      mediaType: mediaType ?? "text/plain",
+      mediaType,
     },
     async (offset: number, length: number) => {
       const chunk = await input.host.readBytes({
@@ -259,12 +263,14 @@ export async function runtimeExtractFromSource(
 /**
  * 把授权根里一个目录（含子目录，守忽略规则）吃成一版索引（113-7 OM-C12）。
  *
- * - **递归**：按层走，不用调用栈递归；被忽略的目录（`node_modules/`、`dist/`……）列都不列。
+ * - **递归，列一层读一层**：按层走（不用调用栈递归），每列出一层就把这一层的文件读完再列下一层；块数超过
+ *   `maxChunks` 就**同时停列、停读**，`build` 只收前面那么多、回执标 `truncated`——不静默丢，也不把整棵树列完。
+ *   被忽略的目录（`node_modules/`、`dist/`……）列都不列；`.git` 无条件不进（硬底线 #2 的 `.git` 核心对象，不靠可配的忽略名单）。
  * - **整份读**（到 Host 的 2 MiB 读上限）：长过 `config.source.maxChunkChars` 的文件用 `chunkText` 切成块，块号
- *   `路径#n`；不长的一份一块、块号就是路径。原来整份当一块交，长文件整块被隔离、搜不到。
- * - **有界并发**：同时读 `config.source.maxParallelReads` 份（装配根夹到 `1..64`）；块数超过 `maxChunks` 就不再
- *   开新的读，`build` 只收前面那么多、回执标 `truncated`——不静默丢。
- * - 读不了的（二进制、太大、符号链接逃逸、某一层目录列不出）跳过，不让整次摄入失败。
+ *   `路径#n`；不长的一份一块、块号就是路径。读时不替模型记「看过」（`observe: false`）——摄入不是模型读过这份文件。
+ * - **有界并发**：一层里同时读 `config.source.maxParallelReads` 份（装配根夹到 `1..64`）。
+ * - **单个文件读不了就跳过**（二进制、太大、符号链接逃逸、读到一半没了），计进回执的 `skipped`，不让整次失败。
+ *   **根本身不可用了**（撤根、目录没了）、取消、Runtime 关了，照实抛出，**不建一版更少的**（底线 #4）。
  */
 export async function runtimeIngestSourceFrom(
   scope: Pick<RuntimeScope, "assembled" | "cells" | "workspace" | "sources" | "runtimeConfig">,
@@ -277,50 +283,82 @@ export async function runtimeIngestSourceFrom(
   const reader = workspace.reader(
     request.rootRef,
     workspace.ignoreFor(request.rootRef),
+    { observe: false },
   );
   const limits = runtimeConfig.source;
-  const files: string[] = [];
-  const dirs = [request.dir ?? "."];
-  for (let next = 0; next < dirs.length; next++) {
+  const width = limits.maxParallelReads ?? DEFAULT_SOURCE_INGEST_PARALLEL;
+  const top = request.dir ?? ".";
+  const checkLive = (): void => {
+    if (request.signal?.aborted === true) {
+      throw createPrologueError("CANCELLED", "That ingest was cancelled; no new index version was built.");
+    }
+    assertReady(cells);
+  };
+  /*
+   * 一份文件或一层子目录失败时，分清「这一份不行」和「根不行了」：失败的是 `ROOT_*` 那一类就再列一次起点，
+   * 起点也列不出就是根不可用，照实抛（多问一次 Host 只发生在失败路径上）。别的错误只算这一份。
+   */
+  const rootStillThere = async (error: unknown): Promise<void> => {
+    checkLive();
+    const code = (error as { code?: unknown } | undefined)?.code;
+    if (code === "CANCELLED" || code === "RUNTIME_NOT_READY") throw error;
+    if (typeof code === "string" && code.startsWith("ROOT_")) {
+      await reader.list({ path: top });
+    }
+  };
+  const isGit = (path: string): boolean => path.split("/").pop() === ".git";
+
+  const chunks: Chunk[] = [];
+  let skipped = 0;
+  const dirs = [top];
+  for (let next = 0; next < dirs.length && chunks.length <= limits.maxChunks; next++) {
+    checkLive();
     let listed: Awaited<ReturnType<typeof reader.list>>;
     try {
       listed = await reader.list({ path: dirs[next]! });
     } catch (error) {
-      // 起点列不出是调用方点错了，照实失败；下面某一层列不出只跳过那一层。
+      // 起点列不出是调用方点错了（或根不可用），照实失败；下面某一层列不出只跳过那一层。
       if (next === 0) throw error;
+      await rootStillThere(error);
+      skipped += 1;
       continue;
     }
+    const files: string[] = [];
     for (const entry of listed.entries) {
+      if (isGit(entry.path)) continue;
       if (entry.kind === "file") files.push(entry.path);
       else if (entry.kind === "dir") dirs.push(entry.path);
     }
-  }
-
-  // 按文件顺序放回去：并发读完的先后不改变块的顺序，同一棵树每次建出同一版。
-  const perFile: (readonly Chunk[] | undefined)[] = new Array(files.length);
-  let taken = 0;
-  let cursor = 0;
-  const worker = async (): Promise<void> => {
-    // 多收一块就够 `build` 判出 `truncated`，不必把剩下的文件都读完。
-    while (cursor < files.length && taken <= limits.maxChunks) {
-      const index = cursor++;
-      const path = files[index]!;
-      try {
-        const file = await reader.read({ path, forEdit: true });
-        // 出处就是根内的相对路径。**不带绝对路径**——那是 Host 的内部事实。
-        const chunks = file.text.length <= limits.maxChunkChars
-          ? [{ id: path, text: file.text, origin: path }]
-          : chunkText(file.text, path, { maxChunkChars: limits.maxChunkChars, maxChunks: limits.maxChunks });
-        perFile[index] = chunks;
-        taken += chunks.length;
-      } catch {
-        // 读不了的跳过：它们进不了索引，但**不该让整次摄入失败**。
+    // 这一层按文件顺序放回：并发读完的先后不改变块的顺序，同一棵树每次建出同一版。
+    const perFile: (readonly Chunk[] | undefined)[] = new Array(files.length);
+    let cursor = 0;
+    let taken = chunks.length;
+    const worker = async (): Promise<void> => {
+      // 多收一块就够 `build` 判出 `truncated`，不必把剩下的文件都读完。
+      while (cursor < files.length && taken <= limits.maxChunks) {
+        checkLive();
+        const index = cursor++;
+        const path = files[index]!;
+        try {
+          const file = await reader.read({ path, forEdit: true });
+          // 出处就是根内的相对路径。**不带绝对路径**——那是 Host 的内部事实。
+          const pieces = file.text.length <= limits.maxChunkChars
+            ? [{ id: path, text: file.text, origin: path }]
+            : chunkText(file.text, path, { maxChunkChars: limits.maxChunkChars, maxChunks: limits.maxChunks });
+          perFile[index] = pieces;
+          taken += pieces.length;
+        } catch (error) {
+          await rootStillThere(error);
+          skipped += 1;
+        }
       }
-    }
-  };
-  const width = Math.min(limits.maxParallelReads ?? DEFAULT_SOURCE_INGEST_PARALLEL, Math.max(files.length, 1));
-  await Promise.all(Array.from({ length: width }, worker));
-  return sources.build({ ref: request.sourceRef, chunks: perFile.flatMap((one) => one ?? []) });
+    };
+    await Promise.all(Array.from({ length: Math.min(width, Math.max(files.length, 1)) }, worker));
+    checkLive();
+    for (const one of perFile) if (one !== undefined) chunks.push(...one);
+  }
+  const build = await sources.build({ ref: request.sourceRef, chunks });
+  return Object.freeze({ ...build, skipped });
 }
 
 export async function runtimeDiscoverSkillsIn(

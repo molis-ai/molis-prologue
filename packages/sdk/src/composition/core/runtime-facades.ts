@@ -196,7 +196,7 @@ export function runtimeSessions(scope: Pick<
 }
 
 /**
- * 凭据那一族。**每一份 Host 回的快照顺手记下名字**（`credentialNames`：只有标签和引用），要凭据的 Skill
+ * 凭据那一族。**写、换时 Host 回的快照顺手记下名字**（`credentialNames`：只有标签和引用；`inspect` 只补认不得的），要凭据的 Skill
  * 才说得出「`github` 配好了没有」——明文从来不经过这里。
  */
 export function runtimeCredentials(scope: Pick<RuntimeScope, "input" | "cells" | "credentialNames">): Runtime["credentials"] {
@@ -232,7 +232,10 @@ export function runtimeCredentials(scope: Pick<RuntimeScope, "input" | "cells" |
       label: string,
     ): Promise<CredentialSnapshot> {
       assertReady(cells);
-      return noted(await input.host.inspectCredential({ ref, label }));
+      const snapshot = await input.host.inspectCredential({ ref, label });
+      // 回来的标签是这里传进去的：只补认不得的，不改写、换时记下的那个。
+      credentialNames.learn(snapshot);
+      return snapshot;
     },
   };
 }
@@ -243,6 +246,8 @@ export async function runtimeProbeModel(
       readonly ref: ExactRef<"model">;
       /** 不给就不带钥匙探（`authScheme: "none"`）：只有 App 放行的回环或点了名的主机收。 */
       readonly credentialRef?: ExactRef<"credential">;
+      readonly signal?: AbortSignal;
+      readonly timeoutMs?: number;
     },
 ) {
   const { input, assembly, cells, models, selectAdapter, runtimeConfig } = scope;
@@ -265,6 +270,19 @@ export async function runtimeProbeModel(
     return { ref: probeRef, reachable: false, why: readiness.why };
   }
   const resolved = models.resolve({ ref: probeRef });
+  const cancelled = (): never => {
+    throw createPrologueError("CANCELLED", "The probe was cancelled; nothing more was sent.");
+  };
+  if (probeInput.signal?.aborted === true) cancelled();
+  // 这一次等多久：调用方给了正数就用它（取整），没给或写坏了跟真调用同一张表。
+  const waitMs = typeof probeInput.timeoutMs === "number" && probeInput.timeoutMs >= 1
+    ? Math.min(Number.MAX_SAFE_INTEGER, Math.floor(probeInput.timeoutMs))
+    : runtimeConfig.model.timeoutMs ?? DEFAULT_MODEL_TIMEOUT_MS;
+  let handle: Awaited<ReturnType<typeof input.host.prepareModelNetwork>> | undefined;
+  const abort = (): void => {
+    if (handle !== undefined) void input.host.cancelModelNetwork(handle).catch(() => undefined);
+  };
+  probeInput.signal?.addEventListener("abort", abort, { once: true });
   try {
     /*
      * 请求体由这条协议装上的 adapter 组：上限字段名（推理族的 `max_completion_tokens`）、鉴权头和版本头都和真调用
@@ -275,7 +293,7 @@ export async function runtimeProbeModel(
      * （`config.model.timeoutMs`）：本机模型冷启动时第一帧常要十几秒，原来写死的 5 / 10 秒会把它误报成连不上。
      */
     const adapter = selectAdapter(resolved.protocol);
-    const handle = await input.host.prepareModelNetwork({
+    handle = await input.host.prepareModelNetwork({
       channel: "model",
       endpoint: resolved.endpoint,
       ...(probeInput.credentialRef === undefined ? {} : { credentialRef: probeInput.credentialRef }),
@@ -286,16 +304,27 @@ export async function runtimeProbeModel(
           ? { maxOutputTokens: runtimeConfig.model.probeMaxTokens }
           : {},
       }),
-      timeoutMs: runtimeConfig.model.timeoutMs ?? DEFAULT_MODEL_TIMEOUT_MS,
+      timeoutMs: waitMs,
       authScheme: probeInput.credentialRef === undefined ? "none" : adapter.authScheme,
       extraHeaders: adapter.extraHeaders(),
     });
-    // 收到第一帧就算连得上——**探测不读内容**。
-    await input.host.executeModelNetwork({ handle, onFrame: () => {} });
+    // 准备期间就取消了：撤掉刚签的那一笔，不派出。
+    if (probeInput.signal?.aborted === true) {
+      abort();
+      cancelled();
+    }
+    // **探测不读内容**：对方回完就算连得上。
+    const outcome = await input.host.executeModelNetwork({ handle, onFrame: () => {} });
+    if (probeInput.signal?.aborted === true) cancelled();
+    if (outcome !== "completed") {
+      return { ref: probeRef, reachable: false, why: `The probe did not complete (${String(outcome)}).` };
+    }
     // 一次成功就清掉上一次记下的失败：不永久挂着 `error`。
     models.clearFailure(probeRef);
     return { ref: probeRef, reachable: true, why: undefined };
   } catch (error) {
+    // 取消不是「连不上」：照实抛，调用方分得清。
+    if (probeInput.signal?.aborted === true) cancelled();
     return {
       ref: probeRef,
       reachable: false,
@@ -304,6 +333,8 @@ export async function runtimeProbeModel(
           ? error.message
           : "The probe could not reach that model.",
     };
+  } finally {
+    probeInput.signal?.removeEventListener("abort", abort);
   }
 }
 

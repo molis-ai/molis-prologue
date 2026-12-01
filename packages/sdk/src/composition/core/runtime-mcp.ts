@@ -229,8 +229,9 @@ export async function runtimeReadMcpResource(
 }
 
 /**
- * 一份快照对应的提示模板形状（名字 → 参数表）。**按快照记一次**：同一份快照上再读提示不再把整张清单拉一遍；
- * 刷新或重连换了快照，下一次读按新快照重列。键是快照对象本身，快照不再被引用时这一份跟着回收。
+ * 一份快照对应的提示模板形状（名字 → 参数表）。**只是优化**：同一份快照上再读提示不再把整张清单拉一遍；
+ * 缓存里找不到这个名字时照样再问对方一次（对方刚加了一份、快照还没刷新），问到的那张顶替缓存。
+ * 键是快照对象本身，刷新或重连换了快照就按新快照重列；快照不再被引用时这一份跟着回收。
  */
 const promptSpecsBySnapshot = new WeakMap<McpSnapshot, Promise<ReadonlyMap<string, McpPromptSpec>>>();
 
@@ -247,16 +248,20 @@ export async function runtimeReadMcpPrompt(
   if (!session.capabilities.prompts) {
     // 对方没声明提示这一项：交给 `readMcpPrompt` 照实报不支持，一次都不去问。
     spec = { name, description: undefined, arguments: [] };
-  } else if (snapshot.prompts.includes(name) || snapshot.truncated?.includes("prompts") === true) {
-    // 快照里有这个名字（或那张清单没拉全）才去取形状；同一份快照只列一次（113-7 OM-C10）。
-    let specs = promptSpecsBySnapshot.get(snapshot);
-    if (specs === undefined) {
-      specs = mcpResourcePort(session).listPrompts(ref)
-        .then((listed) => new Map(listed.prompts.map((one) => [one.name, one] as const)));
-      promptSpecsBySnapshot.set(snapshot, specs);
-      specs.catch(() => promptSpecsBySnapshot.delete(snapshot));
-    }
-    spec = (await specs).get(name);
+  } else {
+    const relist = (): Promise<ReadonlyMap<string, McpPromptSpec>> => {
+      const listed = mcpResourcePort(session).listPrompts(ref)
+        .then((page) => new Map(page.prompts.map((one) => [one.name, one] as const)));
+      promptSpecsBySnapshot.set(snapshot, listed);
+      listed.catch(() => {
+        if (promptSpecsBySnapshot.get(snapshot) === listed) promptSpecsBySnapshot.delete(snapshot);
+      });
+      return listed;
+    };
+    // 同一份快照只列一次（113-7 OM-C10）；缓存里没有这个名字就再问一次，不凭缓存说「没有」。
+    const cached = promptSpecsBySnapshot.get(snapshot);
+    spec = (await (cached ?? relist())).get(name);
+    if (spec === undefined && cached !== undefined) spec = (await relist()).get(name);
   }
   if (spec === undefined) {
     /*

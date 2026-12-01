@@ -446,7 +446,9 @@ export function assembleCatalogs(
     const applied = name === "maxTimeoutMs" ? runtimeConfig.tool.maxTimeoutMs : runtimeConfig.tool.quickTimeoutMs;
     if (asked === undefined || asked === applied || (name === "quickTimeoutMs" && Number.isSafeInteger(asked) && asked > applied)) continue;
     ledgerFailures.push({ seq: ledgerFailures.length + 1, kind: "tool-timeout-clamped",
-      detail: `config.tool.${name} asked for ${String(asked)}; it is not a whole number of milliseconds of at least 1, so ${String(applied)} ms is used.` });
+      detail: asked === Number.POSITIVE_INFINITY
+        ? `config.tool.${name} asked for no ceiling (Infinity); ${String(applied)} ms is used, the largest whole number that can be stored.`
+        : `config.tool.${name} asked for ${String(asked)}; it is not a whole number of milliseconds of at least 1, so ${String(applied)} ms is used.` });
   }
   // 问卷上界写坏了的那几项：已夹紧或按缺省算。
   const questionnaireClamped = resolveQuestionnaireLimits(input.config?.tool?.questionnaire).clamped;
@@ -466,8 +468,11 @@ export function assembleCatalogs(
   ];
   for (const [name, asked, applied] of counts) {
     if (typeof asked !== "number" || asked === applied) continue;
+    // 「不设上限」（Infinity）不是写坏：只是夹到了能存下的最大值或物理顶，分开说。
     ledgerFailures.push({ seq: ledgerFailures.length + 1, kind: "tool-timeout-clamped",
-      detail: `config.${name} asked for ${String(asked)}; ${String(applied)} is used.` });
+      detail: asked === Number.POSITIVE_INFINITY
+        ? `config.${name} asked for no ceiling (Infinity); the highest allowed value, ${String(applied)}, is used.`
+        : `config.${name} asked for ${String(asked)}; it is not a whole number in the allowed range, so ${String(applied)} is used.` });
   }
   const tools = createToolCatalog({ ...DEFAULT_TOOL_LIMITS, maxTimeoutMs: runtimeConfig.tool.maxTimeoutMs,
     onTimeoutClamped: ({ tool, askedMs, appliedMs }) => clamped(`Tool "${tool}"`, askedMs, appliedMs) });

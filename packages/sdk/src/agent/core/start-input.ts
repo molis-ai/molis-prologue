@@ -2,7 +2,7 @@ import { fingerprintJson, fingerprintText, validateExactRef, type ExactRef } fro
 import { createPrologueError } from "../../kernel/core/index.js";
 import { boundedTurns } from "./budget.js";
 import type { NetworkAllowance } from "../../host/core/index.js";
-import { freezeReferenceKinds, type Posture, type SandboxPosture } from "../../effect-policy/core/index.js";
+import { freezeReferenceKinds, type Posture, type QuestionnaireLimits, type SandboxPosture } from "../../effect-policy/core/index.js";
 import type { ResourceBinding } from "../../model/core/index.js";
 import { freezeMemoryFacts, type MemoryCallerContext, type MemoryScope, type MemoryRecallReference } from "../../memory/core/index.js";
 import {
@@ -493,6 +493,8 @@ export function freezeStart(input: {
   readonly diagnosticCommands?: readonly string[];
   /** 这台 Runtime 开没开对象引用题（`config.tool.askUserQuestionTypes` 含 `reference`）。 */
   readonly referenceQuestions?: boolean;
+  /** 问卷上界（`config.tool.questionnaire`）：开跑时给的种类名单和开题、答题按同一份核。不给按缺省。 */
+  readonly questionnaireLimits?: QuestionnaireLimits;
   /**
    * 这条会话装的那个包要不要先计划（`planning.planFirst`）。要的话没点名模式时用 `read-only`；
    * 不要（或没装包）时按冻住的沙箱：可写就 `build`，只读就 `read-only`。
@@ -639,7 +641,8 @@ export function freezeStart(input: {
   const referenceKinds = start.askUserReferenceKinds === undefined ? undefined
     : input.referenceQuestions !== true
       ? (() => { throw createPrologueError("AGENT_START_INVALID", 'askUserReferenceKinds needs this Runtime to ask "reference" questions (config.tool.askUserQuestionTypes).'); })()
-      : freezeReferenceKinds(start.askUserReferenceKinds, (detail) => createPrologueError("AGENT_START_INVALID", `askUserReferenceKinds ${detail}`));
+      : freezeReferenceKinds(start.askUserReferenceKinds, (detail) => createPrologueError("AGENT_START_INVALID", `askUserReferenceKinds ${detail}`),
+        input.questionnaireLimits);
   // 不给就一样都不挂；给名单只能是登记过的；`"all"` 是开跑那一刻登记的全部。
   const mounted = (wanted: readonly string[] | "all" | undefined, ceiling: readonly string[], all: readonly string[], what: string): readonly string[] =>
     wanted === "all" ? Object.freeze([...all]) : narrowNames(wanted, ceiling, what) ?? [];
