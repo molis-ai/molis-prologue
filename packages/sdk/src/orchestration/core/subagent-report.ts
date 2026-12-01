@@ -198,6 +198,8 @@ export function attemptRecorder<TEntry extends {
   readonly occupyRoot: (workspace: import("./subagent.js").SubagentHandle["workspace"], owner: string, shared?: boolean) => void;
   readonly releaseOccupied: (workspace: import("./subagent.js").SubagentHandle["workspace"], owner: string) => void;
   readonly emit?: (event: SubagentEvent) => void;
+  /** 落盘失败、回滚到续跑之前：没有公开事件，只叫醒正在等的人重看一眼。 */
+  readonly rolledBack?: () => void;
 }) {
   return {
     async recordAttempt(ref: ExactRef<"subagent">, run: ExactRef<"run">, controls: import("./subagent.js").SubagentControls, renewedRoot?: ExactRef<"authorized-root">): Promise<void> {
@@ -243,6 +245,7 @@ export function attemptRecorder<TEntry extends {
           input.releaseOccupied(nextOccupied, owner);
         }
         input.refresh();
+        input.rolledBack?.();
         throw error;
       }
       if (prevOccupied !== undefined && nextOccupied !== undefined && prevOccupied.rootRef.id !== nextOccupied.rootRef.id) {

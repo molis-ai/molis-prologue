@@ -4,7 +4,7 @@ import type { AuditEntry } from "../../observability/core/index.js";
 import type { TaskBoardStore } from "../../orchestration/core/index.js";
 import { closeInterruptedRun, interruptedRuns, type RunRecoveryOperation, type RunRecoveryView, type SessionRecoveryReport, type SessionState } from "../../session/core/index.js";
 import type { ScopedStorage } from "../../runtime/core/index.js";
-import { releaseParkedRun, runningAttemptOf, type ParkedRuns } from "../../orchestration/core/index.js";
+import { releaseParkedRun, runningAttemptOf, type ParkedRuns, type UnknownWritesCheck } from "../../orchestration/core/index.js";
 import { formatAskUserAnswer } from "../../agent/core/index.js";
 
 /** What the next run reads: the question as the model wrote it and the answer as `ask-user` would have returned it, as data. */
@@ -63,6 +63,8 @@ export function sessionRecovery(input: {
   readonly parked: ParkedRuns;
   /** 停放的跑绑着步骤时：回答前核这一步还归它，交出时收掉那次尝试。 */
   readonly boards: TaskBoardStore;
+  /** 停放的跑不再等题时，它那一步按此刻子树里有没有结果未知的写收（`releaseParkedRun`）。 */
+  readonly unknownWrites: UnknownWritesCheck;
   readonly ledgerFailures: AuditEntry[];
   /** 收口时已存的过程块读到断口：和事件账落不下去同一个出口报（只有起止号）。 */
   readonly onLedgerFailure?: (run: ExactRef<"run">, error: unknown) => void;
@@ -133,7 +135,7 @@ export function sessionRecovery(input: {
       if (view.parked === undefined) continue;
       const settled = await input.effects.pendings.readSettlement(view.parked.pending);
       if (settled?.pending.state !== "open" && settled?.pending.state !== "settled") {
-        await releaseParkedRun({ boards: input.boards, parked: input.parked, atMs: now.wallTimeMs }, view.ref);
+        await releaseParkedRun({ boards: input.boards, parked: input.parked, atMs: now.wallTimeMs, unknownWrites: input.unknownWrites }, view.ref);
         continue;
       }
       if (view.blockers.length > 0 || settled.pending.state !== "settled" || settled.unavailable === true) continue;
@@ -200,7 +202,7 @@ export function sessionRecovery(input: {
           ...(input.inputLimits === undefined ? {} : { inputLimits: input.inputLimits }),
           atMs: (await input.readClock()).wallTimeMs, operations: checked?.operations ?? [], questions: before?.questions ?? [] });
         // Closed without its answer, a parked run ends as a crash orphan does: the step it held waits for a person.
-        if (before?.parked !== undefined) await releaseParkedRun({ boards: input.boards, parked: input.parked, atMs: (await input.readClock()).wallTimeMs }, run);
+        if (before?.parked !== undefined) await releaseParkedRun({ boards: input.boards, parked: input.parked, atMs: (await input.readClock()).wallTimeMs, unknownWrites: input.unknownWrites }, run);
         return report(session);
       });
     },

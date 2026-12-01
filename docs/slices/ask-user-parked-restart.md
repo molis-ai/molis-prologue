@@ -7,7 +7,7 @@
 1. 正常关机时，一跑若只在等人回答一道题（`ask-user` 的文字或问卷题），不结束：执行者封口，题在盘上仍开着，Run 记录多一个停放标记（题号，和这一跑当时绑着的板上一步：板、节点、代次）。
 2. 重开后 `inspectRecovery` 列出它：`parked` 指着那道题，`canAnswer` 说现在能不能回答。
 3. `sessions.answerInterrupted(session, run, expectedVersion, pending, answer, { assertBeforeAnswer })` 回答它：这一跑以 `RUN_INTERRUPTED` 收场，那道题在 `run-recovered` 里记成 `answered: true`，答案以人的身份、以 `answer.<题号>` 为键排进这条会话。SDK 不开跑；App 用 `queued: "carry"` 开下一跑，模型看到「你问了什么、人答了什么」，作为数据，不是工具结果。
-4. 停放期间这条会话不开新的一跑（`SESSION_RUN_PARKED`）；答案已收下、还没交出时也不开（`SESSION_RECOVERY_BUSY`）。题过期或被取消后不再挡着，它绑着的板上那一步和强杀留下的一样进 `needs-reconciliation`（`RUN_INTERRUPTED`），等人裁定。
+4. 停放期间这条会话不开新的一跑（`SESSION_RUN_PARKED`）；答案已收下、还没交出时也不开（`SESSION_RECOVERY_BUSY`）。题过期或被取消后不再挡着，它绑着的板上那一步和强杀留下的一样收（113-7 `OM-O10`）：子树里没有结果未知的写，尝试 `settled`（`RUN_INTERRUPTED`）、节点回 `blocked`、孩子的步骤交还派出方；有（或效果账读不全）就进 `needs-reconciliation`，等人裁定。
 5. 没有停放标记的崩溃孤儿与原来逐字相同。
 
 ## 当前问题与证据
@@ -83,7 +83,7 @@
 2. 两次写之间崩溃（第 2 笔的 `commitBatch` 注入失败）：题已结算、排队为空，开跑 `SESSION_RECOVERY_BUSY` 且零写入；分别由重开、`inspectRecovery`、再答补做，排队里只有一条，再查看不增加，下一跑带着答案。第 2 笔写到一半（排队那一条已落、Run 终态没落）：开跑仍 `SESSION_RECOVERY_BUSY`，重开时收场，排队里仍只有一条。
 3. `assertBeforeAnswer` 抛错：原样拒绝，零写入，题仍开着、没排队，之后同一道题照常答得了。返回 Promise：`RUN_NOT_REPLAYABLE`，零写入。它和第一笔写之间不让出事件循环：在它里面用 `setImmediate` 排下的撤权落地时，结算那一笔已经发出（在两者之间加一次计时器等待就变红）。会话已归档：`SESSION_NOT_ACTIVE`，`assertBeforeAnswer` 没被调用，零写入。
 4. `SESSION_RUN_PARKED`：题开着时这条会话开跑被拒、零写入、零模型请求；别的会话不受影响。`SESSION_RECOVERY_BUSY`：两处同时回答，一处收下、一处 `SESSION_RECOVERY_BUSY`，排队里只有收下的那一条。
-5. 过期：停放的题过期后回答得 `PENDING_EXPIRED`，不排队，这条会话能开新的一跑。绑着板上一步时：停机期间过期，重开后那一步与尝试进 `needs-reconciliation`（`RUN_INTERRUPTED`，与强杀那条同样的断言）；运行中过期，过期前开跑得 `SESSION_RUN_PARKED`，过期后能开跑、那一步同样进 `needs-reconciliation`。
+5. 过期：停放的题过期后回答得 `PENDING_EXPIRED`，不排队，这条会话能开新的一跑。绑着板上一步时：停机期间过期，重开后那一步回 `blocked`、尝试 `settled`（`RUN_INTERRUPTED`，与强杀那条同样的断言；子树里有结果未知的写时仍进 `needs-reconciliation`，113-7 `OM-O10`）；运行中过期，过期前开跑得 `SESSION_RUN_PARKED`，过期后能开跑、那一步同样收。
 6. 绑着板上一步：重开后那次尝试仍 `running`（去掉跳过就变红），交出后收成 `settled`；标记里记着停放时的板、节点与代次；那一步换手后回答得 `TASKBOARD_STALE_GENERATION`，`assertBeforeAnswer` 没被调用，零写入。
 7. 崩溃孤儿（强杀时在等题）：`parked` 为空、`canAnswer` 为假，回答得 `RUN_NOT_REPLAYABLE` 且零写入，`recoverRun` 照旧关掉、题取消、不排队。
 8. 停放之后进程自己退出：子进程里一跑问了题（走到题时写一行 `asked`，限时 30 秒，由机器负载决定）、正常关机停放，子进程不靠强杀、关机后 5 秒内以 0 退出（墙钟预算是默认的 15 分钟），重开后这一跑确实停放在题上、`canAnswer`。去掉驱动器里的封口返回，子进程走到题 20 秒后仍活着、变红。子进程不带 `NODE_USE_SYSTEM_CA`：带着它，Node 退出时要等载入系统证书的线程，负载下要几秒，那是 Node 自己的退出，不是这一跑的句柄。

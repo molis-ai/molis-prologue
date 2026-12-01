@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createRuntime, createSubagentRegistry, isPrologueError, type ModelEvent, type Runtime, type SubagentControls, type SubagentHandle, type SubagentReport, type SubagentTerminalState } from "../src/index.js";
+import { createPrologueError, createRuntime, createSubagentRegistry, isPrologueError, type ModelEvent, type Runtime, type SubagentControls, type SubagentHandle, type SubagentReport, type SubagentTerminalState } from "../src/index.js";
 import { MAX_STEER_CHARS } from "../src/orchestration/api/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
@@ -694,6 +694,66 @@ describe("子运行登记表", () => {
     expect(outcome.settled).toHaveLength(1);
     expect(sleeps.map((one) => one.ms)).toEqual([600_000]);
     expect(sleeps[0]?.aborted()).toBe(true);
+  });
+
+  it("派出落盘失败撤回那一条、没有公开事件：正在等的人照样被叫醒，不白等到超时", async () => {
+    const c = clock();
+    let failPut: (error: unknown) => void = () => undefined;
+    const putting = new Promise<never>((_resolve, reject) => { failPut = reject; });
+    void putting.catch(() => undefined);
+    const registry = createSubagentRegistry({
+      newId: () => "sub-failing",
+      now: c.now,
+      // Only an abort ends this sleep: without a wake the wait would hang until the test times out.
+      sleep: (_ms, signal) => new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve(), { once: true })),
+      store: { put: () => putting, list: async () => [] },
+    });
+    const one = child();
+    const claiming = registry.claim({ ...owned("p.a", "p"), durable: true }, make(one));
+    void claiming.catch(() => undefined);
+    // The row is in the registry and its save is in flight before anyone waits.
+    for (let turn = 0; turn < 20 && registry.list().length === 0; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+    expect(registry.list()).toHaveLength(1);
+    const waiting = registry.wait({ mode: "all", timeoutMs: 600_000 });
+    failPut(createPrologueError("STORAGE_UNAVAILABLE", "the row did not land"));
+    await expect(claiming).rejects.toMatchObject({ code: "STORAGE_UNAVAILABLE" });
+    expect(await waiting).toMatchObject({ timedOut: false, settled: [], pending: [] });
+    expect(registry.list()).toEqual([]);
+  });
+
+  it("中止时 reject 的 sleep：等待照常返回，那一觉的拒绝有人接；中止之前就 reject 的照实从 wait 抛出", async () => {
+    const c = clock();
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      let n = 0;
+      const registry = createSubagentRegistry({
+        newId: () => `sub${(n += 1)}`,
+        now: c.now,
+        sleep: (_ms, signal) => new Promise<void>((_resolve, reject) =>
+          signal?.addEventListener("abort", () => reject(new Error("sleep aborted")), { once: true })),
+      });
+      const one = child();
+      await registry.claim(owned("p.a", "p"), make(one));
+      const waiting = registry.wait({ mode: "all", timeoutMs: 600_000 });
+      setTimeout(() => one.finish("completed"), 0);
+      expect(await waiting).toMatchObject({ timedOut: false, pending: [] });
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(unhandled).toEqual([]);
+
+      const broken = createSubagentRegistry({
+        newId: () => "broken",
+        now: c.now,
+        sleep: () => Promise.reject(createPrologueError("STORAGE_UNAVAILABLE", "the timer is gone")),
+      });
+      await broken.claim(owned("p.b", "p"), make(child()));
+      await expect(broken.wait({ mode: "all", timeoutMs: 600_000 })).rejects.toMatchObject({ code: "STORAGE_UNAVAILABLE" });
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
   });
 
   it("省略 refs 的 wait 只等这个父 Run 的直接孩子", async () => {

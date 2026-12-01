@@ -33,7 +33,7 @@ import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
 import { admitAgentStart } from "./agent-run-admission.js";
 import { chooseMemory, createRunMemoryContext, type RunMemoryBinding, type SelectedRunMemory } from "../../agent/core/index.js";
 import type { MemoryModelOrigin } from "../../memory/core/index.js";
-import { parkedRunCheck } from "../../orchestration/core/index.js";
+import { parkedRunCheck, unknownWritesCheck } from "../../orchestration/core/index.js";
 import { bindAgentTools, freezeAgentRecipe, replayedMount } from "./agent-run-recipe.js";
 import { wireRunCollaborators } from "./agent-run-collaborators.js";
 import { wireToolRunner } from "./agent-run-tool-runner.js";
@@ -207,7 +207,8 @@ export async function runtimeStartAgentRun(
   // These two choices belong to the public call, including waits before ordinary admission.
   const { history, readOpening } = startInput;
   // A session whose run is parked on a question starts nothing until that question is answered: refused before any write.
-  const parked = parkedRunCheck({ parked: scope.parkedRuns, effects: scope.effects, boards: scope.boards, readClock: () => scope.runtime.readClock() },
+  const parked = parkedRunCheck({ parked: scope.parkedRuns, effects: scope.effects, boards: scope.boards, readClock: () => scope.runtime.readClock(),
+    unknownWrites: unknownWritesCheck(scope.effects, scope.sessionTreeEdges) },
     startInput.session.ref.id);
   if (parked !== undefined) await parked;
   const at = startInput.collaboration;

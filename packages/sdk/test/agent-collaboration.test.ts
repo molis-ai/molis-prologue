@@ -12,7 +12,7 @@ import {
   type RunBinding,
 } from "../src/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
-import { armBackgroundWake, checkCollaboration, createTaskBoardStore, MAX_DISPATCH_RESERVATION_CHARS, openCollaborationAttempt } from "../src/orchestration/core/index.js";
+import { armBackgroundWake, checkCollaboration, createTaskBoardStore, MAX_DISPATCH_REFUSAL_CODE_CHARS, MAX_DISPATCH_REFUSAL_NOTE_CHARS, MAX_DISPATCH_RESERVATION_CHARS, openCollaborationAttempt } from "../src/orchestration/core/index.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
@@ -642,25 +642,37 @@ describe("COLLAB-09 派出的四步：意图先上板，再问 App，再起孩�
     }
   });
 
-  it("App 答复超长（OM-O11）：拒绝的码与说明截断后照收、不改判 HOST_FAILED；同意带的超长预留截断后记在尝试上、照样派出", async () => {
-    const refusedLong = await dispatching({ admitDispatch: async () => ({ admit: false, code: `NO_${"X".repeat(100)}`, note: "n".repeat(500) }) }, {});
+  it("App 答复超长（OM-O11）：只截给人看的说明，拒绝照收 App 的码；标识类字段原样收——超长预留、超长码照旧按拒绝算（HOST_FAILED），零派出", async () => {
+    const longNote = await dispatching({ admitDispatch: async () => ({ admit: false, code: "OUT_OF_BUDGET", note: "n".repeat(500) }) }, {});
     try {
-      expect(refusedLong.results[0]).toMatch(/TASKBOARD_DISPATCH_REFUSED/);
-      expect(refusedLong.results[0]).toContain(`NO_${"X".repeat(61)}: `);
-      expect(refusedLong.results[0]).not.toContain("X".repeat(62));
-      expect(refusedLong.results[0]).not.toContain("HOST_FAILED");
-      expect(refusedLong.runtime.subagents.list()).toEqual([]);
+      expect(longNote.results[0]).toMatch(/TASKBOARD_DISPATCH_REFUSED/);
+      expect(longNote.results[0]).toContain(`OUT_OF_BUDGET: ${"n".repeat(MAX_DISPATCH_REFUSAL_NOTE_CHARS - 1)}…`);
+      expect(longNote.results[0]).not.toContain("n".repeat(MAX_DISPATCH_REFUSAL_NOTE_CHARS));
+      expect(longNote.results[0]).not.toContain("HOST_FAILED");
+      expect(longNote.runtime.subagents.list()).toEqual([]);
     } finally {
-      await refusedLong.runtime.shutdown();
+      await longNote.runtime.shutdown();
     }
-    const admitted = await dispatching({ admitDispatch: async () => ({ admit: true, reservation: "r".repeat(300) }) }, {});
-    try {
-      expect(admitted.results[0]).not.toMatch(/TASKBOARD_DISPATCH_REFUSED/);
-      expect(admitted.runtime.subagents.list()).toHaveLength(1);
-      const kid = admitted.runtime.boards.get(admitted.board.ref).nodes.find((node) => node.id === "root.kid")!;
-      expect(kid.attempts[0]?.reservation).toBe("r".repeat(MAX_DISPATCH_RESERVATION_CHARS));
-    } finally {
-      await admitted.runtime.shutdown();
+    for (const verdict of [
+      { admit: true, reservation: "r".repeat(MAX_DISPATCH_RESERVATION_CHARS + 1) },
+      { admit: true, reservation: 42 },
+      { admit: false, code: "X".repeat(MAX_DISPATCH_REFUSAL_CODE_CHARS + 1) },
+    ]) {
+      const d = await dispatching({ admitDispatch: async () => verdict as unknown as DispatchVerdict }, {});
+      try {
+        expect(d.results[0]).toMatch(/TASKBOARD_DISPATCH_REFUSED/);
+        expect(d.results[0]).toContain("HOST_FAILED");
+        expect(d.results[0]).not.toContain("r".repeat(MAX_DISPATCH_RESERVATION_CHARS));
+        expect(d.runtime.subagents.list()).toEqual([]);
+        // The parent's own request and its reading of the refusal are the only two model requests: no child ran.
+        expect((d.probe.bodies ?? []).length).toBe(2);
+        const kid = d.runtime.boards.get(d.board.ref).nodes.find((node) => node.id === "root.kid")!;
+        expect(kid.attempts[0]).toMatchObject({ state: "refused" });
+        expect(kid.attempts[0]?.reservation).toBeUndefined();
+        expect(kid.attempts[0]?.run).toBeUndefined();
+      } finally {
+        await d.runtime.shutdown();
+      }
     }
   });
 

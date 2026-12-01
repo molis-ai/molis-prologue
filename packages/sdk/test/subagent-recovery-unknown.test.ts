@@ -34,21 +34,31 @@ const finishedChild = {
 describe("读不出未完成 Run 那本账时", () => {
   async function recoverWith(
     unfinishedRunIds: ReadonlySet<string> | "unknown",
-    options: { readonly effectsReadable?: boolean; readonly child?: unknown; readonly state?: string } = {},
+    options: { readonly effectsReadable?: boolean; readonly child?: unknown; readonly state?: string; readonly summaries?: string[] } = {},
   ) {
     const restored: { state: string; error?: string }[] = [];
     await recoverSubagents({
       rows: [{ ...row, state: options.state ?? row.state }],
-      restore: (entry: { handle: { state: string }; report?: { error?: { code: string } } }) => {
+      restore: (entry: { handle: { state: string }; report?: { summary: string; error?: { code: string } } }) => {
+        if (entry.report !== undefined) options.summaries?.push(entry.report.summary);
         restored.push({ state: entry.handle.state, ...(entry.report?.error === undefined ? {} : { error: entry.report.error.code }) });
       },
       openSession: async () => ("child" in options ? options.child : finishedChild),
       unfinishedRunIds,
       effectsReadable: options.effectsReadable ?? true,
-      maxSummaryChars: 200,
+      maxSummaryChars: 400,
     } as unknown as Parameters<typeof recoverSubagents>[0]);
     return restored;
   }
+
+  it("收成失败的回报只说结果读不出来、可能做了一部分，不叫父亲无条件重派（L6）", async () => {
+    const summaries: string[] = [];
+    expect(await recoverWith(new Set(["run-child"]), { summaries })).toEqual([{ state: "failed", error: "RUN_INTERRUPTED" }]);
+    expect(summaries).toHaveLength(1);
+    expect(summaries[0]).toContain("outcome could not be read");
+    expect(summaries[0]).toContain("may have done part of the work");
+    expect(summaries[0]).not.toMatch(/dispatch the work again/u);
+  });
 
   it("**读不出来就回放它自己那一跑**：回放说跑完了就是跑完了，不当成空集也不一律落对账", async () => {
     expect(await recoverWith("unknown")).toEqual([{ state: "completed" }]);

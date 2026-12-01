@@ -17,7 +17,7 @@
   - 停放在题上的孩子重启后仍投影为 `reconcile-required`（等回答交出）；题过期之后步骤按 `blocked` 收，但孩子要 App `recoverRun` 关掉那一跑才有终态。要改得让 `releaseParkedRun` 顺手补孩子的终态，会碰会话恢复那条路（`composition/core/session-recovery.ts`）。
   - 转向超长只截断，没有「卸进 Resource、给孩子一个引用」那一支（合同 `OM-O03` 的另一选项）。
   - `OM-O07` 的精准路由只做了续跑子代理的任务凭据监听（按板 + 本步及其上几步过滤）；`assertSubagentAuthority` 每次核对仍读一遍登记表（`registry.list()` 会刷新全表投影），没改。
-  - `OM-O11`：`reservation` 超过 200 字截断后与 App 自己的引用对不上；要么由 App 守住长度，要么把上限挪进 `config`（会加配置项）。
+  - 只读同根共享按派出时冻住的沙箱判，不逐个看工具的效果种类：锁只管 SDK 工作区里的写，App 自带执行器或 MCP 在工作区之外的写不归它管。
 
 ## 写后检查
 

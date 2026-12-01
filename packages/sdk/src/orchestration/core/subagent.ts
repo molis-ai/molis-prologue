@@ -534,7 +534,13 @@ function liveWorkspaceBinding(handle: SubagentHandle): SubagentWorkspaceBinding 
   return rootRef.id === handle.workspace.rootRef.id ? handle.workspace : { ...handle.workspace, rootRef };
 }
 
-/** 这个孩子只读：派出时冻住的沙箱是 `read-only`（只读分叉、只读根）。同根可以和别的只读孩子共享。 */
+/**
+ * 这个孩子只读：派出时冻住的沙箱是 `read-only`（只读分叉、只读根）。同根可以和别的只读孩子共享。
+ *
+ * 这把锁只管 **SDK 工作区里的写**：`read-only` 沙箱下改文件与跑命令的工具不给（`agent/core/modes.ts`
+ * 的 `mayMutateFiles` / `mayRunCommands`），所以按沙箱判就够，不再逐个看工具的效果种类——登记表只拿到工具名，
+ * 种类归工具模块，而沙箱是 Host 最终执行的那一档。App 自带执行器或 MCP 在工作区之外写的东西，从来不归这把锁管。
+ */
 function readsOnly(envelope: SubagentEnvelope | undefined): boolean {
   return envelope?.sandbox === "read-only";
 }
@@ -547,8 +553,9 @@ export function createSubagentRegistry(input: {
    */
   readonly now: () => Promise<number>;
   /**
-   * 睡到时候。装配根给，好让测试换掉它。`wait` 只在超时上睡一次，有人走到终态由登记表自己的事件叫醒；叫醒之后
-   * `signal` 中止，那一觉的定时器要收掉（不给 `signal` 也行，只是定时器会挂到时候）。
+   * 睡到时候。装配根给，好让测试换掉它。`wait` 只在超时上睡一次（传的是整段 `timeoutMs`），有人走到终态由登记表自己的
+   * 事件叫醒；叫醒之后 `signal` 中止，那一觉的定时器要收掉。中止时 resolve 或 reject 都行。只收一个参数的旧实现照样可用，
+   * 但它拿到的是整段 `timeoutMs`、收不掉：定时器会一直挂到时候。中止之前就 reject 的，`wait` 照实抛出那个错。
    */
   readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
   /** 一条转向留多长（`config.orchestration.subagent.maxSteerChars`）；超了截断。不给是 `MAX_STEER_CHARS`。 */
@@ -580,6 +587,14 @@ export function createSubagentRegistry(input: {
     : MAX_STEER_CHARS;
   const { queueSave, flush } = createSubagentPersistence(input);
   const events = createSubagentEventBus();
+  /*
+   * 登记表里的事实变了、却没有公开事件可发的那几处（派出落盘失败撤回刚放进去的一条、续跑落盘失败回滚）：只叫醒正在
+   * `wait` 的人，让它重看一眼，不漏醒。
+   */
+  const waiters = new Set<() => void>();
+  const nudgeWaiters = (): void => {
+    for (const wake of [...waiters]) wake();
+  };
 
   const releaseOccupied = (workspace: SubagentWorkspaceBinding | undefined, owner: string): void => {
     if (workspace === undefined) {
@@ -694,7 +709,7 @@ export function createSubagentRegistry(input: {
   const bind = (entry: Entry): void => { byKey.set(handleIdentityKey(entry.handle), entry); byRef.set(entry.handle.ref.id, entry); };
 
   return {
-    ...attemptRecorder({ byRef, save: async (entry: Entry) => { if (entry.durable && !entry.abandoned) await queueSave(entry); }, refresh: refreshCurrentProjection, ownerOf: handleIdentityKey, occupyRoot, releaseOccupied, emit: events.emit }),
+    ...attemptRecorder({ byRef, save: async (entry: Entry) => { if (entry.durable && !entry.abandoned) await queueSave(entry); }, refresh: refreshCurrentProjection, ownerOf: handleIdentityKey, occupyRoot, releaseOccupied, emit: events.emit, rolledBack: nudgeWaiters }),
     subscribe: events.subscribe,
     known(input): boolean {
       const scoped = identityKey(input.parentSession, input.parentRun, input.key);
@@ -857,6 +872,7 @@ export function createSubagentRegistry(input: {
             byRef.delete(entry.handle.ref.id);
             releaseOccupied(boundWorkspace, scoped);
             occupiedHere = false;
+            nudgeWaiters();
             await made.controls.cancel().catch(() => undefined);
             throw error;
           }
@@ -1031,19 +1047,26 @@ export function createSubagentRegistry(input: {
 
       const deadline = (await input.now()) + timeoutMs;
       /*
-       * **事件驱动，不轮询。** 回报只经登记表自己的事件落下（收场、续跑收工、恢复补终态都会发一条），所以订阅这一条总线
-       * 就知道什么时候该再看一眼；超时只挂一个定时器，叫醒或返回时收掉。`changed` 在每轮看之前清零：看的那一刻之后来的
-       * 事件不会漏掉。
+       * **事件驱动，不轮询。** 回报只经登记表自己的事件落下（收场、续跑收工、恢复补终态都会发一条），没有公开事件的撤回与
+       * 回滚另由 `nudgeWaiters` 叫醒，所以订阅这两处就知道什么时候该再看一眼；超时只挂一个定时器，叫醒或返回时收掉。
+       * `changed` 在每轮看之前清零：看的那一刻之后来的事件不会漏掉。
        */
       let changed = false;
       let wake: () => void = () => undefined;
-      const unsubscribe = events.subscribe(() => {
+      const onChange = (): void => {
         changed = true;
         wake();
-      });
+      };
+      const unsubscribe = events.subscribe(onChange);
+      waiters.add(onChange);
       const stop = new AbortController();
       let timeUp = false;
-      const arm = (ms: number): Promise<void> => input.sleep(ms, stop.signal).then(() => { timeUp = true; });
+      // 中止时 reject 的那一觉不留没人接的拒绝；中止之前就 reject 的（坏掉的 sleep）照实从 wait 抛出，不空转。
+      let sleepFailed: { readonly error: unknown } | undefined;
+      const arm = (ms: number): Promise<void> => input.sleep(ms, stop.signal).then(
+        () => { timeUp = true; },
+        (error: unknown) => { if (!stop.signal.aborted) sleepFailed = { error }; },
+      );
       let timer = arm(timeoutMs);
       try {
         for (;;) {
@@ -1056,6 +1079,9 @@ export function createSubagentRegistry(input: {
           if (left <= 0) {
             return answer(true);
           }
+          if (sleepFailed !== undefined) {
+            throw sleepFailed.error;
+          }
           if (timeUp) {
             // 定时器比钟先到（钟走得慢或被换掉）：照剩下的再睡一次。
             timeUp = false;
@@ -1067,6 +1093,7 @@ export function createSubagentRegistry(input: {
         }
       } finally {
         unsubscribe();
+        waiters.delete(onChange);
         stop.abort();
       }
     },

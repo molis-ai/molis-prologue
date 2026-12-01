@@ -40,48 +40,37 @@ export type DispatchVerdict =
   | { readonly admit: false; readonly code: string; readonly note?: string };
 
 /**
- * 协作口里的字段留多长。**超了截断，不改判**（113-7 `OM-O11`）：原因码与预留引用留前面那段，说明留前面那段、以 `…` 收尾。
- * App 拿预留引用回来核对时，让它不超过这个长度。
+ * 协作口里的字段上限。**标识类字段原样收**：预留引用、原因码是 App 会拿去和自己的编号比对的，超了照旧明确拒（零派出），
+ * 不截短成一个 App 不认识的编号。只有给人看的说明超长截断、以 `…` 收尾，不因话多改判（113-7 `OM-O11`）。
  */
 export const MAX_DISPATCH_RESERVATION_CHARS = 200;
 export const MAX_DISPATCH_REFUSAL_CODE_CHARS = 64;
 export const MAX_DISPATCH_REFUSAL_NOTE_CHARS = 200;
 
-/** 留前面 `maxChars` 个字符；截断点落在一对代理字符中间时往前退一位，不留半个字符。 */
-export function clipHostText(text: string, maxChars: number): string {
-  if (text.length <= maxChars) return text;
-  let end = Math.max(0, maxChars);
-  const last = text.charCodeAt(end - 1);
-  if (end > 0 && last >= 0xd800 && last <= 0xdbff) end -= 1;
-  return text.slice(0, end);
-}
-
 /**
- * App 对一次派出的答复按规矩读。认不出是同意还是拒绝（不是对象、`admit` 不是布尔、拒绝不带码）按拒绝算（`HOST_FAILED`），
- * 不当成同意。超长的原因码、说明、预留引用截断后照收；同意带的预留引用不是非空字符串就当没带，不把同意改判成拒绝。
+ * App 对一次派出的答复按规矩读。不合规矩一律按拒绝算（`HOST_FAILED`，零派出），不当成同意：不是对象、`admit` 不是布尔、
+ * 同意带的预留引用不是 1–200 字的字符串、拒绝的码不是 1–64 字的字符串、说明不是字符串。说明超长截断后照收。
  */
 export function readDispatchVerdict(answer: unknown): DispatchVerdict {
   const refused = (code: string): DispatchVerdict => ({ admit: false, code });
   if (typeof answer !== "object" || answer === null) return refused("HOST_FAILED");
   const held = answer as { readonly admit?: unknown; readonly reservation?: unknown; readonly code?: unknown; readonly note?: unknown };
   if (held.admit === true) {
-    return typeof held.reservation === "string" && held.reservation.length >= 1
-      ? { admit: true, reservation: clipHostText(held.reservation, MAX_DISPATCH_RESERVATION_CHARS) }
-      : { admit: true };
+    if (held.reservation === undefined) return { admit: true };
+    return typeof held.reservation === "string" && held.reservation.length >= 1 && held.reservation.length <= MAX_DISPATCH_RESERVATION_CHARS
+      ? { admit: true, reservation: held.reservation }
+      : refused("HOST_FAILED");
   }
   if (held.admit !== false) return refused("HOST_FAILED");
-  if (typeof held.code !== "string" || held.code.length < 1) return refused("HOST_FAILED");
-  return {
-    admit: false,
-    code: clipHostText(held.code, MAX_DISPATCH_REFUSAL_CODE_CHARS),
-    ...(typeof held.note === "string" ? { note: boundedNote(held.note, MAX_DISPATCH_REFUSAL_NOTE_CHARS) } : {}),
-  };
+  if (typeof held.code !== "string" || held.code.length < 1 || held.code.length > MAX_DISPATCH_REFUSAL_CODE_CHARS) return refused("HOST_FAILED");
+  if (held.note !== undefined && typeof held.note !== "string") return refused("HOST_FAILED");
+  return { admit: false, code: held.code, ...(held.note === undefined ? {} : { note: boundedNote(held.note, MAX_DISPATCH_REFUSAL_NOTE_CHARS) }) };
 }
 
 export interface CollaborationHost {
   /**
    * 派出前的 App 复核。拒绝：这次尝试记 `refused`、步骤原样退回、零派出；抛错或认不出是同意还是拒绝一律按拒绝算
-   * （码 `HOST_FAILED`），不当成同意。超长的码、说明、预留引用截断后照收（`readDispatchVerdict`）。
+   * （码 `HOST_FAILED`），不当成同意。预留引用与原因码原样收、超长照旧按拒绝算；只有说明超长截断后照收（`readDispatchVerdict`）。
    */
   admitDispatch(request: DispatchAdmission): Promise<DispatchVerdict>;
   /**

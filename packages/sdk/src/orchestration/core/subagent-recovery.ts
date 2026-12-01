@@ -179,7 +179,7 @@ async function inspectRow(input: {
     return recoveredReport(
       row,
       "failed",
-      `the subagent's run did not reach an end (${why}); it will not resume by itself — continue it or dispatch the work again`,
+      `the subagent's outcome could not be read (${why}); it may have done part of the work — look at what it left before continuing it or dispatching anything again`,
       maxSummaryChars,
       { code },
     );

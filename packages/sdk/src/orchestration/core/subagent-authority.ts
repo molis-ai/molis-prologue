@@ -15,6 +15,11 @@ export function assertChildInputAuthority(boards: TaskBoardStore, registry: Suba
  * Whether a board change can touch the authority of a run bound to `binding`: the step itself, a step above it (its
  * dispatchers' steps sit there on the same board), or the whole board being cancelled. Anything else is skipped, so a busy
  * board does not re-check every watched child on every change.
+ *
+ * Two sources describe the same chain: `assertSubagentAuthority` walks the dispatch chain in the registry, this walks the
+ * board's `parent` links. They agree because of an invariant held at dispatch (`SubagentPlacement.planStep`): a child's step
+ * is always strictly under its dispatcher's bound step on the same board (a new `<step>.<key>`, or a named step whose
+ * `parent` chain reaches it). Placing a child's step anywhere else would have to change this filter too.
  */
 function touchesAuthority(boards: TaskBoardStore, binding: Pick<RunBinding, "board" | "node">, event: BoardEvent): boolean {
   if (event.board !== binding.board) return false;
