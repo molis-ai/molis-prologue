@@ -512,7 +512,7 @@ describe("COLLAB-07 绕过名单直调协作工具：没绑报 TASKBOARD_NOT_BOU
     }
   });
 
-  it("绑了板、没持步骤（T3）：改图的照常进执行体；要持步骤的五样报 TASKBOARD_NOT_BOUND、零调用；没接 board-open 的执行体报 TOOL_UNAVAILABLE", async () => {
+  it("绑了板、没持步骤（T3）：改图的与派子任务照常进执行体；要持步骤的四样报 TASKBOARD_NOT_BOUND、零调用；没接 board-open 的执行体报 TOOL_UNAVAILABLE", async () => {
     const { runtime } = await harness([]);
     try {
       const calls: string[] = [];
@@ -545,7 +545,6 @@ describe("COLLAB-07 绕过名单直调协作工具：没绑报 TASKBOARD_NOT_BOU
       for (const [name, args] of [
         ["board-report", { board: "b", version: 1, node: "n", note: "x" }],
         ["board-wait", { on: [{ kind: "node", board: "b", node: "n" }], reason: "x" }],
-        ["dispatch-subagent", { instruction: "x", tools: [], idempotencyKey: "k" }],
         ["session-send", { to: "s", kind: "notice", body: "hi", idempotencyKey: "k" }],
         ["session-inject", { session: "s", text: "hi", idempotencyKey: "k" }],
       ] as const) {
@@ -556,7 +555,9 @@ describe("COLLAB-07 绕过名单直调协作工具：没绑报 TASKBOARD_NOT_BOU
       expect((await failure(() => call("board-open", { node: "n" }))).code).toBe("TOOL_UNAVAILABLE");
       await failure(() => call("board-plan", { nodes: [{ id: "n", title: "n", dependsOn: [], onFailure: "block-for-human" }] }));
       await failure(() => call("board-revise", { board: "b", version: 1, node: "n", change: "abandon", note: "x" }));
-      expect(calls).toEqual(["plan", "abandon"]);
+      // Holding no step, a dispatch goes on: the child's step will sit on the board's top level.
+      await failure(() => call("dispatch-subagent", { instruction: "x", tools: [], idempotencyKey: "k" }));
+      expect(calls).toEqual(["plan", "abandon", "dispatch"]);
     } finally {
       await runtime.shutdown();
     }

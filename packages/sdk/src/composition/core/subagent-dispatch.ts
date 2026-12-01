@@ -19,7 +19,7 @@ import {
 import { type Session } from "../../session/core/index.js";
 import type { SystemToolAvailability, ToolRunner } from "../../tool/core/index.js";
 import type { PermissionIdentity } from "../../effect-policy/core/index.js";
-import { settleCollaborationAttempt, type CollaborationCell } from "../../orchestration/core/index.js";
+import { settleCollaborationAttempt, type CollaborationCell, type SubagentAuthority } from "../../orchestration/core/index.js";
 import type { ResolvedConfig } from "./config.js";
 import type { Runtime } from "./runtime.js";
 import { announceChild, attachChildReport, childControls } from "./subagent-completion.js";
@@ -274,6 +274,7 @@ export function subagentDispatcher(deps: {
     session: session.ref,
     ...(deps.parentCharacter === undefined ? {} : { parentCharacter: deps.parentCharacter }),
     ...(deps.collaboration === undefined ? {} : { collaboration: deps.collaboration }),
+    ...(frozen.collaboration === undefined ? {} : { board: frozen.collaboration.board }),
     ...(deps.boards === undefined ? {} : { boards: deps.boards }),
   });
   return async (request, deferResult) => {
@@ -508,7 +509,9 @@ export function subagentDispatcher(deps: {
           observedChild = { session: child, started: childRun };
           childCancel = () => childRun.run.cancel();
           plan.boards.store.assertScope(plan.ref, { node: step.node, generation: step.generation });
-          let authority = Object.freeze({ board: plan.ref, node: step.node, generation: step.generation });
+          // Dispatched holding no step: the root of the child's authority is the board this run is bound to.
+          let authority: SubagentAuthority = Object.freeze({ board: plan.ref, node: step.node, generation: step.generation,
+            ...(plan.scope === undefined ? { fromBoard: true as const } : {}) });
           dispatchedHere = true;
 
           /*

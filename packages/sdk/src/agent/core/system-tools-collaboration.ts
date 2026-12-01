@@ -95,7 +95,8 @@ function requireBound(tool: ToolContext, what: string): RunBinding {
 
 /** 这一跑绑在一张板上才往下走（不必持着步骤）。没绑就是 `TASKBOARD_NOT_BOUND`。 */
 function requireBoard(tool: ToolContext, what: string): string {
-  const board = tool.input.boundBoard;
+  // A run holding a step is bound to that step's board.
+  const board = tool.input.boundBoard ?? tool.input.collaboration?.()?.board;
   if (board === undefined) {
     throw createPrologueError("TASKBOARD_NOT_BOUND", `${what} needs a run bound to a task board; this run is not bound to one, so nothing was done.`);
   }
@@ -204,7 +205,8 @@ export function collaborationTools(tool: ToolContext) {
           'The "dispatch-subagent" tool has no executor wired on this Runtime.',
         );
       }
-      requireBound(tool, "Dispatching a subagent");
+      // Bound to a board is enough: holding no step, the child's step goes on the board's top level.
+      requireBoard(tool, "Dispatching a subagent");
       // Yielding hangs a wait on this run's step: only a top-level run bound to a step has one to hang it on.
       if (args.yield === true && (input.waits === undefined || !input.waits.canPark)) {
         throw createPrologueError("TOOL_ARGUMENTS_INVALID",

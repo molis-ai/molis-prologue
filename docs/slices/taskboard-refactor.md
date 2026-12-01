@@ -100,7 +100,7 @@ Work 换包要改的见 [taskboard-run-board](./slimming-batch-113-work-swap/tas
 - **工具分两级。** 绑在板上就列出来：`board-open`、`board-plan`、`board-revise`、`board-report`、`board-wait`、`dispatch-subagent`、`session-send`、`session-inject`。其中后五样要持着一步，没持时直调报 `TASKBOARD_NOT_BOUND`（说「没持步骤」）。没绑板的跑里这些都不列，直调报 `TASKBOARD_NOT_BOUND`。`board-read` 谁都能读。
 - **`board-open`。** 二选一：`node`（板上一步现成的，轮到它、归自己或没人），或 `id` + `title` + `onFailure`（可选 `dependsOn`、`parent`、`version`）开一步新的，负责人是这个会话。拒绝：手上那一步还没结束（`TASKBOARD_CONFLICT`）；这一跑派出的孩子还在跑（`TASKBOARD_CONFLICT`，孩子的步骤在手上那一步底下）；另一次 `board-open` 还在进行（`TASKBOARD_CONFLICT`）；两种都给（`TOOL_ARGUMENTS_INVALID`）；新的一步依赖没都成功（`TASKBOARD_CONFLICT`，一步都不写）；编号重了、版本旧（板存储的码）；现成的那一步没就绪、写着别人（同开跑的核对）。新加的一步开不了尝试就取消它，开了尝试没绑上就把尝试收成 `refused`。
 - **`board-report` 报持着的那一步，或它直接底下交回自己的一步。** 持着 P 的跑能报 P 直接底下、负责人是本会话、此刻没有活着（`dispatching` / `running`）或待对账尝试的步骤——孩子没做完交回来的那一步，父亲自己接着做完，或再派一次。和「放下」同一条范围规则，由板存储判（`report` 带 `scope` 时）。孙步骤、别人名下或没定负责人的、有尝试在跑的报 `TASKBOARD_NOT_ASSIGNED`；别的板报 `TASKBOARD_NOT_ASSIGNED`；没持报 `TASKBOARD_NOT_BOUND`。
-- **开场一行。** 绑在板上的顶层跑，动态区一行写板和持着的那一步（`Task board "<id>"; you hold step "<node>".` 或 `you hold no step.`），只有编号。孩子仍用派出时那段说明。
+- **开场一行。** 绑在板上的顶层跑，动态区一行写板和持着的那一步（`Task board "<id>"; you hold step "<node>".` 或 `you hold no step.`），只有编号。孩子仍用派出时那段说明（T3b 起孩子也有这一行）。
 - **`board-read` 显示父步骤**（`under <parent>`）和放下的标记（`[failed, put down]`）。
 - **放下（`abandon`）。** 只对失败的步骤。它仍是 `failed`，记 `abandoned: { atMs, note, session? | app? }`（何时、为什么、谁）和一条进展，什么都不删；它上面那一步检查「底下有失败的」时不再算它。**只改这一条**：依赖它的步骤照它失败时的失败策略原样留着，不因放下变成可开工。重试（`retry`）或续跑重开清掉标记；续跑一次没开成放回去时标记跟着回来。
   - 谁能放下：App（`app: true`），任何一步；或持着它**直接**上面那一步的那一跑（`scope`）。孙步骤失败，由持着它父步骤的一方放下，或那个父步骤自己报失败、再由上面一层放下它。顶层的步骤上面没有步骤，模型那条路放不下，只有 App 能放。
@@ -112,9 +112,61 @@ Work 换包要改的见 [taskboard-run-board](./slimming-batch-113-work-swap/tas
 
 **删掉的。** 板存储里「一个 Run 只许一次尝试」的判断（换成「同一时刻一次」）；`checkCollaboration` / `freezeCollaboration` 里「必须有 `node`」那一支。
 
-**没做的（归 T3b）。** 孩子挂板顶层、权威根换起点、孩子在自己那一步底下拆步骤、删 `DISPATCHER_ONLY_TOOLS`。T3a 里孩子拿不到 `board-open`（和 `board-plan` / `board-revise` 一样留在派出者手里），孩子持的就是派给它的那一步。
+**没做的（归 T3b，已在下一节做完）。** 孩子挂板顶层、权威根换起点、孩子在自己那一步底下拆步骤、删 `DISPATCHER_ONLY_TOOLS`。T3a 里孩子拿不到 `board-open`（和 `board-plan` / `board-revise` 一样留在派出者手里），孩子持的就是派给它的那一步；开场一行只给顶层跑；`dispatch-subagent` 要持着一步。
 
 **验证。** `taskboard-abandon.test.ts`（放下的每一种拒绝、上面那一步报得成成功、重试清标记、续跑放回带回标记）；`taskboard-generation.test.ts`（同一个 Run 同一时刻一次尝试）；`board-tools.test.ts`（只绑板、`board-open` 开新的与接现成的、`board-open` 的每一种拒绝、工具放下）；`agent-collaboration.test.ts`（两级工具、开场一行）；`subagent-dispatch.test.ts`（孩子还在跑时 `board-open` 被拒）。
 
 Work 换包要改的见 [taskboard-binding-tiers](./slimming-batch-113-work-swap/taskboard-binding-tiers.md)。
+
+## T3b 孩子上板与权威根
+
+**在长期方案里的位置。** 任务板的终态是：一种板、一个写主人（板存储，主流程经 `RunBoard`、App 经 `runtime.boards`），一跑经绑定（板，可选持一步）碰板，模型只经板工具改板。T3b 收的是「子任务怎样上板、谁的权威算数」这一段：
+
+- 入口：模型的 `dispatch-subagent` 与板工具（经工具面 `TaskBoardSurface`）；App 的 `startAgentRun({ collaboration })` 与 `collaborationHost.admitDispatch`。
+- 谁持有事实：步骤、尝试、代次在板存储；一跑绑哪张板在开始配方（`frozen.collaboration`）；孩子的权威（板、步骤、代次、`fromBoard`）在子任务登记表。
+- 删掉的路：孩子的板工具在角色 / 名单收窄之外再过一道「派出者专用」的扣留（`DISPATCHER_ONLY_TOOLS`）；「派子任务必须持着一步」那一支；开场一行「只给顶层跑」那一支。
+- 唯一留下的路：孩子的工具一个来路（父亲 ∩ 请求 ∩ 角色）；孩子改板的地板一处（工具面 `within(reach)`）；孩子的步骤由一处定（`SubagentPlacement.planStep`，按这一跑持没持步骤分两种）；孩子的权威由一处核到根（`assertSubagentAuthority`）。没有过渡开关，换包时就是这个形状。
+
+**调用方现在能做什么。** 只绑板、没持步骤的跑也能派子任务：孩子的步骤开在板顶层（新的一步，或点名一步顶层就绪、归自己或没人的）。子任务和别的工具一样承接父亲的 `board-plan` / `board-revise` / `board-open`（名单、档案照常收窄），在派给它的那一步底下拆步骤、接自己拆出来的步骤；出了那一步一律被拒。子任务开跑时也收到开场一行（绑哪张板、持哪一步）。
+
+**调用链与写主人。** 写主人仍是板存储。
+
+- 派出：`dispatch-subagent` → 执行体只核「绑在板上」（`requireBoard`，不再要持着一步）→ `SubagentPlacement.planStep`：持着一步照旧（新步骤在它底下、点名的在它子树里）；没持时板取自开始配方 `frozen.collaboration.board`，新步骤的编号就是子键、没有 `parent`，点名的必须在顶层（否则 `TASKBOARD_NOT_ASSIGNED`）。`giveStep` 的写入这时不带 `scope`（没持步骤就没有位置可核）。App 复核（`admitDispatch`）收到的 `parent` 没有 `node`。孩子没做完，那一步交还派出的会话（顶层没有上面那一步可问）。
+- 孩子的地板：装配根给子任务那一跑的工具面一个 `reach`（开始配方里派给它的那一步）；工具面的 `plan` / `add` / `rewire` / `reassign` / `handOver` / `abandon` / `open` 先核：新加的步骤要落在那一步底下（同一批里的新步骤可以互相挂），改、接、放下的步骤要在那一步底下，否则 `TASKBOARD_NOT_ASSIGNED`，一笔不写。`report` 不另加：板存储的范围（持着的那一步或它直接底下交回本会话的一步）已经在那一步之内。顶层跑不给 `reach`，规则照 T3a。
+- 开场一行：`start-agent-run.ts` 不再按 `lineageDepth > 0` 排除子任务。
+
+**权威链（单独审）。** 子任务的权威（`SubagentAuthority`：板、步骤、代次）在每次续跑、发信、转向、App 继续时由 `assertSubagentAuthority` 从孩子往上核到根：
+
+1. 每一层核自己那一步：板在、那一步的代次没变（`assertScope`）、负责人还是这个孩子或它的派出会话。
+2. 往上找派出它的孩子（按会话与 Run），找到就核那一层。
+3. 到了顶层派出者：
+   - 派出时持着一步：根是那一跑的尝试（`attemptOf(parentRun)` + `assertScope`），和原来一样。
+   - **派出时没持步骤（新）**：权威上记 `fromBoard: true`，根就是那张板——第 1 步已经核过板在、孩子那一步没换手，不再找父那一跑的尝试（它没有，之后接了别的步骤也不相干）。
+   - 没有 `fromBoard`、父那一跑又没有尝试：`TASKBOARD_NOT_BOUND`，和原来一样。
+4. 迟到结果不改写换代尝试这条底线不变：按格的代次守（第 1 步）。
+
+`fromBoard` 随登记表落盘（`authority` 原样存取），重启后照样认。
+
+**行为。**
+
+- **`dispatch-subagent` 只要绑板。** 持步骤的工具剩四样：`board-report`、`board-wait`、`session-send`、`session-inject`。`yield` 仍只给持着一步的顶层跑（等待要挂在一步上）。
+- **孩子的板工具和别的工具一个来路。** 删 `DISPATCHER_ONLY_TOOLS`：孩子承接父亲这一跑授权的 `board-plan` / `board-revise` / `board-open`，派出名单和档案照常收窄；名单里没有它们，孩子仍有随步骤给的 `board-read` / `board-report`。给不给由 App 的角色工具集决定，SDK 只守地板。
+- **`board-open` 的 `effectKind` 核过，仍是 `read`。** 按用户裁决 `T-02`（[工具闭集](../product/requirements/modules/tool/system.md)）：板工具只改这台 Runtime 自己的协作状态，不碰盘外、不出网，所以标 `read`、不造 Effect、不弹审批；谁能改板由 App 的权限层判断。`board-open` 和 `board-plan` / `board-revise` / `board-report` / `board-wait` 一样，分叉的排除名单对五样一视同仁（「标了 `read` 却会改状态」），不是只给它补的洞。只把它改成 `local_write` 会让 `ask-all` 档位下它弹审批，违背 `T-02`；要改得五样一起改、先改裁决。
+- **子任务开场也有那一行**：`Task board "<id>"; you hold step "<node>".`，后面才是派出时那段步骤说明。
+
+**设计取舍（不是防写坏，是产品选择）。** 下面三条是 T3a 定的，照实列出：
+
+- 手上那一步没结束不许接下一步（`board-open` 报 `TASKBOARD_CONFLICT`）：一跑同一时刻只是一步的执行者，进展、等待、接续都挂在那一步上。
+- 新步骤的依赖没都成功就拒（一步都不写）：`board-open` 接上就开跑，依赖没成的步骤开跑等于跳过依赖。
+- 这一跑派出的孩子还在跑就拒 `board-open`：孩子的权威根是这一跑持着的那一步，换步骤会让孩子的权威核不过。
+
+**四层（§3.7）。** 硬边界：子任务只在派给它的那一步底下加、改、接、放下步骤；权威链核到根。App 配置：孩子拿不拿板工具由角色工具集和派出名单定；`maxDepth` 管能不能再往下派（默认 3，不变）。插件、终端用户：无新增。
+
+**删掉的。** `DISPATCHER_ONLY_TOOLS`；开场一行的 `lineageDepth > 0` 排除；`SubagentPlacement.planStep` 里「没持步骤就 `TASKBOARD_NOT_BOUND`」那一支（改成没绑板才报）。
+
+**没做的。** `takeUpStep` 与派子任务的两笔写并进 T4 的一笔写；跨板到 T4。
+
+**验证。** `taskboard-child-steps.test.ts`：只绑板的跑派子任务（点名非顶层被拒、新步骤在顶层、App 复核看不到 `node`、权威带 `fromBoard`、孩子收到开场一行）；孩子在自己那一步底下拆两层、出了那一步的六种写法（顶层加、挂到别人底下、改依赖、`board-revise` 加、`board-open` 接、`board-open` 开顶层）一律 `TASKBOARD_NOT_ASSIGNED`、板上不留；权威根：从板派出的没有尝试也核得过、换手后 `TASKBOARD_STALE_GENERATION` / `TASKBOARD_NOT_ASSIGNED`、没有 `fromBoard` 仍 `TASKBOARD_NOT_BOUND`。去掉 `reach` 接线、去掉 `fromBoard` 那一支都会让用例变红。`subagent-inherit.test.ts`：分叉拿不到改状态的工具（含 `board-open`）；普通孩子承接三件板工具、点名只收窄。`agent-collaboration.test.ts`：没持步骤时 `dispatch-subagent` 进执行体。`subagent-node.live.test.ts`：孩子的第一条系统消息是开场一行。
+
+Work 换包要改的见 [taskboard-child-steps](./slimming-batch-113-work-swap/taskboard-child-steps.md)。
 

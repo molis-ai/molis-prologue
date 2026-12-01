@@ -307,10 +307,33 @@ export function taskBoardSurface(deps: {
   readonly collaboration?: () => RunBinding | undefined;
   /** `board-open` for the run this surface serves. Not given (outside a run): the tool is unavailable. */
   readonly open?: TaskBoardSurface["open"];
+  /**
+   * A subagent's run: the step it was given. It adds steps only under it and changes, takes up or puts down only steps
+   * below it (`TASKBOARD_NOT_ASSIGNED`, nothing written). Not given (a top-level run): the board's own rules only.
+   */
+  readonly reach?: { readonly board: string; readonly node: string };
   readonly now: () => Promise<number>;
 }): TaskBoardSurface {
   const { boards, characters, limits, by } = deps;
   const at = (board: string): ExactRef<"task-board"> => mintRef("task-board", board);
+  /** A subagent's floor: `added` sit under its step (new ones may sit under each other), `changed` are below it. */
+  const within = (board: string, input: { readonly added?: readonly { readonly id: string; readonly parent?: string }[]; readonly changed?: readonly string[] }): void => {
+    const reach = deps.reach;
+    if (reach === undefined) return;
+    const refuse = (id: string): never => {
+      throw createPrologueError("TASKBOARD_NOT_ASSIGNED", `"${id}" is not under "${reach.node}", the step you were given; a subagent adds and changes steps only under its own. Nothing changed.`);
+    };
+    if (board !== reach.board) refuse(input.added?.[0]?.id ?? input.changed?.[0] ?? board);
+    const parents = new Map(boards.get(at(board)).nodes.map((node) => [node.id, node.parent]));
+    for (const node of input.added ?? []) parents.set(node.id, node.parent);
+    const below = (id: string): boolean => {
+      for (let step = parents.get(id), hops = 0; step !== undefined && hops <= parents.size; step = parents.get(step), hops += 1) {
+        if (step === reach.node) return true;
+      }
+      return false;
+    };
+    for (const id of [...(input.added ?? []).map((node) => node.id), ...(input.changed ?? [])]) if (!below(id)) refuse(id);
+  };
   /**
    * 这一次改图带的位置。改的就是绑定的那块板：位置交给存储，和写入在同一个原子步里核；改的是别的板：
    * 先在**同一个同步段里**问绑定的那块板认不认这一代，再写——
@@ -340,6 +363,7 @@ export function taskBoardSurface(deps: {
       for (const node of input.nodes) {
         known(node.assignee);
       }
+      within(input.board, { added: input.nodes });
       const ref = at(input.board);
       return boards.add({
         ref,
@@ -377,6 +401,7 @@ export function taskBoardSurface(deps: {
     },
     add: async (input) => {
       for (const node of input.nodes) known(node.assignee);
+      within(input.board, { added: input.nodes });
       return boards.add({
         ref: at(input.board),
         expectedVersion: input.version,
@@ -385,8 +410,9 @@ export function taskBoardSurface(deps: {
         ...placed(input.board),
       });
     },
-    rewire: async (input) =>
-      boards.rewire({
+    rewire: async (input) => {
+      within(input.board, { changed: [input.node] });
+      return boards.rewire({
         ref: at(input.board),
         expectedVersion: input.version,
         nodeId: input.node,
@@ -394,8 +420,15 @@ export function taskBoardSurface(deps: {
         ...(input.origins === undefined ? {} : { origins: input.origins }),
         limits,
         ...placed(input.board),
-      }),
-    ...(deps.open === undefined ? {} : { open: deps.open }),
+      });
+    },
+    ...(deps.open === undefined ? {} : {
+      open: (step) => {
+        const reach = deps.reach;
+        if (reach !== undefined) within(reach.board, "node" in step ? { changed: [step.node] } : { added: [step.add] });
+        return deps.open!(step);
+      },
+    }),
     abandon: async (input) => {
       const atMs = await deps.now();
       const bound = deps.collaboration?.();
@@ -405,6 +438,7 @@ export function taskBoardSurface(deps: {
       if (bound.board !== input.board) {
         throw createPrologueError("TASKBOARD_NOT_ASSIGNED", "A run puts down only steps directly under the step it holds, on its own board; nothing changed.");
       }
+      within(input.board, { changed: [input.node] });
       const session = deps.session?.();
       return boards.abandon({
         ref: at(input.board),
@@ -422,6 +456,7 @@ export function taskBoardSurface(deps: {
       return deps.name?.(assignee) ?? (assignee.kind === "character" ? assignee.id : describeAssignee(assignee));
     },
     handOver: async (input) => {
+      within(input.board, { changed: [input.node] });
       const session = deps.session?.();
       if (session === undefined) {
         throw createPrologueError("TOOL_UNAVAILABLE", "Only a run in a session can hand its steps to another session.");
@@ -441,6 +476,7 @@ export function taskBoardSurface(deps: {
     },
     reassign: async (input) => {
       known(input.assignee);
+      within(input.board, { changed: [input.node] });
       return boards.reassign({
         ref: at(input.board),
         expectedVersion: input.version,

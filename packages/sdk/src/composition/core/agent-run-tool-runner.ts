@@ -203,6 +203,7 @@ export function wireToolRunner(
         session: () => session.ref,
         collaboration: () => runCells.collaboration?.binding,
         openStep,
+        ...(lineageDepth >= 1 && frozen.collaboration?.node !== undefined ? { reach: { board: frozen.collaboration.board, node: frozen.collaboration.node } } : {}),
         // A subagent reads by the reference the model got when dispatching it; a subagent's dispatcher, as such.
         name: (assignee) => {
           if (assignee.kind !== "session") return undefined;

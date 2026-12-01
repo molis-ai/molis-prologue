@@ -67,9 +67,6 @@ export function childPlacement(input: {
   };
 }
 
-/** Planning, revising and taking up other steps stay with the dispatcher: a child holds the step it was given. */
-const DISPATCHER_ONLY_TOOLS: readonly string[] = ["board-plan", "board-revise", "board-open"];
-
 /**
  * Declared `read` but they change state — stop a command, write the board, start sessions or subagents, steer another
  * run, swap the role, leave plan mode. A read-only fork only observes, so it never gets them.
@@ -96,11 +93,12 @@ export function childEnvelope(input: {
   readonly hasPlacement: boolean;
 }): { readonly request: SubagentRequest; readonly effective: EffectivePermissions; readonly childBoardTools: readonly string[] } {
   let request = input.request;
-  const parentTools = input.parentTools.filter((name) => !DISPATCHER_ONLY_TOOLS.includes(name));
+  const parentTools = input.parentTools;
   /*
    * A child bound to a step gets the two board tools for **that step**, from the dispatcher, even when the App's own
    * tool list does not name them: reading its step and reporting on it is how the step comes back, and neither tool
-   * touches a directory. Planning and revising stay with the dispatcher (`BOARD_TOOL_NAMES` minus these two).
+   * touches a directory. Planning, revising and taking up steps come the way every other tool does (the parent's list,
+   * narrowed by the request and the role); the child uses them only under its own step (`childReach`).
    */
   const childBoardTools = input.hasPlacement && request.cacheSafeFork !== true
     ? BOARD_TOOL_NAMES.filter((name) => name === "board-read" || name === "board-report")
@@ -156,7 +154,7 @@ export function roleToolNames(runtime: Runtime, character: ExactRef<"character">
 export async function openDispatchIntent(input: {
   readonly store: RunBoard;
   readonly now: () => Promise<number>;
-  readonly plan: { readonly ref: ExactRef<"task-board">; readonly scope: { readonly node: string } };
+  readonly plan: { readonly ref: ExactRef<"task-board">; readonly scope: { readonly node: string } | undefined };
   readonly step: { readonly node: string };
   readonly child: ExactRef<"session">;
   readonly character?: ExactRef<"character">;
@@ -183,7 +181,7 @@ export async function openDispatchIntent(input: {
       .admitDispatch({
         board: input.plan.ref.id,
         node: input.step.node,
-        parent: { board: input.plan.ref.id, node: input.plan.scope.node, session: input.parentSession, run: input.parentRun },
+        parent: { board: input.plan.ref.id, ...(input.plan.scope === undefined ? {} : { node: input.plan.scope.node }), session: input.parentSession, run: input.parentRun },
         child: { session: input.child },
         key: input.requestKey,
         ...(input.character === undefined ? {} : { character: input.character }),

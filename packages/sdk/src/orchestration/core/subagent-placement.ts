@@ -48,25 +48,39 @@ export const passSteps = async (input: {
   }
 };
 export class SubagentPlacement {
-  constructor(private readonly deps: { readonly session: ExactRef<'session'>; readonly parentCharacter?: () => ExactRef<'character'> | undefined; readonly collaboration?: () => RunBinding | undefined; readonly boards?: PlacementBoards }) { }
+  constructor(private readonly deps: {
+    readonly session: ExactRef<'session'>;
+    readonly parentCharacter?: () => ExactRef<'character'> | undefined;
+    /** The step this run holds now, if any. */
+    readonly collaboration?: () => RunBinding | undefined;
+    /** The board this run is bound to (fixed for the run), holding a step or not. */
+    readonly board?: string;
+    readonly boards?: PlacementBoards;
+  }) { }
   private parentHolds = (assignee: BoardAssignee | undefined): boolean =>
     assignee === undefined ||
     (assignee.kind === "session" && assignee.id === this.deps.session.id) ||
     (assignee.kind === "character" && assignee.id === this.deps.parentCharacter?.()?.id);
+  /**
+   * The child's step, checked in full before anything is written. A run holding a step gives one below it: a new one under
+   * it, or a named one in its subtree. A run bound to the board and holding none gives one on the board's top level: a new
+   * one there, or a named top-level one. Either way a named step must be ready and the run's or no one's.
+   */
   planStep = (request: SubagentRequest) => {
     const bound = this.deps.collaboration?.();
-    if (bound === undefined) {
-      throw createPrologueError("TASKBOARD_NOT_BOUND", "Dispatching a subagent needs a run bound to a task-graph node; nothing was dispatched.");
+    const board = bound?.board ?? this.deps.board;
+    if (board === undefined) {
+      throw createPrologueError("TASKBOARD_NOT_BOUND", "Dispatching a subagent needs a run bound to a task board; nothing was dispatched.");
     }
     const boards = this.deps.boards;
     if (boards === undefined) {
       throw createPrologueError("TOOL_UNAVAILABLE", "This Runtime has no task boards; a subagent cannot be given a step.");
     }
-    const ref = mintRef("task-board", bound.board);
+    const ref = mintRef("task-board", board);
     const held = boards.store.get(ref);
-    const scope: BoardScope = { node: bound.node, generation: bound.generation };
+    const scope: BoardScope | undefined = bound === undefined ? undefined : { node: bound.node, generation: bound.generation };
     if (request.node === undefined) {
-      const id = `${bound.node}.${request.idempotencyKey}`;
+      const id = bound === undefined ? request.idempotencyKey : `${bound.node}.${request.idempotencyKey}`;
       if (held.nodes.some((one) => one.id === id)) {
         throw createPrologueError(
           "TASKBOARD_CONFLICT",
@@ -80,12 +94,14 @@ export class SubagentPlacement {
       throw createPrologueError("TASKBOARD_NOT_FOUND", `This board has no step "${request.node}".`);
     }
     const under = (id: string | undefined, hops = 0): boolean => {
-      if (id === undefined || hops > held.nodes.length) return false;
+      if (id === undefined || hops > held.nodes.length || bound === undefined) return false;
       if (id === bound.node) return true;
       return under(held.nodes.find((one) => one.id === id)?.parent, hops + 1);
     };
-    if (node.id === bound.node || !under(node.parent)) {
-      throw createPrologueError("TASKBOARD_NOT_ASSIGNED", `"${node.id}" is not under the step this run is bound to; a subagent only takes on steps below yours.`);
+    if (bound === undefined ? node.parent !== undefined : node.id === bound.node || !under(node.parent)) {
+      throw createPrologueError("TASKBOARD_NOT_ASSIGNED", bound === undefined
+        ? `"${node.id}" sits under "${node.parent}"; holding no step, a run hands a subagent only a top-level step.`
+        : `"${node.id}" is not under the step this run is bound to; a subagent only takes on steps below yours.`);
     }
     if (node.state !== "ready") {
       throw createPrologueError("TASKBOARD_CONFLICT", `"${node.id}" is ${node.state}; a subagent takes on a ready step.`);
@@ -111,15 +127,16 @@ export class SubagentPlacement {
        * 新步骤的失败策略跟着派出方那一步走：那一步进图时谁（App、人或计划）定的，孩子那一小步照样用，不另写死一种。
        * 派出方那一步已经不在（读不到）时退到最保守的「卡住等人」。
        */
-      const onFailure = plan.boards.store.get(plan.ref).nodes.find((one) => one.id === plan.scope.node)?.onFailure ?? "block-for-human";
+      const above = plan.scope?.node;
+      const onFailure = (above === undefined ? undefined : plan.boards.store.get(plan.ref).nodes.find((one) => one.id === above)?.onFailure) ?? "block-for-human";
       let generation = 0;
       for (let attempt = 0;;attempt += 1) {
         try {
           const committed = await plan.boards.store.add({
             ref: plan.ref,
             expectedVersion: plan.boards.store.get(plan.ref).version,
-            nodes: [{ id, title, dependsOn: [], onFailure, parent: plan.scope.node, assignee: childRef }],
-            scope: plan.scope,
+            nodes: [{ id, title, dependsOn: [], onFailure, ...(above === undefined ? {} : { parent: above }), assignee: childRef }],
+            ...(plan.scope === undefined ? {} : { scope: plan.scope }),
             limits: plan.boards.limits,
           });
           generation = committed.nodes.find(one => one.id === id)!.generation;
@@ -138,7 +155,7 @@ export class SubagentPlacement {
             ref: plan.ref,
             nodeId: id,
             to: "cancelled",
-            scope: plan.scope,
+            ...(plan.scope === undefined ? {} : { scope: plan.scope }),
           }).catch(() => undefined);
         },
       };
@@ -152,7 +169,7 @@ export class SubagentPlacement {
       ids: [named.id],
       to: () => childRef,
       note: `taken on by subagent "${key}"`,
-      scope: plan.scope,
+      ...(plan.scope === undefined ? {} : { scope: plan.scope }),
       mayPass: (node) => {
         if (node.state !== "ready" || !this.parentHolds(node.assignee)) {
           throw createPrologueError(
