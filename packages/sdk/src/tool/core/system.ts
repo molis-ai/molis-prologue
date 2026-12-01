@@ -157,7 +157,7 @@ export type SystemToolName = (typeof SYSTEM_TOOL_NAMES)[number];
  * `TASKBOARD_NOT_BOUND`，零派出、零改图（[统一协作合同](../../../../../docs/slices/taskboard-collaboration.md)「绑定」）。
  * `board-read` 不在内，谁都能读。
  *
- * 绑了板就都列出来，因为跑中途可以 `board-open` 接一步。其中五样还要**持着一步**：`board-report`（只报持着的那一步）、
+ * 绑了板就都列出来，因为跑中途可以 `board-open` 接一步。其中五样还要**持着一步**：`board-report`（报持着的那一步，或它直接底下、交回本会话、没人在做的一步）、
  * `board-wait`（等待挂在持着的那一步上）、`dispatch-subagent`（孩子的步骤开在它底下）、`session-send` / `session-inject`
  * （信的位置从持着的那一步派生）——没持步骤时直调报 `TASKBOARD_NOT_BOUND`。
  */
@@ -953,7 +953,9 @@ const BLUEPRINTS: readonly Blueprint[] = [
     description:
       "Report progress on the step you hold, and optionally move it to its next state. This is how the " +
       "other characters see what you are doing — a step with no notes looks the same to them whether " +
-      "you are halfway through it or have not started. Refused if you hold no step or name another one.",
+      "you are halfway through it or have not started. You can also finish a step directly under yours " +
+      "that is back with you (a subagent left it unfinished): report on it the same way. Refused if you " +
+      "hold no step, or the step is further down, someone else's, or still being worked on.",
     parameters: {
       type: "object",
       properties: {

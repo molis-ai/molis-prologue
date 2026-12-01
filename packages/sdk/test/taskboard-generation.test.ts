@@ -93,9 +93,9 @@ describe("节点的执行代次：只在权威换手时加一（P2b）", () => {
     await expect(boards.transition({ ref: board.ref, expectedVersion: v, nodeId: "x", to: "cancelled", scope: stale })).rejects.toMatchObject(rejected);
     await expect(boards.handOver({ ref: board.ref, expectedVersion: v, nodeId: "x", from: undefined, to: me, note: "x", atMs: 3, scope: stale })).rejects.toMatchObject(rejected);
     expect(boards.get(board.ref)).toEqual(before);
-    // 位置对的照常：持有新代次的可以改。
+    // 位置对的照常：持有新代次的可以报它持着的那一步。
     const current = { node: "mine", generation: 2 };
-    const ok = await boards.report({ ref: board.ref, expectedVersion: v, nodeId: "x", by: undefined, note: "新持有者", atMs: 4, scope: current });
+    const ok = await boards.report({ ref: board.ref, expectedVersion: v, nodeId: "mine", by: undefined, session: other, note: "新持有者", atMs: 4, scope: current });
     expect(ok.version).toBe(v + 1);
     // 绑定的节点不存在：同样是过期的位置。
     await expect(boards.report({ ref: board.ref, expectedVersion: ok.version, nodeId: "x", by: undefined, note: "?", atMs: 5, scope: { node: "gone", generation: 1 } })).rejects.toMatchObject(rejected);

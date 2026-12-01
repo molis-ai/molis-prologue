@@ -188,7 +188,7 @@ describe("taskboard-generation", () => {
         // 重开后还能接着走：旧持有者的位置已经过期，新持有者的位置有效，同一个 Run 不能再当别的尝试。
         await expect(second.boards.report({ ref: back.ref, expectedVersion: back.version, nodeId: "b", by: undefined, note: "旧的", atMs: 50,
           scope: { node: "a", generation: 1 } })).rejects.toMatchObject({ code: "TASKBOARD_STALE_GENERATION" });
-        const ok = await second.boards.report({ ref: back.ref, expectedVersion: back.version, nodeId: "b", by: undefined, note: "新的", atMs: 51,
+        const ok = await second.boards.report({ ref: back.ref, expectedVersion: back.version, nodeId: "a", by: undefined, session: other, note: "新的", atMs: 51,
           scope: { node: "a", generation: 2 } });
         await expect(runBoardOf(second).beginAttempt({ ref: ok.ref, expectedVersion: ok.version, nodeId: "b",
           attempt: { session: other, run: mintRef("run", "r-1"), requestKey: "dispatch-b" }, atMs: 60 })).rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });

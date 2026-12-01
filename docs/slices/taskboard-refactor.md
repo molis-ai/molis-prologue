@@ -14,9 +14,9 @@
 |---|---|---|
 | T1 板的核心 | 合成一种板，`open({ key })` 取代 `admit`，整组 `add`，父步骤规则，开尝试时拒依赖未满足，App 报告人，删 `TASKBOARD_TERMINAL` | #220 |
 | T2 主流程窄口 `RunBoard` | 主流程碰板只经一个口；只给主流程用的方法从 `runtime.boards` 收走 | T1 |
-| T3a 绑定分级与工具 | `collaboration: { board, node? }`，一跑同一时刻持一步、`board-open` 换持有的格，工具分两级，`board-report` 只报持着的那一步，开场一行说明，`board-read` 显示父步骤，放下失败的子步骤（`abandon`） | T2 |
+| T3a 绑定分级与工具 | `collaboration: { board, node? }`，一跑同一时刻持一步、`board-open` 换持有的格，工具分两级，`board-report` 报持着的那一步或它直接底下交回自己的一步，开场一行说明，`board-read` 显示父步骤，放下失败的子步骤（`abandon`） | T2 |
 | T3b 孩子上板与权威根 | 派出者没持步骤时孩子的步骤开在板顶层，孩子的权威改从派出者绑的板核起（单独审），孩子在自己那一步底下拆步骤、删 `DISPATCHER_ONLY_TOOLS` | T3a |
-| T4 跨板 | `createRuntime({ boardAccess })`，跨板交办走 `board-plan` + `from`，删 `shareBoard`；派子任务一笔写（加孩子那一步与开尝试同一次写入，从 T5 移来，可单开小 PR，换包前合入） | T1、T3 |
+| T4 跨板 | `createRuntime({ boardAccess })`，跨板交办走 `board-plan` + `from`，删 `shareBoard`；派子任务与 `board-open` 开新步骤一笔写（加那一步与开尝试同一次写入；派子任务从 T5 移来，`board-open` 从 T3a 来；可单开小 PR，换包前合入） | T1、T3 |
 | T5 每格单独存 | 只到板的落盘：板头一行加每格一行（`putBatch` 一次提交），新增 `boards.remove(ref)`；续跑记录随那一格落盘、重启放回，带「交回之后、起跑之前重启」的测试（T2 留下）；`appFace` / `appBoards` 两处列的 App 那一面名字收成一份。不碰 `subagent-placement` / `subagent-dispatch*` | T1、T2 |
 | T6 起步加速 | 幂等一笔写、分叉不排父写队、身份记录不挡起跑 | 无 |
 
@@ -99,7 +99,7 @@ Work 换包要改的见 [taskboard-run-board](./slimming-batch-113-work-swap/tas
 - **一跑同一时刻持一步。** 板存储的 Run → 尝试索引原来一个 Run 只许一次尝试；现在是「同一时刻一次」：上一次尝试还活着（`dispatching` / `running`）或结果未知待对账（`needs-reconciliation`）时开别处的报 `TASKBOARD_CONFLICT`，收场之后接得了下一步，`attemptOf(run)` 回最新那次。这就是「这一跑绑在哪、最后持哪一步」的记录：App 按 Run 用 `attemptOf` 查得到。
 - **工具分两级。** 绑在板上就列出来：`board-open`、`board-plan`、`board-revise`、`board-report`、`board-wait`、`dispatch-subagent`、`session-send`、`session-inject`。其中后五样要持着一步，没持时直调报 `TASKBOARD_NOT_BOUND`（说「没持步骤」）。没绑板的跑里这些都不列，直调报 `TASKBOARD_NOT_BOUND`。`board-read` 谁都能读。
 - **`board-open`。** 二选一：`node`（板上一步现成的，轮到它、归自己或没人），或 `id` + `title` + `onFailure`（可选 `dependsOn`、`parent`、`version`）开一步新的，负责人是这个会话。拒绝：手上那一步还没结束（`TASKBOARD_CONFLICT`）；这一跑派出的孩子还在跑（`TASKBOARD_CONFLICT`，孩子的步骤在手上那一步底下）；另一次 `board-open` 还在进行（`TASKBOARD_CONFLICT`）；两种都给（`TOOL_ARGUMENTS_INVALID`）；新的一步依赖没都成功（`TASKBOARD_CONFLICT`，一步都不写）；编号重了、版本旧（板存储的码）；现成的那一步没就绪、写着别人（同开跑的核对）。新加的一步开不了尝试就取消它，开了尝试没绑上就把尝试收成 `refused`。
-- **`board-report` 只报持着的那一步。** 报别的报 `TASKBOARD_NOT_ASSIGNED`，没持报 `TASKBOARD_NOT_BOUND`。孩子没做完交回来的那一步，父亲再派一次（它就绪、归自己，`dispatch-subagent node` 收）。
+- **`board-report` 报持着的那一步，或它直接底下交回自己的一步。** 持着 P 的跑能报 P 直接底下、负责人是本会话、此刻没有活着（`dispatching` / `running`）或待对账尝试的步骤——孩子没做完交回来的那一步，父亲自己接着做完，或再派一次。和「放下」同一条范围规则，由板存储判（`report` 带 `scope` 时）。孙步骤、别人名下或没定负责人的、有尝试在跑的报 `TASKBOARD_NOT_ASSIGNED`；别的板报 `TASKBOARD_NOT_ASSIGNED`；没持报 `TASKBOARD_NOT_BOUND`。
 - **开场一行。** 绑在板上的顶层跑，动态区一行写板和持着的那一步（`Task board "<id>"; you hold step "<node>".` 或 `you hold no step.`），只有编号。孩子仍用派出时那段说明。
 - **`board-read` 显示父步骤**（`under <parent>`）和放下的标记（`[failed, put down]`）。
 - **放下（`abandon`）。** 只对失败的步骤。它仍是 `failed`，记 `abandoned: { atMs, note, session? | app? }`（何时、为什么、谁）和一条进展，什么都不删；它上面那一步检查「底下有失败的」时不再算它。**只改这一条**：依赖它的步骤照它失败时的失败策略原样留着，不因放下变成可开工。重试（`retry`）或续跑重开清掉标记；续跑一次没开成放回去时标记跟着回来。

@@ -37,8 +37,8 @@ try {
   board = await runtime.boards.handOver({ ref: board.ref, expectedVersion: board.version, nodeId: "a", from: me, to: other, note: "to s-2", atMs: 20 });
   assert.equal(board.nodes[0].generation, 2);
   assert.equal(await codeOf(runtime.boards.report({ ref: board.ref, expectedVersion: board.version, nodeId: "b", by: undefined, note: "old holder", atMs: 21, scope: { node: "a", generation: 1 } })), "TASKBOARD_STALE_GENERATION");
-  board = await runtime.boards.report({ ref: board.ref, expectedVersion: board.version, nodeId: "b", by: undefined, note: "new holder", atMs: 22, scope: { node: "a", generation: 2 }, inputs: [ref(3)] });
-  assert.deepEqual(board.nodes[1].reports.at(-1).inputs, [ref(3)]);
+  board = await runtime.boards.report({ ref: board.ref, expectedVersion: board.version, nodeId: "a", by: undefined, session: other, note: "new holder", atMs: 22, scope: { node: "a", generation: 2 }, inputs: [ref(3)] });
+  assert.deepEqual(board.nodes[0].reports.at(-1).inputs, [ref(3)]);
 
   // New states and the explicit retry.
   board = await runtime.boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "b", to: "running" });

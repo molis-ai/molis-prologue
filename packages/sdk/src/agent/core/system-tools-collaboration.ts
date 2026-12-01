@@ -615,10 +615,10 @@ export function collaborationTools(tool: ToolContext) {
           return `board ${held.ref.id} at version ${String(held.version)}; you hold ${step?.node ?? "no step"}`;
         }
         default: {
-          // Only the step this run holds: a run reports on what it is doing, not on someone else's step.
+          // The step this run holds, or one right under it that is back with this session (the board checks which).
           const holding = requireBound(tool, "Reporting progress");
-          if (text(args.board, "board") !== holding.board || text(args.node, "node") !== holding.node) {
-            throw createPrologueError("TASKBOARD_NOT_ASSIGNED", `You hold "${holding.node}"; report on that step, not another. Nothing changed.`);
+          if (text(args.board, "board") !== holding.board) {
+            throw createPrologueError("TASKBOARD_NOT_ASSIGNED", `You hold "${holding.node}" on board ${holding.board}; report on that board. Nothing changed.`);
           }
           if (args.state === "ready") {
             const original = await board.read({ board: text(args.board, "board"), node: text(args.node, "node"), state: undefined, limit: undefined, cursor: undefined });
