@@ -127,8 +127,11 @@ export interface RegistryStore<T> {
     readonly row: RegistryRow<T> | undefined;
     readonly cost: Pick<RegistryScanCost, "metadataReads" | "bodyReads">;
   }>;
-  /** 这个作用域里的全部。**墓碑的不列。** */
-  list(scope: RegistryScope): Promise<readonly RegistryRow<T>[]>;
+  /**
+   * 这个作用域里的全部。**墓碑的不列。** 给了 `onUnreadable` 就逐行容错：读不出的那一行（正文坏了、信封坏了）不列、交给它
+   * （读得出行编号时带上），别的照常列；不给时一行坏了整次失败（原来的样子）。整种列不出来照旧失败。
+   */
+  list(scope: RegistryScope, options?: { readonly onUnreadable?: (rowId: string | undefined) => void }): Promise<readonly RegistryRow<T>[]>;
   /** One bounded Host page; empty scoped results can still have a continuation. */
   scan(scope: RegistryScope, query: { readonly limit: number; readonly cursor?: string; readonly signal?: AbortSignal }): Promise<RegistryScanPage<T>>;
   /** Same bounded page, but reject unclassifiable headers before scope filtering. No foreign bodies are read. */
@@ -555,6 +558,48 @@ async function listRegistryRows<T>(input: { readonly store: ScopedStorage; reado
   return Object.freeze(out);
 }
 
+/**
+ * 逐行容错的那一种列法：一页一页列元数据，每一行单独读；读不出的那一行交给 `onUnreadable`，别的照常。Host 报信封读不出的
+ * 编号按 `<作用域>.<行编号>.v<版本>` 认行编号，认不出交 `undefined`。列表本身失败照旧失败。
+ */
+async function listRegistryRowsTolerant<T>(input: { readonly store: ScopedStorage; readonly kind: string },
+  scope: RegistryScope, onUnreadable: (rowId: string | undefined) => void): Promise<readonly RegistryRow<T>[]> {
+  const want = scopeKey(scope);
+  const out: RegistryRow<T>[] = [];
+  const seenCursors = new Set<string>();
+  const rowIdOf = (recordId: string): string | undefined => {
+    const match = recordId.startsWith(`${want}.`) ? /^(.+)\.v\d+$/.exec(recordId.slice(want.length + 1)) : null;
+    return match?.[1];
+  };
+  let cursor: string | undefined;
+  for (;;) {
+    const page = await input.store.list(cursor === undefined ? { kind: input.kind, limit: 200 } : { kind: input.kind, limit: 200, cursor });
+    for (const record of page.records) {
+      if (record.tombstoned) continue;
+      if (!isPlainRecord(record.metadata) || record.metadata.scope !== want) {
+        if (!isPersistedRow(record.metadata) && rowIdOf(record.id) !== undefined) onUnreadable(rowIdOf(record.id));
+        continue;
+      }
+      try {
+        const row = await readRegistryRow<T>(input.store, input.kind, record.id);
+        if (row !== undefined) out.push(row);
+      } catch {
+        onUnreadable(typeof record.metadata.rowId === "string" ? record.metadata.rowId : rowIdOf(record.id));
+      }
+    }
+    for (const id of page.damaged ?? []) {
+      if (id.startsWith(`${want}.`)) onUnreadable(rowIdOf(id));
+    }
+    if (page.cursor === undefined) break;
+    if (seenCursors.has(page.cursor)) {
+      throw createPrologueError("HOST_RESPONSE_INVALID", "The storage list cursor did not advance.");
+    }
+    seenCursors.add(page.cursor);
+    cursor = page.cursor;
+  }
+  return Object.freeze(out);
+}
+
 /** Whole-App metadata coverage. No secure content is read by this maintenance port. */
 async function scanRegistryIdentities(input: { readonly store: ScopedStorageReader; readonly kind: string },
   { limit, cursor, signal }: { readonly limit: number; readonly cursor?: string; readonly signal?: AbortSignal }) {
@@ -730,7 +775,8 @@ export function createRegistryStore<T>(input: {
     scanValidated: (scope, query) => scanRegistryRows<T>(input, scope, query, true),
     scanIdentities: (query) => scanRegistryIdentities(input, query),
     inspectIdentity: (scope, id, version) => inspectRegistryIdentity(input, scope, id, version),
-    list: (scope) => listRegistryRows<T>(input, scope),
+    list: (scope, options) => options?.onUnreadable === undefined ? listRegistryRows<T>(input, scope)
+      : listRegistryRowsTolerant<T>(input, scope, options.onUnreadable),
     retire: (scope, id, version) => retireRegistryRow(input, scope, id, version),
     purge: (scope, id, version, options) => purgeRegistryRow(input, scope, id, version, options),
 

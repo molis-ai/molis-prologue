@@ -77,6 +77,8 @@ async function forEachRecord(
   store: ScopedStorageReader,
   kind: string,
   visit: (record: StorageRecord) => void | Promise<void>,
+  /** Host 报信封读不出的那几条（`StorageListPage.damaged`）：要知道「少了哪几条」的读者在这里收。 */
+  onDamaged?: (id: string) => void | Promise<void>,
 ): Promise<void> {
   let cursor: string | undefined;
   for (;;) {
@@ -86,6 +88,7 @@ async function forEachRecord(
     for (const record of page.records) {
       await visit(record);
     }
+    if (onDamaged !== undefined) for (const id of page.damaged ?? []) await onDamaged(id);
     if (page.cursor === undefined) {
       break;
     }
@@ -557,6 +560,18 @@ export async function listUnfinishedRuns(store: ScopedStorage, onSkipped?: (row:
       startedAtMs: held.startedAtMs,
       ...(held.parked === undefined ? {} : { parkedOn: held.parked.pending }),
     });
+  }, (id) => {
+    // 信封整个读不出：连元数据都没有，只知道盘上的编号（`<会话>.<跑>`）。照样报出来，调用方按编号认它是哪一跑。
+    onSkipped?.({ recordId: id });
+  });
+  return out;
+}
+
+/** 这条会话名下、信封读不出的那几条 Run 记录的盘上编号（`<会话>.<跑>`）。 */
+export async function listDamagedSessionRunIds(store: ScopedStorageReader, sessionId: string): Promise<readonly string[]> {
+  const out: string[] = [];
+  await forEachRecord(store, RUN_KIND, () => undefined, (id) => {
+    if (id.startsWith(`${sessionId}.`)) out.push(id);
   });
   return out;
 }
@@ -577,6 +592,11 @@ export async function listSessionRunRecords(
 /** 清掉这条 Session 名下的过程块和 Run 记录，包括还没到终态的。 */
 export async function purgeSessionRunRecords(store: ScopedStorage, sessionId: string, beforeWrite: () => void): Promise<void> {
   await discardSessionRunBlocks(store, sessionId, beforeWrite);
+  // 信封读不出的那几条墓碑不了（没有版本），整条删掉：会话都清了，它们不再算数。
+  for (const id of await listDamagedSessionRunIds(store, sessionId)) {
+    beforeWrite();
+    await store.discard({ kind: RUN_KIND, id });
+  }
   const records = await listSessionRunRecords(store, sessionId);
   for (const record of records) {
     if (!record.tombstoned) {

@@ -116,7 +116,7 @@ export {
   type SessionObjective,
 } from "./objective.js";
 
-export { interruptedRuns, closeInterruptedRun, type InterruptedRun, type RunRecoveryOperation, type RunRecoveryView, type SessionRecoveryReport } from "./recovery.js";
+export { interruptedRuns, closeInterruptedRun, dropUnreadableRun, type InterruptedRun, type RunRecoveryOperation, type RunRecoveryView, type SessionRecoveryReport, type UnreadableRunView } from "./recovery.js";
 export {
   entryData,
   assertEntryKey,

@@ -87,7 +87,8 @@ export interface SessionLinkRowStore {
     readonly shape: number;
     readonly value: StoredSessionLink;
   }): Promise<unknown>;
-  list(scope: { readonly kind: "global" }): Promise<readonly { readonly value: StoredSessionLink }[]>;
+  /** 给了 `onUnreadable` 就逐行容错：读不出的那一行不列、交给它（行编号就是被建的那条会话，读不出是 `undefined`）。 */
+  list(scope: { readonly kind: "global" }, options?: { readonly onUnreadable?: (rowId: string | undefined) => void }): Promise<readonly { readonly value: StoredSessionLink }[]>;
   /** 删掉这一行（不留墓碑）；没有这一行时什么都不做。 */
   purge(scope: { readonly kind: "global" }, id: string, version: number, options?: {
     readonly beforeCommit?: () => Promise<void | (() => void)>;
@@ -123,6 +124,35 @@ const ROW_SHAPE = 1;
 const wellFormed = (value: StoredSessionLink | undefined): value is StoredSessionLink =>
   typeof value?.session === "string" && value.session.length > 0 && typeof value.creator === "string" && value.creator.length > 0;
 
+/**
+ * 逐行容错地读一遍这张表：读得出、形状对的那几行，读不出或形状不对的那几条会话（`bad`），以及连是哪条会话都读不出的
+ * （`badAny`）。整张表列不出来是 `undefined`。
+ */
+async function readRows(store: SessionLinkRowStore): Promise<{
+  readonly rows: readonly StoredSessionLink[]; readonly bad: Set<string>; readonly kept: Set<string>; readonly badAny: boolean;
+} | undefined> {
+  const bad = new Set<string>();
+  let badAny = false;
+  let listed: readonly { readonly value: StoredSessionLink }[];
+  try {
+    listed = await store.list(SCOPE, { onUnreadable: (rowId) => { if (rowId === undefined) badAny = true; else bad.add(rowId); } });
+  } catch {
+    return undefined;
+  }
+  const rows: StoredSessionLink[] = [];
+  for (const { value } of listed) {
+    const raw: { readonly session?: unknown } | undefined = value;
+    if (wellFormed(value)) {
+      rows.push(value);
+      continue;
+    }
+    const session = typeof raw?.session === "string" && raw.session.length > 0 ? raw.session : undefined;
+    if (session === undefined) badAny = true;
+    else bad.add(session);
+  }
+  return { rows, bad, kept: new Set(), badAny };
+}
+
 export function createSessionCreatorLinks(input: { readonly store?: SessionLinkRowStore }): SessionCreatorLinks {
   const creators = new Map<string, string>();
   const unplaced = new Set<string>();
@@ -146,42 +176,51 @@ export function createSessionCreatorLinks(input: { readonly store?: SessionLinkR
     unplaced: () => (unplacedAny ? "any" : unplaced),
     async hydrate(onSkipped) {
       if (input.store === undefined) return;
-      let rows: readonly { readonly value: StoredSessionLink }[];
-      try {
-        rows = await input.store.list(SCOPE);
-      } catch {
-        // 整张表读不出（某一行正文坏了也会这样）：一条边都不知道，每一条会话都说不清挂在谁底下。不拦住启动。
+      const read = await readRows(input.store);
+      if (read === undefined) {
+        // 整张表列不出：一条边都不知道，每一条会话都说不清挂在谁底下。不拦住启动。
         unplacedAny = true;
         onSkipped?.(undefined);
         return;
       }
-      for (const { value } of rows) {
-        const raw: { readonly session?: unknown } | undefined = value;
-        if (wellFormed(value)) {
-          set(value.session, value.creator);
-          continue;
-        }
-        const session = typeof raw?.session === "string" && raw.session.length > 0 ? raw.session : undefined;
-        if (session === undefined) unplacedAny = true;
-        else unplaced.add(session);
-        onSkipped?.(session);
-      }
+      for (const value of read.rows) set(value.session, value.creator);
+      for (const session of read.bad) unplaced.add(session);
+      if (read.badAny) unplacedAny = true;
+      for (const session of read.bad) onSkipped?.(session);
+      if (read.badAny) onSkipped?.(undefined);
     },
     async purge(session, current) {
-      // 盘上的为准：本进程没读到的那几行（比如另一个进程写下的）也一起删。
+      // 盘上的为准：本进程没读到的那几行（比如另一个进程写下的）也一起删。坏了的那几行不拦清除：认得出建它的才删得着；
+      // 这条会话自己那一行坏了照样删（删不需要读正文）。
       const rows = new Set([session]);
+      let read: Awaited<ReturnType<typeof readRows>> = undefined;
       if (input.store !== undefined) {
         current();
-        for (const { value } of await input.store.list(SCOPE)) if (wellFormed(value) && value.creator === session) rows.add(value.session);
+        read = await readRows(input.store);
+        for (const value of read?.rows ?? []) if (value.creator === session) rows.add(value.session);
       }
       for (const [made, creator] of creators) if (creator === session) rows.add(made);
       for (const id of rows) {
         current();
-        await input.store?.purge(SCOPE, id, ROW_VERSION, { beforeCommit: async () => { current(); return current; } });
+        try {
+          await input.store?.purge(SCOPE, id, ROW_VERSION, { beforeCommit: async () => { current(); return current; } });
+        } catch (error) {
+          // 这条会话自己那一行坏到连元数据都读不出：删不掉就留着，它照旧按说不清挂在哪儿算（收紧，不放松）。
+          if (id !== session || !read?.bad.has(id)) throw error;
+          read.bad.delete(id);
+          read.kept.add(id);
+        }
       }
       current();
       for (const id of rows) creators.delete(id);
       unplaced.delete(session);
+      if (read !== undefined) {
+        // 这一刻盘上读得到的就是真值：说不清挂在哪儿的，按刚才这一次读复位（清掉了的不再算，整表读不出那一次留下的
+        // 「全部」也随之收回）。
+        unplaced.clear();
+        for (const id of [...read.bad, ...read.kept]) if (!rows.has(id) || read.kept.has(id)) unplaced.add(id);
+        unplacedAny = read.badAny;
+      }
       rebuild();
     },
   };

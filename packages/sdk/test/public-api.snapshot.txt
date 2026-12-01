@@ -1124,6 +1124,7 @@ UnifiedDiff
 UNKNOWN_COUNT
 unknownUsage
 UnreadableRecord
+UnreadableRunView
 UsageBudget
 UsageEntry
 UsageLedger
@@ -12018,7 +12019,9 @@ export interface RegistryStore<T> {
         readonly row: RegistryRow<T> | undefined;
         readonly cost: Pick<RegistryScanCost, "metadataReads" | "bodyReads">;
     }>;
-    list(scope: RegistryScope): Promise<readonly RegistryRow<T>[]>;
+    list(scope: RegistryScope, options?: {
+        readonly onUnreadable?: (rowId: string | undefined) => void;
+    }): Promise<readonly RegistryRow<T>[]>;
     scan(scope: RegistryScope, query: {
         readonly limit: number;
         readonly cursor?: string;
@@ -12779,6 +12782,16 @@ session/core/recovery.d.ts :: SessionRecoveryReport
 export interface SessionRecoveryReport {
     readonly session: ExactRef<"session">;
     readonly runs: readonly RunRecoveryView[];
+    readonly unreadable?: readonly UnreadableRunView[];
+}
+
+session/core/recovery.d.ts :: UnreadableRunView
+export interface UnreadableRunView {
+    readonly ref: ExactRef<"run">;
+    readonly version: number;
+    readonly why: string;
+    readonly blockers: readonly string[];
+    readonly canClose: boolean;
 }
 
 session/core/rewind.d.ts :: applyRewind

@@ -604,6 +604,20 @@ describe("tree pause: approval, messages and what counts as unknown (H1 review)"
     expect(pause.pausedNotice("crashed", { name: "write", kind: "local_write" })).toBeUndefined();
   });
 
+  it("a session whose place in the tree cannot be read is paused by an unknown write anywhere, both ways round (R4-10 review)", () => {
+    const write = { ref: mintRef("effect", "w1"), state: "reconcile-required", decision: { outcome: "allow", reason: "rule-allow" }, pending: undefined, preparedAtMs: 0,
+      proposal: { kind: "exec", subject: { what: "command", executable: "node" }, summary: "node a.mjs", inputFingerprint: "fp-w", origin: { session: "elsewhere" } } } as unknown as Effect;
+    let unplaced = new Set<string>();
+    const edges = Object.assign(() => [], { unplaced: () => unplaced });
+    const pause = createEffectTreePause({ effects: { openEffects: () => [write] }, edges });
+    expect(pause.pausedNotice("lost", { name: "run-command", kind: "exec" })).toBeUndefined();
+    // Its own link row is torn: it may hang under the tree that has the unknown write.
+    unplaced = new Set(["lost"]);
+    expect(pause.pausedNotice("lost", { name: "run-command", kind: "exec" })).toContain("effect w1");
+    // Reads still go.
+    expect(pause.pausedNotice("lost", { name: "read", kind: "read" })).toBeUndefined();
+  });
+
   it("after a restart an unknown write in the tree still pauses a sibling's writes; reconcile clears it in the same Run", async () => {
     const reconciled = gate();
     const t = await pausedTree({
@@ -763,6 +777,81 @@ describe("an unreadable stored record is isolated, not a machine-wide stop (113-
       void session;
       await t.runtime.effects.clearUnreadable!(effect!.ref);
       expect(t.runtime.effects.unreadableRecords?.()).toEqual([]);
+    } finally { await t.runtime.shutdown(); }
+  }, 20_000);
+
+  it("a record this Runtime holds live is not turned into a bad row by a later read that fails, and cannot be cleared as one (R4-10 review M4)", async () => {
+    let inner!: PrologueHost;
+    const t = await pausedTree({
+      unknown: ["a.mjs"],
+      host: (given) => { inner = given; return {}; },
+      script: { parent: [callFrames("own-write", "run-command", commandArgs("a.mjs"))], a: [], b: [], other: [] },
+    });
+    try {
+      const session = await t.runtime.sessions.create();
+      await (await t.startIn(session, "PARENT-TASK: run it", "first")).ended;
+      const [unknown] = t.runtime.effects.openEffects();
+      // Another writer (or a torn disk) leaves the stored body unreadable while this Runtime still holds the effect.
+      const kind = "paused-tree~effects";
+      const row = (await inner.storage.get({ kind, id: unknown!.ref.id }))!;
+      await inner.storage.commit({ kind, id: row.id, expectedVersion: row.version, metadata: row.metadata, secureBody: new TextEncoder().encode("{not json") });
+      // The live copy is the truth: no bad row, nothing more paused, and the App cannot tombstone it as one.
+      expect((await t.runtime.effects.readRecovery()).unavailable).toEqual([]);
+      expect(t.runtime.effects.unreadableRecords?.()).toEqual([]);
+      await expect(t.runtime.effects.clearUnreadable!(unknown!.ref, { kind: "known-not-happened" })).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
+      expect(t.runtime.effects.openEffects().map((one) => one.ref.id)).toEqual([unknown!.ref.id]);
+      expect((await inner.storage.get({ kind, id: unknown!.ref.id }))?.tombstoned).toBe(false);
+    } finally { await t.runtime.shutdown(); }
+  }, 20_000);
+
+  it("bodies that cannot be read because the store or its key is unavailable are a whole-ledger problem, not one bad row each; healthy rows come back once it reads (R4-10 review M4)", async () => {
+    let failBodies: "unavailable" | "key" | undefined;
+    const t = await pausedTree({
+      unknown: ["a.mjs"],
+      host: (given) => ({
+        storage: new Proxy(given.storage, {
+          get(target, key) {
+            if (key === "readSecure") {
+              return async (input: Parameters<PrologueHost["storage"]["readSecure"]>[0]) => {
+                if (failBodies !== undefined && input.kind.endsWith("~effects")) {
+                  throw failBodies === "key"
+                    ? createPrologueError("STORAGE_ENCRYPTION_UNAVAILABLE", "The Host could not obtain a storage key.")
+                    : createPrologueError("STORAGE_UNAVAILABLE", "The store is not available right now.");
+                }
+                return target.readSecure(input);
+              };
+            }
+            const value = Reflect.get(target, key) as unknown;
+            return typeof value === "function" ? (value as (...args: never[]) => unknown).bind(target) : value;
+          },
+        }),
+      }),
+      script: {
+        parent: [callFrames("own-write", "run-command", commandArgs("a.mjs"))],
+        a: [], b: [], other: [callFrames("other-write", "run-command", commandArgs("o.mjs")), sayFrames("Other done"),
+          callFrames("other-write", "run-command", commandArgs("o.mjs")), sayFrames("Other done")],
+      },
+    });
+    try {
+      await (await t.startIn(await t.runtime.sessions.create(), "PARENT-TASK: run it", "first")).ended;
+      const [unknown] = t.runtime.effects.openEffects();
+      for (const how of ["unavailable", "key"] as const) {
+        failBodies = how;
+        await t.restart();
+        // Not one bad row per record (that would let the App tombstone a healthy one): the whole ledger is unreadable.
+        expect(t.runtime.effects.unreadableRecords?.()).toEqual([]);
+        expect((await t.runtime.effects.readRecovery()).unavailable).toEqual([expect.objectContaining({ kind: "effect" })]);
+        expect((await t.runtime.effects.readRecovery()).unavailable[0]?.id).toBeUndefined();
+        // So every tree holds its writes (floor #3), and there is no row to clear.
+        const other = await t.startIn(await t.runtime.sessions.create(), "OTHER-TASK: write", `other-${how}`);
+        await other.ended;
+        expect(resultOf(other.events, "other-write")).toMatchObject({ outcome: "failed", errorCode: "EFFECT_PAUSED_FOR_RECONCILE" });
+      }
+      // The store reads again: the healthy row is back as it was, nothing was tombstoned.
+      failBodies = undefined;
+      await t.restart();
+      expect(t.runtime.effects.unreadableRecords?.()).toEqual([]);
+      expect(t.runtime.effects.openEffects().map((one) => one.ref.id)).toEqual([unknown!.ref.id]);
     } finally { await t.runtime.shutdown(); }
   }, 20_000);
 });
@@ -927,12 +1016,55 @@ describe("sessions the model creates hang under their creator's tree (113-7 R5, 
       await inner.storage.commit({ kind, id: rows[0]!.id, expectedVersion: rows[0]!.version, metadata: rows[0]!.metadata,
         secureBody: new TextEncoder().encode("{not json") });
       await t.crash();
-      expect(t.runtime.ledgerFailures.some((one) => one.kind === "stored-row-skipped" && (one.detail ?? "").includes("session link"))).toBe(true);
+      // Only that row is skipped, by name: the rest of the table still reads (113-7 R4-10 review M3).
+      expect(t.runtime.ledgerFailures.some((one) => one.kind === "stored-row-skipped" && (one.detail ?? "").includes(`stored link of session ${madeId}`))).toBe(true);
       const reopened = (await t.runtime.sessions.open(parentSession.ref))!;
       const next = await t.startIn(reopened, "PARENT-TASK: try writing", "next");
       expect((await next.ended).type).toBe("completed");
       expect(resultOf(next.events, "parent-write")).toMatchObject({ outcome: "failed", errorCode: "EFFECT_PAUSED_FOR_RECONCILE" });
       expect(t.ran).toEqual(["a.mjs"]);
+      // The exit: purging that session is not blocked by the torn row; its row is gone and nothing is left unplaced.
+      const toPurge = (await t.runtime.sessions.open(made.ref))!;
+      await toPurge.purge(await toPurge.previewPurge());
+      expect((await inner.storage.list({ kind })).records.filter((one) => !one.tombstoned)).toEqual([]);
+      await t.crash();
+      expect(t.runtime.ledgerFailures.filter((one) => one.kind === "stored-row-skipped")).toEqual([]);
+    } finally { await t.runtime.shutdown(); }
+  }, 20_000);
+
+  it("purging another session is not blocked by a torn link row, and the torn row keeps counting until its own session is purged (R4-10 review M3)", async () => {
+    let inner!: PrologueHost;
+    const t = await pausedTree({
+      unknown: ["a.mjs"],
+      host: (given) => { inner = given; return {}; },
+      script: {
+        parent: [callFrames("create", "session-create", {}), sayFrames("Made one"), callFrames("parent-write", "run-command", commandArgs("parent.mjs")), sayFrames("Held")],
+        a: [callFrames("a-write", "run-command", commandArgs("a.mjs"))],
+        b: [],
+        other: [sayFrames("Other done")],
+      },
+    });
+    try {
+      const parentSession = await t.runtime.sessions.create();
+      const first = await t.startIn(parentSession, "PARENT-TASK: make a session", "first");
+      await first.ended;
+      const made = (await t.runtime.sessions.open(mintRef("session", createdBy(first.events, "create"))))!;
+      await (await t.startIn(made, "CHILD-A: execute once", "made")).ended;
+      const bystander = await t.runtime.sessions.create();
+      await (await t.startIn(bystander, "OTHER-TASK: nothing", "other")).ended;
+      await t.runtime.shutdown();
+      const kind = "paused-tree~session-links";
+      const [row] = (await inner.storage.list({ kind })).records.filter((one) => !one.tombstoned);
+      await inner.storage.commit({ kind, id: row!.id, expectedVersion: row!.version, metadata: row!.metadata, secureBody: new TextEncoder().encode("{not json") });
+      await t.crash();
+      // Purging an unrelated session reads the table row by row: the torn row does not make it fail.
+      const toPurge = (await t.runtime.sessions.open(bystander.ref))!;
+      await toPurge.purge(await toPurge.previewPurge());
+      // The torn row is still there and still counts: the creator's write stays paused.
+      expect((await inner.storage.list({ kind })).records.filter((one) => !one.tombstoned)).toHaveLength(1);
+      const next = await t.startIn((await t.runtime.sessions.open(parentSession.ref))!, "PARENT-TASK: try writing", "next");
+      await next.ended;
+      expect(resultOf(next.events, "parent-write")).toMatchObject({ outcome: "failed", errorCode: "EFFECT_PAUSED_FOR_RECONCILE" });
     } finally { await t.runtime.shutdown(); }
   }, 20_000);
 });

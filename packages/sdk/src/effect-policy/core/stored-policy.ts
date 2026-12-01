@@ -876,12 +876,38 @@ export function createStoredPolicy(
           const skip = (one: StorageRecord): void => {
             unreadable.push(unreadableRow(rowKind, one));
           };
+          /*
+           * 正文读不出分两种：这一条坏了（解不开、认证对不上），和这一处读不了（存储不可用、钥匙暂时拿不到）。后一种不是
+           * 哪一条的事——把健康的记录标成坏行会让它整棵树停写，App 清掉时还会墓碑一条好记录——按整种读不出交回。认证对不上
+           * 也可能是钥匙不对：每一条带正文的都这样失败时按整种算。
+           */
+          let bodies = 0;
+          let refusedByKey = 0;
+          let firstKeyError: unknown;
           for (const one of listed) {
             if (one.tombstoned) continue;
             versions.set(one.id, one.version);
+            let bytes: Uint8Array | undefined;
+            if (one.hasSecureBody) {
+              bodies += 1;
+              try {
+                bytes = await storage.readSecure({ kind, id: one.id });
+              } catch (error) {
+                if (!isPrologueError(error) || (error.code !== "STORAGE_ENCRYPTION_UNAVAILABLE" && error.code !== "STORAGE_RECONCILE_REQUIRED")) {
+                  return { records: [], issue: error instanceof Error ? error
+                    : createPrologueError("STORAGE_UNAVAILABLE", "That stored policy source could not be read."), unreadable: [] };
+                }
+                if (error.code === "STORAGE_ENCRYPTION_UNAVAILABLE") {
+                  refusedByKey += 1;
+                  firstKeyError ??= error;
+                }
+                skip(one);
+                continue;
+              }
+            }
             let body: unknown;
             try {
-              body = one.hasSecureBody ? decode(await storage.readSecure({ kind, id: one.id })) : undefined;
+              body = bytes === undefined ? undefined : decode(bytes);
             } catch {
               skip(one);
               continue;
@@ -898,6 +924,10 @@ export function createStoredPolicy(
               continue;
             }
             records.push(parsed);
+          }
+          if (bodies > 0 && refusedByKey === bodies) {
+            return { records: [], issue: firstKeyError instanceof Error ? firstKeyError
+              : createPrologueError("STORAGE_UNAVAILABLE", "That stored policy source could not be read."), unreadable: [] };
           }
           return { records, issue: undefined, unreadable };
         };

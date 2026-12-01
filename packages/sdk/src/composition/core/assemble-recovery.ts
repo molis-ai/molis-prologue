@@ -7,7 +7,7 @@
 
 import type { RuntimeScope } from "./runtime-scope.js";
 import { assertClockAdvanced, mintRef } from "../../kernel/core/index.js";
-import { openSession, listUnfinishedRuns } from "../../session/core/index.js";
+import { openSession, listUnfinishedRuns, runRecordId } from "../../session/core/index.js";
 import { recoverSubagents } from "../../orchestration/core/index.js";
 import { recoverSubagentMessages } from "./subagent-message-recovery.js";
 import { recoverAttempts, unknownWritesCheck } from "../../orchestration/core/index.js";
@@ -94,10 +94,30 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
    * 板上的尝试按被截断收（子树里有未知写照样进对账）。只有整种列不出来才是 `unknown`。
    */
   const damagedRuns: string[] = [];
+  // 信封整个读不出的那几条只有盘上编号（`<会话>.<跑>`）：下面按板上的尝试与子任务行认出它是哪一跑。
+  const damagedRecords = new Set<string>();
   const unfinished = await listUnfinishedRuns(store, (row) => {
     if (row.runId !== undefined) damagedRuns.push(row.runId);
+    else damagedRecords.add(row.recordId);
     skipped(`stored run record ${row.recordId}${row.sessionId === undefined ? "" : ` of session ${row.sessionId}`} could not be read; it is treated as not ended`);
   }).then((rows) => rows, () => "unknown" as const);
+  /*
+   * 子任务那本账逐行读：一行正文坏了不让建 Runtime 失败，那一行留痕、不装回（它的孩子不在登记表里，它的会话与跑照常按
+   * 上面那几道规矩收）。整本列不出来照旧失败。
+   */
+  const subagentRows = (await subagentStore.list({ kind: "global" }, {
+    onUnreadable: (rowId) => skipped(`the stored subagent ${rowId ?? "(unknown)"} could not be read; it was not restored`),
+  })).map((row) => row.value);
+  if (damagedRecords.size > 0) {
+    for (const row of subagentRows) if (damagedRecords.has(runRecordId(row.sessionId, row.runId))) damagedRuns.push(row.runId);
+    for (const ref of boards.refs()) {
+      for (const node of boards.get(ref).nodes) {
+        for (const attempt of node.attempts) {
+          if (attempt.run !== undefined && damagedRecords.has(runRecordId(attempt.session.id, attempt.run.id))) damagedRuns.push(attempt.run.id);
+        }
+      }
+    }
+  }
   const unfinishedRunIds = unfinished === "unknown" ? unfinished : new Set([...unfinished.map((one) => one.runId), ...damagedRuns]);
   // Runs parked on a question at the last shutdown (`run-parking.ts`): they block new runs in their session until answered
   // or closed, and the steps they hold stay `running` (below). Not knowing which are parked at all (the run records could not
@@ -126,7 +146,7 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
     ? "a stored session link could not be read; unknown writes of sessions whose parent is unknown count in every session tree"
     : `the stored link of session ${session} could not be read; its unknown writes count in every session tree`));
   await recoverSubagents({
-    rows: (await subagentStore.list({ kind: "global" })).map((row) => row.value),
+    rows: subagentRows,
     restore: (entry) => subagentRegistry.restore(entry),
     openSession: (ref) => openSession(sessionDeps(), ref),
     unfinishedRunIds,

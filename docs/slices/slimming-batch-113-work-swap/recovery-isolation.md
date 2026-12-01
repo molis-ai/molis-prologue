@@ -21,6 +21,14 @@
 9. **会话树一行坏了不再静默少一条边、也不再让启动失败**（R4-11 余项 3）。原来：形状不对的那一行静默跳过；某一行正文读不出时整张表读不出、`createRuntime` 失败。现在：都不拦启动，记一条 `stored-row-skipped`；那条会话（读不出是哪条时为全部）的未知写算进每一棵会话树——停写与板上 / 停放的尝试判定都按有处理（收紧，不扩作用域：寄信、注入、分叉够得着谁不变）。
 10. **两次恢复之间判断翻转**（R4-11 余项 4，部分）。上一次恢复已把节点转进 `needs-reconciliation`、尝试没收就断了的，这一次尝试跟着节点收成 `needs-reconciliation`、不交还（原来按此刻的判断可能收成 `settled` 并交还）。
 11. **停放那道题读不出**：重启时那一跑不再按停放挡着这条会话（记 `stored-row-skipped`，板上按被截断收），原来整个 `createRuntime` 失败。
+12. **信封整个读不出的 Run 记录也按没结束算**（评审 M1）。Host 列表报进 `damaged` 的那一条（只有盘上编号 `<会话>.<跑>`）不再被静默当成已结束：按编号对上板上的尝试与子任务行，尝试按被截断收（节点 `blocked` 并交还，或有未知写时进对账），不再「交还 `settled`、节点留 `running`」；`listOpenWork` 按盘上编号列它，记一条 `stored-row-skipped`。
+13. **会话查看不再因一条读不出的 Run 记录整条抛错**（评审 M2）。`sessions.inspectRecovery(session)` 原来遇到本会话任一读不出 / 归属对不上的 Run 记录整条报 `SESSION_HISTORY_UNAVAILABLE`，别的中断跑也收不了；现在那一条单列在报告的 `unreadable` 里（拦截照算：活着的执行者、读不全的账、结果未知的那几笔），别的照常列、照常收。出口：`sessions.recoverRun(session, 那一跑, 那个版本)` 收掉它名下还在等的效果与等待并墓碑掉那一条；信封读不出时版本是 `0`、整条删掉。清除会话时信封读不出的 Run 记录整条删掉。
+14. **清除会话不再被会话树的坏行挡住**（评审 M3）。原来会话树表里一行正文坏了，`session.purge` 整体失败；现在逐行读，坏行不拦清除；那条会话自己的那一行随它清除删掉；清完按盘上此刻的样子复位「说不清挂在哪儿」（整表读不出那一次留下的「全部」也随之收回）。启动时也逐行读：一行坏了只那条会话说不清挂在哪儿，不再把每一条会话都算进去。
+15. **运行期一时读不通不再把活记录改判成坏行**（评审 M4）。`effects.readRecovery()` 读盘时这台 Runtime 手里活着的效果 / 等待读不通，不再记成坏行（原来会让它整棵树停写，App 清掉时还会墓碑一条好记录）；`effects.clearUnreadable` 对活着的记录报 `STORAGE_CONFLICT`。启动读回时正文读不了是存储或钥匙的事（`STORAGE_UNAVAILABLE` 一类，或每一条带正文的都因钥匙解不开）按整本读不出算（每一棵树停写，修好后重启照常读回），不再逐条标坏。
+16. **子任务投影与板上那一道对齐一半**。整本效果账读不出、读不出的那一条说不出归属、会话树表整张读不出时还开着未知写：每一个孩子都投影成 `reconcile-required`（原来只看各自会话）。
+17. **停写对称**：挂在哪儿说不清的会话（会话树那一行坏了），开着的任何一笔未知写都停它的写。
+18. **App 按「人确认已经发生」清掉一条读不出的效果**时，那棵树（说不出归属时每一棵）里正在跑的 Run 跟着下一次工具结果收到一句「别再做一遍」，同 `reconcile`。
+19. **小项**：已过期的审批题、它批的那一笔没了，不再列成坏行；同指纹的 `find` 只被可能是未知写的坏行挡（记着已了结 / 没派出过的不挡）；子任务登记表一行读不出时单独跳过、留痕，不再让 `createRuntime` 失败。
 
 ## C. 新增
 
@@ -29,10 +37,14 @@
 - 类型 `UnreadableRecord { kind: "effect" | "pending"; id; session?; run?; unknownOutcome }`（从 `@prologue/sdk` 导出）。
 - `EffectRecoveryReport.unavailable[]` 多了可选 `id` / `session` / `run`（单条坏行时有，整类读不出时没有）。
 - `createSubagentRegistry` 入参多了可选 `treeEdges?: () => readonly SessionTreeEdge[]`（登记表之外的会话树边）。
+- `SessionRecoveryReport.unreadable?: readonly UnreadableRunView[]` 与类型 `UnreadableRunView { ref; version; why; blockers; canClose }`（从 `@prologue/sdk` 导出）。没有读不出的 Run 记录时不带这一项。
+- `sessions.recoverRun(session, run, expectedVersion)` 的 `expectedVersion` 允许 `0`：只给 `unreadable` 里信封读不出、版本报 `0` 的那一条。
+- `RegistryStore.list(scope, options?)` 多了可选 `{ onUnreadable?(rowId) }`：给了就逐行容错。
 
 ## D. 注意事项
 
-- Work 展示「哪条记录坏了」：读 `effects.readRecovery().unavailable` 里带 `id` 的那几条，或 `effects.unreadableRecords()`；处理按钮调 `effects.clearUnreadable(ref, proof)`。可能是未知写的那一条要人确认「确实没发生 / 确实已发生」再清。
+- Work 展示「哪条记录坏了」：读 `effects.readRecovery().unavailable` 里带 `id` 的那几条，或 `effects.unreadableRecords()`；处理按钮调 `effects.clearUnreadable(ref, proof)`。可能是未知写的那一条要人确认「确实没发生 / 确实已发生」再清。读不出的 Run 记录在 `inspectRecovery(session).unreadable` 里，`canClose` 时按那一项的 `ref` / `version` 调 `recoverRun`。
+- Work 若按 `inspectRecovery` 抛 `SESSION_HISTORY_UNAVAILABLE` 判「这条会话有坏记录」，现在要改看 `unreadable`（不抛了）。
 - 清掉的是 SDK 这一侧的记录；Host 派出栅栏里按指纹记着的那一行（若有）不动——坏行的指纹读不出，核不了。
 - 说不出归属（元数据都读不出）的那一条可能是未知写时，**每一棵**会话树停写，直到清掉。
 - 整种列不出来（存储读不了）时：效果账让每一棵树停写；Run 记录列不出来时照旧每条会话开跑都报 `SESSION_HISTORY_UNAVAILABLE`。这两种没有清掉的出口，修好存储后重启。

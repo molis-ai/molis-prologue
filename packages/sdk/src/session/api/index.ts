@@ -75,7 +75,7 @@ export {
   type SessionObjective,
 } from "../core/index.js";
 
-export type { InterruptedRun, RunRecoveryOperation, RunRecoveryView, SessionRecoveryReport } from "../core/recovery.js";
+export type { InterruptedRun, RunRecoveryOperation, RunRecoveryView, SessionRecoveryReport, UnreadableRunView } from "../core/recovery.js";
 // App 自有条目：随会话落盘、分叉、导出，模型永远看不见。
 export {
   MAX_ENTRY_KEY_CHARS,

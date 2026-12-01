@@ -89,9 +89,17 @@ export function assembleSubagents(
   const childStartBarrier = createChildStartBarrier();
   // Only an unknown write keeps a child in reconciliation: an unknown read changes nothing outside (floor #3). A stored effect
   // of this session that could not be read and may be such a write counts as one until the App clears it.
-  const sessionNeedsReconcile = (sessionId: string): boolean =>
-    effects.openEffects().some((one) => one.proposal.origin?.session === sessionId && one.proposal.kind !== "read") ||
-    (effects.unreadableRecords?.() ?? []).some((one) => one.unknownOutcome && one.session === sessionId);
+  //
+  // 说不清的和板上那一道（`unknownWritesCheck`）一样算有：整本效果账读不出、读不出的那一条说不出归属、会话树表整张读不出
+  // 时还开着任何一笔未知写——这几种每一个孩子都按有。会话树里单独坏了一行（`unplaced` 里点了名的会话）要按树根认，登记表
+  // 投影这里拿不到完整的树（取树会回头刷新投影），没有跟上，见未做清单。
+  const sessionNeedsReconcile = (sessionId: string): boolean => {
+    const unreadable = (effects.unreadableRecords?.() ?? []).filter((one) => one.unknownOutcome);
+    const writes = effects.openEffects().filter((one) => one.proposal.kind !== "read");
+    if (effects.effectRecoveryIssue !== undefined || unreadable.some((one) => one.session === undefined)) return true;
+    if (sessionLinks.unplaced() === "any" && (writes.length > 0 || unreadable.length > 0)) return true;
+    return writes.some((one) => one.proposal.origin?.session === sessionId) || unreadable.some((one) => one.session === sessionId);
+  };
   const subagentRegistry = createSubagentRegistry({
     newId: () => {
       cells.nextId += 1;
@@ -155,12 +163,15 @@ export function assembleSubagents(
     ...(originalClearUnreadable === undefined ? {} : {
       clearUnreadable: async (ref: Parameters<NonNullable<EffectChain["clearUnreadable"]>>[0], proof?: Parameters<NonNullable<EffectChain["clearUnreadable"]>>[1]) => {
         const said = `${ref.kind} ${ref.id} (unreadable): ${proof?.kind ?? "no proof"}`;
+        const record = effects.unreadableRecords?.().find((one) => one.kind === ref.kind && one.id === ref.id);
         try {
           await originalClearUnreadable(ref, proof);
         } catch (error) {
           recordAudit({ kind: "effect-reconciled", seq: 0, detail: `${said} -> refused`, ...(isPrologueError(error) ? { code: error.code } : {}) });
           throw error;
         }
+        // 人确认已经发生的：和 `reconcile` 一样告诉那棵树里正在跑的 Run 别再做一遍。
+        if (record?.unknownOutcome === true && proof?.kind === "person-confirmed-happened") effectTreePause.settledUnreadable(record);
         subagentRegistry.refreshCurrentProjection();
         recordAudit({ kind: "effect-reconciled", seq: 0, detail: `${said} -> cleared` });
       },

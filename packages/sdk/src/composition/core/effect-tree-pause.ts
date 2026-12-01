@@ -22,7 +22,7 @@
  * 说给模型的话里只有工具名（或动作类别）和副作用档，不带参数、命令行或正文；给 App 的事件照带提案摘要。
  */
 
-import type { Effect, EffectChain } from "../../effect-policy/core/index.js";
+import type { Effect, EffectChain, UnreadableRecord } from "../../effect-policy/core/index.js";
 import { mintRef } from "../../kernel/core/index.js";
 import type { ModelEvent } from "../../model/core/index.js";
 import { sessionTreeDescendants, sessionTreeRoot, sessionTreeUnplaced, type SessionTreeEdgeSource } from "../../orchestration/core/index.js";
@@ -65,6 +65,8 @@ export interface EffectTreePause {
   announce(): void;
   /** 一笔收了口：人确认已经发生的，给那棵树里正在跑的 Run 各留一句提醒。 */
   settled(effect: Effect): void;
+  /** 读不出的那一笔被 App 按「人确认已经发生」清掉：同样给那棵树（说不出归属时每一棵）里正在跑的 Run 留一句。 */
+  settledUnreadable(record: UnreadableRecord): void;
   /** 取走留给这一跑的提醒（确定性提醒那条路，跟着下一次工具结果交给模型）。 */
   takeNotes(runId: string): readonly string[];
 }
@@ -93,14 +95,16 @@ export function createEffectTreePause(input: {
   // 只认改外界的未知写。**这是兜底**：效果链本来就把读（`read`）的说不清收成 `failed`、不进对账；万一哪条路漏了，
   // 一笔读也不让整棵树停写。
   const unknownWrites = (): readonly Effect[] => input.effects.openEffects().filter((one) => one.proposal.kind !== "read");
-  const placedIn = (tree: ReadonlySet<string>, session: string): boolean => tree.has(session) || sessionTreeUnplaced(session, input.edges);
-  const unknownIn = (tree: ReadonlySet<string>): readonly Effect[] =>
+  // 说不清挂在哪儿的会话（会话树那一行坏了）两头都算：它的未知写算进每一棵树，它自己那棵树也算进每一笔未知写。
+  const placedIn = (tree: ReadonlySet<string> | "every", session: string): boolean =>
+    tree === "every" || tree.has(session) || sessionTreeUnplaced(session, input.edges);
+  const unknownIn = (tree: ReadonlySet<string> | "every"): readonly Effect[] =>
     unknownWrites().filter((one) => one.proposal.origin?.session !== undefined && placedIn(tree, one.proposal.origin.session));
   /*
    * 读不出来的账同样停写（读不出不等于没发生，底线 #3）：整本效果账读不出时每一棵树都停；读不出的那一条可能是未知写时，
    * 停它所在的那棵树，说不出归属的停每一棵树。App 清掉那一条（`effects.clearUnreadable`）之后下一次过门就放行。
    */
-  const unreadableIn = (tree: ReadonlySet<string>): readonly string[] => {
+  const unreadableIn = (tree: ReadonlySet<string> | "every"): readonly string[] => {
     if (input.effects.effectRecoveryIssue !== undefined) return ["the operation ledger (it could not be read)"];
     return (input.effects.unreadableRecords?.() ?? [])
       .filter((one) => one.unknownOutcome && (one.session === undefined || placedIn(tree, one.session)))
@@ -111,7 +115,7 @@ export function createEffectTreePause(input: {
   return {
     pausedNotice(session, action) {
       if (action !== undefined && exempt(action)) return undefined;
-      const tree = treeOf(rootOf(session));
+      const tree = sessionTreeUnplaced(session, input.edges) ? "every" : treeOf(rootOf(session));
       const open = [...unknownIn(tree).map(describe), ...unreadableIn(tree)];
       if (open.length === 0) return undefined;
       return `Writes and new subagents in this session tree are paused until the App reconciles ${open.join("; ")}. ` +
@@ -162,6 +166,15 @@ export function createEffectTreePause(input: {
       if (effect.confirmedBy === undefined || session === undefined) return;
       const text = `${describe(effect)} was confirmed completed by the person; do not redo it.`;
       for (const [runId] of liveIn(treeOf(rootOf(session)))) notes.set(runId, [...(notes.get(runId) ?? []), text]);
+    },
+
+    settledUnreadable(record) {
+      const text = `effect ${record.id} (its stored record could not be read) was confirmed completed by the person; do not redo it.`;
+      const tree = record.session === undefined ? undefined : treeOf(rootOf(record.session));
+      for (const [runId, run] of runs) {
+        if (tree !== undefined && !tree.has(run.session)) continue;
+        notes.set(runId, [...(notes.get(runId) ?? []), text]);
+      }
     },
 
     takeNotes(runId) {

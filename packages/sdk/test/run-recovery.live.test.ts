@@ -457,8 +457,86 @@ describe("真实 Host 存储闸口", () => {
       expect(runs.map((item) => item.id).sort()).toEqual([firstRun.ref.id, otherRun.ref.id].sort());
       expect(runs.some((item) => item.id === otherRun.ref.id && item.origin.session === other.ref.id)).toBe(true);
       expect(report.items.filter((item) => item.kind === "pending" || item.kind === "effect")).toEqual([]);
+      // 查看这条会话不再整条抛错：读不出的那一条单列，它的执行者还活着就挡着（R4-10 评审 M2）。
+      const inspected = await runtime.sessions.inspectRecovery(session.ref);
+      expect(inspected.unreadable).toEqual([expect.objectContaining({ ref: expect.objectContaining({ id: firstRun.ref.id }), canClose: false })]);
     } finally {
       await runtime.shutdown();
+    }
+  }, 20_000);
+
+  it("Host 报信封读不出的那条 Run：按没结束收板上的尝试（不当它已结束、不留 running），会话查看单列它，App 经 recoverRun 删掉（R4-10 评审 M1 / M2）", async () => {
+    const temp = mkdtempSync(join(tmpdir(), "prologue-run-damaged-"));
+    root = temp;
+    const actual = createNodeHost({ storageRoot: join(temp, "store") });
+    // Host 那一侧坏了的信封：列的时候报进 `damaged`、按编号读时失败。删掉之后就没了。
+    const damaged = new Set<string>();
+    const host = {
+      ...actual,
+      storage: new Proxy(actual.storage, {
+        get(target, key) {
+          if (key === "list") {
+            return async (input: Parameters<typeof actual.storage.list>[0]) => {
+              const page = await target.list(input);
+              const ids = input.kind.endsWith("~runs") ? [...damaged] : [];
+              return ids.length === 0 ? page : { ...page, damaged: [...(page.damaged ?? []), ...ids] };
+            };
+          }
+          if (key === "get") {
+            return async (input: Parameters<typeof actual.storage.get>[0]) => {
+              if (input.kind.endsWith("~runs") && damaged.has(input.id)) {
+                throw Object.assign(new Error("A stored record could not be decoded."), { name: "PrologueError", code: "STORAGE_RECONCILE_REQUIRED" });
+              }
+              return target.get(input);
+            };
+          }
+          if (key === "discard") {
+            return async (input: Parameters<typeof actual.storage.discard>[0]) => {
+              if (input.kind.endsWith("~runs")) damaged.delete(input.id);
+              return target.discard(input);
+            };
+          }
+          const value = Reflect.get(target, key) as unknown;
+          return typeof value === "function" ? (value as (...args: never[]) => unknown).bind(target) : value;
+        },
+      }),
+    };
+    const open = () => createRuntime({ app: APP, host, preset: "local-agent", network: { model: true } });
+    const NODE = { dependsOn: [] as string[], onFailure: "block-for-human" as const };
+    const first = await open();
+    const parent = await first.sessions.create();
+    const child = await first.sessions.create();
+    const run = { kind: "run" as const, id: "r-torn", revision: 1 as const };
+    let board = await first.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+      { id: "p", title: "parent step", ...NODE, assignee: parent.ref },
+      { id: "c", title: "child step", ...NODE, parent: "p", assignee: child.ref },
+    ] });
+    board = await first.boards.beginAttempt({ ref: board.ref, expectedVersion: board.version, nodeId: "c",
+      attempt: { session: child.ref, requestKey: "c", run }, atMs: 1 });
+    board = await first.boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "c", to: "running" });
+    await first.shutdown();
+    damaged.add(`${child.ref.id}.${run.id}`);
+
+    const second = await open();
+    try {
+      // 只知道盘上编号的那一条按没结束算：尝试按被截断收（RUN_INTERRUPTED），步骤回 blocked 交还派出方，不留在 running。
+      const step = second.boards.get(board.ref).nodes.find((one) => one.id === "c")!;
+      expect(step.attempts[0]).toMatchObject({ state: "settled", reason: { code: "RUN_INTERRUPTED" } });
+      expect(step).toMatchObject({ state: "blocked", assignee: parent.ref });
+      expect(second.ledgerFailures.some((one) => one.kind === "stored-row-skipped" && (one.detail ?? "").includes(`${child.ref.id}.${run.id}`))).toBe(true);
+      expect((await second.listOpenWork()).items).toContainEqual(expect.objectContaining({ kind: "run", id: `${child.ref.id}.${run.id}` }));
+      // 会话查看照常：读不出的那一条单列（版本 0），没有拦截；别的跑照常收口。
+      const inspected = await second.sessions.inspectRecovery(child.ref);
+      expect(inspected.runs).toEqual([]);
+      expect(inspected.unreadable).toEqual([{ ref: expect.objectContaining({ id: run.id }), version: 0, why: expect.any(String), blockers: [], canClose: true }]);
+      // 出口：按查看到的版本删掉；之后不再列、不再挡，再做一次什么都不变。
+      const after = await second.sessions.recoverRun(child.ref, inspected.unreadable![0]!.ref, 0);
+      expect(after.unreadable).toBeUndefined();
+      expect(damaged.size).toBe(0);
+      expect((await second.listOpenWork()).items.filter((item) => item.kind === "run")).toEqual([]);
+      expect((await failure(() => second.sessions.recoverRun(child.ref, inspected.unreadable![0]!.ref, 0))).code).toBe("RUN_NOT_REPLAYABLE");
+    } finally {
+      await second.shutdown();
     }
   }, 20_000);
 

@@ -946,10 +946,12 @@ export function createEffectChain(input: {
       if (revived.held.kind === "effect-approval") {
         const effectId = revived.held.effectRef?.id;
         if (effectId === undefined || !effectsById.has(effectId)) {
-          // 它批的那一笔没了（或读不出）：这道审批不当成可批的装回来，单独记成坏行，别的照常。
-          noteUnreadable({ kind: "pending", id: one.id,
-            ...(revived.held.origin?.session === undefined ? {} : { session: revived.held.origin.session }),
-            ...(revived.held.origin?.run === undefined ? {} : { run: revived.held.origin.run }) });
+          // 它批的那一笔没了（或读不出）：这道审批不当成可批的装回来；还开着的单独记成坏行（已过期的没什么可批，不列），别的照常。
+          if (revived.status === "open") {
+            noteUnreadable({ kind: "pending", id: one.id,
+              ...(revived.held.origin?.session === undefined ? {} : { session: revived.held.origin.session }),
+              ...(revived.held.origin?.run === undefined ? {} : { run: revived.held.origin.run }) });
+          }
           continue;
         }
         if (revived.status === "open") {
@@ -1138,7 +1140,8 @@ export function createEffectChain(input: {
       sourceUnavailable(effectRecoveryIssue, false);
       if (unreadable.size > 0) {
         const digest = fingerprintDigestOf(inputFingerprint);
-        sourceUnavailable(unreadableEffect((one) => one.fingerprintDigest === digest), false);
+        // 只挡可能是未知写的那几条：记着已了结或没派出过的，同一件事再提就是新的一笔。
+        sourceUnavailable(unreadableEffect((one) => one.record.unknownOutcome && one.fingerprintDigest === digest), false);
       }
       return undefined;
     },
@@ -1161,6 +1164,10 @@ export function createEffectChain(input: {
       return enqueue(async () => {
         const kind = ref.kind === "effect" ? "effect" : "pending";
         const key = `${kind}:${ref.id}`;
+        // 活着的记录（这台 Runtime 手里的效果、等待账里的等待）不是坏行：不墓碑它，照实拒。
+        if (kind === "effect" ? held.has(ref.id) : book.peek(ref.id) !== undefined) {
+          throw createPrologueError("STORAGE_CONFLICT", `The stored ${kind} ${ref.id} is live and readable; it is settled through its own controls, not cleared.`);
+        }
         const one = unreadable.get(key);
         if (one === undefined) return;
         // 可能是一笔结果未知的写：和 `reconcile` 一样只认 App 担保的那两种证明；Host 回执在这里核不了（指纹读不出）。
@@ -1309,9 +1316,11 @@ export function createEffectChain(input: {
             if (loaded.pendingIssue !== undefined) {
               note("pending", loaded.pendingIssue);
             }
-            // 启动之后才坏掉的那一条：从此和启动时跳过的一样记着（停写、可清），不只在这一次报出来。
+            // 启动之后才坏掉的那一条：从此和启动时跳过的一样记着（停写、可清），不只在这一次报出来。这台 Runtime 手里活着的
+            // 那几条不算——手里那一份就是真值，这一次读盘没读通（别的 Runtime 正在写、一时读不了）不把它改判成未知。
             for (const row of loaded.unreadable ?? []) {
               if (unreadable.has(`${row.kind}:${row.id}`)) continue;
+              if (row.kind === "effect" ? held.has(row.id) : book.peek(row.id) !== undefined) continue;
               noteUnreadable(row);
               rows.set(`${row.kind}:${row.id}`, row);
             }
