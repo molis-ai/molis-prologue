@@ -382,6 +382,7 @@ HistoryFilter
 HistoryFilterKind
 historyFromTurns
 historyToOpening
+hitsHardSensitive
 HookBus
 HookBusOptions
 HookCommandPort
@@ -6211,6 +6212,9 @@ HARD_SENSITIVE: readonly [
     ".aws",
     ".ssh"
 ]
+
+kernel/core/hard-sensitive.d.ts :: hitsHardSensitive
+export declare function hitsHardSensitive(relativePath: string): boolean;
 
 kernel/core/identity.d.ts :: AppIdentity
 export interface AppIdentity {
