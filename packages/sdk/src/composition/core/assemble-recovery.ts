@@ -37,7 +37,9 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
   // **重启后先把 Goal 读回来**，否则这张表只剩这个进程里发生过的。
   await goals.hydrate();
   await artifacts.hydrate();
-  await boards.hydrate();
+  // 一张板的格缺了行：那张板不读回、行留在盘上，别的板照常；同一个键再开是一张新板。
+  await boards.hydrate((one) => skipped(`stored task board ${one.board} lists step row ${String(one.cell)}, ` +
+    "which is not stored; the board was not restored and its rows are left as they are. Opening its key again makes a new board"));
   await delivery.hydrate();
   // Commands recorded running by the process that is gone are cut off; waits are read back here and looked at once the
   // questions they may rest on are back too (below).

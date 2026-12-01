@@ -224,6 +224,46 @@ describe("taskboard-generation", () => {
       // 读回时那一行旧格式删掉了，不留在盘上。
       expect((await rowsOf().list({ kind: "global" })).map((row) => row.id)).not.toContain("old-board");
     }, 30_000);
+
+    it("一张板的格缺了行：Runtime 照常起来，好板读回，坏板不读回、行原样留在盘上、记一条 stored-row-skipped，同一个键再开是新板；再重开一样（T5）", async () => {
+      const seed = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
+      const rowsOf = () => createRegistryStore<{ readonly kind?: string }>({ store: new ScopedStorage(createNodeHost({ storageRoot: root }).storage, seed.identity), kind: "taskboards" });
+      let good: string;
+      let bad: string;
+      try {
+        good = (await boardOf(seed.boards, { key: "good", nodes: [{ id: "g", title: "g", ...NODE }] })).ref.id;
+        bad = (await boardOf(seed.boards, { key: "bad", nodes: [{ id: "a", title: "a", ...NODE }, { id: "b", title: "b", ...NODE }] })).ref.id;
+      } finally {
+        await seed.shutdown();
+      }
+      // 存储被外部改坏：坏板列着的第一格那一行没了。
+      const lost = (await rowsOf().list({ kind: "global" })).find((row) => row.id === `${bad}.1`)!;
+      await rowsOf().purge({ kind: "global" }, lost.id, lost.version, { expectedAt: lost.at });
+      const onDisk = async () => (await rowsOf().list({ kind: "global" })).map((row) => row.id).filter((id) => id.startsWith(bad)).sort();
+      expect(await onDisk()).toEqual([bad, `${bad}.2`]);
+
+      const reopenAndLook = async (): Promise<string> => {
+        const runtime = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
+        try {
+          expect(runtime.boards.get(mintRef("task-board", good)).nodes.map((node) => node.id)).toEqual(["g"]);
+          expect(runtime.boards.refs().map((ref) => ref.id)).not.toContain(bad);
+          expect(() => runtime.boards.get(mintRef("task-board", bad))).toThrow(expect.objectContaining({ code: "TASKBOARD_NOT_FOUND" }));
+          expect(runtime.ledgerFailures).toEqual([expect.objectContaining({ kind: "stored-row-skipped",
+            detail: expect.stringContaining(`stored task board ${bad} lists step row 1, which is not stored`) })]);
+          const fresh = await runtime.boards.open({ key: "bad" });
+          expect(fresh.ref.id).not.toBe(bad);
+          expect(fresh.nodes).toEqual([]);
+          return fresh.ref.id;
+        } finally {
+          await runtime.shutdown();
+        }
+      };
+      const fresh = await reopenAndLook();
+      expect(await onDisk()).toEqual([bad, `${bad}.2`]);
+      // 再重开一次：结果不变，同一个键回的是上一次新开的那张。
+      expect(await reopenAndLook()).toBe(fresh);
+      expect(await onDisk()).toEqual([bad, `${bad}.2`]);
+    }, 30_000);
   });
 });
 

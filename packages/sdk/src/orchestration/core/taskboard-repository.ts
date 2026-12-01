@@ -134,7 +134,7 @@ export class BoardRepository {
     });
     return turn;
   };
-  hydrate: RunBoard['hydrate'] = async () => {
+  hydrate: RunBoard['hydrate'] = async (onUnreadable) => {
     if (this.store === undefined) {
       return;
     }
@@ -142,11 +142,25 @@ export class BoardRepository {
     const rows = await this.store.list(this.scope);
     const cells = new Map<string, { readonly at: number; readonly value: StoredBoardCell }>();
     for (const row of rows) if (row.value.kind === "cell") cells.set(row.id, { at: row.at, value: row.value });
-    /** 有板头认领的格；没认领的读完删掉（见下）。 */
+    /** 有板头列着的格（读进来的板和读不了的板都算）；没人列着的读完删掉（见下）。 */
     const claimed = new Set<string>();
     for (const row of rows) {
       if (row.value.kind !== "board") continue;
       const head = row.value;
+      for (const cell of head.cells) claimed.add(cellRowId(head.id, cell));
+      // 板头和它的格是同一次提交落下的：板头列着、盘上却没有（或对不上），是存储坏了，不是删到一半。这张板不读进来、
+      // 不补空格，它的行原样留在盘上；别的板照常读回（113-7 R4-10）。它的键不进 `byKey`，同一个键再开是一张新板。
+      const listed: { readonly cell: number; readonly at: number; readonly value: StoredBoardCell }[] = [];
+      let missing: number | undefined;
+      for (const cell of head.cells) {
+        const found = cells.get(cellRowId(head.id, cell));
+        if (found === undefined || found.value.board !== head.id || found.value.cell !== cell) { missing = cell; break; }
+        listed.push({ cell, ...found });
+      }
+      if (missing !== undefined) {
+        onUnreadable?.({ board: head.id, cell: missing });
+        continue;
+      }
       const held: Held = {
         // 引用**重新铸**：存下去的那个是上一个进程铸的。
         ref: mintRef("task-board", head.id),
@@ -159,18 +173,11 @@ export class BoardRepository {
         stored: { head: row.at, nextCell: head.nextCell, cells: new Map() },
         ...(head.keepFinished === undefined ? {} : { keepFinished: head.keepFinished }),
       };
-      for (const cell of head.cells) {
-        const id = cellRowId(head.id, cell);
-        const found = cells.get(id);
-        if (found === undefined || found.value.board !== head.id || found.value.cell !== cell) {
-          // 板头和它的格是同一次提交落下的：板头列着、盘上却没有，是存储坏了，不是删到一半。
-          throw createPrologueError("STORAGE_RECONCILE_REQUIRED", `Task board ${head.id} lists a step row (${String(cell)}) that is not stored.`);
-        }
-        claimed.add(id);
-        const { node, runs, resumed } = found.value;
+      for (const { cell, at, value } of listed) {
+        const { node, runs, resumed } = value;
         held.nodes.set(node.id, node);
         held.order.push(node.id);
-        held.stored.cells.set(node.id, { cell, at: found.at });
+        held.stored.cells.set(node.id, { cell, at });
         for (const entry of runs ?? []) held.runs.set(entry.run, entry);
         if (resumed !== undefined) held.resumed.set(node.id, resumed);
       }
@@ -179,7 +186,7 @@ export class BoardRepository {
       this.boards.set(held.ref.id, held);
       this.byKey.set(held.key, held.ref.id);
     }
-    // 读完删掉的两种行，删不掉留到下次：没有板头认领的格（裁掉或删板之后那几笔删除没落下，见 `forget`）；不是板头也不是
+    // 读完删掉的两种行，删不掉留到下次：没有板头列着的格（裁掉或删板之后那几笔删除没落下，见 `forget`）；不是板头也不是
     // 格的行（每格一行之前的整板一行），不认、不迁移，也不留在盘上——它不在内存里，别的口都够不着它。
     for (const row of rows) {
       if (row.value.kind === "board" || (row.value.kind === "cell" && claimed.has(row.id))) continue;

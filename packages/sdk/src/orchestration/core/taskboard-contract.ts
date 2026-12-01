@@ -666,8 +666,11 @@ export interface TaskBoardStore {
  * 装配根拿着它；`runtime.boards` 给 App 的是从它收窄出来的 `TaskBoardStore`，运行时就没有这 14 个方法。
  */
 export interface RunBoard extends TaskBoardStore {
-  /** 把落盘的那份读回来。**重启后先调它。** */
-  hydrate(): Promise<void>;
+  /**
+   * 把落盘的那份读回来。**重启后先调它。** 板头列着、盘上却没有（或对不上）的格：那张板不读进来、不补空格，行原样留在盘上，
+   * 它的键空着（再开是一张新板）；告诉 `onUnreadable` 是哪张板、缺哪一格，别的板照常读回。
+   */
+  hydrate(onUnreadable?: (unreadable: { readonly board: string; readonly cell: number }) => void): Promise<void>;
   /**
    * 给节点开一次执行尝试（状态 `dispatching`），带稳定的请求键。
    *

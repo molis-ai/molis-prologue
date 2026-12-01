@@ -4,7 +4,7 @@ import type { StoredBoardCell, StoredBoardRow } from "../src/orchestration/core/
 import { mintRef } from "../src/kernel/core/index.js";
 import { createRunBoard, type RunBoard } from "../src/orchestration/core/taskboard.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
-import { memoryRows } from "./support/boards.js";
+import { boardOf, memoryRows } from "./support/boards.js";
 
 /*
  * 一种板（T1）：按键开、整组加、父步骤等底下的步骤、取消带走底下没做完的、整张板不再有终态。
@@ -276,13 +276,25 @@ describe("每格单独一行（T5）", () => {
     expect([...disk.rows.keys()]).toEqual(["new"]);
   });
 
-  it("板头列着、盘上却没有的格：读回报 STORAGE_RECONCILE_REQUIRED（同一次提交落下的，缺了是存储坏了）", async () => {
+  it("板头列着、盘上却没有的格：那张板不读回、不补空格、行原样留着，说出是哪张板缺哪一格；别的板照常，同一个键再开是新板", async () => {
     const disk = memoryRows();
-    const boards = createRunBoard(() => "b1", disk.store);
-    await opened(boards, [step("a")]);
+    let n = 0;
+    const boards = createRunBoard(() => `b${String(++n)}`, disk.store);
+    await opened(boards, [step("a"), step("b")]);
+    const good = await boardOf(boards, { key: "good", nodes: [step("g")] });
     disk.rows.delete("b1.1");
-    const error = await refused(() => createRunBoard(() => "unused", disk.store).hydrate());
-    expect(error.code).toBe("STORAGE_RECONCILE_REQUIRED");
+    const left = [...disk.rows.keys()].sort();
+    const reread = createRunBoard(() => "b9", disk.store);
+    const unreadable: unknown[] = [];
+    await reread.hydrate((one) => unreadable.push(one));
+    expect(unreadable).toEqual([{ board: "b1", cell: 1 }]);
+    expect(reread.refs().map((ref) => ref.id)).toEqual([good.ref.id]);
+    expect(reread.get(good.ref).nodes.map((node) => node.id)).toEqual(["g"]);
+    expect([[...disk.rows.keys()].sort(), disk.purged]).toEqual([left, []]);
+    // 坏板的键空着：再开是一张新板，新的板号，和坏板的行不撞。
+    const again = await reread.open({ key: "k" });
+    expect(again.ref.id).toBe("b9");
+    expect(disk.rows.get("b1")?.value).toMatchObject({ kind: "board", id: "b1" });
   });
 
   it("没有板头认领的格（删到一半留下的）读回时补删，不进任何一张板", async () => {
