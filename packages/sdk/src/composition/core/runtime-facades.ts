@@ -19,7 +19,7 @@ import type {
   CredentialDestruction,
 } from "../../host/core/index.js";
 import { openSession } from "../../session/core/index.js";
-import { refreshClosedSubagentRuns } from "../../orchestration/core/index.js";
+import { refreshClosedSubagentRuns, unknownWritesCheck } from "../../orchestration/core/index.js";
 import { createSystemToolRunner } from "../../agent/core/index.js";
 import { applyToolReadiness } from "./system-tool-readiness.js";
 import type { ToolRunner } from "../../tool/core/index.js";
@@ -124,6 +124,7 @@ export function runtimeSessions(scope: Pick<
     | "ledgersOf"
     | "runtime"
     | "parkedRuns"
+    | "sessionTreeEdges"
     | "boards"
     | "ledgerFailures"
     | "recordAudit"
@@ -141,6 +142,7 @@ export function runtimeSessions(scope: Pick<
       sessionState: async (ref) => (await openSession(sessionDeps(), ref))?.state,
       captureSession: sessionDeps().lifecycle.capture,
       parked: scope.parkedRuns, boards: scope.boards, ledgerFailures: scope.ledgerFailures,
+      unknownWrites: unknownWritesCheck(effects, scope.sessionTreeEdges),
       onLedgerFailure: (run, error) => sessionDeps().onLedgerFailure?.(run, error),
       inputLimits: { maxQueued: runtimeConfig.session.maxQueuedInputs, maxRecords: runtimeConfig.session.maxInputRecords },
       refreshClosedRuns: async session => {

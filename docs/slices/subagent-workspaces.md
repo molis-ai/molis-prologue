@@ -13,9 +13,9 @@
 1. `Runtime.startAgentRun` 增加可选、类型化的 `subagents` 装配输入：`workspaces` 为 `{id, rootRef}` 数组，`requireWorkspace` 为布尔，`onStarted` 为受信任应用观察回调。id 为有界非路径稳定标识；rootRef 只能是本 Runtime workspace 中现存、Host 已授权的精确根。开始时深拷贝冻结；重复 id、重复根、未知根当场拒绝，零子执行。requireWorkspace 为 true 时不能把父根作为子根，不给目录的派出失败；未配置选项沿用旧同根只读用法。
 2. `dispatch-subagent`/`SubagentRequest` 增加可选 `workspace` 标识。模型只选冻结集合中的 id，不收 rootRef、路径或授权数据。请求不存在/未授权标识须在 fork/子 Provider/工具前失败。该集合是父 Run 显式获授的子目录上限，不能由子任务请求扩展。子 Run 的 sandbox、网络、工具仍不宽于父冻结值，再和选中根、Character 与 Host 求交。父根只读并不授予子写权；只有父 sandbox 与工具均允许且预分配根本身可写时才可写。子目录集合不隐式传给孙子。
 3. 绑定参与现有 Agent 开始解析的不可变事实/幂等比较；相同开始键换目录集合/required 不能悄悄复用原权限。沿用已有协议指纹，不新增平行 manifest/hash 机制。同一父 Session/Run+子键的重试返回同一孩子/同一绑定；换 workspace 的同键请求明确冲突。实际子 root 在开始后不受调用方对象、注册表或后续父 Run 修改影响。
-4. 同一个已分配根不能被本 Runtime 两个活跃子运行同时占用（包括不同父 Run）。占用依托已有子登记的真实 root 身份，不能靠展示 id 或幂等键前缀。两个名字别名同一个根也不能绕过。已终态释放；失败/取消/重复派出不泄漏占位；先预占再 await，覆盖真实并发交错。不引入租约、分布式锁或跨进程调度；Host 与消费方仍须确保不同授权引用没有映射为同一共享可写目录。
+4. 同一个已分配根不能被本 Runtime 两个活跃的会写的子运行同时占用（包括不同父 Run）；派出时冻住 `sandbox: "read-only"` 的孩子可以和别的只读孩子共享（113-7 `OM-O03`，这把锁只管 SDK 工作区里的写）。占用依托已有子登记的真实 root 身份，不能靠展示 id 或幂等键前缀。两个名字别名同一个根也不能绕过。已终态释放；失败/取消/重复派出不泄漏占位；先预占再 await，覆盖真实并发交错。不引入租约、分布式锁或跨进程调度；Host 与消费方仍须确保不同授权引用没有映射为同一共享可写目录。
 5. `onStarted` 接收精确父 Session/Run、真实 child Session、选中 workspace id/rootRef，以及与 startAgentRun 返回相同的实际 run/control/pack/evidence/policy 对象。回调只用于接上现有观察/审批，不是工具执行器、重写子配置或另一调度器。它必须在该孩子首个 Provider/工具前完成，ephemeral 与持久 Session 均成立；持久关系仍先落盘。同键重试不再调用。回调失败或父取消，收尾同一个子 Run，零子 Provider/工具，名额与根占位不泄漏，不留下永远 running 的对象。保留原来的关系提交失败和取消屏障。
-6. SubagentHandle 增加可选的 workspace `{id, rootRef}` 供受信 App 精确回收来源；持久关系同一存储保存该引用（允许旧行缺此字段）。模型工具结果/普通事件仅包含安全 workspace id，不能把根能力/绝对路径/内部正文灌给模型。恢复仍依据真实子 Run 终态；缺活控制或未知副作用为 reconcile-required，绝不重建授权或调用 onStarted/Provider/工具。只存引用，不复制子运行全状态。
+6. SubagentHandle 增加可选的 workspace `{id, rootRef}` 供受信 App 精确回收来源；持久关系同一存储保存该引用（允许旧行缺此字段）。模型工具结果/普通事件仅包含安全 workspace id，不能把根能力/绝对路径/内部正文灌给模型。恢复仍依据真实子 Run 终态；子树里有未知副作用（或效果账读不全）为 reconcile-required，没有可靠终态也没有未知写的收成 failed（`RUN_INTERRUPTED`，113-7 `OM-O02`），绝不重建授权或调用 onStarted/Provider/工具。只存引用，不复制子运行全状态。
 7. 缺省行为、只读子角色、Character、深度、并发、幂等、等待和取消全部保留。不添加 App steer、自动续跑、Git/文件操作或新槽。onStarted 不给审批默认 allow；写入仍由原 Effect/Pending/Host 链处理。
 
 ## 四层、文件和执行边界
@@ -33,7 +33,7 @@
 
 ## 验收与验证
 
-公开 SDK 真实父子调用：父+两个已授权子根，各自读取同名文件并经批准写入，输入/输出/磁盘状态一致，父根不变；Host 不允许时零写。验证未绑定/伪造/重复根拒绝和同键绑定冲突、原对象修改不换目录、父 read-only sandbox 不扩权。用明确屏障制造同时派出两个请求竞争同根，只有一个实际子 Run，另一失败；不同根真并发且各自可取消。
+公开 SDK 真实父子调用：父+两个已授权子根，各自读取同名文件并经批准写入，输入/输出/磁盘状态一致，父根不变；Host 不允许时零写。验证未绑定/伪造/重复根拒绝和同键绑定冲突、原对象修改不换目录、父 read-only sandbox 不扩权。用明确屏障制造同时派出两个会写的请求竞争同根，只有一个实际子 Run，另一失败（两个只读的同根共享）；不同根真并发且各自可取消。
 
 应用回调在首个子 Provider/工具前观察，并能看到/批准真实写 Effect；持久与 ephemeral、回调失败、父取消、持久提交失败皆无漏执行/永远 running/并发名额泄漏。真实 Node Host 两个进程恢复 workspace 来源和结果，计数证明零模型/工具/回调重放。既有 subagent 回归、角色和结构测试通过；主会话用独立 expected 验证并对关键根选择/屏障故意改错确认测试敏感。
 

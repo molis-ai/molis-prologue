@@ -10462,7 +10462,8 @@ orchestration/core/subagent.d.ts :: createSubagentRegistry
 export declare function createSubagentRegistry(input: {
     readonly newId: () => string;
     readonly now: () => Promise<number>;
-    readonly sleep: (ms: number) => Promise<void>;
+    readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
+    readonly maxSteerChars?: number | undefined;
     readonly store?: SubagentRowStore;
     readonly onPersistFailure?: (error: unknown) => void;
     readonly sessionNeedsReconcile?: (sessionId: string) => boolean;
@@ -10547,6 +10548,7 @@ orchestration/core/subagent.d.ts :: SubagentLimits
 export interface SubagentLimits {
     readonly maxDepth: number;
     readonly maxConcurrent: number;
+    readonly maxSteerChars?: number;
 }
 
 orchestration/core/subagent.d.ts :: SubagentMemoryRecipe

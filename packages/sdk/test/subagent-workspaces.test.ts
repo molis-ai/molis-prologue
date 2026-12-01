@@ -1748,7 +1748,7 @@ describe("真实 Node Host 跨进程恢复 workspace 来源", () => {
     }
   }, 30_000);
 
-  it("非优雅退出的活跃孩子恢复为对账，不重建授权、不调用 onStarted", async () => {
+  it("非优雅退出的活跃孩子（没有未知写）收成失败，不重建授权、不调用 onStarted", async () => {
     const { before } = await fromChild("running");
     const actual = createNodeHost({ storageRoot: join(tempRoot!, "store") });
     let modelCalls = 0;
@@ -1769,9 +1769,9 @@ describe("真实 Node Host 跨进程恢复 workspace 来源", () => {
       const held = runtime.subagents.list()[0]!;
       expect(held.workspace?.id).toBe("writer-a");
       expect(held.workspace?.rootRef.id).toBe(before.writerA.id);
-      expect(held.state).toBe("reconcile-required");
-      const denied = await failure(() => runtime.subagents.cancel(held.ref));
-      expect(denied.code).toBe("SUBAGENT_NOT_RUNNING");
+      expect(held.state).toBe("failed");
+      await runtime.subagents.cancel(held.ref);
+      expect(runtime.subagents.list()[0]?.state).toBe("failed");
       expect(modelCalls).toBe(0);
     } finally {
       await runtime.shutdown();

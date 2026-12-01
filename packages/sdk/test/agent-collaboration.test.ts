@@ -12,7 +12,7 @@ import {
   type RunBinding,
 } from "../src/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
-import { armBackgroundWake, checkCollaboration, createTaskBoardStore, openCollaborationAttempt } from "../src/orchestration/core/index.js";
+import { armBackgroundWake, checkCollaboration, createTaskBoardStore, MAX_DISPATCH_REFUSAL_CODE_CHARS, MAX_DISPATCH_REFUSAL_NOTE_CHARS, MAX_DISPATCH_RESERVATION_CHARS, openCollaborationAttempt } from "../src/orchestration/core/index.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
@@ -642,10 +642,71 @@ describe("COLLAB-09 派出的四步：意图先上板，再问 App，再起孩�
     }
   });
 
-  it("App 拒绝点名的步骤：步骤交回父会话、仍是 ready；抛错或答复不合规矩（预留超长、缺码）一律按拒绝算，码 HOST_FAILED", async () => {
+  it("App 答复超长（OM-O11）：只截给人看的说明，拒绝照收 App 的码；标识类字段原样收——超长预留、超长码照旧按拒绝算（HOST_FAILED），零派出", async () => {
+    const longNote = await dispatching({ admitDispatch: async () => ({ admit: false, code: "OUT_OF_BUDGET", note: "n".repeat(500) }) }, {});
+    try {
+      expect(longNote.results[0]).toMatch(/TASKBOARD_DISPATCH_REFUSED/);
+      expect(longNote.results[0]).toContain(`OUT_OF_BUDGET: ${"n".repeat(MAX_DISPATCH_REFUSAL_NOTE_CHARS - 1)}…`);
+      expect(longNote.results[0]).not.toContain("n".repeat(MAX_DISPATCH_REFUSAL_NOTE_CHARS));
+      expect(longNote.results[0]).not.toContain("HOST_FAILED");
+      expect(longNote.runtime.subagents.list()).toEqual([]);
+    } finally {
+      await longNote.runtime.shutdown();
+    }
+    const oddNote = await dispatching({ admitDispatch: async () => JSON.parse('{"admit":false,"code":"OUT_OF_BUDGET","note":42}') as DispatchVerdict }, {});
+    try {
+      // A note that is not a string is dropped; the refusal keeps the App's code.
+      expect(oddNote.results[0]).toMatch(/TASKBOARD_DISPATCH_REFUSED/);
+      expect(oddNote.results[0]).toContain("OUT_OF_BUDGET");
+      expect(oddNote.results[0]).not.toContain("HOST_FAILED");
+      expect(oddNote.runtime.subagents.list()).toEqual([]);
+    } finally {
+      await oddNote.runtime.shutdown();
+    }
+    for (const verdict of [
+      { admit: true, reservation: "r".repeat(MAX_DISPATCH_RESERVATION_CHARS + 1) },
+      { admit: true, reservation: 42 },
+      { admit: false, code: "X".repeat(MAX_DISPATCH_REFUSAL_CODE_CHARS + 1) },
+    ]) {
+      const d = await dispatching({ admitDispatch: async () => verdict as unknown as DispatchVerdict }, {});
+      try {
+        expect(d.results[0]).toMatch(/TASKBOARD_DISPATCH_REFUSED/);
+        expect(d.results[0]).toContain("HOST_FAILED");
+        expect(d.results[0]).not.toContain("r".repeat(MAX_DISPATCH_RESERVATION_CHARS));
+        expect(d.runtime.subagents.list()).toEqual([]);
+        // The parent's own request and its reading of the refusal are the only two model requests: no child ran.
+        expect((d.probe.bodies ?? []).length).toBe(2);
+        const kid = d.runtime.boards.get(d.board.ref).nodes.find((node) => node.id === "root.kid")!;
+        expect(kid.attempts[0]).toMatchObject({ state: "refused" });
+        expect(kid.attempts[0]?.reservation).toBeUndefined();
+        expect(kid.attempts[0]?.run).toBeUndefined();
+      } finally {
+        await d.runtime.shutdown();
+      }
+    }
+  });
+
+  it("孩子新建的那一步跟着派出方那一步的失败策略走（OM-O07），不写死 block-for-human", async () => {
+    const turns: Frames[] = [];
+    const h = await harness(turns);
+    try {
+      const session = await h.runtime.sessions.create();
+      const board = await h.runtime.boards.admit({ standing: { keepFinished: 5 }, nodes: [
+        { id: "root", title: "root", dependsOn: [], onFailure: "fail-dependents", assignee: session.ref },
+      ] });
+      turns.push(call("p1", "dispatch-subagent", { instruction: "do the part", tools: [], idempotencyKey: "kid", maxTurns: 3 }), say("child said"), say("done"));
+      const { run } = await h.start(session, "k-policy", { board: board.ref.id, node: "root" });
+      expect((await finished(run)).at(-1)?.type).toBe("completed");
+      await untilSettled(h.runtime, board.ref);
+      expect(h.runtime.boards.get(board.ref).nodes.find((node) => node.id === "root.kid")).toMatchObject({ parent: "root", onFailure: "fail-dependents" });
+    } finally {
+      await h.runtime.shutdown();
+    }
+  });
+
+  it("App 拒绝点名的步骤：步骤交回父会话、仍是 ready；抛错或认不出是同意还是拒绝（缺码、不是对象）一律按拒绝算，码 HOST_FAILED", async () => {
     for (const verdict of [
       () => Promise.reject(new Error("host down")),
-      () => Promise.resolve({ admit: true, reservation: "r".repeat(300) } as DispatchVerdict),
       () => Promise.resolve({ admit: false } as unknown as DispatchVerdict),
       () => Promise.resolve("yes" as unknown as DispatchVerdict),
     ]) {

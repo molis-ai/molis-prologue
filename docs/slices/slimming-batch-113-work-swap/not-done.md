@@ -13,6 +13,15 @@
 - **任务图节点的失败策略给默认**（`OM-O05` 余项，[taskboard-schedule](./taskboard-schedule.md)）
   - 现状：`NodeProposal.onFailure` 必填，模型工具 `board-plan` / `board-revise` 的参数表也要求它；缺了整张拒。
   - 要做的：改模型工具参数表与 `failurePolicy()`（agent / tool 那两份文件），App 那条路要么保持必填、要么改类型为可选（会改公开类型形状）。
+- **R4-11 余项**（[subagent-recovery](./subagent-recovery.md)）
+  - 停放在题上的孩子重启后仍投影为 `reconcile-required`（等回答交出）；题过期之后步骤按 `blocked` 收，但孩子要 App `recoverRun` 关掉那一跑才有终态。要改得让 `releaseParkedRun` 顺手补孩子的终态，会碰会话恢复那条路（`composition/core/session-recovery.ts`）。
+  - 转向超长只截断，没有「卸进 Resource、给孩子一个引用」那一支（合同 `OM-O03` 的另一选项）。
+  - `OM-O07` 的精准路由只做了续跑子代理的任务凭据监听（按板 + 本步及其上几步过滤）；`assertSubagentAuthority` 每次核对仍读一遍登记表（`registry.list()` 会刷新全表投影），没改。
+  - 只读同根共享按派出时冻住的沙箱判，不逐个看工具的效果种类：锁只管 SDK 工作区里的写，App 自带执行器或 MCP 在工作区之外的写不归它管。
+  - 板上恢复「Run 其实已有终态」那一支（终态落盘了、收场那一笔没写）不动节点、也不看子树里有没有未知写，就把孩子的步骤交还派出方——本刀之前就是这样，没改。现状：孩子子树里还开着未知写时，步骤照样回到派出方手里、节点留在原状态。要做：这一支也过 `unknownWritesCheck`，有未知写时节点进 `needs-reconciliation`、不交还（`attempt-recovery.ts` 的 `recoverBoard`）。
+  - 未知写按会话判会把同一会话里别的跑也算进来（保守误算）：`unknownWritesCheck` 认的是「这一跑」或「子树里的会话」，模型建出的会话只记了「建它的会话」，不知道是哪一跑建的，所以同一会话里一跑干净的被截断尝试，会因为同会话另一跑（或它建的会话）的未知写进对账。要收窄：session-links 那一行多记建它的那一跑，判的时候只看这次尝试那一跑往下的子树。
+  - 两次恢复之间 held 判断翻转的窄窗口：`closeInterruptedAttempt` 先转节点、最后收尝试；若第一次转了节点（比如判「没有」→ `blocked`）后断掉，到下一次恢复之前子树里新出现了未知写（或反过来被对账收掉），第二次会按新的判断收尝试，节点与尝试的状态对不上（节点 `blocked`、尝试 `needs-reconciliation`，或反之）。要做：收尝试时按节点已经落下的状态定（节点已在 `blocked` / `needs-reconciliation` 就跟着它），或把节点与尝试并进同一笔写。
+  - 坏的 session-links 行静默少一条边：`createSessionCreatorLinks.hydrate` 遇到形状不对的行直接跳过、不留痕，于是那条模型建出的会话重启后成了自己一棵树，它的未知写不再让建它的那一步进对账。要做：跳过时记一条 `ledger-write-failed` 类的痕（或按读不全处理，像效果账读不全那样一律算有未知写）。
 - **只读 / 幂等的队列作业重启后自动重排**（`OM-O04` 合同原文余项）：上一个进程死在半路的那一条读回来一律待对账，靠 `resolveReconcile` 收口；没有按作业种类声明「只读可自动重排」的入口（Runtime 自己的外部检查那一道重启后另起一代，不受影响）。
 - **App 复核不通过（`refused`）的外部条件仍要对账**：检查器只读，按 AGENTS §3.5.1 #3 也可改成这一项 `failed`；R4-12a 只改了瞬时出错那一路，这一路留着待定。
 - **stderr 字节位置是重编码算的**（R4-12a）：Host 交回的是已解码文本，位置靠重新按 UTF-8 编码数字节；原始输出里有非法 UTF-8 时位置会偏（只会漏看或重看一段，不会越过 Host 窗口），且每次轮询都把整窗重编码一遍。要准、要省，得 Host 直接报字节位置。

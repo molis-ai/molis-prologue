@@ -634,6 +634,8 @@ describe("tree pause: approval, messages and what counts as unknown (H1 review)"
       const recovery = await t.runtime.effects.readRecovery();
       const unknown = recovery.effects.find((one) => one.state === "reconcile-required")!;
       expect(unknown).toBeDefined();
+      // The child whose write is unknown stays in reconciliation after the restart (floor #3); its sibling does not.
+      expect(t.runtime.subagents.list().find((one) => one.key.endsWith("a"))?.state).toBe("reconcile-required");
       const bSession = (await t.runtime.sessions.open(b.session))!;
       const again = await t.startIn(bSession, "CHILD-B: try writing now", "b-again");
       await until(() => resultOf(again.events, "b-write") !== undefined);
@@ -957,7 +959,8 @@ describe("the chain's own dispatch hold covers every route to dispatch (H1 verif
       await until(() => t.runtime.subagents.list().length === 1);
       // The process dies with the child mid-run: no terminal on disk for it, and no write of its in flight.
       await t.crash();
-      expect(t.runtime.subagents.list()[0]?.state).toBe("reconcile-required");
+      // No unknown write: the child is settled as failed (RUN_INTERRUPTED), not left in reconciliation (OM-O02).
+      expect(t.runtime.subagents.list()[0]?.state).toBe("failed");
       expect(t.runtime.effects.openEffects()).toEqual([]);
       const reopened = (await t.runtime.sessions.open(session.ref))!;
       // The next run on the parent session is admitted (it used to be refused with EFFECT_RECONCILE_REQUIRED for ever).
@@ -965,6 +968,45 @@ describe("the chain's own dispatch hold covers every route to dispatch (H1 verif
       expect(two.run.ref.id).toEqual(expect.any(String));
     } finally {
       childHangs.open();
+      await t.runtime.shutdown();
+      await first.shutdown().catch(() => undefined);
+    }
+  }, 20_000);
+
+  it("P→C→G crash with the grandchild's write unknown: C's step on the board goes to reconciliation, not blocked, so it cannot be retried into a second send (floor #3)", async () => {
+    // C's next model call hangs until the end of the test: the crash cuts C's run off after its child's write went out unknown.
+    const middleHangs = gate();
+    const t = await pausedTree({
+      unknown: ["a.mjs"],
+      hold: (who, nth) => (who === "a" && nth === 1 ? middleHangs.opened : undefined),
+      script: {
+        parent: [
+          callFrames("dispatch-a", "dispatch-subagent", { instruction: "CHILD-A: delegate the command", tools: ["dispatch-subagent", "run-command"], idempotencyKey: "a", background: true, maxTurns: 3 }),
+          sayFrames("Parent done"),
+        ],
+        a: [callFrames("dispatch-g", "dispatch-subagent", { instruction: "CHILD-B: execute once", tools: ["run-command"], idempotencyKey: "g", maxTurns: 2 }), sayFrames("never served")],
+        b: [callFrames("g-write", "run-command", commandArgs("a.mjs"))],
+        other: [],
+      },
+    });
+    const first = t.runtime;
+    try {
+      const session = await t.runtime.sessions.create();
+      const one = await t.startIn(session, "PARENT-TASK: delegate", "one");
+      expect((await one.ended).type).toBe("completed");
+      await until(() => t.ran.includes("a.mjs") && t.bodies.filter((one) => one.who === "a").length === 2);
+      await t.crash();
+      const [ref] = t.runtime.boards.refs();
+      const step = t.runtime.boards.get(ref!).nodes.find((node) => node.id === "root.a")!;
+      expect(step.state).toBe("needs-reconciliation");
+      expect(step.attempts.at(-1)).toMatchObject({ state: "needs-reconciliation", reason: { code: "RUN_INTERRUPTED" } });
+      // Not handed back to the parent, and not retryable: the person reconciles the grandchild's write first.
+      expect(step.assignee).not.toEqual(session.ref);
+      await expect(t.runtime.boards.retry({ ref: ref!, expectedVersion: t.runtime.boards.get(ref!).version, nodeId: "root.a", note: "", atMs: 1 }))
+        .rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });
+      expect(t.ran).toEqual(["a.mjs"]);
+    } finally {
+      middleHangs.open();
       await t.runtime.shutdown();
       await first.shutdown().catch(() => undefined);
     }

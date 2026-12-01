@@ -8,6 +8,7 @@
 
 import type { ExactRef } from "../../kernel/core/index.js";
 import type { Continuation } from "./taskboard.js";
+import { boundedNote } from "./taskboard-contract.js";
 
 /** 一次派出送给 App 复核的事实：谁、在哪个步骤底下、要派给谁、带什么。全是引用与名字，没有正文。 */
 export interface DispatchAdmission {
@@ -38,15 +39,38 @@ export type DispatchVerdict =
   | { readonly admit: true; readonly reservation?: string }
   | { readonly admit: false; readonly code: string; readonly note?: string };
 
-/** 协作口里的字段上限。超了按拒绝算，不截断。 */
+/**
+ * 协作口里的字段上限。**标识类字段原样收**：预留引用、原因码是 App 会拿去和自己的编号比对的，超了照旧明确拒（零派出），
+ * 不截短成一个 App 不认识的编号。只有给人看的说明超长截断、以 `…` 收尾，不因话多改判（113-7 `OM-O11`）。
+ */
 export const MAX_DISPATCH_RESERVATION_CHARS = 200;
 export const MAX_DISPATCH_REFUSAL_CODE_CHARS = 64;
 export const MAX_DISPATCH_REFUSAL_NOTE_CHARS = 200;
 
+/**
+ * App 对一次派出的答复按规矩读。不合规矩一律按拒绝算（`HOST_FAILED`，零派出），不当成同意：不是对象、`admit` 不是布尔、
+ * 同意带的预留引用不是 1–200 字的字符串、拒绝的码不是 1–64 字的字符串。说明是给人看的：超长截断后照收，不是字符串就
+ * 丢掉，都不改判（与接续的 `startContinuation` 答复同一口径）。
+ */
+export function readDispatchVerdict(answer: unknown): DispatchVerdict {
+  const refused = (code: string): DispatchVerdict => ({ admit: false, code });
+  if (typeof answer !== "object" || answer === null) return refused("HOST_FAILED");
+  const held = answer as { readonly admit?: unknown; readonly reservation?: unknown; readonly code?: unknown; readonly note?: unknown };
+  if (held.admit === true) {
+    if (held.reservation === undefined) return { admit: true };
+    return typeof held.reservation === "string" && held.reservation.length >= 1 && held.reservation.length <= MAX_DISPATCH_RESERVATION_CHARS
+      ? { admit: true, reservation: held.reservation }
+      : refused("HOST_FAILED");
+  }
+  if (held.admit !== false) return refused("HOST_FAILED");
+  if (typeof held.code !== "string" || held.code.length < 1 || held.code.length > MAX_DISPATCH_REFUSAL_CODE_CHARS) return refused("HOST_FAILED");
+  return { admit: false, code: held.code, ...(typeof held.note === "string" ? { note: boundedNote(held.note, MAX_DISPATCH_REFUSAL_NOTE_CHARS) } : {}) };
+}
+
 export interface CollaborationHost {
   /**
-   * 派出前的 App 复核。拒绝：这次尝试记 `refused`、步骤原样退回、零派出；抛错或答复不合规矩一律按拒绝算
-   * （码 `HOST_FAILED`），不当成同意。
+   * 派出前的 App 复核。拒绝：这次尝试记 `refused`、步骤原样退回、零派出；抛错或认不出是同意还是拒绝一律按拒绝算
+   * （码 `HOST_FAILED`），不当成同意。预留引用与原因码原样收、超长照旧按拒绝算；只有说明超长截断后照收（`readDispatchVerdict`）。
    */
   admitDispatch(request: DispatchAdmission): Promise<DispatchVerdict>;
   /**

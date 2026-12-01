@@ -7,10 +7,8 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   createRuntime,
-  isPrologueError,
   type ExactRef,
   type ModelEvent,
-  type PrologueError,
   type SubagentHandle,
 } from "../src/index.js";
 import { createPrologueError } from "../src/kernel/core/index.js";
@@ -36,18 +34,6 @@ async function stop(child: ChildProcess): Promise<void> {
     child.kill("SIGKILL");
     await exited;
   }
-}
-
-async function failure(run: () => Promise<unknown>): Promise<PrologueError> {
-  try {
-    await run();
-  } catch (error) {
-    if (isPrologueError(error)) {
-      return error;
-    }
-    throw error;
-  }
-  throw new Error("Expected this to fail.");
 }
 
 type ChildReport = {
@@ -161,7 +147,7 @@ describe("真实 Node Host 跨进程的子任务登记恢复", () => {
     }
   }, 30_000);
 
-  it("非优雅退出留下的活跃孩子恢复为对账，不自动执行，控制给出明确失败", async () => {
+  it("非优雅退出留下的活跃孩子（没有未知写）收成失败，不自动执行、不进对账，取消是空操作", async () => {
     const { temp, before } = await fromChild("running");
     const actual = createNodeHost({ storageRoot: join(temp, "store") });
     let modelCalls = 0;
@@ -185,30 +171,29 @@ describe("真实 Node Host 跨进程的子任务登记恢复", () => {
       expect(held.ref.id).toBe(before.handle.ref.id);
       expect(held.parentSession.id).toBe(before.parentSession.id);
       expect(held.parentRun.id).toBe(before.parentRun.id);
-      expect(held.state).toBe("reconcile-required");
-      expect(held.state).not.toBe("running");
-      expect(held.state).not.toBe("completed");
-      const denied = await failure(() => runtime.subagents.cancel(held.ref));
-      expect(denied.code).toBe("SUBAGENT_NOT_RUNNING");
+      // It will not come back by itself, and it left no write with an unknown outcome: failed, not reconcile-required (OM-O02).
+      expect(held.state).toBe("failed");
+      // A known terminal: cancelling it does nothing, and nothing ran.
+      await runtime.subagents.cancel(held.ref);
+      expect(runtime.subagents.list()[0]?.state).toBe("failed");
       expect(modelCalls).toBe(0);
     } finally {
       await runtime.shutdown();
     }
   }, 30_000);
 
-  it("核对并结束孩子被中断的那一轮后，孩子有了终态，不再卡住父会话（不必等下次重启）", async () => {
+  it("被中断的孩子不卡住父会话：重开即有终态，核对并结束那一轮之后照旧是那个终态", async () => {
     const { temp } = await fromChild("running");
     const runtime = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: join(temp, "store") }), preset: "local-agent", network: { model: true } });
     try {
       const held = runtime.subagents.list()[0]!;
-      expect(held.state).toBe("reconcile-required");
+      expect(held.state).toBe("failed");
       const inspected = await runtime.sessions.inspectRecovery(held.session);
       const interrupted = inspected.runs.find((run) => run.ref.id === held.run.id)!;
       expect(interrupted.canClose).toBe(true);
       await runtime.sessions.recoverRun(held.session, held.run, interrupted.version);
       const after = runtime.subagents.list()[0]!;
-      expect(after.state).not.toBe("reconcile-required");
-      expect(["completed", "failed", "cancelled"]).toContain(after.state);
+      expect(after.state).toBe("failed");
     } finally {
       await runtime.shutdown();
     }

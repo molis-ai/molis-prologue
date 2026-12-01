@@ -98,8 +98,8 @@ describe("RECOVER-01 重启后板上没收场的尝试按会话账关账，不�
   }, 30_000);
 });
 
-describe("RECOVER-02 真的被杀掉的进程：孩子被截断的尝试进入待对账，节点由人裁定", () => {
-  it("SIGKILL 一个带着活着的孩子的父进程；重开后孩子的尝试 needs-reconciliation、步骤 needs-reconciliation、Run 索引还在；人裁定回 ready 照常生效", async () => {
+describe("RECOVER-02 真的被杀掉的进程：孩子被截断、没有结果未知的写——不进对账，步骤回 blocked 交还派出方", () => {
+  it("SIGKILL 一个带着活着的孩子的父进程；重开后孩子的尝试 settled（RUN_INTERRUPTED）、步骤 blocked 并交还父会话、Run 索引还在；retry 照常生效", async () => {
     dir = mkdtempSync(join(tmpdir(), "attempt-recovery-kill-"));
     mkdirSync(join(dir, "project"));
     const child = spawn(process.execPath, [CHILD, dir, "running"], { stdio: ["ignore", "pipe", "pipe"] });
@@ -128,16 +128,19 @@ describe("RECOVER-02 真的被杀掉的进程：孩子被截断的尝试进入�
       const board = runtime.boards.get(ref!);
       const kid = board.nodes.find((node) => node.parent === "root")!;
       expect(kid.attempts).toHaveLength(1);
-      expect(kid.attempts[0]).toMatchObject({ state: "needs-reconciliation", reason: { code: "RUN_INTERRUPTED" }, run: { id: report.handle.run.id } });
-      expect(kid.state).toBe("needs-reconciliation");
+      expect(kid.attempts[0]).toMatchObject({ state: "settled", reason: { code: "RUN_INTERRUPTED" }, run: { id: report.handle.run.id } });
+      // Its child was only waiting on the model: no write with an unknown outcome, so no reconciliation (OM-O10, floor #3).
+      expect(runtime.effects.openEffects()).toEqual([]);
+      expect(kid.state).toBe("blocked");
+      expect(kid.assignee).toEqual(report.handle.parentSession);
       // The run index survives: the run still leads back to its step and attempt.
       expect(runtime.boards.attemptOf(report.handle.run)).toMatchObject({ node: kid.id, attempt: kid.attempts[0]?.id });
       // Nothing is left half-open on the board.
       const open_ = board.nodes.flatMap((node) => node.attempts.filter((one) => one.state === "dispatching" || one.state === "running"));
       expect(open_).toEqual([]);
 
-      // A person settles it: needs-reconciliation → ready is the way out, as the board allows.
-      const resolved = await runtime.boards.transition({ ref: ref!, expectedVersion: board.version, nodeId: kid.id, to: "ready" });
+      // The way on is one step: retry it (blocked → ready), as the board allows.
+      const resolved = await runtime.boards.retry({ ref: ref!, expectedVersion: board.version, nodeId: kid.id, note: "", atMs: Date.now() });
       expect(resolved.nodes.find((node) => node.id === kid.id)?.state).toBe("ready");
     } finally {
       await runtime.shutdown();
