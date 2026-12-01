@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { type NodeProposal } from "../src/orchestration/core/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
-import { boardOf } from "./support/boards.js";
+import { boardOf, memoryRows } from "./support/boards.js";
 import { createRunBoard } from "../src/orchestration/core/taskboard.js";
+import type { BoardRowStore } from "../src/orchestration/core/taskboard-contract.js";
 
 /**
  * The step's side of a wait (docs/slices/taskboard-collaboration.md, 等待 and 接续): the wait reference and one continuation
@@ -11,9 +12,9 @@ import { createRunBoard } from "../src/orchestration/core/taskboard.js";
 const NODE = { dependsOn: [] as string[], onFailure: "block-for-human" as const };
 const me = mintRef("session", "s-1");
 
-function store(rows?: { put: (row: unknown) => Promise<unknown>; list: () => Promise<readonly unknown[]> }) {
+function store(rows?: BoardRowStore) {
   let n = 0;
-  return createRunBoard(() => `id${String(++n)}`, rows as never);
+  return createRunBoard(() => `id${String(++n)}`, rows);
 }
 async function running(boards: ReturnType<typeof store>, nodes: readonly NodeProposal[] = [{ id: "a", title: "a", ...NODE, assignee: me }]) {
   let board = await boardOf(boards, { keepFinished: 10, nodes });
@@ -72,8 +73,7 @@ describe("步骤上的等待与接续：登记时 armed，等待落定后由它�
 
   it("改图先落盘再换进内存：写不下去，在用的板一个字节不动", async () => {
     let failing = false;
-    const rows = { put: async () => { if (failing) throw new Error("disk full"); }, list: async () => [] };
-    const boards = store(rows);
+    const boards = store(memoryRows({ fail: () => failing }).store);
     const board = await running(boards);
     const version = boards.get(board.ref).version;
     failing = true;

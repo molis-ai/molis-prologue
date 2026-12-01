@@ -10687,6 +10687,8 @@ export type BoardChange = {
 } | {
     readonly type: "board-cancelled";
 } | {
+    readonly type: "board-removed";
+} | {
     readonly type: "attempt";
     readonly nodeId: string;
     readonly attempt: string;
@@ -10927,6 +10929,7 @@ export interface TaskBoardStore {
         readonly ref: ExactRef<"task-board">;
         readonly expectedVersion: number;
     }): Promise<TaskBoard>;
+    remove(ref: ExactRef<"task-board">): Promise<void>;
     retry(input: {
         readonly ref: ExactRef<"task-board">;
         readonly expectedVersion: number;

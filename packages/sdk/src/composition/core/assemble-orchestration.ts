@@ -16,7 +16,7 @@ import {
   type StoredSubagent,
   createSubagentRegistry,
   type StoredGoal,
-  type StoredBoard,
+  type StoredBoardRow,
   type StoredTask,
   createBackgroundRegistry,
   type StoredBackgroundTask,
@@ -300,7 +300,7 @@ export function assembleSessionState(
   /** 任务图落盘。**跨进程还在**是这一册的完成门，理由同 Goal。上界是 `config.orchestration.board`：App 直接调板也按它。 */
   const boards = createRunBoard(
     domainId,
-    createRegistryStore<StoredBoard>({ store, kind: "taskboards" }),
+    createRegistryStore<StoredBoardRow>({ store, kind: "taskboards" }),
     scope.runtimeConfig.orchestration.board,
   );
   /**

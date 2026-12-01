@@ -1011,7 +1011,7 @@ describe("任务图跨进程还在", () => {
     }
   }, 30_000);
 
-  it("**一张图在盘上只占一行**", async () => {
+  it("**一张图在盘上是板头一行加每格一行**，改多少次都不多留；删掉的板一行不留（T5）", async () => {
     /*
      * 每改一次多留一行的话，一张两百节点的图会在盘上留下四百多条
      * 记录——而没人指得着旧的那些，它们只会越积越多。
@@ -1032,11 +1032,14 @@ describe("任务图跨进程还在", () => {
           to,
         });
       }
-      const rows = createRegistryStore<{ readonly version: number }>({
+      const rows = createRegistryStore<{ readonly kind: string }>({
         store: new ScopedStorage(host.storage, runtime.identity),
         kind: "taskboards",
       });
-      expect(await rows.list({ kind: "global" })).toHaveLength(1);
+      expect((await rows.list({ kind: "global" })).map((row) => row.value.kind).sort()).toEqual(["board", "cell", "cell"]);
+      board = await runtime.boards.cancelBoard({ ref: board.ref, expectedVersion: board.version });
+      await runtime.boards.remove(board.ref);
+      expect(await rows.list({ kind: "global" })).toEqual([]);
     } finally {
       await runtime.shutdown();
     }

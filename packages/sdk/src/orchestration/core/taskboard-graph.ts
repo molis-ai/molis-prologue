@@ -4,14 +4,21 @@ import {
   type ExactRef
 } from "../../kernel/core/index.js";
 import { ALLOWED, inputRefs, LIVE_CONTINUATION, MAX_BOARD_INPUT_REFS, type BoardLimits, type BoardScope, type Continuation, type ContinuationState, type Held, type NodeAttempt, type NodeProposal, type NodeState, type TaskBoard, type TaskNode } from './taskboard-contract.js';
-export const prune = (held: Held): void => {
-  if (held.keepFinished === undefined) return;
+/**
+ * 裁掉用不着的，返回裁掉的步骤。给了 `keepFinished` 的板只留最近几个已结束的（被等着的、底下还有没结束步骤的不裁）。
+ * 续跑记录只活在它换到的那一代上：那一步换了代（交接、改派、取消、重试），记录没有可放回的了，一并删。
+ */
+export const prune = (held: Held): readonly string[] => {
+  for (const [id, before] of held.resumed) {
+    if (held.nodes.get(id)?.generation !== before.generation) held.resumed.delete(id);
+  }
+  if (held.keepFinished === undefined) return [];
   const nodes = held.order.map((id) => held.nodes.get(id) as TaskNode);
   const active = nodes.filter((node) => !isTerminal(node.state));
   const waitedOn = new Set(active.flatMap((node) => (node.parent === undefined ? node.dependsOn : [...node.dependsOn, node.parent])));
   const finished = nodes.filter((node) => isTerminal(node.state) && !waitedOn.has(node.id));
   const drop = new Set(finished.slice(0, Math.max(0, finished.length - held.keepFinished)).map((node) => node.id));
-  if (drop.size < 1) return;
+  if (drop.size < 1) return [];
   held.order = held.order.filter((id) => !drop.has(id));
   for (const id of drop) {
     held.nodes.delete(id);
@@ -26,14 +33,27 @@ export const prune = (held: Held): void => {
       held.nodes.set(id, { ...node, dependsOn: node.dependsOn.filter((dep) => !drop.has(dep)) });
     }
   }
+  return [...drop];
 };
-export const stamp = (held: Held): void => {
-  const before = held.source?.nodes;
+/**
+ * 这次改动动了哪几格，返回它们。和草稿的来处比、按对象身份：改一格就换掉那一格的对象，所以没有哪一处要另外标脏。
+ * 一格算动了：步骤本身换了、绑在它上面的 Run 增减了、它的续跑记录变了。步骤换了的记下这一版（`changedAt`）。
+ * 没有来处的（新开的板）每一格都算。
+ */
+export const stamp = (held: Held): ReadonlySet<string> => {
+  const before = held.source;
+  const touched = new Set<string>();
+  for (const [run, entry] of held.runs) if (before?.runs.get(run) !== entry) touched.add(entry.node);
+  for (const [run, entry] of before?.runs ?? []) if (held.runs.get(run) !== entry) touched.add(entry.node);
   for (const id of held.order) {
     const node = held.nodes.get(id) as TaskNode;
-    if (before?.get(id) === node || node.changedAt === held.version) continue;
-    held.nodes.set(id, { ...node, changedAt: held.version });
+    const changed = before?.nodes.get(id) !== node;
+    if (changed && node.changedAt !== held.version) held.nodes.set(id, { ...node, changedAt: held.version });
+    if (changed || before?.resumed.get(id) !== held.resumed.get(id)) touched.add(id);
   }
+  // A step pruned in this change has no row to write, only one to delete.
+  for (const id of touched) if (!held.nodes.has(id)) touched.delete(id);
+  return touched;
 };
 export const view = (held: Held): TaskBoard => {
   const nodes = held.order.map((id) => held.nodes.get(id) as TaskNode);
@@ -51,7 +71,30 @@ export const staleness = (held: Held, expectedVersion: number | undefined, touch
       : `Step "${moved}" changed after version ${expectedVersion} (the board is at version ${held.version}); read it again. Nothing changed.`,
   );
 };
-export const draftOf = (held: Held): Held => ({ ...held, nodes: new Map(held.nodes), order: [...held.order], runs: new Map(held.runs), resumed: new Map(held.resumed), source: held });
+export const draftOf = (held: Held): Held => ({
+  ...held, nodes: new Map(held.nodes), order: [...held.order], runs: new Map(held.runs), resumed: new Map(held.resumed),
+  stored: { ...held.stored, cells: new Map(held.stored.cells) }, source: held,
+});
+/**
+ * 一张板删得了吗（`remove`）：板上还有在跑的就删不了，报 `TASKBOARD_CONFLICT`。在跑的是：步骤上开着的尝试（`dispatching` /
+ * `running`，那一跑还在、会回来写）；结果未知、等人裁定的步骤（`needs-reconciliation`，裁定要回写这一步）；挂着的等待（落定
+ * 时回来写这一步）；已被认领的接续（`claimed`，正在起跑）。待对账按步骤的状态看、不按尝试看：尝试记成
+ * `needs-reconciliation` 之后就不再变，按它看，裁定过的板也永远删不掉。每一条都有出口：那一跑结束或重启收账、裁定把那一步
+ * 挪出 `needs-reconciliation`、等待落定、接续起完或退回。没做完但没在跑的步骤不挡——删板就是不要它们了；只停在 `eligible`
+ * 的接续也不挡，没有人在起它。只读。
+ */
+export const assertRemovable = (held: Held): void => {
+  const nodes = held.order.map((id) => held.nodes.get(id) as TaskNode);
+  const named = (pick: (node: TaskNode) => boolean): string => nodes.filter(pick).map((node) => node.id).join(", ");
+  const running = named((node) => node.attempts.some((one) => one.state === "dispatching" || one.state === "running"));
+  const unknown = named((node) => node.state === "needs-reconciliation");
+  const waiting = named((node) => node.wait !== undefined || node.continuation?.state === "claimed");
+  const why = running !== "" ? `a run is still working on ${running}`
+    : unknown !== "" ? `the outcome on ${unknown} is not known yet; settle it first`
+      : waiting !== "" ? `${waiting} still wait(s) or go(es) on from a wait`
+        : undefined;
+  if (why !== undefined) throw createPrologueError("TASKBOARD_CONFLICT", `That board cannot be removed: ${why}. Nothing changed.`);
+};
 export const checkScope = (held: Held, at: BoardScope | undefined): void => {
   if (at === undefined) return;
   const node = held.nodes.get(at.node);

@@ -60,7 +60,7 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
     background, waits, characters, memory, bindMemory, memoryCandidates, artifacts, sources,
     collections, functions, functionEngine, buildInvoker, makeMutator,
   } = scope;
-  // App 拿到的板只有 App 那一面：主流程那 13 个方法不在这个对象上。
+  // App 拿到的板只有 App 那一面：主流程那 14 个方法不在这个对象上。
   const appFacing = appBoards(boards);
 
   const runtime: Runtime = {
