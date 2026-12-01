@@ -4,6 +4,7 @@ import { boundedTurns } from "./budget.js";
 import type { NetworkAllowance } from "../../host/core/index.js";
 import { freezeReferenceKinds, type Posture, type QuestionnaireLimits, type SandboxPosture } from "../../effect-policy/core/index.js";
 import type { ResourceBinding } from "../../model/core/index.js";
+import { hasMemoryScene } from "../../character/core/index.js";
 import { freezeMemoryFacts, type MemoryCallerContext, type MemoryScope, type MemoryRecallReference } from "../../memory/core/index.js";
 import {
   readAgentMode,
@@ -618,9 +619,10 @@ export function freezeStart(input: {
 
   /*
    * 记忆**只能关不能开**：档案说不读、这一次说读是扩权。上限来自档案（`memoryPolicyOf`：
-   * 没写偏好时装了记忆就读）；不绑档案时没有 `profile`，上限是不读。
+   * 没写偏好时装了记忆就读）；不绑档案的默认执行者和没写偏好的档案同一条：App 给了场景就读，
+   * 永不写（113-7 `A-04`，不带角色的子任务就是助理分身，读的是父亲那份配方）。
    */
-  const memoryCeiling = profile.memory ?? { recall: false, write: false };
+  const memoryCeiling = profile.memory ?? { recall: hasMemoryScene(start.memory), write: false };
   const narrowMemory = (want: boolean | undefined, ceiling: boolean, what: string): boolean => {
     if (want === true && !ceiling) {
       throw createPrologueError(

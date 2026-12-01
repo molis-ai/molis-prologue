@@ -34,6 +34,6 @@
 ## D. 注意事项
 
 - 若 Work 依赖「孩子默认只读 / 不点名就报错」来限制子代理，改为显式给 `tools`，或用 Character / `toolNames` 收窄父亲。
-- 没有角色的子代理仍不读记忆：默认执行者的记忆上限归记忆切片（`A-04`），本刀不改。
+- ~~没有角色的子代理仍不读记忆：默认执行者的记忆上限归记忆切片（`A-04`），本刀不改。~~ 已由换包前补做的 [assistant-clone-memory](./assistant-clone-memory.md) 取代：不带角色的子任务父亲读就读。
 - 父亲这一跑「本轮记住」的批准（`effects.remember(rule, { run })`）还不传给孩子；长期批准本来就是 Runtime / App 权限口范围、孩子照用。
 - 任务图绑定仍是派出、`session-send` / `session-inject` 的前提（`TASKBOARD_NOT_BOUND`），`collaborationHost.admitDispatch` 照旧问（`XC-P09` / `XC-P10` 未做）。

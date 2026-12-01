@@ -64,6 +64,7 @@ export function wireRunCollaborators(
     | "fireObserved"
     | "subagentConcurrent"
     | "subagentLineage"
+    | "subagentParents"
     | "childStartBarrier"
     | "parkedRuns"
     | "subagentRegistry"
@@ -97,7 +98,7 @@ export function wireRunCollaborators(
 > {
   const {
     runtimeConfig, live, selectAdapter, fireObserved,
-    subagentConcurrent, subagentLineage, childStartBarrier, subagentRegistry, boards, parkedRuns,
+    subagentConcurrent, subagentLineage, subagentParents, childStartBarrier, subagentRegistry, boards, parkedRuns,
     buildInvoker,
   } = scope;
   const systemTools = launch.runSystemTools;
@@ -296,6 +297,7 @@ export function wireRunCollaborators(
       },
       noteChildDepth: (sessionId) => {
         subagentLineage.set(sessionId, lineageDepth + 1);
+        subagentParents.set(sessionId, session.ref.id);
       },
       holdChildStart: (sessionId) => childStartBarrier.hold(sessionId),
       releaseChildStart: (sessionId) => childStartBarrier.release(sessionId),
