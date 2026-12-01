@@ -8,8 +8,9 @@ import { createPrologueError } from "../../kernel/core/index.js";
  *
  * ## 解析器是插件
  *
- * 这一册**不带任何解析器**：PDF 和 PPTX 都要一个不小的第三方库，而
- * 「这台构建认不认 PDF」应该由装配的人决定，不由 SDK 替他决定。
+ * 这一册**不自动装任何解析器**：PDF 和 PPTX 都要一个不小的第三方库，而
+ * 「这台构建认不认 PDF」应该由装配的人决定，不由 SDK 替他决定。可选的
+ * 基础文本解析器在 `plugin/basic-text-parser.ts`，App 显式装才有。
  *
  * 没装就**明确不可用，解析次数为零**——不是返回空文本。一份「解析出
  * 来是空的」和一份「根本没解析」在调用方看来是同一句话，而它们该做的
@@ -111,11 +112,20 @@ export async function parseDocument(input: {
     );
   }
   const overLimit = held.text.length > limits.maxChars;
+  // 切点落在代理对中间就往回退一个码元：半个 emoji 会变成一个坏字符。
+  const cut =
+    overLimit && limits.maxChars > 0 && isHighSurrogate(held.text.charCodeAt(limits.maxChars - 1))
+      ? limits.maxChars - 1
+      : limits.maxChars;
   return Object.freeze({
     text: overLimit
-      ? `${held.text.slice(0, limits.maxChars)}\n…[truncated: this document was cut at ${limits.maxChars} characters]`
+      ? `${held.text.slice(0, cut)}\n…[truncated: this document was cut at ${cut} characters]`
       : held.text,
     truncated: overLimit,
     pages: typeof held.pages === "number" ? held.pages : undefined,
   });
+}
+
+function isHighSurrogate(code: number): boolean {
+  return code >= 0xd800 && code <= 0xdbff;
 }

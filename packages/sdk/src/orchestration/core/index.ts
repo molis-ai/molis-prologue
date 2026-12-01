@@ -166,6 +166,7 @@ export {
   type QueueEnqueueOptions,
   type QueueInput,
   type QueueReceipt,
+  type QueueReconcileDecision,
   type QueuedState,
   type QueuedTask,
   type QueuedWork,

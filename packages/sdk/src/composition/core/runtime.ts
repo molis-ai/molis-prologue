@@ -1280,8 +1280,11 @@ export interface CreateRuntimeInput {
    * 落盘的是「跑什么」这份事实（种类加一份可序列化的载荷），不是这个
    * 函数——函数落不了盘。不挂就是这台 Runtime 没有队列：`enqueue` 明确
    * 失败，**不是排上了然后永远不跑**。
+   *
+   * `signal`：这一次执行的取消信号，`runtime.queue.cancel(ref)` 叫到正在跑的这一条时触发；照它停下手里的活。
+   * 已经派出、结果说不准的外部写照旧抛 `EFFECT_RECONCILE_REQUIRED`，那一条进对账。只收一个参数的回调照样能挂。
    */
-  readonly onQueuedWork?: (task: QueuedTask) => Promise<void>;
+  readonly onQueuedWork?: (task: QueuedTask, signal: AbortSignal) => Promise<void>;
   /** 可选的向量召回后端。**不装就退关键词，而且回执如实说没向量化。** */
   readonly vectorRecall?: VectorBackend;
   /**

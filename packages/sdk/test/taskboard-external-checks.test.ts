@@ -160,15 +160,41 @@ describe("四态：检查器说了算，出错是 unknown 并写明；被 App �
     expect((await lookOnce([{ status: "pending" }])).wait.state).toBe("waiting");
   });
 
-  it("抛错、超时、答非所问、明说 unknown 都是 unknown + checkerError；连着 maxErrors 次就停查、要对账", async () => {
-    const { wait } = await lookOnce(["throw", "hang", { status: "maybe" } as never]);
-    expect(wait.state).toBe("needs-reconciliation");
-    expect(wait.observations[0]).toMatchObject({ status: "unknown", checkerError: { code: "CHECKER_INVALID" } });
+  it("抛错、超时、答非所问、明说 unknown 都是 unknown + checkerError；连着 maxErrors 次就停查、这一项算失败（只读，不进对账）", async () => {
+    const { wait, board } = await lookOnce(["throw", "hang", { status: "maybe" } as never]);
+    expect([wait.state, board.at(-1)]).toEqual(["failed", `settle ${wait.ref.id} failed`]);
+    expect(wait.observations[0]).toMatchObject({ status: "failed", checkerError: { code: "CHECKER_INVALID" }, note: expect.stringContaining("no answer after 3 looks in a row") });
     expect(wait.checks?.progress[0]).toMatchObject({ errors: 3, stopped: { code: "CHECKER_TOO_MANY_UNKNOWNS" } });
+    // any：一项查不出来不拖垮整组，另一项照样能让它满足。
+    const checker = checkerWorld();
+    checker.answers.push("throw", "throw", "throw");
+    const world = registryWorld(checker.checkers);
+    const waits = world.make();
+    const armed = await waits.arm({ session: me, reason: "等文件", arrangement: world.arrangement([world.external(), world.external({ path: "/tmp/other" }, { firstMs: 999_999 })], { mode: "any" }) }, world.at());
+    for (let i = 0; i < 3; i += 1) {
+      world.tick(Math.max(0, world.jobs.at(-1)!.dueAtMs - world.at()));
+      await waits.runCheck({ wait: armed.wait.ref.id, generation: 1 });
+    }
+    expect(waits.get(armed.wait.ref.id)).toMatchObject({ state: "waiting", observations: [{ status: "failed" }, { status: "pending" }] });
+    waits.close();
     const one = await lookOnce(["throw", { status: "pending" }]);
     expect([one.wait.state, one.wait.checks?.progress[0]?.errors]).toEqual(["waiting", 0]);
     const timedOut = await lookOnce(["hang"]);
     expect(timedOut.wait.observations[0]).toMatchObject({ status: "unknown", checkerError: { code: "CHECKER_TIMEOUT" } });
+  });
+
+  it("到期时外部条件最后一眼还是 unknown：到期（expired），不进对账", async () => {
+    const checker = checkerWorld();
+    checker.answers.push("throw");
+    const world = registryWorld(checker.checkers);
+    const waits = world.make();
+    const armed = await waits.arm({ session: me, reason: "等文件", arrangement: world.arrangement([world.external()], { deadlineMs: world.at() + 150 }) }, world.at());
+    world.tick(100);
+    await waits.runCheck({ wait: armed.wait.ref.id, generation: 1 });
+    expect(waits.get(armed.wait.ref.id)?.observations[0]?.status).toBe("unknown");
+    await waits.check(world.tick(100));
+    expect([waits.get(armed.wait.ref.id)?.state, world.board.at(-1)]).toEqual(["expired", `settle ${armed.wait.ref.id} expired`]);
+    waits.close();
   });
 
   it("App 复核不通过（refused）：unknown + 原样的码，停查，立刻要对账", async () => {

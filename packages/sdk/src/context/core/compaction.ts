@@ -199,8 +199,9 @@ export interface ValidatedCompactionExcerpt {
 /**
  * 把旧段收成一份摘要的那个人。**由装配提供**（`context-compaction` 槽）。
  *
- * 模块自己不带一个：写摘要要么调模型（那是产品判断：用哪个模型、
- * 花多少钱），要么按规则截（那样的「摘要」不如不压）。没装就是
+ * 模块不自动装一个：写摘要要么调模型（那是产品判断：用哪个模型、
+ * 花多少钱），要么按规则截（那样的「摘要」不如不压）。可选的同模型
+ * 摘要器在 `plugin/same-model-compactor.ts`，App 显式装才有。没装就是
  * **压不了**——那时超预算是一次明确的失败，不是悄悄丢掉一半历史。
  *
  * 只消费 `older` 的现役实现仍可被调用。`instructions` / `retained` 只
@@ -378,6 +379,29 @@ export function wrapGeneratedSummary(summary: string): string {
 
 export function utf8ByteLength(text: string): number {
   return new TextEncoder().encode(text).byteLength;
+}
+
+const SUMMARY_TRUNCATED_MARK = "\n…[summary truncated]";
+
+/**
+ * 把一份生成的摘要夹到**包装之后**仍不超 `MAX_COMPACTION_SUMMARY_BYTES`——循环核的正是
+ * `wrapGeneratedSummary(summary)` 的字节数，这里是那条上限的同一个真相。没超就原样交回；
+ * 超了按字符切（不切开一个字），末尾标明截过。
+ */
+export function clampGeneratedSummary(summary: string): string {
+  const overhead = utf8ByteLength(wrapGeneratedSummary(""));
+  if (overhead + utf8ByteLength(summary) <= MAX_COMPACTION_SUMMARY_BYTES) return summary;
+  const room = MAX_COMPACTION_SUMMARY_BYTES - overhead - utf8ByteLength(SUMMARY_TRUNCATED_MARK);
+  const encoder = new TextEncoder();
+  let bytes = 0;
+  let cut = 0;
+  for (const char of summary) {
+    const size = encoder.encode(char).byteLength;
+    if (bytes + size > room) break;
+    bytes += size;
+    cut += char.length;
+  }
+  return `${summary.slice(0, cut)}${SUMMARY_TRUNCATED_MARK}`;
 }
 
 /**
