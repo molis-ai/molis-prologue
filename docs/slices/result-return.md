@@ -45,4 +45,4 @@
 - **RR-09**：App 起跑时会话正忙（三种原因码）：按 `later` 算，接续回 `eligible`、不 `blocked`；会话下一轮结束后再问。
 - **RR-10**：跑结束后才挂的等待已有结果：satisfied、接续 `eligible`；跑里挂的仍是「结果先到」。
 
-验证：`pnpm exec vitest run packages/sdk/test/taskboard-continuations.test.ts packages/sdk/test/subagent-writeback.test.ts packages/sdk/test/background-waits.test.ts packages/sdk/test/input-queue.test.ts packages/sdk/test/subagent-writeback.live.test.ts packages/sdk/test/attempt-recovery.live.test.ts`；SDK 全量（不跑操作真人桌面、要 Provider 凭据的 live 用例）；`pnpm exec tsc -p tsconfig.typecheck.json --noEmit`；`pnpm build`；公开面快照、质量棘轮、文档链接、干净消费方。
+验证：`pnpm exec vitest run packages/sdk/test/taskboard-continuations.test.ts packages/sdk/test/subagent-writeback.test.ts packages/sdk/test/background-waits.test.ts packages/sdk/test/input-queue.test.ts packages/sdk/test/subagent-node.live.test.ts packages/sdk/test/attempt-recovery.live.test.ts`；SDK 全量（不跑操作真人桌面、要 Provider 凭据的 live 用例）；`pnpm exec tsc -p tsconfig.typecheck.json --noEmit`；`pnpm build`；公开面快照、质量棘轮、文档链接、干净消费方。

@@ -18,7 +18,7 @@ composition 在父 Run 装配时冻结有效 compactor（显式 per-Run 优先�
 
 ## 允许路径
 
-packages/sdk/src/composition/core/runtime.ts 与 surfaces.ts；相关测试 subagent-compaction.test.ts（可新建）和现有 compaction/subagent 测试的必要回归。不改 Host/model/SDK包配置/消费 App业务。主会话维护 owner README/合同/队列并独立验收。
+packages/sdk/src/composition/core/runtime.ts 与 surfaces.ts；相关测试 subagent-inherit.test.ts（可新建）和现有 compaction/subagent 测试的必要回归。不改 Host/model/SDK包配置/消费 App业务。主会话维护 owner README/合同/队列并独立验收。
 
 ## 验收
 

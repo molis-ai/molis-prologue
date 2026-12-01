@@ -234,7 +234,7 @@ describe.skipIf(KEY === undefined)("档案的角色说明在真实模型上起�
    *
    * **不让父亲复述摘要**：让它复述的话，这个词会同时出现在父亲的话
    * 里，于是「谁读到了那份档案」就分不出来了。父子两边各自看到什么，
-   * 由 `subagent-character.test.ts` 按请求体逐次分开验。
+   * 由 `subagent-inherit.test.ts` 按请求体逐次分开验。
    */
   it("**派出去的孩子照它自己那份档案说话**", { timeout: 180_000 }, async () => {
     const cred = await runtime.credentials.write({

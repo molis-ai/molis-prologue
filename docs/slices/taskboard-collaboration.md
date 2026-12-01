@@ -483,7 +483,7 @@ interface CollaborationHost {
   - 证据：
     - `test/taskboard-continuations.test.ts`（新，15 条，含「App 一看到 eligible 就起跑」与「步骤编号带空格和中文」）：板上的 CAS、拒绝与 `blocked`、提前继续与换手作废；登记表的提前继续、步骤不再持有、交回给等它的人；Runtime 里交给活着的跑、没吃到再请 App、App 拒绝、没有起跑口时用请求键起跑与过早被拒、提前继续取消孩子那一步、换手后等待被取消；重开收回。
     - `subagent-writeback.test.ts`：两条让出用例按新流程重写，新增「孩子那一步先做完、孩子的跑还没说完：接续等孩子说完」；窄口写回用例去掉叫醒。
-    - `subagent-writeback.live.test.ts`、`input-queue-node.live.test.ts`：让出用例改成 App 起接续（SDK 不起跑、排队的输入原样）。
+    - `subagent-node.live.test.ts`、`input-queue-node.live.test.ts`：让出用例改成 App 起接续（SDK 不起跑、排队的输入原样）。
     - 消费者脚本 `test/fixtures/taskboard-continuations-consumer.mjs`（新）。
       合入后核对（2026-10-15，main `b01067b4` 的干净包）：脚本用伪造的会话引用，P2j 合入后接续的材料从会话里取，假会话被记成 `continuation-failed SESSION_NOT_ACTIVE`，`ledgerFailures` 不空；改成 `runtime.sessions.create()` 的真实会话后全部断言通过。产品行为不变，只改脚本。
     - 变异 13 个，各自单独打上、跑对应用例、还原，全部变红：占用不核 revision、换手不作废、提前继续当取消、交出去不记 `started`、没吃到不放回、拒绝不记、等待中用请求键起跑放行、重开不补 `started`、不取消步骤已不持有的等待、交回的步骤仍算 pending、回报不先放进去、用请求键起跑不等等待的结果放进去、让出不登记等待。
