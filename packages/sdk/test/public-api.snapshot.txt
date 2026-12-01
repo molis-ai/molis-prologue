@@ -1879,6 +1879,7 @@ export declare function freezeStart(input: {
     readonly defaultMaxTurns: number;
     readonly diagnosticCommands?: readonly string[];
     readonly referenceQuestions?: boolean;
+    readonly questionnaireLimits?: QuestionnaireLimits;
     readonly planFirst?: boolean;
     readonly defaultWallClockMs?: number;
     readonly availableToolNames: readonly string[];
@@ -3042,6 +3043,8 @@ export interface Runtime {
     probeModel(input: {
         readonly ref: ExactRef<"model">;
         readonly credentialRef?: ExactRef<"credential">;
+        readonly signal?: AbortSignal;
+        readonly timeoutMs?: number;
     }): Promise<{
         readonly ref: ExactRef<"model">;
         readonly reachable: boolean;
@@ -3140,6 +3143,7 @@ export interface Runtime {
         readonly sourceRef: ExactRef<"source">;
         readonly rootRef: ExactRef<"authorized-root">;
         readonly dir?: string;
+        readonly signal?: AbortSignal;
     }): Promise<IndexBuild>;
     readonly collections: CollectionRegistry;
     migrate(input: {
@@ -13593,6 +13597,7 @@ export interface IndexBuild {
     }[];
     readonly ready: boolean;
     readonly truncated?: boolean;
+    readonly skipped?: number;
 }
 
 source/core/source.d.ts :: SearchHit
