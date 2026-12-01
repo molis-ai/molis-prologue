@@ -15,7 +15,7 @@
 ## 可配与可换
 
 - **槽（可换执行逻辑）：** `document-parser`——一份文档**怎么变成可读的正文**（PDF、Office、图片里的字）。
-  - **可用性：** ✅ 已建（`slots["document-parser"].impl` 收一组 `DocumentParser`，合同在 `core/parse.ts`）。**没装就明确不可用**，解析次数为零——SDK 不内置任何一个解析器，内置一个就等于替 App 选了依赖。 **OCR 走的就是这个槽**：它的合同本来就是「字节+类型→文字」，而合同上早写着「扫描件（没有文本层）是失败」——装一份认得 `image/png` 的解析器，那句话就不再是失败。不新开一个 OCR 缝。
+  - **可用性：** ✅ 已建（`slots["document-parser"].impl` 收一组 `DocumentParser`，合同在 `core/parse.ts`）。**没装就明确不可用**，解析次数为零——SDK 不内置任何一个解析器，内置一个就等于替 App 选了依赖。 **OCR 走的就是这个槽**：它的合同本来就是「字节+类型→文字」，而合同上早写着「扫描件（没有文本层）是失败」——装一份认得 `image/png` 的解析器，那句话就不再是失败。不新开一个 OCR 缝。 **认不出类型、但整份是合法 UTF-8 且没有 NUL 的字节**（`.md`、`.csv`、无扩展名的说明）不必装解析器：`parseDocument` / `parseResource` 照文本交出去（不认任何格式，只解码，仍按 `config.resource.parse` 截字、超字节整份失败）；槽被显式 `disabled` 时连这一步也不做。`parseDocument` 只读一次 Host（读到 `maxBytes` 为止），Host 认不出类型时按头几个字节再嗅一次（113-7 `OM-C12`）。
 - **可配（`config.<模块>`）：** `config.resource.publish`（条数、体积、暂存块）、`config.resource.intake`（一批的数量与体积）。
 - **不可配（硬边界）：** 未发布的暂存块读不成正式资源；单份 / 一批 / 总容量上限在搬字节、分配之前判（L5）；撤销后那一份零读。
 - 本机吸入的单份上限只看 `config.resource.intake.maxItemBytes`（字节不进 JS，`publish.maxBytes` 管的是内存暂存，不再压低它）；共享总容量在整批发布前和 Host 等待后复核，取消不会被晚发布复活。同批的 `add` / `publish` 可以同时调，按调用顺序一件一件做；一份加不进来只让它自己那次 `add` 失败，已经加进来的照样整批发布。取消时排着的不再做，正在做的那一件收口后一并清理。见 [消费修复合同](../../../../docs/slices/resource-intake-limits.md)。

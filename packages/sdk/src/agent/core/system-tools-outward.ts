@@ -178,7 +178,7 @@ export function outwardTools(tool: ToolContext) {
             : `[More content: call read-mcp-resource with the same connection, uri and resource; next_offset=${held.nextOffset}]`) + tail;
       }
       if (held.ref !== undefined) {
-        return `resource ${held.ref} (${held.mimeType ?? "unknown type"})${tail}\nLong document stored. Call read-mcp-resource again with the same connection and uri, resource="${held.ref}", offset=0 to read bounded pages. This reference is only valid in this runner while the connection snapshot is unchanged.`;
+        return `resource ${held.ref} (${held.mimeType ?? "unknown type"})${tail}\nLong document stored. Call read-mcp-resource again with the same connection and uri, resource="${held.ref}", offset=0 to read bounded pages. This reference is only valid in this runner, and only while the server still lists that uri.`;
       }
       return `${held.text ?? ""}${tail}`;
     },

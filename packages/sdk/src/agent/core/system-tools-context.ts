@@ -11,7 +11,7 @@ import { createPrologueError, mintRef, type ClockReading, type ExactRef } from "
 import type { UiControl } from "../../ui-control/core/index.js";
 import type { CodeRun, CodeScript, ToolAbort, ToolRunner } from "../../tool/core/index.js";
 import type { Workspace, WorkspaceMutator, WorkspaceReader } from "../../workspace/core/index.js";
-import type { PendingLedger, PendingQuestionType } from "../../effect-policy/core/index.js";
+import type { PendingLedger, PendingQuestionType, QuestionnaireLimits } from "../../effect-policy/core/index.js";
 import type { SkillFound, SkillInvocationMode, SkillReadResult, SkillReceipt, SkillInvocationSource } from "../../skill/core/index.js";
 import type {
   BackgroundTask,
@@ -164,6 +164,8 @@ export interface SystemToolInput {
   readonly askUserQuestionTypes?: readonly PendingQuestionType[];
   /** 对象引用题能要的种类；不给就是任意字符串。见 `config.tool.askUserReferenceKinds`。 */
   readonly askUserReferenceKinds?: readonly Readonly<{ kind: string; title: string }>[];
+  /** 问卷的上界（`config.tool.questionnaire`）。不给就是 `QUESTIONNAIRE_LIMITS`；和开题那一边同一份。 */
+  readonly questionnaireLimits?: QuestionnaireLimits;
   /** 忽略规则。**默认搜索和列举打不中被忽略的路径**——规则不生效等于没做。 */
   readonly ignore: IgnoreRules;
   readonly now: () => Promise<ClockReading>;

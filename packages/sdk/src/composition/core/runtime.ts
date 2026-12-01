@@ -506,7 +506,8 @@ export interface Runtime {
    * 把一个授权根里的文本文件吃成一份可检索的资料版本。
    *
    * **只接受 Host 签发的不透明根引用**——这个签名里没有路径这个东西。
-   * 一次摄入，**不订阅、不后台刷新**。
+   * 一次摄入，**不订阅、不后台刷新**。`dir`（缺省根）连同子目录一并摄入，守忽略规则；长文件按
+   * `config.source.maxChunkChars` 切块，同时读 `config.source.maxParallelReads` 份，块数到 `maxChunks` 标 `truncated`。
    */
   ingestSourceFrom(input: {
     readonly sourceRef: ExactRef<"source">;

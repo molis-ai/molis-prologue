@@ -9,6 +9,8 @@ import {
   assertQuestionsAreBounded,
   freezeQuestions,
   pickAnswers,
+  QUESTIONNAIRE_LIMITS,
+  type QuestionnaireLimits,
   type PendingOption,
   type PendingQuestion,
   type QuestionnaireAnswer,
@@ -386,13 +388,13 @@ export function freezeAbout(about: unknown, where = "about"): PendingAbout | und
   return Object.freeze({ session, input });
 }
 
-function assertOpenRequest(request: PendingRequest): void {
+function assertOpenRequest(request: PendingRequest, limits: QuestionnaireLimits): void {
   if (request.kind === "single-choice") {
     if (request.options === undefined || request.options.length < 1) {
       throw createPrologueError("PENDING_KIND_MISMATCH", "A single-choice pending needs options.");
     }
   } else if (request.kind === "questionnaire") {
-    assertQuestionsAreBounded(request.questions);
+    assertQuestionsAreBounded(request.questions, limits);
   } else if (request.options !== undefined) {
     throw createPrologueError(
       "PENDING_KIND_MISMATCH",
@@ -413,15 +415,20 @@ function assertOpenRequest(request: PendingRequest): void {
   }
 }
 
-export function createHeldPending(request: PendingRequest, now: ClockReading): HeldPending {
-  assertOpenRequest(request);
+/** `limits`：这台 Runtime 的问卷上界（`config.tool.questionnaire`），不给就是缺省那一份。 */
+export function createHeldPending(
+  request: PendingRequest,
+  now: ClockReading,
+  limits: QuestionnaireLimits = QUESTIONNAIRE_LIMITS,
+): HeldPending {
+  assertOpenRequest(request, limits);
   const ttlMs = request.ttlMs !== undefined && Number.isFinite(request.ttlMs) ? Math.max(0, request.ttlMs) : undefined;
   return {
     kind: request.kind,
     state: "open",
     why: request.why,
     options: Object.freeze([...(request.options ?? [])]),
-    questions: freezeQuestions(request.questions),
+    questions: freezeQuestions(request.questions, limits),
     effectRef: request.effectRef,
     origin: freezeOrigin(request.origin),
     ...(request.about === undefined ? {} : { about: freezeAbout(request.about) as PendingAbout }),
@@ -489,6 +496,7 @@ export function answerHeldPending(
   answer: PendingAnswer,
   now: ClockReading,
   newId: () => string,
+  limits: QuestionnaireLimits = QUESTIONNAIRE_LIMITS,
 ): AnsweredPending {
   const current = expireHeldIfDue(entry, now);
   if (current.state !== "open") {
@@ -533,7 +541,7 @@ export function answerHeldPending(
     };
   }
   if (answer.kind === "questionnaire") {
-    const picked = pickAnswers(current.questions, answer.answers);
+    const picked = pickAnswers(current.questions, answer.answers, limits);
     return {
       held: settle(current, { picked }),
       outcome: { authorized: false, picked },

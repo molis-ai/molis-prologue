@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_PROBE_MAX_TOKENS, createRuntime, type ExactRef } from "../src/index.js";
+import { DEFAULT_PROBE_MAX_TOKENS, createRuntime, type CreateRuntimeInput, type ExactRef, type ModelParams, type ProtocolAdapter } from "../src/index.js";
 import { PROBE_PROMPT } from "../src/model/core/index.js";
 
 /** 一个格式对、但目录里没有的引用。 */
@@ -204,5 +204,103 @@ describe("model readiness", () => {
     expect(probe.prepareCount).toBe(1);
     // 探通了也**不**自己把它打开：开不开是人的决定。
     expect(runtime.models.readinessOf(off.ref).readiness).toBe("disabled");
+  });
+});
+
+/**
+ * 113-7 OM-C11：探测交给这条协议装上的 adapter。App 自带的 Gemini / Ollama 那类线**探得通**：请求体、鉴权方式、
+ * 额外头都是它说的；它不认的旋钮不带；等多久跟真调用同一张表（`config.model.timeoutMs`），不再写死 5 / 10 秒。
+ * Memory Host，不出真网。
+ */
+describe("probe through an App-supplied protocol adapter", () => {
+  function wireAdapter(protocol: string, authScheme: ProtocolAdapter["authScheme"], supports: ProtocolAdapter["supports"]) {
+    const seen: { params?: ModelParams; model?: string } = {};
+    const adapter: ProtocolAdapter = {
+      protocol,
+      authScheme,
+      supports,
+      supportsPromptCache: false,
+      extraHeaders: () => ({ "x-wire": protocol }),
+      buildBody: (input) => {
+        seen.params = input.params;
+        seen.model = input.model;
+        return new TextEncoder().encode(JSON.stringify({ wire: protocol, model: input.model }));
+      },
+      createParser: (emit) => ({
+        push: () => {},
+        finish: () => emit({ type: "completed" }),
+        fail: (error) => emit({ type: "failed", error }),
+      }),
+    };
+    return { adapter, seen };
+  }
+
+  async function runtimeWith(adapter: ProtocolAdapter, extra: Partial<CreateRuntimeInput> = {}) {
+    const probe: MemoryHostPrepareProbe = {};
+    const memory = createMemoryHost({}, probe);
+    const prepared: { timeoutMs: number | undefined; connectTimeoutMs: number | undefined }[] = [];
+    const host = {
+      ...memory,
+      prepareModelNetwork: (request: Parameters<typeof memory.prepareModelNetwork>[0]) => {
+        prepared.push({ timeoutMs: request.timeoutMs, connectTimeoutMs: request.connectTimeoutMs });
+        return memory.prepareModelNetwork(request);
+      },
+    };
+    const runtime = await createRuntime({
+      app: APP,
+      host,
+      network: { model: true },
+      slots: { "model-protocol": { implementation: "app-wire", version: "1", impl: [adapter] } },
+      ...extra,
+    });
+    return { probe, prepared, runtime };
+  }
+
+  it("a Gemini-style keyed wire: the adapter builds the body and auth, and an unsupported output cap is not sent", async () => {
+    const { adapter, seen } = wireAdapter("gemini-native", "x-goog-api-key", ["temperature"]);
+    const { probe, runtime } = await runtimeWith(adapter);
+    const key = await runtime.credentials.write({ label: "gemini", secret: { plaintext: new TextEncoder().encode("g-secret") } });
+    const entry = runtime.models.register({
+      name: "g",
+      protocol: "gemini-native",
+      endpoint: "https://generativelanguage.example.com/v1beta/models/g:streamGenerateContent?alt=sse",
+      model: "g",
+      purposes: ["coding"],
+      capabilities: CAPS,
+    });
+
+    const result = await runtime.probeModel({ ref: entry.ref, credentialRef: key.ref });
+    expect(result).toEqual({ ref: entry.ref, reachable: true, why: undefined });
+    expect(probe.prepareCount).toBe(1);
+    expect(probe.authScheme).toBe("x-goog-api-key");
+    expect(probe.extraHeaders).toMatchObject({ "x-wire": "gemini-native" });
+    expect(JSON.parse(probe.bodyText ?? "{}")).toEqual({ wire: "gemini-native", model: "g" });
+    // 这条线不认输出上限：探测不带，和真调用一样。
+    expect(seen.params).toEqual({});
+    await runtime.shutdown();
+  });
+
+  it("an Ollama-style keyless loopback wire: probed without a key, with the model call timeout instead of a fixed 5 s", async () => {
+    const { adapter, seen } = wireAdapter("ollama", "none", ["maxOutputTokens"]);
+    const { probe, prepared, runtime } = await runtimeWith(adapter, {
+      network: { model: true, loopback: true },
+      config: { model: { timeoutMs: 45_000 } },
+    });
+    const entry = runtime.models.register({
+      name: "llama",
+      protocol: "ollama",
+      endpoint: "http://127.0.0.1:11434/api/chat",
+      model: "llama3",
+      purposes: ["coding"],
+      capabilities: CAPS,
+    });
+
+    expect((await runtime.probeModel({ ref: entry.ref })).reachable).toBe(true);
+    expect(probe.authScheme).toBe("none");
+    expect(probe.endpoint).toBe("http://127.0.0.1:11434/api/chat");
+    expect(seen).toEqual({ params: { maxOutputTokens: DEFAULT_PROBE_MAX_TOKENS }, model: "llama3" });
+    // 冷启动的本机模型第一帧常要十几秒：探测等多久跟真调用同一张表，没有另写一个更短的连接表。
+    expect(prepared).toEqual([{ timeoutMs: 45_000, connectTimeoutMs: undefined }]);
+    await runtime.shutdown();
   });
 });

@@ -80,3 +80,15 @@
 - **`HP-03` 模型点了不存在的工具名不杀整轮**：已落 `#195`（`agent-args.md` B10）。
 - **命令型钩子负载经 stdin 传（`PL-18`）、`readInteractive` 事件驱动 `waitMs` 替换 10 ms 轮询（`HP-15` 部分）、读不到进程环境的 Host（Tauri）上 MCP 代理变量值检查（`envWithoutUserinfo`，`#177` 余项）**：已落 `#197`（`host-contract-b.md`）。
 - **开跑入口与协议线路上认不得的 `zone` 改为忽略/规整，不再拒跑（`C-03` 余项）**：已落 `#201`（`agent-loop-defaults.md` B5）。
+
+## 装配：资源 / MCP / 探活 / 配置（R4-09）
+
+- **`guardrailOnError` 缺省仍是 `trip`**（`D-46`「护栏单次超时默认不绊停」未做）：统筹已定不改缺省。等下一批接口窗口有「护栏被跳过」的专门信号再议——现在改成放行，App 分不出「护栏判过放行」与「护栏没判成被跳过」。
+- **`RECIPE_NO_EXPANSION` 不再产生**（有配方的 Skill 点 `fork` 改为就地跑）：码留在 `PrologueErrorCode` 里，下一次允许改 App 接口时删。这是对 [AGENTS.md](../../../AGENTS.md) §6.12「零死代码」的**有意例外**，理由同 `SOURCE_LIMIT_EXCEEDED`。内部的 `assertRecipeMayNotDispatch` 与它的用例已删。
+- **凭据名只认 Runtime 见过的**：Host 合同没有「列出凭据」的口，`credential-names` 只记经 `runtime.credentials` 写入 / 替换 / 查看过的标签；进程重启后、以及 Node Host `envCredentials` 给的那几把，要 App 再 `inspect` 一次才认得。要「开箱即认」得给 Host 合同加一个只列名字的口（TS ↔ Rust 1:1），属 Host 合同变更。
+- **`observationTtlMs` 没进 `config`**：仍在 `createRuntime({ surfaces: { limits } })`。挪进 `config["ui-control"]` 会让同一个旋钮有两个入口，而旧入口是公开形状、本批不能删；下一接口窗口一起挪。
+- **Runtime 级「带分派的执行器」**（`OM-C11` 后半）：本刀只做了探活与场景包缺技能降级（后者早已是 `missingSkills` 跳过），`skillRefOf` / `runtimeCreateSystemToolRunner` 接统一 `ToolRegistry` 与分区作用域未做。
+- **`OM-C13` 其余几项**：`maxReportSummaryChars` 放宽、无完整 taxonomy 时单独覆写记忆预算，不在本刀。
+- **`parseDocument` 认得出类型却没解析器时先读后报**：单次读的代价——那一次读最多读到 `config.resource.parse.maxBytes`；资源引用那条路（`parseResource`）类型认得出时仍先挑解析器再读。
+- **本刀已清**：R4-16 记的「`config.source` 没接上」——装配根已把 `config.source` 递给资料源注册表，`ingestSourceFrom` 按 `chunkText` 切块（见 [assembly-config](./assembly-config.md) B13、B14）。
+

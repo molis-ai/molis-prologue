@@ -16,7 +16,7 @@
 
 - **槽（可换执行逻辑）：** 无。这个模块没有第二家 App 一定要换的执行逻辑。
 - **插件（可加实现）：** `plugin/` 下的搜索服务 adapter。加一家就是往 `plugin/registry.ts` 那个数组里加一份，或者由 App 从 `createRuntime({ webSearchAdapters })` 递进来（同名盖掉随册发的那份）。
-- **可配（`config.<模块>`）：** `config.source`：切块字数与块数上界。
+- **可配（`config.<模块>`）：** `config.source`：切块字数（`maxChunkChars`，默认 4000）、块数上界（`maxChunks`，默认 5000）、从授权目录摄入时同时读几份（`maxParallelReads`，默认 `DEFAULT_SOURCE_INGEST_PARALLEL` = 4，夹到 `1..MAX_SOURCE_INGEST_PARALLEL` = 64）；写坏的夹紧并记开发期诊断。这份上界由装配根交给 `createSourceRegistry(purge, defaults)` 当缺省（113-7 R4-09：原来配了不生效），单次 `build` 带的 `limits` 仍盖它。`runtime.ingestSourceFrom` 连子目录一并摄入（守忽略规则、按层走），整份读、长过 `maxChunkChars` 的用 `chunkText` 切成 `路径#n`，不长的一份一块、块号就是路径（113-7 `OM-C12`）。
 - **不可配：** 由上层笼子约束（网页摄入与搜索走 `web` 通道过 Host 的 SSRF 闸；撤掉 / 删掉的源引用在出网前失败），本模块无独有硬边界。
 
 判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**

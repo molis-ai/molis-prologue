@@ -213,7 +213,8 @@ export function assembleDomains(
     // 资产登记表落盘。**存法和上面几张表同一份合同。**
     store: createRegistryStore<StoredArtifact>({ store, kind: "artifacts" }),
   });
-  const sources = createSourceRegistry();
+  // `build` 不带上界时按 `config.source`（包括 `ingestSourceFrom` 那一路）。
+  const sources = createSourceRegistry(undefined, runtimeConfig.source);
   const collections = createCollectionRegistry({ store, mintRef });
   const functions = createFunctionRegistry();
   /**

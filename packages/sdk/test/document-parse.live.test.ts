@@ -104,10 +104,10 @@ describe("文档解析", () => {
     expect(held.text).toContain("truncated");
   });
 
-  it("**认不出是什么文件就不猜**", async () => {
+  it("**认不出是什么文件、也不是文本就不猜**", async () => {
     // 猜错了解析器会把一份别的东西当成 PDF 读，而读出来的「文本」
     // 看起来像文本。
-    writeFileSync(join(project, "mystery.zzz"), "who knows\n");
+    writeFileSync(join(project, "mystery.zzz"), Uint8Array.from([0x00, 0xff, 0xfe, 0x7a, 0x01]));
     const { runtime, rootRef } = await ready([pdfParser("never used")]);
     const failed = await failure(() => runtime.parseDocument({ rootRef, path: "mystery.zzz" }));
     expect(failed.code).toBe("RESOURCE_PARSER_UNAVAILABLE");
@@ -116,12 +116,49 @@ describe("文档解析", () => {
     expect(failed.message).toContain("cannot tell what kind of file");
   });
 
+  it("认不出类型的**文本文件按 UTF-8 读出来**，挂得回原件；没装任何解析器也一样（113-7 OM-C12）", async () => {
+    writeFileSync(join(project, "README"), "部署步骤：先跑迁移。\n");
+    const { runtime, rootRef } = await ready();
+    const held = await runtime.parseDocument({ rootRef, path: "README" });
+    expect(held.text).toBe("部署步骤：先跑迁移。\n");
+    expect(held.truncated).toBe(false);
+    expect(runtime.resources.lineageOf(held.ref).rootedInOriginal).toBe(true);
+    // 字数上限照样管它。
+    const small = await ready(undefined, { maxChars: 4 });
+    const capped = await small.runtime.parseDocument({ rootRef: small.rootRef, path: "notes.txt" });
+    expect(capped.truncated).toBe(true);
+    for (const one of [runtime, small.runtime]) await one.shutdown();
+  });
+
+  it("文档解析槽被显式关掉：认不出类型的文本也不读，照实报不可用", async () => {
+    let calls = 0;
+    const runtime = await createRuntime({
+      app: APP,
+      host: createNodeHost({ storageRoot: store }),
+      preset: "local-agent",
+      slots: {
+        "document-parser": {
+          implementation: "off",
+          version: "1",
+          disabled: true,
+          impl: [{ mediaTypes: ["text/plain"], parse: async () => { calls += 1; return { text: "x" }; } }],
+        },
+      },
+    });
+    const grant = await runtime.workspace.authorize({ path: project });
+    const failed = await failure(() => runtime.parseDocument({ rootRef: grant.ref, path: "notes.txt" }));
+    expect(failed.code).toBe("RESOURCE_PARSER_UNAVAILABLE");
+    expect(calls).toBe(0);
+    await runtime.shutdown();
+  });
+
   it("解析器不认这种类型也是明确不可用", async () => {
-    // 装了一个只认 PDF 的，拿它去解 txt 不该「凑合着来」。
+    // 装了一个只认 PDF 的，拿它去解一张 PNG 不该「凑合着来」。
+    writeFileSync(join(project, "shot.png"), Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]));
     const { runtime, rootRef } = await ready([pdfParser("never used")]);
-    expect(
-      (await failure(() => runtime.parseDocument({ rootRef, path: "notes.txt" }))).code,
-    ).toBe("RESOURCE_PARSER_UNAVAILABLE");
+    const failed = await failure(() => runtime.parseDocument({ rootRef, path: "shot.png" }));
+    expect(failed.code).toBe("RESOURCE_PARSER_UNAVAILABLE");
+    expect(failed.message).toContain("image/png");
   });
 
   it("**解析器失败就是失败，不当成「这份是空的」**", async () => {
@@ -226,14 +263,21 @@ describe("资源解析（OCR 走的就是这条）", () => {
     await runtime.shutdown();
   });
 
-  it("**认不出这堆字节是什么就不猜**", async () => {
+  it("**认不出这堆字节是什么、也不是文本就不猜**", async () => {
     const { runtime } = await ready([ocr("never used")]);
-    const ref = publish(runtime, Uint8Array.from([0x7a, 0x7a, 0x7a, 0x7a]), "mystery");
+    const ref = publish(runtime, Uint8Array.from([0x7a, 0x00, 0xff, 0x7a]), "mystery");
     const failed = await failure(() => runtime.parseResource({ ref }));
     expect(failed.code).toBe("RESOURCE_PARSER_UNAVAILABLE");
     // 说的是「认不出这是什么」，不是「没有解析器」——两句话指向两种
     // 不同的修法。
     expect(failed.message).toContain("cannot tell what kind of bytes");
+    await runtime.shutdown();
+  });
+
+  it("认不出类型但是 UTF-8 文本：照文本读出来（113-7 OM-C12）", async () => {
+    const { runtime } = await ready([ocr("never used")]);
+    const ref = publish(runtime, new TextEncoder().encode("zzzz 资料"), "mystery");
+    expect((await runtime.parseResource({ ref })).text).toBe("zzzz 资料");
     await runtime.shutdown();
   });
 

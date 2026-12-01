@@ -9,7 +9,7 @@ import type { RuntimeScope } from "./runtime-scope.js";
 import { assertReady, isRuntimeReady } from "./runtime-support.js";
 import { sessionRecovery } from "./session-recovery.js";
 import { sessionSurface } from "./session-surface.js";
-import { PROBE_PROMPT } from "../../model/core/index.js";
+import { DEFAULT_MODEL_TIMEOUT_MS, PROBE_PROMPT } from "../../model/core/index.js";
 import { type ExactRef, createPrologueError } from "../../kernel/core/index.js";
 import { assertAssembled, assertSlotReady } from "../../runtime/core/index.js";
 import type {
@@ -166,9 +166,8 @@ export function runtimeSessions(scope: Pick<
      * 技能名 → 精确引用。**按名字在当前目录里找那一份。**
      *
      * 目录按可用工具过滤，所以「这台 Runtime 上跑不起来的技能」在这
-     * 一步就认不出来——而那正是该拦的：一个说「探索者带搜索技能」的
-     * 包，在那份技能跑不起来的机器上整个不启用，好过启用之后那位
-     * 探索者只是个名字。
+     * 一步认不出来（回 `undefined`）。场景包那边把认不出的非必需技能
+     * 记进 `missingSkills` 跳过，包照常启用——不因为少一份技能整个不开。
      */
     skillRefOf: (name) => {
       // 系统闭集里可用的 + 目录里登记着的（插件 / 包 / MCP）：要插件或 MCP 工具的技能也认得出。
@@ -196,34 +195,44 @@ export function runtimeSessions(scope: Pick<
   });
 }
 
-export function runtimeCredentials(scope: Pick<RuntimeScope, "input" | "cells">): Runtime["credentials"] {
-  const { input, cells } = scope;
+/**
+ * 凭据那一族。**每一份 Host 回的快照顺手记下名字**（`credentialNames`：只有标签和引用），要凭据的 Skill
+ * 才说得出「`github` 配好了没有」——明文从来不经过这里。
+ */
+export function runtimeCredentials(scope: Pick<RuntimeScope, "input" | "cells" | "credentialNames">): Runtime["credentials"] {
+  const { input, cells, credentialNames } = scope;
+  const noted = (snapshot: CredentialSnapshot): CredentialSnapshot => {
+    credentialNames.note(snapshot);
+    return snapshot;
+  };
 
   return {
     async write(
       writeInput: CredentialWriteInput,
     ): Promise<CredentialSnapshot> {
       assertReady(cells);
-      return input.host.writeCredential(writeInput);
+      return noted(await input.host.writeCredential(writeInput));
     },
     async replace(
       replaceInput: CredentialReplaceInput,
     ): Promise<CredentialSnapshot> {
       assertReady(cells);
-      return input.host.replaceCredential(replaceInput);
+      return noted(await input.host.replaceCredential(replaceInput));
     },
     async destroy(
       ref: ExactRef<"credential">,
     ): Promise<CredentialDestruction> {
       assertReady(cells);
-      return input.host.deleteCredential({ ref });
+      const destroyed = await input.host.deleteCredential({ ref });
+      credentialNames.forget(ref);
+      return destroyed;
     },
     async inspect(
       ref: ExactRef<"credential">,
       label: string,
     ): Promise<CredentialSnapshot> {
       assertReady(cells);
-      return input.host.inspectCredential({ ref, label });
+      return noted(await input.host.inspectCredential({ ref, label }));
     },
   };
 }
@@ -260,6 +269,10 @@ export async function runtimeProbeModel(
     /*
      * 请求体由这条协议装上的 adapter 组：上限字段名（推理族的 `max_completion_tokens`）、鉴权头和版本头都和真调用
      * 一致，探测不会因为自己拼错而误报连不上。**固定内容**：调用方给不了提示，不计入业务 token 预算。
+     *
+     * 也照真调用那样只带这条协议认的旋钮（113-7 OM-C11）：不认输出上限的线（App 自带的 Gemini / Ollama 那类）
+     * 就不带，免得探测因为一个真调用根本不会发的字段被对方拒掉。等多久也跟真调用同一张表
+     * （`config.model.timeoutMs`）：本机模型冷启动时第一帧常要十几秒，原来写死的 5 / 10 秒会把它误报成连不上。
      */
     const adapter = selectAdapter(resolved.protocol);
     const handle = await input.host.prepareModelNetwork({
@@ -269,10 +282,11 @@ export async function runtimeProbeModel(
       body: adapter.buildBody({
         model: resolved.model,
         messages: [{ role: "user", text: PROBE_PROMPT }],
-        params: { maxOutputTokens: runtimeConfig.model.probeMaxTokens },
+        params: adapter.supports.includes("maxOutputTokens")
+          ? { maxOutputTokens: runtimeConfig.model.probeMaxTokens }
+          : {},
       }),
-      timeoutMs: 10_000,
-      connectTimeoutMs: 5_000,
+      timeoutMs: runtimeConfig.model.timeoutMs ?? DEFAULT_MODEL_TIMEOUT_MS,
       authScheme: probeInput.credentialRef === undefined ? "none" : adapter.authScheme,
       extraHeaders: adapter.extraHeaders(),
     });

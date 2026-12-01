@@ -28,7 +28,6 @@ import {
 import { createSession, judgeObjective, openSession, type Session } from "../../session/core/index.js";
 import {
   assertIntentUnchanged,
-  assertRecipeMayNotDispatch,
   fillSkillBody,
   prepareSkillIntent,
   runRecipe,
@@ -484,6 +483,11 @@ export function skillInvoker(deps: {
    * 求交时仍只收窄，不会因此扩权。
    */
   readonly hostTools: () => readonly string[];
+  /**
+   * 这几个凭据名里 Host 现在说配好了的那几个。**只有名字**：值留在 Host，派出时由它注入。
+   * 不给就是这台 Runtime 认不出任何凭据，要凭据的技能照实报 `SKILL_CREDENTIAL_MISSING`。
+   */
+  readonly credentialsReady?: (names: readonly string[]) => Promise<readonly string[]>;
   readonly frozen: ReturnType<typeof freezeStart>;
   readonly config: ResolvedConfig;
   /** 仓库自带的 Skill 要问一句那个根信不信得过。 */
@@ -513,6 +517,7 @@ export function skillInvoker(deps: {
         `This run may only invoke ${frozen.skillNames.join(", ")}; "${id}" is not on its list.`,
       );
     }
+    const needs = skills.resolve(skillRef).manifest.needsCredentials ?? [];
     const intent = prepareSkillIntent({
       registry: skills,
       skillRef,
@@ -520,7 +525,7 @@ export function skillInvoker(deps: {
       mode: request.mode,
       parentTools: parentTools(),
       hostTools: hostTools(),
-      configuredCredentials: [],
+      configuredCredentials: needs.length === 0 || deps.credentialsReady === undefined ? [] : await deps.credentialsReady(needs),
     });
     // 接受之前复验指纹。**用户改了参数再点执行，旧意图必须失效。**
     assertIntentUnchanged(intent);
@@ -554,10 +559,10 @@ export function skillInvoker(deps: {
      * 完了：不动态发现工具、不再派子 Agent、不自己决定多跑一轮。
      */
     if (manifest.recipe !== undefined) {
-      if (intent.mode !== "inline") {
-        // `fork` 是「派一个子 Agent 去跑」，而有限配方的定义就是不派。
-        assertRecipeMayNotDispatch(intent.skillRef);
-      }
+      /*
+       * 点了 `fork` 也就地跑：有限配方的定义就是不派子 Agent，它的每一步本来就在这一轮的那条链上过门。
+       * 拒掉只会让模型白点一次再改成 `inline`；回执照实写 `inline`，说的是它真正怎么跑的。
+       */
       if (deps.runRecipeStep === undefined) {
         throw createPrologueError(
           "TOOL_UNAVAILABLE",
@@ -585,7 +590,7 @@ export function skillInvoker(deps: {
       );
       return {
         skillRef: intent.skillRef,
-        mode: intent.mode,
+        mode: "inline",
         /*
          * **跑到哪儿就说到哪儿。**
          *

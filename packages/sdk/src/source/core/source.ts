@@ -78,9 +78,19 @@ export interface SourceCitation {
 export interface SourceLimits {
   readonly maxChunkChars: number;
   readonly maxChunks: number;
+  /**
+   * 从授权目录摄入时（`runtime.ingestSourceFrom`）同时读几份文件。缺省 `DEFAULT_SOURCE_INGEST_PARALLEL`；
+   * 装配根把配的值夹到 `1..MAX_SOURCE_INGEST_PARALLEL`。
+   */
+  readonly maxParallelReads?: number;
 }
 
-export const DEFAULT_SOURCE_LIMITS: SourceLimits = { maxChunkChars: 4000, maxChunks: 5000 };
+/** 摄入时同时读几份文件的缺省值。 */
+export const DEFAULT_SOURCE_INGEST_PARALLEL = 4;
+/** 同时读几份的物理顶（`L5`）：再宽也只是多占文件句柄和内存，不会更快。 */
+export const MAX_SOURCE_INGEST_PARALLEL = 64;
+
+export const DEFAULT_SOURCE_LIMITS: SourceLimits = { maxChunkChars: 4000, maxChunks: 5000, maxParallelReads: DEFAULT_SOURCE_INGEST_PARALLEL };
 
 export interface SourceRegistry {
   register(input: SourceInput): Source;
@@ -195,6 +205,8 @@ export function createSourceRegistry(
    * 不是假装做了。
    */
   purgeChunks?: (ref: ExactRef<"source">) => Promise<void>,
+  /** `build` 不带 `limits` 时用的上界。装配根给的是 `config.source`；不给就是 `DEFAULT_SOURCE_LIMITS`。 */
+  defaults: SourceLimits = DEFAULT_SOURCE_LIMITS,
 ): SourceRegistry {
   const held = new Map<string, Held>();
 
@@ -253,7 +265,7 @@ export function createSourceRegistry(
       if (entry.revoked) {
         throw createPrologueError("SOURCE_NOT_FOUND", "That source was revoked.");
       }
-      const limits = request.limits ?? DEFAULT_SOURCE_LIMITS;
+      const limits = request.limits ?? defaults;
       let truncated = false;
 
       const revision: Revision = {

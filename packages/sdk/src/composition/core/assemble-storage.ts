@@ -61,6 +61,8 @@ import { decodeMetadata, encodeMetadata } from "../../host/core/index.js";
 import type { ConditionCheckers } from "../../orchestration/core/index.js";
 import type { CheckerParams } from "../../tool/core/index.js";
 import { createRunPermissions } from "./runtime-permissions.js";
+import { createCredentialNames } from "./credential-names.js";
+import { resolveQuestionnaireLimits } from "../../effect-policy/core/index.js";
 
 /**
  * 原 Review 是否仍能经 Resource 公开分块读口完整读出。
@@ -206,6 +208,7 @@ export function assembleStorage(
 ): Pick<
   RuntimeScope,
   | "ledgerFailures"
+  | "credentialNames"
   | "store"
   | "random"
   | "live"
@@ -291,6 +294,8 @@ export function assembleStorage(
     rules,
     posture,
     approval,
+    // 问卷开题与答题用同一份上界（`config.tool.questionnaire`）；`ask-user` 解析参数时也是这一份。
+    ...(runtimeConfig.tool.questionnaire === undefined ? {} : { questionnaireLimits: runtimeConfig.tool.questionnaire }),
     reviewAvailable: reviewAvailability(resources),
     ...(runPermissions === undefined ? {} : { permissions: runPermissions.wiring }),
     // 会话树停写的那一道在子任务登记建好之后才接上（`assembleSubagents`）；之前没有会话树，也就不停。
@@ -323,6 +328,7 @@ export function assembleStorage(
   });
   return {
     ledgerFailures,
+    credentialNames: createCredentialNames(input.host),
     store,
     random,
     live,
@@ -422,7 +428,7 @@ export function assembleCatalogs(
   };
   // App 自己把快的那一档配得高过天花板：配置里已按天花板算，这里告诉它一声。
   const askedQuick = input.config?.tool?.quickTimeoutMs;
-  if (askedQuick !== undefined && askedQuick > runtimeConfig.tool.quickTimeoutMs) {
+  if (askedQuick !== undefined && Number.isSafeInteger(askedQuick) && askedQuick > runtimeConfig.tool.quickTimeoutMs) {
     clamped("config.tool.quickTimeoutMs", askedQuick, runtimeConfig.tool.quickTimeoutMs);
   }
   // 池宽写坏了（小于 1、不是数）：配置里已按 1 算，这里告诉 App 一声。
@@ -430,6 +436,38 @@ export function assembleCatalogs(
   if (askedPool !== undefined && toolPoolWidth(askedPool).clamped) {
     ledgerFailures.push({ seq: ledgerFailures.length + 1, kind: "tool-timeout-clamped",
       detail: `config.tool.maxParallel asked for ${String(askedPool)}; read-only tool calls run one at a time (pool width 1).` });
+  }
+  /*
+   * 写坏的超时（不是正数、带小数、不是安全整数）：配置里已夹紧或按缺省算，这里告诉 App 一声。
+   * 合法的快档高过天花板那一种上面已经说过，不重复。
+   */
+  for (const name of ["maxTimeoutMs", "quickTimeoutMs"] as const) {
+    const asked = input.config?.tool?.[name];
+    const applied = name === "maxTimeoutMs" ? runtimeConfig.tool.maxTimeoutMs : runtimeConfig.tool.quickTimeoutMs;
+    if (asked === undefined || asked === applied || (name === "quickTimeoutMs" && Number.isSafeInteger(asked) && asked > applied)) continue;
+    ledgerFailures.push({ seq: ledgerFailures.length + 1, kind: "tool-timeout-clamped",
+      detail: `config.tool.${name} asked for ${String(asked)}; it is not a whole number of milliseconds of at least 1, so ${String(applied)} ms is used.` });
+  }
+  // 问卷上界写坏了的那几项：已夹紧或按缺省算。
+  const questionnaireClamped = resolveQuestionnaireLimits(input.config?.tool?.questionnaire).clamped;
+  if (questionnaireClamped.length > 0) {
+    ledgerFailures.push({ seq: ledgerFailures.length + 1, kind: "tool-timeout-clamped",
+      detail: `config.tool.questionnaire had values that are not whole numbers from 1 to 1000000 (${questionnaireClamped.join(", ")}); they were clamped or left at the default.` });
+  }
+  // 别的计数上限写坏了（不到 1、带小数、并发超过物理顶）：配置里已夹紧，这里告诉 App 一声（113-7 OM-C13）。
+  const counts: readonly [string, unknown, number | undefined][] = [
+    ["skill.maxSummaryChars", input.config?.skill?.maxSummaryChars, runtimeConfig.skill.maxSummaryChars],
+    ["session.maxInputOriginalChars", input.config?.session?.maxInputOriginalChars, runtimeConfig.session.maxInputOriginalChars],
+    ["memory.maxRevisionsPerEntry", input.config?.memory?.maxRevisionsPerEntry ?? input.config?.memory?.limits?.maxRevisionsPerEntry,
+      runtimeConfig.memory.maxRevisionsPerEntry],
+    ["source.maxChunkChars", input.config?.source?.maxChunkChars, runtimeConfig.source.maxChunkChars],
+    ["source.maxChunks", input.config?.source?.maxChunks, runtimeConfig.source.maxChunks],
+    ["source.maxParallelReads", input.config?.source?.maxParallelReads, runtimeConfig.source.maxParallelReads],
+  ];
+  for (const [name, asked, applied] of counts) {
+    if (typeof asked !== "number" || asked === applied) continue;
+    ledgerFailures.push({ seq: ledgerFailures.length + 1, kind: "tool-timeout-clamped",
+      detail: `config.${name} asked for ${String(asked)}; ${String(applied)} is used.` });
   }
   const tools = createToolCatalog({ ...DEFAULT_TOOL_LIMITS, maxTimeoutMs: runtimeConfig.tool.maxTimeoutMs,
     onTimeoutClamped: ({ tool, askedMs, appliedMs }) => clamped(`Tool "${tool}"`, askedMs, appliedMs) });

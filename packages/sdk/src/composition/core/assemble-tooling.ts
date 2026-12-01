@@ -10,7 +10,7 @@ import type { Runtime } from "./runtime.js";
 import type { RuntimeScope, SharedToolScope, SharedToolDeps } from "./runtime-scope.js";
 import { assertReady } from "./runtime-support.js";
 import { parseCharacterRef } from "../../character/core/index.js";
-import { createMcpResourcePages } from "../../mcp/core/index.js";
+import { createMcpResourcePages, mcpUriStillOffered } from "../../mcp/core/index.js";
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import { assertAssembled } from "../../runtime/core/index.js";
 import type { RewindWorkspacePort, Session, LedgerSlice } from "../../session/core/index.js";
@@ -84,6 +84,12 @@ export function assembleToolDeps(
       maxLines: (at.observation ?? runtimeConfig.tool.observation).maxLines,
       maxChunkBytes: runtimeConfig.resource.publish.maxChunkBytes,
     });
+    /** 读的这一会儿对方清单变了：只有目标 uri 没了才算失败（断开了 `snapshotOf` 自己就报 `MCP_NOT_CONNECTED`）。 */
+    const assertStillOffered = (then: ReturnType<typeof mcp.snapshotOf>, ref: Parameters<typeof mcp.snapshotOf>[0], uri: string): void => {
+      if (!mcpUriStillOffered(then, mcp.snapshotOf(ref), uri)) {
+        throw createPrologueError("MCP_NOT_CONNECTED", "That server stopped listing this resource while it was being read; nothing was returned.");
+      }
+    };
     return ({
     workspace,
     rootRef: at.rootRef,
@@ -128,15 +134,23 @@ export function assembleToolDeps(
         const page = await pages.read({ connection: held.connection, uri: held.uri, snapshot,
           resource: held.resource, offset: held.offset ?? 0,
           ...(held.maxBytes === undefined ? {} : { maxBytes: held.maxBytes }) });
-        if (mcp.snapshotOf(connection.ref) !== snapshot) throw createPrologueError("MCP_NOT_CONNECTED", "The MCP connection changed while reading this page; no page was returned.");
+        assertStillOffered(snapshot, connection.ref, held.uri);
         return page;
       }
-      if (held.offset !== undefined || held.maxBytes !== undefined) throw createPrologueError("TOOL_ARGUMENTS_INVALID", "Read the URI first, then use its resource reference to request a page.");
       const read = await scope.runtime.readMcpResource({ ref: connection.ref, uri: held.uri });
-      if (mcp.snapshotOf(connection.ref) !== snapshot) throw createPrologueError("MCP_NOT_CONNECTED", "The MCP connection changed while reading; no resource was returned.");
+      // 读的时候连接刷新过、重连过都不算失败；只有这个 uri 从对方清单里没了才算（113-7 OM-C10）。
+      assertStillOffered(snapshot, connection.ref, held.uri);
       if (read.kind === "inline") return { text: read.text, mimeType: read.mimeType, dropped: read.dropped };
       pages.remember({ ref: read.ref, connection: held.connection, uri: held.uri, snapshot,
         mimeType: read.mimeType, dropped: read.dropped });
+      /*
+       * 第一次就点了页（`offset` / `max_bytes`）：直接交那一页，不让模型先白读一次引用再来翻。
+       * 小到整份放得下的那种已经整份给了，用不着翻。
+       */
+      if (held.offset !== undefined || held.maxBytes !== undefined) {
+        return pages.read({ connection: held.connection, uri: held.uri, snapshot, resource: read.ref.id,
+          offset: held.offset ?? 0, ...(held.maxBytes === undefined ? {} : { maxBytes: held.maxBytes }) });
+      }
       return { ref: read.ref.id, mimeType: read.mimeType, dropped: read.dropped };
     },
     /**
@@ -159,6 +173,8 @@ export function assembleToolDeps(
       mode: "build" as const,
     }),
     pendings: effects.pendings,
+    // 和开题那一边（效应链的等待账）同一份问卷上界：模型发的题按它核，App 答的也按它核。
+    ...(runtimeConfig.tool.questionnaire === undefined ? {} : { questionnaireLimits: runtimeConfig.tool.questionnaire }),
     /**
      * 浏览器与桌面控制。**接在这个唯一构造点上**，理由和板一样：挂着
      * 的那台界面不属于某一次 Run——这一跑观察到的那一页，下一跑和 App

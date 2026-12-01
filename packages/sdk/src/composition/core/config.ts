@@ -29,14 +29,22 @@ import {
   type IntakeLimits,
   type ResourceLimits,
 } from "../../resource/core/index.js";
-import { DEFAULT_SOURCE_LIMITS, type SourceLimits } from "../../source/core/index.js";
-import { DEFAULT_MAX_SKILL_BODY_CHARS } from "../../skill/core/index.js";
+import { DEFAULT_SOURCE_INGEST_PARALLEL, DEFAULT_SOURCE_LIMITS, MAX_SOURCE_INGEST_PARALLEL, type SourceLimits } from "../../source/core/index.js";
+import { DEFAULT_MAX_SKILL_BODY_CHARS, DEFAULT_SKILL_SUMMARY_CHARS } from "../../skill/core/index.js";
 import { DEFAULT_BRANCH_SUMMARY_CHARS, DEFAULT_ENTRY_LIMITS, DEFAULT_INPUT_QUEUE_LIMITS, DEFAULT_OBJECTIVE_LIMITS } from "../../session/core/index.js";
 import { DEFAULT_QUICK_TOOL_TIMEOUT_MS, DEFAULT_SURFACE_TOOL_LIMITS, DEFAULT_TOOL_LIMITS, toolPoolWidth, type SurfaceToolLimits } from "../../tool/core/index.js";
 import type { ModelParamDefaults, ModelProtocol, ReasoningEffort, SelectAdapter } from "../../model/core/index.js";
 import { createPrologueError } from "../../kernel/core/index.js";
 import { DEFAULT_COMMAND_TIMEOUT_MS, DEFAULT_WORKSPACE_READ_LIMITS, type WorkspaceReadLimits } from "../../workspace/core/index.js";
-import { freezeReferenceKinds, isPendingQuestionType, PENDING_QUESTION_TYPES, type PendingQuestionType } from "../../effect-policy/core/index.js";
+import {
+  freezeReferenceKinds,
+  isPendingQuestionType,
+  PENDING_QUESTION_TYPES,
+  QUESTIONNAIRE_LIMITS,
+  resolveQuestionnaireLimits,
+  type PendingQuestionType,
+  type QuestionnaireLimits,
+} from "../../effect-policy/core/index.js";
 
 /**
  * 按模块分组的配置。
@@ -89,11 +97,12 @@ export interface ModuleConfig {
     /**
      * 工具超时的天花板。系统工具里本来就可能跑很久的那一档（跑命令、等待、Skill / 脚本、出网、出图、语音、动界面）
      * 就用它；登记高过它的工具按它登记，记一条开发期诊断（`tool-timeout-clamped`），不拒。
+     * 写坏的值（不是正数、带小数、超过 JS 定时器上限 2 147 483 647）夹紧或按下层的值，记同一条诊断，不拒装配。
      */
     maxTimeoutMs?: number;
     /**
      * 系统工具里跑得快的那一档（列、读、写、改、问人、任务图、会话操作……）的超时。高过天花板时按天花板算，
-     * 记一条开发期诊断（`tool-timeout-clamped`）。
+     * 记一条开发期诊断（`tool-timeout-clamped`）。写坏的值同 `maxTimeoutMs`。
      */
     quickTimeoutMs?: number;
     /**
@@ -122,16 +131,21 @@ export interface ModuleConfig {
     /**
      * 对象引用题能要哪几类对象：App 的种类名（`kind`）和给人看的名字（`title`）。配了，`ask-user` 参数里的
      * `refKinds` 只能取这几个名字，说明里写着每类是什么；名单外的种类当场失败，模型照着改了再问。
-     * **不配时与原来逐字相同**：`refKinds` 是任意字符串。要和含 `reference` 的 `askUserQuestionTypes` 一起配。
-     * 开跑冻结；模型参数改不了它。
+     * **不配时与原来逐字相同**：`refKinds` 是任意字符串。配了而 `askUserQuestionTypes` 里没有 `reference`，自动补上
+     * （没配题型就是 `["choice", "reference"]`）。开跑冻结；模型参数改不了它。
      */
     askUserReferenceKinds?: readonly AskUserReferenceKind[];
+    /**
+     * 问卷的上界：题数、选项数、各段字数（`ask-user` 与 App 开的问卷同一份）。逐项盖缺省 `QUESTIONNAIRE_LIMITS`；
+     * 不是数的那一项按缺省，小于 1 夹到 1、带小数取整、超过一百万夹到一百万，记一条开发期诊断（`tool-timeout-clamped`）。
+     */
+    questionnaire?: Partial<QuestionnaireLimits>;
     /** 界面动作：一次打字最多多少字（默认 8192）、上传 / 下载路径最长多少字（默认 1024）。 */
     surface?: Partial<SurfaceToolLimits>;
   }>;
   readonly skill?: Readonly<{
     autoSelect?: boolean;
-    /** 技能摘要留多长。 */
+    /** 技能摘要（目录说明、隔离执行交回的报告摘要）留多长。默认 `DEFAULT_SKILL_SUMMARY_CHARS`（8000）；小于 1 夹到 1。 */
     maxSummaryChars?: number;
     /** 调用时技能正文最长多少字。 */
     maxBodyChars?: number;
@@ -176,7 +190,10 @@ export interface ModuleConfig {
   readonly background?: Partial<BackgroundLimits>;
   /** Steps waiting for a group of things; `external` bounds the checkers' schedules and parameters. */
   readonly waits?: Partial<Omit<WaitLimits, "external">> & { readonly external?: Partial<ExternalLimits> };
-  /** 资料源切块的上界。 */
+  /**
+   * 资料源切块的上界（`runtime.sources.build` 不带 `limits` 时、`ingestSourceFrom` 切块时都用它），以及从授权目录摄入时
+   * 同时读几份文件（`maxParallelReads`，默认 4，夹到 1..64）。计数小于 1 夹到 1。
+   */
   readonly source?: Partial<SourceLimits>;
   readonly character?: Readonly<{
     /** 带上内置人设。**默认不带**——内置的是样例，不是产品默认。 */
@@ -287,6 +304,8 @@ export interface ResolvedConfig {
     askUserQuestionTypes: readonly PendingQuestionType[] | undefined;
     /** 对象引用题能要的种类。`undefined` = App 没列，`refKinds` 是任意字符串。 */
     askUserReferenceKinds: readonly AskUserReferenceKind[] | undefined;
+    /** 问卷的上界。`resolveModuleConfig` 总会填上；自己拼一份不带它的配置时按 `QUESTIONNAIRE_LIMITS` 算。 */
+    questionnaire?: QuestionnaireLimits;
     /**
      * 这一轮工具总数超过这个数时，**闭集外的只报名字和一句话**，参数
      * 形状等模型用 `find-tools` 来取。
@@ -411,10 +430,12 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
     inputWaitTtlMs: undefined,
     askUserQuestionTypes: undefined,
     askUserReferenceKinds: undefined,
+    // 归 `effect-policy`：问卷的缺省上界只有一个出处。
+    questionnaire: QUESTIONNAIRE_LIMITS,
     surface: DEFAULT_SURFACE_TOOL_LIMITS,
   }),
-  // **`autoSelect` 默认关**：开着等于替 App 决定「模型可以自己找活干」。
-  skill: Object.freeze({ maxSummaryChars: 200, maxBodyChars: DEFAULT_MAX_SKILL_BODY_CHARS, autoSelect: false }),
+  // **`autoSelect` 默认关**：开着等于替 App 决定「模型可以自己找活干」。摘要长度的缺省归 `skill`。
+  skill: Object.freeze({ maxSummaryChars: DEFAULT_SKILL_SUMMARY_CHARS, maxBodyChars: DEFAULT_MAX_SKILL_BODY_CHARS, autoSelect: false }),
   session: Object.freeze({
     // 默认归 Session 模块，这里只挂引用；越界值（0、负数、NaN）由模块在用到时夹到合法范围。
     branchSummaryChars: DEFAULT_BRANCH_SUMMARY_CHARS,
@@ -488,6 +509,7 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
     if (layer === undefined) {
       continue;
     }
+    const questionnaire = resolveQuestionnaireLimits(layer.tool?.questionnaire, resolved.tool.questionnaire ?? QUESTIONNAIRE_LIMITS).limits;
     resolved = Object.freeze({
       agent: Object.freeze({
         ...resolved.agent,
@@ -512,7 +534,8 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
         ...strip({ deferToolSchemasBeyond: layer.tool?.deferToolSchemasBeyond }),
         inputWaitTtlMs: waitTtl(layer.tool?.inputWaitTtlMs, resolved.tool.inputWaitTtlMs),
         askUserQuestionTypes: questionTypes(layer.tool?.askUserQuestionTypes) ?? resolved.tool.askUserQuestionTypes,
-        askUserReferenceKinds: referenceKinds(layer.tool?.askUserReferenceKinds) ?? resolved.tool.askUserReferenceKinds,
+        askUserReferenceKinds: referenceKinds(layer.tool?.askUserReferenceKinds, questionnaire) ?? resolved.tool.askUserReferenceKinds,
+        questionnaire,
         observation: Object.freeze({
           ...resolved.tool.observation,
           ...strip(layer.tool?.observation),
@@ -522,9 +545,10 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
           maxPathChars: atLeastOne(layer.tool?.surface?.maxPathChars, resolved.tool.surface.maxPathChars),
         }),
       }),
-      skill: Object.freeze({ ...resolved.skill, ...strip(layer.skill) }),
+      skill: Object.freeze({ ...resolved.skill, ...strip(layer.skill),
+        maxSummaryChars: atLeastOne(layer.skill?.maxSummaryChars, resolved.skill.maxSummaryChars) }),
       session: Object.freeze({ ...resolved.session, ...strip(layer.session),
-        maxInputOriginalChars: inputOriginalLimit(layer.session?.maxInputOriginalChars ?? resolved.session.maxInputOriginalChars) }),
+        maxInputOriginalChars: atLeastOne(layer.session?.maxInputOriginalChars, resolved.session.maxInputOriginalChars) }),
       orchestration: Object.freeze({
         ...resolved.orchestration,
         ...strip(layer.orchestration),
@@ -545,11 +569,11 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
       delivery: Object.freeze({ ...resolved.delivery, ...strip(layer.delivery) }),
       background: Object.freeze({ ...resolved.background, ...strip(layer.background) }),
       waits: Object.freeze({ ...resolved.waits, ...strip(layer.waits), external: Object.freeze({ ...resolved.waits.external, ...strip(layer.waits?.external) }) }),
-      source: Object.freeze({ ...resolved.source, ...strip(layer.source) }),
+      source: sourceLimits(resolved.source, layer.source),
       character: Object.freeze({ ...resolved.character, ...strip(layer.character) }),
       memory: Object.freeze({ ...resolved.memory, ...strip(layer.memory),
         modelOrigin: memoryModelOrigin(layer.memory?.modelOrigin === undefined ? resolved.memory.modelOrigin : layer.memory.modelOrigin),
-        maxRevisionsPerEntry: memoryMaxRevisions(layer.memory?.maxRevisionsPerEntry ?? layer.memory?.limits?.maxRevisionsPerEntry ?? resolved.memory.maxRevisionsPerEntry),
+        maxRevisionsPerEntry: atLeastOne(layer.memory?.maxRevisionsPerEntry ?? layer.memory?.limits?.maxRevisionsPerEntry, resolved.memory.maxRevisionsPerEntry),
         ...(layer.memory?.budgets === undefined ? {} : { budgets: Object.freeze({ ...resolved.memory.budgets, ...strip(layer.memory.budgets) }) }),
         ...(layer.memory?.limits === undefined ? {} : { limits: Object.freeze({ ...resolved.memory.limits, ...strip(layer.memory.limits) }) }),
       }),
@@ -574,8 +598,18 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
       }),
     });
   }
+  /*
+   * 列了对象种类就是要问对象引用题：题型里没有 `reference` 就补上（没配题型就从纯选择题起）。
+   * 要求 App 两处都写、少写一处就拒装配，是把一句显然的意思变成一次启动失败。
+   */
   if (resolved.tool.askUserReferenceKinds !== undefined && !(resolved.tool.askUserQuestionTypes ?? []).includes("reference")) {
-    throw createPrologueError("RUNTIME_OPTIONS_INVALID", 'tool.askUserReferenceKinds needs tool.askUserQuestionTypes to include "reference".');
+    resolved = Object.freeze({
+      ...resolved,
+      tool: Object.freeze({
+        ...resolved.tool,
+        askUserQuestionTypes: Object.freeze([...(resolved.tool.askUserQuestionTypes ?? ["choice" as const]), "reference" as const]),
+      }),
+    });
   }
   return resolved;
 }
@@ -586,18 +620,18 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
  * 不去的话，`{ maxTurns: undefined }` 展开之后会把下层那个真值**盖成
  * `undefined`**——一个「我没意见」的写法变成了「我要求这里没有值」。
  */
-/** 题型名单必须是闭集里的、不重复、含 `choice`——问卷至少要能问选择题。 */
+/** 题型名单必须是闭集里的、含 `choice`——问卷至少要能问选择题。写重了的去重，不拒装配。 */
 function questionTypes(value: readonly PendingQuestionType[] | undefined): readonly PendingQuestionType[] | undefined {
   if (value === undefined) {
     return undefined;
   }
-  if (!Array.isArray(value) || !value.every(isPendingQuestionType) || new Set(value).size !== value.length || !value.includes("choice")) {
+  if (!Array.isArray(value) || !value.every(isPendingQuestionType) || !value.includes("choice")) {
     throw createPrologueError(
       "RUNTIME_OPTIONS_INVALID",
-      `tool.askUserQuestionTypes must list distinct types from ${PENDING_QUESTION_TYPES.join(", ")} and include "choice".`,
+      `tool.askUserQuestionTypes must list types from ${PENDING_QUESTION_TYPES.join(", ")} and include "choice".`,
     );
   }
-  return Object.freeze([...value]);
+  return Object.freeze([...new Set(value)]);
 }
 
 /** 对象引用题能要的一类对象：App 的种类名，和给人看的名字。 */
@@ -606,10 +640,10 @@ export interface AskUserReferenceKind {
   readonly title: string;
 }
 
-/** Runtime 那一份种类名单，核法与开跑时的同一个（`freezeReferenceKinds`）。 */
-function referenceKinds(value: readonly AskUserReferenceKind[] | undefined): readonly AskUserReferenceKind[] | undefined {
+/** Runtime 那一份种类名单，核法与开跑时的同一个（`freezeReferenceKinds`），按这一层的问卷上界核。 */
+function referenceKinds(value: readonly AskUserReferenceKind[] | undefined, limits: QuestionnaireLimits): readonly AskUserReferenceKind[] | undefined {
   return value === undefined ? undefined
-    : freezeReferenceKinds(value, (detail) => createPrologueError("RUNTIME_OPTIONS_INVALID", `tool.askUserReferenceKinds ${detail}`));
+    : freezeReferenceKinds(value, (detail) => createPrologueError("RUNTIME_OPTIONS_INVALID", `tool.askUserReferenceKinds ${detail}`), limits);
 }
 
 /** 有限值计时（负数夹到 0）；不是有限数（`Infinity`、`NaN`）是「这一层明说不设倒计时」，盖得住下层的有限值；不给就沿用下层。 */
@@ -651,9 +685,14 @@ function atLeastOne(value: number | undefined, below: number): number {
   return Math.max(1, Math.min(Number.MAX_SAFE_INTEGER, Math.floor(value)));
 }
 
-function toolTimeout(value: number | undefined, name: string): number | undefined {
-  if (value !== undefined && (!Number.isSafeInteger(value) || value <= 0)) throw new RangeError(`tool.${name} must be a positive integer`);
-  return value;
+/**
+ * 一个配置里的工具超时：不是数或不到 1 毫秒就按下层的值；带小数取整；超过 `Number.MAX_SAFE_INTEGER`（含 `Infinity`）
+ * 夹到它。不抛——写坏的一个数不拒装配，装配根按 `input.config` 与解析结果对照记开发期诊断（`tool-timeout-clamped`）。
+ * 高过 JS 定时器上限的天花板照旧当「不设上限」（Host 那侧不挂定时器），这里不另夹。
+ */
+function fitToolTimeout(value: number | undefined, below: number): number {
+  if (typeof value !== "number" || Number.isNaN(value) || value < 1) return below;
+  return Math.min(Number.MAX_SAFE_INTEGER, Math.floor(value));
 }
 
 /** 两档工具超时：这一层给了就用这一层的；快的那一档不高过天花板（装配根照它记 `tool-timeout-clamped`）。 */
@@ -661,9 +700,20 @@ function toolTimeouts(
   below: ResolvedConfig["tool"],
   layer: NonNullable<ModuleConfig["tool"]> | undefined,
 ): Pick<ResolvedConfig["tool"], "maxTimeoutMs" | "quickTimeoutMs"> {
-  const maxTimeoutMs = toolTimeout(layer?.maxTimeoutMs, "maxTimeoutMs") ?? below.maxTimeoutMs;
-  const quickTimeoutMs = toolTimeout(layer?.quickTimeoutMs, "quickTimeoutMs") ?? below.quickTimeoutMs;
+  const maxTimeoutMs = fitToolTimeout(layer?.maxTimeoutMs, below.maxTimeoutMs);
+  const quickTimeoutMs = fitToolTimeout(layer?.quickTimeoutMs, below.quickTimeoutMs);
   return { maxTimeoutMs, quickTimeoutMs: Math.min(quickTimeoutMs, maxTimeoutMs) };
+}
+
+/** 资料源的上界逐项叠：计数小于 1 夹到 1、取整；同时读几份夹到 `1..MAX_SOURCE_INGEST_PARALLEL`。 */
+function sourceLimits(below: SourceLimits, layer: Partial<SourceLimits> | undefined): SourceLimits {
+  if (layer === undefined) return below;
+  return Object.freeze({
+    maxChunkChars: atLeastOne(layer.maxChunkChars, below.maxChunkChars),
+    maxChunks: atLeastOne(layer.maxChunks, below.maxChunks),
+    maxParallelReads: Math.min(MAX_SOURCE_INGEST_PARALLEL,
+      atLeastOne(layer.maxParallelReads, below.maxParallelReads ?? DEFAULT_SOURCE_INGEST_PARALLEL)),
+  });
 }
 
 function memoryModelOrigin(value: unknown): MemoryModelOrigin {
@@ -673,17 +723,6 @@ function memoryModelOrigin(value: unknown): MemoryModelOrigin {
   return value;
 }
 
-function memoryMaxRevisions(value: unknown): number {
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1) {
-    throw createPrologueError("RUNTIME_OPTIONS_INVALID", "memory.maxRevisionsPerEntry must be a positive safe integer.");
-  }
-  return value;
-}
-
-function inputOriginalLimit(value: number): number {
-  if (!Number.isSafeInteger(value) || value < 1) throw createPrologueError("RUNTIME_OPTIONS_INVALID", "session.maxInputOriginalChars must be a positive safe integer.");
-  return value;
-}
 
 function booleanOption(value: unknown, name: string): boolean {
   if (typeof value !== "boolean") throw createPrologueError("RUNTIME_OPTIONS_INVALID", `${name} must be a boolean.`);

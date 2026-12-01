@@ -26,6 +26,7 @@ import {
   QUESTIONNAIRE_LIMITS,
 } from "./pending-state.js";
 import type { StoredPolicy } from "./stored-policy.js";
+import type { QuestionnaireLimits } from "./questionnaire.js";
 import {
   bindWhenSettled,
   createPendingWaiters,
@@ -156,7 +157,12 @@ interface PendingLedgerInternals {
  * 等待账。纯转换在 `pending-state`；这里只保存现役视图并在有存储时
  * 等提交完成后再暴露。
  */
-export function createPendingBook(newId: () => string, store?: StoredPolicy): PendingLedgerInternals {
+export function createPendingBook(
+  newId: () => string,
+  store?: StoredPolicy,
+  /** 问卷的上界（`config.tool.questionnaire`）：开题和答题用同一份。 */
+  questionnaireLimits?: QuestionnaireLimits,
+): PendingLedgerInternals {
   const held = new Map<string, HeldPending>();
   const waits = createPendingWaiters();
   let onStoreFailure: ((id: string, error: unknown) => void) | undefined;
@@ -236,7 +242,7 @@ export function createPendingBook(newId: () => string, store?: StoredPolicy): Pe
   const publicLedger: PendingLedger = {
     open(request: PendingRequest, now: ClockReading): Promise<Pending> {
       const id = newId();
-      const entry = createHeldPending(request, now);
+      const entry = createHeldPending(request, now, questionnaireLimits);
       return enqueue(async () => {
         await persist([{ id, held: entry }]);
         held.set(id, entry);
@@ -312,7 +318,7 @@ export function createPendingBook(newId: () => string, store?: StoredPolicy): Pe
           await persistTerminal(ref.id, due);
           throw createPrologueError("PENDING_EXPIRED", "This pending is expired; answering it changes nothing.");
         }
-        const answered = answerHeldPending(entry, answer, now, newId);
+        const answered = answerHeldPending(entry, answer, now, newId, questionnaireLimits);
         assertBeforeAnswer(options);
         const upsert = [{ id: ref.id, held: answered.held }];
         if (answered.reopened !== undefined) {

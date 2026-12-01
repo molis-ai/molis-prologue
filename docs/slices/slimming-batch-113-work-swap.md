@@ -6,6 +6,7 @@
 - 基线是 `@prologue/sdk@0.1.0-rc.4`（上游 `8c80bab3`）。
 - 最后一个改 Work 接口的 PR：#199，合入提交 909b992a4aa187c72e627e6abfe99fee28ca762b；此后各刀不改 Work 接口。
   - 例外：R4-04（[tool-concurrency](./slimming-batch-113-work-swap/tool-concurrency.md)）把模型消息 `image.mediaType` 从 `"image/png"` 放宽为 `"image/png" | "image/jpeg" | "image/webp"`（只增值，统筹已批准）。
+  - R4-09（[assembly-config](./slimming-batch-113-work-swap/assembly-config.md)）只加可选配置字段与可选参数（`config.tool.questionnaire`、`config.source.maxParallelReads`、`validateQuestionnaireAnswer` / `createSourceRegistry` 的可选末参），不改既有形状；行为变化见该文件 B 节。
 - 每条标出来源 PR。标「未合入」的仍在分支上，合入前可能还会变。
 - **之后新开的各刀**不再往本文件追加，把自己的条目写在 [各刀分文件](./slimming-batch-113-work-swap/README.md) 里（一刀一个文件，同样分 A / B / C / D）。换包时本文件与那个目录一起看。
 

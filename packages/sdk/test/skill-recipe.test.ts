@@ -3,8 +3,7 @@ import { createRuntime, type DynamicTool, type ModelEvent, type PolicyRule, type
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { precheckRecipe, runRecipe, type PrologueError, type Recipe, type RecipeStep } from "../src/index.js";
 import { MAX_RECIPE_STEPS } from "../src/skill/api/index.js";
-import { assertRecipeMayNotDispatch, assertRecipeShape } from "../src/skill/core/index.js";
-import { mintRef } from "../src/kernel/core/index.js";
+import { assertRecipeShape } from "../src/skill/core/index.js";
 
 /** 「把这个目录下的图片批量转成 WebP」：三步，每步一个已知工具。 */
 const THREE: Recipe = {
@@ -113,19 +112,6 @@ describe("预检不过零执行", () => {
 });
 
 describe("不许扩张", () => {
-  it("**派不出子 Agent**", () => {
-    const error = (() => {
-      try {
-        assertRecipeMayNotDispatch(mintRef("skill", "batch-webp"));
-      } catch (one) {
-        return one as PrologueError;
-      }
-      throw new Error("expected a failure");
-    })();
-    expect(error.code).toBe("RECIPE_NO_EXPANSION");
-    expect(error.message).toContain("cannot dispatch");
-  });
-
   it("**跑起来之后步骤换不了工具**", async () => {
     /*
      * 预检查的是「这份清单点的都在名单里」。清单本身冻住了，但清单里
@@ -302,6 +288,10 @@ async function run(options: {
   readonly deferBeyond?: number;
   readonly requiresCapabilities?: readonly string[];
   readonly skillNames?: readonly string[];
+  /** 这份技能要哪几个凭据名。这一跑经 `runtime.credentials` 写了一把叫 `k` 的。 */
+  readonly needsCredentials?: readonly string[];
+  /** 再写一把叫 `j` 的，开跑前清空它（Host 说 `missing`）。 */
+  readonly clearCredential?: boolean;
 }): Promise<readonly ModelEvent[]> {
   const runtime: Runtime = await createRuntime({
     app: APP,
@@ -329,11 +319,16 @@ async function run(options: {
     tools: [...(options.tools ?? ["read"])],
     recipe: options.recipe,
     ...(options.requiresCapabilities === undefined ? {} : { requiresCapabilities: [...options.requiresCapabilities] }),
+    ...(options.needsCredentials === undefined ? {} : { needsCredentials: [...options.needsCredentials] }),
   });
   const cred = await runtime.credentials.write({
     label: "k",
-    secret: { plaintext: new TextEncoder().encode("sk-x") },
+    secret: { plaintext: new TextEncoder().encode("sk-x-recipe-secret") },
   });
+  if (options.clearCredential === true) {
+    const other = await runtime.credentials.write({ label: "j", secret: { plaintext: new TextEncoder().encode("sk-x-recipe-secret") } });
+    await runtime.credentials.replace({ ref: other.ref, secret: { plaintext: new Uint8Array() } });
+  }
   const seen: ModelEvent[] = [];
   const { run: started } = await runtime.startAgentRun({
     session: await runtime.sessions.create(),
@@ -460,10 +455,33 @@ describe("有限配方真的跑起来", () => {
     expect(looked).toBe(1);
   }, 40_000);
 
-  it("**派不出子 Agent**：`fork` 模式当场拒绝", async () => {
-    const text = results(await run({ recipe: TWO, mode: "fork" }));
-    expect(text).toContain("RECIPE_NO_EXPANSION");
-    expect(text).toContain("cannot dispatch");
+  it("**点了 `fork` 也就地跑完**：有限配方不派子 Agent，回执照实说是 `inline`（113-7 OM-C05）", async () => {
+    const seen = await run({ recipe: TWO, mode: "fork" });
+    const text = results(seen);
+    expect(text).not.toContain("RECIPE_NO_EXPANSION");
+    expect(text).toContain("read-a");
+    expect(text).toContain("一");
+    expect(text).toContain("二");
+    expect(text).toContain("skill batch (inline, succeeded)");
+  }, 40_000);
+
+  it("**要凭据的技能认得 Host 上已配的名字**：名字对得上就跑，值从不出现在事件里（底线 #1 / C-02）", async () => {
+    const seen = await run({ recipe: TWO, needsCredentials: ["k"] });
+    const text = results(seen);
+    expect(text).not.toContain("SKILL_CREDENTIAL_MISSING");
+    expect(text).toContain("skill batch (inline, succeeded)");
+    // 密钥的值一个字节都不在这一跑的任何事件里——只有名字过了边界。
+    expect(JSON.stringify(seen)).not.toContain("sk-x-recipe-secret");
+  }, 40_000);
+
+  it("**名字没配、或 Host 说那一把已清空**：照实报 `SKILL_CREDENTIAL_MISSING`，一步都不跑", async () => {
+    for (const options of [{ needsCredentials: ["github"] }, { needsCredentials: ["j"], clearCredential: true }]) {
+      const seen = await run({ recipe: TWO, ...options });
+      const text = results(seen);
+      expect(text).toContain("SKILL_CREDENTIAL_MISSING");
+      expect(text).not.toContain("read-a:");
+      expect(JSON.stringify(seen)).not.toContain("sk-x-recipe-secret");
+    }
   }, 40_000);
 
   it("**中途失败停在那一步,并且说清前面的已经发生了**", async () => {

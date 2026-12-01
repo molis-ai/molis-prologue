@@ -1,6 +1,8 @@
 export {
   createSourceRegistry,
   DEFAULT_SOURCE_LIMITS,
+  DEFAULT_SOURCE_INGEST_PARALLEL,
+  MAX_SOURCE_INGEST_PARALLEL,
   type Chunk,
   type IndexBuild,
   type SearchHit,

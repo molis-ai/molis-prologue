@@ -17,6 +17,7 @@ export {
 } from "./definition.js";
 export {
   DEFAULT_SKILL_DIRS,
+  DEFAULT_SKILL_SUMMARY_CHARS,
   discoverSkills,
   type DirectoryReader,
   type DiscoveryIndex,
@@ -50,7 +51,6 @@ export {
   type SkillSource,
 } from "./install.js";
 export {
-  assertRecipeMayNotDispatch,
   assertRecipeShape,
   MAX_RECIPE_STEPS,
   precheckRecipe,
