@@ -229,6 +229,8 @@ export function attemptRecorder<TEntry extends {
         ...(renewedRoot === undefined ? {} : { root: renewedRoot }),
         attempts: Object.freeze([...(before.attempts ?? [before.run]), run]),
         state: "running" as const,
+        // The step the new attempt holds on the board (a continuation moves it to a new generation, 113-7 G2).
+        ...(controls.authority === undefined ? {} : { authority: controls.authority() }),
       });
       // The live control plane follows the new attempt: cancel/steer/wait must not keep pointing at the finished run.
       entry.controls = controls;
@@ -260,6 +262,13 @@ export function attemptRecorder<TEntry extends {
       entry.live = false;
       input.refresh();
       input.emit?.({ type: "settled", handle: entry.handle, report });
+      void input.save(entry).catch(() => undefined);
+    },
+    recordAuthority(ref: ExactRef<"subagent">, authority: import("./subagent-input.js").SubagentAuthority): void {
+      const entry = input.byRef.get(ref.id);
+      if (entry === undefined) return;
+      entry.handle = snapshotSubagentHandle({ ...entry.handle, authority });
+      input.refresh();
       void input.save(entry).catch(() => undefined);
     },
   };

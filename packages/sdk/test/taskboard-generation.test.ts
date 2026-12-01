@@ -374,3 +374,80 @@ describe("尝试上的预算预留：只在 dispatching 的尝试上记一次（
     expect(boards.get(board.ref).nodes[0]?.attempts[0]?.reservation).toBe("res-1");
   });
 });
+
+describe("续跑把那一步交回孩子（113-7 G2，`resume`）", () => {
+  const parent = session("parent");
+  const kid = session("kid");
+  const resume = (boards: ReturnType<typeof store>, ref: Parameters<ReturnType<typeof store>["get"]>[0], nodeId = "a") =>
+    boards.resume({ ref, nodeId, session: kid, note: "continued", atMs: 9 });
+
+  it("在派出方手里没结束的：交给孩子、代次加一、留一条交接；孩子手里本来就有的：负责人不变、代次也加一", async () => {
+    const boards = store();
+    let board = await standing(boards, [{ id: "a", title: "a", ...NODE, assignee: parent }]);
+    board = await resume(boards, board.ref);
+    let a = board.nodes.find((one) => one.id === "a")!;
+    expect([a.assignee?.id, a.generation, a.state]).toEqual(["kid", 2, "ready"]);
+    expect(a.reports.at(-1)).toMatchObject({ note: "continued", handover: { from: { id: "parent" }, to: { id: "kid" } } });
+    board = await boards.transition({ ref: board.ref, nodeId: "a", to: "running" });
+    board = await resume(boards, board.ref);
+    a = board.nodes.find((one) => one.id === "a")!;
+    expect([a.assignee?.id, a.generation, a.state]).toEqual(["kid", 3, "running"]);
+    expect(a.reports.at(-1)?.handover).toBeUndefined();
+    // The earlier run's late write, on generation 2, changes nothing.
+    await expect(boards.report({ ref: board.ref, expectedVersion: board.version, nodeId: "a", by: undefined, session: kid, note: "late", atMs: 10,
+      to: "succeeded", scope: { node: "a", generation: 2 } })).rejects.toMatchObject({ code: "TASKBOARD_STALE_GENERATION" });
+    expect(boards.get(board.ref)).toEqual(board);
+  });
+
+  it("做成了的只在这条路上重开：回到可开工交给孩子、代次加一，尝试和进展都留着；retry 照旧不重来", async () => {
+    const boards = store();
+    let board = await standing(boards, [{ id: "a", title: "a", ...NODE, assignee: kid }]);
+    board = await boards.beginAttempt({ ref: board.ref, expectedVersion: board.version, nodeId: "a", attempt: { session: kid, requestKey: "k1" }, atMs: 1 });
+    board = await boards.report({ ref: board.ref, expectedVersion: board.version, nodeId: "a", by: undefined, session: kid, note: "done", atMs: 2, to: "running" });
+    board = await boards.report({ ref: board.ref, expectedVersion: board.version, nodeId: "a", by: undefined, session: kid, note: "done", atMs: 3, to: "succeeded" });
+    await expect(boards.retry({ ref: board.ref, expectedVersion: board.version, nodeId: "a", note: "again", atMs: 4 })).rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });
+    // The model's board tools report through `report`: a finished step takes no further reports or moves.
+    await expect(boards.report({ ref: board.ref, expectedVersion: board.version, nodeId: "a", by: undefined, session: kid, note: "redo", atMs: 4, to: "running" }))
+      .rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });
+    const before = board.nodes.find((one) => one.id === "a")!;
+    board = await resume(boards, board.ref);
+    const a = board.nodes.find((one) => one.id === "a")!;
+    expect([a.state, a.generation, a.assignee?.id]).toEqual(["ready", before.generation + 1, "kid"]);
+    expect(a.attempts).toEqual(before.attempts);
+    expect(a.reports.slice(0, before.reports.length)).toEqual(before.reports);
+    // After the reopen, the earlier attempt's late result on the old generation does not rewrite the new one.
+    await expect(boards.report({ ref: board.ref, expectedVersion: board.version, nodeId: "a", by: undefined, session: kid, note: "late", atMs: 5,
+      to: "failed", scope: { node: "a", generation: before.generation } })).rejects.toMatchObject({ code: "TASKBOARD_STALE_GENERATION" });
+    await expect(boards.transition({ ref: board.ref, nodeId: "a", to: "running", scope: { node: "a", generation: before.generation } }))
+      .rejects.toMatchObject({ code: "TASKBOARD_STALE_GENERATION" });
+    expect(boards.get(board.ref)).toEqual(board);
+  });
+
+  it("等核对的、挂着等待的报 TASKBOARD_CONFLICT，板一个字节不动", async () => {
+    for (const to of ["waiting", "needs-reconciliation"] as const) {
+      const boards = store();
+      let board = await standing(boards, [{ id: "a", title: "a", ...NODE, assignee: kid }]);
+      board = await boards.transition({ ref: board.ref, nodeId: "a", to: "running" });
+      board = await boards.transition({ ref: board.ref, nodeId: "a", to });
+      await expect(resume(boards, board.ref)).rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });
+      expect(boards.get(board.ref)).toEqual(board);
+    }
+  });
+
+  it("终态的板报 TASKBOARD_TERMINAL；常驻板裁掉的那一步报 TASKBOARD_NOT_FOUND", async () => {
+    const boards = store();
+    const plan = await boards.admit({ nodes: [{ id: "a", title: "a", ...NODE, assignee: kid }] });
+    const cancelled = await boards.cancelBoard({ ref: plan.ref, expectedVersion: plan.version });
+    expect(cancelled.terminal).toBe(true);
+    await expect(resume(boards, plan.ref)).rejects.toMatchObject({ code: "TASKBOARD_TERMINAL" });
+
+    let board = await boards.admit({ standing: { keepFinished: 1 }, nodes: [{ id: "a", title: "a", ...NODE }, { id: "b", title: "b", ...NODE }] });
+    for (const id of ["a", "b"]) {
+      board = await boards.transition({ ref: board.ref, nodeId: id, to: "running" });
+      board = await boards.transition({ ref: board.ref, nodeId: id, to: "succeeded" });
+    }
+    expect(board.nodes.map((one) => one.id)).toEqual(["b"]);
+    await expect(resume(boards, board.ref)).rejects.toMatchObject({ code: "TASKBOARD_NOT_FOUND" });
+    expect(boards.get(board.ref)).toEqual(board);
+  });
+});

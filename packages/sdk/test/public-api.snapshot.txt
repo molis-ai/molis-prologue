@@ -10636,6 +10636,7 @@ export interface SubagentRegistry {
     subscribe(listener: SubagentListener): () => void;
     recordAttempt(ref: ExactRef<"subagent">, run: ExactRef<"run">, controls: SubagentControls, renewedRoot?: ExactRef<"authorized-root">): Promise<void>;
     recordContinuationEnd(ref: ExactRef<"subagent">, report: SubagentReport): void;
+    recordAuthority(ref: ExactRef<"subagent">, authority: SubagentAuthority): void;
     settledOf(ref: ExactRef<"subagent">): Promise<SubagentReport> | undefined;
     reportOf(ref: ExactRef<"subagent">): SubagentReport | undefined;
     send(target: SubagentTarget, input: SubagentUserMessage): Promise<SubagentInputReceipt>;
@@ -11088,6 +11089,14 @@ export interface TaskBoardStore {
         readonly nodeId: string;
         readonly revision: number;
         readonly run: ExactRef<"run">;
+    }): Promise<TaskBoard>;
+    resume(input: {
+        readonly ref: ExactRef<"task-board">;
+        readonly nodeId: string;
+        readonly session: ExactRef<"session">;
+        readonly note: string;
+        readonly atMs: number;
+        readonly limits?: BoardLimits;
     }): Promise<TaskBoard>;
     retry(input: {
         readonly ref: ExactRef<"task-board">;

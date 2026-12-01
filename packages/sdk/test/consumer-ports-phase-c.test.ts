@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { collectRun, createPrologueError, createRuntime, isSupportedProtocol, listBuiltInProtocols, openMcpHttp, openMcpStdio, type DynamicTool, type McpHttpPort, type McpOutboundRequest, type McpProcessPort, type McpRequestGuard, type ProtocolAdapter, type Runtime, type StorageGuard, type StorageWriteContext, type SubagentEvent } from "../src/index.js";
 import { callOverStdio } from "../src/experimental.js";
 import { createNodeHost, type CommandDispatchContext } from "../src/node.js";
@@ -834,7 +834,8 @@ describe("Port 3: runtime.subagents.subscribe() & protocol capability query", ()
       agent: { idempotencyKey: "sub-cont-1", mode: "plan", toolNames: [] },
     });
     await collectRun(continued.run, { signal: new AbortController().signal, maxTextChars: 10_000, maxEvents: 100 });
-    expect(events.map((e) => e.type)).toEqual(["started", "settled", "continued", "settled"]);
+    // The continuation's `settled` lands once its step is handed back on the board (113-7 G2), as the dispatch's does.
+    await vi.waitFor(() => expect(events.map((e) => e.type)).toEqual(["started", "settled", "continued", "settled"]));
 
     // Unsubscribe stops further delivery cleanly.
     unsubGood();
