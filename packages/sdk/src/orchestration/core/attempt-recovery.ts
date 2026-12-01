@@ -20,6 +20,8 @@
  * - `running`、Run 停放在一道题上（正常关机时只在等人回答），题还开着或已回答、还没交出：不动。回答交出时收成 `settled`；
  *   题过期、被取消或不带答案关掉时按此刻的子树同前两条判（`releaseParkedRun`）。
  * - 查不清哪些 Run 没有终态：什么都不动，记一条 `collaboration-attempt-failed`，让人看得见。
+ * - 续跑把一步交回孩子、一次尝试都还没开，进程就没了（任务板重构 T5）：那一跑不会再起来。按 `abandonResume` 放回续跑
+ *   之前的样子（`restoreUnstartedResumes`），和在线时起跑被拒同一条路。
  *
  * 交还派出方的规则和在线时一样：节点没结束、负责人是那次尝试的会话、它有父步骤且父步骤的负责人是另一个会话。
  *
@@ -36,6 +38,7 @@ import type { ExactRef } from "../../kernel/core/index.js";
 import type { Effect, EffectProposal, UnreadableRecord } from "../../effect-policy/core/index.js";
 import { sessionTreeDescendants, sessionTreeUnplaced, type SessionTreeEdgeSource } from "./session-tree.js";
 import type { NodeAttempt, RunBoard, TaskNode } from "./taskboard.js";
+import type { SubagentRegistry } from "./subagent.js";
 
 /**
  * 结果未知的写挂在哪几跑上：效果链上还开着（`openEffects`）、不是读的那几笔的来源 Run。读说不清结果也不会改外界，
@@ -82,6 +85,11 @@ interface AttemptRecoveryInput {
   readonly parkedRunIds?: ReadonlySet<string>;
   /** 被截断的跑只有这里答「有」（这一跑或它会话的子树里有结果未知的写，或效果账读不全）才进对账。 */
   readonly unknownWrites: UnknownWritesCheck;
+  /**
+   * 子任务登记表：放回一步时，那个孩子记下这一步的新一代（在线时 `abandonResume` 之后同样记），下一次续跑按它核。
+   * 不给（只有板、没有子任务的地方）就只放回板上那一步。
+   */
+  readonly subagents?: Pick<SubagentRegistry, "list" | "recordAuthority">;
   readonly nowMs: number;
   readonly ledgerFailures: AuditEntry[];
 }
@@ -204,9 +212,34 @@ async function recoverBoard(input: AttemptRecoveryInput, ref: ExactRef<"task-boa
   }
 }
 
-/** 重启恢复里在子任务恢复之后调：逐块板关账。已经在恢复的板上再调一次不会再动任何东西。 */
+/**
+ * 续跑把一步交回孩子之后、起跑之前进程没了：那一跑不会再起来，这一步却停在「交回了孩子、没有尝试」，会挂住它上面的父步骤。
+ * 按 `abandonResume` 放回续跑之前的样子（状态、负责人、结束时刻，只多一代和一条进展）——做成了的还是做成了。登记表里那个
+ * 孩子记下这一步的新一代。放不回去的记一条，不挡后面的；记录还在，下一次恢复再放。
+ */
+async function restoreUnstartedResumes(input: AttemptRecoveryInput): Promise<void> {
+  for (const { ref, nodeId, generation } of input.boards.unstartedResumes()) {
+    try {
+      const holder = input.boards.get(ref).nodes.find((one) => one.id === nodeId)?.assignee;
+      await input.boards.abandonResume({ ref, nodeId, generation, note: "the continuation did not start before a restart", atMs: input.nowMs });
+      const child = holder?.kind !== "session" ? undefined : input.subagents?.list()
+        .find((one) => one.session.id === holder.id && one.authority?.board.id === ref.id && one.authority.node === nodeId);
+      if (child?.authority !== undefined) input.subagents?.recordAuthority(child.ref, { ...child.authority, generation });
+    } catch (error) {
+      input.ledgerFailures.push({
+        seq: input.ledgerFailures.length + 1,
+        kind: "collaboration-attempt-failed",
+        detail: `the continuation that took "${nodeId}" never started and it could not be put back: ${(error as Error | undefined)?.message ?? "unknown reason"}`,
+        ...(isPrologueError(error) ? { code: error.code } : {}),
+      });
+    }
+  }
+}
+
+/** 重启恢复里在子任务恢复之后调：逐块板关账，再放回没起跑的续跑。已经在恢复的板上再调一次不会再动任何东西。 */
 export async function recoverAttempts(input: AttemptRecoveryInput): Promise<void> {
   for (const ref of input.boards.refs()) {
     await recoverBoard(input, ref);
   }
+  await restoreUnstartedResumes(input);
 }

@@ -8,7 +8,7 @@ import { BoardQueries } from './taskboard-queries.js';
 import { BoardRepository } from './taskboard-repository.js';
 import { BoardWaits } from './taskboard-waits.js';
 export { BOARD_KEY_CHARS, DEFAULT_BOARD_LIMITS, describeAssignee, MAX_BOARD_INPUT_REFS, MAX_BOARD_PAGE, reportsFor } from './taskboard-contract.js';
-export type { AgentCollaboration, AttemptState, BoardAssignee, BoardEvent, BoardLimits, BoardOpening, BoardReporter, BoardScope, Continuation, ContinuationClaim, ContinuationState, FailurePolicy, HumanPrincipal, NodeAttempt, NodeProposal, NodeReport, NodeState, RunBinding, RunBoard, RunEntry, StepPointer, StoredBoard, TaskBoard, TaskBoardStore, TaskNode, WaitSettlement } from './taskboard-contract.js';
+export type { AgentCollaboration, AttemptState, BoardAssignee, BoardEvent, BoardLimits, BoardOpening, BoardReporter, BoardScope, Continuation, ContinuationClaim, ContinuationState, FailurePolicy, HumanPrincipal, NodeAttempt, NodeProposal, NodeReport, NodeState, RunBinding, RunBoard, RunEntry, StepPointer, StoredBoardRow, TaskBoard, TaskBoardStore, TaskNode, WaitSettlement } from './taskboard-contract.js';
 
 /**
  * 一张板存储，主流程那一面（`RunBoard`）。装配根建它、拿着它；给 App 的是 `appBoards(它)`。
@@ -26,7 +26,23 @@ export function createRunBoard(newId: () => string, store?: BoardRowStore, limit
   const continuations = new BoardContinuations(repository);
   const queries = new BoardQueries(repository);
   return {
-    ...appFace(repository, editing, ownership, progress, queries),
+    open: repository.open,
+    add: editing.add,
+    rewire: editing.rewire,
+    reassign: ownership.reassign,
+    handOver: ownership.handOver,
+    retry: ownership.retry,
+    abandon: ownership.abandon,
+    cancelBoard: ownership.cancelBoard,
+    remove: repository.remove,
+    report: progress.report,
+    transition: progress.transition,
+    get: queries.get,
+    assignedTo: queries.assignedTo,
+    refs: queries.refs,
+    attemptOf: queries.attemptOf,
+    page: queries.page,
+    subscribe: queries.subscribe,
     hydrate: repository.hydrate,
     beginAttempt: attempts.beginAttempt,
     bindAttempt: attempts.bindAttempt,
@@ -39,39 +55,24 @@ export function createRunBoard(newId: () => string, store?: BoardRowStore, limit
     beginContinuation: continuations.beginContinuation,
     resume: ownership.resume,
     abandonResume: ownership.abandonResume,
+    unstartedResumes: queries.unstartedResumes,
     assertScope: queries.assertScope,
   };
 }
 
-function appFace(repository: BoardRepository, editing: BoardEditing, ownership: BoardOwnership, progress: BoardProgress, queries: BoardQueries): TaskBoardStore {
-  return {
-    open: repository.open,
-    add: editing.add,
-    rewire: editing.rewire,
-    reassign: ownership.reassign,
-    handOver: ownership.handOver,
-    retry: ownership.retry,
-    abandon: ownership.abandon,
-    cancelBoard: ownership.cancelBoard,
-    report: progress.report,
-    transition: progress.transition,
-    get: queries.get,
-    assignedTo: queries.assignedTo,
-    refs: queries.refs,
-    attemptOf: queries.attemptOf,
-    page: queries.page,
-    subscribe: queries.subscribe,
-  };
-}
+/**
+ * App 那一面的方法，**只在这里列一次**：`appBoards` 按它收窄，少列一个 `TaskBoardStore` 的方法或多列一个别的，都过不了类型检查。
+ */
+const APP_FACE = [
+  "open", "add", "rewire", "reassign", "handOver", "retry", "abandon", "cancelBoard", "remove", "report", "transition",
+  "get", "assignedTo", "refs", "attemptOf", "page", "subscribe",
+] as const satisfies readonly (keyof TaskBoardStore)[];
 
 /**
- * 从主流程那一面收窄出 App 那一面：新的对象，只有 `TaskBoardStore` 的 15 个方法——主流程那 13 个在运行时就不在上面，
+ * 从主流程那一面收窄出 App 那一面：新的对象，只有 `TaskBoardStore` 的方法——主流程那几个在运行时就不在上面，
  * 不只是类型上看不见。
  */
 export function appBoards(run: RunBoard): TaskBoardStore {
-  return {
-    open: run.open, add: run.add, rewire: run.rewire, reassign: run.reassign, handOver: run.handOver, retry: run.retry, abandon: run.abandon,
-    cancelBoard: run.cancelBoard, report: run.report, transition: run.transition,
-    get: run.get, assignedTo: run.assignedTo, refs: run.refs, attemptOf: run.attemptOf, page: run.page, subscribe: run.subscribe,
-  };
+  const face: Pick<RunBoard, (typeof APP_FACE)[number]> = Object.fromEntries(APP_FACE.map((name) => [name, run[name]])) as Pick<RunBoard, (typeof APP_FACE)[number]>;
+  return face;
 }

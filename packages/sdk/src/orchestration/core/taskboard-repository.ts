@@ -3,8 +3,8 @@ import {
   mintRef,
   type ExactRef,
 } from "../../kernel/core/index.js";
-import { BOARD_KEY_CHARS, DEFAULT_BOARD_LIMITS, MAX_BOARD_INPUT_REFS, type BoardChange, type BoardLimits, type BoardEvent, type BoardRowStore, type Held, type TaskBoard, type RunBoard, type TaskBoardStore, type TaskNode } from './taskboard-contract.js';
-import { draftOf, prune, staleness, stamp, view } from './taskboard-graph.js';
+import { BOARD_KEY_CHARS, DEFAULT_BOARD_LIMITS, MAX_BOARD_INPUT_REFS, type BoardChange, type BoardLimits, type BoardEvent, type BoardRowStore, type Held, type RunEntry, type StoredBoardCell, type StoredBoardHead, type TaskBoard, type RunBoard, type TaskBoardStore, type TaskNode } from './taskboard-contract.js';
+import { assertRemovable, draftOf, prune, staleness, stamp, view } from './taskboard-graph.js';
 
 /** Owns board state, persistence, CAS and the per-board write lane. */
 export class BoardRepository {
@@ -21,12 +21,12 @@ export class BoardRepository {
   opening = new Map<string, Promise<TaskBoard>>();
   scope = { kind: "global" } as const;
   runOwner = new Map<string, string>();
-  SHAPE = 1;
+  SHAPE = 2;
   ROW_VERSION = 1;
   save = async (held: Held): Promise<void> => {
-    prune(held);
-    stamp(held);
-    await this.persist(held);
+    const dropped = prune(held);
+    const touched = stamp(held);
+    await this.persist(held, touched, dropped);
     const live = held.source;
     if (live === undefined)
       return;
@@ -35,30 +35,68 @@ export class BoardRepository {
     live.order = held.order;
     live.runs = held.runs;
     live.resumed = held.resumed;
+    live.stored = held.stored;
     for (const [run, board] of this.runOwner)
       if (board === live.ref.id && !live.runs.has(run))
         this.runOwner.delete(run);
     for (const run of live.runs.keys())
       this.runOwner.set(run, live.ref.id);
   };
-  persist = async (held: Held): Promise<void> => {
-    if (this.store === undefined) {
-      return;
-    }
-    await this.store.put({
-      scope: this.scope,
-      id: held.ref.id,
-      version: this.ROW_VERSION,
-      shape: this.SHAPE,
-      value: {
-        id: held.ref.id,
-        version: held.version,
-        nodes: held.order.map((id) => held.nodes.get(id) as TaskNode),
-        key: held.key,
-        ...(held.keepFinished === undefined ? {} : { keepFinished: held.keepFinished }),
-        ...(held.runs.size === 0 ? {} : { runs: [...held.runs.values()] }),
-      },
+  /**
+   * 落盘：板头一行加变了的那几格，**一次提交**（全成或全不成，每行按自己的存储版本 CAS）；裁掉的格在提交之后删它那一行。
+   * 新的格在这里拿号（号不复用）。没有存储时只记号。
+   */
+  persist = async (held: Held, touched: ReadonlySet<string>, dropped: readonly string[]): Promise<void> => {
+    const { stored } = held;
+    const gone = dropped.flatMap((id) => {
+      const row = stored.cells.get(id);
+      stored.cells.delete(id);
+      return row === undefined ? [] : [row];
     });
+    for (const id of touched) {
+      if (stored.cells.has(id)) continue;
+      stored.cells.set(id, { cell: stored.nextCell, at: 0 });
+      stored.nextCell += 1;
+    }
+    if (this.store === undefined) return;
+    const runsOf = new Map<string, RunEntry[]>();
+    for (const entry of held.runs.values()) if (touched.has(entry.node)) runsOf.set(entry.node, [...(runsOf.get(entry.node) ?? []), entry]);
+    const written = [...touched];
+    const head: StoredBoardHead = {
+      kind: "board", id: held.ref.id, key: held.key, version: held.version,
+      ...(held.keepFinished === undefined ? {} : { keepFinished: held.keepFinished }),
+      cells: held.order.map((id) => (stored.cells.get(id) as { readonly cell: number }).cell),
+      nextCell: stored.nextCell,
+    };
+    const cells = written.map((id): { readonly at: number; readonly value: StoredBoardCell } => {
+      const { cell, at } = stored.cells.get(id) as { readonly cell: number; readonly at: number };
+      const runs = runsOf.get(id);
+      const resumed = held.resumed.get(id);
+      return {
+        at,
+        value: {
+          kind: "cell", board: held.ref.id, cell, node: held.nodes.get(id) as TaskNode,
+          ...(runs === undefined ? {} : { runs }), ...(resumed === undefined ? {} : { resumed }),
+        },
+      };
+    });
+    const receipts = await this.store.putBatch([
+      { scope: this.scope, id: head.id, version: this.ROW_VERSION, shape: this.SHAPE, value: head, expectedAt: stored.head },
+      ...cells.map(({ at, value }) => ({ scope: this.scope, id: cellRowId(value.board, value.cell), version: this.ROW_VERSION, shape: this.SHAPE, value, expectedAt: at })),
+    ]);
+    stored.head = (receipts[0] as { readonly at: number }).at;
+    cells.forEach(({ value }, at) => stored.cells.set(written[at] as string, { cell: value.cell, at: (receipts[at + 1] as { readonly at: number }).at }));
+    for (const row of gone) await this.forget(held.ref.id, row);
+  };
+  /**
+   * 删一格那一行。**删不掉不算这次改动失败**：板头里已经不列它，读回时不认、补删（`hydrate`），它的号也不会再给别的格。
+   */
+  forget = async (board: string, row: { readonly cell: number; readonly at: number }): Promise<void> => {
+    await this.drop({ id: cellRowId(board, row.cell), version: this.ROW_VERSION, at: row.at });
+  };
+  /** 删一行，删不掉留到下次读回再删（同上，不算失败）。 */
+  drop = async (row: { readonly id: string; readonly version: number; readonly at: number }): Promise<void> => {
+    await this.store?.purge(this.scope, row.id, row.version, { expectedAt: row.at }).catch(() => undefined);
   };
   heldOf = (ref: ExactRef<"task-board">): Held => {
     const board = this.boards.get(ref.id);
@@ -96,41 +134,63 @@ export class BoardRepository {
     });
     return turn;
   };
-  hydrate: RunBoard['hydrate'] = async () => {
+  hydrate: RunBoard['hydrate'] = async (onUnreadable) => {
     if (this.store === undefined) {
       return;
     }
     // **落盘那份是真相。** 不读回来，这张表只剩这个进程里发生过的。
-    for (const row of await this.store.list(this.scope)) {
-      // A row opened by no key is not a board this version opens (rows from before boards were opened by key).
-      const key = row.value.key;
-      if (key === undefined) continue;
-      /*
-       * 读回来的先归一。**这是外面的数据进来那道边界**——盘上那份
-       * 可能是「负责人」和「进展」这两栏出现之前存的，那时的行里
-       * 根本没有这两个键。不归一的话，第一次翻页就会去读一个
-       * `undefined` 的 `reports`。
-       */
-      const nodes = new Map(row.value.nodes.map((node) => [
-        node.id,
-        // A step stored before P2k does not say when it changed: it counts as changed at the board's version.
-        { ...node, assignee: node.assignee, reports: node.reports ?? [], generation: node.generation ?? 1, attempts: node.attempts ?? [], changedAt: node.changedAt ?? row.value.version },
-      ] as const));
-      const runs = new Map((row.value.runs ?? []).map((entry) => [entry.run, entry] as const));
-      for (const run of runs.keys())
-        this.runOwner.set(run, row.value.id);
-      this.boards.set(row.value.id, {
+    const rows = await this.store.list(this.scope);
+    const cells = new Map<string, { readonly at: number; readonly value: StoredBoardCell }>();
+    for (const row of rows) if (row.value.kind === "cell") cells.set(row.id, { at: row.at, value: row.value });
+    /** 有板头列着的格（读进来的板和读不了的板都算）；没人列着的读完删掉（见下）。 */
+    const claimed = new Set<string>();
+    for (const row of rows) {
+      if (row.value.kind !== "board") continue;
+      const head = row.value;
+      for (const cell of head.cells) claimed.add(cellRowId(head.id, cell));
+      // 板头和它的格是同一次提交落下的：板头列着、盘上却没有（或对不上），是存储坏了，不是删到一半。这张板不读进来、
+      // 不补空格，它的行原样留在盘上；别的板照常读回（113-7 R4-10）。它的键不进 `byKey`，同一个键再开是一张新板。
+      const listed: { readonly cell: number; readonly at: number; readonly value: StoredBoardCell }[] = [];
+      let missing: number | undefined;
+      for (const cell of head.cells) {
+        const found = cells.get(cellRowId(head.id, cell));
+        if (found === undefined || found.value.board !== head.id || found.value.cell !== cell) { missing = cell; break; }
+        listed.push({ cell, ...found });
+      }
+      if (missing !== undefined) {
+        onUnreadable?.({ board: head.id, cell: missing });
+        continue;
+      }
+      const held: Held = {
         // 引用**重新铸**：存下去的那个是上一个进程铸的。
-        ref: mintRef("task-board", row.value.id),
-        key,
-        version: row.value.version,
-        nodes,
-        order: row.value.nodes.map((node) => node.id),
-        runs,
+        ref: mintRef("task-board", head.id),
+        key: head.key,
+        version: head.version,
+        nodes: new Map(),
+        order: [],
+        runs: new Map(),
         resumed: new Map(),
-        ...(row.value.keepFinished === undefined ? {} : { keepFinished: row.value.keepFinished }),
-      });
-      this.byKey.set(key, row.value.id);
+        stored: { head: row.at, nextCell: head.nextCell, cells: new Map() },
+        ...(head.keepFinished === undefined ? {} : { keepFinished: head.keepFinished }),
+      };
+      for (const { cell, at, value } of listed) {
+        const { node, runs, resumed } = value;
+        held.nodes.set(node.id, node);
+        held.order.push(node.id);
+        held.stored.cells.set(node.id, { cell, at });
+        for (const entry of runs ?? []) held.runs.set(entry.run, entry);
+        if (resumed !== undefined) held.resumed.set(node.id, resumed);
+      }
+      for (const run of held.runs.keys())
+        this.runOwner.set(run, held.ref.id);
+      this.boards.set(held.ref.id, held);
+      this.byKey.set(held.key, held.ref.id);
+    }
+    // 读完删掉的两种行，删不掉留到下次：没有板头列着的格（裁掉或删板之后那几笔删除没落下，见 `forget`）；不是板头也不是
+    // 格的行（每格一行之前的整板一行），不认、不迁移，也不留在盘上——它不在内存里，别的口都够不着它。
+    for (const row of rows) {
+      if (row.value.kind === "board" || (row.value.kind === "cell" && claimed.has(row.id))) continue;
+      await this.drop(row);
     }
   };
   open: TaskBoardStore['open'] = async (input, given) => {
@@ -162,6 +222,7 @@ export class BoardRepository {
         order: [],
         runs: new Map(),
         resumed: new Map(),
+        stored: { head: 0, nextCell: 1, cells: new Map() },
         ...(keepFinished === undefined ? {} : { keepFinished }),
       };
       await this.save(held);
@@ -172,4 +233,22 @@ export class BoardRepository {
     this.opening.set(key, task);
     try { return await task; } finally { if (this.opening.get(key) === task) this.opening.delete(key); }
   };
+  /**
+   * 删掉一张板：板头那一行先删（删掉它，板就不在了，读回时它的格没有人认领），再从这个进程里拿掉，最后删它的每一格。
+   * 已经不在的照样成功。还有人在干的不删（`assertRemovable`）。
+   */
+  remove: TaskBoardStore['remove'] = (ref) => this.serially(ref.id, async () => {
+    const held = this.boards.get(ref.id);
+    if (held === undefined) return;
+    assertRemovable(held);
+    await this.store?.purge(this.scope, held.ref.id, this.ROW_VERSION, { expectedAt: held.stored.head });
+    this.boards.delete(held.ref.id);
+    this.byKey.delete(held.key);
+    for (const run of held.runs.keys()) this.runOwner.delete(run);
+    this.announce(held, { type: "board-removed" });
+    for (const row of held.stored.cells.values()) await this.forget(held.ref.id, row);
+  });
 }
+
+/** 一格那一行的编号：`<板>.<号>`。步骤的名字不进编号——它可以是任何字，存储编号不行。 */
+const cellRowId = (board: string, cell: number): string => `${board}.${String(cell)}`;

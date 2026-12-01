@@ -24,6 +24,11 @@ export class BoardQueries {
     const { heldOf, } = this.repository;
     checkScope(heldOf(ref), scope);
   };
+  unstartedResumes: RunBoard['unstartedResumes'] = () => {
+    const { boards } = this.repository;
+    // `prune` drops a record once its step moves to another generation, so every one left can still be put back.
+    return [...boards.values()].flatMap((held) => [...held.resumed].map(([nodeId, before]) => ({ ref: held.ref, nodeId, generation: before.generation })));
+  };
   refs: TaskBoardStore['refs'] = () => {
     const { boards } = this.repository;
     return [...boards.values()].map((held) => held.ref);

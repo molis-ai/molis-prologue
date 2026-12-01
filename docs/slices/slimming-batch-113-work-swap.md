@@ -209,6 +209,10 @@ App 若按错误码分支，要改：
 - 新增放下失败的子步骤：模型 `board-revise change: "abandon"`，App `runtime.boards.abandon`；步骤上多 `abandoned?`。
 - 系统工具闭集多 `board-open`；`runtime.boards` 多 `abandon`。
 
+**任务板重构 T5 [taskboard-cell-rows](./slimming-batch-113-work-swap/taskboard-cell-rows.md)**
+- `BoardChange` 新增 `{ type: "board-removed" }`：对板事件类型穷举判断的代码要收它。
+- 板落盘改成板头一行加每一步一行，旧的整板一行格式不认、不迁移：换包前存下的板读回来时那一行删掉。
+
 ## B. 行为变了
 
 ### 审批与权限
@@ -498,6 +502,7 @@ App 若按错误码分支，要改：
 | [taskboard-one-board](./slimming-batch-113-work-swap/taskboard-one-board.md) | 任务板重构 T1 | 只有一种板，没有终态：`open({ key })` + 整组 `add` 取代 `admit` / `addNode`；父步骤等底下的步骤；删 `TASKBOARD_TERMINAL`。 |
 | [taskboard-run-board](./slimming-batch-113-work-swap/taskboard-run-board.md) | 任务板重构 T2 | `runtime.boards` 只剩 App 那一面，主流程的 13 个方法删；删公开的 `createTaskBoardStore`；T4 须在换包前合入。 |
 | [taskboard-binding-tiers](./slimming-batch-113-work-swap/taskboard-binding-tiers.md) | 任务板重构 T3a | `board-report` 报持着的那一步或它直接底下交回自己的一步；只绑板的跑、`board-open`；放下失败的子步骤（`abandon`）。 |
+| [taskboard-cell-rows](./slimming-batch-113-work-swap/taskboard-cell-rows.md) | 任务板重构 T5 | 每一步单独一行、一批落盘；新增 `runtime.boards.remove(ref)`（板上还有在跑的拒）；重启时放回还没起跑的续跑。 |
 | [continuation-on-board](./slimming-batch-113-work-swap/continuation-on-board.md) | G2，换包前补做 | 续跑在孩子原来那一步上开新尝试（新一代、绑板、`board-report` 能用）；做成了的只在续跑路上重开；整板终态拒。 |
 
 另有 [未做清单](./slimming-batch-113-work-swap/not-done.md)：各刀明确留给后续、没做的项，以及下一批接口窗口候选。
