@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   createRuntime,
   DEFAULT_BOARD_LIMITS,
@@ -6,6 +6,7 @@ import {
   type ModelEvent,
   type PolicyRule,
   type Runtime,
+  type Session,
 } from "../src/index.js";
 /*
  * 引用是 SDK 铸的，App 拿不到铸的那把手——**这里是测试在核对图上落定
@@ -46,6 +47,8 @@ const ALLOW_TOOLS = { source: "user", effect: "allow", match: { what: "tool" } }
 const DENY_BOARD_REPORT = { source: "user", effect: "deny", match: { what: "tool", name: "board-report" } } as const;
 const DENY_BOARD_PLAN = { source: "user", effect: "deny", match: { what: "tool", name: "board-plan" } } as const;
 
+type Binding = { readonly session: Session; readonly collaboration: { readonly board: string; readonly node?: string } };
+
 interface Bench {
   readonly runtime: Runtime;
   /**
@@ -55,8 +58,10 @@ interface Bench {
    * 说不出来——所以脚本得在拿到 id 之后才排得出来。
    */
   readonly stage: (turns: readonly { readonly frames: readonly string[] }[]) => void;
-  /** 起一条 Run，等它收场，回工具结果那几行。 */
-  readonly run: (characterRef?: ExactRef<"character">) => Promise<readonly string[]>;
+  /** 起一条 Run，等它收场，回工具结果那几行。`binding` 不给就绑一块新板的根步骤。 */
+  readonly run: (characterRef?: ExactRef<"character">, binding?: Binding) => Promise<readonly string[]>;
+  /** Bind the next run to `board` in a session of its own, holding `node` when given. */
+  readonly on: (board: string, node?: string) => Promise<Binding>;
   readonly characters: Readonly<Record<string, ExactRef<"character">>>;
 }
 
@@ -95,13 +100,16 @@ async function bench(rules: readonly PolicyRule[] = [ALLOW_TOOLS]): Promise<Benc
   return {
     runtime,
     characters,
+    async on(board, node) {
+      return { session: await runtime.sessions.create(), collaboration: node === undefined ? { board } : { board, node } };
+    },
     stage(next) {
       turns.push(...next);
     },
-    async run(characterRef) {
+    async run(characterRef, binding) {
       seq += 1;
       const { run } = await runtime.startAgentRun({
-        ...(await bound(runtime)),
+        ...(binding ?? (await bound(runtime))),
         rootRef: grant.ref,
         start: {
           protocol: "anthropic-compatible",
@@ -153,6 +161,15 @@ function twoSteps(assignee: string): readonly Record<string, unknown>[] {
  */
 const PLANNED = 2;
 
+/** The attempt a run held is settled after the run ends, off its terminal event: wait for that write before counting versions. */
+async function settled(runtime: Runtime, board: string): Promise<void> {
+  await vi.waitFor(() => {
+    const live = runtime.boards.get(mintRef("task-board", board)).nodes
+      .flatMap((node) => node.attempts).filter((one) => one.state === "running" || one.state === "dispatching");
+    expect(live).toEqual([]);
+  });
+}
+
 /** App 开一张空板，回它的 id。 */
 async function blank(runtime: Runtime): Promise<string> {
   return (await runtime.boards.open({ key: `work-${String(Math.random())}` })).ref.id;
@@ -175,26 +192,30 @@ describe("模型手上那块任务图", () => {
       { id: "second", title: "second", dependsOn: ["first"], onFailure: "block-for-human" },
     ] });
     const report = (id: string, node: string, version: number, state: string) => call(id, "board-report", { board: board.ref.id, node, version, state, note: state });
-    // 开板是第 1 版，加上这两步是第 2 版。
-    b.stage([report("a", "second", 2, "ready"), report("b", "first", 2, "running"), report("c", "first", 3, "blocked"),
-      report("d", "first", 3, "ready"), report("e", "first", 4, "ready"), report("f", "first", 5, "running"), say("resumed")]);
-    const results = await b.run();
+    // The board is at version 2; holding `first` claims it (3) and starts it running (4).
+    b.stage([report("a", "first", 4, "ready"), report("b", "first", 4, "blocked"),
+      report("c", "first", 4, "ready"), report("d", "first", 5, "ready"), report("e", "first", 6, "running"), say("resumed")]);
+    const holding = await b.on(board.ref.id, "first");
+    const results = await b.run(undefined, holding);
+    await settled(b.runtime, board.ref.id);
     expect(results[0]).toContain("TASKBOARD_CONFLICT");
-    expect(results[3]).toContain("TASKBOARD_CONFLICT");
-    expect(results[4]).toContain("first is ready");
-    expect(results[5]).toContain("first is running");
+    expect(results[2]).toContain("TASKBOARD_CONFLICT");
+    expect(results[3]).toContain("first is ready");
+    expect(results[4]).toContain("first is running");
     let held = b.runtime.boards.get(board.ref);
-    expect(held.version).toBe(6);
-    expect(held.nodes[0]?.reports).toHaveLength(4);
+    // The five reports above wrote 5, 6, 7; the attempt settled when the run ended (8).
+    expect(held.version).toBe(8);
+    expect(held.nodes[0]?.reports.map((one) => one.note)).toEqual(["", "blocked", "ready", "running"]);
     expect(held.nodes[1]?.state).toBe("not-started");
-    b.stage([report("g", "second", 6, "running"), report("h", "first", 6, "succeeded"), report("i", "first", 7, "ready"), say("done")]);
-    const ended = await b.run();
-    expect(ended[0]).toContain("TASKBOARD_CONFLICT");
+    // The same session holds `first` again in its next run: a new attempt (9), bound (10).
+    b.stage([report("f", "second", 10, "running"), report("g", "first", 10, "succeeded"), report("h", "first", 11, "ready"), say("done")]);
+    const ended = await b.run(undefined, holding);
+    expect(ended[0]).toContain("TASKBOARD_NOT_ASSIGNED");
     expect(ended[2]).toContain("TASKBOARD_CONFLICT");
     held = b.runtime.boards.get(board.ref);
     expect(held.nodes[0]?.state).toBe("succeeded");
     expect(held.nodes[1]?.state).toBe("ready");
-    expect(held.version).toBe(7);
+    expect(held.version).toBe(11);
     await b.runtime.shutdown();
   });
 
@@ -215,32 +236,33 @@ describe("模型手上那块任务图", () => {
      * Run，所以另一个角色读得到别人拆的图，也报得上自己干到哪。板要
      * 是跟着 Run 走的，这里第一句 `board-read` 就该找不到它。
      */
+    // Bound to that board and holding nothing yet: it takes up `read` (claimed, then started), then reports on it.
     it_.stage([
       call("c2", "board-read", { board }),
-      call("c3", "board-report", {
+      call("c3", "board-open", { node: "read" }),
+      call("c4", "board-report", {
         board,
-        version: PLANNED,
+        version: PLANNED + 2,
         node: "read",
         note: "found two callers of the old helper",
-        state: "running",
       }),
       say("reported"),
     ]);
-    const worked = await it_.run(it_.characters.worker);
+    const worked = await it_.run(it_.characters.worker, await it_.on(board));
     expect(worked[0]).toContain("read [ready]");
     // 负责人在图上看得见，而且看得见的是**另一条 Run 派的**那一个。
     expect(worked[0]).toContain("owner worker");
     expect(worked[0]).toContain("waits on read");
-    expect(worked[1]).toContain("read is running");
+    expect(worked[1]).toContain("you hold read");
+    expect(worked[2]).toContain("read is running");
 
     // 落定的真相在图上，不在那句回答里。
     const held = it_.runtime.boards.get(mintRef("task-board", board));
     const read = held.nodes.find((node) => node.id === "read");
     expect(read?.state).toBe("running");
-    expect(read?.reports).toHaveLength(1);
-    expect(read?.reports[0]?.note).toBe("found two callers of the old helper");
+    expect(read?.reports.at(-1)?.note).toBe("found two callers of the old helper");
     // **谁报的由引擎填**，不是模型说了算——它连这个字段都点不到。
-    expect(read?.reports[0]?.by?.id).toBe("worker");
+    expect(read?.reports.at(-1)?.by?.id).toBe("worker");
     await it_.runtime.shutdown();
   });
 
@@ -338,20 +360,21 @@ describe("模型手上那块任务图", () => {
       say("planned"),
     ]);
     const board = boardIdIn((await it_.run(it_.characters.planner)).join("\n"));
-    // 这一条不点角色：默认执行者**不是一份隐形档案**，它谁都不是。
+    // 这一条不点角色：默认执行者**不是一份隐形档案**，它谁都不是。`fix` 写着 worker，它接不了；没派人的 `read` 接得了。
     it_.stage([
-      call("c2", "board-report", { board, version: PLANNED, node: "fix", note: "anonymous" }),
-      call("c3", "board-report", { board, version: PLANNED, node: "read", note: "nobody owns this one" }),
+      call("c2", "board-open", { node: "fix" }),
+      call("c3", "board-open", { node: "read" }),
+      call("c4", "board-report", { board, version: PLANNED + 2, node: "read", note: "nobody owns this one" }),
       say("done"),
     ]);
-    const results = (await it_.run()).join("\n");
-    expect(results).toContain("TASKBOARD_NOT_ASSIGNED");
+    const results = await it_.run(undefined, await it_.on(board));
+    expect(results[0]).toMatch(/TASKBOARD_(NOT_ASSIGNED|CONFLICT)/);
     const held = it_.runtime.boards.get(mintRef("task-board", board));
     expect(held.nodes.find((node) => node.id === "fix")?.reports).toHaveLength(0);
     const read = held.nodes.find((node) => node.id === "read");
-    expect(read?.reports).toHaveLength(1);
     // 没有人报的那一条，**留的是「没有人」**，不是编一个名字。
-    expect(read?.reports[0]?.by).toBeUndefined();
+    expect(read?.reports.at(-1)).toMatchObject({ note: "nobody owns this one" });
+    expect(read?.reports.at(-1)?.by).toBeUndefined();
     await it_.runtime.shutdown();
   });
 
@@ -364,31 +387,33 @@ describe("模型手上那块任务图", () => {
     ]);
     const board = boardIdIn((await it_.run(it_.characters.planner)).join("\n"));
     it_.stage([
-      // worker 把 `read` 开起来（它没派人，谁都报得了）。
-      call("c2", "board-report", { board, version: PLANNED, node: "read", note: "starting", state: "running" }),
+      // worker 把 `read` 接过来开起来（它没派人，谁都接得了）：认领一版、开工一版。
+      call("c2", "board-open", { node: "read" }),
       // 已经在跑的节点换负责人：等于说这活是另一个人干的，而那个人
       // 已经在外面留下副作用了。
       call("c3", "board-revise", {
         board,
-        version: PLANNED + 1,
+        version: PLANNED + 2,
         node: "read",
         change: "assignee",
         assignee: "planner",
       }),
       // 换依赖同理：它的依赖是它开工那一刻满足的。
-      call("c4", "board-revise", { board, version: PLANNED + 1, node: "read", change: "depends-on", dependsOn: [] }),
+      call("c4", "board-revise", { board, version: PLANNED + 2, node: "read", change: "depends-on", dependsOn: [] }),
       say("tried"),
     ]);
-    const results = await it_.run(it_.characters.worker);
-    expect(results[0]).toContain("read is running");
+    const binding = await it_.on(board);
+    const results = await it_.run(it_.characters.worker, binding);
+    await settled(it_.runtime, board);
+    expect(results[0]).toContain("you hold read");
     expect(results[1]).toContain("TASKBOARD_CONFLICT");
     expect(results[2]).toContain("TASKBOARD_CONFLICT");
     const held = it_.runtime.boards.get(mintRef("task-board", board));
     const read = held.nodes.find((node) => node.id === "read");
-    expect(read?.assignee).toBeUndefined();
+    expect(read?.assignee?.id).toBe(binding.session.ref.id);
     expect(read?.dependsOn).toEqual([]);
-    // 两次被拒之后版本停在报进展那一次。**拒绝不动图。**
-    expect(held.version).toBe(PLANNED + 1);
+    // 两次被拒之后版本停在接过来那一次（跑完收掉尝试再一版）。**拒绝不动图。**
+    expect(held.version).toBe(PLANNED + 3);
     await it_.runtime.shutdown();
   });
 
@@ -438,21 +463,23 @@ describe("模型手上那块任务图", () => {
     it_.stage([
       call("c1", "board-report", {
         board: held.ref.id,
-        version: held.version,
+        version: held.version + 2,
         node: "read",
         note: "sneaking a note in",
       }),
       say("tried"),
     ]);
-    const done = (await it_.run()).join("\n");
+    const done = (await it_.run(undefined, await it_.on(held.ref.id, "read"))).join("\n");
+    await settled(it_.runtime, held.ref.id);
     /*
      * 板工具只改这台 Runtime 自己的协作状态，不碰盘外、不出网（`T-02`）。谁能改板归 App 的权限层：
      * 要拦就写显式拒绝（下一条）。
      */
     expect(done).not.toContain("EFFECT_NOT_AUTHORIZED");
     const after = it_.runtime.boards.get(held.ref);
-    expect(after.nodes[0]?.reports).toHaveLength(1);
-    expect(after.version).toBe(held.version + 1);
+    expect(after.nodes[0]?.reports.at(-1)?.note).toBe("sneaking a note in");
+    // Claimed and started (2), the note (1), the attempt settled when the run ended (1).
+    expect(after.version).toBe(held.version + 4);
     await it_.runtime.shutdown();
   });
 
@@ -490,27 +517,31 @@ describe("模型手上那块任务图", () => {
       say("planned"),
     ]);
     const board = boardIdIn((await it_.run(it_.characters.planner)).join("\n"));
+    await it_.runtime.boards.add({ ref: mintRef("task-board", board), expectedVersion: PLANNED,
+      nodes: [{ id: "part", title: "part of read", dependsOn: [], onFailure: "fail-dependents", parent: "read" }] });
     it_.stage([
       /*
-       * `fix` 还等着 `read`，所以它开不了工。
+       * `read` 底下还有一步没做完，所以它报不成成功。
        *
        * 分两次写的话，这一句会留下一条谁也解释不了的进展：版本没加、
        * 盘上没有，只有这个进程里多出来一条。
        */
       call("c2", "board-report", {
         board,
-        version: PLANNED,
-        node: "fix",
-        note: "starting early",
-        state: "running",
+        version: PLANNED + 3,
+        node: "read",
+        note: "finishing early",
+        state: "succeeded",
       }),
       say("tried"),
     ]);
-    const denied = (await it_.run(it_.characters.worker)).join("\n");
-    expect(denied).toContain("still depends on read");
+    const denied = (await it_.run(it_.characters.worker, await it_.on(board, "read"))).join("\n");
+    await settled(it_.runtime, board);
+    expect(denied).toContain("still has unfinished steps under it");
     const held = it_.runtime.boards.get(mintRef("task-board", board));
-    expect(held.nodes.find((node) => node.id === "fix")?.reports).toHaveLength(0);
-    expect(held.version).toBe(PLANNED);
+    expect(held.nodes.find((node) => node.id === "read")?.reports.map((one) => one.note)).not.toContain("finishing early");
+    // Claimed and started (2), the attempt settled when the run ended (1): the refused report wrote nothing.
+    expect(held.version).toBe(PLANNED + 4);
     await it_.runtime.shutdown();
   });
 
@@ -523,17 +554,16 @@ describe("模型手上那块任务图", () => {
     ]);
     const board = boardIdIn((await it_.run(it_.characters.planner)).join("\n"));
     it_.stage([
-      call("c2", "board-report", { board, version: PLANNED, node: "read", note: "x".repeat(DEFAULT_BOARD_LIMITS.maxReportChars + 1), state: "running" }),
+      call("c2", "board-report", { board, version: PLANNED + 2, node: "read", note: "x".repeat(DEFAULT_BOARD_LIMITS.maxReportChars + 1), state: "blocked" }),
       say("tried"),
     ]);
-    const said = (await it_.run(it_.characters.worker)).join("\n");
+    const said = (await it_.run(it_.characters.worker, await it_.on(board, "read"))).join("\n");
     expect(said).not.toContain("TASKBOARD_PROPOSAL_INVALID");
     const held = it_.runtime.boards.get(mintRef("task-board", board));
     const read = held.nodes.find((node) => node.id === "read");
-    expect(read?.state).toBe("running");
-    expect(read?.reports).toHaveLength(1);
-    expect(read?.reports[0]?.note).toHaveLength(DEFAULT_BOARD_LIMITS.maxReportChars);
-    expect(read?.reports[0]?.note.endsWith("…")).toBe(true);
+    expect(read?.state).toBe("blocked");
+    expect(read?.reports.at(-1)?.note).toHaveLength(DEFAULT_BOARD_LIMITS.maxReportChars);
+    expect(read?.reports.at(-1)?.note.endsWith("…")).toBe(true);
     await it_.runtime.shutdown();
   });
 
@@ -550,6 +580,158 @@ describe("模型手上那块任务图", () => {
      */
     expect(denied).toContain('"onFailure" is required');
     expect(denied).not.toContain("at version");
+    await it_.runtime.shutdown();
+  });
+
+  it("**放下自己那一步底下失败的步骤**（abandon）：那一步报得成成功；别处的、别的板上的被拒，板不动", async () => {
+    const it_ = await bench();
+    const binding = await bound(it_.runtime);
+    const ref = mintRef("task-board", binding.collaboration.board);
+    const elsewhere = await blank(it_.runtime);
+    await it_.runtime.boards.add({
+      ref,
+      expectedVersion: it_.runtime.boards.get(ref).version,
+      nodes: [
+        { id: "c", title: "c", dependsOn: [], onFailure: "block-for-human", parent: "root" },
+        { id: "y", title: "y", dependsOn: [], onFailure: "block-for-human" },
+      ],
+    });
+    for (const id of ["c", "y"]) {
+      await it_.runtime.boards.transition({ ref, nodeId: id, to: "running" });
+      await it_.runtime.boards.transition({ ref, nodeId: id, to: "failed" });
+    }
+    const version = it_.runtime.boards.get(ref).version;
+    const board = binding.collaboration.board;
+    it_.stage([
+      call("c1", "board-revise", { board, version, node: "y", change: "abandon", note: "not mine" }),
+      call("c2", "board-revise", { board: elsewhere, version: 1, node: "c", change: "abandon", note: "wrong board" }),
+      call("c3", "board-revise", { board, version, node: "c", change: "abandon", note: "not needed" }),
+      call("c4", "board-report", { board, version: version + 3, node: "root", note: "done", state: "succeeded" }),
+      call("c5", "board-read", { board, node: "c" }),
+      call("c6", "board-read", { board }),
+      say("done"),
+    ]);
+    const results = await it_.run(it_.characters.planner, binding);
+    expect(results[0]).toContain("TASKBOARD_NOT_ASSIGNED");
+    expect(results[1]).toContain("TASKBOARD_NOT_ASSIGNED");
+    expect(results[2]).toContain("at version");
+    // What the model reads back: the step is still failed, marked put down, with who and why.
+    expect(results[4]).toContain("c [failed, put down]");
+    expect(results[4]).toMatch(/put down by you \(this session\) at \S+: not needed/);
+    expect(results[5]).toContain("c [failed, put down] — c — unowned — under root");
+    const held = it_.runtime.boards.get(ref);
+    expect(held.nodes.find((node) => node.id === "y")?.abandoned).toBeUndefined();
+    expect(held.nodes.find((node) => node.id === "c")).toMatchObject({ state: "failed", abandoned: {} });
+    expect(held.nodes.find((node) => node.id === "c")?.reports.at(-1)?.note).toBe("not needed");
+    expect(held.nodes.find((node) => node.id === "root")?.state).toBe("succeeded");
+    await it_.runtime.shutdown();
+  });
+});
+
+describe("绑在板上、持一步（任务板重构 T3）", () => {
+  const STEP = { dependsOn: [] as string[], onFailure: "block-for-human" as const };
+
+  it("只绑板、没持步骤：开跑不开尝试；报进展、放下、等待报 TASKBOARD_NOT_BOUND；board-plan 加在板的顶层", async () => {
+    const it_ = await bench();
+    const board = await boardOf(it_.runtime.boards, { nodes: [{ id: "a", title: "a", ...STEP }] });
+    const id = board.ref.id;
+    it_.stage([
+      call("c1", "board-report", { board: id, version: board.version, node: "a", note: "x" }),
+      call("c2", "board-revise", { board: id, version: board.version, node: "a", change: "abandon", note: "x" }),
+      call("c3", "board-wait", { on: [{ kind: "node", board: id, node: "a" }], reason: "x" }),
+      call("c4", "board-plan", { nodes: [{ id: "c", title: "c", onFailure: "block-for-human" }] }),
+      say("done"),
+    ]);
+    const results = await it_.run(undefined, await it_.on(id));
+    expect(results[0]).toContain("TASKBOARD_NOT_BOUND");
+    expect(results[0]).toContain("holds none");
+    expect(results[1]).toContain("TASKBOARD_NOT_BOUND");
+    expect(results[2]).toContain("TASKBOARD_NOT_BOUND");
+    expect(results[3]).toContain(`board ${id} at version`);
+    const held = it_.runtime.boards.get(board.ref);
+    expect(held.nodes.flatMap((node) => node.attempts)).toEqual([]);
+    expect(held.nodes.find((node) => node.id === "a")?.reports).toEqual([]);
+    expect(held.nodes.find((node) => node.id === "c")?.parent).toBeUndefined();
+    await it_.runtime.shutdown();
+  });
+
+  it("board-open 开一步新的并持住；报完再接板上一步现成的：前一次尝试收掉，两次尝试都是这一跑", async () => {
+    const it_ = await bench();
+    const board = await boardOf(it_.runtime.boards, { nodes: [{ id: "next", title: "next", ...STEP }] });
+    const id = board.ref.id;
+    const v = board.version;
+    it_.stage([
+      call("c1", "board-open", { id: "mine", title: "mine", onFailure: "block-for-human" }),
+      // Added (v+1), its attempt opened (v+2) and bound with the step running (v+3).
+      call("c2", "board-report", { board: id, version: v + 3, node: "mine", note: "done", state: "succeeded" }),
+      // The finished step's attempt settles (v+5); `next` is claimed with its attempt (v+6) and starts (v+7).
+      call("c3", "board-open", { node: "next" }),
+      call("c4", "board-report", { board: id, version: v + 7, node: "next", note: "on it" }),
+      say("done"),
+    ]);
+    const binding = await it_.on(id);
+    const results = await it_.run(undefined, binding);
+    expect(results[0]).toContain("you hold mine");
+    expect(results[1]).toContain("mine is succeeded");
+    expect(results[2]).toContain("you hold next");
+    expect(results[3]).toContain("next is running");
+    await settled(it_.runtime, id);
+    const held = it_.runtime.boards.get(board.ref);
+    const mine = held.nodes.find((node) => node.id === "mine")!;
+    const next = held.nodes.find((node) => node.id === "next")!;
+    expect(mine.assignee?.id).toBe(binding.session.ref.id);
+    expect(next.assignee?.id).toBe(binding.session.ref.id);
+    expect(mine.attempts.map((one) => one.state)).toEqual(["settled"]);
+    expect(next.attempts.map((one) => one.state)).toEqual(["settled"]);
+    const run = mine.attempts[0]!.run!;
+    expect(next.attempts[0]?.run?.id).toBe(run.id);
+    // The run's attempt index answers with the step it held last.
+    expect(it_.runtime.boards.attemptOf(run)?.node).toBe("next");
+    await it_.runtime.shutdown();
+  });
+
+  it("board-open 的每一种拒绝都不写板：手上那一步没做完、两种参数一起给、依赖没成、编号重了、别人的、没就绪、版本旧", async () => {
+    const it_ = await bench();
+    const board = await boardOf(it_.runtime.boards, { nodes: [
+      { id: "a", title: "a", ...STEP },
+      { id: "b", title: "b", dependsOn: ["a"], onFailure: "block-for-human" },
+      { id: "theirs", title: "theirs", ...STEP, assignee: mintRef("session", "someone-else") },
+      { id: "pending", title: "pending", ...STEP },
+      { id: "later", title: "later", dependsOn: ["pending"], onFailure: "block-for-human" },
+    ] });
+    const id = board.ref.id;
+    const v = board.version;
+    const make = { title: "n", onFailure: "block-for-human" };
+    it_.stage([
+      call("c1", "board-open", { node: "a" }),
+      call("c2", "board-open", { node: "b" }),
+      call("c3", "board-report", { board: id, version: v + 2, node: "a", note: "done", state: "succeeded" }),
+      call("c4", "board-open", { node: "b", title: "both" }),
+      call("c5", "board-open", { id: "n1", ...make, dependsOn: ["pending"] }),
+      call("c6", "board-open", { id: "a", ...make }),
+      call("c7", "board-open", { node: "theirs" }),
+      call("c8", "board-open", { node: "later" }),
+      call("c9", "board-open", { id: "n2", ...make, parent: "b", version: v }),
+      call("c10", "board-open", { node: "b" }),
+      say("done"),
+    ]);
+    const results = await it_.run(undefined, await it_.on(id));
+    expect(results[0]).toContain("you hold a");
+    expect(results[1]).toMatch(/TASKBOARD_CONFLICT: You still hold "a"/);
+    expect(results[3]).toContain("TOOL_ARGUMENTS_INVALID");
+    expect(results[4]).toMatch(/TASKBOARD_CONFLICT: "n1" would wait on pending/);
+    expect(results[5]).toMatch(/TASKBOARD_/);
+    expect(results[6]).toContain("TASKBOARD_NOT_ASSIGNED");
+    expect(results[7]).toContain("TASKBOARD_CONFLICT");
+    expect(results[8]).toMatch(/TASKBOARD_CONFLICT: Step "b" changed after version/);
+    expect(results[9]).toContain("you hold b");
+    await settled(it_.runtime, id);
+    const held = it_.runtime.boards.get(board.ref);
+    expect(held.nodes.map((node) => node.id)).toEqual(["a", "b", "theirs", "pending", "later"]);
+    expect(held.nodes.find((node) => node.id === "theirs")?.attempts).toEqual([]);
+    expect(held.nodes.find((node) => node.id === "later")?.attempts).toEqual([]);
+    // Held `a` (2), its report (1), its attempt settled at the next take-up (1), held `b` (2), b's attempt settled at the end (1).
+    expect(held.version).toBe(v + 7);
     await it_.runtime.shutdown();
   });
 });

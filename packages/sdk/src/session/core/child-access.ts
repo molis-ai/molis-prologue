@@ -10,16 +10,22 @@ export function createSessionChildAccess(store: ScopedStorageReader, lifecycle: 
     const current = () => { assertCurrent(); if (ref.revision !== 1 || !captured()) throw createPrologueError("SESSION_NOT_ACTIVE", "The Session lifecycle changed."); };
     return { ref, current };
   };
-  const verify = async (ref: ExactRef<"session">, current: () => void) => {
+  const verify = async (ref: ExactRef<"session">, current: () => void, active?: true) => {
     current();
     const local = lifecycle.ephemeral(ref.id);
     const state = local === undefined ? await readSessionState(store, ref) : local;
     current();
     if (state === undefined || state === "purged") throw createPrologueError("SESSION_NOT_ACTIVE", "The Session is not available for child effects.");
+    if (active === true && state === "archived") throw createPrologueError("SESSION_NOT_ACTIVE", "The Session is archived; a new turn waits until it is restored.");
   };
   return {
-    async authorize(input: ExactRef<"session">): Promise<() => void> {
-      const { ref, current } = prepare(input); await verify(ref, current); return current;
+    /**
+     * Admit work for the session; the returned check fails once its lifecycle changes. An archived session is admitted for
+     * child effects (a writeback, a wait's recovery); `{ active: true }` is for work that starts a new turn, which an
+     * archived session does not take (`startAgentRun` refuses it too).
+     */
+    async authorize(input: ExactRef<"session">, need?: { readonly active: true }): Promise<() => void> {
+      const { ref, current } = prepare(input); await verify(ref, current, need?.active); return current;
     },
     async present(input: ExactRef<"session">): Promise<boolean> {
       const { ref, current } = prepare(input); current();

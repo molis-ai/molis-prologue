@@ -90,6 +90,38 @@ export class BoardOwnership {
       return view(held);
     });
   };
+  abandon: TaskBoardStore['abandon'] = async (input) => {
+    const { serially, guard, save, announce, limitsOf } = this.repository;
+    return serially(input.ref.id, async () => {
+      if ((input.app === true) === (input.scope !== undefined)) {
+        throw createPrologueError("TASKBOARD_PROPOSAL_INVALID", "A step is put down by the App (app) or by the run holding the step right above it (scope), one of the two.");
+      }
+      const held = guard(input.ref, input.expectedVersion, [input.nodeId]);
+      checkScope(held, input.scope);
+      const node = held.nodes.get(input.nodeId);
+      if (node === undefined) {
+        throw createPrologueError("TASKBOARD_NOT_FOUND", `This board has no node "${input.nodeId}".`);
+      }
+      // Only a step right under the one held: a failed grandchild is put down by whoever holds its parent step.
+      if (input.scope !== undefined && node.parent !== input.scope.node) {
+        throw createPrologueError("TASKBOARD_NOT_ASSIGNED", `"${node.id}" is not right under "${input.scope.node}", the step you hold; only a step directly under yours is put down. Nothing changed.`);
+      }
+      if (node.state !== "failed" || node.abandoned !== undefined) {
+        throw createPrologueError("TASKBOARD_CONFLICT", node.state !== "failed"
+          ? `"${node.id}" is ${node.state}; only a failed step is put down. Nothing changed.`
+          : `"${node.id}" is already put down. Nothing changed.`);
+      }
+      const limits = limitsOf(input.limits);
+      const who = { ...(input.session === undefined ? {} : { session: input.session }), ...(input.app === true ? { app: true as const } : {}) };
+      const note = boundedNote(input.note, limits.maxReportChars);
+      const report: NodeReport = { by: undefined, ...who, note, atMs: input.atMs };
+      held.nodes.set(node.id, { ...node, abandoned: { atMs: input.atMs, note, ...who }, reports: [...node.reports, report].slice(-limits.maxReportsPerNode) });
+      held.version += 1;
+      await save(held);
+      announce(held, { type: "node-state", nodeId: node.id, to: node.state });
+      return view(held);
+    });
+  };
   resume: RunBoard['resume'] = async (input) => {
     const { serially, guard, save, announce, limitsOf } = this.repository;
     return serially(input.ref.id, async () => {
@@ -109,7 +141,7 @@ export class BoardOwnership {
         note: boundedNote(input.note, limits.maxReportChars), atMs: input.atMs,
       };
       held.nodes.set(node.id, { ...(reopen ? restarted(node) : handedOff(node)), assignee: input.session, reports: [...node.reports, report].slice(-limits.maxReportsPerNode) });
-      held.resumed.set(node.id, { generation: node.generation + 1, state: node.state, assignee: node.assignee, endedAtMs: node.endedAtMs });
+      held.resumed.set(node.id, { generation: node.generation + 1, state: node.state, assignee: node.assignee, endedAtMs: node.endedAtMs, abandoned: node.abandoned });
       normalize(held);
       held.version += 1;
       await save(held);
@@ -137,6 +169,7 @@ export class BoardOwnership {
         state: before.state,
         assignee: before.assignee,
         ...(before.endedAtMs === undefined ? {} : { endedAtMs: before.endedAtMs }),
+        ...(before.abandoned === undefined ? {} : { abandoned: before.abandoned }),
         reports: [...node.reports, report].slice(-limitsOf(input.limits).maxReportsPerNode),
       });
       held.resumed.delete(node.id);

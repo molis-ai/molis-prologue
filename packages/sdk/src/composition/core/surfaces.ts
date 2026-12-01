@@ -305,6 +305,8 @@ export function taskBoardSurface(deps: {
    * （交接、改派、取消、重试）就是 `TASKBOARD_STALE_GENERATION`，图零变化。没给（没绑的跑）不查。
    */
   readonly collaboration?: () => RunBinding | undefined;
+  /** `board-open` for the run this surface serves. Not given (outside a run): the tool is unavailable. */
+  readonly open?: TaskBoardSurface["open"];
   readonly now: () => Promise<number>;
 }): TaskBoardSurface {
   const { boards, characters, limits, by } = deps;
@@ -393,6 +395,28 @@ export function taskBoardSurface(deps: {
         limits,
         ...placed(input.board),
       }),
+    ...(deps.open === undefined ? {} : { open: deps.open }),
+    abandon: async (input) => {
+      const atMs = await deps.now();
+      const bound = deps.collaboration?.();
+      if (bound === undefined) {
+        throw createPrologueError("TASKBOARD_NOT_BOUND", "Only a run holding a step can put down a failed step under it; nothing changed.");
+      }
+      if (bound.board !== input.board) {
+        throw createPrologueError("TASKBOARD_NOT_ASSIGNED", "A run puts down only steps directly under the step it holds, on its own board; nothing changed.");
+      }
+      const session = deps.session?.();
+      return boards.abandon({
+        ref: at(input.board),
+        expectedVersion: input.version,
+        nodeId: input.node,
+        note: input.note,
+        atMs,
+        scope: { node: bound.node, generation: bound.generation },
+        ...(session === undefined ? {} : { session }),
+        limits,
+      });
+    },
     name: (assignee) => {
       if (assignee.kind === "session" && assignee.id === deps.session?.()?.id) return "you (this session)";
       return deps.name?.(assignee) ?? (assignee.kind === "character" ? assignee.id : describeAssignee(assignee));

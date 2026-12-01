@@ -196,13 +196,13 @@ describe("尝试与报进展", () => {
   });
 });
 
-describe("App 那一面（T2、T5）", () => {
-  it("runtime.boards 上只有 App 的 16 个方法；主流程那 14 个在运行时就不在上面", async () => {
+describe("App 那一面（T2、T3a、T5）", () => {
+  it("runtime.boards 上只有 App 的 17 个方法；主流程那 14 个在运行时就不在上面", async () => {
     const runtime = await createRuntime({ app: { appId: "prologue.harness", appVersion: "0.1.0" }, host: createMemoryHost() });
     try {
       expect(Object.keys(runtime.boards).sort()).toEqual([
-        "add", "assignedTo", "attemptOf", "cancelBoard", "get", "handOver", "open", "page", "reassign", "refs", "remove", "report", "retry", "rewire",
-        "subscribe", "transition",
+        "abandon", "add", "assignedTo", "attemptOf", "cancelBoard", "get", "handOver", "open", "page", "reassign", "refs", "remove", "report", "retry",
+        "rewire", "subscribe", "transition",
       ]);
       for (const name of ["hydrate", "beginAttempt", "bindAttempt", "settleAttempt", "reserveAttempt", "armWait", "settleWait", "claimContinuation",
         "releaseContinuation", "beginContinuation", "resume", "abandonResume", "unstartedResumes", "assertScope"]) {
@@ -368,30 +368,43 @@ describe("删板（T5）", () => {
     expect(reread.refs().map((ref) => ref.id)).toEqual([again.ref.id]);
   });
 
-  it("有没结束的步骤不删：冲突、说出是哪几步，板与盘上一个字节不动", async () => {
+  it("没做完、但没在跑的步骤不挡：板与它的每一行照样删掉", async () => {
     const disk = memoryRows();
     const boards = createRunBoard(() => "b1", disk.store);
-    const board = await opened(boards, [step("a"), step("b")]);
-    const before = structuredClone([...disk.rows]);
-    const error = await refused(() => boards.remove(board.ref));
-    expect(error.code).toBe("TASKBOARD_CONFLICT");
-    expect(error.message).toContain("unfinished steps (a, b); cancel the board first");
-    expect(boards.get(board.ref)).toEqual(board);
-    expect([...disk.rows]).toEqual(before);
-  });
-
-  it("取消之后还有一跑开着尝试的不删（那一跑还会回来写）；它收场之后才删得了", async () => {
-    const boards = store();
-    let board = await opened(boards, [step("a")]);
-    board = await boards.beginAttempt({ ref: board.ref, nodeId: "a", attempt: { session: one, requestKey: "start:a", run: mintRef("run", "r-a") }, atMs: 1 });
-    board = await boards.cancelBoard({ ref: board.ref, expectedVersion: board.version });
-    const error = await refused(() => boards.remove(board.ref));
-    expect(error.code).toBe("TASKBOARD_CONFLICT");
-    expect(error.message).toContain("a run is still working on a");
-    expect(boards.get(board.ref)).toEqual(board);
-    await boards.settleAttempt({ ref: board.ref, nodeId: "a", attemptId: board.nodes[0]!.attempts[0]!.id, state: "settled", atMs: 2 });
+    const board = await opened(boards, [step("a"), step("b", { dependsOn: ["a"] })]);
+    await boards.transition({ ref: board.ref, nodeId: "a", to: "running" });
     await boards.remove(board.ref);
     expect(boards.refs()).toEqual([]);
+    expect(disk.rows.size).toBe(0);
+  });
+
+  it("有一跑在跑（开着的尝试）、或那一步结果未知等人裁定的不删：冲突、说出是哪一步，板与盘上一个字节不动；裁定之后删得了", async () => {
+    const disk = memoryRows();
+    const boards = createRunBoard(() => "b1", disk.store);
+    let board = await opened(boards, [step("a"), step("b")]);
+    board = await boards.beginAttempt({ ref: board.ref, nodeId: "a", attempt: { session: one, requestKey: "start:a", run: mintRef("run", "r-a") }, atMs: 1 });
+    const before = structuredClone([...disk.rows]);
+    const running = await refused(() => boards.remove(board.ref));
+    expect(running.code).toBe("TASKBOARD_CONFLICT");
+    expect(running.message).toContain("a run is still working on a");
+    expect(boards.get(board.ref)).toEqual(board);
+    expect([...disk.rows]).toEqual(before);
+    // 那一跑断了、结果说不清（重启收账就是这样记的）：尝试与那一步都进 needs-reconciliation，等人裁定。
+    board = await boards.transition({ ref: board.ref, nodeId: "a", to: "running" });
+    board = await boards.settleAttempt({ ref: board.ref, nodeId: "a", attemptId: board.nodes[0]!.attempts[0]!.id, state: "needs-reconciliation",
+      reason: { code: "RUN_INTERRUPTED" }, atMs: 2 });
+    board = await boards.transition({ ref: board.ref, nodeId: "a", to: "needs-reconciliation" });
+    const unknown = await refused(() => boards.remove(board.ref));
+    expect(unknown.code).toBe("TASKBOARD_CONFLICT");
+    expect(unknown.message).toContain("the outcome on a is not known yet");
+    expect(boards.get(board.ref)).toEqual(board);
+    expect([...disk.rows].length).toBe(before.length);
+    // 裁定过了（那一步挪出 needs-reconciliation），尝试仍记着 needs-reconciliation，也删得了。
+    board = await boards.transition({ ref: board.ref, nodeId: "a", to: "failed" });
+    expect(board.nodes[0]!.attempts[0]!.state).toBe("needs-reconciliation");
+    await boards.remove(board.ref);
+    expect(boards.refs()).toEqual([]);
+    expect(disk.rows.size).toBe(0);
   });
 
   it("还挂着等待、或接续正在起跑（claimed）的不删；接续只停在 eligible 的不挡", async () => {
@@ -403,7 +416,7 @@ describe("删板（T5）", () => {
     board = await boards.transition({ ref: board.ref, nodeId: "a", to: "succeeded" });
     const waiting = await refused(() => boards.remove(board.ref));
     expect(waiting.code).toBe("TASKBOARD_CONFLICT");
-    expect(waiting.message).toContain("a still waits or is going on from a wait");
+    expect(waiting.message).toContain("a still wait(s) or go(es) on from a wait");
     expect(boards.get(board.ref)).toEqual(board);
     board = await boards.settleWait({ ref: board.ref, nodeId: "a", wait, outcome: "satisfied", onFailure: "block" });
     const eligible = board.nodes[0]!.continuation!;

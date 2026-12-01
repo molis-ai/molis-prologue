@@ -32,6 +32,7 @@ export function createRunBoard(newId: () => string, store?: BoardRowStore, limit
     reassign: ownership.reassign,
     handOver: ownership.handOver,
     retry: ownership.retry,
+    abandon: ownership.abandon,
     cancelBoard: ownership.cancelBoard,
     remove: repository.remove,
     report: progress.report,
@@ -63,7 +64,7 @@ export function createRunBoard(newId: () => string, store?: BoardRowStore, limit
  * App 那一面的方法，**只在这里列一次**：`appBoards` 按它收窄，少列一个 `TaskBoardStore` 的方法或多列一个别的，都过不了类型检查。
  */
 const APP_FACE = [
-  "open", "add", "rewire", "reassign", "handOver", "retry", "cancelBoard", "remove", "report", "transition",
+  "open", "add", "rewire", "reassign", "handOver", "retry", "abandon", "cancelBoard", "remove", "report", "transition",
   "get", "assignedTo", "refs", "attemptOf", "page", "subscribe",
 ] as const satisfies readonly (keyof TaskBoardStore)[];
 

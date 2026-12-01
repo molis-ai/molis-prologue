@@ -571,7 +571,8 @@ export function assembleDeliveryAndWaits(
   }));
   /** Once a step's wait is over, who goes on with it and how (docs/slices/taskboard-collaboration.md, 接续). */
   const continuations = createContinuationDriver({
-    authorizeSession: sessionAccess.authorize,
+    // A continuation starts or feeds a turn: an archived session takes none, so the App is not asked for one.
+    authorizeSession: (session) => sessionAccess.authorize(session, { active: true }),
     boards,
     waits,
     // The wait's word goes into the session's next turn the way a subagent's report does: delivered, then taken in by

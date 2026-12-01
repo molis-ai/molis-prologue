@@ -15,12 +15,12 @@
 
 ## C. 新增
 
-1. **`runtime.boards.remove(ref)`**：删掉一张板和它落盘的每一行，键空出来，再开同一个键是一张新的空板；之后读它报 `TASKBOARD_NOT_FOUND`，订阅者收到 `board-removed`。已经没有的板（含删过的）照样成功、什么都不做。下面三种情形报 `TASKBOARD_CONFLICT`，板一个字节不动：
-   - 有没结束的步骤——先 `cancelBoard`；
+1. **`runtime.boards.remove(ref)`**：删掉一张板和它落盘的每一行，键空出来，再开同一个键是一张新的空板；之后读它报 `TASKBOARD_NOT_FOUND`，订阅者收到 `board-removed`。已经没有的板（含删过的）照样成功、什么都不做。板上还有在跑的就报 `TASKBOARD_CONFLICT`，板一个字节不动：
    - 有那一跑还在的尝试（`dispatching` / `running`）——等它收场；
+   - 有步骤结果未知、等人裁定（`needs-reconciliation`）——裁定那一步（挪到 `ready` / `failed` / `cancelled`）；
    - 有步骤挂着等待、或接续已被认领——等等待了结、接续交回。
 
-   模型的板工具不删板。已经发生的外部动作不随删板撤销，待对账的写照旧在副作用链上对账。
+   没做完但没在跑的步骤不挡，不必先 `cancelBoard`。模型的板工具不删板。已经发生的外部动作不随删板撤销，待对账的写照旧在副作用链上对账。
 
 ## D. 注意事项
 

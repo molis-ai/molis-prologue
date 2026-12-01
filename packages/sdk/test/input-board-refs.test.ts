@@ -198,7 +198,7 @@ describe("板工具：forInputs 与 inputs 经引擎盖章写进图", () => {
       n === 0 ? says("first")
         : n === 1 ? calls(
           use("add", "board-revise", { board: boardId, version: version(), node: "b", change: "add", title: "b", dependsOn: ["a"], onFailure: "block-for-human", forInputs: [ids[0], ids[0]] }),
-          use("rep", "board-report", { board: boardId, version: version() + 1, node: "a", note: "looked at it", inputs: [ids[0]] }),
+          use("rep", "board-report", { board: boardId, version: version() + 1, node: "root", note: "looked at it", inputs: [ids[0]] }),
         )
         : says("done"));
     const { runtime, session, start } = await boot(host);
@@ -221,8 +221,8 @@ describe("板工具：forInputs 与 inputs 经引擎盖章写进图", () => {
       const after = runtime.boards.get(held.ref);
       const stamp = { session: session.ref.id, input: steerId };
       expect(after.nodes.find((one_) => one_.id === "b")?.origins).toEqual([stamp]);
-      expect(after.nodes.find((one_) => one_.id === "a")?.origins).toBeUndefined();
-      expect(after.nodes.find((one_) => one_.id === "a")?.reports[0]?.inputs).toEqual([stamp]);
+      expect(after.nodes.find((one_) => one_.id === "root")?.origins).toBeUndefined();
+      expect(after.nodes.find((one_) => one_.id === "root")?.reports.at(-1)?.inputs).toEqual([stamp]);
       expect(versions.add).toBe(versions.first! + 1);
       expect(versions.rep).toBe(versions.add! + 1);
       expect(after.version).toBeGreaterThanOrEqual(versions.rep!);
@@ -284,7 +284,7 @@ describe("板工具：forInputs 与 inputs 经引擎盖章写进图", () => {
         use("shape-obj", "board-revise", { ...base, forInputs: [{ session: "someone-else", input: ids[0] }] }),
         use("shape-str", "board-revise", { ...base, forInputs: ids[0] }),
         use("nine", "board-revise", { ...base, forInputs: ids.slice(0, 9) }),
-        use("report-unread", "board-report", { board: boardId, version: seen.version, node: "a", note: "n", inputs: ["steer-nope"] }),
+        use("report-unread", "board-report", { board: boardId, version: seen.version, node: "root", note: "n", inputs: ["steer-nope"] }),
         use("plan-unread", "board-plan", { nodes: [{ id: "p", title: "p", onFailure: "block-for-human", forInputs: ["steer-nope"] }] }),
       );
     });
@@ -308,7 +308,7 @@ describe("板工具：forInputs 与 inputs 经引擎盖章写进图", () => {
       expect(lastResult.version).toBe(seen.version);
       expect(after.nodes.map((one_) => one_.id)).toEqual(["root", "a"]);
       expect(after.nodes.some((one_) => one_.origins !== undefined)).toBe(false);
-      expect(after.nodes.find((one_) => one_.id === "a")?.reports).toHaveLength(0);
+      expect(after.nodes.find((one_) => one_.id === "root")?.reports).toHaveLength(0);
     } finally {
       await runtime.shutdown();
     }

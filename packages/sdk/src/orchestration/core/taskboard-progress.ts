@@ -17,6 +17,19 @@ export class BoardProgress {
       if (node === undefined) {
         throw createPrologueError("TASKBOARD_NOT_FOUND", `This board has no node "${input.nodeId}".`);
       }
+      if (input.scope !== undefined && node.id !== input.scope.node) {
+        // A run reports on the step it holds, or finishes one right under it that is back with its own session and that
+        // nothing is working on now (a child left it, say): the same reach as putting a failed one down.
+        const live = node.attempts.some((one) => one.state === "dispatching" || one.state === "running" || one.state === "needs-reconciliation");
+        const mine = node.assignee?.kind === "session" && node.assignee.id === input.session?.id;
+        if (node.parent !== input.scope.node || !mine || live) {
+          throw createPrologueError("TASKBOARD_NOT_ASSIGNED", node.parent !== input.scope.node
+            ? `"${node.id}" is not right under "${input.scope.node}", the step you hold; report on yours or one directly under it. Nothing changed.`
+            : !mine
+              ? `"${node.id}" is assigned to ${describeAssignee(node.assignee)}, not your session; only a step under yours that is back with you is reported on. Nothing changed.`
+              : `"${node.id}" has an attempt under way; whoever runs it reports on it. Nothing changed.`);
+        }
+      }
       if (isTerminal(node.state)) {
         // **终态之后不再收。** 再多一条进展，等于它的结论还能变。
         throw createPrologueError(

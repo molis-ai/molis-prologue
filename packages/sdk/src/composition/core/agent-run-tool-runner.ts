@@ -6,7 +6,7 @@
  */
 
 import type { RuntimeScope } from "./runtime-scope.js";
-import { sameSessionTree, sessionTreeDescendants, type WaitCondition } from "../../orchestration/core/index.js";
+import { sameSessionTree, sessionTreeDescendants, takeUpStep, type WaitCondition } from "../../orchestration/core/index.js";
 import { isDefaultExecutor, parseCharacterRef } from "../../character/core/index.js";
 import { withParamDefaults, type ModelEvent } from "../../model/core/index.js";
 import { modelDefaultsFor } from "./config.js";
@@ -16,7 +16,7 @@ import { HISTORY_FILTER_KINDS, prepareHandoff } from "../../agent/core/index.js"
 import { sessionControlSurface, skillInvoker } from "./surfaces.js";
 import { skillToolsPorts } from "../../agent/core/index.js";
 import { createSystemToolRunner } from "../../agent/core/index.js";
-import type { AfterWriteCheckAbout } from "../../agent/core/index.js";
+import type { AfterWriteCheckAbout, TaskBoardSurface } from "../../agent/core/index.js";
 import { awaitingEventsTo, packToMessages, type AgentControl, type InnerCallScope } from "../../agent/core/index.js";
 import { type ToolInvoker, type ToolRunner, FIND_TOOLS_MAX, findDeferredTools, runCodeScript } from "../../tool/core/index.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
@@ -63,6 +63,7 @@ export function wireToolRunner(
     | "sessionLinks"
     | "ledgerFailures"
     | "credentialNames"
+    | "continuations"
   >,
   launch: Pick<
     AgentLaunch,
@@ -106,6 +107,47 @@ export function wireToolRunner(
     evidence, todo, invoker, dispatchChild,
   } = launch;
   const dynamicByName = new Map(dynamicTools.map((one) => [one.registration.name, one]));
+  /**
+   * `board-open`: the run bound to a board takes up its next step (`takeUpStep`), and what follows a held step — the
+   * wait, the continuation, the attribution, the attempt settled when the run ends — follows it there (all read
+   * `runCells.collaboration`). One take-up at a time; refused while a subagent this run dispatched is still running,
+   * since its step sits under the one held.
+   */
+  let opening = false;
+  let opened = 0;
+  const openStep: NonNullable<TaskBoardSurface["open"]> = async (step) => {
+    const board = frozen.collaboration?.board;
+    const runId = runCells.currentRunId;
+    if (board === undefined || runId === undefined) {
+      throw createPrologueError("TASKBOARD_NOT_BOUND", "Taking up a step needs a run bound to a task board; nothing changed.");
+    }
+    if (opening) throw createPrologueError("TASKBOARD_CONFLICT", "Another board-open of this run is still under way; nothing changed.");
+    if (subagentRegistry.list().some((one) => one.parentRun.id === runId && one.state === "running")) {
+      throw createPrologueError("TASKBOARD_CONFLICT", "A subagent you dispatched is still running; wait for it or stop it before taking up another step. Nothing changed.");
+    }
+    opening = true;
+    try {
+      const run = mintRef("run", runId);
+      const before = runCells.collaboration;
+      opened += 1;
+      const cell = await takeUpStep(scope.boards, {
+        board,
+        held: before,
+        who: { session: session.ref, ...(isDefaultExecutor(runCells.character) ? {} : { character: runCells.character.ref }) },
+        run,
+        key: `${runId}/open-${String(opened)}`,
+        step: "node" in step ? step : { add: step.add, version: step.version ?? scope.boards.get(mintRef("task-board", board)).version },
+        limits: config.orchestration.board,
+        now: clockMs,
+      });
+      runCells.collaboration = cell;
+      if (before !== undefined) await scope.continuations.leave(runId);
+      scope.continuations.enter({ run, session: session.ref, binding: cell.binding, cancel: () => runCells.requestRunCancel() });
+      return scope.boards.get(mintRef("task-board", board));
+    } finally {
+      opening = false;
+    }
+  };
   /** Children's final reports this run already replayed, by terminal attempt (`run@revision`). Lives as long as the run. */
   const finalReports = new Map<string, string>();
   /** This session's lineage: the sessions above it (`lineageOf`) and the subagents below it. */
@@ -160,6 +202,7 @@ export function wireToolRunner(
         by: () => (isDefaultExecutor(runCells.character) ? undefined : runCells.character.ref),
         session: () => session.ref,
         collaboration: () => runCells.collaboration?.binding,
+        openStep,
         // A subagent reads by the reference the model got when dispatching it; a subagent's dispatcher, as such.
         name: (assignee) => {
           if (assignee.kind !== "session") return undefined;
@@ -199,6 +242,7 @@ export function wireToolRunner(
       // 同一血缘：派它的上级、它自己、它派出的子任务。界面目标与后台命令在这一支里互通。
       lineage: () => sameLineage(session.ref.id),
       collaboration: () => runCells.collaboration?.binding,
+      ...(frozen.collaboration === undefined ? {} : { boundBoard: frozen.collaboration.board }),
       background: {
         outlive: runtimeConfig.background.outliveRun,
         admit: () => { background.admit(session.ref); },

@@ -155,13 +155,18 @@ async function bench(turns: Frames[]) {
   return { runtime, run };
 }
 
+/** A turn made when the model asks for it: what it reads, and what moves just before, happen at that moment. */
+function lazy(make: () => Frames): Frames {
+  return { get frames() { return make().frames; } };
+}
+
 describe("P2k 模型那条路：board-report 带着它上次读到的版本", () => {
-  it("两个会话共用一张板：别的会话那一块动过、这一跑自己的绑定动过，它报的那一步没变就照样落下；那一步被人改过，才把冲突交给模型", async () => {
+  it("两个会话共用一张板：别的会话那一块动过，它报的那一步没变就照样落下；那一步被人改过，才把冲突交给模型", async () => {
     const turns: Frames[] = [];
     const { runtime, run } = await bench(turns);
     try {
       const first = await runtime.sessions.create(), second = await runtime.sessions.create();
-      // Each session's block on the project's board, and under it the steps of its own plan.
+      // Each session's block on the project's board, and under it the step of its own plan that its run holds.
       const board = await boardOf(runtime.boards, { keepFinished: 10, nodes: [
         { id: "project", title: "project", ...NODE },
         { id: "a", title: "a", ...NODE, parent: "project", assignee: first.ref },
@@ -169,21 +174,24 @@ describe("P2k 模型那条路：board-report 带着它上次读到的版本", ()
         { id: "b", title: "b", ...NODE, parent: "project", assignee: second.ref },
         { id: "b.step", title: "b 的一步", ...NODE, parent: "b", assignee: second.ref },
       ] });
-      const seen = board.version;
-      // The second session's run moves its own block: its binding and its report bump the board's version.
-      turns.push(call("t1", "board-report", { board: board.ref.id, version: seen, node: "b.step", note: "b 在做" }), say("ok"));
-      expect((await run(second, "second-run", { board: board.ref.id, node: "b" }))[0]).toMatch(/b\.step is ready/);
-      expect(runtime.boards.get(board.ref).version).toBeGreaterThan(seen);
-      // The first session reports from the version it read before all that (and before its own binding moved its
-      // block): the step it reports did not move, so it lands.
-      turns.push(call("t2", "board-report", { board: board.ref.id, version: seen, node: "a.step", note: "a 在做" }), say("ok"));
-      expect((await run(first, "first-run", { board: board.ref.id, node: "a" }))[0]).toMatch(/a\.step is ready/);
+      const version = () => runtime.boards.get(board.ref).version;
+      turns.push(lazy(() => call("t1", "board-report", { board: board.ref.id, version: version(), node: "b.step", note: "b 在做" })), say("ok"));
+      expect((await run(second, "second-run", { board: board.ref.id, node: "b.step" }))[0]).toMatch(/b\.step is running/);
+      // The first session's run reads the board; then the other session's block moves before it reports from what it read.
+      let seen = 0;
+      turns.push(lazy(() => {
+        seen = version();
+        void runtime.boards.report({ ref: board.ref, expectedVersion: seen, nodeId: "b", by: undefined, session: second.ref, note: "b 动了", atMs: 1 });
+        return call("t2", "board-report", { board: board.ref.id, version: seen, node: "a.step", note: "a 在做" });
+      }), say("ok"));
+      expect((await run(first, "first-run", { board: board.ref.id, node: "a.step" }))[0]).toMatch(/a\.step is running/);
+      expect(version()).toBeGreaterThan(seen + 1);
       expect(runtime.boards.get(board.ref).nodes.find((entry) => entry.id === "a.step")!.reports.map((entry) => entry.note)).toEqual(["a 在做"]);
       // A person changes that step; reporting it from an older version gets the conflict, naming the step.
-      const before = runtime.boards.get(board.ref).version;
+      const before = version();
       await runtime.boards.report({ ref: board.ref, expectedVersion: before, nodeId: "a.step", by: undefined, human: { kind: "human", id: "person" }, override: true, note: "人改了这一步", atMs: 1 });
       turns.push(call("t3", "board-report", { board: board.ref.id, version: before, node: "a.step", note: "我以为没人动" }), say("ok"));
-      expect((await run(first, "first-again", { board: board.ref.id, node: "a" }))[0]).toMatch(/Step "a\.step" changed after version/);
+      expect((await run(first, "first-again", { board: board.ref.id, node: "a.step" }))[0]).toMatch(/Step "a\.step" changed after version/);
       expect(runtime.boards.get(board.ref).nodes.find((entry) => entry.id === "a.step")!.reports.map((entry) => entry.note)).toEqual(["a 在做", "人改了这一步"]);
     } finally { await runtime.shutdown(); }
   });
@@ -199,13 +207,22 @@ describe("P2k 模型那条路：board-report 带着它上次读到的版本", ()
         { id: "step", title: "step", ...NODE, parent: "a", assignee: mine.ref },
         { id: "b", title: "b", ...NODE, parent: "project", assignee: other.ref },
       ] });
-      await runtime.boards.transition({ ref: board.ref, nodeId: "step", to: "running" });
-      await runtime.boards.transition({ ref: board.ref, nodeId: "step", to: "blocked" });
-      const seen = runtime.boards.get(board.ref).version;
-      await runtime.boards.report({ ref: board.ref, expectedVersion: seen, nodeId: "b", by: undefined, session: other.ref, note: "b 动了", atMs: 1 });
-      turns.push(call("t1", "board-report", { board: board.ref.id, version: seen, node: "step", state: "ready", note: "问清楚了" }), say("ok"));
-      const results = await run(mine, "unblock", { board: board.ref.id, node: "a" });
-      expect(results[0]).toMatch(/step is ready/);
+      const version = () => runtime.boards.get(board.ref).version;
+      let seen = 0;
+      turns.push(
+        lazy(() => call("t1", "board-report", { board: board.ref.id, version: version(), node: "step", state: "blocked", note: "要问一下" })),
+        // It read the board after blocking; then the other block moves, before it reports back ready from what it read.
+        lazy(() => {
+          seen = version();
+          void runtime.boards.report({ ref: board.ref, expectedVersion: seen, nodeId: "b", by: undefined, session: other.ref, note: "b 动了", atMs: 1 });
+          return call("t2", "board-report", { board: board.ref.id, version: seen, node: "step", state: "ready", note: "问清楚了" });
+        }),
+        say("ok"),
+      );
+      const results = await run(mine, "unblock", { board: board.ref.id, node: "step" });
+      expect(results[0]).toMatch(/step is blocked/);
+      expect(results[1]).toMatch(/step is ready/);
+      expect(runtime.boards.get(board.ref).nodes.find((entry) => entry.id === "b")!.reports.map((entry) => entry.note)).toEqual(["b 动了"]);
     } finally { await runtime.shutdown(); }
   });
 });

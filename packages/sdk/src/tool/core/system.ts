@@ -63,6 +63,8 @@ export const SYSTEM_TOOL_NAMES = [
   "board-plan",
   "board-read",
   "board-revise",
+  // 接一步来持：绑在板上的一跑同一时刻持一步，做完再接下一步（任务板重构 T3）。
+  "board-open",
   "board-report",
   // 等一组东西、让出这一跑：挂在自己的步骤上，同一时刻一步只有一个（统一协作合同「等待」）。
   "board-wait",
@@ -151,11 +153,15 @@ export const SYSTEM_TOOL_NAMES = [
 export type SystemToolName = (typeof SYSTEM_TOOL_NAMES)[number];
 
 /**
- * 只有绑定了任务图节点的跑才用得上的协作工具：没绑的跑里它们**不进这一跑的工具名单**，绕过名单直接调用报
+ * 只有绑在一张任务板上的跑才用得上的协作工具：没绑板的跑里它们**不进这一跑的工具名单**，绕过名单直接调用报
  * `TASKBOARD_NOT_BOUND`，零派出、零改图（[统一协作合同](../../../../../docs/slices/taskboard-collaboration.md)「绑定」）。
- * `board-read` 不在内，谁都能读。`session-send` / `session-inject` 在内：信的位置从绑定派生，收件会话只能在同一棵会话树里或同在这张图上。
+ * `board-read` 不在内，谁都能读。
+ *
+ * 绑了板就都列出来，因为跑中途可以 `board-open` 接一步。其中五样还要**持着一步**：`board-report`（报持着的那一步，或它直接底下、交回本会话、没人在做的一步）、
+ * `board-wait`（等待挂在持着的那一步上）、`dispatch-subagent`（孩子的步骤开在它底下）、`session-send` / `session-inject`
+ * （信的位置从持着的那一步派生）——没持步骤时直调报 `TASKBOARD_NOT_BOUND`。
  */
-export const BOUND_ONLY_TOOL_NAMES: readonly string[] = ["dispatch-subagent", "board-plan", "board-revise", "board-report", "board-wait", "session-send", "session-inject"];
+export const BOUND_ONLY_TOOL_NAMES: readonly string[] = ["board-open", "dispatch-subagent", "board-plan", "board-revise", "board-report", "board-wait", "session-send", "session-inject"];
 
 export interface SystemToolAvailability {
   readonly name: SystemToolName;
@@ -186,7 +192,7 @@ interface Blueprint {
 /**
  * 任务图的那几样工具：每一样都按编号读或写步骤。这一轮的名单里一样都没有，模型就无从知道哪一步叫什么。
  */
-export const BOARD_TOOL_NAMES: readonly string[] = ["board-read", "board-plan", "board-revise", "board-report", "board-wait"];
+export const BOARD_TOOL_NAMES: readonly string[] = ["board-read", "board-plan", "board-revise", "board-report", "board-wait", "board-open"];
 
 const BLUEPRINTS: readonly Blueprint[] = [
   {
@@ -853,7 +859,12 @@ const BLUEPRINTS: readonly Blueprint[] = [
       "Change the part of the board that has not started yet: add a step, rewire what it waits on, or " +
       "hand it to another character. A step that is already running or finished keeps the " +
       "dependencies and the owner it had when it started. Pass the version you last read; if someone " +
-      "else changed the board first you get a conflict and nothing changes.",
+      "else changed the board first you get a conflict and nothing changes. " +
+      'With change "abandon", put down a failed step directly under the step you hold, with a note saying why: it ' +
+      "stays failed and keeps its reports, the steps that depend on it stay as its failure left them, and the step you " +
+      "hold can then succeed without it. When a step under yours fails there are three ways on: the app retries it; " +
+      "you finish the work yourself and put it down; or you report your own step failed too. Refused if you hold no " +
+      "step, the step is not directly under yours, it has not failed or is already put down, or the version is stale.",
     parameters: {
       type: "object",
       properties: {
@@ -866,8 +877,8 @@ const BLUEPRINTS: readonly Blueprint[] = [
         change: {
           type: "string",
           description:
-            'What to change: "add" a new step, "depends-on" to rewire it, "assignee" to hand it over.',
-          enum: ["add", "depends-on", "assignee"],
+            'What to change: "add" a new step, "depends-on" to rewire it, "assignee" to hand it over, "abandon" to put down a failed step.',
+          enum: ["add", "depends-on", "assignee", "abandon"],
         },
         title: { type: "string", description: 'Required when adding.' },
         dependsOn: {
@@ -887,6 +898,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
             "back to nobody in particular.",
         },
         parent: { type: "string" },
+        note: { type: "string", description: 'Required with change "abandon": why the step is put down.' },
         forInputs: {
         type: "array",
         description:
@@ -902,12 +914,48 @@ const BLUEPRINTS: readonly Blueprint[] = [
     needs: "agent",
   },
   {
+    name: "board-open",
+    description:
+      "Take up a step on the board this run is bound to and hold it: name a ready step that is yours or no one's, or " +
+      "add a new one (id, title and onFailure; it is assigned to you). The step starts running with this run on it. " +
+      "You hold one step at a time: report the one you hold finished before taking up the next. Refused if you still " +
+      "hold an unfinished step, a subagent you dispatched is still running, the step is not ready or belongs to " +
+      "someone else, a new step waits on a step that has not succeeded, its id is taken, or the version is stale. " +
+      "Nothing changes on a refusal.",
+    parameters: {
+      type: "object",
+      properties: {
+        node: { type: "string", description: "A ready step already on the board. Leave it out to add a new step." },
+        id: { type: "string", description: "Your own id for the new step." },
+        title: { type: "string", description: "The new step, in one line. No source, prompts, absolute paths or secrets." },
+        onFailure: {
+          type: "string",
+          description: "Fixed when the new step is added: what happens to the steps that depend on it if it fails.",
+          enum: ["fail-dependents", "cancel-dependents", "block-for-human"],
+        },
+        dependsOn: {
+          type: "array",
+          description: "Steps the new one depends on. Each must already have succeeded.",
+          items: { type: "string" },
+        },
+        parent: { type: "string", description: "The step the new one sits under." },
+        version: {
+          type: "number",
+          description: "The board version you read, when adding. Leave it out to add on top of the current version.",
+        },
+      },
+    },
+    effectKind: "read",
+    needs: "agent",
+  },
+  {
     name: "board-report",
     description:
-      "Report progress on a step you own, and optionally move it to its next state. This is how the " +
+      "Report progress on the step you hold, and optionally move it to its next state. This is how the " +
       "other characters see what you are doing — a step with no notes looks the same to them whether " +
-      "you are halfway through it or have not started. You may only report on a step assigned to you, " +
-      "or on one nobody owns yet.",
+      "you are halfway through it or have not started. You can also finish a step directly under yours " +
+      "that is back with you (a subagent left it unfinished): report on it the same way. Refused if you " +
+      "hold no step, or the step is further down, someone else's, or still being worked on.",
     parameters: {
       type: "object",
       properties: {

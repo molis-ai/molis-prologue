@@ -77,18 +77,29 @@ function subagentNode(value: unknown): string {
 }
 
 /**
- * 这一跑绑了节点才往下走。没绑就是 `TASKBOARD_NOT_BOUND`：零派出、零改图。
- * （和协作口没装配的 `TOOL_UNAVAILABLE` 是两回事：那是这台 Runtime 没有协作，这是这一跑没绑节点。）
+ * 这一跑持着一步才往下走。没持就是 `TASKBOARD_NOT_BOUND`：零派出、零改图。
+ * （和协作口没装配的 `TOOL_UNAVAILABLE` 是两回事：那是这台 Runtime 没有协作，这是这一跑没持步骤。）
  */
 function requireBound(tool: ToolContext, what: string): RunBinding {
   const bound = tool.input.collaboration?.();
   if (bound === undefined) {
     throw createPrologueError(
       "TASKBOARD_NOT_BOUND",
-      `${what} needs a run bound to a task-graph node; this run is not bound to one, so nothing was done.`,
+      tool.input.boundBoard === undefined
+        ? `${what} needs a run bound to a task board; this run is not bound to one, so nothing was done.`
+        : `${what} needs a step this run holds; it holds none (take one up with board-open), so nothing was done.`,
     );
   }
   return bound;
+}
+
+/** 这一跑绑在一张板上才往下走（不必持着步骤）。没绑就是 `TASKBOARD_NOT_BOUND`。 */
+function requireBoard(tool: ToolContext, what: string): string {
+  const board = tool.input.boundBoard;
+  if (board === undefined) {
+    throw createPrologueError("TASKBOARD_NOT_BOUND", `${what} needs a run bound to a task board; this run is not bound to one, so nothing was done.`);
+  }
+  return board;
 }
 
 /**
@@ -119,9 +130,10 @@ function describeNode(
             ? name(report.session)
             : "unattributed";
   const head = [
-    `${node.id} [${node.state}]`,
+    `${node.id} [${node.state}${node.abandoned === undefined ? "" : ", put down"}]`,
     node.title,
     node.assignee === undefined ? "unowned" : `owner ${name(node.assignee)}`,
+    node.parent === undefined ? undefined : `under ${node.parent}`,
     node.dependsOn.length < 1 ? undefined : `waits on ${node.dependsOn.join(", ")}`,
   ]
     .filter((one): one is string => one !== undefined)
@@ -129,11 +141,16 @@ function describeNode(
   if (!detailed) {
     return node.reports.length < 1 ? head : `${head} — ${String(node.reports.length)} note(s)`;
   }
+  const down = node.abandoned;
+  const putDown = down === undefined ? [] : [
+    `  put down by ${down.app === true ? "the app" : down.session === undefined ? "unattributed" : name(down.session)} at ${new Date(down.atMs).toISOString()}: ${down.note}`,
+  ];
   if (node.reports.length < 1) {
-    return [head, "  (no progress reported yet)"].join("\n");
+    return [head, ...putDown, "  (no progress reported yet)"].join("\n");
   }
   return [
     head,
+    ...putDown,
     ...node.reports.map((report) => `  · ${who(report)}: ${report.note}`),
   ].join("\n");
 }
@@ -470,8 +487,8 @@ export function collaborationTools(tool: ToolContext) {
       };
       const ids = (value: unknown): readonly string[] =>
         Array.isArray(value) ? value.filter((one): one is string => typeof one === "string") : [];
-      // 读谁都能读；改图（计划、修订、报进展）要这一跑绑了节点。
-      const bound = registration.name === "board-read" ? undefined : requireBound(tool, `The "${registration.name}" tool`);
+      // 读谁都能读；改图要这一跑绑在板上；报进展另要持着那一步（下面）。
+      const boundBoard = registration.name === "board-read" ? undefined : requireBoard(tool, `The "${registration.name}" tool`);
       switch (registration.name) {
         case "board-plan": {
           const nodes = Array.isArray(args.nodes) ? args.nodes : [];
@@ -480,7 +497,7 @@ export function collaborationTools(tool: ToolContext) {
           }
           const held = await board.plan({
             // 不点名就加在这一跑绑的那块板上。
-            board: typeof args.board === "string" ? args.board : (bound as RunBinding).board,
+            board: typeof args.board === "string" ? args.board : (boundBoard as string),
             version: typeof args.version === "number" ? args.version : undefined,
             nodes: nodes.map((one): NodeProposal => {
               const node = (one ?? {}) as Record<string, unknown>;
@@ -566,15 +583,43 @@ export function collaborationTools(tool: ToolContext) {
                           : undefined,
                       ...origins(args.forInputs, "forInputs"),
                     })
-                  : (() => {
-                      throw createPrologueError(
-                        "TOOL_ARGUMENTS_INVALID",
-                        '"change" must be "add", "depends-on" or "assignee".',
-                      );
-                    })();
+                  : change === "abandon"
+                    ? await board.abandon({ ...at, node: nodeId, note: text(args.note, "note") })
+                    : (() => {
+                        throw createPrologueError(
+                          "TOOL_ARGUMENTS_INVALID",
+                          '"change" must be "add", "depends-on", "assignee" or "abandon".',
+                        );
+                      })();
           return `board at version ${String(held.version)}`;
         }
+        case "board-open": {
+          if (board.open === undefined) {
+            throw createPrologueError("TOOL_UNAVAILABLE", "Taking up a step needs a run that can hold one; nothing changed.");
+          }
+          const named = typeof args.node === "string" ? args.node : undefined;
+          if (named !== undefined && args.title !== undefined) {
+            throw createPrologueError("TOOL_ARGUMENTS_INVALID", 'Name a step with "node", or add one with "id", "title" and "onFailure" — not both.');
+          }
+          const held = await board.open(named !== undefined ? { node: named } : {
+            version: typeof args.version === "number" ? args.version : undefined,
+            add: {
+              id: text(args.id, "id"),
+              title: text(args.title, "title"),
+              dependsOn: ids(args.dependsOn),
+              onFailure: failurePolicy(args.onFailure),
+              ...(typeof args.parent === "string" ? { parent: args.parent } : {}),
+            },
+          });
+          const step = tool.input.collaboration?.();
+          return `board ${held.ref.id} at version ${String(held.version)}; you hold ${step?.node ?? "no step"}`;
+        }
         default: {
+          // The step this run holds, or one right under it that is back with this session (the board checks which).
+          const holding = requireBound(tool, "Reporting progress");
+          if (text(args.board, "board") !== holding.board) {
+            throw createPrologueError("TASKBOARD_NOT_ASSIGNED", `You hold "${holding.node}" on board ${holding.board}; report on that board. Nothing changed.`);
+          }
           if (args.state === "ready") {
             const original = await board.read({ board: text(args.board, "board"), node: text(args.node, "node"), state: undefined, limit: undefined, cursor: undefined });
             // The step itself, unchanged since the version given (P2k): what moved elsewhere on the board does not matter.

@@ -125,6 +125,17 @@ export interface TaskBoardSurface {
     readonly origins?: readonly InputPointer[];
   }): Promise<TaskBoard>;
   /**
+   * Take up a step on the board the run is bound to and hold it (`board-open`): a ready step on it, or a new one added
+   * for this run. Absent where no run can hold a step (outside a run): `TOOL_UNAVAILABLE`. Refusals: `takeUpStep`.
+   */
+  open?(input: { readonly node: string } | { readonly add: NodeProposal; readonly version: number | undefined }): Promise<TaskBoard>;
+  /**
+   * Put down a failed step directly under the step this run holds, so that step can succeed without it. Only a run that holds a
+   * step on this board: not holding one is `TASKBOARD_NOT_BOUND`, another board is `TASKBOARD_NOT_ASSIGNED`; the rest of
+   * the refusals are the store's (`TaskBoardStore.abandon`).
+   */
+  abandon(input: { readonly board: string; readonly version: number; readonly node: string; readonly note: string }): Promise<TaskBoard>;
+  /**
    * How an assignee reads to this run: "you (this session)", "subagent …". Not given: the bare kind and id.
    */
   name?(assignee: BoardAssignee): string;
@@ -504,10 +515,15 @@ export interface SystemToolInput {
    */
   readonly sleep?: (ms: number) => Promise<{ readonly untilMs: number; readonly ms: number }>;
   /**
-   * 这一跑绑在哪块板的哪个节点、哪一代。**板工具从这一处取**，每次现取；
-   * 没绑（或不在一条 Run 里）就是 `undefined`。是受信上下文，不是模型参数。
+   * 这一跑此刻持着哪块板的哪一步、哪一代。**板工具从这一处取**，每次现取（`board-open` 之后就是新接的那一步）；
+   * 没持步骤（只绑了板、没绑，或不在一条 Run 里）就是 `undefined`。是受信上下文，不是模型参数。
    */
   readonly collaboration?: () => RunBinding | undefined;
+  /**
+   * 这一跑绑的那张板（`startAgentRun({ collaboration })`），整跑不变。持着哪一步看 `collaboration`：绑了板不一定持着步骤。
+   * 没绑（或不在一条 Run 里）就是 `undefined`。
+   */
+  readonly boundBoard?: string;
   /**
    * 这一跑读到了哪些输入（Agent 控制面的读到记录）和它的会话：模型给的输入编号经它换成
    * `{ session: 这一跑的会话, input }`，没读到的抛 `AGENT_INPUT_NOT_READ`。没接就是这一次不在一条 Run 里跑。

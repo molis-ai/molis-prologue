@@ -10,7 +10,7 @@ import type { RunMemoryBinding } from "../../agent/core/index.js";
 import type { CreateRuntimeInput, Runtime, RuntimeState, ShutdownReceipt } from "./runtime.js";
 import type { ContinuationDriver } from "../../orchestration/core/index.js";
 import type { ParkedRuns } from "../../orchestration/core/index.js";
-import type { SystemToolInput } from "../../agent/core/index.js";
+import type { SystemToolInput, TaskBoardSurface } from "../../agent/core/index.js";
 import type { CredentialNames } from "./credential-names.js";
 import type { createModelResponses } from "../../model/core/index.js";
 import type { TypeSafeSurface } from "../../model/core/index.js";
@@ -123,10 +123,12 @@ export interface SharedToolScope {
   /** How other sessions read on the board from this run. */
   readonly name?: (assignee: BoardAssignee) => string | undefined;
   /**
-   * 这一跑绑在哪块板的哪个节点、哪一代（受信上下文，不是模型参数）。**每次现取**。没绑就没有：
+   * 这一跑此刻持着哪块板的哪一步、哪一代（受信上下文，不是模型参数）。**每次现取**。没持步骤就没有：
    * 板上的改动不带位置，也不查代次。
    */
   readonly collaboration?: () => RunBinding | undefined;
+  /** `board-open` for this run (`takeUpStep`). Not given outside a run. */
+  readonly openStep?: TaskBoardSurface["open"];
   /** 板的上界。**不给就用 Runtime 那份**；这条会话装的包配得动它。 */
   readonly boardLimits?: BoardLimits;
   /** 界面动作参数的界。**不给就用 Runtime 那份**；这条会话装的包配得动它。 */

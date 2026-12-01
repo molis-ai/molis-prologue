@@ -76,19 +76,22 @@ export const draftOf = (held: Held): Held => ({
   stored: { ...held.stored, cells: new Map(held.stored.cells) }, source: held,
 });
 /**
- * 一张板删得了吗（`remove`）：还有人在干的删不了，报 `TASKBOARD_CONFLICT`。每一条都有出口，不会永远删不掉：
- * 有没结束的步骤（先取消整张）；有步骤上还开着尝试（那一跑还在、会回来写，跑完或重启收账后就关了）；有步骤还挂着等待
- * （等待有期限，落定时会回来写这一步）或接续正在起跑（`claimed`，起完或退回 `eligible`）。只停在 `eligible` 的接续不挡：
- * 没有人在起它。只读。
+ * 一张板删得了吗（`remove`）：板上还有在跑的就删不了，报 `TASKBOARD_CONFLICT`。在跑的是：步骤上开着的尝试（`dispatching` /
+ * `running`，那一跑还在、会回来写）；结果未知、等人裁定的步骤（`needs-reconciliation`，裁定要回写这一步）；挂着的等待（落定
+ * 时回来写这一步）；已被认领的接续（`claimed`，正在起跑）。待对账按步骤的状态看、不按尝试看：尝试记成
+ * `needs-reconciliation` 之后就不再变，按它看，裁定过的板也永远删不掉。每一条都有出口：那一跑结束或重启收账、裁定把那一步
+ * 挪出 `needs-reconciliation`、等待落定、接续起完或退回。没做完但没在跑的步骤不挡——删板就是不要它们了；只停在 `eligible`
+ * 的接续也不挡，没有人在起它。只读。
  */
 export const assertRemovable = (held: Held): void => {
   const nodes = held.order.map((id) => held.nodes.get(id) as TaskNode);
-  const open = nodes.filter((node) => !isTerminal(node.state)).map((node) => node.id);
-  const running = nodes.filter((node) => node.attempts.some((one) => one.state === "dispatching" || one.state === "running")).map((node) => node.id);
-  const waiting = nodes.filter((node) => node.wait !== undefined || node.continuation?.state === "claimed").map((node) => node.id);
-  const why = open.length > 0 ? `it still has unfinished steps (${open.join(", ")}); cancel the board first`
-    : running.length > 0 ? `a run is still working on ${running.join(", ")}`
-      : waiting.length > 0 ? `${waiting.join(", ")} still ${waiting.length === 1 ? "waits" : "wait"} or ${waiting.length === 1 ? "is" : "are"} going on from a wait`
+  const named = (pick: (node: TaskNode) => boolean): string => nodes.filter(pick).map((node) => node.id).join(", ");
+  const running = named((node) => node.attempts.some((one) => one.state === "dispatching" || one.state === "running"));
+  const unknown = named((node) => node.state === "needs-reconciliation");
+  const waiting = named((node) => node.wait !== undefined || node.continuation?.state === "claimed");
+  const why = running !== "" ? `a run is still working on ${running}`
+    : unknown !== "" ? `the outcome on ${unknown} is not known yet; settle it first`
+      : waiting !== "" ? `${waiting} still wait(s) or go(es) on from a wait`
         : undefined;
   if (why !== undefined) throw createPrologueError("TASKBOARD_CONFLICT", `That board cannot be removed: ${why}. Nothing changed.`);
 };
@@ -130,7 +133,7 @@ export const handedOff = (node: TaskNode): TaskNode => {
  * 一个没做成的节点回到「还没开工」：换代（`handedOff`），上一次的结束时刻不留——它还没结束。
  */
 export const restarted = (node: TaskNode): TaskNode => {
-  const { endedAtMs: _ended, ...rest } = handedOff(node);
+  const { endedAtMs: _ended, abandoned: _putDown, ...rest } = handedOff(node);
   return { ...rest, state: "not-started" };
 };
 export const wouldCycle = (
@@ -230,13 +233,14 @@ export const moveTo = (held: Held, nodeId: string, to: NodeState, atMs?: number)
     // **A step is done only when the steps under it are**: all finished, none failed.
     const under = [...held.nodes.values()].filter((one) => one.parent === node.id);
     const open = under.filter((one) => !isTerminal(one.state)).map((one) => one.id);
-    const failed = under.filter((one) => one.state === "failed").map((one) => one.id);
+    // A failed step that was put down (`abandon`) no longer keeps the one above it from succeeding.
+    const failed = under.filter((one) => one.state === "failed" && one.abandoned === undefined).map((one) => one.id);
     if (open.length > 0 || failed.length > 0) {
       throw createPrologueError(
         "TASKBOARD_CONFLICT",
         open.length > 0
           ? `"${node.id}" still has unfinished steps under it (${open.join(", ")}); it cannot succeed yet. Nothing changed.`
-          : `A step under "${node.id}" failed (${failed.join(", ")}); it cannot succeed. Nothing changed.`,
+          : `A step under "${node.id}" failed (${failed.join(", ")}); it cannot succeed until that step is put down (board-revise change "abandon") or retried (by the app), or report "${node.id}" failed too. Nothing changed.`,
       );
     }
   }
