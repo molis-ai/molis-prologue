@@ -246,6 +246,175 @@ describe("subagent-inherit", () => {
     });
   });
 
+  /**
+   * 113-7 `A-04`：不带角色的子任务就是助理分身。父亲读记忆它就读，配方照抄父亲那份（场景、格子、事实），永不写；
+   * 工具、出网与续跑仍只收窄，永远不比父亲宽。
+   */
+  describe("不带角色的子任务是助理分身（113-7 A-04）", () => {
+    const MEM_APP = { appId: "prologue.subagent-clone-memory", appVersion: "0.1.0" };
+    const SCENE = { consumer: "test-agent", currentScene: "coding" } as const;
+    const ASK = "pnpm corepack installs";
+    const SCOPES = [{ scope: "app" as const, owner: MEM_APP.appId }];
+    /** Requests that carry the recalled memory. */
+    const recalled = (probe: MemoryHostPrepareProbe) => (probe.bodies ?? []).filter((body) => body.includes("SECRET-RECALL")).length;
+
+    async function cloneSetup(turns: readonly { frames: readonly string[] }[]) {
+      const fixture = memoryFixture(MEM_APP.appId, SCOPES, ["write", "read"]);
+      const probe: MemoryHostPrepareProbe = {};
+      const runtime = await createRuntime({
+        app: MEM_APP,
+        host: createMemoryHost({ network: { model: true }, script: { turns: turns.map((one) => ({ frames: [...one.frames] })) } }, probe),
+        preset: "local-agent", network: { model: true },
+        config: fixture.config, memoryAuthority: fixture.memoryAuthority,
+      });
+      await runtime.memory.write({ scope: "app", owner: MEM_APP.appId, text: `SECRET-RECALL ${ASK}`, origin: "user instruction" });
+      const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+      const root = await runtime.workspace.authorize({ path: "/project" });
+      const { session, collaboration } = await bound(runtime);
+      const model = { protocol: "anthropic-compatible" as const, endpoint: "https://api.anthropic.com/v1/messages", model: "primary", credentialRef: cred.ref };
+      return { runtime, probe, root, session, collaboration, model };
+    }
+
+    async function settledAll(runtime: Runtime, count: number) {
+      for (let i = 0; i < 400 && (runtime.subagents.list().length < count || runtime.subagents.list().some((one) => one.state === "running")); i += 1) {
+        await new Promise((r) => setTimeout(r, 5));
+      }
+      return runtime.subagents.list();
+    }
+
+    it("父亲读：分身照抄父亲的配方、读到父亲那条记忆、不写；续跑不给 memory 仍读，点名要写或要父亲后来才拿到的工具都被拒", { timeout: 30_000 }, async () => {
+      const facts = { goals: ["ship-the-release"] };
+      const { runtime, probe, root, session, collaboration, model } = await cloneSetup([
+        dispatch({ instruction: ASK, idempotencyKey: "kid" }), says("child done"), says("parent done"), says("parent again"), says("continued"),
+      ]);
+      try {
+        const { run } = await runtime.startAgentRun({ session, rootRef: root.ref, collaboration,
+          start: { ...model, messages: [{ role: "user", text: ASK }] },
+          agent: { idempotencyKey: "parent", mode: "build", toolNames: ["dispatch-subagent"], memory: { ...SCENE, scopes: SCOPES, facts } } });
+        expect((await terminal(run)).type).toBe("completed");
+        const [child] = await settledAll(runtime, 1);
+        expect(child!.state).toBe("completed");
+        expect(child!.envelope?.memory).toMatchObject({ recall: true, write: false, ...SCENE, scopes: SCOPES, facts });
+        // 分身自己的那次请求（只有它摆着 `board-report`；父亲的名单只有 `dispatch-subagent`）带着那条记忆。
+        const childRequests = (probe.bodies ?? []).filter((body) => body.includes('"name":"board-report"'));
+        expect(childRequests).toHaveLength(1);
+        expect(childRequests[0]).toContain("SECRET-RECALL");
+        const afterDispatch = recalled(probe);
+
+        // 父亲后来在同一条会话里拿到了 `read`；派出时冻住的那份里没有它，续跑点名照样拿不到。
+        const again = await runtime.startAgentRun({ session, rootRef: root.ref,
+          start: { ...model, messages: [{ role: "user", text: "again" }] },
+          agent: { idempotencyKey: "parent-again", mode: "build", toolNames: ["dispatch-subagent", "read"], memory: { recall: false } } });
+        expect((await terminal(again.run)).type).toBe("completed");
+        const continued = { child: child!.ref, start: { ...model, messages: [{ role: "user" as const, text: ASK }] } };
+        await expect(runtime.subagents.continue({ ...continued, agent: { idempotencyKey: "cont-read-tool", mode: "build", toolNames: ["read"] } }))
+          .rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
+        await expect(runtime.subagents.continue({ ...continued, agent: { idempotencyKey: "cont-write", mode: "build", memory: { ...SCENE, write: true } } }))
+          .rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
+
+        // 不给 memory：照派出时那份读（不绑角色的续跑起跑不再被「默认执行者不读」拦下）。
+        const events: ModelEvent[] = [];
+        const cont = await runtime.subagents.continue({ ...continued, agent: { idempotencyKey: "cont-plain", mode: "build" } });
+        cont.run.subscribe((event) => events.push(event));
+        expect((await terminal(cont.run)).type).toBe("completed");
+        expect(recalled(probe)).toBeGreaterThan(afterDispatch);
+        expect(events.some((event) => event.type === "memory-recalled" && event.injected.length > 0)).toBe(true);
+      } finally {
+        await runtime.shutdown();
+      }
+    });
+
+    it("只读分叉与分身再派的孙辈同样照抄父亲的读配方", { timeout: 30_000 }, async () => {
+      const { runtime, root, session, collaboration, model } = await cloneSetup([
+        dispatch({ instruction: ASK, idempotencyKey: "fork", cacheSafeFork: true }), says("fork done"),
+        dispatch({ instruction: ASK, idempotencyKey: "kid" }),
+        dispatch({ instruction: ASK, idempotencyKey: "grandkid" }), says("grandkid done"), says("kid done"),
+        says("parent done"),
+      ]);
+      try {
+        const { run } = await runtime.startAgentRun({ session, rootRef: root.ref, collaboration,
+          start: { ...model, messages: [{ role: "user", text: ASK }] },
+          agent: { idempotencyKey: "parent", mode: "build", toolNames: ["dispatch-subagent", "read"], memory: { ...SCENE, scopes: SCOPES } } });
+        expect((await terminal(run)).type).toBe("completed");
+        const children = await settledAll(runtime, 3);
+        expect(children).toHaveLength(3);
+        for (const one of children) {
+          expect(one.state).toBe("completed");
+          expect(one.envelope?.memory).toMatchObject({ recall: true, write: false, ...SCENE, scopes: SCOPES });
+        }
+      } finally {
+        await runtime.shutdown();
+      }
+    });
+
+    it("父亲不读（自己关掉，或它的角色不读）：分身也不读，续跑点名要读被拒", { timeout: 30_000 }, async () => {
+      const { runtime, probe, root, session, collaboration, model } = await cloneSetup([
+        dispatch({ instruction: ASK, idempotencyKey: "kid-off" }), says("child done"), says("parent done"),
+        dispatch({ instruction: ASK, idempotencyKey: "kid-silent" }), says("child done"), says("parent done"),
+      ]);
+      try {
+        runtime.characters.create({ id: "silent", name: "silent", role: "no memory", memoryPolicy: { recall: false, write: false } });
+        const silent = runtime.characters.list().find((one) => one.input.id === "silent")!.ref;
+        for (const [key, agent] of [
+          ["off", { memory: { ...SCENE, recall: false } }],
+          ["silent", { characterRef: silent, memory: { ...SCENE } }],
+        ] as const) {
+          const { run } = await runtime.startAgentRun({ session, rootRef: root.ref, collaboration,
+            start: { ...model, messages: [{ role: "user", text: ASK }] },
+            agent: { idempotencyKey: `parent-${key}`, mode: "build", toolNames: ["dispatch-subagent"], ...agent } });
+          expect((await terminal(run)).type).toBe("completed");
+        }
+        const children = await settledAll(runtime, 2);
+        expect(children).toHaveLength(2);
+        for (const one of children) {
+          expect(one.state).toBe("completed");
+          expect(one.envelope?.memory).toMatchObject({ recall: false, write: false });
+          await expect(runtime.subagents.continue({ child: one.ref, start: { ...model, messages: [{ role: "user", text: ASK }] },
+            agent: { idempotencyKey: `cont-${one.ref.id}`, mode: "build", memory: { ...SCENE, recall: true } } }))
+            .rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
+        }
+        expect(recalled(probe)).toBe(0);
+      } finally {
+        await runtime.shutdown();
+      }
+    });
+
+    it("顶层不绑角色：给了场景默认读、永不写；没给场景时点名读或点名格子都是扩权", () => {
+      const freeze = (memory: NonNullable<Parameters<typeof freezeStart>[0]["start"]["memory"]>) => freezeStart({
+        start: { idempotencyKey: "top", mode: "build", memory },
+        posture: { sandbox: "workspace-write", network: true }, assembled: { workspace: true },
+        networkCeiling: { model: true, web: false, mcp: false, hook: false }, defaultMaxTurns: 8, diagnosticCommands: [],
+        availableToolNames: ["read"],
+      });
+      expect(freeze({ ...SCENE }).memory).toMatchObject({ recall: true, write: false });
+      expect(freeze({ ...SCENE, recall: false }).memory).toMatchObject({ recall: false, write: false });
+      for (const memory of [{ ...SCENE, write: true }, { recall: true }, { scopes: SCOPES }]) {
+        expect(() => freeze(memory)).toThrow(expect.objectContaining({ code: "AGENT_START_WIDENS_ACCESS" }));
+      }
+    });
+
+    it("分身点名父亲没有的工具、要父亲没开的出网：结果里没有，不比父亲宽", async () => {
+      const runtime = await createRuntime({ app: APP, host: createMemoryHost({}), preset: "local-agent", network: { model: true }, posture: { sandbox: "workspace-write" } });
+      try {
+        const parentTools = ["read", "dispatch-subagent"];
+        const parent = freezeStart({
+          start: { idempotencyKey: "p", mode: "build", toolNames: parentTools },
+          posture: { sandbox: "workspace-write", network: true }, assembled: { workspace: true },
+          networkCeiling: { model: true, web: false, mcp: false, hook: false }, defaultMaxTurns: 8, diagnosticCommands: [],
+          availableToolNames: [...parentTools, "write"],
+        });
+        const toolEffects = new Map(runtime.systemTools.map((t) => [t.name, t.registration.effectKind] as [string, string]));
+        const clone = childEnvelope({ parentTools, systemTools: runtime.systemTools, toolEffects, frozen: parent, roleTools: [], hasPlacement: true,
+          request: { idempotencyKey: "c", instruction: "work", tools: ["read", "write"], network: { web: true } } });
+        expect(clone.effective.tools).toContain("read");
+        expect(clone.effective.tools).not.toContain("write");
+        expect(clone.effective.network.web).toBe(false);
+      } finally {
+        await runtime.shutdown();
+      }
+    });
+  });
+
   describe("只看不动的分叉、派发者自留的规划", () => {
     const STATEFUL = ["command-stop", "board-plan", "board-revise", "board-report", "board-wait", "session-create", "session-fork",
       "steer-subagent", "dispatch-subagent", "hand-off", "leave-plan"];

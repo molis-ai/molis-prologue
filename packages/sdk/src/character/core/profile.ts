@@ -126,8 +126,7 @@ const SANDBOX_WIDTH: Readonly<Record<string, number>> = {
  * 这份档案在这一跑的记忆上限。没写偏好时：这一跑装了记忆（App 给了
  * consumer 与当前场景，见 `hasMemoryScene`）就读，不写。写了就照写的来。
  *
- * 注意不对称：**绑了档案但没写记忆偏好的会读**；不绑档案的默认执行者
- * 不读（`A-04` 另议）。
+ * 不绑档案的默认执行者同一条：装了记忆就读，不写（`freezeStart`，113-7 `A-04`）。
  */
 export function memoryPolicyOf(
   input: CharacterInput,
