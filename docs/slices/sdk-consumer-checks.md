@@ -22,7 +22,7 @@
 
 生产仅 `packages/sdk/src/index.ts` 与 `packages/sdk/src/model/api/index.ts` 的类型导出。README/本合同/队列由主会话维护。
 
-测试：`approval-lands.test.ts`、`board-tools.test.ts`、`compaction-retention.test.ts`、`data-source-mutate.test.ts`、`effect-pending-recovery.live.test.ts`、`heartbeat.test.ts`、`host-headless.live.test.ts`、`mcp-http.live.test.ts`、`model-tool-names.test.ts`、`resource-gc.test.ts`、`runtime-slots.test.ts`、`scenario-pack.test.ts`、`session-pack-bindings.test.ts`、`skill-run-snapshot.test.ts`、`speech.test.ts`、`subagent-dispatch.test.ts`、`subagent-node.live.test.ts`、`subagent-workspaces.test.ts`、`workstation.test.ts`、`mcp-model-wire.live.test.ts`、`session-rewind.live.test.ts`、`requirement-marks.test.ts`（移除）、`fixtures/mcp-http-server.d.mts`、新增 `public-consumer.typecheck.ts`，均位于 `packages/sdk/test/`。
+测试：`approval-lands.test.ts`、`board-tools.test.ts`、`compaction-retention.test.ts`、`data-source-mutate.test.ts`、`effect-pending-recovery.live.test.ts`、`heartbeat.test.ts`、`host-headless.live.test.ts`、`mcp-http.live.test.ts`、`model-tool-names.test.ts`、`resource-gc.test.ts`、`runtime-slots.test.ts`、`scenario-pack.test.ts`、`session-pack-bindings.test.ts`、`skill-run-snapshot.test.ts`、`speech.test.ts`、`subagent-dispatch.test.ts`、`subagent-node.live.test.ts`、`subagent-workspaces.test.ts`、`workstation.test.ts`、`mcp-model-wire.live.test.ts`、`session-rewind.test.ts`、`requirement-marks.test.ts`（移除）、`fixtures/mcp-http-server.d.mts`、新增 `public-consumer.typecheck.ts`，均位于 `packages/sdk/test/`。
 
 不使用 `any`、大范围忽略、skip/exclude、降低 strict/typecheck 配置或宽化生产接口。故意非法输入仅在该具体负向用例标明 `@ts-expect-error` 或显式 `unknown` 边界，断言仍必须证明拒绝与无副作用。有效 fixture 按真实公共类型构造，不用断言伪造合法。
 

@@ -172,7 +172,7 @@ App → startAgentRun({ queued })
 ## 验证与完成标准
 
 1. 两份 `tsc`；SDK 构建。
-2. `vitest run`：新增 `input-queue.test.ts`（内存 Host，公开入口）；S1 的 `steer-receipts.test.ts`、`agent-control-settlement.live.test.ts`；会话续接、Run 恢复、子任务写回、AskUser 的既有用例。
+2. `vitest run`：新增 `input-queue.test.ts`（内存 Host，公开入口）；S1 的 `steer-receipts.test.ts`、`agent-control-settlement.test.ts`；会话续接、Run 恢复、子任务写回、AskUser 的既有用例。
 3. **公开入口证据**（内存 Host）：
    - 没读到的进队列、读到的不进；`from.applied` 与 `endedBy` 正确；
    - 默认不带：下一跑（含 `history:"session"`）请求体里没有原话，只有不带正文的说明，队列不变；

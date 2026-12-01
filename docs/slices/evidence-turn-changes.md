@@ -48,7 +48,7 @@ write / edit 工具 → 工作区回执 → evidence.noteChange(receipt)
 
 ## 验证与完成标准
 
-1. `tsc` 两份；`vitest run packages/sdk/test/evidence-turn-changes.test.ts packages/sdk/test/evidence-turn-changes.live.test.ts packages/sdk/test/evidence.test.ts packages/sdk/test/evidence-wiring.live.test.ts`。
+1. `tsc` 两份；`vitest run packages/sdk/test/evidence-turn-changes.test.ts packages/sdk/test/evidence-turn-changes.live.test.ts packages/sdk/test/evidence.test.ts packages/sdk/test/evidence-wiring.test.ts`。
 2. 真实 Node Host：真文件写两个，事件里的摘要等于盘上文件的 SHA-256。
 3. 变异：游标不前进（重复报）、丢摘要、循环不发，对应用例变红。
 

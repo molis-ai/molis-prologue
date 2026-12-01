@@ -27,14 +27,14 @@ Prologue 拥有 Skill 的精确定义和 Run 快照。消费 App 只登记声明
 
 生产：`packages/sdk/src/skill/core/definition.ts`、`packages/sdk/src/skill/core/index.ts`、`packages/sdk/src/skill/api/index.ts`、`packages/sdk/src/composition/core/runtime.ts`、`packages/sdk/src/composition/core/surfaces.ts`。如已有 export * 已覆盖，不改无必要 barrel。不得改其他生产文件；需要新增窄口可放当前 definition 的完整职责中，避免为单函数新建文件。
 
-测试：`packages/sdk/test/skill-run-snapshot.test.ts`、必要的现有 `skill-execute.live.test.ts` / `skill-recipe.live.test.ts`。Main 独立验收不交给 writer 改。文档、队列、README 由 Main 维护。当前 compression、tool、Host、MCP、Character 与 消费 App 生产代码不可修改。
+测试：`packages/sdk/test/skill-run-snapshot.test.ts`、必要的现有 `skill-execute.test.ts` / `skill-recipe.live.test.ts`。Main 独立验收不交给 writer 改。文档、队列、README 由 Main 维护。当前 compression、tool、Host、MCP、Character 与 消费 App 生产代码不可修改。
 
 唯一 writer 为 Grok CLI / grok-4.6 / xhigh，在当前 Prologue 的隔离副本实施。读相关 AGENTS 和上述需求；不访问任何真实凭据、`.env`、其他工作目录、Archive；不 Git 写入、安装依赖或创建 subagent。
 
 ## 验证与交付
 
 - 定向回归以真实 Runtime/工具结果验证 update、unregister、原对象嵌套修改、启动后新增版本不可见、下一次 Run 和两个 Run 交错、未选 Skill 与项目撤权。每条断言对应真实行为；不只验 clone 字段。
-- `./node_modules/.bin/vitest run packages/sdk/test/skill-run-snapshot.test.ts packages/sdk/test/skill-execute.live.test.ts packages/sdk/test/skill-recipe.live.test.ts`（先确认现有测试名，缺文件不伪造）。
+- `./node_modules/.bin/vitest run packages/sdk/test/skill-run-snapshot.test.ts packages/sdk/test/skill-execute.test.ts packages/sdk/test/skill-recipe.live.test.ts`（先确认现有测试名，缺文件不伪造）。
 - `./node_modules/.bin/tsc -p packages/sdk/tsconfig.build.json --pretty false`；完整 typecheck 的现有 14 条测试诊断不属本刀。
 - Main 用保持首请求 gate 的独立公开入口检查更新/注销和实际工具结果，然后审查 scoped diff 并集成。集成后真实 Tauri 模型调用由 消费 App 同一项继续完成。
 
