@@ -3,7 +3,7 @@ import { createRuntime, type ModelEvent } from "../src/index.js";
 import { reportsFor } from "../src/orchestration/core/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
-import { boardOf } from "./support/boards.js";
+import { boardOf, memoryRows } from "./support/boards.js";
 import { createRunBoard } from "../src/orchestration/core/taskboard.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
@@ -222,11 +222,7 @@ describe("派子任务时给它一个步骤（node）", () => {
 
 describe("按键开板", () => {
   it("空着开、同一个键回同一张、从不因步骤都结束而终止，只留最近几个已结束的，被等着的不丢，重启后照旧", async () => {
-    const rows = new Map<string, unknown>();
-    const disk = {
-      put: async (row: { id: string; value: unknown }) => { rows.set(row.id, row.value); },
-      list: async () => [...rows.values()].map((value) => ({ value })),
-    } as never;
+    const disk = memoryRows().store;
     let n = 0;
     const boards = createRunBoard(() => `p${String(++n)}`, disk);
     const board = await boards.open({ key: "project:1", keepFinished: 2 });

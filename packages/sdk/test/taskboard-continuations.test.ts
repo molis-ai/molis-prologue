@@ -691,6 +691,13 @@ describe("一个会话同时只起一轮（接续：会话忙时先放着，App 
       const doArchive = () => { if (!once) { once = true; void w.session.archive().then(archived.resolve, archived.reject); } return archived.promise; };
       if (when !== "claiming") archive = doArchive;
       else w.runtime.boards.subscribe((event) => { if (event.type === "wait" && event.nodeId === "root" && event.state === "claimed") void doArchive(); });
+      // How many times the App was asked when the claim that met the change went back to eligible. A later push (the board's
+      // `eligible` event starts one) is a new push: whether it meets the archive still under way or an archived session
+      // depends on which of two concurrent storage writes lands first, so it is not counted here.
+      let askedAtGiveBack: number | undefined;
+      w.runtime.boards.subscribe((event) => {
+        if (once && askedAtGiveBack === undefined && event.type === "wait" && event.nodeId === "root" && event.state === "eligible") askedAtGiveBack = asked;
+      });
       const { run } = await w.startOn(`k-revoked-${when}`);
       expect((await terminal(run)).type).toBe("completed");
       await until(() => w.step().state === "waiting", "the step waiting");
@@ -712,7 +719,7 @@ describe("一个会话同时只起一轮（接续：会话忙时先放着，App 
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect([w.step().state, w.step().continuation?.state, w.step().continuation?.reason, started.length]).toEqual(["waiting", "eligible", undefined, 0]);
       // Given back, it is eligible again: the App may be asked again (it answers later here), and nothing started meanwhile.
-      expect(when === "asking" ? asked >= 1 : asked === 0).toBe(true);
+      expect(when === "asking" ? asked >= 1 : askedAtGiveBack === 0).toBe(true);
       // The push that met the changed session is recorded as the SDK records one that meets it before the claim.
       expect(w.runtime.ledgerFailures.length > 0 && w.runtime.ledgerFailures.every((one) => one.kind === "continuation-failed" && one.code === "SESSION_NOT_ACTIVE")).toBe(true);
       await w.session.restore();

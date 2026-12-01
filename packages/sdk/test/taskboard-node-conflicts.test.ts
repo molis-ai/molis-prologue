@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { createRuntime, type ModelEvent, type PrologueError, type Runtime } from "../src/index.js";
-import type { StoredBoard } from "../src/orchestration/core/taskboard.js";
 import { mintRef } from "../src/kernel/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
-import { boardOf } from "./support/boards.js";
+import { boardOf, memoryRows } from "./support/boards.js";
 import { createRunBoard } from "../src/orchestration/core/taskboard.js";
 
 /*
@@ -113,18 +112,19 @@ describe("P2k 按节点判冲突：带版本的改图只看碰到的那几步", 
     await boards.report({ ref: board.ref, expectedVersion: seen, nodeId: "b", by: undefined, session: two, note: "b", atMs: 1 });
   });
 
-  it("P2k 之前落盘的步骤读回来没有这一栏：按在落盘那一版刚被改过算", async () => {
-    const legacy = (id: string, extra: object = {}) => ({ id, title: id, dependsOn: [], parent: undefined, onFailure: "block-for-human" as const, state: "ready" as const,
-      assignee: undefined, reports: [], generation: 1, attempts: [], ...extra });
-    const rows: { value: StoredBoard }[] = [{ value: { id: "old", key: "old", version: 5, nodes: [legacy("p"), legacy("q")] } as StoredBoard }];
-    const boards = createRunBoard(() => "new", { put: async () => undefined, list: async () => rows });
+  it("重开读回来，每一步改过的那一版跟着它那一格回来：旧版本只碰没变的那一步照样报得上，碰改过的照样冲突", async () => {
+    const disk = memoryRows();
+    let n = 0;
+    const first = createRunBoard(() => `b${String(++n)}`, disk.store);
+    const board = await boardOf(first, { nodes: [{ id: "p", title: "p", ...NODE }, { id: "q", title: "q", ...NODE }] });
+    const seen = board.version;
+    await first.report({ ref: board.ref, expectedVersion: seen, nodeId: "p", by: undefined, note: "改过", atMs: 1 });
+    const boards = createRunBoard(() => `c${String(++n)}`, disk.store);
     await boards.hydrate();
-    const ref = mintRef("task-board", "old");
-    expect(boards.get(ref).nodes.map((entry) => entry.changedAt)).toEqual([5, 5]);
-    expect((await refused(() => boards.report({ ref, expectedVersion: 4, nodeId: "p", by: undefined, note: "旧", atMs: 1 }))).code).toBe("TASKBOARD_CONFLICT");
-    await boards.report({ ref, expectedVersion: 5, nodeId: "p", by: undefined, note: "现在的", atMs: 1 });
-    // q has not changed since 5, though the board is at 6 now.
-    await boards.report({ ref, expectedVersion: 5, nodeId: "q", by: undefined, note: "q", atMs: 1 });
+    expect(boards.get(board.ref).nodes.map((entry) => entry.changedAt)).toEqual([seen + 1, seen]);
+    expect((await refused(() => boards.report({ ref: board.ref, expectedVersion: seen, nodeId: "p", by: undefined, note: "旧", atMs: 1 }))).code).toBe("TASKBOARD_CONFLICT");
+    // q has not changed since `seen`, though the board is past it now.
+    await boards.report({ ref: board.ref, expectedVersion: seen, nodeId: "q", by: undefined, note: "q", atMs: 1 });
   });
 });
 

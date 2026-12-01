@@ -406,37 +406,58 @@ export function boundedNote(note: string, maxChars: number): string {
   return `${note.slice(0, end)}…`;
 }
 /**
- * 这张表落盘要用到的那两件事。**只要这两样**——完整合同在 `runtime/`，
- * 从这里 import 回去会成环（§3.6）。装配根把真的那一份传进来。
+ * 这张表落盘要用到的那三件事：一次提交几行（全成或全不成，每行按自己的存储版本 CAS）、列出、删一行。**只要这三样**——
+ * 完整合同在 `runtime/`（`RegistryStore`），从这里 import 回去会成环（§3.6）。装配根把真的那一份传进来。
  */
 export interface BoardRowStore {
-  put(input: {
+  putBatch(rows: readonly {
     readonly scope: { readonly kind: "global" };
     readonly id: string;
     readonly version: number;
     readonly shape: number;
-    readonly value: StoredBoard;
-  }): Promise<unknown>;
-  list(scope: { readonly kind: "global" }): Promise<readonly { readonly value: StoredBoard }[]>;
+    readonly value: StoredBoardRow;
+    /** 这一行此刻在存储里的版本；`0` 是「还没有这一行」。 */
+    readonly expectedAt: number;
+  }[]): Promise<readonly { readonly at: number }[]>;
+  list(scope: { readonly kind: "global" }): Promise<readonly { readonly id: string; readonly at: number; readonly value: StoredBoardRow }[]>;
+  purge(scope: { readonly kind: "global" }, id: string, version: number, options: { readonly expectedAt: number }): Promise<void>;
 }
 
 
 /**
- * 落盘的那一份。
+ * 落盘的那一份：**一张板是板头一行加每格一行**（任务板重构 T5），同在一种存储里。一次改动只写板头和变了的那几格，
+ * 一次提交（`putBatch`）；裁掉的格删它那一行。
  *
- * **引用和 Map 都不直接存**：引用是这个进程铸的，Map 序列化不出来。
- * 存 id 和一份有序的节点数组，读回来时重新铸、重新建表。
+ * **引用和 Map 都不直接存**：引用是这个进程铸的，Map 序列化不出来。读回来时重新铸、重新建表。
+ * 别的形状（整板一行的旧格式、没有键的板）读回来时不认，不迁移。
  */
-export interface StoredBoard {
+export type StoredBoardRow = StoredBoardHead | StoredBoardCell;
+
+/** 板头：板本身的事实，和它有哪几格、按什么顺序。 */
+export interface StoredBoardHead {
+  readonly kind: "board";
   readonly id: string;
+  /** The key it was opened by: after a restart the same key opens it again. */
+  readonly key: string;
   readonly version: number;
-  readonly nodes: readonly TaskNode[];
-  /** The key it was opened by: after a restart the same key opens it again. A row without one is not read back. */
-  readonly key?: string;
   /** See `BoardOpening.keepFinished`. */
   readonly keepFinished?: number;
-  /** Run → 尝试索引：不随尝试列表的裁剪丢，跟节点同生命周期。 */
+  /** 各格那一行的号，按板上的顺序。读回只认这里列的格：没列的是删到一半留下的，读回时补删。 */
+  readonly cells: readonly number[];
+  /** 下一格用的号。号不复用，所以一格删不掉留下的那一行，不会被后来的格撞上。 */
+  readonly nextCell: number;
+}
+
+/** 一格：一个步骤，和只属于这一步的那几样。行号是 `<板>.<号>`。 */
+export interface StoredBoardCell {
+  readonly kind: "cell";
+  readonly board: string;
+  readonly cell: number;
+  readonly node: TaskNode;
+  /** 绑在这一步上的 Run → 尝试索引：不随尝试列表的裁剪丢，跟这一格同生命周期。 */
   readonly runs?: readonly RunEntry[];
+  /** 续跑把这一步交回孩子、还没开尝试：放回去要的那一步原来的样子。 */
+  readonly resumed?: ResumedFrom;
 }
 
 
@@ -450,7 +471,7 @@ export interface RunEntry {
 
 
 /**
- * 任务板给 App 的那一面：开板、加步骤、改状态、报进展、重试、交接、读和订阅。模型的板工具走同一组方法。
+ * 任务板给 App 的那一面：开板、加步骤、改状态、报进展、重试、交接、取消、删板、读和订阅。模型的板工具走同一组方法（删板除外）。
  * 只给主流程用的方法（开 / 绑 / 收尝试、等待、接续、续跑、重启读回、核位置）不在这里，在 `RunBoard`。
  */
 export interface TaskBoardStore {
@@ -593,6 +614,15 @@ export interface TaskBoardStore {
     readonly expectedVersion: number;
   }): Promise<TaskBoard>;
   /**
+   * 删掉一张板和它落盘的每一行；它的键空出来，再开同一个键是一张新的空板。没有这张板（含已经删过的）照样成功，什么都不做。
+   *
+   * 还有人在干的板不删，报 `TASKBOARD_CONFLICT`，板一个字节不动：有没结束的步骤（先 `cancelBoard`）、有步骤上还开着
+   * 尝试（`dispatching` / `running`，那一跑还在）、有步骤还挂着等待（`wait`）或接续已被认领（`claimed`，接续那一跑在干）。
+   * 每条拒绝都有出路：取消板、等那一跑结束、等待了结或接续交回。只等着被认领的接续（`eligible`）不拦，
+   * 待对账的尝试也不拦——已经发生的外部动作不随板删掉而撤销，结果未知的写仍在副作用链上对账。
+   */
+  remove(ref: ExactRef<"task-board">): Promise<void>;
+  /**
    * 重来一个没做成的节点（`failed`、卡住等人的 `blocked`、被取消的 `cancelled`）：回到「没开工」（依赖满足就 `ready`），
    * 代次加一（原来那一跑的迟到写被拒），前一次尝试保留，留一条进展说明（可以是空串，超长截断）。
    * 结果未知的（`needs-reconciliation`）先核对，不走这里；成功的不重来。
@@ -631,8 +661,8 @@ export interface TaskBoardStore {
 }
 
 /**
- * 主流程碰板的唯一窄口（任务板重构 T2）：App 那一面全有，再加只给主流程用的 13 个方法。
- * 装配根拿着它；`runtime.boards` 给 App 的是从它收窄出来的 `TaskBoardStore`，运行时就没有这 13 个方法。
+ * 主流程碰板的唯一窄口（任务板重构 T2）：App 那一面全有，再加只给主流程用的 14 个方法。
+ * 装配根拿着它；`runtime.boards` 给 App 的是从它收窄出来的 `TaskBoardStore`，运行时就没有这 14 个方法。
  */
 export interface RunBoard extends TaskBoardStore {
   /** 把落盘的那份读回来。**重启后先调它。** */
@@ -813,6 +843,10 @@ export interface RunBoard extends TaskBoardStore {
     readonly limits?: BoardLimits;
   }): Promise<TaskBoard>;
   /**
+   * 续跑把哪几步交回了孩子、还没开尝试（读回来的也算）：重启后这几步的那一跑不会再起来，按 `abandonResume` 放回去。只读。
+   */
+  unstartedResumes(): readonly { readonly ref: ExactRef<"task-board">; readonly nodeId: string; readonly generation: number }[];
+  /**
    * 这个位置还认不认：`ref` 板上的 `scope.node` 还在、代次没变，否则报 `TASKBOARD_STALE_GENERATION`。只读、同步。
    *
    * 改的不是这个节点所在的那块板时（例如一跑绑在项目板的节点上，却要写它自己新开的计划板），
@@ -835,6 +869,8 @@ export
   /** 有人报了一条。**不带那句说明**——事件里只有身份和状态。 */
   | { readonly type: "node-reported"; readonly nodeId: string }
   | { readonly type: "board-cancelled" }
+  /** 整张板删掉了（`remove`）：之后读它报 `TASKBOARD_NOT_FOUND`。 */
+  | { readonly type: "board-removed" }
   /** 一次执行尝试开了、绑了 Run 或收场了。**不带原因的正文。** */
   | { readonly type: "attempt"; readonly nodeId: string; readonly attempt: string; readonly state: AttemptState }
   /** 一个失败的节点被重试。 */
@@ -865,17 +901,23 @@ export
   runs: Map<string, RunEntry>;
   /**
    * 续跑交回孩子之前那一步的样子，按节点记，带续跑换到的那一代。续跑一次尝试都没开成时（`abandonResume`）按它放回去。
-   * 那一步开了尝试（续跑起来了）或被裁掉时删掉。
-   *
-   * 只在本进程。续跑交回之后、起跑之前进程没了，重启后那一步停在「交回了孩子、没有尝试」，会挂住父步骤；这条记录跟着
-   * 每格一行落盘、重启时放回，归任务板重构 T5（docs/slices/taskboard-refactor.md）。
+   * 那一步开了尝试（续跑起来了）、换了代或被裁掉时删掉。随那一格落盘：续跑交回之后、起跑之前进程没了，重启后放回去
+   * （`attempt-recovery.ts` 的 `restoreUnstartedResumes`）。
    */
   resumed: Map<string, ResumedFrom>;
-  /** 一次改图的草稿：它是哪一张在用的板的副本。落盘成功才换进那一张。 */
+  /** 落盘的那一份在存储里的样子。没有存储时照样记，只是不用。 */
+  stored: StoredState;
+  /** 一次改图的草稿：它是哪一张在用的板的副本。落盘成功才换进那一张；只写和它比变了的格。 */
   readonly source?: Held;
 }
-/** 续跑之前那一步的状态与负责人。 */
-interface ResumedFrom {
+/** 板头那一行与各格那一行此刻的存储版本（`0`：还没写过），各格的号，下一格用的号。 */
+export interface StoredState {
+  head: number;
+  nextCell: number;
+  readonly cells: Map<string, { readonly cell: number; readonly at: number }>;
+}
+/** 续跑之前那一步的状态与负责人，带续跑换到的那一代。 */
+export interface ResumedFrom {
   readonly generation: number;
   readonly state: NodeState;
   readonly assignee: BoardAssignee | undefined;

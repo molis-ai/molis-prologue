@@ -13,7 +13,7 @@ export function assertChildInputAuthority(boards: RunBoard, registry: SubagentRe
 
 /**
  * Whether a board change can touch the authority of a run bound to `binding`: the step itself, a step above it (its
- * dispatchers' steps sit there on the same board), or the whole board being cancelled. Anything else is skipped, so a busy
+ * dispatchers' steps sit there on the same board), or the whole board being cancelled or removed. Anything else is skipped, so a busy
  * board does not re-check every watched child on every change.
  *
  * Two sources describe the same chain: `assertSubagentAuthority` walks the dispatch chain in the registry, this walks the
@@ -23,7 +23,7 @@ export function assertChildInputAuthority(boards: RunBoard, registry: SubagentRe
  */
 function touchesAuthority(boards: RunBoard, binding: Pick<RunBinding, "board" | "node">, event: BoardEvent): boolean {
   if (event.board !== binding.board) return false;
-  if (event.type === "board-cancelled") return true;
+  if (event.type === "board-cancelled" || event.type === "board-removed") return true;
   let nodes: readonly TaskNode[];
   try {
     nodes = boards.get(mintRef("task-board", binding.board)).nodes;

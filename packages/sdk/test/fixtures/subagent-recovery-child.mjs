@@ -4,13 +4,16 @@ import { createMemoryHost } from "../../dist/testing/api/index.js";
 import { join } from "node:path";
 
 const [temp, mode] = process.argv.slice(2);
+// "resumed" runs the "completed" producer, then continues the finished child and stops every storage write once the step is
+// handed back to it: the process is left between the continuation taking the step and its first attempt.
+const completes = mode === "completed" || mode === "resumed";
 const app = { appId: "prologue.subagent-recovery.live", appVersion: "0.1.0" };
 const actual = createNodeHost({ storageRoot: join(temp, "store") });
 const memory = createMemoryHost({
   network: { model: true },
   script: {
     turns:
-      mode === "completed"
+      completes
         ? [
             {
               frames: [
@@ -69,6 +72,21 @@ for (const name of [
 ]) {
   host[name] = memory[name];
 }
+let frozen = false;
+if (mode === "resumed") {
+  const writes = new Set(["commit", "commitBatch", "commitGuarded", "remove", "purge", "discard"]);
+  host.storage = new Proxy(actual.storage, {
+    get(target, name) {
+      const value = Reflect.get(target, name, target);
+      if (typeof value !== "function") return value;
+      if (!writes.has(name)) return value.bind(target);
+      return async (...args) => {
+        if (frozen) await new Promise(() => {});
+        return value.apply(target, args);
+      };
+    },
+  });
+}
 if (mode === "running") {
   host.prepareModelNetwork = async (input) => {
     const prepared = await memory.prepareModelNetwork(input);
@@ -94,7 +112,7 @@ const runtime = await createRuntime({
   rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
   config: { orchestration: { subagent: { maxDepth: 1, maxConcurrent: 3 } } },
 });
-if (mode === "completed") {
+if (completes) {
   runtime.characters.create({
     id: "reviewer",
     name: "Reviewer",
@@ -133,17 +151,21 @@ const report = async () => {
   if (handle === undefined) {
     throw new Error("Producer never registered a child");
   }
+  const step = handle.authority === undefined ? undefined
+    : runtime.boards.get(handle.authority.board).nodes.find((node) => node.id === handle.authority.node);
   process.stdout.write(
     JSON.stringify({
       parentSession: session.ref,
       parentRun: run.ref,
       parentKey,
       handle,
+      step,
     }) + "\n",
   );
+  return handle;
 };
 
-if (mode === "completed") {
+if (completes) {
   await new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error("fixture run did not complete")), 15_000);
     run.subscribe((event) => {
@@ -157,9 +179,30 @@ if (mode === "completed") {
       }
     });
   });
-  await report();
-  await runtime.shutdown();
-  process.exit(0);
+  const handle = await report();
+  if (mode === "completed") {
+    await runtime.shutdown();
+    process.exit(0);
+  }
+  // The step is back with the child once the resume lands; from then on nothing reaches the disk, the first attempt included.
+  runtime.boards.subscribe((event) => {
+    if (frozen || event.board !== handle.authority.board.id || event.nodeId !== handle.authority.node) return;
+    frozen = true;
+    process.stdout.write("resumed\n");
+  });
+  void runtime.subagents.continue({
+    child: handle.ref,
+    start: {
+      protocol: "openai-compatible",
+      endpoint: "https://example.com/v1/chat/completions",
+      model: "local-script",
+      credentialRef: credential.ref,
+      messages: [{ role: "user", text: "Go on." }],
+    },
+    agent: { mode: "build" },
+  }).catch((error) => {
+    process.stderr.write(`continue failed: ${String(error?.code ?? error)}\n`);
+  });
 } else {
   await new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error("child was not registered")), 15_000);

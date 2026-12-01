@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { createRuntime, type ExactRef, type Runtime, type SubagentHandle } from "../src/index.js";
+import { createRuntime, type ExactRef, type Runtime, type SubagentHandle, type TaskNode } from "../src/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
 import { createNodeHost } from "../src/node.js";
 import { boardOf } from "./support/boards.js";
@@ -146,6 +146,59 @@ describe("RECOVER-02 真的被杀掉的进程：孩子被截断、没有结果�
       expect(resolved.nodes.find((node) => node.id === kid.id)?.state).toBe("ready");
     } finally {
       await runtime.shutdown();
+    }
+  }, 60_000);
+});
+
+describe("RECOVER-03 续跑把步骤交回孩子之后、起跑之前进程没了（任务板重构 T5，真实 Node Host）", () => {
+  it("SIGKILL 停在「交回了孩子、没有尝试」的进程；重开后那一步放回续跑之前的样子（只多一代和一条进展），登记表跟着记下新一代；再重开不再动", async () => {
+    dir = mkdtempSync(join(tmpdir(), "attempt-recovery-resume-"));
+    mkdirSync(join(dir, "project"));
+    const child = spawn(process.execPath, [CHILD, dir, "resumed"], { stdio: ["ignore", "pipe", "pipe"] });
+    let report: { readonly handle: SubagentHandle; readonly step: TaskNode };
+    try {
+      report = await new Promise((resolve, reject) => {
+        let out = "";
+        let err = "";
+        const timer = setTimeout(() => reject(new Error(`producer did not reach its boundary: ${err.slice(-600)}`)), 20_000);
+        child.stderr?.on("data", (chunk) => { err += chunk; });
+        child.stdout?.on("data", (chunk) => {
+          out += chunk;
+          const lines = out.split("\n");
+          if (lines.length > 2 && lines[1] === "resumed") {
+            clearTimeout(timer);
+            resolve(JSON.parse(lines[0]!) as { handle: SubagentHandle; step: TaskNode });
+          }
+        });
+        child.once("exit", (code) => { clearTimeout(timer); reject(new Error(`producer exited early: ${String(code)} ${err.slice(-600)}`)); });
+      });
+    } finally {
+      await stop(child);
+    }
+
+    const before = report.step;
+    const authority = report.handle.authority!;
+    let version: number;
+    const runtime = await open(join(dir, "store"));
+    try {
+      const step = runtime.boards.get(authority.board).nodes.find((node) => node.id === authority.node)!;
+      // Back to what it was before the continuation took it — state, holder, end time — with one generation and one note more.
+      expect(step).toMatchObject({ state: before.state, assignee: before.assignee, generation: before.generation + 1, attempts: before.attempts });
+      expect(step.endedAtMs).toBe(before.endedAtMs);
+      expect(step.reports.at(-1)).toMatchObject({ note: "the continuation did not start before a restart" });
+      // The registry follows the step to its new generation, as after a continuation refused online.
+      const handle = runtime.subagents.list().find((one) => one.ref.id === report.handle.ref.id)!;
+      expect(handle.authority).toMatchObject({ board: { id: authority.board.id }, node: authority.node, generation: step.generation });
+      expect(runtime.ledgerFailures).toEqual([]);
+      version = runtime.boards.get(authority.board).version;
+    } finally {
+      await runtime.shutdown();
+    }
+    const again = await open(join(dir, "store"));
+    try {
+      expect(again.boards.get(authority.board).version).toBe(version);
+    } finally {
+      await again.shutdown();
     }
   }, 60_000);
 });

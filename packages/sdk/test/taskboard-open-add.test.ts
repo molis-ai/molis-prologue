@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { createRuntime, type NodeProposal, type PrologueError, type TaskBoard } from "../src/index.js";
-import type { StoredBoard } from "../src/orchestration/core/taskboard.js";
+import type { StoredBoardCell, StoredBoardRow } from "../src/orchestration/core/taskboard-contract.js";
 import { mintRef } from "../src/kernel/core/index.js";
 import { createRunBoard, type RunBoard } from "../src/orchestration/core/taskboard.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
+import { memoryRows } from "./support/boards.js";
 
 /*
  * 一种板（T1）：按键开、整组加、父步骤等底下的步骤、取消带走底下没做完的、整张板不再有终态。
@@ -46,28 +47,15 @@ describe("按键开板", () => {
   });
 
   it("同一个键同时开三次、第一次落盘失败：失败的那次报错，另两次只长一张", async () => {
-    let puts = 0;
     let n = 0;
-    const boards = createRunBoard(() => `b${String(++n)}`, {
-      put: async () => { puts += 1; if (puts === 1) throw new Error("disk full"); },
-      list: async () => [],
-    });
+    const disk = memoryRows({ fail: (batch) => batch === 1 });
+    const boards = createRunBoard(() => `b${String(++n)}`, disk.store);
     const [a, b, c] = await Promise.allSettled([boards.open({ key: "same" }), boards.open({ key: "same" }), boards.open({ key: "same" })]);
     expect(a.status).toBe("rejected");
     if (b.status !== "fulfilled" || c.status !== "fulfilled") throw new Error("Expected the later opens to succeed.");
     expect(b.value.ref.id).toBe(c.value.ref.id);
     expect(boards.refs().map((ref) => ref.id)).toEqual([b.value.ref.id]);
-  });
-
-  it("没有键的旧板读回来时跳过，不迁移；有键的照常回来", async () => {
-    const rows: { value: StoredBoard }[] = [
-      { value: { id: "old", version: 3, nodes: [] } },
-      { value: { id: "kept", key: "kept", version: 2, nodes: [] } },
-    ];
-    const boards = createRunBoard(() => "new", { put: async () => undefined, list: async () => rows });
-    await boards.hydrate();
-    expect((await refused(() => boards.get(mintRef("task-board", "old")))).code).toBe("TASKBOARD_NOT_FOUND");
-    expect((await boards.open({ key: "kept" })).ref.id).toBe("kept");
+    expect([...disk.rows.keys()]).toEqual([b.value.ref.id]);
   });
 });
 
@@ -208,19 +196,210 @@ describe("尝试与报进展", () => {
   });
 });
 
-describe("App 那一面（T2）", () => {
-  it("runtime.boards 上只有 App 的 15 个方法；主流程那 13 个在运行时就不在上面", async () => {
+describe("App 那一面（T2、T5）", () => {
+  it("runtime.boards 上只有 App 的 16 个方法；主流程那 14 个在运行时就不在上面", async () => {
     const runtime = await createRuntime({ app: { appId: "prologue.harness", appVersion: "0.1.0" }, host: createMemoryHost() });
     try {
       expect(Object.keys(runtime.boards).sort()).toEqual([
-        "add", "assignedTo", "attemptOf", "cancelBoard", "get", "handOver", "open", "page", "reassign", "refs", "report", "retry", "rewire", "subscribe", "transition",
+        "add", "assignedTo", "attemptOf", "cancelBoard", "get", "handOver", "open", "page", "reassign", "refs", "remove", "report", "retry", "rewire",
+        "subscribe", "transition",
       ]);
       for (const name of ["hydrate", "beginAttempt", "bindAttempt", "settleAttempt", "reserveAttempt", "armWait", "settleWait", "claimContinuation",
-        "releaseContinuation", "beginContinuation", "resume", "abandonResume", "assertScope"]) {
+        "releaseContinuation", "beginContinuation", "resume", "abandonResume", "unstartedResumes", "assertScope"]) {
         expect(name in runtime.boards, name).toBe(false);
       }
     } finally {
       await runtime.shutdown();
     }
+  });
+});
+
+describe("每格单独一行（T5）", () => {
+  const rowsOf = (rows: ReturnType<typeof memoryRows>["rows"], board: TaskBoard) =>
+    [...rows].filter(([, row]) => row.value.kind === "board" ? row.value.id === board.ref.id : row.value.board === board.ref.id).map(([id]) => id).sort();
+
+  it("一次改动是板头加变了的那几格、一次提交；没变的格不写", async () => {
+    const disk = memoryRows();
+    let n = 0;
+    const boards = createRunBoard(() => `b${String(++n)}`, disk.store);
+    const board = await boards.open({ key: "k" });
+    expect(disk.writes).toEqual([[board.ref.id]]);
+    const added = await boards.add({ ref: board.ref, expectedVersion: board.version, nodes: [step("a"), step("b"), step("c")] });
+    expect(disk.writes[1]).toEqual([board.ref.id, `${board.ref.id}.1`, `${board.ref.id}.2`, `${board.ref.id}.3`]);
+    await boards.report({ ref: board.ref, expectedVersion: added.version, nodeId: "b", by: undefined, note: "b", atMs: 1 });
+    expect(disk.writes[2]).toEqual([board.ref.id, `${board.ref.id}.2`]);
+    expect(disk.writes).toHaveLength(3);
+  });
+
+  it("裁掉的格删它那一行；格的号不复用，后来同名的步骤落在新的一行", async () => {
+    const disk = memoryRows();
+    let n = 0;
+    const boards = createRunBoard(() => `b${String(++n)}`, disk.store);
+    const empty = await boards.open({ key: "k", keepFinished: 0 });
+    let board = await boards.add({ ref: empty.ref, expectedVersion: empty.version, nodes: [step("a"), step("b")] });
+    board = await finish(boards, board, "a");
+    expect(board.nodes.map((node) => node.id)).toEqual(["b"]);
+    expect(disk.purged).toEqual([`${board.ref.id}.1`]);
+    board = await boards.add({ ref: board.ref, expectedVersion: board.version, nodes: [step("a")] });
+    expect(rowsOf(disk.rows, board)).toEqual([board.ref.id, `${board.ref.id}.2`, `${board.ref.id}.3`]);
+    const reread = createRunBoard(() => "unused", disk.store);
+    await reread.hydrate();
+    expect(reread.get(board.ref)).toEqual(boards.get(board.ref));
+  });
+
+  it("重开读回来是同一张板：同一个键、步骤与顺序、Run 索引；接着改照样只写变了的格", async () => {
+    const disk = memoryRows();
+    let n = 0;
+    const first = createRunBoard(() => `b${String(++n)}`, disk.store);
+    let board = await opened(first, [step("p"), step("q")]);
+    board = await first.beginAttempt({ ref: board.ref, expectedVersion: board.version, nodeId: "p", attempt: { session: one, requestKey: "start:p", run: mintRef("run", "r-1") }, atMs: 1 });
+    const second = createRunBoard(() => `c${String(++n)}`, disk.store);
+    await second.hydrate();
+    expect(second.get(board.ref)).toEqual(board);
+    expect(second.attemptOf(mintRef("run", "r-1"))).toMatchObject({ board: board.ref, node: "p", generation: 1 });
+    expect((await second.open({ key: "k" })).ref.id).toBe(board.ref.id);
+    const writes = disk.writes.length;
+    await second.report({ ref: board.ref, expectedVersion: board.version, nodeId: "q", by: undefined, note: "q", atMs: 1 });
+    expect(disk.writes.slice(writes)).toEqual([[board.ref.id, `${board.ref.id}.2`]]);
+  });
+
+  it("别的形状（整板一行的旧格式，有键没键都一样）读回来时不认，不迁移", async () => {
+    const disk = memoryRows();
+    for (const [id, key] of [["old", undefined], ["keyed", "keyed"]] as const) {
+      disk.rows.set(id, { at: 1, value: { id, version: 3, nodes: [], ...(key === undefined ? {} : { key }) } as unknown as StoredBoardRow });
+    }
+    const boards = createRunBoard(() => "new", disk.store);
+    await boards.hydrate();
+    expect(boards.refs()).toEqual([]);
+    expect((await boards.open({ key: "keyed" })).ref.id).toBe("new");
+  });
+
+  it("板头列着、盘上却没有的格：读回报 STORAGE_RECONCILE_REQUIRED（同一次提交落下的，缺了是存储坏了）", async () => {
+    const disk = memoryRows();
+    const boards = createRunBoard(() => "b1", disk.store);
+    await opened(boards, [step("a")]);
+    disk.rows.delete("b1.1");
+    const error = await refused(() => createRunBoard(() => "unused", disk.store).hydrate());
+    expect(error.code).toBe("STORAGE_RECONCILE_REQUIRED");
+  });
+
+  it("没有板头认领的格（删到一半留下的）读回时补删，不进任何一张板", async () => {
+    const disk = memoryRows();
+    const boards = createRunBoard(() => "b1", disk.store);
+    const board = await opened(boards, [step("a")]);
+    const cell = disk.rows.get("b1.1")!;
+    disk.rows.set("b1.9", { at: 1, value: { ...(cell.value as StoredBoardCell), cell: 9 } });
+    disk.rows.set("gone.1", { at: 1, value: { ...(cell.value as StoredBoardCell), board: "gone" } });
+    const reread = createRunBoard(() => "unused", disk.store);
+    await reread.hydrate();
+    expect(reread.get(board.ref)).toEqual(board);
+    expect(reread.refs().map((ref) => ref.id)).toEqual(["b1"]);
+    expect(disk.purged.sort()).toEqual(["b1.9", "gone.1"]);
+  });
+
+  it("续跑记录随那一格落盘：交回孩子之后重开，读得到、放得回去；开过尝试的不再留", async () => {
+    const disk = memoryRows();
+    let n = 0;
+    const first = createRunBoard(() => `b${String(++n)}`, disk.store);
+    let board = await opened(first, [step("done", { assignee: two }), step("open")]);
+    board = await finish(first, board, "done");
+    await first.resume({ ref: board.ref, nodeId: "done", session: one, note: "continue", atMs: 5 });
+    await first.resume({ ref: board.ref, nodeId: "open", session: one, note: "continue", atMs: 5 });
+    board = await first.beginAttempt({ ref: board.ref, nodeId: "open", attempt: { session: one, requestKey: "start:open" }, atMs: 6 });
+    const second = createRunBoard(() => `c${String(++n)}`, disk.store);
+    await second.hydrate();
+    expect(second.unstartedResumes()).toEqual([{ ref: board.ref, nodeId: "done", generation: 2 }]);
+    const back = await second.abandonResume({ ref: board.ref, nodeId: "done", generation: 2, note: "restarted", atMs: 7 });
+    expect(back.nodes.find((node) => node.id === "done")).toMatchObject({ state: "succeeded", assignee: two, generation: 2 });
+    expect(second.unstartedResumes()).toEqual([]);
+    const third = createRunBoard(() => `d${String(++n)}`, disk.store);
+    await third.hydrate();
+    expect(third.unstartedResumes()).toEqual([]);
+  });
+
+  it("续跑交回之后那一步换了代（交接、改派、取消、重试），续跑记录随之删掉：没有可放回的了", async () => {
+    const boards = createRunBoard(() => "b1", memoryRows().store);
+    let board = await opened(boards, [step("a")]);
+    board = await boards.resume({ ref: board.ref, nodeId: "a", session: one, note: "continue", atMs: 1 });
+    expect(boards.unstartedResumes()).toEqual([{ ref: board.ref, nodeId: "a", generation: 2 }]);
+    await boards.handOver({ ref: board.ref, expectedVersion: board.version, nodeId: "a", from: one, to: two, note: "", atMs: 2 });
+    expect(boards.unstartedResumes()).toEqual([]);
+  });
+});
+
+describe("删板（T5）", () => {
+  it("删掉板与它的每一行；键空出来再开是一张新的空板；再删一次照样成功；订阅收到 board-removed", async () => {
+    const disk = memoryRows();
+    let n = 0;
+    const boards = createRunBoard(() => `b${String(++n)}`, disk.store);
+    let board = await opened(boards, [step("a"), step("b")]);
+    board = await boards.beginAttempt({ ref: board.ref, nodeId: "a", attempt: { session: one, requestKey: "start:a", run: mintRef("run", "r-a") }, atMs: 1 });
+    board = await boards.transition({ ref: board.ref, nodeId: "a", to: "running" });
+    board = await boards.settleAttempt({ ref: board.ref, nodeId: "a", attemptId: board.nodes[0]!.attempts[0]!.id, state: "settled", atMs: 2 });
+    board = await boards.cancelBoard({ ref: board.ref, expectedVersion: board.version });
+    const events: string[] = [];
+    boards.subscribe((event) => events.push(`${event.type} ${event.board}`));
+    await boards.remove(board.ref);
+    expect(events).toEqual([`board-removed ${board.ref.id}`]);
+    expect((await refused(() => boards.get(board.ref))).code).toBe("TASKBOARD_NOT_FOUND");
+    expect(boards.refs()).toEqual([]);
+    expect(boards.attemptOf(mintRef("run", "r-a"))).toBeUndefined();
+    expect(disk.rows.size).toBe(0);
+    await boards.remove(board.ref);
+    const again = await boards.open({ key: "k" });
+    expect(again.ref.id).not.toBe(board.ref.id);
+    expect(again).toMatchObject({ version: 1, nodes: [] });
+    const reread = createRunBoard(() => "unused", disk.store);
+    await reread.hydrate();
+    expect(reread.refs().map((ref) => ref.id)).toEqual([again.ref.id]);
+  });
+
+  it("有没结束的步骤不删：冲突、说出是哪几步，板与盘上一个字节不动", async () => {
+    const disk = memoryRows();
+    const boards = createRunBoard(() => "b1", disk.store);
+    const board = await opened(boards, [step("a"), step("b")]);
+    const before = structuredClone([...disk.rows]);
+    const error = await refused(() => boards.remove(board.ref));
+    expect(error.code).toBe("TASKBOARD_CONFLICT");
+    expect(error.message).toContain("unfinished steps (a, b); cancel the board first");
+    expect(boards.get(board.ref)).toEqual(board);
+    expect([...disk.rows]).toEqual(before);
+  });
+
+  it("取消之后还有一跑开着尝试的不删（那一跑还会回来写）；它收场之后才删得了", async () => {
+    const boards = store();
+    let board = await opened(boards, [step("a")]);
+    board = await boards.beginAttempt({ ref: board.ref, nodeId: "a", attempt: { session: one, requestKey: "start:a", run: mintRef("run", "r-a") }, atMs: 1 });
+    board = await boards.cancelBoard({ ref: board.ref, expectedVersion: board.version });
+    const error = await refused(() => boards.remove(board.ref));
+    expect(error.code).toBe("TASKBOARD_CONFLICT");
+    expect(error.message).toContain("a run is still working on a");
+    expect(boards.get(board.ref)).toEqual(board);
+    await boards.settleAttempt({ ref: board.ref, nodeId: "a", attemptId: board.nodes[0]!.attempts[0]!.id, state: "settled", atMs: 2 });
+    await boards.remove(board.ref);
+    expect(boards.refs()).toEqual([]);
+  });
+
+  it("还挂着等待、或接续正在起跑（claimed）的不删；接续只停在 eligible 的不挡", async () => {
+    const boards = store();
+    let board = await opened(boards, [step("a")]);
+    board = await boards.transition({ ref: board.ref, nodeId: "a", to: "running" });
+    const wait = mintRef("wait", "w-1");
+    board = await boards.armWait({ ref: board.ref, scope: { node: "a", generation: 1 }, wait, target: one, auto: true });
+    board = await boards.transition({ ref: board.ref, nodeId: "a", to: "succeeded" });
+    const waiting = await refused(() => boards.remove(board.ref));
+    expect(waiting.code).toBe("TASKBOARD_CONFLICT");
+    expect(waiting.message).toContain("a still waits or is going on from a wait");
+    expect(boards.get(board.ref)).toEqual(board);
+    board = await boards.settleWait({ ref: board.ref, nodeId: "a", wait, outcome: "satisfied", onFailure: "block" });
+    const eligible = board.nodes[0]!.continuation!;
+    expect(eligible.state).toBe("eligible");
+    board = await boards.claimContinuation({ ref: board.ref, nodeId: "a", revision: eligible.revision, claim: { mode: "start" } });
+    const claimed = await refused(() => boards.remove(board.ref));
+    expect(claimed.code).toBe("TASKBOARD_CONFLICT");
+    expect(boards.get(board.ref)).toEqual(board);
+    await boards.releaseContinuation({ ref: board.ref, nodeId: "a", revision: eligible.revision + 1, to: "eligible" });
+    await boards.remove(board.ref);
+    expect(boards.refs()).toEqual([]);
   });
 });

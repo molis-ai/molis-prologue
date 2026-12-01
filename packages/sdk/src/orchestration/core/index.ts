@@ -125,7 +125,7 @@ export {
   MAX_BOARD_INPUT_REFS,
   MAX_BOARD_PAGE,
   type NodeState,
-  type StoredBoard,
+  type StoredBoardRow,
   type TaskBoard,
   type RunBoard,
   type TaskBoardStore,

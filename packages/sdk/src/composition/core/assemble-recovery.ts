@@ -164,7 +164,8 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
   subagentRegistry.refreshCurrentProjection();
   await recoverSubagentMessages(scope);
   // 板上没收场的尝试在这里关账：Run 不会复活，所以不留永远 `running` 的尝试。被截断的跑只有带着结果未知的写才进对账。
-  await recoverAttempts({ boards, unfinishedRunIds, parkedRunIds: new Set(parkedRuns.byRun.keys()), nowMs: await clockMs(), ledgerFailures,
+  // 续跑交回孩子、还没起跑的那几步放回续跑之前的样子（登记表里那个孩子跟着记下新一代）。
+  await recoverAttempts({ boards, unfinishedRunIds, parkedRunIds: new Set(parkedRuns.byRun.keys()), subagents: subagentRegistry, nowMs: await clockMs(), ledgerFailures,
     unknownWrites: unknownWritesCheck(effects, scope.sessionTreeEdges) });
   // Continuations claimed when the process went: one whose run was bound is started, the rest go back to eligible (only the
   // board moves here; they go on once the handle is out, see createRuntime).

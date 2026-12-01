@@ -197,25 +197,26 @@ describe("taskboard-generation", () => {
       }
     }, 30_000);
 
-    it("P2b 之前存下的板读回来：没有代次和尝试的节点是第 1 代、没有尝试，可以接着开尝试", async () => {
+    it("每格一行之前（整板一行）存下的板读回来时不认，不迁移：Runtime 照常起来，同一个键开出一张新的空板（T5）", async () => {
       const seed = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
       try {
         const host = createNodeHost({ storageRoot: root });
         const rows = createRegistryStore<unknown>({ store: new ScopedStorage(host.storage, seed.identity), kind: "taskboards" });
         await rows.put({ scope: { kind: "global" }, id: "old-board", version: 1, shape: 1, value: {
           id: "old-board", key: "old-board", version: 3,
-          nodes: [{ id: "x", title: "x", dependsOn: [], parent: undefined, onFailure: "block-for-human", state: "ready", assignee: undefined, reports: [] }],
+          nodes: [{ id: "x", title: "x", dependsOn: [], parent: undefined, onFailure: "block-for-human", state: "ready", assignee: undefined, reports: [],
+            generation: 1, attempts: [] }],
         } });
       } finally {
         await seed.shutdown();
       }
       const reopened = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
       try {
-        const board = reopened.boards.get(mintRef("task-board", "old-board"));
-        expect(board.nodes[0]).toMatchObject({ id: "x", generation: 1, attempts: [] });
-        const next = await runBoardOf(reopened).beginAttempt({ ref: board.ref, expectedVersion: board.version, nodeId: "x",
-          attempt: { session: mintRef("session", "s-1"), requestKey: "k" }, atMs: 1 });
-        expect(next.nodes[0]?.attempts).toHaveLength(1);
+        expect(() => reopened.boards.get(mintRef("task-board", "old-board"))).toThrow(expect.objectContaining({ code: "TASKBOARD_NOT_FOUND" }));
+        const opened = await reopened.boards.open({ key: "old-board" });
+        expect(opened.ref.id).not.toBe("old-board");
+        expect(opened).toMatchObject({ version: 1, nodes: [] });
+        expect(reopened.ledgerFailures).toEqual([]);
       } finally {
         await reopened.shutdown();
       }

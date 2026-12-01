@@ -203,6 +203,10 @@ App 若按错误码分支，要改：
 - **换包前置：任务板重构 T4 必须在换包前合入。** T1 起 `board-plan` 能点名任何一张板，跨板交办的规则（`createRuntime({ boardAccess })`）到 T4 才有；只换到 T1–T3 的包，模型就能往不相干的板上加步骤。
 - **换包前置：派子任务一笔写必须在换包前合入**（任务板重构 T3 之后，随 T4 或单开小 PR）：加孩子那一步与开尝试合成一次写入。
 
+**任务板重构 T5 [taskboard-cell-rows](./slimming-batch-113-work-swap/taskboard-cell-rows.md)**
+- `BoardChange` 新增 `{ type: "board-removed" }`：对板事件类型穷举判断的代码要收它。
+- 板落盘改成板头一行加每一步一行，旧的整板一行格式不认、不迁移：换包前存下的板读回来时跳过。
+
 ## B. 行为变了
 
 ### 审批与权限
@@ -491,6 +495,7 @@ App 若按错误码分支，要改：
 | [assistant-clone-memory](./slimming-batch-113-work-swap/assistant-clone-memory.md) | `A-04` 记忆部分，换包前补做 | 不带角色的子任务是助理分身，父亲读记忆就读（照抄配方，永不写）；顶层不绑角色、给了场景的 Run 也默认读。 |
 | [taskboard-one-board](./slimming-batch-113-work-swap/taskboard-one-board.md) | 任务板重构 T1 | 只有一种板，没有终态：`open({ key })` + 整组 `add` 取代 `admit` / `addNode`；父步骤等底下的步骤；删 `TASKBOARD_TERMINAL`。 |
 | [taskboard-run-board](./slimming-batch-113-work-swap/taskboard-run-board.md) | 任务板重构 T2 | `runtime.boards` 只剩 App 那一面，主流程的 13 个方法删；删公开的 `createTaskBoardStore`；T4 须在换包前合入。 |
+| [taskboard-cell-rows](./slimming-batch-113-work-swap/taskboard-cell-rows.md) | 任务板重构 T5 | 每一步单独一行、一批落盘；新增 `runtime.boards.remove(ref)`（有人在干的板拒）；重启时放回还没起跑的续跑。 |
 | [continuation-on-board](./slimming-batch-113-work-swap/continuation-on-board.md) | G2，换包前补做 | 续跑在孩子原来那一步上开新尝试（新一代、绑板、`board-report` 能用）；做成了的只在续跑路上重开；整板终态拒。 |
 
 另有 [未做清单](./slimming-batch-113-work-swap/not-done.md)：各刀明确留给后续、没做的项，以及下一批接口窗口候选。

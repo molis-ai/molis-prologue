@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { driveBoard, readyNodes, type BoardEvent, type NodeProposal, type PrologueError, type TaskBoard, type TaskNode } from "../src/index.js";
 import { MAX_BOARD_PAGE } from "../src/orchestration/core/index.js";
 import { createPrologueError } from "../src/kernel/core/index.js";
-import { boardOf } from "./support/boards.js";
+import { boardOf, memoryRows } from "./support/boards.js";
 import { createRunBoard, type RunBoard } from "../src/orchestration/core/taskboard.js";
 
 /** 「读 → 改 → 测」，一条链。 */
@@ -256,7 +256,7 @@ describe("一个池子，不是一批一批（OM-O15）", () => {
 
   it("**记结果是一次条件写**：派出期间节点被（还没落盘的写）转去核对，结果不把它改写成失败（底线 #3）", async () => {
     // 落盘慢：核「它还在跑」与写之间，别的写排在前面、还没换进图里。
-    const slow = { put: () => new Promise<void>((resolve) => setTimeout(resolve, 5)), list: async () => [] };
+    const slow = memoryRows({ delayMs: 5 }).store;
     let n = 0;
     const boards = createRunBoard(() => `slow-${String(++n)}`, slow);
     const board = await boardOf(boards, { nodes: [{ id: "a", title: "a", dependsOn: [], onFailure: "fail-dependents" }] });
@@ -276,7 +276,7 @@ describe("一个池子，不是一批一批（OM-O15）", () => {
   });
 
   it("**派出期间节点被（还没落盘的写）报成卡住**：派出回来的「成功」不改写它", async () => {
-    const slow = { put: () => new Promise<void>((resolve) => setTimeout(resolve, 5)), list: async () => [] };
+    const slow = memoryRows({ delayMs: 5 }).store;
     let n = 0;
     const boards = createRunBoard(() => `slow-b-${String(++n)}`, slow);
     const board = await boardOf(boards, { nodes: [{ id: "a", title: "a", dependsOn: [], onFailure: "block-for-human" }] });
@@ -312,7 +312,7 @@ describe("一个池子，不是一批一批（OM-O15）", () => {
   });
 
   it("**记结果撞上冲突、重读仍是派出的那一轮**（期间只多了一条进展）：带新版本重写，进展保留", async () => {
-    const slow = { put: () => new Promise<void>((resolve) => setTimeout(resolve, 5)), list: async () => [] };
+    const slow = memoryRows({ delayMs: 5 }).store;
     let n = 0;
     const boards = createRunBoard(() => `slow-r-${String(++n)}`, slow);
     const board = await boardOf(boards, { nodes: [{ id: "a", title: "a", dependsOn: [], onFailure: "fail-dependents" }] });
