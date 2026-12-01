@@ -15,11 +15,11 @@
 | T1 板的核心 | 合成一种板，`open({ key })` 取代 `admit`，整组 `add`，父步骤规则，开尝试时拒依赖未满足，App 报告人，删 `TASKBOARD_TERMINAL` | #220 |
 | T2 主流程窄口 `RunBoard` | 主流程碰板只经一个口；只给主流程用的方法从 `runtime.boards` 收走 | T1 |
 | T3 绑定分级与工具 | `collaboration: { board, node? }`，工具分两级，新增 `board-open`，孩子挂板顶层时的权威链，一跑内换持有的格 | T2 |
-| T4 跨板 | `createRuntime({ boardAccess })`，跨板交办走 `board-plan` + `from`，删 `shareBoard` | T1、T3 |
-| T5 每格单独存 | 板头一行加每格一行，新增 `boards.remove(ref)`；续跑记录随那一格落盘、重启放回（T2 留下） | T1、T2 |
+| T4 跨板 | `createRuntime({ boardAccess })`，跨板交办走 `board-plan` + `from`，删 `shareBoard`；派子任务一笔写（加孩子那一步与开尝试同一次写入，从 T5 移来，可单开小 PR，换包前合入） | T1、T3 |
+| T5 每格单独存 | 只到板的落盘：板头一行加每格一行（`putBatch` 一次提交），新增 `boards.remove(ref)`；续跑记录随那一格落盘、重启放回，带「交回之后、起跑之前重启」的测试（T2 留下）；`appFace` / `appBoards` 的 15 个名字收成一份。不碰 `subagent-placement` / `subagent-dispatch*` | T1、T2 |
 | T6 起步加速 | 幂等一笔写、分叉不排父写队、身份记录不挡起跑 | 无 |
 
-合入顺序：#220 → T1 → T2 → T3 →（T4 ∥ T5）；T6 与重构无关，随时可插。T5 只依赖 T1、T2，所以 T2 合入之后 T5 就能和 T3 并行；T4 要等 T3。两个写手时：T2 之后一人做 T3 → T4，另一人做 T5。
+合入顺序：#220 → T1 → T2 → T3 →（T4 ∥ T5）；T6 与重构无关，随时可插。T5 只依赖 T1、T2，所以 T2 合入之后 T5 就能和 T3 并行；T4 要等 T3。两个写手：T2 之后一人做 T3 → T4（含派子任务一笔写），另一人做 T5（分支 `r5/t5-cell-rows`）。`taskboard-contract.ts`、`taskboard-graph.ts` 与文档两边都改：后合的一方合 `main` 解冲突，不 rebase、不强推。
 
 ## T1 板的核心
 

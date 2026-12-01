@@ -201,6 +201,7 @@ App 若按错误码分支，要改：
 - `runtime.boards` 上只给主流程用的 13 个方法删除（运行时就不在对象上）：`hydrate`、`beginAttempt`、`bindAttempt`、`settleAttempt`、`reserveAttempt`、`armWait`、`settleWait`、`claimContinuation`、`releaseContinuation`、`beginContinuation`、`resume`、`abandonResume`、`assertScope`。
 - 公开的 `createTaskBoardStore` 删除：App 的板只经 `runtime.boards` 拿。
 - **换包前置：任务板重构 T4 必须在换包前合入。** T1 起 `board-plan` 能点名任何一张板，跨板交办的规则（`createRuntime({ boardAccess })`）到 T4 才有；只换到 T1–T3 的包，模型就能往不相干的板上加步骤。
+- **换包前置：派子任务一笔写必须在换包前合入**（任务板重构 T3 之后，随 T4 或单开小 PR）：加孩子那一步与开尝试合成一次写入。
 
 ## B. 行为变了
 
