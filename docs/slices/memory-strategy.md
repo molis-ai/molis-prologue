@@ -188,7 +188,7 @@ Agent 仅移除带 SDK memory.sources 的整条 history 消息；摘要或摘录
 
 允许路径：memory/core 读取、访问与内部 owner 类型；composition 的 Run admission、绑定和发送前准备；agent/core 的模型准备、压缩与历史投影窄口；Memory/Context Contract、队列、API 快照、干净包消费者及聚焦测试。不改 Memory 写入、候选、持久 shape 或 Molis。公开 Runtime + 真实 Node / 本机 HTTP 验收工具停用/编辑/删除后正常继续且旧投影不再发送，混源摘要整块移除、不退款、真实撤权/取消仍拒绝及最终门交错零派发；保留既有扩展、预算、压缩和回执回归。外部模型质量和最终 App 用户验收不由本片工程测试代替。
 
-工程验收：`memory-current-projection.live.test.ts` 以真实 Node 磁盘和本机 HTTP 覆盖状态改变、混源摘要、取消、期限、原/后继授权、发送前竞争和不退款；相关读取/展开/压缩回归 14 文件 167 项通过。完整 `pnpm quality`（679 项稳定回归、API/粒度/文档门、干净安装、Rust）通过；安装包消费者实际执行工具停用后第二次请求不含旧正文且 Run 完成。运行环境 Node 24.19.0 / pnpm 11.9.0，仓库声明 Node 24.14.0；未据此声称消费 App 或外部模型已验收。
+工程验收：`memory-run.live.test.ts` 以真实 Node 磁盘和本机 HTTP 覆盖状态改变、混源摘要、取消、期限、原/后继授权、发送前竞争和不退款；相关读取/展开/压缩回归 14 文件 167 项通过。完整 `pnpm quality`（679 项稳定回归、API/粒度/文档门、干净安装、Rust）通过；安装包消费者实际执行工具停用后第二次请求不含旧正文且 Run 完成。运行环境 Node 24.19.0 / pnpm 11.9.0，仓库声明 Node 24.14.0；未据此声称消费 App 或外部模型已验收。
 
 ## S3-C2b：同一 Run 的按需展开
 
@@ -453,9 +453,9 @@ Q0 基线冻结后，本片只完成领域版本、持久形状与 CAS 写门。
 
 原请求匹配与丢 Host 回执确认这两个返回出口，在最后一次异步授权后还须复用 MemoryRecords 已观察版本检查；同一主人通过公开读取已观察到后继更新、墓碑或清除时，拒绝旧结果。只检查既有观察，不新增持久读取、授权重试循环、全局锁或跨 Runtime 原子快照承诺；当前授权和原取消语义保持。
 
-硬边界为原操作证明、当前授权、单一写主人及 Host CAS；复用现 Host/authority，不新增槽或配置阈值。App 提供完整原决定、当前许可并拥有 Ledger；用户确认与重试入口仍归 App。允许修改 `memory/core/memory-mutations.ts`、`memory/core/access.ts`、模块 README、本节及 `packages/sdk/test/memory-edit-replay.live.test.ts`。回滚仅撤去这两命令的内部接线，无存储迁移；不改 vendor、App 锁文件、性能实现或质量门。
+硬边界为原操作证明、当前授权、单一写主人及 Host CAS；复用现 Host/authority，不新增槽或配置阈值。App 提供完整原决定、当前许可并拥有 Ledger；用户确认与重试入口仍归 App。允许修改 `memory/core/memory-mutations.ts`、`memory/core/access.ts`、模块 README、本节及 `packages/sdk/test/memory-mutation.live.test.ts`。回滚仅撤去这两命令的内部接线，无存储迁移；不改 vendor、App 锁文件、性能实现或质量门。
 
-验证使用公开 Runtime/Node 与非空临时磁盘，固定 Node 24.14.0 / pnpm 11.9.0。两个命令均先证明“真实提交、调用方 Ledger 故障、shutdown、跨 TTL 重开、同请求回原版本且零新写”的反例，再验证 Host 提交后丢回执、未提交到期、输入变更、后继/删除、当前授权与最后等待撤权、调用身份及 Session 失效；实际落盘状态保持，任务读取仍拒绝过期条目。经统一 machine-slot 串行运行 `pnpm exec vitest run packages/sdk/test/memory-edit-replay.live.test.ts --maxWorkers=1` 和相关 mutation/state/candidate-expiry/final-authority 回归，再做类型、build、公开 API/结构及干净包公开消费者检查；不运行 Full、付费模型或真实 Home。本地 SDK 工程结果不等于 Molis 已采用或 B1 产品验收，原 App 故障断言保留。
+验证使用公开 Runtime/Node 与非空临时磁盘，固定 Node 24.14.0 / pnpm 11.9.0。两个命令均先证明“真实提交、调用方 Ledger 故障、shutdown、跨 TTL 重开、同请求回原版本且零新写”的反例，再验证 Host 提交后丢回执、未提交到期、输入变更、后继/删除、当前授权与最后等待撤权、调用身份及 Session 失效；实际落盘状态保持，任务读取仍拒绝过期条目。经统一 machine-slot 串行运行 `pnpm exec vitest run packages/sdk/test/memory-mutation.live.test.ts --maxWorkers=1` 和相关 mutation/state/candidate-expiry/final-authority 回归，再做类型、build、公开 API/结构及干净包公开消费者检查；不运行 Full、付费模型或真实 Home。本地 SDK 工程结果不等于 Molis 已采用或 B1 产品验收，原 App 故障断言保留。
 
 本片局部工程证据（2026-11-04）：准确 `ccafbb74` 基底上，两命令的跨 TTL 重启与 Host 已提交丢回执共 4 条反例先报 `MEMORY_SCOPE_DENIED`，修补后通过；定向 7 文件 143 项通过，补齐取消对照后本片文件 34/34，零跳过。最终类型、当前源码 build、公开 API、相同基底棘轮、文档链接与现役结构通过。独立临时消费者离线安装本树 tgz，只从 `@prologue/sdk` / `@prologue/sdk/node` 调用，两个命令均证明原结果、零再次提交、撤权及新到期修改拒绝。取消不伪装回滚：新写入前 abort 零提交，已提交且获准的原操作即使 signal 已 abort 仍返回既有事实。没有运行 Full、付费模型、真实 Home 或 Molis 换包后的完整产品旅程，不标 App 已采用、B1 产品完成或用户验收。
 
@@ -743,7 +743,7 @@ Host 明确 `tombstoned && !hasSecureBody` 的物理 retained-identity 墓碑视
 
 硬边界是原身份、CAS、当前授权/取消和单一写主人，不可配置。复用现 Host/authority 可替换口，不增槽；期限值、保留上限和管理入口由 App 决定，时间选择与确认留给用户界面。允许路径为 memory/core 的 memory、memory-mutations、access、memory-record、management，模块 README、本合同/执行队列、现有 Memory live 回归与公开 API 生成快照。无新状态库、后台任务或阈值。
 
-验收沿公开 Runtime 与真实 Node 临时存储：到期续期、三个 raw state、重启保持、原操作重放/换期限拒绝、并发 CAS、丢回执后重启、取消/撤权/Session 变化/等待到期零提交、无期限/非法期限/保留上限/任务及跨身份拒绝、墓碑拒绝；普通编辑到期拒绝保持，旧 shape 解码与真实旧包拒写另核。定向命令为 `pnpm exec vitest run packages/sdk/test/memory-state-lifecycle.live.test.ts packages/sdk/test/memory-mutation.live.test.ts packages/sdk/test/memory-adoption.live.test.ts packages/sdk/test/memory-unclassified-read.live.test.ts --maxWorkers=1`，随后由统筹排 build、API 快照、质量与干净包验证。本片准备期间不运行构建、测试全量或浏览器；没有实际执行的验证不记通过。
+验收沿公开 Runtime 与真实 Node 临时存储：到期续期、三个 raw state、重启保持、原操作重放/换期限拒绝、并发 CAS、丢回执后重启、取消/撤权/Session 变化/等待到期零提交、无期限/非法期限/保留上限/任务及跨身份拒绝、墓碑拒绝；普通编辑到期拒绝保持，旧 shape 解码与真实旧包拒写另核。定向命令为 `pnpm exec vitest run packages/sdk/test/memory-mutation.live.test.ts packages/sdk/test/memory-adoption.live.test.ts packages/sdk/test/memory-access.live.test.ts --maxWorkers=1`，随后由统筹排 build、API 快照、质量与干净包验证。本片准备期间不运行构建、测试全量或浏览器；没有实际执行的验证不记通过。
 
 ### Session 最终失效边界
 
@@ -787,7 +787,7 @@ Memory 在异步 Session 状态读取之前取得同一 proof，仍读取持久�
 
 **可配与可换。** 永久结束、原预览、CAS、当前授权、无正文回执与旧内容不复活不可配置；复用 Host/Memory authority 的现窄口，不增槽。App 提供原预览、可信业务绑定与重试决定；用户确认、分类选择和显示清理进度归 App。没有新增阈值或默认保留期限。
 
-**允许路径与验收。** Session core/公开类型、Runtime Session 装配与现生命周期依赖；Memory access 与必要的当前读写窄口；相关公开导出/API 快照、现模块 README、生命周期需求、本合同与原队列，以及对应 Session/Memory 测试。先补真实 Node 故障反例，覆盖原版本后继修改零删除、接受前失败、每类子记录 remove / purge 失败、complete 回应丢失、重启同预览恢复与异预览冲突、无原回执不猜成功、双句柄迟到 archive/restore/输入/条目/终态写不复活、当前授权/关闭、归档管理读仍可用、purged 管理/导出无正文、去除 canonical-before sessionRef 的修改拒绝、delete 仍能清理。检查原存储结果与重开后行为，不能只验返回码。定向候选命令：`pnpm exec vitest run packages/sdk/test/session-lifecycle.live.test.ts packages/sdk/test/session-lifecycle.test.ts packages/sdk/test/session-purge-recovery.live.test.ts packages/sdk/test/memory-state-lifecycle.live.test.ts packages/sdk/test/memory-mutation.live.test.ts packages/sdk/test/memory-session-purge.live.test.ts packages/sdk/test/memory-access.live.test.ts --maxWorkers=1`；新增专项若拆文件须同片纳入。源码准备阶段未运行的项目已按下方证据补验；最终 App 实操、物理跨库清理及用户验收仍待后续。
+**允许路径与验收。** Session core/公开类型、Runtime Session 装配与现生命周期依赖；Memory access 与必要的当前读写窄口；相关公开导出/API 快照、现模块 README、生命周期需求、本合同与原队列，以及对应 Session/Memory 测试。先补真实 Node 故障反例，覆盖原版本后继修改零删除、接受前失败、每类子记录 remove / purge 失败、complete 回应丢失、重启同预览恢复与异预览冲突、无原回执不猜成功、双句柄迟到 archive/restore/输入/条目/终态写不复活、当前授权/关闭、归档管理读仍可用、purged 管理/导出无正文、去除 canonical-before sessionRef 的修改拒绝、delete 仍能清理。检查原存储结果与重开后行为，不能只验返回码。定向候选命令：`pnpm exec vitest run packages/sdk/test/session-lifecycle.live.test.ts packages/sdk/test/session-lifecycle.test.ts packages/sdk/test/session-purge-recovery.live.test.ts packages/sdk/test/memory-mutation.live.test.ts packages/sdk/test/memory-persist.live.test.ts packages/sdk/test/memory-access.live.test.ts --maxWorkers=1`；新增专项若拆文件须同片纳入。源码准备阶段未运行的项目已按下方证据补验；最终 App 实操、物理跨库清理及用户验收仍待后续。
 
 
 **本片工程验证（2026-10-24，Node 24.14.0 / pnpm 11.9.0）。** 修复快照后的最终完整 `pnpm quality` 通过：70 文件 718 项稳定测试、类型、构建、API/公开面、粒度、文档、干净安装与 Rust fmt/clippy；全部 Memory 回归在快照修复前为 43 文件 742 项通过，零跳过；快照修复后的受影响 Session/Memory 四文件 69 项复验通过，未机械重复无关 Memory 回归。最终公开面为 1268 项，仅按真实导出更新快照；未调整粒度或质量上限。真实 Node 的旧格式删除回归 52 项覆盖 shape 1/2 的旧正式墓碑和终态候选、missing/purged Session、错误身份/版本/撤权、取消、CAS 竞争及丢回执恢复。输入定位 6 项覆盖 canonical 读屏障和跨 Runtime 归档后恢复，未知输入、非法输入与已清除句柄保持各自原语义。
@@ -961,7 +961,7 @@ Agent 保留这个单源 canonical 数据块，但维持 context-data / preserve
 
 空状态也遵守结束语义：原NodeStorageReader.closeIndexed先封住后续mount，即便此前尚未挂载Memory；再收尾已存在的原连接。重复close仍能重试，不扩到普通文件I/O或新的Host生命周期。
 
-本增量允许Host的node.ts/node-storage-reader.ts、现src/node.ts公开类型、Host README/本合同和现host-indexed-storage.live.test.ts；App仅原prologue-node.ts与现owner/初始化清理直接测试。源码公开入口验证正常关闭、首次Runtime前关闭的零写拒绝、未知读取/ready失败后同Host收尾、并发与重复close、失败后业务永久封闭和原Runtime.shutdown边界；App实际包验证原owner外部排他与初始化/正常关闭重试。最终组合统一build/API与实际包，不单独多轮build、提交、换包、Full或规模采集。
+本增量允许Host的node.ts/node-storage-reader.ts、现src/node.ts公开类型、Host README/本合同和现host-storage-reads.live.test.ts；App仅原prologue-node.ts与现owner/初始化清理直接测试。源码公开入口验证正常关闭、首次Runtime前关闭的零写拒绝、未知读取/ready失败后同Host收尾、并发与重复close、失败后业务永久封闭和原Runtime.shutdown边界；App实际包验证原owner外部排他与初始化/正常关闭重试。最终组合统一build/API与实际包，不单独多轮build、提交、换包、Full或规模采集。
 
 
 ## Memory V0：同批读取的纯分类配方复用（2026-11-06，本地性能收束）
