@@ -338,6 +338,28 @@ describe("资源解析（OCR 走的就是这条）", () => {
     await runtime.shutdown();
   });
 
+  it("类型认不出、又没装文本解析器：一个字节都不读就说不可用（R4-09）", async () => {
+    // 字节上限比这份小：先读的话听到的会是「太大了」。
+    const { runtime } = await ready([ocr("never used")], { maxBytes: 4 });
+    const ref = publish(runtime, new TextEncoder().encode("plain words here"), "mystery");
+    const failed = await failure(() => runtime.parseResource({ ref }));
+    expect(failed.code).toBe("RESOURCE_PARSER_UNAVAILABLE");
+    expect(failed.message).toContain("createBasicTextDocumentParser");
+    await runtime.shutdown();
+  });
+
+  it("没有 NUL 但夹着别的控制字符的字节不当文本（R4-09）", async () => {
+    const { runtime } = await ready([createBasicTextDocumentParser()]);
+    const ref = publish(runtime, Uint8Array.from([0x61, 0x62, 0x01, 0x02, 0x63]), "mystery");
+    const failed = await failure(() => runtime.parseResource({ ref }));
+    expect(failed.code).toBe("RESOURCE_PARSER_UNAVAILABLE");
+    expect(failed.message).toContain("cannot tell what kind of bytes");
+    // 制表、换行、回车、ESC（终端颜色码）照旧算文本。
+    const ok = publish(runtime, new TextEncoder().encode("col\tval\r\n\u001b[31mred\u001b[0m\n"), "log");
+    expect((await runtime.parseResource({ ref: ok })).text).toContain("red");
+    await runtime.shutdown();
+  });
+
   it("认得这种类型但**太大，整份失败，不给半份**", async () => {
     // 半份图片解出来是坏的，而坏在哪要到很远的地方才看得出来。
     const { runtime } = await ready([ocr("never used")], { maxBytes: 8 });

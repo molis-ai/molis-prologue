@@ -506,6 +506,14 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
 export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefined)[]): ResolvedConfig {
   let resolved = DEFAULT_MODULE_CONFIG;
   let questionTypesWritten = false;
+  /*
+   * 种类名单按**叠完之后**的问卷上界核（R4-09）：逐层用「到这一层为止」的上界核的话，App 放宽了而包排在前面，
+   * 包的名单按缺省被拒；App 收紧了，包的名单却已按缺省放了过去——包压过了 App。
+   */
+  let finalQuestionnaire = DEFAULT_MODULE_CONFIG.tool.questionnaire ?? QUESTIONNAIRE_LIMITS;
+  for (const layer of layers) {
+    finalQuestionnaire = resolveQuestionnaireLimits(layer?.tool?.questionnaire, finalQuestionnaire).limits;
+  }
   for (const layer of layers) {
     if (layer === undefined) {
       continue;
@@ -536,7 +544,7 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
         ...strip({ deferToolSchemasBeyond: layer.tool?.deferToolSchemasBeyond }),
         inputWaitTtlMs: waitTtl(layer.tool?.inputWaitTtlMs, resolved.tool.inputWaitTtlMs),
         askUserQuestionTypes: questionTypes(layer.tool?.askUserQuestionTypes) ?? resolved.tool.askUserQuestionTypes,
-        askUserReferenceKinds: referenceKinds(layer.tool?.askUserReferenceKinds, questionnaire) ?? resolved.tool.askUserReferenceKinds,
+        askUserReferenceKinds: referenceKinds(layer.tool?.askUserReferenceKinds, finalQuestionnaire) ?? resolved.tool.askUserReferenceKinds,
         questionnaire,
         observation: Object.freeze({
           ...resolved.tool.observation,
