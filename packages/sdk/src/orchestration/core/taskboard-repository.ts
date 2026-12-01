@@ -92,7 +92,11 @@ export class BoardRepository {
    * 删一格那一行。**删不掉不算这次改动失败**：板头里已经不列它，读回时不认、补删（`hydrate`），它的号也不会再给别的格。
    */
   forget = async (board: string, row: { readonly cell: number; readonly at: number }): Promise<void> => {
-    await this.store?.purge(this.scope, cellRowId(board, row.cell), this.ROW_VERSION, { expectedAt: row.at }).catch(() => undefined);
+    await this.drop({ id: cellRowId(board, row.cell), version: this.ROW_VERSION, at: row.at });
+  };
+  /** 删一行，删不掉留到下次读回再删（同上，不算失败）。 */
+  drop = async (row: { readonly id: string; readonly version: number; readonly at: number }): Promise<void> => {
+    await this.store?.purge(this.scope, row.id, row.version, { expectedAt: row.at }).catch(() => undefined);
   };
   heldOf = (ref: ExactRef<"task-board">): Held => {
     const board = this.boards.get(ref.id);
@@ -138,9 +142,9 @@ export class BoardRepository {
     const rows = await this.store.list(this.scope);
     const cells = new Map<string, { readonly at: number; readonly value: StoredBoardCell }>();
     for (const row of rows) if (row.value.kind === "cell") cells.set(row.id, { at: row.at, value: row.value });
+    /** 有板头认领的格；没认领的读完删掉（见下）。 */
     const claimed = new Set<string>();
     for (const row of rows) {
-      // 别的形状（整板一行的旧格式、没有键的板）不认，不迁移。
       if (row.value.kind !== "board") continue;
       const head = row.value;
       const held: Held = {
@@ -175,9 +179,11 @@ export class BoardRepository {
       this.boards.set(held.ref.id, held);
       this.byKey.set(held.key, held.ref.id);
     }
-    // 没有板头认领的格：裁掉或删板之后那几笔删除没落下（见 `forget`）。补删，删不掉留到下次。
-    for (const [id, cell] of cells) {
-      if (!claimed.has(id)) await this.forget(cell.value.board, { cell: cell.value.cell, at: cell.at });
+    // 读完删掉的两种行，删不掉留到下次：没有板头认领的格（裁掉或删板之后那几笔删除没落下，见 `forget`）；不是板头也不是
+    // 格的行（每格一行之前的整板一行），不认、不迁移，也不留在盘上——它不在内存里，别的口都够不着它。
+    for (const row of rows) {
+      if (row.value.kind === "board" || (row.value.kind === "cell" && claimed.has(row.id))) continue;
+      await this.drop(row);
     }
   };
   open: TaskBoardStore['open'] = async (input, given) => {

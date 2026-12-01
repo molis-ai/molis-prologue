@@ -419,7 +419,8 @@ export interface BoardRowStore {
     /** 这一行此刻在存储里的版本；`0` 是「还没有这一行」。 */
     readonly expectedAt: number;
   }[]): Promise<readonly { readonly at: number }[]>;
-  list(scope: { readonly kind: "global" }): Promise<readonly { readonly id: string; readonly at: number; readonly value: StoredBoardRow }[]>;
+  /** 这个范围里的每一行。别的形状（旧的整板一行）也会列出来：读回时删掉它，删要带它自己的 `version`。 */
+  list(scope: { readonly kind: "global" }): Promise<readonly { readonly id: string; readonly version: number; readonly at: number; readonly value: StoredBoardRow }[]>;
   purge(scope: { readonly kind: "global" }, id: string, version: number, options: { readonly expectedAt: number }): Promise<void>;
 }
 

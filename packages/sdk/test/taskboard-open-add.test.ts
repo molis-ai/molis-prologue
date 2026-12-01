@@ -263,15 +263,17 @@ describe("每格单独一行（T5）", () => {
     expect(disk.writes.slice(writes)).toEqual([[board.ref.id, `${board.ref.id}.2`]]);
   });
 
-  it("别的形状（整板一行的旧格式，有键没键都一样）读回来时不认，不迁移", async () => {
+  it("别的形状（整板一行的旧格式，有键没键都一样）读回来时不认、不迁移，那一行删掉", async () => {
     const disk = memoryRows();
     for (const [id, key] of [["old", undefined], ["keyed", "keyed"]] as const) {
-      disk.rows.set(id, { at: 1, value: { id, version: 3, nodes: [], ...(key === undefined ? {} : { key }) } as unknown as StoredBoardRow });
+      disk.rows.set(id, { at: 1, version: 1, value: { id, version: 3, nodes: [], ...(key === undefined ? {} : { key }) } as unknown as StoredBoardRow });
     }
     const boards = createRunBoard(() => "new", disk.store);
     await boards.hydrate();
     expect(boards.refs()).toEqual([]);
+    expect(disk.purged.sort()).toEqual(["keyed", "old"]);
     expect((await boards.open({ key: "keyed" })).ref.id).toBe("new");
+    expect([...disk.rows.keys()]).toEqual(["new"]);
   });
 
   it("板头列着、盘上却没有的格：读回报 STORAGE_RECONCILE_REQUIRED（同一次提交落下的，缺了是存储坏了）", async () => {
@@ -288,8 +290,8 @@ describe("每格单独一行（T5）", () => {
     const boards = createRunBoard(() => "b1", disk.store);
     const board = await opened(boards, [step("a")]);
     const cell = disk.rows.get("b1.1")!;
-    disk.rows.set("b1.9", { at: 1, value: { ...(cell.value as StoredBoardCell), cell: 9 } });
-    disk.rows.set("gone.1", { at: 1, value: { ...(cell.value as StoredBoardCell), board: "gone" } });
+    disk.rows.set("b1.9", { at: 1, version: 1, value: { ...(cell.value as StoredBoardCell), cell: 9 } });
+    disk.rows.set("gone.1", { at: 1, version: 1, value: { ...(cell.value as StoredBoardCell), board: "gone" } });
     const reread = createRunBoard(() => "unused", disk.store);
     await reread.hydrate();
     expect(reread.get(board.ref)).toEqual(board);

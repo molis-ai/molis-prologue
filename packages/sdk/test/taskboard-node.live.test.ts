@@ -197,16 +197,17 @@ describe("taskboard-generation", () => {
       }
     }, 30_000);
 
-    it("每格一行之前（整板一行）存下的板读回来时不认，不迁移：Runtime 照常起来，同一个键开出一张新的空板（T5）", async () => {
+    it("每格一行之前（整板一行）存下的板读回来时不认、不迁移，那一行删掉：Runtime 照常起来，同一个键开出一张新的空板（T5）", async () => {
       const seed = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
+      const rowsOf = () => createRegistryStore<unknown>({ store: new ScopedStorage(createNodeHost({ storageRoot: root }).storage, seed.identity), kind: "taskboards" });
       try {
-        const host = createNodeHost({ storageRoot: root });
-        const rows = createRegistryStore<unknown>({ store: new ScopedStorage(host.storage, seed.identity), kind: "taskboards" });
+        const rows = rowsOf();
         await rows.put({ scope: { kind: "global" }, id: "old-board", version: 1, shape: 1, value: {
           id: "old-board", key: "old-board", version: 3,
           nodes: [{ id: "x", title: "x", dependsOn: [], parent: undefined, onFailure: "block-for-human", state: "ready", assignee: undefined, reports: [],
             generation: 1, attempts: [] }],
         } });
+        expect((await rows.list({ kind: "global" })).map((row) => row.id)).toContain("old-board");
       } finally {
         await seed.shutdown();
       }
@@ -220,6 +221,8 @@ describe("taskboard-generation", () => {
       } finally {
         await reopened.shutdown();
       }
+      // 读回时那一行旧格式删掉了，不留在盘上。
+      expect((await rowsOf().list({ kind: "global" })).map((row) => row.id)).not.toContain("old-board");
     }, 30_000);
   });
 });

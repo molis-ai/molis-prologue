@@ -23,7 +23,7 @@ export async function boardOf(
  * `writes` 记每一批写了哪几行，`purged` 记删掉的行。`delayMs` 让每一批晚一点落；`fail(n)` 为真时第 n 批落盘失败、一行都不写。
  */
 export function memoryRows(options: { readonly delayMs?: number; readonly fail?: (batch: number) => boolean } = {}) {
-  const rows = new Map<string, { at: number; value: StoredBoardRow }>();
+  const rows = new Map<string, { at: number; version: number; value: StoredBoardRow }>();
   const writes: string[][] = [];
   const purged: string[] = [];
   let batches = 0;
@@ -38,12 +38,12 @@ export function memoryRows(options: { readonly delayMs?: number; readonly fail?:
       writes.push(input.map((row) => row.id));
       return input.map((row) => {
         const at = (rows.get(row.id)?.at ?? 0) + 1;
-        rows.set(row.id, { at, value: structuredClone(row.value) });
+        rows.set(row.id, { at, version: row.version, value: structuredClone(row.value) });
         return { at };
       });
     },
     async list() {
-      return [...rows].map(([id, row]) => ({ id, at: row.at, value: structuredClone(row.value) }));
+      return [...rows].map(([id, row]) => ({ id, version: row.version, at: row.at, value: structuredClone(row.value) }));
     },
     async purge(_scope, id, _version, { expectedAt }) {
       const row = rows.get(id);

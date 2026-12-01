@@ -205,7 +205,7 @@ App 若按错误码分支，要改：
 
 **任务板重构 T5 [taskboard-cell-rows](./slimming-batch-113-work-swap/taskboard-cell-rows.md)**
 - `BoardChange` 新增 `{ type: "board-removed" }`：对板事件类型穷举判断的代码要收它。
-- 板落盘改成板头一行加每一步一行，旧的整板一行格式不认、不迁移：换包前存下的板读回来时跳过。
+- 板落盘改成板头一行加每一步一行，旧的整板一行格式不认、不迁移：换包前存下的板读回来时那一行删掉。
 
 ## B. 行为变了
 
