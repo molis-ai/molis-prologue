@@ -125,12 +125,12 @@ export interface BoardScope {
 
 
 /**
- * App 开跑时说的：这一跑绑在哪块板的哪个节点上（`startAgentRun({ collaboration })`）。
- * 受信装配给的，不从模型参数读。
+ * App 开跑时说的：这一跑绑在哪块板上，持哪个节点（`startAgentRun({ collaboration })`）。
+ * 受信装配给的，不从模型参数读。不给 `node`：这一跑只绑板、不持步骤，跑中途用 `board-open` 接一步。
  */
 export interface AgentCollaboration {
   readonly board: string;
-  readonly node: string;
+  readonly node?: string;
 }
 
 
@@ -295,6 +295,13 @@ export interface TaskNode {
   readonly origins?: readonly InputRef[];
   /** The step this one was handed over from (`NodeProposal.from`). */
   readonly from?: StepPointer;
+  /**
+   * A failed step put down (`abandon`): when, why, and by whom (the session of the run that put it down, or the App). It
+   * stays `failed`, its attempts and reports stay, and the step it sits under no longer counts it as a failure that keeps
+   * it from succeeding. Nothing else changes: the steps that depend on it keep what their failure policy did (it does not
+   * count as succeeded). A retry clears it.
+   */
+  readonly abandoned?: { readonly atMs: number; readonly note: string; readonly session?: ExactRef<"session">; readonly app?: true };
   /**
    * 节点到终态那一刻，调用方说的时刻（`report` 的 `atMs`，`transition` 可选的 `atMs`）。给不出就没有这一栏。
    * 等待按它判「截止前已经发生」。
@@ -606,6 +613,28 @@ export interface TaskBoardStore {
     readonly human?: HumanPrincipal;
     readonly limits?: BoardLimits;
   }): Promise<TaskBoard>;
+  /**
+   * Put down a failed step: the step above it can then succeed without it. The step stays `failed` (a soft mark, with
+   * a report saying why), nothing is deleted, and a later `retry` takes it up again.
+   *
+   * Who: the App (`app: true`), any step; or the run holding the step right above it (`scope`: that step and its
+   * generation) — a failed grandchild is put down by whoever holds its parent, and a top-level step only by the App.
+   * Refused: `TASKBOARD_NOT_FOUND` (no such step); `TASKBOARD_CONFLICT` (the step is not `failed`, is already put down, or
+   * the board moved past `expectedVersion`); `TASKBOARD_NOT_ASSIGNED` (the step is not directly under `scope.node`);
+   * `TASKBOARD_STALE_GENERATION` (the held step changed hands); `TASKBOARD_PROPOSAL_INVALID` (neither or both of `app`
+   * and `scope`). Nothing changes on a refusal.
+   */
+  abandon(input: {
+    readonly ref: ExactRef<"task-board">;
+    readonly expectedVersion: number;
+    readonly nodeId: string;
+    readonly note: string;
+    readonly atMs: number;
+    readonly app?: true;
+    readonly scope?: BoardScope;
+    readonly session?: ExactRef<"session">;
+    readonly limits?: BoardLimits;
+  }): Promise<TaskBoard>;
   /** 这个 Runtime 上读得到的所有板（引用）。重启对账要逐块看，App 也用它列板。 */
   refs(): readonly ExactRef<"task-board">[];
   /** 一个 Run 是哪个节点的哪次尝试；没有就是 `undefined`。跨板查。 */
@@ -880,6 +909,7 @@ interface ResumedFrom {
   readonly state: NodeState;
   readonly assignee: BoardAssignee | undefined;
   readonly endedAtMs: number | undefined;
+  readonly abandoned: TaskNode["abandoned"];
 }
 /** 允许的状态转换。**终态不可改写。** */
 export const ALLOWED: Readonly<Record<NodeState, readonly NodeState[]>> = {

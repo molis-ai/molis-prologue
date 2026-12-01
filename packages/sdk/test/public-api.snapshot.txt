@@ -1905,7 +1905,7 @@ export declare function freezeStart(input: {
     };
     readonly collaboration?: {
         readonly board: string;
-        readonly node: string;
+        readonly node?: string;
     };
 }): FrozenStart;
 
@@ -1972,7 +1972,7 @@ export interface FrozenStart {
     };
     readonly collaboration?: {
         readonly board: string;
-        readonly node: string;
+        readonly node?: string;
     };
     readonly fingerprint: string;
 }
@@ -2280,6 +2280,7 @@ export interface SystemToolInput {
         readonly ms: number;
     }>;
     readonly collaboration?: () => RunBinding | undefined;
+    readonly boundBoard?: string;
     readonly inputsRead?: {
         readonly session: string;
         readonly has: (steerId: string) => boolean;
@@ -2333,6 +2334,18 @@ export interface TaskBoardSurface {
         readonly node: string;
         readonly assignee: BoardAssignee | undefined;
         readonly origins?: readonly InputPointer[];
+    }): Promise<TaskBoard>;
+    open?(input: {
+        readonly node: string;
+    } | {
+        readonly add: NodeProposal;
+        readonly version: number | undefined;
+    }): Promise<TaskBoard>;
+    abandon(input: {
+        readonly board: string;
+        readonly version: number;
+        readonly node: string;
+        readonly note: string;
     }): Promise<TaskBoard>;
     name?(assignee: BoardAssignee): string;
     report(input: {
@@ -10638,7 +10651,7 @@ export interface WaitOutcome {
 orchestration/core/taskboard-contract.d.ts :: AgentCollaboration
 export interface AgentCollaboration {
     readonly board: string;
-    readonly node: string;
+    readonly node?: string;
 }
 
 orchestration/core/taskboard-contract.d.ts :: AttemptState
@@ -10922,6 +10935,17 @@ export interface TaskBoardStore {
         readonly human?: HumanPrincipal;
         readonly limits?: BoardLimits;
     }): Promise<TaskBoard>;
+    abandon(input: {
+        readonly ref: ExactRef<"task-board">;
+        readonly expectedVersion: number;
+        readonly nodeId: string;
+        readonly note: string;
+        readonly atMs: number;
+        readonly app?: true;
+        readonly scope?: BoardScope;
+        readonly session?: ExactRef<"session">;
+        readonly limits?: BoardLimits;
+    }): Promise<TaskBoard>;
     refs(): readonly ExactRef<"task-board">[];
     attemptOf(run: ExactRef<"run">): {
         readonly board: ExactRef<"task-board">;
@@ -10956,6 +10980,12 @@ export interface TaskNode {
     readonly changedAt?: number;
     readonly origins?: readonly InputRef[];
     readonly from?: StepPointer;
+    readonly abandoned?: {
+        readonly atMs: number;
+        readonly note: string;
+        readonly session?: ExactRef<"session">;
+        readonly app?: true;
+    };
     readonly endedAtMs?: number;
     readonly wait?: {
         readonly ref: ExactRef<"wait">;
@@ -14022,6 +14052,7 @@ SYSTEM_TOOL_NAMES: readonly [
     "board-plan",
     "board-read",
     "board-revise",
+    "board-open",
     "board-report",
     "board-wait",
     "surface-list",

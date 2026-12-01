@@ -136,8 +136,8 @@ describe("派子任务时给它一个步骤（node）", () => {
         call("p5", "dispatch-subagent", { instruction: "fix b", tools: ["read"], idempotencyKey: "b1", node: "b" }),
         say("did nothing about b"),
         call("p6", "board-read", { board: id, node: "b" }),
+        // It is the parent's again, but the parent holds root: it reports only on root (it dispatches b again to get b done).
         lazy(() => call("p7", "board-report", { board: id, version: version(), node: "b", note: "finished b myself", state: "running" })),
-        report("p8", "b", "succeeded"),
         // No node named: a new step under the parent's own, for this child.
         call("p9", "dispatch-subagent", { instruction: "look around\nand tell me", tools: ["read"], idempotencyKey: "free" }),
         say("looked"),
@@ -170,6 +170,7 @@ describe("派子任务时给它一个步骤（node）", () => {
       expect(results[1]).toContain("not under the step this run is bound to");
       expect(results[2]).toMatch(/TASKBOARD_CONFLICT/);
       expect(results[2]).toContain("takes on a ready step");
+      expect(results[6]).toMatch(/TASKBOARD_NOT_ASSIGNED: You hold "root"/);
       expect(runtime.subagents.list().map((one) => one.key)).toEqual([
         expect.stringMatching(/\.ab$/), expect.stringMatching(/\.b1$/), expect.stringMatching(/\.free$/),
       ]);
@@ -200,9 +201,10 @@ describe("派子任务时给它一个步骤（node）", () => {
       expect(a.attempts[0]).toMatchObject({ state: "settled", session: childA, generation: 2 });
       expect(a.attempts[0]?.run).toBeDefined();
       const b = byId.get("b")!;
-      expect(b.state).toBe("succeeded");
+      // Back as the child left it (its run had started it), the refused report changed nothing.
+      expect(b.state).toBe("running");
       expect(b.assignee).toEqual(session.ref);
-      expect(b.reports.map((one) => one.handover === undefined ? one.note : "handover")).toEqual(["handover", "handover", "finished b myself", "b succeeded"]);
+      expect(b.reports.map((one) => one.handover === undefined ? one.note : "handover")).toEqual(["handover", "handover"]);
       expect(b.reports[1]?.note).toMatch(/ended \(completed\) without finishing/);
       expect(b.attempts[0]).toMatchObject({ state: "settled", session: childB });
       expect(byId.get("c")!.assignee).toEqual(elsewhere);

@@ -7,7 +7,8 @@
  */
 
 import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
-import type { AgentCollaboration, RunBinding, RunBoard, TaskNode } from "./taskboard.js";
+import type { AgentCollaboration, BoardLimits, NodeProposal, RunBinding, RunBoard, TaskNode } from "./taskboard.js";
+import { isTerminal } from "./taskboard-contract.js";
 import type { SubagentRegistry } from "./subagent.js";
 import type { WaitCondition, WaitRegistry } from "./waits.js";
 import { subagentReportKey } from "./subagent-report.js";
@@ -25,17 +26,17 @@ const BINDABLE: readonly TaskNode["state"][] = ["ready", "running", "waiting"];
 /**
  * 同步校验并复制 App 给的 `collaboration`。在第一次 `await` 之前调：调用方事后改对象，改不了这一跑绑在哪。
  *
- * 只取 `board` 与 `node` 两个字符串；别的键不看（不拒）——代次不是 App 能给的，它是开尝试那一刻节点自己的，
- * 给了也不用。
+ * 只取 `board` 与可选的 `node` 两个字符串；别的键不看（不拒）——代次不是 App 能给的，它是开尝试那一刻节点自己的，
+ * 给了也不用。只给 `board`：这一跑绑在板上、不持步骤，跑中途用 `board-open` 接一步。
  */
 export function freezeCollaboration(given: unknown): AgentCollaboration | undefined {
   if (given === undefined) return undefined;
   const bad = (why: string): never => {
     throw createPrologueError("AGENT_START_INVALID", `collaboration ${why}`);
   };
-  if (typeof given !== "object" || given === null || Array.isArray(given)) return bad("is { board, node }.");
+  if (typeof given !== "object" || given === null || Array.isArray(given)) return bad("is { board, node? }.");
   const { board, node } = given as { readonly board?: unknown; readonly node?: unknown };
-  for (const [name, value] of [["board", board], ["node", node]] as const) {
+  for (const [name, value] of [["board", board], ...(node === undefined ? [] : [["node", node]])] as const) {
     if (typeof value !== "string" || value.length < 1 || value.length > COLLABORATION_ID_CHARS) {
       return bad(`needs a ${name} of 1 to ${String(COLLABORATION_ID_CHARS)} characters.`);
     }
@@ -45,7 +46,7 @@ export function freezeCollaboration(given: unknown): AgentCollaboration | undefi
   } catch {
     return bad(`board "${String(board)}" is not a task board id.`);
   }
-  return Object.freeze({ board: board as string, node: node as string });
+  return Object.freeze(node === undefined ? { board: board as string } : { board: board as string, node: node as string });
 }
 
 /** 这一跑是谁：核「负责人是不是这个会话（或交给这个会话的角色）」用。 */
@@ -56,12 +57,13 @@ interface CollaborationWho {
 
 /**
  * 开跑前的只读核对。核不过这一次起不来、不消耗开始键、图一个字节不动。
- * 同步：板和节点都在内存里。
+ * 同步：板和节点都在内存里。只绑板（没给 `node`）的只核板在。
  *
  * 节点写着别人（别的会话、别的角色）是明确失败；**还没定负责人的放行**：开尝试那一步把它认领给这个会话（同一次写入）。
  */
 export function checkCollaboration(boards: RunBoard, collaboration: AgentCollaboration, who: CollaborationWho): void {
   const board = boards.get(mintRef("task-board", collaboration.board));
+  if (collaboration.node === undefined) return;
   const node = board.nodes.find((one) => one.id === collaboration.node);
   if (node === undefined) {
     throw createPrologueError("TASKBOARD_NOT_FOUND", `Board ${collaboration.board} has no node "${collaboration.node}".`);
@@ -109,7 +111,7 @@ export interface CollaborationCell {
  */
 export async function openCollaborationAttempt(
   boards: RunBoard,
-  collaboration: AgentCollaboration,
+  collaboration: Required<AgentCollaboration>,
   who: CollaborationWho,
   idempotencyKey: string,
   nowMs: number,
@@ -175,6 +177,60 @@ export async function bindCollaborationRun(
     run,
     start: true,
   });
+}
+
+/**
+ * `board-open`: a run bound to a board takes up a step on it — a ready one already there, or a new one it adds — and
+ * holds it: the attempt opens and the run is bound to it, the step `running`, as at the start of a run
+ * (`openCollaborationAttempt` then `bindCollaborationRun`).
+ *
+ * One step at a time. The step it holds must have finished first (`TASKBOARD_CONFLICT`); its attempt is then settled
+ * before the next one opens. A new step whose dependencies have not all succeeded is refused before anything is written;
+ * a new step whose attempt then does not open is cancelled, so no one is left holding a step nothing runs. Taking up an
+ * existing step follows the start's rules (`checkCollaboration`).
+ */
+export async function takeUpStep(boards: RunBoard, input: {
+  readonly board: string;
+  readonly held: CollaborationCell | undefined;
+  readonly who: CollaborationWho;
+  readonly run: ExactRef<"run">;
+  /** Unique to this take-up: the attempt's request key. */
+  readonly key: string;
+  readonly step: { readonly node: string } | { readonly add: NodeProposal; readonly version: number };
+  readonly limits: BoardLimits;
+  readonly now: () => Promise<number>;
+}): Promise<CollaborationCell> {
+  const ref = mintRef("task-board", input.board);
+  if (input.held !== undefined) {
+    const was = boards.get(ref).nodes.find((one) => one.id === input.held?.binding.node);
+    if (was !== undefined && was.generation === input.held.binding.generation && !isTerminal(was.state)) {
+      throw createPrologueError("TASKBOARD_CONFLICT", `You still hold "${was.id}" (${was.state}); report it finished before taking up another step. Nothing changed.`);
+    }
+    await settleCollaborationAttempt(boards, input.held, "completed", await input.now());
+  }
+  let added: string | undefined;
+  if ("add" in input.step) {
+    const nodes = boards.get(ref).nodes;
+    const unmet = input.step.add.dependsOn.filter((dep) => nodes.find((one) => one.id === dep)?.state !== "succeeded");
+    if (unmet.length > 0) {
+      throw createPrologueError("TASKBOARD_CONFLICT", `"${input.step.add.id}" would wait on ${unmet.join(", ")}; take up a step that can start now. Nothing changed.`);
+    }
+    await boards.add({ ref, expectedVersion: input.step.version, nodes: [{ ...input.step.add, assignee: input.who.session }], limits: input.limits });
+    added = input.step.add.id;
+  }
+  const node = added ?? (input.step as { readonly node: string }).node;
+  let cell: CollaborationCell | undefined;
+  try {
+    checkCollaboration(boards, { board: input.board, node }, input.who);
+    cell = await openCollaborationAttempt(boards, { board: input.board, node }, input.who, input.key, await input.now());
+    await bindCollaborationRun(boards, cell, input.run);
+    return cell;
+  } catch (error) {
+    // Nothing is left behind: an attempt that opened is settled as refused, a step this added is cancelled.
+    if (cell !== undefined) await settleCollaborationAttempt(boards, cell, { refused: isPrologueError(error) ? error.code : "BOARD_OPEN_FAILED" }, await input.now()).catch(() => undefined);
+    if (added !== undefined) await boards.transition({ ref, nodeId: added, to: "cancelled" }).catch(() => undefined);
+    throw error;
+  }
 }
 
 /**

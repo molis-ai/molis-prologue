@@ -1478,6 +1478,28 @@ describe("subagent-depth", () => {
       await runtime.shutdown();
     }, 20_000);
 
+    it("board-open is refused while a subagent this run dispatched is still running; the board is untouched (T3)", async () => {
+      const { host: routed } = routedHost({
+        scripts: {
+          parent: [
+            dispatch({ instruction: "keep-running", idempotencyKey: "bg", tools: [], background: true }),
+            { frames: [
+              'data: {"type":"content_block_start","content_block":{"type":"tool_use","id":"open-1","name":"board-open","input":{"node":"root"}}}\n',
+              'data: {"type":"message_stop"}\n',
+            ] },
+            says("parent-done"),
+          ],
+          "keep-running": [{ frames: [], hang: true }],
+        },
+      });
+      const runtime = await bootRuntime({ host: routed, maxDepth: 1, maxConcurrent: 1 });
+      const { toolResults } = await runParent({ runtime, task: "go", parentKey: "open-while-child-runs" });
+      const refused = toolResults.find((one) => one.includes("board-open") || one.includes("still running"));
+      expect(refused).toContain("TASKBOARD_CONFLICT");
+      expect(refused).toContain("A subagent you dispatched is still running");
+      await runtime.shutdown();
+    }, 20_000);
+
     it("一次真实派出失败后新键还能派", async () => {
       const { host } = routedHost({
         scripts: {

@@ -67,15 +67,15 @@ export function childPlacement(input: {
   };
 }
 
-/** Planning and revising the board stay with the dispatcher: no child gets these two. */
-const DISPATCHER_ONLY_TOOLS: readonly string[] = ["board-plan", "board-revise"];
+/** Planning, revising and taking up other steps stay with the dispatcher: a child holds the step it was given. */
+const DISPATCHER_ONLY_TOOLS: readonly string[] = ["board-plan", "board-revise", "board-open"];
 
 /**
  * Declared `read` but they change state — stop a command, write the board, start sessions or subagents, steer another
  * run, swap the role, leave plan mode. A read-only fork only observes, so it never gets them.
  */
 const FORK_EXCLUDED_TOOLS: readonly string[] = [
-  "command-stop", "board-plan", "board-revise", "board-report", "board-wait", "session-create", "session-fork",
+  "command-stop", "board-plan", "board-revise", "board-report", "board-wait", "board-open", "session-create", "session-fork",
   "steer-subagent", "dispatch-subagent", "hand-off", "leave-plan",
 ];
 

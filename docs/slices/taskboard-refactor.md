@@ -14,12 +14,13 @@
 |---|---|---|
 | T1 板的核心 | 合成一种板，`open({ key })` 取代 `admit`，整组 `add`，父步骤规则，开尝试时拒依赖未满足，App 报告人，删 `TASKBOARD_TERMINAL` | #220 |
 | T2 主流程窄口 `RunBoard` | 主流程碰板只经一个口；只给主流程用的方法从 `runtime.boards` 收走 | T1 |
-| T3 绑定分级与工具 | `collaboration: { board, node? }`，工具分两级，新增 `board-open`，孩子挂板顶层时的权威链，一跑内换持有的格 | T2 |
+| T3a 绑定分级与工具 | `collaboration: { board, node? }`，一跑同一时刻持一步、`board-open` 换持有的格，工具分两级，`board-report` 只报持着的那一步，开场一行说明，`board-read` 显示父步骤，放下失败的子步骤（`abandon`） | T2 |
+| T3b 孩子上板与权威根 | 派出者没持步骤时孩子的步骤开在板顶层，孩子的权威改从派出者绑的板核起（单独审），孩子在自己那一步底下拆步骤、删 `DISPATCHER_ONLY_TOOLS` | T3a |
 | T4 跨板 | `createRuntime({ boardAccess })`，跨板交办走 `board-plan` + `from`，删 `shareBoard`；派子任务一笔写（加孩子那一步与开尝试同一次写入，从 T5 移来，可单开小 PR，换包前合入） | T1、T3 |
-| T5 每格单独存 | 只到板的落盘：板头一行加每格一行（`putBatch` 一次提交），新增 `boards.remove(ref)`；续跑记录随那一格落盘、重启放回，带「交回之后、起跑之前重启」的测试（T2 留下）；`appFace` / `appBoards` 的 15 个名字收成一份。不碰 `subagent-placement` / `subagent-dispatch*` | T1、T2 |
+| T5 每格单独存 | 只到板的落盘：板头一行加每格一行（`putBatch` 一次提交），新增 `boards.remove(ref)`；续跑记录随那一格落盘、重启放回，带「交回之后、起跑之前重启」的测试（T2 留下）；`appFace` / `appBoards` 两处列的 App 那一面名字收成一份。不碰 `subagent-placement` / `subagent-dispatch*` | T1、T2 |
 | T6 起步加速 | 幂等一笔写、分叉不排父写队、身份记录不挡起跑 | 无 |
 
-合入顺序：#220 → T1 → T2 → T3 →（T4 ∥ T5）；T6 与重构无关，随时可插。T5 只依赖 T1、T2，所以 T2 合入之后 T5 就能和 T3 并行；T4 要等 T3。两个写手：T2 之后一人做 T3 → T4（含派子任务一笔写），另一人做 T5（分支 `r5/t5-cell-rows`）。`taskboard-contract.ts`、`taskboard-graph.ts` 与文档两边都改：后合的一方合 `main` 解冲突，不 rebase、不强推。
+合入顺序：#220 → T1 → T2 → T3a → T3b →（T4 ∥ T5）；T6 与重构无关，随时可插。T5 只依赖 T1、T2，所以 T2 合入之后 T5 就能和 T3 并行；T4 要等 T3。两个写手：T2 之后一人做 T3 → T4（含派子任务一笔写），另一人做 T5（分支 `r5/t5-cell-rows`）。`taskboard-contract.ts`、`taskboard-graph.ts` 与文档两边都改：后合的一方合 `main` 解冲突，不 rebase、不强推。
 
 ## T1 板的核心
 
@@ -81,4 +82,39 @@ Work 换包要改的见 [taskboard-one-board](./slimming-batch-113-work-swap/tas
 **验证。** `taskboard-open-add.test.ts`：`runtime.boards` 的键正好是那 15 个、13 个都不在；同键三次并发开、第一次落盘失败只长一张。其余测试只改了怎么拿到板，断言不动。
 
 Work 换包要改的见 [taskboard-run-board](./slimming-batch-113-work-swap/taskboard-run-board.md)。
+
+## T3a 绑定分级与工具
+
+**调用方现在能做什么。** App 开跑可以只把这一跑绑在一张板上、不给步骤（`collaboration: { board }`）。这一跑开跑时不开尝试，跑中途用 `board-open` 接一步来持：接板上一步现成的、轮到它的，或开一步新的给自己。同一时刻持一步，报完再接下一步。子步骤失败之后，持着上面那一步的跑（或 App）把它放下（`abandon`），上面那一步就报得成成功。
+
+**调用链与写主人。** 写主人仍是板存储（`orchestration/core/taskboard*.ts`）。
+
+- 开跑：`startAgentRun({ collaboration })` → `freezeCollaboration`（`node` 可省）→ `checkCollaboration`（只绑板时只核板在）→ 给了 `node` 才 `openCollaborationAttempt` → `bindCollaborationRun`。
+- 接一步：`board-open` → 工具面 `TaskBoardSurface.open` → 装配根里这一跑的 `openStep`（`agent-run-tool-runner.ts`：这一跑派出的孩子还在跑就拒）→ 编排的 `takeUpStep`（`run-collaboration.ts`）→ `RunBoard`：先收掉手上那一步的尝试，再 `add`（新的一步）→ `beginAttempt` → `bindAttempt({ start: true })`。之后 `runCells.collaboration` 换成新的那一步：等待、接续、归属、跑完收尝试都从这一处取，跟着换过去。接续登记先 `leave` 旧的、再 `enter` 新的。
+- 放下：`board-revise change: "abandon"` → 工具面 `abandon`（要持着这张板上的一步）→ `RunBoard.abandon({ scope })`。App：`runtime.boards.abandon({ app: true })`。
+
+**行为。**
+
+- **绑定两级。** 只给 `board`：绑在板上、不持步骤、不开尝试。给了 `node`：和原来一样开尝试、持这一步。
+- **一跑同一时刻持一步。** 板存储的 Run → 尝试索引原来一个 Run 只许一次尝试；现在是「同一时刻一次」：上一次尝试还活着（`dispatching` / `running`）或结果未知待对账（`needs-reconciliation`）时开别处的报 `TASKBOARD_CONFLICT`，收场之后接得了下一步，`attemptOf(run)` 回最新那次。这就是「这一跑绑在哪、最后持哪一步」的记录：App 按 Run 用 `attemptOf` 查得到。
+- **工具分两级。** 绑在板上就列出来：`board-open`、`board-plan`、`board-revise`、`board-report`、`board-wait`、`dispatch-subagent`、`session-send`、`session-inject`。其中后五样要持着一步，没持时直调报 `TASKBOARD_NOT_BOUND`（说「没持步骤」）。没绑板的跑里这些都不列，直调报 `TASKBOARD_NOT_BOUND`。`board-read` 谁都能读。
+- **`board-open`。** 二选一：`node`（板上一步现成的，轮到它、归自己或没人），或 `id` + `title` + `onFailure`（可选 `dependsOn`、`parent`、`version`）开一步新的，负责人是这个会话。拒绝：手上那一步还没结束（`TASKBOARD_CONFLICT`）；这一跑派出的孩子还在跑（`TASKBOARD_CONFLICT`，孩子的步骤在手上那一步底下）；另一次 `board-open` 还在进行（`TASKBOARD_CONFLICT`）；两种都给（`TOOL_ARGUMENTS_INVALID`）；新的一步依赖没都成功（`TASKBOARD_CONFLICT`，一步都不写）；编号重了、版本旧（板存储的码）；现成的那一步没就绪、写着别人（同开跑的核对）。新加的一步开不了尝试就取消它，开了尝试没绑上就把尝试收成 `refused`。
+- **`board-report` 只报持着的那一步。** 报别的报 `TASKBOARD_NOT_ASSIGNED`，没持报 `TASKBOARD_NOT_BOUND`。孩子没做完交回来的那一步，父亲再派一次（它就绪、归自己，`dispatch-subagent node` 收）。
+- **开场一行。** 绑在板上的顶层跑，动态区一行写板和持着的那一步（`Task board "<id>"; you hold step "<node>".` 或 `you hold no step.`），只有编号。孩子仍用派出时那段说明。
+- **`board-read` 显示父步骤**（`under <parent>`）和放下的标记（`[failed, put down]`）。
+- **放下（`abandon`）。** 只对失败的步骤。它仍是 `failed`，记 `abandoned: { atMs, note, session? | app? }`（何时、为什么、谁）和一条进展，什么都不删；它上面那一步检查「底下有失败的」时不再算它。**只改这一条**：依赖它的步骤照它失败时的失败策略原样留着，不因放下变成可开工。重试（`retry`）或续跑重开清掉标记；续跑一次没开成放回去时标记跟着回来。
+  - 谁能放下：App（`app: true`），任何一步；或持着它**直接**上面那一步的那一跑（`scope`）。孙步骤失败，由持着它父步骤的一方放下，或那个父步骤自己报失败、再由上面一层放下它。顶层的步骤上面没有步骤，模型那条路放不下，只有 App 能放。
+  - 拒绝：`app` 与 `scope` 都没给或都给（`TASKBOARD_PROPOSAL_INVALID`）、没有这一步（`TASKBOARD_NOT_FOUND`）、不是失败的或已经放下（`TASKBOARD_CONFLICT`）、版本旧（`TASKBOARD_CONFLICT`）、不在持着的那一步直接底下（`TASKBOARD_NOT_ASSIGNED`，包括子任务那一跑想放下别人的步骤）、持着的那一步换了手（`TASKBOARD_STALE_GENERATION`）。
+  - 看得见：`board-read` 一页里写 `[failed, put down]`，点名读那一步多一行「谁、何时、为什么」；App 读 `runtime.boards.get` 拿到同一个 `abandoned`。
+  - 子步骤失败后的三条路，写在上面那一步报成功被拒的说明和 `board-revise` 的工具说明里：App 重试它；自己把活做完后放下它；或把自己这一步也报失败。
+
+**四层（§3.7）。** 硬边界：一跑同一时刻持一步（单一写主人：同一个 Run 不会同时是两步的执行者）；放下只能由 App 或持着上面那一步的跑来做。App 配置：开跑给不给 `node`。插件、终端用户：无新增。
+
+**删掉的。** 板存储里「一个 Run 只许一次尝试」的判断（换成「同一时刻一次」）；`checkCollaboration` / `freezeCollaboration` 里「必须有 `node`」那一支。
+
+**没做的（归 T3b）。** 孩子挂板顶层、权威根换起点、孩子在自己那一步底下拆步骤、删 `DISPATCHER_ONLY_TOOLS`。T3a 里孩子拿不到 `board-open`（和 `board-plan` / `board-revise` 一样留在派出者手里），孩子持的就是派给它的那一步。
+
+**验证。** `taskboard-abandon.test.ts`（放下的每一种拒绝、上面那一步报得成成功、重试清标记、续跑放回带回标记）；`taskboard-generation.test.ts`（同一个 Run 同一时刻一次尝试）；`board-tools.test.ts`（只绑板、`board-open` 开新的与接现成的、`board-open` 的每一种拒绝、工具放下）；`agent-collaboration.test.ts`（两级工具、开场一行）；`subagent-dispatch.test.ts`（孩子还在跑时 `board-open` 被拒）。
+
+Work 换包要改的见 [taskboard-binding-tiers](./slimming-batch-113-work-swap/taskboard-binding-tiers.md)。
 

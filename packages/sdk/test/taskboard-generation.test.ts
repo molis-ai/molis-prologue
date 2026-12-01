@@ -300,6 +300,25 @@ describe("执行尝试与 Run → 尝试索引", () => {
       .rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });
   });
 
+  it("同一个 Run 一次只持一步（T3）：尝试还活着时开别处的被拒；收场之后接得了下一步，attemptOf 指向最新那次", async () => {
+    const boards = store();
+    const me = session("s-1");
+    let b = await standing(boards, [{ id: "a", title: "a", ...NODE, assignee: me }, { id: "b", title: "b", ...NODE, assignee: me }]);
+    b = await boards.beginAttempt({ ref: b.ref, nodeId: "a", attempt: { session: me, run: run("r-1"), requestKey: "k1" }, atMs: 1 });
+    const first = b.nodes[0]!.attempts[0]!.id;
+    const opened = await boards.beginAttempt({ ref: b.ref, nodeId: "b", attempt: { session: me, requestKey: "k2" }, atMs: 2 });
+    const pending = opened.nodes[1]!.attempts[0]!.id;
+    await expect(boards.bindAttempt({ ref: b.ref, nodeId: "b", attemptId: pending, run: run("r-1") }))
+      .rejects.toMatchObject({ code: "TASKBOARD_CONFLICT", message: expect.stringContaining("one step at a time") });
+    await expect(boards.beginAttempt({ ref: b.ref, nodeId: "b", attempt: { session: me, run: run("r-1"), requestKey: "k3" }, atMs: 3 }))
+      .rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });
+    expect(boards.get(b.ref)).toEqual(opened);
+    await boards.settleAttempt({ ref: b.ref, nodeId: "a", attemptId: first, state: "settled", atMs: 4 });
+    b = await boards.bindAttempt({ ref: b.ref, nodeId: "b", attemptId: pending, run: run("r-1") });
+    expect(b.nodes[1]?.attempts[0]).toMatchObject({ state: "running", run: { id: "r-1" } });
+    expect(boards.attemptOf(run("r-1"))).toMatchObject({ node: "b", attempt: pending });
+  });
+
   it("绑定与收场的状态规则：只有 dispatching 能绑；已收场的不能再变；同状态重复回原样", async () => {
     const { boards, me, board } = await held();
     let b = await boards.beginAttempt({ ref: board.ref, expectedVersion: board.version, nodeId: "a", attempt: { session: me, requestKey: "k" }, atMs: 1 });

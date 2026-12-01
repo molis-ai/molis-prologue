@@ -211,7 +211,8 @@ export async function runtimeStartAgentRun(
     unknownWrites: unknownWritesCheck(scope.effects, scope.sessionTreeEdges) },
     startInput.session.ref.id);
   if (parked !== undefined) await parked;
-  const at = startInput.collaboration;
+  // 接续接的是一步：只绑板、不持步骤的跑接不上。
+  const at = startInput.collaboration?.node === undefined ? undefined : { board: startInput.collaboration.board, node: startInput.collaboration.node };
   // 没给键就接不上任何接续（接续认的是它的请求键）；给了按规整后的键比。
   const claimed = at === undefined || startInput.agent.idempotencyKey === undefined ? undefined
     : await scope.continuations.claimAtStart({ binding: at, key: agentStartKey(startInput.agent.idempotencyKey), session: startInput.session.ref });
@@ -477,9 +478,19 @@ async function startAgentRunHere(
           }`,
     );
   }
-  const promptMessages = Array.isArray(submitted.rewritten)
+  const submittedMessages = Array.isArray(submitted.rewritten)
     ? (submitted.rewritten as typeof start.messages)
     : start.messages;
+  /*
+   * A top-level run bound to a board is told, in the dynamic zone, which board and which step it holds (identifiers
+   * only; how to use them is the App's prompt). A subagent gets its own step note when dispatched. Later changes reach
+   * the model as tool results: `board-open` names the step it now holds.
+   */
+  const bound = frozen.collaboration;
+  const promptMessages: typeof start.messages = bound === undefined || tools.lineageDepth > 0 ? submittedMessages : [
+    { role: "system", zone: "dynamic", text: `Task board ${JSON.stringify(bound.board)}; ${bound.node === undefined ? "you hold no step" : `you hold step ${JSON.stringify(bound.node)}`}.` },
+    ...submittedMessages,
+  ];
 
   /*
    * 本轮模型看得见哪些 Skill。
@@ -614,10 +625,10 @@ async function startAgentRunHere(
   const packed = packedStart;
   // 准备完成后才开图尝试，驱动器在第一次 Provider 请求前绑定 Run。
   const boundTo = launch.collaboration;
-  if (boundTo !== undefined) {
+  if (boundTo?.node !== undefined) {
     runCells.collaboration = await openCollaborationAttempt(
       scope.boards,
-      boundTo,
+      { board: boundTo.board, node: boundTo.node },
       { session: session.ref, character: launch.agent.characterRef },
       frozen.idempotencyKey,
       (await scope.runtime.readClock()).wallTimeMs,

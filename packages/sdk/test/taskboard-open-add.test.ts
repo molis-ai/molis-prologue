@@ -209,11 +209,11 @@ describe("尝试与报进展", () => {
 });
 
 describe("App 那一面（T2）", () => {
-  it("runtime.boards 上只有 App 的 15 个方法；主流程那 13 个在运行时就不在上面", async () => {
+  it("runtime.boards 上只有 App 的 16 个方法；主流程那 13 个在运行时就不在上面", async () => {
     const runtime = await createRuntime({ app: { appId: "prologue.harness", appVersion: "0.1.0" }, host: createMemoryHost() });
     try {
       expect(Object.keys(runtime.boards).sort()).toEqual([
-        "add", "assignedTo", "attemptOf", "cancelBoard", "get", "handOver", "open", "page", "reassign", "refs", "report", "retry", "rewire", "subscribe", "transition",
+        "abandon", "add", "assignedTo", "attemptOf", "cancelBoard", "get", "handOver", "open", "page", "reassign", "refs", "report", "retry", "rewire", "subscribe", "transition",
       ]);
       for (const name of ["hydrate", "beginAttempt", "bindAttempt", "settleAttempt", "reserveAttempt", "armWait", "settleWait", "claimContinuation",
         "releaseContinuation", "beginContinuation", "resume", "abandonResume", "assertScope"]) {

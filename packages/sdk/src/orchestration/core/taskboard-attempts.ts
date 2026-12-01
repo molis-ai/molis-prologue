@@ -2,13 +2,27 @@ import { isTerminal } from "./taskboard-contract.js";
 import {
   createPrologueError
 } from "../../kernel/core/index.js";
-import { ATTEMPT_KEY_CHARS, describeAssignee, type NodeAttempt, type NodeReport, type RunBoard, type TaskNode } from './taskboard-contract.js';
+import { ATTEMPT_KEY_CHARS, describeAssignee, type Held, type NodeAttempt, type NodeReport, type RunBoard, type TaskNode } from './taskboard-contract.js';
 import { checkScope, handedOff, indexRun, moveTo, view } from './taskboard-graph.js';
 import type { BoardRepository } from './taskboard-repository.js';
 export class BoardAttempts {
-  constructor(private readonly repository: Pick<BoardRepository, 'newId' | 'serially' | 'guard' | 'scope' | 'runOwner' | 'save' | 'announce' | 'limitsOf'>) { }
+  constructor(private readonly repository: Pick<BoardRepository, 'newId' | 'serially' | 'guard' | 'scope' | 'runOwner' | 'boards' | 'save' | 'announce' | 'limitsOf'>) { }
+  /**
+   * A run holds one step at a time: refused while its last attempt is still live (dispatching or running) or waits to be
+   * reconciled (its outcome is unknown). A run whose attempt has settled may take up the next one (`board-open`);
+   * `attemptOf` then answers with the latest.
+   */
+  private assertFree(held: Held, run: string): void {
+    const owner = this.repository.runOwner.get(run);
+    const where = owner === undefined ? undefined : owner === held.ref.id ? held : this.repository.boards.get(owner);
+    const entry = where?.runs.get(run);
+    const attempt = entry === undefined ? undefined : where?.nodes.get(entry.node)?.attempts.find((one) => one.id === entry.attempt);
+    if (attempt !== undefined && (attempt.state === "dispatching" || attempt.state === "running" || attempt.state === "needs-reconciliation")) {
+      throw createPrologueError("TASKBOARD_CONFLICT", `Run ${run} still holds "${entry?.node ?? ""}"; a run holds one step at a time. Nothing changed.`);
+    }
+  }
   beginAttempt: RunBoard['beginAttempt'] = async (input) => {
-    const { serially, guard, runOwner, save, announce, limitsOf } = this.repository;
+    const { serially, guard, save, announce, limitsOf } = this.repository;
     return serially(input.ref.id, async () => {
       const held = guard(input.ref, input.expectedVersion, [input.nodeId]);
       checkScope(held, input.scope);
@@ -47,9 +61,7 @@ export class BoardAttempts {
       if (other !== undefined) {
         throw createPrologueError("TASKBOARD_CONFLICT", `"${node.id}" is held by session ${other.session.id}; nothing changed.`);
       }
-      if (run !== undefined && runOwner.has(run.id)) {
-        throw createPrologueError("TASKBOARD_CONFLICT", `Run ${run.id} is already an attempt on a board; nothing changed.`);
-      }
+      if (run !== undefined) this.assertFree(held, run.id);
       const limits = limitsOf(input.limits);
       /*
        * **一步认领**：没定负责人的节点在同一次写入里交给开尝试的会话——换代、进展里留一条从「没有人」交给它的记录。
@@ -86,7 +98,7 @@ export class BoardAttempts {
     });
   };
   bindAttempt: RunBoard['bindAttempt'] = async (input) => {
-    const { serially, guard, runOwner, save, announce } = this.repository;
+    const { serially, guard, save, announce } = this.repository;
     return serially(input.ref.id, async () => {
       const held = guard(input.ref, input.expectedVersion, [input.nodeId]);
       const node = held.nodes.get(input.nodeId);
@@ -113,9 +125,7 @@ export class BoardAttempts {
         if (attempt.state !== "dispatching") {
           throw createPrologueError("TASKBOARD_CONFLICT", `That attempt is ${attempt.state}; a run can only be bound to a dispatching one.`);
         }
-        if (runOwner.has(input.run.id)) {
-          throw createPrologueError("TASKBOARD_CONFLICT", `Run ${input.run.id} is already an attempt on a board; nothing changed.`);
-        }
+        this.assertFree(held, input.run.id);
         const bound: NodeAttempt = { ...attempt, run: input.run, state: "running" };
         held.nodes.set(node.id, { ...node, attempts: node.attempts.map((one) => (one.id === attempt.id ? bound : one)) });
         indexRun(held, input.run, node.id, bound);

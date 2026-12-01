@@ -810,12 +810,13 @@ export interface Runtime {
      */
     readonly subagents?: SubagentRunOptions;
     /**
-     * 这一跑绑在任务图的哪个节点上（P2c，[统一协作合同](../../../../../docs/slices/taskboard-collaboration.md)）。
+     * 这一跑绑在哪张任务板上，开跑时持哪一步（P2c，[统一协作合同](../../../../../docs/slices/taskboard-collaboration.md)）。
      *
-     * App 受信装配给，不从模型参数读。开跑前核：板和节点存在、节点没结束、负责人是这个会话（或交给这个会话
-     * 的角色）、节点此刻是 `ready` / `running` / `waiting`；核不过这一次起不来、不消耗开始键。通过后按节点当前代次
-     * 追加一次尝试，首个 Provider 请求前把 Run 绑到这次尝试上；之后这一跑所有来自执行的改图都带着这一代，
-     * 节点换手（代次变了）就报 `TASKBOARD_STALE_GENERATION`、图零变化。同一个开始键只能开一次尝试。
+     * App 受信装配给，不从模型参数读。只给 `board`：这一跑绑在板上、不持步骤、不开尝试，跑中途用 `board-open`
+     * 接一步（同一时刻持一步，做完再接下一步）。给了 `node`：开跑前核板和节点存在、节点没结束、负责人是这个会话
+     * （或交给这个会话的角色）、节点此刻是 `ready` / `running` / `waiting`；核不过这一次起不来、不消耗开始键。通过后
+     * 按节点当前代次追加一次尝试，首个 Provider 请求前把 Run 绑到这次尝试上；之后这一跑所有来自执行的改图都带着
+     * 这一代，节点换手（代次变了）就报 `TASKBOARD_STALE_GENERATION`、图零变化。同一个开始键只能开一次尝试。
      */
     readonly collaboration?: AgentCollaboration;
   }): Promise<{
