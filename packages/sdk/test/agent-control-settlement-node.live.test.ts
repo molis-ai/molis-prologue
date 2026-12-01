@@ -10,7 +10,7 @@ import { createNodeHost } from "../src/node.js";
 /**
  * 真实打断与未知副作用收口——**真实传输、真实命令**。
  *
- * `agent-control-settlement.live.test.ts` 用的是内存 Host：脚本化的帧、内存里的文件。
+ * `agent-control-settlement.test.ts` 用的是内存 Host：脚本化的帧、内存里的文件。
  * [收口修复合同](../../../docs/slices/agent-control-settlement.md) 要的是另一层证据：
  * 打断落在**真实的 HTTP 流**上（连接真的被掐断），未知副作用来自**真实跑过的命令**。
  * 这里是那一层：真实 Node Host、本机回环的 HTTP 模型、真实的 `node` 子进程。

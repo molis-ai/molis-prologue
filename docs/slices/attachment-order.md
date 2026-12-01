@@ -36,7 +36,7 @@ startRun / Agent 一轮 → bindAttachments(bindings, nonce)     ← 顺序由 b
 - `packages/sdk/src/model/plugin/openai-compatible.ts`、`packages/sdk/src/model/plugin/anthropic-compatible.ts`：所有图块一次插到正文前面，注释写明为什么。
 - 测试（都是给现有测试加断言，不新增文件）：
   - `packages/sdk/test/attachment-placeholders.test.ts`：11、21、50 张各两种协议，换完之后第 i 张图的 base64 在体里的位置严格早于第 i+1 张。
-  - `packages/sdk/test/attachment-placeholders.live.test.ts`：公开入口、真实 Node Host、本机 HTTP 模型。11、21、50 张原图一次调用，模型收到的最后一条消息里 `image_url` 块的 URL 依次等于第 1 张到第 n 张。
+  - `packages/sdk/test/model-node.live.test.ts`：公开入口、真实 Node Host、本机 HTTP 模型。11、21、50 张原图一次调用，模型收到的最后一条消息里 `image_url` 块的 URL 依次等于第 1 张到第 n 张。
 - 文档：本文件、[`resource-lineage.md`](./resource-lineage.md) 讲占位串那一段补一句、切片索引。
 
 ## 不包含
@@ -52,7 +52,7 @@ startRun / Agent 一轮 → bindAttachments(bindings, nonce)     ← 顺序由 b
 ## 允许修改路径
 
 - 源码：`packages/sdk/src/model/plugin/{openai-compatible,anthropic-compatible}.ts`。
-- 测试：`packages/sdk/test/attachment-placeholders.test.ts`、`packages/sdk/test/attachment-placeholders.live.test.ts`。
+- 测试：`packages/sdk/test/attachment-placeholders.test.ts`、`packages/sdk/test/model-node.live.test.ts`。
 - 文档：`docs/slices/{README,attachment-order,resource-lineage}.md`。
 
 ## 正常 / 失败 / 取消 / 恢复

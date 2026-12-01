@@ -37,7 +37,7 @@ write / edit 工具 → 工作区回执 → evidence.noteChange(receipt)
 
 ## 允许修改路径
 
-`packages/sdk/src/observability/core/evidence.ts`、`agent/core/loop.ts`、`model/core/types.ts`、`composition/core/runtime.ts`；测试 `packages/sdk/test/evidence-turn-changes.test.ts`、`evidence-turn-changes.live.test.ts`；文档 `docs/product/requirements/modules/observability/evidence.md`、`docs/slices/{requirement-order,README}.md`。
+`packages/sdk/src/observability/core/evidence.ts`、`agent/core/loop.ts`、`model/core/types.ts`、`composition/core/runtime.ts`；测试 `packages/sdk/test/evidence-turn-changes.test.ts`、`agent-node.live.test.ts`；文档 `docs/product/requirements/modules/observability/evidence.md`、`docs/slices/{requirement-order,README}.md`。
 
 ## 正常 / 失败 / 取消 / 恢复
 
@@ -48,12 +48,12 @@ write / edit 工具 → 工作区回执 → evidence.noteChange(receipt)
 
 ## 验证与完成标准
 
-1. `tsc` 两份；`vitest run packages/sdk/test/evidence-turn-changes.test.ts packages/sdk/test/evidence-turn-changes.live.test.ts packages/sdk/test/evidence.test.ts packages/sdk/test/evidence-wiring.live.test.ts`。
+1. `tsc` 两份；`vitest run packages/sdk/test/evidence-turn-changes.test.ts packages/sdk/test/agent-node.live.test.ts packages/sdk/test/evidence.test.ts packages/sdk/test/evidence-wiring.test.ts`。
 2. 真实 Node Host：真文件写两个，事件里的摘要等于盘上文件的 SHA-256。
 3. 变异：游标不前进（重复报）、丢摘要、循环不发，对应用例变红。
 
 ## 落地记录
 
 - 代码：`ChangeEvidence.digest`（来自写入回执）、`EvidenceLedger.changesSoFar()` / `takeTurnChanges()`（取走即清游标）；循环在每一轮工具批次跑完时取一次、发 `turn-changes { turn, changes }`（只读轮不发）；装配根接 `guards.turnChanges`；事件进 Session 事件账。
-- 证据：`evidence-turn-changes.test.ts` 2 条（游标语义与整跑清单；经循环：写两个的一轮一条带两项、只读轮不发、edit 再发一条、回放得出）；`evidence-turn-changes.live.test.ts` 1 条真实 Node Host（真文件，事件里的 SHA-256 与字节数等于盘上文件）。三处变异各自敏感：游标不前进 2 红、丢摘要 3 红（含 live）、循环不发 1 红。两份旧测试钉的 `ChangeEvidence` 形状按新字段补 `digest`。
+- 证据：`evidence-turn-changes.test.ts` 2 条（游标语义与整跑清单；经循环：写两个的一轮一条带两项、只读轮不发、edit 再发一条、回放得出）；`agent-node.live.test.ts` 1 条真实 Node Host（真文件，事件里的 SHA-256 与字节数等于盘上文件）。三处变异各自敏感：游标不前进 2 红、丢摘要 3 红（含 live）、循环不发 1 红。两份旧测试钉的 `ChangeEvidence` 形状按新字段补 `digest`。
 - 未跑：真实 Provider。

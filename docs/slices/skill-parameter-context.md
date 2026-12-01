@@ -23,7 +23,7 @@ Grok CLI / grok-4.6 / xhigh 为唯一生产 writer，隔离当前 SDK 副本。�
 
 测试走公开 createRuntime/startAgentRun，捕获实际 OpenAI-compatible / Anthropic-compatible 请求，验证参数元数据与正文分离、选用过滤、同一 Run 后续登记变化不改参数说明、合法调用加载真实正文、不合法输入仍失败。预期独立于实现生成，不只检查字符串常量或方法存在。
 
-命令：./node_modules/.bin/vitest run packages/sdk/test/skill-parameter-context.test.ts packages/sdk/test/skill-run-snapshot.test.ts packages/sdk/test/skill-execute.live.test.ts packages/sdk/test/character-persona.test.ts；./node_modules/.bin/tsc -p packages/sdk/tsconfig.build.json --pretty false。Main 从构建包做独立参数/真实工具结果验证，消费 App 再跑真实 Native/Provider。
+命令：./node_modules/.bin/vitest run packages/sdk/test/skill-parameter-context.test.ts packages/sdk/test/skill-run-snapshot.test.ts packages/sdk/test/skill-execute.test.ts packages/sdk/test/character-persona.test.ts；./node_modules/.bin/tsc -p packages/sdk/tsconfig.build.json --pretty false。Main 从构建包做独立参数/真实工具结果验证，消费 App 再跑真实 Native/Provider。
 
 ## 验收结果
 

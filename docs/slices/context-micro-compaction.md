@@ -37,7 +37,7 @@
 
 ## 允许修改路径
 
-`packages/sdk/src/context/core/{compaction,index}.ts`、`context/api/index.ts`、`agent/core/loop.ts`、`runtime/core/config.ts`、`composition/core/runtime.ts`、`src/index.ts`；测试 `packages/sdk/test/context-micro-compaction.test.ts`、`context-micro-compaction.live.test.ts`；文档 `docs/product/requirements/kernel/context/compaction.md`、`packages/sdk/src/context/README.md`、`docs/slices/{requirement-order,README}.md`。
+`packages/sdk/src/context/core/{compaction,index}.ts`、`context/api/index.ts`、`agent/core/loop.ts`、`runtime/core/config.ts`、`composition/core/runtime.ts`、`src/index.ts`；测试 `packages/sdk/test/context-micro-compaction.test.ts`、`agent-node.live.test.ts`；文档 `docs/product/requirements/kernel/context/compaction.md`、`packages/sdk/src/context/README.md`、`docs/slices/{requirement-order,README}.md`。
 
 ## 正常 / 失败 / 取消 / 恢复
 
@@ -47,13 +47,13 @@
 
 ## 验证与完成标准
 
-1. `tsc` 两份；`vitest run packages/sdk/test/context-micro-compaction.test.ts packages/sdk/test/context-micro-compaction.live.test.ts packages/sdk/test/agent-compaction-public.test.ts packages/sdk/test/compaction-retention.test.ts`。
+1. `tsc` 两份；`vitest run packages/sdk/test/context-micro-compaction.test.ts packages/sdk/test/agent-node.live.test.ts packages/sdk/test/agent-compaction-public.test.ts packages/sdk/test/compaction-retention.test.ts`。
 2. 真实 Node Host：真文件读六轮，第六轮请求体里旧观察是标记，磁盘上的事件账全文都在。
 3. 变异：去掉收窄、忽略 `minBytes`、轮数算错，对应用例变红。
 
 ## 落地记录
 
 - 代码：`context/core/compaction.ts` 的 `microCompactObservations`（泛型纯函数，从末尾按 `assistant-tools` 批次数轮，`preserve` / `retained` 不碰，标记只有工具名、调用 id、原大小）、`MicroCompactionLimits`、`DEFAULT_MICRO_COMPACTION`；循环 `wire()` 发出前套一层（`guards.microCompaction`，不给就不收）；`config.context.microCompaction`（嵌套合并）；装配根按这一跑的配置传入。
-- 证据：`context-micro-compaction.test.ts` 7 条（纯函数 4 条：收窄与不含原文、轮数不够 / 全是小观察原样返回同一份、preserve / retained 与人话不碰、默认值；经循环 3 条：读六次前两次是标记后四次全文且事件账六条全文、`keepRecentTurns: 1`、`minBytes` 抬高则不收）；`context-micro-compaction.live.test.ts` 1 条真实 Node Host（真文件读六次，磁盘事件账回放六条全文）。四处变异各自敏感：从不收窄 4 红、忽略 `minBytes` 2 红、轮数少算一轮 4 红、循环不套这一层 2 红。
+- 证据：`context-micro-compaction.test.ts` 7 条（纯函数 4 条：收窄与不含原文、轮数不够 / 全是小观察原样返回同一份、preserve / retained 与人话不碰、默认值；经循环 3 条：读六次前两次是标记后四次全文且事件账六条全文、`keepRecentTurns: 1`、`minBytes` 抬高则不收）；`agent-node.live.test.ts` 1 条真实 Node Host（真文件读六次，磁盘事件账回放六条全文）。四处变异各自敏感：从不收窄 4 红、忽略 `minBytes` 2 红、轮数少算一轮 4 红、循环不套这一层 2 红。
 - 说明：每轮恰好有一批观察从「全文」翻成「标记」，Prompt cache 的前缀在那一条之前仍然有效；标记本身固定短，不含原文。
 - 未跑：真实 Provider。

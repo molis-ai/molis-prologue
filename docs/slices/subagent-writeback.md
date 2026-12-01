@@ -47,7 +47,7 @@
 
 ## 允许修改路径
 
-`packages/sdk/src/orchestration/core/subagent.ts`、`agent/core/{control,loop}.ts`、`model/core/types.ts`、`tool/core/system.ts`、`composition/core/{system-tools,surfaces,runtime,subagent-workspaces,agent-context}.ts`、新 `composition/core/subagent-writeback.ts`、`observability/core/audit.ts`（加一种审计 kind：写回失败不能吞）、`src/index.ts`；测试 `packages/sdk/test/subagent-writeback.test.ts`、`subagent-writeback.live.test.ts`；文档 `docs/product/requirements/engines/orchestration/subagent.md`、`kernel/context/reminder.md`、`docs/slices/{requirement-order,README}.md`。
+`packages/sdk/src/orchestration/core/subagent.ts`、`agent/core/{control,loop}.ts`、`model/core/types.ts`、`tool/core/system.ts`、`composition/core/{system-tools,surfaces,runtime,subagent-workspaces,agent-context}.ts`、新 `composition/core/subagent-writeback.ts`、`observability/core/audit.ts`（加一种审计 kind：写回失败不能吞）、`src/index.ts`；测试 `packages/sdk/test/subagent-writeback.test.ts`、`subagent-node.live.test.ts`；文档 `docs/product/requirements/engines/orchestration/subagent.md`、`kernel/context/reminder.md`、`docs/slices/{requirement-order,README}.md`。
 
 ## 正常 / 失败 / 取消 / 恢复
 
@@ -58,7 +58,7 @@
 
 ## 验证与完成标准
 
-1. `tsc` 两份；`vitest run packages/sdk/test/subagent-writeback.test.ts packages/sdk/test/subagent-writeback.live.test.ts packages/sdk/test/subagent-*.test.ts packages/sdk/test/reminder*.test.ts packages/sdk/test/agent-control*.test.ts`。
+1. `tsc` 两份；`vitest run packages/sdk/test/subagent-writeback.test.ts packages/sdk/test/subagent-node.live.test.ts packages/sdk/test/subagent-*.test.ts packages/sdk/test/reminder*.test.ts packages/sdk/test/agent-control*.test.ts`。
 2. 真实 Node Host：让出后父跑收工、孩子完成叫醒、父 Session 上第二跑的请求体里有报告（真磁盘上的 Session）。
 3. 变异测试：去掉「父跑收工时刷」、去掉「让出收工」、去掉「叫醒」，对应用例变红。
 
@@ -67,6 +67,6 @@
 - 代码：`describeSubagentReport`（一处拼，带 `resume: subagent … session … run …`）；`SubagentRequest.yield`、`SubagentHandle.wake`、登记表 `reportOf` / `noteWake`；控制面 `requestYield` / `takeYield`，循环在下一个模型边界 `completed{yielded}` 收工；`dispatch-subagent` 多 `yield` 参数；`subagent-writeback.ts`（父跑收工 → 投递 + `acceptInjection`；让出 → 同一 Session 续跑；叫不醒回落写回；失败进审计 `subagent-writeback-failed`）；提醒带完整回报；父跑收工时刷未提醒的；`SubagentRunOptions.onWake`。
 - **顺手补的旧缺口**：已接受的注入只并进了 Run 记录的开场事件，循环发给模型的包里没有——本项的「父跑先收工」路径一上真实续跑就露出来了；现在装配根读 `pendingInjections()` 按 `cross-session` 进包（`agent-context.ts`），Session 仍在开跑那一刻清掉。
 - **撞出来的第二个旧缺口（已修）**：写回最初经 `runtime.acceptInjection` 走 `sessions.open` **另开一个父 Session 实例**收信，它和 Run 收工那笔会话落盘并发提交同一条记录，两边都读到版本 1，后到的那笔 `STORAGE_CONFLICT`——而 Run 收工那笔一失败，终态事件永远发不出来（`subagent-workspaces` 的并发用例卡满 30 秒；在干净 HEAD worktree 上对照过，确认是本项引入）。修法两条：Session 内把 `commitPersisted` 串成**一条写链**，收信和开跑带走的读-改-写整段排进链里（并发收四封信一封不丢，真磁盘验过）；写回改经**父 Session 现有实例**的写入口收信，不另开实例。跨实例的并发仍归存储的锁（队列第 18 项）。
-- 证据：`subagent-writeback.test.ts` 9 条（提醒回灌、父跑期间结束而之后没再调工具时收工那一刻刷进下一轮、父跑先收工进下一轮且下一跑看得见、让出与叫醒、失败不回空、写回窄口四条）；`subagent-writeback.live.test.ts` 3 条真实 Node Host（让出叫醒、真磁盘上换 Runtime 注入区还在、同实例并发收信无冲突）。已有 `subagent-character` / `subagent-fleet.live` 两处钉文字的断言按新格式改。
+- 证据：`subagent-writeback.test.ts` 9 条（提醒回灌、父跑期间结束而之后没再调工具时收工那一刻刷进下一轮、父跑先收工进下一轮且下一跑看得见、让出与叫醒、失败不回空、写回窄口四条）；`subagent-node.live.test.ts` 3 条真实 Node Host（让出叫醒、真磁盘上换 Runtime 注入区还在、同实例并发收信无冲突）。已有 `subagent-character` / `subagent-fleet.live` 两处钉文字的断言按新格式改。
 - 变异（六处各自敏感）：让出不在边界收工 1 红；父跑收工不刷未提醒的 1 红；让出的只写回不叫醒 3 红；提醒不带回报 1 红；收信不排进写链 2 红（live）；注入不进包 1 红。
 - 未跑：真实 Provider；Tauri 桌面壳。

@@ -109,7 +109,7 @@ exitOutcome(receipt) = stopReason | cancelled | timed-out | none (NO_EXIT_CODE) 
    - `command-buttons.live.test.ts`：两条从 `start-command` 那一组移出来，各 30 秒超时。
      - `run-command` 跑 `sh -c 'kill -KILL $$'`，观察正好是 `exit none (a signal ended it)`；
      - 跑一个不存在的可执行文件，以 `COMMAND_FAILED` 拒绝。
-   - `coding-diagnose-after-write.live.test.ts`：
+   - `workspace-node.live.test.ts`：
      - 检查器被信号结束：观察以 `command: sh -c …`、`not checked: no exit code (a signal ended it)`、`stderr:\nFATAL ERROR: …` 结尾，不含 `undefined`；盘上是写入的内容，回执挂在 `c1:diagnostics`；
      - 检查器起不来：观察以 `not checked: COMMAND_FAILED: That executable could not be started.` 结尾；盘上是写入的内容，没有回执。
    - `reminder.live.test.ts`：`run-command` 跑 `sh -c 'kill -KILL $$'`。工具结果是 `exit none (a signal ended it)`；下一轮请求里的提醒写 `"status":"exit none (a signal ended it)","exitCode":null`；请求里没有 `exited`、`unknown`。

@@ -21,7 +21,7 @@ Session 从自己的已提交事件账产生有序事实投影 → Context 按�
 
 硬边界：事件事实唯一、原身份/来源、预算、会话隔离、零历史重放；不可配置关闭。可替换机制仍为原 Host/Context/模型协议槽。App 继续选择 history=session；终端用户继续或新建会话，不新增 UI 开关。
 
-生产代码允许路径（不需要不修改）：packages/sdk/src/session/core/conversation.ts；session/core/index.ts；session/api/index.ts；context/core/conversation.ts；context/core/pack.ts；context/core/index.ts；context/api/index.ts；composition/core/runtime.ts；composition/core/agent-context.ts；packages/sdk/src/index.ts。必要性不足时不动大装配文件其他部分。新测试 packages/sdk/test/session-tool-history.test.ts、session-tool-history.live.test.ts；受接口变化影响的既有 agent-continuation.test.ts、agent-continuation.live.test.ts、session-conversation.test.ts、compaction-retention.test.ts 可同步语义断言，不放宽独立约束。共享文档由 Main 更新。
+生产代码允许路径（不需要不修改）：packages/sdk/src/session/core/conversation.ts；session/core/index.ts；session/api/index.ts；context/core/conversation.ts；context/core/pack.ts；context/core/index.ts；context/api/index.ts；composition/core/runtime.ts；composition/core/agent-context.ts；packages/sdk/src/index.ts。必要性不足时不动大装配文件其他部分。新测试 packages/sdk/test/session-tool-history.test.ts、session-node.live.test.ts；受接口变化影响的既有 agent-continuation.test.ts、session-node.live.test.ts、session-conversation.test.ts、compaction-retention.test.ts 可同步语义断言，不放宽独立约束。共享文档由 Main 更新。
 
 ## 验收
 

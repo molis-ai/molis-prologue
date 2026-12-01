@@ -6,7 +6,7 @@
 
 最小实现：首次按原条件提交；仅当存储返回 `STORAGE_CONFLICT`，重读目标引用并确认已有非墓碑记录时视作另一个调用已保存成功。不自动重试写入，不吞其他存储故障，重读不存在/墓碑/读取失败仍失败且不开模型。原有同引用跳过保存语义保持；不引入新锁、全局任务队列或新的 snapshot API。
 
-范围：`packages/sdk/src/composition/core/runtime.ts` 中权限快照保存接线、`packages/sdk/test/policy-snapshot.live.test.ts`、必要的 `subagent-compaction.test.ts` 测试问题修复。后者必须保留真实并行启动，不得隐藏本竞争。
+范围：`packages/sdk/src/composition/core/runtime.ts` 中权限快照保存接线、`packages/sdk/test/policy-snapshot.live.test.ts`、必要的 `subagent-inherit.test.ts` 测试问题修复。后者必须保留真实并行启动，不得隐藏本竞争。
 
 验收：用两次真实 Runtime 启动并在存储 get/commit 处制造两者都看见缺失的交错，两者成功返回且只有一条权限快照，加载内容与规则/档位相同；非冲突存储失败及冲突后仍无有效记录仍阻止启动，无模型请求。保留现有双父摘要隔离回归，独立安装包真实 Node 存储并发消费通过。完整类型、build 和相关回归通过。无产品权限、SDK 公共类型或 Host 存储协议变更。
 

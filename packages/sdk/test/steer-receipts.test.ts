@@ -14,7 +14,7 @@ import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/ap
 
 /**
  * 输入回执第一刀（[合同](../../../docs/slices/steer-receipts.md)）的公开入口证据：内存 Host 上的状态机。
- * 真实 Node Host 那一层在 `steer-receipts-node.live.test.ts`。
+ * 真实 Node Host 那一层在 `session-node.live.test.ts`。
  */
 
 const APP = { appId: "prologue.steer-receipts", appVersion: "0.1.0" };

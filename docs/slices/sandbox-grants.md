@@ -50,7 +50,7 @@ App / 模型 → prepareCommand({ grants })      // 工作区：校验形状、�
 
 ## 允许修改路径
 
-`packages/sdk/src/host/core/{contract,index,sandbox-grants}.ts`、`host/api/index.ts`、`host/plugin/{node-mutation,tauri}.ts`；`effect-policy/core/{rules,chain,stored-policy}.ts`；`workspace/core/mutate.ts`；`tool/core/system.ts`；`composition/core/system-tools.ts`；`src/index.ts`；`crates/prologue-host-contract/src/lib.rs`、`crates/prologue-host-tauri/src/{lib,mutation}.rs`、`crates/prologue-host-tauri/tests/mutation.rs`；测试 `packages/sdk/test/sandbox-grants.test.ts`、`sandbox-grants.live.test.ts`；文档 `docs/product/requirements/modules/host/sandbox.md`、`kernel/effect-policy/{pending,rules}.md`、`modules/workspace/command.md`、三份模块 README、`docs/slices/{requirement-order,README}.md`。
+`packages/sdk/src/host/core/{contract,index,sandbox-grants}.ts`、`host/api/index.ts`、`host/plugin/{node-mutation,tauri}.ts`；`effect-policy/core/{rules,chain,stored-policy}.ts`；`workspace/core/mutate.ts`；`tool/core/system.ts`；`composition/core/system-tools.ts`；`src/index.ts`；`crates/prologue-host-contract/src/lib.rs`、`crates/prologue-host-tauri/src/{lib,mutation}.rs`、`crates/prologue-host-tauri/tests/mutation.rs`；测试 `packages/sdk/test/sandbox-grants.test.ts`、`workspace-node.live.test.ts`；文档 `docs/product/requirements/modules/host/sandbox.md`、`kernel/effect-policy/{pending,rules}.md`、`modules/workspace/command.md`、三份模块 README、`docs/slices/{requirement-order,README}.md`。
 
 ## 正常 / 失败 / 取消 / 恢复
 
@@ -61,7 +61,7 @@ App / 模型 → prepareCommand({ grants })      // 工作区：校验形状、�
 
 ## 验证与完成标准
 
-1. `tsc` 两份；`vitest run packages/sdk/test/sandbox-grants.test.ts packages/sdk/test/sandbox-grants.live.test.ts packages/sdk/test/sandbox-escalation.test.ts packages/sdk/test/command-review.test.ts packages/sdk/test/tool-*.test.ts`。
+1. `tsc` 两份；`vitest run packages/sdk/test/sandbox-grants.test.ts packages/sdk/test/workspace-node.live.test.ts packages/sdk/test/sandbox-escalation.test.ts packages/sdk/test/command-review.test.ts packages/sdk/test/tool-*.test.ts`。
 2. 真实 Node Host：点名读一个根外文件 → 问人 → 点头 → 真进程真的读到了它；坏声明直打 Host 入口零进程。
 3. 变异测试：去掉「未覆盖就问」、去掉「进指纹」、去掉 Host 再核，对应用例变红。
 4. `cargo test -p prologue-host-tauri`（能跑就跑；跑不了写「未跑」）。
@@ -69,5 +69,5 @@ App / 模型 → prepareCommand({ grants })      // 工作区：校验形状、�
 ## 落地记录
 
 - 代码：`host/core/sandbox-grants.ts`（形状、正规化、描述；两道边界共用）；`CommandRequest.grants`；`rules.ts` 新档 `sandbox-grant`（只问档位里没有的那部分）；`chain.ts` / `stored-policy.ts` 跟提案落盘；`mutate.ts` 准备时核第一道、互斥、进指纹、进 Review、进提案摘要；`run-command` 工具多一个 `grants` 参数；Node Host 执行前再核；Tauri TS 过线、Rust `CommandGrants` 收下并核绝对路径（`cargo test --test mutation` 17 通过，含新用例）。
-- 证据：`sandbox-grants.test.ts` 11 条（求值、指纹、形状、重启、经 `run-command` 的三条路）；`sandbox-grants.live.test.ts` 2 条真实 Node Host（点名读根外文件真的读到了；绕开 JS 的坏声明零进程）。四个变异各自敏感：去掉「档位里没有就问」7 红、覆盖判据 1 红、不进指纹 1 红、Host 不再核 1 红。
+- 证据：`sandbox-grants.test.ts` 11 条（求值、指纹、形状、重启、经 `run-command` 的三条路）；`workspace-node.live.test.ts` 2 条真实 Node Host（点名读根外文件真的读到了；绕开 JS 的坏声明零进程）。四个变异各自敏感：去掉「档位里没有就问」7 红、覆盖判据 1 红、不进指纹 1 红、Host 不再核 1 红。
 - 未跑：Tauri 桌面壳端到端（这里没有 Tauri App）；真实 Provider。

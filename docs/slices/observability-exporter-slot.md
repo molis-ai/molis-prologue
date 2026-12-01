@@ -39,7 +39,7 @@ exporter 抛错 → ledgerFailures{ kind: "exporter-failed" }（不再导出这�
 
 ## 允许修改路径
 
-`packages/sdk/src/runtime/core/slots.ts`、`observability/core/{audit,index}.ts`、`observability/api/index.ts`、新 `observability/plugin/line-exporter.ts`、`composition/core/runtime.ts`、`src/index.ts`；测试 `packages/sdk/test/observability-exporter.test.ts`、`observability-exporter.live.test.ts`；文档 `AGENTS.md`（槽表）、`docs/product/requirements/programs/extension-seams.md`、`modules/observability/audit.md`、`packages/sdk/src/observability/README.md`、`docs/slices/{requirement-order,README}.md`。
+`packages/sdk/src/runtime/core/slots.ts`、`observability/core/{audit,index}.ts`、`observability/api/index.ts`、新 `observability/plugin/line-exporter.ts`、`composition/core/runtime.ts`、`src/index.ts`；测试 `packages/sdk/test/observability-exporter.test.ts`、`agent-node.live.test.ts`；文档 `AGENTS.md`（槽表）、`docs/product/requirements/programs/extension-seams.md`、`modules/observability/audit.md`、`packages/sdk/src/observability/README.md`、`docs/slices/{requirement-order,README}.md`。
 
 ## 正常 / 失败 / 取消 / 恢复
 
@@ -50,12 +50,12 @@ exporter 抛错 → ledgerFailures{ kind: "exporter-failed" }（不再导出这�
 
 ## 验证与完成标准
 
-1. `tsc` 两份；`vitest run packages/sdk/test/observability-exporter.test.ts packages/sdk/test/observability-exporter.live.test.ts packages/sdk/test/runtime-slots.test.ts packages/sdk/test/slot-wiring.test.ts packages/sdk/test/slot-state.test.ts packages/sdk/test/audit-clean.live.test.ts`。
+1. `tsc` 两份；`vitest run packages/sdk/test/observability-exporter.test.ts packages/sdk/test/agent-node.live.test.ts packages/sdk/test/runtime-slots.test.ts packages/sdk/test/slot-wiring.test.ts packages/sdk/test/slot-state.test.ts packages/sdk/test/audit-clean.live.test.ts`。
 2. 真实 Node Host + 真文件：`createLineExporter` 经 App 的 `emit` 写出 JSONL，文件里没有裸路径。
 3. 变异：去掉脱敏、exporter 失败不隔离、不装也调，对应用例变红。
 
 ## 落地记录
 
 - 代码：`SLOT_NAMES` 加 `exporter`，`SlotImplementations.exporter: AuditExporter`；`observability/core/audit.ts` 的 `AuditExporter`、`redactAuditEntry`（绝对路径、密钥样式）、审计种类 `exporter-failed`；`observability/plugin/line-exporter.ts`（JSONL 序列化与成批，I/O 由 `emit` 出）；装配根一条出口 `recordAudit`（App 的 sink + exporter），成批、微任务合并、**批与批串行**（live 测试抓出来的：异步 `emit` 并发会把 seq 顺序写乱），失败记 `exporter-failed` 并经 `recordAudit` 告诉 App 的 sink、exporter 自己按守卫跳过；每一跑在装了 exporter 时订一份 `createAuditProjection`。
-- 证据：`observability-exporter.test.ts` 6 条（脱敏纯函数、不装 unavailable 且零失败、装了按 seq 有序成批且无正文、exporter 炸了跑照常且不递归、通知 sink 抛裸路径与密钥样式的错后 exporter 收到的已打码、内置 JSONL 行与截断）；`observability-exporter.live.test.ts` 1 条真实 Node Host（真文件 JSONL，可解析、有序、无裸路径无密钥）。变异：送出前不脱敏 1 红；递归守卫去掉 1 红。「不装零调用」是结构性的（没有实现对象可调），由装配回执断言覆盖，不做变异。
+- 证据：`observability-exporter.test.ts` 6 条（脱敏纯函数、不装 unavailable 且零失败、装了按 seq 有序成批且无正文、exporter 炸了跑照常且不递归、通知 sink 抛裸路径与密钥样式的错后 exporter 收到的已打码、内置 JSONL 行与截断）；`agent-node.live.test.ts` 1 条真实 Node Host（真文件 JSONL，可解析、有序、无裸路径无密钥）。变异：送出前不脱敏 1 红；递归守卫去掉 1 红。「不装零调用」是结构性的（没有实现对象可调），由装配回执断言覆盖，不做变异。
 - 未跑：真实后端（OTLP 等，归 App）。
