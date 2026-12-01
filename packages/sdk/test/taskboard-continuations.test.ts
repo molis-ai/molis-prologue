@@ -725,6 +725,53 @@ describe("一个会话同时只起一轮（接续：会话忙时先放着，App 
       await w.runtime.shutdown();
     }
   });
+  it("接续推送撞上已经归档的会话：不问 App、什么都不起，记 continuation-failed / SESSION_NOT_ACTIVE，接续留在 eligible（和归档进行中同一口径）", async () => {
+    let boardId = "";
+    const started: Run[] = [];
+    let asked = 0;
+    const { host } = gatedHost((nth) => [
+      calls("t1", "board-wait", { on: [{ kind: "node", board: boardId, node: "c" }], reason: "c 的结果" }),
+      says("waiting"),
+    ][nth]);
+    // The board's writes wait for the archive to finish once it has begun: the claim given back lands after the session is
+    // archived, so the push that follows meets an archived session with what the wait brought already written.
+    let hold: Promise<unknown> | undefined;
+    const held = (kind: unknown) => hold !== undefined && String(kind).includes("taskboards");
+    const storage = new Proxy(host.storage, {
+      get(target, name) {
+        const value = Reflect.get(target, name) as unknown;
+        if (typeof value !== "function") return value;
+        if (name !== "commit" && name !== "commitBatch" && name !== "commitGuarded") return value.bind(target);
+        return async (...args: unknown[]) => {
+          const inputs = (Array.isArray(args[0]) ? args[0] : [args[0]]) as readonly { readonly kind: unknown }[];
+          if (inputs.some((one) => held(one.kind))) await hold?.catch(() => undefined);
+          return (value as (...all: unknown[]) => unknown).apply(target, args);
+        };
+      },
+    });
+    const counting: Port = (runtime) => {
+      const inner = appStarts(started)(runtime);
+      return { ...inner, startContinuation: async (input) => { asked += 1; return inner.startContinuation!(input); } };
+    };
+    const w = await world({ ...host, storage }, counting);
+    boardId = w.board.ref.id;
+    let archived: Promise<void> | undefined;
+    w.runtime.boards.subscribe((event) => {
+      if (archived === undefined && event.type === "wait" && event.nodeId === "root" && event.state === "claimed") hold = archived = w.session.archive();
+    });
+    const { run } = await w.startOn("k-archived-before-push");
+    expect((await terminal(run)).type).toBe("completed");
+    await until(() => w.step().state === "waiting", "the step waiting");
+    await w.runtime.boards.transition({ ref: w.board.ref, nodeId: "c", to: "succeeded" });
+    await until(() => archived !== undefined, "the claim made");
+    await archived;
+    // The claim given back, then the push after it: either it records the session as not active, or it asks the App.
+    await until(() => asked > 0 || w.runtime.ledgerFailures.length >= 2, "the push after the claim given back");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect([asked, started.length, w.step().state, w.step().continuation?.state]).toEqual([0, 0, "waiting", "eligible"]);
+    expect(w.runtime.ledgerFailures.every((one) => one.kind === "continuation-failed" && one.code === "SESSION_NOT_ACTIVE")).toBe(true);
+    await w.runtime.shutdown();
+  });
 });
 
 describe("等一步时也听它问的问题（asks）：问了就算这一项有了结果，不必等到它做完", () => {

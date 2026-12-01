@@ -62,6 +62,7 @@ interface Live {
 
 export function createContinuationDriver(deps: {
   readonly boards: RunBoard;
+  /** The target session takes a new turn now (active, not archived or gone); the check it returns fails once that changes. */
   readonly authorizeSession?: (ref: ExactRef<"session">) => Promise<() => void>;
   readonly waits: Pick<WaitRegistry, "get">;
   /** 起跑前置：把材料提交给下一轮，同键只放一次；失败原样阻止接续，不能当成缺省材料继续。 */
