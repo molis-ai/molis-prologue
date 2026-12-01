@@ -18,6 +18,8 @@
   - 会话删除之后，它留下的等待（例如删到一半的那几条）不会再被装回 Runtime，`runtime.waits.get/list` 也列不出来；`runtime.sessions.purge(preview)` 照样会把它们清掉。App 若要知道一条会话名下有哪些等待，要在调 `purge` 之前自己记下等待的 id（或自己的副本），不能在删除之后再查。
   - 原来维护句柄上 App 自有的那个存储 kind（`appStorageKind` 的 get / list / readSecure / commit）：改用正在运行的 Runtime 的 `runtime.store`。
   - 看会话、记忆是否还在：用 Runtime 自己的读口（`runtime.sessions.open`、`runtime.memory.get` 等）。不再有不启动 Runtime 的只读存储视图。
+- 没有等价替代的一种用法：Runtime 还没起来时，对刚还原的存储目录离线核对并补删。现在的做法是先起 Runtime，再按原来的 `PurgePreview` 调 `runtime.sessions.purge`、按同一 `operationId` 调 `runtime.memory.purge`；这些决定（预览与 `operationId`）由 App 自己留着。
+- 起 Runtime 之前不能再对存储目录做只读检视。依赖这一点的 App 要把检视挪到起 Runtime 之后。
 
 ### A3. `@prologue/sdk` 删除的导出
 

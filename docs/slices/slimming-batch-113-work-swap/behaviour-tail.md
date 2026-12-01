@@ -24,4 +24,7 @@
 ## D. 注意事项
 
 - Work 若靠「开跑被拒（`EFFECT_RECONCILE_REQUIRED`）」来提示对账：改看 `effect-unknown` 事件（`rootSession`）或 `effects.readRecovery()`。开跑不再替 App 拦着；树没收口之前，那棵树里的写一直停着（读照常）。
-- ~~模型经 `session-create` / `session-fork` 建出来的会话不在这一跑的会话树里~~：已由 [model-session-tree](./model-session-tree.md) 改为挂进建它的那棵树。
+- ~~模型经 `session-create` / `session-fork` 建出来的会话不在这一跑的会话树里~~：已由 [model-session-tree](./model-session-tree.md) 改为挂进建它的那棵树。`session-create` 的工具说明随那一刀改准（「在你的会话树里新建」，并写明停写对它同样生效）。
+- **停写期间仍可请树外的同伴代做**：会话树停写只停这棵树自己的改写与新派出。这一跑仍能经 `session-send` 寄交接（`handoff`）或请求（`request`）信封，请同一张任务图上持有步骤、但不在这棵树里的同伴会话去做事；那边的写不受这棵树停写约束（方案 A 的范围：寄信的作用域按「同树或同图」放行，停写只按树算）。
+- **App 的 `onQueuedWork` 要改判据**：原来开跑被拒（`EFFECT_RECONCILE_REQUIRED`），App 能据此把排队项记成 `reconcile-required`。现在开跑照常，那一跑会正常收场（`completed`），但其中的改写被停写挡下、没有做。App 要看 `effect-unknown` 事件或 `runtime.effects.readRecovery()` 判这棵树是否还停着，不能再从开跑成败推断。
+- **`hand-off` 的 `drop` 在内置循环里不过滤历史**（R4-01 遗留）：模型调 `hand-off` 带 `drop`（`reasoning` / `tool-results` / `reminders`）时，闭集照样核（写错的类名报 `HANDOFF_FILTER_INVALID`），`handed-off` 事件和工具结果也写着「history dropped: …」；但内置 Agent 循环接着发给新角色的历史**没有按它删**，新角色看到的仍是整段历史。按类过滤的函数是公开的 `filterHistory`（`@prologue/sdk/experimental`），循环没有调它。Work 若靠 `drop` 不让新角色看到推理或工具结果，换包后这一点并不成立；要真删，得由后续刀把过滤接进循环（见 [not-done](./not-done.md)「113-7 收口汇总」）。

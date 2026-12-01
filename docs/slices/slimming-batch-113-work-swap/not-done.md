@@ -26,6 +26,9 @@
 - **App 复核不通过（`refused`）的外部条件仍要对账**：检查器只读，按 AGENTS §3.5.1 #3 也可改成这一项 `failed`；R4-12a 只改了瞬时出错那一路，这一路留着待定。
 - **stderr 字节位置是重编码算的**（R4-12a）：Host 交回的是已解码文本，位置靠重新按 UTF-8 编码数字节；原始输出里有非法 UTF-8 时位置会偏（只会漏看或重看一段，不会越过 Host 窗口），且每次轮询都把整窗重编码一遍。要准、要省，得 Host 直接报字节位置。
 - **模型看不到、也带不回 `errCursor`**（R4-12a）：`await-commands` 工具只交 stdout 游标，模型两次调用之间新写进 stderr 的行会漏看（每次从当时的 stderr 末尾起算）。要改工具层的入参与返回，另起一刀。
+- **stderr 新文本可能从一个字的中间开始**（#211 评审低项 1）：`newText` 按字节位置切 stderr，位置落在多字节字符中间时，交回的那一段开头会出一个替换字符（U+FFFD）。只影响显示，不漏行。要准得和上一条一起由 Host 直接报字节位置，或切之前退到字的边界。
+- **`resolveReconcile(ref, "retry")` 对已在排队的条目原样返回**（#211 评审低项 2）：调用方分不清「刚重排」与「本来就排着」。这是有意的：重排是幂等的，重复点「重试」不该重排第二次，也不该报错；要区分得改返回形状（下一接口窗口）。
+- **`waitPage` 不再做整页 `verify()`**（#211 评审低项 3，已认可）：逐行删除仍按版本守卫，依据写在代码注释与 [queue-background-waits](./queue-background-waits.md) B8。记在这里只为换包对照，不算欠账。
 
 ## 写后检查
 
@@ -44,6 +47,8 @@
 
 - `D-50` 余项：`cacheRead` 计价、`priceEstimator`、默认模型超时 60 秒 → 180 秒（工具超时夹紧与 180 秒上限已落 `#190`，`maxTurns` 默认 20 与护栏默认 30 秒已落 `#201`）。
 - 中途换到不支持 `reasoningEffort` 的协议仍会失败（agent 循环按目标套默认值）。
+- **`ask-user` 工具入参解析仍拒认不得 / 形状错的字段**（R4-06 遗留）：agent 侧解析模型给的 `ask-user` 参数时，认不得的字段名、非选择题带的 `options`、形状错的字段仍整次拒。按 AGENTS.md §3.5.1 宜宽容丢弃（剥掉认不得的、忽略不适用的），只在必需字段缺失或无法理解时拒。
+- **`hand-off` 的 `drop` 在内置循环里不过滤历史**（R4-01 遗留）：闭集照核、`handed-off` 事件与工具结果写着丢了哪几类，但接着发给新角色的历史没有按它删（`filterHistory` 公开却没被循环调用）。要做：交接成功后按 `dropped` 过滤这一跑之后发出的历史。详见 [behaviour-tail](./behaviour-tail.md) D 节。
 
 ## Context
 
@@ -79,6 +84,7 @@
 
 - **§6.12 零死代码的有意例外，下一接口窗口删**：`intoWaves`、`ToolRegistration.lockOn`（内置调度不再按锁波排）与错误码 `TOOL_PARALLEL_LIMIT`、`CODE_MODE_RESULT_TOO_LARGE`（不再产生）仍公开——#199 之后不改接口，这一刀只停用、没删。
 - **池宽夹紧的诊断单独起名**：现在复用 `tool-timeout-clamped`（`AuditKind` 是封闭联合，新增成员会让穷举 `switch` 编译失败）；下一接口窗口可改成 `tool-parallel-clamped`。
+- **并发池是滑动窗口，场景包里配错 `maxParallel` 没有诊断**（R4-04）：池宽数的是「已开跑、还没按顺序交回」的调用，排在前面的一条慢时后面已完成的也占着位（不是按波次整批放行）；`config.tool.maxParallel` 写坏时只在 Runtime 装配看 App 那一层记诊断，场景包配置里写坏的照样按 1 跑、不记。要给包层也记，得在会话开跑求配置时补一笔开发期诊断。
 
 ## 界面控制与测试替身（R4-18 之外）
 
@@ -92,6 +98,7 @@
 - **纯文本类型在 Host 侧认不出**：`createBasicTextDocumentParser()` 已有，Node Host（`packages/sdk/src/host/plugin/node-workspace.ts` 的 `mediaTypeOf`）与 Tauri Host（`crates/prologue-host-tauri/src/workspace.rs` 的 `media_type_of`）按后缀只认图片与 PDF，资源库嗅字节也不认纯文本。R4-09 起经 Runtime 槽（`runtime.parseDocument` / `parseResource`）认不出类型的合法 UTF-8 文本按 `text/plain` 派给槽里的解析器，所以这份解析器已经可达；仍缺的是按 `text/markdown` / `application/json` 分派（`.md` / `.json` 现在也当 `text/plain`）。要做的：两侧 Host 各加 `txt` → `text/plain`、`md` / `markdown` → `text/markdown`、`json` → `application/json` 的后缀映射（TS 与 Rust 1:1，改完跑 Tauri 契约测试），属 Host 改动，不在本刀范围。`parseResource` 那条没有后缀可用：资源库按魔数嗅不出纯文本，认不出类型的合法 UTF-8 文本一律按 `text/plain` 派（同上）；要按 Markdown / JSON 分派得由登记时声明类型，资源合同里还没有这个字段。
 - **循环 stop / 待对账收工时不 abort 摘要那一跑**：`ContextCompactor` 合同只给 `signal`（这一跑的取消信号）；循环因 `control.stop`、进待对账而收工时，压缩那一层按取消结算、不提交摘要，但不会 abort 同模型压缩器开的那一跑，它会自己跑完或超时（用量照记在 Runtime，不再归父 Run）。父 Run 被取消时，摘要那一跑会被取消，但它已经产生的用量同样只记在 Runtime、不归父 Run（父 Run 已收场，不改写它的账）。要做的：给压缩入参一个「这一次压缩作废」的信号（合同里加可选字段），属改接口。
 - **`text/x-markdown` 等同族写法没收**：SDK 里没有哪条路会产出它们，等 Host 映射定下来再一起定。
+- **`createBasicTextDocumentParser` 在 `maxChars` 为 `NaN` 时交回空文本**：`Math.max(1, NaN)` 仍是 `NaN`，窗口算成 `NaN`，于是只解码了空的一段、又因整份不是空白而不报错，交回 `""`。正常装配下 `maxChars` 来自 `config.resource.parse`（已夹紧），只有直接调解析器、自己传了 `NaN` 才碰得到。要修：非有限数按默认上限处理。
 
 ## 恢复与坏行隔离（R4-10，[recovery-isolation](./recovery-isolation.md)）
 
@@ -136,5 +143,17 @@
 - **`parseDocument` 没有对应解析器时先读后报**：单次读的代价——类型由 Host 在那一次读里给出，读之前不知道该挑哪个解析器，所以那一次读最多读到 `config.resource.parse.maxBytes`（认得出类型却没解析器的、认不出而按 `text/plain` 却没装文本解析器的都一样，解析次数仍为零）。要先判得给 Host 合同加一个不读正文的「这是什么类型」口，属 Host 合同变更。资源引用那条路（`parseResource`）不读就判：类型认得出时先挑解析器，认不出而没装文本解析器时直接报不可用。
 - **长文件块号 `路径#n` 可能撞名**：`ingestSourceFrom` 把长文件切成 `路径#0`、`路径#1`…，不长的文件块号就是路径；授权根里真有一份叫 `a.md#1` 的文件、同时 `a.md` 被切块时两块同号，后进的那块被隔离（`quarantined`，"duplicate chunk id"），搜不到。要根治得换块号格式（例如路径与序号分字段），会改已经发出去的引用，留到下一次允许改引用格式时。
 - **场景包的对象种类名单进不了模型看到的 `ask-user` 形状**：`ask-user` 的参数形状（`refKinds` 的枚举与说明）在装配时按 Runtime 层 `config.tool.askUserReferenceKinds` 定一次；包层的名单只在这一跑的执行器里核参数，模型看到的仍是 Runtime 那份（或任意字符串）。按会话给形状要让系统工具的形状随 Session 配置走，不在本刀。开跑时显式给的 `agent.askUserReferenceKinds` 不受影响。
+- **`ingestSourceFrom` 只按块数停，目录数没有上界**（#213 评审低项 1）：目录很多、可读文本很少的树会被整棵列完，只能靠 `signal` 取消。可考虑给列目录的层数或目录数一个可配上界（进 `config.source`）。
 - **本刀已清**：R4-16 记的「`config.source` 没接上」——装配根已把 `config.source` 递给资料源注册表，`ingestSourceFrom` 按 `chunkText` 切块（见 [assembly-config](./assembly-config.md) B13、B14）。
 
+## 113-7 收口汇总
+
+收口时（文档收尾那一刀）补登的条目：前面各组没有合适位置的放这里。
+
+- **合同 §6.1 `workspace-secret-scan` 那一行作废，测试保留**（[slimming-batch-113.md](../slimming-batch-113.md) §6.1 第 1 组）：合同把 `workspace-secret-scan.test.ts` / `.live.test.ts` 列为「锁死已删规则」整删。`D-31` 删掉的是假测试密钥正则硬拦等几项；写前拦**真**密钥（`HARD_SECRET_PATTERNS`，关不掉、减不掉）仍在源码里，属于底线 #1 / #2 的拒绝测试，所以测试保留。live 那份现在在 workspace-node.live 的 `workspace-secret-scan` 段（#216），非 live 那份仍在原位。这一条不算「没做」。
+- **合同 §6.1 `ask-user-fields.live` 迁出 evals 那一处过时，不迁**（同上 §6.1 第 4 组）：合同把它列进「长期僵尸 `MINIMAX_API_KEY` 外网 live」，实际它不出网，是真实 Node Host、真实磁盘上带类型问卷跨重启落盘读回的测试，不依赖任何密钥，所以留在测试树里。现在在 agent-node.live 的 `ask-user-fields` 段（#216）。
+- **下一批接口窗口候选（前面各组没记过的）**：
+  - 删错误码 `GUARDRAIL_FAILED`：护栏超时只在 SDK 内部构造这个错误、取其消息交给 `guardrailOnError`，App 收不到这个码。
+  - 轮次用尽的码由 `TOOL_FAILED` 改为 `AGENT_BUDGET_EXCEEDED`（与其余预算同一类终态，见 [agent-loop-defaults](./agent-loop-defaults.md) D 节）。
+  - AGENTS.md §3.7.1 槽表里护栏「支持 `warn-and-continue`」的措辞与实现对齐：实际是 `guardrailOnError: "allow"` 时单条超时 / 出错跳过、不加告警字段，缺省仍 `trip`。AGENTS.md 的改动由统筹 / 用户定。
+  - 其余候选已记在各组：`SOURCE_LIMIT_EXCEEDED`、`RECIPE_NO_EXPANSION`、`TOOL_PARALLEL_LIMIT`、`CODE_MODE_RESULT_TOO_LARGE`、`intoWaves` / `lockOn`、池宽夹紧诊断起名、摄入跳过超限文件的诊断种类、「护栏被跳过」的专门信号、`observationTtlMs` 挪进 `config`。
