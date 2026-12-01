@@ -29,6 +29,7 @@
 
 - `core/connection.ts` — 配置、握手、快照。协议版本按集合协商（`protocol.ts` 的 `MCP_PROTOCOL_VERSIONS`：报最新一版，对方回一版认得的就按它说，认不得就失败，禁止静默升级）；三个控制面分开报；断线和停用都让快照跟着作废——**一份过期快照看起来和活的一样，那正是「假装还连着」**；`in-process` 的起点是「没重挂」而不是「断开」，两者修法不同、报错也不同。
 - `core/invoke.ts` — 准备提案、把快照翻成目录登记。**它不自己执行**：调用方拿着提案去走 Tool 目录和副作用链，MCP 不另开后门。对方声明的 schema 原样进目录，参数原样透传；对方刷新后已不再提供的工具调用前就报 `TOOL_UNAVAILABLE`、零外发；对方报的错误脱敏（去密钥、路径、整行堆栈）后跟在我们自己的话后面；`elicitation` 翻成待处理实体交给同一本账，**不自己弹问题**；枚举与是 / 否转出的选择题明写 `allowOther: false`（对方要的是封闭集合里的值，「其他」回不过去）。
+- `core/resource-pages.ts` — 模型读长资料的分页：只认这个 runner 发出的引用，字节留在资源库。**第一次读就可以带 `offset` / `max_bytes`**，直接回第一页；刷新或重连换了快照不作废已拿到的引用，**只有那个 uri 从对方清单上消失**才报 `MCP_NOT_CONNECTED`（`mcpUriStillOffered`；没列过的 uri——模板、直读——由对方答）。`readMcpPrompt` 按快照记一次提示形状，同一份快照上不再整张重列；`adoptMcpTools` 的超时跟 `config.tool.maxTimeoutMs` 走，不另写死（113-7 `OM-C10`）。
 
 ## `plugin/oauth-node.ts`（从 `@prologue/sdk/node` 导出）
 

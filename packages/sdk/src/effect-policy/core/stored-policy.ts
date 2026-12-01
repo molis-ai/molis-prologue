@@ -39,6 +39,7 @@ import {
 } from "./pending-state.js";
 import {
   assertQuestionsAreBounded,
+  UNBOUNDED_QUESTIONNAIRE_LIMITS,
   isPendingQuestionType,
   type PendingReference,
   type QuestionnaireValue,
@@ -363,15 +364,16 @@ function parseQuestions(value: unknown): readonly PendingQuestion[] | undefined 
     });
   }
   try {
-    // 题目落盘前按同一份规则核过；读回来再核一次，核不过就是整条记录不可用。
+    // 题目落盘前按当时生效的上界核过；读回来只再核形状，核不过就是整条记录不可用。数量与长度不再按现在的
+    // 上界拒：App 之后调小了 `config.tool.questionnaire`，已经开着的那几问也得读得回来。
     // 只有问卷带题，别的形态这里是空的。
     if (questions.length > 0) {
-      assertQuestionsAreBounded(questions);
+      assertQuestionsAreBounded(questions, UNBOUNDED_QUESTIONNAIRE_LIMITS);
     }
   } catch {
     return undefined;
   }
-  return freezeQuestions(questions);
+  return freezeQuestions(questions, UNBOUNDED_QUESTIONNAIRE_LIMITS);
 }
 
 /** 带类型的题多出来的那几项。每一项要么没有，要么形状对；不对就整条不可用。 */

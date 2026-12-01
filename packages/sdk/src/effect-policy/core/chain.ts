@@ -39,6 +39,7 @@ import {
 } from "./rules.js";
 import type { StoredEffectRecord, StoredPolicy, UnreadablePolicyRow } from "./stored-policy.js";
 import { fingerprintDigestOf } from "./stored-policy-metadata.js";
+import type { QuestionnaireLimits } from "./questionnaire.js";
 
 export type { EffectOrigin };
 
@@ -483,6 +484,8 @@ export function createEffectChain(input: {
   readonly newId: () => string;
   readonly scopeAuthority?: { get(request: object): EffectScopeAuthority | undefined };
   readonly rules: readonly PolicyRule[];
+  /** 问卷的上界（`config.tool.questionnaire`）。不给就是 `QUESTIONNAIRE_LIMITS`。 */
+  readonly questionnaireLimits?: QuestionnaireLimits;
   readonly posture: Posture;
   readonly approval?: import("./approval-policy.js").ApprovalStance;
   readonly store?: StoredPolicy;
@@ -563,7 +566,7 @@ export function createEffectChain(input: {
   };
   const waiters = new Map<string, ((effect: Effect) => void)[]>();
   // Share the original store for read-only history; linked mutations below still commit together.
-  const book = createPendingBook(input.newId, input.store);
+  const book = createPendingBook(input.newId, input.store, input.questionnaireLimits);
   const held = new Map<string, Held>();
   const byFingerprint = new Map<string, string>();
   let pendingRecoveryIssue: Error | undefined;
@@ -829,7 +832,7 @@ export function createEffectChain(input: {
     open(request, now) {
       return enqueue(async () => {
         const id = input.newId();
-        const entry = createHeldPending(request, now);
+        const entry = createHeldPending(request, now, input.questionnaireLimits);
         await persist({ pendings: [{ id, held: entry }] });
         book.install(id, entry);
         return viewPending(id, entry);

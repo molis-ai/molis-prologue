@@ -11,6 +11,7 @@ import type { CreateRuntimeInput, Runtime, RuntimeState, ShutdownReceipt } from 
 import type { ContinuationDriver } from "../../orchestration/core/index.js";
 import type { ParkedRuns } from "../../orchestration/core/index.js";
 import type { SystemToolInput } from "../../agent/core/index.js";
+import type { CredentialNames } from "./credential-names.js";
 import type { createModelResponses } from "../../model/core/index.js";
 import type { TypeSafeSurface } from "../../model/core/index.js";
 import type { ImageSurface } from "../../model/core/index.js";
@@ -145,6 +146,7 @@ export type SharedToolDeps = Pick<
   | "board"
   | "mutator"
   | "pendings"
+  | "questionnaireLimits"
   | "generateImage"
   | "webSearch"
   | "speak"
@@ -200,6 +202,8 @@ export interface RuntimeScope {
 
   // ── assembleStorage
   readonly ledgerFailures: AuditEntry[];
+  /** 经 `runtime.credentials` 认得的凭据名（只有标签和引用）；要用时再问 Host 现在的状态。 */
+  readonly credentialNames: CredentialNames;
   readonly store: ScopedStorage;
   readonly random: RandomSource;
   readonly live: Set<Run>;

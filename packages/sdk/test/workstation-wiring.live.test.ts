@@ -677,15 +677,85 @@ describe("接线：Skill 发现与资料摄入都从真实授权根读", () => {
     // 两份 markdown 进去了，二进制那个没有——**而整次摄入是成功的**。
     expect(build.chunks.map((chunk) => chunk.id).sort()).toEqual(["docs/login.md", "docs/logout.md"]);
     expect(build.ready).toBe(true);
+    // 跳过的那一份看得见（113-7 R4-09 M3）。
+    expect(build.skipped).toBe(1);
   });
 
-  it("超过整份读上限的文件：摄入照旧跳过，不把前段当整份进索引", async () => {
+  it("摄入无条件不进 .git，哪怕 App 把忽略名单清空了（113-7 R4-09）", async () => {
+    mkdirSync(join(project, "docs", ".git"), { recursive: true });
+    writeFileSync(join(project, "docs", ".git", "HEAD"), "ref: refs/heads/main\n");
+    writeFileSync(join(project, "docs", ".git", "description"), "the git description text\n");
+    const store2 = mkdtempSync(join(tmpdir(), "prologue-read-nogit-"));
+    const open = await createRuntime({
+      app: APP,
+      host: createNodeHost({ storageRoot: store2 }),
+      preset: "local-agent",
+      require: ["workspace.read"],
+      config: { context: { ignored: [] } },
+    });
+    try {
+      const root = await open.workspace.authorize({ path: project });
+      const source = open.sources.register({ id: "docs", kind: "local-directory", label: "l", rootRef: root.ref });
+      const build = await open.ingestSourceFrom({ sourceRef: source.ref, rootRef: root.ref, dir: "docs" });
+      expect(build.chunks.map((chunk) => chunk.id).sort()).toEqual(["docs/login.md", "docs/logout.md"]);
+      expect(open.sources.search({ ref: source.ref, query: "description" }).hits).toEqual([]);
+    } finally {
+      await open.shutdown();
+      rmSync(store2, { recursive: true, force: true });
+    }
+  });
+
+  it("长文件整份读进来、切成块，尾巴也搜得到；不长的那几份仍是一份一块（113-7 OM-C12）", async () => {
+    // 84 KB：超过整份读的 64 KiB 前段，也远超一块 4000 字——原来要么跳过、要么整块被隔离，搜不到。
     writeFileSync(join(project, "docs", "huge.md"), `${"filler line\n".repeat(7000)}the tail of the huge file\n`);
     const root = await runtime.workspace.authorize({ path: project });
     const source = runtime.sources.register({ id: "docs", kind: "local-directory", label: "l", rootRef: root.ref });
     const build = await runtime.ingestSourceFrom({ sourceRef: source.ref, rootRef: root.ref, dir: "docs" });
-    expect(build.chunks.map((chunk) => chunk.id).sort()).toEqual(["docs/login.md", "docs/logout.md"]);
     expect(build.ready).toBe(true);
+    expect(build.quarantined).toEqual([]);
+    expect(build.truncated).not.toBe(true);
+    const ids = build.chunks.map((chunk) => chunk.id);
+    expect(ids).toContain("docs/login.md");
+    expect(ids).toContain("docs/logout.md");
+    const pieces = ids.filter((id) => id.startsWith("docs/huge.md#"));
+    expect(pieces.length).toBeGreaterThan(20);
+    const found = runtime.sources.search({ ref: source.ref, query: "tail" });
+    expect(found.hits).toHaveLength(1);
+    expect(found.hits[0]?.chunk.origin).toBe("docs/huge.md");
+    const citation = { sourceRef: source.ref, revision: build.revision, chunkIds: [found.hits[0]!.chunk.id] };
+    expect(() => runtime.sources.assertCitationUsable(citation)).not.toThrow();
+  });
+
+  it("子目录一并摄入（守忽略规则），块数到了 config.source.maxChunks 标 truncated 不静默丢（113-7 OM-C12）", async () => {
+    mkdirSync(join(project, "docs", "deep", "deeper"), { recursive: true });
+    writeFileSync(join(project, "docs", "deep", "deeper", "nested.md"), "the nested runbook says restart twice\n");
+    mkdirSync(join(project, "docs", "node_modules"), { recursive: true });
+    writeFileSync(join(project, "docs", "node_modules", "dep.md"), "ignored dependency text\n");
+    const root = await runtime.workspace.authorize({ path: project });
+    const source = runtime.sources.register({ id: "docs", kind: "local-directory", label: "l", rootRef: root.ref });
+    const build = await runtime.ingestSourceFrom({ sourceRef: source.ref, rootRef: root.ref, dir: "docs" });
+    expect(build.chunks.map((chunk) => chunk.id).sort()).toEqual(["docs/deep/deeper/nested.md", "docs/login.md", "docs/logout.md"]);
+    expect(runtime.sources.search({ ref: source.ref, query: "restart twice" }).hits[0]?.chunk.origin).toBe("docs/deep/deeper/nested.md");
+
+    const tightStore = mkdtempSync(join(tmpdir(), "prologue-read-tight-"));
+    const tight = await createRuntime({
+      app: APP,
+      host: createNodeHost({ storageRoot: tightStore }),
+      preset: "local-agent",
+      require: ["workspace.read"],
+      config: { source: { maxChunks: 2, maxParallelReads: 1 } },
+    });
+    try {
+      const tightRoot = await tight.workspace.authorize({ path: project });
+      const tightSource = tight.sources.register({ id: "docs", kind: "local-directory", label: "l", rootRef: tightRoot.ref });
+      const capped = await tight.ingestSourceFrom({ sourceRef: tightSource.ref, rootRef: tightRoot.ref, dir: "docs" });
+      expect(capped.chunks).toHaveLength(2);
+      expect(capped.truncated).toBe(true);
+      expect(capped.ready).toBe(true);
+    } finally {
+      await tight.shutdown();
+      rmSync(tightStore, { recursive: true, force: true });
+    }
   });
 
   it("超过整份读上限的 SKILL.md 读整份，同一目录里的别的 Skill 不跟着消失", async () => {

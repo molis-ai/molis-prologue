@@ -14,8 +14,9 @@ import type { DocumentParser } from "../core/index.js";
  *   （截断标明）——判据看整份，不看截断窗口。
  *
  * 认类型不归它：类型由 Host 读文件 / 资源库嗅字节时给出，它只接自己点了名的那几种。
- * 现状：Node / Tauri Host 按后缀只认图片与 PDF，`runtime.parseDocument` / `parseResource` 还走不到
- * 这三种类型；今天只能经 `parseDocument({ parser, bytes, mediaType })` 直接用。
+ * 现状：Node / Tauri Host 按后缀只认图片与 PDF；`runtime.parseDocument` / `parseResource` 遇到认不出类型、
+ * 而整份是合法 UTF-8 文本的，按 `text/plain` 交给装在槽里的它。`text/markdown` / `application/json`
+ * 要等 Host 后缀映射才分得出来。
  */
 export function createBasicTextDocumentParser(): DocumentParser {
   return {

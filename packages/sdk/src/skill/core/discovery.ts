@@ -31,6 +31,13 @@ export const DEFAULT_SKILL_DIRS: readonly string[] = [".prologue/skills", "skill
  * 结构上就没有跑脚本的可能——需求要求「发现时把脚本跑一遍看看是不是
  * 坏了，次数必须为零」，而挡住它最可靠的办法是**不给它这个能力**。
  */
+/**
+ * 一句说明（目录摘要、隔离执行交回的报告摘要）缺省留多长。`config.skill.maxSummaryChars` 改它。
+ *
+ * 不是两百字那种「一行」：从 SKILL.md 摘出来的那段说明常常就是三五句，截在半句上模型挑技能时读到的是半句话。
+ */
+export const DEFAULT_SKILL_SUMMARY_CHARS = 8_000;
+
 export async function discoverSkills(input: {
   readonly read: DirectoryReader;
   readonly dirs?: readonly string[];

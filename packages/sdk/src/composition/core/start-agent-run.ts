@@ -242,6 +242,7 @@ type AgentStartScope = Pick<
     | "identity"
     | "cells"
     | "ledgerFailures"
+    | "credentialNames"
     | "store"
     | "random"
     | "live"

@@ -106,8 +106,9 @@ export type AuditKind =
   /** 开发期诊断：开始输入或角色档案点了这台 Runtime 没有的工具名，已滤掉、照常开跑。业务结果不变。 */
   | "tool-names-ignored"
   /**
-   * 开发期诊断：工具这一组的一个数被夹紧了——一条工具登记声明的超时高过 `config.tool.maxTimeoutMs`（已按天花板登记），
-   * 或 `config.tool.maxParallel` 小于 1 / 不是数（已按 1 算）。业务结果不变。
+   * 开发期诊断：配置里的一个数被夹紧了——一条工具登记声明的超时高过 `config.tool.maxTimeoutMs`（已按天花板登记），
+   * `config.tool.maxParallel` 小于 1 / 不是数（已按 1 算），或别的计数 / 超时 / 问卷上界写坏了（已夹紧或按缺省算，
+   * 113-7 `OM-C13`）。名字沿用最早那一种，不另开一类。业务结果不变。
    */
   | "tool-timeout-clamped"
   /** 同一个开始键重发时，账上那份挂载里已经搜不了的资料源（撤销了、没了）被滤掉，照常开跑。 */

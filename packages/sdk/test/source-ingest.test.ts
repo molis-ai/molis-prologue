@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   chunkText,
+  createPrologueError,
+  createRuntime,
   createSourceRegistry,
   DEFAULT_INGEST_LIMITS,
   ingest,
@@ -11,6 +13,7 @@ import {
   type SourceCitation,
 } from "../src/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
+import { createMemoryHost } from "../src/testing/api/index.js";
 
 function ready() {
   const registry = createSourceRegistry();
@@ -394,5 +397,265 @@ describe("PL-32：多词搜索与条数夹紧", () => {
     expect(registry.search({ ref, query: "一", limit: 1.7 }).hits).toHaveLength(1);
     expect(registry.search({ ref, query: "一", limit: Number.POSITIVE_INFINITY }).hits).toHaveLength(3);
     expect(registry.search({ ref, query: "一", limit: Number.NaN }).hits).toHaveLength(3);
+  });
+});
+
+describe("从授权根摄入（113-7 R4-09 M3）", () => {
+  const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
+  const DOCS = {
+    "docs/a.md": "alpha runbook\n",
+    "docs/b.md": "beta runbook\n",
+    "docs/c.md": "gamma runbook\n",
+    "docs/sub/d.md": "delta runbook\n",
+  };
+
+  /**
+   * 一台内存 Host，外面套一层：记下列了哪些目录、试过读和读成了哪些文件，`revoke()` 之后根就不可用了
+   * （列和读都报 Host 说的「授权根不在了」）。`failRead` 给哪份文件一个错误，`holdRead` 让哪份文件的读停在那儿
+   * 等它给的那个 Promise，`onRead` 在每读成一份之后跑一次。
+   */
+  async function rig(input: {
+    readonly files?: Readonly<Record<string, string>>;
+    readonly config?: Parameters<typeof createRuntime>[0]["config"];
+    readonly failRead?: (path: string) => Error | undefined;
+    readonly holdRead?: (path: string) => Promise<void> | undefined;
+    readonly onRead?: (path: string) => void;
+  } = {}) {
+    const inner = createMemoryHost({ files: input.files ?? DOCS });
+    const listed: string[] = [];
+    const tried: string[] = [];
+    const read: string[] = [];
+    let revoked = false;
+    const rootGone = () => createPrologueError("ROOT_NOT_FOUND", "Authorized root is not available.");
+    const host: typeof inner = {
+      ...inner,
+      async listDir(request) {
+        if (revoked) throw rootGone();
+        listed.push(request.path);
+        return inner.listDir(request);
+      },
+      async readFile(request) {
+        tried.push(request.path);
+        if (revoked) throw rootGone();
+        await input.holdRead?.(request.path);
+        const failed = input.failRead?.(request.path);
+        if (failed !== undefined) throw failed;
+        const file = await inner.readFile(request);
+        read.push(request.path);
+        input.onRead?.(request.path);
+        return file;
+      },
+    };
+    const runtime = await createRuntime({
+      app: APP,
+      host,
+      preset: "local-agent",
+      require: ["workspace.read"],
+      ...(input.config === undefined ? {} : { config: input.config }),
+    });
+    const root = await runtime.workspace.authorize({ path: "/project" });
+    const source = runtime.sources.register({ id: "docs", kind: "local-directory", label: "l", rootRef: root.ref });
+    return {
+      runtime,
+      listed,
+      tried,
+      read,
+      revoke: () => {
+        revoked = true;
+      },
+      ingest: (signal?: AbortSignal) =>
+        runtime.ingestSourceFrom({
+          sourceRef: source.ref,
+          rootRef: root.ref,
+          dir: "docs",
+          ...(signal === undefined ? {} : { signal }),
+        }),
+      search: (query: string) => runtime.sources.search({ ref: source.ref, query }),
+    };
+  }
+
+  it("块数满了同时停列：后面那层子目录根本不列", async () => {
+    const one = await rig({ config: { source: { maxChunks: 1, maxParallelReads: 1 } } });
+    try {
+      const build = await one.ingest();
+      expect(build.truncated).toBe(true);
+      expect(build.chunks).toHaveLength(1);
+      expect(one.listed).toEqual(["docs"]);
+      expect(one.read).toEqual(["docs/a.md", "docs/b.md"]);
+    } finally {
+      await one.runtime.shutdown();
+    }
+  });
+
+  it("读不了的单个文件跳过、计进 skipped；整次照样成", async () => {
+    const one = await rig({
+      failRead: (path) => (path === "docs/b.md" ? createPrologueError("ROOT_NOT_FOUND", "File was not found.") : undefined),
+    });
+    try {
+      const build = await one.ingest();
+      expect(build.ready).toBe(true);
+      expect(build.skipped).toBe(1);
+      expect(build.chunks.map((chunk) => chunk.id).sort()).toEqual(["docs/a.md", "docs/c.md", "docs/sub/d.md"]);
+    } finally {
+      await one.runtime.shutdown();
+    }
+  });
+
+  it("摄入中途撤了根：照实抛，不建一版更少的；上一版照旧可搜", async () => {
+    let armed = false;
+    let revoke = (): void => undefined;
+    const one = await rig({
+      config: { source: { maxParallelReads: 1 } },
+      onRead: () => {
+        if (armed) revoke();
+      },
+    });
+    revoke = one.revoke;
+    try {
+      const first = await one.ingest();
+      expect(first.chunks).toHaveLength(4);
+      armed = true;
+      await expect(one.ingest()).rejects.toMatchObject({ code: "ROOT_NOT_FOUND" });
+      // 那一次只读到一份就断了：没有一版「只有一块」的新修订顶掉上一版。
+      const hits = one.search("runbook").hits;
+      expect(hits).toHaveLength(4);
+      expect(new Set(hits.map((hit) => hit.chunk.origin)).size).toBe(4);
+    } finally {
+      await one.runtime.shutdown();
+    }
+  });
+
+  it("头一次摄入就撤根：照实抛，这份资料仍没有就绪版本", async () => {
+    let revoke = (): void => undefined;
+    const one = await rig({ config: { source: { maxParallelReads: 1 } }, onRead: () => revoke() });
+    revoke = one.revoke;
+    try {
+      await expect(one.ingest()).rejects.toMatchObject({ code: "ROOT_NOT_FOUND" });
+      expect(() => one.search("runbook")).toThrow(expect.objectContaining({ code: "SOURCE_INDEX_NOT_READY" }));
+    } finally {
+      await one.runtime.shutdown();
+    }
+  });
+
+  it("取消：抛 CANCELLED、不建新版本；一开始就取消的连列都不列", async () => {
+    const controller = new AbortController();
+    const one = await rig({ config: { source: { maxParallelReads: 1 } }, onRead: () => controller.abort() });
+    try {
+      await expect(one.ingest(controller.signal)).rejects.toMatchObject({ code: "CANCELLED" });
+      expect(one.read).toEqual(["docs/a.md"]);
+      expect(() => one.search("runbook")).toThrow(expect.objectContaining({ code: "SOURCE_INDEX_NOT_READY" }));
+      const listedBefore = one.listed.length;
+      await expect(one.ingest(AbortSignal.abort())).rejects.toMatchObject({ code: "CANCELLED" });
+      expect(one.listed).toHaveLength(listedBefore);
+    } finally {
+      await one.runtime.shutdown();
+    }
+  });
+
+  it("根还在、单份 ROOT_PATH_DENIED（符号链接逃逸）：只计 skipped，不抛", async () => {
+    const one = await rig({
+      failRead: (path) =>
+        path === "docs/c.md" ? createPrologueError("ROOT_PATH_DENIED", "Path is outside the authorized root.") : undefined,
+    });
+    try {
+      const build = await one.ingest();
+      expect(build.skipped).toBe(1);
+      expect(build.chunks.map((chunk) => chunk.id).sort()).toEqual(["docs/a.md", "docs/b.md", "docs/sub/d.md"]);
+    } finally {
+      await one.runtime.shutdown();
+    }
+  });
+
+  it("说不清的错误（Host 传输断）：根还在就只跳过这一份；起点也列不出就照实抛，不建一版更少的", async () => {
+    const broken = () => new Error("host channel closed");
+    const alive = await rig({ failRead: (path) => (path === "docs/b.md" ? broken() : undefined) });
+    try {
+      const build = await alive.ingest();
+      expect(build.skipped).toBe(1);
+      expect(build.chunks).toHaveLength(3);
+    } finally {
+      await alive.runtime.shutdown();
+    }
+    let revoke = (): void => undefined;
+    const dead = await rig({
+      config: { source: { maxParallelReads: 1 } },
+      failRead: (path) => {
+        if (path !== "docs/b.md") return undefined;
+        revoke();
+        return broken();
+      },
+    });
+    revoke = dead.revoke;
+    try {
+      // 再列一次起点也列不出：抛的是根不可用那一句。
+      await expect(dead.ingest()).rejects.toMatchObject({ code: "ROOT_NOT_FOUND" });
+      expect(() => dead.search("runbook")).toThrow(expect.objectContaining({ code: "SOURCE_INDEX_NOT_READY" }));
+    } finally {
+      await dead.runtime.shutdown();
+    }
+  });
+
+  it("同层一个读碰上致命错误，别的读也停：不再向不可用的根发读", async () => {
+    let releaseB = (): void => undefined;
+    const heldB = new Promise<void>((resolve) => {
+      releaseB = resolve;
+    });
+    let bRead = (): void => undefined;
+    const bDone = new Promise<void>((resolve) => {
+      bRead = resolve;
+    });
+    let revoke = (): void => undefined;
+    const one = await rig({
+      files: { ...DOCS, "docs/e.md": "epsilon runbook\n", "docs/f.md": "zeta runbook\n" },
+      config: { source: { maxParallelReads: 2 } },
+      holdRead: (path) => (path === "docs/b.md" ? heldB : undefined),
+      onRead: (path) => {
+        if (path === "docs/b.md") bRead();
+      },
+      failRead: (path) => {
+        if (path !== "docs/a.md") return undefined;
+        revoke();
+        return createPrologueError("ROOT_NOT_FOUND", "Authorized root is not available.");
+      },
+    });
+    revoke = one.revoke;
+    try {
+      await expect(one.ingest()).rejects.toMatchObject({ code: "ROOT_NOT_FOUND" });
+      // 放开被卡住的那一份，让另一个 worker 走完这一轮，再看它有没有接着去读。
+      releaseB();
+      await bDone;
+      // 那一份读成之后到下一次发读之间只有微任务：排一个宏任务就都走完了。
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(one.tried.filter((path) => path.startsWith("docs/"))).toEqual(["docs/a.md", "docs/b.md"]);
+    } finally {
+      await one.runtime.shutdown();
+    }
+  });
+
+  it(".git 是一个文件（worktree 的指针）也不进；大小写不同也认得", async () => {
+    const one = await rig({ files: { ...DOCS, "docs/.git": "gitdir: ../.git/worktrees/x\n", "docs/sub/.GIT/HEAD": "ref\n" } });
+    try {
+      const build = await one.ingest();
+      expect(build.chunks.map((chunk) => chunk.id).sort()).toEqual(["docs/a.md", "docs/b.md", "docs/c.md", "docs/sub/d.md"]);
+      expect(one.tried.some((path) => path.startsWith("docs/") && path.toLowerCase().includes(".git"))).toBe(false);
+      expect(one.listed.some((path) => path.toLowerCase().includes(".git"))).toBe(false);
+    } finally {
+      await one.runtime.shutdown();
+    }
+  });
+
+  it(".git 无条件不进，哪怕 App 把忽略名单清空了", async () => {
+    const one = await rig({
+      files: { ...DOCS, "docs/.git/HEAD": "ref: refs/heads/main\n", "docs/.git/config": "[core]\n" },
+      config: { context: { ignored: [] } },
+    });
+    try {
+      const build = await one.ingest();
+      expect(build.chunks.map((chunk) => chunk.id).sort()).toEqual(["docs/a.md", "docs/b.md", "docs/c.md", "docs/sub/d.md"]);
+      expect(one.listed).not.toContain("docs/.git");
+      expect(one.read.some((path) => path.includes(".git"))).toBe(false);
+    } finally {
+      await one.runtime.shutdown();
+    }
   });
 });

@@ -115,3 +115,14 @@ Skill 调用从普通工具的当前可见集合取得父权限，包含当前 S
   - 取消一跑（含撤权停跑）时，正在执行的那一下工具的 `abort` 立刻响，`signal` 也一起交给执行器——App 的 `runTool` 不必等到期限才知道；停不停归执行器，终态之后交回的结果照旧进不了 Run；内置 `run-command` 这样停下记 `cancelled`，不记 `timed-out`。
   - 后台钩子（`D-52`）挂了、超时了或说了 `deny`，Runtime 内置总线记一条 `hook-detached-failed` 进 `ledgerFailures` 与 audit sink / exporter（只有钩子 id、触发点和结果码），同一种按第 1、2、4、8……次抽样记（新的 `seq` 与数字 `count`），业务结果不变。
 - **子代理默认承接（113-7 `XC-P01`～`XC-P08`）**：`subagent-dispatch-parts.ts` 的 `childEnvelope` 以父亲这一跑授权的全部工具（`splitSpecs().all`：系统、插件、场景包、动态、MCP，含延后的）为上界；请求不点名就全拿，点名只收窄。`subagent-dispatch.ts` 再把父亲冻住的资料与资产挂载（固定文本资料不带）、技能 / MCP / 护栏名单、执行器覆盖（`runTool`）与受信授权（`grants`：工具以孩子那份为限，路径授权只在同一个根上）交给孩子；同一个根的孩子（含普通子代理）承接 `projectTrusted` / `homeInstructions` / `nestedRules`。场景包与动态工具无论父亲有没有根都绑到孩子会话上。`board-plan` / `board-revise` 留在派发者手里；只读分叉再去掉标了 `read` 却会改状态的几样（停命令、写板、建会话 / 分叉、派子任务、转向、接管、离开计划）。孩子的记忆配方显式定下并记进登记（`envelope.memory`）。续跑（`subagent-continuation.ts`）可以为新一跑重设预算与挂载；记忆不给就照派出时那份、给了只能收窄（孩子不写记忆）；工具 / 出网 / 模式 / 沙箱 / 问题种类仍只收窄；续租目录不再因根标了受信而拒。详见 [Harness 优化计划](../../../../docs/slices/harness-optimization-plan.md)。
+
+## 装配：资源 / MCP / 探活 / 配置（113-7 R4-09）
+
+- **数值配置一律夹紧、记开发期诊断，不拒装配（`OM-C13`）。** `config.tool.maxTimeoutMs` / `quickTimeoutMs` 写坏（不是数、不到 1、带小数）按下层的值或取整，原来抛裸 `RangeError`；`skill.maxSummaryChars`、`session.maxInputOriginalChars`、`memory.maxRevisionsPerEntry`、`source.*` 写坏的夹到至少 1（并发夹到 64）；原来后两项拒装配。夹过的每一项都记一条 `ledgerFailures` 的 `tool-timeout-clamped`（沿用这一个出口，不开新的 `AuditKind`）。`askUserReferenceKinds` 列了而题型名单里没有 `reference` 时自动补上，题型名单重复的去重。
+- **问卷上界进 `config.tool.questionnaire`**：逐项覆写，缺省 `QUESTIONNAIRE_LIMITS`，装配根把解析好的那一份交给副作用链（开问卷、收答案）、`ask-user` 和开跑时 `agent.askUserReferenceKinds` 的核对（同一份上界）；读回旧的不按当前上界拒（上界调低之后，以前存下的照样读回）。**只读 App / Runtime 这一层**：问卷存储与工具都是 Runtime 级的，场景包 `config` 里写的这一项在 `configWith` 里剥掉、不生效。
+- **`config.source` 真的交给资料源注册表**（原来配了不生效）；`ingestSourceFrom` 递归（列一层读一层，满了同时停列）、整份读、长文件 `chunkText` 切块、按 `maxParallelReads` 有界并发（`OM-C12`）；`.git` 无条件不进；单份读不了计进 `skipped`，根不可用 / 取消 / 关停照实抛、不建更少的一版；读取不记「看过」（`observe: false`）。
+- **探活可取消、可限时**：`probeModel({ signal?, timeoutMs? })`，取消就取消那一次网络调用、抛 `CANCELLED`。
+- **凭据名（`OM-C05`，`credential-names.ts`）**：`runtime.credentials` 每拿到一份 Host 快照就记下标签和引用（只有名字，没有明文）；要凭据的 Skill 调用时按名字挑出记下的那几把，再向 Host `inspectCredential` 核一次，`ready` 的才算配好。Host 合同没有「列出凭据」的口，所以进程重启后要 App 再 `inspect` 或写一次才认得；Node Host 的 `envCredentials` 不经这条路，也不自动认得。
+- **资源与 MCP**：`parseDocument` 单次读 + 嗅探、未知类型的类文本按 UTF-8 读（`OM-C12`，详见 [resource](../resource/README.md)）；MCP 首调可分页、只有 uri 消失才报错、提示按快照复用、收工具的超时跟 `config.tool.maxTimeoutMs`（`OM-C10`，详见 [mcp](../mcp/README.md)）。
+- **探活（`OM-C11`）**：只带协议认的旋钮、等多久跟 `config.model.timeoutMs`，请求体 / 鉴权 / 额外头由协议 adapter 给。场景包里认不出的技能早已记进 `missingSkills` 跳过、包照常启用；「Runtime 级带分派的执行器」不在这一刀。
+

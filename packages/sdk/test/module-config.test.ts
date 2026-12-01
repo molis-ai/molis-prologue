@@ -3,6 +3,7 @@ import { createToolCatalog } from "../src/tool/core/index.js";
 import {
   createRuntime,
   DEFAULT_MODULE_CONFIG,
+  QUESTIONNAIRE_LIMITS,
   resolveModuleConfig,
   type ModuleConfig,
 } from "../src/index.js";
@@ -62,9 +63,10 @@ it("system tools come in two timeout tiers: long-running ones follow the ceiling
   }
 });
 
-it("quickTimeoutMs is validated like maxTimeoutMs and clamped to the ceiling in the resolved config, with a diagnostic", async () => {
-  expect(() => resolveModuleConfig({ tool: { quickTimeoutMs: -1 } })).toThrow("tool.quickTimeoutMs");
-  expect(() => resolveModuleConfig({ tool: { quickTimeoutMs: 1.5 } })).toThrow("tool.quickTimeoutMs");
+it("quickTimeoutMs is fitted like maxTimeoutMs and clamped to the ceiling in the resolved config, with a diagnostic", async () => {
+  // 113-7 OM-C13：写坏的数不拒装配——不到 1 按下层的值，带小数取整。
+  expect(resolveModuleConfig({ tool: { quickTimeoutMs: -1 } }).tool.quickTimeoutMs).toBe(resolveModuleConfig().tool.quickTimeoutMs);
+  expect(resolveModuleConfig({ tool: { quickTimeoutMs: 1.5 } }).tool.quickTimeoutMs).toBe(1);
   // Clamped in the config itself, whichever layer lowered the ceiling.
   expect(resolveModuleConfig({ tool: { quickTimeoutMs: 45_000, maxTimeoutMs: 10_000 } }).tool.quickTimeoutMs).toBe(10_000);
   expect(resolveModuleConfig({ tool: { quickTimeoutMs: 45_000 } }, { tool: { maxTimeoutMs: 10_000 } }).tool).toMatchObject({ quickTimeoutMs: 10_000, maxTimeoutMs: 10_000 });
@@ -330,8 +332,76 @@ it("App tool deadline ceiling admits long checks without changing quick tool dea
     expect(runtime.tools.get("read")?.timeoutMs).toBe(before);
     expect(runtime.tools.register({ name: "overlong", description: "Over ceiling", parameters: { type: "object" },
       effectKind: "read", timeoutMs: 300_001, idempotent: true }).timeoutMs).toBe(300_000);
-    expect(() => resolveModuleConfig({ tool: { maxTimeoutMs: NaN } })).toThrow();
+    expect(resolveModuleConfig({ tool: { maxTimeoutMs: NaN } }).tool.maxTimeoutMs).toBe(resolveModuleConfig().tool.maxTimeoutMs);
   } finally { await runtime.shutdown(); }
+});
+
+describe("113-7 R4-09：数值写坏了夹紧并记开发期诊断，不拒装配", () => {
+  it("工具超时写坏：夹紧，诊断走同一个出口（tool-timeout-clamped），不抛 RangeError", async () => {
+    const runtime = await createRuntime({ app: APP, host: createMemoryHost(), preset: "local-agent",
+      config: { tool: { maxTimeoutMs: 0, quickTimeoutMs: 2.5 } } });
+    try {
+      expect(runtime.systemTools.find((one) => one.name === "read")?.registration.timeoutMs).toBe(2);
+      expect(runtime.ledgerFailures.filter((one) => one.kind === "tool-timeout-clamped").map((one) => one.detail)).toEqual([
+        `config.tool.maxTimeoutMs asked for 0; it is not a whole number of milliseconds of at least 1, so ${String(resolveModuleConfig().tool.maxTimeoutMs)} ms is used.`,
+        "config.tool.quickTimeoutMs asked for 2.5; it is not a whole number of milliseconds of at least 1, so 2 ms is used.",
+      ]);
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("问卷上界可配（config.tool.questionnaire）：缺省照旧，写坏的夹到 1..1000000 并记诊断", async () => {
+    expect(resolveModuleConfig().tool.questionnaire).toEqual(QUESTIONNAIRE_LIMITS);
+    expect(resolveModuleConfig({ tool: { questionnaire: { maxQuestions: 20 } } }).tool.questionnaire)
+      .toEqual({ ...QUESTIONNAIRE_LIMITS, maxQuestions: 20 });
+    // App 压得住包：包给 30，App 给 12。
+    expect(resolveModuleConfig({ tool: { questionnaire: { maxQuestions: 30 } } }, { tool: { questionnaire: { maxQuestions: 12 } } })
+      .tool.questionnaire?.maxQuestions).toBe(12);
+    expect(resolveModuleConfig({ tool: { questionnaire: { maxQuestions: 0, maxOptionsPerQuestion: 5e9 } } }).tool.questionnaire)
+      .toMatchObject({ maxQuestions: 1, maxOptionsPerQuestion: 1_000_000 });
+    const runtime = await createRuntime({ app: APP, host: createMemoryHost(), preset: "local-agent",
+      config: { tool: { questionnaire: { maxQuestions: -3 } } } });
+    try {
+      expect(runtime.ledgerFailures.filter((one) => one.kind === "tool-timeout-clamped").map((one) => one.detail))
+        .toEqual(["config.tool.questionnaire had values that are not whole numbers from 1 to 1000000 (maxQuestions); they were clamped or left at the default."]);
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("资料源上界与摄入并发：缺省 4000 / 5000 / 4，写坏的夹紧（并发夹到 1..64）", () => {
+    expect(resolveModuleConfig().source).toEqual({ maxChunkChars: 4000, maxChunks: 5000, maxParallelReads: 4 });
+    expect(resolveModuleConfig({ source: { maxParallelReads: 1000, maxChunks: 0 } }).source)
+      .toEqual({ maxChunkChars: 4000, maxChunks: 1, maxParallelReads: 64 });
+    expect(resolveModuleConfig({ source: { maxParallelReads: -2 } }).source.maxParallelReads).toBe(1);
+  });
+
+  it("Skill 说明摘要的缺省放宽到 8000 字；写坏的夹到至少 1", () => {
+    expect(resolveModuleConfig().skill.maxSummaryChars).toBe(8_000);
+    expect(resolveModuleConfig({ skill: { maxSummaryChars: 0 } }).skill.maxSummaryChars).toBe(1);
+  });
+
+  it("原来拒装配的计数上限（会话原文、记忆修订数）也改成夹紧；夹过的都记一条开发期诊断", async () => {
+    expect(resolveModuleConfig({ session: { maxInputOriginalChars: 0 } }).session.maxInputOriginalChars).toBe(1);
+    expect(resolveModuleConfig({ memory: { maxRevisionsPerEntry: 2.7 } }).memory.maxRevisionsPerEntry).toBe(2);
+    const runtime = await createRuntime({ app: APP, host: createMemoryHost(), preset: "local-agent",
+      config: { source: { maxParallelReads: 500, maxChunks: 300 }, skill: { maxSummaryChars: -1 }, memory: { maxRevisionsPerEntry: 0 } } });
+    try {
+      expect(runtime.ledgerFailures.filter((one) => one.kind === "tool-timeout-clamped").map((one) => one.detail)).toEqual([
+        "config.skill.maxSummaryChars asked for -1; it is not a whole number in the allowed range, so 1 is used.",
+        "config.memory.maxRevisionsPerEntry asked for 0; it is not a whole number in the allowed range, so 1 is used.",
+        "config.source.maxParallelReads asked for 500; it is not a whole number in the allowed range, so 64 is used.",
+      ]);
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("「不设上限」（Infinity）和写坏分开说", async () => {
+    const runtime = await createRuntime({ app: APP, host: createMemoryHost(), preset: "local-agent",
+      config: { tool: { maxTimeoutMs: Number.POSITIVE_INFINITY }, source: { maxParallelReads: Number.POSITIVE_INFINITY } } });
+    try {
+      expect(runtime.ledgerFailures.filter((one) => one.kind === "tool-timeout-clamped").map((one) => one.detail)).toEqual([
+        `config.tool.maxTimeoutMs asked for no ceiling (Infinity); ${String(Number.MAX_SAFE_INTEGER)} ms is used, the largest whole number that can be stored.`,
+        "config.source.maxParallelReads asked for no ceiling (Infinity); the highest allowed value, 64, is used.",
+      ]);
+    } finally { await runtime.shutdown(); }
+  });
 });
 
 describe("memory model source presentation", () => {

@@ -36,7 +36,7 @@
 
 ## D. 注意事项
 
-- **基础文本解析器经 Runtime 槽暂不可达 `.txt` / `.md` / `.json`。** Node / Tauri Host 读授权根文件时按后缀只认图片与 PDF，资源库按字节也认不出纯文本，所以 `runtime.parseDocument` / `parseResource` 对它们仍报「认不出是什么文件」（`RESOURCE_PARSER_UNAVAILABLE`）。装进槽不会改变这一点；需要 Host 后缀映射（见 [未做清单](./not-done.md)）。现在只能经公开的 `parseDocument({ parser, bytes, mediaType })` 直接用。
+- **基础文本解析器经 Runtime 槽按 `text/plain` 可达**（R4-09）：Node / Tauri Host 读授权根文件时按后缀只认图片与 PDF，资源库按字节也认不出纯文本；`runtime.parseDocument` / `parseResource` 遇到认不出类型、而整份是合法 UTF-8 且没有 NUL 的字节时把类型定为 `text/plain`，交给槽里认 `text/plain` 的解析器（装了这一份就是它）。`.md` / `.json` 也按 `text/plain` 走：要按 `text/markdown` / `application/json` 分派仍需 Host 后缀映射（见 [未做清单](./not-done.md)）。也可以经公开的 `parseDocument({ parser, bytes, mediaType })` 直接用。
 - **词表护栏的边界**：NFKC + 小写不是完整的 Unicode 大小写折叠，也不去零宽字符、不认形近字，夹一个零宽字符就能绕过；扫描是同步的，`timeoutMs` 拦不住一次已经开始的长扫描（文本长度由调用方先截）。要更强的判定，App 自己写一条 `Guardrail`。
 - **`target` 给对象时是固定的**：跑到一半换了模型，摘要仍由当初给的那个目标写；要跟着换就给函数。
 - 摘要那一跑本身也要窗口装得下：旧段大到超过目标模型的窗口时，那一次调用会失败，按上面的「失败」处理（默认接着跑）。

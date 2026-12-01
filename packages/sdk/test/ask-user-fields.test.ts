@@ -272,6 +272,29 @@ describe("带类型的题：一份问卷里问到完成一件事所需的信息"
     expect(validateQuestionnaireAnswer(opened.questions, [{ question: 0, value: 30 }])).toEqual([]);
   });
 
+  it("问卷上界跟 config.tool.questionnaire 走；上界调低之后，按原来的上界存下的那一笔照样读回（113-7 R4-09）", async () => {
+    const twelve: PendingQuestion[] = Array.from({ length: 12 }, (_, index) => ({
+      index, prompt: `第 ${String(index + 1)} 题？`, options: [{ index: 0, label: "是" }, { index: 1, label: "否" }],
+    }));
+    // 缺省 10 题：照旧拒。
+    const plain = await ledger();
+    const refused = await failure(() => plain.pendings.open({ kind: "questionnaire", why: "?", questions: twelve, ttlMs: 60_000 }, plain.now));
+    expect(refused.code).toBe("PENDING_KIND_MISMATCH");
+    expect(refused.message).toContain("at most 10 questions");
+    await plain.runtime.shutdown();
+
+    const host = createMemoryHost();
+    const wide = await createRuntime({ app: APP, host, config: { tool: { questionnaire: { maxQuestions: 20 } } } });
+    const opened = await wide.effects.pendings.open({ kind: "questionnaire", why: "长问卷", questions: twelve, ttlMs: 60_000 }, await wide.readClock());
+    expect(opened.questions).toHaveLength(12);
+    await wide.shutdown();
+
+    const back = await ledger(host);
+    await back.runtime.restorePendings();
+    expect(back.pendings.get(opened.ref)?.questions).toHaveLength(12);
+    await back.runtime.shutdown();
+  });
+
   it("带类型的问卷跨重启：题目与答案原样读回，读回的那一笔答得动", async () => {
     const host = createMemoryHost();
     const first = await ledger(host);
@@ -339,11 +362,23 @@ describe("能力感知：App 声明能渲染的题型", () => {
     await open.shutdown();
   });
 
-  it("种类名单要配在有对象引用题的 App 上，种类不重复、一行、有界", async () => {
+  it("配了种类名单、哪一层都没写题型：自动补上 reference（113-7 OM-C13），不拒装配；显式写了题型就照它的（R4-09）", async () => {
+    const one = { kind: "goal", title: "目标" };
+    for (const [tool, types] of [
+      [{ askUserReferenceKinds: [one] }, ["choice", "reference"]],
+      [{ askUserQuestionTypes: ["choice", "date"], askUserReferenceKinds: [one] }, ["choice", "date"]],
+    ] as const) {
+      const runtime = await createRuntime({ app: APP, host: createMemoryHost(), config: { tool: tool as never } });
+      const types_ = (askUser(runtime).parameters as { properties: { questions: { items: { properties: { type: { enum?: string[] } } } } } })
+        .properties.questions.items.properties.type.enum;
+      expect(types_, JSON.stringify(tool)).toEqual(types);
+      await runtime.shutdown();
+    }
+  });
+
+  it("种类名单不重复、一行、有界", async () => {
     const one = { kind: "goal", title: "目标" };
     for (const tool of [
-      { askUserReferenceKinds: [one] },
-      { askUserQuestionTypes: ["choice", "date"], askUserReferenceKinds: [one] },
       { askUserQuestionTypes: ["choice", "reference"], askUserReferenceKinds: [] },
       { askUserQuestionTypes: ["choice", "reference"], askUserReferenceKinds: [one, { kind: "goal", title: "又一个" }] },
       { askUserQuestionTypes: ["choice", "reference"], askUserReferenceKinds: [{ kind: "goal", title: " " }] },
@@ -356,8 +391,12 @@ describe("能力感知：App 声明能渲染的题型", () => {
     }
   });
 
-  it("名单要含 choice、不重复、在闭集里", async () => {
-    for (const bad of [["text"], ["choice", "choice"], ["choice", "color"]]) {
+  it("名单要含 choice、在闭集里；重复的去重不拒", async () => {
+    const twice = await createRuntime({ app: APP, host: createMemoryHost(), config: { tool: { askUserQuestionTypes: ["choice", "choice", "date"] } } });
+    expect((askUser(twice).parameters as { properties: { questions: { items: { properties: { type: { enum?: string[] } } } } } })
+      .properties.questions.items.properties.type.enum).toEqual(["choice", "date"]);
+    await twice.shutdown();
+    for (const bad of [["text"], ["choice", "color"]]) {
       const error = await failure(() =>
         createRuntime({ app: APP, host: createMemoryHost(), config: { tool: { askUserQuestionTypes: bad as never } } }),
       );

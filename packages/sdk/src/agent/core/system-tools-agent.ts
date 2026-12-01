@@ -15,6 +15,7 @@ import {
   type PendingQuestion,
   type PendingQuestionType,
   type PendingSettlement,
+  type QuestionnaireLimits,
 } from "../../effect-policy/core/index.js";
 import type { TodoState } from "./todo.js";
 import { leavePlan } from "./modes.js";
@@ -25,6 +26,7 @@ function parseAskUserQuestions(
   raw: unknown,
   types: readonly PendingQuestionType[] | undefined,
   kinds: readonly Readonly<{ kind: string; title: string }>[] | undefined,
+  limits: QuestionnaireLimits | undefined,
 ): readonly PendingQuestion[] | undefined {
   if (raw === undefined) {
     return undefined;
@@ -33,7 +35,7 @@ function parseAskUserQuestions(
     throw createPrologueError("TOOL_ARGUMENTS_INVALID", '"questions" must be a nonempty list.');
   }
   if (types !== undefined) {
-    return parseTypedQuestions(raw, types, kinds);
+    return parseTypedQuestions(raw, types, kinds, limits);
   }
   return raw.map((one, index) => {
     if (typeof one !== "object" || one === null || Array.isArray(one)) {
@@ -86,6 +88,7 @@ function parseTypedQuestions(
   raw: readonly unknown[],
   types: readonly PendingQuestionType[],
   kinds: readonly Readonly<{ kind: string; title: string }>[] | undefined,
+  limits: QuestionnaireLimits | undefined,
 ): readonly PendingQuestion[] {
   const questions = raw.map((one, index): PendingQuestion => {
     if (typeof one !== "object" || one === null || Array.isArray(one)) {
@@ -137,11 +140,11 @@ function parseTypedQuestions(
     };
   });
   try {
-    assertQuestionsAreBounded(questions);
+    assertQuestionsAreBounded(questions, limits);
   } catch (error) {
     invalid(error instanceof Error ? error.message : "These questions do not fit together.");
   }
-  return freezeQuestions(questions);
+  return freezeQuestions(questions, limits);
 }
 
 function typedOptions(raw: unknown, index: number): readonly { option: PendingOption; prefilled: boolean }[] {
@@ -264,7 +267,7 @@ export function agentTools(tool: ToolContext) {
   return {
     async askUser({ args, gate, abort, origin, waitForInput, onQuestion, onQuestionClosed, signal }: ToolCall): Promise<string> {
       // 问人走同一个等待实体，不给 Agent 另开一条「问」的路。
-      const questions = parseAskUserQuestions(args.questions, input.askUserQuestionTypes, input.askUserReferenceKinds);
+      const questions = parseAskUserQuestions(args.questions, input.askUserQuestionTypes, input.askUserReferenceKinds, input.questionnaireLimits);
       // 为哪条输入问的：必须是这一跑读到的；没读到就**零问题**（下面还没开 Pending）。
       const about = args.about === undefined ? undefined : tool.inputPointers([args.about], "about")[0];
       const source = origin ?? gate?.origin;

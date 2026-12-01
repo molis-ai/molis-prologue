@@ -1880,6 +1880,7 @@ export declare function freezeStart(input: {
     readonly defaultMaxTurns: number;
     readonly diagnosticCommands?: readonly string[];
     readonly referenceQuestions?: boolean;
+    readonly questionnaireLimits?: QuestionnaireLimits;
     readonly planFirst?: boolean;
     readonly defaultWallClockMs?: number;
     readonly availableToolNames: readonly string[];
@@ -2070,6 +2071,7 @@ export interface SystemToolInput {
         kind: string;
         title: string;
     }>[];
+    readonly questionnaireLimits?: QuestionnaireLimits;
     readonly ignore: IgnoreRules;
     readonly now: () => Promise<ClockReading>;
     readonly limits?: ModeLimits;
@@ -2821,6 +2823,7 @@ export interface ModuleConfig {
         inputWaitTtlMs?: number;
         askUserQuestionTypes?: readonly PendingQuestionType[];
         askUserReferenceKinds?: readonly AskUserReferenceKind[];
+        questionnaire?: Partial<QuestionnaireLimits>;
         surface?: Partial<SurfaceToolLimits>;
     }>;
     readonly skill?: Readonly<{
@@ -2910,6 +2913,7 @@ export interface ResolvedConfig {
         inputWaitTtlMs: number | undefined;
         askUserQuestionTypes: readonly PendingQuestionType[] | undefined;
         askUserReferenceKinds: readonly AskUserReferenceKind[] | undefined;
+        questionnaire?: QuestionnaireLimits;
         deferToolSchemasBeyond: number | undefined;
         surface: SurfaceToolLimits;
     }>;
@@ -3040,6 +3044,8 @@ export interface Runtime {
     probeModel(input: {
         readonly ref: ExactRef<"model">;
         readonly credentialRef?: ExactRef<"credential">;
+        readonly signal?: AbortSignal;
+        readonly timeoutMs?: number;
     }): Promise<{
         readonly ref: ExactRef<"model">;
         readonly reachable: boolean;
@@ -3138,6 +3144,7 @@ export interface Runtime {
         readonly sourceRef: ExactRef<"source">;
         readonly rootRef: ExactRef<"authorized-root">;
         readonly dir?: string;
+        readonly signal?: AbortSignal;
     }): Promise<IndexBuild>;
     readonly collections: CollectionRegistry;
     migrate(input: {
@@ -4897,6 +4904,11 @@ export interface QuestionnaireAnswer {
     }>[];
 }
 
+effect-policy/core/questionnaire.d.ts :: QuestionnaireLimits
+export type QuestionnaireLimits = {
+    readonly [K in keyof typeof QUESTIONNAIRE_LIMITS]: number;
+};
+
 effect-policy/core/questionnaire.d.ts :: QuestionnairePick
 export interface QuestionnairePick {
     readonly question: number;
@@ -4922,7 +4934,7 @@ effect-policy/core/questionnaire.d.ts :: QuestionnaireValue
 export type QuestionnaireValue = string | number | readonly PendingReference[] | null;
 
 effect-policy/core/questionnaire.d.ts :: validateQuestionnaireAnswer
-export declare function validateQuestionnaireAnswer(questions: readonly PendingQuestion[], answers: QuestionnaireAnswer["answers"]): readonly QuestionnaireProblem[];
+export declare function validateQuestionnaireAnswer(questions: readonly PendingQuestion[], answers: QuestionnaireAnswer["answers"], limits?: QuestionnaireLimits): readonly QuestionnaireProblem[];
 
 effect-policy/core/rules.d.ts :: DecisionVia
 export type DecisionVia = "action_as_grant" | "persistent_grant" | "scope_default" | "tier_default";
@@ -13595,7 +13607,7 @@ export interface Chunk {
 }
 
 source/core/source.d.ts :: createSourceRegistry
-export declare function createSourceRegistry(purgeChunks?: (ref: ExactRef<"source">) => Promise<void>): SourceRegistry;
+export declare function createSourceRegistry(purgeChunks?: (ref: ExactRef<"source">) => Promise<void>, defaults?: SourceLimits): SourceRegistry;
 
 source/core/source.d.ts :: DEFAULT_SOURCE_LIMITS
 DEFAULT_SOURCE_LIMITS: SourceLimits
@@ -13611,6 +13623,7 @@ export interface IndexBuild {
     }[];
     readonly ready: boolean;
     readonly truncated?: boolean;
+    readonly skipped?: number;
 }
 
 source/core/source.d.ts :: SearchHit
@@ -13661,6 +13674,7 @@ source/core/source.d.ts :: SourceLimits
 export interface SourceLimits {
     readonly maxChunkChars: number;
     readonly maxChunks: number;
+    readonly maxParallelReads?: number;
 }
 
 source/core/source.d.ts :: SourceRegistry
