@@ -41,7 +41,7 @@
 
 ## 允许修改路径
 
-`packages/sdk/src/memory/core/{memory,index}.ts`、`memory/api/index.ts`、`context/core/{provenance,index}.ts`、`context/api/index.ts`、`composition/core/runtime.ts`、`observability/core/audit.ts`、`src/index.ts`；测试 `packages/sdk/test/memory-auto-promotion.test.ts`、`memory-auto-promotion.live.test.ts`；文档 `docs/product/requirements/modules/memory/extract.md`、`kernel/context/untrusted.md`、`packages/sdk/src/memory/README.md`、`docs/slices/{requirement-order,README}.md`。
+`packages/sdk/src/memory/core/{memory,index}.ts`、`memory/api/index.ts`、`context/core/{provenance,index}.ts`、`context/api/index.ts`、`composition/core/runtime.ts`、`observability/core/audit.ts`、`src/index.ts`；测试 `packages/sdk/test/memory-auto-promotion.test.ts`、`memory-candidates.live.test.ts`；文档 `docs/product/requirements/modules/memory/extract.md`、`kernel/context/untrusted.md`、`packages/sdk/src/memory/README.md`、`docs/slices/{requirement-order,README}.md`。
 
 ## 正常 / 失败 / 取消 / 恢复
 
@@ -51,13 +51,13 @@
 
 ## 验证与完成标准
 
-1. `tsc` 两份；`vitest run packages/sdk/test/memory-auto-promotion.test.ts packages/sdk/test/memory-auto-promotion.live.test.ts packages/sdk/test/memory-extract.live.test.ts packages/sdk/test/context.test.ts packages/sdk/test/inbound-screening.test.ts`。
+1. `tsc` 两份；`vitest run packages/sdk/test/memory-auto-promotion.test.ts packages/sdk/test/memory-candidates.live.test.ts packages/sdk/test/memory.test.ts packages/sdk/test/context.test.ts packages/sdk/test/inbound-screening.test.ts`。
 2. 真实 Node Host：门闩晋升后换一个 Runtime，库里那条带着策略批准。
 3. 变异：去掉 approvedBy 写入、去掉中和、门闩失败不隔离，对应用例变红。
 
 ## 落地记录
 
 - 代码：`MemoryPromotionLatch`（memory/core）；`createRuntime({ memoryPromotion })`，提炼提出候选后在装配根异步问门闩——`promote` 经 `memoryInbox.accept`（同一写入口）入库并 `setMeta(approvedBy: policy)`，`discard` 丢弃，`hold` 不动；失败进审计 `memory-promotion-failed`，不影响这一跑；`neutralizeFakeMarkers`（context/core/provenance，113-7 起已删除）在 `contextItemMessageText` 只对数据档生效。
-- 证据：`memory-auto-promotion.test.ts` 9 条（中和两条：闭集标记全中和且别的字不动、原文不变且指令档不中和；门闩七条：无工具可接受、不给门闩候选等人、promote 记策略批准、hold / discard、门闩炸了审计有一条且这一跑照常、提炼关着零调用、召回记忆里的 `</system>` 到模型那儿已中和）；`memory-auto-promotion.live.test.ts` 1 条真实 Node Host（晋升后换 Runtime 读回带策略批准）。三处变异各自敏感：不记策略批准 1 红、不中和 2 红、hold 也晋升 1 红。
+- 证据：`memory-auto-promotion.test.ts` 9 条（中和两条：闭集标记全中和且别的字不动、原文不变且指令档不中和；门闩七条：无工具可接受、不给门闩候选等人、promote 记策略批准、hold / discard、门闩炸了审计有一条且这一跑照常、提炼关着零调用、召回记忆里的 `</system>` 到模型那儿已中和）；`memory-candidates.live.test.ts` 1 条真实 Node Host（晋升后换 Runtime 读回带策略批准）。三处变异各自敏感：不记策略批准 1 红、不中和 2 红、hold 也晋升 1 红。
 - 说明：默认执行者从不读记忆，召回那条用例点名了一份 `memoryPolicy.recall` 的档案；这和本项无关，是既有天花板规则。
 - 未跑：真实 Provider。
