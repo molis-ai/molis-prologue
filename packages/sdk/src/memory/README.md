@@ -177,7 +177,7 @@ App 可通过 `AgentStartInput.memory.facts` 传入可信 plugins / objectKinds 
 
 ## Session 生命周期最终检查
 
-子代理 Run 由 Runtime 绑定它的祖先 Session（同一血缘），可读（不可写）绑定在祖先 `sessionRef` 上的记忆；其它 Session、跨 App / 项目 / 账号的记忆仍关闭（C-11）。这份血缘只来自 Runtime 的子任务登记，App 或模型参数给不了。
+子代理 Run 由 Runtime 绑定它的祖先 Session（同一血缘），可读（不可写）绑定在祖先 `sessionRef` 上的记忆；其它 Session、跨 App / 项目 / 账号的记忆仍关闭（C-11）。这份血缘只来自 Runtime 的子任务登记（派出时子会话一分出来就记下它的父会话，所以孩子第一跑冻结时登记行还没落也认得出父亲），App 或模型参数给不了。
 
 Session 主人每 Runtime 共享按 id 的 generation 与在途转换计数，不缓存持久状态。archive/restore/purge 开始和结束（包括失败）都使既有 proof 失效；所有句柄共用，转换中不发可用 proof。Memory 在持久 active 读取前捕获同一 proof，跨授权/时钟等待保留到最终同步 fence，与本次决定的撤权信号一起检查；管理读和删除保留例外。重启和另一 Runtime 读取已完成的持久状态，不承诺跨进程全时线性化。该失效规则不可配置，不增加槽、Host 协议、表或公开状态查询参数。详见[短合同](../../../../docs/slices/memory-strategy.md#session-最终失效边界)。
 

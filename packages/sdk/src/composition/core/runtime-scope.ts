@@ -275,6 +275,8 @@ export interface RuntimeScope {
     running: number;
   };
   readonly subagentLineage: Map<string, number>;
+  /** A dispatched child Session → its parent Session, from the fork on (before the registry holds the child's row). */
+  readonly subagentParents: Map<string, string>;
   readonly subagentStore: RegistryStore<StoredSubagent>;
   /**
    * 重启读回时子任务登记表里单独读不出的那几行（盘上编号 → 读得出的行编号）。还有的时候：会话树按「说不清挂在哪儿」

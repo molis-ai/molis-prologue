@@ -66,6 +66,7 @@ export function assembleSubagents(
   RuntimeScope,
   | "subagentConcurrent"
   | "subagentLineage"
+  | "subagentParents"
   | "subagentRowsUnreadable"
   | "lineageUnknown"
   | "subagentStore"
@@ -83,6 +84,11 @@ export function assembleSubagents(
    */
   const subagentConcurrent = { running: 0 };
   const subagentLineage = new Map<string, number>();
+  /**
+   * A dispatched child's parent Session, noted when the child Session is forked: the child's first run freezes before the
+   * registry holds its row, and its lineage (who it may read Session memory from) must already name its parent.
+   */
+  const subagentParents = new Map<string, string>();
   const subagentRowsUnreadable = new Map<string, string | undefined>();
   const subagentStore = createRegistryStore<StoredSubagent>({ store, kind: "subagents" });
   /**
@@ -215,6 +221,7 @@ export function assembleSubagents(
   return {
     subagentConcurrent,
     subagentLineage,
+    subagentParents,
     subagentRowsUnreadable,
     lineageUnknown,
     subagentStore,
@@ -239,7 +246,7 @@ export function assembleSessionState(
     | "input"
     | "random"
     | "receipt"
-    | "store" | "sessionPacks" | "sessionDynamicTools" | "subagentLineage"
+    | "store" | "sessionPacks" | "sessionDynamicTools" | "subagentLineage" | "subagentParents"
     | "runtimeConfig"
   >,
 ): Pick<
@@ -266,7 +273,7 @@ export function assembleSessionState(
    * 投递用它判「收件人存在且有权」。**按身份隔离的存储已经保证了
    * 打不开别人的 Session**，所以这里只需要「见过没见过」。
    */
-  const sessionLifecycle = createSessionLifecycle({ onEphemeralReleased: (id) => { scope.sessionPacks.delete(id); scope.sessionDynamicTools.delete(id); scope.subagentLineage.delete(id); } });
+  const sessionLifecycle = createSessionLifecycle({ onEphemeralReleased: (id) => { scope.sessionPacks.delete(id); scope.sessionDynamicTools.delete(id); scope.subagentLineage.delete(id); scope.subagentParents.delete(id); } });
   const knownSessions = new Set<string>();
   /**
    * 这一次进程里还没对外发布终态的 Run。
@@ -393,6 +400,7 @@ export function assembleDeliveryAndWaits(
     | "startingSessions"
     | "store"
     | "subagentRegistry"
+    | "subagentParents"
     | "sessionTreeEdges"
     | "sessionLinks"
     | "ledgerFailures"
@@ -532,7 +540,7 @@ export function assembleDeliveryAndWaits(
         if (child !== undefined) await subagentRegistry.cancel(child.ref).catch(() => undefined);
       },
     },
-    sources: waitSources(background, delivery, boards, effects, subagentRegistry),
+    sources: waitSources(background, delivery, boards, effects, subagentRegistry, scope.subagentParents),
   }, { access: sessionAccess, retention: createWaitRetention(waitStore) });
   const waits = waitOwner.registry;
   /*
@@ -552,7 +560,7 @@ export function assembleDeliveryAndWaits(
     boards.subscribe(() => { recheckWaits(); }),
     effects.pendings.subscribe(() => { recheckWaits(); }),
   ];
-  const lineageOf = (id: string) => sessionLineage(subagentRegistry, id);
+  const lineageOf = (id: string) => sessionLineage(subagentRegistry, scope.subagentParents, id);
   const toldTasks = new Set<string>();
   unsubs.push(waits.subscribe((event) => {
     if (event.type !== "settled") return;
@@ -614,7 +622,7 @@ export function assembleDeliveryAndWaits(
 
 /** Where the wait registry looks at what it waits on: each owner's own read, nothing copied. */
 function waitSources(background: RuntimeScope["background"], delivery: RuntimeScope["delivery"], boards: RuntimeScope["boards"],
-  effects: RuntimeScope["effects"], subagentRegistry: RuntimeScope["subagentRegistry"]): WaitSources {
+  effects: RuntimeScope["effects"], subagentRegistry: RuntimeScope["subagentRegistry"], parents: ReadonlyMap<string, string>): WaitSources {
   return {
     // A run's wait reaches its own session, the ones it descends from, and every subagent below it.
     related: (session) => {
@@ -626,7 +634,7 @@ function waitSources(background: RuntimeScope["background"], delivery: RuntimeSc
           if (below.has(child.parentSession.id) && !below.has(child.session.id)) { below.add(child.session.id); grew = true; }
         }
       }
-      return new Set([...sessionLineage(subagentRegistry, session), ...below]);
+      return new Set([...sessionLineage(subagentRegistry, parents, session), ...below]);
     },
     command: (id) => background.get(id),
     commandOutput: (id, cursor, match, errCursor) => background.peek(id, cursor, match, errCursor),
@@ -702,10 +710,11 @@ function nextDomainId(cells: Pick<RuntimeScope["cells"], "nextId">, random: Runt
   return `${cells.nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
 }
 
-function sessionLineage(subagentRegistry: RuntimeScope["subagentRegistry"], sessionId: string): Set<string> {
+function sessionLineage(subagentRegistry: RuntimeScope["subagentRegistry"], parents: ReadonlyMap<string, string>, sessionId: string): Set<string> {
     const seen = new Set([sessionId]);
     for (let id: string | undefined = sessionId; id !== undefined; ) {
-      id = subagentRegistry.list().find((one) => one.session.id === id)?.parentSession.id;
+      const at: string = id;
+      id = subagentRegistry.list().find((one) => one.session.id === at)?.parentSession.id ?? parents.get(at);
       if (id === undefined || seen.has(id)) break;
       seen.add(id);
     }

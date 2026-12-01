@@ -347,6 +347,55 @@ describe("subagent-inherit", () => {
       }
     });
 
+    it("父会话那一格：分身经同一血缘读得到，从不写；以分身的会话写进去报 MEMORY_SCOPE_DENIED，那一格不变（底线 #5）", { timeout: 30_000 }, async () => {
+      const scopes: { scope: "app" | "session"; owner: string }[] = [{ scope: "app", owner: MEM_APP.appId }];
+      const fixture = memoryFixture(MEM_APP.appId, scopes, ["write", "read"]);
+      const probe: MemoryHostPrepareProbe = {};
+      const runtime = await createRuntime({
+        app: MEM_APP,
+        host: createMemoryHost({ network: { model: true }, script: { turns: [
+          dispatch({ instruction: ASK, idempotencyKey: "kid" }), says("child done"), says("parent done"), says("continued"),
+        ] } }, probe),
+        preset: "local-agent", network: { model: true },
+        config: fixture.config, memoryAuthority: fixture.memoryAuthority,
+      });
+      try {
+        const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+        const root = await runtime.workspace.authorize({ path: "/project" });
+        const { session, collaboration } = await bound(runtime);
+        const cell = { scope: "session" as const, owner: session.ref.id };
+        scopes.push(cell);
+        const manage = { consumer: "test-person", currentScene: "coding", purpose: "management" } as const;
+        const entry = await runtime.bindMemory({ ...manage, sessionRef: session.ref }).memory
+          .write({ ...cell, text: `SECRET-SESSION ${ASK}`, origin: "person", meta: { sessionRef: session.ref } });
+        const model = { protocol: "anthropic-compatible" as const, endpoint: "https://api.anthropic.com/v1/messages", model: "primary", credentialRef: cred.ref };
+        const { run } = await runtime.startAgentRun({ session, rootRef: root.ref, collaboration,
+          start: { ...model, messages: [{ role: "user", text: ASK }] },
+          agent: { idempotencyKey: "parent", mode: "build", toolNames: ["dispatch-subagent"], memory: { ...SCENE, scopes } } });
+        expect((await terminal(run)).type).toBe("completed");
+        const [child] = await settledAll(runtime, 1);
+        // The clone's own request (only it carries `board-report`) holds the parent's Session entry: read through the lineage.
+        const childRequests = (probe.bodies ?? []).filter((body) => body.includes('"name":"board-report"'));
+        expect(childRequests).toHaveLength(1);
+        expect(childRequests[0]).toContain("SECRET-SESSION");
+        const continued = await runtime.subagents.continue({ child: child!.ref, start: { ...model, messages: [{ role: "user", text: ASK }] },
+          agent: { idempotencyKey: "cont", mode: "build" } });
+        expect((await terminal(continued.run)).type).toBe("completed");
+        await settledAll(runtime, 1);
+        // Across the dispatch and the continuation, the App was never asked for anything but reads on the clone's behalf.
+        const asClone = fixture.authorizations.filter((request) => request.context.sessionRef?.id === child!.session.id);
+        expect(asClone.length).toBeGreaterThan(0);
+        expect(asClone.filter((request) => request.action !== "read")).toEqual([]);
+        // A write in the clone's name into the parent's cell is refused by the Session rule, not by the App: the cell is unchanged.
+        await expect(runtime.bindMemory({ ...manage, sessionRef: child!.session }).memory
+          .write({ ...cell, text: "clone claim", origin: "person", meta: { sessionRef: session.ref } }))
+          .rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+        expect((await runtime.bindMemory({ ...manage, sessionRef: session.ref }).memory.list(cell)).map((one) => one.ref.id)).toEqual([entry.ref.id]);
+      } finally {
+        await runtime.shutdown();
+      }
+    });
+
     it("父亲不读（自己关掉，或它的角色不读）：分身也不读，续跑点名要读被拒", { timeout: 30_000 }, async () => {
       const { runtime, probe, root, session, collaboration, model } = await cloneSetup([
         dispatch({ instruction: ASK, idempotencyKey: "kid-off" }), says("child done"), says("parent done"),
