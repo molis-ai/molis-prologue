@@ -165,3 +165,71 @@ describe("中途崩溃不卡死：收场写到一半断了，下一次恢复照�
     expect(step().reports.filter((one) => one.handover !== undefined)).toHaveLength(1);
   });
 });
+
+describe("113-7 R4-10：Run 其实已有终态的那一支也看子树、读不全的账按有未知写、两次恢复之间不翻转", () => {
+  it("终态 Run 的子树里孙辈有一笔未知写：节点与尝试进 needs-reconciliation、不交还，retry 被拒；子树干净时照旧交还、settled", async () => {
+    const tree = [edge("C", "P"), edge("G", "C")];
+    const held = await childStepRunning();
+    // r-c is not in the unfinished set: its terminal reached disk, only the closing write on the board did not.
+    await recoverAttempts({ boards: held.boards, unfinishedRunIds: new Set(), nowMs: 5, ledgerFailures: [],
+      unknownWrites: unknownWritesCheck(openLedger([{ kind: "external_send", session: "G", run: "r-g" }]), () => tree) });
+    expect(held.step()).toMatchObject({ state: "needs-reconciliation", assignee: held.child });
+    expect(held.step().attempts[0]).toMatchObject({ state: "needs-reconciliation", reason: { code: "RUN_INTERRUPTED" } });
+    await expect(held.boards.retry({ ref: held.ref, expectedVersion: held.boards.get(held.ref).version, nodeId: "p.c", note: "", atMs: 6 })).rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });
+
+    const clean = await childStepRunning();
+    await recoverAttempts({ boards: clean.boards, unfinishedRunIds: new Set(), nowMs: 5, ledgerFailures: [],
+      unknownWrites: unknownWritesCheck(openLedger([{ kind: "read", session: "G", run: "r-g" }]), () => tree) });
+    expect(clean.step()).toMatchObject({ state: "running", assignee: clean.parent });
+    expect(clean.step().attempts[0]).toMatchObject({ state: "settled" });
+  });
+
+  it("读不出的效果记录：可能是未知写的那一条在子树里、或说不出归属 → 算有；在别的树里、或记着没派出过 → 不算", () => {
+    const tree = [edge("C", "P"), edge("G", "C")];
+    const ledger = (rows: readonly { session?: string; unknownOutcome: boolean }[]) => ({
+      ...openLedger([]),
+      unreadableRecords: () => rows.map((one, i) => ({ kind: "effect" as const, id: `bad-${String(i)}`, ...(one.session === undefined ? {} : { session: one.session }), unknownOutcome: one.unknownOutcome })),
+    });
+    const check = (rows: readonly { session?: string; unknownOutcome: boolean }[]) => unknownWritesCheck(ledger(rows), () => tree)({ session: "C", run: "r-c" });
+    expect(check([{ session: "G", unknownOutcome: true }])).toBe(true);
+    expect(check([{ unknownOutcome: true }])).toBe(true);
+    expect(check([{ session: "S", unknownOutcome: true }])).toBe(false);
+    expect(check([{ session: "G", unknownOutcome: false }])).toBe(false);
+  });
+
+  it("会话树那一行坏了（不知道挂在谁底下）：那条会话里的未知写算进每一棵子树；不坏时不算", () => {
+    const tree = [edge("C", "P")];
+    const open = openLedger([{ kind: "external_send", session: "M", run: "r-m" }]);
+    const placed = Object.assign(() => tree, { unplaced: () => new Set<string>() });
+    const lost = Object.assign(() => tree, { unplaced: () => new Set(["M"]) });
+    const unreadableRow = Object.assign(() => tree, { unplaced: () => "any" as const });
+    expect(unknownWritesCheck(open, placed)({ session: "C", run: "r-c" })).toBe(false);
+    expect(unknownWritesCheck(open, lost)({ session: "C", run: "r-c" })).toBe(true);
+    expect(unknownWritesCheck(open, unreadableRow)({ session: "C", run: "r-c" })).toBe(true);
+  });
+
+  it("上一次恢复已把节点转进对账、尝试没收就断了；这一次子树里的未知写已被收口：尝试跟着节点收成 needs-reconciliation，不交还", async () => {
+    const { boards, child, step } = await childStepRunning();
+    let failOnce = true;
+    const flaky: TaskBoardStore = {
+      ...boards,
+      settleAttempt: async (input) => {
+        if (failOnce) {
+          failOnce = false;
+          throw createPrologueError("STORAGE_UNAVAILABLE", "the board store went away mid-way");
+        }
+        return boards.settleAttempt(input);
+      },
+    };
+    const tree = [edge("C", "P"), edge("G", "C")];
+    await recoverAttempts({ boards: flaky, unfinishedRunIds: new Set(["r-c"]), nowMs: 5, ledgerFailures: [],
+      unknownWrites: unknownWritesCheck(openLedger([{ kind: "external_send", session: "G", run: "r-g" }]), () => tree) });
+    expect(step().state).toBe("needs-reconciliation");
+    expect(step().attempts[0]?.state).toBe("running");
+    // Between the two recoveries the App reconciled the grandchild's write: the subtree is clean now.
+    await recoverAttempts({ boards: flaky, unfinishedRunIds: new Set(["r-c"]), nowMs: 6, ledgerFailures: [], unknownWrites: none });
+    expect(step()).toMatchObject({ state: "needs-reconciliation", assignee: child });
+    expect(step().attempts[0]).toMatchObject({ state: "needs-reconciliation", reason: { code: "RUN_INTERRUPTED" } });
+    expect(step().reports.filter((one) => one.handover !== undefined)).toHaveLength(0);
+  });
+});

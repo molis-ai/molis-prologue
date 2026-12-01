@@ -513,8 +513,20 @@ export async function persistRunTerminal(input: {
   });
 }
 
-/** 只读未结束记录。完整分页；不改记录、不倒推时刻。身份读不出则源失败。 */
-export async function listUnfinishedRuns(store: ScopedStorage): Promise<readonly UnfinishedRunRecord[]> {
+/** 一条读不出的 Run 记录：盘上的编号，和元数据里还读得出的会话 / 跑编号。 */
+export interface UnreadableRunRecord {
+  readonly recordId: string;
+  readonly sessionId?: string;
+  readonly runId?: string;
+}
+
+/**
+ * 只读未结束记录。完整分页；不改记录、不倒推时刻。
+ *
+ * 单条记录读不出（元数据不像样）就跳过、交给 `onSkipped`（带上元数据里还读得出的编号），别的照常列——一条坏记录不让
+ * 整次读失败（113-7 R4-10）。整种列不出来照旧失败。
+ */
+export async function listUnfinishedRuns(store: ScopedStorage, onSkipped?: (row: UnreadableRunRecord) => void): Promise<readonly UnfinishedRunRecord[]> {
   const out: UnfinishedRunRecord[] = [];
   await forEachRecord(store, RUN_KIND, async (record) => {
     if (record.tombstoned) {
@@ -522,10 +534,17 @@ export async function listUnfinishedRuns(store: ScopedStorage): Promise<readonly
     }
     const held = readPersistedRun(record.metadata);
     if (held === undefined) {
-      throw createPrologueError(
-        "STORAGE_UNAVAILABLE",
-        "A stored run record could not be read.",
-      );
+      const meta = record.metadata as Record<string, unknown> | undefined;
+      const text = (value: unknown): string | undefined => typeof value === "string" && value.length > 0 ? value : undefined;
+      const sessionId = text(meta?.sessionId);
+      const runId = text(meta?.runId);
+      if (sessionId !== undefined) {
+        // 会话已经清掉了的，它的记录不再算数（和读得出的那几条同一条规矩）。
+        const session = await store.get({ kind: SESSION_KIND, id: sessionId });
+        if (!session || session.tombstoned || readPersisted(session)?.state === "purged") return;
+      }
+      onSkipped?.({ recordId: record.id, ...(sessionId === undefined ? {} : { sessionId }), ...(runId === undefined ? {} : { runId }) });
+      return;
     }
     if (!isUnfinishedRun(held)) {
       return;

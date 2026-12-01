@@ -266,7 +266,7 @@ function reviewProposal(
 }
 
 describe("可见恢复查询与原正文完整性", () => {
-  it("索引仍在但后续分块不可读时，恢复为 unavailable 且不能批准旧操作", async () => {
+  it("索引仍在但后续分块不可读时，不能批准旧操作；只挡这一笔，不让整本账读不出（R4-10）", async () => {
     const temp = mkdtempSync(join(tmpdir(), "prologue-effect-unread-"));
     root = temp;
     const firstHost = createNodeHost({ storageRoot: join(temp, "store") });
@@ -311,10 +311,12 @@ describe("可见恢复查询与原正文完整性", () => {
       const answer = await runtime.effects.pendings
         .answer(effect.pending!.ref, { kind: "effect-approval", answer: "allow" }, await runtime.readClock())
         .then((value) => ({ value }), (error: unknown) => ({ error }));
+      // 缺原审查只挡批准这一笔（批准时现查，拒绝与取消照常）：账照常列得出，这道审批也还在待办里。
       expect({
-        unavailable: report.unavailable.some((one) => one.kind === "effect" || one.kind === "pending"),
+        unavailable: report.unavailable,
+        listed: report.items.some((one) => one.kind === "pending" && one.id === effect.pending!.ref.id),
         answerRejected: "error" in answer,
-      }).toEqual({ unavailable: true, answerRejected: true });
+      }).toEqual({ unavailable: [], listed: true, answerRejected: true });
       expect(failedReads).toBeGreaterThan(0);
       const opened = await runtime.sessions.open(session.ref);
       expect(opened).toBeDefined();
@@ -327,7 +329,7 @@ describe("可见恢复查询与原正文完整性", () => {
     }
   });
 
-  it("原正文读通一次之后，批准时再核只查元数据、不整份重读（OM-C16）", async () => {
+  it("原审查启动时不读；批准时读通一次之后，再核只查元数据、不整份重读（OM-C16、R4-10）", async () => {
     const temp = mkdtempSync(join(tmpdir(), "prologue-effect-reread-"));
     root = temp;
     const first = await nodeRuntime(temp, createNodeHost({ storageRoot: join(temp, "store") }), { maxChunkBytes: 8 });
@@ -354,14 +356,18 @@ describe("可见恢复查询与原正文完整性", () => {
     try {
       const once = await runtime.listOpenWork();
       expect(once.unavailable).toEqual([]);
-      const afterFirst = chunkReads;
-      expect(afterFirst).toBeGreaterThan(0);
-      // Approving checks the same review again: metadata only, no second full read.
+      // Restart reads no review body: it is checked when someone approves.
+      expect(chunkReads).toBe(0);
       const answer = await runtime.effects.pendings
         .answer(effect.pending!.ref, { kind: "effect-approval", answer: "allow" }, await runtime.readClock())
         .then(() => "answered", (error: unknown) => String((error as { code?: string }).code));
       expect(answer).toBe("answered");
-      expect(chunkReads).toBe(afterFirst);
+      const afterApproval = chunkReads;
+      expect(afterApproval).toBeGreaterThan(0);
+      // Read through once; looking again (open work, the recovery report) does not read it again.
+      await runtime.listOpenWork();
+      await runtime.effects.readRecovery();
+      expect(chunkReads).toBe(afterApproval);
     } finally {
       await runtime.shutdown();
     }

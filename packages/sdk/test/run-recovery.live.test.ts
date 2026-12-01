@@ -365,7 +365,7 @@ describe("真实 Host 存储闸口", () => {
     }
   }, 20_000);
 
-  it("身份元数据损坏的持久 Run 报 Run 源不可用", async () => {
+  it("身份元数据损坏的那一条 Run 不让整次读失败，别的照常列（S-02，R4-10）", async () => {
     const temp = mkdtempSync(join(tmpdir(), "prologue-run-unavailable-"));
     root = temp;
     const actual = createNodeHost({ storageRoot: join(temp, "store") });
@@ -424,7 +424,7 @@ describe("真实 Host 存储闸口", () => {
         label: "synthetic",
         secret: { plaintext: new TextEncoder().encode("synthetic-test-value") },
       });
-      await session.startRun({
+      const firstRun = await session.startRun({
         protocol: "openai-compatible",
         endpoint: "https://example.com/v1/chat/completions",
         model: "local-script",
@@ -435,13 +435,27 @@ describe("真实 Host 存储闸口", () => {
       if (recordKey === undefined) {
         throw new Error("The started persistent Run did not write a record.");
       }
-      const record = await actual.storage.get(recordKey);
+      const damagedKey = recordKey;
+      // 同一台 Runtime 上另一条会话的一跑照样列得出：一条坏记录不让整次读失败。
+      const other = await runtime.sessions.create();
+      const otherRun = await other.startRun({
+        protocol: "openai-compatible",
+        endpoint: "https://example.com/v1/chat/completions",
+        model: "local-script",
+        credentialRef: credential.ref,
+        messages: [{ role: "user", text: "Another synthetic open task." }],
+      });
+      const record = await actual.storage.get(damagedKey);
       if (record === undefined) {
         throw new Error("The committed Run record was not readable.");
       }
-      await actual.storage.commit({ ...recordKey, expectedVersion: record.version, metadata: {} });
+      await actual.storage.commit({ ...damagedKey, expectedVersion: record.version, metadata: {} });
       const report = await runtime.listOpenWork();
-      expect(report.unavailable.map((item) => item.kind)).toEqual(["run"]);
+      expect(report.unavailable).toEqual([]);
+      // 读不出的那一条是这一进程里还在跑的一跑：照常按它列一次；另一条会话的那一跑也照常列。
+      const runs = report.items.filter((item) => item.kind === "run");
+      expect(runs.map((item) => item.id).sort()).toEqual([firstRun.ref.id, otherRun.ref.id].sort());
+      expect(runs.some((item) => item.id === otherRun.ref.id && item.origin.session === other.ref.id)).toBe(true);
       expect(report.items.filter((item) => item.kind === "pending" || item.kind === "effect")).toEqual([]);
     } finally {
       await runtime.shutdown();

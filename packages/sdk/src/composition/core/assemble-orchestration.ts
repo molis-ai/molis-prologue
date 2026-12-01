@@ -6,7 +6,7 @@ import { subagentResultMaterial } from "../../orchestration/core/index.js";
  * 这几张表只记这台 Runtime 的进程内事实，互相之间有依赖，所以顺序固定。
  */
 
-import { admitEnvelopeScope, createSessionCreatorLinks, sameSessionTree, type StoredSessionLink } from "../../orchestration/core/index.js";
+import { admitEnvelopeScope, createSessionCreatorLinks, sameSessionTree, type SessionTreeEdgeSource, type StoredSessionLink } from "../../orchestration/core/index.js";
 import type { RuntimeScope } from "./runtime-scope.js";
 import { isRuntimeReady } from "./runtime-support.js";
 import { createSessionLifecycle, createSessionChildAccess } from "../../session/core/index.js";
@@ -87,9 +87,11 @@ export function assembleSubagents(
    * Session/Run 下同一个子键只出一个；展示键撞车的两个父亲不共用。
    */
   const childStartBarrier = createChildStartBarrier();
-  // Only an unknown write keeps a child in reconciliation: an unknown read changes nothing outside (floor #3).
+  // Only an unknown write keeps a child in reconciliation: an unknown read changes nothing outside (floor #3). A stored effect
+  // of this session that could not be read and may be such a write counts as one until the App clears it.
   const sessionNeedsReconcile = (sessionId: string): boolean =>
-    effects.openEffects().some((one) => one.proposal.origin?.session === sessionId && one.proposal.kind !== "read");
+    effects.openEffects().some((one) => one.proposal.origin?.session === sessionId && one.proposal.kind !== "read") ||
+    (effects.unreadableRecords?.() ?? []).some((one) => one.unknownOutcome && one.session === sessionId);
   const subagentRegistry = createSubagentRegistry({
     newId: () => {
       cells.nextId += 1;
@@ -108,6 +110,8 @@ export function assembleSubagents(
     maxSteerChars: scope.runtimeConfig.orchestration.subagent.maxSteerChars,
     store: subagentStore,
     sessionNeedsReconcile,
+    // 模型新建的那一种边（下面那张表）：和板上、停写同一份会话树。
+    treeEdges: () => sessionLinks.edges(),
     onPersistFailure: (error) => {
       const entry: AuditEntry = {
         kind: "ledger-write-failed",
@@ -127,7 +131,10 @@ export function assembleSubagents(
    * 模型新建的会话挂在建它的会话底下，和子任务登记落在同一个 Host 存储里（重启读回）。会话树的边 = 派出 + 模型新建。
    */
   const sessionLinks = createSessionCreatorLinks({ store: createRegistryStore<StoredSessionLink>({ store, kind: "session-links" }) });
-  const sessionTreeEdges = () => [...subagentRegistry.list(), ...sessionLinks.edges()];
+  const sessionTreeEdges: SessionTreeEdgeSource = Object.assign(() => [...subagentRegistry.list(), ...sessionLinks.edges()], {
+    // 读回时坏了那一行、不知道挂在谁底下的会话：只给停写与未知写判定收紧用（`session-tree.ts`）。
+    unplaced: () => sessionLinks.unplaced(),
+  });
   /*
    * 一棵会话树里有结果未知的写时整棵树暂停改写（`effect-tree-pause.ts`）。派出之后看一眼有没有新的未知写，有就当场
    * 告诉那棵树里正在跑的 Run；收口之后投影跟着刷新，人确认已经发生的告诉它们别再做。
@@ -142,7 +149,22 @@ export function assembleSubagents(
   };
   const originalReconcile = effects.reconcile.bind(effects);
   const originalDispatch = effects.dispatch.bind(effects);
+  const originalClearUnreadable = effects.clearUnreadable?.bind(effects);
   Object.assign(effects, {
+    // 一条读不出的记录收了口：和 `reconcile` 一样记审计（被拒的那次也记），投影跟着刷新（它挂着的停写下一次过门就放行）。
+    ...(originalClearUnreadable === undefined ? {} : {
+      clearUnreadable: async (ref: Parameters<NonNullable<EffectChain["clearUnreadable"]>>[0], proof?: Parameters<NonNullable<EffectChain["clearUnreadable"]>>[1]) => {
+        const said = `${ref.kind} ${ref.id} (unreadable): ${proof?.kind ?? "no proof"}`;
+        try {
+          await originalClearUnreadable(ref, proof);
+        } catch (error) {
+          recordAudit({ kind: "effect-reconciled", seq: 0, detail: `${said} -> refused`, ...(isPrologueError(error) ? { code: error.code } : {}) });
+          throw error;
+        }
+        subagentRegistry.refreshCurrentProjection();
+        recordAudit({ kind: "effect-reconciled", seq: 0, detail: `${said} -> cleared` });
+      },
+    }),
     dispatch: async (
       ref: Parameters<EffectChain["dispatch"]>[0],
       request: Parameters<EffectChain["dispatch"]>[1],

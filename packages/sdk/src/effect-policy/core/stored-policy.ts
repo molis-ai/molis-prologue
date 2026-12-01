@@ -44,8 +44,8 @@ import {
   type QuestionnaireValue,
 } from "./questionnaire.js";
 
-import type { StoredEffectState, StoredEffectProposal, StoredEffectRecord, StoredPendingRecord, StoredPolicy } from "./stored-policy-types.js";
-export type { StoredEffectRecord, StoredPolicy } from "./stored-policy-types.js";
+import type { StoredEffectState, StoredEffectProposal, StoredEffectRecord, StoredPendingRecord, StoredPolicy, UnreadablePolicyRow } from "./stored-policy-types.js";
+export type { StoredEffectRecord, StoredPolicy, UnreadablePolicyRow } from "./stored-policy-types.js";
 
 const EFFECT_KIND = "effects";
 const PENDING_KIND = "pendings";
@@ -718,6 +718,29 @@ function effectBody(record: StoredEffectRecord): unknown {
   };
 }
 
+/** 一条坏行在元数据里还读得出的那几样（元数据本身不像样就只剩编号和版本）。 */
+function unreadableRow(kind: "effect" | "pending", record: StorageRecord): UnreadablePolicyRow {
+  const meta = asRecord(record.metadata);
+  const text = (value: unknown): string | undefined => typeof value === "string" && value.length > 0 ? value : undefined;
+  const session = text(meta?.session);
+  const run = text(meta?.run);
+  const state = text(meta?.state);
+  const effectKind = kind === "effect" ? text(meta?.kind) : undefined;
+  const dispatches = asNatural(meta?.dispatches);
+  const fingerprintDigest = kind === "effect" ? text(meta?.fingerprintDigest) : undefined;
+  return {
+    kind,
+    id: record.id,
+    version: record.version,
+    ...(session === undefined ? {} : { session }),
+    ...(run === undefined ? {} : { run }),
+    ...(state === undefined ? {} : { state }),
+    ...(effectKind === undefined ? {} : { effectKind }),
+    ...(dispatches === undefined ? {} : { dispatches }),
+    ...(fingerprintDigest === undefined ? {} : { fingerprintDigest }),
+  };
+}
+
 async function readStoredPending(storage: Pick<HostStorage, "get" | "readSecure">, id: string): Promise<HeldPending | undefined> {
   let record: StorageRecord | undefined;
   try {
@@ -760,7 +783,7 @@ async function readStoredPending(storage: Pick<HostStorage, "get" | "readSecure"
  * 联合变化走一次 commitBatch。恢复只在这一层解码校验。
  */
 export function createStoredPolicy(
-  storage: Pick<HostStorage, "get" | "list" | "commitBatch" | "readSecure">,
+  storage: Pick<HostStorage, "get" | "list" | "commitBatch" | "readSecure"> & Partial<Pick<HostStorage, "remove" | "discard">>,
 ): StoredPolicy {
   const effectVersions = new Map<string, number>();
   const pendingVersions = new Map<string, number>();
@@ -830,10 +853,12 @@ export function createStoredPolicy(
           kind: string,
           parse: (body: unknown, meta: Record<string, unknown>, id: string) => unknown,
           versions: Map<string, number>,
-        ): Promise<{ records: unknown[]; issue: Error | undefined }> => {
+        ): Promise<{ records: unknown[]; issue: Error | undefined; unreadable: UnreadablePolicyRow[] }> => {
+          const rowKind = kind === EFFECT_KIND ? "effect" : "pending";
+          const unreadable: UnreadablePolicyRow[] = [];
           let listed: readonly StorageRecord[];
           try {
-            listed = await listAllOfKind(storage, kind);
+            listed = await listAllOfKind(storage, kind, (id) => unreadable.push({ kind: rowKind, id }));
           } catch (error) {
             return {
               records: [],
@@ -841,10 +866,14 @@ export function createStoredPolicy(
                 error instanceof Error
                   ? error
                   : createPrologueError("STORAGE_UNAVAILABLE", "That stored policy source could not be read."),
+              unreadable: [],
             };
           }
           const records: unknown[] = [];
-          let damaged = false;
+          // 一条坏行单独跳过、记下它是哪一条（元数据里读得出的归属与状态一并带上），其余照常读回。
+          const skip = (one: StorageRecord): void => {
+            unreadable.push(unreadableRow(rowKind, one));
+          };
           for (const one of listed) {
             if (one.tombstoned) continue;
             versions.set(one.id, one.version);
@@ -852,31 +881,23 @@ export function createStoredPolicy(
             try {
               body = one.hasSecureBody ? decode(await storage.readSecure({ kind, id: one.id })) : undefined;
             } catch {
-              damaged = true;
+              skip(one);
               continue;
             }
             let parsed: unknown;
             try {
               parsed = parse(body, one.metadata as Record<string, unknown>, one.id);
             } catch {
-              damaged = true;
+              skip(one);
               continue;
             }
             if (parsed === undefined) {
-              damaged = true;
+              skip(one);
               continue;
             }
             records.push(parsed);
           }
-          return {
-            records,
-            issue: damaged
-              ? createPrologueError(
-                  "STORAGE_RECONCILE_REQUIRED",
-                  "A stored policy record was unreadable and was not treated as an empty recovery.",
-                )
-              : undefined,
-          };
+          return { records, issue: undefined, unreadable };
         };
 
         const [effects, pendings] = await Promise.all([
@@ -888,7 +909,26 @@ export function createStoredPolicy(
           pendings: pendings.records as StoredPendingRecord[],
           effectIssue: effects.issue,
           pendingIssue: pendings.issue,
+          unreadable: [...effects.unreadable, ...pendings.unreadable],
         };
+      });
+    },
+
+    clearUnreadable(row) {
+      return queued(async () => {
+        const kind = row.kind === "effect" ? EFFECT_KIND : PENDING_KIND;
+        const versions = row.kind === "effect" ? effectVersions : pendingVersions;
+        if (row.version === undefined || storage.remove === undefined) {
+          await storage.discard?.({ kind, id: row.id });
+        } else {
+          try {
+            await storage.remove({ kind, id: row.id, expectedVersion: row.version });
+          } catch (error) {
+            // 已经没了（别处清过）就算清掉；别的照实交回。
+            if (!(isPrologueError(error) && error.code === "STORAGE_NOT_FOUND")) throw error;
+          }
+        }
+        versions.delete(row.id);
       });
     },
 

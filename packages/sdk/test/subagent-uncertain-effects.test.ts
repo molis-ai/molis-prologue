@@ -649,6 +649,124 @@ describe("tree pause: approval, messages and what counts as unknown (H1 review)"
   }, 20_000);
 });
 
+describe("an unreadable stored record is isolated, not a machine-wide stop (113-7 R4-10: S-02, E-04)", () => {
+  it("a damaged effect row pauses only its own tree, another tree writes, the App sees which one and clears it; a damaged run row does not refuse starts", async () => {
+    let inner!: PrologueHost;
+    const t = await pausedTree({
+      unknown: ["a.mjs"],
+      host: (given) => { inner = given; return {}; },
+      script: {
+        parent: [
+          callFrames("own-write", "run-command", commandArgs("a.mjs")),
+          // After the damaged restart: the write is held, nothing runs.
+          callFrames("held-write", "run-command", commandArgs("p.mjs")),
+          sayFrames("Paused, told the person."),
+          // After the App cleared it: writes again.
+          callFrames("after-clear", "run-command", commandArgs("p-after.mjs")),
+          sayFrames("Done"),
+        ],
+        a: [],
+        b: [],
+        other: [callFrames("other-write", "run-command", commandArgs("o.mjs")), sayFrames("Other done")],
+      },
+    });
+    try {
+      const session = await t.runtime.sessions.create();
+      const first = await t.startIn(session, "PARENT-TASK: run it", "first");
+      expect(await first.ended).toMatchObject({ type: "failed", error: { code: "EFFECT_RECONCILE_REQUIRED" } });
+      const [unknown] = t.runtime.effects.openEffects();
+      expect(unknown?.proposal.origin?.session).toBe(session.ref.id);
+      await t.restart();
+      // Damage two stored rows the way a torn write or a bad disk would: the unknown write's body, and the run's identity.
+      const effects = "paused-tree~effects";
+      const effectRow = (await inner.storage.get({ kind: effects, id: unknown!.ref.id }))!;
+      await inner.storage.commit({ kind: effects, id: effectRow.id, expectedVersion: effectRow.version, metadata: effectRow.metadata,
+        secureBody: new TextEncoder().encode("{not json") });
+      const runs = "paused-tree~runs";
+      const runId = `${session.ref.id}.${first.run.ref.id}`;
+      const runRow = (await inner.storage.get({ kind: runs, id: runId }))!;
+      await inner.storage.commit({ kind: runs, id: runId, expectedVersion: runRow.version, metadata: {} });
+      await t.restart();
+
+      // The Runtime opened; each bad row is noted on its own.
+      const skipped = t.runtime.ledgerFailures.filter((one) => one.kind === "stored-row-skipped").map((one) => one.detail ?? "");
+      expect(skipped.some((one) => one.includes(`stored effect ${unknown!.ref.id}`))).toBe(true);
+      expect(skipped.some((one) => one.includes(`stored run record ${runId}`))).toBe(true);
+      // Which one, where, and that it may be an unknown write: on every surface the App reads.
+      expect(t.runtime.effects.unreadableRecords?.()).toEqual([
+        { kind: "effect", id: unknown!.ref.id, session: session.ref.id, run: first.run.ref.id, unknownOutcome: true },
+      ]);
+      expect((await t.runtime.effects.readRecovery()).unavailable).toEqual([
+        expect.objectContaining({ kind: "effect", id: unknown!.ref.id, session: session.ref.id }),
+      ]);
+      const open = await t.runtime.listOpenWork();
+      expect(open.unavailable).toEqual([]);
+      expect(open.items).toContainEqual(expect.objectContaining({ kind: "effect", id: unknown!.ref.id }));
+      // Not treated as missing: asking for it says it could not be read.
+      expect(() => t.runtime.effects.get(unknown!.ref)).toThrow(expect.objectContaining({ code: "STORAGE_RECONCILE_REQUIRED" }));
+
+      // Another tree is not stopped: it starts and its write runs.
+      const other = await t.startIn(await t.runtime.sessions.create(), "OTHER-TASK: write", "other");
+      expect((await other.ended).type).toBe("completed");
+      expect(resultOf(other.events, "other-write")).toMatchObject({ outcome: "returned" });
+      // Its own tree starts too, but its write is held: an unreadable record is not taken as "never happened" (floor #3).
+      const reopened = (await t.runtime.sessions.open(session.ref))!;
+      const held = await t.startIn(reopened, "PARENT-TASK: try again", "held");
+      expect((await held.ended).type).toBe("completed");
+      expect(resultOf(held.events, "held-write")).toMatchObject({ outcome: "failed", errorCode: "EFFECT_PAUSED_FOR_RECONCILE" });
+      expect(resultOf(held.events, "held-write")?.text).toContain("its stored record could not be read");
+
+      // The exit: only the App's word clears a row that may be an unknown write.
+      await expect(t.runtime.effects.clearUnreadable!(unknown!.ref)).rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
+      await expect(t.runtime.effects.clearUnreadable!(unknown!.ref, { kind: "host-receipt", receiptId: "r" })).rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
+      await t.runtime.effects.clearUnreadable!(unknown!.ref, { kind: "known-not-happened", why: "checked by hand" });
+      // Clearing again changes nothing.
+      await t.runtime.effects.clearUnreadable!(unknown!.ref, { kind: "known-not-happened" });
+      expect(t.runtime.effects.unreadableRecords?.()).toEqual([]);
+      const after = await t.startIn(reopened, "PARENT-TASK: go on", "after");
+      expect((await after.ended).type).toBe("completed");
+      expect(resultOf(after.events, "after-clear")).toMatchObject({ outcome: "returned" });
+      expect(t.ran).toEqual(["a.mjs", "o.mjs", "p-after.mjs"]);
+      // Cleared on disk too: the next restart reads no bad effect row.
+      await t.restart();
+      expect(t.runtime.effects.unreadableRecords?.()).toEqual([]);
+      expect((await t.runtime.effects.readRecovery()).unavailable).toEqual([]);
+    } finally { await t.runtime.shutdown(); }
+  }, 20_000);
+
+  it("a damaged effect row whose metadata says it never went out is listed but pauses nothing, and clears without a proof", async () => {
+    let inner!: PrologueHost;
+    const t = await pausedTree({
+      unknown: [],
+      askCommands: true,
+      host: (given) => { inner = given; return {}; },
+      script: {
+        parent: [callFrames("asked", "run-command", commandArgs("a.mjs")), sayFrames("Stopped")],
+        a: [], b: [], other: [callFrames("other-write", "run-command", commandArgs("o.mjs")), sayFrames("Other done")],
+      },
+    });
+    try {
+      const session = await t.startIn(await t.runtime.sessions.create(), "PARENT-TASK: ask", "first");
+      await until(async () => (await t.runtime.effects.readRecovery()).effects.length > 0);
+      await t.restart();
+      const [effect] = (await t.runtime.effects.readRecovery()).effects;
+      expect(["denied", "cancelled"]).toContain(effect?.state);
+      const kind = "paused-tree~effects";
+      const row = (await inner.storage.get({ kind, id: effect!.ref.id }))!;
+      await inner.storage.commit({ kind, id: row.id, expectedVersion: row.version, metadata: row.metadata, secureBody: new TextEncoder().encode("{not json") });
+      await t.restart();
+      expect(t.runtime.effects.unreadableRecords?.()).toEqual([
+        expect.objectContaining({ kind: "effect", id: effect!.ref.id, unknownOutcome: false }),
+      ]);
+      // Not open work (it never went out); clearing it needs no proof.
+      expect((await t.runtime.listOpenWork()).items.filter((one) => one.kind === "effect")).toEqual([]);
+      void session;
+      await t.runtime.effects.clearUnreadable!(effect!.ref);
+      expect(t.runtime.effects.unreadableRecords?.()).toEqual([]);
+    } finally { await t.runtime.shutdown(); }
+  }, 20_000);
+});
+
 describe("sessions the model creates hang under their creator's tree (113-7 R5, option A)", () => {
   const createdBy = (events: readonly ModelEvent[], callId: string): string => {
     const id = /^session (\S+)$/u.exec(resultOf(events, callId)?.text ?? "")?.[1];
@@ -773,6 +891,48 @@ describe("sessions the model creates hang under their creator's tree (113-7 R5, 
       expect((await after.ended).type).toBe("completed");
       expect(resultOf(after.events, "parent-after")).toMatchObject({ outcome: "returned" });
       expect(t.ran).toEqual(["a.mjs", "parent-after.mjs"]);
+    } finally { await t.runtime.shutdown(); }
+  }, 20_000);
+
+  it("a damaged link row does not lose the edge silently: the Runtime opens, notes it, and the made session's unknown write still pauses its creator (R4-10)", async () => {
+    let inner!: PrologueHost;
+    const t = await pausedTree({
+      unknown: ["a.mjs"],
+      host: (given) => { inner = given; return {}; },
+      script: {
+        parent: [
+          callFrames("create", "session-create", {}),
+          sayFrames("Made one"),
+          callFrames("parent-write", "run-command", commandArgs("parent.mjs")),
+          sayFrames("Held"),
+        ],
+        a: [callFrames("a-write", "run-command", commandArgs("a.mjs"))],
+        b: [],
+        other: [],
+      },
+    });
+    try {
+      const parentSession = await t.runtime.sessions.create();
+      const first = await t.startIn(parentSession, "PARENT-TASK: make a session", "first");
+      expect((await first.ended).type).toBe("completed");
+      const madeId = createdBy(first.events, "create");
+      const made = (await t.runtime.sessions.open(mintRef("session", madeId)))!;
+      const child = await t.startIn(made, "CHILD-A: execute once", "made");
+      expect((await child.ended).type).toBe("failed");
+      await t.runtime.shutdown();
+      // The link row's body is torn: which session it hangs under can no longer be read.
+      const kind = "paused-tree~session-links";
+      const rows = (await inner.storage.list({ kind })).records.filter((one) => !one.tombstoned);
+      expect(rows).toHaveLength(1);
+      await inner.storage.commit({ kind, id: rows[0]!.id, expectedVersion: rows[0]!.version, metadata: rows[0]!.metadata,
+        secureBody: new TextEncoder().encode("{not json") });
+      await t.crash();
+      expect(t.runtime.ledgerFailures.some((one) => one.kind === "stored-row-skipped" && (one.detail ?? "").includes("session link"))).toBe(true);
+      const reopened = (await t.runtime.sessions.open(parentSession.ref))!;
+      const next = await t.startIn(reopened, "PARENT-TASK: try writing", "next");
+      expect((await next.ended).type).toBe("completed");
+      expect(resultOf(next.events, "parent-write")).toMatchObject({ outcome: "failed", errorCode: "EFFECT_PAUSED_FOR_RECONCILE" });
+      expect(t.ran).toEqual(["a.mjs"]);
     } finally { await t.runtime.shutdown(); }
   }, 20_000);
 });

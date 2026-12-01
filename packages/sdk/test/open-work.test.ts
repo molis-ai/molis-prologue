@@ -241,7 +241,7 @@ describe("查不到和没有打开的分得开", () => {
     expect(held.unavailable).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "run" })]));
   });
 
-  it("身份元数据损坏的持久 Run 报 Run 源不可用，不当成空名单", async () => {
+  it("身份元数据损坏的那一条 Run 单独列出、不当成空名单，也不让整次读失败（S-02）", async () => {
     const runtime = await ready(HANGS);
     const { run } = await start(runtime);
     const records = (await runtime.store.list({ kind: "runs" })).records.filter((one) => !one.tombstoned);
@@ -256,12 +256,14 @@ describe("查不到和没有打开的分得开", () => {
       metadata: {},
     });
     const report = await runtime.listOpenWork();
-    expect(report.unavailable.map((item) => item.kind)).toEqual(["run"]);
+    // 读不出的那一条正是这一进程里还在跑的一跑：照常按它列一次，不重复。
+    expect(report.unavailable).toEqual([]);
+    expect(report.items.filter((item) => item.kind === "run").map((item) => item.id)).toEqual([run.ref.id]);
     expect(report.items.filter((item) => item.kind === "pending" || item.kind === "effect")).toEqual([]);
     await run.cancel();
   }, 20_000);
 
-  it("缺 state 的旧终态记录仍按已结束处理，不当成读失败", async () => {
+  it("缺 state 的那一条记录读不出有没有结束：单独列出（带读得出的会话），不让整次读失败（S-02）", async () => {
     const runtime = await ready(SAYS);
     const { run } = await start(runtime);
     await new Promise<void>((resolve) => {
@@ -287,7 +289,9 @@ describe("查不到和没有打开的分得开", () => {
       metadata: { sessionId, runId: run.ref.id },
     });
     const report = await runtime.listOpenWork();
-    expect(report.unavailable.filter((item) => item.kind === "run")).toHaveLength(1);
-    expect(report.items.filter((item) => item.kind === "run")).toEqual([]);
+    expect(report.unavailable).toEqual([]);
+    expect(report.items.filter((item) => item.kind === "run")).toEqual([
+      expect.objectContaining({ id: run.ref.id, origin: expect.objectContaining({ session: sessionId }) }),
+    ]);
   }, 20_000);
 });

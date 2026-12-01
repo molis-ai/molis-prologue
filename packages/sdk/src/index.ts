@@ -340,6 +340,7 @@ export type {
   EffectProposal,
   EffectReceipt,
   EffectRecoveryReport,
+  UnreadableRecord,
   EffectState,
   Pending,
   PendingAnswer,

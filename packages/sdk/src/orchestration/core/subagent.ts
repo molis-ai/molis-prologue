@@ -1,6 +1,6 @@
 import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import type { ContextInheritance } from "../../session/core/index.js";
-import { sessionTreeDescendants } from "./session-tree.js";
+import { sessionTreeDescendants, type SessionTreeEdge } from "./session-tree.js";
 import { sameSubagentAttempt, requireSubagentTarget, snapshotSubagentHandle, type SubagentAuthority, type SubagentTarget, type SubagentUserMessage, type SubagentInputReceipt } from "./subagent-input.js";
 import {
   createSubagentPersistence,
@@ -569,6 +569,11 @@ export function createSubagentRegistry(input: {
    * 只问 Effect 账，不准再回调 list。
    */
   readonly sessionNeedsReconcile?: (sessionId: string) => boolean;
+  /**
+   * 登记表之外的会话树边（模型经 `session-create` / `session-fork` 建出的会话挂在建它的会话底下）。投影「子树里有没有
+   * 未知写」和板上那条路用同一份边：不给就只认派出边。
+   */
+  readonly treeEdges?: () => readonly SessionTreeEdge[];
 }): SubagentRegistry {
   /** 父 Session/Run + 子键 → 那一条。**同一父亲下同一子键只出一个**靠它。 */
   const byKey = new Map<string, Entry>();
@@ -607,7 +612,8 @@ export function createSubagentRegistry(input: {
     }
   };
 
-  const descendantIdsOf = (rootSessionId: string): Set<string> => sessionTreeDescendants(rootSessionId, [...byRef.values()].map(entry => entry.handle));
+  const descendantIdsOf = (rootSessionId: string): Set<string> =>
+    sessionTreeDescendants(rootSessionId, [...[...byRef.values()].map(entry => entry.handle), ...(input.treeEdges?.() ?? [])]);
 
   const requiresReconciliation = (sessionId: string): boolean => {
     const ids = descendantIdsOf(sessionId);

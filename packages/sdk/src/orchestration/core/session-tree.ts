@@ -22,6 +22,25 @@ export interface SessionTreeEdge {
   readonly parentSession: { readonly id: string };
 }
 
+/**
+ * 会话树的边，每次现取。`unplaced`：重启读回时那一行坏了、不知道挂在谁底下的会话（`"any"`：坏到连是哪条会话都读不出）。
+ * **只给收紧用**——停写与「子树里有没有未知写」把它们算进每一棵树；作用域（寄信、注入、分叉够得着谁）不认它，不因一行
+ * 坏了把谁放进别的树（C-11）。
+ */
+export type SessionTreeEdgeSource = (() => readonly SessionTreeEdge[]) & {
+  readonly unplaced?: () => ReadonlySet<string> | "any";
+};
+
+/**
+ * 这条会话（按已知的边找到它的根）是不是落在一棵说不清挂在哪儿的子树里：它的根正是一条读回时坏了那一行的会话，或者有
+ * 一行坏到连会话都读不出。是的话，它可能在任何一棵树里。
+ */
+export function sessionTreeUnplaced(sessionId: string, source: SessionTreeEdgeSource): boolean {
+  const unplaced = source.unplaced?.();
+  if (unplaced === undefined) return false;
+  return unplaced === "any" || (unplaced.size > 0 && unplaced.has(sessionTreeRoot(sessionId, source())));
+}
+
 /** 从这个根往下的全部会话（含根自己）。 */
 export function sessionTreeDescendants(rootSessionId: string, edges: readonly SessionTreeEdge[]): Set<string> {
   const ids = new Set([rootSessionId]);
@@ -84,8 +103,13 @@ export interface SessionCreatorLinks {
   record(session: string, creator: string): Promise<void>;
   /** 现有的全部模型新建边。 */
   edges(): readonly SessionTreeEdge[];
-  /** 重启时读回来。读到形状不对的那一行跳过（只少一条边，那条会话自成一棵树）。 */
-  hydrate(): Promise<void>;
+  /**
+   * 重启时读回来。读到形状不对的那一行跳过、交给 `onSkipped` 留痕；那条会话（读得出的话）记进 `unplaced`：它自成一棵树，
+   * 但停写和未知写判定把它算进每一棵树（读不全按有处理，底线 #3）。
+   */
+  hydrate(onSkipped?: (session: string | undefined) => void): Promise<void>;
+  /** 读回时坏了那一行的会话（`"any"`：有一行连会话都读不出）。清除那条会话时一起去掉。 */
+  unplaced(): ReadonlySet<string> | "any";
   /**
    * 这条会话被清除：它作为「被建的」和作为「建它的」那几行都删掉，盘上和本进程里都不留。它建过的会话从此各自
    * 一棵树。可重入：清除中途失败重来时，已经删掉的那几行什么都不做。`current` 是清除那一道的现查（Runtime 关了就停）。
@@ -101,6 +125,8 @@ const wellFormed = (value: StoredSessionLink | undefined): value is StoredSessio
 
 export function createSessionCreatorLinks(input: { readonly store?: SessionLinkRowStore }): SessionCreatorLinks {
   const creators = new Map<string, string>();
+  const unplaced = new Set<string>();
+  let unplacedAny = false;
   let edges: readonly SessionTreeEdge[] = [];
   const rebuild = (): void => {
     edges = Object.freeze([...creators].map(([session, creator]) =>
@@ -117,9 +143,29 @@ export function createSessionCreatorLinks(input: { readonly store?: SessionLinkR
       await input.store?.put({ scope: SCOPE, id: session, version: ROW_VERSION, shape: ROW_SHAPE, value: { session, creator } });
     },
     edges: () => edges,
-    async hydrate() {
+    unplaced: () => (unplacedAny ? "any" : unplaced),
+    async hydrate(onSkipped) {
       if (input.store === undefined) return;
-      for (const { value } of await input.store.list(SCOPE)) if (wellFormed(value)) set(value.session, value.creator);
+      let rows: readonly { readonly value: StoredSessionLink }[];
+      try {
+        rows = await input.store.list(SCOPE);
+      } catch {
+        // 整张表读不出（某一行正文坏了也会这样）：一条边都不知道，每一条会话都说不清挂在谁底下。不拦住启动。
+        unplacedAny = true;
+        onSkipped?.(undefined);
+        return;
+      }
+      for (const { value } of rows) {
+        const raw: { readonly session?: unknown } | undefined = value;
+        if (wellFormed(value)) {
+          set(value.session, value.creator);
+          continue;
+        }
+        const session = typeof raw?.session === "string" && raw.session.length > 0 ? raw.session : undefined;
+        if (session === undefined) unplacedAny = true;
+        else unplaced.add(session);
+        onSkipped?.(session);
+      }
     },
     async purge(session, current) {
       // 盘上的为准：本进程没读到的那几行（比如另一个进程写下的）也一起删。
@@ -135,6 +181,7 @@ export function createSessionCreatorLinks(input: { readonly store?: SessionLinkR
       }
       current();
       for (const id of rows) creators.delete(id);
+      unplaced.delete(session);
       rebuild();
     },
   };

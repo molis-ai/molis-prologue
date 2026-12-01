@@ -10,7 +10,8 @@
  * 建它的会话底下，同样在里面（113-7 R5）——它的未知写停建它那棵树，那棵树停着时它的写也停。App 自己建的会话、别的
  * 会话树、同一台 Runtime 上的别的空间不受影响。
  * 暂停不落盘、不是一种状态：每次过门现查效果链上还开着的未知写（`openEffects`，重启时效果链自己按 Host 派出栅栏重新
- * 分类）。只认真正的未知写——一个崩掉、没有回报却也没有未知写的孩子不让整棵树停（那种没有收口入口，会永远停着）。
+ * 分类），以及读回时读不出来、可能是未知写的那几条效果（`unreadableRecords`，113-7 R4-10：停它所在的树，说不出归属或
+ * 整本账读不出时停每一棵树；App 清掉之后放行）。只认真正的未知写——一个崩掉、没有回报却也没有未知写的孩子不让整棵树停（那种没有收口入口，会永远停着）。
  * App 经 `runtime.effects.reconcile` 收口之后，下一次过门就放行——同一跑里当场恢复，不重启、不重派。
  *
  * App 当场知道：效果链上一出现新的未知写，就往这棵树里每一条**正在跑**的 Run 上发一条 `effect-unknown`（哪一笔、
@@ -24,7 +25,7 @@
 import type { Effect, EffectChain } from "../../effect-policy/core/index.js";
 import { mintRef } from "../../kernel/core/index.js";
 import type { ModelEvent } from "../../model/core/index.js";
-import { sessionTreeDescendants, sessionTreeRoot, type SessionTreeEdge } from "../../orchestration/core/index.js";
+import { sessionTreeDescendants, sessionTreeRoot, sessionTreeUnplaced, type SessionTreeEdgeSource } from "../../orchestration/core/index.js";
 
 /**
  * 会话之间的投递只写进投递队列（Delivery 那本账），不碰外部世界：树停写时照常，回信、通知、注入都还送得出去。
@@ -76,9 +77,12 @@ function describe(effect: Effect): string {
 }
 
 export function createEffectTreePause(input: {
-  readonly effects: Pick<EffectChain, "openEffects">;
-  /** 会话树的全部边（子任务派出 + 模型新建，`orchestration/core/session-tree.ts`），每次现取。 */
-  readonly edges: () => readonly SessionTreeEdge[];
+  readonly effects: Pick<EffectChain, "openEffects" | "unreadableRecords"> & { readonly effectRecoveryIssue?: Error | undefined };
+  /**
+   * 会话树的全部边（子任务派出 + 模型新建，`orchestration/core/session-tree.ts`），每次现取。`unplaced` 的会话（读回时
+   * 那一行坏了）的未知写停每一棵树。
+   */
+  readonly edges: SessionTreeEdgeSource;
 }): EffectTreePause {
   const runs = new Map<string, WatchedRun>();
   const notes = new Map<string, string[]>();
@@ -89,16 +93,28 @@ export function createEffectTreePause(input: {
   // 只认改外界的未知写。**这是兜底**：效果链本来就把读（`read`）的说不清收成 `failed`、不进对账；万一哪条路漏了，
   // 一笔读也不让整棵树停写。
   const unknownWrites = (): readonly Effect[] => input.effects.openEffects().filter((one) => one.proposal.kind !== "read");
+  const placedIn = (tree: ReadonlySet<string>, session: string): boolean => tree.has(session) || sessionTreeUnplaced(session, input.edges);
   const unknownIn = (tree: ReadonlySet<string>): readonly Effect[] =>
-    unknownWrites().filter((one) => one.proposal.origin?.session !== undefined && tree.has(one.proposal.origin.session));
+    unknownWrites().filter((one) => one.proposal.origin?.session !== undefined && placedIn(tree, one.proposal.origin.session));
+  /*
+   * 读不出来的账同样停写（读不出不等于没发生，底线 #3）：整本效果账读不出时每一棵树都停；读不出的那一条可能是未知写时，
+   * 停它所在的那棵树，说不出归属的停每一棵树。App 清掉那一条（`effects.clearUnreadable`）之后下一次过门就放行。
+   */
+  const unreadableIn = (tree: ReadonlySet<string>): readonly string[] => {
+    if (input.effects.effectRecoveryIssue !== undefined) return ["the operation ledger (it could not be read)"];
+    return (input.effects.unreadableRecords?.() ?? [])
+      .filter((one) => one.unknownOutcome && (one.session === undefined || placedIn(tree, one.session)))
+      .map((one) => `effect ${one.id} (its stored record could not be read)`);
+  };
   const liveIn = (tree: ReadonlySet<string>): readonly [string, WatchedRun][] => [...runs.entries()].filter(([, one]) => tree.has(one.session));
 
   return {
     pausedNotice(session, action) {
       if (action !== undefined && exempt(action)) return undefined;
-      const open = unknownIn(treeOf(rootOf(session)));
+      const tree = treeOf(rootOf(session));
+      const open = [...unknownIn(tree).map(describe), ...unreadableIn(tree)];
       if (open.length === 0) return undefined;
-      return `Writes and new subagents in this session tree are paused until the App reconciles ${open.map(describe).join("; ")}. ` +
+      return `Writes and new subagents in this session tree are paused until the App reconciles ${open.join("; ")}. ` +
         "It was dispatched and its result is unknown: do not redo it or work around it. Reads, questions, messages to other " +
         "sessions (session-send, session-inject) and your final answer still work; tell the person what is uncertain. Nothing was run.";
     },

@@ -1,7 +1,8 @@
 /**
  * **重启恢复：把落盘的东西读回来。**
  *
- * 异步，且顺序有意义。读不出来的那几类不拦住建 Runtime，由 `listOpenWork` 如实报「查不到」。
+ * 异步，且顺序有意义。读不出来的那几类不拦住建 Runtime，由 `listOpenWork` 如实报「查不到」；单条读不出的记录（Run、效果、
+ * 等待、会话树的边）单独跳过、记一条 `stored-row-skipped`，别的照常读回（113-7 R4-10）。
  */
 
 import type { RuntimeScope } from "./runtime-scope.js";
@@ -24,8 +25,12 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
     boards, queue, delivery, clockMs, background, waits, artifacts, functionEngine, sessionDeps, ledgerFailures, continuations, checkLane, parkedRuns,
   } = scope;
 
+  const skipped = (detail: string): void => {
+    ledgerFailures.push({ seq: ledgerFailures.length + 1, kind: "stored-row-skipped", detail });
+  };
   // 把已发布的血缘和保留窗口读回来。**不读就等于每次重启血缘都是空的**
   // ——一份预览会因为「找不到父母」被判成断链，明明它的原件还在。
+  // 这几本账一本接一本读：并起来读时，后面读回等待撞上过「读的时候那一行变了」，原因查清之前不并。
   await resources.hydrate();
   // 函数结果缓存读回来：带键成功过的，重启后同键同内容照样回放。读不出的那一条跳过（只是缓存）。
   await functionEngine.hydrate();
@@ -50,6 +55,11 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
   await effects.hydrate(
     assertClockAdvanced(cells.lastClock, (cells.lastClock = await input.host.readClock())),
   );
+  // 效果账里单独跳过的坏行：别的照常读回，这几条留痕（它们挂着的停写与对账见 `effects.unreadableRecords`）。
+  for (const one of effects.unreadableRecords?.() ?? []) {
+    skipped(`stored ${one.kind} ${one.id}${one.session === undefined ? "" : ` of session ${one.session}`} could not be read` +
+      (one.unknownOutcome ? "; it may be a write with an unknown outcome, so writes in its session tree stay paused until the App clears it" : ""));
+  }
   /*
    * 重开对账（统一协作合同「等待」）：节点挂着 armed 的接续、盘上却没有那个等待——接续作废、节点按有没有活着的尝试回
    * running / ready；等待已经落定而接续还 armed——按等待的终态推出去。了结步骤的等待（`wait.ends`，没有接续）同样：
@@ -70,7 +80,8 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
    * 查到；终态以原子 Run 的已提交事实为准，没有可靠终态的收成失败——子树里有结果未知的写时投影仍是对账——不自动重派。
    * 效果账读不全时说不清有没有未知写，那几笔照旧落对账。
    */
-  const effectsReadable = effects.effectRecoveryIssue === undefined;
+  const effectsReadable = effects.effectRecoveryIssue === undefined &&
+    !(effects.unreadableRecords?.() ?? []).some((one) => one.unknownOutcome && one.session === undefined);
   /*
    * 那本账读不出来**不拦住建 Runtime**。
    *
@@ -78,24 +89,42 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
    * `listOpenWork()` 都问不出来。读不出来时每一笔子任务按 `unknown`
    * 处理，也就是全部落到对账上；当成空集才是错的那一种。
    */
-  const unfinished = await listUnfinishedRuns(store).then((rows) => rows, () => "unknown" as const);
-  const unfinishedRunIds = unfinished === "unknown" ? unfinished : new Set(unfinished.map((one) => one.runId));
+  /*
+   * 单独一条 Run 记录读不出：跳过、留痕，那一跑（读得出编号时）按没结束算——说不清它有没有终态，就不当它有，它的孩子与
+   * 板上的尝试按被截断收（子树里有未知写照样进对账）。只有整种列不出来才是 `unknown`。
+   */
+  const damagedRuns: string[] = [];
+  const unfinished = await listUnfinishedRuns(store, (row) => {
+    if (row.runId !== undefined) damagedRuns.push(row.runId);
+    skipped(`stored run record ${row.recordId}${row.sessionId === undefined ? "" : ` of session ${row.sessionId}`} could not be read; it is treated as not ended`);
+  }).then((rows) => rows, () => "unknown" as const);
+  const unfinishedRunIds = unfinished === "unknown" ? unfinished : new Set([...unfinished.map((one) => one.runId), ...damagedRuns]);
   // Runs parked on a question at the last shutdown (`run-parking.ts`): they block new runs in their session until answered
-  // or closed, and the steps they hold stay `running` (below). Not knowing which are parked refuses every start instead.
+  // or closed, and the steps they hold stay `running` (below). Not knowing which are parked at all (the run records could not
+  // be listed) refuses every start instead; one unreadable record does not.
   if (unfinished === "unknown") parkedRuns.unknown = true;
   else for (const one of unfinished) if (one.parkedOn !== undefined) parkedRuns.byRun.set(one.runId, { session: one.sessionId, pending: one.parkedOn });
   // A parked run whose question expired or was cancelled while nobody was here waits on nothing: it is let go here, so the
   // attempt recovery below closes its step as it does a crash orphan's. Only a question still open, or answered and not yet
-  // handed over (the handle's first inspect hands it over and settles the attempt), keeps its run parked.
+  // handed over (the handle's first inspect hands it over and settles the attempt), keeps its run parked. A question whose
+  // record cannot be read lets its run go the same way (noted), instead of failing the whole start.
   if (parkedRuns.byRun.size > 0) {
     await effects.pendings.sweep(assertClockAdvanced(cells.lastClock, (cells.lastClock = await input.host.readClock())));
     for (const [runId, one] of [...parkedRuns.byRun]) {
-      const state = (await effects.pendings.readSettlement(mintRef("pending", one.pending)))?.pending.state;
+      let state: string | undefined;
+      try {
+        state = (await effects.pendings.readSettlement(mintRef("pending", one.pending)))?.pending.state;
+      } catch {
+        skipped(`the question run ${runId} was parked on (pending ${one.pending}) could not be read; the run is no longer held parked`);
+      }
       if (state !== "open" && state !== "settled") parkedRuns.byRun.delete(runId);
     }
   }
-  // 模型新建的会话挂在谁底下：读回来之后，停写和同一作用域照旧按建它的那棵树认。
-  await scope.sessionLinks.hydrate();
+  // 模型新建的会话挂在谁底下：读回来之后，停写和同一作用域照旧按建它的那棵树认。坏了的那一行留痕，那条会话的未知写算进
+  // 每一棵树（`session-tree.ts` 的 `unplaced`）。
+  await scope.sessionLinks.hydrate((session) => skipped(session === undefined
+    ? "a stored session link could not be read; unknown writes of sessions whose parent is unknown count in every session tree"
+    : `the stored link of session ${session} could not be read; its unknown writes count in every session tree`));
   await recoverSubagents({
     rows: (await subagentStore.list({ kind: "global" })).map((row) => row.value),
     restore: (entry) => subagentRegistry.restore(entry),

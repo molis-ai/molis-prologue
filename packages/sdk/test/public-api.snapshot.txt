@@ -1123,6 +1123,7 @@ unifiedDiff
 UnifiedDiff
 UNKNOWN_COUNT
 unknownUsage
+UnreadableRecord
 UsageBudget
 UsageEntry
 UsageLedger
@@ -4481,6 +4482,8 @@ export interface EffectChain {
     hydrate(now: ClockReading): Promise<void>;
     readonly pendingRecoveryIssue: Error | undefined;
     readonly effectRecoveryIssue: Error | undefined;
+    unreadableRecords?(): readonly UnreadableRecord[];
+    clearUnreadable?(ref: ExactRef<"effect"> | ExactRef<"pending">, proof?: DispatchProof): Promise<void>;
     readRecovery(): Promise<EffectRecoveryReport>;
 }
 
@@ -4524,6 +4527,9 @@ export interface EffectRecoveryReport {
     readonly unavailable: readonly {
         readonly kind: "pending" | "effect";
         readonly why: string;
+        readonly id?: string;
+        readonly session?: string;
+        readonly run?: string;
     }[];
 }
 
@@ -4535,6 +4541,15 @@ export type EffectState = "prepared" | "awaiting-approval" | "authorized" | "dis
 
 effect-policy/core/chain.d.ts :: HostRecheck
 export type HostRecheck = (effect: Effect) => Promise<boolean> | boolean;
+
+effect-policy/core/chain.d.ts :: UnreadableRecord
+export interface UnreadableRecord {
+    readonly kind: "effect" | "pending";
+    readonly id: string;
+    readonly session?: string;
+    readonly run?: string;
+    readonly unknownOutcome: boolean;
+}
 
 effect-policy/core/pending-state.d.ts :: ApprovalAnswer
 export type ApprovalAnswer = "allow" | "adjust" | "deny" | "later";
@@ -10317,6 +10332,16 @@ export interface ScheduleRun {
     readonly discarded?: readonly string[];
 }
 
+orchestration/core/session-tree.d.ts :: SessionTreeEdge
+export interface SessionTreeEdge {
+    readonly session: {
+        readonly id: string;
+    };
+    readonly parentSession: {
+        readonly id: string;
+    };
+}
+
 orchestration/core/subagent-input.d.ts :: SubagentAuthority
 export interface SubagentAuthority {
     readonly board: ExactRef<"task-board">;
@@ -10459,6 +10484,7 @@ export declare function createSubagentRegistry(input: {
     readonly store?: SubagentRowStore;
     readonly onPersistFailure?: (error: unknown) => void;
     readonly sessionNeedsReconcile?: (sessionId: string) => boolean;
+    readonly treeEdges?: () => readonly SessionTreeEdge[];
 }): SubagentRegistry;
 
 orchestration/core/subagent.d.ts :: createSubagentTracker

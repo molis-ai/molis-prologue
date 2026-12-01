@@ -40,7 +40,7 @@ Pending 拥有等待及回答，Effect 拥有动作及派出状态；同属 effe
 7. EffectOrigin 可保留确知的 Session，以及既有 Run/Character；单独发起的 Workspace 操作可以只有 Session。引擎与绑定 Workspace 设置其真实来源。记录实际准备时刻；不从 TTL、资源正文或临时目录推断。listOpenWork 的 fingerprint 必须是原操作输入指纹。
 8. 持久 Pending 增加跨进程可比较的 Host 墙钟期限；本进程仍以 Host 单调钟判断。恢复时按原期限转换为新单调钟剩余时间，不重置 TTL，不延长期限。旧数据没有有效跨进程期限时不得复活审批；明确说明不可恢复/已过期。已结束的等待不会再进入可回答集合。
 9. Runtime 初始化恢复 Effect/Pending 描述，但不请求模型、不执行目标、不重建旧闭包、不续旧根授权。准备/待审保留原完整提案引用和来源；已派出意图按实际 Host inspectDispatch 分类，unknown 留在 reconcile-required，已有可靠成功/失败回执保持终态，绝不自动重派。查询与对账只写自身执行事实，不产生目标文件/进程操作。
-10. 查不到某类恢复事实必须通过现有 OpenWorkReport.unavailable 明说，不用空数组冒充成功；该类损坏/不可读不阻止 Run 和 Resource 等独立入口。缺少原 Effect 或 Review 的旧 Pending 不能被当作可批准的完整操作。直接读相应不可用主人时返回稳定错误。
+10. 查不到某类恢复事实必须通过现有 OpenWorkReport.unavailable 明说，不用空数组冒充成功；该类损坏/不可读不阻止 Run 和 Resource 等独立入口。缺少原 Effect 或 Review 的旧 Pending 不能被当作可批准的完整操作。直接读相应不可用主人时返回稳定错误。（113-7 R4-10 起：单条坏记录单独跳过、带编号列出，不让整类 unavailable；缺原 Review 的待审在批准时现查并拒这一笔，初始化不再整读原 Review、也不因它报整类 unavailable。见 `packages/sdk/src/effect-policy/README.md`「坏行隔离」。）
 11. 消费 App 只适配两个现役审批/取消消费文件：等待单次回答的真实提交后再显示已决定；取消等待实际结果；继续使用 Prologue 当前状态和错误，不保存自己的授权/执行真值。
 
 ## 精确允许文件
