@@ -628,7 +628,8 @@ const BLUEPRINTS: readonly Blueprint[] = [
       "Send one envelope to another session in this app. The recipient must be in your session tree (the session that " +
       "dispatched you, its other subagents, your own subagents, and sessions your tree made with session-create or " +
       "session-fork) or reachable on a task board: it holds a step on a board you may change, and you hold one on a board " +
-      "it may change. A handoff only goes to a session holding a step on the board your run is bound to; to hand work to " +
+      "it may change. A handoff only goes to a session holding a step on the board your run is bound to, where the app " +
+      "lets you both make changes; to hand work to " +
       "another board, add a step there with board-plan. " +
       "Delivered is not accepted, and accepted is not completed. A handoff gives the recipient part of your work: name " +
       "in steps the unfinished steps assigned to you that it takes over, and say in the body how far you got. A notice " +
@@ -755,7 +756,8 @@ const BLUEPRINTS: readonly Blueprint[] = [
       "there: each step added records the step you hold as where it came from, and you can wait on it with board-wait. " +
       "All of the steps are added or none: a repeated id, a dependency or parent that is neither on the board nor in this " +
       "group, a cycle, a missing failure policy, going over the board's step limit or a stale version refuses the " +
-      "whole group, and so does a parent that already succeeded, or a board the app does not let you change.",
+      "whole group, and so does a parent that already succeeded, a board the app does not let you change, or an owner " +
+      "session that does not exist or that the app does not let change the board.",
     parameters: {
       type: "object",
       properties: {
@@ -794,7 +796,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
               },
               session: {
                 type: "string",
-                description: "Instead of assignee: the session that owns this step, such as the session that works on the board you hand it to.",
+                description: "Instead of assignee: the session that owns this step, such as the session that works on the board you hand it to. It must exist, and the app must let it change the board.",
               },
               parent: {
                 type: "string",

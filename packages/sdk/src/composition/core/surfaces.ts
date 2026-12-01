@@ -39,7 +39,7 @@ import {
   type SkillRegistry,
 } from "../../skill/core/index.js";
 import type { ResolvedConfig } from "./config.js";
-import { assertBoardAccess, assertModelEnvelopeReach, boardsReach, deriveEnvelopeScope, modelReaches, type BoardAccess } from "../../orchestration/core/index.js";
+import { assertBoardAccess, boardAllows, assertModelEnvelopeReach, boardsReach, deriveEnvelopeScope, modelReaches, type BoardAccess } from "../../orchestration/core/index.js";
 import type { Runtime } from "./runtime.js";
 import type { InnerCallScope, SessionControlSurface, TaskBoardSurface } from "../../agent/core/index.js";
 import { createSystemToolRunner } from "../../agent/core/index.js";
@@ -320,6 +320,8 @@ export function taskBoardSurface(deps: {
   readonly bound?: string;
   /** The App's board rule (`createRuntime({ boardAccess })`). Not given: every board may be read and changed. */
   readonly access?: BoardAccess;
+  /** Whether a session named as a step's owner exists in this Runtime. Not given: no session can be named. */
+  readonly sessionPresent?: (session: string) => Promise<boolean>;
   readonly now: () => Promise<number>;
 }): TaskBoardSurface {
   const { boards, characters, limits, by } = deps;
@@ -373,24 +375,30 @@ export function taskBoardSurface(deps: {
     return {};
   };
   /**
-   * 这个负责人是真有那么一份档案吗。
+   * 点名的负责人接得住这一步吗，在写之前、一组里每一个都核（不行整组零写入）。
    *
-   * 不核的话，一张图可以派给一个根本不存在的角色——图看起来分好了，
-   * 到派活那一刻才发现没人接，而那时前面几步已经跑完了。认不出来
-   * `resolve` 自己会抛 `CHARACTER_NOT_FOUND`。
+   * - 角色：真有那么一份档案（`resolve` 认不出来自己抛 `CHARACTER_NOT_FOUND`）。不核的话，图看起来分好了，
+   *   到派活那一刻才发现没人接。
+   * - 会话：这台 Runtime 里真有这条会话（`TASKBOARD_PROPOSAL_INVALID`），而且 App 的规则许它改这张板
+   *   （`TASKBOARD_ACCESS_DENIED`）——负责人要报进展，规则不许它改的板上的一步它永远报不了。
    */
-  const known = (ref: BoardAssignee | undefined): void => {
-    if (ref?.kind === "character") {
-      characters.resolve(ref);
+  const owners = async (board: string, refs: readonly (BoardAssignee | undefined)[]): Promise<void> => {
+    for (const ref of refs) {
+      if (ref?.kind === "character") characters.resolve(ref);
+      if (ref?.kind !== "session") continue;
+      if (deps.sessionPresent === undefined || !(await deps.sessionPresent(ref.id))) {
+        throw createPrologueError("TASKBOARD_PROPOSAL_INVALID", `There is no session ${ref.id} to own a step; name a session that exists. Nothing changed.`);
+      }
+      if (!boardAllows(deps.access, { session: ref }, board, "write")) {
+        throw createPrologueError("TASKBOARD_ACCESS_DENIED", `Session ${ref.id} may not change task board ${board}, so it could not report on a step there; the app's board rule refuses it. Nothing changed.`);
+      }
     }
   };
   return {
     plan: async (input) => {
-      for (const node of input.nodes) {
-        known(node.assignee);
-      }
       within(input.board, { added: input.nodes });
       may(input.board, "write");
+      await owners(input.board, input.nodes.map((node) => node.assignee));
       const ref = at(input.board);
       const from = fromHere(input.board);
       return boards.add({
@@ -429,9 +437,9 @@ export function taskBoardSurface(deps: {
       };
     },
     add: async (input) => {
-      for (const node of input.nodes) known(node.assignee);
       within(input.board, { added: input.nodes });
       may(input.board, "write");
+      await owners(input.board, input.nodes.map((node) => node.assignee));
       const from = fromHere(input.board);
       return boards.add({
         ref: at(input.board),
@@ -496,6 +504,7 @@ export function taskBoardSurface(deps: {
       if (session === undefined) {
         throw createPrologueError("TOOL_UNAVAILABLE", "Only a run in a session can hand its steps to another session.");
       }
+      await owners(input.board, [mintRef("session", input.to)]);
       const ref = at(input.board);
       const atMs = await deps.now();
       return boards.handOver({
@@ -510,9 +519,9 @@ export function taskBoardSurface(deps: {
       });
     },
     reassign: async (input) => {
-      known(input.assignee);
       within(input.board, { changed: [input.node] });
       may(input.board, "write");
+      await owners(input.board, [input.assignee]);
       return boards.reassign({
         ref: at(input.board),
         expectedVersion: input.version,

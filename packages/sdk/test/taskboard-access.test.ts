@@ -156,6 +156,98 @@ describe("App 的板规则（任务板重构 T4）", () => {
     }
   });
 
+  it("点名会话当负责人：会话得在、规则得许它改那张板，一组里有一个不行整组零写入；交接给规则不许改这张板的会话被拒", async () => {
+    let shutFor = "";
+    let home = "";
+    // u may not change this run's board; it may change a side board where both work, so s still reaches it.
+    const { runtime, turns } = await bench((who, board, action) => !(who.session.id === shutFor && action === "write" && board === home));
+    try {
+      const s = await runtime.sessions.create();
+      const t = await runtime.sessions.create();
+      const u = await runtime.sessions.create();
+      shutFor = u.ref.id;
+      const board = await boardOf(runtime.boards, { nodes: [
+        { id: "mine", title: "mine", ...NODE, assignee: s.ref },
+        { id: "mine-too", title: "mine too", ...NODE, assignee: s.ref },
+        { id: "u-step", title: "u's", ...NODE, assignee: u.ref },
+      ] });
+      home = board.ref.id;
+      await boardOf(runtime.boards, { nodes: [{ id: "s-side", title: "s side", ...NODE, assignee: s.ref }, { id: "u-side", title: "u side", ...NODE, assignee: u.ref }] });
+      const ghost = "00000000-0000-4000-8000-000000000000";
+      turns.push(
+        lazy(() => call("c1", "board-plan", { version: runtime.boards.get(board.ref).version,
+          nodes: [{ id: "fine", title: "fine", ...NODE, session: t.ref.id }, { id: "barred", title: "barred", ...NODE, session: u.ref.id }] })),
+        lazy(() => call("c2", "board-plan", { version: runtime.boards.get(board.ref).version,
+          nodes: [{ id: "fine", title: "fine", ...NODE, session: t.ref.id }, { id: "nobody", title: "nobody", ...NODE, session: ghost }] })),
+        call("c3", "session-send", { to: u.ref.id, kind: "handoff", body: "yours", idempotencyKey: "hand-u", steps: ["mine"] }),
+        lazy(() => call("c4", "board-plan", { version: runtime.boards.get(board.ref).version,
+          nodes: [{ id: "fine", title: "fine", ...NODE, session: t.ref.id }] })),
+        say("done"),
+      );
+      const results = await runOn(runtime, s, { board: home, node: "mine" });
+      expect(results[0]).toMatch(new RegExp(`TASKBOARD_ACCESS_DENIED: Session ${u.ref.id} may not change task board`));
+      expect(results[1]).toMatch(new RegExp(`TASKBOARD_PROPOSAL_INVALID: There is no session ${ghost} to own a step`));
+      expect(results[2]).toMatch(/DELIVERY_SCOPE_REFUSED: .*which the app's board rule lets both of you change/);
+      expect(runtime.delivery.list({ to: u.ref })).toHaveLength(0);
+      // Nothing from the refused groups landed; the step that was not handed over is still this session's.
+      const after = runtime.boards.get(board.ref);
+      expect(after.nodes.map((node) => node.id)).toEqual(["mine", "mine-too", "u-step", "fine"]);
+      expect(after.nodes.find((node) => node.id === "mine")?.assignee).toEqual(s.ref);
+      expect(after.nodes.find((node) => node.id === "fine")?.assignee).toEqual(t.ref);
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it("没有规则时点名会话当负责人也得是这台 Runtime 里真有的会话", async () => {
+    const { runtime, turns } = await bench();
+    try {
+      const s = await runtime.sessions.create();
+      const board = await boardOf(runtime.boards, { nodes: [{ id: "mine", title: "mine", ...NODE, assignee: s.ref }] });
+      const ghost = "00000000-0000-4000-8000-000000000000";
+      turns.push(
+        call("c1", "board-plan", { version: board.version, nodes: [{ id: "nobody", title: "nobody", ...NODE, session: ghost }] }),
+        say("done"),
+      );
+      const results = await runOn(runtime, s, { board: board.ref.id, node: "mine" });
+      expect(results[0]).toMatch(/TASKBOARD_PROPOSAL_INVALID: There is no session/);
+      expect(runtime.boards.get(board.ref).nodes.map((node) => node.id)).toEqual(["mine"]);
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it("board-wait 等一步算读：规则不许改自己绑的板、许读，这一跑照样挂得上等待；不许读就拒、不挂", async () => {
+    let home = "";
+    let readable = true;
+    const { runtime, turns } = await bench((_who, board, action) => board !== home || (action === "read" && readable));
+    try {
+      const s = await runtime.sessions.create();
+      const board = await boardOf(runtime.boards, { nodes: [
+        { id: "mine", title: "mine", ...NODE, assignee: s.ref },
+        { id: "first", title: "first", ...NODE },
+      ] });
+      home = board.ref.id;
+      turns.push(call("c1", "board-wait", { on: [{ kind: "node", board: home, node: "first" }], reason: "after first" }), say("waiting"));
+      const results = await runOn(runtime, s, { board: home, node: "mine" });
+      expect(results[0]).not.toMatch(/TASKBOARD_ACCESS_DENIED/);
+      const armed = runtime.waits.list();
+      expect(armed).toHaveLength(1);
+      expect(armed[0]).toMatchObject({ on: [{ kind: "node", board: home, node: "first" }], reason: "after first" });
+      expect(runtime.boards.get(board.ref).nodes.find((node) => node.id === "first")?.attempts).toEqual([]);
+
+      readable = false;
+      const t = await runtime.sessions.create();
+      await runtime.boards.add({ ref: board.ref, expectedVersion: runtime.boards.get(board.ref).version, nodes: [{ id: "theirs", title: "theirs", ...NODE, assignee: t.ref }] });
+      turns.push(call("c2", "board-wait", { on: [{ kind: "node", board: home, node: "first" }], reason: "after first" }), say("done"));
+      const denied = await runOn(runtime, t, { board: home, node: "theirs" });
+      expect(denied[0]).toMatch(/TASKBOARD_ACCESS_DENIED/);
+      expect(runtime.waits.list()).toHaveLength(1);
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
   it("规则抛错按不许算", async () => {
     const { runtime, turns } = await bench(() => { throw new Error("rule broke"); });
     try {

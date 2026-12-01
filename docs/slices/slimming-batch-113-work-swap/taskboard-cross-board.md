@@ -22,6 +22,8 @@
 3. **`board-wait` 可以等别的板上的步骤**：规则许读就行（不给规则就是任何一张板）。原来别的板上的步骤只认自己会话树里的持有人，否则按「不存在」报 `WAIT_CONDITION_INVALID`；现在不许读的报 `TASKBOARD_ACCESS_DENIED`。命令、请求、问题的等待不变。
 4. **模型碰板的每一条路先问规则**：`board-read`（读），`board-plan` / `board-revise` / `board-open` / `board-report` / 交接换手 / 派子任务（写）。不许就 `TASKBOARD_ACCESS_DENIED`，零写入、零派出。
 5. **`board-plan` 点名另一张板 = 跨板交办**：加上的步骤带 `from: { board, node }`（这一跑持着的那一步，由 Runtime 填，模型给不了；没持步骤就不带）。
+   模型点名的会话负责人（`board-plan` 的 `session`、交接的收件会话）要在这台 Runtime 里（不在 `TASKBOARD_PROPOSAL_INVALID`），规则要许**它**改那张板（不许 `TASKBOARD_ACCESS_DENIED`；交接是 `DELIVERY_SCOPE_REFUSED`），整组零写入。不给规则时任何一条真有的会话都能被点名（同一 Runtime 一个作用域）；要隔开就给规则。
+   `board-wait` 等一步算读：规则只不许改的板上照样挂得上。
 6. **一步连同尝试一次写入。** `board-open` 开新步骤、派子任务开新步骤：步骤和 `dispatching` 尝试在同一个板版本出现（`node-added` 后跟 `attempt`），板版本比原来少加一。派子任务点名一步：交给孩子和开尝试同一次写入（`handed-over` 后跟 `attempt`）。开不了的什么都不留（原来新步骤会先落下、再取消）。按板版本数步数的代码要改。
 7. **`board-open` 新步骤依赖没成功的说法**改成 `"<id>" still depends on …; it cannot start. Nothing changed.`（码仍是 `TASKBOARD_CONFLICT`）。
 

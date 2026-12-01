@@ -53,10 +53,14 @@ export function boardsReach(boards: TaskBoardStore, access: BoardAccess | undefi
   return writes(a, b) && writes(b, a);
 }
 
-/** 交接是同一张板上换手：两条会话在同一张板上持有步骤。 */
-function holdOnOneBoard(boards: TaskBoardStore, a: ExactRef<"session">, b: ExactRef<"session">): boolean {
+/**
+ * 交接是同一张板上换手：两条会话在同一张板上持有步骤，而且 App 的规则许两边都改这张板（接手的要在那儿报进展）。
+ * 信带了位置（模型那一侧）就是位置上那张板。
+ */
+function holdOnOneBoard(boards: TaskBoardStore, access: BoardAccess | undefined, a: ExactRef<"session">, b: ExactRef<"session">, on: string | undefined): boolean {
   const mine = new Set(heldBoards(boards, a));
-  return heldBoards(boards, b).some((board) => mine.has(board));
+  return heldBoards(boards, b).some((board) => (on === undefined || board === on) && mine.has(board)
+    && boardAllows(access, { session: a }, board, "write") && boardAllows(access, { session: b }, board, "write"));
 }
 
 /**
@@ -71,10 +75,10 @@ export function admitEnvelopeScope(
   sameTree: (a: string, b: string) => boolean,
 ): void {
   if (request.audience !== "people" && SCOPED_KINDS.includes(request.kind)) {
-    if (request.kind === "handoff" ? !holdOnOneBoard(boards, request.from, request.to)
+    if (request.kind === "handoff" ? !holdOnOneBoard(boards, access, request.from, request.to, request.scope?.board)
       : !sameTree(request.from.id, request.to.id) && !boardsReach(boards, access, request.from, request.to)) {
       return refused(request.kind === "handoff"
-        ? "A handoff goes to a session holding a step on the same task board; hand work to another board with board-plan"
+        ? "A handoff goes to a session holding a step on the same task board, which the app's board rule lets both of you change; hand work to another board with board-plan"
         : "That session is neither in this session tree nor reachable on a task board");
     }
   }

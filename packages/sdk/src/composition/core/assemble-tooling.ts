@@ -169,6 +169,7 @@ export function assembleToolDeps(
       ...(at.openStep === undefined ? {} : { open: at.openStep }),
       ...(at.reach === undefined ? {} : { reach: at.reach }),
       ...(at.bound === undefined ? {} : { bound: at.bound }),
+      ...(at.sessionPresent === undefined ? {} : { sessionPresent: at.sessionPresent }),
       ...(scope.input.boardAccess === undefined ? {} : { access: scope.input.boardAccess }),
       now: async () => (await scope.runtime.readClock()).wallTimeMs,
     }),

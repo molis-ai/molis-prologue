@@ -133,6 +133,8 @@ export interface SharedToolScope {
   readonly reach?: { readonly board: string; readonly node: string };
   /** The board this run is bound to, holding a step or not. Not given for a run bound to none. */
   readonly bound?: string;
+  /** Whether a session the model names (a step's owner, say) exists in this Runtime. Not given: a named session is refused. */
+  readonly sessionPresent?: (session: string) => Promise<boolean>;
   /** 板的上界。**不给就用 Runtime 那份**；这条会话装的包配得动它。 */
   readonly boardLimits?: BoardLimits;
   /** 界面动作参数的界。**不给就用 Runtime 那份**；这条会话装的包配得动它。 */
