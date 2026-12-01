@@ -77,7 +77,7 @@
 ## 官方默认件（R4-19）
 
 - **纯文本类型在 Host 侧认不出**：`createBasicTextDocumentParser()` 已有，但 Node Host（`packages/sdk/src/host/plugin/node-workspace.ts` 的 `mediaTypeOf`）与 Tauri Host（`crates/prologue-host-tauri/src/workspace.rs` 的 `media_type_of`）按后缀只认图片与 PDF，资源库嗅字节也不认纯文本，所以经 Runtime 槽（`runtime.parseDocument` / `parseResource`）走不到 `text/plain` / `text/markdown` / `application/json`。要做的：两侧 Host 各加 `txt` → `text/plain`、`md` / `markdown` → `text/markdown`、`json` → `application/json` 的后缀映射（TS 与 Rust 1:1，改完跑 Tauri 契约测试），属 Host 改动，不在本刀范围。`parseResource` 那条（按字节认）另说：纯文本嗅不出，要么由登记时声明类型、要么不支持。
-- **循环 stop / 待对账收工时不 abort 摘要那一跑**：`ContextCompactor` 合同只给 `signal`（这一跑的取消信号）；循环因 `control.stop`、进待对账而收工时，压缩那一层按取消结算、不提交摘要，但不会 abort 同模型压缩器开的那一跑，它会自己跑完或超时（用量照记在 Runtime，不再归父 Run）。要做的：给压缩入参一个「这一次压缩作废」的信号（合同里加可选字段），属改接口。
+- **循环 stop / 待对账收工时不 abort 摘要那一跑**：`ContextCompactor` 合同只给 `signal`（这一跑的取消信号）；循环因 `control.stop`、进待对账而收工时，压缩那一层按取消结算、不提交摘要，但不会 abort 同模型压缩器开的那一跑，它会自己跑完或超时（用量照记在 Runtime，不再归父 Run）。父 Run 被取消时，摘要那一跑会被取消，但它已经产生的用量同样只记在 Runtime、不归父 Run（父 Run 已收场，不改写它的账）。要做的：给压缩入参一个「这一次压缩作废」的信号（合同里加可选字段），属改接口。
 - **`text/x-markdown` 等同族写法没收**：SDK 里没有哪条路会产出它们，等 Host 映射定下来再一起定。
 
 ## 已在后续刀清掉（供换包对照）

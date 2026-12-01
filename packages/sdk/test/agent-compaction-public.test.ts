@@ -908,7 +908,10 @@ describe("官方默认件：同模型压缩器（D-46）", () => {
   }, 20_000);
 
   /** 一份假的模型调用口：记下交过去的请求，按 `script` 吐事件；被取消时补一个 `cancelled`。 */
-  function fakeSessions(script: (emit: (event: ModelEvent) => void) => void) {
+  function fakeSessions(
+    script: (emit: (event: ModelEvent) => void) => void,
+    options: { readonly sealed?: boolean } = {},
+  ) {
     const seen: { started: StartRunInput[]; cancels: number } = { started: [], cancels: 0 };
     const sessions: CompactionModelSessions = {
       create: async () => ({
@@ -925,7 +928,8 @@ describe("官方默认件：同模型压缩器（D-46）", () => {
             },
             cancel: async () => {
               seen.cancels += 1;
-              queueMicrotask(() => listener?.({ type: "cancelled" }));
+              // 封口的 Run（Runtime 正在关）取消时直接返回、不发终态。
+              if (options.sealed !== true) queueMicrotask(() => listener?.({ type: "cancelled" }));
             },
           };
         },
@@ -1016,6 +1020,33 @@ describe("官方默认件：同模型压缩器（D-46）", () => {
     expect(user!.text).toContain("do it &amp; more");
     expect(user!.text).toContain('origin="read:&quot;a&lt;b>.md&quot;"');
     expect(user!.text).toContain(`<current-request-${nonce} source="user">\nkeep going`);
+  });
+
+  it("攒满后取消、那一跑已封口不发终态：不挂住，按已收的文字收尾", async () => {
+    const { sessions, seen } = fakeSessions(
+      (emit) => emit({ type: "text-delta", text: "z".repeat(MAX_COMPACTION_SUMMARY_BYTES + 1) }),
+      { sealed: true },
+    );
+    const summary = await createSameModelCompactor({ sessions: () => sessions, target: TARGET })({
+      older: [{ role: "user", text: "old" }],
+    });
+    expect(seen.cancels).toBe(1);
+    expect(summary as string).toMatch(/^z+\n…\[summary truncated\]$/u);
+  });
+
+  it("每次调用的记录边界都不同，系统提示说清三种转义", async () => {
+    const { sessions, seen } = fakeSessions((emit) => {
+      emit({ type: "text-delta", text: "ok" });
+      emit({ type: "completed" });
+    });
+    const compactor = createSameModelCompactor({ sessions: () => sessions, target: TARGET });
+    await compactor({ older: [{ role: "user", text: "a" }] });
+    await compactor({ older: [{ role: "user", text: "a" }] });
+    const nonces = seen.started.map((input) => /<records-([0-9a-f]{16})>/.exec(input.messages[1]!.text)?.[1]);
+    expect(nonces[0]).toBeDefined();
+    expect(nonces[1]).toBeDefined();
+    expect(nonces[0]).not.toBe(nonces[1]);
+    for (const entity of ["&lt;", "&amp;", "&quot;"]) expect(seen.started[0]!.messages[0]!.text).toContain(entity);
   });
 
   it("取消统一报 CANCELLED，原因挂在 cause 上", async () => {

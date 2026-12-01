@@ -356,7 +356,7 @@ describe("官方默认件：基础文本解析器（D-46）", () => {
     const emoji: DocumentParser = { mediaTypes: ["text/plain"], parse: async () => ({ text: "a😀b" }) };
     const held = await parseDocument({ parser: emoji, bytes: utf8("x"), mediaType: "text/plain", limits: { maxChars: 2, maxBytes: 16 } });
     expect(held.truncated).toBe(true);
-    expect(held.text.startsWith("a\n…[truncated")).toBe(true);
+    expect(held.text).toBe("a\n…[truncated: this document was cut at 1 characters]");
     expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(held.text)).toBe(false);
     const whole = await parseDocument({ parser: emoji, bytes: utf8("x"), mediaType: "text/plain", limits: { maxChars: 3, maxBytes: 16 } });
     expect(whole.text.startsWith("a😀\n…[truncated")).toBe(true);

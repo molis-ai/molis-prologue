@@ -119,7 +119,7 @@ export async function parseDocument(input: {
       : limits.maxChars;
   return Object.freeze({
     text: overLimit
-      ? `${held.text.slice(0, cut)}\n…[truncated: this document was cut at ${limits.maxChars} characters]`
+      ? `${held.text.slice(0, cut)}\n…[truncated: this document was cut at ${cut} characters]`
       : held.text,
     truncated: overLimit,
     pages: typeof held.pages === "number" ? held.pages : undefined,
