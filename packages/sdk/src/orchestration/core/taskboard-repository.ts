@@ -3,7 +3,7 @@ import {
   mintRef,
   type ExactRef,
 } from "../../kernel/core/index.js";
-import { BOARD_KEY_CHARS, DEFAULT_BOARD_LIMITS, MAX_BOARD_INPUT_REFS, type BoardChange, type BoardLimits, type BoardEvent, type BoardRowStore, type Held, type TaskBoard, type TaskBoardStore, type TaskNode } from './taskboard-contract.js';
+import { BOARD_KEY_CHARS, DEFAULT_BOARD_LIMITS, MAX_BOARD_INPUT_REFS, type BoardChange, type BoardLimits, type BoardEvent, type BoardRowStore, type Held, type TaskBoard, type RunBoard, type TaskBoardStore, type TaskNode } from './taskboard-contract.js';
 import { draftOf, prune, staleness, stamp, view } from './taskboard-graph.js';
 
 /** Owns board state, persistence, CAS and the per-board write lane. */
@@ -96,7 +96,7 @@ export class BoardRepository {
     });
     return turn;
   };
-  hydrate: TaskBoardStore['hydrate'] = async () => {
+  hydrate: RunBoard['hydrate'] = async () => {
     if (this.store === undefined) {
       return;
     }
@@ -142,9 +142,14 @@ export class BoardRepository {
     if (keepFinished !== undefined && (!Number.isSafeInteger(keepFinished) || keepFinished < 0 || keepFinished >= limits.maxNodes)) {
       throw createPrologueError("TASKBOARD_PROPOSAL_INVALID", `A board keeps 0 to ${String(limits.maxNodes - 1)} finished steps.`);
     }
-    // Two opens of one new key at once make one board: the second waits for the first.
-    const pending = this.opening.get(key);
-    if (pending !== undefined) await pending.catch(() => undefined);
+    /*
+     * Opens of one new key at once make one board: each waits for the open in flight. One that failed (its write did not
+     * land) leaves no board, so the waiters look again; the first to find no open in flight starts the next, the others
+     * wait for that one. No `await` between the last look and starting an open, so two cannot both start.
+     */
+    for (let pending = this.opening.get(key); pending !== undefined; pending = this.opening.get(key)) {
+      await pending.catch(() => undefined);
+    }
     const known = this.byKey.get(key);
     const already = known === undefined ? undefined : this.boards.get(known);
     if (already !== undefined) return view(already);

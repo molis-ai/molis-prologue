@@ -2,7 +2,7 @@ import {
   createPrologueError,
   mintRef
 } from "../../kernel/core/index.js";
-import { type Continuation, type ContinuationState, type Held, type NodeState, type TaskBoard, type TaskBoardStore, type TaskNode, type WaitSettlement } from './taskboard-contract.js';
+import { type Continuation, type ContinuationState, type Held, type NodeState, type TaskBoard, type RunBoard, type TaskNode, type WaitSettlement } from './taskboard-contract.js';
 import { checkScope, draftOf, moveTo, view } from './taskboard-graph.js';
 import type { BoardRepository } from './taskboard-repository.js';
 export class BoardWaits {
@@ -24,7 +24,7 @@ export class BoardWaits {
     if (to !== undefined) announce(held, { type: "node-state", nodeId: node.id, to });
     return view(held);
   };
-  armWait: TaskBoardStore['armWait'] = async (input) => {
+  armWait: RunBoard['armWait'] = async (input) => {
     const { serially, heldOf, save, announce } = this.repository;
     return serially(input.ref.id, async () => {
       const held = draftOf(heldOf(input.ref));
@@ -64,7 +64,7 @@ export class BoardWaits {
       return view(held);
     });
   };
-  settleWait: TaskBoardStore['settleWait'] = async (input) => {
+  settleWait: RunBoard['settleWait'] = async (input) => {
     const { serially, heldOf, save, announce } = this.repository;
     return serially(input.ref.id, async () => {
       const live = heldOf(input.ref);

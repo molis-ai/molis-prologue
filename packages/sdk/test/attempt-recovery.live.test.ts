@@ -9,6 +9,7 @@ import { createRuntime, type ExactRef, type Runtime, type SubagentHandle } from 
 import { mintRef } from "../src/kernel/core/index.js";
 import { createNodeHost } from "../src/node.js";
 import { boardOf } from "./support/boards.js";
+import { runBoardOf } from "../src/composition/core/runtime-handle.js";
 
 // The producer fixture's identity: what it wrote is only readable by the same app.
 const APP = { appId: "prologue.subagent-recovery.live", appVersion: "0.1.0" };
@@ -51,7 +52,7 @@ describe("RECOVER-01 重启后板上没收场的尝试按会话账关账，不�
     const ref = board.ref;
     const step = async (fn: (version: number) => Promise<unknown>) => { await fn(first.boards.get(ref).version); };
     const begin = (nodeId: string, session: typeof c1, requestKey: string, run?: ExactRef<"run">) =>
-      step((version) => first.boards.beginAttempt({ ref, expectedVersion: version, nodeId, attempt: { session, requestKey, ...(run === undefined ? {} : { run }) }, atMs: 1 }));
+      step((version) => runBoardOf(first).beginAttempt({ ref, expectedVersion: version, nodeId, attempt: { session, requestKey, ...(run === undefined ? {} : { run }) }, atMs: 1 }));
     const move = (nodeId: string, to: "running" | "succeeded") =>
       step((version) => first.boards.transition({ ref, expectedVersion: version, nodeId, to }));
     await begin("dis", c1, "start:dis");

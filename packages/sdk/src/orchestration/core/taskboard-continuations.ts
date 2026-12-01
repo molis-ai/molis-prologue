@@ -1,9 +1,9 @@
-import { type Continuation, type NodeState, type TaskBoardStore } from './taskboard-contract.js';
+import { type Continuation, type NodeState, type RunBoard } from './taskboard-contract.js';
 import { continuationAt, draftOf, moveTo, view } from './taskboard-graph.js';
 import type { BoardRepository } from './taskboard-repository.js';
 export class BoardContinuations {
   constructor(private readonly repository: Pick<BoardRepository, 'serially' | 'heldOf' | 'save' | 'announce'>) { }
-  claimContinuation: TaskBoardStore['claimContinuation'] = async (input) => {
+  claimContinuation: RunBoard['claimContinuation'] = async (input) => {
     const { serially, heldOf, save, announce } = this.repository;
     return serially(input.ref.id, async () => {
       const held = draftOf(heldOf(input.ref));
@@ -17,7 +17,7 @@ export class BoardContinuations {
       return view(held);
     });
   };
-  releaseContinuation: TaskBoardStore['releaseContinuation'] = async (input) => {
+  releaseContinuation: RunBoard['releaseContinuation'] = async (input) => {
     const { serially, heldOf, save, announce } = this.repository;
     return serially(input.ref.id, async () => {
       const held = draftOf(heldOf(input.ref));
@@ -35,7 +35,7 @@ export class BoardContinuations {
       return view(held);
     });
   };
-  beginContinuation: TaskBoardStore['beginContinuation'] = async (input) => {
+  beginContinuation: RunBoard['beginContinuation'] = async (input) => {
     const { serially, heldOf, save, announce } = this.repository;
     return serially(input.ref.id, async () => {
       const held = draftOf(heldOf(input.ref));

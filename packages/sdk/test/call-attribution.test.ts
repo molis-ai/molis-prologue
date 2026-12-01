@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   createPrologueError,
   createRuntime,
-  createTaskBoardStore,
   isTerminalEventType,
   type HookContext,
   type ModelEvent,
@@ -15,6 +14,7 @@ import { COLLABORATION_ID_CHARS, runningStepOf } from "../src/orchestration/core
 import { ORIGIN_STAMP_CHARS } from "../src/effect-policy/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { boardOf } from "./support/boards.js";
+import { createRunBoard } from "../src/orchestration/core/taskboard.js";
 
 /**
  * BL-162「调用归属」：一笔副作用准备时，它的归属（`EffectOrigin`）上记着是哪次工具调用（`toolCall`）、
@@ -658,7 +658,7 @@ describe("调用归属：任务图上的哪一步（BL-162）", () => {
   /** root ← c1 ← g1，另有 c2（root 的另一个孩子）和互不相干的 x。 */
   async function treeOf() {
     let n = 0;
-    const boards = createTaskBoardStore(() => `b${String(++n)}`);
+    const boards = createRunBoard(() => `b${String(++n)}`);
     const board = await boardOf(boards, {
       nodes: [
         { id: "root", title: "root", ...NODE },

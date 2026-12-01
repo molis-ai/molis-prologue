@@ -13,7 +13,10 @@ export const prune = (held: Held): void => {
   const drop = new Set(finished.slice(0, Math.max(0, finished.length - held.keepFinished)).map((node) => node.id));
   if (drop.size < 1) return;
   held.order = held.order.filter((id) => !drop.has(id));
-  for (const id of drop) held.nodes.delete(id);
+  for (const id of drop) {
+    held.nodes.delete(id);
+    held.resumed.delete(id);
+  }
   for (const [run, entry] of held.runs) {
     if (drop.has(entry.node)) held.runs.delete(run);
   }

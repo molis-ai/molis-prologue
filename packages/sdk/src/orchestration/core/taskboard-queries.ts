@@ -2,7 +2,7 @@ import { isTerminal } from "./taskboard-contract.js";
 import {
   type ExactRef
 } from "../../kernel/core/index.js";
-import { MAX_BOARD_PAGE, type TaskBoardStore, type TaskNode } from './taskboard-contract.js';
+import { MAX_BOARD_PAGE, type RunBoard, type TaskBoardStore, type TaskNode } from './taskboard-contract.js';
 import { checkScope, view } from './taskboard-graph.js';
 import type { BoardRepository } from './taskboard-repository.js';
 export class BoardQueries {
@@ -20,7 +20,7 @@ export class BoardQueries {
     }
     return out;
   };
-  assertScope: TaskBoardStore['assertScope'] = (ref, scope) => {
+  assertScope: RunBoard['assertScope'] = (ref, scope) => {
     const { heldOf, } = this.repository;
     checkScope(heldOf(ref), scope);
   };

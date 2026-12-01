@@ -1,8 +1,8 @@
 import { createPrologueError, isPrologueError, mintRef, type ExactRef } from '../../kernel/core/index.js';
 import type { RunBinding } from "./taskboard.js";
 import type { SubagentRequest } from './subagent.js';
-import { describeAssignee, type BoardAssignee, type BoardLimits, type BoardScope, type TaskBoardStore, type TaskNode } from './taskboard.js';
-interface PlacementBoards { readonly store: TaskBoardStore; readonly limits: BoardLimits; readonly now: () => Promise<number> }
+import { describeAssignee, type BoardAssignee, type BoardLimits, type BoardScope, type RunBoard, type TaskNode } from './taskboard.js';
+interface PlacementBoards { readonly store: RunBoard; readonly limits: BoardLimits; readonly now: () => Promise<number> }
 export function finishedStep(state: TaskNode["state"]): boolean {
   return state === "succeeded" || state === "failed" || state === "cancelled";
 }

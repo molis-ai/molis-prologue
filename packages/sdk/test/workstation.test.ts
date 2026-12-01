@@ -8,7 +8,6 @@ import {
   createGoalRegistry,
   createMemoryStore,
   createSourceRegistry,
-  createTaskBoardStore,
   DEFAULT_BOARD_LIMITS,
   DEFAULT_DELIVERY_LIMITS,
   defaultExecutor,
@@ -18,6 +17,7 @@ import { mintRef } from "../src/kernel/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 import { boardOf } from "./support/boards.js";
+import { createRunBoard } from "../src/orchestration/core/taskboard.js";
 
 function sync(run: () => unknown): PrologueError {
   try {
@@ -155,7 +155,7 @@ describe("任务图", () => {
   };
 
   it("整张成功：无入边的节点规范成可以开工", async () => {
-    const boards = createTaskBoardStore(newId);
+    const boards = createRunBoard(newId);
     const board = await boardOf(boards, good);
     // 开板是第 1 版，这一组加上去是第 2 版。
     expect(board.version).toBe(2);
@@ -166,7 +166,7 @@ describe("任务图", () => {
   });
 
   it("环、悬空依赖、重复编号、超预算、缺失败策略——整张为零", async () => {
-    const boards = createTaskBoardStore(newId);
+    const boards = createRunBoard(newId);
     const cases: [string, unknown][] = [
       [
         "cycle",
@@ -219,7 +219,7 @@ describe("任务图", () => {
   });
 
   it("重复列的依赖只算一条：进图、加节点、改依赖都去重，不拒", async () => {
-    const boards = createTaskBoardStore(newId);
+    const boards = createRunBoard(newId);
     let board = await boardOf(boards, { keepFinished: 5, nodes: [
       { id: "a", title: "a", dependsOn: [], onFailure: "fail-dependents" },
       { id: "b", title: "b", dependsOn: ["a", "a"], onFailure: "fail-dependents" },
@@ -237,7 +237,7 @@ describe("任务图", () => {
 
   it("加节点按这张表的上界（config.orchestration.board.maxNodes），不再写死 200", async () => {
     // 表建时拿到的上界：App 直接调板也按它。
-    const small = createTaskBoardStore(newId, undefined, { maxNodes: 2 });
+    const small = createRunBoard(newId, undefined, { maxNodes: 2 });
     let board = await boardOf(small, { keepFinished: 1, nodes: [{ id: "a", title: "a", dependsOn: [], onFailure: "fail-dependents" }] });
     board = await small.add({ ref: board.ref, expectedVersion: board.version, nodes: [{ id: "b", title: "b", dependsOn: [], onFailure: "fail-dependents" }]});
     const full = await asyncFail(() => small.add({ ref: board.ref, expectedVersion: board.version, nodes: [{ id: "c", title: "c", dependsOn: [], onFailure: "fail-dependents" }]}));
@@ -245,7 +245,7 @@ describe("任务图", () => {
     expect(full.message).toContain("would pass the limit of 2");
     expect(small.get(board.ref).nodes).toHaveLength(2);
     // 放宽到 200 以上：第 201 个照样加得上（原来加一步只认 DEFAULT_BOARD_LIMITS 的 200）。
-    const wide = createTaskBoardStore(newId, undefined, { maxNodes: 300 });
+    const wide = createRunBoard(newId, undefined, { maxNodes: 300 });
     let many = await boardOf(wide, { keepFinished: 250, nodes: Array.from({ length: 200 }, (_, at) => ({ id: `n${at}`, title: "n", dependsOn: [], onFailure: "fail-dependents" as const })) });
     many = await wide.add({ ref: many.ref, expectedVersion: many.version, nodes: [{ id: "n200", title: "n", dependsOn: [], onFailure: "fail-dependents" }]});
     expect(many.nodes).toHaveLength(201);
@@ -270,7 +270,7 @@ describe("任务图", () => {
   });
 
   it("改节点要带当前版本", async () => {
-    const boards = createTaskBoardStore(newId);
+    const boards = createRunBoard(newId);
     const board = await boardOf(boards, good);
     const error = await asyncFail(() => boards.transition({ ref: board.ref, expectedVersion: 99, nodeId: "read", to: "running" }));
     expect(error.code).toBe("TASKBOARD_CONFLICT");
@@ -278,7 +278,7 @@ describe("任务图", () => {
   });
 
   it("报一个节点已经在的状态只记进展，不算冲突；显式转换仍然严格", async () => {
-    const boards = createTaskBoardStore(newId);
+    const boards = createRunBoard(newId);
     let board = await boardOf(boards, good);
     board = await boards.report({ ref: board.ref, expectedVersion: board.version, nodeId: "read", by: undefined, note: "started", atMs: 1, to: "running" });
     board = await boards.report({ ref: board.ref, expectedVersion: board.version, nodeId: "read", by: undefined, note: "two callers found", atMs: 2, to: "running" });
@@ -290,14 +290,14 @@ describe("任务图", () => {
   });
 
   it("依赖没满足不得调度", async () => {
-    const boards = createTaskBoardStore(newId);
+    const boards = createRunBoard(newId);
     const board = await boardOf(boards, good);
     const error = await asyncFail(() => boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "edit", to: "running" }));
     expect(error.message).toContain("still depends on read");
   });
 
   it("失败按进图时冻住的策略连带", async () => {
-    const boards = createTaskBoardStore(newId);
+    const boards = createRunBoard(newId);
     let board = await boardOf(boards, {
       nodes: [
         { id: "a", title: "a", dependsOn: [], onFailure: "cancel-dependents" },
@@ -314,7 +314,7 @@ describe("任务图", () => {
   });
 
   it("block-for-human 不连带——它既没成功也没失败", async () => {
-    const boards = createTaskBoardStore(newId);
+    const boards = createRunBoard(newId);
     let board = await boardOf(boards, {
       nodes: [
         { id: "a", title: "a", dependsOn: [], onFailure: "block-for-human" },
@@ -330,7 +330,7 @@ describe("任务图", () => {
   });
 
   it("已成功的一步不能再改成失败", async () => {
-    const boards = createTaskBoardStore(newId);
+    const boards = createRunBoard(newId);
     let board = await boardOf(boards, {
       nodes: [{ id: "a", title: "a", dependsOn: [], onFailure: "fail-dependents" }],
     });

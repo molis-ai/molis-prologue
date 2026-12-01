@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { createRuntime, createTaskBoardStore, type ModelEvent, type PrologueError, type Runtime } from "../src/index.js";
+import { createRuntime, type ModelEvent, type PrologueError, type Runtime } from "../src/index.js";
 import type { StoredBoard } from "../src/orchestration/core/taskboard.js";
 import { mintRef } from "../src/kernel/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { boardOf } from "./support/boards.js";
+import { createRunBoard } from "../src/orchestration/core/taskboard.js";
 
 /*
  * P2k（docs/slices/taskboard-collaboration.md「板的写法」）：带版本的改图只看这次碰到的那几步在给的版本之后有没有被改过。
@@ -16,7 +17,7 @@ const two = mintRef("session", "s-2");
 
 function store() {
   let n = 0;
-  return createTaskBoardStore(() => `b${String(++n)}`);
+  return createRunBoard(() => `b${String(++n)}`);
 }
 
 async function refused(run: () => Promise<unknown>): Promise<PrologueError> {
@@ -116,7 +117,7 @@ describe("P2k 按节点判冲突：带版本的改图只看碰到的那几步", 
     const legacy = (id: string, extra: object = {}) => ({ id, title: id, dependsOn: [], parent: undefined, onFailure: "block-for-human" as const, state: "ready" as const,
       assignee: undefined, reports: [], generation: 1, attempts: [], ...extra });
     const rows: { value: StoredBoard }[] = [{ value: { id: "old", key: "old", version: 5, nodes: [legacy("p"), legacy("q")] } as StoredBoard }];
-    const boards = createTaskBoardStore(() => "new", { put: async () => undefined, list: async () => rows });
+    const boards = createRunBoard(() => "new", { put: async () => undefined, list: async () => rows });
     await boards.hydrate();
     const ref = mintRef("task-board", "old");
     expect(boards.get(ref).nodes.map((entry) => entry.changedAt)).toEqual([5, 5]);

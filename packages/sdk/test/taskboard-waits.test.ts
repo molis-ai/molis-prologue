@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { createTaskBoardStore, type NodeProposal } from "../src/orchestration/core/index.js";
+import { type NodeProposal } from "../src/orchestration/core/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
 import { boardOf } from "./support/boards.js";
+import { createRunBoard } from "../src/orchestration/core/taskboard.js";
 
 /**
  * The step's side of a wait (docs/slices/taskboard-collaboration.md, 等待 and 接续): the wait reference and one continuation
@@ -12,7 +13,7 @@ const me = mintRef("session", "s-1");
 
 function store(rows?: { put: (row: unknown) => Promise<unknown>; list: () => Promise<readonly unknown[]> }) {
   let n = 0;
-  return createTaskBoardStore(() => `id${String(++n)}`, rows as never);
+  return createRunBoard(() => `id${String(++n)}`, rows as never);
 }
 async function running(boards: ReturnType<typeof store>, nodes: readonly NodeProposal[] = [{ id: "a", title: "a", ...NODE, assignee: me }]) {
   let board = await boardOf(boards, { keepFinished: 10, nodes });

@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_BOARD_LIMITS, createTaskBoardStore, type NodeProposal } from "../src/orchestration/core/index.js";
+import { DEFAULT_BOARD_LIMITS, type NodeProposal } from "../src/orchestration/core/index.js";
 import type { PrologueError } from "../src/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
 import { boardOf } from "./support/boards.js";
+import { createRunBoard } from "../src/orchestration/core/taskboard.js";
 
 const NODE = { dependsOn: [] as string[], onFailure: "block-for-human" as const };
 const session = (id: string) => mintRef("session", id);
@@ -10,7 +11,7 @@ const run = (id: string) => mintRef("run", id);
 
 function store() {
   let n = 0;
-  return createTaskBoardStore(() => `id${String(++n)}`);
+  return createRunBoard(() => `id${String(++n)}`);
 }
 
 async function standing(boards: ReturnType<typeof store>, nodes: readonly NodeProposal[] = [{ id: "a", title: "a", ...NODE }]) {
@@ -169,7 +170,7 @@ describe("节点的执行代次：只在权威换手时加一（P2b）", () => {
 
   it("截断不劈开代理对：截断点落在一个字的两半之间就往前退一位", async () => {
     let n = 0;
-    const boards = createTaskBoardStore(() => `s${String(++n)}`, undefined, { maxReportChars: 5 });
+    const boards = createRunBoard(() => `s${String(++n)}`, undefined, { maxReportChars: 5 });
     const board = await standing(boards);
     const held = await boards.report({ ref: board.ref, expectedVersion: board.version, nodeId: "a", by: undefined, note: "abc😀😀", atMs: 1 });
     const note = held.nodes[0]?.reports[0]?.note;

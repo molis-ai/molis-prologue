@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { recoverAttempts, unknownWritesCheck } from "../src/orchestration/core/attempt-recovery.js";
-import { createParkedRuns, createTaskBoardStore, releaseParkedRun, type SessionTreeEdge, type TaskBoardStore } from "../src/orchestration/core/index.js";
+import { createParkedRuns, releaseParkedRun, type SessionTreeEdge } from "../src/orchestration/core/index.js";
 import type { EffectKind } from "../src/effect-policy/core/index.js";
 import { createPrologueError, mintRef } from "../src/kernel/core/index.js";
 import type { AuditEntry } from "../src/observability/core/index.js";
 import { boardOf } from "./support/boards.js";
+import { createRunBoard, type RunBoard } from "../src/orchestration/core/taskboard.js";
 
 const NODE = { dependsOn: [] as string[], onFailure: "block-for-human" as const };
 const none = () => false;
@@ -20,7 +21,7 @@ const edge = (session: string, parent: string): SessionTreeEdge => ({ session: {
 
 async function boardWithRunningAttempt() {
   let n = 0;
-  const boards = createTaskBoardStore(() => `b${String(++n)}`);
+  const boards = createRunBoard(() => `b${String(++n)}`);
   const me = mintRef("session", "s-1");
   let board = await boardOf(boards, { keepFinished: 5, nodes: [{ id: "a", title: "a", ...NODE, assignee: me }] });
   board = await boards.beginAttempt({ ref: board.ref, expectedVersion: board.version, nodeId: "a",
@@ -32,7 +33,7 @@ async function boardWithRunningAttempt() {
 /** p（会话 P）底下的孩子步骤 p.c（会话 C）正跑着、被截断：C 那一跑是 r-c。 */
 async function childStepRunning() {
   let n = 0;
-  const boards = createTaskBoardStore(() => `b${String(++n)}`);
+  const boards = createRunBoard(() => `b${String(++n)}`);
   const parent = mintRef("session", "P");
   const child = mintRef("session", "C");
   let board = await boardOf(boards, { keepFinished: 5, nodes: [
@@ -144,7 +145,7 @@ describe("中途崩溃不卡死：收场写到一半断了，下一次恢复照�
   it("尝试那一笔写不下去：节点已 blocked 并交还，尝试还开着；再恢复一次收掉尝试，不重复交还", async () => {
     const { boards, parent, step } = await childStepRunning();
     let failOnce = true;
-    const flaky: TaskBoardStore = {
+    const flaky: RunBoard = {
       ...boards,
       settleAttempt: async (input) => {
         if (failOnce) {
@@ -212,7 +213,7 @@ describe("113-7 R4-10：Run 其实已有终态的那一支也看子树、读不�
   it("上一次恢复已把节点转进对账、尝试没收就断了；这一次子树里的未知写已被收口：尝试跟着节点收成 needs-reconciliation，不交还", async () => {
     const { boards, child, step } = await childStepRunning();
     let failOnce = true;
-    const flaky: TaskBoardStore = {
+    const flaky: RunBoard = {
       ...boards,
       settleAttempt: async (input) => {
         if (failOnce) {

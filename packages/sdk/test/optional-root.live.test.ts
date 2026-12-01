@@ -10,6 +10,7 @@ import { applyRootReadiness } from "../src/composition/core/system-tool-readines
 import { resolveSystemTools, WORKSPACE_TOOL_NAMES } from "../src/tool/core/index.js";
 import { bound } from "./support/bound.js";
 import { boardOf } from "./support/boards.js";
+import { runBoardOf } from "../src/composition/core/runtime-handle.js";
 
 /*
  * One rule for every Agent run (PS-08 / OM-C01): `rootRef` is optional. With it the run has a local workspace; without it
@@ -840,7 +841,7 @@ describe("a run without rootRef: waits on the App's external checkers", () => {
       expect(f.requests).toHaveLength(2);
       const continuation = f.step().continuation!;
       const claim = { ref: f.board.ref, nodeId: "task", revision: continuation.revision, claim: { mode: "start" as const } };
-      const claims = await Promise.allSettled([f.runtime.boards.claimContinuation(claim), f.runtime.boards.claimContinuation(claim)]);
+      const claims = await Promise.allSettled([runBoardOf(f.runtime).claimContinuation(claim), runBoardOf(f.runtime).claimContinuation(claim)]);
       expect(claims.map(result => result.status).sort()).toEqual(["fulfilled", "rejected"]);
       const next = await f.start(continuation.requestKey);
       // Starting under the continuation's request key consumes the existing claim in the production start path.

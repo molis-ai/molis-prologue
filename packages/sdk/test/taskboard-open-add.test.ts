@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { createTaskBoardStore, type NodeProposal, type PrologueError, type TaskBoard, type TaskBoardStore } from "../src/index.js";
+import { createRuntime, type NodeProposal, type PrologueError, type TaskBoard } from "../src/index.js";
 import type { StoredBoard } from "../src/orchestration/core/taskboard.js";
 import { mintRef } from "../src/kernel/core/index.js";
+import { createRunBoard, type RunBoard } from "../src/orchestration/core/taskboard.js";
+import { createMemoryHost } from "../src/testing/api/index.js";
 
 /*
  * 一种板（T1）：按键开、整组加、父步骤等底下的步骤、取消带走底下没做完的、整张板不再有终态。
@@ -12,9 +14,9 @@ const step = (id: string, extra: Partial<NodeProposal> = {}): NodeProposal => ({
 const one = mintRef("session", "s-1");
 const two = mintRef("session", "s-2");
 
-function store(): TaskBoardStore {
+function store(): RunBoard {
   let n = 0;
-  return createTaskBoardStore(() => `b${String(++n)}`);
+  return createRunBoard(() => `b${String(++n)}`);
 }
 
 async function refused(run: () => unknown): Promise<PrologueError> {
@@ -22,17 +24,17 @@ async function refused(run: () => unknown): Promise<PrologueError> {
   throw new Error("Expected this to be refused.");
 }
 
-async function opened(boards: TaskBoardStore, nodes: readonly NodeProposal[]): Promise<TaskBoard> {
+async function opened(boards: RunBoard, nodes: readonly NodeProposal[]): Promise<TaskBoard> {
   const board = await boards.open({ key: "k" });
   return boards.add({ ref: board.ref, expectedVersion: board.version, nodes });
 }
 
-async function finish(boards: TaskBoardStore, board: TaskBoard, id: string): Promise<TaskBoard> {
+async function finish(boards: RunBoard, board: TaskBoard, id: string): Promise<TaskBoard> {
   await boards.transition({ ref: board.ref, nodeId: id, to: "running" });
   return boards.transition({ ref: board.ref, nodeId: id, to: "succeeded" });
 }
 
-const stateOf = (boards: TaskBoardStore, board: TaskBoard, id: string) => boards.get(board.ref).nodes.find((node) => node.id === id);
+const stateOf = (boards: RunBoard, board: TaskBoard, id: string) => boards.get(board.ref).nodes.find((node) => node.id === id);
 
 describe("按键开板", () => {
   it("同一个键同时开两次只长一张；开出来是空的、第 1 版", async () => {
@@ -43,12 +45,26 @@ describe("按键开板", () => {
     expect((await boards.open({ key: "other" })).ref.id).not.toBe(a.ref.id);
   });
 
+  it("同一个键同时开三次、第一次落盘失败：失败的那次报错，另两次只长一张", async () => {
+    let puts = 0;
+    let n = 0;
+    const boards = createRunBoard(() => `b${String(++n)}`, {
+      put: async () => { puts += 1; if (puts === 1) throw new Error("disk full"); },
+      list: async () => [],
+    });
+    const [a, b, c] = await Promise.allSettled([boards.open({ key: "same" }), boards.open({ key: "same" }), boards.open({ key: "same" })]);
+    expect(a.status).toBe("rejected");
+    if (b.status !== "fulfilled" || c.status !== "fulfilled") throw new Error("Expected the later opens to succeed.");
+    expect(b.value.ref.id).toBe(c.value.ref.id);
+    expect(boards.refs().map((ref) => ref.id)).toEqual([b.value.ref.id]);
+  });
+
   it("没有键的旧板读回来时跳过，不迁移；有键的照常回来", async () => {
     const rows: { value: StoredBoard }[] = [
       { value: { id: "old", version: 3, nodes: [] } },
       { value: { id: "kept", key: "kept", version: 2, nodes: [] } },
     ];
-    const boards = createTaskBoardStore(() => "new", { put: async () => undefined, list: async () => rows });
+    const boards = createRunBoard(() => "new", { put: async () => undefined, list: async () => rows });
     await boards.hydrate();
     expect((await refused(() => boards.get(mintRef("task-board", "old")))).code).toBe("TASKBOARD_NOT_FOUND");
     expect((await boards.open({ key: "kept" })).ref.id).toBe("kept");
@@ -189,5 +205,22 @@ describe("尝试与报进展", () => {
     expect(boards.get(board.ref)).toEqual(board);
     const reported = await boards.report({ ref: board.ref, expectedVersion: board.version, nodeId: "mine", by: undefined, app: true, note: "from the app", atMs: 2 });
     expect(reported.nodes[0]?.reports).toEqual([expect.objectContaining({ note: "from the app", app: true, atMs: 2 })]);
+  });
+});
+
+describe("App 那一面（T2）", () => {
+  it("runtime.boards 上只有 App 的 15 个方法；主流程那 13 个在运行时就不在上面", async () => {
+    const runtime = await createRuntime({ app: { appId: "prologue.harness", appVersion: "0.1.0" }, host: createMemoryHost() });
+    try {
+      expect(Object.keys(runtime.boards).sort()).toEqual([
+        "add", "assignedTo", "attemptOf", "cancelBoard", "get", "handOver", "open", "page", "reassign", "refs", "report", "retry", "rewire", "subscribe", "transition",
+      ]);
+      for (const name of ["hydrate", "beginAttempt", "bindAttempt", "settleAttempt", "reserveAttempt", "armWait", "settleWait", "claimContinuation",
+        "releaseContinuation", "beginContinuation", "resume", "abandonResume", "assertScope"]) {
+        expect(name in runtime.boards, name).toBe(false);
+      }
+    } finally {
+      await runtime.shutdown();
+    }
   });
 });

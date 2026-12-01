@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { createTaskBoardStore, driveBoard, readyNodes, type BoardEvent, type NodeProposal, type PrologueError, type TaskBoard, type TaskBoardStore, type TaskNode } from "../src/index.js";
+import { driveBoard, readyNodes, type BoardEvent, type NodeProposal, type PrologueError, type TaskBoard, type TaskNode } from "../src/index.js";
 import { MAX_BOARD_PAGE } from "../src/orchestration/core/index.js";
 import { createPrologueError } from "../src/kernel/core/index.js";
 import { boardOf } from "./support/boards.js";
+import { createRunBoard, type RunBoard } from "../src/orchestration/core/taskboard.js";
 
 /** 「读 → 改 → 测」，一条链。 */
 const CHAIN: { readonly nodes: readonly NodeProposal[] } = {
@@ -26,7 +27,7 @@ const FORK: { readonly nodes: readonly NodeProposal[] } = {
 const finished = (board: TaskBoard): boolean => board.nodes.every((one) => ["succeeded", "failed", "cancelled"].includes(one.state));
 
 let seq = 0;
-const store = (): TaskBoardStore => createTaskBoardStore(() => `b-${(seq += 1)}`);
+const store = (): RunBoard => createRunBoard(() => `b-${(seq += 1)}`);
 
 const failure = (go: () => Promise<unknown>): Promise<PrologueError> =>
   go().then(
@@ -257,7 +258,7 @@ describe("一个池子，不是一批一批（OM-O15）", () => {
     // 落盘慢：核「它还在跑」与写之间，别的写排在前面、还没换进图里。
     const slow = { put: () => new Promise<void>((resolve) => setTimeout(resolve, 5)), list: async () => [] };
     let n = 0;
-    const boards = createTaskBoardStore(() => `slow-${String(++n)}`, slow);
+    const boards = createRunBoard(() => `slow-${String(++n)}`, slow);
     const board = await boardOf(boards, { nodes: [{ id: "a", title: "a", dependsOn: [], onFailure: "fail-dependents" }] });
     let moved: Promise<unknown> | undefined;
     const done = await driveBoard({
@@ -277,7 +278,7 @@ describe("一个池子，不是一批一批（OM-O15）", () => {
   it("**派出期间节点被（还没落盘的写）报成卡住**：派出回来的「成功」不改写它", async () => {
     const slow = { put: () => new Promise<void>((resolve) => setTimeout(resolve, 5)), list: async () => [] };
     let n = 0;
-    const boards = createTaskBoardStore(() => `slow-b-${String(++n)}`, slow);
+    const boards = createRunBoard(() => `slow-b-${String(++n)}`, slow);
     const board = await boardOf(boards, { nodes: [{ id: "a", title: "a", dependsOn: [], onFailure: "block-for-human" }] });
     let moved: Promise<unknown> | undefined;
     const done = await driveBoard({
@@ -313,7 +314,7 @@ describe("一个池子，不是一批一批（OM-O15）", () => {
   it("**记结果撞上冲突、重读仍是派出的那一轮**（期间只多了一条进展）：带新版本重写，进展保留", async () => {
     const slow = { put: () => new Promise<void>((resolve) => setTimeout(resolve, 5)), list: async () => [] };
     let n = 0;
-    const boards = createTaskBoardStore(() => `slow-r-${String(++n)}`, slow);
+    const boards = createRunBoard(() => `slow-r-${String(++n)}`, slow);
     const board = await boardOf(boards, { nodes: [{ id: "a", title: "a", dependsOn: [], onFailure: "fail-dependents" }] });
     let noted: Promise<unknown> | undefined;
     const done = await driveBoard({
@@ -335,7 +336,7 @@ describe("一个池子，不是一批一批（OM-O15）", () => {
   it("**记结果时图一个字节没动又写不进去**：不是被别人改过，照实报", async () => {
     const real = store();
     const board = await boardOf(real, { nodes: [{ id: "a", title: "a", dependsOn: [], onFailure: "fail-dependents" }] });
-    const boards: TaskBoardStore = {
+    const boards: RunBoard = {
       ...real,
       transition: async (input) => {
         if (input.to !== "running") throw createPrologueError("TASKBOARD_CONFLICT", "always");
@@ -353,7 +354,7 @@ describe("一个池子，不是一批一批（OM-O15）", () => {
     const board = await boardOf(real, FORK);
     let interfered = false;
     // 第一次把节点标成在跑之前，别人在同一步上留了一条进展：拿着旧版本的那次写撞上冲突。
-    const boards: TaskBoardStore = {
+    const boards: RunBoard = {
       ...real,
       transition: async (input) => {
         if (!interfered && input.to === "running") {
@@ -374,7 +375,7 @@ describe("一个池子，不是一批一批（OM-O15）", () => {
   it("**同一步、图一个字节没动又撞上冲突**：不是被别人改过，照实报，不空转", async () => {
     const real = store();
     const board = await boardOf(real, CHAIN);
-    const boards: TaskBoardStore = {
+    const boards: RunBoard = {
       ...real,
       transition: async (input) => {
         if (input.to === "running") {

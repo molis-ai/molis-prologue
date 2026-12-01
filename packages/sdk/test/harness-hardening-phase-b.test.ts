@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createGoalRegistry, createHeartbeatRegistry, createRuntime, createTaskBoardStore, createToolCatalog, freezeRules, intoWaves, pathSegments, readExport, resolvePosture, type AuditEntry, type ClockReading, type ModelEvent, type PrologueError, type ToolCallRequest, type ToolRegistration, type UiSurface } from "../src/index.js";
+import { createGoalRegistry, createHeartbeatRegistry, createRuntime, createToolCatalog, freezeRules, intoWaves, pathSegments, readExport, resolvePosture, type AuditEntry, type ClockReading, type ModelEvent, type PrologueError, type ToolCallRequest, type ToolRegistration, type UiSurface } from "../src/index.js";
 import { createUiControl } from "../src/experimental.js";
 import { alwaysDenies, evaluate } from "../src/effect-policy/core/index.js";
 import { buildAnthropicCompatibleBody } from "../src/model/plugin/anthropic-compatible.js";
@@ -7,6 +7,7 @@ import { createOpenAICompatibleParser } from "../src/model/plugin/openai-compati
 import { createToolInvoker } from "../src/tool/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { boardOf } from "./support/boards.js";
+import { createRunBoard } from "../src/orchestration/core/taskboard.js";
 
 const APP = { appId: "prologue.harness.phase-b", appVersion: "0.1.0" };
 const NOW: ClockReading = { wallTimeMs: 1_700_000_000_000, monotonicMs: 1_000 };
@@ -496,7 +497,7 @@ describe("Phase B Harness Hardening Regression Suite", () => {
 
   it("B2: TaskBoard counts a duplicate dependency once in add (113-7 OM-O05) and prune preserves parent of active node", async () => {
     let id = 0;
-    const boards = createTaskBoardStore(() => `b-${++id}`);
+    const boards = createRunBoard(() => `b-${++id}`);
     const board = await boardOf(boards, {
       keepFinished: 0,
       nodes: [

@@ -1,15 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { createTaskBoardStore, type InputRef } from "../src/index.js";
+import { type InputRef } from "../src/index.js";
 import { MAX_BOARD_INPUT_REFS } from "../src/orchestration/api/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
 import { boardOf } from "./support/boards.js";
+import { createRunBoard } from "../src/orchestration/core/taskboard.js";
 
 const ref = (n: number, session = "s-1"): InputRef => ({ session, input: `steer-${String(n)}` });
 const many = (count: number, from = 1): InputRef[] => Array.from({ length: count }, (_, at) => ref(from + at));
 
 function store() {
   let n = 0;
-  return createTaskBoardStore(() => `b${String(++n)}`);
+  return createRunBoard(() => `b${String(++n)}`);
 }
 
 const NODE = { dependsOn: [], onFailure: "block-for-human" as const };
@@ -79,7 +80,7 @@ describe("输入引用挂在任务图的节点与进展上，只指向、不复�
 
   it("上限可配（BoardLimits.maxInputRefs，默认就是 MAX_BOARD_INPUT_REFS）：放宽后多收、收窄后照样整次拒绝", async () => {
     let n = 0;
-    const wide = createTaskBoardStore(() => `w${String(++n)}`, undefined, { maxInputRefs: 12 });
+    const wide = createRunBoard(() => `w${String(++n)}`, undefined, { maxInputRefs: 12 });
     const board = await boardOf(wide, { keepFinished: 2, nodes: [{ id: "a", title: "a", ...NODE, origins: many(12) }] });
     expect(board.nodes[0]?.origins).toHaveLength(12);
     const reported = await wide.report({ ref: board.ref, expectedVersion: board.version, nodeId: "a", by: undefined, note: "n", atMs: 1, inputs: many(10) });

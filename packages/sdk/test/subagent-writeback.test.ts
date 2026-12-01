@@ -20,6 +20,7 @@ import { createPrologueError, mintRef } from "../src/kernel/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { bound } from "./support/bound.js";
 import { boardOf } from "./support/boards.js";
+import { runBoardOf } from "../src/composition/core/runtime-handle.js";
 
 /**
  * 子任务与父会话之间的往返（内存 Host）：结果写回、续跑、给孩子的用户输入。
@@ -1416,8 +1417,8 @@ describe("subagent-user-input", () => {
     const authority = ctx.child.authority!;
     const entered = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
-    const handOver = ctx.runtime.boards.handOver.bind(ctx.runtime.boards);
-    ctx.runtime.boards.handOver = async input => {
+    const handOver = runBoardOf(ctx.runtime).handOver.bind(runBoardOf(ctx.runtime));
+    runBoardOf(ctx.runtime).handOver = async input => {
       if (input.nodeId === authority.node && input.scope !== undefined) { entered.resolve(); await release.promise; }
       return handOver(input);
     };

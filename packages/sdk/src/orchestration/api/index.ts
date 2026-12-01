@@ -58,7 +58,6 @@ export {
   type WaitState,
 } from "../core/index.js";
 export {
-  createTaskBoardStore,
   BOARD_KEY_CHARS,
   DEFAULT_BOARD_LIMITS,
   describeAssignee,

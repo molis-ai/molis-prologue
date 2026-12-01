@@ -2,12 +2,12 @@
  * **一跑绑在任务图节点上的那几步**（[统一协作合同](../../../../../docs/slices/taskboard-collaboration.md)「绑定」）：
  * 开跑前核、开尝试、首个 Provider 请求前把 Run 绑上去、收尾。
  *
- * 板归 `orchestration/core` 的 `TaskBoardStore`，这里只是编排：谁在什么时候调它的哪个方法。每一步里
+ * 板归 `orchestration/core` 的 `RunBoard`，这里只是编排：谁在什么时候调它的哪个方法。每一步里
  * 「读版本 → 调用」都在同一个同步段里（`guard` 在调用时同步核版本），所以中间插不进别的改图。
  */
 
 import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
-import type { AgentCollaboration, RunBinding, TaskBoardStore, TaskNode } from "./taskboard.js";
+import type { AgentCollaboration, RunBinding, RunBoard, TaskNode } from "./taskboard.js";
 import type { SubagentRegistry } from "./subagent.js";
 import type { WaitCondition, WaitRegistry } from "./waits.js";
 import { subagentReportKey } from "./subagent-report.js";
@@ -60,7 +60,7 @@ interface CollaborationWho {
  *
  * 节点写着别人（别的会话、别的角色）是明确失败；**还没定负责人的放行**：开尝试那一步把它认领给这个会话（同一次写入）。
  */
-export function checkCollaboration(boards: TaskBoardStore, collaboration: AgentCollaboration, who: CollaborationWho): void {
+export function checkCollaboration(boards: RunBoard, collaboration: AgentCollaboration, who: CollaborationWho): void {
   const board = boards.get(mintRef("task-board", collaboration.board));
   const node = board.nodes.find((one) => one.id === collaboration.node);
   if (node === undefined) {
@@ -108,7 +108,7 @@ export interface CollaborationCell {
  * 开在旧一代的是旧权威的：一律拒绝，不「接着用」。
  */
 export async function openCollaborationAttempt(
-  boards: TaskBoardStore,
+  boards: RunBoard,
   collaboration: AgentCollaboration,
   who: CollaborationWho,
   idempotencyKey: string,
@@ -161,7 +161,7 @@ export async function openCollaborationAttempt(
  * 开尝试之后节点换了手（代次变了）这一跑不该开始：先问一句位置，写入时再按尝试的代次核一遍。
  */
 export async function bindCollaborationRun(
-  boards: TaskBoardStore,
+  boards: RunBoard,
   cell: CollaborationCell,
   run: ExactRef<"run">,
 ): Promise<void> {
@@ -190,7 +190,7 @@ export async function bindCollaborationRun(
  * 同步，板在内存里。
  */
 export function runningStepOf(
-  boards: TaskBoardStore,
+  boards: RunBoard,
   binding: RunBinding,
 ): { readonly board: string; readonly node: string; readonly generation: number } | undefined {
   const ref = mintRef("task-board", binding.board);
@@ -219,7 +219,7 @@ type CollaborationOutcome = "completed" | "failed" | "cancelled" | { readonly re
  * 尝试已经被别的路径收过场（例如重启恢复）就不再动它。
  */
 export async function settleCollaborationAttempt(
-  boards: TaskBoardStore,
+  boards: RunBoard,
   cell: CollaborationCell,
   outcome: CollaborationOutcome,
   nowMs: number,
@@ -258,7 +258,7 @@ export async function settleCollaborationAttempt(
  * ones left out are armed for by the run that wakes, and come back as reports, as before.
  */
 export async function armBackgroundWake(input: {
-  readonly boards: TaskBoardStore;
+  readonly boards: RunBoard;
   readonly waits: WaitRegistry;
   readonly subagents: Pick<SubagentRegistry, "list">;
   readonly session: ExactRef<"session">;

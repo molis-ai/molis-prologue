@@ -28,7 +28,7 @@ import type {
   RunBinding,
   StoredSubagent,
   GoalRegistry,
-  TaskBoardStore,
+  RunBoard,
   LocalQueue,
   BackgroundRegistry,
   WaitRegistry,
@@ -312,7 +312,7 @@ export interface RuntimeScope {
   readonly startingSessions: Map<string, number>;
   readonly domainId: () => string;
   readonly goals: GoalRegistry;
-  readonly boards: TaskBoardStore;
+  readonly boards: RunBoard;
   readonly heartbeats: HeartbeatRegistry;
   readonly queue: LocalQueue;
   readonly modelResponses: ReturnType<typeof createModelResponses>;

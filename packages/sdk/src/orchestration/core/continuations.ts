@@ -3,7 +3,7 @@ import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "..
 import { describeWait, type WaitRegistry } from "./waits.js";
 import { MAX_DISPATCH_REFUSAL_CODE_CHARS, MAX_DISPATCH_REFUSAL_NOTE_CHARS, type CollaborationHost, type ContinuationStartAnswer } from "./collaboration-host.js";
 import { boundedNote } from "./taskboard-contract.js";
-import type { Continuation, RunBinding, TaskBoardStore, TaskNode } from "./taskboard.js";
+import type { Continuation, RunBinding, RunBoard, TaskNode } from "./taskboard.js";
 
 /**
  * 接续：等待结束之后，这一步由谁、怎样接着干（[统一协作合同](../../../../../docs/slices/taskboard-collaboration.md)「接续」）。
@@ -61,7 +61,7 @@ interface Live {
 }
 
 export function createContinuationDriver(deps: {
-  readonly boards: TaskBoardStore;
+  readonly boards: RunBoard;
   readonly authorizeSession?: (ref: ExactRef<"session">) => Promise<() => void>;
   readonly waits: Pick<WaitRegistry, "get">;
   /** 起跑前置：把材料提交给下一轮，同键只放一次；失败原样阻止接续，不能当成缺省材料继续。 */
@@ -280,7 +280,7 @@ const BUSY = new Set<string | undefined>(["SESSION_RUN_ACTIVE", "SESSION_RECOVER
 const codeOf = (error: unknown): string | undefined => (isPrologueError(error) ? error.code : undefined);
 
 interface StartContext {
-  readonly boards: TaskBoardStore;
+  readonly boards: RunBoard;
   readonly host: CollaborationHost | undefined;
   readonly live: ReadonlyMap<string, Live>;
   readonly deferred: Map<string, { readonly board: string; readonly node: string; readonly session: string }>;

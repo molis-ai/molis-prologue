@@ -7,6 +7,7 @@ import { createRuntime, createRegistryStore, createWaitRegistry, type HeldWait, 
 import { createNodeHost } from "../src/node.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 import { boardOf } from "./support/boards.js";
+import { runBoardOf } from "../src/composition/core/runtime-handle.js";
 
 const APP = { appId: "prologue.session-wait-purge", appVersion: "1.0.0" };
 const BODY = "private original wait reason";
@@ -253,8 +254,8 @@ describe("Session purge owns real wait retention and late dispatch", () => {
     expect((await f.runtime.store.list({ kind: "envelopes" })).records).toHaveLength(1);
     expect(f.runtime.delivery.list({ to: one.owner.ref })[0]?.state).toBe("delivered");
     const held = f.runtime.boards.get(one.board.ref).nodes[0]!.continuation!;
-    await f.runtime.boards.claimContinuation({ ref: one.board.ref, nodeId: "waiter", revision: held.revision, claim: { mode: "start" } });
-    await f.runtime.boards.releaseContinuation({ ref: one.board.ref, nodeId: "waiter", revision: held.revision + 1, to: "eligible" });
+    await runBoardOf(f.runtime).claimContinuation({ ref: one.board.ref, nodeId: "waiter", revision: held.revision, claim: { mode: "start" } });
+    await runBoardOf(f.runtime).releaseContinuation({ ref: one.board.ref, nodeId: "waiter", revision: held.revision + 1, to: "eligible" });
     // The failed attempt is not kept: the next push puts the same keyed material again, the store is back, so it goes in —
     // under the same envelope, once — and only then is the App asked to start (it refuses here).
     await vi.waitFor(() => expect(f.runtime.boards.get(one.board.ref).nodes[0]?.continuation?.state).toBe("blocked"));
@@ -309,9 +310,9 @@ describe("Session purge owns real wait retention and late dispatch", () => {
     const board = await boardOf(f.runtime.boards, { nodes: [{ id: "step", title: "step", dependsOn: [], onFailure: "block-for-human", assignee: missing }] });
     const wait = { kind: "wait" as const, id: "missing-session-wait", revision: 1 };
     await f.runtime.boards.transition({ ref: board.ref, nodeId: "step", to: "running" });
-    await f.runtime.boards.armWait({ ref: board.ref, scope: { node: "step", generation: 1 }, wait, target: missing, auto: true });
+    await runBoardOf(f.runtime).armWait({ ref: board.ref, scope: { node: "step", generation: 1 }, wait, target: missing, auto: true });
     await f.runtime.boards.transition({ ref: board.ref, nodeId: "step", to: "waiting" });
-    await f.runtime.boards.settleWait({ ref: board.ref, nodeId: "step", wait, outcome: "satisfied", onFailure: "block" }); await f.stop();
+    await runBoardOf(f.runtime).settleWait({ ref: board.ref, nodeId: "step", wait, outcome: "satisfied", onFailure: "block" }); await f.stop();
     let starts = 0;
     const runtime = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: f.root }), collaborationHost: {
       admitDispatch: async () => ({ admit: true }), startContinuation: async () => { starts++; return { refused: { code: "NO_MODEL" } }; },
@@ -328,8 +329,8 @@ describe("Session purge owns real wait retention and late dispatch", () => {
     await f.runtime.boards.transition({ ref: board.ref, nodeId: "step", to: "running" });
     const registry = createWaitRegistry({ newId: () => original.wait.ref.id, now: async () => Date.now(),
       store: createRegistryStore<Omit<HeldWait, "ref"> & { readonly id: string }>({ store: f.runtime.store, kind: "waits" }),
-      board: { arm: input => f.runtime.boards.armWait({ ref: board.ref, scope: input.scope, wait: input.wait, target: input.target, auto: input.auto }),
-        settle: input => f.runtime.boards.settleWait({ ref: board.ref, nodeId: input.node, wait: input.wait, outcome: input.outcome, onFailure: input.onFailure }), cancelStep: async () => undefined },
+      board: { arm: input => runBoardOf(f.runtime).armWait({ ref: board.ref, scope: input.scope, wait: input.wait, target: input.target, auto: input.auto }),
+        settle: input => runBoardOf(f.runtime).settleWait({ ref: board.ref, nodeId: input.node, wait: input.wait, outcome: input.outcome, onFailure: input.onFailure }), cancelStep: async () => undefined },
       sources: { command: () => undefined, commandOutput: async () => undefined, envelope: () => undefined, replyTo: () => undefined,
         pending: () => undefined, node: (id, node) => f.runtime.boards.get({ kind: "task-board", id, revision: 1 }).nodes.find(one => one.id === node), holds: () => true },
     });

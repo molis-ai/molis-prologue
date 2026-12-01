@@ -12,6 +12,7 @@ import { runtimeShutdown, runtimeListOpenWork, runtimeAcceptInjection } from "./
 import { applyToolReadiness } from "./system-tool-readiness.js";
 import { runtimeHeartbeats, runtimeSessions, runtimeCredentials, runtimeProbeModel, runtimeCreateSystemToolRunner } from "./runtime-facades.js";
 import { assertReady } from "./runtime-support.js";
+import { appBoards, type RunBoard } from "../../orchestration/core/index.js";
 import { ingestWebPage } from "../../source/core/index.js";
 import type { UsageEntry } from "../../model/core/index.js";
 import { type ExactRef, type ClockReading, assertClockAdvanced, validateClockReading } from "../../kernel/core/index.js";
@@ -59,6 +60,8 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
     background, waits, characters, memory, bindMemory, memoryCandidates, artifacts, sources,
     collections, functions, functionEngine, buildInvoker, makeMutator,
   } = scope;
+  // App 拿到的板只有 App 那一面：主流程那 13 个方法不在这个对象上。
+  const appFacing = appBoards(boards);
 
   const runtime: Runtime = {
     get identity() { return identity; },
@@ -111,7 +114,7 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
     },
 
     get boards() {
-      return boards;
+      return appFacing;
     },
 
     get delivery() {
@@ -368,7 +371,19 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
 
     shutdown: () => runtimeShutdown(scope),
   };
+  runBoards.set(runtime, boards);
   return runtime;
+}
+
+const runBoards = new WeakMap<Runtime, RunBoard>();
+/**
+ * 一个 Runtime 的主流程那一面，和装配根拿着的是同一个对象。仓库里的测试用它造「跑到一半进程没了」这类主流程才走得到的
+ * 现场；不从任何包入口导出，App 拿不到。
+ */
+export function runBoardOf(runtime: Runtime): RunBoard {
+  const run = runBoards.get(runtime);
+  if (run === undefined) throw new Error("This Runtime was not built here.");
+  return run;
 }
 
 /** `agent-start` 账上的键是规整过的（`agentStartKey`）；App 拿开跑时那一串原文来查、来放，也按同一条规整。 */

@@ -16,7 +16,7 @@
 | T2 主流程窄口 `RunBoard` | 主流程碰板只经一个口；只给主流程用的方法从 `runtime.boards` 收走 | T1 |
 | T3 绑定分级与工具 | `collaboration: { board, node? }`，工具分两级，新增 `board-open`，孩子挂板顶层时的权威链，一跑内换持有的格 | T2 |
 | T4 跨板 | `createRuntime({ boardAccess })`，跨板交办走 `board-plan` + `from`，删 `shareBoard` | T1、T3 |
-| T5 每格单独存 | 板头一行加每格一行，新增 `boards.remove(ref)` | T1、T2 |
+| T5 每格单独存 | 板头一行加每格一行，新增 `boards.remove(ref)`；续跑记录随那一格落盘、重启放回（T2 留下） | T1、T2 |
 | T6 起步加速 | 幂等一笔写、分叉不排父写队、身份记录不挡起跑 | 无 |
 
 合入顺序：#220 → T1 → T2 → T3 →（T4 ∥ T5）；T6 与重构无关，随时可插。T5 只依赖 T1、T2，所以 T2 合入之后 T5 就能和 T3 并行；T4 要等 T3。两个写手时：T2 之后一人做 T3 → T4，另一人做 T5。
@@ -52,3 +52,33 @@
 **验证。** `taskboard-open-add.test.ts`（每条拒绝断言码、说法和板不变），以及改过的板、协作、子任务、续跑测试；`board-shared.live.test.ts`、`taskboard-node.live.test.ts`、`registry-store.live.test.ts` 在真实 Node Host 上验键落盘和重开；`quality:ts` 全量。
 
 Work 换包要改的见 [taskboard-one-board](./slimming-batch-113-work-swap/taskboard-one-board.md)。
+
+## T2 主流程窄口 `RunBoard`
+
+**调用方现在能做什么。** 不变：App 能做的事、模型的板工具、主流程的行为都和 T1 一样。变的是谁够得着什么：App 拿到的 `runtime.boards` 只剩 App 那一面，主流程的 13 个方法运行时就不在上面。
+
+**调用链与写主人。** 板存储仍是唯一写主人（`orchestration/core/taskboard*.ts`）。装配根用 `createRunBoard` 建它，拿着的是主流程那一面 `RunBoard`（`TaskBoardStore` 再加 13 个方法）；`appBoards(run)` 收窄出一个只有 15 个方法的新对象，挂到 `runtime.boards`。主流程（composition 与编排模块里开跑、派子任务、续跑、等待、接续、停放、重启收账）只经 `RunBoard` 碰板；工具面同样经它（核位置要 `assertScope`）。
+
+| 面 | 谁拿着 | 方法 |
+|---|---|---|
+| `TaskBoardStore` | App（`runtime.boards`） | `open`、`add`、`rewire`、`reassign`、`handOver`、`retry`、`cancelBoard`、`report`、`transition`、`get`、`assignedTo`、`refs`、`attemptOf`、`page`、`subscribe` |
+| `RunBoard` | 装配根与主流程 | 上面 15 个，加 `hydrate`、`beginAttempt`、`bindAttempt`、`settleAttempt`、`reserveAttempt`、`armWait`、`settleWait`、`claimContinuation`、`releaseContinuation`、`beginContinuation`、`resume`、`abandonResume`、`assertScope` |
+
+**顺带修的三处（统筹点名）。**
+
+- **续跑记录用完就删。** 那一步开了尝试（续跑起来了）或被裁掉，记录就删。`abandonResume` 不再另查「这一代开过尝试没有」：开过尝试，记录已经不在。
+- **同时开同一个新键只长一张，第一次落盘失败也一样。** 等着的开板在前一次结束后再看一遍：还有在开的就接着等，没有了才自己开；最后一次看和开始开板之间没有 `await`。
+- **`keepFinished` 以第一次开为准。** 后来再开同一个键给别的值，回原来那张、不改、不报错（文档写明）。
+
+**续跑交回之后、起跑之前进程没了：归 T5。** 续跑记录只在本进程，重启后那一步停在「交回了孩子、没有尝试」，会挂住父步骤。T5 每格单独一行时把这条记录随那一格落盘，重启时一次尝试都没开过的就放回去；T2 不另开一份落盘。
+
+**删掉的。** 公开的 `createTaskBoardStore`（没有消费者；App 的板只经 Runtime 拿，没有第二个入口）；`TaskBoardStore` 上的 13 个主流程方法；`abandonResume` 里「这一代开过尝试」的判断；干净包夹具 `taskboard-recovery-consumer.mjs`（它经公开入口伪造中断的尝试，这条路已经没有；同样的现场在 `attempt-recovery.live.test.ts` 里经主流程那一面造，断言原样）。
+
+**四层（§3.7）。** 硬边界：主流程的方法不在 App 那一面（单一写主人）。插件、App 配置、终端用户：无新增。
+
+**测试怎么够到主流程那一面。** 板存储的单元测试用 `createRunBoard`；起了 Runtime 的测试要造「跑到一半进程没了」这类现场，用 `runBoardOf(runtime)`（`composition/core/runtime-handle.ts`，和装配根拿着的是同一个对象，不从任何包入口导出）。
+
+**验证。** `taskboard-open-add.test.ts`：`runtime.boards` 的键正好是那 15 个、13 个都不在；同键三次并发开、第一次落盘失败只长一张。其余测试只改了怎么拿到板，断言不动。
+
+Work 换包要改的见 [taskboard-run-board](./slimming-batch-113-work-swap/taskboard-run-board.md)。
+

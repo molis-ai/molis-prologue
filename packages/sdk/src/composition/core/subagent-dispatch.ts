@@ -14,7 +14,7 @@ import {
   type SubagentReport,
   type SubagentMemoryRecipe,
   type SubagentRequest,
-  type TaskBoardStore
+  type RunBoard
 } from "../../orchestration/core/index.js";
 import { type Session } from "../../session/core/index.js";
 import type { SystemToolAvailability, ToolRunner } from "../../tool/core/index.js";
@@ -237,7 +237,7 @@ export function subagentDispatcher(deps: {
   readonly collaborationHost?: CollaborationHost;
   /** The task boards, when this Runtime has them: a dispatch gives the child a step on the dispatching run's board. */
   readonly boards?: {
-    readonly store: TaskBoardStore;
+    readonly store: RunBoard;
     readonly limits: BoardLimits;
     readonly now: () => Promise<number>;
   };

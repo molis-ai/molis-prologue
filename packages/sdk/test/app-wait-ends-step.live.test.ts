@@ -6,6 +6,7 @@ import { createRuntime, type CheckerResult, type ConditionCheckers, type Runtime
 import { mintRef } from "../src/kernel/core/index.js";
 import { createNodeHost } from "../src/node.js";
 import { boardOf } from "./support/boards.js";
+import { runBoardOf } from "../src/composition/core/runtime-handle.js";
 
 /**
  * The App's wait that ends its step (docs/slices/app-wait-ends-step.md): a step nobody runs, a job the App watches through
@@ -113,13 +114,13 @@ it("AWE-04: only the App ends a step with a wait, only on a step nobody runs, an
     await expect(f.arm("job-1", {}, "agent")).rejects.toMatchObject({ code: "WAIT_CONDITION_INVALID" });
     // A step a run works on.
     const board = f.board.ref;
-    await f.runtime.boards.beginAttempt({ ref: board, expectedVersion: f.runtime.boards.get(board).version, nodeId: "job-2",
+    await runBoardOf(f.runtime).beginAttempt({ ref: board, expectedVersion: f.runtime.boards.get(board).version, nodeId: "job-2",
       attempt: { session: f.session.ref, requestKey: "busy" }, atMs: Date.now() });
     await expect(f.arm("job-2")).rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });
     expect([f.runtime.waits.list(), f.step("job-2").wait]).toEqual([[], undefined]);
 
     const { wait } = await f.arm("job-1");
-    await expect(f.runtime.boards.beginAttempt({ ref: board, expectedVersion: f.runtime.boards.get(board).version, nodeId: "job-1",
+    await expect(runBoardOf(f.runtime).beginAttempt({ ref: board, expectedVersion: f.runtime.boards.get(board).version, nodeId: "job-1",
       attempt: { session: f.session.ref, requestKey: "takes-it-on" }, atMs: Date.now() })).rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });
     // Through the start path too: the step is handed to the session, and the board still refuses the attempt.
     await f.runtime.boards.handOver({ ref: board, nodeId: "job-3", from: undefined, to: f.session.ref, note: "交给这项工作", atMs: Date.now() });
@@ -163,9 +164,9 @@ it("AWE-07: on reopen, a wait that ended while the board still held it ends the 
     const { wait } = await f.arm("job-1", { on: [{ kind: "node", board: f.board.ref.id, node: "done" }] });
     // A crash between the wait's end and the board's: a step still holds the wait that is over.
     const scope = (node: string) => ({ node, generation: f.step(node).generation });
-    await f.runtime.boards.armWait({ ref: f.board.ref, scope: scope("job-2"), wait: wait.ref, target: f.session.ref, auto: true, ends: true });
+    await runBoardOf(f.runtime).armWait({ ref: f.board.ref, scope: scope("job-2"), wait: wait.ref, target: f.session.ref, auto: true, ends: true });
     // A crash between the board's write and the wait's: a step holds a wait that was never written.
-    await f.runtime.boards.armWait({ ref: f.board.ref, scope: scope("job-3"), wait: mintRef("wait", "nowhere"), target: f.session.ref, auto: true, ends: true });
+    await runBoardOf(f.runtime).armWait({ ref: f.board.ref, scope: scope("job-3"), wait: mintRef("wait", "nowhere"), target: f.session.ref, auto: true, ends: true });
     await f.reopen();
     expect([f.step("job-2").state, f.step("job-2").wait, f.step("job-2").endedAtMs]).toEqual(["succeeded", undefined, wait.settledAtMs]);
     expect([f.step("job-3").state, f.step("job-3").wait, f.step("job-3").continuation]).toEqual(["running", undefined, undefined]);
