@@ -516,18 +516,18 @@ describe("对账出口：人裁定再排一次或作罢，从不自动再派", (
 });
 
 describe("并发与竞态：叫停、裁定、落盘失败都不被吞", () => {
-  /** A queue whose clock can be held, to land a call while the queue is awaiting it. */
+  /** A queue whose next clock read can be held, to land other calls while that one is waiting on it. */
   const gated = (runner: QueueDeps["runner"], store?: TaskRowStore) => {
     let ids = 0, hold: Promise<void> | undefined, entered: (() => void) | undefined;
     const queue = createLocalQueue({
       newId: () => `g-${String((ids += 1))}`, detached: () => false, runner, arm: () => () => undefined,
-      now: async () => { if (hold !== undefined) { entered?.(); await hold; } return NOW; },
+      now: async () => { const held = hold; if (held !== undefined) { hold = undefined; entered?.(); await held; } return NOW; },
       ...(store === undefined ? {} : { store }),
     });
     const gate = () => {
       let release!: () => void;
       const reached = new Promise<void>((resolve) => { entered = resolve; });
-      hold = new Promise<void>((resolve) => { release = () => { hold = undefined; resolve(); }; });
+      hold = new Promise<void>((resolve) => { release = resolve; });
       return { reached, release };
     };
     return { queue, gate };
@@ -597,6 +597,93 @@ describe("并发与竞态：叫停、裁定、落盘失败都不被吞", () => {
     expect(tries).toBe(1);
     failPuts = false;
     expect((await queue.cancel(one.ref)).state).toBe("cancelled");
+  });
+
+  it("**陈旧的再排不跨过一整跑**：等钟的那段时间里它又跑过一次、又进了对账，这个再排原样回", async () => {
+    let tries = 0;
+    const { queue, gate } = gated(async () => { tries += 1; throw uncertain(); });
+    const one = await queue.enqueue(ask({ maxAttempts: 1 }));
+    await queue.tick(NOW + 1_000);
+    const held = gate();
+    const stale = queue.resolveReconcile(one.ref, "retry");
+    await held.reached;
+    await queue.resolveReconcile(one.ref, "retry");
+    await queue.tick(NOW + 1_000);
+    expect(queue.get(one.ref)).toMatchObject({ state: "reconcile-required", runs: 2 });
+    held.release();
+    expect((await stale).state).toBe("reconcile-required");
+    await queue.tick(NOW + 10_000_000);
+    expect([queue.get(one.ref)?.state, tries]).toEqual(["reconcile-required", 2]);
+  });
+
+  /** A row store whose writes can be made to fail, or held until the test lets them go. */
+  const flakyRows = () => {
+    const disk = rows();
+    let mode: "ok" | "fail" | "hold" = "ok", reached: (() => void) | undefined, letGo: ((error: Error) => void) | undefined;
+    const store: TaskRowStore = {
+      ...disk,
+      put: async (row) => {
+        if (mode === "fail") throw new Error("disk full");
+        if (mode === "hold") {
+          mode = "ok";
+          reached?.();
+          await new Promise<never>((_, reject) => { letGo = reject; });
+        }
+        await disk.put(row);
+      },
+    };
+    const holdNext = () => {
+      mode = "hold";
+      return new Promise<void>((resolve) => { reached = resolve; });
+    };
+    return { disk, store, holdNext, fail: (on: boolean) => { mode = on ? "fail" : "ok"; }, reject: (error: Error) => letGo?.(error) };
+  };
+
+  it("**取消写不下去**：照实失败、仍排着（盘上也是）；写下去了才算取消，重启读回来也不跑", async () => {
+    const io = flakyRows();
+    const first = bench({ store: io.store });
+    const one = await first.queue.enqueue(ask());
+    io.fail(true);
+    await expect(first.queue.cancel(one.ref)).rejects.toThrow("disk full");
+    expect([first.queue.get(one.ref)?.state, io.disk.seen.get(one.ref.id)?.state]).toEqual(["queued", "queued"]);
+    io.fail(false);
+    expect((await first.queue.cancel(one.ref)).state).toBe("cancelled");
+    const second = bench({ store: io.store });
+    await second.queue.hydrate();
+    await second.queue.tick(NOW + 10_000);
+    expect([second.queue.find("nightly")?.state, first.ran.length + second.ran.length]).toEqual(["cancelled", 0]);
+  });
+
+  it("**开跑写不下去时被叫停**：取消先落盘、次数全退回，重启读回来不跑；连取消也写不下去就照实回到排着", async () => {
+    const io = flakyRows();
+    const first = bench({ store: io.store });
+    const one = await first.queue.enqueue(ask({ maxAttempts: 3 }));
+    let reached = io.holdNext();
+    let ticking = first.queue.tick(NOW + 1_000);
+    await reached;
+    expect((await first.queue.cancel(one.ref)).state).toBe("running");
+    io.reject(new Error("disk full"));
+    await ticking;
+    expect(first.queue.get(one.ref)).toMatchObject({ state: "cancelled", attempts: 0, runs: 0 });
+    expect(io.disk.seen.get(one.ref.id)?.state).toBe("cancelled");
+    const second = bench({ store: io.store });
+    await second.queue.hydrate();
+    await second.queue.tick(NOW + 10_000);
+    expect([second.queue.find("nightly")?.state, first.ran.length + second.ran.length]).toEqual(["cancelled", 0]);
+
+    const other = await first.queue.enqueue(ask({ key: "other", maxAttempts: 3 }));
+    reached = io.holdNext();
+    ticking = first.queue.tick(NOW + 1_000);
+    await reached;
+    await first.queue.cancel(other.ref);
+    io.fail(true);
+    io.reject(new Error("disk full"));
+    await expect(ticking).rejects.toThrow("disk full");
+    io.fail(false);
+    expect(first.queue.get(other.ref)).toMatchObject({ state: "queued", attempts: 0, runs: 0 });
+    expect(io.disk.seen.get(other.ref.id)?.state).toBe("queued");
+    expect((await first.queue.cancel(other.ref)).state).toBe("cancelled");
+    expect(first.ran).toHaveLength(0);
   });
 });
 
