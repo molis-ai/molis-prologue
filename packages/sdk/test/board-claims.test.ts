@@ -136,6 +136,7 @@ describe("派子任务时给它一个步骤（node）", () => {
         call("p5", "dispatch-subagent", { instruction: "fix b", tools: ["read"], idempotencyKey: "b1", node: "b" }),
         say("did nothing about b"),
         call("p6", "board-read", { board: id, node: "b" }),
+        // It is the parent's again, right under root and nothing runs it: the parent finishes it itself.
         lazy(() => call("p7", "board-report", { board: id, version: version(), node: "b", note: "finished b myself", state: "running" })),
         report("p8", "b", "succeeded"),
         // No node named: a new step under the parent's own, for this child.

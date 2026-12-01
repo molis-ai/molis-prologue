@@ -124,7 +124,7 @@ describe("COLLAB-01 开跑前核对：核不过这一次起不来，不出网、
         const error = await failure(() => start(session, "k-check", collaboration));
         expect(error.code, JSON.stringify(collaboration)).toBe(code);
       };
-      await refuse({ board: id }, "AGENT_START_INVALID");
+      await refuse({ board: id, node: "" }, "AGENT_START_INVALID");
       await refuse({ board: "", node: "mine" }, "AGENT_START_INVALID");
       await refuse("mine", "AGENT_START_INVALID");
       await refuse(["mine"], "AGENT_START_INVALID");
@@ -348,7 +348,6 @@ describe("COLLAB-03 绑定的跑每次改图都带着它那一代：节点换手
       const session = await runtime.sessions.create();
       const board = await boardOf(runtime.boards, { keepFinished: 5, nodes: [
         { id: "root", title: "root", ...NODE, assignee: session.ref },
-        { id: "step", title: "step", ...NODE, assignee: session.ref },
       ] });
       const id = board.ref.id;
       const versionOf = (text: string) => Number(/at version (\d+)/.exec(text)?.[1]);
@@ -356,16 +355,16 @@ describe("COLLAB-03 绑定的跑每次改图都带着它那一代：节点换手
       turns.push(call("t1", "board-read", { board: id }));
       const handle = onResults([
         (text) => {
-          turns.push(call("t2", "board-report", { board: id, version: versionOf(text), node: "step", note: "started", state: "running" }));
+          turns.push(call("t2", "board-report", { board: id, version: versionOf(text), node: "root", note: "started" }));
         },
         () => {
-          // root 交给了别的会话：权威换手，代次 +1。run 里 step 的负责人没变，所以挡下它的只可能是代次。
+          // root 交给了别的会话：权威换手，代次 +1。这一跑只报得了它持着的 root，挡下它的是代次。
           // 改图落盘之后才换进内存，换手此刻还没生效；但同一张板的改动排成一列，下一次报告排在它后面，
           // 那时板正好比现在高一版——模型拿的是换手之后的版本，版本对得上。
           const before = runtime.boards.get(board.ref).version;
           void runtime.boards.handOver({ ref: board.ref, expectedVersion: before, nodeId: "root",
             from: session.ref, to: mintRef("session", "someone-else"), note: "taken over", atMs: 5 });
-          turns.push(call("t3", "board-report", { board: id, version: before + 1, node: "step", note: "after the hand-over", state: "succeeded" }), say("done"));
+          turns.push(call("t3", "board-report", { board: id, version: before + 1, node: "root", note: "after the hand-over", state: "succeeded" }), say("done"));
         },
       ]);
       const { run } = await start(session, "k-scope", { board: id, node: "root" });
@@ -377,10 +376,10 @@ describe("COLLAB-03 绑定的跑每次改图都带着它那一代：节点换手
       expect(results[1]).not.toMatch(/TASKBOARD_/);
       expect(results[2]).toMatch(/TASKBOARD_STALE_GENERATION/);
       const after = runtime.boards.get(board.ref);
-      const step = after.nodes.find((node) => node.id === "step")!;
-      expect(step.state).toBe("running");
-      expect(step.reports.map((one) => one.note)).toEqual(["started"]);
-      expect(after.nodes.find((node) => node.id === "root")?.generation).toBe(2);
+      const root = after.nodes.find((node) => node.id === "root")!;
+      expect(root.state).toBe("running");
+      expect(root.reports.map((one) => one.note)).toEqual(["started", "taken over"]);
+      expect(root.generation).toBe(2);
     } finally {
       await runtime.shutdown();
     }
@@ -424,7 +423,7 @@ function toolNamesIn(body: string): readonly string[] {
   return ((JSON.parse(body) as { readonly tools?: readonly { readonly name: string }[] }).tools ?? []).map((tool) => tool.name);
 }
 
-const BOUND_ONLY = ["dispatch-subagent", "board-plan", "board-revise", "board-report", "board-wait", "session-send", "session-inject"];
+const BOUND_ONLY = ["board-open", "dispatch-subagent", "board-plan", "board-revise", "board-report", "board-wait", "session-send", "session-inject"];
 
 describe("COLLAB-06 没绑节点的跑里协作工具不进名单；绑了的都在", () => {
   it("没绑：board-read 在、四个协作工具不在；绑了：全在。点名这些工具的角色在没绑的跑里照样冻得出来（只是模型看不见）", async () => {
@@ -508,6 +507,76 @@ describe("COLLAB-07 绕过名单直调协作工具：没绑报 TASKBOARD_NOT_BOU
       const reached = await failure(() => call("dispatch-subagent", { instruction: "x", tools: [], idempotencyKey: "k" }));
       expect(reached.code).not.toBe("TASKBOARD_NOT_BOUND");
       expect(calls).toEqual(["read", "dispatch"]);
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it("绑了板、没持步骤（T3）：改图的照常进执行体；要持步骤的五样报 TASKBOARD_NOT_BOUND、零调用；没接 board-open 的执行体报 TOOL_UNAVAILABLE", async () => {
+    const { runtime } = await harness([]);
+    try {
+      const calls: string[] = [];
+      const surface = {
+        plan: async () => { calls.push("plan"); throw new Error("stub"); },
+        read: async () => { calls.push("read"); return { version: 1, nodes: [], cursor: undefined }; },
+        add: async () => { calls.push("add"); throw new Error("stub"); },
+        rewire: async () => { calls.push("rewire"); throw new Error("stub"); },
+        reassign: async () => { calls.push("reassign"); throw new Error("stub"); },
+        abandon: async () => { calls.push("abandon"); throw new Error("stub"); },
+        report: async () => { calls.push("report"); throw new Error("stub"); },
+      };
+      const runner = createSystemToolRunner({
+        workspace: runtime.workspace,
+        pendings: runtime.effects.pendings,
+        ignore: createIgnoreRules(),
+        now: () => runtime.readClock(),
+        board: surface as never,
+        dispatchSubagent: (async () => { calls.push("dispatch"); throw new Error("stub"); }) as never,
+        orchestration: {
+          send: async () => { calls.push("send"); throw new Error("stub"); },
+          inject: async () => { calls.push("inject"); throw new Error("stub"); },
+        } as never,
+        collaboration: () => undefined,
+        boundBoard: "b",
+      });
+      const abort = { requested: () => false, subscribe: () => () => undefined };
+      const call = (name: string, args: Record<string, unknown>) =>
+        runner({ registration: runtime.systemTools.find((one) => one.name === name)!.registration, args, abort });
+      for (const [name, args] of [
+        ["board-report", { board: "b", version: 1, node: "n", note: "x" }],
+        ["board-wait", { on: [{ kind: "node", board: "b", node: "n" }], reason: "x" }],
+        ["dispatch-subagent", { instruction: "x", tools: [], idempotencyKey: "k" }],
+        ["session-send", { to: "s", kind: "notice", body: "hi", idempotencyKey: "k" }],
+        ["session-inject", { session: "s", text: "hi", idempotencyKey: "k" }],
+      ] as const) {
+        const error = await failure(() => call(name, args));
+        expect(error.code, name).toBe("TASKBOARD_NOT_BOUND");
+      }
+      expect(calls).toEqual([]);
+      expect((await failure(() => call("board-open", { node: "n" }))).code).toBe("TOOL_UNAVAILABLE");
+      await failure(() => call("board-plan", { nodes: [{ id: "n", title: "n", dependsOn: [], onFailure: "block-for-human" }] }));
+      await failure(() => call("board-revise", { board: "b", version: 1, node: "n", change: "abandon", note: "x" }));
+      expect(calls).toEqual(["plan", "abandon"]);
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+});
+
+describe("开场告诉模型绑了哪张板、持哪一步（T3）", () => {
+  it("持一步：动态区一行写板和那一步；只绑板：写没持步骤；没绑：没有这一行", async () => {
+    const { runtime, probe, start } = await harness([say("held"), say("board"), say("plain")]);
+    try {
+      const session = await runtime.sessions.create();
+      const board = await boardOf(runtime.boards, { keepFinished: 5, nodes: [{ id: "root", title: "root", ...NODE, assignee: session.ref }] });
+      const id = board.ref.id;
+      await finished((await start(session, "k-held", { board: id, node: "root" })).run);
+      await finished((await start(session, "k-board", { board: id })).run);
+      await finished((await start(session, "k-plain", undefined)).run);
+      const [held, onlyBoard, plain] = probe.bodies ?? [];
+      expect(held).toContain(`Task board \\"${id}\\"; you hold step \\"root\\".`);
+      expect(onlyBoard).toContain(`Task board \\"${id}\\"; you hold no step.`);
+      expect(plain).not.toContain("Task board");
     } finally {
       await runtime.shutdown();
     }

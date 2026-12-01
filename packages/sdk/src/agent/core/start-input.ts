@@ -388,12 +388,13 @@ export interface FrozenStart {
     }[];
   };
   /**
-   * 这一跑绑的任务图节点（`startAgentRun({ collaboration })`）。没绑就没有这一栏，旧指纹不变。
+   * 这一跑绑的任务图板与开跑时持的节点（`startAgentRun({ collaboration })`）。没绑就没有这一栏，旧指纹不变；
+   * 只绑板时没有 `node`。
    *
    * **进同一份开始指纹**：相同开始键换了板或节点，等于换了这一跑能改哪张图，是冲突不是复用。
    * 代次不在这里：它是开尝试那一刻读的，不是配方的一部分。
    */
-  readonly collaboration?: { readonly board: string; readonly node: string };
+  readonly collaboration?: { readonly board: string; readonly node?: string };
   /** 内容指纹。幂等键碰撞时用它判「同键不同内容」。 */
   readonly fingerprint: string;
 }
@@ -545,8 +546,8 @@ export function freezeStart(input: {
       readonly posture: SandboxPosture;
     }[];
   };
-  /** 绑的任务图节点；已在准入时冻成只含 board 与 node 的副本。 */
-  readonly collaboration?: { readonly board: string; readonly node: string };
+  /** 绑的任务图板与（可选的）节点；已在准入时冻成只含 board 与 node 的副本。 */
+  readonly collaboration?: { readonly board: string; readonly node?: string };
 }): FrozenStart {
   const { start } = input;
   // 装配根在没给时已经铸了一个；直接调用这里的得自己给。

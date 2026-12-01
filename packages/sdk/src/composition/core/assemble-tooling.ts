@@ -166,6 +166,7 @@ export function assembleToolDeps(
       ...(at.session === undefined ? {} : { session: at.session }),
       ...(at.name === undefined ? {} : { name: at.name }),
       ...(at.collaboration === undefined ? {} : { collaboration: at.collaboration }),
+      ...(at.openStep === undefined ? {} : { open: at.openStep }),
       now: async () => (await scope.runtime.readClock()).wallTimeMs,
     }),
     mutator: at.rootRef === undefined ? undefined : scope.runtime.createMutator({

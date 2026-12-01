@@ -88,6 +88,7 @@ export function createSystemToolRunner(input: SystemToolInput): ToolRunner {
       case "board-read":
       case "board-revise":
       case "board-report":
+      case "board-open":
         return collaboration.board(call);
       case "board-wait":
         return collaboration.boardWait(call);

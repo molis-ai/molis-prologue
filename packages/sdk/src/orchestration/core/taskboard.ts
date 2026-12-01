@@ -51,6 +51,7 @@ function appFace(repository: BoardRepository, editing: BoardEditing, ownership: 
     reassign: ownership.reassign,
     handOver: ownership.handOver,
     retry: ownership.retry,
+    abandon: ownership.abandon,
     cancelBoard: ownership.cancelBoard,
     report: progress.report,
     transition: progress.transition,
@@ -69,7 +70,7 @@ function appFace(repository: BoardRepository, editing: BoardEditing, ownership: 
  */
 export function appBoards(run: RunBoard): TaskBoardStore {
   return {
-    open: run.open, add: run.add, rewire: run.rewire, reassign: run.reassign, handOver: run.handOver, retry: run.retry,
+    open: run.open, add: run.add, rewire: run.rewire, reassign: run.reassign, handOver: run.handOver, retry: run.retry, abandon: run.abandon,
     cancelBoard: run.cancelBoard, report: run.report, transition: run.transition,
     get: run.get, assignedTo: run.assignedTo, refs: run.refs, attemptOf: run.attemptOf, page: run.page, subscribe: run.subscribe,
   };

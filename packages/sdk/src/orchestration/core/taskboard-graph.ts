@@ -90,7 +90,7 @@ export const handedOff = (node: TaskNode): TaskNode => {
  * 一个没做成的节点回到「还没开工」：换代（`handedOff`），上一次的结束时刻不留——它还没结束。
  */
 export const restarted = (node: TaskNode): TaskNode => {
-  const { endedAtMs: _ended, ...rest } = handedOff(node);
+  const { endedAtMs: _ended, abandoned: _putDown, ...rest } = handedOff(node);
   return { ...rest, state: "not-started" };
 };
 export const wouldCycle = (
@@ -190,13 +190,14 @@ export const moveTo = (held: Held, nodeId: string, to: NodeState, atMs?: number)
     // **A step is done only when the steps under it are**: all finished, none failed.
     const under = [...held.nodes.values()].filter((one) => one.parent === node.id);
     const open = under.filter((one) => !isTerminal(one.state)).map((one) => one.id);
-    const failed = under.filter((one) => one.state === "failed").map((one) => one.id);
+    // A failed step that was put down (`abandon`) no longer keeps the one above it from succeeding.
+    const failed = under.filter((one) => one.state === "failed" && one.abandoned === undefined).map((one) => one.id);
     if (open.length > 0 || failed.length > 0) {
       throw createPrologueError(
         "TASKBOARD_CONFLICT",
         open.length > 0
           ? `"${node.id}" still has unfinished steps under it (${open.join(", ")}); it cannot succeed yet. Nothing changed.`
-          : `A step under "${node.id}" failed (${failed.join(", ")}); it cannot succeed. Nothing changed.`,
+          : `A step under "${node.id}" failed (${failed.join(", ")}); it cannot succeed until that step is put down (board-revise change "abandon") or retried (by the app), or report "${node.id}" failed too. Nothing changed.`,
       );
     }
   }
