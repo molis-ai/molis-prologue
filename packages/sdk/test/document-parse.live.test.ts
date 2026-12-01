@@ -343,10 +343,23 @@ describe("官方默认件：基础文本解析器（D-46）", () => {
     expect(await parseText(utf8("x".repeat(10)), "text/plain", 10)).toMatchObject({ text: "x".repeat(10), truncated: false });
   });
 
-  it("空文件或只有空白：按合同是失败，不交回空文本", async () => {
-    for (const bytes of [new Uint8Array(0), utf8(" \n\t "), Uint8Array.from([0xef, 0xbb, 0xbf])]) {
-      await expect(parseText(bytes, "text/plain")).rejects.toMatchObject({ code: "RESOURCE_PARSE_FAILED" });
+  it("整份只有空白才算失败：开头一大段空白、后面有字的照常交回", async () => {
+    for (const bytes of [new Uint8Array(0), utf8(" \n\t "), Uint8Array.from([0xef, 0xbb, 0xbf]), utf8(" ".repeat(1_000))]) {
+      await expect(parseText(bytes, "text/plain", 10)).rejects.toMatchObject({ code: "RESOURCE_PARSE_FAILED" });
     }
+    const late = await parseText(utf8(`${" ".repeat(1_000)}x`), "text/plain", 10);
+    expect(late.truncated).toBe(true);
+    expect(late.text.startsWith(" ".repeat(10))).toBe(true);
+  });
+
+  it("截断不切开代理对：半个 emoji 不进结果", async () => {
+    const emoji: DocumentParser = { mediaTypes: ["text/plain"], parse: async () => ({ text: "a😀b" }) };
+    const held = await parseDocument({ parser: emoji, bytes: utf8("x"), mediaType: "text/plain", limits: { maxChars: 2, maxBytes: 16 } });
+    expect(held.truncated).toBe(true);
+    expect(held.text.startsWith("a\n…[truncated")).toBe(true);
+    expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(held.text)).toBe(false);
+    const whole = await parseDocument({ parser: emoji, bytes: utf8("x"), mediaType: "text/plain", limits: { maxChars: 3, maxBytes: 16 } });
+    expect(whole.text.startsWith("a😀\n…[truncated")).toBe(true);
   });
 
   it("装进槽才算有；不装照旧 unavailable", async () => {

@@ -266,6 +266,11 @@ describe("官方默认件：词表护栏（D-46）", () => {
     expect(probe.prepareCount).toBe(1);
   });
 
+  it("报的编号按 App 给的那份数组算，空白词也占号", async () => {
+    const { seen } = await agentRun({ rails: [createTermGuardrail({ name: "t", terms: ["  ", "nope", "42"] })] });
+    expect(tripped(seen)?.why).toContain("term #3");
+  });
+
   it("没命中、或词表只有空白：照常放行", async () => {
     for (const terms of [["forbidden"], ["", "   "]]) {
       const { seen, run } = await agentRun({ rails: [createTermGuardrail({ name: "t", terms })] });

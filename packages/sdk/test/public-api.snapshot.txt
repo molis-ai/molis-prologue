@@ -3891,7 +3891,7 @@ export declare function createSameModelCompactor(input: SameModelCompactorInput)
 context/plugin/same-model-compactor.d.ts :: SameModelCompactorInput
 export interface SameModelCompactorInput {
     readonly sessions: () => CompactionModelSessions;
-    readonly target: ModelTarget;
+    readonly target: ModelTarget | (() => ModelTarget);
     readonly prompt?: string;
     readonly timeoutMs?: number;
 }

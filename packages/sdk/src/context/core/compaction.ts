@@ -381,6 +381,29 @@ export function utf8ByteLength(text: string): number {
   return new TextEncoder().encode(text).byteLength;
 }
 
+const SUMMARY_TRUNCATED_MARK = "\n…[summary truncated]";
+
+/**
+ * 把一份生成的摘要夹到**包装之后**仍不超 `MAX_COMPACTION_SUMMARY_BYTES`——循环核的正是
+ * `wrapGeneratedSummary(summary)` 的字节数，这里是那条上限的同一个真相。没超就原样交回；
+ * 超了按字符切（不切开一个字），末尾标明截过。
+ */
+export function clampGeneratedSummary(summary: string): string {
+  const overhead = utf8ByteLength(wrapGeneratedSummary(""));
+  if (overhead + utf8ByteLength(summary) <= MAX_COMPACTION_SUMMARY_BYTES) return summary;
+  const room = MAX_COMPACTION_SUMMARY_BYTES - overhead - utf8ByteLength(SUMMARY_TRUNCATED_MARK);
+  const encoder = new TextEncoder();
+  let bytes = 0;
+  let cut = 0;
+  for (const char of summary) {
+    const size = encoder.encode(char).byteLength;
+    if (bytes + size > room) break;
+    bytes += size;
+    cut += char.length;
+  }
+  return `${summary.slice(0, cut)}${SUMMARY_TRUNCATED_MARK}`;
+}
+
 /**
  * 压缩元数据上的出处。只留有界引用：工具名与调用 id、授权根内的相对路径
  * （中文等任意文字的名字照留）。绝对路径、家目录、越根的 `..`（不论藏在

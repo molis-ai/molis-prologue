@@ -212,7 +212,7 @@ Adapter 只实现某个已有 Port，不在适配器里长出第二套领域规�
 | `agent-loop` | ✅ 收一份 `AgentLoop`。入参分**五组**（往哪儿发 / 发什么 / 活谁干 / 谁在拦 / 结果往哪儿走）——平铺成二十个字段的时候这一层当不了合同 |
 | `context-compaction` | ✅ 收一份 `ContextCompactor`，已接到循环和分支摘要（两件事共用一个摘要器）。保留完全可替换能力，同时提供**可选官方标准默认件**（同模型压缩器 `createSameModelCompactor({ sessions, target })`，`D-46`）；窗口尚能容纳时，压缩偶发抖动默认不杀 Run（`continueWhenCompactionFails` 默认 `true`，仅记事件）；显式关闭且触发真溢出时才作为明确失败，绝不悄悄丢掉一半历史 |
 | `collaboration` | ✅ 收一份 `SessionControlSurface`。窄口是把 `startAgentRun` 里那三个回调（编排面 / 派子任务 / 调技能）抽出来才有的。**关掉不回落**：干脆不给执行器，那七个 `session-*` 于是报 `TOOL_UNAVAILABLE`——工具仍在闭集里，只是「这台 Runtime 没接」 |
-| `document-parser` | ✅ 收一串 `DocumentParser`。保留可替换能力，同时提供**可选官方标准默认件**（纯文本 / Markdown / JSON 基础解析器 `createBasicTextDocumentParser()`，`D-46`）；显式关闭或未装配时照实报 `unavailable`、解析次数为零 |
+| `document-parser` | ✅ 收一串 `DocumentParser`。保留可替换能力，同时提供**可选官方标准默认件**（纯文本 / Markdown / JSON 基础解析器 `createBasicTextDocumentParser()`，`D-46`；**经 Runtime 槽暂不可达 `.txt` / `.md` / `.json`**——Host 按后缀只认图片与 PDF，需 Host 后缀映射，见 [未做清单](docs/slices/slimming-batch-113-work-swap/not-done.md)）；显式关闭或未装配时照实报 `unavailable`、解析次数为零 |
 | `exporter` | ✅ 收一份 `AuditExporter`。审计投影往外送：每一跑的脱敏时间线和 Runtime 自身的失败记录成批交给它；**送出前再脱敏一遍**（无密钥无裸路径），炸了只记 `exporter-failed`、不改业务结果、不递归。**SDK 不带后端**（内置 `createLineExporter` 只做 JSONL 序列化，I/O 由 App 的 `emit` 出）；没挂就报 `unavailable`，调用次数为零 |
 
 **槽名决定 `impl` 的类型**（`SlotImplementations`），传错槽在编译期就红。

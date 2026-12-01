@@ -112,11 +112,20 @@ export async function parseDocument(input: {
     );
   }
   const overLimit = held.text.length > limits.maxChars;
+  // 切点落在代理对中间就往回退一个码元：半个 emoji 会变成一个坏字符。
+  const cut =
+    overLimit && limits.maxChars > 0 && isHighSurrogate(held.text.charCodeAt(limits.maxChars - 1))
+      ? limits.maxChars - 1
+      : limits.maxChars;
   return Object.freeze({
     text: overLimit
-      ? `${held.text.slice(0, limits.maxChars)}\n…[truncated: this document was cut at ${limits.maxChars} characters]`
+      ? `${held.text.slice(0, cut)}\n…[truncated: this document was cut at ${limits.maxChars} characters]`
       : held.text,
     truncated: overLimit,
     pages: typeof held.pages === "number" ? held.pages : undefined,
   });
+}
+
+function isHighSurrogate(code: number): boolean {
+  return code >= 0xd800 && code <= 0xdbff;
 }
