@@ -22,7 +22,7 @@ const HOST_CAGE = [
   'workspace-watch.live.test.ts',
   'resource-intake.live.test.ts',
   'host-storage.live.test.ts',
-  'host-storage-pagination.live.test.ts',
+  'host-storage-reads.live.test.ts',
   'host-storage-concurrency.live.test.ts',
 ].map(file => `packages/sdk/test/${file}`);
 // `pnpm quality:ts -- …` 会把字面的 `--` 传进来，忽略它。
