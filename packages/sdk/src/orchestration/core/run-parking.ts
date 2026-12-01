@@ -13,7 +13,7 @@ import type { EffectChain } from "../../effect-policy/core/index.js";
 import { sessionTreeDescendants } from "./session-tree.js";
 import type { BackgroundRegistry } from "./background.js";
 import type { SubagentRegistry } from "./subagent.js";
-import type { TaskBoardStore } from "./taskboard.js";
+import type { RunBoard } from "./taskboard.js";
 import type { ScopedStorage } from "../../runtime/core/index.js";
 import { parkRunRecord, type Run } from "../../session/core/index.js";
 import { closeInterruptedAttempt, runsWithUnknownWrites, type UnknownWritesCheck } from "./attempt-recovery.js";
@@ -43,7 +43,7 @@ export function createParkedRuns(): ParkedRuns {
 }
 
 /** 一跑在板上绑着、还在 `running` 的那次尝试（停放时记下的就是它）。没有就是 `undefined`。 */
-export function runningAttemptOf(boards: TaskBoardStore, run: ExactRef<"run">) {
+export function runningAttemptOf(boards: RunBoard, run: ExactRef<"run">) {
   const at = boards.attemptOf(run);
   if (at === undefined) return undefined;
   const node = boards.get(at.board).nodes.find((one) => one.id === at.node);
@@ -59,7 +59,7 @@ export function runningAttemptOf(boards: TaskBoardStore, run: ExactRef<"run">) {
  * 的记录照旧留着，可以 `recoverRun` 关掉。同一跑再来一次不再动任何东西。
  */
 export async function releaseParkedRun(
-  input: { readonly boards: TaskBoardStore; readonly parked: ParkedRuns; readonly atMs: number; readonly unknownWrites: UnknownWritesCheck },
+  input: { readonly boards: RunBoard; readonly parked: ParkedRuns; readonly atMs: number; readonly unknownWrites: UnknownWritesCheck },
   run: ExactRef<"run">,
 ): Promise<void> {
   const held = runningAttemptOf(input.boards, run);
@@ -75,7 +75,7 @@ export async function releaseParkedRun(
  * 题已经过期或取消了，这一跑就不再等它：板上按被截断那样收账（`releaseParkedRun`），不再挡着。
  */
 export function parkedRunCheck(
-  input: { readonly parked: ParkedRuns; readonly effects: EffectChain; readonly boards: TaskBoardStore; readonly readClock: () => Promise<ClockReading>;
+  input: { readonly parked: ParkedRuns; readonly effects: EffectChain; readonly boards: RunBoard; readonly readClock: () => Promise<ClockReading>;
     readonly unknownWrites: UnknownWritesCheck },
   sessionId: string,
 ): Promise<void> | undefined {
@@ -122,7 +122,7 @@ export async function parkWaitingRuns(input: {
   readonly effects: EffectChain;
   readonly subagents: SubagentRegistry;
   readonly background: BackgroundRegistry;
-  readonly boards: TaskBoardStore;
+  readonly boards: RunBoard;
   readonly store: ScopedStorage;
   readonly parked: ParkedRuns;
   readonly ledgerFailures: AuditEntry[];

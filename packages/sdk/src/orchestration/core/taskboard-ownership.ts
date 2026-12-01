@@ -2,7 +2,7 @@ import { isTerminal } from "./taskboard-contract.js";
 import {
   createPrologueError
 } from "../../kernel/core/index.js";
-import { boundedNote, describeAssignee, inputRefs, type BoardAssignee, type NodeReport, type TaskBoardStore, type TaskNode } from './taskboard-contract.js';
+import { boundedNote, describeAssignee, inputRefs, type BoardAssignee, type NodeReport, type RunBoard, type TaskBoardStore, type TaskNode } from './taskboard-contract.js';
 import { checkScope, handedOff, normalize, restarted, view } from './taskboard-graph.js';
 import type { BoardRepository } from './taskboard-repository.js';
 export class BoardOwnership {
@@ -90,7 +90,7 @@ export class BoardOwnership {
       return view(held);
     });
   };
-  resume: TaskBoardStore['resume'] = async (input) => {
+  resume: RunBoard['resume'] = async (input) => {
     const { serially, guard, save, announce, limitsOf } = this.repository;
     return serially(input.ref.id, async () => {
       const held = guard(input.ref, undefined, [input.nodeId]);
@@ -117,7 +117,7 @@ export class BoardOwnership {
       return view(held);
     });
   };
-  abandonResume: TaskBoardStore['abandonResume'] = async (input) => {
+  abandonResume: RunBoard['abandonResume'] = async (input) => {
     const { serially, guard, save, announce, limitsOf } = this.repository;
     return serially(input.ref.id, async () => {
       const held = guard(input.ref, undefined, [input.nodeId]);
@@ -126,8 +126,8 @@ export class BoardOwnership {
         throw createPrologueError("TASKBOARD_NOT_FOUND", `This board has no node "${input.nodeId}".`);
       }
       const before = held.resumed.get(node.id);
-      if (before === undefined || before.generation !== input.generation || node.generation !== input.generation
-        || node.attempts.some((attempt) => attempt.generation === input.generation)) {
+      // The record goes when an attempt opens on the step (or the step is pruned); a step changed since moved on a generation.
+      if (before === undefined || before.generation !== input.generation || node.generation !== input.generation) {
         throw createPrologueError("TASKBOARD_CONFLICT", `"${node.id}" moved on since the continuation took it; it cannot go back. Nothing changed.`);
       }
       const { endedAtMs: _reopened, ...rest } = node;

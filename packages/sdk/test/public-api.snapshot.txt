@@ -201,7 +201,6 @@ createSubagentTracker
 createSurfaceRefusal
 createSystemRandom
 createSystemToolRunner
-createTaskBoardStore
 createTermGuardrail
 createTodoList
 createToolCatalog
@@ -10707,24 +10706,6 @@ export interface BoardOpening {
     readonly keepFinished?: number;
 }
 
-orchestration/core/taskboard-contract.d.ts :: BoardRowStore
-export interface BoardRowStore {
-    put(input: {
-        readonly scope: {
-            readonly kind: "global";
-        };
-        readonly id: string;
-        readonly version: number;
-        readonly shape: number;
-        readonly value: StoredBoard;
-    }): Promise<unknown>;
-    list(scope: {
-        readonly kind: "global";
-    }): Promise<readonly {
-        readonly value: StoredBoard;
-    }[]>;
-}
-
 orchestration/core/taskboard-contract.d.ts :: BoardScope
 export interface BoardScope {
     readonly node: string;
@@ -10851,16 +10832,6 @@ export interface StepPointer {
     readonly node: string;
 }
 
-orchestration/core/taskboard-contract.d.ts :: StoredBoard
-export interface StoredBoard {
-    readonly id: string;
-    readonly version: number;
-    readonly nodes: readonly TaskNode[];
-    readonly key?: string;
-    readonly keepFinished?: number;
-    readonly runs?: readonly RunEntry[];
-}
-
 orchestration/core/taskboard-contract.d.ts :: TaskBoard
 export interface TaskBoard {
     readonly ref: ExactRef<"task-board">;
@@ -10871,7 +10842,6 @@ export interface TaskBoard {
 
 orchestration/core/taskboard-contract.d.ts :: TaskBoardStore
 export interface TaskBoardStore {
-    hydrate(): Promise<void>;
     open(input: BoardOpening, limits?: BoardLimits): Promise<TaskBoard>;
     get(ref: ExactRef<"task-board">): TaskBoard;
     assignedTo(session: ExactRef<"session">): readonly {
@@ -10943,110 +10913,6 @@ export interface TaskBoardStore {
         readonly ref: ExactRef<"task-board">;
         readonly expectedVersion: number;
     }): Promise<TaskBoard>;
-    beginAttempt(input: {
-        readonly ref: ExactRef<"task-board">;
-        readonly expectedVersion?: number;
-        readonly nodeId: string;
-        readonly scope?: BoardScope;
-        readonly attempt: {
-            readonly session: ExactRef<"session">;
-            readonly run?: ExactRef<"run">;
-            readonly origin?: {
-                readonly session: ExactRef<"session">;
-                readonly run: ExactRef<"run">;
-            };
-            readonly requestKey: string;
-            readonly reservation?: string;
-        };
-        readonly atMs: number;
-        readonly limits?: BoardLimits;
-        readonly claim?: true;
-    }): Promise<TaskBoard>;
-    bindAttempt(input: {
-        readonly ref: ExactRef<"task-board">;
-        readonly expectedVersion?: number;
-        readonly nodeId: string;
-        readonly attemptId: string;
-        readonly run: ExactRef<"run">;
-        readonly start?: true;
-    }): Promise<TaskBoard>;
-    settleAttempt(input: {
-        readonly ref: ExactRef<"task-board">;
-        readonly expectedVersion?: number;
-        readonly nodeId: string;
-        readonly attemptId: string;
-        readonly state: "settled" | "refused" | "needs-reconciliation";
-        readonly reason?: {
-            readonly code: string;
-            readonly note?: string;
-        };
-        readonly atMs: number;
-    }): Promise<TaskBoard>;
-    reserveAttempt(input: {
-        readonly ref: ExactRef<"task-board">;
-        readonly expectedVersion?: number;
-        readonly nodeId: string;
-        readonly attemptId: string;
-        readonly reservation: string;
-    }): Promise<TaskBoard>;
-    armWait(input: {
-        readonly ref: ExactRef<"task-board">;
-        readonly scope: BoardScope;
-        readonly wait: ExactRef<"wait">;
-        readonly target: ExactRef<"session">;
-        readonly auto: boolean;
-        readonly ends?: true;
-    }): Promise<TaskBoard>;
-    settleWait(input: {
-        readonly ref: ExactRef<"task-board">;
-        readonly nodeId: string;
-        readonly wait: ExactRef<"wait">;
-        readonly outcome: WaitSettlement;
-        readonly onFailure: "block" | "continue";
-        readonly reason?: {
-            readonly code: string;
-            readonly note?: string;
-        };
-        readonly atMs?: number;
-    }): Promise<TaskBoard>;
-    claimContinuation(input: {
-        readonly ref: ExactRef<"task-board">;
-        readonly nodeId: string;
-        readonly revision: number;
-        readonly claim: ContinuationClaim;
-    }): Promise<TaskBoard>;
-    releaseContinuation(input: {
-        readonly ref: ExactRef<"task-board">;
-        readonly nodeId: string;
-        readonly revision: number;
-        readonly to: "eligible" | "blocked" | "needs-reconciliation";
-        readonly reason?: {
-            readonly code: string;
-            readonly note?: string;
-        };
-    }): Promise<TaskBoard>;
-    beginContinuation(input: {
-        readonly ref: ExactRef<"task-board">;
-        readonly nodeId: string;
-        readonly revision: number;
-        readonly run: ExactRef<"run">;
-    }): Promise<TaskBoard>;
-    abandonResume(input: {
-        readonly ref: ExactRef<"task-board">;
-        readonly nodeId: string;
-        readonly generation: number;
-        readonly note: string;
-        readonly atMs: number;
-        readonly limits?: BoardLimits;
-    }): Promise<TaskBoard>;
-    resume(input: {
-        readonly ref: ExactRef<"task-board">;
-        readonly nodeId: string;
-        readonly session: ExactRef<"session">;
-        readonly note: string;
-        readonly atMs: number;
-        readonly limits?: BoardLimits;
-    }): Promise<TaskBoard>;
     retry(input: {
         readonly ref: ExactRef<"task-board">;
         readonly expectedVersion: number;
@@ -11056,7 +10922,6 @@ export interface TaskBoardStore {
         readonly human?: HumanPrincipal;
         readonly limits?: BoardLimits;
     }): Promise<TaskBoard>;
-    assertScope(ref: ExactRef<"task-board">, scope: BoardScope): void;
     refs(): readonly ExactRef<"task-board">[];
     attemptOf(run: ExactRef<"run">): {
         readonly board: ExactRef<"task-board">;
@@ -11101,9 +10966,6 @@ export interface TaskNode {
 
 orchestration/core/taskboard-contract.d.ts :: WaitSettlement
 export type WaitSettlement = "satisfied" | "failed" | "expired" | "cancelled" | "needs-reconciliation" | "result-first" | "continued";
-
-orchestration/core/taskboard.d.ts :: createTaskBoardStore
-export declare function createTaskBoardStore(newId: () => string, store?: BoardRowStore, limits?: Partial<BoardLimits>): TaskBoardStore;
 
 orchestration/core/waits.d.ts :: CheckLane
 export interface CheckLane {

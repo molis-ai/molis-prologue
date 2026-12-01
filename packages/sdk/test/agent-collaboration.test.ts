@@ -12,9 +12,11 @@ import {
   type RunBinding,
 } from "../src/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
-import { armBackgroundWake, checkCollaboration, createTaskBoardStore, MAX_DISPATCH_REFUSAL_CODE_CHARS, MAX_DISPATCH_REFUSAL_NOTE_CHARS, MAX_DISPATCH_RESERVATION_CHARS, openCollaborationAttempt } from "../src/orchestration/core/index.js";
+import { armBackgroundWake, checkCollaboration, MAX_DISPATCH_REFUSAL_CODE_CHARS, MAX_DISPATCH_REFUSAL_NOTE_CHARS, MAX_DISPATCH_RESERVATION_CHARS, openCollaborationAttempt } from "../src/orchestration/core/index.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 import { boardOf } from "./support/boards.js";
+import { createRunBoard } from "../src/orchestration/core/taskboard.js";
+import { runBoardOf } from "../src/composition/core/runtime-handle.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 const NODE = { dependsOn: [] as string[], onFailure: "block-for-human" as const };
@@ -176,7 +178,7 @@ describe("COLLAB-01b 没定负责人的节点：开跑一步认领", () => {
       const first = await runtime.sessions.create();
       const second = await runtime.sessions.create();
       const board = await boardOf(runtime.boards, { keepFinished: 5, nodes: [{ id: "open", title: "nobody's", ...NODE }] });
-      const claimed = await runtime.boards.beginAttempt({ ref: board.ref, nodeId: "open", attempt: { session: first.ref, requestKey: "first" }, atMs: 1, claim: true });
+      const claimed = await runBoardOf(runtime).beginAttempt({ ref: board.ref, nodeId: "open", attempt: { session: first.ref, requestKey: "first" }, atMs: 1, claim: true });
       expect(claimed.nodes[0]?.assignee).toEqual(first.ref);
       const error = await failure(() => start(second, "k-late", { board: board.ref.id, node: "open" }));
       expect(error.code).toBe("TASKBOARD_NOT_ASSIGNED");
@@ -288,7 +290,7 @@ describe("COLLAB-02 绑定：开尝试、Run 绑上去、节点带到 running，
       // 上一次起跑开了尝试就断了：a 上留着一次 dispatching，b 上也有一次，随后 b 改过派（代次 +1）。
       let now = board;
       for (const node of ["a", "b"]) {
-        now = await runtime.boards.beginAttempt({ ref: now.ref, expectedVersion: now.version, nodeId: node,
+        now = await runBoardOf(runtime).beginAttempt({ ref: now.ref, expectedVersion: now.version, nodeId: node,
           attempt: { session: session.ref, requestKey: `start:k-${node}` }, atMs: 1 });
       }
       now = await runtime.boards.reassign({ ref: now.ref, expectedVersion: now.version, nodeId: "b", assignee: session.ref });
@@ -390,7 +392,7 @@ describe("COLLAB-03 绑定的跑每次改图都带着它那一代：节点换手
     try {
       const session = await runtime.sessions.create();
       const board = await boardOf(runtime.boards, { nodes: [{ id: "root", title: "root", ...NODE, assignee: session.ref }] });
-      const add = vi.spyOn(runtime.boards, "add");
+      const add = vi.spyOn(runBoardOf(runtime), "add");
       const plan = (key: string) => call(key, "board-plan", { nodes: [{ id: "p1", title: "p1", dependsOn: [], onFailure: "block-for-human" }] });
       const results: string[] = [];
       turns.push(plan("p-ok"));
@@ -1323,7 +1325,7 @@ describe("COLLAB-16 模型归档 / 分叉的会话也要在同一作用域里（
 describe("COLLAB-wake 父步骤等后台子代理：超过条件上限时已结束未告知的先挂上（OM-O12）", () => {
   it("8 个还在跑、第 9 个已经结束却没告诉这一跑：第 9 个排在前面，不被上限挤掉", async () => {
     let n = 0;
-    const boards = createTaskBoardStore(() => `w${String(++n)}`);
+    const boards = createRunBoard(() => `w${String(++n)}`);
     const parentSession = mintRef("session", "parent");
     const parentRun = mintRef("run", "parent-run");
     const ids = Array.from({ length: 9 }, (_, at) => `c${String(at)}`);
@@ -1357,7 +1359,7 @@ describe("COLLAB-wake 父步骤等后台子代理：超过条件上限时已结�
 describe("COLLAB-01c 准入之后、开尝试之前改派给别的角色：拒，零绑定（C-11）", () => {
   const setup = async () => {
     let n = 0;
-    const boards = createTaskBoardStore(() => `m${String(++n)}`);
+    const boards = createRunBoard(() => `m${String(++n)}`);
     const session = mintRef("session", "s-me");
     const mine = mintRef("character", "c-me");
     const board = await boardOf(boards, { keepFinished: 5, nodes: [{ id: "step", title: "step", ...NODE, assignee: mine }] });

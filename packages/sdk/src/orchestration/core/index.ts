@@ -100,7 +100,8 @@ export {
   type JsonValue,
 } from "./external-checks.js";
 export {
-  createTaskBoardStore,
+  appBoards,
+  createRunBoard,
   BOARD_KEY_CHARS,
   DEFAULT_BOARD_LIMITS,
   reportsFor,
@@ -126,6 +127,7 @@ export {
   type NodeState,
   type StoredBoard,
   type TaskBoard,
+  type RunBoard,
   type TaskBoardStore,
   type TaskNode,
   type Continuation,

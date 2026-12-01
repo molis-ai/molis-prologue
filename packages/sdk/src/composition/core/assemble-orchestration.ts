@@ -27,7 +27,7 @@ import {
   createGoalRegistry,
   createHeartbeatRegistry,
   createLocalQueue,
-  createTaskBoardStore,
+  createRunBoard,
   type LocalQueue,
 } from "../../orchestration/core/index.js";
 
@@ -298,7 +298,7 @@ export function assembleSessionState(
     createRegistryStore<StoredGoal>({ store, kind: "goals" }),
   );
   /** 任务图落盘。**跨进程还在**是这一册的完成门，理由同 Goal。上界是 `config.orchestration.board`：App 直接调板也按它。 */
-  const boards = createTaskBoardStore(
+  const boards = createRunBoard(
     domainId,
     createRegistryStore<StoredBoard>({ store, kind: "taskboards" }),
     scope.runtimeConfig.orchestration.board,

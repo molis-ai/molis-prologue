@@ -23,7 +23,7 @@ import {
   type BoardScope,
   type RunBinding,
   type SessionCreatorLinks,
-  type TaskBoardStore
+  type RunBoard
 } from "../../orchestration/core/index.js";
 import { createSession, judgeObjective, openSession, type Session } from "../../session/core/index.js";
 import {
@@ -60,7 +60,7 @@ export function sessionControlSurface(deps: {
    * 绑定和收件会话派生，不是模型给的——并先核发送方当前的代次（节点换手之后旧的跑发不出去）。
    */
   readonly collaboration?: () => RunBinding | undefined;
-  readonly boards?: TaskBoardStore;
+  readonly boards?: RunBoard;
   /** 收件会话是否和这一条同在一棵会话树里（不在同一张图上时，只有它们收得到）。 */
   readonly sameTree: (to: string) => boolean;
   /**
@@ -284,7 +284,7 @@ export function objectiveJudge(deps: {
  * 的：没绑档案的一跑本来就不是任何人。
  */
 export function taskBoardSurface(deps: {
-  readonly boards: TaskBoardStore;
+  readonly boards: RunBoard;
   /** 点名的负责人得是**已登记**的档案。不认识就当场失败，不等派活时才炸。 */
   readonly characters: CharacterRegistry;
   readonly limits: BoardLimits;

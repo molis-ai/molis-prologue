@@ -1,11 +1,11 @@
 import { assertSubagentAuthority } from "./subagent-input.js";
-import type { BoardEvent, RunBinding, TaskBoardStore, TaskNode } from "./taskboard.js";
+import type { BoardEvent, RunBinding, RunBoard, TaskNode } from "./taskboard.js";
 import { mintRef } from "../../kernel/core/index.js";
 import type { SubagentRegistry } from "./subagent.js";
 import { isTerminalRunState, type Run } from "../../session/core/index.js";
 
 /** Last synchronous fence after receipt preparation, before recording any direct/peer input. */
-export function assertChildInputAuthority(boards: TaskBoardStore, registry: SubagentRegistry, session: string, run: string | undefined, assertCurrent?: () => void): void {
+export function assertChildInputAuthority(boards: RunBoard, registry: SubagentRegistry, session: string, run: string | undefined, assertCurrent?: () => void): void {
   assertCurrent?.();
   const child = registry.list().find(one => one.session.id === session && one.run.id === run);
   if (child !== undefined) assertSubagentAuthority(boards, child, registry);
@@ -21,7 +21,7 @@ export function assertChildInputAuthority(boards: TaskBoardStore, registry: Suba
  * is always strictly under its dispatcher's bound step on the same board (a new `<step>.<key>`, or a named step whose
  * `parent` chain reaches it). Placing a child's step anywhere else would have to change this filter too.
  */
-function touchesAuthority(boards: TaskBoardStore, binding: Pick<RunBinding, "board" | "node">, event: BoardEvent): boolean {
+function touchesAuthority(boards: RunBoard, binding: Pick<RunBinding, "board" | "node">, event: BoardEvent): boolean {
   if (event.board !== binding.board) return false;
   if (event.type === "board-cancelled") return true;
   let nodes: readonly TaskNode[];
@@ -43,7 +43,7 @@ function touchesAuthority(boards: TaskBoardStore, binding: Pick<RunBinding, "boa
  * run's `binding` only changes on its own board, to its step or a step above it, are looked at (113-7 `OM-O07`); without
  * one every change is.
  */
-export async function watchSubagentAuthority(boards: TaskBoardStore, run: Run, assertCurrent?: () => void, binding?: Pick<RunBinding, "board" | "node">): Promise<void> {
+export async function watchSubagentAuthority(boards: RunBoard, run: Run, assertCurrent?: () => void, binding?: Pick<RunBinding, "board" | "node">): Promise<void> {
   if (assertCurrent === undefined) return;
   const stop = boards.subscribe((event) => {
     if (binding !== undefined && !touchesAuthority(boards, binding, event)) return;

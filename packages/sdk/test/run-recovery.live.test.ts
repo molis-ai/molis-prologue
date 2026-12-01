@@ -9,6 +9,7 @@ import { createPrologueError, createRuntime, type PrologueError, type Session } 
 import { createNodeHost } from "../src/node.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 import { boardOf } from "./support/boards.js";
+import { runBoardOf } from "../src/composition/core/runtime-handle.js";
 
 const APP = { appId: "prologue.run-recovery.live", appVersion: "0.1.0" };
 const CHILD = fileURLToPath(new URL("./fixtures/run-recovery-child.mjs", import.meta.url));
@@ -512,7 +513,7 @@ describe("真实 Host 存储闸口", () => {
       { id: "p", title: "parent step", ...NODE, assignee: parent.ref },
       { id: "c", title: "child step", ...NODE, parent: "p", assignee: child.ref },
     ] });
-    board = await first.boards.beginAttempt({ ref: board.ref, expectedVersion: board.version, nodeId: "c",
+    board = await runBoardOf(first).beginAttempt({ ref: board.ref, expectedVersion: board.version, nodeId: "c",
       attempt: { session: child.ref, requestKey: "c", run }, atMs: 1 });
     board = await first.boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "c", to: "running" });
     await first.shutdown();

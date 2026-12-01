@@ -10,6 +10,7 @@ import { ScopedStorage } from "../src/runtime/core/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
 import type { ConditionCheckers, JsonValue } from "../src/orchestration/core/index.js";
 import { boardOf } from "./support/boards.js";
+import { runBoardOf } from "../src/composition/core/runtime-handle.js";
 
 /**
  * 任务板在真实 Node Host 磁盘上：绑定的跑、代次与尝试、输入引用、按节点判冲突、外部检查器跨重启。
@@ -158,13 +159,13 @@ describe("taskboard-generation", () => {
         { id: "a", title: "a", ...NODE, assignee: me },
         { id: "b", title: "b", ...NODE },
       ] });
-      board = await first.boards.beginAttempt({ ref: board.ref, expectedVersion: board.version, nodeId: "a",
+      board = await runBoardOf(first).beginAttempt({ ref: board.ref, expectedVersion: board.version, nodeId: "a",
         attempt: { session: me, requestKey: "dispatch-a", origin: { session: other, run: mintRef("run", "r-parent") }, reservation: "res-1" }, atMs: 10 });
       const attemptId = board.nodes[0]?.attempts[0]?.id as string;
-      board = await first.boards.bindAttempt({ ref: board.ref, expectedVersion: board.version, nodeId: "a", attemptId, run: mintRef("run", "r-1") });
+      board = await runBoardOf(first).bindAttempt({ ref: board.ref, expectedVersion: board.version, nodeId: "a", attemptId, run: mintRef("run", "r-1") });
       board = await first.boards.handOver({ ref: board.ref, expectedVersion: board.version, nodeId: "a",
         from: me, to: other, note: "交给 s-2", atMs: 20 });
-      board = await first.boards.settleAttempt({ ref: board.ref, expectedVersion: board.version, nodeId: "a", attemptId,
+      board = await runBoardOf(first).settleAttempt({ ref: board.ref, expectedVersion: board.version, nodeId: "a", attemptId,
         state: "needs-reconciliation", reason: { code: "RUN_INTERRUPTED" }, atMs: 30 });
       board = await first.boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "b", to: "running" });
       board = await first.boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "b", to: "failed" });
@@ -189,7 +190,7 @@ describe("taskboard-generation", () => {
           scope: { node: "a", generation: 1 } })).rejects.toMatchObject({ code: "TASKBOARD_STALE_GENERATION" });
         const ok = await second.boards.report({ ref: back.ref, expectedVersion: back.version, nodeId: "b", by: undefined, note: "新的", atMs: 51,
           scope: { node: "a", generation: 2 } });
-        await expect(second.boards.beginAttempt({ ref: ok.ref, expectedVersion: ok.version, nodeId: "b",
+        await expect(runBoardOf(second).beginAttempt({ ref: ok.ref, expectedVersion: ok.version, nodeId: "b",
           attempt: { session: other, run: mintRef("run", "r-1"), requestKey: "dispatch-b" }, atMs: 60 })).rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });
       } finally {
         await second.shutdown();
@@ -212,7 +213,7 @@ describe("taskboard-generation", () => {
       try {
         const board = reopened.boards.get(mintRef("task-board", "old-board"));
         expect(board.nodes[0]).toMatchObject({ id: "x", generation: 1, attempts: [] });
-        const next = await reopened.boards.beginAttempt({ ref: board.ref, expectedVersion: board.version, nodeId: "x",
+        const next = await runBoardOf(reopened).beginAttempt({ ref: board.ref, expectedVersion: board.version, nodeId: "x",
           attempt: { session: mintRef("session", "s-1"), requestKey: "k" }, atMs: 1 });
         expect(next.nodes[0]?.attempts).toHaveLength(1);
       } finally {

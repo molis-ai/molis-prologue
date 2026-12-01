@@ -2,12 +2,12 @@ import { isTerminal } from "./taskboard-contract.js";
 import {
   createPrologueError
 } from "../../kernel/core/index.js";
-import { ATTEMPT_KEY_CHARS, describeAssignee, type NodeAttempt, type NodeReport, type TaskBoardStore, type TaskNode } from './taskboard-contract.js';
+import { ATTEMPT_KEY_CHARS, describeAssignee, type NodeAttempt, type NodeReport, type RunBoard, type TaskNode } from './taskboard-contract.js';
 import { checkScope, handedOff, indexRun, moveTo, view } from './taskboard-graph.js';
 import type { BoardRepository } from './taskboard-repository.js';
 export class BoardAttempts {
   constructor(private readonly repository: Pick<BoardRepository, 'newId' | 'serially' | 'guard' | 'scope' | 'runOwner' | 'save' | 'announce' | 'limitsOf'>) { }
-  beginAttempt: TaskBoardStore['beginAttempt'] = async (input) => {
+  beginAttempt: RunBoard['beginAttempt'] = async (input) => {
     const { serially, guard, runOwner, save, announce, limitsOf } = this.repository;
     return serially(input.ref.id, async () => {
       const held = guard(input.ref, input.expectedVersion, [input.nodeId]);
@@ -75,6 +75,8 @@ export class BoardAttempts {
       // 有界：保留第一次和最近的几次。被裁掉的尝试，Run 索引仍留着。
       const kept = all.length > limits.maxAttemptsPerNode ? [all[0] as NodeAttempt, ...all.slice(-(limits.maxAttemptsPerNode - 1))] : all;
       held.nodes.set(node.id, { ...node, attempts: kept });
+      // A continuation that reopened this step has now started: there is nothing left to put back.
+      held.resumed.delete(node.id);
       if (run !== undefined) indexRun(held, run, node.id, attempt);
       held.version += 1;
       await save(held);
@@ -83,7 +85,7 @@ export class BoardAttempts {
       return view(held);
     });
   };
-  bindAttempt: TaskBoardStore['bindAttempt'] = async (input) => {
+  bindAttempt: RunBoard['bindAttempt'] = async (input) => {
     const { serially, guard, runOwner, save, announce } = this.repository;
     return serially(input.ref.id, async () => {
       const held = guard(input.ref, input.expectedVersion, [input.nodeId]);
@@ -127,7 +129,7 @@ export class BoardAttempts {
       return view(held);
     });
   };
-  settleAttempt: TaskBoardStore['settleAttempt'] = async (input) => {
+  settleAttempt: RunBoard['settleAttempt'] = async (input) => {
     const { serially, guard, save, announce } = this.repository;
     return serially(input.ref.id, async () => {
       const held = guard(input.ref, input.expectedVersion, [input.nodeId]);
@@ -156,7 +158,7 @@ export class BoardAttempts {
       return view(held);
     });
   };
-  reserveAttempt: TaskBoardStore['reserveAttempt'] = async (input) => {
+  reserveAttempt: RunBoard['reserveAttempt'] = async (input) => {
     const { serially, guard, save, announce } = this.repository;
     return serially(input.ref.id, async () => {
       const held = guard(input.ref, input.expectedVersion, [input.nodeId]);

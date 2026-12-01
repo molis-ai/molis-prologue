@@ -1,7 +1,7 @@
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import type { InputOriginal } from "../../model/core/index.js";
 import type { SubagentHandle, SubagentRegistry } from "./subagent.js";
-import type { TaskBoardStore } from "./taskboard.js";
+import type { RunBoard } from "./taskboard.js";
 
 /** Issued by dispatch or its natural handback, never inferred from the current assignee. */
 export interface SubagentAuthority {
@@ -26,7 +26,7 @@ export interface SubagentInputReceipt {
 }
 const same = (a: ExactRef<string>, b: ExactRef<string>) => a.kind === b.kind && a.id === b.id && a.revision === b.revision;
 
-export function assertSubagentAuthority(boards: Pick<TaskBoardStore, "assertScope" | "get" | "attemptOf">, handle: SubagentHandle, registry: Pick<SubagentRegistry, "list">): void {
+export function assertSubagentAuthority(boards: Pick<RunBoard, "assertScope" | "get" | "attemptOf">, handle: SubagentHandle, registry: Pick<SubagentRegistry, "list">): void {
   const children = registry.list();
   const seen = new Set<string>();
   for (;;) {
@@ -42,7 +42,7 @@ export function assertSubagentAuthority(boards: Pick<TaskBoardStore, "assertScop
   }
 }
 
-function assertOwnAuthority(boards: Pick<TaskBoardStore, "assertScope" | "get">, handle: SubagentHandle): void {
+function assertOwnAuthority(boards: Pick<RunBoard, "assertScope" | "get">, handle: SubagentHandle): void {
   const authority = handle.authority;
   if (authority === undefined) throw createPrologueError("SUBAGENT_ESCALATION", "This child has no retained task authority; nothing was sent or started.");
   boards.assertScope(authority.board, authority);

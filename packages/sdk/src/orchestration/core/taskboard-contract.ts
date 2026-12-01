@@ -226,8 +226,8 @@ export interface BoardOpening {
   readonly key: string;
   /**
    * How many finished steps the board keeps: the most recent ones, plus any an unfinished step still depends on or
-   * sits under. Not given: it keeps them all, up to `BoardLimits.maxNodes`. Set when the board is first opened;
-   * opening it again by the same key does not change it.
+   * sits under. Not given: it keeps them all, up to `BoardLimits.maxNodes`. Only the first open of a key sets it:
+   * opening the board again by the same key returns it as it is, whatever `keepFinished` this open gives.
    */
   readonly keepFinished?: number;
 }
@@ -449,9 +449,11 @@ export interface RunEntry {
 }
 
 
+/**
+ * 任务板给 App 的那一面：开板、加步骤、改状态、报进展、重试、交接、读和订阅。模型的板工具走同一组方法。
+ * 只给主流程用的方法（开 / 绑 / 收尝试、等待、接续、续跑、重启读回、核位置）不在这里，在 `RunBoard`。
+ */
 export interface TaskBoardStore {
-  /** 把落盘的那份读回来。**重启后先调它。** */
-  hydrate(): Promise<void>;
   /**
    * Open the board for a key: the same key gives the same board (across restarts), a new key a new, empty board.
    * Refused: `TASKBOARD_PROPOSAL_INVALID` (key empty or over `BOARD_KEY_CHARS`; `keepFinished` not 0 to
@@ -590,6 +592,51 @@ export interface TaskBoardStore {
     readonly ref: ExactRef<"task-board">;
     readonly expectedVersion: number;
   }): Promise<TaskBoard>;
+  /**
+   * 重来一个没做成的节点（`failed`、卡住等人的 `blocked`、被取消的 `cancelled`）：回到「没开工」（依赖满足就 `ready`），
+   * 代次加一（原来那一跑的迟到写被拒），前一次尝试保留，留一条进展说明（可以是空串，超长截断）。
+   * 结果未知的（`needs-reconciliation`）先核对，不走这里；成功的不重来。
+   */
+  retry(input: {
+    readonly ref: ExactRef<"task-board">;
+    readonly expectedVersion: number;
+    readonly nodeId: string;
+    readonly note: string;
+    readonly atMs: number;
+    readonly human?: HumanPrincipal;
+    readonly limits?: BoardLimits;
+  }): Promise<TaskBoard>;
+  /** 这个 Runtime 上读得到的所有板（引用）。重启对账要逐块看，App 也用它列板。 */
+  refs(): readonly ExactRef<"task-board">[];
+  /** 一个 Run 是哪个节点的哪次尝试；没有就是 `undefined`。跨板查。 */
+  attemptOf(run: ExactRef<"run">): { readonly board: ExactRef<"task-board">; readonly node: string; readonly attempt: string; readonly generation: number } | undefined;
+  /**
+   * 按状态分页列节点。
+   *
+   * 一张两百个节点的图整份塞进一次回答里，读的人和模型都用不上。
+   */
+  page(input: {
+    readonly ref: ExactRef<"task-board">;
+    readonly state?: NodeState;
+    readonly limit?: number;
+    readonly cursor?: string;
+  }): { readonly nodes: readonly TaskNode[]; readonly cursor: string | undefined };
+  /**
+   * 订阅图事件。
+   *
+   * **只发「发生了什么」，不发图正文**：源码、提示、路径、密钥不得
+   * 进图正文，事件里同样不得有。回一个退订。
+   */
+  subscribe(listener: (event: BoardEvent) => void): () => void;
+}
+
+/**
+ * 主流程碰板的唯一窄口（任务板重构 T2）：App 那一面全有，再加只给主流程用的 13 个方法。
+ * 装配根拿着它；`runtime.boards` 给 App 的是从它收窄出来的 `TaskBoardStore`，运行时就没有这 13 个方法。
+ */
+export interface RunBoard extends TaskBoardStore {
+  /** 把落盘的那份读回来。**重启后先调它。** */
+  hydrate(): Promise<void>;
   /**
    * 给节点开一次执行尝试（状态 `dispatching`），带稳定的请求键。
    *
@@ -744,6 +791,14 @@ export interface TaskBoardStore {
    * 结果未知的（`needs-reconciliation`）先核对、挂着等待的（`waiting`）归等待模块：都报 `TASKBOARD_CONFLICT`，板一个字节不动。
    * 前一次尝试与进展都留着，另留一条进展说明（超长截断）。
    */
+  resume(input: {
+    readonly ref: ExactRef<"task-board">;
+    readonly nodeId: string;
+    readonly session: ExactRef<"session">;
+    readonly note: string;
+    readonly atMs: number;
+    readonly limits?: BoardLimits;
+  }): Promise<TaskBoard>;
   /**
    * 续跑把那一步交回孩子之后一次尝试都没开成（起跑被拒）：那一步回到续跑之前的样子——状态、负责人、结束时刻——只多
    * 一代和一条进展。所以一步原来做成了，续跑没起来也还是做成了，它上面的父步骤不会因此被挂住。
@@ -757,28 +812,6 @@ export interface TaskBoardStore {
     readonly atMs: number;
     readonly limits?: BoardLimits;
   }): Promise<TaskBoard>;
-  resume(input: {
-    readonly ref: ExactRef<"task-board">;
-    readonly nodeId: string;
-    readonly session: ExactRef<"session">;
-    readonly note: string;
-    readonly atMs: number;
-    readonly limits?: BoardLimits;
-  }): Promise<TaskBoard>;
-  /**
-   * 重来一个没做成的节点（`failed`、卡住等人的 `blocked`、被取消的 `cancelled`）：回到「没开工」（依赖满足就 `ready`），
-   * 代次加一（原来那一跑的迟到写被拒），前一次尝试保留，留一条进展说明（可以是空串，超长截断）。
-   * 结果未知的（`needs-reconciliation`）先核对，不走这里；成功的不重来。
-   */
-  retry(input: {
-    readonly ref: ExactRef<"task-board">;
-    readonly expectedVersion: number;
-    readonly nodeId: string;
-    readonly note: string;
-    readonly atMs: number;
-    readonly human?: HumanPrincipal;
-    readonly limits?: BoardLimits;
-  }): Promise<TaskBoard>;
   /**
    * 这个位置还认不认：`ref` 板上的 `scope.node` 还在、代次没变，否则报 `TASKBOARD_STALE_GENERATION`。只读、同步。
    *
@@ -786,28 +819,6 @@ export interface TaskBoardStore {
    * 写入方在**同一个同步段里**先问这一句再写，两步之间没有别的调用能插进来。
    */
   assertScope(ref: ExactRef<"task-board">, scope: BoardScope): void;
-  /** 这个 Runtime 上读得到的所有板（引用）。重启对账要逐块看，App 也用它列板。 */
-  refs(): readonly ExactRef<"task-board">[];
-  /** 一个 Run 是哪个节点的哪次尝试；没有就是 `undefined`。跨板查。 */
-  attemptOf(run: ExactRef<"run">): { readonly board: ExactRef<"task-board">; readonly node: string; readonly attempt: string; readonly generation: number } | undefined;
-  /**
-   * 按状态分页列节点。
-   *
-   * 一张两百个节点的图整份塞进一次回答里，读的人和模型都用不上。
-   */
-  page(input: {
-    readonly ref: ExactRef<"task-board">;
-    readonly state?: NodeState;
-    readonly limit?: number;
-    readonly cursor?: string;
-  }): { readonly nodes: readonly TaskNode[]; readonly cursor: string | undefined };
-  /**
-   * 订阅图事件。
-   *
-   * **只发「发生了什么」，不发图正文**：源码、提示、路径、密钥不得
-   * 进图正文，事件里同样不得有。回一个退订。
-   */
-  subscribe(listener: (event: BoardEvent) => void): () => void;
 }
 
 
@@ -854,7 +865,10 @@ export
   runs: Map<string, RunEntry>;
   /**
    * 续跑交回孩子之前那一步的样子，按节点记，带续跑换到的那一代。续跑一次尝试都没开成时（`abandonResume`）按它放回去。
-   * 只在本进程：续跑被拒和交回发生在同一次调用里。
+   * 那一步开了尝试（续跑起来了）或被裁掉时删掉。
+   *
+   * 只在本进程。续跑交回之后、起跑之前进程没了，重启后那一步停在「交回了孩子、没有尝试」，会挂住父步骤；这条记录跟着
+   * 每格一行落盘、重启时放回，归任务板重构 T5（docs/slices/taskboard-refactor.md）。
    */
   resumed: Map<string, ResumedFrom>;
   /** 一次改图的草稿：它是哪一张在用的板的副本。落盘成功才换进那一张。 */

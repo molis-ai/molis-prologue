@@ -757,7 +757,6 @@ export {
   createGoalRegistry,
   createHeartbeatRegistry,
   createLocalQueue,
-  createTaskBoardStore,
   BOARD_KEY_CHARS,
   DEFAULT_BOARD_LIMITS,
   describeAssignee,

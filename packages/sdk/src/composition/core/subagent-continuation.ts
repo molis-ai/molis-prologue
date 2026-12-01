@@ -11,7 +11,7 @@ import type { Runtime } from "./runtime.js";
 import type { AgentControl, AgentStartInput } from "../../agent/core/index.js";
 import type { StartRunInput } from "../../model/core/index.js";
 import { createPrologueError, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
-import { assertReportIsBounded, type BoardLimits, type SubagentAuthority, type SubagentEnvelope, type SubagentHandle, type SubagentRegistry, type SubagentReport, type TaskBoardStore } from "../../orchestration/core/index.js";
+import { assertReportIsBounded, type BoardLimits, type SubagentAuthority, type SubagentEnvelope, type SubagentHandle, type SubagentRegistry, type SubagentReport, type RunBoard } from "../../orchestration/core/index.js";
 import { subagentReportStateFromEvent, type ChildStartBarrier } from "../../orchestration/core/index.js";
 import type { Run, SessionOpeningReader } from "../../session/core/index.js";
 import { assertSubagentAuthority, requireSubagentTarget, type SubagentTarget } from "../../orchestration/core/index.js";
@@ -155,7 +155,7 @@ export async function continueSubagent(input: {
   readonly startRun?: (input: Parameters<Runtime["startAgentRun"]>[0], assertCurrent?: () => void) => ReturnType<Runtime["startAgentRun"]>;
   readonly barrier?: ChildStartBarrier;
   /** The board the child's step is on: the new attempt is opened and bound there (113-7 G2). */
-  readonly boards: { readonly store: TaskBoardStore; readonly limits: BoardLimits; readonly now: () => Promise<number> };
+  readonly boards: { readonly store: RunBoard; readonly limits: BoardLimits; readonly now: () => Promise<number> };
 }): Promise<{ readonly run: Run; readonly control: AgentControl; readonly policy: PolicySnapshot }> {
   const handle = input.registry.get(input.child);
   if (handle === undefined) {
@@ -171,7 +171,7 @@ export async function continueSubagent(input: {
    */
   let authority: SubagentAuthority | undefined = handle.authority;
   const withAuthority = (one: SubagentHandle): SubagentHandle => authority === undefined ? one : { ...one, authority };
-  const assertCurrent = expected === undefined ? undefined : () => assertSubagentAuthority(input.runtime.boards, withAuthority(handle), input.registry);
+  const assertCurrent = expected === undefined ? undefined : () => assertSubagentAuthority(input.boards.store, withAuthority(handle), input.registry);
   if (expected !== undefined) {
     requireSubagentTarget(input.registry, { child: input.child, ...expected });
     assertCurrent!();
@@ -209,7 +209,7 @@ export async function continueSubagent(input: {
     const assertDispatch = renewal === undefined ? assertCurrent : () => {
       const target = expected!;
       const current = requireSubagentTarget(input.registry, { ...target, child: childRef, expectedRun: startedRun?.ref ?? target.expectedRun });
-      assertSubagentAuthority(input.runtime.boards, withAuthority(current), input.registry);
+      assertSubagentAuthority(input.boards.store, withAuthority(current), input.registry);
       if (requireRenewedRoot(input.runtime, handle, renewal, requestedAgent.sandbox) !== renewed) {
         throw createPrologueError("SUBAGENT_ESCALATION", "The renewed workspace changed while preparing the attempt.");
       }

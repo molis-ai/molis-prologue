@@ -1,7 +1,7 @@
 import { createPrologueError, isPrologueError, type ClockReading, type ExactRef } from "../../kernel/core/index.js";
 import { assertBeforeAnswer, type EffectChain, type EffectRecoveryReport, type Pending, type PendingAnswer, type PendingAnswerOptions, type PendingSettlement } from "../../effect-policy/core/index.js";
 import type { AuditEntry } from "../../observability/core/index.js";
-import type { TaskBoardStore } from "../../orchestration/core/index.js";
+import type { RunBoard } from "../../orchestration/core/index.js";
 import { closeInterruptedRun, dropUnreadableRun, interruptedRuns, type RunRecoveryOperation, type RunRecoveryView, type SessionRecoveryReport, type SessionState, type UnreadableRunView } from "../../session/core/index.js";
 import type { ScopedStorage } from "../../runtime/core/index.js";
 import { releaseParkedRun, runningAttemptOf, type ParkedRuns, type UnknownWritesCheck } from "../../orchestration/core/index.js";
@@ -36,7 +36,7 @@ function ledgerGapBlocks(item: EffectRecoveryReport["unavailable"][number], sess
 /**
  * 停放时这一跑绑着的那一步还归它：还在、没结束、代次没变（交接、改派、取消、重试都会加一）。同步，读的是板此刻的样子。
  */
-function assertStepHeld(boards: TaskBoardStore, step: NonNullable<RunRecoveryView["parked"]>["step"]): void {
+function assertStepHeld(boards: RunBoard, step: NonNullable<RunRecoveryView["parked"]>["step"]): void {
   if (step === undefined) return;
   const node = boards.refs().some(ref => ref.id === step.board.id)
     ? boards.get(step.board).nodes.find(one => one.id === step.node) : undefined;
@@ -73,7 +73,7 @@ export function sessionRecovery(input: {
   /** 停放的跑（`run-parking.ts`）：交出或关掉后从这里去掉。 */
   readonly parked: ParkedRuns;
   /** 停放的跑绑着步骤时：回答前核这一步还归它，交出时收掉那次尝试。 */
-  readonly boards: TaskBoardStore;
+  readonly boards: RunBoard;
   /** 停放的跑不再等题时，它那一步按此刻子树里有没有结果未知的写收（`releaseParkedRun`）。 */
   readonly unknownWrites: UnknownWritesCheck;
   readonly ledgerFailures: AuditEntry[];

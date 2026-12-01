@@ -21,7 +21,7 @@ import {
 } from "../../orchestration/core/index.js";
 import { openCollaborationAttempt, type CollaborationCell } from "../../orchestration/core/index.js";
 import { readDispatchVerdict, type DispatchVerdict } from "../../orchestration/core/index.js";
-import type { CollaborationHost, TaskBoardStore } from "../../orchestration/core/index.js";
+import type { CollaborationHost, RunBoard } from "../../orchestration/core/index.js";
 import {
   narrowerSandbox,
   publicWorkspaceBinding,
@@ -154,7 +154,7 @@ export function roleToolNames(runtime: Runtime, character: ExactRef<"character">
  * 这里只管开，不管撤。
  */
 export async function openDispatchIntent(input: {
-  readonly store: TaskBoardStore;
+  readonly store: RunBoard;
   readonly now: () => Promise<number>;
   readonly plan: { readonly ref: ExactRef<"task-board">; readonly scope: { readonly node: string } };
   readonly step: { readonly node: string };

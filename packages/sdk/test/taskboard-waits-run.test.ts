@@ -4,6 +4,7 @@ import { mintRef } from "../src/kernel/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { approvalWaitState } from "../src/composition/core/assemble-orchestration.js";
 import { boardOf } from "./support/boards.js";
+import { runBoardOf } from "../src/composition/core/runtime-handle.js";
 
 /**
  * A step's wait through a real run and a real reopen (docs/slices/taskboard-collaboration.md, 等待 and 接续): the model's
@@ -140,12 +141,12 @@ describe("重开对账：板上的接续与盘上的等待对不上时，按等�
     try {
       for (const id of ["ghost", "late", "keep", "x", "y"]) await move(first, id, "running");
       // A crash between the board's write and the wait's: the step holds an armed continuation on a wait that is nowhere.
-      await first.boards.armWait({ ref, scope: scope("ghost"), wait: mintRef("wait", "ghost-wait"), target: me, auto: true });
+      await runBoardOf(first).armWait({ ref, scope: scope("ghost"), wait: mintRef("wait", "ghost-wait"), target: me, auto: true });
       // A crash between the wait's end and the board's: the wait is satisfied, the step's continuation still armed on it.
       const done = await first.waits.arm({ session: me, arrangement: arrangement("late", "x"), reason: "x 做完", by: "app" }, Date.now());
       await move(first, "x", "succeeded");
       await until(() => first.waits.get(done.wait.ref.id)?.state === "satisfied", "the late wait being satisfied");
-      await first.boards.armWait({ ref, scope: scope("late"), wait: done.wait.ref, target: me, auto: true });
+      await runBoardOf(first).armWait({ ref, scope: scope("late"), wait: done.wait.ref, target: me, auto: true });
       // And one still waiting, on a step that has not ended.
       const waiting = await first.waits.arm({ session: me, arrangement: arrangement("keep", "y"), reason: "y 做完", by: "app" }, Date.now());
       for (const id of ["ghost", "late", "keep"]) await move(first, id, "waiting");

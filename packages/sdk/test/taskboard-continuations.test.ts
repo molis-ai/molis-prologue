@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { createRuntime, type CollaborationHost, type Continuation, type ModelEvent, type PrologueHost, type Run, type Runtime } from "../src/index.js";
-import { createContinuationDriver, createTaskBoardStore, createWaitRegistry, DEFAULT_EXTERNAL_LIMITS, describeWait, MAX_DISPATCH_REFUSAL_CODE_CHARS, MAX_DISPATCH_REFUSAL_NOTE_CHARS, type BackgroundTask, type NodeProposal, type WaitArrangement } from "../src/orchestration/core/index.js";
+import { createContinuationDriver, createWaitRegistry, DEFAULT_EXTERNAL_LIMITS, describeWait, MAX_DISPATCH_REFUSAL_CODE_CHARS, MAX_DISPATCH_REFUSAL_NOTE_CHARS, type BackgroundTask, type NodeProposal, type WaitArrangement } from "../src/orchestration/core/index.js";
 import { createPrologueError, mintRef } from "../src/kernel/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { boardOf } from "./support/boards.js";
+import { createRunBoard } from "../src/orchestration/core/taskboard.js";
+import { runBoardOf } from "../src/composition/core/runtime-handle.js";
 
 /**
  * 接续（docs/slices/taskboard-collaboration.md「接续」）：等待结束之后这一步由谁、怎样接着干——
@@ -14,7 +16,7 @@ const me = mintRef("session", "s-1");
 
 function store() {
   let n = 0;
-  return createTaskBoardStore(() => `id${String(++n)}`);
+  return createRunBoard(() => `id${String(++n)}`);
 }
 async function eligibleOn(boards: ReturnType<typeof store>, nodes: readonly NodeProposal[] = [{ id: "a", title: "a", ...NODE, assignee: me }]) {
   const board = await boardOf(boards, { keepFinished: 10, nodes });
@@ -480,18 +482,18 @@ describe("重开：占着的接续按开跑记录收回，eligible 的接着往�
     const eligibleAt = async (runtime: Runtime, node: string): Promise<Continuation> => {
       await runtime.boards.transition({ ref, nodeId: node, to: "running" });
       const wait = mintRef("wait", `w-${node}`);
-      await runtime.boards.armWait({ ref, scope: { node, generation: 1 }, wait, target: me2, auto: true });
+      await runBoardOf(runtime).armWait({ ref, scope: { node, generation: 1 }, wait, target: me2, auto: true });
       await runtime.boards.transition({ ref, nodeId: node, to: "waiting" });
-      await runtime.boards.settleWait({ ref, nodeId: node, wait, outcome: "satisfied", onFailure: "block" });
+      await runBoardOf(runtime).settleWait({ ref, nodeId: node, wait, outcome: "satisfied", onFailure: "block" });
       return runtime.boards.get(ref).nodes.find((one) => one.id === node)!.continuation!;
     };
     const bound = await eligibleAt(first, "bound");
-    await first.boards.claimContinuation({ ref, nodeId: "bound", revision: bound.revision, claim: { mode: "start" } });
-    await first.boards.beginAttempt({ ref, nodeId: "bound", attempt: { session: me2, requestKey: `start:${bound.requestKey}`, run: mintRef("run", "r-bound") }, atMs: 1 });
+    await runBoardOf(first).claimContinuation({ ref, nodeId: "bound", revision: bound.revision, claim: { mode: "start" } });
+    await runBoardOf(first).beginAttempt({ ref, nodeId: "bound", attempt: { session: me2, requestKey: `start:${bound.requestKey}`, run: mintRef("run", "r-bound") }, atMs: 1 });
     const unbound = await eligibleAt(first, "unbound");
-    await first.boards.claimContinuation({ ref, nodeId: "unbound", revision: unbound.revision, claim: { mode: "start" } });
+    await runBoardOf(first).claimContinuation({ ref, nodeId: "unbound", revision: unbound.revision, claim: { mode: "start" } });
     const delivering = await eligibleAt(first, "delivering");
-    await first.boards.claimContinuation({ ref, nodeId: "delivering", revision: delivering.revision, claim: { mode: "deliver", run: mintRef("run", "r-gone") } });
+    await runBoardOf(first).claimContinuation({ ref, nodeId: "delivering", revision: delivering.revision, claim: { mode: "deliver", run: mintRef("run", "r-gone") } });
     await first.shutdown();
 
     const asked: string[] = [];

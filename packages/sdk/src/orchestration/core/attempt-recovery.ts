@@ -35,7 +35,7 @@ import { isPrologueError } from "../../kernel/core/index.js";
 import type { ExactRef } from "../../kernel/core/index.js";
 import type { Effect, EffectProposal, UnreadableRecord } from "../../effect-policy/core/index.js";
 import { sessionTreeDescendants, sessionTreeUnplaced, type SessionTreeEdgeSource } from "./session-tree.js";
-import type { NodeAttempt, TaskBoardStore, TaskNode } from "./taskboard.js";
+import type { NodeAttempt, RunBoard, TaskNode } from "./taskboard.js";
 
 /**
  * 结果未知的写挂在哪几跑上：效果链上还开着（`openEffects`）、不是读的那几笔的来源 Run。读说不清结果也不会改外界，
@@ -75,7 +75,7 @@ export function unknownWritesCheck(
 }
 
 interface AttemptRecoveryInput {
-  readonly boards: TaskBoardStore;
+  readonly boards: RunBoard;
   /** 还没有终态的 Run 编号；读不出来是 `"unknown"`。 */
   readonly unfinishedRunIds: ReadonlySet<string> | "unknown";
   /** 停放在一道题上的 Run（`run-parking.ts`）：它们的尝试不动，回答交出时收成 `settled`，不带答案关掉时同崩溃。 */
@@ -89,7 +89,7 @@ interface AttemptRecoveryInput {
 const finished = (state: TaskNode["state"]): boolean => state === "succeeded" || state === "failed" || state === "cancelled";
 
 /** 孩子没做完的步骤交还派出方（父步骤的负责人会话）；不满足规则就不动。 */
-async function handBack(boards: TaskBoardStore, ref: ExactRef<"task-board">, nodeId: string, attempt: NodeAttempt, nowMs: number): Promise<void> {
+async function handBack(boards: RunBoard, ref: ExactRef<"task-board">, nodeId: string, attempt: NodeAttempt, nowMs: number): Promise<void> {
   const board = boards.get(ref);
   const node = board.nodes.find((one) => one.id === nodeId);
   if (node === undefined || finished(node.state) || node.parent === undefined) return;
@@ -112,7 +112,7 @@ async function handBack(boards: TaskBoardStore, ref: ExactRef<"task-board">, nod
  * `blocked`，孩子没做完的步骤交还派出方，尝试记 `settled`（`RUN_INTERRUPTED`）。尝试最后收，所以中途断了下一次照样走完。
  */
 export async function closeInterruptedAttempt(
-  boards: TaskBoardStore,
+  boards: RunBoard,
   ref: ExactRef<"task-board">,
   nodeId: string,
   attempt: NodeAttempt,
@@ -138,7 +138,7 @@ export async function closeInterruptedAttempt(
  * 节点不动。上一次恢复已经把节点转进对账的，同样跟着节点收。
  */
 async function closeEndedAttempt(
-  boards: TaskBoardStore,
+  boards: RunBoard,
   ref: ExactRef<"task-board">,
   nodeId: string,
   attempt: NodeAttempt,

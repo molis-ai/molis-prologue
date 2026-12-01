@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { createRuntime, type ModelEvent } from "../src/index.js";
-import { createTaskBoardStore, reportsFor } from "../src/orchestration/core/index.js";
+import { reportsFor } from "../src/orchestration/core/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 import { boardOf } from "./support/boards.js";
+import { createRunBoard } from "../src/orchestration/core/taskboard.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 
@@ -32,7 +33,7 @@ function toolNamesIn(body: string): readonly string[] {
 describe("任务的负责人可以是角色、会话或人", () => {
   it("只有负责人报得了；交接不改状态和进展，只换负责人并留一条记录", async () => {
     let n = 0;
-    const boards = createTaskBoardStore(() => `b${String(++n)}`);
+    const boards = createRunBoard(() => `b${String(++n)}`);
     const events: Array<{ type: string; board: string }> = [];
     boards.subscribe((event) => events.push({ type: event.type, board: event.board }));
     const session = mintRef("session", "s-1");
@@ -227,7 +228,7 @@ describe("按键开板", () => {
       list: async () => [...rows.values()].map((value) => ({ value })),
     } as never;
     let n = 0;
-    const boards = createTaskBoardStore(() => `p${String(++n)}`, disk);
+    const boards = createRunBoard(() => `p${String(++n)}`, disk);
     const board = await boards.open({ key: "project:1", keepFinished: 2 });
     expect(board.nodes).toEqual([]);
     expect(board.key).toBe("project:1");
@@ -256,7 +257,7 @@ describe("按键开板", () => {
     expect(kept.nodes.map((node) => [node.id, node.state])).toEqual([["b", "succeeded"], ["w", "ready"], ["d", "succeeded"], ["e", "succeeded"]]);
 
     // After a restart the board is still found by its key.
-    const again = createTaskBoardStore(() => `q${String(++n)}`, disk);
+    const again = createRunBoard(() => `q${String(++n)}`, disk);
     await again.hydrate();
     const reopened = await again.open({ key: "project:1" });
     expect(reopened.ref.id).toBe(board.ref.id);

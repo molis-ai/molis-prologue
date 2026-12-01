@@ -82,12 +82,12 @@ try {
   // The same start key cannot open a second attempt.
   assert.equal(await codeOf(runBound(runtime, session, "run-1", { board: id, node: "root" })), "TASKBOARD_CONFLICT");
 
-  // The generation a run carries: current is accepted; after the node changes hands the old one is refused.
-  runtime.boards.assertScope(board.ref, { node: "root", generation: 1 });
+  // The generation a run carries: after the node changes hands, a change made from the old one is refused.
   const handed = await runtime.boards.handOver({ ref: board.ref, expectedVersion: runtime.boards.get(board.ref).version, nodeId: "root",
     from: session.ref, to: elsewhere, note: "taken over", atMs: 1 });
   assert.equal(handed.nodes[0].generation, 2);
-  assert.throws(() => runtime.boards.assertScope(board.ref, { node: "root", generation: 1 }), (error) => error.code === "TASKBOARD_STALE_GENERATION");
+  assert.equal(await codeOf(runtime.boards.add({ ref: board.ref, expectedVersion: handed.version, nodes: [{ id: "late", title: "late", dependsOn: [], onFailure: "block-for-human" }],
+    scope: { node: "root", generation: 1 } })), "TASKBOARD_STALE_GENERATION");
   board = runtime.boards.get(board.ref);
 } finally {
   await runtime.shutdown();
