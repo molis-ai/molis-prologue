@@ -8235,6 +8235,10 @@ export interface MemorySessionPurgeSelection {
 
 memory/core/read-restrictions.d.ts :: MemoryReadRestriction
 export interface MemoryReadRestriction extends MemoryClassFilter {
+    readonly scopes?: readonly {
+        readonly scope: MemoryScope;
+        readonly owner: string;
+    }[];
     readonly sources?: readonly string[];
     readonly read: "none" | "explicit";
 }
