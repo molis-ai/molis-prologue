@@ -45,10 +45,12 @@ export {
 } from "./modes.js";
 export {
   agentStartKey,
+  freezeMemoryFilter,
   freezeStart,
   isToolAllowed,
   MEMORY_TASK_TEXT_MAX_CHARS,
   type AgentStartInput,
+  type FrozenMemoryFilter,
   type FrozenStart,
 } from "./start-input.js";
 export {

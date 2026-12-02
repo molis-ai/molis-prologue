@@ -38,7 +38,8 @@ export function createRunMemoryExpansion(input: {
     assertActive(signal);
     if (!input.frozen.memory.recall || input.binding === undefined) return empty(receiptId, "unavailable", "RUNTIME_MODULE_UNAVAILABLE");
     const result = await whileActive(input.binding.memory.recall({ receiptId, references, readMode: "explicit", signal,
-      scopes: input.frozen.memory.scopes ?? [{ scope: "app", owner: input.appId }] }), signal);
+      scopes: input.frozen.memory.scopes ?? [{ scope: "app", owner: input.appId }],
+      ...(input.frozen.memory.filter === undefined ? {} : { filter: input.frozen.memory.filter }) }), signal);
     assertActive(signal);
     if (result.outcome !== "ready") return empty(receiptId, result.outcome === "skip" ? "none" : result.outcome, result.errorCode);
     const previous = admission.requests();

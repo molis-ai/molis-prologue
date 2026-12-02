@@ -621,6 +621,18 @@ describe("memory-run-expand", () => {
     } finally { await f.close(); }
   }, 20_000);
 
+  // The Run's namespace list (memory.filter) narrows App-driven expansion too: an entry outside it is as good as absent.
+  it.each([[["elsewhere"], "none"], [[null], "queued"]] as const)("expansion keeps to the Run's namespace list %j", async (namespace, outcome) => {
+    const f = await fixture();
+    try {
+      f.setTool(async (_turn, memory) => { const receipt = await memory.expand({ references: [reference(f.entries[0]!)] }); f.receipts.push(receipt); return JSON.stringify(receipt); });
+      const result = await terminal((await f.start({ skip: true, filter: { namespace: [...namespace] } })).run);
+      expect(result.terminal.type).toBe("completed");
+      expect(f.receipts.map((one) => one.outcome)).toEqual([outcome]);
+      expect(memoryText(f.requests[1]!)).toEqual(outcome === "queued" ? [f.entries[0]!.text] : []);
+    } finally { await f.close(); }
+  }, 20_000);
+
   it("calling a model tool never grants explicit permission", async () => {
     const f = await fixture();
     try {

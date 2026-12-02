@@ -31,7 +31,7 @@
 
 判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**
 
-开场记忆由可信 App 在 `AgentStartInput.memory` 选择：`resident` 给具体范围、引用及可选版本，`task: true` 同时启用任务召回；出现任一字段时 task 缺省 false，不能与旧 `pinned/readMode` 混用。角色和 Run 的 `recall` 总开关仍是上限（不绑角色时与没写偏好的角色同一条：App 给了 `consumer` + `currentScene` 就读，永不写，113-7 `A-04`），`skip: true` 使本次自动开场零读取；显式回忆保持独立的旧入口。所有来源共用完整包装 token 预算，最终派发按每条记忆原有的读取模式一次性核验当前授权。用户选择留在 App UI，自定义 pack/loop 不能绕过上述门。见 [开场组合短合同](../../../../docs/slices/memory-strategy.md#s3-c2a同一-run-的开场读取组合)；运行中展开沿本页 C2b 合同，准备阶段取消沿既有 `startAgentRun` 合同，不以 Run 创建后的取消测试替代它。
+开场记忆由可信 App 在 `AgentStartInput.memory` 选择：`resident` 给具体范围、引用及可选版本，`task: true` 同时启用任务召回；出现任一字段时 task 缺省 false，不能与旧 `pinned/readMode` 混用。角色和 Run 的 `recall` 总开关仍是上限（不绑角色时与没写偏好的角色同一条：App 给了 `consumer` + `currentScene` 就读，永不写，113-7 `A-04`），`skip: true` 使本次自动开场零读取；显式回忆保持独立的旧入口。`filter: { namespace }` 是这一跑的范围单（一个值、`null` 或名单）：开场三条召回路与 `started.memory.expand` 都按它筛，名单外的常驻引用静默拿不到（与 `pinned` 不对称：`pinned` 走点名读、不经召回，所以两者同给开跑即 `AGENT_START_INVALID`），空名单一条都不读；派出的孩子原样继承，续跑不给名单沿用派发时的、给了只能是子集（否则 `SUBAGENT_ESCALATION`）。所有来源共用完整包装 token 预算，最终派发按每条记忆原有的读取模式一次性核验当前授权。用户选择留在 App UI，自定义 pack/loop 不能绕过上述门。见 [开场组合短合同](../../../../docs/slices/memory-strategy.md#s3-c2a同一-run-的开场读取组合)；运行中展开沿本页 C2b 合同，准备阶段取消沿既有 `startAgentRun` 合同，不以 Run 创建后的取消测试替代它。
 
 ## 指令归属
 

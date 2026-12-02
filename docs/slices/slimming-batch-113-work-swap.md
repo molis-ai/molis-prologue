@@ -9,6 +9,8 @@
     - R4-16 #203（[resource-source](./slimming-batch-113-work-swap/resource-source.md) A1）：`ResourceDeclaration.byteLength` 从 `number` 改为可选（流式暂存不预给长度）。只有拿到别处传来的声明、把它当 `number` 读的代码受影响；其余带 `byteLength` 的公开类型都没变。
     - R4-04 #204（[tool-concurrency](./slimming-batch-113-work-swap/tool-concurrency.md)）：模型消息 `image.mediaType` 从 `"image/png"` 放宽为 `"image/png" | "image/jpeg" | "image/webp"`（只增值，统筹已批准）。
     - R4-08 #207（[workspace-relax](./slimming-batch-113-work-swap/workspace-relax.md) D）：`READ_ONLY_METADATA` 的字面元组变窄为 `[".git", "node_modules"]`。低影响：Work 没有引用它。
+    - 换包前补的一刀（[memory-recipe-filter](./slimming-batch-113-work-swap/memory-recipe-filter.md) A，用户 2026-12-02 定）：`MemoryRecallFilter.namespace` 从 `string | null` 放宽为也收名单；`AgentStartInput.memory.filter` 新增、可选。
+    - 换包前补的一刀（[board-attribution](./slimming-batch-113-work-swap/board-attribution.md) A，用户 2026-12-02 定）：新增类型 `BoardRunStamp`，`TaskNode.addedIn` / `revisedIn`、`NodeReport.madeIn` 与板写入口的 `madeIn` 都是新增可选字段。
   - R4-09（[assembly-config](./slimming-batch-113-work-swap/assembly-config.md)）只加可选配置字段与可选参数（`config.tool.questionnaire`、`config.source.maxParallelReads`、`validateQuestionnaireAnswer` / `createSourceRegistry` 的可选末参），不改既有形状；行为变化见该文件 B 节。
 - 每条标出来源 PR。
 - **113-7 上游已收口（2026-11-30）**：#152–#179 的条目直接写在本文件；#180 起每一刀的条目写在 [各刀分文件](./slimming-batch-113-work-swap/README.md) 里。收口时已把各分片 A 节（必须改）全部并进本文件 A 节，并在文末列出 [分片索引](#分片索引)。**本文件 A 节 + 分片索引就是全集**：A 节可以直接对着改；B / C / D 的全文留在各分片里，按索引逐个看。没做、留给后续的项见 [未做清单](./slimming-batch-113-work-swap/not-done.md)。
@@ -515,5 +517,7 @@ App 若按错误码分支，要改：
 | [continuation-on-board](./slimming-batch-113-work-swap/continuation-on-board.md) | G2，换包前补做 | 续跑在孩子原来那一步上开新尝试（新一代、绑板、`board-report` 能用）；做成了的只在续跑路上重开；整板终态拒。 |
 | [hard-sensitive-export](./slimming-batch-113-work-swap/hard-sensitive-export.md) | 换包前补做 | 没有行为变化；新增导出 `hitsHardSensitive`，App 镜像的硬敏感名单与判据换包时改为从 `@prologue/sdk` 导入，样例路径表两边同判。 |
 | [start-writes](./slimming-batch-113-work-swap/start-writes.md) | 任务板重构 T6 | 开跑解析一笔写成：写坏不留账、同键重来，不再卡 `pending`；同键并发的后到一方和先后重发一样回放起跑。孩子的权限身份后台落盘、不挡起跑；不读父亲的分叉不排父会话写队。公开类型不变。 |
+| [memory-recipe-filter](./slimming-batch-113-work-swap/memory-recipe-filter.md) | 换包前补做（用户 2026-12-02） | 配方加只收窄的 namespace 范围单：开场三条召回路与 `memory.expand` 都按它筛，名单外的常驻引用静默拿不到，与 `pinned` 同给开跑即拒；孩子原样继承，续跑只能再收窄（否则 `SUBAGENT_ESCALATION`）；空名单一条都不读。A 线：manifest 声明换成名单放进 `memory.filter`，写入时按插件写 `meta.namespace` |
+| [board-attribution](./slimming-batch-113-work-swap/board-attribution.md) | 换包前补做（用户 2026-12-02；#230 B3 提前一片） | 模型经板工具新增 / 改动 / 报告的格由引擎盖上 `{ run, modelCall }`（`addedIn` / `revisedIn` / 进展 `madeIn`），模型给不了；App 拿 `steer-read.callId` 对上 `modelCall` 就知道读到某条补充的那次回复改了哪几格；App 自己改动时 `revisedIn` 去掉 |
 
 另有 [未做清单](./slimming-batch-113-work-swap/not-done.md)：各刀明确留给后续、没做的项，以及下一批接口窗口候选。

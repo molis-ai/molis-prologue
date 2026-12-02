@@ -1,5 +1,5 @@
 import type { PolicySnapshot } from "../../effect-policy/core/index.js";
-import { freezeQueuedChoice } from "../../agent/core/index.js";
+import { freezeMemoryFilter, freezeQueuedChoice, type FrozenMemoryFilter } from "../../agent/core/index.js";
 import { childControls, handBackStep } from "./subagent-completion.js";
 /**
  * **继续一个结束的子代理：同一子任务的新尝试。**
@@ -19,6 +19,21 @@ import { assertSubagentAuthority, requireSubagentTarget, type SubagentTarget } f
 const SANDBOX_RANK: Readonly<Record<string, number>> = { "read-only": 0, "workspace-write": 1, "danger-full-access": 2 };
 const sandboxRank = (value: string | undefined) => value !== undefined && Object.hasOwn(SANDBOX_RANK, value) ? SANDBOX_RANK[value] : undefined;
 type RenewedRoot = NonNullable<Parameters<Runtime["subagents"]["continue"]>[0]["renewedRoot"]>;
+
+/**
+ * The namespace list a continuation runs under: the dispatch's unless the continuation names a narrower one. A
+ * continuation memory recipe without a filter keeps the dispatch's (dropping it would widen the reads); a filter that
+ * names a namespace the dispatch did not is an escalation.
+ */
+function continuedMemoryFilter(dispatched: FrozenMemoryFilter | undefined,
+  asked: NonNullable<AgentStartInput["memory"]>["filter"]): FrozenMemoryFilter | undefined {
+  if (asked === undefined) return dispatched;
+  const narrowed = freezeMemoryFilter(asked);
+  if (dispatched !== undefined && narrowed.namespace.some((one) => !dispatched.namespace.includes(one))) {
+    throw createPrologueError("SUBAGENT_ESCALATION", "A continuation cannot read memory namespaces beyond what the dispatch did.");
+  }
+  return narrowed;
+}
 
 /** The Host owns paths. The App proves directory continuity, while this gate binds the exact grant and its ceiling. */
 function requireRenewedRoot(runtime: Runtime, handle: SubagentHandle, renewal: RenewedRoot, sandbox?: AgentStartInput["sandbox"]) {
@@ -118,6 +133,7 @@ function narrowAgent(input: AgentStartInput, handle: { readonly tools?: readonly
   if (input.memory !== undefined && ((input.memory.recall === true && !dispatched.recall) || input.memory.write === true)) {
     throw createPrologueError("SUBAGENT_ESCALATION", "A continuation cannot read or write memory beyond what the dispatch did.");
   }
+  const filter = continuedMemoryFilter(dispatched.filter as FrozenMemoryFilter | undefined, input.memory?.filter);
   const kinds = input.askUserReferenceKinds;
   if (kinds !== undefined && !narrowKinds(envelope.askUserReferenceKinds, kinds)) {
     throw createPrologueError("SUBAGENT_ESCALATION", "A continuation cannot widen the kinds of objects this subagent may ask about.");
@@ -127,7 +143,7 @@ function narrowAgent(input: AgentStartInput, handle: { readonly tools?: readonly
     // Kept as dispatched unless narrowed; a subagent never writes memory.
     memory: input.memory === undefined
       ? dispatched as NonNullable<AgentStartInput["memory"]>
-      : { ...input.memory, recall: dispatched.recall && input.memory.recall !== false, write: false },
+      : { ...input.memory, recall: dispatched.recall && input.memory.recall !== false, write: false, ...(filter === undefined ? {} : { filter }) },
     toolNames: [...asked],
     mode,
     network: network === undefined ? { ...envelope.network } : { model: envelope.network.model && network.model === true, web: envelope.network.web && network.web === true },

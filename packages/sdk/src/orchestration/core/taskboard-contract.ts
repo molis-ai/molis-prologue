@@ -49,6 +49,15 @@ export function inputRefs(
   }
   return kept;
 }
+/**
+ * 一步被 `rewire` / `reassign` / `abandon` 改过之后的 `revisedIn`：这一次有盖章就换成它，没有（App 自己的调用）就去掉——
+ * 这一栏只说最近一次是谁改的，留着上一次的会被读成这一次。
+ */
+export function revisedBy(node: TaskNode, madeIn: BoardRunStamp | undefined): TaskNode {
+  const { revisedIn: _previous, ...rest } = node;
+  return madeIn === undefined ? rest : { ...rest, revisedIn: madeIn };
+}
+
 /** 节点上 `origins` 这一栏：有才带，没有就不带这一栏（盘上的形状不变）。 */
 export function originsField(given: readonly InputRef[] | undefined, where: string, max: number): { readonly origins?: readonly InputRef[] } {
   const refs = inputRefs(given, where, [], max);
@@ -242,6 +251,17 @@ export const BOARD_KEY_CHARS = 200;
  * 它是「另一个角色读得到别人干到哪」的唯一来源——只有终态的话，一个
  * 正在跑的节点在别人眼里和没开工没有区别。
  */
+/**
+ * 板上一笔改动来自哪一跑、哪次模型回复（引擎盖的事实，不是模型的说法）。`modelCall` 与那一跑账上
+ * `usage-recorded.callId`、`steer-read.callId` 是同一个值：App 拿 `steer-read` 对上它，就知道读到某条补充的那次回复
+ * 改了哪几格。脚本、配方里的步骤不是某次模型回复里的调用，没有 `modelCall`。
+ */
+export interface BoardRunStamp {
+  readonly run: string;
+  readonly modelCall?: string;
+}
+
+
 export interface NodeReport {
   /** 谁报的。**没绑档案就是没有人**，不编一个。 */
   readonly by: ExactRef<"character"> | undefined;
@@ -261,6 +281,8 @@ export interface NodeReport {
   readonly atMs: number;
   /** 这条进展引用了哪几条输入（至多 `BoardLimits.maxInputRefs` 条）；只是指向。 */
   readonly inputs?: readonly InputRef[];
+  /** 报这条的那一跑与那次模型回复（板工具盖的）。App 自己报的、交接记的没有。 */
+  readonly madeIn?: BoardRunStamp;
 }
 
 
@@ -295,6 +317,13 @@ export interface TaskNode {
   readonly origins?: readonly InputRef[];
   /** The step this one was handed over from (`NodeProposal.from`). */
   readonly from?: StepPointer;
+  /** 加这一步的那一跑与那次模型回复（经 `add` 的板工具盖的）。App 自己加的、`board-open` 开的没有。 */
+  readonly addedIn?: BoardRunStamp;
+  /**
+   * 最近一次改它（`rewire` / `reassign` / `abandon`）的那一跑与那次模型回复。只记最近一次：那一次是 App 自己的调用时
+   * 这一栏去掉，免得读成别人的改动。
+   */
+  readonly revisedIn?: BoardRunStamp;
   /**
    * A failed step put down (`abandon`): when, why, and by whom (the session of the run that put it down, or the App). It
    * stays `failed`, its attempts and reports stay, and the step it sits under no longer counts it as a failure that keeps
@@ -522,6 +551,11 @@ export interface TaskBoardStore {
     readonly scope?: BoardScope;
     /** 不给就用这张表建时拿到的那份。 */
     readonly limits?: BoardLimits;
+    /**
+     * 这一笔是哪一跑、哪次模型回复写的：Runtime 的板工具从这次调用的归属（`EffectOrigin.run` / `modelCall`）盖上，
+     * **从不读工具参数**；App 自己的调用不给。见 {@link BoardRunStamp}。
+     */
+    readonly madeIn?: BoardRunStamp;
   }): Promise<TaskBoard>;
   /**
    * 换依赖。**成环、悬空、自依赖一律拒**，而且图一个字节不动。重复列的只算一条。
@@ -539,6 +573,11 @@ export interface TaskBoardStore {
     readonly scope?: BoardScope;
     /** 不给就用这张表建时拿到的那份。 */
     readonly limits?: BoardLimits;
+    /**
+     * 这一笔是哪一跑、哪次模型回复写的：Runtime 的板工具从这次调用的归属（`EffectOrigin.run` / `modelCall`）盖上，
+     * **从不读工具参数**；App 自己的调用不给。见 {@link BoardRunStamp}。
+     */
+    readonly madeIn?: BoardRunStamp;
   }): Promise<TaskBoard>;
   /**
    * 换负责人。**只在它没有人在干时**：`not-started` / `ready`，以及卡住等人的 `blocked`、被取消的 `cancelled`（状态不动）。
@@ -558,6 +597,11 @@ export interface TaskBoardStore {
     readonly scope?: BoardScope;
     /** 不给就用这张表建时拿到的那份。 */
     readonly limits?: BoardLimits;
+    /**
+     * 这一笔是哪一跑、哪次模型回复写的：Runtime 的板工具从这次调用的归属（`EffectOrigin.run` / `modelCall`）盖上，
+     * **从不读工具参数**；App 自己的调用不给。见 {@link BoardRunStamp}。
+     */
+    readonly madeIn?: BoardRunStamp;
   }): Promise<TaskBoard>;
   /**
    * Pass an unfinished task from its assignee to another: to a subagent that takes it on, or back from one that
@@ -619,6 +663,11 @@ export interface TaskBoardStore {
     readonly scope?: BoardScope;
     /** 不给就用这张表建时拿到的那份：说明超过 `maxReportChars` 截断，进展只留最近 `maxReportsPerNode` 条。 */
     readonly limits?: BoardLimits;
+    /**
+     * 这一笔是哪一跑、哪次模型回复写的：Runtime 的板工具从这次调用的归属（`EffectOrigin.run` / `modelCall`）盖上，
+     * **从不读工具参数**；App 自己的调用不给。见 {@link BoardRunStamp}。
+     */
+    readonly madeIn?: BoardRunStamp;
   }): Promise<TaskBoard>;
   /** 取消板上所有还没结束的步骤。**已经发生的外部动作不假装撤销。** 每个被取消的节点代次加一。板仍在，照样收新的步骤。 */
   cancelBoard(input: {
@@ -669,6 +718,11 @@ export interface TaskBoardStore {
     readonly scope?: BoardScope;
     readonly session?: ExactRef<"session">;
     readonly limits?: BoardLimits;
+    /**
+     * 这一笔是哪一跑、哪次模型回复写的：Runtime 的板工具从这次调用的归属（`EffectOrigin.run` / `modelCall`）盖上，
+     * **从不读工具参数**；App 自己的调用不给。见 {@link BoardRunStamp}。
+     */
+    readonly madeIn?: BoardRunStamp;
   }): Promise<TaskBoard>;
   /** 这个 Runtime 上读得到的所有板（引用）。重启对账要逐块看，App 也用它列板。 */
   refs(): readonly ExactRef<"task-board">[];

@@ -807,6 +807,7 @@ export type {
   ContinuationClaim,
   ContinuationState,
   WaitSettlement,
+  BoardRunStamp,
   NodeReport,
   NodeAttempt,
   AttemptState,
