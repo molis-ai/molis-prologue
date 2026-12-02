@@ -3,7 +3,7 @@ import type { SessionOpeningReader } from "./opening.js";
 import { createSessionStateChanges, type createSessionLifecycle } from "./lifecycle.js";
 import { assertSessionPresent, previewSessionPurge, purgeEphemeralSession, purgeSession, purgeSessionIfEmpty, snapshotPurgePreview } from "./purge.js";
 import type { ContextCompactor } from "../../context/core/index.js";
-import { assertStorageSegment, decodeMetadata, encodeMetadata, type PrologueHost, type StorageCommitInput } from "../../host/core/index.js";
+import { assertStorageSegment, decodeMetadata, encodeMetadata, isPlainRecord, type PrologueHost, type StorageCommitInput } from "../../host/core/index.js";
 import { createPrologueError, isPrologueError, mintRef, type ExactRef, type PrologueError } from "../../kernel/core/index.js";
 import type {
   ModelEvent,
@@ -810,20 +810,38 @@ function makeSession(
       });
     },
 
+    /*
+     * 分叉要读父亲已提交的账（带历史、带条目、让引擎生成摘要）时排父会话的写队：读到的是落定的那一份。一样都不读的
+     * （`inheritance: "none"`，不生成摘要）不排：它只建一条新会话，用不着等父亲还没落完的过程块。清除照样挡得住：清除
+     * 一开始就在会话的生命周期上记一笔（`begin`，不等排到队），建孩子之前的最后一刻还在进行就拒，什么都不建。
+     */
     fork(input: ForkInput): Promise<{ readonly session: Session; readonly receipt: ForkReceipt }> {
-      return serialize(() => forkSession(
+      const readsParent = input.inheritance !== "none" || input.summarise === true;
+      const current = readsParent ? undefined : deps.lifecycle.capture(ref);
+      const untouched = (): void => {
+        if (current !== undefined && !current()) {
+          throw createPrologueError("SESSION_NOT_ACTIVE", "This session is being purged or replaced; nothing was forked.");
+        }
+      };
+      const work = () => forkSession(
         {
           ref,
           assertActive,
           committedRuns: () => order.map((runId) => mintRef("run", runId)),
           replay: (runRef) => this.replay(runRef),
           entries: () => this.entries(),
-          createChild: () => createSession(deps, { ephemeral: seed.ephemeral }),
+          createChild: () => { untouched(); return createSession(deps, { ephemeral: seed.ephemeral, parent: seed.id }); },
           summariseBranch: deps.summariseBranch,
           branchSummaryChars: deps.branchSummaryChars,
         },
         input,
-      ));
+      );
+      if (readsParent) return serialize(work);
+      return (async () => {
+        untouched();
+        await refresh();
+        return work();
+      })();
     },
 
     /** 把一本已终态事件账接过来。**只在分叉和导入时用。** */
@@ -976,22 +994,35 @@ function terminalStateOf(events: readonly ModelEvent[]): TerminalRunState {
   );
 }
 
+/** 分叉出来的会话 → 它的父会话 id。句柄上不加字段（公开类型不变），装配根经 `forkParentOf` 查。 */
+const forkParents = new WeakMap<Session, string>();
+
+/** 这条会话是从哪条会话分出来的；不是分叉出来的（或记录早于这一栏）回 `undefined`。 */
+export function forkParentOf(session: Session): string | undefined {
+  return forkParents.get(session);
+}
+
+function withParent(session: Session, parent: string | undefined): Session {
+  if (parent !== undefined) forkParents.set(session, parent);
+  return session;
+}
+
 export async function createSession(
   deps: SessionDeps,
-  options: { readonly ephemeral?: boolean; readonly packId?: string } = {},
+  options: { readonly ephemeral?: boolean; readonly packId?: string; readonly parent?: string } = {},
   id = deps.newId(),
 ): Promise<Session> {
   deps.assertMutable?.();
   const ephemeral = options.ephemeral === true;
   if (ephemeral) {
-    return makeSession(deps, {
+    return withParent(makeSession(deps, {
       id,
       state: "active",
       version: 0,
       ephemeral: true,
       runs: [],
       meta: EMPTY_METADATA,
-    });
+    }), options.parent);
   }
   // 默认加密：Session 的私有正文走加密体，元数据只留状态。
   // 加密不可用时这里就失败，不会退成明文存一份。
@@ -999,17 +1030,21 @@ export async function createSession(
     kind: SESSION_KIND,
     id,
     expectedVersion: 0,
-    metadata: encodeMetadata({ state: "active", ...(options.packId === undefined ? {} : { pack: { id: options.packId } }) } satisfies Persisted),
+    metadata: encodeMetadata({
+      state: "active",
+      ...(options.packId === undefined ? {} : { pack: { id: options.packId } }),
+      ...(options.parent === undefined ? {} : { parent: { id: options.parent } }),
+    } satisfies Persisted),
     secureBody: secureBodyFor(id),
   });
-  return makeSession(deps, {
+  return withParent(makeSession(deps, {
     id,
     state: "active",
     version: record.version,
     ephemeral: false,
     runs: [],
     meta: EMPTY_METADATA,
-  });
+  }), options.parent);
 }
 
 /**
@@ -1053,7 +1088,8 @@ export async function openSession(
   }
   const persisted = decodeMetadata(held, isPersisted, "session");
   if (persisted.state === "purged") return undefined;
-  return makeSession(deps, {
+  const parent: unknown = persisted.parent;
+  return withParent(makeSession(deps, {
     id: ref.id,
     state: persisted.state,
     version: held.version,
@@ -1063,5 +1099,5 @@ export async function openSession(
     // 标签、收藏、标题、隐私开关也带回来。**跨重启还在**，否则「打了
     // 标签」这件事只在上一个进程里成立。
     meta: metadataFrom(persisted.meta),
-  });
+  }), isPlainRecord(parent) && typeof parent.id === "string" && parent.id.length > 0 ? parent.id : undefined);
 }

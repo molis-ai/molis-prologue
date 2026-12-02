@@ -4,6 +4,7 @@ export { purgeSession, snapshotPurgePreview, type SessionPurgeReceipt } from "./
 export { createSessionLifecycle } from "./lifecycle.js";
 export {
   createSession,
+  forkParentOf,
   importSession,
   openSession,
   type Injection,

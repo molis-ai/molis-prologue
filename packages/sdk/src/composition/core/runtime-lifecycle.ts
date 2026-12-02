@@ -104,6 +104,7 @@ export async function runtimeShutdown(
         live.clear();
         await Promise.resolve();
         await subagentRegistry.flush();
+        await scope.runPermissions?.flush();
         await background.flush().catch(() => undefined);
         await scope.flushExports();
       } finally {

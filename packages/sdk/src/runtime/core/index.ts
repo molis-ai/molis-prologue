@@ -9,7 +9,7 @@ export {
   type StorageWriteEntry,
   type StorageWriteOperation,
 } from "./scope.js";
-export { runIdempotent, releaseIdempotent, assertAppCommand, isSdkCommand, outcomeUnknown,
+export { runIdempotent, recordIdempotent, releaseIdempotent, assertAppCommand, isSdkCommand, outcomeUnknown,
   findIdempotent, inspectIdempotent, type IdempotentOutcome, type IdempotentInspection } from "./idempotency.js";
 export {
   assertAssembled,

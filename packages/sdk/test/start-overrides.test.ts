@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createRuntime, type ModelEvent, type PrologueError, type Runtime } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
+import { ScopedStorage } from "../src/runtime/core/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 const MEMORY_POLICY = {
@@ -190,6 +191,21 @@ describe("幂等提交", () => {
     expect(two.pack.fingerprint).toBe(one.pack.fingerprint);
   });
 
+  it("同键并发开跑：解析只写进一笔，后到的一方和先后重发一样回放同一份、照常起跑；内容不同的那一方冲突（T6）", async () => {
+    const ctx = await ready();
+    const [one, two] = await Promise.all([1, 2].map(() => start(ctx, { idempotencyKey: "together", mode: "plan" })));
+    expect(two!.control.frozen.fingerprint).toBe(one!.control.frozen.fingerprint);
+    expect(one!.run.ref.id).not.toBe(two!.run.ref.id);
+    expect((await ctx.runtime.inspectIdempotent({ command: "agent-start", key: "together" })).state).toBe("completed");
+
+    const apart = await Promise.allSettled([
+      start(ctx, { idempotencyKey: "apart", mode: "plan" }),
+      start(ctx, { idempotencyKey: "apart", mode: "build", sandbox: "read-only" }),
+    ]);
+    expect(apart.map((one) => one.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect((apart.find((one) => one.status === "rejected") as PromiseRejectedResult).reason).toMatchObject({ code: "RUNTIME_IDEMPOTENCY_CONFLICT" });
+  });
+
   it("同键不同内容必须冲突", async () => {
     const ctx = await ready();
     await start(ctx, { idempotencyKey: "clash", mode: "plan" });
@@ -329,13 +345,13 @@ describe("三层回落链", () => {
   });
 });
 
-describe("开跑解析卡在 pending 的出口", () => {
-  it("完成记录没写上：同键开跑和找回都要对账；放开之后同键再开跑成功；已完成的不能放", async () => {
+describe("开跑解析写坏了与旧版留下的 pending（T6 一笔写）", () => {
+  it("解析那一笔写坏了：账上什么都不留，同键再开跑照常成功；已完成的不能放", async () => {
     const host = createMemoryHost({ script: { turns: [SAYS_OK.turns[0]!, SAYS_OK.turns[0]!] }, files: { "a.ts": "export const a = 1;\n" } });
     let failed = false;
     const commit = host.storage.commit.bind(host.storage);
     host.storage.commit = async (input) => {
-      if (!failed && input.kind.endsWith("~idempotency") && input.expectedVersion > 0) {
+      if (!failed && input.kind.endsWith("~idempotency")) {
         failed = true;
         throw new Error("completed commit failed");
       }
@@ -351,15 +367,37 @@ describe("开跑解析卡在 pending 的出口", () => {
     const key = { command: "agent-start", key: "stuck" };
 
     await expect(start(ctx, agent)).rejects.toThrow("completed commit failed");
-    expect(await runtime.inspectIdempotent(key)).toEqual({ state: "pending" });
-    expect((await failure(() => start(ctx, agent))).code).toBe("STORAGE_RECONCILE_REQUIRED");
-    expect((await failure(() => runtime.findAgentStart("stuck"))).code).toBe("STORAGE_RECONCILE_REQUIRED");
+    expect(await runtime.inspectIdempotent(key)).toEqual({ state: "absent" });
+    expect(await runtime.findAgentStart("stuck")).toBeUndefined();
 
-    await runtime.releaseIdempotent(key);
     await start(ctx, agent);
     expect((await runtime.findAgentStart("stuck"))?.idempotencyKey).toBe("stuck");
     expect((await failure(() => runtime.releaseIdempotent(key))).code).toBe("RUNTIME_OPTIONS_INVALID");
     expect((await runtime.findAgentStart("stuck"))?.idempotencyKey).toBe("stuck");
+  });
+
+  it("旧版留下的 pending：同键开跑和找回都要对账；放开之后同键再开跑成功", async () => {
+    const host = createMemoryHost({ script: { turns: [SAYS_OK.turns[0]!, SAYS_OK.turns[0]!] }, files: { "a.ts": "export const a = 1;\n" } });
+    const runtime = await createRuntime({
+      app: APP, host, preset: "local-agent", network: { model: true }, posture: { sandbox: "workspace-write" },
+    });
+    const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+    const grant = await runtime.workspace.authorize({ path: "/project" });
+    const ctx = { runtime, credentialRef: cred.ref, rootRef: grant.ref };
+    const key = { command: "agent-start", key: "legacy" };
+    // What an older SDK left behind when it crashed between its placeholder and its result: the row back at "claimed".
+    await start(ctx, { idempotencyKey: "legacy", mode: "plan" });
+    const store = new ScopedStorage(host.storage, runtime.identity);
+    const row = (await store.get({ kind: "idempotency", id: "v2.11.agent-start.legacy" }))!;
+    const { outcome: _outcome, ...entry } = row.metadata as Record<string, unknown>;
+    await store.commit({ kind: "idempotency", id: row.id, expectedVersion: row.version, metadata: { ...entry, state: "claimed" } });
+    expect(await runtime.inspectIdempotent(key)).toEqual({ state: "pending" });
+    expect((await failure(() => start(ctx, { idempotencyKey: "legacy", mode: "plan" }))).code).toBe("STORAGE_RECONCILE_REQUIRED");
+    expect((await failure(() => runtime.findAgentStart("legacy"))).code).toBe("STORAGE_RECONCILE_REQUIRED");
+
+    await runtime.releaseIdempotent(key);
+    await start(ctx, { idempotencyKey: "legacy", mode: "plan" });
+    expect((await runtime.findAgentStart("legacy"))?.idempotencyKey).toBe("legacy");
   });
 });
 

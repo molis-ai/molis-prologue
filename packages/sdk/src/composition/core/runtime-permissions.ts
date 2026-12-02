@@ -38,9 +38,9 @@ const CHILD_IDENTITY_KIND = "permission-child-identities";
 export interface RunPermissions {
   readonly wiring: PermissionWiring;
   /**
-   * 这一跑开始驱动时登记一次。身份按这个顺序定：开跑时显式给的；这条会话是派出过的孩子时，派出时记下的那一份；孩子会话却
-   * 没有记录（旧记录、父跑当时就说不出是谁）就**说不出是谁**——这一跑的提案按「问人」处理，「记住」只批一次，绝不拿
-   * Runtime 级身份顶替；都不是才用 Runtime 级身份。
+   * 这一跑开始驱动时登记一次。身份按这个顺序定：开跑时显式给的；这条会话是分叉出来的（会话树上有父亲，`child`）时，派出时记下的
+   * 那一份；有父亲却没有记录（App 自己分叉、身份没来得及落盘就断了、父跑当时就说不出是谁）就**说不出是谁**——这一跑的提案按
+   * 「问人」处理，「记住」只批一次，绝不拿 Runtime 级身份顶替；没有父亲才用 Runtime 级身份。
    */
   bind(run: string, start: {
     readonly identity: PermissionIdentity | undefined;
@@ -51,14 +51,17 @@ export interface RunPermissions {
   /** 这一跑到终态时扔掉。 */
   release(run: string): void;
   /**
-   * 一个父跑派出孩子：定下孩子会话的身份（有 `deriveIdentity` 就用它的返回值，没有就是父级那一份），**落盘后**才回来，
-   * 之后续跑、重启后的恢复都按孩子会话认它。父跑自己说不出是谁时孩子也说不出（回 `undefined`，不落盘）。
+   * 一个父跑派出孩子：定下孩子会话的身份（有 `deriveIdentity` 就用它的返回值，没有就是父级那一份），本进程里**当场**就认，
+   * 之后续跑都按孩子会话认它；落盘在后台写，不挡孩子起跑（写失败照旧记 `permission-record-failed`），重启后的恢复按落盘那份认。
+   * 父跑自己说不出是谁时孩子也说不出（回 `undefined`，不落盘）。
    */
-  rememberChild(parentRun: string | undefined, child: { readonly kind: "subagent" | "fork"; readonly session: string }): Promise<PermissionIdentity | undefined>;
+  rememberChild(parentRun: string | undefined, child: { readonly kind: "subagent" | "fork"; readonly session: string }): PermissionIdentity | undefined;
   /** 重启后把孩子会话的身份读回来（`createRuntime` 读回落盘状态时一次）。读不成的那一条当没有。 */
   hydrate(): Promise<void>;
   /** `shutdown` 时退订 App 的撤销（订阅在链收下接线时发生，即 `createRuntime` 时一次）。 */
   close(): void;
+  /** 等还在后台写的孩子身份写完（`shutdown` 封闭存储之前一次）。 */
+  flush(): Promise<void>;
 }
 
 export function createRunPermissions(
@@ -73,7 +76,24 @@ export function createRunPermissions(
   const runs = new Map<string, { readonly identity: PermissionIdentity | undefined; readonly rootId: string | undefined }>();
   /** 孩子会话 → 派出时定下的身份（`undefined`：父跑当时就说不出是谁）。 */
   const children = new Map<string, PermissionIdentity | undefined>();
+  /** 还在后台写的孩子身份（写完自己出表）；关机封闭存储前等它们。 */
+  const writing = new Set<Promise<void>>();
   let unsubscribe: (() => void) | undefined;
+  const storeChild = async (session: string, identity: PermissionIdentity): Promise<void> => {
+    try {
+      const current = await store.get({ kind: CHILD_IDENTITY_KIND, id: session });
+      await store.commit({
+        kind: CHILD_IDENTITY_KIND,
+        id: session,
+        expectedVersion: current?.version ?? 0,
+        metadata: { scope: identity.scope, principal: identity.principal },
+      });
+    } catch (error) {
+      // 本进程里照样认它；重启后这条孩子会话说不出是谁（按「问人」），不会拿 Runtime 级身份顶替。
+      ledger.push({ seq: ledger.length + 1, kind: "permission-record-failed",
+        detail: `The identity of child session ${session} could not be stored: ${(error as Error | undefined)?.message ?? "unknown reason"}` });
+    }
+  };
   return {
     wiring: {
       port: given.port,
@@ -106,32 +126,22 @@ export function createRunPermissions(
     bind: (run, start) => {
       const identity = start.identity !== undefined
         ? frozenIdentity(start.identity)
-        : children.has(start.session) || start.child ? children.get(start.session) : runtimeIdentity;
+        : start.child ? children.get(start.session) : runtimeIdentity;
       runs.set(run, { identity, rootId: start.rootId });
     },
     release: (run) => {
       runs.delete(run);
     },
-    rememberChild: async (parentRun, child) => {
+    rememberChild: (parentRun, child) => {
       const parent = parentRun === undefined ? undefined : runs.get(parentRun)?.identity;
       const identity = parent === undefined
         ? undefined
         : given.deriveIdentity === undefined ? parent : frozenIdentity(given.deriveIdentity(parent, child));
       children.set(child.session, identity);
       if (identity !== undefined) {
-        try {
-          const current = await store.get({ kind: CHILD_IDENTITY_KIND, id: child.session });
-          await store.commit({
-            kind: CHILD_IDENTITY_KIND,
-            id: child.session,
-            expectedVersion: current?.version ?? 0,
-            metadata: { scope: identity.scope, principal: identity.principal },
-          });
-        } catch (error) {
-          // 本进程里照样认它；重启后这条孩子会话说不出是谁（按「问人」），不会拿 Runtime 级身份顶替。
-          ledger.push({ seq: ledger.length + 1, kind: "permission-record-failed",
-            detail: `The identity of child session ${child.session} could not be stored: ${(error as Error | undefined)?.message ?? "unknown reason"}` });
-        }
+        const write = storeChild(child.session, identity);
+        writing.add(write);
+        void write.finally(() => writing.delete(write));
       }
       return identity;
     },
@@ -151,6 +161,9 @@ export function createRunPermissions(
     close: () => {
       unsubscribe?.();
       unsubscribe = undefined;
+    },
+    flush: async () => {
+      await Promise.all(writing);
     },
   };
 }
