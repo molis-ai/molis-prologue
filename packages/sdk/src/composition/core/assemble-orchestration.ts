@@ -469,7 +469,7 @@ export function assembleDeliveryAndWaits(
     canReceive: (session) => knownSessions.has(session.id) || (scope.sessionLifecycle.ephemeral(session.id) !== undefined && scope.sessionLifecycle.ephemeral(session.id) !== "purged"),
     // agents 受众的信只在同一作用域里走（同一棵会话树，或同在一张图上持有步骤）；带了说不准的位置也不入队。
     admitScope: (request, original) => admitEnvelopeScope(boards, input.boardAccess, request, original,
-      (a, b) => sameSessionTree(a, b, scope.sessionTreeEdges())),
+      (a, b) => sameSessionTree(a, b, scope.sessionTreeEdges()), input.sessionsReach),
     limits: runtimeConfig.delivery,
   });
   const clockMs = async (): Promise<number> => (await input.host.readClock()).wallTimeMs;

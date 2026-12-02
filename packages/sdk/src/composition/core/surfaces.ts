@@ -39,7 +39,7 @@ import {
   type SkillRegistry,
 } from "../../skill/core/index.js";
 import type { ResolvedConfig } from "./config.js";
-import { assertBoardAccess, boardAllows, assertModelEnvelopeReach, boardsReach, deriveEnvelopeScope, modelReaches, type BoardAccess } from "../../orchestration/core/index.js";
+import { assertBoardAccess, boardAllows, assertModelEnvelopeReach, deriveEnvelopeScope, modelReaches, sendReaches, type BoardAccess, type SessionsReach } from "../../orchestration/core/index.js";
 import type { Runtime } from "./runtime.js";
 import type { InnerCallScope, SessionControlSurface, TaskBoardSurface } from "../../agent/core/index.js";
 import { createSystemToolRunner } from "../../agent/core/index.js";
@@ -65,6 +65,8 @@ export function sessionControlSurface(deps: {
   readonly sameTree: (to: string) => boolean;
   /** The App's board rule: which sessions reach each other on task boards (`boardsReach`). Not given: any two holding steps. */
   readonly boardAccess?: BoardAccess;
+  /** The App's reach rule (`createRuntime({ sessionsReach })`): given, sending reaches the tree or what it allows, boards aside. */
+  readonly sessionsReach?: SessionsReach;
   /**
    * 这条会话所在的树此刻停着写（树里有结果未知的写）就回一句说给模型的话（`effect-tree-pause.ts` 的 `pausedNotice`，
    * 不给动作），否则 `undefined`。分叉按新派出算：从停着的树里分出去再做一遍，就是绕开停写。不给就是不停。
@@ -84,7 +86,7 @@ export function sessionControlSurface(deps: {
   const deliver = async <T>(to: string, kind: string, inReplyTo: string | undefined, send: () => T): Promise<T> => {
     const target = mintRef("session", to);
     const replyTo = inReplyTo === undefined ? undefined : delivery.get(mintRef("envelope", inReplyTo));
-    assertModelEnvelopeReach(deps.boards, deps.boardAccess, session.ref, target, (_from, other) => deps.sameTree(other), replyTo, kind);
+    assertModelEnvelopeReach(deps.boards, deps.boardAccess, session.ref, target, (_from, other) => deps.sameTree(other), replyTo, kind, deps.sessionsReach);
     const added = !knownSessions.has(to) && await deps.recipientPresent(to);
     if (added) knownSessions.add(to);
     try {
@@ -110,7 +112,7 @@ export function sessionControlSurface(deps: {
     const replyTo = inReplyTo === undefined ? undefined : delivery.get(mintRef("envelope", inReplyTo));
     const boards = deps.boards;
     const scope = deriveEnvelopeScope(boards, bound, to,
-      (other) => deps.sameTree(other) || boardsReach(boards, deps.boardAccess, session.ref, mintRef("session", other)), replyTo, kind);
+      (other) => deps.sameTree(other) || sendReaches(boards, deps.boardAccess, session.ref, mintRef("session", other), deps.sessionsReach), replyTo, kind);
     return scope === undefined ? {} : { scope };
   };
   return {

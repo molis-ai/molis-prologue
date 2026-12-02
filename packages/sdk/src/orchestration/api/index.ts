@@ -79,6 +79,7 @@ export {
   type CollaborationHost,
   type BoardAccess,
   type BoardAccessor,
+  type SessionsReach,
   type ContinuationStartAnswer,
   type ContinuationStartRequest,
   type DispatchAdmission,

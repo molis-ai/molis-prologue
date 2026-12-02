@@ -3,7 +3,8 @@
  *
  * 同一作用域里的会话之间默认互通，作用域按结构说（会话没有项目字段）：同一棵会话树（同一个顶层会话和它底下派出的
  * 全部子任务——上级、下级、兄弟都算），或经板够得着（`boardsReach`：双方各在板上持有步骤，App 的板规则许双方改对方
- * 持步骤的板；不给规则就是都许）。别的会话收不到，`DELIVERY_SCOPE_REFUSED`、零入队。交接（`handoff`）是同一张板上换手：
+ * 持步骤的板；不给规则就是都许）。App 给了可达判定（`SessionsReach`）时，寄信在树之外只问它、不再看板。别的会话收不到，
+ * `DELIVERY_SCOPE_REFUSED`、零入队。交接（`handoff`）是同一张板上换手：
  * 收件会话要和发件会话在同一张板上持有步骤；跨板交办走 `board-plan`。
  *
  * 位置是可选的追踪标签：带了就要说得准——板在、两步都在、收件会话正是 `to` 那一步的负责人、回信的位置正好是原信的反向。
@@ -44,6 +45,31 @@ const heldBoards = (boards: TaskBoardStore, session: ExactRef<"session">): reado
   [...new Set(boards.assignedTo(session).map((one) => one.ref.id))];
 
 /**
+ * App 的可达判定（`createRuntime({ sessionsReach })`）：发信会话够不够得着收信会话。**谁能给谁发由产品定，SDK 只负责送。**
+ * 同步口，只回答够不够得着：不带也不改变信的位置、主体或权限。两端都来自 Runtime 受信的一侧（发件是这一跑的会话或
+ * App 投递的发件人，收件是解析过的收件会话），模型给不了。抛错、回的不是 `true`（含 Promise）都按够不着。
+ */
+export type SessionsReach = (from: ExactRef<"session">, to: ExactRef<"session">) => boolean;
+
+/**
+ * 寄信在会话树之外够不够得着：App 给了判定就只问它（不再看板），不给就是经板够得着。
+ */
+export function sendReaches(
+  boards: TaskBoardStore | undefined,
+  access: BoardAccess | undefined,
+  from: ExactRef<"session">,
+  to: ExactRef<"session">,
+  sessionsReach: SessionsReach | undefined,
+): boolean {
+  if (sessionsReach === undefined) return boards !== undefined && boardsReach(boards, access, from, to);
+  try {
+    return sessionsReach(from, to) === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * 两条会话经板够不够得着：`a` 许改 `b` 持步骤的某一张板，`b` 也许改 `a` 持步骤的某一张板（App 的板规则；不给规则就是
  * 都许，于是双方各在板上持有步骤即可）。哪些板同属一处只有 App 说得清，SDK 不另判。
  */
@@ -73,13 +99,14 @@ export function admitEnvelopeScope(
   request: EnvelopeInput,
   original: (ref: Envelope["ref"]) => Envelope | undefined,
   sameTree: (a: string, b: string) => boolean,
+  sessionsReach?: SessionsReach,
 ): void {
   if (request.audience !== "people" && SCOPED_KINDS.includes(request.kind)) {
     if (request.kind === "handoff" ? !holdOnOneBoard(boards, access, request.from, request.to, request.scope?.board)
-      : !sameTree(request.from.id, request.to.id) && !boardsReach(boards, access, request.from, request.to)) {
+      : !sameTree(request.from.id, request.to.id) && !sendReaches(boards, access, request.from, request.to, sessionsReach)) {
       return refused(request.kind === "handoff"
         ? "A handoff goes to a session holding a step on the same task board, which the app's board rule lets both of you change; hand work to another board with board-plan"
-        : "That session is neither in this session tree nor reachable on a task board");
+        : unreachable(sessionsReach));
     }
   }
   const scope = request.scope;
@@ -120,6 +147,7 @@ export function assertModelEnvelopeReach(
   sameTree: (a: string, b: string) => boolean,
   replyTo?: Pick<Envelope, "from" | "to" | "scope">,
   kind?: string,
+  sessionsReach?: SessionsReach,
 ): void {
   if (replyTo !== undefined) {
     /*
@@ -145,9 +173,14 @@ export function assertModelEnvelopeReach(
         : "A reply goes back to the session that sent the envelope it answers (or the one now holding its step)");
     }
   }
-  if (modelReaches(boards, access, from, to, sameTree)) return;
-  refused("That session is neither in this session tree nor reachable on a task board");
+  if (sameTree(from.id, to.id) || sendReaches(boards, access, from, to, sessionsReach)) return;
+  refused(unreachable(sessionsReach));
 }
+
+/** 够不着时说给模型的那句话：给了判定就是 App 不让，不提板。 */
+const unreachable = (sessionsReach: SessionsReach | undefined): string => sessionsReach === undefined
+  ? "That session is neither in this session tree nor reachable on a task board"
+  : "That session is not in this session tree, and the app does not let this session write to it";
 
 /**
  * 模型在一跑里点名另一条会话（寄信、归档、分叉）够不够得着：同一棵会话树，或经板够得着（`boardsReach`，C-11）。
