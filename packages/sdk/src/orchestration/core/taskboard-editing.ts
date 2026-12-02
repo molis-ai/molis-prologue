@@ -2,7 +2,7 @@ import {
   createPrologueError
 } from "../../kernel/core/index.js";
 import { inputRefs, type TaskBoardStore, type TaskNode } from './taskboard-contract.js';
-import { checkScope, normalize, restarted, validateAddition, view, wouldCycle } from './taskboard-graph.js';
+import { checkScope, insertSteps, normalize, restarted, view, wouldCycle } from './taskboard-graph.js';
 import type { BoardRepository } from './taskboard-repository.js';
 export class BoardEditing {
   constructor(private readonly repository: Pick<BoardRepository, 'scope' | 'serially' | 'guard' | 'save' | 'announce' | 'limitsOf'>) { }
@@ -13,28 +13,7 @@ export class BoardEditing {
       const touched = nodes.flatMap((node) => [...(node.parent === undefined ? [] : [node.parent]), ...node.dependsOn]);
       const held = guard(ref, expectedVersion, touched);
       checkScope(held, at);
-      validateAddition(held, nodes, limits);
-      for (const node of nodes) {
-        const origins = inputRefs(node.origins, `"${node.id}"`, [], limits.maxInputRefs);
-        held.nodes.set(node.id, {
-          id: node.id,
-          title: node.title,
-          // 重复列的依赖只算一条。
-          dependsOn: [...new Set(node.dependsOn)],
-          parent: node.parent,
-          // **进图时冻住。**
-          onFailure: node.onFailure,
-          state: "not-started",
-          assignee: node.assignee,
-          reports: [],
-          generation: 1,
-          attempts: [],
-          ...(origins.length === 0 ? {} : { origins }),
-          ...(node.from === undefined ? {} : { from: { board: node.from.board, node: node.from.node } }),
-        });
-        held.order.push(node.id);
-      }
-      normalize(held);
+      insertSteps(held, nodes, limits);
       held.version += 1;
       await save(held);
       for (const node of nodes) announce(held, { type: "node-added", nodeId: node.id });

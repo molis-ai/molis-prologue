@@ -285,6 +285,11 @@ export type PrologueErrorCode =
    * 一样——该去找那个负责人，或者先把节点改派给自己。
    */
   | "TASKBOARD_NOT_ASSIGNED"
+  /**
+   * App 给的板规则（`createRuntime({ boardAccess })`）不让这一跑读或改这张板。和 `TASKBOARD_NOT_ASSIGNED` 分开：那是
+   * 「这一步不归你」，换一步就行；这一条是「这张板不归你碰」，补救在 App 的规则那一侧。零写入。
+   */
+  | "TASKBOARD_ACCESS_DENIED"
   | "DELIVERY_NOT_FOUND"
   /** 带了位置却说不准：板或步骤不在、收件人不是那一步的负责人、伪造身份或伪回信；信不入队。 */
   | "DELIVERY_SCOPE_REFUSED"
@@ -614,6 +619,7 @@ export const CODES: ReadonlySet<string> = new Set([
   "TASKBOARD_DISPATCH_REFUSED",
   "TASKBOARD_CONFLICT",
   "TASKBOARD_NOT_ASSIGNED",
+  "TASKBOARD_ACCESS_DENIED",
   "DELIVERY_NOT_FOUND",
   "DELIVERY_SCOPE_REFUSED",
   "DELIVERY_RECIPIENT_INVALID",

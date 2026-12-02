@@ -2,8 +2,9 @@
  * **信走得到哪、在任务图上的位置**（[统一协作合同](../../../../../docs/slices/taskboard-collaboration.md)「通信」）。
  *
  * 同一作用域里的会话之间默认互通，作用域按结构说（会话没有项目字段）：同一棵会话树（同一个顶层会话和它底下派出的
- * 全部子任务——上级、下级、兄弟都算），或同在一张任务图上持有步骤（不要求相邻）。别的会话收不到，`DELIVERY_SCOPE_REFUSED`、
- * 零入队。交接（`handoff`）还要求收件会话在那些步骤所在的那张图上持有步骤。
+ * 全部子任务——上级、下级、兄弟都算），或经板够得着（`boardsReach`：双方各在板上持有步骤，App 的板规则许双方改对方
+ * 持步骤的板；不给规则就是都许）。别的会话收不到，`DELIVERY_SCOPE_REFUSED`、零入队。交接（`handoff`）是同一张板上换手：
+ * 收件会话要和发件会话在同一张板上持有步骤；跨板交办走 `board-plan`。
  *
  * 位置是可选的追踪标签：带了就要说得准——板在、两步都在、收件会话正是 `to` 那一步的负责人、回信的位置正好是原信的反向。
  *
@@ -19,6 +20,7 @@
 import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import type { Envelope, EnvelopeInput, EnvelopeScope } from "../../delivery/core/index.js";
 import type { RunBinding, TaskBoard, TaskBoardStore, TaskNode } from "./taskboard.js";
+import { boardAllows, type BoardAccess } from "./board-access.js";
 
 const refused = (why: string): never => {
   throw createPrologueError("DELIVERY_SCOPE_REFUSED", `${why}; nothing was queued.`);
@@ -37,28 +39,47 @@ function boardOf(boards: TaskBoardStore, id: string): TaskBoard {
 /** agents 之间要过作用域那一关的几种信。`inject` / `status` / `cancel-request` 跟着已有的往来走，由发送一侧核。 */
 const SCOPED_KINDS: readonly string[] = ["request", "notice", "reply", "handoff"];
 
-/** 两条会话是否同在某一张任务图上持有步骤。 */
-function shareBoard(boards: TaskBoardStore, a: ExactRef<"session">, b: ExactRef<"session">): boolean {
-  const mine = new Set(boards.assignedTo(a).map((one) => one.ref.id));
-  return boards.assignedTo(b).some((one) => mine.has(one.ref.id));
+/** 一条会话在哪几张板上持有步骤。 */
+const heldBoards = (boards: TaskBoardStore, session: ExactRef<"session">): readonly string[] =>
+  [...new Set(boards.assignedTo(session).map((one) => one.ref.id))];
+
+/**
+ * 两条会话经板够不够得着：`a` 许改 `b` 持步骤的某一张板，`b` 也许改 `a` 持步骤的某一张板（App 的板规则；不给规则就是
+ * 都许，于是双方各在板上持有步骤即可）。哪些板同属一处只有 App 说得清，SDK 不另判。
+ */
+export function boardsReach(boards: TaskBoardStore, access: BoardAccess | undefined, a: ExactRef<"session">, b: ExactRef<"session">): boolean {
+  const writes = (who: ExactRef<"session">, other: ExactRef<"session">): boolean =>
+    heldBoards(boards, other).some((board) => boardAllows(access, { session: who }, board, "write"));
+  return writes(a, b) && writes(b, a);
 }
 
 /**
- * 投递前的窄口（App 与模型两条路都过）。agents 受众的 request / notice / reply / handoff 只在同一作用域里走：同一棵会话树，
- * 或同在一张图上持有步骤；交接只认后者。带了位置的任何信都要说得准。
+ * 交接是同一张板上换手：两条会话在同一张板上持有步骤，而且 App 的规则许两边都改这张板（接手的要在那儿报进展）。
+ * 信带了位置（模型那一侧）就是位置上那张板。
+ */
+function holdOnOneBoard(boards: TaskBoardStore, access: BoardAccess | undefined, a: ExactRef<"session">, b: ExactRef<"session">, on: string | undefined): boolean {
+  const mine = new Set(heldBoards(boards, a));
+  return heldBoards(boards, b).some((board) => (on === undefined || board === on) && mine.has(board)
+    && boardAllows(access, { session: a }, board, "write") && boardAllows(access, { session: b }, board, "write"));
+}
+
+/**
+ * 投递前的窄口（App 与模型两条路都过）。agents 受众的 request / notice / reply 只在同一作用域里走：同一棵会话树，
+ * 或经板够得着（`boardsReach`）；交接只在同一张板上。带了位置的任何信都要说得准。
  */
 export function admitEnvelopeScope(
   boards: TaskBoardStore,
+  access: BoardAccess | undefined,
   request: EnvelopeInput,
   original: (ref: Envelope["ref"]) => Envelope | undefined,
   sameTree: (a: string, b: string) => boolean,
 ): void {
   if (request.audience !== "people" && SCOPED_KINDS.includes(request.kind)) {
-    const onBoard = shareBoard(boards, request.from, request.to);
-    if (request.kind === "handoff" ? !onBoard : !onBoard && !sameTree(request.from.id, request.to.id)) {
+    if (request.kind === "handoff" ? !holdOnOneBoard(boards, access, request.from, request.to, request.scope?.board)
+      : !sameTree(request.from.id, request.to.id) && !boardsReach(boards, access, request.from, request.to)) {
       return refused(request.kind === "handoff"
-        ? "A handoff goes to a session holding a step on the same task board"
-        : "That session is neither in this session tree nor on a task board with it");
+        ? "A handoff goes to a session holding a step on the same task board, which the app's board rule lets both of you change; hand work to another board with board-plan"
+        : "That session is neither in this session tree nor reachable on a task board");
     }
   }
   const scope = request.scope;
@@ -87,12 +108,13 @@ export function admitEnvelopeScope(
 }
 
 /**
- * 模型发出的信（**任何种类**，含 `inject`、`status`、`cancel-request`）走得到哪：收件会话和发件会话同一棵会话树，或同在
- * 一张任务图上持有步骤；回信只回给原信的发件会话（撤回请求只撤自己发给对方的那封）。跟着一封信回话不绕过这一关。
+ * 模型发出的信（**任何种类**，含 `inject`、`status`、`cancel-request`）走得到哪：收件会话和发件会话同一棵会话树，或经板
+ * 够得着（`boardsReach`）；回信只回给原信的发件会话（撤回请求只撤自己发给对方的那封）。跟着一封信回话不绕过这一关。
  * App 直接投递不走这里——那是受信的调用方。
  */
 export function assertModelEnvelopeReach(
   boards: TaskBoardStore | undefined,
+  access: BoardAccess | undefined,
   from: ExactRef<"session">,
   to: ExactRef<"session">,
   sameTree: (a: string, b: string) => boolean,
@@ -123,21 +145,22 @@ export function assertModelEnvelopeReach(
         : "A reply goes back to the session that sent the envelope it answers (or the one now holding its step)");
     }
   }
-  if (modelReaches(boards, from, to, sameTree)) return;
-  refused("That session is neither in this session tree nor on a task board with it");
+  if (modelReaches(boards, access, from, to, sameTree)) return;
+  refused("That session is neither in this session tree nor reachable on a task board");
 }
 
 /**
- * 模型在一跑里点名另一条会话（寄信、归档、分叉）够不够得着：同一棵会话树，或同在一张任务图上持有步骤（C-11）。
+ * 模型在一跑里点名另一条会话（寄信、归档、分叉）够不够得着：同一棵会话树，或经板够得着（`boardsReach`，C-11）。
  * App 直接调的入口不走这里——那是受信的调用方。
  */
 export function modelReaches(
   boards: TaskBoardStore | undefined,
+  access: BoardAccess | undefined,
   from: ExactRef<"session">,
   to: ExactRef<"session">,
   sameTree: (a: string, b: string) => boolean,
 ): boolean {
-  return sameTree(from.id, to.id) || (boards !== undefined && shareBoard(boards, from, to));
+  return sameTree(from.id, to.id) || (boards !== undefined && boardsReach(boards, access, from, to));
 }
 
 const ENDED: readonly string[] = ["succeeded", "failed", "cancelled"];
@@ -146,7 +169,8 @@ const ENDED: readonly string[] = ["succeeded", "failed", "cancelled"];
  * 发送一侧：这一跑（绑定在 `binding.node`）要给会话 `to` 发信，走不走得到、位置是什么。不带位置就回 `undefined`。
  * 回信（`replyTo` 给了原信）的位置是原信的反向，并且只有原信收件的那一步能回；原信没带位置，回信也不带。
  * 新信在这张图上找 `to` 负责的步骤：有几步就取最近活跃的那一步（没结束的优先，再看最近一次改动）；一步都没有时，
- * 只有同一棵会话树里的会话（`related`）收得到、不带位置，交接则一律要求对方在这张图上，否则 `DELIVERY_SCOPE_REFUSED`。
+ * 只有够得着的会话（`related`：同一棵会话树，或经板够得着）收得到、不带位置，交接则一律要求对方在这张图上，否则
+ * `DELIVERY_SCOPE_REFUSED`。
  */
 export function deriveEnvelopeScope(
   boards: TaskBoardStore,
@@ -176,7 +200,7 @@ export function deriveEnvelopeScope(
   const held = board.nodes.filter((one) => one.id !== from.id && holderIs(one, to));
   if (held.length < 1) {
     if (kind === "handoff") return refused("A handoff goes to a session holding a step on the board this run is bound to");
-    if (!related(to)) return refused("That session is neither in this session tree nor holds a step on the board this run is bound to");
+    if (!related(to)) return refused("That session is neither in this session tree nor reachable on a task board");
     return undefined;
   }
   const rank = (one: TaskNode): [number, number] => [ENDED.includes(one.state) ? 0 : 1, one.changedAt ?? 0];

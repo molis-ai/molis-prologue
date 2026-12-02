@@ -131,6 +131,8 @@ export interface WaitSources {
    * or not). Without it a run's wait rests on its own session's work only. The App's own waits are not limited by it.
    */
   related?(session: string): ReadonlySet<string>;
+  /** The App's board rule (`createRuntime({ boardAccess })`): may a run in this session wait on a step of this board. Without it, any board. */
+  readsBoard?(session: string, board: string): boolean;
 }
 
 /** The board's side of a wait: arming the step's continuation (or, for a wait that ends its step, only its reference), and settling it once the wait is over. */
@@ -374,7 +376,7 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
         if (arrangement.on.length < 1) invalid("A wait names what it waits for.");
         if (arrangement.on.length > limits.maxConditions) invalid(`A step waits on at most ${String(limits.maxConditions)} things at once.`);
         // A run's wait rests only on its own session's work and its lineage's; the App's own call (trusted) is not limited.
-        for (const condition of arrangement.on) validate(condition, request.by !== "agent" ? undefined : { session: request.session.id, board: arrangement.scope.board });
+        for (const condition of arrangement.on) validate(condition, request.by !== "agent" ? undefined : { session: request.session.id });
         if (!Number.isFinite(arrangement.deadlineMs) || arrangement.deadlineMs <= nowMs || arrangement.deadlineMs - nowMs > limits.maxDeadlineMs) {
           invalid(`A wait's deadline is in the future and at most ${String(limits.maxDeadlineMs)} ms away.`);
         }

@@ -39,7 +39,7 @@ import {
   type SkillRegistry,
 } from "../../skill/core/index.js";
 import type { ResolvedConfig } from "./config.js";
-import { assertModelEnvelopeReach, deriveEnvelopeScope, modelReaches } from "../../orchestration/core/index.js";
+import { assertBoardAccess, boardAllows, assertModelEnvelopeReach, boardsReach, deriveEnvelopeScope, modelReaches, type BoardAccess } from "../../orchestration/core/index.js";
 import type { Runtime } from "./runtime.js";
 import type { InnerCallScope, SessionControlSurface, TaskBoardSurface } from "../../agent/core/index.js";
 import { createSystemToolRunner } from "../../agent/core/index.js";
@@ -61,8 +61,10 @@ export function sessionControlSurface(deps: {
    */
   readonly collaboration?: () => RunBinding | undefined;
   readonly boards?: RunBoard;
-  /** 收件会话是否和这一条同在一棵会话树里（不在同一张图上时，只有它们收得到）。 */
+  /** 收件会话是否和这一条同在一棵会话树里。 */
   readonly sameTree: (to: string) => boolean;
+  /** The App's board rule: which sessions reach each other on task boards (`boardsReach`). Not given: any two holding steps. */
+  readonly boardAccess?: BoardAccess;
   /**
    * 这条会话所在的树此刻停着写（树里有结果未知的写）就回一句说给模型的话（`effect-tree-pause.ts` 的 `pausedNotice`，
    * 不给动作），否则 `undefined`。分叉按新派出算：从停着的树里分出去再做一遍，就是绕开停写。不给就是不停。
@@ -76,13 +78,13 @@ export function sessionControlSurface(deps: {
 }): SessionControlSurface {
   const { knownSessions, sessionDeps, runtime, delivery, session } = deps;
   /**
-   * 模型寄出一封信：先核走得到（同一棵会话树或同一张图，回信只回原发件人——任何种类都过这一关，C-11），再认下本进程
+   * 模型寄出一封信：先核走得到（同一棵会话树或经板够得着，回信只回原发件人——任何种类都过这一关，C-11），再认下本进程
    * 还没打开、盘上却在的收件会话，然后投递。投递没成就把这次认下的撤回，不让一次被拒的发送把别处的会话留在名单里。
    */
   const deliver = async <T>(to: string, kind: string, inReplyTo: string | undefined, send: () => T): Promise<T> => {
     const target = mintRef("session", to);
     const replyTo = inReplyTo === undefined ? undefined : delivery.get(mintRef("envelope", inReplyTo));
-    assertModelEnvelopeReach(deps.boards, session.ref, target, (_from, other) => deps.sameTree(other), replyTo, kind);
+    assertModelEnvelopeReach(deps.boards, deps.boardAccess, session.ref, target, (_from, other) => deps.sameTree(other), replyTo, kind);
     const added = !knownSessions.has(to) && await deps.recipientPresent(to);
     if (added) knownSessions.add(to);
     try {
@@ -93,12 +95,12 @@ export function sessionControlSurface(deps: {
     }
   };
   /**
-   * 模型归档 / 分叉的那条会话也要够得着（C-11）：同一棵会话树或同一张图，和寄信同一个判据；够不着就
+   * 模型归档 / 分叉的那条会话也要够得着（C-11）：同一棵会话树或经板够得着，和寄信同一个判据；够不着就
    * `DELIVERY_SCOPE_REFUSED`，在打开那条会话之前拒，什么都不动。
    */
   const reach = (target: string, what: "archived" | "forked"): void => {
-    if (modelReaches(deps.boards, session.ref, mintRef("session", target), (_from, other) => deps.sameTree(other))) return;
-    throw createPrologueError("DELIVERY_SCOPE_REFUSED", `That session is neither in this session tree nor on a task board with it; nothing was ${what}.`);
+    if (modelReaches(deps.boards, deps.boardAccess, session.ref, mintRef("session", target), (_from, other) => deps.sameTree(other))) return;
+    throw createPrologueError("DELIVERY_SCOPE_REFUSED", `That session is neither in this session tree nor reachable on a task board; nothing was ${what}.`);
   };
   /** 同一个同步段里：核发送方的代次，再派生位置。紧挨着 `delivery.send` 调。 */
   const placed = (to: string, kind: string, inReplyTo?: string): { readonly scope?: EnvelopeScope } => {
@@ -106,7 +108,9 @@ export function sessionControlSurface(deps: {
     if (bound === undefined || deps.boards === undefined) return {};
     deps.boards.assertScope(mintRef("task-board", bound.board), bound);
     const replyTo = inReplyTo === undefined ? undefined : delivery.get(mintRef("envelope", inReplyTo));
-    const scope = deriveEnvelopeScope(deps.boards, bound, to, deps.sameTree, replyTo, kind);
+    const boards = deps.boards;
+    const scope = deriveEnvelopeScope(boards, bound, to,
+      (other) => deps.sameTree(other) || boardsReach(boards, deps.boardAccess, session.ref, mintRef("session", other)), replyTo, kind);
     return scope === undefined ? {} : { scope };
   };
   return {
@@ -167,9 +171,9 @@ export function sessionControlSurface(deps: {
     async waitOn(envelope) {
       // **游标仍在 Session。** 这里只读一眼投递的状态。只看得到自己是一端、或两端里有一条够得着（C-11）的那封。
       const held = delivery.get(mintRef("envelope", envelope));
-      const sees = (end: ExactRef<"session">): boolean => modelReaches(deps.boards, session.ref, end, (_from, other) => deps.sameTree(other));
+      const sees = (end: ExactRef<"session">): boolean => modelReaches(deps.boards, deps.boardAccess, session.ref, end, (_from, other) => deps.sameTree(other));
       if (!sees(held.from) && !sees(held.to)) {
-        throw createPrologueError("DELIVERY_SCOPE_REFUSED", "That envelope went between sessions neither in this session tree nor on a task board with it; nothing was read.");
+        throw createPrologueError("DELIVERY_SCOPE_REFUSED", "That envelope went between sessions neither in this session tree nor reachable on a task board; nothing was read.");
       }
       return { state: held.state };
     },
@@ -312,10 +316,34 @@ export function taskBoardSurface(deps: {
    * below it (`TASKBOARD_NOT_ASSIGNED`, nothing written). Not given (a top-level run): the board's own rules only.
    */
   readonly reach?: { readonly board: string; readonly node: string };
+  /** The board this run is bound to, holding a step or not: where `board-open` takes up a step. */
+  readonly bound?: string;
+  /** The App's board rule (`createRuntime({ boardAccess })`). Not given: every board may be read and changed. */
+  readonly access?: BoardAccess;
+  /** Whether a session named as a step's owner exists in this Runtime. Not given: no session can be named. */
+  readonly sessionPresent?: (session: string) => Promise<boolean>;
   readonly now: () => Promise<number>;
 }): TaskBoardSurface {
   const { boards, characters, limits, by } = deps;
   const at = (board: string): ExactRef<"task-board"> => mintRef("task-board", board);
+  /**
+   * The App's rule, asked before anything is read or written: `TASKBOARD_ACCESS_DENIED`, nothing changed. Outside a run
+   * (no session) there is no one to ask about.
+   */
+  const may = (board: string, action: "read" | "write"): void => {
+    const session = deps.session?.();
+    if (session === undefined) return;
+    const character = by();
+    assertBoardAccess(deps.access, { session, ...(character === undefined ? {} : { character }) }, board, action);
+  };
+  /**
+   * Handing work to another board: a step added there points back at the step this run holds (`from`), on its own
+   * board. Only a pointer; it grants nothing. On the run's own board, or holding no step, nothing is added.
+   */
+  const fromHere = (board: string): { readonly from?: { readonly board: string; readonly node: string } } => {
+    const bound = deps.collaboration?.();
+    return bound === undefined || bound.board === board ? {} : { from: { board: bound.board, node: bound.node } };
+  };
   /** A subagent's floor: `added` sit under its step (new ones may sit under each other), `changed` are below it. */
   const within = (board: string, input: { readonly added?: readonly { readonly id: string; readonly parent?: string }[]; readonly changed?: readonly string[] }): void => {
     const reach = deps.reach;
@@ -347,33 +375,42 @@ export function taskBoardSurface(deps: {
     return {};
   };
   /**
-   * 这个负责人是真有那么一份档案吗。
+   * 点名的负责人接得住这一步吗，在写之前、一组里每一个都核（不行整组零写入）。
    *
-   * 不核的话，一张图可以派给一个根本不存在的角色——图看起来分好了，
-   * 到派活那一刻才发现没人接，而那时前面几步已经跑完了。认不出来
-   * `resolve` 自己会抛 `CHARACTER_NOT_FOUND`。
+   * - 角色：真有那么一份档案（`resolve` 认不出来自己抛 `CHARACTER_NOT_FOUND`）。不核的话，图看起来分好了，
+   *   到派活那一刻才发现没人接。
+   * - 会话：这台 Runtime 里真有这条会话（`TASKBOARD_PROPOSAL_INVALID`），而且 App 的规则许它改这张板
+   *   （`TASKBOARD_ACCESS_DENIED`）——负责人要报进展，规则不许它改的板上的一步它永远报不了。
    */
-  const known = (ref: BoardAssignee | undefined): void => {
-    if (ref?.kind === "character") {
-      characters.resolve(ref);
+  const owners = async (board: string, refs: readonly (BoardAssignee | undefined)[]): Promise<void> => {
+    for (const ref of refs) {
+      if (ref?.kind === "character") characters.resolve(ref);
+      if (ref?.kind !== "session") continue;
+      if (deps.sessionPresent === undefined || !(await deps.sessionPresent(ref.id))) {
+        throw createPrologueError("TASKBOARD_PROPOSAL_INVALID", `There is no session ${ref.id} to own a step; name a session that exists. Nothing changed.`);
+      }
+      if (!boardAllows(deps.access, { session: ref }, board, "write")) {
+        throw createPrologueError("TASKBOARD_ACCESS_DENIED", `Session ${ref.id} may not change task board ${board}, so it could not report on a step there; the app's board rule refuses it. Nothing changed.`);
+      }
     }
   };
   return {
     plan: async (input) => {
-      for (const node of input.nodes) {
-        known(node.assignee);
-      }
       within(input.board, { added: input.nodes });
+      may(input.board, "write");
+      await owners(input.board, input.nodes.map((node) => node.assignee));
       const ref = at(input.board);
+      const from = fromHere(input.board);
       return boards.add({
         ref,
         expectedVersion: input.version ?? boards.get(ref).version,
-        nodes: input.nodes,
+        nodes: input.nodes.map((node) => ({ ...node, ...from })),
         limits,
         ...placed(input.board),
       });
     },
     async read(input) {
+      may(input.board, "read");
       const ref = at(input.board);
       const held = boards.get(ref);
       if (input.node !== undefined) {
@@ -400,18 +437,21 @@ export function taskBoardSurface(deps: {
       };
     },
     add: async (input) => {
-      for (const node of input.nodes) known(node.assignee);
       within(input.board, { added: input.nodes });
+      may(input.board, "write");
+      await owners(input.board, input.nodes.map((node) => node.assignee));
+      const from = fromHere(input.board);
       return boards.add({
         ref: at(input.board),
         expectedVersion: input.version,
-        nodes: input.nodes,
+        nodes: input.nodes.map((node) => ({ ...node, ...from })),
         limits,
         ...placed(input.board),
       });
     },
     rewire: async (input) => {
       within(input.board, { changed: [input.node] });
+      may(input.board, "write");
       return boards.rewire({
         ref: at(input.board),
         expectedVersion: input.version,
@@ -426,6 +466,7 @@ export function taskBoardSurface(deps: {
       open: (step) => {
         const reach = deps.reach;
         if (reach !== undefined) within(reach.board, "node" in step ? { changed: [step.node] } : { added: [step.add] });
+        if (deps.bound !== undefined) may(deps.bound, "write");
         return deps.open!(step);
       },
     }),
@@ -439,6 +480,7 @@ export function taskBoardSurface(deps: {
         throw createPrologueError("TASKBOARD_NOT_ASSIGNED", "A run puts down only steps directly under the step it holds, on its own board; nothing changed.");
       }
       within(input.board, { changed: [input.node] });
+      may(input.board, "write");
       const session = deps.session?.();
       return boards.abandon({
         ref: at(input.board),
@@ -457,10 +499,12 @@ export function taskBoardSurface(deps: {
     },
     handOver: async (input) => {
       within(input.board, { changed: [input.node] });
+      may(input.board, "write");
       const session = deps.session?.();
       if (session === undefined) {
         throw createPrologueError("TOOL_UNAVAILABLE", "Only a run in a session can hand its steps to another session.");
       }
+      await owners(input.board, [mintRef("session", input.to)]);
       const ref = at(input.board);
       const atMs = await deps.now();
       return boards.handOver({
@@ -475,8 +519,9 @@ export function taskBoardSurface(deps: {
       });
     },
     reassign: async (input) => {
-      known(input.assignee);
       within(input.board, { changed: [input.node] });
+      may(input.board, "write");
+      await owners(input.board, [input.assignee]);
       return boards.reassign({
         ref: at(input.board),
         expectedVersion: input.version,
@@ -488,6 +533,7 @@ export function taskBoardSurface(deps: {
       });
     },
     report: async (input) => {
+      may(input.board, "write");
       const atMs = await deps.now();
       return boards.report({
         ref: at(input.board),

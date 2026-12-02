@@ -1008,12 +1008,13 @@ describe("COLLAB-11 模型寄信：位置从这一跑的绑定派生，不是模
     }
   });
 
-  it("App 那条路也只在同一作用域里投：同图（不相邻）放行，跨树又不同图的 request / handoff 被拒、零入队", async () => {
+  it("App 那条路也只在同一作用域里投：同图（不相邻）放行；不给板规则时别的板上持步骤的也够得着，交接只在同一张板；一步不持、又不同树的被拒、零入队（T4）", async () => {
     const h = await harness([]);
     try {
       const a = await h.runtime.sessions.create();
       const far = await h.runtime.sessions.create();
       const near = await h.runtime.sessions.create();
+      const lone = await h.runtime.sessions.create();
       await boardOf(h.runtime.boards, { nodes: [
         { id: "p", title: "p", ...NODE, assignee: a.ref },
         { id: "k", title: "k", ...NODE, parent: "p" },
@@ -1021,14 +1022,23 @@ describe("COLLAB-11 模型寄信：位置从这一跑的绑定派生，不是模
       ] });
       await boardOf(h.runtime.boards, { nodes: [{ id: "x", title: "x", ...NODE, assignee: far.ref }] });
       h.runtime.delivery.send({ to: near.ref, from: a.ref, kind: "request", body: "go", idempotencyKey: "near" }, 0);
+      // No board rule: every board may be changed, so a session holding a step on another board is reachable.
+      h.runtime.delivery.send({ to: far.ref, from: a.ref, kind: "request", body: "go", idempotencyKey: "far-request" }, 0);
+      // A handoff changes hands on one board: across boards it is refused (hand work over with board-plan).
+      const handoff = await failure(async () => {
+        h.runtime.delivery.send({ to: far.ref, from: a.ref, kind: "handoff", body: "go", idempotencyKey: "far-handoff" } as never, 0);
+      });
+      expect(handoff.code).toBe("DELIVERY_SCOPE_REFUSED");
+      expect(handoff.message).toContain("board-plan");
       for (const kind of ["request", "notice", "handoff"]) {
         const error = await failure(async () => {
-          h.runtime.delivery.send({ to: far.ref, from: a.ref, kind, body: "go", idempotencyKey: `far-${kind}` } as never, 0);
+          h.runtime.delivery.send({ to: lone.ref, from: a.ref, kind, body: "go", idempotencyKey: `lone-${kind}` } as never, 0);
         });
         expect(error.code, kind).toBe("DELIVERY_SCOPE_REFUSED");
       }
       expect(h.runtime.delivery.list({ to: near.ref })).toHaveLength(1);
-      expect(h.runtime.delivery.list({ to: far.ref })).toHaveLength(0);
+      expect(h.runtime.delivery.list({ to: far.ref })).toHaveLength(1);
+      expect(h.runtime.delivery.list({ to: lone.ref })).toHaveLength(0);
     } finally {
       await h.runtime.shutdown();
     }

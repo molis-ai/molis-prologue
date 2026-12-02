@@ -1,7 +1,8 @@
 import { createPrologueError, isPrologueError, mintRef, type ExactRef } from '../../kernel/core/index.js';
 import type { RunBinding } from "./taskboard.js";
+import { assertBoardAccess, type BoardAccess } from "./board-access.js";
 import type { SubagentRequest } from './subagent.js';
-import { describeAssignee, type BoardAssignee, type BoardLimits, type BoardScope, type RunBoard, type TaskNode } from './taskboard.js';
+import { describeAssignee, type BoardAssignee, type BoardLimits, type BoardScope, type NodeProposal, type RunBoard, type TaskNode } from './taskboard.js';
 interface PlacementBoards { readonly store: RunBoard; readonly limits: BoardLimits; readonly now: () => Promise<number> }
 export function finishedStep(state: TaskNode["state"]): boolean {
   return state === "succeeded" || state === "failed" || state === "cancelled";
@@ -56,6 +57,8 @@ export class SubagentPlacement {
     /** The board this run is bound to (fixed for the run), holding a step or not. */
     readonly board?: string;
     readonly boards?: PlacementBoards;
+    /** The App's board rule: dispatching writes a step on the board (`TASKBOARD_ACCESS_DENIED`). Not given: allowed. */
+    readonly access?: BoardAccess;
   }) { }
   private parentHolds = (assignee: BoardAssignee | undefined): boolean =>
     assignee === undefined ||
@@ -76,6 +79,8 @@ export class SubagentPlacement {
     if (boards === undefined) {
       throw createPrologueError("TOOL_UNAVAILABLE", "This Runtime has no task boards; a subagent cannot be given a step.");
     }
+    const character = this.deps.parentCharacter?.();
+    assertBoardAccess(this.deps.access, { session: this.deps.session, ...(character === undefined ? {} : { character }) }, board, "write");
     const ref = mintRef("task-board", board);
     const held = boards.store.get(ref);
     const scope: BoardScope | undefined = bound === undefined ? undefined : { node: bound.node, generation: bound.generation };
@@ -114,10 +119,16 @@ export class SubagentPlacement {
     }
     return { boards, ref, scope, created: undefined as string | undefined, node };
   };
+  /**
+   * The child's step. Nothing is written here: a new one (`add`), or the named one handed to the child (`take`), goes on
+   * the board in the same write as the child's attempt (`openCollaborationAttempt`'s `placing`), so a dispatch that does
+   * not open leaves nothing behind. `undo` gives back what that write placed, once it has.
+   */
   giveStep = async (plan: ReturnType<SubagentPlacement["planStep"]>, childRef: ExactRef<"session">, key: string, instruction: string): Promise<{
     readonly node: string;
     readonly title: string;
-    readonly generation: number;
+    readonly add?: NodeProposal;
+    readonly take?: { readonly from: BoardAssignee | undefined; readonly note: string };
     readonly undo: () => Promise<void>;
   }> => {
     if (plan.created !== undefined) {
@@ -129,27 +140,11 @@ export class SubagentPlacement {
        */
       const above = plan.scope?.node;
       const onFailure = (above === undefined ? undefined : plan.boards.store.get(plan.ref).nodes.find((one) => one.id === above)?.onFailure) ?? "block-for-human";
-      let generation = 0;
-      for (let attempt = 0;;attempt += 1) {
-        try {
-          const committed = await plan.boards.store.add({
-            ref: plan.ref,
-            expectedVersion: plan.boards.store.get(plan.ref).version,
-            nodes: [{ id, title, dependsOn: [], onFailure, ...(above === undefined ? {} : { parent: above }), assignee: childRef }],
-            ...(plan.scope === undefined ? {} : { scope: plan.scope }),
-            limits: plan.boards.limits,
-          });
-          generation = committed.nodes.find(one => one.id === id)!.generation;
-          break;
-        } catch (error) {
-          if (!(isPrologueError(error) && error.code === "TASKBOARD_CONFLICT") || attempt >= 4) throw error;
-        }
-      }
       return {
         node: id,
         title,
-        generation,
-        // Not started: the new step is cancelled, so no one is left holding a step nothing runs.
+        add: { id, title, dependsOn: [], onFailure, ...(above === undefined ? {} : { parent: above }), assignee: childRef },
+        // Once its attempt opened: the new step is cancelled, so no one is left holding a step nothing runs.
         undo: async () => {
           await plan.boards.store.transition({
             ref: plan.ref,
@@ -162,29 +157,10 @@ export class SubagentPlacement {
     }
     const named = plan.node as TaskNode;
     const from = named.assignee;
-    let generation = named.generation;
-    await passSteps({
-      boards: plan.boards,
-      ref: plan.ref,
-      ids: [named.id],
-      to: () => childRef,
-      note: `taken on by subagent "${key}"`,
-      ...(plan.scope === undefined ? {} : { scope: plan.scope }),
-      mayPass: (node) => {
-        if (node.state !== "ready" || !this.parentHolds(node.assignee)) {
-          throw createPrologueError(
-            "TASKBOARD_NOT_ASSIGNED",
-            `"${node.id}" changed hands (${node.state}, ${describeAssignee(node.assignee)}) before the subagent started; nothing was dispatched.`,
-          );
-        }
-        return true;
-      },
-      passed: (_id, _from, committed) => { generation = committed.generation; },
-    });
     return {
       node: named.id,
       title: named.title,
-      generation,
+      take: { from, note: `taken on by subagent "${key}"` },
       undo: async () => {
         await passSteps({
           boards: plan.boards,

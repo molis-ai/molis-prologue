@@ -190,6 +190,15 @@ export function wireToolRunner(
    * 没有根时 `rootRef` / `mutator` 都不给：文件与命令工具在调用器门口就报不可用（`applyRootReadiness`），万一走到
    * 这里也是 `TOOL_UNAVAILABLE`（`createToolContext` 的 `noRoot`）；不碰工作区的那些照常答。
    */
+  /** 模型给的会话引用可能根本不是一个合法键：认不出来就是不在，不把存储的报错递给模型。 */
+  const sessionPresent = async (id: string): Promise<boolean> => {
+    try {
+      const state = scope.sessionLifecycle.ephemeral(id) ?? await readSessionState(scope.store, mintRef("session", id));
+      return state !== undefined && state !== "purged";
+    } catch {
+      return false;
+    }
+  };
   const builtinRunner: ToolRunner = createSystemToolRunner({
       ...sharedSystemToolDeps({
         rootRef,
@@ -204,6 +213,8 @@ export function wireToolRunner(
         collaboration: () => runCells.collaboration?.binding,
         openStep,
         ...(lineageDepth >= 1 && frozen.collaboration?.node !== undefined ? { reach: { board: frozen.collaboration.board, node: frozen.collaboration.node } } : {}),
+        ...(frozen.collaboration === undefined ? {} : { bound: frozen.collaboration.board }),
+        sessionPresent,
         // A subagent reads by the reference the model got when dispatching it; a subagent's dispatcher, as such.
         name: (assignee) => {
           if (assignee.kind !== "session") return undefined;
@@ -442,15 +453,7 @@ export function wireToolRunner(
               ) ??
               sessionControlSurface({
                 knownSessions,
-                // 模型给的引用可能根本不是一个合法键：认不出来就是收不到，不把存储的报错递给模型。
-                recipientPresent: async (id) => {
-                  try {
-                    const state = scope.sessionLifecycle.ephemeral(id) ?? await readSessionState(scope.store, mintRef("session", id));
-                    return state !== undefined && state !== "purged";
-                  } catch {
-                    return false;
-                  }
-                },
+                recipientPresent: sessionPresent,
                 sessionDeps,
                 runtime: scope.runtime,
                 delivery,
@@ -458,6 +461,7 @@ export function wireToolRunner(
                 collaboration: () => runCells.collaboration?.binding,
                 boards: scope.boards,
                 sameTree: (to) => sameSessionTree(session.ref.id, to, scope.sessionTreeEdges()),
+                ...(input.boardAccess === undefined ? {} : { boardAccess: input.boardAccess }),
                 paused: (id) => scope.effectTreePause.pausedNotice(id),
                 sessionLinks: scope.sessionLinks,
               }),

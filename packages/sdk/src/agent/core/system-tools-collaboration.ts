@@ -509,9 +509,13 @@ export function collaborationTools(tool: ToolContext) {
                 dependsOn: ids(node.dependsOn),
                 onFailure: failurePolicy(node.onFailure),
                 ...(typeof node.parent === "string" ? { parent: node.parent } : {}),
-                ...(typeof node.assignee === "string"
-                  ? { assignee: exactCharacter(node.assignee) }
-                  : {}),
+                ...((): { readonly assignee?: BoardAssignee } => {
+                  if (typeof node.assignee === "string" && typeof node.session === "string") {
+                    throw createPrologueError("TOOL_ARGUMENTS_INVALID", `Step "${String(node.id)}" names both an assignee and a session; give one.`);
+                  }
+                  return typeof node.session === "string" ? { assignee: mintRef("session", text(node.session, "nodes[].session")) }
+                    : typeof node.assignee === "string" ? { assignee: exactCharacter(node.assignee) } : {};
+                })(),
                 ...origins(node.forInputs, "nodes[].forInputs"),
               };
             }),

@@ -20,4 +20,4 @@
 ## D. 注意事项
 
 - `board-open` 的 `effectKind` 仍是 `read`（用户裁决 `T-02`：板工具不造 Effect、不弹审批），分叉照旧拿不到它。
-- **换包前置不变**：任务板重构 T4 与一笔写（派子任务、`board-open` 开新步骤）都要在换包前合入。
+- **换包前置不变**：任务板重构 T4（含一笔写：派子任务、`board-open` 开新步骤）要在换包前合入，见 [taskboard-cross-board](./taskboard-cross-board.md)。

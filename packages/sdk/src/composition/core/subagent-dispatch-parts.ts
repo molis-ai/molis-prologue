@@ -21,7 +21,7 @@ import {
 } from "../../orchestration/core/index.js";
 import { openCollaborationAttempt, type CollaborationCell } from "../../orchestration/core/index.js";
 import { readDispatchVerdict, type DispatchVerdict } from "../../orchestration/core/index.js";
-import type { CollaborationHost, RunBoard } from "../../orchestration/core/index.js";
+import type { BoardAssignee, BoardLimits, BoardScope, CollaborationHost, NodeProposal, RunBoard } from "../../orchestration/core/index.js";
 import {
   narrowerSandbox,
   publicWorkspaceBinding,
@@ -146,7 +146,7 @@ export function roleToolNames(runtime: Runtime, character: ExactRef<"character">
 }
 
 /**
- * 派出的前两步：意图上板（一次 `dispatching` 尝试），再问 App 放不放行。
+ * 派出的前两步：意图上板（一次 `dispatching` 尝试；新步骤和它同一次写入），再问 App 放不放行。
  *
  * 拒绝或失败时尝试被标成 refused、步骤交回，由调用方统一 `abandon`——
  * 这里只管开，不管撤。
@@ -154,8 +154,10 @@ export function roleToolNames(runtime: Runtime, character: ExactRef<"character">
 export async function openDispatchIntent(input: {
   readonly store: RunBoard;
   readonly now: () => Promise<number>;
-  readonly plan: { readonly ref: ExactRef<"task-board">; readonly scope: { readonly node: string } | undefined };
-  readonly step: { readonly node: string };
+  readonly plan: { readonly ref: ExactRef<"task-board">; readonly scope: BoardScope | undefined };
+  /** `add`: a new step; `take`: the named step, handed to the child. Either goes on the board in the same write as the attempt. */
+  readonly step: { readonly node: string; readonly add?: NodeProposal; readonly take?: { readonly from: BoardAssignee | undefined; readonly note: string } };
+  readonly limits?: BoardLimits;
   readonly child: ExactRef<"session">;
   readonly character?: ExactRef<"character">;
   readonly parentSession: ExactRef<"session">;
@@ -173,7 +175,15 @@ export async function openDispatchIntent(input: {
     { session: input.child, ...(input.character === undefined ? {} : { character: input.character }) },
     input.startKey,
     await input.now(),
-    { session: input.parentSession, run: input.parentRun },
+    {
+      origin: { session: input.parentSession, run: input.parentRun },
+      placing: {
+        ...(input.step.add === undefined ? {} : { add: input.step.add }),
+        ...(input.step.take === undefined ? {} : { take: input.step.take }),
+        ...(input.plan.scope === undefined ? {} : { scope: input.plan.scope }),
+        ...(input.limits === undefined ? {} : { limits: input.limits }),
+      },
+    },
   );
   try {
   if (input.collaborationHost !== undefined) {

@@ -38,6 +38,7 @@ import type {
   AgentCollaboration,
   CollaborationHost,
   ConditionCheckers,
+  BoardAccess,
 } from "../../orchestration/core/index.js";
 import type {
   Extraction,
@@ -1325,6 +1326,13 @@ export interface CreateRuntimeInput {
    * 步骤原样退回，零派出。它是第 2 层的实现注入，不是插件槽——SDK 没有内置实现可换。
    */
   readonly collaborationHost?: CollaborationHost;
+  /**
+   * App 的板规则：模型这一跑能不能读、改某张板（[任务板重构](../../../../../docs/slices/taskboard-refactor.md) T4）。
+   * 板工具、派子任务、交接、`board-wait` 等别的板上的一步、会话之间寄信够不够得着，都先问它；不许就
+   * `TASKBOARD_ACCESS_DENIED`（寄信是 `DELIVERY_SCOPE_REFUSED`），零写入。**不给就是每一张板都可读可写。**
+   * SDK 不内置任何判断（不认识项目、账号）。App 自己调 `runtime.boards`（含删板）不问它。
+   */
+  readonly boardAccess?: BoardAccess;
   /**
    * App 的检查器：等待可以挂在 App 管的外部事情上（[统一协作合同](../../../../../docs/slices/taskboard-collaboration.md)「外部条件」）。
    *

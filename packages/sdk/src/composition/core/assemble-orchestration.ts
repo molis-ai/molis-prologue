@@ -6,7 +6,7 @@ import { subagentResultMaterial } from "../../orchestration/core/index.js";
  * 这几张表只记这台 Runtime 的进程内事实，互相之间有依赖，所以顺序固定。
  */
 
-import { admitEnvelopeScope, createSessionCreatorLinks, sameSessionTree, type SessionTreeEdgeSource, type StoredSessionLink } from "../../orchestration/core/index.js";
+import { admitEnvelopeScope, boardAllows, createSessionCreatorLinks, type BoardAccess, sameSessionTree, type SessionTreeEdgeSource, type StoredSessionLink } from "../../orchestration/core/index.js";
 import type { RuntimeScope } from "./runtime-scope.js";
 import { isRuntimeReady } from "./runtime-support.js";
 import { createSessionLifecycle, createSessionChildAccess } from "../../session/core/index.js";
@@ -468,7 +468,7 @@ export function assembleDeliveryAndWaits(
     // **一个从没见过的引用不该收信**——那要么是打错了，要么是别的应用的。
     canReceive: (session) => knownSessions.has(session.id) || (scope.sessionLifecycle.ephemeral(session.id) !== undefined && scope.sessionLifecycle.ephemeral(session.id) !== "purged"),
     // agents 受众的信只在同一作用域里走（同一棵会话树，或同在一张图上持有步骤）；带了说不准的位置也不入队。
-    admitScope: (request, original) => admitEnvelopeScope(boards, request, original,
+    admitScope: (request, original) => admitEnvelopeScope(boards, input.boardAccess, request, original,
       (a, b) => sameSessionTree(a, b, scope.sessionTreeEdges())),
     limits: runtimeConfig.delivery,
   });
@@ -540,7 +540,7 @@ export function assembleDeliveryAndWaits(
         if (child !== undefined) await subagentRegistry.cancel(child.ref).catch(() => undefined);
       },
     },
-    sources: waitSources(background, delivery, boards, effects, subagentRegistry, scope.subagentParents),
+    sources: waitSources(background, delivery, boards, effects, subagentRegistry, scope.subagentParents, input.boardAccess),
   }, { access: sessionAccess, retention: createWaitRetention(waitStore) });
   const waits = waitOwner.registry;
   /*
@@ -623,8 +623,11 @@ export function assembleDeliveryAndWaits(
 
 /** Where the wait registry looks at what it waits on: each owner's own read, nothing copied. */
 function waitSources(background: RuntimeScope["background"], delivery: RuntimeScope["delivery"], boards: RuntimeScope["boards"],
-  effects: RuntimeScope["effects"], subagentRegistry: RuntimeScope["subagentRegistry"], parents: ReadonlyMap<string, string>): WaitSources {
+  effects: RuntimeScope["effects"], subagentRegistry: RuntimeScope["subagentRegistry"], parents: ReadonlyMap<string, string>,
+  access: BoardAccess | undefined): WaitSources {
   return {
+    // A step on another board: the App's board rule says whether this session may read it.
+    readsBoard: (session, board) => boardAllows(access, { session: mintRef("session", session) }, board, "read"),
     // A run's wait reaches its own session, the ones it descends from, and every subagent below it.
     related: (session) => {
       const children = subagentRegistry.list();

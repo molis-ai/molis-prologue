@@ -730,6 +730,16 @@ export interface RunBoard extends TaskBoardStore {
     readonly limits?: BoardLimits;
     /** 没定负责人的节点在这一次里认领给 `attempt.session`。 */
     readonly claim?: true;
+    /**
+     * 这一步还不在板上：**同一次写入**里先加上它（规则同 `add`，id 就是 `nodeId`），再在它上面开尝试。加不上、或加上了
+     * 开不了（例如依赖还没成功），整次不落：板上不会留一步没人跑的。派子任务的新步骤和 `board-open` 的新步骤走这一条。
+     */
+    readonly add?: NodeProposal;
+    /**
+     * 这一步写着 `from`（会话、角色或没有人）：**同一次写入**里把它交给 `attempt.session`（换代、进展里留一条交接），再开
+     * 尝试。写着的已经不是 `from` 就 `TASKBOARD_NOT_ASSIGNED`，零写入。派子任务点名一步交给孩子走这一条。
+     */
+    readonly take?: { readonly from: BoardAssignee | undefined; readonly note: string };
   }): Promise<TaskBoard>;
   /**
    * 把 Run 绑到 `dispatching` 的尝试上，尝试转 `running`。同一个 Run 再绑一次回原样。

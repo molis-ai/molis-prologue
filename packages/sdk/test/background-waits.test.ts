@@ -170,6 +170,8 @@ describe("等待（统一协作合同）：步骤上的一组条件、四态观�
     const questions = new Map<string, Seen>();
     const output = new Map<string, string>();
     const related = new Map<string, ReadonlySet<string>>();
+    /** The App's board rule, as `session/board` pairs it refuses to read. */
+    const unreadable = new Set<string>();
     const peeked: string[] = [];
     const kept = memoryStore<unknown>();
     /** What the registry asked of the board, in order. */
@@ -203,6 +205,7 @@ describe("等待（统一协作合同）：步骤上的一组条件、四态观�
         pending: (id) => questions.get(id),
         holds: (_board, _node, wait) => !dropped.has(wait),
         related: (session) => related.get(session) ?? new Set([session]),
+        readsBoard: (session, b) => !unreadable.has(`${session}/${b}`),
       },
     });
     const task = (id: string, state: BackgroundTask["state"], exitCode?: number, endedAtMs?: number): void => {
@@ -213,7 +216,7 @@ describe("等待（统一协作合同）：步骤上的一组条件、四态观�
       scope: { board: "p", node: "step", generation: 1 }, on, mode: "all", until: "success", onFailure: "block", onEarlyContinue: "keep",
       deadlineMs: clock + 5_000, autoContinue: true, ...extra,
     });
-    return { tasks, envelopes, replies, nodes, questions, output, related, peeked, kept, board, make, task, arrangement, dropped, failArm: (on: boolean) => { failBoardArm = on; } };
+    return { tasks, envelopes, replies, nodes, questions, output, related, unreadable, peeked, kept, board, make, task, arrangement, dropped, failArm: (on: boolean) => { failBoardArm = on; } };
   };
 
   it("RR-05 组判定：all/any 等成功；all + settled 等每一个落定，any + settled 先落定的那个就定；unknown 永远不算成功也不算失败", () => {
@@ -232,7 +235,7 @@ describe("等待（统一协作合同）：步骤上的一组条件、四态观�
     expect(judgeWait("any", "settled", ["unknown", "pending"])).toBe("waiting");
   });
 
-  it("C-11：一次 Run 的等待只能落在自己会话与其派出链上；别的会话的命令、请求、问题、别的板上的步骤一律当作不存在，一个字不读", async () => {
+  it("C-11：一次 Run 的命令、请求、问题等待只能落在自己会话与其派出链上，别的会话的一律当作不存在、一个字不读；别的板上的步骤按 App 的板规则（T4）", async () => {
     const world = setup(), waits = world.make();
     const a = mintRef("session", "a");
     world.related.set("a", new Set(["a", "a-child"]));
@@ -242,24 +245,32 @@ describe("等待（统一协作合同）：步骤上的一组条件、四态观�
     world.envelopes.set("e-b", { state: "delivered", from: "b", to: "c" });
     world.questions.set("q-b", { kind: "questionnaire", state: "open", session: "b" });
     world.nodes.set("foreign/step", { state: "succeeded", holder: "b" });
+    world.nodes.set("closed/step", { state: "running", holder: "b" });
+    world.unreadable.add("a/closed");
     world.nodes.set("p/handed", { state: "running", holder: "b" });
     const byRun = (on: WaitCondition) => waits.arm({ session: a, by: "agent", arrangement: world.arrangement([on]), reason: "wait" }, clock);
     for (const [on, said] of [
       [{ kind: "command", task: "theirs", until: "output", match: "TOKEN=.*" }, "There is no background command theirs."],
       [{ kind: "envelope", envelope: mintRef("envelope", "e-b") }, "There is no envelope e-b."],
       [{ kind: "pending", pending: { ...mintRef("pending", "q-b"), revision: 1 } }, "There is no question q-b."],
-      [{ kind: "node", board: "foreign", node: "step" }, "There is no step step on board foreign."],
     ] as const) {
       const refused = await byRun(on as WaitCondition).then(() => undefined, (error: { code?: string; message?: string }) => error);
       expect(refused).toMatchObject({ code: "WAIT_CONDITION_INVALID" });
       expect(refused?.message).toContain(said);
       expect(refused?.message).not.toContain("other-session-secret");
     }
+    // A step on a board the App's rule does not let this session read: refused as such, nothing armed.
+    const closed = await byRun({ kind: "node", board: "closed", node: "step" }).then(() => undefined, (error: { code?: string; message?: string }) => error);
+    expect(closed).toMatchObject({ code: "TASKBOARD_ACCESS_DENIED" });
+    expect(closed?.message).toContain("closed");
     expect(world.peeked).toEqual([]);
     expect(waits.list()).toEqual([]);
-    // Its own command, a subagent's command, and a step of its own board (even one handed to another session) still work.
-    for (const on of [{ kind: "command", task: "own", until: "exit" }, { kind: "command", task: "kid", until: "exit" }, { kind: "node", board: "p", node: "handed" }] as const) {
-      expect((await byRun(on as WaitCondition)).wait.state).toBe("waiting");
+    // Its own command, a subagent's command, a step of its own board (even one handed to another session), and a step on
+    // another board the rule lets it read (another session's, outside its lineage) still work.
+    for (const on of [{ kind: "command", task: "own", until: "exit" }, { kind: "command", task: "kid", until: "exit" }, { kind: "node", board: "p", node: "handed" },
+      { kind: "node", board: "foreign", node: "step" }] as const) {
+      const armed = await byRun(on as WaitCondition);
+      expect(["waiting", "satisfied"]).toContain(armed.wait.state);
     }
     // The App's own call is not limited: it is the trusted assembler.
     expect((await waits.arm({ session: a, by: "app", arrangement: world.arrangement([{ kind: "command", task: "theirs", until: "exit" }]), reason: "app" }, clock)).wait.state).toBe("waiting");

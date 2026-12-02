@@ -2,8 +2,8 @@ import { isTerminal } from "./taskboard-contract.js";
 import {
   createPrologueError
 } from "../../kernel/core/index.js";
-import { ATTEMPT_KEY_CHARS, describeAssignee, type Held, type NodeAttempt, type NodeReport, type RunBoard, type TaskNode } from './taskboard-contract.js';
-import { checkScope, handedOff, indexRun, moveTo, view } from './taskboard-graph.js';
+import { ATTEMPT_KEY_CHARS, boundedNote, describeAssignee, type Held, type NodeAttempt, type NodeReport, type RunBoard, type TaskNode } from './taskboard-contract.js';
+import { checkScope, handedOff, indexRun, insertSteps, moveTo, view } from './taskboard-graph.js';
 import type { BoardRepository } from './taskboard-repository.js';
 export class BoardAttempts {
   constructor(private readonly repository: Pick<BoardRepository, 'newId' | 'serially' | 'guard' | 'scope' | 'runOwner' | 'boards' | 'save' | 'announce' | 'limitsOf'>) { }
@@ -24,8 +24,25 @@ export class BoardAttempts {
   beginAttempt: RunBoard['beginAttempt'] = async (input) => {
     const { serially, guard, save, announce, limitsOf } = this.repository;
     return serially(input.ref.id, async () => {
-      const held = guard(input.ref, input.expectedVersion, [input.nodeId]);
+      const add = input.add;
+      const held = guard(input.ref, input.expectedVersion, add === undefined ? [input.nodeId] : [...(add.parent === undefined ? [] : [add.parent]), ...add.dependsOn]);
       checkScope(held, input.scope);
+      const limits = limitsOf(input.limits);
+      let inserted = false;
+      if (add !== undefined) {
+        // 加这一步和开尝试是同一次写入：开不了，这一步也不落。
+        if (add.id !== input.nodeId) {
+          throw createPrologueError("TASKBOARD_PROPOSAL_INVALID", `The step added is "${add.id}", the attempt is on "${input.nodeId}"; they are one step. Nothing changed.`);
+        }
+        const there = held.nodes.get(add.id);
+        if (there === undefined) {
+          insertSteps(held, [add], limits);
+          inserted = true;
+        } else if (!there.attempts.some((one) => one.requestKey === input.attempt.requestKey)) {
+          // 同一个键再来一次回原来那次（下面）；不是这个键开的，这个 id 就是被占了。
+          throw createPrologueError("TASKBOARD_PROPOSAL_INVALID", `This board already has a step called "${add.id}"; nothing changed.`);
+        }
+      }
       const found = held.nodes.get(input.nodeId);
       if (found === undefined) {
         throw createPrologueError("TASKBOARD_NOT_FOUND", `This board has no node "${input.nodeId}".`);
@@ -51,6 +68,17 @@ export class BoardAttempts {
         const unmet = node.dependsOn.filter((dep) => held.nodes.get(dep)?.state !== "succeeded");
         throw createPrologueError("TASKBOARD_CONFLICT", `"${node.id}" still depends on ${unmet.join(", ")}; it cannot start. Nothing changed.`);
       }
+      const take = input.take;
+      if (take !== undefined) {
+        // 交给开尝试的会话和开尝试是同一次写入：中间不会停在「步骤交出去了、没有尝试」。
+        const from = take.from;
+        const same = node.assignee === undefined || from === undefined ? node.assignee === from : node.assignee.kind === from.kind && node.assignee.id === from.id;
+        if (!same) {
+          throw createPrologueError("TASKBOARD_NOT_ASSIGNED", `"${node.id}" now belongs to ${describeAssignee(node.assignee)}, not the one handing it over; nothing changed.`);
+        }
+        const entry: NodeReport = { by: undefined, handover: { from, to: session }, note: boundedNote(take.note, limits.maxReportChars), atMs: input.atMs };
+        node = { ...handedOff(node), assignee: session, reports: [...node.reports, entry].slice(-limits.maxReportsPerNode) };
+      }
       if (node.assignee?.kind === "session" && node.assignee.id !== session.id) {
         throw createPrologueError("TASKBOARD_NOT_ASSIGNED", `"${node.id}" is assigned to ${describeAssignee(node.assignee)}; only its assignee runs it.`);
       }
@@ -62,7 +90,6 @@ export class BoardAttempts {
         throw createPrologueError("TASKBOARD_CONFLICT", `"${node.id}" is held by session ${other.session.id}; nothing changed.`);
       }
       if (run !== undefined) this.assertFree(held, run.id);
-      const limits = limitsOf(input.limits);
       /*
        * **一步认领**：没定负责人的节点在同一次写入里交给开尝试的会话——换代、进展里留一条从「没有人」交给它的记录。
        * 不另开一次交接：两次写之间别人插进来，就会有一个尝试开在没有人负责的节点上。
@@ -92,7 +119,8 @@ export class BoardAttempts {
       if (run !== undefined) indexRun(held, run, node.id, attempt);
       held.version += 1;
       await save(held);
-      if (claimed) announce(held, { type: "handed-over", nodeId: node.id });
+      if (inserted) announce(held, { type: "node-added", nodeId: node.id });
+      if (claimed || take !== undefined) announce(held, { type: "handed-over", nodeId: node.id });
       announce(held, { type: "attempt", nodeId: node.id, attempt: attempt.id, state: attempt.state });
       return view(held);
     });

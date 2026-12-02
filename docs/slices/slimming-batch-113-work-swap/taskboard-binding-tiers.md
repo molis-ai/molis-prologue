@@ -23,5 +23,5 @@
 
 ## D. 注意事项
 
-- **换包前置不变**：任务板重构 T4 与一笔写（派子任务、`board-open` 开新步骤）都要在换包前合入。
+- **换包前置不变**：任务板重构 T4（含一笔写：派子任务、`board-open` 开新步骤）要在换包前合入，见 [taskboard-cross-board](./taskboard-cross-board.md)。
 - T3b（孩子挂板顶层、权威根换起点、孩子在自己那一步底下拆步骤）单独一个 PR，单独审。只换到 T3a 的包，孩子仍拿不到 `board-plan` / `board-revise` / `board-open`。

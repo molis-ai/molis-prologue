@@ -343,6 +343,7 @@ export function wireRunCollaborators(
       // 派出在这一跑绑的节点底下：孩子的步骤是它的后代。
       collaboration: () => runCells.collaboration?.binding,
       ...(scope.input.collaborationHost === undefined ? {} : { collaborationHost: scope.input.collaborationHost }),
+      ...(scope.input.boardAccess === undefined ? {} : { boardAccess: scope.input.boardAccess }),
       boards: {
         store: boards,
         limits: config.orchestration.board,
