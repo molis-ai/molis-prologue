@@ -10,7 +10,7 @@
 
 Runtime 自己的事实：状态、能力表、应用身份与幂等键。回答「这个 Runtime 能干什么」。
 
-幂等键先由 Host CAS 占用，再执行回调，最后保存完成结果。回调抛错时键自动放开（抛的是 `outcomeUnknown(...)` 或 SDK 自己的 `*_RECONCILE_REQUIRED` 时不放）；占用但没有完成结果（结果没存上、进程崩在中途、回调报了需对账）时明确需对账，不自动重放，App 确认后用 `releaseIdempotent` 放开——每个能锁住的状态都有出口。本 Runtime 里还在跑的键放不开；别的进程里还在不在跑由 App 判断。`agent-start` 是 SDK 自己的命令账，App 经公开入口不能写，也不能抹掉已完成的解析；卡在 `pending` 或读不出时可以放开（那是它唯一的出口）。命令/键用无歧义地址保存身份，对不上就需对账。见 [身份合同](../../../../docs/product/requirements/kernel/runtime/identity.md)。
+幂等键先由 Host CAS 占用，再执行回调，最后保存完成结果；值已经现成、中间没有事要做的（`agent-start` 的开跑解析）用 `recordIdempotent` 一笔写成「完成」，不先占位：同键并发只进一笔（条件写），输的一方重读后回放或报冲突，写坏了什么都不留、不会卡在 `pending`（任务板重构 T6）。回调抛错时键自动放开（抛的是 `outcomeUnknown(...)` 或 SDK 自己的 `*_RECONCILE_REQUIRED` 时不放）；占用但没有完成结果（结果没存上、进程崩在中途、回调报了需对账）时明确需对账，不自动重放，App 确认后用 `releaseIdempotent` 放开——每个能锁住的状态都有出口。本 Runtime 里还在跑的键放不开；别的进程里还在不在跑由 App 判断。`agent-start` 是 SDK 自己的命令账，App 经公开入口不能写，也不能抹掉已完成的解析；卡在 `pending` 或读不出时可以放开（那是它唯一的出口）。命令/键用无歧义地址保存身份，对不上就需对账。见 [身份合同](../../../../docs/product/requirements/kernel/runtime/identity.md)。
 
 Registry 的 `put` 遇到清除留下的墓碑时默认拒写（迟到的写不能把删掉的东西写回来）；点名墓碑那一版（`expectedAt` = `identity()` 读到的 `at`）就按原身份重建。只许新建的写（`expectedAt: 0`）照旧被墓碑挡住。
 

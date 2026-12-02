@@ -810,20 +810,38 @@ function makeSession(
       });
     },
 
+    /*
+     * 分叉要读父亲已提交的账（带历史、带条目、让引擎生成摘要）时排父会话的写队：读到的是落定的那一份。一样都不读的
+     * （`inheritance: "none"`，不生成摘要）不排：它只建一条新会话，用不着等父亲还没落完的过程块。清除照样挡得住：清除
+     * 一开始就在会话的生命周期上记一笔（`begin`，不等排到队），建孩子之前的最后一刻还在进行就拒，什么都不建。
+     */
     fork(input: ForkInput): Promise<{ readonly session: Session; readonly receipt: ForkReceipt }> {
-      return serialize(() => forkSession(
+      const readsParent = input.inheritance !== "none" || input.summarise === true;
+      const current = readsParent ? undefined : deps.lifecycle.capture(ref);
+      const untouched = (): void => {
+        if (current !== undefined && !current()) {
+          throw createPrologueError("SESSION_NOT_ACTIVE", "This session is being purged or replaced; nothing was forked.");
+        }
+      };
+      const work = () => forkSession(
         {
           ref,
           assertActive,
           committedRuns: () => order.map((runId) => mintRef("run", runId)),
           replay: (runRef) => this.replay(runRef),
           entries: () => this.entries(),
-          createChild: () => createSession(deps, { ephemeral: seed.ephemeral }),
+          createChild: () => { untouched(); return createSession(deps, { ephemeral: seed.ephemeral }); },
           summariseBranch: deps.summariseBranch,
           branchSummaryChars: deps.branchSummaryChars,
         },
         input,
-      ));
+      );
+      if (readsParent) return serialize(work);
+      return (async () => {
+        untouched();
+        await refresh();
+        return work();
+      })();
     },
 
     /** 把一本已终态事件账接过来。**只在分叉和导入时用。** */

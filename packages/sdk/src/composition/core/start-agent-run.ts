@@ -24,7 +24,7 @@ import type { SourceRegistry } from "../../source/core/index.js";
 import { historyFromTurns } from "../../context/core/index.js";
 import type { ModelMessage } from "../../model/core/index.js";
 import { type ExactRef, createPrologueError, isPrologueError, mintRef, stableStringify } from "../../kernel/core/index.js";
-import { runIdempotent, slotImpl } from "../../runtime/core/index.js";
+import { recordIdempotent, slotImpl } from "../../runtime/core/index.js";
 import { agentStartKey, freezeStart } from "../../agent/core/index.js";
 import { assembleAgentContext, packToRecipeAndOpening, withRunOpening } from "../../agent/core/index.js";
 import { assertRequiredTextMaterialsPacked, readFrozenTextMaterials } from "../../agent/core/index.js";
@@ -400,14 +400,15 @@ async function startAgentRunHere(
    */
   // 没给开始键的不进账（键是这一跑现铸的，没有「同一个请求」可重发）。重发同一个键：按账上那份挂载走——
   // `mount: "all"` 的指纹记的是「全部」，不是展开的名单，之后登记的资料源不让重发变成冲突，也不悄悄多挂。
-  const committed = startInput.agent.idempotencyKey === undefined ? undefined : await runIdempotent(
+  // 解析结果是现成的值，中间没有事要挡：一笔写成「完成」（`recordIdempotent`），不先占位。
+  const committed = startInput.agent.idempotencyKey === undefined ? undefined : await recordIdempotent(
     store,
     {
       command: "agent-start",
       key: resolved.idempotencyKey,
       fingerprint: resolved.fingerprint,
     },
-    async () => resolved,
+    resolved,
   );
   const frozen = committed?.replayed === true
     ? { ...resolved, mount: replayedMount(committed.value.mount, scope.sources, scope.ledgerFailures) } : resolved;

@@ -514,5 +514,6 @@ App 若按错误码分支，要改：
 | [taskboard-cross-board](./slimming-batch-113-work-swap/taskboard-cross-board.md) | 任务板重构 T4 | App 给 `boardAccess` 说模型谁能读改哪张板（App 的调用与删板不问）；会话凭板互通按规则、交接只在同一张板；跨板交办走 `board-plan`（带 `from`、可写会话负责人）、跨板等待按规则；派子任务与 `board-open` 放下的步骤和尝试一笔写。 |
 | [continuation-on-board](./slimming-batch-113-work-swap/continuation-on-board.md) | G2，换包前补做 | 续跑在孩子原来那一步上开新尝试（新一代、绑板、`board-report` 能用）；做成了的只在续跑路上重开；整板终态拒。 |
 | [hard-sensitive-export](./slimming-batch-113-work-swap/hard-sensitive-export.md) | 换包前补做 | 没有行为变化；新增导出 `hitsHardSensitive`，App 镜像的硬敏感名单与判据换包时改为从 `@prologue/sdk` 导入，样例路径表两边同判。 |
+| [start-writes](./slimming-batch-113-work-swap/start-writes.md) | 任务板重构 T6 | 开跑解析一笔写成：写坏不留账、同键重来，不再卡 `pending`；同键并发的后到一方和先后重发一样回放起跑。孩子的权限身份后台落盘、不挡起跑；不读父亲的分叉不排父会话写队。公开类型不变。 |
 
 另有 [未做清单](./slimming-batch-113-work-swap/not-done.md)：各刀明确留给后续、没做的项，以及下一批接口窗口候选。

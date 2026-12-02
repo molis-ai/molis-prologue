@@ -194,6 +194,51 @@ export async function runIdempotent<T>(
 }
 
 /**
+ * 记下一个**现成的值**：同一个键同一个指纹只记一次，之后回放它；不同指纹冲突。
+ *
+ * 和 `runIdempotent` 的分别只在「中间有没有事要做」：那边先占位、再跑回调、最后写完成，占位挡的是同键并发进门的第二个
+ * 回调；这里值已经算好了，没有回调可挡，占位就是一笔白写——直接一笔写成「完成」。两笔同键撞上时存储的版本判定
+ * （`STORAGE_CONFLICT`）只让一笔进，输的那一笔重读一次，按回放或冲突走。永远不留 `pending`，所以也没有要放开的键。
+ */
+export async function recordIdempotent<T>(
+  store: ScopedStorage,
+  input: {
+    readonly command: string;
+    readonly key: string;
+    /** 输入的内容指纹。同键不同指纹就是冲突。 */
+    readonly fingerprint: string;
+  },
+  value: T,
+): Promise<IdempotentOutcome<T>> {
+  const settledBy = (entry: LedgerEntry): IdempotentOutcome<T> => {
+    if (entry.fingerprint !== input.fingerprint) {
+      throw createPrologueError(
+        "RUNTIME_IDEMPOTENCY_CONFLICT",
+        `This idempotency key was already used for different input; it will not be overwritten.`,
+      );
+    }
+    return { value: completedOutcome(entry) as T, replayed: true };
+  };
+  const { held, entry } = await readEntry(store, input);
+  if (entry !== undefined) return settledBy(entry);
+  try {
+    await store.commit({
+      kind: LEDGER_KIND,
+      id: entryId(input.command, input.key),
+      expectedVersion: held?.version ?? 0,
+      metadata: encodeMetadata({ command: input.command, key: input.key, fingerprint: input.fingerprint, state: "completed", outcome: value } satisfies LedgerEntry),
+    });
+    return { value, replayed: false };
+  } catch (error) {
+    if (!isPrologueError(error) || error.code !== "STORAGE_CONFLICT") throw error;
+    // 同一个键另一笔先写进去了：按它回放或冲突。
+    const again = await readEntry(store, input);
+    if (again.entry === undefined) throw error;
+    return settledBy(again.entry);
+  }
+}
+
+/**
  * 按键找回上一次提交的结果。
  *
  * 没提交过、或者被墓碑掉了，都是 `undefined`——**不编一份**：一次

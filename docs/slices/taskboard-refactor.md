@@ -18,7 +18,7 @@
 | T3b 孩子上板与权威根 | 派出者没持步骤时孩子的步骤开在板顶层，孩子的权威改从派出者绑的板核起（单独审），孩子在自己那一步底下拆步骤、删 `DISPATCHER_ONLY_TOOLS` | T3a |
 | T4 跨板与一笔写 | `createRuntime({ boardAccess })`，跨板交办走 `board-plan` + `from`，跨板等待按规则，删 `shareBoard`，交接只在同一张板；派子任务与 `board-open` 放下的步骤与开尝试一笔写（新步骤 `add`，派子任务点名的 `take`；派子任务从 T5 移来，`board-open` 从 T3a 来；换包前合入） | T1、T3 |
 | T5 每格单独存 | 只到板的落盘：板头一行加每格一行（`putBatch` 一次提交），新增 `boards.remove(ref)`；续跑记录随那一格落盘、重启放回，带「交回之后、起跑之前重启」的测试（T2 留下）；`appFace` / `appBoards` 两处列的 App 那一面名字收成一份。不碰 `subagent-placement` / `subagent-dispatch*` | T1、T2 |
-| T6 起步加速 | 幂等一笔写、分叉不排父写队、身份记录不挡起跑 | 无 |
+| T6 起步加速 | 幂等一笔写、分叉不排父写队、身份记录不挡起跑（换包前合入） | 无 |
 
 合入顺序：#220 → T1 → T2 → T3a → T3b →（T4 ∥ T5）；T6 与重构无关，随时可插。T5 只依赖 T1、T2，所以 T2 合入之后 T5 就能和 T3 并行；T4 要等 T3。两个写手：T2 之后一人做 T3 → T4（含派子任务一笔写），另一人做 T5（分支 `r5/t5-cell-rows`）。`taskboard-contract.ts`、`taskboard-graph.ts` 与文档两边都改：后合的一方合 `main` 解冲突，不 rebase、不强推。
 
@@ -278,3 +278,33 @@ Work 换包要改的见 [taskboard-cell-rows](./slimming-batch-113-work-swap/tas
 **验证。** `taskboard-access.test.ts`：规则拒读、拒改、拒等、寄信够不着，零写入、零入队；跨板交办带 `from` 与会话负责人；交接跨板被拒；`assignee` 与 `session` 都给被拒；点名的会话不在、规则不许它改那张板，整组零写入（不给规则时也要会话在）；交接给规则不许改这张板的会话被拒、零入队；规则不许改、许读时 `board-wait` 照样挂得上，不许读就拒；App 的 `add` / `remove` 不问规则；规则不许改自己绑的板时 `board-open`（新的、现成的）、派子任务、`board-plan` 一律拒、零派出；规则抛错按不许算；板存储 `add` / `take` 一笔写（版本只加一、事件同版本、各种拒绝零写入、同键回原来那次）；一跑里 `board-open` 新步骤、派子任务新步骤与点名步骤，步骤和尝试落在同一个板版本。`background-waits.test.ts`：别的板上的步骤规则许就等得、不许就 `TASKBOARD_ACCESS_DENIED`。`agent-collaboration.test.ts`：App 那条路不给规则时别的板上持步骤的够得着、交接只在同一张板、一步不持的够不着。`board-tools.test.ts`：`board-open` 新步骤版本少一次写；依赖没成的说法。去掉规则判断、去掉 `from`、去掉负责人的存在与规则核对、去掉交接的规则核对都会让用例变红。
 
 Work 换包要改的见 [taskboard-cross-board](./slimming-batch-113-work-swap/taskboard-cross-board.md)。
+
+## T6 起步加速
+
+**在长期方案里的位置。** 一次开跑、一次派子任务从入口到第一次模型请求，该落盘的只落一次、该排的队只排真要读的那条。T6 不加新概念、不改公开类型，只把三处「多写一笔」「多等一程」收掉。
+
+- 入口不变：`startAgentRun`、`dispatch-subagent`（经 `subagentDispatcher`）、`Session.fork`。
+- 谁持有事实不变：幂等账（`runtime/core/idempotency.ts`）、App 权限口的孩子身份表（`composition/core/runtime-permissions.ts`）、会话写队（`session/core/lifecycle.ts`）。
+- 删掉的路：`agent-start` 先占位再写完成的两笔；派子任务等孩子身份落盘才起跑；不读父亲的分叉排父会话写队。
+- 唯一留下的路：值现成的幂等记录一笔条件写（`recordIdempotent`，有回调要挡的命令照旧 `runIdempotent`）；孩子身份当场认、后台落盘、关机等它；分叉只在要读父亲已提交的账时排队。
+
+**三处改动。**
+
+1. **开跑解析一笔写成。** `runIdempotent` 的占位挡的是「同键并发进门的第二个回调」；开跑解析是现成的值，没有回调可挡，占位是白写。`recordIdempotent`：读一行；有记录就同指纹回放、不同指纹 `RUNTIME_IDEMPOTENCY_CONFLICT`；没有就按读到的版本一笔条件写成「完成」；撞 `STORAGE_CONFLICT`（另一笔同键先写进去）就重读一次，按回放或冲突走。永远不留 `pending`。
+   - 从读键到写完成之间只有「读那一行 → 一笔条件写」。开跑解析在读键之前就算完了（读键之前只有解析配方，以及把要挂载的正文登成资源引用——这一步原来就在幂等记录之前，位置没动）；读键与写完成之间没有派发、没有写会话、没有出网；写完成之后才组上下文、打包、开跑。
+   - 写坏了什么都不留，同键再来照常成功；旧版本留下的 `pending` 照旧要 App 放开。
+   - 同键并发只写进一笔：同指纹的后到一方回放同一份、照常起跑，和先后重发一样（不再报 `STORAGE_RECONCILE_REQUIRED` / `STORAGE_CONFLICT`）；指纹不同的报 `RUNTIME_IDEMPOTENCY_CONFLICT`。这本账记的是解析，不是「只起一跑」；防重复起跑仍由 `SESSION_RUN_ACTIVE` 与派子任务自己的幂等负责。
+2. **孩子身份不挡起跑。** `rememberChild` 同步定下身份、放进本进程的表就交回；落盘交给后台，进 `writing`；关机在封闭存储前（和 `subagentRegistry.flush()` 同一处）经 `flush()` 等它们写完——退订仍在原处同步做，不给关机多插一拍（多插一拍会让关机前已收到回应的出图漏过发布前那道拒）；写坏照旧记 `permission-record-failed`。崩在写完之前的，重启后按「说不出是谁」问人——和写坏是同一条现成的路。
+3. **不读父亲的分叉不排父会话写队。** `inheritance: "none"` 且不让引擎生成摘要时，`fork` 不进 `serialize`：先拿会话生命周期的快照（`capture`），读一次落盘状态（`refresh`），建孩子之前最后一刻快照还成立才建。清除与归档一开始就在生命周期上记一笔（`begin`，不等排到队），所以照样挡得住。
+
+**四层（§3.7）。** 硬边界：同键只进一笔、指纹不同必冲突；清除中不分叉；孩子身份查不到就问人、不顶替。插件、App 配置、终端用户：无变化。
+
+**删掉的。** `start-agent-run.ts` 里 `runIdempotent(…, async () => resolved)`；`rememberChild` 里的 `await` 落盘；`Session.fork` 对不读父亲的分叉的 `serialize`。
+
+**没做的。**
+- 派出方开好的尝试在 `startAgentRun` 里再开一次（同一个开始键回放，不写，只多排一次板队）：要省得在开跑内部入参上加一个「派出方已开好的格」，那就成了开尝试的第二个入口，和「开尝试只有一处」冲突。不做。
+- 起跑前其余几笔（孩子会话记录、开始记录、子任务关系行、板上的绑定）都是恢复要靠的，留着。
+
+**验证。** `start-writes.test.ts`：`recordIdempotent` 只写一笔、回放、冲突、同指纹并发一写一回放、不同指纹并发一成一冲突、写坏不留；带开始键开跑幂等账只写一笔且一开始就是「完成」；孩子身份那一笔卡着时孩子照样起跑、按派生身份过权限口、跑完，关机等那一笔；身份写坏记 `permission-record-failed`、孩子照跑；父会话一笔写卡着时不继承的分叉照样分出、继承历史的照旧等；父会话清除中不继承的分叉也拒、什么都不建。`start-overrides.test.ts`：同键并发开跑解析只写一笔、两跑回放同一份，不同内容并发一成一冲突；写坏后 `absent`、同键重开成功、已完成的不能放；旧版留下的 `pending` 照旧要对账、放开后成功。把三处改回去（两笔写、等落盘、一律排队）、去掉撞车后的重读、去掉写前的读或去掉清除检查，都会让用例变红。
+
+Work 换包要看的见 [start-writes](./slimming-batch-113-work-swap/start-writes.md)。

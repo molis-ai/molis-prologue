@@ -250,7 +250,7 @@ export function subagentDispatcher(deps: {
    * starts so continuations and recovery after a restart see the same one. `undefined` when the parent itself cannot be told.
    * Absent when no port is attached.
    */
-  readonly rememberChild?: (child: { readonly kind: "subagent" | "fork"; readonly session: string }) => Promise<PermissionIdentity | undefined>;
+  readonly rememberChild?: (child: { readonly kind: "subagent" | "fork"; readonly session: string }) => PermissionIdentity | undefined;
 } & ChildWaitLifecycle): NonNullable<
   Parameters<typeof createSystemToolRunner>[0]["dispatchSubagent"]
 > {
@@ -489,7 +489,7 @@ export function subagentDispatcher(deps: {
             ...(request.characterRef === undefined ? {} : { characterRef: request.characterRef }),
             ...(childSandbox === undefined ? {} : { sandbox: childSandbox }),
           }), ...(childBudget === undefined ? {} : { budget: childBudget }) };
-          const childIdentity = await deps.rememberChild?.({ kind: request.cacheSafeFork === true ? "fork" : "subagent", session: child.ref.id });
+          const childIdentity = deps.rememberChild?.({ kind: request.cacheSafeFork === true ? "fork" : "subagent", session: child.ref.id });
           const childGrants = inheritedGrants(deps.grants, effective.tools, rootRef, childRootRef);
           const childRun = await runtime.startAgentRun({
             session: child,
