@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { createRuntime, type PermissionIdentity, type PermissionPort, type Runtime } from "../src/index.js";
+import { describe, expect, it, vi } from "vitest";
+import { createRuntime, type PermissionCheck, type PermissionIdentity, type PermissionPort, type Runtime, type Session } from "../src/index.js";
 import type { HostStorage } from "../src/host/core/index.js";
 import { recordIdempotent, inspectIdempotent, ScopedStorage } from "../src/runtime/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
@@ -220,4 +220,92 @@ describe("不读父亲的分叉不排父会话的写队（T6）", () => {
       await runtime.shutdown();
     }
   });
+});
+
+describe("重启后身份没落盘：分叉出来的会话按会话树上的父亲认，问人（T6）", () => {
+  const START = { protocol: "anthropic-compatible" as const, endpoint: "https://api.anthropic.com/v1/messages", model: "fixture" };
+  const PERSON: PermissionIdentity = { scope: "space-1", principal: "person-1" };
+  /** One run's turns: read note.txt, then write it (the write is what the App's port is asked about), then a word. */
+  const readThenWrite = () => [tool("read", { path: "note.txt" }), tool("write", { path: "note.txt", text: "updated\n" })];
+  function appPort() {
+    const checks: PermissionCheck[] = [];
+    const port: PermissionPort = { check: (request) => { checks.push(request); return undefined; }, recordGrant: () => ({ grantId: "g" }), onRevoked: () => () => undefined };
+    return { port, checks };
+  }
+  const options = (host: ReturnType<typeof createMemoryHost>) => ({ app: APP, host, preset: "local-agent" as const, network: { model: true },
+    posture: { sandbox: "workspace-write" as const } });
+  /**
+   * Starts a run on `session` that writes note.txt and returns how the write was decided: asked with no App check (who it is
+   * could not be told; the run is then cancelled), or checked with the App as some principal (the run is let finish).
+   */
+  async function writeOn(runtime: Runtime, session: Session, rootRef: NonNullable<Parameters<Runtime["startAgentRun"]>[0]["rootRef"]>, checks: readonly PermissionCheck[], identity?: PermissionIdentity) {
+    const credential = await runtime.credentials.write({ label: "fixture", secret: { plaintext: new TextEncoder().encode("test-only") } });
+    const started = await runtime.startAgentRun({ ...(await bound(runtime, session)), rootRef, ...(identity === undefined ? {} : { identity }),
+      start: { ...START, credentialRef: credential.ref, messages: [{ role: "user", text: "write it" }] },
+      agent: { mode: "build", idempotencyKey: `restart-write-${Math.random()}`, toolNames: ["read", "write"] } });
+    const run = started.run.ref.id;
+    const decided = await vi.waitFor(async () => {
+      const asked = (await runtime.restorePendings()).some((one) => one.origin?.run === run);
+      const checked = [...new Set(checks.filter((one) => one.origin?.run === run).map((one) => one.identity.principal))];
+      expect(asked || checked.length > 0).toBe(true);
+      return { asked, checked };
+    }, { timeout: 10_000, interval: 20 });
+    if (decided.asked) await started.run.cancel();
+    else await new Promise<void>((resolve) => started.run.subscribe((event) => { if (["completed", "failed", "cancelled"].includes(event.type)) resolve(); }));
+    return decided;
+  }
+
+  it("派出的孩子：身份那一笔和登记表那一行都没落上盘就断了，重启后在孩子会话上再起跑——问人，不拿 Runtime 级身份顶替", async () => {
+    const host = createMemoryHost({ network: { model: true }, files: { "note.txt": "hello\n" }, script: { turns: [
+      tool("dispatch-subagent", { instruction: "say hi", tools: ["read"], idempotencyKey: "child" }), ...readThenWrite(),
+    ] } });
+    const disk = watched(host);
+    // Neither ever lands: the process is gone before them.
+    disk.hold(of("permission-child-identities"));
+    disk.hold(of("subagents"));
+    const first = await createRuntime({ ...options(host), permissions: { port: appPort().port, identity: PERSON,
+      deriveIdentity: (from, child) => ({ scope: from.scope, principal: `${from.principal}/${child.kind}` }) } });
+    const credential = await first.credentials.write({ label: "fixture", secret: { plaintext: new TextEncoder().encode("test-only") } });
+    const root = await first.workspace.authorize({ path: "/project" });
+    await first.startAgentRun({ ...(await bound(first)), rootRef: root.ref, identity: { scope: "space-1", principal: "agent-parent" },
+      start: { ...START, credentialRef: credential.ref, messages: [{ role: "user", text: "delegate" }] }, agent: { mode: "build", idempotencyKey: `restart-${Math.random()}` } });
+    // The child was started (its start waits for its registry row, which never lands) and its identity write was sent.
+    const child = await vi.waitFor(() => {
+      expect(disk.commits.filter(of("permission-child-identities"))).toHaveLength(1);
+      const one = first.subagents.list()[0];
+      expect(one).toBeDefined();
+      return one!;
+    }, { timeout: 10_000, interval: 20 });
+
+    // A new Runtime on the same Host (the first one never shut down).
+    const app = appPort();
+    const second = await createRuntime({ ...options(host), permissions: { port: app.port, identity: PERSON } });
+    expect(second.subagents.list()).toHaveLength(0);
+    await second.workspace.adopt({ ref: root.ref, displayName: "project" });
+    const reopened = (await second.sessions.open(child.session))!;
+    expect(await writeOn(second, reopened, root.ref, app.checks)).toEqual({ asked: true, checked: [] });
+    await second.shutdown();
+  }, 30_000);
+
+  it("App 自己分叉：重启后不给身份开跑问人；给了身份照常按它问 App；没有父亲的会话照旧用 Runtime 级身份", async () => {
+    const host = createMemoryHost({ network: { model: true }, files: { "note.txt": "hello\n" }, script: { turns: [
+      // The first run stops at its write (asked); the other two are let through and end with a word.
+      ...readThenWrite(), ...readThenWrite(), say("as given"), ...readThenWrite(), say("plain"),
+    ] } });
+    const first = await createRuntime({ ...options(host), permissions: { port: appPort().port, identity: PERSON } });
+    const root = await first.workspace.authorize({ path: "/project" });
+    const parent = await first.sessions.create();
+    const { session: forked } = await parent.fork({ inheritance: "none" });
+    await first.shutdown();
+
+    const app = appPort();
+    const second = await createRuntime({ ...options(host), permissions: { port: app.port, identity: PERSON } });
+    await second.workspace.adopt({ ref: root.ref, displayName: "project" });
+    const reopened = (await second.sessions.open(forked.ref))!;
+    expect(await writeOn(second, reopened, root.ref, app.checks)).toEqual({ asked: true, checked: [] });
+    expect((await writeOn(second, reopened, root.ref, app.checks, { scope: "space-1", principal: "agent-fork" })).checked).toEqual(["agent-fork"]);
+    const plain = (await second.sessions.open(parent.ref))!;
+    expect((await writeOn(second, plain, root.ref, app.checks)).checked).toEqual(["person-1"]);
+    await second.shutdown();
+  }, 30_000);
 });

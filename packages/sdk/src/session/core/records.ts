@@ -112,6 +112,11 @@ export interface Persisted {
    * 形状不对的当没有，不当损坏。
    */
   readonly pack?: { readonly id: string };
+  /**
+   * 这条会话是从哪条会话分出来的（分叉建它的那一笔里就写下，之后只读）。权限身份判「是不是孩子」只看它：
+   * 有父亲、开跑没给身份、也没有落盘的孩子身份时问人。没有这一栏的（不是分叉出来的，或分叉早于这一栏）就是没有父亲。
+   */
+  readonly parent?: { readonly id: string };
 }
 
 const isInjection = (value: unknown): boolean =>

@@ -38,9 +38,9 @@ const CHILD_IDENTITY_KIND = "permission-child-identities";
 export interface RunPermissions {
   readonly wiring: PermissionWiring;
   /**
-   * 这一跑开始驱动时登记一次。身份按这个顺序定：开跑时显式给的；这条会话是派出过的孩子时，派出时记下的那一份；孩子会话却
-   * 没有记录（旧记录、父跑当时就说不出是谁）就**说不出是谁**——这一跑的提案按「问人」处理，「记住」只批一次，绝不拿
-   * Runtime 级身份顶替；都不是才用 Runtime 级身份。
+   * 这一跑开始驱动时登记一次。身份按这个顺序定：开跑时显式给的；这条会话是分叉出来的（会话树上有父亲，`child`）时，派出时记下的
+   * 那一份；有父亲却没有记录（App 自己分叉、身份没来得及落盘就断了、父跑当时就说不出是谁）就**说不出是谁**——这一跑的提案按
+   * 「问人」处理，「记住」只批一次，绝不拿 Runtime 级身份顶替；没有父亲才用 Runtime 级身份。
    */
   bind(run: string, start: {
     readonly identity: PermissionIdentity | undefined;
@@ -126,7 +126,7 @@ export function createRunPermissions(
     bind: (run, start) => {
       const identity = start.identity !== undefined
         ? frozenIdentity(start.identity)
-        : children.has(start.session) || start.child ? children.get(start.session) : runtimeIdentity;
+        : start.child ? children.get(start.session) : runtimeIdentity;
       runs.set(run, { identity, rootId: start.rootId });
     },
     release: (run) => {

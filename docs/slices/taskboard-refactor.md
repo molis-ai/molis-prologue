@@ -284,7 +284,7 @@ Work 换包要改的见 [taskboard-cross-board](./slimming-batch-113-work-swap/t
 **在长期方案里的位置。** 一次开跑、一次派子任务从入口到第一次模型请求，该落盘的只落一次、该排的队只排真要读的那条。T6 不加新概念、不改公开类型，只把三处「多写一笔」「多等一程」收掉。
 
 - 入口不变：`startAgentRun`、`dispatch-subagent`（经 `subagentDispatcher`）、`Session.fork`。
-- 谁持有事实不变：幂等账（`runtime/core/idempotency.ts`）、App 权限口的孩子身份表（`composition/core/runtime-permissions.ts`）、会话写队（`session/core/lifecycle.ts`）。
+- 谁持有事实不变：幂等账（`runtime/core/idempotency.ts`）、App 权限口的孩子身份表（`composition/core/runtime-permissions.ts`）、会话写队（`session/core/lifecycle.ts`）。「哪条会话是孩子」归会话树（`session/core`，孩子会话记录上的 `parent`）。
 - 删掉的路：`agent-start` 先占位再写完成的两笔；派子任务等孩子身份落盘才起跑；不读父亲的分叉排父会话写队。
 - 唯一留下的路：值现成的幂等记录一笔条件写（`recordIdempotent`，有回调要挡的命令照旧 `runIdempotent`）；孩子身份当场认、后台落盘、关机等它；分叉只在要读父亲已提交的账时排队。
 
@@ -295,16 +295,19 @@ Work 换包要改的见 [taskboard-cross-board](./slimming-batch-113-work-swap/t
    - 写坏了什么都不留，同键再来照常成功；旧版本留下的 `pending` 照旧要 App 放开。
    - 同键并发只写进一笔：同指纹的后到一方回放同一份、照常起跑，和先后重发一样（不再报 `STORAGE_RECONCILE_REQUIRED` / `STORAGE_CONFLICT`）；指纹不同的报 `RUNTIME_IDEMPOTENCY_CONFLICT`。这本账记的是解析，不是「只起一跑」；防重复起跑仍由 `SESSION_RUN_ACTIVE` 与派子任务自己的幂等负责。
 2. **孩子身份不挡起跑。** `rememberChild` 同步定下身份、放进本进程的表就交回；落盘交给后台，进 `writing`；关机在封闭存储前（和 `subagentRegistry.flush()` 同一处）经 `flush()` 等它们写完——退订仍在原处同步做，不给关机多插一拍（多插一拍会让关机前已收到回应的出图漏过发布前那道拒）；写坏照旧记 `permission-record-failed`。崩在写完之前的，重启后按「说不出是谁」问人——和写坏是同一条现成的路。
+   - 「哪条会话是孩子」改为只看会话树：分叉建孩子会话的那一笔里写下 `parent`（和 `pack` 同一笔，起跑前已 await，零额外写），重开时读回；`bind` 只从它判，原来看子任务登记表（`subagentRegistry.list()`）那一支删掉。登记表那一行是孩子起跑之后才写的（非 durable 的根本不落盘），拿它判，崩在「孩子已起跑、身份与登记行都没落盘」时，重启后在这条会话上再开跑会拿到 Runtime 级身份——失败后放宽。
+   - 规则统一：有父亲、开跑没给 `identity`、也查不到记下的身份 → 问人。App 自己 `fork` 的会话同样有父亲，所以它们不带 `identity` 开跑由 Runtime 级身份改为问人（只会变严）；带 `identity` 开跑不受影响。不给 `fork` 开内部旁路（只给派出的孩子记父亲）：一个事实来源、一条路。
+   - 旧数据：这一栏之前建的会话没有 `parent`，零迁移、不写兼容读取，按「没有父亲」处理——上面那种崩溃窗口里的旧孩子会话，重启后仍会拿 Runtime 级身份。换包时 Work 进行中的任务板与会话本就清空（A 线核），这类旧会话不会再开跑。
 3. **不读父亲的分叉不排父会话写队。** `inheritance: "none"` 且不让引擎生成摘要时，`fork` 不进 `serialize`：先拿会话生命周期的快照（`capture`），读一次落盘状态（`refresh`），建孩子之前最后一刻快照还成立才建。清除与归档一开始就在生命周期上记一笔（`begin`，不等排到队），所以照样挡得住。
 
-**四层（§3.7）。** 硬边界：同键只进一笔、指纹不同必冲突；清除中不分叉；孩子身份查不到就问人、不顶替。插件、App 配置、终端用户：无变化。
+**四层（§3.7）。** 硬边界：同键只进一笔、指纹不同必冲突；清除中不分叉；有父亲的会话身份查不到就问人、不顶替。插件、App 配置、终端用户：无变化。
 
-**删掉的。** `start-agent-run.ts` 里 `runIdempotent(…, async () => resolved)`；`rememberChild` 里的 `await` 落盘；`Session.fork` 对不读父亲的分叉的 `serialize`。
+**删掉的。** `start-agent-run.ts` 里 `runIdempotent(…, async () => resolved)` 与按 `subagentRegistry.list()` 判孩子；`bind` 里 `children.has(session) ||` 那一支；`rememberChild` 里的 `await` 落盘；`Session.fork` 对不读父亲的分叉的 `serialize`。
 
 **没做的。**
 - 派出方开好的尝试在 `startAgentRun` 里再开一次（同一个开始键回放，不写，只多排一次板队）：要省得在开跑内部入参上加一个「派出方已开好的格」，那就成了开尝试的第二个入口，和「开尝试只有一处」冲突。不做。
 - 起跑前其余几笔（孩子会话记录、开始记录、子任务关系行、板上的绑定）都是恢复要靠的，留着。
 
-**验证。** `start-writes.test.ts`：`recordIdempotent` 只写一笔、回放、冲突、同指纹并发一写一回放、不同指纹并发一成一冲突、写坏不留；带开始键开跑幂等账只写一笔且一开始就是「完成」；孩子身份那一笔卡着时孩子照样起跑、按派生身份过权限口、跑完，关机等那一笔；身份写坏记 `permission-record-failed`、孩子照跑；父会话一笔写卡着时不继承的分叉照样分出、继承历史的照旧等；父会话清除中不继承的分叉也拒、什么都不建。`start-overrides.test.ts`：同键并发开跑解析只写一笔、两跑回放同一份，不同内容并发一成一冲突；写坏后 `absent`、同键重开成功、已完成的不能放；旧版留下的 `pending` 照旧要对账、放开后成功。把三处改回去（两笔写、等落盘、一律排队）、去掉撞车后的重读、去掉写前的读或去掉清除检查，都会让用例变红。
+**验证。** `start-writes.test.ts`：`recordIdempotent` 只写一笔、回放、冲突、同指纹并发一写一回放、不同指纹并发一成一冲突、写坏不留；带开始键开跑幂等账只写一笔且一开始就是「完成」；孩子身份那一笔卡着时孩子照样起跑、按派生身份过权限口、跑完，关机等那一笔；身份写坏记 `permission-record-failed`、孩子照跑；父会话一笔写卡着时不继承的分叉照样分出、继承历史的照旧等；父会话清除中不继承的分叉也拒、什么都不建；派出的孩子身份与登记行都没落盘就断了，重启后在孩子会话上再开跑问人、不问 App；App 自己分叉的会话重启后不带身份开跑问人、带身份按它问 App，没有父亲的会话照旧按 Runtime 级身份问 App。`start-overrides.test.ts`：同键并发开跑解析只写一笔、两跑回放同一份，不同内容并发一成一冲突；写坏后 `absent`、同键重开成功、已完成的不能放；旧版留下的 `pending` 照旧要对账、放开后成功。把三处改回去（两笔写、等落盘、一律排队）、去掉撞车后的重读、去掉写前的读或去掉清除检查，都会让用例变红；判孩子改回看登记表、建孩子不写 `parent`、重开不读回 `parent`、分叉不传 `parent`，两条重启用例都变红。
 
 Work 换包要看的见 [start-writes](./slimming-batch-113-work-swap/start-writes.md)。

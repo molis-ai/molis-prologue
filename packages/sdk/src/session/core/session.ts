@@ -3,7 +3,7 @@ import type { SessionOpeningReader } from "./opening.js";
 import { createSessionStateChanges, type createSessionLifecycle } from "./lifecycle.js";
 import { assertSessionPresent, previewSessionPurge, purgeEphemeralSession, purgeSession, purgeSessionIfEmpty, snapshotPurgePreview } from "./purge.js";
 import type { ContextCompactor } from "../../context/core/index.js";
-import { assertStorageSegment, decodeMetadata, encodeMetadata, type PrologueHost, type StorageCommitInput } from "../../host/core/index.js";
+import { assertStorageSegment, decodeMetadata, encodeMetadata, isPlainRecord, type PrologueHost, type StorageCommitInput } from "../../host/core/index.js";
 import { createPrologueError, isPrologueError, mintRef, type ExactRef, type PrologueError } from "../../kernel/core/index.js";
 import type {
   ModelEvent,
@@ -830,7 +830,7 @@ function makeSession(
           committedRuns: () => order.map((runId) => mintRef("run", runId)),
           replay: (runRef) => this.replay(runRef),
           entries: () => this.entries(),
-          createChild: () => { untouched(); return createSession(deps, { ephemeral: seed.ephemeral }); },
+          createChild: () => { untouched(); return createSession(deps, { ephemeral: seed.ephemeral, parent: seed.id }); },
           summariseBranch: deps.summariseBranch,
           branchSummaryChars: deps.branchSummaryChars,
         },
@@ -994,22 +994,35 @@ function terminalStateOf(events: readonly ModelEvent[]): TerminalRunState {
   );
 }
 
+/** 分叉出来的会话 → 它的父会话 id。句柄上不加字段（公开类型不变），装配根经 `forkParentOf` 查。 */
+const forkParents = new WeakMap<Session, string>();
+
+/** 这条会话是从哪条会话分出来的；不是分叉出来的（或记录早于这一栏）回 `undefined`。 */
+export function forkParentOf(session: Session): string | undefined {
+  return forkParents.get(session);
+}
+
+function withParent(session: Session, parent: string | undefined): Session {
+  if (parent !== undefined) forkParents.set(session, parent);
+  return session;
+}
+
 export async function createSession(
   deps: SessionDeps,
-  options: { readonly ephemeral?: boolean; readonly packId?: string } = {},
+  options: { readonly ephemeral?: boolean; readonly packId?: string; readonly parent?: string } = {},
   id = deps.newId(),
 ): Promise<Session> {
   deps.assertMutable?.();
   const ephemeral = options.ephemeral === true;
   if (ephemeral) {
-    return makeSession(deps, {
+    return withParent(makeSession(deps, {
       id,
       state: "active",
       version: 0,
       ephemeral: true,
       runs: [],
       meta: EMPTY_METADATA,
-    });
+    }), options.parent);
   }
   // 默认加密：Session 的私有正文走加密体，元数据只留状态。
   // 加密不可用时这里就失败，不会退成明文存一份。
@@ -1017,17 +1030,21 @@ export async function createSession(
     kind: SESSION_KIND,
     id,
     expectedVersion: 0,
-    metadata: encodeMetadata({ state: "active", ...(options.packId === undefined ? {} : { pack: { id: options.packId } }) } satisfies Persisted),
+    metadata: encodeMetadata({
+      state: "active",
+      ...(options.packId === undefined ? {} : { pack: { id: options.packId } }),
+      ...(options.parent === undefined ? {} : { parent: { id: options.parent } }),
+    } satisfies Persisted),
     secureBody: secureBodyFor(id),
   });
-  return makeSession(deps, {
+  return withParent(makeSession(deps, {
     id,
     state: "active",
     version: record.version,
     ephemeral: false,
     runs: [],
     meta: EMPTY_METADATA,
-  });
+  }), options.parent);
 }
 
 /**
@@ -1071,7 +1088,8 @@ export async function openSession(
   }
   const persisted = decodeMetadata(held, isPersisted, "session");
   if (persisted.state === "purged") return undefined;
-  return makeSession(deps, {
+  const parent: unknown = persisted.parent;
+  return withParent(makeSession(deps, {
     id: ref.id,
     state: persisted.state,
     version: held.version,
@@ -1081,5 +1099,5 @@ export async function openSession(
     // 标签、收藏、标题、隐私开关也带回来。**跨重启还在**，否则「打了
     // 标签」这件事只在上一个进程里成立。
     meta: metadataFrom(persisted.meta),
-  });
+  }), isPlainRecord(parent) && typeof parent.id === "string" && parent.id.length > 0 ? parent.id : undefined);
 }

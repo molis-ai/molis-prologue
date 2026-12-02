@@ -22,6 +22,7 @@ import type { ArtifactRegistry } from "../../artifact/core/index.js";
 import type { FrozenCharacter } from "../../character/core/index.js";
 import type { SourceRegistry } from "../../source/core/index.js";
 import { historyFromTurns } from "../../context/core/index.js";
+import { forkParentOf } from "../../session/core/index.js";
 import type { ModelMessage } from "../../model/core/index.js";
 import { type ExactRef, createPrologueError, isPrologueError, mintRef, stableStringify } from "../../kernel/core/index.js";
 import { recordIdempotent, slotImpl } from "../../runtime/core/index.js";
@@ -642,9 +643,9 @@ async function startAgentRunHere(
     run = await session.startRun(
       { ...packed, messages: history === "session" ? promptMessages.filter((message) => message.role === "user") : promptMessages },
       (ctx) => {
-        // 这一跑在 App 权限口里是谁、在哪个根上：开始驱动时登记，终态时由 `track` 扔掉。孩子会话认派出时记下的那一份。
+        // 这一跑在 App 权限口里是谁、在哪个根上：开始驱动时登记，终态时由 `track` 扔掉。分叉出来的会话（有父亲）认派出时记下的那一份。
         scope.runPermissions?.bind(ctx.runRef.id, { identity: startInput.identity, rootId: launch.rootRef?.id, session: session.ref.id,
-          child: scope.subagentRegistry.list().some((one) => one.session.id === session.ref.id) });
+          child: forkParentOf(session) !== undefined });
         return driveAgentRun(scope, launch, runCells, ctx);
       },
       { carry: carried.map((one) => one.inputId), injections: injectedSnapshot.map(one => one.envelope.id),
