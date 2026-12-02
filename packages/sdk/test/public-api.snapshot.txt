@@ -964,6 +964,7 @@ SessionSearchHit
 SessionSearchQuery
 SessionSearchReport
 SessionSearchRole
+SessionsReach
 SessionState
 SessionSummary
 SettledInput
@@ -3047,6 +3048,7 @@ export interface CreateRuntimeInput {
     readonly memorySources?: MemorySourcePort;
     readonly collaborationHost?: CollaborationHost;
     readonly boardAccess?: BoardAccess;
+    readonly sessionsReach?: SessionsReach;
     readonly conditionCheckers?: ConditionCheckers;
     readonly storageGuard?: StorageGuard;
 }
@@ -9952,6 +9954,9 @@ export type DispatchVerdict = {
     readonly code: string;
     readonly note?: string;
 };
+
+orchestration/core/envelope-scope.d.ts :: SessionsReach
+export type SessionsReach = (from: ExactRef<"session">, to: ExactRef<"session">) => boolean;
 
 orchestration/core/external-checks.d.ts :: CheckerDescriptor
 export interface CheckerDescriptor {

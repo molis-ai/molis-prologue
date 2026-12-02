@@ -462,6 +462,7 @@ export function wireToolRunner(
                 boards: scope.boards,
                 sameTree: (to) => sameSessionTree(session.ref.id, to, scope.sessionTreeEdges()),
                 ...(input.boardAccess === undefined ? {} : { boardAccess: input.boardAccess }),
+                ...(input.sessionsReach === undefined ? {} : { sessionsReach: input.sessionsReach }),
                 paused: (id) => scope.effectTreePause.pausedNotice(id),
                 sessionLinks: scope.sessionLinks,
               }),

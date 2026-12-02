@@ -39,6 +39,7 @@ import type {
   CollaborationHost,
   ConditionCheckers,
   BoardAccess,
+  SessionsReach,
 } from "../../orchestration/core/index.js";
 import type {
   Extraction,
@@ -1333,6 +1334,14 @@ export interface CreateRuntimeInput {
    * SDK 不内置任何判断（不认识项目、账号）。App 自己调 `runtime.boards`（含删板）不问它。
    */
   readonly boardAccess?: BoardAccess;
+  /**
+   * App 的可达判定：会话之间寄信（`request` / `notice` / `reply`，及模型发的 `inject` / `status` / `cancel-request`）
+   * 够不够得着。**谁能给谁发由产品定，SDK 只负责送。** 给了它时，寄信够得着 = 同一棵会话树，或它回 `true`；不再看
+   * 双方在板上有没有持有步骤。抛错或回的不是 `true` 按够不着：`DELIVERY_SCOPE_REFUSED`、零入队。只回答够不够得着，
+   * 不带也不改变信的位置、主体或权限；交接（`handoff`）不受它影响，仍是同一张板上换手；模型归档 / 分叉别的会话也不受
+   * 它影响。**不给时与原来完全一样**（同一棵会话树，或经板够得着）。
+   */
+  readonly sessionsReach?: SessionsReach;
   /**
    * App 的检查器：等待可以挂在 App 管的外部事情上（[统一协作合同](../../../../../docs/slices/taskboard-collaboration.md)「外部条件」）。
    *

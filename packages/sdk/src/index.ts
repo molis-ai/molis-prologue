@@ -818,6 +818,7 @@ export type {
   CollaborationHost,
   BoardAccess,
   BoardAccessor,
+  SessionsReach,
   ContinuationStartAnswer,
   ContinuationStartRequest,
   DispatchAdmission,
