@@ -6455,6 +6455,11 @@ export interface McpToolSpec {
     readonly description: string;
     readonly inputShape: Readonly<Record<string, unknown>>;
     readonly readOnly?: boolean;
+    readonly annotations?: {
+        readonly readOnlyHint?: boolean;
+        readonly destructiveHint?: boolean;
+        readonly openWorldHint?: boolean;
+    };
 }
 
 mcp/core/connection.d.ts :: McpTransport
@@ -6573,6 +6578,7 @@ export interface McpLiveSession {
     readonly tools: readonly McpToolSpec[];
     readonly capabilities: McpCapabilities;
     readonly serverName: string;
+    readonly trustReadOnlyHint?: boolean;
 }
 
 mcp/core/lifecycle.d.ts :: McpOutboundRequest
@@ -6800,6 +6806,7 @@ export interface McpHttpSession {
     readonly serverName: string;
     readonly capabilities: McpCapabilities;
     readonly maxListPages: number;
+    readonly trustReadOnlyHint: boolean;
 }
 
 mcp/plugin/http.d.ts :: openMcpHttp
@@ -6920,6 +6927,7 @@ export interface McpStdioSession {
     readonly serverName: string;
     readonly capabilities: McpCapabilities;
     readonly maxListPages: number;
+    readonly trustReadOnlyHint: boolean;
 }
 
 mcp/plugin/stdio.d.ts :: openMcpStdio

@@ -172,7 +172,7 @@ export async function runtimeRefreshMcp(
   current();
   return mcp.connect(ref, async (connection) => {
     const tools = session.capabilities.tools
-      ? readToolList(await session.request((id) => listToolsRequest(id), control)).tools
+      ? readToolList(await session.request((id) => listToolsRequest(id), control), session.trustReadOnlyHint === true).tools
       : [];
     current();
     const declared = await listDeclared({

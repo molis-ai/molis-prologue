@@ -108,3 +108,59 @@ it("MSA-01 MSA-02: stdio keeps every tool whose schema is a JSON object, whateve
     expect(readFileSync(log, "utf8").split("\n").filter(line => line.includes('"method":"tools/call"'))).toHaveLength(1);
   } finally { await runtime.shutdown(); rmSync(home, { recursive: true, force: true }); }
 }, 30_000);
+
+it("MSA-04: the server's tool annotations reach the App as declared (three boolean hints only), and rediscovery keeps the server's trustReadOnlyHint", async () => {
+  const { home, runtime, root } = await setup();
+  const annotated = (annotations: unknown) => [
+    { ...tool({ type: "object" }), name: "look", annotations },
+    { ...tool({ type: "object" }), name: "plain" },
+  ];
+  const first = { readOnlyHint: true, destructiveHint: false, openWorldHint: true, title: "Look", idempotentHint: true };
+  const second = { readOnlyHint: true, destructiveHint: "no", openWorldHint: false };
+  const state = join(home, "state.json"), log = join(home, "log.jsonl");
+  let listed: unknown = annotated(first);
+  writeFileSync(state, JSON.stringify({ tools: listed, resource: "fixture://a", prompt: "a" }));
+  writeFileSync(log, "");
+  const server = createServer(async (request, response) => {
+    if (request.method === "DELETE") { response.writeHead(204).end(); return; }
+    const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk));
+    const { id, method, params } = JSON.parse(Buffer.concat(chunks).toString());
+    if (id === undefined) { response.writeHead(202).end(); return; }
+    const result = method === "initialize" ? { protocolVersion: params.protocolVersion, serverInfo: { name: "hints", version: "1" }, capabilities: { tools: {} } }
+      : method === "tools/list" ? { tools: listed } : {};
+    response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id, result }));
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address(); if (!address || typeof address === "string") throw new Error("missing port");
+  const fixture = join(dirname(fileURLToPath(import.meta.url)), "fixtures/mcp-refresh-server.mjs");
+  const transports = {
+    http: (trust: boolean) => ({ kind: "http" as const, endpoint: `http://127.0.0.1:${address.port}/mcp`, ...(trust ? { trustReadOnlyHint: true } : {}) }),
+    stdio: (trust: boolean) => ({ kind: "stdio" as const, rootRef: root.ref, executable: "node", argv: [fixture, state, log, join(home, "hold")],
+      ...(trust ? { trustReadOnlyHint: true } : {}) }),
+  };
+  const spec = (id: string, name: string) => runtime.mcp.snapshotOf(runtime.mcp.list().find(one => one.ref.id === id)!.ref).tools.find(one => one.name === name);
+  try {
+    for (const kind of ["http", "stdio"] as const) for (const trust of [true, false]) {
+      listed = annotated(first);
+      writeFileSync(state, JSON.stringify({ tools: listed, resource: "fixture://a", prompt: "a" }));
+      const id = `${kind}-${String(trust)}`;
+      const connection = runtime.mcp.add({ id, transport: kind, label: id, protocolMajor: 1 });
+      await runtime.connectMcp({ ref: connection.ref, transport: transports[kind](trust) });
+      // Copied as declared whether or not the App trusts the server: only the three boolean hints, nothing else.
+      expect(spec(id, "look")?.annotations).toEqual({ readOnlyHint: true, destructiveHint: false, openWorldHint: true });
+      expect(spec(id, "look")?.readOnly).toBe(trust ? true : undefined);
+      expect(spec(id, "plain")).not.toHaveProperty("annotations");
+      // Rediscovery reads the new list the same way, and with the same trust as the handshake did.
+      listed = annotated(second);
+      writeFileSync(state, JSON.stringify({ tools: listed, resource: "fixture://a", prompt: "a" }));
+      await runtime.refreshMcp({ ref: connection.ref });
+      expect(spec(id, "look")?.annotations).toEqual({ readOnlyHint: true, openWorldHint: false });
+      expect(spec(id, "look")?.readOnly).toBe(trust ? true : undefined);
+      listed = annotated(["readOnlyHint"]);
+      writeFileSync(state, JSON.stringify({ tools: listed, resource: "fixture://a", prompt: "a" }));
+      await runtime.refreshMcp({ ref: connection.ref });
+      expect(spec(id, "look")).not.toHaveProperty("annotations");
+      expect(spec(id, "look")).not.toHaveProperty("readOnly");
+    }
+  } finally { await runtime.shutdown(); server.closeAllConnections(); server.close(); rmSync(home, { recursive: true, force: true }); }
+}, 30_000);

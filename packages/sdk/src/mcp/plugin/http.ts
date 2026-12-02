@@ -197,6 +197,8 @@ export interface McpHttpSession {
   readonly capabilities: McpCapabilities;
   /** 资源 / 提示清单最多拉几页（已夹紧）。 */
   readonly maxListPages: number;
+  /** 服务器配置 `trustReadOnlyHint`，重新发现时照它读工具清单。 */
+  readonly trustReadOnlyHint: boolean;
 }
 
 function assertMcpSessionId(value: string): string {
@@ -769,6 +771,7 @@ export async function openMcpHttp(input: {
       serverName: hello.serverName,
       capabilities: hello.capabilities,
       maxListPages: clampListPages(input.spec.maxListPages),
+      trustReadOnlyHint: input.spec.trustReadOnlyHint === true,
       request,
       close,
     };

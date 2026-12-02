@@ -51,6 +51,18 @@ export interface McpToolSpec {
    * 或取消报，可以重试。它不改这件工具在目录里的效应档（仍是 `external_send`，照样过门）。
    */
   readonly readOnly?: boolean;
+  /**
+   * 对方在 `tools/list` 里给这件工具标的 `annotations`，**原样照抄给 App**：只收值为布尔的这三个键，
+   * 其余键与非布尔值丢掉；对方一个都没给时这一项不出现。不受 `trustReadOnlyHint` 影响。
+   *
+   * **这是对方的说法，SDK 不据此做任何判断**：不改效应档、不改过门、不改对账（对账只看上面的 `readOnly`）。
+   * App 要不要按它决定问不问人，是 App 的事。
+   */
+  readonly annotations?: {
+    readonly readOnlyHint?: boolean;
+    readonly destructiveHint?: boolean;
+    readonly openWorldHint?: boolean;
+  };
 }
 
 /** 会分页的两张清单。 */
