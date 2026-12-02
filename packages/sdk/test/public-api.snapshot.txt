@@ -1862,6 +1862,9 @@ export interface AgentStartInput {
             readonly scope: MemoryScope;
             readonly owner: string;
         }[];
+        readonly filter?: {
+            readonly namespace: string | null | readonly (string | null)[];
+        };
         readonly budgetChars?: number;
         readonly budgetTokens?: number;
     };
@@ -1912,6 +1915,11 @@ export declare function freezeStart(input: {
     };
 }): FrozenStart;
 
+agent/core/start-input.d.ts :: FrozenMemoryFilter
+export interface FrozenMemoryFilter {
+    readonly namespace: readonly (string | null)[];
+}
+
 agent/core/start-input.d.ts :: FrozenStart
 export interface FrozenStart {
     readonly idempotencyKey: string;
@@ -1959,6 +1967,7 @@ export interface FrozenStart {
             readonly scope: MemoryScope;
             readonly owner: string;
         }[];
+        readonly filter?: FrozenMemoryFilter;
         readonly budgetChars?: number;
         readonly budgetTokens?: number;
     };
@@ -7450,7 +7459,7 @@ export interface MemoryRecallCost {
 
 memory/core/memory-recall.d.ts :: MemoryRecallFilter
 export interface MemoryRecallFilter extends MemoryClassFilter {
-    readonly namespace?: string | null;
+    readonly namespace?: string | null | readonly (string | null)[];
 }
 
 memory/core/memory-recall.d.ts :: MemoryRecallLimits

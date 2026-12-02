@@ -5,7 +5,7 @@ import type { NetworkAllowance } from "../../host/core/index.js";
 import { freezeReferenceKinds, type Posture, type QuestionnaireLimits, type SandboxPosture } from "../../effect-policy/core/index.js";
 import type { ResourceBinding } from "../../model/core/index.js";
 import { hasMemoryScene } from "../../character/core/index.js";
-import { freezeMemoryFacts, type MemoryCallerContext, type MemoryScope, type MemoryRecallReference } from "../../memory/core/index.js";
+import { assertMemoryMeta, freezeMemoryFacts, type MemoryCallerContext, type MemoryScope, type MemoryRecallReference } from "../../memory/core/index.js";
 import {
   readAgentMode,
   resolveModeLimits,
@@ -133,6 +133,12 @@ export interface AgentStartInput {
     readonly write?: boolean;
     readonly pinned?: readonly ExactRef<"memory">[];
     readonly scopes?: readonly { readonly scope: MemoryScope; readonly owner: string }[];
+    /**
+     * 这一跑只读哪些 namespace 的记忆（`null` 指没有 namespace 的条目）。**只收窄**：开场召回（常驻、任务、单一
+     * `readMode`）与跑中按引用展开都按它筛，派出的孩子原样继承，续跑只能再收窄。名单外的条目和不存在一样：
+     * 常驻引用点到它时静默拿不到，不报错。空名单一条都不读。不能和 `pinned` 同给（`AGENT_START_INVALID`）。
+     */
+    readonly filter?: { readonly namespace: string | null | readonly (string | null)[] };
     readonly budgetChars?: number;
     readonly budgetTokens?: number;
   };
@@ -148,6 +154,26 @@ export interface AgentStartInput {
  */
 export const MEMORY_TASK_TEXT_MAX_CHARS = 2000;
 
+/** 这一跑读记忆的范围单，冻成名单形状：条目的 namespace（没有就是 `null`）在名单里才读。 */
+export interface FrozenMemoryFilter { readonly namespace: readonly (string | null)[] }
+
+/**
+ * 范围单只收窄，所以认不出的键不能丢（丢了就是放宽）：只收 `namespace`，别的一律拒。单个值冻成一项的名单；
+ * 空名单合法，意思是一条都不读。
+ */
+export function freezeMemoryFilter(filter: NonNullable<NonNullable<AgentStartInput["memory"]>["filter"]>): FrozenMemoryFilter {
+  const invalid = (): never => { throw createPrologueError("AGENT_START_INVALID", "memory.filter takes only namespace: a namespace, null, or a list of them."); };
+  if (filter === null || typeof filter !== "object" || Array.isArray(filter) || Object.keys(filter).some((key) => key !== "namespace")) invalid();
+  const given: unknown = filter.namespace;
+  const values: readonly unknown[] = Array.isArray(given) ? given : given === undefined ? invalid() : [given];
+  for (const one of values) {
+    if (one === null) continue;
+    if (typeof one !== "string") invalid();
+    try { assertMemoryMeta({ namespace: one as string }); } catch { invalid(); }
+  }
+  return Object.freeze({ namespace: Object.freeze([...new Set(values as readonly (string | null)[])]) });
+}
+
 /** 记忆怎么挑，冻进这一次的事实（和指纹）。形状不对直接失败，不静默丢。 */
 function freezeMemoryChoice(memory: AgentStartInput["memory"]): {
   readonly consumer?: string;
@@ -161,11 +187,12 @@ function freezeMemoryChoice(memory: AgentStartInput["memory"]): {
   readonly addressable?: boolean;
   readonly pinned?: readonly ExactRef<"memory">[];
   readonly scopes?: readonly { readonly scope: MemoryScope; readonly owner: string }[];
+  readonly filter?: FrozenMemoryFilter;
   readonly budgetChars?: number;
   readonly budgetTokens?: number;
 } {
   if (memory === undefined) return {};
-  const out: { consumer?: string; currentScene?: string; facts?: MemoryCallerContext["facts"]; readMode?: "explicit" | "task"; resident?: readonly MemoryRecallReference[]; task?: boolean; taskText?: string; skip?: boolean; addressable?: boolean; pinned?: readonly ExactRef<"memory">[]; scopes?: readonly { scope: MemoryScope; owner: string }[]; budgetChars?: number; budgetTokens?: number } = {};
+  const out: { consumer?: string; currentScene?: string; facts?: MemoryCallerContext["facts"]; readMode?: "explicit" | "task"; resident?: readonly MemoryRecallReference[]; task?: boolean; taskText?: string; skip?: boolean; addressable?: boolean; pinned?: readonly ExactRef<"memory">[]; scopes?: readonly { scope: MemoryScope; owner: string }[]; filter?: FrozenMemoryFilter; budgetChars?: number; budgetTokens?: number } = {};
   const facts = Object.getOwnPropertyDescriptor(memory, "facts");
   if (facts !== undefined) {
     if (!("value" in facts) || !facts.enumerable) throw createPrologueError("AGENT_START_INVALID", "memory.facts must be plain data.");
@@ -220,6 +247,11 @@ function freezeMemoryChoice(memory: AgentStartInput["memory"]): {
       throw createPrologueError("AGENT_START_INVALID", "memory.scopes takes at most 8 scope and owner pairs.");
     }
     out.scopes = Object.freeze(memory.scopes.map((one) => Object.freeze({ scope: one.scope, owner: one.owner })));
+  }
+  if (memory.filter !== undefined) {
+    // 点名是 App 自己挑的那几条，再给一张范围单就是配方自相矛盾：开跑就拒，不替它判哪个算数。
+    if (memory.pinned !== undefined) throw createPrologueError("AGENT_START_INVALID", "memory.filter cannot be combined with memory.pinned.");
+    out.filter = freezeMemoryFilter(memory.filter);
   }
   if (memory.budgetTokens !== undefined) {
     if (!Number.isSafeInteger(memory.budgetTokens) || memory.budgetTokens < 0) {
@@ -366,6 +398,8 @@ export interface FrozenStart {
     readonly write: boolean;
     readonly pinned?: readonly ExactRef<"memory">[];
     readonly scopes?: readonly { readonly scope: MemoryScope; readonly owner: string }[];
+    /** 只读哪些 namespace；只有给了才出现，旧开始指纹不变。 */
+    readonly filter?: FrozenMemoryFilter;
     readonly budgetChars?: number;
     readonly budgetTokens?: number;
   };

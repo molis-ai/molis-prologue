@@ -9,7 +9,8 @@ import { emptyRecallCost, normalizeRecall, RecallWindow } from "./recall-reader.
 function matchesFilter(entry: MemoryRecord, filter: MemoryRecallFilter): boolean {
   const meta = entry.meta, category = meta.classification;
   const overlaps = (wanted: readonly string[] | undefined, actual: readonly string[]) => wanted === undefined || wanted.some((one) => actual.includes(one));
-  if (filter.namespace !== undefined && (meta.namespace ?? null) !== filter.namespace) return false;
+  const namespace = meta.namespace ?? null, wanted = filter.namespace;
+  if (wanted !== undefined && (typeof wanted === "object" && wanted !== null ? !wanted.includes(namespace) : namespace !== wanted)) return false;
   if (!overlaps(filter.kinds, meta.kind === undefined ? [] : [meta.kind]) || !overlaps(filter.scenes, category?.scenes ?? [])
     || !overlaps(filter.lifecycles, category === undefined ? [] : [category.lifecycle])) return false;
   return Object.entries(filter.extra ?? {}).every(([key, wanted]) => {

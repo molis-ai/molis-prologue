@@ -44,7 +44,10 @@ export function normalizeRecall(input: RecallQuery): RecallQuery {
   if (input.keywords !== undefined && (!Array.isArray(input.keywords) || input.keywords.some((one) => typeof one !== "string"))) invalid("Recall keywords must be strings.");
   if (input.filter !== undefined) {
     plain(input.filter, ["namespace", "scenes", "kinds", "lifecycles", "extra"]);
-    if (input.filter.namespace !== undefined && input.filter.namespace !== null) assertMemoryMeta({ namespace: input.filter.namespace });
+    const namespace: unknown = input.filter.namespace;
+    for (const one of Array.isArray(namespace) ? namespace : namespace === undefined ? [] : [namespace]) {
+      if (one !== null) assertMemoryMeta({ namespace: one as string });
+    }
   }
   if (input.exclude !== undefined) {
     if (!Array.isArray(input.exclude)) invalid("Recall exclusions must be memory references.");

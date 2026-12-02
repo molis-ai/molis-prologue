@@ -82,6 +82,8 @@ async function selectOpeningMemory(input: MemorySelectionInput): Promise<readonl
     choice: { method: "recall", segmentation: "given", injected: [], omitted: [], unavailable: [],
       retrieval: { receiptId: input.receiptId, outcome: "skip" } } }];
   const scopes = recipe.scopes ?? [{ scope: "app" as const, owner: input.appId }];
+  // The Run's namespace list narrows every opening recall the same way; absent, nothing is narrowed.
+  const filter = recipe.filter === undefined ? {} : { filter: recipe.filter };
   const memory = input.memory.memory;
   // The App's task text, when given, replaces the opening messages as the query; it never widens scopes.
   const queryFrom: QueryFrom = recipe.taskText === undefined ? "messages" : "app";
@@ -91,15 +93,15 @@ async function selectOpeningMemory(input: MemorySelectionInput): Promise<readonl
     const residentReceipt = `${input.receiptId}:resident`;
     if (recipe.resident?.length === 0) selections.push(emptyResident(residentReceipt));
     else if (recipe.resident !== undefined) selections.push(recalled(await memory.recall({
-      receiptId: residentReceipt, scopes, references: recipe.resident, readMode: "resident",
+      receiptId: residentReceipt, scopes, references: recipe.resident, readMode: "resident", ...filter,
     })));
     if (recipe.task === true) selections.push(recalled(await memory.recall({
-      receiptId: `${input.receiptId}:task`, scopes, text, readMode: "task",
+      receiptId: `${input.receiptId}:task`, scopes, text, readMode: "task", ...filter,
     }), queryFrom));
     return selections;
   }
   const readMode = recipe.readMode ?? "task";
-  if (recipe.pinned === undefined) return [recalled(await memory.recall({ receiptId: input.receiptId, scopes, text, readMode }), queryFrom)];
+  if (recipe.pinned === undefined) return [recalled(await memory.recall({ receiptId: input.receiptId, scopes, text, readMode, ...filter }), queryFrom)];
   const hits: RecallHit[] = [], unavailable: string[] = [];
   for (const ref of recipe.pinned) {
     const entry = await memory.get(ref, { readMode });

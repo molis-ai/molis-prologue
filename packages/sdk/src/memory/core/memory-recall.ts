@@ -12,7 +12,13 @@ import { emptyRecallCost, normalizeRecall, RecallWindow } from "./recall-reader.
 
 /** Retrieval work only. Context owns the later shared token and injection budget. */
 export type MemoryRecallLimits = Pick<MemoryPolicyBudgets, "maxScanned" | "maxCandidates" | "maxItems" | "maxChars" | "timeoutMs">;
-export interface MemoryRecallFilter extends MemoryClassFilter { readonly namespace?: string | null }
+export interface MemoryRecallFilter extends MemoryClassFilter {
+  /**
+   * Exact namespace match; `null` selects entries without one. A list selects entries whose namespace (or `null`) is in
+   * it, and an empty list selects none.
+   */
+  readonly namespace?: string | null | readonly (string | null)[];
+}
 /** An exact identity narrows retrieval; it never grants permission to read the record. */
 export interface MemoryRecallReference {
   readonly scope: MemoryScope;
