@@ -12,6 +12,7 @@
     - 换包前补的一刀（[memory-recipe-filter](./slimming-batch-113-work-swap/memory-recipe-filter.md) A，用户 2026-12-02 定）：`MemoryRecallFilter.namespace` 从 `string | null` 放宽为也收名单；`AgentStartInput.memory.filter` 新增、可选。
     - 换包前补的一刀（[board-attribution](./slimming-batch-113-work-swap/board-attribution.md) A，用户 2026-12-02 定）：新增类型 `BoardRunStamp`，`TaskNode.addedIn` / `revisedIn`、`NodeReport.madeIn` 与板写入口的 `madeIn` 都是新增可选字段。
     - 换包前补的一刀（[read-restriction-scopes](./slimming-batch-113-work-swap/read-restriction-scopes.md) A，用户 2026-12-02 定）：`MemoryReadRestriction.scopes` 新增、可选。
+    - 换包前补的一刀（[mcp-tool-annotations](./slimming-batch-113-work-swap/mcp-tool-annotations.md) A，用户 2026-12-02 定）：`McpToolSpec.annotations` 新增、可选；`McpLiveSession.trustReadOnlyHint?` 新增，`McpStdioSession` / `McpHttpSession` 多一个 `trustReadOnlyHint` 字段。
   - R4-09（[assembly-config](./slimming-batch-113-work-swap/assembly-config.md)）只加可选配置字段与可选参数（`config.tool.questionnaire`、`config.source.maxParallelReads`、`validateQuestionnaireAnswer` / `createSourceRegistry` 的可选末参），不改既有形状；行为变化见该文件 B 节。
 - 每条标出来源 PR。
 - **113-7 上游已收口（2026-11-30）**：#152–#179 的条目直接写在本文件；#180 起每一刀的条目写在 [各刀分文件](./slimming-batch-113-work-swap/README.md) 里。收口时已把各分片 A 节（必须改）全部并进本文件 A 节，并在文末列出 [分片索引](#分片索引)。**本文件 A 节 + 分片索引就是全集**：A 节可以直接对着改；B / C / D 的全文留在各分片里，按索引逐个看。没做、留给后续的项见 [未做清单](./slimming-batch-113-work-swap/not-done.md)。
@@ -521,5 +522,6 @@ App 若按错误码分支，要改：
 | [memory-recipe-filter](./slimming-batch-113-work-swap/memory-recipe-filter.md) | 换包前补做（用户 2026-12-02） | 配方加只收窄的 namespace 范围单：开场三条召回路与 `memory.expand` 都按它筛，名单外的常驻引用静默拿不到，与 `pinned` 同给开跑即拒；孩子原样继承，续跑只能再收窄（否则 `SUBAGENT_ESCALATION`）；空名单一条都不读。A 线：manifest 声明换成名单放进 `memory.filter`，写入时按插件写 `meta.namespace` |
 | [board-attribution](./slimming-batch-113-work-swap/board-attribution.md) | 换包前补做（用户 2026-12-02；#230 B3 提前一片） | 模型经板工具新增 / 改动 / 报告的格由引擎盖上 `{ run, modelCall }`（`addedIn` / `revisedIn` / 进展 `madeIn`），模型给不了；App 拿 `steer-read.callId` 对上 `modelCall` 就知道读到某条补充的那次回复改了哪几格；App 自己改动时 `revisedIn` 去掉 |
 | [read-restriction-scopes](./slimming-batch-113-work-swap/read-restriction-scopes.md) | 换包前补做（用户 2026-12-02） | 读限制可带 `scopes`（`{ scope, owner }` 名单），只圈这些空间的条目；不带照旧作用于全部。一次跨个人与项目的召回（Run 开场）里两边各按各的限制。A 线：分空间的类别开关与使用方许可各自带上那个空间的 `scopes` |
+| [mcp-tool-annotations](./slimming-batch-113-work-swap/mcp-tool-annotations.md) | 换包前补做（用户 2026-12-02） | 工具快照把对方标的 `readOnlyHint` / `destructiveHint` / `openWorldHint` 原样转给 App（`McpToolSpec.annotations`），SDK 不据此判断；`refreshMcp` 重新发现时补上漏传的 `trustReadOnlyHint`。A 线：W1-d 按服务自己的标注定效果，读 `annotations` |
 
 另有 [未做清单](./slimming-batch-113-work-swap/not-done.md)：各刀明确留给后续、没做的项，以及下一批接口窗口候选。

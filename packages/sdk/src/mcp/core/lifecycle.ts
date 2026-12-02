@@ -111,6 +111,8 @@ export interface McpLiveSession {
   readonly tools: readonly McpToolSpec[];
   readonly capabilities: McpCapabilities;
   readonly serverName: string;
+  /** 这台服务器的 `trustReadOnlyHint`（服务器配置），重新发现时照它读工具清单。不给按不信。 */
+  readonly trustReadOnlyHint?: boolean;
 }
 
 export interface McpConnectAttempt {

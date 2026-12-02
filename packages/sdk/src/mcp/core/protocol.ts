@@ -402,15 +402,21 @@ export function readToolList(
       continue;
     }
     const annotations = shape.annotations;
-    const readOnly =
-      trustReadOnlyHint &&
-      typeof annotations === "object" && annotations !== null &&
-      (annotations as { readOnlyHint?: unknown }).readOnlyHint === true;
+    const declared = typeof annotations === "object" && annotations !== null && !Array.isArray(annotations)
+      ? annotations as Readonly<Record<string, unknown>>
+      : {};
+    const readOnly = trustReadOnlyHint && declared.readOnlyHint === true;
+    // 对方的说法原样转给 App：只收这三个布尔键，别的不要；一个没有就不出现。
+    const hints = Object.fromEntries(
+      (["readOnlyHint", "destructiveHint", "openWorldHint"] as const)
+        .flatMap((key) => typeof declared[key] === "boolean" ? [[key, declared[key]]] : []),
+    ) as NonNullable<McpToolSpec["annotations"]>;
     out.push({
       name: shape.name,
       description: typeof shape.description === "string" ? shape.description : "",
       inputShape: schema as Record<string, unknown>,
       ...(readOnly ? { readOnly: true } : {}),
+      ...(Object.keys(hints).length === 0 ? {} : { annotations: Object.freeze(hints) }),
     });
   }
   return { tools: Object.freeze(out), dropped };
