@@ -968,6 +968,32 @@ describe("memory-read-restrictions", () => {
       expect(ids(named.hits.map((hit) => hit.entry))).toEqual(ids([imported]));
     });
 
+    it("applies a restriction only to the scopes it lists: one recall across a person's and a project's memory reads each by its own", async () => {
+      const { runtime, task, state, habit, imported } = await setup();
+      const P = { scope: "project" as const, owner: "proj-1" };
+      const projectHabit = await runtime.memory.write({ ...P, text: "prefers spaces", origin: "person", meta: { kind: "habit", source: "said" } });
+      const projectImported = await runtime.memory.write({ ...P, text: "prefers long replies", origin: "person", meta: { kind: "habit", source: "imported" } });
+      const recalled = async (receiptId: string) =>
+        ids((await task().recall({ receiptId, scopes: [A, P], text: "prefers" })).hits.map((hit) => hit.entry));
+
+      // The person turned habit off for their own space; the project did not. One recall, one App answer, each space by its own.
+      state.restrictions = [{ scopes: [A], kinds: ["habit"], read: "none" }];
+      expect(await recalled("s1")).toEqual(ids([projectHabit, projectImported]));
+      expect(await task().list({ ...A })).toEqual([]);
+      await expect(task().get(habit.ref)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+      expect(await task().get(projectHabit.ref)).toMatchObject({ text: "prefers spaces" });
+
+      // The other way round, and per space a different dimension.
+      state.restrictions = [{ scopes: [P], kinds: ["habit"], read: "none" }, { scopes: [A], sources: ["imported"], read: "none" }];
+      expect(await recalled("s2")).toEqual(ids([habit]));
+
+      // A scope matches on scope and owner together; without scopes a restriction still covers every space.
+      state.restrictions = [{ scopes: [{ scope: "user", owner: "bob" }, { scope: "project", owner: "alice" }], kinds: ["habit"], read: "none" }];
+      expect(await recalled("s3")).toEqual(ids([habit, imported, projectHabit, projectImported]));
+      state.restrictions = [{ sources: ["imported"], read: "none" }];
+      expect(await recalled("s4")).toEqual(ids([habit, projectHabit]));
+    });
+
     it("ignores anything that would widen: the stricter of the SDK matrix and the restriction wins", async () => {
       const { task, state, habit, imported, health } = await setup({ policy: policy(["task"]) });
       // The matrix allows only task reads for habit and explicit-only for health; "explicit" adds no explicit read to habit.
@@ -985,7 +1011,10 @@ describe("memory-read-restrictions", () => {
       const sparse: unknown[] = [];
       sparse[1] = { kinds: ["health"], read: "none" };
       for (const malformed of [{ kinds: ["health"], read: "none" }, [{ kinds: ["health"], read: "task" }], [{ read: "none", kinds: "health" }],
-        [null], [{ read: "explicit", extra: ["x"] }], sparse]) {
+        [null], [{ read: "explicit", extra: ["x"] }], sparse,
+        // scopes: not a list, an unknown scope, a missing or blank owner.
+        [{ read: "none", scopes: { ...A } }], [{ read: "none", scopes: [{ scope: "team", owner: "alice" }] }],
+        [{ read: "none", scopes: [{ scope: "user" }] }], [{ read: "none", scopes: [{ scope: "user", owner: " " }] }], [{ read: "none", scopes: [null] }]]) {
         state.restrictions = malformed;
         const before = asked.length;
         await expect(task().list({ ...A })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
