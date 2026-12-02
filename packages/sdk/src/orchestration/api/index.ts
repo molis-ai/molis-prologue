@@ -68,6 +68,7 @@ export {
   type StepPointer,
   type FailurePolicy,
   type NodeProposal,
+  type BoardRunStamp,
   type NodeReport,
   type NodeAttempt,
   type AttemptState,

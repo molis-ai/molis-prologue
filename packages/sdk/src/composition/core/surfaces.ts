@@ -406,6 +406,7 @@ export function taskBoardSurface(deps: {
         expectedVersion: input.version ?? boards.get(ref).version,
         nodes: input.nodes.map((node) => ({ ...node, ...from })),
         limits,
+        ...(input.madeIn === undefined ? {} : { madeIn: input.madeIn }),
         ...placed(input.board),
       });
     },
@@ -446,6 +447,7 @@ export function taskBoardSurface(deps: {
         expectedVersion: input.version,
         nodes: input.nodes.map((node) => ({ ...node, ...from })),
         limits,
+        ...(input.madeIn === undefined ? {} : { madeIn: input.madeIn }),
         ...placed(input.board),
       });
     },
@@ -459,6 +461,7 @@ export function taskBoardSurface(deps: {
         dependsOn: input.dependsOn,
         ...(input.origins === undefined ? {} : { origins: input.origins }),
         limits,
+        ...(input.madeIn === undefined ? {} : { madeIn: input.madeIn }),
         ...placed(input.board),
       });
     },
@@ -491,6 +494,7 @@ export function taskBoardSurface(deps: {
         scope: { node: bound.node, generation: bound.generation },
         ...(session === undefined ? {} : { session }),
         limits,
+        ...(input.madeIn === undefined ? {} : { madeIn: input.madeIn }),
       });
     },
     name: (assignee) => {
@@ -529,6 +533,7 @@ export function taskBoardSurface(deps: {
         assignee: input.assignee,
         ...(input.origins === undefined ? {} : { origins: input.origins }),
         limits,
+        ...(input.madeIn === undefined ? {} : { madeIn: input.madeIn }),
         ...placed(input.board),
       });
     },
@@ -551,6 +556,7 @@ export function taskBoardSurface(deps: {
         ...(input.state === undefined ? {} : { to: input.state }),
         ...(input.inputs === undefined ? {} : { inputs: input.inputs }),
         limits,
+        ...(input.madeIn === undefined ? {} : { madeIn: input.madeIn }),
         ...placed(input.board),
       });
     },

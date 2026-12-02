@@ -461,7 +461,7 @@ export function collaborationTools(tool: ToolContext) {
         }
       }
     },
-    async board({ registration, args }: ToolCall): Promise<string> {
+    async board({ registration, args, origin }: ToolCall): Promise<string> {
       const board = input.board;
       if (board === undefined) {
         throw createPrologueError(
@@ -489,6 +489,12 @@ export function collaborationTools(tool: ToolContext) {
       };
       const ids = (value: unknown): readonly string[] =>
         Array.isArray(value) ? value.filter((one): one is string => typeof one === "string") : [];
+      /*
+       * 这一笔是哪一跑、哪次模型回复：从调用器盖的归属取，**不读参数**（模型给不了，也改不了）。
+       * App 拿那一跑账上的 `steer-read.callId` 对上 `modelCall`，就知道读到某条补充的那次回复改了哪几格。
+       */
+      const madeIn = origin?.run === undefined ? {}
+        : { madeIn: { run: origin.run, ...(origin.modelCall === undefined ? {} : { modelCall: origin.modelCall }) } };
       // 读谁都能读；改图要这一跑绑在板上；报进展另要持着那一步（下面）。
       const boundBoard = registration.name === "board-read" ? undefined : requireBoard(tool, `The "${registration.name}" tool`);
       switch (registration.name) {
@@ -501,6 +507,7 @@ export function collaborationTools(tool: ToolContext) {
             // 不点名就加在这一跑绑的那块板上。
             board: typeof args.board === "string" ? args.board : (boundBoard as string),
             version: typeof args.version === "number" ? args.version : undefined,
+            ...madeIn,
             nodes: nodes.map((one): NodeProposal => {
               const node = (one ?? {}) as Record<string, unknown>;
               return {
@@ -564,6 +571,7 @@ export function collaborationTools(tool: ToolContext) {
             change === "add"
               ? await board.add({
                   ...at,
+                  ...madeIn,
                   nodes: [{
                     id: nodeId,
                     title: text(args.title, "title"),
@@ -577,10 +585,11 @@ export function collaborationTools(tool: ToolContext) {
                   }],
                 })
               : change === "depends-on"
-                ? await board.rewire({ ...at, node: nodeId, dependsOn: ids(args.dependsOn), ...origins(args.forInputs, "forInputs") })
+                ? await board.rewire({ ...at, ...madeIn, node: nodeId, dependsOn: ids(args.dependsOn), ...origins(args.forInputs, "forInputs") })
                 : change === "assignee"
                   ? await board.reassign({
                       ...at,
+                      ...madeIn,
                       node: nodeId,
                       // **不给就是退回「还没定」**，那是这一档明写的用法。
                       assignee:
@@ -590,7 +599,7 @@ export function collaborationTools(tool: ToolContext) {
                       ...origins(args.forInputs, "forInputs"),
                     })
                   : change === "abandon"
-                    ? await board.abandon({ ...at, node: nodeId, note: text(args.note, "note") })
+                    ? await board.abandon({ ...at, ...madeIn, node: nodeId, note: text(args.note, "note") })
                     : (() => {
                         throw createPrologueError(
                           "TOOL_ARGUMENTS_INVALID",
@@ -641,6 +650,7 @@ export function collaborationTools(tool: ToolContext) {
             note: text(args.note, "note"),
             state: typeof args.state === "string" ? nodeState(args.state, true) : undefined,
             ...reported(args.inputs, "inputs"),
+            ...madeIn,
           });
           const node = held.nodes.find((one) => one.id === args.node);
           return `board at version ${String(held.version)}; ${String(args.node)} is ${

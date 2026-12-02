@@ -60,7 +60,7 @@ export class BoardProgress {
       const report: NodeReport = {
         by: input.by, ...(input.session === undefined ? {} : { session: input.session }),
         ...(input.human === undefined ? {} : { human: input.human }), ...(input.app === true ? { app: true as const } : {}), note: boundedNote(input.note, limits.maxReportChars), atMs: input.atMs,
-        ...(inputs.length === 0 ? {} : { inputs })
+        ...(inputs.length === 0 ? {} : { inputs }), ...(input.madeIn === undefined ? {} : { madeIn: input.madeIn })
       };
       // 满了丢最早的那条。**不是拒绝**——正在干活的那个不该因为
       // 「说过太多次」就再也报不上来。

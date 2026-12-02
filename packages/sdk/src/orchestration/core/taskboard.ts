@@ -8,7 +8,7 @@ import { BoardQueries } from './taskboard-queries.js';
 import { BoardRepository } from './taskboard-repository.js';
 import { BoardWaits } from './taskboard-waits.js';
 export { BOARD_KEY_CHARS, DEFAULT_BOARD_LIMITS, describeAssignee, MAX_BOARD_INPUT_REFS, MAX_BOARD_PAGE, reportsFor } from './taskboard-contract.js';
-export type { AgentCollaboration, AttemptState, BoardAssignee, BoardEvent, BoardLimits, BoardOpening, BoardReporter, BoardScope, Continuation, ContinuationClaim, ContinuationState, FailurePolicy, HumanPrincipal, NodeAttempt, NodeProposal, NodeReport, NodeState, RunBinding, RunBoard, RunEntry, StepPointer, StoredBoardRow, TaskBoard, TaskBoardStore, TaskNode, WaitSettlement } from './taskboard-contract.js';
+export type { AgentCollaboration, AttemptState, BoardAssignee, BoardEvent, BoardLimits, BoardOpening, BoardReporter, BoardRunStamp, BoardScope, Continuation, ContinuationClaim, ContinuationState, FailurePolicy, HumanPrincipal, NodeAttempt, NodeProposal, NodeReport, NodeState, RunBinding, RunBoard, RunEntry, StepPointer, StoredBoardRow, TaskBoard, TaskBoardStore, TaskNode, WaitSettlement } from './taskboard-contract.js';
 
 /**
  * 一张板存储，主流程那一面（`RunBoard`）。装配根建它、拿着它；给 App 的是 `appBoards(它)`。

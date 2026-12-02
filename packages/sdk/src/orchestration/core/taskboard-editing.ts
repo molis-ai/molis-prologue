@@ -1,26 +1,26 @@
 import {
   createPrologueError
 } from "../../kernel/core/index.js";
-import { inputRefs, type TaskBoardStore, type TaskNode } from './taskboard-contract.js';
+import { inputRefs, revisedBy, type TaskBoardStore, type TaskNode } from './taskboard-contract.js';
 import { checkScope, insertSteps, normalize, restarted, view, wouldCycle } from './taskboard-graph.js';
 import type { BoardRepository } from './taskboard-repository.js';
 export class BoardEditing {
   constructor(private readonly repository: Pick<BoardRepository, 'scope' | 'serially' | 'guard' | 'save' | 'announce' | 'limitsOf'>) { }
-  add: TaskBoardStore['add'] = async ({ ref, expectedVersion, nodes, scope: at, limits: given }) => {
+  add: TaskBoardStore['add'] = async ({ ref, expectedVersion, nodes, scope: at, limits: given, madeIn }) => {
     const { serially, guard, save, announce, limitsOf } = this.repository;
     return serially(ref.id, async () => {
       const limits = limitsOf(given);
       const touched = nodes.flatMap((node) => [...(node.parent === undefined ? [] : [node.parent]), ...node.dependsOn]);
       const held = guard(ref, expectedVersion, touched);
       checkScope(held, at);
-      insertSteps(held, nodes, limits);
+      insertSteps(held, nodes, limits, madeIn);
       held.version += 1;
       await save(held);
       for (const node of nodes) announce(held, { type: "node-added", nodeId: node.id });
       return view(held);
     });
   };
-  rewire: TaskBoardStore['rewire'] = async ({ ref, expectedVersion, nodeId, dependsOn: given, origins, scope: at, limits }) => {
+  rewire: TaskBoardStore['rewire'] = async ({ ref, expectedVersion, nodeId, dependsOn: given, origins, scope: at, limits, madeIn }) => {
     const { serially, guard, save, announce, limitsOf } = this.repository;
     return serially(ref.id, async () => {
       // 重复列的依赖只算一条。
@@ -75,7 +75,7 @@ export class BoardEditing {
        * 没满足的节点会被派出去——那正是这张图的第一条规矩。
        */
       const merged = inputRefs(origins, `"${nodeId}"`, node.origins, limitsOf(limits).maxInputRefs);
-      held.nodes.set(nodeId, { ...(restarts ? restarted(node) : node), dependsOn, state: "not-started", ...(merged.length === 0 ? {} : { origins: merged }) });
+      held.nodes.set(nodeId, { ...revisedBy(restarts ? restarted(node) : node, madeIn), dependsOn, state: "not-started", ...(merged.length === 0 ? {} : { origins: merged }) });
       normalize(held);
       held.version += 1;
       await save(held);

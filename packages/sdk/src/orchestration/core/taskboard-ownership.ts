@@ -2,12 +2,12 @@ import { isTerminal } from "./taskboard-contract.js";
 import {
   createPrologueError
 } from "../../kernel/core/index.js";
-import { boundedNote, describeAssignee, inputRefs, type BoardAssignee, type NodeReport, type RunBoard, type TaskBoardStore, type TaskNode } from './taskboard-contract.js';
+import { boundedNote, describeAssignee, inputRefs, revisedBy, type BoardAssignee, type NodeReport, type RunBoard, type TaskBoardStore, type TaskNode } from './taskboard-contract.js';
 import { checkScope, handedOff, normalize, restarted, view } from './taskboard-graph.js';
 import type { BoardRepository } from './taskboard-repository.js';
 export class BoardOwnership {
   constructor(private readonly repository: Pick<BoardRepository, 'scope' | 'serially' | 'guard' | 'save' | 'announce' | 'limitsOf'>) { }
-  reassign: TaskBoardStore['reassign'] = async ({ ref, expectedVersion, nodeId, assignee, origins, scope: at, limits }) => {
+  reassign: TaskBoardStore['reassign'] = async ({ ref, expectedVersion, nodeId, assignee, origins, scope: at, limits, madeIn }) => {
     const { serially, guard, save, announce, limitsOf } = this.repository;
     return serially(ref.id, async () => {
       const held = guard(ref, expectedVersion, [nodeId]);
@@ -30,7 +30,7 @@ export class BoardOwnership {
         );
       }
       const merged = inputRefs(origins, `"${nodeId}"`, node.origins, limitsOf(limits).maxInputRefs);
-      held.nodes.set(nodeId, { ...handedOff(node), assignee, ...(merged.length === 0 ? {} : { origins: merged }) });
+      held.nodes.set(nodeId, { ...revisedBy(handedOff(node), madeIn), assignee, ...(merged.length === 0 ? {} : { origins: merged }) });
       held.version += 1;
       await save(held);
       announce(held, { type: "reassigned", nodeId });
@@ -114,8 +114,8 @@ export class BoardOwnership {
       const limits = limitsOf(input.limits);
       const who = { ...(input.session === undefined ? {} : { session: input.session }), ...(input.app === true ? { app: true as const } : {}) };
       const note = boundedNote(input.note, limits.maxReportChars);
-      const report: NodeReport = { by: undefined, ...who, note, atMs: input.atMs };
-      held.nodes.set(node.id, { ...node, abandoned: { atMs: input.atMs, note, ...who }, reports: [...node.reports, report].slice(-limits.maxReportsPerNode) });
+      const report: NodeReport = { by: undefined, ...who, note, atMs: input.atMs, ...(input.madeIn === undefined ? {} : { madeIn: input.madeIn }) };
+      held.nodes.set(node.id, { ...revisedBy(node, input.madeIn), abandoned: { atMs: input.atMs, note, ...who }, reports: [...node.reports, report].slice(-limits.maxReportsPerNode) });
       held.version += 1;
       await save(held);
       announce(held, { type: "node-state", nodeId: node.id, to: node.state });

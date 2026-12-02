@@ -3,7 +3,7 @@ import {
   createPrologueError,
   type ExactRef
 } from "../../kernel/core/index.js";
-import { ALLOWED, inputRefs, LIVE_CONTINUATION, MAX_BOARD_INPUT_REFS, type BoardLimits, type BoardScope, type Continuation, type ContinuationState, type Held, type NodeAttempt, type NodeProposal, type NodeState, type TaskBoard, type TaskNode } from './taskboard-contract.js';
+import { ALLOWED, inputRefs, LIVE_CONTINUATION, MAX_BOARD_INPUT_REFS, type BoardLimits, type BoardRunStamp, type BoardScope, type Continuation, type ContinuationState, type Held, type NodeAttempt, type NodeProposal, type NodeState, type TaskBoard, type TaskNode } from './taskboard-contract.js';
 /**
  * 裁掉用不着的，返回裁掉的步骤。给了 `keepFinished` 的板只留最近几个已结束的（被等着的、底下还有没结束步骤的不裁）。
  * 续跑记录只活在它换到的那一代上：那一步换了代（交接、改派、取消、重试），记录没有可放回的了，一并删。
@@ -336,7 +336,7 @@ function validateAddition(held: Held, nodes: readonly NodeProposal[], limits: Bo
  * Put a group of new steps on the draft, **all of them or none** (`validateAddition`), and settle which can start. The
  * one place a step comes onto a board: adding steps (`add`) and adding the step an attempt opens on (`beginAttempt`).
  */
-export function insertSteps(held: Held, nodes: readonly NodeProposal[], limits: BoardLimits): void {
+export function insertSteps(held: Held, nodes: readonly NodeProposal[], limits: BoardLimits, addedIn?: BoardRunStamp): void {
   validateAddition(held, nodes, limits);
   for (const node of nodes) {
     const origins = inputRefs(node.origins, `"${node.id}"`, [], limits.maxInputRefs ?? MAX_BOARD_INPUT_REFS);
@@ -355,6 +355,7 @@ export function insertSteps(held: Held, nodes: readonly NodeProposal[], limits: 
       attempts: [],
       ...(origins.length === 0 ? {} : { origins }),
       ...(node.from === undefined ? {} : { from: { board: node.from.board, node: node.from.node } }),
+      ...(addedIn === undefined ? {} : { addedIn }),
     });
     held.order.push(node.id);
   }

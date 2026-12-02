@@ -21,6 +21,7 @@ import type {
   WaitCondition,
   BoardAssignee,
   RunBinding,
+  BoardRunStamp,
   NodeProposal,
   NodeState,
   SubagentHandle,
@@ -86,6 +87,8 @@ export interface TaskBoardSurface {
     readonly board: string;
     readonly version: number | undefined;
     readonly nodes: readonly NodeProposal[];
+    /** 这一笔是哪一跑、哪次模型回复（板工具从调用归属取，不读参数）。 */
+    readonly madeIn?: BoardRunStamp;
   }): Promise<TaskBoard>;
   /**
    * 读板。**不改图。**
@@ -108,6 +111,8 @@ export interface TaskBoardSurface {
     readonly board: string;
     readonly version: number;
     readonly nodes: readonly NodeProposal[];
+    /** 这一笔是哪一跑、哪次模型回复（板工具从调用归属取，不读参数）。 */
+    readonly madeIn?: BoardRunStamp;
   }): Promise<TaskBoard>;
   rewire(input: {
     readonly board: string;
@@ -116,6 +121,8 @@ export interface TaskBoardSurface {
     readonly dependsOn: readonly string[];
     /** 这次修订是因哪几条输入（并进节点的 `origins`）。 */
     readonly origins?: readonly InputPointer[];
+    /** 这一笔是哪一跑、哪次模型回复（板工具从调用归属取，不读参数）。 */
+    readonly madeIn?: BoardRunStamp;
   }): Promise<TaskBoard>;
   reassign(input: {
     readonly board: string;
@@ -123,6 +130,8 @@ export interface TaskBoardSurface {
     readonly node: string;
     readonly assignee: BoardAssignee | undefined;
     readonly origins?: readonly InputPointer[];
+    /** 这一笔是哪一跑、哪次模型回复（板工具从调用归属取，不读参数）。 */
+    readonly madeIn?: BoardRunStamp;
   }): Promise<TaskBoard>;
   /**
    * Take up a step on the board the run is bound to and hold it (`board-open`): a ready step on it, or a new one added
@@ -134,7 +143,7 @@ export interface TaskBoardSurface {
    * step on this board: not holding one is `TASKBOARD_NOT_BOUND`, another board is `TASKBOARD_NOT_ASSIGNED`; the rest of
    * the refusals are the store's (`TaskBoardStore.abandon`).
    */
-  abandon(input: { readonly board: string; readonly version: number; readonly node: string; readonly note: string }): Promise<TaskBoard>;
+  abandon(input: { readonly board: string; readonly version: number; readonly node: string; readonly note: string; readonly madeIn?: BoardRunStamp }): Promise<TaskBoard>;
   /**
    * How an assignee reads to this run: "you (this session)", "subagent …". Not given: the bare kind and id.
    */
@@ -148,6 +157,8 @@ export interface TaskBoardSurface {
     readonly state: NodeState | undefined;
     /** 这条进展引用了哪几条输入。 */
     readonly inputs?: readonly InputPointer[];
+    /** 这一笔是哪一跑、哪次模型回复（板工具从调用归属取，不读参数）。 */
+    readonly madeIn?: BoardRunStamp;
   }): Promise<TaskBoard>;
   /**
    * Hand a step this session holds to another session: it takes the step on as it is (state and reports stay), and

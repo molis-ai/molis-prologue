@@ -59,6 +59,7 @@ BoardAssignee
 BoardEvent
 BoardLimits
 BoardOpening
+BoardRunStamp
 BoardScope
 BoundPlugin
 BranchSummarizer
@@ -2316,6 +2317,7 @@ export interface TaskBoardSurface {
         readonly board: string;
         readonly version: number | undefined;
         readonly nodes: readonly NodeProposal[];
+        readonly madeIn?: BoardRunStamp;
     }): Promise<TaskBoard>;
     read(input: {
         readonly board: string;
@@ -2332,6 +2334,7 @@ export interface TaskBoardSurface {
         readonly board: string;
         readonly version: number;
         readonly nodes: readonly NodeProposal[];
+        readonly madeIn?: BoardRunStamp;
     }): Promise<TaskBoard>;
     rewire(input: {
         readonly board: string;
@@ -2339,6 +2342,7 @@ export interface TaskBoardSurface {
         readonly node: string;
         readonly dependsOn: readonly string[];
         readonly origins?: readonly InputPointer[];
+        readonly madeIn?: BoardRunStamp;
     }): Promise<TaskBoard>;
     reassign(input: {
         readonly board: string;
@@ -2346,6 +2350,7 @@ export interface TaskBoardSurface {
         readonly node: string;
         readonly assignee: BoardAssignee | undefined;
         readonly origins?: readonly InputPointer[];
+        readonly madeIn?: BoardRunStamp;
     }): Promise<TaskBoard>;
     open?(input: {
         readonly node: string;
@@ -2358,6 +2363,7 @@ export interface TaskBoardSurface {
         readonly version: number;
         readonly node: string;
         readonly note: string;
+        readonly madeIn?: BoardRunStamp;
     }): Promise<TaskBoard>;
     name?(assignee: BoardAssignee): string;
     report(input: {
@@ -2367,6 +2373,7 @@ export interface TaskBoardSurface {
         readonly note: string;
         readonly state: NodeState | undefined;
         readonly inputs?: readonly InputPointer[];
+        readonly madeIn?: BoardRunStamp;
     }): Promise<TaskBoard>;
     handOver?(input: {
         readonly board: string;
@@ -10747,6 +10754,12 @@ export interface BoardOpening {
     readonly keepFinished?: number;
 }
 
+orchestration/core/taskboard-contract.d.ts :: BoardRunStamp
+export interface BoardRunStamp {
+    readonly run: string;
+    readonly modelCall?: string;
+}
+
 orchestration/core/taskboard-contract.d.ts :: BoardScope
 export interface BoardScope {
     readonly node: string;
@@ -10849,6 +10862,7 @@ export interface NodeReport {
     readonly note: string;
     readonly atMs: number;
     readonly inputs?: readonly InputRef[];
+    readonly madeIn?: BoardRunStamp;
 }
 
 orchestration/core/taskboard-contract.d.ts :: NodeState
@@ -10903,6 +10917,7 @@ export interface TaskBoardStore {
         readonly nodes: readonly NodeProposal[];
         readonly scope?: BoardScope;
         readonly limits?: BoardLimits;
+        readonly madeIn?: BoardRunStamp;
     }): Promise<TaskBoard>;
     rewire(input: {
         readonly ref: ExactRef<"task-board">;
@@ -10912,6 +10927,7 @@ export interface TaskBoardStore {
         readonly origins?: readonly InputRef[];
         readonly scope?: BoardScope;
         readonly limits?: BoardLimits;
+        readonly madeIn?: BoardRunStamp;
     }): Promise<TaskBoard>;
     reassign(input: {
         readonly ref: ExactRef<"task-board">;
@@ -10921,6 +10937,7 @@ export interface TaskBoardStore {
         readonly origins?: readonly InputRef[];
         readonly scope?: BoardScope;
         readonly limits?: BoardLimits;
+        readonly madeIn?: BoardRunStamp;
     }): Promise<TaskBoard>;
     handOver(input: {
         readonly ref: ExactRef<"task-board">;
@@ -10949,6 +10966,7 @@ export interface TaskBoardStore {
         readonly inputs?: readonly InputRef[];
         readonly scope?: BoardScope;
         readonly limits?: BoardLimits;
+        readonly madeIn?: BoardRunStamp;
     }): Promise<TaskBoard>;
     cancelBoard(input: {
         readonly ref: ExactRef<"task-board">;
@@ -10974,6 +10992,7 @@ export interface TaskBoardStore {
         readonly scope?: BoardScope;
         readonly session?: ExactRef<"session">;
         readonly limits?: BoardLimits;
+        readonly madeIn?: BoardRunStamp;
     }): Promise<TaskBoard>;
     refs(): readonly ExactRef<"task-board">[];
     attemptOf(run: ExactRef<"run">): {
@@ -11009,6 +11028,8 @@ export interface TaskNode {
     readonly changedAt?: number;
     readonly origins?: readonly InputRef[];
     readonly from?: StepPointer;
+    readonly addedIn?: BoardRunStamp;
+    readonly revisedIn?: BoardRunStamp;
     readonly abandoned?: {
         readonly atMs: number;
         readonly note: string;
