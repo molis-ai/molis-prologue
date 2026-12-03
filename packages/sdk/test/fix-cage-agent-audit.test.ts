@@ -1382,7 +1382,7 @@ describe("P4-09..13 & P5-07..10: remaining verified defects across all 6 modules
         }),
       );
       expect(bgReviewRef).toBeDefined();
-      const reviewBytes = runtime.resources.read(bgReviewRef!, 0, 64_000);
+      const reviewBytes = await runtime.resources.readChunk(bgReviewRef!, 0, 64_000);
       const review = JSON.parse(new TextDecoder().decode(reviewBytes.bytes)) as {
         kind?: string;
         grants?: { network?: boolean };
