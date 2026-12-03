@@ -1,5 +1,6 @@
 import {
   createPrologueError,
+  isPrologueError,
   mintRef
 } from "../../kernel/core/index.js";
 import { type Continuation, type ContinuationState, type Held, type NodeState, type TaskBoard, type RunBoard, type TaskNode, type WaitSettlement } from './taskboard-contract.js';
@@ -18,10 +19,23 @@ export class BoardWaits {
         : failed ? (input.onFailure === "block" ? "blocked" : "failed")
           : input.outcome === "needs-reconciliation" ? "needs-reconciliation"
             : undefined;
-    if (to !== undefined) moveTo(held, node.id, to, input.atMs);
+    let landed: NodeState | undefined = to;
+    if (to !== undefined) {
+      try {
+        moveTo(held, node.id, to, input.atMs);
+      } catch (error) {
+        if (to === "succeeded" && isPrologueError(error) && error.code === "TASKBOARD_CONFLICT") {
+          // 仍有未结束或失败子步骤时不能标记成功：释放等待引用并转入 blocked 交由人/App 处理，避免永久死锁或重启崩溃。
+          landed = "blocked";
+          moveTo(held, node.id, landed, input.atMs);
+        } else {
+          throw error;
+        }
+      }
+    }
     held.version += 1;
     await save(held);
-    if (to !== undefined) announce(held, { type: "node-state", nodeId: node.id, to });
+    if (landed !== undefined) announce(held, { type: "node-state", nodeId: node.id, to: landed });
     return view(held);
   };
   armWait: RunBoard['armWait'] = async (input) => {

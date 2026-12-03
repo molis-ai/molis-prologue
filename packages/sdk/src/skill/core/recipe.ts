@@ -1,4 +1,4 @@
-import { createPrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, isPrologueError, redactPublicText } from "../../kernel/core/index.js";
 
 /**
  * 一种**没有开放循环**的 Skill：按钉死的步骤跑完就完了。
@@ -157,6 +157,15 @@ export async function runRecipe(input: {
       steps.push({ state: "succeeded", stepId: step.id, text: await input.run(step) });
     } catch (error) {
       /*
+       * **对账未知写与取消不得吞掉（底线 #3/#4）。**
+       *
+       * 外部写已派出但结果未知（`EFFECT_RECONCILE_REQUIRED`）或运行已被取消（`CANCELLED`）
+       * 必须原样抛回外层工具调用链与 Agent 循环，绝不能降级成普通失败回执让模型接着往下跑。
+       */
+      if (isPrologueError(error) && (error.code === "EFFECT_RECONCILE_REQUIRED" || error.code === "CANCELLED")) {
+        throw error;
+      }
+      /*
        * **停在这一步,前面的不回滚也不重放。**
        *
        * 重放会把前面几步的副作用再做一遍——「转好的三张图再转一遍」
@@ -165,7 +174,7 @@ export async function runRecipe(input: {
       steps.push({
         state: "failed",
         stepId: step.id,
-        why: error instanceof Error ? error.message : String(error),
+        why: redactPublicText(error instanceof Error ? error.message : String(error)),
       });
       return Object.freeze({
         state: "failed" as const,

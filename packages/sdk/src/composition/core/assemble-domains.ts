@@ -22,7 +22,7 @@ import {
   type MemoryPolicyConfig,
 } from "../../memory/core/index.js";
 import { createSourceRegistry } from "../../source/core/index.js";
-import { freezeSessionPackBinding } from "../../scenario-pack/core/index.js";
+import { freezeSessionPackBinding, releaseSessionPackBinding } from "../../scenario-pack/core/index.js";
 import type { AuditEntry } from "../../observability/core/index.js";
 import { mintRef, createPrologueError, isPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import { assertCapability, createRegistryStore, slotImpl } from "../../runtime/core/index.js";
@@ -176,7 +176,7 @@ export function assembleDomains(
     | "runSeals"
     | "resources"
     | "selectAdapter"
-    | "sessionPacks" | "sessionDynamicTools" | "knownSessions" | "subagentLineage" | "subagentParents"
+    | "sessionPacks" | "providedExecutorNames" | "sessionDynamicTools" | "knownSessions" | "subagentLineage" | "subagentParents"
     | "startingSessions"
     | "usage"
   > & MemoryDomainScope,
@@ -307,7 +307,21 @@ export function assembleDomains(
       : resolveModuleConfig(withoutRuntimeOnly(installed.pack.config as unknown as ModuleConfig), input.config);
 
   const sessionDeps = () => ({
-    lifecycle, purgeOrchestrationRecords: scope.purgeOrchestrationRecords, onPurge: (id: string) => { scope.knownSessions.delete(id); sessionPacks.delete(id); scope.sessionDynamicTools.delete(id); scope.subagentLineage.delete(id); scope.subagentParents.delete(id); },
+    lifecycle, purgeOrchestrationRecords: scope.purgeOrchestrationRecords, onPurge: (id: string) => {
+      scope.knownSessions.delete(id);
+      const releasedPack = sessionPacks.get(id);
+      sessionPacks.delete(id);
+      releaseSessionPackBinding({
+        released: releasedPack,
+        remaining: sessionPacks.values(),
+        providedExecutorNames: scope.providedExecutorNames,
+        characters,
+      });
+      scope.sessionDynamicTools.delete(id);
+      scope.subagentLineage.delete(id);
+      scope.subagentParents.delete(id);
+      void scope.runPermissions?.forgetSession(id);
+    },
     assertMutable: () => assertReady(cells),
     parkedCheck: (sessionId: string) => parkedRunCheck({ parked: parkedRuns, effects, boards: scope.boards, readClock: () => input.host.readClock(),
       unknownWrites: unknownWritesCheck(effects, scope.sessionTreeEdges) }, sessionId),

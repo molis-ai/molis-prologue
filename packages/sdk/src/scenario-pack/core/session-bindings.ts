@@ -224,6 +224,34 @@ export function bindSessionPack(input: SessionPackBindInput): SessionPackBinding
   }
 }
 
+/**
+ * 释放一条会话的场景包绑定：按其余仍绑着的会话重建共享执行器名并集，
+ * 并把不再被任何剩余会话引用的舰队档案从角色表摘掉。
+ */
+export function releaseSessionPackBinding(input: {
+  readonly released: SessionPackBinding | undefined;
+  readonly remaining: Iterable<SessionPackBinding>;
+  readonly providedExecutorNames: Set<string>;
+  readonly characters?: CharacterRegistry;
+}): void {
+  if (input.released === undefined) return;
+  const stillProvided = new Set<string>();
+  const stillReferencedCharacters = new Set<string>();
+  for (const binding of input.remaining) {
+    for (const name of binding.executors.keys()) stillProvided.add(name);
+    for (const ref of binding.roster.byRole.values()) stillReferencedCharacters.add(ref.id);
+  }
+  input.providedExecutorNames.clear();
+  for (const name of stillProvided) input.providedExecutorNames.add(name);
+  if (input.characters !== undefined) {
+    for (const ref of input.released.roster.byRole.values()) {
+      if (!stillReferencedCharacters.has(ref.id)) {
+        input.characters.unregister(ref);
+      }
+    }
+  }
+}
+
 /** 开跑这一刻冻一份。之后换绑、改原对象都碰不到这个 Run。 */
 export function freezeSessionPackBinding(
   binding: SessionPackBinding | undefined,

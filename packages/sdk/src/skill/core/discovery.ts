@@ -94,8 +94,36 @@ function nameFrom(path: string): string {
  * 整篇正文要看的时候经资源引用给，不整包灌进消息。
  */
 function summaryFrom(text: string, maxSummaryChars: number): string {
-  for (const line of text.split("\n")) {
-    const trimmed = line.replace(/^#+\s*/, "").trim();
+  const lines = text.split(/\r?\n/);
+  let start = 0;
+  // Skip YAML Frontmatter (`---` ... `---` / `...`) so standard SKILL.md files do not yield `"---"`.
+  if (lines[0]?.trim() === "---") {
+    let close = -1;
+    let fmDescription: string | undefined;
+    for (let i = 1; i < lines.length; i += 1) {
+      const line = lines[i]!.trim();
+      if (line === "---" || line === "...") {
+        close = i;
+        break;
+      }
+      if (fmDescription === undefined) {
+        const match = /^description\s*:\s*(.+)$/.exec(line);
+        if (match !== null) {
+          const raw = match[1]!.trim();
+          if (!/^[|>][-+]?$/.test(raw)) {
+            const unquoted = raw.replace(/^(['"])(.*)\1$/, "$2").trim();
+            if (unquoted.length > 0) fmDescription = unquoted;
+          }
+        }
+      }
+    }
+    if (close >= 0) {
+      if (fmDescription !== undefined) return fmDescription.slice(0, maxSummaryChars);
+      start = close + 1;
+    }
+  }
+  for (let i = start; i < lines.length; i += 1) {
+    const trimmed = lines[i]!.replace(/^#+\s*/, "").trim();
     if (trimmed.length > 0) {
       return trimmed.slice(0, maxSummaryChars);
     }

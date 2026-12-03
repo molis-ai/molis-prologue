@@ -51,6 +51,7 @@ import { freezeDynamicTools, type DynamicTool, type ToolCatalogLimits, type Tool
 import type { Runtime } from "./runtime.js";
 import {
   bindSessionPack,
+  releaseSessionPackBinding,
   type PackParameterBranches,
   type PackResolver,
   type PackRoster,
@@ -309,8 +310,19 @@ export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
       if (options.ephemeral !== true) assertCapability(deps.report, "storage", "A persisted session");
       const dynamic = options.tools === undefined ? undefined : freezeDynamicTools(options.tools, deps.toolLimits);
       const binding = options.pack === undefined ? undefined : bindPack(options.pack, options);
-      // 落盘的只有包身份，随第一份记录一起写：重启后按它由 App 的 `packResolver` 还原。
-      const session = await createSession(deps.sessionDeps(), { ...options, ...(options.pack === undefined ? {} : { packId: options.pack.id }) });
+      let session: Session;
+      try {
+        // 落盘的只有包身份，随第一份记录一起写：重启后按它由 App 的 `packResolver` 还原。
+        session = await createSession(deps.sessionDeps(), { ...options, ...(options.pack === undefined ? {} : { packId: options.pack.id }) });
+      } catch (error) {
+        releaseSessionPackBinding({
+          released: binding,
+          remaining: deps.sessionPacks.values(),
+          providedExecutorNames: deps.providedExecutorNames,
+          characters: deps.characters,
+        });
+        throw error;
+      }
       if (options.ephemeral !== true) deps.knownSessions.add(session.ref.id);
       if (binding !== undefined) deps.sessionPacks.set(session.ref.id, binding);
       if (dynamic !== undefined) {
@@ -336,8 +348,28 @@ export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
       deps.knownSessions.add(session.ref.id);
       const dynamic = options?.tools === undefined ? undefined : freezeDynamicTools(options.tools, deps.toolLimits);
       if (options?.pack !== undefined) {
-        deps.sessionPacks.set(session.ref.id, bindPack(options.pack, options));
-        await recordSessionPack(deps.sessionDeps().store, session.ref.id, options.pack.id);
+        const previous = deps.sessionPacks.get(session.ref.id);
+        const nextBinding = bindPack(options.pack, options);
+        deps.sessionPacks.set(session.ref.id, nextBinding);
+        try {
+          await recordSessionPack(deps.sessionDeps().store, session.ref.id, options.pack.id);
+        } catch (error) {
+          if (previous === undefined) deps.sessionPacks.delete(session.ref.id);
+          else deps.sessionPacks.set(session.ref.id, previous);
+          releaseSessionPackBinding({
+            released: nextBinding,
+            remaining: deps.sessionPacks.values(),
+            providedExecutorNames: deps.providedExecutorNames,
+            characters: deps.characters,
+          });
+          throw error;
+        }
+        releaseSessionPackBinding({
+          released: previous,
+          remaining: deps.sessionPacks.values(),
+          providedExecutorNames: deps.providedExecutorNames,
+          characters: deps.characters,
+        });
       } else if (!deps.sessionPacks.has(session.ref.id)) await restoreSessionPack(deps, session.ref);
       if (dynamic !== undefined) {
         if (dynamic.length > 0) deps.sessionDynamicTools.set(session.ref.id, dynamic);

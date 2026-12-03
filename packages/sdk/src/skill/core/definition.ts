@@ -445,8 +445,9 @@ export function createSkillRegistry(): SkillRegistry {
 
   const store = (manifest: SkillManifest): Skill => {
     assertSkillManifest(manifest);
-    const skill: Skill = { ref: mintRef("skill", manifest.id), manifest };
-    byId.set(manifest.id, skill);
+    const copy = structuredClone(manifest);
+    const skill: Skill = { ref: mintRef("skill", copy.id), manifest: copy };
+    byId.set(copy.id, skill);
     return skill;
   };
 

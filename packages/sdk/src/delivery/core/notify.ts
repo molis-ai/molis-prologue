@@ -108,6 +108,7 @@ export function createNotifier(input: NotifierInput = {}): Notifier {
    * **只记这个进程里发生过的**，而且**不落盘**：重启后不补发历史
    * 终态——那会让人收到一堆过期通知。要查用 `observability/open-work`。
    */
+  const MAX_TOLD_RUNS = 4_096;
   const told = new Set<string>();
   let sent = 0;
 
@@ -135,6 +136,10 @@ export function createNotifier(input: NotifierInput = {}): Notifier {
         return;
       }
       told.add(runRef.id);
+      if (told.size > MAX_TOLD_RUNS) {
+        const oldest = told.values().next().value;
+        if (oldest !== undefined) told.delete(oldest);
+      }
       sent += 1;
       try {
         await input.sink({

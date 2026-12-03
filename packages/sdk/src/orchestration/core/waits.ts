@@ -302,6 +302,13 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
   };
   const limits = input.limits ?? DEFAULT_WAIT_LIMITS;
   const held = new Map<string, HeldWait>(), listeners = new Set<(event: WaitEvent) => void>(), inFlight = new Map<string, AbortController>();
+  /** 等待已落盘为终态但 `board.settle()` 暂未落地：下一次 `check()` 自动重试，避免裂脑永久卡死。 */
+  const pendingBoardSettle = new Map<string, {
+    readonly wait: HeldWait;
+    readonly outcome: WaitSettlement;
+    readonly atMs: number;
+    readonly reason?: { readonly code: string };
+  }>();
   const scope = { kind: "global" } as const;
   let checking: Promise<void> = Promise.resolve(), timer: ReturnType<typeof setTimeout> | undefined, closed = false;
   const announce = (event: WaitEvent): void => {
@@ -325,23 +332,53 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
     return recovery === undefined ? guarded(() => undefined) : recovery.access.effect(wait.session, guarded);
   };
   const { validate, sessionOf, pathBack, assess } = createWaitObservations(input, held, limits);
+  const settleBoard = async (
+    ended: HeldWait,
+    outcome: WaitSettlement,
+    atMs: number,
+    current: () => void,
+    reason?: { readonly code: string },
+  ): Promise<void> => {
+    current();
+    try {
+      await input.board.settle({
+        board: ended.scope.board,
+        node: ended.scope.node,
+        wait: ended.ref,
+        outcome,
+        onFailure: ended.onFailure,
+        atMs,
+        ...(reason === undefined ? {} : { reason }),
+      });
+      pendingBoardSettle.delete(ended.ref.id);
+    } catch (error) {
+      // 等待已落盘为终态，记录待补落板操作以便后续 `check()` 自动收敛，防止进程内永久裂脑死锁。
+      pendingBoardSettle.set(ended.ref.id, { wait: ended, outcome, atMs, ...(reason === undefined ? {} : { reason }) });
+      throw error;
+    }
+  };
   const settle = async (wait: HeldWait, state: Exclude<WaitState, "waiting">, observations: readonly ConditionObservation[], nowMs: number, current: () => void, note?: string,
     outcome: WaitSettlement = OUTCOME[state]): Promise<HeldWait> => {
     inFlight.get(wait.ref.id)?.abort(); inFlight.delete(wait.ref.id);
     const ended = await keep({ ...wait, state, observations, settledAtMs: nowMs, ...(note === undefined ? {} : { note }),
       ...(outcome === "continued" ? { continued: true as const } : {}) }, "settled", current);
-    current(); await input.board.settle({ board: wait.scope.board, node: wait.scope.node, wait: wait.ref, outcome, onFailure: wait.onFailure, atMs: nowMs,
-      ...(state === "needs-reconciliation" ? { reason: { code: "WAIT_NEEDS_RECONCILIATION" } } : {}) });
+    await settleBoard(
+      ended,
+      outcome,
+      nowMs,
+      current,
+      state === "needs-reconciliation" ? { code: "WAIT_NEEDS_RECONCILIATION" } : undefined,
+    );
     return ended;
   };
   const schedule = (nowMs: number): void => {
     if (closed) return;
     if (timer !== undefined) { clearTimeout(timer); timer = undefined; }
     const open = [...held.values()].filter((wait) => wait.state === "waiting");
-    if (open.length < 1) return;
+    if (open.length < 1 && pendingBoardSettle.size < 1) return;
     const output = open.some((wait) => wait.on.some((one) => one.kind === "command" && one.until === "output"));
-    const nextDeadline = Math.min(...open.map((wait) => wait.deadlineMs)) + 1 - nowMs;
-    const delay = Math.max(0, Math.min(output ? OUTPUT_LOOK_MS : Number.POSITIVE_INFINITY, nextDeadline, 60 * 60 * 1000));
+    const nextDeadline = open.length > 0 ? Math.min(...open.map((wait) => wait.deadlineMs)) + 1 - nowMs : OUTPUT_LOOK_MS;
+    const delay = Math.max(0, Math.min(output || pendingBoardSettle.size > 0 ? OUTPUT_LOOK_MS : Number.POSITIVE_INFINITY, nextDeadline, 60 * 60 * 1000));
     timer = setTimeout(() => { timer = undefined; void input.now().then((at) => registry.check(at)).catch(() => undefined); }, delay);
     (timer as { unref?: () => void }).unref?.();
   };
@@ -430,8 +467,13 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
         }
         const ended = await keep({ ...armed, state: first.end, observations: first.observations, settledAtMs: nowMs }, "settled", current);
         // No run to hand the result to (a wait that ends its step, or one armed after its run ended): it settles as its own.
-        current(); await input.board.settle({ board: arrangement.scope.board, node: arrangement.scope.node, wait: wait.ref, outcome: ends || request.runEnded === true ? OUTCOME[first.end] : "result-first",
-          onFailure: arrangement.onFailure, atMs: nowMs, ...(ends && first.end === "needs-reconciliation" ? { reason: { code: "WAIT_NEEDS_RECONCILIATION" } } : {}) });
+        await settleBoard(
+          ended,
+          ends || request.runEnded === true ? OUTCOME[first.end] : "result-first",
+          nowMs,
+          current,
+          ends && first.end === "needs-reconciliation" ? { code: "WAIT_NEEDS_RECONCILIATION" } : undefined,
+        );
         return { wait: ended, already: true };
       }));
     },
@@ -451,6 +493,15 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
         let firstError: unknown;
         let failed = false;
         try {
+          for (const [id, pending] of [...pendingBoardSettle]) {
+            try {
+              if (!input.sources.holds(pending.wait.scope.board, pending.wait.scope.node, pending.wait.ref.id)) {
+                pendingBoardSettle.delete(id);
+                continue;
+              }
+              await effect(pending.wait, (current) => settleBoard(pending.wait, pending.outcome, pending.atMs, current, pending.reason));
+            } catch (error) { if (!failed) { failed = true; firstError = error; } }
+          }
           for (const wait of [...held.values()]) {
             if (wait.state !== "waiting") continue;
             try {
@@ -586,12 +637,13 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
       closed = true;
       for (const controller of inFlight.values()) controller.abort();
       inFlight.clear();
+      pendingBoardSettle.clear();
       if (timer !== undefined) { clearTimeout(timer); timer = undefined; }
     },
   };
   return { registry, async purgeSession(ref: ExactRef<"session">, current: () => void): Promise<void> {
     current();
-    for (const wait of held.values()) if (wait.session.id === ref.id) { inFlight.get(wait.ref.id)?.abort(); inFlight.delete(wait.ref.id); held.delete(wait.ref.id); }
+    for (const wait of held.values()) if (wait.session.id === ref.id) { inFlight.get(wait.ref.id)?.abort(); inFlight.delete(wait.ref.id); pendingBoardSettle.delete(wait.ref.id); held.delete(wait.ref.id); }
     await recovery?.retention.purgeSession(ref, current);
   } };
 }

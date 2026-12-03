@@ -1,4 +1,5 @@
-import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import { armBoundedTimeout, createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import { isSafeRegexSource } from "./safe-regex.js";
 
 /**
  * A command left running in the background, as the session that started it sees it.
@@ -167,15 +168,19 @@ export function createBackgroundRegistry(input: {
   const held = new Map<string, BackgroundTask>();
   const listeners = new Set<(event: BackgroundEvent) => void>();
   const scope = { kind: "global" } as const;
-  let writes: Promise<void> = Promise.resolve();
-  let failed: unknown;
+  interface WriteBatch {
+    tail: Promise<void>;
+    readonly errors: unknown[];
+  }
+  let writeBatch: WriteBatch = { tail: Promise.resolve(), errors: [] };
   let closing = false;
   const keep = (task: BackgroundTask): void => {
     const store = input.store;
     if (store === undefined) return;
-    writes = writes.then(() => store.put({ scope, id: task.id, version: 1, shape: 1, value: { ...task } })).then(
+    const batch = writeBatch;
+    batch.tail = batch.tail.then(() => store.put({ scope, id: task.id, version: 1, shape: 1, value: { ...task } })).then(
       () => undefined,
-      (error: unknown) => { failed ??= error; },
+      (error: unknown) => { batch.errors.push(error); },
     );
   };
   const announce = (event: BackgroundEvent): void => {
@@ -186,11 +191,15 @@ export function createBackgroundRegistry(input: {
   const end = async (id: string, receipt: { exitCode: number | undefined; cancelled: boolean; timedOut: boolean } | undefined): Promise<void> => {
     const task = held.get(id);
     if (task === undefined || task.state !== "running") return;
+    const endedAtMs = await input.now();
+    // `await input.now()` 期间 `close()` 可能已将任务置为 `interrupted` 并广播，必须复查状态。
+    const current = held.get(id);
+    if (current === undefined || current.state !== "running") return;
     const state: BackgroundTaskState = closing ? "interrupted"
       : receipt === undefined ? "failed"
       : receipt.cancelled || receipt.timedOut ? "stopped"
       : receipt.exitCode === 0 ? "succeeded" : "failed";
-    const ended: BackgroundTask = Object.freeze({ ...task, state, ...(receipt?.exitCode === undefined ? {} : { exitCode: receipt.exitCode }), endedAtMs: await input.now() });
+    const ended: BackgroundTask = Object.freeze({ ...current, state, ...(receipt?.exitCode === undefined ? {} : { exitCode: receipt.exitCode }), endedAtMs });
     held.set(id, ended);
     keep(ended);
     announce({ type: "ended", task: ended });
@@ -206,8 +215,17 @@ export function createBackgroundRegistry(input: {
     return { text: `${read.stdout}${err ? `${read.stdout ? "\n" : ""}${err}` : ""}`, errCursor: dropped + bytes.length };
   };
   const bounded = (text: string): string => text.length > maxOutputChars ? `…${text.slice(-maxOutputChars)}` : text;
+  const assertSafeMatch = (match: RegExp | undefined): void => {
+    if (match !== undefined && !isSafeRegexSource(match.source)) {
+      throw createPrologueError(
+        "TOOL_ARGUMENTS_INVALID",
+        "That regular expression is not allowed because it may cause catastrophic backtracking.",
+      );
+    }
+  };
   const matchIn = (text: string, match: RegExp | undefined): string | undefined => {
     if (match === undefined) return text.length > 0 ? "" : undefined;
+    assertSafeMatch(match);
     const lines = text.split("\n");
     return lines.find((line) => { match.lastIndex = 0; return match.test(line); });
   };
@@ -243,6 +261,7 @@ export function createBackgroundRegistry(input: {
 
     async wait(request) {
       if (request.ids.length < 1) throw createPrologueError("TOOL_ARGUMENTS_INVALID", "Name at least one background command to wait on.");
+      assertSafeMatch(request.match);
       for (const id of request.ids) {
         if (!held.has(id)) throw createPrologueError("TOOL_ARGUMENTS_INVALID", `There is no background command ${id}.`);
       }
@@ -256,7 +275,8 @@ export function createBackgroundRegistry(input: {
         }
       }
       const ended = (): BackgroundTask[] => request.ids.map((id) => held.get(id)!).filter((task) => task.state !== "running");
-      const lookForOutput = async (): Promise<BackgroundWaitOutcome["changed"]> => {
+      let lookTail: Promise<void> = Promise.resolve();
+      const readOutput = async (): Promise<BackgroundWaitOutcome["changed"]> => {
         const changed: { task: BackgroundTask; output: { text: string; cursor: number; matched?: string; errCursor: number } }[] = [];
         for (const id of request.ids) {
           let read;
@@ -269,6 +289,12 @@ export function createBackgroundRegistry(input: {
         }
         return changed;
       };
+      // 串行化输出读取，避免定时轮询与 `ended` 回调并发读写共享 `cursors`/`seenErr`。
+      const lookForOutput = (): Promise<BackgroundWaitOutcome["changed"]> => {
+        const next = lookTail.then(readOutput, readOutput);
+        lookTail = next.then(() => undefined, () => undefined);
+        return next;
+      };
       // What has already happened answers at once.
       const already = ended();
       if (already.length > 0 && request.until === "exit") return { changed: already.map((task) => ({ task })), timedOut: false, interrupted: false };
@@ -278,11 +304,20 @@ export function createBackgroundRegistry(input: {
       }
       return new Promise<BackgroundWaitOutcome>((resolve) => {
         let settled = false;
-        const timers: ReturnType<typeof setTimeout>[] = [];
+        const disarms = new Set<() => void>();
+        const arm = (delayMs: number, fire: () => void): void => {
+          let cancel: (() => void) | undefined;
+          cancel = armBoundedTimeout(delayMs, () => {
+            if (cancel !== undefined) disarms.delete(cancel);
+            fire();
+          });
+          disarms.add(cancel);
+        };
         const finish = (outcome: BackgroundWaitOutcome): void => {
           if (settled) return;
           settled = true;
-          for (const timer of timers) clearTimeout(timer);
+          for (const disarm of disarms) disarm();
+          disarms.clear();
           unsubscribe();
           request.signal?.removeEventListener("abort", onAbort);
           resolve(outcome);
@@ -293,7 +328,10 @@ export function createBackgroundRegistry(input: {
             if (event.type !== "ended" || !request.ids.includes(event.task.id)) return;
             if (request.until === "exit") { finish({ changed: [{ task: event.task }], timedOut: false, interrupted: false }); return; }
             // Waiting for output, the end counts too, with whatever it printed last.
-            void lookForOutput().then((found) => finish({ changed: [...found.filter((one) => one.task.id !== event.task.id), { task: event.task, ...(found.find((one) => one.task.id === event.task.id)?.output ? { output: found.find((one) => one.task.id === event.task.id)!.output } : {}) }], timedOut: false, interrupted: false }));
+            void lookForOutput().then((found) => {
+              if (settled) return;
+              finish({ changed: [...found.filter((one) => one.task.id !== event.task.id), { task: event.task, ...(found.find((one) => one.task.id === event.task.id)?.output ? { output: found.find((one) => one.task.id === event.task.id)!.output } : {}) }], timedOut: false, interrupted: false });
+            });
           };
           listeners.add(listener);
           return () => { listeners.delete(listener); };
@@ -301,28 +339,24 @@ export function createBackgroundRegistry(input: {
         if (request.signal?.aborted) { onAbort(); return; }
         request.signal?.addEventListener("abort", onAbort);
         if (request.timeoutMs > 0) {
-          const timer = setTimeout(() => finish({ changed: [], timedOut: true, interrupted: false }), request.timeoutMs);
-          (timer as { unref?: () => void }).unref?.();
-          timers.push(timer);
+          arm(request.timeoutMs, () => finish({ changed: [], timedOut: true, interrupted: false }));
         }
         if (request.until === "output") {
           const look = (): void => {
             if (settled) return;
             void lookForOutput().then((found) => {
+              if (settled) return;
               if (found.length > 0) { finish({ changed: found, timedOut: false, interrupted: false }); return; }
-              const timer = setTimeout(look, BACKGROUND_OUTPUT_POLL_MS);
-              (timer as { unref?: () => void }).unref?.();
-              timers.push(timer);
+              arm(BACKGROUND_OUTPUT_POLL_MS, look);
             });
           };
-          const timer = setTimeout(look, BACKGROUND_OUTPUT_POLL_MS);
-          (timer as { unref?: () => void }).unref?.();
-          timers.push(timer);
+          arm(BACKGROUND_OUTPUT_POLL_MS, look);
         }
       });
     },
 
     async peek(id, cursor, match, errCursor) {
+      assertSafeMatch(match);
       if (!held.has(id)) return undefined;
       let read;
       try { read = await input.host.read(id, cursor); } catch { return undefined; }
@@ -369,11 +403,18 @@ export function createBackgroundRegistry(input: {
     },
 
     async flush() {
-      await writes;
-      if (failed !== undefined) {
-        const error = failed;
-        failed = undefined;
-        throw error;
+      const batch = writeBatch;
+      let seenTail = batch.tail;
+      await seenTail;
+      while (batch.tail !== seenTail) {
+        seenTail = batch.tail;
+        await seenTail;
+      }
+      if (writeBatch === batch) {
+        writeBatch = { tail: Promise.resolve(), errors: [] };
+      }
+      if (batch.errors.length > 0) {
+        throw batch.errors[0];
       }
     },
   };

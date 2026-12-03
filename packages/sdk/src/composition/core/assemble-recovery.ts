@@ -72,8 +72,13 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
       if (node.wait === undefined || (node.continuation?.state !== "armed" && node.wait.ends !== true)) continue;
       const wait = waits.get(node.wait.ref.id);
       if (wait?.state === "waiting") continue;
-      await boards.settleWait({ ref, nodeId: node.id, wait: node.wait.ref, outcome: wait === undefined ? "cancelled" : wait.continued === true ? "continued" : wait.state, onFailure: wait?.onFailure ?? "block",
-        ...(wait === undefined ? { reason: { code: "WAIT_MISSING_ON_REOPEN" } } : {}), ...(wait?.settledAtMs === undefined ? {} : { atMs: wait.settledAtMs }) });
+      try {
+        await boards.settleWait({ ref, nodeId: node.id, wait: node.wait.ref, outcome: wait === undefined ? "cancelled" : wait.continued === true ? "continued" : wait.state, onFailure: wait?.onFailure ?? "block",
+          ...(wait === undefined ? { reason: { code: "WAIT_MISSING_ON_REOPEN" } } : {}), ...(wait?.settledAtMs === undefined ? {} : { atMs: wait.settledAtMs }) });
+      } catch (error) {
+        const why = error instanceof Error ? error.message : String(error);
+        skipped(`wait ${node.wait.ref.id} on task board ${ref.id} step ${node.id} could not settle during reopen: ${why}`);
+      }
     }
   }
   await waits.check(await clockMs());

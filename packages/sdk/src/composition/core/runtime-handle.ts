@@ -160,8 +160,9 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
         registry: sources,
         ref,
         url,
-        // **同一条出网路径**：这里不另开一个抓页面的口子。
+        // **同一条出网路径**：这里不另开一个抓页面的口子；沿用 `config.source` 切块与上限。
         fetch: fetchPageHere,
+        limits: runtimeConfig.source,
         ...(onProgress === undefined ? {} : { onProgress }),
       });
     },

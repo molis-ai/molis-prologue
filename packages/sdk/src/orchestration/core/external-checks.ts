@@ -1,4 +1,4 @@
-import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import { armBoundedTimeout, createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 
 /**
  * A wait on something outside the Runtime, looked at by a checker the App registered (docs/slices/taskboard-collaboration.md,
@@ -145,15 +145,31 @@ export async function lookOnce(input: {
 }): Promise<{ readonly status: CheckerResult["status"]; readonly atMs: number; readonly factAtMs?: number; readonly source?: { readonly ref?: string; readonly version?: string };
   readonly note?: string; readonly checkerError?: { readonly code: string }; readonly stop?: { readonly code: string } }> {
   const timeoutMs = input.timeoutMs;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timedOut = new Promise<"timeout">((resolve) => { timer = setTimeout(() => resolve("timeout"), timeoutMs); });
+  const local = new AbortController();
+  const onOuterAbort = (): void => { local.abort(input.signal.reason); };
+  if (input.signal.aborted) {
+    local.abort(input.signal.reason);
+  } else {
+    input.signal.addEventListener("abort", onOuterAbort, { once: true });
+  }
+  let disarm: (() => void) | undefined;
+  const timedOut = new Promise<"timeout">((resolve) => {
+    disarm = armBoundedTimeout(timeoutMs, () => {
+      // 先结算 timeout 再中止局部信号，确保超时归类为 CHECKER_TIMEOUT 同时立刻停止后台检查器。
+      resolve("timeout");
+      local.abort();
+    });
+  });
   let raw: unknown;
   try {
-    raw = await Promise.race([input.checkers.check(input.request, input.signal), timedOut]);
+    const checkPromise = Promise.resolve().then(() => input.checkers.check(input.request, local.signal));
+    checkPromise.catch(() => undefined);
+    raw = await Promise.race([checkPromise, timedOut]);
   } catch (error) {
     raw = { thrown: error };
   } finally {
-    if (timer !== undefined) clearTimeout(timer);
+    disarm?.();
+    input.signal.removeEventListener("abort", onOuterAbort);
   }
   const atMs = await input.nowMs();
   const unknown = (code: string, note: string) => ({ status: "unknown" as const, atMs, note: bounded(note), checkerError: { code } });

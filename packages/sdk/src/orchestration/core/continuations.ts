@@ -106,7 +106,9 @@ export function createContinuationDriver(deps: {
    * A failed attempt is not kept: the callers that shared it see the failure, the next push or start tries again. Each write
    * is keyed (the same key puts it once), so trying again never puts it twice.
    */
+  const MAX_SETTLED_MATERIALS = 2_048;
   const materials = new Map<string, Promise<void>>();
+  const settledMaterials = new Set<string>();
   const materialOnce = (continuation: Continuation): Promise<void> => {
     const known = materials.get(continuation.requestKey);
     if (known !== undefined) return known;
@@ -122,9 +124,23 @@ export function createContinuationDriver(deps: {
       await deps.material(continuation.target.session, `continuation:${continuation.requestKey}`, materialOf(continuation));
     })();
     materials.set(continuation.requestKey, work);
-    work.catch(() => {
-      if (materials.get(continuation.requestKey) === work) materials.delete(continuation.requestKey);
-    });
+    work.then(
+      () => {
+        if (materials.get(continuation.requestKey) === work) {
+          settledMaterials.add(continuation.requestKey);
+          while (settledMaterials.size > MAX_SETTLED_MATERIALS) {
+            const oldest = settledMaterials.values().next().value;
+            if (oldest === undefined) break;
+            settledMaterials.delete(oldest);
+            materials.delete(oldest);
+          }
+        }
+      },
+      () => {
+        if (materials.get(continuation.requestKey) === work) materials.delete(continuation.requestKey);
+        settledMaterials.delete(continuation.requestKey);
+      },
+    );
     return work;
   };
 

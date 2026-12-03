@@ -1,6 +1,18 @@
 import { createHash, randomBytes } from "node:crypto";
+import { lookup } from "node:dns/promises";
 import { createServer } from "node:http";
-import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import {
+  armBoundedTimeout,
+  createPrologueError,
+  isPrologueError,
+  redactPublicText,
+  type ExactRef,
+} from "../../kernel/core/index.js";
+import {
+  assertResolvedAddressesArePublic,
+  checkNetworkTarget,
+  isLoopbackHost,
+} from "../../host/core/index.js";
 import type { McpAuthPort } from "../core/index.js";
 
 /**
@@ -62,7 +74,7 @@ async function listenLoopbackCallback(input: {
   const host = url.hostname === "localhost" ? "127.0.0.1" : url.hostname.replace(/^\[|\]$/g, "");
 
   let settled = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let disarmTimer: (() => void) | undefined;
   let resolveCallback!: (query: Readonly<Record<string, string | undefined>>) => void;
   let rejectCallback!: (error: unknown) => void;
   const callback = new Promise<Readonly<Record<string, string | undefined>>>((resolve, reject) => {
@@ -100,7 +112,7 @@ async function listenLoopbackCallback(input: {
       return;
     }
     settled = true;
-    if (timer !== undefined) clearTimeout(timer);
+    disarmTimer?.();
     void close().then(then);
   }
 
@@ -113,7 +125,7 @@ async function listenLoopbackCallback(input: {
   });
   server.on("error", (error) => finish(() => rejectCallback(error)));
 
-  timer = setTimeout(() => {
+  disarmTimer = armBoundedTimeout(input.timeoutMs, () => {
     /*
      * **超时算失败。**
      *
@@ -128,8 +140,7 @@ async function listenLoopbackCallback(input: {
         ),
       ),
     );
-  }, input.timeoutMs);
-  timer.unref?.();
+  });
 
   const address = server.address();
   if (typeof address === "object" && address !== null) {
@@ -161,14 +172,103 @@ interface TokenReply {
 /** 令牌端点一次请求最多等多久，`createNodeMcpAuthPort` 的 `requestTimeoutMs` 可改。 */
 const DEFAULT_TOKEN_REQUEST_TIMEOUT_MS = 30_000;
 
+/** 令牌端点 JSON 响应体上界（`L5` 防 OOM）：真实 OAuth 响应远小于 256 KiB。 */
+const MAX_TOKEN_RESPONSE_BYTES = 256 * 1024;
+
+async function assertTokenEndpointSafe(endpoint: string): Promise<string> {
+  // 与 Host 同口径：拦截云元数据（169.254.169.254 / 100.100.100.200 / fd00:ec2::254）、私网、危险 scheme、嵌入式凭据；
+  // 放行公网 HTTPS 与本机回环（本地 OAuth 服务与测试桩）。
+  const checked = checkNetworkTarget(endpoint, { loopback: true });
+  const url = new URL(checked.url);
+  const bare = url.hostname.startsWith("[") && url.hostname.endsWith("]") ? url.hostname.slice(1, -1) : url.hostname;
+  const literal = /^\d{1,3}(?:\.\d{1,3}){3}$/.test(bare) || bare.includes(":");
+  if (!literal) {
+    let resolved: readonly { readonly address: string }[];
+    try {
+      resolved = await lookup(bare, { all: true, verbatim: true });
+    } catch {
+      throw createPrologueError(
+        "MCP_AUTH_FAILED",
+        "The token endpoint could not be reached; nothing was stored.",
+      );
+    }
+    assertResolvedAddressesArePublic(
+      url.hostname,
+      resolved.map((one) => one.address),
+      { loopback: isLoopbackHost(url.hostname) },
+      url.protocol === "http:",
+    );
+  }
+  return checked.url;
+}
+
+async function readBoundedText(response: Response, maxBytes: number): Promise<string> {
+  const declared = response.headers.get("content-length");
+  if (declared !== null) {
+    const length = Number(declared);
+    if (Number.isFinite(length) && length > maxBytes) {
+      await response.body?.cancel().catch(() => undefined);
+      throw createPrologueError(
+        "MCP_AUTH_FAILED",
+        `The token endpoint response exceeded ${maxBytes} bytes; nothing was stored.`,
+      );
+    }
+  }
+  const reader = response.body?.getReader();
+  if (reader === undefined) {
+    const buffer = await response.arrayBuffer();
+    if (buffer.byteLength > maxBytes) {
+      throw createPrologueError(
+        "MCP_AUTH_FAILED",
+        `The token endpoint response exceeded ${maxBytes} bytes; nothing was stored.`,
+      );
+    }
+    return new TextDecoder().decode(buffer);
+  }
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const next = await reader.read();
+      if (next.done) break;
+      total += next.value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw createPrologueError(
+          "MCP_AUTH_FAILED",
+          `The token endpoint response exceeded ${maxBytes} bytes; nothing was stored.`,
+        );
+      }
+      chunks.push(next.value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(merged);
+}
+
 async function postForm(
   endpoint: string,
   form: Readonly<Record<string, string>>,
   timeoutMs: number,
 ): Promise<TokenReply> {
+  const safeEndpoint = await assertTokenEndpointSafe(endpoint);
+  const controller = new AbortController();
+  let timedOut = false;
+  const disarm = armBoundedTimeout(timeoutMs, () => {
+    timedOut = true;
+    controller.abort();
+  });
   let response: Response;
+  let bodyText: string;
   try {
-    response = await fetch(endpoint, {
+    response = await fetch(safeEndpoint, {
       method: "POST",
       headers: {
         "content-type": "application/x-www-form-urlencoded",
@@ -180,20 +280,28 @@ async function postForm(
        * 原样重发到另一个地址；令牌端点要换地方得由 App 改配置，不由对方一个跳转说了算。
        */
       redirect: "error",
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: controller.signal,
     });
+    bodyText = await readBoundedText(response, MAX_TOKEN_RESPONSE_BYTES);
   } catch (error) {
+    if (isPrologueError(error)) throw error;
     // 不回显表单：里面有授权码、校验串，可能还有 client secret。
     throw createPrologueError(
       "MCP_AUTH_FAILED",
-      (error as { name?: unknown } | undefined)?.name === "TimeoutError"
+      timedOut
         ? `The token endpoint did not answer within ${timeoutMs}ms; nothing was stored.`
         : "The token endpoint could not be reached; nothing was stored.",
     );
+  } finally {
+    disarm();
   }
   let parsed: TokenReply;
   try {
-    parsed = (await response.json()) as TokenReply;
+    const raw: unknown = JSON.parse(bodyText);
+    if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+      throw new Error("not an object");
+    }
+    parsed = raw as TokenReply;
   } catch {
     throw createPrologueError(
       "MCP_AUTH_FAILED",
@@ -201,11 +309,14 @@ async function postForm(
     );
   }
   if (typeof parsed.error === "string") {
+    const safeError = redactPublicText(parsed.error).slice(0, 120);
+    const safeDesc =
+      typeof parsed.error_description === "string"
+        ? redactPublicText(parsed.error_description).slice(0, 300)
+        : undefined;
     throw createPrologueError(
       "MCP_AUTH_FAILED",
-      `The token endpoint refused: ${parsed.error}${
-        typeof parsed.error_description === "string" ? ` — ${parsed.error_description}` : ""
-      }`,
+      `The token endpoint refused: ${safeError}${safeDesc === undefined ? "" : ` — ${safeDesc}`}`,
     );
   }
   if (typeof parsed.access_token !== "string" || parsed.access_token.length === 0) {

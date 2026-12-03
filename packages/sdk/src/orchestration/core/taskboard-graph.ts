@@ -15,7 +15,14 @@ export const prune = (held: Held): readonly string[] => {
   if (held.keepFinished === undefined) return [];
   const nodes = held.order.map((id) => held.nodes.get(id) as TaskNode);
   const active = nodes.filter((node) => !isTerminal(node.state));
+  const activeIds = new Set(active.map((node) => node.id));
   const waitedOn = new Set(active.flatMap((node) => (node.parent === undefined ? node.dependsOn : [...node.dependsOn, node.parent])));
+  // 活跃父步骤底下未弃置（`abandoned === undefined`）的失败子步骤必须保留，防止绕过 `moveTo("succeeded")` 失败子步骤守卫。
+  for (const node of nodes) {
+    if (node.state === "failed" && node.abandoned === undefined && node.parent !== undefined && activeIds.has(node.parent)) {
+      waitedOn.add(node.id);
+    }
+  }
   const finished = nodes.filter((node) => isTerminal(node.state) && !waitedOn.has(node.id));
   const drop = new Set(finished.slice(0, Math.max(0, finished.length - held.keepFinished)).map((node) => node.id));
   if (drop.size < 1) return [];
@@ -29,8 +36,14 @@ export const prune = (held: Held): readonly string[] => {
   }
   for (const id of held.order) {
     const node = held.nodes.get(id) as TaskNode;
-    if (node.dependsOn.some((dep) => drop.has(dep))) {
-      held.nodes.set(id, { ...node, dependsOn: node.dependsOn.filter((dep) => !drop.has(dep)) });
+    const dropDeps = node.dependsOn.some((dep) => drop.has(dep));
+    const dropParent = node.parent !== undefined && drop.has(node.parent);
+    if (dropDeps || dropParent) {
+      held.nodes.set(id, {
+        ...node,
+        ...(dropParent ? { parent: undefined } : {}),
+        ...(dropDeps ? { dependsOn: node.dependsOn.filter((dep) => !drop.has(dep)) } : {}),
+      });
     }
   }
   return [...drop];

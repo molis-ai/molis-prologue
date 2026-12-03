@@ -1,5 +1,6 @@
 import { createPrologueError } from "../../kernel/core/index.js";
 import { validateExternal, type ConditionCheckers } from "./external-checks.js";
+import { isSafeRegexSource } from "./safe-regex.js";
 import { judgeWait, type WaitSources, type WaitLimits, type HeldWait, type WaitCondition, type ConditionObservation, type WaitState } from "./waits.js";
 const invalid = (message: string): never => { throw createPrologueError("WAIT_CONDITION_INVALID", message); };
 const STEP_NEEDS_RECONCILIATION = "the step needs reconciliation";
@@ -172,6 +173,6 @@ function createObserver(sources: WaitSources) {
 }
 
 function pattern(match: string | undefined): RegExp | undefined {
-  if (match === undefined) return undefined;
+  if (match === undefined || !isSafeRegexSource(match)) return undefined;
   try { return new RegExp(match); } catch { return undefined; }
 }

@@ -131,10 +131,15 @@ describe("终态分包", () => {
     }
   });
 
-  it("公开入口只从各模块 api/ 转出", () => {
+  it("公开入口只从各模块 api/ 转出；平台子入口（node.ts / tauri.ts）只从 api/ 或 plugin/ 转出且不碰 core/", () => {
+    const rootFiles = readdirSync(SRC)
+      .filter((name) => name.endsWith(".ts") && statSync(join(SRC, name)).isFile())
+      .sort();
+    expect(rootFiles, "src 根下只允许既定公开入口文件").toEqual(["experimental.ts", "index.ts", "node.ts", "tauri.ts"]);
+
     for (const file of ["index.ts", "experimental.ts"]) {
       const entry = readFileSync(join(SRC, file), "utf8");
-      const specifiers = [...entry.matchAll(/from "([^"]+)"/g)].map((m) => m[1] ?? "");
+      const specifiers = ts.preProcessFile(entry, true, true).importedFiles.map((one) => one.fileName);
       expect(specifiers.length, `${file} 不应为空入口`).toBeGreaterThan(0);
       for (const specifier of specifiers) {
         expect(
@@ -143,6 +148,26 @@ describe("终态分包", () => {
         ).toBe(true);
         const owner = specifier.split("/")[1] ?? "";
         expect(TERMINAL.includes(owner as (typeof TERMINAL)[number]), `${owner} 不在终态清单内`).toBe(true);
+      }
+    }
+
+    for (const file of ["node.ts", "tauri.ts"]) {
+      const entry = readFileSync(join(SRC, file), "utf8");
+      const specifiers = ts.preProcessFile(entry, true, true).importedFiles.map((one) => one.fileName);
+      expect(specifiers.length, `平台子入口 ${file} 不应为空入口`).toBeGreaterThan(0);
+      for (const specifier of specifiers) {
+        expect(
+          /^\.\/[a-z-]+\/(?:api\/index|plugin\/[a-z0-9-]+)\.js$/.test(specifier),
+          `平台子入口 ${file} 不得引用 ${specifier}；只能从 ./<模块>/api/index.js 或 ./<模块>/plugin/<文件>.js 转出`,
+        ).toBe(true);
+        const owner = specifier.split("/")[1] ?? "";
+        expect(TERMINAL.includes(owner as (typeof TERMINAL)[number]), `${owner} 不在终态清单内`).toBe(true);
+        if (file === "tauri.ts") {
+          expect(
+            /(?:^|\/|-)(?:node)(?:\.js|-|$)/.test(specifier),
+            `桌面子入口 tauri.ts 不得引用 Node 实现 ${specifier}`,
+          ).toBe(false);
+        }
       }
     }
   });

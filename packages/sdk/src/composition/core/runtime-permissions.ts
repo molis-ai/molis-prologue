@@ -6,6 +6,7 @@
  * 链在**准备那一刻**问一次，定在那一笔上落盘；没有 `origin.run` 的（App 直接准备）用 Runtime 级那一份；属于某一跑却
  * 查不到的不拿 Runtime 级身份顶替。`origin` 只用来查表，不是认人的依据。SDK 绝不自己拼 principal。
  */
+import { redactPublicText } from "../../kernel/core/index.js";
 import type { AuditEntry } from "../../observability/core/index.js";
 import type { Run } from "../../session/core/index.js";
 import type { ScopedStorage } from "../../runtime/core/index.js";
@@ -56,6 +57,8 @@ export interface RunPermissions {
    * 父跑自己说不出是谁时孩子也说不出（回 `undefined`，不落盘）。
    */
   rememberChild(parentRun: string | undefined, child: { readonly kind: "subagent" | "fork"; readonly session: string }): PermissionIdentity | undefined;
+  /** 会话被清除或临时会话释放时回收内存映射与盘上孩子身份记录，避免永久泄漏。 */
+  forgetSession(session: string): Promise<void>;
   /** 重启后把孩子会话的身份读回来（`createRuntime` 读回落盘状态时一次）。读不成的那一条当没有。 */
   hydrate(): Promise<void>;
   /** `shutdown` 时退订 App 的撤销（订阅在链收下接线时发生，即 `createRuntime` 时一次）。 */
@@ -76,12 +79,26 @@ export function createRunPermissions(
   const runs = new Map<string, { readonly identity: PermissionIdentity | undefined; readonly rootId: string | undefined }>();
   /** 孩子会话 → 派出时定下的身份（`undefined`：父跑当时就说不出是谁）。 */
   const children = new Map<string, PermissionIdentity | undefined>();
-  /** 还在后台写的孩子身份（写完自己出表）；关机封闭存储前等它们。 */
+  /** 还在后台写/删的孩子身份（完成自己出表）；关机封闭存储前等它们。 */
   const writing = new Set<Promise<void>>();
+  /** 按会话 id 串行化孩子身份落盘与清除，杜绝在飞写盖回已清除记录。 */
+  const perSession = new Map<string, Promise<void>>();
+  const runForSession = (session: string, task: () => Promise<void>): Promise<void> => {
+    const prev = perSession.get(session) ?? Promise.resolve();
+    const tracked = prev.then(task, task).finally(() => {
+      if (perSession.get(session) === tracked) perSession.delete(session);
+      writing.delete(tracked);
+    });
+    perSession.set(session, tracked);
+    writing.add(tracked);
+    return tracked;
+  };
   let unsubscribe: (() => void) | undefined;
   const storeChild = async (session: string, identity: PermissionIdentity): Promise<void> => {
+    if (children.get(session) !== identity) return;
     try {
       const current = await store.get({ kind: CHILD_IDENTITY_KIND, id: session });
+      if (children.get(session) !== identity) return;
       await store.commit({
         kind: CHILD_IDENTITY_KIND,
         id: session,
@@ -90,8 +107,9 @@ export function createRunPermissions(
       });
     } catch (error) {
       // 本进程里照样认它；重启后这条孩子会话说不出是谁（按「问人」），不会拿 Runtime 级身份顶替。
+      const reason = redactPublicText((error as Error | undefined)?.message ?? "unknown reason").slice(0, 200);
       ledger.push({ seq: ledger.length + 1, kind: "permission-record-failed",
-        detail: `The identity of child session ${session} could not be stored: ${(error as Error | undefined)?.message ?? "unknown reason"}` });
+        detail: `The identity of child session ${session} could not be stored: ${reason}` });
     }
   };
   return {
@@ -139,11 +157,20 @@ export function createRunPermissions(
         : given.deriveIdentity === undefined ? parent : frozenIdentity(given.deriveIdentity(parent, child));
       children.set(child.session, identity);
       if (identity !== undefined) {
-        const write = storeChild(child.session, identity);
-        writing.add(write);
-        void write.finally(() => writing.delete(write));
+        void runForSession(child.session, () => storeChild(child.session, identity));
       }
       return identity;
+    },
+    forgetSession: async (session) => {
+      children.delete(session);
+      await runForSession(session, async () => {
+        if (children.has(session)) return;
+        try {
+          await store.discard({ kind: CHILD_IDENTITY_KIND, id: session });
+        } catch {
+          // 存储已关闭或记录已清理时不再阻断会话释放/清除流程。
+        }
+      });
     },
     hydrate: async () => {
       let cursor: string | undefined;

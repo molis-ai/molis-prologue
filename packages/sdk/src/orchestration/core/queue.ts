@@ -236,6 +236,7 @@ export function createLocalQueue(deps: QueueDeps): LocalQueue {
    */
   const ROW_VERSION = 1;
   let disarm: (() => void) | undefined;
+  let detached = false;
   const retryDelayMs = retryBackoff(deps.retry);
 
   const view = (one: Held): QueuedTask => ({
@@ -278,6 +279,9 @@ export function createLocalQueue(deps: QueueDeps): LocalQueue {
   const rearm = (nowMs: number): void => {
     disarm?.();
     disarm = undefined;
+    if (detached) {
+      return;
+    }
     let soonest: number | undefined;
     for (const one of held.values()) {
       if (one.state !== "queued") {
@@ -473,16 +477,53 @@ export function createLocalQueue(deps: QueueDeps): LocalQueue {
               one.state = "cancelled";
               return false;
             }
+            const nextDueAtMs = failedAt + retryDelayMs(one.attempts);
+            // 先在 resolving 保护下完成落盘，再更新内存态与重挂定时器，消除与并发 cancel()/tick() 写盘竞态。
+            settled = true;
+            const landing = save({ ...one, state: "queued", dueAtMs: nextDueAtMs });
+            resolving.set(one.ref.id, landing);
+            try {
+              await landing;
+            } catch (saveError) {
+              // 若开跑本身未落盘（盘上仍是 queued），内存对齐回盘上状态；若盘上已是 running，不假装已回 queued 也不重挂定时器。
+              if (unsaved) one.state = "queued";
+              throw saveError;
+            } finally {
+              if (resolving.get(one.ref.id) === landing) resolving.delete(one.ref.id);
+            }
+            if (control.signal.aborted) {
+              // 重试落盘期间被叫停：立即按取消落盘，不重挂定时器。
+              const cancelLanding = save({ ...one, state: "cancelled" });
+              resolving.set(one.ref.id, cancelLanding);
+              try {
+                await cancelLanding;
+              } finally {
+                if (resolving.get(one.ref.id) === cancelLanding) resolving.delete(one.ref.id);
+              }
+              one.state = "cancelled";
+              return false;
+            }
             one.state = "queued";
-            one.dueAtMs = failedAt + retryDelayMs(one.attempts);
-            rearm(failedAt); // 立刻按它重挂，不等同一轮里慢的那几条。
+            one.dueAtMs = nextDueAtMs;
+            running.delete(one.ref.id);
+            rearm(failedAt); // 落盘成功后再立刻按它重挂，不等同一轮里慢的那几条。
             return false;
           }
           one.state = "failed";
           return false;
         } finally {
-          running.delete(one.ref.id);
-          if (!settled) await save(one);
+          if (!settled) {
+            const landing = save(one);
+            resolving.set(one.ref.id, landing);
+            running.delete(one.ref.id);
+            try {
+              await landing;
+            } finally {
+              if (resolving.get(one.ref.id) === landing) resolving.delete(one.ref.id);
+            }
+          } else {
+            running.delete(one.ref.id);
+          }
         }
       });
       rearm(nowMs);
@@ -490,6 +531,7 @@ export function createLocalQueue(deps: QueueDeps): LocalQueue {
     },
 
     detachTimers(): void {
+      detached = true;
       disarm?.();
       disarm = undefined;
     },

@@ -25,11 +25,13 @@ export async function runtimeShutdown(
     | "mcpShutdown"
     | "mcp"
     | "subagentRegistry"
+    | "sessionTreeEdges"
     | "heartbeats"
     | "queue"
     | "modelResponses"
     | "settleDetachedSurfaces"
     | "clockMs"
+    | "delivery"
     | "background"
     | "waits"
     | "checkLane"
@@ -58,7 +60,8 @@ export async function runtimeShutdown(
   const shutdownWork = (async (): Promise<ShutdownReceipt> => {
     try {
       const parked = await parkWaitingRuns({
-        live, liveRuns: scope.liveRuns, runSeals: scope.runSeals, effects, subagents: subagentRegistry, background,
+        live, liveRuns: scope.liveRuns, runSeals: scope.runSeals, effects, subagents: subagentRegistry,
+        sessionTreeEdges: scope.sessionTreeEdges, background,
         boards: scope.boards, store: scope.store, parked: scope.parkedRuns, ledgerFailures: scope.ledgerFailures,
       });
       waits.close();
@@ -105,6 +108,7 @@ export async function runtimeShutdown(
         await Promise.resolve();
         await subagentRegistry.flush();
         await scope.runPermissions?.flush();
+        await scope.delivery.flush().catch(() => undefined);
         await background.flush().catch(() => undefined);
         await scope.flushExports();
       } finally {

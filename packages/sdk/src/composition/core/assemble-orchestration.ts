@@ -42,6 +42,7 @@ import { createContinuationDriver } from "../../orchestration/core/index.js";
 import { createContinuationMaterial } from "../../delivery/core/index.js";
 import type { ConditionCheckers } from "../../orchestration/core/index.js";
 import { createParkedRuns } from "../../orchestration/core/index.js";
+import { releaseSessionPackBinding } from "../../scenario-pack/core/index.js";
 import type { Effect, EffectChain, Pending } from "../../effect-policy/core/index.js";
 
 /**
@@ -246,7 +247,7 @@ export function assembleSessionState(
     | "input"
     | "random"
     | "receipt"
-    | "store" | "sessionPacks" | "sessionDynamicTools" | "subagentLineage" | "subagentParents"
+    | "store" | "sessionPacks" | "providedExecutorNames" | "runtime" | "sessionDynamicTools" | "subagentLineage" | "subagentParents" | "runPermissions"
     | "runtimeConfig"
   >,
 ): Pick<
@@ -273,7 +274,24 @@ export function assembleSessionState(
    * 投递用它判「收件人存在且有权」。**按身份隔离的存储已经保证了
    * 打不开别人的 Session**，所以这里只需要「见过没见过」。
    */
-  const sessionLifecycle = createSessionLifecycle({ onEphemeralReleased: (id) => { scope.sessionPacks.delete(id); scope.sessionDynamicTools.delete(id); scope.subagentLineage.delete(id); scope.subagentParents.delete(id); } });
+  const sessionLifecycle = createSessionLifecycle({
+    onEphemeralReleased: (id) => {
+      const releasedPack = scope.sessionPacks.get(id);
+      scope.sessionPacks.delete(id);
+      if (releasedPack !== undefined) {
+        releaseSessionPackBinding({
+          released: releasedPack,
+          remaining: scope.sessionPacks.values(),
+          providedExecutorNames: scope.providedExecutorNames,
+          characters: scope.runtime.characters,
+        });
+      }
+      scope.sessionDynamicTools.delete(id);
+      scope.subagentLineage.delete(id);
+      scope.subagentParents.delete(id);
+      void scope.runPermissions?.forgetSession(id);
+    },
+  });
   const knownSessions = new Set<string>();
   /**
    * 这一次进程里还没对外发布终态的 Run。
@@ -403,6 +421,7 @@ export function assembleDeliveryAndWaits(
     | "subagentParents"
     | "sessionTreeEdges"
     | "sessionLinks"
+    | "runPermissions"
     | "ledgerFailures"
     | "runtime"
     | "receipt"
@@ -614,6 +633,7 @@ export function assembleDeliveryAndWaits(
   const purgeOrchestrationRecords: RuntimeScope["purgeOrchestrationRecords"] = async (ref, current) => {
     await waitOwner.purgeSession(ref, current);
     await scope.sessionLinks.purge(ref.id, current);
+    await scope.runPermissions?.forgetSession(ref.id);
   };
   return {
     checkLane, notifier, delivery, clockMs, background,

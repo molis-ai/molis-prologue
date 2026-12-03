@@ -299,45 +299,15 @@ export async function openMcpStdio(input: {
 
   const reader = createFrameReader();
 
-  /**
-   * 对方向人要一份表单。
-   *
-   * **这一层只负责把话接过来、把答案送回去**：读成有界表单、进等人
-   * 账本、等人答，全在 `mcp/core/elicit` 和等人账本那一侧。没接
-   * `onElicit` 就是不支持——那时**明着回一句拒绝**，不是沉默：
-   * 对方那一笔在等回答，不答它会一直等到自己超时。
-   */
-  const answerElicitation = async (asked: {
-    readonly id: string | number;
-    readonly params: unknown;
-  }): Promise<void> => {
-    let reply: ElicitReply;
-    try {
-      if (input.onElicit === undefined) {
-        throw createPrologueError(
-          "MCP_ELICIT_UNSUPPORTED",
-          "This connection has nobody to ask.",
-        );
-      }
-      reply = await input.onElicit(readElicitRequest(asked.params));
-    } catch {
-      /*
-       * 读不成、没人可问、人拒绝了——**对方看到的都是「没给」**。
-       *
-       * 不把失败原因回过去：那句话里可能有我们这边的细节，而对方
-       * 只需要知道这一次没拿到。
-       */
-      reply = { action: "decline" };
-    }
-    if (!closed) {
-      await input.port.writeInteractive({
-        sessionId: opened.sessionId,
-        text: `${JSON.stringify(elicitResponse(asked.id, reply))}\n`,
-      }).catch(() => undefined);
-    }
-  };
-  /** 已经收到、还没被人认领的帧。按 id 找。 */
+  /** 已经收到、还没被人认领的帧。按 id 找；只收仍在飞的请求。 */
   const arrived = new Map<number, JsonRpcFrame>();
+  const inFlightIds = new Set<number>();
+  const activeRequestAborts = new Set<AbortController>();
+  const sessionEnded = new AbortController();
+  let activeElicits = 0;
+  let elicitPauseStartedAt: number | undefined;
+  let pausedTotalMs = 0;
+  const onElicitEnd = new Set<() => void>();
   let cursor = 0;
   let nextId = 1;
   let closed = false;
@@ -355,6 +325,93 @@ export async function openMcpStdio(input: {
   /** 断过之后，到下一个换行之前的字节都属于被切坏的那一行：丢掉。 */
   let skipping = false;
 
+  const totalPausedAt = (atMs: number): number =>
+    pausedTotalMs + (elicitPauseStartedAt === undefined ? 0 : Math.max(0, atMs - elicitPauseStartedAt));
+
+  const notifyElicitEnd = (): void => {
+    const callbacks = [...onElicitEnd];
+    onElicitEnd.clear();
+    for (const notify of callbacks) notify();
+  };
+
+  /**
+   * 对方向人要一份表单。
+   *
+   * **这一层只负责把话接过来、把答案送回去**：读成有界表单、进等人
+   * 账本、等人答，全在 `mcp/core/elicit` 和等人账本那一侧。没接
+   * `onElicit` 就是不支持——那时**明着回一句拒绝**，不是沉默：
+   * 对方那一笔在等回答，不答它会一直等到自己超时。
+   */
+  const answerElicitation = async (asked: {
+    readonly id: string | number;
+    readonly params: unknown;
+  }): Promise<void> => {
+    const elicitAbort = new AbortController();
+    const watchers = [...activeRequestAborts];
+    const cleanups: (() => void)[] = [];
+    const abortElicit = (): void => {
+      if (!elicitAbort.signal.aborted) elicitAbort.abort();
+    };
+    if (closed || sessionEnded.signal.aborted) {
+      abortElicit();
+    } else {
+      sessionEnded.signal.addEventListener("abort", abortElicit, { once: true });
+      cleanups.push(() => sessionEnded.signal.removeEventListener("abort", abortElicit));
+      if (watchers.length > 0) {
+        const checkWatchers = (): void => {
+          if (watchers.every((one) => one.signal.aborted)) abortElicit();
+        };
+        for (const watcher of watchers) {
+          watcher.signal.addEventListener("abort", checkWatchers, { once: true });
+          cleanups.push(() => watcher.signal.removeEventListener("abort", checkWatchers));
+        }
+        checkWatchers();
+      }
+    }
+    try {
+      let reply: ElicitReply;
+      try {
+        if (input.onElicit === undefined) {
+          throw createPrologueError(
+            "MCP_ELICIT_UNSUPPORTED",
+            "This connection has nobody to ask.",
+          );
+        }
+        const callElicit: (
+          request: ElicitRequest,
+          call: { readonly signal: AbortSignal },
+        ) => Promise<ElicitReply> = input.onElicit;
+        reply = await callElicit(readElicitRequest(asked.params), { signal: elicitAbort.signal });
+      } catch {
+        /*
+         * 读不成、没人可问、人拒绝了——**对方看到的都是「没给」**。
+         *
+         * 不把失败原因回过去：那句话里可能有我们这边的细节，而对方
+         * 只需要知道这一次没拿到。
+         */
+        reply = { action: "decline" };
+      }
+      if (!closed && !elicitAbort.signal.aborted) {
+        await input.port.writeInteractive({
+          sessionId: opened.sessionId,
+          text: `${JSON.stringify(elicitResponse(asked.id, reply))}\n`,
+        }).catch(() => undefined);
+      }
+    } finally {
+      for (const cleanup of cleanups) cleanup();
+      const endedAt = activeElicits === 1 ? await input.now().catch(() => undefined) : undefined;
+      activeElicits -= 1;
+      if (activeElicits === 0) {
+        if (elicitPauseStartedAt !== undefined) {
+          const stopAt = endedAt ?? elicitPauseStartedAt;
+          pausedTotalMs += Math.max(0, stopAt - elicitPauseStartedAt);
+          elicitPauseStartedAt = undefined;
+        }
+        notifyElicitEnd();
+      }
+    }
+  };
+
   const announceClosed = (): void => {
     if (announcedClosed) return;
     announcedClosed = true;
@@ -364,6 +421,10 @@ export async function openMcpStdio(input: {
   const close = async (): Promise<void> => {
     if (closeJob !== undefined) return closeJob;
     closed = true;
+    sessionEnded.abort();
+    inFlightIds.clear();
+    arrived.clear();
+    notifyElicitEnd();
     closeJob = input.port.closeInteractive(opened.sessionId).catch(() => undefined).then(() => { announceClosed(); });
     return closeJob;
   };
@@ -397,15 +458,23 @@ export async function openMcpStdio(input: {
       }
       if (text.length > 0) {
         const read = reader.push(text);
-        for (const frame of read.frames) arrived.set(frame.id, frame);
+        for (const frame of read.frames) {
+          if (inFlightIds.has(frame.id)) arrived.set(frame.id, frame);
+        }
         for (const line of read.others) {
           const asked = readServerRequest(line);
           if (asked === undefined || !isElicitRequest(asked)) continue;
+          if (activeElicits === 0) {
+            elicitPauseStartedAt = await input.now();
+          }
+          activeElicits += 1;
           void answerElicitation(asked);
         }
       }
       if (slice.done) {
         closed = true;
+        sessionEnded.abort();
+        notifyElicitEnd();
         announceClosed();
       }
       return slice.stdout.length > 0 || slice.stderr.length > 0 || slice.done;
@@ -418,19 +487,56 @@ export async function openMcpStdio(input: {
    * 这一笔等这一次读，**最多等到它自己的期限**：读是共享的，等多久由发起那次读的那一笔定，剩得少的这一笔搭上一次
    * 长的读，对方一直不吭声时就要等到那次读回来才发现自己早到期了。所以各自拿自己剩下的时间和那次读赛跑：
    * 读先回来照常（`true` 读到了东西 / `false` 空手而回），自己的期限先到就回 `"due"`，那次读留给别的等着的那几笔。
+   * 请求取消 / 结算立刻撤表；等人答征求期间停表，答完后按剩余期限继续计。
    */
-  const pumpUntil = (remaining: number): Promise<boolean | "due"> =>
-    new Promise((resolve, reject) => {
-      const disarm = armBoundedTimeout(remaining, () => resolve("due"), { keepAlive: true });
-      pump(remaining).then(
-        (got) => { disarm(); resolve(got); },
-        (error: unknown) => { disarm(); reject(error); },
+  const pumpUntil = (
+    remaining: number,
+    signal: AbortSignal,
+    pauseForElicit: boolean,
+  ): Promise<boolean | "due" | "ended" | "elicit-ended"> => {
+    if (signal.aborted) return Promise.resolve("ended");
+    return new Promise((resolve, reject) => {
+      let done = false;
+      let disarm: (() => void) | undefined;
+      const finish = (cb: () => void): void => {
+        if (done) return;
+        done = true;
+        disarm?.();
+        signal.removeEventListener("abort", onAbort);
+        onElicitEnd.delete(onElicitDone);
+        cb();
+      };
+      const onAbort = (): void => finish(() => resolve("ended"));
+      const onElicitDone = (): void => finish(() => resolve("elicit-ended"));
+      signal.addEventListener("abort", onAbort, { once: true });
+      if (pauseForElicit) {
+        onElicitEnd.add(onElicitDone);
+      } else {
+        disarm = armBoundedTimeout(remaining, () => finish(() => resolve("due")), { keepAlive: true });
+      }
+      pump(pauseForElicit ? timeoutMs : remaining).then(
+        (got) => finish(() => resolve(got)),
+        (error: unknown) => finish(() => reject(error)),
       );
     });
+  };
 
-  /** 空手而回之后歇一下（见 `EMPTY_READ_BACKOFF_MS`）。 */
-  const backOff = (ms: number): Promise<void> =>
-    new Promise((resolve) => { armBoundedTimeout(ms, resolve, { keepAlive: true }); });
+  /** 空手而回之后歇一下（见 `EMPTY_READ_BACKOFF_MS`）。请求结束时立刻撤表。 */
+  const backOff = (ms: number, signal: AbortSignal): Promise<void> => {
+    if (signal.aborted) return Promise.resolve();
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = (): void => {
+        if (done) return;
+        done = true;
+        disarm();
+        signal.removeEventListener("abort", finish);
+        resolve();
+      };
+      const disarm = armBoundedTimeout(ms, finish, { keepAlive: true });
+      signal.addEventListener("abort", finish, { once: true });
+    });
+  };
 
   const handshakeLost = (method: string): ReturnType<typeof createPrologueError> =>
     method === "initialize" || !ready
@@ -462,6 +568,8 @@ export async function openMcpStdio(input: {
     let sealed = false;
     let cancelJob: Promise<void> | undefined;
     let abortError: unknown | undefined;
+    const requestEnded = new AbortController();
+    activeRequestAborts.add(requestEnded);
     let resolve!: (result: Readonly<Record<string, unknown>>) => void;
     let reject!: (error: unknown) => void;
     const promise = new Promise<Readonly<Record<string, unknown>>>((res, rej) => {
@@ -469,12 +577,20 @@ export async function openMcpStdio(input: {
       reject = rej;
     });
 
+    const releaseRequest = (): void => {
+      inFlightIds.delete(built.id);
+      arrived.delete(built.id);
+      activeRequestAborts.delete(requestEnded);
+      if (!requestEnded.signal.aborted) requestEnded.abort();
+    };
+
     const settle = (next: StdioReply): void => {
       if (settled) {
         return;
       }
       settled = true;
       sealed = true;
+      releaseRequest();
       if (next.ok) {
         resolve(next.result);
       } else {
@@ -511,6 +627,7 @@ export async function openMcpStdio(input: {
       abortError ??= error ?? cancelledAfterSend(built.method);
       if (cancelJob === undefined) {
         sealed = true;
+        releaseRequest();
         cancelJob = input.port
           .writeInteractive({
             sessionId: opened.sessionId,
@@ -530,12 +647,14 @@ export async function openMcpStdio(input: {
         if (mcpControlAborted(control) || closed) { await abortThis(); return; }
         invokeMcpSyncCheck(lease?.assertCurrent);
         const gapsAtSend = gaps;
+        inFlightIds.add(built.id);
         await input.port.writeInteractive({ sessionId: opened.sessionId, text: encodeFrame(built) });
         sent = true;
         lease?.onDispatched?.();
         if (mcpControlAborted(control) || closed) { await abortThis(); return; }
 
-        const deadline = (await input.now()) + timeoutMs;
+        const startAt = await input.now();
+        const startPaused = totalPausedAt(startAt);
         while (!settled) {
           // 别的请求那次读可能已经把这一条的答复取回来了：先看一眼，再去读。
           const frame = arrived.get(built.id);
@@ -569,7 +688,9 @@ export async function openMcpStdio(input: {
             });
             break;
           }
-          if ((await input.now()) >= deadline) {
+          const nowMs = await input.now();
+          const elapsed = Math.max(0, (nowMs - startAt) - Math.max(0, totalPausedAt(nowMs) - startPaused));
+          if (activeElicits === 0 && elapsed >= timeoutMs) {
             await abortThis(
               sent && ready && built.method !== "initialize"
                 ? unknownMcpResult(
@@ -585,16 +706,18 @@ export async function openMcpStdio(input: {
             );
             break;
           }
-          const remaining = Math.max(1, deadline - (await input.now()));
-          const got = await pumpUntil(remaining);
+          const remaining = Math.max(1, timeoutMs - elapsed);
+          const got = await pumpUntil(remaining, requestEnded.signal, activeElicits > 0);
+          if (got === "ended" || sealed) break;
           if (got === false) {
             // 空手而回：到点了，或者这个窗口不认 `waitMs`、当场就回。后者不能变成一圈不让出的空转。
-            await backOff(Math.min(remaining, EMPTY_READ_BACKOFF_MS));
+            await backOff(Math.min(remaining, EMPTY_READ_BACKOFF_MS), requestEnded.signal);
           }
         }
       } catch (error) {
         finish({ ok: false, error });
       } finally {
+        releaseRequest();
         stopListening();
       }
     })();

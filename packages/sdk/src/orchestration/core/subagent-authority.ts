@@ -45,10 +45,39 @@ function touchesAuthority(boards: RunBoard, binding: Pick<RunBinding, "board" | 
  */
 export async function watchSubagentAuthority(boards: RunBoard, run: Run, assertCurrent?: () => void, binding?: Pick<RunBinding, "board" | "node">): Promise<void> {
   if (assertCurrent === undefined) return;
-  const stop = boards.subscribe((event) => {
+  if (isTerminalRunState(run.state)) {
+    assertCurrent();
+    return;
+  }
+  let stopped = false;
+  let unsubBoard: (() => void) | undefined;
+  let unsubRun: (() => void) | undefined;
+  const stop = (): void => {
+    if (stopped) return;
+    stopped = true;
+    unsubBoard?.();
+    unsubRun?.();
+  };
+  unsubBoard = boards.subscribe((event) => {
     if (binding !== undefined && !touchesAuthority(boards, binding, event)) return;
-    try { assertCurrent(); } catch { void run.cancel(); }
+    try {
+      assertCurrent();
+    } catch {
+      stop();
+      void run.cancel().catch(() => undefined);
+    }
   });
-  run.subscribe(() => { if (isTerminalRunState(run.state)) stop(); });
-  try { assertCurrent(); } catch (error) { await run.cancel(); throw error; }
+  unsubRun = run.subscribe(() => {
+    if (isTerminalRunState(run.state)) stop();
+  });
+  if (isTerminalRunState(run.state)) {
+    stop();
+  }
+  try {
+    assertCurrent();
+  } catch (error) {
+    stop();
+    await run.cancel().catch(() => undefined);
+    throw error;
+  }
 }

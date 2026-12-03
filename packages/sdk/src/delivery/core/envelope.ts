@@ -319,18 +319,43 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
   const byKey = new Map<string, string>();
   const listeners = new Set<(event: EnvelopeEvent) => void>();
   const scope = { kind: "global" } as const;
-  let writes: Promise<void> = Promise.resolve();
-  let failed: unknown;
+  interface WriteBatch {
+    tail: Promise<void>;
+    readonly errors: unknown[];
+  }
+  let writeBatch: WriteBatch = { tail: Promise.resolve(), errors: [] };
+  const writeSeq = new Map<string, number>();
+  const cloneHeld = (entry: Held): Held => ({
+    ...entry,
+    lateReplies: [...entry.lateReplies],
+    history: [...entry.history],
+  });
   /** Changes are kept in the order they happen; `flush` says when, and surfaces a write that failed. */
-  const keep = (entry: Held): void => {
+  const keep = (entry: Held, previous: Held | undefined): void => {
     const store = input.store;
     if (store === undefined) return;
+    const seq = (writeSeq.get(entry.ref.id) ?? 0) + 1;
+    writeSeq.set(entry.ref.id, seq);
+    const batch = writeBatch;
     const value: StoredEnvelope = { id: entry.ref.id, input: entry.input, body: entry.body, hops: entry.hops,
       expiresAtMs: entry.expiresAtMs, sentAtMs: entry.sentAtMs, state: entry.state, lateReplies: [...entry.lateReplies], history: [...entry.history],
       contentDigest: entry.contentDigest };
-    writes = writes.then(() => store.put({ scope, id: entry.ref.id, version: 1, shape: 1, value })).then(
+    batch.tail = batch.tail.then(() => store.put({ scope, id: entry.ref.id, version: 1, shape: 1, value })).then(
       () => undefined,
-      (error: unknown) => { failed ??= error; },
+      (error: unknown) => {
+        batch.errors.push(error);
+        // 写盘失败且尚未被更新的写入覆盖时，回滚内存态与盘上一致。
+        if (writeSeq.get(entry.ref.id) === seq) {
+          if (previous === undefined) {
+            held.delete(entry.ref.id);
+            if (byKey.get(entry.input.idempotencyKey) === entry.ref.id) {
+              byKey.delete(entry.input.idempotencyKey);
+            }
+          } else {
+            held.set(entry.ref.id, previous);
+          }
+        }
+      },
     );
   };
   const announce = (event: EnvelopeEvent): void => {
@@ -339,8 +364,8 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
     }
   };
   /** Keep and tell of a state change. */
-  const moved = (entry: Held, envelope: Envelope): Envelope => {
-    keep(entry);
+  const moved = (entry: Held, envelope: Envelope, previous: Held): Envelope => {
+    keep(entry, previous);
     announce({ type: "state", envelope });
     return envelope;
   };
@@ -360,11 +385,13 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
       nowMs !== undefined && !TERMINAL.includes(entry.state) && !(entry.state === "accepted" && entry.input.kind === "inject") && nowMs >= entry.expiresAtMs
         ? "expired"
         : entry.state;
-    if (state === "expired" && entry.state !== "expired") {
+    const justExpired = state === "expired" && entry.state !== "expired";
+    const beforeExpire = justExpired ? cloneHeld(entry) : undefined;
+    if (justExpired) {
       entry.state = "expired";
       note(entry, "expired", nowMs ?? entry.expiresAtMs);
     }
-    return {
+    const snapshot: Envelope = {
       ref: entry.ref,
       to: entry.input.to,
       from: entry.input.from,
@@ -383,6 +410,12 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
       sentAtMs: entry.sentAtMs,
       ...(entry.input.scope === undefined ? {} : { scope: { ...entry.input.scope } }),
     };
+    if (justExpired) {
+      // 延迟过期同样落盘并广播，防止重启复活及让 WaitRegistry 收到过期事件。
+      keep(entry, beforeExpire);
+      announce({ type: "state", envelope: snapshot });
+    }
+    return snapshot;
   };
 
   const entryOf = (ref: ExactRef<"envelope">): Held => {
@@ -473,7 +506,7 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
       }
       held.set(entry.ref.id, entry);
       byKey.set(request.idempotencyKey, entry.ref.id);
-      keep(entry);
+      keep(entry, undefined);
       const sent = view(entry, nowMs);
       announce({ type: "sent", envelope: sent });
       return sent;
@@ -492,8 +525,9 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
           `That envelope is ${current.state}; it cannot be marked delivered.`,
         );
       }
+      const before = cloneHeld(entry);
       note(entry, detail?.event ?? "delivered", nowMs, detail, undefined, "delivered");
-      return moved(entry, view(entry, nowMs));
+      return moved(entry, view(entry, nowMs), before);
     },
 
     respond(ref, accepted, nowMs, detail): Envelope {
@@ -506,9 +540,10 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
           `That envelope is ${current.state}; the recipient cannot answer it now.`,
         );
       }
+      const before = cloneHeld(entry);
       // **接受不是完成。** 接受之后事情才开始做。
       note(entry, detail?.event ?? (accepted ? "accepted" : "rejected"), nowMs, detail, undefined, accepted ? "accepted" : "rejected");
-      return moved(entry, view(entry, nowMs));
+      return moved(entry, view(entry, nowMs), before);
     },
 
     complete(ref, nowMs, detail): Envelope {
@@ -521,22 +556,27 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
           `That envelope is already ${current.state}; it cannot complete.`,
         );
       }
+      const before = cloneHeld(entry);
       note(entry, detail?.event ?? "completed", nowMs, detail, undefined, "completed");
-      return moved(entry, view(entry, nowMs));
+      return moved(entry, view(entry, nowMs), before);
     },
 
     cancel(ref, detail, nowMs): Envelope {
       const entry = entryOf(ref);
-      // Idempotent: an envelope that already ended is given back as it is, nothing noted and nothing undone.
-      if (TERMINAL.includes(entry.state)) return view(entry);
+      // Idempotent: an envelope that already ended (including past its TTL) is given back as it is.
+      const current = view(entry, nowMs);
+      if (TERMINAL.includes(current.state)) return current;
+      const before = cloneHeld(entry);
       note(entry, detail?.event ?? "cancelled", nowMs ?? entry.history.at(-1)?.atMs ?? entry.sentAtMs, detail, undefined, "cancelled");
-      return moved(entry, view(entry));
+      return moved(entry, view(entry), before);
     },
 
     record(ref, detail, nowMs): Envelope {
       const entry = entryOf(ref);
-      note(entry, detail.event, nowMs, detail, TERMINAL.includes(view(entry, nowMs).state) ? true : undefined);
-      return moved(entry, view(entry, nowMs));
+      const late = TERMINAL.includes(view(entry, nowMs).state) ? true : undefined;
+      const before = cloneHeld(entry);
+      note(entry, detail.event, nowMs, detail, late);
+      return moved(entry, view(entry, nowMs), before);
     },
 
     recordLate(ref, note): Envelope {
@@ -547,8 +587,9 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
           "That envelope is still open; answer it instead of recording a late reply.",
         );
       }
+      const before = cloneHeld(entry);
       entry.lateReplies.push(scrub(note).slice(0, 500));
-      return moved(entry, view(entry));
+      return moved(entry, view(entry), before);
     },
 
     inboxOf(session): readonly Envelope[] {
@@ -577,18 +618,40 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
     async hydrate(): Promise<void> {
       if (input.store === undefined) return;
       for (const row of await input.store.list(scope)) {
-        const value = row.value;
-        held.set(value.id, restoredEnvelope(value));
-        byKey.set(value.input.idempotencyKey, value.id);
+        try {
+          const value = row.value;
+          if (
+            value === null ||
+            typeof value !== "object" ||
+            typeof value.id !== "string" ||
+            value.input === null ||
+            typeof value.input !== "object" ||
+            typeof value.input.idempotencyKey !== "string"
+          ) {
+            continue;
+          }
+          const restored = restoredEnvelope(value);
+          held.set(value.id, restored);
+          byKey.set(value.input.idempotencyKey, value.id);
+        } catch {
+          // 单条损坏信封行隔离跳过，不炸毁其余信封恢复。
+        }
       }
     },
 
     async flush(): Promise<void> {
-      await writes;
-      if (failed !== undefined) {
-        const error = failed;
-        failed = undefined;
-        throw error;
+      const batch = writeBatch;
+      let seenTail = batch.tail;
+      await seenTail;
+      while (batch.tail !== seenTail) {
+        seenTail = batch.tail;
+        await seenTail;
+      }
+      if (writeBatch === batch) {
+        writeBatch = { tail: Promise.resolve(), errors: [] };
+      }
+      if (batch.errors.length > 0) {
+        throw batch.errors[0];
       }
     },
   };

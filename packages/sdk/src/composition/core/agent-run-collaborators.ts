@@ -12,7 +12,7 @@ import { createSubagentTracker } from "../../orchestration/core/index.js";
 import type { SessionPackBinding } from "../../scenario-pack/core/index.js";
 import { type ModelEvent, type ModelMessage, assertParamsSupported } from "../../model/core/index.js";
 import { createEvidenceLedger } from "../../observability/core/index.js";
-import { createPrologueError, mintRef } from "../../kernel/core/index.js";
+import { armBoundedTimeout, createPrologueError, mintRef } from "../../kernel/core/index.js";
 import { type Run, isTerminalRunState } from "../../session/core/index.js";
 import { type AgentContextOptions, type SteerInput, createAgentControl, createTodoList } from "../../agent/core/index.js";
 import { objectiveJudge, subagentDispatcher } from "./surfaces.js";
@@ -159,13 +159,16 @@ export function wireRunCollaborators(
      * 「现在几点」**从 Host 的钟读**，不直取系统时钟——`untilMs` 才对得上账。
      */
     maxSleepMs: config.agent.sleep.maxMs,
-    onSleep: async (ms) => {
+    onSleep: async (ms, wake?: () => void) => {
       const nowMs = (await scope.runtime.readClock()).wallTimeMs;
-      const timer = setTimeout(() => {
-        if (control.state === "sleeping") control.resume();
-      }, ms);
-      timer.unref?.();
-      return { nowMs };
+      const disarm = armBoundedTimeout(ms, () => {
+        if (wake !== undefined) {
+          wake();
+        } else if (control.state === "sleeping") {
+          control.resume();
+        }
+      });
+      return { nowMs, disarm };
     },
   }, {
     // 带进来的那几条开场即在上下文里：撤不回来，第一段被留下的回复读到它们。会话已知的键起头键表。
