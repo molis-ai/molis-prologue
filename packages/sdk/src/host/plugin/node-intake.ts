@@ -248,6 +248,24 @@ export class NodeIntake {
     const key = randomBytes(32);
     let written = 0;
     let sink: number | undefined;
+    const closeSink = (): void => {
+      if (sink !== undefined) {
+        const fd = sink;
+        sink = undefined;
+        try {
+          closeSync(fd);
+        } catch {
+          // 关闭失败不掩盖原始错误。
+        }
+      }
+    };
+    const removeTemp = (): void => {
+      try {
+        rmSync(temp, { force: true });
+      } catch {
+        // 清理失败不掩盖原始错误，也不泄漏宿主机路径。
+      }
+    };
     try {
       sink = openSync(temp, "w", 0o600);
       for (;;) {
@@ -266,24 +284,26 @@ export class NodeIntake {
       fsyncSync(sink);
     } catch {
       key.fill(0);
-      rmSync(temp, { force: true });
+      // 先关句柄再删临时文件，避免 Windows 上 EBUSY 泄漏路径并残留 `.partial`。
+      closeSink();
+      removeTemp();
       throw createPrologueError("RESOURCE_INTAKE_DENIED", "The file could not be taken in.");
     } finally {
-      if (sink !== undefined) closeSync(sink);
+      closeSink();
       closeSync(opened.handle);
     }
 
     const digest = hash.digest("hex");
     if (digest !== held.digest || written !== held.byteLength) {
       key.fill(0);
-      rmSync(temp, { force: true });
+      removeTemp();
       throw createPrologueError("RESOURCE_INTAKE_DENIED", "That file changed after its intake source was issued; nothing was taken in.");
     }
     try {
       renameSync(temp, target);
     } catch {
       key.fill(0);
-      rmSync(temp, { force: true });
+      removeTemp();
       throw createPrologueError("RESOURCE_INTAKE_DENIED", "The file could not be taken in.");
     }
     this.sources.delete(input.source.id);
@@ -433,6 +453,24 @@ export class NodeIntake {
     const target = this.file("published", input.stageId);
     const temp = `${target}.partial`;
     let sink: number | undefined;
+    const closeSink = (): void => {
+      if (sink !== undefined) {
+        const fd = sink;
+        sink = undefined;
+        try {
+          closeSync(fd);
+        } catch {
+          // 关闭失败不掩盖原始错误。
+        }
+      }
+    };
+    const removeTemp = (): void => {
+      try {
+        rmSync(temp, { force: true });
+      } catch {
+        // 清理失败不掩盖原始错误，也不泄漏宿主机路径。
+      }
+    };
     try {
       sink = openSync(temp, "w", 0o600);
       let written = 0;
@@ -447,21 +485,21 @@ export class NodeIntake {
       fsyncSync(sink);
     } catch {
       key.fill(0);
-      rmSync(temp, { force: true });
+      // 先关句柄再删临时文件，避免 Windows 上 EBUSY 泄漏路径并残留 `.partial`。
+      closeSink();
+      removeTemp();
       throw createPrologueError(
         "RESOURCE_INTAKE_DENIED",
         "This step's window picture could not be held, so nothing was sent.",
       );
     } finally {
-      if (sink !== undefined) {
-        closeSync(sink);
-      }
+      closeSink();
     }
     try {
       renameSync(temp, target);
     } catch {
       key.fill(0);
-      rmSync(temp, { force: true });
+      removeTemp();
       throw createPrologueError(
         "RESOURCE_INTAKE_DENIED",
         "This step's window picture could not be held, so nothing was sent.",

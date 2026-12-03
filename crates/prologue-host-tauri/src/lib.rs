@@ -740,6 +740,8 @@ fn workspace_start_background(
     // 后台没有超时那一档：它就是「不等」。参数留着是为了和前台同形，
     // 少一个键会让线上两条路的形状对不上。
     let _ = timeout_ms;
+    // 先检只读沙箱姿态再解析 cwd，避免只读态探测目录存在性；立即放锁，spawn 时由 Processes 再持锁。
+    drop(crate::sandbox::write_access(&state.sandbox)?);
     let dir = crate::workspace::resolve_for_write(&root_ref, &cwd, &state.roots)?;
     let id = command_id.unwrap_or_else(|| format!("bg-{}", uuid::Uuid::new_v4()));
     let options = SpawnOptions {
@@ -798,6 +800,7 @@ fn workspace_open_interactive(
     grants: Option<CommandGrants>,
     state: State<'_, HostState>,
 ) -> Result<serde_json::Value, HostError> {
+    drop(crate::sandbox::write_access(&state.sandbox)?);
     let dir = crate::workspace::resolve_for_write(&root_ref, &cwd, &state.roots)?;
     let id = command_id.unwrap_or_else(|| format!("pty-{}", uuid::Uuid::new_v4()));
     let held = state.processes.open_interactive_with_grants(
@@ -962,6 +965,7 @@ async fn workspace_run_command(
     grants: Option<CommandGrants>,
     state: State<'_, HostState>,
 ) -> Result<CommandReceipt, HostError> {
+    drop(crate::sandbox::write_access(&state.sandbox)?);
     let dir = crate::workspace::resolve_for_write(&root_ref, &cwd, &state.roots)?;
     let processes = Arc::clone(&state.processes);
     let options = SpawnOptions {
@@ -1064,6 +1068,7 @@ async fn credential_write(
     secret: Vec<u8>,
     state: State<'_, HostState>,
 ) -> Result<CredentialSnapshot, HostError> {
+    let secret = Zeroizing::new(secret);
     let service = state.credential_service;
     let lock = Arc::clone(&state.credential_write);
     tauri::async_runtime::spawn_blocking(move || {
@@ -1085,6 +1090,7 @@ async fn credential_replace(
     expected_version: Option<u64>,
     state: State<'_, HostState>,
 ) -> Result<CredentialSnapshot, HostError> {
+    let secret = Zeroizing::new(secret);
     let service = state.credential_service;
     let lock = Arc::clone(&state.credential_write);
     tauri::async_runtime::spawn_blocking(move || {
@@ -1137,7 +1143,7 @@ async fn credential_inspect(
             .await
             .map_err(|_| {
                 HostError::new(
-                    "CREDENTIAL_WRITE_FAILED",
+                    "HOST_RESPONSE_INVALID",
                     "The credential inspect task did not finish.",
                 )
             })?;
@@ -1646,14 +1652,16 @@ async fn model_network_execute(
             return finish_network(&on_frame, "cancelled");
         }
         let status = response.status();
-        if !status.is_success() {
+        let retry_verdict = (!status.is_success()).then(|| {
             // 只认对方自己说的。400 这类是请求本身不对，重发一百次也一样。
-            let verdict = RetryVerdict::from_response(
+            RetryVerdict::from_response(
                 status.as_u16(),
-                response.headers().get(reqwest::header::RETRY_AFTER).and_then(|value| value.to_str().ok()),
-            );
-            set_retry(&state, &handle.id, verdict)?;
-        }
+                response
+                    .headers()
+                    .get(reqwest::header::RETRY_AFTER)
+                    .and_then(|value| value.to_str().ok()),
+            )
+        });
         if let (Some(limit), Some(declared)) = (max_response_bytes, response.content_length())
             && declared > limit
         {
@@ -1663,6 +1671,9 @@ async fn model_network_execute(
             ));
         }
         if with_response {
+            if let Some(verdict) = retry_verdict {
+                set_retry(&state, &handle.id, verdict)?;
+            }
             let info = read_response_info(&response, channel)?;
             on_frame
                 .send(ModelNetworkTransportEvent::Response { info })
@@ -1681,8 +1692,10 @@ async fn model_network_execute(
                 }
                 RejectionOutcome::Error(error) => {
                     // 429 但对方明确是配额/余额耗尽（insufficient_quota）：不是瞬态限流，不再盲目重试。
-                    if error.detail().provider_reason == Some(ProviderReason::QuotaExceeded) {
-                        set_retry(&state, &handle.id, RetryVerdict::default())?;
+                    if let Some(verdict) = retry_verdict
+                        && error.detail().provider_reason != Some(ProviderReason::QuotaExceeded)
+                    {
+                        set_retry(&state, &handle.id, verdict)?;
                     }
                     Err(error)
                 }
@@ -1859,13 +1872,18 @@ async fn provider_rejection(
 #[tauri::command]
 fn model_network_cancel(
     handle: ModelNetworkHandle,
+    failed: Option<bool>,
     state: State<'_, HostState>,
 ) -> Result<(), HostError> {
     let mut calls = state
         .calls
         .lock()
         .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Host state is poisoned."))?;
-    calls.cancel(&handle.id);
+    if failed == Some(true) {
+        calls.fail_before_dispatch(&handle.id);
+    } else {
+        calls.cancel(&handle.id);
+    }
     Ok(())
 }
 
@@ -2177,8 +2195,14 @@ async fn workspace_read_bytes(
     state: State<'_, HostState>,
 ) -> Result<WorkspaceBytesWire, HostError> {
     let roots = Arc::clone(&state.roots);
-    let read = tauri::async_runtime::spawn_blocking(move || {
-        workspace::read_bytes(root_ref, path, offset, length, &roots)
+    tauri::async_runtime::spawn_blocking(move || {
+        let read = workspace::read_bytes(root_ref, path, offset, length, &roots)?;
+        Ok(WorkspaceBytesWire {
+            bytes: BASE64.encode(&read.bytes),
+            total_bytes: read.total_bytes,
+            digest: read.digest,
+            media_type: read.media_type,
+        })
     })
     .await
     .map_err(|_| {
@@ -2186,13 +2210,7 @@ async fn workspace_read_bytes(
             "WORKSPACE_READ_FAILED",
             "The workspace byte read task did not finish.",
         )
-    })??;
-    Ok(WorkspaceBytesWire {
-        bytes: BASE64.encode(&read.bytes),
-        total_bytes: read.total_bytes,
-        digest: read.digest,
-        media_type: read.media_type,
-    })
+    })?
 }
 
 fn current_platform() -> &'static str {

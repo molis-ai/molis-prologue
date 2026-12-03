@@ -11,6 +11,7 @@ import {
 import {
   HOST_CAPABILITIES,
   HOST_PROTOCOL_MAJOR,
+  normalizeSandboxGrants,
 } from "../core/index.js";
 import type { NetworkAllowance } from "../core/index.js";
 import { TauriStorage } from "./tauri-storage.js";
@@ -239,7 +240,7 @@ export function createTauriHost(): PrologueHost {
         stdin: request.stdin ?? null,
         timeoutMs: request.timeoutMs,
         commandId: request.commandId ?? null,
-        grants: request.grants ?? null,
+        grants: request.grants === undefined ? null : normalizeSandboxGrants(request.grants),
       });
       if (typeof raw !== "object" || raw === null || typeof (raw as { commandId?: unknown }).commandId !== "string") {
         throw createPrologueError("HOST_RESPONSE_INVALID", "Background handle was invalid.");
@@ -381,7 +382,7 @@ export function createTauriHost(): PrologueHost {
         envAllowlist: [...request.envAllowlist],
         envWithoutUserinfo: [...(request.envWithoutUserinfo ?? [])],
         commandId: request.commandId ?? null,
-        grants: request.grants ?? null,
+        grants: request.grants === undefined ? null : normalizeSandboxGrants(request.grants),
       });
       if (typeof raw !== "object" || raw === null || typeof (raw as { sessionId?: unknown }).sessionId !== "string") {
         throw createPrologueError("HOST_RESPONSE_INVALID", "Interactive handle was invalid.");
@@ -485,8 +486,8 @@ export function createTauriHost(): PrologueHost {
         stdin: request.stdin ?? null,
         timeoutMs: request.timeoutMs,
         commandId: request.commandId ?? null,
-        // 点名的声明跟着过线；Rust 侧再核绝对路径，报 `absent` 的它也不假装放开了什么。
-        grants: request.grants ?? null,
+        // 点名的声明跟着过线；先经同套正规化核验，Rust 侧再核，报 `absent` 的它也不假装放开了什么。
+        grants: request.grants === undefined ? null : normalizeSandboxGrants(request.grants),
       });
       return readCommandReceipt(raw);
     },

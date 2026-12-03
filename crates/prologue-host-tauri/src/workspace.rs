@@ -165,11 +165,22 @@ fn path_hits_hard_sensitive(root: &Path, full: &Path) -> bool {
 fn open_regular_file(target: &Path) -> Result<(fs::File, u64), HostError> {
     #[cfg(unix)]
     use std::os::unix::fs::OpenOptionsExt;
+    #[cfg(windows)]
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+
+    #[cfg(windows)]
+    const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+    #[cfg(windows)]
+    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    #[cfg(windows)]
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400;
 
     let mut options = fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
     options.custom_flags(libc::O_NOFOLLOW);
+    #[cfg(windows)]
+    options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS);
 
     let handle = options.open(target).map_err(|error| {
         // ELOOP 专指「最后一段是符号链接」，那是逃逸尝试而不是找不到。
@@ -184,6 +195,13 @@ fn open_regular_file(target: &Path) -> Result<(fs::File, u64), HostError> {
     let meta = handle
         .metadata()
         .map_err(|_| HostError::new("WORKSPACE_READ_FAILED", "Could not inspect the file."))?;
+    #[cfg(windows)]
+    if (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+        return Err(HostError::new(
+            "ROOT_PATH_DENIED",
+            "Path is outside the authorized root.",
+        ));
+    }
     if meta.is_dir() {
         // **换 list，不是这条路径坏了。**
         return Err(HostError::new(

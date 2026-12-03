@@ -9,6 +9,7 @@ import {
   readFileSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,15 +17,23 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createNodeHost } from "../src/node.js";
+import { classifyProviderRejection } from "../src/host/core/network-guard.js";
 import { normalizeSandboxGrants } from "../src/host/core/sandbox-grants.js";
 import { commandEnv } from "../src/host/plugin/node-command-env.js";
+import {
+  inspectRegularBytesWithFlags,
+  NodeCheckpoints,
+  snapshotToBytes,
+} from "../src/host/plugin/node-checkpoints.js";
 import { NodeIntake } from "../src/host/plugin/node-intake.js";
 import { createNodeLeases } from "../src/host/plugin/node-lease.js";
 import { openNodeLog } from "../src/host/plugin/node-log.js";
 import { createOutboundTransport } from "../src/host/plugin/node-outbound.js";
+import { NodeProcesses } from "../src/host/plugin/node-processes.js";
 import { NodeWorkspace } from "../src/host/plugin/node-workspace.js";
 import { createTauriHost } from "../src/host/plugin/tauri.js";
-import { PLUGIN } from "../src/host/plugin/tauri-ipc.js";
+import { createTauriModelDispatch } from "../src/host/plugin/tauri-model-network.js";
+import { PLUGIN, type TauriIpc } from "../src/host/plugin/tauri-ipc.js";
 import type { SandboxGrants } from "../src/host/core/index.js";
 
 const mockInvoke = vi.fn();
@@ -558,7 +567,7 @@ describe("P2: binary changePath/rewind, ghost checkpoints, O_NOFOLLOW, intake, l
       ).rejects.toMatchObject({ code: "PATCH_APPLY_FAILED" });
       await expect(
         host.changePath({ rootRef: root, path: "ro/a.txt" }),
-      ).rejects.toBeDefined();
+      ).rejects.toMatchObject({ code: "PATCH_APPLY_FAILED" });
     } finally {
       chmodSync(join(project, "ro"), 0o755);
     }
@@ -698,5 +707,383 @@ describe("P2: binary changePath/rewind, ghost checkpoints, O_NOFOLLOW, intake, l
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+});
+
+describe("R2 host audit fixes (#2, #3, #4, #6, #7, #8, #9, #10, #11, #12)", () => {
+  it("#2 node-lease: does not delete unreadable/EISDIR/in-flight 0-byte leases and never leaks raw host paths", async () => {
+    if (process.getuid?.() === 0) return;
+    const dir = makeTemp("prologue-r2-lease-");
+    const now = Date.now();
+    const leases = createNodeLeases({ directory: dir, holder: "holder-a", now: () => now });
+
+    // Unreadable live lease (EACCES): must fail STORAGE_UNAVAILABLE and leave the file intact.
+    const resourceA = "patch:/unreadable.ts";
+    const stemA = createHash("sha256").update(resourceA).digest("hex");
+    const fileA = join(dir, `${stemA}.lease`);
+    const payloadA = JSON.stringify({ resource: resourceA, holder: "other", leaseId: "l-other", expiresAtMs: now + 60_000 });
+    writeFileSync(fileA, payloadA, "utf8");
+    chmodSync(fileA, 0o000);
+    try {
+      await expect(leases.acquire(resourceA, 10_000)).rejects.toMatchObject({ code: "STORAGE_UNAVAILABLE" });
+      expect(existsSync(fileA)).toBe(true);
+    } finally {
+      chmodSync(fileA, 0o644);
+    }
+    expect(readFileSync(fileA, "utf8")).toBe(payloadA);
+
+    // Directory at `<stem>.lease` (EISDIR): must fail STORAGE_UNAVAILABLE and never delete it.
+    const resourceDir = "patch:/eisdir.ts";
+    const stemDir = createHash("sha256").update(resourceDir).digest("hex");
+    const dirPath = join(dir, `${stemDir}.lease`);
+    mkdirSync(dirPath);
+    await expect(leases.acquire(resourceDir, 10_000)).rejects.toMatchObject({ code: "STORAGE_UNAVAILABLE" });
+    expect(existsSync(dirPath)).toBe(true);
+
+    // Fresh 0-byte `.lease` file (wx write window): treated as in-flight LEASE_HELD and NOT deleted.
+    const resourceEmpty = "patch:/inflight-empty.ts";
+    const stemEmpty = createHash("sha256").update(resourceEmpty).digest("hex");
+    const emptyFile = join(dir, `${stemEmpty}.lease`);
+    writeFileSync(emptyFile, "");
+    await expect(leases.acquire(resourceEmpty, 10_000)).rejects.toMatchObject({ code: "LEASE_HELD" });
+    expect(existsSync(emptyFile)).toBe(true);
+
+    // Once past the grace window, a stale 0-byte `.lease` file recovers cleanly.
+    const past = new Date(Date.now() - 10_000);
+    utimesSync(emptyFile, past, past);
+    const recovered = await leases.acquire(resourceEmpty, 10_000);
+    expect(recovered.resource).toBe(resourceEmpty);
+    await leases.release(recovered.id);
+
+    // `chmod 0o000` directory: `finally` rmSync error must not escape or leak host path.
+    const lockedDir = makeTemp("prologue-r2-lease-locked-");
+    const lockedLeases = createNodeLeases({ directory: lockedDir, holder: "holder-locked", now: () => now });
+    chmodSync(lockedDir, 0o000);
+    try {
+      const err = await lockedLeases.acquire("res-locked", 10_000).then(
+        () => null,
+        (e: unknown) => e as { code?: string; message?: string; safeMessage?: string },
+      );
+      expect(err?.code).toBe("STORAGE_UNAVAILABLE");
+      expect(`${err?.message ?? ""}${err?.safeMessage ?? ""}`).not.toContain(lockedDir);
+    } finally {
+      chmodSync(lockedDir, 0o755);
+    }
+  });
+
+  it("#3 node-checkpoints: Windows fallback (noFollowFlag=0) rejects symlinks with ROOT_PATH_DENIED", () => {
+    const dir = makeTemp("prologue-r2-win-symlink-");
+    const real = join(dir, "real.txt");
+    const link = join(dir, "link.txt");
+    writeFileSync(real, "content", "utf8");
+    symlinkSync(real, link);
+
+    expect(() => inspectRegularBytesWithFlags(link, 0)).toThrowError(
+      expect.objectContaining({ code: "ROOT_PATH_DENIED" }),
+    );
+    const ok = inspectRegularBytesWithFlags(real, 0);
+    expect(ok).toEqual({ exists: true, bytes: Buffer.from("content", "utf8") });
+  });
+
+  it("#4 sandbox-grants: rejects invalid UNC server/share segments and Tauri host validates upfront", async () => {
+    for (const bad of [
+      "\\\\server\\..\\secret",
+      "\\\\..\\..\\Windows\\System32",
+      "\\\\server\\.",
+      "\\\\.\\pipe\\secret",
+      "\\\\?\\C:\\Windows",
+      "\\\\\\server\\share",
+      "\\\\server\\\\share",
+      "\\\\server",
+    ]) {
+      expect(() =>
+        normalizeSandboxGrants({ paths: [{ path: bad, access: "read" }] }),
+      ).toThrowError(expect.objectContaining({ code: "COMMAND_DENIED" }));
+    }
+
+    mockInvoke.mockResolvedValue({});
+    (globalThis as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = { invoke: mockInvoke };
+    const host = createTauriHost();
+    const rootRef = { kind: "authorized-root" as const, id: "r1", revision: 1 as const };
+    await expect(
+      host.runCommand({
+        rootRef,
+        executable: "echo",
+        argv: ["hi"],
+        cwd: ".",
+        envAllowlist: [],
+        timeoutMs: 1000,
+        grants: { paths: [{ path: "\\\\server\\..\\secret", access: "read" }] },
+      }),
+    ).rejects.toMatchObject({ code: "COMMAND_DENIED" });
+    expect(mockInvoke).not.toHaveBeenCalled();
+  });
+
+  it("#6 node-processes: openInteractive clears released set and runCommand rejects duplicate active id during cancel teardown", async () => {
+    const project = makeTemp("prologue-r2-proc-");
+    const store = makeTemp("prologue-r2-proc-store-");
+    const workspace = new NodeWorkspace([store]);
+    const root = workspace.authorize(project).ref;
+    const procs = new NodeProcesses(
+      (id, rel, opt) => workspace.resolveForWrite(id, rel, opt),
+      (id, rel) => workspace.resolveScript(id, rel),
+      4096,
+    );
+
+    // Create enough background output (> 8 * 4096 bytes) to force `retired-id` out of `background` into `released`.
+    const retired = await procs.startBackground({
+      rootRef: root,
+      executable: "node",
+      argv: ["-e", "process.stdout.write('x'.repeat(4000))"],
+      cwd: ".",
+      envAllowlist: ["PATH"],
+      timeoutMs: 5_000,
+      commandId: "retired-id",
+    });
+    await procs.waitBackground(retired.commandId);
+    for (let i = 0; i < 10; i += 1) {
+      const filler = await procs.startBackground({
+        rootRef: root,
+        executable: "node",
+        argv: ["-e", "process.stdout.write('y'.repeat(4000))"],
+        cwd: ".",
+        envAllowlist: ["PATH"],
+        timeoutMs: 5_000,
+        commandId: `filler-${i}`,
+      });
+      await procs.waitBackground(filler.commandId);
+    }
+    await expect(procs.readBackground("retired-id", 0)).rejects.toMatchObject({
+      safeMessage: expect.stringContaining("output was released"),
+    });
+
+    // Reusing `retired-id` for openInteractive must clear `released`.
+    await procs.openInteractive({
+      rootRef: root,
+      executable: "node",
+      argv: ["-e", "process.stdin.resume()"],
+      cwd: ".",
+      envAllowlist: ["PATH"],
+      timeoutMs: 5_000,
+      commandId: "retired-id",
+    });
+    await procs.closeInteractive("retired-id");
+    const last = await procs.readBackground("retired-id", 0);
+    expect(last.done).toBe(true);
+    await expect(procs.readBackground("retired-id", 0)).rejects.toMatchObject({
+      safeMessage: "There is no background command by that id.",
+    });
+
+    // Cancelling an active background command sets `running[id].cancelled = true` while still in teardown;
+    // duplicate runCommand with same id must reject COMMAND_FAILED (not silently return `{ cancelled: true }`).
+    const bg = await procs.startBackground({
+      rootRef: root,
+      executable: "node",
+      argv: ["-e", "setTimeout(() => {}, 10000)"],
+      cwd: ".",
+      envAllowlist: ["PATH"],
+      timeoutMs: 10_000,
+      commandId: "teardown-dup",
+    });
+    const cancelling = procs.cancelCommand(bg.commandId);
+    await expect(
+      procs.runCommand({
+        rootRef: root,
+        executable: "node",
+        argv: ["-e", "process.exit(0)"],
+        cwd: ".",
+        envAllowlist: ["PATH"],
+        timeoutMs: 5_000,
+        commandId: bg.commandId,
+      }),
+    ).rejects.toMatchObject({
+      code: "COMMAND_FAILED",
+      safeMessage: "That command identity is already in use.",
+    });
+    await cancelling;
+    const receipt = await procs.waitBackground(bg.commandId);
+    expect(receipt.cancelled).toBe(true);
+  });
+
+  it("#7 node-checkpoints: strict decodeBase64 rejects corrupt snapshots and remember() writes disk before memory", async () => {
+    expect(() => snapshotToBytes({ base64: "not!valid@base64!!!" })).toThrowError(
+      expect.objectContaining({ code: "PATCH_APPLY_FAILED" }),
+    );
+
+    const project = makeTemp("prologue-r2-cp-proj-");
+    const cpDir = makeTemp("prologue-r2-cp-dir-");
+    const workspace = new NodeWorkspace([cpDir]);
+    const root = workspace.authorize(project).ref;
+    const identity = new NodeCheckpoints((id, rel) => workspace.resolveForWrite(id, rel), cpDir).identityFor(root.id);
+    writeFileSync(
+      join(cpDir, "cp-bad-b64.json"),
+      JSON.stringify({
+        id: "cp-bad-b64",
+        directoryIdentity: identity,
+        takenAtMs: 1,
+        before: [["a.bin", { base64: "not!valid@base64!!!" }]],
+      }),
+      "utf8",
+    );
+    const hydrated = new NodeCheckpoints((id, rel) => workspace.resolveForWrite(id, rel), cpDir);
+    expect(await hydrated.listCheckpoints(root.id)).toEqual([]);
+
+    if (process.getuid?.() !== 0) {
+      const roCpDir = makeTemp("prologue-r2-cp-ro-");
+      const checkpoints = new NodeCheckpoints((id, rel) => workspace.resolveForWrite(id, rel), roCpDir);
+      chmodSync(roCpDir, 0o555);
+      try {
+        expect(() =>
+          checkpoints.remember({
+            id: "cp-ghost",
+            directoryIdentity: identity,
+            sessionId: undefined,
+            runId: undefined,
+            takenAtMs: 2,
+            before: new Map([["a.txt", "hello"]]),
+          }),
+        ).toThrowError(expect.objectContaining({ code: "PATCH_APPLY_FAILED" }));
+        expect(checkpoints.get("cp-ghost")).toBeUndefined();
+        expect(await checkpoints.listCheckpoints(root.id)).toEqual([]);
+      } finally {
+        chmodSync(roCpDir, 0o755);
+      }
+    }
+  });
+
+  it("#8 node-mutation: changePath failure wraps in PATCH_APPLY_FAILED without path leak and deduplicates self-move", async () => {
+    const project = makeTemp("prologue-r2-mut-");
+    const store = makeTemp("prologue-r2-mut-store-");
+    writeFileSync(join(project, "a.txt"), "hello", "utf8");
+    const host = createNodeHost({ storageRoot: store });
+    await host.declareSandbox({ posture: "workspace-write" });
+    const root = (await host.authorizeRoot({ path: project })).ref;
+
+    const selfMove = await host.changePath({ rootRef: root, path: "a.txt", to: "./a.txt" });
+    const preview = await host.previewRewind({ rootRef: root, checkpointId: selfMove.checkpointId });
+    expect(preview.files).toHaveLength(1);
+
+    if (process.getuid?.() !== 0) {
+      mkdirSync(join(project, "ro"));
+      writeFileSync(join(project, "ro", "b.txt"), "x", "utf8");
+      chmodSync(join(project, "ro"), 0o555);
+      try {
+        const err = await host.changePath({ rootRef: root, path: "ro/b.txt" }).then(
+          () => null,
+          (e: unknown) => e as { code?: string; message?: string; safeMessage?: string },
+        );
+        expect(err?.code).toBe("PATCH_APPLY_FAILED");
+        expect(`${err?.message ?? ""}${err?.safeMessage ?? ""}`).not.toContain(project);
+      } finally {
+        chmodSync(join(project, "ro"), 0o755);
+      }
+    }
+  });
+
+  it("#9 node-intake: closes sink before removing temp on stage/holdBytes write failure without leaking host paths", async () => {
+    const project = makeTemp("prologue-r2-intake-");
+    const store = makeTemp("prologue-r2-intake-store-");
+    writeFileSync(join(project, "a.txt"), "hello", "utf8");
+    const workspace = new NodeWorkspace([store]);
+    const root = workspace.authorize(project).ref;
+    const intake = new NodeIntake(workspace, store);
+
+    const source = await intake.open({ rootRef: root, path: "a.txt", maxBytes: 1024 });
+    // Force `seal()` to throw while `sink` is open so we exercise catch -> closeSink -> removeTemp.
+    vi.spyOn(intake as unknown as { seal: () => Buffer }, "seal").mockImplementation(() => {
+      throw new Error("boom-seal");
+    });
+
+    const stageErr = await intake.stage({ source: source.ref, stageId: "s-fail" }).then(
+      () => null,
+      (e: unknown) => e as { code?: string; message?: string; safeMessage?: string },
+    );
+    expect(stageErr?.code).toBe("RESOURCE_INTAKE_DENIED");
+    expect(`${stageErr?.message ?? ""}${stageErr?.safeMessage ?? ""}`).not.toContain(store);
+
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+    const holdErr = await intake.holdBytes({ stageId: "h-fail", bytes: png }).then(
+      () => null,
+      (e: unknown) => e as { code?: string; message?: string; safeMessage?: string },
+    );
+    expect(holdErr?.code).toBe("RESOURCE_INTAKE_DENIED");
+    expect(`${holdErr?.message ?? ""}${holdErr?.safeMessage ?? ""}`).not.toContain(store);
+
+    // Verify no `.partial` files left behind in intake directory.
+    const intakeRoot = join(store, "intake");
+    const walkPartials = (d: string): string[] =>
+      readdirSync(d, { withFileTypes: true }).flatMap((entry) => {
+        const p = join(d, entry.name);
+        if (entry.isDirectory()) return walkPartials(p);
+        return entry.name.endsWith(".partial") ? [p] : [];
+      });
+    expect(walkPartials(intakeRoot)).toEqual([]);
+  });
+
+  it("#10 tauri-model-network: cancelModelNetwork aborts a pending connect() call immediately", async () => {
+    mockInvoke.mockResolvedValue(undefined);
+    (globalThis as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = { invoke: mockInvoke };
+    let resolveConnect!: (api: TauriIpc) => void;
+    const connectPromise = new Promise<TauriIpc>((resolve) => {
+      resolveConnect = resolve;
+    });
+    const dispatch = createTauriModelDispatch(() => connectPromise);
+    const pending = dispatch.executeModelNetwork({
+      handle: { id: "connect-wait" },
+      onFrame() {},
+    });
+    await dispatch.cancelModelNetwork({ id: "connect-wait" });
+    await expect(pending).resolves.toBe("cancelled");
+    resolveConnect({ invoke: mockInvoke, Channel: FakeChannel as unknown as TauriIpc["Channel"] });
+  });
+
+  it("#11 & #12 node-network: cancelled 429 rejection does not set retryable:true and billing URL does not falsely trigger quota-exceeded", async () => {
+    expect(
+      classifyProviderRejection(
+        "Rate limit reached; visit https://platform.example.com/settings/billing for tier details.",
+      ),
+    ).toBeUndefined();
+    expect(classifyProviderRejection('{"error":{"code":"billing_hard_limit_reached"}}')).toBe("quota-exceeded");
+
+    const store = makeTemp("prologue-r2-net-");
+    const host = createNodeHost({ storageRoot: store });
+    await host.allowNetwork({ model: true, loopback: true });
+
+    let releaseServer!: () => void;
+    let headersSent!: () => void;
+    const sent = new Promise<void>((resolve) => {
+      headersSent = resolve;
+    });
+    await withServer(
+      (_req, res) => {
+        res.writeHead(429, { "content-type": "application/json", "retry-after": "5" });
+        res.flushHeaders();
+        headersSent();
+        releaseServer = () => {
+          if (!res.writableEnded) res.end();
+        };
+      },
+      async (baseUrl) => {
+        try {
+          const handle = await host.prepareModelNetwork({
+            channel: "model",
+            endpoint: `${baseUrl}/429-stall`,
+            body: new Uint8Array(Buffer.from("{}")),
+            timeoutMs: 10_000,
+            authScheme: "none",
+          });
+          const pending = host.executeModelNetwork({ handle, onFrame() {} });
+          await sent;
+          await host.cancelModelNetwork(handle);
+          await expect(pending).resolves.toBe("cancelled");
+          const inspected = await host.inspectModelNetwork(handle);
+          expect(inspected.status).toBe("cancelled");
+          expect(inspected.retryable).toBe(false);
+          expect(inspected.retryAfterMs).toBeUndefined();
+        } finally {
+          releaseServer?.();
+        }
+      },
+    );
   });
 });

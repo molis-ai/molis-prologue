@@ -112,10 +112,15 @@ enum BeforeSnapshot {
 
 impl BeforeSnapshot {
     fn from_bytes(bytes: Vec<u8>) -> Self {
-        if !bytes.contains(&0)
-            && let Ok(text) = String::from_utf8(bytes.clone())
-        {
-            return Self::Text(text);
+        if !bytes.contains(&0) {
+            match String::from_utf8(bytes) {
+                Ok(text) => return Self::Text(text),
+                Err(error) => {
+                    return Self::Bytes {
+                        base64: BASE64.encode(error.into_bytes()),
+                    };
+                }
+            }
         }
         Self::Bytes {
             base64: BASE64.encode(bytes),
@@ -556,12 +561,21 @@ impl Mutation {
 
         let mut before = vec![(path.to_string(), Some(BeforeSnapshot::from_bytes(current)))];
         if let Some((target_absolute, target_path)) = to {
-            // 目标位置**也进检查点**：按原字节读，它原来是空的回退才删，原有二进制文件完整保留不误删。
-            let existing_target = inspect_regular_bytes(target_absolute)?;
-            before.push((
-                target_path.to_string(),
-                existing_target.map(BeforeSnapshot::from_bytes),
-            ));
+            // 自移动（如 `"a.txt"` -> `"./a.txt"`）去重，避免检查点与回退重复记录同一文件。
+            let same_target = target_path == path
+                || target_absolute == absolute
+                || matches!(
+                    (fs::canonicalize(absolute), fs::canonicalize(target_absolute)),
+                    (Ok(a), Ok(b)) if a == b
+                );
+            if !same_target {
+                // 目标位置**也进检查点**：按原字节读，它原来是空的回退才删，原有二进制文件完整保留不误删。
+                let existing_target = inspect_regular_bytes(target_absolute)?;
+                before.push((
+                    target_path.to_string(),
+                    existing_target.map(BeforeSnapshot::from_bytes),
+                ));
+            }
         }
 
         let checkpoint_id = format!("cp-{}", uuid::Uuid::new_v4());
@@ -719,11 +733,22 @@ fn inspect_regular_bytes(absolute: &Path) -> Result<Option<Vec<u8>>, HostError> 
     use std::io::Read;
     #[cfg(unix)]
     use std::os::unix::fs::OpenOptionsExt;
+    #[cfg(windows)]
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+
+    #[cfg(windows)]
+    const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+    #[cfg(windows)]
+    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    #[cfg(windows)]
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400;
 
     let mut options = fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
     options.custom_flags(libc::O_NOFOLLOW);
+    #[cfg(windows)]
+    options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS);
 
     let mut handle = match options.open(absolute) {
         Ok(handle) => handle,
@@ -746,6 +771,13 @@ fn inspect_regular_bytes(absolute: &Path) -> Result<Option<Vec<u8>>, HostError> 
     let meta = handle
         .metadata()
         .map_err(|_| HostError::new("WORKSPACE_READ_FAILED", "Could not inspect the file."))?;
+    #[cfg(windows)]
+    if (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+        return Err(HostError::new(
+            "ROOT_PATH_DENIED",
+            "Path is outside the authorized root.",
+        ));
+    }
     if meta.is_dir() {
         return Err(HostError::new(
             "WORKSPACE_IS_DIRECTORY",

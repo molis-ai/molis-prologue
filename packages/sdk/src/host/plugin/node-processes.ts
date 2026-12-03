@@ -614,6 +614,7 @@ export class NodeProcesses {
     if (pid === undefined) {
       throw createPrologueError("COMMAND_FAILED", "That interactive process could not be started.");
     }
+    this.released.delete(sessionId);
     this.background.set(sessionId, held);
     this.interactive.set(sessionId, stdin);
     this.running.set(sessionId, { pid, cancelled: false, timedOut: false });
@@ -697,19 +698,8 @@ export class NodeProcesses {
     const commandId = request.commandId;
     const entry: RunningCommand = { pid: undefined, cancelled: false, timedOut: false };
     if (commandId !== undefined) {
-      const existing = this.running.get(commandId);
-      if (existing?.cancelled === true) {
-        // 派出前就已经被掐：零启动。
-        return {
-          exitCode: undefined,
-          stdout: "",
-          stderr: "",
-          truncated: false,
-          timedOut: false,
-          cancelled: true,
-        };
-      }
-      if (existing !== undefined || this.background.has(commandId)) {
+      // 任何仍在 running（含取消清场中）或 background 的同 id 都必须报重复活跃 id，不能静默回 cancelled。
+      if (this.running.has(commandId) || this.background.has(commandId)) {
         throw createPrologueError("COMMAND_FAILED", "That command identity is already in use.");
       }
       // **先占位子再 spawn**：取消盖得住「进程刚起来、id 还没登记」那一瞬。

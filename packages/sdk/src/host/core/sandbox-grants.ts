@@ -55,11 +55,21 @@ function normalizePath(raw: string): string {
       return kept;
     };
     if (raw.startsWith("\\\\")) {
-      const parts = raw.slice(2).split(/[\\/]+/).filter((one) => one.length > 0);
-      if (parts.length < 2) {
-        deny(`"${raw}" is not a valid UNC path (must include server and share).`);
+      const segments = raw.slice(2).split(/[\\/]/);
+      const [server, share, ...rest] = segments;
+      if (
+        server === undefined ||
+        share === undefined ||
+        server.trim() === "" ||
+        share.trim() === "" ||
+        server === "." ||
+        server === ".." ||
+        server === "?" ||
+        share === "." ||
+        share === ".."
+      ) {
+        deny(`"${raw}" is not a valid UNC path (must include valid server and share).`);
       }
-      const [server, share, ...rest] = parts;
       const kept = fold(rest.join("\\"));
       return kept.length === 0 ? `\\\\${server}\\${share}` : `\\\\${server}\\${share}\\${kept.join("\\")}`;
     }

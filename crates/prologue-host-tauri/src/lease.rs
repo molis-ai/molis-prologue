@@ -89,14 +89,16 @@ impl LeaseStore {
         let record_path = self.record_path(&stem)?;
         let _guard = FileLock::exclusive(&self.guard_path(&stem)?)?;
         let now = wall_ms()?;
-        let existing = read_record(&record_path)?;
+        let existing = inspect_record(&record_path)?;
         match existing {
-            Some(held) if held.resource != resource => {
+            RecordRead::Found(held) if held.resource != resource => {
                 // 文件名对上了但正文对不上：不当空闲，也不当被占。
                 Err(unavailable())
             }
-            Some(held) if held.expires_at_ms > now => Err(held_error(resource, &held.holder)),
-            existing => {
+            RecordRead::Found(held) if held.expires_at_ms > now => {
+                Err(held_error(resource, &held.holder))
+            }
+            RecordRead::Missing | RecordRead::Corrupt | RecordRead::Found(_) => {
                 // **不插队。** 有人登记在前，空着也不是你的——不然排队就只是
                 // 「谁复核得勤谁拿到」。
                 let ahead = live_tickets(&self.waiters_dir(&stem)?, resource, now)?.len();
@@ -109,7 +111,12 @@ impl LeaseStore {
                     lease_id: format!("lease-{}", Uuid::new_v4()),
                     expires_at_ms: now.saturating_add(ttl),
                 };
-                write_record(&record_path, &lease, existing.is_none())?;
+                // 持 FileLock 时允许覆写过期或损坏的 `.lease` 文件以打破死锁。
+                write_record(
+                    &record_path,
+                    &lease,
+                    matches!(existing, RecordRead::Missing),
+                )?;
                 Ok(to_lease(&lease))
             }
         }
@@ -170,18 +177,30 @@ impl LeaseStore {
                     let _ = fs::remove_file(&ticket_path);
                     return Err(timeout_error(resource));
                 }
-                let existing = read_record(&record_path)?;
+                let existing = match inspect_record(&record_path) {
+                    Ok(read) => read,
+                    Err(error) => {
+                        let _ = fs::remove_file(&ticket_path);
+                        return Err(error);
+                    }
+                };
                 let free = match &existing {
-                    Some(held) if held.resource != resource => {
+                    RecordRead::Found(held) if held.resource != resource => {
                         let _ = fs::remove_file(&ticket_path);
                         return Err(unavailable());
                     }
-                    Some(held) => held.expires_at_ms <= now,
-                    None => true,
+                    RecordRead::Found(held) => held.expires_at_ms <= now,
+                    RecordRead::Missing | RecordRead::Corrupt => true,
                 };
                 if free {
                     // 轮到我了吗？队首不是我就继续等——空着也不抢。
-                    let head = live_tickets(&waiters, resource, now)?.into_iter().next();
+                    let head = match live_tickets(&waiters, resource, now) {
+                        Ok(tickets) => tickets.into_iter().next(),
+                        Err(error) => {
+                            let _ = fs::remove_file(&ticket_path);
+                            return Err(error);
+                        }
+                    };
                     if head
                         .map(|one| one.ticket_id == ticket.ticket_id)
                         .unwrap_or(false)
@@ -192,7 +211,14 @@ impl LeaseStore {
                             lease_id: format!("lease-{}", Uuid::new_v4()),
                             expires_at_ms: now.saturating_add(ttl),
                         };
-                        write_record(&record_path, &lease, existing.is_none())?;
+                        if let Err(error) = write_record(
+                            &record_path,
+                            &lease,
+                            matches!(existing, RecordRead::Missing),
+                        ) {
+                            let _ = fs::remove_file(&ticket_path);
+                            return Err(error);
+                        }
                         let _ = fs::remove_file(&ticket_path);
                         return Ok(to_lease(&lease));
                     }
@@ -323,6 +349,14 @@ impl LeaseStore {
             let name = entry.file_name();
             let name = name.to_string_lossy();
             if !name.ends_with(".lease") {
+                continue;
+            }
+            let file_type = match entry.file_type() {
+                Ok(file_type) => file_type,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(_) => return Err(unavailable()),
+            };
+            if !file_type.is_file() {
                 continue;
             }
             let RecordRead::Found(held) = inspect_record(&entry.path())? else {
@@ -519,13 +553,24 @@ fn write_atomic(path: &Path, bytes: &[u8], create_new: bool) -> Result<(), HostE
         let _ = fs::remove_file(&tmp);
         match linked {
             Ok(()) => Ok(()),
-            Err(error) if error.kind() == std::io::ErrorKind::Unsupported => {
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::Unsupported | std::io::ErrorKind::PermissionDenied
+                ) =>
+            {
                 let mut file = OpenOptions::new()
                     .write(true)
                     .create_new(true)
                     .open(path)
                     .map_err(|_| unavailable())?;
-                file.write_all(bytes).map_err(|_| unavailable())
+                let written = file.write_all(bytes).and_then(|()| file.sync_all());
+                drop(file);
+                if written.is_err() {
+                    let _ = fs::remove_file(path);
+                    return Err(unavailable());
+                }
+                Ok(())
             }
             Err(_) => Err(unavailable()),
         }

@@ -90,7 +90,6 @@ export class NodeMutation {
    * 改已有文件时沿用它原来的权限（可执行的脚本改完仍可执行）；新文件按普通文件的默认权限（0666 减去 umask）。
    */
   private writeBytes(absolute: string, bytes: Uint8Array): number {
-    mkdirSync(dirname(absolute), { recursive: true });
     const temp = `${absolute}.${randomBytes(6).toString("hex")}.tmp`;
     let mode: number | undefined;
     try {
@@ -99,6 +98,7 @@ export class NodeMutation {
       mode = undefined;
     }
     try {
+      mkdirSync(dirname(absolute), { recursive: true });
       const handle = openSync(temp, "wx", mode ?? 0o666);
       try {
         if (mode !== undefined) fchmodSync(handle, mode);
@@ -193,7 +193,7 @@ export class NodeMutation {
       ]);
       const target =
         input.to === undefined ? undefined : this.resolve(input.rootRef.id, input.to, { removal: true });
-      if (input.to !== undefined && target !== undefined) {
+      if (input.to !== undefined && target !== undefined && target !== absolute) {
         // 目标位置**也进检查点**：按原字节读，它原来是空的回退才删，原有二进制文件完整保留不误删。
         const existingTarget = inspectRegularBytes(target);
         before.set(input.to, existingTarget.exists ? snapshotFromBytes(existingTarget.bytes) : undefined);
@@ -217,9 +217,14 @@ export class NodeMutation {
         } else {
           rmSync(absolute);
         }
-      } catch (error) {
+      } catch {
         this.checkpoints.forget(id);
-        throw error;
+        throw createPrologueError(
+          "PATCH_APPLY_FAILED",
+          target !== undefined
+            ? "The path could not be moved on disk."
+            : "The path could not be removed on disk.",
+        );
       }
       return { path: input.path, to: input.to, checkpointId: id };
     });

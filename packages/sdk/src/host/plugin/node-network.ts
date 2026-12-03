@@ -683,6 +683,9 @@ export class NodeNetwork {
         const location = response.headers.get("location");
         // 丢弃 3xx 中间响应体，避免在重定向循环或失败分支泄漏底层连接与流。
         await response.body?.cancel().catch(() => undefined);
+        if (isCancelled()) {
+          return "cancelled";
+        }
         if (hop >= MAX_REDIRECTS) {
           setStatus("failed");
           throw createPrologueError(
@@ -713,11 +716,13 @@ export class NodeNetwork {
       }
       if (!response.ok) {
         // 只认对方自己说的。400 这类是请求本身不对，重发一百次也一样。
-        record.retryable = PROVIDER_SAYS_RETRY.has(response.status);
-        record.retryAfterMs = record.retryable
+        const retryable = PROVIDER_SAYS_RETRY.has(response.status);
+        const retryAfterMs = retryable
           ? parseRetryAfter(response.headers.get("retry-after"), this.deps.clock().wallTimeMs)
           : undefined;
         if (input.onResponse !== undefined) {
+          record.retryable = retryable;
+          record.retryAfterMs = retryAfterMs;
           emitResponse(readResponseInfo(response, record.channel === "mcp"));
         } else {
           const rejection = await providerRejection(response, idle);
@@ -725,9 +730,9 @@ export class NodeNetwork {
             return "cancelled";
           }
           // 429 但对方明确是配额/余额耗尽（insufficient_quota）：不是瞬态限流，不再盲目重试。
-          if (rejection.providerReason === "quota-exceeded") {
-            record.retryable = false;
-            record.retryAfterMs = undefined;
+          if (rejection.providerReason !== "quota-exceeded") {
+            record.retryable = retryable;
+            record.retryAfterMs = retryAfterMs;
           }
           setStatus("failed");
           throw rejection;

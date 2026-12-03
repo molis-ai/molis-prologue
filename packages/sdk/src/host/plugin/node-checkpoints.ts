@@ -12,6 +12,7 @@ import {
   constants as fsConstants,
   existsSync,
   fstatSync,
+  lstatSync,
   mkdirSync,
   openSync,
   readdirSync,
@@ -21,10 +22,11 @@ import {
   rmSync,
   statSync,
   writeFileSync,
+  type BigIntStats,
 } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { createPrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, decodeBase64 } from "../../kernel/core/index.js";
 import type { CheckpointSummary, RewindPreview } from "../core/index.js";
 
 /** 应用前的文件快照：文本直接存字符串，二进制以 `{ base64 }` 原样保存，避免 `changePath` 损坏或丢失二进制字节。 */
@@ -42,9 +44,14 @@ export function snapshotFromBytes(bytes: Buffer): BeforeSnapshot {
 }
 
 export function snapshotToBytes(snapshot: BeforeSnapshot): Buffer {
-  return typeof snapshot === "string"
-    ? Buffer.from(snapshot, "utf8")
-    : Buffer.from(snapshot.base64, "base64");
+  if (typeof snapshot === "string") {
+    return Buffer.from(snapshot, "utf8");
+  }
+  try {
+    return Buffer.from(decodeBase64(snapshot.base64));
+  } catch {
+    throw createPrologueError("PATCH_APPLY_FAILED", "The checkpoint snapshot could not be decoded.");
+  }
 }
 
 function snapshotToText(snapshot: BeforeSnapshot): string {
@@ -137,7 +144,14 @@ export class NodeCheckpoints {
             value !== null &&
             typeof (value as { base64?: unknown }).base64 === "string"
           ) {
-            before.set(row[0], { base64: (value as { base64: string }).base64 });
+            const rawBase64 = (value as { base64: string }).base64;
+            try {
+              decodeBase64(rawBase64);
+            } catch {
+              malformed = true;
+              break;
+            }
+            before.set(row[0], { base64: rawBase64 });
           } else {
             malformed = true;
             break;
@@ -165,26 +179,29 @@ export class NodeCheckpoints {
   }
 
   remember(checkpoint: Checkpoint): void {
-    this.checkpoints.set(checkpoint.id, checkpoint);
     const dir = this.checkpointDir;
-    if (dir === undefined) {
-      return;
+    if (dir !== undefined) {
+      try {
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(
+          join(dir, `${checkpoint.id}.json`),
+          JSON.stringify({
+            id: checkpoint.id,
+            directoryIdentity: checkpoint.directoryIdentity,
+            sessionId: checkpoint.sessionId,
+            runId: checkpoint.runId,
+            takenAtMs: checkpoint.takenAtMs,
+            // `undefined` 在 JSON 里会整个消失，所以当时不存在的记成 `null`
+            // ——两者的区别正是「回退＝删掉」和「回退＝写回去」。
+            before: [...checkpoint.before].map(([path, snap]) => [path, snap ?? null]),
+          }),
+          "utf8",
+        );
+      } catch {
+        throw createPrologueError("PATCH_APPLY_FAILED", "The checkpoint could not be written to disk.");
+      }
     }
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(
-      join(dir, `${checkpoint.id}.json`),
-      JSON.stringify({
-        id: checkpoint.id,
-        directoryIdentity: checkpoint.directoryIdentity,
-        sessionId: checkpoint.sessionId,
-        runId: checkpoint.runId,
-        takenAtMs: checkpoint.takenAtMs,
-        // `undefined` 在 JSON 里会整个消失，所以当时不存在的记成 `null`
-        // ——两者的区别正是「回退＝删掉」和「回退＝写回去」。
-        before: [...checkpoint.before].map(([path, snap]) => [path, snap ?? null]),
-      }),
-      "utf8",
-    );
+    this.checkpoints.set(checkpoint.id, checkpoint);
   }
 
   /** 写入/重命名/删除失败时撤掉刚刚预记的检查点，避免在内存和磁盘留下幽灵检查点。 */
@@ -320,14 +337,47 @@ export class NodeCheckpoints {
 }
 
 /**
- * 按原字节检查常规文件（`O_NOFOLLOW`）：不存在返回 `{ exists: false }`，链接、目录、不可读各自失败。
+ * 按原字节检查常规文件（`O_NOFOLLOW`；在无 `O_NOFOLLOW` 的平台如 Windows 上先 `lstatSync` 拒绝符号链接并在打开后校验句柄一致性）：
+ * 不存在返回 `{ exists: false }`，链接、目录、不可读各自失败。
  */
 export function inspectRegularBytes(
   absolute: string,
 ): { exists: false } | { exists: true; bytes: Buffer } {
+  return inspectRegularBytesWithFlags(absolute, fsConstants.O_NOFOLLOW ?? 0);
+}
+
+/** @internal 供单测在 Unix 上直接覆盖无 `O_NOFOLLOW`（Windows）回退路径。 */
+export function inspectRegularBytesWithFlags(
+  absolute: string,
+  noFollowFlag: number,
+): { exists: false } | { exists: true; bytes: Buffer } {
+  const hasNoFollow = noFollowFlag !== 0;
+  let preStat: BigIntStats | undefined;
+  if (!hasNoFollow) {
+    try {
+      preStat = lstatSync(absolute, { bigint: true });
+    } catch (error) {
+      if ((error as { code?: string } | undefined)?.code === "ENOENT") {
+        return { exists: false };
+      }
+      throw createPrologueError("WORKSPACE_READ_FAILED", "The current file could not be read.");
+    }
+    if (preStat.isSymbolicLink()) {
+      throw createPrologueError("ROOT_PATH_DENIED", "Path is outside the authorized root.");
+    }
+    if (preStat.isDirectory()) {
+      throw createPrologueError(
+        "WORKSPACE_IS_DIRECTORY",
+        "That path is a directory; list it instead of reading it.",
+      );
+    }
+    if (!preStat.isFile()) {
+      throw createPrologueError("WORKSPACE_READ_FAILED", "Only regular files can be read.");
+    }
+  }
   let handle: number;
   try {
-    handle = openSync(absolute, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
+    handle = openSync(absolute, hasNoFollow ? fsConstants.O_RDONLY | noFollowFlag : fsConstants.O_RDONLY);
   } catch (error) {
     const code = (error as { code?: string } | undefined)?.code;
     if (code === "ENOENT") {
@@ -339,7 +389,25 @@ export function inspectRegularBytes(
     throw createPrologueError("WORKSPACE_READ_FAILED", "The current file could not be read.");
   }
   try {
-    const st = fstatSync(handle);
+    const st = fstatSync(handle, { bigint: true });
+    if (!hasNoFollow) {
+      let postStat: BigIntStats;
+      try {
+        postStat = lstatSync(absolute, { bigint: true });
+      } catch {
+        throw createPrologueError("ROOT_PATH_DENIED", "Path is outside the authorized root.");
+      }
+      if (
+        postStat.isSymbolicLink() ||
+        preStat === undefined ||
+        st.dev !== preStat.dev ||
+        st.ino !== preStat.ino ||
+        postStat.dev !== st.dev ||
+        postStat.ino !== st.ino
+      ) {
+        throw createPrologueError("ROOT_PATH_DENIED", "Path is outside the authorized root.");
+      }
+    }
     if (st.isDirectory()) {
       throw createPrologueError(
         "WORKSPACE_IS_DIRECTORY",
@@ -349,10 +417,11 @@ export function inspectRegularBytes(
     if (!st.isFile()) {
       throw createPrologueError("WORKSPACE_READ_FAILED", "Only regular files can be read.");
     }
-    const buf = Buffer.alloc(st.size);
+    const size = Number(st.size);
+    const buf = Buffer.alloc(size);
     let filled = 0;
-    while (filled < st.size) {
-      const n = readSync(handle, buf, filled, st.size - filled, filled);
+    while (filled < size) {
+      const n = readSync(handle, buf, filled, size - filled, filled);
       if (n === 0) {
         break;
       }

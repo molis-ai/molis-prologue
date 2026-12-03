@@ -11,7 +11,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use prologue_host_tauri::testing::{
-    LeaseStore, Mutation, PreviewRewindOptions, Processes, SpawnOptions,
+    CommandGrants, GrantAccess, LeaseStore, Mutation, PathGrant, PreviewRewindOptions, Processes,
+    SpawnOptions,
 };
 use serde_json::{Value, json};
 use tauri::WebviewWindowBuilder;
@@ -704,6 +705,16 @@ fn p1_14_classifies_401_403_404_429_disables_retry_on_quota_and_cancels_stalled_
         elapsed < Duration::from_secs(3),
         "cancel took too long: {elapsed:?}"
     );
+    // #11: Cancelling a 429 during rejection body read must never report retryable: true.
+    let inspected_stall = invoke(
+        &window,
+        "model_network_inspect",
+        json!({ "handle": { "id": stall_id } }),
+    )
+    .expect("inspect cancelled stall");
+    assert_eq!(inspected_stall["status"], "cancelled");
+    assert_eq!(inspected_stall["retryable"], false);
+    assert!(inspected_stall["retryAfterMs"].is_null());
 
     let _ = canceller.join();
     stop.store(true, Ordering::SeqCst);
@@ -924,4 +935,326 @@ fn p2_case_insensitive_env_without_userinfo() {
         std::env::remove_var(&var);
     }
     assert_eq!(receipt.stdout, "");
+}
+
+#[test]
+fn r2_1_pre_dispatch_failure_marks_failed_and_replay_rejects_spent() {
+    let app = harness(&[
+        "network_allow",
+        "model_network_prepare",
+        "model_network_cancel",
+        "model_network_inspect",
+        "model_network_execute",
+    ]);
+    let window = WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .expect("window");
+
+    invoke(
+        &window,
+        "network_allow",
+        json!({ "model": true, "web": false, "mcp": false, "hook": false, "loopback": true }),
+    )
+    .expect("allow");
+
+    let prepared = invoke(
+        &window,
+        "model_network_prepare",
+        json!({ "request": {
+            "channel": "model",
+            "method": "POST",
+            "endpoint": "http://127.0.0.1:9/v1/messages",
+            "body": "e30=",
+            "timeoutMs": 5000,
+            "authScheme": "none",
+            "extraHeaders": {},
+        } }),
+    )
+    .expect("prepare");
+    let id = prepared["id"].as_str().unwrap().to_string();
+
+    invoke(
+        &window,
+        "model_network_cancel",
+        json!({ "handle": { "id": id }, "failed": true }),
+    )
+    .expect("fail before dispatch");
+
+    let inspected = invoke(
+        &window,
+        "model_network_inspect",
+        json!({ "handle": { "id": id } }),
+    )
+    .expect("inspect");
+    assert_eq!(inspected["status"], "failed");
+    assert_eq!(inspected["dispatched"], false);
+
+    let err = invoke(
+        &window,
+        "model_network_execute",
+        json!({ "handle": { "id": id }, "onFrame": "__CHANNEL__:1" }),
+    )
+    .expect_err("replay after failed pre-dispatch must reject SPENT");
+    assert_eq!(err["code"], "CREDENTIAL_USE_TOKEN_SPENT");
+}
+
+#[test]
+fn r2_4_assert_grants_rejects_dotdot_and_malformed_unc() {
+    let dir = TempDir::new("r2-grants");
+    let processes = Processes::new();
+    for bad in [
+        "/tmp/../etc/passwd",
+        r"C:\work\..\secret",
+        r"\\server\..\secret",
+        r"\\..\..\Windows\System32",
+        r"\\server\.",
+        r"\\.\pipe\secret",
+        r"\\?\C:\Windows",
+        r"\\\server\share",
+        r"\\server\\share",
+        r"\\server",
+    ] {
+        let grants = CommandGrants {
+            paths: vec![PathGrant {
+                path: bad.to_string(),
+                access: GrantAccess::Read,
+            }],
+            network: false,
+        };
+        let err = processes
+            .run_command(
+                "true",
+                &[],
+                &dir.0,
+                &["PATH".to_string()],
+                5000,
+                None,
+                Some(&grants),
+                &SpawnOptions::default(),
+            )
+            .expect_err(&format!("grant {bad:?} must be denied"));
+        assert_eq!(err.code(), "COMMAND_DENIED", "grant={bad:?}");
+    }
+
+    let valid_unc = CommandGrants {
+        paths: vec![PathGrant {
+            path: r"\\fileserver\share\dir".to_string(),
+            access: GrantAccess::Read,
+        }],
+        network: false,
+    };
+    let receipt = processes
+        .run_command(
+            "true",
+            &[],
+            &dir.0,
+            &["PATH".to_string()],
+            5000,
+            None,
+            Some(&valid_unc),
+            &SpawnOptions::default(),
+        )
+        .expect("valid normalized UNC grant must pass");
+    assert_eq!(receipt.exit_code, Some(0));
+}
+
+#[test]
+fn r2_5_lease_acquire_and_wait_recover_from_corrupt_and_find_resource_skips_non_files() {
+    use sha2::{Digest, Sha256};
+
+    let dir = TempDir::new("r2-lease");
+    let store = LeaseStore::open(dir.0.clone()).expect("open");
+    let resource = "patch:/corrupt-rust.ts";
+    let stem: String = Sha256::digest(resource.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let lease_file = dir.0.join(format!("{stem}.lease"));
+
+    // Corrupt JSON `.lease` must be overwritten by `acquire()` rather than deadlocking.
+    fs::write(&lease_file, b"{corrupt").unwrap();
+    let acquired = store.acquire(resource, 30_000.0).expect("acquire recovers");
+    assert_eq!(acquired.resource, resource);
+
+    // Non-file `.lease` directory or symlink in root must not break `renew()` / `release()` via `find_resource()`.
+    fs::create_dir(dir.0.join("rogue-dir.lease")).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(dir.0.join("nowhere"), dir.0.join("rogue-link.lease")).unwrap();
+
+    let renewed = store
+        .renew(&acquired.id, 60_000.0)
+        .expect("renew skips non-files");
+    assert_eq!(renewed.id, acquired.id);
+    store
+        .release(&acquired.id)
+        .expect("release skips non-files");
+
+    // 0-byte corrupt `.lease` must also be recovered by `wait()`.
+    fs::write(&lease_file, b"").unwrap();
+    let waited = store
+        .wait(resource, 30_000.0, 5_000.0, &|| false)
+        .expect("wait recovers from 0-byte corrupt lease");
+    assert_eq!(waited.resource, resource);
+    store.release(&waited.id).expect("release waited");
+}
+
+#[test]
+fn r2_6_processes_cancelled_cleanup_and_duplicate_id_during_teardown() {
+    let dir = TempDir::new("r2-proc-cancel");
+    let processes = Arc::new(Processes::new());
+
+    // Start a foreground sleep command, cancel it, then ensure reusing the same id after completion works (not poisoned).
+    let p_run = Arc::clone(&processes);
+    let cwd = dir.0.clone();
+    let handle = thread::spawn(move || {
+        p_run.run_command(
+            "sleep",
+            &["5".to_string()],
+            &cwd,
+            &["PATH".to_string()],
+            10_000,
+            Some("reusable-id"),
+            None,
+            &SpawnOptions::default(),
+        )
+    });
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while !processes.cancel_command("reusable-id").unwrap() {
+        assert!(
+            Instant::now() < deadline,
+            "command never became cancellable"
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
+    let receipt = handle.join().expect("join").expect("cancelled receipt");
+    assert!(receipt.cancelled);
+
+    // Reusing `reusable-id` after completion must run normally (not permanently poisoned in `self.cancelled`).
+    let rerun = processes
+        .run_command(
+            "sh",
+            &["-c".to_string(), "printf ok".to_string()],
+            &dir.0,
+            &["PATH".to_string()],
+            5_000,
+            Some("reusable-id"),
+            None,
+            &SpawnOptions::default(),
+        )
+        .expect("reused id must run");
+    assert!(!rerun.cancelled);
+    assert_eq!(rerun.stdout, "ok");
+
+    // Background command cancelled while still in `background`: duplicate `run_command` must reject COMMAND_FAILED.
+    processes
+        .start_background(
+            "sleep",
+            &["5".to_string()],
+            &dir.0,
+            &["PATH".to_string()],
+            "bg-dup",
+            &SpawnOptions::default(),
+        )
+        .expect("start bg");
+    assert!(processes.cancel_command("bg-dup").unwrap());
+    let dup = processes
+        .run_command(
+            "true",
+            &[],
+            &dir.0,
+            &["PATH".to_string()],
+            5_000,
+            Some("bg-dup"),
+            None,
+            &SpawnOptions::default(),
+        )
+        .expect_err("duplicate active/cancelled background id must fail");
+    assert_eq!(dup.code(), "COMMAND_FAILED");
+    assert!(dup.to_string().contains("already in use"), "{dup}");
+    let _ = processes.wait_background("bg-dup");
+}
+
+#[test]
+fn r2_8_mutation_self_move_deduplicates_checkpoint_entries() {
+    let dir = TempDir::new("r2-self-move");
+    let file = dir.0.join("a.txt");
+    fs::write(&file, "hello").unwrap();
+    let mutation = Mutation::new();
+    let receipt = mutation
+        .change_path(&dir.0, &file, "a.txt", Some((&file, "./a.txt")), None, None)
+        .expect("self move");
+    let listed = mutation.list_checkpoints(&dir.0, None).expect("list");
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].paths, vec!["a.txt"]);
+    let preview = mutation
+        .preview_rewind(&dir.0, &receipt.checkpoint_id, |rel| Ok(dir.0.join(rel)))
+        .expect("preview");
+    assert_eq!(preview.files.len(), 1);
+}
+
+#[test]
+fn r2_14_readonly_sandbox_rejects_commands_before_resolving_cwd() {
+    let dir = TempDir::new("r2-readonly-cmd");
+    let app = harness(&[
+        "workspace_authorize",
+        "workspace_run_command",
+        "workspace_start_background",
+        "workspace_open_interactive",
+    ]);
+    let window = WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .expect("window");
+
+    let grant = invoke(
+        &window,
+        "workspace_authorize",
+        json!({ "path": dir.0.to_string_lossy() }),
+    )
+    .expect("authorize");
+    let root_ref = grant["ref"].clone();
+
+    // Default sandbox posture is `read-only`: even with an invalid traversal `cwd`, commands must fail COMMAND_DENIED first.
+    let run_err = invoke(
+        &window,
+        "workspace_run_command",
+        json!({
+            "rootRef": root_ref,
+            "executable": "true",
+            "argv": [],
+            "cwd": "../outside",
+            "envAllowlist": [],
+            "timeoutMs": 5000,
+        }),
+    )
+    .expect_err("read-only run_command must fail COMMAND_DENIED");
+    assert_eq!(run_err["code"], "COMMAND_DENIED");
+
+    let bg_err = invoke(
+        &window,
+        "workspace_start_background",
+        json!({
+            "rootRef": root_ref,
+            "executable": "true",
+            "argv": [],
+            "cwd": "../outside",
+            "envAllowlist": [],
+            "timeoutMs": 5000,
+        }),
+    )
+    .expect_err("read-only start_background must fail COMMAND_DENIED");
+    assert_eq!(bg_err["code"], "COMMAND_DENIED");
+
+    let pty_err = invoke(
+        &window,
+        "workspace_open_interactive",
+        json!({
+            "rootRef": root_ref,
+            "executable": "true",
+            "argv": [],
+            "cwd": "../outside",
+            "envAllowlist": [],
+        }),
+    )
+    .expect_err("read-only open_interactive must fail COMMAND_DENIED");
+    assert_eq!(pty_err["code"], "COMMAND_DENIED");
 }

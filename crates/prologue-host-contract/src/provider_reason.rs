@@ -65,7 +65,11 @@ const PHRASES: &[(ProviderReason, &[&str])] = &[
             "exceeded your current quota",
             "quota exceeded",
             "credit balance",
-            "billing",
+            "billing_hard_limit",
+            "billing hard limit",
+            "billing_not_active",
+            "billing_disabled",
+            "billing limit",
         ],
     ),
     (
@@ -167,6 +171,17 @@ mod tests {
         assert_eq!(
             classify_provider_rejection("Parameter `foo` is not supported"),
             Some(ProviderReason::ParamUnsupported)
+        );
+        // Transient 429 rate limits linking to a billing settings URL must not be misclassified as quota-exceeded.
+        assert_eq!(
+            classify_provider_rejection(
+                "Rate limit reached; visit https://platform.example.com/settings/billing to upgrade."
+            ),
+            None
+        );
+        assert_eq!(
+            classify_provider_rejection(r#"{"error":{"code":"billing_hard_limit_reached"}}"#),
+            Some(ProviderReason::QuotaExceeded)
         );
         assert_eq!(classify_provider_rejection("bad request"), None);
     }
