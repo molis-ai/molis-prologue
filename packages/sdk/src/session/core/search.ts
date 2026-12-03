@@ -274,8 +274,7 @@ function clampSearchBound(given: number | undefined, max: number): number {
   if (given === undefined || typeof given !== "number" || Number.isNaN(given)) {
     return max;
   }
-  if (given <= 0) return 1;
-  return Math.min(Math.floor(given), max);
+  return Math.max(1, Math.min(Math.floor(given), max));
 }
 
 /** 一条会话记录能不能翻：坏了的**记一笔，不当成「这条没命中」**；已清除的不翻。 */

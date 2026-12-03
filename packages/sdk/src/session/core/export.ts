@@ -9,7 +9,7 @@ import {
 import { assertStorageSegment } from "../../host/core/index.js";
 import { currentEvents, isModelEvent, type ModelEvent } from "../../model/core/index.js";
 import { isTerminalEventType } from "./run.js";
-import { entryData, type EntryLimits, type SessionEntry } from "./entries.js";
+import { entryData, isPlainJsonObject, type EntryLimits, type SessionEntry } from "./entries.js";
 
 /** 写包和事件账时盖的格式戳。读回来不按它拒：核心内容缺失或损坏才拒。 */
 export const EXPORT_FORMAT_VERSION = 2;
@@ -72,7 +72,16 @@ function redactStructured(value: unknown): unknown {
   const out: Record<string, unknown> = {};
   for (const [key, entry] of Object.entries(value)) {
     if (entry instanceof Uint8Array) continue;
-    Object.defineProperty(out, redactText(key), {
+    const baseKey = redactText(key);
+    let targetKey = baseKey;
+    if (Object.hasOwn(out, targetKey)) {
+      let suffix = 2;
+      while (Object.hasOwn(out, `${baseKey}#${suffix}`)) {
+        suffix += 1;
+      }
+      targetKey = `${baseKey}#${suffix}`;
+    }
+    Object.defineProperty(out, targetKey, {
       value: redactStructured(entry),
       enumerable: true,
       writable: true,
@@ -230,9 +239,109 @@ export function readExport(value: unknown, limits: EntryLimits = { maxEntries: N
   }
 }
 
+const MAX_EXPORT_DEPTH = 128;
+
+/** 递归校验导出包任意负载只含可 JSON 往返的数据（拒循环引用、BigInt、非有限数及 Date/Map/Set/Uint8Array 等非纯 JSON 对象）。 */
+function assertJsonValue(value: unknown, seen: Set<object>, depth: number, allowError: boolean): void {
+  if (depth > MAX_EXPORT_DEPTH) {
+    throw createPrologueError("SESSION_EXPORT_INVALID", "That session export exceeds maximum nesting depth.");
+  }
+  if (value === null || value === undefined || typeof value === "string" || typeof value === "boolean") {
+    return;
+  }
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) {
+      throw createPrologueError("SESSION_EXPORT_INVALID", "That session export contains a non-finite number.");
+    }
+    return;
+  }
+  if (typeof value !== "object") {
+    throw createPrologueError("SESSION_EXPORT_INVALID", "That session export contains a non-JSON value.");
+  }
+  if (seen.has(value)) {
+    throw createPrologueError("SESSION_EXPORT_INVALID", "That session export contains a circular reference.");
+  }
+  if (Array.isArray(value)) {
+    seen.add(value);
+    try {
+      for (const item of value) {
+        assertJsonValue(item, seen, depth + 1, false);
+      }
+    } finally {
+      seen.delete(value);
+    }
+    return;
+  }
+  if (!(allowError && isPrologueError(value)) && !isPlainJsonObject(value)) {
+    throw createPrologueError("SESSION_EXPORT_INVALID", "That session export contains a non-JSON object.");
+  }
+  seen.add(value);
+  try {
+    for (const entry of Object.values(value)) {
+      assertJsonValue(entry, seen, depth + 1, false);
+    }
+  } finally {
+    seen.delete(value);
+  }
+}
+
+function assertJsonExport(held: Record<string, unknown>): void {
+  const seen = new Set<object>();
+  seen.add(held);
+  try {
+    for (const [key, value] of Object.entries(held)) {
+      if (key === "runs" && Array.isArray(value)) {
+        seen.add(value);
+        try {
+          for (const run of value) {
+            if (run === null || typeof run !== "object" || Array.isArray(run) || !isPlainJsonObject(run) || seen.has(run)) {
+              throw createPrologueError("SESSION_EXPORT_INVALID", "That session export contains an invalid run object.");
+            }
+            seen.add(run);
+            try {
+              for (const [runKey, runVal] of Object.entries(run as Record<string, unknown>)) {
+                if (runKey === "events" && Array.isArray(runVal)) {
+                  seen.add(runVal);
+                  try {
+                    for (const event of runVal) {
+                      if (event === null || typeof event !== "object" || Array.isArray(event) || !isPlainJsonObject(event) || seen.has(event)) {
+                        throw createPrologueError("SESSION_EXPORT_INVALID", "That session export contains an invalid event object.");
+                      }
+                      seen.add(event);
+                      try {
+                        for (const [eventKey, eventVal] of Object.entries(event as Record<string, unknown>)) {
+                          assertJsonValue(eventVal, seen, 1, eventKey === "error");
+                        }
+                      } finally {
+                        seen.delete(event);
+                      }
+                    }
+                  } finally {
+                    seen.delete(runVal);
+                  }
+                } else {
+                  assertJsonValue(runVal, seen, 1, false);
+                }
+              }
+            } finally {
+              seen.delete(run);
+            }
+          }
+        } finally {
+          seen.delete(value);
+        }
+      } else {
+        assertJsonValue(value, seen, 1, false);
+      }
+    }
+  } finally {
+    seen.delete(held);
+  }
+}
+
 function validateExport(value: unknown, limits: EntryLimits): SessionExport {
   const held = value as Partial<SessionExport> | null;
-  if (held === null || typeof held !== "object") {
+  if (held === null || typeof held !== "object" || Array.isArray(held) || !isPlainJsonObject(held)) {
     throw createPrologueError("SESSION_EXPORT_INVALID", "That is not a session export package.");
   }
   if (typeof held.sessionId !== "string" || !Array.isArray(held.runs)) {
@@ -241,6 +350,7 @@ function validateExport(value: unknown, limits: EntryLimits): SessionExport {
   if (held.entries !== undefined && !Array.isArray(held.entries)) {
     throw createPrologueError("SESSION_EXPORT_INVALID", "That export package's entries are not a list.");
   }
+  assertJsonExport(held as Record<string, unknown>);
   const ids = new Set<string>();
   mintRef("session", held.sessionId);
   // 逐账校验：包自称完整会话，每一本账都必须以终态结尾——
@@ -273,14 +383,19 @@ function validateExport(value: unknown, limits: EntryLimits): SessionExport {
       );
     }
   }
+  const normalizedEntries: SessionEntry[] | undefined = held.entries === undefined ? undefined : [];
   for (const entry of held.entries ?? []) {
     if (entry === null || typeof entry !== "object" || !Number.isInteger(entry.seq) || entry.seq < 1 ||
       !Number.isFinite(entry.atMs)) throw createPrologueError("SESSION_EXPORT_INVALID", "Invalid entry identity or time.");
-    entryData(entry, limits);
+    const data = entryData(entry, limits);
     if (entry.about !== undefined && !ids.has(entry.about.run.id)) {
       throw createPrologueError("SESSION_EXPORT_INVALID", "An entry refers to a run outside this package.");
     }
+    normalizedEntries!.push({ ...entry, data });
   }
-  // `readExport` already cloned the package via `structuredClone`; caller mutation cannot change it after validation.
-  return held as SessionExport;
+  if (normalizedEntries !== undefined) {
+    (held as { entries?: SessionEntry[] }).entries = normalizedEntries;
+  }
+  // 经过 JSON 往返归一化（剥离 `undefined` 键并保证可被 `serializeEvents` 落盘，不会在 `importSession` 建会话后才炸）。
+  return JSON.parse(JSON.stringify(held)) as SessionExport;
 }

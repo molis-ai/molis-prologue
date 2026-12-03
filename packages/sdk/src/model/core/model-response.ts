@@ -36,16 +36,17 @@ export function createModelResponses(host: PrologueHost) {
       if (closed) return Promise.reject(createPrologueError("RUNTIME_NOT_READY", "Model inference is closed."));
       const controller = new AbortController();
       const timeout = new AbortController();
-      const disarm = armBoundedTimeout(input.timeoutMs, () => {
-        timeout.abort(createPrologueError("MODEL_NETWORK_FAILED", "The model request timed out."));
-      });
       const combined = AbortSignal.any([shutdown.signal, controller.signal, timeout.signal, ...(signal ? [signal] : [])]);
       const task = (async () => {
         let handle: ModelNetworkHandle | undefined;
+        let disarm: () => void = () => {};
         const abort = () => { if (handle) void host.cancelModelNetwork(handle).catch(() => {}); };
         combined.addEventListener("abort", abort, { once: true });
         try {
           combined.throwIfAborted();
+          disarm = armBoundedTimeout(input.timeoutMs, () => {
+            timeout.abort(createPrologueError("MODEL_NETWORK_FAILED", "The model request timed out."));
+          });
           const prepared = host.prepareModelNetwork(input);
           void prepared.then(late => { if (combined.aborted) return host.cancelModelNetwork(late); }).catch(() => {});
           handle = await waitForModelWork(prepared, combined);

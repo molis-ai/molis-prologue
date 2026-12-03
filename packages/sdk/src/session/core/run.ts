@@ -580,6 +580,7 @@ export function startRun(input: RunStartInput): Run {
     let recorded = false;
     const recordUsage = async (): Promise<void> => {
       if (handle === undefined || recorded) return;
+      recorded = true;
       const receipt = reportedUsage ?? {
         ...unknownUsage(),
         input: estimateTokens(wired.body.byteLength),
@@ -594,9 +595,9 @@ export function startRun(input: RunStartInput): Run {
       try {
         input.usage.record(receipt, wallTimeMs);
       } catch {
-        // 用量记账失败不得吞掉或阻断 Run 终态发射。
+        // 用量记账失败不得吞掉或阻断 Run 终态发射，但也不谎报 usage-recorded。
+        return;
       }
-      recorded = true;
       emit({ type: "usage-recorded", callId: handle.id, receipt });
     };
     try {
@@ -656,7 +657,7 @@ export function startRun(input: RunStartInput): Run {
         });
       }
     }
-  })();
+  })().catch(() => undefined);
 
   input.onSealable?.(async () => {
     sealed = true;

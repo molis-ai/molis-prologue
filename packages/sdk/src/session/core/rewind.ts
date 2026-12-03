@@ -235,8 +235,10 @@ export async function planRewind(input: {
   }
   const laterRuns = new Set(input.ledgers.slice(at + 1).map((one) => one.run.id));
   const priorCheckpointIds = new Set<string>();
-  const afterCheckpointIds = new Set<string>();
-  let isMidRunTarget = anchor.steerId !== undefined;
+  const afterAppliedCheckpointIds = new Set<string>();
+  // 开场消息（含 seq=0 的 carriedOpening 或仅在开场注入/系统消息之后、模型尚未产出前）不算中段 steer。
+  let isMidRunTarget = input.target.seq > 0 && anchor.steerId !== undefined && anchor.carried === undefined;
+  let appliedSeq: number | undefined;
   for (let seq = 0; seq < targetEvents.length; seq += 1) {
     const event = targetEvents[seq]!;
     if (seq < input.target.seq) {
@@ -245,14 +247,25 @@ export async function planRewind(input: {
         for (const change of event.changes) priorCheckpointIds.add(change.checkpointId);
       } else if (
         event.type === "text-delta" ||
+        event.type === "reasoning-delta" ||
         event.type === "tool-call" ||
         event.type === "tool-result" ||
-        (event.type === "prompt" && event.role === "user" && !(event.steerId !== undefined && targetWithdrawn.has(event.steerId)))
+        event.type === "command-receipt" ||
+        event.type === "run-recovered"
       ) {
         isMidRunTarget = true;
       }
-    } else if (seq > input.target.seq && event.type === "turn-changes") {
-      for (const change of event.changes) afterCheckpointIds.add(change.checkpointId);
+    } else if (seq > input.target.seq) {
+      if (
+        appliedSeq === undefined &&
+        anchor.steerId !== undefined &&
+        event.type === "steer-applied" &&
+        event.steerId === anchor.steerId
+      ) {
+        appliedSeq = seq;
+      } else if (event.type === "turn-changes" && appliedSeq !== undefined) {
+        for (const change of event.changes) afterAppliedCheckpointIds.add(change.checkpointId);
+      }
     }
   }
   const listed = await workspace.checkpoints(input.sessionId);
@@ -264,7 +277,8 @@ export async function planRewind(input: {
       if (one.runId !== input.target.run.id) return false;
       if (!isMidRunTarget) return true;
       if (priorCheckpointIds.has(one.checkpointId)) return false;
-      if (afterCheckpointIds.has(one.checkpointId)) return true;
+      if (afterAppliedCheckpointIds.has(one.checkpointId)) return true;
+      // 同轮工具批在 steer 之后才统一落 `turn-changes`，必须用 `takenAtMs >= anchor.atMs` 防止误撤 steer 前已改的文件。
       return one.takenAtMs >= anchor.atMs;
     })
     .reverse();

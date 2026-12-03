@@ -76,7 +76,7 @@ export function assertEntryKey(key: string): string {
 const MAX_ENTRY_DEPTH = 64;
 
 /** 跨 realm（vm / iframe）也成立的普通对象判定；Date、Uint8Array、Map、Set 与类实例仍拒。 */
-function isPlainJsonObject(value: object): boolean {
+export function isPlainJsonObject(value: object): boolean {
   const proto: unknown = Object.getPrototypeOf(value);
   if (proto === null || proto === Object.prototype) return true;
   return (

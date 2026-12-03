@@ -407,26 +407,33 @@ function makeSession(
   /** 清除已经开始、还没把 `state` 改成 purged。迟到的开始提交要看见它。 */
   let purging = false;
   /**
-   * 已经开始、还没结束的事件账提交。
+   * 已经开始、还没结束的事件账提交与已失败提交分表维护。
    *
-   * 终态事件是同步发的，落盘是异步的。读历史必须等这些，不能把「还没
-   * 写上盘」当成「这一轮没发生过」。成功的提交结算后及时摘除；失败的那几份
-   * 有界留着——提交失败不是空历史。
+   * 终态事件是同步发的，落盘是异步的。读历史必须等在途提交（`inFlightCommits` 永不淘汰，
+   * 结算即删）；失败的提交移入有界 LRU `failedCommits` 保留——提交失败不是空历史。
    */
-  const pendingCommits = new Map<string, Promise<void>>();
+  const inFlightCommits = new Map<string, Promise<void>>();
+  const failedCommits = new Map<string, Promise<void>>();
   const trackPendingCommit = (runId: string, commit: Promise<void>): void => {
-    pendingCommits.set(runId, commit);
+    failedCommits.delete(runId);
+    inFlightCommits.set(runId, commit);
     void commit.then(
       () => {
-        if (pendingCommits.get(runId) === commit) {
-          pendingCommits.delete(runId);
+        if (inFlightCommits.get(runId) === commit) {
+          inFlightCommits.delete(runId);
         }
       },
       () => {
-        while (pendingCommits.size > MAX_RETAINED_FAILED_COMMITS) {
-          const oldest = pendingCommits.keys().next().value;
-          if (oldest === undefined || oldest === runId) break;
-          pendingCommits.delete(oldest);
+        if (inFlightCommits.get(runId) !== commit) {
+          return;
+        }
+        inFlightCommits.delete(runId);
+        failedCommits.delete(runId);
+        failedCommits.set(runId, commit);
+        while (failedCommits.size > MAX_RETAINED_FAILED_COMMITS) {
+          const oldest = failedCommits.keys().next().value;
+          if (oldest === undefined) break;
+          failedCommits.delete(oldest);
         }
       },
     );
@@ -633,13 +640,13 @@ function makeSession(
     if (seed.ephemeral) { consumeEphemeralInjections(ephemeralInjected, ephemeralInjectionReceipts, events); return undefined; }
     return injectionConsumption({ store: deps.store, session: seed.id, secureBody: secureBodyFor(seed.id), events });
   };
-  const queued = new SessionInputQueue(seed, deps, serialize, read, () => Promise.allSettled(pendingCommits.values()), assertActive, assertNotPurged);
+  const queued = new SessionInputQueue(seed, deps, serialize, read, () => Promise.allSettled(inFlightCommits.values()), assertActive, assertNotPurged);
   const intent = new SessionIntent(seed, deps, assertActive, commitPersistedNow);
   const annotations = new SessionAnnotations(seed, deps, assertNotPurged, knowsRun, commitPersistedNow);
   /** 清除落定后这个句柄上的一切进程内状态一并作废。 */
   const forgetPurged = (): void => {
     terminal.clear(); order.length = 0; annotations.clear(); queued.clear(); startedRunIds.clear();
-    pendingCommits.clear();
+    inFlightCommits.clear(); failedCommits.clear();
     ephemeralInjected.length = 0; ephemeralInjectionReceipts.clear();
     state = "purged"; ephemeralLease?.purged();
   };
@@ -837,7 +844,7 @@ function makeSession(
       return read(async () => {
         deps.assertMutable?.();
         try {
-          await Promise.all(pendingCommits.values());
+          await Promise.all([...inFlightCommits.values(), ...failedCommits.values()]);
         } catch {
           throw createPrologueError(
             "SESSION_LEDGER_COMMIT_FAILED",
@@ -849,12 +856,12 @@ function makeSession(
     },
 
     /*
-     * 分叉要读父亲已提交的账（带历史、带条目、让引擎生成摘要）时排父会话的写队：读到的是落定的那一份。一样都不读的
-     * （`inheritance: "none"`，不生成摘要）不排：它只建一条新会话，用不着等父亲还没落完的过程块。清除照样挡得住：清除
+     * 分叉要读父亲已提交的账（带历史、带条目）时排父会话的写队：读到的是落定的那一份。一样都不读的
+     * （`inheritance: "none"`）不排：它只建一条新会话，用不着等父亲还没落完的过程块。清除照样挡得住：清除
      * 一开始就在会话的生命周期上记一笔（`begin`，不等排到队），建孩子之前的最后一刻还在进行就拒，什么都不建。
      */
     fork(input: ForkInput): Promise<{ readonly session: Session; readonly receipt: ForkReceipt }> {
-      const readsParent = input.inheritance !== "none" || input.summarise === true;
+      const readsParent = input.inheritance !== "none";
       const current = readsParent ? undefined : deps.lifecycle.capture(ref);
       const untouched = (): void => {
         if (current !== undefined && !current()) {
@@ -906,7 +913,7 @@ function makeSession(
       return read(async () => {
         deps.assertMutable?.();
         // 失败由原提交口报告；回放仍只消费已提交事实，保持原公开失败码。
-        await pendingCommits.get(runRef.id)?.catch(() => undefined);
+        await inFlightCommits.get(runRef.id)?.catch(() => undefined);
         const cached = terminal.get(runRef.id);
         if (cached !== undefined) {
           if (!seed.ephemeral) cacheTerminal(runRef.id, cached);

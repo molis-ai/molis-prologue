@@ -154,15 +154,26 @@ export async function forkSession<Child extends ForkChild>(
    * 新线会照着它干活。
    */
   let summary = input.summary === undefined ? undefined : boundSummary(input.summary, branchSummaryChars);
+  const replayedRuns = new Map<string, readonly ModelEvent[]>();
   if (summary === undefined && input.summarise === true && summariseBranch !== undefined) {
     const older: ContextCompactionRecord[] = [];
     const instructions: string[] = [];
+    const seenSteerIds = new Set<string>();
+    const seenInstructions = new Set<string>();
+    const pushInstruction = (text: string): void => {
+      if (seenInstructions.has(text)) return;
+      seenInstructions.add(text);
+      instructions.push(text);
+    };
     // 只扫新线实际继承的那几轮：锚点之后的未来 Run、`none` 的父讨论都绝不泄进分支摘要。
     for (const runRef of inherited) {
       const events = await source.replay(runRef);
+      replayedRuns.set(runRef.id, events);
       const withdrawn = new Set<string>();
+      const applied = new Set<string>();
       for (const event of events) {
         if (event.type === "steer-withdrawn") withdrawn.add(event.steerId);
+        if (event.type === "steer-applied") applied.add(event.steerId);
       }
       // 连续的 text-delta 是同一段回答，合成一条再交给摘要器；一个 delta 一条会把回答切成碎片。
       let reply: string | undefined;
@@ -172,10 +183,22 @@ export async function forkSession<Child extends ForkChild>(
       };
       for (const event of events) {
         if (event.type === "prompt" && event.role === "user") {
-          if (event.steerId !== undefined && withdrawn.has(event.steerId)) continue;
-          if (event.source === undefined || event.source === "person") {
-            instructions.push(event.text);
+          if (event.steerId !== undefined) {
+            // 只纳入未撤回且在本轮已生效的 steer，按 steerId 去重，避免未读带入重复进 instructions。
+            if (withdrawn.has(event.steerId) || !applied.has(event.steerId)) continue;
+            flush();
+            if (seenSteerIds.has(event.steerId)) continue;
+            seenSteerIds.add(event.steerId);
+          } else {
+            flush();
           }
+          if (event.source === undefined || event.source === "person") {
+            pushInstruction(event.text);
+          }
+          continue;
+        }
+        if (event.type === "steer-applied") {
+          flush();
           continue;
         }
         if (event.type === "text-delta") {
@@ -221,7 +244,7 @@ export async function forkSession<Child extends ForkChild>(
   // **只搬已提交的事件账。** 打开中的批准、密钥、授权根能力和正在跑的
   // 回合根本不在候选里——候选只有已终态的 Run。
   for (const runRef of inherited) {
-    const events = await source.replay(runRef);
+    const events = replayedRuns.get(runRef.id) ?? await source.replay(runRef);
     await child.adoptRun(runRef, events);
   }
   /*

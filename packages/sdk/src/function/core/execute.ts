@@ -117,6 +117,8 @@ export interface FunctionEngine {
 }
 
 interface LedgerEntry {
+  /** 写入 `byKey` 时使用的原始幂等键，避免依赖可能缺失或漂移的 `receipt.idempotencyKey`。 */
+  readonly idempotencyKey: string;
   readonly receipt: FunctionReceipt;
   /** 这次输入的指纹。同键不同内容是冲突，不是回放。 */
   readonly inputFingerprint: string;
@@ -219,11 +221,29 @@ export function createFunctionEngine(deps: {
     string,
     {
       readonly fingerprint: string;
-      readonly contractRefId: string;
       readonly contractVersion: number;
       readonly work: Promise<FunctionReceipt>;
     }
   >();
+
+  /** 移除/淘汰 `byKey` 当前指向条目后回扫 `ledger`，重指至同 `idempotencyKey` 最新存活项。 */
+  const reindexKey = (idempotencyKey: string, removedEntryKey: string): void => {
+    if (byKey.get(idempotencyKey) !== removedEntryKey) {
+      return;
+    }
+    let latest: string | undefined;
+    for (const [candidateKey, candidate] of ledger) {
+      if (candidate.idempotencyKey === idempotencyKey) {
+        latest = candidateKey;
+      }
+    }
+    if (latest === undefined) {
+      byKey.delete(idempotencyKey);
+    } else {
+      byKey.delete(idempotencyKey);
+      byKey.set(idempotencyKey, latest);
+    }
+  };
 
   const remember = (entryKey: string, idempotencyKey: string, entry: LedgerEntry): void => {
     if (ledger.has(entryKey)) ledger.delete(entryKey);
@@ -235,18 +255,15 @@ export function createFunctionEngine(deps: {
       if (oldest === undefined) break;
       const dropped = ledger.get(oldest);
       ledger.delete(oldest);
-      const droppedKey = dropped?.receipt.idempotencyKey;
-      if (droppedKey !== undefined && byKey.get(droppedKey) === oldest) {
-        byKey.delete(droppedKey);
+      if (dropped !== undefined) {
+        reindexKey(dropped.idempotencyKey, oldest);
       }
     }
   };
 
   const forget = (entryKey: string, idempotencyKey: string): void => {
     ledger.delete(entryKey);
-    if (byKey.get(idempotencyKey) === entryKey) {
-      byKey.delete(idempotencyKey);
-    }
+    reindexKey(idempotencyKey, entryKey);
   };
 
   const replayFrom = (entry: LedgerEntry, contractVersion: number): FunctionReceipt => {
@@ -267,7 +284,12 @@ export function createFunctionEngine(deps: {
     fingerprint: string,
     receipt: FunctionReceipt,
   ): Promise<FunctionReceipt> => {
-    remember(entryKey, key, { receipt, inputFingerprint: fingerprint, contractVersion: receipt.contractVersion });
+    remember(entryKey, key, {
+      idempotencyKey: key,
+      receipt,
+      inputFingerprint: fingerprint,
+      contractVersion: receipt.contractVersion,
+    });
     await deps.attempts?.save({
       idempotencyKey: key,
       contractVersion: receipt.contractVersion,
@@ -302,9 +324,9 @@ export function createFunctionEngine(deps: {
             "That idempotency key was already used with different input.",
           );
         }
-        // 缓存的结果要是同一约定且同一版本产出的、并且过得了**现在挂着的**校验器（可能热重载过）。
+        // 缓存的结果要是同一版本产出的、并且过得了**现在挂着的**校验器（可能热重载过）。
         // 哪样不成就丢掉这条缓存、真跑一次——同一把键不会因此永远卡住。
-        if (held.receipt.contractRef.id === input.contractRef.id && held.contractVersion === contract.version) {
+        if (held.contractVersion === contract.version) {
           const replayed: FunctionReceipt = { ...held.receipt, replayed: true };
           if (validators.validateOutput(replayed.output, input.input).ok) {
             remember(entryKey, key, held);
@@ -321,7 +343,7 @@ export function createFunctionEngine(deps: {
             "That idempotency key is already running with different input.",
           );
         }
-        if (active.contractRefId !== input.contractRef.id || active.contractVersion !== contract.version) {
+        if (active.contractVersion !== contract.version) {
           throw createPrologueError(
             "FUNCTION_CONTRACT_CONFLICT",
             `That idempotency key is already running under contract version ${active.contractVersion}.`,
@@ -335,7 +357,6 @@ export function createFunctionEngine(deps: {
         .then((receipt) => settle(entryKey, key, fingerprint, receipt));
       inFlight.set(entryKey, {
         fingerprint,
-        contractRefId: input.contractRef.id,
         contractVersion: contract.version,
         work,
       });
@@ -352,6 +373,7 @@ export function createFunctionEngine(deps: {
       for (const attempt of (await deps.attempts?.load()) ?? []) {
         const entryKey = compositeKey(attempt.receipt.contractRef.id, attempt.idempotencyKey);
         remember(entryKey, attempt.idempotencyKey, {
+          idempotencyKey: attempt.idempotencyKey,
           receipt: attempt.receipt,
           inputFingerprint: attempt.inputFingerprint,
           contractVersion: attempt.contractVersion,

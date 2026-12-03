@@ -9,12 +9,14 @@ import {
   createRuntime,
   parseDocument,
   planRewind,
+  readExport,
   repairArguments,
   type ContextCompactor,
   type DocumentParser,
   type ModelEvent,
   type PrologueError,
   type PrologueHost,
+  type ProtocolAdapter,
   type RewindWorkspacePort,
 } from "../src/index.js";
 import type { CheckpointSummary, HostStorage } from "../src/host/core/index.js";
@@ -1091,5 +1093,743 @@ describe("P3-09, P3-10, P3-11: entries, search, export, multipart/speech/repair,
     });
     expect(collected.truncated).toBe(true);
     expect(collected.text).toBe("a");
+  });
+});
+
+describe("Round-2 core review fixes (#1-#12 & minor)", () => {
+  it("#1: inFlightCommits are never evicted by failedCommits LRU pressure", async () => {
+    const baseHost = createMemoryHost({
+      network: { model: true },
+      script: {
+        frames: [
+          'data: {"choices":[{"index":0,"delta":{"content":"slow reply"}}],"usage":{"prompt_tokens":1,"completion_tokens":1}}\n',
+          'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n',
+          "data: [DONE]\n",
+        ],
+      },
+    });
+    const inner = baseHost.storage;
+    let releaseSlow!: () => void;
+    let slowEntered!: () => void;
+    const slowStarted = new Promise<void>((resolve) => {
+      slowEntered = resolve;
+    });
+    const slowGate = new Promise<void>((resolve) => {
+      releaseSlow = resolve;
+    });
+    const host: PrologueHost = {
+      ...baseHost,
+      storage: {
+        get: (input) => inner.get(input),
+        list: (input) => inner.list(input),
+        commit: async (input) => {
+          if (input.kind.endsWith(`~${RUN_KIND}`) && input.id.includes(".run-fail-")) {
+            throw createPrologueError("STORAGE_UNAVAILABLE", "forced commit failure");
+          }
+          return inner.commit(input);
+        },
+        commitBatch: (inputs) => inner.commitBatch(inputs),
+        remove: (input) => inner.remove(input),
+        purge: (input) => inner.purge(input),
+        discard: async (input) => {
+          if (input.kind.endsWith(`~${RUN_BLOCK_KIND}`)) {
+            slowEntered();
+            await slowGate;
+          }
+          return inner.discard(input);
+        },
+        readSecure: (input) => inner.readSecure(input),
+      },
+    };
+    const runtime = await createRuntime({ app: APP, host, network: { model: true } });
+    try {
+      const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: bytes("sk-x") } });
+      const session = await runtime.sessions.create();
+      const slowRun = await session.startRun({
+        protocol: "openai-compatible",
+        endpoint: "https://api.example.com/v1/chat/completions",
+        model: "m",
+        credentialRef: cred.ref,
+        messages: [{ role: "user", text: "slow prompt" }],
+      });
+      await slowStarted;
+
+      // Trigger 66 failed commits (> MAX_RETAINED_FAILED_COMMITS = 64) while slowRun's settlement is still in flight
+      // in `blocks.settle()` (outside `serialize`). All 66 reject immediately while slowRun stays in `inFlightCommits`.
+      for (let i = 0; i < 66; i += 1) {
+        await expect(
+          session.adoptRun(mintRef("run", `run-fail-${i}`), [{ type: "completed" }]),
+        ).rejects.toMatchObject({ code: "STORAGE_UNAVAILABLE" });
+      }
+
+      // queueInput calls settlePending() -> must STILL wait for slowRun (proving slowRun was not evicted).
+      let queueSettled = false;
+      const queuedPromise = session.queueInput({ text: "after slow" }).then((receipt) => {
+        queueSettled = true;
+        return receipt;
+      });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(queueSettled).toBe(false);
+
+      releaseSlow();
+      const queuedReceipt = await queuedPromise;
+      expect(queuedReceipt.inputId.length).toBeGreaterThan(0);
+
+      const replayed = await session.replay(slowRun.ref);
+      expect(replayed.some((one) => one.type === "text-delta" && one.text === "slow reply")).toBe(true);
+
+      // Failed commits remain tracked (bounded LRU) so conversation() refuses to pretend history is clean.
+      expect((await failure(() => session.conversation())).code).toBe("SESSION_LEDGER_COMMIT_FAILED");
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it("#2: gc track() updates expiry in-place and collect() re-reads live state after await", async () => {
+    const store = createResourceStore(() => `r-${Math.random().toString(36).slice(2)}`);
+    const s1 = store.stage({ mediaKind: "text", byteLength: 2, label: "first" });
+    s1.write(bytes("aa"));
+    const h1 = s1.publish();
+    const s2 = store.stage({ mediaKind: "text", byteLength: 2, label: "second" });
+    s2.write(bytes("bb"));
+    const h2 = s2.publish();
+    store.expireAt(h1.ref, 100);
+    store.expireAt(h2.ref, 100);
+
+    // Direct lifecycle test with async yield during ref1 purge + concurrent ref2 renewal.
+    const life = createResourceLifecycle();
+    life.track(h1.ref, { expiresAtMs: 100 });
+    life.track(h2.ref, { expiresAtMs: 100 });
+    const purgedIds: string[] = [];
+    const receipt = await life.collect({
+      nowMs: 200,
+      purge: async (ref) => {
+        purgedIds.push(ref.id);
+        if (ref.id === h1.ref.id) {
+          await Promise.resolve();
+          // Renew ref2 while ref1 purge is awaiting.
+          life.track(h2.ref, { expiresAtMs: 999_999 });
+        }
+      },
+    });
+    expect(purgedIds).toEqual([h1.ref.id]);
+    expect(receipt.purged.map((one) => one.id)).toEqual([h1.ref.id]);
+    expect(life.inspect(h1.ref, 200)?.state).toBe("purged");
+    expect(life.inspect(h2.ref, 200)?.state).toBe("live");
+    expect(life.inspect(h2.ref, 200)?.expiresAtMs).toBe(999_999);
+
+    // Store-level test with host-backed async destroy yielding while store.expireAt renews ref2.
+    let n = 0;
+    const store2 = createResourceStore(() => `hb-${(n += 1)}`);
+    const r1 = store2.adoptHostBytes(
+      { stageId: "st-1", byteLength: 1, digest: "d1", label: "one", mediaType: "text/plain" },
+      async () => ({ bytes: bytes("1"), done: true }),
+      async () => {
+        await Promise.resolve();
+        store2.expireAt(r2, 999_999);
+      },
+    );
+    const r2 = store2.adoptHostBytes(
+      { stageId: "st-2", byteLength: 1, digest: "d2", label: "two", mediaType: "text/plain" },
+      async () => ({ bytes: bytes("2"), done: true }),
+      async () => {
+        throw new Error("renewed resource must not be destroyed");
+      },
+    );
+    store2.publishHostBatch([r1, r2]);
+    store2.expireAt(r1, 100);
+    store2.expireAt(r2, 100);
+
+    const storeReceipt = await store2.collect(200);
+    expect(storeReceipt.purged.map((one) => one.id)).toEqual([r1.id]);
+    expect(store2.lifeOf(r2, 200)?.state).toBe("live");
+    expect(store2.inspect(r2)?.ref.id).toBe(r2.id);
+    expect((await store2.readChunk(r2, 0)).bytes).toEqual(bytes("2"));
+  });
+
+  it("#3 & #9: readExport rejects circular/BigInt/non-JSON payloads with zero orphan sessions, normalizes entry data, and buildExport deduplicates colliding redacted keys", async () => {
+    // #9 colliding redacted object keys preserve every value without leaking secrets/paths.
+    const exported = buildExport({
+      sessionId: "s-collide",
+      runs: [
+        {
+          runId: "r1",
+          events: [
+            {
+              type: "tool-call",
+              call: {
+                id: "c1",
+                name: "diff",
+                input: {
+                  "/Users/alice/one.ts": "v1",
+                  "[path]#2": "existing",
+                  "/Users/alice/two.ts": "v2",
+                },
+              },
+            },
+            { type: "completed" },
+          ],
+        },
+      ],
+    });
+    const toolEv = exported.runs[0]!.events[0]!;
+    expect(toolEv.type).toBe("tool-call");
+    if (toolEv.type === "tool-call") {
+      expect(toolEv.call.input).toEqual({
+        "[path]": "v1",
+        "[path]#2": "existing",
+        "[path]#3": "v2",
+      });
+    }
+    expect(JSON.stringify(exported)).not.toContain("/Users/alice/");
+
+    // #3 readExport normalizes entry.data undefined values when called directly.
+    const withUndefinedEntry = readExport({
+      sessionId: "s-norm",
+      runs: [{ runId: "r1", events: [{ type: "completed" }] }],
+      entries: [
+        {
+          seq: 1,
+          atMs: 10,
+          key: "k",
+          data: { keep: 1, drop: undefined, list: [1, undefined] },
+        },
+      ],
+    });
+    expect(withUndefinedEntry.entries?.[0]?.data).toEqual({ keep: 1, list: [1, null] });
+    expect(Object.hasOwn(withUndefinedEntry.entries?.[0]?.data as object, "drop")).toBe(false);
+
+    // #3 circular, BigInt, Date, Map, Set, Uint8Array, NaN in tool-call.call.input are rejected before creating any session.
+    const cyclicInput: Record<string, unknown> = { ok: true };
+    cyclicInput["self"] = cyclicInput;
+    const badInputs: Record<string, unknown>[] = [
+      cyclicInput,
+      { amount: 42n },
+      { when: new Date(0) },
+      { lookup: new Map([["a", 1]]) },
+      { flags: new Set(["x"]) },
+      { raw: new Uint8Array([1, 2]) },
+      { score: Number.NaN },
+    ];
+    const runtime = await createRuntime({ app: APP, host: createMemoryHost() });
+    try {
+      const before = await runtime.sessions.list();
+      for (const badInput of badInputs) {
+        const pkg = {
+          sessionId: "s-bad",
+          runs: [
+            {
+              runId: "r1",
+              events: [
+                { type: "tool-call", call: { id: "c1", name: "fn", input: badInput } },
+                { type: "completed" },
+              ],
+            },
+          ],
+        };
+        expect(syncFailure(() => readExport(pkg)).code).toBe("SESSION_EXPORT_INVALID");
+        expect((await failure(() => runtime.sessions.import(pkg))).code).toBe("SESSION_EXPORT_INVALID");
+      }
+      expect(await runtime.sessions.list()).toEqual(before);
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it("#5: function execute re-indexes byKey on forget() and eviction without leaking or losing surviving contracts", async () => {
+    const registry = createFunctionRegistry();
+    let allowBeta = true;
+    const alpha = registry.register({
+      id: "fn-a",
+      version: 1,
+      label: "alpha",
+      validators: {
+        validateInput: () => ({ ok: true }),
+        validateOutput: () => ({ ok: true }),
+      },
+    });
+    const beta = registry.register({
+      id: "fn-b",
+      version: 1,
+      label: "beta",
+      validators: {
+        validateInput: () => ({ ok: true }),
+        validateOutput: () => (allowBeta ? { ok: true } : { ok: false, why: "reloaded validator rejected old output" }),
+      },
+    });
+
+    let failCall = false;
+    let callSeq = 0;
+    const engine = createFunctionEngine({
+      registry,
+      call: async ({ text }) => {
+        callSeq += 1;
+        if (failCall) {
+          return { runRef: mintRef("run", `r-${callSeq}`), text: "", terminal: { type: "failed", error: createPrologueError("MODEL_NETWORK_FAILED", "down") } };
+        }
+        return {
+          runRef: mintRef("run", `r-${callSeq}`),
+          text: JSON.stringify({ from: text }),
+          terminal: { type: "completed" },
+        };
+      },
+    });
+    const common = {
+      protocol: "openai-compatible" as const,
+      endpoint: "https://api.example.com/v1/chat/completions",
+      model: "m",
+      credentialRef: mintRef("credential", "c1"),
+    };
+
+    await engine.run({ ...common, contractRef: alpha.ref, input: { x: 1 }, idempotencyKey: "k1", prompt: () => "alpha" });
+    await engine.run({ ...common, contractRef: beta.ref, input: { x: 2 }, idempotencyKey: "k1", prompt: () => "beta" });
+
+    // Invalidate beta's cached entry via validator hot-reload, then fail beta's rerun -> forget([beta, k1], k1).
+    allowBeta = false;
+    failCall = true;
+    expect(
+      (await failure(() => engine.run({ ...common, contractRef: beta.ref, input: { x: 2 }, idempotencyKey: "k1", prompt: () => "beta2" }))).code,
+    ).toBe("FUNCTION_RUN_FAILED");
+
+    // byKey["k1"] must re-point to surviving [alpha, k1] rather than returning FUNCTION_RUN_NOT_REPLAYABLE.
+    const replayed = await engine.replay("k1");
+    expect(replayed.contractRef.id).toBe(alpha.ref.id);
+    expect(replayed.output).toEqual({ from: "alpha" });
+    expect(replayed.replayed).toBe(true);
+
+    // Hydrate > 1024 entries whose receipt.idempotencyKey is missing: oldest key must be evicted from byKey without leaking.
+    const loaded = Array.from({ length: 1026 }, (_, i) => ({
+      idempotencyKey: `hyd-${i}`,
+      contractVersion: 1,
+      inputFingerprint: JSON.stringify({ i }),
+      receipt: {
+        runRef: mintRef("run", `hr-${i}`),
+        contractRef: alpha.ref,
+        contractVersion: 1,
+        output: { i },
+        replayed: false,
+      },
+    }));
+    const hydratedEngine = createFunctionEngine({
+      registry,
+      attempts: { load: async () => loaded, save: async () => undefined },
+      call: async () => {
+        throw new Error("should not call");
+      },
+    });
+    await hydratedEngine.hydrate();
+    expect((await failure(() => hydratedEngine.replay("hyd-0"))).code).toBe("FUNCTION_RUN_NOT_REPLAYABLE");
+    expect((await hydratedEngine.replay("hyd-1025")).output).toEqual({ i: 1025 });
+  });
+
+  it("#6: planRewind preserves pre-steer same-turn edits and treats seq=0 carriedOpening / post-injected opening as opening targets", async () => {
+    const run1 = mintRef("run", "r1");
+    // Same-turn mid-run steer: cp1 written at T=100 BEFORE steer at T=150; cp2 at T=180 AFTER steer;
+    // both reported in Turn 1's turn-changes before steer-applied; cp3 in Turn 2 after steer-applied (even with clock drift T=140).
+    const sameTurnEvents: ModelEvent[] = [
+      { type: "prompt", role: "user", text: "opening", atMs: 50 },
+      { type: "tool-call", call: { id: "t1", name: "write", input: { path: "a.ts" } } },
+      { type: "tool-result", callId: "t1", name: "write", text: "ok" },
+      { type: "prompt", role: "user", text: "mid steer", atMs: 150, steerId: "st-1" },
+      { type: "tool-result", callId: "t2", name: "write", text: "ok" },
+      {
+        type: "turn-changes",
+        turn: 0,
+        changes: [
+          { path: "a.ts", byteLength: 1, digest: "d1", checkpointId: "cp1" },
+          { path: "b.ts", byteLength: 1, digest: "d2", checkpointId: "cp2" },
+        ],
+      },
+      { type: "steer-applied", steerId: "st-1" },
+      {
+        type: "turn-changes",
+        turn: 1,
+        changes: [{ path: "c.ts", byteLength: 1, digest: "d3", checkpointId: "cp3" }],
+      },
+      { type: "completed" },
+    ];
+    const mkWorkspace = (cps: CheckpointSummary[]): RewindWorkspacePort => ({
+      checkpoints: async () => cps,
+      previewRewind: async (id) => ({
+        checkpointId: id,
+        sessionId: "s1",
+        runId: "r1",
+        fingerprint: `fp-${id}`,
+        files: [{ path: `${id}.ts`, current: "cur", restored: "old" }],
+      }),
+      rewind: async () => ({ restored: [] }),
+    });
+
+    const midPlan = await planRewind({
+      ledgers: [{ run: run1, events: sameTurnEvents }],
+      sessionId: "s1",
+      target: { run: run1, seq: 3 },
+      workspace: mkWorkspace([
+        { checkpointId: "cp1", sessionId: "s1", runId: "r1", paths: ["a.ts"], takenAtMs: 100 },
+        { checkpointId: "cp2", sessionId: "s1", runId: "r1", paths: ["b.ts"], takenAtMs: 180 },
+        { checkpointId: "cp3", sessionId: "s1", runId: "r1", paths: ["c.ts"], takenAtMs: 140 },
+      ]),
+    });
+    expect(midPlan.checkpoints.map((one) => one.checkpointId)).toEqual(["cp3", "cp2"]);
+
+    // seq=0 carriedOpening (has steerId) must NOT be misclassified as mid-run when clock jumped backward & no turn-changes.
+    const carriedEvents: ModelEvent[] = [
+      { type: "prompt", role: "user", text: "carried", atMs: 500, steerId: "st-carry", carried: { from: "r0" } },
+      { type: "steer-applied", steerId: "st-carry" },
+      { type: "cancelled" },
+    ];
+    const carriedPlan = await planRewind({
+      ledgers: [{ run: run1, events: carriedEvents }],
+      sessionId: "s1",
+      target: { run: run1, seq: 0 },
+      workspace: mkWorkspace([
+        { checkpointId: "cp-clock-back", sessionId: "s1", runId: "r1", paths: ["a.ts"], takenAtMs: 400 },
+      ]),
+    });
+    expect(carriedPlan.checkpoints.map((one) => one.checkpointId)).toEqual(["cp-clock-back"]);
+
+    // Opening user prompt after an <injected> peer prompt at seq=0 must also be treated as opening (rewinds all run checkpoints).
+    const injectedEvents: ModelEvent[] = [
+      { type: "prompt", role: "user", text: "peer note", atMs: 500, source: "peer", injection: mintRef("envelope", "env-1") },
+      { type: "prompt", role: "user", text: "user opening", atMs: 500 },
+      { type: "cancelled" },
+    ];
+    const injectedPlan = await planRewind({
+      ledgers: [{ run: run1, events: injectedEvents }],
+      sessionId: "s1",
+      target: { run: run1, seq: 1 },
+      workspace: mkWorkspace([
+        { checkpointId: "cp-clock-back", sessionId: "s1", runId: "r1", paths: ["a.ts"], takenAtMs: 400 },
+      ]),
+    });
+    expect(injectedPlan.checkpoints.map((one) => one.checkpointId)).toEqual(["cp-clock-back"]);
+  });
+
+  it("#7: discard/markOrphan guard published & purged states, failed revoke stays consistent and retries in collect(), and hydrate skips blocked refs", async () => {
+    // 7.1: stage.discard() after publish() or revoke() is a no-op; markOrphan() never overrides live/purged.
+    let idSeq = 0;
+    const store = createResourceStore(() => `r7-${(idSeq += 1)}`);
+    const st1 = store.stage({ mediaKind: "text", byteLength: 3, label: "live" });
+    st1.write(bytes("abc"));
+    const h1 = st1.publish();
+    st1.discard();
+    expect(store.lifeOf(h1.ref, 0)?.state).toBe("live");
+    expect(store.read(h1.ref, 0).bytes).toEqual(bytes("abc"));
+    store.life.markOrphan(h1.ref);
+    expect(store.lifeOf(h1.ref, 0)?.state).toBe("live");
+
+    await store.revoke(h1.ref);
+    st1.discard();
+    store.life.markOrphan(h1.ref);
+    expect(store.lifeOf(h1.ref, 0)?.state).toBe("purged");
+    expect((await store.collect(0)).purged).toEqual([]);
+
+    // 7.2: revoke() physical destroy failure immediately marks life unavailable ("orphan", 0 leases) and collect() retries cleanup.
+    let failDestroy = true;
+    let destroyCalls = 0;
+    const saved: unknown[] = [];
+    const store2 = createResourceStore(
+      () => `r7b-${(idSeq += 1)}`,
+      undefined,
+      {
+        load: async () => undefined,
+        save: async (snap) => {
+          saved.push(snap);
+        },
+      },
+    );
+    const hbRef = store2.adoptHostBytes(
+      { stageId: "st-fail", byteLength: 3, digest: "d", label: "hb", mediaType: "text/plain" },
+      async () => ({ bytes: bytes("abc"), done: true }),
+      async () => {
+        destroyCalls += 1;
+        if (failDestroy) {
+          throw createPrologueError("STORAGE_UNAVAILABLE", "destroy failed");
+        }
+      },
+    );
+    store2.publishHostBytes(hbRef);
+    store2.lease({ ref: hbRef, holder: "run-1", expiresAtMs: 10_000 });
+    expect((await failure(() => store2.revoke(hbRef))).code).toBe("STORAGE_UNAVAILABLE");
+    expect(destroyCalls).toBe(1);
+    expect(store2.inspect(hbRef)).toBeUndefined();
+    expect(store2.lifeOf(hbRef, 0)?.state).toBe("orphan");
+    expect(store2.lifeOf(hbRef, 0)?.leases).toBe(0);
+    expect(syncFailure(() => store2.assertUsable(hbRef, 0)).code).toBe("RESOURCE_NOT_PUBLISHED");
+    expect(syncFailure(() => store2.lease({ ref: hbRef, holder: "run-2", expiresAtMs: 10_000 })).code).toBe(
+      "RESOURCE_NOT_PUBLISHED",
+    );
+
+    failDestroy = false;
+    const collected = await store2.collect(0);
+    expect(destroyCalls).toBe(2);
+    expect(collected.purged.map((one) => one.id)).toEqual([hbRef.id]);
+    expect(store2.lifeOf(hbRef, 0)?.state).toBe("purged");
+    await store2.settle();
+    expect(saved.at(-1)).toEqual({ edges: [], originals: [], expiries: [] });
+
+    // 7.3: hydrate() skips blocked refs across originals, edges, and expiries without throwing RESOURCE_NOT_PUBLISHED.
+    const parentRef = mintRef("resource", "orig-revoked");
+    const childRef = mintRef("resource", "child-live");
+    const blockedChildRef = mintRef("resource", "child-revoked");
+    const store3 = createResourceStore(
+      () => "unused",
+      undefined,
+      {
+        load: async () => ({
+          originals: [parentRef.id],
+          edges: [
+            { parent: parentRef, child: childRef, kind: "preview" },
+            { parent: parentRef, child: blockedChildRef, kind: "output" },
+          ],
+          expiries: [
+            { id: parentRef.id, atMs: 100 },
+            { id: childRef.id, atMs: 200 },
+          ],
+        }),
+        save: async () => undefined,
+      },
+    );
+    await store3.hydrate();
+    await store3.revoke(parentRef);
+    await store3.revoke(blockedChildRef);
+    await expect(store3.hydrate()).resolves.toBeUndefined();
+    expect(store3.lifeOf(parentRef, 0)?.state).toBe("purged");
+    expect(store3.lifeOf(blockedChildRef, 0)?.state).toBe("purged");
+    expect(store3.lifeOf(childRef, 0)?.state).toBe("live");
+    expect(store3.lineageOf(childRef).originDeleted).toBe(true);
+  });
+
+  it("#8: forkSession flushes assistant text on mid-run prompts, skips unapplied steers, and deduplicates carried/repeated instructions", async () => {
+    const seen: Parameters<ContextCompactor>[0][] = [];
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost(),
+      slots: {
+        "context-compaction": {
+          implementation: "test",
+          version: "1.0.0",
+          impl: async (input) => {
+            seen.push(input);
+            return "clean-summary";
+          },
+        },
+      },
+    });
+    try {
+      const parent = await runtime.sessions.create();
+      await parent.adoptRun(mintRef("run", "r1"), [
+        { type: "prompt", role: "user", text: "initial task", atMs: 1 },
+        { type: "text-delta", text: "before steer" },
+        { type: "prompt", role: "user", text: "applied steer", atMs: 2, steerId: "st-applied" },
+        { type: "steer-applied", steerId: "st-applied" },
+        { type: "text-delta", text: "after steer" },
+        // Unapplied steer in r1: never got steer-applied in r1, will be carried to r2.
+        { type: "prompt", role: "user", text: "carried steer", atMs: 3, steerId: "st-carried" },
+        // Unapplied steer never applied in any run.
+        { type: "prompt", role: "user", text: "never applied", atMs: 4, steerId: "st-never" },
+        { type: "completed" },
+      ]);
+      await parent.adoptRun(mintRef("run", "r2"), [
+        // Cumulative opening repeats "initial task" plus carried steer with steer-applied.
+        { type: "prompt", role: "user", text: "initial task", atMs: 10 },
+        { type: "prompt", role: "user", text: "carried steer", atMs: 10, steerId: "st-carried", carried: { from: "r1" } },
+        { type: "steer-applied", steerId: "st-carried" },
+        { type: "text-delta", text: "r2 reply" },
+        { type: "completed" },
+      ]);
+
+      const { receipt } = await parent.fork({ inheritance: "all", summarise: true });
+      expect(receipt.summary).toBe("clean-summary");
+      expect(seen).toHaveLength(1);
+      expect(seen[0]?.older.map((one) => one.text)).toEqual(["before steer", "after steer", "r2 reply"]);
+      expect(seen[0]?.instructions).toEqual(["initial task", "applied steer", "carried steer"]);
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it("#10: searchSessions clamps fractional bounds (0.5) to 1 instead of 0", async () => {
+    const runtime = await createRuntime({ app: APP, host: createMemoryHost() });
+    try {
+      const session = await runtime.sessions.create();
+      await session.adoptRun(mintRef("run", "r1"), [
+        { type: "prompt", role: "user", text: "find needle here", atMs: 1 },
+        { type: "completed" },
+      ]);
+      const report = await runtime.sessions.search({
+        text: "needle",
+        limit: 0.5,
+        excerptChars: 0.5,
+      });
+      expect(report.hits).toHaveLength(1);
+      expect(report.hits[0]?.excerpt.length).toBeGreaterThan(0);
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it("#11: OpenAI and Anthropic parsers prevent synthetic/provider streaming tool ID collisions", () => {
+    // OpenAI: index 0 has empty id and emits early when index 1 arrives; index 2 later supplies real id "tool-1"
+    // AND index 3 supplies a duplicate of index 0's synthetic id -> all 4 emitted IDs must be unique.
+    const openaiEvents: ModelEvent[] = [];
+    const openai = createOpenAICompatibleParser((event) => openaiEvents.push(event));
+    openai.push(
+      'data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"","function":{"name":"read","arguments":"{\\"p\\":1}"}}]}}]}\n' +
+        'data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"call_b","function":{"name":"read","arguments":"{\\"p\\":2}"}}]}}]}\n' +
+        'data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":2,"id":"tool-1","function":{"name":"read","arguments":"{\\"p\\":3}"}}]}}]}\n' +
+        'data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":3,"id":"prologue_synth_1","function":{"name":"read","arguments":"{\\"p\\":4}"}}]}}]}\n' +
+        'data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}\n' +
+        "data: [DONE]\n",
+    );
+    openai.finish("completed");
+    const openaiCalls = openaiEvents.filter(
+      (one): one is Extract<ModelEvent, { type: "tool-call" }> => one.type === "tool-call",
+    );
+    expect(openaiCalls).toHaveLength(4);
+    expect(new Set(openaiCalls.map((one) => one.call.id)).size).toBe(4);
+    expect(openaiCalls[2]?.call.id).toBe("tool-1");
+
+    // Anthropic: block 0 has real id "tool-2" (and another with "prologue_synth_2"), block 1 omits id -> unique IDs.
+    const anthropicEvents: ModelEvent[] = [];
+    const anthropic = createAnthropicCompatibleParser((event) => anthropicEvents.push(event));
+    anthropic.push(
+      'data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"tool-2","name":"read","input":{}}}\n' +
+        'data: {"type":"content_block_stop","index":0}\n' +
+        'data: {"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"prologue_synth_3","name":"read","input":{}}}\n' +
+        'data: {"type":"content_block_stop","index":1}\n' +
+        'data: {"type":"content_block_start","index":2,"content_block":{"type":"tool_use","id":"","name":"read","input":{}}}\n' +
+        'data: {"type":"content_block_stop","index":2}\n' +
+        'data: {"type":"message_delta","delta":{"stop_reason":"tool_use"}}\n' +
+        'data: {"type":"message_stop"}\n',
+    );
+    anthropic.finish("completed");
+    const anthropicCalls = anthropicEvents.filter(
+      (one): one is Extract<ModelEvent, { type: "tool-call" }> => one.type === "tool-call",
+    );
+    expect(anthropicCalls).toHaveLength(3);
+    expect(new Set(anthropicCalls.map((one) => one.call.id)).size).toBe(3);
+    expect(anthropicCalls[0]?.call.id).toBe("tool-2");
+    expect(anthropicCalls[1]?.call.id).toBe("prologue_synth_3");
+  });
+
+  it("#12 & minor: run omits usage-recorded when usage.record throws, avoids UnhandledPromiseRejection if parser.fail throws, and model-response does not leak timer on invalid signal", async () => {
+    const baseHost = createMemoryHost({
+      network: { model: true },
+      script: {
+        frames: [
+          'data: {"choices":[{"index":0,"delta":{"content":"ok"}}]}\n',
+          'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n',
+          "data: [DONE]\n",
+        ],
+      },
+    });
+    const cred = await baseHost.writeCredential({ label: "k", secret: { plaintext: bytes("sk-x") } });
+
+    // 12a: usage.record() throws -> no usage-recorded event emitted, run still completes.
+    const events: ModelEvent[] = [];
+    const run = startRun({
+      host: baseHost,
+      start: {
+        protocol: "openai-compatible",
+        endpoint: "https://api.example.com/v1/chat/completions",
+        model: "m",
+        credentialRef: cred.ref,
+        messages: [{ role: "user", text: "hi" }],
+      },
+      runRef: mintRef("run", "r-no-usage-lie"),
+      selectAdapter: () => OPENAI_ADAPTER,
+      bindAttachments: () => ({ wire: [], substitutions: [] }),
+      assertBindable: () => undefined,
+      usage: {
+        ...createUsageLedger(),
+        record: () => {
+          throw new Error("ledger down");
+        },
+      },
+      startedAtMs: 1,
+      onTerminal: () => undefined,
+    });
+    await new Promise<void>((resolve) => {
+      run.subscribe((event) => {
+        events.push(event);
+        if (event.type === "completed" || event.type === "failed") resolve();
+      });
+    });
+    expect(run.state).toBe("completed");
+    expect(events.some((one) => one.type === "usage-recorded")).toBe(false);
+
+    // 12b: parser.fail() throws inside catch without cancel() -> still emits failed terminal and zero UnhandledPromiseRejection.
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const brokenAdapter: ProtocolAdapter = {
+        ...OPENAI_ADAPTER,
+        createParser: () => ({
+          push: () => undefined,
+          finish: () => {
+            throw new Error("parser finish blew up");
+          },
+          fail: () => {
+            throw new Error("parser fail blew up");
+          },
+        }),
+      };
+      const failingHost: PrologueHost = {
+        ...baseHost,
+        prepareModelNetwork: async () => ({ id: "h-broken" }),
+        executeModelNetwork: async () => {
+          throw createPrologueError("MODEL_NETWORK_FAILED", "boom");
+        },
+        inspectModelNetwork: async () => ({ dispatched: false, status: "failed", retryable: false, retryAfterMs: undefined }),
+      };
+      const brokenRun = startRun({
+        host: failingHost,
+        start: {
+          protocol: "openai-compatible",
+          endpoint: "https://api.example.com/v1/chat/completions",
+          model: "m",
+          credentialRef: cred.ref,
+          messages: [{ role: "user", text: "hi" }],
+        },
+        runRef: mintRef("run", "r-parser-fail-throws"),
+        selectAdapter: () => brokenAdapter,
+        bindAttachments: () => ({ wire: [], substitutions: [] }),
+        assertBindable: () => undefined,
+        usage: createUsageLedger(),
+        startedAtMs: 1,
+        onTerminal: () => undefined,
+      });
+      const terminal = await new Promise<ModelEvent>((resolve) => {
+        brokenRun.subscribe((event) => {
+          if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") {
+            resolve(event);
+          }
+        });
+      });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(terminal.type).toBe("failed");
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+
+    // Minor: invalid signal throws before arming timeout in model-response.ts.
+    const responses = createModelResponses(baseHost);
+    expect(() =>
+      responses.request(
+        {
+          channel: "model",
+          endpoint: "https://api.example.com/v1/test",
+          credentialRef: cred.ref,
+          authScheme: "bearer",
+          extraHeaders: {},
+          body: bytes("{}"),
+          timeoutMs: 60_000,
+        },
+        "not-a-signal" as never,
+      ),
+    ).toThrow(TypeError);
   });
 });

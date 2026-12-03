@@ -7,7 +7,7 @@ import type {
   ModelEvent, ModelMessage, ToolSpec, WireMessage ,
   StopReason,
 } from "../core/types.js";
-import { attachWireImages, providerToolSchema, streamErrorFrame, textTranscript } from "./wire-shared.js";
+import { attachWireImages, createToolCallIdAllocator, providerToolSchema, streamErrorFrame, textTranscript } from "./wire-shared.js";
 
 const TEXT_ENCODER = new TextEncoder();
 
@@ -232,22 +232,11 @@ export function createOpenAICompatibleParser(
   const toolAcc = new Map<number, { id: string; name: string; args: string }>();
   /** 已经发出去的工具下标。收尾时不再发第二遍。 */
   const emittedIndexes = new Set<number>();
-  const usedToolIds = new Set<string>();
-  let syntheticToolId = 0;
+  const toolIds = createToolCallIdAllocator();
   const content = createContentSplitter(emit);
 
   function resolveToolCallId(acc: { id: string; name: string }, index: number): string {
-    if (acc.id.length > 0) {
-      usedToolIds.add(acc.id);
-      return acc.id;
-    }
-    let candidate = `tool-${index + 1}`;
-    while (usedToolIds.has(candidate)) {
-      syntheticToolId += 1;
-      candidate = `tool-${index + 1}-${syntheticToolId}`;
-    }
-    usedToolIds.add(candidate);
-    return candidate;
+    return toolIds.resolve(acc.id, index + 1);
   }
 
   /**
@@ -339,7 +328,7 @@ export function createOpenAICompatibleParser(
     if (usage !== undefined) {
       emit({ type: "usage", receipt: usage });
     }
-    const touched = accumulateTools(parsed, toolAcc, MAX_TOOL_ARGS_CHARS, usedToolIds);
+    const touched = accumulateTools(parsed, toolAcc, MAX_TOOL_ARGS_CHARS, toolIds.noteSeen);
     if (touched === "overflow") {
       fail(createPrologueError("MODEL_RESPONSE_INVALID", "A streamed tool call exceeded the maximum argument size."));
       return;
@@ -589,7 +578,7 @@ function accumulateTools(
   parsed: unknown,
   toolAcc: Map<number, { id: string; name: string; args: string }>,
   maxArgsChars: number,
-  usedToolIds: Set<string>,
+  noteToolId: (id: string) => void,
 ): number | "overflow" | undefined {
   const delta = firstDelta(parsed);
   if (delta === undefined || !Array.isArray(delta.tool_calls)) {
@@ -606,7 +595,7 @@ function accumulateTools(
     const current = toolAcc.get(index) ?? { id: "", name: "", args: "" };
     if (typeof item.id === "string" && item.id.length > 0) {
       current.id = item.id;
-      usedToolIds.add(item.id);
+      noteToolId(item.id);
     }
     if (typeof item.function?.name === "string" && item.function.name.length > 0) {
       current.name = item.function.name;

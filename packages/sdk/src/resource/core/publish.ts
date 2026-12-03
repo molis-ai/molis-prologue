@@ -4,6 +4,7 @@ import { isPlainRecord } from "../../host/core/index.js";
 import {
   createResourceLifecycle,
   markLifecyclePurged,
+  markLifecycleRevoking,
   type ResourceLifecycle,
   type CollectReceipt,
   type Lease,
@@ -635,6 +636,9 @@ export function createResourceStore(
           }
         },
         discard(): void {
+          if (entry.published || blocked.has(ref.id)) {
+            return;
+          }
           blocked.add(ref.id);
           entry.parts.length = 0;
           staged.delete(ref.id);
@@ -789,6 +793,8 @@ export function createResourceStore(
       } else {
         forgetMemory(ref);
       }
+      // 对读者隐藏后立即把生命周期同步为不可用孤儿并清租约：若物理销毁失败不留假活态，且 `collect()` 会重试清理。
+      markLifecycleRevoking(life, ref, backed !== undefined);
       if (backed !== undefined) {
         await backed.destroy();
       }
@@ -856,6 +862,9 @@ export function createResourceStore(
           skip("an unreadable original in the resource lineage was skipped");
           continue;
         }
+        if (blocked.has(id)) {
+          continue;
+        }
         const ref = mintRef("resource", id);
         lineage.recordOriginal(ref);
         known.add(id);
@@ -866,10 +875,16 @@ export function createResourceStore(
       }
       let pending: LineageEdge[] = [];
       for (const edge of held.edges as readonly unknown[]) {
-        if (isLineageEdge(edge)) pending.push(edge);
-        else skip("an unreadable lineage edge was skipped");
+        if (isLineageEdge(edge)) {
+          if (!blocked.has(edge.child.id)) pending.push(edge);
+        } else {
+          skip("an unreadable lineage edge was skipped");
+        }
       }
       const record = (edge: LineageEdge): void => {
+        if (blocked.has(edge.child.id)) {
+          return;
+        }
         try {
           lineage.recordDerived(edge);
         } catch {
@@ -918,6 +933,9 @@ export function createResourceStore(
       for (const one of held.expiries as readonly unknown[]) {
         if (!isPlainRecord(one) || typeof one.id !== "string" || typeof one.atMs !== "number") {
           skip("an unreadable resource retention window was skipped");
+          continue;
+        }
+        if (blocked.has(one.id)) {
           continue;
         }
         life.track(mintRef("resource", one.id), { expiresAtMs: one.atMs });

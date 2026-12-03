@@ -16,7 +16,7 @@ import {
   nativeBlockToAnthropic,
   type CollectedAnthropicTool,
 } from "./anthropic-content.js";
-import { attachWireImages, providerToolSchema, streamErrorFrame, textTranscript } from "./wire-shared.js";
+import { attachWireImages, createToolCallIdAllocator, providerToolSchema, streamErrorFrame, textTranscript } from "./wire-shared.js";
 
 const TEXT_ENCODER = new TextEncoder();
 const ANTHROPIC_VERSION = "2023-06-01";
@@ -231,6 +231,7 @@ export function createAnthropicCompatibleParser(
   const flushed: ToolCall[] = [];
   /** `collector.tools()` 里前几块已经发过了。 */
   let emittedTools = 0;
+  const toolIds = createToolCallIdAllocator();
 
   /**
    * 把收完整的工具调用发出去。**流还没结束时也发**：`tool_use` 块到了 `content_block_stop`、参数为空
@@ -239,13 +240,16 @@ export function createAnthropicCompatibleParser(
    */
   function emitReadyTools(all: boolean): void {
     const tools = collector.tools();
+    for (const tool of tools) {
+      toolIds.noteSeen(tool.id);
+    }
     for (let at = emittedTools; at < tools.length; at += 1) {
       const tool = tools[at] as (typeof tools)[number];
       if (!all && (!tool.stopped || isUnparseableToolJson(tool.json))) return;
       emittedTools = at + 1;
       if (tool.name.length < 1) continue;
       const call = {
-        id: tool.id.length > 0 ? tool.id : `tool-${flushed.length + 1}`,
+        id: toolIds.resolve(tool.id, flushed.length + 1),
         name: tool.name,
         input: parseArgs(tool.json),
       };

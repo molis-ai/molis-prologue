@@ -90,3 +90,36 @@ export function streamErrorFrame(parsed: unknown, frame: string): PrologueError 
     },
   );
 }
+
+/**
+ * 流式工具调用 ID 分配器：保留尚未发出的 Provider 真实 ID；缺失或与已发 ID 冲突时，
+ * 使用不易与常见 Provider 碰撞的前缀并跳过已见与已发集合。
+ */
+export function createToolCallIdAllocator(): {
+  noteSeen(id: string): void;
+  resolve(rawId: string, ordinal: number): string;
+} {
+  const seen = new Set<string>();
+  const emitted = new Set<string>();
+  let seq = 0;
+  return {
+    noteSeen(id: string): void {
+      if (id.length > 0) seen.add(id);
+    },
+    resolve(rawId: string, ordinal: number): string {
+      if (rawId.length > 0 && !emitted.has(rawId)) {
+        seen.add(rawId);
+        emitted.add(rawId);
+        return rawId;
+      }
+      let candidate = `prologue_synth_${ordinal}`;
+      while (seen.has(candidate) || emitted.has(candidate)) {
+        seq += 1;
+        candidate = `prologue_synth_${ordinal}_${seq}`;
+      }
+      seen.add(candidate);
+      emitted.add(candidate);
+      return candidate;
+    },
+  };
+}
