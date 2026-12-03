@@ -259,6 +259,7 @@ export function assembleSessionState(
   | "domainId"
   | "goals"
   | "boards"
+  | "boardWatching"
   | "heartbeats"
   | "queue"
   | "modelResponses"
@@ -312,11 +313,16 @@ export function assembleSessionState(
   const goals = createGoalRegistry(
     createRegistryStore<StoredGoal>({ store, kind: "goals" }),
   );
-  /** 任务图落盘。**跨进程还在**是这一册的完成门，理由同 Goal。上界是 `config.orchestration.board`：App 直接调板也按它。 */
+  /**
+   * 任务图落盘。**跨进程还在**是这一册的完成门，理由同 Goal。上界是 `config.orchestration.board`：App 直接调板也按它。
+   * 裁已结束的步骤时留下还在等的等待盯着的那几步（等待登记在板之后才建，所以经 `boardWatching` 晚一点接上）。
+   */
+  const boardWatching: RuntimeScope["boardWatching"] = { of: () => new Set() };
   const boards = createRunBoard(
     domainId,
     createRegistryStore<StoredBoardRow>({ store, kind: "taskboards" }),
     scope.runtimeConfig.orchestration.board,
+    (board) => boardWatching.of(board),
   );
   /**
    * 进程还在时按节奏续上原会话。
@@ -388,6 +394,7 @@ export function assembleSessionState(
     domainId,
     goals,
     boards,
+    boardWatching,
     heartbeats,
     queue: appQueue,
     modelResponses,
@@ -405,6 +412,7 @@ export function assembleDeliveryAndWaits(
     RuntimeScope,
     | "sessionLifecycle"
     | "boards"
+    | "boardWatching"
     | "domainId"
     | "effects"
     | "input"
@@ -560,6 +568,9 @@ export function assembleDeliveryAndWaits(
     sources: waitSources(background, delivery, boards, effects, subagentRegistry, scope.subagentParents, input.boardAccess),
   }, { access: sessionAccess, retention: createWaitRetention(waitStore) });
   const waits = waitOwner.registry;
+  // A finished step a waiting wait watches stays on its board until that wait has seen how it ended (`keepFinished` boards).
+  scope.boardWatching.of = (board) => new Set(waits.list({ states: ["waiting"] })
+    .flatMap((wait) => wait.on.flatMap((condition) => condition.kind === "node" && condition.board === board ? [condition.node] : [])));
   /*
    * 事件一来就复查等待。**没有在等的就不查**；一阵事件里已经排着一次没开始的，就不再多排一次——排着的那一次开始
    * 时读的是最新的事实（OM-C16）。按条件精准唤醒要等待那一册自己建索引，这里只省掉空转。
