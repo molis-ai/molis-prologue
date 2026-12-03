@@ -1,4 +1,4 @@
-import type { ExactRef } from "../../kernel/core/index.js";
+import { redactPublicText, type ExactRef } from "../../kernel/core/index.js";
 import type { Chunk, IndexBuild, SourceRegistry } from "./source.js";
 
 /**
@@ -32,6 +32,9 @@ export function chunkText(
   origin: string,
   limits: IngestLimits = DEFAULT_INGEST_LIMITS,
 ): readonly Chunk[] {
+  const maxChunkChars = Number.isFinite(limits.maxChunkChars)
+    ? Math.max(1, Math.floor(limits.maxChunkChars))
+    : DEFAULT_INGEST_LIMITS.maxChunkChars;
   const out: Chunk[] = [];
   const push = (body: string): void => {
     const trimmed = body.trim();
@@ -44,12 +47,22 @@ export function chunkText(
     if (block.trim().length === 0) {
       continue;
     }
-    if (block.length <= limits.maxChunkChars) {
+    if (block.length <= maxChunkChars) {
       push(block);
       continue;
     }
-    for (let at = 0; at < block.length; at += limits.maxChunkChars) {
-      push(block.slice(at, at + limits.maxChunkChars));
+    let at = 0;
+    while (at < block.length) {
+      let end = Math.min(block.length, at + maxChunkChars);
+      if (end < block.length) {
+        const code = block.charCodeAt(end - 1);
+        if (code >= 0xd800 && code <= 0xdbff) {
+          // 守住 UTF-16 代理对边界：不把 emoji / 增补字符劈成孤立代理码元；cap=1 时带全整对防死循环。
+          end = end - 1 > at ? end - 1 : Math.min(block.length, end + 1);
+        }
+      }
+      push(block.slice(at, end));
+      at = end;
     }
   }
   return Object.freeze(out);
@@ -145,7 +158,7 @@ export async function ingest(input: {
        */
       bad.push({
         id: item.origin,
-        why: error instanceof Error ? error.message : String(error),
+        why: redactPublicText(error instanceof Error ? error.message : String(error)),
       });
       input.onProgress?.({ done: at + 1, total: input.items.length, at: item.origin });
       continue;
@@ -173,15 +186,16 @@ export async function ingest(input: {
     limits: { maxChunkChars: limits.maxChunkChars, maxChunks: limits.maxChunks },
   });
   const short = truncated || build.truncated === true;
+  const allQuarantined = Object.freeze([...build.quarantined, ...bad]);
   return {
     // 隔离名单要合上：`build` 只知道它自己判出来的那些。
     build: {
       ...build,
-      quarantined: Object.freeze([...build.quarantined, ...bad]),
+      quarantined: allQuarantined,
       ...(short ? { truncated: true } : {}),
     },
     read,
-    quarantined: bad.length,
+    quarantined: allQuarantined.length,
     cancelled: false,
     ...(short ? { truncated: true } : {}),
   };

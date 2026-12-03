@@ -12,6 +12,7 @@ import {
 import {
   createPrologueError,
   isPrologueError,
+  redactPublicText,
   type ClockReading,
   type ExactRef,
   type PrologueError,
@@ -540,15 +541,12 @@ export interface UiControl {
  */
 export function redactSurfaceError(raw: unknown): string {
   const text = typeof raw === "string" ? raw : ((raw as { message?: string })?.message ?? "");
-  return text
-    /*
-     * URL 只留到路径为止。
-     *
-     * 查询串和片段是令牌最常待的地方，而它们对「为什么没点成」这件事
-     * 一点用都没有。
-     */
-    .replace(/(https?:\/\/[^\s?#]*)[?#][^\s]*/gi, "$1[redacted query]")
-    .replace(/(?:\/(?:Users|home|var|tmp|etc|opt|private)\/[^\s"']*|[A-Za-z]:\\[^\s"']*)/g, "[redacted path]")
+  /*
+   * URL 只留到路径为止：查询串和片段是令牌最常待的地方，而它们对「为什么没点成」一点用都没有。
+   * 随后统一过 `redactPublicText`，清掉 Bearer / API Key / JWT / PEM / userinfo 与本机路径。
+   */
+  const withoutQuery = text.replace(/(https?:\/\/[^\s?#]*)[?#][^\s]*/gi, "$1[redacted query]");
+  return redactPublicText(withoutQuery)
     .split("\n")
     .filter((line) => !/^\s*at\s/.test(line))
     .join("\n")
@@ -594,7 +592,7 @@ export function kindOf(action: UiAction): EffectKind {
 /** `void` 是没有图。有图就必须是一张字节，别的形状停在这一步，不改成每步都发图。 */
 export function actPicture(acted: void | UiActPicture): Uint8Array | undefined {
   if (acted === undefined) return undefined;
-  if (typeof acted === "object" && acted.image instanceof Uint8Array) return acted.image;
+  if (acted !== null && typeof acted === "object" && acted.image instanceof Uint8Array) return acted.image;
   throw createPrologueError(
     "RESOURCE_PARSE_FAILED",
     "This step returned a picture that is not one window image, so nothing was sent on.",
@@ -709,7 +707,20 @@ export function assertActionShape(action: UiAction, surface: SurfaceKind): void 
     case "upload":
     case "download": {
       const carried = action.what === "upload" ? action.from : action.to;
-      if (carried.length === 0) bad("A file action needs a path.");
+      if (
+        !Array.isArray(carried) ||
+        carried.length === 0 ||
+        carried.some(
+          (segment) =>
+            typeof segment !== "string" ||
+            segment.length === 0 ||
+            segment === "." ||
+            segment === ".." ||
+            /[\\/\0]/.test(segment),
+        )
+      ) {
+        bad("A file action needs nonempty path segments without separators or traversal.");
+      }
       return;
     }
     case "navigate": {

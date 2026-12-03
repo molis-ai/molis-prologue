@@ -121,66 +121,121 @@ export async function observeSurface(state: SurfaceState, deps: UiControlDeps, {
     /*
      * **问人走同一条副作用链**：这一眼成一笔 `read`，人批了才派出，派出那一下就是拿字节。人拒、撤、取消，一个字节
      * 都不拿；拿的时候出了错，这一笔照实记失败（只读，不进对账）。指纹里带这一次观察，两次问是两笔。
+     * 注册到 `target.preparing` 与 `target.effects`，确保 `detach()` 取消并等待正在审的观察效应。
      */
-    const asked = await deps.chain.prepare(
-      { ...proposal, inputFingerprint: `ui-observe:${ref.id}`, ...(gate.origin === undefined ? {} : { origin: gate.origin }),
-        ...(gate.approvalTtlMs === undefined ? {} : { approvalTtlMs: gate.approvalTtlMs }) },
-      now, gate.restrict, () => assertCurrent(target, epoch),
-    );
-    let answered = asked;
-    try {
-      if (asked.state === "awaiting-approval") answered = await gate.awaitApproval!(asked, now);
+    const observeFingerprint = `ui-observe:${ref.id}`;
+    const checkObserve = (): void => {
       assertCurrent(target, epoch);
-      if (answered.state !== "authorized") {
-        throw createPrologueError("UI_OBSERVATION_DENIED", "Looking at this surface was not allowed; nothing was captured.");
-      }
-      if (clockMs !== undefined) {
-        takenAtMs = await clockMs();
-        assertCurrent(target, epoch);
-      }
-    } catch (error) {
-      // 没派出的那一笔收掉，不留一笔「批过但没看」挂着。
-      const left = deps.chain.get(asked.ref);
-      if (left?.state === "awaiting-approval" || left?.state === "authorized") await deps.chain.cancel(asked.ref).catch(() => undefined);
-      throw error;
-    }
-    /*
-     * **人想的那一段里页面可能换了一家。** 批的是「看那一家」：派出前把身份和 scope 再问一遍，scope 得原样相等、
-     * 身份得还是那一页，并按此刻的 scope 再过一次规则（这期间写下的「别看」照样拦得住）。对不上就不看，这一笔不派出。
-     */
-    let moved = false;
-    // 再问的时候驱动直接说了为什么（锁屏、人接手）：照这个理由报，和不带门那条路一样。
-    let refusedWith: SurfaceRefusalReason | undefined;
-    const stillThere = async (): Promise<boolean> => {
-      try {
-        assertCurrent(target, epoch);
-        const nowIdentity = await target.surface.identity();
-        assertCurrent(target, epoch);
-        const nowScope = await target.surface.scope();
-        assertCurrent(target, epoch);
-        if (nowScope !== scope || !sameIdentity(target.surface.kind, identity, nowIdentity)) { moved = true; return false; }
-        if (stricter(deps.chain.evaluate({ ...proposal, inputFingerprint: `ui-observe:${scope}:${kind}` }).outcome, gate.restrict) === "deny") {
-          moved = true;
-          return false;
-        }
-        return true;
-      } catch (error) {
-        refusedWith = surfaceRefusalOf(error)?.reason;
-        return false;
+      if (target.failedPreparations.has(observeFingerprint)) {
+        throw target.failedPreparations.get(observeFingerprint);
       }
     };
+    checkObserve();
+    const preparing = deps.chain
+      .prepare(
+        {
+          ...proposal,
+          inputFingerprint: observeFingerprint,
+          ...(gate.origin === undefined ? {} : { origin: gate.origin }),
+          ...(gate.approvalTtlMs === undefined ? {} : { approvalTtlMs: gate.approvalTtlMs }),
+        },
+        now,
+        gate.restrict,
+        checkObserve,
+      )
+      .then(
+        async (asked) => {
+          const askedRef = Object.freeze({ ...asked.ref });
+          if (!target.effects.has(askedRef.id)) {
+            target.effects.set(askedRef.id, { ref: askedRef });
+          }
+          try {
+            checkObserve();
+          } catch (error) {
+            await state.cancelOriginal(target, askedRef.id);
+            throw error;
+          }
+          return { asked, ref: askedRef };
+        },
+        (error: unknown) => {
+          if (isUncertainPolicyCommit(error)) target.failedPreparations.set(observeFingerprint, error);
+          throw error;
+        },
+      );
+    target.preparing.add(preparing);
+    let preparedObserve: Awaited<typeof preparing>;
     try {
-      await deps.chain.dispatch(answered.ref, { recheck: stillThere, run: async () => { bytes = await capture(); } });
-    } catch (error) {
-      assertCurrent(target, epoch);
-      if (refusedWith !== undefined) throw createSurfaceRefusal(refusedWith);
-      if (moved) {
-        throw createPrologueError(
-          "UI_OBSERVATION_DENIED",
-          "This surface moved to another page or site, or a rule now forbids looking, while the person decided; nothing was captured. Observe again.",
-        );
+      preparedObserve = await preparing;
+    } finally {
+      target.preparing.delete(preparing);
+    }
+    const { asked, ref: askedRef } = preparedObserve;
+    let answered = asked;
+    try {
+      try {
+        if (asked.state === "awaiting-approval") answered = await gate.awaitApproval!(asked, now);
+        assertCurrent(target, epoch);
+        if (answered.state !== "authorized") {
+          throw createPrologueError("UI_OBSERVATION_DENIED", "Looking at this surface was not allowed; nothing was captured.");
+        }
+        if (clockMs !== undefined) {
+          takenAtMs = await clockMs();
+          assertCurrent(target, epoch);
+        }
+      } catch (error) {
+        // 没派出的那一笔收掉，不留一笔「批过但没看」挂着；若已关机封口则遵从 cancelAfterPrepare 栅栏。
+        const left = deps.chain.get(askedRef);
+        if (left?.state === "awaiting-approval" || left?.state === "authorized") {
+          await state.cancelAfterPrepare(target, askedRef.id).catch(() => undefined);
+        }
+        throw error;
       }
-      throw error;
+      /*
+       * **人想的那一段里页面可能换了一家。** 批的是「看那一家」：派出前把身份和 scope 再问一遍，scope 得原样相等、
+       * 身份得还是那一页，并按此刻的 scope 再过一次规则（这期间写下的「别看」照样拦得住）。对不上就不看，这一笔不派出。
+       */
+      let moved = false;
+      // 再问的时候驱动直接说了为什么（锁屏、人接手）：照这个理由报，和不带门那条路一样。
+      let refusedWith: SurfaceRefusalReason | undefined;
+      const stillThere = async (): Promise<boolean> => {
+        try {
+          assertCurrent(target, epoch);
+          const nowIdentity = await target.surface.identity();
+          assertCurrent(target, epoch);
+          const nowScope = await target.surface.scope();
+          assertCurrent(target, epoch);
+          if (nowScope !== scope || !sameIdentity(target.surface.kind, identity, nowIdentity)) { moved = true; return false; }
+          if (stricter(deps.chain.evaluate({ ...proposal, inputFingerprint: `ui-observe:${scope}:${kind}` }).outcome, gate.restrict) === "deny") {
+            moved = true;
+            return false;
+          }
+          return true;
+        } catch (error) {
+          refusedWith = surfaceRefusalOf(error)?.reason;
+          return false;
+        }
+      };
+      try {
+        await deps.chain.dispatch(answered.ref, { recheck: stillThere, run: async () => { bytes = await capture(); } });
+      } catch (error) {
+        assertCurrent(target, epoch);
+        if (refusedWith !== undefined) throw createSurfaceRefusal(refusedWith);
+        if (moved) {
+          throw createPrologueError(
+            "UI_OBSERVATION_DENIED",
+            "This surface moved to another page or site, or a rule now forbids looking, while the person decided; nothing was captured. Observe again.",
+          );
+        }
+        throw error;
+      }
+    } finally {
+      const tracked = target.effects.get(askedRef.id);
+      if (tracked !== undefined && tracked.cancelling === undefined && tracked.cancelFailure === undefined) {
+        const after = deps.chain.get(askedRef);
+        if (after === undefined || (after.state !== "awaiting-approval" && after.state !== "authorized" && after.state !== "dispatching")) {
+          target.effects.delete(askedRef.id);
+        }
+      }
     }
   } else {
     bytes = await capture();
@@ -201,6 +256,7 @@ export async function observeSurface(state: SurfaceState, deps: UiControlDeps, {
     ref, targetRef: target.ref, kind, body, takenAtMs, expiresAtMs: takenAtMs + limits.observationTtlMs,
     ...(shrunkBy === undefined ? {} : { shrunkBy }),
   };
+  state.pruneObservations(target, takenAtMs);
   // 身份原文进内部册子，**不进上面那份记录**。
   observations.set(observation.ref.id, { observation, target, identity, scope, epoch });
   return observation;
@@ -250,6 +306,7 @@ export async function prepareSurface(state: SurfaceState, deps: UiControlDeps, {
     );
   }
   if (nowMs >= seen.observation.expiresAtMs) {
+    observations.delete(observationRef.id);
     // **过期的观察连提案都不给。**
     throw createPrologueError(
       "UI_OBSERVATION_STALE",
@@ -257,6 +314,7 @@ export async function prepareSurface(state: SurfaceState, deps: UiControlDeps, {
     );
   }
   if (seen.epoch !== seen.target.epoch) {
+    observations.delete(observationRef.id);
     /*
      * **切过应用之后，之前的观察连提案都不给。** 那一眼看的是另一个应用的窗口，照着它算出
      * 来的坐标落在现在这个应用的哪儿，谁都说不清。
@@ -267,10 +325,19 @@ export async function prepareSurface(state: SurfaceState, deps: UiControlDeps, {
     );
   }
   assertActionShape(action, seen.target.surface.kind);
-  const carried = action.what === "upload" ? action.from : action.what === "download" ? action.to : undefined;
+  const safeAction: UiAction =
+    action.what === "upload"
+      ? Object.freeze({ ...action, from: Object.freeze([...action.from]) })
+      : action.what === "download"
+        ? Object.freeze({ ...action, to: Object.freeze([...action.to]) })
+        : action;
+  const carried = safeAction.what === "upload" ? safeAction.from : safeAction.what === "download" ? safeAction.to : undefined;
   if (carried !== undefined) {
+    const lower = carried.map((segment) => segment.toLowerCase());
+    const candidates: readonly (readonly string[])[] =
+      lower[0] === "private" && lower.length > 1 ? [carried, lower, lower.slice(1)] : [carried, lower];
     // **照那张「任何姿态都拒」的表核一遍本机路径。**
-    if (alwaysDenies({ what: "path", segments: carried })) {
+    if (candidates.some((segments) => alwaysDenies({ what: "path", segments }))) {
       throw createPrologueError(
         "UI_ACTION_DENIED",
         "That path is denied in every posture; nothing was prepared and nothing was transferred.",
@@ -287,16 +354,16 @@ export async function prepareSurface(state: SurfaceState, deps: UiControlDeps, {
    * 里本机改动都不用问」的批准，写的人想的是「可以帮我改改草稿」，不是「可以替我发出去」。
    */
   assertCurrent(seen.target, seen.epoch);
-  const assessed = await assessmentOf(seen.target.surface, action, state.expected(seen.target, seen.epoch, seen.identity, seen.scope, assertNotCancelled));
+  const assessed = await assessmentOf(seen.target.surface, safeAction, state.expected(seen.target, seen.epoch, seen.identity, seen.scope, assertNotCancelled));
   assertCurrent(seen.target, seen.epoch);
-  const label = labelOf(action);
-  const fallbackScope = action.what === "app" ? action.app : seen.scope;
-  const fingerprint = `ui:${seen.observation.ref.id}:${label}${action.what === "text" ? `:${action.body.id}` : ""}`;
-  const kind = assessed.irreversible ? "destructive" : kindOf(action);
+  const label = labelOf(safeAction);
+  const fallbackScope = safeAction.what === "app" ? safeAction.app : seen.scope;
+  const fingerprint = `ui:${seen.observation.ref.id}:${label}${safeAction.what === "text" ? `:${safeAction.body.id}` : ""}`;
+  const kind = assessed.irreversible ? "destructive" : kindOf(safeAction);
   const summary = assessed.irreversible
     ? `On this ${seen.target.surface.kind}: ${label}. IRREVERSIBLE${assessed.why === undefined ? "" : ` (${assessed.why})`}: this cannot be undone.`
     : `On this ${seen.target.surface.kind}: ${label}.`;
-  const { scope, restrict } = navigateTarget(deps.chain, action, seen.target.surface.kind, fallbackScope,
+  const { scope, restrict } = navigateTarget(deps.chain, safeAction, seen.target.surface.kind, fallbackScope,
     { kind, summary, inputFingerprint: fingerprint, origin: gate?.origin }, gate?.restrict);
   const check = (): void => {
     assertCurrent(seen.target, seen.epoch);
@@ -311,7 +378,7 @@ export async function prepareSurface(state: SurfaceState, deps: UiControlDeps, {
         what: "surface",
         surface: seen.target.surface.kind,
         scope,
-        action: action.what,
+        action: safeAction.what,
       },
       summary,
       // 内容键里有**那一次观察**。
@@ -320,7 +387,7 @@ export async function prepareSurface(state: SurfaceState, deps: UiControlDeps, {
        * **要打的字就是这一笔的审查正文。** 批准的人得看见准确要输入什么——摘要里故意不放正文
        * （它会跟着回执和事件走），所以正文走审查引用，由 App 的审查界面按引用读出来给人看。
        */
-      ...(action.what === "text" ? { reviewRef: action.body } : {}),
+      ...(safeAction.what === "text" ? { reviewRef: safeAction.body } : {}),
       ...(gate?.origin === undefined ? {} : { origin: gate.origin }),
       ...(gate?.approvalTtlMs === undefined ? {} : { approvalTtlMs: gate.approvalTtlMs }),
     },
@@ -330,12 +397,15 @@ export async function prepareSurface(state: SurfaceState, deps: UiControlDeps, {
   ).then(async (effect) => {
     const ref = Object.freeze({ ...effect.ref });
     let original = seen.target.effects.get(ref.id);
-    if (!original) {
-      original = { ref, plan: { seen, action, waitedMs: 0, assertNotCancelled } };
+    let plan = original?.plan;
+    if (!original || plan === undefined) {
+      plan = { seen, action: safeAction, waitedMs: 0, assertNotCancelled };
+      original = { ref, plan };
       seen.target.effects.set(ref.id, original);
-      if (seen.target.open && !state.ending) planned.set(ref.id, original.plan);
+      if (seen.target.open && !state.ending) planned.set(ref.id, plan);
+      state.pruneSettledEffects(seen.target);
     }
-    const plan = original.plan, ownsPlan = plan.assertNotCancelled === assertNotCancelled;
+    const ownsPlan = plan.assertNotCancelled === assertNotCancelled;
     if (!ownsPlan) check(); // A duplicate's private cancellation never enters the original effect's cleanup catch.
     try { plan.assertNotCancelled(); state.assertCurrent(plan.seen.target, plan.seen.epoch); if (ownsPlan) check(); }
     catch (error) { await cancelOriginal(seen.target, original.ref.id); throw error; }
@@ -345,7 +415,12 @@ export async function prepareSurface(state: SurfaceState, deps: UiControlDeps, {
     let approval: Promise<UiProposal["effect"]> | undefined;
     try { approval = effect.state === "awaiting-approval" ? gate?.awaitApproval?.(effect, now) : undefined; }
     catch (error) {
-      try { plan.assertNotCancelled(); } catch { await cancelOriginal(seen.target, original.ref.id); }
+      if (ownsPlan) {
+        await cancelOriginal(seen.target, original.ref.id);
+      } else {
+        try { plan.assertNotCancelled(); state.assertCurrent(plan.seen.target, plan.seen.epoch); }
+        catch { await cancelOriginal(seen.target, original.ref.id); }
+      }
       throw error;
     }
     void approval?.catch(() => undefined);
@@ -361,6 +436,7 @@ export async function prepareSurface(state: SurfaceState, deps: UiControlDeps, {
   } finally {
     seen.target.preparing.delete(preparing);
   }
+  const ownsPlan = ready.plan.assertNotCancelled === assertNotCancelled;
   try {
     ready.plan.assertNotCancelled();
     if (ready.approval !== undefined) {
@@ -369,7 +445,7 @@ export async function prepareSurface(state: SurfaceState, deps: UiControlDeps, {
       if (clockMs !== undefined) {
         const waited = Math.max(0, (await clockMs()) - nowMs);
         ready.plan.assertNotCancelled(); assertCurrent(seen.target, seen.epoch);
-        if (ready.plan.assertNotCancelled === assertNotCancelled) ready.plan.waitedMs = waited;
+        if (ownsPlan) ready.plan.waitedMs = waited;
       }
     }
     check();
@@ -377,11 +453,51 @@ export async function prepareSurface(state: SurfaceState, deps: UiControlDeps, {
     if (!effect) throw createPrologueError("UI_ACTION_INVALID", "The original interface effect is no longer available.");
     return { effect, decision: effect.decision, observationRef: seen.observation.ref };
   } catch (error) {
-    // A predicate does not wake arbitrary approval promises, but once they settle their original effect must close.
-    try { ready.plan.assertNotCancelled(); }
-    catch { await state.cancelAfterPrepare(seen.target, ready.ref.id); }
+    // 准备所有者的审批拒绝 / 时钟异常 / 关窗 / 切应用退出均收掉未派出效应（关机封口后遵从 cancelAfterPrepare）；
+    // 重复调用方自身的私有异常不取消原始计划，除非原始计划本身已取消或失效。
+    let shouldCancel = ownsPlan;
+    if (!shouldCancel) {
+      try { ready.plan.assertNotCancelled(); state.assertCurrent(ready.plan.seen.target, ready.plan.seen.epoch); }
+      catch { shouldCancel = true; }
+    }
+    if (shouldCancel) {
+      await state.cancelAfterPrepare(seen.target, ready.ref.id);
+    }
     throw error;
   }
+}
+
+/** `perform()` 附带的窗口图走与 `observeSurface` 相同的截图脱敏和尺寸收缩管线；已落地的动作不因附图不可用被改写成失败。 */
+async function sanitizeModelImage(
+  raw: Uint8Array,
+  deps: UiControlDeps,
+  isStillCurrent: () => boolean,
+): Promise<Uint8Array | undefined> {
+  const policy = deps.screenshots ?? "redact";
+  const limits = deps.limits ?? DEFAULT_UI_LIMITS;
+  let bytes = raw;
+  if (policy === "redact") {
+    const redact = deps.redactScreenshot;
+    if (redact === undefined) return undefined;
+    try {
+      const redacted = await redact(bytes);
+      if (!(redacted instanceof Uint8Array)) return undefined;
+      bytes = redacted;
+    } catch {
+      return undefined;
+    }
+    if (!isStillCurrent()) return undefined;
+  }
+  if (bytes.byteLength > limits.maxObservationBytes) {
+    try {
+      const fitted = await fitScreenshot(bytes, limits.maxObservationBytes);
+      if (!isStillCurrent() || fitted === undefined) return undefined;
+      bytes = fitted.bytes;
+    } catch {
+      return undefined;
+    }
+  }
+  return isStillCurrent() ? bytes : undefined;
 }
 
 export async function performSurface(state: SurfaceState, deps: UiControlDeps, { effectRef: suppliedRef, nowMs, cancelled }: Parameters<UiControl["perform"]>[0]): Promise<UiReceipt> {
@@ -394,7 +510,8 @@ export async function performSurface(state: SurfaceState, deps: UiControlDeps, {
   const assertNotCancelled = surfaceCancellation(cancelled);
   const assertCall = () => { held.assertNotCancelled(); assertNotCancelled(); };
   let actions = 0;
-  let modelImage: Uint8Array | undefined;
+  let rawModelImage: Uint8Array | undefined;
+  let performedEpoch = held.seen.epoch;
   /*
    * 驱动说「现在不行」的理由。**执行前那一问和中途抛出来的都记在这儿**，回执上照实报——
    * 「人在用」和「失败了」是模型要分开对待的两件事。
@@ -407,6 +524,10 @@ export async function performSurface(state: SurfaceState, deps: UiControlDeps, {
       if (refusal !== undefined) refused = { reason: refusal.reason, partial: false };
       return false;
     }
+  };
+  const afterPerformCurrent = (): boolean => {
+    try { assertCall(); assertCurrent(held.seen.target, performedEpoch); return true; }
+    catch { return false; }
   };
   try {
     const receipt = await deps.chain.dispatch(effectRef, {
@@ -455,10 +576,11 @@ export async function performSurface(state: SurfaceState, deps: UiControlDeps, {
            * 朝关着的方向错——之前的观察一律不作数，模型再看一眼就是了。
            */
           held.seen.target.epoch += 1;
+          performedEpoch = held.seen.target.epoch;
         }
         try {
           const acted = await held.seen.target.surface.perform(held.action, state.expected(held.seen.target, held.seen.target.epoch, held.seen.identity, held.seen.scope, assertCall));
-          modelImage = actPicture(acted);
+          rawModelImage = actPicture(acted);
         } catch (error) {
           const refusal = surfaceRefusalOf(error);
           if (refusal === undefined) throw error;
@@ -477,10 +599,16 @@ export async function performSurface(state: SurfaceState, deps: UiControlDeps, {
         actions += 1;
       },
     });
+    const modelImage =
+      rawModelImage === undefined
+        ? undefined
+        : await sanitizeModelImage(rawModelImage, deps, afterPerformCurrent);
+    state.pruneSettledEffects(held.seen.target);
     return { effectRef, state: receipt.state, actions, why: undefined, ...(modelImage === undefined ? {} : { modelImage }) };
   } catch (error) {
     // 状态**从链上读**。
     const after = deps.chain.get(effectRef);
+    state.pruneSettledEffects(held.seen.target);
     return {
       effectRef,
       state: after?.state ?? "failed",

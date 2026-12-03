@@ -157,7 +157,7 @@ export class RecallReader {
         try {
           const entry = this.records.restore(decodeMemoryRow(row, identity), row.at);
           if (recallable(entry)) restored.push(entry); else unrecallable++;
-        } catch (error) { if (!isBadMemoryRow(error)) throw error; }
+        } catch (error) { if (!isBadMemoryRow(error)) throw error; this.records.unreadable.add(row.id); }
       }
       this.charged += page.scanned - unrecallable;
       out.push(...await this.admitPage(restored));

@@ -81,7 +81,12 @@ const READ_BYTES = 256 * 1024;
 const MAX_READ_BYTES = 64 * 1024 * 1024;
 /** 每隔多少条记一个「序号 → 字节偏移」的跳点。翻页时从最近的跳点读起，不从字节 0 扫。 */
 const SKIP_EVERY = 128;
+/** 稀疏跳点上界（`L5` 防 OOM）：超界时步长翻倍压缩，保持全段均匀分布。 */
+const MAX_SKIPS = 4_096;
+/** 单个订阅的离散缺口段上界（`L5` 防 OOM）：超界时合并最老两段，保守扩大补读区间，永不隐藏漏帧。 */
+const MAX_GAPS = 256;
 const RECORD_END = 0x0a;
+const UTF8_ENCODER = new TextEncoder();
 
 /** 缓冲满了，丢最老那条并把它的序号并进缺口——连续丢就并成一段。 */
 function dropOldest(one: Subscriber): void {
@@ -90,7 +95,7 @@ function dropOldest(one: Subscriber): void {
   noteGap(one, dropped.seq, dropped.seq);
 }
 
-/** 记一段缺口。缺口按序号排好，相邻或重叠的并成一段——补读时丢的历史可能比已记的缺口更老。 */
+/** 记一段缺口。缺口按序号排好，相邻或重叠的并成一段；超出段数上界时合并最老两段以保保守覆盖且内存有界。 */
 function noteGap(one: Subscriber, from: number, to: number): void {
   const all = [...one.gaps, { from, to }].sort((a, b) => a.from - b.from);
   const merged: EventGap[] = [];
@@ -102,6 +107,11 @@ function noteGap(one: Subscriber, from: number, to: number): void {
       merged.push(gap);
     }
   }
+  while (merged.length > MAX_GAPS) {
+    const first = merged[0]!;
+    const second = merged[1]!;
+    merged.splice(0, 2, { from: first.from, to: Math.max(first.to, second.to) });
+  }
   one.gaps.length = 0;
   one.gaps.push(...merged);
 }
@@ -111,17 +121,29 @@ export function createEventLog(input: {
   readonly log: LogHandle;
   readonly maxBuffer?: number;
 }): EventLog {
-  const cap = Math.max(1, Math.floor(input.maxBuffer ?? MAX_SUBSCRIBER_BUFFER));
+  const rawBuffer = input.maxBuffer;
+  const cap =
+    rawBuffer !== undefined && Number.isFinite(rawBuffer)
+      ? Math.max(1, Math.floor(rawBuffer))
+      : MAX_SUBSCRIBER_BUFFER;
   const subscribers = new Set<Subscriber>();
   let lastSeq = 0;
   /** 稀疏跳点，按序号升序：`seq` 那条从字节 `at` 开始。 */
   const skips: { seq: number; at: number }[] = [];
+  let skipEvery = SKIP_EVERY;
   let sinceSkip = SKIP_EVERY;
 
   const noteOffset = (seq: number, at: number): void => {
     const last = skips[skips.length - 1];
     if (last !== undefined && seq <= last.seq) return;
-    if (sinceSkip >= SKIP_EVERY) {
+    if (sinceSkip >= skipEvery) {
+      if (skips.length >= MAX_SKIPS) {
+        const compacted: { seq: number; at: number }[] = [];
+        for (let i = 0; i < skips.length; i += 2) compacted.push(skips[i]!);
+        skips.length = 0;
+        skips.push(...compacted);
+        skipEvery *= 2;
+      }
       skips.push({ seq, at });
       sinceSkip = 0;
     }
@@ -233,18 +255,29 @@ export function createEventLog(input: {
 
   /** 落盘那份读回来过没有。没读过的时候 `lastSeq` 还不是真相，游标不能拿它判越界。 */
   let hydrated = false;
-  const hydrate = async (): Promise<void> => {
+  let hydrating: Promise<void> | undefined;
+  const hydrate = (): Promise<void> => {
+    if (hydrating !== undefined) return hydrating;
     /*
      * **落盘那份是真相。** 重启后序号从它接着往下排——内存里那个
      * 计数器一重启就归零，接着用它会让新事件顶掉旧序号。顺手记下跳点，之后翻页不再从头扫。
      */
-    await scan(0, (one, at) => {
+    const run = scan(0, (one, at) => {
       lastSeq = Math.max(lastSeq, one.seq);
       noteOffset(one.seq, at);
       return true;
+    }).then(() => {
+      hydrated = true;
     });
-    hydrated = true;
+    hydrating = run;
+    void run.finally(() => {
+      if (hydrating === run) hydrating = undefined;
+    });
+    return run;
   };
+
+  /** 内部写串行队列：确保落盘与订阅投递严格按占号顺序发生，不依赖底层 `LogHandle` 自己串行。 */
+  let writeLane: Promise<void> = Promise.resolve();
 
   return {
     get lastSeq() {
@@ -253,34 +286,39 @@ export function createEventLog(input: {
 
     hydrate,
 
-    async append(payload): Promise<number> {
+    append(payload): Promise<number> {
       /*
-       * **先占序号再落盘。** 占号是同步的，两次并发追加拿不到同一个号；落盘的顺序和占号的顺序一致（同一段日志的
-       * 追加是串行的）。落盘失败的那个号就空着，不再发给别人——「不复用」比「没有空号」要紧。
+       * **先占序号再串行落盘。** 占号是同步的，两次并发追加拿不到同一个号；写队列保证
+       * 落盘和投递顺序与占号顺序严格一致。落盘失败的那个号就空着，不再发给别人——「不复用」比「没有空号」要紧。
        */
       lastSeq += 1;
       const seq = lastSeq;
       const held: LoggedEvent = { seq, payload };
-      // **先落盘再发给订阅方。** 反过来的话，崩在两者之间时订阅方
-      // 见过的那条在账上不存在，而账才是真相。
-      const receipt = await input.log.append(new TextEncoder().encode(JSON.stringify(held)));
-      noteOffset(seq, receipt.at);
+      const bytes = UTF8_ENCODER.encode(JSON.stringify(held));
+      const run = writeLane.then(async () => {
+        // **先落盘再发给订阅方。** 反过来的话，崩在两者之间时订阅方
+        // 见过的那条在账上不存在，而账才是真相。
+        const receipt = await input.log.append(bytes);
+        noteOffset(seq, receipt.at);
 
-      for (const one of subscribers) {
-        if (one.closed) {
-          continue;
+        for (const one of subscribers) {
+          if (one.closed) {
+            continue;
+          }
+          if (one.buffer.length >= cap) {
+            /*
+             * **慢的那个丢帧，但缺口标出来。**
+             *
+             * 无限积压会把引擎拖死；静默丢帧则让订阅方以为自己没漏。
+             */
+            dropOldest(one);
+          }
+          one.buffer.push(held);
         }
-        if (one.buffer.length >= cap) {
-          /*
-           * **慢的那个丢帧，但缺口标出来。**
-           *
-           * 无限积压会把引擎拖死；静默丢帧则让订阅方以为自己没漏。
-           */
-          dropOldest(one);
-        }
-        one.buffer.push(held);
-      }
-      return seq;
+        return seq;
+      });
+      writeLane = run.then(() => undefined, () => undefined);
+      return run;
     },
 
     subscribe(request): EventSubscription {
@@ -330,6 +368,8 @@ export function createEventLog(input: {
     },
 
     async readFrom({ after, limit }): Promise<readonly LoggedEvent[]> {
+      if (!Number.isInteger(after) || after < 0) assertCursor(after);
+      if (!hydrated && (lastSeq === 0 || after > lastSeq)) await hydrate();
       assertCursor(after);
       return Object.freeze(await readAfter(after, limit));
     },

@@ -303,16 +303,18 @@ export function createSourceRegistry(
         revision.chunks.set(chunk.id, chunk);
       }
 
-      entry.revisions.set(revision.revision, revision);
-
       /*
        * **有一块好的就切。** 坏块已经隔离在名单里、人看得见；为了它们让整版不就绪，
        * 等于让一个坏文件把整个来源永远卡在「还没有可搜的版本」。一块好的都没有才不切
-       * ——旧的就绪版本继续服务。
+       * ——旧的就绪版本继续服务，空版本也不留在内存里占表。切到新就绪版本后同步释放旧版本。
        */
       if (revision.chunks.size > 0) {
         revision.ready = true;
         entry.readyRevision = revision.revision;
+        entry.revisions.set(revision.revision, revision);
+        for (const rev of entry.revisions.keys()) {
+          if (rev !== revision.revision) entry.revisions.delete(rev);
+        }
       }
 
       return {
@@ -361,7 +363,21 @@ export function createSourceRegistry(
             "That cursor was taken on a different query or index version; start the search again.",
           );
         }
-        from = Number.parseInt(request.cursor.slice(at + 1), 10);
+        const offsetText = request.cursor.slice(at + 1);
+        if (!/^\d+$/.test(offsetText)) {
+          throw createPrologueError(
+            "SOURCE_CURSOR_STALE",
+            "That cursor has an invalid offset; start the search again.",
+          );
+        }
+        const parsedOffset = Number(offsetText);
+        if (!Number.isSafeInteger(parsedOffset) || parsedOffset < 0) {
+          throw createPrologueError(
+            "SOURCE_CURSOR_STALE",
+            "That cursor has an invalid offset; start the search again.",
+          );
+        }
+        from = parsedOffset;
       }
 
       const all = [...revision.chunks.values()]

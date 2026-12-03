@@ -1,7 +1,23 @@
-import type { EffectChain } from "../../effect-policy/core/index.js";
+import type { EffectChain, EffectState } from "../../effect-policy/core/index.js";
 import { createPrologueError, isPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import type { Observation, UiAction, UiExpectedTarget, UiReviewTarget, UiSurface, UiTarget } from "./surface.js";
 import { assertSurfaceAuthority } from "./surface.js";
+
+/** 单个目标上已终态效应的留存窗口，防止长会话无限攒内存，同时保留近期重复 `perform` 重放语义。 */
+const MAX_RETAINED_UI_EFFECTS = 256;
+const SETTLED_UI_EFFECT_STATES: ReadonlySet<EffectState> = new Set([
+  "completed",
+  "failed",
+  "denied",
+  "cancelled",
+]);
+
+export interface HeldEffect {
+  readonly ref: ExactRef<"effect">;
+  readonly plan?: Planned;
+  cancelling?: Promise<void>;
+  cancelFailure?: { readonly error: unknown };
+}
 
 export interface Held {
   readonly ref: ExactRef<"ui-target">;
@@ -11,7 +27,7 @@ export interface Held {
   /** Increment before dispatching an app switch, even if its eventual outcome is unknown. */
   epoch: number;
   readonly preparing: Set<Promise<unknown>>;
-  readonly effects: Map<string, { readonly ref: ExactRef<"effect">; readonly plan: Planned; cancelling?: Promise<void>; cancelFailure?: { readonly error: unknown } }>;
+  readonly effects: Map<string, HeldEffect>;
   readonly failedPreparations: Map<string, unknown>;
   closing?: Promise<void>;
   detaching?: Promise<void>;
@@ -128,17 +144,46 @@ export class SurfaceState {
     if (entry === undefined) return Promise.resolve();
     if (entry.cancelling !== undefined) return entry.cancelling;
     delete entry.cancelFailure;
+    const dropTracked = (): void => {
+      target.effects.delete(id);
+      if (entry.plan !== undefined && this.planned.get(id) === entry.plan) {
+        this.planned.delete(id);
+      }
+    };
     const work = this.chain.cancel(entry.ref).then(
-      () => { target.effects.delete(id); },
+      () => { dropTracked(); },
       (error: unknown) => {
         // Already-dispatched results belong to the original chain; cancellation cannot erase them.
-        if (isPrologueError(error) && error.code === "EFFECT_ALREADY_DISPATCHED") target.effects.delete(id);
+        if (isPrologueError(error) && error.code === "EFFECT_ALREADY_DISPATCHED") dropTracked();
         else { entry.cancelFailure = { error }; throw error; }
       },
     );
     entry.cancelling = work;
     void work.then(() => { delete entry.cancelling; }, () => { delete entry.cancelling; });
     return work;
+  };
+
+  pruneObservations = (target: Held, nowMs: number): void => {
+    for (const [id, seen] of this.observations) {
+      if (seen.target === target && (seen.epoch !== target.epoch || seen.observation.expiresAtMs <= nowMs)) {
+        this.observations.delete(id);
+      }
+    }
+  };
+
+  pruneSettledEffects = (target: Held): void => {
+    if (target.effects.size <= MAX_RETAINED_UI_EFFECTS) return;
+    for (const [id, entry] of target.effects) {
+      if (target.effects.size <= MAX_RETAINED_UI_EFFECTS) break;
+      if (entry.cancelling !== undefined || entry.cancelFailure !== undefined) continue;
+      const state = this.chain.get(entry.ref)?.state;
+      if (state === undefined || SETTLED_UI_EFFECT_STATES.has(state)) {
+        target.effects.delete(id);
+        if (entry.plan !== undefined && this.planned.get(id) === entry.plan) {
+          this.planned.delete(id);
+        }
+      }
+    }
   };
 
   /** Approval tails are no longer in preparing. Accept cleanup only before sealing, or join its already accepted attempt. */

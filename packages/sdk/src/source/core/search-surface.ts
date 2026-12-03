@@ -1,7 +1,11 @@
-import type { ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import type { PrologueHost } from "../../host/core/index.js";
 import { unknownUsage, type UsageLedger } from "../../model/core/index.js";
 import { assertWebSearchLimit, assertWebSearchRequest, type SelectWebSearchAdapter, type WebSearchHit, type WebSearchRequest } from "./search.js";
+
+/** 单次网页搜索响应的物理体积护栏（`L5` 防 OOM）。 */
+const DEFAULT_MAX_SEARCH_RESPONSE_BYTES = 10 * 1024 * 1024;
+const UTF8_ENCODER = new TextEncoder();
 
 /**
  * 网页搜索接在装配根上。
@@ -80,7 +84,13 @@ export function createWebSearchSurface(deps: {
   readonly selectAdapter: SelectWebSearchAdapter;
   readonly assertReady: () => void;
   readonly defaultTimeoutMs: number;
+  readonly maxResponseBytes?: number;
 }): WebSearchSurface {
+  const rawCap = deps.maxResponseBytes;
+  const maxResponseBytes =
+    rawCap !== undefined && Number.isFinite(rawCap)
+      ? Math.max(1, Math.floor(rawCap))
+      : DEFAULT_MAX_SEARCH_RESPONSE_BYTES;
   let defaults: WebSearchDefaults | undefined;
 
   return {
@@ -100,6 +110,8 @@ export function createWebSearchSurface(deps: {
       // ——有几家是截到上限就静默返回，原样递过去调用方会以为自己拿到的是全部。
       assertWebSearchRequest(input);
       const limit = assertWebSearchLimit(input, adapter);
+      // **出网前先过用量预算门**——预算已经撞顶时，网页搜索同样零出网。
+      deps.usage.assertCanDispatch();
       const { limit: _asked, ...rest } = input;
       const request: WebSearchRequest = limit === undefined ? rest : { ...rest, limit };
 
@@ -120,6 +132,7 @@ export function createWebSearchSurface(deps: {
         ...(input.credentialRef === undefined ? {} : { credentialRef: input.credentialRef }),
         body: get ? new Uint8Array(0) : body.bytes,
         timeoutMs: input.timeoutMs ?? deps.defaultTimeoutMs,
+        maxResponseBytes,
         authScheme: adapter.authScheme,
         extraHeaders: {
           ...adapter.extraHeaders(),
@@ -127,12 +140,42 @@ export function createWebSearchSurface(deps: {
         },
       });
       let raw = "";
-      await deps.host.executeModelNetwork({
-        handle,
-        onFrame: (chunk) => {
-          raw += chunk;
-        },
-      });
+      let receivedBytes = 0;
+      let overflow = false;
+      let executeOutcome: "completed" | "cancelled";
+      try {
+        executeOutcome = await deps.host.executeModelNetwork({
+          handle,
+          onFrame: (chunk) => {
+            if (overflow) return;
+            receivedBytes += UTF8_ENCODER.encode(chunk).byteLength;
+            if (receivedBytes > maxResponseBytes) {
+              overflow = true;
+              raw = "";
+              void deps.host.cancelModelNetwork(handle).catch(() => undefined);
+              return;
+            }
+            raw += chunk;
+          },
+        });
+      } catch (error) {
+        if (overflow) {
+          throw createPrologueError(
+            "SOURCE_SEARCH_FAILED",
+            `That web search response exceeded the ${String(maxResponseBytes)}-byte ceiling.`,
+          );
+        }
+        throw error;
+      }
+      if (overflow) {
+        throw createPrologueError(
+          "SOURCE_SEARCH_FAILED",
+          `That web search response exceeded the ${String(maxResponseBytes)}-byte ceiling.`,
+        );
+      }
+      if (executeOutcome === "cancelled") {
+        throw createPrologueError("CANCELLED", "That web search was cancelled.");
+      }
       const outcome = adapter.readOutcome(raw);
 
       /*

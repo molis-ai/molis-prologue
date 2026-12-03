@@ -218,7 +218,7 @@ export class MemoryManagement {
         checkMemoryCancellation(signal);
         // One unreadable row is skipped; it never fails the page.
         try { this.records.restore(decodeMemoryRow(row, { scope, owner: ownerId }), row.at); }
-        catch (error) { if (isBadMemoryRow(error)) continue; throw error; }
+        catch (error) { if (isBadMemoryRow(error)) { this.records.unreadable.add(row.id); continue; } throw error; }
         const held = this.records.held.get(row.id)!;
         if (this.matches(held, filter, filterAtMs)) matched.push(held);
       }

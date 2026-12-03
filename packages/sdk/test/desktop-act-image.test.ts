@@ -60,6 +60,7 @@ async function withTools() {
     host: createMemoryHost(),
     preset: "local-agent",
     posture: { sandbox: "workspace-write" },
+    surfaces: { screenshots: "allow-raw" },
     rules: ALLOW,
   });
   const grant = await runtime.workspace.authorize({ path: "/project" });
@@ -96,6 +97,7 @@ async function agentRun(picture: Uint8Array | undefined, args: Record<string, un
     network: { model: true },
     preset: "local-agent",
     posture: { sandbox: "workspace-write" },
+    surfaces: { screenshots: "allow-raw" },
     rules: [{ source: "user", effect: "allow", match: { what: "tool" } }, ...ALLOW],
   });
   const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
@@ -141,7 +143,12 @@ function decode(body: Uint8Array): {
 
 describe("树不够时的一张窗口图", () => {
   it("回执带上这一张图；没有图时回执里没有", async () => {
-    const runtime = await createRuntime({ app: APP, host: createMemoryHost(), rules: ALLOW });
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost(),
+      surfaces: { screenshots: "allow-raw" },
+      rules: ALLOW,
+    });
     const pictured = desk(PNG);
     const plain = desk();
     const picturedTarget = runtime.surfaces.attach(pictured.surface);

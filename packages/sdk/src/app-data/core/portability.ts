@@ -38,19 +38,54 @@ export const MAX_EXPORT_ROWS = 10_000;
  */
 const NEVER_EXPORTED = ["credential", "authorized-root"] as const;
 
-/** 把一行里带着的那两类引用剔掉。 */
+const MAX_STRIP_DEPTH = 64;
+
+function isLocalRef(value: unknown): boolean {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  const kind = (value as { kind?: unknown }).kind;
+  return typeof kind === "string" && (NEVER_EXPORTED as readonly string[]).includes(kind);
+}
+
+function stripNestedValue(value: unknown, ancestors: WeakSet<object>, depth: number): unknown {
+  if (value === null || typeof value !== "object") return value;
+  if (depth >= MAX_STRIP_DEPTH || ancestors.has(value)) return undefined;
+  if (Array.isArray(value)) {
+    ancestors.add(value);
+    try {
+      const out: unknown[] = [];
+      for (const item of value) {
+        if (isLocalRef(item)) continue;
+        const cleaned = stripNestedValue(item, ancestors, depth + 1);
+        if (cleaned !== undefined || item === undefined) out.push(cleaned);
+      }
+      return Object.freeze(out);
+    } finally {
+      ancestors.delete(value);
+    }
+  }
+  ancestors.add(value);
+  try {
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value)) {
+      if (isLocalRef(item)) continue;
+      const cleaned = stripNestedValue(item, ancestors, depth + 1);
+      if (cleaned !== undefined) out[key] = cleaned;
+    }
+    return Object.freeze(out);
+  } finally {
+    ancestors.delete(value);
+  }
+}
+
+/** 递归把一行头里（含嵌套对象与数组）带着的本机绑定引用剔掉，带环与深度护栏。 */
 function stripLocalRefs(
   header: Readonly<Record<string, unknown>>,
 ): Readonly<Record<string, unknown>> {
-  const out: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(header)) {
-    const kind = (value as { kind?: unknown } | null)?.kind;
-    if (typeof kind === "string" && (NEVER_EXPORTED as readonly string[]).includes(kind)) {
-      continue;
-    }
-    out[key] = value;
+  const cleaned = stripNestedValue(header, new WeakSet<object>(), 0);
+  if (cleaned === null || typeof cleaned !== "object" || Array.isArray(cleaned)) {
+    return Object.freeze({});
   }
-  return Object.freeze(out);
+  return cleaned as Readonly<Record<string, unknown>>;
 }
 
 /**
