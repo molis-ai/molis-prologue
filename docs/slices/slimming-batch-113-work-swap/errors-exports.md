@@ -26,7 +26,7 @@
 都是 SDK 在自己流程里调用的守卫，或者只做截断 / 夹紧、不会拒绝 App 输入的内部上限；它们在模块内部照旧生效，只是不再从包里拿得到。仍会因超限拒绝 App 输入的上限继续导出（见 D）。
 
 - `assert*` 守卫（17 个）：`assertGlobIsUsable`、`assertIntentUnchanged`、`assertInvariantsHeld`、`assertLoopbackRedirect`、`assertMemoryMeta`、`assertPackageUsable`、`assertParamsSupported`、`assertPatternIsSafe`、`assertRecipeMayNotDispatch`、`assertRecipeShape`、`assertReportIsBounded`、`assertSchemaSupported`、`assertScope`、`assertSkillSource`、`assertSpeechRequest`、`assertStructuredSupported`、`assertSupports`。
-- 常量（12 个）：`MAX_BOARD_PAGE`、`MAX_CARD_ITEMS`、`MAX_FIND`、`MAX_NOTIFY_REASON_CHARS`、`MAX_SUBSCRIBER_BUFFER`、`MAX_TAGS`、`MAX_TAG_CHARS`、`MAX_TITLE_CHARS`、`MAX_UNTRUSTED_CHARS`、`MAX_USAGE_ENTRIES`、`PROBE_PROMPT`、`SESSION_SEARCH_MAX_EXCERPT_CHARS`。除了 `PROBE_PROMPT`（连通探测发的那句固定提示）之外，这些上限超了只会被截断、夹紧、整份转进引用或挤掉最旧的一条，不报错。
+- 常量（12 个）：`MAX_BOARD_PAGE`、`MAX_CARD_ITEMS`、`MAX_FIND`、`MAX_NOTIFY_REASON_CHARS`、`MAX_SUBSCRIBER_BUFFER`、`MAX_TAGS`、`MAX_TAG_CHARS`、`MAX_TITLE_CHARS`、`MAX_UNTRUSTED_CHARS`（2026-12-03 起整个常量删了，改由 App 声明，见 [untrusted-cap](./untrusted-cap.md)）、`MAX_USAGE_ENTRIES`、`PROBE_PROMPT`、`SESSION_SEARCH_MAX_EXCERPT_CHARS`。除了 `PROBE_PROMPT`（连通探测发的那句固定提示）之外，这些上限超了只会被截断、夹紧、整份转进引用或挤掉最旧的一条，不报错。
 
 ### A4. `@prologue/sdk/experimental` 删除的导出
 

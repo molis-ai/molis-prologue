@@ -1279,6 +1279,7 @@ export interface AgentContextConfig {
     readonly ignored: readonly string[];
     readonly instructionNames: readonly string[];
     readonly maxInstructionChars: number;
+    readonly maxUntrustedChars?: number;
 }
 
 agent/core/agent-context.d.ts :: AgentContextOptions
@@ -2836,6 +2837,7 @@ export interface ModuleConfig {
         instructionNames?: readonly string[];
         ignored?: readonly string[];
         maxInstructionChars?: number;
+        maxUntrustedChars?: number;
         compactAboveTokens?: number;
         microCompaction?: Partial<MicroCompactionLimits>;
     }>;
@@ -2927,6 +2929,7 @@ export interface ResolvedConfig {
         instructionNames: readonly string[];
         ignored: readonly string[];
         maxInstructionChars: number;
+        maxUntrustedChars?: number;
         compactAboveTokens: number;
         microCompaction: MicroCompactionLimits;
     }>;
@@ -3812,6 +3815,10 @@ export interface ContextItem {
     readonly text: string;
     readonly chars: number;
     readonly truncated: boolean;
+    readonly cut?: {
+        readonly chars: number;
+        readonly limit: number;
+    };
     readonly required: boolean;
     readonly scopePath?: string;
     readonly zone?: "static" | "dynamic";
@@ -3827,6 +3834,7 @@ export interface ContextItemInput {
     readonly required?: boolean;
     readonly scopePath?: string;
     readonly zone?: "static" | "dynamic";
+    readonly maxChars?: number;
 }
 
 context/core/provenance.d.ts :: contextMemoryReference
@@ -8882,6 +8890,11 @@ export type ModelEvent = Readonly<{
     sourceRun: ExactRef<"run">;
     omitted: number;
     reason: "unattributed-opening";
+}> | Readonly<{
+    type: "context-truncated";
+    source: string;
+    chars: number;
+    limit: number;
 }> | Readonly<{
     type: "model-reported";
     model: string;

@@ -475,6 +475,13 @@ export function assembleCatalogs(
         ? `config.${name} asked for no ceiling (Infinity); the highest allowed value, ${String(applied)}, is used.`
         : `config.${name} asked for ${String(asked)}; it is not a whole number in the allowed range, so ${String(applied)} is used.` });
   }
+  // 单条不可信内容上限写坏了：按没给算（不截，或按包给的数），这里告诉 App 一声。`Infinity` 是明说不截，不算写坏。
+  const askedUntrusted = input.config?.context?.maxUntrustedChars;
+  if (typeof askedUntrusted === "number" && askedUntrusted !== Number.POSITIVE_INFINITY
+    && !(Number.isFinite(askedUntrusted) && askedUntrusted >= 1)) {
+    pushLedgerFailure(ledgerFailures, { kind: "tool-timeout-clamped",
+      detail: `config.context.maxUntrustedChars asked for ${String(askedUntrusted)}; it is not a number of at least 1, so it is ignored and untrusted items are not cut.` });
+  }
   const tools = createToolCatalog({ ...DEFAULT_TOOL_LIMITS, maxTimeoutMs: runtimeConfig.tool.maxTimeoutMs,
     onTimeoutClamped: ({ tool, askedMs, appliedMs }) => clamped(`Tool "${tool}"`, askedMs, appliedMs) });
   const systemTools = resolveSystemTools({

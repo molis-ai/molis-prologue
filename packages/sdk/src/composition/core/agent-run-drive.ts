@@ -24,7 +24,7 @@ import { exitOutcome } from "../../agent/core/index.js";
  * （`agent-loop` 槽：这个 Session 选的优先，其次 Runtime 装的，最后内置的），收尾时把控制面落到终态。
  * 它由 `session.startRun` 调用；从这里往外的一切都走 Session 给的 `ctx`，不另开出口。
  */
-type AgentContextPublication = Pick<AgentLaunch, "memoryUsed" | "omittedOpenings">;
+type AgentContextPublication = Pick<AgentLaunch, "memoryUsed" | "omittedOpenings" | "assembledContext">;
 
 export async function driveAgentRun(
   scope: Pick<
@@ -544,10 +544,14 @@ function selectAgentLoop(scope: Pick<RuntimeScope, "assembly" | "input">): typeo
 
 /** Publish this Run's context references; omission facts must be durable before model dispatch. */
 function publishAgentContext(
-  { memoryUsed, omittedOpenings }: AgentContextPublication,
+  { memoryUsed, omittedOpenings, assembledContext }: AgentContextPublication,
   ctx: Pick<Parameters<RunDriver>[0], "emit" | "flushProgress">,
 ): Promise<void> | undefined {
   for (const choice of memoryUsed) ctx.emit({ type: "memory-recalled", ...choice });
   for (const omission of omittedOpenings) ctx.emit({ type: "history-projected", ...omission });
+  // 进了包、却按 App 声明的单条上限截过的数据条目：一条一个事件，只带来源种类和两个数，不带正文和出处。
+  for (const item of assembledContext.pack.items) {
+    if (item.cut !== undefined) ctx.emit({ type: "context-truncated", source: item.source, chars: item.cut.chars, limit: item.cut.limit });
+  }
   return omittedOpenings.length > 0 ? ctx.flushProgress() : undefined;
 }

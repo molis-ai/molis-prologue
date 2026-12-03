@@ -391,6 +391,7 @@ async function startAgentRunHere(
     bindings: resolved.mount.textResources ?? [],
     maxItems: config.resource.intake.maxItemsPerBatch,
     resourceMaxBytes: config.resource.publish.maxBytes,
+    ...(config.context.maxUntrustedChars === undefined ? {} : { maxUntrustedChars: config.context.maxUntrustedChars }),
     now: () => scope.runtime.readClock(),
   });
 

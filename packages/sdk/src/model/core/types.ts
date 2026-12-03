@@ -165,6 +165,11 @@ export type InputPointer = Readonly<{ session: string; input: string }>;
 export type ModelEvent =
   /** Old opening material omitted only from this continuation; the source Run remains unchanged. */
   | Readonly<{ type: "history-projected"; sourceRun: ExactRef<"run">; omitted: number; reason: "unattributed-opening" }>
+  /**
+   * 一条不可信数据（网页、注入、资料命中…）比 App 声明的 `config.context.maxUntrustedChars` 长，进包前被截了。
+   * 文字里也留了痕，模型知道；这一条是给 App 的。只带来源种类、原长和上限，不带正文和出处。
+   */
+  | Readonly<{ type: "context-truncated"; source: string; chars: number; limit: number }>
   | Readonly<{ type: "model-reported"; model: string }>
   /**
    * 人这一轮说了什么。

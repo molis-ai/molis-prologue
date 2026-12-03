@@ -52,16 +52,15 @@ export function trustFor(source: ContextSource): ContextTrust {
 }
 
 /**
- * 不可信条目的**单条**上限。
+ * 截断留的痕。**摆在文字里**，因为截断是内容的一部分，不是回执脚注。
  *
- * 和窗口预算是两回事：预算管「这一包总共放不放得下」，这里管
- * 「一条外来内容能有多大」。一张网页三十万字，就算窗口装得下，也不该让
- * 它把这一轮的上下文吃光——真正要紧的那几条会被挤到后面去。
+ * 单条不可信内容有多大**由 App 声明**（`config.context.maxUntrustedChars`），SDK 不写死
+ * 数——一张三十万字的网页该不该整页进包，写代码、写文章、做客服的答案不一样。
+ * 不声明就不截；窗口预算照样管「这一包总共放不放得下」。
  */
-export const MAX_UNTRUSTED_CHARS = 20_000;
-
-/** 截断留的痕。**摆在文字里**，因为截断是内容的一部分，不是回执脚注。 */
-const TRUNCATION_MARK = "\n…[truncated: this content was cut to fit the untrusted-content limit]";
+function truncationMark(limit: number): string {
+  return `\n…[truncated: this content was cut at ${String(limit)} characters, the App's limit for one untrusted item]`;
+}
 
 /** Runtime-owned association; a reference is not permission to read its memory. */
 export interface ContextMemoryReference {
@@ -107,8 +106,10 @@ export interface ContextItem {
   readonly text: string;
   /** 文字有多大。**进候选就得带**，打包和截断都按它算。 */
   readonly chars: number;
-  /** 超了单条上限，被截过。 */
+  /** 超了 App 声明的单条上限，被截过。 */
   readonly truncated: boolean;
+  /** 截过的话：原来多少字、按多少截的。App 据此发 `context-truncated`。 */
+  readonly cut?: { readonly chars: number; readonly limit: number };
   /** 必需项放不下时整包失败，不偷偷丢掉。 */
   readonly required: boolean;
   /** 只在某些路径下生效（嵌套规则用）。 */
@@ -131,6 +132,11 @@ export interface ContextItemInput {
   readonly scopePath?: string;
   /** Cache-stability zone for system instructions. Never alters `trust`; anything but `"dynamic"` reads as static. */
   readonly zone?: "static" | "dynamic";
+  /**
+   * App 声明的单条不可信内容上限（字符）。**只对数据条目生效**：超了就截、留痕、`truncated`。
+   * 不给就不截。指令条目不归它管（指令文件另有 `maxInstructionChars`）。
+   */
+  readonly maxChars?: number;
 }
 
 /**
@@ -159,9 +165,10 @@ export function contextItem(input: ContextItemInput): ContextItem {
   }
   const memory = input.memory === undefined ? undefined : contextMemoryReference(input.memory);
   const trust = trustFor(input.source);
-  const overLimit = trust === "data" && input.text.length > MAX_UNTRUSTED_CHARS;
+  const limit = trust === "data" ? input.maxChars : undefined;
+  const overLimit = limit !== undefined && input.text.length > limit;
   const text = overLimit
-    ? input.text.slice(0, MAX_UNTRUSTED_CHARS) + TRUNCATION_MARK
+    ? input.text.slice(0, limit) + truncationMark(limit)
     : input.text;
 
   const item: ContextItem = {
@@ -172,6 +179,7 @@ export function contextItem(input: ContextItemInput): ContextItem {
     text,
     chars: text.length,
     truncated: overLimit,
+    ...(overLimit ? { cut: Object.freeze({ chars: input.text.length, limit }) } : {}),
     required: input.required === true,
     ...(input.scopePath === undefined ? {} : { scopePath: input.scopePath }),
     ...(input.zone === "dynamic" && trust === "instruction" && input.source !== "user" ? { zone: "dynamic" as const } : {}),

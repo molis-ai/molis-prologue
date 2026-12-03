@@ -88,6 +88,13 @@ export interface ModuleConfig {
     ignored?: readonly string[];
     /** 一份项目说明最多带多少字。 */
     maxInstructionChars?: number;
+    /**
+     * 一条不可信内容（网页、工具结果、召回记忆、资料命中、别的会话来的话）最多带多少字进包。
+     * **不给就不截**——SDK 不替 App 定这个数；窗口预算照样管整包放不放得下。
+     * 超了截断、文字里留痕，并发一条 `context-truncated` 事件。固定文本资料按它切段，不截。
+     * 不是至少 1 的数按没给算（记开发期诊断，带收到的原值）——写错了等于没设，下层也没给就不截，没有兜底的数；`Infinity` 是明说「不截」，盖掉下层给的数。
+     */
+    maxUntrustedChars?: number;
     /** 估出来的对话 token 数过了这个就先压一次。 */
     compactAboveTokens?: number;
     /** 每轮发出前把较旧的工具观察收成短标记：最近几轮全文、多小的不收。 */
@@ -279,6 +286,8 @@ export interface ResolvedConfig {
     ignored: readonly string[];
     /** 一份项目说明最多带多少字。**正文有界**是这一册的要求。 */
     maxInstructionChars: number;
+    /** App 声明的单条不可信内容上限。没有就是不截。 */
+    maxUntrustedChars?: number;
     /**
      * 估出来的对话 token 数过了这个就先压一次。
      *
@@ -535,8 +544,9 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
         }),
       }),
       context: Object.freeze({
-        ...resolved.context,
-        ...strip(layer.context),
+        ...withoutUntrustedCap(resolved.context),
+        ...strip(withoutUntrustedCap(layer.context ?? {})),
+        ...untrustedCap(layer.context?.maxUntrustedChars, resolved.context.maxUntrustedChars),
         microCompaction: microCompaction(resolved.context.microCompaction, layer.context?.microCompaction),
       }),
       tool: Object.freeze({
@@ -678,6 +688,24 @@ function positiveOr(value: number | undefined, below: number): number {
   return typeof value === "number" && Number.isFinite(value) && value >= 1
     ? Math.min(Number.MAX_SAFE_INTEGER, Math.floor(value))
     : below;
+}
+
+/** 单条不可信内容上限这一项：从一层里拿掉，好让下面按规则单独叠。 */
+function withoutUntrustedCap<T extends { readonly maxUntrustedChars?: number }>(layer: T): Omit<T, "maxUntrustedChars"> {
+  const { maxUntrustedChars: _cap, ...rest } = layer;
+  return rest;
+}
+
+/**
+ * 单条不可信内容上限怎么叠：这一层给了正数就取整用它；给 `Infinity` 是明说不截，下层的数也不要了；
+ * 没给或写坏了（不是正数）按下层的。没有默认值——不声明就不截。
+ */
+function untrustedCap(asked: number | undefined, below: number | undefined): { readonly maxUntrustedChars?: number } {
+  if (asked === Number.POSITIVE_INFINITY) return {};
+  const cap = typeof asked === "number" && Number.isFinite(asked) && asked >= 1
+    ? Math.min(Number.MAX_SAFE_INTEGER, Math.floor(asked))
+    : below;
+  return cap === undefined ? {} : { maxUntrustedChars: cap };
 }
 
 /** 读与检索的上界逐项叠：这一层给了有效正数就用，否则按下层的。 */
