@@ -170,12 +170,15 @@ export async function observeSurface(state: SurfaceState, deps: UiControlDeps, {
       target.preparing.delete(preparing);
     }
     const { asked, ref: askedRef } = preparedObserve;
-    let answered = asked;
     try {
       try {
-        if (asked.state === "awaiting-approval") answered = await gate.awaitApproval!(asked, now);
+        if (asked.state === "awaiting-approval") {
+          // 回调只负责唤醒；它不能另选一笔 effect 或捏造状态，真实状态一律从链上按 askedRef 回读。
+          await gate.awaitApproval!(asked, now);
+        }
         assertCurrent(target, epoch);
-        if (answered.state !== "authorized") {
+        const currentEffect = deps.chain.get(askedRef);
+        if (currentEffect?.state !== "authorized") {
           throw createPrologueError("UI_OBSERVATION_DENIED", "Looking at this surface was not allowed; nothing was captured.");
         }
         if (clockMs !== undefined) {
@@ -216,7 +219,7 @@ export async function observeSurface(state: SurfaceState, deps: UiControlDeps, {
         }
       };
       try {
-        await deps.chain.dispatch(answered.ref, { recheck: stillThere, run: async () => { bytes = await capture(); } });
+        await deps.chain.dispatch(askedRef, { recheck: stillThere, run: async () => { bytes = await capture(); } });
       } catch (error) {
         assertCurrent(target, epoch);
         if (refusedWith !== undefined) throw createSurfaceRefusal(refusedWith);
@@ -289,6 +292,61 @@ function navigateTarget(
   return { scope: destination, restrict: stricter(restrict, tightening(here)) };
 }
 
+/** 对全部 `UiAction` 分支做深快照冻结，杜绝 `prepare → perform` 期间原地改参 TOCTOU。 */
+function snapshotUiAction(action: UiAction): UiAction {
+  switch (action.what) {
+    case "pointer":
+      return Object.freeze({
+        what: "pointer",
+        x: action.x,
+        y: action.y,
+        button: action.button,
+        clicks: action.clicks,
+        ...(action.node === undefined ? {} : { node: action.node }),
+      });
+    case "scroll":
+      return Object.freeze({ what: "scroll", x: action.x, y: action.y, dx: action.dx, dy: action.dy });
+    case "drag":
+      return Object.freeze({ what: "drag", x: action.x, y: action.y, toX: action.toX, toY: action.toY });
+    case "hover":
+      return Object.freeze({ what: "hover", x: action.x, y: action.y });
+    case "key":
+      return Object.freeze({
+        what: "key",
+        keys: Array.isArray(action.keys) ? Object.freeze([...action.keys]) : action.keys,
+      });
+    case "text":
+      return Object.freeze({
+        what: "text",
+        body:
+          action.body !== null && typeof action.body === "object"
+            ? Object.freeze({ kind: action.body.kind, id: action.body.id, revision: action.body.revision })
+            : action.body,
+      });
+    case "navigate":
+      return Object.freeze({ what: "navigate", url: action.url });
+    case "wait":
+      return Object.freeze({ what: "wait", ms: action.ms });
+    case "upload":
+      return Object.freeze({
+        what: "upload",
+        from: Array.isArray(action.from) ? Object.freeze([...action.from]) : action.from,
+      });
+    case "download":
+      return Object.freeze({
+        what: "download",
+        to: Array.isArray(action.to) ? Object.freeze([...action.to]) : action.to,
+      });
+    case "app":
+      return Object.freeze({ what: "app", app: action.app });
+    case "menu":
+      return Object.freeze({
+        what: "menu",
+        path: Array.isArray(action.path) ? Object.freeze([...action.path]) : action.path,
+      });
+  }
+}
+
 export async function prepareSurface(state: SurfaceState, deps: UiControlDeps, { observationRef, action, now, nowMs, gate, clockMs, cancelled }: Parameters<UiControl["prepare"]>[0]): Promise<UiProposal> {
   const { observations, cancelOriginal, planned } = state;
   const assertNotCancelled = surfaceCancellation(cancelled);
@@ -324,13 +382,8 @@ export async function prepareSurface(state: SurfaceState, deps: UiControlDeps, {
       "This surface switched applications after that observation; observe again before preparing an action.",
     );
   }
-  assertActionShape(action, seen.target.surface.kind);
-  const safeAction: UiAction =
-    action.what === "upload"
-      ? Object.freeze({ ...action, from: Object.freeze([...action.from]) })
-      : action.what === "download"
-        ? Object.freeze({ ...action, to: Object.freeze([...action.to]) })
-        : action;
+  const safeAction = snapshotUiAction(action);
+  assertActionShape(safeAction, seen.target.surface.kind);
   const carried = safeAction.what === "upload" ? safeAction.from : safeAction.what === "download" ? safeAction.to : undefined;
   if (carried !== undefined) {
     const lower = carried.map((segment) => segment.toLowerCase());

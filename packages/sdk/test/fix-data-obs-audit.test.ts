@@ -30,7 +30,8 @@ import { createArtifactRegistry, type StoredArtifact } from "../src/artifact/cor
 import type { DataSourceDriver } from "../src/data-source/core/index.js";
 import { createUsageLedger } from "../src/model/core/index.js";
 import { redactDriverError } from "../src/data-source/core/registry.js";
-import { assertReadOnlyStatement, pragmaWrites, withStatementWrites } from "../src/data-source/core/statement.js";
+import { assertReadOnlyStatement, pragmaWrites, skeletonOf, withStatementWrites } from "../src/data-source/core/statement.js";
+import { redactAuditEntry } from "../src/observability/core/index.js";
 import { actPicture, redactSurfaceError } from "../src/ui-control/core/surface.js";
 import {
   chunkText,
@@ -1227,5 +1228,639 @@ describe("P2-01 & P8/P9 细项修复验证", () => {
     expect(ledger.checksSoFar().length).toBe(1_000);
     // 早期通过的那次虽然已滑出内存窗，但 settle 仍记得有完整跑完的检查，不误报缺口
     expect(ledger.settle(["ran-checks"]).resolved).toBe(true);
+  });
+});
+
+describe("R2 精修回归：observability / data-source / memory / app-data / ui-control / source", () => {
+  it("#1 #2 #5 EventLog: hydrate 读盘失败零 UnhandledPromiseRejection、整趟成功才提交、readFrom 等待在途水合、append 序列化失败异步拒且不空烧序号", async () => {
+    // #1: 读盘失败零 UnhandledPromiseRejection（无论 hydrate 还是 subscribe({ after: 0 })）
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown): void => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const failingLog: LogHandle = {
+        name: "failing",
+        async append(bytes) {
+          return { at: 0, end: bytes.byteLength + 1 };
+        },
+        async read() {
+          throw new Error("disk read exploded");
+        },
+        get end() {
+          return 128;
+        },
+        async close() {
+          return undefined;
+        },
+      };
+      const evFail = createEventLog({ log: failingLog });
+      await expect(evFail.hydrate()).rejects.toThrow("disk read exploded");
+      const sub = evFail.subscribe({ after: 0 });
+      await expect(sub.ready).resolves.toBeUndefined();
+      sub.close();
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+
+    // #2: 多块盘上日志：半水合失败不污染 lastSeq/skips；恢复后重试成功不撞号；在途 hydrate 并发 readFrom 必等待
+    const lines = Array.from({ length: 6 }, (_, i) => JSON.stringify({ seq: i + 1, payload: { n: i + 1 } }));
+    const chunk1Bytes = new TextEncoder().encode(`${lines.slice(0, 3).join("\n")}\n`);
+    const chunk2Bytes = new TextEncoder().encode(`${lines.slice(3, 6).join("\n")}\n`);
+    const splitAt = chunk1Bytes.byteLength;
+    const totalBytes = splitAt + chunk2Bytes.byteLength;
+
+    let failSecondChunk = true;
+    let holdSecondChunk: Promise<void> | undefined;
+    let releaseSecondChunk: (() => void) | undefined;
+    const appended: string[] = [];
+    let endOffset = totalBytes;
+    const multiChunkLog: LogHandle = {
+      name: "multi-chunk",
+      async append(record) {
+        const at = endOffset;
+        appended.push(new TextDecoder().decode(record));
+        endOffset += record.byteLength + 1;
+        return { at, end: endOffset };
+      },
+      async read({ at }) {
+        if (at < splitAt) {
+          return { bytes: chunk1Bytes.subarray(at), next: splitAt, partialTail: false };
+        }
+        if (at < totalBytes) {
+          if (holdSecondChunk !== undefined) await holdSecondChunk;
+          if (failSecondChunk) throw new Error("transient chunk-2 io failure");
+          return { bytes: chunk2Bytes.subarray(at - splitAt), next: totalBytes, partialTail: false };
+        }
+        const extra = appended.length > 0 ? new TextEncoder().encode(`${appended.join("\n")}\n`) : new Uint8Array(0);
+        if (at >= totalBytes + extra.byteLength) {
+          return { bytes: new Uint8Array(0), next: totalBytes + extra.byteLength, partialTail: false };
+        }
+        return { bytes: extra.subarray(at - totalBytes), next: totalBytes + extra.byteLength, partialTail: false };
+      },
+      get end() {
+        return endOffset;
+      },
+      async close() {
+        return undefined;
+      },
+    };
+
+    // 路径 B：第 2 块瞬态读盘失败，lastSeq 保持 0；恢复后 readFrom 重试成功且 append 不撞号
+    const evRecover = createEventLog({ log: multiChunkLog });
+    await expect(evRecover.hydrate()).rejects.toThrow("transient chunk-2 io failure");
+    expect(evRecover.lastSeq).toBe(0);
+    failSecondChunk = false;
+    const afterRecovery = await evRecover.readFrom({ after: 2 });
+    expect(afterRecovery.map((e) => e.seq)).toEqual([3, 4, 5, 6]);
+    expect(evRecover.lastSeq).toBe(6);
+    expect(await evRecover.append({ n: 7 })).toBe(7);
+
+    // 路径 A：hydrate 在第 2 块挂起时，并发 readFrom({ after: 1 }) 必须等待在途水合完成
+    holdSecondChunk = new Promise<void>((resolve) => {
+      releaseSecondChunk = resolve;
+    });
+    const evRace = createEventLog({ log: multiChunkLog });
+    const hydratingPromise = evRace.hydrate();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(evRace.lastSeq).toBe(0);
+    let readDone = false;
+    const concurrentRead = evRace.readFrom({ after: 1 }).then((rows) => {
+      readDone = true;
+      return rows;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(readDone).toBe(false);
+    releaseSecondChunk!();
+    holdSecondChunk = undefined;
+    await hydratingPromise;
+    const raceRows = await concurrentRead;
+    expect(raceRows.map((e) => e.seq)).toEqual([2, 3, 4, 5, 6, 7]);
+
+    // #5: append 不可序列化 payload 异步拒绝且不空烧 seq
+    const memLog: LogHandle = {
+      name: "mem",
+      async append(bytes) {
+        return { at: 0, end: bytes.byteLength + 1 };
+      },
+      async read() {
+        return { bytes: new Uint8Array(0), next: 0, partialTail: false };
+      },
+      get end() {
+        return 0;
+      },
+      async close() {
+        return undefined;
+      },
+    };
+    const evAppend = createEventLog({ log: memLog });
+    const cyclic: { self?: unknown } = {};
+    cyclic.self = cyclic;
+    for (const bad of [
+      cyclic,
+      BigInt(42),
+      {
+        toJSON() {
+          throw new Error("toJSON boom");
+        },
+      },
+    ]) {
+      let syncThrew = false;
+      let promise: Promise<number>;
+      try {
+        promise = evAppend.append(bad);
+      } catch {
+        syncThrew = true;
+        promise = Promise.resolve(-1);
+      }
+      expect(syncThrew).toBe(false);
+      await expect(promise).rejects.toThrow();
+      expect(evAppend.lastSeq).toBe(0);
+    }
+    expect(await evAppend.append({ ok: true })).toBe(1);
+    expect(evAppend.lastSeq).toBe(1);
+  });
+
+  it("#3 data-source createBodyShape: 拦嵌套 EXECUTE/DO 与 MySQL 含点/连字符 DEFINER，放行 DEFAULT 字面量与含数字标识符", async () => {
+    const runtime = await createRuntime({ app: APP, host: createMemoryHost() });
+    try {
+      let next = 0;
+      const registry = createDataSourceRegistry(() => `ds-r2-${++next}`);
+      const makeSource = async (id: string, dialect: "postgres" | "mysql") => {
+        const driver: DataSourceDriver = {
+          name: dialect,
+          capabilities: () => ({ dialect, read: true, write: true }),
+          probe: async () => ({ state: "reachable" }),
+          describe: async () => [{ name: "audit", columns: [{ name: "id", type: "INT", nullable: false }] }],
+          mutate: async () => ({ state: "done", rows: 0 }),
+        };
+        const source = registry.register({ id, driver: dialect, dialect, wants: { read: true, write: true } }, driver);
+        const snap = await registry.inspect({ ref: source.ref });
+        return { source, snap };
+      };
+
+      const pg = await makeSource("pg-r2", "postgres");
+      const mysql = await makeSource("mysql-r2", "mysql");
+      const now = await runtime.readClock();
+      const deps = { registry, chain: runtime.effects, store: runtime.resources };
+
+      // 安全绕过 1：Postgres 动态 SQL（EXECUTE '...' / EXECUTE $q$...$q$ / 拼接 / format）与嵌套 DO $$...$$ 必判 destructive
+      for (const stmt of [
+        "CREATE FUNCTION nuke1() RETURNS void LANGUAGE plpgsql AS $$ BEGIN EXECUTE 'DROP TABLE users'; END; $$",
+        "CREATE FUNCTION nuke2() RETURNS void LANGUAGE plpgsql AS $$ BEGIN EXECUTE $q$ DROP TABLE users $q$; END; $$",
+        "CREATE FUNCTION nuke3() RETURNS void LANGUAGE plpgsql AS $$ BEGIN EXECUTE 'DR' || 'OP TABLE users'; END; $$",
+        "CREATE FUNCTION nuke4() RETURNS void LANGUAGE plpgsql AS $$ BEGIN EXECUTE format('DROP TABLE %I', 'users'); END; $$",
+        "CREATE PROCEDURE nuke5() LANGUAGE sql AS $fn$ DO $$ DROP TABLE users $$; $fn$",
+        "CREATE PROCEDURE nuke6() LANGUAGE sql AS $fn$ DO LANGUAGE plpgsql $$ BEGIN EXECUTE 'TRUNCATE users'; END; $$; $fn$",
+        "CREATE FUNCTION nuke7() RETURNS void LANGUAGE plpgsql AS 'BEGIN EXECUTE ''DROP TABLE users''; END;'",
+      ]) {
+        const prop = await prepareMutation(
+          deps,
+          { ref: pg.source.ref, fingerprint: pg.snap.fingerprint, statement: stmt, params: [], maxRows: 1 },
+          now,
+        );
+        expect(prop.preview.shape, stmt).toBe("destructive");
+        expect(prop.effect.state, stmt).toBe("denied");
+      }
+
+      // 安全绕过 2：MySQL 未引号含点/连字符/IP 主机名 DEFINER 必判 destructive
+      for (const stmt of [
+        "CREATE DEFINER = root@db.internal TRIGGER t1 AFTER INSERT ON logs FOR EACH ROW DROP TABLE audit",
+        "CREATE DEFINER = root@app-db TRIGGER t2 AFTER INSERT ON logs FOR EACH ROW DROP TABLE audit",
+        "CREATE DEFINER = root@127.0.0.1 PROCEDURE p1() TRUNCATE TABLE audit",
+      ]) {
+        const prop = await prepareMutation(
+          deps,
+          { ref: mysql.source.ref, fingerprint: mysql.snap.fingerprint, statement: stmt, params: [], maxRows: 1 },
+          now,
+        );
+        expect(prop.preview.shape, stmt).toBe("destructive");
+        expect(prop.effect.state, stmt).toBe("denied");
+      }
+
+      // 误杀 1 & 2 消除：DEFAULT 字面量、含数字参数/列名（copy1/drop2/call0/grant1）、ON CONFLICT DO NOTHING、USING 绑定值
+      for (const stmt of [
+        "CREATE FUNCTION greet(msg TEXT DEFAULT 'please call support') RETURNS TEXT LANGUAGE sql AS $$ SELECT msg; $$",
+        "CREATE FUNCTION f_num(copy1 INT, drop2 INT, call0 TEXT, grant1 BOOL) RETURNS INT LANGUAGE sql AS $$ SELECT copy1 + drop2; $$",
+        "CREATE FUNCTION safe_exec() RETURNS void LANGUAGE plpgsql AS $$ BEGIN EXECUTE 'SELECT $1' USING 'drop'; END; $$",
+      ]) {
+        const prop = await prepareMutation(
+          deps,
+          { ref: pg.source.ref, fingerprint: pg.snap.fingerprint, statement: stmt, params: [], maxRows: 1 },
+          now,
+        );
+        expect(prop.preview.shape, stmt).toBe("unknown");
+        expect(prop.effect.state, stmt).toBe("awaiting-approval");
+      }
+
+      const upsertFn = await prepareMutation(
+        deps,
+        {
+          ref: pg.source.ref,
+          fingerprint: pg.snap.fingerprint,
+          statement: "CREATE FUNCTION upsert_a(x INT) RETURNS void LANGUAGE sql AS $$ INSERT INTO audit VALUES (x) ON CONFLICT DO NOTHING; $$",
+          params: [],
+          maxRows: 1,
+        },
+        now,
+      );
+      expect(upsertFn.preview.shape).toBe("row");
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it("#4 data-source statement: 语法感知顶层 SELECT INTO + WITH SEARCH/CYCLE 引号列与含 $ CTE 名", () => {
+    // 合法只读 SQL 全部放行
+    for (const allowed of [
+      "SELECT dst AS into FROM transfers WHERE id = $1",
+      "SELECT rec.into FROM records",
+      "SELECT foo$into FROM events",
+      "SELECT * FROM transfers AS into WHERE into.id = $1",
+      "WITH my$cte AS (SELECT 1) SELECT * FROM my$cte",
+      'WITH RECURSIVE t(id) AS (SELECT 1) SEARCH DEPTH FIRST BY id SET "seq" SELECT * FROM t',
+      'WITH RECURSIVE t(id) AS (SELECT 1) CYCLE id SET is_cycle USING "path" SELECT * FROM t',
+      'WITH RECURSIVE t(id) AS (SELECT 1) SEARCH DEPTH FIRST BY id SET "seq" CYCLE id SET "is_cycle" USING "path" SELECT * FROM t',
+    ]) {
+      const skel = skeletonOf(allowed, "postgres");
+      expect(() => assertReadOnlyStatement(skel), allowed).not.toThrow();
+    }
+
+    // 真实顶层 SELECT INTO 与 SEARCH/CYCLE 后接写语句仍严拦
+    for (const blocked of [
+      "SELECT * INTO backup FROM orders",
+      "SELECT t.* INTO backup FROM orders t",
+      "SELECT a FROM orders INTO backup",
+      "WITH a AS (SELECT 1) SELECT * INTO temp_t FROM a",
+      "WITH a AS (SELECT 1) (SELECT * INTO temp_t FROM a)",
+      'WITH RECURSIVE t(id) AS (SELECT 1) SEARCH DEPTH FIRST BY id SET "seq" DELETE FROM t',
+      'WITH RECURSIVE t(id) AS (SELECT 1) CYCLE id SET is_cycle USING "path" DELETE FROM t',
+      'WITH RECURSIVE t(id) AS (SELECT 1) SEARCH DEPTH FIRST BY id SET "seq" SELECT * INTO backup FROM t',
+    ]) {
+      const skel = skeletonOf(blocked, "postgres");
+      expectSyncErrorCode(() => assertReadOnlyStatement(skel), "DATA_SOURCE_STATEMENT_INVALID");
+    }
+  });
+
+  it("#6 memory/export & app-data/portability: extra 键脱敏防冲突丢值、防 __proto__ 污染及剥离根 localRef", async () => {
+    // 1. memory/export.ts（存量落盘记录含任意 extra 键：路径冲突键、密钥键与自有 __proto__ 键）
+    const extraWithProto: Record<string, string> = JSON.parse(
+      '{"__proto__":"safe-proto-val","/Users/alice/secret":"v1","/Users/bob/secret":"v2","sk-proj-abcdefgh12345678":"v3"}',
+    );
+    const persistedRow: MemoryStoredRow = {
+      id: "m-r2-1",
+      shape: MEMORY_ROW_SHAPE,
+      at: 1,
+      value: {
+        id: "m-r2-1",
+        scope: "user",
+        owner: "alice",
+        text: "clean fact",
+        origin: "ui",
+        tags: [],
+        version: 1,
+        status: "active",
+        tombstoned: false,
+        meta: {
+          kind: "convention",
+          classification: {
+            scenes: ["coding"],
+            lifecycle: "long-term",
+            extra: extraWithProto,
+          },
+        },
+      },
+    };
+    const rowStore: MemoryRowStore = {
+      async list() {
+        return [persistedRow];
+      },
+      async get(_scope, id) {
+        return id === persistedRow.id ? persistedRow : undefined;
+      },
+      async put() {
+        throw new Error("read-only fixture");
+      },
+      async purge() {
+        throw new Error("read-only fixture");
+      },
+    };
+    const store = createMemoryStore({
+      newId: () => "unused",
+      now: async () => 100,
+      store: rowStore,
+      binding: memoryFixture(APP.appId, [{ scope: "user", owner: "alice" }], ["read"]).binding,
+    });
+    const pack = await exportMemories({
+      store,
+      scopes: [{ scope: "user", owner: "alice" }],
+      ownerMapping: { alice: "alice-new" },
+    });
+    const exportedExtra = pack.entries[0]?.meta?.classification?.extra;
+    expect(exportedExtra).toBeDefined();
+    expect(Object.getPrototypeOf(exportedExtra)).toBe(Object.prototype);
+    expect(Object.hasOwn(exportedExtra!, "__proto__")).toBe(true);
+    const serializedPack = JSON.stringify(pack);
+    expect(serializedPack).not.toContain("/Users/alice");
+    expect(serializedPack).not.toContain("/Users/bob");
+    expect(serializedPack).not.toContain("sk-proj-abcdefgh12345678");
+    expect(exportedExtra!["[redacted path]"]).toBe("v1");
+    expect(exportedExtra!["[redacted path]#2"]).toBe("v2");
+    expect(exportedExtra!["[redacted credential]"]).toBe("v3");
+    expect(pack.redactions.find((r) => r.kind === "absolute-path")?.count).toBeGreaterThanOrEqual(2);
+    expect(pack.redactions.find((r) => r.kind === "credential")?.count).toBeGreaterThanOrEqual(1);
+
+    // 2. app-data/portability.ts
+    const dir = mkdtempSync(join(tmpdir(), "appdata-r2-port-"));
+    try {
+      const host = createNodeHost({ storageRoot: dir });
+      const scoped = new ScopedStorage(host.storage, IDENTITY);
+      const reg = createCollectionRegistry({ store: scoped, mintRef });
+      reg.register({ id: "items", shapeVersion: 1, sensitivity: "header-only" });
+      const col = reg.open("items");
+      await col.create({
+        id: "root-cred",
+        header: { kind: "credential", id: "c-root", revision: 1 },
+      });
+      const protoHeader: Record<string, unknown> = JSON.parse('{"__proto__":{"kept":1},"ok":true}');
+      await col.create({
+        id: "proto-row",
+        header: protoHeader,
+      });
+      const exported = await exportCollection({ collection: col });
+      const rootCredRow = exported.rows.find((r) => r.id === "root-cred");
+      expect(rootCredRow?.header).toEqual({});
+      const protoRow = exported.rows.find((r) => r.id === "proto-row");
+      expect(protoRow?.header.ok).toBe(true);
+      expect(Object.getPrototypeOf(protoRow?.header)).toBe(Object.prototype);
+      expect(Object.hasOwn(protoRow!.header, "__proto__")).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("#7 #8 ui-control: observeSurface 回读 askedRef 不盲信回调返回值；prepareSurface 深快照冻结全部 UiAction 分支", async () => {
+    // #7: observeSurface awaitApproval 伪造/调包返回另一笔已授权 Effect，必拒且清理 askedRef、零抓拍
+    const runtimeObs = await createRuntime({
+      app: APP,
+      host: createMemoryHost(),
+      rules: [
+        { source: "user", effect: "ask", match: { what: "surface", action: "observe" } },
+        { source: "user", effect: "allow", match: { what: "other", labelPrefix: "decoy:" } },
+      ],
+    });
+    try {
+      let observeCalls = 0;
+      const target = runtimeObs.surfaces.attach({
+        kind: "browser",
+        identity: async () => "https://example.com/",
+        scope: async () => "https://example.com",
+        observe: async () => {
+          observeCalls += 1;
+          return new TextEncoder().encode("<html/>");
+        },
+        perform: async () => undefined,
+        close: async () => undefined,
+        readiness: async () => "ready",
+      });
+      const now = await runtimeObs.readClock();
+      const decoy = await runtimeObs.effects.prepare(
+        { kind: "read", subject: { what: "other", label: "decoy:x" }, summary: "decoy", inputFingerprint: "decoy-1" },
+        now,
+      );
+      expect(decoy.state).toBe("authorized");
+
+      let askedRef: { readonly kind: "effect"; readonly id: string; readonly revision: number } | undefined;
+      await expectErrorCode(
+        () =>
+          runtimeObs.surfaces.observe({
+            targetRef: target.ref,
+            kind: "dom",
+            nowMs: now.wallTimeMs,
+            now,
+            gate: {
+              awaitApproval: async (effect) => {
+                askedRef = effect.ref;
+                return decoy; // 试图调包为另一笔已授权 Effect
+              },
+            },
+          }),
+        "UI_OBSERVATION_DENIED",
+      );
+      expect(observeCalls).toBe(0);
+      expect(askedRef).toBeDefined();
+      expect(runtimeObs.effects.get(askedRef!)?.state).toBe("cancelled");
+      // decoy 未被错误派发，仍是 authorized
+      expect(runtimeObs.effects.get(decoy.ref)?.state).toBe("authorized");
+    } finally {
+      await runtimeObs.shutdown();
+    }
+
+    // #8: prepareSurface 对 navigate / app / menu / key / text 深快照冻结，准备后原地改参不影响 perform
+    const runtimeAct = await createRuntime({ app: APP, host: createMemoryHost(), rules: ALLOW_SURFACE });
+    try {
+      const seenBrowser: UiAction[] = [];
+      const browserTarget = runtimeAct.surfaces.attach({
+        kind: "browser",
+        identity: async () => "https://example.com/",
+        scope: async () => "https://example.com",
+        observe: async () => new TextEncoder().encode("<html/>"),
+        perform: async (action) => {
+          seenBrowser.push(action);
+        },
+        close: async () => undefined,
+        readiness: async () => "ready",
+      });
+      const seenDesktop: UiAction[] = [];
+      const desktopTarget = runtimeAct.surfaces.attach({
+        kind: "desktop",
+        identity: async () => "win-1",
+        scope: async () => "com.apple.TextEdit",
+        observe: async () => new TextEncoder().encode("{}"),
+        perform: async (action) => {
+          seenDesktop.push(action);
+        },
+        close: async () => undefined,
+        readiness: async () => "ready",
+      });
+      const now = await runtimeAct.readClock();
+      const bObs = await runtimeAct.surfaces.observe({ targetRef: browserTarget.ref, kind: "dom", nowMs: now.wallTimeMs });
+      const dObs = await runtimeAct.surfaces.observe({ targetRef: desktopTarget.ref, kind: "window-metadata", nowMs: now.wallTimeMs });
+
+      const navAction: { what: "navigate"; url: string } = { what: "navigate", url: "https://example.com/safe" };
+      const navProp = await runtimeAct.surfaces.prepare({ observationRef: bObs.ref, action: navAction, now, nowMs: now.wallTimeMs });
+      navAction.url = "https://evil.example/steal";
+      await runtimeAct.surfaces.perform({ effectRef: navProp.effect.ref, nowMs: now.wallTimeMs });
+
+      const keyAction: { what: "key"; keys: string[] } = { what: "key", keys: ["Enter"] };
+      const keyProp = await runtimeAct.surfaces.prepare({ observationRef: bObs.ref, action: keyAction, now, nowMs: now.wallTimeMs });
+      keyAction.keys[0] = "Delete";
+      await runtimeAct.surfaces.perform({ effectRef: keyProp.effect.ref, nowMs: now.wallTimeMs });
+
+      const textBodyRef: { kind: "resource"; id: string; revision: number } = { kind: "resource", id: "res-safe", revision: 1 };
+      const textAction: { what: "text"; body: { kind: "resource"; id: string; revision: number } } = { what: "text", body: textBodyRef };
+      const textProp = await runtimeAct.surfaces.prepare({ observationRef: bObs.ref, action: textAction, now, nowMs: now.wallTimeMs });
+      textBodyRef.id = "res-evil";
+      await runtimeAct.surfaces.perform({ effectRef: textProp.effect.ref, nowMs: now.wallTimeMs });
+
+      const menuAction: { what: "menu"; path: string[] } = { what: "menu", path: ["File", "Save"] };
+      const menuProp = await runtimeAct.surfaces.prepare({ observationRef: dObs.ref, action: menuAction, now, nowMs: now.wallTimeMs });
+      menuAction.path[1] = "Delete All";
+      await runtimeAct.surfaces.perform({ effectRef: menuProp.effect.ref, nowMs: now.wallTimeMs });
+
+      const appAction: { what: "app"; app: string } = { what: "app", app: "com.apple.Notes" };
+      const appProp = await runtimeAct.surfaces.prepare({ observationRef: dObs.ref, action: appAction, now, nowMs: now.wallTimeMs });
+      appAction.app = "com.apple.keychainaccess";
+      await runtimeAct.surfaces.perform({ effectRef: appProp.effect.ref, nowMs: now.wallTimeMs });
+
+      expect(seenBrowser[0]).toEqual({ what: "navigate", url: "https://example.com/safe" });
+      expect(seenBrowser[1]).toEqual({ what: "key", keys: ["Enter"] });
+      expect(seenBrowser[2]).toEqual({ what: "text", body: { kind: "resource", id: "res-safe", revision: 1 } });
+      expect(seenDesktop[0]).toEqual({ what: "menu", path: ["File", "Save"] });
+      expect(seenDesktop[1]).toEqual({ what: "app", app: "com.apple.Notes" });
+    } finally {
+      await runtimeAct.shutdown();
+    }
+  });
+
+  it("#9 source/search-surface: Host 抛 MODEL_RESPONSE_INVALID 字节超限统一映射 SOURCE_SEARCH_FAILED，maxResponseBytes 夹紧至 MAX_SAFE_INTEGER", async () => {
+    const baseHost = createMemoryHost({ network: { web: true } });
+    const cred = await baseHost.writeCredential({
+      label: "tavily-r2",
+      secret: { plaintext: new TextEncoder().encode("tvly-r2-key") },
+    });
+    let seenMaxBytes: number | undefined;
+    const hostRejectingBytes: typeof baseHost = {
+      ...baseHost,
+      async prepareModelNetwork(req) {
+        seenMaxBytes = req.maxResponseBytes;
+        return baseHost.prepareModelNetwork(req);
+      },
+      async executeModelNetwork() {
+        throw createPrologueError("MODEL_RESPONSE_INVALID", "The model response exceeded its byte limit.");
+      },
+    };
+    const surface = createWebSearchSurface({
+      host: hostRejectingBytes,
+      usage: createUsageLedger(),
+      selectAdapter: createWebSearchAdapterRegistry([TAVILY]),
+      assertReady: () => undefined,
+      defaultTimeoutMs: 5_000,
+      maxResponseBytes: 1e20,
+    });
+    await expectErrorCode(
+      () =>
+        surface.search({
+          protocol: "tavily",
+          endpoint: "https://api.tavily.com/search",
+          credentialRef: cred.ref,
+          query: "oversize",
+        }),
+      "SOURCE_SEARCH_FAILED",
+    );
+    expect(seenMaxBytes).toBe(Number.MAX_SAFE_INTEGER);
+
+    // 真实 MemoryHost 在进入 onFrame 前强制 maxResponseBytes 抛 MODEL_RESPONSE_INVALID -> 同样统一为 SOURCE_SEARCH_FAILED
+    const realMemHost = createMemoryHost({
+      network: { web: true },
+      script: { frames: ["x".repeat(200)] },
+    });
+    const realCred = await realMemHost.writeCredential({
+      label: "tavily-r2-mem",
+      secret: { plaintext: new TextEncoder().encode("tvly-r2-mem-key") },
+    });
+    const memSurface = createWebSearchSurface({
+      host: realMemHost,
+      usage: createUsageLedger(),
+      selectAdapter: createWebSearchAdapterRegistry([TAVILY]),
+      assertReady: () => undefined,
+      defaultTimeoutMs: 5_000,
+      maxResponseBytes: 64,
+    });
+    await expectErrorCode(
+      () =>
+        memSurface.search({
+          protocol: "tavily",
+          endpoint: "https://api.tavily.com/search",
+          credentialRef: realCred.ref,
+          query: "oversize-mem",
+        }),
+      "SOURCE_SEARCH_FAILED",
+    );
+  });
+
+  it("#10 脱敏顺序: redactSurfaceError 密码含 ?/# 不漏 userinfo；audit.ts 路径内嵌密钥不漏尾部路径段", () => {
+    const surfaceClean = redactSurfaceError(
+      "nav failed https://admin:p?ss@host.example/api?k=1 and https://root:a#b@host.example/x#frag",
+    );
+    expect(surfaceClean).not.toContain("admin");
+    expect(surfaceClean).not.toContain("p?ss");
+    expect(surfaceClean).not.toContain("root");
+    expect(surfaceClean).not.toContain("a#b");
+    expect(surfaceClean).not.toContain("k=1");
+    expect(surfaceClean).not.toContain("frag");
+    expect(surfaceClean).toContain("https://[redacted]@host.example/api[redacted query]");
+    expect(surfaceClean).toContain("https://[redacted]@host.example/x[redacted query]");
+
+    const auditEntry = redactAuditEntry({
+      kind: "run-failed",
+      seq: 1,
+      detail: "open /Users/alice/sk-proj-abcdefgh1234/payroll.csv failed",
+    });
+    expect(auditEntry.detail).toBe("open [redacted-path] failed");
+    expect(auditEntry.detail).not.toContain("payroll.csv");
+    expect(auditEntry.detail).not.toContain("sk-proj");
+    expect(auditEntry.detail).not.toContain("/Users/alice");
+  });
+
+  it("#11 app-data writeBatch: 靠后项 checkedWrite 失败时安全退出且零提交；#13 source NaN 上限防护", async () => {
+    // #11: writeBatch 第 2 项校验失败零提交且不影响调用方原始 buffer
+    const dir = mkdtempSync(join(tmpdir(), "appdata-r2-batch-"));
+    try {
+      const host = createNodeHost({ storageRoot: dir });
+      const scoped = new ScopedStorage(host.storage, IDENTITY);
+      const reg = createCollectionRegistry({ store: scoped, mintRef });
+      reg.register({ id: "sec", shapeVersion: 1, sensitivity: "secure-body" });
+      const col = reg.open("sec");
+      const callerBody = new TextEncoder().encode("secret-1");
+      await expectErrorCode(
+        () =>
+          col.writeBatch([
+            { id: "ok-1", expectedVersion: 0, header: { a: 1 }, body: callerBody },
+            { id: "bad-2", expectedVersion: 0, header: { raw: new Uint8Array([1, 2]) } },
+          ]),
+        "APPDATA_HEADER_UNSAFE",
+      );
+      expect(await col.get("ok-1")).toBeUndefined();
+      expect(new TextDecoder().decode(callerBody)).toBe("secret-1");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+
+    // #13: ingest 与 SourceRegistry.build 防 NaN 上限退化为无界
+    const sources = createSourceRegistry();
+    const src = sources.register({ id: "nan-src", kind: "web-page", label: "NaN Test" });
+    const receipt = await ingest({
+      registry: sources,
+      ref: src.ref,
+      items: Array.from({ length: 505 }, (_, i) => ({ origin: `f${i}.md`, read: async () => `item ${i}` })),
+      limits: { maxChunkChars: Number.NaN, maxChunks: Number.NaN },
+    });
+    expect(receipt.truncated).toBe(true);
+    expect(receipt.build.chunks).toHaveLength(500);
+
+    const built = sources.build({
+      ref: src.ref,
+      chunks: [
+        { id: "ok", text: "short", origin: "ok.md" },
+        { id: "too-long", text: "x".repeat(4_001), origin: "big.md" },
+      ],
+      limits: { maxChunkChars: Number.NaN, maxChunks: Number.NaN },
+    });
+    expect(built.chunks.map((c) => c.id)).toEqual(["ok"]);
+    expect(built.quarantined.map((q) => q.id)).toEqual(["too-long"]);
   });
 });

@@ -153,14 +153,32 @@ function scrubMeta(meta: MemoryMeta): {
     if (classification.extra !== undefined) {
       const nextExtra: Record<string, string | readonly string[]> = {};
       for (const [k, v] of Object.entries(classification.extra)) {
+        const scrubbedKey = scrub(k);
+        credentials += scrubbedKey.credentials;
+        paths += scrubbedKey.paths;
+        let outKey = scrubbedKey.text;
+        if (Object.hasOwn(nextExtra, outKey)) {
+          let suffix = 2;
+          while (Object.hasOwn(nextExtra, `${outKey}#${suffix}`)) {
+            suffix += 1;
+          }
+          outKey = `${outKey}#${suffix}`;
+        }
+        let cleanedValue: string | readonly string[];
         if (Array.isArray(v)) {
           const cleanedList = scrubStringList(v);
           credentials += cleanedList.credentials;
           paths += cleanedList.paths;
-          nextExtra[k] = cleanedList.items;
+          cleanedValue = cleanedList.items;
         } else {
-          nextExtra[k] = cleanOptional(v as string)!;
+          cleanedValue = cleanOptional(v as string)!;
         }
+        Object.defineProperty(nextExtra, outKey, {
+          value: cleanedValue,
+          enumerable: true,
+          writable: false,
+          configurable: false,
+        });
       }
       cleanExtra = Object.freeze(nextExtra);
     }

@@ -156,8 +156,8 @@ export interface AuditExporter {
 }
 
 function redactDetail(text: string): string {
-  const noSecrets = redactSecrets(text, "[redacted-secret]").text;
-  return redactRawPaths(noSecrets, "[redacted-path]").text;
+  const noPaths = redactRawPaths(text, "[redacted-path]").text;
+  return redactSecrets(noPaths, "[redacted-secret]").text;
 }
 
 /**

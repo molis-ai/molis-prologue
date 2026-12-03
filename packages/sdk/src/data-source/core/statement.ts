@@ -209,87 +209,39 @@ export function assertParameterised(input: {
 
 /** 领头那个词，小写。骨架里取，所以前面的注释不算数。 */
 export function leadingVerb(skeleton: string): string {
-  return (/[A-Za-z_]+/.exec(skeleton)?.[0] ?? "").toLowerCase();
+  return (/[A-Za-z_][A-Za-z0-9_$]*/.exec(skeleton)?.[0] ?? "").toLowerCase();
 }
 
 /** 改行的那几个动词。`WITH` 的主句与 CTE 体、`EXPLAIN ANALYZE` 的内句都按它判。 */
 export const WRITE_VERBS: readonly string[] = ["insert", "update", "delete", "merge", "replace", "upsert"];
 
-/**
- * 提取 Postgres 函数 / 过程定义里藏在 `$$...$$` / `$tag$...$tag$` 或单引号字面量里的正文。
- * 只给 `CREATE ... FUNCTION|PROCEDURE|TRIGGER|RULE|EVENT` 的语句体分类用，不扫普通查询的字面量。
- */
-export function extractPostgresStringBodies(statement: string): readonly string[] {
-  const bodies: string[] = [];
+type PgToken =
+  | { readonly kind: "word"; readonly text: string; readonly lower: string }
+  | { readonly kind: "string"; readonly value: string }
+  | { readonly kind: "quoted-ident" }
+  | { readonly kind: "punct"; readonly text: string };
+
+function scanPostgresTokens(sql: string): readonly PgToken[] {
+  const tokens: PgToken[] = [];
   let at = 0;
-  while (at < statement.length) {
-    const ch = statement[at];
-    const isPgEscape =
-      (ch === "E" || ch === "e") &&
-      statement[at + 1] === "'" &&
-      (at === 0 || !/[A-Za-z0-9_$]/.test(statement[at - 1] ?? ""));
-    if (isPgEscape || ch === "'") {
-      at += isPgEscape ? 2 : 1;
-      let inner = "";
-      while (at < statement.length) {
-        if (isPgEscape && statement[at] === "\\") {
-          inner += statement[at + 1] ?? "";
-          at += 2;
-          continue;
-        }
-        if (statement[at] === "'") {
-          if (statement[at + 1] === "'") {
-            inner += "'";
-            at += 2;
-            continue;
-          }
-          at += 1;
-          break;
-        }
-        inner += statement[at]!;
-        at += 1;
-      }
-      if (inner.trim().length > 0) bodies.push(inner);
-      continue;
-    }
-    if (ch === '"' || ch === "`") {
+  while (at < sql.length) {
+    const ch = sql[at]!;
+    if (/\s/.test(ch)) {
       at += 1;
-      while (at < statement.length) {
-        if (statement[at] === ch) {
-          if (statement[at + 1] === ch) {
-            at += 2;
-            continue;
-          }
-          at += 1;
-          break;
-        }
-        at += 1;
-      }
       continue;
     }
-    if (ch === "$") {
-      const tag = dollarTagAt(statement, at);
-      if (tag !== undefined) {
-        const end = statement.indexOf(tag, at + tag.length);
-        if (end < 0) break;
-        const inner = statement.slice(at + tag.length, end);
-        if (inner.trim().length > 0) bodies.push(inner);
-        at = end + tag.length;
-        continue;
-      }
-    }
-    if (ch === "-" && statement[at + 1] === "-") {
-      while (at < statement.length && statement[at] !== "\n") at += 1;
+    if (ch === "-" && sql[at + 1] === "-") {
+      while (at < sql.length && sql[at] !== "\n") at += 1;
       continue;
     }
-    if (ch === "/" && statement[at + 1] === "*") {
+    if (ch === "/" && sql[at + 1] === "*") {
       let depth = 1;
       at += 2;
-      while (at < statement.length && depth > 0) {
-        if (statement[at] === "/" && statement[at + 1] === "*") {
+      while (at < sql.length && depth > 0) {
+        if (sql[at] === "/" && sql[at + 1] === "*") {
           depth += 1;
           at += 2;
-        } else if (statement[at] === "*" && statement[at + 1] === "/") {
+        } else if (sql[at] === "*" && sql[at + 1] === "/") {
           depth -= 1;
           at += 2;
         } else {
@@ -298,13 +250,192 @@ export function extractPostgresStringBodies(statement: string): readonly string[
       }
       continue;
     }
+    const isPgEscape =
+      (ch === "E" || ch === "e") &&
+      sql[at + 1] === "'" &&
+      (at === 0 || !/[A-Za-z0-9_$]/.test(sql[at - 1] ?? ""));
+    if (isPgEscape || ch === "'") {
+      at += isPgEscape ? 2 : 1;
+      let inner = "";
+      while (at < sql.length) {
+        if (isPgEscape && sql[at] === "\\") {
+          inner += sql[at + 1] ?? "";
+          at += 2;
+          continue;
+        }
+        if (sql[at] === "'") {
+          if (sql[at + 1] === "'") {
+            inner += "'";
+            at += 2;
+            continue;
+          }
+          at += 1;
+          break;
+        }
+        inner += sql[at]!;
+        at += 1;
+      }
+      tokens.push({ kind: "string", value: inner });
+      continue;
+    }
+    if (ch === '"' || ch === "`") {
+      at += 1;
+      while (at < sql.length) {
+        if (sql[at] === ch) {
+          if (sql[at + 1] === ch) {
+            at += 2;
+            continue;
+          }
+          at += 1;
+          break;
+        }
+        at += 1;
+      }
+      tokens.push({ kind: "quoted-ident" });
+      continue;
+    }
+    if (ch === "$") {
+      const tag = dollarTagAt(sql, at);
+      if (tag !== undefined) {
+        const end = sql.indexOf(tag, at + tag.length);
+        if (end < 0) {
+          tokens.push({ kind: "string", value: sql.slice(at + tag.length) });
+          break;
+        }
+        tokens.push({ kind: "string", value: sql.slice(at + tag.length, end) });
+        at = end + tag.length;
+        continue;
+      }
+    }
+    if (/[A-Za-z_]/.test(ch)) {
+      let end = at + 1;
+      while (end < sql.length && /[A-Za-z0-9_$]/.test(sql[end]!)) end += 1;
+      const text = sql.slice(at, end);
+      tokens.push({ kind: "word", text, lower: text.toLowerCase() });
+      at = end;
+      continue;
+    }
+    if (ch === "|" && sql[at + 1] === "|") {
+      tokens.push({ kind: "punct", text: "||" });
+      at += 2;
+      continue;
+    }
+    tokens.push({ kind: "punct", text: ch });
     at += 1;
+  }
+  return tokens;
+}
+
+/**
+ * 仅提取 Postgres `CREATE FUNCTION` / `CREATE PROCEDURE` 顶层 `AS` 之后紧跟的函数体字面量
+ * （`$$...$$` / `$tag$...$tag$` / `'...'` / `E'...'`），不误扫参数 `DEFAULT '...'` 等非函数体字面量。
+ */
+export function extractPostgresAsBodies(statement: string): readonly string[] {
+  const tokens = scanPostgresTokens(statement);
+  const bodies: string[] = [];
+  let parenDepth = 0;
+  for (let i = 0; i < tokens.length; i += 1) {
+    const tok = tokens[i]!;
+    if (tok.kind === "punct") {
+      if (tok.text === "(") parenDepth += 1;
+      else if (tok.text === ")") parenDepth = Math.max(0, parenDepth - 1);
+      continue;
+    }
+    if (parenDepth === 0 && tok.kind === "word" && tok.lower === "as") {
+      const next = tokens[i + 1];
+      if (next?.kind === "string") {
+        if (next.value.trim().length > 0) bodies.push(next.value);
+        i += 1;
+      }
+    }
+  }
+  return bodies;
+}
+
+const EXECUTE_STOP_WORDS = new Set(["into", "using", "end", "exception", "else", "elsif", "elseif", "when"]);
+
+/**
+ * 从 Postgres 函数/过程体内提取嵌套动态 SQL（`EXECUTE '...'` / `EXECUTE $q$...$q$` / `EXECUTE format(...)`）
+ * 与嵌套匿名代码块（`DO [LANGUAGE ...] $$...$$`）的语句体，不误扫普通 `SELECT '...'` 或 `ON CONFLICT DO ...`。
+ */
+export function extractPostgresDynamicSqlBodies(body: string): readonly string[] {
+  const tokens = scanPostgresTokens(body);
+  const bodies: string[] = [];
+  for (let i = 0; i < tokens.length; i += 1) {
+    const tok = tokens[i]!;
+    if (tok.kind !== "word") continue;
+    if (tok.lower === "do") {
+      let at = i + 1;
+      const maybeLang = tokens[at];
+      if (maybeLang?.kind === "word" && maybeLang.lower === "language") {
+        at += 1;
+        const langName = tokens[at];
+        if (langName?.kind === "word" || langName?.kind === "quoted-ident") {
+          at += 1;
+        }
+      }
+      const next = tokens[at];
+      if (next?.kind === "string") {
+        if (next.value.trim().length > 0) bodies.push(next.value);
+        i = at;
+      }
+      continue;
+    }
+    if (tok.lower === "execute") {
+      const after = tokens[i + 1];
+      if (after?.kind === "word" && (after.lower === "function" || after.lower === "procedure")) {
+        continue;
+      }
+      let at = i + 1;
+      let relDepth = 0;
+      let pendingConcat: string | undefined;
+      const flush = (): void => {
+        if (pendingConcat !== undefined && pendingConcat.trim().length > 0) {
+          bodies.push(pendingConcat);
+        }
+        pendingConcat = undefined;
+      };
+      while (at < tokens.length) {
+        const cur = tokens[at]!;
+        if (relDepth === 0) {
+          if (cur.kind === "punct" && cur.text === ";") break;
+          if (cur.kind === "word" && EXECUTE_STOP_WORDS.has(cur.lower)) break;
+        }
+        if (cur.kind === "punct" && cur.text === "(") {
+          flush();
+          relDepth += 1;
+          at += 1;
+          continue;
+        }
+        if (cur.kind === "punct" && cur.text === ")") {
+          flush();
+          if (relDepth === 0) break;
+          relDepth -= 1;
+          at += 1;
+          continue;
+        }
+        if (cur.kind === "string") {
+          pendingConcat = pendingConcat === undefined ? cur.value : `${pendingConcat}${cur.value}`;
+          at += 1;
+          continue;
+        }
+        if (cur.kind === "punct" && cur.text === "||" && pendingConcat !== undefined) {
+          at += 1;
+          continue;
+        }
+        flush();
+        at += 1;
+      }
+      flush();
+      i = at - 1;
+    }
   }
   return bodies;
 }
 
 /** `WITH` 主句和 CTE 体里只读的领头动词。 */
 const READ_ONLY_WITH_VERBS = new Set(["select", "values", "table"]);
+const WITH_MAIN_VERBS = new Set([...READ_ONLY_WITH_VERBS, ...WRITE_VERBS, "with"]);
 const MAX_WITH_DEPTH = 16;
 
 interface WithToken {
@@ -326,28 +457,15 @@ function skipBalancedParens(tokens: readonly WithToken[], openAt: number): numbe
   return -1;
 }
 
-function withQuerySliceWrites(slice: string, depth: number): boolean {
-  if (depth > MAX_WITH_DEPTH) return true;
-  const unwrapped = slice.replace(/^[\s(]+/, "");
-  const lead = leadingVerb(unwrapped);
-  if (lead === "") return true;
-  if (lead === "with") return withStatementWrites(unwrapped, depth + 1);
-  return WRITE_VERBS.includes(lead) || !READ_ONLY_WITH_VERBS.has(lead);
-}
-
-/**
- * 拆一条 `WITH` 语句：严格按 `WITH [RECURSIVE] [name] [(cols)] AS [[NOT] MATERIALIZED] (body) [SEARCH|CYCLE ...] (, ...)* main`
- * 解析深度 0 的 CTE 列表，把列清单和 CTE 体区分开，把逗号后的 CTE 名（哪怕叫 `table` / `select`）和主句区分开，
- * 并递归检查嵌套 `WITH` 和多层括号包起来的写 CTE 体。解析失败一律 fail-closed 当写处理。
- */
-export function withStatementWrites(skeleton: string, depth = 0): boolean {
-  if (depth > MAX_WITH_DEPTH) return true;
+function parseWithStatement(
+  skeleton: string,
+): { readonly bodies: readonly string[]; readonly mainSlice: string } | undefined {
   const tokens: WithToken[] = [];
-  for (const hit of skeleton.matchAll(/[A-Za-z_][A-Za-z0-9_]*|[(),]/g)) {
+  for (const hit of skeleton.matchAll(/[A-Za-z_][A-Za-z0-9_$]*|[(),]/g)) {
     const text = hit[0];
     tokens.push({ text, lower: text.toLowerCase(), index: hit.index ?? 0 });
   }
-  if (tokens[0]?.lower !== "with") return true;
+  if (tokens[0]?.lower !== "with") return undefined;
   let i = 1;
   if (tokens[i]?.lower === "recursive") i += 1;
 
@@ -366,35 +484,57 @@ export function withStatementWrites(skeleton: string, depth = 0): boolean {
     // 可选列清单 `cte(col1, col2)`——不是 CTE 体，跳过。
     if (tokens[i]?.text === "(") {
       const closeCols = skipBalancedParens(tokens, i);
-      if (closeCols < 0) return true;
+      if (closeCols < 0) return undefined;
       i = closeCols + 1;
     }
-    if (tokens[i]?.lower !== "as") return true;
+    if (tokens[i]?.lower !== "as") return undefined;
     i += 1;
     if (tokens[i]?.lower === "not") i += 1;
     if (tokens[i]?.lower === "materialized") i += 1;
-    if (tokens[i]?.text !== "(") return true;
+    if (tokens[i]?.text !== "(") return undefined;
     const openTok = tokens[i]!;
     const closeAt = skipBalancedParens(tokens, i);
-    if (closeAt < 0) return true;
+    if (closeAt < 0) return undefined;
     const closeTok = tokens[closeAt]!;
     bodies.push(skeleton.slice(openTok.index + 1, closeTok.index));
     i = closeAt + 1;
 
     // Postgres 可选 `SEARCH ... SET col` 与 `CYCLE ... SET col ... USING path` 子句。
+    // 带引号的目标列在骨架里已被挖成空格，遇到 `,` / `(` / 主句动词 / 紧跟的 `CYCLE` 子句时不再吞掉它们。
     if (tokens[i]?.lower === "search") {
       i += 1;
       while (i < tokens.length && tokens[i]!.lower !== "set") i += 1;
-      if (tokens[i]?.lower !== "set") return true;
+      if (tokens[i]?.lower !== "set") return undefined;
       i += 1;
-      if (i < tokens.length && tokens[i]!.text !== "," && tokens[i]!.text !== "(") i += 1;
+      const next = tokens[i];
+      if (
+        next !== undefined &&
+        next.text !== "," &&
+        next.text !== "(" &&
+        !WITH_MAIN_VERBS.has(next.lower) &&
+        (next.lower !== "cycle" ||
+          tokens[i + 1]?.text === "," ||
+          tokens[i + 1]?.text === "(" ||
+          tokens[i + 1]?.lower === "cycle" ||
+          WITH_MAIN_VERBS.has(tokens[i + 1]?.lower ?? ""))
+      ) {
+        i += 1;
+      }
     }
     if (tokens[i]?.lower === "cycle") {
       i += 1;
       while (i < tokens.length && tokens[i]!.lower !== "using") i += 1;
-      if (tokens[i]?.lower !== "using") return true;
+      if (tokens[i]?.lower !== "using") return undefined;
       i += 1;
-      if (i < tokens.length && tokens[i]!.text !== "," && tokens[i]!.text !== "(") i += 1;
+      const next = tokens[i];
+      if (
+        next !== undefined &&
+        next.text !== "," &&
+        next.text !== "(" &&
+        !WITH_MAIN_VERBS.has(next.lower)
+      ) {
+        i += 1;
+      }
     }
 
     if (tokens[i]?.text === ",") {
@@ -404,9 +544,98 @@ export function withStatementWrites(skeleton: string, depth = 0): boolean {
     break;
   }
 
-  if (bodies.length === 0 || i >= tokens.length) return true;
-  if (bodies.some((body) => withQuerySliceWrites(body, depth + 1))) return true;
-  return withQuerySliceWrites(skeleton.slice(tokens[i]!.index), depth + 1);
+  if (bodies.length === 0 || i >= tokens.length) return undefined;
+  return { bodies, mainSlice: skeleton.slice(tokens[i]!.index) };
+}
+
+function withQuerySliceWrites(slice: string, depth: number): boolean {
+  if (depth > MAX_WITH_DEPTH) return true;
+  const unwrapped = slice.replace(/^[\s(]+/, "");
+  const lead = leadingVerb(unwrapped);
+  if (lead === "") return true;
+  if (lead === "with") return withStatementWrites(unwrapped, depth + 1);
+  return WRITE_VERBS.includes(lead) || !READ_ONLY_WITH_VERBS.has(lead);
+}
+
+/**
+ * 拆一条 `WITH` 语句：严格按 `WITH [RECURSIVE] [name] [(cols)] AS [[NOT] MATERIALIZED] (body) [SEARCH|CYCLE ...] (, ...)* main`
+ * 解析深度 0 的 CTE 列表，把列清单和 CTE 体区分开，把逗号后的 CTE 名（哪怕叫 `table` / `select`）和主句区分开，
+ * 并递归检查嵌套 `WITH` 和多层括号包起来的写 CTE 体。解析失败一律 fail-closed 当写处理。
+ */
+export function withStatementWrites(skeleton: string, depth = 0): boolean {
+  if (depth > MAX_WITH_DEPTH) return true;
+  const parsed = parseWithStatement(skeleton);
+  if (parsed === undefined) return true;
+  if (parsed.bodies.some((body) => withQuerySliceWrites(body, depth + 1))) return true;
+  return withQuerySliceWrites(parsed.mainSlice, depth + 1);
+}
+
+function unwrapOuterParens(slice: string): string {
+  let current = slice.trim();
+  while (current.startsWith("(") && current.endsWith(")")) {
+    let depth = 0;
+    let wrapsWhole = true;
+    for (let i = 0; i < current.length; i += 1) {
+      const ch = current[i];
+      if (ch === "(") depth += 1;
+      else if (ch === ")") {
+        depth -= 1;
+        if (depth === 0 && i < current.length - 1) {
+          wrapsWhole = false;
+          break;
+        }
+        if (depth < 0) {
+          wrapsWhole = false;
+          break;
+        }
+      }
+    }
+    if (!wrapsWhole || depth !== 0) break;
+    current = current.slice(1, -1).trim();
+  }
+  return current;
+}
+
+/**
+ * 语法感知的顶层 `SELECT ... INTO` 检测：只认主句顶层（括号深度 0）作为子句的 `INTO`，
+ * 放行 `AS into` 别名、`rec.into` / `into.id` 点分字段、`foo$into` 含 `$` 标识符及子查询内合法用法，
+ * 仍严拦顶层 `SELECT ... INTO target_table` / `WITH ... SELECT ... INTO target_table`。
+ */
+function selectHasTopLevelInto(skeleton: string, depth = 0): boolean {
+  if (depth > MAX_WITH_DEPTH) return true;
+  const unwrapped = unwrapOuterParens(skeleton);
+  const lead = leadingVerb(unwrapped);
+  if (lead === "with") {
+    const parsed = parseWithStatement(unwrapped);
+    if (parsed === undefined) return true;
+    return selectHasTopLevelInto(parsed.mainSlice, depth + 1);
+  }
+  if (lead !== "select") return false;
+  const tokens: { readonly text: string; readonly lower: string }[] = [];
+  for (const hit of unwrapped.matchAll(/[A-Za-z_$][A-Za-z0-9_$]*|\S/g)) {
+    const text = hit[0];
+    tokens.push({ text, lower: text.toLowerCase() });
+  }
+  let parenDepth = 0;
+  for (let i = 0; i < tokens.length; i += 1) {
+    const tok = tokens[i]!;
+    if (tok.text === "(") {
+      parenDepth += 1;
+      continue;
+    }
+    if (tok.text === ")") {
+      parenDepth = Math.max(0, parenDepth - 1);
+      continue;
+    }
+    if (parenDepth === 0 && tok.lower === "into") {
+      const prev = tokens[i - 1]?.lower;
+      const next = tokens[i + 1]?.lower;
+      if (prev !== "as" && prev !== "." && next !== ".") {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 /** `EXPLAIN` 后面、内句之前可能出现的关键字（MySQL / SQLite / Postgres 的不带括号写法）。 */
@@ -499,13 +728,13 @@ export function assertReadOnlyStatement(skeleton: string): void {
       "That PRAGMA changes the database; write statements must use the mutation path.",
     );
   }
-  if (/\binto\s+(?:outfile|dumpfile)\b/i.test(skeleton)) {
+  if (/(?<![A-Za-z0-9_$])into\s+(?:outfile|dumpfile)\b/i.test(skeleton)) {
     throw createPrologueError(
       "DATA_SOURCE_STATEMENT_INVALID",
       "Writing query results to host files is not permitted on the read-only query path.",
     );
   }
-  if ((first === "select" || first === "with") && /\binto\b/i.test(skeleton)) {
+  if ((first === "select" || first === "with") && selectHasTopLevelInto(skeleton)) {
     throw createPrologueError(
       "DATA_SOURCE_STATEMENT_INVALID",
       "SELECT INTO writes a new table and is not permitted on the read-only query path.",

@@ -129,35 +129,47 @@ export function createEventLog(input: {
   const subscribers = new Set<Subscriber>();
   let lastSeq = 0;
   /** 稀疏跳点，按序号升序：`seq` 那条从字节 `at` 开始。 */
-  const skips: { seq: number; at: number }[] = [];
-  let skipEvery = SKIP_EVERY;
-  let sinceSkip = SKIP_EVERY;
+  interface SkipIndex {
+    points: { seq: number; at: number }[];
+    skipEvery: number;
+    sinceSkip: number;
+  }
+  const newSkipIndex = (): SkipIndex => ({
+    points: [],
+    skipEvery: SKIP_EVERY,
+    sinceSkip: SKIP_EVERY,
+  });
+  let skipIndex = newSkipIndex();
+
+  const noteInto = (index: SkipIndex, seq: number, at: number): void => {
+    const last = index.points[index.points.length - 1];
+    if (last !== undefined && seq <= last.seq) return;
+    if (index.sinceSkip >= index.skipEvery) {
+      if (index.points.length >= MAX_SKIPS) {
+        const compacted: { seq: number; at: number }[] = [];
+        for (let i = 0; i < index.points.length; i += 2) compacted.push(index.points[i]!);
+        index.points = compacted;
+        index.skipEvery *= 2;
+      }
+      index.points.push({ seq, at });
+      index.sinceSkip = 0;
+    }
+    index.sinceSkip += 1;
+  };
 
   const noteOffset = (seq: number, at: number): void => {
-    const last = skips[skips.length - 1];
-    if (last !== undefined && seq <= last.seq) return;
-    if (sinceSkip >= skipEvery) {
-      if (skips.length >= MAX_SKIPS) {
-        const compacted: { seq: number; at: number }[] = [];
-        for (let i = 0; i < skips.length; i += 2) compacted.push(skips[i]!);
-        skips.length = 0;
-        skips.push(...compacted);
-        skipEvery *= 2;
-      }
-      skips.push({ seq, at });
-      sinceSkip = 0;
-    }
-    sinceSkip += 1;
+    noteInto(skipIndex, seq, at);
   };
 
   /** 从 `after` 之后那条可能在的地方读起：最后一个序号不大于 `after` 的跳点，没有就从头。 */
   const startFor = (after: number): number => {
+    const points = skipIndex.points;
     let low = 0;
-    let high = skips.length - 1;
+    let high = points.length - 1;
     let at = 0;
     while (low <= high) {
       const mid = (low + high) >> 1;
-      const point = skips[mid]!;
+      const point = points[mid]!;
       if (point.seq <= after) {
         at = point.at;
         low = mid + 1;
@@ -260,19 +272,33 @@ export function createEventLog(input: {
     if (hydrating !== undefined) return hydrating;
     /*
      * **落盘那份是真相。** 重启后序号从它接着往下排——内存里那个
-     * 计数器一重启就归零，接着用它会让新事件顶掉旧序号。顺手记下跳点，之后翻页不再从头扫。
+     * 计数器一重启就归零，接着用它会让新事件顶掉旧序号。整趟扫盘先累加到
+     * 局部状态，成功后再原子提交 `lastSeq` 与跳点表，避免半水合污染或并发竞态。
      */
+    let scannedMaxSeq = 0;
+    const scannedSkips = newSkipIndex();
     const run = scan(0, (one, at) => {
-      lastSeq = Math.max(lastSeq, one.seq);
-      noteOffset(one.seq, at);
+      scannedMaxSeq = Math.max(scannedMaxSeq, one.seq);
+      noteInto(scannedSkips, one.seq, at);
       return true;
     }).then(() => {
+      lastSeq = Math.max(lastSeq, scannedMaxSeq);
+      if (scannedSkips.points.length > 0) {
+        const tailAfter = scannedSkips.points[scannedSkips.points.length - 1]!.seq;
+        for (const point of skipIndex.points) {
+          if (point.seq > tailAfter) {
+            noteInto(scannedSkips, point.seq, point.at);
+          }
+        }
+        skipIndex = scannedSkips;
+      }
       hydrated = true;
     });
     hydrating = run;
-    void run.finally(() => {
+    const clear = (): void => {
       if (hydrating === run) hydrating = undefined;
-    });
+    };
+    void run.then(clear, clear);
     return run;
   };
 
@@ -288,13 +314,29 @@ export function createEventLog(input: {
 
     append(payload): Promise<number> {
       /*
-       * **先占序号再串行落盘。** 占号是同步的，两次并发追加拿不到同一个号；写队列保证
-       * 落盘和投递顺序与占号顺序严格一致。落盘失败的那个号就空着，不再发给别人——「不复用」比「没有空号」要紧。
+       * **先校验序列化，再占序号并串行落盘。** 占号是同步的，两次并发追加拿不到同一个号；写队列保证
+       * 落盘和投递顺序与占号顺序严格一致。序列化失败不空烧序号并异步拒绝；落盘失败的那个号就空着，
+       * 不再发给别人——「不复用」比「没有空号」要紧。
        */
-      lastSeq += 1;
-      const seq = lastSeq;
+      const tentativeSeq = lastSeq + 1;
+      let serialized: string;
+      let bytes: Uint8Array;
+      try {
+        serialized = JSON.stringify({ seq: tentativeSeq, payload });
+        bytes = UTF8_ENCODER.encode(serialized);
+      } catch (error) {
+        return Promise.reject(error);
+      }
+      const seq = lastSeq + 1;
+      lastSeq = seq;
       const held: LoggedEvent = { seq, payload };
-      const bytes = UTF8_ENCODER.encode(JSON.stringify(held));
+      if (seq !== tentativeSeq) {
+        try {
+          bytes = UTF8_ENCODER.encode(JSON.stringify(held));
+        } catch (error) {
+          return Promise.reject(error);
+        }
+      }
       const run = writeLane.then(async () => {
         // **先落盘再发给订阅方。** 反过来的话，崩在两者之间时订阅方
         // 见过的那条在账上不存在，而账才是真相。
@@ -369,7 +411,11 @@ export function createEventLog(input: {
 
     async readFrom({ after, limit }): Promise<readonly LoggedEvent[]> {
       if (!Number.isInteger(after) || after < 0) assertCursor(after);
-      if (!hydrated && (lastSeq === 0 || after > lastSeq)) await hydrate();
+      if (hydrating !== undefined) {
+        await hydrating;
+      } else if (!hydrated && (lastSeq === 0 || after > lastSeq)) {
+        await hydrate();
+      }
       assertCursor(after);
       return Object.freeze(await readAfter(after, limit));
     },

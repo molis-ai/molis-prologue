@@ -270,7 +270,19 @@ export function createSourceRegistry(
       if (entry.revoked) {
         throw createPrologueError("SOURCE_NOT_FOUND", "That source was revoked.");
       }
-      const limits = request.limits ?? defaults;
+      const rawLimits = request.limits ?? defaults;
+      const fallbackChunks = Number.isFinite(defaults.maxChunks)
+        ? Math.max(0, Math.floor(defaults.maxChunks))
+        : DEFAULT_SOURCE_LIMITS.maxChunks;
+      const fallbackChars = Number.isFinite(defaults.maxChunkChars)
+        ? Math.max(1, Math.floor(defaults.maxChunkChars))
+        : DEFAULT_SOURCE_LIMITS.maxChunkChars;
+      const maxChunks = Number.isFinite(rawLimits.maxChunks)
+        ? Math.max(0, Math.floor(rawLimits.maxChunks))
+        : fallbackChunks;
+      const maxChunkChars = Number.isFinite(rawLimits.maxChunkChars)
+        ? Math.max(1, Math.floor(rawLimits.maxChunkChars))
+        : fallbackChars;
       let truncated = false;
 
       const revision: Revision = {
@@ -282,13 +294,13 @@ export function createSourceRegistry(
       entry.nextRevision += 1;
 
       for (const chunk of request.chunks) {
-        if (revision.chunks.size >= limits.maxChunks) {
+        if (revision.chunks.size >= maxChunks) {
           // **超了只收前面那么多**，标出来：后面的没进这一版，搜不到它们的人得知道。
           truncated = true;
           break;
         }
         // **坏块隔离。** 一块坏了不该让整个来源消失。
-        if (chunk.text.length > limits.maxChunkChars) {
+        if (chunk.text.length > maxChunkChars) {
           revision.quarantined.push({ id: chunk.id, why: "chunk is over the size limit" });
           continue;
         }

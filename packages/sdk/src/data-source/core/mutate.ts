@@ -19,7 +19,8 @@ import { isDefiniteStatementError, redactDriverError, type DataSourceRegistry, t
 import {
   assertParameterised,
   explainParts,
-  extractPostgresStringBodies,
+  extractPostgresAsBodies,
+  extractPostgresDynamicSqlBodies,
   leadingVerb,
   skeletonOf,
   withStatementWrites,
@@ -82,16 +83,20 @@ const DESTRUCTIVE_VERBS: readonly string[] = [
 /** 带一段以后才执行的语句体的 `CREATE`：事件、规则、触发器、存储过程、函数。 */
 const CREATE_WITH_BODY = new Set(["event", "rule", "trigger", "procedure", "function"]);
 
+/** 嵌套 Postgres `AS` 函数体 / `EXECUTE` / `DO` 解析深度上界（超深 fail-closed 判 destructive）。 */
+const MAX_POSTGRES_BODY_DEPTH = 8;
+
 /**
  * `CREATE [OR REPLACE] [TEMP|TEMPORARY|CONSTRAINT|DEFINER = ...] EVENT|RULE|TRIGGER|PROCEDURE|FUNCTION`
  * 按语句体里最危险的那个动词分：体里有 `DROP` 就是破坏性，有改行动词就是改行。
  * 只在 `CREATE` 紧跟合法修饰符后出现对象种类关键字时才触发——`CREATE TABLE audit (id INT, event TEXT, copy INT)`
- * 里的列名 `event` / `copy` 不会误判。Postgres 的 `$$...$$` / `AS '...'` 函数体也会一并拆开扫描。
- * `DO` 在这里是语法（`ON SCHEDULE … DO …`、`AS ON … DO INSTEAD …`），不算动词。
+ * 里的列名 `event` / `copy` 不会误判。Postgres 的 `AS $$...$$` / `AS '...'` 函数体及其内部嵌套 `EXECUTE` / `DO`
+ * 也会一并拆开扫描，不误扫参数 `DEFAULT '...'` 或 `copy1` 等带数字标识符。
+ * `DO` 在这里是语法（`ON SCHEDULE … DO …`、`AS ON … DO INSTEAD …`、`ON CONFLICT DO …`），不算动词。
  */
 function createBodyShape(skeleton: string, statement: string, dialect: SqlDialect): MutationShape | undefined {
   const tokens: { readonly text: string; readonly lower: string; readonly index: number }[] = [];
-  for (const hit of skeleton.matchAll(/[A-Za-z_][A-Za-z0-9_]*|[=@()]/g)) {
+  for (const hit of skeleton.matchAll(/[A-Za-z0-9_.$%-]+|[=@()]/g)) {
     const text = hit[0];
     tokens.push({ text, lower: text.toLowerCase(), index: hit.index ?? 0 });
   }
@@ -114,10 +119,21 @@ function createBodyShape(skeleton: string, statement: string, dialect: SqlDialec
         i += 1;
         if (tokens[i]?.text === "(" && tokens[i + 1]?.text === ")") i += 2;
       } else {
-        if (i < tokens.length && tokens[i]!.text !== "@" && !CREATE_WITH_BODY.has(tokens[i]!.lower)) i += 1;
+        if (
+          i < tokens.length &&
+          tokens[i]!.text !== "@" &&
+          (!CREATE_WITH_BODY.has(tokens[i]!.lower) || tokens[i + 1]?.text === "@")
+        ) {
+          i += 1;
+        }
         if (tokens[i]?.text === "@") {
           i += 1;
-          if (i < tokens.length && !CREATE_WITH_BODY.has(tokens[i]!.lower)) i += 1;
+          if (
+            i < tokens.length &&
+            (!CREATE_WITH_BODY.has(tokens[i]!.lower) || CREATE_WITH_BODY.has(tokens[i + 1]?.lower ?? ""))
+          ) {
+            i += 1;
+          }
         }
       }
       continue;
@@ -127,17 +143,30 @@ function createBodyShape(skeleton: string, statement: string, dialect: SqlDialec
   const kindToken = tokens[i];
   if (kindToken === undefined || !CREATE_WITH_BODY.has(kindToken.lower)) return undefined;
   const tail = skeleton.slice(kindToken.index + kindToken.text.length);
-  const bodyWords: string[] = (tail.match(/[A-Za-z_]+/g) ?? []).map((word) => word.toLowerCase());
-  if (dialect === "postgres") {
-    for (const rawBody of extractPostgresStringBodies(statement)) {
+  const bodyWords: string[] = (tail.match(/[A-Za-z_][A-Za-z0-9_$]*/g) ?? []).map((word) => word.toLowerCase());
+  if (dialect === "postgres" && (kindToken.lower === "function" || kindToken.lower === "procedure")) {
+    const asBodies = extractPostgresAsBodies(statement);
+    const seedBodies = asBodies.length > 0 ? asBodies : extractPostgresDynamicSqlBodies(statement);
+    const queue: { readonly body: string; readonly depth: number }[] = seedBodies.map((body) => ({ body, depth: 0 }));
+    while (queue.length > 0) {
+      const current = queue.shift()!;
       let bodySkeleton: string;
       try {
-        bodySkeleton = skeletonOf(rawBody, dialect);
+        bodySkeleton = skeletonOf(current.body, dialect);
       } catch {
-        bodySkeleton = rawBody;
+        bodySkeleton = current.body;
       }
-      for (const word of bodySkeleton.match(/[A-Za-z_]+/g) ?? []) {
+      for (const word of bodySkeleton.match(/[A-Za-z_][A-Za-z0-9_$]*/g) ?? []) {
         bodyWords.push(word.toLowerCase());
+      }
+      const nested = extractPostgresDynamicSqlBodies(current.body);
+      if (nested.length > 0) {
+        if (current.depth >= MAX_POSTGRES_BODY_DEPTH) {
+          return "destructive";
+        }
+        for (const inner of nested) {
+          queue.push({ body: inner, depth: current.depth + 1 });
+        }
       }
     }
   }

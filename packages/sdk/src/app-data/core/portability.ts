@@ -48,6 +48,7 @@ function isLocalRef(value: unknown): boolean {
 
 function stripNestedValue(value: unknown, ancestors: WeakSet<object>, depth: number): unknown {
   if (value === null || typeof value !== "object") return value;
+  if (isLocalRef(value)) return undefined;
   if (depth >= MAX_STRIP_DEPTH || ancestors.has(value)) return undefined;
   if (Array.isArray(value)) {
     ancestors.add(value);
@@ -69,7 +70,14 @@ function stripNestedValue(value: unknown, ancestors: WeakSet<object>, depth: num
     for (const [key, item] of Object.entries(value)) {
       if (isLocalRef(item)) continue;
       const cleaned = stripNestedValue(item, ancestors, depth + 1);
-      if (cleaned !== undefined) out[key] = cleaned;
+      if (cleaned !== undefined) {
+        Object.defineProperty(out, key, {
+          value: cleaned,
+          enumerable: true,
+          writable: false,
+          configurable: false,
+        });
+      }
     }
     return Object.freeze(out);
   } finally {
@@ -77,10 +85,13 @@ function stripNestedValue(value: unknown, ancestors: WeakSet<object>, depth: num
   }
 }
 
-/** 递归把一行头里（含嵌套对象与数组）带着的本机绑定引用剔掉，带环与深度护栏。 */
+/** 递归把一行头里（含根对象、嵌套对象与数组）带着的本机绑定引用剔掉，带环与深度护栏。 */
 function stripLocalRefs(
   header: Readonly<Record<string, unknown>>,
 ): Readonly<Record<string, unknown>> {
+  if (isLocalRef(header)) {
+    return Object.freeze({});
+  }
   const cleaned = stripNestedValue(header, new WeakSet<object>(), 0);
   if (cleaned === null || typeof cleaned !== "object" || Array.isArray(cleaned)) {
     return Object.freeze({});

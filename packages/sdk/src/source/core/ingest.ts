@@ -115,7 +115,15 @@ export async function ingest(input: {
   /** **每一份之间问一次**——一份读到一半不切断。 */
   readonly cancelled?: () => boolean;
 }): Promise<IngestReceipt> {
-  const limits = input.limits ?? DEFAULT_INGEST_LIMITS;
+  const rawLimits = input.limits ?? DEFAULT_INGEST_LIMITS;
+  const limits: IngestLimits = {
+    maxChunkChars: Number.isFinite(rawLimits.maxChunkChars)
+      ? Math.max(1, Math.floor(rawLimits.maxChunkChars))
+      : DEFAULT_INGEST_LIMITS.maxChunkChars,
+    maxChunks: Number.isFinite(rawLimits.maxChunks)
+      ? Math.max(0, Math.floor(rawLimits.maxChunks))
+      : DEFAULT_INGEST_LIMITS.maxChunks,
+  };
   const chunks: Chunk[] = [];
   const bad: { readonly id: string; readonly why: string }[] = [];
   let read = 0;

@@ -542,11 +542,11 @@ export interface UiControl {
 export function redactSurfaceError(raw: unknown): string {
   const text = typeof raw === "string" ? raw : ((raw as { message?: string })?.message ?? "");
   /*
-   * URL 只留到路径为止：查询串和片段是令牌最常待的地方，而它们对「为什么没点成」一点用都没有。
-   * 随后统一过 `redactPublicText`，清掉 Bearer / API Key / JWT / PEM / userinfo 与本机路径。
+   * 先过 `redactPublicText` 清掉 userinfo（含密码带 `?`/`#` 的 URL）、Bearer / API Key / JWT / PEM 与本机路径，
+   * 再把 URL 截到路径为止剥掉查询串和片段——反过来的话，密码里的 `?`/`#` 会先破坏 `@`，令 userinfo 脱敏失效。
    */
-  const withoutQuery = text.replace(/(https?:\/\/[^\s?#]*)[?#][^\s]*/gi, "$1[redacted query]");
-  return redactPublicText(withoutQuery)
+  const redacted = redactPublicText(text).replace(/(https?:\/\/[^\s?#]*)[?#][^\s]*/gi, "$1[redacted query]");
+  return redacted
     .split("\n")
     .filter((line) => !/^\s*at\s/.test(line))
     .join("\n")

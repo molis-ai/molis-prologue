@@ -172,10 +172,11 @@ function checkedWrite(entry: Registered, input: WriteInput): WriteInput {
       `Collection "${entry.input.id}" is header-only; it has no place to put an encrypted body.`,
     );
   }
+  const headerCopy = structuredClone(input.header);
   const bodyCopy = input.body === undefined ? undefined : new Uint8Array(input.body);
   return {
     ...input,
-    header: structuredClone(input.header),
+    header: headerCopy,
     ...(bodyCopy === undefined ? {} : { body: bodyCopy }),
   };
 }
@@ -455,8 +456,11 @@ export function createCollectionRegistry(deps: {
         },
 
         async writeBatch(rawInputs): Promise<readonly RecordHeader[]> {
-          const inputs = rawInputs.map((input) => checkedWrite(entry, input));
+          const inputs: WriteInput[] = [];
           try {
+            for (const raw of rawInputs) {
+              inputs.push(checkedWrite(entry, raw));
+            }
             const prepared = await Promise.all(
               inputs.map(async (input) => {
                 if (input.operationId === undefined) {
@@ -473,7 +477,7 @@ export function createCollectionRegistry(deps: {
               .map((one) => one.opKey)
               .filter((one): one is string => one !== undefined);
             return await withLanes(opKeys, async () => {
-              const seenInBatch = new Map<string, { readonly fingerprint: string; readonly commitAt?: number; readonly replayed?: RecordHeader }>();
+              const seenInBatch = new Map<string, { readonly fingerprint: string; readonly commitAt: number }>();
               const slots: (
                 | { readonly kind: "replayed"; readonly row: RecordHeader }
                 | { readonly kind: "commit"; readonly commitAt: number }
@@ -506,10 +510,8 @@ export function createCollectionRegistry(deps: {
                         `Operation "${item.input.operationId}" was repeated in the same batch with different content.`,
                       );
                     }
-                    if (duplicate.commitAt !== undefined) {
-                      slots.push({ kind: "commit", commitAt: duplicate.commitAt });
-                      continue;
-                    }
+                    slots.push({ kind: "commit", commitAt: duplicate.commitAt });
+                    continue;
                   }
                   const commitAt = toCommit.length;
                   toCommit.push(item);

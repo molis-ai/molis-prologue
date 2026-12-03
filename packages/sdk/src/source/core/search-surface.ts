@@ -1,4 +1,4 @@
-import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, isPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import type { PrologueHost } from "../../host/core/index.js";
 import { unknownUsage, type UsageLedger } from "../../model/core/index.js";
 import { assertWebSearchLimit, assertWebSearchRequest, type SelectWebSearchAdapter, type WebSearchHit, type WebSearchRequest } from "./search.js";
@@ -89,7 +89,7 @@ export function createWebSearchSurface(deps: {
   const rawCap = deps.maxResponseBytes;
   const maxResponseBytes =
     rawCap !== undefined && Number.isFinite(rawCap)
-      ? Math.max(1, Math.floor(rawCap))
+      ? Math.min(Number.MAX_SAFE_INTEGER, Math.max(1, Math.floor(rawCap)))
       : DEFAULT_MAX_SEARCH_RESPONSE_BYTES;
   let defaults: WebSearchDefaults | undefined;
 
@@ -159,7 +159,7 @@ export function createWebSearchSurface(deps: {
           },
         });
       } catch (error) {
-        if (overflow) {
+        if (overflow || (isPrologueError(error) && error.code === "MODEL_RESPONSE_INVALID")) {
           throw createPrologueError(
             "SOURCE_SEARCH_FAILED",
             `That web search response exceeded the ${String(maxResponseBytes)}-byte ceiling.`,
