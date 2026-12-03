@@ -432,8 +432,9 @@ export function collaborationTools(tool: ToolContext) {
           // If a step concurrently moved or failed during transfer, finish the rest and report both succeeded and failed steps with the sent receipt.
           const handed: string[] = [];
           const failedHandover: string[] = [];
+          let recipient: string | undefined;
           if (handBoard !== undefined && input.board?.handOver !== undefined) {
-            const recipient = text(args.to, "to");
+            recipient = text(args.to, "to");
             for (const step of handing) {
               try {
                 await input.board.handOver({ board: handBoard, node: step, to: recipient, note: `handed over with envelope ${receipt.id}` });
@@ -446,7 +447,7 @@ export function collaborationTools(tool: ToolContext) {
           }
           // **送达不是接受。** 回执如实说现在到哪一步。
           return `envelope ${receipt.id} is ${receipt.state}` +
-            (handed.length > 0 ? `; steps ${handed.join(", ")} are now held by session ${text(args.to, "to")}` : "") +
+            (handed.length > 0 ? `; steps ${handed.join(", ")} are now held by session ${recipient ?? text(args.to, "to")}` : "") +
             (failedHandover.length > 0 ? `; could not transfer steps: ${failedHandover.join(", ")}` : "") +
             (circle !== undefined
             ? `; it was sent, but you cannot wait for its answer: ${circle}`

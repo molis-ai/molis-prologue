@@ -89,6 +89,8 @@ export function attachCommandMutations(
    */
   const MAX_STOP_INTENTS = 4096;
   const stopIntent = new Map<string, "cancelled" | "timed-out">();
+  /** 派出前即被取消的命令号：与活跃 `stopIntent` 分开记，既防重放跑出进程，又不挤占仍在运行的交互/后台停止意图槽位。 */
+  const cancelledBeforeDispatch = new Set<string>();
   const rememberStop = (commandId: string, reason: "cancelled" | "timed-out"): void => {
     if (!stopIntent.has(commandId)) {
       stopIntent.set(commandId, reason);
@@ -97,6 +99,15 @@ export function attachCommandMutations(
         if (oldest === undefined) break;
         stopIntent.delete(oldest);
       }
+    }
+  };
+  const rememberPreCancelled = (commandId: string): void => {
+    cancelledBeforeDispatch.delete(commandId);
+    cancelledBeforeDispatch.add(commandId);
+    while (cancelledBeforeDispatch.size > MAX_STOP_INTENTS) {
+      const oldest = cancelledBeforeDispatch.values().next().value;
+      if (oldest === undefined) break;
+      cancelledBeforeDispatch.delete(oldest);
     }
   };
   const requestCancel = async (
@@ -109,7 +120,7 @@ export function attachCommandMutations(
     return input.host.cancelCommand(commandId);
   };
   const stoppedBeforeDispatch = (commandId: string): boolean =>
-    cancellation.aborted || stopIntent.has(commandId);
+    cancellation.aborted || stopIntent.has(commandId) || cancelledBeforeDispatch.has(commandId);
   const notDispatchedError = () =>
     createPrologueError(
       "CANCELLED",
@@ -401,6 +412,7 @@ export function attachCommandMutations(
 
     async runCommand(plan, now, gate): Promise<WorkspaceCommandReceipt> {
       inflight.add(plan.commandId);
+      let dispatched = false;
       try {
         if (stoppedBeforeDispatch(plan.commandId)) {
           throw notDispatchedError();
@@ -453,6 +465,7 @@ export function attachCommandMutations(
             if (stoppedBeforeDispatch(plan.commandId)) {
               throw notDispatchedError();
             }
+            dispatched = true;
             receipt = await input.host.runCommand({ rootRef, ...plan });
           },
         });
@@ -460,7 +473,6 @@ export function attachCommandMutations(
           throw createPrologueError("COMMAND_FAILED", "The command produced no receipt.");
         }
         const reason = stopIntent.get(plan.commandId);
-        stopIntent.delete(plan.commandId);
         return Object.freeze({
           ...receipt,
           commandId: plan.commandId,
@@ -469,6 +481,10 @@ export function attachCommandMutations(
         });
       } finally {
         inflight.delete(plan.commandId);
+        if (!dispatched && !cancellation.aborted && stopIntent.has(plan.commandId)) {
+          rememberPreCancelled(plan.commandId);
+        }
+        stopIntent.delete(plan.commandId);
       }
     }
   };

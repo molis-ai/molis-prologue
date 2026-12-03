@@ -209,7 +209,7 @@ export function commandHook(port: HookCommandPort, spec: CommandHookSpec): HookH
       );
     }
     if (receipt.exitCode !== 0) {
-      const stderr = redactPublicText(receipt.stderr.slice(0, 400));
+      const stderr = redactPublicText(receipt.stderr.slice(0, 4_096)).slice(0, 400);
       throw createPrologueError(
         "HOOK_TRANSPORT_FAILED",
         `Hook command "${spec.executable}" exited ${receipt.exitCode ?? "without a code"}: ${stderr}`,
@@ -297,9 +297,26 @@ export function httpHook(
       authScheme: (target.credentialRef === undefined ? "none" : "bearer") as "bearer" | "none",
       ...(context.signal === undefined ? {} : { signal: context.signal }),
     };
-    const handle = await raceWithSignal(port.prepareModelNetwork(prepareRequest), context.signal);
+    const preparing = port.prepareModelNetwork(prepareRequest);
+    let cancelledHandle = false;
+    const cancelHandleOnce = (targetHandle: { readonly id: string }): void => {
+      if (cancelledHandle) return;
+      cancelledHandle = true;
+      void cancellable.cancelModelNetwork?.(targetHandle).catch(() => undefined);
+    };
+    if (context.signal !== undefined) {
+      void preparing.then(
+        (resolved) => {
+          if (context.signal?.aborted === true) {
+            cancelHandleOnce(resolved);
+          }
+        },
+        () => undefined,
+      );
+    }
+    const handle = await raceWithSignal(preparing, context.signal);
     if (context.signal?.aborted === true) {
-      void cancellable.cancelModelNetwork?.(handle).catch(() => undefined);
+      cancelHandleOnce(handle);
       notCancelled(context);
     }
     let body = "";
@@ -316,7 +333,7 @@ export function httpHook(
       port.executeModelNetwork(executeRequest),
       context.signal,
       () => {
-        void cancellable.cancelModelNetwork?.(handle).catch(() => undefined);
+        cancelHandleOnce(handle);
       },
     );
     notCancelled(context);

@@ -40,9 +40,10 @@ export function toolDeadline(
   ms: number,
   name: string,
   onFire?: () => void | Promise<void>,
+  options?: { readonly startPaused?: boolean },
 ): {
   race<T>(work: Promise<T>): Promise<T>;
-  pause(): void;
+  pause(): boolean;
   resume(): void;
   clear(): void;
 } {
@@ -70,13 +71,17 @@ export function toolDeadline(
         );
     });
   };
-  const disarm = (): void => {
+  const disarm = (): boolean => {
     if (timer !== undefined) {
       timer();
       timer = undefined;
+      return true;
     }
+    return false;
   };
-  arm();
+  if (options?.startPaused !== true) {
+    arm();
+  }
 
   return {
     race: <T>(work: Promise<T>) =>
@@ -123,7 +128,9 @@ export function toolDeadline(
         arm();
       }
     },
-    clear: disarm,
+    clear: () => {
+      disarm();
+    },
   };
 }
 
@@ -157,8 +164,8 @@ export async function runDirectTimed(
   const onSignalAbort = (): void => { void abort.fire(); };
   signal?.addEventListener("abort", onSignalAbort, { once: true });
   const waitForInput = async <T>(work: Promise<T>): Promise<T> => {
-    deadline.pause();
-    try { return await work; } finally { deadline.resume(); }
+    const armed = deadline.pause();
+    try { return await work; } finally { if (armed) deadline.resume(); }
   };
   let collect: (() => Promise<string>) | undefined;
   try {

@@ -35,8 +35,12 @@ interface DispatchState {
   enqueue<T>(work: () => Promise<T>): Promise<T>;
   persist(batch: { readonly effects?: readonly { readonly id: string; readonly entry: Held }[] }): Promise<void>;
   assertScope(id: string, request: object): void;
+  /** 这一笔所靠的 App 授权是否已被撤销。 */
+  isRevoked(entry: Held): boolean;
   /** 动手前最后一道：这一笔所靠的 App 授权在派出途中被撤了就拒，零执行。 */
   assertGranted(entry: Held): void;
+  /** 本笔进入 `dispatching` 后的进程内观测通知（供 ToolInvoker 追踪 ownerGated 写入状态）。 */
+  onDispatched?(id: string, entry: Held): void;
   /** 现在不许派的原因（装配根给的 `dispatchHold`）；`undefined` 就是可以派。 */
   holdReason(id: string, entry: Held): string | undefined;
   /** 已知的结果（重试过一次）仍没落上盘：报出去，不吞。 */
@@ -109,8 +113,9 @@ export class EffectDispatch {
     const loaded = load(ref);
     assertScope(loaded.id, request);
     this.rejectUnlessDispatchable(loaded.entry);
-    this.state.assertGranted(loaded.entry);
-    const stillGood = await recheck(view(loaded.id, loaded.entry));
+    const stillGood = this.state.isRevoked(loaded.entry)
+      ? false
+      : await recheck(view(loaded.id, loaded.entry));
     await enqueue(async () => {
       const { id, entry } = load(ref);
       this.rejectUnlessDispatchable(entry);
@@ -139,6 +144,7 @@ export class EffectDispatch {
       const next: Held = { ...entry, state: "dispatching", dispatches: entry.dispatches + 1 };
       await persist({ effects: [{ id, entry: next }] });
       held.set(id, next);
+      this.state.onDispatched?.(id, next);
     });
 
     const { id, entry } = load(ref);
@@ -169,6 +175,13 @@ export class EffectDispatch {
     };
 
     let permit: DispatchPermit | undefined;
+    try {
+      assertScope(id, request);
+      this.state.assertGranted(load(ref).entry);
+    } catch (error) {
+      await rememberResult("failed");
+      throw error;
+    }
     try {
       permit = await this.authority?.openDispatch({
         fingerprint: entry.proposal.inputFingerprint,

@@ -131,14 +131,16 @@ export class PendingEffects {
       const current = held.get(linked.id) ?? nextEffect;
       if (authorized && current.state !== "authorized") {
         authorized = false;
+        lifespan = undefined;
       }
       if (answered.reopened === undefined) {
         wake(linked.id, view(linked.id, current));
       }
     }
+    const { lifespan: _initialLifespan, ...restOutcome } = answered.outcome;
     return {
       pending: viewPending(ref.id, answered.held),
-      ...answered.outcome,
+      ...restOutcome,
       authorized,
       ...(lifespan === undefined ? {} : { lifespan }),
       ...(answered.reopened === undefined

@@ -74,13 +74,76 @@ function replaceLiterally(current: string, find: string, replacement: string, re
  * 前台命令的次序。
  */
 const MAX_MATCH_PATTERN_CHARS = 256;
+const INLINE_MODIFIER_RE = /^[ims]*(?:-[ims]+)?:/;
+
+function isVariableBraceQuantifier(raw: string, openIndex: number): boolean {
+  const close = raw.indexOf("}", openIndex + 1);
+  if (close === -1) return false;
+  const body = raw.slice(openIndex + 1, close);
+  if (!/^\d+(?:,\d*)?$/.test(body)) return false;
+  return body.includes(",");
+}
+
+function isRepeatingBraceQuantifier(raw: string, openIndex: number): boolean {
+  const close = raw.indexOf("}", openIndex + 1);
+  if (close === -1) return false;
+  const body = raw.slice(openIndex + 1, close);
+  if (!/^\d+(?:,\d*)?$/.test(body)) return false;
+  const comma = body.indexOf(",");
+  if (comma === -1) return Number(body) > 1;
+  const hi = body.slice(comma + 1);
+  return hi === "" || Number(hi) > 1;
+}
+
+function hasOverlappingBranches(branches: readonly string[]): boolean {
+  if (branches.length < 2) return false;
+  const seen = new Set<string>();
+  for (const branch of branches) {
+    if (branch === "" || branch === ".") return true;
+    if (seen.has(branch)) return true;
+    seen.add(branch);
+  }
+  for (let i = 0; i < branches.length; i += 1) {
+    const a = branches[i]!;
+    for (let j = 0; j < branches.length; j += 1) {
+      if (i === j) continue;
+      const b = branches[j]!;
+      if (b.length > a.length && b.length % a.length === 0 && a.repeat(b.length / a.length) === b) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
 
 function hasNestedQuantifier(raw: string): boolean {
-  const stack: { hasQuantifier: boolean }[] = [];
+  interface Frame {
+    hasQuantifier: boolean;
+    hasOverlappingAlt: boolean;
+    branches: string[];
+    branchStart: number;
+  }
+  const stack: Frame[] = [];
   let inClass = false;
+  let wildcardRun = 0;
   for (let i = 0; i < raw.length; i += 1) {
-    const ch = raw[i];
+    const ch = raw[i]!;
     if (ch === "\\") {
+      wildcardRun = 0;
+      const next = raw[i + 1];
+      if ((next === "u" || next === "p" || next === "P") && raw[i + 2] === "{") {
+        const close = raw.indexOf("}", i + 3);
+        if (close !== -1) {
+          i = close;
+          continue;
+        }
+      } else if (next === "k" && raw[i + 2] === "<") {
+        const close = raw.indexOf(">", i + 3);
+        if (close !== -1) {
+          i = close;
+          continue;
+        }
+      }
       i += 1;
       continue;
     }
@@ -89,40 +152,81 @@ function hasNestedQuantifier(raw: string): boolean {
       continue;
     }
     if (ch === "[") {
+      wildcardRun = 0;
       inClass = true;
       continue;
     }
+    if (ch === "." && (raw[i + 1] === "*" || raw[i + 1] === "+")) {
+      wildcardRun += 1;
+      if (wildcardRun >= 2) return true;
+      const top = stack[stack.length - 1];
+      if (top !== undefined) top.hasQuantifier = true;
+      i += 1;
+      if (raw[i + 1] === "?") i += 1;
+      continue;
+    }
+    wildcardRun = 0;
     if (ch === "(") {
-      stack.push({ hasQuantifier: false });
+      let contentStart = i + 1;
       if (raw[i + 1] === "?") {
         const after = raw[i + 2];
         if (after === ":" || after === "=" || after === "!") {
           i += 2;
+          contentStart = i + 1;
         } else if (after === "<") {
           const third = raw[i + 3];
           if (third === "=" || third === "!") {
             i += 3;
+            contentStart = i + 1;
           } else {
             const close = raw.indexOf(">", i + 3);
-            if (close !== -1) i = close;
+            if (close !== -1) {
+              i = close;
+              contentStart = i + 1;
+            }
+          }
+        } else {
+          const mod = INLINE_MODIFIER_RE.exec(raw.slice(i + 2));
+          if (mod !== null && mod[0].length > 1) {
+            i += 1 + mod[0].length;
+            contentStart = i + 1;
           }
         }
+      }
+      stack.push({ hasQuantifier: false, hasOverlappingAlt: false, branches: [], branchStart: contentStart });
+      continue;
+    }
+    if (ch === "|") {
+      const top = stack[stack.length - 1];
+      if (top !== undefined) {
+        top.branches.push(raw.slice(top.branchStart, i));
+        top.branchStart = i + 1;
       }
       continue;
     }
     if (ch === ")") {
       const frame = stack.pop();
       if (frame === undefined) continue;
+      frame.branches.push(raw.slice(frame.branchStart, i));
+      const overlapping = frame.hasOverlappingAlt || hasOverlappingBranches(frame.branches);
       const next = raw[i + 1];
-      const repeated = next === "+" || next === "*" || next === "{";
-      if (repeated && frame.hasQuantifier) return true;
+      const repeated =
+        next === "+" ||
+        next === "*" ||
+        (next === "{" && isRepeatingBraceQuantifier(raw, i + 1));
+      if (repeated && (frame.hasQuantifier || overlapping)) return true;
       const parent = stack[stack.length - 1];
-      if (parent !== undefined && (frame.hasQuantifier || repeated || next === "?")) {
-        parent.hasQuantifier = true;
+      if (parent !== undefined) {
+        if (frame.hasQuantifier || repeated || next === "?") {
+          parent.hasQuantifier = true;
+        }
+        if (overlapping) {
+          parent.hasOverlappingAlt = true;
+        }
       }
       continue;
     }
-    if (ch === "+" || ch === "*" || ch === "?" || ch === "{") {
+    if (ch === "+" || ch === "*" || ch === "?" || (ch === "{" && isVariableBraceQuantifier(raw, i))) {
       const top = stack[stack.length - 1];
       if (top !== undefined) top.hasQuantifier = true;
     }
@@ -135,7 +239,7 @@ export function compileSafeMatchPattern(raw: string): RegExp {
   if (raw.length > MAX_MATCH_PATTERN_CHARS) {
     throw createPrologueError("TOOL_ARGUMENTS_INVALID", `"match" must be at most ${String(MAX_MATCH_PATTERN_CHARS)} characters.`);
   }
-  if (hasNestedQuantifier(raw) || /(?:\.\*|\.\+){2,}/.test(raw)) {
+  if (hasNestedQuantifier(raw)) {
     throw createPrologueError("TOOL_ARGUMENTS_INVALID", '"match" contains a nested quantifier pattern that is not permitted.');
   }
   try {

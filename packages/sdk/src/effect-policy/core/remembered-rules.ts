@@ -55,6 +55,9 @@ export class RememberedRules {
    *
    * 记不成长期的退化为只批这一次（回 `once`，记一条 `permission-record-failed`）：说不出是谁（属于某一跑却没登记、落盘的
    * 旧记录没带身份）、这类动作没有权限目标（数据源改写）、路径没有稳定根。回来的是这次批准实际活多久。
+   *
+   * 约束：本方法在 `EffectChain` 串行写队列内被 `await`，因此 App 提供的 `recordGrant` 不可重入同一条链的异步写入口，
+   * 否则会与写锁形成死锁。
    */
   applyRemember = async (
     entry: Held,

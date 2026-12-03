@@ -24,6 +24,7 @@ import { createIgnoreRules, resolveNestedRules } from "../src/context/core/index
 import {
   createToolCatalog,
   createToolInvoker,
+  isUnknownWriteError,
   prepareCodeScript,
   runCodeScript,
   runsConcurrently,
@@ -34,7 +35,9 @@ import {
   createAgentControl,
   createSystemToolRunner,
   freezeStart,
+  runAgentLoop,
   runGuardrails,
+  type AgentLoopInput,
 } from "../src/agent/core/index.js";
 import {
   partitionCompactible,
@@ -274,16 +277,37 @@ describe("P0-02: synchronous onRevoked & awaited applyRemember/bindGrant", () =>
       listener("grant-live");
     }
 
-    // Must take effect SYNCHRONOUSLY before blocked write resolves.
+    // Must take effect SYNCHRONOUSLY for holds, in-flight dispatching runs, and new evaluations,
+    // without mutating `held` outside the serial write queue.
     expect(holdFired).toBe(true);
     expect(abortedRuns).toEqual(["run-dispatching"]);
-    expect(chain.get(effect1.ref)?.state).toBe("denied");
+    expect(
+      chain.evaluate({
+        kind: "local_write",
+        subject: { what: "path", segments: ["z.ts"] },
+        summary: "write z.ts",
+        inputFingerprint: "fp-z",
+      }).grantId,
+    ).toBeUndefined();
 
     stopHold();
     releaseBlockedWrite();
     releaseDispatch();
     await blockedPrepare;
     await dispatching;
+    let recheckRan = false;
+    const refused = await catchPrologueError(() =>
+      chain.dispatch(effect1.ref, {
+        recheck: () => {
+          recheckRan = true;
+          return true;
+        },
+        run: async () => {},
+      }),
+    );
+    expect(refused.code).toBe("EFFECT_NOT_AUTHORIZED");
+    expect(recheckRan).toBe(false);
+    expect(chain.get(effect1.ref)?.state).toBe("denied");
   });
 
   it("applyRemember awaits recordGrant and binds grantId before wake(); revocation during recordGrant wakes with denied", async () => {
@@ -360,6 +384,7 @@ describe("P0-02: synchronous onRevoked & awaited applyRemember/bindGrant", () =>
     const outcome = await answerPromise;
     const settled = await settledPromise;
     expect(outcome.authorized).toBe(false);
+    expect(outcome.lifespan).toBeUndefined();
     expect(settled.state).toBe("denied");
     expect(wokeWith?.state).toBe("denied");
   });
@@ -1741,6 +1766,739 @@ describe("P4-09..13 & P5-07..10: remaining verified defects across all 6 modules
       expect(output).toContain("could not transfer steps: s2 (TASKBOARD_CONFLICT: step s2 concurrently finished)");
     } finally {
       await runtime.shutdown();
+    }
+  });
+});
+
+describe("R2 polish: rev-cage #1-#10 regressions", () => {
+  it("#1 Scenario A: revocation during dispatch persist never opens Host slot, calls abortRun, and keeps disk/memory at failed(dispatches:1)", async () => {
+    const host = createMemoryHost();
+    let holdDispatchPersist = false;
+    let persistPaused = false;
+    let releasePersist!: () => void;
+    const store = createStoredPolicy({
+      get: (q) => host.storage.get(q),
+      list: (q) => host.storage.list(q),
+      readSecure: (q) => host.storage.readSecure(q),
+      async commitBatch(input) {
+        if (holdDispatchPersist) {
+          holdDispatchPersist = false;
+          persistPaused = true;
+          await new Promise<void>((resolve) => {
+            releasePersist = resolve;
+          });
+        }
+        return host.storage.commitBatch(input);
+      },
+    });
+    const revokeListeners = new Set<(grantId: string) => void>();
+    const abortedRuns: string[] = [];
+    let openDispatchCalls = 0;
+    let runCalls = 0;
+    const port: PermissionPort = {
+      check: () => ({
+        outcome: "candidates",
+        candidates: [{ grantId: "g-race", via: "persistent_grant", coverage: { match: { what: "path", under: [] } } }],
+      }),
+      recordGrant: () => ({ grantId: "g-race" }),
+      onRevoked: () => () => {},
+    };
+    const chain = createEffectChain({
+      newId: makeIdCounter("r2a"),
+      store,
+      authority: {
+        async openDispatch(req) {
+          openDispatchCalls += 1;
+          return host.openDispatch(req);
+        },
+        closeDispatch: (req) => host.closeDispatch(req),
+        inspectDispatch: (req) => host.inspectDispatch(req),
+        settleDispatch: (req) => host.settleDispatch(req),
+      },
+      posture: { ...DEFAULT_POSTURE, sandbox: "workspace-write" },
+      rules: [],
+      permissions: makePermissionWiring({
+        port,
+        onRevoked: (listener) => {
+          revokeListeners.add(listener);
+        },
+        abortRun: (runId) => {
+          abortedRuns.push(runId);
+        },
+      }),
+    });
+
+    const eff = await chain.prepare(
+      {
+        kind: "local_write",
+        subject: { what: "path", segments: ["x.ts"] },
+        summary: "write x.ts",
+        inputFingerprint: "fp-r2a",
+        origin: { run: "run-r2a" },
+      },
+      NOW,
+    );
+    expect(eff.state).toBe("authorized");
+
+    holdDispatchPersist = true;
+    const dispatchPromise = chain.dispatch(eff.ref, {
+      recheck: () => true,
+      run: async () => {
+        runCalls += 1;
+      },
+    });
+    for (let i = 0; i < 10 && !persistPaused; i += 1) {
+      await Promise.resolve();
+    }
+    expect(persistPaused).toBe(true);
+
+    // Fire revocation while dispatch is suspended inside `await persist({ state: "dispatching" })`.
+    for (const listener of revokeListeners) listener("g-race");
+    releasePersist();
+
+    const err = await catchPrologueError(() => dispatchPromise);
+    expect(err.code).toBe("EFFECT_NOT_AUTHORIZED");
+    expect(openDispatchCalls).toBe(0);
+    expect(runCalls).toBe(0);
+    expect(abortedRuns).toEqual(["run-r2a"]);
+    expect(chain.get(eff.ref)?.state).toBe("failed");
+    expect(chain.openEffects()).toHaveLength(0);
+
+    // Verify persisted state on disk matches memory (`failed`, `dispatches: 1`, NOT rolled back to `denied, dispatches: 0`).
+    const loaded = await store.loadAll();
+    const stored = loaded.effects.find((row) => row.id === eff.ref.id);
+    expect(stored?.state).toBe("failed");
+    expect(stored?.dispatches).toBe(1);
+  });
+
+  it("#1 Scenario A (cancel race): revocation during cancelEffectOne persist keeps disk and memory at cancelled", async () => {
+    const host = createMemoryHost();
+    let holdCancelPersist = false;
+    let cancelPaused = false;
+    let releaseCancel!: () => void;
+    const store = createStoredPolicy({
+      get: (q) => host.storage.get(q),
+      list: (q) => host.storage.list(q),
+      readSecure: (q) => host.storage.readSecure(q),
+      async commitBatch(input) {
+        if (holdCancelPersist) {
+          holdCancelPersist = false;
+          cancelPaused = true;
+          await new Promise<void>((resolve) => {
+            releaseCancel = resolve;
+          });
+        }
+        return host.storage.commitBatch(input);
+      },
+    });
+    const revokeListeners = new Set<(grantId: string) => void>();
+    const port: PermissionPort = {
+      check: () => ({
+        outcome: "candidates",
+        candidates: [{ grantId: "g-cancel", via: "persistent_grant", coverage: { match: { what: "path", under: [] } } }],
+      }),
+      recordGrant: () => ({ grantId: "g-cancel" }),
+      onRevoked: () => () => {},
+    };
+    const chain = createEffectChain({
+      newId: makeIdCounter("r2c"),
+      store,
+      posture: { ...DEFAULT_POSTURE, sandbox: "workspace-write" },
+      rules: [],
+      permissions: makePermissionWiring({
+        port,
+        onRevoked: (listener) => {
+          revokeListeners.add(listener);
+        },
+      }),
+    });
+    const eff = await chain.prepare(
+      {
+        kind: "local_write",
+        subject: { what: "path", segments: ["c.ts"] },
+        summary: "write c.ts",
+        inputFingerprint: "fp-r2c",
+      },
+      NOW,
+    );
+    holdCancelPersist = true;
+    const cancelling = chain.cancel(eff.ref);
+    for (let i = 0; i < 10 && !cancelPaused; i += 1) {
+      await Promise.resolve();
+    }
+    expect(cancelPaused).toBe(true);
+    for (const listener of revokeListeners) listener("g-cancel");
+    releaseCancel();
+    const cancelled = await cancelling;
+    expect(cancelled.state).toBe("cancelled");
+    await chain.pendings.sweep(NOW); // flush queued revokeGrant
+    expect(chain.get(eff.ref)?.state).toBe("cancelled");
+    const loaded = await store.loadAll();
+    expect(loaded.effects.find((row) => row.id === eff.ref.id)?.state).toBe("cancelled");
+  });
+
+  it("#1 Scenario B & #8: revocation during bindGrant persist turns effect denied on disk & memory, wakes once, and omits lifespan", async () => {
+    const host = createMemoryHost();
+    let commitCount = 0;
+    let bindPersistPaused = false;
+    let releaseBindPersist!: () => void;
+    const store = createStoredPolicy({
+      get: (q) => host.storage.get(q),
+      list: (q) => host.storage.list(q),
+      readSecure: (q) => host.storage.readSecure(q),
+      async commitBatch(input) {
+        commitCount += 1;
+        // commit 1: prepare; commit 2: answerOne persist(authorized); commit 3: bindGrant persist(bound)
+        if (commitCount === 3) {
+          bindPersistPaused = true;
+          await new Promise<void>((resolve) => {
+            releaseBindPersist = resolve;
+          });
+        }
+        return host.storage.commitBatch(input);
+      },
+    });
+    const revokeListeners = new Set<(grantId: string) => void>();
+    const port: PermissionPort = {
+      check: () => ({ outcome: "ask" }),
+      recordGrant: () => ({ grantId: "g-bind-race" }),
+      onRevoked: () => () => {},
+    };
+    const chain = createEffectChain({
+      newId: makeIdCounter("r2b"),
+      store,
+      posture: { ...DEFAULT_POSTURE, sandbox: "workspace-write" },
+      rules: [],
+      permissions: makePermissionWiring({
+        port,
+        onRevoked: (listener) => {
+          revokeListeners.add(listener);
+        },
+      }),
+    });
+    const eff = await chain.prepare(
+      {
+        kind: "local_write",
+        subject: { what: "path", segments: ["b.ts"] },
+        summary: "write b.ts",
+        inputFingerprint: "fp-r2b",
+      },
+      NOW,
+    );
+    let wakeCount = 0;
+    const settledP = chain.whenSettled(eff.ref, NOW).then((s) => {
+      wakeCount += 1;
+      return s;
+    });
+    const answerP = chain.pendings.answer(
+      eff.pending!.ref,
+      { kind: "effect-approval", answer: "allow", remember: { scope: "project" } },
+      NOW,
+    );
+    for (let i = 0; i < 20 && !bindPersistPaused; i += 1) {
+      await Promise.resolve();
+    }
+    expect(bindPersistPaused).toBe(true);
+    // Revoke while bindGrant is suspended inside `await persist` (before `held` has `grantId`).
+    for (const listener of revokeListeners) listener("g-bind-race");
+    releaseBindPersist();
+
+    const outcome = await answerP;
+    const settled = await settledP;
+    expect(outcome.authorized).toBe(false);
+    expect(outcome.lifespan).toBeUndefined();
+    expect(settled.state).toBe("denied");
+    expect(wakeCount).toBe(1);
+    expect(chain.get(eff.ref)?.state).toBe("denied");
+    const loaded = await store.loadAll();
+    expect(loaded.effects.find((row) => row.id === eff.ref.id)?.state).toBe("denied");
+  });
+
+  it("#2 ignore.ts: preserves required slash for non-boundary **/ and handles gitignore backslash escapes", () => {
+    const rules = createIgnoreRules({
+      patterns: ["foo**/bar", "a**/b", "**/leaf.txt", "\\#note", "\\!important", "foo\\*bar", "a\\?b", "dist\\out"],
+    });
+    // Non-boundary **/ must NOT match single-segment paths without `/`
+    expect(rules.isVisible("foobar")).toBe(true);
+    expect(rules.isVisible("ab")).toBe(true);
+    expect(rules.isVisible("foo/bar")).toBe(false);
+    expect(rules.isVisible("foox/y/bar")).toBe(false);
+    expect(rules.isVisible("a/b")).toBe(false);
+    expect(rules.isVisible("ax/y/b")).toBe(false);
+    // Boundary **/ still matches 0 or more dirs
+    expect(rules.isVisible("leaf.txt")).toBe(false);
+    expect(rules.isVisible("x/y/leaf.txt")).toBe(false);
+    // Backslash escapes must NOT be turned into `/`
+    expect(rules.isVisible("#note")).toBe(false);
+    expect(rules.isVisible("sub/#note")).toBe(false);
+    expect(rules.isVisible("!important")).toBe(false);
+    expect(rules.isVisible("sub/!important")).toBe(false);
+    expect(rules.isVisible("foo*bar")).toBe(false);
+    expect(rules.isVisible("fooXbar")).toBe(true);
+    expect(rules.isVisible("foo/bar-other")).toBe(true);
+    expect(rules.isVisible("a?b")).toBe(false);
+    expect(rules.isVisible("axb")).toBe(true);
+    expect(rules.isVisible("a/b-other")).toBe(true);
+    // Windows separator when not escaping a metacharacter still works
+    expect(rules.isVisible("dist/out")).toBe(false);
+  });
+
+  it("#3 agent-context.ts: nestedRules defaults to untrusted (omitted projectTrusted skips nestedRules; true includes)", async () => {
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost({ files: { "src/a.ts": "export const x = 1;\n" } }),
+      preset: "local-agent",
+    });
+    try {
+      const root = await runtime.workspace.authorize({ path: "/proj" });
+      const reader = runtime.workspace.reader(root.ref, createIgnoreRules());
+      const omitted = await assembleAgentContext({
+        reader,
+        rootIgnoreLines: [],
+        workingDirectory: ".",
+        messages: [{ role: "user", text: "hello" }],
+        config: { ignored: [], instructionNames: [], maxInstructionChars: 10_000 },
+        options: {
+          nestedRules: [{ directory: ".", name: "r1", text: "secret nested rule", activation: { when: "always" } }],
+        },
+        now: () => runtime.readClock(),
+      });
+      expect(omitted.pack.items.some((item) => item.text.includes("secret nested rule"))).toBe(false);
+
+      const trusted = await assembleAgentContext({
+        reader,
+        rootIgnoreLines: [],
+        workingDirectory: ".",
+        messages: [{ role: "user", text: "hello" }],
+        config: { ignored: [], instructionNames: [], maxInstructionChars: 10_000 },
+        options: {
+          projectTrusted: true,
+          nestedRules: [{ directory: ".", name: "r1", text: "secret nested rule", activation: { when: "always" } }],
+        },
+        now: () => runtime.readClock(),
+      });
+      expect(trusted.pack.items.some((item) => item.text.includes("secret nested rule"))).toBe(true);
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it("#4 & #10 hooks transport: cancels in-flight prepareModelNetwork handle on abort, and redacts stderr secrets before 400-char slice", async () => {
+    let resolvePrepare!: (handle: { readonly id: string }) => void;
+    const cancelledHandles: string[] = [];
+    const port = {
+      prepareModelNetwork: () =>
+        new Promise<{ readonly id: string }>((resolve) => {
+          resolvePrepare = resolve;
+        }),
+      executeModelNetwork: async () => "ok",
+      cancelModelNetwork: async (handle: { readonly id: string }) => {
+        cancelledHandles.push(handle.id);
+      },
+    };
+    const handler = httpHook(port, {
+      destinations: [{ name: "audit", endpoint: "https://hooks.example.com/v1" }],
+      to: "audit",
+    });
+    const ac = new AbortController();
+    const pending = handler({ event: "tool-before", toolName: "write", signal: ac.signal });
+    ac.abort();
+    const err = await catchPrologueError(() => pending);
+    expect(err.code).toBe("CANCELLED");
+    resolvePrepare({ id: "late-net-handle" });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(cancelledHandles).toEqual(["late-net-handle"]);
+
+    // #10: Secret crossing the 400-char boundary must still be fully redacted.
+    const prefix = `${"x".repeat(389)} `;
+    const crossBoundarySecret = "sk-proj-ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890";
+    const cmdHandler = commandHook(
+      {
+        async runCommand() {
+          return {
+            exitCode: 2,
+            stdout: "",
+            stderr: `${prefix}${crossBoundarySecret} trailing`,
+            timedOut: false,
+          };
+        },
+      },
+      { rootRef: mintRef("authorized-root", "r1"), executable: "check" },
+    );
+    const cmdErr = await catchPrologueError(() => cmdHandler({ event: "tool-before", toolName: "write" }));
+    expect(cmdErr.code).toBe("HOOK_TRANSPORT_FAILED");
+    expect(cmdErr.safeMessage).not.toContain("sk-proj-");
+    expect(cmdErr.safeMessage).not.toContain("ABCDEF");
+    expect(cmdErr.safeMessage.length).toBeLessThan(480);
+  });
+
+  it("#5 P0-03 precision: recheck slowness & afterDispatch(collect) TOOL_TIMEOUT do not reconcile, while hung ownerGated write does", async () => {
+    const runtime = await createRuntime({
+      app: APP,
+      host: createMemoryHost(),
+      preset: "local-agent",
+      network: { model: true },
+      posture: { sandbox: "workspace-write" },
+      rules: [
+        { source: "user", effect: "allow", match: { what: "tool" } },
+        { source: "user", effect: "allow", match: { what: "path" } },
+      ],
+    });
+    try {
+      const now = await runtime.readClock();
+      runtime.tools.register({
+        name: "slow-recheck-write",
+        description: "write with slow recheck",
+        parameters: { type: "object", properties: {}, additionalProperties: true },
+        effectKind: "local_write",
+        timeoutMs: 30,
+      });
+      runtime.tools.register({
+        name: "collect-timeout-write",
+        description: "write with afterDispatch collect timeout",
+        parameters: { type: "object", properties: {}, additionalProperties: true },
+        effectKind: "local_write",
+        timeoutMs: 1_000,
+      });
+      runtime.tools.register({
+        name: "after-collect-write",
+        description: "subsequent write",
+        parameters: { type: "object", properties: {}, additionalProperties: true },
+        effectKind: "local_write",
+        timeoutMs: 1_000,
+      });
+      runtime.tools.register({
+        name: "owner-hang-write",
+        description: "ownerGated write that hangs in dispatch",
+        parameters: { type: "object", properties: {}, additionalProperties: true },
+        effectKind: "local_write",
+        timeoutMs: 30,
+        subjectOf: () => ({ what: "path", segments: ["hang.ts"] }),
+      });
+
+      const invoker = runtime.createToolInvoker();
+      // (b-1) Slow recheck exceeding timeoutMs must NOT pre-expire execution or reconcile.
+      const okRecheck = await invoker.invoke({
+        request: { name: "slow-recheck-write", args: {} },
+        recheck: async () => {
+          await new Promise((r) => setTimeout(r, 55));
+          return true;
+        },
+        run: async () => "wrote-ok",
+        now,
+      });
+      expect(okRecheck.text).toBe("wrote-ok");
+      expect(runtime.effects.openEffects()).toHaveLength(0);
+
+      // (b-2) afterDispatch(collect) throwing TOOL_TIMEOUT after dispatch completed must NOT trigger reconcile.
+      let afterCollectRan = false;
+      const collectResults = await invoker.invokeAll({
+        requests: [
+          { name: "collect-timeout-write", args: {} },
+          { name: "after-collect-write", args: {} },
+        ],
+        recheck: () => true,
+        run: async ({ registration, afterDispatch }) => {
+          if (registration.name === "collect-timeout-write") {
+            afterDispatch?.(async () => {
+              throw createPrologueError("TOOL_TIMEOUT", "collect timed out after dispatch");
+            });
+            return "dispatched";
+          }
+          afterCollectRan = true;
+          return "next-ran";
+        },
+        now,
+      });
+      expect(afterCollectRan).toBe(true);
+      expect(collectResults[0]?.text).toContain("TOOL_TIMEOUT");
+      expect(collectResults[1]?.text).toBe("next-ran");
+      expect(runtime.effects.openEffects()).toHaveLength(0);
+
+      // (c) ownerGated write hanging inside effects.dispatch IS detected as unknown write and stops invokeAll!
+      let afterHangRan = false;
+      let releaseHungDispatch!: () => void;
+      const ownerHangResults = await invoker.invokeAll({
+        requests: [
+          { name: "owner-hang-write", args: {} },
+          { name: "after-collect-write", args: {} },
+        ],
+        recheck: () => true,
+        run: async ({ registration, gate }) => {
+          if (registration.name === "owner-hang-write") {
+            const eff = await runtime.effects.prepare(
+              {
+                kind: "local_write",
+                subject: { what: "path", segments: ["hang.ts"] },
+                summary: "hang write",
+                inputFingerprint: "fp-owner-hang",
+                ...(gate?.origin === undefined ? {} : { origin: gate.origin }),
+              },
+              now,
+              gate?.restrict,
+            );
+            await runtime.effects.dispatch(eff.ref, {
+              recheck: () => true,
+              run: () =>
+                new Promise<void>((resolve) => {
+                  releaseHungDispatch = resolve;
+                }),
+            });
+            return "never";
+          }
+          afterHangRan = true;
+          return "should-not-run";
+        },
+        now,
+      });
+      expect(afterHangRan).toBe(false);
+      expect(ownerHangResults[0]?.text).toContain("TOOL_TIMEOUT");
+      expect(ownerHangResults[1]?.text).toContain("TOOL_INTERRUPTED");
+      expect(ownerHangResults[1]?.text).toContain("reconciliation");
+      releaseHungDispatch();
+
+      // Plain TOOL_TIMEOUT (not verified as unknown write) is NOT marked unknown.
+      expect(isUnknownWriteError(createPrologueError("TOOL_TIMEOUT", "plain read timeout"))).toBe(false);
+    } finally {
+      await runtime.shutdown();
+    }
+
+    // (a) Agent loop with an invoker omitting optional `registrationOf`: read TOOL_TIMEOUT must NOT trigger reconcile.
+    const readHost = createMemoryHost({
+      network: { model: true },
+      script: {
+        turns: [
+          sseToolCalls([{ id: "call-r", name: "slow-read", args: {} }]),
+          sseText("recovered after read timeout"),
+        ],
+      },
+    });
+    const rtRead = await createRuntime({
+      app: APP,
+      host: readHost,
+      preset: "local-agent",
+      network: { model: true },
+      posture: { sandbox: "workspace-write" },
+      slots: {
+        "agent-loop": {
+          implementation: "test-strip-regof",
+          version: "1",
+          impl: (loopInput: AgentLoopInput) => {
+            const { registrationOf: _omitted, ...invokerWithoutRegOf } = loopInput.work.invoker;
+            return runAgentLoop({
+              ...loopInput,
+              work: { ...loopInput.work, invoker: invokerWithoutRegOf },
+            });
+          },
+        },
+      },
+    });
+    try {
+      rtRead.tools.register({
+        name: "slow-read",
+        description: "slow read",
+        parameters: { type: "object", properties: {}, additionalProperties: true },
+        effectKind: "read",
+        timeoutMs: 25,
+      });
+      const cred = await rtRead.credentials.write({ label: "k", secret: { plaintext: textEnc.encode("sk-test") } });
+      const { run } = await rtRead.startAgentRun({
+        session: await rtRead.sessions.create(),
+        start: {
+          protocol: "openai-compatible",
+          endpoint: "https://api.example.com/v1/chat/completions",
+          model: "m",
+          credentialRef: cred.ref,
+          messages: [{ role: "user", text: "read" }],
+        },
+        agent: { idempotencyKey: "r2-5a-no-regof", mode: "build", toolNames: ["slow-read"] },
+        runTool: () => new Promise<string>(() => {}),
+      });
+      const { terminal } = await collectUntilTerminal(run);
+      expect(terminal.type).toBe("completed");
+      expect(run.state).toBe("completed");
+    } finally {
+      await rtRead.shutdown();
+    }
+
+    // (c) Agent loop with built-in ownerGated `write` hanging inside host.applyPatch enters reconcile-required and halts.
+    let releaseApplyPatch!: () => void;
+    const baseHang = createMemoryHost({
+      network: { model: true },
+      script: {
+        turns: [
+          sseToolCalls([
+            { id: "call-w1", name: "write", args: { path: "new1.txt", text: "hello" } },
+            { id: "call-w2", name: "write", args: { path: "new2.txt", text: "second" } },
+          ]),
+          sseText("should-not-reach-turn-2"),
+        ],
+      },
+    });
+    let applyPatchCalls = 0;
+    const hangHost = {
+      ...baseHang,
+      async applyPatch(req: Parameters<typeof baseHang.applyPatch>[0]) {
+        applyPatchCalls += 1;
+        await new Promise<void>((resolve) => {
+          releaseApplyPatch = resolve;
+        });
+        return baseHang.applyPatch(req);
+      },
+    };
+    const rtWrite = await createRuntime({
+      app: APP,
+      host: hangHost,
+      preset: "local-agent",
+      network: { model: true },
+      posture: { sandbox: "workspace-write" },
+      rules: [{ source: "user", effect: "allow", match: { what: "path" } }],
+      config: { tool: { maxTimeoutMs: 40 } },
+    });
+    try {
+      const cred = await rtWrite.credentials.write({ label: "k", secret: { plaintext: textEnc.encode("sk-test") } });
+      const grant = await rtWrite.workspace.authorize({ path: "/proj-hang" });
+      const { run, control } = await rtWrite.startAgentRun({
+        session: await rtWrite.sessions.create(),
+        rootRef: grant.ref,
+        start: {
+          protocol: "openai-compatible",
+          endpoint: "https://api.example.com/v1/chat/completions",
+          model: "m",
+          credentialRef: cred.ref,
+          messages: [{ role: "user", text: "write both" }],
+        },
+        agent: { idempotencyKey: "r2-5c-write-hang", mode: "build" },
+      });
+      const { terminal, events } = await collectUntilTerminal(run);
+      expect(terminal.type).toBe("failed");
+      expect(control.state).toBe("reconcile-required");
+      expect(control.canRetry).toBe(false);
+      expect(applyPatchCalls).toBe(1);
+      const toolResults = events.filter(
+        (e): e is Extract<ModelEvent, { type: "tool-result" }> => e.type === "tool-result",
+      );
+      expect(toolResults).toHaveLength(2);
+      expect(toolResults[0]?.errorCode).toBe("TOOL_TIMEOUT");
+      expect(toolResults[1]?.errorCode).toBe("TOOL_INTERRUPTED");
+      expect(events.some((e) => e.type === "text-delta")).toBe(false);
+    } finally {
+      releaseApplyPatch?.();
+      await rtWrite.shutdown();
+    }
+  });
+
+  it("#6 control.ts: throwing disarm() does not block terminal/reconcile transitions and sleep() caches numeric untilMs across notify()", async () => {
+    const frozen = freezeStart({
+      start: { idempotencyKey: "r2-sleep", mode: "build" },
+      posture: { ...DEFAULT_POSTURE, sandbox: "workspace-write" },
+      assembled: { workspace: true },
+      networkCeiling: { model: true },
+      defaultMaxTurns: 8,
+      availableToolNames: [],
+    });
+    const control = createAgentControl(frozen, {
+      maxSleepMs: 5_000,
+      onSleep: async () => ({
+        nowMs: 10_000,
+        disarm: () => {
+          throw new Error("disarm boom");
+        },
+      }),
+    });
+    // Subscriber synchronously calls resume() when sleep notifies -> must NOT make returned untilMs undefined.
+    let resumedInNotify = false;
+    const unsub = control.subscribe(() => {
+      if (control.state === "sleeping" && !resumedInNotify) {
+        resumedInNotify = true;
+        control.resume();
+      }
+    });
+    const receipt = await control.sleep(250);
+    expect(receipt).toEqual({ untilMs: 10_250, ms: 250 });
+    expect(control.state).toBe("running");
+    expect(control.sleepUntilMs).toBeUndefined();
+    unsub();
+
+    // Throwing disarm must not block stop() / markReconcileRequired()
+    await control.sleep(100);
+    expect(control.state).toBe("sleeping");
+    expect(() => control.markReconcileRequired()).not.toThrow();
+    expect(control.state).toBe("reconcile-required");
+
+    const control2 = createAgentControl(frozen, {
+      maxSleepMs: 5_000,
+      onSleep: async () => ({
+        nowMs: 20_000,
+        disarm: () => {
+          throw new Error("disarm boom 2");
+        },
+      }),
+    });
+    await control2.sleep(100);
+    expect(() => control2.stop("cancelled")).not.toThrow();
+    expect(control2.state).toBe("cancelled");
+  });
+
+  it("#7 workspace: externally cancelled applyPatch acquires zero leases; runCommand cleans stopIntent in finally without breaking replay", async () => {
+    const base = createMemoryHost({ files: { "a.ts": "old\n" } });
+    let leaseCalls = 0;
+    const host = {
+      ...base,
+      async acquireLease(req: Parameters<typeof base.acquireLease>[0]) {
+        leaseCalls += 1;
+        return base.acquireLease(req);
+      },
+      async waitLease(req: Parameters<typeof base.waitLease>[0]) {
+        leaseCalls += 1;
+        return base.waitLease(req);
+      },
+    };
+    const runtime = await createRuntime({
+      app: APP,
+      host,
+      preset: "local-agent",
+      posture: { sandbox: "workspace-write" },
+      rules: [
+        { source: "user", effect: "ask", match: { what: "path" } },
+        { source: "user", effect: "allow", match: { what: "command" } },
+      ],
+    });
+    try {
+      const root = await runtime.workspace.authorize({ path: "/proj" });
+      const mutator = runtime.createMutator({ rootRef: root.ref, mode: "build" });
+      const now = await runtime.readClock();
+      const plan = await mutator.preparePatch({ path: "a.ts", nextText: "new\n" });
+      const err = await catchPrologueError(() =>
+        mutator.applyPatch(plan, now, {
+          awaitApproval: async (effect) => runtime.effects.cancel(effect.ref),
+        }),
+      );
+      expect(err.code).toBe("EFFECT_NOT_AUTHORIZED");
+      expect(leaseCalls).toBe(0);
+
+      // Foreground pre-cancelled command: rejected on first call AND replay, without polluting stopIntent.
+      const cmdPlan = mutator.prepareCommand({ executable: "echo", argv: ["hi"] });
+      await mutator.cancelCommand(cmdPlan.commandId, "timed-out");
+      expect((await catchPrologueError(() => mutator.runCommand(cmdPlan, now))).code).toBe("CANCELLED");
+      expect((await catchPrologueError(() => mutator.runCommand(cmdPlan, now))).code).toBe("CANCELLED");
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it("#9 compileSafeMatchPattern: allows ES2025 inline modifiers, char-class [.*.*], and fixed braces while rejecting overlapping alternations", () => {
+    // Allowed patterns (must NOT be falsely rejected)
+    expect(compileSafeMatchPattern("(?i:abc)+").test("AbCaBc")).toBe(true);
+    expect(compileSafeMatchPattern("(?-i:abc)+").test("abcabc")).toBe(true);
+    expect(compileSafeMatchPattern("[.*.*]").test("*")).toBe(true);
+    expect(compileSafeMatchPattern("\\.\\*\\.\\*").test(".*.*")).toBe(true);
+    expect(compileSafeMatchPattern("(\\d{2}:)+").test("12:34:")).toBe(true);
+    expect(compileSafeMatchPattern("(?:INFO|WARN|ERROR)+").test("WARN")).toBe(true);
+
+    // Rejected ReDoS patterns
+    for (const bad of ["(?i:a+)+", ".*.*", ".+.+", ".*?.*", "(a|a)+$", "((a|a))+b", "(a|aa)+", "(a|)+", "(a{1,3})+"]) {
+      expect(catchSyncPrologueError(() => compileSafeMatchPattern(bad)).code, bad).toBe("TOOL_ARGUMENTS_INVALID");
     }
   });
 });

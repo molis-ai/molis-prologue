@@ -162,6 +162,15 @@ export function attachPatchMutations(
         if (effect.state === "awaiting-approval") await input.effects.cancel(effect.ref);
         throw createPrologueError("CANCELLED", "This run was cancelled; the patch was not applied.");
       }
+      if (effect.state === "cancelled" || effect.state === "denied" || effect.state === "awaiting-approval") {
+        throw createPrologueError(
+          "EFFECT_NOT_AUTHORIZED",
+          `This effect is ${effect.state}; only an authorized effect may be dispatched.` +
+            (effect.state === "denied"
+              ? ` Policy blocked it: ${effect.decision.why ?? `the decision was "${effect.decision.reason}"`}`
+              : ""),
+        );
+      }
       let receipt: PatchReceipt | undefined;
       /*
        * **先排队，再拿租约。**

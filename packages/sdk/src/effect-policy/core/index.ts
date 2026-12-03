@@ -93,6 +93,7 @@ export { assertQuestionsAreBounded, freezeQuestions, freezeReferenceKinds, QUEST
 export { freezeOrigin, ORIGIN_STAMP_CHARS, originStamp } from "./pending-state.js";
 export {
   createEffectChain,
+  observeDispatchedWrites,
   type Effect,
   type EffectConfirmation,
   type DispatchAuthority,

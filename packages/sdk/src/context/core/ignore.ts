@@ -33,16 +33,25 @@ type GlobState =
 
 type CompiledMatcher = (parts: readonly string[], joined: string) => boolean;
 
+/** gitignore 反斜杠可转义的元字符（其余位置上的 `\` 视作 Windows 路径分隔符）。 */
+const GITIGNORE_ESCAPABLE = new Set(["#", "!", "*", "?", "[", "]", "\\", " ", "/"]);
+
+function isPathSeparatorAt(text: string, index: number): boolean {
+  const ch = text[index];
+  if (ch === "/") return true;
+  return ch === "\\" && index + 1 < text.length && !GITIGNORE_ESCAPABLE.has(text[index + 1]!);
+}
+
 /**
  * 将单条 gitignore 模式预编译为确定性线性时间 NFA（`O(|pattern| * |path|)`），
- * 折叠连续 `**` / `**\/` 消除指数回溯 ReDoS（`L5`），且正确支持 `?` 匹配单个非斜杠字符。
+ * 折叠连续 `**` / `**\/` 消除指数回溯 ReDoS（`L5`），且正确支持 `?` 匹配单个非斜杠字符与反斜杠转义。
  */
 function compilePattern(pattern: string): CompiledMatcher {
-  const clean = pattern.trim().replaceAll("\\", "/").replace(/\/+$/, "");
+  const clean = pattern.trim().replace(/\/+$/, "");
   if (clean === "") {
     return () => false;
   }
-  if (!clean.includes("/") && !clean.includes("*") && !clean.includes("?")) {
+  if (!clean.includes("/") && !clean.includes("\\") && !clean.includes("*") && !clean.includes("?")) {
     return (parts) => parts.includes(clean);
   }
   const anchored = clean.startsWith("/");
@@ -51,6 +60,20 @@ function compilePattern(pattern: string): CompiledMatcher {
   let i = 0;
   while (i < body.length) {
     const ch = body[i]!;
+    if (ch === "\\") {
+      const next = body[i + 1];
+      if (next !== undefined && GITIGNORE_ESCAPABLE.has(next)) {
+        states.push({ kind: "lit", ch: next });
+        i += 2;
+      } else if (next !== undefined) {
+        states.push({ kind: "lit", ch: "/" });
+        i += 1;
+      } else {
+        states.push({ kind: "lit", ch: "\\" });
+        i += 1;
+      }
+      continue;
+    }
     if (ch === "*") {
       let stars = 0;
       while (i < body.length && body[i] === "*") {
@@ -58,15 +81,18 @@ function compilePattern(pattern: string): CompiledMatcher {
         i += 1;
       }
       if (stars >= 2) {
-        if (i < body.length && body[i] === "/") {
-          // 跳过紧随 `**` 之后的一个或多个 `/`（并折叠相邻 `**/**/`）。
-          while (i < body.length && body[i] === "/") i += 1;
-          const prev = states[states.length - 1];
+        const prev = states[states.length - 1];
+        const atBoundary =
+          states.length === 0 ||
+          (prev?.kind === "lit" && prev.ch === "/") ||
+          prev?.kind === "globstar-dir-body";
+        if (atBoundary && i < body.length && isPathSeparatorAt(body, i)) {
+          // 仅在段边界的 `**/` 才可匹配 0 个或多个目录段（并折叠相邻 `**/**/`）。
+          while (i < body.length && isPathSeparatorAt(body, i)) i += 1;
           if (prev?.kind !== "globstar-dir-body" && prev?.kind !== "globstar") {
             states.push({ kind: "globstar-dir-enter" }, { kind: "globstar-dir-body" });
           }
         } else {
-          const prev = states[states.length - 1];
           if (prev?.kind === "star") {
             states[states.length - 1] = { kind: "globstar" };
           } else if (prev?.kind !== "globstar") {

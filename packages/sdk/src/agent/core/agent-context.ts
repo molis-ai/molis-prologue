@@ -262,7 +262,7 @@ export async function assembleAgentContext(input: ({
     maxChars: input.config.maxInstructionChars,
   });
 
-  const nested = input.reader === undefined || options.projectTrusted === false ? { items: [] } : resolveNestedRules({
+  const nested = input.reader === undefined || options.projectTrusted !== true ? { items: [] } : resolveNestedRules({
     rules: options.nestedRules ?? [],
     ...(options.rulePaths === undefined ? {} : { paths: options.rulePaths }),
     ...(options.namedRules === undefined ? {} : { named: options.namedRules }),

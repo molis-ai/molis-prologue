@@ -13,6 +13,7 @@ import {
   toolDeadline,
 } from "./invoke-timers.js";
 import {
+  observeDispatchedWrites,
   stricter, tightening,
   type Effect,
   type EffectChain,
@@ -31,6 +32,22 @@ import { validateDynamicToolRegistrations, type FrozenToolCatalog, type ToolCata
 import { WORKSPACE_TOOL_NAMES, type SystemToolAvailability } from "./system.js";
 import { concurrencySegments, runsConcurrently, toolPoolWidth } from "./concurrency.js";
 import { clipHeadTail } from "./head-tail.js";
+
+const unknownWriteErrors = new WeakSet<object>();
+
+function markUnknownWriteError(error: unknown): void {
+  if (typeof error === "object" && error !== null) {
+    unknownWriteErrors.add(error);
+  }
+}
+
+/**
+ * Internal helper for `invokeAll` and Agent loop: true when `ToolInvoker` verified that a dispatched
+ * non-read Effect remained in an unknown outcome (`dispatching` or `reconcile-required`).
+ */
+export function isUnknownWriteError(error: unknown): boolean {
+  return typeof error === "object" && error !== null && unknownWriteErrors.has(error);
+}
 
 /** 一张窗口图最多多大（L5：单图上限，防一张图撑爆请求）。超了不发图，这一步只交字。 */
 const MAX_WINDOW_PICTURE_BYTES = 4_000_000;
@@ -654,12 +671,13 @@ export function createToolInvoker(input: {
       if (recheckInput !== undefined && !(await recheckInput())) {
         throw createPrologueError("POLICY_DENIED", "The Host rechecked current facts before running and refused; nothing was run.");
       }
+      const runOrigin = originNow();
       let observed: ToolObservation;
       try {
         observed = await finishObservation(registration, await runDirectTimed({
           registration, args,
           ...(request.callId === undefined ? {} : { callId: request.callId }),
-          ...(origin === undefined ? {} : { origin }),
+          ...(runOrigin === undefined ? {} : { origin: runOrigin }),
           ...(onAwaitingInput === undefined ? {} : { onQuestion: onAwaitingInput }),
           ...(onAwaitingInputClosed === undefined ? {} : { onQuestionClosed: onAwaitingInputClosed }),
           ...(signal === undefined ? {} : { signal }),
@@ -817,7 +835,7 @@ export function createToolInvoker(input: {
      * 主人在里面等人批的那几样，每一次都会在人点头之前先超时。
      */
     const abort = createToolAbort();
-    const deadline = toolDeadline(registration.timeoutMs, registration.name, () => abort.fire());
+    const deadline = toolDeadline(registration.timeoutMs, registration.name, () => abort.fire(), { startPaused: true });
     /*
      * **这一跑被取消（含撤权停跑）时同样通知真正动手的那一位**，不等期限到了才知道：App 自带的执行器靠 `abort`
      * 或传进去的 `signal` 自己停下。停不停、怎么停仍归它；迟到的结果照旧进不了已结束的 Run。
@@ -826,11 +844,11 @@ export function createToolInvoker(input: {
     signal?.addEventListener("abort", onRunAbort, { once: true });
     if (signal?.aborted === true) onRunAbort();
     const waitForInput = async <T>(work: Promise<T>): Promise<T> => {
-      deadline.pause();
+      const armed = deadline.pause();
       try {
         return await work;
       } finally {
-        deadline.resume();
+        if (armed) deadline.resume();
       }
     };
 
@@ -844,12 +862,12 @@ export function createToolInvoker(input: {
        * 并接着往下干。那不是「等人」，那是把询问当成了拒绝。
        */
       onAwaiting?.(waiting);
-      deadline.pause();
+      const armed = deadline.pause();
       let settled: Effect;
       try {
         settled = await input.effects.whenSettled(waiting.ref, at, signal);
       } finally {
-        deadline.resume();
+        if (armed) deadline.resume();
       }
       // 等人的那一段里树可能停了写：批了也不派——派出那一刻效果链自己的 `dispatchHold` 撤掉它。
       return settled;
@@ -858,6 +876,8 @@ export function createToolInvoker(input: {
     let body: ToolProduct = "";
     let collectResult: (() => Promise<string>) | undefined;
     const afterDispatch = (collect: () => Promise<string>): void => { collectResult = collect; };
+    let preparedEffect: Effect | undefined;
+    let writeTracker: ReturnType<typeof observeDispatchedWrites> | undefined;
     try {
       if (ownerGated) {
         /*
@@ -869,24 +889,53 @@ export function createToolInvoker(input: {
          * 不给期限的审批永不过期，主人仍可显式写有限的 `approvalTtlMs`。
          */
         const origin = originNow();
+        writeTracker = observeDispatchedWrites(input.effects, (entryOrigin) => {
+          if (origin === undefined) {
+            return entryOrigin?.run === undefined && entryOrigin?.toolCall === undefined;
+          }
+          if (origin.run !== undefined && entryOrigin?.run !== origin.run) {
+            return false;
+          }
+          if (
+            origin.toolCall !== undefined &&
+            entryOrigin?.toolCall !== undefined &&
+            entryOrigin.toolCall !== origin.toolCall
+          ) {
+            return false;
+          }
+          return true;
+        });
         const gate: EffectGate = {
           ...(restrict === undefined ? {} : { restrict }),
           ...(origin === undefined ? {} : { origin }),
           ...(onAwaiting === undefined ? {} : { awaitApproval: waitForApproval }),
         };
-        body = await deadline.race(runOnce({ registration, args, gate, abort, waitForInput, afterDispatch, ...(request.callId === undefined ? {} : { callId: request.callId }),
-          ...(signal === undefined ? {} : { signal }) }));
+        deadline.resume();
+        try {
+          body = await deadline.race(runOnce({ registration, args, gate, abort, waitForInput, afterDispatch, ...(request.callId === undefined ? {} : { callId: request.callId }),
+            ...(signal === undefined ? {} : { signal }) }));
+        } finally {
+          deadline.clear();
+        }
+        writeTracker.dispose();
       } else {
         let effect = await input.effects.prepare(proposalFor(args), now, restrict);
+        preparedEffect = effect;
         if (effect.state === "awaiting-approval" && onAwaiting !== undefined) {
           effect = await waitForApproval(effect, now);
+          preparedEffect = effect;
         }
         await input.effects.dispatch(effect.ref, {
           recheck,
           timeoutMs: registration.timeoutMs,
           run: async () => {
-            body = await deadline.race(runOnce({ registration, args, abort, waitForInput, afterDispatch, ...(effect.proposal.origin === undefined ? {} : { origin: effect.proposal.origin }), ...(request.callId === undefined ? {} : { callId: request.callId }),
-              ...(signal === undefined ? {} : { signal }) })); // 归属只作关联（leave-plan 的等待由此认得出哪一跑）
+            deadline.resume();
+            try {
+              body = await deadline.race(runOnce({ registration, args, abort, waitForInput, afterDispatch, ...(effect.proposal.origin === undefined ? {} : { origin: effect.proposal.origin }), ...(request.callId === undefined ? {} : { callId: request.callId }),
+                ...(signal === undefined ? {} : { signal }) })); // 归属只作关联（leave-plan 的等待由此认得出哪一跑）
+            } finally {
+              deadline.clear();
+            }
           },
         });
       }
@@ -897,6 +946,19 @@ export function createToolInvoker(input: {
         body = await collectResult();
       }
     } catch (error) {
+      let unknownOutcome = false;
+      if (ownerGated) {
+        unknownOutcome = writeTracker?.hasUnknownOutcome() === true;
+      } else if (preparedEffect !== undefined) {
+        const latest = input.effects.get(preparedEffect.ref);
+        unknownOutcome =
+          latest !== undefined &&
+          latest.proposal.kind !== "read" &&
+          (latest.state === "reconcile-required" || latest.state === "dispatching");
+      }
+      if (unknownOutcome) {
+        markUnknownWriteError(error);
+      }
       /*
        * 叫到执行器之后的失败也是终态，也要记：不记的话，同一把钥匙再来一次会真的再跑一遍——而调用方
        * 明说的是「这是同一次」。派出之前的失败（被拒、复核不过、取消）不记，同一笔再来照常重新过门。
@@ -909,6 +971,7 @@ export function createToolInvoker(input: {
       await fireAfter(registration, args, false, originNow());
       throw error;
     } finally {
+      writeTracker?.dispose();
       deadline.clear();
       signal?.removeEventListener("abort", onRunAbort);
     }
@@ -976,8 +1039,9 @@ export function createToolInvoker(input: {
               const reg = registrationOf(item.name);
               const code = errorFromUnknown(error).code;
               if (
-                reg?.effectKind !== "read" &&
-                (code === "EFFECT_RECONCILE_REQUIRED" || (code === "TOOL_TIMEOUT" && reg?.subjectOf === undefined))
+                reg !== undefined &&
+                reg.effectKind !== "read" &&
+                (code === "EFFECT_RECONCILE_REQUIRED" || isUnknownWriteError(error))
               ) {
                 reconcile = true;
               }

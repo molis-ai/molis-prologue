@@ -1,4 +1,4 @@
-export { intoWaves, windowPictureMediaType, type WindowPictureMediaType } from "./invoke.js";
+export { intoWaves, isUnknownWriteError, windowPictureMediaType, type WindowPictureMediaType } from "./invoke.js";
 export { runsConcurrently, toolPoolWidth } from "./concurrency.js";
 export { clipHeadTail } from "./head-tail.js";
 export {

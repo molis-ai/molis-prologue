@@ -4,6 +4,7 @@
 
 import { createPrologueError, errorFromUnknown, type ExactRef } from "../../kernel/core/index.js";
 import { screenInbound, withReminders } from "../../context/core/index.js";
+import { isUnknownWriteError } from "../../tool/core/index.js";
 import { assistantToolsRecord, toolResultRecord } from "./compaction-history.js";
 import { mayRunCall, type LoopScope, type TurnState, type TurnStep } from "./loop-state.js";
 import { fillPool } from "./loop-concurrency.js";
@@ -110,12 +111,11 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
       const mapped = errorFromUnknown(error);
       errorCode = mapped.code;
       // 读不进效果链的对账（底线 #3），读（`read`）抛这个码照普通失败处理：交回模型，这一跑不止步。
-      // 非 ownerGated 的写/外发工具超时同理按结果真未知进对账，不再继续后续工具或模型轮次。
+      // 只有当 Effect 确实处于未知写态（`isUnknownWriteError`，由 ToolInvoker 按实际 Effect 状态核实）或显式 `EFFECT_RECONCILE_REQUIRED` 时才进对账。
       const reg = input.work.invoker.registrationOf?.(call.name);
       const unknownWrite =
         reg?.effectKind !== "read" &&
-        (mapped.code === "EFFECT_RECONCILE_REQUIRED" ||
-          (mapped.code === "TOOL_TIMEOUT" && reg?.subjectOf === undefined));
+        (mapped.code === "EFFECT_RECONCILE_REQUIRED" || isUnknownWriteError(error));
       if (unknownWrite) {
         const held = `${mapped.code}: ${mapped.safeMessage}`;
         input.run.emit({ type: "tool-result", callId: call.id, name: call.name, text: held, outcome: "failed", errorCode: mapped.code });

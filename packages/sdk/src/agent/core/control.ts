@@ -284,7 +284,13 @@ export function createAgentControl(
     sleepUntilMs = undefined;
     const disarm = disarmSleep;
     disarmSleep = undefined;
-    disarm?.();
+    if (disarm !== undefined) {
+      try {
+        disarm();
+      } catch {
+        // 外部撤表失败不得阻断状态切换（终态 / 对账 / 暂停 / 恢复）。
+      }
+    }
   };
 
   const assertLive = (what: string): void => {
@@ -345,8 +351,8 @@ export function createAgentControl(
         // 终态不能重开，也不能被改写成另一种终态。
         return;
       }
-      clearSleep();
       state = reason;
+      clearSleep();
       wake(false);
       notify();
       // 停止/取消要立刻通知前台命令。暂停不走这里。
@@ -359,8 +365,8 @@ export function createAgentControl(
         return;
       }
       assertLive("paused");
-      clearSleep();
       state = "pausing";
+      clearSleep();
       notify();
     },
 
@@ -372,8 +378,8 @@ export function createAgentControl(
       assertLive("resumed");
       // 恢复只是继续跑。已经落了回执的副作用一次都不重放——
       // 恢复不是重试。
-      clearSleep();
       state = "running";
+      clearSleep();
       wake(true);
       notify();
     },
@@ -397,8 +403,8 @@ export function createAgentControl(
       state = "sleeping";
       const wakeThisSleep = (): void => {
         if (sleepEpoch !== myEpoch || state !== "sleeping") return;
-        clearSleep();
         state = "running";
+        clearSleep();
         wake(true);
         notify();
       };
@@ -407,8 +413,8 @@ export function createAgentControl(
         returned = await hooks.onSleep(slept, wakeThisSleep);
       } catch (error) {
         if (sleepEpoch === myEpoch && state === "sleeping") {
-          clearSleep();
           state = "running";
+          clearSleep();
           wake(true);
           notify();
         }
@@ -417,17 +423,22 @@ export function createAgentControl(
       const currentState = (): AgentControlState => state;
       if (sleepEpoch !== myEpoch || currentState() !== "sleeping") {
         // 读钟这一瞬里已被提前叫醒、暂停、取消或进入终态：立刻撤掉刚返回的新定时器。
-        returned.disarm?.();
+        try {
+          returned.disarm?.();
+        } catch {
+          // 撤表失败不影响当前已切换的状态与返回值。
+        }
         const nowState = currentState();
         if (nowState !== "running") {
           throw createPrologueError("AGENT_CONTROL_INVALID", `This agent run is ${nowState}; only a running run can sleep.`);
         }
         return { untilMs: returned.nowMs + slept, ms: slept };
       }
+      const untilMs = returned.nowMs + slept;
       disarmSleep = returned.disarm;
-      sleepUntilMs = returned.nowMs + slept;
+      sleepUntilMs = untilMs;
       notify();
-      return { untilMs: sleepUntilMs, ms: slept };
+      return { untilMs, ms: slept };
     },
 
     get sleepUntilMs() {
@@ -639,8 +650,8 @@ export function createAgentControl(
         // `completed` 就变成成功。
         return;
       }
-      clearSleep();
       state = next;
+      clearSleep();
       wake(false);
       notify();
     },
@@ -659,8 +670,8 @@ export function createAgentControl(
 
     markReconcileRequired(): void {
       // 对账优先于其他终态：不知道有没有发生，比「已取消」更要紧。
-      clearSleep();
       state = "reconcile-required";
+      clearSleep();
       wake(false);
       notify();
     },
